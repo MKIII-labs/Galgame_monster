@@ -21,9 +21,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIR } from "@gm/shared";
+import { DATA_DIR, ROOT } from "@gm/shared";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import PDFDocument from "pdfkit";
+import { renderPageAsImage } from "unpdf";
 import { CROP_SCALE, FORMULA_VERSION, cropPng, docKey } from "./reader.ts";
 import { dirUri, edgePath } from "./webprobe.ts";
 
@@ -47,6 +48,66 @@ function plain(text: unknown): string {
   return str(text)
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200d\ufeff\ue000-\uf8ff]/g, "")
     .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 导出 PDF 时的常见 LaTeX → 可读 Unicode（Markdown 保留原 LaTeX）。 */
+const LATEX_SYMBOLS: Record<string, string> = {
+  ldots: "…", dots: "…", cdots: "⋯",
+  lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+  leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈",
+  in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩",
+  setminus: "\\", times: "×", cdot: "·", pm: "±", infty: "∞",
+  rightarrow: "→", to: "→", Rightarrow: "⇒", sum: "∑", prod: "∏", int: "∫",
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ",
+  lambda: "λ", mu: "μ", pi: "π", sigma: "σ", phi: "φ", omega: "ω",
+};
+const MATHBB: Record<string, string> = {
+  Z: "ℤ", N: "ℕ", R: "ℝ", Q: "ℚ", C: "ℂ", P: "ℙ",
+};
+
+function mathSegmentToText(raw: string): string {
+  let t = raw;
+  t = t.replace(/\\tag\{[^{}]*\}/g, "");
+  t = t.replace(/\\mathbb\{([A-Za-z])\}/g, (_m, k: string) => MATHBB[k] ?? k);
+  t = t.replace(/\\(?:mathrm|mathbf|mathit|text|operatorname)\s*\{([^{}]*)\}/g, "$1");
+  t = t.replace(/\\sqrt\[([^\]]*)\]\{([^{}]*)\}/g, "√$2");
+  t = t.replace(/\\sqrt\s*\{([^{}]*)\}/g, "√$1");
+  t = t.replace(/\\left|\\right|\\[,;! ]/g, "");
+  t = t.replace(/\\([A-Za-z]+)/g, (_m, name: string) => LATEX_SYMBOLS[name] ?? name);
+  t = t.replace(/\\([{}%$&#_])/g, "$1");
+  t = t.replace(/[{}]/g, "");
+  return t;
+}
+
+function latexToText(input: unknown): string {
+  return str(input)
+    .replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g, (_m, display?: string, inline?: string) => {
+      const body = mathSegmentToText(display ?? inline ?? "");
+      return body ? ` ${body} ` : "";
+    })
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * 导出 PDF 的内嵌中文字体（DengXian / 黑体）缺这些数学字形：
+ * ⊆ ∉ ⊂ ℤ ℕ ℝ ⌊ ⌋ ⌈ ⌉ ⇒。直接写会变成空白，按中英文语境换成可读文字。
+ */
+function pdfSafeText(text: unknown): string {
+  const t = str(text);
+  const cjk = /[\u3400-\u9fff]/.test(t);
+  const map: Record<string, string> = cjk ? {
+    "⊆": "包含于", "⊂": "真包含于", "∈": "属于", "∉": "不属于",
+    "ℤ": "Z", "ℕ": "N", "ℝ": "R",
+    "⌊": "取整(", "⌋": ")", "⌈": "取整(", "⌉": ")", "⇒": "推出",
+  } : {
+    "⊆": "subset of", "⊂": "proper subset of", "∈": "in", "∉": "not in",
+    "ℤ": "Z", "ℕ": "N", "ℝ": "R",
+    "⌊": "floor(", "⌋": ")", "⌈": "ceil(", "⌉": ")", "⇒": "implies",
+  };
+  return t.replace(/[⊆⊂∈∉ℤℕℝ⌊⌋⌈⌉⇒]/g, (ch) => map[ch] ?? ch)
+    .replace(/\s{2,}/g, " ")
     .trim();
 }
 
@@ -147,13 +208,13 @@ export interface FormulaRender {
   error: string;
 }
 
-/** 本地 KaTeX 资源目录：GAL_KATEX_DIR 优先，其次常见的 node_modules 位置。 */
+/** 本地 KaTeX 资源目录：GAL_KATEX_DIR 优先，其次常见位置（前端自带的 web/vendor/katex 也复用）。 */
 function findKatexDist(): string {
   const env = String(process.env.GAL_KATEX_DIR ?? "").trim();
+  const roots = [ROOT, process.cwd(), join(process.cwd(), ".."), join(process.cwd(), "..", "..")];
   const candidates = [
     env,
-    join(process.cwd(), "node_modules", "katex", "dist"),
-    join(process.cwd(), "..", "node_modules", "katex", "dist"),
+    ...roots.flatMap((r) => [join(r, "web", "vendor", "katex"), join(r, "node_modules", "katex", "dist")]),
   ];
   for (const dir of candidates) {
     if (!dir) continue;
@@ -379,6 +440,8 @@ interface PdfDoc {
   fillColor(c: string): PdfDoc;
   text(text: string, x?: number, y?: number, opts?: Dict): PdfDoc;
   image(src: Buffer | string, x?: number, y?: number, opts?: Dict): PdfDoc;
+  rect(x: number, y: number, w: number, h: number): PdfDoc;
+  fill(color?: string): PdfDoc;
   addPage(opts?: Dict): PdfDoc;
   moveTo(x: number, y: number): PdfDoc;
   lineTo(x: number, y: number): PdfDoc;
@@ -552,13 +615,13 @@ async function exportPdfAsync(
 ): Promise<{ raw: Buffer; missing: number; warnings: string[] }> {
   const fonts = pickFonts();
   const dual = mode === "dual";
-  const doc = newDoc(plain(titleOf(meta, translations)), fonts);
+  const doc = newDoc(pdfSafeText(plain(latexToText(titleOf(meta, translations)))), fonts);
   const warnings: string[] = [];
   let missing = 0;
   for (const b of iterBlocks(meta)) {
     const kind = str(b["kind"] || "text");
-    const src = plain(b["text"]);
-    const dst = plain(translationOf(b, translations));
+    const src = pdfSafeText(plain(b["text"]));
+    const dst = pdfSafeText(plain(latexToText(translationOf(b, translations))));
     if (kind === "formula") {
       // 顺序对齐 Python：先排版缓存的 LaTeX，再退回原页裁图，最后才是文本
       const latex = formulaLatexOf(b, docPath);
@@ -666,14 +729,35 @@ async function exportMd(
 
 type Rect = [number, number, number, number];
 
-function blockRect(block: Dict): Rect | null {
-  const raw = block["rect"];
+function rectFrom(raw: unknown): Rect | null {
   if (!Array.isArray(raw) || raw.length !== 4) return null;
   const vals = raw.map(Number);
   if (vals.some((v) => !Number.isFinite(v))) return null;
   const [x0, y0, x1, y1] = vals;
   if (x1 - x0 < 2 || y1 - y0 < 2) return null;
   return [x0, y0, x1, y1];
+}
+
+function blockRect(block: Dict): Rect | null {
+  return rectFrom(block["rect"]);
+}
+
+/** 遮盖 / 白块矩形：优先用解析侧给的 cover_rect（含字形 descent）。 */
+function coverRectOf(block: Dict): Rect | null {
+  return rectFrom(block["cover_rect"]) ?? blockRect(block);
+}
+
+/** 白块向下扩展时不能压住图表 / 表格：遇到横向重叠的障碍物就截断。 */
+function clampCoverBottom(cover: Rect, layout: Rect, obstacles: Rect[]): Rect {
+  let bottom = cover[3];
+  for (const o of obstacles) {
+    const w = Math.min(o[2], cover[2]) - Math.max(o[0], cover[0]);
+    if (w <= 1) continue;
+    if (o[1] >= layout[3] - 0.5 && o[1] < bottom) {
+      bottom = Math.max(layout[3], o[1] - 0.5);
+    }
+  }
+  return [cover[0], cover[1], cover[2], bottom];
 }
 
 function layoutPages(meta: Dict): number {
@@ -684,6 +768,12 @@ function layoutPages(meta: Dict): number {
     maxPage = Math.max(maxPage, Math.trunc(Number(b["page"])) || 0);
   }
   return maxPage;
+}
+
+function overlapArea(a: Rect, b: Rect): number {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+  const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return w > 0 && h > 0 ? w * h : 0;
 }
 
 function pageSize(meta: Dict, page: number): [number, number] {
@@ -721,9 +811,24 @@ function estimateLines(text: string, size: number, width: number): number {
   return lines;
 }
 
-/** 字号沿用原文块的字号，限定在可读区间内。 */
+/** 字号沿用原文块的行距 / 墨迹高度；限定在可读区间内（对齐 3.5.2 的 _layout_overlay）。 */
 function layoutFontSize(block: Dict): number {
+  const kind = str(block["kind"] || "text");
   const size = Number(block["size"]) || 10;
+  const rect = blockRect(block);
+  if (rect) {
+    const h = rect[3] - rect[1];
+    let target = Math.max(1, Math.trunc(Number(block["lines"])) || 1);
+    // 同一视觉行被切成多段时 lines 会偏大：行距不足墨迹高度的 1.6 倍就重估
+    if (target > 1 && size > 0 && h / target < size * 1.6) {
+      target = Math.max(1, Math.round(h / (size * 2.2)));
+    }
+    const lead = h / target;
+    const mult = kind === "heading" ? 2.2 : 1.85;
+    const base = Math.max(lead / 1.15, size * mult);
+    const max = kind === "heading" ? 18 : 12.5;
+    return Math.max(4.6, Math.min(max, base));
+  }
   return Math.max(4.6, Math.min(18, size));
 }
 
@@ -757,19 +862,30 @@ function drawLayoutText(
  * - 文字超出原段落框会被裁断，此时通过 warnings 明确告知，不静默丢内容。
  */
 async function exportLayoutPdf(
-  meta: Dict, translations: Dict, dual: boolean,
+  meta: Dict, translations: Dict, dual: boolean, srcPath = "",
 ): Promise<{ raw: Buffer; missing: number; warnings: string[] }> {
   const fonts = pickFonts();
   const Ctor = PDFDocument as unknown as PdfCtor;
   const pages = layoutPages(meta);
   const byPage = new Map<number, Dict[]>();
+  const obstacles = new Map<number, Rect[]>();
   for (const b of iterBlocks(meta)) {
     const kind = str(b["kind"] || "text");
+    const page = Math.trunc(Number(b["page"]));
+    if (!Number.isFinite(page) || page < 1) continue;
+    // 图表 / 公式 / 表格是「不能覆盖」的障碍物：文字块落在它们上面时保留原页
+    if (kind === "figure" || kind === "formula" || kind === "table") {
+      const r = blockRect(b);
+      if (r) {
+        const list = obstacles.get(page) ?? [];
+        list.push(r);
+        obstacles.set(page, list);
+      }
+    }
     // 公式没有译文，但也不能在版式导出里丢掉：按原文位置画公式源码
     if (!LAYOUT_KINDS.has(kind) && kind !== "formula") continue;
     if (!plain(b["text"])) continue;
-    const page = Math.trunc(Number(b["page"]));
-    if (!Number.isFinite(page) || page < 1 || page > pages) continue;
+    if (page > pages) continue;
     if (!byPage.has(page)) byPage.set(page, []);
     byPage.get(page)!.push(b);
   }
@@ -778,7 +894,7 @@ async function exportLayoutPdf(
     margins: { top: 0, bottom: 0, left: 0, right: 0 },
     autoFirstPage: false,
     info: {
-      Title: plain(titleOf(meta, translations)) || "译文",
+      Title: pdfSafeText(plain(latexToText(titleOf(meta, translations)))) || "译文",
       Creator: "Galgame Monster · PDF 阅读器",
     },
   });
@@ -790,27 +906,73 @@ async function exportLayoutPdf(
   }
   let missing = 0;
   let clipped = 0;
+  let renderFailed = 0;
   for (let page = 1; page <= pages; page += 1) {
     const [pw, ph] = pageSize(meta, page);
     doc.addPage({
       size: [dual ? pw * 2 : pw, ph],
       margins: { top: 0, bottom: 0, left: 0, right: 0 },
     });
+    // 版式还原优先用原页渲染图作底：图片 / 表格 / 公式原样保留，只覆盖译文
+    let bg: Uint8Array | null = null;
+    if (srcPath) {
+      try {
+        bg = await renderPageAsImage(new Uint8Array(readFileSync(srcPath)), page, {
+          scale: 1.5, format: "png", canvasImport: () => import("@napi-rs/canvas"),
+        });
+      } catch {
+        bg = null;
+      }
+      if (!bg) renderFailed += 1;
+    }
+    if (bg) {
+      doc.image(Buffer.from(bg), 0, 0, { width: pw, height: ph });
+      if (dual) doc.image(Buffer.from(bg), pw, 0, { width: pw, height: ph });
+    }
     for (const b of byPage.get(page) ?? []) {
       const rect = blockRect(b);
       if (!rect) continue;
       const kind = str(b["kind"] || "text");
-      const dst = plain(translationOf(b, translations));
+      // 文字块压在图表 / 表格上（裁图框与文字框重叠）时不要盖白块，
+      // 保留原页内容，避免把图表擦掉；公式块本身按公式分支处理。
+      if (kind !== "formula") {
+        const solid = obstacles.get(page) ?? [];
+        const area = Math.max(1, (rect[2] - rect[0]) * (rect[3] - rect[1]));
+        if (solid.some((o) => overlapArea(rect, o) > area * 0.5)) continue;
+      }
+      const dst = pdfSafeText(plain(latexToText(translationOf(b, translations))));
       const src = plain(b["text"]);
-      // 公式不翻译：原位置直接画源码，至少不丢内容
-      const body = kind === "formula" ? src : (dst || src);
-      if (kind !== "formula" && !dst) missing += 1;
       const font = kind === "heading" ? "head" : "body";
       const size = layoutFontSize(b);
-      if (dual) {
+      // 有底图时公式已在图上，不再重绘；没有底图才画源码兜底
+      if (kind === "formula") {
+        if (!bg && drawLayoutText(doc, font, size, rect, 0, src)) clipped += 1;
+        continue;
+      }
+      if (!dst) {
+        missing += 1;   // 没译文：保留原页文字，不盖白块
+        continue;
+      }
+      if (bg) {
+        const x = dual ? pw : 0;
+        // 白块用 cover_rect（含 descent），避免原文的逗号 / 括号从基线下方露出黑点；
+        // 向下扩展遇到图表 / 表格时截断。
+        const cover = clampCoverBottom(
+          coverRectOf(b) ?? rect, rect, obstacles.get(page) ?? [],
+        );
+        const [cx, cy, cx2, cy2] = cover;
+        const cw = Math.max(1, cx2 - cx);
+        const ch = Math.max(1, cy2 - cy);
+        try {
+          doc.rect(cx + x - 1, cy - 1, cw + 2, ch + 2).fill("#ffffff");
+        } catch {
+          /* 白块失败不影响文字 */
+        }
+        if (drawLayoutText(doc, font, size, rect, x, dst)) clipped += 1;
+      } else if (dual) {
         if (drawLayoutText(doc, font, size, rect, 0, src)) clipped += 1;
-        if (drawLayoutText(doc, font, size, rect, pw, body)) clipped += 1;
-      } else if (drawLayoutText(doc, font, size, rect, 0, body)) {
+        if (drawLayoutText(doc, font, size, rect, pw, dst)) clipped += 1;
+      } else if (drawLayoutText(doc, font, size, rect, 0, dst)) {
         clipped += 1;
       }
     }
@@ -818,6 +980,7 @@ async function exportLayoutPdf(
   const warnings: string[] = [];
   if (missing) warnings.push(`有 ${missing} 段没有译文，版式导出已保留原文`);
   if (clipped) warnings.push(`有 ${clipped} 处文字超出原段落框，版式导出时被截断`);
+  if (renderFailed) warnings.push(`有 ${renderFailed} 页原页渲染失败，已退回纯文字版式`);
   return { raw: await renderBuffer(doc), missing, warnings };
 }
 
@@ -848,7 +1011,9 @@ export async function exportDoc(
       );
     }
     try {
-      const { raw, missing, warnings } = await exportLayoutPdf(meta, translations, mode === "layout-dual");
+      const { raw, missing, warnings } = await exportLayoutPdf(
+        meta, translations, mode === "layout-dual", docPath,
+      );
       return { raw, ext: "pdf", mime: "application/pdf", missing, warnings };
     } catch (e) {
       if (e instanceof ExportError) throw e;

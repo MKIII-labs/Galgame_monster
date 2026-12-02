@@ -1,35 +1,15 @@
-requests>=2.25.0
-# 本地语音识别（语音输入功能需要；运行 scripts/fetch_speech_model.py 下载中文模型）
-sherpa-onnx>=1.13.0
-# GAL 台词朗读：Edge TTS（免费、无需密钥；也可改用 OpenAI 兼容接口或本地 GPT-SoVITS）
-edge-tts>=6.1.0
-# GAL 角色包导入：解析 Shinsekai 的 character.yaml
-pyyaml>=6.0
-# PDF 附件解析：pypdf 抽文本；pypdfium2 负责把扫描件逐页渲染成图片走视觉识别
-# （自带 PDFium，无需额外系统组件；扫描件没有文本层时必须靠它渲染）
-pypdf>=4.0
-pypdfium2>=4.0
-# 代码库语义检索：本地 ONNX embedding（模型需运行 scripts/fetch_embed_model.py 下载）
-fastembed>=0.4
+# Python 在 TS 重写后只承担两件事：
+#   1) 插件 ABI（app/capabilities.py、app/store.py）——只用标准库；
+#   2) IDE 的 Python 调试（debugpy）。
+# 业务、HTTP、PDF、二维码、加密、语音等都已迁到 TS/Bun 依赖，这里不再需要。
+# 便携运行时里保留了 pip，插件要装自己的第三方包时自行 `python -m pip install`。
+
 # IDE 调试器（Python）：提供 DAP 适配器；未安装时调试面板会给出安装提示
 debugpy>=1.8
-# IDE 内置终端：Windows ConPTY 伪终端（自带 winpty 回退；仅 Windows 需要）
-pywinpty>=3.1.0; sys_platform == "win32"
-# Computer Use · 桌面后端：Windows UIA 控件树（仅 Windows；不用桌面功能时不会初始化 COM）
-uiautomation>=2.0; sys_platform == "win32"
-# 音频自检（audio_probe / audio_compare）：读 WAV/FLAC/OGG/MP3 并算声学指标。
-# 自带 libsndfile，不依赖系统 ffmpeg；纯本地，不需要任何 API key。
-numpy>=1.24
-soundfile>=0.12
-# 素材管线 / 视觉 QA：图片尺寸、转换、图集、截图指标（亮度/对比度/清晰度）
+
+# 以下仅供开发脚本（scripts/）使用：生成图标 / 预览图、解析 PDF fixture
 Pillow>=10.0
-# 阅读器译文导出：生成可选中、带书签的矢量 PDF（仅导出时需要，不装也能正常翻译/阅读）
-reportlab>=4.0
-# 译文导出：识别好的公式用 mathtext 排成数学（缺失时自动回退裁图）
 matplotlib>=3.7
-# 手机访问（局域网远控）：密钥 / 证书 / E2E 帧加密
-cryptography>=42
-# 手机访问：PC 端二维码（SVG，不需要 Pillow）
-qrcode>=7.4
-# 手机访问：移动网关（HTTPS + WebSocket + SSE 透传）
-aiohttp>=3.9
+pypdf>=4.0
+
+# 测试依赖不放进运行时：CI 单独安装 `pytest>=8`（见 .github/workflows/ci.yml）

@@ -158,6 +158,11 @@ function startJobReplay(sid) {
     const old = chat.querySelector('.msg[data-idx="' + (msgs.length - 1) + '"]');
     if (old) old.remove();
   }
+  // 断流时留在页面上的半截实时行还没有落库（没有 data-idx）。回放会从 0 重写
+  // 整轮内容，若继续保留它，同一轮就会在界面上出现两份（正文 / 思考重复）。
+  // data-live 是 stream-core 打的「尚未落库」标记：断流时 finally 仍会给旧行
+  // 写 data-idx（按最后一条消息算），只靠 idx 判断会漏删。
+  chat.querySelectorAll('.msg.ai[data-live]').forEach((n) => n.remove());
   const row = appendAi('', '', undefined);
   if (!row) return null;
   // 回放行也要登记成流：renderMessages 会优先复用它，而不是清掉后按数据重建。
@@ -178,7 +183,17 @@ function startJobReplay(sid) {
   // 接管后台续写：把上一轮的计划继承到新行，进度从接管那一刻就能接着看
   if (typeof planSeedFromSession === 'function') planSeedFromSession(row);
   const content = row._content;
-  content.style.whiteSpace = 'pre-wrap';
+  // 回放正文必须和正常流式一样走 Markdown：以前用 textContent 直接贴纯文本，
+  // 刷新接管时会看到 ** 加粗、`代码`、列表符号等源码，像「格式错乱」。
+  content.style.whiteSpace = '';
+  const mdLive = document.createElement('div');
+  mdLive.className = 'md-live';
+  const mdTail = document.createElement('div');
+  mdTail.className = 'md-tail';
+  content.appendChild(mdLive);
+  content.appendChild(mdTail);
+  let mdRendered = 0;
+  let mdTailRaw = null;
   const bar = document.createElement('span');
   bar.className = 'live-bar';
   bar.innerHTML = '<span class="live-text" role="status" aria-live="polite">已重新连接，正在同步…</span>'
@@ -190,14 +205,60 @@ function startJobReplay(sid) {
   const liveSec = bar.querySelector('.live-sec');
   let text = '';
   let thinkChars = 0;
+  let thinkBox = null;
+  let thinkFolded = false;
   let timer = 0;
   let ended = false;
   let lastStatus = '';
   const active = () => !ended && row.isConnected
     && String(state.sessions.current || '') === String(sid);
+  // 找最后一个可定稿的位置（围栏外的空行 / 刚闭合的围栏），避免把半段 Markdown
+  // 切进定稿区后永远不再重渲染。
+  const scanCut = (src, from) => {
+    let i = from, fence = false, cut = from;
+    while (i < src.length) {
+      const nl = src.indexOf('\n', i);
+      const line = nl < 0 ? src.slice(i) : src.slice(i, nl);
+      if (/^\s{0,3}(?:```|~~~)/.test(line)) {
+        fence = !fence;
+        if (!fence && nl >= 0) cut = nl + 1;
+        if (nl < 0) break;
+        i = nl + 1;
+        continue;
+      }
+      if (!fence && nl >= 0 && !line.trim()) cut = nl + 1;
+      if (nl < 0) break;
+      i = nl + 1;
+    }
+    // 尾段过大（单段超长、没有空行）时，按最后一个换行再推进一截，控制每帧解析量。
+    if (src.length - cut > 12000) {
+      const nl = src.lastIndexOf('\n', cut + 12000);
+      if (nl >= cut) cut = nl + 1;
+    }
+    return cut;
+  };
+  const resetMd = () => {
+    mdRendered = 0;
+    mdTailRaw = null;
+    mdLive.innerHTML = '';
+    mdTail.innerHTML = '';
+  };
   const paint = () => {
     if (!active()) return;
-    content.textContent = text;
+    if (text.length < mdRendered) resetMd();      // rewind 后从头重排
+    const cut = scanCut(text, mdRendered);
+    if (cut > mdRendered) {
+      const html = safeRenderMarkdown(text.slice(mdRendered, cut));
+      if (html) mdLive.insertAdjacentHTML('beforeend', html);
+      mdRendered = cut;
+      if (window.enhanceRichMedia) window.enhanceRichMedia(mdLive);
+    }
+    const tail = text.slice(mdRendered);
+    if (mdTailRaw !== tail) {
+      mdTailRaw = tail;
+      mdTail.innerHTML = safeRenderMarkdown(tail);
+      if (window.enhanceRichMedia) window.enhanceRichMedia(mdTail);
+    }
     scrollToBottom();
   };
   const schedule = () => {
@@ -205,10 +266,40 @@ function startJobReplay(sid) {
     timer = setTimeout(() => { timer = 0; paint(); }, 80);
   };
   const status = (msg, sec) => {
-    if (!active() || msg === lastStatus) return;
-    lastStatus = msg;
-    liveTip.textContent = msg;
-    liveSec.textContent = sec || '';
+    if (!active()) return;
+    const extra = sec == null ? '' : String(sec);
+    // 消息没变、但秒数 / 字数在变（典型是 reasoning 连续回放）也要更新，
+    // 否则刷新后「模型思考中… N 字」会永远停在第一个片段，看起来像卡死。
+    if (msg !== lastStatus) {
+      lastStatus = msg;
+      liveTip.textContent = msg;
+    }
+    if (liveSec.textContent !== extra) liveSec.textContent = extra;
+  };
+  // 回放思考：用与正常流式相同的思考块，把 reasoning 增量实时写进去。
+  // 以前只更新状态条，刷新后正文区看不到思考内容，长思考阶段就像整页冻住。
+  const ensureThink = () => {
+    if (thinkBox) return thinkBox;
+    if (typeof buildThinkBlock !== 'function') return null;
+    // 默认折叠：长思考（几万字）如果强制展开，接管瞬间会把整屏刷成未渲染的
+    // 思考原文，正文被顶到很远；折叠后标题实时显示字数，需要时再手动展开。
+    thinkBox = buildThinkBlock('', false);
+    thinkBox.classList.add('replay-think');
+    if (content && content.parentNode) content.parentNode.insertBefore(thinkBox, content);
+    return thinkBox;
+  };
+  const foldThink = () => {
+    if (!thinkBox || thinkFolded) return;
+    thinkFolded = true;
+    try {
+      if (typeof foldTransition === 'function') {
+        foldTransition(thinkBox, thinkBox._body, false,
+                       { cls: 'open', positive: true, ms: 180 });
+      } else {
+        thinkBox.classList.remove('open');
+      }
+      if (thinkBox._label) thinkBox._label.textContent = '已思考 · ' + thinkChars + ' 字';
+    } catch (e) { /* 折叠失败不影响后续输出 */ }
   };
   const handle = {
     event(obj) {
@@ -216,11 +307,13 @@ function startJobReplay(sid) {
       const t = obj.type;
       if (t === 'base') {
         // 续写任务的起点正文：先补到空行上，再接本次新增的增量
+        foldThink();
         text = String(obj.text || '');
         liveSetText(live, text);
         status('正在输出…', '');
         schedule();
       } else if (t === 'delta') {
+        foldThink();
         text += obj.text || '';
         liveText(live, obj.text);
         if (lastStatus !== '正在输出…') status('正在输出…', '');
@@ -236,9 +329,18 @@ function startJobReplay(sid) {
           schedule();
         }
       } else if (t === 'reasoning') {
-        thinkChars += String(obj.text || '').length;
+        const piece = String(obj.text || '');
+        thinkChars += piece.length;
+        liveReasoning(live, piece);
+        // 上一段思考已经折叠（中间出过正文）：新的思考另起一块
+        if (thinkFolded) { thinkBox = null; thinkFolded = false; }
+        const box = ensureThink();
+        if (box && box._body) box._body.appendChild(document.createTextNode(piece));
+        if (box && box._label) box._label.textContent = '思考中 · ' + thinkChars + ' 字';
         status('模型思考中…', thinkChars ? (thinkChars + ' 字') : '');
+        schedule();
       } else if (t === 'tool') {
+        foldThink();
         status('调用 ' + (obj.name || '工具') + '…', '');
       } else if (t === 'tool_done') {
         status((obj.ok === false ? '工具失败：' : '完成：') + (obj.name || ''), '');
@@ -247,6 +349,7 @@ function startJobReplay(sid) {
       } else if (t === 'model_ready') {
         status('上游已响应，正在生成…', '');
       } else if (t === 'retry') {
+        foldThink();
         status('上游中断（' + (obj.why || '未知') + '），正在重试…',
                obj.delay_ms ? ('等待 ' + Math.ceil(obj.delay_ms / 1000) + 's') : '');
       } else if (t === 'warn' || t === 'error') {

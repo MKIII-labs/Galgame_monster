@@ -28,6 +28,10 @@ const WORK = {
   range: 'today',          // today | week（「今天」三栏里的日程范围）
   taskFilter: '',
   taskQuery: '',
+  taskTotal: 0,            // 当前列表的总数（搜索时是搜索结果总数）
+  taskBaseTotal: 0,        // 未搜索时的任务总数（决定「加载更多」）
+  taskResults: null,       // 走服务端搜索时的结果；null = 用本地已加载列表
+  taskSearchTimer: 0,
   showWorking: false,      // 产物栏是否显示工作区临时文件
   caps: null,              // 能力清单（步骤编辑用）
   wfDraft: null,           // 工作流表单草稿
@@ -43,7 +47,9 @@ const WORK = {
   batch: new Set(),        // 看板批量选择的 task id
   // ---- 专注计时 ----
   focus: { running: false, remain: 25 * 60, total: 25 * 60,
-           taskId: '', title: '', startedAt: 0, timer: null },
+           taskId: '', title: '', startedAt: 0, endAt: 0, timer: null,
+           mode: 'focus', breakMin: 5 },
+  focusRestored: false,     // 进工作台时只恢复一次（刷新后接着计时）
 };
 
 function workEl(id) { return document.getElementById(id); }
@@ -241,6 +247,7 @@ function workEnterMode() {
   workLoadScene();
   workLoad(true);
   workApplyView();
+  if (typeof workFocusRestore === 'function') workFocusRestore();
   workRenderFocusBtn();
   if (typeof workAiEnter === 'function') workAiEnter();
   if (WORK.timer) clearInterval(WORK.timer);
@@ -279,6 +286,8 @@ async function workLoad(showError) {
     ]);
     WORK.events = cal.events || [];
     WORK.tasks = tasks.tasks || [];
+    WORK.taskBaseTotal = Number(tasks.total || WORK.tasks.length);
+    if (!WORK.taskQuery.trim()) WORK.taskTotal = WORK.taskBaseTotal;
     WORK.lastErr = '';
     workRenderAll(!!showError);          // 今日 / 任务先出来
     if (!WORK.loadedOnce) {
@@ -424,6 +433,7 @@ function workBind() {
   bind('work-new-task', workOpenTaskDialog);
   bind('work-templates', workOpenTemplatesDialog);
   bind('work-focus', workOpenFocusDialog);
+  bind('work-focus-pill', workOpenFocusDialog);
   document.querySelectorAll('#work-views-tabs button').forEach((b) => {
     b.onclick = () => workSetView(b.dataset.wview);
   });
@@ -459,6 +469,8 @@ function workBind() {
   bind('work-backup', workOpenBackupDialog);
   bind('work-range', workToggleRange);
   bind('work-quick-add', workQuickAdd);
+  bind('work-ics-export', workExportIcs);
+  bind('work-ics-import', workImportIcsPick);
   bind('work-artifact-toggle', workToggleWorking);
   const quick = workEl('work-quick');
   if (quick) {
@@ -472,14 +484,22 @@ function workBind() {
   if (search) {
     search.oninput = () => {
       WORK.taskQuery = search.value;
-      workRenderTasks();
+      if (!WORK.taskQuery.trim()) {
+        WORK.taskResults = null;
+        WORK.taskTotal = WORK.taskBaseTotal;
+      }
+      workRenderTasks();                       // 先按本地数据即时过滤
+      clearTimeout(WORK.taskSearchTimer);
+      WORK.taskSearchTimer = setTimeout(workSearchTasks, 250);
     };
   }
   const filter = workEl('work-task-filter');
   if (filter) {
     filter.onchange = () => {
       WORK.taskFilter = filter.value;
+      WORK.taskResults = null;
       workRenderTasks();
+      if (WORK.taskQuery.trim()) workSearchTasks();   // 服务端按新状态重查
     };
   }
   const sceneSel = workEl('work-scene');

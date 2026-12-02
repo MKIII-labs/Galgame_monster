@@ -28,8 +28,8 @@
 .ta:focus-visible { outline: none; }
 
 /* 禁用态统一：降不透明度 + 禁止手型，避免各写一套 */
-:is(button, .iv-btn, .dojo-btn, .math-btn, .work-btn):disabled,
-:is(button, .iv-btn, .dojo-btn, .math-btn, .work-btn)[aria-disabled="true"] {
+:is(button, .iv-btn, .math-btn, .work-btn):disabled,
+:is(button, .iv-btn, .math-btn, .work-btn)[aria-disabled="true"] {
   opacity: .5;
   cursor: not-allowed;
   transform: none;
@@ -37,7 +37,7 @@
 
 /* ── 1. 按钮族 ──────────────────────────────────────────────
    主操作 .primary · 次级 .ghost · 业务前缀的次级按钮，统一几何 */
-:is(.primary, .ghost, .iv-btn, .dojo-btn, .math-btn, .work-btn) {
+:is(.primary, .ghost, .iv-btn, .math-btn, .work-btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -52,7 +52,7 @@
               border-color var(--t-fast) var(--ease), transform var(--t-press) var(--ease);
 }
 /* 小号：表格行 / 卡片角标里的次要操作 */
-:is(.iv-btn, .work-btn, .dojo-btn, .math-btn).small {
+:is(.iv-btn, .work-btn, .math-btn).small {
   min-height: var(--ctl-h-sm);
   padding: 0 var(--sp-2);
   font-size: var(--fs-xs);
@@ -65,7 +65,7 @@
   font-size: var(--fs-md);
 }
 /* 按下反馈：统一用 transform（走合成层，不触发重排） */
-:is(.primary, .ghost, .iv-btn, .dojo-btn, .math-btn, .work-btn, .ico-btn):not(:disabled):active {
+:is(.primary, .ghost, .iv-btn, .math-btn, .work-btn, .ico-btn):not(:disabled):active {
   transform: scale(.97);
 }
 
@@ -83,7 +83,7 @@
 .ico-btn:hover { background: var(--surface-hover); color: var(--text); }
 
 /* 药丸 / 徽标：只统一形状与字号，不做按钮几何 */
-:is(.dojo-pill, .iv-chip, .mem-chip) {
+:is(.iv-chip, .mem-chip) {
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
   line-height: var(--lh);
@@ -239,14 +239,15 @@
     opacity: 0;
     pointer-events: none;
   }
-  /* 抽屉展开时压暗主区；pointer-events:none 只做视觉，不挡操作 */
+  /* 抽屉展开时压暗主区；点击主区任意位置关闭抽屉（见 init.js 的 pointerdown）。 */
   #app:not(.side-collapsed) #main::after {
     content: "";
     position: absolute;
     inset: 0;
     z-index: calc(var(--z-pop) - 1);
     background: var(--overlay);
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: pointer;
   }
   :is(.modal-card, .modal-card.wide) { width: min(720px, 94vw); }
   .modal-body { padding: var(--sp-3); }
@@ -309,7 +310,7 @@ html.embed #main { min-width: 0; }
    ============================================================ */
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 10px;
   margin: 8px 0 10px;
 }
@@ -377,6 +378,15 @@ html.embed #main { min-width: 0; }
   background: #232324;
   border: 1px solid rgba(255, 255, 255, .08);
 }
+/* 跟随系统：上下各取一半浅色 / 深色，表达「随系统切换」 */
+.tp-theme-auto { border-color: rgba(120, 120, 120, .14); }
+.tp-theme-auto .tp-side { background: linear-gradient(180deg, #f9fafb 0 50%, #252526 50% 100%); }
+.tp-theme-auto .tp-main { background: linear-gradient(180deg, #ffffff 0 50%, #1e1e1e 50% 100%); }
+.tp-theme-auto .tp-line { background: linear-gradient(90deg, #3964fe 0 42%, rgba(120, 120, 120, .28) 42% 100%); }
+.tp-theme-auto .tp-card {
+  background: linear-gradient(180deg, #ffffff 0 50%, #232324 50% 100%);
+  border: 1px solid rgba(120, 120, 120, .22);
+}
 .theme-card-copy {
   display: flex;
   flex-direction: column;
@@ -404,6 +414,26 @@ html.embed #main { min-width: 0; }
   .theme-grid { gap: 8px; }
 }
 @media (max-width: 640px) {
-  /* 手机竖屏：两张主题卡并排会把说明挤成多行，改为单列更好读 */
+  /* 手机竖屏：三张主题卡并排会把说明挤成多行，改为单列更好读 */
   .theme-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============================================================
+   护眼色温层
+   ------------------------------------------------------------
+   固定覆盖全屏的暖色滤镜：只着色、不拦截点击，也不改任何组件配色。
+   强度由 <html data-eye-care> 切换；关闭时节点会被移除，不留空层。
+   ============================================================ */
+#eye-care-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-eye);     /* 高于 toast / 弹层，保证全屏统一着色 */
+  background: rgba(255, 184, 102, 0);
+  transition: background-color var(--t-slow) var(--ease);
+}
+html[data-eye-care="soft"] #eye-care-layer { background: rgba(255, 184, 102, .07); }
+html[data-eye-care="strong"] #eye-care-layer { background: rgba(255, 176, 88, .13); }
+@media (prefers-reduced-motion: reduce) {
+  #eye-care-layer { transition: none; }
 }

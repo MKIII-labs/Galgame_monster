@@ -365,9 +365,15 @@
   let hlTimer = 0;
   let hlGiveUp = 0;
 
+  const HL_MAX = 12000;            // 超长代码跳过高亮：保留可读纯文本，避免滚动到此处卡 100ms+
   function hlRender(el) {
     if (!el.isConnected || el.dataset.hl !== 'pending') return;
     const code = el.textContent;
+    if (code.length > HL_MAX) {
+      el.dataset.hl = 'skipped';
+      el.classList.add('hl-plain');
+      return;
+    }
     const lang = el.getAttribute('data-lang') || '';
     let html = '';
     try {
@@ -389,7 +395,15 @@
     }
     const list = Array.from(hlPending);
     hlPending.clear();
-    list.forEach(hlRender);
+    // 一帧只上色一块：多块同时进入视口时把主线程成本摊到多帧，滚动不抖。
+    let i = 0;
+    const step = () => {
+      if (i >= list.length) return;
+      const el = list[i++];
+      hlRender(el);
+      if (i < list.length) requestAnimationFrame(step);
+    };
+    if (list.length) requestAnimationFrame(step);
   }
 
   function hlQueue(el) {

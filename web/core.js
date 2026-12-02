@@ -9,15 +9,29 @@ const $ = (s) => document.querySelector(s)
   || (typeof window.__gmDetachedEl === 'function' ? window.__gmDetachedEl(s) : null);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
-// 界面主题：浅色 / 深色（两套都属于现代扁平化）
+// 界面主题：浅色 / 深色 / 跟随系统（三套都属于现代扁平化）
 // dark=深色底（用于图表配色 / color-scheme / 应用标题栏）；title=窗口标题栏底色
 const THEME_META = {
   'light': { dark: false, title: '#ffffff' },
   'dark':  { dark: true,  title: '#1e1e1e' },
 };
-// 把任意历史值归一为当前支持的主题；缺省用浅色（旧 aurora 也迁到浅色）
+// 把任意历史值归一为当前支持的主题模式：light | dark | auto（旧 aurora 也迁到浅色）
 function normalizeTheme(theme) {
-  return theme === 'dark' ? 'dark' : 'light';
+  const t = String(theme || '').trim().toLowerCase();
+  return t === 'dark' || t === 'auto' ? t : 'light';
+}
+// 系统是否偏好深色（无 matchMedia 的环境按浅色）
+function systemPrefersDark() {
+  try {
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  } catch (e) {
+    return false;
+  }
+}
+// 把模式解析成实际渲染主题：auto 跟随系统，其余原样
+function resolveTheme(theme) {
+  const mode = normalizeTheme(theme);
+  return mode === 'auto' ? (systemPrefersDark() ? 'dark' : 'light') : mode;
 }
 // 当前主题是否深色底（图表 / 图谱等需要按明暗配色的地方统一用这个判断）
 function isDarkTheme() {

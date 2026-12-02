@@ -495,9 +495,17 @@ function applySessionPatch(p, message) {
   if (Array.isArray(p.compress_marks)) row.compress_marks = p.compress_marks;
   const idx = Number(p.msg_idx);
   if (!message || !Number.isFinite(idx)) return true;
+  const total = Number(p.msg_total);
   const put = (list, start) => {
     if (!Array.isArray(list)) return;
-    const at = idx - (Number(start) || 0);
+    const s0 = Math.max(0, Number(start) || 0);
+    // messages 有两种形态：全量（前面用 null 补齐过，长度就是总条数）和窗口
+    // （长度 = 总条数 - 起点，来自预取 / 按需分页）。
+    // 只有窗口数组才需要减起点；全量数组再减会把刚生成的一条写到几十条之前，
+    // 表现就是「最新的 AI 输出消失、刷新后才回来」。用「长度 + 起点」是否超过
+    // 总条数来区分：窗口数组正好等于总条数，全量数组会多出起点。
+    const windowed = s0 > 0 && (list.length + s0) <= (Number.isFinite(total) ? total : idx + 1);
+    const at = windowed ? idx - s0 : idx;
     if (at >= 0 && at < list.length) list[at] = message;
     else if (at === list.length) list.push(message);
   };
@@ -519,6 +527,7 @@ function renderSessions() {
     }).join(';');
   if (sig === _sessionsRenderSig && box.childElementCount) {
     updateStatusLine();
+    if (typeof window.gmHomeRefresh === 'function') window.gmHomeRefresh();
     return;
   }
   _sessionsRenderSig = sig;
@@ -532,6 +541,8 @@ function renderSessions() {
   updateStatusLine();
   syncAgentUI();
   if (typeof renderKbBadge === 'function') renderKbBadge();   // 侧栏知识库「未绑定」角标
+  // 首屏状态（会话数 / 未读 / 项目 / 最近会话）跟着侧栏一起刷新
+  if (typeof window.gmHomeRefresh === 'function') window.gmHomeRefresh();
 }
 
 /* ---------------- 会话消息预取 ----------------
@@ -554,10 +565,14 @@ async function prefetchSessionMessages(id) {
     if (!r || !r.ok || !Array.isArray(r.messages) || !r.messages.length) return;
     if (state.msgCache && state.msgCache[id]) return;           // 期间已经缓存过
     if (!state.msgCache) state.msgCache = {};
+    // 缓存统一存「全局长度」的数组（前面用 null 补齐）：切会话时 renderMessages
+    // 按全局下标定位，直接放窗口数组会画出一屏空白；applySessionsPayload 的合并
+    // 分支也假定缓存是按全局下标存的，窗口数组放进去会把后续消息挪位。
+    const from = Math.max(0, Number(r.from) || 0);
     state.msgCache[id] = {
-      messages: r.messages,
-      msg_loaded_start: Number(r.from) || 0,
-      msg_total: Number(r.total) || r.messages.length,
+      messages: from > 0 ? new Array(from).fill(null).concat(r.messages) : r.messages,
+      msg_loaded_start: from,
+      msg_total: Number(r.total) || (from + r.messages.length),
     };
     if (typeof trimMsgCache === 'function') trimMsgCache();
   } catch (e) { /* 预取失败静默：点开时还有正常请求兜底 */ }
@@ -720,6 +735,9 @@ async function ssFocusMessage(idx, q) {
     await new Promise((r) => setTimeout(r, 90));
     align();
   }
+  // 跳转目标就是「当前提问」：导轨 / 提问记录面板直接指到它。
+  // 只靠滚动位置推算会停在上一条（目标被居中时目标顶边落在取样线以下）。
+  if (typeof tdMarkJumpTarget === 'function') tdMarkJumpTarget(idx);
   const row = chat.querySelector('[data-idx="' + idx + '"]');
   if (!row) return;
   // 高亮要画在命中词上：这条消息可能有上万像素高，画在外框上根本看不见
@@ -1370,6 +1388,33 @@ function focusComposerAfterSwitch() {
   if (input) input.focus();
 }
 
+/* 会话 / 历史加载反馈：延迟 120ms 才显示，避免本地秒开时闪一下进度条。 */
+let _chatProgressTimer = 0;
+function chatProgress(on) {
+  clearTimeout(_chatProgressTimer);
+  const el = $('#chat-progress');
+  if (!el) return;
+  if (!on) { el.classList.add('hidden'); return; }
+  _chatProgressTimer = setTimeout(() => el.classList.remove('hidden'), 120);
+}
+let _chatHintTimer = 0;
+function chatLoadHint(text) {
+  const col = document.querySelector('.chat-col');
+  if (!col || !text) return;
+  let el = document.getElementById('chat-load-chip');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'chat-load-chip';
+    el.className = 'chat-load-chip';
+    el.setAttribute('role', 'status');
+    col.appendChild(el);
+  }
+  el.textContent = text;
+  clearTimeout(_chatHintTimer);
+  requestAnimationFrame(() => el.classList.add('show'));
+  _chatHintTimer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
 async function selectSession(id) {
   // 切会话时收起搜索结果侧栏：里面的结果是上一个会话的
   if (typeof closeSearchPanel === 'function') closeSearchPanel();
@@ -1382,7 +1427,7 @@ async function selectSession(id) {
     if (prev === DRAFT_SID) {
       if (state.composerDrafts) delete state.composerDrafts[DRAFT_SID];   // 草案没发出去：直接丢
     } else {
-      rememberChatScroll();               // 切走前记住上一个会话读到哪
+      rememberChatScroll(true);           // 切走前记住上一个会话读到哪（含消息锚点）
       saveComposerDraft(prev);            // 切走前收好没发出去的内容
     }
   }
@@ -1390,6 +1435,10 @@ async function selectSession(id) {
   const seq = ++_selectSeq;
   state.sessions.current = id;
   loadComposerDraft(id);                  // 换成本会话自己的草稿
+  // 切会话也换了一份提问列表 / 输入历史：轨道高亮、面板缓存、↑↓ 浏览位置都要归位，
+  // 否则会把上一个会话的高亮或历史位置带过来（看起来就是「跳转后状态没更新」）。
+  if (typeof tdSessionChanged === 'function') tdSessionChanged();
+  if (typeof cmpHistoryReset === 'function') cmpHistoryReset();
   _lastCtx = null;                       // 换会话先清掉旧预算，等新的 context 到了再显示
   if (typeof updateCtxMeter === 'function') updateCtxMeter();
   delete state.unread[id];
@@ -1399,6 +1448,7 @@ async function selectSession(id) {
   const cached = state.msgCache && state.msgCache[id];
   const target = (state.sessions.sessions || []).find((x) => x.id === id);
   const hadCache = !!(cached && target && Array.isArray(cached.messages));
+  if (!hadCache) chatProgress(true);
   const cacheStart = hadCache ? (Number(cached.msg_loaded_start) || 0) : -1;
   const cacheTotal = hadCache ? cached.messages.length : -1;
   if (cached && target && Array.isArray(cached.messages)) {
@@ -1431,8 +1481,10 @@ async function selectSession(id) {
     focusComposerAfterSwitch();
     resetIdeForSession();
     if (r) renderContextBar(r.context);
+    chatProgress(false);
   } catch (e) {
     if (seq !== _selectSeq) return;       // 已被后续点击取代：不要还原成旧会话
+    chatProgress(false);
     state.sessions.current = prev;        // 失败 → 还原高亮，别让界面和实际内容对不上
     loadComposerDraft(prev);              // 草稿也跟着回到原会话，否则会把 B 的内容留在 A
     renderSessions();
@@ -1500,11 +1552,12 @@ async function newSession() {
   }
   const prev = state.sessions.current;
   if (prev) {
-    try { rememberChatScroll(); } catch (e) { /* 还没初始化 */ }
+    try { rememberChatScroll(true); } catch (e) { /* 还没初始化 */ }
     if (prev !== DRAFT_SID) saveComposerDraft(prev);
   }
   state.sessions.current = DRAFT_SID;
   loadComposerDraft(DRAFT_SID);
+  if (typeof cmpHistoryReset === 'function') cmpHistoryReset();
   _lastCtx = null;
   if (typeof updateCtxMeter === 'function') updateCtxMeter();
   renderSessions();                                 // 草案不占侧栏条目
@@ -1515,7 +1568,9 @@ async function newSession() {
   if (typeof renderSendQueue === 'function') renderSendQueue();
   resetIdeForSession();
   const inp = $('#input');
-  if (inp) inp.focus();
+  if (inp) {
+    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+  }
 }
 
 function isDraftSession() {
@@ -2378,6 +2433,10 @@ function buildUserRow(text, index, msg) {
         : '点击查看大图（滚轮缩放 / 拖动平移）';
       const el = document.createElement('img');
       el.alt = '图片';
+      el.loading = 'lazy';
+      el.decoding = 'async';
+      el.addEventListener('load', () => box.classList.add('is-loaded'));
+      el.addEventListener('error', () => box.classList.add('is-loaded', 'missing'));
       box.appendChild(el);
       // 点击开全屏查看器：滚轮缩放、拖动平移、双击切换适应/原始尺寸
       box.onclick = () => imgZoomOpen(el.currentSrc || el.src, '图片预览');
@@ -2558,14 +2617,32 @@ function workDuration(ms) {
   return m + ' 分' + (s ? ' ' + s + ' 秒' : '');
 }
 
-function processFoldLabel(timing, endKind) {
-  const kind = String(endKind || '');
-  if (kind === 'stopped') return '过程 · 已停止';
-  if (kind === 'billing') return '过程 · 余额不足';
-  if (kind === 'network' || kind === 'server' || kind === 'error') return '过程 · 中断';
-  const ms = timing && timing.total_ms;
-  if (kind === 'done') return ms ? '任务耗时 ' + workDuration(ms) : '过程 · 已完成';
-  return ms ? '任务耗时 ' + workDuration(ms) : '过程';
+/* 折叠头状态：四态各有一句可读文案，不再只靠 6px 色点与边框色 */
+function foldStatusText(kind, failed, running) {
+  if (running) return '进行中';
+  const k = String(kind || '');
+  if (k === 'stopped') return '已停止';
+  if (k === 'billing') return '余额不足';
+  if (k === 'network' || k === 'server' || k === 'error') return '已中断';
+  if (failed) return '失败';
+  return '已完成';
+}
+
+/* 折叠头主标题：这一轮到底做了什么（唯一的大字信息）。
+   优先工具动作摘要，其次最后一段思考的首句，最后退回「任务过程」。
+   状态、步数、耗时各有独立字段，不再四项挤在同一行重复。 */
+function processFoldTitle(flow) {
+  if (!flow) return '任务过程';
+  const chips = processChips(flow, 2);
+  if (chips.length) return chips.join(' · ');
+  const thinks = flow.querySelectorAll('.think-body');
+  const last = thinks.length ? thinks[thinks.length - 1] : null;
+  if (last) {
+    const s = thinkLineSummary(last.textContent || '', true);
+    if (s) return clipText(s, 36);
+  }
+  if (flow.querySelector('.ask-card')) return '向你确认信息';
+  return '任务过程';
 }
 
 function clipText(s, n) {
@@ -2597,14 +2674,28 @@ function updateFlowMeta(row) {
   if (!row || !row._flowWrap) return;
   const st = processStats(row._flow);
   if (row._flowMeta) row._flowMeta.textContent = flowMetaText(st);
-  fillProcessChips(row._flowWrap.querySelector('.process-fold-chips'), row._flow);
   row._flowWrap.classList.toggle('has-fail', st.failed > 0);
-  const head = row._flowWrap.querySelector('.process-fold-head');
-  if (head && row._flowLabel) {
-    head.setAttribute('aria-label', '过程：' + row._flowLabel.textContent
-      + (row._flowMeta ? '，' + row._flowMeta.textContent : '')
-      + '，点击展开或收起');
+  const status = row._flowWrap.querySelector('.process-fold-status');
+  if (status) {
+    status.textContent = foldStatusText('', st.failed > 0,
+      row._flowWrap.classList.contains('running'));
   }
+  syncFoldAria(row._flowWrap);
+}
+
+/* 折叠头 aria-label 统一从可见文案拼：标题 / 状态 / 规模 / 耗时只维护一份 */
+function syncFoldAria(wrap) {
+  if (!wrap) return;
+  const head = wrap.querySelector('.process-fold-head');
+  if (!head) return;
+  const parts = [];
+  ['.process-fold-title', '.process-fold-status',
+   '.process-fold-meta', '.process-fold-time'].forEach((sel) => {
+    const el = wrap.querySelector(sel);
+    const t = el && el.textContent.trim();
+    if (t) parts.push(t);
+  });
+  head.setAttribute('aria-label', '过程：' + parts.join('，') + '，点击展开或收起');
 }
 
 // 当前步骤高亮：并行的多个工具会同时高亮，完成一个灭一个。
@@ -2624,7 +2715,7 @@ function unmarkProcessStep(card) {
 }
 
 // 动作摘要：把这一组工具按 TOOL_SUMMARY 聚合成「读取 2 个文件」这类短标签
-function processChips(flow) {
+function processChips(flow, limit) {
   const counts = {};
   if (flow) {
     flow.querySelectorAll('.tool-card').forEach((c) => {
@@ -2633,29 +2724,16 @@ function processChips(flow) {
     });
   }
   const keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-  const max = 3;
+  const max = Number(limit) > 0 ? Number(limit) : 2;
   const out = keys.slice(0, max).map((k) => {
     const fmt = (typeof TOOL_SUMMARY !== 'undefined') ? TOOL_SUMMARY[k] : null;
     if (fmt) return fmt(counts[k]);
     const label = (typeof TOOL_LABELS !== 'undefined')
-      ? (TOOL_LABELS[k] || [null, k])[1] : k;
+      ? (TOOL_LABELS[k] || [null, k.replace(/[._]+/g, ' ')])[1] : k;
     return label + ' ×' + counts[k];
   });
   if (keys.length > max) out.push('+' + (keys.length - max));
   return out;
-}
-
-function fillProcessChips(box, flow) {
-  if (!box) return;
-  const items = processChips(flow);
-  box.textContent = '';
-  items.forEach((t) => {
-    const s = document.createElement('span');
-    s.className = 'process-fold-chip';
-    s.textContent = t;
-    box.appendChild(s);
-  });
-  box.style.display = items.length ? '' : 'none';
 }
 
 // 失败时直接跳到第一个失败步骤；折叠中会先展开
@@ -2664,8 +2742,6 @@ function jumpToFoldFailure(wrap, body) {
   if (wrap.classList.contains('collapsed')) {
     foldTransition(wrap, body, true, { cls: 'collapsed' });
     const head = wrap.querySelector('.process-fold-head');
-    const caret = wrap.querySelector('.process-fold-caret');
-    if (caret) caret.textContent = '▾';
     if (head) head.setAttribute('aria-expanded', 'true');
   }
   const bad = body.querySelector('.tool-card.failed, .tool-card.timed-out, .tool-group.failed');
@@ -2691,21 +2767,51 @@ function expandFoldSteps(body) {
 
 let _foldSeq = 0;
 
-// 过程折叠：思考 + 工具在上，最终答案在下；默认收起。
-// 失败的过程组例外：历史回显时也默认展开，让用户直接看到哪一步失败。
-function buildProcessFold(flow, timing, endKind, open, toolCount, older) {
-  const st = processStats(flow);
-  const kind = String(endKind || '');
-  const failed = st.failed > 0
-    || kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
-  const shouldOpen = !!open || failed;
-  const wrap = document.createElement('div');
-  wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
-    + (failed ? ' has-fail' : '')
-    + (kind === 'stopped' ? ' stopped' : '')
-    + (!kind || kind === 'done' ? ' done' : '')
-    + (flow.querySelector('.tool-result-media') ? ' has-media' : '')
-    + (older ? ' is-older' : '');
+/* 折叠开合记忆：按「会话 + 消息序号 + 过程组序号」记住用户最后一次选择。
+   只存内存时切会话就丢；落 localStorage 后刷新也能还原。
+   数量封顶 + 防抖写盘，避免长会话无限膨胀。 */
+const FOLD_MEM_KEY = 'gm.fold.open.v1';
+const FOLD_MEM_MAX = 400;
+let _foldMem = null;
+let _foldMemTimer = 0;
+
+function foldMemStore() {
+  if (_foldMem) return _foldMem;
+  _foldMem = {};
+  try {
+    const obj = JSON.parse(localStorage.getItem(FOLD_MEM_KEY) || 'null');
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) _foldMem = obj;
+  } catch (e) { _foldMem = {}; }
+  return _foldMem;
+}
+
+function foldMemKey(base, idx) {
+  return String((state.sessions && state.sessions.current) || '') + '|' + base + '|' + idx;
+}
+
+function foldMemGet(key) {
+  const v = foldMemStore()[key];
+  return typeof v === 'boolean' ? v : null;
+}
+
+function foldMemSet(key, open) {
+  const store = foldMemStore();
+  store[key] = !!open;
+  const keys = Object.keys(store);
+  if (keys.length > FOLD_MEM_MAX) {
+    keys.slice(0, keys.length - FOLD_MEM_MAX).forEach((k) => { delete store[k]; });
+  }
+  clearTimeout(_foldMemTimer);
+  _foldMemTimer = setTimeout(() => {
+    try { localStorage.setItem(FOLD_MEM_KEY, JSON.stringify(store)); }
+    catch (e) { /* 配额满时放弃持久化，本次会话内仍生效 */ }
+  }, 250);
+}
+
+/* 统一折叠头：流式与历史回显共用同一套结构，避免两处各写一份后走样。
+   顺序 = 状态点 / 做了什么 / 状态文字 / 规模 / 耗时 / 失败入口 / 展开图标。 */
+function buildFoldHead(opts) {
+  const o = opts || {};
   const head = document.createElement('div');
   head.className = 'process-fold-head';
   const dot = document.createElement('span');
@@ -2713,40 +2819,68 @@ function buildProcessFold(flow, timing, endKind, open, toolCount, older) {
   dot.setAttribute('aria-hidden', 'true');
   const title = document.createElement('span');
   title.className = 'process-fold-title';
-  title.textContent = processFoldLabel(timing, endKind);
-  const chips = document.createElement('span');
-  chips.className = 'process-fold-chips';
-  fillProcessChips(chips, flow);
+  title.textContent = o.title || '任务过程';
+  const status = document.createElement('span');
+  status.className = 'process-fold-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.textContent = o.status || '';
   const meta = document.createElement('span');
   meta.className = 'process-fold-meta';
-  const toolN = Number(toolCount) || 0;
-  const metaText = flowMetaText(st);
-  meta.textContent = metaText + (toolN ? (metaText ? ' · ' : '') + toolN + ' 次工具' : '');
+  const time = document.createElement('span');
+  time.className = 'process-fold-time';
   const failBtn = document.createElement('button');
   failBtn.type = 'button';
   failBtn.className = 'process-fold-fail';
   failBtn.textContent = '查看失败';
   const caret = document.createElement('span');
   caret.className = 'process-fold-caret';
-  caret.textContent = shouldOpen ? '▾' : '▸';
+  caret.setAttribute('aria-hidden', 'true');
+  // 固定用 ▾，收起态交给 CSS 旋转：字符 + 旋转各改一半会指错方向
+  caret.textContent = '▾';
   head.appendChild(dot);
   head.appendChild(title);
-  head.appendChild(chips);
+  head.appendChild(status);
   head.appendChild(meta);
+  head.appendChild(time);
   head.appendChild(failBtn);
   head.appendChild(caret);
+  return { head: head, dot: dot, title: title, status: status,
+           meta: meta, time: time, failBtn: failBtn, caret: caret };
+}
+
+// 过程折叠：思考 + 工具在上，最终答案在下；默认收起。
+// open：true / false 表示用户已表达过开合意愿；undefined 走默认规则（失败展开）。
+// foldKey：记忆键；有值时点击开合会写回，重渲染 / 切会话 / 刷新后还原。
+function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
+  const st = processStats(flow);
+  const kind = String(endKind || '');
+  const failed = st.failed > 0
+    || kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
+  const shouldOpen = (open === true || open === false) ? open : failed;
+  const wrap = document.createElement('div');
+  wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
+    + (failed ? ' has-fail' : '')
+    + (kind === 'stopped' ? ' stopped' : '')
+    + (!kind || kind === 'done' ? ' done' : '')
+    + (flow.querySelector('.tool-result-media') ? ' has-media' : '')
+    + (older ? ' is-older' : '');
+  const parts = buildFoldHead({
+    title: processFoldTitle(flow),
+    status: foldStatusText(kind, failed, false),
+  });
+  const head = parts.head;
+  parts.meta.textContent = flowMetaText(st);
+  parts.time.textContent = timing && timing.total_ms ? workDuration(timing.total_ms) : '';
   const body = document.createElement('div');
   body.className = 'process-fold-body';
   const bodyId = 'pf-' + (++_foldSeq);
   body.id = bodyId;
   head.setAttribute('aria-controls', bodyId);
-  head.setAttribute('aria-label', '过程：' + title.textContent
-    + (meta.textContent ? '，' + meta.textContent : '')
-    + '，点击展开或收起');
   body.appendChild(flow);
   wrap.appendChild(head);
   wrap.appendChild(body);
-  failBtn.onclick = (e) => {
+  parts.failBtn.onclick = (e) => {
     e.stopPropagation();
     jumpToFoldFailure(wrap, body);
   };
@@ -2754,12 +2888,13 @@ function buildProcessFold(flow, timing, endKind, open, toolCount, older) {
     const next = !foldIsOpen(wrap, 'collapsed');
     foldTransition(wrap, body, next, { cls: 'collapsed' });
     if (next) expandFoldSteps(body);
-    caret.textContent = next ? '▾' : '▸';
     head.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (foldKey) foldMemSet(foldKey, next);
   };
   head.onclick = toggle;
   makeClickable(head, toggle, '展开 / 收起过程');
   head.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+  syncFoldAria(wrap);
   observeProcessFold(wrap);
   return wrap;
 }
@@ -3608,6 +3743,10 @@ const TOOL_LABELS = {
   read_files: ['note', '批量读取'], search_files: ['search', '搜索文件'],
   search_code: ['search', '语义检索'],
   repo_map: ['list', '仓库结构'],
+  fetch_url: ['globe', '抓取网页'],
+  attachment_read: ['note', '读取附件'],
+  'memory.apply': ['brain', '写入记忆'],
+  'note.search': ['search', '检索笔记'], 'note.read': ['note', '读笔记'],
   write_file: ['pencil', '写文件'], edit_file: ['pencil', '修改文件'], make_dir: ['folder-plus', '新建目录'],
   archify: ['branch', '架构图'],
   move_file: ['box', '移动'], delete_file: ['trash', '删除'], ask_user: ['question', '提问'],
@@ -3637,6 +3776,11 @@ const TOOL_SUMMARY = {
   search_files: (n) => '搜索 ' + n + ' 次',
   search_code: (n) => '语义检索 ' + n + ' 次',
   repo_map: (n) => '查看结构 ' + n + ' 次',
+  fetch_url: (n) => '抓取 ' + n + ' 个网页',
+  attachment_read: (n) => '读取 ' + n + ' 个附件',
+  'memory.apply': (n) => '写入记忆 ' + n + ' 次',
+  'note.search': (n) => '检索笔记 ' + n + ' 次',
+  'note.read': (n) => '读取笔记 ' + n + ' 次',
   write_file: (n) => '写入 ' + n + ' 个文件',
   edit_file: (n) => '修改 ' + n + ' 个文件',
   make_dir: (n) => '新建 ' + n + ' 个目录',
@@ -4479,17 +4623,7 @@ function planPanelRender() {
   const steps = (plan && plan.steps) || [];
   if (!steps.length) {
     box.innerHTML = '<p class="insp-plan-empty">本会话还没有执行计划。'
-      + '让 AI 先规划，或输入 /plan 显式要求先出计划再动手。</p>'
-      + '<button type="button" class="ghost wide insp-btn" id="insp-plan-start">让 AI 先规划</button>';
-    const b = box.querySelector('#insp-plan-start');
-    if (b) {
-      b.onclick = () => {
-        const input = $('#input');
-        if (!input) return;
-        input.value = '/plan ';
-        input.focus();
-      };
-    }
+      + '多步任务开始时，规划者会自动给出草案，由主代理落成计划卡。</p>';
     return;
   }
   const done = steps.filter((s) => s.status === 'done').length;
@@ -5220,12 +5354,20 @@ async function renderPendingCards() {
   scrollToBottom();
 }
 
+/* P2-2：短结果直接展开，少点一层。
+   过程折叠 → 步骤组 → 工具卡 三层都是可折叠的，两行输出也要点三次才看得见，
+   这是「外层展开了里面还是一堆折叠头」的主要来源。短结果自动展开后，
+   打开过程折叠（步骤组会被 expandFoldSteps 一并展开）即可直接读到内容。
+   长结果（构建日志 / 大 diff）仍默认收起，避免把过程折叠撑爆。 */
+const INLINE_TOOL_LINES = 6;
+const INLINE_TOOL_CHARS = 400;
+
 /* collapse=true：结果默认收起，点这一行才展开 */
 function buildToolCard(name, args, collapse) {
   const gi = toolGitInfo(name, args);
   const info = gi ? ['branch', 'Git · ' + gi.sub] : (TOOL_LABELS[name] || ['gear', name]);
   const card = document.createElement('div');
-  card.className = 'tool-card running'
+  card.className = 'tool-card card-base running'
     + (gi ? ' git-op' : '')
     + (gi && gi.risk ? ' git-risk' : '')
     + (collapse === false ? ' always-open' : '');
@@ -5478,6 +5620,16 @@ function finishToolCard(card, obj) {
     pre.textContent = obj.result;
     card.classList.add('has-result');
     applyToolResultImage(card, obj.result);
+    // P2-2：短结果直接展开，省掉「再点一次工具卡」这一层
+    const txt = String(obj.result);
+    const short = txt.length <= INLINE_TOOL_CHARS
+      && txt.split('\n').length <= INLINE_TOOL_LINES;
+    // 带截图的结果不自动展开：媒体块本来就单独展示，再展开文本会重复占位
+    if (short && !card.querySelector('.tool-result-media')) {
+      card.classList.add('open');
+      const th = card.querySelector('.tool-head');
+      if (th) th.setAttribute('aria-expanded', 'true');
+    }
   }
   if (obj.undo) addWriteActions(card, obj);
 }
@@ -5703,7 +5855,7 @@ function askReadAttach(file, kind, done) {
    agent 在后台阻塞等待提交结果，点完再继续往下做。 */
 function buildActionCard(list, qid, meta) {
   const card = document.createElement('div');
-  card.className = 'ask-card act-card';
+  card.className = 'ask-card card-base act-card';
   const head = (txt) => '<div class="ask-head"><span class="ask-q">' +
     icon('check-square') + ' ' + txt + '</span></div>';
   const summary = (arr) => '<div class="ask-chosen-list">' + arr.map((q, i) =>
@@ -5805,7 +5957,7 @@ function buildAskGroup(qs, qid, meta) {
   // 其他模式保持原来的「随时提交全部」。
   const solo = (typeof state !== 'undefined' && state.uiMode === 'solo');
   const card = document.createElement('div');
-  card.className = 'ask-card';
+  card.className = 'ask-card card-base';
 
   // 已作答：只读展示「问题 → 回答」
   const doneHtml = (arr) =>
@@ -6457,7 +6609,7 @@ function appendExploreBatchCards(wrap, tools) {
 
 function buildExploreBatchCard(batch, args) {
   const card = document.createElement('div');
-  card.className = 'explore-batch-card';
+  card.className = 'explore-batch-card card-base';
   card.dataset.batch = batch;
   const goal = String((args && args.goal) || '').trim();
   const n = Number((args && args.questions) || 0) || 0;
@@ -7008,21 +7160,28 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   // 只有开合状态数量与重建后的过程组完全对得上才按索引沿用，避免错位。
   const openMap = (Array.isArray(options.openMap) && options.openMap.length === flowCount)
     ? options.openMap : null;
+  // 记忆键基座（消息序号）：同一会话内重渲染 / 切走再回来都能对上同一条消息
+  const foldBase = (options.foldKeyBase === 0 || options.foldKeyBase)
+    ? String(options.foldKeyBase) : '';
   let flowIdx = 0;
   segments.forEach((s, i) => {
     if (s.type === 'node') { nodes.push(s.node); return; }
     const isLast = i === lastFlowIdx;
-    // 收尾重排时沿用流式期间用户实际的开合状态；没有 openMap 就按旧规则只开最后一组。
-    const wanted = openMap
-      ? (flowIdx < openMap.length ? !!openMap[flowIdx] : false)
-      : (options.open === true && isLast);
+    const memKey = foldBase ? foldMemKey(foldBase, flowIdx) : '';
+    const remembered = memKey ? foldMemGet(memKey) : null;
+    // 用户手动开合过 → 以记忆为准；否则沿用流式收尾的 openMap，再否则按默认规则。
+    const wanted = remembered !== null
+      ? remembered
+      : (openMap
+        ? (flowIdx < openMap.length ? !!openMap[flowIdx] : false)
+        : (options.open === true && isLast ? true : undefined));
     const wrap = buildProcessFold(
       s.body,
       isLast ? timing : null,
       isLast ? (endKind || 'done') : 'done',
       wanted,
-      s.toolCount,
-      !isLast);
+      !isLast,
+      memKey);
     nodes.push(wrap);
     flows.push({ wrap: wrap, body: s.body, toolCount: s.toolCount });
     flowIdx += 1;
@@ -7067,7 +7226,8 @@ function buildAiRowFromBlocks(m, index) {
   }
 
   const view = buildBlocksView(m.blocks, m.timing, m.end_reason && m.end_reason.kind,
-                               { tools: m.tools, open: false });
+                               { tools: m.tools, open: false,
+                                 foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
   view.segments.forEach((n) => wrap.appendChild(n));
   const secs = [];
@@ -7626,7 +7786,7 @@ function makeMoreBtn(start) {
     // 自动补载时位置原地不动、按钮消失，用户看不出发生了什么 —— 给一条短提示
     if (_autoMoreAt && Date.now() - _autoMoreAt < 3000) {
       _autoMoreAt = 0;
-      toast('已补载 ' + n + ' 条更早消息');
+      chatLoadHint('已补载 ' + n + ' 条更早消息');
     }
   };
   return more;
@@ -7640,6 +7800,7 @@ async function loadOlderMessages(before, limit, silent) {
   if (from <= 0) return false;
   const btn = $('#chat .load-more');
   if (btn) { btn.disabled = true; btn.textContent = '正在加载…'; }
+  chatProgress(true);
   try {
     const r = await api('/api/session/messages', {
       session_id: s.id, before: from, limit: limit || RENDER_PAGE,
@@ -7654,13 +7815,15 @@ async function loadOlderMessages(before, limit, silent) {
     if (!silent) renderMessages(start, false);   // 增量插到最前面，保持视觉位置
     if (_autoMoreAt && Date.now() - _autoMoreAt < 3000) {
       _autoMoreAt = 0;
-      toast('已补载 ' + r.messages.length + ' 条更早消息');
+      chatLoadHint('已补载 ' + r.messages.length + ' 条更早消息');
     }
     return true;
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = '↑ 加载更早的消息'; }
     toastErr('加载更早消息', e);
     return false;
+  } finally {
+    chatProgress(false);
   }
 }
 
@@ -7893,9 +8056,11 @@ function renderMessages(fromIndex, forceWindow, opts) {
   } else if (_liveData) {
     _skipIdx = (_lastMsg && _lastMsg.role === 'assistant') ? total - 1 : -1;
   }
-  // 窗口与内容都没变（例如后台事件只改了别的字段）：保留现有 DOM 与滚动位置
-  const _sig = (window.GM_RENDER && GM_RENDER.messagesSignature)
-    ? GM_RENDER.messagesSignature(msgs, start, total) : '';
+  // 窗口与内容都没变（例如后台事件只改了别的字段）：保留现有 DOM 与滚动位置。
+  // 指纹必须带会话 id：两个会话窗口内容恰好相同时，不能因此跳过渲染（否则切过去
+  // 看到的还是上一个会话的 DOM）。
+  const _sig = ((window.GM_RENDER && GM_RENDER.messagesSignature)
+    ? GM_RENDER.messagesSignature(msgs, start, total) : '') + '@' + _sid;
   const _sigOf = (window.GM_RENDER && window.GM_RENDER.messageSig)
     ? window.GM_RENDER.messageSig : null;
   // 定向替换的窗口指纹：会话、区间、消息总数、被实时行承担的那条、压缩点。

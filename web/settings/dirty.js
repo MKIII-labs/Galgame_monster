@@ -68,6 +68,20 @@ function collectSettings() {
   if ($('#ide-autosave')) cfg.ide_autosave = $('#ide-autosave').value || 'off';
   if ($('#ui-process-follow')) cfg.ui_process_follow = !!$('#ui-process-follow').checked;
   if ($('#avatar-motion')) cfg.avatar_motion = $('#avatar-motion').value || 'calm';
+  if ($('#ui-font-scale')) cfg.ui_font_scale = parseFloat($('#ui-font-scale').value) || 1;
+  if ($('#ui-line-scale')) cfg.ui_line_scale = parseFloat($('#ui-line-scale').value) || 1;
+  if ($('#ui-density')) cfg.ui_density = $('#ui-density').value === 'compact' ? 'compact' : 'comfortable';
+  if ($('#eye-care')) {
+    const ec = $('#eye-care').value;
+    cfg.eye_care = ec === 'soft' || ec === 'strong' ? ec : 'off';
+  }
+  if ($('#ui-contrast')) cfg.ui_contrast = $('#ui-contrast').value === 'high' ? 'high' : 'normal';
+  if ($('#reader-follow-global-font')) {
+    cfg.reader_follow_global_font = !!$('#reader-follow-global-font').checked;
+  }
+  if ($('#eye-care-night')) cfg.eye_care_night_enabled = !!$('#eye-care-night').checked;
+  if ($('#reader-auto-eye-care')) cfg.reader_auto_eye_care = !!$('#reader-auto-eye-care').checked;
+  if ($('#eye-break-reminder')) cfg.eye_break_reminder = !!$('#eye-break-reminder').checked;
 
   cfg.speech_polish = !!$('#speech-polish').checked;
 

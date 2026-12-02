@@ -61,7 +61,7 @@ const SETTINGS_PAGES = [
     desc: '主题、氛围、对话过程与编辑器',
     panes: ['appearance'] },
   { id: 'speech', group: '体验', title: '语音与提醒',
-    desc: '语音输入、朗读与定时提醒',
+    desc: '语音输入与定时提醒',
     panes: ['speech', 'remind'] },
   { id: 'keys', group: '体验', title: '快捷键',
     desc: '查看与修改快捷键',

@@ -175,7 +175,8 @@ function setSettingsTab(name) {
   $$('#modal .pane').forEach((pn) => pn.classList.toggle('hidden', show.indexOf(pn.dataset.pane) < 0));
   // 外观页平时是 detached 的：重新挂上时补一次主题卡片状态
   if (name === 'appearance' && typeof syncThemeCards === 'function') {
-    const th = normalizeTheme(document.documentElement.getAttribute('data-theme')
+    const th = normalizeTheme(document.documentElement.getAttribute('data-theme-choice')
+      || document.documentElement.getAttribute('data-theme')
       || ((typeof draftCfg !== 'undefined' && draftCfg && draftCfg.theme) || ''));
     syncThemeCards(th);
   }

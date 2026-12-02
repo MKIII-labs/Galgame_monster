@@ -40,7 +40,7 @@ function skillOpenSettings() {
 /* 建卡：head 始终可见（名字 + 状态），正文默认收起，点一下展开步骤原文 */
 function buildSkillCard(toolName, args) {
   const card = document.createElement('div');
-  card.className = 'skcard running';
+  card.className = 'skcard card-base running';
   card._skillTool = toolName;
   const name = skillArgName(args);
   card._skillName = name;

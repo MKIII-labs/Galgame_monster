@@ -8,6 +8,7 @@ import { route } from "../router.ts";
 import { useChatForVision } from "../domain/config.ts";
 import { currentContext } from "../domain/context.ts";
 import { extract as extractDoc } from "../domain/docparse.ts";
+import { ocrPdf } from "../domain/docRead.ts";
 import {
   findSession, loadSessions, saveSessions, slimSessions,
 } from "../domain/sessions.ts";
@@ -77,7 +78,9 @@ route("/api/attach/reparse")(async (h) => {
       warn = "附件是空文件";
     } else if (raw) {
       try {
-        const got = await extractDoc(String(meta["name"] ?? basename(file)), new Uint8Array(raw));
+        const got = await extractDoc(
+          String(meta["name"] ?? basename(file)), new Uint8Array(raw), ocrPdf,
+        );
         text = got.text;
         warn = got.warn;
       } catch (e) {

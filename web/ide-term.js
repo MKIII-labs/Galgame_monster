@@ -13,7 +13,7 @@
 
 const IDE_TERM_H_KEY = 'ide_term_height_v1';
 const IDE_TERM_DEFAULT_H = 240;
-const IDE_TERM_FONT = 14;
+const IDE_TERM_FONT = 15;
 const IDE_TERM_SCROLLBACK = 1000;
 
 let ideTerms = [];             // 所有终端实例：{ k, term, fit, host, tid, ... }

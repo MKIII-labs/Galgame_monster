@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light" data-theme-mode="light">
+<html lang="zh-CN" data-theme="light" data-theme-mode="light" data-theme-choice="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,14 +13,21 @@
      用 --app 回退时这里什么都不做，仍由系统标题栏负责。 */
   if (window.gmWin) document.documentElement.classList.add('electron');
   /* 开屏前先恢复上次的明暗主题，避免首帧闪一下旧配色。
+     light / dark 直接渲染；auto 按系统偏好解析成实际明暗，但保留 auto 选择态。
      历史值 aurora / 其它一律迁移到浅色。 */
   (function () {
     try {
       var root = document.documentElement;
-      var t = localStorage.getItem('gm.theme') === 'dark' ? 'dark' : 'light';
-      var dark = t === 'dark';
+      var saved = localStorage.getItem('gm.theme');
+      var mode = saved === 'dark' || saved === 'auto' ? saved : 'light';
+      var dark = mode === 'dark'
+        || (mode === 'auto' && !!(window.matchMedia
+             && window.matchMedia('(prefers-color-scheme: dark)').matches));
+      var t = dark ? 'dark' : 'light';
       root.setAttribute('data-theme', t);
+      root.setAttribute('data-theme-choice', mode);
       root.setAttribute('data-theme-mode', dark ? 'dark' : 'light');
+      root.setAttribute('data-contrast', localStorage.getItem('gm.contrast') === 'high' ? 'high' : 'normal');
       root.style.colorScheme = dark ? 'dark' : 'light';
       var tc = document.querySelector('meta[name="theme-color"]');
       if (tc) tc.setAttribute('content', dark ? '#1e1e1e' : '#ffffff');
@@ -70,6 +77,10 @@
 <!-- 样式按功能拆分，按顺序加载（顺序即层叠顺序，等价于原来的单文件） -->
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/base-chat.css">
+<link rel="stylesheet" href="/static/css/base-composer.css">
+<link rel="stylesheet" href="/static/css/base-overlay.css">
+<link rel="stylesheet" href="/static/css/base-misc.css">
 <link rel="stylesheet" href="/static/css/notes.css">
 <link rel="stylesheet" href="/static/css/kb.css">
 <link rel="stylesheet" href="/static/css/vscode.css">
@@ -84,7 +95,6 @@
 <link rel="stylesheet" href="/static/css/hall.css">
 <link rel="stylesheet" href="/static/css/hall-stock.css">
 <link rel="stylesheet" href="/static/css/hall-math.css">
-<link rel="stylesheet" href="/static/css/hall-dojo.css">
 <link rel="stylesheet" href="/static/css/hall-interview.css">
 <link rel="stylesheet" href="/static/css/hall-plugins.css">
 <link rel="stylesheet" href="/static/css/work.css">
@@ -359,6 +369,8 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="3.5" width="12" height="14" rx="2"/><path d="M15.5 20.5h-9a2 2 0 01-2-2V7"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.4"/><path d="M9 4.8v14.4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6"/><path d="M6 13c0-3 3-6 6-6h3.8"/></symbol>
   <symbol id="i-select" viewBox="0 0 24 24"><path d="M8 4H6.5A2.5 2.5 0 004 6.5V8M16 4h1.5A2.5 2.5 0 0120 6.5V8M20 16v1.5a2.5 2.5 0 01-2.5 2.5H16M8 20H6.5A2.5 2.5 0 014 17.5V16"/><path d="M12 8v8M14.5 8h-5"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 5.8l9 6.2-9 6.2z"/><path d="M17.5 5.5v13"/></symbol>
@@ -495,6 +507,11 @@
             var w = parseInt(localStorage.getItem('gm.ideChatW') || '', 10);
             if (w >= 300 && w <= 820) {
               document.documentElement.style.setProperty('--ide-chat-w', w + 'px');
+            }
+            // 折叠状态同样要在首帧前恢复，否则先展开再收起会跳一下
+            var fold = localStorage.getItem('gm.ide.chatFold');
+            if (main && (fold === '1' || (fold === null && window.innerWidth < 1300))) {
+              main.classList.add('chat-folded');
             }
           }
         } catch (e) { /* 隐私模式：退回正常初始化 */ }
@@ -698,6 +715,9 @@
           <button id="ide-md-btn" class="ico-btn hidden" title="Markdown 预览（Ctrl+Shift+V）"><svg class="ic"><use href="#i-book"/></svg></button>
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
           <button id="ide-diff-btn" class="ico-btn hidden" title="查看 AI 变更审阅"><svg class="ic"><use href="#i-history"/></svg></button>
+          <button id="ide-chat-fold" class="ico-btn" type="button"
+                  title="折叠 AI 对话（Ctrl+Alt+J）" aria-label="折叠 AI 对话" aria-pressed="false"
+                  ><svg class="ic"><use href="#i-sidebar"/></svg></button>
           <button id="ide-save" class="ico-btn" title="保存（Ctrl+S）"><svg class="ic"><use href="#i-save"/></svg></button>
         </div>
         <!-- 面包屑：VS Code 的 22px 路径条（这份 Monaco 构建没有内置 breadcrumbs） -->
@@ -932,6 +952,11 @@
           <button type="button" data-wview="stats" role="tab" aria-selected="false">复盘</button>
         </div>
         <div class="work-head-right">
+          <button id="work-focus-pill" class="work-focus-pill hidden" type="button"
+                  title="专注计时">
+            <span class="work-focus-ring" id="work-focus-ring"></span>
+            <span class="work-focus-time" id="work-focus-time">25:00</span>
+          </button>
           <button id="work-ai-toggle" class="work-btn ghost work-ai-toggle" type="button"
                   title="打开 AI 工作助手">AI 助手</button>
           <select id="work-scene" class="work-select" title="场景包：办公 / 学习 / 生活"></select>
@@ -946,6 +971,9 @@
               <button id="work-workflows" class="work-btn ghost" title="工作流：触发器 → 动作">工作流</button>
               <button id="work-memory" class="work-btn ghost" title="统一记忆：检索与手动记录">记忆</button>
               <button id="work-backup" class="work-btn ghost" title="导出 / 预检 / 恢复全量数据">备份</button>
+              <button id="work-ics-export" class="work-btn ghost" title="导出日历为 .ics（可导入系统日历 / 其它应用）">导出日历</button>
+              <button id="work-ics-import" class="work-btn ghost" title="从 .ics 文件导入日程">导入日历</button>
+              <input id="work-ics-file" type="file" accept=".ics,text/calendar" hidden>
             </div>
           </div>
         </div>
@@ -1056,6 +1084,13 @@
 
     <div class="chat-col">
 
+    <div id="chat-progress" class="chat-progress hidden" aria-hidden="true"></div>
+
+    <!-- IDE 折叠 AI 对话后只留这一条展开按钮 -->
+    <button id="ide-chat-open" class="ide-chat-open" type="button"
+            title="展开 AI 对话（Ctrl+Alt+J）" aria-label="展开 AI 对话"
+            ><svg class="ic"><use href="#i-chat"/></svg></button>
+
     <div id="find-bar" class="find-bar hidden">
       <input id="find-input" class="find-input" placeholder="在对话中查找…">
       <span id="find-count" class="find-count"></span>
@@ -1074,7 +1109,7 @@
 
         <div class="nh-shell">
           <header class="nh-head">
-            <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state">就绪</span></div>
+            <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state" role="status" aria-live="polite">就绪</span></div>
             <h1 class="nh-title"><span id="nh-greet">你好</span><span class="nh-caret" aria-hidden="true"></span></h1>
             <p class="nh-sub">把想法丢进来，剩下的我来。</p>
             <div class="nh-meta" id="nh-meta"></div>
@@ -1097,8 +1132,8 @@
                     data-tab="idea" aria-controls="nh-panel-idea" aria-selected="true">灵感</button>
             <button type="button" class="nh-switch-btn" id="nh-tab-recent" role="tab"
                     data-tab="recent" aria-controls="nh-panel-recent" aria-selected="false" tabindex="-1">继续</button>
-            <button type="button" class="nh-switch-btn" id="nh-tab-space" role="tab"
-                    data-tab="space" aria-controls="nh-panel-space" aria-selected="false" tabindex="-1">工作区</button>
+            <button type="button" class="nh-switch-btn" id="nh-tab-project" role="tab"
+                    data-tab="project" aria-controls="nh-panel-project" aria-selected="false" tabindex="-1">项目</button>
           </div>
 
           <div class="nh-panels">
@@ -1114,14 +1149,9 @@
                   <span class="nh-card-copy"><strong>写个能跑的脚本</strong><em>输入输出 · 异常处理</em></span>
                   <span class="nh-card-go" aria-hidden="true">↗</span>
                 </button>
-                <button type="button" class="nh-card" data-send="1" data-prompt="帮我审查当前项目的最近改动：按风险排序，指出具体文件和可落地的改法。">
+                <button type="button" class="nh-card" data-action="review">
                   <span class="nh-card-ico"><svg class="ic"><use href="#i-debug"/></svg></span>
-                  <span class="nh-card-copy"><strong>审一次代码</strong><em>风险 · 坏味道 · 改法</em></span>
-                  <span class="nh-card-go" aria-hidden="true">↗</span>
-                </button>
-                <button type="button" class="nh-card" data-send="1" data-prompt="读一下项目里的 NOTES.md，总结上次做到哪一步，并给出下一步计划。">
-                  <span class="nh-card-ico"><svg class="ic"><use href="#i-history"/></svg></span>
-                  <span class="nh-card-copy"><strong>接着上次继续</strong><em>读笔记 · 对齐进度</em></span>
+                  <span class="nh-card-copy"><strong>审一次代码</strong><em>选项目 · 选范围 · 按风险排序</em></span>
                   <span class="nh-card-go" aria-hidden="true">↗</span>
                 </button>
                 <button type="button" class="nh-card" data-prompt="帮我调研一个主题并给出结论：{{调研主题}}。先列关键问题，再给证据和取舍。">
@@ -1133,40 +1163,38 @@
             </section>
 
             <section class="nh-panel" id="nh-panel-recent" role="tabpanel" aria-labelledby="nh-tab-recent" hidden>
+              <button type="button" class="nh-resume" id="nh-resume" hidden>
+                <span class="nh-resume-ico"><svg class="ic"><use href="#i-history"/></svg></span>
+                <span class="nh-resume-copy">
+                  <span class="nh-resume-kicker">接着上次继续</span>
+                  <strong id="nh-resume-title"></strong>
+                  <em id="nh-resume-sub"></em>
+                </span>
+                <span class="nh-resume-go">恢复 →</span>
+              </button>
               <div class="nh-recent" id="nh-recent"></div>
               <p class="nh-blank" id="nh-recent-blank" hidden>还没有历史会话，先从一个想法开始。</p>
+              <button type="button" class="nh-more" id="nh-recent-more" hidden>查看全部</button>
             </section>
 
-            <section class="nh-panel" id="nh-panel-space" role="tabpanel" aria-labelledby="nh-tab-space" hidden>
-              <div class="nh-grid nh-grid-space">
-                <button type="button" class="nh-space" data-mode="solo">
-                  <span class="nh-space-ico"><svg class="ic"><use href="#i-chat"/></svg></span>
-                  <span class="nh-space-copy"><strong>Solo 对话</strong><em>多轮对话 · 工具调用</em></span>
-                  <span class="nh-space-go">进入</span>
-                </button>
-                <button type="button" class="nh-space" data-mode="ide">
-                  <span class="nh-space-ico"><svg class="ic"><use href="#i-code"/></svg></span>
-                  <span class="nh-space-copy"><strong>IDE 工作区</strong><em>编辑器 · 文件树 · 终端</em></span>
-                  <span class="nh-space-go">进入</span>
-                </button>
-                <button type="button" class="nh-space" data-mode="hall">
-                  <span class="nh-space-ico"><svg class="ic"><use href="#i-grid"/></svg></span>
-                  <span class="nh-space-copy"><strong>功能大厅</strong><em>面试 · 股市 · 数学</em></span>
-                  <span class="nh-space-go">进入</span>
-                </button>
-                <button type="button" class="nh-space" data-mode="work">
-                  <span class="nh-space-ico"><svg class="ic"><use href="#i-workbench"/></svg></span>
-                  <span class="nh-space-copy"><strong>工作台</strong><em>日程 · 任务 · 产物</em></span>
-                  <span class="nh-space-go">进入</span>
+            <section class="nh-panel" id="nh-panel-project" role="tabpanel" aria-labelledby="nh-tab-project" hidden>
+              <div class="nh-project-head">
+                <span class="nh-project-label">最近项目</span>
+                <button type="button" class="nh-project-pick" id="nh-project-pick">
+                  <svg class="ic"><use href="#i-folder"/></svg><span>选择目录…</span>
                 </button>
               </div>
+              <div class="nh-projects" id="nh-projects"></div>
+              <p class="nh-blank" id="nh-projects-blank" hidden>还没有项目记录。选择一个目录开始。</p>
             </section>
           </div>
 
           <footer class="nh-foot">
-            <span class="nh-key"><kbd>Ctrl</kbd><kbd>K</kbd><span>命令面板</span></span>
-            <span class="nh-key"><kbd>Ctrl</kbd><kbd>I</kbd><span>润色</span></span>
+            <button type="button" class="nh-key" data-nh-key="palette"><kbd class="nh-mod">Ctrl</kbd><kbd>K</kbd><span>命令面板</span></button>
+            <button type="button" class="nh-key" data-nh-key="polish"><kbd class="nh-mod">Ctrl</kbd><kbd>I</kbd><span>润色</span></button>
             <span class="nh-key nh-key-kb"><kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span></span>
+            <button type="button" class="nh-key nh-key-extra" data-nh-key="slash"><kbd>/</kbd><span>指令</span></button>
+            <button type="button" class="nh-key nh-key-extra" data-nh-key="hash"><kbd>#</kbd><span>引用上下文</span></button>
           </footer>
         </div>
       </div>
@@ -1241,9 +1269,10 @@
         </span>
         <div id="rt-panel" class="rt-panel hidden"></div>
       </div>
+      <div id="compose-preview" class="compose-preview hidden" role="region" aria-label="AI 优化预览"></div>
       <div class="composer-box">
         <div id="composer-pop" class="composer-pop hidden" role="listbox" aria-label="输入建议"></div>
-        <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文，/plan 先出计划）"
+        <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）"
                   role="combobox" aria-expanded="false" aria-autocomplete="list"
                   aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
         <button id="btn-clear-input" class="composer-clear hidden" type="button" title="清空输入" aria-label="清空输入">✕</button>
@@ -1285,10 +1314,6 @@
             </span>
             <button id="btn-search" class="pill" title="开启 / 关闭联网搜索">
               <svg class="ic"><use href="#i-search"/></svg>联网搜索
-            </button>
-            <button id="btn-plan" class="pill" type="button" aria-pressed="false"
-                    title="规划模式：先只读探索，再出计划卡；你确认后才开始执行（输入框打 /plan 也可单次触发）">
-              <svg class="ic"><use href="#i-list"/></svg>计划
             </button>
             <span class="agent-wrap">
               <button id="btn-agent" class="pill" title="开启 / 关闭 Agent 沙箱：模型可在指定目录内自主读写文件，并执行白名单内的命令">
@@ -1349,10 +1374,23 @@
                 </div>
               </div>
             </span>
-            <button id="btn-improve" class="pill cap-action"
-                    title="AI 优化输入（Ctrl+I）：润色 / 精简 / 扩写">
-              <svg class="ic"><use href="#i-sparkle"/></svg>AI 优化输入
-            </button>
+            <div class="improve-wrap">
+              <button id="btn-improve" class="pill cap-action"
+                      title="AI 优化输入（Ctrl+I）：轻改，保留原话去歧义">
+                <svg class="ic"><use href="#i-sparkle"/></svg>AI 优化输入
+              </button>
+              <button id="btn-improve-more" class="improve-more" type="button"
+                      title="更多优化方式：深度具体化（Ctrl+Shift+I）" aria-label="更多优化方式"
+                      aria-haspopup="menu" aria-expanded="false">▾</button>
+            </div>
+            <div id="improve-menu" class="improve-menu hidden" role="menu" aria-label="优化方式">
+              <button type="button" role="menuitem" data-improve="polish">
+                <b>轻改</b><i>保留原话，补指代 / 补产出</i>
+              </button>
+              <button type="button" role="menuitem" data-improve="deep">
+                <b>深度具体化</b><i>自动：按输入结构扩写 / 可切换任务单 · Ctrl+Shift+I</i>
+              </button>
+            </div>
             </div><!-- /#cap-tray -->
             <button id="btn-ref-note" class="pill hidden"
                     title="把当前笔记整篇作为参考，随下一条消息一起发送">
@@ -1744,7 +1782,7 @@
           </label>
           <p class="hint" data-search="计划审批 plan review 批准 修改步骤 超时">
             默认开启：出现第一份计划时先弹审批卡，可以批准、提意见或逐条改步骤。
-            `/plan` 规划模式始终生效，不受这个开关影响；关闭后普通任务会直接开始执行。
+            打开后会在第一次写文件 / 跑命令之前等你确认；关闭后计划卡生成即直接执行。
           </p>
           <h4 class="set-group" data-search="脚本编排 workflow script wf.agent 子代理">脚本编排</h4>
           <label class="check-row" data-search="脚本编排 workflow script wf.agent 子代理">
@@ -1835,10 +1873,70 @@
               <span class="theme-card-copy"><strong>深色</strong><em>VS Code 深灰画布 · 层级分明</em></span>
               <span class="theme-card-check" aria-hidden="true">✓</span>
             </button>
+            <button type="button" class="theme-card" data-theme-choice="auto" role="radio" aria-checked="false" tabindex="-1">
+              <span class="theme-preview tp-theme-auto" aria-hidden="true">
+                <span class="tp-side"></span>
+                <span class="tp-main"><span class="tp-line"></span><span class="tp-card"></span><span class="tp-card short"></span></span>
+              </span>
+              <span class="theme-card-copy"><strong>跟随系统</strong><em>按系统明暗自动切换 · 适合日夜混用</em></span>
+              <span class="theme-card-check" aria-hidden="true">✓</span>
+            </button>
             <input type="radio" name="theme" value="light" checked hidden>
             <input type="radio" name="theme" value="dark" hidden>
+            <input type="radio" name="theme" value="auto" hidden>
           </div>
-          <p class="hint">明暗配色参考 VS Code：白色 / 深灰画布（#1e1e1e）、冷灰分层、蓝色强调；左下角「深浅」按钮可随时切换。</p>
+          <p class="hint">明暗配色参考 VS Code：白色 / 深灰画布（#1e1e1e）、冷灰分层、蓝色强调；左下角「深浅」按钮可在浅色 → 深色 → 跟随系统之间循环切换。</p>
+
+          <label class="field-label" for="ui-contrast">对比度</label>
+          <select id="ui-contrast" class="field-input" data-search="对比度 高对比 无障碍 清晰 描边 文字">
+            <option value="normal">标准</option>
+            <option value="high">高对比度（更强文字与描边）</option>
+          </select>
+          <p class="hint">高对比度只提亮文字、描边与语义色，不改布局和色相；适合低视力或强光环境。</p>
+
+          <h4 class="set-group" data-search="可读性 字号 字体 大小 行距 行高 密度 紧凑 全局">可读性</h4>
+          <label class="field-label" for="ui-font-scale">全局字号</label>
+          <select id="ui-font-scale" class="field-input" data-search="字号 字体 大小 全局 缩放">
+            <option value="0.9">小（90%）</option>
+            <option value="1">标准（100%）</option>
+            <option value="1.1">大（110%）</option>
+            <option value="1.2">特大（120%）</option>
+            <option value="1.3">超大（130%）</option>
+          </select>
+          <label class="field-label" for="ui-line-scale">全局行距</label>
+          <select id="ui-line-scale" class="field-input" data-search="行距 行高 松紧 阅读">
+            <option value="0.95">紧凑</option>
+            <option value="1">标准</option>
+            <option value="1.08">宽松</option>
+            <option value="1.15">很宽松</option>
+          </select>
+          <label class="field-label" for="ui-density">界面密度</label>
+          <select id="ui-density" class="field-input" data-search="密度 紧凑 舒适 间距 信息量">
+            <option value="comfortable">舒适（默认间距）</option>
+            <option value="compact">紧凑（同屏显示更多）</option>
+          </select>
+          <p class="hint">只缩放界面令牌（字号 / 行高 / 间距），不改编辑器字号、聊天缩放和阅读器各自的设置；保存后即时生效。</p>
+          <label class="check-row" data-search="阅读器 字号 跟随 全局 联动 pdf">
+            <input type="checkbox" id="reader-follow-global-font"> 阅读器字号跟随全局（关闭时用阅读器自己的 Aa 设置）
+          </label>
+
+          <h4 class="set-group" data-search="护眼 色温 暖色 蓝光 夜间 低蓝光 自动">护眼色温与节奏</h4>
+          <select id="eye-care" class="field-input" data-search="护眼 色温 暖色 蓝光 夜间 低蓝光">
+            <option value="off">关闭</option>
+            <option value="soft">柔和（轻微暖色）</option>
+            <option value="strong">较强（明显降蓝）</option>
+          </select>
+          <p class="hint">在明暗主题之上再叠一层暖色滤镜，降低蓝光刺激，适合夜间长时间阅读；只影响本机显示，不改变界面配色与截图。</p>
+          <label class="check-row" data-search="夜间 自动 护眼 22 7 时段">
+            <input type="checkbox" id="eye-care-night"> 夜间自动护眼（22:00–07:00 用柔和档）
+          </label>
+          <label class="check-row" data-search="阅读器 自动 护眼 暖色 pdf">
+            <input type="checkbox" id="reader-auto-eye-care"> 打开阅读器时自动柔和护眼
+          </label>
+          <label class="check-row" data-search="20-20-20 疲劳 提醒 休息 远眺">
+            <input type="checkbox" id="eye-break-reminder"> 每 20 分钟提醒看远处 20 秒
+          </label>
+          <p class="hint">手动选「柔和 / 较强」时以手动为准；自动护眼只在手动为「关闭」时兜底。疲劳提醒只在窗口可见且聚焦时弹出，默认关闭。</p>
 
           <h4 class="set-group" data-search="过程 步骤 自动跟随 滚动 暂停 高亮">对话过程</h4>
           <label class="check-row" data-search="过程 步骤 自动跟随 滚动 暂停 当前步骤">
@@ -2307,7 +2405,7 @@
               <li><strong>为什么中间会停一下</strong>：每一步动手前它先判断「上一步的结果说明什么、接下来做什么」。这段判断会压成一小段摘要带回下一轮，让它不用重复读同一个文件。</li>
               <li><strong>上一步摘要在哪看</strong>：不单独展示，只作为内部提示；界面上折叠的思考块是模型这一轮真实输出的思维链（要先开「深度思考」）。</li>
               <li><strong>计划会改</strong>：计划是活文档。大型任务会按里程碑（M1 / M2…）分组，每步带验收方式；中途发现新事实、某步失败或里程碑完成时，模型用 <code>plan_patch</code> 改受影响的那几步，卡片标题会显示版本号（v2、v3…），展开底部「变更记录」能看到为什么改。</li>
-              <li><strong>先规划再动手</strong>：在输入框发 <code>/plan 你的目标</code>，这一轮会进入只读规划模式——只读文件 / 搜索 / 提问，先产出「目标 + 完成判据 + 里程碑」，等你确认后再执行。</li>
+              <li><strong>先规划再动手</strong>：多步任务开始时，规划者子代理会先做只读调研并给出草案，主代理用 <code>update_plan</code> 落成计划卡；不需要手动开关。计划审批打开时，第一次写文件 / 跑命令前会先等你确认。</li>
               <li><strong>blocked 是什么意思</strong>：某一步做不了（缺权限、等你决定）时，模型会标成 blocked 而不是死磕。标了 blocked 的步骤算「已处理」，不会再触发自动续跑。</li>
               <li><strong>失败诊断</strong>：工具报错时会附带「这类错误通常怎么解 / 不要用完全相同的参数重试」的提示，避免它一条道走到黑。</li>
               <li><strong>预算提示</strong>：轮次快用完（还剩 3 轮）时会提醒它优先收尾，并把没做完的部分明确告诉你。</li>
@@ -2584,14 +2682,19 @@
 
 <!-- 知识库 / 记忆图谱弹窗 -->
 <!-- 知识库工作区（全屏）：左栏知识库 + 节点列表 / 中栏图谱·列表·时间线 / 右栏检查器 -->
-<div id="kb-modal" class="modal kb-ws hidden" aria-label="知识库">
+<div id="kb-modal" class="modal kb-ws hidden" role="dialog" aria-modal="true" aria-label="知识库" tabindex="-1">
   <div class="kb-shell">
     <header class="kb-top">
+      <button id="kb-toggle-left" class="ghost kb-panel-btn" title="知识库与节点列表"
+        aria-label="展开知识库与节点列表" aria-expanded="false" aria-controls="kb-left-panel">
+        <svg class="ic"><use href="#i-list"/></svg>
+      </button>
       <div class="kb-brand"><svg class="ic"><use href="#i-library"/></svg><span>知识库</span></div>
       <select id="kb-select" class="field-input kb-select" title="切换知识库"></select>
       <div class="kb-search-wrap">
         <svg class="ic kb-search-ico"><use href="#i-search"/></svg>
-        <input id="kb-search" class="kb-search" placeholder="搜索节点（标题 / 标签 / 内容）" autocomplete="off">
+        <input id="kb-search" class="kb-search" aria-label="搜索节点（标题 / 标签 / 内容）"
+          placeholder="搜索节点（标题 / 标签 / 内容）" autocomplete="off">
         <span id="kb-search-count" class="kb-search-count"></span>
         <div id="kb-global-results" class="kb-global-results hidden"></div>
       </div>
@@ -2604,9 +2707,14 @@
       <div class="kb-view-switch" id="kb-view-switch">
         <button id="kb-view-graph" class="kb-viewbtn active" title="关系图谱"><svg class="ic"><use href="#i-graph"/></svg>图谱</button>
         <button id="kb-view-list" class="kb-viewbtn" title="卡片列表"><svg class="ic"><use href="#i-list"/></svg>列表</button>
-        <button id="kb-view-timeline" class="kb-viewbtn" title="按时间排列">时间线</button>
+        <button id="kb-view-timeline" class="kb-viewbtn" title="按时间排列"><svg class="ic"><use href="#i-history"/></svg>时间线</button>
       </div>
       <div class="kb-top-acts">
+        <span id="kb-save-status" class="kb-save-status hidden" role="status" aria-live="polite"></span>
+        <button id="kb-toggle-right" class="ghost kb-panel-btn" title="详情与设置"
+          aria-label="展开详情与设置面板" aria-expanded="false" aria-controls="kb-side-panel">
+          <svg class="ic"><use href="#i-gear"/></svg>
+        </button>
         <button id="kb-add-node" class="ghost"><svg class="ic"><use href="#i-plus"/></svg>节点</button>
         <button id="kb-add-edge" class="ghost" title="在选中的节点与另一个节点之间建立连线"><svg class="ic"><use href="#i-plus"/></svg>连线</button>
         <div class="kb-more">
@@ -2627,7 +2735,7 @@
     </header>
 
     <div class="kb-body">
-      <aside class="kb-left">
+      <aside class="kb-left" id="kb-left-panel" aria-label="知识库与节点列表">
         <div class="kb-lib-title">知识库</div>
         <div id="kb-lib-list" class="kb-lib-list"></div>
         <div class="kb-left-head">
@@ -2651,7 +2759,7 @@
           <option value="">全部主题</option>
         </select>
         <div id="kb-node-list" class="kb-node-list"></div>
-        <div class="kb-left-foot hint">Ctrl/⌘ 点可多选，右键节点可标星</div>
+        <div class="kb-left-foot hint">右键节点可标星 · 图谱内 Ctrl/⌘ 点可多选</div>
       </aside>
 
       <section class="kb-center">
@@ -2660,7 +2768,27 @@
 
       <div id="kb-resizer" class="kb-resizer" title="拖动调整宽度"></div>
 
-      <aside class="kb-side">
+      <aside class="kb-side" id="kb-side-panel" aria-label="节点详情与设置">
+        <nav class="kb-snav" id="kb-side-nav" aria-label="侧栏分区">
+          <button type="button" data-sect="kb-sect-node" class="active">详情</button>
+          <button type="button" data-sect="kb-sect-meta">会话</button>
+          <button type="button" data-sect="kb-sect-recall">检索</button>
+          <button type="button" data-sect="kb-sect-family">主题</button>
+          <button type="button" data-sect="kb-sect-prompt">提示词</button>
+          <button type="button" data-sect="kb-sect-graph">图谱</button>
+        </nav>
+
+        <div id="kb-bulk" class="kb-bulk hidden">
+          <div class="kb-bulk-head">已选 <b id="kb-bulk-count">0</b> 个节点</div>
+          <div class="kb-bulk-actions">
+            <button id="kb-bulk-family" class="ghost">移入主题</button>
+            <button id="kb-bulk-tag" class="ghost">加标签</button>
+            <button id="kb-bulk-merge" class="ghost">合并</button>
+            <button id="kb-bulk-del" class="ghost danger">删除</button>
+          </div>
+          <p class="hint">合并时保留第一个选中的节点，其余节点并入后删除。</p>
+        </div>
+
         <details class="kb-sect" id="kb-sect-node" open>
           <summary>节点详情</summary>
         <div id="kb-node-form" class="kb-node-form hidden">
@@ -2727,18 +2855,7 @@
         </div>
         </details>
 
-        <div id="kb-bulk" class="kb-bulk hidden">
-          <div class="kb-bulk-head">已选 <b id="kb-bulk-count">0</b> 个节点</div>
-          <div class="kb-bulk-actions">
-            <button id="kb-bulk-family" class="ghost">移入主题</button>
-            <button id="kb-bulk-tag" class="ghost">加标签</button>
-            <button id="kb-bulk-merge" class="ghost">合并</button>
-            <button id="kb-bulk-del" class="ghost danger">删除</button>
-          </div>
-          <p class="hint">合并时保留第一个选中的节点，其余节点并入后删除。</p>
-        </div>
-
-        <details class="kb-sect">
+        <details class="kb-sect" id="kb-sect-meta">
           <summary>本会话与写入</summary>
           <div class="kb-bind">
           <div id="kb-bind-list" class="kb-bind-list"></div>
@@ -2798,7 +2915,7 @@
           </div>
         </details>
 
-        <details class="kb-graphset">
+        <details class="kb-graphset" id="kb-sect-graph">
           <summary><svg class="ic"><use href="#i-gear"/></svg> 图谱设置（力与线段长度）</summary>
           <div class="kb-knob-row">
             <span class="kb-knob-label">斥力</span>
@@ -2823,6 +2940,7 @@
           <button id="kg-reset" class="ghost kb-reset">恢复默认</button>
         </details>
       </aside>
+      <div id="kb-drawer-mask" class="kb-drawer-mask hidden" aria-hidden="true"></div>
     </div>
   </div>
 </div>
@@ -2834,17 +2952,24 @@
     <header class="notes-top">
       <div class="nt-brand"><svg class="ic"><use href="#i-note"/></svg><span>笔记</span>
         <span id="nt-vault-meta" class="nt-vault-meta"></span></div>
-      <select id="nt-dock-files" class="nt-dock-files hidden" title="切换笔记"></select>
+      <button type="button" id="nt-dock-file-btn" class="nt-dock-file-btn hidden" title="切换笔记">
+        <span id="nt-dock-file-name">选择笔记</span>
+        <svg class="ic"><use href="#i-chevron"/></svg>
+      </button>
       <button type="button" id="nt-quickbtn" class="nt-quick" title="快速打开（Ctrl+P）">
         <svg class="ic"><use href="#i-search"/></svg><span>搜索或跳转…</span><kbd>Ctrl P</kbd>
       </button>
       <div class="nt-top-acts">
+        <button type="button" id="nt-left-toggle" class="ghost icon nt-narrow-only" title="文件树"
+                aria-label="显示或隐藏文件树"><svg class="ic"><use href="#i-list"/></svg></button>
+        <button type="button" id="nt-side-toggle" class="ghost icon nt-narrow-only" title="侧栏"
+                aria-label="显示或隐藏大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
         <button type="button" id="nt-dock-side" class="ghost icon hidden" title="大纲 / 批注"
                 aria-label="大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
         <button type="button" id="nt-dock" class="ghost icon" title="停靠到右侧"
                 aria-label="切换全屏 / 停靠"><svg class="ic"><use href="#i-sidebar"/></svg></button>
-        <button type="button" id="nt-more" class="ghost icon" title="更多" aria-label="更多操作">⋯</button>
-        <button id="btn-close-notes" class="modal-close" title="关闭（Esc）">✕</button>
+        <button type="button" id="nt-more" class="ghost icon" title="更多" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button>
+        <button id="btn-close-notes" class="modal-close" title="关闭（Esc）" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
     </header>
 
@@ -2867,26 +2992,33 @@
           <input id="nt-search" class="field-input" placeholder="搜索标题 / 全文…">
         </div>
         <div id="nt-hits" class="notes-hits hidden"></div>
-        <div id="nt-tree" class="notes-tree"></div>
+        <div id="nt-tree" class="notes-tree" role="tree" aria-label="笔记文件树"></div>
       </aside>
 
       <div class="nt-splitter" id="nt-splitter-left" title="拖动调整宽度"></div>
 
       <section class="notes-main">
-        <div class="notes-editor-head">
+        <div class="notes-actionbar">
           <div class="nt-title-wrap">
             <div id="nt-path" class="notes-path">未打开笔记</div>
-            <span id="nt-save" class="nt-save" title="保存状态">—</span>
           </div>
+
+          <div id="nb-toolbar" class="nb-toolbar" role="toolbar" aria-label="格式">
+            <button type="button" data-nbcmd="bold" title="加粗（Ctrl+B）" aria-label="加粗"><b>B</b></button>
+            <button type="button" data-nbcmd="italic" title="斜体（Ctrl+I）" aria-label="斜体"><i>I</i></button>
+            <button type="button" data-nbcmd="strike" title="删除线" aria-label="删除线"><s>S</s></button>
+            <button type="button" data-nbcmd="code" title="行内代码" aria-label="行内代码"><svg class="ic"><use href="#i-code"/></svg></button>
+            <span class="nb-tb-sep"></span>
+            <button type="button" data-nbmenu="heading" title="标题级别" aria-label="标题级别" aria-haspopup="true">H</button>
+            <button type="button" data-nbmenu="list" title="列表与待办" aria-label="列表与待办" aria-haspopup="true">•</button>
+            <button type="button" data-nbmenu="more" title="更多格式" aria-label="更多格式" aria-haspopup="true"><svg class="ic"><use href="#i-more"/></svg></button>
+          </div>
+
           <div class="nt-view-switch" role="group" aria-label="视图">
-            <button type="button" id="nt-view-edit" class="active" title="编辑（Obsidian 风格：输入即格式）">编辑</button>
-            <button type="button" id="nt-view-source" title="Markdown 源码（Ctrl+E）">源码</button>
-            <button type="button" id="nt-view-reading" title="只读阅读">阅读</button>
-            <button type="button" id="nt-view-split" class="nt-split-toggle" title="分栏：左右各自选择视图">分栏</button>
-          </div>
-          <div class="notes-actions">
-            <button id="nt-lint" class="ghost nt-lint" title="Markdown 语法纠错：只在编辑区下方提示问题，可一键修正安全项"
-                    aria-pressed="true"><span class="nt-lint-sw"></span>纠错<b id="nt-lint-n" class="nt-lint-n"></b></button>
+            <button type="button" id="nt-view-edit" class="active" title="编辑（输入即格式）"><svg class="ic"><use href="#i-pencil"/></svg><span>编辑</span></button>
+            <button type="button" id="nt-view-reading" title="只读阅读"><svg class="ic"><use href="#i-book"/></svg><span>阅读</span></button>
+            <button type="button" id="nt-view-source" title="Markdown 源码（Ctrl+E）"><svg class="ic"><use href="#i-code"/></svg><span>源码</span></button>
+            <button type="button" id="nt-view-split" class="nt-split-toggle" title="分栏：左右各自选择视图"><svg class="ic"><use href="#i-sidebar"/></svg><span>分栏</span></button>
           </div>
         </div>
 
@@ -2908,26 +3040,6 @@
           <span class="nt-split-hint">同一编辑类型只能出现在一栏；重复时另一栏自动改为阅读</span>
         </div>
 
-        <div id="nb-toolbar" class="nb-toolbar" role="toolbar" aria-label="格式">
-          <button type="button" data-nbcmd="bold" title="加粗（Ctrl+B）"><b>B</b></button>
-          <button type="button" data-nbcmd="italic" title="斜体（Ctrl+I）"><i>I</i></button>
-          <button type="button" data-nbcmd="strike" title="删除线"><s>S</s></button>
-          <button type="button" data-nbcmd="code" title="行内代码">&lt;/&gt;</button>
-          <span class="nb-tb-sep"></span>
-          <button type="button" data-nbtype="h1" title="一级标题">H1</button>
-          <button type="button" data-nbtype="h2" title="二级标题">H2</button>
-          <button type="button" data-nbtype="h3" title="三级标题">H3</button>
-          <span class="nb-tb-sep"></span>
-          <button type="button" data-nbtype="ul" title="无序列表">•</button>
-          <button type="button" data-nbtype="ol" title="有序列表">1.</button>
-          <button type="button" data-nbtype="task" title="待办">☑</button>
-          <button type="button" data-nbtype="quote" title="引用">❝</button>
-          <button type="button" data-nbtype="code" title="代码块">{ }</button>
-          <button type="button" data-nbtype="hr" title="分割线">—</button>
-          <span class="nb-tb-sep"></span>
-          <button type="button" data-nbcmd="wikilink" title="插入双链 [[笔记]]">[[ ]]</button>
-        </div>
-
         <div class="notes-edit-wrap" id="nt-edit-wrap">
           <div class="nt-pane" id="nt-pane-left">
             <div id="nb-editor" class="nb-editor" aria-label="块编辑器"></div>
@@ -2940,13 +3052,32 @@
         </div>
 
         <div id="nt-lint-box" class="nt-lint-box hidden"></div>
+        <div id="nt-loading" class="nt-loading hidden" aria-hidden="true">
+          <div class="nt-skel-line w48"></div>
+          <div class="nt-skel-line w92"></div>
+          <div class="nt-skel-line w76"></div>
+          <div class="nt-skel-line w84"></div>
+          <div class="nt-skel-line w60"></div>
+        </div>
         <div id="nt-status" class="notes-status">
           <span id="nt-stat-text">0 字</span>
           <span class="nt-stat-gap"></span>
+          <button id="nt-lint" class="nt-lint" title="Markdown 语法纠错：只在编辑区下方提示问题，可一键修正安全项"
+                  aria-pressed="true"><span class="nt-lint-sw"></span>纠错<b id="nt-lint-n" class="nt-lint-n"></b></button>
+          <span id="nt-save" class="nt-save" title="保存状态">—</span>
           <span id="nt-stat-hint">选中文字可批注 / 提问</span>
         </div>
-        <div id="nt-empty" class="hint notes-empty">从左侧选择一篇笔记，或点「新建笔记」。</div>
+        <div id="nt-empty" class="notes-empty hidden">
+          <div class="nt-empty-card">
+            <svg class="ic"><use href="#i-note"/></svg>
+            <div class="nt-empty-title">还没有打开笔记</div>
+            <div class="nt-empty-sub">从左侧选择一篇，或新建一篇开始。</div>
+            <button id="nt-empty-new" class="primary" type="button">新建笔记</button>
+          </div>
+        </div>
       </section>
+
+      <div id="nt-side-scrim" class="nt-side-scrim"></div>
 
       <div class="nt-splitter" id="nt-splitter-right" title="拖动调整宽度"></div>
 
@@ -2968,7 +3099,7 @@
 
 <!-- 快速打开 / 命令面板（笔记内） -->
 <div id="nt-quick" class="nt-quick-pop hidden">
-  <input id="nt-quick-input" class="field-input" placeholder="输入笔记名跳转…（↑↓ 选择，Enter 打开）">
+  <input id="nt-quick-input" class="field-input" placeholder="输入笔记名或 > 操作…（↑↓ 选择，Enter 打开）">
   <div id="nt-quick-list" class="nt-quick-list"></div>
 </div>
 

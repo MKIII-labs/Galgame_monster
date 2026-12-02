@@ -50,6 +50,11 @@
     if (n.nodeType !== 1) return '';
     const tag = n.tagName;
     if (n.classList && n.classList.contains('nb-check')) return '';
+    if (n.classList && n.classList.contains('nb-math')) {
+      const tex = n.getAttribute('data-tex') || '';
+      return (n.getAttribute('data-display') === '1' ? '$$' : '$') + tex +
+        (n.getAttribute('data-display') === '1' ? '$$' : '$');
+    }
     if (tag === 'BR') return '\n';
     const inner = Array.prototype.map.call(n.childNodes, nodeToMd).join('');
     switch (tag) {
@@ -255,6 +260,10 @@
     this.dragIndex = -1;
     this._slash = null;
     this._wiki = null;
+    this._history = [];
+    this._redo = [];
+    this._restoring = false;
+    this._katexLoading = false;
     this._bind();
   }
 
@@ -267,11 +276,22 @@
     });
     this.el.addEventListener('keydown', (e) => self._onKey(e));
     this.el.addEventListener('paste', (e) => self._onPaste(e));
+    this.el.addEventListener('focusout', (e) => {
+      const body = e.target.closest && e.target.closest('.nb-body');
+      if (body && !body.contains(e.relatedTarget)) self._renderMathIn(body);
+    });
     this.el.addEventListener('click', (e) => {
+      const math = e.target.closest('.nb-math');
+      if (math) {
+        e.preventDefault();
+        self._editMath(math);
+        return;
+      }
       const chk = e.target.closest('.nb-check');
       if (chk) {
         const b = self._blockOf(chk);
         if (b) {
+          self._snapshot(self.blocks.indexOf(b));
           b.meta = b.meta || {};
           b.meta.checked = !b.meta.checked;
           chk.classList.toggle('on', b.meta.checked);
@@ -349,6 +369,172 @@
     else b.text = inlineToMd(body);
   };
 
+  /* ---------- 行内公式：可视区渲染，点击回到源码 ---------- */
+  const MATH_CACHE = new Map();
+  function mathHtml(tex, display) {
+    const key = (display ? 'd:' : 'i:') + tex;
+    if (MATH_CACHE.has(key)) return MATH_CACHE.get(key);
+    let html = '';
+    try {
+      html = window.katex.renderToString(tex, {
+        displayMode: display, throwOnError: false, strict: false,
+      });
+    } catch (e) { html = ''; }
+    if (html) {
+      if (MATH_CACHE.size > 500) MATH_CACHE.delete(MATH_CACHE.keys().next().value);
+      MATH_CACHE.set(key, html);
+    }
+    return html;
+  }
+
+  BlockEditor.prototype._loadKatex = function () {
+    if (window.katex || this._katexLoading) return;
+    if (typeof window.loadLazyLib !== 'function') return;
+    this._katexLoading = true;
+    window.loadLazyLib('katex').then((ok) => {
+      this._katexLoading = false;
+      if (ok && window.notesBlockEditor && window.notesBlockEditor._renderMathAll) {
+        window.notesBlockEditor._renderMathAll();
+      }
+    });
+  };
+
+  BlockEditor.prototype._renderMathIn = function (body) {
+    if (!body) return;
+    const blockEl = body.closest('.nb-block');
+    const type = blockEl && blockEl.dataset.type;
+    if (type === 'code' || type === 'raw') return;
+    if (!window.katex) { this._loadKatex(); return; }
+    const nodes = [];
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue || n.nodeValue.indexOf('$') < 0) continue;
+      const p = n.parentElement;
+      if (p && p.closest('.nb-math, code, a, script, style')) continue;
+      nodes.push(n);
+    }
+    nodes.forEach((node) => {
+      const txt = node.nodeValue || '';
+      const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+      let m;
+      let last = 0;
+      const frag = document.createDocumentFragment();
+      let hit = false;
+      while ((m = re.exec(txt))) {
+        hit = true;
+        if (m.index > last) frag.appendChild(document.createTextNode(txt.slice(last, m.index)));
+        const display = m[1] != null;
+        const tex = String(m[1] != null ? m[1] : m[2] || '').trim();
+        const span = document.createElement('span');
+        span.className = 'nb-math' + (display ? ' display' : '');
+        span.setAttribute('contenteditable', 'false');
+        span.setAttribute('data-tex', tex);
+        span.setAttribute('data-display', display ? '1' : '0');
+        span.title = '点击编辑公式';
+        const html = mathHtml(tex, display);
+        if (html) span.innerHTML = html;
+        else span.textContent = m[0];
+        frag.appendChild(span);
+        last = m.index + m[0].length;
+      }
+      if (!hit) return;
+      if (last < txt.length) frag.appendChild(document.createTextNode(txt.slice(last)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  };
+
+  BlockEditor.prototype._renderMathAll = function () {
+    if (this._mathObserver) {
+      try { this._mathObserver.disconnect(); } catch (e) { /* 忽略 */ }
+      this._mathObserver = null;
+    }
+    const bodies = this.el.querySelectorAll('.nb-body');
+    if (!window.katex) { this._loadKatex(); return; }
+    if (typeof IntersectionObserver !== 'function') {
+      Array.prototype.forEach.call(bodies, (body) => this._renderMathIn(body));
+      return;
+    }
+    this._mathObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) this._renderMathIn(entry.target);
+      });
+    }, { root: this.el, rootMargin: '600px 0px' });
+    Array.prototype.forEach.call(bodies, (body) => this._mathObserver.observe(body));
+  };
+
+  BlockEditor.prototype._editMath = function (span) {
+    const body = span.closest('.nb-body');
+    if (!body) return;
+    const display = span.getAttribute('data-display') === '1';
+    const raw = (display ? '$$' : '$') + (span.getAttribute('data-tex') || '') + (display ? '$$' : '$');
+    const text = document.createTextNode(raw);
+    span.replaceWith(text);
+    body.focus();
+    const r = document.createRange();
+    r.setStart(text, raw.length);
+    r.collapse(true);
+    const sel = document.getSelection();
+    if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+  };
+
+  /* ---------- 撤销 / 重做：结构操作快照 + 浏览器原生撤销兜底 ---------- */
+  BlockEditor.prototype._snapshot = function (idx) {
+    if (this._restoring) return;
+    const snap = JSON.stringify(this.blocks);
+    const top = this._history[this._history.length - 1];
+    if (top && top.blocks === snap) return;
+    this._history.push({ blocks: snap, idx: idx || 0 });
+    if (this._history.length > 100) this._history.shift();
+    this._redo = [];
+  };
+
+  BlockEditor.prototype._restore = function (snap, pushRedo) {
+    if (!snap) return;
+    if (pushRedo) {
+      const activeBody = document.activeElement && document.activeElement.closest
+        ? document.activeElement.closest('.nb-body') : null;
+      const b = activeBody ? this._blockOf(activeBody) : null;
+      this._redo.push({
+        blocks: JSON.stringify(this.blocks),
+        idx: Math.max(0, this.blocks.indexOf(b)),
+      });
+    }
+    this._restoring = true;
+    this.blocks = JSON.parse(snap.blocks);
+    this.render();
+    this._restoring = false;
+    this.focusBlock(Math.max(0, Math.min(Number(snap.idx) || 0, this.blocks.length - 1)), true);
+    this._emit();
+  };
+
+  BlockEditor.prototype._undo = function () {
+    const before = this.getMarkdown();
+    let ok = false;
+    try { ok = document.execCommand('undo'); } catch (e) { ok = false; }
+    const after = this.getMarkdown();
+    if (ok && after !== before) {
+      const active = document.activeElement && document.activeElement.closest
+        ? document.activeElement.closest('.nb-body') : null;
+      if (active) this._sync(active);
+      this._emit();
+      return true;
+    }
+    const snap = this._history.pop();
+    if (!snap) return false;
+    this._restore(snap, true);
+    return true;
+  };
+
+  BlockEditor.prototype._redo = function () {
+    const snap = this._redo.pop();
+    if (snap) { this._restore(snap, false); return true; }
+    const before = this.getMarkdown();
+    try { document.execCommand('redo'); } catch (e) { /* 忽略 */ }
+    if (this.getMarkdown() !== before) { this._emit(); return true; }
+    return false;
+  };
+
   const MD_RULES = [
     { re: /^(#{1,3})\s+/, type: (m) => 'h' + m[1].length },
     { re: /^[-*+]\s+\[([ xX])\]\s+/, type: () => 'task',
@@ -366,6 +552,7 @@
     for (const rule of MD_RULES) {
       const m = rule.re.exec(text);
       if (!m) continue;
+      this._snapshot(this.blocks.indexOf(b));
       b.type = rule.type(m);
       b.text = text.slice(m[0].length);
       b.meta = Object.assign({}, b.meta, rule.meta ? rule.meta(m) : {});
@@ -379,6 +566,7 @@
     }
     const cm = /^```([\w+-]*)$/.exec(text);
     if (cm) {
+      this._snapshot(this.blocks.indexOf(b));
       b.type = 'code';
       b.text = '';
       b.meta = Object.assign({}, b.meta, { lang: cm[1] || '' });
@@ -464,6 +652,7 @@
     if (!ctx) return;
     const b = ctx.block;
     const idx = this.blocks.indexOf(b);
+    this._snapshot(idx);
     b.text = String(b.text || '').replace(/^\/[^\s]*/, '');
     if (type === 'hr') {
       b.type = 'hr';
@@ -530,6 +719,7 @@
     if (!ctx || !item) return;
     const b = ctx.block;
     const text = String(b.text || '');
+    this._snapshot(this.blocks.indexOf(b));
     const caret = Math.min(ctx.caret, text.length);
     const tail = text.slice(caret);
     const rest = tail.slice(0, 2) === ']]' ? tail.slice(2) : tail;
@@ -590,6 +780,16 @@
     const idx = this.blocks.indexOf(b);
     const mod = e.ctrlKey || e.metaKey;
 
+    if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) this._redo(); else this._undo();
+      return;
+    }
+    if (mod && !e.altKey && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      this._redo();
+      return;
+    }
     if (mod && !e.shiftKey && (e.key === 'b' || e.key === 'i')) {
       e.preventDefault();
       this.applyInline(e.key === 'b' ? 'bold' : 'italic');
@@ -631,6 +831,7 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       if (b.type === 'code' || b.type === 'raw') return;      // 代码块内换行
       e.preventDefault();
+      this._snapshot(idx);
       if (b.type === 'p' && /^(?:---|\*\*\*|___)$/.test(String(b.text || '').trim())) {
         b.type = 'hr';
         b.text = '';
@@ -665,6 +866,7 @@
     }
 
     if (e.key === 'Backspace' && !e.isComposing && caretAtStart(body)) {
+      this._snapshot(idx);
       if (b.type !== 'p') {
         e.preventDefault();
         b.type = 'p';
@@ -709,6 +911,7 @@
         const cur = Number((b.meta && b.meta.indent) || 0);
         const next = Math.max(0, Math.min(6, cur + (e.shiftKey ? -1 : 1)));
         if (next !== cur) {
+          this._snapshot(idx);
           b.meta = Object.assign({}, b.meta, { indent: next });
           const blockEl = this.el.querySelector('.nb-block[data-id="' + b.id + '"]');
           if (blockEl) blockEl.style.marginLeft = (next * 22) + 'px';
@@ -750,6 +953,7 @@
     e.preventDefault();
     const blocks = parse(text);
     const idx = this.blocks.indexOf(b);
+    this._snapshot(idx);
     const parts = caretSplit(body);
     if (parts) {
       b.text = parts.before + (blocks[0] ? blocks[0].text : '');
@@ -805,6 +1009,7 @@
     const b = body ? this._blockOf(body) : null;
     if (!b) return;
     const idx = this.blocks.indexOf(b);
+    this._snapshot(idx);
     if (type === 'hr') {
       b.type = 'hr';
       b.text = '';
@@ -823,6 +1028,7 @@
   BlockEditor.prototype.render = function () {
     const self = this;
     this.el.innerHTML = this.blocks.map((b) => self._html(b)).join('');
+    this._renderMathAll();
   };
 
   BlockEditor.prototype._html = function (b) {
@@ -859,6 +1065,8 @@
 
   BlockEditor.prototype.setMarkdown = function (md) {
     this.blocks = parse(md);
+    this._history = [];
+    this._redo = [];
     this.render();
   };
 
@@ -869,6 +1077,7 @@
   BlockEditor.prototype.getBlocks = function () { return this.blocks; };
 
   BlockEditor.prototype.insertBlock = function (at, block) {
+    this._snapshot(at);
     const b = { id: block.id || nid(), type: block.type || 'p',
                 text: block.text || '', meta: block.meta || {} };
     this.blocks.splice(Math.max(0, Math.min(at, this.blocks.length)), 0, b);
@@ -877,6 +1086,7 @@
 
   BlockEditor.prototype.moveBlock = function (from, to) {
     if (from < 0 || from >= this.blocks.length) return;
+    this._snapshot(from);
     let at = to;
     if (at > from) at -= 1;
     const [b] = this.blocks.splice(from, 1);

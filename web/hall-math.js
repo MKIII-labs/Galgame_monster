@@ -492,6 +492,7 @@ function mathMount(root) {
     '    <button type="button" class="math-pill math-pill-btn accent" id="math-exam">模拟考试</button>',
     '    <button type="button" class="math-pill math-pill-btn" id="math-review"></button>',
     '    <button type="button" class="math-pill math-pill-btn" id="math-archive">学习档案</button>',
+    '    <button type="button" class="math-pill math-pill-btn" id="math-observe">学习观测</button>',
     '  </div>',
     '  <div class="math-top-group math-top-right">',
     '    <span class="math-pill math-ai-pill"><span class="math-ai-label">AI 陪练</span>',
@@ -504,6 +505,7 @@ function mathMount(root) {
     '<div class="math-layout">',
     '  <div class="math-main">',
     '    <div class="math-home hidden" id="math-home"></div>',
+    '    <div class="math-observe hidden" id="math-observe-view"></div>',
     '    <div class="math-card" id="math-card">',
     '      <div class="math-card-meta">',
     '        <div class="math-progress" id="math-progress"></div>',
@@ -524,7 +526,7 @@ function mathMount(root) {
     '<div class="math-picker hidden" id="math-picker"></div>',
   ].join('');
 
-  ['no', 'mode', 'level', 'streak', 'bank', 'review', 'archive', 'home', 'homeBtn',
+  ['no', 'mode', 'level', 'streak', 'bank', 'review', 'archive', 'observe', 'observeView', 'home', 'homeBtn',
     'exam', 'aiCount', 'timer', 'progress', 'card', 'head', 'prompt', 'answer', 'hints', 'reveal',
     'msg', 'actions', 'result', 'side', 'picker']
     .forEach((k) => {
@@ -545,6 +547,7 @@ function mathMount(root) {
   math.el.bank.onclick = () => mathOpenPicker(math.mode === 'review');
   math.el.review.onclick = () => mathStartReview();
   math.el.archive.onclick = mathOpenArchive;
+  math.el.observe.onclick = () => mathOpenObserve();
   math.el.homeBtn.onclick = () => mathGoHome();
   math.el.exam.onclick = mathOpenExam;
   math.el.picker.onclick = (e) => {
@@ -770,6 +773,7 @@ function mathRenderHome() {
 }
 
 function mathGoHome() {
+  mathHideObserve();
   mathTimerStop();
   math.reviewQueue = [];
   math.reviewIndex = 0;
@@ -792,6 +796,57 @@ function mathOpenDrill() {
   }
   st.view = 'setup';
   mathExamRender();
+}
+
+function mathHideObserve() {
+  const v = math.el.observeView;
+  if (!v) return;
+  v.classList.add('hidden');
+  v.innerHTML = '';
+  if (math.el.observe) math.el.observe.classList.remove('active');
+}
+
+function mathOpenObserve() {
+  const v = math.el.observeView;
+  if (!v) return;
+  // 再点一次收起，回到训练首页
+  if (!v.classList.contains('hidden')) { mathGoHome(); return; }
+  math.mode = 'observe';
+  mathTimerStop();
+  math.el.card.classList.add('hidden');
+  math.el.result.classList.add('hidden');
+  math.el.home.classList.add('hidden');
+  v.classList.remove('hidden');
+  if (math.el.observe) math.el.observe.classList.add('active');
+  v.innerHTML =
+    '<div class="math-observe-head">' +
+    '<div class="math-observe-title">学习观测</div>' +
+    '<div class="math-observe-sub">把对话、数学竞技场与模拟卷里「做过什么、结果如何」汇总在这里。</div>' +
+    '<div class="math-observe-days">' +
+    [7, 30, 90].map((d) => '<button type="button" class="math-observe-day" data-observe-days="' +
+      d + '">近 ' + d + ' 天</button>').join('') +
+    '</div>' +
+    '</div>' +
+    '<div class="usage-cards" id="observe-cards"></div>' +
+    '<div class="observe-groups" id="observe-groups"></div>' +
+    '<div class="observe-items" id="observe-items"></div>';
+  const nowDays = typeof observeDays === 'number' ? observeDays : 7;
+  v.querySelectorAll('[data-observe-days]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.observeDays) === nowDays);
+    btn.onclick = () => {
+      const days = Number(btn.dataset.observeDays) || 7;
+      v.querySelectorAll('[data-observe-days]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      if (typeof observeSetDays === 'function') observeSetDays(days);
+    };
+  });
+  if (typeof loadObserve === 'function') {
+    loadObserve();
+  } else {
+    const box = v.querySelector('#observe-groups');
+    if (box) box.innerHTML = '<p class="observe-empty">观测模块未加载</p>';
+  }
 }
 
 function mathOpenArchive() {

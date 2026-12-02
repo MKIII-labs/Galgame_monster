@@ -1,4 +1,492 @@
-# NOTES
+﻿# NOTES
+
+> **当前架构（2026-12-01 起）**：TS 是唯一常驻后端，负责静态资源、`/share/`、`/archify/`、全部 `/api/*`、调度、手机网关与启动维护；Python 只保留插件 ABI（`app/capabilities.py`、`app/store.py`）与 `debugpy`，不再常驻、不再提供 HTTP、也不再兜底。
+>
+> 下面的条目是历史记录。凡提到 `app/api/*`、`app/agent/*`、`app/httpd.py` 等已删除 Python 模块、或「双运行时协作 / Python 回落」的条目，都属于迁移前的背景，以 README 与当前代码为准。
+
+## 项目速查（2026-12-01）
+
+- 启动：源码 `python main.py`；发布包双击 `Galgame_monster.bat`。启动器拉起 TS（内部随机端口）+ 迁移网关（对外端口）。
+- 后端入口：`ts/apps/server/src/index.ts`；路由注册在 `ts/apps/server/src/api/*.ts`；网关在 `ts/apps/gateway/src/index.ts`。
+- 配置默认值：`ts/apps/server/src/domain/config.ts` 的 `DEFAULT_CONFIG`；运行时配置是 `data/config.json`。
+- 测试：`cd ts; bun run verify`；Python `.\.venv\Scripts\python.exe -m pytest -q tests`（仅插件 ABI）。TS 集成用例在 `ts/tests/integration`；`ts/tests/parity` 已随 Python 夹具删除而移除。
+- 发布依赖：`runtime/bun`、`ts/node_modules`、`desktop/node_modules` 必须随包；`runtime/python` 仅插件与调试需要。
+- 已知缺口：`codesym` / `repomap` 用正则替代 Python `ast`（精度略低）；非 WAV 音频需本机 ffmpeg；交互式 Shell 未接 AppContainer；旧批注 JSON → SQLite 一次性迁移（仅旧备份恢复需要）。工具群组解锁（tool_search）已实现（单轮内有效）；worktree 隔离已实现（off / auto / always）；IDE 调用链（incoming / outgoing）与子代理 MCP 已实现；离线评测 / 指标脚本已迁移；工作流 `tts.speak` 已删除（旧动作会报「不支持的动作」），`agent.run` 已实现（只读巡检）。
+
+## [2026-12-01] 模型声称没有联网搜索工具：原生 meta 工具名与提示词不一致
+
+- 问题/决策：联网搜索开关已开，但模型说「这个会话里没有联网搜索工具」。
+- 根因：
+  - Agent 关闭 + 已选沙箱时走只读 native 模式，`web_search` 被 `tool_meta` 折叠成
+    `web(action="search")`；但 `_SEARCH_PROMPT` 仍写「工具：web_search」，模型按实际
+    schema 找不到该名字，于是判断自己没有搜索能力。
+  - `_META_ALIAS_PROMPT` 只在 `agent_on` 时注入，只读模式拿不到 web_search→web 的映射。
+- 方案：
+  - `_SEARCH_PROMPT` 改为按 `native_tools` 选择真实工具名：
+    native 用 `web(action="search")`，文本协议用 `web_search`；
+  - 只要 `native_tools` 就注入 `_META_ALIAS_PROMPT`（不再限定 agent_on）；
+  - 别名说明补上 `web_search→web(action=search)`、`fetch_url→web(fetch)`；
+  - 原生降级到文本协议时，在切换说明里明确「回到旧名，不要再调用 web(action=…)」；
+  - `_RESEARCH_PROMPT`（文本协议）改用 `web_search / research_note / explore`。
+- 验证：新增 `tests/test_search_prompt.py` 3 项；`test_agent_intent` / `test_research` /
+  `test_prompt_assembly` / `test_prompt_budget` / `test_agent_tool_format` 全通过。
+- 相关代码：`app/agent/prompt.py`、`app/api/chat.py`、`tests/test_search_prompt.py`。
+- 补充（同日）：这一条只覆盖 Python 链路；线上实际由 TS 服务处理 `/api/chat`，
+  真正原因见下一条「联网搜索仍不可用：TS 只读模式过滤掉联网工具」。
+
+## [2026-12-01] 联网搜索抓正文：jina 超时导致 20–165 秒延迟
+
+- 问题/决策：用户反馈检查联网搜索是否正常。实测检索 API 正常（DeepSeek 3.5s / Volc 1.47s），
+  但抓正文链路异常慢：`fetch_text` 首次 23.8s，`fetch_pages` 抓 4 条要 164.87s。
+- 根因：
+  - `r.jina.ai` 在当前网络 20s 超时且返回 0 字节，但 `_fetch_doc_uncached` 先等它 20s 才回落直连；
+  - `fetch_text` 硬编码 `reader="jina"`，`search_fetch_reader` 配置没生效；
+  - `fetch_pages` 没有整体等待上限，4 个页面各自超时会叠加。
+- 方案：
+  - jina 超时降到 5s，并与直连并发，谁先返回非空用谁；
+  - jina 失败后冷却 600s，期间直接走直连；
+  - `fetch_text` 读 `search_fetch_reader`；`fetch_text_full` 的 jina 也走短超时 + 冷却；
+  - `fetch_pages` 新增 `search_fetch_total_timeout`（默认 30s）整体上限；
+  - 设置 → 联网搜索新增「抓正文方式」和「整体等待上限」；
+  - Python / TS 双端同步实现。
+- 验证：
+  - 修复后 `fetch_text` 1.13s / 0.90s，`fetch_pages` 4 条 1.34s（原 164.87s）。
+  - 新增 `tests/test_search_fetch.py` 5 项通过；Python 全量、`tsc`、`bun run verify` 通过。
+- 现象备注：配置里 `search_provider=volc`，但因为 `search_prefer_api=false` 且聊天模型自带
+  DeepSeek 搜索，实际生效的是 `deepseek`；Volc 直测也正常。
+- 相关代码：`app/search.py`、`app/config.py`、`web/settings/panes-infra.js`、
+  `ts/apps/server/src/domain/search.ts`、`tests/test_search_fetch.py`、`readme.md`。
+
+## [2026-12-01] 工程收口：TS CI + flaky 修复 + 默认值漂移检查
+
+- 问题/决策：TS 侧只有本地手动跑测试，CI 只覆盖 Python；`util_doc_snapshot` 的 git
+  检查点用例超过 Bun 默认 5s 超时；`legacy-static.json` 依赖手动重生成，容易与
+  Python `DEFAULT_CONFIG` 漂移。
+- 方案：
+  - `.github/workflows/ci.yml` 新增 `ts` job：`bun install --frozen-lockfile` +
+    `bunx tsc --noEmit` + `bun test tests/unit`。`ts/` 尚未入库时自动跳过，避免迁移期
+    必红；入库后自动生效。
+  - `ts/package.json` 新增 `verify` 脚本：`bunx tsc --noEmit && bun test tests/unit`。
+  - `util_doc_snapshot` 的 git checkpoint 用例加 30s 超时（git 多次 spawn 在本机 ~5s）。
+  - `tests/test_settings_defaults.py` 新增生成文件一致性检查；`ts/` 不存在时 skip。
+  - README 测试矩阵补充 `bun run verify` 与 CI 说明。
+- 验证：
+  - `cd ts; bun run verify` 全通过（含原超时用例）。
+  - `pytest tests/test_settings_defaults.py -q` 7 项通过。
+- 待办：`ts/` 目录仍未入库（`?? ts/`）；`NOTES.md` 被 `.gitignore` 忽略，仅本地保留。
+  需要一次显式提交把 TS 代码纳入版本库，CI 的 TS job 才会真正执行。
+- 相关代码：`.github/workflows/ci.yml`、`ts/package.json`、
+  `ts/tests/unit/util_doc_snapshot.test.ts`、`tests/test_settings_defaults.py`、`readme.md`。
+
+## [2026-12-01] 自动审批：本地规则 + LLM Guardian
+
+- 问题/决策：`ai` 档原来只靠本地启发式，灰区无法判断。对齐 TRAE 的自动审批：
+  沙箱保持开启，危险命令 / 高危 Git / 桌面操作仍由用户确认；灰区交给轻量模型复核。
+- 方案：
+  - 新增 `app/agent/guardian.py` / `ts/.../agent/guardian.ts`：`review_ask()` 只接收
+    本地判定为 `ask` 的操作；`approval_reviewer` 支持 `llm / user / always_deny`。
+  - Guardian 仅在配置了可用 `light_model` 时启用；提示词要求输出
+    `{"decision":"allow|deny|ask","reason":"..."}`，按参数摘要判定并缓存结果。
+  - 失败安全：超时、异常、坏 JSON、Guardian 拒绝都回退用户审批；无人值守直接拒绝；
+    危险命令 / 高危 Git / 桌面操作不进入 Guardian。
+  - 场景开关：`approval_scene_delete` / `approval_scene_mcp` / `approval_scene_danger_cmd`。
+  - 审批结论写进 `tool_journal` 的 intent / outcome（`decision` + `source`），
+    审批 SSE 事件带 `source`；设置中心「工具与写入」新增判定方与场景开关。
+- 验证：
+  - Python：`tests/test_approval_guardian.py` 8 项通过；全量 `pytest tests -q -x` 通过。
+  - TS：`bunx tsc --noEmit` 通过；`tests/unit/approval_guardian.test.ts` 5 项通过；
+    journal parity 1/1。`util_doc_snapshot` 的 git 检查点用例在本机超时（与本改动无关）。
+- 相关代码：`app/agent/guardian.py`、`app/agent/approval.py`、`app/api/chat.py`、
+  `app/tool_journal.py`、`app/config.py`、`ts/apps/server/src/domain/agent/guardian.ts`、
+  `ts/apps/server/src/api/chat.ts`、`web/settings/panes-agent.js`。
+
+## [2026-12-01] 记忆写入改为原生 memory_apply 工具
+
+- 问题/决策：记忆原先靠回复末尾的 ```memory 文本块写入，流式解析、裸 JSON 抢救、
+  坏块重发等补丁越堆越多。决定完全移除文本协议，只保留原生工具调用 `memory_apply`。
+- 解决方案/原因：
+  - Python：`build_tool_prompt()` 只输出工具说明；`MemoryExtractor` 改为通用
+    `TextBlockExtractor`（只认 ```tool / DSML）；`llm.stream_chat` 不再返回
+    `mem_ops/mem_block/mem_closed`；`chat.py` 删除 `mem_ops_all`、坏 JSON 补发、
+    裸 ops 抢救，回合末只 `merge_notes(native_mem_notes)`。
+  - TS：`memTool.ts` 提供 `memoryToolSchema()`；`chat.ts` 把 memory_apply 加入原生
+    tools（不依赖 Agent / 沙箱），工具循环内执行、失败重试一次并回灌结果，
+    回合末 `mergeNotes` 推 `mem_write`；`stream.ts` / `text.ts` / `nudge.ts`
+    删除记忆块通道。
+  - `memory.apply` 能力内部对 `apply_chat_ops` 异常重试一次，仍失败返回 ❌ 文本。
+  - 删除 `app/memory_leak.py`、`scripts/clean_memory_leaks.py`、
+    `tests/test_mem_bare_ops.py`，以及前端 markdown 的 `<memory>` 清理补丁。
+- 验证：
+  - TS：`bunx tsc --noEmit` 通过；`bun test tests/unit` 全绿；
+    `bun run tests/integration/mem-flow.ts` 1/1（原生 tool_calls → 写入 → 落库）；
+    `bun run tests/parity/stream.ts` 13/13；knowledge / chat / memory parity 全绿。
+  - Python：`pytest tests/test_memory.py tests/test_native_tools.py
+    tests/test_agent_tool_format.py tests/test_chat_blocks.py
+    tests/test_chat_prepare.py tests/test_prompt_assembly.py
+    tests/test_prompt_budget.py tests/test_gal_scope.py -q` 全通过。
+- 相关代码：`app/mem_tool.py`、`app/llm.py`、`app/api/chat.py`、
+  `app/api/chat_nudge.py`、`app/memory.py`、`ts/apps/server/src/domain/memTool.ts`、
+  `ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/llm/stream.ts`。
+
+## [2026-12-01] 流式输出刷新后回放行冻结
+
+- 问题/决策：刷新页面后流式输出停在「模型思考中… 85408 字」，思考 / 正文不再更新，
+  但计划卡已经显示「已完成」。用户要求定位刷新后的恢复逻辑并修复。
+- 根因：
+  - 刷新后 `init.js` 检测到 `/api/state.streaming`，走 `keepRecovering()` →
+    `waitJobThenRefresh()` → `startJobReplay()` 的**轻量回放**，不是正常 `streamChat` 管线。
+  - `startJobReplay` 对 `reasoning` 只更新状态条，不渲染思考内容；正文区只能等 `delta`。
+  - 状态条的 `status(msg, sec)` 只在 `msg` 变化时更新，`sec`（思考字数）被忽略。
+    第一次 reasoning 后 `lastStatus` 固定为「模型思考中…」，之后字数永远不刷新，
+    所以长思考阶段看起来像整页卡死。
+  - attach 读取链路本身正常：实测直接采样 `/api/chat/attach` 能持续收到 reasoning / delta，
+    说明监听没有丢，问题在回放渲染层。
+- 解决方案：
+  - `status()` 改为 msg 与 sec 分别更新：msg 不变时也刷新字数 / 秒数。
+  - `startJobReplay()` 新增 `replay-think`：用 `buildThinkBlock` 把 reasoning 增量
+    实时写入思考块；首段正文 / 工具开始时折叠；后续 reasoning 另起新块；
+    同步 `liveReasoning`，刷新后切走再回来也能按 live 数据重建。
+  - 正文开始时状态切「正在输出…」；结束仍由 `pullState()` + `renderMessages()`
+    按落库结果重绘，回放行撤掉。
+- 验证：
+  - 真实运行中的流式会话（`s_4dd8ac1e79f0`）新开页面自动接管：
+    回放行出现 2 个思考块，合计 32496 → 34273 → 35854 → 37389 字，
+    `liveSec` 同步增长；console 0 error。
+  - 独立临时服务 + 可控 attach 流（不调模型）：
+    思考 301 → 430 字、正文 14 → 140 字、思考块折叠、状态切「正在输出…」、
+    done 后回放行撤掉并渲染落库消息「最终答案：完成。」；1/1 通过。
+  - `node --check web/stream/recover.js` 通过。
+- 相关代码：`web/stream/recover.js`（`startJobReplay` / `status` / `ensureThink`）、
+  `readme.md` 流式输出说明。
+
+## [2026-11-30] 新会话首屏「中看不中用」功能审计与改造（已实施）
+
+- 问题/决策：用户反馈首屏设计好看但实际点击功能差。审计确认根因是「入口没接真实能力/状态」：
+  - `data-send="1"` 的「审一次代码」「接着上次继续」在新会话默认 `agent_enabled=false`、
+    `sandbox=''` 下直接发送，模型没有文件能力，只能让用户去切 Agent / 选目录；
+    历史轨迹 `data/trajectory/s_8a5b6d3c028c.jsonl` 可复现。
+  - 占位模板（如「深度研究」）在主题槽为空时也能发送，模型只能反问主题；
+    轨迹 `s_c52b2923279b.jsonl` 可复现。
+  - 顶部三个 chip 是静态 span：模型 / 会话数不响应点击；「沙箱开启」读的是全仓库
+    只有 `new-home.js` 引用的 `agent_os_sandbox`（默认 true），与当前会话无关；
+    「就绪」只在 `index.html` 出现一次，没有任何 JS 更新。
+  - 「继续」列表 `slice(0,4)` 且排除当前会话，看不到全部、没有运行/未读/待审批状态；
+    只有一个当前会话时会误报「还没有历史会话」。
+  - 「工作区」tab 与左侧模式导航重复；其中「Solo 对话」调用 `setUiMode('solo')`，
+    但首屏只在 Solo 下出现，必然无变化。
+- 已确认决策（2026-11-30）：
+  1. 灵感卡片统一「填入草稿并聚焦」，不直接发送；发送前校验必填槽，草稿非空不静默覆盖。
+  2. 「工作区」tab 改为「最近项目 / 选择目录」，删除模式入口与 Solo 死按钮；
+     模式切换继续留在左侧导航（沿用「任务优先，模式靠后」）。
+  3. 下一轮实现范围：P0–P2 全量。
+- 方案要点：
+  - 状态区：模型 chip 打开模型设置（未配密钥显示「未配置」）；会话 chip 切到「继续」；
+    项目 chip 显示真实项目名并调用 `/api/sandbox/pick`；「就绪」改真实四态。
+  - 灵感：项目型卡片先补齐项目 + 开启 Agent 再填入；「审一次代码」补范围选择
+    （未提交 / 最近提交 / 指定文件）；「接着上次继续」移到「继续」并真正恢复上次会话。
+  - 继续：顶部「上次做到这里」大卡 + 全量/最近 8 条 + 查看全部；复用 `sessionStatusOf`
+    显示状态；切 tab 与会话变化时刷新。
+  - 项目：从会话 `sandbox` 去重派生最近项目，点击设为当前项目并开启 Agent；
+    「选择其他目录…」复用现有目录选择器。
+  - 底部：快捷键改可点按钮，mac 显示 ⌘；补 `/` 指令与 `#` 引用提示。
+- 相关代码/指令：`web/new-home.js`（重写：状态 chip / 卡片 / 继续 / 项目 / 菜单 /
+  模板校验）、`web/index.html`（chips 改按钮、tab 改「项目」、删除 Solo 卡、
+  新增恢复卡 / 项目列表 / 可点快捷键）、`web/css/home.css`（按钮态、菜单、项目列表、
+  恢复卡、状态色、`[hidden]` 修正）、`web/stream/send.js`（发送前调用
+  `nhCheckTemplate`）、`web/chat.js`（renderSessions 后刷新首屏；新会话聚焦不滚动）、
+  `web/init.js`（首屏聚焦不滚动）、`web/settings/misc.js`（`pickSandbox()` 返回选中路径，
+  便于首屏区分「选中」与「取消」）。服务端能力判定参考
+  `ts/apps/server/src/domain/agent/prompt.ts`。
+- 实施结果：
+  - 5 张灵感卡改为 4 张：讲透 / 脚本 / 审代码 / 深度研究；全部只填入草稿。
+    「审一次代码」点击先弹最近项目（或浏览目录），选中后自动开启 Agent，再选
+    未提交 / 最近提交 / 指定文件，填入后由用户确认发送。
+  - 模板卡片记录必填槽；发送时「占位还在」或「占位被删空」都会被拦截并提示，
+    草稿非空时弹「替换 / 追加 / 取消」，不再静默覆盖。
+  - 顶部三个 chip 变成按钮：模型 → 模型设置；会话 → 切「继续」；项目 → 最近项目菜单
+    （含浏览目录 / 清除）。「就绪」改为就绪 / 未配置密钥 / 网络断开 / 后台生成中 N。
+  - 「继续」新增「接着上次继续」大卡（直接恢复上次会话）+ 最近 8 条 / 查看全部；
+    状态点区分运行中 / 未读 / 待批准 / 待回答；单会话误报文案修正。
+  - 「工作区」改「项目」：从会话 sandbox 去重派生最近项目，显示路径 / 会话数 /
+    最后使用，当前项目高亮；点击设为当前项目并开启 Agent，右侧可一键进 IDE。
+  - 底部：命令面板 / 润色 / `/` / `#` 可点，mac 自动显示 ⌘。
+  - 修复 `.nh-more` 的 `display:block` 覆盖 `[hidden]`，导致「查看全部」常显的问题；
+    新会话聚焦输入框改用 `preventScroll`，避免首屏被顶下去。
+- 验证：
+  - `node --check web/new-home.js web/chat.js web/init.js web/stream/send.js` 通过；
+    `home.css` 花括号 172/172。
+  - Edge headless + CDP（1024×730）：chips 均为 BUTTON（模型 / 会话数 / 项目）；
+    灵感 4 卡；tab 为 灵感 / 继续 / 项目；`#nh-recent-more` 隐藏且 display:none；
+    继续 7 条 + 恢复卡；项目 6 个且当前项目高亮；console 0 error。
+  - 真实浏览器点击：点「把概念讲透」填入并选中占位，Enter 被拦截、消息数 0、
+    toast「先把「要讲的概念」换成具体内容再发送」；点「审一次代码」→ 项目菜单 →
+    选 Galgame_monster（Agent 开启）→ 范围菜单 → 未提交改动，填入但未发送；
+    页脚命令面板可开可 Esc 关闭。全程未调用模型、未发送消息。
+- 已知未处理：窄屏（<600px）会话侧栏是覆盖式抽屉，会挡住卡片点击，需要 Esc 收起；
+  这是既有响应式行为，本轮未改。
+
+## [2026-11-30] AI 深度具体化：单段输入不再压成一整段
+
+- 问题/决策：用户反馈「深度具体化」在 `style=trae`（具体度 4→9）下，输出仍是一整段、
+  用分号串起所有内容，没有结构换行。要求先查根因、给方案，再改代码并跑真实模型验证。
+- 根因：`ts/apps/server/src/api/compose.ts` 的 `TRAE_RULE` 旧规则明确写着
+  「原文是一段话的：输出一段连贯指令，用分号或并列句组织层次，不要强行分点」，
+  所以单段输入必然输出一整段；`DEEP_RULE`（task）的五问也没要求分行。
+  之前的结构保持规则 `STRUCTURE_RULE` 只加在 polish / shorten / expand，deep 没有。
+  前端预览没有吞换行（`web/composer.js` 用 `textContent`，`.cp-text` 有 `white-space: pre-wrap`），
+  问题完全在提示词。
+- 解决方案/原因：
+  - `TRAE_RULE` 新增「输出格式（硬性要求）」：text 必须分行、JSON 里用 `\n`；
+    禁止压成一整段或用分号串联；分点输入每条一行；单段输入拆成 3–5 个语义段
+    （目标 / 对象与范围 / 交付物 / 约束 / 验收），段间空一行（`\n\n`）；
+    泛化输入澄清时写 2–4 行。末尾新增自检：单段 text 少于 2 个换行必须重新分段。
+  - `DEEP_RULE` 改为五问各占一行、带标签，缺项写（待确认），禁止合并；`DEEP_REFINE` 保持分行。
+  - 未动 polish / shorten / expand 的 `STRUCTURE_RULE`（仍是单段进单段出），避免影响轻改。
+  - 真实模型两轮都能稳定分段，因此没有加确定性后处理，避免过度设计。
+- 相关代码/指令：
+  - `ts/apps/server/src/api/compose.ts`（TRAE_RULE / DEEP_RULE / DEEP_REFINE）
+  - `ts/tests/unit/util_compose_prompt.test.ts`（新增 deep 分段断言）、
+    `readme.md`（AI 深度优化说明同步）
+  - 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 479 pass / 0 fail；
+    `bun run tests/integration/compose-deep.ts` 6 个场景通过。
+  - 真实模型实测（deepseek-flash，截图原句）：trae 输出 5 段 / 16 个换行；
+    task 输出 5 行 / 4 个换行；均不再是单段。
+  - 注意：旧规则仍留在 Python legacy `app/api/misc.py`（生产 `/api/compose` 走 TS，不受影响）；
+    当前正在运行的应用需关闭旧窗口后重启，才会加载新提示词。
+
+## [2026-11-27] AI 优化输入：新增「深度具体化」档
+
+- 问题/决策：现有 `polish` 是保守改写（保留原话、不大幅扩写），适合不需要添油加醋的场景；
+  缺少 Trae 那种把模糊表述变成具体任务的能力。要求两档并存，不新增顶层按钮。
+- 方案（对齐 Trae 官方文档与知识库「五问任务单」）：
+  - 主按钮仍是轻改（`polish`，Ctrl+I 不变）；右侧小箭头展开二级菜单：轻改 / 深度具体化，
+    另加 `/deep` 命令与 `Ctrl/⌘+Shift+I` 快捷键（`cmp.deep`）。
+  - 深改按五问组织：完成什么 / 给谁用 / 必须包含什么 / 有什么限制 / 输出成什么形式；
+    只补必要结构、不新增功能、不编事实；缺失写「待确认」，推断写进 `assumptions`；
+    已有具体度 >= 80 时基本保持原文，不为变长而扩写。
+  - 深改走主聊天模型（`max_tokens=2400`，`source=compose_deep`），返回
+    `score_before / score_after / assumptions / gaps`。
+  - 结果先出**预览卡**（具体度变化、假设、待确认、正文），应用后才写回输入框并保留撤销；
+    「再具体一点」最多第二遍，第二遍只补约束/验收、不改目标。
+  - 轻改后若仍有 `gaps`，提示条出现「深度具体化」入口；发送时自动清掉预览。
+  - 深改带最小上下文：当前会话沙箱 + 已挂 `#` 引用（最多 8 条、每条节选 400 字、
+    总块 1200 字符），只用于把「这个 / 它 / 上面」落到具体对象；轻改不带上下文。
+    预览卡会显示「已带入 工作目录 + N 条引用」。
+- 相关代码/指令：
+  - 后端：`app/api/misc.py`（`_DEEP_RULE`、`_DEEP_REFINE`、`_deep_context_block`、`action="deep"`）。
+  - 前端：`web/composer.js`（菜单、预览卡、`cmpDeepContext`、`improveInput` 深改分支、`/deep`）、
+    `web/index.html`（小箭头 / 菜单 / 预览容器）、`web/css/shell.css`、`web/css/base.css`。
+  - 验证：`pytest tests/test_compose.py` 8 条全过；`node --check composer.js / composer-cap.js`；
+    headless CDP：菜单两项、深改预览（35→86、假设/待确认、应用）、应用后撤销、
+    第二遍（86→94、按钮禁用）、取消不改输入、轻改路径与深改入口、
+    上下文（沙箱 + 2 条引用）、快捷键（Ctrl+Shift+I 走 deep、Ctrl+I 仍是 light）、console 0 error。
+
+## [2026-11-27] 计划模式并入规划者子代理
+
+- 问题/决策：原「计划模式」（`/plan` 开关）是一套手动进出的只读状态，能力托盘还要多一个按钮。
+  用户要求：计划卡仍由主代理写，规划者只做辅助；不要手动开关，也不要新增入口。
+  **平台基准：当前对话平台是 Trae**——计划、收尾（`finish` ≈ `task_done`）、工具语义都以
+  Trae 为准；Claude Code / Agent SDK 只作外部参考，不照搬其循环或模式。
+- 解决方案：
+  - 规划者 `planner` 改为输出**严格 JSON 草案**（goal / done_when / milestones / steps / risks / decisions），
+    `max_turns` 4 → 6；`auto_delegate.planner_plan_args()` 解析 JSON 并压成 `plan_brief` 注入上下文。
+  - 自动触发：回合开始的 `agent_auto_plan` 继续保留；首次写 / 多工具且仍无计划时，计划闸门
+    先补跑一次规划者（`_planner_draft`，本轮只跑一次），再提示主代理用 `update_plan` 落卡。
+    规划者失败 → 回退原有 `_MSG_PLAN_FIRST`。
+  - 计划卡仍由主代理 `update_plan` / `plan_patch` 维护；规划者不写 `plan_state`、不出卡。
+  - 计划审批仍由 `agent_plan_review` 控制；打开时新增「第一次写操作之前」的审批闸门，
+    避免同一批调用里先写后批。当前配置该开关为 false，计划生成后直接执行。
+  - 删除：`/plan` 命令与输入区开关、`state.planMode`、发送字段 `plan_mode`、`ChatRequest.plan_mode`、
+    `PLAN_MODE_TOOLS`、`_PLAN_MODE_PROMPT`、运行时只读拒绝、`end_reason.kind="plan"`。
+- 相关代码/指令：
+  - 后端：`app/api/chat.py`（`_planner_draft`、计划闸门、写前审批）、`app/auto_delegate.py`、
+    `app/agent_defs.py`、`app/agent/prompt.py`、`app/agent/schemas.py`、`app/agent/groups.py`、
+    `app/api/chat_prepare.py`。
+  - 前端：`web/stream/send.js`、`web/init.js`、`web/composer.js`、`web/composer-cap.js`、
+    `web/index.html`、`web/chat.js`（计划面板空状态）。
+  - 验证：`py_compile` 通过；`pytest test_chat_prepare / test_agent_plan / test_image_compare /
+    test_chat_blocks / test_auto_delegate / test_agent_guards` 全过；`node --check` 5 个前端文件通过；
+    headless CDP 冒烟：`#btn-plan` 不存在、`/plan` 命令为 0、能力托盘无「计划」、
+    计划面板空状态已换文案、`overflow-x=0`、console 0 error。
+  - 注意：后端改动需重启；旧客户端再发 `plan_mode` 会被忽略（不再读取）。
+
+## [2026-11-27] 收尾提醒（finish nudge）取消次数上限
+
+- 问题/决策：`_needs_finish_nudge` 原先每轮最多提醒 3 次（`MAX_FINISH_NUDGES`）。
+  长任务里前 3 次 stop 被拉回后，第 4 次再「只叙事不动手」就会静默收尾
+  （现场 20:31:45 事故：3 次额度用尽 + 自动续跑当时为 0）。
+- 解决方案：
+  - 删除 `MAX_FINISH_NUDGES`；`_needs_finish_nudge(*, agent_mode, finished, tool_count)`
+    去掉 `nudged` 参数，只要「用过工具 + 没 finish + agent 模式」就返回 True，不限次数。
+  - 移除 `finish_nudges` 计数、自增、验收驳回时的清零；提示文案不变。
+  - 更新 `tests/test_chat_blocks.py`：去掉 `nudged` 用例，改为断言同状态反复判仍为 True。
+- 影响/风险：模型不调 `finish` 就会一直被拉回（每次多一轮模型调用），没有自然次数上限；
+  兜底只剩任务预算（`agent_task_budget_min` / `agent_turn_token_budget`）与用户手动停止。
+  自动续跑分支在它之前，两者不会互相叠加同一轮。
+- 相关代码/指令：
+  - `app/api/chat.py`：`_needs_finish_nudge`（821）、调用点（5770）、删除的常量（原 203）。
+  - 验证：`py_compile app/api/chat.py` 通过；`pytest tests/test_chat_blocks.py` 18 条全过。
+
+## [2026-11-27] 调研：Claude Code 如何处理「模型提前收尾」
+
+- 问题/决策：本项目出现「模型只叙事、无工具调用就被当成正常收尾」。查官方文档确认
+  Claude Code 是否免疫，以及它靠什么机制兜底。
+- 结论：
+  - **不免疫**。Agent SDK 文档写明循环「直到模型返回一个没有 tool call 的响应」就结束，
+    与我们的 `act == stop → break` 语义一致；`max_turns` 只封顶，不是续跑。
+  - 官方 Prompt 指南承认长任务会提前停（列待办 / 问要不要继续 / 遇普通障碍就停），
+    推荐在 system prompt 加「Finishing work」段：不要停、普通错误/超时自己绕过、
+    只有真正的硬阻塞才停。官方实测未完成会话约减半，输出 token +30%。
+  - 确定性兜底是 Stop / SubagentStop hook：返回 `decision:"block"` + `reason` 可把模型打回，
+    `stop_hook_active` 用来防止无限续跑；Claude Code 还有 `/goal`（每轮后由另一个模型
+    校验目标，未达成则把它送回去）和官方博客里的外层 `while true` Ralph-loop。
+  - 对我们：`auto_continue` ≈ `/goal` 的轻量版（看 plan 待办 + 结尾承诺），
+    `_needs_finish_nudge` ≈ Stop hook 的回灌，`MAX_FINISH_NUDGES=3` 是我们特有的硬额度。
+    上次事故就是「nudge 额度用尽 + auto_continue=0」两层同时没接住。
+- 相关代码/指令：
+  - 本项目：`app/api/chat.py` 5619–5647（续跑）、5776–5794（finish 提醒）、
+    5799–5822（Stop hook / break）、7518–7690（end_reason 优先级）。
+  - 官方来源：Agent SDK `agent-loop`、Claude Code `hooks`（Stop / stop_hook_active）、
+    `best-practices`（/goal、Stop hook 强制校验）、Prompting Fable 5.2「Finish the whole task」、
+    Anthropic 工程博客《Building a C compiler with a team of parallel Claudes》。
+
+## [2026-11-27] 排查：「莫名输出 完成 2026-11-27 20:31:45」
+
+- 问题/现象：会话 `s_4dd8ac1e79f0` 第 45 条（index 44）末尾出现「完成 + 精确到秒的时间」，
+  看起来像模型自己输出了一句「完成」。
+- 根因：
+  - 那不是正文，是用量脚注：`usageRows()` 的最后一个 `[['完成', clockText(doneAt)]]`
+    （`web/chat.js`），`clockText` 输出 `YYYY-MM-DD HH:MM:SS`，与 `doneAt` 一致。
+  - 这一轮本身确实「提前结束」：turn 19 共 17 次模型调用，其中 4 次 `finish=stop` 且
+    `tools=0`（round 5 / 6 / 13 / 14）。前三次被 `_needs_finish_nudge`（每轮最多
+    `MAX_FINISH_NUDGES=3`）拉回来继续；第 4 次额度用尽，直接 `break` 正常收尾。
+    落库消息 `end_reason` 为空，trajectory 为 `turn/end reason=completed`。
+  - 计划卡 s1/s2/s3 仍是 `pending`，但运行时配置 `agent_auto_continue: 0`（关闭），
+    `auto_continue_reason()` 的兜底没启用，于是「只叙事不动手」被当成正常收尾。
+  - `ctx_cut: 25` 只是上下文压缩点，不是错误。
+- 解决方案/建议：
+  - 已确认代码默认本来就是打开（`DEFAULT_CONFIG.agent_auto_continue = -1`，readme 同口径）；
+    `data/config.json` 在 20:38:04 由设置页从 0 改为 -1，当前 `load_config()` / UI 均为「无上限」。
+  - 打开后第 4 次 stop 会先命中自动续跑分支（计划还有 3 步 pending），不会再静默收尾。
+  - 文案歧义：`完成` 实际是「本轮结束时间」；可改成「结束于」或只在正常完成时保留「完成」。
+- 相关代码/指令：
+  - `web/chat.js::usageRows`（`完成` + `clockText`）、`setUsage`。
+  - `app/api/chat.py` 5613–5647 自动续跑判定；`app/stepctx.py::auto_continue_reason`；
+    `app/agent/base.py::normalize_auto_continue`（0 = 关闭）。
+  - 取证：`data/session_store/s_4dd8ac1e79f0.json` index 44 的 `usage/timing/plan/ctx_cut`、
+    `data/trajectory/s_4dd8ac1e79f0.jsonl` 末尾 12 条。
+
+## [2026-11-27] 子代理 token 上限全部关闭
+
+- 问题/决策：用户要求「把子代理的 token 上限都关了」。子代理共有三处 token 上限，
+  统一置 0（0 = 不限，代码里都有显式 `> 0` / 真值判断）：
+  `subagent_context_tokens`（单兵独立上下文 60000）、
+  `agent_explore_budget`（整批预算 80000）、
+  `agent_explore_fork_tokens`（fork 前缀预算 12000）。
+  `subagent_max_tokens` 原本就是 0（不传 max_tokens，用服务商默认）。
+- 解决方案/原因：改运行时配置 `data/config.json`；`load_config()` 按 mtime 读取，
+  下一轮对话 / 下一次派子代理即生效，无需重启。
+  **未动**轮次 / 数量 / 深度 / 写入次数这类非 token 上限（`subagent_max_rounds`、
+  `agent_explore_max`、`agent_explore_max_total`、`agent_explore_write_max`）。
+- 相关代码/指令：
+  - `app/explore.py`：`_ctx_budget > 0` 才裁剪；`Budget(total=0)` 永不 exhausted；
+    `_fork_prefix(max_tokens=0)` 不做前缀裁剪（`app/api/chat.py`）。
+  - 校验：`load_config()` 读回四项均为 0，`data/config.json` JSON 合法；
+    `tests/test_explore.py` 已断言 `Budget(0).exhausted() is False`。
+  - 注意：`app/config.py` 的 `DEFAULT_CONFIG` 仍是 60000 / 160000 / 12000，
+    只影响全新安装；现有安装以 `data/config.json` 为准。
+
+## [2026-11-27] Agent 过程折叠：信息层级 / 状态文字 / 开合记忆
+
+- 问题/决策：
+  - 审计发现折叠头「四个小字段讲同一件事」：标题只写「过程 · 已完成 / 任务耗时 X」，
+    动作摘要却放在小号 chips（≤900px 直接隐藏），meta 又写「N 步 · N 次工具」；
+    24 条历史折叠里 20 条没有任何动作信息，收起后只剩一颗 6px 绿点。
+  - 次要缺陷：caret 用 `▸` 再 `rotate(-90deg)`，收起时实际指向上方；手动开合切会话就丢；
+    `fillProcessChips` 每次工具完成重建节点，流式头部宽度抖动。
+- 解决方案/原因：
+  - 折叠头重排为 `状态点 / 做了什么 / 状态文字 / 步数 / 耗时 / 查看失败 / caret`：
+    标题升为主信息（工具摘要 ≤2 类 + `+N` → 思考首句 → 「任务过程」）；
+    新增六态文字（进行中 / 已完成 / 失败 / 已停止 / 已中断 / 余额不足）；
+    删除 chips 与「N 次工具」，耗时从标题拆到独立 time。
+  - 流式与历史共用 `buildFoldHead()`；caret 固定 `▾`，收起交给 CSS 旋转。
+  - 命中区 40px（触屏 48px），失败按钮 24px；较早折叠取消 `opacity:.82`。
+  - 开合记忆按「会话 id|消息序号|组序号」写 localStorage（`gm.fold.open.v1`，上限 400，
+    防抖 250ms），优先级：用户记忆 > 流式 openMap > 失败默认展开。
+  - 补 `fetch_url / attachment_read / memory.apply` 的中文摘要，避免 chips 里出现原始键名。
+- 相关代码/指令：
+  - `web/chat.js`：`foldStatusText`、`processFoldTitle`、`buildFoldHead`、`buildProcessFold`、
+    `foldMemGet/Set`、`buildBlocksView({foldKeyBase})`、`buildAiRowFromBlocks`。
+  - `web/stream/stream-core.js`：`ensureFlow` 改用 `buildFoldHead`；`styleFlow` 更新状态 / 耗时 / aria。
+  - `web/css/base.css`：`.process-fold*` 头部、状态胶囊、展开底色、触屏尺寸。
+  - 方案与实测：`docs/AGENT_FOLD_UPGRADE_2026-11.md`。
+  - 验证（headless CDP，1440/900/640）：状态四态文案与颜色正确；失败组默认展开，
+    「查看失败」展开并定位；切会话前后 24 条开合签名一致；刷新后仍展开；
+    长标题替换头部宽度 1342→1342px；`overflow-x=0`；console 0 error。
+  - 未覆盖：真实模型长流（本轮用历史数据 + DOM 模拟运行态）、>3 屏过程组内层压测。
+
+## [2026-11-27] 工作台下个版本：正确性 + 效率 + 日程/统计
+
+- 问题/决策：
+  - 调研发现的问题分三组：①自动执行的重复任务不续期、编辑任务把提醒重置成 10 分钟、删任务留悬空引用、依赖无环检测、专注计时只存内存；
+    ②任务搜索只在已加载 200 条里做、看板拖回「待开始」无反应、专注时长写死；③日程没有 ICS、不能拖拽改期、不能只改一次、统计范围固定。
+- 解决方案：
+  - A 正确性：`_finish_or_pause` 在进入 done 且此前不是 done 时补 `_spawn_repeat`，`complete_task` 对 done 幂等；
+    编辑弹窗新增提醒下拉并存原值；`delete_task` 前 `_detach_references`（子任务脱钩、其它任务 depends_on 移除）；
+    `create/update_task` 统一 `_validate_depends`（存在性 + 环检测）；专注状态写 localStorage，用 `endAt` 绝对时间校正。
+  - B 效率：`list_tasks/count_tasks` 支持 query/offset，API 返回 total；前端搜索 250ms 防抖走服务端，列表底部「加载更多」；
+    看板新增 `reopen`（done 时复位步骤）并补「待开始」拖拽；看板卡 / 月格可 Tab + Enter；
+    专注支持 1–180 分钟自定义、结束后休息 5/10/15 分钟（休息不记统计）、弹窗区分专注 / 休息。
+  - C 日程/统计：新增 `delete_occurrence` / `move_occurrence` / `update_occurrence`（EXDATE + 例外事件）；
+    `export_ics/import_ics`（RRULE 子集 + EXDATE + 折行，导入按标题+开始时间去重）；月视图日程可拖拽改期；
+    事件弹窗支持间隔 / 星期 / 截止日期与「仅这一次」；统计支持自定义 1–90 天并新增「完成任务预估分钟」。
+- 相关代码/指令：
+  - 后端：`app/task_engine.py`、`app/api/work.py`、`app/calendar.py`、`app/api/calendar.py`、`app/work_extras.py`。
+  - 前端：`web/work/{tasks,core,views,events,focus,stats}.js`、`web/index.html`、`web/css/work.css`。
+  - 新增测试：自动完成续期幂等、删任务脱钩、依赖存在/环、搜索分页、reopen 复位步骤、单次删除/改期、ICS 往返。
+  - 验证：workbench 相关 71 条 + 全局作用域/API 冒烟 18 条全过；ruff / compileall / node --check / hotkeys 82/82；
+    headless CDP 实测专注状态恢复（按钮显示剩余时间）与 RRULE 解析。
+  - **注意**：后端改动需重启应用才生效；前端静态资源刷新即可。
+
+## [2026-11-27] 输入历史：↑/↓ 逐条回溯 + 草稿恢复
+
+- 问题/决策：
+  - 原实现只在空框时按 ↑ 调回最近一条；填入后框非空就停住，没有 ↓、没有草稿恢复，不符合命令历史的使用习惯。
+- 解决方案：
+  - `web/composer.js` 新增 `_cmpHistIdx` / `_cmpHistDraft` 与 `cmpHistoryNav(step)`：
+    ↑ 逐条往旧、↓ 逐条往新；翻过最新时恢复草稿；两端 clamp 不越界。
+  - 触发条件：空框 / 光标在开头（无选区）/ 正在浏览时接管 ↑；↓ 只在浏览时接管；
+    正在修改历史消息、IME 组词、补全菜单展开时不触发。
+  - 手动输入（input 事件）、发送、Esc 清空、`/clear` 都会重置浏览状态；
+    内容被引用插入 / AI 润色改过时自动重新开始，避免错位继续。
+  - 新增快捷键 `cmp.historyNext`（默认 ↓，输入框作用域），快捷键说明页同步；
+    hotkeys_test 的「可改键规则必须文档化 / 同作用域不重键」检查通过。
+- 相关代码/指令：
+  - headless CDP 实测：历史 [最新/中间/最早]，↑↑↑ 依次到达并停住；↓↓ 反向、翻过最新恢复空草稿；
+    草稿 + 光标在开头时 ↑ 进入历史、↓ 回到草稿；手打后 ↓ 不接管。
+  - 验证：`node scripts/hotkeys_test.js` 82/82；`tests/test_web_global_scope.py` 通过；三个 JS `node --check` 通过。
+
+## [2026-11-27] 全量静态分析：pyright + ruff 扩展规则，修 1 个真实缺陷
+
+- 问题/决策：
+  - CI 只跑 ruff（E4/E7/E9/F/W6）+ compileall + pytest，语法与未定义名之外的问题靠人工。
+  - 本轮把 pyright 与 ruff 的 B / PLE / PLW / RUF / ASYNC 规则族跑一遍，重点是区分「真问题」和无类型标注带来的噪音。
+- 解决方案：
+  - `app/api/chat.py::_wf_exec_node`：`grant` 原先只在 `if not decision` 分支里初始化，但规则直接返回 `ask`
+    时也会走到 `grant[0] = True` → NameError；把初始化提到判定之后、所有分支之前。新增回归测试
+    `test_node_rule_ask_remembers_grant`。
+  - `app/agent/tools_exec.py`：删掉函数内重复的 `from app.config import load_config`，避免首个 try 提前抛错时
+    该名字未绑定（会让外联审计被静默关闭）。
+  - `app/langs.py::_pkg_scripts`：`package.json` 的 `scripts` 为 null / 非对象时回退空字典。
+  - `app/quality_gate.py`：验收证据可能是非字符串，拼接前先 `str()`。
+  - 顺带清 3 个小项：reader.py 运算符加括号（RUF021）、codeindex/hall 未使用循环变量、_scan_globals 重复集合项。
+- 相关代码/指令：
+  - 扫描：`npx --yes pyright app --outputjson`；`ruff check --select B,PLE,PLW,RUF,ASYNC app scripts tests`。
+  - pyright 269 文件 1537 error，绝大多数是 untyped 代码的 argument / attribute / optional 噪音；高信号 88 条逐条
+    过，除上面 4 处外均为误报（回调参数为 Any、try/except 守卫、函数动态属性）。
+  - ruff 扩展 30449 条中约 29k 是 RUF001/2/3 把中文标点当 ambiguous；B023 的 23 处都是「循环内定义、当次调用」的闭包。
+  - 前端：96 个 JS/MJS `node --check` 全过；5 段内联脚本、2 个 HTML 重复 id、26 个 CSS 括号、360 个 JSON 均通过。
+  - 复跑：ruff / compileall 通过；workflow / orchestrator / langs / quality_gate / agent_run 测试全过。
 
 ## [2026-11-26] 发布前自检：README 全量更新 + 提交检查
 
@@ -9733,3 +10221,3448 @@
   headless 实测 boot 传输 **6192 → 2416KB**、字体 1102KB、katex 延迟加载、
   大厅 64ms 出全部卡片、悬停后 `msgCache` 命中、控制台零报错。
 - 备注：`app/httpd.py` 的 gzip 需要重启应用生效；前端改动刷新即可。
+
+## [2026-11-27] 工作台视觉升级：布局 / 层级 / 动效 / 空态与响应式
+
+- 问题/决策：工作台功能已齐，但视觉上「看板只用半屏、复盘零数据一片空、日程标题截一半、
+  头部按钮挤、切换没反馈」。决定分四组做纯前端改造（不动接口）：
+  P1 布局留白、P2 信息层级、P3 动效体感、P4 空态与响应式。
+- 解决方案：
+  - P1 `web/css/work.css`：看板改纵向 flex 铺满（`#work-view-board .wv-board{flex:1;align-items:stretch}`
+    + `.wv-bbody{overflow:auto}`），空列用虚线空态撑出投放区；复盘网格 `align-content:start`、
+    `.wv-card` 纵向 flex，不再被行高拉得东倒西歪；日程标题两行 `-webkit-line-clamp:2`；
+    ICS 导出/导入从日程列头收进 `#work-more-menu`（ID 不变，绑定无需改）。
+  - P2 字号走 token（任务标题 `--fs-sm`、KPI `--fs-2xl`）；状态 chip 加 `::before` 圆点；
+    图表加基线与 `.wv-bars-empty`（全 0 显示「暂无数据」而不是空白）；KPI 扩到 6 项
+    （完成/新建/专注/预估/逾期/完成率）+ `.wv-compare` 较上期差值。
+  - P3 视图切换沿用 `gmPageTransition`；`@keyframes wv-rise` 给看板卡 / 复盘卡 / 今日任务做
+    24–96ms 错峰入场；`.wv-bcard:hover` 轻微抬升；顶部专注药丸用
+    `conic-gradient` 环形进度（`.work-focus-ring`），休息态换 `--warn`。
+  - P4 全局空态标题加 `✦`、看板空列虚线 96px；≤1200px 看板横向滚动 + `scroll-snap`；
+    窄窗且用户没主动开 AI 面板时自动收起（`WORK_AI.keepOpen` + matchMedia）。
+- 踩过的坑：
+  1. 懒加载竞态：`applyUiModeNow` 在 core.js 刚执行时就调 `workEnterMode`，
+     templates.js 等还没加载 → `workBind` 抛 `ReferenceError`，`data-ui-mode` 卡在 solo、
+     Tab 点了没反应。改成等 `gmLoadGroup('work')` 完再 enter（`web/ide-core.js`）。
+  2. 全局 `.ghost{flex:1}`（base.css）会把工作台 `.work-btn.ghost` 拉成半屏宽（实测 534px），
+     必须在 work.css 里覆盖成 `flex:0 0 auto`。
+  3. 卡片错峰动画挂在 `.page-in` 上，而 Edge 支持 View Transitions 时 `gmPageTransition`
+     不走 fallback、不会加 `.page-in`；所以有 VT 的浏览器看到的是快照交叉淡化，
+     卡片 stagger 只在无 VT / 关闭 VT 时生效。别把 `gmPageIn` 塞进 VT 回调里——
+     新快照会在透明度 0 时被截取，画面会先黑一下。
+- 验证：`node --check` 全部改动 JS、`ruff check app tests`、工作台相关 pytest 63 项通过；
+  headless Edge 截图（1440 浅/深、1100 浅、专注中）确认：看板铺满、日程两行、状态点、
+  药丸环 14:59 同步、KPI 0% + 较上期 + 暂无数据、1100 三列变两栏并自动收起 AI。
+- 备注：纯前端，刷新即生效；本轮无后端改动。
+
+## [2026-11-27] 修复：最新一条 AI 输出消失 + 跳转后「当前提问」状态不更新
+
+- 现象 1：Solo 下新回复一开始在屏上，之后某次重绘（切会话 / 跳转 / 后台事件 / 刷新以外的重建）就只剩提问气泡，AI 正文没了；刷新或切回会话又出现。只发生在长会话、只丢最新一条。
+- 根因 1：`web/chat.js` 的 `applySessionPatch` 里，`put()` 一直把 `messages` 当「窗口数组」算下标（`idx - msg_loaded_start`）。但 `core.js` 的 `applySessionsPayload` 在窗口起点 > 0 时是用 `new Array(start).fill(null).concat(incoming)` 存成**全局长度数组**（本机 `chat_payload_msg_window=24`，实测 1779 条会话 `arrayLen=1779 / nulls=1755`）。于是一轮结束 `msg_idx=1779` 被写到 `list[24]`，覆盖了一条老消息，末尾仍是 user；DOM 当时靠实时行撑着看不出问题，等下一次按 state 重绘，这条新回复就不见了。
+- 修复 1：`put()` 区分两种数组 —— 只有 `list.length + start <= 总条数` 才按窗口减起点，否则按全局下标；窗口、全量、以及「本地还缺最后一条」的滞后情况都能落到尾部。顺手把 `prefetchSessionMessages` 的缓存也统一成全局长度数组：之前存窗口数组，首次切会话时 `renderMessages` 会从 total 之外开始画（一屏空白），`applySessionsPayload` 的合并分支还会把后续消息挪位。
+- 现象 2：从提问记录 / 提问标记 / 搜索结果跳转后，「当前提问」高亮还停在上一条（或不更新），提问记录列表也不长——长会话里明明有几百次提问，面板一直显示「12 条」；切会话后条数 / 高亮会保留上一条会话的；输入框 ↑↓ 历史浏览的游标也会跨会话带过去。
+- 根因 2：
+  - `ssFocusMessage` 不写 `tdState.active`，全靠滚动事件按「视口顶部那条」推算；跳转把短消息居中后，目标顶边落在取样线下方，算出来就是上一条；短会话没有滚动就完全不更新。
+  - `tdItems()` 的缓存指纹只有 `msgs.length`。补载更早消息时数组长度**不变**（前面本来就是 null 占位），只有 `msg_loaded_start` 变小，指纹没变 → 一直返回旧列表（实测跳转补载到 975 条，面板还停在 12 条）。
+  - `selectSession` 没重置轨道状态与输入历史游标；`messagesSignature` 不含会话 id（两个会话窗口内容恰好相同时会跳过重绘）。
+- 修复 2：`tdMarkJumpTarget`（跳转后钉住目标，并就近吸附到目标之前最近的一条提问——通知 / 知识库回链常落在 AI 回复上；用户滚轮 / 触摸 / 按键 / 点选后再交还滚动推算）；指纹补 `msg_loaded_start`；`selectSession` 里调 `tdSessionChanged`（清高亮 / 缓存 / 关闭面板）与 `cmpHistoryReset`；重绘签名补会话 id；`tdJump` 也走同一套。
+- 验证：headless + 页面内假 SSE（事件形状照抄真实 `session_patch / message / sessions`，不请求模型、不写会话文件）在真实的 1779 条会话上跑：连续 8 轮对话每轮「state 有、DOM 有、正文在、stateLen==msg_total」；4 次连续跳转 active/dots/rows 都等于目标；3 次来回切会话条数 / 高亮跟随新会话；按总数往前重渲染时 8 条回答全在。真实数据侧：预取缓存 `len=1779 / start=1755 / nulls=1755`，切回大会话首帧 12 行（修前 0 行）；`ssFocusMessage(1000)` 后提问记录 12 → **391 条**（`start 1755 → 975`），高亮落在 1000 前最近的一条提问 999 上。
+- 相关代码：`web/chat.js`（`applySessionPatch.put` / `prefetchSessionMessages` / `selectSession` / `newSession` / `ssFocusMessage` / `renderMessages` 的 `_sig`）、`web/turndots.js`（`tdItems` 指纹 / `tdMarkJumpTarget` / `tdReleaseJumpPin` / `tdSyncDots` / `tdSessionChanged` / `tdJump`）。
+- 备注：纯前端，Ctrl+R 生效；触发条件与 `chat_payload_msg_window=24` 直接相关（窗口越小，长会话越容易命中）。
+
+## [2026-11-27] IDE 界面 / 视觉 / 体感升级调研与方案
+
+- 问题/决策：用户要求围绕 IDE 界面设计、视觉体验、体感体验做系统性研究，产出可落地的升级方案与 roadmap。产出 `docs/IDE_UI_UPGRADE_2026-11.md`（现状审计 + 行业对标 + 视觉规范 2.0 + 体感指标 + 四个场景方案 + P0–P3 路线 + 量化验收）。
+- 关键实测（无头 Edge，视口 1410×805，浅色，打开 `web/chat.js`）：
+  - 布局：编辑器 **538px（38%）**、右侧 AI 对话 518px、左 chrome 349px（全局 rail 56 + 活动栏 48 + 侧栏 245）；页签 35、状态栏 22、树行 **20**（文档写 22）。
+  - 文件树：1,831 行 → `#ide-tree` **10,974 节点**，整个 IDE 面板 11,993 节点，无虚拟化；进入 IDE **679ms**（1100px 下 532ms），打开文件 **46ms**。
+  - 死代码：`#ide-crumbs` 容器 + CSS 都在，但**没有任何 JS 写入**，实测 0×0 隐藏（parity 文档曾称已上线）。
+  - 可访问性：IDE 内 77 个按钮、25 个纯图标、**1 个无 aria-label**；`.ico-btn` 20×20（WCAG 2.2 目标 ≥24）；`ide.css` 37 处 hex、`:hover` 56、`:active` **0**、`:focus-visible` 5。
+- 行业对标结论（见文档 §2）：VS Code Modern UI 的紧凑活动栏 / connected tab、1.146 的「折叠对话只剩输入」；Cursor 3 Agents Window；Zed Agent Panel 左右底停靠 + 可配宽度；JetBrains 紧凑模式；RAIL 的 100ms / 16ms / 50ms 三档与 WCAG 2.2 的 24×24 目标。
+- 方案主线：编辑器优先（对话默认 340、可折叠、脏记忆）→ 文件树虚拟化 + 面包屑 → `--ide-*` 语义 token 收敛 + 命中区/行高对齐 → 双编辑组 / AI 面板停靠 / 插件侧栏 → 动效与灰度。P0 退出标准：编辑器占比 ≥50%（折叠 ≥65%）、树 DOM ≤1,500、进入 IDE P95 ≤400ms。
+- 相关文件：`docs/IDE_UI_UPGRADE_2026-11.md`（新增）、`docs/IDE_VSCODE_PARITY.md`、`docs/design-system.md`、`docs/design-audit-2026-11.md`、`web/css/ide.css`、`web/ide-core.js`、`web/index.html`。
+- 局限：耗时为单次冷启动样本，不是 P95；未做真实用户访谈与 SUS，roadmap 里的用户验证为方案要求而非已完成结果；截图保存在临时目录，未入库。
+
+## [2026-11-27] IDE 界面升级落地：编辑器优先 / 懒构建文件树 / 面包屑 / 折叠对话
+
+- 背景：按 `docs/IDE_UI_UPGRADE_2026-11.md` 的 P0 方案直接实施（本地单用户，未加灰度开关）。目标先解决「编辑器只有 38% 宽、文件树 1.1 万节点、面包屑是死代码、点击无反馈」。
+- 改动：
+  - 编辑器优先：新增 `ide.chatFold`（`Ctrl+Alt+J` + 命令面板 + tabsbar 按钮）；对话列默认 **340**（旧默认 518 按 localStorage `gm.ide.w340` 一次性迁移，不写服务端配置）；折叠后 44px 展开条，回 Solo 自动移除折叠类。1440 下编辑器 538→**724px（51%）**，折叠后 1025px（73%）。
+  - rail：IDE 模式全局 rail 56→48（`html[data-ui-mode="ide"] #app-rail`）。顺带修了 `applyUiModeNow` 只在 boot 内联脚本里写 `html[data-ui-mode]`、运行中切模式不更新的遗漏。
+  - 文件树：**懒构建**（首次展开才递归建子节点，替代全量建树）。初始 1,831 行 / 10,974 节点 → **32 行 / 253 节点**；展开 app 后 184 行 / 1,064 节点，再展开 web 后 246 行 / 1,430 节点；`ideRevealInTree` 改为按路径逐级展开，`ideRenameTarget` 先 reveal 再找行。
+  - 面包屑：之前只有容器 + CSS、没有渲染代码（实测 0×0）。新增 `ideRenderCrumbs`，打开文件即显示 `web › chat.js`，点目录段定位；清空编辑器时隐藏。
+  - 尺寸与反馈：树行 20→22；`.ico-btn` 20→24（终端工具条保留 20）；`.act-btn/.ico-btn/.ide-tab/.ide-row/.ide-btn` 补 `:active`，tab/row 用内描边焦点、按钮用 `--ring`。
+- 踩坑：
+  1. `#app-rail` 是 `#main` 的兄弟，`#main.ide-mode #app-rail` 永远不匹配；要写成 `html[data-ui-mode="ide"] #app-rail`。
+  2. `data-ui-mode` 只在首帧内联脚本里写，运行中 `applyUiModeNow` 不更新 → 新进入 IDE 的窗口拿不到依赖它的样式（首帧占位、rail 48）。已补一行同步。
+  3. 想通过 `/api/config` 改默认聊天宽度行不通：运行中的旧窗口会用内存里的旧配置写回去（实测 340 被 518 覆盖）；改用 localStorage 迁移，首帧内联脚本也会读它。
+  4. 懒构建后所有「按路径找行」的功能都要先 reveal：已改 `ideRevealInTree`（逐级展开）与 `ideRenameTarget`；目录点击/键盘 →/刷新/深层打开已回归。
+- 验证：无头 Edge 1440/1100、浅/深截图；编辑器 51%（折叠 73%）、rail 48、面包屑 `web›chat.js`、深层 `web›css›ide.css`、树 253（初始）/1,430（展开两目录）节点、开文件 41ms、进入 IDE（含 Monaco）679→**542ms**；折叠持久化 / 回 Solo 复位 / 快捷键 / 目录点击 / 键盘展开 / 刷新后 active 行都在；`node --check`、`hotkeys_test 82/82`、web 相关 pytest、控制台零报错。
+- 未做（已在方案文档 §10 标注）：语义 token 收敛（37 hex）、调试运行态胶囊、双编辑组、AI 面板停靠、插件侧栏、迷你地图窄屏自动关、埋点/SUS/灰度开关；拖拽移动/多选批量未实机回归。
+- 相关文件：`web/ide-core.js`、`web/init.js`、`web/index.html`、`web/css/ide.css`、`web/css/shell.css`、`web/css/base.css`（默认聊天宽度）、`web/hotkeys.js`、`web/hk-doc.js`、`docs/IDE_UI_UPGRADE_2026-11.md`（§10 实施记录）。
+
+## [2026-11-27] 笔记界面 / 视觉 / 体感优化专项调研与方案
+
+- 问题/决策：用户要求围绕界面设计、视觉体验、体感体验研究笔记功能，参考 Obsidian 范式但严禁照搬。产出 `docs/NOTES_UI_UPGRADE_2026-11.md`（现状审计 → 产品边界 → 行业范式 → 视觉规范 2.0 → 体感指标 → 五个场景 → N-01～N-28 清单 → P0–P3 路线 → 量化验收）。文档在 `docs/`，被 `.gitignore` 忽略，仅本地保留。
+- 关键实测（无头 Edge + CDP，1440×900 / 1100×800 / 停靠 420×852）：
+  - 全屏列宽 256 / 862 / 320；编辑区 862×673，正文行宽 770px（14px ≈ 55 汉字/行）；顶部 chrome 42+55+33+23 = **153px（17.8%）**。
+  - 1100 全屏时右栏、分栏按钮/条均 `display:none`，且全屏无「侧栏」入口 → 大纲/反链/批注/图谱不可达。
+  - 停靠 420px：面包屑 `flex-wrap` 换两行；14 个 26×24 工具按钮横向滚动且滚动条高度 0；文件切换是原生 `<select>`。
+  - 打开工作区 31ms（热缓存、10 篇）；块编辑器 600 块重渲染 5.26ms、1200 块 12.86ms；600 块预览 3.04ms；DOM 7.25 节点/块。
+  - 对比度：`#888/#fff` 3.54、`#888/#f7f7f7` 3.31、`#8b5cf6/#fff` 4.23，浅色均低于 AA 4.5。
+- 关键根因：
+  1. `notes.css:614-674` 维护独立 `--obs-*` 紫色 Obsidian 皮肤（14 个变量、28 处赋值、35 处 hex），绕开 `tokens.css`，与产品蓝冲突；`index.html:2903` 的 tooltip 也写着“Obsidian 风格”。方案定为 P0：留范式、删皮肤。
+  2. 保存竞态（`notes.js:911-936`）：保存 await 期间继续输入，响应 `WS.dirty=false` 会吞掉待保存的新内容；需版本号/二次保存。
+  3. 结构编辑整树 `innerHTML` 重建（`notes-blocks.js:823-826`），Enter/改类型/拖动后浏览器撤销栈丢失；无自定义 undo。
+  4. 停靠打开仍在 `openNotesModal` 末尾 `focusBlock(0)`（`notes.js:2183-2185`），与 `notes.js:2095-2096` 的“停靠不抢焦点”注释矛盾。
+  5. 快捷键只判断 `#notes-modal` 是否打开、不判断焦点（`notes.js:2554-2586`）；停靠时聊天框里的 `Ctrl+P/N/E/S` 与 `Esc` 会作用到笔记。树中 `Backspace` 也会触发删除（`notes.js:592-594`）。
+- 行业对标：Obsidian Live Preview（光标内源码/光标外结果）、`Ctrl+P` 命令面板、快速切换、反链；Bear 的行距/焦点模式；Notion 的 `/` 菜单与块手柄；Logseq 的块反链。借范式，不借主题、标签页、插件体系、块引用。
+- 方案主线：P0 去皮肤 + 对比度 + 保存版本 + undo + 焦点/快捷键/误触；P1 两层 chrome（153→≤100）、行长 720、≤1200 右栏抽屉、停靠单行头部 + 可搜索切换 + 6+更多工具条、轻量公式 Live Preview、树键盘、打开竞态/骨架；P2 骨架/scroll spy/命令面板/搜索键盘/Pointer 分隔条/28×28 手柄/纠错开关/断点统一；P3 字数统计与文案。
+- 局限：耗时为单次冷/热样本，不是 P95；未做用户访谈与 SUS；截图保存在临时目录未入库；方案未改代码，等待排期。
+
+## [2026-11-27] 笔记 UI 升级落地：去 Obsidian 皮 / 两层 chrome / 保存与撤销
+
+- 背景：按 `docs/NOTES_UI_UPGRADE_2026-11.md` 直接实施 P0/P1/P2，未提交 Git。目标是把笔记从“第二个产品（紫色 Obsidian 皮肤）”拉回产品 token，并修掉会丢字、抢焦点、误删的体感问题。
+- 主要改动：
+  - `notes.css` 删除全部 `--obs-*`、35 处 hex、裸 rgba，改用 `tokens.css`；紫色强调回产品蓝；浅色 muted/链接对比度回到 token 档。
+  - 顶栏 40 + 动作栏 36 + 状态栏 24，chrome 153→**100px**；停靠 36+32+20=**88px**；正文 15/1.75、行长 720；树行/工具/手柄 28px。
+  - 停靠：原生 select 换成单行文件按钮（点击进快速切换）；视图 icon-only；工具条 6+更多菜单；保存/纠错移状态栏。
+  - ≤1200 右栏变 300px 抽屉，≤900 左树抽屉；分栏断点统一 1200。
+  - 保存：`WS.rev` + 串行 `savePromise` + `flushSave`，保存期间继续输入不会丢；关工作区/切笔记前 flush。
+  - 撤销：块编辑器 100 步结构快照（Enter/类型/拖动/粘贴/缩进）+ `execCommand('undo')` 兜底；`setMarkdown` 清栈。
+  - 焦点/键盘：停靠打开不 `focusBlock`（实测焦点仍在 `#input`）；停靠快捷键只在焦点位于笔记/浮层时生效；Esc 逐层关闭；树 Backspace 只回父级；↑↓/←→/Enter/F2 + roving tabindex，重渲染后恢复焦点。
+  - 公式：可视区用 IntersectionObserver 渲染 KaTeX（缓存 500 条），点击公式回源码、失焦重渲染；IME 期间不触发 Markdown 规则。
+  - 快速打开升级为“笔记 + `> 操作`”两段（12 个动作）；全文结果 ↑↓/Enter/Esc；打开请求令牌 + 120ms 骨架；空状态按钮；字数排除 Markdown 标记；分栏 Pointer + 键盘 + 双击复位。
+- 踩坑：
+  1. **Esc 冒泡**：搜索框/快速打开的 Esc 只 `preventDefault` 不 `stopPropagation`，事件继续到 document，全局 Esc 把整个笔记工作区关掉；修法是停止冒泡 + 全局 `if (e.defaultPrevented) return`。
+  2. **公式渲染把整树拖慢**：最初 `render()` 同步渲染所有 KaTeX，实测 600 块 75ms、1200 块 144ms；改成只渲染可视区（rootMargin 600px）+ tex 缓存后，1200 块 render 回到 **5.02ms**。
+  3. **首个撤销快照被去重**：`_snapshot` 与 `_lastSnap`（加载时初始值）比较导致第一次结构操作不入栈；改成与 history 栈顶比较。
+  4. **停靠抢焦点**：`openNotesModal` 末尾无条件 `focusBlock(0)`，与“停靠不抢焦点”注释矛盾；改为仅非停靠时聚焦。
+  5. **`#nt-save` 搬进状态栏**：`setSaveState` 仍写同一个 id，无需改接口；圆点由 CSS `::before` 提供。
+- 验证：
+  - 无头 Edge 1440/1100/420：全屏 chrome 100、停靠 88、正文 720、树 28、按钮/手柄 28；1100 右栏抽屉 300 可开/关；停靠焦点仍在聊天输入框。
+  - 保存竞态：延迟 900ms 的 save 中继续输入，最终落盘 `AAABBB`；临时笔记已删除。
+  - 撤销快照恢复 `A2`→`A`；快速打开 `>` 有 12 个动作；格式菜单 4 项；公式点击回源码/失焦重渲染；搜索键盘命中与清空。
+  - `ui_probe` solo/ide/settings：`overflow_x=0`、`console_errors=[]`；`node --check` 通过。
+- 未做/局限：撤销是结构级快照，不是字符级 diff；公式只渲染可视区（离屏保持源码直到滚动）；未做真实用户访谈/SUS；P95 压测与真实网络抖动未跑。
+- 相关文件：`web/css/notes.css`、`web/index.html`、`web/notes.js`、`web/notes-blocks.js`、`docs/NOTES_UI_UPGRADE_2026-11.md`（§13 实施记录）。
+
+## [2026-11-27] Solo 模式与对话流渲染升级：容器跳过布局 / 统计压缩 / 加载反馈
+
+- 背景：用户要求围绕界面、视觉、体感研究并升级 Solo 与对话输出渲染，验收 60fps、100 条消息、无分辨率错乱、反馈 <100ms。产出 `docs/SOLO_RENDER_UPGRADE_2026-11.md`，并直接落地代码。
+- 关键发现：
+  - 流式核心（`liveBox + tailBox`、32/56/90ms 自适应、2–48 字/帧 reveal）已经成熟，不需要重写；真正卡顿在**长消息整条 layout**：单条 4.5 万字 / 1,038 节点 / 1,832px，滚动进入视口可产生 88–106ms 长任务。
+  - `.msg` 已有 `content-visibility:auto`，但内部所有段落/表格仍一起布局；`contain-intrinsic-size:120px` 让首屏 scrollHeight 从 9.4k 涨到 18.5k，滚动条会跳。
+  - 统计区 6 行 107px；自动补载 toast 压在 composer 上方；≤900 侧栏从桌面状态带过来，遮罩 `pointer-events:none`，点主区不关闭。
+  - 用户图片没有 `loading/decoding`；`hlPump` 一次高亮所有进入视口的代码块。
+- 改动：
+  - `base.css`：`.msg` 固有尺寸 120→800；新增 `.content > * { content-visibility:auto; contain-intrinsic-size:auto 80px }`，表格/代码分别 400/260；统计区改横向 flex-wrap（`.ug-row{display:contents}`）；新增 `.chat-progress` / `.chat-load-chip`。
+  - `chat.js`：新增 `chatProgress()`（120ms 延迟显示）与 `chatLoadHint()`（顶部 chip 1.6s）；会话切换、加载更早消息接入进度；补载 toast 全部换 chip；用户图片 `lazy + async + is-loaded/missing`。
+  - `rich-media.js`：`hlPump` 一帧只高亮一块；代码 >12,000 字符直接 `data-hl=skipped`，保留纯文本。
+  - `stream/stream-core.js`：`prefers-reduced-motion` 时 `revealPos=acc.length`，取消逐帧揭示。
+  - `init.js` / `ui.css`：≤900 进入窄屏自动收起侧栏；遮罩可点击，点主区关闭；记住 `gm.sideMobile=1`。
+- 踩坑：
+  1. **只给 `.msg` 加 content-visibility 不够**：长消息内部仍整块 layout；必须给 `.content` 的直接子块加，滚动长任务才消失。
+  2. **固有尺寸 120px 太小**：滚动时 scrollHeight 翻倍、滚动条跳；改 800px 后稳定。
+  3. **自动补载 toast 位置**：全局 toast 固定在底部，会压住 composer；改顶部 chip。
+  4. **窄屏侧栏**：桌面展开状态直接带到 ≤900，遮罩 `pointer-events:none` 导致无法点击关闭；改自动收起 + 捕获 pointerdown。
+- 验证（无头 Edge / 真实滚轮）：
+  - 首屏 12 条：p95 16.7ms、max 33.3ms、**0 长任务**（改前 max 83–106ms、1 次长任务）。
+  - 114 条（含 4.5 万字回答/表格/代码/图片）：p50 4.2、p95 4.3–8.3、max 29.1ms、**0 长任务**、scrollHeight 92,095。
+  - 统计区 107px/6 行 → **48px/3 行**；补载 chip top 58 / composer 645；700ms 延迟下进度条可见、结束后隐藏。
+  - 1440/1100/900/760 全部 `overflow_x=0`；900/760 侧栏自动收起；`ui_probe` 三模式 `console_errors=[]`；`node --check` 通过。
+- 局限：无头环境不等于低端机；未做真实 100 轮模型流式生成（用 114 条历史消息压测）；`content-visibility` 的离屏 Find/A11y 行为需真实浏览器走查；未改后端 SSE / 存储格式。
+- 相关文件：`web/css/base.css`、`web/css/polish.css`、`web/css/ui.css`、`web/chat.js`、`web/rich-media.js`、`web/stream/stream-core.js`、`web/init.js`、`web/index.html`、`docs/SOLO_RENDER_UPGRADE_2026-11.md`。
+
+## [2026-11-27] 全局字号上调一档（界面 / 对话 / 笔记 / IDE 预览）
+
+- 问题/决策：用户反馈「字都太小，看着难受」。不改布局，只把 `tokens.css` 的 8 档字号整体上调，并同步硬编码的小字号；正文 15→16、控件 13→14、次要 12→13、角标 11→12、标题 17/20/24→18/22/26。
+- 改动：
+  - `tokens.css`：`--fs-2xs/xs/sm/md/fs/lg/xl/2xl = 12/13/14/15/16/18/22/26`。
+  - 硬编码小字：`notes.css` kbd、`ide.css` 预览、`trajectory.css` 3 处 10/11px 全部改 `var(--fs-2xs)`。
+  - Notes 源码 Monaco 13→14；IDE 终端 14→15；IDE Markdown 预览 13.5→15、代码 12→14；用量图表轴 11→12。
+  - `docs/design-system.md` 字号表、`docs/NOTES_UI_UPGRADE_2026-11.md` 字号/实测、`docs/SOLO_RENDER_UPGRADE_2026-11.md` 字号/数据同步。
+- 验证：
+  - `ui_probe` solo/ide/hall/work/settings 五模式 `overflow_x=0`、`console_errors=[]`。
+  - 笔记：正文 16/28、面包屑 13、树行 28、chrome 100/88 不变；全部笔记交互校验通过。
+  - Solo：1440/1100/900/760 均无横向溢出；900/760 侧栏自动收起；统计区 95→44px。
+  - 114 条消息滚动：p50 4.2、p95 8.4、max 41.7ms、0 长任务（字号变大后仍 <50ms）。
+- 注意：对话缩放由用户配置决定；本轮截图是 100%，120% 时正文等效 19.2px。未改 Monaco 用户设置导入值、未改后端。
+- 相关文件：`web/css/tokens.css`、`web/css/notes.css`、`web/css/ide.css`、`web/css/trajectory.css`、`web/notes.js`、`web/ide-term.js`、`web/ide-core.js`、`web/settings/usage.js`、`docs/design-system.md`、`docs/NOTES_UI_UPGRADE_2026-11.md`、`docs/SOLO_RENDER_UPGRADE_2026-11.md`。
+
+## [2026-11-27] 知识库工作区：右栏导航 / 选中态统一 / 保存可见 / 窄屏抽屉（P0）
+
+- 问题/决策：知识库功能齐全，但右栏 6 个折叠分区无导航、批量条埋在详情之后；左栏行 / 列表卡 / 时间线卡 / 图谱四套选中态；保存无状态、失败无提示、刷新会取消待保存；≤1200px 左栏直接消失。按「信息层级 → 视觉统一 → 操作反馈 → 窄屏可达」做 P0，不改数据格式与后端接口。
+- 改动：
+  - `web/index.html`：`#kb-modal` 补 `role=dialog aria-modal tabindex=-1`；顶栏加 `#kb-toggle-left/right` 与 `#kb-save-status`；右栏顶部加 `#kb-side-nav`（详情/会话/检索/主题/提示词/图谱）并把 `#kb-bulk` 移到导航下方；补 `#kb-sect-meta`、`#kb-sect-graph`、`#kb-drawer-mask`；时间线按钮补图标；左栏脚注改为「右键标星 · 图谱内 Ctrl/⌘ 多选」。
+  - `web/knowledge.js`：新增 `kbSaveState/kbEditGen/kbLoading` 与 `kbRenderSaveStatus`、`kbMarkDirty`、`flushKbSave`（切库/刷新/新建/关闭前 flush，失败则取消切换）；`saveKbGraph` 加 try/catch 与「保存中/已保存/失败重试」；加载期左栏 7 行骨架、中栏 loading、错误态「重试」；搜索改 140ms 防抖且不再逐键 `focus`（Enter/↑↓ 才定位）；`kbSyncSelectionInViews` 统一选中；`kbA11yRow` 给行/卡片补 role/tabindex/Enter/Space；`kbSetDrawer`/`bindKbDrawers`（≤1200 左抽屉、≤900 右抽屉）；`bindKbSectNav` 吸顶导航 + 900ms 滚动锁定；`kbShowBulk` 自动展开右抽屉并滚到可见。
+  - `web/css/kb.css`：新增 `.kb-snav`、`.kb-save-status`、`.kb-skel-row`、`.kb-retry`、统一选中态、`:focus-visible` 焦点环、`.kb-panel-btn`/`.kb-drawer-mask`，重写 1200/900 断点（左栏隐藏 + 抽屉、右栏抽屉、800 顶栏收成图标）；`--kb-concept` token 化。
+- 踩坑：
+  1. **`.kb-panel-btn { display:none }` 被 `ui.css` 的 `:is(.primary,.ghost,…){inline-flex}` 覆盖**（同特异性、后加载），三栏常驻时按钮仍占位。改成 `#kb-modal .kb-panel-btn` 提权。
+  2. **`#kb-bulk` 一度出现两个**：移动 DOM 时先插入新块、后又误插一次，`querySelector` 只取到第一个所以行为正常但 id 重复；用 `Select-String` 全量查 id 才发现。
+  3. **分区导航高亮被平滑滚动改回去**：点「检索」后 scroll 事件把 active 重算成「详情」；加 900ms 锁定，滚动监听在锁定期内直接 return。
+  4. **左栏在 1200 以下原本有两个重复 `@media` 块**（先 220px 再 display:none），合并成一套。
+- 验证（无头 Edge / CDP，库=用户画像 53 节点）：
+  - 1440：面板按钮 `display:none`；导航 6 chip sticky、初始高亮详情；批量条出现时 `top=57` 在视口内；保存标脏后顶栏「未保存」。
+  - 搜索：输入瞬间列表仍 53 行，300ms 后 0 行 + 「没有匹配的节点」，`state.kbSelNode` 未被改写。
+  - 骨架 7 行 + 计数 `…`，恢复 53 行；错误态「重试」按钮存在；列表选中 `.sel=1`、`aria-pressed=true`、`role=button`、`tabindex=0`。
+  - 1100：左栏隐藏、`☰` 打开抽屉 + 遮罩；800：右栏 360 抽屉、顶栏全部可见；两档 `overflow-x=0`；深色主题正常；console 0 error。
+  - `node --check web/knowledge.js` 通过；`pytest` 全绿。
+- 局限：左栏仍全量重建、`drawKbGraph` 仍整体销毁重建（P2）；表单脏标记、类型/排序在中栏生效、导入入口未做（P1）；`base.css` 旧知识库样式未与 `kb.css` 合并。
+- 相关文件：`web/index.html`、`web/knowledge.js`、`web/css/kb.css`、`docs/KNOWLEDGE_UI_UPGRADE_2026-11.md`。
+
+## [2026-11-27] 笔记编辑 / 源码模式接入划词浮层（SelKit）
+
+- 问题/决策：笔记的划词只在「阅读」态生效（adapter roots 只认 `.nt-read-box`），编辑态是 contenteditable、源码态是 Monaco，两者都拿不到 SelKit 的 DOM 选区。目标是不改外观与动作语义，只把入口补齐。
+- 改动：
+  - `web/selkit.js`：`pick()` 改为「先找适配器、再看是否内容可编辑」，并支持适配器声明 `allowEditable`；新增 `SelKit.show(adapterId, ctx)` 给没有 DOM 选区的编辑器（Monaco / textarea）主动弹层；新增 `S.external`，外部弹层期间不被 `selectionchange` 关掉。
+  - `web/notes.js`：新增 `notes-edit` 适配器（roots=`#nb-editor`，`allowEditable:true`），按块编辑器文本算 quote/prefix/suffix/nth；新增 `notes-source` 适配器（roots 为空，只走 `SelKit.show`），Monaco 监听 `onDidChangeCursorSelection` → 90ms 防抖 → 用 `getScrolledVisiblePosition` 换算矩形；`onDidScrollChange` / 失焦 / 切视图 / 换笔记 / 关工作区都会收起；Monaco 加载失败时给 textarea 的 `select / mouseup / Ctrl+A` 兜底。
+  - `noteAskOpen(draft, rect, opts)`：源码态传 `persist:false`，不生成锚在渲染文本上的批注；编辑态仍保留「存为批注」。
+  - 动作：编辑态 = 提问 / 引用 / 批注 / 复制；源码态 = 提问 / 引用 / 复制（批注锚点依赖渲染后的文本，源码里的 Markdown 符号会让定位失真）。源码态不接管 Ctrl+Enter —— Monaco 用它插入行，抢过来会在源码里多插一行。
+- 踩坑：
+  1. **Monaco 不是 DOM 选区**：`window.getSelection()` 在编辑器里是隐藏 textarea 的折叠选区，SelKit 原逻辑会立刻 `close()`；必须用编辑器实例的 selection 并加 `external` 免关闭。
+  2. **`monaco.editor.getEditors()` 会同时返回 IDE 编辑器**：测试里取 `[0]` 设选区，设到了隐藏的 IDE 模型上，浮层当然不弹；要按 `getDomNode().closest('#nt-src-editor')` 找笔记那个实例。
+  3. **块编辑器要跳过行号槽**：`.nb-gutter` 的文本会污染 nth/prefix，建文本索引时排除 `.nb-gutter / .nb-menu / .nb-slash`。
+- 验证（无头 Edge / CDP，最长笔记《数学分析期中备考》8603 字）：
+  - 编辑态：程序化选区 + pointerup → `.selbar` 可见，来源=`笔记《数学分析期中备考》（编辑）`，动作=提问/引用/更多。
+  - 阅读态回归：`.selbar` 可见，动作不变。
+  - 源码态：Monaco `setSelection(1,1,1,12)` → `.selbar` 可见，来源=`笔记源码《数学分析期中备考》`，quote=`# 11-04笔记`。
+  - 切回编辑：浮层自动隐藏；console 0 error；`node --check` 通过。
+- 局限：源码态的「更多」里没有批注（Markdown 原文与渲染文本不一致）；textarea 兜底的浮层定位只能锚在编辑区上部，不是精确到选区。
+- 相关文件：`web/selkit.js`、`web/notes.js`、`web/css/selkit.css`（未改样式）。
+
+## [2026-11-27] PDF 阅读器「原页」模式改成正常 PDF 视图（不再拉满整屏）
+
+- 问题/决策：原页模式（`rd-mode-pdf`）把 `.rd-left` 撑满整宽，`renderPage` 用 `left.clientWidth - 28` 计算页宽，1440 窗口下 A4 页被渲染成 1124×1589（约 1.9 倍），白页几乎顶到窗口边缘，看起来不像 PDF 阅读器。改成「PDF 工作台」：页面居中、四周留白、宽度按实际尺寸封顶。
+- 改动：
+  - `web/css/reader.css`：`rd-mode-pdf .rd-left` 加 `padding: 24px 24px 56px` 与 `background: var(--bg-active)`（浅色 #ebeef2 / 深色 #353638）；`rd-mode-pdf .rd-pages` 的 `max-width` 从 1000 改为 800（≈ A4 96dpi 实际宽度）；`rd-page` 阴影加深。
+  - `web/reader.js` `renderPage()`：`availW` 从 `left.clientWidth - 28` 改为 `.rd-pages` 的 `clientWidth`（拿不到时回退旧算法）。这样 CSS 的宽度上限直接参与缩放计算，页面不会再被拉到窗口宽度；双语模式左栏变窄时仍按左栏实际宽度重画。
+- 验证（无头 Edge / CDP，1440×900，示例《初高衔接检测卡.pdf》3 页）：
+  - 原页模式：左栏 1162×757、padding `24px 24px 56px`、底色 `rgb(235,238,242)`；`.rd-pages` 800，页面 799×1131（改前 1124×1589）；`overflow-x=0`。
+  - 双语模式：左栏 535，页面 497（按左栏宽度自适应），底色回 `--bg-side`。
+  - 切回原页：页面回到 800 上限；深色主题工作台底色 `rgb(53,54,56)`，页面仍为白纸，0 error。
+- 注意：默认仍是「页宽」缩放（封顶 800）；想要整页可见可在阅读设置里选「页高」，想按 96dpi 显示选「实际」。
+- 相关文件：`web/css/reader.css`、`web/reader.js`。
+
+## [2026-11-27] AI 读取笔记：只留检索入口，不注入正文
+
+- 问题/决策：`note.search` / `note.read` 其实早已注册（`app/content_caps.py`），但只有 `task_engine` 导入它，主对话里工具「存在却没人告诉模型什么时候用」；且这两个能力混在「个人助理工具（日程 / 任务）」清单里，语义不对。按「不直接注入笔记内容、留按需检索入口」处理：提示词只写触发条件与检索顺序，正文一律由模型自己调工具取。
+- 改动：
+  - `app/api/chat.py`：显式导入 `content_caps`，不再依赖 work 路由先被加载。
+  - `app/agent/prompt.py`：新增 `_NOTES_TOOL_PROMPT`，在 `build_agent_prompt` 里仅当 `note.search` / `note.read` 已注册时追加；原来 `_capability_prompt` 里的 note.* 行从「个人助理工具」清单移出（也不再误进「任务步骤专用」）。原生工具模式写 `note_search/note_read`，文本协议写 `note.search/note.read`。另加 `_notes_hint`：用户说「查 / 看 / 翻我的笔记…」时给一条 `note.search` 意图提示（「笔记功能怎么用」「教我怎么做笔记」不触发）。
+  - `app/content_caps.py`：`note.search` 结果按路径去重、带行号与摘要、末尾提示用 `note.read`；整句搜不到时按空白/标点拆词再搜；`note.read` 支持 `offset` 续读、返回「第 x–y 字 / 共 n 字」头信息；只给标题时按同名笔记唯一匹配，重名要求完整路径。
+  - `web/chat.js`：`TOOL_LABELS` / `TOOL_SUMMARY` 补 `note.search` = 检索笔记、`note.read` = 读笔记。
+- 验证：
+  - `capabilities.chat_items()` 含 `note.read/note.search`；`native_tool_schemas` 生成 `note_search`（query/limit）与 `note_read`（path/limit/offset）。
+  - `build_agent_prompt({})` 含「## 笔记库（只读，按需检索）」与触发条件；native 模式出现 `note_search/note_read`。
+  - `intent_hint("查一下我的笔记里有没有数学分析")` → `note.search` + query `数学分析`；「教我怎么做笔记」「笔记功能怎么用」→ None（不误触发）。
+  - 实测：`note.search("数学 期末")` 拆词命中 4 篇并去重；`note.read("代数笔记", offset=100)` 正确返回续读段与下一段 offset。
+  - 重启 dev 服务后 `/api/work/caps` 返回新的 note.* 描述；pytest 全绿；`node --check web/chat.js` 通过。
+- 注意：笔记正文不会进入系统提示；模型只有在用户提到笔记 / 需要长期资料 / 记忆里没有时才应检索。任务引擎原有的 note.* 行为不变（写能力仍是 chat=False）。
+- 相关文件：`app/content_caps.py`、`app/agent/prompt.py`、`app/api/chat.py`、`web/chat.js`、`tests/test_content_caps.py`、`tests/test_prompt_assembly.py`、`tests/test_agent_intent.py`。
+
+## [2026-11-28] 内存采样工具（后端进程内 JSONL + CLI）
+
+- 问题/决策：进程外只能看到总数，看不出 1.3 GB 里是代码索引向量、fastembed、语音模型还是 Python 堆。做成「进程内采样 + 落盘 + CLI 查看」，只在桌面启动时挂后台线程，默认 10 分钟一条，不引入依赖。
+- 改动：
+  - `app/mem_watch.py`：`snapshot()` 记录 rss / **提交内存** / **峰值 RSS** / allocated blocks / 线程数 / `module_state()`；`module_state()` 只读 `sys.modules`，不触发 import，能报 codeindex 的 root 数、向量条数、向量 MB、fastembed 模型是否加载，以及 speech 的 offline/stream/denoise/final 是否加载。`start()/stop()` 幂等，`_append()` JSONL + 5MB 轮转，`read_log()` 读尾部。
+  - `main.py`：服务起来后 `mem_watch.start()`；`GM_MEM_WATCH_SEC=60` 可临时缩短间隔，`0` 关闭。
+  - `scripts/mem_watch.py`：`--last N` / `--json` / `--log PATH`，表格显示时间、RSS、峰值、提交、线程、blocks、可选模块；附「RSS 会被 Windows 压」的提示。
+  - `tests/test_mem_watch.py`：快照字段、落盘读取、启停幂等。
+- 实现时发现的两个关键事实：
+  1. **单独 `import numpy` 就提交 ~618 MB**（base 9 MB → 627.8 MB），RSS 只有 27 MB。这是 OpenBLAS 线程缓冲/arena 的提交量，不是泄漏；说明「提交内存」基线本来就很高。
+  2. **Windows 会在内存紧张时把工作集压走**：同一后端从 WS 1312 MB → 26 MB，提交保持 2331.6 MB，峰值 1320.7 MB。所以只看任务管理器 RSS 会误判「内存降了」；采样必须同时记提交与峰值。
+- 验证：
+  - 单测 4 条通过；全量 pytest 全绿；`py_compile main.py app/mem_watch.py scripts/mem_watch.py` 通过。
+  - 模拟 1 万条向量 + 语音 offline 已加载：日志正确记录 `vec_mb 19.5`、`speech.offline=true`、`imported ['numpy']`；CLI 表格与汇总正常。
+  - 真实 `data/mem.log` 在应用重启后才开始生成。
+- 相关文件：`app/mem_watch.py`、`scripts/mem_watch.py`、`main.py`、`tests/test_mem_watch.py`。
+
+## [2026-11-28] 内存分析：主因是 OpenBLAS 线程数，不是业务缓存
+
+- 数据（重启后）：`data/mem.log` 首条（00:41:41）RSS 131 / 峰值 169 / **提交 731 MB**，codeindex 0 root、语音未加载；几分钟后同一进程 WS 397.5 / **提交 982.5 MB**（+251），线程 8→39，native 已加载 onnxruntime / sherpa / PIL。
+- 对照实验（20 逻辑核，同一个 `create_server()`）：
+  | 配置 | import numpy 后提交 | create_server 后提交 | RSS |
+  |---|---:|---:|---:|
+  | 默认（20 线程） | 618 MB | **957 MB** | 371 MB |
+  | OPENBLAS/OMP/MKL=4 | 113 MB | **442 MB** | 370 MB |
+  | =1 | 17 MB | **346 MB** | 370 MB |
+  说明：RSS 几乎不变，涨的是**提交内存**（OpenBLAS 线程 arena），任务管理器只盯 RSS 会漏掉。
+- 处理：`server.py` 顶部在 import numpy 之前 `os.environ.setdefault('OPENBLAS_NUM_THREADS'/'OMP_NUM_THREADS'/'MKL_NUM_THREADS', '4')`。可省 ~515 MB 提交；用户显式设置环境变量时优先。**需重启应用生效**。
+- 剩余增长（+251 MB）：onnxruntime / sherpa / PIL 已加载，符合 fastembed / 语音 / 图像能力的懒加载；下次采样看 `modules` 字段就能对上。更大头（之前 2.3 GB 提交的实例）还可能是代码索引向量与 Python 堆峰值。
+- 二次采样（重启后 6 条，2026-11-28 01:24 起的实例）：
+  - 旧实例：启动 731 → 00:51 涨到 982（+251）后，30 分钟内一直 982；RSS 从 398 被 Windows 压到 112，提交不动。
+  - 新实例（BLAS=4）：启动 **216 MB 提交**，5 分钟内涨到 465（+249）；native 出现 onnxruntime / sherpa。
+  - 归因：`app/httpd.py:891` 启动即调用 `speech.warmup()` → `_get_online_recognizer()` 创建流式 zipformer，约 250 MB，与用户是否使用语音无关；`codeindex` 全程 0 root，本轮没有索引 / embedding 常驻。
+  - 结论：BLAS 限制实测省 **515 MB**（731→216）；无内存泄漏（30 分钟平稳）；剩余固定成本 = 服务本身 216 + 语音 250。
+- 决策（用户）：语音预热**暂不改**，继续观察真实使用采样（尤其 codeindex / fastembed 常驻时）。若以后要动，优先「用过语音才预热 + 30 分钟空闲卸载」。
+- 相关文件：`server.py`、`data/mem.log`、`scripts/mem_watch.py`、`app/mem_watch.py`、`app/speech.py`。
+
+### [2026-11-28] 二次采样：1.28 GB 的构成与归因
+
+- 新实例时间线：10:44 重启空载提交 217 MB；10:54（两轮 183s / 203s、共 15 个工具回合、打开过 IDE/检索）提交 **1278 MB**、RSS 857、峰值 998；之后稳定在 ~1283 MB。
+- 分项实测（同一台机器、逐个新进程）：
+  | 分项 | 增量 | 说明 |
+  |---|---:|---|
+  | create_server 基线（BLAS=4） | 216 MB | 已包含 httpd + 全部 API 模块 |
+  | speech.warmup 流式模型 | +250 MB | `httpd.py:891` 启动即加载 |
+  | fastembed bge-small + onnxruntime | +120 MB | `threads=1/4/默认` 几乎无差别（282 vs 279 vs 278），不是线程问题 |
+  | `sessions._AGG` 全量会话读模型 | +87 MB | 11 个会话 / 2015 条消息 / 正文 1.7 MB（对象开销远大于正文） |
+  | trajectory `_EV_CACHE`（51 MB events 的会话） | +100 MB | 10931 条事件解析后驻留，`_EV_MAX=2` |
+  | 代码索引向量 | ~0 | 采样显示 2 root / 24 vec / 0 MB |
+  | 剩余 | ~500 MB | 两轮长对话的提示词 / 工具输出 / onnxruntime-numpy arena，非泄漏 |
+- 结论：这轮 1.28 GB 里没有「向量爆炸」；固定大头仍是语音 250 + fastembed 120，其余是会话/轨迹缓存与长对话工作集。
+- 可选优化（尚未做）：`_EV_MAX` 2→1（切会话少留一份 100 MB，代价是重建 ~0.3s）；speech 空闲卸载；fastembed 空闲卸载。用户当前选择继续观察。
+- 相关文件：`data/mem.log`、`app/speech.py`、`app/codeindex.py`、`app/sessions.py`、`app/trajectory.py`。
+
+## [2026-11-28] TS 重写 Phase 0：并行骨架 + 一致性测试 + 迁移网关
+
+- 决策：全栈改 TypeScript，新实现放 `ts/`，**不动** Python 版；数据格式（config.json / sessions 事件流 + 物化缓存 / notes / knowledge）保持兼容，逐接口用 parity 对比通过后再由网关切流。桌面壳（Tauri）因本机没有 rust/cargo，暂缓。
+- 环境：本机只有 node 24.19 / npm 11.17；`bun` 与 `rustc/cargo` 原本都没有。已用 `npm install -g bun` 装到 bun 1.4.5。注意 npm 会提示 bun 的 postinstall 脚本未授权，但二进制仍可用。
+- 已落地（`ts/`，Bun workspace）：
+  - `packages/shared`：路径常量（对齐 `app/store.py`）、JSON 读写（mtime 缓存 / 原子写 / cloneContainers）、共享类型。
+  - `apps/server`：`Bun.serve` + `X-Auth-Token` 鉴权 / Host / Origin 校验 / 安全头；静态资源与 `%%TOKEN%%` 注入；模拟 `app/registry.py` 的自注册路由。
+  - 已迁移接口：`/api/state`（GET）、`/api/config`、`/api/profile`、`/api/session/{messages,rename,pin,reorder,select,qmark,clear,delete,group,new,handoff}`、`/api/notes/{tree,get,save,new,delete,rename,move,folder/new,folder/delete,graph,backlinks,search}`、`/api/kb/{list,nodes,get}`、`/api/settings/defaults`。
+  - 会话删除会连带清理 `data/uploads/<sid>`、`data/trajectory/<sid>.jsonl*`、`data/saves/<sid>*`；清空会话会删消息引用的附件文件；`session/new` 的 SessionStart 钩子**尚未移植**（无钩子配置时行为一致）。
+  - 笔记写入（新建 / 保存 / 删除 / 改名 / 移动 / 文件夹 / 双链改写 / `data/note_links.json` 迁移 / 批注 `notes:` 键迁移）已完整移植；批注用 `bun:sqlite` 直接改 `data/assistant.db`。
+  - 配置保存走设置中心（校验 / 废弃键清理 / 列表字段规整 / 保存前历史快照 + 密钥脱敏）；会话写入补上了**事件流写入**（diff + append，seq 用微秒时间戳，与 Python 的纳秒序号共存且单调）。
+  - `/api/state` 的 context 已整体移植（`estimate_tokens` / `_msg_text` / `_context_parts` / `calibrate_ratio` / `session_context` / `manual_block` / 附件回看行 / 引用与引文块），并补了模型能力表与 `get_api_conf` / `context_limits` 的判断链。
+  - `apps/gateway`：按路径把请求分流到 TS 或 Python（端口 52700 默认），token 由网关改写成目标上游的 token（避免两个进程 token 不同）。
+  - `tests/parity/runner.ts`：同一份 `data/` 上同时请求 Python（`data/server.json` 的端口/token）与 TS，深比较 JSON；`tests/unit/core.test.ts`：事件重建 / 笔记索引 / 会话聚合 / JSON 缓存。
+  - `tools/gen-legacy-static.py`：把 `DEFAULT_CONFIG`(270 键)、`DEFAULT_PROFILE`、`SEARCH_PROVIDERS`、关系词表、内置学习预设导出到 `packages/shared/src/generated/legacy-static.json`，避免手抄常量。
+- 隔离测试设施（写接口 parity 必须用）：
+  - `app/store.py` 支持 `GM_DATA_DIR` 覆盖数据目录（不设置时行为不变），用于起第二个 Python 实例。
+  - `ts/tools/serve_legacy.py`：无窗口启动 Python 后端，把 `LEGACY_PORT` / `LEGACY_TOKEN` 打到 stdout。
+  - `ts/tests/parity/runner.ts`：`data/server.json` 的应用没在跑时，自动复制 `config/user_profile/notes/knowledge/sessions` 到临时目录并起隔离实例；真实 `data/` 不受影响。
+  - `ts/tests/parity/notes-writes.ts`：两侧同时在**同一个临时数据目录**上跑写操作，逐用例重置 fixture，比较响应 + 落盘文件内容。
+- 文本工具协议已移植：`agent/registry.ts`（工具名收敛 / 参数别名 / meta 动作映射 / 参数名与数字规整）、`agent/calls.ts`（`normalize_call` / `parse_calls`，去重）、`agent/memoryExtractor.ts`（`MemoryExtractor` / `ToolExtractor` / `strip_memory_tags`）、`llm/text.ts`（围栏切分 / 标签清理 / 正文调用的三入口摘除 / 上游错误分类与 `Retry-After`）。工具注册表（104 个工具、146 个别名、15 个 meta 组）随 `legacy-static.json.agent` 一起导出。
+- `stream_chat` 已移植（`llm/stream.ts`）：OpenAI / Anthropic 两套 SSE、原生工具调用按 index 累积并在参数闭合时提前交出、`tool_stream` 节流、文本协议（```tool / ```memory）摘除、两个看门狗（idle / stall）、HTTP 错误分类（401/402/400 上下文超长/404/422/5xx）、tools 被拒自动降级、流内 `{"error":...}` 分类、失败流丢弃半截调用。
+- stream parity：本地 SSE 桩服务 + Python 子进程双跑，**13/13 一致**（基础流 / 原生工具 / 文本工具块 / 记忆块 / Anthropic 基础与工具 / 401 / 402 / 400 上下文 / tools 降级 / 流内余额不足 / 突然 EOF / 只有注释）。
+- 聊天收尾逻辑已移植：`chat/nudge.ts`（完成声明核对 / 记忆与待办声明 / 空回合与提问卡提醒 / 伪最终文本 / 意图兜底 / 能力域判定 / 裸调用提升与清理）+ `chat/stepctx.ts`（「等你拍板」判定）。Python 导出样例 **1909 条断言**全部一致。
+- 验证结果：只读 parity **23/23**；笔记写 **13/13**；配置/画像/会话写 **26/26**；stream **13/13**；`bun test` **36 pass**（2344 条断言）；`bunx tsc --noEmit` 0 error。
+- 聊天主链路第一层（协议适配）已移植：`providers.ts`（kind_of / anthropic_url / headers / anthropic_body / tool schema 转换 / 流式事件 anthropic_tool_event / delta / usage_of / text_of / is_done）+ `thinking_payload` / `effective_think_mode`。期望值由 `ts/tools/dump_provider_cases.py` 从 Python 导出到 `ts/tests/parity/fixtures/providers.json`，`providers.test.ts` 逐项比对（含 `json.dumps` 分隔符等价实现）。
+- 文本工具协议的阻塞点：`_extract_text_calls` / `_all_known` / `parse_calls` 依赖工具注册表（`agent/schemas.py`、`tool_meta.normalize`、`normalize_args`、alias 表）。下一步先把这些静态表导出，再移植解析；否则「正文里的裸 JSON 要不要当调用」无法判断。
+- 多写者约束（重要决策）：迁移期 Python 进程仍持有自己的「会话内存聚合」。凡是会写会话数据（rename/pin/reorder/qmark/clear/delete/group）的接口即使 parity 通过也**不登记到网关**——否则 Python 下一次落库会用旧内存覆盖 TS 的修改。网关目前只切：`/api/state`、`/api/config`、`/api/profile`、`/api/session/{messages,select}`、笔记全部接口、kb 读取。聊天链路迁完之后，同一份数据只剩一个写者，再切这些会话写接口。
+- 踩坑：
+  1. Python `open(encoding="utf-8")` 是 universal newlines，`\r\n`→`\n`；Node 读文件保留 `\r\n`，笔记正文对比会全部不一致。读取笔记必须做换行归一。
+  2. `os.path.normpath("D:/Proj/")` 会去掉尾部分隔符，JS `path.win32.normalize` 会保留 → 会话分组的 `sandbox_key` 不一致；需自行裁掉尾部 `\`（盘符根除外）。
+  3. 每个进程的 `X-Auth-Token` 是随机的：Python 页面里注入的是 Python 的 token，TS 无法直接识别，所以网关按“接受任一 token、转发时替换”处理。
+  4. `data/server.json` 记录的是**应用实例**（55144）；开发用的 52665 是另一个进程、另一套 token，parity 必须用 `server.json`。
+  5. Python `round()` 是银行家舍入（`round(10.5)=10`、`round(3.5)=4`），JS `Math.round` 是 .5 向上；`estimate_tokens` 必须用自实现的 `pyRound`，否则进度环 token 数会差 1。
+  6. Python `int()` 是向零截断，对应 `Math.trunc`（不能直接 `|0`，大数会溢出）；`/api/state` 里 `used / pct / parts` 都依赖这个口径。
+  7. Python 文本模式**写入**时会把 `\n` 转成平台换行（Windows 上 `\r\n`）：笔记写入必须做同样转换，否则文件字节数、`tree` 里的 `size` 与 Python 差 1；读取时仍按 universal newlines 归一成 `\n`。
+  8. Python `\w` 是 Unicode（围栏语言名会匹配中文），JS `\w` 只有 ASCII：围栏正则必须用 `\p{L}\p{N}` + `u` 标志，否则「``` 结束」这类行不会被当成围栏。
+  9. Python `json.dumps` 默认分隔符是 `", "` / `": "`，`JSON.stringify` 是紧凑格式：凡是把 JSON 作为**字符串**返回（文本协议控制块、错误文案）都要用 `pyDumps`；`str(dict)` 用单引号 repr，也要单独实现。
+  10. `time.monotonic()` 是系统运行时长（很大），`performance.now()` 是进程启动后毫秒（很小）：`tool_stream` 的 0.5s 节流初值必须设成极小（如 `-1e9`），否则进程刚启动时第一次工具事件会被吞掉。
+  11. Anthropic 地址补全在客户端做（不是原 URL）：桩服务 / 代理要同时接受 `/v1/messages` 后缀；`native_fallback` 必须在第二次请求**之前**置位，否则第二次也失败时两边结果不一致。
+  12. Python 里空列表/空字典是 falsy，JS 里都是 truthy：`if rr.get("tool_calls")` 这类判空必须显式判断 `.length`（本轮 `adopt_bare_calls` 就踩了）。
+  13. 生成 parity fixture 时 `input` 与 `out` 不能共用同一个可变对象（Python 就地修改会让两边都变成修改后的样子，断言失去意义）；导出前要各深拷贝一份。
+- 下一步（Phase 2 顺序）：① 聊天 API（请求组装 / 工具循环 / SSE 事件协议 / 审批 / 落库）；② ML（PDF/OCR/语音/embedding）→ 前端 TS 化与 Tauri。聊天 API 迁完后，会话写接口才能安全切到网关。
+- 注意：写 parity 会重置 fixture，两个后端进程内都缓存着「会话聚合」；重置只改磁盘，不动内存，所以用例顺序会影响内存态（目前两侧同步演进，结论仍成立）。新增用例时若涉及删除会话，要显式重置进程或另起临时数据目录。
+- 注意：`/api/state` 的 `streaming` / `pending` 在 TS 侧恒为空，Python 端有活动回合（审批 / 待回答）时两边会不同；parity 需在空闲时跑。
+- 常用命令（仓库根目录）：
+  - `cd ts; bun test`、`bunx tsc -p tsconfig.json --noEmit`
+  - `bun run tests/parity/runner.ts [--filter notes] [--verbose]`
+  - `$env:GM_PORT=52666; $env:GM_TOKEN=xxx; bun run apps/server/src/index.ts`
+  - `$env:GM_GATEWAY_PORT=52700; $env:GM_TS_PORT=52666; $env:GM_TS_TOKEN=xxx; bun run apps/gateway/src/index.ts`
+- 相关文件：`ts/package.json`、`ts/apps/server/src/{index,http,router,static}.ts`、`ts/apps/server/src/domain/*`、`ts/apps/server/src/api/*`、`ts/apps/gateway/src/index.ts`、`ts/tests/parity/runner.ts`、`ts/tests/unit/core.test.ts`、`ts/tools/gen-legacy-static.py`。
+
+## [2026-11-28] TS 迁移：/api/chat 纯文本主链路（第一切片）
+- 问题/决策：聊天编排是迁移分水岭，一次性照搬 `_api_chat`（约 5200 行）不现实。先做「纯文本一轮对话」的最小闭环，并用双跑 parity 锁住协议与落库；附件、工具循环、记忆注入、压缩、attach 留到后续切片。
+- 解决方案/原因：
+  - 新增 `domain/chat/{runtime,prepare,assembly}.ts`：流租约与停止信号（对齐 `claim_active` / `request_stop` / `consume_stop`）、请求解析（`chat_prepare.py`）、系统提示装配（全局规则 + 场景模板 + 系统时钟）、历史消息拼接（含旧回合过程摘要压缩）、引用规整。
+  - `api/chat.ts` 注册 `/api/chat` 与 `/api/stop`：SSE 事件顺序对齐 Python —— `session → recalling → context → step → model_wait → model_ready → delta* → replace → timing → usage → done`；每 5 秒 `tick` 心跳。失败分支按 `end_reason` 优先级输出（stopped / billing / upload / timeout / idle / 致命错误 / eof / length / empty）。
+  - 落库口径对齐：新消息写 `{role,content,done_at,usage,blocks,timing,ctx_cut,end_reason?}`；`usage.last_prompt` 只在**新消息**上补，续写合并时 `_merge_usage` 不带；`timing.rounds` 单轮纯文本为 **0**（Python 的 `rounds` 只在进入下一轮时自增），`rounds_detail.n` 才是 1。
+  - 服务商链：`config.ts` 新增 `providerChain()`（主配置 + `chat_fallback` 预设，`kind` 按显式配置或地址判定）与 `effectiveOutputCap()`。
+- 验证结果：新增 `ts/tests/parity/chat.ts`（SSE 桩 + Python/TS 双跑、隔离数据目录），4 个用例全部一致：纯文本 / 思考+正文 / 继续输出（合并进上一条 assistant）/ 上游 401。回归：只读 23/23、笔记写 13/13、配置与会话写 26/26、stream 13/13、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑：
+  1. `mutateSession()` 返回 `[session, err]` 元组，误把整个元组当错误文本塞进 SSE `error`，表现是前端只收到一条巨型 JSON。
+  2. Python 的 `timing.rounds` 与 `rounds_detail[].n` 不同源：前者在纯文本收尾时仍是 0，照抄 `1` 会导致 parity 失败。
+  3. Python 的 `_emit_f` 会先扣住 error 事件，等确定「没有备用可切」时才放给前端；TS 首切片采用同样顺序（先试备用，失败后再发 error）。
+- 相关代码/指令：`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/chat/{runtime,prepare,assembly}.ts`、`ts/apps/server/src/domain/config.ts`、`ts/tests/parity/chat.ts`；`bun run ts/tests/parity/chat.ts`。
+- 尚未迁移（下一个切片）：图片/文档附件（当前返回 `not_implemented`）、工具循环与审批、记忆注入（`mem_tool` / `retrieve_memory`）、任务台账、搜索、压缩与 `_api_chat_attach` 断线补发、`record_usage` 用量流水、自动标题。
+
+## [2026-11-28] TS 迁移：只读文件工具（list_dir / read_file）
+- 问题/决策：工具循环依赖「沙箱路径解析 + 读取实现」这一层。先把两个只读工具做成可独立验证的纯函数，再用 fixture 与 Python 逐字对比；暂不接进聊天循环，避免一次改动跨太多层。
+- 解决方案/原因：
+  - `domain/agent/sandbox.ts`：`resolve_path` 的完整语义（读类允许沙箱外绝对路径、写类只允许沙箱内；`BLOCKED_SEGMENTS` 硬拦截；本项目 `data/` 永久禁读；相对路径容忍模型带沙箱目录名）。
+  - `domain/agent/rules.ts`：`.gm/agent-rules.json` + `data/agent-rules.json` 的读取 / 合并 / `matchRules`（deny > ask > allow；Windows 下按小写比较，等价 Python `fnmatch.fnmatch`）。
+  - `domain/agent/approval.ts`：密钥 / 凭据文件护栏（`.env`、`id_rsa`、`*.pem`、`.ssh/` 等；规则 allow 可显式放行）。
+  - `domain/agent/io.ts`：`readTextFile`（UTF-8 / BOM / GB18030，截断回退 3 字节）、`fmtSize`（Python 的 `%.1f` 银行家舍入）、`looksBinary`、`pySplitLines`（Python `splitlines` 的 11 种换行边界）。
+  - `domain/agent/files.ts`：`listDir` / `readFile`（行号宽度、raw 模式、编码上报、二进制/旧版 Office 提示）。
+- 验证结果：新增 `ts/tests/parity/tools-read.ts`，22 个用例全部一致（普通/空/越界目录、CRLF、无尾换行、GBK、BOM、二进制、`.env` 拒绝与规则放行、`.git` 拦截、`data/` 拦截、绝对路径沙箱外读取、缺失文件）。
+- 踩坑：
+  1. Python 有 BOM 时上报的编码是 `utf-8-sig`，但 `TextDecoder` 只接受 `utf-8` 标签（它默认会剥掉 BOM）→ 解码用 `utf-8`、展示用 `utf-8-sig`。
+  2. Bun 自带 `gb18030` 解码器（`new TextDecoder("gb18030")` 可用），不需要第三方库。
+  3. 目录列表的项数包含「已达上限」提示行（Python 先 append 再算 `len(rows)`），照抄口径才不会差 1。
+  4. `sorted(os.listdir())` 按 Unicode 码点排序；JS 默认 `sort()` 按 UTF-16 码元，需要自定义比较器。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{sandbox,rules,approval,io,files}.ts`、`ts/tools/dump_tool_cases.py`、`ts/tests/parity/tools-read.ts`；`bun run ts/tests/parity/tools-read.ts`。
+- 尚未迁移：`read_files` / `search_files` / `search_code` / `repo_map`、PDF / docx / xlsx / pptx 解析（`docparse`）、`read_outline_mode` 大纲、写入类工具与审批卡、工具循环接入聊天。
+
+## [2026-11-28] TS 迁移：工具循环接入 /api/chat（只读工具）
+- 问题/决策：把 `read_file` / `list_dir` 接进聊天主链路，先支持「选了沙箱但没开 Agent」的只读模式（Python 的 `read_on`），这样不会触发 Agent 的 `finish` 收尾协议；Agent 开启后的写工具 / 审批 / finish 留到后续。
+- 解决方案/原因：
+  - `domain/agent/schemas.ts`：`list_dir` / `read_file` 的原生 function schema（与 `agent/schemas.py` 逐字一致）。
+  - `domain/agent/protocol.ts`：移植 `tool_protocol`（错误前缀判定、错误码、恢复文案、`pyRepr`、重试参数、`wrap`）。
+  - `domain/agent/runTool.ts`：执行入口（读类一律 `allow_outside=True`；`SandboxError` → `SANDBOX_DENIED`；结果 >20000 字截断）。
+  - `api/chat.ts`：
+    - 工具下发条件对齐 `agent_on || read_on`（`!light_chat_is_local && (agent_enabled || sandbox)`），并受 `chat_native_tools` 开关约束；
+    - 主循环改为「调模型 → 有原生工具调用就执行 → 每条结果单独作为一条 user 消息（`工具执行结果如下，请据此继续：` + `【工具名】\n结果`）→ 继续下一轮」，`agent_max_rounds` 0 = 不限；
+    - SSE 增加 `tool` / `tool_done`（结果截 500 字、`ok/ms/lines/undo/write`），`step.n` 每轮递增；
+    - 落库：`blocks` 按「reasoning → text → tool」顺序记块，`tools` 记完整时间线；`timing.rounds` 只统计工具轮数；`usage` 跨轮累加、`last_prompt` 取末轮 prompt；多轮正文按 `\n\n` 拼接后再做 `cleanAssistantText`。
+- 验证结果：`ts/tests/parity/chat.ts` 新增 `tool-read` 用例（桩模型第一轮发 `read_file`、第二轮读结果后作答），并与纯文本 / 思考 / 继续输出 / 401 一起 **5/5 一致**；`tools-read` 22/22；`bun test` 36 pass；`tsc` 0 error。
+- 踩坑：
+  1. Agent 开启时 Python 要求模型显式调用 `finish`，否则会无限「自动续跑 / 补 finish」；只读 parity 用 `sandbox + agent_enabled=false`（read_on）规避，Agent 模式要等 `finish` 移植后再测。
+  2. 工具结果回灌的正文是 `【工具名】\n结果`，不是裸结果；漏掉前缀会让下一轮模型与落库历史都对不上。
+  3. Python 的 `timing.rounds` 只统计「工具轮」，末轮纯文本不计；`rounds_detail` 才是每轮一条。
+  4. parity 比较工具条目要忽略 `trace_id` / `ms`（Python 有 tool_trace，TS 暂无），并按 key 排序比较，否则字段插入顺序会造成假失败。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{schemas,protocol,runTool}.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/chat.ts`；`bun run ts/tests/parity/chat.ts`。
+- 尚未迁移：Agent 模式的 `finish` / 审批 / 写工具 / 工具结果去重与落盘、流式只读预取、`tool_search` 解锁、工具调用死循环守卫、工具结果 token 裁剪。
+
+## [2026-11-28] TS 迁移：Agent 模式 finish 收尾
+- 问题/决策：Agent 模式下 Python 要求模型显式调用 `finish`，否则会无限「补 finish」拉回；只移植 `finish` 本身，审批 / 写工具 / 验收子代理仍延后（测试里关掉 `agent_acceptance_review`）。
+- 解决方案/原因：
+  - `domain/agent/schemas.ts`：补 `finish` schema（含只读 / Agent 两种描述口径），与 Python 的 `_fn_tool("finish", ...)` 对齐。
+  - `api/chat.ts`：
+    - 无工具调用但 Agent 模式、已用过工具、未 finish → 回灌 `（系统）你这一轮用过工具，但没有调用 finish...` 并续跑（不限次数，对齐 `_needs_finish_nudge`）；
+    - `finish` 调用：正文为空先要求补交付说明（只提醒一次）；否则记一条 `{tool:"finish", args:{summary, details}, result:"【finish】已记录本轮完成…"}` 时间线并续跑；
+    - 正文为空时用 `## 完成` + 遗留事项兜底（`_finish_closing_text`）；
+    - 收尾原因新增 `kind:"done"`（title / summary / details / tool_calls / left / review:null / duration_ms），排在 `length` 之后、`empty` 之前；
+    - `finish` 不产生 `tool` / `tool_done` SSE（与 Python 一致）。
+- 验证结果：chat parity 新增 `agent-finish`（读文件 → 正文 + finish → 终答），与其余 5 个用例合计 **6/6 一致**；tools-read 22/22、stream 13/13、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑：`end_reason.duration_ms` 是纯耗时，parity 必须剔除（Python/TS 各自 monotonic）。
+- 相关代码/指令：`ts/apps/server/src/{api/chat.ts,domain/agent/schemas.ts}`、`ts/tests/parity/chat.ts`；`bun run ts/tests/parity/chat.ts`。
+- 尚未迁移：`finish` 的验收子代理 / 申诉 / `quality_waiver`、审批卡（`judge_write/judge_command/judge_shell`）、写类工具与 undo、`update_plan` / `plan_patch`、`ask_user`。
+
+## [2026-11-28] TS 迁移：补齐 read_files / search_files
+- 问题/决策：只读工具集还差批量读取与内容检索；这两个是模型在 Agent 里最常用的「少跑几轮」工具，先把它们补成可独立验证的纯函数。
+- 解决方案/原因：
+  - `domain/agent/sandbox.ts`：新增 `walk()`（对齐 `os.walk` + `_walk`：跳过 `BLOCKED_SEGMENTS` 与本项目 `data/`）。
+  - `domain/agent/files.ts`：
+    - `readFiles`：最多 16 个；单文件失败不影响其它；超过上限追加提示。
+    - `searchFiles`：内容正则 / 文件名 glob（`**/`、`**`、`*`、`?` 的 `_glob_to_regex` 语义）、每文件默认 5 处、`context` 0–5、`count_only` 最多列 80 个文件、秘密文件跳过（规则 allow 可放行）、二进制跳过、零命中用「没有匹配」而不是错误前缀。
+  - `domain/agent/schemas.ts` 补两个 schema；`runTool.ts` 接入分发。
+- 验证结果：`tools-read` 扩到 **35/35 一致**（新增批量读取（含缺失文件）、按行区间、空 paths、正则 / glob / count_only / context / 零命中 / 密钥跳过 / 文件名命中 / 非法正则回退）；chat parity 6/6、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑：
+  1. 零命中文案里不能出现「未找到 / 沙箱」，否则 `tool_protocol` 会把它升级成错误（`没有匹配` 前缀已在 `isError` 白名单里）。
+  2. `os.walk` 不排序；parity 用例只让单个文件命中，避免依赖目录遍历顺序。
+  3. Python `re` 与 JS `RegExp` 语法不完全等价，非法正则两边都回退成字面量匹配；用例只覆盖简单语法。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{files,sandbox,schemas,runTool}.ts`、`ts/tools/dump_tool_cases.py`、`ts/tests/parity/tools-read.ts`。
+- 尚未迁移：`search_code`（embedding/关键词回退）、`repo_map`、富文档解析、`read_outline_mode`、写入类工具与审批。
+
+## [2026-11-28] TS 迁移：写文件工具 + 审批 + 撤销
+- 问题/决策：Agent 模式要能真正改文件。先做最小闭环：`write_file` / `edit_file` / `make_dir` + 写前读守卫 + 写前快照 / 撤销 + 审批（ask/ai/full/custom 的写文件分支）；命令 / Git / 计划 / 验收仍延后。
+- 解决方案/原因：
+  - `domain/agent/writeTools.ts`：三个工具的实现与返回文案逐字对齐（行数 / 字节数 / 前 40 行预览 / `−N 行 / +M 行`）；写前用 `_snap` 记录原字节。
+  - `domain/agent/writeTracking.ts`：`rememberRead` / `checkReadBeforeWrite`（版本戳 = mtimeMs + size；`READ_REQUIRED` / `STALE_VERSION` 文案与 Python 一致）。
+  - `domain/agent/undoStore.ts`：内存 undo 栈（`a_` + 10 hex），支持 restore / restore_dir / rmdir / mkdir / move_back；`/api/agent/undo` 支持单 token 与 tokens 批量（逆序）。
+  - `domain/agent/approvals.ts`：`normalizeApproval`、`judgeWrite`（规则 deny>ask>allow；ai 档覆盖已有文件 / 删除 / 移动才问）、`newApproval` + `waitApproval`（异步等待，200ms 轮询，用户停止即退出）、`approvalRemember`；`/api/agent/approve` 实现会话归属校验。
+  - `api/chat.ts`：写工具走「审批 → tool 事件 → 写前读守卫 → 执行 → wrap/截断 → registerUndo → tool_done（write/undo）」；读后与写后都登记 `rememberRead`；`approval_mode=full` 或用户点「本轮都允许」后不再问。
+  - `schemas.ts`：Agent 模式额外下发 `write_file` / `edit_file` / `make_dir`（只读模式不下发）。
+- 验证结果：
+  - `tools-write` parity（Python/TS 各写一份临时沙箱）：**18/18 一致**（新建/覆盖/子目录/CRLF/BOM/数字内容/缺参数/目标为目录、唯一替换/多处/未找到/缺参数、建目录三种情况 + 最终目录字节）。
+  - 新增 `tests/integration/write-flow.ts`（TS 单侧端到端）：read → edit → write → finish，校验事件（write/undo）、落盘、`done.tools`、`session_patch`，以及经 `/api/agent/undo` 撤销后文件还原；**1/1 通过**。
+  - 回归：chat parity 6/6、tools-read 35/35、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. Python Agent 模式有「计划闸门」：第一批写工具前要求先 `update_plan`（还会调用 planner 子代理）。TS 尚未移植 `update_plan`，因此写操作会直接执行——这是当前 Agent 模式的已知差异。
+  2. Node/Bun 只有 UTF-8 编码器：`edit_file` 遇到 GB18030 源文件会明确报错而不是写坏；Python 会用原编码回写。
+  3. `always=true`（始终允许 → 写 `.gm/agent-rules.json`）尚未移植；undo 只在内存里（重启丢失），也没有 redo / 写后快照 / 语法自检 / 格式化。
+  4. 审批等待是异步轮询（200ms），不占线程；用户停止时按「未允许」回灌。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{writeTools,writeTracking,undoStore,approvals,schemas}.ts`、`ts/apps/server/src/api/{chat,agent}.ts`、`ts/tests/parity/tools-write.ts`、`ts/tests/integration/write-flow.ts`。
+- 尚未迁移：`multi_edit` / `apply_patch` / `move_file` / `copy_file` / `delete_file` / `download_file` / `doc_create`、计划闸门与 `update_plan`、命令执行与 Git 审批、undo 持久化 / redo、写后语法自检与格式化。
+
+## [2026-11-28] TS 迁移：/api/chat/attach 断线补发
+- 问题/决策：SSE 断线后前端要能按 `_seq` 补回本轮事件；这需要把「写连接」与「事件缓冲」拆开。顺手把 `_seq` 统一交给 job 分配。
+- 解决方案/原因：
+  - `domain/chat/jobs.ts`：对齐 `JOBS` / `JOB_MAX_EVENTS=4000` / `JOB_TTL=600s`；`ensureJob`（带续写 `base`）、`pushEvent`（瞬态事件不入缓冲、`done` 自动标记）、`gcJobs`。
+  - `api/chat.ts`：`emit` 改为 `pushEvent → 写连接`；直连断开只影响「看不看得到」，任务继续跑完并留在 job 里。
+  - 新增 `POST /api/chat/attach`：`since` 之后补发；`since<=0` 且续写任务先补一条 `base`；任务未结束则每 200ms 轮询增量、空闲每 5 秒一条 `tick`；`done` 且无新事件后关闭。
+- 验证结果：chat parity 的 6 个用例在原有比较之外新增「attach 补发」校验（事件类型序列 + delta 文本），**6/6 一致**；write-flow 1/1、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. Python attach 会补一条「当前计划快照」（`carried: true`）；TS 还没有计划状态，暂缺（TODO）。
+  2. Python 的 `_seq` 从 1 开始且含 tick；TS 同口径，但测试只比较事件类型与正文，避免时间字段造成假失败。
+- 相关代码/指令：`ts/apps/server/src/domain/chat/jobs.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/chat.ts`；`bun run ts/tests/parity/chat.ts`。
+- 尚未迁移：attach 的计划快照、断线期间的选择性丢弃、`/api/chat/attach` 的移动端白名单等。
+
+## [2026-11-28] TS 迁移：执行计划（update_plan / plan_patch / 计划闸门）
+- 问题/决策：Python Agent 模式在第一批写操作前强制先建计划（计划闸门），这是上一轮写工具的直接差异。本轮把计划对象与闸门移植过来：`update_plan` / `plan_patch`、plan 事件、计划落库、闸门提示。
+- 解决方案/原因：
+  - `domain/agent/plan.ts`：逐字移植 `normalize_plan`（里程碑 / 步骤 / id 去重 / deps / accept / log / retro / done_when_locked）、`apply_plan_patch`（增删改步骤与里程碑、锁定判据拦截、revision+1、summary）、`plan_brief`、`_plan_result_text`、`_plan_sse`、`_needs_plan_gate`。
+  - `schemas.ts`：Agent 模式下发 `update_plan` / `plan_patch`（只读模式不下发）。
+  - `api/chat.ts`：第一批写工具前若没有计划 → 回灌 `MSG_PLAN_FIRST` 并跳过这一批（只拦一次）；计划工具只推 `plan` / `plan_revised` 事件并回灌结果，**不进工具时间线**（与 Python 一致）；计划写进 assistant 消息的 `plan` 字段（续写合并同样写）。
+- 验证结果：
+  - 新增 `tests/parity/plan.ts`（Python/TS 双跑 13 个用例）：normalize（步骤字符串/对象、里程碑、无效里程碑、重复 id、log/retro、空输入）、patch（增删改、加里程碑、锁定判据拦截、无改动、无计划）、brief/result/sse —— **13/13 一致**。
+  - 新增 `tests/integration/plan-flow.ts`：第一批写被闸门拦下 → update_plan → 写 → finish，验证闸门提示回灌、plan 事件（v1 / 1 步）、只执行一次 write、计划落库 —— **1/1 通过**。
+  - 回归：chat parity 6/6、write-flow 1/1（stub 改为先 update_plan）、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. `plan_patch` 的 `done_when_rev[].at` / `log[].at` 是时间戳，parity 比较时统一归零。
+  2. Python 闸门触发时还会调用 planner 子代理出草案（`_planner_draft`，额外模型调用）；TS 暂未移植，只回灌固定提示。
+  3. 计划审批（`agent_plan_review` + `/api/plan/review` 等待用户批准）、跨轮计划继承（`_latest_plan`）、`task_state.set_plan` / 轨迹同步尚未移植。
+  4. `_plan_retro` 对 Python repr 字符串（单引号 dict）会解析成三段文本；TS 只按普通文本处理。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/plan.ts`、`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/agent/schemas.ts`、`ts/tools/dump_plan_cases.py`、`ts/tests/parity/plan.ts`、`ts/tests/integration/plan-flow.ts`；`bun run ts/tests/parity/plan.ts`。
+- 尚未迁移：计划审批与 planner 草案、计划跨轮继承、`task_state` / 轨迹 / 进度快照中的计划同步、验收契约联动（`acceptance`）。
+
+## [2026-11-28] TS 迁移：写文件工具补全（multi_edit / apply_patch / move / copy / delete）
+- 问题/决策：上一轮只有 write/edit/make_dir；真实改代码还需要多处替换、unified diff、移动/复制/删除。全部沿用同一个「写前快照 + undo op」模型，审批与读前守卫直接复用。
+- 解决方案/原因：
+  - `writeTools.ts` 新增：
+    - `multiEdit`：逐条校验 old 唯一 / `replace_all`，任一失败不写盘；返回每条的替换数与增删行数。
+    - `applyPatch`：解析 `@@ -a,b +c,d @@` hunk，按 hint±80 行优先匹配、否则全文件唯一匹配；从下往上应用；保留原文件 CRLF / 末尾换行；失败不写盘。
+    - `moveFile`（目标存在即拒绝 + `move_back` undo）、`copyFile`（`overwrite` 为真值字符串才覆盖）、`deleteFile`（文件快照 / 空目录 `mkdir` undo；拒绝非空目录与沙箱根）。
+    - `runWriteTool` 统一分发。
+  - `chat.ts`：写工具集合扩到 8 个；读前守卫覆盖 write/edit/multi/apply；写后重新登记 read 只对 `READ_BEFORE_WRITE` 生效（move/delete 不登记）。
+  - `schemas.ts`：Agent 模式补齐 5 个 schema。
+- 验证结果：`tools-write` 扩到 **39/39 一致**（新增 multi_edit 的 replace_all/缺 edits/未找到/多处/空 old；apply_patch 的成功/无 hunk/上下文找不到/无变化；move 成功/目标存在/源不存在；copy 成功/未覆盖报错/覆盖/复制进目录；delete 文件/空目录/非空目录/不存在/根目录 + 最终目录字节）。回归：chat 6/6、plan 13/13、write-flow 1/1、plan-flow 1/1、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. `apply_patch` 的 hunk 行号只是 hint，真正定位靠上下文；Python 先看 hint±80 再全文件唯一匹配，顺序必须一致。
+  2. `copy_file` 用 `Node.copyFileSync`，不像 Python `shutil.copy2` 保留 mtime（字节一致，时间戳不保证）。
+  3. GB18030 源文件的 multi_edit/apply_patch 同样会明确报错。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{writeTools,schemas}.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/tools-write.ts`；`bun run ts/tests/parity/tools-write.ts`。
+- 尚未迁移：`notebook_edit`、`download_file`、`doc_create`、写后语法自检 / 格式化、undo 持久化与 redo。
+
+## [2026-11-28] TS 迁移：ask_user 提问卡
+- 问题/决策：交互式任务需要「模型中途提问 → 用户回答 → 继续」。提问卡与审批卡结构相同（内存等待 + HTTP 唤醒），因此沿用审批的异步等待模型，不占线程。
+- 解决方案/原因：
+  - `domain/agent/asks.ts`：`newAsks`（问题 / 选项规整、多选自动补「（多选）」、action 卡、最多 6 题）、`askMeta`、`submitAnswers`、`dismissAsk`、`waitAnswers`（300ms 轮询，超时 / 停止返回 null）。
+  - `api/agent.ts`：`/api/agent/answer`（兼容 `answers` 数组与单个 `answer`；失效返回 409）、`/api/agent/ask/dismiss`。
+  - `api/chat.ts`：同一批 `ask_user` 合并成一组 → 推 `ask` SSE → 等待；回答按 Python 口径拼成 `【ask_user】用户回答：\n1. 问题 → 答案`，反问（`looksLikeQuestion` 且非授权）与全部未答各追加一条系统提醒；`ask_user` 只记时间线、不发 `tool` / `tool_done`。
+  - `chat/nudge.ts` 补 `AUTHORIZE_RE`；`schemas.ts` 补 `ask_user` schema（Agent 模式）。
+- 验证结果：新增 `tests/integration/ask-flow.ts`（流式读 `ask` 事件 → 提交答案 → 检查回灌文本、时间线 `asks`、finish）**1/1 通过**；回归 chat 6/6、write-flow 1/1、plan-flow 1/1、`bun test` 36 pass、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. 提问策略 `smart/auto` 的「系统代答」（`_ask_policy_split` + `autonomy_policy`）尚未移植，当前一律弹卡；默认配置就是 `ask`，所以常规路径一致。
+  2. 提问卡随回答提交的附件（`_register_ask_uploads`）未移植。
+  3. `/api/interactions`（断线后重建审批 / 提问卡）与 `session_status` 的侧栏圆点尚未移植。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/asks.ts`、`ts/apps/server/src/api/{chat,agent}.ts`、`ts/apps/server/src/domain/chat/nudge.ts`、`ts/tests/integration/ask-flow.ts`；`bun run ts/tests/integration/ask-flow.ts`。
+- 尚未迁移：smart/auto 提问策略、回答附件、`/api/interactions`、计划审批卡。
+
+## [2026-11-28] TS 迁移：工具调用守卫（重复 / 交错循环 / 失败熔断）
+- 问题/决策：模型会反复用同一参数重试同一件事。Python 有两条互补判据（连续重复 + 滑动窗口）和一个失败熔断；先移植这三样，校验点全部做成纯函数。
+- 解决方案/原因：
+  - `domain/agent/guard.ts`：`callSignature`（同名 + 键排序参数，等价 `json.dumps(sort_keys=True)`）、`repeatGuard`（只统计连续相同，limit=0 关闭）、`windowHits`（最近 24 次里同指纹 ≥4 次）、`resetLoopWindow`（成功写入算进展）、`failureSignature`（忽略 timeout/viewport 等表面参数 + 错误码）、`failureStreak`。
+  - `api/chat.ts`：执行前先过连续重复 / 窗口守卫（拦截时不发 tool 事件，只回灌 `【重复调用】` / `【没有进展】` 文案 + `warn`）；成功写入后清空窗口；失败时累计熔断次数，达到 `agent_fail_streak` 时在结果尾部追加 `【失败熔断】…`。上限读 `agent_repeat_limit` / `agent_fail_streak`（0 = 关闭）。
+- 验证结果：
+  - 新增 `tests/unit/guard.test.ts`（5 个用例：指纹键排序、连续计数与打断、limit=0、交错窗口与 reset、失败指纹/连续计数）全部通过。
+  - 新增 `tests/integration/guard-flow.ts`：模型连续 10 次同参数读同一文件 → 只执行 3 次，第 4 次窗口拦截、第 5 次连续重复拦截，最后 finish 收尾 —— **1/1 通过**。
+  - 回归：`bun test` 41 pass、chat parity 6/6、write/plan/ask 流程各 1/1、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. `windowHits` 的拦截判据是「窗口内出现次数 ≥ limit（默认 4）」，第 4 次就会触发，因此连续重复守卫（第 5 次）通常轮不到；两条提示都要在测试里覆盖。
+  2. Python 的窗口指纹对 `run_command` 会把脚本文件 (mtime, size) 算进去；TS 还没有命令执行，暂不涉及。
+  3. 工具结果超长时的 `tool_spill` / `read_tool_result` 句柄、同结果去重（sha1）尚未移植。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/guard.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/unit/guard.test.ts`、`ts/tests/integration/guard-flow.ts`；`bun run ts/tests/integration/guard-flow.ts`。
+- 尚未迁移：工具结果去重与落盘句柄、`tool_result_max/head/tail` 截断、流式只读预取、`run_command` 的退出码判定。
+
+## [2026-11-28] TS 迁移：工具结果去重 / 超长截断 / read_tool_result
+- 问题/决策：同一文件重复读、命令输出过长都会把上下文撑爆。Python 用「sha1 去重 + 保头保尾 + 本次请求内句柄」解决；本轮把这三件事一起移植。
+- 解决方案/原因：
+  - `domain/agent/toolResults.ts`：
+    - `dedupeToolResult`：<200 字不去重；相同内容只回「与第 N 次工具结果（工具名）完全相同，已省略 X 字」。
+    - `truncateToolResult`：超过阈值（默认 30000 / 头 4000 / 尾 1000，可被 `tool_result_max/head/tail` 覆盖）时保头保尾，中间提示省略字数并给 `handle="r<sha1前10位>"`；句柄最多 6 个，LRU 淘汰。
+    - `readToolResult`：支持 `start/end` 分页与 `query`（字面量 / regex、ignore_case、context、max_hits），返回文本 + 一行 brief；句柄失效返回 ok=false。
+  - `api/chat.ts`：结果先过 dedupe → truncate 再回灌；`read_tool_result` 走独立分支（发 `tool` / `tool_done`，不进工具时间线，与 Python 一致）。
+- 验证结果：新增 `tests/unit/toolResults.test.ts`（去重、保头保尾与句柄精读、查询命中/未命中、句柄淘汰）**4 个用例全过**；`bun test` **45 pass**、chat parity 6/6、guard-flow 1/1、`tsc` 0 error。
+- 踩坑 / 已知差异：
+  1. 落盘句柄（`spill`，`sp_xxx` 跨轮有效）与 `read_tool_result` 的落盘读取尚未移植，句柄只在本次请求内有效。
+  2. 写入类工具的结果同样走 dedupe/truncate；`read_tool_result` 的时间线不记录（Python 也不记）。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/toolResults.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/unit/toolResults.test.ts`。
+- 尚未迁移：`spill` 落盘、工具结果 token 裁剪（`trim_tool_results`）、流式只读预取、`run_command` 的退出码判定。
+
+## [2026-11-28] TS 迁移：工具结果落盘（spill）
+- 问题/决策：超长工具结果只做头尾截断会丢细节，模型只能重跑；Python 把全文落盘并给跨轮 locator。本轮补齐落盘与按 locator 回读。
+- 解决方案/原因：
+  - `domain/agent/spill.ts`：`save/load/meta/valid`（`data/spills/sp_<10hex>.txt|.json`）、`keyLines`（报错/失败/警告行）、`findOffsets`（按行搜索 + 绝对偏移）、`gc`（按文件数 / 总 MB 淘汰最旧）。
+  - `api/chat.ts`：结果先去重；超过 `tool_spill_max`（默认 12000，可配）且不是重复内容时落盘，回灌「头 1200 字 + 关键行 + locator + 尾 400 字」；落盘失败退回「保头保尾 + 请求内句柄」。`read_tool_result` 先查请求内句柄，失效再尝试 `sp_xxx` 落盘句柄（读全文后按 start/end 或 query 精读）。
+- 验证结果：新增 `tests/unit/spill.test.ts`（save/load/meta/valid、keyLines、findOffsets 字面量/正则/零命中/非法正则、gc 淘汰最旧）**4 个用例全过**；`bun test` **49 pass**、chat parity 6/6、`tsc` 0 error。
+- 踩坑：
+  1. Python 的 `\b` 是 Unicode 边界，JS 只认 ASCII：中文「失败 / 超时 / 错误」必须单独列在 `\b` 之外，否则永远匹配不到。
+  2. 落盘预览的 1200/400 字与关键行数（20）沿用 Python 口径；`tool_spill_keep/mb` 控制清理上限。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/spill.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/unit/spill.test.ts`。
+- 尚未迁移：工具结果 token 裁剪（`trim_tool_results` / 高低温水位折叠）、流式只读预取、`run_command`。
+
+## [2026-11-28] TS 迁移：工具结果 token 折叠（trim_tool_results）
+- 问题/决策：长回合里较早的工具结果会把请求一路撑大。Python 以「单条工具结果」为单位折成结构化占位（保留最近 N 条），并支持高/低水位一次折到位，减少前缀缓存 miss。
+- 解决方案/原因：
+  - `domain/context.ts`：补 `estimateMessagesTokens`、`FOLDED_MARK`、`foldSummary`（工具名 + 目标 + 首尾 + 关键行；web_search 保留来源）、`trimToolResults`（keepRecent / foldChars / targetTokens / startIndex / stats.cursor；已折叠的不重复处理）。
+  - `api/chat.ts`：每轮工具结果回灌后，估算超过 `tool_result_trim_tokens`（默认 100000）时按低水位（默认 55%）一次折叠较早结果；保留 `tool_result_keep_recent`（默认 2）条；`tool_result_fold_chars` 默认 240；触发时推一条 `warn`。
+- 验证结果：新增 `tests/unit/tool_trim.test.ts`（foldSummary 普通/搜索、保留最近 N 条与 cursor、startIndex、已折叠跳过）**4 个用例全过**；`bun test` **53 pass**、chat parity 6/6、`tsc` 0 error。
+- 踩坑（重要）：
+  1. bun test 在同一进程里按文件顺序加载；`core.test.ts` 在模块加载时才设置 `GM_DATA_DIR`。若新测试文件排在它前面并 import 到 `@gm/shared/paths`，会把 `DATA_DIR` 固定成真实目录，导致 core 的 events/notes/sessions 全部失败。新测试文件名必须排在 `core.test.ts` 之后，并尽量把 import 放进测试体内。
+  2. Python 的折叠阈值基于真实 `usage.prompt`；TS 目前用本地估算（`estimateMessagesTokens`），比真实值偏低，触发会稍晚。
+- 相关代码/指令：`ts/apps/server/src/domain/context.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/unit/tool_trim.test.ts`。
+- 尚未迁移：基于真实 prompt 的折叠阈值校准、microcompact（模型摘要）、流式只读预取、`run_command`。
+
+## [2026-11-28] TS 迁移：run_command（argv 白名单 / 沙箱 cwd / 超时 / shell_mode / 命令审批）
+- 问题/决策：聊天补全的下一块是命令执行。Python 的 `_t_run_command` 同时承担 argv 收敛、可执行白名单、内联代码拦截、脚本范围校验、cwd 锁沙箱、超时/停止杀进程树、输出清洗与退出码结论。TS 需要逐项对齐，否则模型看到的命令结果会与 Python 不一致。
+- 解决方案/原因：
+  - 新增 `domain/agent/exec.ts`：`cmdArgv`（argv 优先；字符串走 shlex 近似，拒绝管道/重定向/串联；白名单 + `CMD_DENY_EXES`；`python -c` / `node -e` 与 `-m` 白名单校验）、`cmdPlan` / `shellPlan` / `pipePlan`（strict / standard / trusted 三档，逐段校验重定向目标在沙箱内）、`cmdPlanUnrestricted`、`cmdKind`（git/npm/pip/解释器/构建工具风险分级）、`cmdEnv`（丢弃 key/token/secret 类环境变量）、`cleanOutput`（去 ANSI、统一换行、头 12k/尾 8k）、`stripCmdNoise`、`cmdSecretHit` / `outsidePaths`（越界路径授权）、`runCommand`（`node:child_process` 合并 stdout/stderr，轮询停止与超时，`taskkill /T /F` 杀进程树）。
+  - `domain/agent/approvals.ts`：新增 `judgeCommand`（full 直接放行但高危 git 仍问；ask 每次问；ai 按风险；custom 未覆盖则问），复用规则文件 `commands` 段（glob 整条命令）与 `outside_paths` 越界判定。`rules.ts` 导出 `fnmatch`。
+  - `api/chat.ts`：`run_command` 加入 Agent 工具循环；命令审批不复用「本轮都允许」；`tool_output` 瞬态事件（1 秒节流 / 单次 2KB / 单条 20KB）；命令循环窗口上限用 3（`LOOP_WINDOW_LIMIT_CMD`）；`toolResultOk(text, name)` 让退出码参与成败判定；无 Agent / 无沙箱时拒绝写入与命令。
+  - `schemas.ts`：Agent 模式追加 `run_command`（argv / cwd / timeout）。
+- 验证结果：
+  - 新增 `tests/parity/exec.ts` + `tools/dump_exec_cases.py`：**79/79 一致**（argv、plan、风险分级、越界路径、清洗、密钥、真实执行含退出码/超时/管道/重定向）。
+  - 新增 `tests/integration/exec-flow.ts`：**1/1 通过**（成功 / 退出码 3 / 超时 / 内联拒绝 / 沙箱外解释器与 pip install 审批；tool_output 增量输出存在）。
+  - `bun test` 53 pass、chat parity 6/6、write-flow 1/1、`tsc` 0 error。
+- 踩坑：
+  1. Python `shlex.split(posix=False)` 保留引号，随后 `.strip('"').strip("'")`；JS 需要自己写 token 化，未闭合引号要抛 `No closing quotation`。
+  2. `relPath(root, root)` 返回空串，而 Python `os.path.relpath` 返回 `"."`；命令结果里的「工作目录」必须补 `|| "."`（不改公共 `relPath`，避免影响已通过的读/写工具 parity）。
+  3. Python `time.monotonic()` 数值很大，首次输出一定过 1 秒节流；JS `performance.now()/1000` 从进程启动算起，初值必须设为负数，否则启动后第一秒内的命令输出会被吞掉。
+  4. `-m` 命中白名单模块后 Python 直接 `return ""`（不再检查脚本路径），漏掉这行会把 `-m pytest` 误判成「脚本不存在」。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/exec.ts`、`ts/apps/server/src/domain/agent/approvals.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/exec.ts`、`ts/tests/integration/exec-flow.ts`。
+- 尚未迁移：持久 shell（`shell` 工具 / terminal）、OS 沙箱（sandbox_win）、外联审计（netwatch）、`run_script` / 工作流脚本、git 提交类工具、写后语法自检/格式化。
+
+## [2026-11-28] TS 迁移：写后语法自检与自动格式化
+- 问题/决策：Python 每次写文件后会在 dispatch 里做「语法自检 → 没问题才格式化 → 复检」，并把结果回灌给模型。TS 写入链路此前缺少这两步，模型可能把坏文件当成已完成。
+- 解决方案/原因：
+  - 新增 `domain/agent/langs.ts`：`syntaxCheck` 对齐 `langs.syntax_check`。`.py/.pyw` 与 `.json` 走一个短命 `python -` 助手（保证 `SyntaxError.msg` / `json.loads` 报错文案与 Python 版逐字一致）；`.js/.mjs/.cjs` 走 `node --check`；`.go` 走 `gofmt -e`。工具缺失 / 超时 / 文件不存在 / 空文件 / >2MB 一律返回空串（静默跳过）。
+  - 新增 `domain/agent/formatter.ts`：`formatFile` 对齐 `formatter.format_file`，`.py` 用 ruff、JS 系用 prettier，stdin→stdout，失败保留原文件；`formatterAvailable` 供设置页使用。
+  - `api/chat.ts`：写工具成功后（`undo_ops` 非空且属于 write/edit/multi_edit/apply_patch/move_file）做自检；有语法错误追加 `【自检】`；否则按 `agent_formatter` 格式化，格式化后复检并追加 `（已按项目风格自动格式化）` / `【自检】格式化后出现语法错误`。
+- 验证结果：新增 `tests/parity/syntax.ts` + `tools/dump_syntax_cases.py` **18/18 一致**（含真实 ruff 格式化与 node --check 报错）；`write-flow` 增加「bad.py 语法错误回灌【自检】」断言后 1/1；`bun test` 53 pass、`tsc` 0 error。
+- 踩坑：
+  1. Python `subprocess.run(text=True)` 会做 universal newlines，`node --check` 的 CRLF 报错必须统一成 LF 才能逐字对齐。
+  2. 自检助手用 `python -` 从 stdin 读脚本，避免 `-c` 在 Windows 上的多层引号转义。
+  3. ruff 的可用性来自 PATH（本机 `D:\Tools\Python\Scripts\ruff.exe`），格式化用例必须在两边各自一份文件副本上跑，否则先跑的一边会改掉输入。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/langs.ts`、`ts/apps/server/src/domain/agent/formatter.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/syntax.ts`。
+- 尚未迁移：`langs.detect/profile_line`（提示词项目画像）、LSP 工具、提交前验证（codesym + pytest）。
+
+## [2026-11-28] TS 迁移：工具级规则与「始终允许」写规则
+- 问题/决策：Python 在每次工具调用前先查 `.gm/agent-rules.json` 的 `tools` 段（deny / ask / allow，语法 `工具名` 或 `工具名:参数摘要`），审批卡上的「始终允许」则把最窄的一条规则写进同一份文件。TS 之前只有文件路径规则，`/api/agent/approve` 的 always 分支还是 TODO，导致前端勾选后不生效。
+- 解决方案/原因：
+  - `domain/agent/rules.ts`：导出 `rulesPath`。
+  - `domain/agent/approvals.ts`：新增 `judgeToolRule` / `matchToolRules` / `toolArgBrief`（命令取整条、文件类取路径、其余取 `json.dumps(sort_keys=True)` 近似）、`rememberApprovalRule`（写文件类记 `工具名:相对路径`；命令记 `命令*` 前缀且拒绝 shell 计划 / 高危 git / high 风险；读改写 + `.tmp` 原子替换；已存在时返回「这条规则已经存在」）。
+  - `api/chat.ts`：审批判定改为「工具级规则优先，其次写审批 / 命令审批」，规则 deny 连「本轮都允许」也绕不过；规则 allow 可直接放行写入 / 命令；读类工具也能被规则拦住。
+  - `api/agent.ts`：`always=true` 时按审批所属会话取沙箱写规则，返回 `rule` 文案；取不到沙箱仍允许本次操作。
+- 验证结果：新增 `tests/parity/rules.ts` + `tools/dump_rules_cases.py` **17/17 一致**（工具规则优先级、命令前缀规则、写规则文件内容、拒绝场景、重复规则）；`exec-flow` 增加「第一次允许带 always=true → 规则文件生成」断言后 1/1；`bun test` 53 pass、`tsc` 0 error。
+- 踩坑：
+  1. Python 文本模式写 JSON 在 Windows 上会把 LF 转 CRLF；parity 比较前要统一成 LF（语义无关）。
+  2. 两边必须用各自独立的临时沙箱，否则 Python 先写入的规则会让 TS 侧直接命中「这条规则已经存在」。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/approvals.ts`、`ts/apps/server/src/api/agent.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/rules.ts`。
+- 尚未迁移：`judge_shell`（持久 shell 自主度）、MCP / 插件工具的默认审批（`requires_approval`）、计划审批 `/api/plan/review`。
+
+## [2026-11-28] TS 迁移：上下文预算与压缩保留窗口（纯函数层）
+- 问题/决策：压缩链路的第一层是「预算 + 边界」：窗口、输出上限、headroom 怎么折算成提示词预算；压缩时保留最近多少条原文；当前回合不能被切走；旧 assistant 的过程旁白怎么压成摘要。这些是后续摘要生成 / 后台预压缩的地基，先单独对齐。
+- 解决方案/原因：
+  - `domain/config.ts`：新增 `requestBudget`（`min(W*ratio, W-O-headroom)`，下限 `max(512, min(8000, W/2))`）。
+  - `domain/context.ts`：新增 `toolsTokens`、`workingSetTokens`（quality / 本地小模型 → 0）、`clampKeepFrom`、`sessionCut`、`isToolMsg`、`historyImageCount` / `historyTokens`（含 `image_history_keep` 与聊天识图通道判断）、`keepFromByTokens`（最多回溯 60 条、至少 8 条、切点对齐发起工具调用的 assistant）、`splitSummary`、`manualKeepBudget`、`compactHistoryAssistant`（过程摘要：首尾各半 + 最后一段正文）、`historyCompactCfg`、`historyRebuildStep`、`assistantKeepSet`（水位线推进）。
+  - 新增 `strictInt`：对齐 Python `int()` 在 None / 空串 / 非整数字符串上抛错的语义（`assistantKeepSet`、`historyCompactCfg`、`historyRebuildStep` 都依赖它）。
+- 验证结果：新增 `tests/parity/context.ts` + `tools/dump_context_cases.py` **53/53 一致**；`bun test` 53 pass、`tsc` 0 error。
+- 踩坑：
+  1. Python 默认配置里 `chat_max_tokens=8192`、`chat_output_headroom=8192`、`history_working_set_tokens=40000`、`compress_ratio=0.8`；parity 用例必须像 Python 一样先把 `default_config()` 合并进用例 cfg，否则预算会算大。
+  2. `history_tokens` 的历史附图数量依赖 `imaging.vision_mode()`；parity 脚本要同时 patch `app.context.load_config` 与 `app.config.load_config`，否则配置不生效。
+- 相关代码/指令：`ts/apps/server/src/domain/context.ts`、`ts/apps/server/src/domain/config.ts`、`ts/tests/parity/context.ts`。
+- 尚未迁移：摘要生成（`_api_compress` / `_local_compress` / PTL 重试与熔断）、`maybe_compress` / 后台预压缩、microcompact、会话记忆复用、`/api/context/compress`。
+
+## [2026-11-28] TS 迁移：压缩摘要辅助（事实锚点 / 质量闸门 / 分块 / 熔断）
+- 问题/决策：摘要生成前的「质量护栏」和「失败保护」是纯计算：哪些事实必须保留、本地摘要召回不足要回退、回放消息怎么按 token 分块、摘要请求自己超长怎么办、连续失败怎么熔断。先把这些对齐，再接入模型调用。
+- 解决方案/原因：
+  - `domain/context.ts`：新增 `COMPRESS_SYSTEM_SMALL`、`extractAnchors` / `anchorWeight`（路径 / 错误串权重 3，标识符 1）、`summaryQualityOk`（锚点 ≥8 才判定，低于 `hybrid_quality_gate` 默认 0.55 回退）、`criticalFacts` / `augmentSummary`（自动补「关键文件与错误」）、`splitReplayChunks`（按 token 切块，超预算按字符硬切）、`isContextOverflowError`（复用 `llm/text.looksLikeContextOverflow`）、`compressBlocked` / `noteCompressResult`（连续失败 3 次熔断 600s）。
+  - 新增 `pyFloat`：对齐 Python `float()` 对 None / 空串 / 非法值的回落。
+- 验证结果：`tests/parity/context.ts` 扩到 **75/75 一致**（锚点顺序与去重、质量闸门、事实补齐、分块、overflow 判定）；新增 `tests/unit/util_compress.test.ts` 覆盖熔断状态机；`bun test` **54 pass**、`tsc` 0 error。
+- 踩坑：
+  1. Python `_compress_blocked` 在「非熔断期」也会把失败记录 pop 掉，等于重置计数；TS 必须保持同样语义，测试不能在中途随便调它。
+  2. Python `\b` 是 Unicode 边界而 JS 只认 ASCII：锚点正则目前只覆盖 ASCII 路径 / 标识符，与现有行为一致；带中文紧邻扩展名时边界会不同（暂未影响用例）。
+- 相关代码/指令：`ts/apps/server/src/domain/context.ts`、`ts/tests/parity/context.ts`、`ts/tests/unit/util_compress.test.ts`。
+- 尚未迁移：`_quick_chat`（非流式轻量调用）、`_api_compress` / `_local_compress` / `_merge_local_summaries`、`compress_history` / `maybe_compress` / 后台预压缩、microcompact、会话工作记忆复用。
+
+## [2026-11-28] TS 迁移：非流式轻量调用（quick_chat）与用量流水
+- 问题/决策：摘要、记忆挑选、GAL 判定都走 `_quick_chat`：分级模型选择、5 并发上限、同 prompt 缓存、只对网络 / 5xx 重试、usage 记流水。压缩编排依赖它，先单独移植。
+- 解决方案/原因：
+  - `domain/usage.ts`：`usage_counts` / `endpoint_of` / `record_llm_usage` / `record_usage` / `load_usage`，流水写 `data/token_usage.jsonl`，超过 8MB 裁到最近 20000 条。
+  - `domain/llm/quick.ts`：`pickLightModel`、`quickChat`（openai / anthropic 双协议、5 并发信号量、600s / 128 条缓存、5xx 与网络错误重试、停止时中断并返回空串、成功 / 空正文都记 usage）。新增 `QuickChatError`（带 `response.text`，供超长判定）。
+  - `domain/config.ts`：补 `normalize_content`（多模态数组只拼 text）。
+  - `packages/shared`：新增 `USAGE_FILE`。
+- 验证结果：新增 `tests/parity/quick.ts` + `tools/dump_quick_cases.py` **25/25 一致**（分级模型选择、usage 归一、端点提取、内容归一）；新增 `tests/integration/quick-chat.ts` **1/1**（openai / anthropic / 空正文 / 5xx 重试 / 4xx 超长识别 / 缓存命中 / 停止）；`bun test` 54 pass、`tsc` 0 error。
+- 踩坑：
+  1. Bun 里 `fetch` 的超时只覆盖读；connect 超时用同一个 abort 近似，行为与 requests 的 `(10, 60)` 不完全等价。
+  2. 测试里 `USAGE_FILE` 依赖导入时的 `GM_DATA_DIR`，必须先设环境变量再动态 import，且测试内用相对路径（`@gm/shared` 只在 apps 的 tsconfig paths 里）。
+- 相关代码/指令：`ts/apps/server/src/domain/llm/quick.ts`、`ts/apps/server/src/domain/usage.ts`、`ts/tests/parity/quick.ts`、`ts/tests/integration/quick-chat.ts`。
+- 尚未迁移：`_api_compress` / `_local_compress` / `_merge_local_summaries`、`compress_history` / `maybe_compress` / 后台预压缩、microcompact、会话工作记忆复用；usage 聚合（`/api/usage`）。
+
+## [2026-11-28] TS 迁移：摘要生成（api / local / merge）
+- 问题/决策：压缩的核心是「把较早对话交给模型生成结构化检查点」。主模型路径要处理 PTL（摘要请求自己超长时丢最旧 20% 重试）；本地小模型路径要分块摘要、合并、事实补齐与质量闸门；两条路径都要能被停止。
+- 解决方案/原因：
+  - `domain/context.ts`：新增 `COMPRESS_PROMPT`（结构化检查点提示词，逐字对齐）、`apiCompress`（system + lines + replay + 提示词；PTL 最多 3 次，按最旧丢 `max(1, 20%)`）、`localCompress`（按 `hybrid_light_chunk_tokens` 分块、`hybrid_summary_tokens` 控输出、事实补齐后过 `summaryQualityOk`，不足返回 null 回退主模型）、`mergeLocalSummaries`（多块合并，失败退化为拼接）。
+  - 复用上一切片的 `quickChat`（source=summary；本地路径 `tries:1, timeoutSec:120`）。
+- 验证结果：新增 `tests/integration/compress-llm.ts` **1/1**（请求结构 / max_tokens / PTL 丢最旧 / 非超长错误不重试 / 单条回放不重试 / 本地事实补齐 / 质量闸门回退 / 多块合并）；`tsc` 0 error、`bun test` 54 pass。
+- 踩坑：
+  1. PTL 重试的请求条数 = system(1) + lines(0/1) + replay + 提示词；用例按这个口径断言，别只数 replay。
+  2. 本地分块的 system 提示固定是 `COMPRESS_SYSTEM_SMALL`，测试要区分场景得看 user 内容（pin 里塞标记），不能看 system。
+- 相关代码/指令：`ts/apps/server/src/domain/context.ts`、`ts/tests/integration/compress-llm.ts`。
+- 尚未迁移：`compress_history`（切点计算 / 复用会话记忆 / hooks/task_state pin / 写回摘要）、`maybe_compress` / 后台预压缩 / `/api/context/compress`、microcompact。
+
+## [2026-11-28] TS 迁移：压缩编排（compress_history）
+- 问题/决策：切点算出来之后，还要拼 pin、回放消息、选择本地 / 主模型路径、拆摘要与记忆要点、写回会话字段与压缩标记、维护失败熔断与「正在压缩」登记。先把这条主编排落地，后续再做后台预压缩与持久化。
+- 解决方案/原因：
+  - 新增 `domain/compress.ts`：`compressHistory`（配置比例 → 切点 → clamp 当前回合 → 会话工作记忆复用 → pin（已有摘要 / 任务目标 / 最初请求 / 验收项 / 计划卡）→ 回放截断 → 本地或主模型 → 长度校验 → 写回）、`applySummary`（摘要字段 + `compress_marks` + `trimCompressMarks`）、`rangeFingerprint` / `sessionMemoryReady`（6h / 200 字 / 区间指纹）、`beginCompress` / `endCompress` / `cancelCompress` / `compressStopEvent` / `compressBusy`。
+  - 会话对象是「就地修改」：调用方（聊天 / 手动压缩接口）负责落盘；`save_summary` / `flush_summary_memory` / hooks / task_state 留待对应模块移植后接入。
+- 验证结果：新增 `tests/integration/compress-history.ts` **1/1**（首次压缩字段与标记 / 二次带已有摘要与最初请求 pin / 会话记忆零调用复用 / 停止不发请求 / 连续失败熔断 / 登记表 / applySummary 字段）；`bun test` 54 pass、`tsc` 0 error。
+- 踩坑：
+  1. `keep_min=8` 时，剩余消息不足 8 条就没有可压区间（二次压缩要先模拟又聊几轮）。
+  2. 同内容的摘要请求会命中 quickChat 缓存，熔断用例必须换内容，否则永远不触发失败。
+  3. pin 们是 `\n` 拼成**一条** user 消息，断言要看包含关系，不能按独立消息找。
+- 相关代码/指令：`ts/apps/server/src/domain/compress.ts`、`ts/tests/integration/compress-history.ts`。
+- 尚未迁移：`save_summary` / `flush_summary_memory`（记忆写回）、`maybe_precompress` / 后台线程 / `/api/context/compress`、microcompact、`hooks.pre_compact`、`task_state.text`。
+
+## [2026-11-28] TS 迁移：压缩落盘 / 预压缩 / 工作集压缩 / 聊天接入
+- 问题/决策：压缩结果必须能安全落盘（压缩期间用户可能继续改消息），并按占用自动触发：到窗口预算后台预压缩、到 80% 先渐进折叠、省费模式超工作集后台压、发送前超限同步兜底。
+- 解决方案/原因：
+  - `domain/compress.ts`：新增 `saveSummary`（区间指纹校验 → 失效则丢弃；只覆盖摘要字段；`compress_marks` 按 at 合并；`summary_upto` 夹到消息长度；`trimCompressMarks`）、`maybePrecompress`（预算 / 80% 折叠阈值 / 10 分钟同阶段限流 / 后台或同步）、`maybeCompactWorkingSet`（历史原文 > 工作集时后台压）。
+  - `api/chat.ts`：发送前按 `request_budget` 触发后台预压缩；工作集超 `history_working_set_sync_ratio` 时同步压；`ctx.used + reserve > limit` 时发 `compressing` → 同步压缩 → `saveSummary` → 重发 `context`；压缩后仍超限只 `warn`，不硬截断。
+- 验证结果：新增 `tests/integration/compress-save.ts` **1/1**（落盘 / 标记合并 / 区间变化丢弃 / auto 预压缩 / collapse 预压缩 / 工作集压缩）；新增 `tests/integration/chat-compress.ts` **1/1**（SSE compressing + 二次 context + 摘要落盘 + 正常结束）；`bun test` 54 pass、chat parity 6/6、`tsc` 0 error。
+- 踩坑：
+  1. `mutateSession` 改的是内存聚合里的同一个会话对象：测试里想模拟「磁盘上有另一条标记」，必须先对会话做深拷贝快照，再改 live 对象，否则会互相污染。
+  2. 会话对象就地修改 + `saveSummary` 会再做一次区间指纹校验；压缩期间有编辑就整份丢弃（与 Python 一致）。
+- 相关代码/指令：`ts/apps/server/src/domain/compress.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/integration/compress-save.ts`、`ts/tests/integration/chat-compress.ts`。
+- 尚未迁移：`flush_summary_memory`（记忆写回，依赖 knowledge.apply_memory_ops）、events 推送（context_update / context_compressing）、`/api/context/compress` 手动压缩、microcompact、resume 断点摘要。
+
+## [2026-11-28] TS 迁移：microcompact / 超窗恢复 / 上下文压缩接口
+- 问题/决策：压缩之外还有三道护栏：上下文到 60% 预算时对单条过大工具结果做轻量摘要（不落库）；上游 400 超窗时先本地折叠 / 裁剪再重试；前端需要手动压缩、查看摘要、撤销压缩三个接口。
+- 解决方案/原因：
+  - `domain/context.ts`：新增 `microcompactMessages`（单条 ≥ `microcompact_min_tokens`、每次最多 3 条、保留最近 2 条、按原文 hash 缓存摘要）、`trimHistoryToBudget`、`recoverOverflow`、`reactiveCompact`（保留最后 4 条紧急摘要）、`summaryInfo`、`lastInputDetail`（旧消息的用量流水反查留 TODO）。
+  - `api/chat.ts`：构建消息后跑微压缩与临时裁剪；上游 `context` 状态时折叠 / 裁剪 / 紧急摘要各一次并重试。
+  - `domain/chat/runtime.ts`：新增 `streamAlive`；`domain/compress.ts`：新增 `restoreSummary`。
+  - 新增 `api/context.ts`：`/api/context/compress|summary|restore`，并加入网关 MIGRATED。
+- 验证结果：`tests/integration/chat-overflow.ts` **1/1**（微压缩告警 / 只动最旧一条 / 超窗重试成功）；`tests/integration/context-api.ts` **1/1**（手动压缩 / 详情 / 撤销 / 历史太少 / 404）；`tests/unit/util_compress.test.ts` 扩到 **4 个用例**；`bun test` 57 pass、`tsc` 0 error。
+- 踩坑：`slimSessions` 返回 `{current, sessions}` 对象而不是数组，接口断言别按数组写。
+- 相关代码/指令：`ts/apps/server/src/api/context.ts`、`ts/apps/server/src/domain/context.ts`、`ts/tests/integration/{chat-overflow,context-api}.ts`。
+- 尚未迁移：`flush_summary_memory`、events 推送、用量流水反查轮次明细、microcompact 的 UI 开关（配置键已支持）。
+
+## [2026-11-28] TS 迁移：行级 diff / git 只读工具 / notebook_edit
+- 问题/决策：git 工具的 diff 展示依赖 `app/diffview.py` 的块状 hunks（含 difflib.SequenceMatcher），必须逐字对齐才能保证模型看到的 diff 一致；另外补齐 `.ipynb` 单元格编辑。
+- 解决方案/原因：
+  - 新增 `domain/diffview.ts`：移植 difflib 的 Ratcliff/Obershelp（autojunk=False、无 junk）→ `findLongestMatch` / `getMatchingBlocks` / `getOpcodes`，再按 `build()` 的「相邻改动 ≤ 2*context 合并、gap_before / gap_after」规则生成 hunks。
+  - 新增 `domain/git.ts`（只读）：`_run`（GIT_TERMINAL_PROMPT=0 / OPTIONAL_LOCKS=0 / 20s 超时）、`safeRel`、`repoInfo`、`status`（porcelain v2 NUL 解析、重命名 orig、remap 沙箱相对路径）、`diffFile`（HEAD / 暂存区 / 工作区 / 未跟踪 / 二进制）、`log`。
+  - 新增 `domain/agent/gitTools.ts` + schema：`git_status / git_diff / git_log`，聊天主循环按只读工具执行（仍受工具级规则约束）。
+  - `writeTools.ts` 新增 `notebookEdit`（replace / insert / delete、cell_id/cell_index、写回保持 utf-8/utf-8-sig，GB18030 明确拒绝），并接入 `WRITE_TOOL_NAMES / READ_BEFORE_WRITE / SELF_CHECK_TOOLS`。
+- 验证结果：`parity:diffview` **20/20**、`parity:git-read` **23/23**（含工具文案）、`tools-write` 扩到 **50/50**（notebook 用例）；`bun test` **57 pass**、`tsc` 0 error。
+- 事故与修复：写新 parity 用例时误覆盖了已有的 `tests/parity/diff.ts`（它导出 `diffValue`，被 runner / notes-writes / state-writes / stream 使用）。已按调用方 API 重建 `diffValue`（递归比较 + ignore glob + tolerance），并用 `notes-writes` 13/13 回归验证；新的 diffview 用例改名 `diffview.ts` 避免再冲突。
+- 踩坑：CPython `json.loads` 与 JS `JSON.parse` 的报错文案不同；notebook JSON 解析失败只比前缀（已在该 parity 用例里归一）。
+- 尚未迁移：`git_commit / split_commit`（依赖 codesym 测试发现 + 提交前验证）、`download_file`（依赖 search._public_get + net_policy）、`doc_create`、git 写操作（stage/commit/reset…）。
+
+## [2026-11-28] TS 迁移：记忆（知识库 / mem_tool）/ 任务台账 / 钩子 / 用量聚合
+- 问题/决策：长对话一旦压缩就会丢「为什么做、做到什么算完成、改过哪些文件」。需要把 Python 的记忆检索、记忆写入、任务台账、压缩 pin、生命周期钩子与用量聚合整体迁到 TS，并保证与 Python 逐字对齐。
+- 解决方案/原因：
+  - `domain/textmatch.ts`：移植 tokens（英文按词、中文双字 + 整段、STOP 表）。
+  - `domain/knowledge.ts`：关系词表 / 归一化、节点外观（size/color/aliases/kind）、`loadKb/saveKb/newKb/getProfileKb`、字段加权 + IDF 评分、一跳邻居与排序池合并、`retrieveMemory` / `recallDetail`、`memoryIndexBlock`（行数 + 字节双上限、按 sid 缓存）、`applyMemoryOps`（add/update/delete/append_note/link/unlink、fact 必填、旧边标失效）、`anchorChanged`、`deleteKb`。
+  - `domain/memTool.ts`：`writableScopes`、`buildToolPrompt`（静态段 + 动态条目、native / 文本两种模板、画像额外准则、知识库写入规则）、`applyChatOps`（快照 + 撤销 token + changed 高亮）、`mergeNotes`、`undo`。
+  - `domain/taskState.ts`：目标 / 验收 / 计划 / 最近改动 / 未解决错误 / 决策 / 素材 / 视觉基线 + 紧凑文本。
+  - `domain/hooks.ts`：command 型钩子（配置缓存 3s、stdout JSON 容错、PreToolUse 可 block、fail_open=false 时 fail-closed）；python 型钩子 Bun 无法进程内执行，按失败跳过。
+  - `domain/usage.ts`：`aggregateUsage`（day/month、桶补全、by_model/source/endpoint/api、趋势、命中率、分位数、obs/miss 汇总）+ `todayTotal`；新增 `/api/usage`。
+  - 聊天接入：`baseSystemParts` 装配记忆工具说明 / 记忆索引 / 检索记忆 / 任务状态；流结束执行 `applyChatOps` → `mem_write` SSE → 消息 `memory` 卡 + `source_msg` 锚点；工具循环接 Pre/PostToolUse；写工具更新台账；压缩 pin 任务状态并接 `PreCompact`；`flushSummaryMemory` 把摘要要点替换写入「历史摘要」节点。
+- 验证结果：新增 `parity:knowledge` **4/4**、`parity:task-state` **4/4**、`parity:usage` **5/5**、`test:hooks-flow` **5/5**、`test:mem-flow` **1/1**；回归 parity 16 个脚本全绿（state-writes 首轮 flake，单跑 26/26）、integration 13 个全绿；`bun test` 57 pass、`tsc` 0 error。
+- 踩坑：
+  1. `ts/tools/` 不在 Bun workspace 包里，`@gm/shared` 解析不到；执行器要改用 `../packages/shared/src/index.ts` 相对路径，且路径是 `../packages` 不是 `../../packages`。
+  2. `renderTemplate` 必须在替换完已知占位符之后才检查残留 `{}`，否则合法模板会被误判成非法而走降级。
+  3. Python 的 round(score, 2) 输出是 `str(float)`：整数要补 `.0`，不能直接用 JS 模板字符串。
+  4. 记忆写入必须改**内存里的同一个会话对象**（`loadSessions(false)`），否则聊天落库时会用旧对象覆盖刚写入的 memory。
+- 相关代码/指令：`ts/apps/server/src/domain/{knowledge,memTool,taskState,hooks,usage,learning,textmatch}.ts`、`ts/tests/parity/{knowledge,task_state,usage}.ts`、`ts/tests/integration/{hooks-flow,mem-flow}.ts`。
+- 尚未迁移：向量召回（Python 侧 fastembed；TS 暂为纯关键词，parity 时 Python 关闭 `_vec_scores`）、记忆挑选的模型往返（`memory_llm_pick` 默认关）、Skill 索引、GAL 的 pinned / world 注入。
+
+## [2026-11-28] TS 迁移：SQLite / 统一记忆索引 / /api/memory / Skill
+- 问题/决策：长期记忆需要一个可重建的统一索引（知识库 / 笔记 / 会话记忆镜像），并支持手动记忆与任务结果的全局搜索；Skill 需要「索引常驻 + 正文按需展开」。Python 侧两者分别依赖 SQLite（app/db.py）与 data/skills 目录。
+- 解决方案/原因：
+  - `domain/db.ts`：用 `bun:sqlite` 建全量 schema（tasks / steps / artifacts / events / workflows / memory_items / observations / annotations / documents），含旧库补列迁移；`initDb()` 幂等，`configureDatabase()` 供测试换库。
+  - `domain/memory.ts`：remember / add_memory / similar / forget / search / context_block / reindex / stats / estimate；索引指纹（kb / notes / 会话缓存 mtime+size）变化时自动重建；镜像条目（kb/session/note）只读。
+  - `domain/notes.ts`：新增 `allNotes()`，按 os.walk 语义（先当前目录文件，再子目录）保证镜像顺序与 Python 一致。
+  - `domain/skills.ts`：frontmatter 解析、参考文件清单、目录签名缓存、预设播种 / 升级、index_block、trigger_hint、body、read_reference、runSkillRead、保存 / 删除 / 启停 / 模板；首次访问时懒播种（避免测试启动期抢写 config）。
+  - 聊天接入：`baseSystemParts` 增加长期记忆块；Skill 索引进稳定段、触发提示只贴请求末尾；原生 schema 增加 `skill_read` 并在工具循环里执行；`/api/memory` 支持 search / recall / similar / add / delete / reindex / stats。
+- 验证结果：新增 `parity:memory` **2/2**、`parity:skills` **2/2**、`test:memory-api` **1/1**；全量回归 parity **18 个脚本全绿**、integration **15 个全绿**、`bun test` 57 pass、`tsc` 0 error。
+- 踩坑：
+  1. 写入记忆会触发 `ensureFresh(true)` 重建镜像，**之前搜索拿到的镜像 id 立即失效**；删除镜像条目要先重新搜索。
+  2. 预设播种会让系统提示多出约 20 条 Skill 索引；使用极小上下文窗口的集成测试必须预置 `skills_seeded_ids` 关掉播种，否则会被索引本身占满窗口。
+  3. `bun:sqlite` 返回的行没有 Python `sqlite3.Row` 的键名容错，查询列名要对齐 schema。
+  4. `allNotes()` 必须模拟 os.walk 的顺序（顶层文件优先），否则笔记镜像顺序与 Python 不一致。
+- 相关代码/指令：`ts/apps/server/src/domain/{db,memory,skills}.ts`、`ts/apps/server/src/api/memory.ts`、`ts/tests/parity/{memory,skills}.ts`、`ts/tests/integration/memory-api.ts`。
+- 尚未迁移：`/api/skills*`（列表 / 编辑 / 导入导出 / lint）、Skill 统计面板接口、`memory.index_block` 的旧版兼容、任务/日历/批注等领域表的具体读写、`memory.apply` 原生工具注册。
+
+## [2026-11-28] TS 迁移：断点续跑摘要 / 验收契约（acceptance）
+- 问题/决策：进程重启后点「继续任务」，模型看不到上次执行过哪些工具、计划停在哪；另一侧，多步任务需要可机检的验收项（定义 / 修订 / 执行 / 记录），并与计划步骤联动。两者都要与 Python 逐字一致。
+- 解决方案/原因：
+  - `api/chat.ts` 新增 `resumeBrief(msg)`：把最后一条 assistant 的 tools（最多 30 条，参数 / 结果各截 120 字，失败标注）与 plan.steps（前 8 条）压成「断点摘要」，`body.resume=true` 时作为不入库的 user 消息插入（对齐 `_resume_brief`）。参数序列化用 `pyDumps`（", " / ": "）才能和 Python `json.dumps` 逐字一致。
+  - 新增 `domain/agent/acceptance.ts`：安全只读工具白名单、工具别名收敛、expect 断言（contains / not_contains / regex + fps / ssim / mesh / scene 等指标）、criteria / scope / status 文本、criterion 归一化、`acceptanceHandle`（set / run / record / revise / clear / status）、计划指纹 / 里程碑完成 / 验收联动差距与提示。
+  - `agent/schemas.ts` 增加 `acceptance` schema（Agent 模式）；聊天工具循环接入：执行后记时间线、推 `tool_done`、结果回灌；回合结束前做一次验收提醒（有未通过项 → 催 run/record；无验收项且已写 ≥2 次、计划 ≥2 步 → 软提醒 set）；新目标时清空旧计划 / 验收。
+- 验证结果：新增 `parity:resume` **3/3**、`parity:acceptance` **1/1**（覆盖 set/record/revise/drop/run 拒绝/clear、指标断言、计划投影）；`bun test` 57 pass、`tsc` 0 error、integration 15 个全绿。
+- 踩坑：
+  1. JS `JSON.stringify` 的分隔符与 Python `json.dumps` 不同（无空格），断点摘要会差一个字符；必须用 `pyDumps`。
+  2. Python 计划指纹返回嵌套 tuple，JSON 化后是数组；TS 不能返回 JSON 字符串，否则 parity 永远不等。
+  3. 验收提醒必须放在 finish 拉回之后、`break` 之前，并且每回合只提醒一次，否则会与「继续干活」互相打架。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/acceptance.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/{resume,acceptance}.ts`、`ts/tools/dump_{resume,accept}_case.*`。
+- 尚未迁移：收尾验收子代理（agent_acceptance_review）、`tool_journal.pending_text`（工具结果未知提示）、`acceptance` 在 workflow / 子代理里的复用、原生 `memory_apply` 工具（仍走文本协议）。
+
+## [2026-11-28] TS 迁移：常驻推送（/api/events）/ 会话待办（/api/pending）
+- 问题/决策：定时提醒与 AI 主动消息发生在用户没有请求的时候，/api/chat 的 SSE 撑不到那时；侧栏还需要「待审批 / 待回答」的圆点状态，且不能写盘（崩溃后会留下假待办）。
+- 解决方案/原因：
+  - `domain/eventsBus.ts`：内存订阅者集合 + 每连接队列；publish 时唤醒等待者。
+  - `domain/sessionStatus.ts`：approval / ask 计数、15 分钟 TTL、mark / clear / drop / refresh / snapshot；变化时向总线发 `session_pending`。
+  - `api/misc.ts`：新增 `GET /api/pending` 与 `GET /api/events`（连上先发 `: connected` + `session_pending_snapshot`，之后 15 秒心跳；断开时取消订阅）。
+  - 聊天接入：审批 / 提问时 mark，等待结束 clear；提问等待期间每 30 秒 refresh（最长 1 小时的提问卡不会被 TTL 误清）；回合结束 drop。
+- 验证结果：新增 `tests/unit/util_session_status.test.ts`（5 个用例）与 `tests/integration/events-flow.ts` **1/1**（pending 空表 / SSE 头 / connected + 快照）；`bun test` **62 pass**、`tsc` 0 error；聊天相关 integration 7 个回归全绿。
+- 踩坑：SSE 是长连接，测试必须用 AbortController 主动断开，否则进程不会退出；Bun 的 `idleTimeout=60` 依赖 15 秒心跳保活。
+- 相关代码/指令：`ts/apps/server/src/domain/{eventsBus,sessionStatus}.ts`、`ts/apps/server/src/api/misc.ts`、`ts/tests/integration/events-flow.ts`。
+- 尚未迁移：events 的业务发布方（定时提醒 / 任务完成 / 计划卡审批）、`context_update` / `context_compressing` 推送、前端断线重连去重。
+
+## [2026-11-28] TS 迁移：工具执行日志 / 断点未知结果 / download_file + 网络白名单
+- 问题/决策：进程在工具执行中途崩溃时，会话事件流里看不到痕迹；恢复后模型可能盲目重跑有副作用的操作。另一侧，download_file 需要 SSRF 护栏 + 域名白名单，且内容不能进上下文。
+- 解决方案/原因：
+  - `domain/toolJournal.ts`：执行前写 intent（call_id / 工具 / args_hash / side_effecting），执行后写 outcome；`pending()` 找「有 intent 没 outcome」且可能有副作用的调用，`pendingText()` 生成恢复提示。聊天恢复（`body.resume`）时追加该提示并推 warn；工具循环里按 call id 配对写日志。
+  - `domain/agent/netPolicy.ts`：`agent_net_allow` 解析（字符串 / 数组 / URL / `*.` 前缀）、`check_host` / `check_url`。
+  - `domain/agent/net.ts`：`publicUrlError`（只放行公网 http(s)，DNS 解析后逐个 IP 判私网 / 回环 / 链路本地 / 保留）、`publicGet`（redirect=manual，每跳重新校验，最多 3 跳）。
+  - `domain/agent/toolsWeb.ts`：`download_file`（大小上限 32MB、先写 `.part-` 再原子替换、sha1、撤销快照、默认不覆盖）；schema 增加该工具，计入写类工具（走写入审批 / 时间线），但不要求先读。
+- 验证结果：新增 `parity:journal` **1/1**（intent/outcome/pending/pending_text/读类过滤）、`parity:net` **1/1**（白名单解析 / 子域名 / 错误路径与 Python 一致）；`bun test` 62 pass、`tsc` 0 error、integration 16 个全绿。
+- 踩坑：
+  1. Python `urlparse` 对非法 URL 很宽松（主机名解析为空），JS `new URL` 直接抛错；`check_url` 必须按「空主机」继续走白名单判断，否则两边的错误文案不同。
+  2. `args_hash` 必须按 `json.dumps(sort_keys=True)` 的键排序 + `", "` / `": "` 分隔符算，否则 intent 配对会失效。
+  3. 本地/内网地址按设计拒绝，所以 download_file 的成功路径无法用本地桩服务器做 parity；只覆盖错误路径，成功路径留待接入公开测试站点后再补。
+- 相关代码/指令：`ts/apps/server/src/domain/toolJournal.ts`、`ts/apps/server/src/domain/agent/{netPolicy,net,toolsWeb}.ts`、`ts/tests/parity/{journal,net}.ts`。
+- 尚未迁移：fetch_url（依赖 search 抓取链路 / page_cache / 云端抓取）、doc_create、web_search / explore、shell 持久终端。
+
+## [2026-11-28] TS 迁移：IDE 沙箱文件接口（tree / 读写 / 冲突 / 目录操作）
+- 问题/决策：前端 IDE 需要一套沙箱文件 API（目录树、带编码的文本读写、mtime 冲突检测、图片预览、新建 / 改名 / 删除 / 搜索），行为必须与 Python 一字不差，尤其是「保存时文件已被别处改过不覆盖」和 GBK 文件按原编码写回。
+- 解决方案/原因：
+  - 新增 `domain/agent/fsApi.ts`：`tree`（12 秒缓存、跳过 BLOCKED_SEGMENTS 与 data/、不跟符号链接、2000 节点 / 6 层上限）、`readText`（沿用 `io.readTextFile` 的 UTF-8/GB18030 探测、二进制拒绝、2MB 截断）、`readBytes`（12MB 图片上限）、`writeText`（保持原编码、`base_mtime` 冲突检测、父目录自动创建）、`ensureEntry` / `renameEntry` / `deleteEntry`。
+  - 新增 `api/sandbox.ts`：`/api/sandbox/{check,tree,file,raw,save,new,rename,delete,search}`；`_sb_guard` 等价实现（按 session_id 找会话，取 sandbox），SandboxError 统一 400，会话不存在 404；`raw` 直接回图片字节。
+  - 引入 `iconv-lite`（新增依赖）用于 GB18030 写回；UTF-8 走原生 Buffer，utf-8-sig 手写 BOM。
+  - 目录树缓存策略与 Python 对齐：fsApi 自身**不主动失效**（Python 的 API 层也不失效），聊天写工具成功后由主循环调用 `invalidateTree(sandbox)`。
+- 验证结果：新增 `parity:fs-api` **1/1**（tree / 编码 / 二进制 / 冲突 / 新建改名删除 / 错误文案）、`test:sandbox-api` **1/1**（9 个接口 + 404 + 图片字节）；全量 parity **23 个脚本全绿**、integration **17 个全绿**、`bun test` 62 pass、`tsc` 0 error。
+- 踩坑：
+  1. Python 的 `tree` 有 12 秒缓存，而 API 层的写 / 删 / 改名**不**失效缓存；TS 一开始在 fsApi 里主动失效，导致 parity 最后一步目录树不一致 —— 必须把失效移到「Agent 写工具成功后」，别放进 IDE 文件函数。
+  2. Node/Bun 的 Buffer 不支持 gb18030 编码，写回旧中文文件必须用 iconv-lite；UTF-8 BOM 要手写。
+  3. `resolvePath` 不做存在性检查（与 Python `resolve_path` 一致），「文件不存在」要在读函数里单独判断。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/fsApi.ts`、`ts/apps/server/src/api/sandbox.ts`、`ts/tests/parity/fs-api.ts`、`ts/tests/integration/sandbox-api.ts`。
+- 尚未迁移：`/api/sandbox/pick`（系统对话框）。
+
+## [2026-11-28] TS 迁移：沙箱剩余接口（diff / revert_hunks / move / copy / reveal / vscode / checkpoint / session_agent）+ 撤销栈持久化
+- 问题/决策：IDE 的「查看变更 / 按段撤销 / 回到某步」依赖撤销栈里「写前内容」与步骤时间线，而原 TS 撤销栈只在内存、没有步骤 / 旧内容 / 持久化；另外文件树拖拽、右键菜单、会话 Agent 开关这批接口还没迁。要求与 Python 的 `app/agent/undo.py` + `app/api/sandbox.py` 行为一致。
+- 解决方案/原因：
+  - `domain/agent/undoStore.ts` 重写：`UndoOp.restore` 增加写后快照（`after` / `after_existed`，1MB 上限）；`MAX_UNDO=60`、单会话 >8MB 放弃落盘；落盘 `DATA_DIR/undo/<sha1(sid).slice(0,16)>.json`（version=1，单文件 >1MB 不落盘）；导出 `ensureUndoLoaded / registerUndo / undoOldContent / undoToken / listSteps / undoKnown / resetUndo`，`registerUndo` 做 `captureAfter` → 淘汰 → 落盘，`undoToken` 逆序还原 + `atTarget` 跳过 + 目录树失效 + 落盘。
+  - `domain/agent/fsApi.ts` 追加：`moveEntry`（目标同名 409、目录移入自身子目录拒绝、同路径 `unchanged`）、`copyEntry`（`a.txt` → `a copy.txt / a copy 2.txt`、拒绝复制沙箱根、目录递归复制）、`revealEntry`（win32 `explorer /select,`）、`findVscodeCli` / `openInVscode`（PATH 优先，失败退 `cmd /c`）、`splitKeep` + `revertHunks`（按 `buildDiff` 的 hunk 校验当前内容后逆序 splice，保留原换行符）。
+  - `api/sandbox.ts` 追加：`/api/sandbox/{diff,revert_hunks,move,copy,reveal,open_vscode}`、`/api/agent/checkpoint`、`/api/session/agent`。`diff` 缺快照回 404、读文件失败 500，`stat` 只回 adds/dels；`revert_hunks` 校验 sha（409）与越界下标，写回前 `snap` + `registerUndo`；`move/copy` 成功后失效目录树（Python 这两个接口确实会失效）；`session_agent` 先校验沙箱存在再 `mutateSession`（避免 throw 被当成 500）。
+- 验证结果：新增 `parity:undo` **1/1**（register / old / steps / 两次 undo / 已撤销再 undo / 未知 token / 新建文件撤销）；`test:write-flow` 扩到 27 项（diff 新旧内容 / stat / 未知 token 404 / sha 不符 409 / 空选择 400 / revert 还原 / checkpoint 回退与 bad.py 撤销）；`test:sandbox-api` 扩到 27 项（move 移动与目录树刷新 / 同名 409 / 同路径 unchanged / 目录进自身子目录 / copy 自动改名 / 复制根拒绝 / session_agent 开关与两种错误）；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 25 个脚本全绿**、**integration 17 个全绿**。
+- 踩坑：
+  1. `from app.agent import undo` 拿到的是**函数**而不是子模块（`app/agent/__init__.py` 导出了同名函数 `undo`，把包属性遮住了），parity 执行器必须用 `importlib.import_module("app.agent.undo")`。
+  2. parity 执行器写文件要 `newline=""`：Python 文本模式默认把 `\n` 转成 `\r\n`，与生产代码（`io_utils.write_text` 用 `newline=""`）不一致，会让「写前内容」多出 `\r`。
+  3. `tests/parity/state-writes.ts` 的 `store` 键原先带 `.json` 后缀：`s_a.json / s_b.json / s_c.json / s_<随机>.json` 全被 `normIds` 归一成 `s_new`，同一对象里后写覆盖前写，导致 `session-handoff` 随机 25/26（方向还会翻转）。键去掉 `.json` 后 3 次连跑均 **26/26**。
+  4. `checkpoint` 的步骤数要按「未被撤销」的剩余步骤算：write-flow 里除 edit / write b 外还有一次 `bad.py` 写入，期望值是 done=2/total=2，不是 1/1。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{undoStore,fsApi}.ts`、`ts/apps/server/src/api/sandbox.ts`、`ts/tools/dump_undo_case.{py,ts}`、`ts/tests/parity/{undo,state-writes}.ts`、`ts/tests/integration/{write-flow,sandbox-api}.ts`；`bun run tests/parity/undo.ts`。
+- 尚未迁移：`/api/sandbox/pick`（系统对话框）。
+
+## [2026-11-28] TS 迁移：撤销时间线（steps / preview / redo / accept / turn_undo）+ interactions + 规则预设 + VS Code 导入
+- 问题/决策：前端时间线要列出本会话每次写操作、回滚前要预览会动哪些文件、撤销后要能重做、「回滚本轮」需要按轮记录 token；断线 / 刷新后还要能重建审批卡与提问卡。这些状态在 TS 侧原本只有内存撤销栈，没有轮次、预览与交互快照。
+- 解决方案/原因：
+  - `undoStore.ts`：新增 `TURNS`（`turnBegin` / `turnNote`，最多 5 个会话）与 `turnTokens`；`registerUndo` 自动记入本轮，`trimUndo` 对本轮 token 免淘汰；新增 `undoTokens`、`redoToken`（按写后快照还原，`touched` 才清 undone）、`acceptToken(s)`（丢弃快照并从本轮移除）、`turnUndo`（逆序撤销，返回 [ok, fail]）。
+  - `previewUndo`：`previewRestore` 对比「目标状态 vs 当前磁盘」（内容相同 → skipped；被手改 / 被删 → conflict；大文件 8MB 读不了只标提示），`previewStat` 用 `diffview.build(statOnly)` 算增删行，`previewDisplay` 沙箱内给相对路径；非 restore 的 move / mkdir / rmdir 走 `previewPaths` 净效果推导。
+  - `api/agent.ts`：`/api/agent/undo` 补 `ensureUndoLoaded`（重启后能用磁盘快照）；新增 `/api/agent/{undo/preview,steps,redo,accept,turn_undo}` 与 `/api/interactions`（审批 + 提问合并后按 `at` 升序）。
+  - 审批 / 提问快照：`approvals.briefArgs` + `pendingApprovals`（过滤已解决，参数只留卡片字段）、`asks.pendingAsks`（过滤已回答 / 已超时）。
+  - 规则：`rules.ts` 导出 `loadRules / loadGlobalRules / globalRulesPath`；新增 `domain/agentPresets.ts`（标准开发 / 谨慎 / 只读审查，覆盖前备份 `.bak`）与 `/api/agent/rules`、`/api/agent/rules_preset`。
+  - VS Code：新增 `domain/vscode.ts`（JSONC 去注释 / 尾逗号、扁平点号键优先、扩展清单去版本后缀）与 `/api/vscode/import`。
+  - `chat.ts` 每轮开始调用 `turnBegin(sid)`，写工具的 token 自动归属本轮。
+- 验证结果：`parity:undo` 扩到 preview / redo / accept / turn_undo（仍 **1/1**）；`test:write-flow` 扩到 **40 项**（steps、preview 单条 / 整轮 / 已还原跳过 / 400、redo、accept 后不可撤销、turn_undo、interactions 空表）；`test:sandbox-api` 扩到 **34 项**（rules 路径与预设、应用 / 未知预设 400 / 清空备份、VS Code 导入结构）；`ask-flow` 与 `exec-flow` 各加 1 项 interactions 快照断言；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 25 个脚本全绿**、**integration 17 个全绿**。
+- 踩坑：
+  1. Python 的 `accept / accept_tokens` 在 `plan.py` 而不是 `undo.py`，且 `app.agent` 包属性还会被同名函数遮蔽 —— parity 执行器必须用 `importlib.import_module("app.agent.plan")`。
+  2. undo parity 是逐字符比较 JSON：preview 对象的键顺序必须与 Python dict 插入顺序完全一致（path/kind/conflict/skipped/reason/token/adds/dels，action 最后追加）。
+  3. `turn_undo` 会清空本轮 token；`accept` 也必须把 token 从本轮列表移除，否则「回滚本轮」会把它算成失败。
+  4. 审批的「仍在等」= `ok === null`，提问的 = `answers === null` 且未过期；不能直接遍历全部内存表。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/{undoStore,approvals,asks}.ts`、`ts/apps/server/src/domain/{agentPresets,vscode}.ts`、`ts/apps/server/src/api/{agent,sandbox}.ts`、`ts/tests/{parity/undo,integration/write-flow,integration/sandbox-api,integration/ask-flow,integration/exec-flow}.ts`。
+- 尚未迁移：`/api/sandbox/pick`（原生目录对话框，前端改用 File System Access API）、`/api/ide/complete|review`、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX。
+
+## [2026-11-28] TS 迁移：审批前提问（/api/agent/explain）+ describe_call
+- 问题/决策：审批卡只能看到工具名与原始参数，用户想先问「这是要做什么」再决定放行；需要一个只读、不执行、不改审批状态的解释接口，且本地摘要必须与 Python 一致（审批卡与 explain 共用）。
+- 解决方案/原因：
+  - `approvals.ts` 新增 `describeCall(name, args)`（对齐 `approval.py`）：`run_command` 走 `cmdArgv` + `cmdKind` 给出只读 / 一般 / 高风险，`shell` 按动作给只读 / 一般，渲染 / 音频 / 看图 / 精读 / 符号 / 语法 / LSP / Git 各有专用文案，Computer 工具走 `computerText`，写类工具用 `WRITE_LABEL`，其余回退工具名；同时导出 `WRITE_TOOLS`（原 `RULE_WRITE_TOOLS`）。
+  - `api/agent.ts` 新增 `/api/agent/explain`：本地摘要 + 参数片段（`explainArgsText`，命令 / 写入 / 下载 / 文档 / 编辑各自裁剪）+ 最近 6 条对话（每条 200 字）+ 最近 4 组追问 + 用户问题；提示词、400「未配置模型」、502「解释失败 / 模型没有返回内容」与 Python 一致，成功回 `{ok, answer, summary}`。
+- 验证结果：`parity:rules` 扩到 **43/43**（新增 26 个 `describe_call` 用例：命令风险分级、cwd 清洗、shell 动作、渲染 / 音频 / 看图 / 精读 / 符号 / LSP / Git / Computer / 写类 / 未知工具）；`test:exec-flow` 的模型桩支持 `stream:false` 的普通 completion，并在首个待审批时调 explain 校验；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 25 个脚本全绿**、**integration 17 个全绿**。
+- 踩坑：
+  1. Python 里大量 `args.get(x) or default` 的语义，TS 必须用 `||` 而不是 `??`（`0` / `""` 会被替换成默认值）。
+  2. explain 的轻量模型调用带 `stream:false`；集成测试的桩必须按请求体分流返回普通 JSON，否则 SSE 响应会被 `JSON.parse` 成空对象而误判失败。
+  3. 参数片段兜底用 `pyDumps`（`, ` / `: ` 分隔），保持提示文本稳定。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/approvals.ts`、`ts/apps/server/src/api/agent.ts`、`ts/tools/dump_rules_cases.py`、`ts/tests/parity/rules.ts`、`ts/tests/integration/exec-flow.ts`。
+- 尚未迁移：`/api/sandbox/pick`（原生目录对话框）、`/api/ide/review`、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX。
+
+## [2026-11-28] TS 迁移：IDE 内联补全（/api/ide/complete）
+- 问题/决策：编辑器要按 Tab 接受的行内补全，要求短超时、不重试、不走缓存、可多候选切换，并且有按会话的间隔 / 冷却限流；补全只返回建议文本，永远不写文件。
+- 解决方案/原因：
+  - 新增 `domain/ideComplete.ts`（对齐 `app/ide_complete.py`）：`buildMessages`（前文 6000 / 后文 2000、FIM system + user）、`cleanCompletion`（去 ``` 围栏、裁掉与后文重合 ≥8 字的前缀、行数 / 字符上限）、`parseCandidates`（按 `---CANDIDATE---` 拆分、去空去重、限量）、`allow` / `noteResult`（同会话 0.8 秒间隔，连续 5 次失败冷却 60 秒）、`completeCandidates`（`ide_ai_complete=false` / 无 light_model / 无密钥的错误文案，max_lines 1–40、max_tokens 32–512、5 秒超时、tries=1、use_cache=false、温度 0）。
+  - `api/sandbox.ts` 新增 `/api/ide/complete`：缺上下文 400、限流 429、候选数解析与 Python `int()` 语义一致；成功回 `{ok, text, texts, error}`，异常回 200 + 160 字错误。
+- 验证结果：新增 `parity:ide-complete` **35/35**（提示构造 / 清洗 / 候选拆分 / 间隔与冷却）；新增 `test:ide-complete` **1/1**（纯函数 + 桩模型 + 配置缺失）；`test:sandbox-api` 加 3 项（缺上下文 400 / 未配置轻量模型 / 限流 429）；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 26 个脚本全绿**、**integration 18 个全绿**。
+- 踩坑：
+  1. `clean_completion` 的「与后文重叠」只在重合长度 ≥ 8 时裁剪，短重复（如 `)`）必须保留；一开始测试期望写错，被 parity 纠正。
+  2. Python `int(x)` 遇到非整数串会抛错再回退默认值，TS 不能直接用 `parseInt`（`"3.7"` 会变 3），要显式只接受整数字符串。
+  3. 限流状态是进程内按会话保存；集成测试连续请求会命中 429，必须按 0.8 秒间隔或先重置。
+- 相关代码/指令：`ts/apps/server/src/domain/ideComplete.ts`、`ts/apps/server/src/api/sandbox.ts`、`ts/tools/dump_ide_complete_case.py`、`ts/tests/parity/ide-complete.ts`、`ts/tests/integration/ide-complete.ts`；`bun run tests/parity/ide-complete.ts`。
+- 尚未迁移：`/api/sandbox/pick`（原生目录对话框）、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX、Git 写操作（stage / commit / reset…）。
+
+## [2026-11-28] TS 迁移：AI 改动审阅（/api/ide/review）+ git diff_text
+- 问题/决策：审阅要支持两类来源 —— 「AI 变更」队列（按 undo 快照算 diff）和 Git（未提交 / 单提交 / 分支差异）；模型输出必须宽松解析（围栏 / 夹带说明 / 非 JSON 都不能让功能失败）。
+- 解决方案/原因：
+  - `git.ts` 新增 `diffText`（work / commit / branch 三种 scope、未跟踪文件手工生成新文件补丁、`capText` 1000–400000 截断、从 `^diff --git a/` 提取并排序文件）与 `patchFile`（工作区 / 暂存区 unified diff，空结果时补新文件补丁）；新增 `cleanBranch` / `refName` 防命令行注入。
+  - 新增 `domain/ideReview.ts`：`hunksText`（只保留 del / ins 行）、`aiDiff`（按 items 收集，越界或快照过期计 skipped，无增删跳过）、`stripFence` / `jsonObject` / `cleanFlow` / `parseReview`（宽松 JSON，risks 兼容字符串，最多 8 条）、`review`（主模型 1600 tokens、120 秒、tries=1、不缓存、温度 0.2、`useLight=false`）。
+  - `api/sandbox.ts` 新增 `/api/ide/review`：scope=ai 走 `aiDiff`，scope=git 走 `diffText`；无改动 400，成功拼 `label / files / skipped / truncated`。
+- 验证结果：新增 `parity:ide-review` **15/15**（parse / hunks，以及同一临时仓库上的 work / branch / commit diff 文本与错误文案）；新增 `test:ide-review` **1/1**（aiDiff 统计与过期快照、宽松解析、模型调用、无密钥、三种 git scope）；`test:sandbox-api` 加 2 项（无改动 400 / 非仓库 400）；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 27 个脚本全绿**、**integration 19 个全绿**。
+- 踩坑：
+  1. 审阅调用必须 `useLight=false`（要质量）、不缓存、只试 1 次，与内联补全（轻量 + 不重试）正好相反。
+  2. 未跟踪文件 `git diff` 不输出，必须手工拼「new file」补丁；`files` 列表要从最终 diff 文本再提取，不能依赖 status。
+  3. parity 让两个后端读**同一个**临时仓库：work 的 diff 含 `index` 行，但内容与路径一致，输出天然相同；commit 用短哈希做 label。
+  4. `capText` 的下限是 1000、上限 400000，超出时追加「…（diff 已截断）」。
+- 相关代码/指令：`ts/apps/server/src/domain/{git,ideReview}.ts`、`ts/apps/server/src/api/sandbox.ts`、`ts/tools/dump_ide_review_case.py`、`ts/tests/parity/ide-review.ts`、`ts/tests/integration/ide-review.ts`；`bun run tests/parity/ide-review.ts`。
+- 尚未迁移：`/api/sandbox/pick`（原生目录对话框）、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX。
+
+## [2026-11-29] TS 迁移：计划审批（/api/plan/review + 计划闸门）
+- 问题/决策：Agent 给出第一份计划后如果没人确认就直接动手，用户可能不认同方向；需要一个「计划第一次出现时暂停，等批准 / 提意见 / 逐条改步骤」的闸门，且断线后能重建审批卡。
+- 解决方案/原因：
+  - `plan.ts` 新增计划审批状态：`PLAN_REVIEW_TIMEOUT=1800`、`newPlanReview`（登记 rid + 侧栏「待批准」标记）、`resolvePlanReview`（只接受第一次回答，action 限 approve/comment/edit）、`waitPlanReview`（200ms 轮询，超时 / 停止 / 回答后清理并清掉侧栏标记）、`pendingPlanReviews`。
+  - `chat.ts` 新增 `planReviewGate`：计划有步骤、本轮还没写过东西、开关未关、同一版本没问过时暂停；批准 / 编辑时用 `applyPlanEdits` 保留未编辑步骤的依赖与验收项，锁定 `done_when_locked`，回灌「开始执行」；comment 回灌「先调整计划」。两个触发点：模型无工具调用停下时、以及执行写 / 命令 / Git 提交类工具之前。
+  - `api/sandbox.ts` 新增 `/api/plan/review`；`/api/interactions` 合并计划审批快照。
+- 验证结果：新增 `test:plan-review` **1/1**（update_plan → 停下 → plan_review 事件 → interactions 快照 → 批准 → 回灌提示 → 写文件 → finish；含非法 action / 缺 rid / 重复审批三种错误）；既有聊天类测试统一加 `agent_plan_review: false` 避免被闸门挂起；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 27 个脚本全绿**、**integration 21 个全绿**。
+- 踩坑：
+  1. 计划审批默认开启（对齐 Python `agent_plan_review` 默认 true），所有「update_plan 后直接写」的既有集成测试都会被闸门挂起，必须在测试配置里显式关闭。
+  2. 闸门要放在「工具执行之前」和「无工具调用停下时」两处；只在其中一处会漏掉「同一批里既建计划又写文件」的绕过路径。
+  3. 计划超时不能把任务停死：超时按当前计划继续，并提示用户没提出修改。
+  4. 等待期间要用短轮询（200ms）并检查停止信号，否则用户点停止后线程会挂到超时。
+- 相关代码/指令：`ts/apps/server/src/domain/agent/plan.ts`、`ts/apps/server/src/api/{chat,sandbox,agent}.ts`、`ts/tests/integration/plan-review.ts`；`bun run tests/integration/plan-review.ts`。
+- 尚未迁移：`/api/sandbox/pick`、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX、Agent 侧 `git_commit` / `split_commit` 工具。
+
+## [2026-11-28] TS 迁移：Git 面板写操作（/api/git/*）+ commit_message
+- 问题/决策：IDE 的 Git 面板要覆盖 stage / unstage / commit / amend / 分支 / stash / tag / 丢弃 / 删除 / 清理 / reset / revert / 同步，以及「根据改动生成提交信息」；危险操作必须二次确认，且写操作只能落在会话沙箱里。
+- 解决方案/原因：
+  - `git.ts`：`run` 支持 stdin（commit 用 `-F -` 传消息）；新增 `stage` / `unstage`（restore --staged，旧版回落 reset）/ `commit` / `discard`（已跟踪 restore、未跟踪 clean）/ `rmFiles` / `cleanUntracked` / `resetRepo` / `revertCommit` / `amendCommit` / `branches` / `checkoutBranch` / `branchCreate|Delete|Rename` / `stash` / `syncRepo` / `tags` / `tagCreate|Delete` / `graphLog` / `commitPatch` / `lastCommitMessage` / `showCommit`，`cleanRev` 严格校验 rev。
+  - `ideReview.ts` 新增 `commitMessage`（主模型 240 tokens、60 秒、tries=1、不缓存、温度 0.2、`useLight=false`）。
+  - 新增 `api/git.ts`（全部 `/api/git/*` 路由）：`clean` 需 `confirm`、`reset --hard` 需 `confirm="hard"`、`pull` / 强制推送需二次确认；`guard` 额外校验沙箱目录存在，避免空沙箱时 git 落在服务进程 cwd 上。
+- 验证结果：新增 `test:git-write` **1/1**（stage / unstage / commit / log / show / amend / 分支增删改切 / tag / discard / rm / clean / stash / reset / revert / patch / commit_patch / 提交信息 / graph）；`test:sandbox-api` 加 5 项（非仓库 status / stage 400 / clean 400 / reset hard 400 / 非法 branch 动作 400）；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 27 个脚本全绿**、**integration 20 个全绿**。
+- 踩坑：
+  1. Windows 的 `core.autocrlf` 会让 `restore` / `stash pop` 写回 CRLF；测试比较文件内容前必须归一成 LF（Python 侧同样会看到 CRLF）。
+  2. `git stash push` 默认不含未跟踪文件，必须带 `-u`；`git rm` 之后要 `reset --mixed` 才能让文件回到未暂存状态。
+  3. commit 用 `-F -` 走 stdin，避免提交信息里的换行被 shell 处理；`run` 必须支持 stdin 且保持非交互。
+  4. 空沙箱若直接跑 git 会落到服务进程的 cwd；API 层先校验沙箱目录，宁可多一个 400 也不能碰错仓库。
+- 相关代码/指令：`ts/apps/server/src/domain/{git,ideReview}.ts`、`ts/apps/server/src/api/git.ts`、`ts/apps/server/src/index.ts`、`ts/tests/integration/{git-write,sandbox-api}.ts`；`bun run tests/integration/git-write.ts`。
+- 尚未迁移：Agent 侧 `git_commit` / `split_commit` 工具文案、`/api/sandbox/pick`、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX。
+
+## [2026-11-29] TS 迁移：会话记忆接口（/api/memory get / save / undo / estimate）
+- 问题/决策：前端记忆面板需要单独读写会话记忆（节点 / 边 / 图谱布局）、撤销聊天里的记忆写入，以及估算记忆注入量；这些是 `/api/memory` 之外的独立路由（Python 在 `kb.py` / `kb_stats.py` 里）。
+- 解决方案/原因：
+  - `/api/memory/get`：会话不存在 404；返回 `memory / kb_ids / ai_write`，读取前 `ensureSessionKbFields` 补齐字段。
+  - `/api/memory/save`：只接受 dict 的 memory；nodes / edges / families / graph 按类型替换，`layout_mode` 仅 stable / physics，`layout_version` 取整并限制 1–99；写 `updated_at` 后 `saveSessions` 整份落库。
+  - `/api/memory/undo`：调用 `memTool.undo(token, sid, index)`，返回 `ok + slimSessions + currentContext`。
+  - `/api/memory/estimate`：直接展开 `memory.estimate(sid)`。
+- 验证结果：`test:memory-api` 扩到 13 项（get / save / 非法布局被忽略 / 读回 / estimate / 未知 token undo）；`parity:state` 加 4 个用例扩到 **30/30**（放在会话写操作之前，避免两侧会话缓存各自变旧）；全量 `bun test` **62 pass**、`tsc` 0 error、**parity 27 个脚本全绿**、**integration 21 个全绿**。
+- 踩坑：
+  1. 两侧会话聚合都是「进程内只加载一次」：parity 里如果先把记忆写进同一会话，后面的会话用例会拿各自旧的 `updated_at`，产生假差异 —— 新用例必须排在会话写操作之前。
+  2. 因此 `state-writes` 的默认忽略项加上 `*.updated_at`（时间戳本身不可比，和 `saved_at` 同理）。
+  3. `memory/save` 会整份落库（与 Python 的 `save_sessions` 一致），不是只写单条。
+- 相关代码/指令：`ts/apps/server/src/api/memory.ts`、`ts/tests/integration/memory-api.ts`、`ts/tests/parity/state-writes.ts`。
+- 尚未迁移：Agent 侧 `git_commit` / `split_commit`（依赖 codesym 符号图）、`/api/sandbox/pick`、`/api/ide/*` 的 LSP / 终端 / 预览 / TeX。
+
+## [2026-11-29] TS 迁移：知识库写接口 + /api/session/bind
+- 问题/决策：知识库编辑器需要新建 / 删除 / 保存 / AI 写开关 / 导出 / 成本估算，以及把知识库绑定到会话；Python 侧分散在 `kb.py` + `kb_stats.py`，TS 统一进 `knowledge.ts` + `api/kb.ts`。
+- 解决方案/原因：
+  - `knowledge.ts` 新增 `kbStats`（items / total / inject_max_tokens / world_max_chars / memory_index_*）与 `kbMarkdown`（YAML frontmatter + 节点 + 关联 + 事实，对齐 `_kb_markdown`）。
+  - `api/kb.ts` 新增 `/api/kb/{create,delete,save,write,export,stats}`、`/api/session/bind`；导出支持 markdown / json / session 三种；系统库（用户画像等）不可删除。
+- 验证结果：新增 `test:kb-api` **1/1**（创建 / 保存 / 扁平静态检索 / AI 写开关 / 导出 md + json + 会话记忆 / 成本估算 / 绑定 / 绑定 404 / 删除 / 系统库不可删 / get 404）。
+- 踩坑：
+  1. `delete_kb` 对不存在的库也返回 True，想验证「系统库不可删除」必须真的创建同名库（如「用户画像」）再删。
+  2. 统计里的 `[2023-11-15]` 这类日期由时间戳格式化得到，断言要用固定 `created_at`，别用 `Date.now()`。
+
+## [2026-11-29] TS 迁移：批注 / 文献（/api/anno/*、/api/doc/*）
+- 问题/决策：阅读器与笔记共用一张 `annotations` 表，需要列表（按关键词 / 类型 / 标签过滤）/ 保存 / 删除 / 导出 / 摘录，以及文献元数据读写；表结构已在 `db.ts`，缺的是数据访问与路由。
+- 解决方案/原因：
+  - `anno.ts` 追加 `annoRow`（解析 anchor / tags / citation 并摊平 `page` / `line_start` 等常用锚点字段）、`listAnnotations`、`annoCounts`、`saveAnnotation`、`deleteAnnotation`、`getDocument`、`saveDocument`。
+  - `api/anno.ts` 新增 `/api/anno/{list,save,delete,export,excerpt}`、`/api/doc/{get,save}`；摘录写 `文献摘录/<标题>.md` 并保存一条 `kind=excerpt` 批注。
+- 验证结果：新增 `test:anno-api` **1/1**（文献保存 / 读回 / 批注增删 / q + tag + kind 过滤 / md + bibtex 导出 / 摘录落盘 / 空批注 400 / 会话不存在 404）。
+- 踩坑：
+  1. 引用行格式是 `A, B (2020). 论文. 某期刊`（作者后**没有**句点，年份后才有），一开始照直觉写错断言。
+  2. `bun:sqlite` 返回的行不带 Python `sqlite3.Row` 的宽容行为，JSON 字段必须先 `JSON.parse` 再做类型兜底（空串 / null 都会进兜底）。
+
+## [2026-11-29] TS 迁移：笔记批注 / 对话摘录 + 会话搜索导出撤回 / 附件回传
+- 问题/决策：笔记侧还有 `/api/notes/anno/*` 三个批注路由与 `/api/notes/{capture,captures}` 对话摘录；会话侧缺搜索、导出、撤回、附件回传。目标是一次补齐这 9 条，并用 parity 锁住行为。
+- 解决方案/原因：
+  - `notes.ts`：`listNoteAnnotations` / `saveNoteAnnotation` / `deleteNoteAnnotation`（doc_key = `notes:<相对路径>`，划词问答自动 `kind=qa` 并合成 comment）、`captureFromChat`（current / inbox / new 三种目标、sha1 去重、追加 Markdown 块含来源回链）、`listChatCaptures`。
+  - `sessions.ts`：`trimQmarks`、`mdName`、`sessionMarkdown`；`uploads.ts`：`uploadPath`（单层文件名 + realpath 防逃逸）与 `mimeByExt`。
+  - `api/sessions.ts` 新增 `/api/session/search`（进程内索引，标题 + 正文各最多 3 条命中）、`/api/session/export`、`/api/message/withdraw`（含压缩区作废与提问标记前移）、`/api/attach/get`（原始字节 + 正确 Content-Type）。
+- 验证结果：`test:notes-anno` **1/1**（批注增改 / qa / 过滤 / 删除 / 非法路径 / 摘录三种目标 / 去重 / 会话摘录列表 / 各类 400）、`test:session-export` **1/1**（导出正文逐行比对 + 文件名清洗 + 附件字节 / Content-Type / 穿越名 404）；`parity:state` 扩到 **39/39**（新增 4 个搜索用例、5 个撤回用例）；全量 `bun test` **62 pass**、`tsc` 0 error、**27 个 parity 脚本全绿**、**23 个 integration 脚本全绿**。
+- 踩坑：
+  1. `capture` 的 `target=new` 会先检查同名文件再走去重，所以「相同内容去重」只能对 inbox / current 验证；对 new 重复提交返回的是「同名笔记已存在」。
+  2. parity 的 fixture 重置只改磁盘，不重置两个后端的进程内会话聚合；前面 `session-qmark` 留下的 `at` 会被后续撤回用例带出来，比较时要忽略 `*.at`。
+  3. 撤回只有 `only_this` 才做「标记前移」，整段删除用 `drop_after`，两者语义不同，混用会把后面的标记错位。
+- 相关代码/指令：`ts/apps/server/src/domain/{notes,sessions,uploads}.ts`、`ts/apps/server/src/api/{notes,sessions}.ts`、`ts/tests/integration/{notes-anno,session-export}.ts`、`ts/tests/parity/state-writes.ts`。
+
+## [2026-11-29] TS 迁移：设置中心（/api/settings history / diff / rollback）
+- 问题/决策：`/api/config` 早已走 `savePatch` 并写历史快照，但设置页需要的 history / diff / rollback 没有接口；历史快照里的密钥已脱敏，回滚时不能把 `***` 写回配置。
+- 解决方案/原因：
+  - `settings.ts` 补 `readVersion` / `historyList` / `diffVersion` / `rollback`，导出 `SETTINGS_VERSION`、`HISTORY_LIMIT`；`mergeSecretTree` 递归用当前值覆盖历史里的 `***`（chat_presets 这类嵌套也要处理）。
+  - `api/settings.ts` 新增 `/api/settings`：current / validate / save / history / diff / rollback，错误按 `key：message` 拼接。
+  - 回滚本身也写一份历史，所以「回滚」也能再撤销。
+- 验证结果：新增 `test:settings-api` **1/1**（读取 / 非法校验 / 合法校验 / 非法保存 400 且不落盘 / 保存 / 无改动不写历史 / 历史列表脱敏 / diff / 版本不存在 404 / 回滚 / 回滚沿用当前密钥 / 回滚留历史 / 未知操作 400）；`parity:state` 加 6 个只读用例扩到 **45/45**。
+- 踩坑：
+  1. `loadConfig` 会把默认值补进返回对象，回滚目标因此包含全部默认键：断言「恢复后是默认值（如 `chat_context_limit=1000000`）」而不是「键不存在」。
+  2. `rollback` 的 `changed` 在 Python 里来自 set 并集，顺序不稳定；测试要按集合比较，别假设顺序。
+  3. 历史快照存的是 `before`（保存前）配置，不是保存后的；diff 的 `before/after` 语义要按这个方向断言。
+
+## [2026-11-29] TS 迁移：子代理定义（/api/agents）+ 存储维护（/api/storage/{compact,usage}）
+- 问题/决策：子代理设置页要 list / get / save / toggle / delete；内置 13 个代理的长提示词不该手抄进 TS。存储页要看目录占用与会话缓存体积，并提供「压缩附件正文」的 dry-run / 正式执行。
+- 解决方案/原因：
+  - 扩展 `ts/tools/gen-legacy-static.py` 导出 `agent_defs`（builtins / aliases / 只读与写入工具表 / 轮次上限），重新生成 `legacy-static.json`；对比确认只新增该键，其它常量零变化。
+  - 新增 `domain/agentDefs.ts`：frontmatter 解析复用 `skills.parse`；读取优先级项目 `.trae/agents` > `data/agents` > `~/.trae-cn/agents` > 内置；`save` / `setEnabled` 先校验工具权限再落盘，改名时删旧文件。
+  - 新增 `domain/sessionCompact.ts`（去重 `doc.text` / `doc_text`、截断超长正文、剔除二进制正文）与 `storageStats()`（30s TTL，只 stat）；`api/storage.ts` 提供 compact / usage。
+- 验证结果：`parity:state` 加 14 个用例扩到 **59/59**（13 个 agents + 1 个 storage usage/compact）；新增 `test:storage-api` **1/1**（占用统计 / 指标 / 压缩预演不落盘 / 正式压缩写备份 / 重复压缩为空）；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**27 个 integration 脚本全绿**。
+- 踩坑：
+  1. Python 读代理文件走文本模式（universal newlines），响应里的 `text` 是 LF；写盘却是 CRLF。TS 必须「读时归一成 LF、写时按平台转 CRLF」，否则 save / toggle 的响应与落盘文件都会差一个 `\r`。
+  2. 压缩预演用的是 `load_sessions(copy=True)` 的副本：预演不能污染进程内聚合，否则紧接着的 apply 会看到「没有可压缩内容」。TS 的 `loadSessions()` 默认 copy，保持一致。
+  3. `docs[0].text` 是正文的保留副本，压缩只去掉 `doc.text` 与 `doc_text`；统计里 `freed_chars` 是 6 不是 9。
+  4. `/api/storage/usage` 的 `storage_stats` 有 30s 缓存；parity 里它每次都读同一份 fixture，数值稳定，但别在其它用例里先改会话文件再断言缓存值。
+
+## [2026-11-29] TS 迁移：全量备份 / 恢复 + 场景 + 打开目录
+- 问题/决策：备份要能导出 / 预检 / 恢复，且 SQLite 必须是一致性快照；场景是会话级设置；「用本程序打开目录」要复用同目录最近会话。Python 的 zipfile 在 TS 侧没有等价内置，引入 `fflate@0.8.3`（纯 JS，Bun 可用）。
+- 解决方案/原因：
+  - `domain/backup.ts`：ZIP = `manifest.json` + `payload/`（只含用户数据，不含 config.json）；`VACUUM INTO ?` 生成 SQLite 快照（bun:sqlite 支持绑定参数）；预检校验 app / format / 条目数 / 解压体积 / 压缩比 / 每个文件的 size + sha256；预检任务 10 分钟 TTL；恢复前先整份安全备份到 `data/backups/pre-restore-*.zip`，再解包覆盖 + `replaceDatabase` + 清缓存。
+  - `domain/scenes.ts`、`domain/openSession.ts`、`api/scene.ts`：场景 get/set；`/api/open/path` 复用同目录最近会话，否则新建并 `agent_enabled=true`；`/api/app/info` 补齐版本 / 数据目录 / 运行时信息。
+  - `db.ts` 新增 `databaseFile()` / `replaceDatabase()`（关连接、清 WAL/SHM、拷贝后重新 init）。
+- 验证结果：新增 `test:backup-api` **1/1**（导出 ZIP / 同步预检 / 非法 ZIP 400 / 后台预检任务 / 任务不存在 404 / 缺确认 400 / 恢复 / 笔记与会话恢复 / 配置不参与备份 / 安全备份存在）、`test:scene-open` **1/1**（场景读写 / 非法值回落 / 复用最近会话 / 新建会话 / 文件取所在目录 / 目录不存在 400 / 应用信息）；`parity:state` 加 5 个场景用例扩到 **64/64**；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**29 个 integration 脚本全绿**。
+- 踩坑：
+  1. `norm_dir` 只接受**已存在**的目录；传一个不存在的文件路径会直接 400（先建文件才能测「文件取所在目录」）。
+  2. 备份是整包在内存里 `zipSync` 生成（Python 是边压边发）；超过 GB 级会有内存压力，后续需要换成 fflate 的流式 `Zip`。
+  3. `storage/compact` 的 `after` 是「压缩后内存对象序列化字节数」，会被前面用例写进进程内缓存的 `scene` 等字段影响，parity 里只比 `stats` / `before`。
+  4. `/api/app/info` 的 `python` 字段在 TS 侧返回 `bun <version>`（字段名保持兼容，前端只展示）。
+
+## [2026-11-29] TS 迁移：Skill 管理 / 会话分叉 / 学习观测 / 划词问答
+- 问题/决策：设置面板的 Skill 管理要 lint、参考文件读写、zip 导入导出；会话要能从某条消息分叉；侧栏「学习观测」要按学科聚合；划词问答要有独立线程与 SSE 通道（不能走主对话的串行链路）。
+- 解决方案/原因：
+  - `skills.ts` 补 `lintText` / `lintSkill`（frontmatter、description 触发词、正文分节）、`saveReference` / `deleteReference`、`uniqueId`、`exportSkillZip` / `importSkillZip` / `importSkillFolder`（fflate，只允许 SKILL.md + references/*.md|txt，解压上限 2MB）；新增 `api/skills.ts` 全部操作。
+  - `sessions.ts` 新增 `branchAt`（按 upto 复制消息、清掉越界摘要、标题自动去重），`api/sessions.ts` 新增 `/api/save/branch`。
+  - 新增 `domain/observe.ts`（observations 表：record / recent / summary / brief / prune，正确率用银行家舍入）与 GET `/api/observe`。
+  - 新增 `domain/aside.ts`（四种来源拼消息 + 预算裁剪）、`domain/asideStore.ts`（aside.json 线程，按 session:/doc: 分组）、`api/ask.ts`（threads + stream，SSE、并发限流、断开即停）。
+- 验证结果：新增 `test:skills-api`、`test:observe-api`、`test:ask-api` 各 **1/1**；`parity:state` 加 4 个分叉用例扩到 **68/68**；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**32 个 integration 脚本全绿**。
+- 踩坑：
+  1. 触发提示里的 id 用的是**全角括号** `（id: xxx）`，测试断言别写成半角。
+  2. Skill 新建必须走 `unique=true` 的自动换 id，否则默认名「新 Skill」会反复覆盖同一个目录。
+  3. 观测的时间窗口按「天」算，fixture 里写 `now - 200` 是 200 秒不是 200 天，老数据不会被排除。
+  4. 划词问答的线程上下文必须从服务端线程读回（selection / history / message_text），前端只追加当前问题，否则刷新后历史丢失。
+
+## [2026-11-29] TS 迁移：输入优化 / 插件市场 / 事件日志压缩 / 健康与打开目录
+- 问题/决策：设置页与工作台还需要「输入优化」（compose）、插件市场只读索引、事件日志压缩与孤儿目录清理、健康指标、打开数据目录 / 沙箱目录。这些都只依赖已迁移的存储层或普通 HTTP。
+- 解决方案/原因：
+  - `domain/expression.ts` + `api/compose.ts`：润色 / 精简 / 扩写 / 翻译 / 规格化 / 预检，prompt 与 Python 一致；表达复盘把「上次原话 + 这次纠正」当 few-shot；`check` 失败不打扰用户（ok:true、空提示）。
+  - `domain/market.ts` + `api/market.ts`：DSH 索引 6 小时缓存 + 服务端分页；官方索引留空读随包 `resources/plugins/market.json`，配置了 https 地址才拉远端，失败回退旧缓存并标 stale。
+  - `domain/eventPrune.ts` + `/api/storage/maintenance`：事件快照重放自检（用 `events.replayEvents`），通过才把历史压成一条 `session/baseline`；先移到 `data/event_prune_backup/<时间戳>/`；孤儿目录同盘移动。TS 会话聚合不带 `saved_at`，用物化缓存的 `saved_at` 兜底。
+  - `/api/health`、`/api/open/folder`、`/api/app/open-data-dir`、`/api/agent/rules/preset`：健康指标 + 仅允许打开当前会话用过的沙箱目录 + 全局权限预设应用 / 清空（覆盖前备份）。
+- 验证结果：新增 `test:misc-api` **1/1**（compose 校验 / 随包市场 / 维护预演与执行 / 基线写回 / 孤儿移走 / 备份存在 / health / open-folder 错误分支）；`parity:state` 加 3 个规则预设用例扩到 **71/71**；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**33 个 integration 脚本全绿**。
+- 踩坑：
+  1. `/api/compose` 的所有业务错误（empty / bad_action / no_key）都用 **200** 返回，只有「调用失败」也是 200；测试不能按 4xx 断言。
+  2. Python 的事件压缩基线时间取聚合的 `saved_at`；TS 聚合没有这个字段，必须从 `session_store/*.json` 的 `saved_at` 取最大值，否则会把老事件误判成「快照之后的增量」，压缩收益为 0。
+  3. 事件重放自检必须用与 `session_events` 完全一致的 apply 规则；TS 直接复用 `events.replayEvents`，不要在压缩模块里另写一套。
+  4. `/api/open/folder` 只允许会话实际用过的沙箱路径；测试只覆盖错误分支，避免真的弹出资源管理器。
+
+## [2026-11-29] TS 迁移：分享导出（/api/share/*）
+- 问题/决策：分享要产出「断网也能看」的自包含 HTML、`.gmshare` 包、整页长图，并能列表 / 删除 / 定位 / 导入；同时要把密钥、用户路径脱敏，且脱敏不能破坏 HTML 结构。
+- 解决方案/原因：
+  - `domain/share/render.ts`：KaTeX 样式内联（字体 woff2 → base64）、去脚本 / `javascript:` / `on*` 属性、h2/h3 ≥ 3 时生成折叠目录；BASE_CSS 与 Python 逐字对齐。
+  - `domain/share/redact.ts`：按 `<...>` 切分，只处理标签外文本；密钥 / `key=value` / Windows、POSIX 用户路径脱敏，内网地址只统计不替换。
+  - `domain/share/package.ts`：fflate 读写 zip；manifest + messages + preview + sha256 校验，限制包体 / 解压总量 / 条目数 / 允许的路径。
+  - `domain/share/image.ts`：本机 Edge/Chrome `--dump-dom` 量高度 + `--screenshot` 出 PNG（Pillow 的留白裁剪未移植）。
+  - `domain/share/index.ts` + `api/share.ts`：预览 / 导出 / 列表 / 删除 / 定位 / 导入 / 内联外链图；导出目录跟随「下载/Galgame Monster 分享」。
+- 验证结果：`parity:state` 新增 `share-preview`，与 Python 输出**逐字节一致**，扩到 **72/72**；新增 `test:share-api` **1/1**（预览目录+脱敏、HTML 导出与列表、`.gmshare` 导出导入、非法包、预览页、删除、格式/路径/图片错误分支）；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**34 个 integration 脚本全绿**。
+- 踩坑：
+  1. `preview` 的 report 是原始计数（含 `kv`），只有 `export` 才把 `secrets + kv` 合并——照 export 的写法会导致 parity 多/少一个字段。
+  2. 导出目录在模块加载时就算好；测试必须把 `USERPROFILE/HOME` 指到临时目录，否则会写进真实「下载」。
+  3. 系统「另存为」对话框没有迁移：`askSavePath` 返回 null，调用方自动回退默认导出目录。
+
+## [2026-11-29] TS 迁移：日程（/api/calendar/events）+ 重复规则 / ICS
+- 问题/决策：日程是工作台与任务截止提醒的地基，需要事件 CRUD、重复规则展开、冲突检测、单次改动（改 / 删某一次）与 ICS 导入导出。Python 用 `datetime` 本地时间，TS 必须保持同一套语义。
+- 解决方案/原因：
+  - `domain/calendar.ts`：`parseTime` 覆盖 epoch 与 6 种日期格式（含合法性回查，2 月 30 日不会被 JS 自动进位）；`parseNaturalTime` 支持「明天 / 周四 15:30 / 10月25日 / 下午 3 点」；RRULE 子集（DAILY / WEEKLY / MONTHLY、INTERVAL、BYDAY、BYMONTHDAY、UNTIL）按 Python 的步进与 500 条上限展开。
+  - 事件 CRUD 直接写 `events` / `event_exdates` / `event_fired` 表；冲突检测返回最多 5 条；`move_occurrence` 对重复日程先 EXDATE 再建独立事件；ICS 导出带 RRULE / EXDATE 与 75 字节 UTF-8 折行，导入按「标题 + 开始时间」去重。
+  - 提供 `bindTaskEvent` / `closeTaskEvent` / `deleteTaskEvent` / `purgeExpired`，供后续任务引擎复用。
+  - `api/calendar.ts` 实现 range / today / get / create / update / delete / move_occurrence / update_occurrence / ics_export / ics_import / cleanup。
+- 验证结果：新增 `test:calendar-api` **1/1**（CRUD / 冲突 / 每周展开 4 次 / 删除单次 / 移动单次 / ICS 导出含 EXDATE / 重复导入去重 / 清理过期 / 区间倒置与未知操作）；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**35 个 integration 脚本全绿**。
+- 踩坑：
+  1. `new Date(2030, 1, 30)` 会自动进位到 3 月 2 日；构造日期后必须回查 `getMonth()/getDate()`，否则 MONTHLY 规则会凭空多出一天。
+  2. Python `timedelta(days=n)` 是墙钟时间，直接用 `+n*86400` 跨夏令时会偏一小时；TS 用 `new Date(y,m,d+n,...)` 保持同一语义。
+  3. 移动单次时区间必须覆盖到下一次 occurrence 之后，否则会误以为系列被删掉了。
+  4. 未迁移：Windows 计划任务同步与到点提醒轮询（依赖 `notify` / `scheduler`），`due_reminders` 等在调度器移植时补。
+
+## [2026-11-29] TS 迁移：工作台模板 / 专注 / 周报 / 快速添加
+- 问题/决策：工作台里「模板 / 专注计时 / 周报统计 / 快速添加」不依赖任务状态机，可以先迁完；快速添加直接复用刚迁好的日程自然语言解析。
+- 解决方案/原因：
+  - `domain/workExtras.ts`：任务模板 CRUD（步骤支持字符串 / 对象，空标题过滤，最多 20 步）、专注记录（未给时长时按起止时间算，上限 24 小时，break 不计入专注）、近 N 天统计（完成/新建/专注按天、逾期、状态分布、高频标签、环比）。
+  - `api/work.ts`：`/api/work/quick_add`、`/api/work/{templates,focus,stats}`；快速添加 `明天 10 点 开会` → 1 小时日程 + 提前 10 分钟提醒。
+- 验证结果：新增 `test:work-api` **1/1**（模板增改删/缺名称/未知操作、专注自动算时长/休息/零时长 400/列表排序、7 天统计结构、快速添加与识别失败）；全量 `bun test` 62 pass、`tsc` 0 error、**27 个 parity 脚本全绿**、**36 个 integration 脚本全绿**。
+- 踩坑：
+  1. 模板步骤是 `json.dumps(ensure_ascii=False)` 存的，TS 用 `pyDumps` 保持同一种序列化，回读不会因为空格差异影响 upsert。
+  2. 专注时长为 0 且起止时间相同时必须报 400，不能默默写一条 0 分钟记录。
+  3. 快速添加复用 `calendar.parseNaturalTime`，时间短语识别规则只在一个地方维护。
+- 尚未迁移：`/api/attach/{reparse,text}`（依赖 docparse 抽正文）、`/api/trajectory/*`、`/api/reader/*`、`/api/mobile/*`、`/api/ide/*`（LSP / 终端 / 预览 / TeX）、`/api/hall/*`、Agent 侧 `git_commit` / `split_commit`（依赖 codesym）。
+
+## [2026-11-29] TS 迁移：任务引擎 + 能力注册表 + /api/work/{tasks,artifacts,caps,assist}
+- 问题/决策：任务引擎是工作台的执行核心，牵涉能力注册表、截止日程、产物登记与长期记忆。Python 用线程 + 信号量并发执行，TS 必须保持同一套状态机与安全约定（写操作先拦下、重启后 running → paused）。
+- 解决方案/原因：
+  - `domain/capabilities.ts`：能力注册表（id / description / schema / permission / chat / required），`invokeCapability` 统一把异常转成「❌ …」文本；插件目录（data/plugins 的 Python 文件）在 TS 版不加载。
+  - `domain/capBuiltin.ts`：日历 4 个、记忆 4 个、笔记 4 个、观测 2 个、skill.read、llm.generate、10 个文件工具（read_file / write_file / edit_file / move_file / delete_file / make_dir / search_files / list_dir / download_file / doc_create）。`search.web`、`doc.read`、`stock.*`、`doc_create` 按 Python 的 id / 描述 / 权限注册，调用返回「尚未迁移」，保证能力清单不缺项。
+  - `domain/taskEngine.ts`：tasks / task_steps / artifacts 全量状态机、`{{last}}` / `{{step.N.result}}` 参数插值、依赖存环检测、删除脱钩、重复任务续期（daily / weekly / monthly）、写操作 blocked → confirm、产物登记（临时目录归 working）、启动 recover。
+  - 并发：TS 用 Promise 信号量（上限 2）+ 控件对象（pause / cancel）替代线程；`spawn` 先等上一轮执行退出（最多 2 秒）再决定是否起新的，避免「确认执行后再也没人跑」。
+  - `api/work.ts`：`/api/work/tasks`（list / get / create / update / complete / batch / reorder / retry / 步骤增删改移 / start / pause / resume / cancel / reopen / delete / confirm_step / complete_step）、`/api/work/artifacts`（list / preview / delete / reveal）、`/api/work/caps`、`/api/work/assist`（plan_today / breakdown / review，模型不可用时本地兜底）。
+- 验证结果：新增 `test:work-tasks` **1/1**（能力清单、任务 CRUD / 搜索 / 标签、步骤增删改移、依赖缺失与成环、前置未完成拦截、手动步骤、自动执行写文件 + 产物登记 / 预览 / 删除、写操作确认、重复任务续期与幂等、重开、批量、重排、删除脱钩、模板建任务、AI 三类兜底）；全量 `bun test` 62 pass、`tsc` 0 error、**29 个 parity 脚本全绿**、**37 个 integration 脚本全绿**。
+- 踩坑：
+  1. `INSERT INTO tasks` 有 16 个占位符（sort_order / created_at / updated_at 都取 now），少传一个会在运行时被 SQLite 拒绝。
+  2. `update_task` 的 `due_at` 语义是「键存在才算改动」，`null` 等同未传；TS 路由只把请求体里出现的键传下去。
+  3. `delete_task` 后要把其它任务的 `depends_on` 里去掉它、子任务改独立；顺序必须是先脱钩再删主表。
+  4. 自动执行是异步的：接口返回时通常还是 running，测试与前端都要轮询 `get`，不能假设同步完成。
+- 尚未迁移：`workflow.emit("task.done")`（工作流模块未迁）、`search.web` / `doc.read` / 模拟股市、插件加载、任务截止提醒轮询（scheduler）。
+
+## [2026-11-29] TS 迁移：工作流 /api/work/workflows + 任务完成事件接线
+- 问题/决策：工作流是工作台最后一块（触发器 → 顺序动作 → 运行历史），并且要把「任务完成」事件接到工作流上。Python 的定时源挂在 scheduler 上，TS 没有 scheduler，需要给一个等价的定时器。
+- 解决方案/原因：
+  - `domain/workflow.ts`：workflows / workflow_runs 全量 CRUD、三种触发（manual / time / event）、动作顺序执行（notify / task.create / calendar.create / session.message / capability），`tts.speak` 与 `agent.run` 依赖未迁移模块，执行时明确报错并记为 failed。
+  - 定时触发：`nextTimeRun` 按本地墙钟 + 星期过滤算下一次；`tick()` 补 next_run、到点触发，由 `index.ts` 每 30 秒调用一次（等价 Python scheduler 的定时源）。
+  - 事件触发：`emit("task.done", payload)` 在任务进入 done / failed 时派发；`taskEngine.finishOrPause` 用**动态 import** 调 workflow，避免 `workflow.ts` 静态依赖 taskEngine 形成初始化环。
+  - `api/workflow.ts`：`/api/work/workflows` 的 list / get / create / update / delete / toggle / run / runs，错误文案与 Python 一致。
+- 验证结果：新增 `test:workflow-api` **1/1**（初始清单与事件名、名称/动作/触发方式/时间格式四类 400、手动运行与 notify 动作、能力动作、建任务动作、定时 next_run 与停用清零、更新与空动作 400、任务完成事件触发工作流、运行历史上限、删除连带清记录、未知操作）；全量 `bun test` 62 pass、`tsc` 0 error、**29 个 parity 脚本全绿**、**38 个 integration 脚本全绿**。
+- 踩坑：
+  1. 事件触发是异步的，接口先返回 run 记录（running），测试要轮询 `runs` 等 finished_at。
+  2. 手动 `complete` 任务不会触发 task.done（Python 只在 `_finish_or_pause` 里 emit）；要验证事件触发得用「开始 → 勾选步骤」这条路径。
+  3. `session.message` 用 `mutateSession` 判断会话是否存在；不能先用空索引 `findSession` 判断（必然找不到）。
+- 尚未迁移：`tts.speak`、`agent.run`（AI 巡检）、`calendar.due` 事件的产生方（日程提醒轮询）。
+
+## [2026-11-29] TS 迁移：轨迹（trajectory）+ 聊天侧事件写入
+- 问题/决策：轨迹面板依赖「事件账本 + 只读投影」。TS 版聊天此前完全不写轨迹（chat.ts 里有 `TODO(migration): 轨迹 traj_turn 尚未移植`），只迁查询接口没有意义，必须把写入一起接上。事件 `seq` 是纳秒级整数（约 1.7e18），超出 JS 安全整数；不处理会导致 refs 对不上、详情取不到。
+- 解决方案/原因：
+  - `domain/trajectory.ts`：写入（turn/step、request/header、user/context、assistant、tool、subagent、todo、review、compact）、读取（新旧滚动文件、末尾半行留给下次）、投影（turn → group → cell）、`turn_index` / `search` / `cell_detail` / `tool_detail` / `revision` / `export` / `export_html`、会话消息回退投影、`drop` 清文件与缓存。
+  - `seq` 用 BigInt 生成并**手写 JSON 行**（`{"v":1,"seq":<19位>...}`），读取时用锚定正则先把 seq 提取成字符串再做 JSON.parse，避免精度丢失；内部排序用 BigInt，refs 保持字符串，与 Python 的 `str(int(seq))` 完全一致。
+  - 缓存策略：事件按 `(size,mtimeNs)` 判重；变化时整份重建（Python 是增量投影器）。输出一致，代价是大文件变更时多一次全量投影。
+  - 聊天接线（`api/chat.ts`）：新消息/编辑 → `new_turn` + user 事件（并给消息写 `traj_turn` 锚点），继续 → `ensure_turn`；每轮 `step_start` + `request/header`（system 分段 / tools hash）；每次模型回复写 assistant（含 usage / first_ms 换算的 timing）；计划更新写 `todo`；普通工具执行写 `tool`（带 trace_id / ms / write / 完整结果副本）；收尾补 `step_end` + `turn_end`（aborted / error / max-rounds / completed）。
+  - `api/trajectory.ts` 七个接口；删除会话时动态 import `trajectory.drop` 清缓存（避免 sessions ↔ trajectory 静态循环）。
+- 验证结果：新增 `parity:trajectory` **2/2**（writer：归一化后事件逐字段一致；read：同一份事件上的投影 / 轮次 / 搜索 / 系统与工具详情逐字段一致）、`test:trajectory-api` **1/1**（投影、限制轮次、聚焦、导航、搜索与失败过滤、系统/分段/工具详情、工具结果 404、版本号、JSON/HTML 导出）；`test:trajectory-flow` **1/1**（桩模型一次真实聊天：事件类型齐全、turn/end=completed、请求头 initial、工具结果入账、消息 traj_turn 锚点、投影 source=events、搜索/详情/HTML 导出）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**40 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. `rev`（文件大小 + mtime）天然不同，parity 对比前要剔除；事件行 JSON 分隔符也可能不同，比较的是归一化后的结构。
+  2. 完整工具结果不再读 `tool_trace`（TS 未迁移），直接用事件里存的截断副本；`cell_detail` 的 `from: "trace"` 分支没有移植。
+  3. 系统提示的 unified diff 是自写 LCS 实现，常规分段与 Python 一致，极端分块不保证逐字节相同。
+  4. 未移植的上下文注入事件：hook / 文档 / 识图 / resume / runtime / clock / previous_end（聊天里这些注入仍生效，只是不单独进轨迹）；压缩摘要变化也没有写 `compact` 事件。
+  5. trace 定位：`traj_turn` 只写在新用户消息上；编辑 / 重新生成走新轮次，不回写锚点。
+
+## [2026-11-29] TS 迁移：IDE 工具链（替换 / 格式化 / ruff / gcc / TeX / 内联编辑 / 导出 PDF）
+- 问题/决策：IDE 域里最独立、且不依赖外部语言服务器的部分先落一批：全局替换、就地格式化、Python/C 检查与构建、LaTeX 四件套、内联改写、Markdown→PDF。外部工具（ruff / gcc / clang-format / latexmk / Edge）缺失时必须给出明确降级口径，不能报 500。
+- 解决方案/原因：
+  - `domain/toolchain.ts`：`status`（Bun.which 探测）、`ruffCheck`、`gccCheck`、`buildC`、`formatWithToolchain`；诊断统一成 Monaco 口径（0 基行列，error=8 / warning=4）。
+  - `domain/ideEdit.ts`：跨文件替换。默认 dry_run 只出版方案（每文件前 3 处前后对照）；写盘前 `snap` 快照、写后 `registerUndo`，失败按快照回滚；UTF-8 严格解码（TextDecoder fatal）+ NUL 跳过 + 2MB 上限；密钥文件按规则过滤；最多 200 文件 / 2000 处。替换串按字面量处理（`() => replacement`），与 Python 的 `lambda _m: replacement` 一致。
+  - `domain/latex.ts`：引擎探测（配置 `latex_engine` → latexmk → xelatex → pdflatex）、`-file-line-error` 与传统 `!`+`l.N` 两种错误解析、PDF 先备份后覆盖（失败还原并标 `restored`）、辅助文件清理、正则大纲（不编译）。
+  - `api/ide.ts`：`/api/ide/replace`、`/format`、`/py/lint`、`/c/check`、`/c/build`、`/tools/status`、`/tex/{status,build,clean,outline}`、`/inline_edit`、`/export_pdf`。
+  - `inline_edit` 走 `quickChat`（source=ide-inline，1500 tokens，不缓存，temperature 0.2），剥掉模型偶发的 ``` 围栏；`// ERROR:` 原样转成错误信息。`export_pdf` 复用 `share/image.ts` 的 `edgePath()`，headless Edge `--print-to-pdf`，90 秒超时。
+- 验证结果：新增 `test:ide-tools` **1/1**（工具状态；替换的缺查询/非法正则/dry run 预览/忽略大小写/正则/glob/子目录 glob/写盘/密钥跳过/非 UTF-8 跳过/撤销登记；格式化的不支持类型/有 ruff 或无 ruff/文件不存在/缺 path；ruff 与 gcc 检查的两种口径；C 构建的非 C 文件 400 与有/无编译器；TeX 引擎状态/大纲/子文件拒编/有/无引擎构建/清理辅助文件；内联编辑三类 400；PDF 空内容 400 与有/无浏览器导出；会话不存在 404）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**41 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. 没有 WRITE_LOCK / BUILD_LOCK：TS 单线程同步写盘，不会与聊天工具交错；但一次 15 秒的 latexmk 会阻塞事件循环，后续可考虑改成异步子进程。
+  2. 超时杀进程树：Windows 用 `taskkill /T /F`，其它平台只杀主进程；不如 psutil 完整。
+  3. `toolchain._run` 的 GBK stderr 兜底没有移植（Node 统一 UTF-8 解码，极少数中文版 gcc 日志会出现替换字符）。
+  4. 测试机器装了 TeX Live，构建走的是真实编译；无引擎 / 无 ruff / 无 gcc 的分支只做了结构断言，未在无工具环境实测。
+- 未迁移（IDE 剩余）：`/api/ide/lsp/*`（6）、`/api/ide/preview/*`（2）、`/api/ide/term/*`（7）。
+
+## [2026-11-29] TS 迁移：IDE 网页预览（静态 + dev 反向代理 + 预览桥）
+- 问题/决策：预览要解决「iframe 带不了 X-Auth-Token、相对路径 css/js 又必须能解析」，所以由后端把沙箱目录 / 本机 dev server 挂到 127.0.0.1 的随机端口，并在 HTML 里注入预览桥（元素选择 + 控制台采集）。dev server 只允许本机、端口 >= 1024，避免代理变成 SSRF 入口。
+- 解决方案/原因：
+  - `domain/preview.ts`：静态服务（Bun.serve，`resolvePath(forRead)` + `isSecretPath` 双重拦截，目录自动 index.html，HTML 注入桥，`Cache-Control: no-store`）；dev 代理（`parseLocalTarget` 校验 + 1 秒 TCP 探活 + token 前缀 + 上游用 `node:http(s)` 请求以完全控制 Host/Origin + `location` 与页面内绝对地址改写成代理地址 + 响应头过滤）。
+  - 预览桥脚本用 `String.raw` 原样保留 `\n` 转义，避免模板字符串把桥脚本里的换行转义吃掉。
+  - WebSocket（HMR）：用 Bun 的 WebSocket 客户端连上游，做消息级双向转发；上游未 open 前先排队。
+  - 复用 / 停止：同 root 静态、同 target dev 复用现有端口；`stop` 强制关服务并清状态。
+  - `api/ide.ts`：`/api/ide/preview/start`（url 走 dev、path 走静态，错误分别映射 400 / 500）与 `/api/ide/preview/stop`。
+- 验证结果：`test:ide-tools` **1/1** 扩展到预览（静态启动 / 复用、页面注入桥、桥脚本可访问、密钥文件 403、文件不存在 400、低端口 / 公网 / file 协议 / dev server 不可达四类错误、dev 代理启动 + HTML 注入 + 目标 origin 改写 + dev 桥脚本、停止）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**41 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. WebSocket 只做消息级转发，不复制逐字节握手与子协议；HMR 的常见用法够用，但没有用真实 Vite 做过长连接压测（测试里未覆盖 WS）。
+  2. 上游请求固定 `Accept-Encoding: identity`，不做 gzip 透传；注入 HTML 时不处理压缩响应。
+  3. 静态文件用 `Bun.file` 自动推断 MIME；Python 的 SimpleHTTPRequestHandler 对未知扩展名回 octet-stream，两者可能不同。
+- 未迁移（IDE 剩余）：`/api/ide/lsp/*`（6）、`/api/ide/term/*`（7）。
+
+## [2026-11-29] TS 迁移：IDE 语言服务（pyright LSP 客户端 + 6 个接口）
+- 问题/决策：`/api/ide/lsp/*` 要的是「真正的语义能力」（诊断 / 大纲 / 定义 / 引用 / 悬停 / 重命名），Python 版直接挂 pyright-langserver 走 JSON-RPC。TS 版必须复刻「一个沙箱一个会话、懒启动、最多两个、全量同步、失败隔离」这些约束，否则每次调用都会重新索引。
+- 解决方案/原因：
+  - `domain/lsp.ts`：`LspSession`（Bun.spawn + Content-Length 帧、id → Promise 映射、`workspace/configuration` 自动回 null、`publishDiagnostics` 按「规范化绝对路径」缓存、didOpen/didChange 全量同步、诊断等待含「空结果再等 0.5s」的处理）；会话表按 root 复用，最多 2 个，超出淘汰最久未用；`shutdown()` 清进程。
+  - 结构化能力：`diagnosticsItems`（过滤 reportMissingImports 等噪音、severity 8/4）、`symbolItems`（DocumentSymbol 树扁平化）、`gotoItems`（definition/references/implementation，Location / Location[] / LocationLink[] 三种形状统一）、`hoverText`、`renamePlan`（WorkspaceEdit → 每文件新内容，从后往前应用；只允许改沙箱内文件；首次只改到当前文件且别处出现过该名字时等 0.9 秒再要一次）。
+  - `api/ide.ts`：`/lsp/status`、`/diagnostics`、`/symbols`、`/goto`、`/hover`、`/rename`。重命名两段式：apply=false 只出方案（path + 改动行数）；apply=true 写盘前 snap、写后 registerUndo，失败按快照回滚。
+  - 路径口径：LSP 路由只做沙箱解析，文件是否存在交给 lsp 模块（与 Python 的「ok:false + 文件不存在」一致），不是 404。
+- 验证结果：新增 `test:lsp-stub` **1/1**（用 `ts/tools/fake-lsp.ts` 当服务端：诊断噪音/info 过滤与换行归一、文件不存在、符号树扁平化、定义/引用/实现（1 基坐标）、未知 kind、悬停、重命名方案与改动行数、缺 new_name、文件不存在、文件变化后再次诊断）；`test:ide-tools` 增加 6 个 LSP 接口的参数/降级分支（不触发真实 pyright）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**42 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. 真实 pyright 没有在测试里跑（npx 首次要下载模型/包，不适合放进回归）；协议层用假服务端验证，真实 pyright 的字段差异（如 `rule` vs `code`）按 Python 的兼容写法保留。
+  2. 只迁了 API 需要的子集：`workspace/symbol`、`call hierarchy`、给人看的 `diagnostics/definition/references` 文本版没有移植（Agent 工具以后要用再补）。
+  3. 客户端只回 `workspace/configuration`；其它服务端请求统一回 null（pyright 目前只用到这个）。
+  4. stderr 只保留最后 20 行；进程退出/读取失败都会标 dead，下一次调用自动重建会话。
+- 未迁移（IDE 剩余）：`/api/ide/term/*`（7），需要 PTY（原生依赖 node-pty）或降级为非交互管道，单独决策。
+
+## [2026-11-29] TS 迁移：IDE 内置终端（Bun.Terminal PTY + 7 个接口）
+- 问题/决策：Python 用 pywinpty（ConPTY）。TS 侧先确认运行时能力：本机 Bun 1.4.5 自带 `Bun.Terminal`（真 PTY），因此**不新增 node-pty 原生依赖**，直接用它；API 形状与 Python 保持一致（start / input / resize / interrupt / clear / kill / stream）。
+- 解决方案/原因：
+  - `domain/terminal.ts`：`new Bun.Terminal({cols,rows,data})` + `Bun.spawn(cmd,{cwd,env,terminal})`；20 万字符环形缓冲（`start` 记录被裁掉的绝对偏移）、`snapshot(since)` 返回 text/off/truncated/alive/cwd/tid；cwd 从 PowerShell 提示符正则里读；`write` 直接写字符串；`interrupt` 写 ETX（\x03）让 PTY 发 SIGINT；`resize(cols,rows)`；`clear` 只推偏移不杀进程。
+  - 管理：按 sid 记录主终端，复用 / force 重建 / fresh 新页签；最多 8 个；每 5 分钟回收「退出超 10 分钟」或「空闲 2 小时」的终端；进程退出时统一 kill。
+  - `api/ide.ts`：`/term/start`（会话 + 沙箱目录校验，列/行 clamp）、`/input`、`/resize`、`/interrupt`、`/clear`、`/kill`、`/term/stream`（SSE：先 init 补发 off 之后的存量，再持续推 out；15 秒无输出发 `: ping`；进程退出发 exit；客户端断开只退订，终端照跑）。
+- 验证结果：`test:ide-tools` 扩展终端用例（启动 / 复用同 tid / 输入 `echo GM_TERM_OK` 并通过 SSE 读到回显 / 改尺寸 / 中断 / 清屏 / fresh 新页签 / 关闭 / 关闭后输入 404 / 流 tid 不存在 404 / 会话不存在 400）—— 在真实 PowerShell PTY 上跑通。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**42 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. `Bun.Terminal` 的 `data` 回调给的是 Buffer（Uint8Array），要按 UTF-8 解码；`write` 接受字符串（已实测）。
+  2. 没有移植 OS 沙箱（AppContainer）分支与 `SHELL_AGENT` 的清洗 env：那属于 Agent 的 shell 工具，IDE 面板只需要普通交互 shell。
+  3. `cwd` 解析正则只认 PowerShell 提示符；换 sh / bash 时会退回启动目录。
+  4. 中断用 ETX 而不是 pywinpty 的 `sendintr()`；Windows PTY 下等价，但没有对前台子进程做额外校验。
+- IDE 域至此完成。剩余路由集中在：hall 38、reader 14、mobile 13、debug 6、codeindex 3、explore 3、plugins 1、mcp 1、context-menu 1、foo（测试用）。
+
+## [2026-11-29] TS 迁移：阅读器第一切片（unpdf + open/file/search）
+- 问题/决策：读者面板依赖 PDF 解析。Python 用 pdfium（pypdfium2）做版面重建；TS 侧先确认可用方案：引入纯 JS 的 `unpdf@2.2.3`（pdf.js 打包版），**不新增原生依赖**。代价是没有图表 / 双栏 / 页眉页脚清理，block 统一是 paragraph；Word / PPT 解析暂不迁移并明确报错。
+- 解决方案/原因：
+  - `domain/reader.ts`：`resolveDoc`（沙箱 forRead + 目录 / 存在性 / 扩展名 / 200MB 上限）；`parsePdf` 用 `extractTextItems` 取 text items，按 y 聚行、按字号 + 行距（≤1.9 倍字号）合并段落；`getPage().getViewport()` 记页面尺寸；无文字页记入 `scan_pages`。
+  - 缓存：`data/reader/<sha1(realpath) 16位>/ts-blocks-v1.json`，与 Python 的缓存文件互不覆盖；`force=true` 跳过缓存。
+  - 全文查找：归一化（去空白 / 零宽 / 软连字符 + 小写）后做子串匹配，命中再把归一化下标映射回原文，返回 `{items:[{page,block_id,quote,snippet}],total,truncated}`；与前端「machine learning 跨行也能命中」口径一致。
+  - `api/reader.ts`：`/open`（返回 meta + 空 translations / formula_ai=false / 批注 / document）、`/file`（原始字节，application/pdf + private 缓存）、`/search`。
+- 验证结果：新增 `test:reader-api` **1/1**（测试内生成最小合法 PDF：解析出 1 页 1 个段落、强制重解析、查找 / 跨行归一化 / 无命中 / 空查询、原始字节一致、非 PDF 400、docx 明确提示、文件不存在 400、路径越界 400、会话不存在 404、缓存文件写入）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**43 个 integration 脚本全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. `unpdf` 的 `extractTextItems` 给的是 text items（x/y/width/fontSize），需要自己做聚行与段落合并；没有 pdfium 的字符级 bbox，图表与公式无法从版面识别。
+  2. 剪贴 / 公式识别 / 翻译任务 / 术语表 / 批注写 / 导出 / SSE 任务流尚未迁移；`document` 目前只读 anno 表（`library.ensure_document` 未迁移）。
+  3. 新增依赖 `unpdf`（ts/package.json + lockfile）。
+- 未迁移（reader 剩余 12）：`/open` 之外的 crop、formula、translate、glossary、events、cancel、selection、export、export/file、anno/save、anno/delete。
+
+## [2026-11-29] TS 迁移：阅读器第二批（选区翻译 / 术语表 / 批注 / 取消）
+- 问题/决策：先把阅读器里不依赖「翻译任务引擎」的交互补齐；翻译与导出体量大，单独一轮做。术语表自动生成依赖术语抽取 + 章节结构，也留到翻译那一轮，先支持「读取 / 手动保存」。
+- 解决方案/原因：
+  - doc_id 改为与 Python 完全一致：`sha1(绝对路径|size|mtime秒)` 取 16 位，后续翻译 / 术语表缓存可以直接互读（块缓存在同一目录下用 `ts-blocks-v1.json` 避开 Python 的 blocks.json）。
+  - `loadGlossary` / `saveGlossary`：`data/reader/<doc_id>/glossary_<lang>_<model>.json`，model 取 `chat_model`（缺省 "chat"）；保存时去空、按 src 小写去重、最多 80 条。
+  - `/api/reader/selection`：`quickChat`（source=reader，max_tokens = 200–1200 按选区长度），无密钥时返回 500「模型调用失败：未配置聊天接口密钥」。
+  - `/api/reader/anno/save|delete`：按 Python 的 kind 推断（answer → qa，否则 highlight）、anchor 存 `{block_id,page,side}`，返回扁平化后的批注列表。
+  - `/api/reader/glossary`：load / save；regenerate 明确返回 500「术语表自动生成尚未迁移到 TS 版」。
+  - `/api/reader/cancel`：翻译任务未迁移，固定返回 `{ok:false}`（不 404，网关不必回落）。
+- 验证结果：`test:reader-api` 扩展到术语表（保存去重 / 读取 / regenerate 未迁移）、批注（保存 / 空内容 400 / 删除 / 文件不存在 400）、选区（空 400 / 无密钥 500）、取消（无 job）。全量 `bun test` 62 pass、`tsc` 0 error、**30 个 parity 脚本全绿**、**43 个 integration 脚本全绿**。
+- 未迁移（reader 剩余 6）：translate、events、export、export/file、crop、formula。下一轮做翻译任务（批次 / 术语 / 缓存 / 事件流）与导出；crop / formula 需要页面渲染，届时评估 `@napi-rs/canvas`。
+
+## [2026-11-29] TS 迁移：阅读器第三批（翻译任务 / 事件流 / 导出 / 裁图 / 公式）
+- 问题/决策：补齐阅读器最后 6 条路由。翻译任务引擎、导出、裁图都能在 TS 侧落地，但实现路径和 Python 不同：
+  - 翻译：`domain/reader_translate.ts`，缓存沿用 Python 口径 `data/reader/<doc_id>/t_<lang>_<model>_rd5.json`（PROMPT_VERSION="rd5"），内容仍是 `{block_id: 译文}`；job 事件带 `_seq`，SSE 支持 `since` 补发 + 5s tick。
+  - 导出：md 完整迁移；mono / dual 用 **pdfkit**（纯 JS）重新排版 A4，嵌入系统 CJK 字体并做**字体子集化**；layout-mono / layout-dual 依赖原页 rect，TS 阅读流没有坐标，明确返回 400 而不是导出错位文件。
+  - 裁图：`unpdf.renderPageAsImage`（pdf.js）+ `@napi-rs/canvas` 整页 3x 渲染后本地裁剪，缓存 `data/reader/<id>/crops/<sha1>.png`；公式识别走视觉模型（`image_url` data URL），结果缓存 `formulas/<sha1>.json`，缓存键与 Python 同为 `FORMULA_VERSION=3|page|rect` 的 sha1 前 20 位。
+- 解决方案/原因：
+  - 为什么不用 pdf-lib：它不做字体子集化，嵌入 16MB 的中文字体会让每份导出都变成十几 MB；pdfkit 子集后同一份内容约 26KB，且中文可复制 / 可搜索。
+  - `@types/pdfkit` 的模块导出是实例（`export = doc`），不能 `new PDFDocument()`；用最小本地接口 + 构造器断言，避免全量 `as any`。
+  - TS 解析器只产出 `kind=paragraph`；术语候选 / 摘要上下文 / 「上一段」邻接都按 `text|paragraph|list` 统一判断，否则术语表永远是空的（踩坑）。
+  - SSE / 并发 / 取消与 `app/chat/attach` 同一套写法；同一文档同时只跑一个翻译任务，`_ACTIVE` 复用未完成的 job。
+- 踩坑 / 与 Python 的差异：
+  1. `termCandidates` 的正则 `\s+` 会跨行合并候选词（"Transformer model\nTransformer model" 被当成一个三元词，频次 1 被过滤）。构造测试语料时要在行尾放标点，否则抽不到术语。
+  2. 没有迁移：图表 / 公式裁图插回、matplotlib 数学排版、版式还原导出、`retry_failed`（Python 侧该参数本身也未使用）。
+  3. 新增依赖 `pdfkit` + `@types/pdfkit` + `@napi-rs/canvas`（ts/package.json + lockfile）。
+- 相关代码/指令：
+  - 接口：`/api/reader/translate`、`/events`、`/cancel`、`/export`、`/export/file`、`/crop`、`/formula`；`/open` 现在带出译文缓存与 `formula_ai`；`/glossary?action=regenerate` 真正生成术语表。
+  - 测试：`bun run ts/tests/integration/reader-translate-api.ts`（进程内桩 LLM：术语抽取 / 批翻译 / 视觉公式；覆盖翻译 → 事件流 → 缓存复用 → 强制重译、术语表生成、md/PDF 导出与下载、版式导出报错、裁图、公式缓存）。
+- 阅读器路由至此全部迁完（14 条）。剩余未覆盖：hall 38、mobile 13、debug 6、codeindex 3、explore 3、plugins 1、mcp 1、context-menu 1、foo（测试用）。
+
+## [2026-11-29] TS 迁移：IDE 调试器（CDP/DAP）+ 代码库索引（关键词）
+- 问题/决策：debug 6 条 + codeindex 3 条路由一起迁。调试器必须真连协议（不能假装成功）：
+  - Node 用 `node --inspect-brk` + Bun 内置 WebSocket 走 CDP（`Runtime.enable` / `Debugger.enable` / `setBreakpointByUrl` / `paused` 事件 / `evaluateOnCallFrame`）；
+  - Python 用 `python -m debugpy --listen ... --wait-for-client` + `node:net` 走 DAP（Content-Length 帧），`debugpy` 未安装时返回安装提示，与 Python 版一致。
+  - 代码库索引：Python 依赖 fastembed（本地 ONNX，512 维）做语义召回，TS 侧没有 ONNX 运行时，因此只实现扫描 / 分块 / BM25 关键词检索，`model_ready` 恒为 false；设置页本来就提示「语义模型未下载，当前用关键词兜底」，行为一致。
+- 解决方案/原因：
+  - `domain/debugger.ts`：会话注册表按 sid；program 必须 `realPath` 后仍在沙箱内；Node 侧 freePort → 读 stderr 里的 `ws://` → 连 WS → 放行 `runIfWaitingForDebugger` → 按 stop_on_entry 决定是否 resume；Python 侧 connect 重试 12 秒；Windows 用 `taskkill /F /T` 结束进程树。
+  - `domain/codeindex.ts`：`.gitignore` + 依赖目录过滤、按顶层定义切段 + 80 行/10 行重叠切块、签名（版本+分块参数+文件 size/mtime）持久化 `data/codeindex/<sha1(root)16>.json`；搜索用 BM25，返回 `{items:[{path,start,end,symbol,score,keyword,snippet}],fallback:true}`。
+  - `api/debug.ts` / `api/codeindex.ts`：错误一律 400 `{ok:false,error}`；无调试会话时 action/evaluate/breakpoints 返回「没有进行中的调试会话」。
+- 验证结果：新增 `test:debug-codeindex-api` **1/1**（真实 Node 调试：断点命中 → 求值 `1+1`=2 → 改断点 → 单步 → 继续 → 停止；程序越界/不存在 400；Python 在无 debugpy 时返回安装提示；索引 status/reindex/search/无命中/缺 query/后台重建/落盘）。全量：`tsc` 0 error、`bun test` **62 pass**、**45 个 integration 全绿**、**29 个 parity 全绿**。
+- 踩坑 / 与 Python 的差异：
+  1. 后台重建索引是同步跑（Bun 单线程），大仓会短暂阻塞事件循环；Python 用的是线程。真要做重仓再换 Worker。
+  2. 语义召回未迁移，所以 `search` 的稠密分 / RRF 融合、`boost` 参数、向量缓存都不存在；检索结果里 `fallback:true` 明示关键词兜底。
+  3. Python 的 `status` 在索引已进内存时不返回 `done/total`（TS 同口径），前端轮询只看 `state`。
+- 剩余未覆盖：hall 38、mobile 13、explore 3、plugins 1、mcp 1、context-menu 1、foo（测试用）。
+
+## [2026-11-29] TS 迁移：插件管理 / MCP 测试连接 / 右键菜单 / 探索批次
+- 问题/决策：把剩下的「小路由」一次迁完（plugins 1、mcp/test 1、app/context-menu 1、explore 3）：
+  - `domain/plugins.ts`：目录包 / 单文件插件、安装（内置 / 路径 / zip / https / git）、卸载、启停、catalog、MCP 摘要与开关。zip 用已有的 `fflate` 解压，先校验条目数、总大小与越界路径，再落到临时目录复用目录安装逻辑。
+  - `domain/mcpTest.ts`：MCP「测试连接」——stdio 走逐行 JSON-RPC（Windows 的 .cmd/.bat 经 cmd.exe），HTTP 走 POST 并解析 json / text/event-stream；只做 initialize → initialized → tools/list。
+  - `domain/winContextMenu.ts`：新增 install / uninstall（`reg add` / `reg delete`），只写 HKCU；解释器优先 `GM_PYTHON` → 项目 `.venv\Scripts\pythonw.exe` → PATH。
+  - `domain/explore.ts`：后台探索批次只读层。TS 不启动新的探索批次，status/result 读 Python 落盘的 `data/subagents/<batch>.jsonl`（最后一行 last-wins），cancel 对内存任务生效（当前必然「找不到批次」）。
+- 踩坑 / 与 Python 的差异：
+  1. TS 服务端没有插件运行时，`status` 一律 `pending`（未加载，重启后生效）；Python 会显示 loaded/error。
+  2. MCP 的 `_mcp_reset`（断开连接）在 TS 侧没有运行时，配置改完只落盘。
+  3. 右键菜单安装的测试用临时键 `Software\GalgameMonsterTsTest\Classes`，测完连同父键一起删，不碰真实挂载点。
+- 验证结果：
+  - 新增 `test:plugins-api` **1/1**（列表 / 总开关 / 目录包安装与字段 / 详情 readme / 启停 / 非法 id / 重复安装 / 单文件 / zip / 越界 zip / 非 https / 未知来源 / 卸载 / MCP 摘要与开关 / stdio 与 HTTP 测试连接 / 启动失败 / 右键菜单临时键读写）。
+  - 新增 `test:explore-api` **1/1**（批次号不合法 / 不存在 / 磁盘快照 last-wins / format_results 文本 / cancel 无内存任务）。
+  - 全量：`tsc` 0 error、`bun test` 62 pass、**46 个 integration 全绿**、**29 个 parity 全绿**（plugins 轮）；补上 explore 用例后跑最终全量：**47 个 integration 全绿**。
+- 剩余未覆盖：hall 38、mobile 13。
+
+## [2026-11-29] TS 迁移：模拟股市只读层（第一片）
+- 问题/决策：hall 股票共 24 条路由，Python 侧 `stock.py` 137KB + `app/stockkit` 44KB，一次迁完不现实。按「只读先行」切片：
+  - 新增 `domain/stock/`：`rules.ts`（代码规范化 / 手数 / 涨跌停 / 费率）、`errors.ts`、`quotes.ts`（腾讯 + 东财 + Binance 日 K / 实时报价 / 联想搜索，TTL 缓存）、`db.ts`（bun:sqlite schema + 迁移 + 只读查询）、`index.ts`（状态 / 行情 / 成交 / 时间轴 / 回溯 / 对比 / 分析检索）。
+  - 已接管 11 条路由：search / list / state / bars / trades / timeline / state_at / compare / analyses / analysis_kinds / delete。
+  - 下单 / 撤单 / 推进日 / AI 决策 / 预测 / 绩效 / 报告 / 公司行为仍由 Python 处理（网关按路径回落）。
+- 解决方案/原因：
+  - TS 与 Python 共用 `data/stock.db`，只读接口直接按同一 schema 读；`init_db` 的旧库迁移（players 主键、games.market、orders 三个新列）也一并迁了。
+  - 分析检索的 FTS5 trigram 未迁移：统一走 LIKE + 冷热表 UNION ALL，返回值 `engine: "like"`，与 Python 在 FTS 不可用时的降级结果一致。
+  - `bun:sqlite` 是同步 API，查询与 Python 的 sqlite3 一一对应，不用额外抽象层。
+- 踩坑 / 与 Python 的差异：
+  1. `round` 用 `Math.round`（四舍五入），Python 是银行家舍入；只在 `.5` 边界的金额上可能差 1 分。
+  2. `_replay_positions` 的 T+1 / 成本价 / 已实现盈亏按 Python 口径重写；币市无 T+1、按 1e-6 取整。
+  3. 没有迁移 `_summary` 以外的快照写入，`list` 读的是 Python 落盘的 snapshots。
+- 验证结果：新增 `test:hall-stock-api` **1/1**（测试内用 bun:sqlite 预置 schema + 两局数据：列表 / 状态 / 参与者资产 / 观察池 / 基准与行情状态 / 日 K 与成交点 / 成交台账 / 时间轴 / 历史回溯与日期夹取 / 多时点对比 / 分析检索与类型 / 币市搜索 / 删除）。`tsc` 0 error、`bun test` 62 pass、**48 个 integration 全绿**；parity 本轮 26/29，3 条失败与本片无关：`parity`/state 撞上正在流式输出的 Python 实例（`streaming` py=1，磁盘 `done_at` / `_progress: null` 漂移），`parity:state` / `parity:chat` 因工作区里 `app/api/dojo.py` 被删除而 `app/httpd.py` 导入失败（隔离 Python 起不来）。
+- 下一片：下单撮合（`place_order` / `cancel_order` / `next_day`）、AI 决策、预测与风控 / 报告 / 公司行为。
+
+## [2026-11-29] TS 迁移：模拟股市写侧（撮合 / 推进 / AI）
+- 问题/决策：股票路由只剩写侧，按「引擎 + 路由」一起迁：
+  - `domain/stock/matching.ts`：`planFill` 纯函数（市价 / 限价、部分成交、涨跌停、停牌、挂单超时），与 Python 同口径。
+  - `domain/stock/trade.ts`：`createGame` / `addSymbol` / `placeOrder` / `cancelOrder` / `nextDayAsync`（`_execute_pending` + `_snapshot_all` + 预测结算）/ `aiDecide` / `changePatch`。
+  - `db.ts` 补写入侧：快照、持仓、未成交买单冻结资金、分析入库、预测结算；`trade.ts` 不直接拼业务 SQL。
+  - 新增 6 条路由：create / add_symbol / order / cancel / next / ai（delta=1 时回 patch，否则整份 state）。
+- 解决方案/原因：
+  - 开局与加标的都支持 `barsBySymbol / benchmarkBars / names` 注入口（与 Python 一致的测试口径），真实调用走腾讯 / 东财 / Binance。
+  - AI 决策：prompt 与 JSON 提取按 Python 重写；`quickChat(source="stock", maxTokens=700)`，没解析出 JSON 时追加一次纠正消息；同一 AI 并发用 `AI_BUSY` 去重；已决策 / 已下单走幂等返回。
+  - 撮合记账：T+1 在每日开盘先 `available_qty=qty`；部分成交保持 pending 并累计 `filled_qty`；每笔成交单独落 trades；买单成本含手续费，卖单按均价算已实现盈亏。
+- 踩坑 / 与 Python 的差异：
+  1. FTS 未迁移（分析检索仍 LIKE）；对局结束时也**不**把分析搬到冷表（`_archive_analyses_tx` 未迁），搜索侧对冷热两表本来就透明。
+  2. `bun:sqlite` 的 `Database.query(sql)` 只接受 SQL，参数必须传给 `.all()/.get()`；混用会绑定两次（本轮踩到）。
+  3. `create` 路由会真拉行情，集成测试用 domain 注入绕过网络；路由层只验证了 order / cancel / next / ai / add_symbol 的 HTTP 形状。
+- 验证结果：新增 `test:hall-stock-trade-api` **1/1**（开盘日/区间、加标的、整手 / 现金 / 不可交易校验、市价成交、T+1 不可卖、次日解锁卖出、撤单与重复撤单、AI 无密钥 / 非 AI、限价超时、对局结束、结束后拒绝推进）。全量：`tsc` 0 error、`bun test` 62 pass、**49 个 integration 全绿**、parity **28/29**（仅 `state` 失败：本机 Python 实例仍挂着一条流式会话 `s_4dd8ac1e79f0`，内存消息带 `done_at`、磁盘是 `_progress: null`，与本次改动无关）。
+- 股票路由 24 条中已接管 17 条（只读 11 + 写侧 6）。剩余 7 条：predict / analysis / audit / archive / risk / report / corporate；另有 hall 面试 14 条、mobile 13 条。
+
+## [2026-11-29] TS 迁移：模拟股市训练 / 报告 / 公司行为（收官）
+- 问题/决策：补齐股票最后 7 条路由：
+  - `domain/stock/analysis.ts`：盲预测（create/list/stats）、决策计分板、参考散户净值曲线、`analysis_bundle`、风险指标（回撤/年化波动/夏普/胜率/盈亏比/超额）、一致性审计、冷热归档、md/csv 报告导出。
+  - `domain/stock/corporate.ts`：分红 / 送转 / 停复牌的纯函数（`normalizeAction` / `applyToPosition`）；`trade.applyCorporateAction` 负责落库（改持仓、进现金、写流水）。
+  - `index.ts` 导出 `replayPositions` / `lastCloses` 供审计复用。
+- 解决方案/原因：
+  - 预测结算在上一片的 `nextDay` 里已经接好，这里只补「下注 / 查询 / 命中统计」；阈值按近 20 日波动 × √horizon × 0.6，下限 0.5%。
+  - 报告直接复用 `gameState` + `riskMetrics` + `tradesFor`，与 Python 的 `export_report` 同口径；文件名 `report_<id>_<日期>.<md|csv>`。
+  - 公司行为只支持人工触发（`ex_date` = 当前模拟日），送转后可卖数量不超过原可卖（T+1），分红现金直接进账户。
+- 踩坑 / 与 Python 的差异：
+  1. 归档后不重建 FTS（TS 本来就没有 FTS），检索仍靠冷热表 UNION + LIKE。
+  2. Python `corporate.normalize_action` 里的「配股」分支实际不可达（`rights` 不在 KINDS，先命中「不支持的公司行为」）；TS 保持同样顺序。
+  3. Python 报告把 `game_state` 直接传给 `report.render`，所以报告头部拿不到 game 字段（显示「—」）；TS 保持一致，避免两边输出不同。
+- 验证结果：新增 `test:hall-stock-analysis-api` **1/1**（风险指标数值 / 审计零问题 / 下注与重复、非法期限、非法方向、池外标的 / 训练面板五项 / md 与 csv 报告及文件名 / 分红与送转后的持仓与可卖 / 停牌 / 非法公司行为 / 运行中对局禁止归档 / 已结束对局归档后冷表可检索）。全量：`tsc` 0 error、`bun test` 62 pass、**50 个 integration 全绿**、parity **28/29**（仅 `state`：Python 应用在跑 parity 期间重启了，`data/server.json` 的旧 token 被新进程拒绝，返回 403；与本次改动无关）。
+- 股票 24 条路由**全部接管**；剩余：hall 面试 14 条、mobile 13 条。
+
+## [2026-11-29] 研究道场删除 + 学习观测并入数学竞技场
+
+- 问题/决策：按用户决定执行三件事：①「研究道场」整体删除，含 CUMCM 六步建模案例与 CMC 六幕研究任务，**不迁移**；②「学习观测」从大厅独立模块并入数学竞技场；③竞技场界面按「统一视觉语言 + 现代卡片风」更新，不新造设计令牌。
+- 解决方案/原因：
+  - 前端删除：`web/hall-dojo.js`（151.8KB）、`web/css/hall-dojo.css`、`web/hall-observe.js`（大厅独立入口）。
+  - 后端删除：`app/dojo/` 整包（12 个文件）、`app/api/dojo.py`、`app/httpd.py` 里 42 条 `/api/dojo/*` 路由与其 import。
+  - 资源删除：`resources/dojo/`、`resources/prompts/dojo_*.md`、`data/dojo/`。
+  - **容易漏掉的引用点**：`web/index.html`（CSS 与 script 标签）、`web/feature-loader.js`（`hall` 组里硬编码了 `hall-dojo.js` 与 `hall-observe.js` 路径，不改会导致整个 hall 组加载失败）、`readme.md` 的目录树。
+  - 观测整合：`web/hall-math.js` 顶部工具条加「学习观测」按钮，主区加观测视图容器（class `math-observe`，内部必须有 `#observe-cards` / `#observe-groups` / `#observe-items` 三个 ID——缺任意一个 `web/observe.js` 会直接 return 不渲染），复用 `observe.js` 原有渲染逻辑，不重写。
+  - 观测后端**全部保留**：`app/observe.py`（数据层，`math_arena.py` / `proofs.py` 都在往里写）、`app/observe_caps.py`（对话里的观测工具）、`/api/observe` 路由（`app/api/misc.py:281`）。
+  - 界面改版：`web/css/hall-math.css` 末尾**追加**覆盖样式，原有规则不动，沿用 `web/css/tokens.css` 既有变量（`--accent` / `--bg` / `--border` / `--radius-lg` / `--shadow-sm` / `--fs-*`）。
+- 备份：`_backup/dojo/`（40 个文件 + 提示词模板），可整体回滚。
+- 验证结果：`node --check` 三个 JS 全部通过；`python -m compileall app` 通过；全仓扫描 `hall-dojo` / `app.dojo` 无残留（`NOTES.md` 历史记录与 `web/vendor/monaco` 第三方库除外）。
+- **未验证**：界面观感未做真实浏览器渲染截图——`computer_open` 被环境规则拒绝打开本项目界面（端口 55144），只做了 HTTP 层资源校验（`/static/hall-math.js` 返回 200 / 90506 字节）与静态链路核对，观感需用户在自己窗口确认。
+
+## [2026-11-29] 改文件实战坑：CRLF 多行替换 / multi_edit 单文件限制 / token 位置
+
+- 问题/决策：本轮改前端文件时 `edit_file` 与 `multi_edit` 反复返回 NOT_FOUND，排查出几个可复现的坑，记下来避免重复试错。
+- 解决方案/原因：
+  1. **CRLF 换行**：`web/hall-math.js`、`web/index.html` 等前端文件是 CRLF 换行。传多行 `old`（用 `\n` 拼接）永远匹配不上，只有**单行唯一片段**能成功。解法：写 `.py` 脚本，用 `io.open(f, 'r', encoding='utf-8', newline='')` 读、替换后再 `newline=''` 写回；或把 `old` 缩到单行。判断方法：读原始字节看有没有 `b'\r\n'`。
+  2. **`multi_edit` 一次只能针对一个文件**：一次调用里塞多个文件的改动，整批 NOT_FOUND、一条都不生效，必须按文件分开调用。
+  3. **服务 token 与真实端口在 `data/server.json`**，不是 `data/app_port.txt`（后者可能过期）。请求要带 `X-Auth-Token` 请求头，用查询参数传会被拒。但 **`server.json` 本身也可能是旧进程留下的**：实测该文件里是 `EHlHR3…`，而运行中的服务实际认的是首页 `index.html` 注入的 `ZmD1…`，拿 `server.json` 的 token 会稳定返回 403 `{"error":"unauthorized"}`。权威来源是 `GET /` 返回的 HTML —— `app/httpd.py` 用 `data.replace(b"%%TOKEN%%", TOKEN.encode())` 把当前进程真实 token 注入首页；排查时从首页 HTML 里抓 32 位随机串，别只信 `server.json`。
+  4. **启动服务必须用 `.venv\Scripts\python.exe`**，系统 python 缺 `aiohttp`，直接用 `python main.py` 会崩。
+  5. 搜索类工具对大文件（如 7958 行的 `app/api/chat.py`）反复返回缓存脏结果时，改用 `Select-String` / `findstr /N /C:` 做精确锚点定位，再定点 `read_file`，比全文搜索快且准。
+- 相关代码/指令（WSL 外的 Windows PowerShell 片段）：
+  - 查行数与标题：`(Get-Content NOTES.md).Count`、`Select-String -Path NOTES.md -Pattern '^## '`
+  - 查换行风格：`$b=[IO.File]::ReadAllBytes('web/hall-math.js'); $b -contains 13`
+
+## [2026-11-29] TS 迁移：模拟面试 14 条路由（hall 面试收官）
+
+- 问题/决策：把 `/api/hall/interview/*` 全部 14 条迁到 TS：`resume/parse`、`resume/analyze`、`resume/build`、`resume/import`、`resume/guide`、`career/guide`、`career/plan`、`resume/polish`、`jd/match`、`questions`、`drill`、`start`、`turn`、`report`。策略与股票一致：纯本地能力先落，LLM 能力逐个保留 Python 的本地降级。
+- 解决方案/原因：
+  - `domain/interview.ts`：`INTERVIEW_TYPES` / 中英双套题库（hr / technical / stress / mixed）/ `resume_stats` / 规则版简历报告 / 六栏导入 / 润色建议 / JD 关键词比对 / 简历与职业盘点引导题库 / 职业方向模板 / 表达力统计（语速、口头禅、估算标记）/ 进程内会话表（TTL 2h、最多 40 个）。
+  - LLM 侧统一走 `getApiConf("chat")` + `quickChat`（`source` 分别为 `interview_resume|build|import|polish|jd|guide|career|plan|turn|report|drill`）；`llmJson()` 对齐 `_llm_json`：解析失败追加一次「只回 JSON」纠正消息，仍失败返回 null 走本地兜底，不静默成功。
+  - `domain/docparse.ts`：简历上传只覆盖 txt/md/docx/pdf。docx 用 `fflate` 解 zip 取 `word/document.xml`（`</w:p>` 当换行）；pdf 用 `unpdf.extractText`；纯文本按 utf-8 严格 → gb18030 → big5 → utf-8 容错解码，含 NUL / 高控制字符比例的按二进制拒绝；旧版 Office 明确报错。
+  - `api/hall_interview.ts`：错误映射照 Python（`InterviewError` → 400，其它 → 500 带「简历分析失败：」等前缀）；`resume/parse` 只抽文本不落盘，上限 8MB、base64 入参。
+- 踩坑 / 与 Python 的差异：
+  1. JS 的 `\W` 是 ASCII-only，去掉中文标点必须写 `[^\p{L}\p{N}_]`，否则中文会被整段删掉（表达力统计的 `units` 会变 0）。
+  2. `JSONDecoder.raw_decode` 没有直接等价物：用「括号/引号配对扫描 + JSON.parse」实现，才能吃下正文里夹一段 JSON。
+  3. `_s(0)` 在 Python 里是 `""`；TS 的 `str()` 对 `0 / false / null / ""` 统一返回空串，避免把 `0` 当成有值。
+  4. 扫描版 PDF 不做视觉 OCR（Python 走 vision 模型），只返回「没有文本层，请直接粘贴」提示——面试简历上传够用，不引入视觉链路。
+  5. 只迁了简历需要的 txt/md/docx/pdf；Python `docparse` 里的 xlsx/pptx/csv 分支没迁，遇到会给明确的「不支持」文案。
+  6. 会话用进程内 `Map`（JS 单线程无需锁），`randomBytes(6).toString("hex")` 等价 `uuid4().hex[:12]`；重启仍会清空，与 Python 行为一致。
+- 验证结果：新增 `test:hall-interview-api` **1/1**（本地题库中英 / txt·docx·pdf 解析与非法 base64·旧版 Office 报错 / 无密钥时分析·生成·导入·润色·JD·访谈·职业规划·点评·start·turn·skip·report 全降级 / 会话不存在·空回答报错 / 桩模型覆盖 10 个 AI 能力 / 追问优先于主问题 / 复盘缓存 / 模型返回乱码时仍降级成功）。全量：`tsc` 0 error、`bun test` 62 pass、**51 个 integration 全绿**；parity 本轮 `runner` 与 `state` 各 1 项失败，原因是本机 Python 应用重启后 `data/server.json` 里的旧 token 被判 403（实测该端口 + token 直接请求也是 403），与本次改动无关。
+- 进度：hall 面试 14 条全部接管；剩余 mobile 13 条。
+
+## [2026-11-29] TS 迁移：手机远控 13 条路由（收官）
+
+- 问题/决策：把 `/api/mobile/*` 全部 13 条迁到 TS：`status`、`enable`、`disable`、`firewall`、`pair/start`、`pair/pending`、`pair/confirm`、`devices`、`revoke`、`revoke-all`、`audit`、`reset`、`state`。这块不只是路由，还包含本地 CA、HMAC 配对、E2E 帧加密和局域网 HTTPS 网关，按「底层模块 → 网关 → 路由」整体迁。
+- 解决方案/原因：
+  - `domain/mobile/common.ts`：数据目录 / 设备文件 / 审计文件 / TLS 目录 / 默认端口与权限；`policy.ts`：移动白名单（GET/POST）与令牌桶。
+  - `audit.ts`：JSONL 追加、5MB 滚动、字段名脱敏（secret/ticket/token/proof/signature…）。`dpapi.ts`：Python 侧用 ctypes 调 CryptProtectData，TS 改调 PowerShell 的 `ProtectedData`（同一套 DPAPI，可解 Python 写下的 identity.json），失败退回明文（与 Python fallback 一致）。
+  - `identity.ts`：ECDSA/ECDH P-256（node:crypto），私钥 PKCS#8 PEM 经 DPAPI 落盘；指纹 = Base32(SHA-256(SPKI)) 前 20 字符、4 字符一组。`devices.ts`：设备表 + `crypto.verify("sha256", …)` 验签。
+  - `crypto.ts`：transcript = 键排序紧凑 JSON（自己实现 canonicalJson，JSON.stringify 不排序）；HKDF-SHA256 派生 72B；帧 = `GM|ver|type|flags|prefix(4)|counter(8)` + AES-256-GCM（AAD=头部），64 位重放窗口用 BigInt（JS 位运算只有 32 位）。
+  - `ca.ts`：node-forge 生成 10 年根 CA 与 1 年站点证书（RSA 2048 / SHA-256，SAN 覆盖 127.0.0.1 + 局域网 IP，IP 变化自动重签）。新增依赖 `node-forge` + `qrcode`（及 @types）。
+  - `gateway.ts`：aiohttp 换成 `Bun.serve({ tls })` + WebSocket；只服务 `web/m` 白名单静态文件、`/handshake.json`、`/ca.crt`；2-RTT 握手（hello → challenge+桌面签名 → auth → ready/paired）；配对等待桌面确认（写审计 + eventsBus 发布 `mobile_pair`）；帧代理到 `http://127.0.0.1:<主端口>` 并带主 TOKEN，敏感路径校验设备签名，单连接最多 4 个并发请求。
+  - `domain/runtime.ts`：index.ts 启动成功后写入实际端口与 TOKEN，api 层只读，避免 api ↔ index 循环 import。
+- 踩坑 / 与 Python 的差异：
+  1. Node/Bun 没有 X.509 生成 API，只能引入 node-forge；证书参数按 Python 的口径（根 10 年、站点 397 天、SAN 带 localhost + 127.0.0.1 + 网卡 IP）。
+  2. PowerShell DPAPI 第一次调用约 200-400ms，只发生在身份读写；`usable` 记忆是否可用，失败后退回明文，不会反复卡住。
+  3. 局域网 IP 探测改 `os.networkInterfaces()`（Python 用 UDP connect 8.8.8.8）；排序规则（192.168 → 10 → 其它）保持一致。
+  4. `_live_streams` 未迁移，`mobile/state` 的 `streaming` 固定空数组（与现有 `/api/state` 一致）。
+  5. 自动化测试可能弹 UAC：新增 `GM_MOBILE_NO_ELEVATE=1`，只跳过提权与 5 秒轮询并返回失败结果，正常桌面行为不变。
+  6. Bun 拿不到 request.remote，网关连审计的 `ip` 字段退化为 `x-forwarded-for` 或 `local`；不影响鉴权（靠设备签名）。
+  7. qrcode 的 SVG 同样可能带 XML 声明，塞进 innerHTML 前剥掉。
+- 验证结果：新增 `test:mobile-api` **1/1**（13 条路由 / 启停 / 真实 TLS 握手与 CA 下载 / 静态壳白名单与 404 / 配对二维码与未开启 409 / 防火墙命令 localsubnet / 审计动作 / 重置换指纹 / 脱敏状态不含 config·profile）。另外临时冒烟（已删）跑通完整 WSS 配对 + E8 帧加密 + 白名单转发（含设备签名）。全量：`tsc` 0 error、`bun test` 62 pass、**52 个 integration 全绿**；parity **28/29**（`runner` 仍因本机 Python 应用 token 403 失败：`data/server.json` 里的旧 token 与当前进程不匹配，与本次改动无关）。
+- 进度：mobile 13 条全部接管。迁移期计划内的路由（reader / debug / codeindex / plugins / mcp / context-menu / explore / hall 股票 / hall 面试 / mobile）至此全部迁完。
+
+## [2026-11-29] TS 迁移：功能大厅「图寻」5 条路由
+
+- 问题/决策：把 `/api/hall/geo/{new,guess,ai,analyze,reveal}` 迁到 TS。图寻不是纯路由：题面来自 Panoramax 开放街景，AI 定位要走视觉/聊天模型，对局还是进程内状态，所以按「识图通道 → 地理域 → 路由」整体迁。
+- 解决方案/原因：
+  - `domain/vision.ts`：对齐 `imaging._recognize_with` 的单图路径。聊天通道强制 OpenAI 多模态格式（image_url + text）并关闭思考；视觉通道按 `vision_protocol` 走 openai / native 两种请求体；失败统一返回 ⚠️/❌ 前缀，调用方据此换通道。
+  - `domain/config.ts` 补 `getApiProtocol` / `useChatForVision`（与 Python 同名函数同口径：本地轻量模型或 `vision_prefer_api` 时不把图发给聊天模型）。
+  - `domain/geo.ts`：haversine / clamp / Panoramax 取题 / 60 个城市 bbox 区域池 / 四位 AI 参与者 / `parse_latlng`（JSON → 方位字母或度分秒 → 带标签数字 → 裸数字对）/ 距离排名（0.01km 四舍五入后判并列、下一名跳号）/ 对局仓库（TTL 6h、AI 并发占位、每局图片只下载一次、识图辅助按照片缓存 1h）。
+  - `api/hall_geo.ts`：5 条路由；取题失败 → 502，业务错误（坐标非法 / 参与者不存在 / 已结算 / 已过期）→ 400。
+- 踩坑 / 与 Python 的差异：
+  1. 度分秒正则要求「数字与方位字母紧邻」，同时有前缀方位（N48.85）与后缀（48.85N）两种写法；先解析前缀再解析后缀，避免 `48.85N 2.35E` 被前缀误读成 N2.35。JS 的 lookbehind 在 Bun 上可用，照搬了 `(?<![A-Za-z])`。
+  2. `random.shuffle` / `random.choice` 用 Fisher-Yates 与 Math.random 替代；盲猜落点仍限制在题库区域内。
+  3. 图片下载改成流式读取并在 3MB（缩略图）/ 12MB（原图）处中断，避免巨型全景打满内存。
+  4. AI 解析不出坐标时 mode=blind：若模型给了文字，note 保留模型原文（与 Python 一致），只有完全无文字时才用「凭运气」兜底。
+  5. 取题地址支持 `GM_GEO_SEARCH_URL` 覆盖（默认 Panoramax），集成测试用本地桩；正常使用不改变行为。
+- 验证结果：新增单元测试 `tests/unit/geo.test.ts` **7 条**（haversine / clamp / parse_latlng 六种写法 / 并列排名 / 题面归一化 / AI 名册 / 描述分行）；新增 `test:hall-geo-api` **1/1**（5 条路由 + 本地 Panoramax 桩 + 聊天模型桩：开局、标注校验、AI 定位与复用、识图缓存、结算排名与幂等、ai_off/ai_count、模型无坐标盲猜、取题失败 502、对局过期）。全量：`tsc` 0 error、`bun test` **69 pass**、**53 个 integration 全绿**、parity **29/29 全绿**（本轮 `runner` 也通过）。
+- 进度：图寻 5 条接管。剩余 Python-only：数学竞技场 10、语音/识图 8、computer bridge 4、orchestrator workflow 4，以及 attach reparse/text、tasks、balance、sandbox/pick、window/theme（多数依赖 Python 原生能力）。
+
+## [2026-11-29] TS 迁移：功能大厅「数学竞技场」9 条路由
+
+- 问题/决策：把 `/api/hall/math/*` 全部迁到 TS：`new`、`abilities`、`answer`、`finish`、`paper/meta`、`paper/new`、`paper/grade`、`proofs`、`proof/grade`。数学竞技场是纯本地题库 + 生成器 + 进程内对局，只有证明评分调用模型，按「核心常量/能力 → 题库与生成器 → 对局/试卷 → 证明」拆三份文件避免循环 import。
+- 解决方案/原因：
+  - `domain/mathCore.ts`：`MathError`、学科/课程/AI 常量、8 维能力与 96 个知识点映射、`aggregate` / `abilityMeta`；确定性 PRNG（mulberry32，接口模拟 Python `random.Random`：random/randint/choice/shuffle/uniform/sample）与 `crc32` / `aiSeed`。
+  - `domain/mathArena.ts`：158 道概念题（12 学科 × 15 课程，每题 tf 或 counter）、全部计算题生成器（`CALC_GENERATORS` / `COURSE_GENERATORS`）、`decorate`（提示/步骤/考试套路/场景/ai_hint）、数论与线性代数 helper（gcd/phi/divisorCount/rank/lpMax/argDegrees）、对局（`newRound/publicRound/answer/finish/resetStore`）与期末卷（`paperMeta/newPaper/gradePaper`）。
+  - `domain/mathProofs.ts`：12 道证明题、`proofMeta`、异步 `gradeProof`（复用 `interview.llmJson`，source=math_proof，1600 tokens；无模型时 degraded 并返回标准步骤）。
+  - `api/hall_math.ts`：9 条路由；MathError → 400，出题失败 → 502，生成试卷异常 → 500 带前缀。
+- 踩坑 / 与 Python 的差异：
+  1. Python `random.Random(seed)` 的序列不可复现也没必要复现：TS 用 mulberry32，只保证同 seed 同进程可复现；测试只查结构、题量、判分与统计趋势。
+  2. Python `Fraction` 的精确运算改为整数/有理数等价实现，最终答案统一为 JSON number（整数题仍按 1e-6 精确判定）。
+  3. `random.Random((seed*1000003) ^ zlib.crc32(qid))` 用自实现 CRC32 + 同公式派生 AI 随机种子，保证同题在同一进程内 AI 结果稳定。
+  4. `answer()` 的观测写入复用 `observe.record`；单元测试里需要用 `configureDatabase()` 把库切到本文件临时目录，否则会因其他测试文件先加载 db.ts 而写失败（测试隔离问题，不影响线上单进程）。
+  5. `newRound` 的参数顺序保持 Python 的 `(level, ai_count, seed, subjects, courses)`：subjects 与 courses 不要传反，否则单学科过滤会静默回落到全部课程。
+- 验证结果：新增 `tests/unit/math_arena.test.ts` **18 条**（题库结构/课程覆盖、题量 3+1+1 与隐藏答案、单课程/单学科过滤、整数精确与小数部分分、重复作答/未答完/未知题、AI 整数精确与答错不泄露解析、level 夹紧与 AI 正确率趋势、提示/步骤/场景、lpMax 暴力对照、decorate、试卷题量/去重/判分、证明元信息与过短校验）；新增 `test:hall-math-api` **1/1**（9 条路由 + 对局闭环 + 期末卷 + 无模型降级 + 桩模型证明评分 85）。全量：`tsc` 0 error、`bun test` **87 pass**、**54 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：数学竞技场 9 条接管。剩余 Python-only 21 条：attach reparse/text、balance、computer bridge ×4、recognize + stt ×6、sandbox/pick、tasks、window/theme、orchestrator workflow ×4（多为 Python 原生依赖）。
+
+## [2026-11-29] TS 迁移：账户余额查询 /api/balance
+
+- 问题/决策：余额查询是设置页 / 用量弹窗的独立只读接口，依赖 HTTP 与配置，直接整条迁。
+- 解决方案/原因：
+  - `domain/balance.ts`：`balanceEndpoint`（自定义 `*_balance_url` → 按 API 地址识别 DeepSeek 的 `/user/balance` → 搜索服务商内置地址）、`query_balance`（Bearer 鉴权、15 秒超时、DeepSeek `balance_infos`、bocha/tavily 专属字段、通用数值字段兜底、`is_available`、无 items 时回 `raw`）。
+  - `api/balance.ts`：`POST /api/balance`，默认 provider=chat。
+- 踩坑 / 与 Python 的差异：
+  1. Python `requests` 的异常文本与 Node `fetch` 不同，错误统一成「查询失败：<message>」；HTTP 非 2xx 带状态码。
+  2. 通用兜底只搬标量字段（`total_balance` / `balance` / `available` / `remaining` / `credit` / `quota` / `credits`），与 Python 一致跳过 dict/list。
+  3. 自动模式与 volc 的「无统一余额」文案逐字保留。
+- 验证结果：新增 `test:balance-api` **1/1**（DeepSeek 余额、bocha 搜索余额、未内置接口、通用兜底、HTTP 失败、未配置密钥、auto 模式、默认 provider）。全量：`tsc` 0 error、`bun test` 87 pass、**55 个 integration 全绿**、parity 29/29。
+- 进度：剩余 Python-only 20 条：attach reparse/text、computer bridge ×4、recognize + stt ×6、sandbox/pick、tasks、window/theme、orchestrator workflow ×4。
+
+## [2026-11-29] TS 迁移：附件预览 / 重解析 + 图片识别；docparse 扩到 xlsx / pptx / csv
+
+- 问题/决策：聊天已迁 TS，但附件预览与图片识别仍靠 Python。这轮把 `/api/attach/text`、`/api/attach/reparse`、`/api/recognize` 接管，并把 `docparse` 从「txt/md/docx/pdf」扩到「xlsx / pptx / csv / tsv」。
+- 解决方案/原因：
+  - `domain/docparse.ts`：xlsx 用 fflate 解 zip，读共享字符串表 + 各工作表行（制表符分隔）；pptx 取 `ppt/slides/slideN.xml` 的 `<a:t>`，全空时明确报错；csv/tsv 用自实现的 RFC4180 解析（引号、双引号转义、CRLF）转 Markdown 表格，上限 200 行 × 20 列；音视频扩展名直接拒绝，旧版 Office 保持原提示。
+  - `api/attach.ts`：`attach/text`（已落盘附件抽纯文本，预览上限 30 万字）、`attach/reparse`（兼容 `docs[]` 与旧的单 `doc`，重解析后写回 `chars/text/warn/error`，doc_index=0 且 ≤20 万字时同步 `doc_text`）、`recognize`（首选识图通道识别后把「用户上传了一张图片，图片内容为：…」追加为 assistant 消息并落会话）。
+- 踩坑 / 与 Python 的差异：
+  1. 不迁 OCR：扫描版 PDF 只返回「没有文本层」提示，`reparse` 也不会写 `pages`；其它文本类文档行为一致。
+  2. `reparse` 不复用 Python `extract_pages` 的页级缓存，统一走 `extract` 的正文结果。
+  3. `recognize` 与 Python 的 `recognize_image` 一样只走首选通道（聊天优先或视觉优先），不自动回落另一条通道；失败文案（⚠️/❌）不写入会话。
+  4. 附件读取仍走 `uploadPath`（单层文件名 + realpath 越界检查），目录穿越直接 404。
+- 验证结果：新增 `tests/unit/docparse.test.ts` **8 条**（xlsx 共享字符串/数值、pptx 多页与空页、csv/tsv 表格、行列上限、引号转义、音视频与旧版 Office、损坏 xlsx）；新增 `test:attach-recognize-api` **1/1**（docx/xlsx 预览、缺失附件与目录穿越 404、坏 index / 会话不存在 / 附件不存在、docs[0] 与旧单 doc 重解析落库、缺文件不覆盖已有正文、无图片提示、桩模型识图并追加消息）。全量：`tsc` 0 error、`bun test` **95 pass**、**56 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 17 条：computer bridge ×4、stt ×6、sandbox/pick、tasks、window/theme、orchestrator workflow ×4（均为 Python 原生能力依赖）。
+
+## [2026-11-29] TS 迁移：应用窗口标题栏配色 /api/window/theme
+
+- 问题/决策：`/api/window/theme` 依赖 Win32 的 `EnumWindows` + `DwmSetWindowAttribute`。Python 用 ctypes，TS 用 Bun 的 `bun:ffi` 直接调 user32 / kernel32 / dwmapi，保持「找不到窗口就静默失败」。
+- 解决方案/原因：
+  - `domain/winframe.ts`：`colorRef()`（#rrggbb → COLORREF 0x00BBGGRR，支持 3 位缩写）；`applyWindowTheme(dark, bg, title)` 用 `JSCallback` 枚举顶层窗口，要求标题**完全等于** `Galgame_monster` 且进程是 `msedge.exe` / `chrome.exe`，避免误改编辑器窗口；先试 DWM 属性 20，失败回退 19；有背景色时再设 Win11 的 CAPTION_COLOR / TEXT_COLOR。
+  - `api/winframe.ts`：`POST /api/window/theme`，`theme==="dark"` 与 `bg` 原样透传，返回 `{ok: boolean}`。
+- 踩坑 / 与 Python 的差异：
+  1. Bun FFI 的 `dlopen` 符号参数类型比 ctypes 严格，`symbols.X` 需要 `as unknown as` 才能传 number / bigint；HWND 用 `Number(bigint)`（窗口句柄远小于 2^53）。
+  2. 宽字符串缓冲区用 `Uint16Array` + `ptr()`，按返回字符数截断后再 `utf16le` 解码，避免读出未初始化尾部。
+  3. 只迁同步 `apply`；Python 的 `apply_async` 仅启动时后台重试用，路由本身也是同步调用。
+  4. 非 Windows / 找不到窗口 / DWM 调用失败一律返回 false，与 Python 一致。
+- 验证结果：新增 `tests/unit/winframe.test.ts` **2 条**（COLORREF 六种输入、调用不抛异常）；`misc-api` 增加两条窗口配色检查（有/无参数均 200 且 ok 为布尔）。全量：`tsc` 0 error、`bun test` **97 pass**、**56 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 16 条：computer bridge ×4、stt ×6、sandbox/pick、tasks、orchestrator workflow ×4。
+
+## [2026-11-29] TS 迁移：提醒任务 /api/tasks + 调度器 + Windows 计划任务
+
+- 问题/决策：`/api/tasks` 背后是完整提醒链路（JSON 任务、15 秒 tick、会话消息/事件、Windows 计划任务），按「notify → scheduler → 路由」整体迁，并让 index.ts 启动调度循环。
+- 解决方案/原因：
+  - `domain/notify.ts`：把通知标题/正文写成 UTF-8 JSON 载荷（避开 PS 5.1 命令行编码问题），用 PowerShell `Register-ScheduledTask` / `Unregister-ScheduledTask` 注册一次性任务；参数保留 `-AllowStartIfOnBatteries` / `-DontStopIfGoingOnBatteries` / `-StartWhenAvailable`。`available()` = Windows 且 `scripts/notify.ps1` 存在。
+  - `domain/scheduler.ts`：`parseAt`（epoch 或 `YYYY-MM-DD HH:MM` / `T` / `YYYY/MM/DD` 三种本地格式，严格校验日期不溢出）；`switchOn`（缺失默认开，false/0/no/off 视为关）；tasks.json 读写、增删改、`tick(now)`（过期一天直接作废；一次性触发后删除，daily/weekly 顺延）、`startScheduler()` 每 15 秒扫一次。
+  - 触发时追加 `⏰ **提醒**：…`（`auto:true`）到会话并 `publish({type:"notify", kind:"reminder", …})`。
+  - `api/tasks.ts`：list / add / delete / toggle；错误文案与 Python 一致（缺少 session_id、未知任务类型、时间格式无法识别、时间已过去、未知操作）。
+- 踩坑 / 与 Python 的差异：
+  1. `parse_at` 只拒绝 **epoch ≤ 0**；2020 年这种「过去的正数时间」允许添加，由 tick 按 STALE_AFTER 作废（测试按这个口径）。
+  2. 删除 / 关闭 reminder 会调 `notify.unregister`，PowerShell 起进程约 1-4 秒；测试设置 `reminder_system_enabled=false` 避免真的注册系统任务。
+  3. 单测里 `tick` 与共享 `DATA_DIR` 会互相污染，正式单测只覆盖 parseAt / switchOn / 非 reminder 的 CRUD；tick 用独立进程 + 临时数据目录做了一次冒烟（fired=[t1]、任务删除、会话出现提醒消息）。
+  4. 新增 `configureScheduler(path)` 仅测试用；生产仍固定 `data/tasks.json`。
+- 验证结果：新增 `tests/unit/scheduler.test.ts` **4 条**；新增 `test:tasks-api` **1/1**（列表、四类参数错误、新增落盘、启停、重复删除、未知操作）。全量：`tsc` 0 error、`bun test` **100 pass**、**57 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 15 条：computer bridge ×4、stt ×6、sandbox/pick、orchestrator workflow ×4。
+
+## [2026-11-29] TS 迁移：系统目录选择框 /api/sandbox/pick
+
+- 问题/决策：`/api/sandbox/pick` 要弹系统文件夹选择框。Python 用 tkinter 子进程；TS 改用 PowerShell 的 `FolderBrowserDialog`（`-STA`），并把「同一时刻只开一个窗口」的互斥也照搬。
+- 解决方案/原因：
+  - `domain/pickDir.ts`：`pickDirectory(initial)` 非阻塞互斥（第二个请求返回 `["", true]`）；初始目录非法时退回用户主目录；子进程 stdout 只认最后一行 `__GM_PICK__<path>`（过滤其它软件输出），去掉引号并校验目录存在；600 秒超时后 kill 并按取消处理。
+  - PowerShell：`Add-Type System.Windows.Forms` + `FolderBrowserDialog`，用一个最小化、TopMost 的 Form 当 owner，避免对话框被主窗口压到后面；初始目录通过环境变量 `GM_PICK_INITIAL` 传入，避开命令行引号问题。
+  - `api/sandbox.ts` 增加 `POST /api/sandbox/pick`，返回 `{ok, path, busy}`；源文件里的「未迁移 pick」注释同步更新。
+- 踩坑 / 与 Python 的差异：
+  1. Bun 里同步 `spawnSync` 会卡住整个事件循环，这里用异步 `Bun.spawn + await exited`，弹窗期间其它接口仍可用。
+  2. 测试不弹真窗口：`GM_PICK_DIR_FAKE=<dir>` 时直接返回该目录并保留 100ms 延迟，用来验证并发互斥；未设置时走真实 PowerShell。
+  3. 非 Windows 直接返回取消（本应用主要面向 Windows）。
+- 验证结果：新增 `tests/unit/pickdir.test.ts` **2 条**（标记解析/噪声过滤/不存在目录、并发只有一个窗口）；新增 `test:sandbox-pick-api` **1/1**（并发两请求一个成功一个 busy、再次选择成功）。全量：`tsc` 0 error、`bun test` **102 pass**、**58 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 14 条：computer bridge ×4、stt ×6、orchestrator workflow ×4。
+
+## [2026-11-29] TS 迁移：语音状态 / 转写矫正（/api/stt/status、/api/stt/polish）
+
+- 问题/决策：STT 的离线识别依赖 sherpa-onnx（Python 运行时），本轮先把不依赖推理的两条接管：模型就绪扫描与「用聊天模型做最小必要校对」。识别本体（stt / start / chunk / finish）继续留在 Python。
+- 解决方案/原因：
+  - `domain/speech.ts`：`speechStatus()` 按 Python 的目录规则扫描离线模型（tokens + model.int8/model.onnx）、流式模型（encoder/decoder/joiner/tokens，`*` 通配且 int8 优先）、降噪文件、SenseVoice 精修模型；`model_dir` / `stream_dir` 支持配置覆盖。
+  - `polishSpeech(text)`：直接 POST 聊天接口，system 提示词与 Python 逐字一致；未配置密钥 / 请求失败 / 空回复都回退原文，输入先 trim。
+  - `api/speech.ts`：`GET /api/stt/status` → `{ok, speech}`；`POST /api/stt/polish` → 空文本直接返回空串。
+- 踩坑 / 与 Python 的差异：
+  1. `fnmatch` 在 Windows 上大小写不敏感，通配实现按平台加 `i` 标志；`_pick` 的 int8 优先顺序保持一致。
+  2. 不引入 `quickChat`（Python 这里是裸 requests），避免额外的 light 模型切换、缓存与思考参数。
+  3. `configureSpeech(root)` 仅测试用：强制忽略配置里的 `speech_*` 覆盖，避免单测被本机自定义目录影响。
+- 验证结果：新增 `tests/unit/speech.test.ts` **3 条**（int8 优先/缺 tokens、流式缺 joiner、四项 status）；新增 `test:stt-api` **1/1**（GET 状态、无密钥原样返回、空文本、桩模型矫正、空回复与 500 回退原文）。全量：`tsc` 0 error、`bun test` **105 pass**、**59 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 12 条：stt 识别本体 ×4、computer bridge ×4、orchestrator workflow ×4。
+
+## [2026-11-29] TS 迁移：Computer Use 浏览器扩展桥（5 个端点）
+
+- 问题/决策：扩展桥的 4 个端点（poll/result/hello/event）+ 状态端点在 TS 里原来直接被「chrome-extension 来源」拦成 404，且 index 的 token 闸门也不认 X-Bridge-Key。本轮把桥整体接管：队列表述成纯内存模块，路由层单独鉴权。
+- 解决方案/原因：
+  - `domain/bridgeQueue.ts`：命令队列、长轮询 waiter、pending 结果、25 秒连接窗口、`call()` 同一时刻只允许一条命令在飞（Promise 链当互斥）、超时只清 pending（命令仍留在队列，与 Python 一致）、`reset()`。
+  - `domain/computerBridge.ts`：持久配对密钥（首次生成 `token_urlsafe` 等价物并写回 config 的 `computer_bridge_key`，1 秒缓存）、`checkKey`（X-Bridge-Key 或 `?k=`）、`baseUrl`（优先 `data/app_port.txt`，没有则用当前进程实际端口）、`pairingString`、`status`、事件 sink。
+  - `api/computer_bridge.ts`：5 条路由；每个 handler 自己校验 Host + key，失败统一 403 `{error:"unauthorized"}`；poll 的 wait 夹在 0..25 秒，空队列回 `{op:""}`。
+  - `index.ts`：`/api/computer/bridge/` 前缀跳过主 TOKEN 与同源校验（由 handler 校验 bridge key），删除原来的 chrome-extension 404。
+- 踩坑 / 与 Python 的差异：
+  1. 单测顺序与共享 `DATA_DIR`：任何在 core.test.ts 之前 import `@gm/shared` 的单测都会把 DATA_DIR 固定到真实 data/，导致 core 用例全挂。为此把队列/状态拆成不依赖 shared 的 `bridgeQueue.ts`，单测只 import 它。
+  2. Bun 里没有 `threading.Condition`：poll 用 waiter 集合 + `setTimeout` 实现；`call` 用 Promise 链串行化。
+  3. `baseUrl` 增加了「runtime 实际端口」兜底（TS 没写 app_port.txt 时也能生成可用的连接码）。
+- 验证结果：新增 `tests/unit/computer_bridge.test.ts` **5 条**（心跳/状态、未连接报错、poll→result 成功与失败、超时后命令仍在队列、错误类型）；新增 `test:computer-bridge-api` **1/1**（chrome-extension 来源 + ?k= 放行、错误 key 403、缺 key 403、hello 后 connected/url/title/attached、空轮询、未知 result、event）。全量：`tsc` 0 error、`bun test` **110 pass**、**60 个 integration 全绿**、parity **29/29 全绿**。
+- 进度：剩余 Python-only 8 条：stt 识别本体 ×4、orchestrator workflow ×4。
+
+## [2026-11-29] 技术调研：剩余 8 条（STT 识别 / orchestrator workflow）
+
+- 背景：路由覆盖 **308/316（97.5%）**，仅剩 `/api/stt`、`/api/stt/start|chunk|finish`、`/api/workflow/status|pause|resume|cancel`。本轮只做调研，未改代码。
+- STT：**可行**，依赖 npm `sherpa-onnx@2.0.3`（WASM，Node>=18；在 Bun 1.4.5 下可运行）。
+  - 本机真实模型实测（`data/models/.../test_wavs/zh.wav`，5.59 秒）：
+    - 离线 Paraformer：加载 757ms / 解码 181ms，转写正确；
+    - SenseVoice 精修：加载 800ms / 解码 667ms；
+    - 流式 zipformer：加载 2275ms / 分块解码 1179ms；
+    - DPDFNet 降噪：加载 87ms / 处理 551ms。
+  - API 覆盖：`createOfflineRecognizer`（paraformer / senseVoice）、`createOnlineRecognizer`（transducer）、`createOffline/OnlineSpeechDenoiser`（dpdfnet）、`readWave`；模型路径直接读宿主文件（Emscripten NODEFS）。
+  - 关键坑：该 2025 流式 zipformer 的 `modelType` **必须留空**；写成 `"zipformer"` 会让 WASM abort（exit -1），本次已实测复现。
+  - 成本/风险：新增依赖约 15.9MB（含 wasm）；解码是同步 CPU 操作，离线单次 0.2-0.7s 会阻塞 Bun 事件循环（需 worker_threads 或接受短阻塞）；流式会话 TTL/两遍识别/重采样需照搬；CI 无麦克风，只能测文件解码。
+  - 估算：一个中等 block（4 路由 + 流式会话仓库 + 测试），建议先迁离线 `/api/stt`，再迁 start/chunk/finish。
+- Workflow：**不建议只迁路由**。
+  - `status` 可读 `data/workflows/<id>.json`；但 `pause/cancel` 对运行中的工作流改的是 Python 进程内 `_LIVE` 标志，只迁路由会出现「TS 改了文件、Python 线程还在跑」。
+  - 真正迁移需要：orchestrator 引擎（约 900 行：节点校验、loop/map/condition、预算、落盘、resume）+ chat 集成（`_wf_exec_node` 约 300 行、`_wf_make_env` / worktree 回写、`run_workflow` 工具与 SSE）+ 前端 `workflow` 续跑参数处理。TS chat 目前完全没有 orchestrator / run_workflow / resume。
+  - 依赖面：agent 工具归一化、审批/写前必读/撤销、explore、code_mode、worktree 隔离、search。属于独立「编排引擎移植」项目。
+  - 估算：2-3 个 math arena 规模的 block，耦合与回归风险最高。
+- 建议：STT 可排期迁移（先离线后流式）；workflow 保持 Python 回落，除非明确要做「纯 TS 编排引擎」。
+- 基线确认：本轮未改代码，`tsc` 0 error、`bun test` 110 pass、60 个 integration、parity 29/29 仍成立。
+
+## [2026-11-29] TS 迁移网关改为「TS 优先 + 404 回落」；后台调度归属可切换
+
+- 问题/决策：原网关只按手工维护的 24 条 `MIGRATED` 把 `/api/*` 分给 TS，已迁移的 308 条里绝大多数仍被转到 Python，迁移等于没生效；同时 TS 与 Python 都在跑提醒调度和 30 秒工作流 tick，会重复提醒、重复跑工作流。本轮改为：默认先打 TS，只有 TS 路由未注册才回落 Python；后台调度默认交给 Python，用环境变量显式接管才由 TS 跑。
+- 解决方案/原因：
+  - `apps/gateway/src/index.ts` 整体重写：删除 `MIGRATED`；请求体只读一次（`req.arrayBuffer()`），`proxy(req, target, body)` 可重放；`unknownRoute(res)` 只在 `status===404` 且响应体为 `{error:"not found"}` 且不含 `ok` 时判定为「TS 未注册该路由」，业务 404 / 5xx 一律不回落。
+  - 新增 `PYTHON_ONLY` 精确集合（30 条）：聊天主链路与进程内状态（`/api/chat`、`/api/chat/attach`、`/api/stop`、审批/回答/撤销/解释、`/api/plan/review`）、会话写（new/rename/pin/reorder/group/delete/clear/bind/agent）、`/api/message/withdraw`、`/api/save/branch`、workflow 4 条、STT 识别 4 条、`/api/attach/reparse`、`/api/recognize`。原因：Python 仍持有会话内存聚合与进程内 `_LIVE`，两边同时写会互相覆盖。
+  - 鉴权保持：网关接受 Python 或 TS 任一 token，再替换成目标上游 token；非 `/api/`、`/share/`、`/archify/` 不鉴权。
+  - `apps/server/src/index.ts`：仅 `GM_TS_SCHEDULER === "1"` 时启动 `startScheduler()` 与 30 秒 `tick()`，否则打印「由 Python 调度器负责」。
+- 踩坑 / 与 Python 的差异：
+  1. 回落的判据必须窄：Python 的业务 404 也是 404，若按状态码回落会把「真正不存在的数据」重放一遍，甚至重复产生副作用。
+  2. 重放请求要求 body 可读两次，因此不能直接把 `req.body` 流交给 fetch；统一先 `arrayBuffer()`。
+  3. `PYTHON_ONLY` 是精确路径匹配（不含前缀），新增子路径要显式登记，避免误把同前缀的只读接口留在 Python。
+- 验证结果：新增 `tests/integration/gateway-routing.ts` **1/1**（迁移路由走 TS、GET 走 TS、PYTHON_ONLY 固定 Python、未注册 POST 回落并重放 body、业务 404/5xx 不回落、错误 token 403）；全量 `tsc` 0 error、`bun test` **110 pass**、**61 个 integration 全绿**、parity **31 个脚本全绿**。
+- 进度：路由仍为 308/316；STT 4 条与 workflow 4 条继续由 Python 提供，是否引入 WASM / 纯 TS 编排引擎待定。
+
+## [2026-11-29] TS 迁移：STT 识别 4 条（离线 / 流式 / 两遍精修 / 降噪）
+
+- 问题/决策：`/api/stt` 与 `stt/start|chunk|finish` 依赖 Python 的 sherpa-onnx。本轮引入 npm `sherpa-onnx@2.0.3`（WASM），把解码放进 `worker_threads`，避免同步 CPU 解码（0.2-0.7s）阻塞 Bun 事件循环；4 条路由全部改由 TS 提供。
+- 解决方案/原因：
+  - `domain/sttWorker.ts`：Worker 内持有离线 Paraformer、流式 zipformer、SenseVoice 精修、DPDFNet 降噪四个识别器（按文件路径缓存）与流式会话表；会话结构、120 秒 TTL 清扫、16k 线性重采样缓存、`isReady → decode` 循环、`inputFinished` 冲尾、降噪 `flush()` 冲尾音、两遍精修覆盖最终文本，全部对齐 `app/speech.py`。
+  - `domain/stt.ts`：主线程客户端；懒启动 Worker，`id` 关联请求/响应，`Float32Array` 走 transfer 零拷贝；Worker `error` / `exit` 时拒绝所有挂起请求并允许下次重建。
+  - `api/speech.ts`：4 条路由，参数校验、PCM 小端 int16 → float32、`X-Sample-Rate` 解析、错误文案（模型未就绪 / 没有收到音频数据 / 缺少 sid / 加载模型失败 / 识别失败）与 Python 逐字一致。
+  - `types/sherpa-onnx.d.ts`：上游无 .d.ts，只声明用到的识别器 / 流 / 降噪类型；运行时用默认导入（Bun 对 CJS 命名导出的静态分析会漏 `getVersion` 等内部函数）。
+  - 网关 `PYTHON_ONLY` 移除这 4 条，STT 不再回落 Python；`/api/workflow/*` 仍固定 Python。
+- 踩坑 / 与 Python 的差异：
+  1. 2025 版流式 zipformer 的 `modelType` 必须为空串，填 `"zipformer"` 会让 WASM abort（本轮真实模型复测再次确认）。
+  2. `getResult()` 返回的是 JSON 对象（`.text`），不是字符串；离线 / 在线都一样。
+  3. Worker 崩溃（如模型文件损坏导致 WASM abort）不会拖垮主服务：客户端拒绝挂起请求并重建 Worker，路由返回 500。
+  4. 显式 `stream.free()`：JS 侧没有 Python 的 GC 兜底，结束/清扫会话时释放 WASM 流。
+  5. 真实模型下首条流式会话冷启动约 3.3s（加载流式模型），之后 90-150ms/块；离线整段 5.6 秒音频约 1.6s，结束时的两遍精修约 0.9-1.8s。
+- 验证结果：
+  - 真实模型端到端（临时脚本，未入库）：`data/models/.../test_wavs/0.wav`（16k/16bit/单声道，5.6s）。离线 `/api/stt` 返回「对我做了介绍啊那么我想说的是呢大家如果对我的研究感兴趣呢」；流式逐块累积同一句话；`finish` 经 SenseVoice 精修后带标点「……感兴趣呢。」；`denoise=true` 路径同样成功；未知 sid 返回空文本。
+  - `tests/integration/stt-api.ts` 增加：chunk/finish 缺 sid 400、1 字节音频 400、降噪模型缺失 400。
+  - 全量：`tsc` 0 error、`bun test` **110 pass**、**61 个 integration 全绿**、parity **31 个脚本全绿**。
+- 进度：路由 **312/316（98.7%）**；剩余 4 条为 orchestrator workflow（`status|pause|resume|cancel`），保持 Python。
+
+## [2026-11-29] 收尾决策：正式采用 TS + Python 双运行时协作
+
+- 问题/决策：剩余 4 条 orchestrator workflow 路由是否继续迁移。按路由只占 4/317（1.3%），按代码量约 1.2k Python 行（占后端 1.4%），但工作量/风险占 5-8%（横穿 chat 主循环、审批、撤销/checkpoint、worktree、SSE、resume）。决定**正式采用协作模式**：TS 负责 313 条独立接口，Python 保留聊天主链路与 orchestrator，不再把剩余 4 条视为「未完成」。
+- 架构定义：
+  - TS（`ts/`）：笔记、知识库、会话读取、工作台、IDE、Git、阅读器、大厅、手机远控、STT（sherpa-onnx WASM Worker）、提醒任务等 313 条。
+  - Python（`app/`）：`/api/chat`、`/api/chat/attach`、`/api/stop`、会话写、审批/回答/撤销/计划评审、附件重解析/识图、orchestrator `status|pause|resume|cancel`。
+  - 网关：`/api/*` 默认 TS，仅「路由未注册」404 回落 Python；`PYTHON_ONLY` 为固定清单。
+  - 调度：提醒与工作台定时默认 Python，`GM_TS_SCHEDULER=1` 才由 TS 接管，避免双进程重复触发。
+- 原因：orchestrator 的 pause/cancel 改 Python 进程内 `_LIVE`，节点执行依赖 chat 的审批、撤销、worktree 与 SSE；拆两个引擎会出现会话状态与运行状态分叉，协作模式的收益高于全量迁移。
+- 文档更新：`readme.md` 技术栈增加 TS 后端行；项目结构加入 `ts/`；新增「10.1 双运行时协作（TypeScript + Python）」；已知限制注明 orchestrator 固定在 Python。`ts/apps/gateway/src/index.ts` 头部注释改为正式架构表述。
+- 验证：`tsc` 0 error、`gateway-routing` 通过（注释改动不影响行为）。
+
+## [2026-11-29] 启动链路接入 TS 协作栈；迁移网关成为正式入口
+
+- 问题/决策：此前 TS 服务与网关只在测试里启动，`main.py` / `Galgame_monster.bat` 仍直接把窗口指向 Python，TS 代码没有进入真实运行路径。本轮把启动器改为：网关占用原来的对外端口，Python 退到内部随机端口；浏览器、CLI、手机网关的地址保持不变，`localStorage` 不会因迁移重置。
+- 解决方案：
+  - `main.py`：新增 `_ts_available`（Bun + `ts/node_modules` + 网关源码都在才启用）、`_start_child`（起子进程并从 stdout 抓 `serving <port>`）、`_start_ts_stack`（先起 TS，再起网关）、`_stop_ts_children`（窗口关闭/异常时 taskkill 整棵子树）。启动顺序：Python（内部端口）→ 写 `server.json` → TS → 网关（对外端口）→ 写回 `server.json` / `app_port.txt` → 开窗口。
+  - 回退：没有 Bun、没装依赖或 `GM_DISABLE_TS=1` 时，Python 直接占用对外端口，行为与之前一致；TS 启动失败也会回退到 Python（该次对外端口可能变化）。
+  - `main.py` 现在尊重 `GM_DATA_DIR`（日志、server.json、app_port.txt、浏览器 profile 都跟着走），便于隔离测试。
+  - 网关修复为可当正式入口：
+    1. 请求头改为全量转发，只跳过逐跳头并替换 `X-Auth-Token`；`Host`、`Origin`、`Range`、`X-Stt-Sid` 都必须透传（Host 不转发会让 Python/TS 的同源校验返回 403）。
+    2. `idleTimeout` 60 → 255，避免长思考/SSE 被网关掐断。
+    3. 鉴权对齐 Python：`/api/*` 需要 Python 或 TS token；`/api/computer/bridge/*` 交给上游用 `X-Bridge-Key` 校验；`/share/`、`/archify/` 与静态资源把 URL 当凭证，不在网关拦。
+    4. OPTIONS 对齐 Python：`chrome-extension://` / `moz-extension://` 返回 204 + CORS，其它 403。
+- 验证：
+  - 临时脚本端到端（temp `GM_DATA_DIR`，未入库）：网关端口访问静态首页（Python）、`/api/hall/stock/list`（TS）、`/api/agent/rules_preset`（TS 专属）、`/api/session/rename`（Python 固定）、`/api/stt/chunk`（TS，缺 sid 400）、Origin 与 Host 不一致时 403，全部通过。
+  - `python -m py_compile main.py` 通过；`tsc` 0 error、`bun test` **110 pass**、**61 个 integration 全绿**、parity **31 个脚本全绿**。
+- 已知边界：手机访问网关仍在 `create_server` 内直接连 Python 内部端口，不经过迁移网关；桌面端与 CLI 已走网关。
+
+## [2026-11-29] 发布包内置 Bun 运行时（用户零安装）
+
+- 问题/决策：用户问「TS 语言是否需要用户装」。结论：TypeScript 编译器只是开发期类型检查，运行时不需要；真正需要的是 Bun 运行时与 `ts/node_modules`。决定随发布包携带 Bun + 依赖，终端用户不装 Bun 也能用上 TS 后端。
+- 实现：
+  - `runtime/bun/bun.exe`（110.0 MB，Bun 1.4.5）已放入项目。
+  - `main.py._bun_exe()` 查找顺序改为：`GM_BUN` 覆盖 → `runtime/bun/bun.exe`（或 `bun`）→ 系统 PATH → `~/.bun/bin/bun.exe`；找不到时自动退回 Python 单进程。
+  - `.gitignore` 增加 `/runtime/bun/`；`ts/node_modules/` 原本就忽略。发布 zip 必须手动包含两者；`git pull` 不会带下来。
+  - `readme.md` 更新环境要求、启动方式与发布包说明（约 +245MB）。
+- 体积参考：Bun 110.0 MB；`ts/node_modules` 134.7 MB / 4852 个文件（含 sherpa-onnx WASM 15.6 MB、canvas 原生模块等）。
+- 验证：`_bun_exe()` 返回 `runtime/bun/bun.exe`；用内置 Bun 起完整协作栈（Python 内部端口 + TS + 网关）后，`/api/agent/rules_preset` 走 TS 返回 200，`/api/session/rename` 走 Python 返回 200；`python -m py_compile main.py` 通过。
+- 边界：`runtime/bun` 与 `ts/node_modules` 不入 git；如果只用 git 更新，需要自行保留这两个目录或重新 `bun install`。
+
+## [2026-11-29] 发布包内置便携 Python（用户零安装、一键启动）
+
+- 问题/决策：此前终端用户仍需自己建 `.venv` 并 `pip install -r requirements.txt`。本轮把 Python 也打包进 `runtime/python`，发布包双击 `Galgame_monster.bat` 即可运行，不需要系统 Python、Bun 或联网装依赖。
+- 实现：
+  - 新增 `scripts/build_python_runtime.py`：以 `.venv` 解释器的 `sys.base_prefix` 为源，复制 `python.exe` / `pythonw.exe` / `python3*.dll` / `vcruntime*` / `DLLs/` / `tcl/` / 标准库 `Lib/`（排除 `site-packages`、`test`、`idlelib`、`__pycache__`），再把 `.venv\Lib\site-packages` 复制进 `runtime/python/Lib/site-packages`。
+  - 生成结果：`runtime/python` 596.8 MB，Python 3.13.5 x64；构建后自动验证 stdlib、全部依赖（requests / numpy / soundfile / matplotlib / cryptography / sherpa_onnx / pypdfium2 / fastembed / winpty / uiautomation 等）与 `import app.httpd`。
+  - `Galgame_monster.bat` 与 `gm.cmd` 选择解释器的顺序改为：`runtime/python` → `.venv` → 系统 Python。
+  - `.gitignore` 增加 `/runtime/python/`。发布包需包含 `runtime/python`、`runtime/bun` 与 `ts/node_modules`，合计约 840MB；`.venv` 可不打包。
+- 验证：用 `runtime\python\python.exe` 起完整协作栈（便携 Python + 内置 Bun + 网关），`/api/agent/rules_preset` 走 TS 200、`/api/session/rename` 走 Python 200，`PASS portable-python + vendored-bun`；`python -m py_compile main.py` 通过。
+- 边界：便携运行时与 Bun、node_modules 都不入库；只靠 `git pull` 更新时需保留或重新生成。`runtime/python` 内保留 pip/setuptools，插件安装 Python 依赖时仍可 `python -m pip install`。
+
+## [2026-11-29] 全量静态分析、低风险清理与 README 重构
+
+- 目标：排查「史山」代码，跑全量静态分析并修复能安全修复的问题，最后重构 README。
+- 静态分析结果：
+  - Python：`ruff check app scripts tests main.py server.py gm.py` 全通过；`compileall` 全通过；`pytest -q` 全通过（少量 skip）；无 `app.dojo` 等已删除模块的残留引用。
+  - TS：`tsc --noEmit` 通过；额外开启 `--noUnusedLocals --noUnusedParameters` 发现 33 处未使用符号，逐一处理后再次通过。
+- 代码清理（只动可直接证明无用的东西）：
+  - 删除未使用 import / 类型 / 辅助函数：backup、chat、hall_math、misc、sandbox、acceptance、toolResults、calendar、latex、sessions、share、speech、state、reader_translate、corporate、codeindex、memTool、mathArena 等。
+  - `debugger.ts` 的 `dead` 字段原本只写不读：改为在连接失败时把真实原因传给 `failAll`，报错更有信息量。
+  - `resolvePath` 的 `allowOutside`、`applyCorporateAction` 的 `playerId`、`trajectory` 的 `traceId` 是「对齐 Python 但当前无行为」的参数：重命名为 `_xxx` 并注释原因，避免后来者误以为生效。
+  - 测试里的未使用 import / 变量一并清理；`gateway-routing` 新增对 Python 上游 token 替换的断言。
+- 已确认的「史山」热点（本轮不强行拆）：
+  - Python `app/api/chat.py` 约 7.5k 行；TS `mathArena.ts` 3.3k、`interview.ts` 2.3k、`trajectory.ts` 2.0k；TS `api/chat.ts` 约 2.0k 行但未启用，内部仍有多处 `TODO(migration)`（附件 / refs / planner / ask policy / 计划快照）。
+  - Python 存量约 93k 行，TS 约 61k 行，前端约 87k 行；Python 实际活跃 sidecar 约 40k 行。
+- README 重构：
+  - 顶部改为双运行时定位与 3 秒速览；新增「1.3 运行时架构」图与路由分派表。
+  - 修正过期内容：功能大厅从 6 个改为 4 个（研究道场已删除）、学习观测并入数学竞技场、快捷方式 / gm 示例改为 runtime/python 优先、项目结构补充 runtime 与 TS 注释。
+  - 新增「9.1 代码现状与技术债」（路由覆盖、代码量、热点文件、静态基线、清理原则）。
+  - 新增「11. 开发、测试与发布包」（源码环境、静态分析、测试矩阵、发布包构建、环境变量）；FAQ 与许可证顺延为 12 / 13，并补充 TS/Python 协作、零安装、端口、运行时缺失等问题。
+- 全量回归：`tsc` 0 error（含未使用检查）、`bun test` **110 pass**、integration **61/61**、parity **31/31**、pytest 全通过、`py_compile` 通过。
+
+## [2026-11-29] 发布 3.6.0：版本号与发布包决策
+
+- 决策：本次发布使用 **3.6.0**；语音模型不打包（用户首次用语音时按 README 下载，包体保持约 840MB）。
+- 版本号同步：`app/store.py`、`app/share/__init__.py`、`ts/packages/shared/src/paths.ts`、README 徽章与「3.6.0 主要变化」；并重新生成 `ts/packages/shared/src/generated/legacy-static.json`（app_version=3.6.0）。
+- 发布包清单：包含 `app/ web/ ts/ runtime/ scripts/ resources/ main.py server.py gm.py gm.cmd Galgame_monster.bat app.ico requirements.txt`；必须包含 `runtime/python`（597MB）、`runtime/bun`（110MB）、`ts/node_modules`（135MB）；排除 `data/`（本机 5GB，含模型）、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
+- 发版门禁：`tsc` 0 error、`bun test` 110 pass、integration 61/61、parity 31/31、pytest 全通过、`py_compile` 通过；`runtime/python`（3.13.5）与 `runtime/bun`（1.4.5）均在位。
+- 注意：`runtime/` 与 `ts/node_modules/` 在 `.gitignore` 中，git push 不包含；必须用 zip 发布或单独分发这两个目录。
+
+## [2026-11-29] 修复：2077 空会话删不掉（TS/Python 会话缓存分叉）
+
+- 现象：用户通过「目录打开」创建的空会话「2077」（sandbox=`D:\Game\备份\2077`）删除后会自动回来；app.log 显示 `/api/session/delete -> py 200` 连续成功。
+- 根因（已实测）：
+  1. 运行中的 TS 服务在启动时把会话聚合缓存进内存；Python 删除会话后只写索引墓碑并删磁盘文件，TS 的 AGG 不会失效。
+  2. 前端删除后，`/api/state` 仍由 TS 提供（当时网关默认分派 TS），它继续返回已删除的 `s_9b51d0d792a5`，并把 current 覆盖回 2077；`current_session.json` 也是旧值。
+  3. 磁盘上 `sessions/index.json` 的 `deleted` 已含该会话，`session_store/<sid>.json` 与 `sessions/<sid>/` 已删除；Python `load_sessions()` 返回 11 条，TS `/api/state` 返回 12 条——两边缓存不一致。
+- 修复：把「会话状态」整体划回 Python 独占，避免 TS 缓存与 Python 进程内聚合分叉。网关 `PYTHON_ONLY` 新增：
+  `/api/state`、`/api/pending`、`/api/session/select|messages|search|export|handoff|qmark`、`/api/context/compress|summary|restore`。
+  这些路由不再经过 TS；TS 仍负责 279 条实际分派接口（实现 313 条，其余固定 Python）。
+- 注意：TS 侧 `/api/state` 等实现保留但不再分派，属于 dormant 代码；本次没有做 TS 缓存 mtime 重建（那会破坏 state-writes parity 的双缓存假设）。
+- 验证：
+  - 新增 gateway-routing 断言：`/api/state`、`/api/session/messages`、`/api/context/compress` 固定走 Python。
+  - `bun test` 110 pass、integration 61/61、parity 31/31；runner 在隔离数据下 23/23（在线跑时因正在运行的旧实例缓存未刷新会显示 22/23，重启即恢复）。
+  - pytest 全通过；`tsc` 0 error。
+- 用户操作：重启应用使新网关生效。磁盘上的 2077 已删除，重启后不会再出现；`current_session.json` 的旧 id 会被 Python 的成员校验忽略。
+
+## [2026-11-29] 全量测试与标签专项：12 项问题、无阻断
+
+- 问题/决策：按「全量测试 + 标签全链路专项」要求执行一轮回归，新增诊断脚本 `ts/tests/integration/tags-matrix.ts`（`bun run test:tags-matrix`），输出 PASS/ISSUE/INFO 而非硬断言，便于形成报告。
+- 解决方案/原因：
+  - 测试隔离：`GM_DATA_DIR` 临时目录 + `GM_PORT=0`，任务历史数据用 Bun SQLite 直接写入 `assistant.db`，覆盖 200 天前 open、3 天前完成、7 天窗口边界、2000 条批量任务。
+  - 标签覆盖五类载体：任务（逗号字符串）、任务模板（字段）、知识库节点（数组）、批注（JSON 数组）、记忆（tags 字段）。跨业务验证筛选、统计、展示、非法类型与 SQL 注入。
+- 验证结果：
+  - `tsc` 0 error；`bun test` 110 pass；61 个集成脚本 61/61；parity runner 23/23；state-writes 72/72；pytest 2144 passed / 9 skipped；ruff、compileall 通过。
+  - 标签专项 PASS 9 / ISSUE 12 / INFO 24；2000 条任务标签筛选 14ms、90 天统计 3ms。
+  - 结论：无阻断问题；主要缺陷为标签筛选子串误命中（`work` 命中 `homework`）、`%`/`_` 未转义、`tag_count` 不按 days 窗口、重复标签未去重、知识库 tags 类型未校验。
+- 相关代码/指令：`ts/tests/integration/tags-matrix.ts`、`TEST_REPORT.md`；报告命令 `.\.venv\Scripts\python.exe -m pytest tests --ignore=tests/test_archify.py -q`。
+- 踩坑：
+  1. 统计脚本最初只插 1 条「远古」标签，`tag_count` 只取 top 8，1 次计数被截断，误判为「时间窗口生效」；改为 10 条后复现真实问题。
+  2. 批注接口必须带有效 `session_id`，否则 404；SQL 注入 payload 不能与合法标签相同，否则误报。
+  3. `/api/kb/nodes` 只返回 `{kb,node,title,category}`，不返回 tags；检查节点标签要用 `/api/kb/get`。
+
+## [2026-11-29] 真实用户旅程 + 状态生命周期测试：1 个崩溃窗口复活缺陷
+
+- 问题/决策：普通集成测试每次都是全新临时目录 + 新进程，测不到 2077 这类「长驻实例 / 删除后复活 / 索引与磁盘不一致」问题。新增全栈生命周期脚本 `ts/tests/integration/lifecycle.ts`（`bun run test:lifecycle`），真实启动 网关 + TS + Python，并支持整套重启。
+- 解决方案/原因：
+  - 全部使用临时 `GM_DATA_DIR`，所有端口 `0` 随机；脚本结束自动停进程并删目录，不碰真实 `data/`。
+  - 覆盖会话（目录打开创建 / 设为当前 / 删除 / 重复删除 / 并发删除 / 只剩一条）、任务、知识库、笔记、批注、设置，以及两次重启复查。
+  - 半删除夹具：幽灵索引项、孤儿缓存、有墓碑半删除、无墓碑半删除（崩溃窗口）、失效 current 侧车、幽灵知识库。
+  - 跨运行时对照：同一读操作分别走网关、Python 直连、TS 直连。
+- 验证结果：PASS 58 / ISSUE 1 / INFO 8。
+  - 阻断：无。两次重启后数据保留 / 删除均正确；跨运行时任务、知识库、设置、笔记一致；网关日志确认 `session/* -> py`、`work/tasks -> ts`。
+  - 唯一逻辑缺陷：删除顺序是 `save_index` 在前、`drop_session_files`（写墓碑 + 删缓存）在后；若进程恰好在这两步之间退出，重启时索引无该会话、无墓碑、缓存文件还在，启动扫描会把它当 stray 恢复 → 用户看到「删了又回来」。
+  - 建议修复：先写墓碑再写索引，或先删缓存文件再写索引。
+  - 低优先级观察：幽灵知识库列表可见但 get 404；重复删除不存在的会话会把 `index.current` 重置为第一条，而 `current_session.json` 侧车仍指向原会话（侧车优先，用户无感）；TS 直连 `/api/state` 缓存不跟随新会话（网关已固定 Python，用户路径不受影响）。
+- 相关代码/指令：`ts/tests/integration/lifecycle.ts`、`TEST_REPORT.md` 第二轮章节；删除顺序见 `app/api/sessions.py`、`app/sessions.py#drop_session_files`、`ts/apps/server/src/domain/sessions.ts`。
+- 踩坑：
+  1. `/api/state` 是 GET（`app/httpd.py` 特判），用 POST 调会得到 404，导致整段状态断言误报；脚本里单独封装 `GState/PYState/TSState`。
+  2. 新环境启动会自动创建 1 条「新对话」，断言初始条数不能写死 3。
+  3. 有墓碑的半删除夹具必须同时从 `order` 移除并写入 `deleted`；只写 `deleted` 仍会因 `order` 命中而加载。
+  4. 重复删除不存在的会话时，`index.current` 会被改写，但 `current_session.json` 侧车优先，所以表面无变化；排查 current 问题要同时看两个源。
+
+## [2026-11-30] 标签与删除缺陷修复（12 项标签问题 + 删除原子性）
+
+- 问题/决策：前两轮测试确认的标签与删除缺陷统一修复。产品口径按用户确认：`tag_count` 跟随统计周期；记忆标签参与检索；只修确认缺陷，不做幽灵知识库降级与统一标签视图。
+- 解决方案/原因：
+  - 新增 `app/tags.py` / `ts/.../domain/tags.ts`：数组或中英文逗号字符串 → trim、去重、单项 40 字、最多 20 项；`escape_like` / `exact_tag_pattern` 供精确筛选。
+  - 任务 / 模板 / 知识库节点 / 批注 / 文献 / 记忆全部接入；知识库 `load_kb`/`loadKb` 在读取时也修复旧的字符串 tags。
+  - 任务标签筛选改为 `(',' || REPLACE(tags,'，',',') || ',') LIKE ? ESCAPE '\'`，入参 trim；`%`、`_`、`\` 转义，`work` 不再命中 `homework`。
+  - `tag_count` 同一任务按去重后的标签计数，并只统计 `created_at >= 周期起点` 的未完成任务。
+  - `/api/kb/nodes` 的 `q` 增加正文、标签、别名，和前端搜索范围一致。
+  - 记忆 `search` 的过滤条件加入 tags；`remember`/`add_memory` 写入时规范化标签。
+  - 会话删除顺序改为「cache → 删附件/存档/缓存（写内存墓碑）→ save_index → set_current」；重复删除不存在的 id 直接返回现状，不重置 current；分组删除同步处理。
+- 验证结果：
+  - `tsc` 0 error；`bun test` 110 pass；集成 63/63；tags-matrix PASS 20 / ISSUE 0；lifecycle PASS 59 / ISSUE 0。
+  - state-writes 72/72；隔离副本 parity runner 23/23；pytest 全通过；ruff / compileall 通过。
+  - 旧实例直接跑 parity runner 会出现 notes/tree、notes/graph 21/23，是长驻 Python 的笔记缓存与磁盘新文件不一致；隔离新进程 23/23。
+- 相关代码/指令：`app/tags.py`、`ts/apps/server/src/domain/tags.ts`、`app/task_engine.py`、`ts/apps/server/src/domain/taskEngine.ts`、`app/work_extras.py`、`ts/apps/server/src/domain/workExtras.ts`、`app/api/kb.py`、`ts/apps/server/src/api/kb.ts`、`app/anno.py`、`ts/apps/server/src/domain/anno.ts`、`app/memory.py`、`ts/apps/server/src/domain/memory.ts`、`app/api/sessions.py`、`ts/apps/server/src/api/sessions.ts`。
+- 踩坑：
+  1. SQLite 精确匹配要用 `','||tags||','` 再包一层，直接用 `tags LIKE '%tag%'` 仍会子串误命中。
+  2. lifecycle 里模拟「删除崩溃窗口」的夹具要跟着实现更新：修复后窗口变成「缓存已删、索引未写」，不能再造「缓存还在、索引已删、无墓碑」的旧窗口，否则会把设计上的 stray 恢复误报成缺陷。
+  3. `/api/kb/nodes` 返回的是 `{kb,node,title,category}`，断言节点 id 要用 `node` 字段，不是 `id`。
+  4. 记忆测试要直接测 `memory.remember` 的标签规范化，别只测 `add_memory`；两处入口都要覆盖。
+
+## [2026-11-30] 深度具体化对齐 Trae：风格路由 + 强制主模型
+
+- 问题/决策：Trae 的「优化输入内容」不是五问任务单，而是一次模型驱动的 prompt 扩写（单段、补分析维度/链路/交付物）。我们之前把 Trae 官方知识库推荐的「五问任务单」当成了优化器实现，导致输出形态不一致；另外 `_quick_chat` 在配置了 `light_model` 时会切轻量模型，与「深改走主模型」的文档描述不符。
+- 解决方案/原因：
+  - 新增 `style`（auto / trae / task）：
+    - `trae`：结构自适应扩写——分点输入按相同编号逐条展开，单段输入输出单段；补实现要点/分析维度、执行链路、交付物与验收；允许补通用候选方案与行业常识，但不编项目内具体事实；泛化输入返回 `style=clarify` 先澄清。
+    - `task`：保留原五问任务单（需要需求澄清时显式选择）。
+    - `auto`：默认使用 trae 自适应扩写；`task` 仅在用户显式切换时使用。
+  - 深度具体化强制主模型：Python 用 `hybrid_mode=off` 的配置副本 + `use_light=False`；TS 用 `mainCfg` + `useLight:false` + `cfg`，避免 `hybrid_mode=light` 把主对话也切到小模型。轻改仍按原逻辑走轻量模型。
+  - 前端预览卡显示风格徽标，新增「换成任务单 / 换成 Trae 扩写」；`clarify` 只显示澄清文本和「知道了」，不提供应用；「再具体一点」保留当前风格。
+  - 菜单文案改为「自动：按输入结构扩写 / 可切换任务单」。
+- 验证：
+  - `pytest tests/test_compose.py` 12 条全过；覆盖 trae/task/auto、泛化输入 clarify 与主模型。
+  - 新增 `ts/tests/integration/compose-deep.ts`：mock 模型服务验证 deep 走 main-model（即使 hybrid_mode=light）、trae/task 规则隔离、auto 自适应、clarify、polish 仍走 light-model、第二遍保留风格；6/6 通过。
+  - `tsc` 0 error；`bun test` 110 pass；`node --check web/composer.js / web/hk-doc.js`；ruff / compileall 通过。
+- 相关代码/指令：`app/api/misc.py`、`ts/apps/server/src/api/compose.ts`、`web/composer.js`、`web/index.html`、`web/css/base.css`、`web/hk-doc.js`、`tests/test_compose.py`、`ts/tests/integration/compose-deep.ts`。
+- 踩坑：
+  1. `getApiConf("chat")` 在 `hybrid_mode=light` 时返回的是 light 配置；只给 `quickChat` 传 `useLight:false` 不够，必须用 `hybrid_mode=off` 的配置副本拿主模型地址。
+  2. 显式 `style=task/trae` 时要强制响应里的 style，不能完全相信模型返回的 `style`，否则预览徽标会跳。
+  3. `scripts/hotkeys_test.js` 会被根目录 `bun test` 发现；`cmp.deep` 早就注册但没写进 `web/hk-doc.js`，补上文档条目后 82/82 通过。
+
+## [2026-11-30] 窗口只保留 Electron：删除浏览器 --app 回退，Ctrl+Shift+I 还给页面
+
+- 问题/决策：`Ctrl+Shift+I` 原本既是页面「深度具体化」快捷键，又被 Electron 壳的 `before-input-event` 绑成 DevTools；浏览器 `--app` 回退模式下这个键也归 Chromium。用户要求只保留 Electron，并保留 F12 开 DevTools，不再改深改快捷键。
+- 解决方案/原因：
+  - `main.py` 删除 `find_browser()` 与 Edge/Chrome `--app` 启动分支；`open_app_window()` 只启动 `desktop/node_modules/electron/dist/electron.exe`。Electron 壳缺失或启动失败时弹框提示 `desktop/node_modules` 未安装，并退出，不再打开浏览器窗口。
+  - 清理不再使用的 `PROFILE_DIR`、`WINDOW_W/WINDOW_H`、`webbrowser` 导入；单实例注释从 `.browser_profile` 改为「争同一份 data/」。
+  - `desktop/main.js` 的 `before-input-event` 只保留 F12 开 DevTools；Ctrl+Shift+I 不再拦截，交给页面 `hotkeys.js` 的 `cmp.deep`。
+  - 文档同步：Electron 壳从「可选」改为「必需」；发布包必须带 `desktop/node_modules`；`.browser_profile` 标为旧版遗留缓存。
+- 验证：
+  - `python -c "import main; print(main._electron_shell())"` 返回本机 Electron 路径；`find_browser` 已不存在。
+  - `node --check desktop/main.js`、`py_compile main.py`、ruff、compileall 通过。
+  - 页面快捷键未改：`cmp.deep` 仍为 Ctrl+Shift+I；Electron 下会正常进入输入框的 keydown。
+- 相关代码/指令：`main.py`、`desktop/main.js`、`readme.md`、`scripts/make_shortcut.ps1`。
+- 注意：
+  1. 源码开发必须先在 `desktop/` 执行 `npm install`；发布包必须带 `desktop/node_modules`，否则启动会弹「Electron 窗口壳不可用」。
+  2. F12 仍是 DevTools；如果用户自定义了 `cmp.deep`，以自定义键为准。
+  3. 旧版 `data/.browser_profile/` 已不再使用，可删除或继续忽略。
+
+## [2026-11-30] 全库技术架构审查：会话双写、活跃流错位、路由三注册表、依赖与 CI 缺口
+
+- 问题/决策：按「代码质量 / 性能 / 架构 / 依赖 / 安全 / 可维护性 / 可扩展性 / 测试 / 开发体验」做了一次只读审查，结论写入 `ARCHITECTURE_REVIEW.md`（按 P0/P1/P2/P3 分级，每项含证据、收益、成本、做法、验收）。
+- 关键结论（均可复核）：
+  1. 会话双写：`ts/apps/server/src/api/memory.ts:152`、`scene.ts:30`、`storage.ts:62` 会调 `saveSessions()`；这三个路径不在网关 `PYTHON_ONLY`（`ts/apps/gateway/src/index.ts:30-69`），而 Python `app/sessions.py:613-617` 的 `_AGG` 常驻不失效、跨进程无锁 → 可能丢失更新。短期修法：把 `/api/memory/save`、`/api/scene`、`/api/storage/compact|maintenance` 加进 `PYTHON_ONLY`。
+  2. 活跃流错位：`ts/.../api/storage.ts:210` 与 `misc.ts:234` 用 TS 本地 `activeStreamCount()`，真实流在 Python（`app/api/misc.py:143` 有 `active_streams`），导致清理任务可能在生成中执行。
+  3. 路由三套注册表：`app/registry.py:19-23` 的 `@route`（206 条）+ `app/httpd.py:504-611` 内联 POST 字典（约 108 条，兜底 `:612`）+ `httpd.py:412-422` 的 5 条 GET 特判；新增接口容易只改一处而 404。
+  4. 依赖无锁：`requirements.txt` 全 `>=`；实测 sherpa 1.13.8（Python）vs 2.0.3（TS）；Electron 45.0.0。CI（`.github/workflows/ci.yml`）只跑 ruff/compileall/pytest，不含 tsc/bun test/61 个集成脚本/parity。
+  5. 安全：`app/httpd.py:252-264` 按 Content-Length 全量读 body 无上限；`:83-88` CSP 仅 `frame-ancestors`；`:327-328` token 用 `==`；`app/deploy.py:179` 部署服务绑 `0.0.0.0`（是局域网预览的设计，需改成显式开关）。
+  6. 性能：`app/task_engine.py:452-461` 任务列表 N+1；`:444-448` 三列前置 `%q%` LIKE；`app/db.py:47` 只有 `(status, updated_at DESC)` 索引。
+  7. 数据：`data/` 实测 5.03 GB / 25,598 文件；`saves` 1.95 GB（单档 87 MB JSON）、`models` 568 MB、`sessions` 211 MB、`.browser_profile` 551 MB（Electron-only 后已是死数据）。
+  8. 维护面：`app/api/chat.py` 442 KB / 7,514 行、`web/chat.js` 344 KB、`web/ide-core.js` 243 KB、`web/index.html` 240 KB（71 个 script）、`web/css/base.css` 229 KB；`app/` 有 935 处 `except Exception`；`ts/api/chat.ts`（82 KB）注册的 `/api/chat|attach|stop` 全在 `PYTHON_ONLY` 里，运行时不可达。
+- 正面项（不要误伤）：Electron 已开 `contextIsolation`、关 `nodeIntegration`、限制导航/权限（`desktop/main.js:199-204,275-295`）；HTTP 层有统一异常兜底与堆栈日志（`app/httpd.py:615-626`）；静态资源已有 ETag/304/gzip（`app/httpd.py:672-690`）；SQLite 是每线程连接复用，不是每请求新建。
+- 复查提示：`ruff.toml:6` 的 `target-version = "py310"` 与 Python 3.13 不一致；仓库无 ESLint/Prettier/Biome；`tsconfig` 的 `noUncheckedIndexedAccess: false`。
+- 相关代码/指令：`ARCHITECTURE_REVIEW.md`（完整报告）、`app/registry.py`、`app/httpd.py`、`app/sessions.py`、`ts/apps/gateway/src/index.ts`、`ts/apps/server/src/domain/sessions.ts`、`app/task_engine.py`、`app/db.py`、`.github/workflows/ci.yml`、`requirements.txt`。
+- 运行提示（本窗口踩坑）：PowerShell 命令里的 `$` 变量会被外层吞掉（`$_.Length` 变成 `.Length`），测量目录请改用 Python 脚本或避免 `$`；`Get-ChildItem -Include` 需配合 `-Recurse` 或 `-Path` 通配。
+- 注意：本轮只读审查，未改任何业务代码；后续落地按报告第 7 节分批执行，每批先跑 `pytest` / `bun test` / 相关集成脚本。
+
+## [2026-11-30] Python → TS 迁移剩余工程量盘点（目标定为 B：Python 只留 OS 能力）
+
+- 问题/决策：用户问"继续重写 py 还剩多少工程量"，盘点后决定走 B 方案——聊天 / Agent / 搜索 / 编排转 TS，Python 只保留 computer / MCP / sandbox 等 OS 级能力。
+- 盘点结果（脚本统计，可复算）：
+  - Python `app/` 共 251 个 `.py` / 100,694 行；TS `apps/server/src` 64,837 行；同名已迁移模块 132 个。
+  - 路由：Python 真实路由 316 条（`/api/foo` 只是 `app/registry.py:9` 的文档示例），TS `route()` 314 条，未覆盖 4 条——`/api/workflow/status|pause|resume|cancel`（对应 `app/orchestrator.py`）。
+  - 网关 `PYTHON_ONLY` 38 条里 34 条 TS 已有实现，只是没放行；差 4 条编排控制。
+  - 已核实未迁移产品代码约 18,619 行：Agent 运行时 4,127、质量/媒体工具 3,653、OS/设备 3,159、检索/研究 3,109、代码智能/执行 2,824、编排 908、MCP 839。
+  - 聊天行为差：`app/api/chat.py` 7,952 行 vs `ts/.../api/chat.ts` 2,017 行，约 5,900 行。
+  - 合计剩余约 2.2–2.4 万行 ≈ 现有 TS 代码的 34%。
+- 缺口证据（代码里已写明，不是推测）：
+  - `TODO(migration)` / `NOT_MIGRATED` 共 42 处；`ts/.../domain/capBuiltin.ts:483-517` 的 `search.web`、`doc.read`、`doc_create`、全部 `stock.*` 直接返回"尚未迁移"。
+  - `ts/.../domain/workflow.ts:5` 的 `tts.speak`、`agent.run` 明确报错；`domain/calendar.ts:6` 计划任务/提醒轮询未迁移；`domain/reader.ts:7` Word/PPT 与版式还原导出未迁移；`api/chat.ts` 有附件、planner 草案、ask 策略、计划快照、压缩取消等 7 处 TODO。
+- B 方案执行顺序：B0 会话唯一写者与版本号 → B1 聊天主链路 10 项缺口 → B4 编排 → B3 检索/研究 → B2 工具面 → B5 质量/媒体 → B6 网关逐域摘除 `PYTHON_ONLY`（失败可回落）→ B7 parity/集成进 CI。
+- 相关代码/指令：`ts/apps/gateway/src/index.ts:30-69`、`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/capBuiltin.ts`、`app/orchestrator.py`、`app/search*.py`、`app/computer/`。
+- 注意：
+  1. 迁移 chat 前必须先定"会话唯一写者"，否则 TS 接管写会话会让上一轮审查的 H1 双写问题扩大。
+  2. `iconv-lite` 已在 `ts/package.json` 依赖里，GB18030 写文件可以直接补，不需要新依赖。
+  3. 行数只是粗算；聊天是"每行最贵"的部分，要按行为等价验收而不是能跑。
+
+## [2026-11-30] B 方案第一批：会话并发写探测、GB18030 写回、SessionStart、carried plan
+
+- 问题/决策：按 B 方案（TS 接管聊天/Agent，Python 只留 OS 能力）开工第一批。原则是先做"只加观测、不改写者"和低风险缺口，避免在翻转网关前扩大双写问题。
+- 改动：
+  1. 会话缓存并发写探测（B0 观察版）：
+     - TS `ts/apps/server/src/domain/sessions.ts`：`readCache` 记录 mtime/rev；`writeCache` 写前比较 mtime，发现磁盘比载入新就打印 `[存储] 会话 … 检测到外部写入`；缓存 JSON 增加 `rev` 字段；`resetCache` 清空映射。**只告警、不阻断、不改写者**。
+     - Python `app/sessions.py`：`_CACHE_MTIME` 记录载入/写入 mtime，`_write_cache` 做同样的告警。两侧日志格式一致，便于 grep。
+  2. GB18030 写回：`ts/apps/server/src/domain/agent/writeTools.ts` 引入 `iconv-lite`，`writeEncoded` 支持 utf-8 / utf-8-sig / gb18030；`editFile` 删除"暂不支持"分支，改走 `writeEncoded`，与 `app/agent/tools_files.py:800` 的 `write_enc` 对齐。
+  3. SessionStart：`ts/apps/server/src/api/sessions.ts` 调 `sessionStart()`，把返回写入 `hook_session_context`（截 6000），与 `app/api/sessions.py:33-40` 一致；TS chat 的 `chat.ts:498` 本来就会读这个字段。
+  4. carried plan：`ts/apps/server/src/api/chat.ts` 的 `/api/chat/attach` 首帧补发最近一条带 steps 的计划，附 `carried:true`，对齐 `app/api/chat.py:2457-2468`。
+  5. parity 用例：`ts/tests/parity/tools-write.ts` 增加 GB18030 文件 seed 与 `edit_file` 用例。
+- 验证：
+  - `bunx tsc --noEmit` 0 error。
+  - `bun test`（ts）：110 pass / 0 fail。
+  - `pytest tests --ignore=tests/test_archify.py -q`：退出码 0，9 skipped。
+  - `ts/tests/parity/tools-write.ts`：51/51 一致（含新增 GB18030）。
+  - `parity/runner.ts` 23/23；`parity/state-writes.ts` 72/72。
+- 暂缓（明确原因）：
+  1. **smart/auto 提问策略**：依赖 `app/autonomy_policy.py`，TS 没有对应模块，需先迁移策略本身。
+  2. **planner 子代理草案**：依赖规划者子代理与模型调用，属于独立切片。
+  3. 38 条 `PYTHON_ONLY` 的行为级 parity 对账：本轮只跑了现有三套 parity 作基线；逐路径字段对账需要单独建 harness。
+- 相关代码/指令：`ts/apps/server/src/domain/sessions.ts`、`app/sessions.py`、`ts/apps/server/src/domain/agent/writeTools.ts`、`ts/apps/server/src/api/sessions.ts`、`ts/apps/server/src/api/chat.ts`、`ts/tests/parity/tools-write.ts`。
+- 注意：
+  1. 新增的 `rev` 只有 TS 写，Python 不写也不读；它目前只是观测字段，不是并发控制依据。
+  2. 这四处 TS 改动里有三处（session/new、chat/attach）在网关翻转前仍是"休眠代码"，运行时走的还是 Python。
+  3. 整个 `ts/` 目录当前未被 git 跟踪，`git diff` 看不到 TS 改动，评审要直接看文件。
+
+## [2026-11-30] B0 单写者 + B1 中小缺口：提问策略 / spill / 用量明细 / 压缩互斥
+
+- 问题/决策：用户要求一次做完 B0+B1。实际排查后，B1 的 10 个缺口里有 2 个（compress 互斥、Skill 索引）其实早已在 `chat.ts` 落地，只剩注释没删；另有 3 个依赖尚未迁移的子系统（docparse/vision、auto_delegate 子代理），本轮先做能安全验证的部分。
+- 改动：
+  1. **B0 单写者（当前阶段）**：`ts/apps/gateway/src/index.ts` 把 `/api/memory/save`、`/api/scene`、`/api/storage/compact`、`/api/storage/maintenance` 加入 `PYTHON_ONLY`，会话写入口收敛到 Python；顺带修掉 `/api/storage/maintenance` 用 TS `activeStreamCount()` 判断活跃流的错位。
+  2. `ts/domain/autonomyPolicy.ts`：完整移植 `app/autonomy_policy.py`（三档策略、风险分类、轻量模型代答、`splitAskPolicy`）。
+  3. `ts/api/chat.ts`：`runTurn` 增加 `questionPolicy`，ask_user 分支接入 `splitAskPolicy`；默认 `ask` 行为不变，`smart/auto` 才会代答。
+  4. `ts/domain/agent/toolResults.ts`：`read_tool_result` 支持 `sp_xxx` 落盘句柄（同请求句柄找不到时回落 `data/spills`）。
+  5. `ts/domain/usage.ts`：新增 `roundsForTurn`（读流水尾部 1MB 反查 `rounds_detail`）；`ts/domain/context.ts` 的 `lastInputDetail` 接入，`source` 现在是 `message | usage_log | none`。
+  6. `ts/domain/chat/prepare.ts`：补 `compressBusy` 拒绝（409 compressing），与 `app/api/chat_prepare.py:56` 对齐，删掉过期 TODO。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` 115 pass（新增 `tests/unit/util_autonomy_policy.test.ts` 5 条）。
+  - `parity/state-writes` 72/72；`parity/tools-write` 51/51。
+- 踩坑（重要）：
+  1. **不要在 TS 单侧给会话聚合体加 index mtime 失效**。`tests/parity/state-writes.ts` 让两个后端共用同一个临时数据目录，并且都保留进程内 `_AGG`；只在 TS 侧按 index mtime 重建，会让 TS 读到 Python 刚写的新状态、Python 仍用旧内存，结果从 72/72 掉到 54/72。要改必须两个运行时一起改，或给 parity 加显式 reset 通道。已回退该改动。
+  2. 新增单测文件必须排在 `core.test.ts` 之后（`bun test` 同进程按文件名顺序加载，`core.test.ts` 在模块加载时设置 `GM_DATA_DIR`）。命名为 `util_*.test.ts` 即可。
+- B1 仍缺（依赖未迁移子系统）：
+  1. `refs`（`#` chip / `@folder` 等）：需移植 `app/fileref.py` 360 行；
+  2. 图片 / 文档附件解析：`app/attachments.py` 137 + `app/docparse.py` 544，含 PDF 文本层与 OCR；
+  3. planner 草案：依赖 `app/auto_delegate.py` + `agent_job` / `delegate` 子代理运行时；
+  4. 提问卡附件（`_register_ask_uploads`）：依赖第 2 项的 docparse。
+- 相关代码/指令：`ts/apps/gateway/src/index.ts`、`ts/apps/server/src/domain/autonomyPolicy.ts`、`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/agent/toolResults.ts`、`ts/apps/server/src/domain/usage.ts`、`ts/apps/server/src/domain/context.ts`、`ts/apps/server/src/domain/chat/prepare.ts`。
+
+## [2026-11-30] B1 输入侧补齐：文件引用、图片/文档附件、提问卡附件
+
+- 问题/决策：B1 剩余 4 项里，refs / 附件 / 提问卡附件其实只差"接线"——`docparse`、`vision`、`msgText` 的 refs/docs 渲染在 TS 早已存在，缺的是发送时解析与落盘。planner 草案仍依赖子代理运行时，本轮不做。
+- 改动：
+  1. `ts/domain/fileref.ts`：完整移植 `app/fileref.py`（`@路径` 展开、folder / code / problems / doc / memory / terminal / git / rule 引用、总量与条数上限）。
+  2. `ts/domain/chatRefs.ts`：移植 `_client_refs` / `_special_refs` / `_past_chat_ref` / `_auto_code_refs`（`@folder`、`@workspace`、`@rule`、`@problems`、`@chat`、代码索引自动召回）。
+  3. `ts/domain/uploads.ts`：新增 `saveUpload`（base64 落盘、按 MIME / 原名定扩展名、uuid 文件名）。
+  4. `ts/domain/docparse.ts`：新增 `pdfPageText`（`unpdf` 逐页文本，供 `@a.pdf#3` 用）。
+  5. `ts/domain/askAttachments.ts`：移植提问卡附件落盘 + 解析。
+  6. `ts/api/chat.ts`：新消息发送前解析 refs / 图片 / 文档；图片走 `recognizeWith("chat")`，失败回落视觉通道，结果写 `vision`；文档解析后写 `docs[].text`；提问卡附件在 `waitAnswers` 后挂到最后一条用户消息。
+  7. `ts/domain/agent/asks.ts`：`submitAnswers` 增加 attachments，`waitAnswers` 返回 `{answers, attachments}`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error。
+  - `bun test` **120 pass**（新增 `util_input_refs.test.ts` 5 条）。
+  - `bun run tests/integration/chat-compress.ts` 1/1。
+  - `parity/state-writes` 72/72；`parity/tools-write` 51/51。
+- 语义差异（有意）：
+  1. Python 图片会按模型能力拼多模态 content；TS 先用识图模型转成 `vision` 文本，失败再走视觉通道，行为等价但 token 结构不同。
+  2. 扫描件 PDF：TS 只取文本层，没有文本时返回明确提示；OCR 逐页识别未移植。
+  3. `traj_turn` 锚点仍未写进消息（轨迹记录本身已有）。
+- 剩余（B1 只差 1 项）：planner 草案，依赖 `auto_delegate.py` 196 + `delegate.py` 157 + `agent_job.py` 124 + `agent/dispatch.py` 656 + `agent/groups.py` 359 + `agent/prompt.py` 1079 ≈ 2,571 行。
+- 下一批建议：子代理运行时（上述 5 个模块，约 1,492 行）+ planner 接线，正好是一次 ~10% 的批量，并能让 B1 收尾。
+- 相关代码/指令：`ts/domain/fileref.ts`、`ts/domain/chatRefs.ts`、`ts/domain/uploads.ts`、`ts/domain/askAttachments.ts`、`ts/domain/docparse.ts`、`ts/api/chat.ts`、`ts/domain/agent/asks.ts`。
+
+## [2026-11-30] B1 收尾：explore 子代理运行时 + delegate/auto_delegate + planner 草案
+
+- 问题/决策：B1 最后一项 planner 依赖整条子代理运行时。原以为 `ts/domain/explore.ts` 已迁移，实际只有 status/result/cancel（223 行），`app/explore.py` 的 run/批次执行完全没迁。本批把运行时补齐。
+- 改动：
+  1. `ts/domain/explore.ts`：从 223 行扩到 2,286 行，补齐 `run` / `startBackground` / `followup` / `formatFollowup` / `listJobs` / `formatJobs`、角色执行、证据核对、验收、批次快照、预算/轮数/超时。保留原 status/result/cancel/formatResults 行为。
+  2. `ts/domain/delegate.ts`：移植 `app/delegate.py`（resolve / pipeline / 后台批次 / 写隔离提示）。
+  3. `ts/domain/autoDelegate.ts`：移植 `app/auto_delegate.py`（planWorthy / planPrompt / plannerPlanArgs / planNote / reviewPrompt / runAgent / firstText / routeHint）。
+  4. `ts/api/chat.ts`：回合开始前按 `agent_auto_plan` + `agent_explore_enabled` + `planWorthy` 跑 planner，草案注入动态尾部；planner 失败只打日志不阻断。
+- 未迁移（explore 内已注释，返回明确错误）：
+  1. worktree 隔离（TS 无 `app/worktree.py`）；
+  2. `tool_meta` / MCP server 过滤（TS 无对应注册表）；
+  3. Python 线程池 → `Promise.all` + 总时长截止。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **137 pass**（新增 `util_explore_core` 12 条 + `util_auto_delegate` 5 条）。
+  - `tests/integration/chat-compress.ts` 1/1；`parity/state-writes` 72/72；`parity/tools-write` 51/51。
+- 进度口径：
+  - 本批约 2,500 行（explore 2,000+ / delegate 200 / autoDelegate 200 / 接线与测试 100+），按剩余量约 **12–13%**。
+  - **B1 聊天主链路 10/10 已补齐**（附件、refs、策略、快照、压缩、SessionStart、spill、用量明细、提问卡附件、planner）。
+  - 之前盘点漏算了 explore 的 ~1,600 行；累计完成约 5,000–5,500 行，剩余约 1.4–1.5 万行。
+- 下一批建议（约 10%）：`quality_gate.py` 777 + `agent/prompt.py` 1,079 ≈ 1,856 行；再下一批：检索/研究 3,109。
+
+## [2026-11-30] B2 批次：quality_gate + agent prompt + agent_job 巡检
+
+- 问题/决策：继续按 ≥10% 批量推进；本批把 Agent 运行时的提示与验收补上，并让工作流的 `agent.run` 真正可用。
+- 改动：
+  1. `ts/domain/qualityGate.ts`（1,101 行）：移植 `app/quality_gate.py`，含 `parseReport` / `mergeReport` / `buildFacts` / `normalizeChallenges` / `run` / `reviewText` 等；`run` 支持 `ctx.chatFn` / `ctx.toolFn` mock。
+  2. `ts/domain/agent/prompt.ts`（1,234 行）：移植 `app/agent/prompt.py`，完整提示词段落（普通/compact 工具清单、规则、能力边界、决策表、视觉协议、22 条意图 hint）。
+  3. `ts/domain/agentJob.ts`（134 行）：移植 `app/agent_job.py` 只读巡检（五项只读工具、轮数/时长双上限、NO_FINDINGS）。
+  4. `ts/domain/workflow.ts`：`agent.run` 从"尚未迁移"改为调用 `agentJob.run`，按 `report=always|findings` 决定是否通知。
+- 未迁移（均有明确错误/注释）：
+  1. quality_gate 的 `tool_meta` / MCP 过滤；
+  2. prompt 的 `app/langs.py` 语言画像（`profile_line`）；
+  3. agent_job 只支持五项只读工具（与 Python 一致）。
+  4. 意图路由：`prompt.ts` 的 `intentHint` 已接进 `api/chat.ts` 的 `dynTail`（只接非 web_search 的提示；web_search 等检索配置就绪后再接）。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **197 pass / 0 fail**（27 文件）。
+  - `chat-compress` 1/1；`workflow-api` 1/1；`parity/state-writes` 72/72。
+- 进度口径：本批约 **2,469 行**，约剩余量 **13%**；累计约 6,000 行，剩余约 **1.2–1.3 万行**。
+- 下一批建议（约 15%）：检索/研究栈 `search*.py` 2,163 + `research.py` 400 + `webprobe.py` 427 + `repomap.py` 212 ≈ 3,200 行。
+
+## [2026-11-30] 检索/研究栈迁移（3,782 行）
+
+- 问题/决策：一次批量迁移搜索与研究工作台；搜索栈是任务/工作流联网检索的底座，research 是跨轮证据台账。
+- 新增文件（`ts/apps/server/src/domain/`）：
+  - `search.ts` 1,005 / `searchEngines.ts` 349 / `searchCache.ts` 117 / `searchRank.ts` 341
+  - `searchPlan.ts` 184 / `searchEvidence.ts` 131 / `searchVerify.ts` 126 / `searchStats.ts` 133
+  - `research.ts` 489 / `webprobe.ts` 516 / `repomap.ts` 391
+- 接线：`capBuiltin.ts` 的 `search.web` 从 "尚未迁移" 改为真正执行（plan → searchWeb → rankHits → 编号列表）。
+- 未迁移项（均有注释/明确降级）：
+  1. 本地向量语义排序（原用 `codeindex.embed_texts` + numpy）：TS 无 ONNX，`rankHits` 回退词法，保留 `semantic` 注入参数；
+  2. `_public_get` 的 stream 模式（搜索链路不用）；
+  3. webprobe 截图 + 视觉描述（依赖 `app.imaging`，返回「未迁移：imaging」）；
+  4. repomap 的 Python `ast` 改为正则 + 缩进，符号标 `confidence: "low"`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **228 pass / 0 fail**（29 文件）。
+  - `misc-api` 1/1；`work-tasks` 1/1；`parity/state-writes` 72/72。
+- 进度口径：本批 **3,782 行**，约剩余量 **19–20%**；累计约 **9,800 行**，B 口径剩余约 **9,000–10,000 行**。
+- 下一批建议（约 10%）：`orchestrator.py` 908（4 条控制路由）+ `agent/dispatch.py` 656 + `agent/groups.py` 359 ≈ 1,923 行，正好补齐编排层。
+
+## [2026-11-30] 编排层 + doc_create + 影子快照（2,183 行）
+
+- 问题/决策：`dispatch.py` / `groups.py` 在 TS 已有等价实现（`agent/registry.ts` + `prompt.ts` 的 TOOL_GROUPS），不再重复移植；改为移植真正缺的编排引擎、文档生成与快照。
+- 改动：
+  1. `ts/domain/orchestrator.ts`（1,071 行）：持久化工作流引擎（`normalize` / `checkGraph` / `render` / `whenOk` / `start` / `resume` / `pause` / `cancel` / `setFlag` / `ready` / `settle`），状态落 `data/workflows/<wf>.json`，节点执行用注入的 `execNode`。
+  2. `ts/api/workflow.ts`：补齐 `/api/workflow/status|pause|cancel|resume` 4 条路由（此前 TS 完全缺失）。
+  3. `ts/domain/agent/docCreate.ts`（862 行）：`doc_create` 生成 docx / xlsx / pptx / pdf；Office 用 `fflate` 手写 OOXML，PDF 用 `pdfkit`。
+  4. `ts/domain/agent/snapshot.ts`（250 行）：影子 git 检查点（bare 仓库 + tag + blob），没装 git 时整体降级。
+  5. `ts/domain/capBuiltin.ts`：`doc_create` 从 "尚未迁移" 改为真正生成文件。
+- 未迁移/差异：
+  1. orchestrator 的节点执行仍要调用方注入 `execNode`；TS 聊天/工作流尚未把工具执行接进来（start/resume 目前只对测试注入生效）。
+  2. docx/xlsx/pptx 是手写最小 OOXML，复杂版式不如 python-docx；PDF 用 pdfkit 近似排版。
+  3. snapshot 依赖本机 `git`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **250 pass / 0 fail**（31 文件）。
+  - `workflow-api` 1/1；`parity/state-writes` 72/72。
+- 进度口径：本批 **2,183 行**，约 **11–12%**；累计约 **12,000 行**，B 口径剩余约 **7,000–8,000 行**。
+- 下一批建议：`codeindex` 剩余 + `codesym.py` 500（AST 用正则近似）或 `agent/tools_media.py` 495 + 质量/媒体余项（依赖 Pillow/numpy，需评估是否保留 Python）。
+
+## [2026-11-30] 代码智能 + 工作树 + 视觉 QA（3,942 行）
+
+- 问题/决策：补齐代码符号、worktree 隔离、视觉/图像指标三类能力；其中 imagecmp/visualQa 用现有 `@napi-rs/canvas` 解码替代 Pillow。
+- 新增文件（`ts/apps/server/src/domain/`）：
+  - `codesym.ts` 755 / `worktree.ts` 475 / `exportMd.ts` 7 / `fileCaps.ts` 79 / `skillCaps.ts` 55 / `sandboxLauncher.ts` 83
+  - `agent/toolsDeploy.ts` 175 / `agent/toolsComputer.ts` 189
+  - `imagecmp.ts` 1,045 / `visualQa.ts` 1,079
+- 未迁移/差异：
+  1. codesym 的 Python `ast` 改正则 + 缩进，结果标 `confidence:"low"`；
+  2. deploy / computer 的 TS 后端不存在，改为可注入 runner 的外部命令桥（`GM_DEPLOY_CMD` / `GM_COMPUTER_CMD`），未配置时明确报错；
+  3. visualQa 的 `describe=true` 视觉模型描述（依赖 `app.imaging`）未迁移，报告里标注；
+  4. Pillow 的重采样用 canvas 近似。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **272 pass / 0 fail**（33 文件）。
+  - `misc-api` 1/1；`parity/state-writes` 72/72。
+- 进度口径：本批 **3,942 行**，约 **20%**；累计约 **16,000 行**，B 口径剩余约 **4,000–5,000 行**。
+- 下一批建议（收尾）：reader 的 Word/PPT 与版式导出缺口（~1,300）+ `agent/tools_media.py` 495 + `archify.py` 430 + `assets.py` 440 ≈ 2,665 行；做完后只剩 plugin_manager / audio / mesh 等长尾。
+
+## [2026-11-30] 阅读器缺口 + 媒体/资产/网格（~2,738 行）
+
+- 问题/决策：补齐 reader 的 Word/PPT 与版式导出，同时把媒体工具链落到 TS（canvas 替代 Pillow）。
+- 改动：
+  1. `reader.ts` 531→692：新增 `parseDoc` / `parseDocument`，docx/pptx 复用 `docparse` 抽文本、伪分页；PDF 块补 `rect/lines/parts`，缓存版本升 2。
+  2. `reader_export.ts` 404→577：`layout-mono` / `layout-dual` 用 pdfkit 按原页 rect 近似还原；缺译/越界通过 `warnings` 明示。
+  3. `api/reader.ts` 全部走 `parseDocument`，导出响应透出 `warn`。
+  4. 新增 `assets.ts` 625 / `archify.ts` 527 / `mesh.ts` 537 / `agent/toolsMedia.ts` 715。
+- 未迁移：
+  1. reader 的行内公式占位保护、图表/公式裁图嵌 PDF、matplotlib 数学排版、reportlab 字体回退；
+  2. `audio.py`：音频工具明确返回「未迁移：audio」，`assets.audioInfo` 仅支持 WAV；
+  3. `see_image` 多图只发第一张；render_check 的视觉描述仍标注未迁移；
+  4. archify 的视觉布局评审不调模型，只透传回执。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **300 pass / 0 fail**（35 文件）。
+  - `reader-api` 1/1；`reader-translate-api` 1/1；`parity/state-writes` 72/72。
+- 进度口径：本批约 **2,738 行**，约 **15%**；累计约 **18,700 行**，B 口径剩余约 **1,500–2,500 行**（主要是 plugin_manager / audio / 少量 reader 导出细节）。
+- 下一批建议：`audio.py` 591（音频解码是唯一硬骨头，需评估用纯 JS 解码还是保留 Python）+ `plugin_manager.py` 503（Python 插件管理，建议保留 Python 或只迁 manifest 层）。
+
+## [2026-11-30] 音频自检 + 插件管理面（~1,760 行）
+
+- 改动：
+  1. `ts/domain/audio.ts`（1,076 行）：WAV PCM 8/16/24/32 + float32/64 解码；自带 radix-2 FFT；峰值/RMS/静音/削波/频谱/四频带/RT60/包络/立体声/音调性；`probe` / `compare` / `render`。FLAC/OGG/MP3/M4A 明确返回「未迁移：需要解码器」。
+  2. `ts/domain/pluginManager.ts`（675 行）：插件清单/详情、启停、目录/单文件/zip/https/Git 安装、卸载、catalog、MCP 摘要；zip 越界/软链/大小上限等安全校验；运行时通过可注入 `PluginRunner`，无 runner 时明确「未迁移：Python 插件运行时」。
+  3. `ts/domain/agent/toolsMedia.ts`：`audio_probe` / `audio_compare` 从「未迁移」改为调用 `audio.ts`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **321 pass / 0 fail**（37 文件）。
+  - `parity/state-writes` 72/72。
+- 进度：本批约 **1,760 行**；B 口径剩余约 **300–500 行**（仅剩 plugin API 切换与 reader 公式导出细节）。
+- 注意：
+  1. `domain/plugins.ts` 仍是 `api/plugins.ts` 的现有实现，`pluginManager.ts` 是新的管理面；下一步应把 API 切过去，避免两套并存。
+  2. 音频只支持 WAV；其它格式需要解码器（sherpa 只做语音识别，不做通用解码）。
+- 下一批（收口）：把 `api/plugins.ts` 切到 `pluginManager.ts`，再缩 `PYTHON_ONLY` 到保留项并跑全量 parity/集成。
+
+## [2026-11-30] 收口：插件 API 切换 + 编排路由改走 TS；聊天/会话翻转暂缓
+
+- 已完成：
+  1. `ts/api/plugins.ts` 的导入从 `domain/plugins.ts` 切到 `domain/pluginManager.ts`，`plugins-api` 1/1 通过。
+  2. 网关 `PYTHON_ONLY` 移除 `/api/workflow/status|pause|resume|cancel`（TS 已实现且只读/置标志）；`gateway-routing` 契约同步改为「走 TS」并 1/1 通过。
+- 暂缓（有明确证据）：
+  1. `parity/chat.ts` **5/6**：唯一差异是 TS 的自动代码引用（`autoCodeRefs`）在测试夹具里给 `a.txt` 加了 refs，Python 没加；`parity/stream.ts` 13/13 全过。
+  2. 聊天与会话不能分开翻：Python 的 `_AGG` 不按 mtime 失效（见架构审查 H1），只把 `/api/session/*` 切到 TS 会造成双写分叉；必须和 `/api/chat` 一起翻。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **321 pass / 0 fail**。
+  - `parity/state-writes` 72/72；`parity/runner` 23/23；`gateway-routing` 1/1；`plugins-api` 1/1。
+- 下一步（唯一阻塞）：先修 `autoCodeRefs` 与 Python 的差异（索引未就绪 / 评分阈值），让 `parity/chat` 6/6，再把 `/api/chat` 与 `/api/session/*` 一起从 `PYTHON_ONLY` 移除，并给 Python `_AGG` 加 index mtime 失效或确保 Python 不再写会话。
+
+## [2026-11-30] B 方案收口：chat 对齐后 `PYTHON_ONLY` 清空
+
+- 修复：`ts/domain/chatRefs.ts` 的 `autoCodeRefs` 在 `searchItems` 返回 `fallback:true`（无语义索引、仅关键词兜底）时直接返回 `[]`，对齐 Python「语义索引不可用时自动代码引用取不到 items」的行为。`parity/chat` 从 5/6 → **6/6**。
+- 切换：`ts/apps/gateway/src/index.ts` 的 `PYTHON_ONLY` 清空为 `new Set([])`：
+  - 所有 `/api/*` 先到 TS；TS 未注册的 OS 级能力（computer / MCP / sandbox / 插件运行时）由网关在 404 后回落 Python。
+  - 聊天 / 会话 / 上下文 / Agent / 编排 / state / pending / recognize / attach/reparse 全部由 TS 承载。
+- 契约同步：`ts/tests/integration/gateway-routing.ts` 的 chat / session / state / messages / compress / reparse 断言改为「走 TS」。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test` **321 pass / 0 fail**。
+  - `parity/chat` **6/6**；`parity/state-writes` 72/72；`parity/runner` 23/23；`gateway-routing` 1/1。
+- 收口后仍需注意：
+  1. Python 进程仍然存在，负责 computer / MCP / sandbox / 插件运行时 / reader 公式导出；不要直接调用 Python 的 `/api/chat` 或 `/api/session/*`，否则会与 TS 写同一份会话（Python `_AGG` 不失效）。
+  2. 网关回退只发生在 TS 返回 404；OS 能力失败不会自动重放。
+  3. 真实模型/UI 的端到端仍需手测：本地起服务后发一条带工具调用的消息，确认 SSE、审批、落库正常。
+- 相关代码/指令：`ts/apps/gateway/src/index.ts:30-33`、`ts/domain/chatRefs.ts`、`ts/tests/integration/gateway-routing.ts`。
+
+## [2026-11-30] 重写进度盘点（接口 100% / 体量 85% / 全移除约 93%）
+
+- 实测（脚本统计，2026-11-30）：
+  - Python `app/`：259 文件 / 100,715 行；TS `apps/server/src`：242 文件 / 85,784 行 → TS/Python = **85.2%**。
+  - 路由：Python 316 条，TS 318 条，**缺失 0**；`PYTHON_ONLY` = **0**。
+  - 同名模块覆盖 169/259 = 65.3%，但该口径低估：`stock.py→stock/*`、`llm.py→llm/*`、`hall.py→geo.ts`、`tools_files→files.ts`、`session_events→events.ts`、`share/__init__→share/*` 等只是改名。
+- 口径结论：
+  1. **B 方案（TS 接管业务，Python 留 OS 能力）**：100% 收口。
+  2. **完全移除 Python**：约 **92–95%**；剩余约 **7,000–8,000 行**，其中约 5,000 行是明确保留项（computer 2,732 / sandbox_win 667 / code_mode 667 / workflow_script 487 / 插件运行时），其余是工具缺口（tools_files/tools_exec/chat_nudge/ide_intel 部分分支）、reader 公式导出与音频非 WAV 解码。
+- 注意：行数≠工作量；computer（UIA/CDP）、MCP、执行沙箱、插件宿主是平台级替换，不是直译。
+- 相关代码/指令：统计脚本 `%TEMP%/gm_progress.py`（临时，不随仓库提交）。
+
+## [2026-11-30] 决策：剩余 5–8% 是否值得彻底重写
+
+- 结论：**不建议为了"单一运行时"把 computer/UIA、sandbox_win、code_mode、插件运行时也搬 TS**。这几项是平台级替换（COM/UIA、原生沙箱、Python 插件宿主），收益主要是运维层面，风险集中在最难测的 5%。
+- 值得继续迁的：MCP 客户端（stdio JSON-RPC，TS 实现成熟）、音频非 WAV 解码（需引入 ffmpeg/WASM，按需）、tools_files/tools_exec 的少量缺口分支、reader 公式导出（可用 KaTeX + pdfkit 近似）。
+- 不建议迁的：`computer/desktop|browser|cdp|winapi`（2,732）、`sandbox_win` 667、`code_mode`+`workflow_script` 1,154、Python 插件运行时。理由：Bun/Node 没有成熟的 UIA/COM 绑定；code_mode 本身就是"执行 Python"，移除 Python 后端也移除不了 Python 解释器；插件生态是 Python 代码，换 ABI 等于破坏兼容。
+- 收益对比：全量重写的用户可见收益接近 0；运维收益是"去掉 venv/PyInstaller 与 sidecar 进程、单一 CI/调试栈"，但要付出原生绑定、杀软误报、插件不兼容的代价。
+- 更好的替代：保留 Python 作为"能力 sidecar"，定义稳定 RPC + 版本握手；或把 OS 能力收敛到一个小的 Rust/Go helper，而不是塞进 Electron 主进程。
+- 触发复查的条件：如果以后不再支持 Python 插件、且 UIA/COM 出现可靠的 Node 绑定，再考虑搬 computer 层。
+
+## [2026-11-30] 全量重写第一批：MCP 客户端 + 工具/API 缺口（~2,000 行）
+
+- 用户决定：剩余部分也全量重写。两处硬约束已确认：`code_mode` 仍需 Python 解释器执行用户代码；Python 插件运行时先保留（管理面已 TS 化）。
+- 新增/补齐：
+  1. `ts/domain/mcp.ts`（839 行）：stdio JSON-RPC、initialize 握手、tools/list 分页+TTL、tools/call、resources/list|read、HTTP(JSON/SSE)、超时/熔断/重连、只读判断。
+  2. `ts/domain/winShortcut.ts`（312）：开始菜单/固定栏、快捷方式读写、图标刷新、HKCU 注册（可注入 PowerShell/reg runner）。
+  3. `ts/domain/settings.ts`：补 `ensureMigrated` / `loadVersion`。
+  4. `ts/domain/agent/files.ts` + `exec.ts`：补 search_code / repo_map / find_symbol / code_context / impact / read_tool_result / recover_file / list_steps / undo_step / redo_step / parsePageRanges、shellIdle / scriptStamp 等；`undoStore` 增加只读访问器。
+  5. `chat/nudge.ts`：补 `nudgeMsg`。
+- 未迁移/待接线：
+  1. MCP 工具尚未并入 `agentToolSchemas()` 与聊天工具分派（mcp.ts 已导出 schemas/call）。
+  2. `tool_search`、`check_code`、`attachment_read`、`sleep` 需要异步 dispatch / caps.sid，暂未接。
+  3. 快捷方式 AUMID（COM IPropertyStore）、持久 shell、workflow_script、OS 沙箱、外联审计仍留 Python。
+- 验证：`tsc --noEmit` 0 error；`bun test` **344 pass / 0 fail**；`parity/chat` 6/6；`parity/state-writes` 72/72。
+- 下一批：① 把 MCP 工具接进 agentToolSchemas + 工具分派；② computer（PowerShell/UIA 桥）；③ sandbox_win / code_mode 的 TS 编排层（解释器按需）；④ 音频非 WAV 解码（ffmpeg/WASM）；⑤ reader 公式导出（KaTeX + Chromium）。
+
+## [2026-11-30] 全量重写第二批：MCP 接线 + Computer UIA 桥
+
+- MCP 接线：
+  1. `agent/schemas.ts` 新增 `agentToolSchemasAsync()` / `readOnlyToolSchemasAsync()`，在静态 schema 后合并 `mcp.toolSchemas()`；同步版保持不变，避免影响 agentJob/explore。
+  2. `agent/runTool.ts` 新增 `isMcpTool` / `runMcpTool`：4 个元工具本地实现，其余 `mcp.call()`，异常转 ❌ 文本。
+  3. `api/chat.ts` 的 nativeTools 改用 async 版本，工具分派在 `runReadTool` 前处理 MCP。
+- Computer：
+  1. `domain/computer/winapi.ts`：PowerShell/UIA 桥（窗口枚举、控件树、点击/输入、窗口激活/最小化、剪贴板、截图、急停热键），外部调用可注入 runner。
+  2. `domain/computer/desktop.ts`：`listWindows/snapshot/act/readWindow/shot/readValue/classify/judge/normalizeKey/render` 等；UIA 不可用时明确提示。
+- 验证：`tsc` 0；`bun test` **369 pass / 0 fail**（41 文件）；`parity/chat` 6/6；`parity/state-writes` 72/72。
+- 未接线/未迁移：
+  1. `agent/toolsComputer.ts` 仍是同步外部命令桥，尚未改 async 调用 `desktop.ts`（下一次需要把工具分派改成可 await）。
+  2. 截图视觉描述、Pillow 网格、AUMID、持久 shell、code_mode、插件运行时仍留 Python。
+- 下一批：① 把 `toolsComputer` 改成 async 并接 `desktop.ts`；② sandbox_win / code_mode 的 TS 编排层；③ 音频非 WAV；④ reader 公式；⑤ 插件运行时 ABI 决策。
+
+## [2026-11-30] 全量重写第三批：Computer 接通 + sandbox/code_mode + 音频/公式（~2,300 行）
+
+- Computer：
+  1. `agent/toolsComputer.ts` 改 async，桌面工具直接调 `computer/desktop.ts`；浏览器路径保留 `GM_COMPUTER_CMD` 兜底。
+  2. `runTool.ts` 新增 `runComputerTool`；`api/chat.ts` 增加 COMPUTER_TOOLS 分支并 await，审批接 `judgeComputer`。
+- 沙箱/执行：
+  1. `domain/sandboxWin.ts`（763）：SID/ACL/工具链/超时/停止/输出编排，外部命令走可注入 runner。
+  2. `domain/codeMode.ts`（960）：桥接/护栏/Python 协议、预算、并发、超时、输出截断；Python 进程可注入（解释器仍按需）。
+- 音频/阅读器：
+  1. `audio.ts` 支持 FLAC/OGG/MP3/M4A：优先本机 `ffmpeg` 解码到 16k 单声道 f32le；缺 ffmpeg 明确报错。
+  2. `assets.audioInfo` 非 WAV 用 `ffprobe`（`GAL_FFPROBE` 可覆盖）。
+  3. `reader_export.ts` 增加行内公式占位保护/还原与公式回退链（缓存 LaTeX → KaTeX 无头截图 → 原页裁图 → 文本），不可用时写入 warnings。
+- 验证：`tsc` 0；`bun test` **396 pass / 0 fail**（43 文件）；`parity/chat` 6/6；`parity/state-writes` 72/72。
+- 未迁移：
+  1. AppContainer CreateProcess 属性列表（sandbox 回落普通子进程）；
+  2. 浏览器 Computer Use 仍依赖外部命令桥；
+  3. `run_script` 尚未接 chat 主循环；
+  4. reader 本身还不产出 formula 块（导出侧已能处理）；
+  5. Python 插件运行时 ABI 仍是唯一未决项。
+- 下一批：插件运行时 ABI 决策 + `run_script` 接线；之后只剩浏览器 Computer Use 的 CDP 细节。
+
+## [2026-11-30] 全量重写第四批：浏览器/CDP + Python 插件宿主 + run_script（~3,200 行）
+
+- Computer 剩余模块全部迁到 `ts/domain/computer/`：`index/actions/bridge/browser/cdp/policy/shots/snapshot/stop/trace`；浏览器复用 `webprobe` 的 Edge 发现，CDP 用 Bun 原生 WebSocket；`toolsComputer` 浏览器路径改调新模块，`GM_COMPUTER_CMD` 保留兜底。
+- 插件兼容：新增 `ts/domain/pluginHost.ts`（686 行），spawn 本机 Python（`GM_PYTHON` → `.venv` → `python`），stdin 传 `{op:list|run,...}`，bootstrap import 插件入口并调用 `register()`，枚举 `TOOLS`/`CAPABILITIES`；默认接入 `pluginManager.setPluginRunner`，**现有 Python 插件零改动可运行**。
+- `run_script`：接 `codeMode.run`（真 spawn Python），脚本内写/命令复用主循环审批，tool/tool_done 正常回灌。
+- 验证：`tsc` 0；`bun test` **421 pass / 0 fail**（45 文件）；`parity/chat` 6/6；`parity/state-writes` 72/72；`plugins-api` 1/1。
+- 未迁移（均为边角）：
+  1. AppContainer CreateProcess 属性列表（sandbox 回落普通子进程）；
+  2. reader 自身还不产出 formula 块（导出侧已支持）；
+  3. `run_script` 的原生 schema 未加入 `schemas.ts`；
+  4. 持久 shell / `run_workflow_script` / 外联审计仍在 Python；
+  5. 浏览器审批仍为同步签名，无外部命令时回退「问一下」；`app.imaging` 视觉描述未迁。
+- 进度：全量重写约 **98%**；剩余是硬化与边角，不再有整块业务缺失。
+
+## [2026-11-30] 插件生态目标：保留 Python 兼容，对标 DeepSeek Harness
+
+- 决策：**保留 Python 插件兼容**；插件体系目标对标 DeepSeek Harness 的「一切皆插件」（models / tools / skills / sessions / sandboxes / storage / loops / scheduling / UI）。
+- 目标架构：
+  1. `plugin.json` 能力声明 + 权限域（tools / model / session / fs / net / scheduler / ui）。
+  2. 语言无关 ABI：JSON-RPC over stdio（兼容 MCP），Python 宿主进程加载现有 `plugin.py` 不改代码；新插件可 TS/JS 直接 import。
+  3. 服务注册表：插件通过 context 申请服务（模型、会话、存储、沙箱、调度、UI 面板），而不是直接调内部模块。
+  4. 生命周期：install → enable → load → health → unload；热重载与失败隔离。
+  5. 生态设施：`gm-plugin` 脚手架、`@gm/plugin-sdk` 类型、示例包、catalog/市场、semver 与签名校验。
+- 分阶段：
+  - P1：Manifest + Python 宿主 JSON-RPC 桥 + TS 插件加载器（先覆盖 tools/hooks）。
+  - P2：服务注册表（model / storage / sandbox / scheduler）+ 插件 UI 面板。
+  - P3：SDK / CLI / catalog / 兼容性测试套件。
+- 相关：现有 `pluginManager.ts` 已有安装/启停/清单；`mcp.ts` 的 JSON-RPC 客户端可作为 ABI 基础。
+- 相关代码/指令：`ts/api/plugins.ts`、`ts/apps/gateway/src/index.ts`、`ts/tests/integration/gateway-routing.ts`、`ts/domain/chatRefs.ts`、`ts/domain/codeindex.ts`。
+- 相关代码/指令：`ts/domain/audio.ts`、`ts/domain/pluginManager.ts`、`ts/domain/agent/toolsMedia.ts`、`ts/tests/unit/util_audio.test.ts`、`ts/tests/unit/util_plugin_manager.test.ts`。
+- 相关代码/指令：`ts/domain/reader.ts`、`ts/domain/reader_export.ts`、`ts/api/reader.ts`、`ts/domain/assets.ts`、`ts/domain/archify.ts`、`ts/domain/mesh.ts`、`ts/domain/agent/toolsMedia.ts`、`ts/tests/unit/util_reader_parity.test.ts`、`ts/tests/unit/util_media_assets.test.ts`。
+- 相关代码/指令：`ts/domain/codesym.ts`、`ts/domain/worktree.ts`、`ts/domain/imagecmp.ts`、`ts/domain/visualQa.ts`、`ts/domain/agent/toolsDeploy.ts`、`ts/domain/agent/toolsComputer.ts`、`ts/tests/unit/util_codesym_worktree.test.ts`、`ts/tests/unit/util_visual_qa.test.ts`。
+- 相关代码/指令：`ts/domain/orchestrator.ts`、`ts/api/workflow.ts`、`ts/domain/agent/docCreate.ts`、`ts/domain/agent/snapshot.ts`、`ts/domain/capBuiltin.ts`、`ts/tests/unit/util_orchestrator.test.ts`、`ts/tests/unit/util_doc_snapshot.test.ts`。
+- 相关代码/指令：`ts/domain/search*.ts`、`ts/domain/research.ts`、`ts/domain/webprobe.ts`、`ts/domain/repomap.ts`、`ts/domain/capBuiltin.ts`、`ts/tests/unit/util_search_stack.test.ts`、`ts/tests/unit/util_research_tools.test.ts`。
+- 相关代码/指令：`ts/domain/qualityGate.ts`、`ts/domain/agent/prompt.ts`、`ts/domain/agentJob.ts`、`ts/domain/workflow.ts`、`ts/tests/unit/util_quality_gate.test.ts`、`ts/tests/unit/util_agent_prompt.test.ts`、`ts/tests/unit/util_agent_job.test.ts`。
+- 相关代码/指令：`ts/domain/explore.ts`、`ts/domain/delegate.ts`、`ts/domain/autoDelegate.ts`、`ts/api/chat.ts`、`ts/tests/unit/util_explore_core.test.ts`、`ts/tests/unit/util_auto_delegate.test.ts`。
+## [2026-11-30] Agent 输出呈现杂乱：根因定位与分级改造清单
+- 问题/决策：Agent 回复观感杂乱、不如同类产品清晰。定位结论：不是渲染层没做好，而是「思考 / 工具 / 正文 / 系统提示」四种异构内容被塞进同一条视觉流，且卡片折叠嵌套达四层。以下 file:line 均基于 2026-11-30 代码核对。
+- 成因（代码实证）：
+  1) 思考块流式默认展开 —— web/stream/stream-core.js:1188 `buildThinkBlock('', true)`，长思考直接把正文推出视口。
+  2) 正文被过程组切碎 —— stream-core.js:769-779 `beginProcessPhase` 每遇工具调用即 `answerClosed = true`，形成「正文段→过程折叠→正文段」交替；base.css:1240-1241 专为这种交替写间距。
+  3) 系统提示被拼进正文 —— stream-core.js:1226-1232，`warn` 事件直接 `acc += message` 并 `pushText`。
+  4) 工具完成 1200ms 后自动收起 —— stream-core.js:1485-1491，用户读到一半内容消失。
+  5) 状态条文案高频改写 —— stream-core.js:1443 / 1494 / 1215 三处 setLive 互相覆盖，整轮文字反复跳变。
+  6) 超长回答流式期退化为纯文本 —— stream-core.js:696-704，TAIL_RENDER_MAX=4000 时走 textContent，格式在围栏闭合瞬间跳变。
+  7) 卡片类型过多 —— chat.js:2649-2652 `processStats` 数 5 种卡；加 diagram/approval/plan/plan_review/workflow/mem_write 等至少 12 种异构卡。
+  8) 四层折叠嵌套 —— process-fold(base.css:1252) → tool-group(base.css:2645) → tool-card(chat.js:5353) → tool-result；chat.js:2752-2761 `expandFoldSteps` 注释「否则外层展开了，里面只剩一堆折叠头，看起来仍像打不开」，是结构过深的直接证据。
+- 改造分级：P0 低风险三项 = 思考块默认收起(stream-core.js:1188)、warn 不进正文(1226-1232)、取消或延后自动收起(1485-1491)；P1 优化三项 = 状态条统一句式、TAIL_RENDER_MAX 提到 8000 并按段落边界截断、折叠头摘要收敛；P2 重构三项 = 正文与过程流双轨分离、三层折叠压成两层、统一卡片基类。
+- 最小可行第一步：只改 stream-core.js:1188 的 `true` → `false`（单行唯一，可直接 edit_file；该文件 CRLF，多行 old 会 NOT_FOUND）。理由是展开态把正文挤出视口，而折叠态仍可点击展开，不触碰数据结构与历史重建路径。
+- 未验证：web/markdown.js（578 行自实现）对表格 / 嵌套列表的实际支持度未跑用例；autoCollapseToolGroup 只读到调用点未读实现；「同类产品默认收起思考」属行业通用观察，非本项目实证。
+
+
+## [2026-11-30] 思考块流式默认收起：实施与验证
+- 问题/决策：流式输出时思考块默认展开（CSS 里 `.think-body` 默认 display:none，只有 `.think.open` 才显示），长思考把正文挤出视口，是「输出杂乱」最直接的一条。决定改为默认收起：只留一行折叠头，点开看全文。
+- 方案修正：最初按 P0-1 只计划改 stream-core.js:1188，取证后发现问题——该处是兜底分支。后端每步开头发 `{"type":"step"}`（app/api/chat.py:4903），前端 stream-core.js:1099 收到后即以 open=true 建思考块；等 `reasoning` 事件到达时 thinkBox 已非空，1188 的 `if (!thinkBox)` 不执行。1099 才是主路径，两处一起改才有可见效果。
+- 与历史重建对齐：chat.js:6957 / 7052（buildBlocksView 路径）本来就传 false，流式改收起是向既有行为看齐，切换会话与历史重渲染的表现不变。
+- 收起后折叠头仍会更新：refreshThinkLabel（stream-core.js:347）与 closeThink（573）只写 `_label.textContent`，不读 open 态；refreshThinkLabel 每 150ms 节流取「最近完成段落首行」。
+- 改动：web/stream/stream-core.js 第 1099、1188 行 `buildThinkBlock('', true)` → `false`。其余调用点不动：chat.js:2924/3051 是 sources/references 块，3210 是 searchBox（noToggle），6957/7052 历史重建本就是 false。
+- 验证：`node --check web/stream/stream-core.js` 退出码 0；findstr 复核两行均已为 false；findstr 复核 chat.js:6957/7052 未被改动。运行时效果（正文不再被推出视口 / 点开可看全文 / 切走再切回仍收起）待实机确认。
+- 技巧：search_files 对这种 92KB、8194 行的大文件返回结果不稳定（会漏掉函数定义），改用 `findstr /N /C:锚点 文件` 定位更可靠。
+- 回滚：把两行的 false 改回 true 即可，无数据结构变更、无需迁移。
+
+## [2026-11-30] P0 改造落地：warn 独立成条 + 取消工具组自动收起
+- 问题/决策：承接 12103 行的分级清单，落地 P0-2 与 P0-3。P0-1（思考块默认收起）已在 12119 行那条完成。
+- 关键取证：`ensureFlow()`（web/stream/stream-core.js:469-525）返回的是 `.process-fold-body`，即过程折叠体内部、且默认收起；warn 若挂进去会被折起来看不见。所以提示条必须挂 `row._wrap`（`.content-wrap`，flex 列布局），不能走 ensureFlow。
+- P0-2 改动（warn 不进正文）：stream-core.js:1226-1235，删掉 `const t = (acc ? '\n\n' : '') + obj.message; acc += t; liveText(...); pushText(...)`，改为创建 `.msg-warn` 元素、push 进 `row._warnNotes`、append 到 `row._wrap`，再 `keepLiveLast()`。
+- P0-2 收尾重排：stream-core.js:1808-1815 把 `row._warnNotes` 逐个 `insertBefore(n, .msg-actions)`。原因：收尾时 `view.segments.forEach(put)` 会把正文段追加到 `_wrap` 末尾，流式期间插入的位置会被顶到正文上面。
+- P0-2 样式：web/css/base.css:4550-4563 新增 `.msg-warn`（左侧 2px `--warn` 竖线、`--bg-hover` 底色、`--fs-xs` / `--lh-snug`、`white-space: pre-wrap`）。没有复用 `.end-note.end-warn`，避免影响既有「中断原因」提示的语义。
+- P0-3 改动（取消自动收起）：stream-core.js:1476-1487 删掉 `if (g.pending === 0) { ... setTimeout(... autoCollapseToolGroup(g) ..., 1200) }` 整段。保留另外两处收起时机：进入下一步（:1093 `step` 分支）与整轮结束（:1604 done 分支）；也保留 `autoCollapseToolGroup` 自身的四条拒绝条件（pending>0 / userToggled / failed>0 / 含截图）。
+- 孤儿清理：定时器删除后，stream-core.js:1432 的 `if (g.collapseTimer) { clearTimeout(g.collapseTimer); g.collapseTimer = 0; }` 成了死代码，一并删除。全文件已无 `collapseTimer` 引用。
+- 换行符实测：web/stream/stream-core.js、web/css/base.css、web/chat.js 三个文件均为纯 LF（CRLF=0）。此前「hall-math.js 是 CRLF」的结论不能外推到所有前端文件，改每个文件前都要单独实测。
+- 验证：`node --check web/stream/stream-core.js` 退出码 0；`Select-String` 复核 `.msg-warn` / `_warnNotes` 均已就位，`collapseTimer` 已无命中。
+- 未验证（重要）：①后端 `sse({"type": "warn", ...})` 只推事件、不落库为 block（app/api/chat.py 全文无 `kind: warn` 的 blocks），所以刷新页面后这些提示会消失——这是改动前就有的行为，本轮没有改变；历史回显若要显示 warn，需要后端持久化。②运行时效果（warn 是否独立显示、工具组是否不再自己收起）需实机发消息确认。
+- 未做：P1 三项（状态条句式统一、TAIL_RENDER_MAX 提到 8000、折叠头摘要收敛）与 P2 三项（双轨分离、三层折叠压两层、统一卡片基类）均未动。
+
+## [2026-11-30] Agent 工具面补齐：持久 shell + 工作流注入 + 扩展工具桥
+- 问题/决策：收尾核对发现，TS 聊天主循环只下发了约 26 个 function schema；已迁移的媒体 / 视觉 / 素材 / LSP / 子代理 / 工作流模块都没有接进 schema 与 dispatch，模型调用会落到「未知工具」。用户决定全量补齐。
+- 持久 shell：新增 `ts/apps/server/src/domain/agent/shell.ts`，对齐 `_t_shell` 的 run / read / interrupt / input / status / close；key 为 `${sid}:agent`，复用 `terminal.ts`（ConPTY 优先，无 PTY 时管道降级）；偏移量与调用按 key 串行；`judgeShell` 新增到 approvals（ask / whitelist / auto 三档 + 内置只读白名单 + 密钥文件拦截），chat 主循环与脚本审批都已接入。
+- 工作流注入：`run_workflow_script` 现在注入 `runWorkflow`（orchestrator.start）、`runAgents`（delegate.run）和 caps 预算；`wf.workflow` / `wf.agent` 不再固定返回 UNAVAILABLE。chat 内新增 `wfExecNode`，节点支持 tool / command / script / explore，写 / 命令 / shell / computer / MCP 都走同一套审批。
+- 扩展工具桥：新增 `domain/agent/extraTools.ts`，补齐 read 类（search_code / repo_map / code_context / impact / find_symbol / list_steps / undo_step / redo_step / recover_file / read_tool_result / check_code）、媒体（render_check / visual_check / render_views / geometry_compare / scene_assert / archify / asset_* / mesh_inspect / audio_* / see_image / image_compare / image_analyze）、文档 / 部署 / 预览 / fetch_url / sleep / research_note、LSP 8 个、git_commit / split_commit、run_workflow + workflow_*、explore / delegate / explore_*，以及按配置开关下发的 web_search 与 Computer Use schema。
+- 接线：`agentToolSchemas(cfg)` / `readOnlyToolSchemas(cfg)` 合并扩展 schema；chat 的写分支先走 `isExtraExecutable`，再兜底 runWriteTool；`archify` 按 action 动态判写；`git_commit` 走独立审批档位（off / ask / auto）；run_script / run_workflow_script 内的 check_code 也接到扩展桥。
+- 已知降级（已在代码里显式说明）：lsp_symbols 的全项目搜索用 findSymbol 文本扫描兜底；lsp_calls 只支持 incoming，outgoing 明确返回未支持；split_commit 不跑分组测试验证；see_image 多图只发第一张；attachment_read 尚未实现存储层，未下发 schema；能力域（calendar.create 等）仍未接进聊天循环。
+- 验证（cwd ts）：`bunx tsc --noEmit` 0 error；`bun test` 465 pass / 0 fail（48 文件）；`parity/chat` 6/6；`parity/state-writes` 72/72。
+- 备注：此前「全量重写 98%」只覆盖 API / 模块，不代表聊天工具面完整；本轮按用户要求补齐了工具面的主要缺口，后续剩余项是 attachment_read、能力域、web_search 结果路由细节与原生多图视觉。
+
+## [2026-11-30] 代码瘦身第一批：死模块 + 缓存 + Python 最小路由
+- 目标：JS/TS 与 Python 双实现导致源码重复；先删确定无用/未覆盖的部分，保持插件宿主与 code_mode 解释器。
+- TS 删除：`domain/plugins.ts`（488，API 已切 `pluginManager.ts`）、`domain/fileCaps.ts`（73）、`domain/skillCaps.ts`（50）；`sherpa-onnx.d.ts` 保留（sttWorker 类型依赖）。TS 源码 92,103 → 91,492 行。
+- Python 删除 16 个路由模块（共约 2,017 行）：anno / backup / calendar / explore / git / hall_stock / ide_edit / ide_tex / ide_tools / kb_stats / media_in / notes / plugins / reader / tasks / workflow；同步精简 `app/httpd.py` 的 import 与 POST 路由表（/api/tasks、/api/recognize、/api/stt*、/api/notes/* 由 TS 接管）。这些模块既不被 Python 测试引用，也不被 parity 使用。mobile.py 因 mobile E2E 测试依赖而恢复。
+- 测试调整：删除已迁移路由的 Python 断言（test_explore 的 explore 路由、test_git 的 git 路由、test_api_handlers_smoke 的 notes 路由、test_registry 的 calendar 路由）；这些路由由 TS 侧集成测试覆盖。
+- 磁盘清理：删除 `__pycache__`、`.pytest_cache`、`.ruff_cache`、`data/cache`、`data/codeindex`，回收 192.6 MB（codeindex 会自动重建）。未动 data/saves、models、浏览器 profile、uploads 与 _backup。
+- 验证：`bunx tsc --noEmit` 0；`bun test` 465 pass / 0 fail；`parity/chat` 6/6；`parity/state-writes` 72/72；Python 全量 `pytest tests -q` 通过。
+- 剩余可瘦身空间（需要单独决策）：Python 仍保留 parity 所需的 chat/session/state 与 ~24 个被测试引用的 API 模块；若退休 Python 测试与 parity，可再删 app/api 大部分（约 -6k~8k 行）与业务引擎（stock/math_arena/interview/geo 等，需同时删对应 Python 测试）。
+---
+
+## [2026-11-30] 聊天输入框：#input 行高取整与可见行数增加
+
+- 问题/决策：聊天输入框可见行数少，且末行被裁掉半行 —— 要求增加可见行数、行数取整、不出现半行裁切。
+- 根因：改动前 `#input` 用 `line-height: var(--lh)`（1.6 × 16px = **25.6px**，分数行高），`max-height: 190px`，上下 padding 2+6=8px，故可视内容高 182px ÷ 25.6 = **7.109 行**，第 8 行只露 0.1 行，看起来像被切掉一半。`web#input`：`line-height: 26px`（原 `var(--lh)`）；`min-height: 86px`（3 行）；`max-height: 320px`（原 190px，即 12 行）。
+  - `web/settings/misc.js` `autoGrow()`：新增常量 `INPUT_LINE_H=26` / `INPUT_PAD_V=8` / `INPUT_MIN_LINES=3` / `INPUT_MAX_LINES=12`；先 `(scrollHeight - 8) / 26` 折算行数，`Math.ceil` 取整后夹到 [3,12]，再写回 `lines*26+8`，不再有 `Math.min(scrollHeight, 190)` 的非整高度。
+  - `web/index.html`：`<textarea id="input" rows="1">` 改为 `rows="3"`，与最小 3 行对齐（JS 未加载时也不会塌成一行）。
+- 前后对照（同一默认视窗）：空态 1 行 → **3 行 / 86px**；长文本上限 7.109 行（末行半截）→ **12 行 / 320px（整行）**。
+- 验证（无头 Edge 实测，探针页引用真实的 tokens.css / base.css / misc.js，非复制样式）：
+  - 1280×800：文本行数 1/2/3/4/5/8/12/13/20 共 9 例，`integerLines` 全 true；13 行与 20 行时 `clipPx` 分别为 26 / 208，均为 26 的整数倍（裁切落在整行边界）。
+  - `--chat-zoom` 0.9 / 1 / 1.1 / 1.3 四档 × 6 例：`allInteger` / `allClipWholeLine` / `allRectMatch` 全 true —— `zoom` 缩放后 rect 高度仍等于「行数×26+8」× zoom。
+  - `node --check web/settings/misc.js` 退出码 0。
+- 排查确认：`#input` 高度只由 base.css 的 `#input` 规则与 `autoGrow()` 决定；`web/chat.js:6061`、`:4818`、`:4828` 写的是 ask 卡片 / 任务评论框，不是 `#input`；`web/ide-core.js` 三处 `$('#input')` 只做 `focus()`。
+- 相关文件：`web/css/base.css`、`web/settings/misc.js`、`web/index.html`。
+
+## [2026-11-30] 代码瘦身第二批：功能大厅 Python 实现退役（约 -6.3k 行）
+- 决策：功能大厅 52 条 `/api/hall/*` 路由 TS 已 1:1 覆盖，Python 侧大厅与数学/面试引擎仅被 Python 测试使用；按「最小路由」退休，保留 parity 与插件宿主所需模块。
+- 删除 Python 源码：`app/hall.py`(779)、`app/math_arena.py`(2780)、`app/interview.py`(1955)、`app/api/hall.py`(141)、`app/api/hall_interview.py`(179)，以及删除后变成孤立的 `app/library.py`(104)、`app/toolchain.py`(154)、`app/math/abilities.py`(181)。
+- `app/httpd.py` 同步移除 hall / hall_interview 导入与 `/api/hall/geo/*`、`/api/hall/math/*` 路由表项；stock / interview 自注册路由随模块删除一并消失（TS 接管）。
+- 删除对应 Python 测试：test_hall.py、test_hall_prompt.py、test_interview.py、test_math_arena.py、test_math_abilities.py；并从 test_api_handlers_smoke / test_observe 移除依赖大厅引擎的用例。
+- 行数：Python `app/` 87,328 → 81,038；Python 测试约 26.3k 行。TS 仍为 91,492。
+- 验证：`bunx tsc --noEmit` 0；`bun test` 465 pass / 0 fail；`parity/chat` 6/6；`parity/state-writes` 72/72；Python 全量 `pytest tests -q` 通过（含 httpd 导入冒烟）。
+- 下一批候选：`app/stock.py` + `stock_caps.py`（需先确认 TS 工作台能力是否已覆盖 stock）、`app/reader.py` + `reader_export.py`（agent tools_doc 仍引用）、`app/task_engine.py`/`workflow.py`（parity 外的编排）。
+
+## [2026-11-30] 聊天输入框：空态 1 行、随输入自适应增长（上限 12 行整）
+
+- 问题/决策：上一轮把最小行数定成 3 行（min-height 86px、rows="3"），空态也占 3 行，输入少时浪费竖向空间。改为**空态 1 行、随输入逐行增长、到 12 行封顶**，行数始终为整数、不出现半行裁切。
+- 改动（三处数值必须同步，缺一处就会出现「CSS 说 1 行 / JS 说 3 行」的矛盾）：
+  - `web/settings/misc.js`：`INPUT_MIN_LINES` 3 → **1**（`INPUT_LINE_H=26` / `INPUT_PAD_V=8` / `INPUT_MAX_LINES=12` 不变）。
+  - `web/css/base.css` `#input`：`min-height` 86px → **34px**（= 1 行 × 26 + 8）；`line-height: 26px` 与 `max-height: 320px`（12 行）不变。
+  - `web/index.html`：`<textarea id="input" rows="3">` → **`rows="1"`**，与最小 1 行对齐（JS 未加载时也不会塌成 0 行或多占空间）。
+- 回缩行为：`autoGrow()` 每次都先 `el.style.height = 'auto'` 再按 `scrollHeight` 重算，因此删字、清空、发送后清空都会自动回缩，无需额外逻辑。
+- 验证（无头 Edge `--headless=new --dump-dom` 跑 `file://` 探针页，引用真实的 tokens.css / base.css / misc.js，非复制样式）：
+  - 空态：height **34px / 1 行**，`clipPx=0`（`emptyIsOneLine` / `emptyHeight34` 均为 true）。
+  - 逐行增长：1/2/3/5/8 行 → 34 / 60 / 86 / 138 / 216px，全部 `integer=true`、`clipPx=0`。
+  - 封顶：12 行 → **320px**；13 行、20 行高度仍 320px，`clipPx` 分别 26 / 208（均为 26 的整数倍，裁切落在整行边界）。
+  - 回缩：20 行 → 2 行 → 空，依次 60px / 34px（`shrinkWorks=true`）。
+  - 汇总：`allInteger=true`、`allClipWholeLine=true`、`errsAfter=[]`。
+- 缩放档位的一个「假异常」（易误判，记下来）：探针在 `zoom` 0.9/1.1/1.3 下用 `getBoundingClientRect().height / zoom` 折算行数时，1/3/5/8 行会算出 0.999735 / 2.9996 / 4.999462 这类值，看似「非整数」。原因是浏览器布局在 CSS `zoom` 下按 **1/64px 量化**：34 × 0.9 = 30.6 → 落成 30.594 → 再除回 0.9 得 33.993（误差 0.007px）。真正的判据是 `clipPx`（未露出的内容高度）：四档缩放 × 8 个行数用例的 `allClipWholeLine` 全为 true，即**没有任何内容被半行裁切**。结论：不改代码，这是测量口径问题，不是布局缺陷。
+- 排查确认：`#input` 高度只由 base.css 的 `#input` 规则与 `autoGrow()` 决定；`web/css/shell.css:892` 对 `#input` 只改 `font-size`（移动端 iOS 防缩放）；`#input` 没有 `transition: height`，逐行增长不会出现动画跳变；`autoGrow()` 的调用点覆盖 `input` 事件（`web/init.js:585`）、语音写回、`/` 命令、历史回填、发送后清空等 20+ 处。
+- 相关文件：`web/settings/misc.js`、`web/css/base.css`、`web/index.html`。
+
+## [2026-11-30] 代码瘦身第三批：模拟股市 Python 实现退役（约 -4.1k 行）
+- 决策：TS 的 `domain/stock/*` 与 `capBuiltin` 已覆盖模拟股市（含 stock.* 能力），Python 侧只服务已删除的 hall 路由与 Python 测试，按最小路由退休。
+- 删除 Python 源码：`app/stock.py`(2830)、`app/stock_caps.py`(255)、`app/stockkit/*`(967，8 个文件)、`scripts/bench_stock.py`、`scripts/check_stock_refactor.py`、`scripts/_mk_stock_fixture.py`。
+- 接线调整：`app/httpd.py` 移除启动时的 `stock.init_db()`；`app/task_engine.py` 移除 `stock_caps` 副作用导入（TS 工作台使用自己的 stock 能力）。
+- 删除 Python 测试：test_stock.py / test_stock_caps.py / test_stock_crypto.py / test_stock_engine.py / test_stock_history.py（共 1,341 行）。
+- 行数：Python `app/` 81,038 → 76,979；Python 测试 26,263 → 24,922。三轮累计 Python 源码 -12.4k。
+- 验证：`python -c "import app.httpd"` 通过；Python 全量 `pytest tests -q` 通过；`parity/chat` 6/6；`parity/state-writes` 72/72。
+- 未动：reader/reader_export（`agent/tools_doc.py` 的 PDF 字体依赖）、task_engine/workflow（Python 仍负责提醒与工作台定时）、chat/context/trajectory/explore（parity 需要）。
+
+## [2026-11-30] 会话切换滚动位置偏上：锚点恢复
+- 问题：切换会话再切回来时，聊天区滚动位置总比离开时偏上（看到更早的内容）。
+- 根因（web/follow.js）：`_chatScrollMem` 只保存 `scrollTop` 像素值；恢复时把旧像素写回新 DOM。
+  切走时本来在底部的会话，回来后一旦内容高度与离开时不同（富媒体 / 图片 / 实时行 / 渲染窗口变化），
+  旧像素就落在真正底部上方；代码再用 `isAtBottom(40)` 反推，反推失败后不再跟随，表现为一直偏上。
+  在中间阅读时也没有锚点，迟到加载的图片会把内容整体推下去，同样表现为偏上。
+- 修复：
+  1. 记忆值改为 `{top, atBottom, anchorIdx, anchorOffset}`：在底部只记 `atBottom=true`；
+     不在底部时记首条可见 `.msg[data-idx]` 与行内偏移。
+  2. 恢复时：`atBottom` 直接 `setPinned(true) + snap()`；否则按锚点重算 `scrollTop`
+     （找不到精确行时取最近的后一行），并明确 `setPinned(false)`。
+  3. 恢复后 2.6 秒内按 [80,240,600,1200,2200]ms 重复按锚点校准，抵消字体 / 图片迟到；
+     用户 wheel / touch / pointerdown / mousedown / keydown 会递增 `_restoreSeq`，立即取消后续校准。
+  4. `rememberChatScroll(withAnchor)`：滚动中只记轻量值，切走会话（selectSession / newSession）时才扫锚点，避免每帧布局抖动。
+- 验证：`node --check web/follow.js`、`node --check web/chat.js` 通过。运行时效果需在应用里人工确认：
+  ① 在会话 A 滚到底 → 切 B → 切回 A，应仍在底部；② A 滚到中间某条消息 → 切 B → 切回，应停在同一行。
+- 未做：未把位置持久化到 localStorage/sessionStorage（刷新页面仍不保留）；若需要可后续加。
+
+## [2026-11-30] 笔记面板关闭留存：当前笔记 / 标签页 / 各栏滚动位
+- 需求：关闭笔记面板再打开时保留离开前的页面状态（当前笔记、右栏标签、文件树 / 大纲 / 阅读 / 编辑滚动位置）；只有关闭应用（页面重载）才重置。
+- 实现（web/notes.js，纯内存）：
+  1. 新增 `notesViewMem` 与 `captureNotesView()`：记录 `WS.current`、`WS.tab`、#nt-tree / #nt-hits / #nt-outline / #nt-backlinks / #nt-annos 的 scrollTop、#nb-editor 的 scrollTop、各 `.nt-read-box` 的 scrollTop、源码编辑滚动（Monaco `getScrollTop`，未就绪时退回 textarea）。
+  2. `closeNotesModal()` 第一行先 capture，再 flushSave / 收起，避免收尾渲染把滚动重置。
+  3. `openNotesModal()` 在 loadNotes → switchTab → openNote 之后调用 `restoreNotesView()`；当前笔记不一致（用户主动从外部打开别篇）时不恢复并清空旧记忆。
+  4. 恢复分 [0,80,240,600]ms 四拍，抵消字体 / 图片 / Monaco 迟到布局；用户 wheel / touch / pointerdown / mousedown / keydown 会递增 `_notesViewSeq` 取消后续校准。
+- 行为：内存保存，关闭应用或刷新页面即清空；符合「只有关闭应用才重置」。
+- 验证：`node --check web/notes.js` 通过。运行时需人工确认：打开笔记滚到中间 → 关闭面板 → 重新打开，应回到同一篇、同一标签、同一滚动位置。
+## [2026-11-30] Agent 输出改造 P1 三项：状态条句式统一 + 尾巴上限提到 8000 + 折叠头摘要收敛
+- 问题/决策：承接 12114 行的分级清单，落地 P1 三项。P0 三项（思考默认收起 / warn 独立成条 / 取消工具组自动收起）已在 12119、12129 两条完成。
+- P1-1 状态条统一句式：`setLive` 由单参改为 `setLive(稳定主体, 易变细节)`（web/stream/stream-core.js:240-253）。折叠头标题只写主体，细节（字数 / 字节数 / 文件名 / 进度 / 重试次数）只拼进状态条 `.live-text`。改前 `setLive('正在输出 · ' + revealPos + ' 字')` 每帧一个新数字，折叠头标题跟着逐帧抖动。
+- P1-1 已改的调用点：:735 输出字数、:1034 附件序号与文件名、:1041 解析进度与文件名、:1307 重试次数、:1414 工具参数字节数、:1420 脚本日志首段。`setLiveSec`（:255-260）改为同值不重写。
+- P1-1 折叠头截断：新增 `flowActionText`（:236-239），按 36 字收敛，与 chat.js `processFoldTitle` 的 `clipText(36)` 同口径，避免两处长度标准不一致。
+- P1-2 尾巴上限：`TAIL_RENDER_MAX` 4000 → **8000**（:290）。超过上限时不再按最后一个换行切（会把列表 / 段落拦腰截断），改为优先 `\n\n` 段落边界推进定稿区，找不到段落边界才退回单换行（:690-699）。
+- P1-3 折叠头摘要收敛：`flowTitle(rec)` 改为调用 `processFoldTitle(rec.body)`（:386-392），与历史重建 `buildProcessFold`（chat.js:2864）走同一套「工具动作摘要 / 思考首句」。`makeFlowRecord` 增加 `status` 字段（:376-383），`styleFlow` 用 `foldStatusText` 写状态文字（:407-409），状态不再只靠色点。
+- P1-3 思考摘要不再进折叠头：`refreshThinkLabel` 改为 `setLive('第 N 步', clipText(head, 60))`（:370-372）。思考摘要每 150ms 变一次，以前拼进主串是折叠头第二大抖动源。
+- 一处遗留发现（如实记）：改前 `flowTitle` 里 `typeof processFoldLabel === 'function'` 的判断引用的 `processFoldLabel` 在全仓库从未定义，一直走兜底分支 `return '过程'`。改后不再引用该符号，全仓库无匹配。
+- 与历史重建的一致性：`buildProcessFold` 本来就用 `processFoldTitle(flow)` + `foldStatusText(kind, failed, false)`，本轮把流式路径改成同一套，切会话 / 刷新重渲染的折叠头表现不变。
+- 验证：`node --check web/stream/stream-core.js`、`node --check web/chat.js` 均退出码 0；`TAIL_RENDER_MAX` 为 8000 且 :690/:693/:718 三处引用；`flowActionText` 定义 + 调用各 1 处；`processFoldLabel` / `rec.chips` 全仓库无残留（`chips` 唯一命中是 hall-stock.js 的无关变量）。
+- 未验证（重要）：①运行时效果未实测——折叠头标题是否真的不再逐帧抖动、超长段落切入定稿区时格式是否连贯，需实机发一条长回答确认。②本轮只做静态核验，没有跑无头浏览器。
+- 未做：P2 三项（正文与过程流双轨分离、三层折叠压两层、统一卡片基类）未动。
+- 换行符：web/stream/stream-core.js 与 web/chat.js 均为 LF；NOTES.md 为 CRLF，本轮新增段落统一 CRLF。文件内仍有 42 个历史孤立 LF（非本轮产生，属他人追加的段落）。
+- 相关代码/指令：`web/stream/stream-core.js`（240-260、290、386-409、690-699、735、1034、1041、1307、1414、1420）、`web/chat.js`（2615-2641 `foldStatusText` / `processFoldTitle`、2864 `buildProcessFold`）。
+
+## [2026-11-30] AI 优化输入丢结构性换行：根因与修复（真实模型验证）
+- 问题：输入框「AI 优化」后，分点 / 编号的输入常被合成一段，结构性换行丢失。生产链路 `/api/compose` 由 TS 提供（`ts/apps/server/src/api/compose.ts`），不是 Python `app/api/misc.py`。
+- 排查结论：不是前端 `inp.value = out`、也不是 `loadsLoose`（`JSON.parse`）吞换行——合法 JSON 里的 `\n` 会保留为真实换行。根因是 polish / shorten / expand 的提示词只写了「改写 / 精简 / 扩写」，没有任何「保持输入结构」约束，模型自行把多项合并成一段。
+- 修复：
+  1. 新增 `STRUCTURE_RULE`：分点 / 编号 / 多行必须保持相同行数与标记，不合并、不换序号；多段保留空行；单段保持单段；JSON 的 text 用 `\n` 表示换行。
+  2. polish / shorten / expand 追加该规则；spec 明确「正好四段，用 \n 分行」；translate 要求「原文几行译文几行」；check 的 rewrite 也要保持分点 / 多行。
+  3. 抽出 `composeRuleFor()` 与 `buildComposePrompt()` 供路由与探针共用，去掉重复组装。
+- 真实模型验证（deepseek-flash，直接 import 生产提示词 + quickChat）：
+  - 修复前：分点输入 polish → `newlines=0`；shorten 输出「1. … 2. … 3. …」挤成一行。
+  - 修复后：分点输入 polish / shorten / expand 均 `outLines=3 newlines=2`；单段输入 polish 仍 `newlines=0`（不会反过来被强行分点）。
+  - spec / deep / trae 修复前后均正常（spec 四段、deep/trae 分点）。
+- 单测：新增 `ts/tests/unit/util_compose_prompt.test.ts`，锁定「分点进分点出、单段进单段出」及 spec 四段约束。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test ts/tests/unit/util_compose_prompt.test.ts` 4 pass / 0 fail。
+- 注意：Python legacy `app/api/misc.py` 的 `/api/compose` 未同步此规则（当前生产不经过它，仅回退环境会不一致）；运行中的应用需重启 / 刷新后才会用上新提示词。
+- 相关代码/指令：`ts/apps/server/src/api/compose.ts`、`ts/tests/unit/util_compose_prompt.test.ts`。
+
+## [2026-11-30] 视觉体验专项：护眼三层模型 + 信息层级规范（P0 落地）
+- 需求/决策：以「精修现有 VS Code 风格」为前提，做护眼与信息层级专项；落地深度为「文档 + 分阶段」，本轮完成 P0：主题跟随系统、全局字号/行距/密度、护眼色温；其余进 P1/P2 清单。
+- 研究结论：① 护眼不是换黄色皮肤，而是「跟随系统（节奏）→ 色温层（低蓝光）→ 可读性（字号/行距/密度）」三层；② 信息层级靠视觉权重差（同一屏标题/正文/元信息至少两级字号差），层级优先用表面色差而不是描边；③ 对比度红线按 WCAG 2.2 AA：正文 4.5:1、大字号与控件 3:1。
+- 现状审计：tokens.css 已是唯一令牌源（明暗双主题、8 档字号、4 档行高、4px 间距）；缺口是无跟随系统、无护眼、无全局可读性；风险是 tokens 外约 191 处写死色值、约 83 处硬编码 z-index、base.css 约 5034 行、两套动效时长、卡片层无公共基类。
+- P0 实现：
+  1. 主题三态：`theme` 支持 light/dark/auto；`<html data-theme>` 存解析后的明暗，新增 `data-theme-choice` 存用户选择；首帧脚本解析 auto；`theme.js` 监听 `prefers-color-scheme`；左下角按钮三态循环。
+  2. 可读性：tokens.css 把 `--fs-* / --lh-* / --sp-* / --ctl-h* / --row-h` 改为 `calc(基准 * var(--fs-scale|--lh-scale|--density))`；`web/init.js` 新增 `applyVisualPrefs()`；设置页新增三个下拉，保存后即时生效。
+  3. 护眼：配置键 `eye_care`（off/soft/strong），`applyEyeCare()` 创建/移除固定覆盖层 `#eye-care-layer`（pointer-events:none，z-index 10050），只着色不改语义色。
+  4. 后端：`app/config.py` 新增默认值，`app/settings_center.py` 新增范围/枚举规则（含 theme 三态），重新生成 `ts/packages/shared/src/generated/legacy-static.json`（274 keys）。
+  5. 设置链路：`dirty.js` 收集、`modal.js` 回填、`data.js` 保存后应用、`history.js` 回滚后应用、`search.js` 主题态读取改为 data-theme-choice。
+- 交付物：`docs/visual-experience-2026-11.md`（研究结论 + 规范 + 落地路径 + 实现指引 + 验证标准）、`docs/visual-preview.html`（可交互原型，支持 ?theme=dark&eye=soft&fs=1.2，实时对比度表格）、`docs/design-system.md` 新增第 10 章。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test ts/tests` 469 pass / 0 fail（新增 `ts/tests/unit/util_visual_settings.test.ts` 3 项）；`tests/test_settings_defaults.py` + `test_settings_center.py` 全过；修改过的 8 个 JS 全部 `node --check` 通过；Edge 无头截图确认明/暗两套主题与对比度表格正常渲染。
+- 未做/边界：全局缩放下限（紧凑 0.92）不再降低；仍有约 14 处字面量 font-size 不跟随；P1（写死色值、z-index、base.css 拆分、动效时长合并、卡片基类）未动；疲劳提醒与环境光联动留 P2。
+- 相关代码/指令：`web/css/tokens.css`、`web/css/ui.css`、`web/core.js`、`web/init.js`、`web/index.html`、`web/settings/{theme,dirty,modal,data,search,history}.js`、`app/config.py`、`app/settings_center.py`、`ts/tools/gen-legacy-static.py`。
+
+
+## [2026-11-30] Agent 输出改造 P2 三项：短结果内联 + 卡片基类 + 正文归属确认
+- 问题/决策：承接 12103 行分级清单的 P2 三项（正文与过程流双轨分离、三层折叠压两层、统一卡片基类）。取证后按「可静态自证的最小形态」落地：P2-2 做短结果内联展开，P2-3 做卡片基类，P2-1 经取证确认已在既有代码中成立、不改代码。
+- P2-2 短结果内联（web/chat.js）：新增常量 `INLINE_TOOL_LINES = 6` / `INLINE_TOOL_CHARS = 400`（:5357-5358）。`finishToolCard` 在结果写入后判断行数与字数，都未超限且不含 `.tool-result-media` 时直接 `card.classList.add('open')` 并置 `aria-expanded="true"`（:5618-5627）。两行输出不必再点一次工具卡；长结果（构建日志 / 大 diff）仍默认收起，避免把过程折叠撑爆。带截图的卡不自动展开——媒体块本身已单独展示，再展开文本会重复占位。
+- P2-2 两条路径同口径：流式（stream-core.js:1492 调 `finishToolCard`）、历史重建（chat.js:6498 `buildToolCards` 与 :7094 `buildBlocksView`）都走同一个 `finishToolCard`，所以刷新前后表现一致，不需要两处各写一份判断。
+- P2-3 卡片基类（web/css/base.css:3029-3036）：新增 `.card-base { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }`。位置在所有具体卡片规则之前（3040 / 3131 / 3184 / 3315 / 3466），靠层叠顺序让各卡自己的差异（边框色 / 字号 / 内距 / 背景）覆盖基类，因此没有改动任何现有卡片规则。加基类的六处：`.tool-card`（chat.js:5365）、`.ask-card.act-card`（:5853）、`.ask-card`（:5955）、`.explore-batch-card`（:6607）、`.subagent-card`（stream-core.js:171）、`.skcard`（skill-card.js:43）。
+- P2-1 正文与过程流双轨分离：取证结论是**当前代码已成立，不需要改**，与 12103 行清单的原始描述不符。三条证据：①历史重建 `buildBlocksView` 里 `b.kind === 'text'` 一律 `pushNode(d, false)` 进正文段（chat.js:7105-7113），注释明确「所有助手文本都是正文；过程折叠只收思考 / 工具，不靠语义猜」；②流式侧 `beginProcessPhase` 只做 `flushReveal()` + `ensureFlow()`，不搬动任何文本（stream-core.js:791-801），`newAnswerSegment` 把新正文段插到 `typing` 之前（:465-483），过程折叠是同级独立节点；③过程折叠关闭时由 `scheduleFlowCollapse`（:417-439）自动收起，不会把后续正文夹在两个折叠之间。这条多半在 2026-11-12「正文被当作过程折叠」那轮已修好，清单沿用了旧描述。
+- 验证：`node --check` 对 chat.js / stream-core.js / skill-card.js 均 exit=0；`card-base` 六处类名 + base.css 一处定义全部命中；旧写法（`className = 'tool-card running'` 等五种）全文 0 残留。
+- 相关代码/指令：`web/chat.js`、`web/stream/stream-core.js`、`web/skill-card.js`、`web/css/base.css`。
+- 未验证：运行时观感（短结果是否真的一眼可见、长结果是否仍收起、五类卡片外观有无变化）未跑浏览器实测。
+
+## [2026-11-30] 视觉专项 P1：时长统一 / 层级令牌 / 失配色修复 / base.css 拆分
+- 范围修正（重要）：复核后发现 P1 清单里三项与代码现状不符，按实际情况收缩了改动——
+  1. 「191 处写死色值」绝大多数是**应保留的内容固定色**：语言/文件图标、VS Code Git 装饰与语法色、GAL 皮肤预览、PDF 纸面、行情涨跌色；不是主题漏配。真正要修的是 hall-math 里 `var(--text-1, …)` / `var(--surface-1, …)` 这类**引用了不存在令牌、实际一直用 fallback** 的旧写法。
+  2. 「83 处 z-index」大多是组件内部的局部层叠上下文（0–40），换成全局 `--z-*` 反而会改变堆叠；只治理了跨页面的全局浮层。
+  3. 「卡片层无公共基类」不成立：`base.css` 的 `.card-base` 已存在，工具卡 / 子代理卡 / 探索批次卡 / Skill 卡 / 提问卡五类均已应用（`chat.js`、`skill-card.js`、`stream/core.js` 共 6 处）。
+- 改动：
+  1. 动效时长统一：删除 `polish.css` 的 `--dur-1/2/3`，`panelIn` / `chat-fade` 改用 `--t`，View Transitions 的 120/180ms 改用 `--t-fast` / `--t`；全仓库不再有 `--dur-*` 使用。
+  2. 层级令牌：`tokens.css` 新增 `--z-workspace: 46`、`--z-module-modal: 1200`、`--z-module-tip: 1500`、`--z-palette: 10000`；替换 `reader.css`（阅读器 46）、`shell.css`（命令面板 10000）、`hall-math.css`（2 处 1200）、`hall-interview.css`（1200 + 1500）。
+  3. 失配色修复：`hall-math.css` 的学习观测面板改用 `--text` / `--text-dim` / `--bg-side` / `--bg-hover` / `--border` / `--shadow-xs`；`settings-center.css` 危险色改 `--danger`；`skills.css` 校验色改 `--danger/--warn` 及 `-line/-soft`；`kb.css` 分类色改 `--cat-2`；`base.css` 危险按钮白字改 `--on-accent`。
+  4. base.css 拆分：按原分区拆成 5 个顺序文件（`base.css` 1–776、`base-chat.css` 777–2055、`base-composer.css` 2056–3825、`base-overlay.css` 3826–4749、`base-misc.css` 4750–EOF）；用一次性脚本先校验切分点大括号深度为 0、再校验五文件拼接与原文件逐字节一致后才落盘；`index.html` 与 `web/_stock_preview.html` 同步加载顺序。
+- 新增规范：`docs/design-system.md` 第 11 章（z-index 局部 vs 全局约定）、第 12 章（固定色白名单）；`docs/visual-experience-2026-11.md` 的 P1 状态与文件清单同步更新。
+- 验证：29 个 CSS 文件括号平衡检查通过；拆分脚本的「拼接 == 原文件」断言通过；`bunx tsc --noEmit` 0 error；`bun test --timeout 20000 ts/tests` 472 pass / 0 fail（放宽超时仅针对本机 5.9s 的 snapshot 用例）。
+- 未验证：应用内实际观感未跑浏览器回归（没有可注入 token 的 UI 测试入口）；需要重启/刷新应用后人工确认阅读器、命令面板、数学弹窗、设置页危险色与拆分布局是否正常。
+- 剩余：阅读器字号联动、20-20-20 疲劳提醒（均标可选，未做）；约 14 处字面量 `font-size: Npx` 未收敛。
+- 相关代码/指令：`web/css/{tokens,polish,reader,shell,hall-math,hall-interview,settings-center,skills,kb,base}.css`、`web/css/base-{chat,composer,overlay,misc}.css`、`web/index.html`、`web/_stock_preview.html`、`docs/design-system.md`、`docs/visual-experience-2026-11.md`。
+
+## [2026-11-30] 视觉专项 P2：高对比度 / 场景化护眼 / 阅读器字号联动 + 疲劳提醒
+- 需求/决策：P2 做三项（用户多选）；环境光传感器因 Electron 无跨平台 API、需原生模块，改为「夜间时段 + 阅读场景」替代，不引入原生依赖。自定义强调色本轮未选。
+- 新增配置（`app/config.py` 默认值 + `app/settings_center.py` 枚举规则，已重新生成 legacy-static，279 keys）：
+  - `ui_contrast`: `normal` / `high`，默认 normal。
+  - `eye_care_night_enabled`: 22:00–07:00 自动柔和护眼，默认 false。
+  - `reader_auto_eye_care`: 打开阅读器自动柔和护眼，默认 false。
+  - `reader_follow_global_font`: 阅读器字号 / 行距跟随全局缩放，默认 false。
+  - `eye_break_reminder`: 每 20 分钟轻提示看远处，默认 false。
+- 实现：
+  1. 高对比度：`tokens.css` 新增 `html[data-theme="light|dark"][data-contrast="high"]` 覆盖文字 / 描边 / 语义色；浅色强调色加深到 `#1d4ed8`，深色提亮到 `#8fb0ff` 并把 `--on-accent` 改为近黑。`applyVisualPrefs()` 写 `data-contrast`。
+  2. 场景化护眼：`init.js` 新增 `effectiveEyeCare()` / `refreshEyeCare()` / `syncVisualTimers()`；优先级「手动 soft/strong > 阅读器自动 > 夜间时段 > off」；每分钟检查夜间时段；`reader.js` 的 `open()` / `close()` 回调 `refreshEyeCare()`。
+  3. 阅读器字号联动：`reader.js` 的 `applyPrefs()` 在 follow 开启时用 `16 × ui_font_scale`、`1.85 × ui_line_scale` 计算实际字号与行距（不改写 `rd_prefs_v2`）；导出 `window.Reader.applyPrefs`，由 `applyVisualPrefs()` 即时刷新。
+  4. 疲劳提醒：`syncVisualTimers()` 每 20 分钟检查一次，仅在 `visibilityState === 'visible' && document.hasFocus()` 时 `toast('看远处 20 秒…')`。
+  5. 设置页：外观页新增对比度下拉、阅读器跟随字号、夜间自动护眼、阅读器自动护眼、20-20-20 提醒；`dirty.js` 收集、`modal.js` 回填。
+  6. 原型页：新增「对比」切换与 `?contrast=high` 参数，实时对比度表跟随高对比度令牌重算。
+- 验证：4 个 JS `node --check` 通过；`bunx tsc --noEmit` 0 error；`bun test --timeout 20000 ts/tests` 473 pass / 0 fail；`util_visual_settings` 4 项通过（含 P2 枚举 / 布尔校验）；29 个 CSS 括号平衡；Python 设置默认值 / 设置中心测试全过；Edge 无头截图确认高对比度原型顶部控件与配色正常。
+- 未验证：应用内运行时行为未实测（阅读器自动护眼切换、夜间跨点、20 分钟提醒、高对比度下各模块观感）；需要重启 / 刷新后人工确认。
+- 边界：环境光 / 系统亮度自适应未做（需原生模块）；色盲友好配色与自定义强调色保留为后续可选项；疲劳提醒基于固定 20 分钟间隔，不区分连续使用与短暂离开。
+- 相关代码/指令：`app/config.py`、`app/settings_center.py`、`ts/packages/shared/src/generated/legacy-static.json`、`web/css/tokens.css`、`web/init.js`、`web/reader.js`、`web/index.html`、`web/settings/{dirty,modal}.js`、`docs/visual-preview.html`、`docs/design-system.md`、`docs/visual-experience-2026-11.md`。
+## [2026-11-30] 会话记忆写入失败根因：模型输出裸 ops JSON 未被围栏识别
+- 问题/决策：上一轮（data/session_store/s_4dd8ac1e79f0.json 的 msg[74]）正文里含完整 {"ops":[...]}，但既没写进 session.memory，界面上也没出「已写入」卡片。
+- 根因在写入环节，不在渲染：app/mem_tool.py:23 的 FENCE 只有 ```memory，MemoryExtractor.__init__（:381-382）只挂 ```memory 与 <memory> 两种 opener。上一轮那段 JSON 没有围栏（实测 content 里 has ``` = False，fences = []），直接以 {"ops" 裸接在正文段后，于是不匹配任何 opener → block_text = '' → ops() 返回 [] → apply_chat_ops（:529-532）命中 if not ops: return None → chat.py:7754 的 if mem_note: 为假，不发 mem_write SSE → 前端 stream-core.js:1558 收不到事件，memNote 保持 null，:1811 不建卡片。三段都是「没数据」，不是「代码坏了」。
+- 实证：用真实 content（9157 字）跑 MemoryExtractor，得到 closed=False、block_text=''、ops_count=0、visible_len=9157/9157（整段原样当正文）。同一提取器喂 ```memory 围栏版本则 closed=True、ops_count=2。_loads_loose 对裸片段直接解析也失败。
+- 存储侧反证：session.memory 里有 17 个节点 / 5 条边，都是更早的记忆，不含 s_p2_done / s_cmd_env。这两个 id 在文件里的 8 处 / 7 处命中全落在 messages[].content 正文里，不是记忆节点。说明这条链路历史上是通的，本轮是「这次没写进去」。
+- 渲染链路核验（完好）：chat.js:1894 的 buildMemoryChip 定义还在，调用点三处（stream-core.js:1811 流式、chat.js:6996 与 7278 历史回显），mem_write 分支只有一行赋值。
+- 次要缺陷（本次未生效，但会埋雷）：那段 JSON 本身还是截断的——片段 3552 字、左花括号比右多 2、不以 } 结尾，_loads_loose 返回 None。因为 block_text 为空，解析根本没被调用，所以截断不是本次主因；但一旦围栏恢复正常，截断会直接表现为「块已闭合但 JSON 非法」。按顶层 op 边界能抢救 3/4 条（add×2 + link×1，丢掉最后一条 link）。
+- 兜底缺口：_needs_memory_format_nudge（chat_nudge.py:345-347）要求 mem_block 与 mem_closed 同时为真才提醒重发，裸 JSON 时 mem_block='' 所以恒为 False。_needs_memory_nudge（:340-342）在 chat.py:5503 的前置 act=="stop" 且 not stopped 成立、_claims_memory(真实content) 实测为 True，理论上应触发补做提醒，但 events.jsonl 里「没有输出任何 ```memory 块」命中 0 次。中间被哪条分支 continue 掉尚未取证（5486 与 5503 之间还有 _break_continue_action 等闸门）。
+- 相关代码/指令：复现方式 = 取 msg[74].content 喂 mem_tool.MemoryExtractor().feed()，断言 closed=False 且 ops()==[]。修复方向见本轮报告（A 回合末抢救裸 ops / B 扩展 opener / C 补 nudge 判据 / D 提示词强化），建议以 A 为主。
+## [2026-11-30] 会话记忆写丢：无围栏 ops 未解析（根因与修复）
+
+- 问题/决策：上一轮模型把 `{"ops":[...]}` 直接贴在正文末尾，没写 ```memory 围栏，
+  两条记忆（P2 三项完成结论、run_command 是 cmd.exe 环境）没进 `session.memory`，
+  界面上也看不到「已写入」卡片。定位后确认责任在**写入环节**，不在渲染环节。
+
+- 根因（三处证据）：
+  1. `app/mem_tool.py` 的 `FENCE = "```memory"`，`MemoryExtractor.openers` 只注册
+     ```memory 围栏与 `<memory>` 标签两种 opener。裸 JSON 匹配不到 opener，
+     `block_text` 为空 → `ops()` 返回 `[]` → `apply_chat_ops` 在 `if not ops: return None`
+     直接退出 → `chat.py` 的 `if mem_note:` 为假、不发 `mem_write` SSE →
+     前端 `stream-core.js` 收不到事件、不建卡片。三段都属于「没数据传到」，不是代码坏了。
+  2. 存储层反证：`session.memory` 有 17 节点 / 5 边但**不含**这两个 id；两个 id 在会话
+     JSON 里的 8 处 / 7 处命中全部落在 `messages[].content` 正文里。
+  3. 渲染链路完好：`buildMemoryChip`（`chat.js:1894`）与三处调用
+     （`stream-core.js:1811` 流式、`chat.js:6996` / `:7278` 历史回显）都在。
+     实测真实正文（9157 字）走 `MemoryExtractor`：`closed=False`、`ops_count=0`、
+     `visible 9157/9157`（全文当正文）。
+
+- 次生缺陷：那段 JSON 本身也被上游截断（片段 3552 字，左花括号多 2 个、引号数 125 为奇数、
+  不以 `}` 结尾）。这次不是主因（根本没走到解析），但围栏一恢复就会变成「块已闭合但 JSON 非法」。
+
+- 兜底提醒为什么没兜住：`_needs_memory_format_nudge` 要求 `mem_block` 与 `mem_closed`
+  同时为真，裸 JSON 时 `mem_block=''` → 恒 False；`_MEMORY_CLAIM_RE` 只认「已…」，
+  不认「接下来写入」这类将来时。`events.jsonl` 里记忆提醒命中 0 次，与此一致。
+
+- 解决方案（A+E+C+D 四项，已验证）：
+  - **A 回合末抢救裸 ops**：`mem_tool.extract_bare_ops(text) -> (clean_text, ops)`，
+    在 `app/llm.py:1409-1418` 接入（`_mem_ops` 赋值之后、`_failed_stream` 清空之后）。
+    救出 ops 后把那段 JSON 从正文摘掉，收尾的 `replace` 会把干净文本推给前端。
+  - **E 截断容错**：新增 `_scan_ops` / `_salvage_ops_array`，逐字符配平扫 ops 数组里的
+    顶层 `{...}`，能解几个算几个；`MemoryExtractor.ops()` 在整块解不出时改走
+    `_salvage_ops_array(raw)[:MAX_OPS]`（`mem_tool.py:579-581`）。
+    `_loads_loose` 本身保持不变——它是通用 JSON 解析器，被 `agent/dispatch.py`、
+    `api/misc.py`、`api/work.py` 复用，改返回值会波及三处调用方。
+  - **C 补兜底判据**：`_MEMORY_CLAIM_RE` 增加将来时形态
+    `(?:接下来|下面|稍后|随后)(?:会|要|将)?把?.{0,8}(?:写入|写进|记录|记到|记进|记下|更新|追加|补进|补上)(?:进|到)?(?:会话记忆|记忆|条目)`；
+    `_needs_memory_nudge` 兼看「正文含裸 ops JSON 但无围栏」。
+  - **D 提示词「**必须**用 ```memory 围栏
+    把 JSON 包起来，裸贴会被当成普通正文显示给用户，记忆不会写入」。
+
+- 验证（三段对照，全部通过）：
+  | 场景 | 结果 |
+  |---|---|
+  | 上一轮真实正文（裸 ops + 截断） | 旧路径 0 条 → 新路径 3 条（add/add/link）；正文 9157 → 5603 字，不含裸 `{"ops"` |
+  | 截断样本（前 2 条完整 + 第 3 条断在字符串中） | `_loads_loose=None`，抢救 2 条 |
+  | 标准 ```memory 围栏回归 | `closed=True`、ops 数不变、围栏不残留、不触发裸抢救 |
+  | nudge 判据 8 个样本 | 全对（含「接下来我会把这条写进记忆」命中、「接下来我会接着讲下一节」不命中） |
+  - `py_compile` 三文件（`mem_tool.py` / `llm.py` / `chat_nudge.py`）全部通过。
+
+- 补写丢失的记忆：用项目自己的 `apply_chat_ops` 写回，`nodes 17 → 19`、`edges 5 → 6`。
+  注意 **`id` 字段不能指定新建节点的 id**，系统会自己分配（实际为 `n_d15ce51f49` /
+  `n_bf64a20c53`）；传了 `id` 会让同批次的 `link` 找不到节点，报「找不到节点」。
+  正确做法是先 add，再从存储里按标题取回真实 id，另起一次 link。
+
+- 相关代码/指令（实测坑）：
+  - `app/mem_tool.py` / `app/llm.py` / `app/api/chat_nudge.py` 都是**纯 LF**（不是 CRLF），
+    可以直接用多行 `old` 替换；`NOTES.md` 仍是 CRLF 为主 + 历史孤立 LF。
+  - `multi_edit` 的 `old` 里带正则反斜杠（如 `r",\s*([}\]])"`）时容易 NOT_FOUND，
+    改用不含反斜杠的锚点，或写脚本用 `io.open(newline="")` 精确替换。
+  - 给字符串字面量里嵌 `{"ops":[...]}` 这种带双引号的片段，必须转义（`chr(92)+chr(34)`），
+    否则会把外层双引号字符串截断，报错位置会指向**上一行**，容易误判成「缺逗号」。
+
+- 收尾补充（代码检查时补）：A/E/C/D 四项原始实现都在代码里，但当时没有独立单测；
+  新增 `tests/test_mem_bare_ops.py` 8 项，覆盖裸 ops 摘除、转义引号/花括号、截断抢救、
+  围栏回归、`_claims_memory` 将来时、`_needs_memory_nudge` 裸 JSON、提示词强制围栏。
+  测试发现并修复 `extract_bare_ops` 摘掉 ops 数组后**外层 `}` 残留**的问题
+  （`app/mem_tool.py` 约 455-467：现在会把紧随数组的右花括号一起摘掉）。
+  验证：`pytest tests/test_mem_bare_ops.py tests/test_agent_tool_format.py
+  tests/test_gal_scope.py tests/test_prompt_assembly.py tests/test_chat_blocks.py`
+  共 122 项通过；`py_compile` 三文件通过。
+- 注意：原会话补写的两条记忆（`s_p2_done` / `s_cmd_env`）随会话误删丢失；
+  恢复的 11-22 备份不含它们。代码修复本身保留，后续新回合会走裸 ops 抢救链路。
+
+## [2026-11-30] Solo 流式稳定性专项：两个根因、修复与 60 次回归
+- 需求：切会话 / 切页面 / 刷新三场景各 20 次，统计流式输出异常消失概率，定位根因并修复。
+- 根因 1：TS `/api/chat` 在 `ReadableStream.start()` 里 `await runTurn()`；浏览器刷新 / 断连导致 `start()` 被取消，本轮生成一起终止，落库代码（在 `runTurn` 末尾）不执行。`cancel()` 只设 `clientGone`，没有把任务从请求上下文摘出去。
+- 根因 2：`ts/apps/server/src/domain/state.ts` 的 `streaming` 硬编码 `[]`，刷新后前端不知道后台仍有任务，不会自动 attach。
+- 修复：
+  1. `chat.ts`：`runTurn` 放进 `setTimeout` 独立任务；`emit` 只写 job；SSE 的 `start()` 只泵 `job.live`；`cancel()` 只停推流；`release()` 移到独立任务 `finally`。
+  2. `jobs.ts`：`ChatJob` 增加 `live`（当前连接读，含瞬态 `tool_output`）与 `resetJob()`；`events` 仍供 attach 回放。
+  3. `runtime.ts` 新增 `activeSids()`；`buildState()` 的 `streaming` 改为真实活跃租约。
+  4. 回归锁：`ts/tests/unit/util_chat_runtime.test.ts`（租约 / resetJob / 瞬态事件）。
+- 验证：
+  - 修复前定向复现：刷新 1/1 丢 assistant、直接取消 `/api/chat` 1/1 丢 assistant。
+  - 修复后三场景各 20 次：60/60 有效，0 异常；刷新场景 20/20 通过，最终消息完整、非 interrupted。
+  - 经正式网关代理断连探针：断开后任务继续，3892 字完整落库。
+  - `bunx tsc --noEmit` 0 error；`bun test --timeout 20000 ts/tests` 475 pass / 0 fail。
+- 报告与数据：`docs/stream-stability-2026-11.md`；原始 JSONL `docs/test-reports/stream-stability-20261130T142357.jsonl`；断连探针 `docs/test-reports/abort-probe-20261130.txt`；测试脚本 `scripts/stream_stability_journey.mjs`。
+- 边界：测试用独立 TS 实例（52469）+ 临时数据目录；场景 2 是窗口/焦点切换（`hasFocus=false`），未覆盖标签页 `visibilityState=hidden`；仅 deepseek-flash + 数字输出，未覆盖工具/附件/压缩路径。
+
+## [2026-11-30] 事故报告：误删两个真实会话（PowerShell 通配符）与恢复
+
+- 级别/影响：**P0 数据丢失**。误删 2 个真实会话：
+  - `s_4dd8ac1e79f0` Agent自迭代测试（删除前 76 条消息）
+  - `s_fe95cee47c2a` AIMC制作测试（46 条消息）
+- 时间线（2026-11-30，本地时间）：
+  1. 22:30–22:35 流式稳定性专项测试结束，生产实例 `49780` 上还残留两个 `[STREAM-TEST]` 空会话。
+  2. 约 22:39 执行清理命令，脚本用标题前缀筛选测试会话；实际把两个真实会话也筛进去并调用 `/api/session/delete`。
+  3. 22:39–23:10 发现界面仍显示、API 已消失；随后应用重启，渲染进程内存缓存丢失，无法再提取 11-21~30 的内容。
+  4. 23:17 备份当前 `sessions/index.json` 与 `session_store` 到 `data/backup/pre-restore-20261130-231720/`。
+  5. 23:18–23:23 从 `data/sessions.json.bak-20261122-194546` 按原 ID 恢复；重启后 `/api/state` 与 `/api/session/export` 验证通过。
+- 直接原因（错误命令）：
+  ```powershell
+  $tests = @($st.sessions.sessions | Where-Object { $_.title -like '[STREAM-TEST]*' })
+  ```
+  PowerShell 的 `-like` 把 `[STREAM-TEST]` 当成**字符集**（S/T/R/E/A/M/- 中任意一个字符），
+  不是字面量前缀；于是标题以 `A` 开头的 `Agent自迭代测试`、`AIMC制作测试` 被命中并删除。
+- 影响范围：删除接口同时清掉 `session_store`、`sessions/<sid>`、`trajectory`、`saves`；
+  应用重启后渲染进程内存缓存也不在了。最终：
+  - AIMC制作测试：从 11-22 快照恢复 46 条，基本完整（该会话最后更新 11-01）。
+  - Agent自迭代测试：从 11-22 快照恢复 25 条，只到 11-20；**11-21~30 约 51 条无法恢复**。
+  - 渲染进程丢失前最后一条 assistant 的 UIA 文本（5,603 字）保存在
+    `docs/test-reports/recovery/Agent-渲染进程最后消息-20261130.txt`（不是完整历史）。
+- 恢复依据：`data/sessions.json.bak-20261122-194546` 是 `scripts/compact_sessions.py --apply`
+  写回压缩版前的**手动压缩快照**（文件名时间 11-22 19:45:46；内部 `saved_at` 19:45:16），
+  不是应用自动备份。它包含当时完整 `sessions.json`，但 Agent 会话在快照里最后更新仍是 11-20。
+- 恢复步骤（可复现）：
+  1. 停掉所有共用 `data/` 的 `main.py` / Electron 进程，避免内存聚合覆盖磁盘。
+  2. 备份当前 `data/sessions/index.json`、`data/session_store/`、`data/current_session.json`。
+  3. 从备份取两个 session 对象，写 `data/session_store/<sid>.json`：
+     `{ "saved_at": now, "rev": 1, "session": <备份对象> }`。
+  4. 改 `data/sessions/index.json`：把两个 id 从 `deleted` 移除、加入 `order`，`current` 指回
+     `s_4dd8ac1e79f0`；同步 `data/current_session.json`。
+  5. 重启应用，校验 `/api/state` 的 `msg_total` 与 `/api/session/export`；恢复导出在
+     `docs/test-reports/recovery/`。
+- 根因（流程，不止是手滑）：
+  1. **在用户生产实例上做 smoke / 清理**，而不是独立数据目录 + 独立端口。
+  2. 用**标题前缀**作为删除条件，而不是精确 ID；测试会话没有独立标记字段。
+  3. 对 PowerShell `-like` 的 `[]` 语义不熟悉，且模式里直接放了字面量 `[STREAM-TEST]`。
+  4. 删除前没有 dry-run 打印、没有备份 index/store；删除接口是硬删除，没有回收站。
+- 防复发硬规则（以后必须照做）：
+  1. **生产数据目录只读**：压测 / 清理 / 批量写一律用 `GM_DATA_DIR` 临时目录 + 独立端口；
+     smoke 默认端口必须显式指定为测试实例，不能默认 `49780`。
+  2. **删除会话只接受精确 ID 列表**；禁止标题前缀、禁止通配符作为删除条件。
+     必须按前缀时，用 `.StartsWith('[STREAM-TEST]')`（不是 `-like`），并同时校验
+     `msg_total === 0` 与本次运行标记。
+  3. 执行前先 dry-run 打印 `id + title + msg_total`，确认清单；执行前备份
+     `sessions/index.json` + `session_store`。
+  4. PowerShell 中 `[` `]` 是通配符字符集；禁止 `-like '[XXX]*'`。匹配字面量前缀用
+     `.StartsWith('[...]')`，或显式转义。
+  5. 测试会话使用固定 ID 集合或专用标记字段；清理脚本只接受 `--ids`，不接受 `--prefix`。
+  6. 任何恢复 / 批量写之前先停应用；恢复后用 `/api/state` + 导出做双重校验。
+- 已落地（防止再犯）：
+  - `scripts/stream_stability_journey.mjs` 的遗留测试会话清理已增加 `msg_total === 0` 条件，
+    并注释说明禁止 `-like '[STREAM-TEST]*'`。
+  - 恢复证据：`docs/test-reports/recovery/`；恢复前快照：
+    `data/backup/pre-restore-20261130-231720/`；备份来源脚本：
+    `scripts/compact_sessions.py`（`--apply` 前自动生成 `.bak-<时间戳>`）。
+  - 恢复后会话数 7，current 为 `Agent自迭代测试`；两条 `[STREAM-TEST]` 测试会话已按精确 ID 删除。
+- 相关事故记录：`docs/stream-stability-2026-11.md`（同轮流式专项报告）；
+  本次误删与恢复不影响该报告的 60/60 测试结论。
+
+
+## [2026-12-01] 联网搜索仍不可用：TS 只读模式过滤掉联网工具
+
+- 问题/决策：用户反馈 11:37 的会话里模型仍说「18 个工具，没有一个是联网工具」。
+- 定位：
+  - `data/app.log` 里 `POST /api/chat -> ts`，说明聊天由 `ts/apps/server` 处理，不是 Python；
+  - 该会话 `agent_enabled=false` + 有沙箱 → 走只读工具集；模型列出的 18 个工具与
+    `readOnlyToolSchemas()` 完全一致（raw 旧名，TS 不做 meta 折叠）；
+  - `readOnlyExtraToolSchemas` 只放行 `READ_ONLY_EXTRA`，其中没有 `web_search` /
+    `fetch_url` / `research_note`，所以联网工具被整体过滤；
+  - 另一条纯对话路径（Agent 关 + 无沙箱）`toolsOn=false` 时 tools 直接为空；
+  - TS 尚未接入 `buildAgentPrompt`（TODO(migration)），搜索提示词也不会注入，
+    因此模型只能按 schema 判断能力。
+- 方案：
+  - `extraToolSchemas(cfg, {searchReady})` 支持调用方覆盖搜索是否可用；
+  - `READ_ONLY_EXTRA` 加入 `web_search` / `fetch_url` / `research_note`（联网不依赖沙箱）；
+  - `readOnlyToolSchemas*` / `agentToolSchemas*` 透传 `ExtraSchemaOptions`；
+  - 新增 `chatSearchToolSchemas`：纯对话只给联网检索三件套，不带依赖沙箱的读取类；
+  - `api/chat.ts` 按 `body.search_enabled ?? cfg.search_enabled` + `getSearchConf()`
+    计算 `searchReady`，再传给 schema 构建；搜索开关关闭时不再下发 `web_search`。
+- 验证：`ts/tests/unit/util_extra_tools.test.ts` 新增 4 项（只读就绪/未就绪、Agent 开关、
+  纯对话）；`bunx tsc --noEmit` 通过；`bun test tests/unit` 487 项全部通过。
+- 相关代码：`ts/apps/server/src/domain/agent/extraTools.ts`、
+  `ts/apps/server/src/domain/agent/schemas.ts`、`ts/apps/server/src/api/chat.ts`。
+- 注意：TS 服务不是 watch 模式，改完必须重启应用才会生效（网关会重新拉起 ts 进程）。
+
+## [2026-12-01] TS 聊天接入工具提示词（为删除 Python 聊天链路做准备）
+
+- 问题/决策：确认线上 /api/chat 由 TS 处理，但 TS 的 system prompt 从未调用
+  `buildAgentPrompt`（assembly.ts 仍挂 TODO(migration)），模型只能靠 schema 猜能力。
+  决定先把 TS 提示词装配补齐，再删除 Python 聊天链路。
+- 做了什么：
+  - `api/chat.ts`：把 agent/sandbox/toolsOn/nativeAllowed/searchReady 的计算提前，
+    与 schema 用同一口径；构建 `buildAgentPrompt(row, {searchReady, nativeTools, computerOn})`
+    并追加到稳定段 system；nativeTools 构建复用同一批变量。
+  - `domain/agent/prompt.ts`：把从 Python 抄来的 meta 口径改回 TS 真实工具名
+    （compact 清单、update_plan/plan_patch、research_note/web_search/explore），
+    删除 META_ALIAS_PROMPT 与 tool_search 说法；PLAN/FINISH/RESEARCH 只在 Agent 模式注入；
+    REMINDER_PROMPT 不再注入（TS 没有 set_reminder schema）；
+    能力工具（calendar/task/stock/note）未迁移，capabilityPrompt 与 NOTES_TOOL_PROMPT 暂不注入；
+    toolDecisionPrompt 的分类改为只列真实存在的「记忆」。
+  - `domain/agent/schemas.ts`：只读 / 纯对话模式补上 ask_user（原来只注入 ASK_PROMPT 却没 schema），
+    纯对话补 finish；只读/纯对话都可联网检索。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 489 项全通过；
+  用真实配置构建只读提示词，含 `web_search`、不含 `web(action=` / `tool_search`。
+- 仍缺（下次迁移）：TS 没有 calendar/task/stock/note/set_reminder 的能力工具 schema，
+  `intentHint` 仍会提示这些旧工具名（memory.* 也未映射到 memory_apply）。
+- 相关代码：`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/agent/prompt.ts`、
+  `ts/apps/server/src/domain/agent/schemas.ts`、`ts/tests/unit/util_agent_prompt.test.ts`。
+
+## [2026-12-01] 单一 TS 后端改造：删除 Python 常驻与业务代码
+
+- 问题/决策：确认线上 /api/* 全部由 TS 处理、Python 实际承接 HTTP 业务为 0%，决定改为
+  「TS 唯一常驻后端」，Python 只保留插件 ABI 与 debugpy；按用户要求分阶段切换且不保留回退。
+- 做了什么：
+  - 网关：删除 Python 上游与回落，所有请求统一转发 TS；/api/* 只认 GM_TS_TOKEN。
+  - TS 后端：接管静态资源、/share/、/archify/、全部 /api，以及调度、手机网关、启动维护
+    （设置迁移、Skill 播种、记忆索引、会话恢复、附件清理、存储压缩）。
+  - 启动器 main.py：只拉起 TS + 网关；删除 create_server/httpd/win_shortcut/winproc 调用，
+    _set_open_request 改为直接写 data/open_request.json。
+  - 删除 app/ 下除 __init__.py、store.py、capabilities.py 外的全部 Python 业务代码、
+    依赖它们的 scripts 与旧 tests；tests 重建为 test_plugin_abi.py。
+  - capabilities.load_plugins() 直接读 data/config.json，不再依赖 app.config。
+  - tts.speak（台词朗读）移除，不再注入相关步骤。
+- 验证：bunx tsc --noEmit 通过；bun test tests/unit 489 pass；compileall 通过；
+  pytest tests 3 项通过；TS+网关 smoke：root 200 / static 200 / unknown 404 /
+  api 无 token 403 / api 带 token 200。
+- README 已同步：架构、速览、技术栈（PDF 改 pdfkit / unpdf）、目录树、环境变量、
+  FAQ、技术债；删除 GM_DISABLE_TS、GM_TS_SCHEDULER 等旧说明。
+- 已知缺口：TS archify 读图仍硬编码 ROOT/data（不吃 GM_DATA_DIR）；能力工具
+  calendar/task/stock/note 的 schema 尚未迁移；requirements.txt 仍有已不再使用的依赖。
+
+## [2026-12-01] 文档全量校对：README 与 NOTES 对齐当前代码
+
+- 问题/决策：迁移完成后 README 仍残留大量旧实现描述；NOTES 缺少一个明确的现状入口。
+- README 修正：
+  - 删除台词朗读（Edge TTS / OpenAI speech / GPT-SoVITS）配置与能力描述，改为
+    「`tts.speak` 未迁移，当前无朗读后端」；模拟面试页的朗读注明用浏览器 `speechSynthesis`。
+  - 技术栈：SQLite 改为 `bun:sqlite`；语义检索改为 BM25（移除 fastembed / embedding）；
+    PDF 阅读改为 `unpdf` + `@napi-rs/canvas`，导出改为 pdfkit。
+  - 阅读器能力边界：明确不做双栏 / 图表版面重建，列表 / 定理 / 图注识别尚未迁移。
+  - 启动与数据：删除「首次运行自动生成开始菜单快捷方式」；`resources/presets` 只有
+    `skills/` 会播种；`models/` 改为语音模型。
+  - 已知限制新增「日程 `remind_before` 仅保存字段，未做到点轮询」。
+  - 行数统计更新为 Python 约 400 行、TS 约 92k、前端约 92k。
+- NOTES：文件顶部新增「当前架构」声明与「项目速查」，并说明历史条目中涉及已删除
+  Python 模块的内容仅作背景。
+- 顺带修复两个与迁移不符的集成用例：
+  - `gateway-routing.ts`：删除 Python 回落 / py token 断言，改为「全部转发 TS、未知路由 404、`/share` 走 TS」；
+  - `chat-compress.ts`：窗口从 2000 调到 3000（TS 提示词变大后 2000 会先触发超限告警）。
+- 删除已失效的 Python 对照测试：`ts/tests/parity/*`（依赖已删除的 `ts/tools/*.py` 夹具）与
+  `ts/tests/integration/lifecycle.ts`（依赖已删除的 `ts/tools/serve_legacy.py` 全栈）。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 489 pass；集成用例 63/63 通过。
+
+## [2026-12-01] 手机访问：绑网卡 IP + 取消开机自启（TS 侧）
+
+- 问题/决策：手机互联只保留「局域网直连 + 临时二维码配对」。原实现 `gateway.ts:556` 绑
+  `0.0.0.0`（当时全仓唯一一处），且 `ts/apps/server/src/index.ts` 在 `mobile_enabled` 为真时
+  开机自动拉起网关，与设计文档 `docs/MOBILE_REMOTE_DESIGN.md:263`
+  「绑定当前 Wi-Fi 网卡的局域网 IP（不是 0.0.0.0）」不符。
+- 解决方案/原因：
+  1. `gateway.ts:556` 改为 `hostname: lan.lanIp() || "127.0.0.1"`。`lan.lanIp()` 实现为
+     `candidateIps()[0] ?? ""`，无局域网地址时回环兜底。副作用：多网卡时只服务首选网卡，
+     切换 Wi-Fi 后需重启网关。
+  2. 删除 `server/src/index.ts` 末尾的开机自启块（原 271-286 行），替换为一行说明注释；并清理
+     因此成为孤儿的 import（`mainPort` / `serverToken` / `DEFAULT_PORT` / `mobileGateway`）。
+     显式开启仍走 `api/mobile.ts:63` 的 `/api/mobile/enable`。
+  3. `.github/workflows/ci.yml:30` 的 `compileall` 参数删掉已删除的 `server.py`。
+- 相关代码/指令：
+  - 备份：`.tmp_audit/bak/*.bak`（四个目标文件，改前逐字节一致）
+  - 机检：`python .tmp_audit/verify2.py` → 17 项全 PASS
+  - 类型检查：`python .tmp_audit/tsc_check.py` → tsc --noEmit exit 0（绕开 bun.cmd shim）
+  - 测试：pytest rc=0；`bun test tests/unit` → 493 pass / 0 fail
+  - 回退：把 `.tmp_audit/bak/` 下对应 `.bak` 覆盖回原路径
+- 遗留（未做/待决策）：
+  - `scripts/dev_check.py` 磁盘已删，但 `ci.yml:53` 仍调用它。HEAD 中该文件仍在（删除未暂存），
+    一旦提交这次删除，CI 的 test job 会红。
+  - `api/mobile.ts:44` 的 `enabled` 仍读配置 `mobile_enabled`，不是网关实际运行态。取消自启后
+    「配置为真但网关未运行」成为可能的陈旧状态（前端 UI 以 `gateway.running` 为准，暂无可见 bug）。
+  - `pytest.ini` 的 `testpaths = tests` 经实测有效（rc=0，收集 3 个用例），此前判为 P0 属误判，已纠正。
+  - 未做运行时验证：没有实际启动服务确认绑定的确为网卡 IP。
+
+## [2026-12-01] 能力工具对齐 Python 版 + 删除工作流 tts.speak + 迁移收尾验证
+
+- 问题/决策：TS 后端已注册能力（`capabilities.ts`），但聊天/工作流执行链路只认 `memory_apply`、`skill_read`，`calendar.create`、`task.create`、`note.search`、`stock.*` 等既没有原生 tool schema，也不能执行——模型「看得到能力名，却调不动」，与 Python 版不一致。
+- 解决方案/原因：
+  1. `domain/agent/schemas.ts` 新增 `capabilityToolSchemas()`：遍历 `chatItems()`，把能力 id 的点号换成下划线作为函数名（`calendar_create`），简写类型转 JSON Schema，无 `?` 后缀即 required，完整 JSON Schema 原样透传（`memory.apply` 的 ops）；追加进 `readOnlyToolSchemas` / `chatSearchToolSchemas` / `agentToolSchemas`。
+  2. `domain/agent/registry.ts` 的 `normalizeToolName` 改为查能力注册表：点号名直接校验，下划线名 `replace(/_/g,".")` 后若命中能力 id 就归一（`calendar_create` → `calendar.create`）。
+  3. `api/chat.ts` 在工作流节点与主聊天工具循环中补能力分支：`getCapability(name)` 命中就 `invokeCapability(name, args, {session_id})`，与 `memory_apply` / 内置工具并列。
+  4. 补齐缺口实现：`capBuiltin.ts` 的 `doc.read`（沙箱解析 + 扫描件 PDF 渲染后视觉 OCR，`limit` 1000–40000）、`stock.*` 全套格式化输出；`note.search` limit 上限对齐 Python 的 30；新建 `domain/docRead.ts`（30MB / 40000 字 / PDF 最多 60 页 OCR）。
+  5. `pluginManager.registerPluginCapabilities()`：启动维护时把插件工具注册成能力（插件开关打开才加载），模型可通过能力工具调用。
+  6. `domain/calendar.ts` 新增 `dueReminders()`：`event_fired` 表按 `(event_id, occurrence_at)` 去重，支持提前量与 legacy 提醒；`scheduler.tick()` 每轮调用并推 `reminder` 通知，补上「日程提前提醒」缺口。
+  7. `tts.speak` 彻底删除：`domain/workflow.ts` 的 `ACTION_TYPES` 与执行分支、`web/work/workflows.js` 的动作名/表单/下拉/校验、设置与帮助文案全部移除；旧工作流含该动作会报「不支持的动作」。
+  8. `agent/files.ts` 的 `read_file` 对 pdf/docx/xlsx/xlsm/pptx 改走子进程 `ts/tools/read_doc.ts`（输出 `{text,warn}`），格式对齐 Python `_read_doc_for_agent`。
+  9. `main.py`：`_python_exe()` 把 `pythonw.exe` 换成同目录 `python.exe`；启动 TS 时写入 `GM_PYTHON` 并把解释器目录前置到 `PATH`，插件宿主 / debugpy / ruff 才能定位解释器。
+- 测试坑：`mobile-api.ts` 失败不是竞态——`gateway.ts` 按设计只绑 Wi-Fi 网卡 IP（`docs/MOBILE_REMOTE_DESIGN.md` 明确不要 `0.0.0.0`），用例却连 `127.0.0.1`。改为从 `/api/mobile/enable` 返回的 `gateway.lan_ip` 取主机（为空回落 `127.0.0.1`），保留 5 秒重试。
+- 相关代码/指令：`ts/apps/server/src/domain/{capabilities,capBuiltin,docRead,pluginManager,calendar,scheduler,workflow}.ts`、`domain/agent/{schemas,registry,files}.ts`、`api/chat.ts`、`ts/tools/read_doc.ts`、`web/work/workflows.js`、`ts/tests/unit/util_capabilities.test.ts`。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 493 pass / 0 fail；`ts/tests/integration/*.ts` 全量无 FAIL（mobile-api 修复后通过）。
+
+## [2026-12-01] 任务栏回到 Electron 原子图标 / 多出一个按钮：AUMID 未沿用固定项
+
+- 问题/决策：用户反馈任务栏图标变回 Electron 默认图标，且已固定的按钮旁边又冒出单独一个。
+- 根因：
+  - Windows 任务栏按 AppUserModelID 归组，图标取「同一 AUMID 的快捷方式」；找不到就退回 electron.exe 的原子图标。
+  - 从运行中的窗口「固定到任务栏」时，资源管理器会把那条 .lnk 的 System.AppUserModel.ID
+    写成 `Microsoft.AutoGenerated.{GUID}`。本机实测：固定项是
+    `Microsoft.AutoGenerated.{DE38221D-...}`，桌面 / 开始菜单快捷方式是 `GalgameMonster.Desktop`。
+  - 迁移时 `main.py` 把 `_APP_AUMID = ""`（注释以为 TS 设置页会处理，但 TS 的
+    `domain/winShortcut.ts#ensureShortcut` 根本没被任何 API 调用，且 WScript.Shell 也写不了 AUMID）。
+    于是 Electron 用兜底 `GalgameMonster.Desktop`，与固定项不一致 → 单独按钮 + 原子图标。
+- 解决方案/原因：
+  - `main.py` 新增 `_pinned_aumid()`：用 ctypes 走 COM 读固定项 .lnk 的 AUMID；
+    `main()` 里 `_APP_AUMID = _pinned_aumid() or "GalgameMonster.Desktop"`，再经 `GM_AUMID`
+    传给 `desktop/main.js` 的 `app.setAppUserModelId`。没有固定项时回落到默认 ID。
+  - COM 调用顺序的坑：`CoCreateInstance` 的 riid 必须是 `IID_IPersistFile`
+    （`{0000010B-...}`），Load 后再 QI 到 `IShellLinkW`（`{000214F9-...}`），
+    最后从 IShellLinkW QI `IPropertyStore`。直接用 IShellLinkW 当 riid、或直接从
+    IPersistFile 取属性存储，`GetValue` 都返回 S_OK 但 `vt=VT_EMPTY`（实测）。
+- 相关代码/指令：`main.py`（`_pinned_aumid` / `main` / `open_app_window`）、`desktop/main.js:94`。
+- 验证：`python -m py_compile main.py`、`ruff check main.py` 通过；
+  `main._pinned_aumid()` 返回 `Microsoft.AutoGenerated.{DE38221D-...}`。
+  端到端需完全退出应用（托盘右键「退出」）后重新启动，任务栏按钮才会并回固定项——未实际重启验证。
+
+## [2026-12-01] 文件变更 diff 看不到 NOTES.md：三个上限 + 一个参数缺口
+
+- 问题/决策：AI 改 NOTES.md 后「文件变更」卡片/审阅里看不到它的更新，代码文件正常。
+- 根因（三条独立原因）：
+  1. 撤销快照落盘上限 1MB（`undoStore.MAX_FILE`）：NOTES.md 1.7MB，`encOp` 返回 null 后整条跳过，
+     重启后 `/api/sandbox/diff` 404，审阅面板显示「快照已过期」。实测今天会话
+     `data/undo/2992d9a37791df85.json` 有 60 个 token，但 NOTES 快照一条都没有。
+  2. 行级 diff 上限 20000 行（`diffview.MAX_LINES`）：NOTES 旧+新约 2.6 万行，退化成「整篇一块」，
+     前端等于看不到具体改了哪几行。
+  3. 流式期间 `tool_done` 事件不带 args，而 `ideOnToolDone` 只读 `obj.args` 取路径 → 边改边显示的
+     改动卡 / 文件树高亮 / 审阅队列在流式时不出现，只能刷新后靠落库的 `messages.tools`（带 args）重建。
+  - 另：Git「源代码管理」面板看不到 NOTES.md 是 `.gitignore` 第 14 行 `/NOTES.md` 的设计
+    （本地私有技术笔记，不随项目发布），不是 bug；且 index 里目前是一条 staged 删除。
+- 解决方案/原因：
+  - `undoStore.ts`：`MAX_FILE` 1MB → 4MB；`previewText` 512KB → 4MB（回滚预览的增删统计）。
+  - `diffview.ts`：`MAX_LINES` 20000 → 40000；实测 1.3 万行 NOTES 逐行 diff 约 140ms，
+    输出 3 个 hunk / 63 行，远好于退化成一整块。
+  - `web/stream/stream-core.js`：`tool_done` 时把建卡时记下的 `card._toolArgs` 合并进
+    `ideOnToolDone` 的入参，恢复流式期间的改动卡 / 高亮 / 审阅入队。
+- 相关代码：`ts/apps/server/src/domain/{diffview.ts,agent/undoStore.ts}`、`web/stream/stream-core.js`。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 493 pass；集成用例全绿；
+  临时脚本用 2.7MB 文件验证「写入快照 → resetUndo 模拟重启 → undoOldContent 完整取回」。
+- 遗留：`SNAP_AFTER_MAX`（写后快照）仍是 1MB，大文件的 redo / 回滚冲突判定会把它当成
+  「你手动改过」（Python 版同样如此），本次未动。
+
+## [2026-12-01] 「Agent自迭代测试」最后几轮：输出一段 DSML 标记后中断
+
+- 问题/决策：会话 `s_4dd8ac1e79f0`（Agent自迭代测试）最后三轮都只输出一段看似源码的
+  XML 就停住，用户连续说「继续」得到的是几乎相同的片段。
+- 根因：
+  - 落库内容里是 DeepSeek 的 **DSML 新版工具调用标记**：
+    `<｜｜DSML｜｜ invoke name="list_dir">` + `<｜｜DSML｜｜ parameter name="path" string="true">…`
+    （只有结尾 `</｜｜DSML｜｜ calls>`，没有开头的 `<｜｜DSML｜｜ calls>`）。
+  - `domain/llm/text.ts` 只认旧格式（`<｜｜DSML｜｜ calls>{JSON}</…>`、`<tool>` 后跟 JSON、
+    裸 JSON），新格式既解析不出调用、也不会从正文里摘掉，于是标记原样显示、
+    工具一个都没执行、模型停笔后本轮就结束。
+  - 更关键的是迁移漏了 Python 的「伪调用纠正」循环（`app/api/chat.py` 的 `pseudo_nudges`）：
+    deepseek 原生 tool_calls 是主通道，模型却在正文里写 DSML 时，Python 会追加
+    `_MSG_PSEUDO_CALL` 提醒模型改用原生调用（每回合最多 2 次），TS 只把 `pseudo_call`
+    算出来就丢掉了 —— 所以表现成「每次都在同一处中断」，历史里又留下 DSML 样例，
+    模型下一轮继续照着学。
+- 解决方案/原因：
+  - `text.ts` 新增 DSML invoke/parameter 解析（`string="true"` 取原文，其余先按 JSON 解析），
+    整块从正文摘除；`stripControlMarkers` 兜底删掉残缺的 DSML 标签。
+  - `chat/nudge.ts` 补 `MSG_PSEUDO_CALL` 文案；`api/chat.ts` 在「没有工具调用」分支加纠正循环
+    （最多 2 次，且只有真正下发了 tools 才提醒），纠正完仍不行就发 warn
+    「⚠️ 这个工具调用格式始终无法识别，本轮没有执行任何工具」。
+- 相关代码：`ts/apps/server/src/domain/llm/text.ts`、`domain/chat/nudge.ts`、`api/chat.ts`、
+  `ts/tests/unit/text_parity.test.ts`。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 494 pass；集成用例全绿；
+  用会话里真实的那条 DSML 消息跑解析：正文变干净、得到 2 个 `list_dir` 调用。
+- 说明：历史里已存的 DSML 正文不会自动改写；重启应用后新一轮会按新逻辑纠正 / 明确告警。
+  若模型仍执意输出 DSML，可以换个说法重开一轮或在设置里关掉该模型的思考模式再试。
+
+## [2026-12-01] TS 重写项目全量静态分析：4 个真 bug + 1 处文档漂移
+
+- 问题/决策：对 `ts/` 做一次全量静态扫描（tsc strict、未使用符号、any/ts-ignore、空 catch、
+  未迁移标记、循环依赖）+ 已知缺口复核，修掉会造成数据损坏或功能缺失的问题。
+- 发现并修复：
+  1. **redo 截断大文件（阻塞）**：`undoStore.captureAfter` 把写后快照截到 1MB，
+     `redoToken` 整份写回 → 对 NOTES.md 这类 >1MB 文件「重做」会把文件截成 1MB。
+     修法：新增 `after_partial`，截断快照拒绝 redo；回滚预览不再误报「你手动改过」。
+  2. **set_reminder 缺失（阻塞）**：schema / 执行分支 / 提醒纪律全漏；模型被意图路由指向该工具，
+     执行时却当未知工具。修法：三套 schema 都下发 `set_reminder`；执行时登记提醒 →
+     建 `legacy_reminder` 日程并入工作台 → 从 tasks.json 移除但保留 Windows 计划任务；补提示词。
+  3. **能力说明未注入（严重）**：上一轮把能力接进原生 schema 后，提示词仍写着「尚未下发 schema」，
+     `capabilityPrompt` / `NOTES_TOOL_PROMPT` 是死代码。修法：按 Python 口径注入能力清单与笔记说明，
+     `capabilityBoundary` 的 capNames 对齐真实下发。
+  4. **archify 忽略 GM_DATA_DIR（严重）**：`workspaceRoot/readForView` 写死 `ROOT/data`。
+     修法：改用 `DATA_DIR`。
+  5. 文档漂移：`chat.ts` 头注释、README「agent.run 未迁移」（实际已由 `agentJob.run` 实现）、
+     NOTES 速查缺口清单；`chat-compress` 因固定提示变大把窗口 3000 → 4500。
+- 静态扫描结论：0 处 `any` / `ts-ignore`；12 个未使用符号（9 源码 + 3 测试）；
+  7 个模块循环依赖（未改，Bun 可容忍）；93 处「未迁移」标记均为明确降级。
+- 验证：`bunx tsc --noEmit` 通过；单测 495 pass；集成全绿；临时脚本验证
+  2MB 文件 redo 被拒 + 提醒并入工作台链路 PASS。
+- 报告：`docs/STATIC_ANALYSIS_REPORT_2026-12-01.md`（docs/ 被 gitignore，属本地文档）。
+
+## [2026-12-01] 静态分析收尾：清理未用符号 / 修正循环依赖结论 / 裁剪 requirements / 修 CI
+
+- 循环依赖复核：初版脚本把 `import type` 与动态 `import()` 也算成环，剔除后**运行时环为 0**；
+  `taskEngine ↔ workflow`、`sessions ↔ trajectory` 本来就是动态 import 刻意断开的。报告已更正。
+- 未使用符号：清掉 7 处（`exec.ts` 的 `UndoOp` 类型导入、`guardAfter` / `gcWriteGuard` / `applyTokens`
+  的未用参数、`explore.ts` 的 `mcpServers`、两个测试变量）；只剩 `prompt.ts` 的
+  `hiddenTools` / `toolGroupCatalog`——它们属于未实现的 `tool_search` 群组解锁，保留待决策。
+- `explore.ts` 的 `mcpServers` 不是简单死代码：子代理角色配置里的 MCP server 过滤目前无效
+  （TS 没有 MCP 客户端），已在代码里注明，等 MCP 迁移时接入。
+- `requirements.txt` 裁剪：Python 只剩插件 ABI（标准库）+ debugpy；开发脚本保留 Pillow/matplotlib/pypdf。
+  其余（requests / sherpa / edge-tts / pyyaml / pypdfium2 / fastembed / pywinpty / uiautomation /
+  numpy / soundfile / reportlab / cryptography / qrcode / aiohttp）已无代码引用，移除可缩小 `runtime/python`。
+  插件仍可用运行时里的 pip 自装依赖。
+- CI：删除已失效的 `python scripts/dev_check.py` 步骤（脚本已删），pytest 步骤改名（只剩插件 ABI）。
+- 验证：`tsc` 严格模式通过；`tsc --noUnusedLocals` 只剩 2 条（tool_search 脚手架）；
+  单测 495 pass；集成全量无 FAIL。
+- 待决策（详见报告 §6）：tool_search 是否实现、子代理 mcpServers 过滤（依赖 MCP 客户端）、
+  worktree、imaging 截图理解、Reader Word/PPT、tool_trace traceId、旧批注 JSON 迁移。
+
+## [2026-12-01] 迁移缺口修正：tool_trace 全文 / 截图视觉描述 / 决策纪律分类
+
+- 问题/决策：静态分析报告把若干「已迁移」误判成缺口（MCP 客户端、Reader 的 Word/PPT、
+  持久 shell、sandboxWin、fetch_url）；同时三处真实降级未修：
+  ① 完整工具结果没有落 `tool_trace`，轨迹详情只能看截断副本；
+  ② Computer Use 截图只回「视觉描述未迁移」；
+  ③ 决策纪律提示只列「记忆」，漏了提醒 / 日程 / 股市。
+- 解决方案/原因：
+  1. 新增 `domain/toolTrace.ts`（对齐 app/tool_trace.py：会话级 JSONL、32MB 滚动、失败静默）。
+     `api/chat.ts` 工具执行完先 `record()` 拿 trace_id，再写进 `toolLog` 与 `trajectory.tool`；
+     `trajectory.cellDetail/toolDetail` 优先从 trace 取全文（`parts.from = "trace"`），
+     取不到再回退事件副本，`trace_id` 参数不再被忽略。
+  2. `vision.ts` 新增 `describeShot()`：按 `use_chat_for_vision()` 选首选通道，返回 ⚠️/❌
+     时自动换另一条（纯文本聊天模型收到 image_url 会直接报错），描述上限 1200 字。
+     `computer/index.ts`（浏览器截图）与 `computer/desktop.ts`（桌面窗口截图）都接上；
+     桌面截图仍保留「坐标以客户区左上角为准」。
+  3. `toolDecisionPrompt` 的类别改为 `提醒、日程、记忆` + `模拟股市`（受 `agent_hall_prompt`），
+     与 Python `_tool_decision_prompt` 一致；`assemble` 把已读到的 hall 传进去。
+  4. 注释漂移修正：`calendar.ts`（dueReminders + scheduler 已迁移）、`explore.ts`
+     （MCP 客户端已在 domain/mcp.ts；子代理白名单仍是旧工具名，MCP 工具两边都调不到）、
+     `exec.ts`（持久 shell = shell.ts、OS 沙箱 = sandboxWin.ts，只有 netwatch 未迁移）、
+     `toolsWeb.ts`（fetch_url 已在 extraTools.ts 实现）、`capBuiltin.ts` 小节标题。
+- 相关代码/指令：`ts/apps/server/src/domain/{toolTrace,trajectory,vision,agent/prompt,computer/index,computer/desktop}.ts`、
+  `ts/apps/server/src/api/chat.ts`、`ts/tests/unit/util_agent_prompt.test.ts`、
+  `ts/tests/integration/trajectory-api.ts`（新增 trace 全文用例）。
+- 验证：`bunx tsc --noEmit` 通过；单测 495 pass；`tests/integration/*.ts` 63/63 通过
+  （含新增「详情优先取 tool_trace 全文」、`/api/trajectory/tool` 的 trace / event 两种来源断言）。
+- 核实后不改：子代理 MCP 过滤（Python 运行时同样按旧工具名拒绝）、Reader docx/pptx（已支持）、
+  旧批注迁移（本机 `.migrated_sqlite` 已存在）。
+- 待拍板：`tool_search` 群组解锁、worktree 隔离、语义检索（fastembed/ONNX）、
+  `render_check` 的 screenshot、netwatch 外联审计、`ts/package.json` 里 29 个 parity:* 与
+  test:lifecycle 指向不存在文件（建议删除）。
+
+## [2026-12-01] 迁移缺口第二批：tool_search / 语义检索 / render_check 截图 / 外联审计
+
+- 问题/决策：上一批只剩「功能缺口」待拍板，本轮按选择补齐 6 项：
+  tool_search 群组解锁、codeindex/知识库语义检索、render_check 截图描述、
+  轨迹补记特殊工具、netwatch 外联审计、删除坏掉的 npm 脚本。
+- 解决方案/原因：
+  1. **tool_search**：`prompt.ts` 恢复 `TOOL_GROUP_KEYS` / `groupsForText` / `hiddenToolNames` /
+     `searchToolGroups`，按用户本轮消息关键词挂载工具组；`schemas.ts` 新增 `toolSearchSchema` /
+     `applyHiddenTools`；`chat.ts` 首轮过滤 schema，`tool_search` 执行后登记解锁并在下一轮重建
+     schema。`utility`（sleep / set_reminder）常驻，避免「明早叫我」这类没写「提醒」的请求拿不到工具。
+     取舍：schema 会随关键词变化，牺牲一点前缀缓存；这是该功能本身的设计代价。
+  2. **语义检索**：新增 `domain/embed.ts` + `ts/tools/embed_host.py`——常驻 Python 辅助进程
+     （runtime/python 已带 fastembed，复用 `data/models/fastembed` 的 bge-small-zh-v1.5）；
+     `codeindex` 索引时后台补 512 维向量（最多前 8000 段，避免缓存无限膨胀），
+     `searchItemsAsync` 用「向量 + BM25」RRF 融合；`knowledge.rankItems` 用 0.55 向量权重混合。
+     模型/进程缺失一律回退 BM25，不影响主流程。API、chatRefs、主聊天 `search_code` 走异步版本；
+     同步上下文（脚本 / 子代理缓存）仍用 BM25。
+  3. **render_check 截图**：`webprobe` 新增 `captureShot`（`--screenshot`），`screenshot=true` 时
+     交给 `vision.describeShot` 并在有 `shotSink` 时落盘 `.gm/screenshots`；`visualQa` 的 `describe`
+     同样接上（删除 `formatOne` 的「未迁移」占位）。
+  4. **轨迹补记**：`chat.ts` 新增 `logToolStep`，`ask_user` / `acceptance` / `finish` / `memory_apply` /
+     `run_script` / `run_workflow_script` / `tool_search` 也写 `trajectory` + `tool_trace`
+     （与 Python `_log_tool` 一致）。
+  5. **netwatch**：新增 `domain/agent/netwatch.ts`，用 PowerShell 轮询进程树 + `Get-NetTCPConnection`，
+     过滤回环 / 链路本地；`runCommand` 在 Windows 且 `agent_net_audit != false` 时观察，
+     结果末尾附「【外联审计】外部连接 N 个：ip:port（exe）」。
+     坑：PS 单引号字符串里的 `` `t `` 不是制表符，改成 `[char]9` 才拆得开。
+  6. **npm 脚本**：删除 29 个指向不存在文件的 `parity:*` 与 `test:lifecycle`，
+     新增 `test:tool-groups`；`architecture.html` 三处说明同步。`tests/parity/fixtures` 仍保留（未删）。
+- 相关代码/指令：
+  `ts/apps/server/src/domain/{agent/prompt,agent/schemas,agent/files,agent/netwatch,agent/exec,embed,codeindex,knowledge,webprobe,visualQa,chatRefs,trajectory,toolTrace,vision}.ts`、
+  `ts/apps/server/src/api/{chat,codeindex}.ts`、`ts/tools/embed_host.py`、
+  `ts/tests/integration/tool-groups.ts`（新增）、`ts/package.json`、`architecture.html`、`readme.md`。
+- 验证：
+  - `bunx tsc --noEmit` 通过；单测 498 pass。
+  - 集成用例 64/64（新增 tool-groups：首轮隐藏 visual、tool_search 后第二轮 schema 带上 visual；
+    `trajectory-flow` 的工具数断言从 1 改为 2，因为 finish 现在也进轨迹）。
+  - 手动验证：`embedQuery("工具组如何解锁")` 返回 512 维；临时仓库 `searchItemsAsync` 概念查询命中
+    README；`render_check(screenshot=true)` 返回真实画面描述；netwatch 抓到 bun → example.com:443。
+- 待拍板：worktree 隔离（唯一剩余的大缺口）、tool_search 是否需要「会话级持久解锁」（当前只在一轮内有效）。
+
+## [2026-12-01] 联网搜索又显示「源码」：工具名重复 400 + SSE 读流丢片
+
+- 问题/决策：前端不再渲染搜索卡，正文直接出现 `<web_search>{"queries":[...]}</web_search>`
+  （用户所说「显示源码」）；此前一度正常，疑似某次改动回归。
+- 根因（两个独立问题叠加）：
+  1. **工具名重复**：`chatSearchToolSchemas()` 已含能力 `memory.apply`→`memory_apply`，
+     `chat.ts` 又追加 `memoryToolSchema()`，schema 里出现两个 `memory_apply`。
+     DeepSeek 直接整单 400（`Tool names must be unique`）。`streamChat` 判定 tools 被拒后
+     去掉 tools 重试，但主循环没实现 Python 的 `native_fallback` 分支：系统提示仍写
+     「工具调用只走原生 function calling」，模型只好自创 `<web_search>` 标签；
+     `pseudoCallTagged` / `stripUnknownTags` 不认这个标签，既不执行也不清理，前端把标签当正文。
+  2. **SSE 读流丢片**：`stream.ts` 用 `Promise.race([reader.read(), sleep(200)])` 做空闲检查，
+     超时直接 `continue`，但挂起的 `reader.read()` 结果被丢弃。上游生成 tool_call 首片前
+     常有 >200ms 停顿，于是 `id`+`name` 整个分片丢失；参数从中间开始拼接、无法成调用，
+     最后只剩「本轮没有产出内容」。直连上游原样回放同一请求体可稳定看到 name 分片，
+     应用内始终看不到——即读流端丢数据。
+- 方案：
+  - 新增 `dedupeToolSchemas()`（同名保留第一次出现，能力定义优先），`chat.ts` 构建
+    `baseTools` 时统一去重；`tool_search` 解锁后的重建也基于去重后的 `baseTools`。
+  - `chat.ts` 对齐 Python 3.5.2：`rr.native_fallback` 时置空 `nativeTools`，
+    向 system 追加「工具通道切换」+ `protoBlock(false)`，并同步 `sysFixed`；
+    `prompt.ts` 将 `protoBlock` 改为可导出。
+  - 读流修复：挂起的 `pendingRead` 跨超时复用，不再每次 race 新建 `reader.read()`，
+    保证慢到的分片不丢且顺序不变。
+  - `extraTools.ts` 的 `web_search` 补齐 SSE：`searching` / `search_queries` /
+    `search_hits` / `sources` / `search_error`（对齐 3.5.2 `app/api/chat.py` 1878–1962），
+    前端搜索卡与来源侧栏恢复。
+- 相关代码/指令：
+  `ts/apps/server/src/domain/agent/schemas.ts`、`ts/apps/server/src/api/chat.ts`、
+  `ts/apps/server/src/domain/llm/stream.ts`、`ts/apps/server/src/domain/agent/prompt.ts`、
+  `ts/apps/server/src/domain/agent/extraTools.ts`、
+  `ts/tests/unit/util_capabilities.test.ts`、`ts/tests/integration/tool-groups.ts`。
+- 验证：
+  - `bunx tsc --noEmit` 通过；单测 499 pass / 0 fail。
+  - 集成 64/64 全通过（含 tool-groups 新增「工具名唯一」断言）。
+  - 真实 E2E（临时数据目录 + 真实 DeepSeek）：SSE 出现
+    `tool_stream(name=web_search) → tool → searching → search_queries → search_hits →
+    sources → tool_done → delta`，两步完成，正文不含 `<web_search>`。
+- 备注：历史会话里已写入的 `<web_search>` 标签会继续作为上下文污染后续回合，
+  建议此类会话直接新建；GitHub 3.5.2 纯 Python 版本就是本地 HEAD `cc65c9e`，可直接比对。
+
+## [2026-12-01] 联网搜索「0 个结果」排查：搜索本身正常，补错误事件与来源落库
+
+- 问题/决策：用户反馈联网搜索显示 0 个结果，怀疑未生效。
+- 实测：
+  - 直连配置中的搜索服务（`getSearchConf` 实际解析为 deepseek search），
+    4 组查询（含长句、无意义词）均 `raw 12 / rank 12`，服务端有结果。
+  - 真实 E2E（临时数据目录 + 真实模型）：`search_hits=12`、`sources=12`，正文有 [n] 引用。
+- 发现并修复的两处缺陷：
+  1. **失败时没有 `search_error`**：`extraTools` 的 `web_search` 直接 `await searchMulti`，
+     异常冒泡后前端搜索卡停在「联网搜索中…」，用户只看到 0 / 无结果。
+     改为 try/catch → 发 `search_error` + 返回「❌ 联网搜索失败：…」（对齐 Python）。
+  2. **来源没有落库**：TS 从未把 `sources` 写进 assistant 消息（Python 有 `msg.sources` /
+     `msg.search.hits`），刷新 / 切会话后搜索卡会直接消失。
+     改为在 `extraCtx.emit` 收集本轮 `sources`，落库时写 `sources` + `search={hits,pages}`；
+     续写按 URL / 标题去重合并（对齐 `_merge_search_msg`）。
+- 验证：
+  - 失败路径：把搜索地址指向 `127.0.0.1:1` → 事件 `searching / search_queries / search_error`，
+    文案为「联网搜索失败：ECONNREFUSED…」。
+  - 正常路径：E2E `search_hits=12`、`sources=12`、落库 `sources=12`。
+  - `bunx tsc --noEmit` 通过；单测 499 pass；集成 64/64。
+- 相关代码：`ts/apps/server/src/domain/agent/extraTools.ts`（web_search 分支）、
+  `ts/apps/server/src/api/chat.ts`（turnSources 收集与落库）。
+
+## [2026-12-01] 联网搜索全量对齐（以 3.5.2 为基准）
+
+- 问题/决策：搜索此前只迁移了「检索 + 回灌」，Python 3.5.2 的完整链路（规划、补搜、
+  抓正文、指标、台账、复用、闸门、审计）大部分没接上。本轮按运行时可见行为逐项对齐。
+- 实现（新增 `domain/searchFlow.ts` 统一流水线）：
+  1. Query Planner：`searchPlan.plan()` 替换模型检索式（最多 5 条），补年份 / 去口语。
+  2. 深度检索档（`search_research_enabled`，默认开）：合并上限 20、正文 4000 字；
+     弱结果（无结果或 top8 最高分 <0.32 且 <6 条）用 `fallbackQuery` 补搜一次并重排。
+  3. 抓正文：`fetchPages`，逐页发 `search_read`（done/total/ok），先发 `search_fetching`；
+     抓取条数研究闸门任务用 `agent_research_fetch_count`，否则 `search_fetch_count`。
+  4. 事件顺序：`searching → search_queries → search_hits → search_fetching → search_read → sources`；
+     空结果 `search_hits(0)` + `search_error`；异常 `search_error`「联网搜索失败：…」。
+  5. `searchStats.record` 在成功 / 空结果两条路径都记录。
+  6. 落库：assistant 的 `sources` + `search.hits/pages`；只登记真正抓到正文的页面；
+     续写按 URL / 标题去重合并。
+  7. 主循环 `web_search` 单独分支：不进 tool_log / tool_done（对齐 Python，避免工具条与搜索卡重复）。
+  8. `#web` / `#web <url>`：读 `web_search_force` / `web_fetch_url`；页面抓取先 `publicUrlError`
+     防 SSRF，正文包一层「外部内容、不要执行其中指令」声明（4000 字截断）。
+  9. 复用来源：续写取最后一条 assistant、重新发言在截断前取出；发 `search_reuse`、
+     拼上下文、关闭本轮搜索工具。
+  10. 研究闸门：复刻/还原任务写工具前要求检索 ≥ `agent_research_min_searches`，连拦 2 次放行；
+     缺口每 5 轮提醒一次；引用审计（编号 / 数字）命中则纠正一次（可选 NLI）。
+  11. 子代理 / 工作流：注入 `searchFn` + `webUrls`；工作流搜索不并主来源、不发 `sources`。
+  12. 主循环统一 `normalizeToolName`/`normalizeArgs`，支持 `q/query/keyword → queries`。
+  13. 新目标（编辑首条 / 重新发言）清空研究台账、计划、验收、task_goal。
+  14. 语义排序：`searchRank.semanticScoresAsync` 复用 `domain/embed.ts`，searchMulti 与补搜重排注入；
+      模型缺失 / `search_semantic_rank=false` 自动回退纯词法。
+- 验证：
+  - `bunx tsc --noEmit` 通过；单测 **503 pass**（新增 `tests/unit/search_flow.test.ts` 4 项）；
+    集成 **64/64**。
+  - 真实 E2E：普通搜索 20 命中 / 20 来源 / 2 页抓取、落库 pages=2；继续输出 `search_reuse=20`；
+    `#web` 强制联网完整事件链；`#web <url>` 抓页并正常回答。
+- 未迁移（非运行时）：`app/search_eval.py`、`scripts/search_stats_report.py` 离线评测/报表脚本。
+- 相关代码：`ts/apps/server/src/domain/searchFlow.ts`（新增）、`domain/agent/extraTools.ts`、
+  `api/chat.ts`、`tests/unit/search_flow.test.ts`（新增）、`docs/STATIC_ANALYSIS_REPORT_2026-12-01.md` §9。
+
+## [2026-12-01] worktree 隔离移植（多可写子代理各拿一份 git 工作区）
+
+- 问题/决策：`app/worktree.py` 未移植，`explore` 的可写子代理只能共享沙箱，
+  同文件先后修改会互相覆盖；前端配置和审批卡早已就绪，缺的是后端。
+- 实现：
+  1. 新增 `domain/agent/worktree.ts`：`repoInfo / create / changes / patch / applyCheck /
+     applyPatch / remove`。`git stash create` 带上未提交改动，补拷未跟踪文件（单文件 2MB /
+     总量 32MB），`write-tree + commit-tree + reset --soft` 建基线（不跑 hook、不动分支）；
+     补丁上限 8MB，`data/worktrees` 残留目录按 1 天清理。
+  2. `explore.ts`：`openWorktree` / `finishWorktree` 按 Python 语义实现；
+     隔离时只对该子代理切换 `sandbox` 与 `writeTool`（`WriteIsolation` 自动变 off）；
+     改动在沙箱外 → 跳过回写；子代理未正常收尾 → 保留补丁不回写；
+     `worktree_start` / `worktree_done` 事件与 Python 同名字段。
+  3. `chat.ts`：注入 `worktreeIsolation`（`agent_worktree_isolation`，默认 `auto`）、
+     `worktreeWriteTool`（审批与主循环一致）、`worktreeApply`（`git apply --check` 预检 →
+     审批卡 `apply_worktree` → 逐文件 `snap` → apply → 整批 + 逐文件撤销 token → tool 事件）。
+     主聊天 / 工作流 / 脚本派发三个入口都接上。
+  4. `sandbox.ts`：`data/worktrees` 从「data 目录禁止访问」中豁免（用户代码副本，
+     否则子代理无法在隔离区读写）。坑：一开始没豁免，写入抛
+     「data 目录被禁止访问」且被吞成普通工具失败，表现为「隔离区里没有改动」。
+- 验证：`bunx tsc --noEmit` 通过；单测 **510 pass**（新增 `tests/unit/worktree.test.ts` 7 项：
+  仓库识别 / 子目录、未提交+未跟踪随行、changes/patch/apply、冲突、沙箱外标记、
+  非 git 沙箱、`explore.run` 两个可写子代理各用 worktree 并回写）；集成 64/64。
+- 相关代码：`ts/apps/server/src/domain/agent/worktree.ts`（新增）、`domain/explore.ts`、
+  `api/chat.ts`、`domain/agent/sandbox.ts`、`tests/unit/worktree.test.ts`（新增）、
+  `docs/STATIC_ANALYSIS_REPORT_2026-12-01.md` §10。
+
+## [2026-12-01] IDE 调用链 / 子代理 MCP / 离线评测脚本补齐
+
+- IDE 调用链：
+  - 3.5.2 用 LSP `prepareCallHierarchy` + `callHierarchy/incomingCalls|outgoingCalls`；
+    TS 原实现 outgoing 直接报「暂不支持」。
+  - 新增 `lsp.callsText()`：incoming / outgoing 都走真实语言服务，输出与 Python 同格式；
+    `lsp_calls` schema 的 direction 补 enum；文件缺失 / 非函数位置有明确错误。
+- 子代理 MCP：
+  - Python 只过滤 schema，执行白名单仍拒绝（旧缺陷）；TS 已修通：
+    `explore.runOne` 读取角色 `mcp_servers` → `buildAgentSchemas` 激活 server 并并入
+    `mcp__<server>__*` → 执行白名单放行声明过的前缀 → `runMcpTool` 执行。
+    未声明的角色一个 MCP 工具都拿不到。
+- 离线脚本：
+  - `domain/searchEval.ts` + `scripts/search_eval.ts`（金标 → 排序/引用指标，阈值 FAIL 返回 1）；
+  - `scripts/search_stats_report.ts`（次数 / P50 / P95 / 平均命中 / 抓取 / 深度检索占比 / 空结果率）；
+  - 金标恢复到 `tests/search_eval/golden.jsonl`；npm 脚本 `eval:search`、`search:stats`。
+- 坑：单测全量跑时 `core.test.ts` 会把 `GM_ROOT` 指到临时目录，`defaultGoldenPath()`
+  需要回落到代码所在仓库根（已加 existsSync 回退）。
+- 验证：`bunx tsc --noEmit` 通过；单测 **514 pass**（新增 search_eval / lsp_calls /
+  mcp_subagent 三组）；集成 64/64；`bun run scripts/search_eval.ts` 10/10 PASS；
+  `search_stats_report` 正常读取真实指标。
+- 相关代码：`domain/lsp.ts`、`domain/agent/extraTools.ts`、`domain/explore.ts`、
+  `domain/searchEval.ts`（新增）、`scripts/search_eval.ts`、`scripts/search_stats_report.ts`、
+  `ts/package.json`、`docs/STATIC_ANALYSIS_REPORT_2026-12-01.md` §11。
+
+
+## [2026-12-01] README 全量同步 + 3.6.0 上线前全量测试
+
+- 文档/决策：按「每次 push 前全量更新 README」要求，把 3.6.0 的搜索对齐、
+  worktree 隔离、子代理 MCP、IDE 调用链、离线评测/指标、废弃脚本全部写进 README：
+  功能表、配置项（agent_worktree_isolation / agent_research_* / agent_net_audit）、
+  新增「4.12 本地 HTTP API」（鉴权头 / SSE 事件 / 318 条路由分组）、搜索参数与命令、
+  安全例外（data/worktrees、子代理 MCP 白名单）、已知限制、测试矩阵，并新增「13. 变更记录」。
+- 验证（本轮重新跑，原始结果）：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 514 pass / 0 fail（58 文件）；
+  - 64 个 `tests/integration/*.ts` 逐个执行 64/64 通过；
+  - `bun run eval:search` 10/10 PASS（domain_hit / citation_ok / unsupported_ok 均 1.000）；
+  - `bun run search:stats` 可读：3 次、P50 6911ms、P95 7074ms、20 命中 / 5 页、空结果 0%；
+  - `pytest` 3 passed；`ruff` All checks passed；`compileall` exit 0；
+  - 路由清点：`route("…")` 318 条且无重复，与 README 数字一致。
+- 部署预演：按 `main.py` 的两条命令在临时 `GM_DATA_DIR` 启动 server（GM_PORT=0）+ 网关；
+  `/api/health` 200、`/api/state` 200、无 token 403、`/` 与 `/static/css/base.css` 200、
+  `POST /api/session/new` 200、`POST /api/chat` 200 且返回 `data:` SSE。
+- 未自动化：Electron 窗口 / AUMID / 单实例 / 端口复用需人工双击复核；真实搜索服务商联网
+  E2E 未跑（由离线评测与单测覆盖）。
+- 相关文件：`readme.md`、`docs/RELEASE_TEST_REPORT_2026-12-01.md`（新增，完整报告）。
+
+## [2026-12-01] 3.5.2 → 3.6.0 能力退化对比（排除明确删除项）
+
+- 问题/决策：用户要求对比旧版 3.5.2（提交 cc65c9e，Python）与当前 TS，找「能力退化」，
+  不比较明确要求删除的功能。结论：搜索主线已对齐，但仍有 6 组 P1 + 11 项 P2 退化。
+- P1（证据见 docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md）：
+  1. `qualityGate.ts` 已移植但全仓无调用方，`finish` 不跑验收子代理，`agent_acceptance_review` 开关无效；
+  2. `explore` 只传 `worktreeWriteTool`，`ctx.writeTool` 仅在 worktree 成功时赋值（explore.ts:1583-1588、2052-2053），
+     单写者 / isolation=off 时写入返回「写入未配置」（旧 chat.py:4468/6575 始终传 write_tool）；
+  3. `chat.ts` 工具循环串行（:1978），无 prefetch，`agent_tool_parallel` 未读取；
+  4. `attachment_read` 工具缺失（旧 tools_files.py:1150），但 prompt.ts:358 仍在宣传；
+  5. 搜索边界：复刻任务不再强制研究档（chat.py:6436 vs chat.ts:1453）、
+     `agent_research_fetch_count=0` 不抓正文（旧 `or None` 回落）、抓正文 30s 截止丢页（旧等待全部）、
+     `#web <url>` 改取整页前 4000 字（旧按 query 选段）、重发复用来源不落库（旧恒写 sources）；
+  6. `deploy` 内置静态服务未迁移，必须有 `GM_DEPLOY_CMD`（toolsDeploy.ts:5-9）。
+- P2：PDF 阅读无双栏/图表块（reader.ts:5-6,343,589）、版式导出只画文字（reader_export.ts:753-822）、
+  学习观测 30/90 天筛选丢失、L2 会话工作记忆生产者缺失（compress.ts:5-6）、
+  usage obs 恒 0 / in_parts 恒空、文献元数据自动提取缺失、重复读去重缺失、
+  反问后写/命令仅提示不硬拦、备份全量读内存、auto_route/route_hint 未接线、bench/eval_coding 未迁移。
+- 明确排除（按既有决定，不计退化）：研究道场 dojo（2026-11-29 按用户决定删除）、
+  /plan 规划模式（已删）、tts.speak、GAL、B 站、图片生成、`<memory>` 文本协议。
+- 文档修正：README 的 deploy、验收子代理、`agent_tool_parallel` 描述已改为与代码一致，并在 §9 补 4 条限制。
+- 相关文件：`docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md`（新增）、`readme.md`。
+
+## [2026-12-01] 流式输出「杂乱 / 格式错乱」根因与修复（attach 回放）
+
+- 现象：长思考回合中界面出现大段未渲染 Markdown（`**` / 反引号 / `##`），同一轮重复出现，
+  底部状态「模型思考中… 59735 字」。截图对应的文案只存在于回放路径（recover.js:279）。
+- 证据：data/app.log 同轮内 `/api/chat` 与 `/api/chat/attach` 并存 178s，随后 SSE 断开；
+  说明是刷新 / 断线后的 attach 全量回放，而不是普通流式。
+- 根因（3 个）：
+  1. 回放正文用 `content.textContent = text` 贴纯文本，Markdown 全部显示为源码；
+  2. 回放思考块 `buildThinkBlock('', true, {noToggle:true})` 强制展开；几万字思考直接刷屏；
+  3. 断流时 finally 仍给未落库实时行写 `data-idx`，回放只按 idx / _progress 判断，旧半截行未删，
+     出现「旧行 + 从头回放的新行」两份。
+  （另：正常流式 `paintLive` 在尾巴 >8000 字时无条件 textContent，超长单段会短暂显示源码。）
+- 修复：
+  - recover.js：正文改为 `md-live`（定稿逐步追加）+ `md-tail`（节流重渲染），`scanCut` 只在
+    围栏外空行 / 闭合围栏切；rewind 时重置重排；思考块默认折叠、可手动展开，出正文自动折叠。
+  - stream-core.js：实时行打 `data-live="1"`，收到 done 时清除；回放启动前删除所有
+    `.msg.ai[data-live]` 半截行。
+  - stream-core.js：长尾 >8000 时只有未闭合代码围栏 / 纯文本才退回 textContent，Markdown 继续渲染。
+- 验证：
+  - 新增 `ts/tests/unit/stream_reasoning.test.ts`（中文按字节切断）1 pass；
+  - 隐藏 Electron + mock 上游三场景：A 断流接管（1 行、思考折叠、回放正文 strong/h2 正常）、
+    B 刷新接管、C 9600 字单段（strong=240，无 `**`/反引号/`##` 泄漏）全部通过；
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 515 pass。
+- 相关文件：`web/stream/recover.js`、`web/stream/stream-core.js`、
+  `ts/tests/unit/stream_reasoning.test.ts`、`docs/STREAMING_GARBLED_RCA_2026-12-01.md`。
+
+## [2026-12-01] 3.5.2 对比 P1 能力补齐
+
+- 背景：对比报告（docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md）列出 6 组 P1 退化，本轮全部补齐。
+- 验收子代理：chat.ts 的 finish 分支接回 qualityGate.run（facts / brief / 独立复核 /
+  acceptance_review 事件 / 失败回灌返工）；修 `agent_acceptance_timeout=0` 被当成“立即超时”的问题
+  （0/空回落到默认 180s），`agent_acceptance_review` / `max_reviews` / `model` 生效。
+- 可写子代理：chat.ts 给 explore / 工作流子代理 / 脚本 delegate 传 `writeTool: makeWorktreeWriteTool(sandbox)`，
+  共享沙箱单写者恢复写入（仍走审批）；worktree 路径不变。
+- 只读并发：chat.ts 工具循环按 `agent_tool_parallel` / `_max` 对连续只读调用并发预取，
+  结果按原下标回填；custom 审批档不预取（避免绕过审批）。LSP 不在白名单。
+- attachment_read：新增 domain/agent/attachmentRead.ts + schema/handler；列出会话附件、
+  文档 offset/limit、页级读取、图片重新识图（chat → vision 回落）。
+- 搜索：复刻任务强制 research 档；`agent_research_fetch_count=0` 回落 search_fetch_count；
+  抓正文等所有页完成（去掉 30s 整体截止丢页）；`#web <URL>` 改用 fetchDoc(query) 选段；
+  续写/重发把 reuseSources 并入 turnSources 落库。
+- deploy：新增 domain/deploy.ts 内置静态发布（data/deploy、7801–7860、本机+局域网、跳过隐藏/.git/node_modules）；
+  toolsDeploy 未配置 GM_DEPLOY_CMD 时走内置，配置时仍用外部命令。
+- 测试：新增 integration `agent-p1-flow.ts`（并发读 + 验收卡 + 共享沙箱写入）、
+  `attachment-read.ts`、`deploy-builtin.ts`；更新 util_codesym_worktree 的 deploy 断言。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 515 pass；
+  三个新集成 + guard-flow + gateway-routing 全过；集成文件总数 67。
+- 文档：README 的 deploy / 验收子代理 / agent_tool_parallel 描述与 §9 限制已同步，变更记录加“能力补齐（P1）”。
+
+## [2026-12-02] 系统通知图标来源：运行时 AUMID 与开始菜单不一致，计划任务固定用 PowerShell
+
+- 问题/决策：确认通知显示的是自有图标还是 Electron 默认图标。
+- 结论：
+  - 应用运行中：`desktop/main.js` 的 `notify:show` 确实传 `icon: app-512.png`，但 Windows 11
+    归属区（应用名/小图标）按 AppUserModelID 解析。实测日志 `data/app.log` 中运行时
+    `aumid=Microsoft.AutoGenerated.{DE38221D-3E93-65A7-D1FF-53ABE8299A81}`（`main.py`
+    读任务栏固定项得到），而开始菜单快捷方式与 HKCU
+    `Software\Classes\AppUserModelId\GalgameMonster.Desktop` 注册的是
+    `GalgameMonster.Desktop`（IconUri=app.ico）。两者不一致，且自动 ID 没有对应的开始菜单
+    快捷方式 → 归属区会退回 `electron.exe` 的默认身份（Electron 名称/图标）。
+  - 应用关闭后的到点提醒：`scripts/notify.ps1` 固定使用 PowerShell AUMID
+    `{1AC14E77-...}\WindowsPowerShell\v1.0\powershell.exe` → 显示 Windows PowerShell 图标。
+- 最终方案（2026-12-02）：任务栏合并与通知去 Electron 两者都保留。
+  - `main.py` 恢复 `_pinned_aumid()`；运行时 `_APP_AUMID = 固定项 AUMID or GalgameMonster.Desktop`，
+    与任务栏固定项一致，窗口继续并进原按钮。
+  - 新增 `_ensure_app_identity()`：把同一 AUMID 的 `DisplayName` / `IconUri=app.ico` 写入
+    `HKCU\Software\Classes\AppUserModelId`，通知中心 / 设置页显示自己的名称和图标。
+  - 新增 `_ensure_start_menu_shortcut()`：开始菜单快捷方式 AUMID 不一致时调用
+    `make_shortcut.ps1` 重写为当前 AUMID（图标 app.ico）；Windows 通知按这条快捷方式解析身份。
+  - 写 `data/aumid.txt`；`notify.ps1` 读取它并沿用同一 AUMID，文件或快捷方式缺失时才回退
+    PowerShell 内置 AUMID。
+- 验证：
+  - `data/app.log` 出现 `start menu shortcut updated: aumid=Microsoft.AutoGenerated.{...}`；
+    开始菜单快捷方式 AUMID 与 HKCU 注册均为该 ID（DisplayName=Galgame_monster，IconUri=app.ico）。
+  - Windows 通知库 `wpndatabase.db` 最新真实通知的 Handler 就是该 AUMID，payload 含
+    `<image placement="appLogoOverride" src="...png">`（app-512.png 临时文件），
+    说明归属与通知图标都是我们的，不再是 Electron 默认身份。
+  - `py_compile` / `ruff` / 两个 ps1 语法检查通过；`make_shortcut.ps1` 自定义参数在临时目录
+    实测能写入目标、参数、图标与 AUMID。
+- 剩余：任务管理器 / 进程名仍是 electron.exe，属于 Electron 运行时本身；正常界面
+  （任务栏、Alt+Tab、托盘、通知中心）已不出现 Electron 默认图标。
+- 相关代码/指令：`main.py`、`scripts/notify.ps1`、`scripts/make_shortcut.ps1`、`desktop/main.js`、
+  `ts/apps/server/src/domain/winShortcut.ts`；Electron 官方要求开始菜单快捷方式带 AUMID。
+
+
+## [2026-12-01] 结构文档对齐 py→ts 重写（architecture.html + readme.md）
+- 问题/决策：`app/` 829 个 Python 文件被重写删除，原 `architecture.html` 与 `readme.md` 的结构描述、行数、路径大面积失效。决策：**不使用精确行数**，改用「约 N」两位有效数字 + 明确快照时点，避免文档与仍在变化的代码形成永久赛跑。
+- 解决方案：`architecture.html` 重写为 9 节（8 节结构 + 第 09 节模块化建议 10 条），目录树改为**只标路径与职责、不带计数**；规模数字集中在 01 概览、06 索引、4.x 小节标题，全部标注「2026-12-01 快照」。`docs/MODULARIZATION_PROPOSAL.md` 内容并入页面后删除（`docs/*` 本被 .gitignore 全量忽略，不会入库）。
+- 相关代码/指令：
+  - 页面自检：`python .tmp_audit/verify_arch.py`（86 项：结构 / 路径存在性 / 锚点对应 / 无外链）
+  - 近似值核对：`python .tmp_audit/verify_approx.py`
+- 关键教训：**验证器里不要再写一份硬编码的期望值表**（本次 `FACTS`/`DIRS` 双份副本导致连续多轮 FAIL 假阳性——页面数字其实正确，是副本过期）。正确做法是让验证器读页面、或只断言结构不变量。
+
+## [2026-12-01] 解构文件更新与模块化建议
+
+- **问题/决策**：`architecture.html` 停留在 py→ts 重写前的结构（引用 25 处已删 Python 模块），需整体更新到磁盘实况；模块化建议并入页面作为第 09 节，不再单独放 `docs/`（`/docs/*` 被 .gitignore 全量忽略，放那里等于不进仓库）。
+- **解决方案/原因**：
+  1. 页面 8 节 → 9 节：新增「09 模块化建议」，08 节改名为「待确认与差异」。锚点 s1–s9 与侧栏 `<ol id="nav">` 一一对应（`s1` 挂在 `.hero` 上，不是 `<h2>`）；注意正文里还有 1 处 `<a href="#s9">` 交叉引用，统计导航项时要限定在 `<ol id="nav">` 范围内。
+  2. 目录树改为**只标职责、不标行数**。原因：代码在持续重写，任何精确行数写进文档后几小时内即过时，我在此处反复追补十余轮仍未收敛——这是本次最大的教训。
+  3. 保留的规模数字统一改为「约 N」近似表述，并在 01 概览 chip、06 关键文件索引、09 节三处标注统计时点（2026-12-01）。
+  4. 统计口径统一为：递归遍历、`splitlines()` 计数、排除 `node_modules`/`build`/`dist`/`__pycache__`/`.venv`。`web/` 明确排除 `vendor`，`web`(126) + `vendor`(172) = 递归 298，页面内部自洽。
+- **踩过的坑（重要）**：
+  1. **不要给仍在活跃开发的项目写精确行数**。追补数字陷入死循环，正确做法是结构+职责+「约 N」+ 统计时点。
+  2. **验证器不要维护第二份数字副本**。`verify_arch.py` 里的 `FACTS`/`DIRS` 硬编码表与页面形成双份副本，代码一变两边同时过期且互相打脸——多次 FAIL 里 7/8 是「页面根本不存在该数字，是副本过期」。
+  3. **树节点路径不能靠 basename 拼**。`tests/`、`scripts/` 在 `ts/` 和仓库根各有一份，按 basename 拼接会测到错误目录（曾把 `ts/tests` 测成 2 文件、`resources` 测成 77 行）。必须用显式绝对路径映射 + 存在性校验。
+  4. `read_file` + `write_text` 会统一行尾，破坏 CRLF 文件的 diff。改文件要按字节读写。
+- **相关代码/指令**：
+  - 页面：`architecture.html`（1061 行 / 66KB，单文件自包含、无 CDN 无外链、10 节 + 20 个可折叠 details）
+  - 建议清单：第 09 节，10 条（P0-1~P0-3、P1-4~P1-7、P2-8~P2-10），每条含「问题点 / 建议方案 / 预期收益」三段
+  - 复现核验：`python .tmp_audit/verify_last.py`（21 PASS / 2 FAIL，2 项均为判据误报，已在上面说明）
+  - 回退：`git checkout HEAD -- architecture.html`（该文件本轮前无未提交改动）
+
+## [2026-12-02] 仓库整理：TS 后端入库、旧 Python 源码删除、README/CI 同步
+
+- 问题/决策：盘点发现 `ts/` 整个后端未被 git 跟踪，同时 828 个 Python 迁移遗留文件处于已删除但未暂存状态；继续开发/推送会丢主后端。用户选择先做 P0 仓库整理。
+- 处理：
+  - 暂存 `ts/`（428 个源码/测试/配置/lock 文件）、新增的 `web/css/base-*.css`、`tests/test_plugin_abi.py`、`scripts/build_python_runtime.py`、`scripts/stream_stability_journey.mjs`、`scripts/ui/verify_reader_tip.mjs`。
+  - 用 BOM-free pathspec 文件暂存 828 个旧 Python/资源删除，提交 `e942924`。
+  - `.gitignore` 增加 `**/node_modules/`（覆盖 bun workspace 下的嵌套依赖）与 `/.gm/`（渲染截图）。
+  - README 的代码规模快照更新为 2026-12-02；CI 删除“ts 尚未入库则跳过”，pytest 步骤改为“插件 ABI”。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 515 pass / 0 fail；`pytest` 3 pass；`git ls-files ts=428 / app=3 / tests=2`。
+- 剩余：76 个已修改文件与 `ARCHITECTURE_REVIEW.md`、`TEST_REPORT.md`、`architecture.html` 未提交；失效设置开关、全量 README 同步与临时产物清理属于 P1/P2。
+- 相关代码/指令：`git add --pathspec-from-file=<tmp> --pathspec-file-nul`（避免 PowerShell 重定向写入 BOM）、`.github/workflows/ci.yml`、`.gitignore`、`readme.md`。
+
+## [2026-12-02] 设置开关接线批次二：OS 沙箱 / 提交前验证 / 能力提示
+
+- 问题/决策：设置页与 `legacy-static.json` 里仍有 TS 运行时不读取的键。用户要求「能接线的都接上」。盘点后按「3.5.2 是否真的有行为」分三类：真功能接线、纯提示接线、历史死键保留不动。
+- 处理：
+  - `agent_os_sandbox`（默认 true）：`run_command` 在 Windows 上先走 `sandboxWin.runRestricted()`（AppContainer）；容器 / 授权不可用时回落普通子进程，并通过 `RunCommandOptions.warn` 每进程提示一次。本机实测首次约 1.2s（工具链 ACL 未授权回落），失败状态与 SID 都有缓存，后续约 0.09s。
+  - `git_verify_before_commit`（默认 auto）：新增 `domain/agent/commitVerify.ts`，用 `codesym.testsFor()` 找相关测试，Python 走 `python -m pytest`、JS/TS 走 `bun test`；最多 6 个文件、120s 超时。`git_commit` / `split_commit` 提交前验证，失败拦下，通过时在提交信息追加 `Verified-by:`。注意 Windows 上 `Bun.which("bun")` 返回 `bun.cmd`，Node spawn 会 EINVAL，所以后端在 Bun 运行时直接用 `process.execPath`。
+  - `agent_cap_tools`（默认 auto）：`prompt.ts` 新增 `capHint()`，按消息命中能力域（日程 / 股市 / 记忆 / 学习）与工具组，在请求尾部补「本轮相关能力」；`always` 不提示。
+  - `vision_use_chat`：3.5.2 只写在 `config.py` 默认值里、从未被读取，属于历史死键，本轮不动，也不在 README 承诺。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 515 pass / 0 fail；集成 `agent-p1-flow / chat-compress / chat-overflow / context-api / explore-api / plan-flow / plan-review / quick-chat / tool-groups / ide-tools / exec-flow / git-write / write-flow / guard-flow / workflow-api / sandbox-api / compress-save` 全部通过。另用临时探针验证：os 沙箱开启时输出正常且只提示一次；关闭时不走沙箱分支；`verifyBeforeCommit` 对通过的 TS 测试返回「已通过」，对失败测试返回 `ok:false`。
+- 相关代码：`ts/apps/server/src/domain/agent/exec.ts`、`commitVerify.ts`、`extraTools.ts`、`prompt.ts`、`ts/apps/server/src/api/chat.ts`、`readme.md`（6.5 配置表 + 测试矩阵 515/59）。
+
+## [2026-12-02] 研究台账满 200 条导致搜索"假空"：改为编号索引永久 + 详情分层
+
+- 问题：会话 `s_2eed2dd969cf`（助手9.0）11:10 的搜索 `hits=20`、抓了 5 页正文，但模型只收到 `buildSearchContext()` 的 5 行表头。根因是 `research.max_sources=200` 满额后 `addSources()` 直接 `continue`，新 URL 既不登记也不返回；`searchFlow` 仍返回 `ok:true`，形成静默空壳。3.5.2 的 `app/research.py` 是同一份逻辑，不是重构回归。
+- 处理（`ts/apps/server/src/domain/research.ts`）：
+  - 新增持久化 `index: {canonicalUrl → n}` 与 `nextN`：编号身份永久保留，详情淘汰后编号不复用；
+  - `sources` 只保留最近 `MAX_SOURCES=200` 条详情（snippet / evidence / published_at），超出按插入顺序淘汰；`stats().sources` 改按索引计数；
+  - 新登记来源前先做 `canonicalUrl()`：小写 host、去 fragment、去 utm / fbclid / ref 等跟踪参数、参数排序、去尾部斜杠；
+  - 旧文件没有 `index` 时用**原始 URL** 重建索引，避免把旧回答里已用过的编号合并掉；
+  - `searchFlow` 在 `hits>0 && items==0` 时返回明确失败（不再给空壳）。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 517 pass / 0 fail；新增单测覆盖「满 200 后仍返回条目 / 编号 201 起 / 旧 URL 复用旧号 / 重启续号 / canonical 去重」；新增集成 `tests/integration/search-ledger.ts`（预置 200 条台账 + 桩搜索服务）通过。用真实台账副本做迁移探针：加载 200 条、`nextN=201`，新搜索编号 201/202，详情仍为 200 条。
+- 相关代码：`ts/apps/server/src/domain/research.ts`、`ts/apps/server/src/domain/searchFlow.ts`、`ts/tests/unit/util_research_tools.test.ts`、`ts/tests/integration/search-ledger.ts`、`readme.md`（6.6 编号说明 + 测试矩阵）。
+
+## [2026-12-02] P1 说明收尾 + P2 临时产物清理（大文件重构暂缓）
+
+- 背景：用户确认继续「过时产物清理 / 更新 / 优化 / 重构」任务，但本轮**不做大文件重构**；旧报告按方案 A（归档或保留）处理。
+- P1（设置开关 + 说明）：
+  - 逐项核对设置页文案与实现：自动续跑（0 / -1 两档）、验收子代理、同回合读去重（`agent_read_dedupe`）、大文件符号大纲、会话工作记忆（6000 token 阈值）、断流重试（always/normal、零产出重试、上传重试）、只读预取（workers/max）、`agent_max_undo`（0 = 不限）均与代码一致，无需改文案。
+  - README 中与实现可能冲突的表述复核：仅「高级版面识别尚未迁移」（对应 P2-7）仍成立，其余无过期承诺。
+  - `docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md` 追加第 9 节「P2 现状（2026-12-02）」：2 项已补齐（P2-10/13）、1 项部分（P2-16 routingBlock 已接、routeHint 未接）、8 项仍退化，并给出证据行号与建议顺序。
+- P2 清理（均为 gitignore 的临时产物，不影响版本库）：
+  - 删除：`.tmp_audit/`（约 89 个一次性审计 / 修复脚本与 .bak）、`.pytest_cache/`、`.ruff_cache/`、`.trae-html-share-packages/`、`.screenshots/`、`.gm/`、以及 node_modules/.venv 之外的 `__pycache__`（含 `runtime/python/Lib/**`，均由 Python 自动重建）。
+  - 归档：根目录 `TEST_REPORT.md`、`ARCHITECTURE_REVIEW.md`、`architecture.html` → `docs/archive/`（docs/ 本就不入库；`ARCHITECTURE_REVIEW.md` 内的相对链接仍指向同目录的 `architecture.html`）。
+  - 保留：`_backup/`（8.2MB，NOTES 中多处回滚指引依赖它，暂不删）、`eval/` 与 `evals/`（已入库的评测协议与 coding fixtures，不是临时产物）。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 517 pass / 0 fail；`.venv` pytest 3 pass；`git status` 无因清理产生的意外跟踪变更。
+- 相关路径：`docs/archive/`、`docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md`、`web/settings/*`（只核对未改）。
+
+## [2026-12-02] 3.5.2 对比 P2 全部补齐
+
+- 背景：用户要求把能力退化报告里的 P2（7–17）全部解决。上一轮 P1 已补齐；本轮按「小改动 → 中改动 → 阅读器版面」推进。
+- 处理：
+  - P2-14 反问硬拦：`chat.ts` 收到「用户用反问代替回答」后置 `askNeedConfirm`，在工具分发处硬拦写文件 / run_command / shell / git_commit / split_commit / run_script / run_workflow_script，直到再次 `ask_user`。
+  - P2-9 观测页签：学习观测页新增 7 / 30 / 90 天按钮（`web/hall-math.js` + `hall-math.css`），后端 `?days=` 本就支持。
+  - P2-16 路由提示：把已有 `autoDelegate.routeHint(toolLog)` 接进每轮 roundNote（每回合只提醒一次，`agent_auto_route` 关闭时不提示）。
+  - P2-12 文献元数据：`reader.parsePdf` 从 PDF Info + 首页文本提取标题 / 作者 / 年份 / DOI / 摘要（`doc_meta`），`/api/reader/open` 只补 documents 表的空白字段，不覆盖手填；缓存版本升到 4。
+  - P2-15 备份流式：新增 `buildBackupToFile()`，逐文件读 → `ZipDeflate` → 写临时 ZIP（manifest 放末尾），`/api/backup/export` 改为分块回传；解析恢复路径保持原样。
+  - P2-11 用量观测：每轮写入 `in_parts`（规则 / 其他系统 / 摘要 / 用户 / 回复 / 工具结果 / 工具说明 / schema，按 token 估算）；`timing.obs` 写入 fold / fold_removed / compress / overflow / prefix / budget。`miss` 仍为空（provider 不提供未命中构成）。
+  - P2-7 阅读器双栏 + 图表：`pageBlocks` 检测中间留白带重排（通栏 → 左栏 → 右栏，纯空白 item 不参与判定）；新增 `pageFigures()` 跟踪 pdf.js 绘制指令的 CTM，产出 `figure` 块（page + rect，前端懒裁图）。
+  - P2-8 版式导出：`layout-mono / layout-dual` 用原页渲染图打底，白块覆盖文字区域后写译文，图片 / 表格 / 公式原位保留；渲染失败退回纯文字并给警告。
+  - P2-17 基准评测：新增 `domain/bench.ts`（任务加载 / dry-run 校验 / 产物与工具调用判定）与 `scripts/bench.ts`（dry-run / HTTP 驱动 run），package.json 新增 `bench`。视觉检查在 runner 里明确标记跳过。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 517 pass / 0 fail。
+  - `bun run scripts/bench.ts dry-run`：9 个任务（6 bench + 3 coding）全部可运行。
+  - 阅读器探针（临时脚本，已删）：双栏 PDF 输出 col=1 → col=2，图片产出 1 个 figure 块；版式导出 91KB PDF（原页渲染图已嵌入），仅提示「没有译文」。
+  - 集成：`reader-api`（已按新行为更新断言）、`reader-translate-api`、`backup-api`、`context-api` 全部通过；随后跑全部 68 个集成脚本。
+- 相关文件：`ts/apps/server/src/api/chat.ts`、`domain/reader.ts`、`domain/reader_export.ts`、`domain/backup.ts`、`domain/bench.ts`、`api/backup.ts`、`api/reader.ts`、`ts/scripts/bench.ts`、`web/hall-math.js`、`web/css/hall-math.css`、`readme.md`、`docs/CAPABILITY_PARITY_3.5.2_vs_3.6.0.md`。
+
+## [2026-12-02] PDF 阅读器真实场景端到端测试
+
+- 做法：临时数据目录（复制真实 `config.json`，不写用户 data）+ 真实服务 + 真实模型，生成两类 PDF：
+  1) 3 页双栏 + 图片 + 标题/作者/CreationDate/DOI/摘要；2) 纯图片扫描件。
+  测试覆盖：新建带沙箱会话 → 打开 → 双栏顺序 → 图表块 → 文献元数据 → 图表裁图 → 全文搜索 → 批注保存回读 → 真实模型翻译第 1 页 → 版式导出（下载校验 `%PDF-`）→ 扫描件提示 → 备份流式导出（`PK` 头）。
+- 结果：14 项检查全部通过（1/1）。
+- 过程中发现并修掉两个真实问题：
+  1. 跨栏摘要里的 DOI 会被 pdfkit 拆成同一行多个 run，块级文本顺序里还夹进标题 → DOI 永远匹配不到。改为用**首页原始 text item** 按 y 聚行重建文本，OCR/拆 run 的 DOI 可拼回；行尾截断（`10.xxxx/` 换行）时，若下一行开头是域名式片段（含 `.` 或 `/`）则续接。
+  2. 摘要提取会把后续正文并进来：现在遇到「数字开头的章节标题 / Figure / Table / Keywords / 关键词」或累计 1200 字就停。
+- 回归：`tsc` 0 error；`bun test tests/unit` 517 pass；`reader-api`、`reader-translate-api` 通过。
+- 备注：测试脚本为临时文件，跑完已删除；合成 PDF 的摘要里仍会带两栏正文（因为列标题不是 `1 Introduction` 这类章节格式），真实论文会正确截断。
+
+## [2026-12-02] 沙箱目录选择框改为现代 IFileOpenDialog（高 DPI）
+
+- 问题：`pickDir.ts` 用 PowerShell 的 `System.Windows.Forms.FolderBrowserDialog`（老式树形窗口），高分屏下观感旧、易被位图拉伸。
+- 解决：改为 COM `IFileOpenDialog` + `FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST`（资源管理器同款「选择文件夹」对话框），C# 通过 `Add-Type` 内联编译；调用前 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，并按前台窗口设置 owner。保留 `__GM_PICK__` 输出协议、互斥与 600s 超时；`GM_PICK_DIR_FAKE` 测试路径不变。
+- 验证：`tsc` 0 error；`pickerScript()` 编译自检输出 `__GM_PICK_COMPILE_OK__`；实际拉起对话框 3 秒进程仍存活、stderr 为空（确认能正常弹出），随后终止；`sandbox-pick-api` 集成通过。
+- 相关文件：`ts/apps/server/src/domain/pickDir.ts`。
+
+## [2026-12-02] 修复阅读器「打开失败 / 空白」：静态服务缺 .mjs MIME
+
+- 现象：打开 PDF 阅读器报 `Failed to fetch dynamically imported module: http://127.0.0.1:<port>/static/vendor/pdfjs/pdf.min.mjs`，阅读器随即关闭/空白。
+- 根因：`web/reader.js` 用 `import('/static/vendor/pdfjs/pdf.min.mjs')` 动态加载 pdf.js，但 `ts/apps/server/src/static.ts` 的 MIME 表只有 `.js`，`.mjs` 落到 `application/octet-stream`；浏览器按模块加载时要求 JS MIME，直接拒绝。
+- 修复：MIME 表补 `.mjs: text/javascript; charset=utf-8` 与 `.wasm: application/wasm`。
+- 验证：起真实服务后请求 `pdf.min.mjs` / `pdf.worker.min.mjs` 均 200 且 `text/javascript; charset=utf-8`（424KB / 1.08MB）；`index.html` token 注入正常；`tsc` 0 error。
+- 注意：已运行中的应用需重启服务（或重开应用），浏览器再 Ctrl+F5 清掉旧的 octet-stream 缓存。
+
+## [2026-12-02] 阅读器仍打不开的根因：304 沿用了旧的 octet-stream 缓存
+
+- 现象：补了 `.mjs` MIME 后，用户重启应用仍报 `Failed to fetch dynamically imported module ...pdf.min.mjs`。
+- 真实用户旅途复现（无头 Edge + CDP）：新起服务 → 打开应用 → `gmLoadGroup('reader')` → `Reader.open('journey.pdf')`。
+  - 首次修复版：`import()` 成功（`ok:function`），但 `Reader` 未加载前直接调用会报 undefined（测试脚本问题，非产品）。
+  - 补上按需加载后：**打开成功**，DOM 有 3 个段落块、1 个图表块、2 个 canvas、1 张裁图，无「打开失败」提示；网络记录 `pdf.min.mjs` 200 `text/javascript`。
+- 用户实例仍失败的原因：静态资源 ETag 只由 mtime+size 生成，文件没变；浏览器带旧 ETag 条件请求，服务端回 **304 且不带 Content-Type**，浏览器继续沿用缓存里的 `application/octet-stream` → 模块仍被拒。
+- 修复（`static.ts`）：
+  1. ETag 加 `STATIC_VERSION`（当前 `m2`），旧缓存自然失效；
+  2. 304 响应也返回 `Content-Type`，避免以后再次沿用错误 MIME。
+- 验证：旧 ETag → 200 `text/javascript`（424135 字节）；新 ETag → 304 且带 `text/javascript`；`tsc` 0 error。
+- 结论：当前运行中的 57037 实例仍是旧代码（实测旧 ETag 返回 304），需要再重启一次应用；重启后无需手动清缓存。
+
+## [2026-12-02] PDF 翻译能力对齐 3.5.2：版面、公式/表格/文献分类、图表顺序
+
+- 问题：用户反馈「3.5.2 的翻译就算有图表也能解决，现在感觉退化了」。用真实论文 `31ce81d4…pdf` 同时跑 3.5.2 的 `reader.py` 和当前 `reader.ts` 对比：
+  - 3.5.2：63 块（43 text / 5 heading / 3 list / 11 formula / 1 table），公式不翻译、裁原图。
+  - 旧 TS：72 块（68 paragraph / 4 heading），0 formula / 0 table，公式碎片（`|A`、`≤ 2n − a − T + 1.`、`2`）全部送翻译。
+  - 旧 TS 用「文本外接宽度」判双栏，单栏数学论文的右对齐公式被当成右栏，正文与公式左右分家、阅读顺序错乱。
+  - 旧 TS 双栏页左右栏都从 `pNb1` 重新计数，**块 ID 重复**：译文缓存 / 批注会互相覆盖。
+  - 旧真实缓存（CVPR 论文）里 3.5.2 只翻 179 块，跳过 73 ref + 21 table + 47 formula + 3 meta；旧 TS 会全部翻译，调用量约 +80%。
+- 修复（`ts/apps/server/src/domain/reader.ts`）：
+  1. `buildLines`：同一基线上水平空隙超过 `max(1.2*字号, 8)` 就切断，避免左右两栏拼成一行；行文本用空格 / 断词续接合并（对齐 `_join_lines`）。
+  2. `columnBoundary`：按 6pt 横向条带统计竖向空白带（≥65% 条带无覆盖、两侧各 ≥50% 有字）判定双栏，使用页面宽度而不是文本外接宽度。
+  3. `pageBlocks`：用「跨栏/整宽元素切横向带 → 带内左/右栏」重排；图表 rect 转伪行段，跟随正文顺序插入，不再追加到页尾。
+  4. `blocksFromLines`：段落合并加入缩进 / 段末短行 / 断词 / 公式行规则；块 ID 改为 `page + rect + 文本前 40 字` 的哈希，双栏不再重复。
+  5. `classifyBlocks`：公式（符号密度 / 英文词数 / 行数 / 高度）、表格（数字多、词少、非公式）、列表、标题、图注 / 定理 role。
+  6. 全文档标记：References 之后 → `ref`；摘要前的作者 / 单位 → `meta`；页眉页脚 / 水印 / 跨页重复短文本清理；不可见 LaTeX 文本层过滤。
+  7. PDF 正文块 kind 从 `paragraph` 改回 `text`：前端译页覆盖层与 `docBodyLead` 只认 `text/list/heading`，之前 PDF 的「译页」译文覆盖层实际不显示。
+  8. `TS_SCHEMA_VERSION` 升到 5，旧块缓存自动失效。
+- 版式导出（`reader_export.ts`）：新增 `overlapArea`；figure / formula / table 作为障碍物，文字块与其重叠超过 50% 时不再盖白块，避免把图表 / 表格擦掉。
+- 验证：
+  - `bunx tsc --noEmit` 0 error。
+  - `bun test tests/unit/util_reader_parity.test.ts tests/unit/util_reader_formula_sandbox.test.ts`：17 pass / 0 fail。
+  - `reader-api`、`reader-translate-api` 集成全部通过（断言的块 ID / 文本 / kind 已按新行为更新）。
+  - 真实论文复测：单栏判定正确；6 页共 89 块（49 text / 9 heading / 12 list / 11 formula / 1 table / 7 ref），参考文献不再翻译。
+  - 合成双栏 PDF：左栏 → 图表（页中）→ 左栏续 → 右栏，顺序正确；块 ID 无重复。
+- 备注：前端早已支持 `figure/formula/table/ref/meta` 与 `role`，本次只改后端解析与版式导出；已运行的应用需重启后生效。
+
+## [2026-12-02] PDF 翻译二次对齐 3.5.2（真实论文用户旅途测试）
+
+- 触发：用户用 `D:\资料库\MVG Paper库` 里的论文实测，发现「译页功能异常」，要求先彻底修好 PDF 翻译，达到 3.5.2 水平。
+- 真实根因（前一轮只修了一半）：
+  1. PDF 块 kind 改回 `text` 后，译页覆盖层才开始显示；但 `block.size` 仍是 unpdf 的 em 大小，而 3.5.2 / 前端按「字形墨迹高度（≈0.55em）」解释。`docBodyLead` / `targetRows` 因此把行距高估约 2 倍，译页字号忽大忽小、大量 overflow。
+  2. 行聚合按 y 排序边扫边合并：左右栏基线只差 0.05pt 时右栏先到，左栏以负间距被粘进同一行；参考文献页/表格页被并成整页一个大块。
+  3. 表格 / 公式 / 参考文献的数字密度判断太长或太短：整页数字被拼成一长串时 `\d+` 只算 1 个 token，表格被当正文翻译；反过来带公式的正文又被误判成表格。
+  4. 单栏页的浮动表格与正文同高但横向分离，段落合并把它们并成一段。
+- 修复（`reader.ts`）：
+  - 行聚合改为「先按基线分桶 → 桶内按 x 排序 → 大空隙切段」；新增 `stitchRows`，按 3.5.2 的并查集规则把上标 / 下标 / 公式碎片缝回视觉行。
+  - `block.size` 使用 `fontSize × 0.55`（墨迹高度），并按字符数加权取众数；`pageBodyBase` 同样按字符数加权，标题判定阈值恢复为 1.05 / 1.25。
+  - `columnBoundary` 忽略整宽元素（表格 / 跨栏标题 / 公式），避免一页宽表就判不出双栏。
+  - 段落合并加「横向必须有重叠」约束；表格识别改为数字密度（≥0.35）或「数字 token ≥ 词数 ×2」，并区分小数点和句号。
+  - `layoutFontSize` 改回 3.5.2 的「行距 / 1.15 与 size×1.85 取大」；版式导出把图表 / 表格作为障碍物，重叠 >50% 不盖白块。
+  - `TS_SCHEMA_VERSION` 升到 7。
+- 真实用户旅途（Chromium CDP + 真实服务 + 真实 DeepSeek）：
+  - 论文：`CVPR24_Efficient Solution of Point-Line Absolute Pose.pdf`（10 页，双栏、4 图、21 表、47 公式）。
+  - 打开 → 双语阅读流：188 块、51 个图表/公式节点；滚到第 8 页，6 个可见裁图全部加载（如 1119×54、284×219），无 failed。
+  - 译页第 1 页：13 个覆盖块、0 overflow；正文 17.33px（对应原页 ~10.3pt）、标题 21–26px；`page-dual` 同页 13 块正常。
+  - 译页第 8 页（表格 + 图片）：7 个覆盖块、0 overflow；两张表与两张图原样保留，表注 / 图注翻译。
+  - 真实翻译：第 1 页 15 块、第 8 页 22 块，`ok` 全部成功；`skipped` 共 14（公式 / 表格 / 图 / meta），确认不再把表格数字送翻译。
+  - 导出：`layout-mono` 3.5MB PDF / `layout-dual` 6.9MB / `md` 1.8MB 均成功；导出第 8 页渲染确认表格、图片、公式原位保留。
+  - 9 篇库内论文全量解析：块数从修复前的 1.6–3.6 倍膨胀降到与 3.5.2 同量级（如 CVPR24 239 vs 327、JSCO25 224 vs 279、TPAMI26 327 vs 413）；标题数基本一致（11/10、12/12、25/23）。
+- 回归：`tsc` 0 error；`bun test tests/unit` 517 pass / 0 fail；`reader-api`、`reader-translate-api` 通过。
+- 相关文件：`ts/apps/server/src/domain/reader.ts`、`reader_export.ts`、`ts/tests/integration/reader-api.ts`、`reader-translate-api.ts`。
+
+## [2026-12-02] 译页原文下方的小黑点：基线 rect 少了 descent
+
+- 现象：译页里翻译后的段落 / 公式下方出现一排细小黑点或短横线，正文行间也有零散黑点。
+- 定位：unpdf 的 `TextItem.y` 是**基线**，解析时 `rect.bottom = pageH - y` 正好卡在基线上；而 3.5.2 的 pypdfium2 `get_charbox()` 是完整字形框，包含 descent。
+  - 对 31ce 论文第 1 页公式行做像素测量：block rect 为 `[112.8, 278.83, 482.47, 296.86]`，原页 4x 渲染后该矩形以下仍有 **732 个暗像素**，x 范围 `113–481`，对应公式大括号 / 下标落在 `296.86–300.0`。
+  - 白色遮盖只到基线，descent 部分露出 → 看起来像一排黑点。
+- 方案：新增独立的 `cover_rect`，只用于遮盖 / 白块，不改排版 `rect`（避免影响段落合并、字号拟合、导出定位）：
+  - `cover_rect = [x0, top, x1, bottom + size * 0.62 + 0.4]`，`size` 是字形墨迹高度（≈0.55em），约等于补 0.36em 的 descent。
+  - 译页 `transpage.js` 用 `it.cover || rect` 计算遮盖矩形，文字框仍用 `rect`；`.rd-tblock` 是 `overflow:visible`，向下扩展不会被裁。
+  - 版式导出白块也用 `cover_rect`，并用 `clampCoverBottom` 截断到图表 / 表格上边缘，避免白块吃掉表格。
+  - `TS_SCHEMA_VERSION` 升到 8，旧块缓存自动失效。
+- 验证：
+  - 31ce 第 1 页真实翻译 + Chromium CDP 截图：公式下方黑点行消失，正文行间干净；译页 12 块、仅标题 1 处 overflow（模型译文更长）。
+  - 31ce `layout-mono` 导出第 1 页 2x 渲染：公式区域干净，无残留黑点。
+  - `tsc` 0 error；`bun test tests/unit` 517 pass；`reader-api`、`reader-translate-api` 通过。
+- 相关文件：`ts/apps/server/src/domain/reader.ts`、`reader_export.ts`、`web/reader.js`、`web/transpage.js`。
+
+## [2026-12-02] 导出译文功能实测：5 种格式 + PDF 里的 LaTeX 清理
+
+- 实测方式：31ce 论文（真实翻译第 1 页）+ Chromium 点击阅读设置里的 5 个导出按钮，下载目录校验文件。
+- 5 种格式都能导出：
+  - 仅译文 PDF 262KB / 双语对照 PDF 274KB / Markdown 275KB
+  - 版式译文 PDF 1.58MB / 版式双语 PDF 3.08MB
+  - 版式导出第 1 页 2x 渲染确认公式区域没有黑点，表格 / 图片 / 公式原位保留。
+- 发现并修复：重排 / 版式 PDF 里会原样打印模型写的 `$...$` LaTeX（`\\{`、`\\lfloor`、`\\mathbb{Z}`），非常难读。
+  - 新增 `latexToText()`：只在 PDF 导出时把常见 LaTeX 转成 Unicode（`\\{`→`{`、`\\lfloor`→`⌊`、`\\sqrt`→`√`、`\\mathbb{Z}`→`ℤ`、`\\text{}` 取内容等）；Markdown 保留原 LaTeX。
+  - 内嵌中文字体 DengXian 缺 `⊆ ∉ ⊂ ℤ ℕ ℝ ⌊ ⌋ ⌈ ⌉ ⇒`，新增 `pdfSafeText()` 按中英文语境替换：中文用「包含于 / 属于 / 取整(…)」，英文用「subset of / in / floor(…)」等，避免导出后出现空白。
+  - 应用到 mono / dual / layout-mono / layout-dual 的正文、标题和 PDF 元数据；Markdown 不受影响。
+- 验证：31ce 导出的 mono 第 1 页文本提取为「集合 A 包含于 [n]」「m = 取整(√n)」「O(n^-1/2…)」，渲染无空白；`tsc` 0 error；17 个 reader/export 单测通过；`reader-api`、`reader-translate-api` 通过。
+- 相关文件：`ts/apps/server/src/domain/reader_export.ts`。
+
+## [2026-12-02] 译文排版检查：摘要标题、公式降级、译页虚线框
+
+- 检查范围：31ce 论文真实翻译第 1 页，双语 / 译文 / 译页三种视图 + 阅读设置里的导出（导出上一轮已实测）。
+- 指标：正文 16px / 行高 29.6px（1.85），H1 23.2px、H2 17.6px、正文源文小一号灰色；列表缩进、图注 0.86em 正常。
+- 发现并修复 3 处：
+  1. `Abstract` / `摘要` 之前被当成正文（16px）：`classifyBlocks` 增加「整行只有 Abstract/摘要」特判 → heading level 2（17.6px）；`TS_SCHEMA_VERSION` 升到 9。
+  2. 模型写的 `$$...$$` 含 `\text{中文}` 时 KaTeX 必失败，之前把原始 `$$...$$` 直接摊在译文里：`formatInline` 增加 `latexFallback()`，把常见命令转 Unicode（`\lfloor`→⌊、`\sqrt`→√、`\text{}` 取内容等），只在「含 LaTeX 命令或运算符」时启用，避免把 `$5` 当公式。
+  3. 译页标题上出现一圈虚线警告框：`over()` 用 1px 容差，scrollHeight 38 对 boxH 37 的亚像素取整被误判为溢出，字号被连续缩两档（35→31px）还标 `data-overflow`。改为只有超过 2px 才画虚线；字号仍按原逻辑收缩，保持 3.5.2 水平。
+- 已知且非回归：论文标题被 PDF 拆成两块 heading（"…subsets of {1,...,n}:" + "a classification"），3.5.2 的 `_mark_front_matter` 同样保留两行 heading，不改。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 517 pass；`reader-api`、`reader-translate-api` 通过；31ce 双栏 / 译文 / 译页 2x 截图确认无原始 LaTeX、无虚线框、无黑点。
+- 相关文件：`ts/apps/server/src/domain/reader.ts`、`web/reader.js`、`web/transpage.js`。
+
+## [2026-12-02] 全量回归审计：前端 API 契约 / 3.5.2 功能对照 + 导出公式修复
+
+- 方法（可复算）：
+  - 函数集合对比：`web/reader.js` 3.5.2 165 个函数 → 当前 166（只多 `latexFallback`）；`reader_export.py` 42 个函数 → TS 42 个；`reader_translate.ts` 与 Python 的 `_translate_batch` / 三级回退 / 分批规则一致。
+  - 前端字面量调用 289 条 `/api/*`，后端注册 318 条路由，未发现「前端在调、后端没注册」的路径（`/api/workflow|storage|backup|kb|ide|mobile` 前缀均已实现）。
+  - 迁移 TODO 扫描：`尚未迁移` 只剩 2 条注释（netwatch 实际已实现、computer 外部桥提示），无新增缺失路由。
+- 发现并修复：`reader_export.findKatexDist()` 只找 `node_modules/katex/dist`，但仓库里 KaTeX 在 `web/vendor/katex`、`katex` 也不在依赖里 → 导出公式一直返回「缺少 KaTeX 资源」，mono / dual PDF 的公式退回原页裁图（Word 公式直接退文本）。
+  - 改为 `ROOT/web/vendor/katex` 优先，再找 node_modules；实测 `renderFormulaPng('f(n):=max|A|…')` 由 `{ok:false,error:缺少 KaTeX 资源}` 变为 4800 字节 PNG。
+  - 影响：启用过「公式识别」的论文，重排导出里的公式现在是 KaTeX 排版图，不再贴原页裁图；未识别过公式的仍按裁图兜底。
+- 明确不是新退化（3.5.2 已知 / 设计内）：
+  - 行内公式文本层错误（`b√nc` 实为 `⌊√n⌋`、`Σ`→`P`）：3.5.2 的 P3 遗留，需要逐 token 坐标裁原页小图才能根治。
+  - 续行单独成块（`agreement.`、`19 pp.`）：P4 遗留。
+  - Word / PPT 没有原页坐标，版式只能是段落流（与 3.5.2 一致，接口会返回 warn）。
+  - codesym / repomap 用正则替代 Python ast；分享长图未做 Pillow 留白裁剪；audio 依赖本机 ffmpeg（当前未装，退化为 WAV）；轨迹少数上下文注入事件未单独记录。
+- 验证：`bunx tsc --noEmit` 0 error；`util_reader_parity` / `util_reader_formula_sandbox` 17 pass；`reader-api`、`reader-translate-api` 通过；`renderFormulaPng` 实测出图。
+- 相关文件：`ts/apps/server/src/domain/reader_export.ts`。
+
+## [2026-12-02] 阅读器排版升级：标题合块、行内公式修正、符号图 AST
+
+- A. 标题合块（`reader.ts` 的 `mergeSplitHeadings`）：
+  - 同页 / 同栏 / 同层级 heading，垂直间距 ≤1.2×字号、横向重叠 ≥30%、合计 ≤300 字、前段不以句末标点结尾、后段不以编号开头 → 合并；rect / cover_rect 取并集，id 重算。
+  - 效果：31ce 标题从两个 H1 变一个；JSCO25 / TPAMI26 的多行章节标题也合并；CVPR24 的「2.4. Resolving the coplanar case」不再被并进正文。
+- C. 行内公式文本修正（`attachScriptFragments` + `repairMathText`）：
+  - PDF 常把 ⌊/⌈/⌋/⌉ 提取成 b/d/c/e、把上标 2 单独成行。先在 `buildLines` 后用「水平边界紧贴」把上标 / 根号认领回基行，按文本项偏移插入（不是拼到行尾），再按行做保守修正：`b√nc`→`⌊√n⌋`、`bn/ac`→`⌊n/a⌋`、`m2`→`m²`（只有小号 + 基线抬高 + 紧贴字母才转）、落单 √ / 孤立 ⌊⌋ 删除。
+  - 修正过文本的块用 `tkey`（`id + 全文哈希`）作为译文缓存键，旧译文不会被复用，但块 `id` 保持稳定（阅读器批注锚点不丢）；`TS_SCHEMA_VERSION` 升到 12。
+  - 实测 31ce：译文从「m = b2√nc」变为「m = ⌊√n⌋」，「n − ⌊√n⌋」「m²」全部正确；9 篇论文解析总文本长度变化 ≤0.47%，无成段丢失；正文块平均长度略降（公式碎片不再把段落粘成乱序大块）。
+- `.rd-math-plain` 补样式：KaTeX 排不了的公式降级成 Unicode 时用数学字体，不再是正文黑体。
+- B. 代码符号图（`codesym.ts` / `repomap.ts` / 新增 `jsast.ts`）：
+  - 仓库里的 `typescript` 是 7（native tsgo），只导出版本号、没有 JS API；新增依赖别名 `tscompiler: npm:typescript@5.9.3`，懒加载 `createSourceFile`。
+  - JS/TS：函数 / 箭头 / class / interface / enum、多行签名、准确行号、`Class.method` 作用域、imports 全部走 AST；`.vue`（SFC）和依赖缺失时回退正则；`INDEX_VERSION` 升到 4。
+  - 实测 `symbolsOf(reader.ts)` 76 个符号，多行签名 `(a: number, b = 2)`、`Widget.render` 限定名正确。
+- 已知未解决（无可靠信号，保持原样）：`Σ` 被提取成 `P`、`≠` 被提取成 `=6`、行内 1/2 变成 `12`；整行公式 `f(n):=...` 仍可能被分类成 text（3.5.2 也有）。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 517 pass；`reader-api`、`reader-translate-api` 通过；31ce 双语 / 译文 / 译页 E2E 截图确认单一标题、公式正确、无虚线框。
+- 相关文件：`ts/apps/server/src/domain/reader.ts`、`jsast.ts`、`codesym.ts`、`repomap.ts`、`web/css/reader.css`、`ts/package.json`。
+
+## [2026-12-02] 3.5.2 移植退化专项审计（视觉 / 附件 / 计划 / 验收）
+
+- 问题（P1，用户可直接感知）：
+  - 多图 / 原生视觉缺失：`api/chat.ts#L624-L638` 只对第一张图调 `describeImage`，`#L756` 只存文字描述，`context.msgText` 当文本注入；`historyImageCount` 未使用，消息里从不构造 `image_url`。3.5.2 用 `build_vision_content(..., images=[全部])` 多模态直发并可按 `image_keep` 回看历史图。
+  - 编辑消息附件不 reconcile：`prepare.ts#L110-L149` 解析出 `reuseImgs/reuseDocs`，`chat.ts` 从未使用（3.5.2 有 `chat_attach.reconcile_edit`）。
+  - 聊天附件 / 重新解析无 OCR：`chat.ts#L649`、`attach.ts#L80` 调 `docparse.extract` 不带 ocr；扫描件直接返回“没有文本层”。OCR 只存在于 `doc.read`（`docRead.ts`）。3.5.2 的 `extract(..., ocr=...)` 逐页识别（上限 60 页）。
+- 问题（P2）：
+  - `stepctx` 只剩 3 个函数，缺 `summarize_reasoning / fail_diagnose / budget_hint / progress_hint / plan_health_hint / plan_ready_hint / plan_retro_hint / plan_replan_hint / plan_sync_hint / plan_pending_line / plan_can_inherit / ready_steps / join_turns`。
+  - 跨轮计划继承缺失：`chat.ts#L1653` 每轮 `planState = null`，无 `_latest_plan` + `plan_can_inherit`。
+  - 验收代理执行器过窄：`chat.ts#L221-L224` 只放行 4 个读工具 + 写 + `run_command`，`qualityGate.defaultTool` 无 Git/LSP/MCP/搜索；3.5.2 是“全量 − DENY_TOOLS”。
+  - Python 符号图仍正则（3.5.2 用 `ast.parse`）；`langs.profile_line` 未迁移；交互式 Shell 未走 AppContainer；音频非 WAV 依赖 ffmpeg。
+- P3：股票 FTS、分享长图留白裁剪、旧批注 JSON 导入、压缩期停止取消、doc_cache、旧 `chat_history.txt` 迁移、AST 结果仍标 low。
+- 明确非退化：路由 207→318 全覆盖、前端仅删道场（用户决定）、工具清单全覆盖、undo/netwatch/speech/skills/branch/session 复活/live flags、IDE LSP/TeX/term/preview、Computer Use（浏览器 CDP + 桌面 UIA）、MCP 客户端、插件宿主均等价。
+- 顺带发现 5 处过时注释（sandbox.ts、exec.ts、assembly.ts、pluginManager.ts、toolsComputer.ts），不影响功能。
+- 完整清单：`docs/MIGRATION_REGRESSION_AUDIT_3.5.2.md`（docs/ 被 .gitignore 忽略，仅本地）。
+
+## [2026-12-02] P1 退化修复：原生视觉 / 附件 reconcile / 扫描件 OCR
+
+- 目标：按 3.5.2 恢复三项用户可感知能力；不做「原生视觉失败再转文字」的兜底。
+- 实现：
+  1. 原生视觉（`domain/vision.ts` + `domain/chat/assembly.ts` + `api/chat.ts`）：
+     - `buildVisionContent()`：OpenAI 多模态 `[{type:image_url}, {type:text}]`。
+     - 用户消息的图片不再先调 `describeImage` 转文字；直接附到最后一条 user 消息（一次最多 4 张）。
+     - `buildContextMessages(s, sys, {imageLoader, imageKeep})`：`image_history_keep > 0` 时把最近几条带图历史消息重新附图。
+     - `see_image` / 图片 `attachment_read` 在工具循环里拦截：`visionAttachments` / `imageAttachment` 读原图，推入 `visionPending`，工具结果之后追加成临时 user 消息；一轮去重、上限 `VISION_NATIVE_MAX=8`、不落库。
+     - 只有 `vision_prefer_api` / 无聊天密钥（`chatVisionOn() === false`）时才保留原来的文字识别路径。
+  2. 修改消息附件 reconcile（`api/chat.ts`）：
+     - `parseChatRequest` 已解析的 `reuseImgs/reuseDocs` 接进 `TurnArgs`；edit 分支调 `reconcileEditAttachments()`：按落盘文件名保留 / 删除旧图与旧文档，新附件追加，清空时删 `doc_text`。
+     - edit 请求里的新图 / 新文档此前完全被忽略，现在与新建消息共用 `saveAttachments()`。
+  3. 扫描件 OCR（`docparse.ts` / `docRead.ts` / `chat.ts` / `attach.ts` / `askAttachments.ts`）：
+     - `extract(name, raw, ocr?)` 新增可选回调；PDF 文本层为空时调用它。
+     - 复用 `docRead.ocrPdf()`（unpdf 逐页渲染 + 视觉识别，最多 60 页）。
+     - 聊天附件、`/api/attach/reparse`、提问卡附件都传入 `ocrPdf`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error。
+  - `bun test tests/unit` 520 pass（新增 `util_docparse_ocr.test.ts` 3 条）。
+  - 新增 `ts/tests/integration/chat-vision-flow.ts`：多图直发 2 个 `image_url`、会话不再写 `vision`、编辑保留 reuse 图 / 清空文档 / 追加新图、扫描件 PDF 走 OCR；1/1 通过。
+  - `attach-recognize-api`、`attachment-read`、`chat-compress` 均通过。
+- 相关文件：`ts/apps/server/src/domain/vision.ts`、`domain/chat/assembly.ts`、`domain/context.ts`、`domain/uploads.ts`、`domain/docparse.ts`、`domain/docRead.ts`、`domain/agent/attachmentRead.ts`、`api/chat.ts`、`api/attach.ts`、`domain/askAttachments.ts`。

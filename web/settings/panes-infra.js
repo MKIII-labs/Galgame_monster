@@ -241,6 +241,13 @@ function buildSearchPane() {
     checkRowHtml('search-fetch-cloud', '抓正文优先用云端浏览器（Firecrawl，可读 JS 渲染页面；URL 会发给 Firecrawl）', '抓取 云端 firecrawl js') +
     labelHtml('抓取正文条数（1–10）', '抓取 条数 count') +
     '<input id="search-fetch-count" class="field-input" type="number" min="1" max="10">' +
+    labelHtml('抓正文方式', '抓取 正文 jina 直连 reader') +
+    '<select id="search-fetch-reader" class="field-input">' +
+    '<option value="jina">Jina（正文干净；失败自动回落直连）</option>' +
+    '<option value="direct">直连（更快，部分 JS 页面可能抓不全）</option>' +
+    '</select>' +
+    labelHtml('一次搜索抓正文的整体等待上限（秒）', '抓取 超时 等待 上限 timeout') +
+    '<input id="search-fetch-total" class="field-input" type="number" min="1" max="120">' +
     setGroupHtml('信息量上限', '合并 条数 字数 上限') +
     labelHtml('每个检索式取多少条（1–20）', '条数 结果 数量 count 检索式') +
     '<input id="search-count" class="field-input" type="number" min="1" max="20">' +
@@ -281,6 +288,8 @@ function buildSearchPane() {
   q('fetch').checked = cfg.search_fetch !== false;
   q('fetch-cloud').checked = cfg.search_fetch_cloud !== false;
   q('fetch-count').value = cfg.search_fetch_count || 4;
+  q('fetch-reader').value = cfg.search_fetch_reader || 'jina';
+  q('fetch-total').value = cfg.search_fetch_total_timeout || 30;
   q('merged-max').value = cfg.search_merged_max || 12;
   q('fetch-chars').value = cfg.search_fetch_chars || 2500;
   q('research-merged').value = cfg.search_research_merged_max || 20;
@@ -312,7 +321,12 @@ function buildSearchPane() {
   q('modsearch').onchange = syncModsearch;
   q('show-key').onchange = (e) => { q('key').type = e.target.checked ? 'text' : 'password'; };
 
-  const syncFetch = () => { q('fetch-count').disabled = !q('fetch').checked; };
+  const syncFetch = () => {
+    const off = !q('fetch').checked;
+    q('fetch-count').disabled = off;
+    q('fetch-reader').disabled = off;
+    q('fetch-total').disabled = off;
+  };
   q('fetch').onchange = syncFetch;
   syncFetch();
 
@@ -343,6 +357,8 @@ function buildSearchPane() {
     search_fetch: q('fetch').checked,
     search_fetch_cloud: q('fetch-cloud').checked,
     search_fetch_count: num(q('fetch-count').value, 4),
+    search_fetch_reader: q('fetch-reader').value || 'jina',
+    search_fetch_total_timeout: Math.max(1, num(q('fetch-total').value, 30)),
     search_merged_max: Math.max(1, num(q('merged-max').value, 12)),
     search_fetch_chars: Math.max(500, num(q('fetch-chars').value, 2500)),
     search_research_merged_max: Math.max(0, num(q('research-merged').value, 20)),

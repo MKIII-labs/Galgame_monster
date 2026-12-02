@@ -458,20 +458,20 @@ export function isToolMsg(m: Dict): boolean {
     && (m["content"] as string).startsWith(TOOL_MSG_PREFIX);
 }
 
-function chatVisionOn(cfg: Dict): boolean {
+export function chatVisionOn(cfg: Dict): boolean {
   if (lightChatIsLocal(cfg)) return false;
   if (cfg["vision_prefer_api"]) return false;
   return Boolean(getApiConf("chat", cfg)[0]);
 }
 
-function msgImageCount(m: Dict, perMsg = 2): number {
+export function msgImageCount(m: Dict, perMsg = 2): number {
   const imgs = Array.isArray(m["images"]) && (m["images"] as unknown[]).length
     ? (m["images"] as unknown[])
     : (isDict(m["image"]) ? [m["image"]] : []);
   return Math.min(Math.max(1, intOr(perMsg, 1)), imgs.length);
 }
 
-function historyImageMsgs(msgs: Dict[], keep: number): Dict[] {
+export function historyImageMsgs(msgs: Dict[], keep: number): Dict[] {
   if (keep <= 0) return [];
   const lastUser = refsInlineFrom(msgs);
   const cand: Dict[] = [];

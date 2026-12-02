@@ -7,10 +7,21 @@
 /* ============================================================
    输入框自适应
    ============================================================ */
+/* 必须与 #input 的样式保持一致：行高 26px、上下内边距合计 8px（base.css 的 #input 规则）。
+   高度一律按整行计算，避免可视区停在半行上把文字裁掉。 */
+const INPUT_LINE_H = 26;
+const INPUT_PAD_V = 8;
+const INPUT_MIN_LINES = 1;
+const INPUT_MAX_LINES = 12;
+
 function autoGrow() {
   const el = $('#input');
+  if (!el) return;
   el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 190) + 'px';
+  // scrollHeight 含上下内边距；先折成行数，再夹到 [最小行, 最大行] 并向上取整到整行
+  const raw = (el.scrollHeight - INPUT_PAD_V) / INPUT_LINE_H;
+  const lines = Math.max(INPUT_MIN_LINES, Math.min(INPUT_MAX_LINES, Math.ceil(raw - 0.05)));
+  el.style.height = (lines * INPUT_LINE_H + INPUT_PAD_V) + 'px';
   syncSendBtn();
 }
 
@@ -75,7 +86,7 @@ function micStopIf(inputId) {
   return micStop();
 }
 
-// 语音降噪开关（在「设置 → 语音与朗读」）
+// 语音降噪开关（在「设置 → 语音与提醒」）
 function syncDenoisePill() {
   const c = $('#speech-denoise');
   if (c) c.checked = !!state.denoise;
@@ -538,18 +549,21 @@ async function pickSandbox() {
         draftAgent().sandbox = r.path;
         syncAgentUI();
         toast('沙箱已设为：' + r.path + '（新会话生效）');
-        return;
+        return r.path;
       }
       const res = await api('/api/session/agent', { id: state.sessions.current, sandbox: r.path });
       applySessions(res);
       syncAgentUI();
       toast('沙箱已设为：' + r.path);
+      return r.path;
     } else if (r && r.busy) {
       toast('已经有一个「选择目录」窗口开着，请先在它里面选或取消');
+      return '';
     } else {
       toast('未选择目录');
+      return '';
     }
-  } catch (e) { toast('选择目录失败：' + e); }
+  } catch (e) { toast('选择目录失败：' + e); return ''; }
   finally {
     _pickerBusy = false;
     if (btn) btn.classList.remove('busy');

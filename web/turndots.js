@@ -36,6 +36,9 @@ function tdItems() {
   const lastUser = lastUserAt >= 0 ? msgs[lastUserAt] : null;
   const sig = [
     (s && s.id) || '', (s && s.updated_at) || 0, msgs.length, lastUserAt,
+    // 补齐更早的消息时数组长度不变（前面本来就是 null 占位），只有起点会变；
+    // 不把它算进指纹，跳转补载后列表还停在原来的条数，看起来就是「没刷新」。
+    (s && Number(s.msg_loaded_start)) || 0,
     lastUser ? String(lastUser.content || '').length : 0,
     lastUser && lastUser.images ? 1 : 0, lastUser && lastUser.doc ? 1 : 0,
   ].join('|');
@@ -56,6 +59,43 @@ function tdMarkActive(idx) {
   $$('#td-list .td-row').forEach((el) => {
     el.classList.toggle('active', el.dataset.idx === String(idx));
   });
+}
+
+/* 跳转后把「当前提问」直接指到目标那条。
+   导轨平时按「视口顶部那条提问」推算高亮，但跳转是用户明确表达意图：
+   目标消息可能被居中（短消息）或目标上方还压着上一条，按滚动位置算会停在
+   上一条上，看起来就像「点了没反应 / 高亮没更新」。这里先钉住目标，
+   等用户自己滚动 / 按键后再交还给滚动推算。 */
+let _tdJumpPin = -1;
+
+function tdMarkJumpTarget(idx) {
+  const n = Number(idx);
+  if (!Number.isFinite(n) || n < 0) return;
+  // 通知 / 知识库回链可能落在 AI 回复上：取「该条之前最近的一次提问」，
+  // 否则高亮会指向一个不在提问列表里的下标（等于没有高亮）。
+  const items = tdItems();
+  let pick = n;
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].idx > n) break;
+    pick = items[i].idx;
+  }
+  tdState.active = pick;
+  _tdJumpPin = pick;
+  tdMarkActive(pick);
+}
+
+function tdReleaseJumpPin() {
+  _tdJumpPin = -1;
+}
+
+/* 切会话：轨道 / 面板 / 缓存都换成新会话的，别让上一条会话的高亮与条数留在界面上。
+   不在这里立刻重画 —— 紧随其后的 renderMessages 会带一次 turnDotsSync。 */
+function tdSessionChanged() {
+  tdState.active = -1;
+  _tdJumpPin = -1;
+  _tdItemsCache = { sig: '', items: [] };
+  _tdDotSig = '';
+  tdOpen(false);
 }
 
 function tdRender() {
@@ -142,7 +182,8 @@ function tdSyncDots() {
   const rail = $('#td-rail');
   if (!rail) return;
   const active = tdActiveIdx();
-  if (active >= 0) tdState.active = active;
+  if (_tdJumpPin >= 0) tdState.active = _tdJumpPin;   // 刚跳过：以目标为准
+  else if (active >= 0) tdState.active = active;
   const picked = tdDotWindow(tdState.active);
   // 滚动时每帧只更新高亮；圆点集合没变就不重建 DOM，避免 hover 闪烁
   const sig = picked.map((it) => it.idx + ':' + it.text.length).join(',');
@@ -191,8 +232,7 @@ function tdJump(idx) {
   void row.offsetWidth;                    // 强制重排，否则连续点同一行不会重新触发描边
   row.classList.add('jump-hit');
   setTimeout(() => row.classList.remove('jump-hit'), 900);
-  tdState.active = idx;
-  tdMarkActive(idx);
+  tdMarkJumpTarget(idx);      // 与 ssFocusMessage 一致：跳转目标就是「当前提问」
   tdOpen(false);
 }
 
@@ -369,6 +409,10 @@ function bindTurnDots() {
       if (raf2) return;
       raf2 = requestAnimationFrame(() => { raf2 = 0; tdSyncDots(); });
     }, { passive: true });
+    // 用户自己滚动 / 按键 / 点选之后，就把「跳转目标」交还给滚动推算
+    ['wheel', 'touchmove', 'mousedown', 'keydown'].forEach((evt) => {
+      chat.addEventListener(evt, tdReleaseJumpPin, { passive: true });
+    });
   }
 }
 

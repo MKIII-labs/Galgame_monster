@@ -70,6 +70,43 @@ test("research：来源按 URL 去重、编号全局递增并落盘", () => {
   expect(again.sources.map((s) => s.n)).toEqual([1, 2, 3]);
 });
 
+test("research：详情满 200 条后仍返回条目，编号继续递增且不复用", () => {
+  const ledger = new research.Ledger("full", repoDir);
+  const batch = Array.from({ length: 205 }, (_, i) => ({
+    url: `https://full.test/p${i + 1}`, title: `P${i + 1}`,
+  }));
+  const got = ledger.addSources(batch);
+  expect(got.length).toBe(205);                          // 不再静默丢结果
+  expect(got.map(([n]) => n)).toEqual(batch.map((_, i) => i + 1));
+  expect(ledger.sources.length).toBe(200);               // 详情只留最近 200 条
+  expect(ledger.stats().sources).toBe(205);              // 编号索引仍记全部
+  expect(ledger.sources[0].n).toBe(6);                   // 最旧 5 条详情被淘汰
+
+  // 详情已淘汰的旧 URL 仍复用原编号
+  expect(ledger.addSources([{ url: "https://full.test/p1" }]).map(([n]) => n)).toEqual([1]);
+  // 新 URL 继续递增
+  expect(ledger.addSources([{ url: "https://full.test/new" }]).map(([n]) => n)).toEqual([206]);
+  // 引用核验按索引判断：旧编号仍合法
+  expect(ledger.badCitations("见 [1] [206]，另见 [999]")).toEqual([999]);
+
+  // 重启后编号从 207 继续，不会回到 1
+  const again = new research.Ledger("full", repoDir);
+  expect(again.addSources([{ url: "https://full.test/new2" }]).map(([n]) => n)).toEqual([207]);
+  expect(again.stats().sources).toBe(207);
+});
+
+test("research：canonicalUrl 去跟踪参数后去重", () => {
+  expect(research.canonicalUrl("https://Shop.test/item/?utm_source=x&fbclid=1#buy"))
+    .toBe("https://shop.test/item");
+  const ledger = new research.Ledger("canon", repoDir);
+  const got = ledger.addSources([
+    { url: "https://Shop.test/item/?utm_source=x&color=red#buy" },
+    { url: "https://shop.test/item?color=red" },
+    { url: "https://shop.test/item?color=blue" },
+  ]);
+  expect(got.map(([n]) => n)).toEqual([1, 1, 2]);
+});
+
 test("research：缺口与结论去重、关闭后不再计入未解决", () => {
   const ledger = new research.Ledger("meta", repoDir);
   expect(ledger.addGaps(["缺口甲", "缺口甲", "  ", "缺口乙"])).toEqual(["g1", "g2"]);

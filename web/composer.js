@@ -9,7 +9,7 @@
      焦点管理 / 粘贴优化 / 无障碍（role+aria+纯键盘可达）
 
    L2（按需触发，走模型，见 improveInput）：
-     AI 优化输入：润色 / 精简 / 扩写 / 翻译 → POST /api/compose
+     AI 优化输入：润色 / 精简 / 扩写 / 翻译 / 深度具体化 → POST /api/compose
    ============================================================ */
 
 const CMP_HISTORY_KEY = 'composer_history_v1';
@@ -36,8 +36,8 @@ const CMP_COMMANDS = [
   { cmd: '/kb',        desc: '打开知识库 / 记忆图谱',   kind: 'local', group: '视图' },
   { cmd: '/settings',  desc: '打开设置',                kind: 'local', group: '视图' },
   { cmd: '/theme',     desc: '切换浅色 / 深色主题', kind: 'local', group: '视图' },
-  { cmd: '/plan',      desc: '先出计划（本轮只读，不执行）', kind: 'local', group: 'AI' },
   { cmd: '/polish',    desc: 'AI 润色当前输入',         kind: 'ai', action: 'polish', group: 'AI' },
+  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（按五问补全）', kind: 'ai', action: 'deep', group: 'AI' },
   { cmd: '/spec',      desc: 'AI 改成规格（目标/范围/边界/验收）', kind: 'ai', action: 'spec', group: 'AI' },
   { cmd: '/shorten',   desc: 'AI 精简当前输入',         kind: 'ai', action: 'shorten', group: 'AI' },
   { cmd: '/expand',    desc: 'AI 扩写当前输入',         kind: 'ai', action: 'expand', group: 'AI' },
@@ -70,6 +70,50 @@ function cmpRemember(text) {
   h.unshift(t);
   if (h.length > CMP_HISTORY_MAX) h = h.slice(0, CMP_HISTORY_MAX);
   try { localStorage.setItem(CMP_HISTORY_KEY, JSON.stringify(h)); } catch (e) { /* 忽略 */ }
+}
+
+/* ---------- 输入历史导航 ----------
+   ↑ 逐条往旧、↓ 逐条往新；翻过最新时恢复开始浏览前的草稿。
+   只在「空框 / 光标在开头 / 正在浏览」时接管 ↑，避免抢走多行编辑的光标移动；
+   ↓ 只在浏览状态下接管。输入法组词与补全菜单展开时由调用方先行拦截。 */
+let _cmpHistIdx = -1;        // -1 = 不在历史浏览中
+let _cmpHistDraft = '';      // 开始浏览前的草稿
+
+function cmpHistoryReset() {
+  _cmpHistIdx = -1;
+  _cmpHistDraft = '';
+}
+
+function cmpAfterHistory(inp) {
+  autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+  try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { /* 忽略 */ }
+}
+
+function cmpHistoryNav(step) {          // step: -1 = 更旧，+1 = 更新
+  const inp = cmpInput();
+  if (!inp) return false;
+  const h = cmpHistory();
+  if (!h.length) return false;
+  // 浏览中内容被别的入口改过（引用插入 / AI 润色等）：重新开始，避免错位继续
+  if (_cmpHistIdx >= 0 && inp.value !== h[Math.min(_cmpHistIdx, h.length - 1)]) cmpHistoryReset();
+  if (_cmpHistIdx < 0) {
+    if (step > 0) return false;         // 没在浏览时 ↓ 保持原生光标行为
+    _cmpHistDraft = inp.value;
+    _cmpHistIdx = 0;
+  } else {
+    _cmpHistIdx += (step > 0 ? -1 : 1);
+    if (_cmpHistIdx < 0) {              // 已翻过最新：恢复草稿
+      _cmpHistIdx = -1;
+      inp.value = _cmpHistDraft;
+      _cmpHistDraft = '';
+      cmpAfterHistory(inp);
+      return true;
+    }
+    if (_cmpHistIdx >= h.length) _cmpHistIdx = h.length - 1;
+  }
+  inp.value = h[_cmpHistIdx];
+  cmpAfterHistory(inp);
+  return true;
 }
 
 /* ---------- `#` 引用源（记忆条目 + 沙箱文件） ---------- */
@@ -227,6 +271,24 @@ function cmpRefPayload() {
     });
     return out;
   });
+}
+
+/* 深改的最小上下文：当前沙箱 + 已挂 # 引用（只传定位与短节选，不传整段会话）。 */
+function cmpDeepContext() {
+  const s = (typeof curSession === 'function' ? curSession() : null) || {};
+  return {
+    sandbox: String(s.sandbox || ''),
+    mode: String((typeof state !== 'undefined' && state.uiMode) || ''),
+    refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
+      type: String(r.type || ''),
+      path: String(r.path || ''),
+      start: Number(r.start) || 0,
+      end: Number(r.end) || 0,
+      title: String(r.title || ''),
+      label: cmpRefLabel(r),
+      text: String(r.text || '').slice(0, 400),
+    })),
+  };
 }
 
 /* ---------- 发送前预检（非阻塞：只提示缺什么，不拦发送） ----------
@@ -661,30 +723,20 @@ function cmpRunCommand(cmd, action) {
   const inp = cmpInput();
   switch (cmd) {
     case '/clear':
-      if (inp) { inp.value = ''; autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); }
+      if (inp) { inp.value = ''; cmpHistoryReset(); autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); }
       break;
     case '/new': if (typeof newSession === 'function') newSession(); break;
     case '/compress': if (typeof compressContextManually === 'function') compressContextManually(); break;
     case '/kb': if (typeof openKbModal === 'function') openKbModal(); break;
     case '/settings': if (window.gmOpenSettings) window.gmOpenSettings(); else if (typeof openModal === 'function') openModal(); break;
     case '/theme': { const b = $('#btn-theme'); if (b) b.click(); break; }
-    case '/plan': {
-      // 不立刻执行：把前缀留在输入框里，等用户补完目标再回车（发送时前端识别 /plan）
-      if (inp) {
-        inp.value = '/plan ';
-        autoGrow(); cmpUpdateHint(); cmpUpdateClear();
-        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { /* 忽略 */ }
-        inp.focus();
-      }
-      break;
-    }
     case '/translate': {
       const lang = cmpCommandArg('/translate');
       cmpStripCommand('/translate');
       improveInput('translate', lang || '英文');
       break;
     }
-    case '/polish': case '/spec': case '/shorten': case '/expand':
+    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep':
       cmpStripCommand(cmd);
       improveInput(action || cmd.slice(1));
       break;
@@ -757,22 +809,190 @@ function cmpApplyPrecheckRewrite() {
   inp.focus();
 }
 
-async function improveInput(action, targetLang) {
+function cmpCloseImproveMenu() {
+  const menu = $('#improve-menu');
+  const more = $('#btn-improve-more');
+  if (menu) menu.classList.add('hidden');
+  if (more) more.setAttribute('aria-expanded', 'false');
+}
+
+function cmpToggleImproveMenu(force) {
+  const menu = $('#improve-menu');
+  const more = $('#btn-improve-more');
+  if (!menu || !more) return;
+  const open = typeof force === 'boolean' ? force : menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !open);
+  more.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    const first = menu.querySelector('button');
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+  }
+}
+
+let _deepPreview = null;
+
+function cmpHideDeepPreview() {
+  const box = $('#compose-preview');
+  if (box) { box.classList.add('hidden'); box.textContent = ''; }
+  _deepPreview = null;
+}
+
+/* 深度具体化预览：不直接覆盖输入框，先展示具体度 / 假设 / 待确认，再决定应用。 */
+function cmpShowDeepPreview(before, data, pass) {
+  const box = $('#compose-preview');
+  if (!box) return;
+  _deepPreview = { before: before, data: data || {}, pass: pass || 1 };
+  const d = _deepPreview.data;
+  const gaps = Array.isArray(d.gaps) ? d.gaps : [];
+  const assumptions = Array.isArray(d.assumptions) ? d.assumptions : [];
+  const sb = Number(d.score_before) || 0;
+  const sa = Number(d.score_after) || 0;
+  const style = d.style === 'clarify' ? 'clarify' : (d.style === 'trae' ? 'trae' : 'task');
+  const isClarify = style === 'clarify';
+  const styleLabel = style === 'trae' ? 'Trae 扩写' : (isClarify ? '需要补充' : '任务单');
+  box.textContent = '';
+
+  const head = document.createElement('div');
+  head.className = 'cp-head';
+  const title = document.createElement('span');
+  title.className = 'cp-title';
+  title.textContent = isClarify ? '深度具体化 · 需要补充信息'
+    : (pass > 1 ? '深度具体化 · 第 2 遍' : '深度具体化预览');
+  const styleTag = document.createElement('span');
+  styleTag.className = 'cp-style';
+  styleTag.textContent = styleLabel;
+  const score = document.createElement('span');
+  score.className = 'cp-score';
+  score.textContent = isClarify ? '信息不足' : (sa ? ('具体度 ' + sb + ' → ' + sa) : '已具体化');
+  const close = document.createElement('button');
+  close.type = 'button'; close.className = 'cp-close';
+  close.textContent = '✕'; close.title = '关闭';
+  close.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
+  head.appendChild(title); head.appendChild(styleTag); head.appendChild(score); head.appendChild(close);
+
+  const meta = document.createElement('div');
+  meta.className = 'cp-meta';
+  const bits = [isClarify ? '先补充具体内容与操作方向' : '风格：' + styleLabel];
+  if (assumptions.length) bits.push('补了 ' + assumptions.length + ' 条假设');
+  if (gaps.length) bits.push(gaps.length + ' 条待确认');
+  const ctx = cmpDeepContext();
+  const refN = (ctx.refs || []).length;
+  if (ctx.sandbox || refN) {
+    const parts = [];
+    if (ctx.sandbox) parts.push('工作目录');
+    if (refN) parts.push(refN + ' 条引用');
+    bits.push('已带入 ' + parts.join(' + '));
+  }
+  meta.textContent = bits.join(' · ') || '未改动目标，只补了必要结构';
+
+  const text = document.createElement('div');
+  text.className = 'cp-text';
+  text.textContent = String(d.text || '');
+
+  const notes = document.createElement('div');
+  notes.className = 'cp-notes';
+  assumptions.forEach((a) => {
+    const row = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = '按此理解：';
+    row.appendChild(b); row.appendChild(document.createTextNode(String(a)));
+    notes.appendChild(row);
+  });
+  gaps.forEach((g) => {
+    const row = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = '待确认：';
+    row.appendChild(b); row.appendChild(document.createTextNode(String(g)));
+    notes.appendChild(row);
+  });
+
+  const acts = document.createElement('div');
+  acts.className = 'cp-actions';
+  const apply = document.createElement('button');
+  apply.type = 'button'; apply.className = 'cp-apply'; apply.textContent = '应用';
+  apply.onclick = () => {
+    const inp = cmpInput();
+    if (!inp || !_deepPreview) return;
+    if (String(inp.value) !== String(_deepPreview.before)) {
+      toast('输入已变化，未应用这次优化');
+      cmpHideDeepPreview();
+      return;
+    }
+    const prev = _deepPreview.before;
+    const next = String((_deepPreview.data || {}).text || '');
+    _improveSeq++;                      // 作废在飞的优化请求
+    inp.value = next;
+    autoGrow(); cmpUpdateClear(); cmpUpdateHint(); cmpShowUndo(prev);
+    cmpClearPrecheck();
+    cmpHideDeepPreview();
+    inp.focus();
+  };
+  const refine = document.createElement('button');
+  refine.type = 'button'; refine.textContent = '再具体一点';
+  if ((pass || 1) >= 2) { refine.disabled = true; refine.title = '最多两遍'; }
+  refine.onclick = () => {
+    if (!_deepPreview) return;
+    improveInput('deep', '', {
+      refine: true,
+      style: style,
+      base: String((_deepPreview.data || {}).text || ''),
+      pass: (pass || 1) + 1,
+      before: _deepPreview.before,
+    });
+  };
+  const swap = document.createElement('button');
+  swap.type = 'button';
+  swap.textContent = style === 'trae' ? '换成任务单' : '换成 Trae 扩写';
+  swap.title = '用另一种风格重新生成';
+  swap.onclick = () => {
+    if (!_deepPreview) return;
+    improveInput('deep', '', {
+      style: style === 'trae' ? 'task' : 'trae',
+      base: _deepPreview.before,
+      before: _deepPreview.before,
+      pass: 1,
+    });
+  };
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.textContent = '取消';
+  cancel.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
+  if (isClarify) {
+    const know = document.createElement('button');
+    know.type = 'button'; know.className = 'cp-apply'; know.textContent = '知道了';
+    know.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
+    acts.appendChild(know);
+  } else {
+    acts.appendChild(apply); acts.appendChild(swap); acts.appendChild(refine); acts.appendChild(cancel);
+  }
+
+  box.appendChild(head); box.appendChild(meta); box.appendChild(text);
+  if (assumptions.length || gaps.length) box.appendChild(notes);
+  box.appendChild(acts);
+  box.classList.remove('hidden');
+}
+
+async function improveInput(action, targetLang, opts) {
+  const o = opts || {};
   const inp = cmpInput();
   if (!inp) return;
-  const text = inp.value.trim();
+  const isDeep = action === 'deep';
+  // 新一轮优化（非「再具体一点」）开始时，先撤掉上一张预览卡，避免和输入框内容错位
+  if (!isDeep || !o.refine) cmpHideDeepPreview();
+  const before = (isDeep && o.before != null) ? String(o.before) : inp.value;
+  const text = (isDeep && o.base) ? String(o.base).trim() : inp.value.trim();
   if (!text) { toast('先输入一些内容，再用 AI 优化'); inp.focus(); return; }
   // 模型正在输出时也允许优化输入：/api/compose 是独立的轻量请求，
   // 不占用当前会话的流，也不会插进正在生成的那条回复里。
   const btn = $('#btn-improve');
   cmpImproveFx(btn, 'busy');
-  const before = inp.value;
   const mine = ++_improveSeq;
-  cmpSetHint('AI 优化中…');
+  cmpSetHint(isDeep ? '深度具体化中…' : 'AI 优化中…');
   try {
-    const r = await api('/api/compose', {
-      text: text, action: action || 'polish', target_lang: targetLang || '',
-    });
+    const payload = { text: text, action: action || 'polish', target_lang: targetLang || '' };
+    if (isDeep) {
+      payload.context = cmpDeepContext();
+      if (o.refine) payload.refine = true;
+      if (o.style) payload.style = o.style;
+    }
+    const r = await api('/api/compose', payload);
     if (mine !== _improveSeq) return;  // 期间又发起了新的优化 / 已按建议改写 / 已发送
     if (!r || !r.ok) { toast((r && (r.message || r.error)) || 'AI 优化失败', 'error'); cmpUpdateHint(); return; }
     const out = String(r.text || '').trim();
@@ -780,6 +1000,13 @@ async function improveInput(action, targetLang) {
     if (inp.value !== before) {        // 等待期间用户自己改了内容：不能覆盖
       toast('输入已变化，这次优化没有应用');
       cmpUpdateHint();
+      return;
+    }
+    if (isDeep) {
+      // 深改不直接覆盖：先给预览，应用时才写回输入框
+      cmpShowDeepPreview(before, r, o.pass || 1);
+      cmpSetHint('深度具体化完成 · 在预览里确认');
+      cmpImproveFx(btn, 'done');
       return;
     }
     inp.value = out;
@@ -793,6 +1020,18 @@ async function improveInput(action, targetLang) {
         '<button type="button" class="cmp-undo">撤销</button>';
       const b = el.querySelector('.cmp-undo');
       if (b) b.onclick = () => { inp.value = before; autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); };
+    }
+    // 轻改后仍有缺信息：给一个直接进入深改的入口，不新增常驻按钮
+    if (Array.isArray(r.gaps) && r.gaps.length) {
+      const hint = $('#composer-hint');
+      if (hint) {
+        const deep = document.createElement('button');
+        deep.type = 'button'; deep.className = 'cmp-deep';
+        deep.textContent = '深度具体化';
+        deep.onclick = () => improveInput('deep');
+        hint.appendChild(document.createTextNode(' · '));
+        hint.appendChild(deep);
+      }
     }
   } catch (e) {
     if (mine === _improveSeq) toast('AI 优化失败：' + e, 'error');
@@ -845,21 +1084,31 @@ function cmpKeydown(e) {
     improveInput('polish');
     return;
   }
+  if (hit.id === 'cmp.deep') {                    // Ctrl/⌘+Shift+I：深度具体化
+    e.preventDefault(); e.stopImmediatePropagation();
+    improveInput('deep');
+    return;
+  }
   if (hit.id === 'cmp.clear') {                   // Esc：有内容先清空
     if (inp && inp.value) {
       e.preventDefault(); e.stopImmediatePropagation();
-      inp.value = ''; autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+      inp.value = ''; cmpHistoryReset(); autoGrow(); cmpUpdateHint(); cmpUpdateClear();
     }
     return;
   }
-  if (hit.id === 'cmp.history') {                 // 空框按 ↑：调出上一条历史
-    if (inp && !inp.value.trim()) {
-      const h = cmpHistory();
-      if (h.length) {
-        e.preventDefault(); e.stopImmediatePropagation();
-        inp.value = h[0]; autoGrow(); cmpUpdateHint(); cmpUpdateClear();
-      }
+  if (hit.id === 'cmp.history' || hit.id === 'cmp.historyNext') {
+    if (inp) {
+      const editing = typeof editTarget !== 'undefined' && editTarget;
+      const atHead = inp.selectionStart === 0 && inp.selectionEnd === 0;
+      const browsing = _cmpHistIdx >= 0;
+      const canPrev = !editing && (browsing || !inp.value.trim() || atHead);
+      const canNext = !editing && browsing;
+      const moved = hit.id === 'cmp.history'
+        ? (canPrev && cmpHistoryNav(-1))
+        : (canNext && cmpHistoryNav(1));
+      if (moved) { e.preventDefault(); e.stopImmediatePropagation(); }
     }
+    return;
   }
 }
 
@@ -957,7 +1206,10 @@ function initComposer() {
   const inp = cmpInput();
   if (!inp) return;
 
-  inp.addEventListener('input', () => { cmpUpdateHint(); cmpUpdateClear(); cmpDetect(); cmpSchedulePrecheck(); });
+  inp.addEventListener('input', () => {
+    cmpHistoryReset();                 // 手动输入 / 删除：退出历史浏览
+    cmpUpdateHint(); cmpUpdateClear(); cmpDetect(); cmpSchedulePrecheck();
+  });
   inp.addEventListener('click', () => cmpDetect());
   inp.addEventListener('keydown', cmpKeydown, true);          // capture 阶段
   inp.addEventListener('paste', cmpPaste);
@@ -972,6 +1224,35 @@ function initComposer() {
 
   const imp = $('#btn-improve');
   if (imp) imp.onclick = () => improveInput('polish');
+  const impMore = $('#btn-improve-more');
+  if (impMore) {
+    impMore.onclick = (e) => {
+      e.stopPropagation();
+      cmpToggleImproveMenu();
+    };
+  }
+  const impMenu = $('#improve-menu');
+  if (impMenu) {
+    impMenu.querySelectorAll('[data-improve]').forEach((b) => {
+      b.onclick = () => {
+        const act = b.dataset.improve || 'polish';
+        cmpCloseImproveMenu();
+        // 选完把能力浮层收起，预览卡出现在输入框上方
+        const cap = $('#btn-cap');
+        const tray = $('#cap-tray');
+        if (cap && tray && !tray.classList.contains('hidden')) cap.click();
+        improveInput(act);
+      };
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('.improve-wrap, #improve-menu')) {
+      cmpCloseImproveMenu();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') cmpCloseImproveMenu();
+  });
 
   cmpUpdateHint();
   cmpUpdateClear();
@@ -987,7 +1268,9 @@ function initComposer() {
     const inp = cmpInput();
     if (inp && inp.value.trim()) {
       cmpRemember(inp.value.trim());
+      cmpHistoryReset();               // 已发送：退出历史浏览，下一条从最新开始
       _improveSeq++;                 // 已发送：在飞的润色结果不能再回填输入框
+      cmpHideDeepPreview();          // 预览卡也不能留到下一轮
     }
     return orig.apply(this, arguments);
   };

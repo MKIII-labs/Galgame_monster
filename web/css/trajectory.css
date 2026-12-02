@@ -461,7 +461,7 @@ body.traj-locked { overflow: hidden; }
 .wf-b.k-review { background: var(--cat-4); }
 .wf-b.err { background: var(--danger); opacity: .95; }
 .wf-dur {
-  font: 10px/1 var(--mono);
+  font: var(--fs-2xs)/1 var(--mono);
   color: var(--text-mute);
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -493,7 +493,7 @@ body.traj-locked { overflow: hidden; }
 }
 .traj-toolrow:hover { background: var(--bg-hover); }
 .tt-name {
-  font: 11px/1.2 var(--mono);
+  font: var(--fs-2xs)/1.2 var(--mono);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -534,7 +534,7 @@ body.traj-locked { overflow: hidden; }
 .traj-mark.m-plan .mk-t { color: var(--accent); }
 .mk-d { font-size: var(--fs-2xs); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-turn, .mk-at {
-  font: 10px/1 var(--mono);
+  font: var(--fs-2xs)/1 var(--mono);
   color: var(--text-mute);
   font-variant-numeric: tabular-nums;
   text-align: right;

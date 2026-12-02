@@ -7,7 +7,7 @@ import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import {
   backupName,
-  buildBackup,
+  buildBackupToFile,
   inspectBackup,
   preflightJobStatus,
   restoreBackup,
@@ -26,11 +26,36 @@ function drop(path: string): void {
   }
 }
 
-route("/api/backup/export")(() => {
-  const name = backupName();
+route("/api/backup/export")(async () => {
+  const path = tmpPath();
   try {
-    const { bytes } = buildBackup();
-    return new Response(bytes, {
+    // 流式打包到临时文件，再按块发给前端：大备份不再全量进内存
+    const { name } = await buildBackupToFile(path);
+    const reader = Bun.file(path).stream().getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(ctrl) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            ctrl.close();
+            drop(path);
+            return;
+          }
+          ctrl.enqueue(value);
+        } catch (err) {
+          try {
+            ctrl.error(err);
+          } catch {
+            /* 流可能已取消 */
+          }
+          drop(path);
+        }
+      },
+      cancel() {
+        drop(path);
+      },
+    });
+    return new Response(body, {
       status: 200,
       headers: {
         "Content-Type": "application/zip",
@@ -39,12 +64,13 @@ route("/api/backup/export")(() => {
       },
     });
   } catch (err) {
+    drop(path);
     console.log(`[备份] 导出失败：${(err as Error).message}`);
     return new Response(new Uint8Array(0), {
       status: 200,
       headers: {
         "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="${name}"`,
+        "Content-Disposition": `attachment; filename="${backupName()}"`,
         ...SECURITY_HEADERS,
       },
     });

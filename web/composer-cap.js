@@ -16,7 +16,6 @@
   const ITEMS = [
     ['#btn-think', '深度思考'],
     ['#btn-search', '联网'],
-    ['#btn-plan', '计划'],
     ['#btn-agent', 'Agent'],
   ];
 
@@ -40,6 +39,8 @@
     tray.classList.toggle('hidden', !open);
     btn.classList.toggle('is-open', open);
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // 关能力浮层时顺手收起「AI 优化」的二级菜单，避免下次打开仍停在展开态
+    if (!open && typeof cmpCloseImproveMenu === 'function') cmpCloseImproveMenu();
     if (open) {
       const first = tray.querySelector('button:not([disabled])');
       if (first) setTimeout(() => first.focus(), 0);

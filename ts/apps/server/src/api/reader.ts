@@ -8,7 +8,7 @@ import { basename, extname } from "node:path";
 import { jsonResponse, SECURITY_HEADERS, textResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
-import { deleteAnnotation, getDocument, listAnnotations, saveAnnotation } from "../domain/anno.ts";
+import { deleteAnnotation, getDocument, listAnnotations, saveAnnotation, saveDocument } from "../domain/anno.ts";
 import { getApiConf } from "../domain/config.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
@@ -87,12 +87,31 @@ route("/api/reader/open")(async (h) => {
     const abs = resolveDoc(g.sandbox, rel);
     const meta = await parseDocument(abs, Boolean(body["force"]), rel);
     const lang = str(body["lang"]) || "zh";
+    // 文献信息只补空白字段：PDF 内嵌元数据 / 首页文本提取到的不覆盖用户手填内容
+    let doc = getDocument(rel);
+    const extracted = meta["doc_meta"] && typeof meta["doc_meta"] === "object"
+      ? meta["doc_meta"] as Dict : null;
+    if (extracted) {
+      const patch: Dict = {};
+      const cur: Dict = doc ?? {};
+      for (const key of ["title", "authors", "year", "venue", "doi", "abstract"]) {
+        const have = cur[key];
+        const empty = have === undefined || have === null || have === ""
+          || (Array.isArray(have) && !have.length) || (key === "year" && !Number(have));
+        if (!empty) continue;
+        const got = extracted[key];
+        const gotEmpty = got === undefined || got === null || got === ""
+          || (Array.isArray(got) && !got.length) || (key === "year" && !Number(got));
+        if (!gotEmpty) patch[key] = got;
+      }
+      if (Object.keys(patch).length) doc = saveDocument(rel, patch);
+    }
     return jsonResponse({
       ...meta,
       translations: loadTranslations(abs, lang, meta["blocks"] as Dict[]),
       formula_ai: formulaAiAvailable(),
       annotations: listAnnotations(rel).map(annoShape),
-      document: getDocument(rel),
+      document: doc,
       ok: true,
     }, 200, h.req);
   } catch (e) {
@@ -432,7 +451,7 @@ route("/api/reader/export")(async (h) => {
   }
   try {
     const translations = loadTranslations(abs, lang, meta["blocks"] as Dict[]);
-    const res = await exportDoc(meta, translations, mode);
+    const res = await exportDoc(meta, translations, mode, abs);
     const name = exportName(meta, mode, res.ext);
     const saved = saveExport(abs, res.raw, name);
     const url = `/api/reader/export/file?doc=${saved.docId}&name=${encodeURIComponent(saved.name)}`;

@@ -14,8 +14,6 @@ window.gmLoadGroup = (function () {
       '/static/hall-math.js',
       '/static/hall-math-archive.js',
       '/static/hall-math-exam.js',
-      '/static/hall-dojo.js',
-      '/static/hall-observe.js',
       '/static/hall-interview.js',
     ],
     work: [

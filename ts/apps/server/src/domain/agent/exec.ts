@@ -21,6 +21,7 @@ import { isSecretPath, secretAllowed, secretDenyText } from "./approval.ts";
 import { registerUndo } from "./undoStore.ts";
 import { runWriteTool } from "./writeTools.ts";
 import { realPath, relPath, resolvePath, SandboxError } from "./sandbox.ts";
+import * as sandboxWin from "../sandboxWin.ts";
 import type { CodeDeps, CodeProcEvent, CodeProcess } from "../codeMode.ts";
 
 type Dict = Record<string, unknown>;
@@ -642,6 +643,20 @@ export interface RunCommandOptions {
   /** 设置里的默认超时（0 表示不限，调用方按 -1 传入） */
   defaultTimeout?: number;
   onOutput?: ((chunk: string) => void) | null;
+  /** OS 沙箱回落普通执行时的提示（每条进程只提示一次）。 */
+  warn?: ((message: string) => void) | null;
+}
+
+let osSandboxWarned = false;
+
+function warnUnisolated(warn?: ((message: string) => void) | null): void {
+  if (osSandboxWarned || !warn) return;
+  osSandboxWarned = true;
+  try {
+    warn("[sandbox] OS 沙箱未启用，已退回普通执行；可在配置里关闭 agent_os_sandbox 跳过这项检查");
+  } catch {
+    /* 提示失败不能影响命令 */
+  }
 }
 
 /** 在沙箱内执行一条前台命令，返回结果文本（对齐 _t_run_command）。 */
@@ -672,6 +687,49 @@ export async function runCommand(
   else if (timeout === 0) timeout = CMD_DEFAULT_TIMEOUT;
   else timeout = Math.min(timeout, CMD_MAX_TIMEOUT);
   const t0 = Date.now();
+
+  // OS 级沙箱（agent_os_sandbox）：Windows 上把命令关进 AppContainer。
+  // 容器 / 授权不可用时由 sandboxWin 明确回落普通子进程，不假装隔离成功。
+  if (process.platform === "win32") {
+    let osSandbox = true;
+    try {
+      osSandbox = loadConfig()["agent_os_sandbox"] !== false;
+    } catch {
+      /* 读不到配置时保持默认开启 */
+    }
+    if (osSandbox && sandboxWin.available()) {
+      try {
+        const res = await sandboxWin.runRestricted(
+          plan.shell ? [] : (plan.argv ?? []),
+          workdir,
+          {
+            env: cmdEnv(),
+            timeout,
+            stop: opts.stop ?? null,
+            onLine: opts.onOutput ?? null,
+            shellCmd: plan.shell ? display : null,
+          },
+        );
+        if (!res.isolated) warnUnisolated(opts.warn);
+        const body = cleanOutput(res.output);
+        // sandboxWin.run 里停止只回 -1（不带 stopped 标记），这里按 stop 标志还原语义
+        if (res.stopped || (res.code === -1 && opts.stop?.isSet())) {
+          return `⏹ 已按你的要求终止命令。\n命令：${display}\n${body}`;
+        }
+        const used = (Date.now() - t0) / 1000;
+        const verdict = res.code === 0 ? "成功" : "失败";
+        const head = `命令：${display}\n工作目录：${relDisplay(root, workdir)}`
+          + `\n结论：${verdict}（退出码：${res.code ?? -1}，用时 ${used.toFixed(1)}s）`;
+        return head + (body ? "\n输出：\n" + stripCmdNoise(body, res.code) : "\n输出：（空）");
+      } catch (e) {
+        const msg = (e as Error).message || String(e);
+        if (msg.includes("超时")) {
+          return `❌ 命令超时（${timeout}s）已被终止。\n命令：${display}`;
+        }
+        return "❌ " + msg;
+      }
+    }
+  }
 
   const exe = plan.shell
     ? (process.env.ComSpec || (process.platform === "win32" ? "cmd.exe" : "/bin/sh"))

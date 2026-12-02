@@ -120,6 +120,34 @@ export function groupsForText(text: unknown): string[] {
   return out;
 }
 
+/** 能力工具的域关键词（对齐 app/api/chat_nudge.py 的 _CAP_DOMAIN_KEYS）。 */
+const CAP_DOMAIN_KEYS: Record<string, string[]> = {
+  calendar: ["日程", "会议", "安排", "提醒", "闹钟", "每周", "每天", "几点", "预约"],
+  stock: ["股市", "股票", "持仓", "k线", "行情", "收益", "模拟盘", "标的", "个股"],
+  memory: ["记忆", "记住", "回忆", "忘记", "知识库", "记一下", "帮我记"],
+  observe: ["学习", "复盘", "错题", "练习", "刷题"],
+};
+
+/**
+ * 本轮相关能力提示（agent_cap_tools=auto）。
+ *
+ * 对齐 3.5.2 的最终行为：工具目录不再按关键词增删，只在请求尾部补一句
+ * 「本轮可能用到哪些域」，让模型自己按需选用；always 时不提示。
+ */
+export function capHint(text: unknown, cfg: Dict = {}): string {
+  if (String(cfg["agent_cap_tools"] ?? "auto").trim().toLowerCase() === "always") return "";
+  const low = String(text ?? "").toLowerCase();
+  if (!low) return "";
+  const doms = new Set<string>();
+  for (const [dom, keys] of Object.entries(CAP_DOMAIN_KEYS)) {
+    if (keys.some((k) => low.includes(k.toLowerCase()))) doms.add(dom);
+  }
+  for (const g of groupsForText(text)) doms.add(g);
+  if (!doms.size) return "";
+  return "【本轮相关能力】本轮可能用到 " + [...doms].sort().join("、")
+    + " 相关工具；未挂载的工具组可先调 tool_search 解锁，按需自行选用。";
+}
+
 /**
  * 本轮原生 schema 要隐藏的工具名。
  *

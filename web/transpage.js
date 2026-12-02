@@ -317,6 +317,8 @@
     items.forEach(function (it) {
       var b = it.block, rect = it.rect;
       if (!b || !rect || rect.length !== 4) return;
+      // 遮盖用 cover（含字形 descent），排版 / 文字框仍用 rect
+      var coverRect = (it.cover && it.cover.length === 4) ? it.cover : rect;
       var bw = rect[2] - rect[0], bh = rect[3] - rect[1];
       // 图内小标签 / 竖排碎片（arXiv 印章、坐标轴字母）：格子太窄，翻进去只会变成竖排乱码
       if (bw < 12 || bh < 5) return;
@@ -342,7 +344,7 @@
       // 遮盖向外扩 COVER_BLEED：原文的 -1px 边缘 / 字形抗锯齿会从矩形外侧露出来，
       // 在译页上表现为细黑线；只扩到相邻块的空隙，不盖别人的文字。
       // 每块再叠 SEAM_PAD：矩形差集切出来的几块之间可能有亚像素接缝，同色重叠看不出来。
-      var coverArea = bleedRect(rect, pageRects);
+      var coverArea = bleedRect(coverRect, pageRects);
       coverPieces(coverArea, obstacles).forEach(function (p) {
         var cover = document.createElement('div');
         cover.className = 'rd-tcover';
@@ -461,7 +463,9 @@
                                 Math.min(lay.lineHeight * 0.97, lay.fontSize * LINE_MAX));
       applyFont(m.textEl, lay);
     }
-    if (over()) {
+    // 亚像素取整（≤2px）不算真溢出：不画虚线警告，避免标题上多出一圈框。
+    if (over() && (m.textEl.scrollHeight > boxH + 2 ||
+                   m.textEl.scrollWidth > m.textEl.clientWidth + 2)) {
       m.box.dataset.overflow = '1';
       m.box.title = '译文比原文字框长，已按最小字号显示；可放大页面或切到「双语」阅读流看完整译文';
     }

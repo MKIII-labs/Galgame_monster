@@ -1,10 +1,9 @@
 /**
  * 代码符号图：定义 / 引用 / 调用 / 测试映射（对齐 app/codesym.py）。
  *
- * 未迁移 ast，精度下降：Python 用内置 ast 能区分「定义」和「调用」、拿到精确作用域
- * （Class.method）、签名与文档首行；TS 没有等价解析器，这里统一用「正则 + 缩进」
- * 近似，所有结果标注 confidence: "low"。多行签名、装饰器、动态定义、嵌套作用域
- * 可能识别不准，不要据此断定符号不存在。
+ * JS / TS 用 TypeScript Compiler API 解析 AST（jsast.ts），多行签名、装饰器、
+ * 嵌套作用域、import 都能拿到准确行号；依赖缺失时退回「正则 + 缩进」近似。
+ * Python 没有 ast 可用，仍用正则近似并标注 confidence: "low"。
  *
  * 设计取舍（与原实现一致）：
  * - 不引入 tree-sitter：零依赖优先，误差用低置信度标注，不假装精确；
@@ -16,11 +15,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
+import { parseJsAst } from "./jsast.ts";
 
 type Dict = Record<string, unknown>;
 
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 export const MAX_FILES = 1500;
 export const MAX_FILE_BYTES = 512 * 1024;
 export const MAX_REFS_PER_FILE = 600;
@@ -40,7 +40,7 @@ const JS_NOISE = new Set([
   "let", "var", "new", "typeof", "instanceof", "await", "async", "yield", "throw",
   "case", "else", "do", "try", "finally", "delete", "void", "in", "of", "this",
   "true", "false", "null", "undefined", "super", "import", "export", "default",
-  "from", "as", "extends", "static", "get", "set", "constructor",
+  "from", "as", "extends", "static", "get", "set", "constructor", "require",
 ]);
 
 // Python 侧同样噪：关键字 / 字面量 / 常见内置名（近似 ast.Name 的加载引用）
@@ -436,7 +436,21 @@ function parsePy(text: string): FileData {
 
 // ---------------------------------------------------------------- 解析（JS / TS）
 
-function parseJs(text: string): FileData {
+function parseJs(text: string, fileName = ""): FileData {
+  // .vue 是 SFC（<template> + <script>），整文件交给 TS 解析会把模板当语法错误，继续用正则
+  const ast = fileName.toLowerCase().endsWith(".vue")
+    ? null
+    : parseJsAst(text, fileName || "sample.js", JS_NOISE);
+  if (ast) {
+    return {
+      lang: "js",
+      defs: ast.defs.map((d) => ({ ...d, confidence: "low" as const })),
+      refs: ast.refs.map((r) => ({ ...r, confidence: "low" as const })),
+      calls: ast.calls.map((r) => ({ ...r, confidence: "low" as const })),
+      imports: ast.imports,
+      confidence: "low",
+    };
+  }
   const starts = lineStarts(text);
   const defs: SymbolDef[] = [];
   const refs: SymbolRef[] = [];
@@ -490,7 +504,7 @@ function parseFile(full: string): FileData | null {
   const ext = extname(full).toLowerCase();
   try {
     if (PY_EXT.has(ext)) return parsePy(text);
-    if (JS_EXT.has(ext) && text.length <= MAX_JS_TEXT) return parseJs(text);
+    if (JS_EXT.has(ext) && text.length <= MAX_JS_TEXT) return parseJs(text, full);
   } catch {
     return null;
   }

@@ -39,20 +39,26 @@ html { font-synthesis: none; }
   --font: "MiSans App", "MiSans", "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --mono: "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
 
-  /* 字号刻度：11 / 12 / 13 / 14 / 15 / 17 / 20 / 24 —— 只用这八档 */
-  --fs-2xs: 11px;
-  --fs-xs: 12px;
-  --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs: 15px;
-  --fs-lg: 17px;
-  --fs-xl: 20px;
-  --fs-2xl: 24px;
+  /* ── 视觉舒适度缩放（设置 → 外观：字号 / 行高 / 密度）────────
+     只缩放令牌本身，组件样式不用跟着改；未设置时都等于 1，观感与旧版一致。 */
+  --fs-scale: 1;
+  --lh-scale: 1;
+  --density: 1;
+
+  /* 字号刻度：12 / 13 / 14 / 15 / 16 / 18 / 22 / 26 —— 只用这八档 */
+  --fs-2xs: calc(12px * var(--fs-scale));
+  --fs-xs: calc(13px * var(--fs-scale));
+  --fs-sm: calc(14px * var(--fs-scale));
+  --fs-md: calc(15px * var(--fs-scale));
+  --fs: calc(16px * var(--fs-scale));
+  --fs-lg: calc(18px * var(--fs-scale));
+  --fs-xl: calc(22px * var(--fs-scale));
+  --fs-2xl: calc(26px * var(--fs-scale));
   /* 行高：紧凑（标题 / 单行）· 稍紧（卡片标题）· 正文 · 长文 */
-  --lh-tight: 1.35;
-  --lh-snug: 1.5;
-  --lh: 1.6;
-  --lh-loose: 1.75;
+  --lh-tight: calc(1.35 * var(--lh-scale));
+  --lh-snug: calc(1.5 * var(--lh-scale));
+  --lh: calc(1.6 * var(--lh-scale));
+  --lh-loose: calc(1.75 * var(--lh-scale));
   --fw-normal: 400;
   /* 600 现在有真字形（web/fonts/MiSans-Semibold.otf），不再是合成粗体 */
   --fw-medium: 500;
@@ -68,28 +74,29 @@ html { font-synthesis: none; }
   --radius-xl: 18px;          /* 只给全屏级浮层用，普通卡片请用 lg */
   --radius-pill: 999px;
 
-  /* ── 间距：4 的倍数，只用这几档 ───────────────────────── */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
-  --sp-10: 40px;
-  --sp-12: 48px;
+  /* ── 间距：4 的倍数，只用这几档（密度调节按比例缩放）─────── */
+  --sp-1: calc(4px * var(--density));
+  --sp-2: calc(8px * var(--density));
+  --sp-3: calc(12px * var(--density));
+  --sp-4: calc(16px * var(--density));
+  --sp-5: calc(20px * var(--density));
+  --sp-6: calc(24px * var(--density));
+  --sp-8: calc(32px * var(--density));
+  --sp-10: calc(40px * var(--density));
+  --sp-12: calc(48px * var(--density));
 
   /* ── 控件尺寸 ─────────────────────────────────────────── */
-  --ctl-h-sm: 28px;
-  --ctl-h: 34px;
-  --ctl-h-lg: 40px;
-  --row-h: 32px;
+  --ctl-h-sm: calc(28px * var(--density));
+  --ctl-h: calc(34px * var(--density));
+  --ctl-h-lg: calc(40px * var(--density));
+  --row-h: calc(32px * var(--density));
 
   /* ── 层级：页内阶梯 + 全屏浮层阶梯 ──────────────────────
      数值沿用改造前的实际层级，换名不换次序；新增浮层请挑一档，别再写魔数 */
   --z-base: 1;
   --z-raised: 10;
   --z-sticky: 40;
+  --z-workspace: 46;        /* 全屏工作区（阅读器）：高于页内 sticky，低于弹窗 */
   --z-modal: 50;            /* 弹窗遮罩 */
   --z-pop: 60;              /* 浮在页面上的面板 / 悬浮按钮 / 输入弹窗 */
   --z-tip: 70;              /* 悬停提示 */
@@ -97,6 +104,9 @@ html { font-synthesis: none; }
   --z-cover-2: 85;
   --z-lightbox: 90;         /* 图片查看 / 轨迹浮层 */
   --z-lightbox-2: 95;
+  /* 模块级全屏浮层：高于页内层级，低于阅读器 / 全局浮层 */
+  --z-module-modal: 1200;   /* 数学题库 / 公式弹窗 */
+  --z-module-tip: 1500;     /* 模块内跟随提示（面试 tooltip） */
   /* 全屏浮层：和页内层级彻底分开，避免互相打架 */
   --z-float: 9400;          /* 阅读器浮层 */
   --z-float-2: 9500;
@@ -105,8 +115,10 @@ html { font-synthesis: none; }
   --z-selbar: 9800;         /* 划词工具条 */
   --z-selbar-menu: 9810;
   --z-menu-float: 9999;     /* 文件树右键菜单 */
+  --z-palette: 10000;       /* 命令面板（与 toast 同层，独立命名便于调整） */
   --z-toast: 10000;
   --z-top: 10001;           /* 批注弹层：能压住 toast */
+  --z-eye: 10050;           /* 护眼色温层：全屏统一着色，压在所有浮层之上 */
 
   --sidebar-w: 268px;
 
@@ -131,10 +143,12 @@ html { font-synthesis: none; }
   --warn: #8f5f08;               /* 警告 / 注意 —— 文字与图标（原 #c98a12 对比度 2.95 不达标） */
   --warn-line: rgba(143, 95, 8, .5);
 
-  /* ── 语义底色：标签 / 行内提示的低透明度色块 ───────────── */
-  --ok-soft: rgba(74, 169, 108, .14);
-  --warn-soft: rgba(201, 138, 18, .14);
-  --danger-soft: rgba(241, 76, 76, .14);
+  /* ── 语义底色：标签 / 行内提示的低透明度色块 ─────────────
+     取同色相实色的 RGB，只降透明度（三色与 --ok / --warn / --danger 同源）。
+     深色主题的实色是另一套值，soft 在 html[data-theme="dark"] 内另行覆盖。 */
+  --ok-soft: rgba(47, 122, 74, .14);
+  --warn-soft: rgba(143, 95, 8, .14);
+  --danger-soft: rgba(201, 42, 42, .14);
   --accent-line: rgba(57, 100, 254, .35);   /* 强调色描边（输入框 / 选中行） */
   --accent-faint: rgba(57, 100, 254, .06);  /* 极弱强调底（选中项背景） */
 
@@ -274,6 +288,10 @@ html[data-theme="dark"] {
   --ok-line: rgba(74, 169, 108, .45);
   --warn: #c98a12;
   --warn-line: rgba(201, 138, 18, .55);
+  /* 深色实色是提亮版，soft 必须跟着换，否则软底与文字不同色相 */
+  --danger-soft: rgba(247, 106, 106, .14);
+  --ok-soft: rgba(74, 169, 108, .14);
+  --warn-soft: rgba(201, 138, 18, .14);
   --border-subtle: rgba(255, 255, 255, .06);
   --border: rgba(255, 255, 255, .12);
   --border-strong: rgba(255, 255, 255, .20);
@@ -297,5 +315,37 @@ html[data-theme="dark"] {
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .40);
   --shadow-md: 0 2px 10px rgba(0, 0, 0, .45);
   --shadow-lg: 0 16px 44px rgba(0, 0, 0, .60);
+}
+
+/* ── 高对比度：只提亮文字 / 描边 / 语义色，不改布局与色相 ──────────
+   叠加在已解析的明暗主题上（data-theme 始终是 light 或 dark）。 */
+html[data-theme="light"][data-contrast="high"] {
+  --text-dim: #33383d;
+  --text-mute: #454b51;
+  --border-subtle: rgba(0, 0, 0, .10);
+  --border: rgba(0, 0, 0, .26);
+  --border-strong: rgba(0, 0, 0, .44);
+  --bg-hover: #edf0f3;
+  --bg-active: #e1e6ec;
+  --accent: #1d4ed8;
+  --accent-hover: #2f5fe0;
+  --danger: #a61b1b;
+  --ok: #1f6b3d;
+  --warn: #7a4f05;
+}
+html[data-theme="dark"][data-contrast="high"] {
+  --text-dim: #e7e9ee;
+  --text-mute: #d5d8dd;
+  --border-subtle: rgba(255, 255, 255, .16);
+  --border: rgba(255, 255, 255, .32);
+  --border-strong: rgba(255, 255, 255, .50);
+  --bg-hover: #3a3b3d;
+  --bg-active: #46484b;
+  --accent: #8fb0ff;
+  --accent-hover: #a7c2ff;
+  --on-accent: #0b1020;      /* 亮蓝底上改用近黑字，白字对比度不够 */
+  --danger: #ff9a9a;
+  --ok: #7ed09a;
+  --warn: #e0b04a;
 }
 

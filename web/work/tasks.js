@@ -9,13 +9,57 @@ function workStatusText(s) {
 
 function workVisibleTasks() {
   const q = WORK.taskQuery.trim().toLowerCase();
-  return WORK.tasks.filter((t) => {
+  // 有关键词且服务端已返回结果时用服务端结果（能搜到 200 条之外的）；否则用本地列表即时过滤
+  const base = (q && Array.isArray(WORK.taskResults)) ? WORK.taskResults : WORK.tasks;
+  return base.filter((t) => {
     if (WORK.taskFilter && t.status !== WORK.taskFilter) return false;
     if (!q) return true;
     return (t.title || '').toLowerCase().includes(q)
       || (t.tags || '').toLowerCase().includes(q)
       || (t.intent || '').toLowerCase().includes(q);
   });
+}
+
+/* 服务端搜索：不受本地已加载条数限制；输入停顿 250ms 后触发 */
+async function workSearchTasks() {
+  const q = WORK.taskQuery.trim();
+  if (!q) {
+    WORK.taskResults = null;
+    workRenderTasks();
+    return;
+  }
+  try {
+    const r = await api('/api/work/tasks', {
+      op: 'list', query: q, status: WORK.taskFilter, limit: 100, offset: 0,
+    });
+    if (!r.ok) throw new Error(r.error || '搜索失败');
+    if (WORK.taskQuery.trim() !== q) return;        // 期间又改了关键词
+    WORK.taskResults = r.tasks || [];
+    WORK.taskTotal = Number(r.total || WORK.taskResults.length);
+    workRenderTasks();
+  } catch (e) { toastErr('搜索任务失败', e); }
+}
+
+async function workLoadMoreTasks() {
+  const q = WORK.taskQuery.trim();
+  const searching = !!q && Array.isArray(WORK.taskResults);
+  const have = searching ? WORK.taskResults.length : WORK.tasks.length;
+  try {
+    const r = await api('/api/work/tasks', {
+      op: 'list', query: q, status: searching ? WORK.taskFilter : '',
+      limit: searching ? 100 : 200, offset: have,
+    });
+    if (!r.ok) throw new Error(r.error || '加载失败');
+    if (searching) {
+      WORK.taskResults = WORK.taskResults.concat(r.tasks || []);
+    } else {
+      const seen = new Set(WORK.tasks.map((t) => t.id));
+      (r.tasks || []).forEach((t) => { if (!seen.has(t.id)) WORK.tasks.push(t); });
+      WORK.sig.tasks = JSON.stringify(WORK.tasks);
+    }
+    WORK.taskTotal = Number(r.total || (have + (r.tasks || []).length));
+    workRenderTasks();
+  } catch (e) { toastErr('加载更多失败', e); }
 }
 
 function workPriorityChip(p) {
@@ -52,6 +96,19 @@ function workRenderTasks() {
     if (pa !== pb) return pb - pa;              // 优先级高的在前
     return (order[a.status] ?? 9) - (order[b.status] ?? 9);
   }).forEach((t) => box.appendChild(workTaskCard(t)));
+
+  const shown = list.length;
+  const searching = !!WORK.taskQuery.trim() && Array.isArray(WORK.taskResults);
+  const total = searching ? (WORK.taskTotal || shown) : (WORK.taskBaseTotal || WORK.tasks.length);
+  const canMore = searching
+    ? total > shown
+    : (!WORK.taskFilter && total > WORK.tasks.length);
+  if (canMore) {
+    const more = workElNew('button', 'work-btn small ghost',
+      '加载更多（还有 ' + Math.max(0, total - shown) + ' 个）');
+    more.onclick = workLoadMoreTasks;
+    box.appendChild(more);
+  }
 }
 
 function workTaskCard(t) {
@@ -429,6 +486,17 @@ function workOpenTaskInfoDialog(t) {
     dueField.hidden = !dueCb.checked;
     dueCb.onchange = () => { dueField.hidden = !dueCb.checked; };
 
+    // 提醒提前量：编辑时沿用原来的值，别在保存时悄悄改回 10 分钟
+    const remind = workField(body, '提前提醒', workElNew('select', 'work-input'));
+    remind.id = 'work-info-remind';
+    [[0, '不提醒'], [5, '提前 5 分钟'], [10, '提前 10 分钟'],
+      [30, '提前 30 分钟'], [60, '提前 1 小时']].forEach(([v, label]) => {
+      const o = document.createElement('option');
+      o.value = String(v); o.textContent = label; remind.appendChild(o);
+    });
+    const curRemind = Math.round(Number((t.meta && t.meta.remind_before) || 600) / 60);
+    remind.value = String([0, 5, 10, 30, 60].includes(curRemind) ? curRemind : 10);
+
     const repeat = workField(body, '重复', workSelect(
       [['', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']]));
     repeat.id = 'work-info-repeat';
@@ -494,7 +562,7 @@ function workOpenTaskInfoDialog(t) {
       };
       if (workEl('work-info-due-on').checked) {
         payload.due_at = workLocalInput(duePick.get()).replace('T', ' ');
-        payload.remind_before = 600;
+        payload.remind_before = Number(workEl('work-info-remind').value || 0) * 60;
       } else {
         payload.due_at = '';
       }

@@ -3,14 +3,14 @@
 # 为什么不能直接固定 Galgame_monster.bat：
 #   1) Windows 的任务栏固定只对「可执行程序」开放，.bat / .cmd 没有「固定到任务栏」这一项；
 #   2) 那个 .bat 是 start ... 之后立刻退出的，没有常驻窗口；
-#   3) 真正开窗的是 desktop/ 下的 electron.exe（壳不可用时才回退浏览器 --app），
+#   3) 真正开窗的是 desktop/ 下的 electron.exe（Electron 壳是唯一窗口方式），
 #      任务栏按「AppUserModelID」归组，所以按钮会属于 electron.exe 而不是这个 .bat。
 # 把快捷方式的目标换成 pythonw.exe（exe），固定这一项就没问题了。
 #
 # 为什么还要写 AppUserModelID：
 #   Windows 10/11 的任务栏按钮图标按 AUMID 去找「同 ID 的快捷方式」的图标，
 #   光在 Electron 里设 BrowserWindow.icon 是不生效的（实测）。
-#   这里写入的 ID 必须和 desktop/main.js、app/win_shortcut.py 里的完全一致：
+#   这里写入的 ID 必须和 desktop/main.js、main.py 里的完全一致：
 #       GalgameMonster.Desktop
 #
 # 用法（在项目根目录）：
@@ -24,7 +24,12 @@ param(
     # 输出目录；默认桌面。传其它目录可生成到别处（例如开始菜单）。
     [string]$OutDir = '',
     # 与 desktop/main.js、app/win_shortcut.py 保持一致
-    [string]$Aumid = 'GalgameMonster.Desktop'
+    [string]$Aumid = 'GalgameMonster.Desktop',
+    # 可选：启动器自动维护开始菜单快捷方式时传入当前解释器 / 参数 / 图标 / 起始位置
+    [string]$Target = '',
+    [string]$Arguments = '',
+    [string]$Icon = '',
+    [string]$WorkDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,14 +37,21 @@ $ErrorActionPreference = 'Stop'
 # 脚本位于 <项目根>\scripts，所以往上退一级就是项目根
 $Root = Split-Path -Parent $PSScriptRoot
 
-$py = Join-Path $Root '.venv\Scripts\pythonw.exe'
-if (-not (Test-Path $py)) {
-    $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue
-    if ($cmd) {
-        $py = $cmd.Source
-    } else {
-        throw '找不到 pythonw.exe（.venv\Scripts 与 PATH 里都没有）。请先按 readme 建好虚拟环境。'
+if ($Target) {
+    $py = $Target
+} else {
+    $py = Join-Path $Root '.venv\Scripts\pythonw.exe'
+    if (-not (Test-Path $py)) {
+        $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue
+        if ($cmd) {
+            $py = $cmd.Source
+        } else {
+            throw '找不到 pythonw.exe（.venv\Scripts 与 PATH 里都没有）。请先按 readme 建好虚拟环境。'
+        }
     }
+}
+if (-not (Test-Path $py)) {
+    throw "找不到目标程序：$py"
 }
 
 $main = Join-Path $Root 'main.py'
@@ -54,7 +66,19 @@ if (-not (Test-Path $OutDir)) {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 }
 
-$icon = Join-Path $Root 'app.ico'
+if (-not $Icon) {
+    $Icon = Join-Path $Root 'app.ico'
+}
+$icon = $Icon
+if (-not (Test-Path $icon)) {
+    throw "找不到图标：$icon"
+}
+if (-not $WorkDir) {
+    $WorkDir = $Root
+}
+if (-not $Arguments) {
+    $Arguments = '"' + $main + '"'
+}
 $lnk = Join-Path $OutDir 'Galgame_monster.lnk'
 
 # WScript.Shell 设不了 System.AppUserModel.ID，只能走 COM（IShellLinkW + IPropertyStore）
@@ -145,12 +169,12 @@ public static class Lnk
 '@
 
 Add-Type -TypeDefinition $src -Language CSharp
-[Lnk]::Create($lnk, $py, ('"' + $main + '"'), $icon, $Root, $Aumid)
+[Lnk]::Create($lnk, $py, $Arguments, $icon, $WorkDir, $Aumid)
 
 Write-Host "已生成快捷方式：$lnk"
 Write-Host "  目标    ：$py"
-Write-Host "  参数    ：`"$main`""
-Write-Host "  起始位置：$Root"
+Write-Host "  参数    ：$Arguments"
+Write-Host "  起始位置：$WorkDir"
 Write-Host "  图标    ：$icon"
 Write-Host "  AUMID   ：$Aumid"
 Write-Host ''

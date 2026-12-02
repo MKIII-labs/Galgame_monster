@@ -184,6 +184,113 @@ function applyChatZoom() {
   updateZoomUI();
   if (typeof scrollToBottom === 'function') scrollToBottom(true);
 }
+
+/* ============================================================
+   视觉舒适度：全局字号 / 行高 / 密度 / 护眼色温
+   ------------------------------------------------------------
+   只改 <html> 上的缩放变量与 data-eye-care，观感由 tokens.css / ui.css 消费；
+   不碰编辑器字号、聊天缩放（--chat-zoom）和阅读器各自的设置。
+   设置页保存后由 data.js 调用；启动时在 init() 里调用一次。
+   ============================================================ */
+function clampVisual(v, lo, hi, def) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function applyEyeCare(mode) {
+  const m = mode === 'soft' || mode === 'strong' ? mode : 'off';
+  document.documentElement.setAttribute('data-eye-care', m);
+  let layer = document.getElementById('eye-care-layer');
+  if (m === 'off') {
+    if (layer) layer.remove();
+    return;
+  }
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'eye-care-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(layer);
+  }
+}
+
+/* 场景化护眼：手动优先；手动为 off 时才由「阅读器 / 夜间时段」兜底。
+   阅读器开关由 reader.js 在 open / close 时回调 refreshEyeCare()。 */
+let _eyeCareClock = 0;
+let _eyeBreakClock = 0;
+let _eyeNightOn = false;
+let _eyeBreakOn = false;
+
+function readerPanelOpen() {
+  const r = document.getElementById('rd-root');
+  return !!(r && !r.classList.contains('hidden'));
+}
+
+function isNightNow() {
+  const h = new Date().getHours();
+  return h >= 22 || h < 7;
+}
+
+function effectiveEyeCare(c) {
+  const base = c.eye_care;
+  if (base === 'soft' || base === 'strong') return base;
+  if (c.reader_auto_eye_care && readerPanelOpen()) return 'soft';
+  if (c.eye_care_night_enabled && isNightNow()) return 'soft';
+  return 'off';
+}
+
+/** 重新计算当前应显示的护眼档位（配置保存、阅读器开关、夜间切换都调它）。 */
+function refreshEyeCare() {
+  applyEyeCare(effectiveEyeCare(state.config || {}));
+}
+
+function syncVisualTimers(c) {
+  const night = !!c.eye_care_night_enabled;
+  if (night !== _eyeNightOn) {
+    clearInterval(_eyeCareClock);
+    _eyeCareClock = 0;
+    _eyeNightOn = night;
+    if (night) _eyeCareClock = setInterval(refreshEyeCare, 60 * 1000);
+  }
+  const brk = !!c.eye_break_reminder;
+  if (brk !== _eyeBreakOn) {
+    clearInterval(_eyeBreakClock);
+    _eyeBreakClock = 0;
+    _eyeBreakOn = brk;
+    if (brk) {
+      _eyeBreakClock = setInterval(() => {
+        // 只在真正看着窗口时提醒；挂后台 / 最小化时不累积打扰
+        if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+        if (typeof toast === 'function') toast('看远处 20 秒，让眼睛休息一下');
+      }, 20 * 60 * 1000);
+    }
+  }
+}
+
+function applyReaderFont() {
+  if (window.Reader && typeof window.Reader.applyPrefs === 'function') {
+    try { window.Reader.applyPrefs(); } catch (e) { /* 阅读器未创建 */ }
+  }
+}
+
+function applyVisualPrefs(cfg) {
+  const c = cfg || state.config || {};
+  const fs = clampVisual(c.ui_font_scale, 0.9, 1.3, 1);
+  const lh = clampVisual(c.ui_line_scale, 0.9, 1.2, 1);
+  const compact = c.ui_density === 'compact';
+  const root = document.documentElement;
+  root.style.setProperty('--fs-scale', String(fs));
+  root.style.setProperty('--lh-scale', String(lh));
+  root.style.setProperty('--density', compact ? '0.92' : '1');
+  root.setAttribute('data-density', compact ? 'compact' : 'comfortable');
+  const contrast = c.ui_contrast === 'high' ? 'high' : 'normal';
+  root.setAttribute('data-contrast', contrast);
+  // 镜像到本地，开屏首帧就能用上高对比度，避免先正常再跳变
+  try { localStorage.setItem('gm.contrast', contrast); } catch (e) { /* 忽略 */ }
+  applyReaderFont();
+  syncVisualTimers(c);
+  refreshEyeCare();
+}
 function applyEditorZoom() {
   const ed = state.ideEditor;
   if (ed) {
@@ -273,6 +380,8 @@ function bindIdePanelUI() {
   $('#ide-rename').onclick = ideRename;
   $('#ide-deldir').onclick = ideDelete;
   $('#ide-save').onclick = saveIdeFile;
+  if ($('#ide-chat-fold')) $('#ide-chat-fold').onclick = () => ideChatToggleFold();
+  if ($('#ide-chat-open')) $('#ide-chat-open').onclick = () => ideChatSetFold(false);
   if ($('#ide-diff-btn')) $('#ide-diff-btn').onclick = () => ideShowDiff(state.ideOpen);
   $('#ide-text').addEventListener('input', () => ideSetDirty(state.ideOpen, true));
   // 活动栏（点当前已激活的图标 = 收起文件管理区，见 ideToggleSide）
@@ -361,6 +470,7 @@ async function init() {
   // 启动时先把头像动效档位落到 <html>，breathing / off 的首帧就正确（不依赖第一条消息渲染）
   if (typeof avaMotionSync === 'function') avaMotionSync();
   applyChatZoom();
+  applyVisualPrefs(state.config);
   state.profile = data.profile;
   applySessionsPayload(data.sessions);
   state.kbs = data.kbs || [];
@@ -465,8 +575,8 @@ async function init() {
   $('#btn-reload').onclick = () => location.reload();
 
   $('#btn-theme').onclick = () => {
-    const cur = document.documentElement.getAttribute('data-theme');
-    const next = cur === 'dark' ? 'light' : 'dark';
+    // 浅色 → 深色 → 跟随系统 → 浅色
+    const next = nextThemeMode(currentThemeMode());
     const prev = state.config.theme;
     state.config.theme = next;
     applyTheme(next);
@@ -542,7 +652,7 @@ async function init() {
   }
   syncSearchPill();
 
-  // 语音降噪（持久化到 config.speech_denoise；开关在「设置 → 语音与朗读」）
+  // 语音降噪（持久化到 config.speech_denoise；开关在「设置 → 语音与提醒」）
   state.denoise = !!state.config.speech_denoise;
   syncDenoisePill();
 
@@ -557,16 +667,6 @@ async function init() {
     syncSearchPill();
     api('/api/config', { search_enabled: state.searchEnabled })
       .then(() => { state.config.search_enabled = state.searchEnabled; });
-  };
-
-  // 规划模式开关（对齐 Trae 的 Plan mode）：持久化在本地，刷新后仍生效
-  try { state.planMode = localStorage.getItem('gm.planMode') === '1'; } catch (e) { state.planMode = false; }
-  syncPlanPill();
-  $('#btn-plan').onclick = () => {
-    state.planMode = !state.planMode;
-    try { localStorage.setItem('gm.planMode', state.planMode ? '1' : '0'); } catch (e) { /* 忽略 */ }
-    syncPlanPill();
-    toast(state.planMode ? '规划模式：先只读探索，出计划卡后再执行' : '规划模式已关闭');
   };
 
   // 用量统计
@@ -680,6 +780,7 @@ async function init() {
     else if (hit.id === 'ide.open') idePaletteOpen('file');
     else if (hit.id === 'ide.palette') idePaletteOpen('cmd');
     else if (hit.id === 'ide.sidebar') ideToggleSidebar();
+    else if (hit.id === 'ide.chatFold') ideChatToggleFold();
     else if (hit.id === 'ide.terminal') ideTermToggle();
     else if (hit.id === 'ide.terminalNew') ideTermNew();
     else if (hit.id.indexOf('ide.debug') === 0
@@ -829,7 +930,7 @@ async function init() {
   (function setupIdeResizer() {
     const rz = $('#ide-resizer');
     if (!rz) return;
-    const DEFAULT_W = 518;
+    const DEFAULT_W = 340;
     const clamp = (v) => Math.max(300, Math.min(820, Math.round(v)));
     // 按实际栏宽给排版降级：narrow ≤440 收紧内边距，tiny ≤340 让出头像
     const tune = (w) => {
@@ -842,7 +943,18 @@ async function init() {
       try { localStorage.setItem('gm.ideChatW', String(w)); } catch (e) { /* 隐私模式 */ }
       tune(w);
     };
-    const saved = Number((state.config || {}).ide_chat_width);
+    let saved = Number((state.config || {}).ide_chat_width);
+    const localW = Number(localStorage.getItem('gm.ideChatW'));
+    // 2026-11 编辑器优先：旧默认 518 按浏览器配置一次性迁到 340。
+    // 不用写服务端配置 —— 运行中的旧窗口可能把内存里的 518 再写回去；
+    // localStorage 既参与首帧（index.html 内联脚本），也能记住这次迁移。
+    let migrated = false;
+    try { migrated = localStorage.getItem('gm.ide.w340') === '1'; } catch (e) { migrated = false; }
+    if (!migrated && saved === 518) {
+      saved = 340;
+      try { localStorage.setItem('gm.ide.w340', '1'); } catch (e) { /* 忽略 */ }
+    }
+    if (!(saved >= 300 && saved <= 820) && localW >= 300 && localW <= 820) saved = localW;
     if (saved >= 300 && saved <= 820) apply(saved);
     // 窗口缩放 / 媒体查询（≤1200px 会把栏强制缩到 320）也会改变实际宽度，
     // 只靠拖动时的 apply() 会让 data-cw 停在旧值。盯住真实宽度最稳。
@@ -1040,6 +1152,27 @@ async function init() {
   };
 
   applySidebarCollapsed(sidebarCollapsedFor(state.uiMode || 'solo'));
+  // 窄屏：进入抽屉态时自动收起；点遮罩 / 主区任意位置关闭，避免侧栏盖住对话
+  (function bindNarrowSidebar() {
+    const mq = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+    const collapse = () => {
+      applySidebarCollapsed(true);
+      try { localStorage.setItem('gm.sideMobile', '1'); } catch (e) { /* 忽略 */ }
+    };
+    if (mq) {
+      const onChange = (e) => { if (e.matches) collapse(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!sidebarIsNarrow()) return;
+      const app = $('#app');
+      if (!app || app.classList.contains('side-collapsed')) return;
+      const t = e.target;
+      if (t && t.closest && (t.closest('#sidebar') || t.closest('#btn-sidebar-top'))) return;
+      collapse();
+    }, true);
+  })();
   if ($('#composer-handle')) $('#composer-handle').onclick = () => {
     const c = document.querySelector('.composer');
     const on = !(c && c.classList.contains('collapsed'));
@@ -1073,7 +1206,7 @@ async function init() {
   if (!String(state.config.chat_api_key || '').trim()) {
     setTimeout(() => { window.gmOpenSettings({ tab: 'chat' }); toast('首次使用：请先填写聊天 API 密钥'); }, 400);
   }
-  input.focus();
+  input.focus({ preventScroll: true });
 }
 
 document.addEventListener('DOMContentLoaded', init);

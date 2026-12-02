@@ -7,7 +7,7 @@
  */
 import type { Session } from "@gm/shared";
 import { loadConfig } from "../config.ts";
-import { msgText, summaryBlock } from "../context.ts";
+import { historyImageMsgs, msgText, summaryBlock } from "../context.ts";
 import { manualBlock, loadProfile } from "../profile.ts";
 import { memoryIndexBlock, retrieveMemory } from "../knowledge.ts";
 import { contextBlock as memoryContextBlock } from "../memory.ts";
@@ -247,8 +247,22 @@ function compactHistoryAssistant(m: Dict, digestChars: number): string | null {
   return "【本回合过程摘要】" + proc + "\n\n" + texts[texts.length - 1];
 }
 
+export interface BuildContextOptions {
+  /**
+   * 历史附图：把最近几条带图消息的图片重新作为多模态 content 附上。
+   * 返回 content parts；返回 null / 空数组时退回纯文本。
+   */
+  imageLoader?: (m: Dict, text: string) => Dict[] | null;
+  /** 最近几条「带图片的用户消息」重新附图（0 = 关闭） */
+  imageKeep?: number;
+}
+
 /** 系统提示 + 摘要 + 压缩点之后的原文 → 真正发给模型的消息列表。 */
-export function buildContextMessages(s: Session, systemPrompt: string): Dict[] {
+export function buildContextMessages(
+  s: Session,
+  systemPrompt: string,
+  opts: BuildContextOptions = {},
+): Dict[] {
   const row = s as Dict;
   const messages: Dict[] = [];
   if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
@@ -268,11 +282,27 @@ export function buildContextMessages(s: Session, systemPrompt: string): Dict[] {
   const [keepTurns, digest] = historyCompactCfg();
   const compactOn = keepTurns > 0 && digest > 0;
   const keep = compactOn ? assistantKeepSet(msgs, keepTurns, historyRebuildStep()) : new Set<number>();
+  // 最近几条带图消息：把图片重新附上（当前回合由调用方单独附图）
+  const imgSet = new Set<Dict>();
+  if (opts.imageLoader && (opts.imageKeep ?? 0) > 0) {
+    for (const m of historyImageMsgs(msgs, opts.imageKeep!)) imgSet.add(m);
+  }
   msgs.forEach((m, i) => {
     let text = msgText(m);
     if (compactOn && m["role"] === "assistant" && !keep.has(i)) {
       const compact = compactHistoryAssistant(m, digest);
       if (compact) text = compact;
+    }
+    if (imgSet.has(m)) {
+      try {
+        const parts = opts.imageLoader!(m, text);
+        if (parts && parts.length) {
+          messages.push({ role: m["role"], content: parts });
+          return;
+        }
+      } catch {
+        /* 附图失败退回纯文本 */
+      }
     }
     messages.push({ role: m["role"], content: text });
   });

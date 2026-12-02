@@ -1,10 +1,9 @@
 /**
  * 仓库结构图（repo map）：按文件提取顶层函数 / 类与行号（对齐 app/repomap.py）。
  *
- * - Python 用内置 ast，签名与行号精确；TS 没有 ast，这里用「正则 + 缩进」近似。
- *   **未迁移 ast，精度下降**：多行签名、装饰器、嵌套定义可能识别不准，
- *   因此 Python 文件的符号统一标注 confidence: "low"。
- * - JS / TS 沿用原文档里的三类正则（function / 箭头函数赋值 / class），结果无需降级标注。
+ * - JS / TS 用 TypeScript Compiler API（jsast.ts）解析 AST：函数 / 箭头函数 /
+ *   class / interface / enum、多行签名与准确行号；依赖缺失时回退正则。
+ * - Python 没有 ast 可用，仍用「正则 + 缩进」近似并标注 confidence: "low"。
  * - 其它文件只列文件名与行数。
  *
  * 用途：让模型先用一两千 token 看懂项目骨架，少读好几个文件。
@@ -13,6 +12,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 import { sandboxRoot } from "./codeindex.ts";
 import { resolvePath } from "./agent/sandbox.ts";
+import { parseJsAst } from "./jsast.ts";
 
 export const MAX_FILES = 60;
 export const MAX_SYMBOLS_PER_FILE = 25;
@@ -174,7 +174,22 @@ function pySymbols(text: string): RawSymbol[] {
   return out;
 }
 
-function jsSymbols(text: string): RawSymbol[] {
+function jsSymbols(text: string, path = ""): RawSymbol[] {
+  // .vue（SFC）整文件交给 TS 解析会把模板当语法错误，继续用正则
+  const ast = path.toLowerCase().endsWith(".vue")
+    ? null
+    : parseJsAst(text, path || "sample.js", new Set(), false);
+  if (ast) {
+    const out: RawSymbol[] = [];
+    const seen = new Set<string>();
+    for (const d of ast.defs) {
+      const key = `${d.line}|${d.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ line: d.line, kind: d.kind === "class" ? "class" : "function", name: d.name });
+    }
+    return out;
+  }
   const out: RawSymbol[] = [];
   const seen = new Set<string>();
   JS_PATTERNS.forEach((rx, idx) => {
@@ -208,7 +223,7 @@ export function symbolsOf(path: string): RepoSymbol[] {
   if (!isPy && !JS_EXT.has(ext)) return [];
   const text = readHead(path);
   if (text === null) return [];
-  const syms = isPy ? pySymbols(text) : jsSymbols(text);
+  const syms = isPy ? pySymbols(text) : jsSymbols(text, path);
   syms.sort((a, b) => a.line - b.line);
   if (isPy) return syms.map((s) => ({ ...s, confidence: "low" as const }));
   return syms;

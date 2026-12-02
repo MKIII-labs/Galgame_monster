@@ -126,8 +126,8 @@ def _ensure_plugins():
     _PLUGINS["loaded"] = True          # 先置位，避免导入期间递归进来
     _LOADED.clear()
     try:
-        from app.config import load_config
-        cfg = load_config()
+        with open(os.path.join(DATA_DIR, "config.json"), "r", encoding="utf-8") as f:
+            cfg = json.load(f) or {}
     except Exception as e:
         print("[插件] 读取开关失败，已跳过：%s" % e)
         return

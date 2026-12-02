@@ -120,7 +120,7 @@ function workWorkflowRow(wf, templates) {
 function workActionName(type) {
   return ({
     'task.create': '创建任务', notify: '发通知', 'calendar.create': '创建日程',
-    'session.message': '发消息到会话', 'tts.speak': '本机朗读',
+    'session.message': '发消息到会话',
     capability: '调用能力', 'agent.run': 'AI 只读巡检',
   })[type] || type;
 }
@@ -131,7 +131,6 @@ function workWfBlankAction(type) {
   else if (a.type === 'notify') a.args = { title: '', text: '' };
   else if (a.type === 'calendar.create') a.args = { title: '', start_at: '', end_at: '' };
   else if (a.type === 'session.message') a.args = { session_id: '', text: '' };
-  else if (a.type === 'tts.speak') a.args = { text: '' };
   else if (a.type === 'capability') a.args = { id: '', args: {} };
   else if (a.type === 'agent.run') {
     a.args = { prompt: '', sandbox: '', max_rounds: 6, report: 'findings' };
@@ -190,8 +189,6 @@ function workWfActionArgs(a) {
     sel.onchange = () => { args.session_id = sel.value; };
     box.appendChild(sel);
     input('text', '消息内容，可用 {{date}} / {{time}} / {{weekday}}');
-  } else if (a.type === 'tts.speak') {
-    input('text', '要朗读的内容，可用 {{date}} / {{time}}');
   } else if (a.type === 'capability') {
     input('id', '能力 id，如 calendar.list');
     const ta = workElNew('textarea', 'work-input work-textarea');
@@ -235,7 +232,7 @@ function workWfActionCard(a, i, render, body) {
   head.appendChild(workElNew('span', 'work-wf-act-idx', '动作 ' + (i + 1)));
   const type = workSelect([
     ['task.create', '创建任务'], ['notify', '发通知'], ['calendar.create', '创建日程'],
-    ['session.message', '发消息到会话'], ['tts.speak', '本机朗读'],
+    ['session.message', '发消息到会话'],
     ['capability', '调用能力'], ['agent.run', 'AI 只读巡检'],
   ]);
   type.value = a.type;
@@ -381,8 +378,6 @@ function workWorkflowForm(templates, done, existing) {
           args.end_at = String(args.end_at || '').replace('T', ' ');
         } else if (a.type === 'session.message') {
           if (!String(args.text || '').trim()) throw new Error('「发消息到会话」缺少内容');
-        } else if (a.type === 'tts.speak') {
-          if (!String(args.text || '').trim()) throw new Error('「本机朗读」缺少内容');
         } else if (a.type === 'capability') {
           if (!String(args.id || '').trim()) throw new Error('「调用能力」缺少能力 id');
           let inner = args.args;

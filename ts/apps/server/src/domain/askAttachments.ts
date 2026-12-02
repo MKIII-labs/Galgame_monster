@@ -3,6 +3,7 @@
  * 只落盘、解析，不改会话；由聊天线程在 waitAnswers 之后挂到用户消息上。
  */
 import { extract as docExtract } from "./docparse.ts";
+import { ocrPdf } from "./docRead.ts";
 import { saveUpload } from "./uploads.ts";
 
 type Dict = Record<string, unknown>;
@@ -46,7 +47,7 @@ export async function buildAskAttachments(
       id: up.id, file: up.name, name, mime, size: up.size, chars: 0, text: "",
     };
     try {
-      const res = await docExtract(name, Buffer.from(String(it["data"]), "base64"));
+      const res = await docExtract(name, Buffer.from(String(it["data"]), "base64"), ocrPdf);
       if (res.text) {
         const text = res.text.slice(0, ASK_DOC_MAX_CHARS);
         meta["text"] = text;

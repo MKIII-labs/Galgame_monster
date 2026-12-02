@@ -1,7 +1,7 @@
 /* 学习观测面板：把 observations 里「做过什么、结果如何」读出来给用户看。
    数据来自 GET /api/observe → app/observe.py 的 summary()。 */
 const OBSERVE_SOURCE_LABEL = {
-  chat: '对话', math_arena: '数学竞技场', math_paper: '模拟卷', dojo: '研究道场',
+  chat: '对话', math_arena: '数学竞技场', math_paper: '模拟卷',
 };
 let observeDays = 7;
 let observeSubject = '';

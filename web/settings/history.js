@@ -119,6 +119,7 @@ async function rollbackSettingsHistory(id) {
     settingsDirty = false;
     updateSettingsDirty();
     applyTheme(state.config.theme);
+    if (typeof applyVisualPrefs === 'function') applyVisualPrefs(state.config);
     if (typeof ideApplyWhitespace === 'function') { try { ideApplyWhitespace(); } catch (e) { /* 忽略 */ } }
     if (typeof loadSettingsHistory === 'function') loadSettingsHistory();
     toast('已回滚到所选版本（密钥保持当前值）');

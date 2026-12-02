@@ -196,6 +196,15 @@ export async function runSearchFlow(
   const items = numbered.map(([n, it]) => ({
     ...(it && typeof it === "object" && !Array.isArray(it) ? (it as Dict) : {}), n,
   }));
+  if (!items.length) {
+    // 有命中却没有可编号的来源（URL 缺失 / 非法）：明确失败，不给"看起来搜到了"的空壳
+    emit({ type: "search_error", message: "检索到结果，但来源缺少可引用的 URL。" });
+    return {
+      ok: false,
+      text: "检索到结果，但来源缺少可引用的 URL，无法给出引用编号；请如实说明未核实，不要编造来源。",
+      items: [], hits, queries: qs, pages,
+    };
+  }
   emit({ type: "sources", items: slimItems(items) });
 
   return {

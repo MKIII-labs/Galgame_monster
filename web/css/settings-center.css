@@ -112,9 +112,9 @@
   letter-spacing: .01em;
   color: var(--text);
 }
-#modal .set-section-danger .set-section-title { color: #c0392b; }
+#modal .set-section-danger .set-section-title { color: var(--danger); }
 #modal .set-section-danger .set-section-head {
-  border-top: 1px dashed color-mix(in srgb, #c0392b 40%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--danger) 40%, transparent);
   padding-top: 12px;
 }
 #modal .pane > .set-card { max-width: 980px; margin-left: auto; margin-right: auto; }
@@ -169,7 +169,7 @@
   white-space: nowrap;
 }
 .settings-history-acts { display: flex; gap: 2px; flex: none; }
-.settings-history-acts .danger { color: #c0392b; }
+.settings-history-acts .danger { color: var(--danger); }
 .settings-history-diff {
   margin-top: 8px;
   padding: 8px;

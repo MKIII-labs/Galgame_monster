@@ -392,10 +392,24 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
 }
 
 /* --- 聊天记录里的图片附件（用户消息） --- */
-.msg-image { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.msg-image {
+  display: flex; justify-content: flex-end; margin-bottom: 6px;
+  position: relative; min-width: 72px; min-height: 56px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, var(--bg-hover), var(--bg-active), var(--bg-hover));
+  background-size: 200% 100%;
+  animation: msgImgPulse 1.4s linear infinite;
+}
 .msg-image img {
   max-width: 320px; max-height: 240px; display: block;
   border-radius: var(--radius-lg); border: 1px solid var(--border); cursor: zoom-in;
+  opacity: 0; transition: opacity var(--t-fast) var(--ease);
+}
+.msg-image.is-loaded { background: none; animation: none; min-width: 0; min-height: 0; }
+.msg-image.is-loaded img { opacity: 1; }
+@keyframes msgImgPulse { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .msg-image { animation: none; }
 }
 .msg-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
 .msg-images .msg-image { margin-bottom: 0; }
@@ -404,7 +418,7 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
   align-items: center; justify-content: center;
   padding: 8px 12px; font-size: var(--fs-xs); color: var(--text-dim);
   border: 1px dashed var(--border-strong); border-radius: var(--radius-lg);
-  background: var(--bg-side); cursor: default;
+  background: var(--bg-side); cursor: default; animation: none; min-width: 0; min-height: 0;
 }
 
 /* --- 点击消息图片的全屏查看器：滚轮缩放 / 拖动平移 / 双击切换 --- */
@@ -513,13 +527,6 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
    阶段二 · 交互体验升级：流式滚动稳定 / 统一交互态 / 反馈 / 过渡
    ============================================================ */
 
-/* --- 语义令牌（只新增，不改原有 --t-* / --ease / --ring，避免影响存量规则） --- */
-:root {
-  --dur-1: 120ms;
-  --dur-2: 180ms;
-  --dur-3: 240ms;
-}
-
 /* --- 消息区滚动：滚动条常驻占位，避免「出现 / 消失」把整列内容左右推 --- */
 #chat {
   scrollbar-gutter: stable;
@@ -530,21 +537,22 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
    出现「先被浏览器顶走、再被脚本拉回」的抖动。不跟随时保留锚定，读历史更稳。 */
 #chat.following { overflow-anchor: none; }
 
-/* --- 视图切换：面板淡入（只动 opacity，见 gal-ide.js 的说明） --- */
+/* --- 视图切换：面板淡入（只动 opacity，见 gal-ide.js 的说明） ---
+   2026-11 P1：时长统一走 tokens.css 的 --t-*，不再维护第二套 --dur-*。 */
 @keyframes panelIn {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-.panel-in { animation: panelIn var(--dur-2) var(--ease-out); }
-.chat-fade { animation: panelIn var(--dur-2) var(--ease-out); }
+.panel-in { animation: panelIn var(--t) var(--ease-out); }
+.chat-fade { animation: panelIn var(--t) var(--ease-out); }
 
 /* --- 页面切换：顶层只动主内容区（View Transitions，见 page-transition.js） ---
    给 #main 单独命名，侧栏 / 顶栏不参与动画；root 默认交叉淡化关掉，避免双重淡入。 */
 #main { view-transition-name: gm-main; }
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
-::view-transition-old(gm-main) { animation: gmPageOut 120ms var(--ease) both; }
-::view-transition-new(gm-main) { animation: gmPageIn 180ms var(--ease-out) both; }
+::view-transition-old(gm-main) { animation: gmPageOut var(--t-fast) var(--ease) both; }
+::view-transition-new(gm-main) { animation: gmPageIn var(--t) var(--ease-out) both; }
 @keyframes gmPageOut { to { opacity: 0; } }
 @keyframes gmPageIn {
   from { opacity: 0; transform: translateY(4px); }

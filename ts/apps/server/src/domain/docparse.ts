@@ -18,6 +18,9 @@ export interface ExtractResult {
   warn: string;
 }
 
+/** 扫描件逐页 OCR 回调：返回 [正文, 警告, 成功页数]。 */
+export type PdfOcr = (raw: Uint8Array) => Promise<[string, string, number]>;
+
 const TEXT_EXT = new Set([
   ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
   ".log", ".ini", ".conf", ".env", ".html", ".htm", ".xml", ".css", ".js", ".mjs",
@@ -243,13 +246,19 @@ function csvTable(raw: Uint8Array, ext: string): ExtractResult {
   return { text: lines.join("\n"), warn };
 }
 
-async function pdfText(raw: Uint8Array): Promise<ExtractResult> {  try {
+async function pdfText(raw: Uint8Array, ocr?: PdfOcr): Promise<ExtractResult> {
+  try {
     const { totalPages, text } = await extractText(new Uint8Array(raw), { mergePages: true });
     const joined = String(text ?? "").trim();
     if (joined.length < Math.max(1, totalPages) * 5) {
+      if (ocr) {
+        const [otext, owarn, ok] = await ocr(raw);
+        if (ok && otext) return { text: otext, warn: owarn };
+        return { text: null, warn: owarn || "该 PDF 没有可提取的文本层（可能是扫描件）。" };
+      }
       return {
         text: null,
-        warn: "该 PDF 没有可提取的文本层（可能是扫描件）。请直接粘贴简历文字。",
+        warn: "该 PDF 没有可提取的文本层（可能是扫描件）。",
       };
     }
     return { text: joined, warn: "" };
@@ -271,7 +280,11 @@ export async function pdfPageText(raw: Uint8Array, page: number): Promise<string
 }
 
 /** 抽取上传文档的纯文本；text 为 null 时 warn 是给用户看的原因。 */
-export async function extract(name: unknown, raw: Uint8Array): Promise<ExtractResult> {
+export async function extract(
+  name: unknown,
+  raw: Uint8Array,
+  ocr?: PdfOcr,
+): Promise<ExtractResult> {
   if (!raw || !raw.length) return { text: null, warn: "文件是空的" };
   const ext = extname(String(name ?? "")).toLowerCase();
   if (MEDIA_EXT.has(ext)) {
@@ -314,7 +327,7 @@ export async function extract(name: unknown, raw: Uint8Array): Promise<ExtractRe
     return { text, warn: "" };
   }
   if (ext === ".csv" || ext === ".tsv") return csvTable(raw, ext);
-  if (ext === ".pdf") return pdfText(raw);
+  if (ext === ".pdf") return pdfText(raw, ocr);
   if (LEGACY_OFFICE_EXT.has(ext)) {
     return {
       text: null,

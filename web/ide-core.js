@@ -45,6 +45,9 @@ function applyUiModeNow(m) {
   // 切模式时收起全屏看图浮层，否则它会盖在别的模式上
   if (typeof imgZoomClose === 'function') imgZoomClose();
   state.uiMode = m;
+  // 首帧占位 / IDE 专属布局都按 html[data-ui-mode] 取样式；boot 时由内联脚本写入，
+  // 运行中切模式必须同步更新，否则新进入 IDE 的窗口拿不到这些规则（如 rail 48）。
+  document.documentElement.setAttribute('data-ui-mode', m);
   // 记住上次模式：<head> 内联脚本据此在首帧前恢复会话侧栏状态
   try { localStorage.setItem('gm.uiMode', m); } catch (e) { /* 隐私模式 */ }
   // 会话侧栏按模式切换：Solo 展开，其余模式默认收起（见 init.js 的会话侧栏策略）。
@@ -56,7 +59,9 @@ function applyUiModeNow(m) {
     main.classList.toggle('hall-mode', m === 'hall');
     main.classList.toggle('work-mode', m === 'work');
     main.classList.toggle('plugins-mode', m === 'plugins');
+    if (m !== 'ide') main.classList.remove('chat-folded');   // 折叠只属于 IDE
   }
+  if (m === 'ide') ideChatRestoreFold();
   const panel = $('#ide-panel');
   if (panel) panel.classList.toggle('hidden', m !== 'ide');
   // IDE 模式下侧栏宽度不做动画：Monaco 每帧 resize 都会重排，180ms 动画 = 明显卡顿
@@ -91,11 +96,18 @@ function applyUiModeNow(m) {
     hallLeaveMode();                   // 离开大厅：把挂在 <body> 上的浮层（大图）收掉
   }
   if (m === 'work') {
-    if (typeof workEnterMode === 'function') workEnterMode();
-    else if (typeof window.gmLoadGroup === 'function') {
-      window.gmLoadGroup('work').then(() => {
-        if (state.uiMode === 'work' && typeof workEnterMode === 'function') workEnterMode();
-      }).catch((e) => console.warn('[工作台] 脚本加载失败', e));
+    // core.js 是本组第一个脚本，先于 templates.js 等执行；必须等整组加载完再 enter，
+    // 否则 workBind 里引用后续文件的函数会抛 ReferenceError，视图切换全部失效。
+    const enterWork = () => {
+      if (state.uiMode === 'work' && typeof workEnterMode === 'function') workEnterMode();
+    };
+    if (typeof window.gmLoadGroup === 'function') {
+      window.gmLoadGroup('work').then(enterWork).catch((e) => {
+        console.warn('[工作台] 脚本加载失败', e);
+        enterWork();
+      });
+    } else {
+      enterWork();
     }
   } else if (typeof workLeaveMode === 'function') {
     workLeaveMode();
@@ -116,9 +128,48 @@ function applyUiModeNow(m) {
   if (typeof positionToBottomBtn === 'function') positionToBottomBtn();
 }
 
+/* ---------- 编辑器优先：折叠 / 展开右侧 AI 对话 ----------
+   实测 1410px 视口下编辑器只有 538px（38%），对话列 518px。折叠后对话列只留
+   44px 展开按钮，编辑器拿回一半以上宽度；状态记在 localStorage，切模式不丢。 */
+const IDE_CHAT_FOLD_KEY = 'gm.ide.chatFold';
+
+function ideChatFolded() {
+  const main = $('#main');
+  return !!(main && main.classList.contains('chat-folded'));
+}
+
+function ideChatSetFold(on, persist) {
+  const main = $('#main');
+  if (!main) return;
+  main.classList.toggle('chat-folded', !!on);
+  const btn = $('#ide-chat-fold');
+  if (btn) {
+    btn.classList.toggle('on', !!on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = (on ? '展开 AI 对话' : '折叠 AI 对话') + '（Ctrl+Alt+J）';
+  }
+  if (persist !== false) {
+    try { localStorage.setItem(IDE_CHAT_FOLD_KEY, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  }
+  if (state.ideEditor && state.ideEditor.layout) {
+    try { state.ideEditor.layout(); } catch (e) { /* 忽略 */ }
+  }
+  if (typeof positionToBottomBtn === 'function') positionToBottomBtn();
+}
+
+function ideChatToggleFold() {
+  ideChatSetFold(!ideChatFolded());
+}
+
+function ideChatRestoreFold() {
+  let v = null;
+  try { v = localStorage.getItem(IDE_CHAT_FOLD_KEY); } catch (e) { v = null; }
+  // 首次进入：窄窗默认收起，宽窗默认展开；之后记住用户的选择
+  ideChatSetFold(v === null ? window.innerWidth < 1300 : v === '1', false);
+}
+
 // IDE 首次进入时初始化：装载本地 Monaco，并做一次性绑定
 let ideInited = false;
-
 // 主题在 light / dark 间切换时，Seti 图标要换成对应的一套颜色（VS Code 也是两套）。
 let ideThemeIconObs = null;
 function ideRefreshThemeIcons() {
@@ -1574,7 +1625,10 @@ function buildIdeNodes(items, prefix, depth) {
     if (it.dir) {
       const kids = document.createElement('div');
       kids.className = 'ide-children hidden';
-      kids.appendChild(buildIdeNodes(it.children || [], rel, d + 1));
+      // 懒构建：大仓（实测 1,831 行 / 1.1 万节点）不再一次性建完所有子节点，
+      // 首次展开时才递归。初始 DOM 从 1.1 万降到几百，切模式与滚动都轻。
+      kids.dataset.built = '0';
+      kids._build = () => buildIdeNodes(it.children || [], rel, d + 1);
       node.appendChild(kids);
       // 拖拽：拖到目录行 = 移进这个目录；拖到目录行本身不展开，避免误触
       row.addEventListener('dragover', (e) => {
@@ -1636,6 +1690,13 @@ function ideToggleDir(row, kids) {
   if (!row || !kids) return;
   state.ideDir = row.dataset.path || '';
   const nowHidden = kids.classList.toggle('hidden');
+  // 懒构建：首次展开时才真正建子节点（之前只占一个空容器）
+  if (!nowHidden && kids.dataset.built === '0') {
+    kids.dataset.built = '1';
+    const build = kids._build;
+    kids._build = null;
+    if (typeof build === 'function') kids.appendChild(build());
+  }
   row.setAttribute('aria-expanded', nowHidden ? 'false' : 'true');
 }
 
@@ -1746,6 +1807,16 @@ function ideTreeKeydown(e) {
 function ideRevealInTree(rel) {
   const box = $('#ide-tree');
   if (!box || !rel) return;
+  // 懒构建：目标所在分支可能还没建，按路径逐级展开（展开时才递归建子节点）
+  const parts = String(rel).split('/');
+  for (let i = 1; i < parts.length; i += 1) {
+    const dir = parts.slice(0, i).join('/');
+    const drow = Array.from(box.querySelectorAll('.ide-row'))
+      .find((el) => el.dataset.path === dir && el.dataset.dir === '1');
+    if (!drow) break;
+    const kids = drow.parentElement.querySelector(':scope > .ide-children');
+    if (kids && kids.classList.contains('hidden')) ideToggleDir(drow, kids);
+  }
   const row = Array.from(box.querySelectorAll('.ide-row')).find((el) => el.dataset.path === rel);
   if (!row) return;
   let n = row.parentElement;
@@ -1952,7 +2023,7 @@ function ideClearEditor() {
   const t = $('#ide-text'); if (t) t.value = '';
   const img = $('#ide-image-img'); if (img) img.removeAttribute('src');
   ideShowView('editor');
-  renderIdeTabs(); ideSyncTreeActive(); ideUpdateStatus(); ideUpdateDiffBtn();
+  renderIdeTabs(); ideRenderCrumbs(''); ideSyncTreeActive(); ideUpdateStatus(); ideUpdateDiffBtn();
 }
 
 function ideTabCtxOpen(x, y, rel) {
@@ -2767,13 +2838,13 @@ const IDE_MD_RE = /\.(md|markdown)$/i;
 
 const IDE_MD_PRINT_CSS = [
   'body{font-family:"MiSans","Microsoft YaHei",-apple-system,sans-serif;line-height:1.75;',
-  'color:#16181d;margin:26px 30px;font-size:13.5px}',
-  'h1{font-size:22px}h2{font-size:18px}h3{font-size:16px}h4{font-size:14px}',
+  'color:#16181d;margin:26px 30px;font-size:15px}',
+  'h1{font-size:24px}h2{font-size:20px}h3{font-size:18px}h4{font-size:16px}',
   'h1,h2,h3,h4{line-height:1.4;margin:18px 0 8px}',
   'p{margin:8px 0}ul,ol{padding-left:24px}li{margin:3px 0}',
   'pre{background:#f6f7f9;border:1px solid #e3e6ea;border-radius:6px;padding:10px;',
-  'overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}',
-  'code{font-family:Consolas,Menlo,monospace;font-size:12.4px}',
+  'overflow:auto;font-size:14px;white-space:pre-wrap;word-break:break-word}',
+  'code{font-family:Consolas,Menlo,monospace;font-size:13.5px}',
   'table{border-collapse:collapse;margin:10px 0}th,td{border:1px solid #dcdfe4;padding:5px 9px}',
   'th{background:#f6f7f9}blockquote{border-left:3px solid #dcdfe4;margin:10px 0;',
   'padding:2px 12px;color:#555}img{max-width:100%}a{color:#2b5cd9;text-decoration:none}',
@@ -4677,6 +4748,50 @@ async function openIdeFile(rel, opts) {
   idePushRecent(rel);
 }
 
+/* 面包屑：显示当前文件的路径层级。之前只有容器与 CSS，没有任何渲染代码（实测 0×0 隐藏）。
+   点目录段 = 在资源管理器里逐级展开并定位；点文件名 = 定位当前文件。 */
+function ideRenderCrumbs(rel) {
+  const box = $('#ide-crumbs');
+  if (!box) return;
+  const path = String(rel || '');
+  box.innerHTML = '';
+  if (!path) { box.classList.add('hidden'); return; }
+  const parts = path.split('/').filter(Boolean);
+  const file = parts.pop() || path;
+  const frag = document.createDocumentFragment();
+  let acc = '';
+  parts.forEach((seg) => {
+    acc = acc ? (acc + '/' + seg) : seg;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ide-crumb';
+    b.title = acc;
+    const nm = document.createElement('span');
+    nm.className = 'ide-crumb-name';
+    nm.textContent = seg;
+    b.appendChild(nm);
+    const dir = acc;
+    b.onclick = () => ideRevealInTree(dir);
+    frag.appendChild(b);
+    const sep = document.createElement('span');
+    sep.className = 'ide-crumb-sep';
+    sep.textContent = '›';
+    frag.appendChild(sep);
+  });
+  const f = document.createElement('button');
+  f.type = 'button';
+  f.className = 'ide-crumb file';
+  f.title = path;
+  const fn = document.createElement('span');
+  fn.className = 'ide-crumb-name';
+  fn.textContent = file;
+  f.appendChild(fn);
+  f.onclick = () => ideRevealInTree(path);
+  frag.appendChild(f);
+  box.appendChild(frag);
+  box.classList.remove('hidden');
+}
+
 function ideActivate(rel) {
   if (!rel) return;
   state.ideOpen = rel;
@@ -4708,6 +4823,7 @@ function ideActivate(rel) {
     ideShowView('fallback');
   }
   renderIdeTabs();
+  ideRenderCrumbs(rel);
   ideSyncTreeActive();
   ideUpdateStatus();
   ideRevealInTree(rel);
@@ -4839,10 +4955,11 @@ async function ideRename() {
 /* 重命名任意文件 / 目录（右键菜单与 F2）。目录改名会连所有子路径一起换。 */
 async function ideRenameTarget(rel) {
   if (!rel) return;
+  // 懒构建：先展开到可见位置，否则收起目录里的目标还没有对应行
+  ideRevealInTree(rel);
   const row = ideFindRow(rel);
   if (!row) return;
   const cur = rel.indexOf('/') >= 0 ? rel.slice(rel.lastIndexOf('/') + 1) : rel;
-  ideRevealInTree(rel);                  // 父目录被收起时先展开，内联输入框才看得见
   ideInlineEdit(row, cur, async (name) => {
     if (!name || name === cur) return;
     let r;
@@ -5368,6 +5485,7 @@ const IDE_COMMANDS = [
   { title: 'C：语法检查（gcc）', run: () => ideCCheck(state.ideOpen) },
   { title: '显示资源管理器', run: () => ideSwitchSide('explorer') },
   { title: '收起 / 展开文件管理区', key: 'Ctrl+B', run: () => ideToggleSidebar() },
+  { title: '折叠 / 展开 AI 对话', key: 'Ctrl+Alt+J', run: () => ideChatToggleFold() },
   { title: '打开 / 关闭终端', key: 'Ctrl+`', run: () => ideTermToggle() },
   { title: '查看 AI 对当前文件的改动', run: () => ideShowDiff(state.ideOpen) },
   { title: 'AI 改动时间线（回到某一步）', run: () => { if (typeof openStepsPanel === 'function') openStepsPanel(); } },

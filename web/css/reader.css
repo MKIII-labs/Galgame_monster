@@ -7,7 +7,7 @@
   /* 独立全屏工作区：挂到 body、铺满窗口；Electron 下让出自绘标题栏 */
   position: fixed;
   inset: 0;
-  z-index: 46;
+  z-index: var(--z-workspace);
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -518,7 +518,8 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 .rd-root.rd-no-left .rd-split { display: none; }
 
 /* 原页模式（默认）：只留 PDF，阅读流 / 分栏条 / 翻译进度全部收起。
-   放这里而不是顶部，靠后出现的同等特异性规则覆盖 .rd-no-left 的 display:none。 */
+   放这里而不是顶部，靠后出现的同等特异性规则覆盖 .rd-no-left 的 display:none。
+   版式按「PDF 工作台」处理：页面居中、四周留白、整页不拉满窗口。 */
 .rd-root.rd-mode-pdf .rd-right,
 .rd-root.rd-mode-pdf .rd-split,
 .rd-root.rd-mode-pdf .rd-progress { display: none; }
@@ -529,8 +530,12 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
   display: block;
   flex: 1 1 auto;
   width: auto !important;      /* 覆盖拖动分栏时写下的内联宽度 */
+  padding: 24px 24px 56px;
+  background: var(--bg-active);  /* 工作台底色：白纸浮在上面，边界一眼可见 */
 }
-.rd-root.rd-mode-pdf .rd-pages { max-width: 1000px; margin: 0 auto; }
+/* 页面宽度上限 ≈ A4 在 96dpi 下的实际宽度（略留余量），不再按窗宽无限放大 */
+.rd-root.rd-mode-pdf .rd-pages { max-width: 800px; margin: 0 auto; }
+.rd-root.rd-mode-pdf .rd-page { box-shadow: 0 2px 16px rgba(0, 0, 0, .22); }
 
 /* ---------- 阅读流 ---------- */
 .rd-mark {
@@ -640,6 +645,14 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
   white-space: pre-wrap;
 }
 .rd-dst .katex { font-size: 1.02em; }
+/* KaTeX 排不了的公式（\text{中文} / 坏 LaTeX）降级成 Unicode 纯文本：
+   用数学字形而不是等宽代码，和正文区分开。 */
+.rd-math-plain {
+  font-family: "Cambria Math", "Times New Roman", "STIX Two Math", serif;
+  font-size: 1em;
+  padding: 0 1px;
+  white-space: pre-wrap;
+}
 /* KaTeX 还没加载完时的占位：别让 <code> 的等宽样式把译文撑成代码块 */
 .rd-dst code.math-pending {
   font-family: inherit;

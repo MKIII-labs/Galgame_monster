@@ -26,7 +26,7 @@ mkdirSync(box, { recursive: true });
 /** 生成最小合法 PDF：两行同字号文本会合成一个段落。 */
 function makePdf(lines: string[]): Uint8Array {
   const content = lines.map((ln, i) =>
-    `BT /F1 18 Tf 72 ${720 - i * 28} Td (${ln}) Tj ET`).join("\n");
+    `BT /F1 18 Tf 72 ${720 - i * 20} Td (${ln}) Tj ET`).join("\n");
   const objs = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -189,6 +189,7 @@ async function main(): Promise<void> {
 
   const opened = await post(base, "/api/reader/open", { path: "doc.pdf", lang: "zh" });
   const blocks = (opened["blocks"] as Dict[]) ?? [];
+  const bid = String(blocks[0]?.["id"] ?? "");
   check("打开文档", opened["ok"] === true && blocks.length === 1
     && String(blocks[0]?.["text"]).includes("Transformer model"), JSON.stringify(opened).slice(0, 200));
   check("配置了密钥时 formula_ai=true", opened["formula_ai"] === true, String(opened["formula_ai"]));
@@ -206,7 +207,7 @@ async function main(): Promise<void> {
   check("事件流包含术语表 / 排队 / 段落 / 完成",
     types.includes("glossary") && types.includes("queued")
     && Boolean(blockEv) && Boolean(doneEv), JSON.stringify(types));
-  check("段落事件带译文", blockEv?.["id"] === "p1b1"
+  check("段落事件带译文", blockEv?.["id"] === bid
     && String(blockEv?.["text"]) === ZH_TEXT, JSON.stringify(blockEv));
   check("完成统计", doneEv?.["ok"] === 1 && doneEv?.["failed"] === 0
     && doneEv?.["skipped"] === 0, JSON.stringify(doneEv));
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
 
   const reopened = await post(base, "/api/reader/open", { path: "doc.pdf", lang: "zh" });
   const trs = (reopened["translations"] as Dict) ?? {};
-  check("重开文档带出译文", trs["p1b1"] === ZH_TEXT, JSON.stringify(trs));
+  check("重开文档带出译文", trs[bid] === ZH_TEXT, JSON.stringify(trs));
 
   const cached = await post(base, "/api/reader/translate", { path: "doc.pdf", lang: "zh" });
   check("已译段落不再排队", cached["ok"] === true && cached["total"] === 0, JSON.stringify(cached));
@@ -375,7 +376,7 @@ async function main(): Promise<void> {
   const trFile = docDirs.map((d) => join(readerDir, d, "t_zh_stub-model_rd5.json"))
     .find((p) => existsSync(p));
   const trData = trFile ? JSON.parse(readFileSync(trFile, "utf8")) as Dict : {};
-  check("翻译缓存内容", trData["p1b1"] === ZH_TEXT, JSON.stringify(trData));
+  check("翻译缓存内容", trData[bid] === ZH_TEXT, JSON.stringify(trData));
 
   if (failures.length) {
     console.log("FAIL reader-translate-api");

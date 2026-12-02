@@ -25,9 +25,45 @@ import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_SOURCES = 200; // 超过后不再登记新来源（编号必须保持稳定，不能回退覆盖）
+export const MAX_SOURCES = 200; // 来源「详情」保留条数（编号索引不设上限，旧 [n] 始终可解析）
 export const MAX_GAPS = 80;
 export const MAX_CLAIMS = 80;
+
+/** 去重时忽略的跟踪参数：同一页带不同 utm / 广告参数只登记一次。 */
+const TRACKING_PARAMS = new Set([
+  "fbclid", "gclid", "dclid", "msclkid", "yclid", "spm", "scm", "mc_cid", "mc_eid",
+  "igshid", "ref", "ref_src", "zlfid", "_ga", "_gl", "ved", "ei", "usg",
+]);
+
+/**
+ * 来源去重用的规范化 URL：小写 host、去 fragment、去跟踪参数、参数排序、去尾部斜杠。
+ * 解析失败时原样返回（宁可不去重，也不要丢掉来源）。
+ */
+export function canonicalUrl(raw: unknown): string {
+  const s = str(raw).trim();
+  if (!s) return "";
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return s;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return s;
+  u.protocol = u.protocol.toLowerCase();
+  u.hostname = u.hostname.toLowerCase();
+  u.hash = "";
+  const pairs: Array<[string, string]> = [];
+  for (const [k, v] of u.searchParams) {
+    const low = k.toLowerCase();
+    if (low.startsWith("utm_") || low.startsWith("_omin") || TRACKING_PARAMS.has(low)) continue;
+    pairs.push([k, v]);
+  }
+  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const qs = new URLSearchParams(pairs).toString();
+  u.search = qs ? "?" + qs : "";
+  if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
+  return u.toString();
+}
 
 // 任务是不是「复刻 / 还原 / 从零实现」类：这类任务的知识缺口在外部，必须先研究。
 const RESEARCH_RE = /还原|复刻|复现|重制|重建|从零(?:实现|写|做|搭)|仿照|仿制|照搬|一模一样|复刻版|clone|replicate|reimplement/i;
@@ -129,7 +165,15 @@ function safeSid(sid: unknown): string {
 /** 单个会话的研究台账。所有写操作都会立刻落盘（文件很小）。 */
 export class Ledger {
   readonly sid: string;
-  sources: Source[] = []; // [{n, url, title, site, snippet, ...}]
+  /**
+   * 来源详情（最近 MAX_SOURCES 条）：给上下文摘要 / 引用审计用。
+   * 旧的详情会被淘汰，但编号索引永久保留，旧的 [n] 依然能解析。
+   */
+  sources: Source[] = [];
+  /** 全部来源的编号索引：canonical URL → n。 */
+  index: Record<string, number> = {};
+  /** 下一个可用编号：详情淘汰后编号不回退、不复用。 */
+  nextN = 1;
   gaps: Gap[] = []; // [{id, q, open}]
   claims: Claim[] = []; // [{id, text, sources:[n]}]
   searches = 0; // web_search 调用次数
@@ -157,6 +201,27 @@ export class Ledger {
     this.gaps = copy(d["gaps"]) as unknown as Gap[];
     this.claims = copy(d["claims"]) as unknown as Claim[];
     this.searches = Math.max(0, toInt(d["searches"]));
+
+    this.index = {};
+    const rawIndex = isDict(d["index"]) ? d["index"] : {};
+    for (const [key, value] of Object.entries(rawIndex)) {
+      const n = toInt(value);
+      if (n > 0) this.index[key] = n;
+    }
+    // 旧文件没有 index：从已有的 sources 重建（保持原有编号，含旧的重复链接；
+    // canonical 去重只作用于此后新登记的来源，避免旧引用编号被合并掉）
+    for (const s of this.sources) {
+      const key = str(s.url).trim();
+      if (!key) continue;
+      const n = toInt(s.n);
+      if (n > 0 && this.index[key] === undefined) this.index[key] = n;
+    }
+    // 详情超过上限（旧文件 / 手工改过）只留最近的一批
+    if (this.sources.length > MAX_SOURCES) this.sources = this.sources.slice(-MAX_SOURCES);
+
+    this.nextN = Math.max(1, toInt(d["nextN"]));
+    for (const s of this.sources) this.nextN = Math.max(this.nextN, toInt(s.n) + 1);
+    for (const n of Object.values(this.index)) this.nextN = Math.max(this.nextN, n + 1);
   }
 
   private save(): void {
@@ -165,6 +230,8 @@ export class Ledger {
       mkdirSync(dirname(p), { recursive: true });
       writeJson(p, {
         sources: this.sources,
+        index: this.index,
+        nextN: this.nextN,
         gaps: this.gaps,
         claims: this.claims,
         searches: this.searches,
@@ -180,20 +247,22 @@ export class Ledger {
    * 登记一批检索结果，返回 [(编号, 结果)]；同一 URL 只登记一次。
    *
    * 返回的是**全部**命中（含之前登记过的），这样同一批结果里的编号始终全局一致；
-   * 重复 URL 复用旧编号，不会再从 1 开始。
+   * 重复 URL 复用旧编号，不会再从 1 开始。台账满额（详情达上限）后仍会给新
+   * 来源分配编号并返回条目，只是旧详情按插入顺序淘汰——不再静默丢结果。
    */
   addSources(hits: unknown, query = ""): Array<[number, unknown]> {
     const out: Array<[number, unknown]> = [];
-    const byUrl = new Map<string, number>();
-    for (const s of this.sources) byUrl.set(str(s.url).trim(), toInt(s.n));
     for (const raw of asList(hits)) {
       const it = isDict(raw) ? raw : {};
-      const u = str(it["url"]).trim();
-      if (!u) continue;
-      let n = byUrl.get(u);
+      const rawUrl = str(it["url"]).trim();
+      if (!rawUrl) continue;
+      const key = canonicalUrl(rawUrl);
+      if (!key) continue;
+      let n = this.index[key];
       if (n === undefined) {
-        if (this.sources.length >= MAX_SOURCES) continue;
-        n = this.sources.length + 1;
+        n = this.nextN;
+        this.nextN += 1;
+        this.index[key] = n;
         const ev: Evidence[] = [];
         for (const x of asList(it["evidence"]).slice(0, 4)) {
           if (!isDict(x)) continue;
@@ -207,7 +276,7 @@ export class Ledger {
         }
         this.sources.push({
           n,
-          url: u,
+          url: rawUrl,
           title: str(it["title"]),
           site: str(it["site"]),
           snippet: str(it["snippet"]).slice(0, 300),
@@ -215,7 +284,9 @@ export class Ledger {
           evidence: ev,
           query: str(query).slice(0, 120),
         });
-        byUrl.set(u, n);
+        if (this.sources.length > MAX_SOURCES) {
+          this.sources = this.sources.slice(-MAX_SOURCES);
+        }
       }
       out.push([n, raw]);
     }
@@ -279,6 +350,8 @@ export class Ledger {
 
   clear(): void {
     this.sources = [];
+    this.index = {};
+    this.nextN = 1;
     this.gaps = [];
     this.claims = [];
     this.searches = 0;
@@ -294,7 +367,8 @@ export class Ledger {
   stats(): Stats {
     return {
       searches: this.searches,
-      sources: this.sources.length,
+      // 来源总数按编号索引算：详情被淘汰的旧来源仍然算「已登记」
+      sources: Object.keys(this.index).length,
       gaps: this.openGaps().length,
       claims: this.claims.length,
     };
@@ -302,8 +376,8 @@ export class Ledger {
 
   /** 正文里引用了不存在的来源编号 → 返回这些编号（升序）。 */
   badCitations(text: unknown): number[] {
-    if (!this.sources.length) return [];
-    const have = new Set(this.sources.map((s) => toInt(s.n)));
+    if (!Object.keys(this.index).length) return [];
+    const have = new Set(Object.values(this.index));
     const bad = new Set<number>();
     for (const m of str(text).matchAll(CITE_RE)) {
       const n = toInt(m[1]);
@@ -394,7 +468,7 @@ export class Ledger {
 
   /** 给系统提示的短摘要；没有内容时返回空串（不污染上下文）。 */
   contextBlock(maxSources = 6, maxGaps = 6): string {
-    if (!this.sources.length && !this.gaps.length) return "";
+    if (!Object.keys(this.index).length && !this.gaps.length) return "";
     const st = this.stats();
     const lines = [
       "## 研究台账（跨轮保留，不随工具结果被裁掉）",

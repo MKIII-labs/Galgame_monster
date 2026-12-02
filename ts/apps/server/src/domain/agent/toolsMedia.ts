@@ -18,6 +18,7 @@ import { cleanSandbox } from "../agent.ts";
 import * as archifyLib from "../archify.ts";
 import * as assets from "../assets.ts";
 import * as audio from "../audio.ts";
+import { loadConfig } from "../config.ts";
 import * as imagecmp from "../imagecmp.ts";
 import * as mesh from "../mesh.ts";
 import * as visualQa from "../visualQa.ts";
@@ -577,9 +578,18 @@ export async function tSeeImage(
   const a = isDict(args) ? args : {};
   const q = strOf(a["question"]);
   const first = imgs[0]!;
-  let out = await recognizeWith("chat", first.mime, first.b64, q);
+  const nativeVision = (() => {
+    try {
+      return loadConfig()["agent_native_vision"] !== false;
+    } catch {
+      return true;
+    }
+  })();
+  let out = nativeVision
+    ? await recognizeWith("chat", first.mime, first.b64, q)
+    : await recognizeWith("vision", first.mime, first.b64, q);
   let fallback = false;
-  if (out.startsWith("❌") || out.startsWith("⚠️")) {
+  if (nativeVision && (out.startsWith("❌") || out.startsWith("⚠️"))) {
     out = await recognizeWith("vision", first.mime, first.b64, q);
     fallback = true;
   }

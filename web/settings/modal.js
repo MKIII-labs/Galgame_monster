@@ -373,7 +373,8 @@ function fillStaticSettings(cfg, profile) {
   buildLearningPresetSelect(c);
 
   // 以当前实际界面为准（左下角按钮可能刚切过主题，尚未保存）
-  const theme = normalizeTheme(document.documentElement.getAttribute('data-theme') || c.theme);
+  const theme = normalizeTheme(document.documentElement.getAttribute('data-theme-choice')
+    || document.documentElement.getAttribute('data-theme') || c.theme);
   const radio = settingsQuery('input[name="theme"][value="' + theme + '"]');
   if (radio) radio.checked = true;
   syncThemeCards(theme);
@@ -384,6 +385,18 @@ function fillStaticSettings(cfg, profile) {
   if ($('#ui-process-follow')) $('#ui-process-follow').checked = c.ui_process_follow !== false;
   if ($('#avatar-motion')) $('#avatar-motion').value = c.avatar_motion === 'lively' || c.avatar_motion === 'off'
     ? c.avatar_motion : 'calm';
+  if ($('#ui-font-scale')) $('#ui-font-scale').value = String(c.ui_font_scale || 1);
+  if ($('#ui-line-scale')) $('#ui-line-scale').value = String(c.ui_line_scale || 1);
+  if ($('#ui-density')) $('#ui-density').value = c.ui_density === 'compact' ? 'compact' : 'comfortable';
+  if ($('#eye-care')) $('#eye-care').value = c.eye_care === 'soft' || c.eye_care === 'strong'
+    ? c.eye_care : 'off';
+  if ($('#ui-contrast')) $('#ui-contrast').value = c.ui_contrast === 'high' ? 'high' : 'normal';
+  if ($('#reader-follow-global-font')) {
+    $('#reader-follow-global-font').checked = !!c.reader_follow_global_font;
+  }
+  if ($('#eye-care-night')) $('#eye-care-night').checked = !!c.eye_care_night_enabled;
+  if ($('#reader-auto-eye-care')) $('#reader-auto-eye-care').checked = !!c.reader_auto_eye_care;
+  if ($('#eye-break-reminder')) $('#eye-break-reminder').checked = !!c.eye_break_reminder;
 
   const sp = $('#speech-polish');
   if (sp) sp.checked = !!c.speech_polish;

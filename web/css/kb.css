@@ -140,8 +140,8 @@ html.electron #kb-modal.modal {
 .kb-kind.k-preference { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
 .kb-kind.k-person { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .kb-kind.k-event { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
-.kb-kind.k-task { color: var(--accent-2, #c2410c); border-color: currentColor; background: color-mix(in srgb, currentColor 10%, transparent); }
-.kb-kind.k-concept { color: #8b5cf6; border-color: color-mix(in srgb, #8b5cf6 40%, transparent); background: color-mix(in srgb, #8b5cf6 12%, transparent); }
+.kb-kind.k-task { color: var(--warn); border-color: currentColor; background: color-mix(in srgb, currentColor 10%, transparent); }
+.kb-kind.k-concept { color: var(--cat-2); border-color: color-mix(in srgb, var(--cat-2) 40%, transparent); background: color-mix(in srgb, var(--cat-2) 12%, transparent); }
 .kb-kind.k-fact { color: var(--text-dim); }
 
 /* 中栏 */
@@ -209,14 +209,141 @@ html.electron #kb-modal.modal {
 .kb-tl-meta { margin-top: 4px; font-size: var(--fs-2xs); color: var(--text-mute); }
 .kb-tl-item time { flex: none; font-size: var(--fs-2xs); color: var(--text-mute); }
 
-/* ---------------- 窄屏 ---------------- */
-@media (max-width: 1200px) {
-  #kb-modal .kb-left { width: 220px; }
-  #kb-modal .kb-side { width: 300px; }
-  #kb-modal .kb-search-wrap { max-width: 260px; }
+/* ---------------- 右栏分区导航（吸顶） ---------------- */
+#kb-modal .kb-side { padding: 0 10px 40px; }
+.kb-snav {
+  position: sticky; top: 0; z-index: 6;
+  display: flex; flex-wrap: wrap; gap: 4px;
+  margin: 0 -10px 8px; padding: 8px 10px;
+  background: var(--bg-side);
+  border-bottom: 1px solid var(--border);
 }
+.kb-snav button {
+  flex: none; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer;
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
+              background var(--t-fast) var(--ease);
+}
+.kb-snav button:hover { color: var(--text); border-color: var(--border-strong); }
+.kb-snav button.active {
+  color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft);
+}
+/* 批量条移到侧栏顶部：多选后不用下滚就能看到，且不再是「节点详情之后」的孤儿块 */
+#kb-modal .kb-side .kb-bulk { margin: 0 0 8px; padding: 10px 12px; }
+
+/* ---------------- 保存状态（顶栏常驻） ---------------- */
+.kb-save-status {
+  flex: none; padding: 0 4px; white-space: nowrap;
+  font-size: var(--fs-2xs); color: var(--text-mute);
+}
+.kb-save-status.is-dirty { color: var(--warn); }
+.kb-save-status.is-saving { color: var(--text-dim); }
+.kb-save-status.is-error {
+  color: var(--danger); cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 2px;
+}
+
+/* ---------------- 加载骨架 / 错误重试 ---------------- */
+.kb-skel { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.kb-skel-row {
+  height: 40px; border-radius: var(--radius-sm);
+  background: linear-gradient(90deg,
+    var(--bg-hover) 25%, var(--bg-active) 37%, var(--bg-hover) 63%);
+  background-size: 400% 100%;
+  animation: kb-shimmer 1.2s var(--ease-in-out) infinite;
+}
+@keyframes kb-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+.kb-retry {
+  margin-top: 4px; padding: 6px 18px; cursor: pointer;
+  border: 1px solid var(--accent); border-radius: var(--radius-md);
+  background: var(--accent-soft); color: var(--accent); font-size: var(--fs-sm);
+}
+.kb-retry:hover { background: var(--accent); color: var(--bg); }
+.kb-fallback-acts { margin: 6px 0 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .kb-skel-row { animation: none; }
+}
+
+/* ---------------- 选中态统一 ----------------
+   左栏节点行 / 列表视图卡片 / 时间线卡片共用一套：浅 accent 底 +
+   accent 描边 + 左侧 2px 竖条；图谱内选中仍由 vis 的描边加粗表达。 */
+#kb-modal .kb-node-row.active,
+#kb-graph .kb-flist li.sel,
+#kb-graph .kb-tl-item.sel {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+#kb-graph .kb-tl-item { transition: background var(--t-fast) var(--ease),
+  border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+/* 键盘可达：节点行 / 列表卡片 / 时间线卡片统一焦点环 */
+#kb-modal .kb-node-row:focus-visible,
+#kb-modal .kb-lib-row:focus-visible,
+#kb-graph .kb-flist li:focus-visible,
+#kb-graph .kb-tl-item:focus-visible,
+.kb-recall-item:focus-visible,
+.kb-link-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 概念标签用一个 token，避免在样式里散落十六进制 */
+:root { --kb-concept: var(--cat-2); }
+.kb-kind.k-concept {
+  color: var(--kb-concept);
+  border-color: color-mix(in srgb, var(--kb-concept) 40%, transparent);
+  background: color-mix(in srgb, var(--kb-concept) 12%, transparent);
+}
+
+/* ---------------- 面板按钮 / 窄屏抽屉 ----------------
+   用 id 提权：ui.css 的 :is(.primary, .ghost, …) 会把它拉回 inline-flex。 */
+#kb-modal .kb-panel-btn { display: none; flex: none; width: 28px; height: 28px; padding: 0;
+  align-items: center; justify-content: center; }
+.kb-drawer-mask {
+  position: absolute; inset: 0; z-index: 35;
+  background: var(--overlay);
+}
+
 @media (max-width: 1200px) {
   #kb-modal .kb-left { display: none; }
   #kb-modal .kb-scope,
   #kb-modal .kb-nav { display: none; }
+  #kb-modal .kb-panel-btn { display: inline-flex; }
+  #kb-modal .kb-search-wrap { max-width: 260px; }
+  /* 左栏改为覆盖式抽屉：窄屏不再「没有节点列表」 */
+  #kb-modal .kb-left.open {
+    display: flex; position: absolute; left: 12px; top: 12px; bottom: 12px; z-index: 40;
+    width: 280px; padding: 10px; background: var(--bg-side);
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  #kb-drawer-mask:not(.hidden) { display: block; }
 }
+
+@media (max-width: 900px) {
+  #kb-modal .kb-side { display: none; }
+  #kb-modal .kb-side.open {
+    display: block; position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 40;
+    width: min(360px, calc(100% - 24px)); padding: 0 10px 24px;
+    background: var(--bg-side);
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  #kb-modal .kb-resizer { display: none; }
+  #kb-modal .kb-search-wrap { max-width: none; flex: 1 1 140px; min-width: 110px; }
+  /* 800 宽时顶栏放不下：品牌、按钮文字收成图标，保证关闭与视图切换仍可见 */
+  #kb-modal .kb-top { gap: 6px; padding: 0 8px; }
+  #kb-modal .kb-brand { display: none; }
+  #kb-modal .kb-select { width: 116px; }
+  #kb-modal .kb-viewbtn { font-size: 0; padding: 0 7px; gap: 0; }
+  #kb-modal .kb-viewbtn .ic { width: 15px; height: 15px; }
+  #kb-modal #kb-add-node,
+  #kb-modal #kb-add-edge { font-size: 0; padding: 0 8px; gap: 0; }
+  #kb-modal #kb-add-node .ic,
+  #kb-modal #kb-add-edge .ic { margin-right: 0; }
+}
+

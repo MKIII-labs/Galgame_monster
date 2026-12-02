@@ -7,6 +7,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   cpSync,
+  createReadStream,
+  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -18,10 +20,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { Database } from "bun:sqlite";
-import { zipSync, unzipSync } from "fflate";
+import { Zip, ZipDeflate, zipSync, unzipSync } from "fflate";
 import { DATA_DIR, dropCache } from "@gm/shared";
 import { databaseFile, replaceDatabase } from "./db.ts";
 import { loadSessions, resetCache, saveSessions } from "./sessions.ts";
@@ -274,6 +277,160 @@ export function buildBackup(dataDir?: string, dbFile?: string): {
 
 export function exportBackup(dataDir?: string, dbFile?: string): { bytes: Uint8Array; name: string } {
   return { bytes: buildBackup(dataDir, dbFile).bytes, name: backupName() };
+}
+
+/** 备份条目的来源：磁盘文件走流式读取，SQLite 快照 / 目录条目直接在内存里。 */
+interface EntrySource {
+  name: string;
+  path?: string;
+  data?: Uint8Array;
+}
+
+/** 收集要打包的条目（不读文件内容，交给流式压缩逐个读）。 */
+function collectSources(root: string, dbf: string): EntrySource[] {
+  const out: EntrySource[] = [];
+  for (const name of FILE_NAMES) {
+    const p = join(root, name);
+    if (isFile(p)) out.push({ name: "payload/" + name, path: p });
+  }
+  for (const name of DIR_NAMES) {
+    const srcDir = join(root, name);
+    if (!isDir(srcDir)) continue;
+    out.push({ name: `payload/${name}/`, data: new Uint8Array(0) });
+    const walk = (cur: string): void => {
+      let names: string[] = [];
+      try {
+        names = readdirSync(cur);
+      } catch {
+        return;
+      }
+      const dirs: string[] = [];
+      const files: string[] = [];
+      for (const n of names) {
+        const full = join(cur, n);
+        if (isDir(full)) {
+          if (n !== "__pycache__") dirs.push(n);
+        } else if (isFile(full)) {
+          if (!n.endsWith(".tmp")) files.push(n);
+        }
+      }
+      for (const n of files.sort()) {
+        const full = join(cur, n);
+        const rel = full.slice(root.length + 1).split(sep).join("/");
+        out.push({ name: "payload/" + rel, path: full });
+      }
+      for (const n of dirs.sort()) walk(join(cur, n));
+    };
+    walk(srcDir);
+  }
+  const dbData = sqliteSnapshot(dbf);
+  if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });
+  return out;
+}
+
+/**
+ * 流式导出备份到指定文件：逐文件读取 → 压缩 → 写出，内存只保留当前块。
+ *
+ * 与 buildBackup 的产物结构一致（manifest.json 放在 ZIP 末尾，读取方按名字取，
+ * 不依赖顺序），但不再把全部文件与压缩结果同时堆在内存里。
+ */
+export async function buildBackupToFile(
+  outPath: string, dataDir?: string, dbFile?: string,
+): Promise<{ name: string; files: Array<{ path: string; size: number; sha256: string }> }> {
+  const root = resolve(dataDir || DATA_DIR);
+  const dbf = resolve(dbFile || databaseFile());
+  try {
+    if (root === resolve(DATA_DIR)) saveSessions(loadSessions());
+  } catch (err) {
+    console.log(`[备份] 全量落盘失败：${(err as Error).message}`);
+  }
+  const sources = collectSources(root, dbf);
+  const out = createWriteStream(outPath);
+  let writeErr: Error | null = null;
+  out.on("error", (e) => { writeErr = e; });
+  let needDrain = false;
+  const zip = new Zip((err, chunk) => {
+    if (err) {
+      writeErr = err as Error;
+      return;
+    }
+    if (!chunk || !chunk.length) return;
+    if (!out.write(Buffer.from(chunk))) needDrain = true;
+  });
+  const drain = async (): Promise<void> => {
+    if (writeErr) throw writeErr;
+    if (!needDrain) return;
+    needDrain = false;
+    const ok = await Promise.race([
+      once(out, "drain").then(() => true),
+      once(out, "error").then(([e]) => {
+        writeErr = e as Error;
+        return false;
+      }),
+    ]);
+    if (!ok) throw writeErr ?? new Error("备份写入失败");
+    if (writeErr) throw writeErr;
+  };
+  const files: Array<{ path: string; size: number; sha256: string }> = [];
+  try {
+    for (const src of sources) {
+      const entry = new ZipDeflate(src.name, { level: 6 });
+      zip.add(entry);
+      if (src.data !== undefined) {
+        files.push({
+          path: src.name, size: src.data.length,
+          sha256: createHash("sha256").update(src.data).digest("hex"),
+        });
+        entry.push(src.data, true);
+        await drain();
+        continue;
+      }
+      const hash = createHash("sha256");
+      let size = 0;
+      const stream = createReadStream(String(src.path));
+      for await (const chunk of stream) {
+        const buf = chunk as Buffer;
+        hash.update(buf);
+        size += buf.length;
+        entry.push(buf, false);
+        await drain();
+      }
+      entry.push(new Uint8Array(0), true);
+      await drain();
+      files.push({ path: src.name, size, sha256: hash.digest("hex") });
+    }
+    const manifest = {
+      app: APP_NAME,
+      format: FORMAT_VERSION,
+      created_at: stamp(),
+      counts: backupCounts(root),
+      files,
+    };
+    const mEntry = new ZipDeflate("manifest.json", { level: 6 });
+    zip.add(mEntry);
+    mEntry.push(new TextEncoder().encode(JSON.stringify(manifest, null, 2)), true);
+    await drain();
+    zip.end();
+    await drain();
+    out.end();
+    const finished = await Promise.race([
+      once(out, "finish").then(() => true),
+      once(out, "error").then(([e]) => {
+        writeErr = e as Error;
+        return false;
+      }),
+    ]);
+    if (!finished) throw writeErr ?? new Error("备份写入失败");
+    if (writeErr) throw writeErr;
+    return { name: backupName(), files };
+  } catch (err) {
+    try {
+      out.destroy();
+    } catch {
+      /* ignore */
+    }
+    throw err;
+  }
 }
 
 /** 只读预检；校验失败抛 Error（消息可直接展示）。 */

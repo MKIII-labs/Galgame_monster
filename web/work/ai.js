@@ -579,14 +579,34 @@ function workAiBind() {
     const show = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !show);
     toggle.classList.toggle('on', show);
+    WORK_AI.keepOpen = show;          // 用户主动打开后，窄窗不再自动收起
     if (show) workAiRender();
   };
+  // 窄窗进入工作台时自动收起 AI 面板，把宽度让给日程与任务
+  const mq = window.matchMedia && window.matchMedia('(max-width: 1200px)');
+  if (mq && mq.addEventListener) {
+    mq.addEventListener('change', (e) => {
+      if (!e.matches || WORK_AI.keepOpen) return;
+      const panel = workAiEl('work-ai-panel');
+      const t = workAiEl('work-ai-toggle');
+      if (panel) panel.classList.add('hidden');
+      if (t) t.classList.remove('on');
+    });
+  }
   const panel = workAiEl('work-ai-panel');
   if (panel && toggle && !panel.classList.contains('hidden')) toggle.classList.add('on');
 }
 
 function workAiEnter() {
   workAiBind();
+  // 窄窗且用户没主动打开过：默认收起，避免三列挤爆
+  if (window.matchMedia && window.matchMedia('(max-width: 1200px)').matches
+      && !WORK_AI.keepOpen) {
+    const panel = workAiEl('work-ai-panel');
+    const t = workAiEl('work-ai-toggle');
+    if (panel) panel.classList.add('hidden');
+    if (t) t.classList.remove('on');
+  }
   workAiRender();
   workAiRenderOverview();
   workAiRenderFocus();

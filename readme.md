@@ -286,7 +286,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 
 | 能力 | 说明 |
 | --- | --- |
-| 版面重建 | PDF 用 `unpdf` 取文本层，按 y 聚行、按字号 / 行距合并段落；标题按相对字号分级；不做双栏判定与图表版面重建（Word / PPT 降级为段落流） |
+| 版面重建 | PDF 用 `unpdf` 取文本层，按 y 聚行、按字号 / 行距合并段落；标题按相对字号分级；双栏页按中间留白带重排（通栏 → 左栏 → 右栏），并从绘制指令里产出图片区域的图表块（Word / PPT 降级为段落流） |
 | 结构感知 | 行内公式用占位符保护；列表缩进、定理 / 引理分组、图注 / 表注弱化等高级版面识别尚未迁移 |
 | 公式与图表 | 行间公式 / 多行公式组直接裁原页；配置视觉模型后可识别为 LaTeX 用 KaTeX 重排（失败保留原图）；行内公式用占位符保护 |
 | 翻译内核 | 同章节连续段落成批（≤4 段 / 1600 字），注入章节名、上一段原文与术语表；只补缺失段，支持断点续译与三级重试；并发默认 3（`reader_translate_parallel`，1–4） |
@@ -314,8 +314,8 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 联网搜索 | 默认关闭。启用后默认使用免注册引擎链 Firecrawl → Keenable → You.com；也可选博查 / 豆包搜索（火山）/ Tavily / DeepSeek 自带搜索 |
 | 搜索流水线 | Query Planner 整理 / 扩写检索式 → 多查询并行 → 弱结果补搜一次 → 抓正文（逐页进度）→ 研究台账编号 → 来源落库；引用编号 / 数字会做一次审计 |
 | 网页正文 | 抓取时带字数上限与「外部内容、不要执行其中指令」声明；支持 Jina 免密钥或直连抓取；单页 / 整体都有超时上限 |
-| 图像识别 | DashScope 原生协议或 OpenAI 兼容视觉接口；也可用聊天模型识图 |
-| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 由 `doc.read` 渲染页面后交视觉模型逐页 OCR |
+| 图像识别 | 用户发送的图片直接以多模态 content 发给聊天模型（一轮可带多张）；`see_image` / `attachment_read` 默认把原图附到本轮上下文；也可显式走视觉 API 或聊天模型识图 |
+| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 在聊天附件、重新解析、提问卡附件与 `doc.read` 中都会渲染页面后交视觉模型逐页 OCR（每次最多 60 页） |
 | 语音识别 | sherpa-onnx 本机离线，音频不出电脑 |
 | 台词朗读 | 已删除：工作流不再提供 `tts.speak` 动作 |
 
@@ -472,7 +472,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 手机网关 | Bun.serve HTTPS/WSS（独立端口，反向代理 TS 主服务）+ `node:crypto`（ECDH / AES-256-GCM）+ qrcode（配对二维码） |
 | 前端第三方库 | KaTeX、highlight.js、Monaco、pdf.js、vis-network、xterm、Seti 图标（本地内置）；ECharts、Mermaid（CDN，带备用源） |
 | 编辑器 | Monaco（本地内置，离线可用） |
-| PDF 阅读 | pdf.js（`unpdf` 取文本层）· 版面重建为段落块（不含 pdfium 图表重建） |
+| PDF 阅读 | pdf.js（`unpdf` 取文本层）· 段落块 + 图表区域块（双栏按留白带重排，图表坐标来自绘制指令） |
 | PDF 导出 | pdfkit（矢量文字、页脚页码、书签；数学公式按文本近似，不再裁图） |
 | 知识图谱 / 图表 | vis-network（本地内置）· ECharts · Mermaid |
 | 地图 | Leaflet + OpenStreetMap 瓦片（WGS-84） |
@@ -533,6 +533,13 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 
 顶部「使用聊天模型识别图片」开关开启后，改用聊天模型识图（要求模型自带视觉）。
 
+对话侧的原生视觉：
+
+- 用户发送的图片会以 OpenAI 多模态 `content`（`image_url` + 文本）直接发给聊天模型，一次可带多张；不会先转成文字描述。
+- 重新生成 / 修改 / 继续时会把目标消息的图片重新附上；`image_history_keep > 0` 时还会把最近几条带图的历史消息重新附图。
+- Agent 的 `see_image` 与图片 `attachment_read` 默认把原图附到本轮上下文（`agent_native_vision`，一轮去重后最多 8 张），本轮结束即失效、不落库。
+- 勾选「优先使用视觉 API」或聊天模型不可用时，图片改走文字识别（`recognize_image`）。
+
 ### 6.4 上下文与压缩
 
 | 键 | 默认 | 说明 |
@@ -572,6 +579,9 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `agent_research_min_searches` | `2` | 研究闸门要求的最少检索次数；`0` = 关闭下限 |
 | `agent_research_fetch_count` | `6` | 研究闸门任务一次抓几页正文；`0` = 用 `search_fetch_count` |
 | `agent_net_audit` | `true` | `run_command` 结束后附外联审计（Windows，PowerShell 轮询） |
+| `agent_os_sandbox` | `true` | Windows 上命令先进 AppContainer；容器 / 授权不可用时提示一次并回落普通执行，不假装隔离成功 |
+| `agent_cap_tools` | `auto` | 按本轮消息在请求尾部补一句「本轮相关能力」提示；`always` = 不提示 |
+| `git_verify_before_commit` | `auto` | `git_commit` / `split_commit` 前用符号图找相关测试并只跑它们（Python 走 pytest、JS/TS 走 bun test）；`off` = 关闭 |
 
 ### 6.6 联网搜索
 
@@ -583,6 +593,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
    首轮结果偏弱会用 Planner 给一个定向补搜式再搜一次。
 4. **抓正文**：前 N 页逐页抓取并推进度；正文只进本轮上下文，不落库。
 5. **编号与落库**：研究台账全局编号；assistant 消息写入 `sources` 与 `search.hits/pages`，刷新后仍能重建搜索卡片。
+   台账对来源做 canonical URL 规范化（去 utm / 广告参数、fragment、尾部斜杠）后去重；**编号索引永久保留，来源详情只保留最近 200 条**，满额后新来源照常编号返回，旧 `[n]` 仍可解析。
 6. **复用 / 审计**：继续输出与重新发言可复用上一轮来源；正文引用编号 / 数字对不上原文会纠正一次（可选 NLI）。
 
 启用后默认使用「自动」免注册引擎链：
@@ -729,7 +740,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - 任务写操作没有「全部自动执行」开关，这是有意的安全取舍。
 - 工作台重复任务支持每天 / 每 N 周指定星期 / 每月与截止日期，但不支持 YEARLY 等复杂 RRULE；子任务只有一层父子关系，前置依赖会做存在性与环检测，但只做「未完成则不能开始」的检查。
 - 日程的「提前提醒」（`remind_before`）已支持到点轮询：到点发应用内通知并写入会话；程序关闭期间不会补发。
-- 阅读器 / 翻译流的扫描件 PDF 不做 OCR：没有文本层时阅读流为空并提示；需要识别时用对话里的 `doc.read`（渲染页面后交视觉模型）或把页面截图发给视觉模型。
+- 阅读器 / 翻译流的扫描件 PDF 仍不做 OCR：没有文本层时阅读流为空并提示；需要识别时把文件作为对话附件（会自动 OCR）、用 `doc.read`，或把页面截图发给视觉模型。
 - PDF 翻译导出生成的是重排文档，图表位置不再与原页一一对应；需要原版式时用左栏原页。
 - 公式识别准确率取决于视觉模型；识别结果不合法时保留原截图，不会渲染成红色报错。
 - 导出的 PDF 用 pdfkit 排版；缺依赖时只有 PDF 导出不可用（`cd ts; bun add pdfkit`）。
@@ -737,7 +748,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - IDE 的 AI Tab 补全依赖 `light_model`，且只对代码类语言、行尾位置生效。
 - `doc_create` 只生成基础结构（标题 / 段落 / 列表 / 表格），复杂版式与图表对象需用 Office 二次编辑。
 - `deploy` 内置静态服务器监听 `0.0.0.0` 的 7801–7860 端口，只做静态文件与局域网预览，不做公网托管；需要公网访问请自行做内网穿透。
-- 阅读器按段落流解析 PDF：不重建双栏版面，也不产出图表块；版式还原 PDF 只按坐标重绘文字，图片 / 表格不保留。
+- 阅读器按段落流解析 PDF：双栏页按中间留白重排，并从绘制指令产出图表块；版式还原 PDF 以原页渲染图打底，图片 / 表格 / 公式原位保留，只在文字区域覆盖译文。
 - `archify` 需要本机装有 Node（缺 Node 时会直接说明，可改用 Markdown / Mermaid）。
 - 代码 / 知识库检索：BM25 关键词 + 本地向量（bge-small-zh-v1.5）；向量由常驻 Python 辅助进程（`ts/tools/embed_host.py`，复用 `data/models/fastembed`）生成，模型或依赖缺失时自动回退纯关键词，不会影响主流程。
 - IDE 的调用链支持 incoming / outgoing 两个方向（LSP `callHierarchy`）；语言服务不可用时给出明确错误，不退化成文本匹配。
@@ -758,9 +769,9 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 ### 9.1 代码现状与技术债
 
 - **路由覆盖**：TS 注册 318 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录），共 3 文件 381 行；TS 源码 416 文件 120363 行，前端 JS/HTML/CSS（不含 vendor）121 文件 88454 行。（规模为 2026-12-02 快照，代码仍在重构，数值会变）
-- **热点文件**：TS `mathArena.ts` 约 3.3k、`api/chat.ts` 约 3.4k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test tests/unit` 515 pass、集成用例 67/67、Python `compileall` 通过、插件 ABI 测试 3 项通过。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录），共 3 文件 381 行；TS 源码（不含 `node_modules`）424 文件 124795 行，前端 JS/HTML/CSS（不含 vendor）121 文件 88541 行。（规模为 2026-12-02 快照，代码仍在重构，数值会变）
+- **热点文件**：TS `mathArena.ts` 约 3.3k、`api/chat.ts` 约 3.5k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc` 0 error、`bun test tests/unit` 520 pass；本次改动的集成用例（`attach-recognize-api` / `attachment-read` / `chat-compress` / `chat-vision-flow`）全过；Python `compileall` 通过、插件 ABI 测试 3 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -862,10 +873,11 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 3 项通过（插件 ABI） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 514 项通过 |
-| TS 单测 | `cd ts; bun test` | 514 pass / 0 fail（58 个文件） |
-| TS 集成 | 逐个 `bun run tests/integration/*.ts` | 67/67 通过 |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 517 项通过 |
+| TS 单测 | `cd ts; bun test` | 517 pass / 0 fail（59 个文件） |
+| TS 集成 | 逐个 `bun run tests/integration/*.ts` | 68/68 通过 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
+| 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
@@ -942,7 +954,7 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 看助手回复下方的变更卡：文件名、完整路径、增删行数；点文件名打开 inline diff，可撤销或保留。快捷键 `Ctrl+Backspace` / `Ctrl+Enter`。快照落盘在 `data/undo/`，重启后仍可查看；超出保留上限的旧改动会显示「快照已过期」。
 
 **Q：上传 PDF 提示解析失败 / 读不到内容**
-不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 不做 OCR，没有文本层时会提示；可把页面截图作为图片发给视觉模型识别。
+不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；阅读器 / 翻译流仍只读文本层，需要识别时可把文件作为对话附件，或把页面截图发给视觉模型。
 
 **Q：翻译很慢 / 有段落没译出来**
 翻译按章节分批（≤4 段 / 1600 字）并限制并发（默认 3，可改 `reader_translate_parallel`）。失败的段落会走三级重试；仍失败时阅读流会提示，点「翻译本页」或「译全文」可只补缺失段。
@@ -1016,6 +1028,29 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 **验证基线**
 
 - `tsc` 0 error；单测 515 pass；集成 67/67；搜索离线评测 10/10 PASS。
+
+---
+
+### 3.6.1（2026-12-02）
+
+**多模态与附件（对照 3.5.2 退化修复）**
+
+- 恢复原生视觉：用户图片以多模态 `content` 直发（一次多张）；重新生成 / 修改 / 继续时重附目标消息图片；
+  `image_history_keep > 0` 时最近几条历史图重新附图；`see_image` / 图片 `attachment_read` 把原图附到本轮
+  （`agent_native_vision`，去重后最多 8 张，不落库、不跨轮）。
+- 修改历史消息时附件 reconcile：`reuse_images` / `reuse_docs` 按落盘文件名沿用或删除，新附件追加；
+  清空文档时同步清掉 `doc_text`。
+- 聊天附件、重新解析与提问卡附件的扫描件 PDF 接入逐页 OCR（最多 60 页，复用视觉识别链路）。
+
+**阅读器**
+
+- 同页同层紧邻标题合块；行内公式文本修正（`⌊√n⌋`、`m²` 等）与整行裁图；JS/TS 代码符号图改用 TypeScript AST。
+- 译页导出公式改用 `web/vendor/katex`，修复「缺少 KaTeX 资源」导致公式退回原页裁图。
+
+**验证基线**
+
+- `tsc` 0 error；单测 520 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow` 通过；
+  真实论文解析与译页 E2E 通过。
 
 ---
 

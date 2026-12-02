@@ -20,7 +20,6 @@ const HELP_SET_TARGET = {
   '学习指令（预设与自定义）': ['profile', '学习指令'],
   '主题与外观（界面主题 / IDE 主题）': ['appearance', '主题'],
   '语音输入（实时转写 + AI 矫正）': ['speech', '语音'],
-  '台词朗读（TTS）：三种后端与音色克隆': ['speech', '朗读'],
   'IDE / Solo 模式（VS Code 风格工作区）': ['appearance', 'ide'],
   'Agent 沙箱（文件读写与命令）与审批': ['agent', 'agent'],
   '执行计划与分步思考（过程里的「步骤 2/5」）': ['agent', '计划'],

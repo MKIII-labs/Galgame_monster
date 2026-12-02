@@ -6,7 +6,7 @@
  * 文档返回发送时抽取的正文，可 offset / limit 分段读。
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 import { attId } from "../attachments.ts";
 import { loadSession } from "../sessions.ts";
 import { mimeByExt, uploadDir, uploadPath } from "../uploads.ts";
@@ -96,6 +96,38 @@ function diskNameOf(sid: string, item: AttItem): string {
     /* 目录不存在 / 读不了：下面按用户文件名再试 */
   }
   return item.name;
+}
+
+/**
+ * 把会话里的一张图片附件读成 base64，供原生视觉直接附图。
+ * 不是图片 / 找不到 / 读不了时返回 null。
+ */
+export function imageAttachment(
+  sid: string, key: string,
+): { id: string; name: string; mime: string; b64: string } | null {
+  if (!sid || !key) return null;
+  const low = key.toLowerCase();
+  const items = collect(sid);
+  const item = items.find((it) => it.id === key)
+    ?? items.find((it) => it.name.toLowerCase() === low)
+    ?? items.find((it) => basename(it.name).toLowerCase() === low);
+  if (!item || item.kind !== "image") return null;
+  const file = diskNameOf(sid, item);
+  const p = uploadPath(sid, file);
+  if (!p) return null;
+  let raw: Buffer;
+  try {
+    raw = readFileSync(p);
+  } catch {
+    return null;
+  }
+  if (!raw.length || raw.length > IMG_MAX_BYTES) return null;
+  return {
+    id: item.id,
+    name: item.name,
+    mime: item.mime || mimeByExt(extname(file)),
+    b64: raw.toString("base64"),
+  };
 }
 
 function parsePages(spec: string, total: number, maxPages: number): number[] {

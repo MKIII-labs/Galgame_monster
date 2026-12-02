@@ -119,10 +119,10 @@
   border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-dim);
 }
 .slint-item.error {
-  color: #c0392b; border-color: rgba(192, 57, 43, .35); background: rgba(192, 57, 43, .06);
+  color: var(--danger); border-color: var(--danger-line); background: var(--danger-soft);
 }
 .slint-item.warn {
-  color: #b9770e; border-color: rgba(185, 119, 14, .35); background: rgba(185, 119, 14, .06);
+  color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft);
 }
 .slint-item.info { color: var(--text-dim); }
 

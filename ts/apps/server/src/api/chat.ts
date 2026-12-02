@@ -23,14 +23,15 @@ import {
   planSse, waitPlanReview,
 } from "../domain/agent/plan.ts";
 import {
-  firstText, planNote, plannerPlanArgs, planPrompt, planWorthy, runAgent,
+  firstText, planNote, plannerPlanArgs, planPrompt, planWorthy, reviewNote, reviewPrompt,
+  routeHint, routingBlock, runAgent,
 } from "../domain/autoDelegate.ts";
 import {
-  buildAgentPrompt, hiddenToolNames, intentHint, intentHintPrompt, protoBlock, searchToolGroups,
+  buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, protoBlock, searchToolGroups,
 } from "../domain/agent/prompt.ts";
 import { WRITE_TOOLS } from "../domain/agent/approvals.ts";
 import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadTool, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
-import { searchCodeAsync } from "../domain/agent/files.ts";
+import { missingWrittenFiles, noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
 import { judgeComputerAsync } from "../domain/agent/toolsComputer.ts";
 import { reviewAsk } from "../domain/agent/guardian.ts";
 import { runShell } from "../domain/agent/shell.ts";
@@ -43,6 +44,8 @@ import {
   readOnlyToolSchemasAsync,
 } from "../domain/agent/schemas.ts";
 import { buildSearchContext, fetchDoc, getSearchConf } from "../domain/search.ts";
+import { build as buildRepoMap } from "../domain/repomap.ts";
+import { status as gitStatus } from "../domain/git.ts";
 import { publicUrlError } from "../domain/agent/net.ts";
 import { runSearchFlow } from "../domain/searchFlow.ts";
 import * as research from "../domain/research.ts";
@@ -81,7 +84,7 @@ import * as toolJournal from "../domain/toolJournal.ts";
 import * as toolTrace from "../domain/toolTrace.ts";
 import * as trajectory from "../domain/trajectory.ts";
 import * as qualityGate from "../domain/qualityGate.ts";
-import { endpointOf, recordUsage as recordUsageEntry } from "../domain/usage.ts";
+import { endpointOf, recordUsage as recordUsageEntry, todayTotal, usageCounts } from "../domain/usage.ts";
 import { CMD_DEFAULT_TIMEOUT, normalizeShellMode, runCommand } from "../domain/agent/exec.ts";
 import { formatFile } from "../domain/agent/formatter.ts";
 import { syntaxCheck } from "../domain/agent/langs.ts";
@@ -91,9 +94,14 @@ import { splitAskPolicy } from "../domain/autonomyPolicy.ts";
 import { autoCodeRefs, clientRefs, specialRefs } from "../domain/chatRefs.ts";
 import { expand as filerefExpand } from "../domain/fileref.ts";
 import { extract as docExtract } from "../domain/docparse.ts";
-import { saveUpload } from "../domain/uploads.ts";
-import { recognizeWith } from "../domain/vision.ts";
+import { ocrPdf } from "../domain/docRead.ts";
+import { readMessageImages, saveUpload } from "../domain/uploads.ts";
+import { buildVisionContent, recognizeWith } from "../domain/vision.ts";
+import { visionAttachments } from "../domain/agent/toolsMedia.ts";
+import { imageAttachment } from "../domain/agent/attachmentRead.ts";
 import { cleanAssistantText, AUTHORIZE_RE, looksLikeQuestion, MSG_PSEUDO_CALL, stripFinalBareCalls } from "../domain/chat/nudge.ts";
+import { autoContinueReason, memoryOrganizeHint } from "../domain/chat/stepctx.ts";
+import { maybeUpdateSessionMemory } from "../domain/sessionMemory.ts";
 import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText } from "../domain/chat/assembly.ts";
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop } from "../domain/chat/runtime.ts";
@@ -113,10 +121,11 @@ import {
   thinkingPayload,
 } from "../domain/config.ts";
 import {
-  TOOL_MSG_PREFIX, estimateMessagesTokens, historyTokens, microcompactMessages,
+  chatVisionOn, TOOL_MSG_PREFIX, estimateMessagesTokens, historyTokens, microcompactMessages,
   reactiveCompact, recoverOverflow, sessionContext, toolsTokens, trimHistoryToBudget,
   trimToolResults, workingSetTokens,
 } from "../domain/context.ts";
+import { estimateTokens } from "../domain/tokens.ts";
 import {
   beginCompress, compressHistory, endCompress, flushSummaryMemory, maybeCompactWorkingSet,
   maybePrecompress, saveSummary,
@@ -156,6 +165,56 @@ const _FATAL_STATES = [
   "error", "http", "auth", "bad_request", "not_found", "server",
   "rate_limit", "network", "context",
 ];
+const _RETRYABLE_STATES = new Set([
+  "error", "timeout", "idle", "eof", "rate_limit", "server",
+  "network", "http", "upload", "empty",
+]);
+
+/** 原生视觉：一轮最多把多少张图直接附进上下文（对齐 3.5.2 VISION_NATIVE_MAX）。 */
+const VISION_NATIVE_MAX = 8;
+
+/**
+ * 逐轮输入构成（in_parts）：键与用量面板的分类一致，全部按 token 估算。
+ *
+ * 主 system 消息按「规则段 / 其他系统段」的字符占比拆分，避免把同一段算两次；
+ * 摘要 system 消息单独计入 summary。
+ */
+function inputBreakdown(
+  messages: Dict[], sysFixed: string, sysDyn: string, hookAll: string, clock: string,
+  toolDoc: string, nativeTools: Dict[] | null,
+): Dict {
+  const p: Dict = {
+    rules: 0, memory: 0, other_sys: 0, summary: 0,
+    user: 0, reply: 0, tool_result: 0, tools_doc: 0, schema: 0,
+  };
+  const add = (k: string, n: number): void => {
+    if (n > 0) p[k] = Number(p[k]) + n;
+  };
+  add("tools_doc", estimateTokens(toolDoc));
+  add("schema", toolsTokens(nativeTools ?? []));
+  const rulesChars = sysFixed.length + hookAll.length;
+  const sysChars = sysFixed.length + sysDyn.length + hookAll.length + clock.length;
+  for (const m of messages) {
+    const text = strOf(m["content"]);
+    if (!text) continue;
+    if (strOf(m["role"]) === "system") {
+      const total = estimateTokens(text);
+      if (text.startsWith("以下是本次对话较早内容的摘要")) {
+        add("summary", total);
+        continue;
+      }
+      // 主 system 提示：按规则段字符占比拆分（估算，面板上也写明是估算）
+      const ratio = sysChars > 0 ? Math.min(1, rulesChars / sysChars) : 0;
+      add("rules", Math.round(total * ratio));
+      add("other_sys", total - Math.round(total * ratio));
+      continue;
+    }
+    if (text.startsWith(TOOL_MSG_PREFIX)) add("tool_result", estimateTokens(text));
+    else if (strOf(m["role"]) === "assistant") add("reply", estimateTokens(text));
+    else add("user", estimateTokens(text));
+  }
+  return p;
+}
 const WRITE_TOOL_NAMES = new Set([
   "write_file", "edit_file", "make_dir", "multi_edit", "apply_patch",
   "move_file", "copy_file", "delete_file", "notebook_edit", "download_file",
@@ -480,6 +539,8 @@ interface TurnArgs {
   resend: Dict | null;
   cont: boolean;
   contBase: string | null;
+  reuseImgs: Set<string> | null;
+  reuseDocs: Set<string> | null;
   s: Session;
   t0: number;
   questionPolicy: string;
@@ -524,21 +585,132 @@ function applyAskAttachments(sid: string, atts: Dict): void {
   });
 }
 
+function msgImagesOf(m: Dict): Dict[] {
+  const imgs = Array.isArray(m["images"]) ? (m["images"] as unknown[]) : [];
+  const list = imgs.filter(isDict);
+  if (list.length) return list;
+  return isDict(m["image"]) ? [m["image"]] : [];
+}
+
+function msgDocsOf(m: Dict): Dict[] {
+  const docs = Array.isArray(m["docs"]) ? (m["docs"] as unknown[]) : [];
+  const list = docs.filter(isDict);
+  if (list.length) return list;
+  return isDict(m["doc"]) ? [m["doc"]] : [];
+}
+
+function fileOf(x: Dict): string {
+  return strOf(x["file"] || x["name"]);
+}
+
+/**
+ * 「修改」消息时把附件变更落到这条消息上：对齐 chat_attach.reconcile_edit。
+ * reuse* 为 null = 不动旧附件；空集合 = 全部删掉；新附件追加到末尾。
+ */
+function reconcileEditAttachments(
+  m: Dict,
+  reuseImgs: Set<string> | null,
+  reuseDocs: Set<string> | null,
+  newImgs: Dict[],
+  newDocs: Dict[],
+): void {
+  if (reuseImgs) {
+    const old = msgImagesOf(m);
+    const keep = old.filter((x) => reuseImgs.has(fileOf(x)));
+    if (keep.length) {
+      m["images"] = keep;
+      m["image"] = keep[0];
+    } else {
+      delete m["images"];
+      delete m["image"];
+    }
+  }
+  if (reuseDocs) {
+    const old = msgDocsOf(m);
+    const keep = old.filter((x) => reuseDocs.has(fileOf(x)));
+    if (keep.length) {
+      m["docs"] = keep;
+      m["doc"] = keep[0];
+    } else {
+      delete m["docs"];
+      delete m["doc"];
+    }
+    // 旧兼容字段：删掉附件后不能继续把旧正文当上下文
+    if (keep.length !== old.length) delete m["doc_text"];
+  }
+  if (newImgs.length) {
+    const list = [...msgImagesOf(m), ...newImgs];
+    m["images"] = list;
+    m["image"] = list[0];
+  }
+  if (newDocs.length) {
+    const list = [...msgDocsOf(m), ...newDocs];
+    m["docs"] = list;
+    m["doc"] = list[0];
+    delete m["doc_text"];
+  }
+}
+
+/** 把请求里的图片 / 文档附件落盘并解析正文。 */
+async function saveAttachments(
+  sid: string,
+  rawImgs: unknown[],
+  rawDocs: unknown[],
+): Promise<[Dict[], Dict[]]> {
+  const imgs: Dict[] = [];
+  for (const im of rawImgs.slice(0, 4)) {
+    if (!isDict(im) || !im["data"]) continue;
+    const mime = strOf(im["mime"]) || "image/png";
+    const up = saveUpload(sid, mime, im["data"]);
+    if (!up) continue;
+    imgs.push({ ...up, name: strOf(im["name"]) || up.name });
+  }
+  const docs: Dict[] = [];
+  for (const d of rawDocs.slice(0, 10)) {
+    if (!isDict(d) || !d["data"]) continue;
+    const name = strOf(d["name"]) || "附件";
+    const mime = strOf(d["mime"]);
+    const up = saveUpload(sid, mime, d["data"], name);
+    if (!up) continue;
+    const meta: Dict = {
+      id: up.id, name, file: up.name, mime, size: up.size, chars: 0, text: "",
+    };
+    try {
+      const res = await docExtract(name, Buffer.from(strOf(d["data"]), "base64"), ocrPdf);
+      if (res.text) {
+        meta["text"] = res.text;
+        meta["chars"] = res.text.length;
+        if (res.warn) meta["warn"] = res.warn;
+      } else if (res.warn) {
+        meta["error"] = res.warn;
+      }
+    } catch (e) {
+      meta["error"] = (e as Error).message || "解析失败";
+    }
+    docs.push(meta);
+  }
+  return [imgs, docs];
+}
+
 async function runTurn(args: TurnArgs): Promise<void> {
-  const { sid, body, content, resend, cont, contBase, emit, stop, t0, questionPolicy } = args;
+  const { sid, body, content, resend, cont, contBase, reuseImgs, reuseDocs, emit, stop, t0, questionPolicy } = args;
+  const turnKey = `${sid}#${Date.now()}`;
+  // 原生多模态是否可用：配了聊天密钥且没有勾选「优先使用视觉 API」。
+  const nativeChatVision = chatVisionOn(loadConfig());
 
   // ---- 新消息的引用 / 附件解析（发送时现取正文；失败不阻断发送） ----
   const isNewUserMsg = !resend && !cont;
+  const isEdit = Boolean(resend) && strOf(resend!["mode"]) === "edit";
   let cleanContent = content;
   let preRefs: Dict[] = [];
   let preImgs: Dict[] = [];
   let preDocs: Dict[] = [];
   let preVision = "";
+  const rawImgs = Array.isArray(body["images"]) ? (body["images"] as unknown[])
+    : (body["image"] ? [body["image"]] : []);
+  const rawDocs = Array.isArray(body["docs"]) ? (body["docs"] as unknown[]) : [];
   if (isNewUserMsg) {
     const sRow = args.s as unknown as Dict;
-    const rawImgs = Array.isArray(body["images"]) ? (body["images"] as unknown[])
-      : (body["image"] ? [body["image"]] : []);
-    const rawDocs = Array.isArray(body["docs"]) ? (body["docs"] as unknown[]) : [];
     try {
       const [special, clean, forceWs] = specialRefs(content, sRow, body);
       const textRefs = clean.trim() ? await filerefExpand(clean, sRow["sandbox"]) : [];
@@ -547,18 +719,31 @@ async function runTurn(args: TurnArgs): Promise<void> {
         ? await autoCodeRefs(sRow, clean, [...special, ...textRefs, ...chipRefs], forceWs || clientWs)
         : [];
       preRefs = [...special, ...textRefs, ...chipRefs, ...autoRefs];
+      // 仓库结构（默认关）：只在会话第一次提问时注入一份浅层结构，减少盲目 list_dir。
+      try {
+        const sb = cleanSandbox(sRow["sandbox"]);
+        const msgs = Array.isArray(sRow["messages"]) ? sRow["messages"] as Dict[] : [];
+        const userCount = msgs.filter((m) => m["role"] === "user").length;
+        if (loadConfig()["repo_summary_inject"] === true && sb && userCount <= 1) {
+          const summ = buildRepoMap(sb, "", 60);
+          if (summ) {
+            preRefs.push({
+              path: "仓库结构（自动注入）", virtual: true, text: String(summ).slice(0, 1200),
+            });
+          }
+        }
+      } catch {
+        /* 摘要失败不阻断发送 */
+      }
       cleanContent = clean.trim() || content;
     } catch (e) {
       console.log(`[聊天] 引用解析失败：${(e as Error).message}`);
     }
-    for (const im of rawImgs.slice(0, 4)) {
-      if (!isDict(im) || !im["data"]) continue;
-      const mime = strOf(im["mime"]) || "image/png";
-      const up = saveUpload(sid, mime, im["data"]);
-      if (!up) continue;
-      preImgs.push({ ...up, name: strOf(im["name"]) || up.name });
-    }
-    if (preImgs.length) {
+    const [imgs, docs] = await saveAttachments(sid, rawImgs, rawDocs);
+    preImgs.push(...imgs);
+    preDocs.push(...docs);
+    // 原生视觉可用时图片直接随消息附图；只有「优先使用视觉 API」等非原生模式才转文字。
+    if (preImgs.length && !nativeChatVision) {
       const first = rawImgs.find((x) => isDict(x) && x["data"]) as Dict | undefined;
       if (first) {
         preVision = await describeImage(
@@ -566,28 +751,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
         );
       }
     }
-    for (const d of rawDocs.slice(0, 10)) {
-      if (!isDict(d) || !d["data"]) continue;
-      const name = strOf(d["name"]) || "附件";
-      const mime = strOf(d["mime"]);
-      const up = saveUpload(sid, mime, d["data"], name);
-      if (!up) continue;
-      const meta: Dict = {
-        id: up.id, name, file: up.name, mime, size: up.size, chars: 0, text: "",
-      };
-      try {
-        const res = await docExtract(name, Buffer.from(strOf(d["data"]), "base64"));
-        if (res.text) {
-          meta["text"] = res.text;
-          meta["chars"] = res.text.length;
-          if (res.warn) meta["warn"] = res.warn;
-        } else if (res.warn) {
-          meta["error"] = res.warn;
-        }
-      } catch (e) {
-        meta["error"] = (e as Error).message || "解析失败";
+  } else if (isEdit) {
+    // 「修改」消息：新选的附件照常落盘，旧附件由下面的 reconcile 处理。
+    const [imgs, docs] = await saveAttachments(sid, rawImgs, rawDocs);
+    preImgs.push(...imgs);
+    preDocs.push(...docs);
+    if (preImgs.length && !nativeChatVision) {
+      const first = rawImgs.find((x) => isDict(x) && x["data"]) as Dict | undefined;
+      if (first) {
+        preVision = await describeImage(
+          strOf(first["mime"]) || "image/png", strOf(first["data"]),
+        );
       }
-      preDocs.push(meta);
     }
   }
 
@@ -614,6 +789,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
         m["versions"] = vers;
         m["vidx"] = vers.length - 1;
         m["content"] = content;
+        reconcileEditAttachments(m, reuseImgs, reuseDocs, preImgs, preDocs);
+        if (preVision) m["vision"] = preVision;
+        else if (nativeChatVision) delete m["vision"];
         msgs.length = idx + 1;
       } else if (mode === "version") {
         if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "user") {
@@ -875,6 +1053,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
   if (agentPrompt) {
     sysFixed = sysFixed ? sysFixed + "\n\n" + agentPrompt : agentPrompt;
   }
+  // 自动派发（suggest）：只列启用中的代理与派活时机；关掉后不再提示团队。
+  if (cfg["agent_auto_route"] !== false && cfg["agent_explore_enabled"] !== false
+      && Boolean(row["agent_enabled"]) && sandbox) {
+    try {
+      const routeTxt = routingBlock(sandbox);
+      if (routeTxt) {
+        sysFixed = sysFixed ? sysFixed + "\n\n" + routeTxt : routeTxt;
+        sysDyn = sysDyn ? sysDyn + "\n\n" + routeTxt : routeTxt;
+      }
+    } catch {
+      /* 路由提示生成失败不影响对话 */
+    }
+  }
   if (toolDyn) sysDyn = sysDyn ? sysDyn + "\n\n" + toolDyn : toolDyn;
   let hookCtx = "";
   try {
@@ -896,7 +1087,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   } catch {
     routeHintText = "";
   }
-  const dynTail = [sysDyn, skillHint, routeHintText].filter(Boolean).join("\n\n");
+  const dynTail = [sysDyn, skillHint, capHint(content, cfg), routeHintText]
+    .filter(Boolean).join("\n\n");
   const sysEst = sysFull;
   let ctx = sessionContext(row, sysEst);
   emit({ type: "context", context: ctx });
@@ -907,8 +1099,29 @@ async function runTurn(args: TurnArgs): Promise<void> {
       sessions: slimSessions(loadSessions(false)) });
     return;
   }
+  // 每日 token 预算：达到上限直接拒绝，避免无人值守跑掉整月额度。
+  const dailyBudget = Math.max(0, intOf(cfg["usage_daily_tokens"], 0));
+  if (dailyBudget > 0) {
+    const usedToday = todayTotal();
+    if (usedToday >= dailyBudget) {
+      emit({
+        type: "error",
+        message: `今天已用 ${usedToday} token，达到每日上限 ${dailyBudget}。`
+          + "可在设置里调高 usage_daily_tokens（设为 0 关闭）。",
+      });
+      emit({ type: "done", stopped: false, context: ctx,
+        sessions: slimSessions(loadSessions(false)) });
+      return;
+    }
+  }
 
   // ---- 上下文预算 / 压缩（对齐 chat.py 发送前逻辑） ----
+  // 观测计数（timing.obs）：先声明，预压缩分支会用到
+  let obsFold = 0;
+  let obsFoldRemoved = 0;
+  let obsCompress = 0;
+  let obsOverflow = 0;
+  let lastRoundUsage: Dict | null = null;
   const { limit, reserve } = contextLimits(cfg);
   // 不限窗口：预算给极大值，下面所有按预算压缩的分支自然失效
   const unlimited = limit <= 0;
@@ -939,12 +1152,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
     emit({ type: "compressing" });
     if (beginCompress(sid)) {
       try {
-        if (await compressHistory(row, {
+        const compressed = await compressHistory(row, {
           systemPrompt: sysFixed,
           stop,
           preferLocal: lightChatMode(cfg),
           cfg,
-        })) {
+        });
+        if (compressed) obsCompress += 1;
+        if (compressed) {
           const saved = saveSummary(sid, row);
           if (saved) {
             flushSummaryMemory(sid);
@@ -986,7 +1201,44 @@ async function runTurn(args: TurnArgs): Promise<void> {
       + "本轮**必须先调用 web_search 检索**（可用 2–3 个不同角度的检索式），"
       + "再基于检索结果回答；不要凭记忆作答，查不到就明说没查到。";
   }
-  let messages = buildContextMessages(s, sysFinal);
+  // 历史附图：最近几条带图消息重新附上（默认关闭，image_history_keep > 0 才开）
+  const imgKeep = nativeChatVision ? Math.max(0, intOf(cfg["image_history_keep"], 0)) : 0;
+  const histImgLoader = imgKeep > 0
+    ? (m: Dict, text: string): Dict[] | null => {
+      const ims = readMessageImages(sid, m, 2);
+      return ims.length
+        ? buildVisionContent(text, ims.map((x) => ({ mime: x.mime, b64: x.data })))
+        : null;
+    }
+    : undefined;
+  let messages = buildContextMessages(s, sysFinal, {
+    imageLoader: histImgLoader,
+    imageKeep: imgKeep,
+  });
+
+  // 当前回合的图片：直接把像素附到最后一条用户消息上，而不是先转成文字描述。
+  if (nativeChatVision) {
+    const allMsgs = Array.isArray((s as Dict)["messages"])
+      ? (s as Dict)["messages"] as Dict[] : [];
+    let lastUser: Dict | null = null;
+    for (let i = allMsgs.length - 1; i >= 0; i -= 1) {
+      if (isDict(allMsgs[i]) && allMsgs[i]["role"] === "user") {
+        lastUser = allMsgs[i];
+        break;
+      }
+    }
+    const turnImgs = (lastUser ? readMessageImages(sid, lastUser, 4) : [])
+      .map((x) => ({ mime: x.mime, b64: x.data }));
+    if (turnImgs.length) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i]["role"] !== "user") continue;
+        const c = messages[i]["content"];
+        const text = typeof c === "string" ? c : "";
+        messages[i]["content"] = buildVisionContent(text, turnImgs);
+        break;
+      }
+    }
+  }
 
   // `#web <url>`：把这一页正文抓下来当上下文（失败只提示一次，不影响本轮）
   if (webFetchUrl && !stop.isSet()) {
@@ -1467,6 +1719,21 @@ async function runTurn(args: TurnArgs): Promise<void> {
   };
 
   /** 扩展工具的执行上下文（工作流 / 子代理复用主循环的事件与审批）。 */
+  const forkCap = intOf(cfg["agent_explore_fork_tokens"], 12000);
+  const forkOn = cfg["agent_explore_fork"] !== false;
+  const tailWithinTokens = (msgs: Dict[], cap: number): Dict[] => {
+    if (cap <= 0) return msgs.slice();
+    const out: Dict[] = [];
+    let used = 0;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const one = msgs[i];
+      const t = estimateMessagesTokens([one]);
+      if (out.length && used + t > cap) break;
+      out.unshift(one);
+      used += t;
+    }
+    return out;
+  };
   const extraCtx = {
     sid,
     emit: (ev: Dict) => {
@@ -1485,6 +1752,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
     exploreCtx: {
       sandbox, allowOutside: true, searchFn: exploreSearchFn, webUrls: exploreWebUrls,
       writeTool: makeWorktreeWriteTool(sandbox),
+      forkPrefix: forkOn ? tailWithinTokens(messages, forkCap) : [],
+      forkTokens: forkCap,
+      verifyEvidence: cfg["agent_explore_verify"] !== false,
+      allowWrite: cfg["agent_explore_write"] !== false,
+      writeMax: intOf(cfg["agent_explore_write_max"], 16),
+      writeIsolation: strOf(cfg["agent_write_isolation"]) || "serial",
+      maxDepth: intOf(cfg["agent_explore_max_depth"], 5),
+      maxTotal: intOf(cfg["agent_explore_max_total"], 100),
+      nestedWrite: cfg["agent_explore_nested_write"] === true,
+      backgroundMax: intOf(cfg["agent_explore_background_max"], 12),
+      backgroundTtl: intOf(cfg["agent_explore_background_ttl"], 86400),
+      budget: intOf(cfg["agent_explore_budget"], 160000),
+      model: strOf(cfg["agent_explore_model"]),
     },
   };
   // 工作流的 web_search 与 Python 一致：不发 sources、不并入主来源
@@ -1518,9 +1798,24 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let planState: Dict | null = null;
   let nudgedPlanGate = false;
   let nudgedAcceptance = false;
+  // 用户上一轮用反问代替了回答：在重新 ask_user 确认前，写 / 命令 / Git 一律硬拦（对齐 3.5.2）
+  let askNeedConfirm = false;
+  // 连续只读后只提醒一次「可以派活」
+  let routedNudged = false;
   let pseudoNudges = 0;          // 伪调用纠正已给过几次（每回合最多 2 次）
   let nudgedCite = false;        // 引用编号 / 数字对不上原文：已纠正过一次
   let turnWrites = 0;
+  let autoContinues = 0;         // 自动续跑次数（0 = 关闭，-1 = 无上限）
+  const autoContinueLimit = intOf(cfg["agent_auto_continue"], -1) === 0 ? 0 : -1;
+  const autoReviewOn = cfg["agent_auto_review"] === true
+    && cfg["agent_explore_enabled"] !== false;
+  let autoReviewed = false;
+  const taskBudgetMin = Math.max(0, Number(cfg["agent_task_budget_min"]) || 0);
+  let taskBudgetWarned = false;
+  let taskBudgetHit = false;
+  let fileWatchDone = false;
+  let sandboxWarned = false;
+  const taskStartedAt = Date.now();
   turnBegin(sid);        // 整轮检查点：本轮写操作的 token 都记在这里
 
   // ---- 计划审批：第一份计划出现后先暂停，等用户批准 / 提意见 / 改步骤 ----
@@ -1711,8 +2006,101 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
   };
 
+  const turnTokenBudget = Math.max(0, intOf(cfg["agent_turn_token_budget"], 0));
+  let turnBudgetHit = false;
+  // 原生视觉附图：本轮去重 + 待附加到下一次请求的用户消息（不落库、不跨轮）
+  const nativeVisionOn = cfg["agent_native_vision"] !== false && nativeChatVision;
+  const visionSeen = new Map<string, number>();
+  const visionPending: Dict[] = [];
   for (;;) {
     if (stop.isSet()) break;
+    if (turnTokenBudget > 0 && usageTotal.prompt >= turnTokenBudget) {
+      turnBudgetHit = true;
+      emit({
+        type: "warn",
+        message: `⚠️ 本轮累计输入已达预算（${turnTokenBudget.toLocaleString()} tokens）。`
+          + "先停在这里，已完成的内容都已保留；点「继续任务」可以接着做。",
+      });
+      break;
+    }
+    // 任务时长预算：80% 提醒先交最小切片，100% 停止本轮（可继续）。
+    if (taskBudgetMin > 0) {
+      const elapsedMin = (Date.now() - taskStartedAt) / 60000;
+      if (elapsedMin >= taskBudgetMin) {
+        taskBudgetHit = true;
+        emit({
+          type: "warn",
+          message: `已达到本轮任务预算（${Math.trunc(taskBudgetMin)} 分钟），先交当前最小可交付切片。`,
+        });
+        break;
+      }
+      if (!taskBudgetWarned && elapsedMin >= taskBudgetMin * 0.8) {
+        taskBudgetWarned = true;
+        messages.push({
+          role: "user",
+          content: `（系统·任务预算）已用约 ${elapsedMin.toFixed(0)} / ${Math.trunc(taskBudgetMin)} 分钟。`
+            + "先确保有一个可运行/可验收的最小切片，再继续扩展；不要为了完善细节把交付拖没。",
+        });
+      }
+    }
+    // 沙箱检查：已有 Git 仓库且工作树不干净时提醒一次（只提示，不阻断）。
+    if (!sandboxWarned && cfg["agent_sandbox_warn"] !== false && agentOn && sandbox) {
+      sandboxWarned = true;
+      try {
+        const st = gitStatus(sandbox);
+        const files = Array.isArray(st["files"]) ? st["files"] as Dict[] : [];
+        if (st["ok"] && files.length) {
+          const deleted = files.filter((f) => String(f["status"] ?? "") === "D").length;
+          const untracked = files.filter((f) => Boolean(f["untracked"])).length;
+          const changed = Math.max(0, files.length - deleted - untracked);
+          const msg = `沙箱里已有 Git 仓库（分支 ${String(st["branch"] || "?")}，`
+            + `${changed} 个改动 / ${deleted} 个删除 / ${untracked} 个未跟踪）。`
+            + "如果任务要求从零开始，请确认是否换空目录，或先核对现状再动手。";
+          emit({ type: "warn", message: "沙箱检查：" + msg });
+          messages.push({ role: "user", content: "（系统·沙箱检查）" + msg });
+        }
+      } catch {
+        /* Git 状态读不到时不提示 */
+      }
+    }
+    // 文件监控：写过但已不在磁盘的文件提醒恢复一次。
+    if (!fileWatchDone && cfg["agent_file_watch"] !== false && agentOn && sandbox) {
+      fileWatchDone = true;
+      try {
+        const missing = missingWrittenFiles(sid, sandbox);
+        const warned = new Set(
+          Array.isArray(row["file_watch_warned"])
+            ? (row["file_watch_warned"] as unknown[]).map((x) => String(x)) : [],
+        );
+        const fresh = missing.filter((p) => !warned.has(String(p)));
+        row["file_watch_warned"] = fresh.length ? fresh.slice(0, 200) : undefined;
+        if (fresh.length) {
+          emit({ type: "warn", message: "文件监控：检测到写过的文件已不在磁盘：" + fresh.slice(0, 8).join("、") });
+          messages.push({
+            role: "user",
+            content: "（系统·文件监控）这些文件在工具调用之外消失："
+              + fresh.slice(0, 8).join("、")
+              + "。先用 recover_file 恢复，或说明为什么不需要它们。",
+          });
+        }
+      } catch {
+        /* 文件监控失败不阻断 */
+      }
+    }
+    // 每 N 轮提醒整理一次本会话记忆（条目超软上限或长期 0 关系时）。
+    {
+      const everyRaw = cfg["memory_organize_every"];
+      const memEvery = everyRaw === undefined || everyRaw === null || everyRaw === ""
+        ? 20 : intOf(everyRaw, 20);
+      const softRaw = cfg["memory_soft_limit"];
+      const memSoft = softRaw === undefined || softRaw === null || softRaw === ""
+        ? 60 : intOf(softRaw, 60);
+      const mem = isDict(row["memory"]) ? row["memory"] as Dict : {};
+      const nodes = Array.isArray(mem["nodes"]) ? (mem["nodes"] as unknown[]).length : 0;
+      const edges = Array.isArray(mem["edges"]) ? (mem["edges"] as unknown[]).length : 0;
+      const memHint = memoryOrganizeHint(rounds + 1, nodes, edges, memSoft, memEvery);
+      if (memHint) messages.push({ role: "user", content: memHint });
+    }
     // tool_search 解锁了新工具组：本轮后续请求重建 schema（下一轮生效，对齐 Python）
     const nowSig = [...toolUnlock].sort().join("|");
     if (baseTools.length && nowSig !== unlockSig) {
@@ -1732,7 +2120,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         + gaps.slice(0, 5).map((g) => strOf(g["q"]).slice(0, 60)).join("；")
         + "。写下一块之前先用 web_search 补搜，别凭记忆硬写。";
     }
-    const roundNote = [ledgerBlock, gapHint].filter(Boolean).join("\n\n");
+    // 自动派发（suggest）：连续只读很多次还没派活 → 只提醒一次（对齐 3.5.2）
+    let routeTxt = "";
+    if (!routedNudged && cfg["agent_auto_route"] !== false
+        && cfg["agent_explore_enabled"] !== false && agentOn && sandbox) {
+      routeTxt = routeHint(toolLog);
+      if (routeTxt) routedNudged = true;
+    }
+    const roundNote = [ledgerBlock, gapHint, routeTxt].filter(Boolean).join("\n\n");
     if (roundNote) attachDynTail(messages, roundNote, "");
     const roundNo = rounds + 1;
     emit({ type: "step", n: roundNo });
@@ -1744,29 +2139,94 @@ async function runTurn(args: TurnArgs): Promise<void> {
       /* 轨迹旁路：失败不影响聊天 */
     }
     const reqChars = messages.reduce((n, m) => n + messageChars(m), 0);
+    // 本轮输入构成（写进逐轮明细，供用量面板的「输入构成」页签使用）
+    const roundParts = inputBreakdown(
+      messages, sysFixed, sysDyn, hookAll, clock, toolStatic, nativeTools,
+    );
     let round: Dict | null = null;
+    const roundRetries = Math.max(0, intOf(cfg["chat_round_retries"], 2));
+    const uploadRetries = Math.max(0, intOf(cfg["chat_upload_retries"], 4));
+    const retryMode = String(cfg["chat_retry_mode"] ?? "normal").trim().toLowerCase() === "always"
+      ? "always" : "normal";
+    const retryMaxMinutes = Math.max(0, Number(cfg["chat_retry_max_minutes"]) || 0);
+    let roundAttempt = 0;
+    let retryTotal = 0;
+    let retryDeadline = 0;
+    const retryDelay = (state: string, attempt: number, retryAfter = 0): number => {
+      const transport = ["upload", "network", "idle", "timeout", "eof"].includes(state);
+      const base = transport
+        ? intOf(cfg["chat_transport_backoff_ms"], 5000)
+        : intOf(cfg["chat_retry_backoff_ms"], 500);
+      const cap = Math.max(0, transport
+        ? intOf(cfg["chat_transport_backoff_max_ms"], 30000)
+        : intOf(cfg["chat_retry_backoff_max_ms"], 10000));
+      if (retryAfter > 0 && retryAfter * 1000 <= cap) return retryAfter * 1000;
+      let step = base * (2 ** Math.max(0, attempt - 1));
+      step = Math.min(cap, Math.max(0, step));
+      const jitter = Math.max(0, Math.min(0.5, Number(cfg["chat_retry_jitter"] ?? 0.1) || 0));
+      return Math.max(0, Math.trunc(step * (1 - jitter + Math.random() * jitter * 2)));
+    };
     for (let i = 0; i < chain.length; i++) {
       const p = chain[i];
       const errs: Dict[] = [];
-      const res = await streamChat(p.key, p.url, p.model, messages, {
-        think: thinkPayloadGen,
-        shouldStop: () => stop.isSet(),
-        emit: (ev) => {
-          if (ev["type"] === "error") errs.push(ev);
-          else emit(ev);
-        },
-        onVisible: (text) => {
-          if (text) emit({ type: "delta", text });
-        },
-        allowTool: true,
-        tools: nativeTools,
-        maxTokens: maxOut || null,
-        kind: p.kind,
-      });
-      const st = strOf(res.stream_state);
+      let res: Dict | null = null;
+      for (;;) {
+        let attemptVisible = 0;
+        res = await streamChat(p.key, p.url, p.model, messages, {
+          think: thinkPayloadGen,
+          shouldStop: () => stop.isSet(),
+          emit: (ev) => {
+            if (ev["type"] === "error") errs.push(ev);
+            else emit(ev);
+          },
+          onVisible: (text) => {
+            if (text) {
+              attemptVisible += text.length;
+              emit({ type: "delta", text });
+            }
+          },
+          allowTool: true,
+          tools: nativeTools,
+          maxTokens: maxOut || null,
+          kind: p.kind,
+        }) as unknown as Dict;
+        const st = strOf(res["stream_state"]);
+        const bad = (_FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
+          || st === "eof" || st === "upload" || st === "empty")
+          && !strOf(res["visible"]).trim();
+        if (!bad || stop.isSet()) break;
+        const capRetries = st === "upload" ? Math.max(roundRetries, uploadRetries) : roundRetries;
+        let canRetry = _RETRYABLE_STATES.has(st) && capRetries > 0
+          && (retryMode === "always"
+            ? (st === "empty" ? roundAttempt < capRetries : true)
+            : roundAttempt < capRetries);
+        if (retryMode === "always" && retryMaxMinutes > 0) {
+          if (!retryDeadline) retryDeadline = Date.now() + retryMaxMinutes * 60000;
+          if (Date.now() >= retryDeadline) canRetry = false;
+        }
+        if (!canRetry) break;
+        roundAttempt += 1;
+        retryTotal += 1;
+        const why = strOf(_STREAM_FAIL_TEXT[st] || st || "当前服务商不可用");
+        const delayMs = retryDelay(st, roundAttempt, Number(res["retry_after"]) || 0);
+        if (attemptVisible > 0) emit({ type: "rewind", chars: attemptVisible, why });
+        emit({
+          type: "retry", state: st,
+          n: retryMode === "always" ? retryTotal : roundAttempt,
+          total: retryTotal, limit: retryMode === "always" ? 0 : capRetries,
+          mode: retryMode, why, delay_ms: delayMs,
+        });
+        if (delayMs > 0) {
+          const until = Date.now() + delayMs;
+          while (!stop.isSet() && Date.now() < until) {
+            await new Promise<void>((r) => setTimeout(r, Math.min(200, until - Date.now())));
+          }
+        }
+      }
+      const st = strOf(res?.["stream_state"] ?? "");
       const bad = (_FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
         || st === "eof" || st === "upload" || st === "empty")
-        && !strOf(res.visible).trim();
+        && !strOf(res?.["visible"]).trim();
       if (bad && i < chain.length - 1 && !stop.isSet()) {
         const why = strOf(_STREAM_FAIL_TEXT[st] || "当前服务商不可用");
         emit({ type: "warn", message: `当前服务商失败（${why}），已切换到备用：${chain[i + 1].name}` });
@@ -1776,7 +2236,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         lastErrMsg = strOf(e["message"]) || lastErrMsg;
         emit(e);
       }
-      round = res as unknown as Dict;
+      round = res;
       usedName = p.name;
       usedModel = p.model;
       break;
@@ -1822,8 +2282,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     // 上下文超窗：先折叠旧工具结果、再丢中间，然后重发一次（只影响本次请求）
     if (state === "context" && !overflowRetried && !stop.isSet()) {
       overflowRetried = true;
+      obsOverflow += 1;
       const ob = Math.max(8000, Math.trunc(reqBudget - toolsTokens(nativeTools)));
       const [next, folded, dropped] = recoverOverflow(messages, ob);
+      obsFoldRemoved += folded + dropped;
       messages = next;
       let reactive = 0;
       if (estimateMessagesTokens(messages) > ob) {
@@ -1848,6 +2310,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
 
     const roundUsage = isDict(rr["usage"]) ? (rr["usage"] as Dict) : null;
     if (roundUsage) addUsage(usageTotal, roundUsage);
+    if (roundUsage) {
+      const counts = usageCounts(roundUsage);
+      lastRoundUsage = counts ?? roundUsage;
+    }
     if (roundsDetail.length < 120) {
       const diag = isDict(rr["diag"]) ? (rr["diag"] as Dict) : {};
       roundsDetail.push({
@@ -1855,6 +2321,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         prompt: intOf(roundUsage?.["prompt_tokens"]),
         completion: intOf(roundUsage?.["completion_tokens"]),
         req_chars: reqChars,
+        in_parts: roundParts,
         hdr_ms: diag["headers_ms"] ?? null,
         ttft_ms: rr["first_ms"] ?? null,
         state,
@@ -1941,6 +2408,32 @@ async function runTurn(args: TurnArgs): Promise<void> {
           continue;
         }
       }
+      // 自动续跑：模型想收尾但计划没做完 / 结尾在问「要不要」→ 自己推它一把。
+      if (agentOn && !turnFinished && !stop.isSet() && autoContinueLimit !== 0
+          && (autoContinueLimit < 0 || autoContinues < autoContinueLimit)) {
+        const ac = autoContinueReason(
+          planState, rawVisible, toolLog.length, turnWrites > 0, content,
+          autoContinues === 0, agentOn,
+        );
+        if (ac) {
+          autoContinues += 1;
+          const limTxt = autoContinueLimit < 0 ? "∞" : String(autoContinueLimit);
+          emit({
+            type: "auto_continue", n: autoContinues,
+            limit: autoContinueLimit, why: ac.why,
+          });
+          if (rawVisible && rawVisible.length <= 300
+              && roundVisibles[roundVisibles.length - 1] === rawVisible) {
+            roundVisibles.pop();
+          }
+          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
+          messages.push({
+            role: "user",
+            content: `【自动续跑 ${autoContinues}/${limTxt}】${ac.msg}`,
+          });
+          continue;
+        }
+      }
       // Agent 模式：用过工具却没调 finish 就停下 → 拉回来补声明（不限次数，对齐 Python）
       if (agentOn && !turnFinished && toolLog.length && !stop.isSet()) {
         if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
@@ -2014,8 +2507,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
     // 只把纯读工具并发跑，结果按原下标回填，后面的审批 / 钩子 / 事件仍按模型顺序执行。
     const prefetched = new Map<number, string>();
     // custom 档可能对读工具也要求审批，预取会绕过审批，直接不并行。
-    const parallelOn = cfg["agent_tool_parallel"] !== false && approvalMode !== "custom";
-    const parallelMax = Math.max(0, intOf(cfg["agent_tool_parallel_max"], 10));
+    const prefetchMax = Math.max(0, intOf(cfg["agent_prefetch_max"], 24));
+    const parallelOn = cfg["agent_tool_parallel"] !== false
+      && prefetchMax > 0 && approvalMode !== "custom";
+    const parallelMax = Math.max(0, intOf(
+      cfg["agent_prefetch_workers"], intOf(cfg["agent_tool_parallel_max"], 10),
+    ));
     if (parallelOn && parallelMax > 0 && maxCalls > 1) {
       const runReadGroup = async (group: Dict[]): Promise<string[]> => {
         const out: string[] = new Array(group.length);
@@ -2027,10 +2524,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
             const c = group[k];
             const nm = normalizeToolName(strOf(c["tool"]));
             const ar = normalizeArgs(nm, isDict(c["args"]) ? (c["args"] as Dict) : {});
+            if (nm === "read_file" && cfg["agent_read_dedupe"] !== false) {
+              const stub = repeatReadStub(sandbox, ar, turnKey);
+              if (stub) { out[k] = stub; continue; }
+            }
             try {
               out[k] = nm === "search_code"
                 ? (await searchCodeAsync(sandbox, ar)).text
                 : runReadTool(sandbox, nm, ar);
+              if (nm === "read_file") noteFullRead(sandbox, ar, turnKey);
             } catch (e) {
               out[k] = `❌ 工具执行出错：${(e as Error).message ?? String(e)}`;
             }
@@ -2044,8 +2546,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
       for (let i = 0; i < maxCalls;) {
         const first = normalizeToolName(strOf(calls[i]["tool"]));
         if (!PREFETCH_READ_TOOLS.has(first)) { i += 1; continue; }
+        const windowEnd = Math.min(maxCalls, i + prefetchMax);
         let j = i + 1;
-        while (j < maxCalls && PREFETCH_READ_TOOLS.has(
+        while (j < windowEnd && PREFETCH_READ_TOOLS.has(
           normalizeToolName(strOf(calls[j]["tool"])),
         )) j += 1;
         if (j - i >= 2) {
@@ -2062,6 +2565,84 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const cargs = normalizeArgs(
         name, isDict(call["args"]) ? (call["args"] as Dict) : {},
       );
+      // 原生视觉：see_image / 图片附件直接把像素附到本轮上下文，而不是只回一段文字描述。
+      let nativeToolText = "";
+      if (nativeVisionOn && sandbox) {
+        const nativeArg = strOf(cargs["native"]).trim().toLowerCase();
+        const wantNative = !["false", "0", "no", "off"].includes(nativeArg);
+        if (name === "see_image" && wantNative) {
+          const [vimgs, verr] = await visionAttachments(sandbox, cargs, true);
+          if (verr) {
+            nativeToolText = verr;
+          } else {
+            const added: Array<{ path: string; mime: string; b64: string }> = [];
+            let over = false;
+            for (const it of vimgs) {
+              if (visionSeen.has(it.path)) continue;
+              if (visionSeen.size >= VISION_NATIVE_MAX) {
+                over = true;
+                break;
+              }
+              visionSeen.set(it.path, visionSeen.size + 1);
+              added.push(it);
+            }
+            if (added.length) {
+              const listing = added
+                .map((it) => `第 ${visionSeen.get(it.path)} 张：${it.path}`).join("；");
+              visionPending.push({
+                role: "user",
+                content: buildVisionContent(
+                  `【本轮附图】${listing}\n请直接看图回答；不要凭想象描述。`
+                    + "需要别的视角再调 see_image。",
+                  added.map((it) => ({ mime: it.mime, b64: it.b64 })),
+                ),
+              });
+              nativeToolText = `已把 ${added.length} 张图附到本轮上下文：${listing}。`
+                + "你可以直接看；本轮内一直可见。";
+            } else if (over) {
+              nativeToolText = `本轮附图已达上限 ${VISION_NATIVE_MAX} 张；`
+                + "先用已有图片，或结束本轮后再看新的。";
+            } else {
+              nativeToolText = "这些图已经在本轮上下文里（"
+                + vimgs.map((it) => `第 ${visionSeen.get(it.path) ?? 0} 张`).join("、")
+                + "），直接看即可。";
+            }
+          }
+        } else if (name === "attachment_read" && wantNative) {
+          const key = strOf(cargs["id"] || cargs["name"] || cargs["ref"]).trim();
+          const att = key ? imageAttachment(sid, key) : null;
+          if (att) {
+            const akey = "att:" + att.id;
+            const seenAt = visionSeen.get(akey);
+            if (seenAt) {
+              nativeToolText = `附件 ${att.id} 已经在本轮上下文里（第 ${seenAt} 张），直接看即可。`;
+            } else if (visionSeen.size >= VISION_NATIVE_MAX) {
+              nativeToolText = `本轮附图已达上限 ${VISION_NATIVE_MAX} 张；`
+                + "先结束本轮再回看新的附件。";
+            } else {
+              visionSeen.set(akey, visionSeen.size + 1);
+              visionPending.push({
+                role: "user",
+                content: buildVisionContent(
+                  `【回看用户之前发的图片】${att.name}（${att.id}）\n请直接看图回答。`,
+                  [{ mime: att.mime, b64: att.b64 }],
+                ),
+              });
+              nativeToolText = `已把附件 ${att.id}（第 ${visionSeen.get(akey)} 张图）`
+                + "附到本轮上下文，你可以直接看。";
+            }
+          }
+        }
+      }
+      // 反问未确认：写 / 命令 / Git 写必须先用 ask_user 拿到明确答复（对齐 3.5.2 的硬拦）
+      if (askNeedConfirm && (WRITE_TOOL_NAMES.has(name) || RUN_TOOL_NAMES.has(name)
+          || SHELL_TOOL_NAMES.has(name) || name === "git_commit" || name === "split_commit"
+          || name === "run_script" || name === "run_workflow_script")) {
+        results.push("【前置拦截】用户上一条回复是反问，还没有确认你的方案。"
+          + "先正面回答他的问题，并再次调用 ask_user 把选项摆出来；"
+          + "拿到明确答复前不要写文件 / 执行命令 / 提交。");
+        continue;
+      }
       // 研究闸门：复刻 / 还原类任务，动笔前至少检索几次（只拦写操作；连拦 2 次放行）
       if (researchState.task && !researchState.granted && WRITE_TOOL_NAMES.has(name)) {
         const got = research.get(sid).stats().searches;
@@ -2126,6 +2707,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
           results.push("【ask_user】缺少问题内容");
           continue;
         }
+        // 已经重新提问：反问造成的硬拦解除，等这一轮用户的明确回答
+        askNeedConfirm = false;
         emit({ type: "ask", qid, questions: clean, expires_in: 0 });
         sessionStatus.mark(sid, "ask", clean[0]?.question);
         const refreshTimer = setInterval(() => sessionStatus.refresh(sid, "ask"), 30_000);
@@ -2158,6 +2741,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             : `${prefix}${it.question} → ${a}`);
         });
         if (asksBack.length) {
+          askNeedConfirm = true;
           lines.push(
             "【注意】第 " + asksBack.join("、") + " 条回复是用户的反问，不是对原问题的选择。"
               + "先正面回答他的问题；原问题如果仍然缺少关键信息，"
@@ -2374,6 +2958,20 @@ async function runTurn(args: TurnArgs): Promise<void> {
         blocks.push({ kind: "tool", i: toolLog.length - 1 });
         logToolStep("finish", { summary: fsum, details: fdet }, note, true);
         results.push(note);
+        // 自动复核（auto-review）：本轮确实写过文件才跑 reviewer，结论回灌后再收尾。
+        if (autoReviewOn && !autoReviewed && turnWrites > 0 && sandbox) {
+          autoReviewed = true;
+          try {
+            const rr2 = await runAgent(
+              "reviewer", reviewPrompt(content, fsum, toolLog),
+              { sandbox, group: "自动复核" },
+            );
+            const rnote = reviewNote(firstText(rr2));
+            if (rnote) results.push(rnote);
+          } catch (e) {
+            console.log(`[自动派发] auto-review 失败：${(e as Error).message}`);
+          }
+        }
         continue;
       }
       // memory_apply：原生记忆写入工具（执行结果直接回灌；失败自动重试一次）
@@ -2423,6 +3021,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       // run_workflow_script：脚本里编排工具调用 / DAG 工作流 / 子代理（脚本执行走 Python 子进程）
       if (name === "run_workflow_script") {
+        if (cfg["workflow_enabled"] === false) {
+          results.push("【run_workflow_script】工作流已在设置中关闭（workflow_enabled=false）。");
+          continue;
+        }
         if (!agentOn || !sandbox) {
           results.push("【run_workflow_script】需要先开启 Agent 并设置沙箱。");
           continue;
@@ -2441,7 +3043,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
           unrestricted,
           approveTool: scriptApprove,
           caps: {
-            code_max_calls: cfg["code_max_calls"],
+            code_max_calls: cfg["code_mode_max_calls"] ?? cfg["code_max_calls"],
+            code_parallel: cfg["code_mode_parallel"] ?? cfg["code_parallel"],
             workflow_script_max: cfg["workflow_script_max"],
             agent_script_agent_calls: cfg["agent_script_agent_calls"],
           },
@@ -2654,8 +3257,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const ts0 = Date.now();
       let tText: string;
       let undoOps: UndoOp[] | null = null;
-      if (isWrite) {
-        const guard = checkReadBeforeWrite(sandbox, name, cargs);
+      if (nativeToolText) {
+        tText = nativeToolText;
+      } else if (isWrite) {
+        const guard = cfg["agent_require_read"] === false
+          ? "" : checkReadBeforeWrite(sandbox, name, cargs);
         if (guard) {
           tText = guard;
         } else if (name === "download_file") {
@@ -2689,6 +3295,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           stop,
           defaultTimeout: cmdDefaultTimeout,
           onOutput: cmdOutputSink(name, emit),
+          warn: (message) => emit({ type: "warn", message }),
         }), name, cargs);
       } else if (isShell) {
         // 持久 shell：同一会话复用同一个终端，cd / 环境变量 / 后台进程都会保留
@@ -2729,7 +3336,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         // 主链路用异步版本：向量模型可用时走语义 + 关键词混合检索
         tText = (await searchCodeAsync(sandbox, cargs)).text;
       } else {
-        tText = runReadTool(sandbox, name, cargs);
+        const stub = name === "read_file" && cfg["agent_read_dedupe"] !== false
+          ? repeatReadStub(sandbox, cargs, turnKey) : "";
+        if (stub) {
+          tText = stub;
+        } else {
+          tText = runReadTool(sandbox, name, cargs);
+          if (name === "read_file") noteFullRead(sandbox, cargs, turnKey);
+        }
       }
       // 写后自检：语法错误直接回灌；没问题才格式化（格式化器可能把坏文件改得更坏）
       if (isWrite && undoOps && SELF_CHECK_TOOLS.has(name)) {
@@ -2872,11 +3486,20 @@ async function runTurn(args: TurnArgs): Promise<void> {
     for (const r of results) {
       messages.push({ role: "user", content: TOOL_MSG_PREFIX + "\n" + r });
     }
+    // 原生视觉附图：放在工具结果之后，下一次模型调用就能看到；保留到本轮结束。
+    if (visionPending.length) {
+      messages.push(...visionPending);
+      visionPending.length = 0;
+    }
     // 超过高水位就一次折到低水位（减少前缀缓存 miss）
     if (trimTokens > 0 && estimateMessagesTokens(messages) > trimTokens) {
       const target = trimTarget > 0
         ? Math.min(trimTarget, trimTokens) : Math.trunc(trimTokens * 0.55);
       const dropped = trimToolResults(messages, target, keepRecent, foldChars);
+      if (dropped) {
+        obsFold += 1;
+        obsFoldRemoved += dropped;
+      }
       if (dropped) {
         emit({
           type: "warn",
@@ -2937,6 +3560,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
     endReason = {
       kind: "length",
       text: maxOut ? `达到单次输出上限（${maxOut} token），最后一段被截断` : "达到单次输出上限，最后一段被截断",
+      action: "continue",
+    };
+  } else if (turnBudgetHit) {
+    endReason = {
+      kind: "budget",
+      text: "本轮累计输入已达预算，已完成的内容都已保留。点「继续任务」可以接着做。",
+      action: "continue",
+    };
+  } else if (taskBudgetHit) {
+    endReason = {
+      kind: "budget",
+      text: "已达到本轮任务时长预算，先交当前最小可交付切片。点「继续任务」可以接着做。",
       action: "continue",
     };
   } else if (turnFinished) {
@@ -3139,6 +3774,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     const fmsgs = finalSession ? ((finalSession as Dict)["messages"] as Dict[]) ?? [] : [];
     doneMsgIdx = fmsgs.length ? fmsgs.length - 1 : null;
   }
+  // 会话工作记忆：后台更新，不阻塞回复；失败只记日志。
+  if (cfg["session_memory_enabled"] !== false) {
+    void maybeUpdateSessionMemory(sid, cfg);
+  }
 
   const timing: Dict = {
     body_ms: 0,
@@ -3163,7 +3802,27 @@ async function runTurn(args: TurnArgs): Promise<void> {
     truncated: false,
     auto_continues: 0,
     rounds_detail: roundsDetail,
-    obs: { fold: 0, fold_removed: 0, compress: 0, overflow: 0, prefix: null, budget: {}, miss: {} },
+    obs: {
+      fold: obsFold,
+      fold_removed: obsFoldRemoved,
+      compress: obsCompress,
+      overflow: obsOverflow,
+      prefix: lastRoundUsage
+        ? {
+          cached: intOf(lastRoundUsage["cached"]),
+          prompt: intOf(lastRoundUsage["prompt"]),
+          ratio: intOf(lastRoundUsage["prompt"]) > 0
+            ? intOf(lastRoundUsage["cached"]) / intOf(lastRoundUsage["prompt"]) : 0,
+        }
+        : null,
+      budget: {
+        prompt_limit: unlimited ? 0 : reqBudget,
+        window: limit,
+        reserve,
+        used: intOf(ctx.used),
+      },
+      miss: {},
+    },
   };
   emit({ type: "timing", timing });
   if (usage) {
@@ -3260,6 +3919,8 @@ route("/api/chat")(async (h) => {
         resend: req.resend,
         cont: req.contReq,
         contBase,
+        reuseImgs: req.reuseImgs,
+        reuseDocs: req.reuseDocs,
         s: req.s,
         t0,
         questionPolicy: questionPolicyOf(loadConfig()),

@@ -11,6 +11,8 @@ const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".md": "text/markdown; charset=utf-8",
@@ -39,6 +41,9 @@ export function staticFilePath(rel: string): string {
   }
 }
 
+/** 静态资源缓存版本：MIME / 静态语义变化时递增，让浏览器旧缓存整体失效。 */
+const STATIC_VERSION = "m2";
+
 export function serveStatic(rel: string, token: string, req: Request): Response {
   const path = staticFilePath(rel);
   if (!path) return textResponse("not found", 404);
@@ -58,12 +63,14 @@ export function serveStatic(rel: string, token: string, req: Request): Response 
   }
 
   const st = statSync(path);
-  const etag = `"${Math.trunc(st.mtimeMs / 1000).toString(16)}-${st.size.toString(16)}"`;
+  const etag = `"${STATIC_VERSION}-${Math.trunc(st.mtimeMs / 1000).toString(16)}-${st.size.toString(16)}"`;
   const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
   const ctype = MIME[ext] ?? "application/octet-stream";
   const headers: Record<string, string> = {
     ETag: etag,
     "Cache-Control": "no-cache",
+    // 304 也要带 Content-Type：否则浏览器会沿用缓存里可能已过时的 MIME
+    "Content-Type": ctype,
     ...SECURITY_HEADERS,
   };
   if ((req.headers.get("If-None-Match") ?? "").includes(etag)) {
@@ -71,7 +78,6 @@ export function serveStatic(rel: string, token: string, req: Request): Response 
   }
   if (!existsSync(path)) return textResponse("not found", 404);
   const body = readFileSync(path);
-  headers["Content-Type"] = ctype;
   headers["Content-Length"] = String(body.length);
   return new Response(body, { status: 200, headers });
 }

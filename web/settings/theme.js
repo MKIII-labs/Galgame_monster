@@ -51,16 +51,19 @@ function syncWindowChrome() {
 }
 
 function applyTheme(theme, opts) {
-  const t = normalizeTheme(theme);
+  const mode = normalizeTheme(theme);
+  const t = resolveTheme(mode);
   const meta = THEME_META[t];
   const persist = !opts || opts.persist !== false;
   const root = document.documentElement;
   root.setAttribute('data-theme', t);
+  // 保存的是用户选择（light / dark / auto），渲染用的始终是解析后的明或暗
+  root.setAttribute('data-theme-choice', mode);
   root.setAttribute('data-theme-mode', meta.dark ? 'dark' : 'light');
   // 记到本地：下次开屏前就能恢复主题，避免闪一下反色。
   // 设置页里只是「预览」时不写 gm.theme，点取消可以干净地回到已保存主题。
   try {
-    if (persist) localStorage.setItem('gm.theme', t);
+    if (persist) localStorage.setItem('gm.theme', mode);
   } catch (e) { /* 忽略 */ }
   // 原生 UI 跟随主题：color-scheme 影响控件/滚动条，theme-color 影响应用窗口的标题栏
   root.style.colorScheme = meta.dark ? 'dark' : 'light';
@@ -86,27 +89,61 @@ function applyTheme(theme, opts) {
     drawNotesGraph();
   }
   // 设置面板 / 左下角按钮同步到当前风格与模式
-  syncThemeCards(t);
+  syncThemeCards(mode);
 }
+
+/* 当前选择模式（light / dark / auto）；以 <html> 上的选择态为准 */
+function currentThemeMode() {
+  const choice = document.documentElement.getAttribute('data-theme-choice');
+  if (choice) return normalizeTheme(choice);
+  try { return normalizeTheme(localStorage.getItem('gm.theme')); } catch (e) { return 'light'; }
+}
+
+/* 跟随系统：只监听系统明暗变化，用户选了 auto 才重新解析并应用 */
+function watchSystemTheme() {
+  if (!window.matchMedia) return;
+  let mq;
+  try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) { return; }
+  const onChange = () => {
+    if (currentThemeMode() === 'auto') applyTheme('auto');
+  };
+  try {
+    mq.addEventListener('change', onChange);
+  } catch (e) {
+    try { mq.addListener(onChange); } catch (e2) { /* 忽略 */ }
+  }
+}
+watchSystemTheme();
 
 /* ============================================================
    主题：浅色 / 深色
    ============================================================ */
 
+function nextThemeMode(mode) {
+  const m = normalizeTheme(mode);
+  return m === 'light' ? 'dark' : (m === 'dark' ? 'auto' : 'light');
+}
+
 function syncThemeButton(theme) {
-  const t = normalizeTheme(theme || document.documentElement.getAttribute('data-theme'));
+  const mode = normalizeTheme(theme || currentThemeMode());
+  const t = resolveTheme(mode);
   const btn = document.getElementById('btn-theme');
   if (!btn) return;
   const label = btn.querySelector('.theme-rail-label');
   const isDark = t === 'dark';
-  btn.title = '切换深浅（当前' + (isDark ? '深色' : '浅色') +
-    '，点击切到' + (isDark ? '浅色' : '深色') + '）';
-  btn.setAttribute('aria-label', '切换深浅');
-  if (label) label.textContent = '深浅';
+  const next = nextThemeMode(mode);
+  const nextLabel = next === 'auto' ? '跟随系统' : (next === 'dark' ? '深色' : '浅色');
+  const curLabel = mode === 'auto'
+    ? '跟随系统（当前' + (isDark ? '深色' : '浅色') + '）'
+    : (isDark ? '深色' : '浅色');
+  btn.title = '切换主题（当前' + curLabel + '，点击切到' + nextLabel + '）';
+  btn.setAttribute('aria-label', '切换主题');
+  if (label) label.textContent = mode === 'auto' ? '跟随' : '深浅';
 }
 
 function syncThemeCards(theme) {
   const current = normalizeTheme(theme
+    || document.documentElement.getAttribute('data-theme-choice')
     || (document.querySelector('input[name="theme"]:checked') || {}).value
     || document.documentElement.getAttribute('data-theme'));
   const radio = document.querySelector('input[name="theme"][value="' + current + '"]');
@@ -124,11 +161,11 @@ function syncThemeCards(theme) {
 
 // 设置页里只做预览（不写 gm.theme），点保存才真正持久化
 function applyThemeChoice(theme) {
-  const t = normalizeTheme(theme);
-  applyTheme(t, { persist: false });
-  const radio = document.querySelector('input[name="theme"][value="' + t + '"]');
+  const mode = normalizeTheme(theme);
+  applyTheme(mode, { persist: false });
+  const radio = document.querySelector('input[name="theme"][value="' + mode + '"]');
   if (radio) radio.checked = true;
-  syncThemeCards(t);
+  syncThemeCards(mode);
 }
 
 document.addEventListener('click', (e) => {

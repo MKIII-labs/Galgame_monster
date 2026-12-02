@@ -36,6 +36,7 @@ const HK_DEFS = [
   { id: 'ide.open',    scope: 'ide', name: '快速打开文件', keys: ['Ctrl+KeyP', 'Meta+KeyP'] },
   { id: 'ide.palette', scope: 'ide', name: '命令面板', keys: ['Ctrl+Shift+KeyP', 'Meta+Shift+KeyP'] },
   { id: 'ide.sidebar', scope: 'ide', name: '收起 / 展开文件管理区', keys: ['Ctrl+KeyB', 'Meta+KeyB'] },
+  { id: 'ide.chatFold', scope: 'ide', name: '折叠 / 展开 AI 对话', keys: ['Ctrl+Alt+KeyJ', 'Meta+Alt+KeyJ'] },
   { id: 'ide.terminal', scope: 'ide', name: '打开 / 关闭终端', keys: ['Ctrl+Backquote', 'Meta+Backquote'] },
   { id: 'ide.terminalNew', scope: 'ide', name: '新建终端', keys: ['Ctrl+Shift+Backquote', 'Meta+Shift+Backquote'] },
 
@@ -94,8 +95,10 @@ const HK_DEFS = [
   { id: 'cmp.send',      scope: 'composer', name: '发送消息（Ctrl+Enter）', keys: ['Ctrl+Enter', 'Meta+Enter'] },
   { id: 'cmp.sendEnter', scope: 'composer', name: '发送消息（Enter）', keys: ['Enter'] },
   { id: 'cmp.polish',  scope: 'composer', name: 'AI 润色输入', keys: ['Ctrl+KeyI', 'Meta+KeyI'] },
+  { id: 'cmp.deep',    scope: 'composer', name: 'AI 深度具体化输入', keys: ['Ctrl+Shift+KeyI', 'Meta+Shift+KeyI'] },
   { id: 'cmp.clear',   scope: 'composer', name: '清空输入框', keys: ['Escape'] },
   { id: 'cmp.history', scope: 'composer', name: '调出上一条历史', keys: ['ArrowUp'] },
+  { id: 'cmp.historyNext', scope: 'composer', name: '调出下一条历史', keys: ['ArrowDown'] },
 
   { id: 'global.find', scope: 'global', name: '对话内查找', keys: ['Ctrl+KeyF', 'Meta+KeyF'] },
   { id: 'global.render', scope: 'global', name: '切换渲染 / 源码（对话与笔记）', keys: ['Ctrl+Shift+KeyV', 'Meta+Shift+KeyV'] },

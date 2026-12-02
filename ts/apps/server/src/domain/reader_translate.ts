@@ -147,13 +147,26 @@ export function normalizeTranslation(b: Dict | undefined, text: unknown): string
   return s;
 }
 
+/** 译文缓存键：修正过公式的块用 tkey（id + 全文哈希），其余用 id。 */
+export function transKey(b: Dict | undefined): string {
+  return str(b?.["tkey"]) || str(b?.["id"]);
+}
+
 export function normalizeTranslations(data: Dict, blocks: Dict[]): Dict {
-  const byId = new Map<string, Dict>();
-  for (const b of blocks) if (b["id"]) byId.set(str(b["id"]), b);
   const out: Dict = {};
+  const known = new Set<string>();
+  for (const b of blocks) {
+    const id = str(b["id"]);
+    if (id) known.add(id);
+    const key = transKey(b);
+    if (key) known.add(key);
+    if (!key || !(key in data)) continue;
+    out[id] = normalizeTranslation(b, data[key]);
+  }
+  // 当前页之外的旧条目原样保留，避免「只翻当前页」时冲掉其它页译文；
+  // 当前页块的旧 id / 旧 tkey 不能回灌（否则会覆盖新译文）。
   for (const [bid, txt] of Object.entries(data)) {
-    const b = byId.get(bid);
-    out[bid] = b ? normalizeTranslation(b, txt) : str(txt);
+    if (!known.has(bid)) out[bid] = str(txt);
   }
   return out;
 }
@@ -634,7 +647,7 @@ export async function startTranslate(
   const todo = blocks.filter((b) => srcOf(b).trim()
     && !SKIP_KINDS.has(str(b["kind"]))
     && !alreadyTarget(srcOf(b), lang)
-    && (opts.force || !str(cache[str(b["id"])]).trim()));
+    && (opts.force || !str(cache[transKey(b)]).trim()));
   const skipped = blocks.filter((b) => SKIP_KINDS.has(str(b["kind"]))).length;
   const jid = `rd_${Date.now()}_${randomBytes(3).toString("hex")}`;
   const job: ReaderJob = {
@@ -705,7 +718,7 @@ export async function startTranslate(
           }
           ok += 1;
           const warn = softIssues(srcOf(b), t);
-          store[str(b["id"])] = t;
+          store[transKey(b)] = t;
           const ev: Dict = { type: "block", id: b["id"], page: b["page"], text: t };
           if (warn.length) ev["warn"] = warn;
           emit(job, ev);

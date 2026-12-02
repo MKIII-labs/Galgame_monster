@@ -211,6 +211,7 @@ async function saveModal() {
   }
   syncSearchPill();
   applyTheme(cfg.theme);
+  applyVisualPrefs(cfg);
   if (typeof avaMotionSync === 'function') avaMotionSync();
   ideApplyWhitespace();
   updateStatusLine();

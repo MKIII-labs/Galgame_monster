@@ -147,6 +147,22 @@ function buildAgentPane() {
              + '子表达式 <code>$(...)</code>、脚本块 <code>{...}</code>、命令串联的写法一律回到审批。'
              + '白名单留空时使用内置查看类命令（Get-ChildItem / Get-Content / Select-String / git status 等）。',
              'Shell 只读 白名单 审批 重定向 子表达式') +
+    setGroupHtml('自动审批（ai 档）', '自动审批 guardian LLM reviewer 场景 审批') +
+    labelHtml('灰区操作交给谁判定', '自动审批 guardian LLM reviewer 审批') +
+    '<select id="approval-reviewer" class="field-input">' +
+    '<option value="llm">LLM Guardian 自动判定（推荐，需配置轻量模型）</option>' +
+    '<option value="user">每次都问我</option>' +
+    '<option value="always_deny">灰区一律拒绝</option>' +
+    '</select>' +
+    hintHtml('只有配置了可用的轻量模型才会启用 Guardian；危险命令、高危 Git、桌面操作'
+             + '永远由你确认。Guardian 拒绝、超时或返回异常时都会回退到审批卡。',
+             '自动审批 guardian 轻量模型 回退 审批') +
+    checkRowHtml('approval-scene-delete', '删除文件前需要审批',
+                 '自动审批 删除 场景 审批') +
+    checkRowHtml('approval-scene-mcp', 'MCP / 插件工具默认需要审批',
+                 '自动审批 MCP 插件 场景 审批') +
+    checkRowHtml('approval-scene-danger-cmd', '安装 / 联网 / 改历史命令需要审批',
+                 '自动审批 危险命令 场景 审批') +
     labelHtml('网络域名白名单（每行一条，留空 = 不限制）',
               '网络 域名 白名单 fetch_url download 下载 联网') +
     '<textarea id="agent-net-allow" class="field-input" rows="3" spellcheck="false" ' +
@@ -560,6 +576,14 @@ function buildAgentPane() {
   if (shEl) shEl.value = cfg.agent_shell_mode || 'standard';
   const shAutoEl = qIn(root, 'agent-shell-autonomy');
   if (shAutoEl) shAutoEl.value = cfg.agent_shell_autonomy || 'whitelist';
+  const arEl = qIn(root, 'approval-reviewer');
+  if (arEl) arEl.value = cfg.approval_reviewer || 'llm';
+  const asdEl = qIn(root, 'approval-scene-delete');
+  if (asdEl) asdEl.checked = cfg.approval_scene_delete !== false;
+  const asmEl = qIn(root, 'approval-scene-mcp');
+  if (asmEl) asmEl.checked = cfg.approval_scene_mcp !== false;
+  const ascEl = qIn(root, 'approval-scene-danger-cmd');
+  if (ascEl) ascEl.checked = cfg.approval_scene_danger_cmd !== false;
   const shAllowEl = qIn(root, 'agent-shell-allow');
   if (shAllowEl) shAllowEl.value = settingsList(cfg.agent_shell_allow).join('\n');
   const shDenyEl = qIn(root, 'agent-shell-deny');
@@ -717,6 +741,10 @@ function buildAgentPane() {
     agent_repeat_limit: clampLimit('agent-repeat-limit', 5),
     agent_shell_mode: (qIn(root, 'agent-shell-mode') || {}).value || 'standard',
     agent_shell_autonomy: (qIn(root, 'agent-shell-autonomy') || {}).value || 'whitelist',
+    approval_reviewer: (qIn(root, 'approval-reviewer') || {}).value || 'llm',
+    approval_scene_delete: !!(qIn(root, 'approval-scene-delete') || {}).checked,
+    approval_scene_mcp: !!(qIn(root, 'approval-scene-mcp') || {}).checked,
+    approval_scene_danger_cmd: !!(qIn(root, 'approval-scene-danger-cmd') || {}).checked,
     agent_shell_allow: settingsList((qIn(root, 'agent-shell-allow') || {}).value || ''),
     agent_shell_deny: settingsList((qIn(root, 'agent-shell-deny') || {}).value || ''),
     agent_net_allow: settingsList((qIn(root, 'agent-net-allow') || {}).value || ''),

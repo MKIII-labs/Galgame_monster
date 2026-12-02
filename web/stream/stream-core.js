@@ -67,6 +67,9 @@ async function streamChat(extra, resume, attach, opts) {
     // 接管后台续写：新行先把上一轮的计划继承过来，进度不必等模型下次 update_plan
     if (attach && row && typeof planSeedFromSession === 'function') planSeedFromSession(row);
   }
+  // 标记「这是尚未落库的实时行」：断流后回放接管时靠它撤掉旧行，
+  // 否则同一轮会出现「半截实时行 + 从头回放的新行」两份。
+  if (row) row.dataset.live = '1';
   // 把这一轮**整条消息**装进 host：切走时 #chat 会被重建，host 只是离开文档，节点与事件都还在。
   // 必须包住 row 本身而不是 row._wrap —— 否则切回来时 attachStreamHost 会把 host 移到 #chat 下，
   // .content-wrap 脱离 .msg，max-width / 居中 / 内边距全部失效（表现为内容贴满两侧）。
@@ -168,7 +171,7 @@ async function streamChat(extra, resume, attach, opts) {
     if (old && old.isConnected) return old;
     if (!isCur()) return null;
     const box = document.createElement('div');
-    box.className = 'subagent-card';
+    box.className = 'subagent-card card-base';
     box.dataset.group = key;
     box.innerHTML = '<div class="subagent-head">'
       + '<button type="button" class="subagent-fold" title="收起 / 展开">'
@@ -230,16 +233,30 @@ async function streamChat(extra, resume, attach, opts) {
   // 调用的就变成这个 DOM 元素，抛 TypeError 把整条流打断。
   const liveTip = typing.querySelector('.live-text');
   const liveSec = typing.querySelector('.live-sec');
-  const setLive = (t) => {
-    if (liveTip && t && liveTip.textContent !== t) liveTip.textContent = t;
-    // 折叠头同步当前动作：收起时也能一眼看到在干什么；收尾时 styleFlow 会覆盖成总耗时
-    if (flowLabel && flowWrap && t && flowWrap.classList.contains('running')) {
-      const s = String(t);
-      flowLabel.textContent = s.length > 44 ? s.slice(0, 43) + '…' : s;
+  // 折叠头标题只放稳定信息（动作），易变细节（字数 / 字节数 / 文件名）只进状态条。
+  // 以前两者都塞进折叠头，输出阶段每帧带一次新字数，折叠头标题不停抖动。
+  const FLOW_LABEL_MAX = 36;        // 与 chat.js processFoldTitle 的 clipText(36) 同口径
+  const flowActionText = (t) => {
+    const s = String(t || '').replace(/\s+/g, ' ').trim();
+    return s.length > FLOW_LABEL_MAX ? s.slice(0, FLOW_LABEL_MAX - 1) + '…' : s;
+  };
+  // setLive(稳定主体, 易变细节)：细节拼进状态条，但不进折叠头。
+  const setLive = (t, detail) => {
+    const main = String(t == null ? '' : t);
+    const extra = detail == null ? '' : String(detail);
+    const tip = extra ? main + ' · ' + extra : main;
+    if (liveTip && liveTip.textContent !== tip) liveTip.textContent = tip;
+    // 折叠头同步当前动作：收起时也能一眼看到在干什么；收尾时 styleFlow 会覆盖成摘要
+    if (flowLabel && flowWrap && main && flowWrap.classList.contains('running')) {
+      const s = flowActionText(main);
+      if (s && flowLabel.textContent !== s) flowLabel.textContent = s;
     }
   };
+  // 秒数 / 计数的统一句式：一律字符串带单位后缀，空值清空，同值不重写
   const setLiveSec = (s) => {
-    if (liveSec) liveSec.textContent = s ? String(s) : '';
+    if (!liveSec) return;
+    const t = (s == null || s === '') ? '' : String(s);
+    if (liveSec.textContent !== t) liveSec.textContent = t;
   };
   const cur = document.createElement('span');
   cur.className = 'cursor';
@@ -255,6 +272,8 @@ async function streamChat(extra, resume, attach, opts) {
   // 定稿区只追加已完整的块，永不重建（富媒体 / 代码高亮不会重跑）；
   // 尾巴区是当前没写完的一段，节流重渲染。
   const liveEnabled = true;
+  const reduceMotion = !!(window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let liveBox = null;           // .md-live：已定稿的块
   let tailBox = null;           // .md-tail：当前未完成的一段
   let liveRendered = 0;         // acc 中已推进定稿区的长度（永远落在行首）
@@ -271,7 +290,7 @@ async function streamChat(extra, resume, attach, opts) {
   const PAINT_MS_LONG = 56;         // 尾巴偏长：解析成本上来了，降一档
   const PAINT_MS_FENCE = 90;        // 代码围栏未闭合：每帧重解析代价最高，再降一档
   const PAINT_MS_HIDDEN = 200;      // 标签页不可见：让出主线程，回来后立即补一帧
-  const TAIL_RENDER_MAX = 4000;     // 尾巴超过这个长度就不逐帧渲染（避免长代码块反复高亮）
+  const TAIL_RENDER_MAX = 8000;     // 尾巴超过这个长度就不逐帧渲染（避免长代码块反复高亮）
   let tailFence = false;            // 尾巴是否落在未闭合的代码围栏里（决定重绘频率）
   // 尾巴纯文本判定：没有换行、没有 Markdown 标记、也不是列表项开头。
   const TAIL_PLAIN_RE = /^[^\n`*_~[\]<>#|!\\]*$/;
@@ -351,36 +370,34 @@ async function streamChat(extra, resume, attach, opts) {
     const step = box._step || 1;
     box._hasSummary = !!head;      // 有摘要后，每秒计时器不再把标题改回「思考中… Ns」
     box._label.textContent = '步骤 ' + step + (head ? ' · ' + head : ' · 思考中');
-    // V4：状态条不只说“思考中”，而是「当前步骤 + 最后一小段思考」
-    if (head) setLive('第 ' + step + ' 步 · ' + clipText(head, 60));
+    // 折叠头只写稳定主体「第 N 步」，思考摘要属于每 150ms 会变的细节，只进状态条。
+    // 以前摘要拼进主串，折叠头标题跟着思考内容不停抖动。
+    if (head) setLive('第 ' + step + ' 步', clipText(head, 60));
   };
 
   // 过程组：内联在正文流里。每遇到一批过程块新建一个组，正文段出现时关闭。
-  const makeFlowRecord = (wrap, body, head, label, meta, time, caret, chips, failBtn) => {
+  const makeFlowRecord = (wrap, body, head, label, status, meta, time, caret, failBtn) => {
     const rec = {
-      wrap: wrap, body: body, head: head, label: label, meta: meta,
-      time: time, caret: caret, chips: chips || null, failBtn: failBtn || null,
+      wrap: wrap, body: body, head: head, label: label, status: status, meta: meta,
+      time: time, caret: caret, failBtn: failBtn || null,
       toggled: false, done: false, collapseScheduled: false,
     };
     liveFlows.push(rec);
     return rec;
   };
   const flowKind = () => String((endReason && endReason.kind) || '');
-  const flowTitle = (isLast) => {
-    const kind = flowKind();
-    if (!isLast) return '过程 · 已完成';
-    if (typeof processFoldLabel === 'function') {
-      return processFoldLabel({ total_ms: Date.now() - streamStart }, kind);
+  // 收尾标题 = 这一轮做了什么（工具摘要 / 思考首句），状态与耗时另有字段
+  const flowTitle = (rec) => {
+    if (typeof processFoldTitle === 'function') {
+      const t = processFoldTitle(rec ? rec.body : flow);
+      if (t) return t;
     }
-    if (kind === 'stopped') return '过程 · 已停止';
-    if (kind === 'network' || kind === 'server' || kind === 'error') return '过程 · 中断';
-    return '任务耗时 ' + workDuration(Date.now() - streamStart);
+    return '任务过程';
   };
   const styleFlow = (rec, isLast) => {
     if (!rec) return false;
     const kind = flowKind();
-    rec.label.textContent = flowTitle(isLast);
-    rec.time.textContent = '';
+    rec.label.textContent = flowTitle(rec);
     rec.wrap.classList.remove('running');
     rec.wrap.classList.toggle('done', isLast ? (!kind || kind === 'done') : true);
     rec.wrap.classList.toggle('stopped', isLast && kind === 'stopped');
@@ -388,17 +405,16 @@ async function streamChat(extra, resume, attach, opts) {
     const stats = (typeof processStats === 'function')
       ? processStats(rec.body) : { steps: 0, failed: 0 };
     rec.meta.textContent = (typeof flowMetaText === 'function') ? flowMetaText(stats) : '';
-    if (rec.chips && typeof fillProcessChips === 'function') {
-      fillProcessChips(rec.chips, rec.body);
-    }
     const failed = stats.failed > 0 || (isLast
       && (kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing'));
     rec.wrap.classList.toggle('has-fail', failed);
-    if (rec.head) {
-      rec.head.setAttribute('aria-label', '过程：' + rec.label.textContent
-        + (rec.meta.textContent ? '，' + rec.meta.textContent : '')
-        + '，点击展开或收起');
+    if (rec.status && typeof foldStatusText === 'function') {
+      rec.status.textContent = foldStatusText(kind, failed, false);
     }
+    if (rec.time) {
+      rec.time.textContent = isLast ? workDuration(Date.now() - streamStart) : '';
+    }
+    if (typeof syncFoldAria === 'function') syncFoldAria(rec.wrap);
     return failed;
   };
   const scheduleFlowCollapse = (rec) => {
@@ -420,7 +436,6 @@ async function streamChat(extra, resume, attach, opts) {
             }
           },
         });
-        rec.caret.textContent = '▸';
         rec.head.setAttribute('aria-expanded', 'false');
       }, 520);
     }, 620);
@@ -473,42 +488,19 @@ async function streamChat(extra, resume, attach, opts) {
     if (flow) return flow;
     flowWrap = document.createElement('div');
     flowWrap.className = 'process-fold running';
-    const head = document.createElement('div');
-    head.className = 'process-fold-head';
-    const dot = document.createElement('span');
-    dot.className = 'process-fold-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const title = document.createElement('span');
-    title.className = 'process-fold-title';
-    title.textContent = '过程 · 进行中';
-    // 动作摘要 chips（读取 2 个文件 / 修改 1 个文件）：窄屏由 CSS 隐藏
-    const chips = document.createElement('span');
-    chips.className = 'process-fold-chips';
-    // 折叠头上的一行统计（N 步 / N 步失败）：收起时也能看出这一轮做了多少事
-    const meta = document.createElement('span');
-    meta.className = 'process-fold-meta';
-    const time = document.createElement('span');
-    time.className = 'process-fold-time';
-    const failBtn = document.createElement('button');
-    failBtn.type = 'button';
-    failBtn.className = 'process-fold-fail';
-    failBtn.textContent = '查看失败';
-    const caret = document.createElement('span');
-    caret.className = 'process-fold-caret';
-    caret.textContent = '▾';
-    head.appendChild(dot);
-    head.appendChild(title);
-    head.appendChild(chips);
-    head.appendChild(meta);
-    head.appendChild(time);
-    head.appendChild(failBtn);
-    head.appendChild(caret);
+    // 与历史回显共用一个头部构造，避免两边字段 / 顺序各写一套
+    const parts = buildFoldHead({ title: '正在处理…', status: '进行中' });
+    const head = parts.head;
+    const title = parts.title;
+    const meta = parts.meta;
+    const time = parts.time;
+    const failBtn = parts.failBtn;
+    const caret = parts.caret;
     const body = document.createElement('div');
     body.className = 'chat-flow process-fold-body';
     const bodyId = 'pf-live-' + (++_liveFoldSeq);
     body.id = bodyId;
     head.setAttribute('aria-controls', bodyId);
-    head.setAttribute('aria-label', '过程：进行中，点击展开或收起');
     flowWrap.appendChild(head);
     flowWrap.appendChild(body);
     // 闭包里必须用这一条自己的 wrap：外层 flowWrap 会在下一次 ensureFlow 时被改指向新折叠，
@@ -520,19 +512,19 @@ async function streamChat(extra, resume, attach, opts) {
     };
     const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
     row._wrap.insertBefore(flowWrap, anchor);
-    const rec = makeFlowRecord(flowWrap, body, head, title, meta, time, caret,
-                               chips, failBtn);
+    const rec = makeFlowRecord(flowWrap, body, head, title, parts.status, meta,
+                               time, caret, failBtn);
     const toggle = () => {
       rec.toggled = true;
       const next = !foldIsOpen(selfWrap, 'collapsed');
       foldTransition(selfWrap, body, next, { cls: 'collapsed' });
       if (next && typeof expandFoldSteps === 'function') expandFoldSteps(body);
-      caret.textContent = next ? '▾' : '▸';
       head.setAttribute('aria-expanded', next ? 'true' : 'false');
     };
     head.onclick = toggle;
     makeClickable(head, toggle, '展开 / 收起过程');
     head.setAttribute('aria-expanded', 'true');
+    if (typeof syncFoldAria === 'function') syncFoldAria(flowWrap);
     flow = body;
     flowHead = head;
     flowLabel = title;
@@ -699,8 +691,15 @@ async function streamChat(extra, resume, attach, opts) {
     // 围栏外就整段推进定稿区（只切到最后一行，半行留在尾巴），
     // 围栏内则退回纯文本，避免每帧高亮几千行代码。
     if (view.length - next > TAIL_RENDER_MAX && !fence) {
-      const nl = view.lastIndexOf('\n');
-      if (nl >= next) next = nl + 1;
+      // 超长尾巴：优先在「段落边界」推进定稿区，不在段落中间切。
+      // 以前按最后一个换行切，切点落在段落内部，前后两半格式不一致（列表被拦腰截断）。
+      const para = view.lastIndexOf('\n\n', next + TAIL_RENDER_MAX);
+      if (para >= next) {
+        next = para + 2;
+      } else {
+        const nl = view.lastIndexOf('\n');
+        if (nl >= next) next = nl + 1;
+      }
     }
     if (next > liveRendered) {
       const html = safeRenderMarkdown(view.slice(liveRendered, next));
@@ -719,7 +718,9 @@ async function streamChat(extra, resume, attach, opts) {
       liveRendered = next;
     }
     const tail = holdBackPartialMarker(view.slice(liveRendered));
-    if (tail.length > TAIL_RENDER_MAX) {
+    if (tail.length > TAIL_RENDER_MAX && (fence || tailIsPlain(tail))) {
+      // 只有「未闭合代码围栏」或纯文本才退回 textContent：超长 Markdown 段落
+      // 直接贴原文会出现 ** / ` / 列表符号，看起来像格式错乱。
       tailBox.className = 'md-tail plain';
       tailBox.textContent = tail;
     } else if (!fence && tailIsPlain(tail)) {
@@ -737,7 +738,7 @@ async function streamChat(extra, resume, attach, opts) {
       if (window.enhanceRichMedia) window.enhanceRichMedia(tailBox);
     }
     // 输出阶段把「已经上屏多少字」带上，让用户看到确实在推进
-    if (phase === 'output') setLive('正在输出 · ' + revealPos + ' 字');
+    if (phase === 'output') setLive('正在输出', revealPos + ' 字');
     if (wasAtBottom) {
       if (typeof followScroll === 'function') followScroll();
       else scrollToBottom(true);
@@ -775,6 +776,11 @@ async function streamChat(extra, resume, attach, opts) {
   };
   const startReveal = () => {
     if (!liveEnabled || revealRaf) return;
+    if (reduceMotion) {
+      revealPos = acc.length;
+      schedulePaint();
+      return;
+    }
     if (revealPos >= acc.length) return;
     revealRaf = requestAnimationFrame(revealTick);
   };
@@ -1031,15 +1037,15 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'doc_parsing') {
           docChipRender(obj, 'parsing');
           const _cnt = obj.count ? ('（' + ((Number(obj.index) || 0) + 1) + '/' + obj.count + '）') : '';
-          setLive('正在解析附件' + _cnt + '｜' + (obj.name || '附件'));
+          setLive('正在解析附件' + _cnt, obj.name || '附件');
           scrollToBottom();
         } else if (obj.type === 'doc_progress') {
           // 逐页进度：长 PDF / 扫描件解析可能要几十秒，状态条必须持续动，否则像卡死
           docChipRender(obj, 'progress');
           if (obj.total) {
             const stageLabel = ({ text: '读取', render: '渲染', ocr: '识别' })[obj.stage] || '解析';
-            setLive('正在' + stageLabel + '附件 ' + obj.done + '/' + obj.total + ' 页｜' +
-                    (obj.name || ''));
+            setLive('正在' + stageLabel + '附件',
+                    obj.done + '/' + obj.total + ' 页 · ' + (obj.name || ''));
           }
         } else if (obj.type === 'doc_ok') {
           docChipRender(obj, obj.error ? 'error' : 'ok');
@@ -1117,7 +1123,7 @@ async function streamChat(extra, resume, attach, opts) {
           if (row._recallTip) { row._recallTip.remove(); row._recallTip = null; }
           // 上一轮的正文与这一轮之间留一个空行，最终 markdown 才不会粘成一段
           if (acc && acc.slice(-2) !== '\n\n') { acc += '\n\n'; pushText('\n\n'); }
-          thinkBox = buildThinkBlock('', true);
+          thinkBox = buildThinkBlock('', false);
           thinkBox._step = obj.n || 0;
           thinkBox._label.textContent = '步骤 ' + (obj.n || 1) + ' · 思考中…';
           setLive('第 ' + (obj.n || 1) + ' 步 · 思考中');
@@ -1206,7 +1212,7 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'reasoning') {
           retryWait = null;
           if (!thinkBox) {
-            thinkBox = buildThinkBlock('', true);
+            thinkBox = buildThinkBlock('', false);
             thinkBox._step = row._toolStep || 1;
             thinkBox._label.textContent = '步骤 ' + thinkBox._step + ' · 思考中…';
             ensureFlow().appendChild(thinkBox);
@@ -1245,11 +1251,14 @@ async function streamChat(extra, resume, attach, opts) {
           const _rt = String(obj.text || '');
           if (!sawError && (_rt.trim() || !acc.trim())) serverFinalText = _rt;
         } else if (obj.type === 'warn') {
-          // 收尾提醒：回答被截断 / 本轮没有正文（以前是无声结束，看不到原因）
-          const t = (acc ? '\n\n' : '') + obj.message;
-          acc += t;
-          liveText(live, t);
-          pushText(t);
+          // 系统提醒（截断 / 超窗 / 压缩）：独立成条，不再拼进正文。
+          // 以前 acc += message，用户看到的是「AI 突然说了句系统提示」，正文也被污染。
+          const note = document.createElement('div');
+          note.className = 'msg-warn';
+          note.textContent = obj.message;
+          (row._warnNotes = row._warnNotes || []).push(note);
+          row._wrap.appendChild(note);
+          keepLiveLast();               // 状态条常驻在正文下方
           scrollToBottom();
         } else if (obj.type === 'rewind') {
           // 整步重试：把本次失败尝试已经流出来的正文从界面与 acc 里回滚。
@@ -1301,7 +1310,7 @@ async function streamChat(extra, resume, attach, opts) {
           const times = mode === 'always'
             ? ('第 ' + (obj.n || 1) + ' 次')
             : ((obj.n || 1) + '/' + (obj.limit || 1));
-          setLive(why + '，正在重试 · ' + times);
+          setLive(why + '，正在重试', times);
           setLiveSec(waitMs ? ('等待 ' + Math.ceil(waitMs / 1000) + 's') : '');
           lastContentAt = Date.now();
           contentStaleShown = false;
@@ -1408,13 +1417,13 @@ async function streamChat(extra, resume, attach, opts) {
           const many = (obj.calls || 0) > 1 ? ' · ' + obj.calls + ' 个调用' : '';
           toolPending.textContent = '正在生成 ' + name + ' 参数 · '
             + fmtBytes(obj.bytes) + many;
-          setLive('正在生成工具调用 ' + name + ' · ' + fmtBytes(obj.bytes));
+          setLive('正在生成工具调用 ' + name, fmtBytes(obj.bytes));
           setLiveSec('');
           phase = 'toolgen';
           followProcessStep(toolPending);
         } else if (obj.type === 'script_log') {
           // Code Mode 脚本的实时日志：只更新状态条，不写进正文
-          setLive('脚本 · ' + String(obj.text || '').slice(0, 60));
+          setLive('脚本运行中', String(obj.text || '').slice(0, 60));
         } else if (obj.type === 'tool') {
           beginProcessPhase(obj.name);        // 兜底：没有 tool_stream 的供应商在这里收口
           clearToolPending();
@@ -1447,7 +1456,6 @@ async function streamChat(extra, resume, attach, opts) {
           const card = buildToolCard(obj.name, obj.args, true);
           const g = toolGroup(row);        // 归进「步骤组」，标题实时更新
           // 新步骤自动展开：上一步收起的组如果又被复用，先展开再放卡片
-          if (g.collapseTimer) { clearTimeout(g.collapseTimer); g.collapseTimer = 0; }
           if (g.el.classList.contains('collapsed')) setToolGroupOpen(g, true, false);
           g.body.appendChild(card);
           g.pending++;
@@ -1501,21 +1509,17 @@ async function streamChat(extra, resume, attach, opts) {
             if (obj.ok === false) g.failed++;
             if (obj.write) row._wroteTurn = true;      // 供「回滚本轮」按钮判断
             toolGroupTitle(g);
-            // 这一组都跑完了：延迟收起已完成的步骤（有失败 / 用户手动展开过时
-            // autoCollapseToolGroup 自己会拒绝，错误始终留在视线里）
-            if (g.pending === 0) {
-              if (g.collapseTimer) clearTimeout(g.collapseTimer);
-              g.collapseTimer = setTimeout(() => {
-                g.collapseTimer = 0;
-                if (g.pending === 0) autoCollapseToolGroup(g);
-              }, 1200);
-            }
+            // 这一组跑完后不再定时自动收起：以前 1200ms 后收起，用户常遇到
+            // 「读着读着内容自己消失」。现在只在这一步结束（下一条 step）或整轮结束时收起。
           }
           // 同一批还有工具在跑就继续计时；全跑完则回到「等模型」
           setLive((row._toolGroup && row._toolGroup.pending > 0) ? '并行执行中' : '继续思考');
           phase = (row._toolGroup && row._toolGroup.pending > 0) ? 'tool' : 'think';
           phaseAt = Date.now();
-          ideOnToolDone(obj, row, sid);
+          // tool_done 事件本身不带 args：用建卡时记下的参数补上，
+          // 否则 ideOnToolDone 取不到路径，边改边显示的改动卡 / 文件树高亮 / 审阅队列都不会出现。
+          ideOnToolDone(card && card._toolArgs ? Object.assign({}, obj, { args: card._toolArgs }) : obj,
+                        row, sid);
           if (!card) scrollToBottom();
           else followProcessStep(card);
         } else if (obj.type === 'diagram') {
@@ -1713,7 +1717,9 @@ async function streamChat(extra, resume, attach, opts) {
         const view = buildBlocksView(doneBlocks, doneTiming,
                                      (endReason && endReason.kind) || '',
                                      { tools: doneTools || [], open: wasOpen,
-                                       openMap: openMap });
+                                       openMap: openMap,
+                                       foldKeyBase: row.dataset.idx != null
+                                         ? 'm' + row.dataset.idx : '' });
         row._lastView = view;
         // 流式期间创建的所有过程组、正文段、提问卡作废，统一按落库的块重排
         liveFlows.forEach((rec) => { if (rec.wrap) rec.wrap.remove(); });
@@ -1829,6 +1835,14 @@ async function streamChat(extra, resume, attach, opts) {
       row._raw = shown;
       row._wrap.appendChild(buildActions(row, () => row._raw || '', idx, 'ai'));
     }
+    // 系统提醒统一摆到正文之后、操作条之前：收尾重排会把正文段追加到 _wrap 末尾，
+    // 流式期间插入的位置会被顶到正文上面。
+    if (row._warnNotes && row._warnNotes.length) {
+      const acts = row._wrap.querySelector('.msg-actions');
+      row._warnNotes.forEach((n) => {
+        if (acts) row._wrap.insertBefore(n, acts); else row._wrap.appendChild(n);
+      });
+    }
     // 中断原因放在这条消息的最末尾
     if (!bg && endReason
         && typeof buildEndNote === 'function' && row._wrap) {
@@ -1840,6 +1854,9 @@ async function streamChat(extra, resume, attach, opts) {
     // 停止 / 断流时收不到 done：本轮已经写过的文件也要结算进审阅队列，
     // 否则 pending 留到下一轮，会和同一文件的下一次写入合并成一条（baseToken 串轮）。
     if (!bg && !gotDone && typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, true, sid);
+    // 正常收到 done：内容已经落库，这一行不再是「未落库实时行」。
+    // 断流 / 停止时保留 data-live，回放接管会用它清掉半截旧行。
+    if (gotDone && row) delete row.dataset.live;
     // 后台会话：丢掉 live host（结果已落盘，切回去会从消息重建），标未读
     const bgTitle = bg ? ((mine && mine.title) || '新对话') : '';
     unregisterStream(sid, !bg);

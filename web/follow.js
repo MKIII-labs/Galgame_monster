@@ -480,11 +480,40 @@ function syncBottomBtn() {
   btn.classList.toggle('off', empty || (followPinned() && nearBottom()));
 }
 
-function rememberChatScroll() {
+/* 记「读到哪」而不是只记像素：
+   - 在底部：只记 atBottom，切回直接贴底（内容变高/变矮都不会偏上）；
+   - 在中间：记首条可见消息的 data-idx + 行内偏移，恢复时按 DOM 重新算像素，
+     避免图片 / 富媒体 / 不同渲染窗口导致的高度差。 */
+function chatScrollAnchor(c) {
+  if (!c) return null;
+  const cr = c.getBoundingClientRect();
+  const rows = c.querySelectorAll('.msg[data-idx]');
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    const r = row.getBoundingClientRect();
+    if (r.bottom > cr.top + 1) {
+      return { idx: Number(row.dataset.idx), offset: r.top - cr.top };
+    }
+  }
+  return null;
+}
+
+/* withAnchor=true 只在「切走会话」时调用：滚动中每帧都扫一遍消息行会很贵，
+   平时只记轻量的 top / atBottom。 */
+function rememberChatScroll(withAnchor) {
   const c = chatBox();
   const sid = state.sessions.current;
   if (!c || !sid) return;
-  _chatScrollMem.set(String(sid), c.scrollTop);
+  const atBottom = isAtBottom(FOLLOW_SLOP);
+  const mem = { top: c.scrollTop, atBottom: atBottom };
+  if (!atBottom && withAnchor) {
+    const anchor = chatScrollAnchor(c);
+    if (anchor && Number.isFinite(anchor.idx)) {
+      mem.anchorIdx = anchor.idx;
+      mem.anchorOffset = anchor.offset;
+    }
+  }
+  _chatScrollMem.set(String(sid), mem);
 }
 
 function isAtBottom(px) {
@@ -544,32 +573,87 @@ function settleChatBottom(delays) {
 }
 window.settleChatBottom = settleChatBottom;
 
-function restoreChatScroll(sid) {  const c = chatBox();
+/* 恢复序号：用户滚动 / 连续切会话会让旧的定时校准自动作废。 */
+let _restoreSeq = 0;
+
+/** 按锚点算目标 scrollTop：消息行可能被换窗口重建，找不到精确行时取最近的后一行。 */
+function anchorTarget(c, mem) {
+  if (!mem || !Number.isFinite(mem.anchorIdx)) return null;
+  let row = c.querySelector('.msg[data-idx="' + mem.anchorIdx + '"]');
+  if (!row) {
+    const rows = c.querySelectorAll('.msg[data-idx]');
+    for (let i = 0; i < rows.length; i += 1) {
+      if (Number(rows[i].dataset.idx) >= mem.anchorIdx) { row = rows[i]; break; }
+    }
+  }
+  if (!row) return null;
+  const cr = c.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const off = Number.isFinite(mem.anchorOffset) ? mem.anchorOffset : 0;
+  return c.scrollTop + (r.top - cr.top) - off;
+}
+
+function restoreChatScroll(sid) {
+  const c = chatBox();
   if (!c) return;
-  const y = _chatScrollMem.get(String(sid || ''));
-  if (!CHAT_FOLLOW) {
-    // 初始化早期（还没 bind）：退化为直接定位，避免停在顶部
-    if (typeof y === 'number') c.scrollTop = y;
-    else if ($('#empty')) c.scrollTop = 0;
-    else c.scrollTop = c.scrollHeight;
-    return;
+  const raw = _chatScrollMem.get(String(sid || ''));
+  const mem = typeof raw === 'number' ? { top: raw, atBottom: false } : raw;
+  const seq = ++_restoreSeq;
+  const apply = () => {
+    if (seq !== _restoreSeq) return;
+    if (!CHAT_FOLLOW) {
+      // 初始化早期（还没 bind）：退化为直接定位，避免停在顶部
+      if (mem && mem.atBottom) c.scrollTop = c.scrollHeight;
+      else if (mem && typeof mem.top === 'number') c.scrollTop = mem.top;
+      else if ($('#empty')) c.scrollTop = 0;
+      else c.scrollTop = c.scrollHeight;
+      return;
+    }
+    if (mem && mem.atBottom) {
+      // 切走时就在底部：直接贴回新的底部，不再靠旧像素值猜
+      _restoreScrollUntil = Date.now() + 160;
+      CHAT_FOLLOW.suspend(160);
+      _followBottom = true;
+      CHAT_FOLLOW.setPinned(true, 'restore');
+      CHAT_FOLLOW.snap();
+      syncBottomBtn();
+      return;
+    }
+    let target = anchorTarget(c, mem);
+    if (target == null && mem && typeof mem.top === 'number') target = mem.top;
+    if (target != null) {
+      _restoreScrollUntil = Date.now() + 160;
+      CHAT_FOLLOW.suspend(160);
+      CHAT_FOLLOW.setTop(target);
+      _followBottom = false;
+      CHAT_FOLLOW.setPinned(false, 'restore');
+    } else if ($('#empty')) {
+      _followBottom = true;
+      CHAT_FOLLOW.setPinned(true, 'restore');
+      c.scrollTop = 0;
+    } else {
+      _followBottom = true;
+      CHAT_FOLLOW.snap();
+    }
+    syncBottomBtn();
+  };
+  apply();
+  // 图片 / 字体 / 富媒体迟到会改变行高：短时间内按锚点重复校准。
+  // 用户一旦滚动或按键，_restoreSeq 变化，后续校准自动作废。
+  if (CHAT_FOLLOW && mem && !mem.atBottom && Number.isFinite(mem.anchorIdx)) {
+    const deadline = Date.now() + 2600;
+    [80, 240, 600, 1200, 2200].forEach((delay) => {
+      setTimeout(() => {
+        if (seq !== _restoreSeq || Date.now() > deadline) return;
+        const target = anchorTarget(c, mem);
+        if (target == null || Math.abs(c.scrollTop - target) <= 1) return;
+        _restoreScrollUntil = Date.now() + 160;
+        CHAT_FOLLOW.suspend(160);
+        CHAT_FOLLOW.setTop(target);
+        syncBottomBtn();
+      }, delay);
+    });
   }
-  if (typeof y === 'number') {
-    _restoreScrollUntil = Date.now() + 320;
-    CHAT_FOLLOW.suspend(320);
-    CHAT_FOLLOW.setTop(y);
-    const atBottom = CHAT_FOLLOW.isAtBottom(FOLLOW_SLOP);
-    _followBottom = atBottom;
-    CHAT_FOLLOW.setPinned(atBottom, 'restore');
-  } else if ($('#empty')) {
-    _followBottom = true;
-    CHAT_FOLLOW.setPinned(true, 'restore');
-    c.scrollTop = 0;
-  } else {
-    _followBottom = true;
-    CHAT_FOLLOW.snap();
-  }
-  syncBottomBtn();
 }
 
 /* ---------------- 过程折叠区跟随 ---------------- */
@@ -832,6 +916,12 @@ function bindChatFollow() {
     },
   });
   CHAT_FOLLOW.bind();
+  // 用户一旦主动滚动 / 按键 / 拖滚动条，立即停止「恢复位置的延迟校准」，
+  // 否则迟到的图片加载会把用户刚滚到的位置再拽回去。
+  ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
+    box.addEventListener(type, () => { _restoreSeq += 1; },
+                         { capture: true, passive: type !== 'keydown' });
+  });
   watchProcessScroll();
   const btn = $('#btn-bottom');
   if (btn) btn.onclick = () => scrollToBottomSmooth();

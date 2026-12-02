@@ -297,10 +297,10 @@ function drawUsageBars(data) {
       axisLine: { lineStyle: { color: c.line } },
     },
     yAxis: [
-      { type: 'value', name: 'tokens', nameTextStyle: { color: c.axis, fontSize: 11 },
+      { type: 'value', name: 'tokens', nameTextStyle: { color: c.axis, fontSize: 12 },
         axisLabel: { color: c.axis, formatter: axisNum },
         splitLine: { lineStyle: { color: c.line } } },
-      { type: 'value', name: '次数', nameTextStyle: { color: c.axis, fontSize: 11 },
+      { type: 'value', name: '次数', nameTextStyle: { color: c.axis, fontSize: 12 },
         axisLabel: { color: c.axis }, splitLine: { show: false }, minInterval: 1 },
     ],
     series: [

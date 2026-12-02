@@ -1,6 +1,6 @@
 /** 会话附件目录：对齐 app/uploads.py 的 _upload_dir / _referenced_files / drop_upload_files。 */
 import {
-  existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
   unlinkSync, writeFileSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -158,6 +158,35 @@ export function referencedFiles(m: unknown): string[] {
     }
   }
   return names;
+}
+
+/** 把某条消息已留存的图片读回内存（base64），用于重发 / 继续时重新附图。 */
+export function readMessageImages(
+  sid: unknown,
+  msg: unknown,
+  limit = 4,
+): Array<{ mime: string; data: string }> {
+  const out: Array<{ mime: string; data: string }> = [];
+  const cap = Math.max(1, Math.trunc(limit || 4));
+  for (const im of msgImages(msg)) {
+    const name = basename(String(im["file"] || im["name"] || ""));
+    if (!name) continue;
+    const p = uploadPath(sid, name);
+    if (!p) continue;
+    let raw: Buffer;
+    try {
+      raw = readFileSync(p);
+    } catch {
+      continue;
+    }
+    if (!raw.length) continue;
+    out.push({
+      mime: String(im["mime"] || "") || mimeByExt(extname(name)),
+      data: raw.toString("base64"),
+    });
+    if (out.length >= cap) break;
+  }
+  return out;
 }
 
 /** 删除这些消息引用的附件文件（撤回 / 清空会话用）。 */

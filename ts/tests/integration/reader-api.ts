@@ -28,7 +28,7 @@ mkdirSync(box, { recursive: true });
 /** 生成一份最小合法 PDF（带正确 xref 偏移）。 */
 function makePdf(lines: string[]): Uint8Array {
   const content = lines.map((ln, i) =>
-    `BT /F1 18 Tf 72 ${720 - i * 28} Td (${ln}) Tj ET`).join("\n");
+    `BT /F1 18 Tf 72 ${720 - i * 20} Td (${ln}) Tj ET`).join("\n");
   const objs = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -140,20 +140,23 @@ async function main(): Promise<void> {
 
   const opened = await post(base, "/api/reader/open", { path: "doc.pdf", lang: "zh" });
   const blocks = (opened["blocks"] as Dict[]) ?? [];
+  const bid = String(blocks[0]?.["id"] ?? "");
   check("打开 PDF", opened["ok"] === true && opened["file_type"] === "pdf"
     && opened["pages"] === 1 && opened["parsed_pages"] === 1
-    && blocks.length === 1 && blocks[0]?.["id"] === "p1b1"
-    && blocks[0]?.["page"] === 1 && blocks[0]?.["kind"] === "paragraph"
-    && blocks[0]?.["text"] === "Hello Reader\nSecond line here"
-    && blocks[0]?.["size"] === 18
+    && blocks.length === 1 && /^p1b[0-9a-f]{10}$/.test(String(blocks[0]?.["id"]))
+    && blocks[0]?.["page"] === 1 && blocks[0]?.["kind"] === "text"
+    && blocks[0]?.["text"] === "Hello Reader Second line here"
+    && blocks[0]?.["size"] === 9.9
     && Array.isArray(opened["sizes"]) && (opened["sizes"] as unknown[]).length === 1,
     JSON.stringify({ opened, blocks }));
 
-  check("打开结果附带空翻译与批注", JSON.stringify(opened["translations"]) === "{}"
+  const autoDoc = opened["document"] as Dict | null;
+  check("打开结果附带空翻译与批注（文献信息自动补全）", JSON.stringify(opened["translations"]) === "{}"
     && opened["formula_ai"] === false
     && Array.isArray(opened["annotations"])
     && (opened["annotations"] as unknown[]).length === 0
-    && opened["document"] === null, JSON.stringify({
+    && Boolean(autoDoc) && String(autoDoc?.["title"]).includes("Hello Reader")
+    && Array.isArray(autoDoc?.["authors"]), JSON.stringify({
       t: opened["translations"], a: opened["annotations"], d: opened["document"],
     }));
 
@@ -164,7 +167,7 @@ async function main(): Promise<void> {
   const found = await post(base, "/api/reader/search", { path: "doc.pdf", q: "second" });
   const hits = (found["items"] as Dict[]) ?? [];
   check("全文查找", found["ok"] === true && found["total"] === 1 && hits.length === 1
-    && hits[0]?.["page"] === 1 && hits[0]?.["block_id"] === "p1b1"
+    && hits[0]?.["page"] === 1 && hits[0]?.["block_id"] === bid
     && hits[0]?.["quote"] === "Second"
     && String(hits[0]?.["snippet"]).includes("Hello Reader"),
     JSON.stringify(found));
@@ -172,7 +175,7 @@ async function main(): Promise<void> {
   const crossLine = await post(base, "/api/reader/search", { path: "doc.pdf", q: "readersecond" });
   const ch = ((crossLine["items"] as Dict[]) ?? [])[0] ?? {};
   check("跨行归一化命中", crossLine["total"] === 1
-    && String(ch["quote"]).includes("\n"), JSON.stringify(crossLine));
+    && String(ch["quote"]).includes("Reader Second"), JSON.stringify(crossLine));
 
   const none = await post(base, "/api/reader/search", { path: "doc.pdf", q: "machine learning" });
   check("无命中", none["ok"] === true && none["total"] === 0
@@ -255,14 +258,14 @@ async function main(): Promise<void> {
 
   // ---- 阅读器批注 ----
   const asave = await post(base, "/api/reader/anno/save", {
-    path: "doc.pdf", block_id: "p1b1", page: 1, quote: "Hello",
+    path: "doc.pdf", block_id: bid, page: 1, quote: "Hello",
     answer: "这是回答", question: "什么意思？",
   });
   const aitems = (asave["items"] as Dict[]) ?? [];
   const aid = String(asave["id"] ?? "");
   check("保存批注", asave["ok"] === true && aid.length > 0 && aitems.length === 1
     && aitems[0]?.["id"] === aid && aitems[0]?.["page"] === 1
-    && aitems[0]?.["block_id"] === "p1b1" && aitems[0]?.["side"] === "src"
+    && aitems[0]?.["block_id"] === bid && aitems[0]?.["side"] === "src"
     && aitems[0]?.["kind"] === "qa" && aitems[0]?.["answer"] === "这是回答",
     JSON.stringify(asave));
 

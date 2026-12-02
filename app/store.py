@@ -8,10 +8,12 @@ import threading
 import time
 import uuid
 
-APP_VERSION = "3.5.2"
+APP_VERSION = "3.6.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_DIR = os.path.join(ROOT, "web")
-DATA_DIR = os.path.join(ROOT, "data")             # 运行时数据（整目录 gitignore）
+# 运行时数据（整目录 gitignore）。GM_DATA_DIR 仅用于迁移期的隔离测试
+# （parity 会起第二个 Python 进程指向临时目录），不设置时行为与从前完全一致。
+DATA_DIR = os.environ.get("GM_DATA_DIR") or os.path.join(ROOT, "data")
 RESOURCES_DIR = os.path.join(ROOT, "resources")   # 随项目发布的静态资源
 
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -62,6 +64,19 @@ def peek_live_flags(sid):
     with _lock:
         row = LIVE_SESSION_FLAGS.get(key)
         return dict(row) if isinstance(row, dict) else None
+
+
+def stream_active(sid):
+    """该会话当前是否登记了活跃的聊天流。
+
+    Python 已不再承载聊天主链路（默认由 TS 处理），这里只反映本进程内
+    是否还有登记中的流；供 Python 单进程工具接口做互斥判断。
+    """
+    key = str(sid or "").strip()
+    if not key:
+        return False
+    with _lock:
+        return key in ACTIVE_STREAMS
 
 
 def request_stop(sid):

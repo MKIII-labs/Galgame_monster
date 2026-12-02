@@ -241,11 +241,22 @@
   function applyPrefs() {
     var root = document.getElementById('rd-root');
     if (!root) return;
-    root.style.setProperty('--rd-fs', prefs.fs + 'px');
-    root.style.setProperty('--rd-lh', String(prefs.lh));
+    // 「跟随全局」只影响阅读器的正文显示，不改写用户自己的 Aa 偏好：
+    // 关掉跟随就能回到原来的 fs / lh。
+    var follow = !!(typeof state !== 'undefined' && state.config && state.config.reader_follow_global_font);
+    var fs = prefs.fs;
+    var lh = prefs.lh;
+    if (follow) {
+      var fsScale = Number(state.config.ui_font_scale) || 1;
+      var lhScale = Number(state.config.ui_line_scale) || 1;
+      fs = Math.max(13, Math.min(24, Math.round(16 * fsScale)));
+      lh = Math.max(1.4, Math.min(2.4, Math.round(1.85 * lhScale * 100) / 100));
+    }
+    root.style.setProperty('--rd-fs', fs + 'px');
+    root.style.setProperty('--rd-lh', String(lh));
     root.classList.toggle('rd-no-left', !prefs.left);
     var fsEl = $('.rd-fs-val', root);
-    if (fsEl) fsEl.textContent = prefs.fs;
+    if (fsEl) fsEl.textContent = follow ? (fs + '·跟') : String(prefs.fs);
     var pzEl = $('.rd-pz-val', root);
     if (pzEl) pzEl.textContent = Math.round(RD.zoom * 100) + '%';
     var lbtn = $('.rd-left-toggle', root);
@@ -1625,6 +1636,8 @@
   async function open(rel) {
     var root = ensureRoot();
     root.classList.remove('hidden');
+    // 场景化护眼：打开阅读器时按配置决定是否临时切到柔和暖色
+    if (typeof refreshEyeCare === 'function') refreshEyeCare();
     if (typeof gmPageIn === 'function') {
       gmPageIn(root.querySelector('.rd-card') || root);
     }
@@ -1753,6 +1766,8 @@
     RD.thumbs = {}; RD.thumbOrder = [];
     if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } RD.pdf = null; }
     root.classList.add('hidden');
+    // 读器关闭后撤销「阅读时自动护眼」，回到用户手动档位或夜间档
+    if (typeof refreshEyeCare === 'function') refreshEyeCare();
     var setBox = $('.rd-settings', root);
     if (setBox) setBox.classList.add('hidden');
     hideMore();
@@ -2023,7 +2038,11 @@
       if (!rect && Number(b.page) === Number(pageNo)) rect = b.rect;
       if (!rect) continue;
       RD.blockById[b.id] = b;
-      items.push({ block: b, rect: rect, text: tr });
+      // 遮盖用 cover_rect（含字形的 descent），排版仍用 rect：
+      // 否则基线以下的逗号 / 括号会露成一排小黑点。
+      var cover = (Number(b.page) === Number(pageNo)
+        && b.cover_rect && b.cover_rect.length === 4) ? b.cover_rect : rect;
+      items.push({ block: b, rect: rect, cover: cover, text: tr });
     }
     if (!items.length) { st.layer.innerHTML = ''; RD.tblockEls[pageNo] = {}; return; }
     var geo = pageTransGeo(pageNo);
@@ -2291,7 +2310,11 @@
       if (gen !== RENDER.gen || RD.pages[no] !== st) return;
       st.page = page;
       var base = page.getViewport({ scale: 1 });
-      var availW = Math.max(180, left.clientWidth - 28);
+      // 用 .rd-pages 的实际宽度算缩放：原页模式 / 并排模式下 CSS 的宽度上限
+      // （800 / 1000）会直接生效，页面不会再被拉到窗口宽度。
+      var pagesHost = $('.rd-pages');
+      var availW = Math.max(180,
+        (pagesHost && pagesHost.clientWidth) || (left.clientWidth - 28));
       var availH = Math.max(180, left.clientHeight - 28);
       var fit;
       if (RD.zoomMode === 'page') fit = Math.min(availW / base.width, availH / base.height);
@@ -3375,6 +3398,38 @@
     return '<span class="rd-math">' + escapeHtml(t) + '</span>';
   }
 
+  var LATEX_FALLBACK = {
+    ldots: '…', dots: '…', cdots: '⋯',
+    lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉',
+    leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ne: '≠', approx: '≈',
+    in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', cup: '∪', cap: '∩',
+    setminus: '\\', times: '×', cdot: '·', pm: '±', infty: '∞',
+    rightarrow: '→', to: '→', Rightarrow: '⇒', sum: '∑', prod: '∏', int: '∫',
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ',
+    lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', phi: 'φ', omega: 'ω'
+  };
+  var MATHBB_FALLBACK = { Z: 'ℤ', N: 'ℕ', R: 'ℝ', Q: 'ℚ', C: 'ℂ', P: 'ℙ' };
+
+  /* KaTeX 排不了（坏 LaTeX / \text{中文}）时的降级：把常见命令转成 Unicode 纯文本，
+     至少不把 $$...$$、\lfloor 这种源码直接摊在译文里。 */
+  function latexFallback(tex) {
+    var t = String(tex || '');
+    t = t.replace(/\\tag\{[^{}]*\}/g, '');
+    t = t.replace(/\\mathbb\{([A-Za-z])\}/g, function (m, k) {
+      return MATHBB_FALLBACK[k] || k;
+    });
+    t = t.replace(/\\(?:mathrm|mathbf|mathit|text|operatorname)\s*\{([^{}]*)\}/g, '$1');
+    t = t.replace(/\\sqrt\[([^\]]*)\]\{([^{}]*)\}/g, '√$2');
+    t = t.replace(/\\sqrt\s*\{([^{}]*)\}/g, '√$1');
+    t = t.replace(/\\left|\\right|\\[,;! ]/g, '');
+    t = t.replace(/\\([A-Za-z]+)/g, function (m, name) {
+      return LATEX_FALLBACK[name] || name;
+    });
+    t = t.replace(/\\([{}%$&#_])/g, '$1');
+    t = t.replace(/[{}]/g, '');
+    return t.replace(/\s{2,}/g, ' ').trim();
+  }
+
   function formatInline(text, math) {
     var raw = String(text || '');
     var out = '', last = 0, m;
@@ -3389,8 +3444,19 @@
       } else {
         var tex = m[2] != null ? m[2] : m[3];
         var html = mathInlineHtml(tex, m[2] != null);
-        out += (html === false ? escapeHtml(tex)
-          : (html == null ? escapeHtml(m[0]) : html));
+        if (html === false) {
+          out += escapeHtml(tex);
+        } else if (html == null) {
+          // $5 / 长英文句子保持原样；真是数学（含命令或运算符）才降级排版
+          var fb = latexFallback(tex);
+          if (/\\[A-Za-z]+|[=^_{}<>]/.test(tex) && fb) {
+            out += '<span class="rd-math-plain">' + escapeHtml(fb) + '</span>';
+          } else {
+            out += escapeHtml(m[0]);
+          }
+        } else {
+          out += html;
+        }
       }
       last = re.lastIndex;
     }
@@ -3682,5 +3748,5 @@
     } catch (e) { /* 忽略 */ }
   }
 
-  window.Reader = { open: open, close: close };
+  window.Reader = { open: open, close: close, applyPrefs: applyPrefs };
 })();

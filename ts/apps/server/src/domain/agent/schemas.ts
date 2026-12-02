@@ -563,13 +563,21 @@ export function chatSearchToolSchemas(
 export function agentToolSchemas(
   cfg: Dict = {}, opts: ExtraSchemaOptions = {},
 ): Dict[] {
+  const lspOn = cfg["lsp_enabled"] !== false;
+  const workflowOn = cfg["workflow_enabled"] !== false;
   return [
     ...readToolSchemas(), ...writeToolSchemas(), ...runToolSchemas(),
     ...gitToolSchemas(), ...planToolSchemas(), reminderSchema(), askUserSchema(), acceptanceSchema(),
     ...extraToolSchemas(cfg, opts),
     ...capabilityToolSchemas(),
     finishSchema(false),
-  ];
+  ].filter((s) => {
+    const name = String(((s as Dict)["function"] as Dict | undefined)?.["name"] ?? "");
+    if (!lspOn && name.startsWith("lsp_")) return false;
+    if (!workflowOn && (name === "run_workflow" || name.startsWith("workflow_"))) return false;
+    if (!workflowOn && name === "run_workflow_script") return false;
+    return true;
+  });
 }
 
 /**

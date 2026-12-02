@@ -14,6 +14,9 @@ async function workLoadStats(force) {
 }
 
 function workBarChart(values, labels, cls) {
+  if (!values.some((v) => Number(v) > 0)) {
+    return workElNew('div', 'wv-bars-empty', '暂无数据');
+  }
   const wrap = workElNew('div', 'wv-bars');
   const max = Math.max(1, ...values.map((v) => Number(v) || 0));
   values.forEach((v, i) => {
@@ -40,6 +43,23 @@ function workRenderStats() {
   };
   mk(7, '近 7 天');
   mk(30, '近 30 天');
+  const custom = workElNew('input', 'work-input');
+  custom.type = 'number';
+  custom.min = '1';
+  custom.max = '90';
+  custom.value = String(WORK.statsDays || 7);
+  custom.style.width = '74px';
+  custom.title = '自定义统计范围（1–90 天）';
+  const apply = workElNew('button', 'work-btn small ghost', '应用');
+  apply.onclick = () => {
+    const n = Math.max(1, Math.min(90, Number(custom.value) || 7));
+    custom.value = String(n);
+    WORK.statsDays = n;
+    WORK.stats = null;
+    workLoadStats();
+  };
+  tabs.appendChild(custom);
+  tabs.appendChild(apply);
   const ai = workElNew('button', 'work-btn small primary wv-ai-review', '让 AI 写复盘');
   ai.title = '回到今日驾驶舱，在 AI 助手里生成这份复盘';
   ai.onclick = () => {
@@ -72,11 +92,24 @@ function workRenderStats() {
   };
   const doneTotal = (st.done_by_day || []).reduce((a, b) => a + b, 0);
   const createdTotal = (st.created_by_day || []).reduce((a, b) => a + b, 0);
+  const stc = st.status_count || {};
+  const allTasks = Object.keys(stc).reduce((a, k) => a + (Number(stc[k]) || 0), 0);
+  const doneAll = Number(stc.done || 0);
   addKpi(doneTotal, '完成任务');
   addKpi(createdTotal, '新建任务');
   addKpi(st.focus_minutes || 0, '专注分钟');
+  addKpi(st.estimate_minutes || 0, '预估分钟');
   addKpi(st.overdue || 0, '逾期未完成');
+  addKpi(allTasks ? Math.round(doneAll * 100 / allTasks) + '%' : '—', '完成率');
+  const pv = st.prev || {};
+  const dlt = (a, b) => {
+    const n = Number(a || 0) - Number(b || 0);
+    return (n > 0 ? '+' : '') + n;
+  };
   kpi.appendChild(kpis);
+  kpi.appendChild(workElNew('div', 'wv-compare',
+    '较上期：完成 ' + dlt(doneTotal, pv.done) + ' · 新建 ' + dlt(createdTotal, pv.created)
+    + ' · 专注 ' + dlt(st.focus_minutes, pv.focus) + ' 分钟'));
   grid.appendChild(kpi);
 
   const labels = (st.days_at || []).map((ts) => {

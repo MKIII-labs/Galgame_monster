@@ -87,10 +87,10 @@ function dlog(msg) {
   } catch (e) { /* 日志失败不影响窗口 */ }
 }
 
-// 任务栏图标（Windows 10/11）不走 BrowserWindow.icon，而是按这个 AppUserModelID
-// 去找「同 ID 的快捷方式」并取它的图标。所以这个字符串必须和快捷方式上的
-// System.AppUserModel.ID 一致：main.py 会读出来（已固定到任务栏时用资源管理器
-// 自动生成的那个 ID）并通过环境变量传进来，这里只留一个兜底值。
+// 任务栏图标 / 系统通知身份（Windows 10/11）不走 BrowserWindow.icon，而是按这个
+// AppUserModelID 去找「同 ID 的快捷方式」并取它的名称与图标。main.py 会把任务栏
+// 固定项的 AUMID（或兜底 ID）通过 GM_AUMID 传进来，并保证开始菜单快捷方式与
+// HKCU 注册使用同一个 ID，这里只留兜底。
 app.setAppUserModelId(process.env.GM_AUMID || 'GalgameMonster.Desktop');
 // 窗口 / 菜单 / 通知里显示的应用名（不含 .exe）
 app.setName('Galgame_monster');
@@ -311,7 +311,8 @@ function bindKeys(wc) {
     if (k === 'f5' || (ctrl && k === 'r')) {
       event.preventDefault();
       wc.reloadIgnoringCache();
-    } else if (k === 'f12' || (ctrl && input.shift && k === 'i')) {
+    } else if (k === 'f12') {
+      // 只保留 F12 开 DevTools；Ctrl+Shift+I 留给页面（深度具体化快捷键）
       event.preventDefault();
       wc.toggleDevTools();
     } else if (ctrl && !input.alt && !input.shift && (k === '=' || k === '+')) {

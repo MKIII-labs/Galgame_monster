@@ -55,6 +55,17 @@ $doc = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = Wi
 $doc.LoadXml($tpl)
 $toast = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]::New($doc)
 
-# Built-in PowerShell AUMID: Windows accepts this as a notification source.
+# The launcher writes the AUMID it actually uses (pinned taskbar item or the
+# default one) to aumid.txt and keeps a Start Menu shortcut with the same ID.
+# Reuse it so the toast shows app.ico / Galgame_monster; fall back to the
+# built-in PowerShell AUMID when the app has never run.
 $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$appData = [Environment]::GetFolderPath('ApplicationData')
+$startLnk = Join-Path $appData 'Microsoft\Windows\Start Menu\Programs\Galgame_monster.lnk'
+$aumidFile = Join-Path $dataDir 'aumid.txt'
+if (Test-Path -LiteralPath $aumidFile -PathType Leaf) {
+    $saved = (Get-Content -LiteralPath $aumidFile -Raw -ErrorAction SilentlyContinue)
+    if ($saved) { $saved = $saved.Trim() }
+    if ($saved -and (Test-Path -LiteralPath $startLnk)) { $appId = $saved }
+}
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]::CreateToastNotifier($appId).Show($toast)

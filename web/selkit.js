@@ -34,6 +34,7 @@
     more: null,
     timer: 0,
     shownAt: 0,
+    external: false,       // 由编辑器主动弹（Monaco 没有 DOM 选区），别被 selectionchange 关掉
   };
 
   function ic(name) {
@@ -184,11 +185,13 @@
   function pick() {
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) return close();
-    if (insideOwn(sel.anchorNode) || isEditable(sel.anchorNode)) return close();
+    if (insideOwn(sel.anchorNode)) return close();
     const range = sel.getRangeAt(0);
     if (!String(range.toString() || '').trim()) return close();
     const adapter = findAdapter(range);
     if (!adapter) return close();
+    // 编辑区默认不弹（会和输入/拖拽冲突）；适配器显式声明 allowEditable 才接管
+    if (!adapter.allowEditable && isEditable(sel.anchorNode)) return close();
     let ctx = null;
     try { ctx = adapter.capture(range, sel); } catch (e) {
       // 适配器内部出错不能静默：否则浮层只是「不弹」，很难查
@@ -210,6 +213,7 @@
     ctx.adapter = adapter;
     S.adapter = adapter;
     S.ctx = ctx;
+    S.external = false;
     render(ctx);
   }
 
@@ -365,6 +369,25 @@
     hideMore();
     S.adapter = null;
     S.ctx = null;
+    S.external = false;
+  }
+
+  /* 由没有 DOM 选区的编辑器（Monaco / textarea）主动调用：
+     自己算好文字与矩形，SelKit 只负责外观、定位与动作分发。 */
+  function showExternal(adapterId, ctx) {
+    const adapter = ADAPTERS.find((a) => a.id === adapterId);
+    if (!adapter || !ctx) return;
+    let text = String(ctx.text || '').trim();
+    if (!text) return close();
+    const cap = Number(adapter.maxText || HARD_MAX) || HARD_MAX;
+    if (text.length > cap) { text = text.slice(0, cap); ctx.truncated = true; }
+    ctx.text = text;
+    if (!ctx.rect || (!ctx.rect.width && !ctx.rect.height)) return close();
+    ctx.adapter = adapter;
+    S.adapter = adapter;
+    S.ctx = ctx;
+    S.external = true;
+    render(ctx);
   }
 
   /* ---------------- 事件 ---------------- */
@@ -391,6 +414,9 @@
       return;
     }
     if (!S.ctx || !(e.ctrlKey || e.metaKey)) return;
+    // 外部编辑器保留自己的快捷键：Monaco 的 Ctrl+Enter 是「在下方插入行」，
+    // 抢过来会在源码里多插一行，代价比少一个快捷键大。
+    if (S.external) return;
     const id = e.shiftKey ? 'translate' : 'ask';
     const action = (S.adapter.actions || []).find(
       (a) => a.id === id && (!a.when || a.when(S.ctx)));
@@ -409,6 +435,7 @@
       if (e.key === 'Shift') schedule();
     }, true);
     document.addEventListener('selectionchange', () => {
+      if (S.external) return;      // 编辑器自己的选区（Monaco）不参与 DOM selectionchange
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) close();
     });
@@ -422,6 +449,7 @@
       ADAPTERS.push(adapter);
       init();
     },
+    show: showExternal,
     close,
     plainText,
     get current() { return S.ctx; },

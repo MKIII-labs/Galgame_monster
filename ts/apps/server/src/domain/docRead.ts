@@ -50,7 +50,7 @@ async function recognizePage(png: Uint8Array): Promise<string> {
 }
 
 /** 扫描件 OCR：返回 [正文, 警告, 成功页数]。 */
-async function ocrPdf(raw: Uint8Array): Promise<[string, string, number]> {
+export async function ocrPdf(raw: Uint8Array): Promise<[string, string, number]> {
   let total = 0;
   try {
     const pdf = await getDocumentProxy(new Uint8Array(raw));

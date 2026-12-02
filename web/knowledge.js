@@ -11,6 +11,12 @@ let kbLoadSeq = 0;      // 加载代次，防止异步竞态
 let kbDrawSeq = 0;      // 绘制代次：等 vis 加载完再画时，防止旧请求画到新库上
 let kbVisPromise = null; // vis-network 按需加载（冷启动时不再直接回退列表）
 let kbView = 'graph';   // graph | list：手动切换，列表视图不依赖 vis-network
+let kbSaveState = 'idle';   // idle | dirty | saving | saved | error
+let kbSavedAt = 0;
+let kbEditGen = 0;          // 编辑代次：保存期间又有改动时，回来仍显示「未保存」
+let kbLoading = false;      // 正在从服务端拉取当前库（左栏/中栏出骨架）
+let kbSearchTimer = null;
+let kbNavLockUntil = 0;     // 点分区导航后的短暂锁定：别让平滑滚动把刚点亮的 chip 又改掉
 
 function kbMeta(id) {
   return (state.kbs || []).find((k) => k.id === id) || null;
@@ -318,6 +324,11 @@ async function openKbModal(initialKey) {
   $('#sess-ai-write').checked = !s || s.ai_write !== false;
   showWithAnim($('#kb-modal'));
   replayFadeIn($('#kb-graph'));
+  // 全屏工作区被打开后把焦点交给它，键盘用户不必先用 Tab 摸索
+  setTimeout(() => {
+    const m = $('#kb-modal');
+    if (m && isOpen(m)) m.focus({ preventScroll: true });
+  }, 80);
   ensureKbVis();                 // 与接口请求并行：冷启动时不用等图谱库加载完才开始拉数据
   await loadKbGraph(key);
 }
@@ -397,7 +408,8 @@ async function kbOpenChanges(changed) {
 window.kbOpenChanges = kbOpenChanges;
 
 function closeKbModal() {
-  scheduleKbSave();
+  flushKbSave();               // 关闭前立刻落盘，避免 700ms 定时器被下一轮打开清掉
+  kbCloseDrawers();
   state.kbChanged = null;      // 关闭即清除本轮 AI 变更的高亮与提示
   state.kbPendingFocus = null;
   if (kbGraphRO) { try { kbGraphRO.disconnect(); } catch (e) { /* 忽略 */ } kbGraphRO = null; }
@@ -543,6 +555,9 @@ function renderKbBadge() {
 
 async function loadKbGraph(key) {
   clearTimeout(kbSaveTimer);
+  kbSaveTimer = null;
+  kbSaveState = 'idle';           // 新库还没改动：顶栏状态复位
+  kbRenderSaveStatus();
   const token = ++kbLoadSeq;      // 防止快速切换时旧请求覆盖新结果
   state.kbCurrent = key;
   state.kbData = { nodes: [], edges: [], graph: {} };
@@ -550,6 +565,10 @@ async function loadKbGraph(key) {
   state.kbFamily = '';
   showNodeForm(null);
   resetKbSearch();          // 换库时清掉上一次的搜索
+  kbLoading = true;
+  kbRenderNodeList();       // 左栏先出骨架，避免把「正在加载」显示成 0 个节点
+  const graphEl = $('#kb-graph');
+  if (graphEl) graphEl.innerHTML = kbGraphSkeleton('正在加载知识库…');
   const promptBox = $('#kb-prompt');
   const promptSect = $('#kb-sect-prompt');
   const promptSave = $('#kb-prompt-save');
@@ -603,6 +622,8 @@ async function loadKbGraph(key) {
   const kindSel = $('#kb-kind');
   if (kindSel) kindSel.value = '';
   kbRenderLibList();
+  kbSyncSectNav();            // 「提示词」分区只在非会话库出现，导航跟着显隐
+  kbLoading = false;
   // 节点列表由 drawKbGraph() 首行统一刷新，这里不再重复渲染一遍
   // 图谱初始化（vis-network）不便宜：让弹窗先完成一次绘制，再画图
   requestAnimationFrame(() => {
@@ -791,6 +812,50 @@ function kbEmptyHtml(ico, msg) {
     '<p class="hint">' + escapeHtml(msg) + '</p></div></div>';
 }
 
+// 加载骨架：等待接口时不再显示「0 个节点」，避免被误读成空库
+function kbSkeletonHtml(rows) {
+  let out = '<div class="kb-skel" aria-hidden="true">';
+  for (let i = 0; i < (rows || 6); i++) out += '<div class="kb-skel-row"></div>';
+  return out + '</div>';
+}
+
+// 错误态：说清发生了什么，并给一个明确的重试入口
+function kbErrorHtml(msg) {
+  return '<div class="kb-fallback"><div class="kb-empty">' + icon('alert') +
+    '<p class="hint">' + escapeHtml(msg) + '</p>' +
+    '<button type="button" class="kb-retry">重试</button></div></div>';
+}
+
+function kbBindRetry(el) {
+  const b = el && el.querySelector ? el.querySelector('.kb-retry') : null;
+  if (b) b.onclick = () => loadKbGraph(state.kbCurrent || 'session');
+}
+
+/* 视图间选中态同步：左栏 / 列表 / 时间线共用 state.kbSelNode */
+function kbSyncSelectionInViews(id) {
+  const g = $('#kb-graph');
+  if (!g) return;
+  g.querySelectorAll('.kb-flist li[data-id], .kb-tl-item[data-id]').forEach((x) => {
+    const on = !!id && x.dataset.id === id;
+    x.classList.toggle('sel', on);
+    x.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+/* 让「div / article + onclick」的卡片可被键盘操作，并标明选中状态 */
+function kbA11yRow(el, pressed) {
+  if (!el) return;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  if (typeof pressed === 'boolean') el.setAttribute('aria-pressed', String(pressed));
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      el.click();
+    }
+  });
+}
+
 // 显式列表视图：按分类分组，点击条目打开右侧节点详情（不创建 vis 实例）
 function renderKbList(el, nodes, allNodes, family) {
   if (!nodes.length) {
@@ -833,12 +898,17 @@ function renderKbList(el, nodes, allNodes, family) {
   html += '</div>';
   el.innerHTML = html;
   el.querySelectorAll('li[data-id]').forEach((li) => {
+    kbA11yRow(li, false);
     li.onclick = () => {
       const n = allNodes.find((x) => x.id === li.dataset.id);
       if (!n) return;
       kbHideBulk();          // 列表视图没有多选，清掉图谱里可能残留的批量条
-      el.querySelectorAll('li.sel').forEach((x) => x.classList.remove('sel'));
+      el.querySelectorAll('li.sel').forEach((x) => {
+        x.classList.remove('sel');
+        x.setAttribute('aria-pressed', 'false');
+      });
       li.classList.add('sel');
+      li.setAttribute('aria-pressed', 'true');
       showNodeForm(n);
     };
   });
@@ -938,7 +1008,7 @@ function kbRenderLibList() {
     btn.onclick = async () => {
       const key = btn.dataset.kb;
       if (key === state.kbCurrent) return;
-      await saveKbGraph();
+      if (!(await flushKbSave())) { toast('当前库还没有保存成功，已取消切换', 'error'); return; }
       const sel = $('#kb-select');
       if (sel) sel.value = key;
       loadKbGraph(key);
@@ -950,9 +1020,14 @@ function kbRenderLibList() {
 function kbRenderNodeList() {
   const box = $('#kb-node-list');
   if (!box) return;
+  const cnt = $('#kb-node-count');
+  if (kbLoading) {                    // 加载中不显示「0 个节点」，否则会被误读成空库
+    box.innerHTML = kbSkeletonHtml(7);
+    if (cnt) cnt.textContent = '…';
+    return;
+  }
   const all = (state.kbData && state.kbData.nodes) || [];
   const list = kbSortedNodes(kbVisibleNodes());
-  const cnt = $('#kb-node-count');
   if (cnt) cnt.textContent = String(list.length) + (list.length !== all.length ? '/' + all.length : '');
   if (!list.length) {
     box.innerHTML = '<div class="hint kb-list-empty">'
@@ -982,6 +1057,7 @@ function kbRenderNodeList() {
       '</div>';
   }).join('');
   box.querySelectorAll('.kb-node-row').forEach((el) => {
+    kbA11yRow(el, el.classList.contains('active'));
     el.onclick = () => {
       const n = all.find((x) => x.id === el.dataset.id);
       if (!n) return;
@@ -1027,7 +1103,8 @@ function kbRenderTimeline(el, nodes) {
     g.items.map((n) => {
       const kind = kbKindOf(n);
       const body = String(n.content || '');
-      return '<article class="kb-tl-item" data-id="' + escapeHtml(String(n.id)) + '">' +
+      return '<article class="kb-tl-item' + (state.kbSelNode === n.id ? ' sel' : '') +
+        '" data-id="' + escapeHtml(String(n.id)) + '">' +
         '<span class="kb-kind k-' + kind + '">' + kbKindLabel(kind) + '</span>' +
         '<div class="kb-tl-main"><b>' + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
         (body ? '<p>' + escapeHtml(body.slice(0, 180)) + (body.length > 180 ? '…' : '') + '</p>' : '') +
@@ -1036,6 +1113,7 @@ function kbRenderTimeline(el, nodes) {
         '<time>' + kbFmtWhen(n.created_at || n.updated_at) + '</time></article>';
     }).join('') + '</section>').join('') + '</div>';
   el.querySelectorAll('.kb-tl-item').forEach((it) => {
+    kbA11yRow(it, state.kbSelNode === it.dataset.id);
     it.onclick = () => {
       const n = nodes.find((x) => x.id === it.dataset.id);
       if (n) showNodeForm(n);
@@ -1161,24 +1239,29 @@ function drawKbGraph() {
 
   // 兜底视图：图谱库缺失或渲染异常时，用列表把节点显示出来（仍可点选编辑），
   // 避免"数据写进去了但界面一片空白"。
-  const fallback = (msg) => {
+  const fallback = (msg, isError) => {
     state.kbPendingFocus = null;
     if (!nodesData.length) {
-      el.innerHTML = kbEmptyHtml('graph', msg + '（暂无节点，点上方「节点」按钮新增）');
+      el.innerHTML = isError ? kbErrorHtml(msg)
+        : kbEmptyHtml('graph', msg + '（暂无节点，点上方「节点」按钮新增）');
+      if (isError) kbBindRetry(el);
       return;
     }
     el.innerHTML = '<div class="kb-fallback"><p class="hint">' + escapeHtml(msg) + '</p>' +
+      (isError ? '<div class="kb-fallback-acts"><button type="button" class="kb-retry">重试</button></div>' : '') +
       '<ul class="kb-flist">' + nodesData.map((n, i) =>
         '<li data-i="' + i + '"><b>' + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
         (n.category ? '<span class="kb-fcat">' + escapeHtml(String(n.category)) + '</span>' : '') +
         (n.content ? '<div class="kb-fcontent">' + escapeHtml(String(n.content)) + '</div>' : '') +
         '</li>').join('') + '</ul></div>';
     el.querySelectorAll('li[data-i]').forEach((li) => {
+      kbA11yRow(li, false);
       li.onclick = () => showNodeForm(nodesData[Number(li.dataset.i)]);
     });
+    if (isError) kbBindRetry(el);
   };
 
-  if (state.kbError) { fallback(state.kbError); return; }
+  if (state.kbError) { fallback(state.kbError, true); return; }
   // 手动切到列表视图：不创建 vis 实例（节点多时更易读，也不受网络影响）
   if (kbView === 'list') {
     state.kbPendingFocus = null;
@@ -1430,6 +1513,7 @@ function showNodeForm(node) {
   $('#kb-edge-form').classList.add('hidden');
   if (!node) {
     state.kbSelNode = null;
+    kbSyncSelectionInViews(null);
     $('#kb-node-form').classList.add('hidden');
     $('#kb-node-empty').classList.remove('hidden');
     const metaEl0 = $('#kd-meta');
@@ -1438,7 +1522,11 @@ function showNodeForm(node) {
     return;
   }
   state.kbSelNode = node.id;
+  kbSyncSelectionInViews(node.id);
+  if (kbIsNarrowLeft()) kbSetDrawer('left', false);   // 窄屏选完节点自动收起左抽屉
+  if (kbIsNarrowRight()) kbSetDrawer('right', true);  // 窄屏右栏是抽屉：选中即展开详情
   const sect = $('#kb-sect-node'); if (sect) sect.open = true;   // 选中节点时展开「节点详情」
+  kbRevealNodePanel();
   $('#kb-node-form').classList.remove('hidden');
   $('#kb-node-empty').classList.add('hidden');
   $('#kd-title').value = node.title || '';
@@ -1702,10 +1790,47 @@ function deleteKbNode() {
   scheduleKbSave();
 }
 
+/* ---------- 保存状态：顶栏常驻，改没改 / 存没存一眼可见 ---------- */
+function kbClockText(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return String(d.getHours()).padStart(2, '0') + ':' +
+    String(d.getMinutes()).padStart(2, '0');
+}
+
+function kbRenderSaveStatus() {
+  const el = $('#kb-save-status');
+  if (!el) return;
+  let text = '';
+  if (kbSaveState === 'dirty') text = '未保存';
+  else if (kbSaveState === 'saving') text = '保存中…';
+  else if (kbSaveState === 'saved') text = '已保存 ' + kbClockText(kbSavedAt);
+  else if (kbSaveState === 'error') text = '保存失败 · 重试';
+  el.textContent = text;
+  el.className = 'kb-save-status' + (kbSaveState === 'idle' ? ' hidden' : ' is-' + kbSaveState);
+  el.title = kbSaveState === 'error' ? '点击重试保存' : '';
+  el.onclick = kbSaveState === 'error' ? () => { saveKbGraph(); } : null;
+}
+
+function kbMarkDirty() {
+  kbEditGen += 1;
+  if (kbSaveState === 'saving') return;   // 保存中继续编辑：等这次结果回来再标脏
+  kbSaveState = 'dirty';
+  kbRenderSaveStatus();
+}
+
 function scheduleKbSave() {
   clearTimeout(kbSaveTimer);
   kbRenderNodeList();                 // 新增 / 改名 / 删除后左栏立即同步
-  kbSaveTimer = setTimeout(saveKbGraph, 700);
+  kbMarkDirty();
+  kbSaveTimer = setTimeout(() => { kbSaveTimer = null; saveKbGraph(); }, 700);
+}
+
+// 切库 / 刷新 / 关闭前把待保存的改动落盘，避免被下一次 load 的 clearTimeout 丢掉
+// 返回 false 表示保存失败：调用方应取消切换，别让改动跟着旧库一起消失
+async function flushKbSave() {
+  if (kbSaveTimer) { clearTimeout(kbSaveTimer); kbSaveTimer = null; }
+  if (kbSaveState === 'dirty' || kbSaveState === 'error') await saveKbGraph();
+  return kbSaveState !== 'error';
 }
 
 // AI 本轮写入记忆后，刷新正打开的图谱，并把「本轮变更 id」带进来做高亮/提示
@@ -1726,6 +1851,10 @@ function kbShowBulk(ids) {
   box.classList.remove('hidden');
   const n = $('#kb-bulk-count');
   if (n) n.textContent = String(ids.length);
+  // 批量条在右栏顶部：窄屏先展开抽屉，宽屏滚动到可见位置
+  if (kbIsNarrowRight()) kbSetDrawer('right', true);
+  try { box.scrollIntoView({ block: 'nearest', behavior: kbScrollBehavior() }); }
+  catch (e) { /* 忽略 */ }
 }
 
 function kbHideBulk() {
@@ -1943,23 +2072,39 @@ async function saveKbGraph() {
   const data = state.kbData;
   const sid = state.sessions.current;
   if (!key || !data) return;
-  if (key === 'session') {
-    await api('/api/memory/save', { session_id: sid, memory: data });
-    const s = curSession();
-    if (s && state.sessions.current === sid) s.mem_count = data.nodes.length;
-  } else {
-    const r = await api('/api/kb/save', {
-      id: key, nodes: data.nodes, edges: data.edges, graph: data.graph,
-      families: data.families || [],
-    });
-    if (r && r.kbs && state.kbCurrent === key) {
-      state.kbs = r.kbs;
-      // 只刷新下拉框的选项，保留用户当前选中的项（否则会把选择弹回旧库）
-      refreshKbSelect($('#kb-select').value || key);
-      renderKbBindList();
+  const gen = kbEditGen;
+  kbSaveState = 'saving';
+  kbRenderSaveStatus();
+  try {
+    if (key === 'session') {
+      const r = await api('/api/memory/save', { session_id: sid, memory: data });
+      if (r && r.ok === false) throw new Error(r.error || '会话记忆保存失败');
+      const s = curSession();
+      if (s && state.sessions.current === sid) s.mem_count = data.nodes.length;
+    } else {
+      const r = await api('/api/kb/save', {
+        id: key, nodes: data.nodes, edges: data.edges, graph: data.graph,
+        families: data.families || [],
+      });
+      if (!r || r.ok === false) throw new Error((r && r.error) || '知识库保存失败');
+      if (r.kbs && state.kbCurrent === key) {
+        state.kbs = r.kbs;
+        // 只刷新下拉框的选项，保留用户当前选中的项（否则会把选择弹回旧库）
+        refreshKbSelect($('#kb-select').value || key);
+        renderKbBindList();
+      }
     }
+    if (state.kbCurrent === key) {
+      kbSavedAt = Date.now();
+      // 保存期间又改过：保持「未保存」，等下一轮定时器
+      kbSaveState = kbEditGen === gen ? 'saved' : 'dirty';
+      kbRenderSaveStatus();
+    }
+    kbRenderLibList();
+  } catch (e) {
+    if (state.kbCurrent === key) { kbSaveState = 'error'; kbRenderSaveStatus(); }
+    toast('保存失败：' + (e && e.message ? e.message : String(e)), 'error');
   }
-  kbRenderLibList();
 }
 
 /* ---------- 节点搜索：输入关键字 → 高亮命中 + 逐个定位 ---------- */
@@ -2141,7 +2286,6 @@ function applyKbSearch() {
     else kbNetwork.unselectAll();
   }
   updateKbSearchCount();
-  if (kbHitIdx >= 0) kbFocusHit();
 }
 
 function kbSearchStep(dir) {
@@ -2149,7 +2293,11 @@ function kbSearchStep(dir) {
   if (scopeEl && scopeEl.value === 'global') return;
   const q = ($('#kb-search') && $('#kb-search').value || '').trim();
   if (!q) return;
-  if (!kbHits.length) { applyKbSearch(); return; }
+  if (!kbHits.length) {
+    applyKbSearch();
+    if (kbHitIdx >= 0) kbFocusHit();
+    return;
+  }
   kbHitIdx = (kbHitIdx + dir + kbHits.length) % kbHits.length;
   if (kbNetwork) kbNetwork.selectNodes(kbHits);
   updateKbSearchCount();
@@ -2159,6 +2307,8 @@ function kbSearchStep(dir) {
 function resetKbSearch() {
   kbHits = []; kbHitIdx = -1;
   kbGlobalToken += 1;
+  clearTimeout(kbSearchTimer);
+  kbSearchTimer = null;
   const inp = $('#kb-search');
   if (inp) inp.value = '';
   const box = $('#kb-global-results');
@@ -2172,11 +2322,21 @@ function resetKbSearch() {
 function bindKbSearch() {
   const inp = $('#kb-search');
   if (inp) {
-    inp.addEventListener('input', applyKbSearch);
+    // 输入只做过滤与高亮（140ms 防抖），不逐键跳转视角；回车 / ↑↓ 才定位
+    inp.addEventListener('input', () => {
+      clearTimeout(kbSearchTimer);
+      kbSearchTimer = setTimeout(applyKbSearch, 140);
+    });
     inp.addEventListener('keydown', (e) => {
       if (isImeComposing(e)) return;
-      if (e.key === 'Enter') { e.preventDefault(); kbSearchStep(e.shiftKey ? -1 : 1); }
-      else if (e.key === 'Escape') { e.preventDefault(); inp.value = ''; applyKbSearch(); inp.blur(); }
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(kbSearchTimer); kbSearchStep(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        clearTimeout(kbSearchTimer);
+        inp.value = '';
+        applyKbSearch();
+        inp.blur();
+      }
     });
   }
   const prev = $('#kb-search-prev');
@@ -2247,6 +2407,116 @@ function bindKbResizer() {
   bar.addEventListener('pointercancel', end);
 }
 
+/* ---------- 窄屏抽屉（左栏 / 右栏） ---------- */
+function kbIsNarrowLeft() { return window.matchMedia('(max-width: 1200px)').matches; }
+function kbIsNarrowRight() { return window.matchMedia('(max-width: 900px)').matches; }
+function kbScrollBehavior() {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  } catch (e) { return 'auto'; }
+}
+
+function kbSetDrawer(which, open) {
+  const modal = $('#kb-modal');
+  if (!modal) return;
+  const panel = modal.querySelector(which === 'left' ? '.kb-left' : '.kb-side');
+  const btn = $(which === 'left' ? '#kb-toggle-left' : '#kb-toggle-right');
+  if (!panel) return;
+  panel.classList.toggle('open', !!open);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  const anyOpen = !!modal.querySelector('.kb-left.open, .kb-side.open');
+  const mask = $('#kb-drawer-mask');
+  if (mask) mask.classList.toggle('hidden', !anyOpen);
+  if (open) kbSyncSectNav();
+}
+
+function kbCloseDrawers() {
+  kbSetDrawer('left', false);
+  kbSetDrawer('right', false);
+}
+
+function bindKbDrawers() {
+  const btnL = $('#kb-toggle-left');
+  const btnR = $('#kb-toggle-right');
+  if (btnL) btnL.onclick = () => {
+    const p = $('#kb-modal .kb-left');
+    kbSetDrawer('left', !(p && p.classList.contains('open')));
+  };
+  if (btnR) btnR.onclick = () => {
+    const p = $('#kb-modal .kb-side');
+    kbSetDrawer('right', !(p && p.classList.contains('open')));
+  };
+  const mask = $('#kb-drawer-mask');
+  if (mask) mask.onclick = kbCloseDrawers;
+  window.addEventListener('resize', () => {
+    if (!kbIsNarrowLeft()) kbSetDrawer('left', false);
+    if (!kbIsNarrowRight()) kbSetDrawer('right', false);
+  });
+}
+
+/* ---------- 右栏分区导航：点一下滚到分区，滚动时高亮当前分区 ---------- */
+function kbSectNodes() {
+  const nav = $('#kb-side-nav');
+  if (!nav) return [];
+  return Array.prototype.slice.call(nav.querySelectorAll('button[data-sect]'))
+    .map((b) => ({ btn: b, el: document.getElementById(b.dataset.sect) }))
+    .filter((x) => x.el);
+}
+
+function kbSyncSectNav() {
+  const nav = $('#kb-side-nav');
+  const side = $('#kb-modal .kb-side');
+  if (!nav || !side) return;
+  const base = side.getBoundingClientRect().top;
+  const limit = (nav.offsetHeight || 40) + 10;   // 吸顶导航自身高度 + 一点余量
+  const rows = kbSectNodes();
+  let active = '';
+  rows.forEach((x) => {
+    const hidden = x.el.classList.contains('hidden');
+    x.btn.classList.toggle('hidden', hidden);
+    if (hidden) return;
+    if (x.el.getBoundingClientRect().top - base <= limit) active = x.btn.dataset.sect;
+  });
+  if (!active) {
+    const first = rows.find((x) => !x.el.classList.contains('hidden'));
+    if (first) active = first.btn.dataset.sect;
+  }
+  rows.forEach((x) => x.btn.classList.toggle('active', x.btn.dataset.sect === active));
+}
+
+function bindKbSectNav() {
+  const nav = $('#kb-side-nav');
+  const side = $('#kb-modal .kb-side');
+  if (!nav || !side) return;  kbSectNodes().forEach((x) => {
+    x.btn.onclick = () => {
+      if (x.el.tagName === 'DETAILS') x.el.open = true;
+      const top = side.scrollTop + x.el.getBoundingClientRect().top
+        - side.getBoundingClientRect().top - 44;
+      side.scrollTo({ top: Math.max(0, top), behavior: kbScrollBehavior() });
+      // 手动点选时立即高亮，并在平滑滚动期间锁定，避免滚动事件把它改回上一个分区
+      kbNavLockUntil = Date.now() + 900;
+      kbSectNodes().forEach((y) => y.btn.classList.toggle('active', y.btn === x.btn));
+    };
+  });
+  side.addEventListener('scroll', () => {
+    if (Date.now() < kbNavLockUntil) return;
+    kbSyncSectNav();
+  }, { passive: true });
+  kbSyncSectNav();
+}
+
+/* 选中节点时把右栏带回「节点详情」：只在用户已经滚到下方时才动，避免打断浏览 */
+function kbRevealNodePanel() {
+  const side = $('#kb-modal .kb-side');
+  const sect = $('#kb-sect-node');
+  if (!side || !sect) return;
+  if (side.scrollTop < 60) { kbSyncSectNav(); return; }   // 已在顶部：只校正高亮
+  const top = side.scrollTop + sect.getBoundingClientRect().top
+    - side.getBoundingClientRect().top - 44;
+  side.scrollTo({ top: Math.max(0, top), behavior: kbScrollBehavior() });
+  kbSyncSectNav();
+}
+
 function bindKbEvents() {
   const kbBtn = $('#btn-kb');
   kbBtn.onclick = () => openKbModal();
@@ -2272,12 +2542,22 @@ function bindKbEvents() {
       if (e.key === 'Enter') { e.preventDefault(); kbRunRecall(); }
     });
   }
-  $('#kb-refresh').onclick = () => { loadKbGraph(state.kbCurrent || 'session'); toast('已刷新'); };
+  $('#kb-refresh').onclick = async () => {
+    if (!(await flushKbSave())) { toast('还有改动没保存成功，先重试保存再刷新', 'error'); return; }
+    await loadKbGraph(state.kbCurrent || 'session');
+    toast('已刷新');
+  };
   bindKbSearch();
   bindKbMore();
   bindKbResizer();
+  bindKbSectNav();
+  bindKbDrawers();
   $('#kb-select').onchange = async (e) => {
-    await saveKbGraph();          // 先保存当前库，再切换，避免丢改动
+    if (!(await flushKbSave())) {      // 先保存当前库，再切换，避免丢改动
+      e.target.value = state.kbCurrent || 'session';
+      toast('当前库还没有保存成功，已取消切换', 'error');
+      return;
+    }
     loadKbGraph(e.target.value);
   };
   $('#kb-add-node').onclick = () => addKbNode(null);
@@ -2359,7 +2639,7 @@ function bindKbEvents() {
   $('#kb-new').onclick = async () => {
     const name = await appPrompt('新知识库名称');
     if (!name || !name.trim()) return;
-    await saveKbGraph();          // 先保存当前库的改动，再新建
+    if (!(await flushKbSave())) { toast('当前库还没有保存成功，已取消新建', 'error'); return; }
     const r = await api('/api/kb/create', { name: name.trim() });
     state.kbs = r.kbs;
     refreshKbSelect(r.kb.id);

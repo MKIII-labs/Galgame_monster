@@ -24,6 +24,7 @@ import { runSearchFlow } from "../searchFlow.ts";
 import { note as researchNote } from "../research.ts";
 import * as lsp from "../lsp.ts";
 import * as git from "../git.ts";
+import { verifyBeforeCommit } from "./commitVerify.ts";
 import * as orchestrator from "../orchestrator.ts";
 import type { ExploreCtx } from "../explore.ts";
 
@@ -83,6 +84,24 @@ function strOf(v: unknown): string {
 function intOf(v: unknown, fallback = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+/** 本次提交实际会写进 Git 历史的文件（提交前验证用，对齐 _commit_targets）。 */
+function commitTargets(root: string, args: Dict): string[] {
+  const raw = Array.isArray(args["paths"]) ? args["paths"] as unknown[] : [];
+  const given = raw.map((p) => strOf(p)).filter(Boolean);
+  if (given.length) return given;
+  try {
+    const st = git.status(root);
+    const files = Array.isArray(st["files"]) ? st["files"] as Dict[] : [];
+    const addAll = Boolean(args["all"]);
+    return files
+      .filter((f) => addAll || Boolean(f["staged"]))
+      .map((f) => strOf(f["path"]))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 function fnTool(name: string, description: string, props: Dict, required: string[]): Dict {
@@ -664,6 +683,13 @@ export async function runExtraTool(
 ): Promise<ExtraToolResult | null> {
   const a = isDict(argsIn) ? argsIn : {};
   const root = strOf(sandbox);
+  if (name.startsWith("lsp_") && ctx.cfg?.["lsp_enabled"] === false) {
+    return { text: "❌ LSP 工具已在设置中关闭（lsp_enabled=false）。" };
+  }
+  if ((name === "run_workflow" || name.startsWith("workflow_"))
+      && ctx.cfg?.["workflow_enabled"] === false) {
+    return { text: "❌ 工作流已在设置中关闭（workflow_enabled=false）。" };
+  }
   try {
     if (name === "attachment_read") {
       const { attachmentRead } = await import("./attachmentRead.ts");
@@ -796,17 +822,37 @@ export async function runExtraTool(
     if (name === "git_commit") {
       const mode = String((ctx.cfg ?? {})["git_commit_mode"] ?? "off").toLowerCase();
       if (mode === "off") return { text: "❌ 设置里关闭了「允许 AI 提交」" };
-      const res = git.commit(root, a["message"], a["paths"] ?? null, Boolean(a["all"]));
-      return { text: `已提交 ${strOf(res["hash"])}\n${strOf(res["summary"])}` };
+      const verifyMode = String((ctx.cfg ?? {})["git_verify_before_commit"] ?? "auto")
+        .trim().toLowerCase();
+      let msg = strOf(a["message"]);
+      let verifyNote = "";
+      if (verifyMode !== "off") {
+        const v = await verifyBeforeCommit(root, commitTargets(root, a));
+        if (!v.ok) {
+          return {
+            text: "❌ 提交被拦下（提交前验证没通过）。\n" + v.note
+              + "\n\n先修好再提交；确实要跳过，可在配置里把 git_verify_before_commit 改为 off。",
+          };
+        }
+        verifyNote = v.note;
+        if (v.note.startsWith("已通过：")) {
+          msg += "\n\nVerified-by: " + v.note.slice("已通过：".length);
+        }
+      }
+      const res = git.commit(root, msg, a["paths"] ?? null, Boolean(a["all"]));
+      const head = `已提交 ${strOf(res["hash"])}\n${strOf(res["summary"])}`;
+      return { text: verifyNote ? `${head}\n验证：${verifyNote}` : head };
     }
     if (name === "split_commit") {
       const groups = Array.isArray(a["groups"]) ? a["groups"] as Dict[] : [];
       if (!groups.length) return { text: "❌ 请提供 groups：[{message, paths}]" };
+      const verifyMode = String((ctx.cfg ?? {})["git_verify_before_commit"] ?? "auto")
+        .trim().toLowerCase();
       const seen = new Set<string>();
       const notes: string[] = [];
       for (let i = 0; i < groups.length; i += 1) {
         const g = isDict(groups[i]) ? groups[i] : {};
-        const msg = strOf(g["message"]).trim();
+        let msg = strOf(g["message"]).trim();
         const rawPaths = Array.isArray(g["paths"]) ? g["paths"] as unknown[] : [];
         if (!msg || !rawPaths.length) {
           return { text: `❌ 第 ${i + 1} 组缺少 message / paths`, };
@@ -819,6 +865,18 @@ export async function runExtraTool(
           seen.add(rel);
           paths.push(rel);
         }
+        if (verifyMode !== "off") {
+          const v = await verifyBeforeCommit(root, paths);
+          if (!v.ok) {
+            return {
+              text: `❌ 第 ${i + 1} 组验证没通过，已停止（前 ${notes.length} 组已提交）。\n${v.note}`
+                + (notes.length ? "\n\n" + notes.join("\n") : ""),
+            };
+          }
+          if (v.note.startsWith("已通过：")) {
+            msg += "\n\nVerified-by: " + v.note.slice("已通过：".length);
+          }
+        }
         try {
           const r = git.commit(root, msg, paths, false);
           notes.push(`${i + 1}. ${strOf(r["hash"])}  ${msg.split("\n")[0]}`);
@@ -829,7 +887,7 @@ export async function runExtraTool(
           };
         }
       }
-      return { text: `已分 ${notes.length} 组提交：\n${notes.join("\n")}\n（TS 版未执行分组测试验证）` };
+      return { text: `已分 ${notes.length} 组提交：\n${notes.join("\n")}` };
     }
 
     // ---- 工作流 ----
@@ -869,6 +927,11 @@ export async function runExtraTool(
     };
     if (name === "explore") {
       const ex = await import("../explore.ts");
+      const cfg = ctx.cfg ?? {};
+      if (a["allow_write"] === undefined && cfg["agent_explore_write"] !== false) {
+        a["allow_write"] = true;
+      }
+      if (cfg["agent_explore_background"] === false) a["background"] = false;
       return { text: ex.formatResults(await ex.run(a, ectx)) };
     }
     if (name === "delegate") {

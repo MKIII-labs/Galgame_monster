@@ -226,13 +226,35 @@ function workRenderMonth() {
     const out = day.getMonth() !== m;
     const cell = workElNew('div', 'wv-mday' + (out ? ' out' : '')
       + (key === todayKey ? ' today' : '') + (key === selKey ? ' sel' : ''));
+    cell.tabIndex = 0;
+    cell.setAttribute('role', 'button');
+    cell.setAttribute('aria-label', '选择 ' + key);
     const num = workElNew('div', 'wv-mday-num');
     num.textContent = String(day.getDate());
     cell.appendChild(num);
     const evs = workEventsOnDay(dayStart, events);
     const tks = workTasksOnDay(dayStart);
     evs.slice(0, 2).forEach((e) => {
-      cell.appendChild(workElNew('div', 'wv-mday-item', workFmt(e.occurrence_at) + ' ' + e.title));
+      const item = workElNew('div', 'wv-mday-item',
+        workFmt(e.occurrence_at) + ' ' + e.title);
+      if (e.source !== 'task') {              // 任务截止日程跟着任务走，不拖
+        item.draggable = true;
+        item.title = '拖到别的日期改期';
+        item.ondragstart = (de) => {
+          de.stopPropagation();
+          try {
+            const payload = JSON.stringify({
+              id: e.id, occurrence_at: e.occurrence_at,
+              start: e.occurrence_at,
+              end: e.occurrence_end || (e.occurrence_at + 3600),
+            });
+            de.dataTransfer.setData('text/x-gm-event', payload);
+            de.dataTransfer.setData('text/plain', payload);
+            de.dataTransfer.effectAllowed = 'move';
+          } catch (err) { /* ignore */ }
+        };
+      }
+      cell.appendChild(item);
     });
     tks.slice(0, 2).forEach((t) => {
       cell.appendChild(workElNew('div', 'wv-mday-item task', '任务 · ' + t.title));
@@ -242,6 +264,28 @@ function workRenderMonth() {
     cell.onclick = () => {
       WORK.selectedDay = key;
       workRenderMonth();
+    };
+    cell.onkeydown = (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      cell.onclick();
+    };
+    cell.ondragover = (de) => {
+      const types = de.dataTransfer && de.dataTransfer.types;
+      if (!types || !Array.from(types).includes('text/x-gm-event')) return;
+      de.preventDefault();
+      cell.classList.add('drag-over');
+    };
+    cell.ondragleave = () => cell.classList.remove('drag-over');
+    cell.ondrop = (de) => {
+      de.preventDefault();
+      de.stopPropagation();
+      cell.classList.remove('drag-over');
+      const raw = de.dataTransfer.getData('text/x-gm-event');
+      if (!raw) return;
+      try {
+        workMoveEventToDay(JSON.parse(raw), dayStart);
+      } catch (err) { /* ignore */ }
     };
     grid.appendChild(cell);
   }
@@ -274,8 +318,12 @@ const WORK_BOARD_COLS = [
 function workBoardMove(id, status) {
   const task = WORK.tasks.find((t) => t.id === id);
   if (!task || task.status === status) return;
-  const op = { running: 'start', paused: 'pause', done: 'complete', canceled: 'cancel' }[status];
-  if (!op) return;
+  const op = { pending: 'reopen', running: 'start', paused: 'pause',
+    done: 'complete', canceled: 'cancel' }[status];
+  if (!op) {
+    toast('失败状态由执行产生，不能手动拖进去');
+    return;
+  }
   workTaskAct(id, op);
 }
 
@@ -364,6 +412,14 @@ function workBoardCard(t) {
   const card = workElNew('div', 'wv-bcard' + (t.status === 'done' ? ' done' : ''));
   card.dataset.id = t.id;
   card.draggable = true;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', '任务：' + (t.title || ''));
+  card.onkeydown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    workOpenTaskInfoDialog(t);
+  };
   const head = workElNew('div', 'wv-bcard-head');
   const cb = document.createElement('input');
   cb.type = 'checkbox';

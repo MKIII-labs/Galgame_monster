@@ -30,7 +30,7 @@ BUILTIN = {
     "catch", "finally", "throw", "delete", "void", "yield", "class", "extends", "super",
     "do", "default", "export", "import", "from", "get", "set", "static", "Intl",
     "SVGElement", "HTMLElement", "Node", "Event", "CustomEvent", "URL", "Blob", "FileReader",
-    "AbortController", "structuredClone", "queueMicrotask", "parseFloat", "ResizeObserver",
+    "AbortController", "structuredClone", "queueMicrotask", "ResizeObserver",
     "MutationObserver", "IntersectionObserver", "performance", "screen", "history",
 }
 

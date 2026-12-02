@@ -56,15 +56,6 @@ function syncSearchPill() {
   pill.classList.toggle('disabled', !ok);
 }
 
-// 规划模式（对齐 Trae 的 Plan mode）：常驻开关，开启后本轮只读探索 + 出计划卡。
-function syncPlanPill() {
-  const pill = $('#btn-plan');
-  if (!pill) return;
-  const on = !!state.planMode;
-  pill.classList.toggle('active', on);
-  pill.setAttribute('aria-pressed', on ? 'true' : 'false');
-}
-
 // 发送受理反馈：点下发送 → 按钮进入转圈态，后端接收请求（拿到响应头）后复原。
 // 只覆盖「点击 → 受理」这段空窗；之后的进度由消息内的 .live-bar 表达。
 let _sendBusyTimer = 0;
@@ -107,17 +98,6 @@ async function sendMessage(payload) {
   // 所以不能用「是不是对象」判断，必须认标记。
   const replay = !!payload && typeof payload === 'object' && payload.__q === true;
   const fromQueue = typeof payload === 'string' || replay;
-  // /plan 规划模式：剥掉前缀，本轮只读研究 + 产出计划卡，不执行
-  let planMode = !!state.planMode || (!!replay && !!(payload && payload.plan));
-  if (!fromQueue) {
-    const raw = String(input.value || '');
-    if (/^\/plan(?:\s|$)/i.test(raw.trim())) {
-      planMode = true;
-      input.value = raw.trim().replace(/^\/plan\s*/i, '');
-      autoGrow();
-      toast('规划模式：本轮只读，先出里程碑计划');
-    }
-  }
   // 排队回放的「修改历史消息」：压缩结束后由 flushSendQueue 重新走 resend
   if (replay && payload.__edit) {
     if (isStreaming() || compressBusyNow()) {
@@ -136,6 +116,9 @@ async function sendMessage(payload) {
   }
   let text = String(
     (replay ? payload.text : (fromQueue ? payload : input.value)) || '').trim();
+  // 首屏模板：占位没替换 / 被删空时不要发出去，否则模型只能反问「主题是什么」
+  if (!fromQueue && typeof window.nhCheckTemplate === 'function'
+      && !window.nhCheckTemplate(text)) return;
   // `#web` / `#web <url>`：用户显式指定本轮联网（对齐 Trae 的 #Web）。
   //   `#web 问题`        → 强制本轮开放 web_search，并要求先检索再回答
   //   `#web <url> 问题`  → 直接抓该页正文当上下文，不搜索
@@ -256,12 +239,11 @@ async function sendMessage(payload) {
   // 用实时状态：切到新会话后缓存的 state.streaming 仍是上一个会话的 true，会误排队
   const _busy = (typeof isStreaming === 'function') ? isStreaming(targetSid) : state.streaming;
   if (_busy || compressBusyNow()) {
-    if (!text && !imgs.length && !docs.length && !quotes.length && !refs.length && !planMode) return;
+    if (!text && !imgs.length && !docs.length && !quotes.length && !refs.length) return;
     sendQueue.push({
       __q: true,
       text: text,
       sid: targetSid,
-      plan: planMode,
       // 只存引用，不复制 base64 内容；结构对齐 pendingImages，回放时可直接复用
       imgs: imgs.map((it) => ({ mime: it.mime, b64: it.b64, url: it.url, seq: it.seq })),
       docs: docs.map((d) => ({
@@ -284,7 +266,7 @@ async function sendMessage(payload) {
                 : '正在压缩较早的历史，已排队，完成后自动发送');
     return;
   }
-  if (!text && !imgs.length && !docs.length && !quotes.length && !refs.length && !planMode) return;   // 允许「纯图片 / 纯文档 / 纯引用」
+  if (!text && !imgs.length && !docs.length && !quotes.length && !refs.length) return;   // 允许「纯图片 / 纯文档 / 纯引用」
   if (!hasChatKey()) { toast('请先在「设置 → 模型接入」中填写密钥', 'error'); return; }
   // 首次发送时请求系统通知权限（必须在用户手势里）；拒绝也不影响发送。
   // 同时预热提示音：浏览器只允许在有用户手势的上下文里之后放音。
@@ -306,7 +288,6 @@ async function sendMessage(payload) {
     extra.web_search_force = true;
     if (webUrl) extra.web_fetch_url = webUrl;
   }
-  if (planMode) extra.plan_mode = true;
   // 纯附件消息的占位文案：一个文档显示文件名，多个只显示数量
   const docLabel = docs.length === 1 ? ('【附件：' + docs[0].name + '】')
     : (docs.length ? ('【附件 ' + docs.length + ' 个】') : '');
@@ -339,8 +320,7 @@ async function sendMessage(payload) {
   // 刚发出的附件还没有落盘名，先记在内存里，点开预览不必等会话重载
   if (docs.length && typeof rememberSentDoc === 'function') docs.forEach((d) => rememberSentDoc(d));
   if (!fromQueue) setSendBusy(true);          // 点击即反馈：按钮转圈，请求受理后复原
-  appendUser(text || (planMode ? '（规划当前任务）'
-             : (docLabel || imgLabel || refLabel || quoteLabel)),
+  appendUser(text || (docLabel || imgLabel || refLabel || quoteLabel),
              curSession() ? curSession().messages.length : undefined,
              (imgs.length || docs.length || echoRefs.length || quotes.length) ? echo : undefined);
   if (!fromQueue) {

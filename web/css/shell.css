@@ -436,7 +436,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 .palette {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: var(--z-palette);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -544,6 +544,32 @@ html.embed #btn-sidebar-top { display: none !important; }
 .cap-tray .agent-menu,
 .cap-tray .think-menu { bottom: calc(100% + 4px); }
 #btn-improve.cap-action { width: 100%; justify-content: flex-start; }
+/* AI 优化：主按钮轻改 + 小箭头展开「深度具体化」 */
+.cap-tray .improve-wrap { display: flex; width: 100%; gap: 2px; }
+.cap-tray .improve-wrap #btn-improve { flex: 1; width: auto; }
+.cap-tray .improve-more {
+  flex: none; width: 24px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim); font-size: var(--fs-2xs);
+}
+.cap-tray .improve-more:hover,
+.cap-tray .improve-more[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.cap-tray .improve-menu {
+  display: flex; flex-direction: column; gap: 2px;
+  margin-top: 2px; padding-top: 4px;
+  border-top: 1px dashed var(--border-subtle);
+}
+.cap-tray .improve-menu.hidden { display: none; }
+.cap-tray .improve-menu button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  width: 100%; padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left; color: var(--text-dim);
+}
+.cap-tray .improve-menu button b { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text); }
+.cap-tray .improve-menu button i { font-style: normal; font-size: var(--fs-2xs); color: var(--text-mute); }
+.cap-tray .improve-menu button:hover { background: var(--bg-hover); }
 
 /* ---------------- 设置：全屏层 ---------------- */
 
@@ -690,7 +716,7 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
 .hall-feature .stock-setup-head h3,
 .plugins-panel .gal-hall-title { display: none; }
 /* 各模块顶部工具条统一最小高度，切换模块时不会跳高度 */
-.hall-feature :is(.stock-toolbar, .math-top, .dojo-top, .iv-tabs, .geo-bar) {
+.hall-feature :is(.stock-toolbar, .math-top, .iv-tabs, .geo-bar) {
   min-height: 36px;
 }
 
@@ -784,6 +810,14 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
 }
 @media (max-width: 900px) {
   #ide-panel .ide-sides { max-width: 140px; }
+}
+
+/* IDE 模式：全局 rail 收窄到 48（与 IDE 活动栏同宽），把宽度还给编辑器。
+   按钮同步 40px，避免 48 - 左右内边距后放不下 44px 的模式按钮。 */
+@media (min-width: 901px) {
+  html[data-ui-mode="ide"] #app-rail { flex-basis: 48px; width: 48px; padding: 6px 4px; }
+  html[data-ui-mode="ide"] #app-rail .rail-modes .ms-btn,
+  html[data-ui-mode="ide"] #app-rail .rail-btn { width: 40px; height: 38px; }
 }
 
 /* 窄屏底部导航：4 个工作区 + 1 个「工具」（命令面板） */

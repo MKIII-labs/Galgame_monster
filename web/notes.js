@@ -26,6 +26,8 @@
     dragPaths: [], expandTimer: 0, sort: 'name',
     saveTimer: 0, previewTimer: 0, srcTimer: 0, lintTimer: 0, searchTimer: 0,
     lastSavedAt: 0, graphNet: null, positions: {}, quickIndex: 0,
+    rev: 0, savePromise: null, openSeq: 0, hits: [], hitIndex: 0, focusPath: '',
+    loadTimer: 0, menuEl: null, outlineRaf: 0,
   };
   window.notesWS = WS;
   let editor = null;
@@ -35,6 +37,10 @@
   let noteSelRegistered = false;
   let lintItems = [];
   let lintCollapsed = false;
+  /* 关闭笔记面板时留存页面状态（当前笔记 / 标签页 / 各栏滚动位置）。
+     只放内存：刷新页面或关闭应用自然清空，符合「只有关闭应用才重置」。 */
+  let notesViewMem = null;
+  let _notesViewSeq = 0;
 
   const PIN_KEY = 'gm.notes.pin';
   const RECENT_KEY = 'gm.notes.recent';
@@ -62,6 +68,7 @@
   let srcEditor = null;        // 源码编辑器实例
   let srcLoading = null;       // 加载中的 Promise（避免并发重复加载）
   let srcApplying = false;     // 程序写入期间屏蔽 change 回调
+  let srcSelTimer = 0;         // 源码模式划词：选区变化后的防抖
   function edNode() {
     if (!editorEl) editorEl = document.getElementById('nb-editor');
     return editorEl;
@@ -261,10 +268,23 @@
       renderPath(cur);
     }
   }
+  function plainTextOf(md) {
+    return String(md || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`[^`\n]*`/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/^\s*[-*+]\s+(\[[ xX]\]\s*)?/gm, '')
+      .replace(/^\s*\d+[.)]\s+/gm, '')
+      .replace(/[*_~>]/g, '')
+      .replace(/\s/g, '');
+  }
   function updateStats() {
     const md = currentMarkdown();
     const el = $0('#nt-stat-text');
-    if (el) el.textContent = (md.replace(/\s/g, '').length) + ' 字 · ' +
+    if (el) el.textContent = plainTextOf(md).length + ' 字 · ' +
       (md ? md.split('\n').length : 0) + ' 行';
   }
 
@@ -284,7 +304,7 @@
     const deep = depth == null ? '' : ' style="--depth:' + depth + '"';
     return '<div class="nt-row nt-file' + active + sel + (extraClass ? ' ' + extraClass : '') +
       '" data-path="' + escapeHtml(f.path) + '" data-kind="file" draggable="true"' + deep +
-      ' tabindex="0">' +
+      ' tabindex="-1" role="treeitem" aria-selected="' + (active ? 'true' : 'false') + '">' +
       '<span class="nt-caret"></span>' +
       '<span class="nt-ico">' + icon('note') + '</span>' +
       '<span class="nt-name">' + escapeHtml(f.name) + '</span>' +
@@ -297,7 +317,8 @@
     const count = flatten(n.children || []).length;
     const sel = WS.sel.has(n.path) ? ' sel' : '';
     return '<div class="nt-row nt-dir' + sel + '" data-path="' + escapeHtml(n.path) +
-      '" data-kind="dir" draggable="true" style="--depth:' + depth + '" tabindex="0">' +
+      '" data-kind="dir" draggable="true" style="--depth:' + depth + '" tabindex="-1"' +
+      ' role="treeitem" aria-expanded="' + (open ? 'true' : 'false') + '">' +
       '<span class="nt-caret">' + (open ? '▾' : '▸') + '</span>' +
       '<span class="nt-ico">' + icon('folder') + '</span>' +
       '<span class="nt-name">' + escapeHtml(n.name) + '</span>' +
@@ -312,9 +333,30 @@
     el.textContent = n ? n + ' 篇' : '';
   }
 
+  function syncRovingRow(prefer) {
+    const rows = $$0('#nt-tree .nt-row[data-path]');
+    if (!rows.length) return null;
+    let target = rows.filter((r) => r.dataset.path === (prefer || WS.focusPath))[0];
+    if (!target && WS.current) target = rows.filter((r) => r.dataset.path === WS.current)[0];
+    if (!target) target = rows[0];
+    rows.forEach((r) => { r.tabIndex = r === target ? 0 : -1; });
+    return target;
+  }
+  function focusTreePath(path) {
+    const row = findRow(path);
+    if (!row) return;
+    WS.focusPath = path;
+    $$0('#nt-tree .nt-row[data-path]').forEach((r) => { r.tabIndex = r === row ? 0 : -1; });
+    try { row.focus({ preventScroll: true }); } catch (e) { row.focus(); }
+    try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
+  }
+
   function renderTree() {
     const box = $0('#nt-tree');
     if (!box) return;
+    const active = document.activeElement;
+    const keep = active && active.closest && active.closest('#nt-tree .nt-row[data-path]')
+      ? active.dataset.path : '';
     const files = flatten(WS.tree);
     const byPath = {};
     files.forEach((f) => { byPath[f.path] = f; });
@@ -359,10 +401,18 @@
       });
     };
     walk(WS.tree, 0, '');
-    box.innerHTML = html || '<div class="hint nt-blank">还没有笔记，点右上角「笔记」新建。</div>';
+    box.innerHTML = html || '<div class="hint nt-blank">还没有笔记。点上方「新建笔记」开始。</div>';
     renderVaultMeta();
     renderDockFiles();
     paintSelection();
+    syncRovingRow(keep);
+    if (keep) {
+      const row = findRow(keep);
+      if (row) {
+        try { row.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+        try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
+      }
+    }
   }
 
   function findRows(path) {
@@ -561,6 +611,7 @@
       const path = row.dataset.path;
       if (e.ctrlKey || e.metaKey) { toggleSel(path); return; }
       if (e.shiftKey) { selectRange(path); return; }
+      WS.focusPath = path;
       selectOnly(path);
       if (row.dataset.kind === 'dir') toggleDir(path);
       else openNote(path);
@@ -585,13 +636,41 @@
       const row = e.target.closest('.nt-row[data-path]');
       if (!row) return;
       const path = row.dataset.path;
+      const rows = $$0('#nt-tree .nt-row[data-path]');
+      const i = rows.indexOf(row);
       if (e.key === 'F2') { e.preventDefault(); beginRename(path, row); }
       else if (e.key === 'Enter') {
         e.preventDefault();
         if (row.dataset.kind === 'dir') toggleDir(path); else openNote(path);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      } else if (e.key === 'Delete') {
         e.preventDefault();
         deletePaths(WS.sel.size ? Array.from(WS.sel) : [path]);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        const parent = parentOf(path);
+        if (parent && kindOfPath(parent) === 'dir') focusTreePath(parent);
+        else if (i > 0) focusTreePath(rows[i - 1].dataset.path);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (next) focusTreePath(next.dataset.path);
+      } else if (e.key === 'ArrowRight') {
+        if (row.dataset.kind === 'dir') {
+          e.preventDefault();
+          if (!WS.openDirs.has(path)) toggleDir(path);
+          else {
+            const child = $$0('#nt-tree .nt-row[data-path]')
+              .filter((r) => parentOf(r.dataset.path) === path)[0];
+            if (child) focusTreePath(child.dataset.path);
+          }
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (row.dataset.kind === 'dir' && WS.openDirs.has(path)) toggleDir(path);
+        else {
+          const parent = parentOf(path);
+          if (parent) focusTreePath(parent);
+        }
       } else if (e.key === 'Escape') {
         clearSelection();
       }
@@ -761,7 +840,7 @@
   }
 
   async function applyRename(path, name) {
-    if (path === WS.current) await saveNoteNow();
+    if (path === WS.current) await flushSave();
     const r = await api('/api/notes/rename', { path: path, name: name });
     if (!r || !r.ok) {
       toast('重命名失败：' + ((r && r.error) || ''));
@@ -853,31 +932,60 @@
       : ('删除失败：' + lastErr));
   }
 
+  function paintHitActive() {
+    const box = $0('#nt-hits');
+    if (!box) return;
+    const rows = $$0('.hit', box);
+    rows.forEach((el, i) => el.classList.toggle('on', i === WS.hitIndex));
+    const cur = rows[WS.hitIndex];
+    if (cur) { try { cur.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ } }
+  }
   async function searchNotes(q) {
     const box = $0('#nt-hits');
     if (!box) return;
-    if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    if (!q) { WS.hits = []; box.classList.add('hidden'); box.innerHTML = ''; return; }
     const r = await api('/api/notes/search', { q: q });
     const hits = (r && r.hits) || [];
+    WS.hits = hits;
+    WS.hitIndex = 0;
     box.classList.remove('hidden');
     box.innerHTML = hits.length
       ? hits.map((h) => '<div class="hit" data-note="' + escapeHtml(h.path) + '">' +
           '<b>' + escapeHtml(h.name) + '</b>' +
           (h.snippet ? '<span>' + escapeHtml(h.snippet) + '</span>' : '') + '</div>').join('')
       : '<div class="hint">没有匹配的笔记。</div>';
-    box.querySelectorAll('.hit').forEach((el) => {
+    box.querySelectorAll('.hit').forEach((el, i) => {
       el.onclick = () => { openNote(el.dataset.note); box.classList.add('hidden'); };
+      el.classList.toggle('on', i === 0);
     });
   }
 
   /* ---------------- 打开 / 保存 ---------------- */
+  function beginLoading() {
+    clearTimeout(WS.loadTimer);
+    WS.loadTimer = setTimeout(() => {
+      const el = $0('#nt-loading');
+      if (el) el.classList.remove('hidden');
+    }, 120);
+  }
+  function endLoading() {
+    clearTimeout(WS.loadTimer);
+    const el = $0('#nt-loading');
+    if (el) el.classList.add('hidden');
+  }
+
   async function openNote(path) {
     if (!path) return;
-    if (WS.current && WS.current !== path) await saveNoteNow();
+    const seq = ++WS.openSeq;
+    if (WS.current) await flushSave();
+    if (seq !== WS.openSeq) return;
+    beginLoading();
     const [r, ar] = await Promise.all([
       api('/api/notes/get', { path: path }),
       api('/api/notes/anno/list', { path: path }),
     ]);
+    if (seq !== WS.openSeq) return;
+    endLoading();
     if (!r || !r.ok) { toast('打开失败：' + ((r && r.error) || '笔记不存在')); return; }
     WS.current = path;
     state.noteCurrent = path;                 // 兼容仍在读旧状态的外部代码
@@ -885,7 +993,7 @@
     WS.dirty = false;
     applyContent(r.content || '');
     renderPath(path);
-    $0('#nt-empty').classList.toggle('hidden', true);
+    $0('#nt-empty').classList.add('hidden');
     $0('#nt-edit-wrap').classList.remove('hidden');
     setSaveState('saved');
     renderBacklinks(r.backlinks || []);
@@ -915,27 +1023,60 @@
     WS.saveTimer = setTimeout(saveNoteNow, 900);
   }
 
-  async function saveNoteNow() {
+  function saveNoteNow() {
     clearTimeout(WS.saveTimer);
-    if (!WS.current || !WS.dirty) return true;
+    if (!WS.current) return Promise.resolve(true);
+    if (WS.savePromise) { WS.dirty = true; return WS.savePromise; }
+    if (!WS.dirty) return Promise.resolve(true);
     const md = currentMarkdown();
+    const rev = WS.rev;
+    const path = WS.current;
     setSaveState('saving');
-    const r = await api('/api/notes/save', { path: WS.current, content: md });
-    if (!r || !r.ok) {
+    WS.savePromise = api('/api/notes/save', { path: path, content: md }).then((r) => {
+      WS.savePromise = null;
+      if (!r || !r.ok) {
+        setSaveState('error');
+        toast('保存失败：' + ((r && r.error) || ''));
+        return false;
+      }
+      WS.lastSavedAt = Number(r.saved_at) || (Date.now() / 1000);
+      if (WS.current === path && WS.rev !== rev) {
+        WS.dirty = true;
+        setSaveState('dirty');
+        clearTimeout(WS.saveTimer);
+        WS.saveTimer = setTimeout(() => { saveNoteNow(); }, 250);
+        return true;
+      }
+      WS.dirty = false;
+      setSaveState('saved');
+      if (r.graph) WS.graph = r.graph;
+      if (r.backlinks) renderBacklinks(r.backlinks);
+      if (WS.tab === 'outline') renderOutline();
+      return true;
+    }, (err) => {
+      WS.savePromise = null;
       setSaveState('error');
-      toast('保存失败：' + ((r && r.error) || ''));
+      toast('保存失败：' + ((err && err.message) || '网络异常'));
       return false;
+    });
+    return WS.savePromise;
+  }
+
+  async function flushSave() {
+    for (let i = 0; i < 4; i += 1) {
+      if (WS.savePromise) { await WS.savePromise; continue; }
+      if (WS.dirty) {
+        const ok = await saveNoteNow();
+        if (ok === false) return false;
+        continue;
+      }
+      return true;
     }
-    WS.dirty = false;
-    WS.lastSavedAt = Number(r.saved_at) || (Date.now() / 1000);
-    setSaveState('saved');
-    if (r.graph) WS.graph = r.graph;
-    if (r.backlinks) renderBacklinks(r.backlinks);
-    if (WS.tab === 'outline') renderOutline();
-    return true;
+    return !WS.dirty && !WS.savePromise;
   }
 
   function onEditorChange() {
+    WS.rev += 1;
     scheduleSave();
     const md = editor ? editor.getMarkdown() : '';
     // 源码编辑器正在输入时不要回写它（否则会打断输入 / 撤销栈）
@@ -954,6 +1095,7 @@
 
   /* 源码模式的输入处理：textarea 与 Monaco 共用同一套（自动保存 / 同步块编辑器 / 预览 / 纠错） */
   function onSourceInput() {
+    WS.rev += 1;
     WS.dirty = true;
     setSaveState('dirty');
     clearTimeout(WS.saveTimer);
@@ -1011,7 +1153,7 @@
           glyphMargin: false,
           folding: true,
           wordWrap: 'on',
-          fontSize: 13,
+          fontSize: 14,
           tabSize: 2,
           renderLineHighlight: 'line',
           scrollBeyondLastLine: false,
@@ -1030,7 +1172,11 @@
         onSourceInput();
         lintApplyMarkers();
       });
+      // 源码模式划词：Monaco 没有 DOM 选区，按编辑器选区自己算文字与矩形
+      ed.onDidChangeCursorSelection(() => scheduleSourceSelection(ed));
+      ed.onDidScrollChange(() => closeSourceSelection());
       ed.onDidBlurEditorText(() => {
+        closeSourceSelection();
         if (sourceVisible() && WS.dirty) saveNoteNow();
       });
       // 用 textarea 里已有的当前内容初始化（openNote → applyContent 先写的是它）
@@ -1057,6 +1203,7 @@
   };
 
   function mountPanes() {
+    closeSourceSelection();       // 换视图 / 换笔记：旧的源码划词浮层不能留着
     const panes = paneEls();
     const modes = paneModes();
     const tops = panes.map((p) => {
@@ -1184,6 +1331,7 @@
       if (window.enhanceRichMedia) window.enhanceRichMedia(box);
       box.scrollTop = top;
     });
+    scheduleOutlineActive();
   }
 
   /* ---------------- 大纲 ---------------- */
@@ -1206,6 +1354,31 @@
       : '<div class="hint nt-pane-hint">还没有标题。用 H1 / H2 写小节，这里会生成大纲。</div>';
     box.querySelectorAll('.nt-out-item').forEach((btn) => {
       btn.onclick = () => jumpToHeading(hs[Number(btn.dataset.i)]);
+    });
+    scheduleOutlineActive();
+  }
+  function updateOutlineActive() {
+    const items = $$0('#nt-outline .nt-out-item');
+    if (!items.length) return;
+    const mode = paneModes()[0];
+    const host = mode === 'edit' ? edNode() : readBoxes()[0];
+    if (!host) return;
+    const heads = mode === 'edit'
+      ? $$0('#nb-editor .nb-h1, #nb-editor .nb-h2, #nb-editor .nb-h3')
+      : $$0('h1, h2, h3', host);
+    if (!heads.length) return;
+    const line = host.getBoundingClientRect().top + 64;
+    let active = 0;
+    heads.forEach((el, i) => {
+      if (el.getBoundingClientRect().top <= line) active = i;
+    });
+    items.forEach((el, i) => el.classList.toggle('active', i === active));
+  }
+  function scheduleOutlineActive() {
+    if (WS.outlineRaf) return;
+    WS.outlineRaf = requestAnimationFrame(() => {
+      WS.outlineRaf = 0;
+      updateOutlineActive();
     });
   }
   function jumpToHeading(h) {
@@ -1384,6 +1557,146 @@
     };
   }
 
+  /* ---------------- 编辑态 / 源码态的划词 ----------------
+     编辑态是 contenteditable 块，选区在 DOM 里，按 DOM 取文本；
+     源码态是 Monaco，选区不在 DOM 里，按编辑器 API 换算文字与矩形。 */
+
+  function editDocText(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const p = n.parentElement;
+        if (!p || !p.closest) return NodeFilter.FILTER_REJECT;
+        // 行号槽 / 菜单这些不是正文，别让它们污染 nth 与 prefix
+        if (p.closest('.nb-gutter, .nb-menu, .nb-slash, script, style')) return NodeFilter.FILTER_REJECT;
+        return n.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      },
+    });
+    const nodes = [];
+    let text = '';
+    let n;
+    while ((n = walker.nextNode())) {
+      nodes.push({ node: n, start: text.length });
+      text += n.nodeValue || '';
+    }
+    return { nodes, text };
+  }
+
+  function editTextOffset(root, container, offset) {
+    const { nodes } = editDocText(root);
+    if (container && container.nodeType === 3) {
+      const hit = nodes.find((x) => x.node === container);
+      if (hit) return hit.start + Math.min(Number(offset) || 0, String(container.nodeValue || '').length);
+    }
+    try {
+      const pre = document.createRange();
+      pre.selectNodeContents(root);
+      if (container) pre.setEnd(container, offset);
+      return pre.toString().length;
+    } catch (e) { return 0; }
+  }
+
+  /* 批注在阅读态按 quote + nth 定位；编辑态的可见文字与渲染文字基本一致 */
+  function draftFromEditRange(range, root, text) {
+    const quote = String(text || '').slice(0, 500);
+    if (!quote) return null;
+    const doc = editDocText(root).text;
+    const start = editTextOffset(root, range.startContainer, range.startOffset);
+    let nth = 0;
+    let from = 0;
+    let hit;
+    while ((hit = doc.indexOf(quote, from)) >= 0 && hit < start) { nth++; from = hit + 1; }
+    const copyText = (window.SelKit && typeof window.SelKit.plainText === 'function')
+      ? window.SelKit.plainText(range) : quote;
+    return {
+      quote: quote, copy_text: copyText,
+      prefix: doc.slice(Math.max(0, start - 30), start),
+      suffix: doc.slice(start + quote.length, start + quote.length + 30),
+      nth: nth, comment: '', rect: range.getBoundingClientRect(),
+    };
+  }
+
+  function srcSelRect(ed, sel) {
+    try {
+      const dom = ed.getDomNode && ed.getDomNode();
+      if (!dom) return null;
+      const box = dom.getBoundingClientRect();
+      const a = ed.getScrolledVisiblePosition({ lineNumber: sel.startLineNumber, column: sel.startColumn });
+      const b = ed.getScrolledVisiblePosition({ lineNumber: sel.endLineNumber, column: sel.endColumn });
+      if (!a || !b) return null;                 // 选区滚出视口：不弹
+      const lh = Math.max(14, a.height || b.height || 18);
+      const left = box.left + Math.min(a.left, b.left);
+      let right = box.left + (sel.startLineNumber === sel.endLineNumber ? b.left : box.width - 24);
+      if (right - left < 2) right = left + 2;
+      const top = box.top + Math.min(a.top, b.top);
+      const bottom = box.top + Math.max(a.top, b.top) + lh;
+      return { left: left, top: top, width: right - left, height: bottom - top };
+    } catch (e) { return null; }
+  }
+
+  function closeSourceSelection() {
+    clearTimeout(srcSelTimer);
+    const cur = window.SelKit && window.SelKit.current;
+    if (cur && cur.adapter && cur.adapter.id === 'notes-source') window.SelKit.close();
+  }
+
+  function sourceDraft(full, start, text, rect) {
+    const quote = String(text || '').slice(0, 1200);
+    let nth = 0;
+    let from = 0;
+    let hit;
+    while ((hit = full.indexOf(quote, from)) >= 0 && hit < start) { nth++; from = hit + 1; }
+    return {
+      quote: quote, copy_text: text,
+      prefix: full.slice(Math.max(0, start - 30), start),
+      suffix: full.slice(start + quote.length, start + quote.length + 30),
+      nth: nth, comment: '', rect: rect,
+    };
+  }
+
+  function showSourceSelection(ed) {
+    if (!window.SelKit || !sourceVisible() || !WS.current) return;
+    const model = ed.getModel && ed.getModel();
+    const sel = ed.getSelection && ed.getSelection();
+    if (!model || !sel || sel.isEmpty()) { closeSourceSelection(); return; }
+    const raw = model.getValueInRange(sel);
+    const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
+    if (!text || text.length > 1200) { closeSourceSelection(); return; }
+    const rect = srcSelRect(ed, sel);
+    if (!rect) return;
+    const full = model.getValue();
+    const startPos = sel.getStartPosition ? sel.getStartPosition()
+      : { lineNumber: sel.startLineNumber, column: sel.startColumn };
+    const draft = sourceDraft(full, model.getOffsetAt(startPos), raw, rect);
+    window.SelKit.show('notes-source', {
+      text: text, rect: rect,
+      label: '笔记源码《' + noteTitle() + '》',
+      raw: draft,
+    });
+  }
+
+  function scheduleSourceSelection(ed) {
+    clearTimeout(srcSelTimer);
+    srcSelTimer = setTimeout(() => showSourceSelection(ed), 90);
+  }
+
+  /* Monaco 没加载出来时的 textarea 兜底：锚在编辑区上部，动作一致 */
+  function showTextareaSelection(ta) {
+    if (!window.SelKit || !sourceVisible() || !WS.current) return;
+    const s = ta.selectionStart;
+    const e = ta.selectionEnd;
+    if (s == null || e == null || e <= s) { closeSourceSelection(); return; }
+    const raw = String(ta.value || '').slice(s, e);
+    const text = raw.replace(/\r\n?/g, '\n').trim();
+    if (!text || text.length > 1200) { closeSourceSelection(); return; }
+    const r = ta.getBoundingClientRect();
+    const rect = { left: r.left + Math.min(240, r.width / 2), top: r.top + 48, width: 2, height: 18 };
+    window.SelKit.show('notes-source', {
+      text: text, rect: rect,
+      label: '笔记源码《' + noteTitle() + '》',
+      raw: sourceDraft(String(ta.value || ''), s, raw, rect),
+    });
+  }
+
   function registerNoteSelection() {
     if (noteSelRegistered || !window.SelKit) return;
     noteSelRegistered = true;
@@ -1405,6 +1718,48 @@
         { id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
         { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
         { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) },
+        { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
+      ],
+    });
+
+    // 编辑态：块编辑器是 contenteditable，SelKit 需要 allowEditable 才接管
+    window.SelKit.register({
+      id: 'notes-edit',
+      allowEditable: true,
+      roots: () => {
+        const root = edNode();
+        return (root && WS.current && !root.classList.contains('hidden')) ? [root] : [];
+      },
+      maxText: 500,
+      capture: (range) => {
+        const root = edNode();
+        if (!root || !WS.current || !root.contains(range.commonAncestorContainer)) return null;
+        if (root.classList.contains('hidden')) return null;
+        const raw = String(range.toString() || '').trim();
+        if (!raw || raw.length > 500) return null;
+        const draft = draftFromEditRange(range, root, raw);
+        if (!draft || !draft.quote) return null;
+        return { text: draft.quote, rect: draft.rect || range.getBoundingClientRect(),
+                 label: '笔记《' + noteTitle() + '》（编辑）', raw: draft };
+      },
+      actions: [
+        { id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
+        { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
+        { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) },
+        { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
+      ],
+    });
+
+    // 源码态：由 Monaco / textarea 主动调用 SelKit.show，不参与 DOM 选区匹配
+    window.SelKit.register({
+      id: 'notes-source',
+      roots: () => [],
+      maxText: 1200,
+      capture: () => null,
+      actions: [
+        { id: 'ask', label: '提问', icon: 'chat', primary: true,
+          run: (ctx) => noteAskOpen(ctx.raw, ctx.rect, { persist: false }) },
+        { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
         { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
       ],
     });
@@ -1440,19 +1795,19 @@
     toast(isDockedOpen() ? '已引用到对话（笔记保持打开）' : '已引用到对话，直接提问即可');
   }
 
-  function noteAskOpen(draft, rect) {
+  function noteAskOpen(draft, rect, opts) {
     if (!draft || !String(draft.quote || '').trim()) return;
     if (!window.AskKit) { toast('问答面板未加载，请刷新页面', 'error'); return; }
     const path = WS.current || '';
     if (!path) return;
-    window.AskKit.open({
+    const o = opts || {};
+    const ask = {
       scope: 'doc:notes:' + path, source: 'notes',
       selection: { kind: 'note', text: draft.quote, prefix: draft.prefix, suffix: draft.suffix,
                    nth: draft.nth, title: noteTitle(), path: path },
       anchor: 'note:' + path + ':' + draft.nth + '|' + String(draft.quote || '').slice(0, 40),
       label: '笔记《' + noteTitle() + '》', quote: draft.quote, title: '笔记问答',
       rect: rect || draft.rect,
-      persist: (qa) => saveAskAsAnno(draft, path, qa),
       onQuote: (text) => {
         if (typeof addQuote !== 'function') { toast('当前界面不支持引用', 'error'); return; }
         addQuote(text, '笔记问答《' + noteTitle() + '》');
@@ -1465,7 +1820,10 @@
         }
         toast('已引用到对话');
       },
-    });
+    };
+    // 源码是 Markdown 原文，批注锚点落在渲染文本上，所以源码划词不提供「存为批注」
+    if (o.persist !== false) ask.persist = (qa) => saveAskAsAnno(draft, path, qa);
+    window.AskKit.open(ask);
   }
 
   function saveAskAsAnno(draft, path, qa) {
@@ -1941,35 +2299,93 @@
     const pop = $0('#nt-quick');
     if (pop) pop.classList.add('hidden');
   }
+  function quickActions() {
+    const has = !!WS.current;
+    const pinned = has && pins().indexOf(WS.current) >= 0;
+    return [
+      { kind: 'act', key: 'new', label: '新建笔记', hint: 'Ctrl+N' },
+      { kind: 'act', key: 'new-folder', label: '新建文件夹', hint: '' },
+      { kind: 'act', key: 'save', label: '立即保存', hint: 'Ctrl+S' },
+      { kind: 'act', key: 'rename', label: '重命名当前笔记', hint: 'F2', disabled: !has },
+      { kind: 'act', key: 'pin', label: pinned ? '取消置顶当前笔记' : '置顶当前笔记', hint: '', disabled: !has },
+      { kind: 'act', key: 'view-edit', label: '切换到编辑视图', hint: '', disabled: !has },
+      { kind: 'act', key: 'view-reading', label: '切换到阅读视图', hint: '', disabled: !has },
+      { kind: 'act', key: 'view-source', label: '切换到源码视图', hint: 'Ctrl+E', disabled: !has },
+      { kind: 'act', key: 'split', label: '切换分栏', hint: '', disabled: !has },
+      { kind: 'act', key: 'side', label: '显示 / 隐藏侧栏', hint: '', disabled: !has },
+      { kind: 'act', key: 'export', label: '导出当前笔记', hint: '', disabled: !has },
+      { kind: 'act', key: 'delete', label: '删除当前笔记', hint: 'Delete', disabled: !has, danger: true },
+    ];
+  }
   function quickMatches(q) {
-    const list = flatten(WS.tree);
     const low = String(q || '').toLowerCase();
-    const scored = list.map((f) => {
-      const name = f.name.toLowerCase();
-      const path = f.path.toLowerCase();
-      let score = -1;
-      if (!low) score = 0;
-      else if (name === low) score = 100;
-      else if (name.indexOf(low) === 0) score = 80;
-      else if (name.indexOf(low) >= 0) score = 60;
-      else if (path.indexOf(low) >= 0) score = 40;
-      return { f: f, score: score };
-    }).filter((x) => x.score >= 0);
-    scored.sort((a, b) => b.score - a.score || a.f.name.localeCompare(b.f.name));
-    return scored.slice(0, 12).map((x) => x.f);
+    const onlyActs = low.charAt(0) === '>';
+    const term = onlyActs ? low.slice(1) : low;
+    const out = [];
+    if (!onlyActs) {
+      flatten(WS.tree).forEach((f) => {
+        const name = f.name.toLowerCase();
+        const path = f.path.toLowerCase();
+        let score = -1;
+        if (!term) score = 0;
+        else if (name === term) score = 100;
+        else if (name.indexOf(term) === 0) score = 80;
+        else if (name.indexOf(term) >= 0) score = 60;
+        else if (path.indexOf(term) >= 0) score = 40;
+        if (score >= 0) out.push({ kind: 'note', f: f, score: score });
+      });
+      out.sort((a, b) => b.score - a.score || a.f.name.localeCompare(b.f.name));
+    }
+    if (onlyActs || term) {
+      quickActions().forEach((a) => {
+        if (a.disabled) return;
+        if (term && a.label.toLowerCase().indexOf(term) < 0) return;
+        out.push({ kind: 'act', key: a.key, label: a.label, hint: a.hint, danger: a.danger, score: 50 });
+      });
+    }
+    return out.slice(0, 14);
+  }
+  function runQuickItem(it) {
+    if (!it) return;
+    closeQuick();
+    if (it.kind === 'note') { openNote(it.f.path); return; }
+    const k = it.key;
+    if (k === 'new') newNote();
+    else if (k === 'new-folder') newFolder('');
+    else if (k === 'save') saveNoteNow();
+    else if (k === 'rename') renamePath(WS.current);
+    else if (k === 'pin') {
+      const list = pins();
+      const i = list.indexOf(WS.current);
+      if (i >= 0) list.splice(i, 1); else list.unshift(WS.current);
+      lsSet(PIN_KEY, list);
+      renderTree();
+    } else if (k === 'view-edit') setView('edit');
+    else if (k === 'view-reading') setView('reading');
+    else if (k === 'view-source') setView('source');
+    else if (k === 'split') toggleSplit();
+    else if (k === 'side') toggleDrawer('side');
+    else if (k === 'export') exportNote();
+    else if (k === 'delete') deleteNote(WS.current);
   }
   function renderQuick(q) {
     const box = $0('#nt-quick-list');
     if (!box) return;
     const list = quickMatches(q);
-    if (!list.length) { box.innerHTML = '<div class="hint">没有匹配的笔记。</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="hint">没有匹配的笔记或操作。</div>'; return; }
     if (WS.quickIndex >= list.length) WS.quickIndex = 0;
-    box.innerHTML = list.map((f, i) =>
-      '<div class="nt-quick-row' + (i === WS.quickIndex ? ' on' : '') +
-      '" data-note="' + escapeHtml(f.path) + '"><b>' + escapeHtml(f.name) +
-      '</b><span>' + escapeHtml(f.path) + '</span></div>').join('');
+    box.innerHTML = list.map((it, i) => {
+      const on = i === WS.quickIndex ? ' on' : '';
+      if (it.kind === 'note') {
+        return '<div class="nt-quick-row' + on + '" data-i="' + i + '"><b>' +
+          escapeHtml(it.f.name) + '</b><span>' + escapeHtml(it.f.path) + '</span></div>';
+      }
+      return '<div class="nt-quick-row nt-quick-act' + on + (it.danger ? ' danger' : '') +
+        '" data-i="' + i + '"><b>' + escapeHtml(it.label) + '</b><span>' +
+        escapeHtml(it.hint || '操作') + '</span></div>';
+    }).join('');
     box.querySelectorAll('.nt-quick-row').forEach((row) => {
-      row.onclick = () => { closeQuick(); openNote(row.dataset.note); };
+      row.onclick = () => runQuickItem(list[Number(row.dataset.i)]);
     });
   }
 
@@ -1978,29 +2394,58 @@
     const el = $0('#' + id);
     const shell = $0('.notes-shell');
     if (!el || !shell) return;
-    el.addEventListener('mousedown', (e) => {
+    const varName = side === 'left' ? '--nt-left-w' : '--nt-right-w';
+    const min = side === 'left' ? 200 : 240;
+    const max = side === 'left' ? 360 : 420;
+    const setW = (w) => {
+      const val = Math.round(Math.max(min, Math.min(max, w)));
+      shell.style.setProperty(varName, val + 'px');
+      el.setAttribute('aria-valuenow', String(val));
+      return val;
+    };
+    const curW = () => {
+      const box = $0(side === 'left' ? '#nt-left' : '#nt-right');
+      return box ? box.getBoundingClientRect().width : min;
+    };
+    el.setAttribute('role', 'separator');
+    el.setAttribute('aria-orientation', 'vertical');
+    el.setAttribute('aria-valuemin', String(min));
+    el.setAttribute('aria-valuemax', String(max));
+    el.tabIndex = 0;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       const startX = e.clientX;
-      const left = $0('#nt-left');
-      const right = $0('#nt-right');
-      const startW = side === 'left' ? left.getBoundingClientRect().width
-                                     : right.getBoundingClientRect().width;
+      const startW = curW();
       const move = (ev) => {
         const delta = ev.clientX - startX;
-        const w = Math.max(180, Math.min(420, startW + (side === 'left' ? delta : -delta)));
-        shell.style.setProperty(side === 'left' ? '--nt-left-w' : '--nt-right-w', w + 'px');
+        setW(startW + (side === 'left' ? delta : -delta));
       };
       const up = () => {
-        document.removeEventListener('mousemove', move);
-        document.removeEventListener('mouseup', up);
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', up);
+        el.removeEventListener('pointercancel', up);
         try {
-          localStorage.setItem('gm.notes.' + side + 'w',
-            (side === 'left' ? left : right).getBoundingClientRect().width);
+          localStorage.setItem('gm.notes.' + side + 'w', String(Math.round(curW())));
         } catch (err) { /* 隐私模式 */ }
       };
-      document.addEventListener('mousemove', move);
-      document.addEventListener('mouseup', up);
+      el.setPointerCapture(e.pointerId);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
     });
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const step = (e.key === 'ArrowLeft' ? -16 : 16) * (side === 'left' ? 1 : -1);
+      const val = setW(curW() + step);
+      try { localStorage.setItem('gm.notes.' + side + 'w', String(val)); } catch (err) { /* 忽略 */ }
+    });
+    el.addEventListener('dblclick', () => {
+      shell.style.removeProperty(varName);
+      try { localStorage.removeItem('gm.notes.' + side + 'w'); } catch (err) { /* 忽略 */ }
+    });
+    el.setAttribute('aria-valuenow', String(Math.round(curW())));
   }
   function restoreWidths() {
     const shell = $0('.notes-shell');
@@ -2015,12 +2460,15 @@
 
   /* ---------------- 打开 / 关闭工作区 ---------------- */
   function showNoNote() {
+    WS.openSeq += 1;
+    endLoading();
     WS.current = '';
     state.noteCurrent = '';
     WS.dirty = false;
     applyContent('');
     renderPath('');
     $0('#nt-empty').classList.remove('hidden');
+    $0('#nt-loading').classList.add('hidden');
     const ed = edNode();
     const ta = taNode();
     const tb = $0('#nb-toolbar');
@@ -2076,15 +2524,95 @@
     document.documentElement.classList.toggle('notes-docked', on);
   }
 
+  /* ---------------- 侧栏抽屉 / 格式菜单 ---------------- */
+  function closeDrawers() {
+    const body = $0('#notes-modal .notes-body');
+    if (body) body.classList.remove('side-open', 'left-open');
+    ['#nt-side-toggle', '#nt-dock-side', '#nt-left-toggle'].forEach((s) => {
+      const b = $0(s);
+      if (b) b.setAttribute('aria-expanded', 'false');
+    });
+  }
+  function toggleDrawer(kind) {
+    const body = $0('#notes-modal .notes-body');
+    if (!body) return;
+    const cls = kind === 'left' ? 'left-open' : 'side-open';
+    const on = !body.classList.contains(cls);
+    body.classList.remove('side-open', 'left-open');
+    if (on) body.classList.add(cls);
+    const side = on && kind !== 'left';
+    const left = on && kind === 'left';
+    ['#nt-side-toggle', '#nt-dock-side'].forEach((s) => {
+      const b = $0(s);
+      if (b) b.setAttribute('aria-expanded', side ? 'true' : 'false');
+    });
+    const lb = $0('#nt-left-toggle');
+    if (lb) lb.setAttribute('aria-expanded', left ? 'true' : 'false');
+  }
+
+  const NB_MENUS = {
+    heading: [
+      { type: 'h1', label: '标题 1', hint: '# ' },
+      { type: 'h2', label: '标题 2', hint: '## ' },
+      { type: 'h3', label: '标题 3', hint: '### ' },
+      { type: 'p', label: '正文', hint: '无格式' },
+    ],
+    list: [
+      { type: 'ul', label: '无序列表', hint: '- ' },
+      { type: 'ol', label: '有序列表', hint: '1. ' },
+      { type: 'task', label: '待办', hint: '- [ ] ' },
+    ],
+    more: [
+      { type: 'quote', label: '引用', hint: '> ' },
+      { type: 'code', label: '代码块', hint: '```' },
+      { type: 'hr', label: '分割线', hint: '---' },
+      { cmd: 'wikilink', label: '插入双链', hint: '[[ ]]' },
+    ],
+  };
+  function closeNbMenu() {
+    const el = WS.menuEl;
+    if (!el) return;
+    el.remove();
+    WS.menuEl = null;
+    if (el._outside) document.removeEventListener('pointerdown', el._outside, true);
+    $$0('.nb-toolbar button[aria-haspopup]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  }
+  function openNbMenu(anchor, kind) {
+    if (!anchor || !editor) return;
+    if (WS.menuEl && WS.menuEl._anchor === anchor) { closeNbMenu(); return; }
+    closeNbMenu();
+    const items = NB_MENUS[kind] || [];
+    const el = document.createElement('div');
+    el.className = 'nb-menu';
+    el._anchor = anchor;
+    el.innerHTML = items.map((it) => '<button type="button" data-nbtype="' +
+      (it.type || '') + '" data-nbcmd="' + (it.cmd || '') + '"><b>' +
+      escapeHtml(it.label) + '</b><span>' + escapeHtml(it.hint) + '</span></button>').join('');
+    document.body.appendChild(el);
+    el.addEventListener('mousedown', (e) => e.preventDefault());
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.nbcmd) editor.applyInline(b.dataset.nbcmd);
+      else if (b.dataset.nbtype) editor.setType(b.dataset.nbtype);
+      closeNbMenu();
+    });
+    const r = anchor.getBoundingClientRect();
+    const w = el.offsetWidth || 184;
+    el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    el.style.top = Math.round(r.bottom + 6) + 'px';
+    WS.menuEl = el;
+    anchor.setAttribute('aria-expanded', 'true');
+    el._outside = (ev) => { if (!el.contains(ev.target) && ev.target !== anchor) closeNbMenu(); };
+    document.addEventListener('pointerdown', el._outside, true);
+  }
+
   function renderDockFiles() {
-    const sel = $0('#nt-dock-files');
-    if (!sel) return;
-    const files = flatten(WS.tree);
-    sel.innerHTML = files.length
-      ? files.map((f) => '<option value="' + escapeHtml(f.path) + '">' +
-          escapeHtml(f.path.replace(/\.md$/i, '')) + '</option>').join('')
-      : '<option value="">（暂无笔记）</option>';
-    if (WS.current) sel.value = WS.current;
+    const btn = $0('#nt-dock-file-btn');
+    const name = $0('#nt-dock-file-name');
+    if (!btn || !name) return;
+    name.textContent = WS.current ? noteTitleOf(WS.current) : '选择笔记';
+    btn.title = WS.current || '切换笔记';
   }
 
   function applyDock(docked) {
@@ -2094,10 +2622,10 @@
     m.classList.toggle('notes-dock', on);
     // 停靠态不是模态：否则 focusin 约束会把焦点从聊天输入框拉回笔记
     m.setAttribute('aria-modal', on ? 'false' : 'true');
-    $0('#nt-dock-files').classList.toggle('hidden', !on);
+    $0('#nt-dock-file-btn').classList.toggle('hidden', !on);
     $0('#nt-dock-side').classList.toggle('hidden', !on);
     const body = $0('#notes-modal .notes-body');
-    if (body) body.classList.remove('side-open');
+    if (body) body.classList.remove('side-open', 'left-open');
     const btn = $0('#nt-dock');
     if (btn) {
       btn.title = on ? '展开全屏' : '停靠到右侧';
@@ -2137,6 +2665,75 @@
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
     });
+    h.addEventListener('dblclick', () => {
+      lsSet(DOCKW_KEY, 420);
+      applyDockWidth();
+    });
+  }
+
+  /** 记录笔记面板的阅读位置（关面板时调用）。 */
+  function captureNotesView() {
+    const top = (sel) => {
+      const el = $0(sel);
+      return el ? el.scrollTop : 0;
+    };
+    let src = 0;
+    if (srcEditor) {
+      try { src = srcEditor.getScrollTop(); } catch (e) { src = 0; }
+    } else {
+      const ta = taNode();
+      src = ta ? ta.scrollTop : 0;
+    }
+    const ed = edNode();
+    return {
+      current: WS.current,
+      tab: WS.tab,
+      tree: top('#nt-tree'),
+      hits: top('#nt-hits'),
+      outline: top('#nt-outline'),
+      backlinks: top('#nt-backlinks'),
+      annos: top('#nt-annos'),
+      edit: ed ? ed.scrollTop : 0,
+      read: readBoxes().map((b) => b.scrollTop),
+      src: src,
+    };
+  }
+
+  /** 恢复笔记面板的阅读位置；当前笔记已变（用户主动打开别的笔记）时不恢复。 */
+  function applyNotesView(mem) {
+    if (!mem || !notesVisible() || mem.current !== WS.current) return false;
+    const setTop = (sel, v) => {
+      const el = $0(sel);
+      if (el && typeof v === 'number') el.scrollTop = v;
+    };
+    setTop('#nt-tree', mem.tree);
+    setTop('#nt-hits', mem.hits);
+    setTop('#nt-outline', mem.outline);
+    setTop('#nt-backlinks', mem.backlinks);
+    setTop('#nt-annos', mem.annos);
+    const ed = edNode();
+    if (ed && typeof mem.edit === 'number') ed.scrollTop = mem.edit;
+    const boxes = readBoxes();
+    boxes.forEach((box, i) => { box.scrollTop = (mem.read && mem.read[i]) || 0; });
+    if (srcEditor) {
+      try { srcEditor.setScrollTop(mem.src || 0); } catch (e) { /* Monaco 未就绪 */ }
+    } else {
+      const ta = taNode();
+      if (ta && typeof mem.src === 'number') ta.scrollTop = mem.src;
+    }
+    return true;
+  }
+
+  /** 打开后分几拍恢复：字体 / 图片 / Monaco 迟到会改变可滚动高度。 */
+  function restoreNotesView(mem) {
+    if (!mem) return;
+    const seq = ++_notesViewSeq;
+    const run = () => {
+      if (seq !== _notesViewSeq) return;
+      applyNotesView(mem);
+    };
+    run();
+    [80, 240, 600].forEach((d) => setTimeout(run, d));
   }
 
   async function openNotesModal() {
@@ -2161,10 +2758,11 @@
             .slice(0, 8);
         },
       });
+      window.notesBlockEditor = editor;
     }
     restoreWidths();
-    if (WS.split && window.matchMedia && window.matchMedia('(max-width: 1160px)').matches) {
-      WS.split = false;                 // 窄屏只保留单栏，分栏按钮也已隐藏
+    if (WS.split && window.matchMedia && window.matchMedia('(max-width: 1200px)').matches) {
+      WS.split = false;                 // 窄屏只保留单栏
       saveViewPrefs();
     }
     showWithAnim($0('#notes-modal'));
@@ -2172,6 +2770,14 @@
     if (srcEditor) setTimeout(() => { try { srcEditor.layout(); } catch (e) { /* 忽略 */ } }, 60);
     applyDock(wantDock());
     syncDockRoot();
+    const docked = $0('#notes-modal').classList.contains('notes-dock');
+    if (!docked) {
+      const shell = $0('#notes-modal .notes-shell');
+      if (shell) {
+        if (!shell.hasAttribute('tabindex')) shell.setAttribute('tabindex', '-1');
+        try { shell.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
     await loadNotes();
     if (!WS.current) renderDockFiles();
     switchTab(WS.tab || 'outline');
@@ -2180,20 +2786,31 @@
     else if (files.length) await openNote(files[0].path);
     else showNoNote();
     updateRefNoteBtn();
-    if (paneModes().indexOf('edit') >= 0 && editor) {
+    if (notesViewMem) {
+      if (notesViewMem.current === WS.current) restoreNotesView(notesViewMem);
+      else notesViewMem = null;           // 主动打开了别的笔记：旧位置不再适用
+    }
+    if (!docked && paneModes().indexOf('edit') >= 0 && editor) {
       setTimeout(() => editor.focusBlock(0, true), 60);
     }
   }
 
   async function closeNotesModal() {
+    notesViewMem = captureNotesView();   // 先记位置，再保存 / 收起（避免收尾渲染把滚动重置）
     closeQuick();
     closeCtx();
     closePicker(null);
+    closeCapturePop();
+    closeNbMenu();
+    closeDrawers();
+    closeSourceSelection();
+    if (window.SelKit) window.SelKit.close();
     const sp = $0('#nt-sort-pop');
     if (sp) sp.classList.add('hidden');
     hideAnnoPop();
     document.documentElement.classList.remove('notes-docked');
-    await saveNoteNow();
+    await flushSave();
+    endLoading();
     const refBtn = $0('#btn-ref-note');
     if (refBtn) refBtn.classList.add('hidden');
     hideWithAnim($0('#notes-modal'), () => {
@@ -2281,7 +2898,7 @@
 
   async function doCapture(text, meta, target, path, title, thought) {
     if (target === 'current' && WS.current) {
-      const saved = await saveNoteNow();
+      const saved = await flushSave();
       if (!saved) return;          // 保存失败就别再往文件里追加，免得覆盖未保存内容
     }
     const r = await api('/api/notes/capture', {
@@ -2379,9 +2996,16 @@
 
     $0('#btn-notes').onclick = () => openNotesModal();
     $0('#btn-close-notes').onclick = () => closeNotesModal();
+    // 用户主动滚动 / 点按 / 按键后，立即停止「恢复位置」的延迟校准
+    ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
+      $0('#notes-modal').addEventListener(type, () => { _notesViewSeq += 1; },
+        { capture: true, passive: type !== 'keydown' });
+    });
     $0('#nt-new').onclick = () => newNote();
     $0('#nt-new-folder').onclick = () => newFolder('');
+    $0('#nt-empty-new').onclick = () => newNote();
     $0('#nt-quickbtn').onclick = () => quickOpen();
+    $0('#nt-dock-file-btn').onclick = () => quickOpen();
     $0('#nt-more').onclick = (e) => {
       e.stopPropagation();
       showMoreMenu(e.currentTarget);
@@ -2392,14 +3016,10 @@
       applyDock(!on);
       syncDockRoot();
     };
-    $0('#nt-dock-side').onclick = (e) => {
-      e.stopPropagation();
-      const body = $0('#notes-modal .notes-body');
-      if (body) body.classList.toggle('side-open');
-    };
-    $0('#nt-dock-files').onchange = (e) => {
-      if (e.target.value) openNote(e.target.value);
-    };
+    $0('#nt-dock-side').onclick = (e) => { e.stopPropagation(); toggleDrawer('side'); };
+    $0('#nt-side-toggle').onclick = (e) => { e.stopPropagation(); toggleDrawer('side'); };
+    $0('#nt-left-toggle').onclick = (e) => { e.stopPropagation(); toggleDrawer('left'); };
+    $0('#nt-side-scrim').onclick = () => closeDrawers();
     wireDockResize();
     window.addEventListener('resize', () => {
       const m = $0('#notes-modal');
@@ -2407,6 +3027,7 @@
       if (!dockCapable()) applyDock(false);
       else if (m.classList.contains('notes-dock')) applyDockWidth();
       else if (wantDock()) applyDock(true);
+      if (window.matchMedia('(min-width: 1201px)').matches) closeDrawers();
     });
     // 来源块回链：/__gm/chat?session=…&msg=… → 定位到对应对话消息
     $0('#notes-modal').addEventListener('click', (e) => {
@@ -2500,10 +3121,47 @@
       });
     });
 
+    $0('#nt-search').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.value = '';
+        WS.hits = [];
+        $0('#nt-hits').classList.add('hidden');
+        renderTree();
+        return;
+      }
+      const hits = $$0('#nt-hits .hit');
+      if (!hits.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        WS.hitIndex = Math.max(0, Math.min(hits.length - 1,
+          WS.hitIndex + (e.key === 'ArrowDown' ? 1 : -1)));
+        paintHitActive();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const hit = hits[WS.hitIndex];
+        if (hit) { openNote(hit.dataset.note); $0('#nt-hits').classList.add('hidden'); }
+      }
+    });
+
     const ta = taNode();
     if (ta) {
       ta.addEventListener('input', onSourceInput);
-      ta.addEventListener('blur', () => { if (sourceVisible() && WS.dirty) saveNoteNow(); });
+      ta.addEventListener('blur', () => {
+        closeSourceSelection();
+        if (sourceVisible() && WS.dirty) saveNoteNow();
+      });
+      // Monaco 加载失败时的源码兜底：textarea 选区也给出同一套划词动作
+      ta.addEventListener('select', () => showTextareaSelection(ta));
+      ta.addEventListener('mouseup', () => setTimeout(() => showTextareaSelection(ta), 0));
+      ta.addEventListener('keyup', (e) => {
+        if (e.shiftKey || ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A'))) {
+          showTextareaSelection(ta);
+        }
+      });
     }
 
     const tool = $0('#nb-toolbar');
@@ -2514,8 +3172,36 @@
         if (!btn || !editor) return;
         if (btn.dataset.nbcmd) editor.applyInline(btn.dataset.nbcmd);
         else if (btn.dataset.nbtype) editor.setType(btn.dataset.nbtype);
+        else if (btn.dataset.nbmenu) openNbMenu(btn, btn.dataset.nbmenu);
       });
     }
+    const syncToolbarState = () => {
+      const active = document.activeElement;
+      const body = active && active.closest && active.closest('.nb-body');
+      if (!body || !tool) return;
+      const q = (cmd) => { try { return document.queryCommandState(cmd); } catch (e) { return false; } };
+      const mark = (sel, on) => {
+        const b = $0(sel, tool);
+        if (b) b.classList.toggle('on', !!on);
+      };
+      mark('[data-nbcmd="bold"]', q('bold'));
+      mark('[data-nbcmd="italic"]', q('italic'));
+      mark('[data-nbcmd="strike"]', q('strikeThrough'));
+      const block = body.closest('.nb-block');
+      const type = (block && block.dataset.type) || 'p';
+      mark('[data-nbmenu="heading"]', /^h[1-3]$/.test(type));
+      mark('[data-nbmenu="list"]', type === 'ul' || type === 'ol' || type === 'task');
+    };
+    document.addEventListener('selectionchange', () => {
+      const m = $0('#notes-modal');
+      if (!m || m.classList.contains('hidden')) return;
+      syncToolbarState();
+    });
+    $0('#nb-toolbar').addEventListener('focusin', syncToolbarState);
+    $0('#nb-toolbar').addEventListener('click', syncToolbarState);
+
+    // 大纲跟随滚动高亮
+    $0('#nt-edit-wrap').addEventListener('scroll', scheduleOutlineActive, true);
 
     // 预览里的双链由 wireAnnotations 在 #nt-edit-wrap 上统一代理
 
@@ -2535,9 +3221,10 @@
           renderQuick(qi.value.trim());
         } else if (e.key === 'Enter') {
           e.preventDefault();
-          if (list[WS.quickIndex]) { closeQuick(); openNote(list[WS.quickIndex].path); }
+          if (list[WS.quickIndex]) runQuickItem(list[WS.quickIndex]);
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           closeQuick();
         }
       });
@@ -2550,10 +3237,17 @@
     wireSplitter('nt-splitter-right', 'right');
     wireAnnotations();
 
-    // 快捷键（只在笔记工作区打开时生效）
+    // 快捷键：全屏时全局生效；停靠时只有焦点在笔记内（或笔记浮层内）才生效
     document.addEventListener('keydown', (e) => {
       const modal = $0('#notes-modal');
       if (!modal || modal.classList.contains('hidden')) return;
+      const docked = modal.classList.contains('notes-dock');
+      const inNotes = modal.contains(e.target);
+      const inOverlay = !!(e.target.closest && e.target.closest(
+        '#nt-quick, #nt-cap-pop, .nt-anno-pop, #nt-ctx, .nb-slash, .nb-wiki, #nt-pick, .nb-menu, .selbar'));
+      const overlayOpen = !!(document.getElementById('nt-cap-pop') || WS.menuEl
+        || ($0('#nt-quick') && !$0('#nt-quick').classList.contains('hidden')));
+      if (docked && !inNotes && !inOverlay && !(e.key === 'Escape' && overlayOpen)) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault(); quickOpen(); return;
@@ -2569,7 +3263,10 @@
         setView(paneModes().indexOf('source') >= 0 ? 'edit' : 'source');
         return;
       }
+      if (e.key === 'Escape' && e.defaultPrevented) return;
       if (e.key === 'Escape') {
+        if (document.getElementById('nt-cap-pop')) { e.preventDefault(); closeCapturePop(); return; }
+        if (WS.menuEl) { e.preventDefault(); closeNbMenu(); return; }
         const pick = $0('#nt-pick');
         if (pick && !pick.classList.contains('hidden')) { closePicker(null); return; }
         const sortPop = $0('#nt-sort-pop');
@@ -2579,6 +3276,10 @@
         const ctx = $0('#nt-ctx');
         if (ctx && !ctx.classList.contains('hidden')) { closeCtx(); return; }
         if (noteAnnoPop && !noteAnnoPop.classList.contains('hidden')) { hideAnnoPop(); return; }
+        const body = $0('#notes-modal .notes-body');
+        if (body && (body.classList.contains('side-open') || body.classList.contains('left-open'))) {
+          e.preventDefault(); closeDrawers(); return;
+        }
         const sel = document.querySelector('.selbar');
         if (sel) return;
         closeNotesModal();

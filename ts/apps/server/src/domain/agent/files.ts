@@ -9,16 +9,20 @@ import {
 } from "node:fs";
 import { dirname, extname, join, sep } from "node:path";
 import { searchItems, searchItemsAsync } from "../codeindex.ts";
+import { loadConfig } from "../config.ts";
 import { impact as codesymImpact, lookup as codesymLookup, testsFor as codesymTests } from "../codesym.ts";
-import { build as buildRepoMap, MAX_FILES as REPO_MAP_MAX_FILES } from "../repomap.ts";
+import {
+  build as buildRepoMap, MAX_FILES as REPO_MAP_MAX_FILES, outline as repomapOutline,
+} from "../repomap.ts";
 import { isSecretPath, secretAllowed, secretDenyText } from "./approval.ts";
 import { fmtSize, looksBinary, pySplitLines, readTextFile } from "./io.ts";
 import { loadEffectiveRules, matchRules } from "./rules.ts";
+import { rememberRead } from "./writeTracking.ts";
 import {
   BLOCKED_SEGMENTS, READ_ONLY_SEGMENTS, SandboxError, realPath, relPath, resolvePath, walk,
 } from "./sandbox.ts";
 import {
-  MAX_UNDO, SNAP_AFTER_MAX, listUndoItems, redoToken, undoToken,
+  SNAP_AFTER_MAX, listUndoItems, redoToken, undoLimit, undoToken,
 } from "./undoStore.ts";
 import type { UndoOp } from "./undoStore.ts";
 
@@ -32,6 +36,69 @@ const READ_DOC_TOOL = join(import.meta.dir, "../../../../../tools/read_doc.ts");
 const MAX_SEARCH_PER_FILE = 5;
 const MAX_SEARCH_CONTEXT = 5;
 const MAX_SEARCH_FILES = 80;
+
+// 同回合重复读去重：key = sandbox + 文件 + 回合标识，value = [版本, 回合标识]。
+const READ_SEEN = new Map<string, [string, string]>();
+const READ_SEEN_MAX = 4096;
+
+function readSeenKey(root: unknown, p: string, turnKey: string): string {
+  return `${realPath(String(root ?? ""))}\u0000${p}\u0000${turnKey}`;
+}
+
+function fileVer(p: string): string | null {
+  try {
+    const st = statSync(p);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return null;
+  }
+}
+
+/** 同会话同回合、文件版本没变、且上次给过全文 → 只回一行提示。 */
+export function repeatReadStub(root: unknown, args: unknown, turnKey: string): string {
+  const a = isDict(args) ? args : {};
+  if (!turnKey || a["start"] || a["limit"] || a["raw"]) return "";
+  let p: string;
+  try {
+    p = resolvePath(root, a["path"], true, true);
+  } catch {
+    return "";
+  }
+  if (!statSync(p, { throwIfNoEntry: false })?.isFile()) return "";
+  const ver = fileVer(p);
+  if (!ver) return "";
+  const key = readSeenKey(root, p, turnKey);
+  const known = READ_SEEN.get(key);
+  if (!known || known[0] !== ver) return "";
+  READ_SEEN.delete(key);
+  READ_SEEN.set(key, known);
+  rememberRead(root, p);
+  const size = statSync(p).size;
+  return `文件未变化：${relPath(root, p)}（${fmtSize(size)}，本回合已读过，正文仍在上下文里）。`
+    + "要看别的区间请带 start / limit；要无行号原文请加 raw=true。";
+}
+
+/** 记录「这个文件的全文已经给过模型了」（同回合内有效）。 */
+export function noteFullRead(root: unknown, args: unknown, turnKey: string): void {
+  const a = isDict(args) ? args : {};
+  if (!turnKey || a["start"] || a["limit"] || a["raw"]) return;
+  let p: string;
+  try {
+    p = resolvePath(root, a["path"], true, true);
+  } catch {
+    return;
+  }
+  const ver = fileVer(p);
+  if (!ver) return;
+  const key = readSeenKey(root, p, turnKey);
+  READ_SEEN.delete(key);
+  READ_SEEN.set(key, [ver, turnKey]);
+  while (READ_SEEN.size > READ_SEEN_MAX) {
+    const first = READ_SEEN.keys().next().value;
+    if (first === undefined) break;
+    READ_SEEN.delete(first);
+  }
+}
 
 const TEXT_EXT = new Set([
   ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
@@ -205,6 +272,29 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
   const limit = intArg(a["limit"] ?? 0, 0);
   const chunk = limit > 0 ? lines.slice(start - 1, start - 1 + limit) : lines.slice(start - 1);
   const raw = Boolean(a["raw"]);
+  // 大文件先给符号大纲（read_outline_mode，默认关）：模型先看结构再指定区间，
+  // 避免一上来就把整文件塞进上下文、并在后续每一轮里重发。
+  if (start === 1 && !limit && !raw) {
+    try {
+      const cfg = loadConfig();
+      if (cfg["read_outline_mode"] === true) {
+        const minLines = Math.max(0, intArg(cfg["read_outline_min_lines"] ?? 600, 600));
+        if (lines.length >= minLines) {
+          const ol = repomapOutline(p);
+          if (ol) {
+            return {
+              text: `文件大纲：${relp}（共 ${lines.length} 行，${fmtSize(size)}）。`
+                + "下面是符号与起始行号；看某一节请用 read_file(path=..., start=行号, limit=行数)。\n"
+                + ol,
+              undo: null,
+            };
+          }
+        }
+      }
+    } catch {
+      /* 大纲失败就退回普通读取 */
+    }
+  }
   const head = "文件：" + relp + `（共 ${lines.length} 行，${fmtSize(size)}`
     + `${truncated ? "，已截断" : ""}，编码 ${enc}），下面是第 ${start} 行起`
     + `${limit ? `（${chunk.length} 行）` : ""}：`;
@@ -851,7 +941,9 @@ export function listStepsTool(root: unknown, args: unknown = {}, caps: unknown =
   const sid = str(c["sid"]);
   const items = listUndoItems(sid);
   if (!items.length) return { text: "本次会话还没有可撤销的写操作。", undo: null };
-  const lines = [`本次会话的写操作步骤（${items.length} 个，最多保留 ${MAX_UNDO}）：`];
+  const limit = undoLimit();
+  const limitText = limit > 0 ? String(limit) : "不限";
+  const lines = [`本次会话的写操作步骤（${items.length} 个，最多保留 ${limitText}）：`];
   items.forEach((item, idx) => {
     const files: string[] = [];
     const missing: string[] = [];

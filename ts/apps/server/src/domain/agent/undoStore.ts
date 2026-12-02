@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
+import { loadConfig } from "../config.ts";
 import { build as buildDiff } from "../diffview.ts";
 
 export type UndoOp =
@@ -36,6 +37,18 @@ export interface UndoItem {
 const UNDO = new Map<string, UndoItem>();
 const LOADED = new Set<string>();
 export const MAX_UNDO = 60;
+
+/** 每会话保留多少条往期撤销快照；0 = 不限（对齐 Python undo_limit）。 */
+export function undoLimit(): number {
+  try {
+    const raw = loadConfig()["agent_max_undo"];
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) return Math.trunc(n);
+  } catch {
+    /* 配置读不到时用默认值 */
+  }
+  return MAX_UNDO;
+}
 /** 写后快照单文件上限（tools_files.recover_file 的一致性检查用）。 */
 export const SNAP_AFTER_MAX = 1024 * 1024;
 const UNDO_DIR = resolve(DATA_DIR, "undo");
@@ -220,9 +233,11 @@ export function turnTokens(sid: unknown): string[] {
 
 function trimUndo(sid: string): void {
   // 本轮登记的 token 永不淘汰（前端「变更审阅」的 baseToken 依赖它们）
+  const limit = undoLimit();
+  if (limit <= 0) return; // 0 = 不限
   const protectedSet = new Set(TURNS.get(sid)?.tokens ?? []);
   const mine = [...UNDO.entries()].filter(([, v]) => v.sid === sid);
-  while (mine.length > MAX_UNDO) {
+  while (mine.length > limit) {
     const idx = mine.findIndex(([t]) => !protectedSet.has(t));
     if (idx < 0) break;
     UNDO.delete(mine[idx][0]);

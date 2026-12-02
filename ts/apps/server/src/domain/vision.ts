@@ -15,6 +15,29 @@ const DEFAULT_PROMPT = "请分析这些图片，完成以下任务：\n"
   + "3. 如果图片包含手写文字，请尽可能识别并输出\n"
   + "请用中文回答，公式部分用 $$...$$ 包裹。";
 
+export interface VisionImage {
+  mime: string;
+  b64: string;
+}
+
+/**
+ * OpenAI 兼容的多模态 content：一张或多张图片 + 文字。
+ * 对齐 app/imaging.py 的 build_vision_content()。
+ */
+export function buildVisionContent(text: unknown, images: VisionImage[]): Dict[] {
+  const parts: Dict[] = [];
+  for (const it of images) {
+    if (!it?.b64) continue;
+    parts.push({
+      type: "image_url",
+      image_url: { url: `data:${it.mime || "image/png"};base64,${it.b64}` },
+    });
+  }
+  const t = String(text ?? "").trim();
+  if (t) parts.push({ type: "text", text: t });
+  return parts;
+}
+
 /**
  * 按指定通道（chat | vision）识别一张图。返回识别文本或 ⚠️/❌ 说明。
  * 与 Python 一致：任何失败都以 ⚠️/❌ 开头，调用方据此判定「没识别成功」。
