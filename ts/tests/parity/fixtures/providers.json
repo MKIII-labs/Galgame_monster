@@ -1,0 +1,1129 @@
+{
+  "anthropic_body": [
+    {
+      "input": {
+        "model": "claude-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "SYS"
+          },
+          {
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "SYS2"
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "hello"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "t"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,AAA"
+                }
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "https://x/y.png"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/jpeg",
+                  "data": "ZZZ"
+                }
+              },
+              {
+                "type": "weird",
+                "x": 1
+              },
+              "raw"
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": "done"
+          },
+          {
+            "role": "tool",
+            "content": "ignored"
+          }
+        ],
+        "max_tokens": 0,
+        "think": {
+          "thinking": {
+            "type": "enabled"
+          },
+          "reasoning_effort": "high"
+        },
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "read",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "function": {
+              "name": "no_params"
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "description": "no name"
+            }
+          }
+        ],
+        "temperature": 0.5,
+        "cache": true
+      },
+      "out": {
+        "model": "claude-x",
+        "max_tokens": 4096,
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "t"
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "AAA"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "url",
+                  "url": "https://x/y.png"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/jpeg",
+                  "data": "ZZZ"
+                }
+              },
+              {
+                "type": "text",
+                "text": "{\"type\": \"weird\", \"x\": 1}"
+              },
+              {
+                "type": "text",
+                "text": "raw"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "done",
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "temperature": 0.5,
+        "stream": true,
+        "system": [
+          {
+            "type": "text",
+            "text": "SYS\n\n[{\"type\": \"text\", \"text\": \"SYS2\"}]",
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 2048
+        },
+        "tools": [
+          {
+            "name": "read_file",
+            "description": "read",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "name": "no_params",
+            "description": "",
+            "input_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "model": "m",
+        "messages": [
+          {
+            "role": "system",
+            "content": "SYS"
+          },
+          {
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "SYS2"
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "hello"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "t"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,AAA"
+                }
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "https://x/y.png"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/jpeg",
+                  "data": "ZZZ"
+                }
+              },
+              {
+                "type": "weird",
+                "x": 1
+              },
+              "raw"
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": "done"
+          },
+          {
+            "role": "tool",
+            "content": "ignored"
+          }
+        ],
+        "max_tokens": 7000,
+        "think": {
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "stream": false,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "read",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "function": {
+              "name": "no_params"
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "description": "no name"
+            }
+          }
+        ],
+        "tool_choice": {
+          "type": "auto"
+        },
+        "cache": false
+      },
+      "out": {
+        "model": "m",
+        "max_tokens": 7000,
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "t"
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "AAA"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "url",
+                  "url": "https://x/y.png"
+                }
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/jpeg",
+                  "data": "ZZZ"
+                }
+              },
+              {
+                "type": "text",
+                "text": "{\"type\": \"weird\", \"x\": 1}"
+              },
+              {
+                "type": "text",
+                "text": "raw"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": "done"
+          }
+        ],
+        "system": "SYS\n\n[{\"type\": \"text\", \"text\": \"SYS2\"}]",
+        "tools": [
+          {
+            "name": "read_file",
+            "description": "read",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "name": "no_params",
+            "description": "",
+            "input_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ],
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    },
+    {
+      "input": {
+        "model": "m",
+        "messages": [
+          {
+            "role": "user",
+            "content": "only"
+          }
+        ],
+        "think": {
+          "reasoning_effort": "low"
+        },
+        "cache": true
+      },
+      "out": {
+        "model": "m",
+        "max_tokens": 4096,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "only",
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "stream": true,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 2048
+        }
+      }
+    }
+  ],
+  "kind_of": [
+    {
+      "input": [
+        "https://api.anthropic.com/v1/messages",
+        ""
+      ],
+      "out": "anthropic"
+    },
+    {
+      "input": [
+        "https://api.deepseek.com/v1/chat/completions",
+        ""
+      ],
+      "out": "openai"
+    },
+    {
+      "input": [
+        "",
+        "anthropic"
+      ],
+      "out": "anthropic"
+    },
+    {
+      "input": [
+        "",
+        "openai"
+      ],
+      "out": "openai"
+    },
+    {
+      "input": [
+        "https://x/anthropic-proxy",
+        ""
+      ],
+      "out": "anthropic"
+    }
+  ],
+  "anthropic_url": [
+    {
+      "input": "",
+      "out": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "input": "https://api.anthropic.com",
+      "out": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "input": "https://api.anthropic.com/",
+      "out": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "input": "https://api.anthropic.com/v1",
+      "out": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "input": "https://api.anthropic.com/v1/messages",
+      "out": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "input": "https://proxy.example.com/foo",
+      "out": "https://proxy.example.com/foo/v1/messages"
+    }
+  ],
+  "anthropic_tool_event": [
+    {
+      "input": {
+        "type": "content_block_start",
+        "index": 2,
+        "content_block": {
+          "type": "tool_use",
+          "id": "t1",
+          "name": "read_file"
+        }
+      },
+      "out": {
+        "kind": "start",
+        "index": 2,
+        "id": "t1",
+        "name": "read_file",
+        "json": ""
+      }
+    },
+    {
+      "input": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "text"
+        }
+      },
+      "out": null
+    },
+    {
+      "input": {
+        "type": "content_block_delta",
+        "index": 3,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"pa"
+        }
+      },
+      "out": {
+        "kind": "delta",
+        "index": 3,
+        "id": "",
+        "name": "",
+        "json": "{\"pa"
+      }
+    },
+    {
+      "input": {
+        "type": "content_block_delta",
+        "index": 3,
+        "delta": {
+          "type": "text_delta",
+          "text": "x"
+        }
+      },
+      "out": null
+    },
+    {
+      "input": {
+        "type": "content_block_stop",
+        "index": 3
+      },
+      "out": {
+        "kind": "stop",
+        "index": 3,
+        "id": "",
+        "name": "",
+        "json": ""
+      }
+    },
+    {
+      "input": {
+        "type": "message_stop"
+      },
+      "out": null
+    },
+    {
+      "input": null,
+      "out": null
+    }
+  ],
+  "delta": [
+    {
+      "input": {
+        "type": "content_block_delta",
+        "delta": {
+          "type": "text_delta",
+          "text": "hi"
+        }
+      },
+      "out": [
+        "hi",
+        "",
+        null,
+        null
+      ]
+    },
+    {
+      "input": {
+        "type": "content_block_delta",
+        "delta": {
+          "type": "thinking_delta",
+          "thinking": "th"
+        }
+      },
+      "out": [
+        "",
+        "th",
+        null,
+        null
+      ]
+    },
+    {
+      "input": {
+        "type": "content_block_delta",
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{}"
+        }
+      },
+      "out": null
+    },
+    {
+      "input": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "max_tokens"
+        },
+        "usage": {
+          "output_tokens": 3
+        }
+      },
+      "out": [
+        "",
+        "",
+        "length",
+        {
+          "output_tokens": 3
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "end_turn"
+        }
+      },
+      "out": [
+        "",
+        "",
+        "stop",
+        null
+      ]
+    },
+    {
+      "input": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use"
+        }
+      },
+      "out": [
+        "",
+        "",
+        "tool_calls",
+        null
+      ]
+    },
+    {
+      "input": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "weird"
+        }
+      },
+      "out": [
+        "",
+        "",
+        "weird",
+        null
+      ]
+    },
+    {
+      "input": {
+        "type": "message_start",
+        "message": {
+          "usage": {
+            "input_tokens": 9
+          }
+        }
+      },
+      "out": [
+        "",
+        "",
+        null,
+        {
+          "input_tokens": 9
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "message_stop"
+      },
+      "out": null
+    }
+  ],
+  "usage_of": [
+    {
+      "input": [
+        {
+          "input_tokens": 5,
+          "output_tokens": 2
+        },
+        0
+      ],
+      "out": {
+        "prompt_tokens": 5,
+        "completion_tokens": 2,
+        "total_tokens": 7
+      }
+    },
+    {
+      "input": [
+        {
+          "prompt_tokens": 7
+        },
+        3
+      ],
+      "out": {
+        "prompt_tokens": 7,
+        "completion_tokens": 0,
+        "total_tokens": 7
+      }
+    },
+    {
+      "input": [
+        {},
+        4
+      ],
+      "out": {
+        "prompt_tokens": 4,
+        "completion_tokens": 0,
+        "total_tokens": 4
+      }
+    },
+    {
+      "input": [
+        {
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        0
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        null,
+        0
+      ],
+      "out": {}
+    }
+  ],
+  "text_of": [
+    {
+      "input": {
+        "content": [
+          {
+            "type": "text",
+            "text": "a"
+          },
+          {
+            "type": "tool_use",
+            "id": "x"
+          },
+          {
+            "type": "text",
+            "text": "b"
+          }
+        ]
+      },
+      "out": "ab"
+    },
+    {
+      "input": {
+        "content": []
+      },
+      "out": ""
+    },
+    {
+      "input": {},
+      "out": ""
+    },
+    {
+      "input": null,
+      "out": ""
+    }
+  ],
+  "is_done": [
+    {
+      "input": {
+        "type": "message_stop"
+      },
+      "out": true
+    },
+    {
+      "input": {
+        "type": "x"
+      },
+      "out": false
+    },
+    {
+      "input": null,
+      "out": false
+    }
+  ],
+  "thinking_payload": [
+    {
+      "input": [
+        "off",
+        true,
+        "high"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        true,
+        "max"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        true,
+        ""
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        true,
+        null
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        false,
+        "high"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        false,
+        "max"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        false,
+        ""
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "off",
+        false,
+        null
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "openai",
+        true,
+        "high"
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "openai",
+        true,
+        "max"
+      ],
+      "out": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "input": [
+        "openai",
+        true,
+        ""
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "openai",
+        true,
+        null
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "openai",
+        false,
+        "high"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "openai",
+        false,
+        "max"
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "openai",
+        false,
+        ""
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "openai",
+        false,
+        null
+      ],
+      "out": {}
+    },
+    {
+      "input": [
+        "deepseek",
+        true,
+        "high"
+      ],
+      "out": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        true,
+        "max"
+      ],
+      "out": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        true,
+        ""
+      ],
+      "out": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        true,
+        null
+      ],
+      "out": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        false,
+        "high"
+      ],
+      "out": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        false,
+        "max"
+      ],
+      "out": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        false,
+        ""
+      ],
+      "out": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "input": [
+        "deepseek",
+        false,
+        null
+      ],
+      "out": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        true,
+        "high"
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        true,
+        "max"
+      ],
+      "out": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        true,
+        ""
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        true,
+        null
+      ],
+      "out": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        false,
+        "high"
+      ],
+      "out": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        false,
+        "max"
+      ],
+      "out": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        false,
+        ""
+      ],
+      "out": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "input": [
+        "ollama",
+        false,
+        null
+      ],
+      "out": {
+        "reasoning_effort": "none"
+      }
+    }
+  ]
+}

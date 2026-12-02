@@ -1,0 +1,108 @@
+/** 全量备份接口：对齐 app/api/backup.py（export / preflight / preflight job / restore）。 */
+import { randomBytes } from "node:crypto";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
+import { route } from "../router.ts";
+import {
+  backupName,
+  buildBackup,
+  inspectBackup,
+  preflightJobStatus,
+  restoreBackup,
+  startPreflightJob,
+} from "../domain/backup.ts";
+
+function tmpPath(): string {
+  return join(tmpdir(), `gm-bk-${randomBytes(8).toString("hex")}.zip`);
+}
+
+function drop(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    /* ignore */
+  }
+}
+
+route("/api/backup/export")(() => {
+  const name = backupName();
+  try {
+    const { bytes } = buildBackup();
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${name}"`,
+        ...SECURITY_HEADERS,
+      },
+    });
+  } catch (err) {
+    console.log(`[备份] 导出失败：${(err as Error).message}`);
+    return new Response(new Uint8Array(0), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${name}"`,
+        ...SECURITY_HEADERS,
+      },
+    });
+  }
+});
+
+route("/api/backup/preflight")(async (h) => {
+  const raw = await h.bodyBytes();
+  try {
+    const info = inspectBackup(raw);
+    return jsonResponse({ ok: true, ...info }, 200, h.req);
+  } catch (err) {
+    return jsonResponse({ ok: false, error: (err as Error).message }, 400, h.req);
+  }
+});
+
+route("/api/backup/preflight/job")(async (h) => {
+  const raw = await h.bodyBytes();
+  const path = tmpPath();
+  try {
+    writeFileSync(path, raw);
+  } catch (err) {
+    drop(path);
+    return jsonResponse({ ok: false, error: `上传失败：${(err as Error).message}` }, 400, h.req);
+  }
+  if (!raw.length) {
+    drop(path);
+    return jsonResponse({ ok: false, error: "没有收到备份文件" }, 400, h.req);
+  }
+  const jid = startPreflightJob(path);
+  return jsonResponse({ ok: true, id: jid, bytes: raw.length }, 200, h.req);
+});
+
+route("/api/backup/preflight/status")(async (h) => {
+  const body = await h.body();
+  const st = preflightJobStatus(String(body["id"] ?? ""));
+  if (!st) {
+    return jsonResponse({ ok: false, error: "预检任务不存在或已过期" }, 404, h.req);
+  }
+  st["ok"] = true;
+  return jsonResponse(st, 200, h.req);
+});
+
+route("/api/backup/restore")(async (h) => {
+  if (h.header("X-Backup-Confirm").toLowerCase() !== "yes") {
+    return jsonResponse({ ok: false, error: "缺少确认标记" }, 400, h.req);
+  }
+  const raw = await h.bodyBytes();
+  if (!raw.length) {
+    return jsonResponse({ ok: false, error: "没有收到备份文件" }, 400, h.req);
+  }
+  const path = tmpPath();
+  try {
+    writeFileSync(path, raw);
+    return jsonResponse(restoreBackup(path), 200, h.req);
+  } catch (err) {
+    return jsonResponse({ ok: false, error: (err as Error).message }, 400, h.req);
+  } finally {
+    drop(path);
+  }
+});

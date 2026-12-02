@@ -10,9 +10,12 @@
 /resume.pdf
 /resume.html
 /NOTE.md
+# 开发笔记（技术文档，仅本地保留，不随项目发布）
+/NOTES.md
 
 # 临时审计 / 探针产物
 /.tmp_audit/
+/.gm/
 /.gm-tmp/
 /.screenshots/
 /_probe.pdf
@@ -70,6 +73,15 @@ desktop.ini
 
 # Electron 窗口壳的依赖（desktop/ 自己 npm install 得到，不入库）
 /desktop/node_modules/
+
+# TS 重写（ts/）的依赖（bun install 得到；bun.lock 入库）
+/ts/node_modules/
+**/node_modules/
+
+# 随发布包携带的 Bun 运行时（体积大，不入库；发布 zip 时包含）
+/runtime/bun/
+# 随发布包携带的便携 Python（scripts/build_python_runtime.py 生成，不入库）
+/runtime/python/
 
 # 打包产物
 /build/

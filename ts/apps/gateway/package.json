@@ -1,0 +1,5 @@
+{
+  "name": "@gm/gateway",
+  "private": true,
+  "type": "module"
+}

@@ -1,0 +1,740 @@
+{
+  "normalize_call": [
+    {
+      "input": {
+        "tool": "read_file",
+        "args": {
+          "file": "a.py"
+        }
+      },
+      "out": {
+        "tool": "read_file",
+        "args": {
+          "path": "a.py"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "read_file",
+        "arguments": "{\"file\":\"b.py\"}"
+      },
+      "out": {
+        "tool": "read_file",
+        "args": {
+          "path": "b.py"
+        }
+      }
+    },
+    {
+      "input": {
+        "function": {
+          "name": "grep",
+          "arguments": "{\"query\":\"x\"}"
+        }
+      },
+      "out": {
+        "tool": "search_files",
+        "args": {
+          "pattern": "x"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "web_search",
+        "args": {
+          "query": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "out": {
+        "tool": "web_search",
+        "args": {
+          "queries": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "search",
+        "args": {
+          "queries": [
+            "x"
+          ]
+        }
+      },
+      "out": {
+        "tool": "web_search",
+        "args": {
+          "queries": [
+            "x"
+          ]
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "search",
+        "args": {
+          "pattern": "x"
+        }
+      },
+      "out": {
+        "tool": "search_files",
+        "args": {
+          "pattern": "x"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "delete",
+        "args": {
+          "id": "e1"
+        }
+      },
+      "out": {
+        "tool": "calendar.delete",
+        "args": {
+          "id": "e1"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "remove",
+        "args": {
+          "path": "a.txt"
+        }
+      },
+      "out": {
+        "tool": "delete_file",
+        "args": {
+          "path": "a.txt"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "patch",
+        "args": {
+          "patch": "diff"
+        }
+      },
+      "out": {
+        "tool": "apply_patch",
+        "args": {
+          "patch": "diff"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "multi",
+        "args": {
+          "edits": []
+        }
+      },
+      "out": {
+        "tool": "multi_edit",
+        "args": {
+          "edits": []
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "notebook",
+        "args": {}
+      },
+      "out": {
+        "tool": "notebook_edit",
+        "args": {}
+      }
+    },
+    {
+      "input": {
+        "name": "read",
+        "args": {
+          "action": "file",
+          "path": "a.py"
+        }
+      },
+      "out": {
+        "tool": "read_file",
+        "args": {
+          "path": "a.py"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "run",
+        "args": {
+          "action": "exec",
+          "command": "ls"
+        }
+      },
+      "out": {
+        "tool": "run_command",
+        "args": {
+          "command": "ls"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "terminal",
+        "args": {
+          "op": "run"
+        }
+      },
+      "out": {
+        "tool": "run_command",
+        "args": {
+          "op": "run"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "find",
+        "args": {
+          "symbol": "foo"
+        }
+      },
+      "out": {
+        "tool": "find",
+        "args": {
+          "symbol": "foo"
+        }
+      }
+    },
+    {
+      "input": {
+        "tool": "memory.search",
+        "args": {
+          "query": "x"
+        }
+      },
+      "out": {
+        "tool": "memory.search",
+        "args": {
+          "query": "x"
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "cat",
+        "args": {
+          "file": "a"
+        }
+      },
+      "out": {
+        "tool": "read_file",
+        "args": {
+          "path": "a"
+        }
+      }
+    },
+    {
+      "input": "not a dict",
+      "out": null
+    },
+    {
+      "input": {},
+      "out": null
+    },
+    {
+      "input": {
+        "name": "ls",
+        "args": "{\"dir\":\"/tmp\"}"
+      },
+      "out": {
+        "tool": "list_dir",
+        "args": {
+          "path": "/tmp"
+        }
+      }
+    }
+  ],
+  "parse_calls": [
+    {
+      "input": "{\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"a\"}}]}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "a"
+          }
+        }
+      ]
+    },
+    {
+      "input": "```json\n{\"tool\":\"write_file\",\"args\":{\"file\":\"a\",\"text\":\"x\"}}\n```",
+      "out": [
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "a",
+            "content": "x"
+          }
+        }
+      ]
+    },
+    {
+      "input": "tool {\"calls\":[{\"name\":\"read_file\",\"arguments\":\"{}\"}]}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "input": "<tool>{\"calls\":[{\"name\":\"ls\",\"args\":{}}]}",
+      "out": [
+        {
+          "tool": "list_dir",
+          "args": {
+            "path": "."
+          }
+        }
+      ]
+    },
+    {
+      "input": "{\"tool\":\"read_file\",\"args\":{\"path\":\"a\"}}\n{\"tool\":\"list_dir\",\"args\":{}}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "a"
+          }
+        },
+        {
+          "tool": "list_dir",
+          "args": {
+            "path": "."
+          }
+        }
+      ]
+    },
+    {
+      "input": "{\"tool_calls\":[{\"function\":{\"name\":\"cat\",\"arguments\":\"{\\\"file\\\":\\\"z\\\"}\"}}]}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "z"
+          }
+        }
+      ]
+    },
+    {
+      "input": "{\"function_call\":{\"name\":\"read_file\",\"arguments\":\"{}\"}}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "input": "{\"calls\":[{\"name\":\"read_file\",\"args\":{\"path\":\"a\"}},{\"name\":\"read_file\",\"args\":{\"path\":\"a\"}}]}",
+      "out": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "a"
+          }
+        }
+      ]
+    },
+    {
+      "input": "not json at all",
+      "out": []
+    }
+  ],
+  "is_known_tool": [
+    {
+      "input": "read_file",
+      "out": true
+    },
+    {
+      "input": "read",
+      "out": true
+    },
+    {
+      "input": "list_dir",
+      "out": true
+    },
+    {
+      "input": "unknown_tool",
+      "out": false
+    },
+    {
+      "input": "web_search",
+      "out": true
+    },
+    {
+      "input": "calendar.create",
+      "out": true
+    },
+    {
+      "input": "memory.search",
+      "out": true
+    },
+    {
+      "input": "mcp__x",
+      "out": true
+    },
+    {
+      "input": "delegate",
+      "out": true
+    },
+    {
+      "input": "run_command",
+      "out": true
+    },
+    {
+      "input": "READ_FILE",
+      "out": false
+    },
+    {
+      "input": "fs.read",
+      "out": false
+    },
+    {
+      "input": "",
+      "out": false
+    }
+  ],
+  "normalize_tool_name": [
+    {
+      "input": "read",
+      "out": "read_file"
+    },
+    {
+      "input": "cat",
+      "out": "read_file"
+    },
+    {
+      "input": "READ_FILE",
+      "out": "READ_FILE"
+    },
+    {
+      "input": "read-file",
+      "out": "read-file"
+    },
+    {
+      "input": "read file",
+      "out": "read file"
+    },
+    {
+      "input": "shell",
+      "out": "run_command"
+    },
+    {
+      "input": "terminal",
+      "out": "run_command"
+    },
+    {
+      "input": "browser_open",
+      "out": "computer_open"
+    },
+    {
+      "input": "Git_Status",
+      "out": "Git_Status"
+    },
+    {
+      "input": "mcp__Foo",
+      "out": "mcp__Foo"
+    },
+    {
+      "input": "read_tool",
+      "out": "read_tool"
+    },
+    {
+      "input": "calendar.create",
+      "out": "calendar.create"
+    },
+    {
+      "input": "unknown_x",
+      "out": "unknown_x"
+    },
+    {
+      "input": "mcp_list_tools",
+      "out": "mcp_list_tools"
+    }
+  ],
+  "normalize_args": [
+    {
+      "input": [
+        "read_file",
+        {
+          "file": "a",
+          "start_line": "3"
+        }
+      ],
+      "out": {
+        "path": "a",
+        "start": 3
+      }
+    },
+    {
+      "input": [
+        "list_dir",
+        {
+          "dir": "sub"
+        }
+      ],
+      "out": {
+        "path": "sub"
+      }
+    },
+    {
+      "input": [
+        "list_dir",
+        {}
+      ],
+      "out": {
+        "path": "."
+      }
+    },
+    {
+      "input": [
+        "search_files",
+        {
+          "q": "needle"
+        }
+      ],
+      "out": {
+        "pattern": "needle"
+      }
+    },
+    {
+      "input": [
+        "web_search",
+        {
+          "query": "one two"
+        }
+      ],
+      "out": {
+        "queries": [
+          "one two"
+        ]
+      }
+    },
+    {
+      "input": [
+        "web_search",
+        {
+          "query": [
+            "one",
+            "",
+            "two"
+          ]
+        }
+      ],
+      "out": {
+        "queries": [
+          "one",
+          "two"
+        ]
+      }
+    },
+    {
+      "input": [
+        "write_file",
+        {
+          "text": "body"
+        }
+      ],
+      "out": {
+        "content": "body"
+      }
+    },
+    {
+      "input": [
+        "edit_file",
+        {
+          "old_string": "a",
+          "new_string": "b"
+        }
+      ],
+      "out": {
+        "old": "a",
+        "new": "b"
+      }
+    },
+    {
+      "input": [
+        "move_file",
+        {
+          "src": "a",
+          "dst": "b"
+        }
+      ],
+      "out": {
+        "from": "a",
+        "to": "b"
+      }
+    },
+    {
+      "input": [
+        "read_file",
+        {
+          "limit": "5"
+        }
+      ],
+      "out": {
+        "limit": 5
+      }
+    },
+    {
+      "input": [
+        "read_file",
+        {
+          "limit": "5.5"
+        }
+      ],
+      "out": {
+        "limit": "5.5"
+      }
+    },
+    {
+      "input": [
+        "read_file",
+        {
+          "start": true
+        }
+      ],
+      "out": {
+        "start": 1
+      }
+    },
+    {
+      "input": [
+        "ask_user",
+        {
+          "questions": {
+            "q": "x"
+          }
+        }
+      ],
+      "out": {
+        "questions": [
+          {
+            "q": "x"
+          }
+        ]
+      }
+    },
+    {
+      "input": [
+        "set_reminder",
+        {
+          "content": "hi"
+        }
+      ],
+      "out": {
+        "content": "hi",
+        "text": "hi"
+      }
+    },
+    {
+      "input": [
+        "read_file",
+        "{\"filename\":\"c.py\"}"
+      ],
+      "out": {
+        "path": "c.py"
+      }
+    }
+  ],
+  "meta_normalize": [
+    {
+      "input": [
+        "read",
+        {
+          "action": "file",
+          "path": "x"
+        }
+      ],
+      "out": [
+        "read_file",
+        {
+          "path": "x"
+        }
+      ]
+    },
+    {
+      "input": [
+        "read",
+        {
+          "action": "nope"
+        }
+      ],
+      "out": null
+    },
+    {
+      "input": [
+        "run",
+        {
+          "action": "exec",
+          "command": "ls"
+        }
+      ],
+      "out": [
+        "run_command",
+        {
+          "command": "ls"
+        }
+      ]
+    },
+    {
+      "input": [
+        "run",
+        {
+          "op": "exec"
+        }
+      ],
+      "out": null
+    },
+    {
+      "input": [
+        "utility",
+        {
+          "action": "sleep"
+        }
+      ],
+      "out": [
+        "sleep",
+        {}
+      ]
+    },
+    {
+      "input": [
+        "nope",
+        {
+          "action": "x"
+        }
+      ],
+      "out": null
+    },
+    {
+      "input": [
+        "read",
+        "not a dict"
+      ],
+      "out": null
+    }
+  ]
+}

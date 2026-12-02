@@ -27,11 +27,10 @@ jobs:
       - name: ruff check（只开 ruff.toml 里的 E4/E7/E9/F/W6）
         run: ruff check app scripts tests
       - name: 全量语法编译（不需要装第三方依赖，能抓 SyntaxError）
-        run: python -m compileall -q app scripts main.py server.py
+        run: python -m compileall -q app scripts main.py
 
   test:
-    name: test · pytest（Windows / py3.13）
-    # 只跑 Windows：pywinpty（ConPTY）、uiautomation（桌面）、Edge 扩展等能力是 Windows 专属，
+    name: test · pytest（Windows / py3.13）    # 只跑 Windows：pywinpty（ConPTY）、uiautomation（桌面）、Edge 扩展等能力是 Windows 专属，
     # 换 Linux 需要先改造这些测试；跨平台绿不在本次承诺范围内。
     runs-on: windows-latest
     timeout-minutes: 30
@@ -50,7 +49,24 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install "pytest>=8"
-      - name: 自检（全量 import + 起服务冒烟 + 前端/译页断言，约 10s）
-        run: python scripts/dev_check.py
-      - name: pytest 全量（约 2200 条）
+      - name: pytest（插件 ABI）
         run: python -m pytest -q --tb=short
+
+  ts:
+    name: ts · tsc + bun test
+    # 与本地开发一致用 Windows：部分单测涉及路径 / 进程行为。
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      # ts/ 是唯一常驻后端：直接跑类型检查与单测，不再做“尚未入库”跳过。
+      - name: 类型检查 + 单元测试
+        shell: bash
+        run: |
+          cd ts
+          bun install --frozen-lockfile
+          bunx tsc --noEmit
+          bun test tests/unit

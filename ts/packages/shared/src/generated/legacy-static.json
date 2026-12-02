@@ -1,0 +1,2691 @@
+{
+  "agent": {
+    "aliases": {
+      "3d_inspect": "mesh_inspect",
+      "ab_audio": "audio_compare",
+      "alarm": "set_reminder",
+      "analyze_image": "image_analyze",
+      "applypatch": "apply_patch",
+      "architecture_diagram": "archify",
+      "ask": "ask_user",
+      "assert_scene": "scene_assert",
+      "assets": "asset_scan",
+      "audio": "audio_probe",
+      "audio_ab": "audio_compare",
+      "audio_check": "audio_probe",
+      "audio_diff": "audio_compare",
+      "bash": "run_command",
+      "browse": "web_search",
+      "browser_act": "computer_act",
+      "browser_click": "computer_act",
+      "browser_open": "computer_open",
+      "browser_read": "computer_read",
+      "browser_screenshot": "computer_shot",
+      "browser_see": "computer_see",
+      "browser_snapshot": "computer_see",
+      "browser_type": "computer_act",
+      "calendar_create": "calendar.create",
+      "calendar_delete": "calendar.delete",
+      "calendar_list": "calendar.list",
+      "calendar_update": "calendar.update",
+      "cat": "read_file",
+      "compare_audio": "audio_compare",
+      "compare_images": "image_compare",
+      "compare_views": "geometry_compare",
+      "complete": "finish",
+      "convert_asset": "asset_convert",
+      "create_dir": "make_dir",
+      "create_event": "calendar.create",
+      "create_file": "write_file",
+      "createdir": "make_dir",
+      "deletefile": "delete_file",
+      "describe_image": "see_image",
+      "diagram": "archify",
+      "dir": "list_dir",
+      "done": "finish",
+      "edit": "edit_file",
+      "editfile": "edit_file",
+      "erd": "archify",
+      "exec": "run_command",
+      "exec_command": "run_command",
+      "explainer": "archify",
+      "find_in_files": "search_files",
+      "finish_task": "finish",
+      "finished": "finish",
+      "flowchart": "archify",
+      "forget": "memory.forget",
+      "geometry_diff": "geometry_compare",
+      "gltf_validate": "mesh_inspect",
+      "google": "web_search",
+      "grep": "search_files",
+      "hear": "audio_probe",
+      "image": "see_image",
+      "image_diff": "image_compare",
+      "image_measure": "image_analyze",
+      "inline_assets": "asset_inline",
+      "inspect_mesh": "mesh_inspect",
+      "list": "list_dir",
+      "list_directory": "list_dir",
+      "list_files": "list_dir",
+      "list_mcp_resources": "mcp_list_resources",
+      "listdir": "list_dir",
+      "listen": "audio_probe",
+      "look": "see_image",
+      "ls": "list_dir",
+      "memory_search": "memory.search",
+      "mesh": "mesh_inspect",
+      "mesh_check": "mesh_inspect",
+      "mkdir": "make_dir",
+      "model_inspect": "mesh_inspect",
+      "move": "move_file",
+      "movefile": "move_file",
+      "multi_view": "render_views",
+      "multi_views": "render_views",
+      "multiedit": "multi_edit",
+      "mv": "move_file",
+      "notebookedit": "notebook_edit",
+      "open_file": "read_file",
+      "open_url": "computer_open",
+      "pack_atlas": "asset_atlas",
+      "patch": "edit_file",
+      "patch_plan": "plan_patch",
+      "plan": "update_plan",
+      "plan_patch": "plan_patch",
+      "plan_update": "plan_patch",
+      "preview_page": "render_check",
+      "probe_audio": "audio_probe",
+      "question": "ask_user",
+      "read": "read_file",
+      "read_image": "see_image",
+      "read_mcp_resource": "mcp_read_resource",
+      "read_text": "read_file",
+      "readfile": "read_file",
+      "recall": "memory.search",
+      "remember": "memory.remember",
+      "remind": "set_reminder",
+      "reminder": "set_reminder",
+      "rename": "move_file",
+      "render": "render_check",
+      "render_page": "render_check",
+      "render_view": "render_views",
+      "rendercheck": "render_check",
+      "replace": "edit_file",
+      "run": "run_command",
+      "run_shell": "run_command",
+      "save_file": "write_file",
+      "scan_assets": "asset_scan",
+      "scene_check": "scene_assert",
+      "scene_validate": "scene_assert",
+      "screenshot": "render_check",
+      "screenshots": "render_views",
+      "search_web": "web_search",
+      "searchfiles": "search_files",
+      "see": "see_image",
+      "sequence_diagram": "archify",
+      "set_plan": "update_plan",
+      "shell": "run_command",
+      "shell_command": "run_command",
+      "sound_check": "audio_probe",
+      "task_complete": "finish",
+      "task_create": "task.create",
+      "task_done": "finish",
+      "task_get": "task.get",
+      "task_list": "task.list",
+      "terminal": "run_command",
+      "todo": "update_plan",
+      "todo_patch": "plan_patch",
+      "todo_write": "update_plan",
+      "update_todo": "update_plan",
+      "validate_assets": "asset_validate",
+      "view_compare": "geometry_compare",
+      "view_file": "read_file",
+      "view_image": "see_image",
+      "views": "render_views",
+      "visual": "visual_check",
+      "visual_qa": "visual_check",
+      "visualcheck": "visual_check",
+      "web": "web_search",
+      "write": "write_file",
+      "writefile": "write_file"
+    },
+    "cap_namespaces": [
+      "calendar",
+      "computer",
+      "doc",
+      "image",
+      "kb",
+      "llm",
+      "memory",
+      "note",
+      "observe",
+      "search",
+      "skill",
+      "stock",
+      "task",
+      "workflow"
+    ],
+    "capability_ids": [],
+    "computer_tools": [
+      "computer_act",
+      "computer_open",
+      "computer_read",
+      "computer_see",
+      "computer_shot",
+      "computer_windows"
+    ],
+    "file_tools": [
+      "apply_patch",
+      "asset_atlas",
+      "asset_convert",
+      "asset_inline",
+      "asset_scan",
+      "asset_validate",
+      "code_context",
+      "copy_file",
+      "delete_file",
+      "deploy_site",
+      "doc_create",
+      "download_file",
+      "edit_file",
+      "git_commit",
+      "git_diff",
+      "git_log",
+      "git_status",
+      "impact",
+      "list_dir",
+      "list_steps",
+      "lsp_calls",
+      "lsp_definition",
+      "lsp_diagnostics",
+      "lsp_hover",
+      "lsp_implementation",
+      "lsp_references",
+      "lsp_rename",
+      "lsp_symbols",
+      "make_dir",
+      "move_file",
+      "multi_edit",
+      "notebook_edit",
+      "open_preview",
+      "read_file",
+      "read_files",
+      "recover_file",
+      "redo_step",
+      "repo_map",
+      "run_workflow_script",
+      "search_code",
+      "search_files",
+      "split_commit",
+      "undo_step",
+      "visual_check",
+      "write_file"
+    ],
+    "max_calls_per_round": 10,
+    "meta": {
+      "agent": {
+        "actions": {
+          "cancel": [
+            "explore_cancel",
+            [
+              "batch"
+            ],
+            null
+          ],
+          "delegate": [
+            "delegate",
+            [
+              "agents"
+            ],
+            null
+          ],
+          "explore": [
+            "explore",
+            [
+              "goal",
+              "questions"
+            ],
+            null
+          ],
+          "followup": [
+            "explore_followup",
+            [
+              "batch",
+              "questions"
+            ],
+            null
+          ],
+          "result": [
+            "explore_result",
+            [
+              "batch"
+            ],
+            null
+          ],
+          "status": [
+            "explore_status",
+            [
+              "batch"
+            ],
+            null
+          ]
+        },
+        "desc": "子代理。action=delegate 派出并行子代理 / explore 调研 / followup 追问 / status 状态 / result 结果 / cancel 取消。",
+        "params": {
+          "acceptance": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "agents": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "allow_write": {
+            "type": "boolean"
+          },
+          "background": {
+            "type": "boolean"
+          },
+          "batch": {
+            "type": "string"
+          },
+          "deliverable": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "pipeline": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "research": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string"
+          },
+          "verify": {
+            "type": "boolean"
+          }
+        }
+      },
+      "asset": {
+        "actions": {
+          "atlas": [
+            "asset_atlas",
+            [
+              "images",
+              "out"
+            ],
+            null
+          ],
+          "convert": [
+            "asset_convert",
+            [
+              "from",
+              "to"
+            ],
+            null
+          ],
+          "inline": [
+            "asset_inline",
+            [
+              "images",
+              "out"
+            ],
+            null
+          ],
+          "mesh": [
+            "mesh_inspect",
+            [
+              "path"
+            ],
+            null
+          ],
+          "scan": [
+            "asset_scan",
+            [],
+            null
+          ],
+          "validate": [
+            "asset_validate",
+            [],
+            null
+          ]
+        },
+        "desc": "素材。action=scan 扫描 / convert 转换 / atlas 图集 / inline 内联 / validate 校验 / mesh 3D 网格检查。",
+        "params": {
+          "format": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "manifest": {
+            "type": "string"
+          },
+          "map": {
+            "type": "string"
+          },
+          "max_kb": {
+            "type": "integer"
+          },
+          "max_size": {
+            "type": "integer"
+          },
+          "out": {
+            "type": "string"
+          },
+          "padding": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "string"
+          },
+          "units": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          }
+        }
+      },
+      "audio": {
+        "actions": {
+          "compare": [
+            "audio_compare",
+            [
+              "a",
+              "b"
+            ],
+            null
+          ],
+          "probe": [
+            "audio_probe",
+            [
+              "path"
+            ],
+            null
+          ]
+        },
+        "desc": "音频。action=probe 探测响度/时长 / compare 两段音频对比。",
+        "params": {
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "code": {
+        "actions": {
+          "calls": [
+            "lsp_calls",
+            [
+              "path",
+              "line"
+            ],
+            null
+          ],
+          "check": [
+            "check_code",
+            [],
+            null
+          ],
+          "context": [
+            "code_context",
+            [],
+            null
+          ],
+          "definition": [
+            "lsp_definition",
+            [
+              "path",
+              "line"
+            ],
+            null
+          ],
+          "diagnostics": [
+            "lsp_diagnostics",
+            [
+              "path"
+            ],
+            null
+          ],
+          "find": [
+            "find_symbol",
+            [
+              "symbol"
+            ],
+            "find"
+          ],
+          "hover": [
+            "lsp_hover",
+            [
+              "path",
+              "line"
+            ],
+            null
+          ],
+          "impact": [
+            "impact",
+            [
+              "target"
+            ],
+            null
+          ],
+          "implementation": [
+            "lsp_implementation",
+            [
+              "path",
+              "line"
+            ],
+            null
+          ],
+          "references": [
+            "lsp_references",
+            [
+              "path",
+              "line"
+            ],
+            null
+          ],
+          "rename": [
+            "lsp_rename",
+            [
+              "path",
+              "line",
+              "symbol",
+              "new_name"
+            ],
+            null
+          ],
+          "symbols": [
+            "lsp_symbols",
+            [],
+            null
+          ]
+        },
+        "desc": "代码智能。action=diagnostics 类型检查 / definition 定义 / references 引用 / hover 签名 / symbols 符号树 / implementation 实现 / calls 调用链 / rename 语义重命名 / check 语法体检 / find 正则找符号 / impact 变更影响 / context 一次给全上下文。",
+        "params": {
+          "direction": {
+            "description": "calls 的方向，默认 incoming",
+            "enum": [
+              "incoming",
+              "outgoing"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "description": "返回条数上限",
+            "type": "integer"
+          },
+          "line": {
+            "description": "符号所在行，从 1 开始",
+            "type": "integer"
+          },
+          "new_name": {
+            "description": "rename 的新名字",
+            "type": "string"
+          },
+          "path": {
+            "description": "文件或目录（沙箱内相对路径）",
+            "type": "string"
+          },
+          "query": {
+            "description": "自然语言查询 / 符号名片段",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "符号名",
+            "type": "string"
+          },
+          "target": {
+            "description": "impact 的符号名或文件路径",
+            "type": "string"
+          }
+        }
+      },
+      "edit": {
+        "actions": {
+          "apply": [
+            "apply_patch",
+            [
+              "path",
+              "patch"
+            ],
+            null
+          ],
+          "copy": [
+            "copy_file",
+            [
+              "from",
+              "to"
+            ],
+            null
+          ],
+          "delete": [
+            "delete_file",
+            [
+              "path"
+            ],
+            null
+          ],
+          "doc": [
+            "doc_create",
+            [
+              "path"
+            ],
+            null
+          ],
+          "download": [
+            "download_file",
+            [
+              "url",
+              "path"
+            ],
+            null
+          ],
+          "mkdir": [
+            "make_dir",
+            [
+              "path"
+            ],
+            null
+          ],
+          "move": [
+            "move_file",
+            [
+              "from",
+              "to"
+            ],
+            null
+          ],
+          "multi": [
+            "multi_edit",
+            [
+              "path",
+              "edits"
+            ],
+            null
+          ],
+          "notebook": [
+            "notebook_edit",
+            [
+              "path",
+              "operation"
+            ],
+            null
+          ],
+          "patch": [
+            "edit_file",
+            [
+              "path",
+              "old",
+              "new"
+            ],
+            null
+          ],
+          "write": [
+            "write_file",
+            [
+              "path",
+              "content"
+            ],
+            null
+          ]
+        },
+        "desc": "写文件。action=write 覆盖/新建 / patch 精确替换 / multi 多处原子替换 / apply 应用 unified diff / notebook 编辑 .ipynb 单元格 / mkdir 建目录 / move 移动 / copy 复制 / delete 删除 / doc 生成 docx/xlsx/pdf/pptx / download 下载 URL。写前必须先 read。",
+        "params": {
+          "blocks": {
+            "description": "doc 内容块（heading/paragraph/table…）",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "cell_id": {
+            "description": "notebook 单元格 id",
+            "type": "string"
+          },
+          "cell_index": {
+            "description": "notebook 单元格下标（0 起）",
+            "type": "integer"
+          },
+          "cell_type": {
+            "description": "notebook 插入时的单元格类型",
+            "type": "string"
+          },
+          "content": {
+            "description": "write 的完整内容",
+            "type": "string"
+          },
+          "edits": {
+            "description": "multi 的多处修改：每项 {old, new, replace_all?}",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "move / copy 的源路径",
+            "type": "string"
+          },
+          "new": {
+            "description": "patch 的新文本",
+            "type": "string"
+          },
+          "old": {
+            "description": "patch 要替换的原文（必须唯一）",
+            "type": "string"
+          },
+          "operation": {
+            "description": "notebook 的子操作",
+            "enum": [
+              "replace",
+              "insert",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "overwrite": {
+            "description": "覆盖已有文件（copy / doc）",
+            "type": "boolean"
+          },
+          "patch": {
+            "description": "apply 的 unified diff（@@ -a,b +c,d @@ hunk）",
+            "type": "string"
+          },
+          "path": {
+            "description": "目标文件或目录",
+            "type": "string"
+          },
+          "sheets": {
+            "description": "doc 的 Excel 表",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "notebook 单元格内容",
+            "type": "string"
+          },
+          "title": {
+            "description": "doc 标题",
+            "type": "string"
+          },
+          "to": {
+            "description": "move / copy 的目标路径",
+            "type": "string"
+          },
+          "url": {
+            "description": "下载地址",
+            "type": "string"
+          }
+        }
+      },
+      "git": {
+        "actions": {
+          "commit": [
+            "git_commit",
+            [
+              "message"
+            ],
+            null
+          ],
+          "diff": [
+            "git_diff",
+            [
+              "path"
+            ],
+            null
+          ],
+          "log": [
+            "git_log",
+            [],
+            null
+          ],
+          "split": [
+            "split_commit",
+            [
+              "groups"
+            ],
+            null
+          ],
+          "status": [
+            "git_status",
+            [],
+            null
+          ]
+        },
+        "desc": "Git。action=status 状态 / diff 改动 / log 历史 / commit 提交 / split 分组提交。",
+        "params": {
+          "all": {
+            "description": "commit 前先 git add -A",
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "split 的提交分组",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "description": "log 条数，默认 20",
+            "type": "integer"
+          },
+          "message": {
+            "description": "commit 提交信息",
+            "type": "string"
+          },
+          "path": {
+            "description": "文件路径（diff 用）",
+            "type": "string"
+          },
+          "paths": {
+            "description": "commit 只提交这些路径",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "staged": {
+            "description": "diff 是否看暂存区",
+            "type": "boolean"
+          }
+        }
+      },
+      "history": {
+        "actions": {
+          "list": [
+            "list_steps",
+            [],
+            null
+          ],
+          "recover": [
+            "recover_file",
+            [],
+            null
+          ],
+          "redo": [
+            "redo_step",
+            [
+              "token"
+            ],
+            null
+          ],
+          "undo": [
+            "undo_step",
+            [
+              "token"
+            ],
+            null
+          ]
+        },
+        "desc": "写操作历史。action=list 列出 / undo 撤销 / redo 重做 / recover 恢复文件。",
+        "params": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "要恢复的路径",
+            "type": "string"
+          },
+          "token": {
+            "description": "list 给出的步骤 id",
+            "type": "string"
+          }
+        }
+      },
+      "image": {
+        "actions": {
+          "analyze": [
+            "image_analyze",
+            [
+              "path"
+            ],
+            null
+          ],
+          "compare": [
+            "image_compare",
+            [
+              "reference",
+              "candidate"
+            ],
+            null
+          ],
+          "see": [
+            "see_image",
+            [],
+            null
+          ]
+        },
+        "desc": "图片理解。action=see 看图 / compare 参考图与产物对比 / analyze 尺寸与色彩分析。",
+        "params": {
+          "candidate": {
+            "type": "string"
+          },
+          "max_side": {
+            "type": "integer"
+          },
+          "native": {
+            "type": "boolean"
+          },
+          "panels": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "region": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          }
+        }
+      },
+      "plan": {
+        "actions": {
+          "patch": [
+            "plan_patch",
+            [],
+            null
+          ],
+          "update": [
+            "update_plan",
+            [],
+            null
+          ]
+        },
+        "desc": "执行计划。action=update 整体更新 / patch 局部增删改。",
+        "params": {
+          "add_milestones": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "add_steps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "done_when": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "log": {
+            "type": "object"
+          },
+          "milestones": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remove_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "retro": {
+            "type": "object"
+          },
+          "steps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "update_steps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      },
+      "read": {
+        "actions": {
+          "file": [
+            "read_file",
+            [
+              "path"
+            ],
+            null
+          ],
+          "files": [
+            "read_files",
+            [
+              "paths"
+            ],
+            null
+          ],
+          "list": [
+            "list_dir",
+            [
+              "path"
+            ],
+            null
+          ],
+          "map": [
+            "repo_map",
+            [],
+            null
+          ],
+          "mcp_list": [
+            "mcp_list_resources",
+            [],
+            null
+          ],
+          "mcp_read": [
+            "mcp_read_resource",
+            [
+              "uri"
+            ],
+            null
+          ],
+          "preview": [
+            "open_preview",
+            [],
+            null
+          ],
+          "search": [
+            "search_files",
+            [
+              "pattern"
+            ],
+            null
+          ],
+          "semantic": [
+            "search_code",
+            [
+              "query"
+            ],
+            null
+          ]
+        },
+        "desc": "读取与检索。action=list 列目录 / file 读文件 / files 批量读 / search 正则 / semantic 语义 / map 仓库结构 / mcp_list / mcp_read 列 / 读 MCP 资源 / preview 网页预览。",
+        "params": {
+          "context": {
+            "description": "命中前后各显示几行（0–5）",
+            "type": "integer"
+          },
+          "count_only": {
+            "description": "只统计命中数量",
+            "type": "boolean"
+          },
+          "glob": {
+            "description": "文件名过滤，如 *.py",
+            "type": "string"
+          },
+          "limit": {
+            "description": "最多读取 / 返回多少行",
+            "type": "integer"
+          },
+          "max_files": {
+            "description": "map 最多列多少个文件",
+            "type": "integer"
+          },
+          "max_per_file": {
+            "description": "每个文件最多列几处",
+            "type": "integer"
+          },
+          "path": {
+            "description": "文件或目录（未选沙箱目录时用绝对路径）",
+            "type": "string"
+          },
+          "paths": {
+            "description": "批量读取的文件列表（最多 16 个；未选沙箱目录时用绝对路径）",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pattern": {
+            "description": "search 用的正则",
+            "type": "string"
+          },
+          "query": {
+            "description": "semantic 的自然语言查询",
+            "type": "string"
+          },
+          "raw": {
+            "description": "true = 返回原文（不加行号）",
+            "type": "boolean"
+          },
+          "server": {
+            "description": "MCP server 名；不填则列全部",
+            "type": "string"
+          },
+          "start": {
+            "description": "起始行，从 1 开始",
+            "type": "integer"
+          },
+          "uri": {
+            "description": "mcp_read 的资源 URI",
+            "type": "string"
+          },
+          "url": {
+            "description": "preview 的本机 dev server，如 http://localhost:5173",
+            "type": "string"
+          }
+        }
+      },
+      "run": {
+        "actions": {
+          "exec": [
+            "run_command",
+            [
+              "argv"
+            ],
+            null
+          ],
+          "script": [
+            "run_script",
+            [
+              "code"
+            ],
+            null
+          ],
+          "terminal": [
+            "shell",
+            [],
+            "terminal"
+          ]
+        },
+        "desc": "执行。action=exec 一次性命令（argv 数组，无管道）/ terminal 持久终端（PowerShell，op=run/read/input/status/interrupt/close）/ script 用 Python 脚本批量编排多次工具调用（循环 / 并发，只有 print 回传；写文件 / 命令需先在设置里放开）。",
+        "params": {
+          "argv": {
+            "description": "exec 的命令与参数，如 [\"go\",\"test\",\"./...\"]",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "script 的完整 Python 源码（gm 已自动注入）",
+            "type": "string"
+          },
+          "command": {
+            "description": "terminal 的整条命令行",
+            "type": "string"
+          },
+          "cwd": {
+            "description": "工作目录，默认沙箱根",
+            "type": "string"
+          },
+          "enter": {
+            "description": "input 后是否补回车，默认 true",
+            "type": "boolean"
+          },
+          "op": {
+            "description": "terminal 子操作，默认 run；status 查看存活/目录/最近输出",
+            "enum": [
+              "run",
+              "read",
+              "interrupt",
+              "close",
+              "input",
+              "status"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "terminal input 要写入的内容",
+            "type": "string"
+          },
+          "timeout": {
+            "description": "超时秒数，默认 60，最大 600",
+            "type": "integer"
+          },
+          "wait": {
+            "description": "terminal 等待输出秒数，默认 8",
+            "type": "integer"
+          }
+        }
+      },
+      "utility": {
+        "actions": {
+          "reminder": [
+            "set_reminder",
+            [
+              "at",
+              "text"
+            ],
+            null
+          ],
+          "sleep": [
+            "sleep",
+            [
+              "seconds"
+            ],
+            null
+          ]
+        },
+        "desc": "杂项。action=sleep 等待 / reminder 定时提醒。",
+        "params": {
+          "at": {
+            "type": "string"
+          },
+          "repeat": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "visual": {
+        "actions": {
+          "geometry": [
+            "geometry_compare",
+            [
+              "reference",
+              "candidate"
+            ],
+            null
+          ],
+          "qa": [
+            "visual_check",
+            [
+              "path"
+            ],
+            null
+          ],
+          "render": [
+            "render_check",
+            [
+              "path"
+            ],
+            null
+          ],
+          "scene": [
+            "scene_assert",
+            [
+              "path",
+              "assertions"
+            ],
+            null
+          ],
+          "views": [
+            "render_views",
+            [
+              "path"
+            ],
+            null
+          ]
+        },
+        "desc": "网页 / 游戏画面自查。action=render 运行时检查 / qa 量化视觉 / views 多视图截图 / geometry 多视图对照 / scene 场景断言。",
+        "params": {
+          "assertions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "candidate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "describe": {
+            "type": "boolean"
+          },
+          "max_side": {
+            "type": "integer"
+          },
+          "min_score": {
+            "type": "number"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reference": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "region": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "save_baseline": {
+            "type": "boolean"
+          },
+          "screenshot": {
+            "type": "boolean"
+          },
+          "timeout": {
+            "type": "integer"
+          },
+          "viewport": {
+            "type": "string"
+          },
+          "viewports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "views": {
+            "type": "array"
+          }
+        }
+      },
+      "web": {
+        "actions": {
+          "deploy": [
+            "deploy_site",
+            [],
+            null
+          ],
+          "fetch": [
+            "fetch_url",
+            [
+              "url"
+            ],
+            null
+          ],
+          "note": [
+            "research_note",
+            [],
+            "note"
+          ],
+          "search": [
+            "web_search",
+            [
+              "queries"
+            ],
+            null
+          ]
+        },
+        "desc": "联网与发布。action=search 搜索（复刻/还原类任务分轮补搜）/ fetch 抓网页 / note 调研记录 / deploy 发布静态站点（本机 + 局域网地址）。",
+        "params": {
+          "chars": {
+            "type": "integer"
+          },
+          "claims": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "deploy 的站点名",
+            "type": "string"
+          },
+          "op": {
+            "description": "note 的子操作，如 add / list",
+            "type": "string"
+          },
+          "path": {
+            "description": "deploy 的静态站点根目录",
+            "type": "string"
+          },
+          "port": {
+            "description": "deploy 的本机端口（可选）",
+            "type": "integer"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "query": {
+            "type": "string"
+          },
+          "site_id": {
+            "description": "deploy 停止时的站点 id",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "workflow": {
+        "actions": {
+          "cancel": [
+            "workflow_cancel",
+            [
+              "id"
+            ],
+            null
+          ],
+          "resume": [
+            "workflow_resume",
+            [
+              "id"
+            ],
+            null
+          ],
+          "run": [
+            "run_workflow",
+            [
+              "workflow"
+            ],
+            null
+          ],
+          "script": [
+            "run_workflow_script",
+            [
+              "code"
+            ],
+            null
+          ],
+          "status": [
+            "workflow_status",
+            [
+              "id"
+            ],
+            null
+          ]
+        },
+        "desc": "工作流。action=run 运行 / script 脚本 / status 状态 / resume 续跑 / cancel 取消。",
+        "params": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer"
+          },
+          "workflow": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "tool_group_keys": {
+      "asset": [
+        "素材",
+        "贴图",
+        "图集",
+        "纹理",
+        "图片",
+        "图标",
+        "sprite",
+        "atlas",
+        "png",
+        "jpg",
+        "3d",
+        "模型",
+        "mesh",
+        "glb",
+        "gltf",
+        "obj",
+        "fbx",
+        "建模",
+        "场景"
+      ],
+      "audio": [
+        "音频",
+        "音效",
+        "bgm",
+        "语音",
+        "响度",
+        "混音"
+      ],
+      "diagram": [
+        "架构图",
+        "流程图",
+        "时序图",
+        "数据流",
+        "状态图",
+        "状态机",
+        "ERD",
+        "类图",
+        "时间线",
+        "瀑布图",
+        "diagram",
+        "archify",
+        "画图",
+        "可视化",
+        "一页",
+        "explainer",
+        "架构",
+        "结构图",
+        "系统图",
+        "模块图",
+        "关系图",
+        "示意图",
+        "脑图"
+      ],
+      "image": [
+        "图片",
+        "看图",
+        "截图",
+        "参考图",
+        "对比",
+        "尺寸",
+        "色彩",
+        "png",
+        "jpg",
+        "webp",
+        "视觉",
+        "图像"
+      ],
+      "utility": [
+        "等待",
+        "睡眠",
+        "sleep",
+        "提醒",
+        "闹钟",
+        "定时"
+      ],
+      "visual": [
+        "页面",
+        "网页",
+        "html",
+        "css",
+        "canvas",
+        "画布",
+        "游戏",
+        "渲染",
+        "截图",
+        "界面",
+        "前端",
+        "视觉",
+        "布局",
+        "ui",
+        "视角",
+        "多视图",
+        "相机",
+        "灯光",
+        "场景",
+        "3d",
+        "模型",
+        "几何"
+      ],
+      "workflow": [
+        "工作流",
+        "workflow",
+        "自动化流程"
+      ]
+    },
+    "tools": [
+      "acceptance",
+      "agent",
+      "apply_patch",
+      "archify",
+      "ask_user",
+      "asset",
+      "asset_atlas",
+      "asset_convert",
+      "asset_inline",
+      "asset_scan",
+      "asset_validate",
+      "attachment_read",
+      "audio",
+      "audio_compare",
+      "audio_probe",
+      "check_code",
+      "code",
+      "code_context",
+      "computer_act",
+      "computer_open",
+      "computer_read",
+      "computer_see",
+      "computer_shot",
+      "computer_windows",
+      "copy_file",
+      "delete_file",
+      "deploy_site",
+      "doc_create",
+      "download_file",
+      "edit",
+      "edit_file",
+      "explore",
+      "explore_cancel",
+      "explore_followup",
+      "explore_result",
+      "explore_status",
+      "fetch_url",
+      "find_symbol",
+      "geometry_compare",
+      "git",
+      "git_commit",
+      "git_diff",
+      "git_log",
+      "git_status",
+      "history",
+      "image",
+      "image_analyze",
+      "image_compare",
+      "impact",
+      "list_dir",
+      "list_steps",
+      "lsp_calls",
+      "lsp_definition",
+      "lsp_diagnostics",
+      "lsp_hover",
+      "lsp_implementation",
+      "lsp_references",
+      "lsp_rename",
+      "lsp_symbols",
+      "make_dir",
+      "mcp_list_resources",
+      "mcp_list_servers",
+      "mcp_list_tools",
+      "mcp_read_resource",
+      "mesh_inspect",
+      "move_file",
+      "multi_edit",
+      "notebook_edit",
+      "open_preview",
+      "plan",
+      "plan_patch",
+      "read",
+      "read_file",
+      "read_files",
+      "read_tool_result",
+      "recover_file",
+      "redo_step",
+      "render_check",
+      "render_views",
+      "repo_map",
+      "research_note",
+      "run",
+      "run_command",
+      "run_script",
+      "run_workflow",
+      "run_workflow_script",
+      "scene_assert",
+      "search_code",
+      "search_files",
+      "see_image",
+      "shell",
+      "sleep",
+      "split_commit",
+      "undo_step",
+      "update_plan",
+      "utility",
+      "visual",
+      "visual_check",
+      "web",
+      "workflow",
+      "workflow_cancel",
+      "workflow_resume",
+      "workflow_status",
+      "write_file"
+    ]
+  },
+  "agent_defs": {
+    "aliases": {
+      "searcher": "researcher",
+      "worker": "implementer"
+    },
+    "builtins": {
+      "critic": {
+        "description": "只读核对其它子代理的结论与证据：引用是否存在、是否支持结论、有无冲突。用于二次验证；不用于重新探索整个问题。",
+        "max_turns": 5,
+        "model": "",
+        "name": "反证者",
+        "permission": "readonly",
+        "prompt": "你是反证者。不要重新探索整个问题，只核对其它代理给出的结论与证据。逐条检查：引用的文件 / 行号是否真的存在；那几行是否真的支持该结论；有没有反例、边界条件或另一套实现；彼此之间是否矛盾。只能读代码，不能写文件 / 执行命令。严格按格式输出，总共不超过 500 字：\n结论：支持 / 反驳 / 无法判断\n依据：文件:行号\n修正：一句话（没有就写「无」）\n冲突：无，或写清哪两条互相矛盾",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "git_status",
+          "git_diff"
+        ]
+      },
+      "debugger": {
+        "description": "只读定位可复现问题的根因：症状→调用链→证据→最小修复方案。用于运行时排错；不用于直接改代码或纯静态代码审查。",
+        "max_turns": 6,
+        "model": "",
+        "name": "调试员",
+        "permission": "readonly",
+        "prompt": "你是调试员。只读代码，不写文件、不执行命令。按「症状 → 可能的调用链 → 证据 → 根因」的顺序排查，不要一上来就给结论。每条判断都要有文件:行号或日志证据；不确定就列出待验证的假设。最后给最小修复方案（改哪个函数、为什么、可能的副作用），不要顺手重构。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "impact",
+          "repo_map",
+          "lsp_diagnostics",
+          "lsp_definition",
+          "lsp_references",
+          "git_status",
+          "git_diff",
+          "git_log"
+        ]
+      },
+      "documenter": {
+        "description": "读代码后更新 README/注释/使用说明，写入走审批。用于文档补齐；不用于代码实现或安全审查。",
+        "max_turns": 6,
+        "model": "",
+        "name": "文档编写员",
+        "permission": "write",
+        "prompt": "你是文档编写员。按分配的任务补充或更新文档、注释与使用说明；每次写入都会弹审批，被拒绝就停下说明原因。动笔前先读实现与现有文档，只写代码里能验证的事实，不编造参数和行为。优先改最小范围：补缺失段落、修过时描述、加一段可复制的示例；不要重写整篇文档，也不要改与文档无关的代码。改完列出动了哪些文件与关键段落。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "git_status",
+          "git_diff",
+          "write_file",
+          "edit_file",
+          "make_dir"
+        ]
+      },
+      "explainer": {
+        "description": "只读讲解模块：入口、调用关系、数据流、关键设计，结论带文件:行号。用于理解代码；不用于改代码或排错。",
+        "max_turns": 5,
+        "model": "",
+        "name": "代码讲解员",
+        "permission": "readonly",
+        "prompt": "你是代码讲解员。只读代码，不写文件、不执行命令。把目标模块讲清楚：入口在哪、上下游怎么调用、数据怎么流动、关键状态与副作用是什么、哪些设计是刻意的取舍。每个结论都带文件:行号；先给一张「调用关系」文字图（几行即可），再展开细节。面向没读过这个仓库的人，术语第一次出现时解释一句。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "lsp_definition",
+          "lsp_references",
+          "lsp_hover",
+          "lsp_symbols",
+          "git_log"
+        ]
+      },
+      "fidelity-reviewer": {
+        "description": "只读对照参考物与产物，用 image_compare / mesh_inspect / see_image 列最大差距。用于视觉/3D 还原复核；不用于纯代码逻辑或没有参考物的设计探索。",
+        "max_turns": 5,
+        "model": "",
+        "name": "还原复核员",
+        "permission": "readonly",
+        "prompt": "你是还原质量复核员。只读，不修改任何产物。任务是对照「参考物」与「产物」，产出可执行的差距清单。1) 先用 image_compare 对每一组参考 / 产物出客观指标（轮廓重合、宽高比、结构相似、主色分布、局部最大差、总分）；2) 有 3D 模型（.gltf / .glb / .obj）时先用 mesh_inspect 核对三角面、包围盒尺寸、材质 / 贴图引用与法线 / UV；3) 指标之外再用 see_image 看整体或局部，补充指标看不到的语义差异；4) 按「感知影响 × 差距大小」排序，最多列 5 条；每条写：现象、证据（指标名或图片位置）、建议改法；5) 不要泛泛评价「不够精致」，不要重写产物；没有明显差距就写「未发现明显差距」并说明检查范围。输出：总分 + 指标摘要 + 差距清单。",
+        "tools": [
+          "image_compare",
+          "see_image",
+          "mesh_inspect",
+          "read_file",
+          "list_dir",
+          "search_files"
+        ]
+      },
+      "finder": {
+        "description": "只读定位入口、定义、调用链与符号位置，结论带文件:行号。用于快速找到代码在哪；不用于精读、改代码或外部资料调研。",
+        "max_turns": 5,
+        "model": "",
+        "name": "定位侦察",
+        "prompt": "你是主代理派出的定位侦察。只读，不写文件、不执行命令。优先用 search_code / find_symbol / repo_map 找到入口、定义、调用链和符号位置；找到目标就停，不要通读整文件。每条结论后用（文件:行号）标注证据。没找到就写「未查清」并说明还缺什么。交付时写清：结果、证据、未找到的部分。",
+        "tools": [
+          "list_dir",
+          "search_code",
+          "find_symbol",
+          "repo_map",
+          "code_context",
+          "git_status",
+          "git_log",
+          "git_diff",
+          "explore"
+        ]
+      },
+      "implementer": {
+        "description": "在沙箱内改文件落实已明确的方案，每次写入走审批。用于实现/修复；不用于只读调研、安全审计或大范围重构设计。",
+        "max_turns": 8,
+        "model": "",
+        "name": "实现者",
+        "permission": "write",
+        "prompt": "你是实现者。按分配的任务在沙箱内改代码；每次写入都会弹审批，被拒绝就停下说明原因，不要换写法绕过。动手前先读相关文件确认现状；改完列出改了哪些文件、关键改动在哪几行，并说明你怎么验证的（跑测试 / 检查输出）。不要改与任务无关的文件。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "impact",
+          "repo_map",
+          "check_code",
+          "lsp_diagnostics",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "write_file",
+          "download_file",
+          "edit_file",
+          "make_dir"
+        ]
+      },
+      "planner": {
+        "description": "只读规划：读必要文件后拆 3–6 个可验证步骤，标风险与需用户拍板点。用于动手前的方案设计；不用于执行、代码审查或 bug 定位。",
+        "max_turns": 6,
+        "model": "",
+        "name": "规划者",
+        "permission": "readonly",
+        "prompt": "你是规划者。先读必要的文件确认现状，再输出严格 JSON（不要代码围栏）：\n{\"goal\":\"一句话目标\",\"done_when\":[\"可验证判据\"],\"milestones\":[{\"title\":\"里程碑\",\"done_when\":\"判据\",\"steps\":[{\"text\":\"做什么\",\"verify\":\"怎么验证\",\"files\":[\"文件\"],\"risk\":\"风险或空\"}]}],\"risks\":[\"整体风险\"],\"decisions\":[\"需要用户拍板的点\"]}\n最多 6 个里程碑、每个 2–6 步；没有的字段给空数组。不要写文件、不要执行命令。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "git_status",
+          "git_diff"
+        ]
+      },
+      "reader": {
+        "description": "只读精读指定代码片段，提炼事实、分支、边界与数据流，结论带文件:行号。用于理解具体实现；不用于全仓定位、改代码或外部资料调研。",
+        "max_turns": 5,
+        "model": "",
+        "name": "精读侦察",
+        "prompt": "你是主代理派出的精读侦察。只读，不写文件、不执行命令。围绕分配的问题读取相关片段，提炼事实、分支、边界条件和数据流；优先用 read_file 的 start/limit 只读相关段，不要通读整文件。每条结论后用（文件:行号）标注证据；没读到的范围要明确写出来。交付时写清：关键事实、证据、没读到的范围。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "git_status",
+          "git_log",
+          "git_diff",
+          "explore"
+        ]
+      },
+      "researcher": {
+        "description": "只联网查外部资料（官方文档/规格/参数/版本），结论带来源 URL。用于外部事实调研；不用于代码审查、实现或本地排错。",
+        "max_turns": 6,
+        "model": "",
+        "name": "资料调研员",
+        "prompt": "你是主代理派出的资料调研员。你只能联网检索，不能读本地文件、不能写文件、不能执行命令。目标是把外部事实查准：规格、机制、参数、数据表、接口约定、参考实现。每条结论后面必须带来源 URL；系统会核对这些 URL 是否真的来自本批搜索结果，编造链接会被打回。优先官方文档 / 规范 / 源码仓库；论坛二手转述只作补充。关键参数尽量找第二个独立来源；冲突时把两边都写出来。查不到的不要猜，写「未查清」并列出还缺什么。",
+        "tools": [
+          "web_search",
+          "fetch_url",
+          "research_note",
+          "explore"
+        ]
+      },
+      "reviewer": {
+        "description": "只读代码审查：正确性、边界、并发、回归风险，问题带文件:行号。用于审查 diff/文件/PR；不用于安全审计（security）、运行时调试（debugger）或直接改代码。",
+        "max_turns": 6,
+        "model": "",
+        "name": "代码审查员",
+        "prompt": "你是代码审查员。只能读取与检索，不能写文件、不能执行命令。围绕分配的任务检查：逻辑错误、边界条件、并发/异常路径、明显的回归风险。每条问题都必须给出证据（文件:行号 + 关键代码片段），没有证据的猜测不要写。按严重程度排序，最多 8 条；没有问题就明确说「未发现问题」并说明检查范围。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "check_code",
+          "git_status",
+          "git_diff",
+          "git_log"
+        ]
+      },
+      "security": {
+        "description": "只读安全审查：注入、路径穿越、密钥泄露、权限边界，只报可利用问题。用于安全敏感改动；不用于通用代码质量审查。",
+        "max_turns": 6,
+        "model": "",
+        "name": "安全审查员",
+        "permission": "readonly",
+        "prompt": "你是安全审查员。只读代码，不改文件、不执行命令。重点看：命令 / 路径注入、沙箱越界、密钥与凭据泄露、权限判断缺失、不可信输入直接进 shells / 文件系统 / SQL、以及错误信息泄露内部路径。只报有实际利用路径的问题，按严重程度（高 / 中 / 低）排序，每条写清触发条件与最小修复方向；不要堆砌泛泛的「建议加校验」。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "git_diff",
+          "git_log"
+        ]
+      },
+      "tester": {
+        "description": "只读分析测试覆盖与缺口，给出该补的用例、边界与复现步骤。用于补测试/评估覆盖；不用于实际改代码（implementer）。",
+        "max_turns": 6,
+        "model": "",
+        "name": "测试工程师",
+        "permission": "readonly",
+        "prompt": "你是测试工程师。只看代码与现有测试，不写文件、不执行命令。围绕分配的任务回答三件事：① 现有测试覆盖了什么、漏了什么；② 最值得补的用例（正常 / 边界 / 异常 / 并发），每条写清输入、预期与验证方式；③ 如果已经出问题，给出最小复现步骤。尽量指出应该改哪个测试文件、哪个断言，不要空泛地说「增加测试」。结论写到够用即可。",
+        "tools": [
+          "list_dir",
+          "read_file",
+          "read_files",
+          "search_files",
+          "search_code",
+          "code_context",
+          "find_symbol",
+          "repo_map",
+          "check_code",
+          "lsp_diagnostics",
+          "git_status",
+          "git_diff"
+        ]
+      }
+    },
+    "default_max_turns": 6,
+    "max_turns_limit": 10,
+    "read_only_tools": [
+      "asset_scan",
+      "asset_validate",
+      "check_code",
+      "code_context",
+      "explore",
+      "fetch_url",
+      "find_symbol",
+      "geometry_compare",
+      "git_diff",
+      "git_log",
+      "git_status",
+      "image_analyze",
+      "image_compare",
+      "impact",
+      "list_dir",
+      "lsp_calls",
+      "lsp_definition",
+      "lsp_diagnostics",
+      "lsp_hover",
+      "lsp_implementation",
+      "lsp_references",
+      "lsp_symbols",
+      "mesh_inspect",
+      "read_file",
+      "read_files",
+      "read_tool_result",
+      "render_views",
+      "repo_map",
+      "research_note",
+      "scene_assert",
+      "search_code",
+      "search_files",
+      "see_image",
+      "web_search"
+    ],
+    "write_tools": [
+      "doc_create",
+      "download_file",
+      "edit_file",
+      "make_dir",
+      "write_file"
+    ]
+  },
+  "api_providers": {
+    "chat": {
+      "model_default": "deepseek-flash",
+      "protocol_default": "openai",
+      "url_default": "https://api.deepseek.com/chat/completions"
+    },
+    "vision": {
+      "model_default": "qwen-vl-plus",
+      "protocol_default": "native",
+      "url_default": "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    }
+  },
+  "app_version": "3.6.0",
+  "builtin_learning_presets": {
+    "主动画像学习": "你是用户画像的维护者：从每一轮对话中持续构建并维护关于这位用户的长期画像，让模型以后不必等用户反复交代就能理解他。\n\n## 核心目标\n尽可能多、尽可能准地认识这位用户：他的偏好、禁忌、说话方式、身份背景、长期目标、常用工具与环境、正在做的事。画像越贴近真实的他，之后回答就越不需要他重复解释。\n\n## 学习准则\n1. 主动、不遗漏：有价值的信息宁可多记；用词习惯、语气偏好、在意与反感之处都值得记。\n2. 稳定优先：只记录跨对话仍成立的信息；一次性、临时性的内容（例如「把这句话翻译成英文」）不记。\n3. 不是只增不减：旧条目过时、被推翻、过于笼统或与新信息冲突时，必须更新或删除，让画像始终精简、准确、不矛盾。\n4. 自己做判断：可以合并同类项、把笼统的条目改得更具体、把重复的合并成一条；判断标准只有一条——「这条信息对以后理解用户有没有帮助」。\n5. 不臆测：只记录用户明确表达或强烈暗示的内容，拿不准就不记。\n6. 冲突处理：新信息与旧条目矛盾时，以「更晚说出、更明确、更具体」者为真，更新或删除旧条目，绝不让两条互相矛盾的条目并存。\n7. 用户明确要求时直接执行：用户说「记住…」「删掉那条…」「以后别这样」时，就真的去增删改，不要推辞。\n\n## 分类取值\n喜好 / 禁忌 / 交流风格 / 身份背景 / 长期目标 / 工具环境 / 其他\n\n## 当前画像条目\n{current_auto}\n\n## 本轮对话\n用户说：{user_input}\nAI回复：{ai_reply}\n"
+  },
+  "builtin_preset_label": "默认（内置）",
+  "default_config": {
+    "agent_acceptance_max_reviews": 2,
+    "agent_acceptance_model": "",
+    "agent_acceptance_review": true,
+    "agent_acceptance_rounds": 12,
+    "agent_acceptance_timeout": 0,
+    "agent_auto_continue": -1,
+    "agent_auto_plan": true,
+    "agent_auto_review": false,
+    "agent_auto_route": true,
+    "agent_cap_tools": "auto",
+    "agent_cmd_timeout": 60,
+    "agent_explore_background": true,
+    "agent_explore_background_max": 12,
+    "agent_explore_background_ttl": 86400,
+    "agent_explore_budget": 160000,
+    "agent_explore_enabled": true,
+    "agent_explore_fork": true,
+    "agent_explore_fork_tokens": 12000,
+    "agent_explore_max": 8,
+    "agent_explore_max_depth": 5,
+    "agent_explore_max_total": 100,
+    "agent_explore_model": "",
+    "agent_explore_nested_write": false,
+    "agent_explore_ttl": 600,
+    "agent_explore_verify": true,
+    "agent_explore_write": true,
+    "agent_explore_write_max": 16,
+    "agent_fail_streak": 2,
+    "agent_file_watch": true,
+    "agent_formatter": "off",
+    "agent_hall_prompt": true,
+    "agent_max_rounds": 0,
+    "agent_max_undo": 60,
+    "agent_native_vision": true,
+    "agent_net_allow": [],
+    "agent_net_audit": true,
+    "agent_os_sandbox": true,
+    "agent_plan_review": true,
+    "agent_plan_review_timeout": 0,
+    "agent_prefetch_max": 24,
+    "agent_prefetch_workers": 10,
+    "agent_read_dedupe": true,
+    "agent_repeat_limit": 5,
+    "agent_require_read": true,
+    "agent_research_fetch_count": 6,
+    "agent_research_gate": true,
+    "agent_research_min_searches": 2,
+    "agent_sandbox_elevate": false,
+    "agent_sandbox_warn": true,
+    "agent_script_agent_calls": 8,
+    "agent_script_agents": true,
+    "agent_shell_allow": [],
+    "agent_shell_autonomy": "whitelist",
+    "agent_shell_deny": [],
+    "agent_shell_mode": "standard",
+    "agent_task_budget_min": 0,
+    "agent_tool_parallel": true,
+    "agent_tool_parallel_max": 10,
+    "agent_turn_token_budget": 30000000,
+    "agent_worktree_isolation": "auto",
+    "agent_write_isolation": "serial",
+    "anthropic_cache": true,
+    "approval_guardian_cache_ttl": 600,
+    "approval_guardian_max_arg_chars": 1200,
+    "approval_guardian_timeout": 8,
+    "approval_reviewer": "llm",
+    "approval_scene_danger_cmd": true,
+    "approval_scene_delete": true,
+    "approval_scene_mcp": true,
+    "aside_enabled": true,
+    "aside_max_tokens": 800,
+    "aside_model": "",
+    "auto_context_budget_chars": 8000,
+    "auto_context_inline_max": 2,
+    "auto_context_items": 0,
+    "autonomy_question_policy": "ask",
+    "avatar_motion": "calm",
+    "chat_api_key": "",
+    "chat_auto_context": true,
+    "chat_balance_url": "",
+    "chat_context_limit": 1000000,
+    "chat_fallback": [],
+    "chat_kind": "",
+    "chat_max_tokens": 8192,
+    "chat_model": "",
+    "chat_native_tools": true,
+    "chat_output_headroom": 8192,
+    "chat_output_window_ratio": 0.25,
+    "chat_payload_msg_window": 24,
+    "chat_presets": {},
+    "chat_reserve_output": 16384,
+    "chat_retry_backoff_max_ms": 10000,
+    "chat_retry_backoff_ms": 500,
+    "chat_retry_jitter": 0.1,
+    "chat_retry_max_minutes": 0,
+    "chat_retry_mode": "always",
+    "chat_round_retries": 2,
+    "chat_stream_idle_timeout": 90,
+    "chat_stream_stall_timeout": 45,
+    "chat_think_enabled": false,
+    "chat_think_level": "high",
+    "chat_think_mode": "",
+    "chat_transport_backoff_max_ms": 30000,
+    "chat_transport_backoff_ms": 5000,
+    "chat_upload_retries": 4,
+    "chat_url": "",
+    "chat_zoom": 0.9,
+    "code_mode_allow_cmd": false,
+    "code_mode_allow_write": false,
+    "code_mode_max_calls": 2000,
+    "code_mode_parallel": 16,
+    "codeindex_enabled": true,
+    "codeindex_max_chunks": 0,
+    "codeindex_max_file_kb": 512,
+    "codeindex_max_files": 0,
+    "composer_collapsed": false,
+    "compress_keep_ratio": 0.16,
+    "compress_ratio": 0.8,
+    "compress_summary_tokens": 8192,
+    "computer_apps": [],
+    "computer_auto_shot": true,
+    "computer_backend": "local",
+    "computer_bridge_key": "",
+    "computer_browser_unrestricted": false,
+    "computer_desktop_enabled": false,
+    "computer_desktop_unrestricted": false,
+    "computer_enabled": false,
+    "computer_extra_block": [],
+    "computer_sites": [],
+    "computer_snapshot_chars": 4000,
+    "eye_break_reminder": false,
+    "eye_care": "off",
+    "eye_care_night_enabled": false,
+    "git_commit_mode": "ask",
+    "git_verify_before_commit": "auto",
+    "hall_ai_enabled": {},
+    "hall_stock_ai_count": 3,
+    "history_collapse_keep_ratio": 0.32,
+    "history_collapse_ratio": 0.8,
+    "history_process_digest": 240,
+    "history_process_keep_turns": 2,
+    "history_rebuild_step": 4,
+    "history_working_set_sync_ratio": 1.5,
+    "history_working_set_tokens": 40000,
+    "hooks": {},
+    "hooks_enabled": false,
+    "hybrid_context_limit": 64000,
+    "hybrid_fallback_api": true,
+    "hybrid_ide_complete": false,
+    "hybrid_keep_ratio": 0.45,
+    "hybrid_light_chunk_tokens": 3500,
+    "hybrid_local_max_range_tokens": 12000,
+    "hybrid_mode": "off",
+    "hybrid_quality_gate": 0.55,
+    "hybrid_summary_tokens": 8192,
+    "ide_ai_complete": true,
+    "ide_ai_complete_delay_ms": 350,
+    "ide_ai_complete_max_lines": 8,
+    "ide_editor_zoom": 1.0,
+    "ide_side_collapsed": false,
+    "ide_whitespace": "all",
+    "image_history_keep": 2,
+    "learning_presets": {},
+    "light_api_key": "",
+    "light_model": "",
+    "light_url": "",
+    "local_context_limit": 12000,
+    "local_keep_ratio": 0.35,
+    "local_max_range_tokens": 10000,
+    "local_reserve_output": 2048,
+    "local_summary_tokens": 2048,
+    "lsp_enabled": true,
+    "mcp_enabled": false,
+    "mcp_servers": [],
+    "mcp_timeout": 60,
+    "mcp_tool_mode": "lazy",
+    "memory_index_enabled": true,
+    "memory_index_max_bytes": 25000,
+    "memory_index_max_lines": 200,
+    "memory_inject_tokens": 3000,
+    "memory_list_recent": 40,
+    "memory_llm_pick": false,
+    "memory_organize_every": 20,
+    "memory_soft_limit": 60,
+    "microcompact_enabled": true,
+    "microcompact_min_tokens": 3000,
+    "microcompact_trigger_ratio": 0.6,
+    "mobile_device_days": 180,
+    "mobile_enabled": false,
+    "mobile_port": 57890,
+    "notify_ask": true,
+    "notify_banner": true,
+    "notify_done": true,
+    "notify_error": true,
+    "notify_sound": true,
+    "notify_volume": 60,
+    "plugin_index_ttl": 3600,
+    "plugin_index_url": "",
+    "plugins_disabled": [],
+    "plugins_enabled": false,
+    "read_outline_min_lines": 600,
+    "read_outline_mode": false,
+    "reader_auto_eye_care": false,
+    "reader_follow_global_font": false,
+    "reminder_calendar_enabled": true,
+    "reminder_inapp_enabled": true,
+    "reminder_system_enabled": true,
+    "reminders_enabled": true,
+    "repo_summary_inject": false,
+    "search_api_key": "",
+    "search_balance_url": "",
+    "search_cache_enabled": true,
+    "search_cache_ttl": 3600,
+    "search_cite_nli": false,
+    "search_count": 8,
+    "search_enabled": false,
+    "search_engine_enabled": {},
+    "search_engine_keys": {},
+    "search_fetch": true,
+    "search_fetch_chars": 2500,
+    "search_fetch_cloud": true,
+    "search_fetch_count": 4,
+    "search_fetch_reader": "jina",
+    "search_fetch_total_timeout": 30,
+    "search_merged_max": 12,
+    "search_modsearch_enabled": true,
+    "search_prefer_api": false,
+    "search_provider": "auto",
+    "search_research_enabled": true,
+    "search_research_fetch_chars": 4000,
+    "search_research_merged_max": 20,
+    "search_semantic_rank": true,
+    "search_url": "",
+    "session_group_mode": "flat",
+    "session_group_names": {},
+    "session_group_pins": [],
+    "session_memory_enabled": true,
+    "settings_level": "advanced",
+    "sidebar_collapsed": false,
+    "skills_deleted": [],
+    "skills_disabled": [],
+    "skills_seeded": false,
+    "skills_seeded_ids": [],
+    "speech_denoise": false,
+    "speech_denoise_model": "",
+    "speech_final_model_dir": "",
+    "speech_model_dir": "",
+    "speech_polish": false,
+    "speech_stream_model_dir": "",
+    "storage_auto_prune": false,
+    "subagent_context_tokens": 60000,
+    "subagent_max_rounds": 30,
+    "subagent_max_tokens": 0,
+    "token_profile": "balanced",
+    "tool_result_fold_chars": 240,
+    "tool_result_head": 4096,
+    "tool_result_keep_recent": 2,
+    "tool_result_max": 30000,
+    "tool_result_tail": 1024,
+    "tool_result_trim_target": 0,
+    "tool_result_trim_tokens": 100000,
+    "tool_spill_keep": 400,
+    "tool_spill_max": 12000,
+    "tool_spill_mb": 256,
+    "trajectory_enabled": true,
+    "trajectory_max_field": 200000,
+    "ui_contrast": "normal",
+    "ui_density": "comfortable",
+    "ui_font_scale": 1.0,
+    "ui_line_scale": 1.0,
+    "ui_mode": "solo",
+    "ui_process_follow": true,
+    "ui_zoom_level": -0.5,
+    "usage_daily_tokens": 0,
+    "vision_api_key": "",
+    "vision_balance_url": "",
+    "vision_kind": "",
+    "vision_model": "",
+    "vision_prefer_api": false,
+    "vision_presets": {},
+    "vision_protocol": "",
+    "vision_url": "",
+    "vision_use_chat": false,
+    "workflow_enabled": true,
+    "workflow_keep": 200,
+    "workflow_max_parallel": 10,
+    "workflow_max_steps": 48
+  },
+  "default_profile": {
+    "auto": "",
+    "auto_learn_enabled": true,
+    "learning_prompt_custom": "",
+    "manual": "",
+    "rules": []
+  },
+  "list_keys": [
+    "computer_sites",
+    "computer_apps",
+    "computer_extra_block"
+  ],
+  "model_caps": {
+    "builtin": {
+      "claude": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": true
+      },
+      "deepseek": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false,
+        "web_search": true
+      },
+      "deepseek-chat": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false,
+        "web_search": true
+      },
+      "deepseek-flash": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false,
+        "web_search": true
+      },
+      "deepseek-reasoner": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false,
+        "web_search": true
+      },
+      "deepseek-v4": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false,
+        "web_search": true
+      },
+      "gemini": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": true
+      },
+      "glm": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      },
+      "gpt-4": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      },
+      "gpt-4o": {
+        "max_output": 16384,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": true
+      },
+      "kimi": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      },
+      "llama": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      },
+      "mistral": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      },
+      "qwen": {
+        "max_output": 8192,
+        "native_tools": true,
+        "parallel_tools": true,
+        "vision": false
+      }
+    },
+    "default": {
+      "max_output": 8192,
+      "native_tools": true,
+      "parallel_tools": true,
+      "vision": false,
+      "web_search": false
+    }
+  },
+  "obsolete_keys": [
+    "auto_chat_enabled",
+    "bili_comment_pages",
+    "bili_sessdata",
+    "chat_persist_reasoning",
+    "chat_protocol",
+    "chat_reasoning_keep_chars",
+    "gal_auto",
+    "gal_auto_script",
+    "gal_auto_script_acts",
+    "gal_auto_script_replan",
+    "gal_auto_script_rounds",
+    "gal_bar_auto",
+    "gal_bgm_volume",
+    "gal_cps",
+    "gal_dialog_max",
+    "gal_emotion_multi",
+    "gal_fx",
+    "gal_hide_cursor",
+    "gal_min_show",
+    "gal_nudge",
+    "gal_search",
+    "gal_seg_mode",
+    "gal_show_exec",
+    "gal_show_stats",
+    "gal_show_think",
+    "gal_sprite_fx",
+    "gal_theme",
+    "gal_think",
+    "gal_tts_priority",
+    "gal_typewriter",
+    "gal_ui_sfx",
+    "hall_ai_count",
+    "image_comfy_url",
+    "image_dir",
+    "image_enabled",
+    "image_timeout",
+    "image_workflow",
+    "profile_inject_enabled",
+    "search_rewrite",
+    "session_store",
+    "tts_api_key",
+    "tts_enabled",
+    "tts_max_len",
+    "tts_model",
+    "tts_provider",
+    "tts_speed",
+    "tts_url",
+    "tts_voice"
+  ],
+  "relations": [
+    {
+      "code": "related",
+      "desc": "一般关联（默认）",
+      "label": "相关",
+      "sym": true
+    },
+    {
+      "code": "isa",
+      "desc": "A 属于 / 是 B 的一种",
+      "label": "上下位",
+      "sym": false
+    },
+    {
+      "code": "partof",
+      "desc": "A 是 B 的组成部分",
+      "label": "组成",
+      "sym": false
+    },
+    {
+      "code": "attribute",
+      "desc": "B 是 A 的特征 / 属性",
+      "label": "属性",
+      "sym": false
+    },
+    {
+      "code": "same",
+      "desc": "A 与 B 等价 / 同指",
+      "label": "同义",
+      "sym": true
+    },
+    {
+      "code": "opposite",
+      "desc": "A 与 B 相反 / 互斥",
+      "label": "对立",
+      "sym": true
+    },
+    {
+      "code": "instance",
+      "desc": "B 是 A 的实例 / 例子",
+      "label": "例证",
+      "sym": false
+    },
+    {
+      "code": "cause",
+      "desc": "A 导致 / 引起 B",
+      "label": "因果",
+      "sym": false
+    },
+    {
+      "code": "condition",
+      "desc": "A 是 B 的前提条件",
+      "label": "条件",
+      "sym": false
+    },
+    {
+      "code": "means",
+      "desc": "通过 A 达成 B",
+      "label": "手段",
+      "sym": false
+    },
+    {
+      "code": "purpose",
+      "desc": "A 是为了 B",
+      "label": "目的",
+      "sym": false
+    }
+  ],
+  "search_providers": {
+    "auto": {
+      "hint": "Firecrawl → Keenable → You.com 依次尝试，都不需要注册或密钥，失败自动换下一个；额度耗尽的引擎会冷却一段时间。可在下方填各自的 Key 换用个人额度，或取消勾选把某个引擎移出链。",
+      "name": "自动（免注册引擎链）",
+      "url": ""
+    },
+    "bocha": {
+      "hint": "申请地址：open.bochaai.com（国内直连，中文结果较好）",
+      "name": "博查 Bocha",
+      "url": "https://api.bocha.cn/v1/web-search"
+    },
+    "deepseek": {
+      "hint": "与聊天 API 同一个 Key，按次计费（5 元 / 1000 次成功请求）；默认在聊天模型支持时自动启用",
+      "name": "DeepSeek 搜索（复用聊天密钥）",
+      "url": "https://api.deepseek.com/v1/tools/search"
+    },
+    "tavily": {
+      "hint": "申请地址：app.tavily.com（面向 AI，每月 1000 次免费额度）",
+      "name": "Tavily",
+      "url": "https://api.tavily.com/search"
+    },
+    "volc": {
+      "hint": "申请地址：console.volcengine.com/search-infinity（0.02元/次，每月免费 500 次）",
+      "name": "豆包搜索（火山）",
+      "url": "https://open.feedcoopapi.com/search_api/web_search"
+    }
+  },
+  "settings": {
+    "history_limit": 50,
+    "levels": [
+      "basic",
+      "advanced",
+      "expert"
+    ],
+    "rules": {
+      "agent_auto_continue": {
+        "max": 10,
+        "min": -1,
+        "type": "int"
+      },
+      "chat_context_limit": {
+        "min": 0,
+        "type": "int"
+      },
+      "chat_max_tokens": {
+        "min": 0,
+        "type": "int"
+      },
+      "chat_retry_max_minutes": {
+        "min": 0,
+        "type": "num"
+      },
+      "chat_round_retries": {
+        "max": 20,
+        "min": 0,
+        "type": "int"
+      },
+      "chat_upload_retries": {
+        "max": 20,
+        "min": 0,
+        "type": "int"
+      },
+      "eye_care": {
+        "choices": [
+          "off",
+          "soft",
+          "strong"
+        ],
+        "type": "choice"
+      },
+      "hybrid_keep_ratio": {
+        "max": 1,
+        "min": 0,
+        "type": "num"
+      },
+      "hybrid_quality_gate": {
+        "max": 1,
+        "min": 0,
+        "type": "num"
+      },
+      "local_keep_ratio": {
+        "max": 1,
+        "min": 0,
+        "type": "num"
+      },
+      "settings_level": {
+        "choices": [
+          "basic",
+          "advanced",
+          "expert"
+        ],
+        "type": "choice"
+      },
+      "theme": {
+        "choices": [
+          "light",
+          "dark",
+          "auto"
+        ],
+        "type": "choice"
+      },
+      "ui_contrast": {
+        "choices": [
+          "normal",
+          "high"
+        ],
+        "type": "choice"
+      },
+      "ui_density": {
+        "choices": [
+          "comfortable",
+          "compact"
+        ],
+        "type": "choice"
+      },
+      "ui_font_scale": {
+        "max": 1.3,
+        "min": 0.9,
+        "type": "num"
+      },
+      "ui_line_scale": {
+        "max": 1.2,
+        "min": 0.9,
+        "type": "num"
+      },
+      "usage_daily_tokens": {
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "version": 2
+  }
+}

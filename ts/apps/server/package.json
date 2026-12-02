@@ -1,0 +1,8 @@
+{
+  "name": "@gm/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@gm/shared": "workspace:*"
+  }
+}
