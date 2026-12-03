@@ -59,12 +59,13 @@ import {
 import type { SeenMap } from "../domain/agent/toolResults.ts";
 import { keyLines, load as spillLoad, meta as spillMeta, save as spillSave } from "../domain/agent/spill.ts";
 import { registerUndo, turnBegin } from "../domain/agent/undoStore.ts";
-import { addTask, parseAt, removeTask } from "../domain/scheduler.ts";
-import { createEvent } from "../domain/calendar.ts";
+import { addLegacyReminder, parseAt } from "../domain/scheduler.ts";
 import {
   acceptanceCriteria, acceptanceHandle, acceptanceNudgeMsg, acceptanceScope,
-  acceptanceSuggestMsg,
+  acceptanceSuggestMsg, latestPlan, planAcceptGaps, planAcceptHint,
+  planDoneMilestones, planFingerprint,
 } from "../domain/agent/acceptance.ts";
+import * as expression from "../domain/expression.ts";
 import type { UndoOp } from "../domain/agent/undoStore.ts";
 import { runWriteTool, snap } from "../domain/agent/writeTools.ts";
 import * as worktree from "../domain/agent/worktree.ts";
@@ -100,9 +101,13 @@ import { buildVisionContent, recognizeWith } from "../domain/vision.ts";
 import { visionAttachments } from "../domain/agent/toolsMedia.ts";
 import { imageAttachment } from "../domain/agent/attachmentRead.ts";
 import { cleanAssistantText, AUTHORIZE_RE, looksLikeQuestion, MSG_PSEUDO_CALL, stripFinalBareCalls } from "../domain/chat/nudge.ts";
-import { autoContinueReason, memoryOrganizeHint } from "../domain/chat/stepctx.ts";
+import {
+  autoContinueReason, budgetHint, failDiagnose, memoryOrganizeHint, planCanInherit,
+  planHealthHint, planPendingLine, planReadyHint,
+  planReplanHint, planRetroHint, planSyncHint, progressHint, summarizeReasoning,
+} from "../domain/chat/stepctx.ts";
 import { maybeUpdateSessionMemory } from "../domain/sessionMemory.ts";
-import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText } from "../domain/chat/assembly.ts";
+import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText, uiContextLine } from "../domain/chat/assembly.ts";
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
@@ -127,8 +132,8 @@ import {
 } from "../domain/context.ts";
 import { estimateTokens } from "../domain/tokens.ts";
 import {
-  beginCompress, compressHistory, endCompress, flushSummaryMemory, maybeCompactWorkingSet,
-  maybePrecompress, saveSummary,
+  beginCompress, cancelCompress, compressHistory, endCompress, flushSummaryMemory,
+  maybeCompactWorkingSet, maybePrecompress, saveSummary,
 } from "../domain/compress.ts";
 import { streamChat } from "../domain/llm/stream.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
@@ -477,8 +482,8 @@ function fmtLocal(sec: number): string {
 /**
  * set_reminder：登记系统提醒，并立刻并入工作台「日程」（对齐 Python chat.py 的分支）。
  *
- * 先 addTask 注册 Windows 计划任务（程序关着也能弹），再建一条 legacy_reminder 事件
- * 供工作台展示 / 到点轮询；建完从 tasks.json 移除但 unregister=false，避免同一提醒响两次。
+ * 复用 addLegacyReminder：注册 Windows 计划任务（程序关着也能弹）后建一条
+ * legacy_reminder 事件供工作台展示 / 到点轮询，避免同一提醒响两次。
  */
 function setReminderTool(sid: string, args: Dict): string {
   const at = parseAt(args["at"]);
@@ -491,34 +496,16 @@ function setReminderTool(sid: string, args: Dict): string {
       + "`YYYY-MM-DD HH:MM` 形式的**绝对**本地时间，不要使用历史消息里的旧日期。";
   }
   if (!text) return "❌ set_reminder 缺少 text（一句话提醒内容）";
-  let task: Dict;
+  let result: { task: Dict; event: Dict | null };
   try {
-    task = addTask(sid, at, text, "reminder", repeat);
+    result = addLegacyReminder(sid, at, text, repeat);
   } catch (e) {
     return "❌ 登记提醒失败：" + ((e as Error).message ?? e);
-  }
-  let merged = false;
-  try {
-    createEvent({
-      title: String(task["title"] ?? "提醒"),
-      start_at: at,
-      end_at: at + 60,
-      notes: text,
-      rrule: repeat === "daily" ? "FREQ=DAILY" : repeat === "weekly" ? "FREQ=WEEKLY" : "",
-      remind_before: 0,
-      check_conflict: false,
-      source: "legacy_reminder",
-      source_id: task["id"],
-      session_id: sid,
-    });
-    merged = removeTask(task["id"], false);
-  } catch {
-    /* 工作台同步失败不影响提醒本身 */
   }
   const when = fmtLocal(at);
   return `✅ 已登记提醒：${when} → ${text}`
     + (repeat ? `（${repeat}）` : "")
-    + (merged ? "（已加入工作台）" : "（已登记；工作台同步失败）");
+    + (result.event ? "（已加入工作台）" : "（已登记；工作台同步失败）");
 }
 
 /** 「继续输出」：起点必须是最后一条 assistant 消息。 */
@@ -914,6 +901,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
 
   const s = loadSession(sid, false) ?? args.s;
   const row = s as Dict;
+  const trajSummaryBefore = strOf(row["summary"]).length;
+  // 输入预检：这次像在纠正上一轮 → 记一条（只读旁路，失败不影响本轮）
+  if (content && !cont) {
+    try {
+      expression.noteCorrection(content, row);
+    } catch {
+      /* 记录失败不影响对话 */
+    }
+  }
   ctxCut = Number.parseInt(strOf(row["summary_upto"]), 10) || 0;
   const cfg = loadConfig();
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
@@ -1087,7 +1083,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
   } catch {
     routeHintText = "";
   }
-  const dynTail = [sysDyn, skillHint, capHint(content, cfg), routeHintText]
+  // 前端上报的当前界面（功能大厅 → 模拟股市）：白名单字段压成一行贴在本轮末尾。
+  const uiLine = uiContextLine(
+    body["ui_context"], cfg["agent_hall_prompt"] !== false,
+  );
+  const dynTail = [sysDyn, skillHint, capHint(content, cfg), routeHintText, uiLine]
     .filter(Boolean).join("\n\n");
   const sysEst = sysFull;
   let ctx = sessionContext(row, sysEst);
@@ -1796,6 +1796,20 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let finishDetails = "";
   let finishLeft: string[] = [];
   let planState: Dict | null = null;
+  // 计划软提示状态（对齐 3.5.2 的 plan_stale / plan_updated_round 等）
+  let planUpdatedRound = 0;
+  let planStale = 0;
+  let planSigSeen: unknown = null;
+  let planDoneSeen = new Set<string>();
+  let planHintAt = -99;
+  let retroHintAt = -99;
+  let syncHintSeen = "";
+  let roundFailures = 0;
+  let lastReasoningMemo = "";
+  let lastVisible = "";
+  let inheritedPlanText = "";
+  let acceptHintSeen = "";
+  let stopHookBlocks = 0;
   let nudgedPlanGate = false;
   let nudgedAcceptance = false;
   // 用户上一轮用反问代替了回答：在重新 ask_user 确认前，写 / 命令 / Git 一律硬拦（对齐 3.5.2）
@@ -1806,7 +1820,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let nudgedCite = false;        // 引用编号 / 数字对不上原文：已纠正过一次
   let turnWrites = 0;
   let autoContinues = 0;         // 自动续跑次数（0 = 关闭，-1 = 无上限）
-  const autoContinueLimit = intOf(cfg["agent_auto_continue"], -1) === 0 ? 0 : -1;
+  // 自动续跑是全局对话开关，不依赖 Agent：非 Agent 模式只在「结尾征询继续」时接管，
+  // 且最多 2 次，避免模型反复追问造成死循环。
+  const autoContinueCfg = intOf(cfg["agent_auto_continue"], -1) === 0 ? 0 : -1;
+  const autoContinueLimit = autoContinueCfg === 0 ? 0 : (agentOn ? -1 : 2);
   const autoReviewOn = cfg["agent_auto_review"] === true
     && cfg["agent_explore_enabled"] !== false;
   let autoReviewed = false;
@@ -1821,6 +1838,32 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // ---- 计划审批：第一份计划出现后先暂停，等用户批准 / 提意见 / 改步骤 ----
   let planApproved = !agentOn;
   let apprReviewSeen: unknown = null;
+
+  // 跨轮继承：用户说「继续 / 接着 / 下一步」时，把上一版计划装回来，
+  // 这样 plan_patch 才能继续改同一份计划（否则每轮都从零重发整份）。
+  if (agentOn) {
+    const prev = latestPlan(row);
+    if (prev && planPendingLine(prev) && planCanInherit(content, cont)) {
+      planState = prev;
+      planApproved = true; // 「继续」等于认可上一版计划，不再重复弹审批
+      planDoneSeen = new Set(Object.keys(planDoneMilestones(prev)));
+      const ready = planReadyHint(prev, 3);
+      inheritedPlanText = [
+        "【已有计划（从上一轮继承）】",
+        planBrief(prev),
+        ready,
+        "本轮继续按这份计划做；要调整就用 plan_patch，不要重发整份。",
+      ].filter(Boolean).join("\n");
+      if (inheritedPlanText) {
+        if (messages[0] && messages[0]["role"] === "system") {
+          messages[0]["content"] = String(messages[0]["content"] ?? "")
+            + "\n\n" + inheritedPlanText;
+        } else {
+          messages.unshift({ role: "system", content: inheritedPlanText });
+        }
+      }
+    }
+  }
 
   /** 用户逐条编辑后的步骤 → 新计划（保留未编辑部分的依赖 / 验收项）。 */
   const applyPlanEdits = (plan: Dict | null, edits: unknown[]): [Dict | null, string] => {
@@ -2087,8 +2130,17 @@ async function runTurn(args: TurnArgs): Promise<void> {
         /* 文件监控失败不阻断 */
       }
     }
-    // 每 N 轮提醒整理一次本会话记忆（条目超软上限或长期 0 关系时）。
+    // 每轮过程纠偏提示：上一步推理摘要 + 预算 / 进度 + 记忆整理 + 计划体检 / 回标 / 复盘。
     {
+      const hints: string[] = [];
+      if (lastReasoningMemo) {
+        hints.push("【你上一步的判断（延续用，不必复述）】\n" + lastReasoningMemo);
+      }
+      const bh = budgetHint(rounds + 1, maxRounds);
+      if (bh) hints.push(bh);
+      const prh = progressHint(rounds + 1);
+      if (prh) hints.push(prh);
+
       const everyRaw = cfg["memory_organize_every"];
       const memEvery = everyRaw === undefined || everyRaw === null || everyRaw === ""
         ? 20 : intOf(everyRaw, 20);
@@ -2099,7 +2151,53 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const nodes = Array.isArray(mem["nodes"]) ? (mem["nodes"] as unknown[]).length : 0;
       const edges = Array.isArray(mem["edges"]) ? (mem["edges"] as unknown[]).length : 0;
       const memHint = memoryOrganizeHint(rounds + 1, nodes, edges, memSoft, memEvery);
-      if (memHint) messages.push({ role: "user", content: memHint });
+      if (memHint) hints.push(memHint);
+
+      if (agentOn && planState) {
+        // 新完成的里程碑只提示一次
+        const doneNow = planDoneMilestones(planState);
+        let milestoneDone = "";
+        const newDone = Object.keys(doneNow).filter((mid) => !planDoneSeen.has(mid));
+        if (newDone.length) {
+          for (const mid of newDone) planDoneSeen.add(mid);
+          milestoneDone = doneNow[newDone[0]] ?? "";
+        }
+        // 计划 ↔ 验收联动：步骤标了 done、但挂的验收项还没通过 → 立刻摆出差距
+        const crit = acceptanceCriteria(row, acceptanceScope(planState));
+        const accHint = planAcceptHint(planAcceptGaps(planState, crit));
+        if (accHint && accHint !== acceptHintSeen) {
+          acceptHintSeen = accHint;
+          hints.push(accHint);
+        }
+        const sync = planSyncHint(planState, lastVisible);
+        if (sync && sync !== syncHintSeen) {
+          syncHintSeen = sync;
+          hints.push(sync);
+        }
+        const roundNo = rounds + 1;
+        let planHint = "";
+        if (planStale >= 2 && roundNo - planHintAt >= 2) {
+          planHint = planReplanHint(planStale);
+        } else if (roundNo - planHintAt >= 3) {
+          planHint = planHealthHint(
+            planState,
+            planUpdatedRound ? roundNo - planUpdatedRound : 0,
+            roundFailures,
+            milestoneDone,
+            planStale,
+          );
+        }
+        if (planHint) {
+          hints.push(planHint);
+          planHintAt = roundNo;
+        }
+        const retro = planRetroHint(planState);
+        if (retro && roundNo - retroHintAt >= 3) {
+          hints.push(retro);
+          retroHintAt = roundNo;
+        }
+      }
+      if (hints.length) messages.push({ role: "user", content: hints.join("\n\n") });
     }
     // tool_search 解锁了新工具组：本轮后续请求重建 schema（下一轮生效，对齐 Python）
     const nowSig = [...toolUnlock].sort().join("|");
@@ -2127,7 +2225,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
       routeTxt = routeHint(toolLog);
       if (routeTxt) routedNudged = true;
     }
-    const roundNote = [ledgerBlock, gapHint, routeTxt].filter(Boolean).join("\n\n");
+    const roundNote = [ledgerBlock, gapHint, routeTxt, explore.formatJobs()]
+      .filter(Boolean).join("\n\n");
     if (roundNote) attachDynTail(messages, roundNote, "");
     const roundNo = rounds + 1;
     emit({ type: "step", n: roundNo });
@@ -2170,6 +2269,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const p = chain[i];
       const errs: Dict[] = [];
       let res: Dict | null = null;
+      let lastAttemptVisible = 0;
       for (;;) {
         let attemptVisible = 0;
         res = await streamChat(p.key, p.url, p.model, messages, {
@@ -2190,10 +2290,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
           maxTokens: maxOut || null,
           kind: p.kind,
         }) as unknown as Dict;
+        lastAttemptVisible = attemptVisible;
         const st = strOf(res["stream_state"]);
-        const bad = (_FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
-          || st === "eof" || st === "upload" || st === "empty")
-          && !strOf(res["visible"]).trim();
+        // 失败尝试的分片不进入历史：即使已经流出了半截正文，也可以整步重试，
+        // 上层会先发 rewind 回滚前端（对齐 3.5.2 的 _retryable_failure）。
+        const bad = _FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
+          || st === "eof" || st === "upload" || st === "empty";
         if (!bad || stop.isSet()) break;
         const capRetries = st === "upload" ? Math.max(roundRetries, uploadRetries) : roundRetries;
         let canRetry = _RETRYABLE_STATES.has(st) && capRetries > 0
@@ -2224,11 +2326,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
       }
       const st = strOf(res?.["stream_state"] ?? "");
-      const bad = (_FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
-        || st === "eof" || st === "upload" || st === "empty")
-        && !strOf(res?.["visible"]).trim();
+      const bad = _FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
+        || st === "eof" || st === "upload" || st === "empty";
       if (bad && i < chain.length - 1 && !stop.isSet()) {
         const why = strOf(_STREAM_FAIL_TEXT[st] || "当前服务商不可用");
+        // 最后一次尝试如果已经吐出正文，切备用前必须先回滚，否则两段正文会拼在一起。
+        if (lastAttemptVisible > 0) {
+          emit({ type: "rewind", chars: lastAttemptVisible, why });
+        }
         emit({ type: "warn", message: `当前服务商失败（${why}），已切换到备用：${chain[i + 1].name}` });
         continue;
       }
@@ -2333,6 +2438,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
 
     const reverse = strOf(rr["reasoning"]);
     const rawVisible = strOf(rr["visible"]);
+    // 过程纠偏：下一轮带上「上一步判断」的摘要与正文（用于计划回标检查）
+    lastVisible = rawVisible;
+    lastReasoningMemo = summarizeReasoning(reverse);
     if (reverse) thinkParts.push(reverse);
     if (reverse.trim()) blocks.push({ kind: "reasoning", text: reverse });
     if (rawVisible.trim()) blocks.push({ kind: "text", text: rawVisible });
@@ -2409,7 +2517,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
       }
       // 自动续跑：模型想收尾但计划没做完 / 结尾在问「要不要」→ 自己推它一把。
-      if (agentOn && !turnFinished && !stop.isSet() && autoContinueLimit !== 0
+      // 不再要求 Agent 开启；非 Agent 模式由 autoContinueReason 只命中「征询继续」分支。
+      if (!turnFinished && !stop.isSet() && autoContinueLimit !== 0
           && (autoContinueLimit < 0 || autoContinues < autoContinueLimit)) {
         const ac = autoContinueReason(
           planState, rawVisible, toolLog.length, turnWrites > 0, content,
@@ -2466,6 +2575,22 @@ async function runTurn(args: TurnArgs): Promise<void> {
           message: "⚠️ 这个工具调用格式始终无法识别，本轮没有执行任何工具。"
             + "可以让我重试，或把任务拆小一点（例如一次只读一个文件）。",
         });
+      }
+      // Stop hook 收尾闸门：hook 认为没做完就再给一轮；每回合最多拦 1 次，避免死循环
+      if (!stop.isSet() && stopHookBlocks < 1) {
+        const sh = hooks.stopHook(sid, sandbox ?? "");
+        if (String(sh.decision ?? "") === "block") {
+          stopHookBlocks += 1;
+          const stxt = [String(sh.reason ?? "").trim(), ...sh.contexts]
+            .filter(Boolean).join("\n") || "hook 认为还有未完成项";
+          emit({ type: "warn", message: "⛔ Stop hook 拦住了收尾：" + stxt.slice(0, 200) });
+          if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
+          messages.push({
+            role: "user",
+            content: "【Stop hook】" + stxt + "\n请先处理这些问题，再收尾。",
+          });
+          continue;
+        }
       }
       break;
     }
@@ -2792,6 +2917,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
             + "不要重发整份。\n" + planResultText(plan);
         }
         taskState.setPlan(row, planState);
+        planUpdatedRound = rounds + 1;
+        planStale = 0;
+        planSigSeen = planFingerprint(planState);
+        const readyTxt = planReadyHint(planState, 3);
+        if (readyTxt) okText += "\n" + readyTxt;
         emit(planSse(planState));
         try {
           trajectory.todo(sid, trajTurn, planState);
@@ -2822,9 +2952,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
       // 验收契约：定义 / 执行 / 记录 / 查看（不进普通工具时间线之外的处理）
       if (name === "acceptance") {
         emit({ type: "tool", name, args: cargs });
-        const [atext, achanged] = acceptanceHandle(row, cargs, {
+        const [atext, achanged] = await acceptanceHandle(row, cargs, {
           sandbox, agentOn, scope: acceptanceScope(planState),
-          runTool: (tool, a) => {
+          runTool: async (tool, a) => {
+            // 扩展工具（check_code / git_diff / visual_check 等）是异步的；
+            // 先走 runExtraTool，未命中再回退到同步只读工具。
+            const extra = await runExtraTool(sandbox, tool, a, extraCtx);
+            if (extra) return extra.text;
             try {
               return runReadTool(sandbox, tool, a);
             } catch {
@@ -2942,15 +3076,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
         finishSummary = fsum;
         finishDetails = fdet;
         finishLeft = fleft;
+        // 收尾点名计划里还没做完的步骤
+        const pendingLine = planPendingLine(planState);
+        if (pendingLine) finishLeft = [...finishLeft, pendingLine];
         if (!rawVisible.trim()) {
-          const closing = finishClosingText(fsum, fleft);
+          const closing = finishClosingText(fsum, finishLeft);
           if (closing) {
             roundVisibles.push(closing);
             blocks.push({ kind: "text", text: closing });
           }
         }
         let note = "【finish】已记录本轮完成" + (fsum ? "：" + fsum.slice(0, 200) : "");
-        if (fleft.length) note += "\n留给用户的后续：\n- " + fleft.slice(0, 8).join("\n- ");
+        if (finishLeft.length) note += "\n留给用户的后续：\n- " + finishLeft.slice(0, 8).join("\n- ");
         toolLog.push({
           tool: "finish", args: { summary: fsum, details: fdet.slice(0, 500) },
           result: note, ok: true, ms: 0, lines: 1, result_chars: note.length,
@@ -3390,7 +3527,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
           taskState.noteWrite(row, strOf(rel));
         }
       }
-      if (!ok) taskState.noteError(row, `${name}: ${tText.slice(0, 200)}`);
+      if (!ok) {
+        taskState.noteError(row, `${name}: ${tText.slice(0, 200)}`);
+        const diag = failDiagnose(name, tText);
+        if (diag) tText += "\n\n" + diag;
+      }
       if (!ok && failLimit > 0) {
         const streak = failureStreak(
           failState, failureSignature(name, cargs, tText), failLimit,
@@ -3507,6 +3648,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         });
       }
     }
+    // 本轮计划推进 / 失败统计（下一轮的计划体检用）：计划变了或执行过工具都算推进
+    const roundTools = toolLog.slice(tlBefore);
+    roundFailures = roundTools.filter((e) => !e["ok"]).length;
+    const planSig = planFingerprint(planState);
+    const sigText = JSON.stringify(planSig);
+    planStale = (roundTools.length > 0 || sigText !== JSON.stringify(planSigSeen))
+      ? 0 : planStale + 1;
+    planSigSeen = planSig;
     rounds += 1;
     if (maxRounds > 0 && rounds >= maxRounds) {
       emit({
@@ -3601,6 +3750,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
       : (hadError || state === "billing" ? "error"
         : (maxRounds > 0 && rounds >= maxRounds ? "max-rounds" : "completed"));
     trajectory.turnEnd(sid, trajTurn, trajReason);
+    // 本轮发生过压缩（自动 / 手动 / 后台工作集）时补一条压缩记录：
+    // 查看端已经能渲染 compact 事件，缺的是写入。
+    const trajSummaryAfter = strOf(row["summary"]).length;
+    if (trajSummaryAfter !== trajSummaryBefore) {
+      trajectory.compact(sid, trajTurn, trajSummaryBefore, trajSummaryAfter, trajSummaryAfter);
+    }
   } catch {
     /* 轨迹旁路 */
   }
@@ -4093,12 +4248,17 @@ route("/api/chat/attach")(async (h) => {
   });
 });
 
-/** 停止本轮生成：对齐 app/api/misc.py 的 _api_stop（压缩取消尚未移植）。 */
+/** 停止本轮生成：对齐 app/api/misc.py 的 _api_stop，并取消正在进行的压缩。 */
 route("/api/stop")(async (h) => {
   const body = await h.body();
   const sid = strOf(body["session_id"]).trim();
   if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
   const info = requestStop(sid);
-  console.log(`[停止] sid=${sid} found=${info.found} pending=${info.pending}`);
-  return jsonResponse({ ok: true, ...info, session_id: sid }, 200, h.req);
+  const cancelled = cancelCompress(sid);
+  console.log(`[停止] sid=${sid} found=${info.found} pending=${info.pending}`
+    + ` compress_cancelled=${cancelled}`);
+  return jsonResponse(
+    { ok: true, ...info, compress_cancelled: cancelled, session_id: sid },
+    200, h.req,
+  );
 });

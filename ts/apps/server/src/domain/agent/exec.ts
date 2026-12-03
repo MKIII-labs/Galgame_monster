@@ -3,7 +3,7 @@
  * 超时 / 输出清洗 / 风险分级 / 执行结果文本。
  *
  * 只覆盖 run_command（前台一次性命令）；持久 shell 在 shell.ts、
- * OS 沙箱在 sandboxWin.ts；命令外联审计（app/netwatch.py）尚未迁移。
+ * OS 沙箱在 sandboxWin.ts；命令外联审计在 netwatch.ts（Windows ETW）。
  */
 import { spawn as cpSpawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";

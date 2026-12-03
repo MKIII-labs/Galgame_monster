@@ -52,8 +52,16 @@ function syncSearchPill() {
   const pill = $('#btn-search');
   if (!pill) return;
   const ok = hasSearchKey();
-  pill.classList.toggle('active', !!state.searchEnabled && ok);
+  const active = !!state.searchEnabled && ok;
+  pill.classList.toggle('active', active);
   pill.classList.toggle('disabled', !ok);
+  const card = pill.closest('.cap-card');
+  if (card) {
+    card.classList.toggle('on', active);
+    card.classList.toggle('disabled', !ok);
+  }
+  const sub = $('#cap-search-sub');
+  if (sub) sub.textContent = !ok ? '未配置密钥' : (active ? '已开启' : '未开启');
 }
 
 // 发送受理反馈：点下发送 → 按钮进入转圈态，后端接收请求（拿到响应头）后复原。

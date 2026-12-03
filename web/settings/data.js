@@ -209,7 +209,11 @@ async function saveModal() {
     state.searchEnabled = false;
     api('/api/config', { search_enabled: false }).then(() => { state.config.search_enabled = false; });
   }
+  // 设置页改的是同一份全局配置：保存后让工具条 / 能力浮层立即跟上
+  state.searchEnabled = !!cfg.search_enabled && hasSearchKey();
   syncSearchPill();
+  if (typeof syncAgentUI === 'function') syncAgentUI();
+  if (typeof window.syncThinkFromConfig === 'function') window.syncThinkFromConfig();
   applyTheme(cfg.theme);
   applyVisualPrefs(cfg);
   if (typeof avaMotionSync === 'function') avaMotionSync();

@@ -605,6 +605,13 @@ async function init() {
 
   function syncThinkUI() {
     thinkPill.classList.toggle('active', !!state.thinkEnabled);
+    const card = thinkPill.closest('.cap-card');
+    if (card) card.classList.toggle('on', !!state.thinkEnabled);
+    const sub = $('#cap-think-sub');
+    if (sub) {
+      const label = { low: '低', medium: '中', high: '高', max: '最高' }[state.thinkLevel] || '高';
+      sub.textContent = state.thinkEnabled ? ('档位 · ' + label) : '未开启';
+    }
     thinkMore.classList.toggle('hidden', !state.thinkEnabled);
     if (!state.thinkEnabled) closeThinkMenu();      // 关掉思考时不留一个悬空浮层
     $$('#think-menu .think-opt').forEach((b) => {
@@ -612,6 +619,12 @@ async function init() {
     });
   }
   syncThinkUI();
+  // 设置保存 / 历史回滚后，用磁盘配置刷新工具条开关
+  window.syncThinkFromConfig = () => {
+    state.thinkEnabled = !!state.config.chat_think_enabled;
+    state.thinkLevel = state.config.chat_think_level || 'high';
+    syncThinkUI();
+  };
 
   thinkPill.onclick = () => {
     state.thinkEnabled = !state.thinkEnabled;

@@ -407,6 +407,8 @@ function syncAgentUI() {
   const on = s ? !!s.agent_enabled : !!draftAgent().enabled;
   const btn = $('#btn-agent');
   if (btn) btn.classList.toggle('active', on);
+  const agentCard = btn && btn.closest ? btn.closest('.cap-card') : null;
+  if (agentCard) agentCard.classList.toggle('on', on);
   // 设置入口只在 Agent 开启时出现；关掉 Agent 时顺手收起浮层
   const more = $('#btn-agent-more');
   if (more) more.classList.toggle('hidden', !on);
@@ -433,6 +435,11 @@ function syncAgentUI() {
   }
   const pathBtn = $('#btn-sandbox-path');
   if (pathBtn) pathBtn.classList.toggle('hidden', !on);
+  const agentSub = $('#cap-agent-sub');
+  if (agentSub) {
+    const name = sandboxPath.split(/[\\/]/).filter(Boolean).pop() || '';
+    agentSub.textContent = !on ? '未开启' : (name ? ('沙箱 · ' + name) : '已开启 · 未选目录');
+  }
   // 写入审批档位：勾选当前生效的那一项
   const ap = normApproval(s && s.approval_mode);
   document.querySelectorAll('#agent-menu .approve-opt').forEach((b) => {
@@ -441,10 +448,12 @@ function syncAgentUI() {
   // 自动续跑：全局配置（不属于会话），只保留「关闭 / 无上限」两档
   const acRaw = parseInt((state.config || {}).agent_auto_continue, 10);
   const acv = (Number.isFinite(acRaw) && acRaw === 0) ? 0 : -1;
-  document.querySelectorAll('#agent-menu .continue-opt').forEach((b) => {
+  document.querySelectorAll('#cap-tray .continue-opt').forEach((b) => {
     b.classList.toggle('active', parseInt(b.dataset.continue, 10) === acv);
     b.onclick = () => setAutoContinue(parseInt(b.dataset.continue, 10) || 0);
   });
+  const contSub = $('#cap-continue-sub');
+  if (contSub) contSub.textContent = acv === 0 ? '关闭' : '无上限';
 }
 
 /* 自动续跑：模型想收尾但任务没做完时，由后端自动推它继续。
@@ -458,7 +467,16 @@ async function setAutoContinue(n) {
   } catch (e) { toast('设置失败：' + e); return; }
   state.config = cfg;
   syncAgentUI();
-  toast(v === 0 ? '已关闭自动续跑' : '自动续跑：无上限');
+  capFlash(v === 0 ? '已关闭自动续跑' : '自动续跑：无上限');
+}
+
+/* 能力开关的结果显示在「能力」浮层标题右侧，不再弹底部黑色 toast。 */
+function capFlash(msg, kind) {
+  if (window.uiCap && typeof window.uiCap.flash === 'function') {
+    window.uiCap.flash(msg, kind || 'ok');
+    return;
+  }
+  toast(msg, kind === 'error' ? 'error' : 'ok');
 }
 
 /* 写入审批档位：ask 手动 / ai 自动 / full 完全访问 / custom 自定义。
@@ -503,10 +521,10 @@ async function toggleAgent() {
     d.enabled = !d.enabled;
     syncAgentUI();
     if (d.enabled) {
-      toast('已开启 Agent' + (d.sandbox ? '（新会话生效）'
+      capFlash('已开启 Agent' + (d.sandbox ? '（新会话生效）'
         : '：未选目录时只能用绝对路径读取文件；写文件 / 执行命令请先选目录'));
     } else {
-      toast('已关闭 Agent');
+      capFlash('已关闭 Agent');
     }
     return;
   }
@@ -518,11 +536,11 @@ async function toggleAgent() {
   if (on) {
     // 不在这里自动弹目录选择框：那会与用户手动点 📁 叠加成两个窗口，也会让原本
     // 只想"先开着、稍后再选目录"的用户被强行弹窗打断。改成一句话指路。
-    toast(!(s.sandbox || '')
+    capFlash(!(s.sandbox || '')
       ? '已开启 Agent：未选目录时只能用绝对路径读取文件；写文件 / 执行命令请先选目录'
       : '已开启 Agent');
   } else {
-    toast('已关闭 Agent');
+    capFlash('已关闭 Agent');
   }
   syncAgentUI();
 }

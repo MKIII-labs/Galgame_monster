@@ -5,7 +5,7 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import * as notify from "../domain/notify.ts";
 import {
-  addTask, listTasks, parseAt, removeTask, setEnabled,
+  addLegacyReminder, addTask, listTasks, parseAt, removeTask, setEnabled,
 } from "../domain/scheduler.ts";
 
 route("/api/tasks")(async (h) => {
@@ -29,7 +29,7 @@ route("/api/tasks")(async (h) => {
     if (at === null) {
       return jsonResponse({ ok: false, error: "时间格式无法识别" }, 400, h.req);
     }
-    if (at <= 0) {
+    if (at <= Date.now() / 1000) {
       return jsonResponse({ ok: false, error: "时间已过去" }, 400, h.req);
     }
     const task = addTask(
@@ -37,6 +37,27 @@ route("/api/tasks")(async (h) => {
       String(body["repeat"] ?? ""), String(body["title"] ?? ""),
     );
     return jsonResponse({ ok: true, task }, 200, h.req);
+  }
+
+  // 设置页「添加提醒」：注册 Windows 计划任务，同时并入工作台日程。
+  if (op === "add_reminder") {
+    const sid = String(body["session_id"] ?? "").trim();
+    if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
+    const at = parseAt(body["at"]);
+    if (at === null) {
+      return jsonResponse({ ok: false, error: "时间格式无法识别" }, 400, h.req);
+    }
+    if (at <= Date.now() / 1000) {
+      return jsonResponse({ ok: false, error: "时间已过去" }, 400, h.req);
+    }
+    const text = String(body["text"] ?? "").trim();
+    if (!text) return jsonResponse({ ok: false, error: "缺少提醒内容" }, 400, h.req);
+    let repeat = String(body["repeat"] ?? "").trim();
+    if (!["", "daily", "weekly"].includes(repeat)) repeat = "";
+    const { task, event } = addLegacyReminder(
+      sid, at, text, repeat, String(body["title"] ?? ""),
+    );
+    return jsonResponse({ ok: true, task_id: task["id"], event }, 200, h.req);
   }
 
   if (op === "delete") {

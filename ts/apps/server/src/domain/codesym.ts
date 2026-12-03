@@ -3,16 +3,20 @@
  *
  * JS / TS 用 TypeScript Compiler API 解析 AST（jsast.ts），多行签名、装饰器、
  * 嵌套作用域、import 都能拿到准确行号；依赖缺失时退回「正则 + 缩进」近似。
- * Python 没有 ast 可用，仍用正则近似并标注 confidence: "low"。
+ * Python 优先用本机 Python 的 ast 批量解析（confidence: "high"），
+ * 没有可用解释器时退回正则近似（confidence: "low"）。
  *
  * 设计取舍（与原实现一致）：
- * - 不引入 tree-sitter：零依赖优先，误差用低置信度标注，不假装精确；
+ * - 不引入 tree-sitter：零依赖优先，误差用置信度标注，不假装精确；
  * - 按文件增量：磁盘缓存每个文件的解析结果，签名（大小 + mtime）没变就复用；
  * - 失败隔离：解析失败（语法错误 / 编码问题）只跳过该文件，绝不抛错；
  * - 只读：不写源码目录，缓存落在 data/codeindex/。
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { parseJsAst } from "./jsast.ts";
@@ -20,7 +24,7 @@ import { parseJsAst } from "./jsast.ts";
 type Dict = Record<string, unknown>;
 
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
-export const INDEX_VERSION = 4;
+export const INDEX_VERSION = 5;
 export const MAX_FILES = 1500;
 export const MAX_FILE_BYTES = 512 * 1024;
 export const MAX_REFS_PER_FILE = 600;
@@ -32,6 +36,9 @@ const JS_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
 const BLOCKED_SEGMENTS = new Set([
   ".git", ".venv", "venv", "node_modules", "__pycache__",
   ".browser_profile", ".idea", ".vscode", "dist", "build",
+  // 发布包自带的 Bun / CPython 运行时（数千个 .py），既不是用户代码，
+  // 还会把 MAX_FILES 额度吃光、让首次 ast 解析白等几秒。
+  "runtime",
 ]);
 
 // JS 里这些词出现频率极高，当引用会淹没真实结果
@@ -68,7 +75,7 @@ const PY_CLASS_RE = /^class\s+([A-Za-z_]\w*)/;
 const PY_REF = /[A-Za-z_]\w*/g;
 const PY_CALL = /([A-Za-z_]\w*)\s*\(/g;
 
-export type Confidence = "low";
+export type Confidence = "low" | "high";
 
 export interface SymbolDef {
   name: string;
@@ -78,7 +85,7 @@ export interface SymbolDef {
   end: number;
   sig: string;
   doc: string;
-  /** 正则 + 缩进近似（未迁移 ast，精度下降）。 */
+  /** high = Python ast / TS AST；low = 正则 + 缩进近似。 */
   confidence: Confidence;
 }
 
@@ -349,6 +356,160 @@ function pushRef(list: SymbolRef[], name: string, qual: string, line: number): v
   list.push({ name, qual, line, confidence: "low" });
 }
 
+const PY_AST_HELPER = String.raw`
+import ast, json, keyword, sys
+
+NOISE = set(keyword.kwlist) | {
+    "False", "None", "True", "self", "cls", "print", "len", "str", "int",
+    "float", "bool", "list", "dict", "set", "tuple", "range", "enumerate",
+    "zip", "isinstance", "getattr", "setattr", "hasattr", "super", "object",
+    "Exception", "ValueError", "TypeError", "KeyError", "OSError",
+    "RuntimeError", "open",
+}
+MAX_REFS = 600
+
+def sig_of(node):
+    parts = []
+    a = node.args
+    pos = list(getattr(a, "posonlyargs", [])) + list(a.args)
+    for i, arg in enumerate(pos):
+        if i == 0 and arg.arg in ("self", "cls"):
+            continue
+        parts.append(arg.arg)
+    if a.vararg:
+        parts.append("*" + a.vararg.arg)
+    if a.kwonlyargs:
+        if not a.vararg:
+            parts.append("*")
+        for arg in a.kwonlyargs:
+            parts.append(arg.arg)
+    if a.kwarg:
+        parts.append("**" + a.kwarg.arg)
+    return "(" + ", ".join(parts) + ")"
+
+class V(ast.NodeVisitor):
+    def __init__(self):
+        self.stack = []
+        self.defs = []
+        self.refs = []
+        self.calls = []
+        self.imports = []
+
+    def qual(self):
+        return ".".join(self.stack)
+
+    def add_def(self, node, name, kind):
+        q = ".".join([x for x in [self.qual(), name] if x])
+        doc = (ast.get_docstring(node, clean=True) or "").splitlines()
+        self.defs.append({
+            "name": name, "qual": q, "kind": kind,
+            "line": node.lineno, "end": getattr(node, "end_lineno", None) or node.lineno,
+            "sig": sig_of(node) if kind == "def" else "",
+            "doc": (doc[0].strip() if doc else "")[:90],
+            "confidence": "high",
+        })
+
+    def visit_FunctionDef(self, node):
+        self.add_def(node, node.name, "def")
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self.add_def(node, node.name, "class")
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load) and node.id not in NOISE:
+            if len(self.refs) < MAX_REFS:
+                self.refs.append({
+                    "name": node.id, "qual": self.qual(),
+                    "line": node.lineno, "confidence": "high",
+                })
+
+    def visit_Call(self, node):
+        name = ""
+        if isinstance(node.func, ast.Name):
+            name = node.func.id
+        elif isinstance(node.func, ast.Attribute):
+            name = node.func.attr
+        if name and name not in NOISE and len(self.calls) < MAX_REFS:
+            self.calls.append({
+                "name": name, "qual": self.qual(),
+                "line": node.lineno, "confidence": "high",
+            })
+        self.generic_visit(node)
+
+    def visit_Import(self, node):
+        for a in node.names:
+            self.imports.append({
+                "local": a.asname or a.name.split(".")[0], "target": a.name,
+            })
+
+    def visit_ImportFrom(self, node):
+        mod = "." * getattr(node, "level", 0) + (node.module or "")
+        for a in node.names:
+            if a.name == "*":
+                continue
+            self.imports.append({
+                "local": a.asname or a.name,
+                "target": (mod + "." + a.name).strip("."),
+            })
+
+def main():
+    items = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+    out = {}
+    for rel, path in items:
+        try:
+            src = open(path, "r", encoding="utf-8", errors="replace").read()
+            tree = ast.parse(src)
+            v = V()
+            v.visit(tree)
+            out[rel] = {
+                "lang": "py", "defs": v.defs, "refs": v.refs[:MAX_REFS],
+                "calls": v.calls[:MAX_REFS], "imports": v.imports,
+                "confidence": "high",
+            }
+        except Exception:
+            continue
+    json.dump(out, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+
+main()
+`;
+
+/** 一次 Python 进程批量解析 AST；解释器缺失 / 超时 / 坏输出时返回空表，由调用方回退正则。 */
+function parsePyBatch(items: Array<[string, string]>): Record<string, FileData> {
+  if (!items.length) return {};
+  let py = "";
+  try {
+    py = Bun.which("python") || Bun.which("python3") || "";
+  } catch {
+    py = "";
+  }
+  if (!py) return {};
+  const work = mkdtempSync(join(tmpdir(), "gm-pyast-"));
+  try {
+    const inp = join(work, "in.json");
+    const out = join(work, "out.json");
+    writeFileSync(inp, JSON.stringify(items), "utf8");
+    const proc = Bun.spawnSync([py, "-c", PY_AST_HELPER, inp, out], {
+      stdout: "pipe", stderr: "pipe", timeout: 60_000,
+    });
+    if ((proc.exitCode ?? 1) !== 0) return {};
+    const raw = JSON.parse(readFileSync(out, "utf8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return raw as Record<string, FileData>;
+  } catch {
+    return {};
+  } finally {
+    try { rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
 function parsePy(text: string): FileData {
   const lines = text.split(/\r?\n/);
   const defs: SymbolDef[] = [];
@@ -535,7 +696,9 @@ function saveDisk(root: string, files: Record<string, { sig: string; data: FileD
 
 /** 把「按文件」的数据翻成「按符号」的反向索引。 */
 function derive(files: Record<string, FileData>): Record<string, SymbolNode> {
-  const idx: Record<string, SymbolNode> = {};
+  // 用无原型对象：源码里出现 `__proto__` / `constructor` 这类名字时，
+  // 普通对象会命中原型链上的同名属性，导致 node() 返回错误结果。
+  const idx: Record<string, SymbolNode> = Object.create(null) as Record<string, SymbolNode>;
   const node = (name: string): SymbolNode => {
     if (!idx[name]) idx[name] = { defs: [], refs: [], calls: [], imports: [] };
     return idx[name];
@@ -563,6 +726,17 @@ function ensure(root: string): IndexState {
   const files: Record<string, FileData> = {};
   const sigs: Record<string, { sig: string; data: FileData }> = {};
   let parsed = 0;
+
+  // Python 先批量走一次 ast（比逐文件正则准，也比逐文件起解释器快）。
+  const pendingPy: Array<[string, string]> = [];
+  for (const [full, rel, size, mtime] of filesNow) {
+    const fsig = `${size}:${mtime}`;
+    const prev = old[rel];
+    if (prev && prev.sig === fsig && prev.data) continue;
+    if (PY_EXT.has(extname(full).toLowerCase())) pendingPy.push([rel, full]);
+  }
+  const pyAst = parsePyBatch(pendingPy);
+
   for (const [full, rel, size, mtime] of filesNow) {
     const fsig = `${size}:${mtime}`;
     const prev = old[rel];
@@ -571,7 +745,7 @@ function ensure(root: string): IndexState {
       sigs[rel] = prev;
       continue;
     }
-    const data = parseFile(full);
+    const data = pyAst[rel] ?? parseFile(full);
     if (!data) continue;
     files[rel] = data;
     sigs[rel] = { sig: fsig, data };

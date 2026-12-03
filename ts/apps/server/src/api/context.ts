@@ -8,8 +8,8 @@ import {
 } from "../domain/context.ts";
 import { getApiConf, loadConfig } from "../domain/config.ts";
 import {
-  beginCompress, compressBusy, compressHistory, endCompress, flushSummaryMemory,
-  restoreSummary, saveSummary,
+  beginCompress, compressBusy, compressHistory, compressStopEvent, endCompress,
+  flushSummaryMemory, restoreSummary, saveSummary,
 } from "../domain/compress.ts";
 import { findSession, loadSessions, mutateSession, slimSessions } from "../domain/sessions.ts";
 import { streamAlive } from "../domain/chat/runtime.ts";
@@ -56,13 +56,16 @@ route("/api/context/compress")(async (h) => {
   if (!getApiConf("chat")[0]) return reply(false, "尚未配置聊天 API 密钥，无法生成摘要");
   if (!beginCompress(sid)) return reply(false, "正在压缩，请稍后再试");
   try {
-    if (await compressHistory(s)) {
+    // 允许 /api/stop 在手动压缩期间取消：compressHistory 会读到同一个 CANCEL 标记。
+    const stop = compressStopEvent(sid);
+    if (await compressHistory(s, { stop })) {
       if (saveSummary(sid, s)) {
         flushSummaryMemory(sid);
         return reply(true, "已压缩较早的历史对话");
       }
       return reply(false, "压缩期间历史发生了变化，本次摘要已放弃，请重试");
     }
+    if (stop?.isSet()) return reply(false, "已取消压缩");
     return reply(false, "压缩失败，请稍后重试");
   } finally {
     endCompress(sid);

@@ -3,9 +3,10 @@
  *
  * 这里只产出「可被对话装配调用」的文本块：基础纪律、能力边界、工具决策、
  * 图像协议、规则化意图路由（hint）与完整 Agent 说明。
- * 依赖未迁移的部分（语言画像 langs.profile_line）保留注释，不注入。
+ * 语言 / 包管理器画像由 langs.profile_line 动态注入。
  */
 import { relative } from "node:path";
+import { profileLine } from "./langs.ts";
 import { lightChatIsLocal, loadConfig } from "../config.ts";
 import { describeLines, getCapability } from "../capabilities.ts";
 import { SCENES, normalizeScene } from "../scenes.ts";
@@ -1352,8 +1353,9 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
     hall,
   }));
   if (agentOn && sandbox) {
-    // 依赖未迁移：app/langs.py 的 profile_line（语言 / 包管理 / 构建 / 测试提示）。
-    // 动态内容后置：项目规则与目录树都可能在文件改动后变化
+    // 动态内容后置：项目画像、项目规则与目录树都可能在文件改动后变化。
+    const profile = profileLine(sandbox);
+    if (profile) parts.push(profile);
     const rules = projectRules(sandbox); // 每轮重读：压缩后也不会丢
     if (rules) parts.push(rules);
     // 目录树只在「没有原生工具」或对话刚开始时给：模型本来就有 list_dir / repo_map，

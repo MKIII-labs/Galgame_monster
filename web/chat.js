@@ -2770,7 +2770,7 @@ let _foldSeq = 0;
 /* 折叠开合记忆：按「会话 + 消息序号 + 过程组序号」记住用户最后一次选择。
    只存内存时切会话就丢；落 localStorage 后刷新也能还原。
    数量封顶 + 防抖写盘，避免长会话无限膨胀。 */
-const FOLD_MEM_KEY = 'gm.fold.open.v1';
+const FOLD_MEM_KEY = 'gm.fold.open.v2';
 const FOLD_MEM_MAX = 400;
 let _foldMem = null;
 let _foldMemTimer = 0;
@@ -2857,7 +2857,9 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   const kind = String(endKind || '');
   const failed = st.failed > 0
     || kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
-  const shouldOpen = (open === true || open === false) ? open : failed;
+  // 默认收起：失败也不再自动展开，避免一条长任务把页面撑满；
+  // 失败状态仍用红点 +「查看失败」入口提示，点击后会自动展开并跳到失败步骤。
+  const shouldOpen = (open === true || open === false) ? open : false;
   const wrap = document.createElement('div');
   wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
     + (failed ? ' has-fail' : '')

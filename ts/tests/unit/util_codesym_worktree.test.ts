@@ -31,8 +31,8 @@ afterAll(() => {
   }
 });
 
-describe("codesym：正则 + 缩进近似", () => {
-  test("Python 定义 / 引用 / 调用 / 测试映射（低置信度）", async () => {
+describe("codesym：Python ast / 正则回退", () => {
+  test("Python 定义 / 引用 / 调用 / 测试映射", async () => {
     const root = tempDir("gm-sym-");
     mkdirSync(join(root, "pkg"), { recursive: true });
     mkdirSync(join(root, "tests"), { recursive: true });
@@ -69,7 +69,10 @@ describe("codesym：正则 + 缩进近似", () => {
     expect(got.defs[0][1].qual).toBe("Box.put");
     expect(got.defs[0][1].sig).toBe("(value)");
     expect(got.defs[0][1].doc).toBe("放入");
-    expect(got.defs[0][1].confidence).toBe("low");
+    // 本机有 Python 时走 ast（high）；没有解释器时回退正则（low），两种都不能丢结果。
+    expect(["low", "high"]).toContain(got.defs[0][1].confidence);
+    const py = Bun.which("python") || Bun.which("python3");
+    if (py) expect(got.defs[0][1].confidence).toBe("high");
     expect(got.calls.some(([rel, c]) => rel === "pkg/util.py" && c.qual === "open_box"))
       .toBe(true);
 
@@ -114,6 +117,21 @@ describe("codesym：正则 + 缩进近似", () => {
     const helper = sym.lookup(root, "helper");
     expect(helper.calls.length).toBe(1);
     expect(helper.calls[0][1].line).toBe(2);
+  });
+
+  test("源码里的 __proto__ / constructor 不会撞原型链", async () => {
+    const root = tempDir("gm-sym-proto-");
+    writeFileSync(join(root, "a.js"), [
+      "const p = obj.__proto__;",
+      "function constructor() { return p; }",
+      "",
+    ].join("\n"));
+
+    const sym = await import("../../apps/server/src/domain/codesym.ts");
+    // 之前反向索引用普通对象：__proto__ 命中原型链，derive 直接抛错
+    expect(() => sym.lookup(root, "__proto__")).not.toThrow();
+    expect(sym.lookup(root, "__proto__").refs.length).toBe(1);
+    expect(sym.lookup(root, "constructor").defs.length).toBe(1);
   });
 });
 

@@ -17,7 +17,15 @@
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
 
-**本轮主要变化（3.6.0）**
+**近期主要变化（3.6.2）**
+
+- **提醒同步不再阻塞**：配置保存后的 Windows 计划任务同步改为后台串行队列，多条提醒合并成一次 PowerShell；HTTP 立即返回。
+- **磁盘治理**：`data/reader` 增加 200MB / 90 天淘汰（保留导出文件），会话备份每个前缀只留最近 2 份；清理旧版本存档快照与历史遗留缓存。
+- **代码索引瘦身**：`codesym` / `repo_map` 排除发布包自带的 `runtime/`，不再索引数千个 CPython 标准库文件；修复 `__proto__` 符号名导致的索引崩溃。
+- **能力浮层**：深度思考 / 联网 / Agent / AI 优化收进输入区「能力」浮层，开关结果就地反馈，窄聊天列不再被裁切。
+- **Agent 细节**：验收执行器接入扩展工具、停止生成可取消压缩、`ui_context`（大厅 / 股市）注入、轨迹记录压缩事件。
+
+**3.6.0 主要变化**
 
 - **联网搜索全量对齐**：Query Planner → 多检索式 → 深度检索档（弱结果补搜）→ 逐页抓正文 → 研究台账编号 → `sources` 落库；事件、统计、引用审计、续写复用来源与 3.5.2 一致。
 - **worktree 隔离**：同批多个可写子代理各拿一份本地 git 工作区（`agent_worktree_isolation = off / auto / always`），跑完产补丁、审批后回写并登记撤销；非 git 沙箱自动退回共享沙箱。
@@ -287,13 +295,13 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 能力 | 说明 |
 | --- | --- |
 | 版面重建 | PDF 用 `unpdf` 取文本层，按 y 聚行、按字号 / 行距合并段落；标题按相对字号分级；双栏页按中间留白带重排（通栏 → 左栏 → 右栏），并从绘制指令里产出图片区域的图表块（Word / PPT 降级为段落流） |
-| 结构感知 | 行内公式用占位符保护；列表缩进、定理 / 引理分组、图注 / 表注弱化等高级版面识别尚未迁移 |
+| 结构感知 | 行内公式用占位符保护；列表缩进、图注 / 表注角色已识别；跨块定理 / 引理与证明的分组仍按启发式近似 |
 | 公式与图表 | 行间公式 / 多行公式组直接裁原页；配置视觉模型后可识别为 LaTeX 用 KaTeX 重排（失败保留原图）；行内公式用占位符保护 |
 | 翻译内核 | 同章节连续段落成批（≤4 段 / 1600 字），注入章节名、上一段原文与术语表；只补缺失段，支持断点续译与三级重试；并发默认 3（`reader_translate_parallel`，1–4） |
 | 术语表 | 首次翻译自动抽取高频术语并统一译名；设置里可逐条编辑、保存或重新生成 |
 | 阅读辅助 | 划词翻译 / 提问 / 高亮 / 摘录；批注抽屉支持按页跳转、复制引用、导出 Markdown |
 | 译文导出 | 仅译文 PDF / 双语 PDF / Markdown：重排文档、字体嵌入、标题书签、页码；公式优先用无头浏览器 + 本地 KaTeX 渲染成图片插回原位，不可用时退回文本并提示；缺译段落保留原文并提示 |
-| 缓存 | `data/reader/<doc_id>/` 保存版面、译文、术语表、公式识别与裁图；文件变化自动失效 |
+| 缓存 | `data/reader/<doc_id>/` 保存版面、译文、术语表、公式识别与裁图；文件变化自动失效。超过 200MB 或 90 天未用时按最久未用淘汰可再生的解析缓存，`exports/` 里的导出文件不受影响 |
 
 > 导出的 PDF 是重排文档，图表按阅读流顺序插入，不再与原页页码一一对应；需要严格原版式时请使用左栏原页。
 
@@ -404,8 +412,8 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 分组 | 页面 | 内容 |
 | --- | --- | --- |
 | 常用 | 模型接入 / 上下文与记忆 / 联网与检索 | 聊天与视觉接口、预设与余额；上下文预算、省费与压缩；搜索服务商与抓取策略 |
-| Agent | 执行与审批 / 子代理与流程 / 工具与扩展 | 执行节奏、通知与写入审批；子代理团队与工作流；编辑器补全、代码工具、MCP / Hooks、电脑操作与 Skill |
-| 体验 | 外观与对话 / 语音与提醒 / 快捷键 | 主题、氛围、过程跟随、AI 头像动效、编辑器；语音输入与提醒；逐项改键 |
+| Agent | 执行与审批 / 子代理与流程 / 工具与扩展 | 执行节奏与写入审批；子代理团队与工作流；编辑器补全、代码工具、MCP / Hooks、电脑操作与 Skill |
+| 体验 | 外观与对话 / 语音与提醒 / 快捷键 | 主题、氛围、过程跟随、AI 头像动效、编辑器；语音输入、通知与定时提醒；逐项改键 |
 | 系统 | 用户规则 / 手机访问 / 系统维护 / 帮助 | 全局规则与自动记录；局域网网关与设备；存储维护与重置；功能说明 |
 
 - 顶部搜索框可直达设置项：跨页切换、展开高级项 / 折叠分区，并滚动到目标高亮；`Ctrl+K` 聚焦搜索。
@@ -552,6 +560,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `microcompact_enabled` | `true` | 对单条过大的工具结果做轻量摘要 |
 | `session_memory_enabled` | `true` | 回合结束后合并会话工作记忆 |
 | `token_profile` | `balanced` | 省费模式；`quality` 与旧行为逐字节一致 |
+| `agent_auto_continue` | `-1` | 自动续跑（不依赖 Agent）：`0` 关闭，`-1` 无上限；非 Agent 模式最多 2 次，只处理「结尾征询继续」 |
 
 **压缩口径**：发给模型的可用预算 = `min(窗口 × compress_ratio, 窗口 − 输出上限 − 余量)`；工作集预算只影响历史原文，当前回合永远保留原文，模型仍可按需 `read_file` / `read_tool_result` 取回细节。
 
@@ -560,7 +569,6 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `agent_max_rounds` | `0` | 单轮最多「调工具 → 再问模型」几次；`0` = 不限 |
-| `agent_auto_continue` | `-1` | 任务没做完时自动续跑；`0` 关闭，`-1` 无上限（只保留这两档） |
 | `agent_repeat_limit` | `5` | 同工具同参数连续几次就拦截 |
 | `agent_cmd_timeout` | `60` | 命令默认超时（秒）；`0` = 不限 |
 | `agent_require_read` | `true` | 覆盖已有文件前必须先读过 |
@@ -636,7 +644,9 @@ bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 /
 
 调度器每 15 秒扫描一次到期任务（`data/tasks.json`）与到期日程（SQLite，按 `(event_id, occurrence_at)` 去重）。
 
-- **定时提醒**：对话里说「明天 9 点提醒我」由 AI 登记，或在设置里手动添加。系统通知通过 Windows 计划任务实现，程序关闭也会提醒。
+- **定时提醒**：对话里说「明天 9 点提醒我」由 AI 登记，或在「设置 → 语音与提醒」手动添加。两条路径都会注册 Windows 计划任务，程序关闭也会提醒；每天 / 每周重复直接由系统触发器负责，不依赖程序常驻。修改或删除提醒会同步注销对应计划任务。
+- **同步不阻塞界面**：只有提醒开关变化才触发计划任务同步；多条提醒合并成一次 PowerShell，在后台串行执行，保存设置会立即返回。启动时的残留清理走同一队列。
+- **通知开关**：同在「语音与提醒 → 通知」，可分别控制横幅、提示音、完成 / 等待回答 / 出错提醒与音量；支持「发送测试通知」并显示权限状态。断线重连后会补发断线期间出现的「等你回答 / 审批」提醒。
 - **日程提醒**：支持提前 5–60 分钟；到点在应用内推送通知并写入会话（程序关闭不提醒）。
 
 ### 6.9 余额查询
@@ -653,7 +663,7 @@ bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 /
 | Markdown | `notes/`（笔记库）、`knowledge/`（知识库）、`agents/`（子代理定义）、`skills/`（Skill） |
 | SQLite | `assistant.db`（工作台任务 / 日程 / 产物）、`stock.db`（模拟股市） |
 | JSONL | `token_usage.jsonl`（逐次调用用量） |
-| 目录 | `uploads/`（聊天附件）、`reader/`（版面 / 译文 / 裁图缓存）、`plugins/`（工具插件）、`models/`（语音模型）、`mobile/`（手机身份 / 设备 / 证书 / 审计）、`trajectory/`（轨迹）、`tool_trace/`（工具结果原文）、`subagents/`（子代理批次）、`worktrees/`（Git 隔离）、`deploy/`（发布站点）、`archify/`（交互图产物） |
+| 目录 | `uploads/`（聊天附件）、`reader/`（版面 / 译文 / 裁图缓存，超 200MB 或 90 天未用时自动淘汰）、`plugins/`（工具插件）、`models/`（语音模型）、`mobile/`（手机身份 / 设备 / 证书 / 审计）、`notify/`（系统提醒载荷，随任务注销清理）、`trajectory/`（轨迹）、`tool_trace/`（工具结果原文）、`subagents/`（子代理批次）、`worktrees/`（Git 隔离）、`deploy/`（发布站点）、`archify/`（交互图产物） |
 
 `resources/presets/skills/` 在启动时按「缺失才补、不覆盖已有」播种到 `data/skills`；知识库与 GAL 素材不自动播种。
 
@@ -721,6 +731,12 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 
 应用内也提供「备份与恢复」：导出 zip（含 `manifest.json` 与 SHA-256 校验）、恢复前预检并自动生成安全备份。
 
+**本地缓存与备份的保留策略**
+
+- `data/reader/` 是可再生缓存：总大小超过 200MB 或单个文档 90 天未使用时，按最久未用淘汰；`exports/` 里的导出文件不会删。
+- 压缩会话存储前生成的 `sessions.json.bak-*` / `session_store.bak-*`，每个前缀只保留最近 2 份，不会无限堆积。
+- 旧版遗留的 `data/saves/`（会话版本快照）与 `data/doc_cache/` 已无代码读写，升级后可直接删除。
+
 ---
 
 ## 9. 已知限制
@@ -741,10 +757,12 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - 工作台重复任务支持每天 / 每 N 周指定星期 / 每月与截止日期，但不支持 YEARLY 等复杂 RRULE；子任务只有一层父子关系，前置依赖会做存在性与环检测，但只做「未完成则不能开始」的检查。
 - 日程的「提前提醒」（`remind_before`）已支持到点轮询：到点发应用内通知并写入会话；程序关闭期间不会补发。
 - 阅读器 / 翻译流的扫描件 PDF 仍不做 OCR：没有文本层时阅读流为空并提示；需要识别时把文件作为对话附件（会自动 OCR）、用 `doc.read`，或把页面截图发给视觉模型。
+- 阅读器缓存超过 200MB 或单文档 90 天未用会按最久未用淘汰：淘汰后的文档再次打开会重新解析，`exports/` 里的导出文件不受影响。
 - PDF 翻译导出生成的是重排文档，图表位置不再与原页一一对应；需要原版式时用左栏原页。
 - 公式识别准确率取决于视觉模型；识别结果不合法时保留原截图，不会渲染成红色报错。
 - 导出的 PDF 用 pdfkit 排版；缺依赖时只有 PDF 导出不可用（`cd ts; bun add pdfkit`）。
 - `run_command` 不支持管道、重定向与后台常驻；需要复杂命令时用 `shell`。
+- 交互式 shell（IDE 终端 / Agent 持久 shell）仍运行在普通 PowerShell 子进程里，不启用 AppContainer；需要 OS 级隔离时请用 `run_command`，Agent 首次使用持久 shell 也会提示这一点。
 - IDE 的 AI Tab 补全依赖 `light_model`，且只对代码类语言、行尾位置生效。
 - `doc_create` 只生成基础结构（标题 / 段落 / 列表 / 表格），复杂版式与图表对象需用 Office 二次编辑。
 - `deploy` 内置静态服务器监听 `0.0.0.0` 的 7801–7860 端口，只做静态文件与局域网预览，不做公网托管；需要公网访问请自行做内网穿透。
@@ -769,9 +787,9 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 ### 9.1 代码现状与技术债
 
 - **路由覆盖**：TS 注册 318 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录），共 3 文件 381 行；TS 源码（不含 `node_modules`）424 文件 124795 行，前端 JS/HTML/CSS（不含 vendor）121 文件 88541 行。（规模为 2026-12-02 快照，代码仍在重构，数值会变）
-- **热点文件**：TS `mathArena.ts` 约 3.3k、`api/chat.ts` 约 3.5k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test tests/unit` 520 pass；本次改动的集成用例（`attach-recognize-api` / `attachment-read` / `chat-compress` / `chat-vision-flow`）全过；Python `compileall` 通过、插件 ABI 测试 3 项通过。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录），共 3 文件 381 行；TS 源码（不含 `node_modules`）435 文件 127083 行，前端 JS/HTML/CSS（不含 vendor）121 文件 88804 行。（规模为 2026-12-03 快照，代码仍在重构，数值会变）
+- **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc` 0 error、`bun test tests/unit` 547 pass；本次改动的集成用例（`attach-recognize-api` / `attachment-read` / `chat-compress` / `chat-vision-flow` / `plan-flow` / `agent-p1-flow` / `stepctx-flow` / `stop-hook-flow` / `retry-partial-flow` / `auto-continue-flow` / `tasks-api`）全过；Python `compileall` 通过、插件 ABI 测试 3 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -873,9 +891,9 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 3 项通过（插件 ABI） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 517 项通过 |
-| TS 单测 | `cd ts; bun test` | 517 pass / 0 fail（59 个文件） |
-| TS 集成 | 逐个 `bun run tests/integration/*.ts` | 68/68 通过 |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 547 项通过 |
+| TS 单测 | `cd ts; bun test` | 547 pass / 0 fail（66 个文件） |
+| TS 集成 | 逐个 `bun run tests/integration/*.ts` | 73 个脚本；`ide-tools` 偶发失败，单独重跑通过 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
@@ -1044,13 +1062,72 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 
 **阅读器**
 
-- 同页同层紧邻标题合块；行内公式文本修正（`⌊√n⌋`、`m²` 等）与整行裁图；JS/TS 代码符号图改用 TypeScript AST。
+- 同页同层紧邻标题合块；行内公式文本修正（`⌊√n⌋`、`m²` 等）与整行裁图；JS/TS 代码符号图改用 TypeScript AST，Python 优先用本机 `ast` 批量解析（无解释器时回退正则）。
 - 译页导出公式改用 `web/vendor/katex`，修复「缺少 KaTeX 资源」导致公式退回原页裁图。
+
+**Agent 过程纠偏（stepctx 软提示）**
+
+- 工具失败即时诊断：按工具 + 错误特征给出下一步（`edit_file` 先读原文 / `run_command` 拆小命令 / 路径先查目录等），
+  不再只靠「连续失败熔断」。
+- 每轮注入预算与进度提示：剩 3 轮时催收尾；每 20 轮做一次进度自查，避免不限轮任务无限扩范围。
+- 计划体检：里程碑完成时展开下一步；连续失败拆步 / 标 `blocked`；计划停滞时强制 `update_plan` 修订。
+- 计划回标：正文宣称 `S4 已完成` 但计划没标 `done` 时自动提醒补标；`【本轮可执行】` 按 `deps` 列出可并行步骤。
+- 收尾：全部完成但没写 `retro` 时催复盘；`finish` 自动点名计划里未完成的步骤。
+- 跨轮继承：用户说「继续 / 接着 / 下一步」时恢复上一版计划，`plan_patch` 可直接改同一份；新任务不继承。
+- 推理摘要：把上一步 `reasoning` 压成「最后两句 + 结论句」注入下一轮，避免跨轮丢失判断依据。
+- Stop hook 收尾闸门：hook 返回 `block` 时把理由回灌再跑一轮，每回合最多拦 1 次，避免死循环。
+- 计划 ↔ 验收联动：步骤标了 `done` 但挂的验收项未通过时，立即提示先跑 `acceptance`。
+- 输入纠正记录：本轮像在纠正上一轮时记一条「原话 / 纠正」，供表达复盘使用。
+- 后台子代理批次：每轮把后台批次状态写进上下文，提醒模型用 `explore_status` 取结果。
+- 上游「吐出半截正文后断流」也会整步重试（前端先 rewind），不再把半截回答当完成结果落库。
+- 对话过程折叠默认收起；失败也不再自动展开，红点与「查看失败」仍可直接跳转到失败步骤。
+- 自动续跑从 Agent 独立：设置移到「外观与对话 → 对话过程」，工具条「能力」浮层也直接提供关闭 / 无上限开关；不开 Agent 也能调整，非 Agent 模式最多自动续跑 2 次。
 
 **验证基线**
 
-- `tsc` 0 error；单测 520 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow` 通过；
+- `tsc` 0 error；单测 543 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow`、
+  `plan-flow`、`agent-p1-flow`、`stepctx-flow`、`stop-hook-flow`、`retry-partial-flow`、`auto-continue-flow` 通过；
   真实论文解析与译页 E2E 通过。
+
+---
+
+### 3.6.2（2026-12-03）
+
+**提醒与系统通知**
+
+- 提醒开关变化后的计划任务同步改为后台串行队列：保存设置立即返回，不再在 HTTP 请求内同步跑 PowerShell。
+- 多条提醒合并成一次 PowerShell 批量注册，逐任务输出成功 / 失败；批量注销与启动残留清理同样只起一次进程。
+- 通知开关从 Agent 页移到「语音与提醒 → 通知」；断线重连后补发断线期间的「等你回答 / 审批」提醒。
+- `/api/tasks` 新增提醒时拒绝所有过去时间（不再只拒绝 epoch ≤ 0）。
+
+**磁盘与缓存**
+
+- `data/reader/` 增加淘汰策略：总大小超过 200MB 或单文档 90 天未用，按最久未用删除可再生缓存，`exports/` 保留。
+- `sessions.json.bak-*` / `session_store.bak-*` 每个前缀只保留最近 2 份；压缩备份后立即剪枝，启动时也跑一次。
+- 清理旧版遗留的 `data/saves/` 版本快照与 `data/doc_cache/`（已无代码读写）。
+
+**代码索引**
+
+- `codesym` / `repo_map` 排除发布包自带的 `runtime/`（数千个 CPython 标准库文件），首次索引与 repo_map 不再被标准库占满。
+- 修复反向索引用普通对象导致 `__proto__` / `constructor` 符号名命中原型链并抛错的问题。
+
+**对话与界面**
+
+- 切换备用服务商前先回退已显示正文（`rewind`），避免两段回答拼接。
+- 深度思考 / 联网 / Agent / AI 优化收进输入区「能力」浮层；开关结果就地反馈，`Esc` 关闭后焦点回到入口，窄聊天列不再被右缘裁切。
+- 设置保存与历史回滚后同步搜索 / Agent / 思考档位的界面状态。
+
+**Agent 过程**
+
+- 验收执行器改为异步，接入扩展工具（`check_code` / `git_diff` 等）。
+- 停止生成时同步取消正在进行的压缩。
+- 新增 `ui_context` 注入（功能大厅 / 模拟股市页面），只接受白名单字段。
+- 语言 / 包管理器 / 构建与测试画像注入系统提示。
+- 轨迹记录压缩事件，压缩前后的字符数可追溯。
+
+**验证基线**
+
+- `tsc` 0 error；单测 547 pass（66 文件）；集成脚本 73 个中 72 个一次通过，`ide-tools` 单独重跑通过。
 
 ---
 

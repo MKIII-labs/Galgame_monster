@@ -62,13 +62,16 @@ import "./api/computer_bridge.ts";
 import "./api/mobile.ts";
 import { recover } from "./domain/taskEngine.ts";
 import { startScheduler } from "./domain/scheduler.ts";
+import { reconcileReminderTasks } from "./domain/reminderSync.ts";
 import { setServerRuntime } from "./domain/runtime.ts";
 import { tick } from "./domain/workflow.ts";
 import { loadConfig } from "./domain/config.ts";
 import * as memory from "./domain/memory.ts";
 import { startupRecover } from "./domain/sessions.ts";
 import { sweepUploads } from "./domain/uploads.ts";
+import { pruneReaderCache, pruneSessionBackups } from "./domain/cachePrune.ts";
 import { autoMaintenance } from "./api/storage.ts";
+import { DATA_DIR } from "@gm/shared";
 import { ensureMigrated } from "./domain/settings.ts";
 import { seedDefaults as seedSkillDefaults } from "./domain/skills.ts";
 import { registerPluginCapabilities } from "./domain/pluginManager.ts";
@@ -192,6 +195,14 @@ try {
 } catch (e) {
   console.log(`[调度] 启动失败：${(e as Error).message}`);
 }
+// 启动后清理一次历史残留（删掉的旧提醒仍留在任务计划程序里）；延后避开首屏。
+setTimeout(() => {
+  try {
+    reconcileReminderTasks();
+  } catch (e) {
+    console.log(`[提醒] 启动清理失败：${(e as Error).message}`);
+  }
+}, 3000);
 // 定时工作流：每 30 秒补一次 next_run / 触发到点的流程
 setInterval(() => {
   try {
@@ -258,6 +269,15 @@ setTimeout(async () => {
     sweepUploads(600);
   } catch (e) {
     console.log(`[附件清理] 失败：${(e as Error).message}`);
+  }
+  try {
+    const cache = pruneReaderCache(DATA_DIR);
+    const baks = pruneSessionBackups(DATA_DIR);
+    if (cache.removed || baks.removed) {
+      console.log(`[缓存清理] 阅读器 ${cache.removed} 个文档 / ${cache.freed} 字节，会话备份 ${baks.removed} 份 / ${baks.freed} 字节`);
+    }
+  } catch (e) {
+    console.log(`[缓存清理] 失败：${(e as Error).message}`);
   }
   try {
     autoMaintenance(loadConfig() as Record<string, unknown>);

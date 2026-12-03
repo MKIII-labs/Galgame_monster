@@ -383,6 +383,9 @@ function fillStaticSettings(cfg, profile) {
   if ($('#ide-whitespace')) $('#ide-whitespace').value = c.ide_whitespace || 'all';
   if ($('#ide-autosave')) $('#ide-autosave').value = c.ide_autosave || 'off';
   if ($('#ui-process-follow')) $('#ui-process-follow').checked = c.ui_process_follow !== false;
+  if ($('#auto-continue-mode')) {
+    $('#auto-continue-mode').value = parseInt(c.agent_auto_continue, 10) === 0 ? '0' : '-1';
+  }
   if ($('#avatar-motion')) $('#avatar-motion').value = c.avatar_motion === 'lively' || c.avatar_motion === 'off'
     ? c.avatar_motion : 'calm';
   if ($('#ui-font-scale')) $('#ui-font-scale').value = String(c.ui_font_scale || 1);
@@ -402,6 +405,28 @@ function fillStaticSettings(cfg, profile) {
   if (sp) sp.checked = !!c.speech_polish;
   const sd = $('#speech-denoise');
   if (sd) { sd.checked = !!c.speech_denoise; sd.onchange = () => toggleDenoise(sd.checked); }
+
+  // 通知设置（「语音与提醒」页）：与 Agent 无关，不再放在 Agent 设置里
+  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
+    const el = $('#' + id);
+    if (el) el.checked = c[id.replace(/-/g, '_')] !== false;
+  });
+  const nv = $('#notify-volume');
+  if (nv) nv.value = String(c.notify_volume == null ? 60 : c.notify_volume);
+  const refreshNotifyHint = () => {
+    const hint = $('#notify-perm-hint');
+    if (hint && typeof notifyPermissionLabel === 'function') {
+      hint.textContent = notifyPermissionLabel();
+    }
+  };
+  const nt = $('#notify-test');
+  if (nt) {
+    nt.onclick = async () => {
+      if (typeof notifyTest === 'function') await notifyTest();
+      refreshNotifyHint();
+    };
+  }
+  refreshNotifyHint();
 
   const te2 = $('#traj-enabled');
   if (te2) te2.checked = c.trajectory_enabled !== false;

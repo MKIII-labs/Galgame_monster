@@ -27,7 +27,7 @@ const SETTINGS_PANE_META = {
 /* 卡片级覆盖：按分页 + 卡片标题匹配；先命中先应用 */
 const SETTINGS_CARD_RULES = [
   { pane: 'agent', match: /审批|写入|命令|沙箱|隔离|规则/, level: 'expert' },
-  { pane: 'agent', match: /轮次|并行|预算|续跑|重复|超时/, level: 'advanced' },
+  { pane: 'agent', match: /轮次|并行|预算|重复|超时/, level: 'advanced' },
   { pane: 'chat', match: /重试|断流|推理|原生工具|上下文|压缩/, level: 'advanced' },
   { pane: 'chat', match: /接口|模型|密钥|预设/, level: 'basic' },
   { pane: 'data', match: /重置|清空|删除|恢复出厂/, level: 'expert' },

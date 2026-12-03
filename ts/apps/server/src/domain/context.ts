@@ -1250,8 +1250,7 @@ export function summaryInfo(s: Dict): Dict {
 
 /**
  * 最近一条「有逐轮明细」的助手回复的 token 明细。
- * TODO(migration): 旧消息没有 rounds_detail 时，Python 会去用量流水里按
- * done_at 反查；TS 侧先只读消息内 timing，找不到就标 source="none"。
+ * 旧消息没有 rounds_detail 时去用量流水里按 done_at 反查；仍找不到才标 source="none"。
  */
 export function lastInputDetail(s: Dict): Dict | null {
   const msgs = (s["messages"] as unknown[]) ?? [];

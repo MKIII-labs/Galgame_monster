@@ -24,6 +24,8 @@ const JS_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
 const IGNORE_DIRS = new Set([
   ".git", ".venv", "venv", "node_modules", "__pycache__",
   ".browser_profile", ".idea", ".vscode", "vendor",
+  // 发布包自带的 Bun / CPython 运行时，不是用户代码（否则会遍历数千个标准库文件）
+  "runtime",
 ]);
 
 const JS_PATTERNS = [
@@ -36,8 +38,8 @@ export interface RepoSymbol {
   line: number;
   kind: string;
   name: string;
-  /** Python 符号由正则近似（未迁移 ast，精度下降）。 */
-  confidence?: "low";
+  /** low = 正则近似；high = AST 解析。 */
+  confidence?: "low" | "high";
 }
 
 interface RawSymbol {

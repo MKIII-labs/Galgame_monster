@@ -51,6 +51,27 @@ async function ensureNotifyPermission() {
   }
 }
 
+// 设置页展示权限状态：Electron 壳里恒为 granted，浏览器模式下可能被拒绝。
+function notifyPermissionLabel() {
+  if (!notifySupported()) return '当前环境不支持系统通知';
+  const p = Notification.permission;
+  if (p === 'granted') return '系统通知：已授权';
+  if (p === 'denied') return '系统通知：已被浏览器 / 系统拒绝，请在站点权限里重新允许';
+  return '系统通知：尚未授权，点「发送测试通知」时申请';
+}
+
+/** 设置页「发送测试通知」：借用户手势申请权限并预热音频。 */
+async function notifyTest() {
+  const perm = await ensureNotifyPermission();
+  warmNotifySound();
+  if (perm === 'denied') {
+    toast('系统通知被拒绝，请在浏览器 / 系统设置里允许', 'error');
+    return;
+  }
+  if (!notifyCfg().banner) toast('横幅已在设置里关闭，测试只会播放提示音', 'error');
+  showSystemNotify('测试通知', '如果你看到这条通知，说明系统通知正常。', 'done', null);
+}
+
 // 不同事件用不同音高区分：完成（高）/ 需要你（中）/ 需要留意（中低）/ 出错（低）/ 提醒（次高）
 const NOTIFY_TONES = {
   done: 880,      // A5：完成
@@ -61,7 +82,7 @@ const NOTIFY_TONES = {
 };
 let _notifyCtx = null;
 
-/* 通知配置（设置 → Agent → 通知）：横幅 / 声音 / 按事件开关 / 音量 */
+/* 通知配置（设置 → 语音与提醒 → 通知）：横幅 / 声音 / 按事件开关 / 音量 */
 function notifyCfg() {
   const c = (typeof state !== 'undefined' && state && state.config) || {};
   const vol = Number(c.notify_volume == null ? 60 : c.notify_volume);
@@ -334,8 +355,17 @@ function handleAutoEvent(obj) {
   // 会话运行态（待审批 / 待回答）：更新侧栏圆点；看不到那张卡时再弹系统通知
   if (obj.type === 'session_pending_snapshot') {
     // SSE（重）连上时服务端先发全量快照：以它为准，清掉断线期间错过的假待办
+    const prev = state.pending || {};
     state.pending = (obj.pending && typeof obj.pending === 'object') ? obj.pending : {};
     if (typeof renderSessions === 'function') renderSessions();
+    // 断线期间新出现的「等你回答 / 审批」不能只亮个圆点：看不到那张卡时补一条系统通知
+    Object.keys(state.pending).forEach((sid) => {
+      const kind = String(state.pending[sid] || '');
+      if (!kind || prev[sid] === kind || pendingCardVisible(sid)) return;
+      notifyOnce('pending-snapshot:' + sid + ':' + kind,
+        kind === 'approval' ? '等待你批准' : '需要你回答',
+        '有会话在等待你处理', 'ask', { sessionId: sid });
+    });
     return;
   }
   if (obj.type === 'session_pending') {
@@ -570,12 +600,12 @@ async function addReminder() {
   if (!text) { toast('请填提醒内容', 'error'); return; }
   try {
     const rep = repEl ? repEl.value : '';
-    const r = await api('/api/calendar/events', {
-      op: 'create',
-      title: text,
-      start_at: at.replace('T', ' '),
-      rrule: rep === 'daily' ? 'FREQ=DAILY' : (rep === 'weekly' ? 'FREQ=WEEKLY' : ''),
-      remind_before: 0,
+    // 走 add_reminder：注册 Windows 计划任务（程序关着也能弹），同时并入工作台日程。
+    const r = await api('/api/tasks', {
+      op: 'add_reminder',
+      at: at.replace('T', ' '),
+      text,
+      repeat: rep,
       session_id: state.sessions.current,
     });
     if (!r || !r.ok) { toast('添加失败：' + ((r && r.error) || ''), 'error'); return; }

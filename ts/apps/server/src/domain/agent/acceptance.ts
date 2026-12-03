@@ -223,17 +223,17 @@ export interface AcceptanceCtx {
   sandbox: string;
   agentOn: boolean;
   scope: string;
-  /** 同步执行一个只读工具；未实现的工具返回 null（按失败处理） */
-  runTool?: (tool: string, args: Dict) => string | null;
+  /** 执行一个只读 / 检查工具；未实现返回 null。允许异步（扩展工具是 Promise）。 */
+  runTool?: (tool: string, args: Dict) => string | null | Promise<string | null>;
   resultOk?: (tool: string, text: string) => boolean;
 }
 
 /** acceptance 工具：定义 / 修订 / 执行 / 记录 / 查看 / 清空验收项。 */
-export function acceptanceHandle(
+export async function acceptanceHandle(
   s: Dict,
   argsIn: unknown,
   ctx: AcceptanceCtx,
-): [string, boolean] {
+): Promise<[string, boolean]> {
   const args = isDict(argsIn) ? argsIn : {};
   const act = String(args["action"] ?? "status").trim().toLowerCase();
   let contract = isDict(s["acceptance"]) ? (s["acceptance"] as Dict) : {};
@@ -348,7 +348,8 @@ export function acceptanceHandle(
       }
       let text = "";
       try {
-        text = (ctx.runTool ? ctx.runTool(tool, cargs) : null) ?? `❌ 工具不可用：${tool}`;
+        text = (ctx.runTool ? await ctx.runTool(tool, cargs) : null)
+          ?? `❌ 工具不可用：${tool}`;
       } catch (e) {
         text = `❌ 验收检查执行失败：${(e as Error).message}`;
       }

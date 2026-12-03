@@ -13666,3 +13666,175 @@
   - 新增 `ts/tests/integration/chat-vision-flow.ts`：多图直发 2 个 `image_url`、会话不再写 `vision`、编辑保留 reuse 图 / 清空文档 / 追加新图、扫描件 PDF 走 OCR；1/1 通过。
   - `attach-recognize-api`、`attachment-read`、`chat-compress` 均通过。
 - 相关文件：`ts/apps/server/src/domain/vision.ts`、`domain/chat/assembly.ts`、`domain/context.ts`、`domain/uploads.ts`、`domain/docparse.ts`、`domain/docRead.ts`、`domain/agent/attachmentRead.ts`、`api/chat.ts`、`api/attach.ts`、`domain/askAttachments.ts`。
+
+## [2026-12-02] P2 补齐：stepctx 软提示（失败诊断 / 计划体检 / 跨轮继承）
+
+- 问题：TS 的 `stepctx.ts` 只剩 `pendingDecision / memoryOrganizeHint / autoContinueReason`，长任务缺少过程中的纠偏反馈。
+- 实现（`domain/chat/stepctx.ts`，纯函数）：
+  - `summarizeReasoning`（最后两句 + 结论词，≤240，超长保尾部）、`failDiagnose`（按工具 + 错误特征给具体建议）。
+  - `budgetHint`（剩 3 轮）、`progressHint`（每 20 轮）、`planHealthHint`（里程碑 / 连续失败 / 停滞 / 6 轮未更新）、`planReplanHint`（停滞 ≥2 强制重写）。
+  - `readySteps` / `planReadyHint`（按 deps 算可执行步骤，doing 优先、同里程碑切片、标 verify 与可并行）。
+  - `planSyncGaps` / `planSyncHint`（正文说 S4 完成但计划没标 done；排除否定词与 `0 FAIL`）。
+  - `planRetroHint`（全部完成但无 retro）、`planPendingLine`（收尾点名未完成步骤）。
+  - `planCanInherit`（继续 / 短指令继承；新任务关键词与长句不继承）。
+- 接线（`api/chat.ts`）：
+  - 轮首：`planCanInherit` + `latestPlan` 恢复上一版计划，注入【已有计划（从上一轮继承）】+【本轮可执行】；继承时视为已批准，避免重复弹审批。
+  - 每轮模型返回后：记录 `lastReasoningMemo` / `lastVisible` / `roundFailures`；下一轮把推理摘要、预算、进度、记忆整理、计划体检 / 回标 / 复盘合并成一条 user 消息注入。
+  - 工具失败：在结果末尾追加 `failDiagnose`（保留原连续失败熔断）。
+  - `update_plan` / `plan_patch`：更新 `planUpdatedRound`，并把 `planReadyHint` 追加到回灌结果。
+  - `finish`：`planPendingLine` 追加到 finishLeft（用户可见的遗留事项）。
+- 未改：`join_turns` 已在 `chat.ts` 用 `roundVisibles.join("\n\n")` 等价实现，不再单独移植。
+- 验证：`bunx tsc --noEmit` 0 error；单测 531 pass（新增 `util_stepctx.test.ts` 11 条）；新增 `stepctx-flow.ts`（继承计划 + 失败诊断）1/1；`plan-flow`、`agent-p1-flow`、`chat-vision-flow` 均通过。
+
+## [2026-12-02] 零引用导出审计：补齐 5 处「写了没接上」
+
+- 方法：用 TypeScript Compiler AST 收集 `ts/apps/server/src` 的所有值导出，统计标识符在全库（server / gateway / web / tests）的出现次数；`total=1` 表示只出现在声明处。共 44 个。
+- 逐个对照 3.5.2 调用点后，确认 4 个功能（5 个函数）是真实未接线并已补：
+  1. `hooks.stopHook`：3.5.2 在收尾前跑 Stop hook；TS 从未调用。补在「模型无工具调用、准备结束」之前，每回合最多拦 1 次，理由回灌成 user 消息；`stopHookBlocks` 防死循环。
+  2. `acceptance.planAcceptGaps` / `planAcceptHint`：步骤标了 `done` 但挂的验收项未通过。补进每轮 hints（`acceptHintSeen` 去重）。
+  3. `expression.noteCorrection`：3.5.2 在 `content && !cont` 时记录「上次原话 / 本次纠正」。补在 `runTurn` 会话加载后。
+  4. `explore.formatJobs`：3.5.2 每轮把后台子代理批次摘要注入请求末尾。补进 `roundNote`。
+- 确认不是退化（3.5.2 也未调用，或已有等价实现）：
+  - `taskState.clearError / noteDecision / noteAssetManifest / noteVisualBaseline`、`taskEngine.registerArtifact / artifactPath`、`mobile.TokenBucket / removeFirewall / newNonce`、`knowledge.relationsPayload / profileReadBlock / profileManualText`、`settings.loadVersion`、`search.fetchText`、`lsp.referencesText`、`geo.aiLocate / aiContext`、`notes.isValidNotePath`、`learning.renderLearningPrompt`、`stock.roundPositionQty`、`undoKnown`、`jobs.markDone`、`backup.exportBackup`、`formatterAvailable`、`jsAstAvailable` 及若干常量。
+  - 原因：多为重复封装（真实调用走另一函数）或 3.5.2 里本来就是死代码；不删除，避免误伤。
+- 新增测试：
+  - `stepctx-flow.ts` 增加「计划步骤 done 但验收未过 →【验收联动】」断言。
+  - `stop-hook-flow.ts`：Stop hook 返回 block → 拦住收尾并再跑一轮；第二次放行正常结束。
+- 验证：`tsc` 0 error；单测 531 pass；`stepctx-flow`、`stop-hook-flow`、`plan-flow`、`chat-vision-flow` 全过。
+
+## [2026-12-02] 19:10:24 中断定位 + 半截正文重试 & 过程折叠默认收起
+
+- 现象：当前会话 `s_2eed2dd969cf` 第 593 轮在 19:10:24.771 结束，轨迹 `reason=error`，界面显示「上游长时间没有思考或正文，已中止本轮」。
+- 数据证据：
+  - `data/trajectory/s_2eed2dd969cf.jsonl`：第 9 步 assistant 正文很长但在「f 不可约 ⟺」处截断；紧接着 step/end + turn/end。
+  - `session_store` 里该消息的 `timing.rounds_detail[8]`：`state=idle`、`prompt=0`、`completion=0`、`ttft_ms=880`、`req_chars=154369`。即上游已开始响应，但正文后没有 finish/[DONE]，看门狗判 idle。
+  - 会话 `agent_enabled=false`（只读模式），所以 `autoContinueReason` 整段被 `if (agentOn ...)` 跳过。
+- 为什么没自动续跑：
+  1. 自动续跑只在 Agent 模式生效；这次 Agent 关闭。
+  2. 即使开 Agent，`autoContinueReason` 面向「模型主动停但任务没做完」；3.5.2 也明确把失败 stream_state 排除在自动续跑之外，上游 idle 不属于它的职责。
+- 为什么没重试（真正的缺陷）：
+  - TS 的重试条件写成 `bad = 失败状态 && !visible`；这次已经流出半截正文，`visible` 非空 → `bad=false`，**一次重试都没发生**。
+  - 3.5.2 的 `_retryable_failure` 允许「半截正文整步重试」，上层先 `rewind` 回滚前端；TS 已有 rewind 逻辑，只是被 `!visible` 挡住了。
+- 修复：
+  - `api/chat.ts`：重试与备用服务商回退都去掉 `!visible` 条件——失败尝试的分片不进入历史，统一整步重试 + rewind。
+  - `web/chat.js`：`buildProcessFold` 默认一律收起（含失败），失败仍保留红点 /「查看失败」跳转；`FOLD_MEM_KEY` 升到 `v2`，让旧的开合记忆失效，新默认生效。
+  - `web/stream/stream-core.js`：流结束重排时只有用户手动展开过（`rec.toggled`）才保持展开，否则收起。
+- 新增测试：`retry-partial-flow.ts`——模拟「先吐半截正文再断流」，验证会自动重试、半截内容不落库、最终落库完整回答。
+- 验证：`tsc` 0 error；`retry-partial-flow`、`chat-compress`、`chat-overflow`、`agent-p1-flow` 全过。
+
+## [2026-12-02] 自动续跑从 Agent 独立
+
+- 问题：入口在 Agent 菜单 / Agent 设置页，Agent 没开时既看不到快捷开关，后端也被 `if (agentOn ...)` 整段跳过。
+- 后端（`api/chat.ts`）：
+  - 去掉自动续跑的 `agentOn` 门槛；`autoContinueReason` 仍接收 `agentMode=agentOn`，非 Agent 模式只命中「结尾在征询继续」分支。
+  - 非 Agent 模式最多自动续跑 2 次（`autoContinueLimit = 2`），避免模型反复追问造成死循环；Agent 模式保持原来的无上限。
+- 设置（`web/`）：
+  - 从 Agent 设置页移除自动续跑块；在「外观与对话 → 对话过程」新增强制可用的下拉（关闭 / 无上限）。
+  - `modal.js` 读取、`dirty.js` 收集、`core.js` 的 appearance 键清单、`help.js`/`registry.js` 的搜索路由同步到新位置。
+  - 配置键仍用 `agent_auto_continue`，避免旧配置迁移。
+- 快捷开关：`#agent-menu` 里的同名按钮保留，但设置中心不再依赖 Agent 开启。
+- 新增测试：`auto-continue-flow.ts`——`agent_enabled=false` 时模型结尾问「要不要我继续？」，验证会触发 `auto_continue` 并再跑一轮。
+- 验证：`tsc` 0 error；`auto-continue-flow`、`agent-p1-flow`、`stop-hook-flow` 全过；前端 settings JS `node --check` 通过。
+
+## [2026-12-02] 通知功能审计与提醒计划任务修复
+
+- 问题/决策：用户要求检查通知功能并做一轮更新优化。审计发现 TS 重写漏了 3.5.2 的提醒开关同步逻辑：
+  - 关闭总开关 /「系统通知」后，已注册的 Windows 计划任务不会注销，程序关了仍会弹；与设置页文案相反。
+  - 删除 / 修改旧提醒不同步计划任务，删了仍可能弹、改时间仍按旧时间弹。
+  - 设置页「添加提醒」走日历，不注册计划任务，和「程序关闭也能弹」的文案不符。
+  - `retire()` 只清载荷不注销任务，任务计划程序里不断堆积（审计时实际残留 11 个 `Galgame_monster_Reminder_*`，`tasks.json` 为空）。
+- 解决方案/原因：
+  - 新增 `domain/reminderSwitches.ts`（`switchOn` / `systemRemindersOn`），`scheduler.ts` 与 `calendar.ts` 共用，避免循环依赖。
+  - `scheduler.ts` 补 `planSwitchTasks()` / `applySwitches()`；`calendar.ts` 补 `nextOccurrenceAt()` / `syncLegacyNotify()` / `applySystemSwitch()`；`api/config.ts` 与 `api/settings.ts`（保存 / 回滚）调用 `afterConfigSave()`，只对提醒相关键同步。
+  - `retire()` 注销一次性任务；`notify.ps1` 在一次性提醒弹出后自删任务与载荷；`notify.prune()` 在启动时清掉不在保留集合里的任务与载荷。
+  - **清理范围必须限定默认数据目录**：计划任务名是全局的，测试 / 临时实例用空库跑 `prune` 会把真实提醒一起删掉（本轮实际发生过一次，已恢复）。`reminderSync` 用 `canPruneGlobal()` 只允许 `data/` 做全量清理，且保留集合为空且系统提醒仍开着时跳过清理。
+  - 设置页手动提醒改走 `/api/tasks` 的 `add_reminder`，复用 `addLegacyReminder()`：注册系统任务 + 并入工作台日程，避免两套逻辑。
+  - 重复提醒（每天 / 每周）改为 `New-ScheduledTaskTrigger -Daily / -Weekly`，程序关闭期间也能继续触发。
+  - 「应用内提醒」开关只控制会话消息，桌面通知不再被一起关掉；断线重连的快照会补发「等你回答 / 审批」通知。
+  - 通知设置从 Agent 页移到「语音与提醒」，新增「发送测试通知」与权限状态提示。
+- 相关代码：`ts/apps/server/src/domain/{notify,scheduler,calendar,reminderSwitches,reminderSync}.ts`、`ts/apps/server/src/api/{config,settings,tasks,chat}.ts`、`scripts/notify.ps1`、`web/{auto.js,index.html}`、`web/settings/{modal,dirty,core,panes-agent}.js`。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 534 pass。
+  - `tasks-api` 1/1（新增 `add_reminder` 并库断言）；`reminder_sync` 3 条单测通过。
+  - 实测注册每日 / 每周任务：触发器分别为 `MSFT_TaskDailyTrigger` / `MSFT_TaskWeeklyTrigger`；启动对账清掉 11 个残留任务与 6 个过期载荷，保留 5 个未来提醒。
+  - `node --check` 前端 5 个 JS 通过；`notify.ps1` 脚本块解析通过。
+
+## [2026-12-02] Agent 可靠性小修：验收执行器 / 压缩取消 / ui_context / 计划任务之后
+
+- 背景：通知功能修完后继续做「可靠性小修 + Agent 工程质量」一批，全部只读调研后按优先级实施。
+- 验收执行器：
+  - 问题：`ACCEPT_SAFE` 允许 16 个只读工具，但 `api/chat.ts` 只注入 `runReadTool`；`check_code / git_diff / visual_check` 等一律返回「未知工具」并判 failed。
+  - 修复：`acceptanceHandle()` 改为异步，`runTool` 支持 `Promise`；chat.ts 的 runner 先走 `runExtraTool`（带 `extraCtx`），未命中再回退 `runReadTool`。
+  - 测试：`agent_acceptance_run.test.ts`——检查工具通过、`run_command` 留 manual、runner 返回 null 时明确 failed。
+- 停止生成取消压缩：
+  - `/api/stop` 调 `cancelCompress(sid)`；手动压缩 `compressHistory(s, { stop: compressStopEvent(sid) })`，取消时回「已取消压缩」。
+  - 测试：`util_compress.test.ts` 新增取消后 `compressHistory` 立即返回 false。
+- 当前界面上下文：
+  - 前端 `ui_context` 之前只发不收；新增纯函数 `domain/chat/uiContext.ts`（白名单 mode=hall/module=stock + 对局/模拟日/标的），在 `chat.ts` 的 `dynTail` 末尾注入。
+  - 测试：`chat_ui_context.test.ts` 覆盖正常、非大厅/非股市、危险字符过滤。
+- 轨迹压缩事件：
+  - 轮首记录 `summary` 长度，轮末变化时写 `trajectory.compact(...)`；查看端原本已能解析 compact 事件。
+- 项目画像：
+  - `agent/langs.ts` 移植 `detect / profileLine`（语言 / 包管理器 / 构建 / 测试）；`agent/prompt.ts` 在 Agent + 沙箱时注入。
+  - 测试：`agent_langs.test.ts` 覆盖 Node/TS/bun 与 Python/poetry、空目录。
+- Python 符号图：
+  - 新增 Python `ast` 批量解析（一次子进程解析本轮新增/变更的 py 文件，confidence=high），解释器缺失 / 超时就回退原正则（low）；`INDEX_VERSION` 升到 5。
+  - 测试：`util_codesym_worktree.test.ts` 本机有 Python 时断言 high，否则接受 low。
+- 持久 shell：
+  - 仍是普通 PowerShell，未启用 AppContainer；本轮不硬做控制台句柄重定向，改为首次 `run/status` 明确提示，并写入 readme 已知限制。
+- 文档 / 注释：
+  - 修正 `assembly.ts`、`context.ts`、`exec.ts` 的过时 TODO / “尚未迁移”注释；readme 修正阅读器高级版面与 Python 符号图说明。
+- 教训：新增单测若在 `core.test.ts` 之前静态 import `@gm/shared`，会先缓存真实 `DATA_DIR`，导致 `GM_DATA_DIR` 失效；本轮把 `uiContextLine` 拆到无磁盘依赖的 `uiContext.ts`，测试才稳定。
+- 验证：`tsc` 0 error；`bun test tests/unit` 543 pass；`chat-compress`、`compress-history`、`plan-flow`、`agent-p1-flow`、`tasks-api` 均通过。
+
+## [2026-12-02] 自动续跑快捷开关移入「能力」浮层
+
+- 问题/决策：自动续跑已经从 Agent 后端逻辑独立，但工具条快捷开关仍藏在 Agent 的二级菜单里；不开 Agent 时看不到。
+- 解决方案：
+  - `web/index.html`：把 `.cap-continue` 块从 `#agent-menu` 移到 `#cap-tray` 直属，点击「能力」即可看到关闭 / 无上限两档。
+  - `web/settings/misc.js`：`syncAgentUI()` 的选择器从 `#agent-menu .continue-opt` 改为 `#cap-tray .continue-opt`。
+  - `web/css/shell.css`：补 `.cap-continue` 宽度与按钮铺满；帮助文案与 readme 同步更新。
+- 验证：`node --check` 前端 JS 通过；静态结构确认 `#agent-menu` / `#cap-tray` 闭合正确，能力浮层内直接可见开关。
+
+## [2026-12-02] 能力浮层改版：卡片网格 + 状态摘要
+
+- 问题/决策：能力浮层原来是一列胶囊按钮，开关多、层级平，状态只能靠颜色判断，视觉偏旧。
+- 解决方案：
+  - `web/index.html`：改成「标题 + 2×2 能力卡片 + 自动续跑分段开关」；保留 `#btn-think/#btn-search/#btn-agent/#btn-improve` 等全部 ID 与子菜单。
+  - 卡片显示图标、名称和动态副标题：思考档位、联网是否已开启 / 未配置密钥、Agent 沙箱目录、AI 优化方式。
+  - `web/composer-cap.js`：顶部摘要显示已开启能力；`init.js` / `send.js` / `misc.js` 同步卡片 `.on`、副标题与续跑状态。
+  - `web/css/shell.css`：360px 浮层、圆角 16px、毛玻璃、入场动画、卡片 active 底色、分段控件；窄屏 `max-width` 兜底。
+- 验证：本地静态预览 + 浏览器实测（599×680）PASS：4 张卡片 2×2 无重叠，自动续跑两档可见，控制台 0 error；顺手把 AI 优化副标题缩短为「轻改 · 可深化」，避免省略号。
+- 追加（同日）：原生黑色 `title` 悬浮提示改成浮层底部 `#cap-hint` 说明行（`data-tip` + 悬停/聚焦）；Agent / 自动续跑的开关结果改为 `#cap-summary` 就地反馈，不再弹底部黑色 toast。
+  - 验证：浏览器实测 PASS——悬停 Agent 卡片时 `#cap-hint` 显示说明、无原生 tooltip；点「无上限」后 `#cap-summary` 显示「自动续跑：无上限」并在约 2 秒后恢复；全程 `.toast-item` 数量为 0。
+
+## [2026-12-03] 全量检查与顺手修复
+
+- 检查方式：`tsc` + 543 条单测、后端 / 前端 / 测试数据文档三路只读复查、`data/` 实际占用统计。
+- 已顺手修复：
+  - `api/chat.ts`：切换备用服务商前，如果最后一次尝试已吐正文，先发 `rewind`，避免两段正文拼在一起。
+  - `api/tasks.ts`：`add` 改为拒绝所有过去时间（不再只拒绝 epoch <= 0）；`tasks-api` 增加 2020 年过去时间用例。
+  - `web/settings/data.js` / `history.js`：设置保存与历史回滚后同步 `syncSearchPill` / `syncAgentUI` / `syncThinkFromConfig`，避免工具条与能力浮层显示旧状态。
+  - `web/init.js` 暴露 `syncThinkFromConfig`；能力浮层 Esc 关闭后把焦点还给 `#btn-cap`；`#cap-summary` 加 `role=status`；think/agent 箭头补 `aria-haspopup/aria-controls`。
+  - `web/css/shell.css`：IDE 右侧聊天列只有 280–340px 时能力浮层向左展开，避免超出窗口被裁。
+  - 帮助文案「自动续跑 1/3」改为「n/上限」。
+- 仍待处理（按优先级）：
+  - P0：`git status` 里 `uiContext.ts`、`reminderSwitches.ts`、`reminderSync.ts` 与 5 个新测试仍未入库，直接推送会缺源文件。
+  - P2：通知重复触发器 / 批量注销 / prune 仍无测试；CI 与 `verify` 只跑单测，新集成用例不在 CI。
+  - P2：`.browser_profile` / `.computer` / `.electron_profile` 已达数百 MB（浏览器自动化与 Electron 壳的持久化配置，删除会丢登录态，未动）。
+  - P2：旧批注 `migrate_legacy` 未移植（只影响从未跑过 Python 迁移的用户）。
+  - P3：多个独立 Esc 监听会一次收起所有浮层，尚未收敛成浮层栈。
+- 缓存治理（同日追加，已完成）：
+  - 新增 `ts/apps/server/src/domain/cachePrune.ts`：`pruneReaderCache(root)` 只清 `ts-blocks-v1.json` / `glossary_*.json` / `t_*.json` 与 `crops/`、`formulas/`，**不动 `exports/`**；超过 200MB 或 90 天未用时按最久未用淘汰。`pruneSessionBackups(root)` 对 `sessions.json.bak-*` / `session_store.bak-*` 每个前缀只留最近 2 份。
+  - 接线：`index.ts` 启动维护块调用两者；`api/storage.ts` 每次压缩备份后立即剪枝，避免再堆积。
+  - 数据清理：删除 `data/saves`（4 个目录、81 份 `sv_*.json` 旧版本快照，代码已无任何读写，仅 sessions 删除时清理）、`data/doc_cache`（Python 遗留孤儿，全仓无引用）、17 份过期 `sessions.json.bak-*`，回收约 2.2GB。
+  - 测试：新增 `ts/tests/unit/util_cache_prune.test.ts`（超龄淘汰、按大小淘汰、备份保留份数）。
+- P1 阻塞治理（同日追加，已完成）：
+  - 提醒同步：`domain/notify.ts` 新增 `runPsAsync`（`Bun.spawn` + `await exited`，30s 超时）与 `registerMany()`——所有提醒拼成**一次** PowerShell，每个任务独立 `try/catch` 输出 `OK:<id>` / `FAIL:<id>` 并解析失败集合；`unregisterMany` / `prune` 改异步。
+  - `scheduler.applySwitches`、`calendar.applySystemSwitch` 改 async 并走批量注册；`reminderSync.afterConfigSave` 立即返回，`syncAll` 进串行 Promise 队列后台执行（连续保存不会并发起多个 PowerShell）。HTTP 响应不依赖同步结果。
+  - `codesym`：`BLOCKED_SEGMENTS` 加 `runtime`（发布包自带的 CPython 标准库有 7,435 个 .py，原来会吃光 `MAX_FILES=1500` 并让 ast 白跑数秒）；`repomap` 的 `IGNORE_DIRS` 同样加 `runtime`（否则每次 repo_map 都要遍历标准库）。
+  - 冒烟时发现真 bug：`codesym.derive()` 用普通对象做反向索引，源码里出现 `__proto__` / `constructor` 会命中原型链导致 `node(...)` 返回非索引节点并抛错（此前被 runtime 占满额度掩盖）。改为 `Object.create(null)`，并补单测。
+  - 验证：批量注册冒烟（2 条提醒一次 PowerShell 注册成功、批量注销后任务清空）；codesym 首次索引 862 个文件 / 844ms、二次 218ms，无 runtime 符号；`tsc` 0 error；`bun test tests/unit` 547 pass；`tasks-api` 1/1。
+- 最终验证：`tsc` 0 error；`bun test tests/unit` 547 pass；`tasks-api` 1/1；前端 6 个 JS `node --check` 通过。
+- README（同日全量更新）：新增「近期主要变化（3.6.2）」与「### 3.6.2（2026-12-03）」变更记录；补充 reader 淘汰、会话备份保留、`notify/` 目录、旧 `data/saves` / `data/doc_cache` 可删、`runtime/` 排除；技术债快照更新为 TS 435 文件 127083 行 / 单测 547 / 集成 73 个脚本。
+- 集成回归：73 个脚本逐个跑，72 个一次通过；`ide-tools.ts` 在整轮串行后失败、单独重跑通过（疑似端口 / 资源竞争，非本轮改动引入）。

@@ -12,6 +12,7 @@ import {
   savePatch,
   validatePatch,
 } from "../domain/settings.ts";
+import { afterConfigSave } from "../domain/reminderSync.ts";
 
 route("/api/settings/defaults")((h) => {
   return jsonResponse(
@@ -62,6 +63,7 @@ route("/api/settings")(async (h) => {
       String(body["source"] || "settings"),
     );
     if (!res.ok) return errJson(h, res.errors);
+    afterConfigSave(res.changed);
     return jsonResponse(
       { ok: true, history_id: res.history_id, changed: res.changed },
       200,
@@ -86,6 +88,7 @@ route("/api/settings")(async (h) => {
   if (op === "rollback") {
     const res = rollback(body["id"] ?? "");
     if (!res.ok) return errJson(h, res.errors);
+    afterConfigSave(res.changed ?? []);
     return jsonResponse(
       { ok: true, config: res.config ?? {}, changed: res.changed ?? [] },
       200,

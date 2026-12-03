@@ -11,11 +11,29 @@ import {
 import {
   dropTerminalBySid, getTerminalBySid, SHELL_AGENT, startTerminal, TerminalError,
 } from "../terminal.ts";
+import { available as sandboxAvailable } from "../sandboxWin.ts";
+import { loadConfig } from "../config.ts";
 
 type Dict = Record<string, unknown>;
 
 /** 每个会话记住「上次读到的绝对偏移」；close 时丢弃。 */
 const SHELL_OFF = new Map<string, number>();
+/** 每个会话只提示一次「持久 shell 未沙箱化」。 */
+const SHELL_WARNED = new Set<string>();
+
+function isolationNote(key: string): string {
+  if (SHELL_WARNED.has(key)) return "";
+  let enabled = true;
+  try {
+    enabled = loadConfig()["agent_os_sandbox"] !== false;
+  } catch {
+    enabled = true;
+  }
+  if (!enabled || !sandboxAvailable()) return "";
+  SHELL_WARNED.add(key);
+  return "⚠ 持久 shell 运行在普通 PowerShell 子进程里，未启用 AppContainer；"
+    + "需要 OS 级隔离时请改用 run_command。\n\n";
+}
 /** 同一 key 的调用串行化（Python 用 _SHELL_LOCK，这里用 promise 链）。 */
 const CHAINS = new Map<string, Promise<unknown>>();
 
@@ -66,7 +84,7 @@ async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOpti
     if (!t) return "终端未启动（还没有执行过 run）";
     const snap = t.snapshot(0);
     const tail = cleanOutput(snap.text.slice(-4000)).slice(-1200);
-    return "终端状态：" + (snap.alive ? "运行中" : "已退出")
+    return isolationNote(key) + "终端状态：" + (snap.alive ? "运行中" : "已退出")
       + "\n工作目录：" + (snap.cwd || sandbox)
       + "\n缓冲偏移：" + snap.off
       + (snap.truncated ? "（缓冲区已滚动，以下为当前全部）" : "")
@@ -137,13 +155,13 @@ async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOpti
   SHELL_OFF.set(key, off);
   let body = cleanOutput(got);
   if (!body) {
-    return "（命令已发送，" + wait + " 秒内没有输出；可能没被终端接收。"
+    return isolationNote(key) + "（命令已发送，" + wait + " 秒内没有输出；可能没被终端接收。"
       + "请重试一次，或用 action=read 继续取输出）";
   }
   if (Date.now() >= deadline && got) {
     body += "\n\n（命令可能仍在运行：用 read 继续取输出，interrupt 中断）";
   }
-  return body;
+  return isolationNote(key) + body;
 }
 
 /** 执行一次持久 shell 调用；失败（缺少会话 id 等）返回以 ❌ 开头的文本。 */

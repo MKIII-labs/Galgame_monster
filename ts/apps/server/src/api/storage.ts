@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { DATA_DIR, STORE_DIR } from "@gm/shared";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
+import { pruneSessionBackups } from "../domain/cachePrune.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
 import { loadSessions, saveSessions, storageStats } from "../domain/sessions.ts";
 import { compactData } from "../domain/sessionCompact.ts";
@@ -58,6 +59,7 @@ route("/api/storage/compact")(async (h) => {
     if (existsSync(STORE_DIR)) {
       backup = `${STORE_DIR}.bak-${stamp()}`;
       cpSync(STORE_DIR, backup, { recursive: true });
+      pruneSessionBackups(DATA_DIR);
     }
     saveSessions(data);
     after = storeSize();

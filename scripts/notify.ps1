@@ -10,6 +10,7 @@ $raw = Get-Content -LiteralPath $Payload -Raw -Encoding UTF8
 $data = $raw | ConvertFrom-Json
 $title = [string]$data.title
 $text = [string]$data.text
+$repeat = [string]$data.repeat
 if (-not $title) { $title = 'Galgame_monster' }
 if (-not $text) { $text = 'Reminder' }
 
@@ -69,3 +70,14 @@ if (Test-Path -LiteralPath $aumidFile -PathType Leaf) {
     if ($saved -and (Test-Path -LiteralPath $startLnk)) { $appId = $saved }
 }
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]::CreateToastNotifier($appId).Show($toast)
+
+# One-shot reminders unregister themselves after showing, so Task Scheduler does
+# not accumulate dead entries; repeating reminders keep their trigger.
+if (-not $repeat) {
+    try {
+        $key = [System.IO.Path]::GetFileNameWithoutExtension($Payload)
+        $taskName = 'Galgame_monster_Reminder_' + $key
+        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    } catch { }
+    try { Remove-Item -LiteralPath $Payload -Force -ErrorAction SilentlyContinue } catch { }
+}

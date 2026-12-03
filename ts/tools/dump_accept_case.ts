@@ -16,7 +16,7 @@ for (const step of (Array.isArray(c["steps"]) ? (c["steps"] as Dict[]) : [])) {
   const args = (step["args"] as Dict) ?? {};
   try {
     if (op === "handle") {
-      out.push(acceptanceHandle(s, args, {
+      out.push(await acceptanceHandle(s, args, {
         sandbox: "", agentOn: false, scope: (step["scope"] as string) ?? "",
       }));
     } else if (op === "norm_tool") {

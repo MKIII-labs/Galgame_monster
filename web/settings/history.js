@@ -121,6 +121,11 @@ async function rollbackSettingsHistory(id) {
     applyTheme(state.config.theme);
     if (typeof applyVisualPrefs === 'function') applyVisualPrefs(state.config);
     if (typeof ideApplyWhitespace === 'function') { try { ideApplyWhitespace(); } catch (e) { /* 忽略 */ } }
+    // 回滚后同步工具条 / 能力浮层，避免显示旧开关
+    state.searchEnabled = !!state.config.search_enabled && hasSearchKey();
+    if (typeof syncSearchPill === 'function') syncSearchPill();
+    if (typeof syncAgentUI === 'function') syncAgentUI();
+    if (typeof window.syncThinkFromConfig === 'function') window.syncThinkFromConfig();
     if (typeof loadSettingsHistory === 'function') loadSettingsHistory();
     toast('已回滚到所选版本（密钥保持当前值）');
   } catch (e) {

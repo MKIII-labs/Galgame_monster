@@ -1700,9 +1700,10 @@ async function streamChat(extra, resume, attach, opts) {
       // 正文按段落 + 提问卡按真实位置排开。后台会话不重绘。
       const rebuild = !bg && doneBlocks && doneBlocks.length;
       if (rebuild) {
-        // 收尾重排沿用流式期间每条过程折叠的真实开合状态（用户手动展开的不要又被收起）
+        // 收尾重排默认收起；只有用户手动展开过（toggled）才沿用展开状态
         const alive = liveFlows.filter((rec) => rec.wrap && rec.wrap.isConnected);
-        const openMap = alive.map((rec) => !rec.wrap.classList.contains('collapsed'));
+        const openMap = alive.map((rec) => (rec.toggled
+          ? !rec.wrap.classList.contains('collapsed') : false));
         const wasOpen = openMap.length ? openMap[openMap.length - 1] : false;
         // 重排会换掉整段 DOM：记下视口里第一条过程折叠的位置，重建后补偿滚动，
         // 避免「正在看第 4 条，收尾时页面跳走」。

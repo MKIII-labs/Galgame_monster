@@ -6,6 +6,9 @@ import { expect, test } from "bun:test";
 import {
   compressBlocked, noteCompressResult, recoverOverflow, summaryInfo, trimHistoryToBudget,
 } from "../../apps/server/src/domain/context.ts";
+import {
+  beginCompress, cancelCompress, compressHistory, compressStopEvent, endCompress,
+} from "../../apps/server/src/domain/compress.ts";
 
 test("压缩熔断：连续失败 3 次熔断 600s，成功清零", () => {
   const sid = "s_breaker";
@@ -23,6 +26,17 @@ test("压缩熔断：连续失败 3 次熔断 600s，成功清零", () => {
   noteCompressResult(sid, true, t0 + 702);
   expect(compressBlocked(sid, t0 + 703)).toBe(false);
   expect(compressBlocked("", t0)).toBe(false);
+});
+
+test("cancelCompress：停止信号能中断手动压缩", async () => {
+  const sid = "s_cancel_" + Date.now().toString(36);
+  expect(beginCompress(sid)).toBe(true);
+  expect(cancelCompress(sid)).toBe(true);
+  const stop = compressStopEvent(sid);
+  expect(stop?.isSet()).toBe(true);
+  expect(await compressHistory({ id: sid, messages: [] }, { stop })).toBe(false);
+  endCompress(sid);
+  expect(compressStopEvent(sid)).toBeNull();
 });
 
 test("trimHistoryToBudget：保留 system 与最近消息，中间折成提示", () => {

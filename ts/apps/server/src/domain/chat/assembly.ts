@@ -1,9 +1,9 @@
 /**
  * 聊天提示装配：对齐 app/prompt_assembly.py 与 app/context.py 的相关纯函数。
  *
- * 本阶段只覆盖「纯文本对话」需要的最小集合：全局规则 / 场景模板 / 系统时间 /
- * 历史消息拼接 / 历史过程压缩 / 引用规整。记忆工具说明、检索注入、Agent 工具
- * 提示等尚未移植（见 TODO）。
+ * 本文件只放可复用的装配纯函数：全局规则 / 场景模板 / 系统时间 / 当前界面 /
+ * 历史消息拼接 / 历史过程压缩 / 引用规整。记忆工具说明、检索注入与 Agent 工具
+ * 提示由 api/chat.ts 按本轮能力组装。
  */
 import type { Session } from "@gm/shared";
 import { loadConfig } from "../config.ts";
@@ -71,6 +71,8 @@ export function systemClockText(now: Date = new Date()): string {
     + "仍以本行为准；除非用户要求精确到秒，否则不要反复追问当前时间。）";
 }
 
+export { uiContextLine } from "./uiContext.ts";
+
 /** 稳定段系统提示：全局规则 + 场景模板 + 执行纪律（对齐 base_system_parts 的 fixed）。 */
 export function baseSystemFixed(s: Session | null): string {
   let manual = "";
@@ -86,7 +88,7 @@ export function baseSystemFixed(s: Session | null): string {
     fixed = fixed ? fixed + "\n\n" + block : block;
   }
   if (manual) fixed += EXECUTION_RULES;
-  // TODO(migration): Skill 索引 / 只读画像 尚未移植。
+  // Skill 索引由 api/chat.ts 注入；只读画像在 3.5.2 也没有调用方，这里不生成。
   return fixed;
 }
 

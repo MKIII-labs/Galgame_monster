@@ -1284,12 +1284,19 @@
               <svg class="ic"><use href="#i-gear"/></svg>能力<span id="cap-dot" class="cap-dot hidden" aria-hidden="true"></span>
             </button>
             <div id="cap-tray" class="cap-tray hidden" role="group" aria-label="能力开关">
-            <span class="think-wrap">
-              <button id="btn-think" class="pill" title="开启 / 关闭深度思考">
-                <svg class="ic"><use href="#i-sparkle"/></svg>深度思考
+            <div class="cap-head">
+              <span class="cap-head-title">能力</span>
+              <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
+            </div>
+            <div class="cap-grid">
+            <div class="cap-card think-wrap">
+              <button id="btn-think" class="pill cap-main" data-tip="开启 / 关闭深度思考；开启后右侧箭头可调档位" aria-label="开启或关闭深度思考">
+                <span class="cap-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                <span class="cap-text"><b>深度思考</b><i id="cap-think-sub">未开启</i></span>
               </button>
               <button id="btn-think-more" class="think-more hidden" type="button"
-                      title="思考档位：低 / 中 / 高 / 最高" aria-label="思考档位" aria-expanded="false">
+                      data-tip="思考档位：低 / 中 / 高 / 最高" aria-label="思考档位"
+                      aria-haspopup="menu" aria-controls="think-menu" aria-expanded="false">
                 <svg class="ic"><use href="#i-chevron"/></svg>
               </button>
               <div id="think-menu" class="think-menu hidden">
@@ -1311,16 +1318,21 @@
                   <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
                 </button>
               </div>
-            </span>
-            <button id="btn-search" class="pill" title="开启 / 关闭联网搜索">
-              <svg class="ic"><use href="#i-search"/></svg>联网搜索
-            </button>
-            <span class="agent-wrap">
-              <button id="btn-agent" class="pill" title="开启 / 关闭 Agent 沙箱：模型可在指定目录内自主读写文件，并执行白名单内的命令">
-                <svg class="ic"><use href="#i-terminal"/></svg>Agent
+            </div>
+            <div class="cap-card search-wrap">
+              <button id="btn-search" class="pill cap-main" data-tip="开启 / 关闭联网搜索；未配置搜索密钥时不可用" aria-label="开启或关闭联网搜索">
+                <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
+                <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
+              </button>
+            </div>
+            <div class="cap-card agent-wrap">
+              <button id="btn-agent" class="pill cap-main" data-tip="开启 / 关闭 Agent 沙箱：模型可在指定目录内自主读写文件，并执行白名单内的命令" aria-label="开启或关闭 Agent 沙箱">
+                <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">未开启</i></span>
               </button>
               <button id="btn-agent-more" class="agent-more hidden" type="button"
-                      title="Agent 设置：沙箱目录 / 写入与命令审批" aria-label="Agent 设置" aria-expanded="false">
+                      data-tip="Agent 设置：沙箱目录 / 写入与命令审批" aria-label="Agent 设置"
+                      aria-haspopup="menu" aria-controls="agent-menu" aria-expanded="false">
                 <svg class="ic"><use href="#i-chevron"/></svg>
               </button>
               <div id="agent-menu" class="agent-menu hidden">
@@ -1359,30 +1371,19 @@
                     <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
                   </button>
                 </div>
-                <div class="agent-approval">
-                  <div class="agent-approval-cap">自动续跑（任务没做完时自己继续）</div>
-                  <button class="approve-opt continue-opt" type="button" data-continue="0" title="关闭：每轮结束就停，需要你先说「继续」">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>
-                    <span class="approve-opt-text"><b>关闭</b><i>每轮结束就停</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
-                  <button class="approve-opt continue-opt" type="button" data-continue="-1" title="无上限：一直推到任务做完或达到「单轮最多调用轮次」；连续 3 次续跑都没执行工具会自动停">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-refresh"/></svg></span>
-                    <span class="approve-opt-text"><b>无上限</b><i>一直推到做完</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
-                </div>
               </div>
-            </span>
-            <div class="improve-wrap">
-              <button id="btn-improve" class="pill cap-action"
-                      title="AI 优化输入（Ctrl+I）：轻改，保留原话去歧义">
-                <svg class="ic"><use href="#i-sparkle"/></svg>AI 优化输入
+            </div>
+            <div class="cap-card improve-wrap">
+              <button id="btn-improve" class="pill cap-main cap-action"
+                      data-tip="AI 优化输入（Ctrl+I）：轻改，保留原话去歧义" aria-label="AI 优化输入">
+                <span class="cap-ico"><svg class="ic"><use href="#i-bulb"/></svg></span>
+                <span class="cap-text"><b>AI 优化</b><i>轻改 · 可深化</i></span>
               </button>
               <button id="btn-improve-more" class="improve-more" type="button"
-                      title="更多优化方式：深度具体化（Ctrl+Shift+I）" aria-label="更多优化方式"
+                      data-tip="更多优化方式：深度具体化（Ctrl+Shift+I）" aria-label="更多优化方式"
                       aria-haspopup="menu" aria-expanded="false">▾</button>
             </div>
+            </div><!-- /.cap-grid -->
             <div id="improve-menu" class="improve-menu hidden" role="menu" aria-label="优化方式">
               <button type="button" role="menuitem" data-improve="polish">
                 <b>轻改</b><i>保留原话，补指代 / 补产出</i>
@@ -1391,6 +1392,17 @@
                 <b>深度具体化</b><i>自动：按输入结构扩写 / 可切换任务单 · Ctrl+Shift+I</i>
               </button>
             </div>
+            <div class="cap-continue" data-search="自动续跑 继续 未完成 关闭 无上限">
+              <div class="cap-continue-head">
+                <span>自动续跑</span>
+                <i id="cap-continue-sub">关闭</i>
+              </div>
+              <div class="cap-seg" role="group" aria-label="自动续跑">
+                <button class="continue-opt" type="button" data-continue="0" data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
+                <button class="continue-opt" type="button" data-continue="-1" data-tip="无上限：一直推到任务做完或达到「单轮最多调用轮次」；连续 3 次续跑都没执行工具会自动停">无上限</button>
+              </div>
+            </div>
+            <div class="cap-hint" id="cap-hint" aria-live="polite">点按卡片切换；带箭头的可展开设置</div>
             </div><!-- /#cap-tray -->
             <button id="btn-ref-note" class="pill hidden"
                     title="把当前笔记整篇作为参考，随下一条消息一起发送">
@@ -1597,14 +1609,36 @@
           <p class="hint">关闭总开关后，下面四项全部停止；已注册的 Windows 计划任务也会一并注销。
             提醒任务本身不会删除，重新打开后按原计划继续。</p>
           <label class="check-row" data-search="提醒 应用内 会话消息">
-            <input type="checkbox" id="reminder-inapp-enabled"> 到点后在会话里提醒（应用内）
+            <input type="checkbox" id="reminder-inapp-enabled"> 到点后在会话里写一条提醒
           </label>
+          <p class="hint">只控制会话消息；桌面横幅 / 提示音由下面「通知」开关控制。</p>
           <label class="check-row" data-search="提醒 系统通知 Windows 计划任务">
             <input type="checkbox" id="reminder-system-enabled"> 同时弹 Windows 系统通知（程序关闭也能弹）
           </label>
           <label class="check-row" data-search="日程 日历 提醒">
             <input type="checkbox" id="reminder-calendar-enabled"> 日程到点提醒
           </label>
+          <h4 class="set-group" data-search="通知 横幅 提示音 音量 完成 等待回答 审批 出错">通知</h4>
+          <label class="check-row" data-search="通知 横幅 系统 弹窗">
+            <input type="checkbox" id="notify-banner"> 显示系统通知横幅
+          </label>
+          <label class="check-row" data-search="通知 提示音 声音">
+            <input type="checkbox" id="notify-sound"> 播放提示音
+          </label>
+          <label class="check-row" data-search="通知 完成 任务">
+            <input type="checkbox" id="notify-done"> 任务完成时提醒
+          </label>
+          <label class="check-row" data-search="通知 等待回答 提问 待回答 审批 批准 操作">
+            <input type="checkbox" id="notify-ask"> AI 等你回答 / 批准 / 动手操作时提醒
+          </label>
+          <label class="check-row" data-search="通知 失败 出错 异常 中断">
+            <input type="checkbox" id="notify-error"> 任务失败 / 出错时提醒
+          </label>
+          <label class="field-label" data-search="通知 音量 提示音">提示音音量</label>
+          <input id="notify-volume" class="field-input" type="range" min="0" max="100" step="5" value="60">
+          <button id="notify-test" class="ghost wide" type="button">发送测试通知</button>
+          <p class="hint" id="notify-perm-hint">系统通知：检查中…</p>
+          <p class="hint">横幅与声音分开控制：关掉横幅仍可只留提示音。提示音由本机合成，不需要音频文件。</p>
           <h4 class="set-group">定时提醒（新提醒进入工作台）</h4>
           <p class="hint" id="remind-syshint">系统通知：检查中…</p>
           <label class="field-label">时间</label>
@@ -1943,6 +1977,13 @@
             <input type="checkbox" id="ui-process-follow"> 过程步骤自动跟随（滚到当前步骤；用户上翻时暂停）
           </label>
           <p class="hint">开启后，过程折叠区里每出现一个新步骤会自动带进视野，但不强行拉到整条消息底部；你往上翻立即暂停，回到底部或点右下「回到底部」恢复。关闭后只更新「N 步」统计，不再自动滚动（当前步骤高亮与已完成步骤的自动收起仍然生效）。</p>
+
+          <h4 class="set-group" data-search="自动续跑 继续 任务 未完成 收尾">自动续跑</h4>
+          <select id="auto-continue-mode" class="field-input" data-search="自动续跑 继续 任务 未完成 关闭 无上限 普通对话">
+            <option value="-1">无上限（想收尾但没做完时自己继续）</option>
+            <option value="0">关闭（每轮结束就停，等你说「继续」）</option>
+          </select>
+          <p class="hint">不需要开启 Agent。普通对话里，模型结尾问「要不要继续」或明显没写完时，由程序自动推它往下做；Agent 模式还会检查计划里未完成的步骤。非 Agent 模式最多自动续跑 2 次，避免死循环。</p>
 
           <h4 class="set-group" data-search="头像 表情 眼睛 动效 生动 眨眼 光标">AI 头像动效</h4>
           <select id="avatar-motion" class="field-input" data-search="头像 表情 眼睛 动效 生动 眨眼 跟随 光标">
@@ -2370,7 +2411,7 @@
               <li><strong>改动可撤回</strong>：每次写操作生成一张工具卡片，点卡片上的「撤回」即可恢复该次改动。</li>
               <li><strong>读沙箱外</strong>：可以直接用<strong>绝对路径</strong>读取沙箱外的文件（与 Trae 一致）；秘密文件、本项目 <code>data/</code> 与禁止目录仍会被拒绝，<strong>写入仍只在沙箱内</strong>。</li>
               <li><strong>中途提问</strong>：需要你决策时，AI 会在对话里弹出一张<strong>提问卡</strong>（可点选项或自己输入），你回答后它会<strong>原地继续</strong>，不用重新发消息。<strong>提问与 Agent 无关，不选沙箱也能用</strong>。</li>
-              <li><strong>相关设置</strong>：轮次、重复拦截、自动续跑次数、命令超时在「设置 → Agent 执行」。</li>
+              <li><strong>相关设置</strong>：轮次、重复拦截、命令超时在「设置 → Agent 执行」；自动续跑在工具条「能力」浮层或「设置 → 外观与对话」。</li>
             </ul>
           </div>
         </details>
@@ -2416,12 +2457,12 @@
         <details class="help-sec" data-search="自动续跑 继续 继续输出 收尾 要不要 上限 次数">
           <summary>自动续跑：什么时候自己继续、什么时候会停</summary>
           <div class="help-body">
-            <p>模型有时会在其实没做完的时候收尾，等你再说一遍「继续」。自动续跑就是省掉这一步：它想收尾时先检查一遍，没做完就自己推它往下做，过程流里留一条「自动续跑 1/3」的浅提示，你能看出不是卡住了。</p>
+            <p>模型有时会在其实没做完的时候收尾，等你再说一遍「继续」。自动续跑就是省掉这一步：它想收尾时先检查一遍，没做完就自己推它往下做，过程流里留一条「自动续跑 n/上限」的浅提示，你能看出不是卡住了。</p>
             <ul>
               <li><strong>三种触发</strong>：① 计划里还有没做完的步骤；② 没有计划，但结尾在问「要不要 / 需要我」；③ 是开发型任务、既没建计划也没动手，催一次让它先列计划。</li>
               <li><strong>什么时候放行</strong>：计划全部完成（含 blocked），或它明确说了「已完成 / 改完了」，就直接结束，不会硬拖。</li>
               <li><strong>显式收尾</strong>：模型可以调用 <code>finish</code> 声明本轮完成（可带面向用户的摘要、未完成说明与内部操作明细）；计划里还有未完成的步骤时，这个声明不会被采纳，会继续跑。</li>
-              <li><strong>次数上限</strong>：默认 3 次，可在工具条的 Agent 菜单或「设置 → Agent 执行」里改成关闭 / 3 / 5。到上限就正常停下，等你决定。</li>
+              <li><strong>次数上限</strong>：只有「关闭 / 无上限」两档，可在工具条「能力」浮层或「设置 → 外观与对话 → 自动续跑」调整。非 Agent 模式最多自动续跑 2 次，到上限就正常停下，等你决定。</li>
               <li><strong>为什么不再问「要不要继续」</strong>：提问通道收紧了——实现细节、命名、先改哪个文件都由它自己定；真要你决策时会弹「提问卡」，而不是在正文里问一句然后停下。</li>
             </ul>
           </div>

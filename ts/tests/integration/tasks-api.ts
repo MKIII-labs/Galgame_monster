@@ -114,6 +114,11 @@ async function main(): Promise<void> {
   });
   check("时间已过去", past["__status"] === 400
     && past["error"] === "时间已过去", JSON.stringify(past));
+  const pastPositive = await post(base, "/api/tasks", {
+    op: "add", session_id: SID, at: "2020-01-01 00:00",
+  });
+  check("1970 后的过去时间也拒绝", pastPositive["__status"] === 400
+    && pastPositive["error"] === "时间已过去", JSON.stringify(pastPositive));
 
   const at = localStamp(new Date(Date.now() + 3600_000));
   const added = await post(base, "/api/tasks", {
@@ -155,6 +160,20 @@ async function main(): Promise<void> {
   check("删除提醒", removed["ok"] === true, JSON.stringify(removed));
   const removedAgain = await post(base, "/api/tasks", { op: "delete", id: task["id"] });
   check("重复删除返回 false", removedAgain["ok"] === false, JSON.stringify(removedAgain));
+
+  // 设置页「添加提醒」：注册系统任务 + 并入工作台日程，且不重复留在 tasks.json
+  const reminderAt = localStamp(new Date(Date.now() + 7200_000));
+  const legacy = await post(base, "/api/tasks", {
+    op: "add_reminder", session_id: SID, at: reminderAt, text: "开会",
+  });
+  const legacyEvent = (legacy["event"] as Dict) ?? {};
+  check("新增提醒并入日程", legacy["ok"] === true
+    && String(legacy["task_id"]).startsWith("t_")
+    && legacyEvent["source"] === "legacy_reminder"
+    && legacyEvent["source_id"] === legacy["task_id"], JSON.stringify(legacy).slice(0, 300));
+  const listAfterLegacy = await post(base, "/api/tasks", { op: "list" });
+  check("并库后不在任务列表", (listAfterLegacy["tasks"] as Dict[]).length === 0,
+    JSON.stringify(listAfterLegacy));
 
   const unknown = await post(base, "/api/tasks", { op: "nope" });
   check("未知操作 400", unknown["__status"] === 400

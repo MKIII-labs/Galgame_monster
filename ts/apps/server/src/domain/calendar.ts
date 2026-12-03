@@ -9,6 +9,8 @@
 import { randomBytes } from "node:crypto";
 import { getDb, initDb } from "./db.ts";
 import { publish } from "./eventsBus.ts";
+import * as notify from "./notify.ts";
+import { systemRemindersOn } from "./reminderSwitches.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -514,6 +516,7 @@ export function createEvent(input: CreateEventInput): Dict {
   ev["_conflicts"] = conflict.map((c) => ({
     id: c["id"], title: c["title"], start_at: c["occurrence_at"],
   }));
+  if (ev["source"] === "legacy_reminder") syncLegacyNotify(ev);
   publish({ type: "calendar_update" });
   return ev;
 }
@@ -548,14 +551,24 @@ export function updateEvent(eidIn: unknown, fields: Dict): Dict | null {
   vals.push(eid);
   db().query(`UPDATE events SET ${sets.join(", ")}, updated_at=? WHERE id=?`)
     .run(...(vals as never[]));
+  const ev2 = getEvent(eid);
+  // 旧提醒改了时间 / 重复规则 / 状态后，让 Windows 计划任务跟着变；
+  // 否则删了还会弹、改时间仍按旧时间弹。
+  if (ev2 && ev2["source"] === "legacy_reminder") syncLegacyNotify(ev2);
   publish({ type: "calendar_update" });
-  return getEvent(eid);
+  return ev2;
 }
 
 export function deleteEvent(eidIn: unknown): boolean {
   const eid = String(eidIn ?? "");
+  const ev = getEvent(eid);
   const res = db().query("DELETE FROM events WHERE id=?").run(eid);
   if (Number(res.changes) > 0) {
+    if (ev && ev["source"] === "legacy_reminder") {
+      const key = String(ev["source_id"] || ev["id"]);
+      notify.unregister(key);
+      notify.cleanupPayload(key);
+    }
     publish({ type: "calendar_update" });
     return true;
   }
@@ -928,6 +941,75 @@ export function purgeExpired(before?: unknown): number {
   const rows = rowList("SELECT id FROM events WHERE rrule='' AND end_at <= ?", [cutoff]);
   for (const row of rows) deleteEvent(row["id"]);
   return rows.length;
+}
+
+/** 旧提醒下一次触发时间；没有下一次（一次性且已过）返回 0。 */
+export function nextOccurrenceAt(ev: Dict, after: number): number {
+  const occ = occurrences(ev, after + 1, after + 370 * 86400);
+  return occ.length ? occ[0] : 0;
+}
+
+function legacyRepeat(ev: Dict): "" | "daily" | "weekly" {
+  const rule = String(ev["rrule"] ?? "").toUpperCase();
+  if (rule.includes("FREQ=DAILY")) return "daily";
+  if (rule.includes("FREQ=WEEKLY")) return "weekly";
+  return "";
+}
+
+/**
+ * 把一条旧提醒同步成 Windows 计划任务；关掉系统通知 / 已过期时注销。
+ * 新增、修改、删除、启动清理都走这里，避免「删了还弹、改时间按旧时间弹」。
+ */
+export function syncLegacyNotify(ev: Dict): boolean {
+  if (!notify.available() || ev["source"] !== "legacy_reminder") return false;
+  const key = String(ev["source_id"] || ev["id"]);
+  const next = ev["status"] === "active" ? nextOccurrenceAt(ev, Date.now() / 1000) : 0;
+  if (!systemRemindersOn() || !next) {
+    notify.unregister(key);
+    notify.cleanupPayload(key);
+    return false;
+  }
+  const [ok] = notify.register(
+    key, new Date(next * 1000), String(ev["title"] ?? "提醒"),
+    String(ev["notes"] ?? ""), legacyRepeat(ev),
+  );
+  return ok;
+}
+
+/**
+ * 提醒总开关 / 系统通知开关变化后，同步旧提醒的 Windows 计划任务。
+ * 返回仍然保留的提醒 key（供启动清理使用）。批量注册只起一次 PowerShell。
+ */
+export async function applySystemSwitch(): Promise<Set<string>> {
+  const keep = new Set<string>();
+  if (!notify.available()) return keep;
+  const on = systemRemindersOn();
+  const rows = rowList(
+    "SELECT * FROM events WHERE status='active' AND source='legacy_reminder'",
+  );
+  const drop: string[] = [];
+  const items: notify.RegisterItem[] = [];
+  rows.forEach((ev) => {
+    const key = String(ev["source_id"] || ev["id"]);
+    const next = nextOccurrenceAt(ev, Date.now() / 1000);
+    if (!on || !next) {
+      if (!next) updateEvent(ev["id"], { status: "done" });
+      drop.push(key);
+      return;
+    }
+    items.push({
+      id: key,
+      at: new Date(next * 1000),
+      title: String(ev["title"] ?? "提醒"),
+      text: String(ev["notes"] ?? ""),
+      repeat: legacyRepeat(ev),
+    });
+    // 注册失败也保留：启动清理不该把可能仍然有效的旧任务删掉。
+    keep.add(key);
+  });
+  await notify.registerMany(items);
+  await notify.unregisterMany(drop);
+  return keep;
 }
 
 export interface DueReminder {

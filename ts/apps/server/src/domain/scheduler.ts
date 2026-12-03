@@ -12,7 +12,10 @@ import { loadConfig } from "./config.ts";
 import { publish } from "./eventsBus.ts";
 import { findSession, loadSessions, saveSessions } from "./sessions.ts";
 import * as notify from "./notify.ts";
-import { dueReminders } from "./calendar.ts";
+import { createEvent, dueReminders } from "./calendar.ts";
+import { switchOn, systemRemindersOn } from "./reminderSwitches.ts";
+
+export { switchOn } from "./reminderSwitches.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -64,19 +67,6 @@ export function parseAt(v: unknown): number | null {
   return parseLocal(s);
 }
 
-/** 提醒开关：缺失 / true 都算开。 */
-export function switchOn(key: string, def = true, cfg: Dict = loadConfig()): boolean {
-  try {
-    const v = cfg[key] === undefined ? def : cfg[key];
-    if (typeof v === "string") {
-      return !["false", "0", "no", "off"].includes(v.trim().toLowerCase());
-    }
-    return Boolean(v);
-  } catch {
-    return def;
-  }
-}
-
 function loadTasks(): { items: Dict[] } {
   const data = readJson<unknown>(TASKS_FILE, null);
   if (!data || typeof data !== "object" || Array.isArray(data)) return { items: [] };
@@ -113,7 +103,7 @@ function defaultTitle(text: string): string {
 /** 新增提醒；reminder 会同时注册 Windows 计划任务（系统通知的唯一来源）。 */
 export function addTask(
   sessionId: string, at: number, text = "", kind = "reminder",
-  repeat = "", title = "",
+  repeat = "", title = "", registerSystem = true,
 ): Dict {
   const task: Dict = {
     id: newId(),
@@ -133,8 +123,42 @@ export function addTask(
   const data = loadTasks();
   data.items.push(task);
   saveTasks(data);
-  if (kind === "reminder") syncSystemTask(task);
+  if (kind === "reminder" && registerSystem) syncSystemTask(task);
   return task;
+}
+
+/**
+ * 新增提醒：注册 Windows 计划任务（程序关着也能弹），再并入工作台「日程」。
+ *
+ * 先 addTask 拿到 id（暂不注册），再建一条 legacy_reminder 事件；由事件统一注册
+ * Windows 计划任务，建完从 tasks.json 移除但 unregister=false，避免同一提醒响两次。
+ * 日历创建失败时保留 tasks.json 里的任务，至少还能在应用内提醒。
+ */
+export function addLegacyReminder(
+  sessionId: string, at: number, text = "", repeat = "", title = "",
+): { task: Dict; event: Dict | null } {
+  // 先不注册：createEvent 里的 syncLegacyNotify 会统一注册，避免同一提醒跑两次 PowerShell。
+  const task = addTask(sessionId, at, text, "reminder", repeat, title, false);
+  let event: Dict | null = null;
+  try {
+    event = createEvent({
+      title: String(task["title"] ?? "提醒"),
+      start_at: at,
+      end_at: at + 60,
+      notes: text,
+      rrule: repeat === "daily" ? "FREQ=DAILY" : (repeat === "weekly" ? "FREQ=WEEKLY" : ""),
+      remind_before: 0,
+      check_conflict: false,
+      source: "legacy_reminder",
+      source_id: task["id"],
+      session_id: sessionId,
+    });
+    removeTask(task["id"], false);
+  } catch {
+    // 工作台同步失败时退回任务表，至少还能在应用内提醒。
+    syncSystemTask(task);
+  }
+  return { task, event };
 }
 
 export function removeTask(taskId: unknown, unregister = true): boolean {
@@ -168,9 +192,56 @@ function syncSystemTask(task: Dict): boolean {
   const at = new Date(Number(task["at"] ?? 0) * 1000);
   const [ok, info] = notify.register(
     task["id"], at, String(task["title"] ?? "提醒"), String(task["text"] ?? ""),
+    String(task["repeat"] ?? ""),
   );
   if (!ok) console.log(`[提醒] 注册系统计划任务失败：${info}`);
   return ok;
+}
+
+/** 纯决策：按开关决定哪些提醒需要注册 / 注销（便于单测，不碰 PowerShell）。 */
+export function planSwitchTasks(
+  tasks: Dict[], systemOn: boolean,
+): { sync: string[]; remove: string[] } {
+  const sync: string[] = [];
+  const remove: string[] = [];
+  tasks.forEach((task) => {
+    if (task["kind"] !== "reminder") return;
+    const id = String(task["id"] ?? "");
+    if (!id) return;
+    if (systemOn && task["enabled"] && !task["paused"]) sync.push(id);
+    else remove.push(id);
+  });
+  return { sync, remove };
+}
+
+/**
+ * 设置里的提醒开关变化后，同步已有提醒的 Windows 计划任务。
+ *
+ * 总开关或「系统通知」关掉时必须注销已注册任务，否则程序关了 Windows 仍会弹，
+ * 用户会以为开关没生效。返回仍然保留的提醒 id（供启动清理使用）。
+ * 批量注册走一次异步 PowerShell，避免每条提醒各起一个进程。
+ */
+export async function applySwitches(): Promise<Set<string>> {
+  const systemOn = systemRemindersOn();
+  const plan = planSwitchTasks(listTasks(), systemOn);
+  const keep = new Set<string>();
+  const items: notify.RegisterItem[] = [];
+  plan.sync.forEach((id) => {
+    const task = findTask(id);
+    if (!task) return;
+    items.push({
+      id,
+      at: new Date(Number(task["at"] ?? 0) * 1000),
+      title: String(task["title"] ?? "提醒"),
+      text: String(task["text"] ?? ""),
+      repeat: String(task["repeat"] ?? ""),
+    });
+    // 注册失败也保留：启动清理不该把可能仍然有效的旧任务删掉。
+    keep.add(id);
+  });
+  await notify.registerMany(items);
+  await notify.unregisterMany(plan.remove);
+  return keep;
 }
 
 function appendMessage(sid: unknown, content: string, auto = true): boolean {
@@ -188,6 +259,8 @@ function appendMessage(sid: unknown, content: string, auto = true): boolean {
 }
 
 function retire(task: Dict): void {
+  // 一次性提醒已经触发，计划任务不再需要；不注销会一直留在任务计划程序里。
+  notify.unregister(task["id"]);
   notify.cleanupPayload(task["id"]);
   const data = loadTasks();
   data.items = data.items.filter((t) => t["id"] !== task["id"]);
@@ -196,14 +269,14 @@ function retire(task: Dict): void {
 
 function fireReminder(task: Dict, now: number, deliver = true): void {
   const body = String(task["text"] ?? "").trim() || "时间到了";
-  if (deliver) {
-    appendMessage(task["session_id"], "⏰ **提醒**：" + body);
-    publish({
-      type: "notify", kind: "reminder",
-      session_id: task["session_id"], task_id: task["id"],
-      title: task["title"] || "提醒", text: body,
-    });
-  }
+  // deliver 只控制「会话里写不写消息」；桌面通知仍要发，否则关掉应用内提醒
+  // 会把系统横幅一起关掉（开关名字只写了会话内提醒）。
+  if (deliver) appendMessage(task["session_id"], "⏰ **提醒**：" + body);
+  publish({
+    type: "notify", kind: "reminder",
+    session_id: task["session_id"], task_id: task["id"],
+    title: task["title"] || "提醒", text: body,
+  });
   const repeat = String(task["repeat"] ?? "");
   if (repeat === "daily" || repeat === "weekly") {
     const step = repeat === "daily" ? 86400 : 7 * 86400;
@@ -227,15 +300,14 @@ function tickCalendar(now: number): string[] {
     if (inapp && item.session_id) {
       appendMessage(item.session_id, "⏰ **提醒**：" + item.text);
     }
-    if (inapp) {
-      publish({
-        type: "notify", kind: "reminder",
-        session_id: item.session_id,
-        task_id: item.source_id || item.event_id,
-        title: item.title,
-        text: item.text,
-      });
-    }
+    // 应用内开关只影响会话消息；桌面通知始终投递（横幅 / 声音由「通知」开关控制）。
+    publish({
+      type: "notify", kind: "reminder",
+      session_id: item.session_id,
+      task_id: item.source_id || item.event_id,
+      title: item.title,
+      text: item.text,
+    });
     fired.push(item.event_id);
   }
   return fired;

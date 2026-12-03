@@ -67,6 +67,9 @@ function collectSettings() {
   if ($('#ide-whitespace')) cfg.ide_whitespace = $('#ide-whitespace').value;
   if ($('#ide-autosave')) cfg.ide_autosave = $('#ide-autosave').value || 'off';
   if ($('#ui-process-follow')) cfg.ui_process_follow = !!$('#ui-process-follow').checked;
+  if ($('#auto-continue-mode')) {
+    cfg.agent_auto_continue = parseInt($('#auto-continue-mode').value, 10) === 0 ? 0 : -1;
+  }
   if ($('#avatar-motion')) cfg.avatar_motion = $('#avatar-motion').value || 'calm';
   if ($('#ui-font-scale')) cfg.ui_font_scale = parseFloat($('#ui-font-scale').value) || 1;
   if ($('#ui-line-scale')) cfg.ui_line_scale = parseFloat($('#ui-line-scale').value) || 1;
@@ -84,6 +87,15 @@ function collectSettings() {
   if ($('#eye-break-reminder')) cfg.eye_break_reminder = !!$('#eye-break-reminder').checked;
 
   cfg.speech_polish = !!$('#speech-polish').checked;
+  // 通知设置（「语音与提醒」页）
+  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
+    const el = $('#' + id);
+    if (el) cfg[id.replace(/-/g, '_')] = !!el.checked;
+  });
+  if ($('#notify-volume')) {
+    const nvol = parseInt($('#notify-volume').value, 10);
+    cfg.notify_volume = Number.isFinite(nvol) ? Math.max(0, Math.min(100, nvol)) : 60;
+  }
 
   cfg.trajectory_enabled = !!($('#traj-enabled') || {}).checked;
   cfg.storage_auto_prune = !!($('#storage-auto-prune') || {}).checked;

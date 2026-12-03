@@ -42,8 +42,6 @@ function buildAgentPane() {
     const n = parseInt(v, 10);
     return Number.isFinite(n) ? n : d;
   };
-  const acRaw = intVal(cfg.agent_auto_continue, -1);
-  const acNow = acRaw === 0 ? 0 : -1;   // 只保留「关闭 / 无上限」两档
   const gitModeNow = ['off', 'ask', 'auto'].indexOf(String(cfg.git_commit_mode || '')) >= 0
     ? String(cfg.git_commit_mode) : 'ask';
   // max 省略（传 0）= 不写 max 属性：Agent 那几项上限由用户自己取舍，表单不再定天花板
@@ -55,13 +53,7 @@ function buildAgentPane() {
     '<div class="limit-row">' + numInput(id, val, 0, 0) +
     '<button class="limit-unli" type="button" data-unli="' + id +
     '" title="填 0 = 不限：不设上限，自己取舍">不限</button></div>';
-  const acBtn = (v, icon, label, desc) =>
-    '<button class="approve-opt continue-opt' + (acNow === v ? ' active' : '') +
-    '" type="button" data-continue="' + v + '">' +
-    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-' + icon + '"/></svg></span>' +
-    '<span class="approve-opt-text"><b>' + label + '</b><i>' + desc + '</i></span>' +
-    '<span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>' +
-    '</button>';
+  // 自动续跑已移到「外观与对话 → 对话过程」，这里不再渲染。
   const gitModeBtn = (v, icon, label, desc) =>
     '<button class="approve-opt gitmode-opt' + (gitModeNow === v ? ' active' : '') +
     '" type="button" data-gitmode="' + v + '">' +
@@ -89,15 +81,6 @@ function buildAgentPane() {
     hintHtml('开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工（默认）。'
              + '关闭：和普通聊天一样直接收尾，不做子代理验收，也不产生验收卡片与申诉裁决。',
              '验收 复核 review 子代理 收尾 finish 普通聊天') +
-    '<div class="agent-approval-cap" data-search="自动续跑 继续 继续输出">' +
-    '自动续跑（任务没做完时自己继续）</div>' +
-    '<div class="agent-approval" data-cfg="agent_auto_continue">' +
-    acBtn(0, 'alert', '关闭', '每轮结束就停，等你说「继续」') +
-    acBtn(-1, 'refresh', '无上限', '一直推到做完') +
-    '</div>' +
-    hintHtml('模型想收尾、但计划里还有没做完的步骤（或结尾在问「要不要继续」）时，' +
-             '由程序自己推它往下做。工具条里的同名选项与这里是同一份配置。',
-             '自动续跑 继续 计划') +
     setGroupHtml('提问卡', '提问 策略 自主 决策 提问卡 主动提问') +
     labelHtml('遇到提问卡 / 需要拍板时', '提问 策略 自主 决策 提问卡') +
     '<select id="autonomy-question-policy" class="field-input">' +
@@ -109,17 +92,6 @@ function buildAgentPane() {
              + 'auto 也不会执行删除 / 覆盖 / 发布 / 付款 / 改凭据这类不可逆操作，'
              + '而是选可回滚的最小方案。',
              '提问 策略 自主 决策 不可逆 普通聊天') +
-    setGroupHtml('通知', '通知 提示音 音量 横幅 完成 等待回答 审批 操作 出错') +
-    checkRowHtml('notify-banner', '显示系统通知横幅', '通知 横幅 系统 弹窗') +
-    checkRowHtml('notify-sound', '播放提示音', '通知 提示音 声音') +
-    checkRowHtml('notify-done', '任务完成时提醒', '通知 完成 任务') +
-    checkRowHtml('notify-ask', 'AI 等你回答 / 批准 / 动手操作时提醒',
-                 '通知 等待回答 提问 待回答 审批 批准 操作') +
-    checkRowHtml('notify-error', '任务失败 / 出错时提醒', '通知 失败 出错 异常 中断') +
-    labelHtml('提示音音量', '通知 音量 提示音') +
-    '<input id="notify-volume" class="field-input" type="range" min="0" max="100" step="5" value="60">' +
-    hintHtml('横幅与声音分开控制：关掉横幅仍可只留提示音。提示音由本机合成，不需要音频文件。',
-             '通知 横幅 声音 音量') +
     setGroupHtml('工具与写入', '工具 写入 shell 命令 沙箱 写前读 大厅 提示词') +
     labelHtml('Shell 自由度', 'Shell 命令 管道 重定向 白名单') +
     '<select id="agent-shell-mode" class="field-input">' +
@@ -558,12 +530,6 @@ function buildAgentPane() {
   if (qpEl) qpEl.value = String(cfg.autonomy_question_policy || 'ask');
   const accEl = qIn(root, 'agent-acceptance-review');
   if (accEl) accEl.checked = cfg.agent_acceptance_review !== false;
-  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
-    const el = qIn(root, id);
-    if (el) el.checked = cfg[id.replace(/-/g, '_')] !== false;
-  });
-  const nvEl = qIn(root, 'notify-volume');
-  if (nvEl) nvEl.value = String(cfg.notify_volume == null ? 60 : cfg.notify_volume);
   const exVerEl = qIn(root, 'agent-explore-verify');
   if (exVerEl) exVerEl.checked = cfg.agent_explore_verify !== false;
   const exWriteEl = qIn(root, 'agent-explore-write');
@@ -619,18 +585,6 @@ function buildAgentPane() {
       }
     };
   }
-
-  // 续跑三档只改草稿，点「保存」才写回配置（与其它设置项一致）
-  let acVal = acNow;
-  root.querySelectorAll('.continue-opt').forEach((b) => {
-    b.onclick = () => {
-      acVal = parseInt(b.dataset.continue, 10) || 0;
-      root.querySelectorAll('.continue-opt').forEach((x) => {
-        x.classList.toggle('active', (parseInt(x.dataset.continue, 10) || 0) === acVal);
-      });
-      queueDirtyCheck();
-    };
-  });
 
   const clamp = (id, d, lo, hi) => {
     const n = parseInt((qIn(root, id) || {}).value, 10);
@@ -705,16 +659,8 @@ function buildAgentPane() {
   refreshPresetState();
   const collectAll = () => ({
     agent_max_rounds: clampLimit('agent-max-rounds', 0),
-    agent_auto_continue: acVal,
     agent_acceptance_review: !!(qIn(root, 'agent-acceptance-review') || {}).checked,
     autonomy_question_policy: (qIn(root, 'autonomy-question-policy') || {}).value || 'ask',
-    notify_banner: !!(qIn(root, 'notify-banner') || {}).checked,
-    notify_sound: !!(qIn(root, 'notify-sound') || {}).checked,
-    notify_done: !!(qIn(root, 'notify-done') || {}).checked,
-    notify_ask: !!(qIn(root, 'notify-ask') || {}).checked,
-    notify_error: !!(qIn(root, 'notify-error') || {}).checked,
-    notify_volume: Math.max(0, Math.min(100,
-      parseInt((qIn(root, 'notify-volume') || {}).value, 10) || 0)),
     agent_cmd_timeout: clampLimit('agent-cmd-timeout', 60),
     agent_net_audit: !!(qIn(root, 'agent-net-audit') || {}).checked,
     agent_explore_enabled: !!(qIn(root, 'agent-explore-enabled') || {}).checked,
@@ -789,10 +735,9 @@ function buildAgentPane() {
 
   // 三个 pane 共用同一套读取逻辑，各自只上报本页的键（「恢复本页默认」按它推导范围）
   const AGENT_KEYS = [
-    'agent_max_rounds', 'agent_auto_continue', 'agent_acceptance_review',
+    'agent_max_rounds', 'agent_acceptance_review',
     'autonomy_question_policy',
-    'notify_banner', 'notify_sound', 'notify_done', 'notify_ask', 'notify_error',
-    'notify_volume', 'agent_cmd_timeout', 'agent_net_audit', 'agent_repeat_limit',
+    'agent_cmd_timeout', 'agent_net_audit', 'agent_repeat_limit',
     'agent_shell_mode', 'agent_prefetch_workers', 'agent_prefetch_max',
     'agent_tool_parallel', 'agent_tool_parallel_max', 'agent_require_read',
     'agent_hall_prompt', 'tool_result_max', 'tool_result_head', 'tool_result_tail',

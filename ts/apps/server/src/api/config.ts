@@ -2,6 +2,7 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { savePatch } from "../domain/settings.ts";
+import { afterConfigSave } from "../domain/reminderSync.ts";
 
 route("/api/config")(async (h) => {
   const incoming = await h.body();
@@ -17,6 +18,7 @@ route("/api/config")(async (h) => {
       h.req,
     );
   }
+  afterConfigSave(res.changed);
   return jsonResponse(
     { ok: true, history_id: res.history_id, changed: res.changed },
     200,
