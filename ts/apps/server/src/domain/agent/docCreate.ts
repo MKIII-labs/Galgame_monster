@@ -542,8 +542,6 @@ const PDF_BODY_LEADING = 17;
 const PDF_FONT_CANDIDATES = [
   "C:/Windows/Fonts/Deng.ttf",
   "C:/Windows/Fonts/simhei.ttf",
-  "C:/Windows/Fonts/msyh.ttc",
-  "C:/Windows/Fonts/simsun.ttc",
   "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
   "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
   "/System/Library/Fonts/Supplemental/Songti.ttc",
@@ -551,7 +549,6 @@ const PDF_FONT_CANDIDATES = [
 const PDF_HEAD_CANDIDATES = [
   "C:/Windows/Fonts/Dengb.ttf",
   "C:/Windows/Fonts/simhei.ttf",
-  "C:/Windows/Fonts/msyhbd.ttc",
   ...PDF_FONT_CANDIDATES,
 ];
 
