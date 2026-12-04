@@ -223,17 +223,17 @@ try {
 
   await setContent('light');
   await evaluate(`document.documentElement.dataset.contrast = 'high'`);
-  await sleep(150);
+  await sleep(600); // box-shadow 有 .42s 过渡，等落定再断言 / 截图
   const highContrast = await inspect();
-  expect(highContrast.shadow.includes('2px'), `高对比圆边未生效，实际 ${highContrast.shadow}`);
+  expect(highContrast.shadow.includes('2px inset'), `高对比圆边未生效，实际 ${highContrast.shadow}`);
   await shot('avatar-matrix-high-contrast.png');
   results.highContrast = highContrast;
 
   await setContent('dark');
   await evaluate(`document.documentElement.dataset.contrast = 'high'`);
-  await sleep(150);
+  await sleep(600);
   const highContrastDark = await inspect();
-  expect(highContrastDark.shadow.includes('2px'), `深色高对比圆边未生效，实际 ${highContrastDark.shadow}`);
+  expect(highContrastDark.shadow.includes('2px inset'), `深色高对比圆边未生效，实际 ${highContrastDark.shadow}`);
   await shot('avatar-matrix-high-contrast-dark.png');
   results.highContrastDark = highContrastDark;
 
