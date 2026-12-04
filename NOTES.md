@@ -14974,3 +14974,13 @@
   - `#usage-chart canvas` 与 `#usage-bars canvas` 各 1 个，无降级文案，`Network.loadingFailed` 为空。
 - 体积：未压缩 1,029,203 字节（约 1.01 MB），gzip 后 333,020 字节（约 325 KB）。
 - 相关：`web/vendor/echarts/`、`web/index.html`、`web/settings/usage.js`、`web/rich-media.js`、`readme.md`、`web/vendor/THIRD_PARTY_LICENSES.md`。
+
+## [2026-12-04] 知识库「⋯」菜单右侧溢出屏幕
+
+- 问题：知识库顶栏的「⋯」更多菜单原来 `left:0` 展开；按钮本身贴近弹窗右缘，190px 宽的菜单继续向右长，右侧被屏幕裁掉，后半截按钮点不到。
+- 方案：`web/css/base-overlay.css` 的 `.kb-more-menu` 改为 `right:0; left:auto`，菜单以按钮右缘为基准向左展开。按钮在顶栏最右侧，这个方向不会遮挡左侧控件。
+- 验证：900×620 headless 打开知识库并点击 `#kb-more-btn`：
+  - 菜单 rect `left 638 / right 828`，视口宽 870，`overflowRight = -42`；
+  - 最后一项右侧 821，仍在视口内；
+  - 菜单顶部 20px 处 hit-test 命中 `kb-new`，不是被裁掉的空白。
+- 相关：`web/css/base-overlay.css`。
