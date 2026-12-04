@@ -14908,4 +14908,4 @@
   - 星形：保留 20/32 path，mask 用 `center / var(--ava-star)`（默认 90%）居中缩放，实际约 18/32；浅色 `#6a86ff → #4d6bfe → #2c40c4`、深色 `#c3d0ff → #8aa4ff → #6079f0`。`app.ico` 不跟随，仍是蓝底白星 + 20/32 方角（图标做门面，头像做陪伴）。
   - 微光点浅色改为蓝色（原来的白点在浅底上会消失）；pleased 光晕从浅蓝 `.72` 收到蓝色 `.46`，避免浅底上“发光但看不见”。轨道环 `border-radius` 同步改 50%。
 - 验证：headless Edge 截图 30 / 44 / 64px × 浅色 / 深色 × 9 状态；并排对比 100 / 92 / 90 / 88 / 85% 后选 90%，圆形底板上留白更均衡；球面高光可见，concerned 的琥珀光晕与降饱和仍清楚，无控制台错误。临时验证页 `web/_avatar_check.html` 用完已删除。
-- 相关：`web/css/base-chat.css`；`docs/design/ai-avatar-companion-2026-12-04/avatar-lightness-options.html`（A 标记已落地）、`ai-avatar-companion-v2-2026-12-04.html`（§6 视觉系统已同步）。README 只写“品牌四芒星头像”，不含明暗描述，无需改。
+- 相关：`web/css/base-chat.css`；`docs/design/ai-avatar-companion-2026-12-04/avatar-lightness-options.html`（A 标记已落地）、`ai-avatar-companion-v2-2026-12-04.html`（§6 视觉系统与全部演示组件已同步为圆形 + 18/32）、`icon-avatar-comparison.html`（顶部注明蓝底白星对照为历史记录）。README 只写“品牌四芒星头像”，不含形状 / 明暗描述，无需改。
