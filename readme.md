@@ -491,11 +491,11 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | Python 运行时 | 仅插件 ABI（`app/capabilities.py`）与 `debugpy` 被调试程序，按需子进程调用 |
 | 发布运行时 | 便携 Python 3.13.5（`runtime/python`）+ Bun 1.4.5（`runtime/bun`） |
 | 手机网关 | Bun.serve HTTPS/WSS（独立端口，反向代理 TS 主服务）+ `node:crypto`（ECDH / AES-256-GCM）+ qrcode（配对二维码） |
-| 前端第三方库 | KaTeX、highlight.js、Monaco、pdf.js、vis-network、xterm、Seti 图标（本地内置）；ECharts、Mermaid（CDN，带备用源） |
+| 前端第三方库 | KaTeX、highlight.js、Monaco、pdf.js、vis-network、ECharts、xterm、Seti 图标（本地内置）；Mermaid（CDN，带备用源） |
 | 编辑器 | Monaco（本地内置，离线可用） |
 | PDF 阅读 | pdf.js（`unpdf` 取文本层）· 段落块 + 图表区域块（双栏按留白带重排，图表坐标来自绘制指令） |
 | PDF 导出 | pdfkit（矢量文字、页脚页码、书签；数学公式按文本近似，不再裁图） |
-| 知识图谱 / 图表 | vis-network（本地内置）· ECharts · Mermaid |
+| 知识图谱 / 图表 | vis-network、ECharts（均本地内置）· Mermaid |
 | 地图 | Leaflet + OpenStreetMap 瓦片（WGS-84） |
 | 图寻题库 | Panoramax 开放街景图库（免密钥） |
 | 数据存储 | JSON + Markdown + SQLite（`bun:sqlite`，WAL）+ JSONL |
@@ -966,7 +966,7 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 对外端口沿用 `data/app_port.txt`：网关占用该端口、TS 在内部随机端口，浏览器看到的 origin 不变，`localStorage` 不会重置。
 
 **Q：公式显示成代码、代码块没有颜色**
-KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作备用）；只有图表（ECharts / Mermaid）需要联网，加载失败会降级，不影响聊天。KaTeX 为按需加载：消息里出现公式时才拉取。
+KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，CDN 仅作备用）；目前只有 Mermaid 需要联网，加载失败会降级，不影响聊天。KaTeX 为按需加载：消息里出现公式时才拉取。
 
 **Q：关掉控制台窗口后界面还能用吗**
 不能。启动器拉起的 TS 与网关随应用一起退出；请保持应用窗口开启，源码运行时也不要关闭控制台。

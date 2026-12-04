@@ -180,7 +180,7 @@
     }
     whenLib('echarts', (ok) => {
       if (!ok || !window.echarts) {
-        fallback(body, 'ECharts 未加载（离线环境不可用），下面是图表定义', code);
+        fallback(body, 'ECharts 未加载（本地文件缺失且 CDN 不可达），下面是图表定义', code);
         return;
       }
       body.className = 'rich-media-body rich-chart';

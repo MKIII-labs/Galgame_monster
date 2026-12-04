@@ -37,6 +37,11 @@ const fmtTime = (ts) => {
 async function openUsage(rangeKey) {
   const key = USAGE_RANGES[rangeKey] ? rangeKey : 'day7';
   const r = USAGE_RANGES[key];
+  // 用量图依赖 ECharts：首次打开时按需拉取，本地文件优先；加载完成后
+  // init.js 的 onLibReady('echarts') 会在弹窗仍打开时重绘一次。
+  if (!window.echarts && typeof window.loadLazyLib === 'function') {
+    window.loadLazyLib('echarts');
+  }
   showWithAnim($('#usage-modal'));
   $$('#usage-modal .tab').forEach((t) => t.classList.toggle('active', t.dataset.usageRange === key));
   $('#usage-cards').innerHTML = '';
@@ -244,7 +249,7 @@ function drawUsageChart(data) {
   const labels = data.labels || [];
   const models = data.models || [];
   if (!window.echarts) {
-    el.innerHTML = '<p class="usage-empty">图表库未加载（需联网加载 ECharts），下方表格仍可查看明细。</p>';
+    el.innerHTML = '<p class="usage-empty">图表库未加载（ECharts 未能加载），下方表格仍可查看明细。</p>';
     return;
   }
   el.innerHTML = '';
@@ -284,7 +289,7 @@ function drawUsageBars(data) {
   const el = $('#usage-bars');
   if (!el) return;
   if (!window.echarts) {
-    el.innerHTML = '<p class="usage-empty">图表库未加载（需联网加载 ECharts）。</p>';
+    el.innerHTML = '<p class="usage-empty">图表库未加载（ECharts 未能加载）。</p>';
     return;
   }
   const daily = data.daily || [];

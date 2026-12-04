@@ -208,7 +208,9 @@
       '/static/vendor/highlight/highlight.min.js',
       'https://cdn.bootcdn.net/ajax/libs/highlight.js/11.9.0/highlight.min.js',
       'https://cdn.staticfile.org/highlight.js/11.9.0/highlight.min.js'] },
+    /* ECharts 内置在本地：断网也能看用量图；CDN 仅作为文件缺失时的兜底 */
     echarts: { umd: true, urls: [
+      '/static/vendor/echarts/echarts.min.js',
       'https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js',
       'https://cdn.staticfile.org/echarts/5.5.0/echarts.min.js'] },
     /* 图谱库内置在本地：断网也能画关系图；CDN 仅作为文件缺失时的兜底 */

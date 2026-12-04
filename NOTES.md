@@ -14959,3 +14959,18 @@
 - O5 矩阵扩展：`scripts/avatar_matrix.mjs` 现在覆盖 24 / 30 / 44 / 64 × 9 状态、明暗、高对比（明暗两套）、forced-colors、`is-live` 单呼吸与 reduced-motion；输出 5 张截图 + summary。实测 light/dark 各 36 个头像，强制色 `1px solid`，高对比 `2px`，`live=1`、`reduced=0`。
 - 验证：`bunx tsc --noEmit` 通过；`avatar_state` 5/5；矩阵脚本通过。
 - 相关：`web/css/base-chat.css`、`web/css/base.css`、`web/avatar-state.js`、`ts/tests/unit/avatar_state.test.ts`、`scripts/avatar_matrix.mjs`；报告 O6 / O7 / O9 / O10 已标记“已落地”。
+
+## [2026-12-04] ECharts 本地内置，用量统计离线可用
+
+- 问题：用量统计的图表依赖 ECharts CDN，断网时只能看表格；实际打开用量弹窗时也没有主动调用 `loadLazyLib('echarts')`，所以首次使用可能直接显示“图表库未加载”。
+- 方案：
+  - 将 ECharts 5.5.0 的 `echarts.min.js`（1,029,203 字节）放到 `web/vendor/echarts/`，附 `LICENSE` 与 `NOTICE`；
+  - `web/index.html` 的 `__lazyLibs.echarts` 改为本地路径优先，保留两个 CDN 作为文件缺失兜底；
+  - `web/settings/usage.js` 的 `openUsage()` 首次打开时主动 `loadLazyLib('echarts')`，加载完成后由 `init.js` 的 `onLibReady('echarts')` 重绘；
+  - 同步更新 `rich-media.js` / `usage.js` 的“需联网”降级文案，以及 `readme.md`、`web/vendor/THIRD_PARTY_LICENSES.md`。
+- 验证：启动本地服务，用 CDP 屏蔽 `bootcdn / staticfile / jsdelivr / unpkg`，调用 `openUsage('day7')`：
+  - `window.echarts.version === '5.5.0'`；
+  - 实际资源为 `http://127.0.0.1:57037/static/vendor/echarts/echarts.min.js`，无外部 ECharts 请求；
+  - `#usage-chart canvas` 与 `#usage-bars canvas` 各 1 个，无降级文案，`Network.loadingFailed` 为空。
+- 体积：未压缩 1,029,203 字节（约 1.01 MB），gzip 后 333,020 字节（约 325 KB）。
+- 相关：`web/vendor/echarts/`、`web/index.html`、`web/settings/usage.js`、`web/rich-media.js`、`readme.md`、`web/vendor/THIRD_PARTY_LICENSES.md`。
