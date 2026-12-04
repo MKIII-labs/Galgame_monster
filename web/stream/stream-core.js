@@ -30,6 +30,12 @@ async function streamChat(extra, resume, attach, opts) {
   const live = liveOf(sid);
   // live 投影用的工具 FIFO：与 DOM 的 row._toolQueue 同规则，避免同名并行工具错配
   const liveToolQ = {};
+  // 头像情绪：只对当前会话生效，后台会话不驱动可见头像。
+  const setAva = (state, opts) => {
+    if (isCur() && typeof window.gmAvatarState === 'function') {
+      window.gmAvatarState(state, opts);
+    }
+  };
   let reasoningRetry = false;
   // AI 占位：先摆一组「呼吸点」表示正在生成，首个 token 到达即换成正文
   // resume：续写模式——复用上一条被打断的气泡，把已有文本当流式起点
@@ -83,6 +89,14 @@ async function streamChat(extra, resume, attach, opts) {
     host.appendChild(row);
   }
   registerStream(sid, host, row, turnId);
+  // 只有当前会话的实时行接管活跃头像；后台会话不抢可见头像。
+  if (isCur()) {
+    const liveAv = row.querySelector('.avatar');
+    if (liveAv && typeof window.gmAvatarSetActive === 'function') {
+      window.gmAvatarSetActive(liveAv);
+    }
+  }
+  setAva('thinking');                 // 先把姿态放到“一起想”，首个 delta 再转书写
   const stRef = state.streams[sid];
   let c = row._content;
   // 正文分段：提问卡插在两次正文之间，后续输出另起一段，不再堆到消息末尾
@@ -963,6 +977,8 @@ async function streamChat(extra, resume, attach, opts) {
       return;
     }
     contentStaleShown = false;
+    // 超过 20 秒没有新内容：头像从“思考”转成“陪你等”，呼吸更深，不催。
+    if (contentIdle > 20000 && phase !== 'idle' && !waitingApproval) setAva('waiting');
     if (phase !== 'think' && phase !== 'tool') { setLiveSec(''); return; }
     const sec = Math.max(1, Math.round((now - phaseAt) / 1000));
     setLiveSec(sec + 's');
@@ -1164,6 +1180,7 @@ async function streamChat(extra, resume, attach, opts) {
           if (window.console && console.debug) console.debug('[timing]', obj.timing);
         } else if (obj.type === 'step') {
           // 每一步开始：上一步的思考收尾、工具组换新，过程按时间线往下排
+          setAva('thinking');
           clearToolPending();
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
           if (row._toolGroup) autoCollapseToolGroup(row._toolGroup);
@@ -1271,6 +1288,7 @@ async function streamChat(extra, resume, attach, opts) {
           followProcessStep(tip);
         } else if (obj.type === 'reasoning') {
           retryWait = null;
+          setAva('thinking');
           if (!thinkBox) {
             thinkBox = buildThinkBlock('', false);
             thinkBox._step = row._toolStep || 1;
@@ -1298,6 +1316,7 @@ async function streamChat(extra, resume, attach, opts) {
           }
         } else if (obj.type === 'delta') {
           retryWait = null;
+          setAva('writing');
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
           setLive('正在输出');
           setLiveSec('');
@@ -1360,6 +1379,7 @@ async function streamChat(extra, resume, attach, opts) {
             thinkBox = null;
           }
           reasoningRetry = true;
+          setAva('concerned');
           phase = 'think';
           phaseAt = Date.now();
           const mode = String(obj.mode || 'normal');
@@ -1376,6 +1396,7 @@ async function streamChat(extra, resume, attach, opts) {
           contentStaleShown = false;
         } else if (obj.type === 'model_wait') {
           // 请求已发出、还没拿到响应头：这段时间只有心跳，必须明确说在等什么
+          setAva('thinking');
           phase = 'think';
           phaseAt = Date.now();
           setLive('等待上游响应…');
@@ -1391,7 +1412,14 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'end_reason') {
           // 结束原因：不拼进正文，收尾时单独渲染成一条提示（带「继续输出 / 重试」）
           endReason = obj.reason || null;
+          const rk = String((obj.reason && obj.reason.kind) || '');
+          if (rk === 'network' || rk === 'server' || rk === 'error' || rk === 'billing') {
+            setAva('concerned');
+          } else if (rk === 'stopped' || rk === 'done') {
+            setAva('resting');
+          }
         } else if (obj.type === 'error') {
+          setAva('concerned');
           clearRetryNote();
           clearToolPending();
           compressPendingClear(sid);
@@ -1404,6 +1432,7 @@ async function streamChat(extra, resume, attach, opts) {
           scrollToBottom();
         } else if (obj.type === 'approval') {
           // 写入审批：后端已挂起工具调用，等这里点「允许 / 拒绝」
+          setAva('resting');
           if (typeof buildApprovalCard === 'function') {
             // 把流所属会话带给卡片：用户切走后再点审批，也不会用错 session
             const card = buildApprovalCard(Object.assign({}, obj, { sid: sid }));
@@ -1430,6 +1459,7 @@ async function streamChat(extra, resume, attach, opts) {
           if (typeof planRender === 'function') planRender(row, obj);
           scrollToBottom();
         } else if (obj.type === 'plan_review') {
+          setAva('resting');             // 等用户拍板：先安静下来，不催
           // 计划审批：后端已挂起，等这里点「批准并执行 / 按意见重排」
           if (typeof planReviewRender === 'function') planReviewRender(row, obj);
           setLive('计划待你批准');
@@ -1467,6 +1497,7 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'tool_stream') {
           // 原生工具调用参数正在生成：整轮结束前先把名字 / 大小显示出来。
           // 否则界面只有「思考中」或「尚未产出」，用户不知道它在写工具参数。
+          setAva('working');
           beginProcessPhase(obj.name);        // 正文段收口，过程卡另起一组
           if (!toolPending) {
             toolPending = document.createElement('div');
@@ -1485,6 +1516,7 @@ async function streamChat(extra, resume, attach, opts) {
           // Code Mode 脚本的实时日志：只更新状态条，不写进正文
           setLive('脚本运行中', String(obj.text || '').slice(0, 60));
         } else if (obj.type === 'tool') {
+          setAva('working');
           beginProcessPhase(obj.name);        // 兜底：没有 tool_stream 的供应商在这里收口
           clearToolPending();
           // Skill：和审批卡 / 工具卡一样放进过程折叠，能看出是哪一步读取的 Skill。
@@ -1542,6 +1574,7 @@ async function streamChat(extra, resume, attach, opts) {
             appendToolOutput(card, obj.text);
           }
         } else if (obj.type === 'tool_done') {
+          setAva('thinking');           // 工具落定：等模型继续想 / 写
           const _sq = row._skillQueue && row._skillQueue[obj.name];
           if (_sq && _sq.length && typeof finishSkillCard === 'function') {
             finishSkillCard(_sq.shift(), obj);
@@ -1600,6 +1633,7 @@ async function streamChat(extra, resume, attach, opts) {
             }
           }
         } else if (obj.type === 'ask') {
+          setAva('resting');             // 等用户回答：安静地等，不催
           if (!askedNotified && chatWindowAway()) {
             askedNotified = true;
             const qs = obj.questions || [];
@@ -1650,6 +1684,7 @@ async function streamChat(extra, resume, attach, opts) {
           }
           if (!patched && obj.sessions) applySessionsPayload(obj.sessions);
           if (obj.type === 'done') {
+            setAva(obj.stopped ? 'resting' : 'pleased', { stopped: !!obj.stopped });
             clearRetryNote();
             // 本轮结束（含停止 / 取消）：仍挂在界面上的“等待中”提问卡已经没有后端在等了
             if (typeof expirePendingAskCards === 'function'

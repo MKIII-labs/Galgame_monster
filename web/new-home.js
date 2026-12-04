@@ -176,6 +176,17 @@
       kicker.classList.toggle('is-bad', cls === 'is-bad');
       kicker.classList.toggle('is-live', cls === 'is-live');
     }
+    // 空态大图跟随同一份真实状态：没密钥 / 断网 = 担心，后台生成 = 工作，就绪 = 在场。
+    // 用户正在输入时不要覆盖“注意”：空态刷新（焦点 / 可见性 / 配置）可能比输入事件晚到。
+    const av = q('[data-nh-avatar] .avatar', root);
+    const input = document.getElementById('input');
+    const typing = !!(input && document.activeElement === input);
+    const stayAware = typing && av && av.dataset.state === 'aware';
+    if (av && !stayAware && typeof window.gmAvatarState === 'function') {
+      const ava = cls === 'is-live' ? 'working'
+        : (cls === 'is-warn' || cls === 'is-bad') ? 'concerned' : 'resting';
+      window.gmAvatarState(ava, { av: av });
+    }
   }
 
   /* ---------------- 继续 ---------------- */

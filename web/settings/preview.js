@@ -9,7 +9,7 @@ const SETTINGS_PREVIEW_KEYS = /^theme$/;
 const SETTINGS_KEY_LABELS = {
   theme: '界面主题',
   ui_process_follow: '过程智能跟随',
-  avatar_motion: 'AI 头像动效',
+  avatar_motion: 'AI 形象动效',
   ide_whitespace: '空白字符显示',
   ide_autosave: 'IDE 自动保存',
   settings_level: '设置显示级别',

@@ -387,7 +387,7 @@ function fillStaticSettings(cfg, profile) {
     $('#auto-continue-mode').value = parseInt(c.agent_auto_continue, 10) === 0 ? '0' : '-1';
   }
   if ($('#avatar-motion')) $('#avatar-motion').value = c.avatar_motion === 'lively' || c.avatar_motion === 'off'
-    ? c.avatar_motion : 'calm';
+    || c.avatar_motion === 'focus' ? c.avatar_motion : 'calm';
   if ($('#ui-font-scale')) $('#ui-font-scale').value = String(c.ui_font_scale || 1);
   if ($('#ui-line-scale')) $('#ui-line-scale').value = String(c.ui_line_scale || 1);
   if ($('#ui-density')) $('#ui-density').value = c.ui_density === 'compact' ? 'compact' : 'comfortable';

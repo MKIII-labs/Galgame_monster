@@ -6654,13 +6654,19 @@ function startExplorePoll(batch) {
    ③ idle：停留时长与幅度都取偏态分布（多为小幅、偶尔侧瞥），以水平为主；
    ④ 生成中：视线缓慢下滑（像在看自己刚写出的字），写完回中并眨一次。
    三档由 config.avatar_motion 控制：lively（活泼）/ calm（克制，默认）/ off（关闭）。 */
-const AVA_EYE_R = 3.4;                 // 视点最大偏移（px）：留出眼白才像「瞥」而不是「盯」
 const AVA_MODES = {
   // saccade：跟随光标时的单步时长；idle：随机张望的过渡区间（ms）。都留足过渡，避免「啪」地跳过去。
   lively: { dwell: [700, 2400], ampMax: 4.2, vy: .75, attend: 140, relax: 2600, saccade: 200, idle: [260, 480], blink: [2000, 3000] },
   calm:   { dwell: [1600, 4200], ampMax: 3.4, vy: .62, attend: 320, relax: 3600, saccade: 260, idle: [380, 700], blink: [3000, 5000] },
+  focus:  { dwell: [4200, 8000], ampMax: 2.2, vy: .45, attend: 600, relax: 8000, saccade: 320, idle: [520, 900], blink: [7000, 9000] },
 };
 let _avaEyeBound = false;
+// 只让「当前一个」头像持续运动：最后一条 AI 消息，或空态大图。
+// 历史消息保留静态品牌星形，悬停时仍可短暂对视（由 pointer 逻辑单独驱动）。
+let _avaActive = null;
+let _avaState = 'resting';
+let _avaStateTimer = 0;
+let _avaAwayAt = 0;
 
 function avaEyeReduced() {
   return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -6670,12 +6676,14 @@ function avaEyeReduced() {
 function avaMode() {
   if (avaEyeReduced()) return 'off';
   const m = (state.config || {}).avatar_motion;
-  return m === 'lively' || m === 'off' ? m : 'calm';
+  return m === 'lively' || m === 'off' || m === 'focus' ? m : 'calm';
 }
 
-function avaEyeLook(av, x, y, ms) {
+// 星形没有瞳孔：最大偏移按头像尺寸缩放，再看一点倾斜，避免“平移太狠”像贴纸。
+function avaEyeLook(av, x, y, ms, rot) {
   av.style.setProperty('--eye-x', x.toFixed(2) + 'px');
   av.style.setProperty('--eye-y', y.toFixed(2) + 'px');
+  av.style.setProperty('--eye-rot', (Number(rot) || 0).toFixed(2) + 'deg');
   if (ms) av.style.setProperty('--eye-dur', ms + 'ms');
 }
 
@@ -6697,10 +6705,23 @@ function avaIsThinking(av) {
 function avaEyeIdle(av) {
   clearTimeout(av._eyeTimer);
   if (!av.isConnected) return;
+  if (av !== _avaActive) {           // 历史消息只保持静态，不再各自跑计时器
+    avaEyeLook(av, 0, 0, 0);
+    return;
+  }
   const mode = avaMode();
   if (mode === 'off') { avaEyeLook(av, 0, 0, 300); return; }
   const p = AVA_MODES[mode];
+  // 非 resting / aware 的状态有自己的眼神方向（思考、工作、书写、担心…），
+  // 这里不再随机张望，避免两套动作打架。
+  const st = av.dataset.state || 'resting';
+  if (st !== 'resting' && st !== 'aware') {
+    av._eyeTimer = setTimeout(() => avaEyeIdle(av), 1200);
+    return;
+  }
   const dwell = p.dwell[0] + Math.random() * (p.dwell[1] - p.dwell[0]);
+  // 方形图标没有眼白，位移太大会像“贴纸在滑”；按尺寸收一点幅度。
+  const k = Math.max(.5, Math.min(1, (av.clientWidth || 30) / 56));
   av._eyeTimer = setTimeout(() => {
     if (!av.isConnected) return;
     if (document.hidden || av._eyeTrack) { avaEyeIdle(av); return; }
@@ -6714,7 +6735,7 @@ function avaEyeIdle(av) {
     }
     if (thinking) {
       // 看自己写出的字：小幅、缓慢地往右下方漂
-      avaEyeLook(av, 1 + Math.random() * .8, 1.8 + Math.random() * .8, 900 + Math.random() * 500);
+      avaEyeLook(av, (1 + Math.random() * .8) * k, (1.8 + Math.random() * .8) * k, 900 + Math.random() * 500);
     } else {
       // 偏态：约 7 成小幅、2.5 成中幅、5% 一次稍大的侧瞥；以水平为主
       const roll = Math.random();
@@ -6722,7 +6743,7 @@ function avaEyeIdle(av) {
         : roll < .95 ? 1.6 + Math.random() * 1.2
           : 2.8 + Math.random() * (p.ampMax - 2.8);
       const dir = Math.random() < .5 ? -1 : 1;
-      avaEyeLook(av, dir * amp, (Math.random() * 2 - 1) * p.vy * amp,
+      avaEyeLook(av, dir * amp * k, (Math.random() * 2 - 1) * p.vy * amp * k,
         p.idle[0] + Math.random() * (p.idle[1] - p.idle[0]));
     }
     av._avaThinking = thinking;
@@ -6732,10 +6753,12 @@ function avaEyeIdle(av) {
 
 function avaEyeBlink(av) {
   clearTimeout(av._blinkTimer);
-  if (!av.isConnected) return;
+  if (!av.isConnected || av !== _avaActive) return;
   const mode = avaMode();
   if (mode === 'off') return;
   const p = AVA_MODES[mode];
+  // 书写时降低眨眼频率，别在用户读正文时反复抢注意力。
+  const slow = av.dataset.state === 'writing' ? 1.6 : 1;
   av._blinkTimer = setTimeout(() => {
     if (!av.isConnected) return;
     if (!document.hidden) {
@@ -6745,7 +6768,7 @@ function avaEyeBlink(av) {
       }
     }
     avaEyeBlink(av);
-  }, p.blink[0] + Math.random() * p.blink[1]);
+  }, (p.blink[0] + Math.random() * p.blink[1]) * slow);
 }
 
 /* 鼠标停在某条 AI 消息上：先过「注意力闸门」（停住才看），再用扫视步进跟随；
@@ -6779,13 +6802,15 @@ function avaEyeBindPointer() {
 
   const stepGaze = () => {
     if (!tracked || !pending) return;
+    if (tracked._eyeLock) { release(true); return; }
     const p = AVA_MODES[avaMode()];
     if (!p) { release(true); return; }
     const b = tracked.getBoundingClientRect();
     const dx = pending.x - (b.left + b.width / 2);
     const dy = pending.y - (b.top + b.height / 2);
     const d = Math.hypot(dx, dy) || 1;
-    const r = Math.min(AVA_EYE_R, d * .22);
+    const maxR = Math.max(1.2, Math.min(3.4, tracked.clientWidth * .05));
+    const r = Math.min(maxR, d * .22);
     const x = (dx / d) * r;
     const y = (dy / d) * r;
     // 扫视：目标变化够大才跳一次（人眼是跳，不是逐帧插值）；间隔略小于过渡时长，
@@ -6796,7 +6821,7 @@ function avaEyeBindPointer() {
     lastStep = now;
     lastX = x;
     lastY = y;
-    avaEyeLook(tracked, x, y, p.saccade);
+    avaEyeLook(tracked, x, y, p.saccade, maxR ? (x / maxR) * 7 : 0);
   };
 
   const watchRelax = () => {
@@ -6812,7 +6837,7 @@ function avaEyeBindPointer() {
   };
 
   const engage = (av) => {
-    if (!av || !av.isConnected || tracked === av) return;
+    if (!av || !av.isConnected || av._eyeLock || tracked === av) return;
     if (tracked) release(false);
     tracked = av;
     av._eyeTrack = true;
@@ -6866,18 +6891,98 @@ function avaEyeBindPointer() {
 }
 
 /* 设置里切换档位：立刻让现有头像按新档位重来（off = 归位并停掉计时器） */
+function avaStopTimers(av) {
+  clearTimeout(av._eyeTimer);
+  clearTimeout(av._blinkTimer);
+  av._eyeTimer = 0;
+  av._blinkTimer = 0;
+}
+
+/* 只让一个头像持续运动：新行创建 / 切会话时把“活跃”交过去。 */
+function avaSetActive(av) {
+  if (!av || av === _avaActive) return;
+  if (_avaActive) {
+    avaStopTimers(_avaActive);
+    _avaActive._eyeTrack = false;
+    _avaActive._eyeLock = false;
+    _avaActive.dataset.state = 'resting';
+    _avaActive.classList.remove('blink');
+    avaEyeLook(_avaActive, 0, 0, 0);
+  }
+  _avaActive = av;
+  if (_avaStateTimer) { clearTimeout(_avaStateTimer); _avaStateTimer = 0; }
+  _avaState = av.dataset.state || 'resting';
+  if (avaMode() !== 'off') {
+    avaEyeIdle(av);
+    avaEyeBlink(av);
+  }
+}
+
+function avaCurrent() {
+  if (_avaActive && _avaActive.isConnected) return _avaActive;
+  const hero = document.querySelector('#empty [data-nh-avatar] .avatar');
+  if (hero) { avaSetActive(hero); return hero; }
+  const chat = document.getElementById('chat');
+  const rows = chat ? chat.querySelectorAll('.msg.ai .avatar') : [];
+  const last = rows.length ? rows[rows.length - 1] : null;
+  if (last) avaSetActive(last);
+  return last;
+}
+
+/* 状态写入：只改 data-state，表情交给 CSS。
+   pleased / welcome 到点自动回 resting，避免“开心”或“欢迎”一直挂着。 */
+function gmAvatarState(name, opts) {
+  const AS = window.AvatarState;
+  if (AS && AS.isState && !AS.isState(name)) return;
+  const next = (AS && AS.resolve) ? AS.resolve(_avaState, name, opts) : name;
+  const av = (opts && opts.av) || avaCurrent();
+  if (!av) return;
+  if (next === _avaState && av.dataset.state === next) return;
+  if (_avaStateTimer) { clearTimeout(_avaStateTimer); _avaStateTimer = 0; }
+  _avaState = next;
+  av.dataset.state = next;
+  if (next === 'resting' || next === 'aware') {
+    av._eyeLock = false;
+  } else {
+    // 任务态自己决定看哪里；清掉光标留下的偏移，避免两种方向叠加
+    av._eyeLock = true;
+    avaEyeLook(av, 0, 0, 180);
+  }
+  if (avaMode() === 'off') return;
+  const wait = (AS && AS.transientFor) ? AS.transientFor(next) : 0;
+  if (wait) {
+    _avaStateTimer = setTimeout(() => {
+      _avaStateTimer = 0;
+      if (av.isConnected) gmAvatarState('resting', { av: av });
+    }, wait);
+  }
+  if (next === 'pleased') avaBlinkNow(av);
+}
+window.gmAvatarState = gmAvatarState;
+window.gmAvatarSync = avaCurrent;
+window.gmAvatarSetActive = avaSetActive;
+
 function avaMotionSync() {
   const mode = avaMode();
   document.documentElement.dataset.avatarMotion = mode;
-  document.querySelectorAll('#chat .avatar').forEach((av) => {
-    clearTimeout(av._eyeTimer);
-    clearTimeout(av._blinkTimer);
+  document.querySelectorAll('#chat .avatar, #empty .avatar').forEach((av) => {
+    avaStopTimers(av);
     av._eyeTrack = false;
+    av._eyeLock = false;
     av._avaThinking = false;
     av.classList.remove('blink');
     avaEyeLook(av, 0, 0, 0);
-    if (mode !== 'off') { avaEyeIdle(av); avaEyeBlink(av); }
+    if (mode === 'off') av.dataset.state = 'resting';
   });
+  _avaActive = null;
+  _avaState = 'resting';
+  if (_avaStateTimer) { clearTimeout(_avaStateTimer); _avaStateTimer = 0; }
+  const av = avaCurrent();
+  if (av && mode !== 'off') {
+    av.dataset.state = 'resting';
+    avaEyeIdle(av);
+    avaEyeBlink(av);
+  }
   avaEyeBindPointer();
 }
 window.gmAvatarMotionSync = avaMotionSync;
@@ -6885,19 +6990,109 @@ window.gmAvatarMotionSync = avaMotionSync;
 function avaEyeStart(av) {
   avaEyeLook(av, 0, 0, 0);
   document.documentElement.dataset.avatarMotion = avaMode();
-  if (avaMode() !== 'off') {
-    avaEyeIdle(av);
-    avaEyeBlink(av);
-  }
   avaEyeBindPointer();
 }
 
+/* 空态大图：静态 HTML 里的头像，首次绑定后成为“活跃头像”。 */
+function avaAttachHero() {
+  const el = document.querySelector('#empty [data-nh-avatar] .avatar');
+  if (!el || el._avaBound) return;
+  el._avaBound = true;
+  if (!el.dataset.state) el.dataset.state = 'resting';
+  avaEyeStart(el);
+  if (!document.querySelector('#chat .msg.ai')) avaSetActive(el);
+}
+
+/* 开始输入 = 被听见：只切到 aware，不逐键做动画。 */
+function avaBindComposer() {
+  const input = document.getElementById('input');
+  if (!input || input._avaBound) return;
+  input._avaBound = true;
+  let t = 0;
+  input.addEventListener('input', () => {
+    if (avaMode() === 'off') return;
+    const av = avaCurrent();
+    if (!av) return;
+    const st = av.dataset.state || 'resting';
+    // 正在思考 / 执行 / 书写时，输入不改写任务姿态；其余状态（含“担心”）
+    // 都允许被“我在听”短暂覆盖，否则未配置密钥时用户永远看不到 aware。
+    if (st === 'thinking' || st === 'working' || st === 'writing' || st === 'waiting') return;
+    if (!av._avaResumeState) av._avaResumeState = st;
+    gmAvatarState('aware', { av: av });
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!av.isConnected || av.dataset.state !== 'aware') return;
+      const back = av._avaResumeState || 'resting';
+      av._avaResumeState = null;
+      gmAvatarState(back, { av: av });
+    }, 3000);
+  }, { passive: true });
+  input.addEventListener('blur', () => {
+    clearTimeout(t);
+    const av = avaCurrent();
+    if (!av || av.dataset.state !== 'aware') return;
+    const back = av._avaResumeState || 'resting';
+    av._avaResumeState = null;
+    gmAvatarState(back, { av: av });
+  });
+}
+
+/* 设置页 44px 预览：只挂静态星形，不启动眨眼 / 张望计时器；
+   呼吸速度由 html[data-avatar-motion] 控制，保存档位后立即变化。 */
+function avaAttachPreview() {
+  const el = document.querySelector('[data-avatar-preview] .avatar');
+  if (!el || el._avaBound) return;
+  el._avaBound = true;
+  el.dataset.state = 'resting';
+  avaEyeStart(el);
+}
+
+function avaInit() {
+  avaAttachHero();
+  avaAttachPreview();
+  avaBindComposer();
+  gmAvatarState('resting');
+  avaFirstVisitToday();
+}
+
+/* 每天第一次打开：给一次 welcome；同一天刷新不重复。
+   不写聊天消息、不弹窗，只在头像上做一次 1.5s 的转向 / 光晕。 */
+function avaFirstVisitToday() {
+  try {
+    const key = 'gm_avatar_last_day';
+    const today = new Date().toDateString();
+    if (localStorage.getItem(key) === today) return;
+    localStorage.setItem(key, today);
+    const av = avaCurrent();
+    if (av) gmAvatarState('welcome', { av: av });
+  } catch (e) { /* 隐私模式 / 存储不可用：跳过 */ }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', avaInit);
+} else {
+  avaInit();
+}
+
+// 离开超过 10 分钟再回来：先看一眼输入区，再回到安静；不追问。
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _avaAwayAt = Date.now(); return; }
+  const away = _avaAwayAt ? Date.now() - _avaAwayAt : 0;
+  _avaAwayAt = 0;
+  if (away > 10 * 60 * 1000 && !state.streaming) gmAvatarState('welcome');
+});
+
 /* AI 头像：外观全部由 CSS 画（.avatar 眼白 + ::before 虹膜星 + ::after 高光），
-   这里只给空壳并启动眼动。 */
+   这里只给空壳并启动眼动；新行创建时接管“活跃头像”。 */
 function aiAvatar() {
   const av = document.createElement('div');
   av.className = 'avatar';
   av.setAttribute('aria-hidden', 'true');
+  av.dataset.state = 'resting';
+  av.innerHTML = '<span class="ava-orbit" aria-hidden="true"></span>'
+    + '<span class="ava-sp a" aria-hidden="true"></span>'
+    + '<span class="ava-sp b" aria-hidden="true"></span>'
+    + '<span class="ava-sp c" aria-hidden="true"></span>';
   avaEyeStart(av);
   return av;
 }
@@ -8100,9 +8295,11 @@ function renderMessages(fromIndex, forceWindow, opts) {
   // 必须赶在定位之前、且不播动画：折叠会明显改变内容高度，
   // 先定位再折叠会把窗口留在「按旧高度算出的位置」，看起来就是停在对话中间。
   if (typeof planSweepHistory === 'function') planSweepHistory(true);
-  // 展开更早时保持视觉位置不动，否则滚到底部
+  // 展开更早时保持视觉位置不动，否则滚到底部；空态首屏固定从顶部开始，
+  // 否则新增的大图与问候会被滚出视口（短窗口尤其明显）。
+  const emptyHome = !!document.getElementById('empty');
   chat.scrollTop = expanding ? oldTop + (chat.scrollHeight - oldHeight)
-                             : (keepScroll ? oldTop : chat.scrollHeight);
+                             : (emptyHome ? 0 : (keepScroll ? oldTop : chat.scrollHeight));
   // 这几位都会读布局（rect / ring 定位），放到下一帧再做：
   // 先让消息上屏，避免它们和首次布局挤在同一帧里（实测切换会话时多出 100ms+）。
   requestAnimationFrame(() => {
@@ -8122,16 +8319,26 @@ function renderMessages(fromIndex, forceWindow, opts) {
   // 只有真的重排了消息 DOM 才需要重新捕获笔记锚点；放在签名跳过之后，
   // 避免后台事件反复触发时每次都排一次 300ms 后的扫描。
   if (typeof window.notesScheduleCaptures === 'function') window.notesScheduleCaptures();
-  // 切会话 / 重排之后，字体与富媒体还会迟到改高度；仍贴底就补几拍对齐
-  if (!expanding && typeof window.settleChatBottom === 'function') {
+  // 切会话 / 重排之后，字体与富媒体还会迟到改高度；仍贴底就补几拍对齐。
+  // 空态不贴底，否则会把顶部头像 / 问候拽出视口。
+  if (!expanding && !emptyHome && typeof window.settleChatBottom === 'function') {
     window.settleChatBottom([0, 160, 500, 1200, 2600]);
   }
+  // 切会话 / 重排之后：把“活跃头像”交给新窗口里的最后一条 AI 消息或空态大图
+  if (typeof window.gmAvatarSync === 'function') window.gmAvatarSync();
   chat._renderSig = _sig;
 }
 
 function bindChips() {
   // 新会话首屏（#empty.nh）：问候 / 分段切换 / 最近会话 / 卡片微交互
   if (typeof window.gmHomeBind === 'function') window.gmHomeBind($('#empty'));
+  // 空态内容较长时，后续的贴底逻辑可能把顶部（含头像）推出视口：绑定后补一次归顶。
+  const chat = $('#chat');
+  if (chat && $('#empty')) {
+    requestAnimationFrame(() => {
+      if ($('#empty')) chat.scrollTop = 0;
+    });
+  }
 }
 
 /* 审批卡键盘快捷方式：焦点不在输入框、没有弹窗时，

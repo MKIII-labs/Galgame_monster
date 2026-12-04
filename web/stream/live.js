@@ -211,6 +211,7 @@ function attachStreamHost(sid) {
   if (st.host.parentNode) st.host.parentNode.removeChild(st.host);
   const chat = $('#chat');
   if (chat) chat.appendChild(st.host);
+  if (typeof window.gmAvatarSync === 'function') window.gmAvatarSync();
   scrollToBottom(true);
 }
 

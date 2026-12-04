@@ -233,6 +233,8 @@ async function saveModal() {
   restoreSaveBtn();
   state.config = cfg;
   state.profile = profile;
+  // 形象动效档位保存后立即生效（focus / lively / off 不需要刷新页面）
+  if (typeof window.gmAvatarMotionSync === 'function') window.gmAvatarMotionSync();
   draftCfg = deepCopy(cfg);
   draftProfile = deepCopy(profile);
   settingsSnapshot = JSON.stringify(collectSettings());

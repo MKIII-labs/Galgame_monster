@@ -363,3 +363,28 @@ html[data-theme="dark"] .cat-other { background: #6b7683; }
   .act-cat { grid-template-columns: 116px minmax(0, 1fr); }
   .act-cat-val { grid-column: 2; text-align: left; }
 }
+
+/* AI 形象预览：44px 静态星形，保存档位后随呼吸速度变化 */
+#modal .avatar-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-hover);
+}
+#modal .avatar-preview .avatar { margin-top: 0; }
+#modal .avatar-preview-copy b {
+  display: block;
+  font-size: var(--fs-sm, 14px);
+  color: var(--text);
+}
+#modal .avatar-preview-copy span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs, 13px);
+  line-height: 1.5;
+  color: var(--text-dim);
+}

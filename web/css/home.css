@@ -86,6 +86,9 @@ html[data-theme="dark"] .nh-blob-3 {
   margin: 0 auto;
 }
 .nh-head { margin-bottom: 20px; }
+/* 空态大图：固定槽位，切换状态不引发布局跳动 */
+.nh-ava { display: flex; margin: 0 0 16px; }
+.nh-ava .avatar { --msg-ava: 64px; }
 .nh-kicker {
   display: inline-flex; align-items: center; gap: 8px;
   font-size: var(--fs-2xs);
@@ -751,6 +754,7 @@ button.nh-key:focus-visible {
   .nh-switch { width: 100%; }
   .nh-switch-btn { flex: 1; padding: 8px 10px; }
   .nh-foot { gap: 10px; }
+  .nh-ava .avatar { --msg-ava: 48px; }
   .nh-blob { filter: blur(56px); }
   .nh-blob-1, .nh-blob-3 { width: 70vw; height: 70vw; }
   .nh-blob-2 { width: 58vw; height: 58vw; }

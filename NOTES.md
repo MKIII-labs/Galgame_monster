@@ -1,4 +1,4 @@
-﻿# NOTES
+﻿﻿# NOTES
 
 > **当前架构（2026-12-01 起）**：TS 是唯一常驻后端，负责静态资源、`/share/`、`/archify/`、全部 `/api/*`、调度、手机网关与启动维护；Python 只保留插件 ABI（`app/capabilities.py`、`app/store.py`）与 `debugpy`，不再常驻、不再提供 HTTP、也不再兜底。
 >
@@ -14811,3 +14811,91 @@
   - 新增 `auditLiveStructure()`：delta（250ms 节流）/ `step` / `tool_done` / `beginProcessPhase` 时检查正文段挂载与 `liveRendered ≤ revealPos ≤ acc.length`；不一致就 `repaintSegment()` 重建当前正文段，不动过程卡与提问卡；选字中跳过。
 - 验证：`ts/tests/unit/stream_block_scan.test.ts` 7/7（松散列表 / 嵌套列表 / 引用 / 表格 / 围栏 / HTML / 30 步长回合，逐字符前缀比较增量与一次性渲染的标签数）；`bun test tests/unit` 647/647；`node --check` 与 `bunx tsc --noEmit` 通过。
 - 相关代码/指令：`web/markdown.js`（`scanStreamBlocks` / `window.MarkdownStream`）、`web/stream/stream-core.js`（`scanLive` / `paintLive` / `repaintSegment` / `auditLiveStructure`）、`ts/tests/unit/stream_block_scan.test.ts`。
+
+## [2026-12-04] AI 头像情感化设计研究：星瞳 · 安静的同桌
+
+- 任务/决策：按“弱化工具感、提供陪伴感”的目标，先做设计方案研究，再给可落地的执行计划；用户选择 HTML 可视化报告、覆盖对话 + 空态 + 生成中、保留星瞳单眼、温和安静基调。
+- 现状：`web/chat.js` 已有注意力闸门（140/320ms）、扫视（3.4px、≥150ms/步）、放松（2.6/3.6s）、眨眼（3–5s）、呼吸（5s/3.4s）与三档 `avatar_motion`；缺口是空态无形象、工具/重试/完成/回来无状态、每条 AI 消息各自挂 idle/blink 计时器。
+- 方案要点：
+  - 定位“安静的同桌”，不是宠物/客服；情绪只跟随真实状态，不伪造难过、不用内疚感驱动使用。
+  - 9 状态：resting / aware / thinking / working / writing / pleased / concerned / waiting / welcome；优先级 concerned > working > thinking > writing > aware > waiting > welcome > pleased > resting。
+  - 视觉只加 halo / orbit / spark 等轻量 CSS 层；出错不用红色（避免提高唤醒），用去饱和 + 琥珀光晕。
+  - 动效预算：单活跃头像、只动 transform/opacity、高显著动作 ≤900ms、隐藏/减少动态/关闭档 0 动画 0 计时器。
+- 交付：`docs/design/ai-avatar-companion-2026-12-04/ai-avatar-companion-2026-12-04.html`（自包含 HTML + `assets/report.js` + `_shared/fonts`），含现状审计、8 个行业案例、状态机、动效规范、场景映射、P0/P1/P2 计划与 6 组验收标准。
+- 验证：HTML 标签闭合 / 锚点检查 0 错误；浏览器打开后封面与状态演示可交互，“思考/担心”状态切换通过，无控制台报错。
+- 相关代码/指令：`web/chat.js`（AVA_MODES / aiAvatar）、`web/css/base-chat.css`（.avatar）、`web/new-home.js`（#nh-state）、`web/stream/stream-core.js`（phase / endReason）。本轮只做研究与计划，未改产品代码。
+
+## [2026-12-04] AI 形象 P0 实施：9 状态、单活跃头像、空态大图
+
+- 问题/决策：按设计研究报告落地 P0。目标不是加更多随机动效，而是把头像接到真实任务状态，并把动画预算收敛到“当前一个”。
+- 方案：
+  - 新增 `web/avatar-state.js`：9 个状态常量、瞬时状态时长（pleased 1.2s / welcome 1.5s）与 `resolve()` 规则；`waiting` 不覆盖 `concerned`，用户停止不显示 `pleased`。
+  - `web/chat.js`：`aiAvatar()` 只建 DOM（orbit / lid / spark），不再各自启动计时器；`avaSetActive()` 负责单活跃头像，历史头像回 resting；`gmAvatarState()` 写 `data-state`，`pleased/welcome` 自动回 resting；输入框短暂进入 `aware` 并恢复原状态；离开超过 10 分钟回来给一次 `welcome`。
+  - `web/stream/stream-core.js`：`step/reasoning/model_wait` → thinking，`tool_stream/tool` → working，`delta` → writing，`retry/error/network` → concerned，`done` → pleased（停止则 resting），内容空闲 >20s → waiting；后台会话不驱动可见头像。
+  - 空态：`index.html` 的 `#empty.nh` 增加 64px 星瞳槽位，`home.css` 固定占位；`new-home.js` 按 `#nh-state` 映射 resting / working / concerned，并在一输入聚焦时跳过刷新写入。
+  - CSS：9 个 `data-state` 选择器、光晕 / 轨道 / 微光点 / 眼睑层；关闭档与 `prefers-reduced-motion` 强制静态，只动 transform / opacity。
+- 踩坑：
+  - 第一版输入 `aware` 被 `_eyeLock` 拦截：`concerned` 会锁视线，导致未配置密钥时永远看不到“我在听”。改为输入可临时覆盖 concerned，并记录 `_avaResumeState` 在 3s 后恢复。
+  - 空态刷新 `renderState` 会在输入后把 `aware` 立刻写回 `concerned`。改为 `document.activeElement === #input` 时跳过头像写入。
+  - `aiAvatar()` 里用全局 `state.streaming` 初始化状态，会让历史消息全部显示思考姿态；改为默认 resting，由当前实时行显式激活。
+- 验证：`avatar_state.test.ts` 5/5；`bun test tests/unit` 652/652；`bunx tsc --noEmit` / `node --check` 通过；浏览器实测空态 64px 头像、输入 aware→3s 回 concerned、无控制台错误；临时预览页确认 9 状态的计算样式（thinking scale/translate、working orbit、concerned saturate、pleased spark）。
+- 相关代码：`web/avatar-state.js`、`web/chat.js`（avaSetActive / gmAvatarState / aiAvatar）、`web/stream/stream-core.js`（setAva）、`web/new-home.js`、`web/css/base-chat.css`、`web/css/home.css`、`web/index.html`。
+
+## [2026-12-04] 头像本体再设计：活过来的图标（静态对照）
+
+- 问题/决策：现有头像用“白底圆形眼白 + 蓝色星瞳”，与应用图标“蓝色圆角方块 + 白色四角星”的形状 / 明暗关系相反，30px 下更像通用眼睛。用户确认先出静态对照，再决定是否替换。
+- 方案：直接沿用 `scripts/make_icon.py` / `web/index.html` 的 32×32 几何（蓝 #4d6bfe 圆角方块 + 白色四角星），让星形本体承担呼吸、注视、眨眼与 9 个情绪状态；用户反馈中心瞳有“被盯住”的恐怖谷感，最终**不做中心瞳**，视线改用整颗星的轻微倾斜（±7°）+ 位移表达。
+- 关键取舍：保留图标几何与主色；小尺寸 16–24px 沿用图标脚本的星形放大策略；不改状态机、单活跃头像、输入 aware、长等待与完成反馈；方形比圆形更“硬”，用 5.6/32 圆角与轻阴影调和。
+- 交付：`docs/design/ai-avatar-companion-2026-12-04/icon-avatar-comparison.html`（30/64px、深浅色、9 状态、16–64px 阶梯、中心瞳开关）；主报告 6.6 节已加入口。
+- 验证：HTML 标签闭合检查 0 错误；浏览器实测思考态 rotate(-8deg)/scale(.96)、担心态 scaleY(.7)、中心瞳开关 opacity 0，控制台无 error。
+- 状态：仅静态对照，未替换产品代码。待确认“有/无中心瞳”后再改 `web/chat.js` / `web/css/base-chat.css` / `web/index.html`。
+
+## [2026-12-04] 四芒星图标重构：比例 / 圆角 / 渐变
+
+- 问题/决策：旧图标星形 22/32（68.8%）顶满画布，四边只剩 5 单位；16/20/24px 靠“放大 22%”补偿，比例不统一。用户要求按标准参考图标校准比例并统一质感。
+- 方案：
+  - 星形收到 20/32（62.5% 画布），四周留白 6（18.75%）；相对底板 20/30.5（65.6%）。
+  - 底板圆角 5.6→6.4（17.5%→20%）；星形腰宽 4.24→4.8（+13%）。
+  - 底板从平涂 #4d6bfe 改为窄垂直渐变 #5A78FF → #4D6BFE → #405BEA；星形阴影只在 ≥48px 加，16/20/24/32px 保持干净。
+  - 取消小尺寸星形放大；星形尖端保持锐利（试过 0.2 圆角，会在尖端形成小球点）。
+  - `scripts/make_icon.py` 同步新几何/渐变/阴影，重新生成 `app.ico`（9 帧）与 `app-512.png`；`web/index.html` 标题栏与左侧导航两处内联 SVG 换成同一套坐标。
+- 验证：ICO 帧 16/20/24/32/40/48/64/128/256 齐全；32px/16px 与旧版对比，新版四芒星更清晰、比例更稳；白星对三段蓝底对比度 3.77 / 4.33 / 5.38，均 ≥3:1；浏览器确认标题栏/导航 rx=6.4、渐变 fill、新 path，无控制台错误。
+- 交付：`docs/design/ai-avatar-companion-2026-12-04/app-icon-redesign.html` 与 `assets/app-icon-final.svg` + 各尺寸 PNG。
+- 备注：头像的星形是“会动的显示变体”，本轮未同步；等头像方案重新确认后再改，避免两件事互相绑死。
+
+## [2026-12-04] AI 头像 V2 研究：无瞳孔的“品牌星灵”
+
+- 背景：应用图标已重构为蓝底白星 20/32、圆角 20%；头像也已改成无中心瞳的蓝底白星并接入 9 状态机。旧报告基于“圆形眼白 + 星瞳”，前提失效，重做 V2。
+- 关键判断：不做“去瞳孔的人眼”，也不在星形中心加瞳孔；把四芒星本身当角色本体。理由：Frontiers 2026 研究显示，在拟人眼睛上去掉瞳孔会显著增加恐怖感；但我们的星形不是人眼，抽象形态可以用姿态/节奏表达情绪（Talking Blobs），且微软 Focus Agent 研究显示“有情感”不等于“必须像人”。
+- 设计结论：
+  - 五个表达通道：朝向（倾斜）、形变（压扁/放大）、偏移、光晕、节奏；不靠瞳孔。
+  - 9 状态保持：resting / aware / thinking / working / writing / pleased / concerned / waiting / welcome；优先级不变。
+  - P0：头像几何与新图标对齐（20/32、圆角 20%、inset 18.75%），校准 30px 下的无瞳孔姿态，复验事件接线与空态归顶。
+  - P1：专注模式、空态首日/回来文案、设置预览、8–12 人识别与情感测试。
+  - 约束：不加中心瞳；不用红色表达错误；不让头像独自承担状态语义。
+- 研究依据：Frontiers 2026 avatar eyes（n=24）、ACM Talking Blobs 2025、Google Sparkle 研究（n=2,000）、Microsoft Focus Agent IUI 2020（n=40）、Duolingo/Lily、Brilliant Koji、Convai、Finch、Clippy、Calm Tech、Apple HIG、NN/g。
+- 交付：`docs/design/ai-avatar-companion-2026-12-04/ai-avatar-companion-v2-2026-12-04.html`（自包含 HTML + `assets/report-v2.js`）；旧报告顶部已加“被 V2 取代”提示。
+- 验证：HTML 标签闭合 0 错误；浏览器实测首屏、思考态 rotate(-8°)/scale(.96)、担心态 scaleY(.72)，无控制台错误。
+- 状态：本轮只做研究与计划，未再改产品代码。
+
+## [2026-12-04] 头像几何对齐 app.ico：星形 20/32、圆角 20%
+
+- 问题/决策：用户确认“标准参考图”就是应用图标 `app.ico`。审计发现头像不是简单的 22/32：旧 mask 在 22/32 路径外又内缩了 15.6%，实际星形只有约 47% 画布，比新图标（62.5%）小一圈。
+- 方案：`web/css/base-chat.css` 的 `.avatar` 改为 `border-radius: 20%`；`::before` 改为 `inset: 0` + 完整 32×32 mask + 新路径 `M16 6 L18.4 13.79 ...`，与 `app.ico` / 标题栏同一套坐标。
+- 验证：浏览器实测头像 `border-radius: 20%`、`::before inset=0`、mask 路径 20/32；与标题栏 / 导航 logo 同 path、同圆角；无控制台错误。V2 报告中的几何口径同步改为“inset 0 + 完整画布”。
+- 相关：`web/css/base-chat.css`、`docs/design/ai-avatar-companion-2026-12-04/ai-avatar-companion-v2-2026-12-04.html`。
+
+## [2026-12-04] AI 形象 V2 收尾：专注档 / 首日 welcome / 设置即时生效
+
+- 进度：P0 已完成（头像几何对齐 app.ico、空态归顶、9 状态接线）；P1 的专注档、每日首次 welcome、设置保存即时生效已完成。剩余：设置页 44px 预览、8–12 人静音识别 / 情感测试、真实模型全链路回归。
+- 专注档：`avatar_motion` 新增 `focus`；呼吸 7s、隐藏轨道 / 微光点、光晕压到 4px；`AVA_MODES.focus` 用更长 dwell / blink。设置保存后 `gmAvatarMotionSync()` 立即应用，不需要刷新。
+- 首日 welcome：`localStorage['gm_avatar_last_day']` 每天只触发一次；和“离开 10 分钟回来”的 welcome 分开，不产生聊天消息。
+- 验证：浏览器实测 focus 保存后 `html[data-avatar-motion]=focus`、头像 animation-duration=7s、无控制台错误；头像几何 `border-radius:20%`、`::before inset=0`、mask 路径 20/32。
+- 相关：`web/chat.js`、`web/css/base-chat.css`、`web/index.html`、`web/settings/modal.js`、`web/settings/data.js`、V2 报告 §10 已更新进度。
+
+## [2026-12-04] AI 形象 V2 收尾 2：设置预览 + 用户测试脚本
+
+- 设置页新增 44px 形象预览（`[data-avatar-preview]`）：只挂静态星形 + CSS 呼吸，不启动眨眼 / 张望计时器；保存 focus / lively / off 后由 `gmAvatarMotionSync()` 立即改呼吸速度。
+- V2 报告新增附录 B「8–12 人测试脚本」：静音 2s 片段识别、四选一、五项量表、开放访谈；通过标准为思考 / 执行 / 担心 / 满意至少 3 项 ≥70% 识别（带文字 ≥90%）、“被盯着”负向描述 ≤20%、自然/陪伴 ≥4.0、不打扰 ≥4.2。
+- 验证：浏览器实测预览 43.99px、无 pupil、focus 档 animation-duration=7s；lively→3.4s 切换立即生效，无控制台错误。
+- 进度：P0 完成；P1 的专注档 / 首日 welcome / 设置即时生效 / 44px 预览完成；剩用户研究执行与真实模型全链路回归。

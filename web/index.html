@@ -399,8 +399,15 @@
     <!-- 图标用矢量绘制（蓝 #4d6bfe 圆角方块 + 白色四角星）；位图在 16px 缩放下尖角会糊，
          矢量在任意 DPI 都清晰。app.ico 由 scripts/make_icon.py 用同一套几何生成，改这里要一起改。 -->
     <svg class="tb-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="5.6" fill="#4d6bfe"/>
-      <path d="M16 5 L18 13.88 L27 16 L18.12 17.88 L16 27 L13.88 18 L5 16 L13.75 14 Z" fill="#fff"/>
+      <defs>
+        <linearGradient id="gm-logo-title" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#5a78ff"/>
+          <stop offset=".55" stop-color="#4d6bfe"/>
+          <stop offset="1" stop-color="#405bea"/>
+        </linearGradient>
+      </defs>
+      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.4" fill="url(#gm-logo-title)"/>
+      <path d="M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z" fill="#fff"/>
     </svg>
     <span class="tb-name">Galgame Monster</span>
   </div>
@@ -416,8 +423,15 @@
   <nav id="app-rail" aria-label="工作区导航">
     <div class="rail-brand" title="Galgame_monster" aria-hidden="true">
       <svg viewBox="0 0 32 32">
-        <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="5.6" fill="#4d6bfe"/>
-        <path d="M16 5 L18 13.88 L27 16 L18.12 17.88 L16 27 L13.88 18 L5 16 L13.75 14 Z" fill="#fff"/>
+        <defs>
+          <linearGradient id="gm-logo-rail" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#5a78ff"/>
+            <stop offset=".55" stop-color="#4d6bfe"/>
+            <stop offset="1" stop-color="#405bea"/>
+          </linearGradient>
+        </defs>
+        <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.4" fill="url(#gm-logo-rail)"/>
+        <path d="M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z" fill="#fff"/>
       </svg>
     </div>
     <div id="mode-switch" class="mode-switch rail-modes" role="tablist" aria-label="界面模式" title="在「Solo 对话」「IDE 工作区」「功能大厅」「工作台」之间切换">
@@ -1118,6 +1132,14 @@
         </div>
 
         <div class="nh-shell">
+          <div class="nh-ava" data-nh-avatar aria-hidden="true">
+            <div class="avatar nh-avatar" data-state="resting">
+              <span class="ava-orbit"></span>
+              <span class="ava-sp a"></span>
+              <span class="ava-sp b"></span>
+              <span class="ava-sp c"></span>
+            </div>
+          </div>
           <header class="nh-head">
             <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state" role="status" aria-live="polite">就绪</span></div>
             <h1 class="nh-title"><span id="nh-greet">你好</span><span class="nh-caret" aria-hidden="true"></span></h1>
@@ -2019,13 +2041,24 @@
           </select>
           <p class="hint">不需要开启 Agent。普通对话里，模型结尾问「要不要继续」或明显没写完时，由程序自动推它往下做；Agent 模式还会检查计划里未完成的步骤。非 Agent 模式最多自动续跑 2 次，避免死循环。</p>
 
-          <h4 class="set-group" data-search="头像 表情 眼睛 动效 生动 眨眼 光标">AI 头像动效</h4>
-          <select id="avatar-motion" class="field-input" data-search="头像 表情 眼睛 动效 生动 眨眼 跟随 光标">
-            <option value="calm">克制（默认：偶尔瞥一眼，光标停住才看）</option>
+          <h4 class="set-group" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 光标">AI 形象动效</h4>
+          <select id="avatar-motion" class="field-input" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 跟随 光标">
+            <option value="calm">安静（默认：偶尔瞥一眼，光标停住才看）</option>
+            <option value="focus">专注（几乎不动，只在状态变化时轻轻切换）</option>
             <option value="lively">活泼（更爱动，动作更快）</option>
-            <option value="off">关闭（静态头像）</option>
+            <option value="off">关闭（静态形象）</option>
           </select>
-          <p class="hint">克制：光标在消息上停住约 0.3 秒后才看过去，看一会儿会自己移开；生成中视线落在自己写出的文字上，写完回中眨一次。活泼：停留更短、幅度更大、反应更快。关闭：头像完全静止。系统开启「减少动态效果」时会自动按关闭处理。</p>
+          <div class="avatar-preview" data-avatar-preview>
+            <div class="avatar" data-state="resting" style="--msg-ava:44px" aria-hidden="true">
+              <span class="ava-orbit"></span>
+              <span class="ava-sp a"></span><span class="ava-sp b"></span><span class="ava-sp c"></span>
+            </div>
+            <div class="avatar-preview-copy">
+              <b>形象预览</b>
+              <span>保存后按档位生效；对话中的思考 / 执行 / 书写会切换姿态。</span>
+            </div>
+          </div>
+          <p class="hint">只影响品牌星形形象的呼吸、倾斜与光晕：同一时刻只有当前一个形象在动，历史消息保持静态。思考、执行工具、书写、出错与完成会切换对应姿态，但不会新增弹窗或聊天消息。系统开启「减少动态效果」时会自动按关闭处理。</p>
 
           <h4 class="set-group" data-search="空白 空格 中点 whitespace 可视化 制表符 缩进">空白字符</h4>
           <select id="ide-whitespace" class="field-input" data-search="空白 空格 中点 全部 选区内 尾随 边界 关闭">
@@ -3423,6 +3456,7 @@
 <script defer src="/static/follow.js"></script>
 <script defer src="/static/skill-card.js"></script>
 <script defer src="/static/chat-process.js"></script>
+<script defer src="/static/avatar-state.js"></script>
 <script defer src="/static/chat.js"></script>
 <script defer src="/static/new-home.js"></script>
 <script defer src="/static/stream/queue.js"></script>

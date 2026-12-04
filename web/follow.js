@@ -534,6 +534,7 @@ function setFollowBottom(on) {
 }
 
 function scrollToBottom(force) {
+  if ($('#empty')) return;                  // 空态固定从顶部开始，不参与贴底
   if (!CHAT_FOLLOW) {
     const c = chatBox();
     if (c && force) c.scrollTop = c.scrollHeight;
@@ -628,8 +629,8 @@ function restoreChatScroll(sid) {
       _followBottom = false;
       CHAT_FOLLOW.setPinned(false, 'restore');
     } else if ($('#empty')) {
-      _followBottom = true;
-      CHAT_FOLLOW.setPinned(true, 'restore');
+      _followBottom = false;
+      CHAT_FOLLOW.setPinned(false, 'empty');
       c.scrollTop = 0;
     } else {
       _followBottom = true;
@@ -851,6 +852,8 @@ function chatFollowTargets(box) {
 function bindChatFollow() {
   const box = chatBox();
   if (!box || CHAT_FOLLOW) return;
+  const emptyHome = !!$('#empty');
+  if (emptyHome) _followBottom = false;   // 空态从顶部开始，不参与贴底
   CHAT_FOLLOW = gmFollowBind({    scrollEl: box,
     pinned: _followBottom,
     observeChildren: true,
@@ -926,6 +929,9 @@ function bindChatFollow() {
   const btn = $('#btn-bottom');
   if (btn) btn.onclick = () => scrollToBottomSmooth();
   if ($('#empty')) {
+    _followBottom = false;
+    CHAT_FOLLOW.setPinned(false, 'empty');
+    box.classList.remove('following');
     box.scrollTop = 0;                       // 新会话首屏从顶部开始，别把标题滚出去
   } else if (_followBottom) {
     CHAT_FOLLOW.snap();
