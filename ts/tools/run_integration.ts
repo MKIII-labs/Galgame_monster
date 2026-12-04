@@ -103,5 +103,10 @@ for (const [i, name] of names.entries()) {
 console.log(`\n${names.length - failed.length}/${names.length} 通过`);
 if (failed.length) {
   console.log("失败：" + failed.join(", "));
+  if (process.env.GITHUB_ACTIONS === "true") {
+    for (const name of failed) {
+      console.log(`::error title=集成冒烟 ${name}::${name} 未通过（同一步骤日志里有完整输出）`);
+    }
+  }
   process.exit(1);
 }

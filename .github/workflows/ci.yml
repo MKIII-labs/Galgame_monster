@@ -63,9 +63,23 @@ jobs:
         with:
           bun-version: "1.4.5"
       # ts/ 是唯一常驻后端：类型检查 + 单测 + 本地集成冒烟（不含模型 / 外网依赖）。
-      - name: 类型检查 + 单元测试 + 集成冒烟
+      - name: 安装依赖
         shell: bash
         run: |
           cd ts
           bun install --frozen-lockfile
-          bun run verify:ci
+      - name: 类型检查
+        shell: bash
+        run: |
+          cd ts
+          bunx tsc --noEmit
+      - name: 单元测试
+        shell: bash
+        run: |
+          cd ts
+          bun test tests/unit
+      - name: 集成冒烟
+        shell: bash
+        run: |
+          cd ts
+          bun run tools/run_integration.ts --smoke
