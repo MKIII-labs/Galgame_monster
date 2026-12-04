@@ -14922,3 +14922,13 @@
 - 报告：`docs/design/ai-avatar-companion-2026-12-04/avatar-design-audit-2026-12-04.html`；矩阵资产 `assets/avatar-audit-matrix.png`。
 - 优先级：P0 强制色兜底；P1 低唤醒状态形状线索、未配置密钥改为中性、视觉回归矩阵；P2 高对比主题、尺寸自适应通道、品牌连续性、优先级收口。
 - 相关代码：`web/css/base-chat.css`、`web/avatar-state.js`、`web/chat.js`、`web/new-home.js`、`web/stream/stream-core.js`。
+
+## [2026-12-04] 头像 P0：强制色模式兜底已落地
+
+- 问题：`forced-colors: active` 下 `.avatar` 的 `background-image`、`box-shadow` 与 `::before` 背景都会被系统清掉，头像整块消失。
+- 方案：`web/css/base-chat.css` 新增 `@media (forced-colors: active)`：
+  - `.avatar` 用 `Canvas` 底 + `1px solid CanvasText` 圆形描边，`box-shadow: none`；
+  - `.avatar::before` 改成 `content: '✦'` + `color: CanvasText`，去掉渐变 / mask / filter，字号按 `calc(var(--msg-ava) * .62)` 跟随头像尺寸；
+  - 隐藏 `::after`、轨道与微光点；选择器带 `html[data-theme]`，压过 light / dark 主题里更高特异性的背景规则。
+- 验证：Edge headless + CDP `Emulation.setEmulatedMedia` 模拟强制色，浅色 / 深色两套主题下 30 / 44 / 64px 均可见；computed 为 `border: 1px solid`、`content: "✦"`、`mask: none`；普通 light / dark 截图与 computed 不变。全局 `* { box-sizing: border-box }`，加 1px 边框不改变占位。
+- 相关：`web/css/base-chat.css`；报告 O1 已标记“已落地”。

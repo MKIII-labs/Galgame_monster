@@ -269,6 +269,36 @@ html[data-avatar-motion="focus"] .avatar .ava-sp { display: none; }
   .avatar .ava-orbit,
   .avatar .ava-sp { display: none; }
 }
+/* Windows 强制色：背景图 / 渐变遮罩 / box-shadow 会被系统清掉，头像会整块消失。
+   这里换成系统色圆形描边 + 文本星形，保留“一颗星”的识别，也保留状态偏移。
+   选择器带 html[data-theme]，是为了压过 light / dark 主题里更高特异性的背景规则。 */
+@media (forced-colors: active) {
+  html[data-theme] .avatar,
+  .avatar {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  html[data-theme] .avatar::before,
+  .avatar::before {
+    content: '✦';
+    display: grid;
+    place-items: center;
+    background: none;
+    -webkit-mask: none;
+    mask: none;
+    filter: none;
+    color: CanvasText;
+    font-size: calc(var(--msg-ava, 30px) * .62);
+    line-height: 1;
+  }
+  html[data-theme] .avatar::after,
+  .avatar::after { display: none; }
+  html[data-theme] .avatar .ava-orbit,
+  html[data-theme] .avatar .ava-sp,
+  .avatar .ava-orbit,
+  .avatar .ava-sp { display: none; }
+}
 /* 极窄栏（≤340px）：头像让位给正文（见上面的 data-cw="tiny" 规则） */
 
 /* 用户消息：浅强调底 + 常规文字（比实心蓝更耐看，仍能一眼区分） */
