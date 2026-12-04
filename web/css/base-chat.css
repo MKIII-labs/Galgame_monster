@@ -45,16 +45,17 @@
   50% { opacity: .45; }
 }
 
-/* AI 头像：与 app.ico 共享 20/32 星形与 20% 圆角，但明暗反转——
-   浅底蓝星（深色主题为深底亮星），避免 30px 下像一块缩小的蓝砖。
+/* AI 头像：与 app.ico 共享 20/32 星形，但底板改为圆形——
+   圆底 + 径向高光比 20% 方角更像一颗“球”，在 30px 下也更轻。
+   应用图标仍保持蓝底白星 + 20% 圆角，两者只共享星形几何。
    不做中心瞳：视线用星形的倾斜 / 偏移表达，避免“被瞳孔盯住”的恐怖谷感。
    视点由 chat.js 的「注意力 + 扫视」驱动（光标停住才看、看一会儿会移开）。 */
 .avatar {
   position: relative;
   flex: 0 0 var(--msg-ava, 30px);
   width: var(--msg-ava, 30px); height: var(--msg-ava, 30px);
-  /* 与 app.ico 同一套 32×32 坐标：圆角 6.4/32 = 20% */
-  border-radius: 20%;
+  /* 圆形底板：左上受光、右下收暗，做出球面体积 */
+  border-radius: 50%;
   margin-top: 2px;
   user-select: none;
   /* 情绪状态：偏移 / 旋转 / 缩放 / 光晕都由状态选择器写这些变量 */
@@ -62,9 +63,9 @@
   --ava-rot: 0deg;
   --ava-sx: 1; --ava-sy: 1;
   --ava-glow: transparent; --ava-glow-size: 0px;
-  background: linear-gradient(148deg, #fafcff 0%, #edf2ff 55%, #e1eaff 100%);
+  background: radial-gradient(circle at 35% 28%, #ffffff 0%, #f7faff 38%, #e8efff 72%, #dbe5ff 100%);
   box-shadow: inset 0 0 0 1px rgba(77, 107, 254, .28),
-              inset 0 -3px 6px rgba(30, 45, 120, .06),
+              inset 0 -4px 7px rgba(30, 45, 120, .09),
               0 1px 2px rgba(30, 45, 120, .12),
               0 0 var(--ava-glow-size) 2px var(--ava-glow);
   transition: width var(--t) var(--ease), height var(--t) var(--ease),
@@ -72,9 +73,9 @@
               box-shadow .42s ease, border-radius var(--t) var(--ease);
 }
 html[data-theme="dark"] .avatar {
-  background: linear-gradient(148deg, #26304a 0%, #1e273d 55%, #182035 100%);
+  background: radial-gradient(circle at 35% 28%, #384463 0%, #252f49 50%, #161d30 100%);
   box-shadow: inset 0 0 0 1px rgba(143, 176, 255, .38),
-              inset 0 -3px 6px rgba(0, 0, 0, .28),
+              inset 0 -4px 7px rgba(0, 0, 0, .30),
               0 1px 3px rgba(0, 0, 0, .35),
               0 0 var(--ava-glow-size) 2px var(--ava-glow);
 }
@@ -101,17 +102,17 @@ html[data-theme="dark"] .avatar::before {
   background: linear-gradient(155deg, #c3d0ff 0%, #8aa4ff 55%, #6079f0 100%);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .38));
 }
-/* 面板左上角的一层柔光：给底板一点体积，不做第二个“眼睛” */
+/* 面板左上角的一层高光：给球面一点受光感，不做第二个“眼睛” */
 .avatar::after {
   content: '';
   position: absolute; inset: 0;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(255, 255, 255, .38), transparent 44%);
-  opacity: .55;
+  background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, .55), transparent 46%);
+  opacity: .6;
   pointer-events: none;
 }
 html[data-theme="dark"] .avatar::after {
-  background: linear-gradient(135deg, rgba(255, 255, 255, .12), transparent 46%);
+  background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, .14), transparent 48%);
   opacity: .5;
 }
 /* ---------- 情绪状态：眼神 / 缩放 / 光晕 ----------
@@ -120,7 +121,7 @@ html[data-theme="dark"] .avatar::after {
 .avatar .ava-orbit {
   position: absolute;
   inset: -14%;
-  border-radius: 22%;
+  border-radius: 50%;
   border: 1px solid rgba(77, 107, 254, .42);
   opacity: 0;
   pointer-events: none;
