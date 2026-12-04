@@ -1,18 +1,15 @@
 'use strict';
 
 /* 流式对话 · avatar-state.js
-   AI 头像的情绪状态：常量、优先级与瞬时状态时长。
-   纯函数便于单测；DOM 侧只消费 resolve() 的结果。 */
+   AI 头像的情绪状态：常量、瞬时状态时长与解析规则。
+   纯函数便于单测；DOM 侧只消费 resolve() 的结果。
+   状态切换按事件顺序驱动，不做优先级仲裁：
+   例如 working 结束后回到 thinking 是合法的顺序变化。 */
 (function () {
   var STATES = [
     'resting', 'aware', 'thinking', 'working', 'writing',
     'pleased', 'concerned', 'waiting', 'welcome',
   ];
-  // 数值只用于“同一时刻收到多个信号”时的取舍，不是动画时长。
-  var PRIORITY = {
-    resting: 0, pleased: 1, welcome: 2, waiting: 3,
-    aware: 4, writing: 5, thinking: 6, working: 7, concerned: 8,
-  };
   // 一次性状态：到点自动回 resting（毫秒）
   var TRANSIENT = { pleased: 1200, welcome: 1500 };
 
@@ -38,7 +35,6 @@
   if (typeof window !== 'undefined') {
     window.AvatarState = {
       STATES: STATES,
-      PRIORITY: PRIORITY,
       TRANSIENT: TRANSIENT,
       resolve: resolve,
       transientFor: transientFor,

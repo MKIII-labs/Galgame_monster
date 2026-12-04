@@ -2,9 +2,11 @@
  * 头像视觉矩阵（开发 / CI 用，零 npm 依赖）。
  *
  * 用本机 Edge/Chrome 的 headless + CDP，直接注入 web/css/base-chat.css，
- * 生成 30 / 44 / 64px × 9 状态 × 明暗主题的截图，并检查：
- * - 每个主题 27 个头像节点、圆形底板、星形 90%；
+ * 生成 24 / 30 / 44 / 64px × 9 状态 × 明暗主题的截图，并检查：
+ * - 每个主题 36 个头像节点、圆形底板、星形 90%；
  * - 强制色模式下退回系统色描边 + 文本星形；
+ * - 高对比主题的 2px 圆边；
+ * - O3 / prefers-reduced-motion：只有 is-live 呼吸，减少动态时归零；
  * - 页面无脚本异常 / console.error。
  *
  * 用法：
@@ -50,7 +52,7 @@ const PORT = 9372;
 const WIDTH = 1180;
 const HEIGHT = 720;
 const STATES = ['resting', 'aware', 'thinking', 'working', 'writing', 'pleased', 'concerned', 'waiting', 'welcome'];
-const SIZES = [30, 44, 64];
+const SIZES = [24, 30, 44, 64];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const css = readFileSync(path.resolve('web/css/base-chat.css'), 'utf8');
@@ -77,7 +79,7 @@ function fixture(theme) {
   .item { display: flex; flex-direction: column; align-items: center; gap: 5px; }
   .item b { font-size: 9px; font-weight: 500; opacity: .42; font-family: Consolas, monospace; }
 </style></head><body>
-<h2>Avatar matrix · 30 / 44 / 64 px × 9 states</h2>
+<h2>Avatar matrix · ${SIZES.join(' / ')} px × 9 states</h2>
 ${rows}
 </body></html>`;
 }
@@ -205,7 +207,7 @@ try {
 
   await setContent('light');
   const light = await inspect();
-  expect(light.count === STATES.length * SIZES.length, `light 头像数量应为 27，实际 ${light.count}`);
+  expect(light.count === STATES.length * SIZES.length, `light 头像数量应为 ${STATES.length * SIZES.length}，实际 ${light.count}`);
   expect(light.borderRadius === '50%', `light 底板应为圆形，实际 ${light.borderRadius}`);
   expect(light.star === '90%', `light 星形比例应为 90%，实际 ${light.star}`);
   expect(light.mask.includes('data:image/svg'), 'light 星形 mask 未生效');
@@ -214,10 +216,26 @@ try {
 
   await setContent('dark');
   const dark = await inspect();
-  expect(dark.count === STATES.length * SIZES.length, `dark 头像数量应为 27，实际 ${dark.count}`);
+  expect(dark.count === STATES.length * SIZES.length, `dark 头像数量应为 ${STATES.length * SIZES.length}，实际 ${dark.count}`);
   expect(dark.borderRadius === '50%', `dark 底板应为圆形，实际 ${dark.borderRadius}`);
   await shot('avatar-matrix-dark.png');
   results.dark = dark;
+
+  await setContent('light');
+  await evaluate(`document.documentElement.dataset.contrast = 'high'`);
+  await sleep(150);
+  const highContrast = await inspect();
+  expect(highContrast.shadow.includes('2px'), `高对比圆边未生效，实际 ${highContrast.shadow}`);
+  await shot('avatar-matrix-high-contrast.png');
+  results.highContrast = highContrast;
+
+  await setContent('dark');
+  await evaluate(`document.documentElement.dataset.contrast = 'high'`);
+  await sleep(150);
+  const highContrastDark = await inspect();
+  expect(highContrastDark.shadow.includes('2px'), `深色高对比圆边未生效，实际 ${highContrastDark.shadow}`);
+  await shot('avatar-matrix-high-contrast-dark.png');
+  results.highContrastDark = highContrastDark;
 
   await cdp.send('Emulation.setEmulatedMedia', {
     media: '',

@@ -14948,3 +14948,14 @@
   - 矩阵脚本输出 light 27、dark 27、forced `1px solid`，`live=1`、`reduced=0`。
 - 命令：`node scripts/avatar_matrix.mjs --out data/avatar-matrix`。
 - 相关：`web/chat.js`、`web/new-home.js`、`web/css/base-chat.css`、`scripts/avatar_matrix.mjs`；报告 O2–O5 已标记“已落地”。
+
+## [2026-12-04] 头像 P2：高对比、尺寸自适应、极窄栏与优先级收口
+
+- O6 高对比：`html[data-contrast="high"]` 下底板圆边改为 2px 内描边，星形换更深 / 更亮的渐变；深色主题单独一套。普通模式不变。
+- O7 尺寸自适应：所有状态偏移改成 `calc(var(--msg-ava) * factor)`，光晕改成 `calc + clamp`（例如 thinking 30px ≈ 10px、64px 封顶 18px）。30px 视觉与旧值基本一致，24 / 64px 不再按绝对像素漂移。
+- O9 极窄栏：`data-cw="tiny"` 不再 `display:none`，改为 16px 迷你头像 + 7px 间距，隐藏轨道 / 微光点；实测 320px 栏宽下 `16×16`、`gap:7px`。
+- O10 优先级收口：删除 `web/avatar-state.js` 里未被消费的 `PRIORITY`，明确“按事件顺序驱动”；同步删掉单测里的类型字段，`bun test` 5/5。
+- O8 品牌连续性、O11 默认动效：暂缓。O8 需要图标 / 头像并排设计评审，O11 需要 8–12 人用户测试；不做无依据的改动。
+- O5 矩阵扩展：`scripts/avatar_matrix.mjs` 现在覆盖 24 / 30 / 44 / 64 × 9 状态、明暗、高对比（明暗两套）、forced-colors、`is-live` 单呼吸与 reduced-motion；输出 5 张截图 + summary。实测 light/dark 各 36 个头像，强制色 `1px solid`，高对比 `2px`，`live=1`、`reduced=0`。
+- 验证：`bunx tsc --noEmit` 通过；`avatar_state` 5/5；矩阵脚本通过。
+- 相关：`web/css/base-chat.css`、`web/css/base.css`、`web/avatar-state.js`、`ts/tests/unit/avatar_state.test.ts`、`scripts/avatar_matrix.mjs`；报告 O6 / O7 / O9 / O10 已标记“已落地”。

@@ -10,7 +10,6 @@ if (!g.window) g.window = globalThis;
 await import("../../../web/avatar-state.js");
 const AS = (g.window as Record<string, unknown>).AvatarState as {
   STATES: string[];
-  PRIORITY: Record<string, number>;
   TRANSIENT: Record<string, number>;
   resolve: (current: string, next: string, opts?: { stopped?: boolean }) => string;
   transientFor: (state: string) => number;

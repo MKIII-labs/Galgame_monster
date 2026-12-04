@@ -564,9 +564,13 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden {
   --msg-ava: 24px;
   --msg-ava-fs: 13px;
 }
-#main.ide-mode .chat-col[data-cw="tiny"] { --msg-pad: 12px; }
-#main.ide-mode .chat-col[data-cw="tiny"] .msg { gap: 0; }
-#main.ide-mode .chat-col[data-cw="tiny"] .msg > .avatar { display: none; }
+#main.ide-mode .chat-col[data-cw="tiny"] {
+  --msg-pad: 12px;
+  --msg-ava: 16px;
+}
+#main.ide-mode .chat-col[data-cw="tiny"] .msg { gap: 7px; }
+#main.ide-mode .chat-col[data-cw="tiny"] .avatar .ava-orbit,
+#main.ide-mode .chat-col[data-cw="tiny"] .avatar .ava-sp { display: none; }
 
 /* IDE 模式：分隔条，拖动调整右侧聊天栏宽度（双击恢复默认） */
 .ide-resizer { display: none; }
