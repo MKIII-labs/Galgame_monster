@@ -13,6 +13,13 @@ type Dict = Record<string, unknown>;
 
 const TOKEN = "kb-api-token";
 const SID = "s_kb_api";
+const NOTE_TS = 1700000000;   // 2023-11-14 UTC / 2023-11-15 东八区：按本地时区比较，避免 CI 时区不同误报
+
+function localDate(ts: number): string {
+  const d = new Date(ts * 1000);
+  const p = (n: number): string => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "gm-kb-api-"));
 const dataDir = resolve(tmpRoot, "data");
@@ -95,7 +102,7 @@ async function main(): Promise<void> {
     name: "测试库2",
     nodes: [{
       id: "n1", title: "T", content: "C", category: "规则",
-      tags: ["x"], aliases: [], notes: [{ content: "补充", created_at: 1700000000 }],
+      tags: ["x"], aliases: [], notes: [{ content: "补充", created_at: NOTE_TS }],
     }],
     edges: [],
     prompt: "提示",
@@ -123,7 +130,7 @@ async function main(): Promise<void> {
   check("导出 Markdown", md["ok"] === true && String(md["filename"]).endsWith(".md")
     && md["mime"] === "text/markdown" && mdText.includes("# 测试库2")
     && mdText.includes("## T") && mdText.includes("分类：规则")
-    && mdText.includes("**补充**") && mdText.includes("[2023-11-15] 补充")
+    && mdText.includes("**补充**") && mdText.includes(`[${localDate(NOTE_TS)}] 补充`)
     && mdText.includes("generator: Galgame_monster"), mdText.slice(0, 200));
 
   const js = await post(base, "/api/kb/export", { id: kid, format: "json" });
