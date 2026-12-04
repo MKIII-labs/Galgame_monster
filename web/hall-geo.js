@@ -592,6 +592,8 @@ function geoSetPhoto(round) {
   const img = document.createElement('img');
   img.alt = '待定位的真实照片';
   img.referrerPolicy = 'no-referrer';
+  img.loading = 'lazy';
+  img.decoding = 'async';
   img.src = round.image_url;
   img.onerror = () => {
     box.classList.remove('can-zoom');

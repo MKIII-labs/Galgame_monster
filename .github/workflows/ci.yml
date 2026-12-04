@@ -53,20 +53,19 @@ jobs:
         run: python -m pytest -q --tb=short
 
   ts:
-    name: ts · tsc + bun test
+    name: ts · tsc + bun test + 集成冒烟
     # 与本地开发一致用 Windows：部分单测涉及路径 / 进程行为。
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.5"
-      # ts/ 是唯一常驻后端：直接跑类型检查与单测，不再做“尚未入库”跳过。
-      - name: 类型检查 + 单元测试
+      # ts/ 是唯一常驻后端：类型检查 + 单测 + 本地集成冒烟（不含模型 / 外网依赖）。
+      - name: 类型检查 + 单元测试 + 集成冒烟
         shell: bash
         run: |
           cd ts
           bun install --frozen-lockfile
-          bunx tsc --noEmit
-          bun test tests/unit
+          bun run verify:ci

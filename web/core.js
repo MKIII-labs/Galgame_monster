@@ -219,6 +219,25 @@ function cacheLooseMessages() {
 }
 
 /* ---------------- HTTP ---------------- */
+/* 429 / 额度不足：各服务商文案不统一，这里统一翻成「稍后重试 + 去哪儿检查」 */
+function friendlyHttpError(msg, res) {
+  const s = res && res.status;
+  const text = String(msg || '');
+  const limited = s === 429
+    || /rate.?limit|too many requests|insufficient_quota|quota.*exceeded|额度|限流/i.test(text);
+  if (!limited) return '';
+  let wait = '';
+  try {
+    const ra = res && res.headers && res.headers.get && res.headers.get('Retry-After');
+    const sec = Number(ra);
+    if (Number.isFinite(sec) && sec > 0) wait = '约 ' + Math.ceil(sec) + ' 秒后重试';
+  } catch (e) { /* 忽略 */ }
+  const detail = text && !/^请求失败/.test(text) ? text : '';
+  return '请求被限流或额度不足'
+    + (detail ? '：' + detail : '')
+    + (wait ? '；' + wait : '；可稍后重试，或到「设置 → 模型」检查额度 / 密钥');
+}
+
 /* 把 HTTP 失败翻译成「能看懂 + 知道去哪儿检查」的文案。
    全站的失败提示都从 api() 出去，所以引导性文案在这里统一加，而不是让每个调用点各自拼。 */
 async function api(path, body, opts) {
@@ -259,7 +278,10 @@ async function api(path, body, opts) {
       const j = await res.json();                     // 服务端通常带 error / message
       if (j && (j.message || j.error)) msg = String(j.message || j.error);
     } catch (e) { /* 响应不是 JSON（如 500 页面）→ 走下面的状态码推断 */ }
-    if (!msg) {
+    const friendly = friendlyHttpError(msg, res);
+    if (friendly) {
+      msg = friendly;
+    } else if (!msg) {
       const s = res.status;
       if (s === 401 || s === 403) msg = '鉴权失败：密钥无效或未授权（去「设置 → 接入与密钥」检查）';
       else if (s === 404) msg = '接口不存在：服务端版本与前端不匹配';
@@ -350,7 +372,22 @@ function toast(msg, type) {
   el.appendChild(cnt);
   const rec = { el, n: 1, timer: 0, key };
   el._rec = rec;
+  if (kind === 'err') {
+    // 错误不能只靠 polite 队列：读屏应当立刻打断；同时给键盘用户一个关闭点
+    el.setAttribute('role', 'alert');
+    el.setAttribute('aria-live', 'assertive');
+    el.tabIndex = 0;
+    el.title = '按 Enter 或 Esc 关闭';
+  }
   el.addEventListener('click', () => _dismissToast(rec));
+  el.addEventListener('keydown', (e) => {
+    if (kind !== 'err') return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      _dismissToast(rec);
+    }
+  });
   stack.appendChild(el);
   _toastRecs.set(key, rec);
   void el.offsetWidth;                 // 强制重排，保证从隐藏态开始播入场过渡

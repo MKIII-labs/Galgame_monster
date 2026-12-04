@@ -45,3 +45,33 @@ contextBridge.exposeInMainWorld('gmWin', {
     return () => ipcRenderer.removeListener('file:save-progress', h);
   },
 });
+
+// 内置浏览器：面板矩形 / 导航 / 标签 / 视口。视图本身在主进程，页面只传坐标。
+contextBridge.exposeInMainWorld('gmBrowser', {
+  // 面板矩形（CSS 像素；主进程按当前缩放换算成窗口坐标）
+  setPanel: (rect) => ipcRenderer.send('browser:panel', rect || {}),
+  navigate: (url) => ipcRenderer.send('browser:navigate', { url: String(url || '') }),
+  newTab: (url) => ipcRenderer.send('browser:new-tab', { url: String(url || '') }),
+  selectTab: (id) => ipcRenderer.send('browser:select-tab', String(id || '')),
+  closeTab: (id) => ipcRenderer.send('browser:close-tab', String(id || '')),
+  nav: (action) => ipcRenderer.send('browser:nav', String(action || '')),
+  viewport: (opts) => ipcRenderer.send('browser:viewport', opts || {}),
+  state: () => ipcRenderer.invoke('browser:state'),
+  onState: (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    const h = (_e, s) => {
+      try { fn(s || {}); } catch (err) { /* 页面自己的异常不影响壳 */ }
+    };
+    ipcRenderer.on('browser:state', h);
+    return () => ipcRenderer.removeListener('browser:state', h);
+  },
+  // AI 侧打开页面时，主进程通知外壳把面板展开
+  onReveal: (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    const h = () => {
+      try { fn(); } catch (err) { /* 页面自己的异常不影响壳 */ }
+    };
+    ipcRenderer.on('browser:reveal', h);
+    return () => ipcRenderer.removeListener('browser:reveal', h);
+  },
+});

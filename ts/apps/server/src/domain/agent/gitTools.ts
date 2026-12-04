@@ -1,7 +1,9 @@
 /**
  * Git 只读工具：对齐 app/agent/tools_git.py 的 _t_git_status / _t_git_diff / _t_git_log。
  */
-import { diffFile, GitError, log, status } from "../git.ts";
+import {
+  diffFileAsync, GitError, logAsync, statusAsync,
+} from "../git.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -9,8 +11,8 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
-function gitStatusText(root: string): string {
-  const st = status(root);
+async function gitStatusText(root: string): Promise<string> {
+  const st = await statusAsync(root);
   if (!st["ok"]) return "❌ " + str(st["reason"]);
   const lines: string[] = ["分支：" + str(st["branch"])];
   const ahead = Number(st["ahead"] ?? 0) || 0;
@@ -30,10 +32,10 @@ function gitStatusText(root: string): string {
   return lines.join("\n");
 }
 
-function gitDiffText(root: string, args: Dict): string {
+async function gitDiffText(root: string, args: Dict): Promise<string> {
   const rel = str(args["path"]).trim();
   if (!rel) return "请提供 path：要看哪个文件（沙箱内相对路径）";
-  const d = diffFile(root, rel, Boolean(args["staged"]));
+  const d = await diffFileAsync(root, rel, Boolean(args["staged"]));
   if (d["binary"]) return `${rel}：二进制文件，不做文本 diff`;
   const hunks = Array.isArray(d["hunks"]) ? (d["hunks"] as Dict[]) : [];
   if (!hunks.length) return `${rel}：没有可见改动（可能没改，或只在空白上不同）`;
@@ -62,8 +64,8 @@ function gitDiffText(root: string, args: Dict): string {
   return out.join("\n");
 }
 
-function gitLogText(root: string, args: Dict): string {
-  const r = log(root, args["limit"]);
+async function gitLogText(root: string, args: Dict): Promise<string> {
+  const r = await logAsync(root, args["limit"]);
   if (!r["ok"]) return "❌ " + str(r["error"]);
   const items = Array.isArray(r["items"]) ? (r["items"] as Dict[]) : [];
   if (!items.length) return "还没有任何提交。";
@@ -73,13 +75,15 @@ function gitLogText(root: string, args: Dict): string {
 }
 
 /** 执行一个只读 git 工具；GitError 转成 ❌ 文本，其余异常交给调用方。 */
-export function runGitTool(root: string, name: string, argsIn: unknown): string {
+export async function runGitTool(
+  root: string, name: string, argsIn: unknown,
+): Promise<string> {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
     ? (argsIn as Dict) : {};
   try {
-    if (name === "git_status") return gitStatusText(root);
-    if (name === "git_diff") return gitDiffText(root, args);
-    if (name === "git_log") return gitLogText(root, args);
+    if (name === "git_status") return await gitStatusText(root);
+    if (name === "git_diff") return await gitDiffText(root, args);
+    if (name === "git_log") return await gitLogText(root, args);
     return `❌ 未知工具：${name}`;
   } catch (e) {
     if (e instanceof GitError) return "❌ " + e.message;

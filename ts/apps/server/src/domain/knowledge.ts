@@ -7,10 +7,11 @@
 import { randomBytes, createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { KB_DIR, KB_INDEX, dropCache, writeJson } from "@gm/shared";
+import { clipText } from "./textclip.ts";
 import type { Session } from "@gm/shared";
 import { estimateTokens, pyRoundTo } from "./tokens.ts";
 import { tokens } from "./textmatch.ts";
-import { loadConfig, getApiConf, lightChatIsLocal } from "./config.ts";
+import { loadConfig, getApiConf, lightChatIsLocal, hybridOn, isLocalUrl } from "./config.ts";
 import { manualBlock, loadProfile } from "./profile.ts";
 import { defaultGraph, kbPath, loadKb, loadKbIndex } from "./kb.ts";
 import { findSession, loadSessions, saveSession } from "./sessions.ts";
@@ -511,27 +512,35 @@ const PICK_CACHE_MAX = 64;
 const PICK_TTL = 120.0;
 
 async function chatJson(prompt: string, maxTokens = 800, temperature = 0.2): Promise<unknown> {
-  const [apiKey, apiUrl, apiModel] = getApiConf("chat");
+  const cfg = loadConfig();
+  const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   if (!apiKey) return null;
-  try {
-    const out = await quickChat({
-      apiKey, apiUrl, apiModel,
-      messages: [
-        { role: "system", content: "你是记忆整理助手，只输出 JSON，不要解释。" },
-        { role: "user", content: prompt },
-      ],
-      maxTokens,
-      temperature,
-      useCache: false,
-      useLight: false,
-      source: "memory_pick",
-      timeoutSec: 90,
-    });
-    return extractJson(out);
-  } catch (e) {
-    console.log(`[记忆] 调用失败：${(e as Error).message}`);
-    return null;
+  // 记忆挑选是分类任务：先用轻量模型，失败 / 输出不可解析再回退主模型
+  const lm = String(cfg["light_model"] ?? "").trim();
+  const lightUsable = Boolean(lm) && (hybridOn(cfg) || !isLocalUrl(cfg["light_url"]));
+  const attempts = lightUsable ? [true, false] : [false];
+  for (const useLight of attempts) {
+    try {
+      const out = await quickChat({
+        apiKey, apiUrl, apiModel,
+        messages: [
+          { role: "system", content: "你是记忆整理助手，只输出 JSON，不要解释。" },
+          { role: "user", content: prompt },
+        ],
+        maxTokens,
+        temperature,
+        useCache: false,
+        useLight,
+        source: "memory_pick",
+        timeoutSec: 90,
+      });
+      const data = extractJson(out);
+      if (data !== null) return data;
+    } catch (e) {
+      console.log(`[记忆] 调用失败（${useLight ? "轻量" : "主"}模型）：${(e as Error).message}`);
+    }
   }
+  return null;
 }
 
 function extractJson(text: string): unknown {
@@ -570,7 +579,7 @@ async function pickRelevant(nodes: Dict[], userText: string): Promise<number[] |
     + "用户这句话是：\n" + userText + "\n\n"
     + "请挑出真正相关、有助于回答这句话的编号，只输出 JSON 整数数组（如 [0,3]）；"
     + "没有相关项就输出 []。\n\n" + lines.join("\n");
-  let data = await chatJson(prompt, 200);
+  let data = await chatJson(prompt, 300, 0);
   if (isDict(data)) data = data["ids"] ?? data["indices"] ?? [];
   if (!Array.isArray(data)) return null;
   const out: number[] = [];
@@ -735,8 +744,7 @@ function pyFloatStr(x: number): string {
 }
 
 function injectLine(node: Dict, score: number | null = null, relation = ""): string {
-  let content = String(node["content"] ?? "").trim();
-  if (content.length > INJECT_NODE_CHARS) content = content.slice(0, INJECT_NODE_CHARS) + "…";
+  const content = clipText(String(node["content"] ?? "").trim(), INJECT_NODE_CHARS, "…");
   const cat = String(node["category"] ?? "其他");
   const title = String(node["title"] ?? "");
   const head = relation
@@ -777,6 +785,7 @@ export async function retrieveMemory(
   }
   const parts: string[] = [];
   let count = 0;
+  let used = 0;
   const profileOn = s["use_profile"] !== false;
   const pkbId = profileOn ? profileKbId() : "";
   if (pkbId) {
@@ -787,7 +796,12 @@ export async function retrieveMemory(
         parts.push("【用户画像】（长期偏好，供参考）");
         for (const n of nodes.slice(0, PROFILE_INJECT_LIMIT)) {
           if (!isDict(n)) continue;
-          parts.push(`- （${String(n["category"] ?? "其他")}）${String(n["title"] ?? "")}`);
+          const line = `- （${String(n["category"] ?? "其他")}）${String(n["title"] ?? "")}`;
+          const t = estimateTokens(line);
+          // 画像也计入本轮记忆预算：固定 30 条在小组件里会挤掉真正相关的检索结果
+          if (count > 0 && used + t > (budget as number)) break;
+          parts.push(line);
+          used += t;
           count += 1;
         }
       }
@@ -807,7 +821,6 @@ export async function retrieveMemory(
 
   const lines: string[] = [];
   const nlines: string[] = [];
-  let used = 0;
   for (const [score, it, rel, kind] of ranked) {
     const line = kind === "neighbor"
       ? injectLine(it.node, null, rel)
@@ -984,7 +997,7 @@ export function memoryIndexBlock(
         break;
       }
     }
-    if (hook.length > 80) hook = hook.slice(0, 80) + "…";
+    hook = clipText(hook, 80, "…");
     lines.push(`- [${name}·${cat}] ${title}${hook ? " — " + hook : ""}`);
   }
 
@@ -1026,7 +1039,7 @@ export function profileReadBlock(limit = 30): string {
     const title = String(n["title"] ?? "").trim();
     if (!title) continue;
     const cat = String(n["category"] ?? "其他");
-    const content = String(n["content"] ?? "").replace(/\n/g, " ").slice(0, 80);
+    const content = clipText(String(n["content"] ?? "").replace(/\n/g, " "), 80);
     lines.push(`- （${cat}）${title}${content ? "：" + content : ""}`);
   }
   return lines.length > 1 ? lines.join("\n") : "";

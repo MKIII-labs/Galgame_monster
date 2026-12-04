@@ -216,6 +216,15 @@
   padding-bottom: 6px; border-bottom: 1px dashed var(--border);
 }
 .queue-inline { display: flex; align-items: center; gap: 6px; }
+/* 其它会话还有排队：本会话队列条不显示时也要能看见 */
+.queue-other {
+  max-width: 800px; margin: 0 auto var(--sp-2);
+  padding: 6px 10px; border: 1px dashed var(--border);
+  border-radius: var(--radius-md); background: var(--bg-side);
+  font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.queue-other:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
 .queue-item { display: flex; align-items: center; gap: 8px; }
 .queue-item-idx {
   flex: none; width: 16px; text-align: right; opacity: .7;
@@ -867,7 +876,10 @@
 .plan-review-text { min-height: 26px; }
 .plan-review-comment { min-height: 40px; }
 .plan-review-text:focus,
-.plan-review-comment:focus { outline: none; border-color: var(--accent); }
+.plan-review-comment:focus { border-color: var(--accent); }
+/* 鼠标点击不画焦点环；键盘 focus-visible 交给全局兜底 */
+.plan-review-text:focus:not(:focus-visible),
+.plan-review-comment:focus:not(:focus-visible) { outline: none; }
 .plan-review-text:disabled,
 .plan-review-comment:disabled { opacity: .75; }
 .plan-review-actions { display: flex; gap: 8px; }
@@ -1204,6 +1216,7 @@
 .approve-title { flex: 1; min-width: 0; word-break: break-word; }
 /* 为什么问：手动审批 / 自动审批命中风险 / 自定义规则 */
 .approve-reason { margin-top: -2px; padding-left: 22px; color: var(--text-dim); font-size: var(--fs-xs); }
+.approve-expiry { margin-top: 4px; padding-left: 22px; color: var(--text-mute); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .approve-actions { display: flex; gap: 8px; }
 .approve-actions button {
   padding: 4px 12px; border-radius: var(--radius-sm); cursor: pointer;

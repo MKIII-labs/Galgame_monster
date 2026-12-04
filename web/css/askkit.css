@@ -198,7 +198,8 @@
   background: var(--bg); color: var(--text);
   font-size: var(--fs-sm); line-height: var(--lh-snug); font-family: var(--font);
 }
-.askkit-input:focus { outline: none; border-color: var(--accent); }
+.askkit-input:focus { border-color: var(--accent); }
+.askkit-input:focus:not(:focus-visible) { outline: none; }
 .askkit-send {
   flex: 0 0 auto;
   padding: 8px 14px; border: 1px solid transparent; border-radius: var(--radius-md);

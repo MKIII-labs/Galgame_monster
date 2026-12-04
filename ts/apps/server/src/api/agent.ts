@@ -13,6 +13,7 @@ import {
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import { askMeta, dismissAsk, pendingAsks, submitAnswers } from "../domain/agent/asks.ts";
 import { buildAskAttachments } from "../domain/askAttachments.ts";
+import { dropUploadFiles } from "../domain/uploads.ts";
 import {
   acceptToken, acceptTokens, ensureUndoLoaded, listSteps, previewUndo, redoToken,
   turnUndo, undoToken, undoTokens,
@@ -334,14 +335,18 @@ route("/api/agent/answer")(async (h) => {
   const qid = body["qid"];
   let answers = body["answers"];
   if (answers === null || answers === undefined) answers = body["answer"];
-  if (!askMeta(qid)) {
+  const meta = askMeta(qid);
+  if (!meta) {
     return jsonResponse({ ok: false, error: "这条提问已超时或被取消" }, 409, h.req);
   }
-  const meta = askMeta(qid);
   // 先落附件再唤醒等待线程：此时对话线程还阻塞在 waitAnswers，不会并发写会话
-  const attachments = await buildAskAttachments(meta?.sid ?? "", body);
+  const attachments = await buildAskAttachments(meta.sid ?? "", body);
   const ok = submitAnswers(qid, answers, attachments);
-  if (!ok) return jsonResponse({ ok: false, error: "这条提问已超时或被取消" }, 409, h.req);
+  if (!ok) {
+    // 落盘期间提问刚好超时 / 被取消：把刚保存的附件删掉，避免留下孤儿文件
+    if (attachments) dropUploadFiles(meta.sid ?? "", [attachments]);
+    return jsonResponse({ ok: false, error: "这条提问已超时或被取消" }, 409, h.req);
+  }
   return jsonResponse({ ok: true, attachments }, 200, h.req);
 });
 

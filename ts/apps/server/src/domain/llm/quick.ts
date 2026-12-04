@@ -6,12 +6,12 @@
  * usage 计入用量流水（source 标注来源）。
  */
 import {
-  apiKind, effectiveThinkMode, hybridOn, isLocalUrl, loadConfig, normalizeContent,
-  resolveEndpoint, thinkingPayload,
+  effectiveThinkMode, loadConfig, normalizeContent, thinkingPayload,
 } from "../config.ts";
 import {
-  anthropicBody, anthropicHeaders, anthropicUrl, textOf, usageOf,
+  anthropicBody, anthropicHeaders, anthropicUrl, textOf, upstreamJson, usageOf,
 } from "./providers.ts";
+import { auxTargets } from "./modelRouter.ts";
 import { recordLlmUsage } from "../usage.ts";
 
 type Dict = Record<string, unknown>;
@@ -86,21 +86,6 @@ function cachePut(key: string, text: string): void {
   }
 }
 
-/**
- * 轻量模型选择：混合关闭时指向本地服务的 light 不参与；
- * ide-complete 默认不切本地（350ms 防抖 + 3–5s 超时容易被拖慢）。
- */
-export function pickLightModel(cfg: Dict, useLight = true, source = ""): string {
-  const lm = useLight ? String(cfg["light_model"] ?? "").trim() : "";
-  if (!lm) return "";
-  if (!hybridOn(cfg) && isLocalUrl(cfg["light_url"])) return "";
-  if (source === "ide-complete" && isLocalUrl(cfg["light_url"])
-    && !cfg["hybrid_ide_complete"]) {
-    return "";
-  }
-  return lm;
-}
-
 export class QuickChatError extends Error {
   status: number;
   response: { text: string };
@@ -157,7 +142,7 @@ async function postOnce(
     const resp = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify(payload),
+      body: upstreamJson(payload),
       signal: ac.signal,
     });
     const body = await resp.text();
@@ -179,93 +164,85 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
   const temperature = opts.temperature ?? 0.2;
   if (opts.stop?.isSet()) return "";
 
-  let apiUrl = opts.apiUrl;
-  let apiKey = opts.apiKey;
-  let apiModel = opts.apiModel;
-  let apiName = "chat";
-  const lm = pickLightModel(cfg, opts.useLight !== false, source);
-  if (lm) {
-    apiModel = lm;
-    apiName = "light";
-    const lightUrl = String(cfg["light_url"] ?? "").trim();
-    const lightKey = String(cfg["light_api_key"] ?? "").trim();
-    if (lightUrl) apiUrl = lightUrl;
-    if (lightKey) apiKey = lightKey;
-  }
+  const targets = auxTargets(cfg, {
+    apiKey: opts.apiKey, apiUrl: opts.apiUrl, apiModel: opts.apiModel,
+  }, { useLight: opts.useLight, source });
 
-  const body: Dict = {
-    model: apiModel,
-    messages: opts.messages,
-    stream: false,
-    max_tokens: maxTokens,
-    temperature,
-  };
-  Object.assign(body, thinkingPayload(
-    effectiveThinkMode(apiUrl, cfg), false, cfg["chat_think_level"] || "high",
-  ));
-
-  const cacheKey = cacheKeyOf(apiUrl, apiModel, opts.messages, maxTokens);
-  if (useCache) {
-    const cached = cacheGet(cacheKey);
-    if (cached !== null) return cached;
-  }
-
-  const kind = apiKind(apiName === "light" ? "light" : "chat", cfg);
-  // light 分支用的是配置里的原始 light_url（可能没补 /v1/chat/completions）
-  if (apiName === "light" && kind === "openai") apiUrl = resolveEndpoint(apiUrl);
-
-  let outcome: FetchOutcome | null = null;
   let lastErr: unknown = null;
-  for (let i = 0; i < tries; i += 1) {
-    try {
-      outcome = await withSemaphore(() => postOnce(
-        kind === "anthropic" ? anthropicUrl(apiUrl) : apiUrl,
-        kind === "anthropic"
-          ? anthropicHeaders(apiKey)
-          : {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json; charset=utf-8",
-          },
-        kind === "anthropic"
-          ? anthropicBody(apiModel, opts.messages, {
-            max_tokens: maxTokens, temperature: null, stream: false,
-          })
-          : body,
-        opts.timeoutSec ?? 60,
-        opts.stop ?? null,
-      ));
-      if (outcome.status < 500) break;
-    } catch (e) {
-      lastErr = e;
-      if (String((e as Error).message) === "stopped") return "";
-      if (i === tries - 1) throw e;
-    }
-    if (i < tries - 1) await sleep(500 * (i + 1));
-  }
-  if (!outcome) {
-    throw lastErr ?? new Error("请求失败");
-  }
-  if (outcome.status >= 400) throw new QuickChatError(outcome.status, outcome.body);
+  let lastOutcome: FetchOutcome | null = null;
+  for (const target of targets) {
+    if (opts.stop?.isSet()) return "";
+    const { kind, key, url, model, name } = target;
+    const body: Dict = {
+      model,
+      messages: opts.messages,
+      stream: false,
+      max_tokens: maxTokens,
+      temperature,
+    };
+    Object.assign(body, thinkingPayload(
+      effectiveThinkMode(url, cfg), false, cfg["chat_think_level"] || "high",
+    ));
 
-  let data: Dict;
-  try {
-    data = JSON.parse(outcome.body) as Dict;
-  } catch {
-    data = {};
+    const cacheKey = cacheKeyOf(url, model, opts.messages, maxTokens);
+    if (useCache) {
+      const cached = cacheGet(cacheKey);
+      if (cached !== null) return cached;
+    }
+
+    let outcome: FetchOutcome | null = null;
+    for (let i = 0; i < tries; i += 1) {
+      try {
+        outcome = await withSemaphore(() => postOnce(
+          kind === "anthropic" ? anthropicUrl(url) : url,
+          kind === "anthropic"
+            ? anthropicHeaders(key)
+            : {
+              Authorization: `Bearer ${key}`,
+              "Content-Type": "application/json; charset=utf-8",
+            },
+          kind === "anthropic"
+            ? anthropicBody(model, opts.messages, {
+              max_tokens: maxTokens, temperature: null, stream: false,
+            })
+            : body,
+          opts.timeoutSec ?? 60,
+          opts.stop ?? null,
+        ));
+        if (outcome.status < 500) break;
+      } catch (e) {
+        lastErr = e;
+        if (String((e as Error).message) === "stopped") return "";
+        if (i === tries - 1) break;
+      }
+      if (i < tries - 1) await sleep(500 * (i + 1));
+    }
+    if (!outcome) continue;               // 网络异常：换下一个候选模型
+    lastOutcome = outcome;
+    if (outcome.status >= 500) continue;  // 5xx：换下一个候选模型
+    if (outcome.status >= 400) throw new QuickChatError(outcome.status, outcome.body);
+
+    let data: Dict;
+    try {
+      data = JSON.parse(outcome.body) as Dict;
+    } catch {
+      data = {};
+    }
+    let txt: string;
+    if (kind === "anthropic") {
+      txt = textOf(data);
+      recordLlmUsage(usageOf(data["usage"]), model, source, name, url);
+    } else {
+      recordLlmUsage((data["usage"] as unknown) ?? {}, model, source, name, url);
+      const choices = Array.isArray(data["choices"]) ? (data["choices"] as Dict[]) : [];
+      const ch = choices[0] ?? {};
+      const msgRaw = ch["message"];
+      const msg = msgRaw && typeof msgRaw === "object" ? (msgRaw as Dict) : {};
+      txt = normalizeContent(msg["content"]);
+    }
+    if (String(txt ?? "").trim() && useCache) cachePut(cacheKey, txt);
+    return txt;
   }
-  let txt: string;
-  if (kind === "anthropic") {
-    txt = textOf(data);
-    const usage = usageOf(data["usage"]);
-    recordLlmUsage(usage, apiModel, source, apiName, apiUrl);
-  } else {
-    recordLlmUsage((data["usage"] as unknown) ?? {}, apiModel, source, apiName, apiUrl);
-    const choices = Array.isArray(data["choices"]) ? (data["choices"] as Dict[]) : [];
-    const ch = choices[0] ?? {};
-    const msgRaw = ch["message"];
-    const msg = msgRaw && typeof msgRaw === "object" ? (msgRaw as Dict) : {};
-    txt = normalizeContent(msg["content"]);
-  }
-  if (String(txt ?? "").trim() && useCache) cachePut(cacheKey, txt);
-  return txt;
+  if (lastOutcome) throw new QuickChatError(lastOutcome.status, lastOutcome.body);
+  throw lastErr ?? new Error("请求失败");
 }

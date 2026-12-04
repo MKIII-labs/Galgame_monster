@@ -392,6 +392,19 @@ describe("持久 shell：审批预判 judgeShell", () => {
     expect(splitShellCommand('echo "a|b" ; dir')).toEqual(['echo "a|b"', "dir"]);
   });
 
+  test("用户白名单按段匹配，不能整串短路", () => {
+    const allow = ["git *"];
+    expect(judgeShell("ai", { args: { action: "run", command: "git status" }, allow })[0])
+      .toBe("allow");
+    expect(judgeShell("ai", {
+      args: { action: "run", command: "git status && pip install x" }, allow,
+    })[0]).toBe("ask");
+    expect(judgeShell("ai", {
+      args: { action: "run", command: "git status && git push" },
+      allow, deny: ["git push*"],
+    })[0]).toBe("ask");
+  });
+
   test("密钥文件即使命中白名单也要问", () => {
     const [d, why] = judgeShell("ai", { args: { action: "run", command: "type .env" } });
     expect(d).toBe("ask");

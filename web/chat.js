@@ -515,7 +515,18 @@ function applySessionPatch(p, message) {
   return true;
 }
 
+let _sessionsRenderRaf = 0;
+
+/* 后台会话的 SSE / 标题更新会高频触发重绘：合并到下一帧，避免同帧多次全量重建 */
 function renderSessions() {
+  if (_sessionsRenderRaf) return;
+  _sessionsRenderRaf = requestAnimationFrame(() => {
+    _sessionsRenderRaf = 0;
+    renderSessionsNow();
+  });
+}
+
+function renderSessionsNow() {
   const box = $('#session-list');
   const all = state.sessions.sessions || [];
   // 侧栏被 SSE 的 pending 事件高频触发；数据没变时不要 innerHTML='' 全量重建。
@@ -582,13 +593,14 @@ async function prefetchSessionMessages(id) {
 }
 
 /* ---------------- 会话搜索浮层 ---------------- */
-const ssState = { open: false, items: [], timer: null, q: '', ctrl: null };
+const ssState = { open: false, items: [], timer: null, q: '', ctrl: null, sel: 0 };
 
 function ssOpen() {
   const modal = $('#session-search-modal');
   const input = $('#ss-input');
   if (!modal || !input) return;
   ssState.open = true;
+  ssState.sel = 0;
   modal.classList.remove('hidden');
   input.value = '';
   input.focus();
@@ -618,6 +630,7 @@ async function ssFetch(q) {
     const r = await api('/api/session/search', { q: q }, { signal: ctrl.signal });
     if (!ssState.open || ssState.ctrl !== ctrl) return;   // 已关闭 / 已被更新的请求取代
     ssState.items = (r && r.items) || [];
+    ssState.sel = 0;
     ssRender(q);
   } catch (e) {
     if (ssState.ctrl !== ctrl || (e && e.name === 'AbortError')) return;
@@ -627,9 +640,25 @@ async function ssFetch(q) {
   }
 }
 
+/* 键盘选中：↑↓ 移动高亮，Enter 打开当前项 */
+function ssSelect(i, scroll) {
+  const rows = $$('#ss-results .ss-row');
+  if (!rows.length) return;
+  ssState.sel = Math.max(0, Math.min(rows.length - 1, i));
+  rows.forEach((r, idx) => {
+    const on = idx === ssState.sel;
+    r.classList.toggle('sel', on);
+    r.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const input = $('#ss-input');
+  if (input) input.setAttribute('aria-activedescendant', rows[ssState.sel].id || '');
+  if (scroll) { try { rows[ssState.sel].scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ } }
+}
+
 function ssRender(q) {
   const list = $('#ss-results');
   if (!list) return;
+  list.setAttribute('role', 'listbox');
   list.innerHTML = '';
   if (!ssState.items.length) {
     const d = document.createElement('div');
@@ -638,9 +667,13 @@ function ssRender(q) {
     list.appendChild(d);
     return;
   }
-  ssState.items.forEach((it) => {
+  ssState.items.forEach((it, i) => {
     const row = document.createElement('div');
-    row.className = 'ss-row';
+    row.className = 'ss-row' + (i === ssState.sel ? ' sel' : '');
+    row.id = 'ss-opt-' + i;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', i === ssState.sel ? 'true' : 'false');
+    row.onmouseenter = () => ssSelect(i);
     const head = document.createElement('div');
     head.className = 'ss-row-head';
     const title = document.createElement('span');
@@ -664,6 +697,7 @@ function ssRender(q) {
     row.onclick = () => ssPick(it.id);
     list.appendChild(row);
   });
+  ssSelect(ssState.sel);
 }
 
 async function ssPick(id, msgIndex, q) {
@@ -809,6 +843,8 @@ function bindSessionSearch() {
   if ($('#ss-close')) $('#ss-close').onclick = () => ssClose();
   if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) ssClose(); });
   if (input) {
+    input.setAttribute('aria-controls', 'ss-results');
+    input.setAttribute('aria-autocomplete', 'list');
     input.addEventListener('input', (e) => {
       clearTimeout(ssState.timer);
       const v = e.target.value;
@@ -816,11 +852,15 @@ function bindSessionSearch() {
     });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); ssClose(); }
-      else if (e.key === 'Enter' && ssState.items.length) {
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!ssState.items.length) return;
         e.preventDefault();
-        const first = ssState.items[0];
-        const hit = (first.hits || [])[0];
-        ssPick(first.id, hit ? hit.index : undefined);
+        ssSelect(ssState.sel + (e.key === 'ArrowDown' ? 1 : -1), true);
+      } else if (e.key === 'Enter' && ssState.items.length) {
+        e.preventDefault();
+        const cur = ssState.items[ssState.sel] || ssState.items[0];
+        const hit = (cur.hits || [])[0];
+        ssPick(cur.id, hit ? hit.index : undefined);
       }
     });
   }
@@ -1711,9 +1751,15 @@ function buildActions(row, getText, index, role) {
   mk('note', '整段记入笔记', (e) => {
     if (typeof window.notesCapture !== 'function') return toast('笔记面板未加载，请刷新页面', 'error');
     const cs = curSession();
+    // 学习笔记通常是问答对：AI 回复默认带上紧邻的上一条提问（捕获弹层可取消）
+    let question = '';
+    if (role === 'ai' && cs && typeof index === 'number') {
+      const prev = (cs.messages || [])[index - 1];
+      if (prev && prev.role === 'user') question = String(prev.content || '').trim().slice(0, 4000);
+    }
     window.notesCapture(getText(), {
       session_id: cs && cs.id, session_title: cs && cs.title,
-      msg_index: index, role: role,
+      msg_index: index, role: role, whole: true, question: question,
       rect: e && e.currentTarget ? e.currentTarget.getBoundingClientRect() : row.getBoundingClientRect(),
     });
   });
@@ -2580,14 +2626,21 @@ function buildThinkBlock(text, open, opts) {
   const body = document.createElement('div');
   body.className = 'think-body';
   body.textContent = text || '';
-  const toggleThink = () => {
+  // mousedown 时先记下「是否正在拖选」：click 触发时选区已被浏览器清掉
+  let selGuard = false;
+  head.addEventListener('mousedown', () => {
+    selGuard = typeof foldSelectionActive === 'function' && foldSelectionActive(box);
+  });
+  const toggleThink = (fromClick) => {
+    if (fromClick && selGuard) { selGuard = false; return; }
+    selGuard = false;
     const next = !foldIsOpen(box, 'open', true);
     head.setAttribute('aria-expanded', next ? 'true' : 'false');
     foldTransition(box, body, next, { cls: 'open', positive: true, ms: 180 });
   };
-  head.onclick = noToggle ? null : toggleThink;
+  head.onclick = noToggle ? null : () => toggleThink(true);
   if (!noToggle) {
-    makeClickable(head, toggleThink, '展开 / 收起思考过程');
+    makeClickable(head, () => toggleThink(false), '展开 / 收起思考过程');
     head.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   box.appendChild(head);
@@ -2607,298 +2660,6 @@ function thinkLineSummary(text, settled) {
   if (!parts.length) return '';
   const pick = parts.length > 1 ? parts[parts.length - 2] : parts[parts.length - 1];
   return (pick.split('\n')[0] || '').replace(/\*\*/g, '').trim();
-}
-
-function workDuration(ms) {
-  const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
-  if (sec < 60) return sec + ' 秒';
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m + ' 分' + (s ? ' ' + s + ' 秒' : '');
-}
-
-/* 折叠头状态：四态各有一句可读文案，不再只靠 6px 色点与边框色 */
-function foldStatusText(kind, failed, running) {
-  if (running) return '进行中';
-  const k = String(kind || '');
-  if (k === 'stopped') return '已停止';
-  if (k === 'billing') return '余额不足';
-  if (k === 'network' || k === 'server' || k === 'error') return '已中断';
-  if (failed) return '失败';
-  return '已完成';
-}
-
-/* 折叠头主标题：这一轮到底做了什么（唯一的大字信息）。
-   优先工具动作摘要，其次最后一段思考的首句，最后退回「任务过程」。
-   状态、步数、耗时各有独立字段，不再四项挤在同一行重复。 */
-function processFoldTitle(flow) {
-  if (!flow) return '任务过程';
-  const chips = processChips(flow, 2);
-  if (chips.length) return chips.join(' · ');
-  const thinks = flow.querySelectorAll('.think-body');
-  const last = thinks.length ? thinks[thinks.length - 1] : null;
-  if (last) {
-    const s = thinkLineSummary(last.textContent || '', true);
-    if (s) return clipText(s, 36);
-  }
-  if (flow.querySelector('.ask-card')) return '向你确认信息';
-  return '任务过程';
-}
-
-function clipText(s, n) {
-  const t = String(s || '').trim();
-  return t.length > n ? t.slice(0, Math.max(1, n - 1)) + '…' : t;
-}
-
-// 过程统计：数真实步骤卡（工具 / 子代理 / Skill / 提问），不数思考块。
-function processStats(flow) {
-  const cards = flow
-    ? flow.querySelectorAll('.tool-card, .subagent-card, .explore-batch-card, .skcard, .ask-card')
-    : [];
-  let failed = 0;
-  cards.forEach((c) => {
-    if (c.classList.contains('failed') || c.classList.contains('timed-out')) failed += 1;
-  });
-  return { steps: cards.length, failed: failed };
-}
-
-function flowMetaText(st) {
-  const parts = [];
-  if (st.steps) parts.push(st.steps + ' 步');
-  if (st.failed) parts.push(st.failed + ' 步失败');
-  return parts.join(' · ');
-}
-
-// 流式过程中每完成一个工具就刷新一次折叠头的统计（stream.js 建头时挂了 _flowMeta）
-function updateFlowMeta(row) {
-  if (!row || !row._flowWrap) return;
-  const st = processStats(row._flow);
-  if (row._flowMeta) row._flowMeta.textContent = flowMetaText(st);
-  row._flowWrap.classList.toggle('has-fail', st.failed > 0);
-  const status = row._flowWrap.querySelector('.process-fold-status');
-  if (status) {
-    status.textContent = foldStatusText('', st.failed > 0,
-      row._flowWrap.classList.contains('running'));
-  }
-  syncFoldAria(row._flowWrap);
-}
-
-/* 折叠头 aria-label 统一从可见文案拼：标题 / 状态 / 规模 / 耗时只维护一份 */
-function syncFoldAria(wrap) {
-  if (!wrap) return;
-  const head = wrap.querySelector('.process-fold-head');
-  if (!head) return;
-  const parts = [];
-  ['.process-fold-title', '.process-fold-status',
-   '.process-fold-meta', '.process-fold-time'].forEach((sel) => {
-    const el = wrap.querySelector(sel);
-    const t = el && el.textContent.trim();
-    if (t) parts.push(t);
-  });
-  head.setAttribute('aria-label', '过程：' + parts.join('，') + '，点击展开或收起');
-}
-
-// 当前步骤高亮：并行的多个工具会同时高亮，完成一个灭一个。
-// 只影响样式，不改变过程流的排布 / 折叠状态。
-function markProcessStep(card) {
-  if (!card || !card.classList) return;
-  card.classList.add('is-current');
-  const g = card.closest ? card.closest('.tool-group') : null;
-  if (g) g.classList.add('current');
-}
-
-function unmarkProcessStep(card) {
-  if (!card || !card.classList) return;
-  card.classList.remove('is-current');
-  const g = card.closest ? card.closest('.tool-group') : null;
-  if (g && !g.querySelector('.tool-card.is-current')) g.classList.remove('current');
-}
-
-// 动作摘要：把这一组工具按 TOOL_SUMMARY 聚合成「读取 2 个文件」这类短标签
-function processChips(flow, limit) {
-  const counts = {};
-  if (flow) {
-    flow.querySelectorAll('.tool-card').forEach((c) => {
-      const n = String(c._toolName || '');
-      if (n) counts[n] = (counts[n] || 0) + 1;
-    });
-  }
-  const keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-  const max = Number(limit) > 0 ? Number(limit) : 2;
-  const out = keys.slice(0, max).map((k) => {
-    const fmt = (typeof TOOL_SUMMARY !== 'undefined') ? TOOL_SUMMARY[k] : null;
-    if (fmt) return fmt(counts[k]);
-    const label = (typeof TOOL_LABELS !== 'undefined')
-      ? (TOOL_LABELS[k] || [null, k.replace(/[._]+/g, ' ')])[1] : k;
-    return label + ' ×' + counts[k];
-  });
-  if (keys.length > max) out.push('+' + (keys.length - max));
-  return out;
-}
-
-// 失败时直接跳到第一个失败步骤；折叠中会先展开
-function jumpToFoldFailure(wrap, body) {
-  if (!wrap || !body) return;
-  if (wrap.classList.contains('collapsed')) {
-    foldTransition(wrap, body, true, { cls: 'collapsed' });
-    const head = wrap.querySelector('.process-fold-head');
-    if (head) head.setAttribute('aria-expanded', 'true');
-  }
-  const bad = body.querySelector('.tool-card.failed, .tool-card.timed-out, .tool-group.failed');
-  if (!bad) return;
-  try { bad.scrollIntoView({ block: 'center', behavior: GM_SMOOTH }); }
-  catch (e) { bad.scrollIntoView(); }
-  bad.classList.add('flash-fail');
-  setTimeout(() => bad.classList.remove('flash-fail'), 1200);
-}
-
-/* 展开过程折叠时，把里面仍然收起的步骤组一并打开：
-   否则外层展开了，里面只剩一堆「工具组」折叠头，看起来仍像打不开。 */
-function expandFoldSteps(body) {
-  if (!body) return;
-  body.querySelectorAll('.tool-group.collapsed').forEach((el) => {
-    el.classList.remove('collapsed');
-    const b = el.querySelector('.tool-group-body');
-    if (b) b.style.maxHeight = '';
-    const h = el.querySelector('.tool-group-head');
-    if (h) h.setAttribute('aria-expanded', 'true');
-  });
-}
-
-let _foldSeq = 0;
-
-/* 折叠开合记忆：按「会话 + 消息序号 + 过程组序号」记住用户最后一次选择。
-   只存内存时切会话就丢；落 localStorage 后刷新也能还原。
-   数量封顶 + 防抖写盘，避免长会话无限膨胀。 */
-const FOLD_MEM_KEY = 'gm.fold.open.v2';
-const FOLD_MEM_MAX = 400;
-let _foldMem = null;
-let _foldMemTimer = 0;
-
-function foldMemStore() {
-  if (_foldMem) return _foldMem;
-  _foldMem = {};
-  try {
-    const obj = JSON.parse(localStorage.getItem(FOLD_MEM_KEY) || 'null');
-    if (obj && typeof obj === 'object' && !Array.isArray(obj)) _foldMem = obj;
-  } catch (e) { _foldMem = {}; }
-  return _foldMem;
-}
-
-function foldMemKey(base, idx) {
-  return String((state.sessions && state.sessions.current) || '') + '|' + base + '|' + idx;
-}
-
-function foldMemGet(key) {
-  const v = foldMemStore()[key];
-  return typeof v === 'boolean' ? v : null;
-}
-
-function foldMemSet(key, open) {
-  const store = foldMemStore();
-  store[key] = !!open;
-  const keys = Object.keys(store);
-  if (keys.length > FOLD_MEM_MAX) {
-    keys.slice(0, keys.length - FOLD_MEM_MAX).forEach((k) => { delete store[k]; });
-  }
-  clearTimeout(_foldMemTimer);
-  _foldMemTimer = setTimeout(() => {
-    try { localStorage.setItem(FOLD_MEM_KEY, JSON.stringify(store)); }
-    catch (e) { /* 配额满时放弃持久化，本次会话内仍生效 */ }
-  }, 250);
-}
-
-/* 统一折叠头：流式与历史回显共用同一套结构，避免两处各写一份后走样。
-   顺序 = 状态点 / 做了什么 / 状态文字 / 规模 / 耗时 / 失败入口 / 展开图标。 */
-function buildFoldHead(opts) {
-  const o = opts || {};
-  const head = document.createElement('div');
-  head.className = 'process-fold-head';
-  const dot = document.createElement('span');
-  dot.className = 'process-fold-dot';
-  dot.setAttribute('aria-hidden', 'true');
-  const title = document.createElement('span');
-  title.className = 'process-fold-title';
-  title.textContent = o.title || '任务过程';
-  const status = document.createElement('span');
-  status.className = 'process-fold-status';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  status.textContent = o.status || '';
-  const meta = document.createElement('span');
-  meta.className = 'process-fold-meta';
-  const time = document.createElement('span');
-  time.className = 'process-fold-time';
-  const failBtn = document.createElement('button');
-  failBtn.type = 'button';
-  failBtn.className = 'process-fold-fail';
-  failBtn.textContent = '查看失败';
-  const caret = document.createElement('span');
-  caret.className = 'process-fold-caret';
-  caret.setAttribute('aria-hidden', 'true');
-  // 固定用 ▾，收起态交给 CSS 旋转：字符 + 旋转各改一半会指错方向
-  caret.textContent = '▾';
-  head.appendChild(dot);
-  head.appendChild(title);
-  head.appendChild(status);
-  head.appendChild(meta);
-  head.appendChild(time);
-  head.appendChild(failBtn);
-  head.appendChild(caret);
-  return { head: head, dot: dot, title: title, status: status,
-           meta: meta, time: time, failBtn: failBtn, caret: caret };
-}
-
-// 过程折叠：思考 + 工具在上，最终答案在下；默认收起。
-// open：true / false 表示用户已表达过开合意愿；undefined 走默认规则（失败展开）。
-// foldKey：记忆键；有值时点击开合会写回，重渲染 / 切会话 / 刷新后还原。
-function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
-  const st = processStats(flow);
-  const kind = String(endKind || '');
-  const failed = st.failed > 0
-    || kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
-  // 默认收起：失败也不再自动展开，避免一条长任务把页面撑满；
-  // 失败状态仍用红点 +「查看失败」入口提示，点击后会自动展开并跳到失败步骤。
-  const shouldOpen = (open === true || open === false) ? open : false;
-  const wrap = document.createElement('div');
-  wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
-    + (failed ? ' has-fail' : '')
-    + (kind === 'stopped' ? ' stopped' : '')
-    + (!kind || kind === 'done' ? ' done' : '')
-    + (flow.querySelector('.tool-result-media') ? ' has-media' : '')
-    + (older ? ' is-older' : '');
-  const parts = buildFoldHead({
-    title: processFoldTitle(flow),
-    status: foldStatusText(kind, failed, false),
-  });
-  const head = parts.head;
-  parts.meta.textContent = flowMetaText(st);
-  parts.time.textContent = timing && timing.total_ms ? workDuration(timing.total_ms) : '';
-  const body = document.createElement('div');
-  body.className = 'process-fold-body';
-  const bodyId = 'pf-' + (++_foldSeq);
-  body.id = bodyId;
-  head.setAttribute('aria-controls', bodyId);
-  body.appendChild(flow);
-  wrap.appendChild(head);
-  wrap.appendChild(body);
-  parts.failBtn.onclick = (e) => {
-    e.stopPropagation();
-    jumpToFoldFailure(wrap, body);
-  };
-  const toggle = () => {
-    const next = !foldIsOpen(wrap, 'collapsed');
-    foldTransition(wrap, body, next, { cls: 'collapsed' });
-    if (next) expandFoldSteps(body);
-    head.setAttribute('aria-expanded', next ? 'true' : 'false');
-    if (foldKey) foldMemSet(foldKey, next);
-  };
-  head.onclick = toggle;
-  makeClickable(head, toggle, '展开 / 收起过程');
-  head.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
-  syncFoldAria(wrap);
-  observeProcessFold(wrap);
-  return wrap;
 }
 
 // 来源条目（可复用于「参考来源」块和「联网搜索」过程块）
@@ -4741,6 +4502,8 @@ function planAutoCollapse(row) {
   const card = row && row._planCard;
   const steps = (row && row._planSteps) || [];
   if (!card || !steps.length || !steps.every((s) => s.status === 'done')) return;
+  // 用户正在悬停 / 选中卡片内容时不要自动收走
+  if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(card)) return;
   foldTransition(card, card.querySelector('.plan-body'), false, { cls: 'collapsed' });
   planPanelSync(false);
   const head = card.querySelector('.plan-head');
@@ -5142,6 +4905,23 @@ async function turnUndo() {
 // 「提问」是可选项：不点就不发请求、不花 token；解释由模型给出，不会执行任何操作
 /* 当前挂起的审批卡（aid → card）：给全局键盘快捷方式找目标 */
 const PENDING_APPROVALS = new Map();
+/* 与后端 approvals.ts 的 APPROVAL_TIMEOUT 保持一致（10 分钟） */
+const APPROVAL_TTL_MS = 600000;
+
+/** 键盘快捷键的落点：优先聚焦卡，其次视口内最后一张可见卡；不可见时不动。 */
+function approvalShortcutTarget() {
+  const active = document.activeElement;
+  const focused = active && active.closest ? active.closest('.approve-card') : null;
+  if (focused) return focused;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+  let target = null;
+  PENDING_APPROVALS.forEach((c) => {
+    if (!c || !c.isConnected) return;
+    const r = c.getBoundingClientRect();
+    if (r.height > 0 && r.bottom > 8 && r.top < vh - 8) target = c;
+  });
+  return target;
+}
 
 function buildApprovalCard(obj) {
   const info = TOOL_LABELS[obj.name] || [null, obj.name];
@@ -5163,6 +4943,7 @@ function buildApprovalCard(obj) {
       '<span class="approve-title">等待确认：' + escapeHtml(info[1]) +
         (arg ? ' · ' + escapeHtml(arg) : '') + '</span></div>' +
     (reason ? '<div class="approve-reason">' + escapeHtml(reason) + '</div>' : '') +
+    '<div class="approve-expiry" aria-hidden="true"></div>' +
     '<div class="approve-actions">' +
       '<button class="approve-ok" type="button">允许</button>' +
       (canRemember ? '<button class="approve-always" type="button">本轮都允许</button>' : '') +
@@ -5231,7 +5012,50 @@ function buildApprovalCard(obj) {
   askInput.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ask(); }
   };
+  const expiryEl = card.querySelector('.approve-expiry');
+  const startedAt = (() => {
+    const ts = Number(obj.ts);
+    if (Number.isFinite(ts) && ts > 1e12) return ts;
+    if (Number.isFinite(ts) && ts > 1e9) return ts * 1000;
+    return Date.now();
+  })();
+  let expiryTimer = 0;
+  const stopExpiryTimer = () => {
+    if (expiryTimer) {
+      clearInterval(expiryTimer);
+      expiryTimer = 0;
+    }
+  };
+  const expireApproval = () => {
+    stopExpiryTimer();
+    if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
+    card.classList.add('denied');
+    const acts = card.querySelector('.approve-actions');
+    if (acts) acts.remove();
+    if (askBox) askBox.hidden = true;
+    if (expiryEl) expiryEl.textContent = '已超时';
+    const t = card.querySelector('.approve-title');
+    if (t) t.textContent = '审批已超时：' + info[1] + (arg ? ' · ' + arg : '');
+    if (card.isConnected) toast('审批已超时，已按拒绝处理');
+  };
+  const tickExpiry = () => {
+    const left = Math.ceil((startedAt + APPROVAL_TTL_MS - Date.now()) / 1000);
+    if (left <= 0) {
+      expireApproval();
+      return;
+    }
+    if (!expiryEl) return;
+    const text = left >= 60
+      ? Math.floor(left / 60) + ' 分 ' + (left % 60) + ' 秒'
+      : left + ' 秒';
+    expiryEl.textContent = '将在 ' + text + ' 后失效';
+  };
+  tickExpiry();
+  if (expiryEl && !card.classList.contains('denied')) {
+    expiryTimer = setInterval(tickExpiry, 1000);
+  }
   const settle = (ok, remember, always) => {
+    stopExpiryTimer();
     card.classList.add(ok ? 'allowed' : 'denied');
     if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
     const acts = card.querySelector('.approve-actions');
@@ -5253,6 +5077,7 @@ function buildApprovalCard(obj) {
       .then((r) => {
         if (!r || !r.ok) {
           // 审批记录已经不存在（超时 / 被别的操作处理）：不能再显示「已允许」
+          stopExpiryTimer();
           card.classList.add('denied');
           if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
           const acts = card.querySelector('.approve-actions');
@@ -5323,6 +5148,15 @@ async function renderPendingCards() {
   } catch (e) { return; }
   // 异步返回时用户可能已经切走 / 又触发了一轮
   if (seq !== _pendingCardsSeq || String(state.sessions.current || '') !== sid) return;
+  // 快照里已经没有的提问卡：后端不再等待，锁成失效，避免留下一张永远“等待中”的卡
+  const askQids = new Set(items.filter((it) => it && it.kind === 'ask')
+    .map((it) => String(it.qid || '')));
+  if (typeof expirePendingAskCards === 'function') {
+    expirePendingAskCards(
+      '服务端已不再等待这张卡（可能已取消、已停止或已超时）。需要时请重新向 AI 提问。',
+      askQids,
+    );
+  }
   if (!items.length) return;
 
   const host = pendingCardHost();
@@ -5694,6 +5528,7 @@ function setToolGroupOpen(g, open, byUser) {
 // 有失败的步骤不收：错误必须留在视线里（折叠起来用户就看不见问题了）。
 function autoCollapseToolGroup(g) {
   if (!g || g.pending > 0 || g.userToggled || g.failed > 0) return;
+  if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(g.el)) return;
   // 工具卡里有实机截图：不要自动收起，否则图片被折叠在 0 高度里
   if (g.el.querySelector('.tool-card.has-media')) return;
   if (g.el.classList.contains('collapsed')) return;
@@ -5874,9 +5709,19 @@ function buildActionCard(list, qid, meta) {
     return h + '</div>';
   }).join('');
 
+  const historical = !!(meta && meta.historical);
   if (list.length && list.every((q) => q.answer != null)) {   // 历史回显：只读
     card.classList.add('done');
     card.innerHTML = head('需要你操作') + summary(list);
+    return card;
+  }
+  if (historical) {
+    // 历史里没完成的「等我操作」：后端早已不再等待，只读展示，
+    // 避免刷新后留下一个假的「正在等待」卡片
+    card.classList.add('done', 'ask-historical');
+    card.innerHTML = head('需要你操作') + summary(list.map((q) => (
+      q.answer == null ? Object.assign({}, q, { answer: '（未完成 · 已失效）' }) : q
+    )));
     return card;
   }
   card.innerHTML = head('需要你操作') + body +
@@ -5890,15 +5735,17 @@ function buildActionCard(list, qid, meta) {
   const expiresAt = Number((meta && meta.expiresAt) || 0);
   let timer = 0;
   const stopTimer = () => { if (timer) { clearInterval(timer); timer = 0; } };
-  const markExpired = () => {
+  const markExpired = (reason) => {
     if (card.dataset.done) return;
     card.dataset.done = '1';
     stopTimer();
     card.classList.add('timed-out');
     card.querySelectorAll('.act-actions button').forEach((b) => { b.disabled = true; });
     const w = card.querySelector('.ask-wait');
-    if (w) w.textContent = '已超时：AI 已按「未完成」继续，可以重新向它提问。';
+    if (w) w.textContent = reason || '已超时：AI 已按「未完成」继续，可以重新向它提问。';
   };
+  // 本轮结束 / 服务端不再等待时由外部统一失效
+  card._expireAsk = markExpired;
   const submit = async (answer) => {
     if (card.dataset.done) return;
     const arr = list.map((q) => ({ question: q.question, answer: answer }));
@@ -5996,6 +5843,15 @@ function buildAskGroup(qs, qid, meta) {
   if (list.length && list.every((q) => q.answer != null)) {
     card.classList.add('done');
     card.innerHTML = doneHtml(list);
+    addRetryLink();
+    return card;
+  }
+  if (meta.historical) {
+    // 历史回显且未全部作答：后端不会再接收回答，只读展示，别留一张还能点的卡片
+    card.classList.add('done', 'ask-historical');
+    card.innerHTML = doneHtml(list.map((q) => (
+      q.answer == null ? Object.assign({}, q, { answer: '（未回答 · 已失效）' }) : q
+    )));
     addRetryLink();
     return card;
   }
@@ -6260,7 +6116,7 @@ function buildAskGroup(qs, qid, meta) {
   }
 
   // 后端已经不等了：把卡片锁成「已超时」，别再让用户以为还能提交
-  function markExpired() {
+  function markExpired(reason) {
     if (expired) return;
     expired = true;
     stopTimer();
@@ -6277,12 +6133,14 @@ function buildAskGroup(qs, qid, meta) {
     if (dismiss) dismiss.remove();
     const waitEl = card.querySelector('.ask-wait');
     if (waitEl) {
-      waitEl.textContent = '已超时：AI 已按「未回答」继续。需要的话可以让它重新提问。';
+      waitEl.textContent = reason || '已超时：AI 已按「未回答」继续。需要的话可以让它重新提问。';
     }
     if (timerEl) { timerEl.textContent = '已超时'; timerEl.classList.add('urgent'); }
     addRetryLink();
     askDraftDrop(qid);
   }
+  // 本轮结束 / 服务端不再等待时由外部统一失效
+  card._expireAsk = markExpired;
 
   async function submit(answers) {
     if (card.dataset.done) return;
@@ -6420,6 +6278,24 @@ function buildAskGroup(qs, qid, meta) {
   return card;
 }
 
+/* 本轮结束 / 服务端不再等待时，把界面上还开着的「等待中」提问卡锁成失效。
+   keepQids 里的（服务端仍在等的）保持可操作；否则卡片会永远显示“正在等待”，
+   点按钮也唤不醒已经结束的任务。 */
+function expirePendingAskCards(reason, keepQids) {
+  const keep = keepQids ? new Set(keepQids) : null;
+  document.querySelectorAll('#chat .ask-card[data-pending-ask]').forEach((card) => {
+    if (card.dataset.done) return;
+    const qid = String(card.dataset.pendingAsk || '');
+    if (keep && qid && keep.has(qid)) return;
+    if (typeof card._expireAsk === 'function') card._expireAsk(reason);
+    else {
+      card.dataset.done = '1';
+      card.classList.add('timed-out');
+      card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    }
+  });
+}
+
 /* 提问卡 ← 底部主输入框：单向同步
    目的：提问期间可以直接用主输入框把话写进来（尤其「语音输入」），再点卡片上的「提交」。
    用轮询而不是只听 input 事件：语音识别 / 预设回填都是直接给 value 赋值，
@@ -6497,7 +6373,8 @@ function buildToolCards(box, tools, skipSpecial) {
       if (skipSpecial) return;         // 新消息的提问卡已经放进过程流
       const asks = Array.isArray(t.asks) ? t.asks
                  : [{ question: t.question, options: t.options, answer: t.answer }];
-      box.appendChild(buildAskGroup(asks, null));
+      // 历史记录里的提问：后端早已不再等待，渲染成只读，避免留下可点的假卡
+      box.appendChild(buildAskGroup(asks, null, { historical: true }));
       return;
     }
     if (isBgExploreTool(t)) return;    // 后台批次单独成卡（下面统一渲染），不进步骤折叠
@@ -8206,7 +8083,7 @@ document.addEventListener('keydown', (e) => {
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
   if (document.querySelector('#modal:not(.hidden)')) return;
   let card = null;
-  PENDING_APPROVALS.forEach((c) => { card = c; });   // 取最后一个挂起的
+  card = approvalShortcutTarget();
   if (!card) return;
   const k = String(e.key || '').toLowerCase();
   const sel = k === 'y' ? '.approve-ok'

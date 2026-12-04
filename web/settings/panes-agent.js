@@ -350,11 +350,13 @@ function buildAgentPane() {
     labelHtml('浏览器后端', '后端 扩展 登录态 独立窗口') +
     '<select id="computer-backend" class="field-input">' +
     '<option value="local">本地受控窗口（独立 profile，看不到登录态）</option>' +
+    '<option value="builtin">内置浏览器（应用窗口内，AI 可直接操作）</option>' +
     '<option value="extension">浏览器扩展（复用你已登录的浏览器）</option>' +
     '</select>' +
-    hintHtml('扩展模式：先在浏览器里加载 <code>browser_ext/</code> 目录（chrome://extensions → 开发者模式 → 加载已解压），' +
+    hintHtml('内置浏览器只在桌面窗口（Electron）里可用，页面会在应用右侧展开一键可接管；' +
+             '扩展模式：先在浏览器里加载 <code>browser_ext/</code> 目录（chrome://extensions → 开发者模式 → 加载已解压），' +
              '点「获取连接码」把它填进扩展设置。扩展会新开一个标签页执行任务，不动你正在看的页面。',
-             '扩展 连接码 复用登录态') +
+             '内置 扩展 连接码 复用登录态') +
     '<div class="balance-row">' +
     '<input id="computer-pair" class="field-input" readonly placeholder="点右侧按钮获取连接码">' +
     '<button type="button" class="ghost" id="computer-pair-btn">获取连接码</button></div>' +

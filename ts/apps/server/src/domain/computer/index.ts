@@ -26,7 +26,7 @@ type Dict = Record<string, unknown>;
 
 export const TOOLS = [
   "computer_open", "computer_see", "computer_act", "computer_read", "computer_shot",
-  "computer_windows",
+  "computer_windows", "computer_resize", "computer_tabs",
 ];
 
 /** 目标 → 上次自动截图时间（防抖，避免每一步都花 1600 token）。 */
@@ -292,9 +292,13 @@ export async function shot(sandbox: string | null = null): Promise<string> {
     await browser.ensure();
     b64 = await browser.capturePng();
   } catch (e) {
-    return `❌ 截图失败：${e instanceof Error ? e.message : String(e)}`;
+    return `❌ 截图失败：${e instanceof Error ? e.message : String(e)}`
+      + "。页面可能在后台或被遮挡，截图拿不到新帧；改用 computer_see 获取结构化快照。";
   }
-  if (!b64) return "❌ 截图失败：浏览器没有返回图像";
+  if (!b64) {
+    return "❌ 截图失败：浏览器没有返回图像。"
+      + "页面可能在后台或被遮挡；改用 computer_see 获取结构化快照。";
+  }
   const desc = await describeShot(b64);
   const rel = shots.savePng(b64, sandbox, "page");
   trace.add("computer_shot", {}, "ok", await browser.currentUrl(), await browser.currentUrl());
@@ -357,6 +361,57 @@ async function desktopDispatch(
   return `❌ 桌面窗口不支持这个工具：${name}`;
 }
 
+/** 设置 / 清除视口（响应式、桌面布局验证前先调用）。 */
+export async function resize(args: unknown = null): Promise<string> {
+  const a = isDict(args) ? args : {};
+  try {
+    if (a["reset"]) {
+      await browser.clearViewport();
+      return "已恢复视口：跟随受控窗口实际尺寸。";
+    }
+    if (a["width"] === undefined || a["width"] === null
+        || a["height"] === undefined || a["height"] === null) {
+      return "❌ 需要 width 和 height（或 reset=true 恢复实际尺寸）";
+    }
+    const v = await browser.setViewport({
+      width: a["width"], height: a["height"], dpr: a["device_scale_factor"], mobile: a["mobile"],
+    });
+    return `视口已设为 ${v.width}×${v.height}（DPR ${v.dpr}${v.mobile ? " · 移动端" : ""}）`
+      + `· 实际 ${v.actualWidth}×${v.actualHeight}`;
+  } catch (e) {
+    return `❌ 设置视口失败：${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** 标签页管理（list / new / select / close）。 */
+export async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
+  const a = isDict(args) ? args : {};
+  const op = String(action || "list").toLowerCase();
+  try {
+    if (op === "list") {
+      const list = await browser.tabsList();
+      if (!list.length) return "受控浏览器还没有打开页面；先 computer_open。";
+      return list.map((t, i) => `${i + 1}. ${t.active ? "▶ " : "  "}${t.title || "(无标题)"}`
+        + ` · ${t.url} · id=${t.id}`).join("\n");
+    }
+    if (op === "new") {
+      const t = await browser.tabNew(String(a["url"] ?? ""));
+      return `已新建标签页：${t.title || "(无标题)"} · ${t.url}`;
+    }
+    if (op === "select") {
+      const t = await browser.tabSelect(a["id"] ?? a["index"]);
+      return `已切换标签页：${t.title || "(无标题)"} · ${t.url}`;
+    }
+    if (op === "close") {
+      await browser.tabClose(a["id"] ?? a["index"]);
+      return "已关闭标签页。";
+    }
+    return "❌ action 可选 list / new / select / close";
+  } catch (e) {
+    return `❌ 标签页操作失败：${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
 export async function dispatch(
   name: string, args: unknown = null, sandbox: string | null = null,
 ): Promise<string> {
@@ -383,6 +438,8 @@ export async function dispatch(
       return await read(a["kind"] ?? "console", a["ref"]);
     }
     if (name === "computer_shot") return await shot(sandbox);
+    if (name === "computer_resize") return await resize(a);
+    if (name === "computer_tabs") return await tabsOp(a["action"], a);
   } catch (e) {
     return `❌ Computer Use 出错：${e instanceof Error ? e.message : String(e)}`;
   }
@@ -405,6 +462,7 @@ export function judge(
     return [decision, why, ""];
   }
   if (!enabled()) return ["deny", "Computer Use 未开启", ""];
+  if (name === "computer_resize" || name === "computer_tabs") return ["allow", "", ""];
   if (name === "computer_open") {
     const url = String(a["url"] ?? "").trim();
     const skip = Boolean(unrestricted) || Boolean(cfg()["computer_browser_unrestricted"]);

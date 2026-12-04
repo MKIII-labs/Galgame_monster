@@ -93,6 +93,35 @@ async function openDataDir() {
   }
 }
 
+/* 诊断包：后端生成 zip（已脱敏），这里直接下载，不走 JSON 解析。 */
+async function exportDiagnostics() {
+  const btn = $('#app-diagnostics');
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '正在打包…'; }
+  try {
+    const res = await fetch('/api/diagnostics/export', {
+      method: 'POST',
+      headers: { 'X-Auth-Token': TOKEN },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = /filename="([^"]+)"/.exec(cd);
+    const name = m ? m[1] : 'Galgame_monster_diagnostics.zip';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('诊断包已导出', 'success');
+  } catch (e) {
+    toastErr('导出诊断包失败', e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label || '导出诊断包'; }
+  }
+}
+
 /* 代码库语义索引：状态 / 重建（后台增量，轮询到就绪） */
 function codeindexStateText(r) {
   r = r || {};
@@ -178,6 +207,11 @@ function closeModal(force) {
 
 async function saveModal() {
   if (!settingsChangedNow()) { toast('没有需要保存的改动'); return; }
+  // 非法数值先就地标出并聚焦，不静默钳成边界值
+  if (typeof validateSettingsInputs === 'function' && !validateSettingsInputs(true)) {
+    toast('有设置项超出允许范围，已在对应位置标出', 'error');
+    return;
+  }
   settingsDirty = true;
   // 保存是最高频操作之一：先给出「进行中」反馈，失败也要说清楚（原实现没有 try/catch，失败时界面毫无反应）
   const saveBtn = $('#btn-save');
@@ -189,11 +223,11 @@ async function saveModal() {
   const profile = collected.profile;
 
   try {
-    await api('/api/config', cfg);
-    await api('/api/profile', profile);
+    // 一次请求写 config + profile：服务端失败时会回滚配置，避免半保存
+    await api('/api/settings', { op: 'save_all', config: cfg, profile: profile });
   } catch (e) {
     restoreSaveBtn();
-    toastErr('保存', e);          // 失败 → 不改内存里的 config，保证界面与磁盘一致
+    toastErr('保存', e);
     return;
   }
   restoreSaveBtn();

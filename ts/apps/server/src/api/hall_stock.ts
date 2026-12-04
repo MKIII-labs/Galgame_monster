@@ -13,7 +13,7 @@ import {
   nextDayAsync, placeOrder,
 } from "../domain/stock/trade.ts";
 import {
-  analysisBundle, archiveAnalyses, auditGame, createPrediction, exportReport,
+  analysisBundle, archiveAnalyses, auditGame, exportReport,
   riskMetrics,
 } from "../domain/stock/analysis.ts";
 
@@ -260,29 +260,13 @@ route("/api/hall/stock/ai")(async (h) => {
   }
 });
 
-// ---------------------------------------------------------------- 训练 / 报告 / 公司行为
+// ---------------------------------------------------------------- 辅助数据 / 报告 / 公司行为
 
 route("/api/hall/stock/analysis")(async (h) => {
   const body = await h.body();
   try {
     const out = analysisBundle(str(body["game_id"]), "you");
     return jsonResponse({ ok: true, ...out }, 200, h.req);
-  } catch (e) {
-    return fail(errOf(e));
-  }
-});
-
-route("/api/hall/stock/predict")(async (h) => {
-  const body = await h.body();
-  const gid = str(body["game_id"]);
-  try {
-    const prediction = createPrediction(
-      gid, "you", body["target"], Number(body["horizon"]) || 3,
-      str(body["direction"]) || "up",
-    );
-    return jsonResponse({
-      ok: true, prediction, analysis: analysisBundle(gid, "you"),
-    }, 200, h.req);
   } catch (e) {
     return fail(errOf(e));
   }

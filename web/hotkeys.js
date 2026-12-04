@@ -101,6 +101,7 @@ const HK_DEFS = [
   { id: 'cmp.historyNext', scope: 'composer', name: '调出下一条历史', keys: ['ArrowDown'] },
 
   { id: 'global.find', scope: 'global', name: '对话内查找', keys: ['Ctrl+KeyF', 'Meta+KeyF'] },
+  { id: 'global.inspector', scope: 'global', name: '切换右侧检查器', keys: ['Ctrl+Shift+KeyU', 'Meta+Shift+KeyU'] },
   { id: 'global.render', scope: 'global', name: '切换渲染 / 源码（对话与笔记）', keys: ['Ctrl+Shift+KeyV', 'Meta+Shift+KeyV'] },
   { id: 'global.help', scope: 'global', name: '快捷键清单', keys: ['Shift+Slash', 'Ctrl+Slash', 'Meta+Slash'] },
 ];

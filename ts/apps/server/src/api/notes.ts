@@ -19,7 +19,13 @@ route("/api/notes/get")(async (h) => {
     return jsonResponse({ ok: false, error: "笔记不存在" }, 404, h.req);
   }
   return jsonResponse(
-    { ok: true, path: rel, content, backlinks: notes.backlinks(rel) },
+    {
+      ok: true,
+      path: rel,
+      content,
+      rev: notes.contentRev(content),
+      backlinks: notes.backlinks(rel),
+    },
     200,
     h.req,
   );
@@ -28,16 +34,64 @@ route("/api/notes/get")(async (h) => {
 route("/api/notes/save")(async (h) => {
   const body = await h.body();
   const rel = body["path"];
-  if (!notes.writeNote(rel, body["content"])) {
+  const result = notes.saveNote(rel, body["content"], {
+    baseRev: body["base_rev"],
+    force: body["force"] === true,
+  });
+  if (result.conflict) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: "conflict",
+        message: "笔记已在别处修改",
+        rev: result.rev,
+        content: result.content ?? "",
+      },
+      409,
+      h.req,
+    );
+  }
+  if (!result.ok) {
     return jsonResponse({ ok: false, error: "保存失败（路径非法）" }, 400, h.req);
   }
   return jsonResponse(
     {
       ok: true,
+      rev: result.rev,
       saved_at: Date.now() / 1000,
+      versioned: !!result.versioned,
       backlinks: notes.backlinks(rel),
       graph: notes.graph(),
     },
+    200,
+    h.req,
+  );
+});
+
+route("/api/notes/versions")(async (h) => {
+  const body = await h.body();
+  return jsonResponse(
+    { ok: true, versions: notes.listVersions(body["path"]) },
+    200,
+    h.req,
+  );
+});
+
+route("/api/notes/version")(async (h) => {
+  const body = await h.body();
+  const content = notes.readVersion(body["path"], body["id"]);
+  if (content == null) {
+    return jsonResponse({ ok: false, error: "版本不存在" }, 404, h.req);
+  }
+  return jsonResponse({ ok: true, id: body["id"], content }, 200, h.req);
+});
+
+route("/api/notes/version/create")(async (h) => {
+  const body = await h.body();
+  const id = notes.createVersion(body["path"]);
+  if (!id) return jsonResponse({ ok: false, error: "无法创建版本" }, 400, h.req);
+  return jsonResponse(
+    { ok: true, version: { id, ts: Number(id) }, versions: notes.listVersions(body["path"]) },
     200,
     h.req,
   );

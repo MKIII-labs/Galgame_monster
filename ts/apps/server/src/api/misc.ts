@@ -5,8 +5,7 @@
 import { statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { join, resolve } from "node:path";
-import { DATA_DIR, ROOT } from "@gm/shared";
-import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
+import { APP_VERSION, DATA_DIR, ROOT } from "@gm/shared";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { aggregateUsage } from "../domain/usage.ts";
@@ -30,7 +29,7 @@ type Dict = Record<string, unknown>;
 
 const HEARTBEAT_SEC = 15;
 
-route("/api/usage")(async (h) => {
+route("/api/usage", ["GET"])(async (h) => {
   const qs = h.url.searchParams;
   let mode = (qs.get("mode") ?? "day").trim();
   if (mode !== "day" && mode !== "month") mode = "day";
@@ -104,7 +103,7 @@ route("/api/app/info")((h) => {
   return jsonResponse(
     {
       ok: true,
-      version: String(legacy.app_version ?? ""),
+      version: APP_VERSION,
       data_dir: DATA_DIR,
       python: `bun ${Bun.version}`,
       platform: `${process.platform} ${release()}`,

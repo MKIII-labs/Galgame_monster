@@ -32,6 +32,7 @@ const stockState = {
   busy: false,
   aiBusy: {},
   aiErrors: {},
+  expanded: {},         // 对手卡片展开状态：player_id -> true
   aiRunFor: '',
   autoRun: false,
   autoTimer: null,
@@ -43,10 +44,9 @@ const stockState = {
   chartBars: [],
   chartMarks: [],       // 当前标的的成交标注（与 chartBars 同一时间口径）
   markFilter: 'all',    // 成交标注筛选：all / me / ai
-  tab: 'pos',           // 侧栏标签：pos / rival / train
-  analysis: null,       // 训练辅助数据（预测 / 状态 / 计分板 / 参考散户）
+  tab: 'pos',           // 侧栏标签：pos / rival
+  analysis: null,       // 辅助数据（参考散户净值 / 决策计分板）
   analysisSeq: 0,
-  predictDir: 'up',     // 预测方向：up / flat / down
   marksCache: {},       // cursor|symbol -> marks
   optimistic: null,     // 下单中的本地待成交单（乐观更新）
   addPop: null,         // 「加入标的」弹层
@@ -96,7 +96,6 @@ function stockMount(root) {
   stockState.addPop = null;
   stockState.analysis = null;
   stockState.analysisSeq = 0;
-  stockState.predictDir = 'up';
   stockState.timeline = [];
   stockState.aiBusy = {};
   stockState.aiErrors = {};
@@ -618,8 +617,6 @@ function stockRenderGame() {
       + ' aria-selected="true" data-tab="pos">持仓成交</button>',
     '      <button type="button" class="stock-tab" role="tab"'
       + ' aria-selected="false" data-tab="rival">对手</button>',
-    '      <button type="button" class="stock-tab" role="tab"'
-      + ' aria-selected="false" data-tab="train">训练</button>',
     '    </div>',
     '    <div class="stock-tabpanel active" data-panel="pos" role="tabpanel">',
     '      <div class="stock-card">',
@@ -630,6 +627,16 @@ function stockRenderGame() {
     '      <div class="stock-card">',
     '        <div class="stock-card-title">我的成交</div>',
     '        <div id="stock-trades"></div>',
+    '      </div>',
+    '      <div class="stock-card">',
+    '        <div class="stock-card-title">决策计分板'
+      + ' <span class="stock-ov-dim">看判断质量，不只看盈亏</span></div>',
+    '        <div id="stock-scoreboard"></div>',
+    '      </div>',
+    '      <div class="stock-card">',
+    '        <div class="stock-card-title">组合风险'
+      + ' <span class="stock-ov-dim">最大回撤 · 胜率 · 盈亏比</span></div>',
+    '        <div id="stock-risk"></div>',
     '      </div>',
     '    </div>',
     '    <div class="stock-tabpanel hidden" data-panel="rival" role="tabpanel">',
@@ -645,41 +652,6 @@ function stockRenderGame() {
     '      <div class="stock-card">',
     '        <div class="stock-card-title">AI 复盘</div>',
     '        <div id="stock-journals"></div>',
-    '      </div>',
-    '    </div>',
-    '    <div class="stock-tabpanel hidden" data-panel="train" role="tabpanel">',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">组合风险'
-      + ' <span class="stock-ov-dim">最大回撤 · 胜率 · 盈亏比</span></div>',
-    '        <div id="stock-risk"></div>',
-    '      </div>',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">决策计分板'
-      + ' <span class="stock-ov-dim">看判断质量，不只看盈亏</span></div>',
-    '        <div id="stock-scoreboard"></div>',
-    '      </div>',
-    '      <div class="stock-predict-card">',
-    '        <div class="stock-card-title">预测训练'
-      + ' <span class="stock-ov-dim">先下注、后揭晓</span></div>',
-    '        <div class="stock-predict-row">',
-    '          <select id="stock-p-target" title="预测对象">',
-    '            <option value="">当前标的</option>',
-    '            <option value="benchmark">' + stockEsc(stockBenchName()) + ' 大盘</option>',
-    '          </select>',
-    '          <select id="stock-p-horizon" title="几个交易日之后">',
-    '            <option value="1">1 日后</option>',
-    '            <option value="3" selected>3 日后</option>',
-    '            <option value="5">5 日后</option>',
-    '          </select>',
-    '          <div class="stock-predict-dir" id="stock-p-dir">',
-    '            <button type="button" data-pdir="up" class="active">看涨</button>',
-    '            <button type="button" data-pdir="flat">看平</button>',
-    '            <button type="button" data-pdir="down">看跌</button>',
-    '          </div>',
-    '          <button class="stock-btn primary" id="stock-p-submit">提交预测</button>',
-    '        </div>',
-    '        <div class="stock-predict-status" id="stock-p-status"></div>',
-    '        <div class="stock-predict-list" id="stock-p-list"></div>',
     '      </div>',
     '    </div>',
     '  </aside>',
@@ -709,12 +681,6 @@ function stockRenderGame() {
     pillRemain: root.querySelector('#stock-pill-remain'),
     pillBench: root.querySelector('#stock-pill-bench'),
     pillRegime: root.querySelector('#stock-pill-regime'),
-    pTarget: root.querySelector('#stock-p-target'),
-    pHorizon: root.querySelector('#stock-p-horizon'),
-    pDir: root.querySelector('#stock-p-dir'),
-    pSubmit: root.querySelector('#stock-p-submit'),
-    pStatus: root.querySelector('#stock-p-status'),
-    pList: root.querySelector('#stock-p-list'),
     nav: root.querySelector('#stock-nav'),
     navWrap: root.querySelector('#stock-nav-wrap'),
     navLegend: root.querySelector('#stock-nav-legend'),
@@ -767,7 +733,7 @@ function stockRenderGame() {
     };
   }
   if (stockState.el.limitInput) stockState.el.limitInput.oninput = stockUpdateEstimate;
-  // 侧栏三组标签：切换只改显示，训练页里净值曲线隐藏时量不到宽度，切回来要重绘
+  // 侧栏两组标签：切换只改显示；对手页里净值曲线隐藏时量不到宽度，切回来要重绘
   root.querySelectorAll('.stock-tab').forEach((tab) => {
     tab.onclick = () => {
       const key = tab.dataset.tab;
@@ -782,10 +748,6 @@ function stockRenderGame() {
         p.classList.toggle('hidden', !on);
       });
       if (key === 'rival') stockDrawNav();
-      if (key === 'train') {
-        stockRenderRisk();
-        if (!stockState.risk) stockLoadRisk();
-      }
     };
   });
   stockState.el.advance.onclick = () => stockNextDay();
@@ -835,21 +797,10 @@ function stockRenderGame() {
       stockDrawChart();          // 只重绘 K 线，不重新请求数据
     };
   }
-  if (stockState.el.pDir) {
-    stockState.el.pDir.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-pdir]');
-      if (!btn) return;
-      stockState.predictDir = btn.dataset.pdir;
-      stockState.el.pDir.querySelectorAll('button[data-pdir]').forEach((x) => {
-        x.classList.toggle('active', x === btn);
-      });
-    });
-  }
-  if (stockState.el.pSubmit) stockState.el.pSubmit.onclick = () => stockSubmitPrediction();
-
   stockApplyFull(g);
   stockLoadBars();
   stockLoadAnalysis();
+  stockLoadRisk();
 
   if (stockState.autoRun) {
     stockState.autoRun = false;
@@ -960,7 +911,7 @@ function stockApplyPatch(patch) {
   stockUpdateAccount();
   if (stockState.game.cursor_date !== cursorBefore) {
     stockLoadBars();
-    stockLoadAnalysis();      // 新的一天：预测可能刚结算，参考散户曲线也变了
+    stockLoadAnalysis();      // 新的一天：参考散户曲线与计分板都随交易日变化
     stockLoadRisk();          // 资产曲线加了一日，回撤 / 波动要跟着重算
   }
   if (stockState.zoom && stockState.zoom.open) stockZoomDraw();
@@ -1171,9 +1122,47 @@ function stockRenderPlayers() {
         + stockPct(r.recent5) + '</span>' : '';
     const err = stockState.aiErrors[p.id]
       ? '<div class="stock-ai-err">' + stockEsc(stockState.aiErrors[p.id]) + '</div>' : '';
-    return '<div class="stock-player' + (me ? ' me' : '') + '">'
+    const open = !!stockState.expanded[p.id];
+    const decisions = (r && Array.isArray(r.decisions)) ? r.decisions : [];
+    const hasDetail = allPos.length > 0 || decisions.length > 0;
+    const toggle = hasDetail
+      ? '<button class="stock-player-toggle" data-expand="' + stockEsc(p.id) + '"'
+        + ' aria-expanded="' + (open ? 'true' : 'false') + '">'
+        + (open ? '收起明细' : '展开明细') + '</button>'
+      : '';
+    let detail = '';
+    if (open) {
+      const rows = allPos.map((x) => {
+        const pnl = Number(x.pnl_pct) || 0;
+        const fn = x.name || stockSymbolName(x.symbol) || x.symbol;
+        return '<tr title="' + stockEsc(x.symbol) + '">'
+          + '<td class="stock-rival-name">' + stockEsc(fn) + '</td>'
+          + '<td>' + stockQtyText(x.qty) + '</td>'
+          + '<td>' + stockMoney(x.avg_cost) + '</td>'
+          + '<td>' + stockMoney(x.last) + '</td>'
+          + '<td>' + stockMoney(x.market_value) + '</td>'
+          + '<td class="' + (pnl >= 0 ? 'up' : 'down') + '">' + stockPct(pnl) + '</td>'
+          + '</tr>';
+      }).join('');
+      const posTable = allPos.length
+        ? '<table class="stock-rival-table"><thead><tr>'
+          + '<th>标的</th><th>数量</th><th>成本</th><th>现价</th><th>市值</th><th>浮盈</th>'
+          + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<div class="stock-empty small">当前空仓</div>';
+      const timeline = decisions.length
+        ? decisions.map((d) => '<div class="stock-journal"><i>' + stockEsc(d.date)
+          + '</i>' + stockEsc(d.text) + '</div>').join('')
+        : '<div class="stock-empty small">还没有决策记录</div>';
+      detail = '<div class="stock-player-detail">'
+        + '<div class="stock-detail-sec"><div class="stock-detail-title">持仓明细</div>'
+        + posTable + '</div>'
+        + '<div class="stock-detail-sec"><div class="stock-detail-title">决策记录'
+        + (decisions.length ? '（最近 ' + decisions.length + ' 条）' : '') + '</div>'
+        + timeline + '</div></div>';
+    }
+    return '<div class="stock-player' + (me ? ' me' : '') + (open ? ' open' : '') + '">'
       + '<div class="stock-player-top"><span class="stock-rank">' + (i + 1) + '</span>'
-      + '<b>' + stockEsc(p.name) + '</b>' + styleTag + status + '</div>'
+      + '<b>' + stockEsc(p.name) + '</b>' + styleTag + status + toggle + '</div>'
       + '<div class="stock-player-num">'
       + '<span class="stock-player-label">总收益率</span>'
       + '<span title="相对初始资金的总收益率（含浮盈浮亏）" class="'
@@ -1181,10 +1170,20 @@ function stockRenderPlayers() {
       + recent
       + '<em>总资产 ' + stockMoney(p.equity) + '</em></div>'
       + metrics
-      + '<div class="stock-player-pos">' + pos + '</div>' + err + '</div>';
+      + '<div class="stock-player-pos">' + pos + '</div>' + detail + err + '</div>';
   }).join('');
   box.querySelectorAll('[data-ai]').forEach((btn) => {
-    btn.onclick = () => stockDecideAI(btn.dataset.ai);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      stockDecideAI(btn.dataset.ai);
+    });
+  });
+  box.querySelectorAll('[data-expand]').forEach((el) => {
+    el.onclick = () => {
+      const id = el.dataset.expand;
+      stockState.expanded[id] = !stockState.expanded[id];
+      stockRenderPlayers();
+    };
   });
   stockDrawNav();
 }
@@ -1663,7 +1662,7 @@ async function stockDecideAI(playerId) {
   }
 }
 
-/* ---------------- 训练辅助：盲预测 / 市场状态 / 计分板 ---------------- */
+/* ---------------- 辅助数据：参考散户 / 决策计分板 / 组合风险 ---------------- */
 
 async function stockLoadAnalysis() {
   const g = stockState.game;
@@ -1674,91 +1673,10 @@ async function stockLoadAnalysis() {
     if (seq !== stockState.analysisSeq) return;
     if (!stockState.game || stockState.game.id !== g.id) return;
     stockState.analysis = data;
-    stockRenderPredict();
     stockRenderPlayers();
     stockRenderScoreboard();
     stockRenderTrades();       // 成交列表补上「5 日收益」
-  } catch (e) { /* 训练面板拿不到不影响下单 / 行情等主流程 */ }
-}
-
-function stockRenderPredict() {
-  const box = stockState.el.pList;
-  const statusBox = stockState.el.pStatus;
-  if (!box) return;
-  const g = stockState.game;
-  const a = stockState.analysis;
-  const finished = !!g && g.status === 'finished';
-  if (stockState.el.pSubmit) stockState.el.pSubmit.disabled = finished;
-  const items = (a && a.predictions) || [];
-  const pending = items.filter((x) => !x.settled).slice(0, 5);
-  const done = items.filter((x) => x.settled).slice(0, 6);
-  const rowOf = (x) => {
-    const cls = x.direction === 'up' ? 'up' : (x.direction === 'down' ? 'down' : 'flat');
-    const right = x.settled
-      ? '<span class="stock-pred-res ' + (x.hit ? 'ok' : 'bad') + '">'
-        + (x.hit ? '✅ 对' : '❌ 错') + ' · 实际 ' + stockPct(x.actual_pct) + '</span>'
-      : '<span class="stock-pred-wait">还有 ' + x.remaining_days + ' 日揭晓</span>';
-    return '<div class="stock-pred-row' + (x.settled ? '' : ' pending') + '">'
-      + '<span class="stock-pred-target">' + stockEsc(x.target_name) + '</span>'
-      + '<span class="stock-pred-dir ' + cls + '">' + stockEsc(x.direction_label) + '</span>'
-      + '<span class="stock-pred-h">' + x.horizon + ' 日</span>'
-      + '<span class="stock-pred-thr">阈值 ±' + x.threshold + '%</span>'
-      + right + '</div>';
-  };
-  box.innerHTML = pending.concat(done).map(rowOf).join('')
-    || '<div class="stock-empty small">还没有预测。选好方向后点「提交预测」。</div>';
-
-  if (!statusBox) return;
-  const st = (a && a.prediction_stats) || null;
-  if (!st || (!st.settled && !st.pending)) {
-    statusBox.textContent = '每天每种标的 / 期限可各下注一次，到期自动揭晓。';
-    return;
-  }
-  let text = '已结算 ' + st.settled + ' · 命中 ' + st.hits + '（' + st.accuracy + '%）';
-  if (st.streak && st.streak.n) {
-    text += ' · 当前连续 ' + st.streak.n + (st.streak.type === 'hit' ? ' 对' : ' 错');
-  }
-  if (st.pending) text += ' · 待揭晓 ' + st.pending;
-  const groups = (st.by_regime || []).slice(0, 3);
-  statusBox.innerHTML = stockEsc(text) + (groups.length
-    ? '<div class="stock-pred-groups">' + groups.map((x) => '<span>' + stockEsc(x.label)
-      + ' ' + x.hits + '/' + x.settled + '（' + x.accuracy + '%）</span>').join('') + '</div>'
-    : '');
-}
-
-async function stockSubmitPrediction() {
-  if (stockState.busy || !stockState.game) return;
-  if (stockState.game.status === 'finished') {
-    stockMsg('这一局已经结束了', true);
-    return;
-  }
-  const target = (stockState.el.pTarget && stockState.el.pTarget.value === 'benchmark')
-    ? 'benchmark' : (stockState.symbol || '');
-  if (!target) { stockMsg('先在 K 线上选一只标的', true); return; }
-  const horizon = Number((stockState.el.pHorizon && stockState.el.pHorizon.value) || 3);
-  const direction = stockState.predictDir || 'up';
-  const btn = stockState.el.pSubmit;
-  if (btn) btn.disabled = true;
-  try {
-    const data = await api('/api/hall/stock/predict', {
-      game_id: stockState.game.id, target: target, horizon: horizon,
-      direction: direction,
-    });
-    if (data.analysis) {
-      stockState.analysis = data.analysis;
-      stockRenderPredict();
-      stockRenderPlayers();
-      stockRenderScoreboard();
-      stockRenderTrades();
-    }
-    const label = { up: '看涨', down: '看跌', flat: '看平' }[direction] || direction;
-    const name = target === 'benchmark' ? stockBenchName() : stockSymbolName(target);
-    stockMsg('预测已锁定：' + name + ' ' + horizon + ' 日后 ' + label + '，到期自动揭晓');
-  } catch (e) {
-    stockMsg(e.message || e, true);
-  } finally {
-    stockRenderPredict();
-  }
+  } catch (e) { /* 辅助数据拿不到不影响下单 / 行情等主流程 */ }
 }
 
 /* ---------------- K 线图 ---------------- */

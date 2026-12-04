@@ -677,11 +677,12 @@ async function buildIndex(): Promise<Map<string, [string, string]>> {
   const mode = toolMode();
   const targets = servers().filter((sp) => mode === "always" || ACTIVE.has(str(sp["name"])));
   const idx = new Map<string, [string, string]>();
-  for (const sp of targets) {
+  // 并发拉清单：串行时 N 个 server × 各自超时会把首包拖到分钟级。
+  // 索引仍按 targets 原顺序构建，保证同名冲突的后缀分配稳定。
+  const listed = await Promise.all(targets.map(async (sp): Promise<[string, Dict[]]> => {
     const sname = str(sp["name"]);
-    let tools: Dict[];
     try {
-      tools = await serverOf(sname).listTools();
+      return [sname, await serverOf(sname).listTools()];
     } catch {
       try {
         // 拉清单失败也计入熔断：否则每轮都会重试启动一个坏 server
@@ -689,8 +690,10 @@ async function buildIndex(): Promise<Map<string, [string, string]>> {
       } catch {
         /* server 配置已经不存在 */
       }
-      continue;
+      return [sname, []];
     }
+  }));
+  for (const [sname, tools] of listed) {
     for (const t of tools) {
       const real = str(t["name"]).trim();
       if (!real) continue;

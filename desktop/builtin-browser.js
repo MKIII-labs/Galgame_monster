@@ -1,0 +1,531 @@
+// 内置浏览器：窗口内嵌的 WebContentsView + 本地 CDP 桥。
+//
+// 分工：
+//   · 渲染进程（web/browser.js）只负责画外壳（地址栏 / 标签 / 视口选择），
+//     并把内容区的矩形告诉这里，原生视图就盖在这块矩形上；
+//   · Bun 侧的 Computer Use（domain/computer/builtin.ts）通过 127.0.0.1 上的
+//     本地 HTTP 桥发 CDP 命令，和外部 Edge 走同一条链路，快照 / 点击 / 截图
+//     都不用另写一套；
+//   · 桥只监听回环地址，并校验启动时生成的一次性 token（写在
+//     data/.builtin-browser.json，Bun 侧读同一个文件）。
+//
+// 视图本身不进页面 DOM：Electron 的 WebContentsView 是窗口级子视图，
+// 必须由主进程按窗口坐标摆放，所以面板打开/改变尺寸时需要渲染进程回传矩形。
+const { WebContentsView, ipcMain } = require('electron');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+
+const MAX_EVENTS = 800;          // 每个标签页保留的 CDP 事件条数
+const PARTITION = 'persist:gm-browser';   // 独立 profile：AI 看不到主界面登录态
+
+function json(res, code, body) {
+  const data = Buffer.from(JSON.stringify(body ?? {}), 'utf8');
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': data.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(data);
+}
+
+function readBody(req, limit = 4 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error('请求体过大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (!text) return resolve({});
+      try {
+        const data = JSON.parse(text);
+        resolve(data && typeof data === 'object' ? data : {});
+      } catch (e) {
+        reject(new Error('JSON 解析失败'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+/**
+ * @param {object} opts
+ * @param {() => import('electron').BrowserWindow | null} opts.getWindow
+ * @param {string} opts.dataDir
+ * @param {(msg: string) => void} [opts.log]
+ */
+function createBuiltinBrowser(opts) {
+  const getWindow = opts.getWindow;
+  const log = opts.log || (() => {});
+  const infoFile = path.join(opts.dataDir, '.builtin-browser.json');
+  const token = crypto.randomBytes(24).toString('hex');
+
+  /** @type {Array<any>} */
+  let tabs = [];
+  let activeId = '';
+  let seq = 0;
+  // 内容区矩形（窗口坐标，已换算成 DIP）。渲染进程回传 CSS 像素，这里乘缩放。
+  let panel = { visible: false, x: 0, y: 0, width: 0, height: 0 };
+  let server = null;
+
+  function windowAlive() {
+    const win = getWindow();
+    return win && !win.isDestroyed() ? win : null;
+  }
+
+  function activeTab() {
+    return tabs.find((t) => t.id === activeId) || null;
+  }
+
+  function tabById(id) {
+    return tabs.find((t) => t.id === String(id || '')) || activeTab();
+  }
+
+  function state() {
+    return {
+      visible: panel.visible,
+      active: activeId,
+      bounds: { ...panel },
+      tabs: tabs.map((t) => ({
+        id: t.id,
+        url: t.url,
+        title: t.title,
+        loading: t.loading,
+        active: t.id === activeId,
+      })),
+    };
+  }
+
+  function sendState() {
+    const win = windowAlive();
+    if (!win) return;
+    try {
+      win.webContents.send('browser:state', state());
+    } catch (e) {
+      /* 页面正在重载 */
+    }
+  }
+
+  function pushEvent(tab, method, params) {
+    tab.events.push({ seq: ++tab.seq, method, params: params || {} });
+    if (tab.events.length > MAX_EVENTS) {
+      tab.events.splice(0, tab.events.length - MAX_EVENTS);
+    }
+    for (const wake of Array.from(tab.waiters)) {
+      try { wake(); } catch (e) { /* 等待方自己处理 */ }
+    }
+  }
+
+  /** 懒附加 debugger：同一时间只允许一个调试器，重复附加直接复用。 */
+  function attachDebugger(tab) {
+    if (tab.debugged) return;
+    const wc = tab.view.webContents;
+    try {
+      wc.debugger.attach('1.3');
+    } catch (e) {
+      if (!/already attached/i.test(String((e && e.message) || e))) throw e;
+    }
+    tab.debugged = true;
+    wc.debugger.on('message', (_e, method, params) => pushEvent(tab, method, params));
+    wc.debugger.on('detach', () => { tab.debugged = false; });
+  }
+
+  function contentSize() {
+    const win = windowAlive();
+    if (!win) return { width: 0, height: 0 };
+    try {
+      const [width, height] = win.getContentSize();
+      return { width, height };
+    } catch (e) {
+      return { width: 0, height: 0 };
+    }
+  }
+
+  /** 把当前标签的可见性 / 位置同步到原生视图。 */
+  function applyLayout() {
+    const win = windowAlive();
+    if (!win) return;
+    for (const tab of tabs) {
+      try {
+        tab.view.setVisible(false);
+      } catch (e) {
+        /* 视图已销毁 */
+      }
+    }
+    const tab = activeTab();
+    if (!tab || !panel.visible) return;
+    let { x, y, width, height } = panel;
+    const size = contentSize();
+    // 渲染进程还没回过矩形时先铺满内容区，避免 AI 截图/点击落在一块 0×0 的视图上
+    if (width < 40 || height < 40) {
+      x = 0; y = 0; width = size.width; height = size.height;
+    }
+    x = Math.max(0, Math.min(Math.trunc(x), Math.max(0, size.width - 40)));
+    y = Math.max(0, Math.min(Math.trunc(y), Math.max(0, size.height - 40)));
+    width = Math.max(40, Math.min(Math.trunc(width), size.width - x));
+    height = Math.max(40, Math.min(Math.trunc(height), size.height - y));
+    try {
+      tab.view.setBounds({ x, y, width, height });
+      tab.view.setVisible(true);
+    } catch (e) {
+      log('browser layout failed: ' + ((e && e.message) || e));
+    }
+  }
+
+  function reveal() {
+    if (!panel.visible) {
+      panel.visible = true;
+      applyLayout();
+      const win = windowAlive();
+      if (win) {
+        try { win.webContents.send('browser:reveal'); } catch (e) { /* ignore */ }
+      }
+      sendState();
+    }
+  }
+
+  function createTab(url) {
+    const win = windowAlive();
+    if (!win) throw new Error('窗口尚未就绪');
+    const id = 'bt' + (++seq);
+    const view = new WebContentsView({
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false,
+        spellcheck: false,
+        partition: PARTITION,
+      },
+    });
+    try { view.setBackgroundColor('#ffffff'); } catch (e) { /* 旧版没有该方法 */ }
+    const tab = {
+      id, view, url: String(url || 'about:blank'), title: '',
+      loading: true, debugged: false, events: [], seq: 0, waiters: new Set(),
+    };
+    tabs.push(tab);
+    win.contentView.addChildView(view);
+    try { view.setVisible(false); } catch (e) { /* ignore */ }
+
+    const wc = view.webContents;
+    wc.on('did-start-loading', () => { tab.loading = true; sendState(); });
+    wc.on('did-stop-loading', () => { tab.loading = false; sendState(); });
+    wc.on('did-navigate', (_e, u) => { tab.url = String(u || tab.url); sendState(); });
+    wc.on('did-navigate-in-page', (_e, u, isMain) => {
+      if (isMain) { tab.url = String(u || tab.url); sendState(); }
+    });
+    wc.on('page-title-updated', (_e, title) => {
+      tab.title = String(title || '');
+      sendState();
+    });
+    wc.on('did-fail-load', (_e, code, desc, u, isMain) => {
+      if (!isMain || code === -3) return;             // -3 = 主动取消，不算失败
+      tab.title = `加载失败：${desc || code}`;
+      tab.url = String(u || tab.url);
+      sendState();
+    });
+    // target=_blank / window.open：新链接在同一个内置浏览器里开新标签，不弹系统窗口
+    wc.setWindowOpenHandler(({ url: target }) => {
+      if (/^https?:/i.test(target)) {
+        try { createTab(target); } catch (e) { log('browser open failed: ' + e.message); }
+      }
+      return { action: 'deny' };
+    });
+    wc.loadURL(tab.url).catch((e) => log('browser load failed: ' + ((e && e.message) || e)));
+
+    activeId = id;                  // 新开的标签直接切过去（链接 / + / AI 新建一致）
+    applyLayout();
+    sendState();
+    return tab;
+  }
+
+  function selectTab(id) {
+    const tab = tabs.find((t) => t.id === String(id || ''));
+    if (!tab) throw new Error('找不到指定标签页');
+    activeId = tab.id;
+    applyLayout();
+    sendState();
+    return tab;
+  }
+
+  function closeTab(id) {
+    const idx = tabs.findIndex((t) => t.id === String(id || '') || (!id && t.id === activeId));
+    if (idx < 0) return null;
+    const tab = tabs[idx];
+    tabs.splice(idx, 1);
+    for (const wake of Array.from(tab.waiters)) {
+      try { wake(); } catch (e) { /* ignore */ }
+    }
+    const win = windowAlive();
+    try { if (win) win.contentView.removeChildView(tab.view); } catch (e) { /* ignore */ }
+    try { tab.view.webContents.close(); } catch (e) { /* ignore */ }
+    if (activeId === tab.id) activeId = tabs[Math.min(idx, tabs.length - 1)]?.id || '';
+    applyLayout();
+    sendState();
+    return tab;
+  }
+
+  async function sendCommand(tab, method, params) {
+    attachDebugger(tab);
+    return await tab.view.webContents.debugger.sendCommand(method, params || {});
+  }
+
+  /** 事件长轮询：没有新事件时最多挂 waitMs 毫秒。 */
+  function waitEvents(tab, since, waitMs) {
+    const collect = () => ({
+      events: tab.events.filter((e) => e.seq > since).map((e) => ({ method: e.method, params: e.params })),
+      next: tab.seq,
+    });
+    const now = collect();
+    if (now.events.length || waitMs <= 0) return Promise.resolve(now);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        tab.waiters.delete(check);
+        resolve(collect());
+      };
+      const check = () => { finish(); };
+      const timer = setTimeout(finish, waitMs);
+      tab.waiters.add(check);
+      if (tab.events.some((e) => e.seq > since)) finish();
+    });
+  }
+
+  async function handleAction(body) {
+    const action = String(body.action || '');
+    if (action === 'state') return state();
+    if (action === 'reveal') { reveal(); return state(); }
+    if (action === 'hide') { panel.visible = false; applyLayout(); sendState(); return state(); }
+    if (action === 'new') {
+      const tab = createTab(String(body.url || 'about:blank'));
+      activeId = tab.id;
+      reveal();
+      return { tab: { id: tab.id, url: tab.url, title: tab.title, active: true } };
+    }
+    if (action === 'select') {
+      const tab = selectTab(body.id);
+      reveal();
+      return { tab: { id: tab.id, url: tab.url, title: tab.title, active: true } };
+    }
+    if (action === 'close') {
+      const tab = closeTab(body.id);
+      return { closed: tab ? tab.id : '' };
+    }
+    const tab = tabById(body.id);
+    if (!tab) throw new Error('还没有打开任何标签页');
+    if (action === 'navigate') {
+      tab.url = String(body.url || 'about:blank');
+      reveal();
+      await tab.view.webContents.loadURL(tab.url);
+      return { tab: { id: tab.id, url: tab.url, title: tab.title, active: true } };
+    }
+    if (action === 'back') {
+      const wc = tab.view.webContents;
+      if (wc.navigationHistory && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      return {};
+    }
+    if (action === 'forward') {
+      const wc = tab.view.webContents;
+      if (wc.navigationHistory && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+      return {};
+    }
+    if (action === 'reload') { tab.view.webContents.reload(); return {}; }
+    if (action === 'stop') { tab.view.webContents.stop(); return {}; }
+    if (action === 'viewport') {
+      if (body.reset) {
+        await sendCommand(tab, 'Emulation.clearDeviceMetricsOverride', {});
+        try { await sendCommand(tab, 'Emulation.setTouchEmulationEnabled', { enabled: false }); } catch (e) { /* ignore */ }
+      } else {
+        const width = Math.max(240, Math.min(3840, Math.trunc(Number(body.width) || 1280)));
+        const height = Math.max(240, Math.min(2160, Math.trunc(Number(body.height) || 900)));
+        const mobile = Boolean(body.mobile);
+        await sendCommand(tab, 'Emulation.setDeviceMetricsOverride', {
+          width, height, deviceScaleFactor: Number(body.dpr) || 1, mobile,
+          screenWidth: width, screenHeight: height,
+        });
+        try {
+          await sendCommand(tab, 'Emulation.setTouchEmulationEnabled', {
+            enabled: mobile, maxTouchPoints: mobile ? 2 : 1,
+          });
+        } catch (e) { /* 旧内核 */ }
+      }
+      return {};
+    }
+    throw new Error('未知操作：' + action);
+  }
+
+  async function handleHttp(req, res) {
+    if (req.headers['x-gm-bridge'] !== token) {
+      json(res, 403, { error: 'forbidden' });
+      return;
+    }
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = url.pathname;
+
+    if (pathname === '/json/version') {
+      json(res, 200, { Browser: 'Galgame_monster-builtin/1.0', 'Protocol-Version': '1.3' });
+      return;
+    }
+    if (pathname === '/json/list') {
+      json(res, 200, tabs.map((t) => ({
+        id: t.id, type: 'page', url: t.url, title: t.title, active: t.id === activeId,
+      })));
+      return;
+    }
+    if (pathname === '/state') {
+      json(res, 200, state());
+      return;
+    }
+    if (pathname.startsWith('/json/new')) {
+      const target = createTab(url.searchParams.get('url') || 'about:blank');
+      activeId = target.id;
+      reveal();
+      json(res, 200, {
+        id: target.id, type: 'page', url: target.url, title: target.title, active: true,
+      });
+      return;
+    }
+    if (pathname.startsWith('/json/close/')) {
+      closeTab(decodeURIComponent(pathname.slice('/json/close/'.length)));
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (pathname === '/events') {
+      const tab = tabById(url.searchParams.get('tab'));
+      if (!tab) return json(res, 404, { error: '没有标签页' });
+      const since = Math.trunc(Number(url.searchParams.get('since')) || 0);
+      const wait = Math.max(0, Math.min(30, Number(url.searchParams.get('wait')) || 0));
+      json(res, 200, await waitEvents(tab, since, wait * 1000));
+      return;
+    }
+    if (pathname === '/cdp' && req.method === 'POST') {
+      const body = await readBody(req);
+      const tab = tabById(body.tab);
+      if (!tab) return json(res, 404, { error: '没有标签页' });
+      try {
+        const result = await sendCommand(tab, String(body.method || ''), body.params || {});
+        json(res, 200, { result: result || {} });
+      } catch (e) {
+        json(res, 200, { error: String((e && e.message) || e) });
+      }
+      return;
+    }
+    if (pathname === '/action' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const result = await handleAction(body);
+        json(res, 200, { ok: true, result });
+      } catch (e) {
+        json(res, 200, { ok: false, error: String((e && e.message) || e) });
+      }
+      return;
+    }
+    json(res, 404, { error: 'not found' });
+  }
+
+  function start() {
+    return new Promise((resolve) => {
+      server = http.createServer((req, res) => {
+        handleHttp(req, res).catch((e) => {
+          try { json(res, 500, { error: String((e && e.message) || e) }); } catch (err) { /* ignore */ }
+        });
+      });
+      server.on('error', (e) => {
+        log('browser bridge failed: ' + ((e && e.message) || e));
+        server = null;
+        resolve(false);
+      });
+      server.listen(0, '127.0.0.1', () => {
+        const port = server.address().port;
+        try {
+          fs.mkdirSync(path.dirname(infoFile), { recursive: true });
+          fs.writeFileSync(infoFile, JSON.stringify({ port, token }), 'utf8');
+        } catch (e) {
+          log('browser bridge info failed: ' + ((e && e.message) || e));
+        }
+        log('browser bridge ready on 127.0.0.1:' + port);
+        resolve(true);
+      });
+    });
+  }
+
+  function registerIpc() {
+    ipcMain.on('browser:panel', (_e, payload) => {
+      const p = payload || {};
+      const win = windowAlive();
+      if (!win) return;
+      let zoom = 1;
+      try { zoom = win.webContents.getZoomFactor() || 1; } catch (e) { /* 默认 100% */ }
+      panel = {
+        visible: Boolean(p.visible),
+        x: Math.round(Number(p.x || 0) * zoom),
+        y: Math.round(Number(p.y || 0) * zoom),
+        width: Math.round(Number(p.width || 0) * zoom),
+        height: Math.round(Number(p.height || 0) * zoom),
+      };
+      applyLayout();
+      // 不要回推 browser:state：页面收到状态又会重新量矩形，形成每秒一次的 IPC 回环。
+    });
+    ipcMain.on('browser:navigate', (_e, payload) => {
+      const tab = activeTab() || createTab('about:blank');
+      const url = String((payload || {}).url || 'about:blank');
+      tab.url = url;
+      tab.view.webContents.loadURL(url).catch((e) => log('browser navigate failed: ' + e.message));
+    });
+    ipcMain.on('browser:new-tab', (_e, payload) => {
+      try { createTab(String((payload || {}).url || 'about:blank')); } catch (e) { log(e.message); }
+    });
+    ipcMain.on('browser:select-tab', (_e, id) => {
+      try { selectTab(id); } catch (e) { /* ignore */ }
+    });
+    ipcMain.on('browser:close-tab', (_e, id) => {
+      try { closeTab(id); } catch (e) { /* ignore */ }
+    });
+    ipcMain.on('browser:nav', (_e, action) => {
+      const tab = activeTab();
+      if (!tab) return;
+      const wc = tab.view.webContents;
+      try {
+        if (action === 'back') wc.navigationHistory?.canGoBack() && wc.navigationHistory.goBack();
+        else if (action === 'forward') wc.navigationHistory?.canGoForward() && wc.navigationHistory.goForward();
+        else if (action === 'reload') wc.reload();
+        else if (action === 'stop') wc.stop();
+      } catch (e) { /* ignore */ }
+    });
+    ipcMain.on('browser:viewport', (_e, payload) => {
+      const tab = activeTab();
+      if (!tab) return;
+      handleAction({ ...(payload || {}), action: 'viewport', id: tab.id })
+        .catch((e) => log('browser viewport failed: ' + e.message));
+    });
+    ipcMain.handle('browser:state', () => state());
+  }
+
+  function stop() {
+    for (const tab of tabs) {
+      try { tab.view.webContents.close(); } catch (e) { /* ignore */ }
+    }
+    tabs = [];
+    activeId = '';
+    if (server) {
+      try { server.close(); } catch (e) { /* ignore */ }
+      server = null;
+    }
+    try { fs.unlinkSync(infoFile); } catch (e) { /* 文件可能已被删 */ }
+  }
+
+  return { start, stop, registerIpc, state };
+}
+
+module.exports = { createBuiltinBrowser };

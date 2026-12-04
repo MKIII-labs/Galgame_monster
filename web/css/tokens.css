@@ -38,6 +38,8 @@ html { font-synthesis: none; }
      以前只装 Regular，所有 600 都是浏览器「合成粗体」，中文笔画会糊。 */
   --font: "MiSans App", "MiSans", "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --mono: "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
+  /* 兼容旧写法：组件里还有 var(--font-mono, monospace)，缺这个别名会整串回退 */
+  --font-mono: var(--mono);
 
   /* ── 视觉舒适度缩放（设置 → 外观：字号 / 行高 / 密度）────────
      只缩放令牌本身，组件样式不用跟着改；未设置时都等于 1，观感与旧版一致。 */
@@ -244,7 +246,7 @@ html[data-theme="light"] {
   --overlay: rgba(0, 0, 0, .24);
   --text: #0f1115;
   --text-dim: #61666b;
-  --text-mute: #696e74;        /* 原 #81858c 只有 3.71:1，加深到 4.62:1（含悬停底） */
+  --text-mute: #666b71;        /* 原 #81858c 只有 3.71:1；再压到最差底色（active）也有 4.62:1 */
   --border-subtle: rgba(0, 0, 0, .04);
   --border: rgba(0, 0, 0, .10);
   --border-strong: rgba(0, 0, 0, .16);
@@ -271,6 +273,7 @@ html[data-theme="dark"] {
   --accent: #6490ff; --accent-hover: #7ba4ff; --accent-soft: #283142;
   --accent-line: #4868b2;
   --accent-faint: rgba(86, 134, 254, .08);
+  --on-accent: #0b1020;       /* 亮蓝底改近黑字：白字在该底色上约 3:1，不达 AA */
   --bg: #1e1e1e;              /* 主区背景：对齐 VS Code editor.background */
   --bg-side: #252526;         /* 侧边栏：对齐 VS Code sideBar.background（比画布亮） */
   --bg-hover: #2c2c2e;        /* 列表悬停 */

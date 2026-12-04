@@ -10,6 +10,8 @@ import { loadSessions, saveSessions, storageStats } from "../domain/sessions.ts"
 import { compactData } from "../domain/sessionCompact.ts";
 import { seedLast } from "../domain/events.ts";
 import { activeStreamCount } from "../domain/chat/runtime.ts";
+import { logStats } from "../domain/logger.ts";
+import { gateStats } from "../domain/agent/commandGate.ts";
 import {
   applyOrphan,
   applyRow,
@@ -130,7 +132,10 @@ route("/api/storage/usage")((h) => {
   }
   rows.sort((a, b) => Number(b["bytes"] ?? 0) - Number(a["bytes"] ?? 0));
   return jsonResponse(
-    { ok: true, total, dirs: rows, partial, sessions: storageStats() },
+    {
+      ok: true, total, dirs: rows, partial,
+      sessions: storageStats(), logs: logStats(), commands: gateStats(),
+    },
     200,
     h.req,
   );

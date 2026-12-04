@@ -750,6 +750,17 @@ async function init() {
   const PREFETCH_GROUP = { ide: 'xterm', hall: 'hall', work: 'work' };
   $$('#mode-switch .ms-btn').forEach((b) => {
     b.onclick = () => setUiMode(b.dataset.mode);
+    // 模式切换按 tablist 处理：上下键在模式间移动并直接切换
+    b.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const list = $$('#mode-switch .ms-btn');
+      const i = list.indexOf(b);
+      const next = list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
+      if (!next) return;
+      next.focus();
+      setUiMode(next.dataset.mode);
+    });
     // 悬停 / 聚焦就提前下载该模式的重脚本，点击时少等一次网络往返
     const warm = () => {
       const g = PREFETCH_GROUP[b.dataset.mode];
@@ -1058,7 +1069,15 @@ async function init() {
 
   // 设置弹窗左侧导航切换
   $$('#modal .settings-nav .snav-btn').forEach((tab) => {
-    tab.onclick = () => setSettingsTab(tab.dataset.tab);
+    tab.onclick = () => {
+      setSettingsTab(tab.dataset.tab);
+      // 窄屏切页后左侧导航收起：焦点交给可见的「返回」，避免掉到 body
+      const modal = $('#modal');
+      if (modal && modal.classList.contains('mobile-page')) {
+        const back = $('#settings-back');
+        if (back && back.offsetParent !== null) back.focus();
+      }
+    };
   });
 
   // 自动跟随（贴底 / 回到底部按钮 / 用户上翻暂停）统一由 web/follow.js 绑定：

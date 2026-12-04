@@ -1,5 +1,5 @@
 /**
- * 模拟股市训练 / 报告接口验证：prediction / analysis / audit / archive / risk / report / corporate。
+ * 模拟股市分析 / 报告接口验证：analysis / audit / archive / risk / report / corporate。
  * SQLite 由测试预置，不联网。
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/hall-stock-analysis-api.ts
@@ -35,7 +35,7 @@ db.query(
   "INSERT INTO games(id,name,mode,market,status,created_at,start_date,end_date,cursor_date,"
   + "initial_cash,commission,min_commission,stamp_duty,transfer_fee,slippage,benchmark) "
   + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-).run("g1", "训练对局", "replay", "stock", "running", 2000, DAYS[0], DAYS[9], DAYS[4],
+).run("g1", "分析对局", "replay", "stock", "running", 2000, DAYS[0], DAYS[9], DAYS[4],
   1000000, 0.00025, 5, 0.0005, 0.00001, 0.001, "sh000300");
 db.query(
   "INSERT INTO games(id,name,mode,market,status,created_at,start_date,end_date,cursor_date,"
@@ -88,12 +88,6 @@ db.query("INSERT INTO trades(id,game_id,player_id,symbol,side,date,qty,price,fee
   db.query("INSERT INTO snapshots(game_id,player_id,date,cash,market_value,equity,pnl) "
     + "VALUES(?,?,?,?,?,?,?)").run("g1", "ai_value", DAYS[i], 899995, 100400, 1000395, 395);
 });
-
-db.query("INSERT INTO predictions(id,game_id,player_id,created_date,target,horizon,"
-  + "direction,base_close,threshold,due_date,settle_close,actual_pct,hit,created_at,settled_at) "
-  + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-  .run("pp_1", "g1", "you", DAYS[0], "benchmark", 1, "up", 3000, 0.5, DAYS[1],
-    3010, 0.333, 1, 100, 200);
 
 db.query("INSERT INTO analyses(id,game_id,player_id,date,kind,text,keywords,created_at) "
   + "VALUES(?,?,?,?,?,?,?,?)")
@@ -170,52 +164,12 @@ async function main(): Promise<void> {
     && ((audit["problems"] as unknown[]) ?? []).length === 0,
     JSON.stringify(audit));
 
-  // ---- 下注 ----
-  const predict = await post(base, "/api/hall/stock/predict", {
-    target: "600519", horizon: 1, direction: "up",
-  });
-  const pred = (predict["prediction"] as Dict) ?? {};
-  check("下注", predict["ok"] === true && pred["target"] === "sh600519"
-    && pred["target_name"] === "贵州茅台" && pred["horizon"] === 1
-    && pred["due_date"] === DAYS[5] && pred["settled"] === false
-    && pred["remaining_days"] === 1 && pred["direction_label"] === "看涨"
-    && (predict["analysis"] as Dict)?.["prediction_stats"] !== undefined,
-    JSON.stringify(predict).slice(0, 400));
-
-  const dup = await post(base, "/api/hall/stock/predict", {
-    target: "600519", horizon: 1, direction: "up",
-  });
-  check("重复下注", dup["__status"] === 400
-    && String(dup["error"]).includes("已经对这只标的"), JSON.stringify(dup));
-
-  const badHorizon = await post(base, "/api/hall/stock/predict", {
-    target: "600519", horizon: 2, direction: "up",
-  });
-  check("非法期限", badHorizon["__status"] === 400
-    && badHorizon["error"] === "期限必须是 1 / 3 / 5 个交易日", JSON.stringify(badHorizon));
-
-  const badDir = await post(base, "/api/hall/stock/predict", {
-    target: "600519", horizon: 3, direction: "sideways",
-  });
-  check("非法方向", badDir["__status"] === 400
-    && badDir["error"] === "方向只能是 看涨 / 看平 / 看跌", JSON.stringify(badDir));
-
-  const notPool = await post(base, "/api/hall/stock/predict", {
-    target: "000001", horizon: 3, direction: "up",
-  });
-  check("标的不在池", notPool["__status"] === 400
-    && notPool["error"] === "这只标的不在本局观察池里", JSON.stringify(notPool));
-
-  // ---- 训练面板 ----
+  // ---- 分析面板 ----
   const bundle = await post(base, "/api/hall/stock/analysis", {});
-  const ps = (bundle["prediction_stats"] as Dict) ?? {};
   const board = (bundle["scoreboard"] as Dict) ?? {};
   const ref = (bundle["reference"] as Dict) ?? {};
-  check("训练面板", bundle["ok"] === true
+  check("分析面板", bundle["ok"] === true
     && (bundle["regime"] as Dict)?.["label"] !== undefined
-    && ((bundle["predictions"] as unknown[]) ?? []).length === 2
-    && ps["total"] === 2 && ps["settled"] === 1 && ps["hits"] === 1
-    && (ps["streak"] as Dict)?.["type"] === "hit"
     && ((board["trades"] as unknown[]) ?? []).length === 2
     && ((board["trades"] as Dict[])[0]?.["fwd1"]) === 0.1
     && (board["stats"] as Dict)?.["buy_count"] === 0

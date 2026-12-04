@@ -397,11 +397,6 @@ function draftAgent() {
   return state.draftAgent;
 }
 
-/* 当前 Agent 开关作用在哪个对象上：真实会话，或草案的本地记录。 */
-function agentTarget() {
-  return curSession() || draftAgent();
-}
-
 function syncAgentUI() {
   const s = curSession();
   const on = s ? !!s.agent_enabled : !!draftAgent().enabled;

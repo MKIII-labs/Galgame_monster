@@ -57,7 +57,9 @@
 
   const main = $('#main');
   if (main) {
-    new MutationObserver(syncTopbar).observe(main, { attributes: true, attributeFilter: ['class'] });
+    // 模式切换同时决定检查器是否可用（大厅 / 工作台 / 插件里不显示）
+    new MutationObserver(() => { syncTopbar(); syncInspectorMode(); })
+      .observe(main, { attributes: true, attributeFilter: ['class'] });
   }
   // 大厅模块标题 / 工作台副标题由各自脚本改写，顶栏跟着同步，避免两处标题各说各话
   ['#hall-title', '#work-sub'].forEach((sel) => {
@@ -73,13 +75,62 @@
 
   const insp = $('#inspector');
   const inspBtn = $('#btn-inspector');
-  let activeTab = 'context';
-  let usageLoaded = false;
+  const INSP_OPEN_KEY = 'gm.inspectorOpen';
+  const INSP_WIDTH_KEY = 'gm.inspectorW';
+  const INSP_W = { min: 280, max: 520, def: 320 };
+  let activeTab = 'overview';
+  let usageAt = 0;
+  let usageLoading = false;
+  let ctxPartsAt = 0;
+  let ctxPartsSid = '';
+  let changesSig = '';
+  let toolsWatch = null;
+  let inspWanted = false;
+  try { inspWanted = localStorage.getItem(INSP_OPEN_KEY) === '1'; } catch (e) { inspWanted = false; }
 
   const fmt = (n) => (typeof fmtNum === 'function' ? fmtNum(n) : String(Number(n) || 0));
   const toastSafe = (msg, kind) => {
     if (typeof toast === 'function') toast(msg, kind || 'error');
   };
+  const currentSid = () => String(
+    (typeof state !== 'undefined' && state.sessions && state.sessions.current) || '');
+
+  function inspAllowed() {
+    return currentMode() === 'solo' || currentMode() === 'ide';
+  }
+
+  function clampInspWidth(w) {
+    const vwMax = Math.max(INSP_W.min, Math.round(window.innerWidth * 0.5));
+    const max = Math.min(INSP_W.max, vwMax);
+    return Math.max(INSP_W.min, Math.min(max, Math.round(Number(w) || INSP_W.def)));
+  }
+
+  function applyInspWidth(w) {
+    if (!insp) return INSP_W.def;
+    const px = clampInspWidth(w);
+    insp.style.setProperty('--insp-w', px + 'px');
+    return px;
+  }
+
+  function saveInspWidth() {
+    if (!insp) return;
+    const w = parseInt(insp.style.getPropertyValue('--insp-w'), 10);
+    if (!w) return;
+    try { localStorage.setItem(INSP_WIDTH_KEY, String(w)); } catch (e) { /* 隐私模式 */ }
+  }
+
+  (function restoreInspWidth() {
+    let w = 0;
+    try { w = Number(localStorage.getItem(INSP_WIDTH_KEY)) || 0; } catch (e) { w = 0; }
+    if (w) applyInspWidth(w);
+  })();
+
+  function setTabBadge(name, n) {
+    const el = $('#insp-badge-' + name);
+    if (!el) return;
+    el.textContent = String(n || 0);
+    el.classList.toggle('hidden', !n);
+  }
 
   function selectTab(name) {
     activeTab = name;
@@ -87,10 +138,12 @@
       const on = b.dataset.itab === name;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
     });
     $$('.insp-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.ipane !== name));
-    if (name === 'usage') loadUsage();
-    if (name === 'tools') syncTools();
+    if (name === 'overview') { loadCtxParts(); loadUsage(); }
+    if (name === 'changes') syncChanges();
+    if (name === 'tools') { syncTools(); syncSources(); watchTools(); }
     if (name === 'aside') loadAsides();
     if (name === 'plan') {
       // 切到计划页：清掉「计划有更新」的红点，并按当前会话最新计划重画
@@ -126,13 +179,59 @@
   }
   window.uiInspectorSetContext = setContext;
 
+  /* ---------- 概览：上下文分项 ---------- */
+
+  function renderCtxParts(parts) {
+    const box = $('#insp-ctx-parts');
+    if (!box) return;
+    if (!parts) { box.innerHTML = ''; return; }
+    const rows = [
+      ['系统提示', parts.system],
+      ['历史摘要', parts.summary],
+      ['对话正文', parts.dialog],
+      ['附件正文', parts.attachment],
+      ['图片', parts.image],
+    ];
+    const total = Math.max(1, rows.reduce((s, r) => s + (Number(r[1]) || 0), 0));
+    let html = '';
+    rows.forEach(([name, v]) => {
+      const n = Number(v) || 0;
+      if (!n) return;
+      const w = Math.min(100, Math.round(n * 100 / total));
+      html += '<div class="ctx-part"><span class="ctx-part-name">' + name + '</span>'
+        + '<span class="ctx-part-bar"><i style="width:' + w + '%"></i></span>'
+        + '<span class="ctx-part-val">' + fmt(n) + '</span></div>';
+    });
+    box.innerHTML = html || '<p class="insp-text">本轮还没有可拆分的内容。</p>';
+  }
+
+  async function loadCtxParts() {
+    const sid = currentSid();
+    if (!sid) { renderCtxParts(null); return; }
+    if (sid === ctxPartsSid && Date.now() - ctxPartsAt < 15000) return;
+    try {
+      const r = await api('/api/context/summary', { session_id: sid });
+      ctxPartsSid = sid;
+      ctxPartsAt = Date.now();
+      renderCtxParts((r && r.context && r.context.parts) || null);
+    } catch (e) {
+      // 概览里的总量仍由 renderContextBar 提供，这里失败不打扰用户
+    }
+  }
+
+  /* ---------- 工具：最近一条回复 + 实时刷新 ---------- */
+
+  function lastAiMsg() {
+    const rows = $$('#chat .msg.ai');
+    return rows[rows.length - 1] || null;
+  }
+
   function syncTools() {
     const el = $('#insp-tools');
     const list = $('#insp-tools-list');
     if (!el) return;
     if (list) list.innerHTML = '';
-    const rows = $$('#chat .msg.ai');
-    const last = rows[rows.length - 1];
+    const last = lastAiMsg();
     if (!last) {
       el.textContent = '还没有 AI 回复。';
       return;
@@ -165,38 +264,199 @@
     });
   }
 
+  // 流式输出时工具卡会不断追加 / 改变状态：只在工具页且面板打开时刷新，
+  // 250ms 防抖，避免每个 token 都重建一遍 DOM。
+  function watchTools() {
+    if (toolsWatch) return;
+    const chat = $('#chat');
+    if (!chat) return;
+    let timer = 0;
+    toolsWatch = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (activeTab !== 'tools' || !insp || insp.classList.contains('hidden')) return;
+        syncTools();
+      }, 250);
+    });
+    toolsWatch.observe(chat, {
+      childList: true, subtree: true,
+      attributes: true, attributeFilter: ['class'],
+    });
+  }
+
+  function inspSearchBox() {
+    const boxes = $$('#chat .msg.ai .search-trace');
+    return boxes[boxes.length - 1] || null;
+  }
+
+  function syncSources() {
+    const list = $('#insp-sources');
+    if (!list) return;
+    list.innerHTML = '';
+    const box = inspSearchBox();
+    const items = box
+      ? ((box._allItems && box._allItems.length) ? box._allItems : (box._readItems || []))
+      : [];
+    if (!items.length) {
+      const p = document.createElement('p');
+      p.className = 'insp-text';
+      p.textContent = '最近一次回复没有联网来源。';
+      list.appendChild(p);
+      return;
+    }
+    items.slice(0, 12).forEach((it, i) => {
+      const n = Number(it.n) || (i + 1);
+      let host = String((it && it.site) || '');
+      if (!host) {
+        try { host = new URL(String((it && it.url) || '')).host; } catch (e) { host = ''; }
+      }
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'insp-source';
+      row.title = String((it && (it.title || it.url)) || '');
+      const num = document.createElement('span');
+      num.className = 'insp-source-n';
+      num.textContent = String(n);
+      const title = document.createElement('span');
+      title.className = 'insp-source-t';
+      title.textContent = String((it && it.title) || (it && it.url) || '未命名结果');
+      const site = document.createElement('span');
+      site.className = 'insp-source-s';
+      site.textContent = host;
+      row.appendChild(num);
+      row.appendChild(title);
+      row.appendChild(site);
+      row.onclick = () => {
+        if (typeof openSearchPanel === 'function') openSearchPanel(box, n);
+      };
+      list.appendChild(row);
+    });
+    if (items.length > 12) {
+      const p = document.createElement('p');
+      p.className = 'insp-text';
+      p.textContent = `还有 ${items.length - 12} 条，点正文里的引用查看全部。`;
+      list.appendChild(p);
+    }
+  }
+
+  /* ---------- 用量：每次打开刷新，30 秒节流 ---------- */
+
   async function loadUsage() {
-    if (usageLoaded) return;
-    usageLoaded = true;
     const el = $('#insp-usage');
-    if (!el) return;
-    el.textContent = '读取中…';
+    if (!el || usageLoading) return;
+    if (Date.now() - usageAt < 30000) return;
+    usageLoading = true;
+    if (!usageAt) el.textContent = '读取中…';
     try {
       const res = await fetch('/api/usage?mode=day&span=7', {
         headers: { 'X-Auth-Token': typeof TOKEN === 'string' ? TOKEN : '' },
       });
       const data = await res.json();
       const s = (data && data.summary) || {};
-      el.textContent = `近 7 天：总 ${fmt(s.total)} tokens\n`
+      el.textContent = `总 ${fmt(s.total)} tokens\n`
         + `输入 ${fmt(s.prompt)} · 输出 ${fmt(s.completion)}\n`
         + `调用 ${fmt(s.calls)} 次 · 缓存命中 ${fmt(s.cached)}`;
+      usageAt = Date.now();
     } catch (e) {
-      usageLoaded = false;
       el.textContent = '读取失败：' + ((e && e.message) || e);
+    } finally {
+      usageLoading = false;
     }
   }
 
   function scrollToLastReply() {
-    const rows = $$('#chat .msg.ai');
-    const last = rows[rows.length - 1];
+    const last = lastAiMsg();
     if (!last) { toastSafe('还没有 AI 回复'); return; }
     last.scrollIntoView({ block: 'center', behavior: GM_SMOOTH });
   }
 
-  /* ---------------- 检查器：旁注（历史划词提问） ---------------- */
+  /* ---------- 变更：待审查文件（复用 ide-core 的审阅状态） ---------- */
 
-  const currentSid = () => String(
-    (typeof state !== 'undefined' && state.sessions && state.sessions.current) || '');
+  function inspChangeItems() {
+    const cur = currentSid();
+    const out = [];
+    const pool = ((typeof state !== 'undefined' && state.ideReview) || [])
+      .concat((typeof state !== 'undefined' && state.ideReviewPending) || []);
+    pool.forEach((it) => {
+      if (!it || out.indexOf(it) >= 0) return;
+      if (it.sid && cur && it.sid !== cur) return;
+      if (typeof ideReviewItemStatus === 'function'
+          && ideReviewItemStatus(it) !== 'pending') return;
+      out.push(it);
+    });
+    return out;
+  }
+
+  function syncChanges() {
+    const items = inspChangeItems();
+    setTabBadge('changes', items.length);
+    const sig = items.map((it) => [it.path, it.adds || 0, it.dels || 0,
+      (it.tokens || []).length].join(':')).join('|');
+    if (sig === changesSig) return;
+    changesSig = sig;
+
+    const list = $('#insp-changes-list');
+    const hint = $('#insp-changes-hint');
+    const foot = $('#insp-changes-foot');
+    if (!list) return;
+    list.innerHTML = '';
+    if (hint) {
+      hint.textContent = items.length
+        ? `本轮有 ${items.length} 个文件待审查（点文件名查看 diff）`
+        : '本轮还没有待审查的文件。';
+    }
+    if (foot) foot.classList.toggle('hidden', !items.length);
+
+    items.forEach((it) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'insp-change';
+      row.title = it.path || '';
+      const main = document.createElement('span');
+      main.className = 'insp-change-main';
+      const name = document.createElement('span');
+      name.className = 'insp-change-name';
+      name.textContent = String(it.path || '').split('/').pop() || '(未命名)';
+      const path = document.createElement('span');
+      path.className = 'insp-change-path';
+      path.textContent = it.path || '';
+      main.appendChild(name);
+      main.appendChild(path);
+      const stat = document.createElement('span');
+      stat.className = 'insp-change-stat';
+      const add = document.createElement('b');
+      add.className = 'add';
+      add.textContent = '+' + (Number(it.adds) || 0);
+      const del = document.createElement('b');
+      del.className = 'del';
+      del.textContent = '−' + (Number(it.dels) || 0);
+      stat.appendChild(add);
+      stat.appendChild(del);
+      row.appendChild(main);
+      row.appendChild(stat);
+      const token = it.baseToken || (it.tokens || [])[0];
+      row.onclick = () => {
+        if (token && typeof reviewOpenFor === 'function') reviewOpenFor(it.path, token);
+      };
+      list.appendChild(row);
+    });
+  }
+
+  async function settleChanges(action) {
+    const items = inspChangeItems();
+    if (!items.length) return;
+    if (typeof ideReviewSettleAll !== 'function') {
+      toastSafe('变更审阅还没加载，请刷新页面');
+      return;
+    }
+    await ideReviewSettleAll(action, items);
+    syncChanges();
+  }
+
+  // ide-core 在提示栏刷新 / 收起时通知这里，保证点过「稍后处理」后仍能回看
+  window.uiInspectorRefreshChanges = syncChanges;
+
+  /* ---------- 旁注（历史划词提问） ---------- */
 
   function fmtAsideTime(ts) {
     const n = Number(ts) || 0;
@@ -308,8 +568,31 @@
     if (activeTab === 'aside' && insp && !insp.classList.contains('hidden')) loadAsides();
   };
 
+  /* ---------- 打开 / 收起 / 宽度 ---------- */
+
+  function setInspOpen(open, tab) {
+    if (!insp) return;
+    const next = !!open && inspAllowed();
+    inspWanted = next;
+    try { localStorage.setItem(INSP_OPEN_KEY, next ? '1' : '0'); } catch (e) { /* 隐私模式 */ }
+    insp.classList.toggle('hidden', !next);
+    if (inspBtn) {
+      inspBtn.classList.toggle('is-on', next);
+      inspBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    }
+    if (!next) return;
+    selectTab(tab || activeTab);
+    if (!window.__lastContext) setContext(null);
+    loadCtxParts();
+    loadUsage();
+  }
+
   function openInspector(tab) {
     if (!insp) return;
+    if (!inspAllowed()) {
+      toastSafe('检查器只在 Solo / IDE 模式可用');
+      return;
+    }
     // 窄一点的大屏上，检查器 + 搜索侧栏会把聊天区挤到 400px 以下
     if (window.innerWidth < 1400 && typeof closeSearchPanel === 'function') {
       closeSearchPanel();
@@ -320,35 +603,92 @@
         && typeof closeNotesModal === 'function') {
       try { closeNotesModal(); } catch (e) { /* 笔记是可选面板 */ }
     }
-    insp.classList.remove('hidden');
-    if (inspBtn) {
-      inspBtn.classList.add('is-on');
-      inspBtn.setAttribute('aria-expanded', 'true');
-    }
-    selectTab(tab || activeTab);
-    if (!window.__lastContext) setContext(null);
+    setInspOpen(true, tab);
   }
 
   function closeInspector() {
     if (!insp) return;
-    insp.classList.add('hidden');
-    if (inspBtn) {
-      inspBtn.classList.remove('is-on');
-      inspBtn.setAttribute('aria-expanded', 'false');
+    setInspOpen(false);
+  }
+
+  function toggleInspector() {
+    if (!insp) return;
+    if (insp.classList.contains('hidden')) openInspector();
+    else closeInspector();
+  }
+
+  // 模式切换：检查器只在 Solo / IDE 出现；离开时只隐藏，不覆盖用户的开合记忆
+  function syncInspectorMode() {
+    if (!insp) return;
+    const allowed = inspAllowed();
+    if (inspBtn) inspBtn.style.display = allowed ? '' : 'none';
+    if (!allowed) {
+      insp.classList.add('hidden');
+      if (inspBtn) {
+        inspBtn.classList.remove('is-on');
+        inspBtn.setAttribute('aria-expanded', 'false');
+      }
+      return;
+    }
+    if (inspWanted) setInspOpen(true);
+    else {
+      insp.classList.add('hidden');
+      if (inspBtn) {
+        inspBtn.classList.remove('is-on');
+        inspBtn.setAttribute('aria-expanded', 'false');
+      }
     }
   }
 
-  if (inspBtn) {
-    inspBtn.onclick = () => {
-      if (insp && insp.classList.contains('hidden')) openInspector();
-      else closeInspector();
-    };
-  }
+  // 宽度拖拽：压在左边框上，向左拖变宽；双击恢复 320
+  (function setupInspectorResizer() {
+    const rz = $('#insp-resizer');
+    if (!rz || !insp) return;
+    let drag = null;
+    rz.addEventListener('mousedown', (e) => {
+      if (window.innerWidth <= 900) return;
+      e.preventDefault();
+      drag = { x: e.clientX, w: insp.getBoundingClientRect().width };
+      rz.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!drag) return;
+      applyInspWidth(drag.w - (e.clientX - drag.x));
+    });
+    document.addEventListener('mouseup', () => {
+      if (!drag) return;
+      drag = null;
+      rz.classList.remove('dragging');
+      document.body.style.userSelect = '';
+      saveInspWidth();
+    });
+    rz.addEventListener('dblclick', () => {
+      applyInspWidth(INSP_W.def);
+      saveInspWidth();
+    });
+    window.addEventListener('resize', () => {
+      const cur = parseInt(insp.style.getPropertyValue('--insp-w'), 10);
+      if (cur) applyInspWidth(cur);
+    });
+  })();
+
+  if (inspBtn) inspBtn.onclick = toggleInspector;
   const closeBtn = $('#insp-close');
   if (closeBtn) closeBtn.onclick = closeInspector;
 
-  $$('.insp-tab').forEach((b) => {
+  // 页签：点击 + 左右方向键切换（tablist 键盘语义）
+  const inspTabs = $$('.insp-tab');
+  inspTabs.forEach((b, i) => {
     b.onclick = () => selectTab(b.dataset.itab);
+    b.onkeydown = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = inspTabs[(i + step + inspTabs.length) % inspTabs.length];
+      next.focus();
+      selectTab(next.dataset.itab);
+    };
   });
   const ctxMore = $('#insp-ctx-more');
   if (ctxMore) ctxMore.onclick = () => { if (typeof openCtxDetail === 'function') openCtxDetail(); };
@@ -362,9 +702,27 @@
   }
   const toolsMore = $('#insp-tools-more');
   if (toolsMore) toolsMore.onclick = scrollToLastReply;
+  const keepBtn = $('#insp-changes-keep');
+  if (keepBtn) keepBtn.onclick = () => settleChanges('accept');
+  const undoBtn = $('#insp-changes-undo');
+  if (undoBtn) undoBtn.onclick = () => settleChanges('undo');
+
+  // Ctrl/⌘ + Shift + U：切换检查器（只在 Solo / IDE 生效）
+  document.addEventListener('keydown', (e) => {
+    if (typeof hkHit !== 'function') return;
+    const hit = hkHit(e, ['global']);
+    if (!hit || hit.id !== 'global.inspector') return;
+    const modal = $('#modal');
+    if (modal && !modal.classList.contains('hidden')) return;
+    if (!inspAllowed()) return;
+    e.preventDefault();
+    toggleInspector();
+  });
 
   // 首屏上下文数据由 chat.js 的 renderContextBar 缓存到 window.__lastContext
   if (window.__lastContext) setContext(window.__lastContext);
+  syncChanges();
+  syncInspectorMode();
 
   /* ---------------- 设置入口 ---------------- */
 
@@ -482,5 +840,5 @@
   if (window.requestIdleCallback) requestIdleCallback(() => nameIconButtons(document), { timeout: 2000 });
   else setTimeout(() => nameIconButtons(document), 800);
 
-  window.uiShell = { openInspector, closeInspector, syncTopbar, selectTab };
+  window.uiShell = { openInspector, closeInspector, toggleInspector, syncTopbar, selectTab };
 })();

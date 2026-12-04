@@ -68,7 +68,10 @@ describe("扩展工具 schema", () => {
     expect(schemaNames({ git_commit_mode: "off" }).has("git_commit")).toBe(false);
     expect(schemaNames({ git_commit_mode: "ask" }).has("git_commit")).toBe(true);
     expect(schemaNames().has("computer_open")).toBe(false);
-    expect(schemaNames({ computer_enabled: true }).has("computer_open")).toBe(true);
+    const on = schemaNames({ computer_enabled: true });
+    expect(on.has("computer_open")).toBe(true);
+    expect(on.has("computer_resize")).toBe(true);
+    expect(on.has("computer_tabs")).toBe(true);
   });
 
   test("写类工具与 archify 的动态写判定", () => {

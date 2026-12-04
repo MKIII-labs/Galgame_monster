@@ -11,14 +11,14 @@
  * 已知差异：
  * - agent.native_tool_schemas 的 meta 工具收敛：TS 没有 tool_meta，这里只按旧工具名
  *   过滤 agentToolSchemas()；MCP 工具按角色声明的 mcpServers 过滤并可直接执行。
- * - 线程池：用 Promise.all + 截止时间（配合 stop 提前中止），语义对齐线程池的
- *   「整批超时未完成 → 批次超时」。
+ * - 并发：受限 worker 池（默认 4，可配 subagent_max_parallel），整批超时后
+ *   通过 stop 让在途任务在下一个检查点退出；后台批次状态落盘 jobs.jsonl。
  */
 import { randomBytes } from "node:crypto";
 import {
   appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync,
 } from "node:fs";
-import { join, normalize, resolve, sep } from "node:path";
+import { dirname, join, normalize, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { getAgent, listAgents } from "./agentDefs.ts";
 import type { AgentSpec } from "./agentDefs.ts";
@@ -916,6 +916,7 @@ export interface ExploreCtx {
   webUrls?: Set<string>;
   backgroundMax?: number;
   backgroundTtl?: number;
+  maxParallel?: number;
   worktreeIsolation?: string;
   worktreeWriteTool?: ((sandbox: string) => unknown) | null;
   worktreeApply?: ((payload: Dict) => Dict | Promise<Dict>) | null;
@@ -1930,28 +1931,45 @@ async function runMany(
 ): Promise<Dict[]> {
   const t0 = nowSec();
   const results: Dict[] = [];
+  // 整批超时后置位：在途任务会在下一次 stop 检查时退出，不再空跑到各自超时
+  let expired = false;
+  const batchStop: StopEvent | null = stop
+    ? { isSet: () => expired || stop.isSet() }
+    : { isSet: () => expired };
   if (questions.length === 1) {
     const q = questions[0];
-    const r = await runOne(q, ctx, cache, budget, emit, stop, (seeds ?? {})[str(q["id"])] ?? null);
+    const r = await runOne(q, ctx, cache, budget, emit, batchStop, (seeds ?? {})[str(q["id"])] ?? null);
     results.push(r);
     notifyResult(ctx, r);
     return results;
   }
-  // Promise.all 不会 reject（每个任务都收敛成 {r} 或 {err}）；超过总时长按「批次超时」收尾
+  // 受限 worker 池：最多 maxParallel 个同时在跑；每个任务都收敛成 {r} 或 {err}
   const settled: Array<{ r?: Dict; err?: string } | null> = new Array(questions.length).fill(null);
-  const tasks = questions.map((q, i) =>
-    runOne(q, ctx, cache, budget, emit, stop, (seeds ?? {})[str(q["id"])] ?? null)
-      .then((r) => {
-        const item = { r };
-        if (!settled[i]) settled[i] = item;
-        return item;
-      }, (e) => {
-        const item = { err: `失败：${msgOf(e)}` };
-        if (!settled[i]) settled[i] = item;
-        return item;
-      }));
+  const maxParallel = Math.max(1, Math.min(
+    questions.length, pyInt(ctx.maxParallel ?? 4, 4),
+  ));
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (!batchStop.isSet()) {
+      const i = cursor;
+      cursor += 1;
+      if (i >= questions.length) return;
+      const q = questions[i];
+      try {
+        const r = await runOne(q, ctx, cache, budget, emit, batchStop,
+          (seeds ?? {})[str(q["id"])] ?? null);
+        if (!settled[i]) settled[i] = { r };
+      } catch (e) {
+        if (!settled[i]) settled[i] = { err: `失败：${msgOf(e)}` };
+      }
+    }
+  };
   const remain = Math.max(1000, (TOTAL_TIMEOUT - (nowSec() - t0)) * 1000);
-  await Promise.race([Promise.all(tasks), sleepMs(remain)]);
+  await Promise.race([
+    Promise.all(Array.from({ length: maxParallel }, () => worker())),
+    sleepMs(remain),
+  ]);
+  if (settled.some((x) => !x)) expired = true;
   const snap = settled.slice();
   questions.forEach((q, i) => {
     const item = snap[i];
@@ -1987,6 +2005,7 @@ export async function run(payload: unknown, ctxIn: ExploreCtx = {}): Promise<Dic
   const lim = safeLoadConfig();
   ctx.subMaxTokens = cfgInt(lim, "subagent_max_tokens", 0);
   ctx.subMaxRounds = cfgInt(lim, "subagent_max_rounds", MAX_SUB_ROUNDS);
+  ctx.maxParallel = cfgInt(lim, "subagent_max_parallel", 4);
 
   const depth = Math.max(0, pyInt(ctx.depth ?? 0, 0));
   const maxDepthRaw = ctx.maxDepth !== undefined && ctx.maxDepth !== null ? ctx.maxDepth : MAX_DEPTH;
@@ -2354,6 +2373,63 @@ interface Job {
 }
 
 const JOBS = new Map<string, Job>();
+const JOBS_FILE = join(DATA_DIR, "subagents", "jobs.jsonl");
+let JOBS_LOADED = false;
+
+/** 后台批次状态追加落盘（一行一个快照，读取时 last-wins）。 */
+function persistJob(rec: Job): void {
+  try {
+    mkdirSync(dirname(JOBS_FILE), { recursive: true });
+    appendFileSync(JOBS_FILE, JSON.stringify({
+      batch: rec.batch, status: rec.status, started: rec.started,
+      finished: rec.finished, done: rec.done, total: rec.total,
+      partial: rec.partial, error: rec.error,
+    }) + "\n", "utf8");
+  } catch {
+    /* 落盘失败不能影响任务本身 */
+  }
+}
+
+/** 启动时把上次残留的 running 批次标成 interrupted，避免永远显示在跑。 */
+function loadPersistedJobs(): void {
+  if (JOBS_LOADED) return;
+  JOBS_LOADED = true;
+  try {
+    if (!existsSync(JOBS_FILE)) return;
+    for (const line of readFileSync(JOBS_FILE, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let o: unknown;
+      try {
+        o = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!isDict(o)) continue;
+      const batch = str(o["batch"]);
+      if (!batch) continue;
+      const rec: Job = {
+        batch,
+        status: str(o["status"]) || "done",
+        started: Number(o["started"]) || 0,
+        finished: Number(o["finished"]) || 0,
+        result: null,
+        error: str(o["error"]),
+        cancel: false,
+        done: pyInt(o["done"], 0),
+        total: pyInt(o["total"], 0),
+        partial: Array.isArray(o["partial"]) ? (o["partial"] as Dict[]) : [],
+      };
+      if (rec.status === "running") {
+        rec.status = "interrupted";
+        rec.error = rec.error || "进程重启，后台批次已中断";
+        rec.finished = rec.finished || Date.now() / 1000;
+      }
+      JOBS.set(batch, rec);
+    }
+  } catch {
+    /* 文件损坏就当没有历史批次 */
+  }
+}
 
 function invalid(batch: string): Dict {
   return { ok: false, error: `批次号不合法：'${batch}'` };
@@ -2375,6 +2451,7 @@ function gcJobs(ttl: unknown): void {
 
 /** 启动一批后台侦察，立即返回批次号；结果用 status / result 取。 */
 export function startBackground(payload: unknown, ctx: ExploreCtx = {}): Dict {
+  loadPersistedJobs();
   const cap = ctx.backgroundMax === undefined || ctx.backgroundMax === null
     ? 0
     : pyInt(ctx.backgroundMax, 0);
@@ -2393,6 +2470,7 @@ export function startBackground(payload: unknown, ctx: ExploreCtx = {}): Dict {
     total: norm ? norm.questions.length : 0,
   };
   JOBS.set(batch, rec);
+  persistJob(rec);
 
   const emit = ctx.emit ?? (() => {});
   const parentStop = ctx.stop ?? null;
@@ -2403,6 +2481,7 @@ export function startBackground(payload: unknown, ctx: ExploreCtx = {}): Dict {
       ...rec.partial,
       { id: r["id"], role: r["role"], ok: Boolean(r["ok"]), text: clip(r["text"], 300) },
     ].slice(-10);
+    persistJob(rec);
   };
 
   const runJob = async (): Promise<void> => {
@@ -2432,6 +2511,7 @@ export function startBackground(payload: unknown, ctx: ExploreCtx = {}): Dict {
       rec.error = msgOf(e);
     } finally {
       rec.finished = Date.now() / 1000;
+      persistJob(rec);
       safeEmit({
         type: "explore_done", batch, status: rec.status,
         ms: Math.trunc((rec.finished - rec.started) * 1000),
@@ -2445,6 +2525,7 @@ export function startBackground(payload: unknown, ctx: ExploreCtx = {}): Dict {
 
 /** 查看后台批次：状态 + 已完成的部分结果。 */
 export function status(batchRaw: unknown): Dict {
+  loadPersistedJobs();
   const batch = str(batchRaw).trim();
   if (!BATCH_ID_RE.test(batch)) return invalid(batch);
   const rec = JOBS.get(batch);
@@ -2468,6 +2549,7 @@ export function status(batchRaw: unknown): Dict {
 
 /** 取后台批次的完整汇总；还在跑就返回 running。 */
 export function result(batchRaw: unknown): Dict {
+  loadPersistedJobs();
   const batch = str(batchRaw).trim();
   if (!BATCH_ID_RE.test(batch)) return invalid(batch);
   const rec = JOBS.get(batch);
@@ -2523,6 +2605,7 @@ export function result(batchRaw: unknown): Dict {
 
 /** 取消还在跑的后台批次；已完成 / 已取消的返回原因。 */
 export function cancel(batchRaw: unknown): Dict {
+  loadPersistedJobs();
   const batch = str(batchRaw).trim();
   if (!BATCH_ID_RE.test(batch)) return invalid(batch);
   const rec = JOBS.get(batch);
@@ -2532,6 +2615,7 @@ export function cancel(batchRaw: unknown): Dict {
   }
   rec.status = "cancelled";
   rec.cancel = true;
+  persistJob(rec);
   return { ok: true, batch, status: "cancelled" };
 }
 

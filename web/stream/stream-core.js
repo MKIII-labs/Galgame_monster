@@ -93,7 +93,7 @@ async function streamChat(extra, resume, attach, opts) {
   // 图标：静止细环 + 旋转扫描弧 + 呼吸核心点（纯 CSS，不逐点设延迟）
   typing.innerHTML = '<span class="live-orb" aria-hidden="true">'
                    + '<i class="live-orb-ring"></i><i class="live-orb-core"></i></span>'
-                   + '<span class="live-text" role="status" aria-live="polite">正在发送…</span>'
+                   + '<span class="live-text" aria-hidden="true">正在发送…</span>'
                    + '<span class="live-sec" aria-hidden="true"></span>';
   // 放在 content 外层：正文每次重绘都会清空 c.textContent，放里面会被冲掉
   row._wrap.appendChild(typing);
@@ -240,12 +240,33 @@ async function streamChat(extra, resume, attach, opts) {
     const s = String(t || '').replace(/\s+/g, ' ').trim();
     return s.length > FLOW_LABEL_MAX ? s.slice(0, FLOW_LABEL_MAX - 1) + '…' : s;
   };
+  // 读屏播报：只报阶段（正在输出 / 等待确认 / 完成），不报每个 delta 的字数。
+  // 状态条本身是视觉信息（aria-hidden）；这里用隐藏的单一 live region 节流播报。
+  let srLast = '';
+  let srTimer = 0;
+  let srPending = '';
+  const srAnnounce = (text, force) => {
+    if (!isCur()) return;                 // 后台会话不打断当前读屏
+    const t = String(text || '').trim();
+    if (!t || (!force && t === srLast)) return;
+    srPending = t;
+    if (srTimer) return;
+    srTimer = setTimeout(() => {
+      srTimer = 0;
+      const el = document.getElementById('sr-status');
+      if (el && srPending !== srLast) {
+        el.textContent = srPending;
+        srLast = srPending;
+      }
+    }, 800);
+  };
   // setLive(稳定主体, 易变细节)：细节拼进状态条，但不进折叠头。
   const setLive = (t, detail) => {
     const main = String(t == null ? '' : t);
     const extra = detail == null ? '' : String(detail);
     const tip = extra ? main + ' · ' + extra : main;
     if (liveTip && liveTip.textContent !== tip) liveTip.textContent = tip;
+    srAnnounce(main);
     // 折叠头同步当前动作：收起时也能一眼看到在干什么；收尾时 styleFlow 会覆盖成摘要
     if (flowLabel && flowWrap && main && flowWrap.classList.contains('running')) {
       const s = flowActionText(main);
@@ -417,16 +438,31 @@ async function streamChat(extra, resume, attach, opts) {
     if (typeof syncFoldAria === 'function') syncFoldAria(rec.wrap);
     return failed;
   };
-  const scheduleFlowCollapse = (rec) => {
+  const scheduleFlowCollapse = (rec, attempt) => {
     if (!rec || rec.toggled || rec.collapseScheduled) return;
     if (rec.wrap.classList.contains('has-fail')) return;
     rec.collapseScheduled = true;
+    const tries = Number(attempt) || 0;
+    // 用户正在悬停 / 选中过程内容：先不收，1 秒后再看（最多约 1 分钟）
+    const waitForUser = () => {
+      rec.collapseScheduled = false;
+      if (tries < 60) setTimeout(() => scheduleFlowCollapse(rec, tries + 1), 1000);
+    };
     // 先闪一下绿边再收起：600ms 太急，用户刚看到最后一步就没了
     setTimeout(() => {
       if (!rec.wrap || !rec.wrap.isConnected || rec.toggled) return;
+      if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(rec.wrap)) {
+        waitForUser();
+        return;
+      }
       rec.wrap.classList.add('just-done');
       setTimeout(() => {
         if (!rec.wrap || !rec.wrap.isConnected || rec.toggled) return;
+        if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(rec.wrap)) {
+          rec.wrap.classList.remove('just-done');
+          waitForUser();
+          return;
+        }
         rec.wrap.classList.remove('just-done');
         foldTransition(rec.wrap, rec.body, false, {
           cls: 'collapsed',
@@ -593,7 +629,10 @@ async function streamChat(extra, resume, attach, opts) {
     const text = thinkBox._body.textContent || '';
     if (!text.trim()) thinkBox.remove();
     else {
-      foldTransition(thinkBox, thinkBox._body, false, { cls: 'open', positive: true, ms: 180 });
+      // 用户正在看 / 选中思考内容时保持展开，别把正在读的内容收走
+      if (!(typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(thinkBox))) {
+        foldTransition(thinkBox, thinkBox._body, false, { cls: 'open', positive: true, ms: 180 });
+      }
       const head = thinkLineSummary(text, true);
       const step = thinkBox._step || 1;
       thinkBox._hasSummary = !!head;
@@ -704,16 +743,14 @@ async function streamChat(extra, resume, attach, opts) {
     if (next > liveRendered) {
       const html = safeRenderMarkdown(view.slice(liveRendered, next));
       if (html) {
+        // 只处理这次新增的片段：长回答下每帧全量扫描已上屏正文是主要的卡顿来源
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
         if (sourcesBox && typeof decorateCitations === 'function') {
-          // 只装饰这次新插入的片段，避免每帧遍历整段已上屏正文
-          const tmp = document.createElement('div');
-          tmp.innerHTML = html;
           decorateCitations(tmp, sourcesBox);
-          while (tmp.firstChild) liveBox.appendChild(tmp.firstChild);
-        } else {
-          liveBox.insertAdjacentHTML('beforeend', html);
         }
-        if (window.enhanceRichMedia) window.enhanceRichMedia(liveBox);
+        if (window.enhanceRichMedia) window.enhanceRichMedia(tmp);
+        while (tmp.firstChild) liveBox.appendChild(tmp.firstChild);
       }
       liveRendered = next;
     }
@@ -1586,6 +1623,14 @@ async function streamChat(extra, resume, attach, opts) {
           if (!patched && obj.sessions) applySessionsPayload(obj.sessions);
           if (obj.type === 'done') {
             clearRetryNote();
+            // 本轮结束（含停止 / 取消）：仍挂在界面上的“等待中”提问卡已经没有后端在等了
+            if (typeof expirePendingAskCards === 'function'
+                && String(sid) === String(state.sessions.current || '')) {
+              expirePendingAskCards(obj.stopped
+                ? '本轮已停止，这张卡已失效；需要时请重新向 AI 提问。'
+                : '本轮已结束，这张卡已失效；需要时请重新向 AI 提问。');
+            }
+            srAnnounce(obj.stopped ? '已停止' : '回答完成', true);
             gotDone = true;
             if (typeof obj.msg_idx === 'number') doneMsgIdx = obj.msg_idx;
             row._doneAt = obj.done_at || row._doneAt;

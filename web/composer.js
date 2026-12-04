@@ -54,6 +54,9 @@ let _refDocs = [];         // `#doc` 的数据源：知识库条目（首次打�
 let _refDocsLoading = false;
 let _refDocsLoaded = false;
 let _refDocsAt = 0;        // 上次拉取时间：超过 30s 允许刷新，新建的知识条目不用重开页面
+let _refNotes = [];        // `#` 笔记库条目：{ path, title }
+let _refNotesLoading = false;
+let _refNotesAt = 0;
 
 function cmpInput() { return $('#input'); }
 
@@ -165,6 +168,30 @@ function ensureRefSources() {
   const key = String(state.sessions.current || '') + '|' + String((s && s.sandbox) || '');
   if (key !== _refFilesKey) { _refFilesKey = key; refreshRefFiles(s, key); }
   if (!_refNodes.length) refreshRefNodes();
+  refreshNoteRefs();
+}
+
+// 笔记库列表：整篇引用用，与知识库一样按 30 秒缓存，新建的笔记不用重开页面
+function refreshNoteRefs() {
+  if (_refNotesLoading) return;
+  if (_refNotesAt && Date.now() - _refNotesAt < 30000) return;
+  _refNotesLoading = true;
+  const flat = [];
+  const walk = (nodes) => {
+    (nodes || []).forEach((n) => {
+      if (!n) return;
+      if (n.type === 'dir' || n.dir) walk(n.children || []);
+      else if (n.path) flat.push({ path: String(n.path), title: String(n.name || n.path) });
+    });
+  };
+  api('/api/notes/tree', {}).then((r) => {
+    _refNotes = [];
+    walk(r && r.ok ? r.tree : []);
+  }).catch(() => { _refNotes = []; }).then(() => {
+    _refNotesLoading = false;
+    _refNotesAt = Date.now();
+    if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
+  });
 }
 
 // 知识库条目只在第一次打开 # 菜单时拉一次；失败也不反复重试，避免每次按键都打服务端
@@ -185,7 +212,7 @@ function ensureDocRefs() {
 /* ---------- `#` 引用 chip：输入框上方可单独移除 ---------- */
 const CMP_REF_ICONS = {
   file: 'note', folder: 'folder', code: 'code', terminal: 'terminal',
-  git: 'branch', doc: 'book', memory: 'brain', chat: 'chat',
+  git: 'branch', doc: 'book', memory: 'brain', chat: 'chat', note: 'notebook',
   problems: 'alert', rule: 'check-square', workspace: 'search',
 };
 
@@ -200,6 +227,7 @@ function cmpRefLabel(r) {
     case 'terminal': return '终端输出';
     case 'git': return '未提交改动';
     case 'doc': return String(r.title || '知识库条目');
+    case 'note': return '笔记《' + String(r.title || r.path || '') + '》';
     case 'memory': return String(r.title || '记忆');
     case 'chat': return String(r.title || '历史对话');
     case 'problems': return 'IDE 问题';
@@ -590,6 +618,13 @@ function cmpCtxItems(q) {
     .forEach((d) => {
       items.push(cmpCtxItem({ type: 'doc', kb: d.kb, node: d.node, title: d.title },
         d.category || '知识库', '知识库', d.title));
+    });
+  _refNotes
+    .filter((n) => hit(n.title + ' 笔记 note'))
+    .slice(0, 10)
+    .forEach((n) => {
+      items.push(cmpCtxItem({ type: 'note', path: n.path, title: n.title },
+        '笔记', '笔记库', n.title + ' note'));
     });
   _refNodes
     .filter((n) => hit(String(n.title || '') + ' 记忆'))

@@ -10,22 +10,29 @@
 
 // 条目标题 → [设置分页, 定位关键词]。没有对应设置页的条目不列（不给假的入口）。
 const HELP_SET_TARGET = {
-  '图像识别：聊天模型直发 vs 独立视觉 API': ['chat', 'vision'],
-  '账户余额': ['chat', 'balance'],
-  '深度思考：开关、档位与参数模式': ['chat', 'reasoning'],
-  '上下文上限（回复末尾的圆环）': ['context', '压缩'],
-  '省费模式：历史预算 / 引用句柄 / 提示缓存': ['context', '省费'],
-  '联网搜索（判据 / 抓取 / 来源）': ['search', '搜索'],
-  '用户画像：手动偏好 vs AI 自主记录': ['profile', '画像'],
-  '学习指令（预设与自定义）': ['profile', '学习指令'],
-  '主题与外观（界面主题 / IDE 主题）': ['appearance', '主题'],
-  '语音输入（实时转写 + AI 矫正）': ['speech', '语音'],
-  'IDE / Solo 模式（VS Code 风格工作区）': ['appearance', 'ide'],
-  'Agent 沙箱（文件读写与命令）与审批': ['agent', 'agent'],
-  '执行计划与分步思考（过程里的「步骤 2/5」）': ['agent', '计划'],
-  '自动续跑：什么时候自己继续、什么时候会停': ['appearance', '续跑'],
-  '变更审阅：块对 diff、标签页统计与提示栏': ['agent', '审阅'],
-  '快捷键总览': ['keys', '快捷键'],
+  '第一次打开：先做这三件事': ['chat', '密钥'],
+  '出错了怎么办': ['data', '运行状态'],
+  '填写接口、密钥和模型': ['chat', '密钥'],
+  '轻量模型是干什么的': ['chat', '轻量'],
+  '余额和用量怎么看': ['chat', 'balance'],
+  '图片识别：需要单独配置吗': ['chat', 'vision'],
+  '深度思考：开不开、选哪档': ['chat', 'reasoning'],
+  '上下文圆环：快满了怎么办': ['context', '压缩'],
+  '省费模式：长对话更便宜': ['context', '省费'],
+  '记忆和知识库有什么区别': ['context', '记忆'],
+  '让 AI 记住你的偏好': ['profile', '画像'],
+  '联网搜索：什么时候用': ['search', '搜索'],
+  'Agent：开启和选择文件夹': ['agent', 'agent'],
+  '审批四档怎么选': ['agent', '审批'],
+  '改完的文件：审阅、保留、撤销': ['agent', '审阅'],
+  '自动续跑和执行计划': ['appearance', '续跑'],
+  '在编辑器里工作（Solo / IDE）': ['appearance', 'ide'],
+  '外观：主题、字号与动效': ['appearance', '主题'],
+  '语音输入': ['speech', '语音'],
+  '提醒': ['speech', '提醒'],
+  '手机访问': ['mobile', '手机'],
+  '数据、备份与恢复': ['data', '备份'],
+  '快捷键': ['keys', '快捷键'],
 };
 
 let helpGroups = [];
@@ -206,6 +213,14 @@ function helpGoSetting(tab, kw) {
       (el) => (el.dataset.search || '').toLowerCase().includes(k));
   }
   requestAnimationFrame(() => {
+    if (target) {
+      // 目标可能藏在收起的折叠卡里：先展开祖先 details，否则高亮看不见
+      let p = target.parentElement;
+      while (p && p !== pane) {
+        if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+        p = p.parentElement;
+      }
+    }
     (target || pane).scrollIntoView({ block: 'center', behavior: GM_SMOOTH });
     if (!target) return;
     target.classList.add('help-flash');

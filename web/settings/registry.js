@@ -18,6 +18,7 @@ const SETTINGS_PANE_META = {
   speech: 'advanced',
   keys: 'advanced',
   data: 'advanced',
+  activity: 'basic',
   flow: 'advanced',
   ext: 'advanced',
   mobile: 'advanced',

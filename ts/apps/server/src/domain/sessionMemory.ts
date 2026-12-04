@@ -11,6 +11,7 @@ import { rangeFingerprint } from "./compress.ts";
 import { estimateMessagesTokens, msgText } from "./context.ts";
 import { quickChat } from "./llm/quick.ts";
 import { loadSession, mutateSession } from "./sessions.ts";
+import { asFacts, diffFacts, extractFacts } from "./sessionFacts.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -31,6 +32,64 @@ const PROMPT_HEAD = "你是会话工作记忆维护器。把「现有工作记�
   + "## 目标\n## 已完成\n## 关键决定与理由\n## 文件与命令\n"
   + "## 错误与修复\n## 未完成与下一步\n## 用户偏好与纠正\n"
   + "- 总长不超过 6000 字。\n\n";
+
+const PROMPT_PATCH = "你是会话工作记忆维护器。现有工作记忆已经存在，不要重写整篇。\n"
+  + "只输出本次需要修改或新增的章节：\n"
+  + "- 每节以 `## 章节名` 开头，章节名沿用现有笔记；\n"
+  + "- 没改动的章节不要输出；旧结论被推翻时改写对应章节；\n"
+  + "- 确实需要新章节时直接新增；\n"
+  + "- 不要解释、不要代码块、不要输出整篇笔记。\n\n";
+
+export interface MemorySection {
+  title: string;
+  body: string;
+}
+
+/** 按 `## 标题` 切分会话笔记；标题前的正文归到 title="" 的段落。 */
+export function splitMemorySections(text: unknown): MemorySection[] {
+  const out: MemorySection[] = [];
+  let title = "";
+  let buf: string[] = [];
+  const push = (): void => {
+    const body = buf.join("\n").trim();
+    if (title || body) out.push({ title, body });
+  };
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const m = /^##\s+(.+?)\s*$/.exec(line);
+    if (m) {
+      push();
+      title = m[1];
+      buf = [];
+    } else {
+      buf.push(line);
+    }
+  }
+  push();
+  return out;
+}
+
+/** 把「只含变化章节」的补丁合并回旧笔记；补丁没有有效章节时返回空串。 */
+export function mergeMemoryPatch(oldText: unknown, patchText: unknown): string {
+  const oldSections = splitMemorySections(oldText);
+  const patches = splitMemorySections(patchText).filter((s) => s.title);
+  if (!patches.length) return "";
+  const merged = oldSections.map((s) => ({ ...s }));
+  const index = new Map(merged.map((s, i) => [s.title, i]));
+  for (const p of patches) {
+    const i = index.get(p.title);
+    if (i === undefined) {
+      index.set(p.title, merged.length);
+      merged.push({ ...p });
+    } else {
+      merged[i] = { title: p.title, body: p.body };
+    }
+  }
+  return merged
+    .filter((s) => s.title || s.body)
+    .map((s) => (s.title ? `## ${s.title}\n${s.body || "(none)"}` : s.body))
+    .join("\n\n")
+    .trim();
+}
 
 function enabled(cfg: Dict): boolean {
   return cfg["session_memory_enabled"] !== false;
@@ -135,7 +194,7 @@ async function callModel(cfg: Dict, messages: Dict[]): Promise<string> {
   if (!apiKey) return "";
   const opts = {
     apiKey, apiUrl, apiModel, messages,
-    maxTokens: 1400, source: "session-memory", timeoutSec: 120, tries: 1,
+    maxTokens: 1400, source: "session-memory", timeoutSec: 120, tries: 2,
     useCache: false, cfg,
   };
   try {
@@ -164,15 +223,32 @@ export async function buildSessionMemoryUpdate(
   const dialog = newDialogText(s);
   if (!dialog.trim()) return null;
   const old = String(s["session_memory"] ?? "").trim();
-  const user = PROMPT_HEAD + "现有工作记忆：\n" + (old || "（暂无）")
-    + "\n\n新增对话：\n" + dialog + "\n\n请输出合并后的完整笔记。";
-  const txt = await callModel(cfg, [
-    { role: "system", content: "你是会话工作记忆维护器，只输出 Markdown 笔记。" },
-    { role: "user", content: user },
-  ]);
-  const text = cleanOutput(txt);
-  if (!text) return null;
   const msgs = Array.isArray(s["messages"]) ? s["messages"] as Dict[] : [];
+  let text = "";
+  // 已有笔记时先要「变化章节」，输出量小、也不容易把旧事实整篇写丢；
+  // 补丁无效 / 模型不按格式输出时再退回整篇重写。
+  if (old) {
+    const patchUser = PROMPT_PATCH + "现有工作记忆：\n" + old
+      + "\n\n新增对话：\n" + dialog + "\n\n请输出需要修改或新增的章节。";
+    const patch = await callModel(cfg, [
+      { role: "system", content: "你是会话工作记忆维护器，只输出变化章节的 Markdown。" },
+      { role: "user", content: patchUser },
+    ]);
+    text = cleanOutput(mergeMemoryPatch(old, patch));
+  }
+  if (!text) {
+    const user = PROMPT_HEAD + "现有工作记忆：\n" + (old || "（暂无）")
+      + "\n\n新增对话：\n" + dialog + "\n\n请输出合并后的完整笔记。";
+    const txt = await callModel(cfg, [
+      { role: "system", content: "你是会话工作记忆维护器，只输出 Markdown 笔记。" },
+      { role: "user", content: user },
+    ]);
+    text = cleanOutput(txt);
+  }
+  if (!text) return null;
+  const facts = extractFacts(text);
+  let oldFacts = asFacts(s["session_memory_facts"]);
+  if (!oldFacts.length && old) oldFacts = extractFacts(old);
   return {
     session_memory: text,
     session_memory_upto: msgs.length,
@@ -180,6 +256,8 @@ export async function buildSessionMemoryUpdate(
     session_memory_tokens: estimateMessagesTokens(msgs),
     session_memory_tool_calls: countToolCalls(msgs),
     session_memory_fp: rangeFingerprint(msgs, msgs.length),
+    session_memory_facts: facts,
+    session_memory_conflicts: diffFacts(oldFacts, facts),
   };
 }
 
@@ -198,6 +276,9 @@ export async function maybeUpdateSessionMemory(sid: string, cfg?: Dict): Promise
       const cur = Number.parseInt(String(row["session_memory_upto"] ?? 0), 10) || 0;
       if (Number(fields["session_memory_upto"] ?? 0) < cur) return "";
       Object.assign(row, fields);
+      // 版本号在提交时递增：并发更新只反映真正落库的先后顺序
+      const ver = Number.parseInt(String(row["session_memory_ver"] ?? 0), 10) || 0;
+      row["session_memory_ver"] = ver + 1;
       return "";
     });
   } catch (e) {

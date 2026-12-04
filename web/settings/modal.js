@@ -711,13 +711,6 @@ function decorateSettingsPanes() {
 /* ---- 页内锚点条：卡片多于一屏时给出分区跳转 ---- */
 function settingsAnchorsEl() { return $('#settings-anchors'); }
 
-function visiblePagePanes(page) {
-  const want = settingsPagePanes(page);
-  return want
-    .map((name) => document.querySelector('#modal .pane[data-pane="' + name + '"]'))
-    .filter((pane) => pane && !pane.classList.contains('hidden'));
-}
-
 /* 右侧目录的条目：优先按任务分区，没有分区的 pane 退回按卡片 */
 function settingsAnchorItems() {
   const items = [];

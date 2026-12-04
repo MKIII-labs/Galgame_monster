@@ -67,6 +67,7 @@ test("create：带上未提交改动与未跟踪文件", () => {
   expect(state.base.length).toBeGreaterThan(0);
 });
 
+// 真实 git 子进程：机器繁忙时会超过 bun 默认 5 秒，给足余量
 test("changes / patch / apply：改动收集并回写主仓库", () => {
   const state = wt.create(repo, "agent-2", "batch-1");
   expect(state.ok).toBe(true);
@@ -88,7 +89,7 @@ test("changes / patch / apply：改动收集并回写主仓库", () => {
   expect(readFileSync(join(repo, "new.txt"), "utf8")).toBe("brand new\n");
   wt.remove(state);
   expect(existsSync(state.path)).toBe(false);
-});
+}, 20000);
 
 test("冲突：主仓库被改过后 applyCheck 失败", () => {
   const state = wt.create(repo, "agent-3", "batch-2");
@@ -102,7 +103,7 @@ test("冲突：主仓库被改过后 applyCheck 失败", () => {
   // 还原后续用例的基线
   writeFileSync(join(repo, "a.txt"), "three\n");
   wt.remove(state);
-});
+}, 20000);
 
 test("沙箱在子目录：路径相对化 + 沙箱外改动标记", () => {
   const state = wt.create(join(repo, "pkg"), "agent-4", "batch-3");

@@ -169,8 +169,10 @@
       "computer_act",
       "computer_open",
       "computer_read",
+      "computer_resize",
       "computer_see",
       "computer_shot",
+      "computer_tabs",
       "computer_windows"
     ],
     "file_tools": [

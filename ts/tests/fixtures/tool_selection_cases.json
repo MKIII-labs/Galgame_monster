@@ -1,0 +1,192 @@
+[
+  {
+    "task": "读取 tsconfig.json 这个文件的内容，并带上行号",
+    "expect": ["read_file"],
+    "forbid": ["read_files", "search_files"]
+  },
+  {
+    "task": "一次读取这 5 个源码文件，少跑几轮",
+    "expect": ["read_files"],
+    "forbid": ["read_file"]
+  },
+  {
+    "task": "用户刚才发的那张截图，回看会话里的附件重新识图",
+    "expect": ["attachment_read"],
+    "forbid": ["see_image", "read_file"]
+  },
+  {
+    "task": "在代码里用正则搜索 TODO 注释出现的位置",
+    "expect": ["search_files"],
+    "forbid": ["search_code"]
+  },
+  {
+    "task": "按关键词检索代码库里的认证逻辑",
+    "expect": ["search_code"],
+    "forbid": ["search_files", "repo_map"]
+  },
+  {
+    "task": "生成仓库结构地图，看看项目整体目录和顶层定义",
+    "expect": ["repo_map"],
+    "forbid": ["list_dir"]
+  },
+  {
+    "task": "这个功能到底在哪实现？给我一份相关代码上下文包",
+    "expect": ["code_context"],
+    "forbid": ["search_code"]
+  },
+  {
+    "task": "改这个函数会影响哪些调用者和需要重跑的测试",
+    "expect": ["impact"],
+    "forbid": ["find_symbol"]
+  },
+  {
+    "task": "用 pyright 做类型检查，看有没有类型错误",
+    "expect": ["lsp_diagnostics"],
+    "forbid": ["check_code"]
+  },
+  {
+    "task": "只做语法体检，检查这些 .py 文件有没有语法错误",
+    "expect": ["check_code"],
+    "forbid": ["lsp_diagnostics"]
+  },
+  {
+    "task": "联网搜索 React 19 最新的发布说明",
+    "expect": ["web_search"],
+    "forbid": ["fetch_url", "research_note"]
+  },
+  {
+    "task": "抓取这个网页链接的正文，只做只读 GET",
+    "expect": ["fetch_url"],
+    "forbid": ["web_search"]
+  },
+  {
+    "task": "派出侦察兵并行查清这三个不确定的问题",
+    "expect": ["explore"],
+    "forbid": ["delegate"]
+  },
+  {
+    "task": "把任务派给 researcher 和 reviewer 组成的子代理团队",
+    "expect": ["delegate"],
+    "forbid": ["explore"]
+  },
+  {
+    "task": "执行这段多阶段 DAG 工作流，节点产物用引用串起来",
+    "expect": ["run_workflow"],
+    "forbid": ["run_workflow_script", "run_script"]
+  },
+  {
+    "task": "写一段 Python 脚本编排：扫描 N 个文件后每组派子代理汇总",
+    "expect": ["run_workflow_script"],
+    "forbid": ["run_script", "run_workflow"]
+  },
+  {
+    "task": "用一段 Python 脚本循环并发调用工具并打印结果",
+    "expect": ["run_script"],
+    "forbid": ["run_workflow_script"]
+  },
+  {
+    "task": "在沙箱里跑 pytest 单元测试",
+    "expect": ["run_command"],
+    "forbid": ["shell"]
+  },
+  {
+    "task": "起一个 dev server，然后在同一个终端继续输入命令",
+    "expect": ["shell"],
+    "forbid": ["run_command"]
+  },
+  {
+    "task": "看当前 Git 分支、领先落后和改动文件状态",
+    "expect": ["git_status"],
+    "forbid": ["git_diff"]
+  },
+  {
+    "task": "查看这个文件相对 Git 的 unified diff 改动",
+    "expect": ["git_diff"],
+    "forbid": ["git_status"]
+  },
+  {
+    "task": "看最近 20 条提交记录的 hash 和作者",
+    "expect": ["git_log"],
+    "forbid": ["git_status"]
+  },
+  {
+    "task": "对照两张图输出 SSIM、IoU 和主色差并打总分",
+    "expect": ["image_compare"],
+    "forbid": ["geometry_compare", "see_image"]
+  },
+  {
+    "task": "多视图按视角配对做几何对照，算轮廓 IoU",
+    "expect": ["geometry_compare"],
+    "forbid": ["image_compare"]
+  },
+  {
+    "task": "真的看一眼这张截图，用视觉模型描述画面上有什么",
+    "expect": ["see_image"],
+    "forbid": ["image_analyze", "image_compare"]
+  },
+  {
+    "task": "开工前把多步任务拆成里程碑和执行计划",
+    "expect": ["update_plan"],
+    "forbid": ["plan_patch"]
+  },
+  {
+    "task": "计划某一步失败了，调整现有计划并写明原因",
+    "expect": ["plan_patch"],
+    "forbid": ["update_plan"]
+  },
+  {
+    "task": "任务已经做完，显式收尾并交付说明",
+    "expect": ["finish"],
+    "forbid": ["update_plan"]
+  },
+  {
+    "task": "给这个任务定义可机检的验收项和期望结果",
+    "expect": ["acceptance"],
+    "forbid": ["update_plan"]
+  },
+  {
+    "task": "精确替换文件里的一段文本，old 必须唯一",
+    "expect": ["edit_file"],
+    "forbid": ["multi_edit", "write_file"]
+  },
+  {
+    "task": "一次原子地替换文件中的多处文本",
+    "expect": ["multi_edit"],
+    "forbid": ["edit_file"]
+  },
+  {
+    "task": "用无头浏览器打开 HTML，检查运行时错误和布局问题",
+    "expect": ["render_check"],
+    "forbid": ["visual_check"]
+  },
+  {
+    "task": "做视觉 QA，检查帧率、WebGL 指标并对比基线 SSIM",
+    "expect": ["visual_check"],
+    "forbid": ["render_check"]
+  },
+  {
+    "task": "扫描素材目录，统计图片尺寸格式和重复文件",
+    "expect": ["asset_scan"],
+    "forbid": ["asset_validate"]
+  },
+  {
+    "task": "读一遍 WAV 音频，回传响度包络和频谱",
+    "expect": ["audio_probe"],
+    "forbid": ["audio_compare"]
+  },
+  {
+    "task": "对比改前改后两个音频的结构和频谱差异",
+    "expect": ["audio_compare"],
+    "forbid": ["audio_probe"]
+  },
+  {
+    "task": "撤销刚才那一步写操作",
+    "expect": ["undo_step"],
+    "forbid": ["redo_step"]
+  },
+  {
+    "task": "恢复被外部删除的文件",
+    "expect": ["recover_file"],
+    "forbid": ["undo_step"]
+  }
+]

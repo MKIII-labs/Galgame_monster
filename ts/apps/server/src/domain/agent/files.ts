@@ -230,8 +230,8 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
     if (!bodyText) {
       return {
         text: `❌ 无法从这个 ${label} 提取文本：${String(parsed.warn || "未知原因")}\n`
-          + "提示：若它是**扫描件 / 纯图片文档**，请让用户在输入框用「附件」上传该文件——"
-          + "那样程序会用视觉模型逐页识别。",
+          + "提示：若它是**扫描件 / 纯图片文档**，改用 doc_read 并传 pages（如 \"289-292\"）"
+          + "按页 OCR；也可以让用户在输入框用「附件」上传该文件。",
         undo: null,
       };
     }

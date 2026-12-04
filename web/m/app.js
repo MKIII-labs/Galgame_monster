@@ -54,6 +54,8 @@ function toast(text, ms) {
   const old = document.querySelector('.toast');
   if (old) old.remove();
   const box = el('div', 'toast', text);
+  box.setAttribute('role', 'status');
+  box.setAttribute('aria-live', 'polite');
   document.body.appendChild(box);
   setTimeout(() => box.remove(), ms || 2400);
 }
@@ -187,16 +189,6 @@ function transcriptBytes(fields) {
   const ordered = {};
   keys.forEach((k) => { ordered[k] = fields[k]; });
   return enc.encode(JSON.stringify(ordered));
-}
-
-function sasCode(transcript) {
-  const buf = new Uint8Array(transcript.length + 4);
-  buf.set(transcript, 0);
-  buf.set(enc.encode('|sas'), transcript.length);
-  return sha256(buf).then((digest) => {
-    const n = ((digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3]) >>> 0;
-    return String(n % 1000000).padStart(6, '0');
-  });
 }
 
 /* ---------------- 生物识别（仅高风险审批） ---------------- */

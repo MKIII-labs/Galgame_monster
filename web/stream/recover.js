@@ -84,7 +84,44 @@ async function _keepRecovering(sid, err, tries, stopped) {
   renderSessions();
   if (typeof refreshStreamingUI === 'function') refreshStreamingUI();
   renderMessages();
-  if (stopped) toast('已解除界面等待；后台若仍未收尾，可再次点停止或刷新页面', 'error');
+  if (stopped) {
+    toast('已解除界面等待；后台若仍未收尾，可再次点停止或刷新页面', 'error');
+    return;
+  }
+  // 非用户停止的等待超时：给一个可见出口，而不是静默把「生成中」抹掉
+  if (!state.recoverTimedOut) state.recoverTimedOut = {};
+  state.recoverTimedOut[String(sid)] = true;
+  showRecoverTimeoutNote(sid);
+  toast('恢复等待已超时：后台可能仍在运行，可点「再次接管」继续，或刷新页面重试', 'error');
+}
+
+/** 超时后在最后一条 AI 消息下挂一个「再次接管」入口。 */
+function showRecoverTimeoutNote(sid) {
+  if (String(state.sessions.current || '') !== String(sid)) return;
+  const chat = document.getElementById('chat');
+  if (!chat) return;
+  const rows = chat.querySelectorAll('.msg.ai');
+  const row = rows.length ? rows[rows.length - 1] : null;
+  if (!row) return;
+  let note = row.querySelector('.recover-timeout-note');
+  if (!note) {
+    note = document.createElement('div');
+    note.className = 'recover-timeout-note';
+    (row._wrap || row).appendChild(note);
+  }
+  note.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = '恢复等待已超时，后台可能仍在运行。';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '再次接管';
+  btn.onclick = () => {
+    note.remove();
+    if (state.recoverTimedOut) delete state.recoverTimedOut[String(sid)];
+    resumeLiveOutput(sid).catch(() => {});
+  };
+  note.appendChild(span);
+  note.appendChild(btn);
 }
 
 /* 「回到流式输出」：把仍在后台运行的任务重新接到前端。
@@ -97,10 +134,12 @@ async function resumeLiveOutput(sid) {
   const local = streamOf(key);
   // 纯文本回放不算「本地流已接管」：它不完整，点「回到实时输出」要换成完整 attach
   const alreadyLocal = !!local && !local.replay;
-  if (!alreadyLocal && !(state.streamingSids && state.streamingSids[key])) {
+  const timedOut = !!(state.recoverTimedOut && state.recoverTimedOut[key]);
+  if (!alreadyLocal && !(state.streamingSids && state.streamingSids[key]) && !timedOut) {
     toast('这个会话没有正在运行的任务');
     return;
   }
+  if (state.recoverTimedOut) delete state.recoverTimedOut[key];
   _resumingOut.add(key);
   const atCur = () => String(state.sessions.current || '') === key;
   try {
@@ -196,9 +235,11 @@ function startJobReplay(sid) {
   let mdTailRaw = null;
   const bar = document.createElement('span');
   bar.className = 'live-bar';
-  bar.innerHTML = '<span class="live-text" role="status" aria-live="polite">已重新连接，正在同步…</span>'
+  bar.innerHTML = '<span class="live-text" aria-hidden="true">已重新连接，正在同步…</span>'
                 + '<span class="live-sec" aria-hidden="true"></span>';
   row._wrap.appendChild(bar);
+  const srStatus = document.getElementById('sr-status');
+  if (srStatus) srStatus.textContent = '已重新连接，正在同步';
   // 注意：这里不能叫 liveText —— 会遮蔽全局的实时数据函数 liveText(L, t)，
   // 回放 delta 时调用的就变成这个 DOM 元素，抛 TypeError 把整条回放打断。
   const liveTip = bar.querySelector('.live-text');
@@ -463,7 +504,9 @@ async function _waitJobThenRefresh(key) {
     if (h.takenOver) return { ok: false, reason: 'taken-over' };
     try { reader.cancel(); } catch (e) { /* 已关闭 */ }
     if (replay) replay.finish();
-    return { ok: (await pullState()) !== false, reason: reason, done: sawDone };
+    // 只有 /api/state 明确确认「不在跑」才算恢复完成；拉取失败（null）必须继续重试，
+    // 否则一次网络抖动就会把仍在后台等待回答的任务当成已结束。
+    return { ok: (await pullState()) === true, reason: reason, done: sawDone };
   } catch (e) {
     if (h.takenOver) return { ok: false, reason: 'taken-over' };
     if (replay) replay.finish();

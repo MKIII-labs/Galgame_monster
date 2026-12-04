@@ -10,6 +10,7 @@ import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { build } from "./diffview.ts";
 import { realPath } from "./agent/sandbox.ts";
+import { runProcess } from "./processRunner.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -53,6 +54,34 @@ function run(
     res.stdout as Buffer,
     String(res.stderr ?? "").toString().trim(),
   ];
+}
+
+/**
+ * 异步版 run：Agent 工具执行热路径用，避免一条慢 git 命令阻塞所有会话的 SSE。
+ * 语义与同步版保持一致（超时 / 找不到 git 都转成 GitError）。
+ */
+async function runAsync(
+  root: string,
+  args: string[],
+  timeout = TIMEOUT,
+  stdinBytes?: string | Buffer,
+): Promise<[number, Buffer, string]> {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+  const res = await runProcess("git", ["-c", "core.quotepath=false", ...args], {
+    cwd: root,
+    env,
+    input: stdinBytes,
+    timeoutMs: timeout * 1000,
+    maxBytes: 64 * 1024 * 1024,
+  });
+  if (res.error === "ENOENT") {
+    throw new GitError("找不到 git 命令，请先安装 Git 并加入 PATH");
+  }
+  if (res.timedOut) {
+    throw new GitError(`git 命令超时（${timeout}s）：${args.join(" ")}`);
+  }
+  if (res.error) throw new GitError(res.error);
+  return [res.code ?? -1, res.stdout, res.stderr.toString("utf8").trim()];
 }
 
 /** 二进制（含 NUL）返回 null；超过 2MB 先截断。 */
@@ -108,6 +137,17 @@ export function repoInfo(root: unknown): { ok: boolean; root: string; reason: st
   return { ok: true, root: out.toString("utf8").trim(), reason: "" };
 }
 
+/** repoInfo 的异步版。 */
+export async function repoInfoAsync(
+  root: unknown,
+): Promise<{ ok: boolean; root: string; reason: string }> {
+  const r = String(root ?? "");
+  if (!r || !isDir(r)) return { ok: false, root: "", reason: "沙箱目录不存在" };
+  const [code, out, err] = await runAsync(r, ["rev-parse", "--show-toplevel"]);
+  if (code !== 0) return { ok: false, root: "", reason: err || "当前目录不是 Git 仓库" };
+  return { ok: true, root: out.toString("utf8").trim(), reason: "" };
+}
+
 /** git 输出是「仓库根相对」的，这里换算成「沙箱相对」。 */
 function remap(root: string, toplevel: string, path: string): string {
   if (!path) return path;
@@ -158,21 +198,15 @@ function upstream(root: string): string {
   return code === 0 ? out.toString("utf8").trim() : "";
 }
 
-/** 解析 `--porcelain=v2 -z --branch`，返回分支信息与文件列表。 */
-export function status(root: string): Dict {
-  const info = repoInfo(root);
-  if (!info.ok) {
-    return {
-      ok: false, repo: false, reason: info.reason, files: [],
-      branch: "", ahead: 0, behind: 0,
-    };
-  }
-  const toplevel = info.root;
-  const [code, out, err] = run(root, [
-    "status", "--porcelain=v2", "-z", "--branch",
-    "--untracked-files=all", "--", ".",
-  ]);
-  if (code !== 0) throw new GitError(err || "git status 失败");
+interface StatusParts {
+  branch: string;
+  ahead: number;
+  behind: number;
+  files: GitEntry[];
+}
+
+/** 解析 `--porcelain=v2 -z --branch` 的输出。 */
+function parseStatusOutput(root: string, toplevel: string, out: Buffer): StatusParts {
   let branch = "";
   let ahead = 0;
   let behind = 0;
@@ -235,11 +269,66 @@ export function status(root: string): Dict {
     }
     if (files.length >= MAX_FILES) break;
   }
+  return { branch, ahead, behind, files };
+}
+
+const STATUS_ARGS = [
+  "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--", ".",
+];
+
+/** 解析 `--porcelain=v2 -z --branch`，返回分支信息与文件列表。 */
+export function status(root: string): Dict {
+  const info = repoInfo(root);
+  if (!info.ok) {
+    return {
+      ok: false, repo: false, reason: info.reason, files: [],
+      branch: "", ahead: 0, behind: 0,
+    };
+  }
+  const [code, out, err] = run(root, STATUS_ARGS);
+  if (code !== 0) throw new GitError(err || "git status 失败");
+  const parts = parseStatusOutput(root, info.root, out);
   return {
-    ok: true, repo: true, reason: "", files,
-    branch: branch || "(detached)", ahead, behind,
+    ok: true, repo: true, reason: "", files: parts.files,
+    branch: parts.branch || "(detached)", ahead: parts.ahead, behind: parts.behind,
     remotes: remotes(root), upstream: upstream(root),
-    capped: files.length >= MAX_FILES,
+    capped: parts.files.length >= MAX_FILES,
+  };
+}
+
+async function remotesAsync(root: string): Promise<string[]> {
+  const [code, out] = await runAsync(root, ["remote"]);
+  if (code !== 0) return [];
+  return out.toString("utf8").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+}
+
+async function upstreamAsync(root: string): Promise<string> {
+  const [code, out] = await runAsync(
+    root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+  );
+  return code === 0 ? out.toString("utf8").trim() : "";
+}
+
+/** status 的异步版（Agent 工具热路径）。 */
+export async function statusAsync(root: string): Promise<Dict> {
+  const info = await repoInfoAsync(root);
+  if (!info.ok) {
+    return {
+      ok: false, repo: false, reason: info.reason, files: [],
+      branch: "", ahead: 0, behind: 0,
+    };
+  }
+  const [code, out, err] = await runAsync(root, STATUS_ARGS);
+  if (code !== 0) throw new GitError(err || "git status 失败");
+  const parts = parseStatusOutput(root, info.root, out);
+  const [remotesList, upstreamName] = await Promise.all([
+    remotesAsync(root), upstreamAsync(root),
+  ]);
+  return {
+    ok: true, repo: true, reason: "", files: parts.files,
+    branch: parts.branch || "(detached)", ahead: parts.ahead, behind: parts.behind,
+    remotes: remotesList, upstream: upstreamName,
+    capped: parts.files.length >= MAX_FILES,
   };
 }
 
@@ -248,6 +337,29 @@ function show(root: string, spec: string): string | null {
   const [code, out] = run(root, ["show", spec]);
   if (code !== 0) return "";
   return textOf(out);
+}
+
+async function showAsync(root: string, spec: string): Promise<string | null> {
+  const [code, out] = await runAsync(root, ["show", spec]);
+  if (code !== 0) return "";
+  return textOf(out);
+}
+
+function diffResult(
+  rel: string, ctx: number, old: string | null, next: string | null, workBinary: boolean,
+): Dict {
+  if (old === null || next === null || workBinary) {
+    return {
+      ok: true, path: rel, binary: true, old: "", new: "",
+      hunks: [], adds: 0, dels: 0, old_total: 0, new_total: 0, gap_after: 0,
+    };
+  }
+  const d = build(old, next, ctx);
+  return {
+    ok: true, path: rel, binary: false, old, new: next,
+    hunks: d.hunks, adds: d.adds, dels: d.dels,
+    old_total: d.old_total, new_total: d.new_total, gap_after: d.gap_after,
+  };
 }
 
 /** 返回与 /api/sandbox/diff 同构的 diff。 */
@@ -276,29 +388,45 @@ export function diffFile(
     if (!old) old = show(root, "HEAD:./" + rel);
     next = work ?? "";
   }
-  if (old === null || next === null || workBinary) {
-    return {
-      ok: true, path: rel, binary: true, old: "", new: "",
-      hunks: [], adds: 0, dels: 0, old_total: 0, new_total: 0, gap_after: 0,
-    };
-  }
-  const d = build(old, next, ctx);
-  return {
-    ok: true, path: rel, binary: false, old, new: next,
-    hunks: d.hunks, adds: d.adds, dels: d.dels,
-    old_total: d.old_total, new_total: d.new_total, gap_after: d.gap_after,
-  };
+  return diffResult(rel, ctx, old, next, workBinary);
 }
 
-/** 最近的提交记录。 */
-export function log(root: string, limitIn: unknown = 20): Dict {
-  const n = Math.max(1, Math.min(Number(limitIn) || 20, 100));
-  const [code, out, err] = run(root, [
-    "log", "-n", String(n),
-    "--pretty=format:%h%x09%ad%x09%an%x09%s",
-    "--date=short",
-  ]);
-  if (code !== 0) return { ok: false, error: err || "读取提交历史失败", items: [] };
+/** diffFile 的异步版（Agent 工具热路径）。 */
+export async function diffFileAsync(
+  root: string,
+  relIn: unknown,
+  staged = false,
+  context: unknown = 3,
+): Promise<Dict> {
+  const rel = safeRel(root, relIn);
+  const ctx = Math.max(0, Math.min(Number(context) || 3, MAX_CONTEXT));
+  const absPath = join(root, ...rel.split("/"));
+  let work: string | null = "";
+  let workBinary = false;
+  if (isFile(absPath)) {
+    work = textOf(readFileSync(absPath));
+    workBinary = work === null;
+  }
+  let old: string | null;
+  let next: string | null;
+  if (staged) {
+    old = await showAsync(root, "HEAD:./" + rel);
+    next = await showAsync(root, ":./" + rel);
+  } else {
+    old = await showAsync(root, ":./" + rel);
+    if (!old) old = await showAsync(root, "HEAD:./" + rel);
+    next = work ?? "";
+  }
+  return diffResult(rel, ctx, old, next, workBinary);
+}
+
+const LOG_ARGS = (n: number): string[] => [
+  "log", "-n", String(n),
+  "--pretty=format:%h%x09%ad%x09%an%x09%s",
+  "--date=short",
+];
+
+function parseLog(out: Buffer): Dict[] {
   const items: Dict[] = [];
   for (const line of out.toString("utf8").split(/\r?\n/)) {
     const seg = line.split("\t");
@@ -306,7 +434,23 @@ export function log(root: string, limitIn: unknown = 20): Dict {
       items.push({ hash: seg[0], date: seg[1], author: seg[2], subject: seg.slice(3).join("\t") });
     }
   }
-  return { ok: true, error: "", items };
+  return items;
+}
+
+/** 最近的提交记录。 */
+export function log(root: string, limitIn: unknown = 20): Dict {
+  const n = Math.max(1, Math.min(Number(limitIn) || 20, 100));
+  const [code, out, err] = run(root, LOG_ARGS(n));
+  if (code !== 0) return { ok: false, error: err || "读取提交历史失败", items: [] };
+  return { ok: true, error: "", items: parseLog(out) };
+}
+
+/** log 的异步版（Agent 工具热路径）。 */
+export async function logAsync(root: string, limitIn: unknown = 20): Promise<Dict> {
+  const n = Math.max(1, Math.min(Number(limitIn) || 20, 100));
+  const [code, out, err] = await runAsync(root, LOG_ARGS(n));
+  if (code !== 0) return { ok: false, error: err || "读取提交历史失败", items: [] };
+  return { ok: true, error: "", items: parseLog(out) };
 }
 
 // ---------------- AI 审阅用的 diff 文本 ----------------

@@ -366,6 +366,11 @@ function handleAutoEvent(obj) {
         kind === 'approval' ? '等待你批准' : '需要你回答',
         '有会话在等待你处理', 'ask', { sessionId: sid });
     });
+    // 重连快照里仍有待回答 / 待审批：把卡片补回当前会话的消息流
+    if (state.pending[String(state.sessions.current || '')]
+        && typeof renderPendingCards === 'function') {
+      renderPendingCards();
+    }
     return;
   }
   if (obj.type === 'session_pending') {
@@ -377,6 +382,11 @@ function handleAutoEvent(obj) {
       else delete state.pending[sid];
       if (typeof renderSessions === 'function') renderSessions();
       if (kind) notifySessionPending(sid, kind, obj.text, obj.at);
+      // 当前会话的 ask / approval 事件：即使主聊天流断过，也补建卡片
+      if (kind && sid === String(state.sessions.current || '')
+          && typeof renderPendingCards === 'function') {
+        renderPendingCards();
+      }
     }
     return;
   }

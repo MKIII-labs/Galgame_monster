@@ -31,6 +31,11 @@ const INVALID_RE = /[\\/:*?"<>|\x00-\x1f]/;
 const INVALID_RE_G = /[\\/:*?"<>|\x00-\x1f]/g;
 const LINK_FILE = resolve(DATA_DIR, "note_links.json");
 const LINK_MAX = 5000;
+/** 版本快照：存放在 notes/.versions/<路径哈希>/<毫秒>.md，不进入笔记树。 */
+const VERSIONS_DIR = resolve(NOTES_DIR, ".versions");
+const VERSION_KEEP = 40;
+const VERSION_GAP_MS = 60_000;
+const VERSION_MAX_BYTES = 512 * 1024;
 
 interface NoteMeta {
   mtimeMs: number;
@@ -52,6 +57,8 @@ function safe(relpath: unknown, mustExist = false): string | null {
   const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
   if (!parts.length || parts.some((p) => p === "..")) return null;
   if (parts.some((p) => INVALID_RE.test(p))) return null;
+  // 不允许读写隐藏目录（.versions 等内部数据），避免从笔记接口触达版本快照。
+  if (parts.some((p) => p.startsWith("."))) return null;
   const root = resolve(NOTES_DIR);
   const abs = resolve(root, ...parts);
   if (abs !== root && !abs.startsWith(root + sep)) return null;
@@ -171,6 +178,76 @@ function isDir(p: string): boolean {
 /** 对齐 Python 文本模式的 universal newlines：\r\n / \r → \n */
 function readText(p: string): string {
   return readFileSync(p, "utf8").replace(/\r\n?/g, "\n");
+}
+
+function normalizeText(value: unknown): string {
+  return String(value ?? "").replace(/\r\n?/g, "\n");
+}
+
+/** 内容版本号：用于多标签/多窗口保存冲突检测。 */
+export function contentRev(text: unknown): string {
+  return createHash("sha1").update(normalizeText(text), "utf8").digest("hex").slice(0, 16);
+}
+
+function versionDir(rel: string): string {
+  const key = createHash("sha1").update(rel, "utf8").digest("hex").slice(0, 20);
+  return join(VERSIONS_DIR, key);
+}
+
+export interface NoteVersion {
+  id: string;
+  ts: number;
+  size: number;
+}
+
+function versionFiles(rel: string): NoteVersion[] {
+  const dir = versionDir(rel);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: NoteVersion[] = [];
+  for (const name of names) {
+    const m = /^(\d{13})\.md$/.exec(name);
+    if (!m) continue;
+    try {
+      const st = statSync(join(dir, name));
+      out.push({ id: m[1], ts: Number(m[1]), size: st.size });
+    } catch {
+      /* 跳过读不到的文件 */
+    }
+  }
+  out.sort((a, b) => b.ts - a.ts);
+  return out;
+}
+
+/** 写入一份版本快照；默认每分钟最多一份，force=true 时强制新建。 */
+function snapshotVersion(rel: string, text: string, force = false): string {
+  if (!text) return "";
+  if (Buffer.byteLength(text, "utf8") > VERSION_MAX_BYTES) return "";
+  const files = versionFiles(rel);
+  const now = Date.now();
+  if (!force && files[0] && now - files[0].ts < VERSION_GAP_MS) return "";
+  let ts = now;
+  const dir = versionDir(rel);
+  mkdirSync(dir, { recursive: true });
+  while (existsSync(join(dir, `${ts}.md`))) ts += 1;
+  try {
+    atomicWrite(join(dir, `${ts}.md`), text);
+  } catch {
+    return "";
+  }
+  const all = versionFiles(rel);
+  for (const old of all.slice(VERSION_KEEP)) {
+    try {
+      unlinkSync(join(dir, `${old.id}.md`));
+    } catch {
+      /* ignore */
+    }
+  }
+  return String(ts);
 }
 
 export function readNote(relpath: unknown): string | null {
@@ -415,20 +492,98 @@ function atomicWrite(p: string, text: string): void {
   }
 }
 
-export function writeNote(relpath: unknown, content: unknown): boolean {
-  ensureNotesDir();
-  const p = safe(relpath);
-  if (!p || isDir(p)) return false;
+function writeRaw(p: string, text: string): boolean {
   try {
     const d = dirname(p);
     if (d) mkdirSync(d, { recursive: true });
-    atomicWrite(p, typeof content === "string" ? content : "");
+    atomicWrite(p, text);
   } catch (err) {
-    console.log(`[笔记] 写入失败 ${String(relpath)}：${(err as Error).message}`);
+    console.log(`[笔记] 写入失败 ${relOf(p)}：${(err as Error).message}`);
     return false;
   }
   invalidateIndex(relOf(p));
   return true;
+}
+
+export function writeNote(relpath: unknown, content: unknown): boolean {
+  ensureNotesDir();
+  const p = safe(relpath);
+  if (!p || isDir(p)) return false;
+  return writeRaw(p, normalizeText(content));
+}
+
+export interface NoteSaveResult {
+  ok: boolean;
+  rev: string;
+  conflict?: boolean;
+  /** 冲突时返回服务器上的当前内容，供前端重新载入。 */
+  content?: string;
+  versioned?: boolean;
+}
+
+/**
+ * 用户保存：带版本号冲突检测，并在覆盖前创建版本快照。
+ * - baseRev 与服务端当前版本不一致且未 force 时返回 conflict；
+ * - 内容没变化时不写盘、不产生版本。
+ */
+export function saveNote(
+  relpath: unknown,
+  content: unknown,
+  opts: { baseRev?: unknown; force?: boolean; version?: boolean } = {},
+): NoteSaveResult {
+  ensureNotesDir();
+  const p = safe(relpath);
+  if (!p || isDir(p)) return { ok: false, rev: "" };
+  const text = normalizeText(content);
+  let existing: string | null = null;
+  try {
+    existing = existsSync(p) ? readText(p) : null;
+  } catch {
+    existing = null;
+  }
+  const currentRev = existing == null ? "" : contentRev(existing);
+  const baseRev = typeof opts.baseRev === "string" ? opts.baseRev : "";
+  if (baseRev && existing != null && currentRev !== baseRev && !opts.force) {
+    return { ok: false, conflict: true, rev: currentRev, content: existing };
+  }
+  if (existing === text) return { ok: true, rev: currentRev, versioned: false };
+  let versioned = "";
+  if (existing != null && existing !== "" && opts.version !== false) {
+    versioned = snapshotVersion(relOf(p), existing, false);
+  }
+  if (!writeRaw(p, text)) return { ok: false, rev: "" };
+  return { ok: true, rev: contentRev(text), versioned: !!versioned };
+}
+
+export function listVersions(relpath: unknown): NoteVersion[] {
+  const p = safe(relpath);
+  if (!p) return [];
+  return versionFiles(relOf(p));
+}
+
+export function readVersion(relpath: unknown, versionId: unknown): string | null {
+  const p = safe(relpath);
+  if (!p) return null;
+  const id = String(versionId ?? "").trim();
+  if (!/^\d{13}$/.test(id)) return null;
+  const file = join(versionDir(relOf(p)), `${id}.md`);
+  if (!existsSync(file)) return null;
+  try {
+    return readText(file);
+  } catch {
+    return null;
+  }
+}
+
+/** 手动保存当前内容为一个版本（版本对比面板的「保存当前版本」）。 */
+export function createVersion(relpath: unknown): string {
+  const p = safe(relpath, true);
+  if (!p) return "";
+  try {
+    return snapshotVersion(relOf(p), readText(p), true);
+  } catch {
+    return "";
+  }
 }
 
 /** 新建笔记；已存在则返回 [false, 已存在的路径]。 */
@@ -755,17 +910,55 @@ function intOrNull(v: unknown): number | null {
   return null;
 }
 
+/** 短摘录才用引用块；整段 / 多行 Markdown 原样保留。 */
+const QUOTE_MAX_LINES = 3;
+const QUOTE_MAX_CHARS = 240;
+const MD_BLOCK_RE = /^(#{1,6}\s|```|~~~|[-*+]\s|\d+\.\s|\|)/m;
+
+/** 整段内容里的标题降两级；代码围栏内不改，避免把代码里的 # 注释也当标题。 */
+function demoteHeadings(text: string): string {
+  let fence = false;
+  return text.split("\n").map((ln) => {
+    const t = ln.trimStart();
+    if (t.startsWith("```") || t.startsWith("~~~")) {
+      fence = !fence;
+      return ln;
+    }
+    if (fence) return ln;
+    return ln.replace(/^(#{1,4})(\s)/, "##$1$2");
+  }).join("\n");
+}
+
+/** 一次捕获最多写入多少字；超出截断（前端会先提示，不做静默丢弃）。 */
+const CAPTURE_MAX_CHARS = 30000;
+
 /** 生成追加到笔记末尾的 Markdown 块（对齐 _capture_block）。 */
 function captureBlock(text: string, info: Dict, stamp: string): string {
   const role = String(info["role"] ?? "");
   const roleLabel = role === "user" ? "我的提问" : role === "ai" ? "AI 回复" : "对话";
   const midx = intOrNull(info["msg_index"]);
   const sid = String(info["session_id"] ?? "");
-  const lines: string[] = [`## 对话摘录 · ${stamp}`, ""];
-  for (const ln of text.split("\n")) lines.push("> " + ln);
+  const lines: string[] = [];
+  // 锚点让「同一条消息再次记入同一篇笔记」能定位到旧块并原地更新，而不是追加重复内容
+  if (sid && midx !== null) lines.push(`<!-- gm-cap:${sid}:${midx} -->`);
+  lines.push(`## 对话摘录 · ${stamp}`, "");
+  const raw = text.split("\n");
+  // 整段消息（按钮「整段记入笔记」）或带 Markdown 块结构的内容不逐行加 "> "：
+  // 否则标题、列表、代码块都会变成引用块，整篇笔记看起来像被注释掉了。
+  const whole = Boolean(info["whole"]);
+  const short = !whole && raw.length <= QUOTE_MAX_LINES && text.length <= QUOTE_MAX_CHARS
+    && !MD_BLOCK_RE.test(text);
+  if (short) {
+    for (const ln of raw) lines.push("> " + ln);
+  } else {
+    lines.push(demoteHeadings(text));
+  }
   lines.push("");
   let source = `来源：${roleLabel}`;
-  if (midx !== null) source += ` · #${midx}`;
+  if (midx !== null) {
+    source += ` · #${midx}`;
+    if (info["with_question"]) source += "（含提问）";
+  }
   const stitle = String(info["session_title"] ?? "").trim();
   if (stitle) source += ` · 《${stitle.slice(0, 60)}》`;
   if (sid && midx !== null) {
@@ -775,6 +968,26 @@ function captureBlock(text: string, info: Dict, stamp: string): string {
   const thought = String(info["note"] ?? "").trim();
   if (thought) lines.push("", "我的想法：" + thought);
   return lines.join("\n") + "\n";
+}
+
+/** 从摘录块内部向后找块尾：跳过块自己的标题，遇到下一条锚点或二级标题结束；代码围栏内不算。 */
+function findCaptureEnd(text: string, from: number): number {
+  let idx = from;
+  let fence = false;
+  let sawHeading = false;
+  while (idx < text.length) {
+    const nl = text.indexOf("\n", idx);
+    const end = nl < 0 ? text.length : nl;
+    const t = text.slice(idx, end).trimStart();
+    if (t.startsWith("```") || t.startsWith("~~~")) fence = !fence;
+    else if (!fence && (t.startsWith("## ") || t.startsWith("<!-- gm-cap:"))) {
+      if (!sawHeading && t.startsWith("## ")) sawHeading = true;
+      else return idx;
+    }
+    if (nl < 0) break;
+    idx = end + 1;
+  }
+  return text.length;
 }
 
 /**
@@ -787,7 +1000,7 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
     ? (infoIn as Dict) : {};
   let text = String(info0["text"] ?? "").trim();
   if (!text) return [false, "内容为空"];
-  text = text.slice(0, 12000);
+  text = text.slice(0, CAPTURE_MAX_CHARS);
   const midx = intOrNull(info0["msg_index"]);
   let role = String(info0["role"] ?? "");
   if (role !== "user" && role !== "ai") role = "";
@@ -819,25 +1032,56 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
 
   const textHash = createHash("sha1").update(text, "utf8").digest("hex");
   const items = loadLinks();
+  let existing: Dict | null = null;
   for (const it of items) {
     const itemMidx = it["msg_index"] === undefined ? null : it["msg_index"];
-    if (it["session_id"] === sid && itemMidx === midx
-      && it["note_path"] === rel && it["text_hash"] === textHash) {
-      return [true, { path: rel, title, deduped: true }];
+    if (it["session_id"] === sid && itemMidx === midx && it["note_path"] === rel) {
+      if (it["text_hash"] === textHash) return [true, { path: rel, title, deduped: true }];
+      existing = it;
+      break;
     }
   }
 
   const block = captureBlock(text, info, clock());
   const old = readNote(rel) ?? "";
   const body = old.replace(/\n+$/, "");
-  writeNote(rel, body ? body + "\n\n" + block : block);
 
-  items.push({
-    session_id: sid, msg_index: midx, role,
-    note_path: rel, note_title: title,
-    quote: text.slice(0, 300), text_hash: textHash,
-    at: Date.now() / 1000,
-  });
+  // 同一条消息再次记入同一篇笔记：有锚点就原地替换旧块（比如先记了半截，回答结束后补全）
+  const mark = sid && midx !== null ? `<!-- gm-cap:${sid}:${midx} -->` : "";
+  if (existing && mark) {
+    const at = old.indexOf(mark);
+    if (at >= 0) {
+      const end = findCaptureEnd(old, at + mark.length);
+      const before = old.slice(0, at).replace(/\n+$/, "");
+      const after = old.slice(end).replace(/^\n+/, "");
+      const next = [before, block.trimEnd(), after].filter(Boolean).join("\n\n") + "\n";
+      if (!writeNote(rel, next)) return [false, "写入笔记失败"];
+      existing["role"] = role;
+      existing["note_title"] = title;
+      existing["quote"] = text.slice(0, 300);
+      existing["text_hash"] = textHash;
+      existing["at"] = Date.now() / 1000;
+      saveLinks(items);
+      return [true, { path: rel, title, deduped: false, updated: true }];
+    }
+  }
+
+  writeNote(rel, body ? body + "\n\n" + block : block);
+  if (existing) {
+    // 旧记录没有锚点（升级前写入）：沿用同一条记录，避免消息下方出现两个「已记入」标记
+    existing["role"] = role;
+    existing["note_title"] = title;
+    existing["quote"] = text.slice(0, 300);
+    existing["text_hash"] = textHash;
+    existing["at"] = Date.now() / 1000;
+  } else {
+    items.push({
+      session_id: sid, msg_index: midx, role,
+      note_path: rel, note_title: title,
+      quote: text.slice(0, 300), text_hash: textHash,
+      at: Date.now() / 1000,
+    });
+  }
   saveLinks(items);
   return [true, { path: rel, title, deduped: false }];
 }

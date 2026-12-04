@@ -17,6 +17,7 @@ import {
   anthropicUrl,
   delta as anthropicDelta,
   isDone as anthropicIsDone,
+  upstreamJson,
   usageOf,
 } from "./providers.ts";
 import {
@@ -182,7 +183,7 @@ export async function streamChat(
     const res = await fetch(url, {
       method: "POST",
       headers: hdrs,
-      body: JSON.stringify(body),
+      body: upstreamJson(body),
       signal: controller.signal,
     });
     if (!res.ok) {

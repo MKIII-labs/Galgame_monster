@@ -8,6 +8,11 @@ const DEFAULT_PROFILE = legacy.default_profile as Dict;
 const MAX_RULES = 50;
 const MAX_RULE_CHARS = 4000;
 
+/** 设置页可以整体回写的用户画像字段（rules 另外做 cleanRules）。 */
+export const PROFILE_COPY_KEYS = [
+  "manual", "auto", "auto_learn_enabled", "learning_prompt_custom",
+] as const;
+
 export function loadProfile(): Dict {
   const data = readJson<unknown>(PROFILE_FILE, null);
   if (!data || typeof data !== "object" || Array.isArray(data)) return { ...DEFAULT_PROFILE };

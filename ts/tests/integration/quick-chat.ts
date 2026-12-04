@@ -4,7 +4,7 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/quick-chat.ts
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,7 +14,7 @@ mkdirSync(dataDir, { recursive: true });
 
 const { quickChat, QuickChatError } = await import("../../apps/server/src/domain/llm/quick.ts");
 const { isContextOverflowError } = await import("../../apps/server/src/domain/context.ts");
-const { USAGE_FILE } = await import("../../packages/shared/src/paths.ts");
+const { loadUsage } = await import("../../apps/server/src/domain/usage.ts");
 
 type Dict = Record<string, unknown>;
 
@@ -25,6 +25,9 @@ const stub = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname.includes("/fail")) {
+      return new Response(JSON.stringify({ error: "light down" }), { status: 500 });
+    }
     const body = (await req.json().catch(() => ({}))) as Dict;
     const messages = Array.isArray(body["messages"]) ? (body["messages"] as Dict[]) : [];
     const first = String(messages[0]?.["content"] ?? "");
@@ -68,9 +71,7 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 function usageRows(): Dict[] {
-  if (!existsSync(USAGE_FILE)) return [];
-  return readFileSync(USAGE_FILE, "utf8").split(/\r?\n/).filter(Boolean)
-    .map((l) => JSON.parse(l) as Dict);
+  return loadUsage();
 }
 
 async function main(): Promise<void> {
@@ -141,6 +142,21 @@ async function main(): Promise<void> {
     maxTokens: 32, source: "gal", stop, cfg,
   });
   check("停止返回空串", t7 === "" && hits["ok"] === beforeOk);
+
+  // 8) 轻量模型 5xx：回退主模型
+  const t8 = await quickChat({
+    apiKey: "k", apiUrl: base, apiModel: "m",
+    messages: [{ role: "user", content: "fallback:1" }],
+    maxTokens: 32, source: "summary", tries: 1, useCache: false,
+    cfg: {
+      chat_kind: "openai", hybrid_mode: "off",
+      light_model: "lm", light_url: `${base}/fail`, light_api_key: "k", light_kind: "openai",
+    },
+  });
+  check("轻量模型失败回退主模型", t8 === "pong-fallback", t8);
+  check("回退后按主模型记账",
+    usageRows().some((r) => r["model"] === "m" && r["source"] === "summary"),
+    JSON.stringify(usageRows().slice(-2)));
 
   if (failures.length) {
     console.log("FAIL quick-chat");

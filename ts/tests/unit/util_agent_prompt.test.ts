@@ -3,6 +3,8 @@
  * visualPrompt 与 buildAgentPrompt 的关键分支。文件名排在 core.test.ts 之后。
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { scenePrompt } from "../../apps/server/src/domain/chat/assembly.ts";
+import "../../apps/server/src/domain/capBuiltin.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,12 +12,15 @@ import {
   buildAgentPrompt,
   calendarHint,
   capabilityBoundary,
+  capToolName,
   fileHint,
   groupsForText,
   hiddenToolNames,
   intentHint,
+  intentHintPrompt,
   memoryHint,
   notesHint,
+  PROMPT_REVISION,
   reminderHint,
   searchToolGroups,
   stockHint,
@@ -101,7 +106,7 @@ describe("intentHint 规则路由", () => {
   test("模拟股市：按关键词细分工具，非模拟语境不提示", () => {
     expect(stockHint("这局模拟股市的收益怎么样")?.tool).toBe("stock.brief");
     expect(stockHint("模拟盘 K线 走势")?.tool).toBe("stock.bars");
-    expect(stockHint("模拟股市 预测命中率")?.tool).toBe("stock.analysis");
+    expect(stockHint("模拟股市 预测命中率")?.tool).toBe("stock.brief");
     expect(stockHint("模拟盘 成交记录")?.tool).toBe("stock.trades");
     expect(stockHint("今天大盘怎么样")).toBeNull();
   });
@@ -278,5 +283,83 @@ describe("buildAgentPrompt", () => {
     const miss = searchToolGroups("完全不相干的词", "");
     expect(miss.groups).toEqual([]);
     expect(miss.text).toContain("没有匹配的工具组");
+  });
+});
+
+describe("工具名口径", () => {
+  test("意图提示：原生模式转下划线，文本协议保留点号", () => {
+    const hint = stockHint("这局模拟股市的收益怎么样");
+    expect(hint?.tool).toBe("stock.brief");
+    expect(intentHintPrompt(hint, true)).toContain("`stock_brief`");
+    expect(intentHintPrompt(hint, true)).not.toContain("stock.brief");
+    expect(intentHintPrompt(hint)).toContain("`stock.brief`");
+  });
+
+  test("场景模板使用下划线能力名", () => {
+    expect(scenePrompt("office")).toContain("calendar_create");
+    expect(scenePrompt("office")).toContain("task_create");
+    expect(scenePrompt("life")).toContain("calendar_create");
+    expect(scenePrompt("study")).not.toContain("task.create");
+  });
+
+  test("原生 Agent 提示的能力段不出现点号名", () => {
+    const out = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
+    expect(out).not.toContain("stock.brief");
+    expect(out).not.toContain("stock.state");
+    expect(out).not.toContain("stock_brief");
+    expect(capToolName("stock.brief", true)).toBe("stock_brief");
+    expect(capToolName("stock.brief")).toBe("stock.brief");
+  });
+
+  test("工具清单按 registry 补全：手写清单漏掉的工具也会出现", () => {
+    const native = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
+    expect(native).toContain("list_steps");
+    expect(native).toContain("git_commit");
+    const text = buildAgentPrompt({ agent_enabled: true, sandbox: box });
+    expect(text).toContain("补充工具（按 schema 自动补全）");
+    expect(text).toContain("list_steps");
+    expect(text).toContain("undo_step");
+  });
+
+  test("作业纪律只注入一次，ASK 不再重复卡住判定", () => {
+    const out = buildAgentPrompt({});
+    expect(out.match(/## 作业纪律/g)?.length).toBe(1);
+    expect(out).toContain("完成声明以工具结果为准");
+    expect(out).not.toContain("卡住的判定");
+  });
+
+  test("提示词契约版本与固定段预算", () => {
+    expect(PROMPT_REVISION).toMatch(/^\d{4}-\d{2}-\d{2}/);
+    const chat = buildAgentPrompt({});
+    const readOnly = buildAgentPrompt({ sandbox: box });
+    const native = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
+    const text = buildAgentPrompt({ agent_enabled: true, sandbox: box });
+    // 固定段预算：超过说明又出现了重复段落或不必要的常驻说明
+    expect(chat.length).toBeLessThan(9000);
+    expect(readOnly.length).toBeLessThan(9500);
+    expect(native.length).toBeLessThan(12000);
+    expect(text.length).toBeLessThan(24000);
+    // 模式段互斥：纯对话 / 只读不应出现 Agent 专属章节
+    expect(chat).not.toContain("## 文件 Agent");
+    expect(readOnly).not.toContain("## 文件 Agent");
+    expect(readOnly).not.toContain("## 执行计划");
+    expect(native).toContain("## 文件 Agent");
+    expect(native).toContain("## 执行计划");
+    expect(native).toContain("## 收尾（finish）");
+    // 提问工具与 Agent 解耦：四种模式都必须有
+    expect(chat).toContain("## 提问工具");
+    expect(readOnly).toContain("## 提问工具");
+    expect(native).toContain("## 提问工具");
+    expect(text).toContain("## 提问工具");
+  });
+
+  test("工具协议只出现一次，任务清单只给名称", () => {
+    const native = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
+    const text = buildAgentPrompt({ agent_enabled: true, sandbox: box });
+    expect(native.match(/工具统一通过原生 function calling 调用/g)?.length).toBe(1);
+    expect(text.match(/在回复\*\*末尾\*\*追加一个/g)?.length).toBe(1);
+    expect(native).toContain("任务步骤专用");
+    expect(native).toContain("llm.generate");
+    expect(native).not.toContain("用聊天模型生成一段文本");
   });
 });

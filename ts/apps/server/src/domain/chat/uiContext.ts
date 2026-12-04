@@ -31,6 +31,6 @@ export function uiContextLine(raw: unknown, hall = true): string {
   if (cursor) parts.push("模拟日 " + cursor);
   if (symbol) parts.push("正在看 " + symbol);
   return parts.join("；")
-    + "。回答该模块问题时优先调用 stock.*；不要反问用户「你在哪一局 / 哪个标的」，"
+    + "。回答该模块问题时优先调用模拟股市相关能力；不要反问用户「你在哪一局 / 哪个标的」，"
     + "除非上下文里确实没有这些信息。";
 }

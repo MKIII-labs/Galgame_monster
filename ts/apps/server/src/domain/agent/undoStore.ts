@@ -2,7 +2,8 @@
  * 撤销 / 重做登记：对齐 app/agent/undo.py 与 app/snapstore.py。
  *
  * - 内存 _UNDO 是权威结构；`data/undo/<sid sha1>.json` 只做跨进程持久化；
- * - 单文件 >4MB 的快照不落盘；单会话总量 >8MB 放弃落盘（不影响内存撤销）；
+ * - 单文件 >4MB 的快照写到 `data/undo/blobs/<sid sha1>/<内容 sha1>`（内容寻址），
+ *   JSON 里只留哈希；单会话内联条目总量 >8MB 才停止落盘（不影响内存撤销）；
  * - 条目撤销后不删除，只标 undone，便于 redo。
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -13,6 +14,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { loadConfig } from "../config.ts";
 import { build as buildDiff } from "../diffview.ts";
+import { logStorageFailure } from "../logger.ts";
 
 export type UndoOp =
   | {
@@ -52,8 +54,7 @@ export function undoLimit(): number {
 /** 写后快照单文件上限（tools_files.recover_file 的一致性检查用）。 */
 export const SNAP_AFTER_MAX = 1024 * 1024;
 const UNDO_DIR = resolve(DATA_DIR, "undo");
-// 写前快照的落盘上限：NOTES.md 这类上万行文档会超过 1MB，
-// 用 1MB 时它的撤销条目会被整条跳过，重启后审阅面板就查不到旧内容。
+// 内联 base64 的上限：超过就转存 blob，避免 NOTES.md 这类大文件被整条跳过。
 const MAX_FILE = 4 * 1024 * 1024;
 const MAX_TOTAL = 8 * 1024 * 1024;
 const VERSION = 1;
@@ -65,60 +66,111 @@ export function bindTreeInvalidator(fn: () => void): void {
   treeInvalidator = fn;
 }
 
-function pathOf(sid: string): string {
-  const key = createHash("sha1").update(String(sid ?? ""), "utf8").digest("hex").slice(0, 16);
-  return resolve(UNDO_DIR, key + ".json");
+function sidKeyOf(sid: string): string {
+  return createHash("sha1").update(String(sid ?? ""), "utf8").digest("hex").slice(0, 16);
 }
 
-function encOp(op: UndoOp): Record<string, unknown> | null {
+function pathOf(sid: string): string {
+  return resolve(UNDO_DIR, sidKeyOf(sid) + ".json");
+}
+
+// 超过 MAX_FILE 的写前快照走内容寻址落盘：JSON 里只留哈希，
+// 不再整条丢弃（NOTES.md 这类大文件的撤销因此能跨重启保留）。
+function blobPath(sidKey: string, hash: string): string {
+  return resolve(UNDO_DIR, "blobs", sidKey, hash);
+}
+
+function putBlob(sidKey: string, buf: Buffer): string {
+  const hash = createHash("sha1").update(buf).digest("hex");
+  const path = blobPath(sidKey, hash);
+  if (!existsSync(path)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, buf);
+  }
+  return hash;
+}
+
+function getBlob(sidKey: string, hash: string): Buffer | null {
+  try {
+    return readFileSync(blobPath(sidKey, hash));
+  } catch {
+    return null;
+  }
+}
+
+function isBlobRef(v: unknown): v is { $blob: string } {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v)
+    && typeof (v as Record<string, unknown>)["$blob"] === "string";
+}
+
+export function encOp(op: UndoOp, sidKey = ""): Record<string, unknown> | null {
   const d: Record<string, unknown> = { ...op };
   for (const [key, flag] of [["data", "_b64"], ["after", "_after_b64"]] as const) {
     const val = d[key];
-    if (Buffer.isBuffer(val)) {
-      if (val.length > MAX_FILE) return null;
+    if (!Buffer.isBuffer(val)) continue;
+    if (val.length > MAX_FILE) {
+      if (!sidKey) return null;
+      d[key] = { $blob: putBlob(sidKey, val), $size: val.length };
+    } else {
       d[key] = val.toString("base64");
-      d[flag] = true;
     }
+    d[flag] = true;
   }
   return d;
 }
 
-function decOp(op: Record<string, unknown>): UndoOp {
+export function decOp(op: Record<string, unknown>, sidKey = ""): UndoOp {
   const d: Record<string, unknown> = { ...op };
-  if (d["_b64"]) {
-    try {
-      d["data"] = Buffer.from(String(d["data"] ?? ""), "base64");
-    } catch {
-      d["data"] = Buffer.alloc(0);
+  for (const [key, flag] of [["data", "_b64"], ["after", "_after_b64"]] as const) {
+    if (!d[flag]) continue;
+    const val = d[key];
+    if (isBlobRef(val)) {
+      d[key] = getBlob(sidKey, val.$blob) ?? Buffer.alloc(0);
+    } else {
+      try {
+        d[key] = Buffer.from(String(val ?? ""), "base64");
+      } catch {
+        d[key] = Buffer.alloc(0);
+      }
     }
+    delete d[flag];
   }
-  if (d["_after_b64"]) {
-    try {
-      d["after"] = Buffer.from(String(d["after"] ?? ""), "base64");
-    } catch {
-      d["after"] = Buffer.alloc(0);
-    }
-  }
-  delete d["_b64"];
-  delete d["_after_b64"];
   return d as unknown as UndoOp;
+}
+
+/** 只保留本会话仍被引用的 blob；未被任何条目引用的文件删掉。 */
+function pruneBlobs(sidKey: string, keep: Set<string>): void {
+  const dir = resolve(UNDO_DIR, "blobs", sidKey);
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!keep.has(name)) rmSync(resolve(dir, name), { force: true });
+    }
+  } catch {
+    /* 目录不存在 / 读取失败都不影响撤销 */
+  }
 }
 
 function persist(sid: string): void {
   if (!sid) return;
+  const sidKey = sidKeyOf(sid);
   try {
     mkdirSync(UNDO_DIR, { recursive: true });
     const out: Record<string, unknown> = {};
+    const blobs = new Set<string>();
     let total = 0;
     for (const [token, item] of UNDO) {
       if (item.sid !== sid) continue;
       const ops: unknown[] = [];
       let ok = true;
       for (const op of item.ops) {
-        const enc = encOp(op);
+        const enc = encOp(op, sidKey);
         if (enc === null) {
           ok = false;
           break;
+        }
+        for (const key of ["data", "after"]) {
+          const v = enc[key];
+          if (isBlobRef(v)) blobs.add(v.$blob);
         }
         ops.push(enc);
       }
@@ -135,8 +187,10 @@ function persist(sid: string): void {
     const tmp = path + ".tmp";
     writeFileSync(tmp, JSON.stringify({ version: VERSION, tokens: out }), "utf8");
     renameSync(tmp, path);
-  } catch {
-    /* 持久化失败不影响内存撤销 */
+    pruneBlobs(sidKey, blobs);
+  } catch (e) {
+    // 持久化失败不影响内存撤销，但必须让上层能看见
+    logStorageFailure("undo", e, { sid });
   }
 }
 
@@ -154,6 +208,7 @@ export function ensureUndoLoaded(sid: unknown): void {
   }
   LOADED.add(key);
   if (Number(data["version"] ?? 0) !== VERSION) return;
+  const sidKey = sidKeyOf(key);
   const tokens = (data["tokens"] ?? {}) as Record<string, Record<string, unknown>>;
   for (const [token, item] of Object.entries(tokens)) {
     if (UNDO.has(token)) continue;
@@ -162,7 +217,9 @@ export function ensureUndoLoaded(sid: unknown): void {
       label: String(item["label"] ?? ""),
       ts: Number(item["ts"] ?? 0) || 0,
       undone: Boolean(item["undone"]),
-      ops: ((item["ops"] as unknown[]) ?? []).map((o) => decOp(o as Record<string, unknown>)),
+      ops: ((item["ops"] as unknown[]) ?? []).map(
+        (o) => decOp(o as Record<string, unknown>, sidKey),
+      ),
     });
   }
 }

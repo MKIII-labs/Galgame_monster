@@ -287,6 +287,19 @@ html.electron .rd-root { top: var(--tb-h); }
 /* ---------- 主体 ---------- */
 .rd-body { position: relative; flex: 1 1 auto; display: flex; min-height: 0; }
 
+/* 打开失败：覆盖正文区（顶栏的关闭 / 返回仍可用），保留外壳 + 重试 */
+.rd-open-fail {
+  position: absolute; inset: 0; z-index: 6;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center;
+  background: var(--bg);
+}
+.rd-open-fail-title { font-size: var(--fs-lg); font-weight: 600; }
+.rd-open-fail-sub {
+  max-width: 560px; font-size: var(--fs-sm); color: var(--text-dim);
+  word-break: break-word;
+}
+
 /* 左导航：目录 / 页面 / 批注 / 搜索 */
 .rd-nav {
   flex: 0 0 var(--rd-nav-w);

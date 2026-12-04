@@ -73,7 +73,12 @@ function applyUiModeNow(m) {
   if (wp) wp.classList.toggle('hidden', m !== 'work');
   const pp = $('#plugins-panel');
   if (pp) pp.classList.toggle('hidden', m !== 'plugins');
-  $$('#mode-switch .ms-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  $$('#mode-switch .ms-btn').forEach((b) => {
+    const on = b.dataset.mode === m;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;          // roving tabindex：Tab 只停当前模式
+  });
   const pb = $('#btn-plugins');
   if (pb) pb.classList.toggle('active', m === 'plugins');
   if (m === 'ide') {
@@ -290,6 +295,22 @@ function ideInitOnce() {
   const pvConClose = $('#ide-preview-console-close');
   if (pvConClose) pvConClose.onclick = () => idePreviewConsoleToggle(false);
   idePreviewBindBridge();
+  // 内置 textarea 回退编辑器：没有 Monaco 时也要能标记未保存
+  const fallbackText = $('#ide-text');
+  if (fallbackText) {
+    fallbackText.addEventListener('input', () => {
+      if (!state.ideOpen) return;
+      ideSetDirty(state.ideOpen, true);
+      if (state.idePreviewTab && state.idePreviewTab === state.ideOpen) idePinTab(state.ideOpen);
+    });
+  }
+  // 关窗 / 刷新保护：有未保存文件时让浏览器 / Electron 弹确认
+  window.addEventListener('beforeunload', (e) => {
+    const dirty = Object.values(state.ideDirtyMap || {}).some(Boolean);
+    if (!dirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   const pvUrl = $('#ide-preview-url');
   if (pvUrl) pvUrl.onkeydown = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); idePreviewOpen(); }
@@ -615,6 +636,7 @@ function ideEnsureEditor(monaco) {
   // 编辑器字号缩放（与聊天框独立）：配置里的 ide_editor_zoom 在创建后立即生效
   if (typeof window.gmApplyEditorZoom === 'function') window.gmApplyEditorZoom();
   state.ideEditor.onDidChangeModelContent(() => {
+    if (ideSuppressDirty) return;        // 外部改动 / 程序化重载不算用户编辑
     if (state.ideOpen) ideSetDirty(state.ideOpen, true);
     // 开始编辑 = 这个标签被固定，之后打开别的文件不再顶掉它
     if (state.idePreviewTab && state.idePreviewTab === state.ideOpen) idePinTab(state.ideOpen);
@@ -1391,6 +1413,7 @@ function ideCtxBind() {
 const IDE_WATCH_MS = 5000;
 let ideWatchTimer = 0;
 let ideWatchSig = '';
+let ideSuppressDirty = false;      // 程序化 setValue 期间不把文件标成「未保存」
 
 function ideWatchStart() {
   ideWatchStop();
@@ -1420,15 +1443,28 @@ async function ideWatchTick() {
   if (!rel || state.ideDirtyMap[rel] || !state.ideMonaco) return;
   const model = state.ideModels[rel];
   if (!model) return;
+  const sid = state.sessions.current;
   let f = null;
-  try { f = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel }); }
+  try { f = await api('/api/sandbox/file', { session_id: sid, path: rel }); }
   catch (e) { return; }
   if (!f || !f.ok) return;
+  // 等待请求期间可能切了文件/会话，或用户已经开始输入：以最新状态为准
+  if (rel !== state.ideOpen || sid !== state.sessions.current) return;
+  if (state.ideDirtyMap[rel]) {
+    toast('「' + rel + '」在磁盘上有更新；已保留你正在编辑的内容', 'error');
+    return;
+  }
   const text = f.text || '';
+  // mtime 与内容同步更新：内容没变但磁盘被 touch 过时，保存也不该误报冲突
+  if (state.ideCache[rel]) {
+    state.ideCache[rel].text = text;
+    state.ideCache[rel].mtime = Number(f.mtime) || 0;
+  }
   if (text === model.getValue()) return;
   const pos = state.ideEditor && state.ideEditor.getPosition();
-  model.setValue(text);
-  if (state.ideCache[rel]) state.ideCache[rel].text = text;
+  ideSuppressDirty = true;
+  try { model.setValue(text); } finally { ideSuppressDirty = false; }
+  ideSetDirty(rel, false);              // 外部载入不算用户修改
   if (pos && state.ideEditor) { try { state.ideEditor.setPosition(pos); } catch (e) { /* 忽略 */ } }
   toast('「' + rel + '」已在外部修改，已重新载入');
   if (ideLspEligible(rel)) ideIntelSchedule(rel);
@@ -2388,9 +2424,12 @@ async function ideRenameSymbol() {
   catch (e) { return toast('重命名失败：' + e); }
   if (!plan || !plan.ok) return toast((plan && plan.error) || '没有拿到重命名方案');
   const files = (plan.files || []).map((f) => f.path);
+  const dirty = files.filter((p) => state.ideDirtyMap[p]);
   ideConfirm('重命名符号',
     '将修改 ' + files.length + ' 个文件：\n' + files.slice(0, 12).join('\n')
-      + (files.length > 12 ? '\n…' : ''), '应用', async () => {
+      + (files.length > 12 ? '\n…' : '')
+      + (dirty.length ? '\n（其中 ' + dirty.length + ' 个已打开文件有未保存修改，不会自动重载）' : ''),
+    '应用', async () => {
       let done = null;
       try { done = await api('/api/ide/lsp/rename', Object.assign({ apply: true }, base)); }
       catch (e) { return toast('写入失败：' + e); }
@@ -2401,9 +2440,13 @@ async function ideRenameSymbol() {
     });
 }
 
-/* 重命名会改多个文件：把已打开的那些模型作废再重新载入，避免编辑器里还是旧内容 */
-async function ideReloadFiles(list) {
+/* 重命名会改多个文件：把已打开的那些模型作废再重新载入，避免编辑器里还是旧内容。
+   有未保存改动的文件默认跳过（保留用户的编辑），需要强制重载时传 { force: true }。 */
+async function ideReloadFiles(list, opts) {
+  const force = !!(opts && opts.force);
+  const kept = [];
   (list || []).forEach((rel) => {
+    if (state.ideDirtyMap[rel] && !force) { kept.push(rel); return; }
     if (state.ideModels[rel]) {
       try { state.ideModels[rel].dispose(); } catch (e) { /* 忽略 */ }
       delete state.ideModels[rel];
@@ -2411,8 +2454,11 @@ async function ideReloadFiles(list) {
     delete state.ideCache[rel];
     state.ideDirtyMap[rel] = false;
   });
+  if (kept.length) {
+    toast('已保留 ' + kept.length + ' 个有未保存修改的文件，未重新载入', 'error');
+  }
   const cur = state.ideOpen;
-  if (cur && (list || []).indexOf(cur) >= 0) {
+  if (cur && (list || []).indexOf(cur) >= 0 && kept.indexOf(cur) < 0) {
     state.ideTabList = (state.ideTabList || []).filter((x) => x !== cur);
     await openIdeFile(cur);
   }
@@ -2430,7 +2476,7 @@ async function ideReloadAll() {
   for (const rel of reload) {
     try {
       const r = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
-      if (r && r.ok) state.ideCache[rel] = { text: r.text || '', enc: r.encoding || '' };
+      if (r && r.ok) state.ideCache[rel] = { text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0 };
     } catch (e) { /* 读不到就保留旧缓存 */ }
     if (state.ideModels[rel]) {
       try { state.ideModels[rel].dispose(); } catch (e) { /* 忽略 */ }
@@ -4250,9 +4296,12 @@ function ideReviewTipHide() {
   const bar = $('#review-tip');
   if (bar) bar.classList.add('hidden');
   ideReviewTipFill('');
+  // 右侧检查器的「变更」页独立于这条临时提示栏：收起时也要跟着更新
+  if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
 }
 
 function ideReviewTipRefresh() {
+  if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
   const bar = $('#review-tip');
   if (!bar) return;
   // 换了会话就不再占着输入框上方：那些改动属于上一轮对话
@@ -4655,23 +4704,96 @@ function ideInlineEdit(row, value, onCommit, onCancel) {
   input.addEventListener('blur', () => finish(true));
 }
 
-/* 轻量确认框：复用 IDE 信息浮层（#ide-info）的样式，替掉浏览器原生 confirm() */
+/* 轻量确认框：复用 IDE 信息浮层（#ide-info）的样式，替掉浏览器原生 confirm()。
+   找不到浮层时回退原生 confirm，避免「点了删除没有任何反应」。 */
 function ideConfirm(title, text, okLabel, onOk) {
+  const run = () => {
+    try { onOk(); } catch (e) {
+      toast('操作失败：' + (e && e.message ? e.message : e));
+    }
+  };
   const box = $('#ide-info');
   const body = $('#ide-info-body');
-  if (!box || !body) return;
-  $('#ide-info-title').textContent = title;
+  if (!box || !body) {
+    if (window.confirm(String(title || '确认') + '\n\n' + String(text || ''))) run();
+    return;
+  }
+  const titleEl = $('#ide-info-title');
+  if (titleEl) titleEl.textContent = title;
   body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' +
     '<div class="ide-confirm-actions">' +
     '<button type="button" class="ide-btn danger" id="ide-confirm-ok">' + escapeHtml(okLabel || '确定') + '</button>' +
     '<button type="button" class="ide-btn" id="ide-confirm-cancel">取消</button></div>';
   box.classList.remove('hidden');
-  const close = () => box.classList.add('hidden');
+  const close = () => {
+    document.removeEventListener('keydown', onKey, true);
+    box.classList.add('hidden');
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
   const ok = $('#ide-confirm-ok');
   const cancel = $('#ide-confirm-cancel');
-  if (ok) ok.onclick = () => { close(); try { onOk(); } catch (e) { /* 忽略 */ } };
+  if (ok) ok.onclick = () => { close(); run(); };
   if (cancel) cancel.onclick = close;
+  document.addEventListener('keydown', onKey, true);
   if (ok) ok.focus();
+}
+
+/* 多选一确认框：actions = [{ label, cls, run }]，最后一项通常是「取消」（run 为空）。
+   同样复用 #ide-info；浮层不存在时回退原生 confirm，只执行第一项。 */
+function ideChoose(title, text, actions) {
+  const list = (actions || []).filter((a) => a && a.label);
+  if (!list.length) return;
+  const fire = (a) => {
+    if (!a || typeof a.run !== 'function') return;
+    try {
+      const p = a.run();
+      if (p && typeof p.catch === 'function') {
+        p.catch((e) => toast('操作失败：' + (e && e.message ? e.message : e)));
+      }
+    } catch (e) {
+      toast('操作失败：' + (e && e.message ? e.message : e));
+    }
+  };
+  const box = $('#ide-info');
+  const body = $('#ide-info-body');
+  if (!box || !body) {
+    if (window.confirm(String(title || '确认') + '\n\n' + String(text || ''))) fire(list[0]);
+    return;
+  }
+  const titleEl = $('#ide-info-title');
+  if (titleEl) titleEl.textContent = title;
+  body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' +
+    '<div class="ide-confirm-actions">' +
+    list.map((a, i) => '<button type="button" class="ide-btn' +
+      (a.cls ? ' ' + a.cls : '') + '" data-i="' + i + '">' +
+      escapeHtml(a.label) + '</button>').join('') +
+    '</div>';
+  box.classList.remove('hidden');
+  const close = () => {
+    document.removeEventListener('keydown', onKey, true);
+    box.classList.add('hidden');
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
+  body.querySelectorAll('button[data-i]').forEach((b) => {
+    b.onclick = () => {
+      const a = list[Number(b.dataset.i)];
+      close();
+      fire(a);
+    };
+  });
+  document.addEventListener('keydown', onKey, true);
+  const first = body.querySelector('button[data-i]');
+  if (first) first.focus();
 }
 
 /* ---------- 打开 / 激活 / 关闭标签 ---------- */
@@ -4733,7 +4855,7 @@ async function openIdeFile(rel, opts) {
       catch (e) { return toast('打开失败：' + e, 'error'); }
       if (seq !== state.ideOpenReq) return;
       if (!r || !r.ok) { toast((r && r.error) || '打开失败', 'error'); return; }
-      state.ideCache[rel] = { text: r.text || '', enc: r.encoding || '' };
+      state.ideCache[rel] = { text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0 };
       state.ideDirtyMap[rel] = false;
       state.ideTabList.push(rel);
       ideMarkTabKind(rel, !!(opts && opts.preview));
@@ -4873,22 +4995,38 @@ function ideCloseTabForce(rel) {
   }
 }
 
-async function saveIdeFile() {
+async function saveIdeFile(opts) {
   const rel = state.ideOpen;
   if (!rel) return;
-  if (state.ideCache[rel] && state.ideCache[rel].image) { toast('图片不支持编辑保存'); return; }
+  const cache = state.ideCache[rel];
+  if (cache && cache.image) { toast('图片不支持编辑保存'); return; }
   const btn = $('#ide-save');
   if (btn) btn.classList.add('busy');
   const content = (state.ideMonaco && state.ideModels[rel])
     ? state.ideModels[rel].getValue()
     : ($('#ide-text') ? $('#ide-text').value : '');
+  const payload = { session_id: state.sessions.current, path: rel, content: content };
+  // 带上打开时的 mtime：磁盘被别人改过就报冲突，别悄悄覆盖
+  const baseMtime = cache ? Number(cache.mtime) : 0;
+  if (!(opts && opts.force) && baseMtime > 0) payload.base_mtime = baseMtime;
   try {
-    const r = await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: content });
+    const r = await api('/api/sandbox/save', payload);
+    if (r && r.conflict) {
+      ideChoose('文件已被外部修改',
+        '「' + rel + '」在你打开后已被修改。\n'
+          + '重新载入会丢弃你未保存的编辑；仍然覆盖则以当前编辑器内容为准。', [
+          { label: '重新载入', run: () => ideReloadFiles([rel], { force: true }) },
+          { label: '仍然覆盖', cls: 'danger', run: () => saveIdeFile({ force: true }) },
+          { label: '取消', run: null },
+        ]);
+      return;
+    }
     if (!r || !r.ok) { toast((r && r.error) || '保存失败'); return; }
     state.ideDirtyMap[rel] = false;
-    if (state.ideCache[rel]) {
-      state.ideCache[rel].text = content;
-      if (r.encoding) state.ideCache[rel].enc = r.encoding;
+    if (cache) {
+      cache.text = content;
+      if (r.encoding) cache.enc = r.encoding;
+      cache.mtime = Number(r.mtime) || 0;
     }
     renderIdeTabs(); ideUpdateStatus();
     ideFlashStatus('已保存');
@@ -5418,9 +5556,13 @@ async function ideReplaceAll() {
     const more = files.length > 10 ? '\n… 共 ' + files.length + ' 个文件' : '';
     const skip = plan.skipped ? '\n（跳过 ' + plan.skipped + ' 个非 UTF-8 / 超大文件）' : '';
     const cut = plan.truncated ? '\n（已达单次上限，剩余部分请再执行一次）' : '';
+    const dirty = files.map((f) => f.path).filter((p) => state.ideDirtyMap[p]);
+    const dirtyNote = dirty.length
+      ? '\n（其中 ' + dirty.length + ' 个已打开文件有未保存修改，替换后不会覆盖你的编辑）'
+      : '';
     ideConfirm('全局替换',
       '将在 ' + files.length + ' 个文件里替换 ' + plan.total + ' 处：\n'
-        + lines.join('\n') + more + skip + cut,
+        + lines.join('\n') + more + skip + cut + dirtyNote,
       '全部替换', async () => {
         let done = null;
         try {
@@ -5648,7 +5790,7 @@ function ideOnToolDone(obj, row, sid) {
       try {
         const r = await api('/api/sandbox/file', { session_id: state.sessions.current, path: open });
         if (r && r.ok && state.ideOpen === open) {
-          state.ideCache[open] = { text: r.text || '', enc: r.encoding || '' };
+          state.ideCache[open] = { text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0 };
           if (state.ideModels[open]) state.ideModels[open].setValue(r.text || '');
           else { const t = $('#ide-text'); if (t) t.value = r.text || ''; }
           ideSetDirty(open, false);

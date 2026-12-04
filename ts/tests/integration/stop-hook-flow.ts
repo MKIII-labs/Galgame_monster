@@ -3,7 +3,7 @@
  * hook 返回 decision=block 时，本轮不应直接结束，而是把理由回灌再跑一轮；
  * 每回合最多拦 1 次，第二次必须放行，避免死循环。
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ROOT } from "../../packages/shared/src/paths.ts";

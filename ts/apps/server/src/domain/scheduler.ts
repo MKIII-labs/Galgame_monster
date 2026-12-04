@@ -8,7 +8,6 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
-import { loadConfig } from "./config.ts";
 import { publish } from "./eventsBus.ts";
 import { findSession, loadSessions, saveSessions } from "./sessions.ts";
 import * as notify from "./notify.ts";

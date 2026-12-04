@@ -417,7 +417,10 @@ function workRenderTaskDialog() {
       doneBtn.onclick = () => workTaskAct(t.id, 'complete');
       actions.appendChild(doneBtn);
       const b = workElNew('button', 'work-btn ghost', '取消任务');
-      b.onclick = () => workTaskAct(t.id, 'cancel');
+      b.onclick = () => {
+        if (!window.confirm('取消任务「' + t.title + '」？\n取消后不会再继续执行。')) return;
+        workTaskAct(t.id, 'cancel');
+      };
       actions.appendChild(b);
     }
     if (t.status !== 'running') {

@@ -222,6 +222,11 @@ export class CDP {
     this.eventList.length = 0;
   }
 
+  /** 内置浏览器的事件长轮询靠它判断什么时候停。 */
+  isClosed(): boolean {
+    return this.closed;
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;

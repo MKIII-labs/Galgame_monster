@@ -269,15 +269,15 @@ export async function tSceneAssert(
 }
 
 /** Archify：schema / doctor / finalize（原版 CLI，vendor 在 vendor/archify）。 */
-export function tArchify(
+export async function tArchify(
   root: unknown, args: unknown, caps: Dict | null = null,
-): MediaResult {
+): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   const sid = String((caps ?? {})["sid"] ?? "");
   let sandbox = String(root ?? "");
   if (!cleanSandbox(sandbox)) sandbox = archifyLib.workspaceRoot(sid);
   const act = strOf(a["action"] || "finalize").toLowerCase();
-  if (act === "doctor") return { text: archifyLib.doctor(), undo: null };
+  if (act === "doctor") return { text: await archifyLib.doctor(), undo: null };
   if (act === "schema") {
     let ex = a["example"] === undefined ? true : a["example"];
     if (typeof ex === "string") ex = !["false", "0", "no", "off"].includes(ex.trim().toLowerCase());
@@ -327,7 +327,7 @@ export function tArchify(
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
-  const [text0, rep] = archifyLib.finalize(
+  const [text0, rep] = await archifyLib.finalize(
     kind, cand, output, sandbox,
     strOf(a["quality"] || "showcase"),
     repo,

@@ -34,15 +34,15 @@ const SCENE_PROMPTS: Record<string, string> = {
   general: "",
   office: "【场景：办公】\n"
     + "- 先给结论，再给依据；能用清单/表格就不要写长段散文。\n"
-    + "- 涉及时间安排时，主动用 calendar.* 建日程；涉及多步执行时，用 task.create 拆解。\n"
+    + "- 涉及时间安排时，主动用 calendar_create 建日程；涉及多步执行时，用 task_create 拆解。\n"
     + "- 产出尽量落成可交付物（文件、清单、邮件草稿），而不是只给建议。",
   study: "【场景：学习】\n"
     + "- 先讲原理与直觉，再给例子；复杂概念拆成 2–4 步。\n"
     + "- 不要直接代写作业或给出完整答案；先给思路，必要时再展开。\n"
-    + "- 适当用一个小问题确认用户是否理解；涉及复习计划时用 task.create 拆成每日步骤。",
+    + "- 适当用一个小问题确认用户是否理解；涉及复习计划时用 task_create 拆成每日步骤。",
   life: "【场景：生活】\n"
     + "- 语气轻松、简短，不要写成工作汇报。\n"
-    + "- 涉及约会/出行/缴费等时间点时，主动确认并用 calendar.* 记下来。\n"
+    + "- 涉及约会/出行/缴费等时间点时，主动确认并用 calendar_create 记下来。\n"
     + "- 不主动给医疗、法律、投资等高风险建议；必要时提醒用户咨询专业人士。",
 };
 
@@ -177,7 +177,23 @@ export async function baseSystemParts(
   const ledText = taskState.text(row);
   if (ledText) dyn = dyn ? dyn + "\n\n" + ledText : ledText;
   if (opts.clock) dyn = dyn ? dyn + "\n\n" + opts.clock : opts.clock;
-  return [fixed, dyn, memCount];
+  return [fixed, dedupeBlockLines(dyn), memCount];
+}
+
+/** 去掉完全重复的行：同一段记忆可能同时从索引 / 检索 / 台账拼进来。 */
+function dedupeBlockLines(text: string): string {
+  if (!text) return text;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    const key = line.trim();
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    out.push(line);
+  }
+  return out.join("\n");
 }
 
 /** 把动态上下文（检索记忆 / 时钟）贴到本轮最后一条 user 消息末尾。 */

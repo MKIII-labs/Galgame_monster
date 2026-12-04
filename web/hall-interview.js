@@ -179,7 +179,8 @@ const iv = {
   speakTimer: null,
   onDocClick: null,
   onScroll: null,
-  drill: { items: [], type: 'mixed', lang: 'zh', current: null, result: null, startedAt: 0 },
+  drill: { items: [], type: 'mixed', lang: 'zh', current: null, result: null, startedAt: 0,
+           loading: false, err: '' },
   career: null,
   mic: { active: false, inputId: '', pending: [], text: '', sid: '', sending: false },
 };
@@ -597,7 +598,7 @@ function interviewMount(root) {
   iv.jdMatch = iv.store.resume.jdMatch;
   iv.builder = null;
   iv.drill = { items: [], type: iv.store.settings.type, lang: iv.store.settings.lang,
-    current: null, result: null, startedAt: 0 };
+    current: null, result: null, startedAt: 0, loading: false, err: '' };
   const c = iv.store.career || {};
   iv.career = {
     qa: ivNormalizeQa(c.qa), step: Number(c.step) || 0,
@@ -3124,7 +3125,7 @@ function ivCareerMarkdown(plan) {
 function ivRenderDrill(panel) {
   if (iv.drill.current && iv.drill.result) { ivRenderDrillResult(panel); return; }
   if (iv.drill.current) { ivRenderDrillPractice(panel); return; }
-  if (!iv.drill.items.length && !iv.drill.loading) ivLoadDrillQuestions();
+  if (!iv.drill.items.length && !iv.drill.loading && !iv.drill.err) ivLoadDrillQuestions();
   const type = iv.drill.type;
   const lang = iv.drill.lang;
   panel.innerHTML = '<div class="iv-card">'
@@ -3151,14 +3152,19 @@ function ivRenderDrill(panel) {
           + '<span class="iv-drill-q">' + ivEsc(it.question) + '</span>'
           + '<span class="iv-drill-tip">' + ivEsc(it.tip || '') + '</span></button>').join('')
           + '</div>'
-        : '<div class="iv-empty"><div class="iv-empty-title">题库加载失败</div>'
-          + '<div class="iv-empty-sub">点击「换一批」重试。</div></div>'))
+        : (iv.drill.err
+          ? '<div class="iv-empty"><div class="iv-empty-title">题库加载失败</div>'
+            + '<div class="iv-empty-sub">' + ivEsc(iv.drill.err) + '</div>'
+            + '<button type="button" class="iv-btn small" id="iv-drill-retry">重试</button></div>'
+          : '<div class="iv-empty"><div class="iv-empty-title">这个分类暂时没有题目</div>'
+            + '<div class="iv-empty-sub">换个类型或语言，或点击「换一批」。</div></div>')))
     + '</div>';
 
   panel.querySelectorAll('.iv-filter').forEach((b) => {
     b.onclick = () => {
       iv.drill.type = b.dataset.type;
       iv.drill.items = [];
+      iv.drill.err = '';
       ivRenderPanel();
     };
   });
@@ -3166,11 +3172,18 @@ function ivRenderDrill(panel) {
   if (langSel) langSel.onchange = () => {
     iv.drill.lang = langSel.value;
     iv.drill.items = [];
+    iv.drill.err = '';
     ivRenderPanel();
   };
   panel.querySelector('#iv-drill-refresh').onclick = () => {
     iv.drill.items = [];
+    iv.drill.err = '';
     ivRenderPanel();
+  };
+  const retry = panel.querySelector('#iv-drill-retry');
+  if (retry) retry.onclick = () => {
+    iv.drill.err = '';
+    ivLoadDrillQuestions();
   };
   panel.querySelectorAll('.iv-drill-item').forEach((b) => {
     b.onclick = () => {
@@ -3187,6 +3200,7 @@ function ivRenderDrill(panel) {
 async function ivLoadDrillQuestions() {
   if (iv.drill.loading) return;
   iv.drill.loading = true;
+  iv.drill.err = '';
   const gen = iv.gen;
   try {
     const r = await api('/api/hall/interview/questions', {
@@ -3195,7 +3209,11 @@ async function ivLoadDrillQuestions() {
     if (gen !== iv.gen) return;
     iv.drill.items = (r && r.items) || [];
   } catch (e) {
-    if (gen === iv.gen) iv.drill.items = [];
+    if (gen === iv.gen) {
+      iv.drill.items = [];
+      // 失败与「没有题目」分开：面板里保留错误原因和重试入口
+      iv.drill.err = (e && e.message) || String(e || '网络异常');
+    }
     toast('题库加载失败：' + (e.message || e), 'error');
   } finally {
     iv.drill.loading = false;
@@ -3448,7 +3466,7 @@ function ivResetRuntime() {
       summary: '', loading: false },
   };
   iv.drill = { items: [], type: iv.store.settings.type, lang: iv.store.settings.lang,
-    current: null, result: null, startedAt: 0 };
+    current: null, result: null, startedAt: 0, loading: false, err: '' };
 }
 
 function ivOpenSettings() {

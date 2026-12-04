@@ -33,6 +33,8 @@ const HK_DOC_GROUPS = [
         note: '输入框内只认 Ctrl / ⌘ 组合，正常打「?」不会误触。' },
       { def: 'global.find',
         cond: 'Solo / IDE 模式；设置弹窗未打开；编辑器聚焦时让给编辑器内的查找' },
+      { def: 'global.inspector',
+        cond: 'Solo / IDE 模式（大厅 / 工作台 / 插件里不显示检查器）' },
       { def: 'global.render',
         cond: 'Solo 对话或笔记打开时；IDE 模式下交给 Monaco 的 Markdown 预览' },
       { keys: ['Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3', 'Ctrl+Alt+4'],

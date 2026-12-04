@@ -7,6 +7,7 @@
  */
 import { spawn as cpSpawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { CommandGateAbort, withCommandSlot, withScriptSlot } from "./commandGate.ts";
 import {
   mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
@@ -665,6 +666,21 @@ export async function runCommand(
   argsIn: unknown,
   opts: RunCommandOptions = {},
 ): Promise<string> {
+  try {
+    return await withCommandSlot(opts.stop, () => runCommandInner(sandbox, argsIn, opts));
+  } catch (e) {
+    if (e instanceof CommandGateAbort) {
+      return "⏹ 已按你的要求终止命令（排队中已取消）。";
+    }
+    throw e;
+  }
+}
+
+async function runCommandInner(
+  sandbox: unknown,
+  argsIn: unknown,
+  opts: RunCommandOptions = {},
+): Promise<string> {
   const args = isDict(argsIn) ? argsIn : {};
   const root = cleanSandbox(sandbox);
   const [plan, err] = opts.unrestricted
@@ -876,6 +892,24 @@ function emptyScriptStats(): ScriptStats {
   return { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false };
 }
 
+/** run_script 入口：统一经过脚本并发闸（内部命令走命令池）。 */
+export async function runScript(
+  sandboxIn: unknown,
+  argsIn: unknown,
+  opts: RunScriptOptions = {},
+): Promise<[string, ScriptStats]> {
+  try {
+    return await withScriptSlot(opts.stop, () => runScriptInner(sandboxIn, argsIn, opts));
+  } catch (e) {
+    if (e instanceof CommandGateAbort) {
+      return ["⏹ 已按你的要求终止脚本（排队中已取消）。", {
+        ...emptyScriptStats(), aborted: true,
+      }];
+    }
+    throw e;
+  }
+}
+
 /**
  * run_script：模型写一段 Python 脚本批量编排工具调用（对齐 code_mode.run）。
  *
@@ -883,7 +917,7 @@ function emptyScriptStats(): ScriptStats {
  * 缺省由 codeMode 起 `python -u script.py`；单测可通过 deps.spawn 注入假进程。
  * 写文件 / 执行命令仍受设置开关与审批回调双重约束。
  */
-export async function runScript(
+async function runScriptInner(
   sandboxIn: unknown,
   argsIn: unknown,
   opts: RunScriptOptions = {},

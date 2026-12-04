@@ -17,6 +17,7 @@ let kbEditGen = 0;          // 编辑代次：保存期间又有改动时，回�
 let kbLoading = false;      // 正在从服务端拉取当前库（左栏/中栏出骨架）
 let kbSearchTimer = null;
 let kbNavLockUntil = 0;     // 点分区导航后的短暂锁定：别让平滑滚动把刚点亮的 chip 又改掉
+let kbFormDirty = false;    // 节点表单有未应用的编辑（切换 / 新建前确认，避免默默丢弃）
 
 function kbMeta(id) {
   return (state.kbs || []).find((k) => k.id === id) || null;
@@ -263,6 +264,7 @@ function renderColorSwatches(selected) {
   box.querySelectorAll('.kb-color').forEach((b) => {
     b.onclick = () => {
       state.kbColor = b.dataset.c || '';
+      kbFormDirty = true;
       renderColorSwatches(state.kbColor);
     };
   });
@@ -412,6 +414,7 @@ function closeKbModal() {
   kbCloseDrawers();
   state.kbChanged = null;      // 关闭即清除本轮 AI 变更的高亮与提示
   state.kbPendingFocus = null;
+  kbFormDirty = false;         // 弹窗关闭后表单不再代表「未应用的编辑」
   if (kbGraphRO) { try { kbGraphRO.disconnect(); } catch (e) { /* 忽略 */ } kbGraphRO = null; }
   resetKbSearch();
   const mm = $('#kb-more-menu'); if (mm) mm.classList.add('hidden');
@@ -1407,11 +1410,15 @@ function drawKbGraph() {
       },
       editEdge: (data, cb) => { cb(data); },
       deleteEdge: (data, cb) => {
-        (data.edges || []).forEach((eid) => {
+        const ids = (data && data.edges) || [];
+        if (!ids.length) { cb(null); return; }
+        if (!window.confirm('删除选中的 ' + ids.length + ' 条连线？')) { cb(null); return; }
+        ids.forEach((eid) => {
           state.kbData.edges = state.kbData.edges.filter((e) => e.id !== eid);
         });
         cb(data);
         scheduleKbSave();
+        toast('已删除 ' + ids.length + ' 条连线');
       },
     },
   });
@@ -1503,11 +1510,22 @@ function addKbNodeNote() {
   n.updated_at = now;
   if (input) input.value = '';
   drawKbGraph();
-  showNodeForm(n);
+  renderKbNotes(n);             // 只刷新笔记列表，不动表单里未应用的编辑
   scheduleKbSave();
 }
 
+/* 有未应用的表单编辑时先确认；确认丢弃返回 true */
+function kbConfirmDiscard(msg) {
+  if (!kbFormDirty) return true;
+  if (!window.confirm(msg)) return false;
+  kbFormDirty = false;
+  return true;
+}
+
 function showNodeForm(node) {
+  if (node ? node.id !== state.kbSelNode : !!state.kbSelNode) {
+    if (!kbConfirmDiscard('当前节点有未应用的修改，切换后将丢失。继续？')) return;
+  }
   // 打开节点详情时自动收起「新增连线」面板
   kbEdgeFrom = null;
   $('#kb-edge-form').classList.add('hidden');
@@ -1561,6 +1579,7 @@ function showNodeForm(node) {
   }
   renderKbNotes(node);
   kbRenderNodeList();
+  kbFormDirty = false;          // 表单已按节点数据回填，脏标记归零
 }
 
 // 回到写下这条记忆的那条回复。消息数组不删（压缩只移动 summary_upto），下标稳定。
@@ -1633,6 +1652,7 @@ function renderKbLinks(node) {
 }
 
 function addKbNode(pos) {
+  if (!kbConfirmDiscard('当前节点有未应用的修改，新建节点后将丢失。继续？')) return;
   const now = Date.now() / 1000;
   const n = {
     id: 'n_' + Math.random().toString(36).slice(2, 10),
@@ -1679,6 +1699,7 @@ function applyNodeForm() {
   }
   scheduleKbSave();
   kbRenderNodeList();
+  kbFormDirty = false;
   toast('已应用');
 }
 
@@ -1786,6 +1807,7 @@ function deleteKbNode() {
   } else {
     drawKbGraph();
   }
+  kbFormDirty = false;          // 节点已删除，不必再确认表单丢失
   showNodeForm(null);
   scheduleKbSave();
 }
@@ -2579,6 +2601,14 @@ function bindKbEvents() {
   $('#kd-note-add').onclick = addKbNodeNote;
   $('#kd-del').onclick = deleteKbNode;
   $('#kd-size').oninput = () => { $('#kd-size-val').textContent = $('#kd-size').value; };
+  // 表单编辑标脏：切节点 / 新建前可以确认，避免未应用的输入被默默覆盖
+  ['#kd-title', '#kd-kind', '#kd-category', '#kd-content', '#kd-tags',
+   '#kd-aliases', '#kd-locked', '#kd-size'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener('input', () => { kbFormDirty = true; });
+    el.addEventListener('change', () => { kbFormDirty = true; });
+  });
   bindKbGraphSettings();
   $('#profile-open-kb').onclick = () => {
     const pid = profileKbId();

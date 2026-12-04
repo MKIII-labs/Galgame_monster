@@ -13,6 +13,8 @@ export interface ChatJob {
   seq: number;
   done: boolean;
   ts: number;
+  /** 当前跟着这条任务的 SSE 连接数（主连接 + attach 重连）。 */
+  clients: number;
   base?: string | null;
 }
 
@@ -38,7 +40,7 @@ export function ensureJob(sid: string, base?: string | null): ChatJob {
   gcJobs();
   let job = JOBS.get(sid);
   if (!job) {
-    job = { sid, events: [], live: [], seq: 0, done: false, ts: nowSec() };
+    job = { sid, events: [], live: [], seq: 0, done: false, ts: nowSec(), clients: 0 };
     JOBS.set(sid, job);
   }
   if (base !== undefined && base !== null) job.base = base;
@@ -57,6 +59,17 @@ export function resetJob(job: ChatJob, base?: string | null): void {
   job.done = false;
   job.ts = nowSec();
   job.base = base ?? null;
+  job.clients = 0;
+}
+
+/** 一个新 SSE 连接开始跟随这条任务。 */
+export function jobAttach(job: ChatJob): void {
+  job.clients += 1;
+}
+
+/** 连接断开 / 推流结束。 */
+export function jobDetach(job: ChatJob): void {
+  job.clients = Math.max(0, job.clients - 1);
 }
 
 /** 追加一条事件（瞬态事件只推当前连接，不进回放缓冲）。 */

@@ -5,6 +5,7 @@
  * 版本戳用 mtimeMs + size（只需要「是否变化」，与 Python 的 mtime_ns + size 等价）。
  */
 import { statSync } from "node:fs";
+import { basename, join } from "node:path";
 import { toolError, READ_REQUIRED, STALE_VERSION } from "./protocol.ts";
 import { SandboxError, realPath, relPath, resolvePath } from "./sandbox.ts";
 
@@ -16,7 +17,31 @@ const READ_STATE_MAX = 4096;
 
 const READ_BEFORE_WRITE = new Set([
   "write_file", "edit_file", "multi_edit", "apply_patch", "notebook_edit",
+  // 这三个也会覆盖已有文件：复制 / 下载 / 恢复历史版本
+  "copy_file", "download_file", "recover_file",
 ]);
+
+/** 写入工具最终落在哪个路径（copy_file 的目标是 to，且可能是目录）。 */
+function targetPath(sandbox: unknown, name: string, args: Dict): string {
+  let p: string;
+  try {
+    p = resolvePath(sandbox, name === "copy_file" ? args["to"] : args["path"]);
+  } catch (e) {
+    if (e instanceof SandboxError) return "";
+    throw e;
+  }
+  if (name === "copy_file") {
+    try {
+      if (statSync(p).isDirectory()) {
+        const src = String(args["from"] ?? "");
+        if (src) p = join(p, basename(src));
+      }
+    } catch {
+      /* 目标不存在：按原路径处理 */
+    }
+  }
+  return p;
+}
 
 function fileVer(p: string): Ver | null {
   try {
@@ -59,14 +84,8 @@ export function checkReadBeforeWrite(
   args: Dict,
 ): string {
   if (!READ_BEFORE_WRITE.has(name)) return "";
-  let p: string;
-  try {
-    p = resolvePath(sandbox, args["path"]);
-  } catch (e) {
-    if (e instanceof SandboxError) return ""; // 路径越界交给工具自己报
-    throw e;
-  }
-  if (!isFile(p)) return "";
+  const p = targetPath(sandbox, name, args);
+  if (!p || !isFile(p)) return "";
   const known = READ_STATE.get(stateKey(sandbox, p));
   const rel = relPath(sandbox, p);
   if (known === undefined) {

@@ -13,6 +13,7 @@ import { hostOk, jsonResponse, makeCtx, sameOriginOk, textResponse } from "./htt
 import { get, notFound } from "./router.ts";
 import * as share from "./domain/share/index.ts";
 import { readForView } from "./domain/archify.ts";
+import { installProcessGuards } from "./domain/runtimeGuards.ts";
 // 副作用注册（对齐 app/httpd.py 里的 import 列表）
 import "./api/notes.ts";
 import "./api/kb.ts";
@@ -25,6 +26,7 @@ import "./api/chat.ts";
 import "./api/context.ts";
 import "./api/agent.ts";
 import "./api/misc.ts";
+import "./api/activity.ts";
 import "./api/memory.ts";
 import "./api/sandbox.ts";
 import "./api/git.ts";
@@ -32,6 +34,7 @@ import "./api/anno.ts";
 import "./api/agents.ts";
 import "./api/storage.ts";
 import "./api/backup.ts";
+import "./api/diagnostics.ts";
 import "./api/scene.ts";
 import "./api/skills.ts";
 import "./api/ask.ts";
@@ -80,6 +83,9 @@ import { serveStatic } from "./static.ts";
 export const TOKEN = process.env.GM_TOKEN || randomBytes(18).toString("base64url");
 const PORT = Number.parseInt(process.env.GM_PORT ?? "52666", 10);
 const HOST = process.env.GM_HOST ?? "127.0.0.1";
+
+// 先装兜底再启动服务：未处理的异步异常不能让整个后端静默退出
+installProcessGuards();
 
 const BRIDGE_PREFIX = "/api/computer/bridge/";
 

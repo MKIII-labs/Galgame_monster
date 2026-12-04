@@ -4,6 +4,7 @@
  * ROOT 默认按本文件位置推导（ts/packages/shared/src → 上溯四级 = 仓库根），
  * 可用环境变量 GM_ROOT 覆盖（测试 / 打包后使用）。
  */
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "../../../..");
@@ -26,4 +27,19 @@ export const KB_DIR = resolve(DATA_DIR, "knowledge");
 export const KB_INDEX = resolve(KB_DIR, "index.json");
 export const USAGE_FILE = resolve(DATA_DIR, "token_usage.jsonl");
 
-export const APP_VERSION = "3.6.0";
+/** 版本唯一源：仓库根目录 version.json（读不到时用兜底值）。 */
+function readAppVersion(): string {
+  // GM_ROOT 可能指向测试 / 打包数据目录；再回退到代码所在仓库根。
+  for (const file of [resolve(ROOT, "version.json"), resolve(DEFAULT_ROOT, "version.json")]) {
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown };
+      const v = String(raw?.version ?? "").trim();
+      if (/^\d+\.\d+\.\d+/.test(v)) return v;
+    } catch {
+      /* 继续尝试下一个位置 */
+    }
+  }
+  return "3.6.0";
+}
+
+export const APP_VERSION = readAppVersion();

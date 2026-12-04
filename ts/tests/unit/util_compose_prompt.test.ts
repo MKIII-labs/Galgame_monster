@@ -60,6 +60,12 @@ describe("compose 提示词：结构保持", () => {
     expect(refine).toContain("不要合并成一段");
   });
 
+  test("deep 的 auto 使用 trae 规则", () => {
+    const auto = composeRuleFor("deep", "", false, "auto") || "";
+    expect(auto).toContain("提示词优化器");
+    expect(auto).toContain("3–5 段");
+  });
+
   test("buildComposePrompt 保留原文与 JSON 输出约束", () => {
     const rule = composeRuleFor("polish", "", false, "auto") || "";
     const prompt = buildComposePrompt(rule, "polish", "1. 改登录页\n2. 加测试");

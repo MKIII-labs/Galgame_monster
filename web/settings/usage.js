@@ -110,6 +110,12 @@ function renderUsage(data) {
       pct.toFixed(2) + '%"></i></span>' + (t > 0 ? Math.round(pct * 10) / 10 + '%' : '—') + '</span>';
   };
 
+  const saTok = Number(os.subagent_tokens) || 0;
+  const saJobs = Number(os.subagent_jobs) || 0;
+  const rt = data.retry_stats || {};
+  const retries = Number(rt.retries) || 0;
+  const retryRounds = Number(rt.rounds) || 0;
+
   const cards = [
     ['总 tokens', fmtNum(s.total), '日均 ' + fmtNum(d.avg_active) + '（仅计有消耗的' + unit + '）'],
     ['输入', fmtNum(s.prompt), '占合计 ' + pctText(pctOf(s.prompt, s.total))],
@@ -132,6 +138,12 @@ function renderUsage(data) {
                    ' · 折叠重建 ' + pct1(missRebuild / missTotal) + ' · 漂移 ' + pct1(missDrift / missTotal) +
                    '（' + fmtNum(missTurns) + ' 个回合）')
                 : '旧记录没有拆解数据'],
+    // 子代理分账：explore / delegate 的 token 不进主模型 usage，单独看更清楚
+    ['子代理消耗', saTok ? fmtNum(saTok) : '—',
+      saJobs ? (saJobs + ' 次 · 占总量 ' + pctText(pctOf(saTok, s.total))) : '无子代理调用'],
+    // 模型重试：同一轮请求失败后重发的次数（含供应商切换前的重试）
+    ['模型重试', retries ? fmtNum(retries) : '0',
+      retryRounds ? (retryRounds + ' 个回合发生重试') : '无重试'],
     ['峰值' + unit, peak ? fmtNum(peak.total) : '—', peak ? peak.bucket : '该区间无记录'],
     ['活跃' + unit, fmtNum(d.active), '区间共 ' + fmtNum((data.labels || []).length) + ' ' + unit],
   ];

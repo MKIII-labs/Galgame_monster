@@ -5,7 +5,7 @@
  * 处理器只支持 {"type":"command", ...}；Python 函数型（type=python）无法在 Bun 进程内
  * 执行，按「钩子必须 fail-open」原则当作失败跳过（PreToolUse 且 fail_open=false 时 block）。
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig } from "./config.ts";
@@ -83,7 +83,7 @@ export interface HookResult {
   contexts: string[];
 }
 
-function runOne(h: Dict, event: string, payload: Dict, timeout: number): Dict {
+async function runOne(h: Dict, event: string, payload: Dict, timeout: number): Promise<Dict> {
   const kind = String(h["type"] ?? "command").trim().toLowerCase();
   if (kind === "python") {
     return { error: `Bun 不支持 python 型钩子：${String(h["handler"] ?? h["name"] ?? "")}` };
@@ -92,35 +92,73 @@ function runOne(h: Dict, event: string, payload: Dict, timeout: number): Dict {
   if (!cmd) return { error: "command 钩子缺少 command" };
   const cwd = String(payload["cwd"] ?? "") || undefined;
   const env = { ...process.env, GM_HOOK_EVENT: event };
-  const res = spawnSync(cmd, {
-    shell: true,
-    cwd: cwd && existsSync(cwd) ? resolve(cwd) : undefined,
-    env,
-    timeout: Math.max(1, timeout) * 1000,
-    input: JSON.stringify(payload),
-    encoding: "utf8",
-    windowsHide: true,
+  // 异步执行：hook 最长 300s，spawnSync 会把整个事件循环（SSE / 其它会话）一起卡住。
+  return await new Promise<Dict>((done) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const finish = (v: Dict): void => {
+      if (settled) return;
+      settled = true;
+      done(v);
+    };
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(cmd, [], {
+        shell: true,
+        cwd: cwd && existsSync(cwd) ? resolve(cwd) : undefined,
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    } catch (e) {
+      finish({ error: `hook 启动失败：${(e as Error).message}` });
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        /* 进程已退出 */
+      }
+      finish({ error: `hook 超时（${timeout}s）：${cmd}` });
+    }, Math.max(1, timeout) * 1000);
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr?.on("data", (chunk: string) => { stderr += chunk; });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      finish({ error: `hook 启动失败：${e.message}` });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      const text = stdout.trim().slice(0, MAX_OUTPUT);
+      const data = parseOutput(text);
+      if (data !== null) {
+        finish(data);
+        return;
+      }
+      if (code !== 0) {
+        finish({ error: `hook 退出码 ${code}：${stderr.trim().slice(0, 500) || cmd}` });
+        return;
+      }
+      finish(text ? { context: text } : { exit: 0 });
+    });
+    try {
+      child.stdin?.end(JSON.stringify(payload));
+    } catch {
+      /* 管道已关闭 */
+    }
   });
-  if ((res.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
-    return { error: `hook 超时（${timeout}s）：${cmd}` };
-  }
-  if (res.error) return { error: `hook 启动失败：${res.error.message}` };
-  const text = String(res.stdout ?? "").trim().slice(0, MAX_OUTPUT);
-  const data = parseOutput(text);
-  if (data !== null) return data;
-  if (res.status !== 0) {
-    const err = String(res.stderr ?? "").trim().slice(0, 500);
-    return { error: `hook 退出码 ${res.status}：${err || cmd}` };
-  }
-  return text ? { context: text } : { exit: 0 };
 }
 
 /** 按顺序执行某事件的钩子。 */
-export function run(
+export async function run(
   event: string,
   payloadIn: Dict | null = null,
   timeout: number | null = null,
-): HookResult {
+): Promise<HookResult> {
   const payload: Dict = { ...(payloadIn ?? {}) };
   if (!("event" in payload)) payload["event"] = event;
   const out: HookResult = { decision: "", reason: "", contexts: [] };
@@ -130,7 +168,7 @@ export function run(
     try {
       const raw = Number(h["timeout"] ?? timeout ?? DEFAULT_TIMEOUT) || DEFAULT_TIMEOUT;
       const t = Math.max(1, Math.min(300, Math.trunc(raw)));
-      res = runOne(h, event, payload, t);
+      res = await runOne(h, event, payload, t);
     } catch (e) {
       res = { error: (e as Error).message };
     }
@@ -156,24 +194,24 @@ export function run(
   return out;
 }
 
-export function beforeTool(
+export async function beforeTool(
   name: unknown,
   args: unknown,
   sandbox = "",
   sid = "",
-): HookResult {
-  return run("PreToolUse", { tool: name, args, cwd: sandbox || "", session: sid });
+): Promise<HookResult> {
+  return await run("PreToolUse", { tool: name, args, cwd: sandbox || "", session: sid });
 }
 
-export function afterTool(
+export async function afterTool(
   name: unknown,
   args: unknown,
   ok: unknown,
   result: unknown,
   sandbox = "",
   sid = "",
-): HookResult {
-  return run("PostToolUse", {
+): Promise<HookResult> {
+  return await run("PostToolUse", {
     tool: name, args, ok: Boolean(ok),
     result: String(result ?? "").slice(0, MAX_OUTPUT),
     cwd: sandbox || "", session: sid,
@@ -181,8 +219,8 @@ export function afterTool(
 }
 
 /** UserPromptSubmit：返回要追加到本轮上下文里的文本（没有就空串）。 */
-export function promptContext(text: unknown, sid = ""): string {
-  const res = run("UserPromptSubmit", {
+export async function promptContext(text: unknown, sid = ""): Promise<string> {
+  const res = await run("UserPromptSubmit", {
     prompt: String(text ?? "").slice(0, MAX_OUTPUT),
     session: sid,
   });
@@ -190,14 +228,15 @@ export function promptContext(text: unknown, sid = ""): string {
   return res.contexts.join("\n");
 }
 
-export function sessionStart(sid = "", cwd = ""): string {
-  return run("SessionStart", { session: sid, cwd: cwd || "" }).contexts.join("\n");
+export async function sessionStart(sid = "", cwd = ""): Promise<string> {
+  const res = await run("SessionStart", { session: sid, cwd: cwd || "" });
+  return res.contexts.join("\n");
 }
 
-export function stopHook(sid = "", cwd = ""): HookResult {
-  return run("Stop", { session: sid, cwd: cwd || "" });
+export async function stopHook(sid = "", cwd = ""): Promise<HookResult> {
+  return await run("Stop", { session: sid, cwd: cwd || "" });
 }
 
-export function preCompact(sid = "", cwd = ""): HookResult {
-  return run("PreCompact", { session: sid, cwd: cwd || "" });
+export async function preCompact(sid = "", cwd = ""): Promise<HookResult> {
+  return await run("PreCompact", { session: sid, cwd: cwd || "" });
 }

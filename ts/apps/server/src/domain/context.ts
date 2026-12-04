@@ -882,6 +882,13 @@ export const COMPRESS_PROMPT = "请把下面这段较早的对话压缩成一份
   + "【记忆要点】\n"
   + "- 值得长期记住的结论，每条一行，最多 6 条；没有就写（无）";
 
+/** 本地轻量模型用的短版压缩提示：结构少、token 预算低时更稳。 */
+export const COMPRESS_PROMPT_SMALL = "请把下面这段较早的对话压缩成一份接续检查点，只输出三节：\n\n"
+  + "## 目标\n- [用户要做什么、当前目标]\n\n"
+  + "## 事实锚点\n- [文件路径、函数 / 命令名、错误原文、已确认的决定；没有就写 (none)]\n\n"
+  + "## 待办\n- [还没做完的事与下一步；没有就写 (none)]\n\n"
+  + "规则：保留精确路径与错误串，不要编造，不要提到这次压缩请求。";
+
 export interface ApiCompressOptions {
   apiKey: string;
   apiUrl: string;
@@ -951,7 +958,7 @@ async function mergeLocalSummaries(
       role: "user",
       content: "【分块摘要】\n" + body
         + "\n\n请合并成一份同样结构的检查点，保留仍然有效的路径 / 错误 / 待办，去掉重复。\n\n"
-        + COMPRESS_PROMPT,
+        + COMPRESS_PROMPT_SMALL,
     },
   ];
   try {
@@ -992,7 +999,7 @@ export async function localCompress(opts: LocalCompressOptions): Promise<string 
       { role: "system", content: COMPRESS_SYSTEM_SMALL },
       {
         role: "user",
-        content: pins + "\n\n【待压缩的较早对话】\n" + ch + "\n\n" + COMPRESS_PROMPT,
+        content: pins + "\n\n【待压缩的较早对话】\n" + ch + "\n\n" + COMPRESS_PROMPT_SMALL,
       },
     ];
     let txt: string;

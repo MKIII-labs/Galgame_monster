@@ -243,8 +243,6 @@ function lineIsMathy(text: string): boolean {
   return /[=≤≥≠<>+−×÷^_√∑∏∫∈∉⊆⊂∪∩·()\[\]{},;]/.test(t);
 }
 
-const SUP_EXP: Record<string, string> = { "2": "²", "3": "³" };
-
 /** 成对的 ⌊…⌋ / ⌈…⌉ 保留；被拆到正文行里的孤立括号删掉。 */
 function dropUnmatchedFloors(text: string): string {
   const stack: number[] = [];

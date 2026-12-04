@@ -17,6 +17,9 @@ import {
 import type { CmdPlan } from "./exec.ts";
 import { COMPUTER_TOOLS } from "./registry.ts";
 import { isSecretPath } from "./approval.ts";
+import { GIT_WRITE_TOOLS, WRITE_TOOLS } from "./toolMeta.ts";
+
+export { WRITE_TOOLS } from "./toolMeta.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -26,20 +29,26 @@ const APPROVAL_ALIASES: Record<string, string> = {
   auto: "ai", always: "ai", once: "ask",
 };
 const APPROVAL_TIMEOUT = 600_000;
-/** 提交类工具：改的是 Git 历史，不走文件写入规则 */
-const GIT_WRITE_TOOLS = new Set(["git_commit", "split_commit"]);
-/** Python groups.WRITE_TOOLS（「始终允许」按文件路径记规则时要用全量） */
-export const WRITE_TOOLS = new Set([
-  "write_file", "download_file", "doc_create", "edit_file", "multi_edit",
-  "apply_patch", "notebook_edit", "make_dir", "move_file", "copy_file",
-  "delete_file", "lsp_rename", "recover_file", "asset_convert", "asset_atlas",
-  "asset_inline",
-]);
+// 写入 / Git 提交的分类统一由 toolMeta 维护（见 domain/agent/toolMeta.ts）
 
 export function normalizeApproval(mode: unknown): string {
   let m = String(mode ?? "").trim().toLowerCase();
   m = APPROVAL_ALIASES[m] ?? m;
   return APPROVAL_MODES.includes(m) ? m : APPROVAL_DEFAULT;
+}
+
+/** 覆盖类参数：1 / true / yes / on 都算开启。 */
+function truthyFlag(v: unknown): boolean {
+  return ["1", "true", "yes", "on"].includes(String(v ?? "").trim().toLowerCase());
+}
+
+/** 写入工具最终覆盖的绝对路径（copy_file 的目标是 to，可能是目录）。 */
+function writeTargetAbs(sandbox: unknown, name: string, args: Dict): string {
+  try {
+    return resolvePath(sandbox, name === "copy_file" ? args["to"] : args["path"]);
+  } catch {
+    return "";
+  }
 }
 
 /** 写入类工具在沙箱内的相对路径（给规则匹配用）。 */
@@ -96,6 +105,18 @@ function writeRelPaths(sandbox: unknown, name: string, args: Dict): string[] {
       throw e;
     }
     if (existsSync(p)) return ["ask", "会整个覆盖已有文件（原内容被整体替换），确认是否继续"];
+  }
+  // copy_file / download_file 只有显式 overwrite=true 才会覆盖；recover_file 本身就在回写旧版本
+  if (name === "copy_file" || name === "download_file") {
+    if (truthyFlag(args["overwrite"])) {
+      const p = writeTargetAbs(sandbox, name, args);
+      if (p && existsSync(p)) {
+        return ["ask", "会覆盖已有文件（overwrite=true），确认是否继续"];
+      }
+    }
+  }
+  if (name === "recover_file" && !truthyFlag(args["dry_run"])) {
+    return ["ask", "恢复历史版本会覆盖当前文件，确认是否继续"];
   }
   return ["allow", ""];
 }
@@ -362,7 +383,8 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
     }
     return ["allow", ""];
   }
-  // 用户自己写的白名单：整条命令命中就放行（禁止清单仍然优先）。
+  // 用户自己写的白名单：必须每一段都命中才放行。
+  // 以前用整条命令匹配，`git *` 会把 `git show x && rm -rf y` 整串放过去。
   if (allow.length) {
     const cmdLow = cmd.toLowerCase();
     for (const pat of deny) {
@@ -370,8 +392,19 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
         return ["ask", "命中禁止清单：" + pat];
       }
     }
-    for (const pat of allow) {
-      if (pat && fnmatch(cmdLow, String(pat).toLowerCase())) return ["allow", ""];
+    const allowPats = allow.map((p) => String(p).toLowerCase()).filter(Boolean);
+    for (const seg of segs) {
+      const segLow = seg.toLowerCase();
+      for (const pat of deny) {
+        if (pat && fnmatch(segLow, String(pat).toLowerCase())) {
+          return ["ask", "命中禁止清单：" + pat + "（分段检查）"];
+        }
+      }
+    }
+    if (allowPats.length && segs.every((seg) => (
+      allowPats.some((pat) => fnmatch(seg.toLowerCase(), pat))
+    ))) {
+      return ["allow", ""];
     }
   }
   for (const seg of segs) {
@@ -536,6 +569,8 @@ interface Pending {
   ok: boolean | null;
   remember: boolean;
   ts: number;
+  /** 连接断开 / 主动停止：等待方应立即返回 null，而不是当成用户拒绝。 */
+  cancelled?: boolean;
 }
 
 const PENDING = new Map<string, Pending>();
@@ -556,6 +591,20 @@ export function resolveApproval(aid: string, ok: boolean, remember = false): boo
   item.ok = Boolean(ok);
   item.remember = Boolean(remember && ok);
   return true;
+}
+
+/** 取消某会话还在等待的审批（连接断开 / 停止时用）；返回被取消的 aid。 */
+export function cancelPendingApprovals(sid?: unknown): string[] {
+  const want = String(sid ?? "").trim();
+  const out: string[] = [];
+  for (const [aid, item] of PENDING) {
+    if (item.ok !== null) continue;
+    if (want && item.sid !== want) continue;
+    item.cancelled = true;
+    item.ok = false;
+    out.push(aid);
+  }
+  return out;
 }
 
 export function getApproval(aid: string): Pending | null {
@@ -637,6 +686,11 @@ function computerText(name: string, args: Dict): string {
   if (name === "computer_read") return "读取页面：" + (args["kind"] || "console");
   if (name === "computer_shot") return "截图并让视觉模型描述当前页面";
   if (name === "computer_windows") return "列出可操作的桌面窗口";
+  if (name === "computer_resize") {
+    if (args["reset"]) return "恢复浏览器视口";
+    return `设置浏览器视口：${args["width"] ?? "?"}×${args["height"] ?? "?"}`;
+  }
+  if (name === "computer_tabs") return "浏览器标签页：" + (args["action"] || "list");
   return name;
 }
 
@@ -764,10 +818,12 @@ export async function waitApproval(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (item.ok !== null) break;
+    if (item.cancelled) break;
     if (stop?.isSet()) break;
     await new Promise((r) => setTimeout(r, 200));
   }
   PENDING.delete(aid);
+  if (item.cancelled) return null;
   if (item.remember) {
     APPROVE_REMEMBER.add(aid);
     if (APPROVE_REMEMBER.size > 200) {

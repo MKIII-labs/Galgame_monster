@@ -9,20 +9,19 @@
  * - 详情里的工具结果优先从 tool_trace 取全文（对齐 Python），取不到再用事件副本。
  */
 import { createHash } from "node:crypto";
-import {
-  appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync,
-} from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { loadConfig } from "./config.ts";
 import { TOOL_MSG_PREFIX } from "./context.ts";
 import { pyDumps } from "./llm/providers.ts";
 import { findSession, loadSessions } from "./sessions.ts";
 import * as toolTrace from "./toolTrace.ts";
+import { logStorageFailure } from "./logger.ts";
+import { databaseFile, getDb, initDb } from "./db.ts";
 
 type Dict = Record<string, unknown>;
 
-const MAX_BYTES = 64 * 1024 * 1024;
 const DEFAULT_FIELD_CAP = 200000;
 const MAX_SUBAGENTS = 20;
 const MAX_SUB_TRANSCRIPT = 20000;
@@ -96,18 +95,86 @@ export function safeSid(sid: unknown): string {
   return s.slice(0, 80) || "unknown";
 }
 
-function trajDir(): string {
-  const d = resolve(DATA_DIR, "trajectory");
-  mkdirSync(d, { recursive: true });
-  return d;
+const LEGACY_MARK = "legacy_jsonl_imported";
+let legacyCheckedFor = "";
+
+function db() {
+  initDb();
+  return getDb();
 }
 
+/** 旧文件跟数据库同目录：测试用 configureDatabase 切库时也能读到对应夹具。 */
+function trajDir(): string {
+  return resolve(dirname(databaseFile()), "trajectory");
+}
+
+/** 旧版 JSONL 路径（仅用于一次性导入 / 清理）。 */
 export function pathOf(sid: unknown): string {
   return resolve(trajDir(), safeSid(sid) + ".jsonl");
 }
 
-function oldPath(sid: unknown): string {
-  return pathOf(sid) + ".1";
+function legacySidOf(name: string): string {
+  return name.replace(/\.jsonl\.1$/i, "").replace(/\.1\.jsonl$/i, "").replace(/\.jsonl$/i, "");
+}
+
+/** 首次调用把 data/trajectory/*.jsonl 一次性导入 SQLite；文件保留作只读备份。 */
+export function importLegacyTrajectory(): void {
+  try {
+    const d = db();
+    if (d.query("SELECT value FROM trajectory_meta WHERE key=?").get(LEGACY_MARK)) return;
+    const count = d.query("SELECT COUNT(*) AS n FROM trajectory_events").get() as Dict | null;
+    if (Number(count?.["n"] ?? 0) === 0) {
+      let names: string[] = [];
+      try {
+        names = readdirSync(trajDir());
+      } catch {
+        names = [];
+      }
+      const ins = d.prepare(
+        "INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",
+      );
+      d.transaction(() => {
+        for (const name of names) {
+          if (!/\.jsonl(\.1)?$/i.test(name)) continue;
+          const sid = legacySidOf(name);
+          if (!sid) continue;
+          let text = "";
+          try {
+            text = readFileSync(resolve(trajDir(), name), "utf8");
+          } catch {
+            continue;
+          }
+          for (const line of text.split(/\r?\n/)) {
+            const body = line.trim();
+            if (!body) continue;
+            try {
+              const ev = JSON.parse(body) as Dict;
+              if (!ev || typeof ev !== "object" || Array.isArray(ev)) continue;
+              const seq = String(ev["seq"] ?? "").replace(/[^\d]/g, "");
+              if (!seq) continue;
+              ins.run(
+                sid, seq, Number(ev["ts"] ?? 0) || 0,
+                String(ev["type"] ?? ""), JSON.stringify(ev["data"] ?? {}),
+              );
+            } catch {
+              /* 坏行跳过 */
+            }
+          }
+        }
+      })();
+    }
+    d.query("INSERT OR REPLACE INTO trajectory_meta(key,value) VALUES(?,?)")
+      .run(LEGACY_MARK, String(Date.now() / 1000));
+  } catch (e) {
+    logStorageFailure("trajectory", e);
+  }
+}
+
+function ensureLegacy(): void {
+  const file = databaseFile();
+  if (legacyCheckedFor === file) return;
+  legacyCheckedFor = file;
+  importLegacyTrajectory();
 }
 
 export function clip(text: unknown, cap?: number): string {
@@ -115,20 +182,6 @@ export function clip(text: unknown, cap?: number): string {
   const limit = cap === undefined ? toInt(cfg().cap, 0) : cap;
   if (limit && t.length > limit) return t.slice(0, limit) + `\n…（轨迹已截断，共 ${t.length} 字）`;
   return t;
-}
-
-function rotate(path: string): void {
-  try {
-    if (statSync(path).size < MAX_BYTES) return;
-  } catch {
-    return;
-  }
-  const bak = path.slice(0, -".jsonl".length) + ".1.jsonl";
-  try {
-    renameSync(path, bak);
-  } catch {
-    /* ignore */
-  }
 }
 
 let seqCounter = 0;
@@ -143,95 +196,68 @@ function genSeq(): string {
 function append(sid: unknown, typ: string, data?: Dict): string {
   if (!enabled()) return "";
   try {
-    const path = pathOf(sid);
-    mkdirSync(trajDir(), { recursive: true });
-    rotate(path);
+    ensureLegacy();
     const seq = genSeq();
-    const item = {
-      v: 1, seq, ts: Math.trunc(Date.now()), type: String(typ), data: data ?? {},
-    };
-    // seq 是 19 位整数，超出 JS 安全整数；手写这一行保证原样输出
-    const line = `{"v": 1, "seq": ${seq}, "ts": ${item.ts}, "type": ${JSON.stringify(item.type)}, "data": ${pyDumps(item.data)}}`;
-    appendFileSync(path, line + "\n", "utf8");
+    db().query(
+      "INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",
+    ).run(
+      safeSid(sid), seq, Math.trunc(Date.now()), String(typ), JSON.stringify(data ?? {}),
+    );
     return seq;
   } catch (e) {
-    console.log(`[轨迹] 写入失败（不影响主流程）：${(e as Error).message}`);
+    logStorageFailure("trajectory", e, { sid: String(sid ?? "") });
     return "";
   }
 }
 
 // ---------------------------------------------------------------- 读事件
 
-function statPair(sid: unknown): { key: string; cur: [number, number, number]; old: [number, number, number] } {
-  const one = (p: string): [number, number, number] => {
-    try {
-      const st = statSync(p, { bigint: true });
-      return [Number(st.size), Number(st.mtimeNs), 1];
-    } catch {
-      return [0, 0, 0];
-    }
-  };
-  const cur = one(pathOf(sid));
-  const old = one(oldPath(sid));
-  return { key: `${cur[0]}:${cur[1]}:${old[0]}:${old[1]}`, cur, old };
-}
-
-function parseLine(line: string): TrajEvent | null {
-  const t = line.trim();
-  if (!t) return null;
+function dbKey(sid: unknown): string {
   try {
-    const item = JSON.parse(t) as Dict;
-    if (!item || typeof item !== "object" || Array.isArray(item) || !item["type"]) return null;
-    const m = /^\s*\{\s*"v"\s*:\s*\d+\s*,\s*"seq"\s*:\s*(\d+)/.exec(t);
-    const seq = m ? m[1] : String(item["seq"] ?? "0");
-    return {
-      v: Number(item["v"] ?? 1) || 1,
-      seq,
-      ts: toInt(item["ts"], 0),
-      type: String(item["type"]),
-      data: item["data"] && typeof item["data"] === "object" && !Array.isArray(item["data"])
-        ? (item["data"] as Dict) : {},
-    };
+    const row = db().query(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
+    ).get(safeSid(sid)) as Dict | null;
+    return `${Number(row?.["n"] ?? 0)}:${Number(row?.["m"] ?? 0)}`;
   } catch {
-    return null;
+    return "0:0";
   }
 }
 
-function readEventsFile(path: string): TrajEvent[] {
-  let blob = "";
-  try {
-    blob = readFileSync(path, "utf8");
-  } catch {
-    return [];
-  }
-  const parts = blob.split("\n");
-  parts.pop();                    // 末尾没有换行：可能正在写入，留给下一次
-  const out: TrajEvent[] = [];
-  for (const line of parts) {
-    const ev = parseLine(line);
-    if (ev) out.push(ev);
-  }
-  return out;
-}
-
-function sortBySeq(events: TrajEvent[]): TrajEvent[] {
-  return events.sort((a, b) => {
-    const x = BigInt(a.seq || "0");
-    const y = BigInt(b.seq || "0");
-    return x < y ? -1 : x > y ? 1 : 0;
-  });
-}
-
-/** 读本会话全部事件（旧的滚动文件在前），按 seq 升序。 */
+/** 读本会话全部事件，按 seq 升序。 */
 export function iterEvents(sid: unknown): TrajEvent[] {
+  ensureLegacy();
   const sidKey = safeSid(sid);
-  const st = statPair(sid);
+  const key = dbKey(sid);
   const cached = EV_CACHE.get(sidKey);
-  if (cached && cached.key === st.key) return cached.events;
-  const events = sortBySeq([...readEventsFile(oldPath(sid)), ...readEventsFile(pathOf(sid))]);
+  if (cached && cached.key === key) return cached.events;
+  let rows: Dict[] = [];
+  try {
+    rows = db().query(
+      "SELECT seq,ts,type,data FROM trajectory_events WHERE sid=? "
+      + "ORDER BY CAST(seq AS INTEGER) ASC, id ASC",
+    ).all(sidKey) as Dict[];
+  } catch {
+    rows = [];
+  }
+  const events: TrajEvent[] = rows.map((r) => {
+    let data: Dict = {};
+    try {
+      const parsed = JSON.parse(String(r["data"] ?? "{}"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed as Dict;
+    } catch {
+      /* 坏数据按空对象处理 */
+    }
+    return {
+      v: 1,
+      seq: String(r["seq"] ?? "0"),
+      ts: toInt(r["ts"], 0),
+      type: String(r["type"] ?? ""),
+      data,
+    };
+  });
   const bySeq = new Map<string, TrajEvent>();
   for (const ev of events) bySeq.set(ev.seq, ev);
-  EV_CACHE.set(sidKey, { key: st.key, events, bySeq });
+  EV_CACHE.set(sidKey, { key, events, bySeq });
   trimCache(EV_CACHE, EV_MAX, sidKey);
   PROJ_CACHE.delete(sidKey);
   return events;
@@ -252,8 +278,14 @@ export function drop(sid: unknown): void {
   PROJ_CACHE.delete(key);
   TURN_LAST.delete(key);
   HEADER_LAST.delete(key);
+  try {
+    db().query("DELETE FROM trajectory_events WHERE sid=?").run(key);
+  } catch {
+    /* ignore */
+  }
+  // 旧版文件一并清理
   const base = pathOf(s);
-  for (const p of [base, oldPath(s), base.slice(0, -".jsonl".length) + ".1.jsonl"]) {
+  for (const p of [base, base + ".1", base.replace(/\.jsonl$/, ".1.jsonl")]) {
     try {
       rmSync(p, { force: true });
     } catch {
@@ -303,6 +335,46 @@ export function lastTurn(sid: unknown): number {
 
 export function turnEnd(sid: unknown, turn: unknown, reason = "completed"): void {
   append(sid, "turn/end", { turn: toInt(turn, 0), reason: String(reason ?? "") });
+}
+
+/** 审批请求 / 决定：进入事件账本，便于回放与事后审计。 */
+export function approval(sid: unknown, turn: unknown, data: Dict): void {
+  append(sid, "approval", { turn: toInt(turn, 0), ...data });
+}
+
+/** 提问请求 / 回答：进入事件账本，便于回放与事后审计。 */
+export function question(sid: unknown, turn: unknown, data: Dict): void {
+  append(sid, "question", { turn: toInt(turn, 0), ...data });
+}
+
+export interface UnfinishedTurn {
+  turn: number;
+  started_at: number;
+  last_event_at: number;
+}
+
+/**
+ * 只有 turn/start、没有 turn/end 的轮次：进程中断后的恢复提示用。
+ * 只返回最近 20 个，按轮次升序。
+ */
+export function unfinishedTurns(sid: unknown): UnfinishedTurn[] {
+  const open = new Map<number, { started: number; last: number }>();
+  for (const ev of iterEvents(sid)) {
+    const turn = toInt(ev.data["turn"], 0);
+    if (turn <= 0) continue;
+    if (ev.type === "turn/start") {
+      open.set(turn, { started: ev.ts, last: ev.ts });
+    } else if (ev.type === "turn/end") {
+      open.delete(turn);
+    } else {
+      const cur = open.get(turn);
+      if (cur) cur.last = ev.ts;
+    }
+  }
+  return [...open.entries()]
+    .map(([turn, v]) => ({ turn, started_at: v.started, last_event_at: v.last }))
+    .sort((a, b) => a.turn - b.turn)
+    .slice(-20);
 }
 
 export function stepStart(sid: unknown, turn: unknown, step: unknown): void {
@@ -474,6 +546,8 @@ export interface HeaderInput {
   system?: unknown;
   tools?: unknown;
   systems?: unknown;
+  /** 提示词契约版本（来自 agent/prompt.ts），用于回溯行为变化。 */
+  revision?: unknown;
 }
 
 /** 记录一次请求头；system / tools / model 没变就跳过。 */
@@ -528,6 +602,7 @@ export function header(sid: unknown, turn: unknown, step: unknown, input: Header
       header: {
         model: String(input.model ?? ""), provider: String(input.provider ?? ""),
         system: clipped, tools: rawTools, systemHash: sh, toolsHash: th,
+        revision: String(input.revision ?? ""),
       },
     });
     const state: HeaderState = {
@@ -578,6 +653,10 @@ export interface ToolEntry {
   write?: unknown;
   error?: unknown;
   tokens?: unknown;
+  /** 这次模型请求一共试了几次（含首次）。 */
+  attempts?: unknown;
+  /** 工具所属的模型轮次；缺省时沿用 step。 */
+  round?: unknown;
 }
 
 /** 记录一次工具调用与结果；subagent 工具额外记录批次。 */
@@ -601,11 +680,14 @@ export function tool(sid: unknown, turn: unknown, step: unknown, entry: ToolEntr
   const ok = entry.ok === undefined ? true : Boolean(entry.ok);
   append(sid, "tool/result", {
     turn: toInt(turn, 0), step: toInt(step, 0),
+    round: toInt(entry.round ?? step, 0),
     callId, name, ok,
     result: clip(text), resultChars: text.length,
     traceId: String(entry.trace_id ?? ""),
     ms: toInt(entry.ms, 0),
     write: Boolean(entry.write),
+    attempts: toInt(entry.attempts, 0),
+    tokens: toInt(entry.tokens, 0),
     error: ok ? "" : String(entry.error || text.slice(0, 300)),
   });
   if (SUBAGENT_TOOLS.has(name)) {
@@ -1773,16 +1855,19 @@ export function search(
 
 /** 轨迹日志的轻量版本标记（大小 + mtime）。 */
 export function revision(sidIn: unknown): Dict {
-  const out: Dict = {};
-  for (const [key, p] of [["cur", pathOf(sidIn)], ["old", oldPath(sidIn)]] as Array<[string, string]>) {
-    try {
-      const st = statSync(p, { bigint: true });
-      out[key] = [Number(st.size), Number(st.mtimeNs)];
-    } catch {
-      out[key] = [0, 0];
-    }
+  ensureLegacy();
+  let count = 0;
+  let maxId = 0;
+  try {
+    const row = db().query(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
+    ).get(safeSid(sidIn)) as Dict | null;
+    count = Number(row?.["n"] ?? 0);
+    maxId = Number(row?.["m"] ?? 0);
+  } catch {
+    /* 读不到按空轨迹处理 */
   }
-  return out;
+  return { cur: [count, maxId], old: [0, 0] };
 }
 
 function headerDiff(sid: unknown, ev: TrajEvent): string {

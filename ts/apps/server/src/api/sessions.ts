@@ -120,7 +120,7 @@ route("/api/session/new")(async (h) => {
   }
   // SessionStart：钩子可以给新会话注入一段长期上下文（跟着会话保存）。
   try {
-    const hookCtx = sessionStart(String(s["id"]), "");
+    const hookCtx = await sessionStart(String(s["id"]), "");
     if (hookCtx) s["hook_session_context"] = hookCtx.slice(0, 6000);
   } catch {
     /* 钩子 fail-open：失败不影响建会话 */

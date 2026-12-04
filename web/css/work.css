@@ -227,6 +227,16 @@
 }
 .work-empty-title { font-size: var(--fs-sm); }
 .work-empty-sub { margin-top: 6px; font-size: var(--fs-xs); opacity: .8; }
+.work-empty .work-btn { margin-top: 10px; }
+
+/* 加载失败：内联错误卡 + 重试（toast 会消失，不能当唯一反馈） */
+.work-load-error {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  margin-bottom: var(--sp-3); padding: 10px var(--sp-3);
+  border: 1px solid var(--danger-line); border-radius: var(--radius-md);
+  background: var(--danger-soft); font-size: var(--fs-sm);
+}
+.work-load-error-text { flex: 1 1 auto; }
 
 /* ---------- 弹窗 ---------- */
 .work-modal {

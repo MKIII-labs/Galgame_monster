@@ -220,8 +220,9 @@ html.embed #btn-sidebar-top { display: none !important; }
 /* ---------------- 右侧检查器 ---------------- */
 
 #inspector {
-  flex: 0 0 320px;
-  width: 320px;
+  position: relative;
+  flex: 0 0 var(--insp-w, 320px);
+  width: var(--insp-w, 320px);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -230,6 +231,14 @@ html.embed #btn-sidebar-top { display: none !important; }
   border-left: 1px solid var(--border);
 }
 #inspector.hidden { display: none; }
+
+/* 宽度拖拽条：压在左边框上，不额外占布局宽度；双击恢复 320px */
+.insp-resizer {
+  position: absolute; left: -2px; top: 0; bottom: 0; z-index: 4;
+  width: 5px; cursor: col-resize;
+  transition: background var(--t-press) var(--ease);
+}
+.insp-resizer:hover, .insp-resizer.dragging { background: var(--accent); }
 
 .insp-head {
   flex: none;
@@ -247,6 +256,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 }
 .insp-tabs::-webkit-scrollbar { display: none; }
 .insp-tab {
+  position: relative;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--text-dim);
@@ -255,6 +265,15 @@ html.embed #btn-sidebar-top { display: none !important; }
 }
 .insp-tab:hover { background: var(--bg-hover); color: var(--text); }
 .insp-tab.active { background: var(--accent-soft); color: var(--accent); }
+/* 页签角标：变更数等轻量计数，不抢标题文字 */
+.insp-badge {
+  display: inline-block;
+  min-width: 14px; margin-left: 4px; padding: 0 4px;
+  border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: 10px; line-height: 14px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.insp-badge.hidden { display: none; }
 .insp-close {
   flex: none;
   width: 26px;
@@ -304,6 +323,75 @@ html.embed #btn-sidebar-top { display: none !important; }
 }
 .insp-tool.ok { border-color: var(--ok-line); color: var(--ok); }
 .insp-tool.bad { border-color: var(--danger-line); color: var(--danger); }
+
+/* 概览：上下文分项 / 分隔线 / 小标题 / 快捷入口 */
+.insp-ctx-parts { display: flex; flex-direction: column; gap: 6px; }
+.insp-ctx-parts:empty { display: none; }
+.insp-ctx-parts .ctx-part-name { width: 56px; }
+.insp-ctx-parts .ctx-part-val { width: 58px; }
+.insp-sep { height: 1px; background: var(--border); margin: 2px 0; }
+.insp-sect-cap {
+  font-size: var(--fs-2xs); letter-spacing: .06em;
+  color: var(--text-dim); text-transform: uppercase;
+}
+.insp-links { display: flex; gap: 6px; }
+.insp-links .insp-btn { flex: 1 1 0; }
+
+/* 变更：待审查文件 */
+.insp-changes { display: flex; flex-direction: column; gap: 4px; }
+.insp-change {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-input); color: var(--text);
+}
+.insp-change:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.insp-change-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.insp-change-name {
+  font-size: var(--fs-xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.insp-change-path {
+  font-size: var(--fs-2xs); color: var(--text-dim);
+  font-family: var(--mono, monospace);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.insp-change-stat {
+  flex: none; display: flex; gap: 4px;
+  font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
+}
+.insp-change-stat .add { color: var(--ok); }
+.insp-change-stat .del { color: var(--danger); }
+.insp-changes-foot { display: flex; gap: 6px; }
+.insp-changes-foot.hidden { display: none; }
+.insp-changes-foot .insp-btn { flex: 1 1 0; }
+.insp-btn.primary {
+  padding: 6px 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs);
+}
+.insp-btn.primary:hover { filter: brightness(1.06); }
+
+/* 工具：最近一次搜索来源 */
+.insp-sources { display: flex; flex-direction: column; gap: 4px; }
+.insp-source {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 6px 8px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-input); color: var(--text);
+}
+.insp-source:hover { background: var(--bg-hover); }
+.insp-source-n {
+  flex: none; min-width: 16px; color: var(--accent);
+  font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
+}
+.insp-source-t {
+  flex: 1; min-width: 0; font-size: var(--fs-xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.insp-source-s {
+  flex: none; max-width: 40%; font-size: var(--fs-2xs); color: var(--text-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 /* ---------------- 检查器：旁注（历史划词提问） ---------------- */
 .insp-asides { display: flex; flex-direction: column; gap: 6px; }
@@ -1010,6 +1098,7 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
     z-index: 35;
   }
   .insp-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+  .insp-resizer { display: none; }
 
   /* iOS 输入框小于 16px 会触发页面缩放 */
   #input { font-size: 16px; }

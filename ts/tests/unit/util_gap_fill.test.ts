@@ -14,7 +14,6 @@ import {
   readShortcut, samePath, startMenuLnk,
 } from "../../apps/server/src/domain/winShortcut.ts";
 import type { CommandRunner } from "../../apps/server/src/domain/winShortcut.ts";
-import { nudgeMsg } from "../../apps/server/src/domain/chat/nudge.ts";
 import {
   callSignatureWithScript, scriptStamp, shellIdle,
 } from "../../apps/server/src/domain/agent/exec.ts";
@@ -175,13 +174,6 @@ describe("winShortcut", () => {
     expect(calls[0]?.includes("DisplayName")).toBe(true);
     const bad: CommandRunner = () => ({ status: 1, stdout: "", stderr: "denied" });
     expect(ensureAppIdentity("Test.AUMID", "Test App", "", bad).ok).toBe(false);
-  });
-});
-
-describe("chat.nudge", () => {
-  test("nudgeMsg：按通道选提醒", () => {
-    expect(nudgeMsg(true, "native", "text")).toBe("native");
-    expect(nudgeMsg(false, "native", "text")).toBe("text");
   });
 });
 

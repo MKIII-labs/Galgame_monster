@@ -1636,6 +1636,8 @@
   async function open(rel) {
     var root = ensureRoot();
     root.classList.remove('hidden');
+    var oldFail = root.querySelector('.rd-open-fail');
+    if (oldFail) oldFail.remove();
     // 场景化护眼：打开阅读器时按配置决定是否临时切到柔和暖色
     if (typeof refreshEyeCare === 'function') refreshEyeCare();
     if (typeof gmPageIn === 'function') {
@@ -1716,8 +1718,19 @@
       }
     } catch (e) {
       $('.rd-loading', root).classList.add('hidden');
+      // 失败不要直接收起阅读器：保留外壳，给出原因和重试入口
+      var body = root.querySelector('.rd-body');
+      if (body) {
+        var fail = document.createElement('div');
+        fail.className = 'rd-open-fail';
+        fail.innerHTML = '<div class="rd-open-fail-title">打开失败</div>'
+          + '<div class="rd-open-fail-sub">' + escapeHtml(String(e.message || e)) + '</div>'
+          + '<button type="button" class="rd-btn primary" id="rd-open-retry">重试</button>';
+        body.appendChild(fail);
+        var retry = fail.querySelector('#rd-open-retry');
+        if (retry) retry.onclick = function () { open(rel); };
+      }
       toast('打开失败：' + (e.message || e), 'error');
-      close();
     }
   }
 

@@ -27,6 +27,9 @@ import * as git from "../git.ts";
 import { verifyBeforeCommit } from "./commitVerify.ts";
 import * as orchestrator from "../orchestrator.ts";
 import type { ExploreCtx } from "../explore.ts";
+import { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
+
+export { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -35,6 +38,8 @@ export interface ExtraToolResult {
   undo?: UndoOp[] | null;
   /** 联网搜索真正抓过正文的页面（落库 search.pages 用）。 */
   pages?: Array<{ title: string; url: string }>;
+  /** 子代理消耗的 token（explore / delegate），供用量分账。 */
+  tokens?: number;
 }
 
 export interface ExtraToolContext {
@@ -56,11 +61,6 @@ export interface ExtraToolContext {
   /** 子代理执行上下文（sandbox / emit / stop / allowOutside 等由 chat 填好）。 */
   exploreCtx?: Partial<ExploreCtx>;
 }
-
-/** 写类扩展工具：走写入审批，执行结果带 undo。 */
-export const EXTRA_WRITE_TOOLS = new Set([
-  "doc_create", "asset_convert", "asset_atlas", "asset_inline", "lsp_rename",
-]);
 
 /** archify 只有 finalize 会写产物。 */
 export function extraWritesFiles(name: string, args: unknown): boolean {
@@ -126,7 +126,8 @@ function fnTool(name: string, description: string, props: Dict, required: string
 function readExtraSchemas(): Dict[] {
   return [
     fnTool("search_code",
-      "按关键词 / 正则检索代码库（BM25 + 符号加权；只看沙箱内的文本文件）", {
+      "按关键词 / 语义检索代码库（BM25 + 符号加权；只看沙箱内的文本文件）。"
+      + "只是找文件名或纯文本片段用 search_files，先看仓库结构用 repo_map", {
         query: { type: "string", description: "关键词或自然语言描述" },
         pattern: { type: "string", description: "可选：正则表达式" },
         path: { type: "string", description: "可选：限定目录或文件" },
@@ -249,7 +250,8 @@ function mediaSchemas(): Dict[] {
         timeout: { type: "integer", description: "单张截图超时秒数，默认 90" },
       }, ["path"]),
     fnTool("geometry_compare",
-      "多视图几何对照：按视角配对，算轮廓 IoU / SSIM / 主色 / 比例差与 0–100 分", {
+      "多视图几何对照：按视角配对，算轮廓 IoU / SSIM / 主色 / 比例差与 0–100 分。"
+      + "只有单视图的两张图时用 image_compare", {
         reference: { type: "array", items: { type: "string" } },
         candidate: { type: "array", items: { type: "string" } },
         names: { type: "array", items: { type: "string" } },
@@ -327,12 +329,16 @@ function mediaSchemas(): Dict[] {
     fnTool("see_image",
       "真的看一眼图片，回传视觉模型描述。可用 paths 一次传多张做对照", {
         path: { type: "string", description: "单张图片；未选择沙箱目录时用绝对路径" },
-        paths: { type: "array", items: { type: "string" }, description: "可选：多张图片" },
+        paths: {
+          type: "array", items: { type: "string" },
+          description: "可选：多张图片；path 与 paths 至少给一个",
+        },
         question: { type: "string", description: "可选：重点看什么 / 要比什么" },
         native: { type: "boolean", description: "默认 true；false 只返回文字描述" },
       }, []),
     fnTool("image_compare",
-      "对照两张图，输出客观指标：IoU / 宽高比差 / SSIM / 主色差 / 总分 0–100", {
+      "对照两张单视图图片，输出客观指标：IoU / 宽高比差 / SSIM / 主色差 / 总分 0–100。"
+      + "多视图按视角配对请用 geometry_compare", {
         reference: { type: "string" },
         candidate: { type: "string" },
         region: { type: "array", items: { type: "number" }, description: "可选：[x, y, w, h]（0–1）" },
@@ -535,10 +541,29 @@ function computerSchemas(): Dict[] {
         ref: { type: "string" },
       }, []),
     fnTool("computer_shot",
-      "截图并让视觉模型描述；判断配色 / 布局 / 画布观感时用", {
+      "截图并让视觉模型描述；判断配色 / 布局 / 画布观感时用。"
+      + "页面在后台 / 被遮挡时截图可能失败，改用 computer_see", {
         target: { type: "string", description: "桌面窗口编号，如 w1；省略 = 浏览器" },
       }, []),
     fnTool("computer_windows", "列出允许操作的桌面窗口", {}, []),
+    fnTool("computer_resize",
+      "设置受控浏览器的视口 / 设备模拟；验证响应式或桌面布局前先调用", {
+        width: { type: "integer", description: "视口宽，240–3840" },
+        height: { type: "integer", description: "视口高，240–2160" },
+        device_scale_factor: { type: "number", description: "设备像素比，默认 1" },
+        mobile: {
+          type: "boolean",
+          description: "是否模拟移动端触摸；页面需有 viewport meta，否则按 980px 布局视口",
+        },
+        reset: { type: "boolean", description: "true = 清除覆盖，恢复窗口实际尺寸" },
+      }, []),
+    fnTool("computer_tabs",
+      "管理受控浏览器的标签页：list / new / select / close", {
+        action: { type: "string", enum: ["list", "new", "select", "close"] },
+        id: { type: "string", description: "标签页 id；select / close 时可用" },
+        index: { type: "integer", description: "标签页序号（从 1 开始）；select / close 时可用" },
+        url: { type: "string", description: "new 时可选：新标签页地址" },
+      }, ["action"]),
   ];
 }
 
@@ -697,7 +722,7 @@ export async function runExtraTool(
     }
     if (name === "check_code") return { text: await checkCode(root, a) };
     if (name === "doc_create") return await docCreate(root, a);
-    if (name === "deploy_site") return { text: tDeploySite(root, a) };
+    if (name === "deploy_site") return { text: await tDeploySite(root, a) };
     if (name === "open_preview") {
       const url = strOf(a["url"]).trim();
       if (url) return { text: "已打开预览：" + await startDevPreview(url) };
@@ -748,7 +773,7 @@ export async function runExtraTool(
     if (name === "render_views") return await media.tRenderViews(root, a, { sid: ctx.sid });
     if (name === "geometry_compare") return await media.tGeometryCompare(root, a, true);
     if (name === "scene_assert") return await media.tSceneAssert(root, a, { sid: ctx.sid });
-    if (name === "archify") return media.tArchify(root, a, { sid: ctx.sid });
+    if (name === "archify") return await media.tArchify(root, a, { sid: ctx.sid });
     if (name === "asset_scan") return await media.tAssetScan(root, a, true);
     if (name === "asset_convert") return await media.tAssetConvert(root, a);
     if (name === "asset_atlas") return await media.tAssetAtlas(root, a);
@@ -932,12 +957,16 @@ export async function runExtraTool(
         a["allow_write"] = true;
       }
       if (cfg["agent_explore_background"] === false) a["background"] = false;
-      return { text: ex.formatResults(await ex.run(a, ectx)) };
+      const res = await ex.run(a, ectx);
+      return { text: ex.formatResults(res), tokens: intOf(res["tokens"]) };
     }
     if (name === "delegate") {
       const dl = await import("../delegate.ts");
       const res = await dl.run(a, ectx);
-      return { text: strOf(res["text"]) || ("【delegate】" + strOf(res["error"] || "没有结果")) };
+      return {
+        text: strOf(res["text"]) || ("【delegate】" + strOf(res["error"] || "没有结果")),
+        tokens: intOf(res["tokens"]),
+      };
     }
     if (name === "explore_status") {
       const ex = await import("../explore.ts");
@@ -945,7 +974,8 @@ export async function runExtraTool(
     }
     if (name === "explore_result") {
       const ex = await import("../explore.ts");
-      return { text: fmtBgResult(ex.result(a["batch"]), ex.formatResults) };
+      const res = ex.result(a["batch"]);
+      return { text: fmtBgResult(res, ex.formatResults), tokens: intOf(res["tokens"]) };
     }
     if (name === "explore_cancel") {
       const ex = await import("../explore.ts");
@@ -954,7 +984,8 @@ export async function runExtraTool(
     }
     if (name === "explore_followup") {
       const ex = await import("../explore.ts");
-      return { text: ex.formatFollowup(await ex.followup(a, ectx)) };
+      const res = await ex.followup(a, ectx);
+      return { text: ex.formatFollowup(res), tokens: intOf(res["tokens"]) };
     }
   } catch (e) {
     return { text: "❌ 工具执行出错：" + ((e as Error).message ?? String(e)) };

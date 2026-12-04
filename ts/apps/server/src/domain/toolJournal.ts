@@ -150,20 +150,45 @@ export function pending(
 ): Dict[] {
   const intents = new Map<string, Dict>();
   const done = new Set<string>();
+  const recovered = new Set<string>();
   for (const item of load(sid, dataDir)) {
     const typ = item["type"];
     const cid = String(item["call_id"] ?? "");
     if (typ === "intent" && cid) intents.set(cid, item);
     else if (typ === "outcome" && cid) done.add(cid);
+    else if (typ === "recovered" && cid) recovered.add(cid);
   }
   const out: Dict[] = [];
   for (const [cid, item] of intents) {
-    if (done.has(cid)) continue;
+    if (done.has(cid) || recovered.has(cid)) continue;
     if (sideEffectOnly && !item["side_effecting"]) continue;
     out.push(item);
   }
   out.sort((a, b) => Number(a["ts"] ?? 0) - Number(b["ts"] ?? 0));
   return out;
+}
+
+/**
+ * 已把「结果未知」提示交给模型后调用：标记这些调用已核对，
+ * 避免进程重启后每一轮都重复告警。返回本次标记的条数。
+ */
+export function acknowledgePending(
+  sid: unknown,
+  dataDir?: string,
+  reason = "已提示模型核实外部状态",
+): number {
+  const items = pending(sid, dataDir);
+  for (const item of items) {
+    const cid = String(item["call_id"] ?? "");
+    if (!cid) continue;
+    append(sid, {
+      ts: Date.now() / 1000,
+      type: "recovered",
+      call_id: cid,
+      reason: String(reason ?? ""),
+    }, dataDir);
+  }
+  return items.length;
 }
 
 /** 给模型看的一段恢复提示；没有未知结果时返回空串。 */

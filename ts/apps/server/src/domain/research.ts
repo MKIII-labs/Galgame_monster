@@ -22,6 +22,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
+import { clipText } from "./textclip.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -480,7 +481,7 @@ export class Ledger {
     if (recent.length) {
       lines.push("最近来源：");
       for (const s of recent) {
-        const snip = str(s.snippet).trim().split(/\s+/).filter(Boolean).join(" ").slice(0, 80);
+        const snip = clipText(str(s.snippet).trim().split(/\s+/).filter(Boolean).join(" "), 80);
         const site = s.site ? " —— " + str(s.site) : "";
         lines.push(
           `[${toInt(s.n)}] ${str(s.title) || "(无标题)"}${site} —— ${str(s.url)}`

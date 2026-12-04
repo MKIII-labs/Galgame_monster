@@ -201,6 +201,59 @@ async function main(): Promise<void> {
   check("当前笔记追加", String(curGet["content"] ?? "").includes("## 对话摘录")
     && String(curGet["content"] ?? "").includes("> 丁"), String(curGet["content"]).slice(-200));
 
+  // 整段记入：保留 Markdown 结构（标题 / 列表），不再逐行加 "> "
+  const wholeCap = await post(base, "/api/notes/capture", {
+    text: "# 小节\n\n- 甲\n- 乙", role: "ai", msg_index: 6, session_id: SID,
+    whole: true, target: "new", title: "整段摘录",
+  });
+  check("整段记入新笔记", wholeCap["ok"] === true, JSON.stringify(wholeCap));
+  const wholeGet = await post(base, "/api/notes/get", { path: "整段摘录.md" });
+  const wholeBody = String(wholeGet["content"] ?? "");
+  check("整段保留 Markdown 且不逐行引用",
+    wholeBody.includes("## 对话摘录") && wholeBody.includes("### 小节")
+      && !wholeBody.includes("> #") && !wholeBody.includes("> -"),
+    wholeBody.slice(0, 300));
+
+  // 问答对：with_question 只影响来源行标注
+  const paired = await post(base, "/api/notes/capture", {
+    text: "问：什么是导数？\n\n答：瞬时变化率。", role: "ai", msg_index: 7,
+    session_id: SID, with_question: true, target: "new", title: "问答对",
+  });
+  check("问答对写入", paired["ok"] === true, JSON.stringify(paired));
+  const pairedGet = await post(base, "/api/notes/get", { path: "问答对.md" });
+  check("问答对来源标注", String(pairedGet["content"] ?? "").includes("#7（含提问）"),
+    String(pairedGet["content"] ?? "").slice(0, 200));
+
+  // 同一条消息再次记入同一篇笔记：原地更新，不追加重复块
+  const up1 = await post(base, "/api/notes/capture", {
+    text: "初稿", role: "ai", msg_index: 8, session_id: SID,
+    whole: true, target: "new", title: "可更新",
+  });
+  const up2 = await post(base, "/api/notes/capture", {
+    text: "完整版内容", role: "ai", msg_index: 8, session_id: SID,
+    whole: true, target: "current", path: "可更新.md",
+  });
+  check("同一消息再次记入返回 updated", up1["ok"] === true && up2["ok"] === true
+    && up2["updated"] === true && up2["deduped"] === false, JSON.stringify(up2));
+  const upGet = await post(base, "/api/notes/get", { path: "可更新.md" });
+  const upBody = String(upGet["content"] ?? "");
+  check("原地更新只保留一个摘录块",
+    upBody.includes("完整版内容") && !upBody.includes("初稿")
+      && (upBody.match(/## 对话摘录/g) || []).length === 1
+      && (upBody.match(/来源：AI 回复 · #8/g) || []).length === 1,
+    upBody.slice(0, 400));
+
+  // 超长内容按 3 万字截断（不再静默停在 1.2 万）
+  const longText = "A".repeat(31000);
+  await post(base, "/api/notes/capture", {
+    text: longText, role: "user", msg_index: 9, session_id: SID,
+    whole: true, target: "new", title: "长文",
+  });
+  const longGet = await post(base, "/api/notes/get", { path: "长文.md" });
+  const longBody = String(longGet["content"] ?? "");
+  check("长内容截断到 3 万字", longBody.length > 29000 && longBody.length < 30600,
+    String(longBody.length));
+
   const curMiss = await post(base, "/api/notes/capture", {
     text: "戊", target: "current", path: "不存在.md",
   });

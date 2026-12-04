@@ -38,19 +38,41 @@ export function buildVisionContent(text: unknown, images: VisionImage[]): Dict[]
   return parts;
 }
 
+export interface RecognizeResult {
+  ok: boolean;
+  text: string;
+  /** 失败原因（含 ⚠️/❌ 前缀，便于直接展示） */
+  reason: string;
+}
+
+/** 识别失败判定：只认稳定的前缀，不依赖调用方自己 startsWith。 */
+export function isRecognizeFailure(text: unknown): boolean {
+  return /^[⚠❌]/u.test(String(text ?? "").trim());
+}
+
+function recognizeOutcome(content: unknown): RecognizeResult {
+  const t = String(content ?? "").trim();
+  if (!t) return { ok: false, text: "", reason: "⚠️ 识别结果为空，请重试或更换图片" };
+  if (isRecognizeFailure(t)) return { ok: false, text: "", reason: t };
+  return { ok: true, text: t, reason: "" };
+}
+
 /**
- * 按指定通道（chat | vision）识别一张图。返回识别文本或 ⚠️/❌ 说明。
- * 与 Python 一致：任何失败都以 ⚠️/❌ 开头，调用方据此判定「没识别成功」。
+ * 按指定通道（chat | vision）识别一张图，返回结构化结果。
+ * 与 Python 一致：失败说明仍以 ⚠️/❌ 开头，便于展示；调用方用 ok 判定。
  */
-export async function recognizeWith(
+export async function recognizeResult(
   provider: "chat" | "vision", mime: string, b64: string,
   question = "", maxTokens?: number,
-): Promise<string> {
+): Promise<RecognizeResult> {
   const useChat = provider === "chat";
   const [apiKey, apiUrl, apiModel] = getApiConf(provider);
   if (!apiKey) {
     const who = useChat ? "聊天" : "图像";
-    return `⚠️ 尚未配置${who} API 密钥，请在「设置 → ${who} API」中填写。`;
+    return {
+      ok: false, text: "",
+      reason: `⚠️ 尚未配置${who} API 密钥，请在「设置 → ${who} API」中填写。`,
+    };
   }
   // 用聊天模型识图时固定走 OpenAI 兼容的多模态格式
   const protocol = useChat ? "openai" : getApiProtocol("vision");
@@ -105,7 +127,10 @@ export async function recognizeWith(
     });
     if (!resp.ok) {
       const body = await resp.text();
-      return `❌ 识别出错：HTTP ${resp.status}\n响应内容：${body}`;
+      return {
+        ok: false, text: "",
+        reason: `❌ 识别出错：HTTP ${resp.status}\n响应内容：${body}`,
+      };
     }
     const result = await resp.json() as Dict;
     recordLlmUsage(result["usage"] ?? {}, apiModel, "vision", provider, apiUrl);
@@ -121,10 +146,19 @@ export async function recognizeWith(
       const msg = choices[0]?.["message"];
       content = normalizeContent(msg && typeof msg === "object" ? (msg as Dict)["content"] : "");
     }
-    return content.trim() || "⚠️ 识别结果为空，请重试或更换图片";
+    return recognizeOutcome(content);
   } catch (e) {
-    return `❌ 识别出错：${(e as Error).message}`;
+    return { ok: false, text: "", reason: `❌ 识别出错：${(e as Error).message}` };
   }
+}
+
+/** 兼容旧调用：成功返回正文，失败返回 ⚠️/❌ 说明文本。 */
+export async function recognizeWith(
+  provider: "chat" | "vision", mime: string, b64: string,
+  question = "", maxTokens?: number,
+): Promise<string> {
+  const r = await recognizeResult(provider, mime, b64, question, maxTokens);
+  return r.ok ? r.text : r.reason;
 }
 
 const SHOT_QUESTION = "这是一个网页 / 小游戏的渲染截图。只描述你**看到**的，不要猜功能："
@@ -143,11 +177,16 @@ export async function describeShot(b64: string, maxChars = DESC_MAX): Promise<st
   const first = useChatForVision() ? "chat" : "vision";
   const second = first === "chat" ? "vision" : "chat";
   let text = "";
+  let reason = "";
   for (const provider of [first, second] as const) {
-    text = await recognizeWith(provider, "image/png", b64, SHOT_QUESTION);
-    if (!text.startsWith("❌") && !text.startsWith("⚠️")) break;
+    const r = await recognizeResult(provider, "image/png", b64, SHOT_QUESTION);
+    if (r.ok) {
+      text = r.text;
+      break;
+    }
+    reason = r.reason;
   }
   const out = String(text ?? "").trim();
-  if (!out) return "⚠️ 视觉模型没有返回描述";
+  if (!out) return reason || "⚠️ 视觉模型没有返回描述";
   return out.slice(0, Math.max(1, maxChars));
 }

@@ -6,6 +6,9 @@ describe("agent job", () => {
   test("NO_FINDINGS：只有首行且整段很短才算无发现", () => {
     expect(findingsOf(NO_FINDINGS)).toBe(false);
     expect(findingsOf("NO_FINDINGS（今天无变化）")).toBe(false);
+    expect(findingsOf("`NO_FINDINGS`")).toBe(false);
+    expect(findingsOf("**NO_FINDINGS**。")).toBe(false);
+    expect(findingsOf("NO FINDINGS")).toBe(false);
     expect(findingsOf("no_findings")).toBe(false);
     expect(findingsOf("")).toBe(false);
   });

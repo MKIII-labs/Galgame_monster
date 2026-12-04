@@ -252,7 +252,7 @@ export async function compressHistory(
   const lines: string[] = [];
   // PreCompact：钩子可以在压缩前追加「必须保住」的内容
   try {
-    const pre = hooks.preCompact(String(s["id"] ?? ""), String(s["sandbox"] ?? ""));
+    const pre = await hooks.preCompact(String(s["id"] ?? ""), String(s["sandbox"] ?? ""));
     for (const c of pre.contexts ?? []) lines.push("【hook 追加】" + c);
   } catch {
     /* 钩子坏了不能拦住压缩 */

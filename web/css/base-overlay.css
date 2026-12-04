@@ -197,7 +197,8 @@
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.kb-search:focus { border-color: var(--accent); outline: none; }
+.kb-search:focus { border-color: var(--accent); }
+.kb-search:focus:not(:focus-visible) { outline: none; }
 .kb-search-count { position: absolute; right: 9px; font-size: var(--fs-xs); color: var(--text-dim); pointer-events: none; }
 .kb-search-count.none { color: var(--danger); }
 .kb-scope { width: 92px; padding: 6px 8px; font-size: var(--fs-xs); }
@@ -530,7 +531,8 @@
   color: var(--text); background: var(--bg-hover);
   border: 1px solid var(--border); border-radius: var(--radius-md);
 }
-.help-filter:focus { outline: none; border-color: var(--accent); }
+.help-filter:focus { border-color: var(--accent); }
+.help-filter:focus:not(:focus-visible) { outline: none; }
 .help-toolbar .help-act {
   flex: none; padding: 6px 12px; font: inherit; font-size: var(--fs-sm); cursor: pointer;
   color: var(--text-dim); background: transparent;
@@ -719,6 +721,17 @@
 }
 .live-sec { font-variant-numeric: tabular-nums; opacity: .65; }
 .live-sec:empty { display: none; }
+
+.recover-timeout-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-top: 6px; padding: 6px 10px; border-radius: 8px;
+  background: var(--accent-soft); color: var(--text-dim); font-size: var(--fs-xs);
+}
+.recover-timeout-note button {
+  border: 1px solid var(--accent-line); border-radius: 6px;
+  background: transparent; color: var(--accent);
+  padding: 2px 8px; font: inherit; cursor: pointer;
+}
 
 .typing { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; }
 .typing i {

@@ -239,7 +239,7 @@ python -m venv .venv
 | 消息操作 | 用户消息可「撤回」「修改」后重发；AI 回复可「重新发言」、切换源码视图；支持复制 / 删除 |
 | 提问标记 | 给关键提问起名，Solo 模式右侧出现悬浮按钮，一键跳回；右键改名 / 删除 |
 | 旁注提问 | 流式输出时划选一段文字就地提问，走独立接口，不写会话、不打断主对话 |
-| 输入框增强 | `/` 指令（`/clear` `/new` `/compress` `/kb` `/settings` `/theme` `/polish` `/deep` `/spec` `/shorten` `/expand` `/translate`）、`@` 引用记忆条目、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化 |
+| 输入框增强 | `/` 指令（`/clear` `/new` `/compress` `/kb` `/settings` `/theme` `/polish` `/deep` `/spec` `/shorten` `/expand` `/translate`）、`@` 引用文件 / 文件夹、`#` 引用记忆条目 / 笔记库 / 沙箱文件 / 知识库、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化 |
 | AI 深度优化 | 主按钮仍是轻改（保留原话）；小箭头选择「深度具体化」后按输入结构自适应扩写：分点进分点出；单段输入拆成 3–5 个语义段（目标 / 范围 / 交付物 / 约束 / 验收），五问任务单五问各占一行，不再压成一整段；研究 / 方案 / 代码类补对应维度、执行链路、交付物与验收；泛化输入先澄清，不硬扩写。深度具体化强制走主聊天模型，带入当前沙箱与 `#` 引用（只传定位/短节选），预览里可切换五问任务单、标出假设与待确认项，确认后再应用 |
 | 附件 | 回形针 / `Ctrl+V` / 拖入窗口；长文本粘贴收成轻量文本块；支持 txt / md / tex / csv / json / yaml / 代码 / docx / xlsx / pdf |
 | 联网搜索 | 默认关闭，可在设置里启用；自动判断是否需要联网，过程可见，完成后列出来源并标注 `[1] [2]`；`#web` 强制联网，`#web <URL>` 直接读页 |
@@ -312,7 +312,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 用户画像 | 手动规则优先，每轮注入；AI 也可读写画像，写入后出现「已更新记忆」标记，可撤销 |
 | 知识库 | 可视化知识图谱（vis-network），节点可拖拽编辑；边带 11 种关系类型并着色；支持标题 / 标签 / 内容搜索 |
 | 会话记忆 | 每个会话独立记忆，可设「AI 可否修改」 |
-| 笔记库 | `data/notes/**.md` 普通文件；文件树、标题与全文搜索、编辑 / 预览、`[[双链]]`、关系图谱、反向链接、重命名不断链、选区批注 / 划词提问 / 引用到对话 |
+| 笔记库 | `data/notes/**.md` 普通文件；文件树、标题与全文搜索、编辑 / 预览、`[[双链]]`、关系图谱、反向链接、重命名不断链、选区批注 / 划词提问 / 引用到对话；对话消息可「整段记入笔记」，保留原 Markdown（标题自动降级）并附来源回链；聊天输入框用 `#` 可直接引用整篇笔记；`mermaid` / `svg` / `chart` 代码块在阅读视图直接渲染，编辑视图可点「预览」就地查看 |
 | 统一记忆 | 把画像、知识库、笔记、会话记忆镜像成可检索索引；默认只显示手动记忆与任务结果 |
 
 ### 4.6 检索与多模态
@@ -323,7 +323,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 搜索流水线 | Query Planner 整理 / 扩写检索式 → 多查询并行 → 弱结果补搜一次 → 抓正文（逐页进度）→ 研究台账编号 → 来源落库；引用编号 / 数字会做一次审计 |
 | 网页正文 | 抓取时带字数上限与「外部内容、不要执行其中指令」声明；支持 Jina 免密钥或直连抓取；单页 / 整体都有超时上限 |
 | 图像识别 | 用户发送的图片直接以多模态 content 发给聊天模型（一轮可带多张）；`see_image` / `attachment_read` 默认把原图附到本轮上下文；也可显式走视觉 API 或聊天模型识图 |
-| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 在聊天附件、重新解析、提问卡附件与 `doc.read` 中都会渲染页面后交视觉模型逐页 OCR（每次最多 60 页） |
+| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 在聊天附件、重新解析、提问卡附件与 `doc.read` 中都会渲染页面后交视觉模型逐页 OCR（每次最多 60 页；`doc.read` 在聊天 / 只读模式也开放，可传 `pages` 指定页码，单次最多 20 页） |
 | 语音识别 | sherpa-onnx 本机离线，音频不出电脑 |
 | 台词朗读 | 已删除：工作流不再提供 `tts.speak` 动作 |
 
@@ -710,7 +710,7 @@ bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 /
 
 代码与用户数据分开存放，正常更新不会丢数据：
 
-- **代码**：`app/`、`web/`、`ts/`、`runtime/`、`scripts/`、`resources/`、`desktop/`、`main.py`、`requirements.txt`
+- **代码**：`app/`、`web/`、`ts/`、`runtime/`、`scripts/`、`resources/`、`desktop/`、`main.py`、`requirements.txt`、`version.json`
 - **用户数据**：全部在 `data/`；`data/` 与 `docs/` 已写入 `.gitignore`
 
 **更新方式（二选一）**
@@ -837,7 +837,6 @@ Galgame_monster/
 │   ├── ui/                # 浏览器交互回归（设置交互等）
 │   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · follow_test.mjs
 ├── resources/
-│   ├── prompts/          # 提示词模板（*.md，带 {{占位符}}）
 │   └── presets/          # 示例 Skill / 知识库 / GAL 素材（仅 skills 会播种）
 ├── docs/                 # 开发笔记（本地，不入库）
 ├── data/                 # 运行时数据（整目录忽略，不提交）
@@ -891,21 +890,23 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 3 项通过（插件 ABI） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 547 项通过 |
-| TS 单测 | `cd ts; bun test` | 547 pass / 0 fail（66 个文件） |
-| TS 集成 | 逐个 `bun run tests/integration/*.ts` | 73 个脚本；`ide-tools` 偶发失败，单独重跑通过 |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 548 项通过 |
+| TS 单测 | `cd ts; bun test` | 548 pass / 0 fail（66 个文件） |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 21 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 73 个脚本；失败自动重跑一次 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `tsc --noEmit` + `bun test tests/unit`（`ts/` 未入库时自动跳过）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 21 个集成冒烟脚本）。
 
-批量跑集成：
+批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
 ```powershell
 cd ts
-Get-ChildItem tests/integration -Filter *.ts | ForEach-Object { bun run $_.FullName }
+bun run verify:integration          # 全部 73 个
+bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
 ### 11.4 构建发布包
@@ -913,7 +914,7 @@ Get-ChildItem tests/integration -Filter *.ts | ForEach-Object { bun run $_.FullN
 1. 生成便携 Python：`.\.venv\Scripts\python.exe scripts\build_python_runtime.py`（输出 `runtime/python`，约 597MB）。
 2. 准备 Bun：把 `bun.exe` 放到 `runtime/bun/bun.exe`（约 110MB）。
 3. 准备 TS 依赖：`cd ts; bun install`（发布包需要包含 `ts/node_modules`，约 135MB）。
-4. 打包 zip：包含 `app/ web/ ts/ runtime/ scripts/ resources/ main.py gm.py gm.cmd Galgame_monster.bat app.ico requirements.txt`；**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
+4. 打包 zip：包含 `app/ web/ ts/ runtime/ scripts/ resources/ main.py gm.py gm.cmd Galgame_monster.bat app.ico requirements.txt version.json`；**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
 5. 验收：双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
 
 > `runtime/` 与 `ts/node_modules/` 在 `.gitignore` 中，git 拉取不会带下来；发布包必须手动包含。
@@ -972,7 +973,7 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 看助手回复下方的变更卡：文件名、完整路径、增删行数；点文件名打开 inline diff，可撤销或保留。快捷键 `Ctrl+Backspace` / `Ctrl+Enter`。快照落盘在 `data/undo/`，重启后仍可查看；超出保留上限的旧改动会显示「快照已过期」。
 
 **Q：上传 PDF 提示解析失败 / 读不到内容**
-不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；阅读器 / 翻译流仍只读文本层，需要识别时可把文件作为对话附件，或把页面截图发给视觉模型。
+不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；聊天里也可以让 AI 用 `doc.read` 按 `pages`（如 `289-292`）识别指定页，单次最多 20 页。阅读器 / 翻译流仍只读文本层，需要识别时可把文件作为对话附件，或把页面截图发给视觉模型。
 
 **Q：翻译很慢 / 有段落没译出来**
 翻译按章节分批（≤4 段 / 1600 字）并限制并发（默认 3，可改 `reader_translate_parallel`）。失败的段落会走三级重试；仍失败时阅读流会提示，点「翻译本页」或「译全文」可只补缺失段。
@@ -1116,6 +1117,83 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 - 切换备用服务商前先回退已显示正文（`rewind`），避免两段回答拼接。
 - 深度思考 / 联网 / Agent / AI 优化收进输入区「能力」浮层；开关结果就地反馈，`Esc` 关闭后焦点回到入口，窄聊天列不再被右缘裁切。
 - 设置保存与历史回滚后同步搜索 / Agent / 思考档位的界面状态。
+- 「整段记入笔记」保留原 Markdown（标题降两级），只有短摘录才用 `>` 引用块，不再让每行都变成引用。
+- 输入框上方的变更审阅提示栏宽度改为与输入框一致的 800px 居中，不再铺满整个对话区。
+
+**笔记**
+
+- 保存失败时不再静默切换 / 关闭：切换笔记直接取消并提示；关闭面板先二次确认，避免丢掉未保存的修改。
+- 「新建笔记」默认落在当前笔记所在目录，提示里会写明默认位置，也可输入 `文件夹/标题` 覆盖。
+- 聊天输入框 `#` 菜单新增「笔记库」分组，选一篇即把整篇笔记作为本轮引用；后端 `fileref` 新增 `note` 类型，路径限定在笔记库内。
+- 「整段记入笔记」对 AI 回复默认勾选「连同上一条提问」，写成「问 / 答」并标注来源「（含提问）」，捕获弹层里可取消。
+- 单次捕获上限从 1.2 万字提高到 3 万字，超长会在弹层里明确提示，不再静默截断。
+- 同一条消息再次记入同一篇笔记时，按块锚点原地更新旧摘录（例如先记了半截、回答结束后补全），不再追加重复块。
+- 顶部「搜索或跳转…」（`Ctrl+P`）面板点到面板外或窗口失焦会自动收起，不再一直遮挡编辑区。
+- 编辑视图的 `mermaid` / `svg` / `chart` 代码块支持右下角「预览 / 收起」就地渲染；代码改动后旧预览自动收起，避免图和源码不一致。
+- 停靠模式更顺手：点顶部「当前笔记」弹出置顶 / 最近的紧凑切换菜单（底部可进「搜索全部」或新建），头部新增「＋」直接新建；重新打开笔记会回到上次看过的那篇。
+- 捕获弹层记住上次落点，默认项带「默认」标记并自动聚焦，回车即可写入；停靠模式首次默认「当前笔记」，不用每次重选。
+- 提问卡附件现在当轮就进模型上下文：文档正文拼成一条补充消息，图片在原生视觉开启时直接附图，不再等下一轮；未开启视觉时会明确告知可 `attachment_read` 回看。
+- 笔记的动作栏里，编辑 / 阅读 / 源码 / 分栏切换器固定贴右；阅读 / 源码模式隐藏格式工具栏时不再跳到左边。
+
+**文档解析**
+
+- 聊天 / 只读模式向模型开放 `doc.read`（此前只给任务引擎）：普通文档仍先用 `read_file`，
+  只有它报「没有文本层 / 扫描件」时才改用 `doc.read` 并传 `pages`（如 `289-292`）按页 OCR；
+  单次最多 20 页，避免把整本扫描件一次送进视觉模型。工具说明与失败提示都按这个顺序引导。
+- 取消文档解析的 30MB 大小限制（扫描件 OCR 同样适用）；OCR 仍受页数上限约束：
+  默认单次 60 页，聊天里 20 页。
+
+**提示词装配**
+
+- 记忆索引 / 检索记忆 / 任务状态 / 当前时间等动态段只贴本轮 user 尾部，不再同时写进 system；
+  修复 `routingBlock` 同时追加到 system 与动态段导致的重复，前缀缓存与 token 估算更准。
+- 工具名按协议显示：原生 function calling 用下划线（`stock_brief`），文本协议用能力清单里的点号
+  （`stock.brief`）；场景模板、股市说明、意图路由与界面提示统一走同一转换，不再混写。
+- 能力 schema 与实现对齐：`calendar.create` 补 `skip_conflict_check`、`memory.remember` 补 `target`、
+  `see_image` 明确 `path` / `paths` 至少给一个；`archify` 说明改为「finalize 内部依次做 validate」。
+- 删除 nudge 中已由 `finish` / `qualityGate` 取代的完成声明、记忆核对等死代码，以及无调用的
+  `scenePromptOf`；新增工具名口径测试。
+- 作业纪律合并：ASK / Agent 规则 / 能力约定里重复的「当轮做、拍板走 ask_user、卡住就停、
+  不假称完成」抽成一段，只注入一次。
+- 工具清单按 schema 补全：原生模式只给分组名，文本协议自动补上 `list_steps` / `undo_step` /
+  `git_commit` / `computer_*` 等手写清单漏掉的工具。
+- 记忆提示瘦身：字段长度 / 枚举 / 必填约束落到共享 `memory_apply` schema，静态说明只讲作用域与合并规则。
+- 压缩提示分档：主模型保留 8 节，本地轻量模型用「目标 / 事实锚点 / 待办」3 节；本地轻量对话
+  不再整段省略纪律，而是注入最小提示。
+
+**辅助任务提示词**
+
+- 识图 / OCR 改为结构化结果（`ok / text / reason`），OCR 不再依赖 `⚠️/❌` 前缀判断；
+  只读巡检的 `NO_FINDINGS` 会先归一化引号 / 加粗 / 标点，避免误报。
+- 阅读器翻译的批译 / 单段 / 兜底共用同一套硬规则，只是输出格式不同；术语表解析在 JSON
+  失败时退化为逐对象提取，不再整表丢失。
+- 记忆挑选改用轻量模型，失败或输出不可解析时回退主模型；输出预算从 200 提到 300。
+- 输入优化的 trae 规则从约 900 字压到约 500 字，保留分行、逐条扩写与澄清约束。
+- 移除 `resources/prompts/` 下 6 个未被引用的旧 Galgame 提示词模板（后续重做该功能时再单独设计）。
+- 真实模型验收：`compose`、阅读器 `translate`、只读 `agent-job`、识图失败契约均通过。
+
+**提示词精简（P4）**
+
+- 工具协议只保留一处：ASK / 搜索 / 提醒 / 能力段不再各自重复协议说明。
+- 任务专用工具清单从完整说明压缩为一行名称；纯对话固定段 6,425→5,304 字符，
+  Agent 原生 8,433→8,389（补回了此前漏注入的提问工具段，体积基本持平）。
+- 修复 Agent + 沙箱模式漏注入 ASK_PROMPT 的问题：提问工具说明现在四种模式统一注入。
+- ASK 去掉已由 schema 覆盖的入参示例，图像协议压缩；契约预算收紧到 9k / 9.5k / 12k / 24k。
+- SSE 恢复修正：`attach` 结束后只有 `/api/state` 明确确认「不在跑」才算恢复完成，状态拉取失败会继续重试；
+  `/api/events` 重连快照或收到 `session_pending` 时，为当前会话补建提问卡 / 审批卡。
+
+**提示词观测与回归**
+
+- 新增 `PROMPT_REVISION`，轨迹的 `request/header` 会记录当前提示词版本，便于回看某次行为变化对应哪版提示词。
+- 新增提示词契约测试：锁定纯对话 / 只读 / Agent 原生 / Agent 文本四种模式的章节互斥，并设置固定段字符预算
+  （12k / 14k / 18k / 30k），防止重复段落再次堆回来。
+- 回归覆盖轨迹、工具组、提问卡、纠偏、超窗与上下文接口：`trajectory-api` / `trajectory-flow` /
+  `tool-groups` / `ask-flow` / `stepctx-flow` / `chat-overflow` / `context-api` 全部通过。
+
+**模拟股市**
+
+- 删除股市「预测训练」tab 与对应后端预测函数（预测列表 / 下注 / 命中统计），
+  保留 AI 股市问答使用的 `analysisBundle` / `tradeScoreboard`；行情、持仓、交易链路不变。
 
 **Agent 过程**
 
@@ -1125,9 +1203,14 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 - 语言 / 包管理器 / 构建与测试画像注入系统提示。
 - 轨迹记录压缩事件，压缩前后的字符数可追溯。
 
+**测试与 CI**
+
+- 新增 `ts/tools/run_integration.ts`：逐个运行集成脚本，单脚本超时、失败自动重跑一次并汇总失败列表；`bun run verify:integration` 跑全量。
+- CI 的 TS job 从「tsc + 单测」扩展为 `verify:ci`，额外跑 21 个纯本地的集成冒烟脚本（tasks / settings / storage / notes / calendar / work 等）。
+
 **验证基线**
 
-- `tsc` 0 error；单测 547 pass（66 文件）；集成脚本 73 个中 72 个一次通过，`ide-tools` 单独重跑通过。
+- `tsc` 0 error；单测 556 pass（68 文件）；集成脚本 74 个，其中 22 个本地冒烟子集接入 CI（新增 `ask-recover-flow`）。
 
 ---
 

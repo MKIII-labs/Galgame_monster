@@ -62,6 +62,15 @@ describe("input refs", () => {
     expect(refs[0].path).toBe("IDE 问题");
   });
 
+  test("fromClient：note 引用只接受笔记库内的存在文件", async () => {
+    const [refs] = await fromClient([
+      { type: "note", path: "../越界.md" },
+      { type: "note", path: "不存在.md" },
+      { type: "note", path: "" },
+    ], box, [], []);
+    expect(refs).toEqual([]);
+  });
+
   test("saveUpload / 提问卡附件：落盘 + 文本解析", async () => {
     const b64 = Buffer.from("你好，附件\n", "utf8").toString("base64");
     const up = saveUpload("s_ref", "text/plain", b64, "note.txt");

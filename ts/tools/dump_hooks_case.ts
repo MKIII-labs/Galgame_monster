@@ -13,11 +13,11 @@ hooks.clearCache();
 
 const out: Dict = {
   enabled: hooks.enabled(),
-  prompt: hooks.promptContext("hello", "s1"),
-  before: hooks.beforeTool("write_file", { path: "a.txt" }, String(c["dir"] ?? ""), "s1"),
-  after: hooks.afterTool("write_file", { path: "a.txt" }, true, "ok", String(c["dir"] ?? ""), "s1"),
-  session: hooks.sessionStart("s1", String(c["dir"] ?? "")),
-  stop: hooks.stopHook("s1", String(c["dir"] ?? "")),
+  prompt: await hooks.promptContext("hello", "s1"),
+  before: await hooks.beforeTool("write_file", { path: "a.txt" }, String(c["dir"] ?? ""), "s1"),
+  after: await hooks.afterTool("write_file", { path: "a.txt" }, true, "ok", String(c["dir"] ?? ""), "s1"),
+  session: await hooks.sessionStart("s1", String(c["dir"] ?? "")),
+  stop: await hooks.stopHook("s1", String(c["dir"] ?? "")),
 };
 out["exists"] = Boolean(join(String(c["dir"] ?? "."), "hook.js"));
 process.stdout.write("###RESULT###" + JSON.stringify(out));

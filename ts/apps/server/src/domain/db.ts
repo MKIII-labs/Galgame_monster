@@ -221,6 +221,73 @@ CREATE TABLE IF NOT EXISTS documents (
   created_at  REAL NOT NULL,
   updated_at  REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS usage_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts         REAL NOT NULL,
+  source     TEXT NOT NULL DEFAULT 'chat',
+  session_id TEXT NOT NULL DEFAULT '',
+  model      TEXT NOT NULL DEFAULT '',
+  data       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_events(ts);
+CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, ts);
+
+CREATE TABLE IF NOT EXISTS usage_archive (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  bucket TEXT NOT NULL DEFAULT '',
+  data   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_archive_bucket ON usage_archive(bucket);
+
+CREATE TABLE IF NOT EXISTS usage_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+/* 使用时长：按「本地日期 + 小时 + 界面分类」聚合。
+   只累计前台活跃秒数，不保存任何操作内容。 */
+CREATE TABLE IF NOT EXISTS activity_buckets (
+  day        TEXT NOT NULL,
+  hour       INTEGER NOT NULL,
+  category   TEXT NOT NULL DEFAULT 'other',
+  seconds    REAL NOT NULL DEFAULT 0,
+  updated_at REAL NOT NULL,
+  PRIMARY KEY (day, hour, category)
+);
+CREATE INDEX IF NOT EXISTS idx_activity_day ON activity_buckets(day);
+
+CREATE TABLE IF NOT EXISTS trajectory_events (
+  id   INTEGER PRIMARY KEY AUTOINCREMENT,
+  sid  TEXT NOT NULL,
+  seq  TEXT NOT NULL,
+  ts   INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_traj_sid ON trajectory_events(sid, id);
+
+CREATE TABLE IF NOT EXISTS trajectory_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS tool_trace (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  sid      TEXT NOT NULL,
+  trace_id TEXT NOT NULL,
+  ts       REAL NOT NULL DEFAULT 0,
+  tool     TEXT NOT NULL DEFAULT '',
+  ok       INTEGER NOT NULL DEFAULT 1,
+  ms       INTEGER NOT NULL DEFAULT 0,
+  data     TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_trace_sid ON tool_trace(sid, trace_id);
+
+CREATE TABLE IF NOT EXISTS tool_trace_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
 `;
 
 let DB_FILE = resolve(DATA_DIR, "assistant.db");

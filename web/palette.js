@@ -73,8 +73,8 @@
       });
     });
     out.push({
-      group: '操作', label: '打开检查器', sub: '上下文 / 工具 / 用量 / 轨迹',
-      run: () => { if (window.uiShell) window.uiShell.openInspector(); },
+      group: '操作', label: '打开检查器', sub: '概览 / 计划 / 变更 / 工具 / 旁注',
+      run: () => { if (window.uiShell) window.uiShell.toggleInspector(); },
     });
 
     SETTINGS.forEach(([tab, label]) => {

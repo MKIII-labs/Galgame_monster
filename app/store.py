@@ -4,12 +4,27 @@ import collections
 import json
 import os
 import random
+import re
 import threading
 import time
 import uuid
 
-APP_VERSION = "3.6.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _read_app_version():
+    """版本唯一源：仓库根目录 version.json（读不到时用兜底值）。"""
+    try:
+        with open(os.path.join(ROOT, "version.json"), "r", encoding="utf-8") as f:
+            v = str((json.load(f) or {}).get("version") or "").strip()
+        if re.match(r"^\d+\.\d+\.\d+", v):
+            return v
+    except Exception:
+        pass
+    return "3.6.0"
+
+
+APP_VERSION = _read_app_version()
 WEB_DIR = os.path.join(ROOT, "web")
 # 运行时数据（整目录 gitignore）。GM_DATA_DIR 仅用于迁移期的隔离测试
 # （parity 会起第二个 Python 进程指向临时目录），不设置时行为与从前完全一致。

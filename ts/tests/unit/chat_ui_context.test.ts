@@ -11,7 +11,7 @@ test("ui_context：模拟股市上下文压成一行", () => {
   expect(line).toContain("对局 g_1");
   expect(line).toContain("模拟日 2026-12-02");
   expect(line).toContain("正在看 600519");
-  expect(line).toContain("优先调用 stock.*");
+  expect(line).toContain("优先调用模拟股市相关能力");
 });
 
 test("ui_context：非大厅 / 非股市 / 关闭大厅提示时不注入", () => {

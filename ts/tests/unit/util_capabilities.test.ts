@@ -9,7 +9,9 @@ import { agentToolSchemas, applyHiddenTools, dedupeToolSchemas } from "../../app
 import { memoryToolSchema } from "../../apps/server/src/domain/memTool.ts";
 import { normalizeToolName } from "../../apps/server/src/domain/agent/registry.ts";
 import { closeCurrent, configureDatabase } from "../../apps/server/src/domain/db.ts";
+import { MEMORY_OP_ITEM_SCHEMA } from "../../apps/server/src/domain/memTool.ts";
 import { createEvent, dueReminders } from "../../apps/server/src/domain/calendar.ts";
+import { parsePageRange } from "../../apps/server/src/domain/docRead.ts";
 
 test("能力清单：对话能力与任务能力分开", () => {
   const ids = chatItems().map((c) => c.id);
@@ -18,7 +20,7 @@ test("能力清单：对话能力与任务能力分开", () => {
   expect(ids).toContain("memory.apply");
   expect(ids).toContain("note.search");
   expect(ids).toContain("stock.brief");
-  expect(ids).not.toContain("doc.read");
+  expect(ids).toContain("doc.read");
   expect(ids).not.toContain("search.web");
   expect(ids).not.toContain("read_file");
 });
@@ -30,7 +32,7 @@ test("原生 schema 暴露能力工具，memory_apply 带详细 ops", () => {
   expect(names).toContain("task_create");
   expect(names).toContain("stock_brief");
   expect(names).toContain("set_reminder");
-  expect(names).not.toContain("doc_read");
+  expect(names).toContain("doc_read");
   const mem = schemas.find((s) => (s as { function?: { name?: string } }).function?.name === "memory_apply") as {
     function: {
       parameters: {
@@ -47,6 +49,18 @@ test("原生 schema 暴露能力工具，memory_apply 带详细 ops", () => {
   };
   expect(mem.function.parameters.properties.ops.items.required).toEqual(["scope", "op"]);
   expect(mem.function.parameters.properties.ops.items.properties.op.enum).toContain("append_note");
+});
+
+test("记忆 ops schema 带字段约束", () => {
+  const props = (MEMORY_OP_ITEM_SCHEMA as unknown as {
+    properties: Record<string, Record<string, unknown>>;
+  }).properties;
+  expect(props["title"]["maxLength"]).toBe(20);
+  expect(props["size"]["minimum"]).toBe(8);
+  expect(props["size"]["maximum"]).toBe(60);
+  expect(props["color"]["enum"]).toContain("红");
+  expect((props["relation"]["enum"] as string[]).length).toBeGreaterThan(5);
+  expect(props["op"]["enum"]).toContain("append_note");
 });
 
 test("工具组过滤：摘掉隐藏工具并补 tool_search，空集合原样返回", () => {
@@ -89,6 +103,15 @@ test("下划线工具名能归一成能力 id", () => {
   expect(normalizeToolName("note_search")).toBe("note.search");
   expect(normalizeToolName("memory_apply")).toBe("memory.apply");
   expect(normalizeToolName("stock_brief")).toBe("stock.brief");
+});
+
+test("OCR 页码范围解析", () => {
+  expect(parsePageRange("289-292")).toEqual([289, 292]);
+  expect(parsePageRange(" 7 ")).toEqual([7, 7]);
+  expect(parsePageRange("292-289")).toEqual([289, 292]);
+  expect(parsePageRange("289–292")).toEqual([289, 292]);
+  expect(parsePageRange("abc")).toBeNull();
+  expect(parsePageRange("")).toBeNull();
 });
 
 test("日程到点提醒只触发一次", async () => {

@@ -12,6 +12,7 @@ import { resolvePath } from "./agent/sandbox.ts";
 import { diffText } from "./git.ts";
 import { loadKb } from "./kb.ts";
 import { extract as docExtract, pdfPageText } from "./docparse.ts";
+import { noteTitle, readNote } from "./notes.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -309,6 +310,15 @@ function virtualRef(title: string, text: unknown, limit = MAX_REF_CHARS): Dict |
   return { path: title, virtual: true, text: body };
 }
 
+/** 笔记库整篇引用：正文在发送时现取，路径越界 / 不存在时返回 null。 */
+export function noteRef(rel: unknown): Dict | null {
+  const path = String(rel ?? "").trim();
+  if (!path) return null;
+  const text = readNote(path);
+  if (text === null) return null;
+  return virtualRef(`笔记《${noteTitle(path)}》`, text, 20000);
+}
+
 /** 项目规则：沙箱根目录的 AGENTS.md / CLAUDE.md。 */
 export function projectRules(sandbox: unknown): string {
   const root = String(sandbox ?? "").trim();
@@ -390,6 +400,8 @@ export async function fromClient(
       one = docRef(raw["kb"], raw["node"] ?? raw["title"]);
     } else if (kind === "memory") {
       one = memoryRef(memoryNodes, raw["id"] ?? raw["title"]);
+    } else if (kind === "note") {
+      one = noteRef(raw["path"] ?? raw["title"]);
     }
     if (!one) continue;
     one["type"] = kind;

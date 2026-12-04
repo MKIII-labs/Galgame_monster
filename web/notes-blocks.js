@@ -17,6 +17,9 @@
     ));
   }
 
+  /** 支持在编辑视图就地预览的代码块语言（阅读视图由 markdown.js / rich-media.js 渲染）。 */
+  const RICH_KINDS = { mermaid: 'mermaid', svg: 'svg', chart: 'chart', echarts: 'chart' };
+
   /* ---------- 行内 Markdown → HTML ---------- */
   function inlineToHtml(text) {
     let s = esc(text);
@@ -62,6 +65,17 @@
       case 'EM': case 'I': return inner ? '*' + inner + '*' : '';
       case 'CODE': return '`' + inner + '`';
       case 'S': case 'DEL': case 'STRIKE': return '~~' + inner + '~~';
+      case 'SPAN': {
+        // 粘贴来的富文本常是 <span style="font-weight:700">：按样式还原成 Markdown，
+        // 否则保存后格式会丢失。
+        const style = String(n.getAttribute && n.getAttribute('style') || '').toLowerCase();
+        let out = inner;
+        if (/font-weight:\s*(bold|[6-9]00)/.test(style)) out = '**' + out + '**';
+        if (/font-style:\s*italic/.test(style)) out = '*' + out + '*';
+        if (/text-decoration[^;]*line-through/.test(style)) out = '~~' + out + '~~';
+        return out;
+      }
+      case 'DIV': case 'P': return inner ? inner + '\n' : '';
       case 'A': {
         const wiki = n.getAttribute && n.getAttribute('data-note');
         if (wiki) {
@@ -263,6 +277,7 @@
     this._history = [];
     this._redo = [];
     this._restoring = false;
+    this._emitTimer = 0;
     this._katexLoading = false;
     this._bind();
   }
@@ -281,6 +296,12 @@
       if (body && !body.contains(e.relatedTarget)) self._renderMathIn(body);
     });
     this.el.addEventListener('click', (e) => {
+      const richBtn = e.target.closest('[data-rich-btn]');
+      if (richBtn) {
+        e.preventDefault();
+        self._toggleRich(richBtn);
+        return;
+      }
       const math = e.target.closest('.nb-math');
       if (math) {
         e.preventDefault();
@@ -354,8 +375,29 @@
     return this.blocks.find((b) => b.id === blk.dataset.id) || null;
   };
 
-  BlockEditor.prototype._emit = function () {
+  /* 输入时把 onChange 合并到 120ms 内一次，避免每个按键都序列化整篇笔记；
+     结构操作（回车 / 删除 / 改块类型）传 immediate=true，立即通知。 */
+  BlockEditor.prototype._fireChange = function () {
     if (this.opts.onChange) this.opts.onChange(serialize(this.blocks), this.blocks);
+  };
+  BlockEditor.prototype._emit = function (immediate) {
+    if (!this.opts.onChange) return;
+    if (immediate === false) {
+      if (this._emitTimer) return;
+      this._emitTimer = setTimeout(() => {
+        this._emitTimer = 0;
+        this._fireChange();
+      }, 120);
+      return;
+    }
+    if (this._emitTimer) { clearTimeout(this._emitTimer); this._emitTimer = 0; }
+    this._fireChange();
+  };
+  BlockEditor.prototype.flush = function () {
+    if (!this._emitTimer) return;
+    clearTimeout(this._emitTimer);
+    this._emitTimer = 0;
+    this._fireChange();
   };
 
   BlockEditor.prototype._body = function (block) {
@@ -535,6 +577,55 @@
     return false;
   };
 
+  /* 工具栏用的公开入口；撤销栈是结构快照，文本输入仍由浏览器原生撤销兜底。 */
+  BlockEditor.prototype.undo = function () { return this._undo(); };
+  BlockEditor.prototype.redo = function () { return this._redo(); };
+  BlockEditor.prototype.historyInfo = function () {
+    return { undo: this._history.length, redo: this._redo.length };
+  };
+  BlockEditor.prototype.canUndo = function () {
+    if (this._history.length > 0) return true;
+    try { return document.queryCommandEnabled('undo'); } catch (e) { return false; }
+  };
+  BlockEditor.prototype.canRedo = function () {
+    if (this._redo.length > 0) return true;
+    try { return document.queryCommandEnabled('redo'); } catch (e) { return false; }
+  };
+
+  /* 重绘时保留光标所在块与行内偏移，避免拖动排序 / 结构变化后跳回开头。 */
+  BlockEditor.prototype._caretSnapshot = function () {
+    const active = document.activeElement;
+    const body = active && active.closest ? active.closest('.nb-body') : null;
+    if (!body) return null;
+    const block = this._blockOf(body);
+    if (!block) return null;
+    const sel = document.getSelection();
+    let offset = 0;
+    if (sel && sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      const pre = range.cloneRange();
+      pre.selectNodeContents(body);
+      pre.setEnd(range.startContainer, range.startOffset);
+      offset = pre.toString().length;
+    }
+    return { id: block.id, offset, scroll: this.el.scrollTop };
+  };
+  BlockEditor.prototype._caretRestore = function (snap) {
+    if (!snap) return;
+    this.el.scrollTop = snap.scroll || 0;
+    const block = this.blocks.find((b) => b.id === snap.id);
+    if (!block) return;
+    const body = this._body(block);
+    if (!body) return;
+    body.focus();
+    setCaretTextOffset(body, snap.offset);
+  };
+  BlockEditor.prototype.renderPreserve = function () {
+    const snap = this._caretSnapshot();
+    this.render();
+    if (snap) this._caretRestore(snap);
+  };
+
   const MD_RULES = [
     { re: /^(#{1,3})\s+/, type: (m) => 'h' + m[1].length },
     { re: /^[-*+]\s+\[([ xX])\]\s+/, type: () => 'task',
@@ -585,8 +676,17 @@
     const body = e.target.closest && e.target.closest('.nb-body');
     if (!body) return;
     this._sync(body);
+    // 代码块内容改动后旧预览就过期了：自动收起，避免图和源码对不上
+    const blk = body.closest('.nb-block');
+    const richOut = blk && blk.querySelector('.nb-rich-out');
+    if (richOut && richOut.classList.contains('show')) {
+      richOut.classList.remove('show');
+      richOut.innerHTML = '';
+      const btn = blk.querySelector('[data-rich-btn]');
+      if (btn) btn.textContent = '预览';
+    }
     if (!e.isComposing && this._applyMarkdownRule(body)) return;
-    this._emit();
+    this._emit(false);
     this._maybeSlash(body);
     this._maybeWiki(body);
   };
@@ -946,11 +1046,25 @@
     const dt = e.clipboardData || window.clipboardData;
     if (!dt) return;
     const text = dt.getData('text/plain') || '';
-    if (!text || !/[\n#>*\-]/.test(text)) return;      // 单行文本交给浏览器默认处理
+    if (!text) return;                                  // 图片等交给浏览器默认处理
     const body = e.target.closest && e.target.closest('.nb-body');
     const b = body ? this._blockOf(body) : null;
-    if (!b) return;
+    if (!body || !b) return;
     e.preventDefault();
+    // 代码块 / 原文块：原样插入，不解析 Markdown。
+    if (b.type === 'code' || b.type === 'raw') {
+      document.execCommand('insertText', false, text);
+      this._sync(body);
+      this._emit(false);
+      return;
+    }
+    // 单行纯文本直接插入；粘贴 HTML 时也优先用纯文本，避免把外部样式带进来。
+    if (!/[\n#>*\-\[\]`]/.test(text)) {
+      document.execCommand('insertText', false, text);
+      this._sync(body);
+      this._emit(false);
+      return;
+    }
     const blocks = parse(text);
     const idx = this.blocks.indexOf(b);
     this._snapshot(idx);
@@ -969,6 +1083,8 @@
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
     if (!body) return;
+    const b = this._blockOf(body);
+    if (b) this._snapshot(this.blocks.indexOf(b));
     if (cmd === 'wikilink') {
       const name = (this.opts.askWikiLink ? this.opts.askWikiLink() : '') || '';
       if (!name) return;
@@ -991,6 +1107,8 @@
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
     if (!body) return;
+    const b = this._blockOf(body);
+    if (b) this._snapshot(this.blocks.indexOf(b));
     const sel = document.getSelection();
     const text = sel && sel.rangeCount ? sel.toString() : '';
     const raw = (this.opts.askLink ? this.opts.askLink() : window.prompt('链接地址')) || '';
@@ -1048,13 +1166,20 @@
     }
     const lang = type === 'code'
       ? '<span class="nb-lang">' + esc((b.meta && b.meta.lang) || 'text') + '</span>' : '';
+    // ```mermaid / ```svg / ```chart 在编辑视图里可以就地预览（阅读视图本来就会渲染）
+    const richKind = RICH_KINDS[String((b.meta && b.meta.lang) || '').trim().toLowerCase()] || '';
+    const bodyHtml = '<div class="nb-body" contenteditable="true" spellcheck="false">' + inner + '</div>';
+    const innerHtml = richKind
+      ? '<div class="nb-rich-wrap">' + bodyHtml
+        + '<button type="button" class="nb-rich-btn" contenteditable="false" data-rich-btn>预览</button>'
+        + '<div class="nb-rich-out" contenteditable="false"></div></div>'
+      : bodyHtml;
     const num = type === 'ol' ? ' data-num="' + Number((b.meta && b.meta.num) || 1) + '"' : '';
     const indent = LIST_TYPES[type]
       ? Math.max(0, Math.min(6, Number((b.meta && b.meta.indent) || 0))) : 0;
     const pad = indent ? ' style="margin-left:' + (indent * 22) + 'px"' : '';
-    return '<div class="nb-block nb-' + type + '"' + num + pad + ' data-id="' + b.id + '" data-type="' + type + '">'
-      + this._gutterHtml() + lang
-      + '<div class="nb-body" contenteditable="true" spellcheck="false">' + inner + '</div></div>';
+    return '<div class="nb-block nb-' + type + (richKind ? ' has-rich' : '') + '"' + num + pad + ' data-id="' + b.id + '" data-type="' + type + '">'
+      + this._gutterHtml() + lang + innerHtml + '</div>';
   };
 
   BlockEditor.prototype._gutterHtml = function () {
@@ -1063,7 +1188,30 @@
       + '<button type="button" class="nb-plus" title="在下方插入">＋</button></div>';
   };
 
+  /** 编辑视图里的 ```mermaid / ```svg / ```chart 就地预览（渲染复用 rich-media.js）。 */
+  BlockEditor.prototype._toggleRich = function (btn) {
+    const blk = btn.closest('.nb-block');
+    const out = blk && blk.querySelector('.nb-rich-out');
+    const b = blk ? this._blockOf(blk) : null;
+    if (!out || !b) return;
+    if (out.classList.contains('show')) {
+      out.classList.remove('show');
+      out.innerHTML = '';
+      btn.textContent = '预览';
+      return;
+    }
+    const kind = RICH_KINDS[String((b.meta && b.meta.lang) || '').trim().toLowerCase()];
+    if (!kind) return;
+    out.innerHTML = '<div class="rich-media" data-rich="' + kind + '">'
+      + '<div class="rich-media-body"><div class="rich-media-loading">渲染中…</div></div>'
+      + '<pre class="rich-media-src hidden">' + esc(b.text || '') + '</pre></div>';
+    out.classList.add('show');
+    btn.textContent = '收起';
+    if (window.enhanceRichMedia) window.enhanceRichMedia(out, true);
+  };
+
   BlockEditor.prototype.setMarkdown = function (md) {
+    if (this._emitTimer) { clearTimeout(this._emitTimer); this._emitTimer = 0; }
     this.blocks = parse(md);
     this._history = [];
     this._redo = [];
@@ -1082,6 +1230,7 @@
                 text: block.text || '', meta: block.meta || {} };
     this.blocks.splice(Math.max(0, Math.min(at, this.blocks.length)), 0, b);
     this.render();
+    this._emit();
   };
 
   BlockEditor.prototype.moveBlock = function (from, to) {
@@ -1091,7 +1240,7 @@
     if (at > from) at -= 1;
     const [b] = this.blocks.splice(from, 1);
     this.blocks.splice(Math.max(0, Math.min(at, this.blocks.length)), 0, b);
-    this.render();
+    this.renderPreserve();
     this._emit();
   };
 

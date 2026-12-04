@@ -73,7 +73,8 @@
   padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg); color: var(--text); font-size: var(--fs-sm); font-family: var(--font);
 }
-.mk-search:focus { outline: none; border-color: var(--accent); }
+.mk-search:focus { border-color: var(--accent); }
+.mk-search:focus:not(:focus-visible) { outline: none; }
 .mk-select {
   padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg); color: var(--text); font-size: var(--fs-sm); font-family: var(--font);

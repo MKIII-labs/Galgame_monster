@@ -1,14 +1,11 @@
 /**
- * 训练辅助与报告：盲预测 / 计分板 / 参考散户 / 风险指标 / 审计 / 冷热归档 / 报告导出。
- * 对齐 app/stock.py 的 prediction_* / trade_scoreboard / ai_reference / analysis_bundle /
- * risk_metrics / audit_game / archive_analyses / export_report，以及 stockkit.report。
+ * 分析辅助与报告：计分板 / 参考散户 / 风险指标 / 审计 / 冷热归档 / 报告导出。
+ * 对齐 trade_scoreboard / ai_reference / analysis_bundle / risk_metrics /
+ * audit_game / archive_analyses / export_report。
  */
-import { randomBytes } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { StockError } from "./errors.ts";
-import {
-  BENCHMARK_NAME, BENCHMARK_SYMBOL, CRYPTO_BENCHMARK_NAME, isCrypto, normalizeSymbol,
-} from "./rules.ts";
+import { BENCHMARK_SYMBOL } from "./rules.ts";
 import {
   benchmarkStats, game, getDb, initDb, lastClose, players, playersView, positions, regime,
 } from "./db.ts";
@@ -17,9 +14,6 @@ import { qnum } from "./quotes.ts";
 
 type Dict = Record<string, unknown>;
 
-const PREDICTION_HORIZONS = [1, 3, 5];
-const PREDICTION_DIRECTIONS = ["up", "down", "flat"];
-const TARGET_BENCHMARK = "benchmark";
 const STYLE_LABELS: Record<string, string> = {
   ai_value: "价值", ai_trend: "趋势", ai_contrarian: "逆势",
 };
@@ -46,10 +40,6 @@ function bmOf(g: Dict): string {
   return str(g["benchmark"] || BENCHMARK_SYMBOL);
 }
 
-function bmName(g: Dict): string {
-  return isCrypto(bmOf(g)) ? CRYPTO_BENCHMARK_NAME : BENCHMARK_NAME;
-}
-
 function tradingDates(
   conn: Database, gameId: string, after: string, until = "", limit = 0,
 ): string[] {
@@ -68,214 +58,17 @@ function tradingDates(
   return (conn.query(sql).all(...args as never[]) as Dict[]).map((r) => str(r["date"]));
 }
 
-function closes(conn: Database, gameId: string, symbol: string, until: string, limit: number): number[] {
-  return (conn.query(
-    "SELECT close FROM bars WHERE game_id=? AND symbol=? AND date<=? "
-    + "ORDER BY date DESC LIMIT ?",
-  ).all(gameId, symbol, until, limit) as Dict[]).map((r) => num(r["close"])).reverse();
-}
 
-function targetKey(raw: unknown): string {
-  const t = str(raw).trim().toLowerCase();
-  if (["benchmark", "hs300", "sh000300", "沪深300", "大盘"].includes(t)) return TARGET_BENCHMARK;
-  return normalizeSymbol(raw);
-}
 
-function targetName(conn: Database, gameId: string, target: string): string {
-  if (target === TARGET_BENCHMARK) return bmName(game(conn, gameId));
-  const r = conn.query(
-    "SELECT name FROM symbols WHERE game_id=? AND symbol=?",
-  ).get(gameId, target) as Dict | null;
-  return r ? str(r["name"]) : target;
-}
 
-function targetSymbol(target: string, benchmark: string): string {
-  return target === TARGET_BENCHMARK ? benchmark : target;
-}
 
-function predictionThreshold(
-  conn: Database, gameId: string, target: string, date: string, horizon: number,
-): number {
-  const vals = closes(conn, gameId, target, date, 21);
-  const rets: number[] = [];
-  for (let i = 1; i < vals.length; i += 1) if (vals[i - 1]) rets.push(vals[i] / vals[i - 1] - 1);
-  let sigma = 0;
-  if (rets.length >= 2) {
-    const m = rets.reduce((a, b) => a + b, 0) / rets.length;
-    sigma = Math.sqrt(rets.reduce((a, r) => a + (r - m) ** 2, 0) / rets.length);
-  }
-  return round(Math.max(0.5, sigma * Math.sqrt(horizon) * 0.6 * 100), 2);
-}
 
-function predictionRow(
-  conn: Database, gameId: string, playerId: string, target: string,
-  createdDate: string, horizon: number,
-): Dict | null {
-  return conn.query(
-    "SELECT * FROM predictions WHERE game_id=? AND player_id=? AND target=? "
-    + "AND created_date=? AND horizon=?",
-  ).get(gameId, playerId, target, createdDate, horizon) as Dict | null;
-}
 
-function decoratePrediction(conn: Database, gameId: string, cursor: string, p: Dict): Dict {
-  p["target_name"] = targetName(conn, gameId, str(p["target"]));
-  const hit = Math.trunc(num(p["hit"]));
-  p["settled"] = hit >= 0;
-  if (p["settled"]) {
-    p["result_label"] = hit === 1 ? "对" : (hit === 0 ? "错" : "");
-    p["remaining_days"] = 0;
-  } else {
-    const done = tradingDates(conn, gameId, str(p["created_date"]), cursor).length;
-    p["remaining_days"] = Math.max(0, Math.trunc(num(p["horizon"])) - done);
-  }
-  p["direction_label"] = str(({ up: "看涨", down: "看跌", flat: "看平" } as Record<string, string>)[str(p["direction"])])
-    || str(p["direction"]);
-  return p;
-}
 
-export function listPredictions(gameId: unknown, playerId = "you", limit = 60): Dict[] {
-  initDb();
-  const conn = getDb();
-  const gid = str(gameId);
-  const g = game(conn, gid);
-  const n = Math.max(1, Math.min(Math.trunc(limit || 60), 300));
-  const rows = conn.query(
-    "SELECT * FROM predictions WHERE game_id=? AND player_id=? "
-    + "ORDER BY created_date DESC, created_at DESC LIMIT ?",
-  ).all(gid, playerId, n) as Dict[];
-  return rows.map((p) => decoratePrediction(conn, gid, str(g["cursor_date"]), p));
-}
 
 /** 下注：某个标的 N 个交易日后的方向，到期自动结算。 */
-export function createPrediction(
-  gameId: unknown, playerId = "you", targetRaw: unknown = "",
-  horizonRaw: unknown = 3, directionRaw: unknown = "up",
-): Dict {
-  initDb();
-  const conn = getDb();
-  const gid = str(gameId);
-  const g = game(conn, gid);
-  if (g["status"] !== "running") throw new StockError("这一局已经结束了");
-  // 校验参与者存在
-  const me = conn.query(
-    "SELECT 1 FROM players WHERE game_id=? AND id=?",
-  ).get(gid, playerId);
-  if (!me) throw new StockError("对局里没有这个参与者");
-  const horizon = Math.trunc(num(horizonRaw));
-  if (!PREDICTION_HORIZONS.includes(horizon)) throw new StockError("期限必须是 1 / 3 / 5 个交易日");
-  const d = str(directionRaw).trim().toLowerCase();
-  if (!PREDICTION_DIRECTIONS.includes(d)) throw new StockError("方向只能是 看涨 / 看平 / 看跌");
-  const tgt = targetKey(targetRaw);
-  if (tgt !== TARGET_BENCHMARK) {
-    const ok = conn.query(
-      "SELECT 1 FROM symbols WHERE game_id=? AND symbol=? AND tradable=1",
-    ).get(gid, tgt);
-    if (!ok) throw new StockError("这只标的不在本局观察池里");
-  }
-  const cursor = str(g["cursor_date"]);
-  const base = lastClose(conn, gid, targetSymbol(tgt, bmOf(g)), cursor);
-  if (base <= 0) throw new StockError("没有可用行情，暂时不能预测");
-  if (predictionRow(conn, gid, playerId, tgt, cursor, horizon)) {
-    throw new StockError("今天已经对这只标的的这个期限下过注了");
-  }
-  const future = tradingDates(conn, gid, cursor, str(g["end_date"]), horizon);
-  if (g["mode"] === "replay" && future.length < horizon) {
-    throw new StockError(`剩余交易日不足，无法验证 ${horizon} 日预测`);
-  }
-  const due = future.length >= horizon ? future[horizon - 1] : "";
-  const threshold = predictionThreshold(conn, gid, targetSymbol(tgt, bmOf(g)), cursor, horizon);
-  const pid = "pp_" + randomBytes(5).toString("hex");
-  conn.query(
-    "INSERT INTO predictions(id,game_id,player_id,created_date,target,horizon,"
-    + "direction,base_close,threshold,due_date,created_at) "
-    + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-  ).run(pid, gid, playerId, cursor, tgt, horizon, d, base, threshold, due,
-    Date.now() / 1000);
-  const row = predictionRow(conn, gid, playerId, tgt, cursor, horizon) as Dict;
-  return decoratePrediction(conn, gid, cursor, row);
-}
 
 /** 命中率：总体 / 按期限 / 按标的 / 按市场状态 + 连胜连败。 */
-export function predictionStats(gameId: unknown, playerId = "you"): Dict {
-  initDb();
-  const conn = getDb();
-  const gid = str(gameId);
-  game(conn, gid);
-  const rows = conn.query(
-    "SELECT * FROM predictions WHERE game_id=? AND player_id=? "
-    + "ORDER BY created_date, created_at",
-  ).all(gid, playerId) as Dict[];
-  const settled = rows.filter((r) => Math.trunc(num(r["hit"])) >= 0);
-  const pending = rows.filter((r) => Math.trunc(num(r["hit"])) < 0);
-  const bucket = (items: Dict[]): Dict => {
-    const hits = items.filter((x) => Math.trunc(num(x["hit"])) === 1).length;
-    return {
-      settled: items.length, hits,
-      accuracy: items.length ? round(hits / items.length * 100, 1) : 0,
-    };
-  };
-  const byHorizon: Dict[] = [];
-  for (const h of PREDICTION_HORIZONS) {
-    const items = settled.filter((x) => Math.trunc(num(x["horizon"])) === h);
-    if (items.length) byHorizon.push({ ...bucket(items), horizon: h });
-  }
-  const byTarget: Dict[] = [];
-  const names = new Map<string, string>();
-  for (const x of settled) {
-    const tgt = str(x["target"]);
-    if (!names.has(tgt)) names.set(tgt, targetName(conn, gid, tgt));
-    let item = byTarget.find((b) => b["target"] === tgt);
-    if (!item) {
-      item = { target: tgt, name: names.get(tgt), settled: 0, hits: 0 };
-      byTarget.push(item);
-    }
-    item["settled"] = num(item["settled"]) + 1;
-    if (Math.trunc(num(x["hit"])) === 1) item["hits"] = num(item["hits"]) + 1;
-  }
-  for (const b of byTarget) {
-    b["accuracy"] = num(b["settled"]) ? round(num(b["hits"]) / num(b["settled"]) * 100, 1) : 0;
-  }
-  const cache = new Map<string, Dict>();
-  const groups = new Map<string, Dict>();
-  for (const x of settled) {
-    const d = str(x["created_date"]);
-    if (!cache.has(d)) cache.set(d, regime(conn, gid, d));
-    const rg = cache.get(d) as Dict;
-    const key = `${str(rg["trend"])}|${str(rg["vol"])}|${str(rg["volume"])}`;
-    let grp = groups.get(key);
-    if (!grp) {
-      grp = {
-        trend: rg["trend"], vol: rg["vol"], volume: rg["volume"],
-        label: rg["label"], settled: 0, hits: 0,
-      };
-      groups.set(key, grp);
-    }
-    grp["settled"] = num(grp["settled"]) + 1;
-    if (Math.trunc(num(x["hit"])) === 1) grp["hits"] = num(grp["hits"]) + 1;
-  }
-  const byRegime = Array.from(groups.values());
-  for (const g of byRegime) {
-    g["accuracy"] = num(g["settled"]) ? round(num(g["hits"]) / num(g["settled"]) * 100, 1) : 0;
-  }
-  byRegime.sort((a, b) => num(b["settled"]) - num(a["settled"])
-    || num(b["accuracy"]) - num(a["accuracy"]));
-  let streak: Dict = { type: "", n: 0 };
-  if (settled.length) {
-    const last = Math.trunc(num(settled[settled.length - 1]["hit"]));
-    let n = 0;
-    for (let i = settled.length - 1; i >= 0; i -= 1) {
-      if (Math.trunc(num(settled[i]["hit"])) !== last) break;
-      n += 1;
-    }
-    streak = { type: last === 1 ? "hit" : "miss", n };
-  }
-  const base = bucket(settled);
-  return {
-    total: rows.length, settled: base["settled"], hits: base["hits"],
-    accuracy: base["accuracy"], pending: pending.length, streak, by_horizon: byHorizon,
-    by_target: byTarget, by_regime: byRegime,
-  };
-}
 
 function fwdPct(
   conn: Database, gameId: string, symbol: string, date: string, n: number, cursor: string,
@@ -340,7 +133,7 @@ export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100):
   };
 }
 
-/** 参考散户：净值曲线 + 仓位 / 换手 / 集中度 / 回撤。 */
+/** 参考散户：净值曲线 + 仓位 / 换手 / 集中度 / 回撤 + 持仓明细 + 最近决策。 */
 export function aiReference(gameId: unknown): Dict {
   initDb();
   const conn = getDb();
@@ -371,6 +164,16 @@ export function aiReference(gameId: unknown): Dict {
     "SELECT symbol,name FROM symbols WHERE game_id=?",
   ).all(gid) as Dict[]) {
     names.set(str(r["symbol"]), str(r["name"]));
+  }
+  // 每个对手最近的决策记录（作诗在 journals 里，按 player_id 归组）
+  const decisions = new Map<string, Dict[]>();
+  for (const r of conn.query(
+    "SELECT player_id,date,text FROM journals WHERE game_id=? AND date<=? ORDER BY date DESC",
+  ).all(gid, cursor) as Dict[]) {
+    const pid = str(r["player_id"]);
+    let bucket = decisions.get(pid);
+    if (!bucket) { bucket = []; decisions.set(pid, bucket); }
+    if (bucket.length < 10) bucket.push({ date: str(r["date"]), text: str(r["text"]) });
   }
   const out: Dict[] = [];
   for (const p of list) {
@@ -412,8 +215,12 @@ export function aiReference(gameId: unknown): Dict {
       equity: round(equity, 2),
       positions: posList.map((x) => ({
         symbol: x["symbol"], name: names.get(str(x["symbol"])) ?? x["symbol"],
-        qty: qnum(x["qty"]), market_value: round(num(x["market_value"]), 2),
+        qty: qnum(x["qty"]), available_qty: qnum(x["available_qty"]),
+        avg_cost: round(num(x["avg_cost"]), 3), last: round(num(x["last"]), 3),
+        market_value: round(num(x["market_value"]), 2),
+        pnl_pct: round(num(x["pnl_pct"]), 2),
       })),
+      decisions: decisions.get(str(p["id"])) ?? [],
     });
   }
   let dateOut = dates;
@@ -424,15 +231,13 @@ export function aiReference(gameId: unknown): Dict {
   return { dates: dateOut, players: out };
 }
 
-/** 一次取齐训练辅助数据。 */
+/** 一次取齐分析面板数据（行情状态 / 决策计分板 / 参考散户）。 */
 export function analysisBundle(gameId: unknown, playerId = "you"): Dict {
   initDb();
   const conn = getDb();
   const g = game(conn, str(gameId));
   return {
     regime: regime(conn, str(gameId), str(g["cursor_date"])),
-    predictions: listPredictions(gameId, playerId),
-    prediction_stats: predictionStats(gameId, playerId),
     scoreboard: tradeScoreboard(gameId, playerId),
     reference: aiReference(gameId),
   };

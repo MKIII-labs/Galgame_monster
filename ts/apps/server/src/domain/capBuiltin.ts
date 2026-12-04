@@ -20,7 +20,7 @@ import { quickChat } from "./llm/quick.ts";
 import {
   addMemory, forget as forgetMemory, MIRROR_SOURCES, search as searchMemory,
 } from "./memory.ts";
-import { applyChatOps } from "./memTool.ts";
+import { applyChatOps, MEMORY_OP_ITEM_SCHEMA } from "./memTool.ts";
 import {
   createNote, readNote, search as searchNotes, writeNote,
 } from "./notes.ts";
@@ -31,7 +31,7 @@ import { getSearchConf, searchWeb } from "./search.ts";
 import { plan as planQueries } from "./searchPlan.ts";
 import { rankHits } from "./searchRank.ts";
 import { docCreate } from "./agent/docCreate.ts";
-import { MAX_DOC_CHARS, readDocument } from "./docRead.ts";
+import { MAX_DOC_CHARS, parsePageRange, readDocument } from "./docRead.ts";
 import { listGames } from "./stock/db.ts";
 import { barsFor, gameState } from "./stock/index.ts";
 import { analysisBundle, tradeScoreboard } from "./stock/analysis.ts";
@@ -56,6 +56,7 @@ capability(
   {
     title: "str", start_at: "time", end_at: "time?", all_day: "bool?",
     location: "str?", notes: "str?", rrule: "str?", remind_before: "秒?",
+    skip_conflict_check: "bool?",
   },
   { permission: "write" },
 )((args, ctx) => {
@@ -150,7 +151,7 @@ capability(
 capability(
   "memory.remember",
   "记住一条信息，写回本会话记忆并同步索引",
-  { text: "str", type: "str?", importance: "0-1?", tags: "str?" },
+  { text: "str", type: "str?", target: "str?", importance: "0-1?", tags: "str?" },
   { permission: "write" },
 )((args, ctx) => {
   try {
@@ -183,42 +184,6 @@ capability(
   }
   return forgetMemory(mid) ? `已删除记忆 ${mid}` : `❌ 找不到记忆：${mid}`;
 });
-
-const MEMORY_OP_ITEM_SCHEMA: Dict = {
-  type: "object",
-  properties: {
-    scope: {
-      type: "string",
-      description: "作用域 ID：session（本会话）或 kb:xxx（知识库 / 用户画像）",
-    },
-    op: {
-      type: "string",
-      enum: ["add", "update", "delete", "link", "unlink", "append_note"],
-      description: "add 新增；update 修改；delete 删除；append_note 追加时间线；"
-        + "link / unlink 建立或断开关系",
-    },
-    id: { type: "string", description: "update / delete / append_note 定位条目（优先）" },
-    title: { type: "string", description: "add 必填（≤20 字）；也可用标题定位旧条目" },
-    content: { type: "string", description: "正文 / 追加内容（append_note 必填）" },
-    category: { type: "string", description: "喜好 / 禁忌 / 事实 / 结论 / 交流风格" },
-    tags: { type: "array", items: { type: "string" } },
-    aliases: {
-      type: "array", items: { type: "string" },
-      description: "别名 / 简称（≤8 个），提升检索命中",
-    },
-    size: { type: "integer", description: "8–60，只表达节点大小" },
-    color: {
-      type: "string",
-      description: "红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 粉 / 灰",
-    },
-    from: { type: "string", description: "link / unlink 起点（条目 id 或标题）" },
-    to: { type: "string", description: "link / unlink 终点（条目 id 或标题）" },
-    relation: { type: "string", description: "关系词，见系统提示里的词表" },
-    fact: { type: "string", description: "link 必填：一句话写清关系为什么成立" },
-    directed: { type: "boolean", description: "不填时相关 / 同义 / 对立自动双向" },
-  },
-  required: ["scope", "op"],
-};
 
 capability(
   "memory.apply",
@@ -561,9 +526,10 @@ capability(
 
 capability(
   "doc.read",
-  "解析工作区内的文档（txt / md / docx / xlsx / pptx / pdf，扫描件可 OCR）",
-  { path: "str", limit: "int?", ocr: "str?" },
-  { chat: false },
+  "解析工作区内的文档（txt / md / docx / xlsx / pptx / pdf）。普通文档先用 read_file 读，"
+    + "只有 read_file 提示没有文本层（扫描件）时才用本工具；扫描件会逐页 OCR，"
+    + "用 pages 指定页码（如 \"289-292\"），每次最多识别 20 页，不传则从第 1 页开始",
+  { path: "str", limit: "int?", ocr: "str?", pages: "str?" },
 )(async (args, ctx) => {
   const sandbox = sandboxOf(ctx);
   if (!sandbox) return "❌ 该会话还没有设置工作区，文档解析不可用。";
@@ -576,7 +542,13 @@ capability(
   const ocrRaw = String(args["ocr"] ?? "1").trim().toLowerCase();
   const ocr = !["0", "false", "off", "no"].includes(ocrRaw);
   const limit = Math.max(1000, Math.min(intOr(args["limit"], 12000), MAX_DOC_CHARS));
-  const res = await readDocument(abs, { ocr, limit });
+  // 聊天里由模型自主决定 OCR 范围：单次最多 20 页，避免一次把整本扫描件都送进视觉模型
+  const range = parsePageRange(args["pages"]);
+  const res = await readDocument(abs, {
+    ocr, limit,
+    ocrPages: range ?? undefined,
+    ocrMaxPages: 20,
+  });
   if (!res.text) return `❌ 解析失败：${res.warn || "未知原因"}`;
   return res.warn ? `${res.text}\n\n（提示：${res.warn}）` : res.text;
 });
@@ -659,22 +631,9 @@ function stateText(st: Dict, detail = false): string {
 }
 
 function analysisText(bundle: Dict): string {
-  const den = (bundle["prediction_stats"] as Dict) ?? {};
   const sc = ((bundle["scoreboard"] as Dict)?.["stats"] as Dict) ?? {};
   const ref = (bundle["reference"] as Dict) ?? {};
   const lines = [`市场状态：${((bundle["regime"] as Dict) ?? {})["label"] || "—"}`];
-  if (Number(den["settled"] || 0) || Number(den["pending"] || 0)) {
-    let text = `预测：已结算 ${den["settled"] ?? 0}｜命中 ${den["hits"] ?? 0}`
-      + `（${den["accuracy"] ?? 0}%）｜待揭晓 ${den["pending"] ?? 0}`;
-    const streak = (den["streak"] as Dict) ?? {};
-    if (Number(streak["n"] || 0)) {
-      text += `｜当前连续 ${streak["n"]} ${streak["type"] === "hit" ? "对" : "错"}`;
-    }
-    lines.push(text);
-    for (const g of (Array.isArray(den["by_regime"]) ? den["by_regime"] as Dict[] : []).slice(0, 3)) {
-      lines.push(`  ${g["label"]} ${g["hits"]}/${g["settled"]}（${g["accuracy"]}%）`);
-    }
-  }
   if (Number(sc["buy_count"] || 0) || Number(sc["sell_count"] || 0)) {
     lines.push(`决策计分板：买入5日胜率 ${sc["buy_win5"] ?? 0}/${sc["buy_count"] ?? 0}`
       + `（${sc["buy_win5_pct"] ?? 0}%）｜平均超额 ${stockPct(sc["buy_avg_excess5"])}｜`
@@ -798,7 +757,7 @@ capability(
 
 capability(
   "stock.analysis",
-  "市场状态、盲预测命中率（按期限/标的/状态）、决策计分板、参考散户对照",
+  "市场状态、决策计分板、参考散户对照、组合风险指标",
   { game_id: "str?" },
 )((args) => {
   try {
@@ -827,7 +786,7 @@ capability(
 
 capability(
   "stock.brief",
-  "模拟股市一页纸摘要：当前对局 + 资产持仓 + 行情状态 + 预测命中 + 计分板 + 参考散户",
+  "模拟股市一页纸摘要：当前对局 + 资产持仓 + 行情状态 + 计分板 + 参考散户",
   { game_id: "str?" },
 )((args) => {
   try {

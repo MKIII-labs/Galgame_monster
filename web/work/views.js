@@ -80,7 +80,7 @@ function workApplyView() {
     }
   } else if (view === 'month') {
     const key = workMonthKey(WORK.monthOffset);
-    if (WORK.monthLoadedFor !== key) workLoadMonth();
+    if (WORK.monthLoadedFor !== key && WORK.monthState !== 'loading') workLoadMonth();
     else workRenderMonth();
   } else if (view === 'board') workRenderBoard();
   else if (view === 'stats') workLoadStats();
@@ -164,15 +164,28 @@ async function workLoadMonth() {
   const d = new Date();
   d.setDate(1);
   d.setMonth(d.getMonth() + (WORK.monthOffset || 0));
-  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000;
-  const end = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() / 1000;
+  // 取 42 格可见范围（含前后补位），补位格子里的日程才不会被画空
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const gridStart = new Date(d.getFullYear(), d.getMonth(), 1 - ((first.getDay() + 6) % 7));
+  const start = gridStart.getTime() / 1000;
+  const end = start + 42 * 86400;
+  const seq = (WORK.monthSeq || 0) + 1;
+  WORK.monthSeq = seq;
+  WORK.monthState = 'loading';
+  WORK.monthErr = '';
+  workRenderMonth();                 // 先给出「加载中」，别让用户对着空月格猜
   try {
     const r = await api('/api/calendar/events', { op: 'range', start_at: start, end_at: end });
-    WORK.monthEvents = r.events || [];
+    if (seq !== WORK.monthSeq) return;      // 期间又翻月了，丢弃旧响应
+    WORK.monthEvents = (r && r.events) || [];
+    WORK.monthState = 'ok';
+    WORK.monthLoadedFor = key;
   } catch (e) {
-    WORK.monthEvents = [];
+    if (seq !== WORK.monthSeq) return;
+    WORK.monthState = 'error';
+    WORK.monthErr = (e && e.message) || '网络异常';
+    WORK.monthLoadedFor = '';               // 下次切回来会自动重试
   }
-  WORK.monthLoadedFor = key;
   workRenderMonth();
 }
 
@@ -194,12 +207,16 @@ function workRenderMonth() {
     WORK.selectedDay = selKey;
   }
 
+  const loading = WORK.monthState === 'loading';
+  box.setAttribute('aria-busy', loading ? 'true' : 'false');
   const head = workElNew('div', 'wv-month-head');
   const prev = workElNew('button', 'work-btn small ghost', '‹');
   prev.title = '上个月';
+  prev.disabled = loading;                 // 加载中连点翻月会把请求叠成一串
   prev.onclick = () => { WORK.monthOffset -= 1; workLoadMonth(); };
   const next = workElNew('button', 'work-btn small ghost', '›');
   next.title = '下个月';
+  next.disabled = loading;
   next.onclick = () => { WORK.monthOffset += 1; workLoadMonth(); };
   const title = workElNew('div', 'wv-month-title', y + ' 年 ' + (m + 1) + ' 月');
   const today = workElNew('button', 'work-btn small', '回到今天');
@@ -214,11 +231,26 @@ function workRenderMonth() {
   head.appendChild(today);
   box.appendChild(head);
 
+  if (WORK.monthState === 'loading') {
+    box.appendChild(workEmpty('正在加载本月日程…'));
+    return;
+  }
+  if (WORK.monthState === 'error') {
+    const err = workEmpty('本月日程加载失败', WORK.monthErr || '网络异常');
+    const retry = workElNew('button', 'work-btn small', '重试');
+    retry.type = 'button';
+    retry.onclick = () => workLoadMonth();
+    err.appendChild(retry);
+    box.appendChild(err);
+    return;
+  }
+
   const grid = workElNew('div', 'wv-month-grid');
   ['一', '二', '三', '四', '五', '六', '日'].forEach((d) => {
     grid.appendChild(workElNew('div', 'wv-month-dow', '周' + d));
   });
-  const events = WORK.monthEvents.length ? WORK.monthEvents : WORK.events;
+  // 只画本月请求到的数据：空月份就是空月份，不能回退成其它范围的日程
+  const events = WORK.monthEvents;
   for (let i = 0; i < 42; i++) {
     const day = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
     const dayStart = day.getTime() / 1000;
@@ -342,6 +374,7 @@ function workBatchAct(action, value) {
   const ids = Array.from(WORK.batch);
   if (!ids.length) return;
   if (action === 'delete' && !window.confirm('删除选中的 ' + ids.length + ' 个任务？')) return;
+  if (action === 'cancel' && !window.confirm('取消选中的 ' + ids.length + ' 个任务？\n取消后不会再继续执行。')) return;
   api('/api/work/tasks', { op: 'batch', ids, action, value })
     .then(async (r) => {
       if (!r || !r.ok) throw new Error((r && r.error) || '批量操作失败');

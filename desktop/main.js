@@ -5,12 +5,16 @@
 // 通过 preload 暴露的 window.gmWin 调用这里的 IPC。
 // 业务逻辑、页面、后端服务都不在这里改动。
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, session, shell } = require('electron');
+const { createBuiltinBrowser } = require('./builtin-browser');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+// 进程名：任务管理器的映像名由启动器生成的 Galgame_monster.exe 决定；
+// 这里同步 process.title，控制台 / 调试器看到的也是项目名。
+process.title = 'Galgame_monster';
 // 窗口 / 任务栏 / 托盘图标：项目根目录的 app.ico（16/20/24/32/40/48/64/128/256 多尺寸帧，
 // 每个尺寸都由 scripts/make_icon.py 从矢量重绘，系统直接挑合适的一帧，不做插值缩放）
 const ICON = path.join(ROOT, 'app.ico');
@@ -102,6 +106,15 @@ let win = null;
 let tray = null;          // 托盘图标：存在时关窗 = 最小化到托盘
 let quitting = false;     // 托盘「退出」/ 系统退出：允许窗口真正关闭
 let hiddenNotified = false;
+let rendererRecovered = 0;    // 界面崩溃后自动重载过一次就不再自动重试，避免死循环
+let unresponsivePrompt = false;
+
+// 内置浏览器：WebContentsView + 本地 CDP 桥（见 desktop/builtin-browser.js）。
+const builtinBrowser = createBuiltinBrowser({
+  getWindow: () => win,
+  dataDir: path.join(ROOT, 'data'),
+  log: dlog,
+});
 
 function showWindow() {
   if (!win) return;
@@ -113,11 +126,11 @@ function showWindow() {
 function createTray() {
   try {
     tray = new Tray(ICON);
-    tray.setToolTip('Galgame_monster');
+    tray.setToolTip('Galgame Monster');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '打开主窗口', click: showWindow },
       { type: 'separator' },
-      { label: '退出 Galgame_monster', click: () => { quitting = true; app.quit(); } },
+      { label: '退出 Galgame Monster', click: () => { quitting = true; app.quit(); } },
     ]));
     tray.on('click', showWindow);
     tray.on('double-click', showWindow);
@@ -143,6 +156,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => { quitting = true; dlog('before-quit'); });
   app.on('will-quit', () => {
+    try { builtinBrowser.stop(); } catch (e) { /* 视图已随窗口销毁 */ }
     if (tray) { try { tray.destroy(); } catch (e) { /* 已销毁 */ } tray = null; }
   });
   app.on('child-process-gone', (_e, d) => {
@@ -151,7 +165,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     if (!APP_URL) {
-      dialog.showErrorBox('Galgame_monster', '没有拿到界面地址，无法启动窗口。');
+      dialog.showErrorBox('Galgame Monster', '没有拿到界面地址，无法启动窗口。');
       app.quit();
       return;
     }
@@ -162,6 +176,8 @@ if (!app.requestSingleInstanceLock()) {
     setupPermissions();
     createWindow();
     createTray();
+    builtinBrowser.registerIpc();
+    builtinBrowser.start();
   });
 }
 
@@ -230,7 +246,7 @@ function createWindow() {
           tray.displayBalloon({
             icon: ICON_HD,
             iconType: 'custom',
-            title: 'Galgame_monster 仍在运行',
+            title: 'Galgame Monster 仍在运行',
             content: '已最小化到托盘；右键托盘图标可选「退出」。',
           });
         } catch (err) { /* 不支持气泡就只隐藏窗口 */ }
@@ -241,10 +257,76 @@ function createWindow() {
     dlog('window close');
   });
   win.on('closed', () => { dlog('window closed'); win = null; });
-  win.webContents.on('render-process-gone', (_e, d) => {
+  win.webContents.on('render-process-gone', async (_e, d) => {
+    const reason = String((d && d.reason) || 'unknown');
     dlog('render-process-gone ' + JSON.stringify(d || {}));
+    if (quitting || !win || win.isDestroyed() || reason === 'clean-exit') return;
+    if (rendererRecovered >= 1) {
+      try {
+        await dialog.showMessageBox(win, {
+          type: 'error',
+          title: '界面连续崩溃',
+          message: '界面进程再次崩溃，建议退出后重新启动。',
+          detail: `原因：${reason}`,
+          buttons: ['退出'],
+          defaultId: 0,
+        });
+      } catch (e) { /* 弹窗失败也要退出，避免留下无界面进程 */ }
+      app.quit();
+      return;
+    }
+    rendererRecovered += 1;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'error',
+        title: '界面已崩溃',
+        message: '界面进程意外退出。可以重新加载界面，已保存的数据不受影响。',
+        detail: `原因：${reason}`,
+        buttons: ['重新加载', '退出'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0 && win && !win.isDestroyed()) {
+        try { win.webContents.reload(); } catch (e) { win.loadURL(APP_URL); }
+      } else {
+        app.quit();
+      }
+    } catch (e) {
+      dlog('crash dialog failed: ' + e.message);
+    }
   });
-  win.on('unresponsive', () => dlog('window unresponsive'));
+  win.webContents.on('will-prevent-unload', (event) => {
+    // 页面 beforeunload（IDE 未保存文件）会走到这里：Electron 默认不弹框，
+    // 必须由主进程给明确选择，否则表现为「点了关闭没反应」。
+    if (!win || win.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      title: '有未保存的改动',
+      message: 'IDE 里还有未保存的文件，关闭窗口会丢失这些修改。',
+      buttons: ['留在应用', '放弃并关闭'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) event.preventDefault();   // 允许卸载
+  });
+  win.on('unresponsive', () => {
+    dlog('window unresponsive');
+    if (quitting || unresponsivePrompt || !win || win.isDestroyed()) return;
+    unresponsivePrompt = true;
+    dialog.showMessageBox(win, {
+      type: 'warning',
+      title: '界面无响应',
+      message: '界面暂时没有响应，可以继续等待或重新加载。',
+      buttons: ['继续等待', '重新加载'],
+      defaultId: 0,
+      cancelId: 0,
+    }).then(({ response }) => {
+      unresponsivePrompt = false;
+      if (response === 1 && win && !win.isDestroyed()) {
+        try { win.webContents.reload(); } catch (e) { /* ignore */ }
+      }
+    }).catch(() => { unresponsivePrompt = false; });
+  });
   win.on('responsive', () => dlog('window responsive'));
 
   // 顶栏图标要跟着最大化状态切换（最大化 → 显示「还原」）
@@ -257,6 +339,8 @@ function createWindow() {
   // 首帧加载完再补推一次当前状态，保证顶栏图标和窗口一致。
   win.webContents.on('did-finish-load', () => {
     pushMax(win && win.isMaximized());
+    // 稳定运行一分钟后允许下一次崩溃再自动重载一次
+    setTimeout(() => { rendererRecovered = 0; }, 60_000);
     // 整体缩放的默认值：只在没有手动缩放记录（0 = 100%）时应用。
     // 用户用 Ctrl+± 调过以后，Electron 会把 per-host zoom 存进 profile，这里不再覆盖。
     try {
@@ -367,7 +451,7 @@ ipcMain.on('notify:show', (_e, payload) => {
   try {
     if (!Notification.isSupported()) return;
     const n = new Notification({
-      title: String(p.title || 'Galgame_monster'),
+      title: String(p.title || 'Galgame Monster'),
       body: String(p.body || ''),
       // 用 512px 的矢量导出图，避免 Windows 把低分辨率帧放大后发糊
       icon: ICON_HD,

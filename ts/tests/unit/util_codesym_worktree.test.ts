@@ -306,12 +306,12 @@ describe("deploy / computer：注入 runner 的命令拼装", () => {
       };
     };
 
-    const listText = dp.tDeploySite(root, { action: "list" }, { command: "deploy-helper", runner });
+    const listText = await dp.tDeploySite(root, { action: "list" }, { command: "deploy-helper", runner });
     expect(listText).toContain("已发布站点：");
     expect(listText).toContain("局域网：http://192.168.1.2:7801/");
     expect(calls[0]).toEqual({ cmd: "deploy-helper", args: ["list"], input: "{}" });
 
-    const pub = dp.tDeploySite(root, { path: ".", name: "站点", port: "7801" },
+    const pub = await dp.tDeploySite(root, { path: ".", name: "站点", port: "7801" },
       { command: "deploy-helper", runner });
     expect(calls[1].args).toEqual(["publish"]);
     const payload = JSON.parse(calls[1].input) as Record<string, unknown>;
@@ -323,13 +323,13 @@ describe("deploy / computer：注入 runner 的命令拼装", () => {
     expect(pub).toContain("文件 3 个 / 2.0 KB");
     expect(pub).toContain("GM_PREVIEW_URL:http://127.0.0.1:7801/");
 
-    const stop = dp.tDeploySite(root, { action: "stop", site_id: "s1" },
+    const stop = await dp.tDeploySite(root, { action: "stop", site_id: "s1" },
       { command: "deploy-helper", runner });
     expect(stop).toBe("已停止站点：s1");
     expect(calls[2].args).toEqual(["stop"]);
 
     // 没配置外部命令：走内置静态发布服务（空注册表给提示），不再报错
-    const builtin = dp.tDeploySite(root, { action: "list" }, { runner });
+    const builtin = await dp.tDeploySite(root, { action: "list" }, { runner });
     expect(builtin.startsWith("❌")).toBe(false);
     expect(calls.length).toBe(3);
   });

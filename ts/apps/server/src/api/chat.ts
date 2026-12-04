@@ -9,9 +9,10 @@ import { jsonResponse } from "../http.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { route } from "../router.ts";
+import { clipText } from "../domain/textclip.ts";
 import type { Session } from "@gm/shared";
 import { cleanSandbox } from "../domain/agent.ts";
-import { judgeCommand, judgeShell, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, approvalRemember } from "../domain/agent/approvals.ts";
+import { judgeCommand, judgeShell, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, approvalRemember, cancelPendingApprovals } from "../domain/agent/approvals.ts";
 import { MAX_CALLS_PER_ROUND, COMPUTER_TOOLS, normalizeArgs, normalizeToolName } from "../domain/agent/registry.ts";
 import {
   LOOP_EXEMPT, LOOP_WINDOW, LOOP_WINDOW_LIMIT, LOOP_WINDOW_LIMIT_CMD, REPEAT_LIMIT, callSignature,
@@ -27,9 +28,13 @@ import {
   routeHint, routingBlock, runAgent,
 } from "../domain/autoDelegate.ts";
 import {
-  buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, protoBlock, searchToolGroups,
+  buildAgentPrompt, capHint, hiddenToolNames, intentHint, intentHintPrompt, PROMPT_REVISION,
+  protoBlock, searchToolGroups,
 } from "../domain/agent/prompt.ts";
-import { WRITE_TOOLS } from "../domain/agent/approvals.ts";
+import {
+  FORMAT_TOOLS, GIT_READ_TOOLS, GIT_WRITE_TOOLS, PREFETCH_READ_TOOLS, READ_BEFORE_WRITE,
+  REVIEW_READ_TOOLS, RUN_TOOLS, SELF_CHECK_TOOLS, SHELL_TOOLS, WRITE_TOOLS,
+} from "../domain/agent/toolMeta.ts";
 import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadTool, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
 import { missingWrittenFiles, noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
 import { judgeComputerAsync } from "../domain/agent/toolsComputer.ts";
@@ -41,7 +46,7 @@ import * as delegate from "../domain/delegate.ts";
 import * as orchestrator from "../domain/orchestrator.ts";
 import {
   applyHiddenTools, agentToolSchemasAsync, chatSearchToolSchemas, dedupeToolSchemas,
-  readOnlyToolSchemasAsync,
+  readOnlyToolSchemasAsync, toolNameMounted,
 } from "../domain/agent/schemas.ts";
 import { buildSearchContext, fetchDoc, getSearchConf } from "../domain/search.ts";
 import { build as buildRepoMap } from "../domain/repomap.ts";
@@ -72,6 +77,7 @@ import * as worktree from "../domain/agent/worktree.ts";
 import { downloadFile } from "../domain/agent/toolsWeb.ts";
 import { invalidateTree } from "../domain/agent/fsApi.ts";
 import { runGitTool } from "../domain/agent/gitTools.ts";
+import { buildToolSchemaMap, validateToolArgs } from "../domain/agent/validateArgs.ts";
 import {
   applyChatOps, buildToolPrompt, mergeNotes, MEMORY_TOOL_NAME, memoryToolSchema, parseOpsArg,
 } from "../domain/memTool.ts";
@@ -90,7 +96,7 @@ import { CMD_DEFAULT_TIMEOUT, normalizeShellMode, runCommand } from "../domain/a
 import { formatFile } from "../domain/agent/formatter.ts";
 import { syntaxCheck } from "../domain/agent/langs.ts";
 import { checkReadBeforeWrite, rememberRead } from "../domain/agent/writeTracking.ts";
-import { newAsks, waitAnswers } from "../domain/agent/asks.ts";
+import { newAsks, waitAnswers, cancelPendingAsks } from "../domain/agent/asks.ts";
 import { splitAskPolicy } from "../domain/autonomyPolicy.ts";
 import { autoCodeRefs, clientRefs, specialRefs } from "../domain/chatRefs.ts";
 import { expand as filerefExpand } from "../domain/fileref.ts";
@@ -107,11 +113,13 @@ import {
   planReplanHint, planRetroHint, planSyncHint, progressHint, summarizeReasoning,
 } from "../domain/chat/stepctx.ts";
 import { maybeUpdateSessionMemory } from "../domain/sessionMemory.ts";
+import { conflictBlock } from "../domain/sessionFacts.ts";
+import { logError, logStorageFailure } from "../domain/logger.ts";
 import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText, uiContextLine } from "../domain/chat/assembly.ts";
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
-import { ensureJob, getJob, pushEvent, resetJob } from "../domain/chat/jobs.ts";
+import { ensureJob, getJob, jobAttach, jobDetach, pushEvent, resetJob } from "../domain/chat/jobs.ts";
 import type { ChatJob } from "../domain/chat/jobs.ts";
 import {
   contextLimits,
@@ -220,35 +228,11 @@ function inputBreakdown(
   }
   return p;
 }
-const WRITE_TOOL_NAMES = new Set([
-  "write_file", "edit_file", "make_dir", "multi_edit", "apply_patch",
-  "move_file", "copy_file", "delete_file", "notebook_edit", "download_file",
-  "doc_create", "asset_convert", "asset_atlas", "asset_inline", "lsp_rename",
-  "recover_file",
-]);
-const RUN_TOOL_NAMES = new Set(["run_command"]);
-const SHELL_TOOL_NAMES = new Set(["shell"]);
-const GIT_TOOL_NAMES = new Set(["git_status", "git_diff", "git_log"]);
-/** 验收子代理实际可执行的工具（qualityGate.defaultTool 已迁移的部分）。 */
-const REVIEW_READ_TOOLS = new Set([
-  "list_dir", "read_file", "read_files", "search_files",
-]);
-/** 可以并发预取的纯只读工具（LSP 共用语言服务进程，不纳入）。 */
-const PREFETCH_READ_TOOLS = new Set([
-  "list_dir", "read_file", "read_files", "search_files", "search_code",
-  "repo_map", "code_context", "impact", "check_code", "list_steps",
-  "find_symbol", "git_status", "git_diff", "git_log",
-]);
-const READ_BEFORE_WRITE = new Set([
-  "write_file", "edit_file", "multi_edit", "apply_patch", "notebook_edit",
-]);
-/** 写后语法自检的工具（对齐 dispatch 里 undo_ops + 工具名的判断） */
-const SELF_CHECK_TOOLS = new Set([
-  "write_file", "edit_file", "multi_edit", "apply_patch", "move_file",
-  "notebook_edit",
-]);
-/** 允许写后自动格式化的工具 */
-const FORMAT_TOOLS = new Set(["write_file", "edit_file", "multi_edit", "apply_patch"]);
+// 工具分类统一由 domain/agent/toolMeta.ts 维护；这里保留原有命名避免大范围改动
+const WRITE_TOOL_NAMES = WRITE_TOOLS;
+const RUN_TOOL_NAMES = RUN_TOOLS;
+const SHELL_TOOL_NAMES = SHELL_TOOLS;
+const GIT_TOOL_NAMES = GIT_READ_TOOLS;
 /** 命令增量输出：每次 SSE 最多推 2KB，单条命令最多推 20KB */
 const CMD_STREAM_CHUNK = 2000;
 const CMD_STREAM_MAX = 20000;
@@ -385,8 +369,8 @@ export function resumeBrief(msg: Dict, maxItems = 30, maxChars = 3000): string {
   const tools = Array.isArray(msg["tools"]) ? (msg["tools"] as Dict[]) : [];
   for (const t of tools.slice(-maxItems)) {
     const name = strOf(t["tool"]) || "?";
-    const args = pyDumps(t["args"] ?? {}).replace(/\s+/g, " ").slice(0, 120);
-    const res = strOf(t["result"]).replace(/\s+/g, " ").slice(0, 120);
+    const args = clipText(pyDumps(t["args"] ?? {}).replace(/\s+/g, " "), 120);
+    const res = clipText(strOf(t["result"]).replace(/\s+/g, " "), 120);
     const bad = t["ok"] === false ? "（失败）" : "";
     lines.push(`- ${name} ${args}${bad} → ${res}`);
   }
@@ -402,7 +386,7 @@ export function resumeBrief(msg: Dict, maxItems = 30, maxChars = 3000): string {
   note += "\n\n请从中断处继续执行剩余步骤；不要重复已经完成的写操作"
     + "（同文件、同参数的写入或命令不要再跑一遍）；"
     + "如果任务其实已经完成，直接给出结论并说明。";
-  return note.slice(0, maxChars);
+  return clipText(note, maxChars);
 }
 
 function emptyFinalText(stopped: boolean, hadUnparsed = false): string {  if (stopped) return "已停止本轮（没有执行新的工具调用）。";
@@ -570,6 +554,48 @@ function applyAskAttachments(sid: string, atts: Dict): void {
     }
     return "";
   });
+}
+
+/** 提问卡附件转成本轮可见的一条 user 消息：文档给正文，图片走原生视觉附图。 */
+function askAttachmentNote(sid: string, atts: Dict, visionOn: boolean): Dict | null {
+  const imgs = Array.isArray(atts["images"]) ? (atts["images"] as Dict[]) : [];
+  const docs = Array.isArray(atts["docs"]) ? (atts["docs"] as Dict[]) : [];
+  if (!imgs.length && !docs.length) return null;
+  const parts: string[] = ["【提问卡附件】用户在回答提问时附带了以下文件，回答时必须结合它们："];
+  let used = 0;
+  for (const d of docs) {
+    if (!isDict(d)) continue;
+    const name = strOf(d["name"] || "附件");
+    const body = strOf(d["text"]).trim();
+    if (!body) {
+      parts.push(d["error"]
+        ? `【文档：${name}】未能读取：${strOf(d["error"])}`
+        : `【文档：${name}】没有可用正文`);
+      continue;
+    }
+    const room = Math.max(1000, 18000 - used);
+    const piece = body.slice(0, room);
+    used += piece.length;
+    parts.push(`【文档：${name}】\n${piece}${piece.length < body.length ? "\n…（已截断）" : ""}`);
+  }
+  if (imgs.length) {
+    const names = imgs.filter(isDict)
+      .map((x) => strOf(x["name"] || x["file"] || "图片")).join("、");
+    parts.push(visionOn
+      ? `【图片：${names}】已作为附图附在本条消息后，直接看图回答。`
+      : `【图片：${names}】已保存，但当前未启用原生视觉；可用 attachment_read 回看或请用户补充描述。`);
+  }
+  const text = parts.join("\n\n");
+  if (visionOn && imgs.length) {
+    const read = readMessageImages(sid, { images: imgs }, 4);
+    if (read.length) {
+      return {
+        role: "user",
+        content: buildVisionContent(text, read.map((x) => ({ mime: x.mime, b64: x.data }))),
+      };
+    }
+  }
+  return { role: "user", content: text };
 }
 
 function msgImagesOf(m: Dict): Dict[] {
@@ -928,14 +954,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const profileOn = row["use_profile"] !== false;
   let toolStatic = "";
   let toolDyn = "";
+  let toolPromptMs = 0;
+  let assembleMs = 0;
   const memoryToolOn = (profileOn || memoryOn)
     && cfg["chat_native_tools"] !== false && !lightChatIsLocal(cfg);
   try {
     if (memoryToolOn) {
+      const tp0 = performance.now();
       const tp = buildToolPrompt(row, {
         includeProfile: profileOn, includeKb: memoryOn, includeSession: memoryOn,
         parts: true,
       });
+      toolPromptMs = performance.now() - tp0;
       if (Array.isArray(tp)) {
         toolStatic = tp[0];
         toolDyn = tp[1];
@@ -1011,11 +1041,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 工具组按本轮用户消息的关键词挂载（utility 常驻），其余靠 tool_search 解锁。
   const initialHidden = toolsOn ? hiddenToolNames(content, []) : null;
   let agentPrompt = "";
-  if (nativeAllowed) {
+  // 本地轻量模型也注入最小纪律（buildAgentPrompt 内部会走精简分支）
+  if (nativeAllowed || lightChatIsLocal(cfg)) {
     try {
       agentPrompt = buildAgentPrompt(row, {
         searchReady,
-        nativeTools: true,
+        nativeTools: nativeAllowed,
         computerOn: cfg["computer_enabled"] === true,
         hidden: initialHidden,
       });
@@ -1055,7 +1086,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
     try {
       const routeTxt = routingBlock(sandbox);
       if (routeTxt) {
-        sysFixed = sysFixed ? sysFixed + "\n\n" + routeTxt : routeTxt;
         sysDyn = sysDyn ? sysDyn + "\n\n" + routeTxt : routeTxt;
       }
     } catch {
@@ -1065,13 +1095,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
   if (toolDyn) sysDyn = sysDyn ? sysDyn + "\n\n" + toolDyn : toolDyn;
   let hookCtx = "";
   try {
-    hookCtx = hooks.promptContext(content, sid);
+    hookCtx = await hooks.promptContext(content, sid);
   } catch {
     hookCtx = "";
   }
   const sessionHookCtx = strOf(row["hook_session_context"]);
   const hookAll = [sessionHookCtx, hookCtx].filter(Boolean).join("\n\n");
-  const sysFull = [sysFixed, sysDyn, hookAll, clock].filter(Boolean).join("\n\n");
+  // 动态段（记忆 / 检索 / 任务状态 / 时钟）只贴本轮 user 尾部，避免 system 每轮变化
+  // 导致其后历史无法命中前缀缓存；这里只保留稳定段与 hook 上下文。
+  const sysFull = [sysFixed, hookAll].filter(Boolean).join("\n\n");
   // 规则化意图路由：web_search 只要检索就绪就给（纯对话模式也适用），其余需 Agent / 沙箱
   let routeHintText = "";
   try {
@@ -1079,7 +1111,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       && (Boolean(row["agent_enabled"]) || Boolean(cleanSandbox(row["sandbox"])));
     const hint = content ? intentHint(content, row) : null;
     const ok = hint && (hint.tool === "web_search" ? searchReady : toolsAvailable);
-    if (ok) routeHintText = intentHintPrompt(hint);
+    if (ok) routeHintText = intentHintPrompt(hint, nativeAllowed);
   } catch {
     routeHintText = "";
   }
@@ -1087,9 +1119,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const uiLine = uiContextLine(
     body["ui_context"], cfg["agent_hall_prompt"] !== false,
   );
-  const dynTail = [sysDyn, skillHint, capHint(content, cfg), routeHintText, uiLine]
-    .filter(Boolean).join("\n\n");
-  const sysEst = sysFull;
+  const dynTail = [
+    sysDyn, skillHint, capHint(content, cfg), routeHintText, uiLine,
+    conflictBlock(row),
+  ].filter(Boolean).join("\n\n");
+  // 动态段已移到 user 尾部，估算总量时仍算上，保持用量面板的 total 准确。
+  const sysEst = [sysFixed, hookAll, dynTail, clock].filter(Boolean).join("\n\n");
   let ctx = sessionContext(row, sysEst);
   emit({ type: "context", context: ctx });
 
@@ -1211,10 +1246,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
         : null;
     }
     : undefined;
+  const asm0 = performance.now();
   let messages = buildContextMessages(s, sysFinal, {
     imageLoader: histImgLoader,
     imageKeep: imgKeep,
   });
+  assembleMs = performance.now() - asm0;
 
   // 当前回合的图片：直接把像素附到最后一条用户消息上，而不是先转成文字描述。
   if (nativeChatVision) {
@@ -1312,12 +1349,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const msgs = ((row["messages"] as Dict[]) ?? []);
       const lastMsg = msgs.length ? msgs[msgs.length - 1] : {};
       messages.push({ role: "user", content: resumeBrief(lastMsg) });
-      // 上次进程在工具执行中间退出：intent 有、outcome 没有 → 先核实外部状态
-      const unknown = toolJournal.pendingText(sid);
-      if (unknown) {
-        messages.push({ role: "user", content: unknown });
-        emit({ type: "warn", message: "⚠️ 上次有工具执行结果未知，已要求模型先核实再继续" });
-      }
     } else {
       messages.push({
         role: "user",
@@ -1326,6 +1357,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
           + "直接从被打断的地方续写，保持与上文相同的语气、格式与小节结构。",
       });
     }
+  }
+  // 崩溃恢复：上次进程在工具执行中间退出（intent 有、outcome 没有）时，
+  // 不论本轮是否 resume，都提示模型先核实外部状态；提示一次后标记为已核对，
+  // 避免之后每轮重复告警。
+  const unknown = toolJournal.pendingText(sid);
+  if (unknown) {
+    messages.push({ role: "user", content: unknown });
+    const n = toolJournal.acknowledgePending(sid);
+    emit({
+      type: "warn",
+      message: `⚠️ 上次有 ${n} 个工具执行结果未知，已要求模型先核实再继续`,
+    });
   }
   attachDynTail(messages, dynTail, clock);
   if (resumePending(row)) delete row["resume_pending"];
@@ -1348,6 +1391,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const thinkParts: string[] = [];
   const toolLog: Dict[] = [];
   const blocks: Dict[] = [];
+  // 子代理分账：explore / delegate 的 token 不进入主模型 usage，单独累计
+  let subagentTokens = 0;
+  let subagentJobs = 0;
   let lastErrMsg = "";
   // ---- 工具：只读工具按「Agent / 沙箱」组合下发（对齐 agent_on / read_on） ----
   let nativeTools: Dict[] | null = null;
@@ -1365,6 +1411,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
     nativeTools = baseTools.length
       ? applyHiddenTools(baseTools, initialHidden ?? new Set()) : null;
   }
+  // 执行期参数校验用：不受本轮隐藏工具组影响，避免 tool_search 解锁后校验不到
+  const toolSchemaMap = buildToolSchemaMap(baseTools);
   const approvalMode = normalizeApproval(row["approval_mode"]);
   const unrestricted = approvalMode === "full";
   let approvalGranted = false;
@@ -1424,9 +1472,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (decision === "ask") {
       const aid = newApproval(sid, tool, a, why);
       sessionStatus.mark(sid, "approval", why || tool);
+      trajectory.approval(sid, trajTurn, { phase: "request", aid, tool, source, reason: why });
       emit({ type: "approval", aid, name: tool, args: a, reason: why, source });
       const allowed = await waitApproval(aid, stop);
       sessionStatus.clear(sid, "approval");
+      trajectory.approval(sid, trajTurn, { phase: "resolve", aid, tool, allowed: allowed === true });
       if (allowed !== true) return [false, "用户未允许执行"];
       if (approvalRemember(aid)) approvalGranted = true;
     }
@@ -1453,11 +1503,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
         worktreeWriteTool: makeWorktreeWriteTool,
         worktreeApply: applyWorktree,
       });
+      const tok = intOf(res["tokens"]);
+      if (tok) {
+        subagentTokens += tok;
+        subagentJobs += 1;
+      }
       return {
         ok: Boolean(res["ok"]),
         output: explore.formatResults(res),
         ms: Date.now() - t0,
-        tokens: intOf(res["tokens"]),
+        tokens: tok,
       };
     }
     if (typ === "script") {
@@ -1507,6 +1562,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
           const r = await runExtraTool(sandbox, name, cargs, wfCtx);
           text = r ? r.text : `❌ 未知工具：${name}`;
           undo = r?.undo ?? null;
+          if (r?.tokens) {
+            subagentTokens += intOf(r.tokens);
+            subagentJobs += 1;
+          }
         } else if (name === "recover_file") {
           text = runReadTool(sandbox, name, cargs);
         } else {
@@ -1519,13 +1578,17 @@ async function runTurn(args: TurnArgs): Promise<void> {
       } else if (SHELL_TOOL_NAMES.has(name)) {
         text = await runShell(sandbox, cargs, { sid, stop });
       } else if (COMPUTER_TOOLS.has(name)) {
-        text = await runComputerTool(sandbox, name, cargs);
+        text = await runComputerTool(sandbox, name, cargs, {}, sid);
       } else if (isMcpTool(name)) {
         text = await runMcpTool(name, cargs);
       } else if (isExtraExecutable(name)) {
         const r = await runExtraTool(sandbox, name, cargs, wfCtx);
         text = r ? r.text : `❌ 未知工具：${name}`;
         undo = r?.undo ?? null;
+        if (r?.tokens) {
+          subagentTokens += intOf(r.tokens);
+          subagentJobs += 1;
+        }
       } else if (getCapability(name)) {
         const [capText] = await invokeCapability(name, cargs, { session_id: sid });
         text = capText;
@@ -1624,8 +1687,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         agent: who, summary, files: paths.slice(0, 20), patch: patchPath,
       };
       const aid = newApproval(sid, "apply_worktree", aargs, why);
+      trajectory.approval(sid, trajTurn, {
+        phase: "request", aid, tool: "apply_worktree", reason: why,
+      });
       emit({ type: "approval", aid, name: "apply_worktree", args: aargs, reason: why });
       const ans = await waitApproval(aid, stop);
+      trajectory.approval(sid, trajTurn, {
+        phase: "resolve", aid, tool: "apply_worktree", allowed: ans === true,
+      });
       if (ans !== true) {
         return { ok: true, applied: false, reason: `你拒绝了回写；补丁已保留在 ${patchPath}` };
       }
@@ -1784,6 +1853,38 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let hadError = false;
   let rounds = 0;
   let usedModel = apiModel;
+
+  /**
+   * 每轮工具执行后写一份可恢复快照（assistant 标 `_progress`）。
+   * 进程崩溃 / 被强杀时 startupRecover 会把它转成「可继续任务」；
+   * 正常收尾时下面的落库逻辑会先删掉所有 `_progress` 消息。
+   */
+  const checkpointProgress = (): void => {
+    try {
+      const partial = cleanAssistantText(
+        roundVisibles.map((v) => v.trim()).filter(Boolean).join("\n\n"),
+      );
+      if (!partial && !toolLog.length) return;
+      const base = cont && contBase !== null ? String(contBase) : "";
+      mutateSession(sid, (sess) => {
+        const r = sess as Dict;
+        const msgs = (r["messages"] as Dict[]) ?? [];
+        while (msgs.length && msgs[msgs.length - 1]["_progress"]) msgs.pop();
+        msgs.push({
+          role: "assistant",
+          content: base + partial,
+          tools: toolLog.slice(),
+          blocks: blocks.slice(),
+          usage: compactUsage(usageTotal) ?? undefined,
+          done_at: Date.now() / 1000,
+          _progress: true,
+        });
+        return "";
+      });
+    } catch (e) {
+      console.log(`[检查点] 写入失败：${(e as Error).message}`);
+    }
+  };
   let overflowRetried = false;
   let turnFinished = false;
   // 收尾验收子代理：finish 前独立复核，不通过就把差距回灌让主模型返工。
@@ -1959,7 +2060,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       + "请用 plan_patch / update_plan 改这份计划（只改需要变的部分），改完再继续执行。";
   };
   const PLAN_REVIEW_WRITE_TOOLS = new Set<string>([
-    ...WRITE_TOOLS, "run_command", "shell", "git_commit", "split_commit",
+    ...WRITE_TOOLS, ...RUN_TOOLS, ...SHELL_TOOLS, ...GIT_WRITE_TOOLS,
   ]);
 
   const repeatState = { sig: "", n: 0 };
@@ -1997,8 +2098,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const spillMb = rawSpillMb === undefined || rawSpillMb === null
     ? 256 : Math.trunc(Number(rawSpillMb)) || 0;
   const rawTrim = cfg["tool_result_trim_tokens"];
+  // 默认阈值跟随模型窗口：固定 100k 在 32k/128k 窗口上要么太晚（先 400 再救）要么太早
+  const trimDefault = Math.max(20000, Math.trunc(Math.max(0, limit - reserve) * 0.45));
   const trimTokens = rawTrim === undefined || rawTrim === null
-    ? 100000 : Math.trunc(Number(rawTrim)) || 0;
+    ? trimDefault : Math.trunc(Number(rawTrim)) || 0;
   const rawTrimTarget = cfg["tool_result_trim_target"];
   const trimTarget = rawTrimTarget === undefined || rawTrimTarget === null
     ? 0 : Math.trunc(Number(rawTrimTarget)) || 0;
@@ -2056,6 +2159,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const visionSeen = new Map<string, number>();
   const visionPending: Dict[] = [];
   for (;;) {
+    // 错误信息按轮归属：上一轮失败后本轮成功，不能把旧错误带进 endReason
+    lastErrMsg = "";
     if (stop.isSet()) break;
     if (turnTokenBudget > 0 && usageTotal.prompt >= turnTokenBudget) {
       turnBudgetHit = true;
@@ -2361,15 +2466,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
         + "当前服务商不支持原生工具调用，本轮起改用文本协议；"
         + "正文里不要出现任何工具标记的约束仍然有效。\n"
         + protoBlock(false);
-      if (messages.length && messages[0]["role"] === "system") {
-        messages[0] = {
-          ...messages[0],
-          content: String(messages[0]["content"] ?? "") + switchText,
-        };
-      } else {
-        messages.unshift({ role: "system", content: switchText });
+      // 只贴到尾部，不动 system：改 messages[0] 会让整个历史的前缀缓存全部失效
+      let tail: Dict | null = null;
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i]["role"] === "user") { tail = messages[i]; break; }
       }
-      sysFixed = sysFixed ? sysFixed + switchText : switchText;
+      if (tail && typeof tail["content"] === "string") {
+        tail["content"] = String(tail["content"]) + switchText;
+      } else if (tail && Array.isArray(tail["content"])) {
+        (tail["content"] as unknown[]).push({ type: "text", text: switchText });
+      } else {
+        messages.push({ role: "user", content: switchText });
+      }
     }
     // 轨迹：记录本次请求头（system / tools / model 没变时内部会跳过）
     try {
@@ -2378,6 +2486,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         .map((m) => ({ text: m["content"] }));
       trajectory.header(sid, trajTurn, roundNo, {
         model: usedModel, provider: usedName, systems, tools: nativeTools,
+        revision: PROMPT_REVISION,
       });
     } catch {
       /* 轨迹旁路 */
@@ -2414,17 +2523,21 @@ async function runTurn(args: TurnArgs): Promise<void> {
     hadError = Boolean(lastErrMsg);
 
     const roundUsage = isDict(rr["usage"]) ? (rr["usage"] as Dict) : null;
+    const roundCounts = roundUsage ? usageCounts(roundUsage) : null;
     if (roundUsage) addUsage(usageTotal, roundUsage);
-    if (roundUsage) {
-      const counts = usageCounts(roundUsage);
-      lastRoundUsage = counts ?? roundUsage;
-    }
+    if (roundUsage) lastRoundUsage = roundCounts ?? roundUsage;
     if (roundsDetail.length < 120) {
       const diag = isDict(rr["diag"]) ? (rr["diag"] as Dict) : {};
+      const promptTokens = intOf(roundUsage?.["prompt_tokens"]);
+      const cachedTokens = intOf(roundCounts?.["cached"]);
       roundsDetail.push({
         n: roundNo,
-        prompt: intOf(roundUsage?.["prompt_tokens"]),
+        prompt: promptTokens,
         completion: intOf(roundUsage?.["completion_tokens"]),
+        // 缓存命中与重试都按轮记录，便于定位「贵在哪一轮 / 重试了几次」
+        cached: cachedTokens,
+        cache_ratio: promptTokens > 0 ? cachedTokens / promptTokens : 0,
+        attempts: roundAttempt + 1,
         req_chars: reqChars,
         in_parts: roundParts,
         hdr_ms: diag["headers_ms"] ?? null,
@@ -2455,6 +2568,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           ? trajRoundStart + firstMs / 1000 : undefined,
         end: Date.now() / 1000,
         first_ms: firstMs !== null && Number.isFinite(firstMs) ? firstMs : undefined,
+        attempts: roundAttempt + 1,
       });
     } catch {
       /* 轨迹旁路 */
@@ -2578,7 +2692,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       // Stop hook 收尾闸门：hook 认为没做完就再给一轮；每回合最多拦 1 次，避免死循环
       if (!stop.isSet() && stopHookBlocks < 1) {
-        const sh = hooks.stopHook(sid, sandbox ?? "");
+        const sh = await hooks.stopHook(sid, sandbox ?? "");
         if (String(sh.decision ?? "") === "block") {
           stopHookBlocks += 1;
           const stxt = [String(sh.reason ?? "").trim(), ...sh.contexts]
@@ -2628,6 +2742,27 @@ async function runTurn(args: TurnArgs): Promise<void> {
     const askCalls = calls.filter((c) => strOf(c["tool"]) === "ask_user");
     let askGroupDone = false;
     const maxCalls = Math.min(calls.length, MAX_CALLS_PER_ROUND);
+    // 本轮实际下发的工具集合：执行期也按它校验，避免文本协议调用未挂载的工具
+    const schemaToolName = (t: Dict): string => {
+      const fn = isDict(t["function"]) ? (t["function"] as Dict) : t;
+      return String(fn["name"] ?? "");
+    };
+    const mountedNames = nativeTools
+      ? new Set(nativeTools.map(schemaToolName).filter(Boolean))
+      : null;
+    const gateTool = (name: string): string => {
+      if (COMPUTER_TOOLS.has(name)) {
+        if (name === "computer_windows") {
+          if (!cfg["computer_desktop_enabled"]) return "桌面窗口操作未开启";
+        } else if (!cfg["computer_enabled"]) {
+          return "Computer Use 未开启（设置 → Agent → Computer Use）";
+        }
+      }
+      if (!toolNameMounted(name, mountedNames)) {
+        return "本轮没有下发这个工具（可能被隐藏或未解锁，先用 tool_search 解锁）";
+      }
+      return "";
+    };
     // 连续只读调用预取（对齐 Python 的 _PARALLEL_READ / agent_tool_parallel）：
     // 只把纯读工具并发跑，结果按原下标回填，后面的审批 / 钩子 / 事件仍按模型顺序执行。
     const prefetched = new Map<number, string>();
@@ -2648,6 +2783,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             if (k >= group.length || stop.isSet()) return;
             const c = group[k];
             const nm = normalizeToolName(strOf(c["tool"]));
+            if (mountedNames && !mountedNames.has(nm)) continue;
             const ar = normalizeArgs(nm, isDict(c["args"]) ? (c["args"] as Dict) : {});
             if (nm === "read_file" && cfg["agent_read_dedupe"] !== false) {
               const stub = repeatReadStub(sandbox, ar, turnKey);
@@ -2656,7 +2792,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             try {
               out[k] = nm === "search_code"
                 ? (await searchCodeAsync(sandbox, ar)).text
-                : runReadTool(sandbox, nm, ar);
+                : runReadTool(sandbox, nm, ar, {}, { raw: true });
               if (nm === "read_file") noteFullRead(sandbox, ar, turnKey);
             } catch (e) {
               out[k] = `❌ 工具执行出错：${(e as Error).message ?? String(e)}`;
@@ -2687,9 +2823,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const call = calls[ci];
       if (stop.isSet()) break;
       const name = normalizeToolName(strOf(call["tool"]));
-      const cargs = normalizeArgs(
+      let cargs = normalizeArgs(
         name, isDict(call["args"]) ? (call["args"] as Dict) : {},
       );
+      // 参数校验放在审批 / 钩子之前：缺参的调用不应该先弹给用户确认
+      const argCheck = validateToolArgs(name, cargs, toolSchemaMap);
+      if (!argCheck.ok) {
+        results.push(`【${name}】\n${argCheck.message}`);
+        continue;
+      }
+      cargs = argCheck.args;
       // 原生视觉：see_image / 图片附件直接把像素附到本轮上下文，而不是只回一段文字描述。
       let nativeToolText = "";
       if (nativeVisionOn && sandbox) {
@@ -2834,13 +2977,30 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
         // 已经重新提问：反问造成的硬拦解除，等这一轮用户的明确回答
         askNeedConfirm = false;
+        trajectory.question(sid, trajTurn, { phase: "request", qid, count: clean.length });
         emit({ type: "ask", qid, questions: clean, expires_in: 0 });
         sessionStatus.mark(sid, "ask", clean[0]?.question);
         const refreshTimer = setInterval(() => sessionStatus.refresh(sid, "ask"), 30_000);
         const { answers, attachments: askAtts } = await waitAnswers(qid, stop);
         clearInterval(refreshTimer);
         sessionStatus.clear(sid, "ask");
+        trajectory.question(sid, trajTurn, {
+          phase: "resolve",
+          qid,
+          total: clean.length,
+          answered: answers ? answers.filter((a) => strOf(a).trim()).length : 0,
+          cancelled: answers === null,
+        });
+        if (answers === null && !stop.isSet()) {
+          emit({ type: "warn", message: "提问等待超时或连接已断开，已按未回答继续。" });
+        }
         if (askAtts) applyAskAttachments(sid, askAtts);
+        // 附件只挂到会话还不够：本轮 messages 早已组装好，必须再补一条 user 消息，
+        // 否则模型这一轮既看不到文档正文，也不知道用户附了图（visionPending 在工具结果之后入列）。
+        if (askAtts) {
+          const attNote = askAttachmentNote(sid, askAtts, nativeChatVision);
+          if (attNote) visionPending.push(attNote);
+        }
         const lines: string[] = [];
         const asksBack: number[] = [];
         const merged: Dict[] = [];
@@ -3020,7 +3180,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             const schemas = (nativeTools ?? []).filter((sc) => {
               const nm = strOf((sc["function"] as Dict | undefined)?.["name"]);
               return Boolean(nm) && !nm.startsWith("computer_")
-                && (REVIEW_READ_TOOLS.has(nm) || WRITE_TOOLS.has(nm) || nm === "run_command");
+                && (REVIEW_READ_TOOLS.has(nm) || WRITE_TOOLS.has(nm) || RUN_TOOL_NAMES.has(nm));
             });
             const brief = qualityGate.buildBrief({
               task: content, planText: planState ? planBrief(planState) : "",
@@ -3304,6 +3464,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const isRun = RUN_TOOL_NAMES.has(name);
       const isShell = SHELL_TOOL_NAMES.has(name);
       const isGit = GIT_TOOL_NAMES.has(name);
+      const gate = gateTool(name);
+      if (gate) {
+        results.push(`【${name}】${gate}`);
+        continue;
+      }
       if (!agentOn && (isWrite || isRun || isShell || isGit)) {
         results.push(`【${name}】该工具需要先开启「Agent」并设置沙箱目录，当前不可用。`);
         continue;
@@ -3367,6 +3532,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
         emit({ type: "approval", aid, name, args: cargs, reason: why, source });
         const allowed = await waitApproval(aid, stop);
         sessionStatus.clear(sid, "approval");
+        if (allowed === null && !stop.isSet()) {
+          emit({ type: "warn", message: "审批等待超时或连接已断开，已跳过本次工具。" });
+        }
         if (allowed !== true) {
           results.push(`【审批】用户未允许 ${name} 的执行。不要重试；`
             + "请说明原本打算改什么，并询问下一步。");
@@ -3377,7 +3545,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       // PreToolUse hook：可 block（理由回灌给模型）
       let hookCtx: string[] = [];
       try {
-        const pre = hooks.beforeTool(name, cargs, sandbox, sid);
+        const pre = await hooks.beforeTool(name, cargs, sandbox, sid);
         if (pre.decision === "block") {
           results.push(`【hook 阻止】${pre.reason || "未说明原因"}`);
           continue;
@@ -3394,93 +3562,115 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const ts0 = Date.now();
       let tText: string;
       let undoOps: UndoOp[] | null = null;
-      if (nativeToolText) {
-        tText = nativeToolText;
-      } else if (isWrite) {
-        const guard = cfg["agent_require_read"] === false
-          ? "" : checkReadBeforeWrite(sandbox, name, cargs);
-        if (guard) {
-          tText = guard;
-        } else if (name === "download_file") {
-          try {
-            const res = await downloadFile(sandbox, cargs);
-            tText = finalizeToolText(res.text, name, cargs);
-            undoOps = res.undo;
-          } catch (e) {
-            tText = `❌ 下载失败：${(e as Error).message}`;
+      let toolTokens = 0;
+      try {
+        if (nativeToolText) {
+          tText = nativeToolText;
+        } else if (isWrite) {
+          const guard = cfg["agent_require_read"] === false
+            ? "" : checkReadBeforeWrite(sandbox, name, cargs);
+          if (guard) {
+            tText = guard;
+          } else if (name === "download_file") {
+            try {
+              const res = await downloadFile(sandbox, cargs);
+              tText = finalizeToolText(res.text, name, cargs, { raw: true });
+              undoOps = res.undo;
+            } catch (e) {
+              tText = `❌ 下载失败：${(e as Error).message}`;
+            }
+          } else if (isExtraExecutable(name)) {
+            // 扩展写工具（doc_create / asset_* / lsp_rename / archify finalize）
+            const res = await runExtraTool(sandbox, name, cargs, extraCtx);
+            tText = res ? res.text : `❌ 未知工具：${name}`;
+            undoOps = res?.undo ?? null;
+            toolTokens = intOf(res?.tokens);
+            if (toolTokens) {
+              subagentTokens += toolTokens;
+              subagentJobs += 1;
+            }
+          } else if (name === "recover_file") {
+            tText = runReadTool(sandbox, name, cargs, {}, { raw: true });
+          } else {
+            const res = runWriteTool(sandbox, name, cargs);
+            if (!res) {
+              tText = `❌ 【工具错误】NOT_FOUND\n原因：未知工具：${name}`;
+            } else {
+              tText = finalizeToolText(res.text, name, cargs, { raw: true });
+              undoOps = res.undo;
+            }
           }
+        } else if (isRun) {
+          tText = finalizeToolText(await runCommand(sandbox, cargs, {
+            shellMode,
+            unrestricted,
+            stop,
+            defaultTimeout: cmdDefaultTimeout,
+            onOutput: cmdOutputSink(name, emit),
+            warn: (message) => emit({ type: "warn", message }),
+          }), name, cargs, { raw: true });
+        } else if (isShell) {
+          // 持久 shell：同一会话复用同一个终端，cd / 环境变量 / 后台进程都会保留
+          tText = finalizeToolText(await runShell(sandbox, cargs, { sid, stop }), name, cargs, { raw: true });
+        } else if (isGit) {
+          try {
+            tText = finalizeToolText(
+              await runGitTool(sandbox, name, cargs), name, cargs, { raw: true },
+            );
+          } catch (e) {
+            tText = finalizeToolText(
+              "❌ 工具执行出错：" + ((e as Error).message ?? String(e)), name, cargs, { raw: true },
+            );
+          }
+        } else if (COMPUTER_TOOLS.has(name)) {
+          // 桌面窗口走异步 UIA 后端，浏览器路径走 GM_COMPUTER_CMD 兜底
+          tText = finalizeToolText(
+            await runComputerTool(sandbox, name, cargs, {}, sid), name, cargs, { raw: true },
+          );
+        } else if (name === "set_reminder") {
+          // 定时提醒：与沙箱 / Agent 无关，任何模式都可登记
+          tText = setReminderTool(sid, cargs);
+        } else if (name === "skill_read" || name === "skill.read") {
+          tText = skills.runSkillRead(cargs);
+        } else if (isMcpTool(name)) {
+          // 外部 MCP 工具：元工具本地实现，mcp__<server>__<tool> 转发给 server
+          tText = await runMcpTool(name, cargs);
         } else if (isExtraExecutable(name)) {
-          // 扩展写工具（doc_create / asset_* / lsp_rename / archify finalize）
+          // 媒体 / 视觉 / 素材 / 部署 / 抓取 / LSP / 工作流 / 子代理
           const res = await runExtraTool(sandbox, name, cargs, extraCtx);
           tText = res ? res.text : `❌ 未知工具：${name}`;
           undoOps = res?.undo ?? null;
-        } else if (name === "recover_file") {
-          tText = runReadTool(sandbox, name, cargs);
+          toolTokens = intOf(res?.tokens);
+          if (toolTokens) {
+            subagentTokens += toolTokens;
+            subagentJobs += 1;
+          }
+        } else if (getCapability(name)) {
+          // 能力工具（calendar / task / memory / note / stock / doc / observe / skill / llm）
+          const [capText] = await invokeCapability(name, cargs, { session_id: sid });
+          tText = capText;
+        } else if (prefetched.has(ci)) {
+          // 并发预取已经执行过同一个调用（参数一致），这里直接取结果，
+          // 审批 / 钩子 / 日志 / 事件仍按模型给出的顺序走。
+          tText = prefetched.get(ci)!;
+        } else if (name === "search_code") {
+          // 主链路用异步版本：向量模型可用时走语义 + 关键词混合检索
+          tText = (await searchCodeAsync(sandbox, cargs)).text;
         } else {
-          const res = runWriteTool(sandbox, name, cargs);
-          if (!res) {
-            tText = `❌ 【工具错误】NOT_FOUND\n原因：未知工具：${name}`;
+          const stub = name === "read_file" && cfg["agent_read_dedupe"] !== false
+            ? repeatReadStub(sandbox, cargs, turnKey) : "";
+          if (stub) {
+            tText = stub;
           } else {
-            tText = finalizeToolText(res.text, name, cargs);
-            undoOps = res.undo;
+            tText = runReadTool(sandbox, name, cargs, {}, { raw: true });
+            if (name === "read_file") noteFullRead(sandbox, cargs, turnKey);
           }
         }
-      } else if (isRun) {
-        tText = finalizeToolText(await runCommand(sandbox, cargs, {
-          shellMode,
-          unrestricted,
-          stop,
-          defaultTimeout: cmdDefaultTimeout,
-          onOutput: cmdOutputSink(name, emit),
-          warn: (message) => emit({ type: "warn", message }),
-        }), name, cargs);
-      } else if (isShell) {
-        // 持久 shell：同一会话复用同一个终端，cd / 环境变量 / 后台进程都会保留
-        tText = finalizeToolText(await runShell(sandbox, cargs, { sid, stop }), name, cargs);
-      } else if (isGit) {
-        try {
-          tText = finalizeToolText(runGitTool(sandbox, name, cargs), name, cargs);
-        } catch (e) {
-          tText = finalizeToolText(
-            "❌ 工具执行出错：" + ((e as Error).message ?? String(e)), name, cargs,
-          );
-        }
-      } else if (COMPUTER_TOOLS.has(name)) {
-        // 桌面窗口走异步 UIA 后端，浏览器路径走 GM_COMPUTER_CMD 兜底
-        tText = finalizeToolText(await runComputerTool(sandbox, name, cargs), name, cargs);
-      } else if (name === "set_reminder") {
-        // 定时提醒：与沙箱 / Agent 无关，任何模式都可登记
-        tText = setReminderTool(sid, cargs);
-      } else if (name === "skill_read" || name === "skill.read") {
-        tText = skills.runSkillRead(cargs);
-      } else if (isMcpTool(name)) {
-        // 外部 MCP 工具：元工具本地实现，mcp__<server>__<tool> 转发给 server
-        tText = await runMcpTool(name, cargs);
-      } else if (isExtraExecutable(name)) {
-        // 媒体 / 视觉 / 素材 / 部署 / 抓取 / LSP / 工作流 / 子代理
-        const res = await runExtraTool(sandbox, name, cargs, extraCtx);
-        tText = res ? res.text : `❌ 未知工具：${name}`;
-        undoOps = res?.undo ?? null;
-      } else if (getCapability(name)) {
-        // 能力工具（calendar / task / memory / note / stock / doc / observe / skill / llm）
-        const [capText] = await invokeCapability(name, cargs, { session_id: sid });
-        tText = capText;
-      } else if (prefetched.has(ci)) {
-        // 并发预取已经执行过同一个调用（参数一致），这里直接取结果，
-        // 审批 / 钩子 / 日志 / 事件仍按模型给出的顺序走。
-        tText = prefetched.get(ci)!;
-      } else if (name === "search_code") {
-        // 主链路用异步版本：向量模型可用时走语义 + 关键词混合检索
-        tText = (await searchCodeAsync(sandbox, cargs)).text;
-      } else {
-        const stub = name === "read_file" && cfg["agent_read_dedupe"] !== false
-          ? repeatReadStub(sandbox, cargs, turnKey) : "";
-        if (stub) {
-          tText = stub;
-        } else {
-          tText = runReadTool(sandbox, name, cargs);
-          if (name === "read_file") noteFullRead(sandbox, cargs, turnKey);
-        }
+      } catch (e) {
+        // 单个工具异常只降级成一条错误结果，不能把整轮带走
+        tText = "❌ 【工具错误】TOOL_ERROR\n原因：工具执行异常："
+          + ((e as Error)?.message ?? String(e));
+        undoOps = null;
       }
       // 写后自检：语法错误直接回灌；没问题才格式化（格式化器可能把坏文件改得更坏）
       if (isWrite && undoOps && SELF_CHECK_TOOLS.has(name)) {
@@ -3511,7 +3701,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const ok = toolResultOk(tText, name);
       // PostToolUse hook：追加的内容跟着工具结果一起回灌
       try {
-        const post = hooks.afterTool(name, cargs, ok, tText, sandbox, sid);
+        const post = await hooks.afterTool(name, cargs, ok, tText, sandbox, sid);
         hookCtx = hookCtx.concat(post.contexts);
         if (hookCtx.length) tText = tText + "\n\n【hook】" + hookCtx.join("\n");
       } catch {
@@ -3568,14 +3758,17 @@ async function runTurn(args: TurnArgs): Promise<void> {
       let traceId = "";
       try {
         traceId = toolTrace.record(sid, name, cargs, tText, ok, ms);
-      } catch {
-        /* trace 旁路 */
+      } catch (e) {
+        logStorageFailure("tool_trace", e, { sid, tool: name });
       }
       const entryTraceId = traceId || cid;
       toolLog.push({
         tool: name, args: cargs, result: tText.slice(0, 500), undo: token,
         write: isWrite, ok, ms, lines, result_chars: tText.length,
         trace_id: entryTraceId,
+        // 工具 → 轮次关联 + 本轮模型重试次数（子代理 token 单独计数）
+        round: roundNo, attempts: roundAttempt + 1,
+        ...(toolTokens ? { tokens: toolTokens } : {}),
       });
       blocks.push({ kind: "tool", i: toolLog.length - 1 });
       // 轨迹：工具调用 → 结果（完整正文随事件存一份截断副本，全文在 tool_trace）
@@ -3583,13 +3776,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
         trajectory.tool(sid, trajTurn, roundNo, {
           tool: name, args: cargs, result: tText.slice(0, 500), ok,
           trace_id: entryTraceId, ms, write: isWrite, error: ok ? "" : tText.slice(0, 300),
+          round: roundNo, attempts: roundAttempt + 1, tokens: toolTokens,
         }, tText);
       } catch {
         /* 轨迹旁路 */
       }
       emit({
         type: "tool_done", name, result: tText.slice(0, 500), undo: token,
-        write: isWrite, ok, ms, lines,
+        write: isWrite, ok, ms, lines, round: roundNo,
+        ...(toolTokens ? { tokens: toolTokens } : {}),
       });
       // 相同结果只回灌一份；超长结果保头保尾 + 句柄（read_tool_result 精读）
       toolSeq += 1;
@@ -3621,6 +3816,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const newTools = toolLog.slice(tlBefore);
       rd["tools"] = newTools.length;
       rd["tool_ms"] = newTools.reduce((n, t) => n + intOf(t["ms"]), 0);
+      // 工具 → 轮次关联：明细里直接给出本轮 trace id
+      rd["tool_ids"] = newTools
+        .map((t) => String(t["trace_id"] || ""))
+        .filter(Boolean)
+        .slice(0, 50);
     }
     if (!results.length) break;
     // 一个工具结果 = 一条 user 消息（清理时只动单条结果）
@@ -3657,6 +3857,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       ? 0 : planStale + 1;
     planSigSeen = planSig;
     rounds += 1;
+    checkpointProgress();
     if (maxRounds > 0 && rounds >= maxRounds) {
       emit({
         type: "warn",
@@ -3940,12 +4141,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
     sess_load_ms: 0,
     load_ms: 0,
     refs_ms: 0,
-    tool_prompt_ms: 0,
+    tool_prompt_ms: Math.trunc(toolPromptMs),
     skills_ms: 0,
     base_prompt_ms: 0,
     hooks_ms: 0,
     tail_prompt_ms: 0,
-    assemble_ms: 0,
+    assemble_ms: Math.trunc(assembleMs),
     doc_ms: 0,
     compress_ms: 0,
     first_token_ms: null,
@@ -3955,7 +4156,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     stream_state: state,
     end_reason: strOf(endReason?.["kind"]),
     truncated: false,
-    auto_continues: 0,
+    auto_continues: autoContinues,
     rounds_detail: roundsDetail,
     obs: {
       fold: obsFold,
@@ -3976,6 +4177,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
         reserve,
         used: intOf(ctx.used),
       },
+      // 子代理分账：主模型 usage 不含 explore / delegate 的 token
+      subagent: { jobs: subagentJobs, tokens: subagentTokens },
       miss: {},
     },
   };
@@ -4083,7 +4286,7 @@ route("/api/chat")(async (h) => {
         stop,
       });
     } catch (err) {
-      console.log(`[聊天] 本轮异常：${(err as Error).stack || err}`);
+      logError("chat.turn", "本轮异常", err, { sid });
       emit({ type: "error", message: `服务端异常：${(err as Error).message ?? err}` });
       emit({ type: "done", stopped: true, blocks: [], tools: [],
         sessions: slimSessions(loadSessions(false)) });
@@ -4099,8 +4302,37 @@ route("/api/chat")(async (h) => {
   // setTimeout 把任务从请求的异步上下文里摘出去，避免连接取消时被一起 abort
   setTimeout(() => { void run(); }, 0);
 
+  // 断开后每 20 秒检查一次：没有连接时取消还在等用户的审批 / 提问，
+  // 既覆盖「断开时已有审批」，也覆盖「断开后才走到审批」的情况。
+  const scheduleDisconnectCleanup = (): void => {
+    const timer = setInterval(() => {
+      if (job.done) {
+        clearInterval(timer);
+        return;
+      }
+      if (job.clients > 0) return;
+      const aids = cancelPendingApprovals(sid);
+      const qids = cancelPendingAsks(sid);
+      if (!aids.length && !qids.length) return;
+      emit({
+        type: "warn",
+        message: `连接已断开，已取消 ${aids.length} 个审批、${qids.length} 个提问等待；`
+          + "需要继续时重新发送消息即可。",
+      });
+    }, 20_000);
+    setTimeout(() => clearInterval(timer), 10 * 60_000);
+  };
+
+  let attached = false;
+  const detach = (): void => {
+    if (!attached) return;
+    attached = false;
+    jobDetach(job);
+  };
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      attached = true;
+      jobAttach(job);
       const write = (raw: string): boolean => {
         if (clientGone) return false;
         try {
@@ -4111,36 +4343,42 @@ route("/api/chat")(async (h) => {
           return false;
         }
       };
-      let sent = 0;
-      let lastTick = Date.now();
-      for (;;) {
-        if (clientGone) return;
-        const batch = job.live.filter((e) => intOf(e["_seq"]) > sent);
-        let failed = false;
-        for (const e of batch) {
-          if (!write("data: " + JSON.stringify(e) + "\n\n")) { failed = true; break; }
-          sent = Math.max(sent, intOf(e["_seq"]));
-        }
-        if (failed) return;
-        if (job.done && !batch.length) break;
-        if (!batch.length) {
-          if (Date.now() - lastTick >= 5000) {
-            if (!write('data: {"type":"tick"}\n\n')) return;
-            lastTick = Date.now();
-          }
-          await Bun.sleep(200);
-        }
-      }
       try {
-        controller.close();
-      } catch {
-        /* ignore */
+        let sent = 0;
+        let lastTick = Date.now();
+        for (;;) {
+          if (clientGone) return;
+          const batch = job.live.filter((e) => intOf(e["_seq"]) > sent);
+          let failed = false;
+          for (const e of batch) {
+            if (!write("data: " + JSON.stringify(e) + "\n\n")) { failed = true; break; }
+            sent = Math.max(sent, intOf(e["_seq"]));
+          }
+          if (failed) return;
+          if (job.done && !batch.length) break;
+          if (!batch.length) {
+            if (Date.now() - lastTick >= 5000) {
+              if (!write('data: {"type":"tick"}\n\n')) return;
+              lastTick = Date.now();
+            }
+            await Bun.sleep(200);
+          }
+        }
+        try {
+          controller.close();
+        } catch {
+          /* ignore */
+        }
+      } finally {
+        detach();
       }
     },
     cancel() {
       // 只停推流；runTurn 在独立任务里继续，结束后照常落库
       clientGone = true;
+      detach();
       console.log(`[聊天] SSE 断开 sid=${sid}（任务继续）`);
+      scheduleDisconnectCleanup();
     },
   });
 
@@ -4169,8 +4407,16 @@ route("/api/chat/attach")(async (h) => {
   }
   const encoder = new TextEncoder();
   let cancelled = false;
+  let attached = false;
+  const detach = (): void => {
+    if (!attached) return;
+    attached = false;
+    jobDetach(job);
+  };
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      attached = true;
+      jobAttach(job);
       const write = (obj: Dict): boolean => {
         if (cancelled) return false;
         try {
@@ -4181,11 +4427,12 @@ route("/api/chat/attach")(async (h) => {
           return false;
         }
       };
-      let sent = Math.max(0, since);
-      // 续写任务：since=0 时先补一遍起点正文
-      if (sent <= 0 && job.base !== undefined && job.base !== null) {
-        write({ type: "base", text: job.base || "" });
-      }
+      try {
+        let sent = Math.max(0, since);
+        // 续写任务：since=0 时先补一遍起点正文
+        if (sent <= 0 && job.base !== undefined && job.base !== null) {
+          write({ type: "base", text: job.base || "" });
+        }
       // 补一条当前计划快照：since>0 时早先的 plan 事件已被跳过，新块会一直等不到卡。
       try {
         const sess = loadSession(sid);
@@ -4210,31 +4457,35 @@ route("/api/chat/attach")(async (h) => {
       } catch {
         /* 首帧补发失败不该影响跟随 */
       }
-      let lastTick = Date.now();
-      for (;;) {
-        if (cancelled) return;
-        const batch = job.events.filter((e) => intOf(e["_seq"]) > sent);
-        for (const e of batch) {
-          if (!write(e)) return;
-          sent = Math.max(sent, intOf(e["_seq"]));
-        }
-        if (job.done && !batch.length) break;
-        if (!batch.length) {
-          if (Date.now() - lastTick >= 5000) {
-            if (!write({ type: "tick" })) return;
-            lastTick = Date.now();
+        let lastTick = Date.now();
+        for (;;) {
+          if (cancelled) return;
+          const batch = job.events.filter((e) => intOf(e["_seq"]) > sent);
+          for (const e of batch) {
+            if (!write(e)) return;
+            sent = Math.max(sent, intOf(e["_seq"]));
           }
-          await Bun.sleep(200);
+          if (job.done && !batch.length) break;
+          if (!batch.length) {
+            if (Date.now() - lastTick >= 5000) {
+              if (!write({ type: "tick" })) return;
+              lastTick = Date.now();
+            }
+            await Bun.sleep(200);
+          }
         }
-      }
-      try {
-        controller.close();
-      } catch {
-        /* ignore */
+        try {
+          controller.close();
+        } catch {
+          /* ignore */
+        }
+      } finally {
+        detach();
       }
     },
     cancel() {
       cancelled = true;
+      detach();
     },
   });
   return new Response(stream, {
@@ -4255,10 +4506,17 @@ route("/api/stop")(async (h) => {
   if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
   const info = requestStop(sid);
   const cancelled = cancelCompress(sid);
+  // 主动停止时，等待中的审批 / 提问立即按「未回答」释放，不让它们拖到超时
+  const approvals = cancelPendingApprovals(sid);
+  const asks = cancelPendingAsks(sid);
   console.log(`[停止] sid=${sid} found=${info.found} pending=${info.pending}`
-    + ` compress_cancelled=${cancelled}`);
+    + ` compress_cancelled=${cancelled} approvals=${approvals.length} asks=${asks.length}`);
   return jsonResponse(
-    { ok: true, ...info, compress_cancelled: cancelled, session_id: sid },
+    {
+      ok: true, ...info, compress_cancelled: cancelled,
+      approvals_cancelled: approvals.length, asks_cancelled: asks.length,
+      session_id: sid,
+    },
     200, h.req,
   );
 });

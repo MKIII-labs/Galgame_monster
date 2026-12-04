@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import { withCommandSlot } from "./commandGate.ts";
 
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const TIMEOUT_MS = 12_000;
@@ -174,6 +175,13 @@ export interface CaptureResult {
 
 /** 跑一个短命子进程并收集输出；启动失败 / 超时返回 null。 */
 async function runCapture(
+  cmd: string[],
+  opts: { input?: string; cwd?: string; timeoutMs: number },
+): Promise<CaptureResult | null> {
+  return withCommandSlot(null, () => runCaptureInner(cmd, opts));
+}
+
+async function runCaptureInner(
   cmd: string[],
   opts: { input?: string; cwd?: string; timeoutMs: number },
 ): Promise<CaptureResult | null> {

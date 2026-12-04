@@ -3,6 +3,7 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/trajectory-flow.ts
  */
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -178,10 +179,21 @@ async function main(): Promise<void> {
     .map((b) => JSON.parse(b.slice(6)) as Dict);
   check("聊天完成", events.some((e) => e["type"] === "done"), sse.slice(0, 200));
 
-  // ---- 原始事件账本 ----
-  const file = resolve(dataDir, "trajectory", `${SID}.jsonl`);
-  const lines = readFileSync(file, "utf8").split(/\r?\n/).filter((x) => x.trim());
-  const raw = lines.map((x) => JSON.parse(x) as Dict);
+  // ---- 原始事件账本（SQLite） ----
+  const db = new Database(resolve(dataDir, "assistant.db"), { readonly: true });
+  let dbRows: Dict[] = [];
+  try {
+    dbRows = db.query(
+      "SELECT seq,ts,type,data FROM trajectory_events WHERE sid=? "
+      + "ORDER BY CAST(seq AS INTEGER) ASC, id ASC",
+    ).all(SID) as Dict[];
+  } finally {
+    db.close();
+  }
+  const raw = dbRows.map((r) => ({
+    seq: r["seq"], ts: r["ts"], type: r["type"],
+    data: JSON.parse(String(r["data"] ?? "{}")) as Dict,
+  }));
   const types = raw.map((e) => String(e["type"]));
   check("事件类型齐全", types.filter((t) => t === "turn/start").length === 1
     && types.includes("user/message") && types.includes("request/header")

@@ -19,8 +19,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DATA_DIR } from "@gm/shared";
-import legacy from "../../../../../packages/shared/src/generated/legacy-static.json";
+import { APP_VERSION, DATA_DIR } from "@gm/shared";
 import { buildHtml } from "./render.ts";
 import { redactHtml } from "./redact.ts";
 import * as pkg from "./package.ts";
@@ -52,7 +51,6 @@ export const MAX_HTML = 8 * 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_\-]{6,40}$/;
 export const EXPORT_RE = /^sh_[a-f0-9]{8,16}\.(?:html|png|gmshare)$/;
 const TITLE_RE = /<title[^>]*>([\s\S]{0,200}?)<\/title>/i;
-const APP_VERSION = String(legacy.app_version ?? "");
 const EXT_OF: Record<string, string> = { html: ".html", png: ".png", package: ".gmshare" };
 
 function stampDate(): string {

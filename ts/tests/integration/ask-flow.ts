@@ -38,6 +38,10 @@ const FINAL = [
 
 let calls = 0;
 let sawAnswers = "";
+let sawAskDoc = "";
+let sawAskImg = "";
+
+const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const stub = Bun.serve({
   port: 0,
@@ -64,6 +68,8 @@ const stub = Bun.serve({
         const text = JSON.stringify(body.messages ?? []);
         const idx = text.indexOf("【ask_user】用户回答");
         if (idx >= 0) sawAnswers = text.slice(idx, idx + 400);
+        if (text.includes("附件正文-ASK-123") && text.includes("【提问卡附件】")) sawAskDoc = text;
+        if (text.includes("image_url") && text.includes("【图片：dot.png】")) sawAskImg = text;
       } catch {
         /* ignore */
       }
@@ -207,7 +213,14 @@ async function main(): Promise<void> {
           const ans = await fetch(`${base}/api/agent/answer`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
-            body: JSON.stringify({ qid: ev["qid"], answers: ["A", "红"] }),
+            body: JSON.stringify({
+              qid: ev["qid"], answers: ["A", "红"],
+              docs: [{
+                name: "提问卡附件.txt", mime: "text/plain",
+                data: Buffer.from("附件正文-ASK-123", "utf8").toString("base64"),
+              }],
+              images: [{ name: "dot.png", mime: "image/png", data: TINY_PNG }],
+            }),
           });
           const ansJson = (await ans.json()) as { ok?: boolean };
           check("回答提交成功", ansJson.ok === true);
@@ -228,6 +241,8 @@ async function main(): Promise<void> {
   check("多选标注", String(qs[1]?.["question"] ?? "").includes("（多选）"));
   check("回答已回灌", sawAnswers.includes("选哪个 → A") && sawAnswers.includes("颜色（多选） → 红"),
     sawAnswers.slice(0, 160));
+  check("本轮能看到提问卡文档正文", sawAskDoc.length > 0);
+  check("本轮能看到提问卡图片（原生视觉附图）", sawAskImg.length > 0);
 
   const done = events.find((e) => e["type"] === "done") as Record<string, unknown> | undefined;
   const tools = (done?.["tools"] as Array<Record<string, unknown>>) ?? [];

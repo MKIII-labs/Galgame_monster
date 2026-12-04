@@ -24,6 +24,48 @@ type Dict = Record<string, unknown>;
 
 export const MEMORY_TOOL_NAME = "memory_apply";
 
+const MEMORY_CATEGORIES = ["喜好", "禁忌", "事实", "结论", "交流风格"];
+const MEMORY_COLORS = ["红", "橙", "黄", "绿", "青", "蓝", "紫", "粉", "灰"];
+
+/**
+ * memory_apply 的 ops 条目 schema（能力工具与本地补的 schema 共用）。
+ * 字段约束放在这里，提示词只讲使用规则，避免两处维护。
+ */
+export const MEMORY_OP_ITEM_SCHEMA: Dict = {
+  type: "object",
+  properties: {
+    scope: { type: "string", description: "作用域 ID：session 或 kb:xxx" },
+    op: {
+      type: "string",
+      enum: ["add", "update", "delete", "link", "unlink", "append_note"],
+      description: "add 新增；update 修改；delete 删除；append_note 追加时间线；link / unlink 建立或断开关系",
+    },
+    id: { type: "string", description: "update / delete / append_note 定位条目（优先）" },
+    title: {
+      type: "string", maxLength: 20,
+      description: "add 必填（≤20 字）；也可用标题定位旧条目",
+    },
+    content: { type: "string", description: "正文 / 追加内容（append_note 必填）" },
+    category: { type: "string", enum: MEMORY_CATEGORIES },
+    tags: { type: "array", items: { type: "string" } },
+    aliases: {
+      type: "array", items: { type: "string" }, maxItems: 8,
+      description: "别名 / 简称（≤8 个），提升检索命中",
+    },
+    size: { type: "integer", minimum: 8, maximum: 60, description: "只表达节点大小" },
+    color: { type: "string", enum: MEMORY_COLORS },
+    from: { type: "string", description: "link / unlink 起点（条目 id 或标题）" },
+    to: { type: "string", description: "link / unlink 终点（条目 id 或标题）" },
+    relation: {
+      type: "string", enum: RELATIONS.map(([code]) => code),
+      description: "关系词，见系统提示里的词表",
+    },
+    fact: { type: "string", description: "link 必填：一句话写清关系为什么成立" },
+    directed: { type: "boolean", description: "不填时相关 / 同义 / 对立自动双向" },
+  },
+  required: ["scope", "op"],
+};
+
 /** 原生记忆写入工具的 schema（不依赖 Agent / 沙箱）。 */
 export function memoryToolSchema(): Dict {
   return {
@@ -39,7 +81,7 @@ export function memoryToolSchema(): Dict {
           ops: {
             type: "array",
             description: "操作数组；add / update / delete / link / unlink / append_note",
-            items: { type: "object", additionalProperties: true },
+            items: MEMORY_OP_ITEM_SCHEMA,
           },
         },
         required: ["ops"],
@@ -204,7 +246,6 @@ export function buildToolPrompt(
   const overLimit = softLimit > 0 && sessionNodes.length >= softLimit;
   const recentN = overLimit ? listRecent : 12;
   const scopeDesc = scopes.map(([key, label]) => `${label}（ID：${key}）`).join("、");
-  const relDesc = RELATIONS.map(([c, lb]) => `${c}=${lb}`).join("、");
 
   const skipProfileRows = guidanceListsProfile(s, scopes);
   const profileKb = profileKbId();
@@ -221,64 +262,33 @@ export function buildToolPrompt(
     }
   }
 
-  const lines: string[] = [];
-  lines.push(
+  const lines: string[] = [
     "## 记忆工具（你拥有读写权限）",
-    "你可以调用工具 `memory_apply` 增删改记忆条目：参数 `ops` 是操作数组，"
-    + "后端会按顺序执行并把结果返回给你。需要记录时直接调用，不要只说「我记住了」。",
-    "**不要再说「我无法记录 / 我没有记忆能力」**：需要记录时调用工具，"
-    + "然后自然地告诉用户「已记下」；也不要嘴上说记住了却没有调用。",
+    "调用工具 `memory_apply` 增删改记忆条目：参数 `ops` 是操作数组，按顺序执行，一次最多 20 条。"
+      + "需要记录时直接调用，不要只说「我记住了」，也不要声称「我无法记录」。",
     "",
-    "## 作用域选择（先读这一节）",
+    "## 作用域选择",
     "- **默认写本会话记忆**（session）：任务目标与进展、已确认的决定、文件路径 / 参数 / 结论、"
-    + "未完成事项、用户纠正过的点。即使只对本会话成立，也必须写 session。",
-    "- **用户画像**只放跨会话稳定成立的偏好 / 身份 / 长期目标；不要把任务进展写进去。**本会话记忆不受此限**。",
-    "- **知识库**只在内容明确属于该库主题时写；拿不准就先写本会话记忆，需要长期保留再同步。",
-    "- 对话历史随时可能被压缩。后面还要用到的信息，现在就写进本会话记忆，不要依赖聊天记录。",
+      + "未完成事项、用户纠正过的点。",
+    "- **用户画像**只放跨会话稳定成立的偏好 / 身份 / 长期目标；任务进展不要写进去。",
+    "- **知识库**只在内容明确属于该库主题时写；拿不准就先写 session。",
+    "- 对话历史随时可能被压缩；后面还要用到的信息，现在就写进 session。",
     "",
     "可用作用域：" + scopeDesc,
-    "调用方式（只有确实需要变更时才调用；没有变更就不要调用）：",
-    'memory_apply({"ops":[{"scope":"<作用域ID>","op":"add|update|delete|link|unlink|append_note",'
-    + '"id":"","title":"","content":"","category":"","tags":[],"aliases":[],"size":0,"color":"",'
-    + '"from":"","to":"","relation":"","fact":"","directed":true}]})',
-    "一次最多 20 条，同一数组内按顺序执行（要连的新节点先 add 再 link）。",
-  );
-  lines.push(
-    "字段说明：",
-    "- scope：只填作用域 ID（如 `session` 或 `kb:xxx`），**不要带 `scope=` 前缀**",
-    "- add：title 必填（≤20 字），content 写具体；category 可选（喜好 / 禁忌 / 事实 / 结论 / 交流风格）",
-    "- update / delete：用下面列出的 id（首选），或与现有标题一致的写法",
-    "- append_note：给已有条目追加一条时间线补充，**保留原文与历史**；用 id / title 定位，content 必填",
-    "- aliases：可选，别名 / 简称（≤8 个），提升检索命中；不要拿它代替 title",
-    "- size：8–60 的整数；color：红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 粉 / 灰。"
-    + "两者只表达分组与重要程度，同类条目用同一种颜色，不要每条都染色",
-    "- link：from / to 从下面列出的条目里取，relation 从词表选：" + relDesc
-    + "；directed 不填时，相关 / 同义 / 对立 自动双向，其余单向。**fact 必填**："
-    + "用一句话写清这条关系为什么成立（依据 / 具体表现），只写「有关系」等于没连——"
-    + "fact 会被随关系一起注入后续对话，是这条边唯一有用的部分；"
-    + "同一对节点同一关系只保留一条有效边，陈述变了会自动替代旧边（旧边标失效、不删除），"
-    + "所以**不需要**先 unlink 再 link 同一对节点；",
-    "- unlink：让一条已有关系失效（旧结论被推翻 / 不再成立），用 edge_id 或 from+to 指定；"
-    + "边不会被删除，只是不再参与检索——需要时再 link 一条新的",
-    "规则：",
+    "字段、枚举与长度限制以工具 schema 为准（title ≤20 字、size 8–60、relation 词表等）。",
+    "",
+    "## 规则",
     "1. 用户明确说「记住 / 帮我记下 / 删掉那条 / 改一下」时**直接执行**，不要推辞。",
-    "2. 冲突判断：新信息与旧条目矛盾时，以更晚、更明确、更具体者为真，"
-    + "然后 update 或 delete 旧条目——**禁止两条互相矛盾的条目并存**。",
-    "3. 不是只增不减：过时、被推翻、重复、过于笼统的条目要 update / delete / 合并。"
-    + "同一主题有多条时，保留信息最全的一条，用 update 把其余内容合并进去（别名也并进来），"
-    + "再 delete 其余条目；**不要靠换一个标题 add 一条新的来绕过合并**。",
+    "2. 新信息与旧条目矛盾时，以更晚、更明确、更具体者为真，然后 update / delete 旧条目；"
+      + "**禁止两条互相矛盾的条目并存**。",
+    "3. 不是只增不减：过时、被推翻、重复、笼统的条目要 update / delete / 合并；"
+      + "同一主题保留信息最全的一条，把其余内容与别名并进去，不要换标题 add 新的绕过合并。",
     "4. 不臆测：只记用户明确表达或强烈暗示的内容，拿不准就不记。",
-    "5. **追加要写增量**：同一件事有新进展时优先 append_note，正文写清「什么时候 / 发生了什么 / 结果如何」，"
-    + "不要写「同上」「已更新」这种没有信息量的补充；旧结论被推翻或原文写错时才用 update，"
-    + "**不要用 add 覆盖同名条目来假装追加**。",
-    "6. **事件必须连关系**：本会话记忆里的「事件 / 进展 / 结论 / 卡点」类条目，"
-    + "新增或更新时，只要能在已有条目里找到相关目标、前置步骤、原因或结果，"
-    + "就必须输出至少一条 link（优先 purpose=目的 / cause=因果 / condition=条件 / means=手段），"
-    + "并写清 fact；旧结论被推翻时：同一对节点同一关系直接 link 新陈述（自动替代），"
-    + "关系本身不再成立时用 unlink。"
-    + "确实找不到相关条目才跳过，不要因为「关系不明确」就一条都不连。"
-    + "from / to 必须已存在；要连的节点若还没有，先 add 再 link（同一块内按顺序执行）。",
-  );
+    "5. **追加写增量**：同一件事有新进展优先 append_note，写清「什么时候 / 发生了什么 / 结果如何」；"
+      + "旧结论被推翻或原文写错时才 update，不要用 add 同名条目假装追加。",
+    "6. **事件尽量连关系**：新增 / 更新事件类条目时，能在已有条目里找到目标、前置、原因或结果，"
+      + "就 link 至少一条关系并写清 fact；from / to 必须已存在，要连的节点没有就先 add 再 link。",
+  ];
   const extra = (profileGuidance(s, scopes) + kbGuidance(scopes)).trim();
   if (extra) lines.push("", extra);
 

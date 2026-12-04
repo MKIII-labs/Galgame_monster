@@ -34,6 +34,8 @@ interface PendingAsk {
   createdAt: number;
   timeout: number;
   expiresAt: number;
+  /** 连接断开 / 主动停止：等待方立即按「未回答」继续。 */
+  cancelled?: boolean;
 }
 
 const ASKS = new Map<string, PendingAsk>();
@@ -139,6 +141,19 @@ export function pendingAsks(sid?: unknown): Dict[] {
   return rows;
 }
 
+/** 取消某会话还在等待的提问（连接断开 / 停止时用）；返回被取消的 qid。 */
+export function cancelPendingAsks(sid?: unknown): string[] {
+  const want = str(sid).trim();
+  const out: string[] = [];
+  for (const [qid, item] of ASKS) {
+    if (item.answers !== null) continue;
+    if (want && item.sid !== want) continue;
+    item.cancelled = true;
+    out.push(qid);
+  }
+  return out;
+}
+
 /** 用户点「让 AI 自己决定」：按给定说明唤醒等待。 */
 export function dismissAsk(qid: unknown, note = "（由 AI 自行决定）"): boolean {
   const item = ASKS.get(str(qid));
@@ -177,11 +192,15 @@ export async function waitAnswers(
   const deadline = limit > 0 ? Date.now() + limit * 1000 : null;
   while (deadline === null || Date.now() < deadline) {
     if (item.answers !== null) break;
+    if (item.cancelled) break;
     if (stop?.isSet()) break;
     await new Promise((r) => setTimeout(r, 300));
   }
   ASKS.delete(qid);
-  return { answers: item.answers, attachments: item.attachments };
+  return {
+    answers: item.cancelled ? null : item.answers,
+    attachments: item.attachments,
+  };
 }
 
 function randomHex(n: number): string {

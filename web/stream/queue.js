@@ -15,6 +15,7 @@
    ============================================================ */
 const sendQueue = [];              // [{ text, sid, imgs, docs, quotes }]
 let _queueFlushTimer = null;
+const _pausedSids = new Set();     // 手动停止后暂停发送的会话：队列保留，等用户点「继续发送」
 let _queueOpen = false;            // 展开态：逐条修改 / 取消（默认收起，只显示汇总）
 let editTarget = null;             // { sid, index }：正在输入框里改的历史用户消息
 
@@ -62,12 +63,14 @@ function renderSendQueue() {
   if (!bar) return;
   const items = currentQueueItems();
   const n = items.length;
+  const paused = _pausedSids.has(queueSid());
+  if (!n) _pausedSids.delete(queueSid());
   const multi = n > 1;                              // 只有多条才需要展开
   if (!multi) _queueOpen = false;
   bar.classList.toggle('hidden', !n);
   const txt = $('#queue-text');
   if (txt) {
-    txt.textContent = queueSummary(items);
+    txt.textContent = queueSummary(items) + (paused ? ' · 已暂停' : '');
     txt.title = items.map(({ item }) => item.text).join('\n---\n');
   }
   const tg = $('#queue-toggle');
@@ -83,7 +86,16 @@ function renderSendQueue() {
   const inline = $('#queue-inline');
   if (inline) {
     inline.innerHTML = '';
-    inline.classList.toggle('hidden', n !== 1);
+    inline.classList.toggle('hidden', !(n === 1 || paused));
+    if (paused && n > 0) {
+      const bResume = document.createElement('button');
+      bResume.type = 'button';
+      bResume.className = 'queue-item-act';
+      bResume.textContent = '继续发送';
+      bResume.title = '恢复发送队列里的消息';
+      bResume.onclick = () => resumeSendQueue();
+      inline.appendChild(bResume);
+    }
     if (n === 1) {
       const gi = items[0].index;
       const bEdit = document.createElement('button');
@@ -142,7 +154,44 @@ function renderSendQueue() {
     row.appendChild(bDel);
     list.appendChild(row);
   });
+  renderOtherQueue();
   if (typeof renderQueueGhosts === 'function') renderQueueGhosts();
+}
+
+function queueSidTitle(sid) {
+  const s = ((state.sessions && state.sessions.sessions) || []).find((x) => x.id === sid);
+  return (s && s.title) || '其它会话';
+}
+
+/* 其它会话的排队提示：切走后本会话的队列条会消失，别让用户以为消息丢了 */
+function renderOtherQueue() {
+  const el = $('#queue-other');
+  if (!el) return;
+  const sid = queueSid();
+  const others = sendQueue.filter((q) => String(q.sid) !== sid);
+  if (!others.length) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    el.dataset.count = '0';
+    el.onclick = null;
+    return;
+  }
+  const bySid = new Map();
+  others.forEach((q) => {
+    const k = String(q.sid);
+    bySid.set(k, (bySid.get(k) || 0) + 1);
+  });
+  const firstSid = bySid.keys().next().value;
+  const lines = Array.from(bySid.entries()).map(([k, n]) => queueSidTitle(k) + '：' + n + ' 条');
+  el.dataset.count = String(others.length);
+  el.classList.remove('hidden');
+  el.textContent = bySid.size > 1
+    ? ('其它 ' + bySid.size + ' 个会话还有 ' + others.length + ' 条排队 · 点击切到其中一个')
+    : ('「' + queueSidTitle(firstSid) + '」还有 ' + others.length + ' 条排队 · 点击切过去');
+  el.title = lines.join('\n');
+  el.onclick = () => {
+    if (firstSid && typeof selectSession === 'function') selectSession(firstSid);
+  };
 }
 
 /* 排队中的消息在对话末尾显示成「幽灵气泡」：
@@ -253,8 +302,39 @@ function cancelSendQueue(quiet) {
   for (let i = sendQueue.length - 1; i >= 0; i--) {
     if (String(sendQueue[i].sid) === sid) sendQueue.splice(i, 1);
   }
+  _pausedSids.delete(sid);
   renderSendQueue();
   if (!quiet) toast(n > 1 ? ('已取消 ' + n + ' 条排队消息') : '已取消排队消息');
+}
+
+/** 手动停止：保留当前会话的排队消息，只暂停发送。返回保留条数。 */
+function pauseSendQueue() {
+  const sid = queueSid();
+  const n = sendQueue.filter((q) => String(q.sid) === sid).length;
+  if (!n) return 0;
+  _pausedSids.add(sid);
+  renderSendQueue();
+  return n;
+}
+
+/** 用户点「继续发送」：恢复队列并立即尝试发送。 */
+function resumeSendQueue() {
+  const sid = queueSid();
+  if (!_pausedSids.has(sid)) return;
+  _pausedSids.delete(sid);
+  renderSendQueue();
+  // 停止可能还没完全收尾：等流/压缩释放后再发，避免刚恢复就被 isStreaming 拦下
+  let tries = 0;
+  const pump = () => {
+    if (tries++ > 120) return;
+    if (_pausedSids.has(sid)) return;
+    if (isStreaming() || compressBusyNow()) {
+      setTimeout(pump, 1000);
+      return;
+    }
+    flushSendQueue();
+  };
+  setTimeout(pump, 0);
 }
 
 /* 删除会话时清掉它的排队项，避免残留成永远发不出去的幽灵消息 */
@@ -263,12 +343,14 @@ function dropQueuedForSession(sid) {
   for (let i = sendQueue.length - 1; i >= 0; i--) {
     if (String(sendQueue[i].sid) === key) sendQueue.splice(i, 1);
   }
+  _pausedSids.delete(key);
   renderSendQueue();
 }
 
 function flushSendQueue() {
   _queueFlushTimer = null;
   // 只在「当前会话」空闲时发；后台会话的排队项不动（它是另一个 sid 的）
+  if (_pausedSids.has(queueSid())) return;
   if (isStreaming() || compressBusyNow() || !sendQueue.length) return;
   const sid = String(state.sessions.current || '');
   const i = sendQueue.findIndex((q) => String(q.sid) === sid);

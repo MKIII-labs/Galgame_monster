@@ -578,11 +578,13 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .hunk-chip .hunk-keep:hover { color: var(--ok); }
 .hunk-chip .hunk-undo:hover { color: var(--danger); }
 
-/* 输入框上方的审阅提示栏（一轮改完、还有文件没处理时出现） */
+/* 输入框上方的审阅提示栏（一轮改完、还有文件没处理时出现）
+   宽度与输入框对齐：居中的 800px，不再铺满整个对话区 */
 .review-tip {
   position: relative;
   display: flex; align-items: center; gap: 8px;
-  min-width: 0; max-width: 100%;
+  width: 100%; max-width: 800px; margin: 0 auto 8px;
+  min-width: 0; box-sizing: border-box;
   padding: 6px 8px;
   border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg-side);

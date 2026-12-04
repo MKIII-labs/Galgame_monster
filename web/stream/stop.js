@@ -56,8 +56,12 @@ async function stopStreaming() {
   const liveTip = st && st.row ? st.row.querySelector('.live-text') : null;
   if (liveTip) liveTip.textContent = '正在停止…';
   toast('正在停止…');
-  // 明确点「停止」= 连排队也一起取消，避免用户以为已经停下却又自动发出去
-  if (typeof cancelSendQueue === 'function') cancelSendQueue(true);
+  // 手动停止只暂停发送：队列保留，等用户点「继续发送」再发，避免停止后自动又发出去
+  let kept = 0;
+  if (typeof pauseSendQueue === 'function') kept = pauseSendQueue();
+  if (kept) {
+    toast('已暂停发送；' + kept + ' 条排队消息已保留，可点「继续发送」恢复', 'error');
+  }
   const ack = await withinTimeout(api('/api/stop', { session_id: sidToStop }),
                                   STOP_ACK_TIMEOUT, null);
   if (!ack) {

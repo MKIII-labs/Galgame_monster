@@ -4,7 +4,7 @@ import { route } from "../router.ts";
 import { loadSessions } from "../domain/sessions.ts";
 import {
   build, cellDetail, exportHtml, exportTrajectory, revision, safeSid, search,
-  toolDetail, turnIndex,
+  toolDetail, turnIndex, unfinishedTurns,
 } from "../domain/trajectory.ts";
 
 type Dict = Record<string, unknown>;
@@ -52,6 +52,7 @@ route("/api/trajectory/turns")(async (h) => {
   );
   res["ok"] = true;
   res["rev"] = revision(sid);
+  res["unfinished"] = unfinishedTurns(sid);
   return jsonResponse(res, 200, h.req);
 });
 

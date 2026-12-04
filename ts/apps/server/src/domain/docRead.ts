@@ -9,9 +9,8 @@ import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { getDocumentProxy, renderPageAsImage } from "unpdf";
 import { extract } from "./docparse.ts";
-import { recognizeWith } from "./vision.ts";
+import { recognizeResult } from "./vision.ts";
 
-export const MAX_DOC_BYTES = 30 * 1024 * 1024;
 export const MAX_DOC_CHARS = 40000;
 export const PDF_MAX_OCR_PAGES = 60;
 export const PDF_RENDER_SCALE = 2.0;
@@ -25,7 +24,21 @@ export interface DocReadOptions {
   ocr?: boolean;
   /** 正文上限；0 = 不截断 */
   limit?: number;
-  maxBytes?: number;
+  /** OCR 页码范围 [起, 止]（1 起，含两端）；不传 = 从第 1 页开始 */
+  ocrPages?: [number, number];
+  /** 单次最多 OCR 多少页；默认 PDF_MAX_OCR_PAGES */
+  ocrMaxPages?: number;
+}
+
+/** 解析 "289" / "289-292" / "289–292" 页码范围；非法返回 null。 */
+export function parsePageRange(v: unknown): [number, number] | null {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  const m = /^(\d{1,5})(?:\s*[-–—~]\s*(\d{1,5}))?$/.exec(s);
+  if (!m) return null;
+  const a = Math.max(1, Number.parseInt(m[1], 10));
+  const b = m[2] ? Math.max(1, Number.parseInt(m[2], 10)) : a;
+  return a <= b ? [a, b] : [b, a];
 }
 
 export interface DocReadResult {
@@ -41,16 +54,19 @@ function truncate(text: string, limit: number): string {
 
 async function recognizePage(png: Uint8Array): Promise<string> {
   const b64 = Buffer.from(png).toString("base64");
-  let text = await recognizeWith("chat", "image/png", b64, OCR_PROMPT);
-  if (/^[⚠❌]/.test(text.trim())) {
-    text = await recognizeWith("vision", "image/png", b64, OCR_PROMPT);
-  }
-  text = String(text ?? "").trim();
-  return /^[⚠❌]/.test(text) ? "" : text;
+  const first = await recognizeResult("chat", "image/png", b64, OCR_PROMPT);
+  if (first.ok) return first.text;
+  const second = await recognizeResult("vision", "image/png", b64, OCR_PROMPT);
+  return second.ok ? second.text : "";
 }
 
-/** 扫描件 OCR：返回 [正文, 警告, 成功页数]。 */
-export async function ocrPdf(raw: Uint8Array): Promise<[string, string, number]> {
+/** 扫描件 OCR：返回 [正文, 警告, 成功页数]。可指定页码范围与单次页数上限。 */
+export async function ocrPdf(
+  raw: Uint8Array,
+  fromPage = 1,
+  toPage = 0,
+  maxPages = PDF_MAX_OCR_PAGES,
+): Promise<[string, string, number]> {
   let total = 0;
   try {
     const pdf = await getDocumentProxy(new Uint8Array(raw));
@@ -58,10 +74,15 @@ export async function ocrPdf(raw: Uint8Array): Promise<[string, string, number]>
   } catch (e) {
     return ["", `PDF 渲染失败：${(e as Error).message}`, 0];
   }
-  const pages = Math.min(total, PDF_MAX_OCR_PAGES);
+  if (!total) return ["", "PDF 没有可识别的页面。", 0];
+  const start = Math.max(1, Math.min(fromPage || 1, total));
+  const wantEnd = toPage > 0 ? Math.min(toPage, total) : total;
+  const end = Math.max(start, wantEnd);
+  const count = Math.min(end - start + 1, Math.max(1, maxPages));
+  const stop = start + count - 1;
   const parts: string[] = [];
   let ok = 0;
-  for (let pno = 1; pno <= pages; pno += 1) {
+  for (let pno = start; pno <= stop; pno += 1) {
     let png: Uint8Array;
     try {
       png = await renderPageAsImage(new Uint8Array(raw), pno, {
@@ -83,11 +104,14 @@ export async function ocrPdf(raw: Uint8Array): Promise<[string, string, number]>
     }
   }
   if (!ok) {
-    return ["", "该 PDF 没有文本层，逐页识别也没有得到内容（可能是空白页或扫描质量太差）。", 0];
+    return ["", `第 ${start}-${stop} 页没有识别出内容（可能是空白页或扫描质量太差）。`, 0];
   }
-  let warn = `该 PDF 没有文本层（扫描件），已用视觉模型逐页识别：成功 ${ok} 页。`;
-  if (total > pages) {
-    warn += `文件共 ${total} 页，只识别了前 ${pages} 页（页数上限 ${PDF_MAX_OCR_PAGES}）。`;
+  let warn = `该 PDF 没有文本层（扫描件），已用视觉模型识别第 ${start}-${stop} 页：成功 ${ok} 页。`;
+  if (stop < end) {
+    warn += ` 本次只识别了前 ${count} 页（单次上限 ${maxPages}）；`
+      + `还有第 ${stop + 1}-${end} 页，可用 pages 继续读。`;
+  } else if (total > end) {
+    warn += ` 文件共 ${total} 页，这次只看第 ${start}-${end} 页。`;
   }
   return [parts.join("\n\n"), warn, ok];
 }
@@ -97,20 +121,10 @@ export async function readDocument(
   absPath: string,
   opts: DocReadOptions = {},
 ): Promise<DocReadResult> {
-  const maxBytes = opts.maxBytes ?? MAX_DOC_BYTES;
-  let size = 0;
   try {
     if (!statSync(absPath).isFile()) return { text: null, warn: "文件不存在", usedOcr: false };
-    size = statSync(absPath).size;
   } catch (e) {
     return { text: null, warn: `读取失败：${(e as Error).message}`, usedOcr: false };
-  }
-  if (size > maxBytes) {
-    return {
-      text: null,
-      warn: `文件太大（${(size / 1048576).toFixed(1)} MB），上限 ${(maxBytes / 1048576).toFixed(0)} MB。`,
-      usedOcr: false,
-    };
   }
   let raw: Uint8Array;
   try {
@@ -125,7 +139,12 @@ export async function readDocument(
     return { text: truncate(first.text, limit), warn: first.warn, usedOcr: false };
   }
   if (absPath.toLowerCase().endsWith(".pdf") && opts.ocr !== false) {
-    const [text, warn, ok] = await ocrPdf(raw);
+    const [text, warn, ok] = await ocrPdf(
+      raw,
+      opts.ocrPages?.[0] ?? 1,
+      opts.ocrPages?.[1] ?? 0,
+      opts.ocrMaxPages ?? PDF_MAX_OCR_PAGES,
+    );
     if (ok) return { text: truncate(text, limit), warn, usedOcr: true };
     return { text: null, warn: warn || first.warn, usedOcr: true };
   }

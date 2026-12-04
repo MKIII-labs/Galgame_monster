@@ -3,14 +3,17 @@
  *
  * 读类工具一律允许沙箱外绝对路径（allow_outside=True）；异常转稳定错误码后回灌。
  */
+import { clipText } from "../textclip.ts";
 import {
   codeContext, findSymbol, impactTool, listDir, listStepsTool, readFile, readFiles,
   readToolResultNotice, recoverFile, redoStep, repoMap, searchCode, searchFiles, undoStep,
 } from "./files.ts";
 import {
-  tComputerAct, tComputerOpen, tComputerRead, tComputerSee, tComputerShot, tComputerWindows,
+  tComputerAct, tComputerOpen, tComputerRead, tComputerResize, tComputerSee, tComputerShot,
+  tComputerTabs, tComputerWindows,
 } from "./toolsComputer.ts";
 import type { ComputerDeps } from "./toolsComputer.ts";
+import { withBrowser } from "../computer/session.ts";
 import * as mcp from "../mcp.ts";
 import { isError, toolError, wrapToolResult, SANDBOX_DENIED, NOT_FOUND, TOOL_ERROR } from "./protocol.ts";
 import { SandboxError } from "./sandbox.ts";
@@ -51,8 +54,7 @@ export async function runMcpTool(name: string, args: unknown): Promise<string> {
   } catch (e) {
     text = `❌ MCP 调用失败：${(e as Error)?.message || String(e)}`;
   }
-  text = wrapToolResult(text, name, a);
-  if (text.length > MAX_RESULT_CHARS) text = text.slice(0, MAX_RESULT_CHARS) + "\n…（结果过长已截断）";
+  text = clipText(wrapToolResult(text, name, a), MAX_RESULT_CHARS, "\n…（结果过长已截断）");
   return text;
 }
 
@@ -61,6 +63,7 @@ export function runReadTool(
   name: string,
   args: unknown,
   caps: unknown = {},
+  opts: { raw?: boolean } = {},
 ): string {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};
   let text: string;
@@ -93,9 +96,10 @@ export function runReadTool(
     if (e instanceof SandboxError) return toolError(SANDBOX_DENIED, msg, name, a);
     return toolError(TOOL_ERROR, "工具执行出错：" + msg, name, a);
   }
-  text = wrapToolResult(text, name, a);
-  if (text.length > MAX_RESULT_CHARS) text = text.slice(0, MAX_RESULT_CHARS) + "\n…（结果过长已截断）";
-  return text;
+  const wrapped = wrapToolResult(text, name, a);
+  return opts.raw
+    ? wrapped
+    : clipText(wrapped, MAX_RESULT_CHARS, "\n…（结果过长已截断）");
 }
 
 /**
@@ -107,18 +111,31 @@ export async function runComputerTool(
   name: string,
   args: unknown,
   deps: ComputerDeps = {},
+  sid = "",
 ): Promise<string> {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};
+  const exec = async (): Promise<string> => {
+    try {
+      let text: string | Promise<string>;
+      if (name === "computer_open") text = tComputerOpen(sandbox, a, true, deps);
+      else if (name === "computer_see") text = tComputerSee(sandbox, a, true, deps);
+      else if (name === "computer_act") text = tComputerAct(sandbox, a, true, deps);
+      else if (name === "computer_read") text = tComputerRead(sandbox, a, true, deps);
+      else if (name === "computer_shot") text = tComputerShot(sandbox, a, true, deps);
+      else if (name === "computer_windows") text = tComputerWindows(sandbox, a, true, deps);
+      else if (name === "computer_resize") text = tComputerResize(sandbox, a, true, deps);
+      else if (name === "computer_tabs") text = tComputerTabs(sandbox, a, true, deps);
+      else return toolError(NOT_FOUND, `未知的 Computer 工具：${name}`, name, a);
+      return String(await text);
+    } catch (e) {
+      return "❌ Computer Use 出错：" + ((e as Error)?.message ?? String(e));
+    }
+  };
+  // 桌面窗口有自己的后端，不经过浏览器会话锁
+  const target = String(a["target"] ?? "").trim();
+  if (name === "computer_windows" || target.startsWith("w")) return exec();
   try {
-    let text: string | Promise<string>;
-    if (name === "computer_open") text = tComputerOpen(sandbox, a, true, deps);
-    else if (name === "computer_see") text = tComputerSee(sandbox, a, true, deps);
-    else if (name === "computer_act") text = tComputerAct(sandbox, a, true, deps);
-    else if (name === "computer_read") text = tComputerRead(sandbox, a, true, deps);
-    else if (name === "computer_shot") text = tComputerShot(sandbox, a, true, deps);
-    else if (name === "computer_windows") text = tComputerWindows(sandbox, a, true, deps);
-    else return toolError(NOT_FOUND, `未知的 Computer 工具：${name}`, name, a);
-    return String(await text);
+    return await withBrowser(sid, exec);
   } catch (e) {
     return "❌ Computer Use 出错：" + ((e as Error)?.message ?? String(e));
   }
@@ -184,9 +201,13 @@ export function toolResultOk(text: unknown, name = ""): boolean {
 }
 
 /** 写类工具的统一收尾：失败补协议、超长截断（与 runReadTool 一致）。 */
-export function finalizeToolText(text: unknown, name: string, args: unknown): string {
+export function finalizeToolText(
+  text: unknown, name: string, args: unknown, opts: { raw?: boolean } = {},
+): string {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};
-  let out = wrapToolResult(text, name, a);
-  if (out.length > MAX_RESULT_CHARS) out = out.slice(0, MAX_RESULT_CHARS) + "\n…（结果过长已截断）";
-  return out;
+  const wrapped = wrapToolResult(text, name, a);
+  // raw：主循环要先按原文落盘再截断（spill 不能吃二手内容），其它调用方仍按 20k 截断
+  return opts.raw
+    ? wrapped
+    : clipText(wrapped, MAX_RESULT_CHARS, "\n…（结果过长已截断）");
 }

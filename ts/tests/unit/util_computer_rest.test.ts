@@ -14,6 +14,7 @@ import * as actions from "../../apps/server/src/domain/computer/actions.ts";
 import * as browser from "../../apps/server/src/domain/computer/browser.ts";
 import * as index from "../../apps/server/src/domain/computer/index.ts";
 import * as policy from "../../apps/server/src/domain/computer/policy.ts";
+import * as session from "../../apps/server/src/domain/computer/session.ts";
 import * as shots from "../../apps/server/src/domain/computer/shots.ts";
 import * as snapshot from "../../apps/server/src/domain/computer/snapshot.ts";
 import * as stop from "../../apps/server/src/domain/computer/stop.ts";
@@ -38,6 +39,7 @@ afterEach(() => {
   snapshot.clearElementCache();
   index.setConfigProvider(null);
   index.resetAutoShot();
+  session.reset();
   trace.reset();
   stop.clear();
   for (const d of tempDirs.splice(0)) {
@@ -265,6 +267,68 @@ test("browser：navigate 返回最终地址与标题", async () => {
   expect(await browser.navigate("https://start")).toEqual(["https://final", "标题"]);
 });
 
+test("browser：setViewport 走 Emulation.setDeviceMetricsOverride，clearViewport 清除", async () => {
+  const calls: string[] = [];
+  const rpc = async (method: string, params: Dict): Promise<Dict> => {
+    calls.push(method);
+    if (method === "Runtime.evaluate") {
+      return { result: { value: JSON.stringify({ w: 1440, h: 900 }) } };
+    }
+    if (method === "Emulation.setDeviceMetricsOverride") {
+      expect(params["width"]).toBe(1440);
+      expect(params["height"]).toBe(900);
+      expect(params["mobile"]).toBe(false);
+    }
+    return {};
+  };
+  browser.configureBrowser({ connProvider: () => new CDP({ rpc }) });
+  const v = await browser.setViewport({ width: 1440, height: 900, dpr: 1 });
+  expect(v).toMatchObject({ width: 1440, height: 900, actualWidth: 1440, actualHeight: 900 });
+  expect(calls).toContain("Emulation.setDeviceMetricsOverride");
+  expect(browser.viewportState()).toMatchObject({ width: 1440, height: 900 });
+  await browser.clearViewport();
+  expect(calls).toContain("Emulation.clearDeviceMetricsOverride");
+  expect(browser.viewportState()).toBeNull();
+});
+
+test("browser：tabsList / tabSelect 在本地模式下工作", async () => {
+  const dir = tempDir("gm-browser-tabs-");
+  writeFileSync(join(dir, "port.txt"), "9333");
+  browser.configureBrowser({
+    configProvider: () => ({ computer_backend: "local" }),
+    stateDir: dir,
+    portFile: join(dir, "port.txt"),
+    fetch: fakeFetch({
+      "/json/version": {},
+      "/json/list": [
+        { type: "page", id: "a", url: "https://a", title: "A" },
+        { type: "page", id: "b", url: "https://b", title: "B" },
+      ],
+    }),
+    connProvider: () => new CDP({ rpc: async () => ({}) }),
+    sleep: async () => undefined,
+  });
+  await browser.ensure();
+  const list = await browser.tabsList();
+  expect(list.map((t) => t.id)).toEqual(["a", "b"]);
+  expect(list[0]?.active).toBe(true);
+  const picked = await browser.tabSelect("b");
+  expect(picked.id).toBe("b");
+  expect((await browser.tabsList()).find((t) => t.id === "b")?.active).toBe(true);
+});
+
+test("session：同一会话串行，另一个会话在租约内被拒绝", async () => {
+  let releaseA: (v: string) => void = () => undefined;
+  const a = session.withBrowser("s1", () => new Promise<string>((res) => { releaseA = res; }));
+  await Promise.resolve();                       // 让 s1 先拿到租约
+  const b = session.withBrowser("s2", async () => "b");
+  releaseA("a");
+  expect(await a).toBe("a");
+  await expect(b).rejects.toThrow(/另一个会话/);
+  session.release("s1");
+  expect(await session.withBrowser("s2", async () => "ok")).toBe("ok");
+});
+
 // ---------------------------------------------------------------- actions
 
 const ELEMENT: snapshot.ElementInfo = {
@@ -354,7 +418,7 @@ test("index：开关、结构不足判断与自动截图防抖", async () => {
   expect(await index.maybeAutoShot("browser", true, shooter)).toBe("");
 });
 
-test("index：审批预判放行已授权站点并返回 host", () => {
+test("index：审批预判放行已授权站点并返回 host", async () => {
   index.setConfigProvider(() => ({
     computer_enabled: true,
     computer_browser_unrestricted: true,
@@ -364,6 +428,11 @@ test("index：审批预判放行已授权站点并返回 host", () => {
     .toEqual(["allow", "", "example.com"]);
   expect(index.judge("computer_read", { kind: "console" }))
     .toEqual(["allow", "", ""]);
+  expect(index.judge("computer_resize", { width: 1440, height: 900 }))
+    .toEqual(["allow", "", ""]);
+  expect(index.judge("computer_tabs", { action: "list" }))
+    .toEqual(["allow", "", ""]);
+  expect(await index.resize({})).toContain("需要 width");
 });
 
 // ---------------------------------------------------------------- trace / shots / stop

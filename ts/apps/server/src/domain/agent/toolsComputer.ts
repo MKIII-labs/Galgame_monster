@@ -275,6 +275,18 @@ export function tComputerWindows(
   return dispatchComputer("computer_windows", root, args, deps);
 }
 
+export function tComputerResize(
+  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
+): ComputerText {
+  return dispatchComputer("computer_resize", root, args, deps);
+}
+
+export function tComputerTabs(
+  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
+): ComputerText {
+  return dispatchComputer("computer_tabs", root, args, deps);
+}
+
 /** Computer Use 的动作摘要（审批卡与工具卡共用）。 */
 export function computerToolText(name: string, args: unknown): string {
   const a = isDict(args) ? args : {};
@@ -298,6 +310,11 @@ export function computerToolText(name: string, args: unknown): string {
   if (name === "computer_read") return "读取页面：" + (a["kind"] || "console");
   if (name === "computer_shot") return "截图并让视觉模型描述当前页面";
   if (name === "computer_windows") return "列出可操作的桌面窗口";
+  if (name === "computer_resize") {
+    if (a["reset"]) return "恢复浏览器视口";
+    return `设置浏览器视口：${a["width"] ?? "?"}×${a["height"] ?? "?"}`;
+  }
+  if (name === "computer_tabs") return "浏览器标签页：" + (a["action"] || "list");
   return name;
 }
 

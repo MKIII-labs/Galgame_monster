@@ -9,9 +9,9 @@
  *   publish -> {site: {...}}）。
  * runner 可注入，测试只检查命令拼装，不会真的发布。
  */
-import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { listSites, publishSite, stopSite } from "../deploy.ts";
+import { runProcess } from "../processRunner.ts";
 import { relPath, resolvePath, SandboxError } from "./sandbox.ts";
 
 type Dict = Record<string, unknown>;
@@ -23,7 +23,9 @@ export interface CommandResult {
   error?: Error;
 }
 
-export type CommandRunner = (cmd: string, args: string[], input: string) => CommandResult;
+export type CommandRunner = (
+  cmd: string, args: string[], input: string,
+) => CommandResult | Promise<CommandResult>;
 
 export interface DeployDeps {
   /** 外部发布命令；缺省读环境变量 GM_DEPLOY_CMD。 */
@@ -34,18 +36,17 @@ export interface DeployDeps {
 
 export const DEPLOY_CMD_ENV = "GM_DEPLOY_CMD";
 
-export const spawnCommandRunner: CommandRunner = (cmd, args, input) => {
-  const res = spawnSync(cmd, args, {
-    input,
-    encoding: "utf8",
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024,
+export const spawnCommandRunnerAsync: CommandRunner = async (cmd, args, input) => {
+  const res = await runProcess(cmd, args, {
+    input, timeoutMs: 120_000, maxBytes: 16 * 1024 * 1024,
   });
   return {
-    status: res.status,
-    stdout: String(res.stdout ?? ""),
-    stderr: String(res.stderr ?? ""),
-    error: res.error as Error | undefined,
+    status: res.code,
+    stdout: res.stdout.toString("utf8"),
+    stderr: res.stderr.toString("utf8"),
+    error: res.error
+      ? new Error(res.timedOut ? `发布命令超时（120s）` : res.error)
+      : undefined,
   };
 };
 
@@ -63,7 +64,7 @@ export function deployArgs(action: string): string[] {
   return [action];
 }
 
-function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Dict {
+async function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Promise<Dict> {
   const cmd = String(deps.command || process.env[DEPLOY_CMD_ENV] || "").trim();
   if (!cmd) {
     // 没配外部命令：用内置静态发布服务（与 Python 3.5.2 行为一致）。
@@ -76,8 +77,8 @@ function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Dict {
       ),
     };
   }
-  const runner = deps.runner ?? spawnCommandRunner;
-  const res = runner(cmd, deployArgs(action), JSON.stringify(payload));
+  const runner = deps.runner ?? spawnCommandRunnerAsync;
+  const res = await runner(cmd, deployArgs(action), JSON.stringify(payload));
   if (res.error) throw new Error(res.error.message);
   if (res.status !== 0) {
     const detail = (res.stderr || res.stdout || `命令退出码 ${res.status ?? -1}`).trim();
@@ -94,14 +95,16 @@ function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Dict {
 }
 
 /** deploy_site 实现。返回给模型的文本（错误以 ❌ 开头）。 */
-export function tDeploySite(root: unknown, args: unknown, deps: DeployDeps = {}): string {
+export async function tDeploySite(
+  root: unknown, args: unknown, deps: DeployDeps = {},
+): Promise<string> {
   const a = isDict(args) ? args : {};
   const action = String(a["action"] ?? "publish").trim().toLowerCase();
 
   if (action === "list" || action === "ls" || action === "status") {
     let data: Dict;
     try {
-      data = invokeDeploy("list", {}, deps);
+      data = await invokeDeploy("list", {}, deps);
     } catch (e) {
       return "❌ " + ((e as Error).message ?? e);
     }
@@ -124,7 +127,7 @@ export function tDeploySite(root: unknown, args: unknown, deps: DeployDeps = {})
     if (!sid) return "❌ stop 需要 site_id（可先用 action=list 查看）。";
     let r: Dict;
     try {
-      r = invokeDeploy("stop", { site_id: sid }, deps);
+      r = await invokeDeploy("stop", { site_id: sid }, deps);
     } catch (e) {
       return "❌ " + ((e as Error).message ?? e);
     }
@@ -152,7 +155,7 @@ export function tDeploySite(root: unknown, args: unknown, deps: DeployDeps = {})
   let site: Dict;
   try {
     const rel = root ? (relPath(root, src) || ".") : src;
-    const data = invokeDeploy("publish", {
+    const data = await invokeDeploy("publish", {
       path: src,
       name: String(a["name"] ?? ""),
       port: intOr(a["port"], 0),

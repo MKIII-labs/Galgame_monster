@@ -3,12 +3,27 @@
  *
  * 只做「请求体 / 流式事件」的最薄转换；工具解析、记忆块、压缩等业务侧完全复用。
  */
+import { stripLoneSurrogates } from "../textclip.ts";
+
 export const ANTHROPIC_VERSION = "2023-06-01";export const DEFAULT_MAX_TOKENS = 4096;
 
 type Dict = Record<string, unknown>;
 
 function isDict(v: unknown): v is Dict {
   return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+/**
+ * 发给上游的 JSON 序列化：顺手把落单的 UTF-16 代理项换成 U+FFFD。
+ *
+ * 提示词里只要有一个被截断的 emoji（高位代理后面跟着换行转义），
+ * DeepSeek 的 serde_json 就会报 `unexpected end of hex escape` 并 400 拒绝整个请求。
+ * 各处的截断已经改用 clipText，这里是最后一道保险（工具结果 / 外部网页文本等）。
+ */
+export function upstreamJson(body: unknown): string {
+  return JSON.stringify(body, (_key, value) => (
+    typeof value === "string" ? stripLoneSurrogates(value) : value
+  ));
 }
 
 /** Python json.dumps(ensure_ascii=False) 的等价实现（分隔符是 ", " / ": "）。 */

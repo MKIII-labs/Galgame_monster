@@ -10,7 +10,9 @@
 .msg.user { justify-content: flex-end; }
 /* 只有「新出现」的消息播入场动画；历史重渲染不播，避免长会话刷动 */
 .msg.enter { animation: msgIn var(--t-slow) var(--ease); }
-@keyframes msgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* 入场只做位移，不做透明度：页面被遮挡时浏览器会冻结动画时间线，
+   若首帧是 opacity:0，后台期间新建的消息会一直不可见（流式输出尤为明显）。 */
+@keyframes msgIn { from { transform: translateY(8px); } to { transform: none; } }
 
 /* 历史压缩分隔线：横线 + 居中提示，替代右下角 toast */
 .compress-divider {
@@ -186,7 +188,7 @@ html[data-avatar-motion="lively"] .avatar { animation-duration: 3.4s; }
   min-width: 0;
   line-height: var(--lh-loose);
   word-break: break-word;
-  animation: fade .2s ease-out;
+  /* 不做透明度入场：后台遮挡时动画会停在首帧，整段正文会不可见。 */
 }
 /* 长回答内部按块跳过离屏布局：视口外的段落 / 表格不再参与进入消息时的整块 layout。 */
 .content > * {
@@ -276,10 +278,12 @@ html[data-avatar-motion="lively"] .avatar { animation-duration: 3.4s; }
   0%, 100% { opacity: .95; }
   50% { opacity: .22; }
 }
-/* 新定稿的块轻微上浮淡入：文字是「长出来」的，而不是整块闪出来 */
+/* 新定稿的块轻微上浮：只做位移，不做透明度。
+   页面被遮挡时 CSS 动画时间线会冻结在首帧；若首帧 opacity:0，
+   流式期间新建的块会一直不可见，直到本轮结束移除 .streaming 才恢复。 */
 @keyframes inkUp {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(4px); }
+  to { transform: none; }
 }
 .content.streaming .md-live > * { animation: inkUp .18s ease-out both; }
 
@@ -1032,7 +1036,7 @@ html[data-avatar-motion="lively"] .avatar { animation-duration: 3.4s; }
   .search-panel { top: calc(var(--tb-h, 0px) + 44px); width: 100%; }
 }
 /* 宽屏：侧栏停靠在主区右侧（与检查器并列，挤压聊天区），不再盖住检查器 */
-@media (min-width: 1200px) {
+@media (min-width: 1201px) {
   .search-panel {
     position: relative;
     top: auto; right: auto; bottom: auto;
@@ -1061,7 +1065,7 @@ html[data-avatar-motion="lively"] .avatar { animation-duration: 3.4s; }
 }
 /* 笔记停靠时：搜索面板让到笔记左侧，否则会被 z-index 更高的笔记盖住 */
 html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
-@media (min-width: 1200px) {
+@media (min-width: 1201px) {
   html.notes-docked .search-panel {
     position: fixed;
     top: calc(var(--tb-h, 0px) + 48px);

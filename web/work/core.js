@@ -40,6 +40,9 @@ const WORK = {
   view: 'today',           // today | week | month | board | stats
   monthOffset: 0,          // 月视图：相对当前月的偏移
   monthEvents: [],         // 月视图单独拉取的日程
+  monthState: 'ok',        // 月视图：loading | ok | error
+  monthErr: '',
+  monthSeq: 0,             // 月视图请求序号：连续翻月时只认最后一次
   selectedDay: '',         // 月视图选中的日期（YYYY-MM-DD）
   stats: null,             // /api/work/stats 缓存
   statsDays: 7,
@@ -289,6 +292,7 @@ async function workLoad(showError) {
     WORK.taskBaseTotal = Number(tasks.total || WORK.tasks.length);
     if (!WORK.taskQuery.trim()) WORK.taskTotal = WORK.taskBaseTotal;
     WORK.lastErr = '';
+    workClearLoadError();                // 恢复正常后收起错误卡
     workRenderAll(!!showError);          // 今日 / 任务先出来
     if (!WORK.loadedOnce) {
       WORK.loadedOnce = true;
@@ -305,11 +309,46 @@ async function workLoad(showError) {
   } catch (e) {
     const cols = document.querySelector('#work-panel .work-cols');
     if (cols && typeof gmSkeletonClear === 'function') gmSkeletonClear(cols);
+    // 失败不要停在「空白 + 骨架已清」：留一张可重试的错误卡，已有数据保持原样
+    workShowLoadError(e);
     if (showError || WORK.lastErr !== e.message) {
       WORK.lastErr = e.message;
       toastErr('工作台加载失败', e);
     }
   }
+}
+
+/* 首屏 / 刷新失败：列上方给一张可重试的内联错误卡（toast 会消失，不能当唯一反馈） */
+function workShowLoadError(e) {
+  const cols = document.querySelector('#work-panel .work-cols');
+  if (!cols || !cols.parentElement) return;
+  let box = workEl('work-load-error');
+  if (!box) {
+    box = workElNew('div', 'work-load-error');
+    box.id = 'work-load-error';
+    box.setAttribute('role', 'alert');
+    cols.parentElement.insertBefore(box, cols);
+  }
+  box.innerHTML = '';
+  box.appendChild(workElNew('div', 'work-load-error-text',
+    '工作台数据加载失败：' + ((e && e.message) || e || '网络异常')));
+  const retry = workElNew('button', 'work-btn small', '重试');
+  retry.type = 'button';
+  retry.onclick = async () => {
+    retry.disabled = true;
+    retry.textContent = '重试中…';
+    await workLoad(true);
+    if (retry.isConnected) {
+      retry.disabled = false;
+      retry.textContent = '重试';
+    }
+  };
+  box.appendChild(retry);
+}
+
+function workClearLoadError() {
+  const box = workEl('work-load-error');
+  if (box) box.remove();
 }
 
 /* ---------------- 渲染 ---------------- */

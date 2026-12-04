@@ -29,7 +29,11 @@
   function queueCount() {
     const n = document.querySelectorAll('#queue-list .queue-item').length;
     const bar = document.querySelector('#queue-bar');
-    return (bar && !bar.classList.contains('hidden')) ? Math.max(n, 1) : n;
+    const cur = (bar && !bar.classList.contains('hidden')) ? Math.max(n, 1) : n;
+    // 其它会话的排队提示也算待发送项，否则托盘会整条隐藏
+    const other = document.querySelector('#queue-other');
+    const on = other && !other.classList.contains('hidden');
+    return cur + (on ? (Number(other.dataset.count) || 1) : 0);
   }
 
   let raf = 0;

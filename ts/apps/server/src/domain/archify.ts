@@ -12,13 +12,13 @@
  * 依赖视觉模型的部分（上游的布局评审提示）只在回执里透传，本模块不调用模型。
  * 升级方式：替换 `vendor/archify` 并更新 `.archify-vendor.json`，本模块不用改。
  */
-import { spawnSync } from "node:child_process";
 import {
   mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
 import { edgePath } from "./webprobe.ts";
+import { runProcess } from "./processRunner.ts";
 
 export type Dict = Record<string, unknown>;
 
@@ -144,28 +144,31 @@ export interface RunResult {
   stderr: string;
 }
 
-/** 跑一次 CLI；超时 / 启动失败返回 code=null 与错误文案。 */
-export function run(args: string[], cwd: string, timeout: number): RunResult {
+/** 跑一次 CLI（异步）：渲染可能持续几十秒，不能阻塞事件循环。 */
+export async function runAsync(
+  args: string[], cwd: string, timeout: number,
+): Promise<RunResult> {
   const node = nodePath();
   if (!node) return { code: null, stdout: "", stderr: "没有找到 Node.js（需要 >= 18）" };
-  const res = spawnSync(node, [BIN, ...args], {
+  const res = await runProcess(node, [BIN, ...args], {
     cwd,
     env: childEnv(),
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: Math.max(1, timeout) * 1000,
-    maxBuffer: 32 * 1024 * 1024,
+    timeoutMs: Math.max(1, timeout) * 1000,
+    maxBytes: 32 * 1024 * 1024,
   });
   if (res.error) {
-    const msg = (res.error as NodeJS.ErrnoException).code === "ETIMEDOUT"
-      ? `Archify 超时（${timeout} 秒）`
-      : `无法启动 node：${res.error.message}`;
-    return { code: null, stdout: String(res.stdout ?? ""), stderr: msg };
+    return {
+      code: null,
+      stdout: res.stdout.toString("utf8"),
+      stderr: res.error === "ENOENT"
+        ? "无法启动 node：找不到 Node.js"
+        : res.timedOut ? `Archify 超时（${timeout} 秒）` : `无法启动 node：${res.error}`,
+    };
   }
   return {
-    code: res.status ?? null,
-    stdout: String(res.stdout ?? ""),
-    stderr: String(res.stderr ?? ""),
+    code: res.code,
+    stdout: res.stdout.toString("utf8"),
+    stderr: res.stderr.toString("utf8"),
   };
 }
 
@@ -373,10 +376,10 @@ export function reportText(rep: unknown, outputPath: string, stderr = ""): strin
 }
 
 /** 跑一次完整 finalize；返回 (给模型看的文本, 回执 dict)。 */
-export function finalize(
+export async function finalize(
   kind: unknown, candidatePath: string, outputPath: string, sandbox: string,
   quality = "showcase", repoRoot = "", timeout = DEFAULT_TIMEOUT,
-): [string, Dict] {
+): Promise<[string, Dict]> {
   const [ok, why] = available();
   if (!ok) return ["❌ " + why, {}];
   const k = String(kind ?? "").trim().toLowerCase();
@@ -409,7 +412,7 @@ export function finalize(
   let rep: Dict | null = null;
   let lastErr = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const res = run(args, sandbox, t);
+    const res = await runAsync(args, sandbox, t);
     lastErr = res.stderr;
     rep = jsonReceipt(res.stdout);
     if (rep === null) {
@@ -421,7 +424,7 @@ export function finalize(
     const codes = (Array.isArray(rep["diagnostics"]) ? rep["diagnostics"] as unknown[] : [])
       .filter(isDict).map((d) => String(d["code"] ?? ""));
     if (attempt === 0 && codes.includes("internal/unclassified")) {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+      await new Promise((r) => setTimeout(r, 600));
       continue;
     }
     break;
@@ -429,10 +432,10 @@ export function finalize(
   return [reportText(rep, outputPath, lastErr), rep ?? {}];
 }
 
-export function doctor(): string {
+export async function doctor(): Promise<string> {
   const [ok, why] = available();
   if (!ok) return "❌ " + why;
-  const res = run(["doctor"], SKILL_DIR, 120);
+  const res = await runAsync(["doctor"], SKILL_DIR, 120);
   const body = (res.stdout || res.stderr || "").trim();
   return body ? body.slice(-3000) : `❌ doctor 没有输出（exit=${String(res.code)}）`;
 }

@@ -25,11 +25,8 @@ const JOB_TTL = 1800;
 const JOB_MAX_EVENTS = 4000;
 const SKIP_KINDS = new Set(["figure", "formula", "ref", "meta", "table", "hidden"]);
 
-export const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
-
-硬性要求：
-1. 只输出 JSON 数组，形如 [{"i":1,"t":"译文"}]，不要解释、不要 markdown 代码块。
-2. 原样保留 ⟦F1⟧ 这类占位符（数量和位置都要对应），不要翻译或展开它们。
+/** 批译与单段共用的硬规则；第一条（输出格式）由两个 system 分别给出。 */
+const TRANSLATE_RULES = `2. 原样保留 ⟦F1⟧ 这类占位符（数量和位置都要对应），不要翻译或展开它们。
 3. 数字、公式编号、引用编号（[12]、(3.2)、(Smith et al., 2020)）、图表编号保持原样。
 4. 学术语气，忠实原文，不增删内容，不合并或拆分条目。
 5. 译文中不要出现"根据原文""这句话""以下是"之类的解释性语言。
@@ -39,6 +36,19 @@ export const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用�
 8. 作者名、单位、基金编号、致谢中的人名保持原文，不要音译。
 9. 章节标题保留原有编号（如 3.2）；译文要短，不要改写成句子。
 10. 如果原文已经是中文，原样返回。`;
+
+export const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
+
+硬性要求：
+1. 只输出 JSON 数组，形如 [{"i":1,"t":"译文"}]，不要解释、不要 markdown 代码块。
+${TRANSLATE_RULES}`;
+
+/** 单段 / 兜底共用：同一套规则，只是不要求 JSON。 */
+const TRANSLATE_ONE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
+
+硬性要求：
+1. 只输出译文，不要解释、不要 markdown 代码块。
+${TRANSLATE_RULES}`;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
@@ -390,7 +400,19 @@ function parseGlossary(raw: unknown): Dict[] {
     const parsed = JSON.parse(text) as unknown;
     arr = Array.isArray(parsed) ? parsed : [];
   } catch {
-    return [];
+    // 模型偶尔不按 JSON 输出：退化为逐对象提取，避免整张术语表丢失
+    arr = [];
+    const re = /\{\s*"src"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"dst"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}/gs;
+    for (const m of rawMatches(str(raw), re)) {
+      try {
+        arr.push({
+          src: JSON.parse(`"${m[1]}"`) as string,
+          dst: JSON.parse(`"${m[2]}"`) as string,
+        });
+      } catch {
+        /* 跳过坏对象 */
+      }
+    }
   }
   const out: Dict[] = [];
   const seen = new Set<string>();
@@ -475,7 +497,7 @@ async function translateOne(
   b: Dict, langName: string, cfg: Dict, ctx: TranslateCtx,
 ): Promise<string> {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
-  let sysp = "你是学术论文翻译引擎。只输出译文，不要解释、不要 markdown。";
+  let sysp = TRANSLATE_ONE_SYS;
   if (ctx.glossary.length) {
     sysp += "\n术语表（必须遵守）：" + ctx.glossary.slice(0, 40).map(
       (t) => `${str(t["src"])}→${str(t["dst"])}`).join("；");
@@ -558,7 +580,7 @@ async function translateBatch(
         maxTokens: Math.min(3000, Math.max(400, Array.from(src).length * 2)),
         useLight: false, timeoutSec: 90,
         messages: [
-          { role: "system", content: "你是学术论文翻译引擎。只输出译文，不要解释。" },
+          { role: "system", content: TRANSLATE_ONE_SYS },
           { role: "user", content: `翻译成${langName}：\n${src}` },
         ],
       });

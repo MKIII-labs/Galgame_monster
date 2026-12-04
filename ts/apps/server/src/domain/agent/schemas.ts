@@ -91,7 +91,11 @@ export function dedupeToolSchemas(list: Dict[]): Dict[] {
   for (const schema of list) {
     const name = fnName(schema);
     if (name) {
-      if (seen.has(name)) continue;
+      if (seen.has(name)) {
+        // 同名 schema 会让服务商整单 400；保留第一份，但必须留下排查线索
+        console.log(`[工具] 同名 schema 已忽略：${name}`);
+        continue;
+      }
       seen.add(name);
     }
     out.push(schema);
@@ -124,17 +128,36 @@ export function applyHiddenTools(list: Dict[], hidden: Set<string>): Dict[] {
   return out;
 }
 
+/**
+ * 判断模型调用的工具名是否在本轮已下发的清单里。
+ *
+ * 能力 id 里的点在下发的 schema 名里会被替换成下划线（doc.read → doc_read）；
+ * 模型按提示词里的点号写法调用时，两种形式都应算「已下发」，
+ * 否则会在执行前被误判成「本轮没有下发这个工具」。
+ */
+export function toolNameMounted(name: string, mounted: Set<string> | null): boolean {
+  if (!mounted) return true;
+  if (mounted.has(name)) return true;
+  const underscored = name.replace(/\./g, "_");
+  return underscored !== name && mounted.has(underscored);
+}
+
 function readToolSchemas(): Dict[] {
   return [
     fnTool("list_dir", "列出目录内容", {
       path: { type: "string", description: "目录路径；未选择沙箱目录时用绝对路径" },
     }, ["path"]),
-    fnTool("read_file", "读取文件（带行号；单次最多 1MB，超过用 start / limit 分段）", {
-      path: { type: "string", description: "文件路径；未选择沙箱目录时用绝对路径" },
-      start: { type: "integer", description: "起始行，从 1 开始" },
-      limit: { type: "integer", description: "最多读多少行" },
-      raw: { type: "boolean", description: "true = 返回原文（不加行号），便于精确匹配与统计" },
-    }, ["path"]),
+    fnTool("read_file",
+      "读取单个文件（带行号；单次最多 1MB，超过用 start / limit 分段）。"
+      + "多个文件请用 read_files，按内容搜索请用 search_files。也支持 "
+      + ".pdf / .docx / .xlsx / .pptx（自动抽出正文）；扫描件没有文本层时会报错，"
+      + "这时改用 doc_read 并传 pages（如 \"289-292\"）按页 OCR",
+      {
+        path: { type: "string", description: "文件路径；未选择沙箱目录时用绝对路径" },
+        start: { type: "integer", description: "起始行，从 1 开始" },
+        limit: { type: "integer", description: "最多读多少行" },
+        raw: { type: "boolean", description: "true = 返回原文（不加行号），便于精确匹配与统计" },
+      }, ["path"]),
     fnTool("read_files", "一次读取多个文件（最多 16 个）。要看多个文件时优先用它，少跑几轮", {
       paths: {
         type: "array", items: { type: "string" },
@@ -144,7 +167,9 @@ function readToolSchemas(): Dict[] {
       limit: { type: "integer", description: "每个文件最多读多少行" },
       raw: { type: "boolean", description: "true = 返回原文（不加行号）" },
     }, ["paths"]),
-    fnTool("search_files", "按正则搜索文件内容（每个文件默认列 5 处，可带上下文或只统计数量）", {
+    fnTool("search_files",
+      "按正则搜索文件内容（每个文件默认列 5 处，可带上下文或只统计数量）；"
+      + "按语义 / 符号找代码请用 search_code", {
       pattern: { type: "string" },
       glob: { type: "string", description: "文件名过滤，如 *.py" },
       context: { type: "integer", description: "每处命中前后各显示几行（0–5，默认 0）" },

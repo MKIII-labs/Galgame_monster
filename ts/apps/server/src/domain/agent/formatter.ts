@@ -6,6 +6,7 @@
  */
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname } from "node:path";
+import { withCommandSlot } from "./commandGate.ts";
 
 export const MAX_BYTES = 512 * 1024;
 export const TIMEOUT_MS = 20_000;
@@ -32,6 +33,14 @@ interface CaptureResult {
 }
 
 async function runCapture(
+  cmd: string[],
+  input: string,
+  cwd: string,
+): Promise<CaptureResult | null> {
+  return withCommandSlot(null, () => runCaptureInner(cmd, input, cwd));
+}
+
+async function runCaptureInner(
   cmd: string[],
   input: string,
   cwd: string,

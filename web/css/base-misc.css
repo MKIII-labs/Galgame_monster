@@ -334,6 +334,21 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+/* 触屏设备：图标按钮的点击目标放大到 44×44（桌面鼠标不受影响） */
+@media (pointer: coarse) {
+  .ico-btn, .work-icon-btn, .ss-close, #modal .modal-close {
+    min-width: 44px; min-height: 44px;
+  }
+  .snav-btn, .ms-btn { min-height: 44px; }
+}
+
+/* Windows 强制色模式：焦点环与关键容器用系统色，避免被自定义配色吃掉 */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .toast-item, .modal-card, .work-load-error, .rd-open-fail { border: 1px solid CanvasText; }
+  .queue-other, .field-err { border-color: CanvasText; }
+}
+
 /* ============================================================
    窄屏 / 小窗口适配（App Shell）
    base.css 原先一个宽度断点都没有 —— 笔记 / 知识库弹窗的固定双栏、
@@ -410,7 +425,7 @@ summary:focus-visible,
 }
 .ui-switch-track {
   position: absolute; inset: 0;
-  border-radius: 999px; background: var(--border-strong);
+  border-radius: var(--radius-pill); background: var(--border-strong);
   transition: background var(--t-fast) var(--ease);
 }
 .ui-switch-track::after {

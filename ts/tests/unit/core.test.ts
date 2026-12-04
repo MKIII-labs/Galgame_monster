@@ -149,6 +149,38 @@ test("sessions: 索引加载 / current 侧车 / 精简窗口", async () => {
   expect(name).toBe("Proj");
 });
 
+test("sessions: startupRecover 把 _progress 标成可继续", async () => {
+  const storeDir = join(dataDir, "session_store");
+  mkdirSync(storeDir, { recursive: true });
+  const msgs = [
+    { role: "user", content: "hi" },
+    { role: "assistant", content: "部分输出", _progress: true },
+  ];
+  writeFileSync(
+    join(storeDir, "s_prog.json"),
+    JSON.stringify({ saved_at: 20, session: { id: "s_prog", title: "P", updated_at: 20, messages: msgs } }),
+  );
+  writeFileSync(
+    join(dataDir, "sessions", "index.json"),
+    JSON.stringify({ current: "s_prog", order: ["s_prog"], deleted: [], saved_at: 20 }),
+  );
+
+  const sessions = await import("../../apps/server/src/domain/sessions.ts");
+  sessions.resetCache();
+  const rec = sessions.startupRecover();
+  expect(rec.marked).toBeGreaterThanOrEqual(1);
+
+  sessions.resetCache();
+  const row = sessions.loadSessions().sessions.find((s) => s.id === "s_prog")!;
+  expect(row.resume_pending).toBe(true);
+  const last = (row.messages as Array<Record<string, unknown>>)[
+    (row.messages as Array<Record<string, unknown>>).length - 1
+  ];
+  expect(last["_progress"]).toBeUndefined();
+  expect(last["interrupted"]).toBe(true);
+  expect((last["end_reason"] as Record<string, unknown>)["action"]).toBe("resume");
+});
+
 // ---------------- events diff（写入增量） ----------------
 
 test("events: diff 生成创建 / 元数据 / 追加 / 替换 / 截断事件", async () => {

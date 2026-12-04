@@ -497,7 +497,7 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
   overflow: hidden;
 }
 .rule-preview.is-empty { color: var(--text-dim); cursor: default; }
-@media (min-width: 1200px) { .rule-preview { -webkit-line-clamp: 4; } }
+@media (min-width: 1201px) { .rule-preview { -webkit-line-clamp: 4; } }
 @media (min-width: 1500px) { .rule-preview { -webkit-line-clamp: 6; } }
 .rule-text {
   width: 100%; box-sizing: border-box;

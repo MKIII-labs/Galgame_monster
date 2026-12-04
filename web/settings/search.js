@@ -33,6 +33,78 @@ function addRangeCompanions() {
   });
 }
 
+/* 数值输入就地校验：超出 min/max 时在字段下方给出提示，不再等保存时静默钳掉 */
+const _fieldHints = new WeakMap();
+
+function settingsFieldHint(input) {
+  let hint = _fieldHints.get(input);
+  if (hint && hint.isConnected) return hint;
+  hint = document.createElement('span');
+  hint.className = 'field-err';
+  hint.hidden = true;
+  const host = input.closest('.range-row') || input.parentElement || input;
+  host.insertAdjacentElement('afterend', hint);
+  _fieldHints.set(input, hint);
+  return hint;
+}
+
+function validateSettingsNumber(input) {
+  if (!input || !input.matches
+      || !input.matches('input[type="number"], input[type="range"]')) return true;
+  const min = input.hasAttribute('min') ? Number(input.min) : null;
+  const max = input.hasAttribute('max') ? Number(input.max) : null;
+  if (min === null && max === null) return true;
+  const raw = String(input.value == null ? '' : input.value).trim();
+  let msg = '';
+  if (raw !== '') {                       // 留空交给默认值，不算非法输入
+    const n = Number(raw);
+    if (!Number.isFinite(n)) msg = '请输入数字';
+    else if (min !== null && n < min) msg = '不能小于 ' + input.min;
+    else if (max !== null && n > max) msg = '不能大于 ' + input.max;
+  }
+  const hint = settingsFieldHint(input);
+  hint.textContent = msg;
+  hint.hidden = !msg;
+  if (msg) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+  return !msg;
+}
+
+/* 保存前统一检查：有非法值就切到对应页并聚焦，不再静默纠正 */
+function validateSettingsInputs(focus) {
+  const bad = [];
+  allSettingsPanes().forEach((pane) => {
+    pane.querySelectorAll('input[type="number"], input[type="range"]').forEach((el) => {
+      if (!validateSettingsNumber(el)) bad.push(el);
+    });
+  });
+  if (!bad.length) return true;
+  if (focus) {
+    const first = bad[0];
+    const pane = first.closest('.pane');
+    if (pane && typeof setSettingsTab === 'function') {
+      setSettingsTab(settingsPageOfPane(pane.dataset.pane));
+    }
+    requestAnimationFrame(() => {
+      try { first.focus(); first.scrollIntoView({ block: 'center' }); } catch (e) { /* 忽略 */ }
+    });
+  }
+  return false;
+}
+
+(function bindSettingsFieldValidation() {
+  const modal = document.querySelector('#modal');
+  if (!modal) return;
+  const check = (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches('input[type="number"], input[type="range"]')) {
+      validateSettingsNumber(t);
+    }
+  };
+  modal.addEventListener('input', check);
+  modal.addEventListener('change', check);
+})();
+
 /* 页签顺序以 DOM 为准，避免再维护一份数组 */
 function settingsTabs() {
   return $$('#modal .settings-nav .snav-btn').map((b) => b.dataset.tab);
@@ -84,6 +156,7 @@ function updateSettingsPageHead(name) {
     if (typeof loadHealth === 'function') loadHealth();
     if (typeof loadSettingsHistory === 'function') loadSettingsHistory();
   }
+  if (name === 'activity' && typeof loadActivityStats === 'function') loadActivityStats();
   if (name === 'mobile' && typeof loadMobileStatus === 'function') loadMobileStatus();
 }
 
@@ -167,7 +240,12 @@ function setSettingsTab(name) {
     name = paneHint ? settingsPageOfPane(paneHint) : 'chat';
   }
   if (settingsCurrentTab && settingsCurrentTab !== name) saveSettingsScroll(settingsCurrentTab);
-  $$('#modal .settings-nav .snav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $$('#modal .settings-nav .snav-btn').forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   const show = settingsVisiblePanes(name, paneHint);
   show.forEach(attachPane);                 // 目标页的面板可能还在 detached 存储里
   // 子代理面板要先挂回 DOM 再加载；否则 loadAgents 找不到 #agents-list 会空列表
@@ -187,6 +265,14 @@ function setSettingsTab(name) {
       const pane = contentEl.querySelector('.pane[data-pane="' + paneName + '"]');
       if (pane) contentEl.appendChild(pane);
     });
+  }
+  // 动态面板切页后内容会变（挂载 / 重新拉数据）：索引跟着重建，避免搜不到新条目
+  if (settingsLazyReady) {
+    buildSettingsSearchIndex();
+    const si = $('#settings-search-input');
+    if (si && si.value.trim() && typeof runSettingsSearch === 'function') {
+      runSettingsSearch(si.value);
+    }
   }
   // 窄屏下设置导航自己滚动：把当前分类带进视野，避免「打开了主题页却看不到选中的导航项」
   const activeNav = $('#modal .settings-nav .snav-btn.active');
@@ -398,6 +484,14 @@ function onSettingsKeydown(e) {
       : Math.max(0, i - 1);
     e.preventDefault();
     setSettingsTab(tabs[next]);
+    // 焦点跟着当前分类走；窄屏切页后导航会收起，改把焦点交给「返回」按钮
+    const nb = $$('#modal .settings-nav .snav-btn').find((b) => b.dataset.tab === tabs[next]);
+    if (nb && nb.offsetParent !== null) {
+      nb.focus();
+    } else {
+      const back = $('#settings-back');
+      if (back && back.offsetParent !== null) back.focus();
+    }
   }
 }
 
@@ -436,6 +530,8 @@ function setupSettingsSearch() {
   // 「数据与高级」页
   const openData = $('#app-open-data');
   if (openData) openData.onclick = openDataDir;
+  const diagnostics = $('#app-diagnostics');
+  if (diagnostics) diagnostics.onclick = exportDiagnostics;
   const healthRefresh = $('#health-refresh');
   if (healthRefresh) healthRefresh.onclick = loadHealth;
   const ciRefresh = $('#codeindex-refresh');

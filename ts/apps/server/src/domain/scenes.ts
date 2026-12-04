@@ -4,7 +4,6 @@
  * 场景只影响系统提示里的一段「场景纪律」和能力清单的展示优先级，
  * 是会话级设置（session.scene），默认 general。
  */
-import { scenePrompt } from "./chat/assembly.ts";
 
 export interface SceneInfo {
   name: string;
@@ -46,9 +45,4 @@ export function listScenes(): Array<{ id: string; name: string; desc: string }> 
 export function normalizeScene(scene: unknown): string {
   const s = String(scene ?? "").trim().toLowerCase();
   return s in SCENES ? s : "general";
-}
-
-/** 场景提示词统一由 chat/assembly 提供，避免两处文案漂移。 */
-export function scenePromptOf(scene: unknown): string {
-  return scenePrompt(normalizeScene(scene));
 }

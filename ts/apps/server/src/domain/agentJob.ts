@@ -39,8 +39,13 @@ function schemas(): Dict[] {
 export function findingsOf(text: unknown): boolean {
   const body = String(text ?? "").trim();
   if (!body) return false;
-  const head = body.split(/\r?\n/)[0].trim().toUpperCase();
-  return !(head.startsWith(NO_FINDINGS) && body.length <= 80);
+  // 模型可能给哨兵加引号 / 加粗 / 句号：先归一化再比较
+  const head = body.split(/\r?\n/)[0]
+    .replace(/^[`"'*_\s]+|[`"'*_\s。.!！?？]+$/g, "")
+    .toUpperCase();
+  const normalized = head.replace(/[\s_-]+/g, "");
+  const sentinel = head.startsWith(NO_FINDINGS) || normalized.startsWith("NOFINDINGS");
+  return !(sentinel && body.length <= 80);
 }
 
 function fail(msg: string): Dict {

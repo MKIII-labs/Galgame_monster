@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import {
   KB_DIR, KB_INDEX, NOTES_DIR, SESSIONS_ROOT, STORE_DIR,
 } from "@gm/shared";
+import { clipText } from "./textclip.ts";
 import { getDb, initDb } from "./db.ts";
 import {
   applyMemoryOps, getProfileKb, profileKbId, PROFILE_INJECT_LIMIT,
@@ -28,20 +29,89 @@ export const MAX_TEXT = 4000;
 export const MAX_ITEMS = 3000;
 export const MIRROR_SOURCES = ["kb", "session", "note"];
 
+/** signature() 的短 TTL 缓存：避免每次检索都 stat 一遍所有 KB / 笔记 / 会话文件。 */
+const SIG_TTL_MS = 2000;
+let sigCache: { at: number; value: string } | null = null;
+
+function invalidateSignature(): void {
+  sigCache = null;
+}
+
+/**
+ * 倒排索引：字符二元组 → 条目 id。
+ *
+ * 检索侧是子串匹配（includes），所以索引键取字符二元组而不是分词 token：
+ * 任何长度 ≥2 的查询 token 只要出现在某条目的 text/tags 里，就必然命中它的首二元组，
+ * 这样候选集是原过滤结果的超集，再走原有过滤/评分/排序，语义不变。
+ * 键的规模与 MAX_ITEMS 对齐（只索引检索可见的最新 MAX_ITEMS 条），不会无界增长。
+ */
+interface MemoryIndex {
+  /** 二元组 → 条目 id 集合（候选集来源）。 */
+  postings: Map<string, Set<string>>;
+  /** 条目 id → 它写入过的二元组（增量删除用）。 */
+  keys: Map<string, string[]>;
+}
+
+let memIndex: MemoryIndex | null = null;
+
+function indexKeysOf(row: Dict): string[] {
+  const text = (String(row["text"] ?? "") + "\n" + String(row["tags"] ?? "")).toLowerCase();
+  const out = new Set<string>();
+  for (let i = 0; i + 1 < text.length; i += 1) out.add(text.slice(i, i + 2));
+  return [...out];
+}
+
+function indexAdd(idx: MemoryIndex, id: string, keys: string[]): void {
+  idx.keys.set(id, keys);
+  for (const key of keys) {
+    let ids = idx.postings.get(key);
+    if (!ids) {
+      ids = new Set<string>();
+      idx.postings.set(key, ids);
+    }
+    ids.add(id);
+  }
+}
+
+function indexRemove(idx: MemoryIndex, id: string): void {
+  const keys = idx.keys.get(id);
+  if (!keys) return;
+  for (const key of keys) {
+    const ids = idx.postings.get(key);
+    if (!ids) continue;
+    ids.delete(id);
+    if (!ids.size) idx.postings.delete(key);
+  }
+  idx.keys.delete(id);
+}
+
+export function rebuildSearchIndex(): void {
+  const idx: MemoryIndex = { postings: new Map(), keys: new Map() };
+  const rows = getDb().query(
+    `SELECT id,text,tags FROM memory_items ORDER BY updated_at DESC LIMIT ${MAX_ITEMS}`,
+  ).all() as Dict[];
+  for (const row of rows) indexAdd(idx, String(row["id"] ?? ""), indexKeysOf(row));
+  memIndex = idx;
+}
+
+function ensureIndex(): void {
+  if (!memIndex) rebuildSearchIndex();
+}
+
 function nowSec(): number {
   return Date.now() / 1000;
 }
 
 function clip(text: unknown, n = MAX_TEXT): string {
-  return String(text ?? "").trim().slice(0, n);
+  return clipText(String(text ?? "").trim(), n);
 }
 
 function firstLine(text: unknown, n = 60): string {
   for (const line of String(text ?? "").split(/\r?\n/)) {
     const t = line.trim();
-    if (t) return t.slice(0, n);
+    if (t) return clipText(t, n);
   }
-  return String(text ?? "").trim().slice(0, n);
+  return clipText(String(text ?? "").trim(), n);
 }
 
 function intOr(v: unknown, fallback = 0): number {
@@ -73,6 +143,8 @@ function walkMd(dir: string, out: string[]): void {
 }
 
 function signature(): string {
+  const cachedAt = Date.now();
+  if (sigCache && cachedAt - sigCache.at < SIG_TTL_MS) return sigCache.value;
   const paths: string[] = [];
   try {
     if (existsSync(KB_INDEX)) paths.push(KB_INDEX);
@@ -104,7 +176,9 @@ function signature(): string {
       /* ignore */
     }
   }
-  return createHash("sha1").update(parts.join("\n"), "utf8").digest("hex");
+  const value = createHash("sha1").update(parts.join("\n"), "utf8").digest("hex");
+  sigCache = { at: cachedAt, value };
+  return value;
 }
 
 function loadSig(): string {
@@ -169,6 +243,16 @@ export function remember(text: unknown, opts: RememberOptions = {}): Dict | null
   const row = db.query(
     "SELECT * FROM memory_items WHERE source=? AND source_id=? AND text=?",
   ).get(source, sourceId, body) as Dict | null;
+  invalidateSignature();
+  if (row && memIndex) {
+    const id = String(row["id"] ?? "");
+    // 超上限时整体重建，顺便把被挤出检索窗口的旧条目清掉。
+    if (memIndex.keys.size >= MAX_ITEMS) rebuildSearchIndex();
+    else {
+      indexRemove(memIndex, id);
+      indexAdd(memIndex, id, indexKeysOf(row));
+    }
+  }
   return row ? { ...row } : null;
 }
 
@@ -273,6 +357,7 @@ export function addMemory(text: unknown, opts: AddMemoryOptions = {}): Dict {
     }
   }
   ensureFresh(true);
+  invalidateSignature();
   const it = search(title, {
     scope: scopeKey === "session" && sid ? "session:" + sid
       : (scopeKey !== "session" ? "kb:" + scopeKey : ""),
@@ -340,7 +425,12 @@ export function forget(mid: unknown): boolean {
   if (!row) return false;
   if (MIRROR_SOURCES.includes(String(row["source"] ?? ""))) return false;
   const res = getDb().query("DELETE FROM memory_items WHERE id=?").run(id);
-  return Number(res.changes ?? 0) > 0;
+  const removed = Number(res.changes ?? 0) > 0;
+  if (removed) {
+    invalidateSignature();
+    if (memIndex) indexRemove(memIndex, id);
+  }
+  return removed;
 }
 
 // ------------------------------------------------------------
@@ -391,13 +481,65 @@ export interface SearchOptions {
   limit?: number | string;
 }
 
+type Db = ReturnType<typeof getDb>;
+
+/** 检索窗口（与原来一致：最新 MAX_ITEMS 条），保持 SQL 返回顺序。 */
+function windowIds(db: Db): string[] {
+  const rows = db.query(
+    `SELECT id FROM memory_items ORDER BY updated_at DESC LIMIT ${MAX_ITEMS}`,
+  ).all() as Dict[];
+  return rows.map((r) => String(r["id"] ?? ""));
+}
+
+function fetchRows(db: Db, ids: string[]): Dict[] {
+  const byId = new Map<string, Dict>();
+  const CHUNK = 500;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    if (!part.length) continue;
+    const placeholders = part.map(() => "?").join(",");
+    const rows = db.query(
+      `SELECT * FROM memory_items WHERE id IN (${placeholders})`,
+    ).all(...part) as Dict[];
+    for (const row of rows) byId.set(String(row["id"] ?? ""), { ...row });
+  }
+  // IN 查询不保证顺序：按窗口顺序回填，保持与全量扫描一致的稳定排序
+  return ids.map((id) => byId.get(id)).filter((x): x is Dict => Boolean(x));
+}
+
+/**
+ * 用倒排索引求候选 id（按窗口顺序）。返回 null 表示索引无法安全缩小候选集，
+ * 调用方退回全量逻辑；空集合时同样退回全量，保证结果语义不变。
+ */
+function candidateIds(toks: string[]): Set<string> | null {
+  ensureIndex();
+  if (!memIndex) return null;
+  const out = new Set<string>();
+  for (const tok of toks) {
+    // 单字符 token 无法用二元组安全定位（会漏掉孤立单字），退回全量。
+    if (tok.length < 2) return null;
+    const ids = memIndex.postings.get(tok.slice(0, 2));
+    if (ids) for (const id of ids) out.add(id);
+  }
+  return out;
+}
+
 export function search(query: unknown, opts: SearchOptions = {}): Dict[] {
   ensureFresh();
   const toks = textmatchTokens(query);
   const db = getDb();
-  let items = (db.query(
-    "SELECT * FROM memory_items ORDER BY updated_at DESC LIMIT 800",
-  ).all() as Dict[]).map((r) => ({ ...r }));
+  // 上限就是 MAX_ITEMS（写入侧会裁剪到 3000 条），不在检索侧再截 800：
+  // 否则超过 800 条的旧记忆永远不可能被召回。
+  const candidates = toks.length ? candidateIds(toks) : null;
+  // 候选集为空说明没有任何 token 命中，同样走全量逻辑兜底。
+  const narrowed = candidates && candidates.size
+    ? windowIds(db).filter((id) => candidates.has(id))
+    : null;
+  let items = narrowed && narrowed.length
+    ? fetchRows(db, narrowed)
+    : (db.query(
+      `SELECT * FROM memory_items ORDER BY updated_at DESC LIMIT ${MAX_ITEMS}`,
+    ).all() as Dict[]).map((r) => ({ ...r }));
   const sources = Array.isArray(opts.sources) && opts.sources.length
     ? opts.sources.map(String) : null;
   if (sources) items = items.filter((x) => sources.includes(String(x["source"] ?? "")));
@@ -457,7 +599,7 @@ export function contextBlock(s: Dict | null, query: unknown): string {
   if (!items.length) return "";
   const lines = ["【长期记忆】（来自你之前的记录，供参考，不必刻意复述）"];
   for (const it of items) {
-    lines.push("- " + String(it["text"] ?? "").replace(/\n/g, " ").slice(0, 180));
+    lines.push("- " + clipText(String(it["text"] ?? "").replace(/\n/g, " "), 180));
   }
   return lines.join("\n");
 }
@@ -468,6 +610,7 @@ export function contextBlock(s: Dict | null, query: unknown): string {
 
 /** 把知识库节点、笔记与会话记忆镜像进 memory_items。返回统计。 */
 export function reindex(): Dict {
+  invalidateSignature();
   const db = getDb();
   db.query("DELETE FROM memory_items WHERE source IN ('kb','session','note')").run();
   let count = 0;
@@ -533,6 +676,7 @@ export function reindex(): Dict {
     }
   }
   saveSig(signature());
+  rebuildSearchIndex();
   return { mirrored: count, total: Number((stats()["total"] as number) || 0) };
 }
 

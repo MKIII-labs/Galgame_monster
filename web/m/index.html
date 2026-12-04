@@ -15,7 +15,7 @@
   <div class="brand">
     <span id="dot" class="dot off"></span>
     <span id="title">Galgame Monster</span>
-    <span id="net-tip" class="net-tip">未连接</span>
+    <span id="net-tip" class="net-tip" role="status" aria-live="polite">未连接</span>
   </div>
   <button id="btn-refresh" class="text-btn" type="button">刷新</button>
 </header>
@@ -45,7 +45,8 @@
       </div>
       <button id="btn-stop" class="text-btn danger" type="button">停止</button>
     </div>
-    <div id="messages" class="messages"></div>
+    <div id="messages" class="messages" role="log" aria-live="polite"
+         aria-relevant="additions" aria-atomic="false"></div>
     <button id="btn-bottom" class="fab hidden" type="button">回到底部</button>
     <div id="cards" class="cards hidden"></div>
     <div class="composer">

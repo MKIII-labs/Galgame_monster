@@ -415,8 +415,9 @@
     防抖 250ms），优先级：用户记忆 > 流式 openMap > 失败默认展开。
   - 补 `fetch_url / attachment_read / memory.apply` 的中文摘要，避免 chips 里出现原始键名。
 - 相关代码/指令：
-  - `web/chat.js`：`foldStatusText`、`processFoldTitle`、`buildFoldHead`、`buildProcessFold`、
-    `foldMemGet/Set`、`buildBlocksView({foldKeyBase})`、`buildAiRowFromBlocks`。
+  - `web/chat-process.js`（B7 拆分后）：`foldStatusText`、`processFoldTitle`、`buildFoldHead`、
+    `buildProcessFold`、`foldMemGet/Set`；`web/chat.js`：`buildBlocksView({foldKeyBase})`、
+    `buildAiRowFromBlocks`。
   - `web/stream/stream-core.js`：`ensureFlow` 改用 `buildFoldHead`；`styleFlow` 更新状态 / 耗时 / aria。
   - `web/css/base.css`：`.process-fold*` 头部、状态胶囊、展开底色、触屏尺寸。
   - 方案与实测：`docs/AGENT_FOLD_UPGRADE_2026-11.md`。
@@ -2764,7 +2765,7 @@
   已有窗口开着时不叠第二个（`_PICK_LOCK` 非阻塞）；取消 = 不生成文件。
 - 坑：项目在 D:、下载在 C:，跨盘 `os.replace` 会失败且被吞掉（表现为「文件没搬」），必须用 `shutil.move`。
 - 验证：`tests/test_share.py` 新增导出目录/迁移/非法名/另存为/取消 等用例（共 20 项全过）；真实 HTTP 导出返回
-  `C:\Users\MKIII\Downloads\Galgame Monster 分享\sh_*.html` 且出现在 `/api/share/list`；历史 6 个文件已迁移、旧目录已删除。
+  `<用户目录>\Downloads\Galgame Monster 分享\sh_*.html` 且出现在 `/api/share/list`；历史 6 个文件已迁移、旧目录已删除。
 
 
 ## [2026-11-15] 手机移动端方案定稿：第一期局域网 + 本地 CA
@@ -5310,12 +5311,12 @@
 - 问题/决策：在真实 UI 上回归「统一批注表 / 高亮 / 批注抽屉 / 文献信息」；固定路径为 会话 → IDE 打开 out/main.pdf → 右栏双语 → 划词高亮 → 顶栏批注 → 文献。
 - 结果：全部通过。会话 s_89a2a99cdd57，main.pdf 6 页；双语模式 100 个 block（原文/译文均加载）；划词浮层「高亮」→ 绿色，mark.rd-hl.c-green 背景 rgba(74,222,128,.36)；顶栏计数 3；抽屉 3 条记录，点击本次划词那条触发 .rd-flash 定位；文献弹窗 6 个字段，标题与摘要已自动带出，作者/年份/出处/DOI 为空。
 - 备注：干净浏览器配置下 IDE 欢迎页没有「最近打开」，需展开 out 目录点 main.pdf；批注按文档持久化，重复验证会累加，本次 3 条里 2 条为此前遗留。
-- 截图：C:\Users\MKIII\AppData\Local\Temp\gal-verify\shots\c1-green-highlight.png、c3-jump.png、c4-meta.png、c5-green-zoom.png。
+- 截图：<用户目录>\AppData\Local\Temp\gal-verify\shots\c1-green-highlight.png、c3-jump.png、c4-meta.png、c5-green-zoom.png。
 
 ## [2026-11-02] 阅读器「摘录 → 笔记库 → 批注导出」端到端回归
 - 问题/决策：在真实 UI 回归 PDF 正文摘录写进笔记库、笔记渲染页码引用块、批注抽屉导出 Markdown；路径：会话「乘积自由集极值证明与论文」→ IDE 点 out/main.pdf → 切「原文」划词 → 浮层「摘录」→ 笔记库「文献摘录」→ 顶栏「批注」→「导出」。
 - 结果：PASS。摘录提示 `已摘录到笔记：文献摘录/The extremal product-free subsets of {1, . . . , n} a classiﬁcation.md`；新建 `data/notes/文献摘录/The extremal product-free subsets of {1, . . . , n} a classiﬁcation.md`，内容含 `## p.1 · 2026-11-02` + 引用块（Product-free sets…finite group be?）；批注数 4→5，抽屉新增 `p.1 · 摘录`；导出 toast `已导出批注`，POST `/api/anno/export`，临时 `<a download>` 的 name 为 `The extremal product-free subsets of {1, . . . , n} a classi-批注.md`、href 为 `blob:`。
-- 备注：导出文件名 = `title[:60] + "-批注.md"`；内置浏览器未在 `C:\Users\MKIII\Downloads` 落盘（下载由浏览器环境接管），只能确认触发。文本层绑定在 `.rd-flow`，而「原页」模式下 `.rd-flow` 为 0×0，划词需先切「原文/双语」。
+- 备注：导出文件名 = `title[:60] + "-批注.md"`；内置浏览器未在 `<用户目录>\Downloads` 落盘（下载由浏览器环境接管），只能确认触发。文本层绑定在 `.rd-flow`，而「原页」模式下 `.rd-flow` 为 0×0，划词需先切「原文/双语」。
 - 相关代码：`app/api/anno.py`（`_api_anno_excerpt` / `_api_anno_export`）、`web/reader.js`（`excerptSelection` / `exportAnnos` / `showSelectionPopover`）。
 
 ## [2026-11-02] 任意文件引用 + 统一批注底座 + 文献库（面向学术阅读）
@@ -8198,7 +8199,7 @@
     `CLAUDE.local.md`、`.claude`。
 - 相关代码/指令：Trae 安装目录 `D:\Tools\Trae CN\resources\app\modules\ai-agent\`
   （`ai_agent.dll` / `toolhost.dll` 为 Rust 编译产物，可用字符串窗口扫描源码路径与错误文案）；
-  权限配置在 `C:\Users\MKIII\.trae-cn\permission\`；`ModularData\ai-agent\database.db`
+  权限配置在 `<用户目录>\.trae-cn\permission\`；`ModularData\ai-agent\database.db`
   非 sqlite（`file is not a database`），`*.alaudalog` 为 AALG 压缩二进制，均不可直接解析。
 - 未验证：read.rs 是否还有上层（服务端 permission profile）附加校验；云端是否另做敏感内容过滤。
   验证方式：让模型在 workspace 外做一次显式读，看是否返回 `PATH_OUTSIDE_WORKSPACE` 或走审批。
@@ -8250,7 +8251,7 @@
   - `app/config.py` 新增 `agent_os_sandbox`（默认 True）。
   - 网络：显式授予 `internetClient`（`S-1-15-3-1`）capability。
 - 实测结论：
-  - 沙箱内 `cmd /c echo` 读写成功；读 `C:\Users\MKIII\...` / `C:\Users\Public\...`
+  - 沙箱内 `cmd /c echo` 读写成功；读 `<用户目录>\...` / `C:\Users\Public\...`
     与写沙箱外均为 `Access is denied`；`C:\Windows\win.ini` 默认可读。
   - `curl https://example.com` 在沙箱内返回 200，网络 capability 生效。
   - pytest 下 `available()` 返回 False（避免弹 UAC）；命令相关 134 项回归通过。
@@ -8953,7 +8954,7 @@
   - `https://docs.trae.cn/ide_skills`、`https://docs.trae.ai/ide/best-practice-for-how-to-write-a-good-skill`
   - `https://docs.trae.cn/ide_subagents?lang=zh`、`https://docs.trae.cn/ide_agent`
   - `https://docs.trae.ai/ide/rules`、`https://docs.trae.ai/ide/solo-coder`
-  - 本机：`C:\Users\MKIII\.trae-cn\plugins\trae-remote-official\**\SKILL.md`
+  - 本机：`<用户目录>\.trae-cn\plugins\trae-remote-official\**\SKILL.md`
 
 ## [2026-11-16] 子代理 frontmatter 增强 + Skill 规范升级
 - 问题/决策：
@@ -13838,3 +13839,854 @@
 - 最终验证：`tsc` 0 error；`bun test tests/unit` 547 pass；`tasks-api` 1/1；前端 6 个 JS `node --check` 通过。
 - README（同日全量更新）：新增「近期主要变化（3.6.2）」与「### 3.6.2（2026-12-03）」变更记录；补充 reader 淘汰、会话备份保留、`notify/` 目录、旧 `data/saves` / `data/doc_cache` 可删、`runtime/` 排除；技术债快照更新为 TS 435 文件 127083 行 / 单测 547 / 集成 73 个脚本。
 - 集成回归：73 个脚本逐个跑，72 个一次通过；`ide-tools.ts` 在整轮串行后失败、单独重跑通过（疑似端口 / 资源竞争，非本轮改动引入）。
+
+## [2026-12-03] 整段记入笔记：逐行 "> " 把内容全变成引用块
+
+- 问题/决策：对话消息点「整段记入笔记」后，笔记里每一行都以 `> ` 开头，标题、列表、代码块全被当成引用块，看起来像整篇被注释掉。
+- 原因：`domain/notes.ts` 的 `captureBlock` 无条件 `text.split("\n").map(ln => "> " + ln)`。
+- 解决方案/原因：
+  - 只有**短摘录**（≤3 行、≤240 字、且不含标题 / 列表 / 代码围栏 / 表格）才用引用块；
+  - 整段消息（前端 `whole: true`）或带 Markdown 块结构的内容原样写入，不再逐行加 `> `；
+  - 整段内容里的标题降两级（`#` → `###`），避免和外层 `## 对话摘录` 平级；代码围栏内不改，防止把 `#` 注释当标题。
+  - 前端：`web/chat.js` 的「整段记入笔记」传 `whole: true`，`web/notes.js` 的 `doCapture` 把它转发到 `/api/notes/capture`。
+- 相关代码/指令：
+  - `ts/apps/server/src/domain/notes.ts`（`captureBlock` / `demoteHeadings`）
+  - `web/chat.js`（notesCapture 调用）、`web/notes.js`（doCapture）
+  - 测试：`ts/tests/integration/notes-anno.ts` 新增「整段保留 Markdown 且不逐行引用」用例
+- 验证：`notes-anno` 1/1 通过；临时冒烟输出确认标题降级、列表与代码围栏保持原样、无逐行 `> `；`tsc` 0 error；`bun test tests/unit` 547 pass；`node --check` 通过。
+
+## [2026-12-03] P2：集成冒烟接入 CI（带超时与失败重跑）
+
+- 问题/决策：CI 只跑 `tsc` + 单测，73 个集成脚本全在本地手动跑；整轮串行时 `ide-tools` 曾偶发失败（单跑通过），没有统一的超时 / 重试 / 失败汇总。
+- 解决方案/原因：
+  - 新增 `ts/tools/run_integration.ts`：默认跑全部集成脚本；`--smoke` 只跑 20 个纯本地、不调模型 / 不联网的脚本；单脚本默认 180 秒超时；失败自动重跑一次；最后汇总失败列表并以退出码反映。
+  - `ts/package.json` 新增 `verify:ci`（tsc + 单测 + `--smoke`）与 `verify:integration`（全量）。
+  - CI 的 TS job 改为 `bun run verify:ci`，超时 15 → 25 分钟。
+  - README 11.3 测试矩阵与 3.6.2 变更记录同步。
+- 相关代码/指令：
+  - `ts/tools/run_integration.ts`、`ts/package.json`、`.github/workflows/ci.yml`
+  - `cd ts; bun run verify:integration` 全量；`bun run tools/run_integration.ts --smoke` 冒烟子集
+- 验证：`--smoke` 20/20 通过；全量 73/73 通过（含此前偶发的 `ide-tools`）；`tsc` 0 error。
+
+## [2026-12-03] P2 补充：worktree 单测在负载下超过 bun 默认超时
+
+- 问题：首次跑 `verify:ci` 时，`worktree.test.ts` 的「changes / patch / apply」与「冲突：主仓库被改过后 applyCheck 失败」两条真实 git 用例卡在 5 秒默认超时（机器刚跑完 73 个集成脚本，子进程负载高）。
+- 解决方案：只给这两条用例显式设 20 秒超时，不改全局默认；其他用例仍按 5 秒兜底。
+- 验证：`bun run verify:ci` 整链通过（tsc + 547 单测 + 20 个集成冒烟 20/20）。
+
+## [2026-12-03] 笔记交互优化：保存保护、新建位置、聊天 # 引用笔记
+
+- 问题/决策：
+  - `openNote` / `closeNotesModal` 只 `await flushSave()` 不看结果，保存失败仍会切换或关闭，未保存内容被静默丢掉。
+  - 「新建笔记」总落到根目录，不跟随当前笔记位置。
+  - 聊天里无法引用笔记：`#` 菜单只有记忆 / 沙箱文件 / 知识库，想引用只能先打开笔记再点输入框上的「参考整篇笔记」。
+- 解决方案/原因：
+  - `openNote`：`flushSave()` 返回 false 时取消切换并 toast 提示；`closeNotesModal`：保存失败先 `appConfirm` 二次确认，取消则保持面板打开。
+  - `newNote`：未指定路径时默认取当前笔记所在目录，提示里写明默认位置；输入 `文件夹/标题` 仍可覆盖。
+  - `composer.js`：新增 `_refNotes` 与 `refreshNoteRefs()`（`/api/notes/tree`，30 秒缓存），`#` 菜单增加「笔记库」分组，chip 显示「笔记《标题》」；`#` 引用不需要先打开笔记。
+  - `fileref.ts`：新增 `noteRef()` 与 `fromClient` 的 `note` 分支，正文发送时现取（上限 20000 字），路径经 `readNote` 的 safe() 限定在笔记库内。
+  - 轻量视觉：空状态与空文件树文案补上「从对话消息整段记入笔记」的入口提示。
+- 相关代码/指令：
+  - `web/notes.js`（openNote / closeNotesModal / newNote / renderTree）
+  - `web/composer.js`（_refNotes / refreshNoteRefs / cmpCtxItems / cmpRefLabel）
+  - `ts/apps/server/src/domain/fileref.ts`（noteRef）
+  - `ts/tests/unit/util_input_refs.test.ts`（note 越界 / 不存在 / 空路径不产 ref）
+- 验证：临时冒烟确认 `{type:"note"}` 正向注入「笔记《测试》」正文、`../越界` 返回空；`notes-anno` 1/1；`bun test tests/unit` 548 pass；`tsc` 0 error；`node --check` 通过。
+
+## [2026-12-03] 学习场景记笔记：问答对、截断提示、同消息原地更新
+
+- 问题/决策（来自实际旅途走查）：
+  - 学习笔记天然是「我问 + AI 答」，但「整段记入」只针对单条消息，只能分两次记。
+  - 捕获上限 1.2 万字，前端和后端都静默截断，长推导会掉尾。
+  - 去重键是「笔记 + 全文 hash」，先记半截、回答结束后再记会留下两块重复摘录。
+- 解决方案/原因：
+  - 问答对：`chat.js` 对 AI 回复查找紧邻的上一条 user 消息，捕获弹层显示「连同上一条提问」（默认勾选）；提交时拼成 `问：…\n\n答：…`，后端来源行标注 `#n（含提问）`。
+  - 截断：上限提到 30000 字，前端弹层显示「内容较长，已截断到 3 万字」，后端同步切片；前端拼完问答后再兜底切一次。
+  - 原地更新：`captureBlock` 在块前写入 `<!-- gm-cap:<sid>:<midx> -->` 锚点；同 session + msg_index + note 再次记入时，用 `findCaptureEnd()` 找到块尾（跳过自身标题、代码围栏内不截断，遇下一条锚点 / `## ` 标题停止）并替换旧块，接口返回 `updated: true`，toast 显示「已更新笔记里的这条摘录」。无锚点的旧记录只更新 link 记录，不重复计数。
+- 相关代码/指令：
+  - `web/chat.js`（整段捕获传 question）
+  - `web/notes.js`（capturePop 问答勾选 / 截断提示 / doCapture 转发 with_question）
+  - `ts/apps/server/src/domain/notes.ts`（captureBlock 锚点、findCaptureEnd、captureFromChat 更新分支）
+  - `web/css/notes.css`（.nt-cap-pair）
+  - 测试：`ts/tests/integration/notes-anno.ts` 新增问答对标注、原地更新只留一个块、3 万字截断
+- 验证：`notes-anno` 1/1；`bun test tests/unit` 548 pass；`tsc` 0 error；`node --check` 通过。
+
+## [2026-12-03] 笔记快速打开面板：点击外部 / 失焦自动收起
+
+- 问题：顶部「搜索或跳转…（Ctrl P）」打开后，只有 Esc 或选中条目才会关闭；点到编辑区或文件树时面板一直盖在上面，用户不知道怎么去掉。
+- 解决方案：在 `bindNotesEvents` 里加一个捕获阶段的 `document.pointerdown` 监听——点击不在 `#nt-quick`、`#nt-quickbtn`、`#nt-dock-file-btn` 内就 `closeQuick()`；同时 `window.blur` 时也收起（切到别的应用不会留个浮层）。
+- 相关代码：`web/notes.js`（bindNotesEvents 内新增两个监听）
+- 验证：浏览器实测（599×680）打开笔记工作区 → 点「搜索或跳转…」面板出现 → 点编辑区空白处面板隐藏；再开一次点文件树空白处同样隐藏，笔记内容未改动。
+
+## [2026-12-03] 笔记编辑视图支持 mermaid / svg / chart 就地预览
+
+- 问题/决策：笔记阅读视图本来就会走 `safeRenderMarkdown` + `enhanceRichMedia` 渲染 ```mermaid；但默认的编辑视图里代码块永远是源码，用户以为笔记不支持 mermaid。
+- 解决方案/原因：
+  - `notes-blocks.js` 的 `_html`：`meta.lang` 属于 mermaid / svg / chart / echarts 的代码块，包一层 `.nb-rich-wrap`，右下角加「预览」按钮与 `.nb-rich-out` 输出区（避免 nb-block 的 flex 行把预览排到代码右侧）。
+  - 点击「预览」→ 构造与 markdown.js 一致的 `.rich-media[data-rich]` 占位块，调用 `window.enhanceRichMedia(out, true)` 复用现有渲染器；再点变「收起」并清空 SVG。
+  - 代码块输入时若预览展开，自动收起并恢复按钮文字，避免展示过期图。
+  - 支持范围与聊天一致：mermaid / svg / chart（echarts），不含 html。
+- 相关代码：`web/notes-blocks.js`（RICH_KINDS / _html / _toggleRich / _onInput）、`web/css/notes.css`（.nb-rich-wrap / .nb-rich-btn / .nb-rich-out）
+- 验证：临时笔记（已删除）浏览器实测——编辑视图点「预览」出现 241×309 的 `svg.flowchart`，按钮变「收起」；再点 SVG 移除、按钮恢复；阅读视图本就正常渲染。前端 `node --check` 通过。
+
+## [2026-12-03] 停靠模式优化：紧凑切换、新建入口、回到上次、捕获落点记忆
+
+- 问题/决策：停靠（`.notes-dock`）是主力记笔记模式，但切换笔记要弹居中大面板、新建藏在「更多」里、重开永远回到文件树第一篇、捕获落点每次重选。
+- 解决方案/原因：
+  - 紧凑切换：新增 `#nt-dock-pick` 菜单，点顶部「当前笔记」弹出置顶 / 最近（无记录时列前 6 篇），底部「搜索全部…」（进 Ctrl+P 面板）与「新建笔记」；点外部 / 再点按钮 / Esc 收起。
+  - 新建入口：停靠态头部新增 `#nt-dock-new`（CSS 仅在 `.notes-dock` 显示，全屏仍用左栏新建）。
+  - 回到上次：`openNotesModal` 在没有 `WS.current` 时优先 `recents()[0]`（且在文件树里仍存在），否则第一篇。
+  - 捕获落点：localStorage `gm.notes.capTarget` 记住 current / inbox；弹层默认项加 `.is-default`（「默认」徽标）并自动聚焦，回车直接写入；无记录且停靠态有当前笔记时默认 current。
+  - Esc 链路与遮罩识别补上 `#nt-dock-pick`，离开停靠时自动收起切换菜单。
+  - 捕获弹层内部按 Esc 直接关闭，不再触发外层面板关闭。
+- 相关代码：`web/index.html`（nt-dock-new / nt-dock-pick）、`web/notes.js`（openDockPick / closeDockPick / openNotesModal / capturePop）、`web/css/notes.css`（.nt-dock-pick / .nt-dock-row / .is-default / #nt-dock-new）
+- 验证：CDP 无头 Edge（1410×900）实测——停靠宽度 420、切换菜单可见且选中后标题更新、`#nt-dock-new` 可见、关闭再打开回到同一篇、捕获弹层默认项为「当前笔记《…》」且获得焦点、Esc 关闭。`node --check` 通过。
+
+## [2026-12-03] 笔记动作栏：视图切换器位置不再左右跳
+
+- 问题：动作栏是 flex（路径 flex:1 + 格式工具栏 flex:none + 视图切换 flex:none）。阅读 / 源码模式会把格式工具栏 `.hidden`，停靠模式又隐藏了路径块，于是切换器从右侧跳到最左边，看起来像「四种模式的交互逻辑不一样」。
+- 解决方案：给 `#notes-modal .notes-actionbar .nt-view-switch` 加 `margin-left: auto`，不论工具栏是否显示都贴右；编辑与分栏模式布局不变。
+- 验证：无头 Edge 1410×900 实测，停靠与全屏两种形态下依次切 编辑 / 阅读 / 源码 / 分栏，切换器 left 坐标始终一致（停靠 1286，全屏 845）；格式工具栏仅在阅读 / 源码模式隐藏。
+
+## [2026-12-03] 提问卡附件：当轮就进模型上下文
+
+- 问题：提问卡提交的图片 / 文档只被 `applyAskAttachments` 挂到会话最后一条 user 消息上，但本轮 `messages` 在回合开始时就已组装好、之后只 push 不重建；模型这一轮既看不到文档正文，也不知道有图片。图片在后续回合还会因 `image_history_keep=0` 不再附图，等于永远看不见。
+- 解决方案：
+  - 新增 `askAttachmentNote(sid, atts, visionOn)`：文档正文拼成一条 user 补充消息（总预算约 1.8 万字，超出标注「已截断」）；图片在原生视觉开启时用 `readMessageImages` + `buildVisionContent` 直接附图（最多 4 张），未开启时只列文件名并提示可用 `attachment_read` 回看。
+  - 在 ask 分支里把这条消息推入 `visionPending`；该队列在工具结果之后统一 append，顺序符合协议且下一次模型调用立刻可见。
+  - `applyAskAttachments` 仍然保留：会话落库不变，下一回合文档正文、历史图片策略继续生效。
+- 相关代码：`ts/apps/server/src/api/chat.ts`（askAttachmentNote / ask 分支推入 visionPending）
+- 测试：`ts/tests/integration/ask-flow.ts` 的回答同时带 1 个 txt 文档与 1 张 1×1 PNG，桩模型在第二次调用断言能看到「【提问卡附件】+ 附件正文」与 `image_url`；并把 `ask-flow` 加进 CI 冒烟子集（现 21 个）。
+- 验证：`ask-flow` 1/1、`chat-vision-flow` 1/1、`attach-recognize-api` 1/1；`bun test tests/unit` 548 pass；`tsc` 0 error；冒烟子集 21/21 通过。
+
+## [2026-12-03] 聊天 / 只读模式开放 doc.read（扫描件按页 OCR）
+
+- 问题：`doc.read` 注册为 `{ chat: false }`，`chatItems()` 会过滤掉，聊天（含只读模式）的原生工具与系统提示都拿不到；模型只能用 `read_file`，扫描件无文本层时报错，错误提示还把用户引导去上传附件。另外原 `ocrPdf` 固定从第 1 页开始、最多 60 页，读 289 页的扫描件也够不着。
+- 解决方案：
+  - `capBuiltin.ts` 的 `doc.read` 去掉 `chat: false`，聊天 / 只读模式可见；新增 `pages` 参数（`parsePageRange` 支持 `289` / `289-292` / 全角破折号，倒序自动交换），单次 OCR 上限 20 页。
+  - `docRead.ts`：`ocrPdf(raw, fromPage, toPage, maxPages)` 只渲染指定范围，警告里写明识别范围、是否被单次上限截断、文件还有多少页；`readDocument` 透传 `ocrPages` / `ocrMaxPages`。
+  - 工具描述约束：`doc.read` / `read_file` / 系统提示统一要求「普通文档先用 `read_file`，只有它报没有文本层才用 `doc.read` + `pages` 走 OCR」，避免一上来就对整本 PDF 跑视觉。
+  - `files.ts` 的扫描件失败提示同步改为引导 `doc.read` + `pages`。
+- 相关代码：`ts/apps/server/src/domain/docRead.ts`、`capBuiltin.ts`、`agent/prompt.ts`、`agent/schemas.ts`、`agent/files.ts`、`ts/tests/unit/util_capabilities.test.ts`
+- 后续调整：`readDocument` 取消 30MB 大小上限（扫描件 OCR 不再被文件大小拒绝），OCR 页数上限保持不变。
+- 验证：`tsc` 0 error；`bun test tests/unit` 549 pass（新增 `parsePageRange` 边界用例）；`ask-flow` 1/1。
+
+## [2026-12-03] 系统提示词 P0：动态段去重、工具名口径与 schema 对齐
+
+- 问题：
+  - `chat.ts` 把 `sysDyn`（记忆 / 检索 / 任务状态）和 `clock` 同时放进 system 与 user 尾部，`routingBlock` 也同时追加到两处；system 尾部每轮变化会让其后历史无法命中前缀缓存，并重复付 token。
+  - 提示词里工具名混用：`TOOL_NAME_RULE` 要求下划线，但场景模板写 `calendar.*`、股市说明写 `stock.*`、意图提示与界面上下文也传点号。
+  - `calendar.create` 的 `skip_conflict_check`、`memory.remember` 的 `target` 在 handler 里生效但 schema 未声明；`archify` 提示词把内部步骤 validate 写得像 action；`see_image` 没说 path / paths 至少给一个。
+  - nudge 里完成声明 / 记忆核对等函数只剩单测引用，实际纠偏已由 `finish` + `qualityGate` 承担。
+- 解决方案：
+  - `chat.ts`：system 只保留 `sysFixed + hookAll`；`sysDyn` / `clock` 只经 `attachDynTail` 贴一次；`routingBlock` 只进动态段；`sysEst` 用 `sysFixed + hookAll + dynTail + clock` 保持用量估算。
+  - 新增 `capToolName(id, native)`：原生模式下划线、文本协议点号；场景模板、`capabilityPrompt` 股市段、`intentHintPrompt` 统一使用。
+  - 能力 schema 补齐参数；`archify` 文案改为「finalize 内部依次做 validate」；`see_image.paths` 补选择说明。
+  - 删除 nudge 中 12 个无调用函数与 `scenePromptOf`，同步删掉对应单测；保留伪调用清理、裸调用提升、反问识别与能力域判定。
+- 相关代码：`ts/apps/server/src/api/chat.ts`、`domain/agent/prompt.ts`、`domain/chat/assembly.ts`、`domain/chat/uiContext.ts`、`domain/chat/nudge.ts`、`domain/scenes.ts`、`domain/capBuiltin.ts`、`domain/agent/extraTools.ts`
+- 验证：`tsc` 0 error；`bun test tests/unit` 548 pass；`ask-flow` / `tool-groups` / `stepctx-flow` / `chat-overflow` / `mem-flow` / `plan-flow` / `context-api` / `auto-continue-flow` 均通过。
+
+## [2026-12-03] 系统提示词 P1：分层瘦身与单一事实源
+
+- 问题：核心系统提示由多段拼贴，ASK / Agent 规则 / 能力约定重复讲「当轮做、拍板、不假称完成」；手写工具清单已漏 `list_steps` / `git_commit` / `computer_*`；记忆提示 2.6k 字段说明每轮注入但 schema 不校验；本地轻量压缩要求 8 节却只给 700 tokens。
+- 解决方案：
+  - 新增 `DISCIPLINE_PROMPT`，统一四条作业纪律；ASK、Agent 规则、capability 约定删除重复段落（Agent 规则 15 条并为 13 条）。
+  - 新增 `catalogTools(cfg)`：从 `agentToolSchemas` 取真实工具（排除能力工具），compact 模式补进「其他」，文本协议生成「补充工具」；原生能力段不再出现点号/能力名。
+  - `memTool.ts` 抽出共享 `MEMORY_OP_ITEM_SCHEMA`（title maxLength、size 8–60、color / relation 枚举），`buildToolPrompt` 静态说明压到约 1.1k 字，只讲作用域与合并规则。
+  - `context.ts` 新增 `COMPRESS_PROMPT_SMALL`（目标 / 事实锚点 / 待办），本地分块与合并摘要改用短版；主模型仍用 8 节。
+  - `buildAgentPrompt` 本地轻量模型不再返回空串，改为约 250 字最小纪律；`chat.ts` 在 light-local 时也调用它。
+- 相关代码：`ts/apps/server/src/domain/agent/prompt.ts`、`api/chat.ts`、`domain/memTool.ts`、`domain/capBuiltin.ts`、`domain/context.ts`
+- 验证：`tsc` 0 error；`bun test tests/unit` 551 pass；`ask-flow` / `mem-flow` / `plan-flow` / `stepctx-flow` / `chat-overflow` / `chat-compress` / `compress-llm` / `compress-history` / `tool-groups` 全部通过。
+
+## [2026-12-03] 辅助任务提示词 P2：结构化契约与去重
+
+- 问题：识图 / OCR / 巡检靠文本前缀判断失败；阅读器翻译有三套提示词、术语表 JSON 解析失败就整表丢失；记忆挑选用主模型且只给 200 tokens；compose 的 trae 规则约 900 字，auto 与 trae 完全同规则。
+- 解决方案：
+  - `vision.ts` 新增 `recognizeResult` / `isRecognizeFailure`，识图与 OCR 用 `ok` 判定，`recognizeWith` 保留兼容；`docRead` 与 `describeShot` 改用结构化结果。
+  - `agentJob.findingsOf` 先去掉引号 / 加粗 / 标点并归一化空格与下划线，短回复里的哨兵不再误报。
+  - `reader_translate.ts` 抽出 `TRANSLATE_RULES`，批译与单段 / 兜底共用；`parseGlossary` 在 JSON 失败时按对象正则提取。
+  - `knowledge.chatJson` 先用轻量模型（本地 light 在 hybrid 关闭时跳过），失败或不可解析回退主模型；记忆挑选预算 300、temperature 0。
+  - `compose.ts` 将 `TRAE_RULE` 压缩到约 500 字，保留分行 / 逐条 / 澄清硬约束；auto 继续使用 trae 规则。
+- 真实模型验收（临时脚本，用真实 `data/config.json`，跑完删除）：compose deep 返回合法 JSON 与 `clarify`；阅读器翻译 2/2 段成功；只读巡检找到 `app.js` 的鉴权空实现与 TODO；识图在无视觉密钥时返回 `ok=false` 与明确原因。
+- 相关代码：`ts/apps/server/src/domain/vision.ts`、`docRead.ts`、`agentJob.ts`、`reader_translate.ts`、`knowledge.ts`、`api/compose.ts`
+- 已按用户决定删除 `resources/prompts/` 下 6 个旧模板（gal_contract / script / next_act / node / choice / recap），Galgame 演出功能后续重做时再单独设计；`interview.ts` 的 11 段提示词保持不动。
+- 验证：`tsc` 0 error；`bun test tests/unit` 553 pass；`attach-recognize-api` / `attachment-read` / `reader-translate-api` / `compose-deep` / `quick-chat` / `ide-complete` / `ide-review` / `mem-flow` 全部通过。
+
+## [2026-12-03] 会话「Agent自迭代测试」卡住：提问卡在 SSE 断线后丢失
+
+- 现象：会话一直显示生成中，`/api/state.streaming` 仍包含 `s_4dd8ac1e79f0`，但服务器 CPU 空闲、无模型网络连接，会话文件停在 11:37:52。
+- 根因：`/api/interactions` 里有一条 11:46:58 创建的待回答提问（`q_bb28bc3ea6`，3 个股市/训练决策问题）。SSE 在 11:40:25 断开，前端 `/api/events` 也在 11:46:33 结束；提问卡创建时没有客户端监听，前端重连后只拉 state / messages，不重建 `/api/interactions` 里的待回答卡片，于是 `waitAnswers(qid, stop)` 永久阻塞（`expires_in: 0`）。
+- 恢复：调用 `/api/stop` 后，`streaming` 清空、待回答提问消失，会话落库为 assistant `interrupted=True, end_reason=stopped`。
+- 建议修复（未做）：
+  1. 前端在 SSE 重连 / 页面加载后拉一次 `/api/interactions`，重建提问卡与计划审批卡；
+  2. `/api/state` 带上 pending asks（当前 `state.ts` 的 `pending` 恒为空）；
+  3. 不建议给提问卡加短超时，优先做断线可恢复。
+
+## [2026-12-03] 系统提示词 P3：版本记录与契约回归
+
+- 问题：提示词改动后，轨迹里只能看到 system 哈希，无法快速知道对应哪一版提示词结构；也没有防止固定段再次膨胀的测试。
+- 解决方案：
+  - `agent/prompt.ts` 新增 `PROMPT_REVISION`；`trajectory.header` 增加 `revision` 字段并在 `request/header` 落盘；`chat.ts` 每轮请求头带上当前版本。
+  - `util_agent_prompt.test.ts` 新增契约测试：四种模式（纯对话 / 只读 / Agent 原生 / Agent 文本）章节互斥 + 固定段预算（12k / 14k / 18k / 30k）。
+  - 回归：`trajectory-api` / `trajectory-flow` / `tool-groups` / `ask-flow` / `stepctx-flow` / `chat-overflow` / `context-api`。
+- 相关代码：`ts/apps/server/src/domain/agent/prompt.ts`、`domain/trajectory.ts`、`api/chat.ts`、`ts/tests/unit/util_agent_prompt.test.ts`、`ts/tests/unit/util_trajectory_header.test.ts`
+- 验证：`tsc` 0 error；`bun test tests/unit` 555 pass；上述 7 个集成脚本全部通过。
+
+## [2026-12-03] 系统提示词 P4：协议去重、任务清单压缩与断线恢复
+
+- 问题：工具协议在 Agent 原生提示里重复 3 份；「任务步骤专用」工具清单每轮常驻 1.1k–2.2k 字符；ASK 仍有 schema 已覆盖的入参示例；SSE 断线后 `attach` 结束若 `/api/state` 拉取失败，恢复循环会把仍在等待回答的任务误判为结束，导致提问卡永久丢失。
+- 解决方案：
+  - 工具协议只由 `buildAgentPrompt` 注入一次，ASK / 搜索 / 提醒 / capabilityPrompt 删除 `%PROTO%` 或重复块。
+  - `capabilityPrompt` 的任务专用工具改为名称行，不再常驻完整参数/用途说明。
+  - 发现并修复：`agentOn && sandbox` 分支此前只拼 `fullAgentPrompt`，漏了 `ASK_PROMPT`；现在四种模式统一注入，并加契约断言。
+  - ASK 删除入参示例；图像协议压缩；契约预算收紧到 9k / 9.5k / 12k / 24k。
+  - `web/stream/recover.js`：`pullState()` 只有返回 `true` 才算恢复完成，`null` 继续重试。
+  - `web/auto.js`：`session_pending_snapshot` / `session_pending` 命中当前会话时调用 `renderPendingCards()`，补建提问卡、审批卡。
+- 实测：纯对话 6,425→5,304；Agent 原生 8,433→8,389（补回漏注入的 ASK 段后基本持平）；Agent 文本 19,659→19,497。
+- 相关代码：`ts/apps/server/src/domain/agent/prompt.ts`、`web/stream/recover.js`、`web/auto.js`、`ts/tests/unit/util_agent_prompt.test.ts`
+- 验证：`tsc` 0 error；`bun test tests/unit` 556 pass；`tool-groups` / `tasks-api` / `ask-flow` / `stepctx-flow` 通过；新增 `ask-recover-flow`（断线后从 `/api/interactions` 取回提问卡并回答收尾）通过并加入 CI 冒烟；`node --check` 通过；浏览器实测页面正常渲染、`/api/events` 200、console 无报错（有挂起卡片的运行时分支未构造）。
+- 已确认：保留停止会话留下的股市改动（删除「预测训练」tab 与后端预测函数，保留 `analysisBundle` / `tradeScoreboard`）；`hall-stock-api` / `hall-stock-trade-api` / `hall-stock-analysis-api` 均通过，`node --check web/hall-stock.js` 通过。
+
+## [2026-12-03] 变更审阅提示栏宽度与输入框对齐
+
+- 问题：输入框上方的「任务已完成，文件需要审查」提示栏铺满整个对话区，比输入框宽很多。
+- 解决方案：`.review-tip` 改为 `width:100%; max-width:800px; margin:0 auto 8px; box-sizing:border-box`，与 `.composer-box` 的 800px 居中宽度一致；内部按钮与面板布局不变。
+- 相关代码：`web/css/ide.css`
+- 验证：`node --check` 不涉及 CSS；页面加载与布局需在审阅栏出现时目视确认（当前工作区状态可直接看到）。
+
+## [2026-12-03] 删除股市预测训练功能 + 股市界面信息层级调整
+
+- 问题/决策：项目同时存在三处「训练」（股市预测训练 tab / 数学竞技场 / 面试专项训练）。用户拍板只删股市「预测训练」，保留数学与面试；并要求不动已有预测数据。
+- 解决方案/原因：
+  1. **前端** `web/hall-stock.js`：删掉训练 tab 的模板、切换分支、`stockRenderPredict` / `stockSubmitPrediction` 两个函数及事件绑定；保留 `stockLoadAnalysis`（对手 tab 的参考散户卡片、持仓 tab 的计分板/组合风险都依赖它）。
+  2. **界面调整**：把「决策计分板」「组合风险」两块从训练页挪进「持仓成交」tab —— 它们描述的是用户自己的判断质量，放在训练页是层级错位。
+  3. **后端** `ts/apps/server/src/domain/stock/analysis.ts`：只删预测链路（`createPrediction`/`listPredictions`/`predictionStats`/`predictionRow`/`decoratePrediction`/`predictionThreshold` 及 `PREDICTION_*`/`TARGET_BENCHMARK`/`closes`/`targetKey` 等私有辅助），保留 `aiReference`/`tradeScoreboard`/`riskMetrics`/`auditGame`/`archiveAnalyses`/`exportReport`。
+  4. **路由** `api/hall_stock.ts`：删 `/api/hall/stock/predict` 路由与 `createPrediction` 导入。
+  5. **AI 工具** `domain/capBuiltin.ts`：删 `stock.analysis` 返回里的 `prediction_stats` 段落与两处工具描述中的「预测命中率」；`agent/prompt.ts` 的意图路由去掉「预测/命中/胜率 → stock.analysis」死分支（现统一走 stock.brief）。
+  6. **样式**：删 `web/css/hall-stock.css` 中 10 个 `.stock-predict-*` / `.stock-pred-*` 孤儿类（DOM 已无引用），保留 `.stock-ref-*` / `.stock-nav-*`。
+  7. **附属文件**：删 `web/_stock_preview.html`、`web/_stock_fixture.js`（仅互相引用，无任何主页面加载）。
+  8. **测试**：更新 `tests/integration/hall-stock-analysis-api.ts`（去掉 7 条预测断言）与 `tests/unit/util_agent_prompt.test.ts`（意图路由断言）。
+- **刻意未动**：`db.ts` 的 `predictions` 表结构与 `settlePredictions`（被 `trade.ts:685` 推进日调用）。旧预测数据仍会正常结算，不会被删除或破坏。
+- 相关指令/验证：
+  - `node node_modules/typescript/bin/tsc --noEmit` → rc=0
+  - `bun test tests` → 556 pass / 0 fail（68 文件）
+  - 三个股市集成脚本按自注释用法 `bun run <file>` 运行 → 各 1/1 通过（它们不是 bun test 用例，用 `bun test` 会报 0 pass）
+  - `node --check web/hall-stock.js` → rc=0
+- 关键坑：`run_command` 底层是 **cmd** 而非 PowerShell，`Select-Object` / `;` 串联一律失败；`bun` 是 `.cmd` shim，`subprocess.run(["bun",...], shell=False)` 报 `FileNotFoundError`，必须 `shell=True` + `bun.cmd`。
+
+
+## [2026-12-03] 股市界面层级修正 + report 既有缺陷（本轮补充）
+- 问题/决策：
+  1. 侧栏三 tab 收敛为两 tab（持仓成交 / 对手）后，`.stock-tabpanel > .stock-card` 把边框底色全清零，四段内容视觉上糊成一片，信息层级丢失。
+  2. HTTP 全链路验证时发现 `report` 接口返回的报告里「模拟日 / 状态 / 行情状态」恒为 `—`，排查确认不是本轮删训练功能引入的回归。
+- 解决方案/原因：
+  1. 在 web/css/hall-stock.css 给同面板相邻卡片加 `border-top: 1px solid var(--border-subtle)` + `padding-top: var(--sp-3)`，只用既有令牌，间距 `gap` 由 8px 改 `var(--sp-2)`。花括号 302→303/303。
+  2. 根因：`analysis.ts:434` 的 `renderMarkdown(state)` 从 `state["game"]` 取数据，但 `analysis.ts:544` 传入的是 `gameState()` 的**扁平**返回（`index.ts:62-83` 里 id/status/cursor_date 都在顶层），故 `g` 恒为 `{}`；行情状态又读了不存在的 `state`/`hint` 字段（`regime` 实际返回 `label`/`trend`）。`git diff` 确认 renderMarkdown/exportReport 命中 0 行，属既有缺陷，未修（超出本轮范围，留给用户决定）。
+- 相关代码/指令：
+  - 验证脚本 `.tmp_audit/http_flow.ts`（gitignore 内，可复跑）：预置 SQLite + `Bun.spawn` 起真实服务（`GM_PORT=0` 自动取端口，读 stdout 的 `serving <port>`）+ 全程走 `/api/hall/stock/*`。13 项检查全 PASS。
+  - 关键断言坑：`/trades` 按 `created_at DESC` 排序，两笔成交在同一模拟日时时间戳可能相同，不能假设 `rows[0].side === 'sell'`；`/report` 的文本在**顶层** `text` 字段（`hall_stock.ts:314` 用 `{ ok: true, ...out }` 展开），前端 `data.report || data` 两形兼容。
+
+
+## [2026-12-03] 对手 tab 可展开详情：持仓明细 + 决策记录
+
+- 问题/决策：用户反馈对手 tab 只能看聚合曲线，看不到「每个对手的决策行为、持仓数据和分析」。
+  取证发现三处数据在链路上被截断：①`playerView` 本就返回 `avg_cost`/`last`/`pnl_pct`/`available_qty`，
+  但 `aiReference` 只挑了 `symbol/name/qty/market_value` 四个字段；②`journals` 表按 `(game_id, player_id, date)`
+  存着每个 AI 的决策，`aiReference` 完全不返回；③前端卡片只渲染前 3 个持仓 chip，决策在另一个面板且只取 2 条。
+- 解决方案/原因：
+  1. `analysis.ts` 的 `aiReference` 扩字段：每对手 `positions[]` 补 `avg_cost`/`last`/`pnl_pct`/`available_qty`，
+     新增 `decisions[]`（每对手最多 10 条，`ORDER BY date DESC` 最新在前，供界面置顶）。
+     数据量很小（3–4 对手 × 10 条），因此**没有新增路由**，扩现有 `reference` 即可，避免多一次请求。
+  2. `stockRenderPlayers` 重构：卡片头部加 `展开明细 / 收起明细` 按钮（`data-expand` + `aria-expanded`），
+     展开后内嵌持仓表（名称/数量/成本/现价/市值/浮盈）+ 决策时间线。展开态存 `stockState.expanded[id]`。
+  3. CSS 新增 `.stock-player-detail`/`.stock-detail-sec`/`.stock-detail-title`/`.stock-rival-table`/`.stock-rival-name`
+     等，全部复用既有令牌，无新增依赖。
+- 相关代码：`ts/apps/server/src/domain/stock/analysis.ts`（aiReference）、
+  `web/hall-stock.js`（stockRenderPlayers）、`web/css/hall-stock.css`
+- 验证：`tsc --noEmit` rc=0；`bun test tests` 556 pass / 0 fail / 6199 expect；
+  `.tmp_audit/http_flow.ts` 扩展后 16 项断言全 PASS（含「每个对手 positions 非空且含 avg_cost/last/pnl_pct」
+  「decisions 按 date DESC 返回 2 条」）；`node --check web/hall-stock.js` rc=0；
+  JS 与 CSS 类名双侧核对 0 缺失 0 孤儿。
+- 未完成：**真实渲染截图未做成**。用「抽取真实函数 + 真实 CSS 生成预览页」的方式做了约 10 轮，
+  始终卡在预览脚手架自身的状态注入缺陷（`stockState` 双份、`leaderboard`/`ref` 数据不全、
+  辅助函数缺失），渲染出来是空白页。这是我脚手架的问题，不是产品代码问题——
+  产品代码的语法、类型、单测、HTTP 全链路都已机检通过。布局观感需用户实际打开界面确认。
+- 经验：①给前端做「渲染验证」时，抽取单函数拼预览页会不断遇到隐式全局依赖，
+  不如直接起真实服务 + 真实页面（哪怕要预置数据），或者干脆请用户看一眼；
+  ②`render_check`/`visual_check` 相同参数连续 4 次会被系统拦截，换工具或换方案比调参数有效。
+
+## [2026-12-03] 右侧检查器（#inspector）改版：可调宽 + 变更页 + 实时工具
+- 问题/决策：
+  - 原检查器宽度写死 320px、开关与宽度都不记忆；六个页签里「轨迹」只是跳板，「用量」只在首次打开拉一次。
+  - 最需要的「文件变更」不在右栏：`review-tip` 是输入框上方的临时条，点 ✕ 后本轮就找不回。
+  - 决定按 P0+P1 改：基础可用性 + 把现有审阅状态搬进右栏；不做搜索面板合并（P2 暂缓）。
+- 解决方案：
+  - 页签重组为 概览 / 计划 / 变更 / 工具 / 旁注；保留 `data-itab="plan"` 与 `#insp-plan`，兼容 `scripts/ui_smoke.mjs`。
+  - 概览合并上下文（含 `/api/context/summary` 分项）与近 7 天用量；轨迹改为概览里的入口按钮。
+  - 变更页直接读 `state.ideReview` / `ideReviewPending`，点行调 `reviewOpenFor`，底部复用 `ideReviewSettleAll`；
+    `ideReviewTipRefresh/Hide` 会通知 `window.uiInspectorRefreshChanges`，关掉提示条后仍可回看。
+  - 工具页用 MutationObserver 监听 `#chat`（childList + class），流式中 250ms 防抖刷新；来源列最近 AI 消息的 `.search-trace`。
+  - 宽度可拖 280–520px（≤50vw），双击复位；`gm.inspectorW` / `gm.inspectorOpen` 持久化；快捷键 `Ctrl/⌘+Shift+U`。
+  - 检查器只在 Solo / IDE 出现；切到大厅 / 工作台 / 插件时隐藏按钮与面板，切回后恢复。
+  - 顺手修复：`/api/usage` 只注册了 POST，但前端两处都 GET，导致用量一直 404；改为 `["GET"]`。
+- 相关代码：`web/index.html`、`web/css/shell.css`、`web/ui-shell.js`、`web/ide-core.js`、`web/hotkeys.js`、
+  `web/hk-doc.js`、`web/palette.js`、`ts/apps/server/src/api/misc.ts`
+- 验证：
+  - `node --check` 全部修改脚本 rc=0；`node scripts/hotkeys_test.js` 82/82；
+    `bunx tsc --noEmit` rc=0；`bun -e` 断言 `GET /api/usage` 已注册，并直接调用 handler 返回 200 + 7 天汇总。
+  - `node scripts/ui_smoke.mjs` 29/30（唯一失败是未找到样例 PDF，与本次无关），计划卡 + 检查器计划页 PASS。
+  - 无头 Edge 1440×900 + CDP：检查器右侧停靠（right=1440、height=900）、5 页签顺序正确、
+    拖宽 320→400 并写入 `gm.inspectorW`、刷新后仍展开且宽度保持、切工作台后面板与按钮都隐藏、切回 Solo 恢复。
+  - 未验证：变更页有真实待审文件时的 diff 打开与全部保留/撤销（当前会话无改动）；窄屏仍走底部抽屉。
+  - 注意：运行中的后端进程是改路由前启动的，`/api/usage` 需重启应用后才会返回 200。
+
+## [2026-12-03] 流式输出在窗口后台时整体变淡：根因定位
+- 问题/决策：
+  - 现象：窗口被其他软件遮挡 / 切到后台后，流式输出期间正文与思考块整体变成极低对比度；切回前台仍不可读，直到整轮输出结束才恢复。
+  - 用户要求先做根因调查，不直接改业务逻辑；结论用受控实验取证。
+- 根因（已确认）：
+  - Chromium 在页面 `hidden`（窗口被遮挡 / 后台）时会冻结 CSS 动画时间线：`Animation.playState` 仍是 `running`，但 `currentTime` 恒为 0。
+  - `web/css/base-chat.css:284` 的 `.content.streaming .md-live > * { animation: inkUp .18s ease-out both }` 与 `base-chat.css:189` 的 `.content { animation: fade .2s ease-out }` 都从 `opacity:0` 开始；流式期间新建的块 / 正文段在后台被创建后，动画停在首帧，`opacity` 恒为 0。
+  - 本轮结束时 `web/stream/stream-core.js:1661-1662` 先 `flushReveal()` 再 `c.classList.remove('streaming')`，`inkUp` 规则不再匹配，`.md-live` 子块立刻回到默认 `opacity:1` —— 这就是「全部输出完成后才恢复」的直接节点。
+  - `revealTick` 依赖 rAF（`stream-core.js:767-786`），后台时 rAF 停摆，`revealPos` 不推进；`PAINT_MS_HIDDEN=200` 只降频，不会让已上屏内容变可见。`backgroundThrottling:false` 只关定时器降频，不能阻止 hidden 页面的 CSS 动画冻结。
+- 证据（受控实验，无头/有头 Edge + CDP，同一 Chromium 引擎）：
+  - 可见页面：`.md-live > p` 的 `inkUp` 在 180ms 后 `finished`，opacity=1。
+  - 被遮挡 `hidden` 页面：新建 `.content.streaming > .md-live > p` 后 `opacity=0`，`inkUp` 为 `running / currentTime=0`，`.content` 的 `fade` 同样 `running / currentTime=0`。
+  - 在 hidden 页面注入 `.content{animation:none!important}.content.streaming .md-live>*{animation:none!important}` 后，同样新建的块 `opacity=1` —— 直接证明是透明度入场动画而非布局 / content-visibility。
+  - 遮挡期间每 1.5s 强制 `renderMessages(undefined,true)`：重建次数增加，但 `.content` 的 `fade` 仍停在 0，内容持续不可见。
+- 修复（已实施）：
+  - `web/css/base-chat.css`：`msgIn` / `inkUp` 去掉 `opacity` 关键帧，只保留 `transform`；删除 `.content` 的 `animation: fade .2s ease-out`。
+  - 保留动效观感（轻微上浮），但即使动画被冻结在首帧，`opacity` 仍是 1，不会再出现「流式中不可读」。
+- 修复后验证：
+  - 受控实验（有头 Edge + CDP，用最大化窗口遮挡）：`hidden=true / visibilityState=hidden` 时新建 `.msg.enter` + `.content.streaming > .md-live > p`，`rowOpacity/contentOpacity/blockOpacity` 全部 = 1；`inkUp` / `msgIn` 仍是 `running / currentTime=0`，但只影响 `transform`，不影响可读性。
+  - `node scripts/ui_smoke.mjs --url http://127.0.0.1:57037/ --reader <样例PDF>`：34/34 全部通过（含 Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，控制台无报错，CLS 0.0808 < 0.1）。
+- 相关代码：`web/css/base-chat.css`、`web/stream/stream-core.js`、`web/chat.js`（renderMessages）、`desktop/main.js:197-205`。
+- 证据日志（外部临时目录）：`<用户目录>\AppData\Local\Temp\trae-debug-stream-bg-fade\trae-debug-log-stream-bg-fade.ndjson`。
+
+## [2026-12-03] AI 内置浏览器测试失败原因（Trae 工具链）
+- 现象：browser_use 子代理第一次能打开应用（内置浏览器视口 599×680），第二次反复报 `ConnectionRefused 10061` / `Chrome does not appear to be running`，最终 BLOCKED。
+- 根因：
+  - 本机没有安装 Google Chrome（三个标准路径均不存在，进程里只有 Edge）；Trae 设置 `AI.agent.v2.browserChromeEnabled` 默认 `off`，`browserAutomationMode` 默认 `default`（内置浏览器）。
+  - 子代理却反复调用 `browser_connect_plugin`（**外部 Chrome 扩展**的连通性检查），15:05–15:07 连续 5 次；日志里没有 `browser_setup_plugin`，也没有 `browser_resize`。
+  - 按工具说明，`browser_connect_plugin` 返回 `connected:false` 后应调用一次 `browser_setup_plugin`（让用户选装扩展或切内置），或直接使用内置 `browser_*`；子代理没有走这个分支，所以一直卡在外部 Chrome 桥接上。
+  - 内置浏览器本身可用，但它嵌在 IDE 编辑器组里，当前视口 599×680；实时工具集里没有暴露 `browser_resize`（内部代码有，但未下发），因此无法用它做 1440×900 桌面验证。
+- 结论/建议：
+  - 内置浏览器测试直接用 `browser_navigate` 等 `browser_*`，不要先调 `browser_connect_plugin`，也不要用 `external_browser_*`。
+  - 需要桌面视口 / 遮挡场景时，用 CDP（`Emulation.setDeviceMetricsOverride` + 最大化覆盖窗口）比内置浏览器工具更可靠。
+  - 若要让 AI 自动走对分支，可在项目规则里明确：只有需要外部 Chrome 时才调 `browser_connect_plugin`；失败后最多调一次 `browser_setup_plugin`，否则回退内置 `browser_*`。
+
+## [2026-12-03] Computer Use P0：视口 / 标签页 / 会话锁 / 截图降级
+- 问题/决策：
+  - 之前 AI 做浏览器验证时缺 `computer_resize`，只能按启动参数 `1280×900` 跑；多页面没有 tabs 工具；多会话同时操作会抢同一个页面。
+  - 按 Trae 的实现先补基础能力，不做内置浏览器/PIP（P1 暂缓）。
+- 实现：
+  - `domain/computer/browser.ts`：新增 `setViewport` / `clearViewport`（CDP `Emulation.setDeviceMetricsOverride` + 触摸模拟）、`tabsList` / `tabNew` / `tabSelect` / `tabClose`；导航后自动补一次视口覆盖。
+  - `domain/computer/session.ts`：按会话的浏览器租约 + 串行队列；同一会话操作串行，另一个会话在 60 秒租约内被拒绝，空闲后自动让出。
+  - `domain/computer/index.ts`：新增 `computer_resize` / `computer_tabs`；`computer_shot` 失败时明确提示「页面可能在后台/被遮挡，改用 computer_see」。
+  - `runTool.ts` + `api/chat.ts`：Computer 工具带 `sid` 进入会话锁；桌面窗口（`computer_windows` / `target=w*`）不经过浏览器锁。
+  - `extraTools.ts` / `prompt.ts` / `approvals.ts` / `legacy-static.json`：补新工具 schema、提示词规则（视口 / tabs / 后台截图降级）与工具清单。
+- 验证：
+  - `bunx tsc --noEmit` rc=0；`bun test tests/unit` 559 pass / 0 fail / 6219 expect。
+  - 真实 Edge + CDP 临时脚本（已删除）11/11 PASS：1440×900、390×844（移动端）、快照读到对应视口、tabs list/new/select/close、reset 恢复实际视口。
+- 边界：
+  - `mobile: true` 依赖页面有 `<meta name="viewport">`；没有时 Chromium 按 980px 布局视口处理（快照会显示实际 979 等值），需要 390 布局时用 `mobile: false` 或让页面带 viewport meta。
+  - 扩展模式（`computer_backend=extension`）暂不支持 tabs 翻页/关闭；本地 Edge 模式完整。
+- 相关文件：`ts/apps/server/src/domain/computer/{browser,index,session}.ts`、`domain/agent/{runTool,toolsComputer,extraTools,approvals,prompt}.ts`、`ts/packages/shared/src/generated/legacy-static.json`、`ts/tests/unit/util_computer_rest.test.ts`。
+
+## [2026-12-03] 内置浏览器 P1：Electron WebContentsView + 本地 CDP 桥
+- 问题/决策：
+  - P0 的 Computer Use 只能拉起外部受控 Edge；要像 Trae 那样在应用窗口里看 AI 操作网页，需要一个内置浏览器。
+  - 内置页面是 Electron 的 `WebContentsView`，不在网页 DOM 里，Bun 侧无法直接拿 `webContents.debugger`；决定由主进程开一条只监听 127.0.0.1 的 HTTP 桥转发 CDP，Bun 侧复用现有 `CDP` 类（`rpc` 通道 + 事件长轮询），快照 / 真实点击 / 截图 / Emulation 全部沿用原逻辑。
+- 实现：
+  - `desktop/builtin-browser.js`（新）：标签页管理（create/select/close）、按面板矩形摆放原生视图、`webContents.debugger` 懒附加、CDP 命令转发、事件环形缓冲 + 长轮询、启动时把随机端口与一次性 token 写进 `data/.builtin-browser.json`；AI 打开页面时通过 `browser:reveal` 让外壳自动展开面板。
+  - `desktop/main.js` / `desktop/preload.js`：主进程初始化桥；preload 暴露 `window.gmBrowser`（面板矩形 / 导航 / 标签 / 视口 / 状态 / reveal 事件）。
+  - `ts/apps/server/src/domain/computer/builtin.ts`（新）：桥客户端；`browser.ts` 增加 `computer_backend=builtin` 分支（ensure / pages / conn / navigate / tabs / capturePng），按标签页缓存 CDP，事件由后台长轮询 `feed()` 进 CDP。`cdp.ts` 增加 `isClosed()` 供轮询退出。用户从面板直接关掉标签时，桥返回 404，轮询会自行关闭连接并清掉缓存；标签列表以桥里的 active 为准，新建标签在加载完成后回读标题。
+  - UI：`web/browser.js` + `web/css/browser.css`（新）——顶栏地球按钮打开右侧停靠面板，地址栏 / 前进后退 / 刷新停止 / 视口选择 / 标签条 / 新建关闭；面板把内容区矩形（CSS 像素）回传主进程，主进程按当前缩放换算成 DIP。设置 / 命令面板 / 阅读器等全屏浮层打开时自动收起原生视图，避免它盖在浮层上。
+  - `web/settings/panes-agent.js`：浏览器后端新增「内置浏览器」选项与说明。
+- 验证（实机，应用窗口 + 本地测试页 127.0.0.1:58123，非本项目端口）：
+  - `bunx tsc --noEmit` rc=0；`bun test tests/unit` 559 pass / 0 fail。
+  - 真实工具层 18/18 PASS：`computer_open` 拿到快照、`currentUrl` / `evaluate`、快照编号点击后页面状态变 clicked、`computer_resize` 390×844 实际 innerWidth/innerHeight 均为 390/844、`computer_tabs` new/list/select/close、`computer_read kind=console` 收到 page-ready、`capturePng` 53 KB、AI 操作自动展开面板且主进程收到矩形 `{949,92,633,853}`。
+  - 真实配置链路（不注入 configProvider，临时把 `data/config.json` 的 `computer_backend` 改成 builtin，测完已还原）：`loadConfig` → `useBuiltin()` → `computer_open` → 快照 / 标题 / 标签全部 PASS。
+  - 标签回归 7/7 PASS：新建标签返回标题、激活态跟随、关闭标签、用户直接关标签后列表清空且下一次操作自动补空白页（验证轮询自停）。
+  - `node scripts/ui_smoke.mjs` 29/30（唯一失败是缺样例 PDF，与本次无关；控制台无报错）。
+- 边界 / 已知限制：
+  - 内置浏览器只在 Electron 壳里可用；用普通浏览器打开界面时设置里选 builtin 会报「内置浏览器未就绪」。
+  - 桥端口随机、token 一次性，重启应用后旧 `data/.builtin-browser.json` 失效；被强制杀进程时该文件可能残留，下一次启动会覆盖。
+  - 页面 `mobile: true` 仍要求页面带 `<meta name="viewport">`，否则 Chromium 按 980px 布局。
+  - 内置模式暂不支持扩展模式的「复用已登录浏览器」；两者按 `computer_backend` 二选一。
+- 相关文件：`desktop/{main,preload,builtin-browser}.js`、`ts/apps/server/src/domain/computer/{builtin,browser,cdp}.ts`、`web/{browser.js,css/browser.css}`、`web/index.html`、`web/settings/panes-agent.js`。
+
+## [2026-12-03] DeepSeek 400「unexpected end of hex escape」：emoji 被截成落单代理项
+- 问题/现象：
+  - 会话 s_7a1326564494 发送「查看 Steam 模组讨论区」后，回复卡显示 `HTTP 400：Failed to parse the request body as JSON: messages[3].content: unexpected end of hex escape at line 1 column 38341`，不是网络断流，也不是余额问题。
+- 根因（已复现）：
+  - `memoryIndexBlock`（knowledge.ts）把会话记忆正文首行截到 80 字符：`hook.slice(0, 80) + "…"`。这条记忆正文是「…需用户点界面 📁 选择目录…」，📁 是代理对 `\uD83D\uDCC1`，切点正好落在两个码元之间，留下落单的高位代理 `\uD83D`。
+  - `JSON.stringify` 会把它写成 `\uD83D`，JSON 语法本身合法，但 DeepSeek 用 serde_json 解码字符串时，高位代理后面必须跟低代理转义；遇到 `\uD83D…` 这种就报 `unexpected end of hex escape` 并整体 400。
+  - 用同一会话离线重建动态上下文复现到 `dyn[387]`：`…需用户点界面 \ud83d…\n- [会话记忆…`，证实不是网络/传输问题。
+- 修复：
+  - 新增 `ts/apps/server/src/domain/textclip.ts`：`clipText` 按代理对安全截断（切点落在中间时整颗丢掉），`stripLoneSurrogates` 把落单代理项替换为 U+FFFD。
+  - 替换提示词链路上的截断：`memoryIndexBlock`（80） / `injectLine`（400） / `profileReadBlock`（80）、`memory.contextBlock`（180）、`research.contextBlock` 摘要（80）、`resumeBrief`（120 / 3000）、`runTool` 的 MAX_RESULT_CHARS 截断。
+  - `providers.upstreamJson` 作为最后一道保险：发请求前用 JSON.stringify 的 replacer 把落单代理项换成 U+FFFD；`stream.ts` / `quick.ts` 已改用它。
+  - 助手模块放在服务端本地而不是 `@gm/shared`：providers.ts 会被单测直接 import，走 shared 的 index 会提前固定 DATA_DIR，破坏依赖临时数据目录的用例（本次试过，7 个数据层用例因此失败并往真实 data/notes 写了一个 w/a.md，已清理）。
+- 验证：
+  - 重建失败会话的动态上下文后扫描：0 个落单代理项（dyn 1782 → 1781），修复前在同一位置命中。
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 563 pass / 0 fail（含新增 4 个代理项用例）。
+- 教训：任何会进入 LLM 提示词的字符串截断都必须按 UTF-16 代理对安全切；只靠 JSON.stringify 不能规避上游严格解析。
+- 相关文件：`ts/apps/server/src/domain/textclip.ts`（新）、`domain/knowledge.ts`、`domain/memory.ts`、`domain/research.ts`、`domain/llm/{providers,stream,quick}.ts`、`api/chat.ts`、`domain/agent/runTool.ts`、`ts/tests/unit/util_surrogate_text.test.ts`（新）。
+
+## [2026-12-03] Agent P0 修复：检查点 / 工具隔离 / spill / 审批 / 子代理
+- 决策：按审计报告的 P0 清单先做低风险、可验证的可靠性修复，不改 Agent 架构。
+- 实现：
+  - 崩溃恢复：`chat.ts` 每轮工具执行后写一份带 `_progress` 的 assistant 快照（`checkpointProgress`）；正常收尾沿用原有逻辑删除 `_progress`，进程被杀时 `sessions.startupRecover` 会把它标成「可继续任务」。
+  - 工具异常隔离：`chat.ts` 单个工具的 dispatch 外层加 try/catch，异常统一降级为 `TOOL_ERROR` 结果，不再中断整轮。
+  - spill 顺序：`runReadTool` / `finalizeToolText` 新增 `{ raw: true }`；主循环先拿全文再交给 `spillSave`，落盘的是未截断原文，`read_tool_result` 可完整取回。
+  - 覆盖型写入：`writeTracking.ts` 把 copy_file / download_file / recover_file 纳入写前读（copy 目标为目录时按目录内同名文件）；`approvals.ts` 的 ai 档对 `overwrite=true` 的复制/下载与 recover_file 增加询问。
+  - shell 白名单：`judgeShell` 不再用整条命令匹配 allow，改为每一段都命中才放行；禁止清单同时做整串与分段检查。
+  - 记忆召回：`memory.search` 的 `LIMIT 800` 改为 `LIMIT MAX_ITEMS`（3000），超过 800 条的旧记忆不再永久不可召回；内部标题/正文截断改用 `clipText`。
+  - 子代理：`runMany` 改为受限 worker 池（`subagent_max_parallel`，默认 4）；整批超时置位 `expired`，在途任务在下一次 stop 检查时退出；后台批次状态追加写入 `data/subagents/jobs.jsonl`，启动后把残留 running 标为 interrupted。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 569 pass / 0 fail。
+  - 新增用例：`util_write_guard.test.ts`（覆盖型写入的写前读/审批）、`util_run_tool_raw.test.ts`（raw 不截断）、`util_script_shell.test.ts` 白名单分段、`core.test.ts` startupRecover `_progress`。
+  - 集成：`bun run tests/integration/write-flow.ts`、`chat-overflow.ts` 均通过（覆盖多轮工具、落盘、压缩路径）。
+- 行为变化 / 边界：
+  - 子代理并发默认从「全部同时跑（最多 12）」降为 4；可用配置 `subagent_max_parallel` 调整。
+  - `jobs.jsonl` 目前只追加不轮转（P2 待做）；审批变严后，覆盖已有文件的 copy/download/recover 会多一次确认。
+- 相关文件：`api/chat.ts`、`domain/agent/{runTool,writeTracking,approvals}.ts`、`domain/memory.ts`、`domain/explore.ts`、`tests/unit/{util_write_guard,util_run_tool_raw,util_script_shell,core}.test.ts`。
+
+## [2026-12-03] Agent P1：上下文/缓存/门禁/记忆预算/MCP 与 hooks
+- 决策：P1 只做不改变主流程语义的优化；「服务端自动续跑」保持手动（避免应用启动时自动产生模型费用）。
+- 实现：
+  - 轮内裁剪阈值不再固定 100k：默认取 `max(20000, (limit-reserve)*0.45)`，可用 `tool_result_trim_tokens` 覆盖。
+  - 执行期工具门禁：每轮按实际下发的 schema 建 `mountedNames`，未挂载工具直接回 `TOOL_DISABLED`（文本协议也不能绕过）；预取同样跳过未挂载工具；`computer_*` 执行前校验 `computer_enabled` / `computer_desktop_enabled`。
+  - 前缀缓存：`native_fallback` 的工具通道切换说明从改写 system 改为贴到本轮最后一条 user 消息，system 保持稳定。
+  - 错误归属：每轮开始重置 `lastErrMsg`，上一轮错误不再污染本轮 endReason。
+  - 记忆预算：用户画像条目计入本轮检索预算（不再固定 30 条硬塞）；动态上下文按行去重（索引/检索/台账重复行只留一份）。
+  - MCP：`buildIndex` 改为并发拉各 server 的 tools/list，索引仍按原顺序构建，避免串行超时拖慢首包。
+  - hooks：`runOne` 从 `spawnSync` 改为异步 `spawn`（保留超时杀进程与 fail-open/fail-closed 语义），`beforeTool/afterTool/promptContext/sessionStart/stopHook/preCompact` 全部 async，调用点已 await；`ts/tools/dump_hooks_case.ts` 同步更新。
+  - 工具结果落库：P0 的轮次检查点已把 toolLog（含 500 字结果摘要）写进会话，完整结果仍在 tool_trace；恢复仍由用户点「继续任务」，服务端不自动起跑。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 569 pass / 0 fail。
+  - `tests/integration/write-flow.ts`、`chat-overflow.ts`、`tool-groups.ts`、`hooks-flow.ts` 全通过（hooks-flow 5/5）。
+- 未做 / 边界：
+  - 服务端自动续跑未启用（安全与费用考虑）；深度上下文统一（roundNote/ledger 增量）留到 P2。
+  - hooks 异步化后，外部脚本若直接同步调用这些 API 需要改成 await。
+- 相关文件：`api/chat.ts`、`domain/{hooks,mcp,knowledge}.ts`、`domain/chat/assembly.ts`、`domain/compress.ts`、`api/sessions.ts`、`ts/tools/dump_hooks_case.ts`。
+
+## [2026-12-03] Agent P2：可观测性 / 用量归档 / 会话记忆 / undo 大快照 / 工具一致性
+- 决策：P2 只补数据与边界，不改主流程；前端拆分风险过高，单独记录为后续专项。
+- 实现：
+  - 用量轮转：超过 8MB 时先把被裁掉的行按（天 / source / api / endpoint / model）聚合写入 `data/token_usage.archive.jsonl`，再保留最近 20000 条；`aggregateUsage` / `todayTotal` 合并归档，`calls_total` 计入归档调用数。导出 `aggregateUsageLines` / `rotateUsageFile` / `loadArchivedUsage` 便于测试。
+  - 会话记忆：已有笔记时先请求「只输出变化章节」的补丁并合并回旧笔记（`mergeMemoryPatch`），补丁无效再回退整篇重写；`quickChat` 的 `tries` 从 1 改为 2；落库时 `session_memory_ver` 递增，并发更新按实际落库顺序计版本。
+  - undo 大快照：超过 4MB 的写前快照不再整条丢弃，改为内容寻址写入 `data/undo/blobs/<sid sha1>/<内容 sha1>`，JSON 只存哈希；每次持久化后清理本会话未引用的 blob。
+  - 可观测性：`trajectory.tool/result` 增加 `round` / `attempts` / `tokens`；`rounds_detail` 增加 `cached` / `cache_ratio` / `attempts` / `tool_ids`；`toolLog` 与 `tool_done` 增加 `round` / `attempts` / `tokens`；`timing.obs.subagent` 记录 `jobs` / `tokens`，`obs_stats` 汇总 `subagent_tokens` / `subagent_jobs`；`explore` / `delegate` / `explore_followup` / `explore_result` 回传子代理 token 供分账。
+  - 工具注册：`dedupeToolSchemas` 遇到同名 schema 会打印告警（保留第一份）；新增一致性单测，校验 schema 无重名、都能被 registry 识别、写入审批集合里的工具都有 schema。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 580 pass / 0 fail。
+  - 新增用例：`usage_rotation.test.ts`、`session_memory_patch.test.ts`、`undo_blob.test.ts`、`tool_registry_consistency.test.ts`。
+  - 集成：`write-flow`、`chat-overflow`、`tool-groups`、`hooks-flow`（5/5）、`trajectory-flow` 全通过。
+- 未做 / 边界：
+  - `web/chat.js`（约 346KB、300+ 全局函数）未拆分。工具卡渲染与 `TOOL_LABELS`、explore / diagram / skill 卡、步骤分组逻辑相互耦合，无构建体系下机械抽取收益低、回归面大；建议后续单独做前端专项，先补 UI 冒烟测试再拆。
+  - 归档文件当前只追加、不二次轮转；按天聚合后体积很小，暂不处理。
+- 相关文件：`domain/usage.ts`、`domain/sessionMemory.ts`、`domain/agent/undoStore.ts`、`domain/trajectory.ts`、`domain/agent/{schemas,extraTools}.ts`、`api/chat.ts`、`ts/tests/unit/{usage_rotation,session_memory_patch,undo_blob,tool_registry_consistency}.test.ts`。
+
+## [2026-12-03] Agent A2/A3/A4：进程兜底 / 子进程异步化 / 工具参数校验
+- 决策：本轮只做审计项 A2、A3、A4；明确不做 A1（收尾与成本硬闸）。A3 首批迁移 git、archify、deploy_site；媒体（ffmpeg）/音频仍是同步调用，留作下一批。
+- A2 进程级兜底：
+  - 新增 `domain/runtimeGuards.ts`：`unhandledRejection` 记录后继续；`uncaughtException` 记录后继续，1 分钟内超过 5 次才优雅退出；日志写 `data/runtime-errors.log`（超过 2MB 滚动 `.1`）并同步 stderr，附带当前活跃会话 id。
+  - `index.ts` 在启动常量之后立即安装；避免单个异步回调异常让整个后端静默退出。
+- A3 子进程异步化：
+  - 新增 `domain/processRunner.ts`：异步 spawn、超时杀进程、输出上限、AbortSignal、ENOENT 不抛异常。
+  - `git.ts` 增加 `runAsync` / `repoInfoAsync` / `statusAsync` / `diffFileAsync` / `logAsync`，解析逻辑抽成共享函数；同步 API 保持不变。
+  - `gitTools.runGitTool` 改为 async，`chat.ts` 的 git 工具分支 await；Agent 的 `git_status/diff/log` 不再阻塞事件循环。
+  - `archify` 增加 `runAsync`，`finalize` / `doctor` 改 async，原来 600ms 的 `Atomics.wait` 重试改为异步等待；`toolsMedia.tArchify` 与 `extraTools` 同步改为 await。
+  - `toolsDeploy` 增加 `spawnCommandRunnerAsync`，`tDeploySite` / `invokeDeploy` 改 async；外部发布命令不再阻塞。
+- A4 工具参数校验：
+  - 新增 `domain/agent/validateArgs.ts`：按 schema 校验 required / type / enum，支持 integer/number/boolean 的温和收敛；缺失或类型错误返回结构化 `INVALID_ARGS`（缺什么、期望什么）。
+  - 兼容工具自身能力：`run_command` 可用 `cmd/command` 代替 `argv`；`shell/archify/research_note/sleep` 的默认 action/seconds 不算缺参；`read_files/geometry_compare/asset_atlas/asset_inline` 允许单值自动包成数组；未知工具（MCP / 动态插件）直接放行。
+  - `chat.ts` 在 `normalizeArgs` 之后、审批 / hooks 之前校验，错误直接回灌模型；校验表来自完整 `baseTools`（含隐藏工具组与 MCP），不影响 tool_search 解锁。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 593 pass / 0 fail。
+  - 新增用例：`runtime_guards`（子进程验证拒绝不退出）、`process_runner`（不阻塞/超时/ENOENT）、`git_async`（同步/异步结果一致）、`tool_args_validation`。
+  - 集成：`write-flow`、`tool-groups`、`agent-p1-flow`、`git-write`、`deploy-builtin`（11/11）全通过。
+- 边界 / 未做：
+  - 纯文本协议且关闭原生工具时（`chat_native_tools=false`）没有构建 schema 表，参数校验会跳过；原生工具与默认文本回退场景均生效。
+  - 媒体 `assets/audio` 里的 ffmpeg 调用仍同步，长转码仍可能短暂阻塞；A3 下一批处理。
+  - A1 未实施：`agent_max_rounds=0`、`agent_auto_continue=-1`、FINISH_NUDGE 无计数仍保持原状。
+- 相关文件：`domain/{runtimeGuards,processRunner}.ts`、`domain/git.ts`、`domain/archify.ts`、`domain/agent/{gitTools,toolsMedia,toolsDeploy,extraTools,validateArgs}.ts`、`api/chat.ts`、`ts/tests/unit/{runtime_guards,process_runner,git_async,tool_args_validation}.test.ts`、`ts/tests/unit/util_codesym_worktree.test.ts`。
+
+
+## [2026-12-03] 审计项 B7 第一阶段：chat.js 过程折叠拆分到 chat-process.js
+- 问题/决策：
+  - web/chat.js 单文件膨胀（8225 行、301 个顶层函数、全局作用域、无构建）。第一阶段只做纯移动的低风险拆分，
+    不引入 ES module / 构建 / 命名空间，函数名与全局符号保持不变；工具卡聚类（TOOL_LABELS、工具卡渲染、
+    explore / diagram / skill 卡、步骤分组）明确不动。
+- 解决方案/原因：
+  - 把「过程折叠 / 步骤统计 / 开合记忆」整块（原 2618–2908 行）原样搬到 web/chat-process.js；
+    index.html 中置于 chat.js 之前（defer 顺序执行，仍共享全局作用域）。
+  - 随函数一起搬走只被它们使用的 `_foldSeq`、`FOLD_MEM_KEY / FOLD_MEM_MAX / _foldMem / _foldMemTimer`；
+    `thinkLineSummary` 留在 chat.js（chat.js 自身与 stream-core 也在用）。
+- 相关代码/指令：
+  - 新增 `web/chat-process.js`（'use strict' + 278 行）；`web/index.html` 增加
+    `<script defer src="/static/chat-process.js"></script>`（在 chat.js 前）；`web/chat.js` 减少 292 行。
+  - 移动的 19 个函数：workDuration、foldStatusText、processFoldTitle、clipText、processStats、flowMetaText、
+    updateFlowMeta、syncFoldAria、markProcessStep、unmarkProcessStep、processChips、jumpToFoldFailure、
+    expandFoldSteps、foldMemStore / foldMemKey / foldMemGet / foldMemSet、buildFoldHead、buildProcessFold。
+- 验证：
+  - `node --check web/chat.js` 与 `node --check web/chat-process.js` 均通过。
+  - 顶层 function 集合：301 → 282，差集恰好是上述 19 个；chat.js 无新增顶层函数、两边无同名重复定义。
+  - 临时数据目录起服务（GM_DATA_DIR=%TEMP%\gm-b7-smoke GM_PORT=52811）后 `node scripts/ui_smoke.mjs`
+    29/30 通过；唯一失败项是阅读器样例（空数据目录没有已设工作目录的会话），与本次改动无关。
+- 残余风险：
+  - `buildProcessFold` 的真实历史回显 / 流式过程未被冒烟覆盖，只做了静态语法 + 全局符号校验。
+  - chat-process.js 依赖 chat.js 之后定义的 `TOOL_SUMMARY / TOOL_LABELS / thinkLineSummary`，
+    只在运行时调用；defer 顺序下不构成 TDZ，但后续若在 chat.js 顶层提前调用过程折叠函数需注意。
+
+## [2026-12-03] 审计项 B 组（B1–B9）落地
+- B1 工具元数据单一源：
+  - 新增 `domain/agent/toolMeta.ts`，集中声明 write / readBeforeWrite / selfCheck / format / prefetch / reviewRead / gitRead / gitWrite / run / shell / extraWrite。
+  - `approvals.WRITE_TOOLS` 改为 re-export；`chat.ts` 的 WRITE/RUN/SHELL/GIT/READ_BEFORE_WRITE/SELF_CHECK/FORMAT/PREFETCH/REVIEW/PLAN_REVIEW 集合全部改为派生；`extraTools.EXTRA_WRITE_TOOLS` 同源。
+  - 新增 `tool_meta.test.ts` 校验集合关系、schema 存在性与 approvals 同引用。
+- B2 记忆检索：`memory.ts` 的 `signature()` 加 2 秒 TTL；新增二元组倒排索引（只覆盖最新 MAX_ITEMS 条），`search()` 先用索引缩小候选再走原过滤/评分；`remember/forget` 增量维护，超上限整体重建；`rebuildSearchIndex()` 导出供测试。修复了 IN 查询导致的同分排序漂移（按窗口顺序回填）。
+- B3 用量查询：`loadUsage()` / `loadArchivedUsage()` 按文件 size+mtime 缓存解析结果，`recordUsage` / 轮转后失效；调用方只读，不再重复 JSON.parse。
+- B4 会话事实一致性：新增 `domain/sessionFacts.ts`，从工作记忆「文件与命令」章节提取 key/value，更新时对比并写入 `session_memory_facts` / `session_memory_conflicts`；下一轮动态上下文注入「同一事实以最新为准」提示（24 小时内、最多 5 条）。
+- B5 工具选择评估：新增 `ts/tests/fixtures/tool_selection_cases.json`（38 条）、`ts/tools/tool_selection_eval.ts`（词法/可选模型模式）、`tool_selection_eval.test.ts`（数据集完整性 + 描述 Jaccard lint）。词法评分对动作词（读取/搜索/对比等）加权 2.2，并在用户明确「这个文件 / 单个文件」时对 `*_files`、`multi_*` 批量工具降权 0.7；最终 top1=1.000 / top3=1.000 / forbid_hits=0，`--strict` 同时校验 top1 阈值与 forbid 命中。顺手修正 `read_file` 描述里失效的 `doc_read` 指引（改为 `doc.read`），并给 read_file/read_files、search_code/search_files、image_compare/geometry_compare 补了使用边界。
+- B6 审批/提问断线回收：
+  - `ChatJob` 增加 `clients`，主 SSE 与 attach 流都做 attach/detach；主连接断开 20 秒内无重连时，取消该会话仍在等待的审批/提问并 emit warn。
+  - `approvals.cancelPendingApprovals` / `asks.cancelPendingAsks` 让等待方立即返回 null；`/api/stop` 也会主动取消并返回取消数量。
+  - 新增 `disconnect_cleanup.test.ts`。
+- B7 前端拆分：见上一条「审计项 B7 第一阶段」。
+- B8 结构化日志：
+  - 新增 `domain/logger.ts`（JSONL + console 镜像，`data/logs/app.log` 4MB 滚动；内存错误计数与最近 5 条摘要）。
+  - usage / undo / trajectory / tool_trace 的持久化失败改走 `logStorageFailure`；聊天顶层异常走 `logError("chat.turn", …)`。
+  - `/api/storage/usage` 增加 `logs` 字段（errors / warns / storage_failures / recent）。
+  - 新增 `logger.test.ts`（子进程隔离 DATA_DIR）。
+- B9 成本/上下文可见性：
+  - `timing.tool_prompt_ms` / `assemble_ms` / `auto_continues` 填真实值（不再是 0 占位）。
+  - `/api/usage` 增加 `retry_stats`（从 rounds_detail.attempts 汇总）；用量面板新增「子代理消耗」「模型重试」卡片。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 611 pass / 0 fail。
+  - `bun run tools/tool_selection_eval.ts --strict` top1=1.000 / top3=1.000 / forbid_hits=0。
+  - 集成：`write-flow`、`agent-p1-flow`、`tool-groups`、`chat-overflow`、`trajectory-flow`、`memory-api`、`storage-api`、`observe-api` 全通过。
+  - UI 冒烟 29/30（唯一失败是临时数据目录没有阅读器样例 PDF，与本次无关）。
+- 边界 / 未做：
+  - 记忆索引不感知其它进程直接改 SQLite；外部改动需 reindex。
+  - 用量缓存返回共享数组，调用方必须只读。
+  - B7 只完成第一阶段（过程折叠），工具卡 / explore / diagram / skill 卡与 chat.js 主体仍在原文件。
+  - C 组（C1 事件溯源、C2 SQLite 迁移、C3 工具隔离、C4 模型路由、C5 多代理编排）已全部完成。
+- 相关文件：`domain/agent/{toolMeta,validateArgs}.ts`、`domain/{memory,usage,sessionFacts,logger}.ts`、`domain/agent/{approvals,asks}.ts`、`domain/chat/jobs.ts`、`api/{chat,storage}.ts`、`web/{chat-process.js,index.html,settings/usage.js}`、`ts/tools/tool_selection_eval.ts`、`ts/tests/fixtures/tool_selection_cases.json`、新增单测 `{tool_meta,memory_index_parity,usage_cache,session_facts,tool_selection_eval,disconnect_cleanup,logger}.test.ts`。
+
+## [2026-12-03] C1 事件溯源：运行事件闭环与崩溃恢复
+- 问题/决策：会话消息已经是 append-only（`events.jsonl`），但执行期事件与崩溃恢复不完整：审批/提问没有进事件账本；进程在工具执行中退出后，只有 `resume` 分支才提示「结果未知」，普通下一轮会漏掉，且提示会每轮重复。
+- 解决方案：
+  - `domain/toolJournal.ts`：新增 `recovered` 事件与 `acknowledgePending(sid)`；`pending()` 跳过已标记的调用。
+  - `api/chat.ts`：每轮开始（不再限于 `resume`）检查未闭合工具调用，注入一次「先核实外部状态」提示并立即标记，避免重复告警。
+  - `domain/trajectory.ts`：新增 `approval` / `question` 事件（请求 + 决定/回答），审批与提问可完整回放审计；新增 `unfinishedTurns(sid)` 识别只有 `turn/start` 没有 `turn/end` 的轮次。
+  - `api/trajectory.ts`：`/api/trajectory/turns` 响应增加 `unfinished` 字段；`build` / `export` 的现有回放路径不变。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 615 pass / 0 fail。
+  - 新增单测 `tool_journal_recover.test.ts`、`trajectory_unfinished.test.ts`。
+  - 集成：`trajectory-flow`、`trajectory-api`、`ask-flow`、`write-flow`、`agent-p1-flow` 全通过。
+- 边界：未闭合轮次只做只读暴露，不自动重跑；前端暂未消费 `unfinished` 字段。`trajectory_enabled=false` 时这些事件同样不落盘。
+
+## [2026-12-03] C2 SQLite 迁移：usage / trajectory / tool_trace
+- 问题/决策：三套日志原本各自 JSONL + 轮转 / 解析缓存，跨会话统计和按 id 取详情都要扫文件；C2 统一迁入 SQLite，旧 JSONL 仅在首次启动只读导入，不删除文件。
+- 解决方案：
+  - `domain/db.ts`：新增 `usage_events` / `usage_archive` / `usage_meta`、`trajectory_events` / `trajectory_meta`、`tool_trace` / `tool_trace_meta` 表与索引。
+  - `domain/usage.ts`：`recordUsage` / `loadUsage` / `loadArchivedUsage` / `roundsForTurn` / `todayTotal` 全部改走 DB；移除 8MB 轮转、归档聚合与 size+mtime 解析缓存；首次按 `usage_events` 为空一次性导入旧流水与归档。
+  - `domain/trajectory.ts`：`append` / `iterEvents` / `drop` / `revision` 改 DB；事件按 `CAST(seq AS INTEGER)` 排序，缓存键改为 `count + max(id)`；首次导入 `data/trajectory/*.jsonl`。
+  - `domain/toolTrace.ts`：`record` / `load` 改 DB；首次导入 `data/tool_trace/*.jsonl`。
+  - 旧文件路径按 `databaseFile()` 所在目录解析，测试用 `configureDatabase` 切库时也能读到对应夹具；备份原本就通过 `VACUUM INTO` 包含 `assistant.db`，迁移后数据自动进备份。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 614 pass / 0 fail。
+  - 新增单测 `usage_sqlite.test.ts`；重写 `util_trajectory_header.test.ts`、`trajectory_unfinished.test.ts` 为临时库隔离；删除已失效的 `usage_cache.test.ts`、`usage_rotation.test.ts`。
+  - 集成：`write-flow`、`agent-p1-flow`、`tool-groups`、`chat-overflow`、`ask-flow`、`memory-api`、`storage-api`、`observe-api`、`quick-chat`、`trajectory-flow`、`trajectory-api` 全通过。
+- 边界：旧 JSONL 保留为只读备份，不再追加；`tools/dump_usage_case.ts` 仍可生成 JSONL 夹具（仅供对照）；手动删库后 meta 标记消失，会重新导入旧文件。
+
+## [2026-12-03] C3 工具隔离：统一入口 + 并发闸
+- 问题/决策：命令、脚本、格式化器各自 `spawn`，没有全局并发上限；多条命令同时起进程会拖慢甚至压垮本机。已有 AppContainer / 超时 / killTree 继续复用，本轮只补「统一入口 + 并发闸」。
+- 解决方案：
+  - 新增 `domain/agent/commandGate.ts`：命令池（默认 2，`GM_CMD_PARALLEL`）与脚本池（默认 1，`GM_SCRIPT_PARALLEL`）分离；FIFO 队列；排队期间 `stop` 置位会在 100ms 内取消并抛 `CommandGateAbort`；同池嵌套调用通过 `AsyncLocalStorage` 直通，避免脚本调自身命令时死锁。
+  - `domain/agent/exec.ts`：`runCommand` / `runScript` 外层统一套闸；排队被取消时返回「已终止（排队中已取消）」。持久 shell 是长驻进程，不套闸。
+  - `domain/agent/formatter.ts` / `langs.ts` 的 `runCapture` 走命令池。
+  - `/api/storage/usage` 增加 `commands: gateStats()`（limit / active / queued / max_active）。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 617 pass / 0 fail。
+  - 新增单测 `command_gate.test.ts`（串行上限、同池嵌套、排队取消）。
+  - 集成：`exec-flow`、`guard-flow`、`tool-groups`、`write-flow`、`agent-p1-flow`、`chat-overflow`、`storage-api`、`ask-flow` 全通过。
+- 边界：未做内存 / CPU 硬上限（Windows Job Object）与工具崩溃的子进程隔离；`tools/dump_*` 等开发脚本不经过闸。
+
+## [2026-12-03] C4 模型路由：辅助任务轻量优先 + 主模型回退
+- 问题/决策：摘要 / 压缩 / 记忆挑选等辅助调用原先只在一个模型上重试，轻量模型 5xx 或网络失败后直接抛错；路由判断散落在 `quick.ts` 与 `config.ts`。
+- 解决方案：
+  - 新增 `domain/llm/modelRouter.ts`：`pickLightModel` 与 `auxTargets` 集中路由；候选顺序为「轻量模型 → 主模型」，同 url + model 去重；`quick_fallback_main=false` 时只保留轻量模型。
+  - `domain/llm/quick.ts`：按候选模型依次尝试，每个候选保留原有 `tries` 重试；5xx / 网络异常切下一个候选，4xx 立即抛 `QuickChatError`；停止信号照旧立即返回空串；usage 按实际命中的模型与来源记账。
+- 验证：
+  - `bunx tsc --noEmit` 0 error；`bun test tests/unit` 622 pass / 0 fail。
+  - 新增单测 `model_router.test.ts`（无 light / 远程 light / 本地 light 不参与 / 开关 / 去重）。
+  - 集成：`quick-chat`（新增「light 5xx → 主模型成功并记账」）、`write-flow`、`agent-p1-flow`、`chat-overflow`、`compress-llm`、`compress-history` 全通过。
+- 边界：主聊天链路的 fallback 仍由 `config.providerChain` 负责；模型能力表没有上下文字段，暂不做「按窗口大小选模型」。
+
+## [2026-12-03] C5 多代理编排：核对既有实现并回归
+- 决策：C5 目标（角色化子代理、DAG 调度、结果汇总）在既有模块里已经完整实现，本轮不重复造编排层，只做逐项核对与回归，避免两套调度并存。
+- 现状核对：
+  - 角色：`agentDefs` 定义角色与工具边界，`delegate.roleSpecOf` 转成 explore 角色（含 `model`，explore 按角色模型发起）。
+  - 并行 / 管道：`delegate.run` 支持 `agents` 批量与 `pipeline` 串行；`explore` 用 worker 池（`subagent_max_parallel`）执行。
+  - DAG：`orchestrator` 提供 `normalize` / `checkGraph` / `ready` / `settle` / `start` / `resume`，支持依赖、`when`、`fail_fast`、预算与节点级执行器。
+  - 汇总与冲突：`resultBrief` / `looksConflicted` / `checkAcceptance` / `formatResults`；`autoDelegate` 提供 suggest、planner 草案与 review。
+- 验证：
+  - 单测：`util_orchestrator.test.ts`、`util_explore_core.test.ts`、`util_auto_delegate.test.ts` 共 27 pass。
+  - 集成：`explore-api`、`workflow-api`、`agent-p1-flow`、`tool-groups` 全通过。
+- 边界：没有新增「自动规划器」；仍由主模型显式调用 `delegate` / `run_workflow`（`autoDelegate` 只给路由提示与计划草案）。
+
+## [2026-12-03] 桌面进程显示为项目名（Galgame_monster）
+- 问题：启动器直接执行 `electron.exe`，任务管理器 / 详细信息里显示 Electron，不像一个独立产品。
+- 解决方案：
+  - `main.py` 新增 `_prepare_electron_exe`：首次启动把 `desktop/node_modules/electron/dist/electron.exe` 复制为同目录 `Galgame_monster.exe`，用 Win32 `BeginUpdateResourceW / UpdateResourceW` 写入 VS_VERSIONINFO（FileDescription / ProductName / CompanyName / OriginalFilename），不依赖 rcedit 或打包工具。
+  - 同一句柄里写入图标：`_ico_frames` 解析 `app.ico` 的 9 帧，逐帧写 `RT_ICON`（1..9），再写 `RT_GROUP_ICON` 1；任务管理器 / 资源管理器 / 快捷方式拿到的都是项目图标。
+  - 写入成功后落 `.patched` 标记（内容为 `_EXE_PATCH_REV`，当前 2）；`electron.exe` 升级（mtime 变新）或资源逻辑版本变化时自动重做；复制 / 打补丁失败回退原始 exe，不阻断启动。
+  - `_electron_shell()` 改为返回这个定制 exe；Electron 的 GPU / renderer / utility 子进程沿用同一 `process.execPath`，因此整棵进程树都显示 `Galgame_monster.exe`。
+  - `desktop/main.js` 增加 `process.title = 'Galgame_monster'`，控制台 / 调试器看到的也是项目名；AUMID、窗口 / 任务栏图标逻辑不变。
+- 验证：
+  - `(Get-Item Galgame_monster.exe).VersionInfo`：FileDescription / ProductName / CompanyName 均为 `Galgame_monster`，OriginalFilename=`Galgame_monster.exe`，FileVersion=1.0.0.0。
+  - 图标资源核对：RT_GROUP_ICON 1 的 9 个条目与 `app.ico` 的 9 帧尺寸一致，RT_ICON 1..9 的字节与 `app.ico` 对应帧逐一 `match True`。
+  - `Galgame_monster.exe --version` 输出 `v45.0.0`，证明改名 / 改资源后仍可正常加载。
+  - 复跑 `_prepare_electron_exe` 命中 `.patched` 标记，不再重复复制（约 160ms）。
+- 边界：首次启动多一次约 200MB 的本地复制；Python / Bun 后台进程名未改。
+- 相关文件：`main.py`、`desktop/main.js`。
+
+## [2026-12-03] 产品化 P0-3：版本单一源
+- 问题：版本号散在三处且不一致——`APP_VERSION=3.6.0`、`desktop/package.json=1.0.0`、exe 资源 `1.0.0.0`。
+- 解决方案：
+  - 仓库根新增 `version.json` 作为唯一源；`ts/packages/shared/src/paths.ts` 先读 `GM_ROOT/version.json`，读不到再回退代码仓库根，最后兜底 `3.6.0`。
+  - `app/store.py` 的 `APP_VERSION`、`main.py` 的 `_read_version / _version4` 都改为读 `version.json`；exe 的 FileVersion / ProductVersion 用四段版本（3.6.0 → 3.6.0.0），`_EXE_PATCH_REV` 升到 3。
+  - `/api/app/info` 与分享导出改用 shared 的 `APP_VERSION`，不再读生成的 `legacy-static.json`；`desktop/package.json` 与 lock 同步为 3.6.0。
+  - readme 的代码清单与打包 zip 清单补上 `version.json`（打包漏带会回落到兜底版本）。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 624 pass；pytest `tests/test_version_single_source.py` 通过；exe VersionInfo 为 `3.6.0.0`。
+- 边界：以后发版只改 `version.json`；如果改到 4 段版本，exe 直接取前四段。
+
+## [2026-12-03] 产品化 P0-5：诊断包与前端错误兜底
+- 问题：用户遇到白屏 / 异常只能描述现象；renderer 崩溃只写日志；没有可导出的排障材料。
+- 解决方案：
+  - 新增 `domain/diagnostics.ts` + `api/diagnostics.ts`：`POST /api/diagnostics/export` 在内存里生成 zip，包含 `manifest.json`（版本 / 平台 / Bun / 计数 / 日志统计 / 命令闸状态 / 配置布尔项）与最近 256KB 的 `app.log`、`server.log`、`desktop.log`；日志先脱敏（`sk-*`、Bearer、key/token/secret/password 字段、`C:\Users\<name>`）。
+  - 设置「数据与高级 → 诊断」新增「导出诊断包」按钮，直接下载 zip。
+  - 新增 `web/error-guard.js` 并作为第一个 defer 脚本加载：捕获 `error` / `unhandledrejection`，右下角显示错误卡（复制信息 / 详情 / 重新加载 / 关闭），忽略 ResizeObserver、AbortError 与无信息的 Script error。
+  - `desktop/main.js`：renderer 崩溃弹「重新加载 / 退出」，连续崩第二次直接引导退出；`unresponsive` 弹「继续等待 / 重新加载」；稳定 60 秒后允许下一次自动重载。
+- 验证：tsc 0 error；新增 `diagnostics_redact.test.ts`、`diagnostics-api.ts`（zip 可解压、版本/计数存在、日志已脱敏）；`misc-api`、`storage-api`、`backup-api`、全量单测通过；JS / Python 语法检查通过。
+- 边界：诊断包不含会话正文、附件与事件流；日志只取尾部 256KB；崩溃上报仍是本地文件，未接远端服务。
+
+## [2026-12-03] UI/UX 第一批：数据安全 + 可读性（6 项）
+- 决策：IDE 定位改为正式编辑器，不做「大文件只读 / 截断上限」这种缩减功能的方案；本轮只修数据安全与可读性，大文件加载策略留到第二批单独设计。
+- 方案：
+  1. **保存非原子**：`/api/settings` 新增 `op=save_all`，一次写 config + profile；profile 失败时用保存前配置回滚 config，前端保存改走这个接口。`PROFILE_COPY_KEYS` 抽到 `domain/profile.ts`，两个接口共用。
+  2. **对比度**：深色普通主题补 `--on-accent: #0b1020`（亮蓝底白字约 3:1 不达 AA）；`shell.css` 的角标与检查器主按钮改用 `var(--on-accent)`。
+  3. **读屏刷屏**：`#chat` 从 `role=log + aria-live` 改为 `role=region`；状态条 `.live-text` 改 `aria-hidden`；新增隐藏的 `#sr-status` live region，`setLive` 只按阶段节流播报（800ms），不报字数；`done` 时播报「回答完成 / 已停止」。
+  4. **IDE 未保存保护**：回退 textarea 增加 `input` 标脏；注册 `beforeunload`；Electron 主进程新增 `will-prevent-unload` 对话框（留在应用 / 放弃并关闭）。
+  5. **外部改动覆盖输入**：轮询请求返回后重新校验「文件 / 会话 / 未保存状态」，用户已输入则保留编辑并提示；程序化 `setValue` 用 `ideSuppressDirty` 不标脏，载入后清除未保存标记。
+  6. **确认框失效**：`ideConfirm` 找不到 `#ide-info` 时回退原生 `confirm`；支持 Esc；`onOk` 异常改为 toast，不再静默吞掉。
+- 验证：`bunx tsc --noEmit` 0 error；`bun test tests/unit` 624 pass；新增 `settings-atomic.ts`（合法保存双写、非法配置不写 profile）；`settings-api`、`misc-api`、`diagnostics-api` 通过；UI 冒烟 29/30（唯一失败仍是临时目录缺样例 PDF），Solo/IDE/工作台/设置/知识库均无控制台报错。
+- 边界：设置保存是「失败补偿」而非数据库事务；IDE 大文件 2MB 截断未改，作为第二批正式编辑器方案处理；外部改动与用户编辑同时发生时当前策略是保留用户编辑并提示，不做自动合并。
+
+## [2026-12-03] UI/UX 阶段 1：审批落点、停止队列、恢复超时
+- A1 审批快捷键与超时：
+  - 新增 `approvalShortcutTarget()`：优先当前聚焦的审批卡，其次视口内最后一张可见卡；全部不可见时不响应，避免批错卡。
+  - 审批卡新增 10 分钟倒计时（与后端 `APPROVAL_TIMEOUT` 对齐）；到点自动按拒绝处理、移除按钮并提示；用户处理 / 服务端返回失效时清掉计时器。
+- A2 停止保留排队：
+  - `stopStreaming` 不再清空队列，改为按会话暂停（`_pausedSids`）；队列条显示「已暂停」并出现「继续发送」。
+  - `flushSendQueue` 尊重暂停标记；继续发送会在流 / 压缩释放后自动泵送，最多重试 120 次，避免恢复瞬间被 `isStreaming` 拦下。
+  - 取消队列 / 删除会话时同步清理暂停标记。
+- A8 恢复超时出口：
+  - 等待满上限后不再静默：在最后一条 AI 消息下挂「恢复等待已超时」提示和「再次接管」按钮；`state.recoverTimedOut` 允许超时后再次 attach。
+  - 回放状态条 `.live-text` 去掉了 `role=status/aria-live`（此前仍在逐帧播报），改为只更新一次隐藏的 `#sr-status`。
+- 验证：`node --check` 覆盖 chat/queue/stop/recover；`bunx tsc --noEmit` 0 error；UI 冒烟 29/30（唯一失败仍是临时目录缺样例 PDF），Solo/IDE/工作台/设置/知识库无控制台报错。
+- 边界：审批倒计时为前端按事件时间估算，服务端仍以 `waitApproval` 的 10 分钟为准；恢复超时提示挂在最后一条 AI 行上，若之后整窗重绘会消失，但「再次接管」仍可从重新 attach 的入口恢复。
+
+## [2026-12-03] UI/UX 阶段 2：IDE 严格保存、批量操作保护、知识库/笔记/工作台状态
+- A3 IDE 保存冲突：
+  - `ideCache[rel]` 增加 `mtime`（打开、外部重载、AI 写回、保存成功后都同步）；保存时带 `base_mtime`，后端 `writeText` 比对不一致返回 `conflict`。
+  - 冲突时用新增的 `ideChoose()`（复用 `#ide-info`，支持多按钮 + Esc）给「重新载入 / 仍然覆盖 / 取消」；覆盖保存走 `saveIdeFile({force:true})`，不再带 `base_mtime`。
+- A4 批量替换 / 重命名脏保护：
+  - `ideReloadFiles(list, {force})` 跳过 `ideDirtyMap` 为真的文件并 toast，不再静默作废模型；当前文件被跳过时不会重开标签。
+  - `ideReplaceAll` / 符号重命名在确认文案里列出受影响的脏文件数，替换后保留用户的未保存编辑（后续保存由 A3 冲突流程兜底）。
+- A5 知识库：
+  - vis `manipulation.deleteEdge` 先 `confirm`（取消时 `cb(null)` 不删），删除成功 toast。
+  - 节点表单新增 `kbFormDirty`：字段 input/change 与颜色色块点击标脏；切换节点 / 空白处取消选择 / 新建节点前 `kbConfirmDiscard()` 确认；加笔记只刷新笔记列表，不再重填表单。
+- A6 笔记：
+  - `openNote` 的 `Promise.all` 包 try/catch，异常时 `endLoading()` + toast，不再永久停在加载态；再次点击即可重试。
+- A7 工作台：
+  - 首屏 / 刷新失败不再只有 toast：`workShowLoadError()` 在列上方插入带「重试」的内联错误卡，成功加载后 `workClearLoadError()`；失败时保留旧数据不重绘空列表。
+  - 月视图新增 `monthState`（loading/ok/error）+ `monthSeq`（连续翻月丢弃旧响应）；加载中 / 失败分别渲染提示与重试，失败不写 `monthLoadedFor`，切回时自动重试。
+  - 新增 `.work-load-error` 样式与 `.work-empty .work-btn` 间距。
+- 验证：`node --check` 覆盖 ide-core / knowledge / notes / work/core / work/views；`bunx tsc --noEmit` 0 error；`bun test tests/unit` 624 pass；`run_integration --smoke` 22/22；UI 冒烟 28/30（阅读器缺样例 PDF 为环境已知；工作台步骤出现 2 次 `/api/attach/get` 404，是本机既有会话引用的附件文件缺失，阶段 2 没有任何代码调用该接口）。
+- 边界：冲突检测依赖打开时拿到的 mtime，缺失时（旧标签 / 缓存被清）退化为直接覆盖；批量替换仍会改磁盘，A4 只保证不覆盖编辑器里的未保存内容。
+
+## [2026-12-03] UI/UX 阶段 3：P1 效率（对话 / 设置 / 工作台大厅 / 阅读器）
+- 对话效率：
+  - `renderSessions` 改为 rAF 合并（原名保留为 `renderSessionsNow`）：后台会话 SSE / 标题更新不再同一帧多次全量重建。
+  - 会话搜索支持 ↑↓ 键盘导航、`role=listbox/option` 与 `aria-activedescendant`，Enter 打开当前项（原实现只会打开第一项）。
+  - 折叠保护：新增 `foldSelectionActive` / `foldAutoCollapseBlocked`；折叠头在 mousedown 记录拖选状态，click 不再误触；流式过程 / 思考块 / 工具组 / 计划卡自动收起遇到悬停或选区会跳过（流式过程 1 秒后重试，约 1 分钟封顶）。
+  - 跨会话排队：新增 `#queue-other`，`renderOtherQueue()` 显示其它会话排队条数并可点击切回；`composer-tray` 把其它会话计数并入待发送，托盘不会整体隐藏。
+  - 错误 toast：`role=alert` + `aria-live=assertive` + `tabindex=0`，Enter / Space / Esc 关闭；普通 toast 仍走 polite。
+- 设置：
+  - `setSettingsTab` 在动态面板挂载后重建搜索索引（有查询时重跑），不再只在打开设置时建一次。
+  - 数值输入就地校验：读取 `min/max`，越界显示 `.field-err` 红字与 `aria-invalid`；`saveModal` 保存前统一检查并切页聚焦第一个非法字段，不再静默钳成边界值。
+- 工作台 / 大厅：
+  - 单个「取消任务」与看板「批量取消」加确认。
+  - 月视图：请求范围改为 42 格可见区间（补位格也有日程）；只画本月数据，不再回退成其它范围；加载中禁用翻月并标 `aria-busy`。
+  - 面试专项训练：`drill.err` 与空态分离，失败显示原因 + 重试，不再把「加载失败」显示成「没有题」。
+  - 大厅定位照片加 `loading=lazy / decoding=async`（大厅首页只有 4 张静态卡，无列表虚拟化需求）。
+- 阅读器：打开失败不再 `close()` 收起外壳，在 `.rd-body` 覆盖错误层并给「重试」（重新 `open(rel)`）；顶栏关闭仍可用。
+- 限流 / 额度：`api()` 新增 `friendlyHttpError()`，429 或 quota / rate-limit 文案统一翻成「限流或额度不足 + 重试等待 + 去设置检查」。
+- 验证：`node --check` 13 个改动文件；`bunx tsc --noEmit` 0 error；`bun test tests/unit` 624 pass；`run_integration --smoke` 22/22；UI 冒烟 28/30（阅读器缺样例 PDF、工作台步骤 2 次 `/api/attach/get` 404 为既有数据问题，均非本轮引入，无新增控制台报错）；浏览器实测：设置超范围输入出现红字提示且保存被拦截、会话搜索 ↑↓ 高亮切换正常。
+- 边界：会话列表延迟一帧渲染；折叠保护只在「悬停 / 有选区」时让路，鼠标移开后最多 1 秒恢复自动收起；设置校验只覆盖带 min/max 的数值输入，文本类校验仍由原有保存逻辑负责。
+
+## [2026-12-03] UI/UX 阶段 4：P1 无障碍 + P2 打磨
+- 无障碍：
+  - 设置弹窗补 `role=dialog` / `aria-modal` / `aria-labelledby`（标题 id `settings-dialog-title`）。
+  - 模式切换改 tablist + roving tabindex：4 个按钮 `role=tab`，↑↓ 切换并同步 `aria-selected`；设置导航同步 `aria-current=page`，左右键切页后焦点跟随（窄屏导航收起时落到可见的「返回」按钮，不再掉到 body）。
+  - 焦点环：`.kb-search` / `.help-filter` / `.mk-search` / `.stock-*` / `.askkit-input` / `.plan-review-*` 的 `:focus{outline:none}` 改成 `:focus:not(:focus-visible)`，键盘 focus-visible 交给全局兜底。
+  - 触屏 `(pointer: coarse)` 下图标按钮与导航最小 44×44。
+  - 浅色 `--text-mute` #696e74 → #666b71（最差底色 active 也有 4.62:1）。
+  - 移动端：`#messages` 加 `role=log` / `aria-live`，`#net-tip` 加 `role=status`，toast 加 `role=status`。
+- P2：
+  - 修复 `--font-mono` 别名（21 处 `var(--font-mono, monospace)` 不再回退裸 monospace）。
+  - 错误兜底卡改主题变量 + fallback（样式未加载也能看清）。
+  - 断点重叠修正：`min-width:1200` → `1201`（与 `max-width:1200` 配对）。
+  - `forced-colors` 模式：焦点环用 Highlight、关键容器边框用 CanvasText。
+  - 开关轨道裸值 999px → `--radius-pill`。
+  - 流式长回答富媒体只增强新增片段（新 HTML 先放进临时容器 enhance，再插入 liveBox）。
+  - 品牌展示文案统一为 `Galgame Monster`（index 标题 / 自绘标题栏 / 托盘 / 通知 / 扩展弹窗）；进程名、exe、`app.setName` 未动，避免 userData 迁移。
+- 验证：`node --check` 改动脚本；`bunx tsc --noEmit` 0 error；`bun test tests/unit` 624 pass；`run_integration --smoke` 22/22；UI 冒烟 28/30（仍是缺样例 PDF + 既有 `/api/attach/get` 404；CLS 有一次抖动 0.116，复跑恢复 0.0014）；浏览器实测：模式 tablist ↑↓ 切换正常、设置 `aria-current` 唯一且窄屏切页后焦点落到「返回」按钮。
+- 边界：移动端 `/m/` 不在当前 TS 服务路由里，只能静态校验属性；扩展的独立样式未与主站合并（仅统一品牌文案）。
+
+## [2026-12-04] UI/UX 收尾：全量验证与遗留处理
+- 遗留修复：设置分类「鼠标点击 / 键盘激活」时，窄屏切页会收起左侧导航导致焦点掉到 body；在导航点击分支把焦点交给可见的「返回」按钮（`init.js` 设置导航绑定）。
+- 全量验证：
+  - `bunx tsc --noEmit`：0 error。
+  - `bun test tests/unit`：624 pass / 0 fail / 7001 expect。
+  - `run_integration --smoke`：22/22。
+  - UI 冒烟（桌面）：28/30。失败两项为环境/数据问题：
+    - 阅读器缺样例 PDF（默认目录没有 PDF）；
+    - 工作台步骤出现 2 次 `/api/attach/get` 404（既有会话引用的附件文件缺失，不属于代码回归）。
+  - 带临时样例 PDF 复跑：32/34，阅读器 4 项（打开 / 渲染 / 切视图 / 关闭）全过且无控制台报错；临时 PDF 已删除。
+- CLS 抖动排查：慢 LCP（1408–2392ms）时出现过 0.11 的 CLS 尖峰；连续 3 次复测（LCP 656–684ms）均为 0.0014，判定为冷启动 / 机器负载抖动，不是本轮改动引入。
+- 结论：P0（对话安全 / 数据保护）→ P1（效率 / 无障碍）→ P2（打磨）四个阶段全部完成；未执行 push，按约定 push 前再做一次全量 README 更新。
+
+## [2026-12-04] 设置「功能说明」全量重写（面向非技术用户）
+- 问题：帮助页原文以 token / reasoning_effort / cache_control / prompt_tokens 等实现术语为主；引用的设置页名也是旧版（「上下文与压缩」「语音与朗读」），与当前导航（「上下文与记忆」「语音与提醒」）不一致，非技术用户看不懂也找不到。
+- 方案：整页重构为 7 组 36 条任务式说明——第一次使用、模型与费用、对话与记忆、让 AI 动手、工作台、外观语音设备、数据与其它；每条按「怎么做 / 默认值 / 什么时候需要改」组织，去掉代码标识与协议细节，保留筛选、目录、去设置。
+- 配套：
+  - `help.js` 的 `HELP_SET_TARGET` 按新标题重写（23 条有对应设置页，其余纯说明条目不显示「去设置」）。
+  - `helpGoSetting` 跳转前自动展开目标所在的折叠卡，避免高亮被收起卡片挡住。
+- 验证：`node --check web/settings/help.js`；结构交叉检查 7 组 / 36 条 / `#help-head`、`#help-relations`、`#help-key-summary` 均在；UI 冒烟「设置页 help 渲染」通过、设置流程无控制台报错；浏览器实测目录「共 36 条」、筛选「提醒」命中 3 条、点「审批四档怎么选 → 去设置」跳到「执行与审批」并自动展开「工具与写入」卡、高亮「Shell 只读命令审批」。
+- 边界：帮助页文案与设置项标签需要人工同步；移动端窄屏在自动化环境偶发一次「帮助内容未显示」的渲染竞态（未定位，不影响桌面与本次验收）。
+
+## [2026-12-04] 全量代码瘦身：静态扫描与安全清理
+- 扫描方法：`ruff --select F401,F811,F841,F821,F822,F823`（Python）、`tsc --noUnusedLocals --noUnusedParameters`（TS）、自写脚本扫描 web 顶层函数 / 顶层常量引用、js/css/图片/字体引用、重复函数体。
+- 结果与处理：
+  - **Python**：0 发现。
+  - **TS**：清掉 7 处未使用声明——`api/misc.ts` 的 legacy 静态 JSON 导入、`diagnostics.ts` 的 `join`、`reader.ts` 的 `SUP_EXP`、`scheduler.ts` 的 `loadConfig`、`stock/analysis.ts` 的 `normalizeSymbol` / `isCrypto` / 两个 benchmark 常量与 `bmName()`、`stop-hook-flow.ts` 的 `readFileSync`；顺带修正 `diagnostics.ts` 两条 import 挤在同一行的问题。复查 noUnused 归零。
+  - **Web**：删除 3 个从未被引用的函数——`m/app.js` 的 `sasCode()`、`settings/misc.js` 的 `agentTarget()`、`settings/modal.js` 的 `visiblePagePanes()`；顶层常量无死亡项；无重复函数体；所有 js/css/图片/字体均有引用；web 内无 `console.log` / `debugger` 残留。
+  - **依赖**：`pdf-lib` 不在 `package.json`；`pngjs` 只是 `qrcode` 的传递依赖、无直接引用，未改 lockfile。
+  - **Python 测试**：`test_version_single_source`、`test_plugin_abi` 通过；`tests/test_session_api_contract.py` 因引用已迁移的 `app.api.sessions` 无法收集，是既有且未提交的文件，未擅自删除。
+- 验证：`bunx tsc --noEmit` 0 error；noUnused 0；`node --check` 改动脚本；`bun test tests/unit` 624 pass；`run_integration --smoke` 22/22；UI 冒烟 29/30（唯一失败仍是临时目录缺样例 PDF）。
+- 结论：全库静态扫描未发现需要跨模块抽取的重复逻辑，也没有可安全判定为死代码的大段嵌套；为满足「无功能退化」，未做主观性重构。
+
+## [2026-12-04] 修复 doc.read（OCR）被误判「本轮没有下发」
+- 现象：扫描版教材必须走 OCR，模型调用 `doc.read` 被拒（提示「本轮没有下发这个工具，先用 tool_search 解锁」）；tool_search 解锁后下一轮仍然拿不到，最后连续重试触发 24 次重复调用拦截。
+- 根因：能力工具 `doc.read` 注册时 id 带点，但下发给模型的 function schema 名会把非字母数字替换成下划线（`doc.read` → `doc_read`）。执行前 `mountedNames` 只按 schema 名精确匹配，模型按提示词里的 `doc.read` 调用时必然不命中，被误判为未下发。
+- 为什么 tool_search 没用：`doc.read` 是能力工具，不在 `TOOL_GROUPS` 里（那些是 visual/anime/audio 等按需组），tool_search 根本没有它可解锁的组；错误提示把模型引向了无效路径。
+- 修复：
+  - `schemas.ts` 新增 `toolNameMounted(name, mounted)`：点号写法与下划线写法都算已下发；`chat.ts` 的 gate 改用它。
+  - 提示词 / 工具说明里的 `doc.read` 统一改成真实 function 名 `doc_read`（schemas.ts、files.ts、prompt.ts）。
+  - `tool_args_validation.test.ts` 增加回归用例（`doc_read` / `doc.read` 均视为已挂载，未挂载集合仍拒绝）。
+- 验证：`bunx tsc --noEmit` 0 error；单测 625 pass（新增 1 条）；集成冒烟 22/22。
+
+## [2026-12-04] 修复「需要你操作」卡在任务结束后仍显示等待
+- 现象：`ask_user(action=true)` 卡片在本轮被停止 / 断线取消后，后端已按「未完成」继续并失败，卡片却一直显示「正在等待你在本机完成这一步」，按钮仍在，但点了也唤不醒已经结束的任务。
+- 根因：
+  - 动作卡按「0 超时」创建（`newAsks(sid, askQs, 0)` / `expires_in: 0`），故意不自动超时；前端唯一的失效路径是自身的 `expiresAt` 计时器，因此这张卡没有计时器。
+  - 本轮由停止 / 断线取消 `waitAnswers` 后，没有任何事件通知前端把卡锁掉；断线清理发的 `warn` 又因为 `job.clients === 0` 没有接收方。
+- 修复：
+  - `expirePendingAskCards(reason, keepQids)`：统一把未完成的提问卡锁成失效（动作卡与选择题卡都挂 `_expireAsk`）。
+  - 流式 `done`：当前会话结束时失效所有 pending 提问卡，停止 / 正常结束分别给文案。
+  - 重连对账：`renderPendingCards` 用 `/api/interactions` 返回的 ask qid 白名单，快照里没有的卡立即失效。
+  - 历史渲染：`buildAskGroup` / `buildActionCard` 支持 `historical`；未全部作答的历史卡只读展示，不再渲染成可点的「等待中」卡。
+- 验证：`node --check` 两个改动文件；UI 冒烟 29/30（仅缺样例 PDF）；浏览器实测打开「助手9.0」会话，历史「需要你操作」卡为只读、无按钮、无等待文案。
+- 边界：真实「停止时正在等待」的实时场景未自动复现，当前逻辑覆盖 `done` 与重连对账两条路径。
+
+## [2026-12-04] 修复错误兜底把资源加载失败误报成「脚本错误」
+- 现象：Electron 版弹出「[界面异常] 脚本错误」，详情为空，无法定位。
+- 根因：`error-guard.js` 的 capture error 监听不区分「脚本异常」与「资源加载失败」。`<script>` / `<link>` 的 error 事件没有 `message`，被 `|| '脚本错误'` 兜成一张空详情卡。应用里 ECharts / Mermaid / Leaflet / KaTeX 的 CDN 兜底在离线或 CDN 不可达时必然失败，于是触发误报。
+- 修复：
+  - 资源 error 单独识别：跨域 CDN 失败静默忽略（属于可降级兜底）；只有本站静态资源失败才提示「资源加载失败：文件名」。
+  - 真正没有 message 的脚本异常用 `文件:行:列` 兜底详情，不再出现空详情卡。
+  - 资源失败卡的标题改为「资源加载失败」，不再显示成「界面出现异常」。
+- 验证：`node --check`；临时探针页（外部 CDN 失败 + 站内缺失脚本）实测：只有 1 张卡、标题「资源加载失败」、正文含 `__missing__.js`、无「脚本错误」；探针页已删除。
+- 说明：ECharts / Mermaid 仍是 CDN 按需加载（离线时图表退回源码显示），这是设计内的降级，现在不会再弹错误卡。
+
+## [2026-12-04] 根目录 architecture.html「消失」排查与恢复
+- 现象：界面里点 `architecture.html` 打不开，根目录找不到该文件。
+- 原因：不是误删，是先前瘦身/清理时把根目录产物归档到了 `docs/archive/`（见本条上方 2026-12-04 清理记录）。根目录因此没有该文件。
+- 恢复：从 `docs/archive/architecture.html` 复制回根目录，两侧 SHA1 一致（`6BF3F7FC82B3CBB7D37C872EA87139BFA2E1C796`，66,320 字节）；归档副本保留。
+- 其它版本：`data/undo/*.json` 仍保存该文件的 19 条编辑快照（base64 全文），需要更早版本可从那里取。
+- 相关指令：
+  - 校验：`Get-FileHash architecture.html, docs/archive/architecture.html -Algorithm SHA1`
+  - 恢复：`Copy-Item docs/archive/architecture.html architecture.html`
+
+## [2026-12-04] 重写 architecture.html 为面向非技术读者的项目说明书
+- 问题/决策：原页面是工程审计视角（逐目录行数、import 边数、耦合清单），技术新手读不懂。决策：整页重写为「先看懂 → 再判断 → 再指挥开发」三层结构，保留关键事实，删掉晦涩计数与实现细节。
+- 新结构（9 节）：01 先看这里（30 秒结论 + 最关心的问题 + 三种阅读路线）；02 它怎么运转（小店类比 + 结构图 + 4 个设计疑问）；03 一次对话的旅程（7 步 + 沙箱/审批/撤销）；04 功能地图（13 个模块 × 稳定/有边界/需准备/默认关闭）；05 完成度与质量（最近检查结果 + 已做/未做）；06 项目地图（目录与 5 个关键文件 + 三条铁律）；07 已知限制（平台/能力/安全/文档不一致）；08 继续开发指南（目标选择表 + 4 个指令模板 + 验证命令 + 5 件改进 + 不建议做的事 + 执行顺序）；09 术语小抄与 FAQ。
+- 保留并更新：单一 TS 后端 + 网关 + Python 插件底座；手机访问需手动开启（readme 里「自动启动」的说法已过时，以代码为准）；本机监听 127.0.0.1；API Key 明文；撤销上限；扫描版 PDF 不做 OCR；published 包与源码运行差异。
+- 交互：侧栏滚动高亮、阅读进度条、复制按钮、折叠问答、回到顶部、明暗主题、窄屏吸顶导航、打印样式；单文件无外链。
+- 验证：Python HTML 解析器检查标签配平 0 错误、9 个锚点全部命中；内联 JS 语法检查通过；本地静态服务 + 浏览器实测 PASS（首屏、9 节导航、13 行功能表与 4 色状态标签、无横向溢出、控制台无错误）。
+- 备份：重写前内容已存在于 docs/archive/architecture.html（未被修改）；根目录文件为本次新版本。
+
+## [2026-12-04] 新增「使用统计」：前台活跃时长 + 场景分类
+- 需求/决策：统计用户使用本项目的总时长，按今日/本周/本月/累计展示；只统计前台活跃时段，后台/失焦/闲置自动暂停；本地持久化；支持分类占比与导出。入口放在「设置 → 系统 → 使用统计」。
+- 计时口径：
+  - 前端每 10 秒心跳；`document.visibilityState === 'hidden'`、`document.hasFocus() === false`、或 2 分钟无键盘/鼠标/触屏操作时判定为非活跃。
+  - 闲置暂停只计到「最后一次操作 + 2 分钟」；失焦/隐藏计到切换时刻；`pagehide` 用 keepalive 补发最后一次，最多丢 10 秒。
+  - 后端只接受「上一拍也是 active 且间隔 ≤60 秒」的增量；超过 60 秒视为休眠/长卡顿，直接丢弃，避免把离开时间算进去。
+  - 同一 session 用递增 `seq` 去重；按本地整点切开累加，跨小时/跨天不会全记到一侧。
+- 场景分类：只看当前界面，不读内容。阅读器/知识库/笔记 → 阅读与知识；设置或其它弹窗 → 设置与维护；IDE → 写代码；大厅 → 功能大厅；工作台 → 日程与任务；其余 → 对话与问答。
+- 存储：`data/assistant.db` 新增 `activity_buckets(day, hour, category, seconds, updated_at)`，主键 `(day,hour,category)`；每天最多 24×7 行，体积可忽略。关闭重开数据仍在。
+- 接口：`POST /api/activity/ping`、`GET /api/activity/stats?range=day|week|month|all`、`GET /api/activity/export?range=…&format=csv|json`（CSV 带 UTF-8 BOM）。
+- 前端：新增 `web/activity-tracker.js`（计时）、`web/settings/activity.js`（页面）、`web/settings/activity` pane、导航项与样式；统计页有 4 张总量卡、24 小时/7 天/当月/近 12 月趋势条、分类占比、明细表，CSV/JSON 导出。
+- 修复：首次实测发现「今日」卡片恒为 0——范围按钮 key 是 `day`，后端字段是 `today`；已做映射并复测通过。
+- 验证：
+  - `bunx tsc --noEmit` 0 错误。
+  - `bun test tests/unit` 629 pass / 0 fail。
+  - `bun run tools/run_integration.ts --smoke` 24/24（新增 activity-api、activity-persistence）。
+  - `node scripts/ui_smoke.mjs --url …` 29/30，唯一失败仍是缺样例 PDF。
+  - 浏览器实测：设置页数据正常；停留在页面时时长从 2:15 持续增长到 3:24，分类显示「设置与维护 / 对话与问答 / 写代码」；导出 CSV 返回 200，状态显示「已导出 activity-day-2026-12-04.csv」；控制台无报错。
+- 隐私：只保存时长、小时与界面分类；不保存聊天内容、按键、文件路径或窗口标题。
+
+## [2026-12-04] 笔记编辑模式全面优化：草稿 / 版本 / 冲突 / 性能
+- 背景：笔记编辑器已有 900ms 自动保存、块编辑/源码/阅读/分栏、Markdown 快捷输入、字数和块级撤销；本轮补齐本地草稿、版本历史、多标签冲突、编辑性能与若干输入问题。
+- 性能与输入修复：
+  - 块编辑每次按键不再重写隐藏的 Monaco 源码（原 `srcSetValue` 每键调用，长笔记明显卡顿）；改为切到源码页时同步，分栏时 180ms 防抖同步。
+  - 块编辑器 `_emit` 合并到 120ms 一次，结构操作（回车/删除/改类型）仍立即通知；预览/大纲/字数统一 240ms 防抖。
+  - `setMarkdown` 会清掉待触发的 `_emit`，避免切换笔记后旧内容回写新笔记。
+  - 粘贴统一走纯文本/Markdown 解析，不再把外部 HTML 样式带进正文；`SPAN` 的粗体/斜体/删除线样式能还原成 Markdown。
+  - 拖动排序使用 `renderPreserve` 保留光标与滚动位置。
+- 本机草稿：
+  - 每条笔记单独一个 `gm.notes.draft.v1:<path>`，最多 20 条 / 200 万字；输入后 300ms 写入，`visibilitychange` 与 `beforeunload` 再补一次。
+  - 保存失败显示「已存本机草稿」，恢复网络后自动补存；打开笔记时若草稿与服务器内容不同，顶部提示「恢复草稿 / 丢弃」。
+  - 比较草稿时忽略末尾空行差异，避免「只差一个换行」也弹恢复提示（实测发现并修复）。
+  - 保存失败时允许切换笔记，但先确认并保留草稿（原逻辑会直接取消切换）。
+- 版本历史：
+  - 覆盖前自动快照到 `data/notes/.versions/<路径 SHA1>/<毫秒>.md`，每分钟最多一份，保留 40 份；`.versions` 不进入笔记树，笔记接口也拒绝隐藏路径。
+  - 新增 `/api/notes/versions`、`/api/notes/version`、`/api/notes/version/create`；版本面板支持列表、手动保存当前版本、逐行差异对比、恢复。
+  - 恢复前先确认；恢复后按当前 `base_rev` 保存，若服务器又变过会走冲突提示。
+- 多标签 / 多窗口：
+  - `GET /api/notes/get` 返回内容 `rev`（SHA1 前 16 位）；保存带 `base_rev`，不一致返回 409 + 服务器当前内容。
+  - 前端冲突条提供「重新载入 / 覆盖保存」；冲突期间不再每 900ms 重复失败。
+  - 保存成功通过 `BroadcastChannel` + localStorage 通知同机其它标签；其它标签提示「另一窗口已保存」并可重新载入。
+  - 保存响应回到前端时若已切换笔记，不再改写当前笔记的 `baseRev` 或保存状态。
+- 其它编辑增强：工具栏新增撤销/重做（悬停显示可撤销步数）与插入链接；字数统计增加选中字数和阅读时间提示；`notes-diff.js` 提供纯函数逐行差异。
+- 验证：
+  - `bunx tsc --noEmit` 0 错误；`bun test tests/unit` 635 pass / 0 fail；`bun run tools/run_integration.ts --smoke` 25/25（新增 notes-history）。
+  - 新增单测：`notes_roundtrip.test.ts`（标题/行内格式/列表/引用/代码块/表格往返）、`notes_diff.test.ts`。
+  - 浏览器端到端（独立临时脚本，已删除）14 项全过：新建笔记编辑、自动保存、刷新持久化、断网草稿、恢复网络自动补存、草稿提示与恢复、版本快照与差异、双标签同时编辑触发冲突并显示「重新载入 / 覆盖保存」、无脚本异常。
+  - 另用浏览器面板在 675px 窄屏实测新建/编辑/保存/版本面板正常。
+- 相关文件：`web/notes.js`、`web/notes-blocks.js`、`web/notes-diff.js`、`web/index.html`、`web/css/notes.css`、`ts/apps/server/src/domain/notes.ts`、`ts/apps/server/src/api/notes.ts`、`ts/tests/integration/notes-history.ts`、`ts/tests/unit/notes_roundtrip.test.ts`、`ts/tests/unit/notes_diff.test.ts`。

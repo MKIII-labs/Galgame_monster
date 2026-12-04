@@ -22,6 +22,26 @@ import time
 import traceback
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _read_version():
+    """版本唯一源：仓库根目录 version.json。"""
+    try:
+        with open(os.path.join(ROOT, "version.json"), "r", encoding="utf-8") as f:
+            v = str((json.load(f) or {}).get("version") or "").strip()
+        if re.match(r"^\d+\.\d+\.\d+", v):
+            return v
+    except Exception:
+        pass
+    return "3.6.0"
+
+
+def _version4():
+    """把 3.6.0 补成 exe 资源要求的四段版本 3.6.0.0。"""
+    parts = [p for p in _read_version().split(".") if p.isdigit()]
+    while len(parts) < 4:
+        parts.append("0")
+    return ".".join(parts[:4])
 TS_DIR = os.path.join(ROOT, "ts")
 DATA_DIR = os.environ.get("GM_DATA_DIR") or os.path.join(ROOT, "data")
 LOG_FILE = os.path.join(DATA_DIR, "app.log")
@@ -577,6 +597,166 @@ def _write_aumid_file(aumid):
         _log("aumid file failed: %s" % e)
 
 
+_EXE_NAME = "Galgame_monster.exe"
+_EXE_PATCH_REV = "3"       # 版本信息 + 图标；改资源逻辑时递增，触发重做
+
+
+def _version_info_bytes():
+    """构造 VS_VERSIONINFO 资源：让任务管理器显示项目名而不是 Electron。"""
+    import struct
+
+    def utf16(s):
+        return str(s).encode("utf-16-le")
+
+    def align4(b):
+        return b + b"\x00" * ((4 - len(b) % 4) % 4)
+
+    def node(key, value=b"", value_len=0, wtype=0, children=b""):
+        head = struct.pack("<HHH", 0, value_len, wtype) + utf16(key) + b"\x00\x00"
+        body = align4(head)
+        if value:
+            body += value
+            body = align4(body)
+        body += children
+        body = align4(body)
+        return struct.pack("<H", len(body)) + body[2:]
+
+    def string(key, value):
+        return node(key, utf16(value) + b"\x00\x00", len(str(value)) + 1, 1)
+
+    strings = [
+        ("CompanyName", "Galgame_monster"),
+        ("FileDescription", "Galgame_monster"),
+        ("FileVersion", _version4()),
+        ("InternalName", "Galgame_monster"),
+        ("LegalCopyright", "Copyright (C) Galgame_monster"),
+        ("OriginalFilename", _EXE_NAME),
+        ("ProductName", "Galgame_monster"),
+        ("ProductVersion", _version4()),
+    ]
+    table = node("040904B0", wtype=1,
+                 children=b"".join(string(k, v) for k, v in strings))
+    string_info = node("StringFileInfo", wtype=1, children=table)
+    translation = node("Translation", struct.pack("<HH", 0x0409, 1200), 4, 0)
+    var_info = node("VarFileInfo", wtype=1, children=translation)
+    fixed = struct.pack(
+        "<13I",
+        0xFEEF04BD, 0x00010000, 0x00010000, 0x00000000,
+        0x00010000, 0x00000000, 0x0000003F, 0x00000000,
+        0x00040004, 0x00000001, 0x00000000, 0x00000000, 0x00000000,
+    )
+    return node("VS_VERSION_INFO", fixed, len(fixed), 0, string_info + var_info)
+
+
+def _ico_frames(path):
+    """读 .ico 的每一帧：(宽, 高, 调色板数, planes, bpp, 图像字节)。"""
+    import struct
+
+    try:
+        with open(path, "rb") as f:
+            blob = f.read()
+        reserved, typ, count = struct.unpack_from("<HHH", blob, 0)
+        if reserved != 0 or typ != 1 or count <= 0:
+            return []
+        frames = []
+        for i in range(count):
+            off = 6 + i * 16
+            if off + 16 > len(blob):
+                break
+            w, h, cc, _res, planes, bpp, size, offset = struct.unpack_from(
+                "<BBBBHHII", blob, off)
+            if size <= 0 or offset + size > len(blob):
+                continue
+            frames.append((w, h, cc, planes, bpp, blob[offset:offset + size]))
+        return frames
+    except Exception as e:                  # noqa: BLE001  读不到图标就只写版本号
+        _log("read ico failed: %s" % e)
+        return []
+
+
+def _patch_exe_metadata(path, ico_path):
+    """写入版本信息与图标资源（RT_VERSION / RT_GROUP_ICON / RT_ICON）。"""
+    import ctypes
+    import struct
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    begin = k32.BeginUpdateResourceW
+    begin.argtypes = [wintypes.LPCWSTR, wintypes.BOOL]
+    begin.restype = wintypes.HANDLE
+    update = k32.UpdateResourceW
+    update.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                       wintypes.WORD, ctypes.c_void_p, wintypes.DWORD]
+    update.restype = wintypes.BOOL
+    end = k32.EndUpdateResourceW
+    end.argtypes = [wintypes.HANDLE, wintypes.BOOL]
+    end.restype = wintypes.BOOL
+
+    frames = _ico_frames(ico_path)
+    group = b""
+    if frames:
+        group = struct.pack("<HHH", 0, 1, len(frames))
+        for i, (w, h, cc, planes, bpp, image) in enumerate(frames, 1):
+            group += struct.pack("<BBBBHHIH", w, h, cc, 0, planes, bpp,
+                                 len(image), i)
+
+    data = _version_info_bytes()
+    handle = begin(path, False)
+    if not handle:
+        raise OSError("BeginUpdateResource failed: %s" % ctypes.get_last_error())
+    ok = update(handle, ctypes.c_void_p(16), ctypes.c_void_p(1), 0x0409,
+                data, len(data))
+    if ok and frames:
+        try:
+            for i, (_w, _h, _cc, _p, _b, image) in enumerate(frames, 1):
+                if not update(handle, ctypes.c_void_p(3), ctypes.c_void_p(i),
+                              0x0409, image, len(image)):
+                    raise OSError("UpdateResource RT_ICON failed: %s"
+                                  % ctypes.get_last_error())
+            if not update(handle, ctypes.c_void_p(14), ctypes.c_void_p(1),
+                          0x0409, group, len(group)):
+                raise OSError("UpdateResource RT_GROUP_ICON failed: %s"
+                              % ctypes.get_last_error())
+        except Exception as e:              # noqa: BLE001  版本信息仍要提交
+            _log("exe icon patch failed: %s" % e)
+    ended = end(handle, not ok)
+    if not ok or not ended:
+        raise OSError("UpdateResource failed: %s" % ctypes.get_last_error())
+
+
+def _prepare_electron_exe(exe):
+    """复制一份带项目版本信息与图标的 exe；失败时回退原始 electron.exe。"""
+    if os.name != "nt":
+        return exe
+    custom = os.path.join(os.path.dirname(exe), _EXE_NAME)
+    marker = custom + ".patched"
+    ico = os.path.join(ROOT, "app.ico")
+    try:
+        if (os.path.isfile(custom) and os.path.isfile(marker)
+                and os.path.getmtime(custom) >= os.path.getmtime(exe)):
+            with open(marker, "r", encoding="utf-8") as f:
+                if f.read().strip() == _EXE_PATCH_REV:
+                    return custom
+    except OSError:
+        pass
+    try:
+        t0 = time.time()
+        shutil.copy2(exe, custom)
+        _patch_exe_metadata(custom, ico)
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write(_EXE_PATCH_REV)
+        _log("electron exe ready: %s (%.1fs)" % (custom, time.time() - t0))
+        return custom
+    except Exception as e:                  # noqa: BLE001  改了名也能用，尽量不阻断启动
+        _log("electron exe patch failed: %s" % e)
+        try:
+            if os.path.isfile(marker):
+                os.remove(marker)
+        except OSError:
+            pass
+        return custom if os.path.isfile(custom) else exe
+
+
 def _electron_shell():
     """Electron 窗口壳是否就绪；未就绪返回 None（不再回退浏览器 --app）。"""
     if os.name != "nt":
@@ -584,7 +764,7 @@ def _electron_shell():
     exe = os.path.join(ROOT, "desktop", "node_modules", "electron", "dist", "electron.exe")
     js = os.path.join(ROOT, "desktop", "main.js")
     if os.path.isfile(exe) and os.path.isfile(js):
-        return exe, js
+        return _prepare_electron_exe(exe), js
     return None
 
 

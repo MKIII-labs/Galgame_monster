@@ -13,6 +13,9 @@ import {
   validatePatch,
 } from "../domain/settings.ts";
 import { afterConfigSave } from "../domain/reminderSync.ts";
+import {
+  cleanRules, loadProfile, saveProfile, PROFILE_COPY_KEYS,
+} from "../domain/profile.ts";
 
 route("/api/settings/defaults")((h) => {
   return jsonResponse(
@@ -63,6 +66,45 @@ route("/api/settings")(async (h) => {
       String(body["source"] || "settings"),
     );
     if (!res.ok) return errJson(h, res.errors);
+    afterConfigSave(res.changed);
+    return jsonResponse(
+      { ok: true, history_id: res.history_id, changed: res.changed },
+      200,
+      h.req,
+    );
+  }
+
+  if (op === "save_all") {
+    // 设置页一次保存 config + profile：config 校验失败直接返回；
+    // profile 落盘失败时回滚 config，避免「配置已改、用户规则没改」的半保存状态。
+    const prev = loadConfig();
+    const res = savePatch(
+      body["config"] ?? body["patch"] ?? {},
+      String(body["source"] || "settings"),
+    );
+    if (!res.ok) return errJson(h, res.errors);
+    try {
+      const incoming = body["profile"];
+      if (incoming && typeof incoming === "object" && !Array.isArray(incoming)) {
+        const p = incoming as Record<string, unknown>;
+        const profile = loadProfile();
+        for (const k of PROFILE_COPY_KEYS) {
+          if (k in p) profile[k] = p[k];
+        }
+        if ("rules" in p) profile["rules"] = cleanRules(p["rules"]);
+        saveProfile(profile);
+      }
+    } catch (e) {
+      try {
+        savePatch(prev, "settings-rollback");
+      } catch {
+        /* 回滚失败也要把原始错误报给前端 */
+      }
+      return jsonResponse({
+        ok: false,
+        error: "用户规则保存失败，配置已回滚：" + ((e as Error).message || e),
+      }, 500, h.req);
+    }
     afterConfigSave(res.changed);
     return jsonResponse(
       { ok: true, history_id: res.history_id, changed: res.changed },
