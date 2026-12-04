@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.6.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.7.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -17,13 +17,15 @@
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
 
-**近期主要变化（3.6.2）**
+**3.7.0 主要变化（2026-12-04）**
 
-- **提醒同步不再阻塞**：配置保存后的 Windows 计划任务同步改为后台串行队列，多条提醒合并成一次 PowerShell；HTTP 立即返回。
-- **磁盘治理**：`data/reader` 增加 200MB / 90 天淘汰（保留导出文件），会话备份每个前缀只留最近 2 份；清理旧版本存档快照与历史遗留缓存。
-- **代码索引瘦身**：`codesym` / `repo_map` 排除发布包自带的 `runtime/`，不再索引数千个 CPython 标准库文件；修复 `__proto__` 符号名导致的索引崩溃。
-- **能力浮层**：深度思考 / 联网 / Agent / AI 优化收进输入区「能力」浮层，开关结果就地反馈，窄聊天列不再被裁切。
-- **Agent 细节**：验收执行器接入扩展工具、停止生成可取消压缩、`ui_context`（大厅 / 股市）注入、轨迹记录压缩事件。
+- **使用统计**：设置新增「使用统计」页，按今日 / 本周 / 本月 / 累计查看前台活跃时长，并按对话、写代码、阅读、日程、大厅等界面分类显示占比；支持 CSV / JSON 导出。
+- **笔记编辑增强**：本机草稿与断网恢复、覆盖前自动版本快照、版本对比与恢复、多标签同时编辑冲突提示；同时修复长笔记输入卡顿、光标跳动与粘贴格式丢失。
+- **内置浏览器**：应用内多标签浏览器与地址导航；Agent 可通过仅监听 `127.0.0.1` 的本地 CDP 桥读取页面、点击与截图，桥接使用一次性 token。
+- **诊断包**：新增脱敏诊断导出，包含版本、平台、运行计数与最近日志；不包含 API Key、对话正文与附件。
+- **稳定性与工程**：命令闸、工具参数校验、模型路由、统一日志 / 进程运行器、运行时守卫、会话事实与断线清理；设置保存改为原子写入。
+- **版本单一源**：根目录 `version.json` 统一驱动 TS、Python 与 Electron 壳版本，并新增对应测试。
+- **文档**：重写根目录 `architecture.html` 为面向非技术读者的项目说明书，并同步补全 README 的功能、结构与测试基线。
 
 **3.6.0 主要变化**
 
@@ -133,15 +135,17 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | 文件 Agent | 沙箱内读写与执行、计划驱动多轮、子代理、验收与完成声明 | 对话中可实时开关；写操作按审批档位执行；多写子代理可各用一份 git worktree 隔离后回写；清空沙箱后仍可用绝对路径只读 |
 | 文档与部署 | `doc_create` 生成 Word / Excel / PPT / PDF；`deploy` 把沙箱内静态站点发布到内置服务器，给出本机 + 局域网链接 | Office 三件套用 `fflate` 手写最小 OOXML 包（PDF 用 pdfkit）；重复部署原地更新并保持端口，可随时停止；配置 `GM_DEPLOY_CMD` 可改走外部发布命令 |
 | IDE 工作区 | Monaco 编辑器、文件树、多标签、终端、Git、Python 调试、语义索引、AI Tab 补全 | 内置 Monaco，离线可用；编码按原文件自动识别 |
+| 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token |
 | 文档阅读与翻译 | PDF / Word / PPT 沉浸式阅读、按章节翻译、术语表、公式与图表裁图、译文导出 | 左栏原页 + 右栏重排阅读流；导出仅译文 / 双语 PDF / Markdown |
-| 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown 文件 |
+| 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持自动保存、本机草稿恢复、版本对比与多标签冲突提示 |
 | 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认关闭；启用后按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
 | 手机访问 | 同一 Wi-Fi 下用手机继续对话；HTTPS 网关、扫码配对、设备吊销 | 主服务仍只监听 `127.0.0.1`；传输叠加应用层端到端加密 |
 | 终端客户端 | `gm` 连上正在运行的应用，复用同一会话与沙箱 | 交互式多轮或单次问答；`gm --start` 可顺带拉起应用 |
 | 功能大厅 | 图寻、数学竞技场、模拟股市、模拟面试 | 4 个模块；学习观测并入数学竞技场；数据独立存储 |
 | 工作台 | 日程、任务拆解与执行、产物归档、工作流、专注计时 | 任务与步骤实时落盘，重启可恢复 |
 | 插件与 MCP | Python 工具插件、MCP 服务器、内置安装源与 DSH 索引 | 默认关闭；安装 / 启用需确认，重启后加载；子代理可用角色声明的 `mcpServers` |
-| 可观测 | 轨迹面板记录系统提示 / 上下文 / 思考 / 工具 / 耗时；旁注提问不打断主对话 | 只读旁路，不进入模型上下文 |
+| 可观测 | 轨迹面板记录系统提示 / 上下文 / 思考 / 工具 / 耗时；旁注提问不打断主对话 | 只读旁路，不进入模型上下文；可导出脱敏诊断包 |
+| 使用统计 | 今日 / 本周 / 本月 / 累计的前台活跃时长；按界面分类显示占比 | 只统计前台活跃，切后台 / 失焦 / 2 分钟无操作自动暂停；数据存本机 SQLite，支持 CSV / JSON 导出 |
 
 ---
 
@@ -446,7 +450,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 
 常见事件：`session / recalling / context / step / model_wait / model_ready / delta / reasoning / tool / tool_done / search_* / sources / ask / approval / plan / end_reason / replace / usage / timing / done`；断线重连用 `POST /api/chat/attach`，停止用 `POST /api/stop`。
 
-**接口分组（318 条 `/api/*` 路由，按域摘录）**
+**接口分组（320+ 条 `/api/*` 路由，按域摘录）**
 
 | 域 | 代表接口 |
 | --- | --- |
@@ -786,10 +790,10 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 
 ### 9.1 代码现状与技术债
 
-- **路由覆盖**：TS 注册 318 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录），共 3 文件 381 行；TS 源码（不含 `node_modules`）435 文件 127083 行，前端 JS/HTML/CSS（不含 vendor）121 文件 88804 行。（规模为 2026-12-03 快照，代码仍在重构，数值会变）
-- **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test tests/unit` 547 pass；本次改动的集成用例（`attach-recognize-api` / `attachment-read` / `chat-compress` / `chat-vision-flow` / `plan-flow` / `agent-p1-flow` / `stepctx-flow` / `stop-hook-flow` / `retry-partial-flow` / `auto-continue-flow` / `tasks-api`）全过；Python `compileall` 通过、插件 ABI 测试 3 项通过。
+- **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
+- **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc` 0 error、`bun test tests/unit` 635 pass；全量集成 79 个脚本中 78 个通过，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 4 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -807,29 +811,31 @@ Galgame_monster/
 ├── ts/                   # TypeScript 后端（Bun）：静态 + 全部 /api + 迁移网关
 │   ├── apps/server/      # HTTP 服务，按域拆分
 │   │   ├── src/index.ts  # 入口：静态 / share / archify / /api 分派
-│   │   ├── src/api/      # 接口实现（chat / sandbox / sessions / reader / tasks / hall …）
-│   │   ├── src/domain/   # 调度、记忆、会话恢复、插件宿主、存储维护等
+│   │   ├── src/api/      # 接口实现（chat / sandbox / sessions / reader / tasks / hall / activity / diagnostics …）
+│   │   ├── src/domain/   # 调度、记忆、会话恢复、插件宿主、使用统计、诊断、命令闸、模型路由等
 │   │   └── src/types/    # 共享类型
 │   ├── apps/gateway/     # 迁移网关：所有请求统一转发 TS
-│   ├── packages/shared/  # 路径常量与共享类型
-│   ├── tests/            # unit / integration
-│   └── tools/            # 夹具导出脚本（TS）
+│   ├── packages/shared/  # 路径常量、共享类型与迁移期常量
+│   ├── tests/            # unit / integration / fixtures
+│   └── tools/            # 集成测试运行器与夹具导出脚本（TS）
 ├── web/                  # 前端界面（无框架、无构建）
 │   ├── index.html        # 页面结构 + SVG 图标库（sprite）
-│   ├── css/              # base / tokens / shell / ui / polish / settings-center / ide / reader / notes / hall / work …
+│   ├── css/              # base / tokens / shell / ui / polish / settings-center / ide / reader / notes / browser / hall / work …
 │   ├── core.js           # 全局状态、HTTP 封装、Toast、SVG helper
 │   ├── chat.js · composer.js · markdown.js · rich-media.js · follow.js · branch.js
 │   ├── stream/           # 发送 / 队列 / 停止 / 续写 / 附件 / 消息操作
-│   ├── settings/         # 设置中心：壳层 / 搜索 / 各页 pane / 移动访问 / 帮助
+│   ├── settings/         # 设置中心：壳层 / 搜索 / 各页 pane / 使用统计 / 移动访问 / 帮助
 │   ├── reader.js · aside.js · agents.js · trajectory.js · turndots.js
 │   ├── new-home.js · page-transition.js · knowledge.js · auto.js · init.js · hotkeys.js · hk-core.js
+│   ├── activity-tracker.js · error-guard.js · browser.js · chat-process.js
 │   ├── work/             # 工作台：core / events / tasks / artifacts / workflows / backup / views / stats / focus / templates / misc
-│   ├── git.js · ide-core.js · ide-term.js · observe.js · mdlint.js · notes.js · notes-blocks.js
+│   ├── git.js · ide-core.js · ide-term.js · observe.js · mdlint.js · notes.js · notes-blocks.js · notes-diff.js
 │   ├── hall.js · hall-geo.js · hall-math*.js · hall-stock.js · hall-interview.js
 │   ├── hall-math-archive.js · hall-math-exam.js · hall-plugins.js
 │   ├── m/                # 手机端页面
 │   └── vendor/           # 本地内置 katex / monaco / pdfjs / seti / vis-network / xterm
 ├── desktop/              # Electron 窗口壳（必需；node_modules 需随包提供）
+│   └── builtin-browser.js # 内置浏览器：WebContentsView、多标签与本地 CDP 桥
 ├── scripts/              # 开发与运维脚本
 │   ├── build_python_runtime.py · fetch_speech_model.py · make_icon.py
 │   ├── gen_seti_icons.py · clean_unused_imports.py · probe_pdf_env.py · check_stock_ui.py
@@ -840,8 +846,10 @@ Galgame_monster/
 │   └── presets/          # 示例 Skill / 知识库 / GAL 素材（仅 skills 会播种）
 ├── docs/                 # 开发笔记（本地，不入库）
 ├── data/                 # 运行时数据（整目录忽略，不提交）
-├── tests/                # pytest（插件 ABI）
+├── tests/                # pytest（插件 ABI + 版本单一源）
+├── architecture.html     # 项目说明书（单文件，面向非技术读者）
 ├── Galgame_monster.bat   # Windows 启动器（%~dp0 自定位）
+├── version.json          # 版本唯一源（TS / Python / Electron 壳跟随）
 ├── app.ico · requirements.txt · ruff.toml · pytest.ini · .gitignore
 └── readme.md             # 本文件
 ```
@@ -889,23 +897,23 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
-| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 3 项通过（插件 ABI） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 548 项通过 |
-| TS 单测 | `cd ts; bun test` | 548 pass / 0 fail（66 个文件） |
-| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 21 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 73 个脚本；失败自动重跑一次 |
+| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 635 项通过 |
+| TS 单测 | `cd ts; bun test` | 635 pass / 0 fail（94 个文件） |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 25 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 79 个脚本；当前 78/79，`chat-compress` 为已知失败 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 21 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 25 个集成冒烟脚本）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 73 个
+bun run verify:integration          # 全部 79 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
@@ -1089,6 +1097,40 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 - `tsc` 0 error；单测 543 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow`、
   `plan-flow`、`agent-p1-flow`、`stepctx-flow`、`stop-hook-flow`、`retry-partial-flow`、`auto-continue-flow` 通过；
   真实论文解析与译页 E2E 通过。
+
+---
+
+### 3.7.0（2026-12-04）
+
+**使用统计**
+
+- 设置新增「使用统计」页：按今日 / 本周 / 本月 / 累计查看前台活跃时长。
+- 只统计「窗口可见 + 窗口聚焦 + 2 分钟内有操作」的时段；切后台、失焦或长时间无操作会自动暂停。
+- 按当前界面分类统计对话、写代码、阅读、日程、大厅、设置等场景，显示时长与占比。
+- 数据按「日期 + 小时 + 分类」聚合到本机 SQLite，重启不丢；支持 CSV / JSON 导出。
+
+**笔记编辑增强**
+
+- 本机草稿：输入后自动落到 localStorage，保存失败或进程中断后可恢复 / 丢弃；恢复网络后自动补存。
+- 版本历史：覆盖前自动快照（每分钟最多一份，保留 40 份），支持手动保存版本、逐行差异对比与恢复。
+- 多标签编辑：保存带内容版本号，别处改过时提示「重新载入 / 覆盖保存」，并通过 BroadcastChannel 通知同机其它标签。
+- 性能与输入：块编辑不再每个按键重写隐藏的 Monaco；输入通知、预览与字数更新合并防抖；修复长笔记卡顿、光标跳动与粘贴格式丢失。
+
+**内置浏览器与诊断**
+
+- 内置浏览器使用 Electron `WebContentsView`，支持多标签与地址导航；Agent 通过仅监听 `127.0.0.1` 的本地 CDP 桥读取页面、点击与截图。
+- 新增脱敏诊断导出：版本、平台、运行计数与最近日志打包为 zip，不包含 API Key、对话正文与附件。
+
+**稳定性与工程**
+
+- 新增命令闸、工具参数校验、模型路由、统一日志 / 进程运行器、运行时守卫、会话事实与断线清理。
+- 设置保存改为原子写入；token 用量流水迁移到 SQLite，旧 JSONL 首次启动导入。
+- 根目录 `version.json` 成为版本唯一源，TS、Python 与 Electron 壳跟随，并新增单测 / pytest 校验。
+
+**测试基线**
+
+- `tsc` 0 错误，`bun test tests/unit` 635 pass / 0 fail，Python `pytest` 4 项通过。
+- 全量集成 79 个脚本中 78 个通过；`chat-compress` 为当前已知失败（压缩事件未触发），已记录，待单独修复。
 
 ---
 

@@ -14690,3 +14690,9 @@
   - 浏览器端到端（独立临时脚本，已删除）14 项全过：新建笔记编辑、自动保存、刷新持久化、断网草稿、恢复网络自动补存、草稿提示与恢复、版本快照与差异、双标签同时编辑触发冲突并显示「重新载入 / 覆盖保存」、无脚本异常。
   - 另用浏览器面板在 675px 窄屏实测新建/编辑/保存/版本面板正常。
 - 相关文件：`web/notes.js`、`web/notes-blocks.js`、`web/notes-diff.js`、`web/index.html`、`web/css/notes.css`、`ts/apps/server/src/domain/notes.ts`、`ts/apps/server/src/api/notes.ts`、`ts/tests/integration/notes-history.ts`、`ts/tests/unit/notes_roundtrip.test.ts`、`ts/tests/unit/notes_diff.test.ts`。
+
+## [2026-12-04] 发布 3.7.0：README 全量更新与版本号同步
+- 版本：`version.json` 升至 3.7.0，同步 `desktop/package.json`、`desktop/package-lock.json`、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts` 与 `legacy-static.json.app_version`。
+- README：更新徽章与 3.7.0 主要变化；补充使用统计、内置浏览器、诊断包、笔记编辑增强；更新项目结构、测试矩阵（635 单测 / 25 冒烟 / 79 全量）与 3.7.0 变更记录。
+- 已记录已知失败：全量集成 78/79，`chat-compress` 压缩事件未触发，待单独修复。
+- 验证：`bun run verify`（tsc 0 + 635 pass）、`pytest` 4 项、`ruff check` 均通过。
