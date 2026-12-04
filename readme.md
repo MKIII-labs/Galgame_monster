@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.7.1-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.7.2-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,13 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.7.2 主要变化（2026-12-04）**
+
+- **AI 形象审计收口**：强制色模式下保留可辨识的四芒星；注意 / 书写 / 陪伴等待补上形状线索；同一时刻只让一个头像呼吸；未配置密钥的首屏改用中性态，不再误判成「担心」；新增视觉矩阵脚本，覆盖对比度、尺寸自适应与 16px 极窄栏。
+- **ECharts 本地内置**：`web/vendor/echarts/` 内置 ECharts 5.5.0（约 1 MB），用量统计弹窗首次打开直接从本地加载，离线可用；CDN 仅作兜底。
+- **知识库菜单修复**：知识库「⋯」更多菜单改为右对齐，靠近屏幕右侧时不再溢出视口。
+- **测试基线**：`bun test tests/unit` 652 pass / 0 fail；`tsc` 0 错误。
 
 **3.7.1 主要变化（2026-12-04）**
 
@@ -1022,6 +1029,28 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.7.2（2026-12-04）
+
+**AI 形象审计收口**
+
+- 强制色 / 高对比模式下改用固定星形色，不再被系统强制染色吃掉可见性；极窄栏与 16px 尺寸下保持可辨识轮廓。
+- 状态补齐形状线索：「注意」上浮、「书写」倾斜、「陪伴等待」下沉，不再只靠颜色区分；同一时刻只有当前一个头像呼吸，历史消息保持静态。
+- 首屏未配置密钥时使用中性态，不再映射成「担心」；删除未消费的 `PRIORITY` 常量。
+- 新增视觉矩阵脚本 `scripts/avatar_matrix.mjs`：在浅色 / 深色 / 高对比 / 强制色与多档尺寸下截图并断言，覆盖对比度、尺寸自适应与极窄栏。
+
+**ECharts 本地内置**
+
+- `web/vendor/echarts/` 内置 ECharts 5.5.0（`echarts.min.js` 约 1 MB，附 `LICENSE` / `NOTICE`），`__lazyLibs.echarts` 本地优先、CDN 兜底。
+- 用量统计弹窗首次打开即主动加载本地 ECharts，断网也能正常显示图表；加载失败时给出降级文案而不是空白。
+
+**修复**
+
+- 知识库「⋯」更多菜单从左侧展开改为右对齐（`right:0; left:auto`），靠屏幕右侧时不再溢出视口。
+
+**测试基线**
+
+- `tsc` 0 错误；`bun test tests/unit` 652 pass / 0 fail。
 
 ### 3.7.1（2026-12-04）
 

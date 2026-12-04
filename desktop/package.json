@@ -1,6 +1,6 @@
 {
   "name": "galgame-monster-shell",
-  "version": "3.7.1",
+  "version": "3.7.2",
   "private": true,
   "description": "Galgame_monster 的窗口壳：无系统标题栏，顶栏由网页自绘",
   "main": "main.js",

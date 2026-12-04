@@ -14984,3 +14984,10 @@
   - 最后一项右侧 821，仍在视口内；
   - 菜单顶部 20px 处 hit-test 命中 `kb-new`，不是被裁掉的空白。
 - 相关：`web/css/base-overlay.css`。
+
+## [2026-12-04] 版本 3.7.1 → 3.7.2（发布收尾）
+
+- 决策：沿用单一源 `version.json`；TS（`ts/packages/shared/src/paths.ts`）、Python（`app/store.py`、`main.py` 的 `_read_version` / `_version4` 注释）与 Electron 壳（`desktop/package.json`、`desktop/package-lock.json`）同步 3.7.2。
+- 未改：`ts/packages/shared/src/generated/legacy-static.json` 的 `app_version` 是迁移快照且无消费点（诊断版本取 `APP_VERSION`），保持原值。
+- README：徽章、顶部「3.7.2 主要变化」与变更记录新增 3.7.2 段。
+- 验证：`version_single_source.test.ts` 1/1；`pytest tests/test_version_single_source.py` 通过；`bun test tests/unit` 652 pass / 0 fail；`tsc` 0 错误。
