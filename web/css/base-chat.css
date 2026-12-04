@@ -56,6 +56,8 @@
   width: var(--msg-ava, 30px); height: var(--msg-ava, 30px);
   /* 圆形底板：左上受光、右下收暗，做出球面体积 */
   border-radius: 50%;
+  /* 星形相对底板的比例：90% ≈ 18/32，比图标的 20/32 略小 */
+  --ava-star: 90%;
   margin-top: 2px;
   user-select: none;
   /* 情绪状态：偏移 / 旋转 / 缩放 / 光晕都由状态选择器写这些变量 */
@@ -83,12 +85,12 @@ html[data-theme="dark"] .avatar {
    --eye-x / --eye-y / --eye-rot 由 JS 写入；状态偏移走 --ava-*。 */
 .avatar::before {
   content: '';
-  /* 完整 32×32 画布做 mask：星形路径自身留 6/32，和 app.ico 的比例一致。
-     旧版这里又内缩 15.6%，导致实际星形只有约 47% 画布，比图标小一圈。 */
+  /* 32×32 画布做 mask，再按 --ava-star 居中缩放：
+     图标是 20/32（62.5%），头像收到 90%（≈18/32），在圆底里留出呼吸。 */
   position: absolute; inset: 0;
   background: linear-gradient(155deg, #6a86ff 0%, #4d6bfe 55%, #2c40c4 100%);
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z'/></svg>") center / contain no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z'/></svg>") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z'/></svg>") center / var(--ava-star, 90%) no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z'/></svg>") center / var(--ava-star, 90%) no-repeat;
   filter: drop-shadow(0 1px 1px rgba(20, 40, 130, .28));
   translate: calc(var(--eye-x, 0px) + var(--ava-ox)) calc(var(--eye-y, 0px) + var(--ava-oy));
   rotate: calc(var(--eye-rot, 0deg) + var(--ava-rot));
