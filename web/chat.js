@@ -6907,9 +6907,11 @@ function avaSetActive(av) {
     _avaActive._eyeLock = false;
     _avaActive.dataset.state = 'resting';
     _avaActive.classList.remove('blink');
+    _avaActive.classList.remove('is-live');
     avaEyeLook(_avaActive, 0, 0, 0);
   }
   _avaActive = av;
+  av.classList.add('is-live');       // 只有活跃头像呼吸，历史消息保持静态
   if (_avaStateTimer) { clearTimeout(_avaStateTimer); _avaStateTimer = 0; }
   _avaState = av.dataset.state || 'resting';
   if (avaMode() !== 'off') {
@@ -6971,6 +6973,7 @@ function avaMotionSync() {
     av._eyeLock = false;
     av._avaThinking = false;
     av.classList.remove('blink');
+    av.classList.remove('is-live');
     avaEyeLook(av, 0, 0, 0);
     if (mode === 'off') av.dataset.state = 'resting';
   });
@@ -7044,6 +7047,7 @@ function avaAttachPreview() {
   if (!el || el._avaBound) return;
   el._avaBound = true;
   el.dataset.state = 'resting';
+  el.classList.add('is-live');       // 预览随档位呼吸，但不启动眨眼 / 张望计时器
   avaEyeStart(el);
 }
 

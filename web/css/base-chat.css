@@ -147,6 +147,8 @@ html[data-theme="dark"] .avatar .ava-sp {
 .avatar .ava-sp.c { left: 44%; top: 8%; }
 
 .avatar[data-state="aware"] {
+  --ava-oy: -1.2px;
+  --ava-sy: 1.03;
   --ava-glow: rgba(77, 107, 254, .30);
   --ava-glow-size: 8px;
 }
@@ -165,11 +167,11 @@ html[data-theme="dark"] .avatar .ava-sp {
   --ava-glow-size: 9px;
 }
 .avatar[data-state="writing"] {
-  --ava-ox: 1.1px; --ava-oy: 1.6px;
-  --ava-rot: 3deg;
-  --ava-sx: .95; --ava-sy: .95;
-  --ava-glow: rgba(77, 107, 254, .18);
-  --ava-glow-size: 6px;
+  --ava-ox: 1.4px; --ava-oy: 2.0px;
+  --ava-rot: 4.5deg;
+  --ava-sx: .93; --ava-sy: 1.02;
+  --ava-glow: rgba(77, 107, 254, .22);
+  --ava-glow-size: 7px;
 }
 .avatar[data-state="pleased"] {
   --ava-sx: 1.09; --ava-sy: 1.09;
@@ -186,9 +188,9 @@ html[data-theme="dark"] .avatar .ava-sp {
   filter: saturate(.45) brightness(.92) drop-shadow(0 1px 1px rgba(30, 50, 150, .22));
 }
 .avatar[data-state="waiting"] {
-  --ava-oy: .6px;
-  --ava-sy: .98;
-  --ava-glow: rgba(139, 92, 246, .22);
+  --ava-oy: 1.4px;
+  --ava-sy: .94;
+  --ava-glow: rgba(139, 92, 246, .24);
   --ava-glow-size: 8px;
 }
 .avatar[data-state="welcome"] {
@@ -241,12 +243,14 @@ html[data-avatar-motion="off"] .avatar[data-state="concerned"]::before {
   0%, 100% { scale: 1; }
   50% { scale: 1.025; }
 }
-html:not([data-avatar-motion="off"]) .avatar { animation: ava-breathe 5s ease-in-out infinite; }
-html[data-avatar-motion="lively"] .avatar { animation-duration: 3.4s; }
+html:not([data-avatar-motion="off"]) .avatar.is-live { animation: ava-breathe 5s ease-in-out infinite; }
+html[data-avatar-motion="lively"] .avatar.is-live { animation-duration: 3.4s; }
 /* 专注档：保留状态切换，但几乎不做环境动效；轨道 / 微光点隐藏，呼吸放慢 */
 html[data-avatar-motion="focus"] .avatar {
-  animation-duration: 7s;
   --ava-glow-size: 4px;
+}
+html[data-avatar-motion="focus"] .avatar.is-live {
+  animation-duration: 7s;
 }
 html[data-avatar-motion="focus"] .avatar .ava-orbit,
 html[data-avatar-motion="focus"] .avatar .ava-sp { display: none; }

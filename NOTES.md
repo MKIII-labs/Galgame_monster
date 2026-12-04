@@ -14932,3 +14932,19 @@
   - 隐藏 `::after`、轨道与微光点；选择器带 `html[data-theme]`，压过 light / dark 主题里更高特异性的背景规则。
 - 验证：Edge headless + CDP `Emulation.setEmulatedMedia` 模拟强制色，浅色 / 深色两套主题下 30 / 44 / 64px 均可见；computed 为 `border: 1px solid`、`content: "✦"`、`mask: none`；普通 light / dark 截图与 computed 不变。全局 `* { box-sizing: border-box }`，加 1px 边框不改变占位。
 - 相关：`web/css/base-chat.css`；报告 O1 已标记“已落地”。
+
+## [2026-12-04] 头像 P1：状态形状、单活跃呼吸、首屏情绪与视觉矩阵
+
+- O3 呼吸单活跃：`avaSetActive` 给当前头像加 `is-live`，切换时移除旧头像；`avaMotionSync` 重置时统一移除；CSS 呼吸只挂在 `.avatar.is-live`。设置页 44px 预览单独保留 `is-live`，用于预览档位。
+- O2 低唤醒状态形状线索：
+  - `aware`：上移 `1.2px` + 纵向 `1.03`（不再只有光晕）；
+  - `writing`：`4.5°`、`1.4/2.0px`、横向 `.93` / 纵向 `1.02`、7px 光晕；
+  - `waiting`：下沉 `1.4px` + 纵向 `.94`。
+- O4 首屏情绪：`new-home.js` 里 `is-warn` 不再映射 `concerned`，改为 `resting`；只有 `is-bad`（断网 / 真实错误）才是 `concerned`。
+- O5 视觉矩阵：新增 `scripts/avatar_matrix.mjs`（零依赖，直接用本机 Edge/Chrome + CDP 注入 `base-chat.css`）。默认输出 `data/avatar-matrix/`，校验 27 个头像 / 圆形 / 90% / 强制色兜底 / `is-live` 单个呼吸 / reduced-motion 归零。
+- 验证：
+  - 应用实测 9 个头像节点，聊天区 `is-live` 1 个、`ava-breathe` 1 个；
+  - 空态：有密钥 `resting / 就绪`，无密钥 `resting / 未配置密钥`，断网 `concerned / 网络已断开`；
+  - 矩阵脚本输出 light 27、dark 27、forced `1px solid`，`live=1`、`reduced=0`。
+- 命令：`node scripts/avatar_matrix.mjs --out data/avatar-matrix`。
+- 相关：`web/chat.js`、`web/new-home.js`、`web/css/base-chat.css`、`scripts/avatar_matrix.mjs`；报告 O2–O5 已标记“已落地”。
