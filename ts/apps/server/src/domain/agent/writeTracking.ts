@@ -57,9 +57,12 @@ function stateKey(sandbox: unknown, p: string): string {
 }
 
 export function rememberRead(sandbox: unknown, p: string): void {
-  const ver = fileVer(p);
+  // 与 checkReadBeforeWrite 的 resolvePath 保持同一路径形态：
+  // CI 的临时目录可能是 8.3 短路径（RUNNER~1），不归一化会导致读过的文件仍被判为未读。
+  const target = realPath(String(p || ""));
+  const ver = fileVer(target);
   if (ver === null) return;
-  const key = stateKey(sandbox, p);
+  const key = stateKey(sandbox, target);
   READ_STATE.delete(key);
   READ_STATE.set(key, ver);
   while (READ_STATE.size > READ_STATE_MAX) {

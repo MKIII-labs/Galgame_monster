@@ -154,13 +154,15 @@ function pdfMeta(): Dict {
 const TRS: Dict = { p1b1: "注意力就是你需要的一切", p1b2: "这是一段正文。" };
 
 test("导出：mono / dual 仍是重排 PDF，Markdown 是纯文本", async () => {
-  const mono = await exporter.exportDoc(pdfMeta(), TRS, "mono");
-  expect(mono.ext).toBe("pdf");
-  expect(mono.raw.subarray(0, 5).toString("utf8")).toBe("%PDF-");
-  expect(mono.missing).toBe(0);
+  if (exporter.hasCjkFont()) {
+    const mono = await exporter.exportDoc(pdfMeta(), TRS, "mono");
+    expect(mono.ext).toBe("pdf");
+    expect(mono.raw.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+    expect(mono.missing).toBe(0);
 
-  const dual = await exporter.exportDoc(pdfMeta(), TRS, "dual");
-  expect(dual.raw.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+    const dual = await exporter.exportDoc(pdfMeta(), TRS, "dual");
+    expect(dual.raw.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+  }
 
   const md = await exporter.exportDoc(pdfMeta(), TRS, "md");
   expect(md.ext).toBe("md");
@@ -169,7 +171,8 @@ test("导出：mono / dual 仍是重排 PDF，Markdown 是纯文本", async () =
   expect(text).toContain("> This is a paragraph.");
 });
 
-test("导出：layout-mono / layout-dual 按 rect 近似还原，字节头是 PDF", async () => {
+test.skipIf(!exporter.hasCjkFont())(
+  "导出：layout-mono / layout-dual 按 rect 近似还原，字节头是 PDF", async () => {
   expect(exporter.hasLayoutRects(pdfMeta())).toBe(true);
   const mono = await exporter.exportDoc(pdfMeta(), TRS, "layout-mono");
   expect(mono.ext).toBe("pdf");

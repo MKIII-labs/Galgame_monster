@@ -16,6 +16,7 @@ import {
   docCreate,
   docxBytes,
   escapeXml,
+  hasPdfCjkFont,
   normalizeBlocks,
   pdfBytes,
   pptxBytes,
@@ -141,7 +142,7 @@ describe("docCreate 各格式", () => {
     expect(() => pptxSlides("", [])).toThrow("pptx 没有内容");
   });
 
-  test("pdf：以 %PDF 开头且能包含中文 / 表格", async () => {
+  test.skipIf(!hasPdfCjkFont())("pdf：以 %PDF 开头且能包含中文 / 表格", async () => {
     const data = await pdfBytes("测试报告", [
       { type: "paragraph", text: "正文一段中文。" },
       { type: "bullet", text: "要点一\n要点二" },
@@ -170,9 +171,11 @@ describe("docCreate 落盘", () => {
     expect(over.text).toContain("已覆盖");
     expect(over.undo?.[0]).toBeTruthy();
 
-    const nested = await docCreate(root, { path: "out/报告.pdf", title: "报告", blocks: [] });
-    expect(nested.text).toContain("PDF");
-    expect(existsSync(join(root, "out", "报告.pdf"))).toBe(true);
+    if (hasPdfCjkFont()) {
+      const nested = await docCreate(root, { path: "out/报告.pdf", title: "报告", blocks: [] });
+      expect(nested.text).toContain("PDF");
+      expect(existsSync(join(root, "out", "报告.pdf"))).toBe(true);
+    }
   });
 });
 

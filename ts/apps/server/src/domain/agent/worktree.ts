@@ -13,10 +13,10 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync,
   rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 
 type Dict = Record<string, unknown>;
@@ -103,16 +103,6 @@ function errText(r: GitResult): string {
   return raw.replace(/\s+/g, " ").slice(0, 300) || `git 退出码 ${r.code}`;
 }
 
-function realPath(p: string): string {
-  let out: string;
-  try {
-    out = realpathSync(p);
-  } catch {
-    out = resolve(p);
-  }
-  return process.platform === "win32" ? out.toLowerCase() : out;
-}
-
 /** 沙箱所在的 git 仓库信息；返回 [info, 错误]。 */
 export function repoInfo(sandbox: unknown): [{ repo: string; rel: string } | null, string] {
   const root = resolve(String(sandbox ?? ""));
@@ -132,7 +122,11 @@ export function repoInfo(sandbox: unknown): [{ repo: string; rel: string } | nul
   }
   const head = git(repo, ["rev-parse", "--verify", "HEAD"]);
   if (head.code !== 0) return [null, "仓库还没有任何提交，无法建 worktree"];
-  let rel = relative(realPath(repo), realPath(root)).replace(/\\/g, "/");
+  // 用 git 自己算相对前缀：Windows 上临时目录常是 8.3 短路径（RUNNER~1），
+  // 直接 realpath + relative 容易把同一目录误判成「不在仓库里」。
+  const prefix = git(root, ["rev-parse", "--show-prefix"]);
+  if (prefix.code !== 0) return [null, "沙箱不在这个 git 仓库里"];
+  let rel = prefix.stdout.toString("utf8").trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (rel === ".") rel = "";
   if (rel.startsWith("../") || rel === ".." || isAbsolute(rel)) {
     return [null, "沙箱不在这个 git 仓库里"];

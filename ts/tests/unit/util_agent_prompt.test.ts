@@ -226,7 +226,8 @@ describe("buildAgentPrompt", () => {
     expect(out).toContain("沙箱目录树（供你判断结构）：");
     expect(out).toContain("main.py");
     expect(out).toContain("## 研究纪律");
-    expect(out.endsWith("main.py")).toBe(true);
+    // 目录树后置；容忍末尾换行差异（CI / 本地换行处理略有不同）。
+    expect(out.trimEnd().endsWith("main.py")).toBe(true);
   });
 
   test("原生工具模式压缩工具清单并改走原生协议", () => {

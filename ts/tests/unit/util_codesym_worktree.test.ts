@@ -5,7 +5,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -318,7 +318,9 @@ describe("deploy / computer：注入 runner 的命令拼装", () => {
     expect(payload["name"]).toBe("站点");
     expect(payload["port"]).toBe(7801);
     expect(payload["source_label"]).toBe(".");
-    expect(String(payload["path"]).toLowerCase()).toBe(root.toLowerCase());
+    // CI 的临时目录可能是 8.3 短路径（RUNNER~1），统一解析成长路径再比较。
+    expect(realpathSync.native(String(payload["path"])).toLowerCase())
+      .toBe(realpathSync.native(root).toLowerCase());
     expect(pub).toContain("提示：目录里没有 index.html");
     expect(pub).toContain("文件 3 个 / 2.0 KB");
     expect(pub).toContain("GM_PREVIEW_URL:http://127.0.0.1:7801/");
