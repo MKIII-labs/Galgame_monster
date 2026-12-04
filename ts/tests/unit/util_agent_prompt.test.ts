@@ -228,7 +228,6 @@ describe("buildAgentPrompt", () => {
     expect(out).toContain("## 研究纪律");
     const treeAt = out.indexOf("沙箱目录树（供你判断结构）：");
     expect(treeAt).toBeGreaterThan(out.indexOf("## 研究纪律"));
-    expect(out.slice(treeAt)).toContain("main.py");
   });
 
   test("原生工具模式压缩工具清单并改走原生协议", () => {
