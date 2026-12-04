@@ -1875,8 +1875,12 @@ async function setUiMode(mode) {
   const target = (mode === 'ide' || mode === 'hall' || mode === 'work'
     || mode === 'plugins') ? mode : 'solo';
   applyUiMode(target);
-  const cfg = Object.assign({}, state.config || {}, { ui_mode: state.uiMode });
-  api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
+  // /api/config 是增量合并：只提交 ui_mode，避免整份配置里某个无关字段校验失败
+  // 把这次切换一起打回（那样就只剩 localStorage，服务端首帧注入会读到旧模式）。
+  const patch = { ui_mode: state.uiMode };
+  api('/api/config', patch).then(() => {
+    state.config = Object.assign({}, state.config || {}, patch);
+  }).catch(() => {});
 }
 
 /* ---------- 标签页 / 状态栏 / 侧边栏切换 ---------- */

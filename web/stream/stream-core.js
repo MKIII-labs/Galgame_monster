@@ -16,6 +16,9 @@ async function streamChat(extra, resume, attach, opts) {
   // opts.sid：调用方在 await 之前定下的目标会话；不给就取当前会话。
   const sid = String((opts && opts.sid) || state.sessions.current || '');
   const isCur = () => String(state.sessions.current || '') === sid;
+  // 本轮的请求级 id：停止请求只在同一轮内生效，避免空闲 / 迟到的 stop 吞掉下一条消息。
+  const turnId = attach ? '' : ('t_' + Date.now().toString(36) + '_'
+    + Math.random().toString(36).slice(2, 8));
   // 局部遮蔽全局 scrollToBottom：后台会话收流时绝不拽动用户正在看的窗口
   const scrollToBottom = (force) => { if (isCur()) window.scrollToBottom(force); };
   // attach 接管：live 数据是唯一来源，旧数据（若有）先清掉再回放。
@@ -79,7 +82,7 @@ async function streamChat(extra, resume, attach, opts) {
     row.parentNode.insertBefore(host, row);
     host.appendChild(row);
   }
-  registerStream(sid, host, row);
+  registerStream(sid, host, row, turnId);
   const stRef = state.streams[sid];
   let c = row._content;
   // 正文分段：提问卡插在两次正文之间，后续输出另起一段，不再堆到消息末尾
@@ -1010,6 +1013,7 @@ async function streamChat(extra, resume, attach, opts) {
         signal: ac ? ac.signal : undefined,
         body: JSON.stringify(Object.assign({
           session_id: sid,
+          client_msg_id: turnId,
           think_enabled: !!state.thinkEnabled,
           think_level: state.thinkLevel || 'high',
           search_enabled: !!state.searchEnabled,
@@ -1593,7 +1597,10 @@ async function streamChat(extra, resume, attach, opts) {
             : {};
           liveAsk(live, liveTool(live, 'ask_user', {}), obj.questions, obj.qid);
           const askCard = buildAskGroup(obj.questions, obj.qid, askMeta);
-          if (obj.qid) askCard.dataset.pendingAsk = String(obj.qid);
+          // 统一登记：同一 qid 若已由待处理快照画过，这里接管并移除旧实例，
+          // 避免「实时卡 + 快照卡」同时在界面上。
+          if (typeof mountAskCard === 'function') mountAskCard(askCard, obj.qid);
+          else if (obj.qid) askCard.dataset.pendingAsk = String(obj.qid);
           splitAtAsk(askCard);      // 卡片留在提问发生的那个位置
           setLive('等待你回答');
           setLiveSec('');
@@ -1763,7 +1770,7 @@ async function streamChat(extra, resume, attach, opts) {
         const view = buildBlocksView(doneBlocks, doneTiming,
                                      (endReason && endReason.kind) || '',
                                      { tools: doneTools || [], open: wasOpen,
-                                       openMap: openMap,
+                                       openMap: openMap, askReadonly: true,
                                        foldKeyBase: row.dataset.idx != null
                                          ? 'm' + row.dataset.idx : '' });
         row._lastView = view;

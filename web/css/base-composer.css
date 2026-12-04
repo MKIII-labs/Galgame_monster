@@ -1198,9 +1198,14 @@
   color: var(--text); background: var(--bg); border: 1px solid var(--border);
 }
 
-/* 断线重连后按快照重建的待处理交互卡：挂在消息流末尾 */
+/* 断线重连后按快照重建的待处理交互卡：挂在消息流末尾。
+   必须复用 .msg 的列宽契约（max-width / 居中 / 内边距），否则待处理卡会比
+   正文里的提问卡宽出一截，选项换行、卡片高度和占位都会和设计不一致。 */
 .pending-interactions {
-  display: flex; flex-direction: column; gap: 8px; margin-top: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+  max-width: 800px;
+  margin: 8px auto var(--sp-5);
+  padding: 0 var(--msg-pad, var(--sp-6));
 }
 
 /* 写入审批卡：Agent 要改文件时先问一句 */

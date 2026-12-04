@@ -44,13 +44,21 @@ export function staticFilePath(rel: string): string {
 /** 静态资源缓存版本：MIME / 静态语义变化时递增，让浏览器旧缓存整体失效。 */
 const STATIC_VERSION = "m2";
 
-export function serveStatic(rel: string, token: string, req: Request): Response {
+export function serveStatic(
+  rel: string,
+  token: string,
+  req: Request,
+  uiMode = "solo",
+): Response {
   const path = staticFilePath(rel);
   if (!path) return textResponse("not found", 404);
 
   if (path.endsWith(".html")) {
     const raw = readFileSync(path, "utf8");
-    const body = Buffer.from(raw.split("%%TOKEN%%").join(token), "utf8");
+    const body = Buffer.from(
+      raw.split("%%TOKEN%%").join(token).split("%%UI_MODE%%").join(uiMode),
+      "utf8",
+    );
     return new Response(body, {
       status: 200,
       headers: {

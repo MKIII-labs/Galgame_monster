@@ -941,7 +941,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
 
   emit({ type: "session", sessions: slimSessions(loadSessions(false)) });
-  if (consumeStop(sid)) stop.set();
+  // 只消费同一轮次的 pending stop：空闲 / 旧轮次的停止不能误伤新消息。
+  const turnId = strOf(body["turn_id"] || body["client_msg_id"]).trim();
+  if (consumeStop(sid, turnId)) stop.set();
   if (stop.isSet()) {
     emit({ type: "done", stopped: true, blocks: [], tools: [],
       sessions: slimSessions(loadSessions(false)) });
@@ -4230,7 +4232,8 @@ route("/api/chat")(async (h) => {
   if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
 
   const stop = makeStopFlag();
-  if (!claimActive(sid, stop)) {
+  const requestTurnId = strOf(body["turn_id"] || body["client_msg_id"]).trim();
+  if (!claimActive(sid, stop, requestTurnId)) {
     return jsonResponse({
       ok: false,
       error: "busy",
@@ -4504,7 +4507,7 @@ route("/api/stop")(async (h) => {
   const body = await h.body();
   const sid = strOf(body["session_id"]).trim();
   if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
-  const info = requestStop(sid);
+  const info = requestStop(sid, body["turn_id"] ?? body["client_msg_id"]);
   const cancelled = cancelCompress(sid);
   // 主动停止时，等待中的审批 / 提问立即按「未回答」释放，不让它们拖到超时
   const approvals = cancelPendingApprovals(sid);

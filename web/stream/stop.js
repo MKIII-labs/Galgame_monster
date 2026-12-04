@@ -62,8 +62,11 @@ async function stopStreaming() {
   if (kept) {
     toast('已暂停发送；' + kept + ' 条排队消息已保留，可点「继续发送」恢复', 'error');
   }
-  const ack = await withinTimeout(api('/api/stop', { session_id: sidToStop }),
-                                  STOP_ACK_TIMEOUT, null);
+  const ack = await withinTimeout(api('/api/stop', {
+    session_id: sidToStop,
+    // 只停当前这一轮；没有本地流时留空，服务端不会登记会误伤下一条消息的 pending stop。
+    turn_id: (st && st.turnId) || '',
+  }), STOP_ACK_TIMEOUT, null);
   if (!ack) {
     // 后端没回 ACK（请求排队 / 进程忙）：信号仍可能已被 pending stop 兜住，
     // 这里只记录，不阻塞后面的硬兜底。

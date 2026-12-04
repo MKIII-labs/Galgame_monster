@@ -167,9 +167,10 @@ function refreshStreamingUI() {
   }
 }
 
-function registerStream(sid, host, row) {
+function registerStream(sid, host, row, turnId) {
   const key = String(sid);
-  state.streams[key] = { sid: key, host, row, stopping: false, lastEvent: Date.now(),
+  state.streams[key] = { sid: key, host, row, turnId: String(turnId || ''),
+                         stopping: false, lastEvent: Date.now(),
                          abort: null, hardStop: false };
   if (!state.streamingSids) state.streamingSids = {};
   state.streamingSids[key] = true;

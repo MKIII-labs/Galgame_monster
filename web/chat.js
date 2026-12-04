@@ -5136,6 +5136,44 @@ function pendingCardHost() {
   return host;
 }
 
+/* 提问卡唯一实例表：qid -> card。
+   实时流 / 待处理快照 / blocks 重建三条路径都会建卡，只靠 DOM 上的
+   data-pending-ask 去重会出现「先到的待处理卡 + 后到的实时卡」双实例；
+   这里按 qid 登记，后到者接管先到者，保证同一个提问只留一张卡。 */
+const ASK_CARD_REG = new Map();
+
+function askCardAlive(qid) {
+  const key = String(qid || '');
+  if (!key) return null;
+  const card = ASK_CARD_REG.get(key);
+  if (!card) return null;
+  if (!card.isConnected) { ASK_CARD_REG.delete(key); return null; }
+  return card;
+}
+
+function mountAskCard(card, qid) {
+  const key = String(qid || '');
+  if (!card) return card;
+  if (!key) return card;
+  const old = askCardAlive(key);
+  if (old && old !== card) {
+    const oldHost = old.parentElement;
+    old.remove();                            // 后到者接管，先到的实例让位
+    if (oldHost && oldHost.classList.contains('pending-interactions')
+        && !oldHost.childElementCount) {
+      oldHost.remove();
+    }
+  }
+  card.dataset.pendingAsk = key;
+  ASK_CARD_REG.set(key, card);
+  return card;
+}
+
+function releaseAskCard(qid) {
+  const key = String(qid || '');
+  if (key) ASK_CARD_REG.delete(key);
+}
+
 async function renderPendingCards() {
   const sid = String(state.sessions.current || '');
   const chat = $('#chat');
@@ -5174,11 +5212,11 @@ async function renderPendingCards() {
       host.appendChild(card);
     } else if (it.kind === 'ask') {
       const qid = String(it.qid || '');
-      if (!qid || chat.querySelector('[data-pending-ask="' + pendingCssEsc(qid) + '"]')) return;
+      if (!qid || askCardAlive(qid)) return;
+      if (chat.querySelector('[data-pending-ask="' + pendingCssEsc(qid) + '"]')) return;
       const meta = it.expires_at ? { expiresAt: Number(it.expires_at) * 1000 } : {};
       const card = buildAskGroup(it.questions || [], qid, meta);
-      card.dataset.pendingAsk = qid;
-      host.appendChild(card);
+      host.appendChild(mountAskCard(card, qid));
     } else if (it.kind === 'plan_review') {
       const rid = String(it.rid || '');
       if (!rid || chat.querySelector('[data-pending-plan="' + pendingCssEsc(rid) + '"]')) return;
@@ -5187,6 +5225,7 @@ async function renderPendingCards() {
       if (row._planReviewCard) row._planReviewCard.dataset.pendingPlan = rid;
     }
   });
+  if (!host.childElementCount) host.remove();
   scrollToBottom();
 }
 
@@ -5693,6 +5732,7 @@ function askReadAttach(file, kind, done) {
 function buildActionCard(list, qid, meta) {
   const card = document.createElement('div');
   card.className = 'ask-card card-base act-card';
+  card._askQid = qid ? String(qid) : '';
   const head = (txt) => '<div class="ask-head"><span class="ask-q">' +
     icon('check-square') + ' ' + txt + '</span></div>';
   const summary = (arr) => '<div class="ask-chosen-list">' + arr.map((q, i) =>
@@ -5737,6 +5777,7 @@ function buildActionCard(list, qid, meta) {
   const stopTimer = () => { if (timer) { clearInterval(timer); timer = 0; } };
   const markExpired = (reason) => {
     if (card.dataset.done) return;
+    releaseAskCard(qid);
     card.dataset.done = '1';
     stopTimer();
     card.classList.add('timed-out');
@@ -5760,6 +5801,7 @@ function buildActionCard(list, qid, meta) {
       }
     }
     card.dataset.done = '1';
+    releaseAskCard(qid);
     stopTimer();
     card.classList.add('done');
     card.innerHTML = head('需要你操作') + summary(arr);
@@ -5807,6 +5849,7 @@ function buildAskGroup(qs, qid, meta) {
   const solo = (typeof state !== 'undefined' && state.uiMode === 'solo');
   const card = document.createElement('div');
   card.className = 'ask-card card-base';
+  card._askQid = qid ? String(qid) : '';
 
   // 已作答：只读展示「问题 → 回答」
   const doneHtml = (arr) =>
@@ -6119,6 +6162,7 @@ function buildAskGroup(qs, qid, meta) {
   function markExpired(reason) {
     if (expired) return;
     expired = true;
+    releaseAskCard(qid);
     stopTimer();
     card.dataset.done = '1';
     card.classList.add('timed-out');
@@ -6162,6 +6206,7 @@ function buildAskGroup(qs, qid, meta) {
       }
     }
     card.dataset.done = '1';
+    releaseAskCard(qid);
     stopTimer();
     teardown();
     askDraftDrop(qid);
@@ -6283,9 +6328,17 @@ function buildAskGroup(qs, qid, meta) {
    点按钮也唤不醒已经结束的任务。 */
 function expirePendingAskCards(reason, keepQids) {
   const keep = keepQids ? new Set(keepQids) : null;
+  const seen = new Set();
+  const cards = [];
+  ASK_CARD_REG.forEach((card, qid) => cards.push([qid, card]));
   document.querySelectorAll('#chat .ask-card[data-pending-ask]').forEach((card) => {
+    cards.push([String(card.dataset.pendingAsk || ''), card]);
+  });
+  cards.forEach(([qid, card]) => {
+    if (!card || seen.has(card)) return;
+    seen.add(card);
+    if (!card.isConnected) { if (qid) ASK_CARD_REG.delete(qid); return; }
     if (card.dataset.done) return;
-    const qid = String(card.dataset.pendingAsk || '');
     if (keep && qid && keep.has(qid)) return;
     if (typeof card._expireAsk === 'function') card._expireAsk(reason);
     else {
@@ -6293,6 +6346,7 @@ function expirePendingAskCards(reason, keepQids) {
       card.classList.add('timed-out');
       card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     }
+    if (qid) ASK_CARD_REG.delete(qid);
   });
 }
 
@@ -6969,7 +7023,13 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         finalizeGroup();
         const asksArr = t.asks && t.asks.length
           ? t.asks : [{ question: t.question, options: t.options, answer: t.answer }];
-        pushNode(buildAskGroup(asksArr, t.qid || null), true);
+        const askCard = buildAskGroup(asksArr, t.qid || null,
+          { historical: !!options.askReadonly });
+        // 只有「本轮仍在等用户回答」的卡才登记为待处理；历史 / 已结束的卡只读展示。
+        if (!options.askReadonly && t.qid && !askCard.classList.contains('done')) {
+          mountAskCard(askCard, t.qid);
+        }
+        pushNode(askCard, true);
         return;
       }
       if (isSkillTool(t.tool)) {
@@ -7105,7 +7165,7 @@ function buildAiRowFromBlocks(m, index) {
   }
 
   const view = buildBlocksView(m.blocks, m.timing, m.end_reason && m.end_reason.kind,
-                               { tools: m.tools, open: false,
+                               { tools: m.tools, open: false, askReadonly: true,
                                  foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
   view.segments.forEach((n) => wrap.appendChild(n));

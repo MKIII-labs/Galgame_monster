@@ -14696,3 +14696,89 @@
 - README：更新徽章与 3.7.0 主要变化；补充使用统计、内置浏览器、诊断包、笔记编辑增强；更新项目结构、测试矩阵（635 单测 / 25 冒烟 / 79 全量）与 3.7.0 变更记录。
 - 已记录已知失败：全量集成 78/79，`chat-compress` 压缩事件未触发，待单独修复。
 - 验证：`bun run verify`（tsc 0 + 635 pass）、`pytest` 4 项、`ruff check` 均通过。
+
+## [2026-12-04] CI 冒烟失败复盘：Windows 短路径 / 中文字体 / 时区 / 测试顺序
+- 现象：GitHub Actions 的 ts job 失败；最终定位为集成冒烟 `kb-api.ts`，同时暴露出多个只在 CI 环境出现的单测问题。
+- 根因与修复：
+  1. **Windows 8.3 短路径与长路径混用**
+     - `worktree.repoInfo` 用 `realpath + relative` 比较仓库根与沙箱；CI 临时目录是 `RUNNER~1` 短路径，被误判为「沙箱不在这个 git 仓库里」。
+     - `writeTracking.rememberRead` 存的是未归一化路径，而 `checkReadBeforeWrite` 走 `resolvePath` 的长路径，导致「读过的文件仍被判为未读」。
+     - 测试里直接比较短/长路径（`util_codesym_worktree`）也会偶发失败。
+     - 修复：`repoInfo` 改用 `git rev-parse --show-prefix`；`rememberRead` 统一 `realPath`；测试统一 `realpathSync.native` 后比较。
+     - 规则：**任何跨函数的路径 key 必须先归一化**；Windows 上不要直接比较两个来源不同的路径字符串。
+  2. **CI 缺少中文字体，且 pdfkit 不支持部分 TTC**
+     - CI runner 没有 DengXian / SimHei / Noto CJK；补充 `msyh.ttc` / `simsun.ttc` 后又触发 `this.font.createSubset is not a function`（pdfkit 对 TTC 支持不稳定）。
+     - 修复：字体候选只保留 `.ttf` / 已验证的字体；新增 `hasCjkFont()` / `hasPdfCjkFont()`，无字体时跳过 PDF 字形测试，生产环境仍保留明确错误。
+     - 规则：**PDF 字体候选不要随意加 `.ttc`**；环境依赖的 PDF 测试必须按字体可用性跳过，不能放宽生产报错。
+  3. **`DATA_DIR` 是模块级单例，测试顺序会污染**
+     - `@gm/shared` 的 `DATA_DIR` 在首次 import 时固定；`core.test.ts` 依赖自己最先设置 `GM_DATA_DIR`，CI 上被其它测试抢先加载后读到别的会话（`s_def`）。
+     - 修复：`core.test.ts` 改名为 `a_core.test.ts`，保证排在最前执行。
+     - 规则：**任何设置 `GM_DATA_DIR` 的测试都必须最先执行**，或在独立子进程里跑；不要在设置环境变量前静态 import `@gm/shared`。
+  4. **日期断言依赖本地时区**
+     - `kb-api.ts` 写死 `[2023-11-15]`；同一个时间戳在 CI 的 UTC 下是 11-14，本地东八区才是 11-15。
+     - 修复：用同一个时间戳按本地时区格式化后再比较。
+     - 规则：**测试里不要硬编码带日期的字符串**；时区敏感逻辑统一从时间戳推导。
+  5. **目录树断言过于依赖文件顺序**
+     - 原断言要求提示词以 `main.py` 结尾；CI 上目录树可能为空或顺序不同。
+     - 修复：只断言「目录树标题出现在研究纪律之后」，不依赖具体文件名顺序。
+     - 规则：提示词 / 目录树测试断言结构与相对位置，不断言易变的尾部内容。
+  6. **CI 失败不可观测**
+     - 原 ts job 把安装 / 类型检查 / 单测 / 冒烟塞在一个 step，失败时无法从 API 判断阶段。
+     - 修复：拆成四步；`run_integration.ts` 在 `GITHUB_ACTIONS=true` 时为每个失败脚本输出 `::error` 注解。
+     - 规则：CI 保持按阶段拆分；批量脚本失败要输出可被 GitHub 识别的注解。
+  7. **临时日志被误提交**
+     - 下载 CI 日志失败留下 `ci-logs.zip`，被 `git add -A` 带进提交；已用后续提交删除。
+     - 规则：临时文件放 `%TEMP%`；提交前先 `git status --untracked-files=all`，不要盲目提交未跟踪文件。
+- 验证：CI run `47285476597` 三个 job 全部 success；本地 `verify:ci` 635 pass + 25/25 冒烟。
+- 相关提交：`34bea72`、`4724053`、`e800f57`、`bcebb7f`、`fe60a7f`、`b8b0d99`、`633302b`。
+- 提交前检查清单（本项目）：
+  - Windows 路径比较是否都经过 `realPath` / `realpathSync.native`？
+  - PDF 字体候选是否只包含验证过的 `.ttf`？无字体时测试是否会跳过？
+  - 测试是否硬编码日期 / 时区 / 本地绝对路径？
+  - 设置 `GM_DATA_DIR` 的测试是否最早执行或在子进程？
+  - 是否有临时文件 / 日志落在仓库根目录？
+  - `git status --untracked-files=all` 是否只剩预期文件？
+
+## [2026-12-04] 修复：提问卡重复渲染 + 待处理卡尺寸异常
+
+- 问题/决策：同一提问卡在页面出现两次，一张在正文流、一张在页面下方且宽度/选项换行/占位明显异常。
+- 根因：
+  - 提问卡有三条创建路径：SSE 实时（`splitAtAsk`）、待处理快照（`renderPendingCards`）、blocks 重建（`buildBlocksView`）。
+  - 去重只认追加那一刻的 `data-pending-ask`：待处理快照先到、实时卡后到时不会反向清理；`buildBlocksView` 重建的卡又没带该标记，刷新/切会话/重放后同样会补出第二张。
+  - `.pending-interactions` 是 `#chat` 直接子节点，没有复用 `.msg` 的 `max-width:800px` / 居中 / `--msg-pad`，第二张卡被拉成整列宽，选项从 4 行变 2 行。
+- 解决方案/原因：
+  - `chat.js` 新增 `ASK_CARD_REG`（qid → card）与 `mountAskCard / askCardAlive / releaseAskCard`：同一 qid 后到者接管先到者，只保留一个 DOM 实例。
+  - `renderPendingCards` 追加前查实例表；`expirePendingAskCards` 同时遍历实例表与 DOM，失效后释放登记。
+  - `buildBlocksView` 新增 `askReadonly`：历史行与 done 重排传 `true`（只读、不登记），`buildLiveRow` 保持可操作并登记；实时 `ask` 事件统一走 `mountAskCard`。
+  - `.pending-interactions` 补上 `.msg` 同款列宽约束。
+- 验证：无头 Edge 实测三种到达顺序（快照先/实时先/仅快照）与 `buildLiveRow` 重建，均只剩 1 张卡；宽度 752px、选项 4 行，与正文卡一致；历史重建为 `ask-historical` 只读且无输入框。`node --check` 通过；`ask-flow`、`ask-recover-flow` 集成冒烟 2/2 通过。
+- 相关代码/指令：`web/chat.js`、`web/stream/stream-core.js`、`web/css/base-composer.css`。
+
+## [2026-12-04] Agent 实机测试：空闲 stop 会吞掉下一条消息
+
+- 问题/决策：对空闲会话调用 `/api/stop` 后，下一条用户消息在 120 秒内会被直接判为 `stopped=true` 并静默丢弃（220ms、空正文），第二条消息才恢复。
+- 根因：
+  - `requestStop()` 在没有 ACTIVE 流时把 sid 写入 `PENDING_STOPS`（TTL 120s）。
+  - 新请求在 `runTurn` 开头 `consumeStop(sid)`，命中就置位 stop 并立即发 `done stopped=true` 返回，模型根本不会被调用。
+  - pending stop 原本用于覆盖“停止请求先于流登记”的短竞态，但没有和具体请求 / 轮次绑定。
+- 解决方案/原因（已实施）：
+  - `/api/chat` 接受 `client_msg_id` / `turn_id`；`claimActive` 把 turn_id 一起登记，`consumeStop(sid, turnId)` 只消费同一轮的 pending stop。
+  - `/api/stop` 只有在「没有 ACTIVE 流但携带 turn_id」时才登记 pending；空闲 stop 返回 `pending=false`，不再误伤后续消息。
+  - 带 turn_id 的迟到停止若与当前 ACTIVE 轮次不一致，不作用于当前轮，避免误停刚发出的新消息。
+  - 前端每轮生成 `t_...` 的 turn_id，随 `/api/chat` 发送并存入 stream；`stop.js` 停止时回传。
+  - 新增 `ts/tests/unit/stop_scope.test.ts` 覆盖：空闲 stop 不登记、跨轮不生效、活跃流停止、旧 pending 清理、迟到旧轮次不误停当前轮。
+- 验证：最小复现复跑，空闲 stop 后下一条消息 0.8s 正常回答；单测 5/5、`tsc --noEmit`、`ask-flow`/`ask-recover-flow` 2/2、浏览器 9/9（一次三套模型测试并行时出现等待超时，单独复跑 9/9 通过）；全量单测仅 `worktree` 一项 5s 超时，单独复跑 7/7 通过（并行时序抖动，与改动无关）。
+- 其他结论：
+  - 读写工具、缺失文件、工具结果跨轮引用、ask_user 回答/放弃/等待中停止、断线 attach 回放、浏览器 HTML 转义与提问卡单实例均通过。
+  - `run_command` 白名单拒绝 `echo` 与 `node -e`；`node script.js` 可执行，属策略限制而非错误。
+- 相关代码/指令：`ts/apps/server/src/domain/chat/runtime.ts`、`ts/apps/server/src/api/chat.ts`；报告 `docs/test-reports/agent-e2e-2026-12-04.md`。
+
+## [2026-12-04] 首屏模式：同进程保留，整程序重启回落 Solo
+
+- 需求/决策：正常刷新 / 重开窗口继续停在最后使用的模式；托盘退出后再启动，首个页面固定 Solo。
+- 方案：
+  - 服务启动时把 `ui_mode` 重置为 `solo` 并落盘；同一进程内之后的切换会重新写入，刷新 / 重开窗口仍保留。
+  - 首页注入 `%%UI_MODE%%` → `window.__GM_UI_MODE__`，首帧优先级为 `?mode=` > 服务端注入 > localStorage > solo，避免浏览器里残留的 IDE 先闪一下。
+  - `setUiMode` 改为只提交 `{ ui_mode }` 增量；原先回传整份配置会被 `/api/config` 的增量校验拒绝（静默失败），导致只写 localStorage、服务端仍是旧模式。
+- 验证：9/9 通过——重启后首页注入 solo、同进程切 IDE 后注入 ide、同进程刷新保留 IDE、停服再启动即使 localStorage 是 ide 也回到 Solo。
+- 相关代码/指令：`ts/apps/server/src/index.ts`、`ts/apps/server/src/static.ts`、`web/index.html`、`web/ide-core.js`。

@@ -33,6 +33,10 @@
       if (tc) tc.setAttribute('content', dark ? '#1e1e1e' : '#ffffff');
     } catch (e) { /* 隐私模式禁用 localStorage：用 HTML 上的默认值 */ }
   })();
+  /* 服务端注入当前 ui_mode：整程序重启后配置已被重置为 solo，
+     用它覆盖浏览器里残留的上次模式；同一进程内刷新仍取当前配置。
+     直接打开静态文件时占位符会保留，下面的白名单会把它回退成 solo。 */
+  window.__GM_UI_MODE__ = "%%UI_MODE%%";
   /* 嵌入模式（历史兼容）：外部页面把经典界面的某个工作区 iframe 进来时用这些参数：
        ?mode=ide|hall|work|plugins     直接进入对应工作区
        ?embed=1                          隐藏标题栏、侧栏与模式切换（只留工作区本体）
@@ -56,7 +60,7 @@
   (function () {
     try {
       var mode = (window.__GM_EMBED__ && window.__GM_EMBED__.mode)
-        || localStorage.getItem('gm.uiMode') || 'solo';
+        || window.__GM_UI_MODE__ || localStorage.getItem('gm.uiMode') || 'solo';
       var collapsed;
       if (window.matchMedia('(max-width: 900px)').matches) {
         var sm = localStorage.getItem('gm.sideMobile');
@@ -499,7 +503,7 @@
       (function () {
         try {
           var m = (window.__GM_EMBED__ && window.__GM_EMBED__.mode)
-            || localStorage.getItem('gm.uiMode') || 'solo';
+            || window.__GM_UI_MODE__ || localStorage.getItem('gm.uiMode') || 'solo';
           if (['ide', 'hall', 'work', 'plugins', 'solo'].indexOf(m) < 0) m = 'solo';
           document.documentElement.setAttribute('data-ui-mode', m);
           if (m === 'solo') return;

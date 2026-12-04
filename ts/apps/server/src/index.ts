@@ -68,7 +68,7 @@ import { startScheduler } from "./domain/scheduler.ts";
 import { reconcileReminderTasks } from "./domain/reminderSync.ts";
 import { setServerRuntime } from "./domain/runtime.ts";
 import { tick } from "./domain/workflow.ts";
-import { loadConfig } from "./domain/config.ts";
+import { loadConfig, saveConfig } from "./domain/config.ts";
 import * as memory from "./domain/memory.ts";
 import { startupRecover } from "./domain/sessions.ts";
 import { sweepUploads } from "./domain/uploads.ts";
@@ -87,6 +87,29 @@ const HOST = process.env.GM_HOST ?? "127.0.0.1";
 // 先装兜底再启动服务：未处理的异步异常不能让整个后端静默退出
 installProcessGuards();
 
+// 整程序重启（含托盘退出后再启动）后的首屏固定 Solo；
+// 同一进程内刷新 / 重开窗口仍沿用上次模式（之后的切换会重新写回配置）。
+try {
+  const bootCfg = loadConfig();
+  if (String(bootCfg["ui_mode"] || "") !== "solo") {
+    bootCfg["ui_mode"] = "solo";
+    saveConfig(bootCfg);
+    console.log("[界面] 程序重启：首屏模式重置为 solo");
+  }
+} catch (e) {
+  console.log(`[界面] 首屏模式重置失败：${(e as Error).message}`);
+}
+
+/** 首页首帧注入用的当前模式：只接受前端支持的枚举，非法值回退 solo。 */
+function currentUiMode(): string {
+  try {
+    const m = String(loadConfig()["ui_mode"] || "solo").trim();
+    return ["ide", "hall", "work", "plugins", "solo"].includes(m) ? m : "solo";
+  } catch {
+    return "solo";
+  }
+}
+
 const BRIDGE_PREFIX = "/api/computer/bridge/";
 
 function handle(req: Request): Response | Promise<Response> {
@@ -101,7 +124,7 @@ function handle(req: Request): Response | Promise<Response> {
     const host = req.headers.get("Host") ?? "";
     if (path === "/" || path === "/index.html" || path === "/legacy" || path === "/legacy/"
         || path === "/legacy/index.html") {
-      return serveStatic("index.html", TOKEN, req);
+      return serveStatic("index.html", TOKEN, req, currentUiMode());
     }
     if (path.startsWith("/static/")) {
       return serveStatic(path.slice("/static/".length), TOKEN, req);
