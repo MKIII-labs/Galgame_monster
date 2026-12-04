@@ -1014,92 +1014,6 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 
 ## 13. 变更记录
 
-### 3.6.0（2026-12-01）
-
-**联网搜索**
-
-- 按 3.5.2 全量对齐：Query Planner、深度检索档（弱结果补搜）、逐页抓正文与 `search_fetching/search_read` 进度、
-  `search_stats` 指标、研究台账编号、`sources` / `search.hits/pages` 落库、续写 `search_reuse`、`#web` / `#web <URL>`、
-  研究闸门与缺口提醒、引用编号 / 数字审计（可选 NLI）。
-- 修复：工具名重复导致上游 400 后模型输出 `<web_search>` 标签（前端显示「源码」）。
-- 修复：SSE 读流在分片间隔 >200ms 时会丢数据（tool_call 的 name/id 分片被丢弃）。
-- 新增离线评测与指标脚本：`eval:search`、`search:stats`。
-
-**Agent / 工具**
-
-- worktree 隔离：可写子代理各用一份本地 git 工作区，审批后回写并登记整批 / 逐文件撤销。
-- 子代理 MCP：角色 `mcpServers` 白名单生效，schema 下发 + 执行都放行声明过的 server。
-- `tool_search` 群组解锁、语义检索（BM25 + 本地向量）、`render_check` 截图描述、netwatch 外联审计。
-- 工具名去重、原生 tools 被拒时自动切文本协议（`native_fallback`）。
-
-**能力补齐（P1，对照 3.5.2）**
-
-- 收尾验收子代理接线：`finish` 前独立复核，不通过回灌差距；`agent_acceptance_review` /
-  `agent_acceptance_max_reviews` / `agent_acceptance_model` 生效。
-- 可写子代理在共享沙箱恢复写入（仍走审批）；worktree 隔离保持不变。
-- 只读工具并发预取恢复：`agent_tool_parallel` / `agent_tool_parallel_max` 生效。
-- 新增 `attachment_read`：回看本会话历史图片 / 文档，文档支持 `offset` / `limit` 与页码。
-- 搜索边界对齐：复刻任务强制研究档、`agent_research_fetch_count=0` 回落、抓正文等齐、
-  `#web <URL>` 按本轮问题选段、续写 / 重发复用来源落库。
-- 内置静态发布恢复（`deploy_site`，7801–7860，本机 + 局域网）；`GM_DEPLOY_CMD` 仍可覆盖。
-
-**IDE**
-
-- `lsp_calls` 的 incoming / outgoing 都走真实 LSP `callHierarchy`。
-
-**清理 / 废弃**
-
-- 删除 29 个失效 `parity:*` 与 `test:lifecycle` npm 脚本。
-- 工作流 `tts.speak` 保持删除状态（旧工作流调用会报「不支持的动作」）。
-
-**验证基线**
-
-- `tsc` 0 error；单测 515 pass；集成 67/67；搜索离线评测 10/10 PASS。
-
----
-
-### 3.6.1（2026-12-02）
-
-**多模态与附件（对照 3.5.2 退化修复）**
-
-- 恢复原生视觉：用户图片以多模态 `content` 直发（一次多张）；重新生成 / 修改 / 继续时重附目标消息图片；
-  `image_history_keep > 0` 时最近几条历史图重新附图；`see_image` / 图片 `attachment_read` 把原图附到本轮
-  （`agent_native_vision`，去重后最多 8 张，不落库、不跨轮）。
-- 修改历史消息时附件 reconcile：`reuse_images` / `reuse_docs` 按落盘文件名沿用或删除，新附件追加；
-  清空文档时同步清掉 `doc_text`。
-- 聊天附件、重新解析与提问卡附件的扫描件 PDF 接入逐页 OCR（最多 60 页，复用视觉识别链路）。
-
-**阅读器**
-
-- 同页同层紧邻标题合块；行内公式文本修正（`⌊√n⌋`、`m²` 等）与整行裁图；JS/TS 代码符号图改用 TypeScript AST，Python 优先用本机 `ast` 批量解析（无解释器时回退正则）。
-- 译页导出公式改用 `web/vendor/katex`，修复「缺少 KaTeX 资源」导致公式退回原页裁图。
-
-**Agent 过程纠偏（stepctx 软提示）**
-
-- 工具失败即时诊断：按工具 + 错误特征给出下一步（`edit_file` 先读原文 / `run_command` 拆小命令 / 路径先查目录等），
-  不再只靠「连续失败熔断」。
-- 每轮注入预算与进度提示：剩 3 轮时催收尾；每 20 轮做一次进度自查，避免不限轮任务无限扩范围。
-- 计划体检：里程碑完成时展开下一步；连续失败拆步 / 标 `blocked`；计划停滞时强制 `update_plan` 修订。
-- 计划回标：正文宣称 `S4 已完成` 但计划没标 `done` 时自动提醒补标；`【本轮可执行】` 按 `deps` 列出可并行步骤。
-- 收尾：全部完成但没写 `retro` 时催复盘；`finish` 自动点名计划里未完成的步骤。
-- 跨轮继承：用户说「继续 / 接着 / 下一步」时恢复上一版计划，`plan_patch` 可直接改同一份；新任务不继承。
-- 推理摘要：把上一步 `reasoning` 压成「最后两句 + 结论句」注入下一轮，避免跨轮丢失判断依据。
-- Stop hook 收尾闸门：hook 返回 `block` 时把理由回灌再跑一轮，每回合最多拦 1 次，避免死循环。
-- 计划 ↔ 验收联动：步骤标了 `done` 但挂的验收项未通过时，立即提示先跑 `acceptance`。
-- 输入纠正记录：本轮像在纠正上一轮时记一条「原话 / 纠正」，供表达复盘使用。
-- 后台子代理批次：每轮把后台批次状态写进上下文，提醒模型用 `explore_status` 取结果。
-- 上游「吐出半截正文后断流」也会整步重试（前端先 rewind），不再把半截回答当完成结果落库。
-- 对话过程折叠默认收起；失败也不再自动展开，红点与「查看失败」仍可直接跳转到失败步骤。
-- 自动续跑从 Agent 独立：设置移到「外观与对话 → 对话过程」，工具条「能力」浮层也直接提供关闭 / 无上限开关；不开 Agent 也能调整，非 Agent 模式最多自动续跑 2 次。
-
-**验证基线**
-
-- `tsc` 0 error；单测 543 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow`、
-  `plan-flow`、`agent-p1-flow`、`stepctx-flow`、`stop-hook-flow`、`retry-partial-flow`、`auto-continue-flow` 通过；
-  真实论文解析与译页 E2E 通过。
-
----
-
 ### 3.7.0（2026-12-04）
 
 **使用统计**
@@ -1253,6 +1167,92 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 **验证基线**
 
 - `tsc` 0 error；单测 556 pass（68 文件）；集成脚本 74 个，其中 22 个本地冒烟子集接入 CI（新增 `ask-recover-flow`）。
+
+---
+
+### 3.6.1（2026-12-02）
+
+**多模态与附件（对照 3.5.2 退化修复）**
+
+- 恢复原生视觉：用户图片以多模态 `content` 直发（一次多张）；重新生成 / 修改 / 继续时重附目标消息图片；
+  `image_history_keep > 0` 时最近几条历史图重新附图；`see_image` / 图片 `attachment_read` 把原图附到本轮
+  （`agent_native_vision`，去重后最多 8 张，不落库、不跨轮）。
+- 修改历史消息时附件 reconcile：`reuse_images` / `reuse_docs` 按落盘文件名沿用或删除，新附件追加；
+  清空文档时同步清掉 `doc_text`。
+- 聊天附件、重新解析与提问卡附件的扫描件 PDF 接入逐页 OCR（最多 60 页，复用视觉识别链路）。
+
+**阅读器**
+
+- 同页同层紧邻标题合块；行内公式文本修正（`⌊√n⌋`、`m²` 等）与整行裁图；JS/TS 代码符号图改用 TypeScript AST，Python 优先用本机 `ast` 批量解析（无解释器时回退正则）。
+- 译页导出公式改用 `web/vendor/katex`，修复「缺少 KaTeX 资源」导致公式退回原页裁图。
+
+**Agent 过程纠偏（stepctx 软提示）**
+
+- 工具失败即时诊断：按工具 + 错误特征给出下一步（`edit_file` 先读原文 / `run_command` 拆小命令 / 路径先查目录等），
+  不再只靠「连续失败熔断」。
+- 每轮注入预算与进度提示：剩 3 轮时催收尾；每 20 轮做一次进度自查，避免不限轮任务无限扩范围。
+- 计划体检：里程碑完成时展开下一步；连续失败拆步 / 标 `blocked`；计划停滞时强制 `update_plan` 修订。
+- 计划回标：正文宣称 `S4 已完成` 但计划没标 `done` 时自动提醒补标；`【本轮可执行】` 按 `deps` 列出可并行步骤。
+- 收尾：全部完成但没写 `retro` 时催复盘；`finish` 自动点名计划里未完成的步骤。
+- 跨轮继承：用户说「继续 / 接着 / 下一步」时恢复上一版计划，`plan_patch` 可直接改同一份；新任务不继承。
+- 推理摘要：把上一步 `reasoning` 压成「最后两句 + 结论句」注入下一轮，避免跨轮丢失判断依据。
+- Stop hook 收尾闸门：hook 返回 `block` 时把理由回灌再跑一轮，每回合最多拦 1 次，避免死循环。
+- 计划 ↔ 验收联动：步骤标了 `done` 但挂的验收项未通过时，立即提示先跑 `acceptance`。
+- 输入纠正记录：本轮像在纠正上一轮时记一条「原话 / 纠正」，供表达复盘使用。
+- 后台子代理批次：每轮把后台批次状态写进上下文，提醒模型用 `explore_status` 取结果。
+- 上游「吐出半截正文后断流」也会整步重试（前端先 rewind），不再把半截回答当完成结果落库。
+- 对话过程折叠默认收起；失败也不再自动展开，红点与「查看失败」仍可直接跳转到失败步骤。
+- 自动续跑从 Agent 独立：设置移到「外观与对话 → 对话过程」，工具条「能力」浮层也直接提供关闭 / 无上限开关；不开 Agent 也能调整，非 Agent 模式最多自动续跑 2 次。
+
+**验证基线**
+
+- `tsc` 0 error；单测 543 pass；`attach-recognize-api`、`attachment-read`、`chat-compress`、`chat-vision-flow`、
+  `plan-flow`、`agent-p1-flow`、`stepctx-flow`、`stop-hook-flow`、`retry-partial-flow`、`auto-continue-flow` 通过；
+  真实论文解析与译页 E2E 通过。
+
+---
+
+### 3.6.0（2026-12-01）
+
+**联网搜索**
+
+- 按 3.5.2 全量对齐：Query Planner、深度检索档（弱结果补搜）、逐页抓正文与 `search_fetching/search_read` 进度、
+  `search_stats` 指标、研究台账编号、`sources` / `search.hits/pages` 落库、续写 `search_reuse`、`#web` / `#web <URL>`、
+  研究闸门与缺口提醒、引用编号 / 数字审计（可选 NLI）。
+- 修复：工具名重复导致上游 400 后模型输出 `<web_search>` 标签（前端显示「源码」）。
+- 修复：SSE 读流在分片间隔 >200ms 时会丢数据（tool_call 的 name/id 分片被丢弃）。
+- 新增离线评测与指标脚本：`eval:search`、`search:stats`。
+
+**Agent / 工具**
+
+- worktree 隔离：可写子代理各用一份本地 git 工作区，审批后回写并登记整批 / 逐文件撤销。
+- 子代理 MCP：角色 `mcpServers` 白名单生效，schema 下发 + 执行都放行声明过的 server。
+- `tool_search` 群组解锁、语义检索（BM25 + 本地向量）、`render_check` 截图描述、netwatch 外联审计。
+- 工具名去重、原生 tools 被拒时自动切文本协议（`native_fallback`）。
+
+**能力补齐（P1，对照 3.5.2）**
+
+- 收尾验收子代理接线：`finish` 前独立复核，不通过回灌差距；`agent_acceptance_review` /
+  `agent_acceptance_max_reviews` / `agent_acceptance_model` 生效。
+- 可写子代理在共享沙箱恢复写入（仍走审批）；worktree 隔离保持不变。
+- 只读工具并发预取恢复：`agent_tool_parallel` / `agent_tool_parallel_max` 生效。
+- 新增 `attachment_read`：回看本会话历史图片 / 文档，文档支持 `offset` / `limit` 与页码。
+- 搜索边界对齐：复刻任务强制研究档、`agent_research_fetch_count=0` 回落、抓正文等齐、
+  `#web <URL>` 按本轮问题选段、续写 / 重发复用来源落库。
+- 内置静态发布恢复（`deploy_site`，7801–7860，本机 + 局域网）；`GM_DEPLOY_CMD` 仍可覆盖。
+
+**IDE**
+
+- `lsp_calls` 的 incoming / outgoing 都走真实 LSP `callHierarchy`。
+
+**清理 / 废弃**
+
+- 删除 29 个失效 `parity:*` 与 `test:lifecycle` npm 脚本。
+- 工作流 `tts.speak` 保持删除状态（旧工作流调用会报「不支持的动作」）。
+
+**验证基线**
+
+- `tsc` 0 error；单测 515 pass；集成 67/67；搜索离线评测 10/10 PASS。
 
 ---
 
