@@ -132,7 +132,7 @@ async function resumeLiveOutput(sid) {
   const key = String(sid || '');
   if (!key || _resumingOut.has(key)) return;
   const local = streamOf(key);
-  // 纯文本回放不算「本地流已接管」：它不完整，点「回到实时输出」要换成完整 attach
+  // 恢复等待中的 attach 读取不算「本地流已接管」：点「回到实时输出」要换成完整 attach
   const alreadyLocal = !!local && !local.replay;
   const timedOut = !!(state.recoverTimedOut && state.recoverTimedOut[key]);
   if (!alreadyLocal && !(state.streamingSids && state.streamingSids[key]) && !timedOut) {
@@ -153,8 +153,8 @@ async function resumeLiveOutput(sid) {
       }
       return;
     }
-    // 停掉正在进行的纯文本回放（刷新后 init 自动挂的那条），等它退出再接管：
-    // 否则它会先写 textContent、再 pullState 整块重画，把新接管的实时行冲掉。
+    // 停掉正在进行的 attach 恢复读取，等它退出再接管：
+    // 否则它会先渲染进度快照、再 pullState 整块重画，把新接管的实时行冲掉。
     const old = _replays.get(key);
     if (old) {
       old.takenOver = true;
@@ -184,241 +184,26 @@ async function resumeLiveOutput(sid) {
 function startJobReplay(sid) {
   if (String(state.sessions.current || '') !== String(sid)) return null;
   const curStream = state.streams && state.streams[String(sid)];
-  if (curStream && !curStream.replay) return null;   // 主链路还活着，别重复插行
-  // 已经有一条回放行：直接复用它的句柄，不能再建第二个（否则两套逻辑写同一消息区）
-  if (curStream && curStream.replay) return curStream.replayHandle || null;
+  if (curStream && !curStream.replay) return null;   // 主链路还活着，别动它的 DOM
   const chat = $('#chat');
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  if (!chat || !s) return null;
-  const msgs = s.messages || [];
-  const last = msgs[msgs.length - 1];
-  if (last && last._progress) {
-    // 先把 15 秒前的进度快照行撤掉，避免「快照 + 实时行」两份内容并排
-    const old = chat.querySelector('.msg[data-idx="' + (msgs.length - 1) + '"]');
-    if (old) old.remove();
-  }
-  // 断流时留在页面上的半截实时行还没有落库（没有 data-idx）。回放会从 0 重写
-  // 整轮内容，若继续保留它，同一轮就会在界面上出现两份（正文 / 思考重复）。
-  // data-live 是 stream-core 打的「尚未落库」标记：断流时 finally 仍会给旧行
-  // 写 data-idx（按最后一条消息算），只靠 idx 判断会漏删。
+  if (!chat) return null;
+  // 断流残留的未落库实时行先撤掉；进度快照行保留，由 renderMessages 结构化渲染。
+  // 不再创建纯文本回放行：它会把多轮 text/reasoning 拼成一段，造成流式中途结构错乱。
   chat.querySelectorAll('.msg.ai[data-live]').forEach((n) => n.remove());
-  const row = appendAi('', '', undefined);
-  if (!row) return null;
-  // 回放行也要登记成流：renderMessages 会优先复用它，而不是清掉后按数据重建。
-  // 不登记的话，一次轮询重建就会把 DOM 换掉，而回放的闭包仍往旧节点写，
-  // 界面永远停在「已重新连接，正在同步…」。
-  const host = document.createElement('div');
-  host.className = 'stream-host';
-  if (row.parentNode) {
-    row.parentNode.insertBefore(host, row);
-    host.appendChild(row);
-  }
-  registerStream(sid, host, row);
-  if (state.streams[String(sid)]) state.streams[String(sid)].replay = true;
-  // 回放也写进 live 数据：这样切走再切回时 renderMessages 能按数据重建，
-  // 而不是只剩一张 15 秒前的进度快照
-  liveDrop(sid);
-  const live = liveOf(sid);
-  // 接管后台续写：把上一轮的计划继承到新行，进度从接管那一刻就能接着看
-  if (typeof planSeedFromSession === 'function') planSeedFromSession(row);
-  const content = row._content;
-  // 回放正文必须和正常流式一样走 Markdown：以前用 textContent 直接贴纯文本，
-  // 刷新接管时会看到 ** 加粗、`代码`、列表符号等源码，像「格式错乱」。
-  content.style.whiteSpace = '';
-  const mdLive = document.createElement('div');
-  mdLive.className = 'md-live';
-  const mdTail = document.createElement('div');
-  mdTail.className = 'md-tail';
-  content.appendChild(mdLive);
-  content.appendChild(mdTail);
-  let mdRendered = 0;
-  let mdTailRaw = null;
-  const bar = document.createElement('span');
-  bar.className = 'live-bar';
-  bar.innerHTML = '<span class="live-text" aria-hidden="true">已重新连接，正在同步…</span>'
-                + '<span class="live-sec" aria-hidden="true"></span>';
-  row._wrap.appendChild(bar);
-  const srStatus = document.getElementById('sr-status');
-  if (srStatus) srStatus.textContent = '已重新连接，正在同步';
-  // 注意：这里不能叫 liveText —— 会遮蔽全局的实时数据函数 liveText(L, t)，
-  // 回放 delta 时调用的就变成这个 DOM 元素，抛 TypeError 把整条回放打断。
-  const liveTip = bar.querySelector('.live-text');
-  const liveSec = bar.querySelector('.live-sec');
-  let text = '';
-  let thinkChars = 0;
-  let thinkBox = null;
-  let thinkFolded = false;
-  let timer = 0;
-  let ended = false;
-  let lastStatus = '';
-  const active = () => !ended && row.isConnected
-    && String(state.sessions.current || '') === String(sid);
-  // 找最后一个可定稿的位置（围栏外的空行 / 刚闭合的围栏），避免把半段 Markdown
-  // 切进定稿区后永远不再重渲染。
-  const scanCut = (src, from) => {
-    let i = from, fence = false, cut = from;
-    while (i < src.length) {
-      const nl = src.indexOf('\n', i);
-      const line = nl < 0 ? src.slice(i) : src.slice(i, nl);
-      if (/^\s{0,3}(?:```|~~~)/.test(line)) {
-        fence = !fence;
-        if (!fence && nl >= 0) cut = nl + 1;
-        if (nl < 0) break;
-        i = nl + 1;
-        continue;
-      }
-      if (!fence && nl >= 0 && !line.trim()) cut = nl + 1;
-      if (nl < 0) break;
-      i = nl + 1;
-    }
-    // 尾段过大（单段超长、没有空行）时，按最后一个换行再推进一截，控制每帧解析量。
-    if (src.length - cut > 12000) {
-      const nl = src.lastIndexOf('\n', cut + 12000);
-      if (nl >= cut) cut = nl + 1;
-    }
-    return cut;
-  };
-  const resetMd = () => {
-    mdRendered = 0;
-    mdTailRaw = null;
-    mdLive.innerHTML = '';
-    mdTail.innerHTML = '';
-  };
-  const paint = () => {
-    if (!active()) return;
-    if (text.length < mdRendered) resetMd();      // rewind 后从头重排
-    const cut = scanCut(text, mdRendered);
-    if (cut > mdRendered) {
-      const html = safeRenderMarkdown(text.slice(mdRendered, cut));
-      if (html) mdLive.insertAdjacentHTML('beforeend', html);
-      mdRendered = cut;
-      if (window.enhanceRichMedia) window.enhanceRichMedia(mdLive);
-    }
-    const tail = text.slice(mdRendered);
-    if (mdTailRaw !== tail) {
-      mdTailRaw = tail;
-      mdTail.innerHTML = safeRenderMarkdown(tail);
-      if (window.enhanceRichMedia) window.enhanceRichMedia(mdTail);
-    }
-    scrollToBottom();
-  };
-  const schedule = () => {
-    if (timer) return;
-    timer = setTimeout(() => { timer = 0; paint(); }, 80);
-  };
-  const status = (msg, sec) => {
-    if (!active()) return;
-    const extra = sec == null ? '' : String(sec);
-    // 消息没变、但秒数 / 字数在变（典型是 reasoning 连续回放）也要更新，
-    // 否则刷新后「模型思考中… N 字」会永远停在第一个片段，看起来像卡死。
-    if (msg !== lastStatus) {
-      lastStatus = msg;
-      liveTip.textContent = msg;
-    }
-    if (liveSec.textContent !== extra) liveSec.textContent = extra;
-  };
-  // 回放思考：用与正常流式相同的思考块，把 reasoning 增量实时写进去。
-  // 以前只更新状态条，刷新后正文区看不到思考内容，长思考阶段就像整页冻住。
-  const ensureThink = () => {
-    if (thinkBox) return thinkBox;
-    if (typeof buildThinkBlock !== 'function') return null;
-    // 默认折叠：长思考（几万字）如果强制展开，接管瞬间会把整屏刷成未渲染的
-    // 思考原文，正文被顶到很远；折叠后标题实时显示字数，需要时再手动展开。
-    thinkBox = buildThinkBlock('', false);
-    thinkBox.classList.add('replay-think');
-    if (content && content.parentNode) content.parentNode.insertBefore(thinkBox, content);
-    return thinkBox;
-  };
-  const foldThink = () => {
-    if (!thinkBox || thinkFolded) return;
-    thinkFolded = true;
-    try {
-      if (typeof foldTransition === 'function') {
-        foldTransition(thinkBox, thinkBox._body, false,
-                       { cls: 'open', positive: true, ms: 180 });
-      } else {
-        thinkBox.classList.remove('open');
-      }
-      if (thinkBox._label) thinkBox._label.textContent = '已思考 · ' + thinkChars + ' 字';
-    } catch (e) { /* 折叠失败不影响后续输出 */ }
-  };
-  const handle = {
-    event(obj) {
-      if (!obj || ended) return;
-      const t = obj.type;
-      if (t === 'base') {
-        // 续写任务的起点正文：先补到空行上，再接本次新增的增量
-        foldThink();
-        text = String(obj.text || '');
-        liveSetText(live, text);
-        status('正在输出…', '');
-        schedule();
-      } else if (t === 'delta') {
-        foldThink();
-        text += obj.text || '';
-        liveText(live, obj.text);
-        if (lastStatus !== '正在输出…') status('正在输出…', '');
-        schedule();
-      } else if (t === 'plan') {
-        // 接管首帧会补发当前计划快照（carried=true）；之后模型更新计划也走这里
-        livePlan(live, obj.plan || obj);
-        if (typeof planRender === 'function') planRender(row, obj);
-      } else if (t === 'rewind') {
-        const n = Math.max(0, parseInt(obj.chars, 10) || 0);
-        if (n > 0 && text) {
-          text = text.slice(0, Math.max(0, text.length - n));
-          schedule();
-        }
-      } else if (t === 'reasoning') {
-        const piece = String(obj.text || '');
-        thinkChars += piece.length;
-        liveReasoning(live, piece);
-        // 上一段思考已经折叠（中间出过正文）：新的思考另起一块
-        if (thinkFolded) { thinkBox = null; thinkFolded = false; }
-        const box = ensureThink();
-        if (box && box._body) box._body.appendChild(document.createTextNode(piece));
-        if (box && box._label) box._label.textContent = '思考中 · ' + thinkChars + ' 字';
-        status('模型思考中…', thinkChars ? (thinkChars + ' 字') : '');
-        schedule();
-      } else if (t === 'tool') {
-        foldThink();
-        status('调用 ' + (obj.name || '工具') + '…', '');
-      } else if (t === 'tool_done') {
-        status((obj.ok === false ? '工具失败：' : '完成：') + (obj.name || ''), '');
-      } else if (t === 'model_wait') {
-        status('等待上游响应…', obj.timeout ? ('最长 ' + obj.timeout + 's') : '');
-      } else if (t === 'model_ready') {
-        status('上游已响应，正在生成…', '');
-      } else if (t === 'retry') {
-        foldThink();
-        status('上游中断（' + (obj.why || '未知') + '），正在重试…',
-               obj.delay_ms ? ('等待 ' + Math.ceil(obj.delay_ms / 1000) + 's') : '');
-      } else if (t === 'warn' || t === 'error') {
-        status(obj.message || '…', '');
-      } else if (t === 'end_reason') {
-        status('本轮结束，正在同步结果…', '');
-      }
-    },
-    finish() {
-      ended = true;
-      if (timer) { clearTimeout(timer); timer = 0; }
-      unregisterStream(sid, false);   // 连 host 一起撤掉，之后按落库消息重画
-      liveDrop(sid);                  // 回放结束：结果已落库，实时数据作废
-    },
-  };
-  const stNow = state.streams && state.streams[String(sid)];
-  if (stNow) stNow.replayHandle = handle;
-  return handle;
+  chat.querySelectorAll('.stream-host').forEach((h) => {
+    if (!h.querySelector('.msg')) h.remove();
+  });
+  return null;
 }
 
-/* 进行中的 attach 回放（按 sid）：手动「回到实时输出」时用它把旧回放停掉，
-   避免纯文本回放与完整流式渲染两套逻辑同时往消息区写。 */
+/* 进行中的 attach 恢复（按 sid）：手动「回到实时输出」时用它把旧读取停掉，
+   避免恢复读取与完整流式渲染两套逻辑同时写消息区。 */
 const _replays = new Map();
 // 同一会话只允许一条 attach 等待：stop / init / 断流收尾重复调用时复用同一个 Promise，
 // 否则多个 reader 会同时回放同一批事件、重复写 DOM。
 const _jobWaits = new Map();
 
-/* 断线后任务仍在后台跑：挂 attach，边回放边渲染，结束后再拉一次状态对齐。
+/* 断线后任务仍在后台跑：挂 attach 等待结束，期间用结构化进度快照刷新；结束后再拉一次状态对齐。
    返回 { ok, reason }：ok 只代表「任务确实结束了」；reason 是 attach 回放里的
    end_reason（断流期间服务端算好的结束原因，用于补一条带原因的通知）。 */
 function waitJobThenRefresh(sid) {
@@ -443,7 +228,7 @@ async function _waitJobThenRefresh(key) {
     try { if (prev.stop) prev.stop(); } catch (e) { /* 已关闭 */ }
   }
   _replays.set(key, h);
-  const pullState = async () => {
+  const pullState = async (scroll = true) => {
     const st = await fetch('/api/state', { headers: { 'X-Auth-Token': TOKEN } });
     if (!st.ok) return null;
     const d = await st.json();
@@ -457,14 +242,20 @@ async function _waitJobThenRefresh(key) {
       renderMessages();
       if (typeof renderPendingCards === 'function') renderPendingCards();
       renderContextBar(d.context);
-      scrollToBottom(true);
+      if (scroll) scrollToBottom(true);
     }
     // 后端还在跑就返回 false：不能提前收尾，否则界面把光标收掉、结果却还没落库
     return running.indexOf(String(sid)) < 0;
   };
   let reason = null;
   let sawDone = false;          // attach 回放到 done 事件 = 这一轮确实正常收尾
-  const replay = startJobReplay(sid);
+  // 中途恢复只保留结构化进度快照：先拉一次最新状态，之后每 5 秒刷新一次；
+  // 纯文本回放行会丢 step/tool 边界，已移除。
+  try { await pullState(); } catch (e) { /* 首帧拉取失败不阻塞 attach */ }
+  startJobReplay(sid);
+  const poll = setInterval(() => {
+    if (!h.takenOver) pullState(false).catch(() => {});
+  }, 5000);
   try {
     const res = await fetch('/api/chat/attach', {
       method: 'POST',
@@ -474,11 +265,10 @@ async function _waitJobThenRefresh(key) {
     if (!res.ok || !res.body) {
       // 没有可挂的任务（已结束 / 已过期）：以 /api/state 的 streaming 为准
       if (h.takenOver) return { ok: false, reason: 'taken-over' };
-      if (replay) replay.finish();
       return { ok: (await pullState()) === true, reason: reason, done: sawDone };
     }
     const reader = res.body.getReader();
-    // 手动「回到实时输出」时用它立刻掐断这条回放，避免两套流同时写消息区
+    // 手动「回到实时输出」时用它立刻掐断恢复读取，避免两套流同时写消息区
     h.stop = () => { try { reader.cancel(); } catch (e) { /* 已关闭 */ } };
     const dec = new TextDecoder();
     let buf = '';
@@ -495,7 +285,6 @@ async function _waitJobThenRefresh(key) {
         if (!line) continue;
         let obj;
         try { obj = JSON.parse(line); } catch (e) { continue; }
-        if (replay) replay.event(obj);
         if (obj.type === 'end_reason') reason = obj.reason || null;
         if (obj.type === 'done') { sawDone = true; finished = true; break; }
       }
@@ -503,18 +292,16 @@ async function _waitJobThenRefresh(key) {
     // 已被完整接管：不 pullState（会把刚接管的实时行整块重画掉）
     if (h.takenOver) return { ok: false, reason: 'taken-over' };
     try { reader.cancel(); } catch (e) { /* 已关闭 */ }
-    if (replay) replay.finish();
     // 只有 /api/state 明确确认「不在跑」才算恢复完成；拉取失败（null）必须继续重试，
     // 否则一次网络抖动就会把仍在后台等待回答的任务当成已结束。
     return { ok: (await pullState()) === true, reason: reason, done: sawDone };
   } catch (e) {
     if (h.takenOver) return { ok: false, reason: 'taken-over' };
-    if (replay) replay.finish();
     // attach 断了：补一次状态，但只有「后端确认不在跑」才算恢复完成
     try { return { ok: (await pullState()) === true, reason: reason, done: sawDone }; }
     catch (e2) { return { ok: false, reason: reason, done: sawDone }; }
   } finally {
-    if (replay) replay.finish();
+    clearInterval(poll);
     if (_replays.get(key) === h) _replays.delete(key);
   }
 }

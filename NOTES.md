@@ -14782,3 +14782,32 @@
   - `setUiMode` 改为只提交 `{ ui_mode }` 增量；原先回传整份配置会被 `/api/config` 的增量校验拒绝（静默失败），导致只写 localStorage、服务端仍是旧模式。
 - 验证：9/9 通过——重启后首页注入 solo、同进程切 IDE 后注入 ide、同进程刷新保留 IDE、停服再启动即使 localStorage 是 ide 也回到 Solo。
 - 相关代码/指令：`ts/apps/server/src/index.ts`、`ts/apps/server/src/static.ts`、`web/index.html`、`web/ide-core.js`。
+
+## [2026-12-04] 流式渲染结构混乱 RCA：回放预览丢失 step/tool 边界
+
+- 现象：长回合流式中途出现段落粘连、同一段文字像被覆盖、工具步骤消失；完成后自动恢复。
+- 证据：`Barotruama模组开发`（`s_7a1326564494`）最后一条 `_progress` 有 101 blocks / 44 tools / 28 text blocks；把 28 个 text 块直接 `join('')`（不加分隔）得到的文字与截图逐字吻合，而最终 `content` 是带空行的独立段落。
+- 根因：
+  - 中途 DOM 是增量投影：正常流走 `stream-core` 的 `acc` + `md-live/md-tail`；刷新/断线走 `recover.js` 的纯文本回放预览。
+  - `recover.js` 没有 `step` 分支，`tool`/`tool_done` 只更新状态条文字，不建工具卡、不切段；多轮 text/reasoning 被拼成一段/一个 think 块。
+  - 正常流式虽处理 `step`，但 `pushText('\n\n')` 在 `answerClosed=true` 时直接返回，边界依赖 CSS 间距；`scanLive` 只在围栏外空行切，片段 Markdown 独立解析，嵌套列表/引用/表格/HTML 块仍会被切断。
+  - 完成时 `done` 用 `doneBlocks` 全量重建（`buildBlocksView`），结构才恢复。
+- 已排除：`content-visibility:auto` + `contain-intrinsic-size:auto 80px`。受控实验中开/关该 CSS，两段文字 overlap 均为 -16px，布局无差异。
+- P0（已实施）：
+  - `recover.js` 移除纯文本回放行，刷新/断线只用结构化 `_progress` 快照（`blocks`/`tools`），每 5 秒刷新且不强制滚底；`startJobReplay` 只清理 `data-live` 残留与空 `stream-host`。
+  - `stream-core.js` 的 `step` 显式收口上一轮正文（`flushReveal` + 重置游标 + `answerClosed=true`），下一步文字新建 `.content`；删除 `pushText('\n\n')` 隐式切段。
+  - 验证：mock SSE 4/4（两个 step → 两段正文、两个 think 块；回放不建预览行）；真实中途刷新 4/4（结构化过程折叠 + 工具卡、无 data-live/stream-host、有「回到流式输出」）；浏览器提问/停止 9/9；`tsc` 与 `node --check` 通过。
+- P1/P2（已实施，见下一条）：块级增量 Markdown 替换 `scanLive` 片段解析；step/tool 后结构对账与长回合回放探针。
+- 验证标准：任意事件前缀的 DOM part 序列必须等于对应 blocks；回放 done 前结构等于 `buildBlocksView`；嵌套 Markdown 任意切分不得出现未闭合/孤立标签；长回合 25/50/75/100% 截图回归。
+- 报告：`docs/test-reports/stream-structure-rca-2026-12-04.md`。
+
+## [2026-12-04] 流式渲染 P1/P2：块级增量 + 结构对账
+
+- 问题/决策：`scanLive` 原来只在围栏外的空行切块，松散列表 / 引用 / 表格 / HTML 块会被切成两段（有序列表重新编号、引用断链、表格提前闭合）；这是「流式中途结构乱、完成后自愈」的最后一环。
+- 方案：
+  - `web/markdown.js` 新增纯函数 `scanStreamBlocks(text, from)`：逐行判断块边界，围栏 / 列表 / 引用 / 缩进代码 / HTML 容器块只在闭合后定稿；空行只有在「下一行不延续当前块」时才算边界；列表 / 引用 / 缩进代码在没看到下一块前留在尾巴区。
+  - `stream-core.js` 的 `scanLive` 委托该函数；`.md-live` 只追加完整块，`.md-tail` 从切点整体重渲染当前未闭合块。
+  - 删除超长尾巴按最后一个换行硬切的兜底：超过 `TAIL_RENDER_MAX` 且无块边界时整段走 `textContent`，等块闭合再解析，避免把表格 / 列表拦腰截断。
+  - 新增 `auditLiveStructure()`：delta（250ms 节流）/ `step` / `tool_done` / `beginProcessPhase` 时检查正文段挂载与 `liveRendered ≤ revealPos ≤ acc.length`；不一致就 `repaintSegment()` 重建当前正文段，不动过程卡与提问卡；选字中跳过。
+- 验证：`ts/tests/unit/stream_block_scan.test.ts` 7/7（松散列表 / 嵌套列表 / 引用 / 表格 / 围栏 / HTML / 30 步长回合，逐字符前缀比较增量与一次性渲染的标签数）；`bun test tests/unit` 647/647；`node --check` 与 `bunx tsc --noEmit` 通过。
+- 相关代码/指令：`web/markdown.js`（`scanStreamBlocks` / `window.MarkdownStream`）、`web/stream/stream-core.js`（`scanLive` / `paintLive` / `repaintSegment` / `auditLiveStructure`）、`ts/tests/unit/stream_block_scan.test.ts`。

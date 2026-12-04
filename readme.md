@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.7.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.7.1-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,13 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.7.1 主要变化（2026-12-04）**
+
+- **流式渲染结构修复**：刷新 / 断线回放改用结构化进度快照（`blocks` / `tools`），不再用纯文本预览；`step` 显式收口上一段正文，长回合中途不再出现段落粘连、同一段文字像被覆盖、工具步骤消失，完成后才自愈。
+- **块级增量 Markdown**：流式定稿改为按块边界切分，列表、引用、表格、代码围栏与 HTML 块只在真正闭合后上屏，嵌套结构不会被拦腰截断。
+- **结构安全网**：每个 delta / step / tool_done 后检查正文段的增量偏移与挂载关系，错位时只重建当前正文段；新增长回合回放回归探针。
+- **测试基线**：`bun test tests/unit` 647 pass / 0 fail。
 
 **3.7.0 主要变化（2026-12-04）**
 
@@ -1013,6 +1020,20 @@ KaTeX 与 highlight.js 都已内置在 `web/vendor`（本地优先，CDN 仅作�
 ---
 
 ## 13. 变更记录
+
+### 3.7.1（2026-12-04）
+
+**流式渲染结构修复**
+
+- 刷新 / 断线恢复不再先渲染纯文本预览：直接使用服务端 `_progress` 快照里的 `blocks` / `tools`，回放过程中就能看到正确的思考折叠、工具卡与正文分段。
+- `step` 事件显式收口上一段正文并另起 `.content`，删除用 `pushText('\n\n')` 隐式切段的旧逻辑；多轮 narration 不再粘成一段。
+- 流式定稿从「围栏外见空行就切」改为块级边界扫描：松散列表、引用、缩进代码、表格、HTML 容器块只在闭合后定稿，避免有序列表重新编号、引用断链、表格提前闭合。
+- 新增结构对账安全网：每个 delta（250ms 节流）/ `step` / `tool_done` 检查正文段挂载与增量偏移，不一致时只重建当前正文段，不触碰过程卡与提问卡；用户正在选字时跳过。
+- 新增回归探针 `ts/tests/unit/stream_block_scan.test.ts`：对松散列表、嵌套列表、引用、表格、围栏代码、HTML 块和 30 步长回合逐字符前缀验证，增量渲染与一次性渲染的结构标签数完全一致。
+
+**测试基线**
+
+- `tsc` 0 错误；`bun test tests/unit` 647 pass / 0 fail。
 
 ### 3.7.0（2026-12-04）
 

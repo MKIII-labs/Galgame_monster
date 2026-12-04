@@ -418,6 +418,120 @@ function _tableAlign(sep) {
   });
 }
 
+/* ---------- 流式块边界 ----------
+   流式时不能「见空行就定稿」：空行可能落在松散列表、引用、缩进代码或 HTML 块
+   内部，切开会把同一个块渲染成两段（有序列表重新编号 / 引用断链 / 表格提前闭合）。
+   这里只返回「最后一个确定已闭合的块」的行首偏移：
+   定稿区只追加完整块，尾巴区从该偏移整体重渲染当前未闭合块。 */
+const _STREAM_HTML_TAGS = new Set([
+  'div', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
+  'details', 'summary', 'blockquote', 'pre', 'figure', 'figcaption',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
+  'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'form', 'fieldset',
+]);
+
+function scanStreamBlocks(text, from) {
+  const s = String(text == null ? '' : text);
+  let cut = Math.max(0, Math.min(Number(from) || 0, s.length));
+  let i = cut;
+  let fence = '';
+  let kind = '';          // para | list | quote | code | html
+  let htmlTag = '';
+  const stripCr = (line) => (line.endsWith('\r') ? line.slice(0, -1) : line);
+  const indentOf = (line) => {
+    let n = 0;
+    const lead = /^[ \t]*/.exec(line)[0];
+    for (let k = 0; k < lead.length; k++) n += lead[k] === '\t' ? 4 : 1;
+    return n;
+  };
+  // 只认「行首就是列表标记」；`2.` 这种参数还没到的半行也算，避免提前切走
+  const listStart = (line) => /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line);
+  const fenceOf = (line) => {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    return m ? { mark: m[1], rest: m[2] } : null;
+  };
+  const closedAt = (line, tag) => new RegExp('</' + tag + '\\s*>', 'i').test(line);
+
+  while (i < s.length) {
+    const nl = s.indexOf('\n', i);
+    const isLast = nl < 0;                 // 最后一行还没收到换行
+    const line = stripCr(isLast ? s.slice(i) : s.slice(i, nl));
+    if (!isLast) i = nl + 1;
+
+    if (fence) {
+      const fo = fenceOf(line);
+      if (fo && fo.mark.charAt(0) === fence.charAt(0)
+          && fo.mark.length >= fence.length && !fo.rest.trim()) {
+        fence = '';
+        kind = '';
+        cut = isLast ? s.length : i;       // 围栏刚闭合：整块可定稿
+      }
+      if (isLast) break;
+      continue;
+    }
+    const fo = fenceOf(line);
+    if (fo) {
+      fence = fo.mark;
+      kind = '';
+      if (isLast) break;
+      continue;
+    }
+
+    if (kind === 'html') {
+      if (closedAt(line, htmlTag)) {
+        kind = '';
+        htmlTag = '';
+        cut = isLast ? s.length : i;
+      }
+      if (isLast) break;
+      continue;                            // HTML 块内部（含空行）一律不切
+    }
+
+    if (!line.trim()) {
+      if (isLast) break;
+      // 空行只有「下一行不会延续当前块」时才是边界。没看到下一行就先不定稿，
+      // 否则松散的列表 / 引用会在流式中途被切成两段。
+      let j = i;
+      let next = null;
+      while (j < s.length) {
+        const n2 = s.indexOf('\n', j);
+        const l2 = stripCr(n2 < 0 ? s.slice(j) : s.slice(j, n2));
+        if (l2.trim()) { next = l2; break; }
+        if (n2 < 0) break;
+        j = n2 + 1;
+      }
+      const carry = next !== null && (
+        (kind === 'list' && (listStart(next) || indentOf(next) > 0))
+        || (kind === 'quote' && /^\s*>/.test(next))
+        || (kind === 'code' && indentOf(next) >= 4)
+      );
+      if (!carry) {
+        // 列表 / 引用 / 缩进代码后面没有新块：可能是这一块还没写完，继续留在尾巴区
+        if (next === null && (kind === 'list' || kind === 'quote' || kind === 'code')) {
+          continue;
+        }
+        cut = i;
+        kind = '';
+      }
+      continue;
+    }
+
+    if (!kind) {
+      const hm = /^\s*<([A-Za-z][\w-]*)[\s/>]/.exec(line);
+      if (hm && _STREAM_HTML_TAGS.has(hm[1].toLowerCase())) {
+        const tag = hm[1].toLowerCase();
+        if (closedAt(line, tag)) { kind = ''; cut = isLast ? s.length : i; }
+        else { kind = 'html'; htmlTag = tag; }
+      } else if (listStart(line)) { kind = 'list'; }
+      else if (/^\s*>/.test(line)) { kind = 'quote'; }
+      else if (indentOf(line) >= 4) { kind = 'code'; }
+      else { kind = 'para'; }
+    }
+    if (isLast) break;
+  }
+  return { cut, fence: fence !== '' };
+}
+
 function renderBlocks(lines) {
   let html = '';
   let i = 0;
@@ -564,4 +678,9 @@ function _renderMarkdown(src) {
 // KaTeX 加载完成后清掉旧缓存：缓存里可能存的是 math-pending 的 HTML
 function clearMarkdownCache() {
   _mdCache.clear();
+}
+
+// 流式块边界与渲染器：stream-core 与单测共用（纯函数）
+if (typeof window !== 'undefined') {
+  window.MarkdownStream = { scanBlocks: scanStreamBlocks, render: renderMarkdown };
 }

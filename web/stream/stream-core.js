@@ -661,26 +661,10 @@ async function streamChat(extra, resume, attach, opts) {
     textNode = null;
   };
 
-  // 从 from 往后找最后一个可定稿的位置：围栏外的空行，或刚闭合的围栏行。
-  // 只在围栏外切，定稿区里的 Markdown 才不会被切成半截。
-  const scanLive = (text, from) => {
-    let i = from, fence = false, cut = from;
-    while (i < text.length) {
-      const nl = text.indexOf('\n', i);
-      const line = nl < 0 ? text.slice(i) : text.slice(i, nl);
-      if (/^\s{0,3}(?:```|~~~)/.test(line)) {
-        fence = !fence;
-        if (!fence && nl >= 0) cut = nl + 1;   // 围栏刚闭合：这一块已经完整，可以定稿
-        if (nl < 0) break;
-        i = nl + 1;
-        continue;
-      }
-      if (!fence && nl >= 0 && !line.trim()) cut = nl + 1;
-      if (nl < 0) break;
-      i = nl + 1;
-    }
-    return { cut, fence };
-  };
+  // 从 from 往后找最后一个可定稿的块边界。围栏 / 列表 / 引用 / 缩进 / 表格 /
+  // HTML 块都只在真正闭合后才切；尾巴区从切点整体重渲染当前未闭合块，
+  // 不再把片段单独解析（嵌套结构被拦腰截断的根因）。
+  const scanLive = (text, from) => scanStreamBlocks(text, from);
 
   // 流式时把「可能是协议标记的前半截」压在缓冲里：
   // 模型吐 `<tool calls>` 或 ```tool 是分片到达的，直接上屏会先闪出 `<tool cal` / ```to
@@ -728,21 +712,7 @@ async function streamChat(extra, resume, attach, opts) {
     const view = acc.slice(0, revealPos);      // 只渲染「已经追上来的」部分
     const { cut, fence } = scanLive(view, liveRendered);
     tailFence = fence;
-    let next = cut;
-    // 尾巴太长说明模型卡在一个超长段落 / 未闭合代码块里：
-    // 围栏外就整段推进定稿区（只切到最后一行，半行留在尾巴），
-    // 围栏内则退回纯文本，避免每帧高亮几千行代码。
-    if (view.length - next > TAIL_RENDER_MAX && !fence) {
-      // 超长尾巴：优先在「段落边界」推进定稿区，不在段落中间切。
-      // 以前按最后一个换行切，切点落在段落内部，前后两半格式不一致（列表被拦腰截断）。
-      const para = view.lastIndexOf('\n\n', next + TAIL_RENDER_MAX);
-      if (para >= next) {
-        next = para + 2;
-      } else {
-        const nl = view.lastIndexOf('\n');
-        if (nl >= next) next = nl + 1;
-      }
-    }
+    const next = cut;
     if (next > liveRendered) {
       const html = safeRenderMarkdown(view.slice(liveRendered, next));
       if (html) {
@@ -758,9 +728,9 @@ async function streamChat(extra, resume, attach, opts) {
       liveRendered = next;
     }
     const tail = holdBackPartialMarker(view.slice(liveRendered));
-    if (tail.length > TAIL_RENDER_MAX && (fence || tailIsPlain(tail))) {
-      // 只有「未闭合代码围栏」或纯文本才退回 textContent：超长 Markdown 段落
-      // 直接贴原文会出现 ** / ` / 列表符号，看起来像格式错乱。
+    if (tail.length > TAIL_RENDER_MAX) {
+      // 尾巴长到这个程度还没有块边界（超长段落 / 代码 / 列表）：
+      // 不再按换行硬切（会把列表、表格拦腰截断），整段退回纯文本等块闭合。
       tailBox.className = 'md-tail plain';
       tailBox.textContent = tail;
     } else if (!fence && tailIsPlain(tail)) {
@@ -783,6 +753,39 @@ async function streamChat(extra, resume, attach, opts) {
       if (typeof followScroll === 'function') followScroll();
       else scrollToBottom(true);
     }
+  };
+
+  /* 结构安全网：增量渲染只是数据的一份投影。偏移 / 挂载关系一旦对不上，
+     当场重建当前正文段，而不是等整轮结束的全量重排「自己好起来」。 */
+  let lastAuditAt = 0;
+  const repaintSegment = () => {
+    if (!c || !c.isConnected) return;
+    if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
+    if (revealRaf) { cancelAnimationFrame(revealRaf); revealRaf = 0; }
+    c.textContent = '';
+    liveBox = null;
+    tailBox = null;
+    textNode = null;
+    liveRendered = Math.max(0, Math.min(liveRendered, acc.length));
+    revealPos = Math.max(liveRendered, Math.min(revealPos, acc.length));
+    ensureLive();
+    paintLive();
+    startReveal();
+  };
+  const auditLiveStructure = () => {
+    if (!liveEnabled || !c || !c.isConnected || !liveBox) return;
+    if (selectionInside(tailBox)) return;      // 正在选字：等松手后再查
+    const bad = !liveBox.isConnected || !tailBox || !tailBox.isConnected
+      || liveBox.parentNode !== c || tailBox.parentNode !== c
+      || cur.parentNode !== c
+      || liveRendered < 0 || revealPos < liveRendered || revealPos > acc.length;
+    if (!bad) return;
+    if (window.console && console.warn) {
+      console.warn('[stream] 正文增量偏移异常，重建当前段', {
+        segStart, liveRendered, revealPos, acc: acc.length,
+      });
+    }
+    repaintSegment();
   };
 
   // 重绘间隔自适应：短尾按 30fps 追；长尾 / 未闭合代码围栏 / 后台标签页逐档降频，
@@ -838,6 +841,7 @@ async function streamChat(extra, resume, attach, opts) {
     if (isFinishTool(toolName)) return;           // finish 不产生过程卡，正文继续
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
     flushReveal();                                // 先把已收到的字全部落屏
+    auditLiveStructure();                         // 收口前对一次账，错位就重建这段
     ensureFlow();                                 // 在当前正文段之后开过程组
     segStart = acc.length;
     liveRendered = acc.length;
@@ -866,6 +870,10 @@ async function streamChat(extra, resume, attach, opts) {
       return;
     }
     ensureLive();
+    if (Date.now() - lastAuditAt > 250) {   // 每 250ms 对一次账，成本可忽略
+      lastAuditAt = Date.now();
+      auditLiveStructure();
+    }
     schedulePaint();             // acc 已累加，这里只触发重绘
     startReveal();               // 按帧把新到的文字「写」上屏
   };
@@ -1162,8 +1170,19 @@ async function streamChat(extra, resume, attach, opts) {
           row._toolGroup = null;
           row._toolStep = obj.n || 0;
           if (row._recallTip) { row._recallTip.remove(); row._recallTip = null; }
-          // 上一轮的正文与这一轮之间留一个空行，最终 markdown 才不会粘成一段
-          if (acc && acc.slice(-2) !== '\n\n') { acc += '\n\n'; pushText('\n\n'); }
+          // 显式收口上一轮正文：下一步的 text 必须另起 .content 段。
+          // 不能再用 pushText('\n\n')——answerClosed=true 时它会被空白守卫吞掉，
+          // 下一段文字仍落进旧段，多轮 narration 就会粘成一段（流式中途结构错乱）。
+          if (liveBox) flushReveal();
+          auditLiveStructure();
+          if (acc && acc.slice(-2) !== '\n\n') acc += '\n\n';
+          segStart = acc.length;
+          liveRendered = acc.length;
+          revealPos = acc.length;
+          answerClosed = true;
+          liveBox = null;
+          tailBox = null;
+          textNode = null;
           thinkBox = buildThinkBlock('', false);
           thinkBox._step = obj.n || 0;
           thinkBox._label.textContent = '步骤 ' + (obj.n || 1) + ' · 思考中…';
@@ -1528,6 +1547,7 @@ async function streamChat(extra, resume, attach, opts) {
             finishSkillCard(_sq.shift(), obj);
             const _si = liveToolQ[obj.name];
             if (_si && _si.length) liveToolDone(live, _si.shift(), obj);
+            auditLiveStructure();
             scrollToBottom();
             continue;
           }
@@ -1563,6 +1583,7 @@ async function streamChat(extra, resume, attach, opts) {
                         row, sid);
           if (!card) scrollToBottom();
           else followProcessStep(card);
+          auditLiveStructure();           // 工具落定后对一次账：正文段不能被工具卡挤坏
         } else if (obj.type === 'diagram') {
           // archify 产物：对话内嵌一张可交互图卡（URL 免鉴权、仅本机可访问）
           const item = obj.item || {};

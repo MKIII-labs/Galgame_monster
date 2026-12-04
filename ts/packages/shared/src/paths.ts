@@ -39,7 +39,7 @@ function readAppVersion(): string {
       /* 继续尝试下一个位置 */
     }
   }
-  return "3.7.0";
+  return "3.7.1";
 }
 
 export const APP_VERSION = readAppVersion();
