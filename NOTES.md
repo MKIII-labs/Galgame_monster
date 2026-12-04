@@ -14909,3 +14909,16 @@
   - 微光点浅色改为蓝色（原来的白点在浅底上会消失）；pleased 光晕从浅蓝 `.72` 收到蓝色 `.46`，避免浅底上“发光但看不见”。轨道环 `border-radius` 同步改 50%。
 - 验证：headless Edge 截图 30 / 44 / 64px × 浅色 / 深色 × 9 状态；并排对比 100 / 92 / 90 / 88 / 85% 后选 90%，圆形底板上留白更均衡；球面高光可见，concerned 的琥珀光晕与降饱和仍清楚，无控制台错误。临时验证页 `web/_avatar_check.html` 用完已删除。
 - 相关：`web/css/base-chat.css`；`docs/design/ai-avatar-companion-2026-12-04/avatar-lightness-options.html`（A 标记已落地）、`ai-avatar-companion-v2-2026-12-04.html`（§6 视觉系统与全部演示组件已同步为圆形 + 18/32）、`icon-avatar-comparison.html`（顶部注明蓝底白星对照为历史记录）。README 只写“品牌四芒星头像”，不含形状 / 明暗描述，无需改。
+
+## [2026-12-04] 头像四维审计：强制色缺失、状态可读性与单活跃缺口
+
+- 问题/决策：对当前“品牌星灵”头像做视觉 / 体验 / 技术 / 场景四维审计。结论：视觉方向成立（浅底蓝星 + 圆形 + 18/32），下一阶段应从“加细节”转向“可测量”：补无障碍、状态可读性与视觉回归。
+- 关键证据：
+  - `forced-colors: active`（Edge headless + CDP 模拟）下，`.avatar` 的 `background-image`、`box-shadow` 与 `::before background` 全部计算为 `none`，头像完全消失。报告里给出并实测了“圆形 CanvasText 描边 + ✦ 字形”的兜底。
+  - 9 状态矩阵显示 aware / writing / waiting 主要靠光晕；writing 仅 `3°` / `1.1px`，waiting 仅 `0.6px` / `.98`，30px 下形状语义偏弱。
+  - 当前会话 9 个 avatar 节点；1440×900 下 2 个、2400px 高下 4 个在跑 `ava-breathe`。计时器是单活跃，但 CSS 呼吸不是，和“历史消息保持静态”文案不一致。
+  - `AvatarState.PRIORITY` 导出但无消费点，状态判定是后写覆盖；现有 `avatar_state.test.ts` 5/5 通过，但没有头像视觉 / DOM 回归测试。
+  - 对比度：星形对底板浅色 3.44–4.14:1、深色 5.59–7.05:1（≥3:1）；浅色底板描边约 1.43:1、深色 2.25:1，球体轮廓偏弱。
+- 报告：`docs/design/ai-avatar-companion-2026-12-04/avatar-design-audit-2026-12-04.html`；矩阵资产 `assets/avatar-audit-matrix.png`。
+- 优先级：P0 强制色兜底；P1 低唤醒状态形状线索、未配置密钥改为中性、视觉回归矩阵；P2 高对比主题、尺寸自适应通道、品牌连续性、优先级收口。
+- 相关代码：`web/css/base-chat.css`、`web/avatar-state.js`、`web/chat.js`、`web/new-home.js`、`web/stream/stream-core.js`。
