@@ -317,7 +317,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 终端 | 内置终端面板（`Ctrl+\``），支持多页签、中断、清屏、重启与高度记忆 |
 | 调试 | Node/CDP 与 Python（debugpy）调试：断点、单步、变量与调用栈；Python 未安装 debugpy 时给出安装提示 |
 | 语义索引 | Python 语言服务：诊断、大纲、定义 / 引用 / 实现、悬停文档、符号重命名；可在设置里关闭 `lsp_enabled` |
-| 构建与检查 | `Shift+Alt+F` 格式化；ruff 检查、gcc 语法检查与 C/C++ 构建；LaTeX 编译 / 清理 / PDF 打开 |
+| 构建与检查 | `Shift+Alt+F` 格式化；ruff 检查、gcc 语法检查与 C/C++ 构建；LaTeX 编译 / 清理 / PDF 打开；外部命令异步执行，不阻塞对话与终端 |
 | 预览与导出 | Markdown 分栏预览（`Ctrl+Shift+V`）与 PDF 导出；网页静态预览 / 本机 dev server 反代；PDF / Word / PPT 转交沉浸式阅读器 |
 | AI 能力 | Tab 补全（可配最大行数，`Tab` 接受 / `Esc` 关闭）、`Ctrl+I` 内联改写、`Ctrl+Alt+I` 选中追问、AI 改动审阅 |
 | 外部编辑 | 一键在本机 VS Code 中打开当前沙箱；可只读导入 VS Code 设置与扩展清单；当前不提供第三方扩展宿主 |
@@ -937,7 +937,7 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | TS 单测 | `cd ts; bun test` | 707 pass / 0 fail（103 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 28 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 28/28，`chat-compress` 为已知失败 |
-| IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 长任务期间轻量接口仍返回；工具探测缓存生效 |
+| IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |

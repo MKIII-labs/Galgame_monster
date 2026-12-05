@@ -7,7 +7,6 @@
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { cleanSandbox } from "../domain/agent.ts";
 import { invalidateTree } from "../domain/agent/fsApi.ts";
 import { relPath, resolvePath, SandboxError } from "../domain/agent/sandbox.ts";
@@ -32,6 +31,7 @@ import {
   buildC, C_EXTS, clearToolCache, formatWithToolchain, gccCheck, ruffCheck, toolchainStatus,
 } from "../domain/toolchain.ts";
 import { loadConfig } from "../domain/config.ts";
+import { runProcess } from "../domain/processRunner.ts";
 import {
   buildLatex, cleanLatex, findEngine, outlineLatex,
 } from "../domain/latex.ts";
@@ -344,7 +344,7 @@ route("/api/ide/tex/build")(async (h) => {
   if (!abs.toLowerCase().endsWith(".tex")) {
     return jsonResponse({ ok: false, error: "只能编译 .tex 文件" }, 400, h.req);
   }
-  const res = buildLatex(g.sandbox, relPath(g.sandbox, abs), loadConfig());
+  const res = await buildLatex(g.sandbox, relPath(g.sandbox, abs), loadConfig());
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
@@ -712,19 +712,18 @@ route("/api/ide/export_pdf")(async (h) => {
   const tmpHtml = join(tmp, "page.html");
   try {
     writeFileSync(tmpHtml, html, "utf8");
-    const r = spawnSync(exe, [
+    const r = await runProcess(exe, [
       "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
       "--print-to-pdf=" + outAbs,
       "file:///" + tmpHtml.replace(/\\/g, "/"),
-    ], { timeout: 90_000, encoding: "buffer", windowsHide: true });
-    if (r.error && /timed?\s*out/i.test(r.error.message ?? "")) {
+    ], { timeoutMs: 90_000, maxBytes: 4 * 1024 * 1024, killTree: true });
+    if (r.timedOut) {
       return jsonResponse({ ok: false, error: "PDF 生成超时（90 秒）" }, 500, h.req);
     }
     if (!existsSync(outAbs)) {
-      const msg = (r.stderr ? Buffer.from(r.stderr as Uint8Array).toString("utf8") : "")
-        .trim().slice(0, 300);
+      const msg = r.stderr.toString("utf8").trim().slice(0, 300);
       return jsonResponse(
-        { ok: false, error: `PDF 生成失败：${msg || "浏览器没有输出文件"}` }, 500, h.req,
+        { ok: false, error: `PDF 生成失败：${msg || r.error || "浏览器没有输出文件"}` }, 500, h.req,
       );
     }
   } finally {

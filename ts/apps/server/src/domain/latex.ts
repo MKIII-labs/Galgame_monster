@@ -5,10 +5,10 @@
  * 与 Python 的差异：超时后尽力杀进程树（Windows 用 taskkill /T），
  * 不保证像 psutil 那样完整回收。
  */
-import { spawnSync } from "node:child_process";
 import { readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { relPath } from "./agent/sandbox.ts";
+import { runProcess } from "./processRunner.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -57,21 +57,6 @@ export function findEngine(cfgIn: unknown): [string, string] {
     if (found) return [found, name];
   }
   return ["", ""];
-}
-
-function killTree(pid: number | undefined): void {
-  if (!pid) return;
-  try {
-    if (process.platform === "win32") {
-      spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], {
-        windowsHide: true, stdio: "ignore",
-      });
-    } else {
-      process.kill(pid, "SIGKILL");
-    }
-  } catch {
-    /* 进程可能已经退出 */
-  }
 }
 
 /** 从日志里抽错误：-file-line-error 与传统 `! ...` + `l.N` 两种格式。 */
@@ -142,7 +127,7 @@ function isFile(path: string): boolean {
 }
 
 /** 编译一个 .tex 主文件。返回结构化结果（不抛异常）。 */
-export function buildLatex(root: string, rel: string, cfgIn: unknown): Dict {
+export async function buildLatex(root: string, rel: string, cfgIn: unknown): Promise<Dict> {
   const absTex = resolve(root, rel);
   if (!isFile(absTex)) return { ok: false, error: `文件不存在：${rel}`, errors: [] };
   const src = readIfExists(absTex);
@@ -203,23 +188,23 @@ export function buildLatex(root: string, rel: string, cfgIn: unknown): Dict {
 
   for (const cmd of rounds) {
     const [exe0, ...args] = cmd;
-    const r = spawnSync(exe0, args, {
-      cwd: workdir, timeout: TIMEOUT * 1000, encoding: "buffer", windowsHide: true,
+    const r = await runProcess(exe0, args, {
+      cwd: workdir,
+      timeoutMs: TIMEOUT * 1000,
+      maxBytes: 16 * 1024 * 1024,
+      killTree: true,
     });
-    if (r.error) {
-      const msg = r.error.message ?? String(r.error);
-      if (/timed?\s*out/i.test(msg)) {
-        killTree(r.pid);
-        return fail({
-          ok: false, ms: Date.now() - t0,
-          error: `编译超时（${TIMEOUT} 秒）`, errors: parseErrors(rawOut),
-        });
-      }
-      return fail({ ok: false, error: `启动 ${kind} 失败：${msg}`, errors: [] });
+    if (r.timedOut) {
+      return fail({
+        ok: false, ms: Date.now() - t0,
+        error: `编译超时（${TIMEOUT} 秒）`, errors: parseErrors(rawOut),
+      });
     }
-    rawOut += (r.stdout ? Buffer.from(r.stdout as Uint8Array).toString("utf8") : "")
-      + (r.stderr ? Buffer.from(r.stderr as Uint8Array).toString("utf8") : "");
-    if (r.status !== 0) {
+    if (r.error) {
+      return fail({ ok: false, error: `启动 ${kind} 失败：${r.error}`, errors: [] });
+    }
+    rawOut += r.stdout.toString("utf8") + r.stderr.toString("utf8");
+    if (!r.ok) {
       failed = true;
       break;
     }

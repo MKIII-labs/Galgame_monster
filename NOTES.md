@@ -15222,7 +15222,8 @@
 - P0：`web/ide-term.js` 的 clear/interrupt 补 `session_id`；`domain/terminal.ts` 创建终端后无条件写 `BY_SID`；`ide-core.js` 记录 `truncated` 并拦截截断文件保存。新增 `ts/tests/unit/ide_term_contract.test.ts`（VM 加载前端脚本，捕获真实请求体）与 `ide-tools.ts` 新页签映射用例。
 - 编辑体验：标签加 `data-path`，`ideSetDirty` 只增删当前标签圆点；`ideExpanded` 保存展开状态并在重绘时恢复；`ide_autosave` 落地 off/afterDelay/onFocusChange（按文件独立计时）；命令面板新增「保存全部文件」。
 - 智能提示/调试：Monaco `registerHoverProvider('python')` 接 `/api/ide/lsp/hover`；`ideLspEligible` 受 `lsp_enabled` 门禁；调试调用栈/变量/输出按签名增量更新；LSP 增加并发启动合并、死亡拒绝 pending、退出清理。
-- 性能：`toolchain.ts` 改异步 `runProcess`，工具探测 30s 缓存 + `force` 清缓存；`api/git.ts` 的 status/diff/log 改异步实现。
+- 性能：`toolchain.ts` 改异步 `runProcess`，工具探测 30s 缓存 + `force` 清缓存；`latex.ts` 的 `buildLatex` 与 `/api/ide/export_pdf` 也改异步，`processRunner` 新增 `killTree` 选项统一超时回收；`api/git.ts` 的 status/diff/log 改异步实现。
+- 性能实测：假 ruff 3020ms 期间 tools/status 371ms；假 LaTeX 3102ms 期间 393ms；假浏览器 2592ms 期间 4ms；工具状态 force 52.8ms vs 缓存 4.6ms。
 - 工具管理：IDE 活动栏新增「开发工具」侧栏，展示 python/ruff/gcc/cxx/gdb/clangd/clang-format 可用性。
 - 测试：`bun run verify` 707 pass / 103 文件；CI 冒烟 28/28（新增 ide-complete、ide-review、lsp-stub）；`ide-perf.ts` 实测 lint 3197ms 期间 tools/status 537ms 返回，工具状态 force 56ms vs 缓存 4.6ms；UI 冒烟 32/33（仅缺样例 PDF）。
 - 报告：`docs/IDE_OPTIMIZATION_REPORT_2026-12-05.md`。

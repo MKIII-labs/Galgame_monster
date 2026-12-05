@@ -9,7 +9,7 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/ide-perf.ts
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ROOT } from "../../packages/shared/src/paths.ts";
@@ -76,13 +76,25 @@ writeFileSync(cSrc, [
   "}",
 ].join("\n"), "utf8");
 
-const ruffExe = resolve(fakeDir, isWin ? "ruff.exe" : "ruff");
-const built = Bun.spawnSync([cc, "-O0", "-o", ruffExe, cSrc], { stdout: "pipe", stderr: "pipe" });
+const r = resolve(fakeDir, isWin ? "ruff.exe" : "ruff");
+const built = Bun.spawnSync([cc, "-O0", "-o", r, cSrc], { stdout: "pipe", stderr: "pipe" });
 if (built.exitCode !== 0) {
   console.log("skip ide-perf：假 ruff 编译失败\n" + built.stderr.toString());
   cleanup();
   process.exit(0);
 }
+// 同一个「睡 2.5 秒」的假程序兼作 LaTeX 引擎与 PDF 浏览器；
+// 名字里带 latexmk 让 buildLatex 只跑一轮，缩短压测时间。
+const slowExe = resolve(fakeDir, isWin ? "latexmk.exe" : "latexmk");
+copyFileSync(r, slowExe);
+writeFileSync(resolve(box, "doc.tex"), [
+  "\\documentclass{article}", "\\begin{document}", "x", "\\end{document}", "",
+].join("\n"), "utf8");
+// 引擎路径在配置里显式指定；服务启动后每次构建都会重新读配置。
+writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({
+  chat_context_limit: 128000, agent_acceptance_review: false, agent_plan_review: false,
+  latex_engine: slowExe,
+}), "utf8");
 
 const proc = Bun.spawn({
   cmd: [process.execPath, "apps/server/src/index.ts"],
@@ -92,6 +104,7 @@ const proc = Bun.spawn({
     GM_PORT: "0",
     GM_TOKEN: TOKEN,
     GM_DATA_DIR: dataDir,
+    GAL_EDGE: slowExe,
     PATH: fakeDir + PATH_SEP + (process.env.PATH ?? ""),
   },
   stdout: "pipe",
@@ -152,6 +165,35 @@ async function main(): Promise<void> {
   check("lint 确实执行了长任务", lintMs >= 2400 && lint["ok"] === true,
     `lint ${lintMs}ms ${JSON.stringify(lint)}`);
 
+  // ---- 1b. LaTeX 编译异步化 ----
+  const texStarted = Date.now();
+  const texP = post(base, "/api/ide/tex/build", { path: "doc.tex" });
+  await Bun.sleep(120);
+  const texStatusStarted = Date.now();
+  const texStatus = await post(base, "/api/ide/tools/status", {});
+  const texStatusMs = Date.now() - texStatusStarted;
+  const tex = await texP;
+  const texMs = Date.now() - texStarted;
+  check("LaTeX 编译期间轻量接口未被阻塞", texStatusMs < 1000 && texStatus["ok"] === true,
+    `tools/status ${texStatusMs}ms（build 总耗时 ${texMs}ms）`);
+  check("LaTeX 编译确实异步执行了长任务", texMs >= 2400 && tex["__status"] === 200,
+    `build ${texMs}ms ${JSON.stringify(tex)}`);
+
+  // ---- 1c. PDF 导出异步化 ----
+  const pdfStarted = Date.now();
+  const pdfP = post(base, "/api/ide/export_pdf", {
+    html: "<html><body>perf</body></html>", name: "preview.md",
+  });
+  await Bun.sleep(120);
+  const pdfStatusStarted = Date.now();
+  const pdfStatus = await post(base, "/api/ide/tools/status", {});
+  const pdfStatusMs = Date.now() - pdfStatusStarted;
+  const pdf = await pdfP;
+  const pdfMs = Date.now() - pdfStarted;
+  check("PDF 导出期间轻量接口未被阻塞", pdfStatusMs < 1000 && pdfStatus["ok"] === true,
+    `tools/status ${pdfStatusMs}ms（export 总耗时 ${pdfMs}ms）`);
+  check("PDF 导出确实异步执行了长任务", pdfMs >= 2400, `export ${pdfMs}ms ${JSON.stringify(pdf)}`);
+
   // ---- 2. 工具探测缓存 ----
   const forceTimes: number[] = [];
   for (let i = 0; i < 5; i += 1) {
@@ -173,6 +215,8 @@ async function main(): Promise<void> {
 
   console.log(`工具状态：force 平均 ${forceAvg.toFixed(2)}ms，缓存平均 ${cachedAvg.toFixed(2)}ms`);
   console.log(`长任务并发：lint ${lintMs}ms 期间 tools/status ${statusMs}ms 返回`);
+  console.log(`LaTeX 并发：build ${texMs}ms 期间 tools/status ${texStatusMs}ms 返回`);
+  console.log(`PDF 并发：export ${pdfMs}ms 期间 tools/status ${pdfStatusMs}ms 返回`);
 
   if (failures.length) {
     console.log("FAIL ide-perf");

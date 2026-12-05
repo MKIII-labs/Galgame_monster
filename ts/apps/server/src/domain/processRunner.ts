@@ -5,7 +5,7 @@
  * - stdout / stderr 以 Buffer 返回（git status 的 -z 输出需要按字节解析）；
  * - 启动失败（如 ENOENT）不抛异常，放在 error 字段里由调用方转成业务错误。
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 export interface ProcessResult {
   code: number | null;
@@ -26,6 +26,8 @@ export interface ProcessOptions {
   timeoutMs?: number;
   maxBytes?: number;
   signal?: AbortSignal;
+  /** 超时 / 中止时连子进程树一起杀（Windows 用 taskkill /T）。 */
+  killTree?: boolean;
 }
 
 export function runProcess(
@@ -63,6 +65,16 @@ export function runProcess(
     let settled = false;
 
     const kill = (): void => {
+      if (opts.killTree && child.pid && process.platform === "win32") {
+        try {
+          spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+            windowsHide: true, stdio: "ignore",
+          });
+          return;
+        } catch {
+          /* 回落普通 kill */
+        }
+      }
       try {
         child.kill("SIGKILL");
       } catch {
