@@ -20,7 +20,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { APP_VERSION, DATA_DIR } from "@gm/shared";
-import { buildHtml } from "./render.ts";
+import { buildHtml, sanitize } from "./render.ts";
 import { redactHtml } from "./redact.ts";
 import * as pkg from "./package.ts";
 import { htmlToPng } from "./image.ts";
@@ -70,7 +70,7 @@ function stampName(): string {
 
 /** 写入一个本机预览页；内容不像 HTML 时返回 null。 */
 export function save(html: unknown, title = ""): Dict | null {
-  const s = String(html ?? "");
+  const s = sanitize(String(html ?? ""));
   if (!s.trim() || s.length > MAX_HTML) return null;
   const low = s.slice(0, 2000).toLowerCase();
   if (!low.includes("<html") || !low.includes("<body")) return null;

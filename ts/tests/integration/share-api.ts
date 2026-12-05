@@ -142,6 +142,19 @@ async function main(): Promise<void> {
   });
   check("保存预览页", saved["ok"] === true && String(saved["id"]).startsWith("sh_")
     && String(saved["url"]).startsWith("/share/"), JSON.stringify(saved));
+  // 落盘前必须消毒：脚本、事件属性、javascript: 链接都不能留
+  const dirty = await post(base, "/api/share/save", {
+    html: '<html><body><p>ok</p><script>alert(1)</script>'
+      + '<a href="javascript:alert(2)">x</a><img src="x" onerror="alert(3)"></body></html>',
+    title: "脏",
+  });
+  const dirtyHtml = dirty["ok"] === true
+    ? await (await fetch(`${base}${String(dirty["url"])}`)).text()
+    : "";
+  check("保存前消毒", dirty["ok"] === true && dirtyHtml.includes("ok")
+    && !/<\/?script/i.test(dirtyHtml)
+    && !/onerror/i.test(dirtyHtml)
+    && !/javascript:/i.test(dirtyHtml), dirtyHtml.slice(0, 240));
   const badSave = await post(base, "/api/share/save", { html: "not html" });
   check("非 HTML 400", badSave["__status"] === 400
     && badSave["error"] === "分享内容为空或过大", JSON.stringify(badSave));
