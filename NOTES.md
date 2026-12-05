@@ -15188,3 +15188,11 @@
 - 脚本：`today-bar.js` 支持「无折叠条」模式（面板常开、不写 localStorage）；切到「今日」页签时 `gmTodayRefresh(0)` 刷新。
 - 验证：检查器打开后 6 个页签可见；今日页日期「12-05 周六」，3 日程 / 2 进行中 / 0 待办，单列 295px；页面 `overflow=0`，对话列 `#today-bar` 数量为 0。
 - 首页白缝：移走今日条后，`#chat` 的 32px 顶内边距直接露在空态氛围层上方；用 `#chat:has(> #empty) { padding-top: 0 }` 修掉，同时把 32px 加回 `.empty.nh` 的 padding-top（≤900 时 24+32），保证内容位置与 3.7.2 一致（实测 6vh 下内容偏移 86px，与 3.7.2 的 32 + clamp 相同）。
+
+## [2026-12-05] 版本 3.7.2 → 3.7.3（发布收尾）
+
+- 版本单一源：`version.json` 3.7.3；`app/store.py`、`main.py`（含 `_version4` 注释）、`ts/packages/shared/src/paths.ts`、`desktop/package.json`、`desktop/package-lock.json` 同步。
+- README：徽章、顶部 3.7.3 主要变化、变更记录与测试基线更新；`docs/` 被 `.gitignore` 忽略，设计文档保持本地。
+- 修复：`/api/compose` 先校验动作再检查密钥，`misc-api` 从失败恢复，集成冒烟 25/25。
+- 验证：`tsc` 0；`bun test tests/unit` 705 pass / 0 fail（102 文件）；pytest 4 项；集成冒烟 25/25；`ui_probe` 桌面/移动 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33/34，剩余 1 项为已知长会话首屏 CLS 0.2881。
+- 坑：`ui_smoke --reader` 必须给项目沙箱内、`data/` 之外的 PDF；给 `data/` 下的文件会 400。

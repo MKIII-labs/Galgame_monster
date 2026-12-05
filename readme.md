@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.7.2-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.7.3-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,15 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.7.3 主要变化（2026-12-05）**
+
+- **Solo 模式界面重构**：消息、输入卡、待发送托盘、空态与 AI 预览统一到 800px 内容列；输入卡改为 `--bg-input` + 14px 圆角 + 阴影，深浅色层级更清楚；侧栏清理重复宽度变量与 42px 遗留留白。
+- **触屏与收起态**：触屏消息操作默认只露一个「更多」，展开后按钮组换行；收起输入区改用 `inert` 移出 Tab 序；提问标记跟随输入区高度，不再压住折叠按钮。
+- **今日概览移入检查器**：对话列不再显示工作台日程；检查器新增「今日」页签，单列展示今日日程 / 进行中 / 待办，保留刷新与「在工作台打开」。
+- **首页空态修复**：氛围层铺满对话区顶部，消除白缝；问候内容保持 3.7.2 的垂直位置。
+- **接口校验顺序**：`/api/compose` 先校验动作，再检查 API 密钥；无效动作返回 `bad_action`，不再被 `no_key` 抢先。
+- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25；UI 探针 `overflow_x=0`、`console_errors=[]`。`ui_smoke` 33/34，剩余 1 项是已知的长会话首屏 CLS（0.2881），与本次改动无关。
 
 **3.7.2 主要变化（2026-12-04）**
 
@@ -917,8 +926,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 635 项通过 |
-| TS 单测 | `cd ts; bun test` | 635 pass / 0 fail（94 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 705 项通过 |
+| TS 单测 | `cd ts; bun test` | 705 pass / 0 fail（102 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 25 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 79 个脚本；当前 78/79，`chat-compress` 为已知失败 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
@@ -1033,6 +1042,30 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.7.3（2026-12-05）
+
+**Solo 模式界面重构**
+
+- 新增 `--content-w: 800px`，消息、输入卡、待发送托盘、空态与 AI 预览共用；桌面 `#chat` 用 `scrollbar-gutter: stable both-edges`，消息列与输入卡中线对齐。
+- 输入卡改为 `--bg-input` + `--radius-lg` + 默认阴影，聚焦叠加 `--ring`；正文行高统一 `--lh-loose`。
+- 侧栏删除被覆盖的 `--sidebar-w` 定义与 3 处 42px 遗留 `padding-top`；触屏消息操作改为「更多」入口，按钮组展开后换行。
+- 收起输入区使用 `inert` 移出 Tab 序；切会话 / 重新提问会先展开再聚焦；qmarks 跟随输入区高度。
+- 首页空态氛围层铺满对话区顶部，消除白缝，内容位置与 3.7.2 一致。
+
+**今日概览移入检查器**
+
+- 新增第 6 个「今日」页签；对话列不再显示工作台日程条。
+- 检查器内改为单列（今日日程 / 进行中 / 待办），去掉折叠条与 42vh 限高；刷新与「在工作台打开」常显。
+
+**修复**
+
+- `/api/compose` 先校验动作再检查密钥，无效动作返回 `bad_action`，不再返回 `no_key`。
+
+**测试基线**
+
+- `tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25。
+- UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33/34，剩余 1 项为已知长会话首屏 CLS。
 
 ### 3.7.2（2026-12-04）
 
