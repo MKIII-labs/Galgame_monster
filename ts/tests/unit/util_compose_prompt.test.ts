@@ -5,7 +5,9 @@
  * 不会在后续改动中丢失。
  */
 import { describe, expect, test } from "bun:test";
-import { buildComposePrompt, composeRuleFor } from "../../apps/server/src/api/compose.ts";
+import {
+  buildComposePrompt, composeRuleFor, pickRelevantTips,
+} from "../../apps/server/src/api/compose.ts";
 
 describe("compose 提示词：结构保持", () => {
   test("polish / shorten / expand 都要求保持输入结构", () => {
@@ -66,11 +68,74 @@ describe("compose 提示词：结构保持", () => {
     expect(auto).toContain("3–5 段");
   });
 
+  test("只优化指令，不直接执行任务", () => {
+    const rule = composeRuleFor("deep", "", false, "task") || "";
+    const p = buildComposePrompt(rule, "deep", "你来写一份我的简历", { style: "task" });
+    expect(p).toContain("你是在优化指令，不是执行指令");
+    expect(p).toContain("不要提前产出");
+  });
+
+  test("质量要求展开规则进入提示词", () => {
+    const rule = composeRuleFor("deep", "", false, "task") || "";
+    const p = buildComposePrompt(rule, "deep", "做一个宣传页面，要高质量、现代化", {
+      style: "task", quality: true,
+    });
+    expect(p).toContain("质量要求展开");
+    expect(p).toContain("视觉语言");
+    expect(p).toContain("响应式");
+  });
+
   test("buildComposePrompt 保留原文与 JSON 输出约束", () => {
     const rule = composeRuleFor("polish", "", false, "auto") || "";
     const prompt = buildComposePrompt(rule, "polish", "1. 改登录页\n2. 加测试");
     expect(prompt).toContain("1. 改登录页");
     expect(prompt).toContain("2. 加测试");
     expect(prompt).toContain('"text"');
+  });
+
+  test("deep 要求 rubric，不再让模型自评分", () => {
+    const rule = composeRuleFor("deep", "", false, "trae") || "";
+    const prompt = buildComposePrompt(rule, "deep", "帮我看看这个", { style: "trae" });
+    expect(prompt).toContain('"rubric"');
+    expect(prompt).toContain("goal_preserved");
+    expect(prompt).toContain("factual_grounding");
+    expect(prompt).not.toContain("score_before");
+  });
+
+  test("deep 提示词可携带事实区块", () => {
+    const rule = composeRuleFor("deep", "", false, "trae") || "";
+    const prompt = buildComposePrompt(rule, "deep", "改一下这个按钮", {
+      style: "trae",
+      ctxBlock: "\n\n<facts>\n[f1] kind=active_file source=editor value=web/composer.js\n</facts>",
+    });
+    expect(prompt).toContain("<facts>");
+    expect(prompt).toContain("web/composer.js");
+  });
+
+  test("第二遍使用专用规则，不再重复完整扩写规则", () => {
+    const refine = composeRuleFor("deep", "", true, "trae") || "";
+    expect(refine).toContain("第二遍");
+    expect(refine).toContain("只补");
+    expect(refine).toContain("本次固定使用 trae 风格");
+    expect(refine).not.toContain("单段输入：拆成 3–5 段");
+    expect(refine).not.toContain("提示词优化器");
+  });
+
+  test("deep 提示词包含优先级与 few-shot", () => {
+    const rule = composeRuleFor("deep", "", false, "trae") || "";
+    const prompt = buildComposePrompt(rule, "deep", "帮我改一下这个按钮", { style: "trae" });
+    expect(prompt).toContain("优先级");
+    expect(prompt).toContain("示例");
+    expect(prompt).toContain("clarify");
+  });
+
+  test("表达复盘只挑与本次输入相关的条目", () => {
+    const tips = [
+      { prev: "把登录页按钮改一下", fix: "我是指设置页" },
+      { prev: "今天天气怎么样", fix: "不是问天气" },
+    ];
+    const got = pickRelevantTips("登录页按钮点击没反应", tips, 2);
+    expect(got).toHaveLength(1);
+    expect(String(got[0]["prev"])).toContain("登录页");
   });
 });

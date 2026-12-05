@@ -434,6 +434,32 @@
   font-size: var(--fs-sm); line-height: var(--lh); color: var(--text);
   scrollbar-width: thin;
 }
+/* 段落级部分应用：每段可单独勾选 */
+.cp-block {
+  display: flex; align-items: flex-start; gap: 6px;
+  padding: 2px 4px; border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.cp-block:hover { background: var(--bg); }
+.cp-block + .cp-block { margin-top: 4px; }
+.cp-check { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.cp-block-text { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+/* 原文里没有的新增段落：左侧绿条，方便一眼分辨补了什么 */
+.cp-new { border-left: 2px solid var(--ok); }
+.cp-questions {
+  margin-top: 8px; display: flex; flex-direction: column; gap: 2px;
+  font-size: var(--fs-xs); color: var(--text-dim);
+}
+.cp-q { line-height: var(--lh); }
+.cp-answer {
+  display: block; width: 100%; margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  background: var(--bg); color: var(--text);
+  font: inherit; font-size: var(--fs-sm); line-height: var(--lh);
+  resize: vertical;
+}
+.cp-answer:focus { outline: none; border-color: var(--accent); }
 .cp-notes { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-2xs); color: var(--text-dim); }
 .cp-notes b { font-weight: var(--fw-bold); color: var(--text); }
 .cp-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

@@ -37,7 +37,7 @@ const CMP_COMMANDS = [
   { cmd: '/settings',  desc: '打开设置',                kind: 'local', group: '视图' },
   { cmd: '/theme',     desc: '切换浅色 / 深色主题', kind: 'local', group: '视图' },
   { cmd: '/polish',    desc: 'AI 润色当前输入',         kind: 'ai', action: 'polish', group: 'AI' },
-  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（按五问补全）', kind: 'ai', action: 'deep', group: 'AI' },
+  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（自动扩写，可切换任务单）', kind: 'ai', action: 'deep', group: 'AI' },
   { cmd: '/spec',      desc: 'AI 改成规格（目标/范围/边界/验收）', kind: 'ai', action: 'spec', group: 'AI' },
   { cmd: '/shorten',   desc: 'AI 精简当前输入',         kind: 'ai', action: 'shorten', group: 'AI' },
   { cmd: '/expand',    desc: 'AI 扩写当前输入',         kind: 'ai', action: 'expand', group: 'AI' },
@@ -301,12 +301,37 @@ function cmpRefPayload() {
   });
 }
 
-/* 深改的最小上下文：当前沙箱 + 已挂 # 引用（只传定位与短节选，不传整段会话）。 */
+/* 深改的最小上下文：当前沙箱 + 当前文件 / 选区 + 已挂 # 引用（只传定位与短节选，不传整段会话）。 */
 function cmpDeepContext() {
   const s = (typeof curSession === 'function' ? curSession() : null) || {};
+  const inp = cmpInput();
+  let selection = null;
+  if (inp && Number(inp.selectionEnd) > Number(inp.selectionStart)) {
+    const a = Number(inp.selectionStart) || 0;
+    const b = Number(inp.selectionEnd) || 0;
+    const t = String(inp.value || '').slice(a, b).slice(0, 400);
+    if (t) selection = { text: t, start: a, end: b };
+  }
+  const active = (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideOpen)
+    ? String(state.ideOpen) : '';
+  const attachments = [];
+  ((typeof state !== 'undefined' && state.pendingImages) || []).slice(0, 4).forEach((im, i) => {
+    attachments.push({ kind: 'image', name: '图片 ' + (i + 1), mime: String((im && im.mime) || ''), size: 0 });
+  });
+  ((typeof state !== 'undefined' && state.pendingDocs) || []).slice(0, 4).forEach((d) => {
+    attachments.push({
+      kind: 'doc',
+      name: String((d && d.name) || '附件'),
+      mime: String((d && d.mime) || ''),
+      size: Number((d && d.size) || 0),
+    });
+  });
   return {
     sandbox: String(s.sandbox || ''),
     mode: String((typeof state !== 'undefined' && state.uiMode) || ''),
+    active_file: active,
+    selection,
+    attachments: attachments.slice(0, 6),
     refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
       type: String(r.type || ''),
       path: String(r.path || ''),
@@ -374,7 +399,11 @@ async function _precheckRun(text) {
   _precheckLastSentAt = Date.now();
   cmpUpdateHint();
   try {
-    const r = await api('/api/compose', { text: text, action: 'check' });
+    const payload = { text: text, action: 'check', context: cmpDeepContext() };
+    if (typeof state !== 'undefined' && state.sessions && state.sessions.current) {
+      payload.session_id = String(state.sessions.current);
+    }
+    const r = await api('/api/compose', payload);
     if (!r || !r.ok) return;          // 失败静默：预检不该影响输入
     _precheckApply(r);
     _precheckSeen.set(text, {
@@ -785,7 +814,15 @@ function cmpSetHint(html) {
   if (el) el.innerHTML = html;
 }
 
-function cmpShowUndo(before) {
+/* 反馈埋点：只记事件与规模，不发送任何正文；失败静默，不影响输入。 */
+function cmpComposeFeedback(event, extra) {
+  try {
+    const payload = Object.assign({ event: event }, extra || {});
+    Promise.resolve(api('/api/compose/feedback', payload)).catch(() => {});
+  } catch (e) { /* 忽略 */ }
+}
+
+function cmpShowUndo(before, action) {
   const el = $('#composer-hint');
   if (!el) return;
   el.innerHTML = '已优化 · <button type="button" class="cmp-undo">撤销</button>';
@@ -794,6 +831,7 @@ function cmpShowUndo(before) {
     b.onclick = () => {
       const inp = cmpInput();
       if (inp) { inp.value = before; autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); }
+      cmpComposeFeedback('undo', { action: action || '' });
     };
   }
 }
@@ -835,7 +873,10 @@ function cmpApplyPrecheckRewrite() {
   _improveSeq++;                       // 作废在飞的润色请求
   inp.value = next;
   autoGrow(); cmpUpdateClear(); cmpUpdateHint();
-  cmpShowUndo(before);
+  cmpShowUndo(before, 'precheck');
+  cmpComposeFeedback('apply', {
+    action: 'precheck', input_chars: before.length, output_chars: next.length,
+  });
   // 模型没把握的地方写成（待确认：…）：选中第一处，用户直接打字替换
   const m = /（待确认：[^）]*）|\(待确认:[^)]*\)/.exec(next);
   if (m) {
@@ -872,7 +913,7 @@ function cmpHideDeepPreview() {
   _deepPreview = null;
 }
 
-/* 深度具体化预览：不直接覆盖输入框，先展示具体度 / 假设 / 待确认，再决定应用。 */
+/* 深度具体化预览：不直接覆盖输入框，先展示检查项 / 依据 / 假设 / 待确认，再决定应用。 */
 function cmpShowDeepPreview(before, data, pass) {
   const box = $('#compose-preview');
   if (!box) return;
@@ -880,8 +921,12 @@ function cmpShowDeepPreview(before, data, pass) {
   const d = _deepPreview.data;
   const gaps = Array.isArray(d.gaps) ? d.gaps : [];
   const assumptions = Array.isArray(d.assumptions) ? d.assumptions : [];
-  const sb = Number(d.score_before) || 0;
-  const sa = Number(d.score_after) || 0;
+  const rubric = (d.rubric && typeof d.rubric === 'object' && !Array.isArray(d.rubric)) ? d.rubric : null;
+  const rubricKeys = ['goal_preserved', 'factual_grounding', 'actionability',
+    'structure', 'voice', 'clarification_fit'];
+  const rubricVals = rubric ? rubricKeys.map((k) => Number(rubric[k]) || 0) : [];
+  const warnings = Array.isArray(d.warnings) ? d.warnings : [];
+  const facts = Array.isArray(d.facts_used) ? d.facts_used : [];
   const style = d.style === 'clarify' ? 'clarify' : (d.style === 'trae' ? 'trae' : 'task');
   const isClarify = style === 'clarify';
   const styleLabel = style === 'trae' ? 'Trae 扩写' : (isClarify ? '需要补充' : '任务单');
@@ -898,11 +943,20 @@ function cmpShowDeepPreview(before, data, pass) {
   styleTag.textContent = styleLabel;
   const score = document.createElement('span');
   score.className = 'cp-score';
-  score.textContent = isClarify ? '信息不足' : (sa ? ('具体度 ' + sb + ' → ' + sa) : '已具体化');
+  if (rubric) {
+    const okN = rubricVals.filter((v) => v >= 3).length;
+    score.textContent = '检查 ' + okN + '/' + rubricVals.length;
+    score.title = '目标 / 事实 / 可执行 / 结构 / 口吻 / 澄清：' + rubricVals.join(' / ');
+  } else {
+    score.textContent = isClarify ? '信息不足' : '已具体化';
+  }
   const close = document.createElement('button');
   close.type = 'button'; close.className = 'cp-close';
   close.textContent = '✕'; close.title = '关闭';
-  close.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
+  close.onclick = () => {
+    cmpComposeFeedback('dismiss', { action: 'deep', style: style });
+    cmpHideDeepPreview(); cmpUpdateHint();
+  };
   head.appendChild(title); head.appendChild(styleTag); head.appendChild(score); head.appendChild(close);
 
   const meta = document.createElement('div');
@@ -910,19 +964,76 @@ function cmpShowDeepPreview(before, data, pass) {
   const bits = [isClarify ? '先补充具体内容与操作方向' : '风格：' + styleLabel];
   if (assumptions.length) bits.push('补了 ' + assumptions.length + ' 条假设');
   if (gaps.length) bits.push(gaps.length + ' 条待确认');
-  const ctx = cmpDeepContext();
-  const refN = (ctx.refs || []).length;
-  if (ctx.sandbox || refN) {
+  if (facts.length) {
+    const kinds = new Set(facts.map((f) => String((f && f.kind) || '')));
     const parts = [];
-    if (ctx.sandbox) parts.push('工作目录');
-    if (refN) parts.push(refN + ' 条引用');
-    bits.push('已带入 ' + parts.join(' + '));
+    if (kinds.has('workspace')) parts.push('工作目录');
+    if (kinds.has('active_file') || kinds.has('selection')) parts.push('当前文件');
+    if (Array.from(kinds).some((k) => k.indexOf('ref:') === 0)) parts.push('引用');
+    if (kinds.has('session_memory') || kinds.has('recent_user')) parts.push('会话');
+    bits.push('已带入 ' + (parts.join(' + ') || (facts.length + ' 条事实')));
+  }
+  if (warnings.length) bits.push(warnings.length + ' 条提示');
+  if (d.judge && typeof d.judge === 'object') bits.push('独立评审');
+  const ch = (d.changes && typeof d.changes === 'object') ? d.changes : null;
+  const addedN = Number(ch && ch.added) || 0;
+  const removedN = Number(ch && ch.removed) || 0;
+  if (addedN || removedN) {
+    const cp = [];
+    if (addedN) cp.push('新增 ' + addedN + ' 行');
+    if (removedN) cp.push('改写 ' + removedN + ' 行');
+    bits.push(cp.join(' · '));
   }
   meta.textContent = bits.join(' · ') || '未改动目标，只补了必要结构';
 
   const text = document.createElement('div');
   text.className = 'cp-text';
-  text.textContent = String(d.text || '');
+  const blocks = [];
+  let joinWith = '\n\n';
+  if (!isClarify) {
+    const raw = String(d.text || '');
+    const paras = raw.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+    const parts = paras.length > 1 ? paras : raw.split('\n').map((x) => x.trim()).filter(Boolean);
+    joinWith = paras.length > 1 ? '\n\n' : '\n';
+    const list = parts.length ? parts : [raw];
+    const beforeNorm = String(before || '').replace(/\s+/g, '');
+    list.forEach((seg) => {
+      const row = document.createElement('label');
+      row.className = 'cp-block';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.className = 'cp-check'; cb.checked = true;
+      const body = document.createElement('span');
+      body.className = 'cp-block-text';
+      body.textContent = seg;
+      const key = seg.replace(/\s+/g, '').slice(0, 24);
+      if (beforeNorm && key && !beforeNorm.includes(key)) row.classList.add('cp-new');
+      row.appendChild(cb); row.appendChild(body);
+      text.appendChild(row);
+      blocks.push({ seg: seg, cb: cb });
+    });
+  } else {
+    text.textContent = String(d.text || '');
+  }
+  const qs = isClarify && Array.isArray(d.questions)
+    ? d.questions.map((q) => String(q || '').trim()).filter(Boolean).slice(0, 5) : [];
+  let qbox = null;
+  if (qs.length) {
+    qbox = document.createElement('div');
+    qbox.className = 'cp-questions';
+    qs.forEach((q, i) => {
+      const row = document.createElement('div');
+      row.className = 'cp-q';
+      row.textContent = (i + 1) + '. ' + q;
+      qbox.appendChild(row);
+    });
+  }
+  let answer = null;
+  if (isClarify) {
+    answer = document.createElement('textarea');
+    answer.className = 'cp-answer';
+    answer.placeholder = '补充回答（可逐条或合并写），然后点「带补充继续」';
+    answer.rows = 3;
+  }
 
   const notes = document.createElement('div');
   notes.className = 'cp-notes';
@@ -936,6 +1047,12 @@ function cmpShowDeepPreview(before, data, pass) {
     const row = document.createElement('div');
     const b = document.createElement('b'); b.textContent = '待确认：';
     row.appendChild(b); row.appendChild(document.createTextNode(String(g)));
+    notes.appendChild(row);
+  });
+  warnings.forEach((w) => {
+    const row = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = '提示：';
+    row.appendChild(b); row.appendChild(document.createTextNode(String(w)));
     notes.appendChild(row);
   });
 
@@ -952,10 +1069,25 @@ function cmpShowDeepPreview(before, data, pass) {
       return;
     }
     const prev = _deepPreview.before;
-    const next = String((_deepPreview.data || {}).text || '');
+    const picked = blocks.filter((b) => b.cb.checked).map((b) => b.seg);
+    if (!picked.length) { toast('至少选一段再应用'); return; }
+    const next = picked.join(joinWith);
     _improveSeq++;                      // 作废在飞的优化请求
     inp.value = next;
-    autoGrow(); cmpUpdateClear(); cmpUpdateHint(); cmpShowUndo(prev);
+    autoGrow(); cmpUpdateClear(); cmpUpdateHint(); cmpShowUndo(prev, 'deep');
+    cmpComposeFeedback('apply', {
+      action: 'deep',
+      style: (_deepPreview.data || {}).style,
+      prompt_version: (_deepPreview.data || {}).prompt_version,
+      pipeline: (_deepPreview.data || {}).pipeline,
+      selected: picked.length,
+      total: blocks.length,
+      pass: _deepPreview.pass,
+      has_facts: Array.isArray((_deepPreview.data || {}).facts_used)
+        && _deepPreview.data.facts_used.length > 0,
+      input_chars: prev.length,
+      output_chars: next.length,
+    });
     cmpClearPrecheck();
     cmpHideDeepPreview();
     inp.focus();
@@ -965,6 +1097,11 @@ function cmpShowDeepPreview(before, data, pass) {
   if ((pass || 1) >= 2) { refine.disabled = true; refine.title = '最多两遍'; }
   refine.onclick = () => {
     if (!_deepPreview) return;
+    cmpComposeFeedback('refine', {
+      action: 'deep', style: style, prompt_version: (_deepPreview.data || {}).prompt_version,
+      pipeline: (_deepPreview.data || {}).pipeline,
+      pass: (pass || 1) + 1, input_chars: String(_deepPreview.before || '').length,
+    });
     improveInput('deep', '', {
       refine: true,
       style: style,
@@ -979,6 +1116,11 @@ function cmpShowDeepPreview(before, data, pass) {
   swap.title = '用另一种风格重新生成';
   swap.onclick = () => {
     if (!_deepPreview) return;
+    cmpComposeFeedback('switch_style', {
+      action: 'deep', style: style, prompt_version: (_deepPreview.data || {}).prompt_version,
+      pipeline: (_deepPreview.data || {}).pipeline,
+      input_chars: String(_deepPreview.before || '').length,
+    });
     improveInput('deep', '', {
       style: style === 'trae' ? 'task' : 'trae',
       base: _deepPreview.before,
@@ -988,18 +1130,45 @@ function cmpShowDeepPreview(before, data, pass) {
   };
   const cancel = document.createElement('button');
   cancel.type = 'button'; cancel.textContent = '取消';
-  cancel.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
+  cancel.onclick = () => {
+    cmpComposeFeedback('dismiss', { action: 'deep', style: style });
+    cmpHideDeepPreview(); cmpUpdateHint();
+  };
   if (isClarify) {
+    const go = document.createElement('button');
+    go.type = 'button'; go.className = 'cp-apply'; go.textContent = '带补充继续';
+    go.onclick = () => {
+      const extra = String((answer && answer.value) || '').trim();
+      if (!extra) { toast('先用一句话补充缺失信息'); if (answer) answer.focus(); return; }
+      const inp = cmpInput();
+      if (!inp || !_deepPreview) return;
+      _improveSeq++;
+      inp.value = String(_deepPreview.before || '') + '\n\n补充回答：\n' + extra;
+      autoGrow(); cmpUpdateClear(); cmpUpdateHint();
+      cmpComposeFeedback('clarify_answer', {
+        action: 'deep', style: style,
+        pipeline: (_deepPreview.data || {}).pipeline,
+      });
+      cmpHideDeepPreview();
+      improveInput('deep', '', { before: inp.value });
+      inp.focus();
+    };
     const know = document.createElement('button');
-    know.type = 'button'; know.className = 'cp-apply'; know.textContent = '知道了';
-    know.onclick = () => { cmpHideDeepPreview(); cmpUpdateHint(); };
-    acts.appendChild(know);
+    know.type = 'button'; know.textContent = '知道了';
+    know.onclick = () => {
+      cmpComposeFeedback('clarify_ack', { action: 'deep', style: style });
+      cmpHideDeepPreview(); cmpUpdateHint();
+    };
+    acts.appendChild(go); acts.appendChild(know);
   } else {
     acts.appendChild(apply); acts.appendChild(swap); acts.appendChild(refine); acts.appendChild(cancel);
   }
 
-  box.appendChild(head); box.appendChild(meta); box.appendChild(text);
-  if (assumptions.length || gaps.length) box.appendChild(notes);
+  box.appendChild(head); box.appendChild(meta);
+  if (!(isClarify && qs.length)) box.appendChild(text);
+  if (qbox) box.appendChild(qbox);
+  if (answer) box.appendChild(answer);
+  if (assumptions.length || gaps.length || warnings.length) box.appendChild(notes);
   box.appendChild(acts);
   box.classList.remove('hidden');
 }
@@ -1022,6 +1191,9 @@ async function improveInput(action, targetLang, opts) {
   cmpSetHint(isDeep ? '深度具体化中…' : 'AI 优化中…');
   try {
     const payload = { text: text, action: action || 'polish', target_lang: targetLang || '' };
+    if (typeof state !== 'undefined' && state.sessions && state.sessions.current) {
+      payload.session_id = String(state.sessions.current);
+    }
     if (isDeep) {
       payload.context = cmpDeepContext();
       if (o.refine) payload.refine = true;
@@ -1047,7 +1219,12 @@ async function improveInput(action, targetLang, opts) {
     inp.value = out;
     autoGrow(); cmpUpdateClear();
     cmpClearPrecheck();
-    cmpShowUndo(before);
+    cmpShowUndo(before, action || 'polish');
+    cmpComposeFeedback('apply', {
+      action: action || 'polish', prompt_version: r.prompt_version,
+      input_chars: before.length, output_chars: out.length,
+    });
+    if (Array.isArray(r.warnings) && r.warnings.length) toast(String(r.warnings[0]));
     cmpImproveFx(btn, 'done');
     if (r.intent) {
       const el = $('#composer-hint');

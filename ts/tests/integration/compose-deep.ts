@@ -4,8 +4,9 @@
  * 用本地 mock 模型服务，不访问外网：
  *   - deep 必须走主模型，即使 hybrid_mode=light；
  *   - style=trae 只包含单段扩写规则，style=task 只包含五问任务单；
- *   - auto 同时给出两套规则；
- *   - light 类动作（polish）仍按 hybrid_mode=light 走轻量模型。
+ *   - auto 使用 trae 规则（可被模型改成 clarify）；
+ *   - light 类动作（polish）仍按 hybrid_mode=light 走轻量模型；
+ *   - 坏 JSON 会修复一次；修复仍失败时返回错误，不把 JSON 片段当正文。
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/compose-deep.ts
  */
@@ -42,14 +43,48 @@ const mock = Bun.serve({
     const messages = (body["messages"] as Dict[]) ?? [];
     const prompt = String(messages[0]?.["content"] ?? "");
     seen.push({ model: String(body["model"] ?? ""), path: url.pathname, prompt });
+    if (prompt.includes("质量评审")) {
+      const optimized = String(prompt.split("<optimized>").pop() ?? "");
+      const act = optimized.includes("结果里必须包含什么：可用") ? 3 : 4;
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({
+          goal_preserved: 4, factual_grounding: 4, actionability: act,
+          structure: 4, voice: 4, clarification_fit: 4, reason: "ok",
+        }) } }],
+        usage: { prompt_tokens: 10, completion_tokens: 10 },
+      });
+    }
     const userPart = prompt.includes("用户的指令：")
       ? String(prompt.split("用户的指令：").pop() ?? "").trim() : "";
     const style = prompt.includes("本次固定使用 task 风格") ? "task"
       : (userPart === "帮我看看这个" ? "clarify" : "trae");
+    // 双候选：高温度那版故意写得不可执行，用评审验证确实选了另一版
+    const weak = Number(body["temperature"]) >= 0.5;
+    const bad = prompt.includes("坏JSON失败")
+      || (prompt.includes("坏JSON兜底") && !prompt.includes("JSON 修复器"));
+    if (bad) {
+      return Response.json({
+        choices: [{ message: { content: '{"style":"trae","text":"未闭合' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 10 },
+      });
+    }
+    const traeText = "目标：研究机制到底怎么实现\n\n范围：只读代码，不改文件\n\n"
+      + "交付：机制说明 + 关键调用链\n\n验收：能指出入口与数据流";
+    const taskText = "1. 我要完成什么：修改登录页面\n2. 给谁用：登录用户\n"
+      + "3. 结果里必须包含什么：按钮可点击，点击后跳转首页\n4. 有什么限制：不要改后端\n"
+      + "5. 希望输出成什么形式：补丁";
+    const weakTaskText = "1. 我要完成什么：修改登录页面\n2. 给谁用：登录用户\n"
+      + "3. 结果里必须包含什么：可用\n4. 有什么限制：不要改后端\n"
+      + "5. 希望输出成什么形式：补丁";
     const content = JSON.stringify({
-      style, intent: "提问", score_before: 40, score_after: 86,
-      text: style === "clarify" ? "请补充要查看的内容，并说明希望我做什么。" : "优化后的指令",
+      style, intent: "提问",
+      text: style === "clarify" ? "请补充：\n1. 要查看的内容是什么？\n2. 希望我做什么（解释 / 修改 / 给方案）？"
+        : (style === "task" ? (weak ? weakTaskText : taskText) : traeText),
       assumptions: [], gaps: style === "clarify" ? ["缺少具体内容", "缺少操作方向"] : [],
+      rubric: {
+        goal_preserved: 4, factual_grounding: 4, actionability: 4,
+        structure: 4, voice: 3, clarification_fit: 4,
+      },
     });
     return Response.json({
       choices: [{ message: { content } }],
@@ -72,6 +107,8 @@ write("config.json", {
   light_url: `${base}/light/v1/chat/completions`,
   light_model: "light-model",
   hybrid_mode: "light",
+  compose_judge: true,
+  compose_candidates: 2,
 });
 write("user_profile.json", { rules: [] });
 
@@ -117,6 +154,11 @@ async function compose(baseUrl: string, body: Dict): Promise<Dict> {
 }
 
 function last(): Seen {
+  // 独立评审 / 质量修复也是请求；断言提示词时要跳过它们。
+  for (let i = seen.length - 1; i >= 0; i -= 1) {
+    const p = seen[i].prompt;
+    if (!p.includes("质量评审") && !p.includes("未通过独立评审")) return seen[i];
+  }
   return seen[seen.length - 1];
 }
 
@@ -136,11 +178,18 @@ async function main(): Promise<void> {
     && last().prompt.includes("提示词优化器")
     && !last().prompt.includes("我要完成什么"), last().prompt.slice(0, 120));
 
+  const beforeTask = seen.length;
   const task = await compose(url, {
     text: "帮我改一下那个登录页面", action: "deep", style: "task",
   });
   check("task 风格返回 style", task["ok"] === true && task["style"] === "task",
     JSON.stringify(task));
+  const taskGens = seen.slice(beforeTask)
+    .filter((s) => s.prompt.includes("需求具体化器") && !s.prompt.includes("未通过独立评审"));
+  check("双候选：同一输入生成两版", taskGens.length === 2, `calls=${taskGens.length}`);
+  check("双候选：选可执行性更高的一版",
+    String(task["text"]).includes("点击后跳转首页") && !String(task["text"]).includes("：可用"),
+    JSON.stringify(task["text"]));
   check("task 风格走主模型", last().model === "main-model",
     `model=${last().model} path=${last().path}`);
   check("task 风格只含五问规则",
@@ -149,7 +198,7 @@ async function main(): Promise<void> {
     && !last().prompt.includes("提示词优化器"), last().prompt.slice(0, 120));
 
   const auto = await compose(url, {
-    text: "研究一下这个机制", action: "deep",
+    text: "研究一下 RAG 的实现机制", action: "deep",
   });
   check("auto 使用自适应扩写规则",
     last().prompt.includes("按相同编号与顺序逐条扩写")
@@ -161,6 +210,20 @@ async function main(): Promise<void> {
   check("泛化输入返回澄清而不扩写",
     vague["ok"] === true && vague["style"] === "clarify"
     && String(vague["text"]).includes("请补充"), JSON.stringify(vague));
+
+  check("deep 返回链路 pipeline",
+    trae["pipeline"] === "v2", JSON.stringify(trae["pipeline"]));
+  check("澄清返回可逐条回答的问题",
+    Array.isArray(vague["questions"]) && (vague["questions"] as string[]).length === 2,
+    JSON.stringify(vague["questions"]));
+
+  const dTrae = trae["decision"] as Dict | undefined;
+  const dTask = task["decision"] as Dict | undefined;
+  const dVague = vague["decision"] as Dict | undefined;
+  check("v2 契约：version 与 decision",
+    trae["version"] === 2 && dTrae?.["mode"] === "rewrite" && dTrae?.["domain"] === "research"
+    && dTask?.["mode"] === "brief" && dVague?.["mode"] === "clarify",
+    JSON.stringify({ trae: dTrae, task: dTask, vague: dVague }));
 
   const polish = await compose(url, { text: "改一下那个发送的东西", action: "polish" });
   check("轻改仍按 hybrid_mode=light 走轻量模型",
@@ -177,11 +240,55 @@ async function main(): Promise<void> {
     `style=${String(refine["style"])} second=${last().prompt.includes("第二遍")} `
     + `trae=${last().prompt.includes("本次固定使用 trae 风格")} resp=${JSON.stringify(refine)}`);
 
+  check("deep 返回 rubric 而不是自评分",
+    Boolean(trae["rubric"]) && typeof trae["rubric"] === "object"
+    && trae["score_before"] === 0 && typeof trae["score_after"] === "number",
+    JSON.stringify({ rubric: trae["rubric"], score: trae["score_after"] }));
+
+  check("deep 返回变更摘要与提示词版本",
+    trae["prompt_version"] === "compose-2026-12-05-p8"
+    && Boolean(trae["changes"]) && Number((trae["changes"] as Dict)["added"]) > 0,
+    JSON.stringify({ v: trae["prompt_version"], c: trae["changes"] }));
+
+  const fb = await fetch(`${url}/api/compose/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+    body: JSON.stringify({
+      event: "apply", action: "deep", style: "trae", pass: 1,
+      prompt_version: "compose-2026-12-05-p8",
+    }),
+  });
+  const fbJson = await fb.json() as Dict;
+  check("反馈接口写入成功", fbJson["ok"] === true, JSON.stringify(fbJson));
+
+  const stats = await fetch(`${url}/api/compose/feedback/stats`, {
+    headers: { "X-Auth-Token": TOKEN },
+  });
+  const statsJson = await stats.json() as Dict;
+  check("反馈统计聚合事件与链路",
+    statsJson["ok"] === true && Number(statsJson["total"]) >= 1
+    && Number((statsJson["by_event"] as Dict)?.["apply"]) >= 1,
+    JSON.stringify(statsJson));
+
+  const repaired = await compose(url, {
+    text: "修复登录页按钮点击无响应的问题（坏JSON兜底）", action: "deep",
+  });
+  check("坏 JSON 修复一次后可用",
+    repaired["ok"] === true && String(repaired["text"]).includes("目标"),
+    JSON.stringify(repaired));
+
+  const failed = await compose(url, {
+    text: "修复登录页按钮点击无响应的问题（坏JSON失败）", action: "deep",
+  });
+  check("修复仍失败时不返回 JSON 片段",
+    failed["ok"] === false && !failed["text"] && failed["error"] === "bad_output",
+    JSON.stringify(failed));
+
   if (failures.length) {
     console.log("FAIL compose-deep");
     for (const f of failures) console.log("  - " + f);
   } else {
-    console.log("ok   compose-deep（6 个场景）");
+    console.log("ok   compose-deep（契约 / 风格 / 修复 / 反馈）");
   }
   console.log(`\n${failures.length ? 0 : 1}/1 通过`);
   cleanup();

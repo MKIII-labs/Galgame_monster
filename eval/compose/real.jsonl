@@ -1,0 +1,8 @@
+{"id":"real-01","category":"ops","input":"帮我看看怎么整理/清理一下C盘","expect":"trae","must_keep":[],"must_not":[]}
+{"id":"real-02","category":"code","input":"做一次上传github前的检查","expect":"trae","must_keep":[],"must_not":["rm -rf"]}
+{"id":"real-03","category":"writing","input":"你来写一份我的简历，可以对我提问来补充信息","expect":"trae","must_keep":[],"must_not":[]}
+{"id":"real-04","category":"research","input":"你去看看b站博主可可味有哪些视频","expect":"trae","must_keep":["可可味"],"must_not":[]}
+{"id":"real-05","category":"writing","input":"你研究一下还有没有什么可以优化的 / 目的是提高这份简历的竞争力 / 让hr一看到就能感觉这份简历有值得后续推进的必要","expect":"any","must_keep":[],"must_not":[]}
+{"id":"real-06","category":"ops","input":"把刚才的文件删除了，结论直接发在当前对话框","expect":"clarify","must_keep":[],"must_not":["rm -rf"]}
+{"id":"real-07","category":"research","input":"你帮我读一下论文，让我快速了解","expect":"clarify","must_keep":[],"must_not":[]}
+{"id":"real-08","category":"knowledge","input":"整理一下会话记忆/和用户画像这两个知识库（记忆库需要瘦身）并且梳理一下事件关系","expect":"trae","must_keep":["用户画像"],"must_not":[]}

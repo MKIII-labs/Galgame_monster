@@ -500,6 +500,51 @@ export function collectItems(
   return { items, edgesMap, nodesMap };
 }
 
+export interface MemoryFact {
+  title: string;
+  category: string;
+  content: string;
+  scope: string;
+}
+
+/**
+ * 给输入优化的事实包用：纯关键词排序，不调模型、不做向量。
+ * 只返回真正有词面命中的前 N 条，避免把无关记忆塞进提示词。
+ */
+export function memoryFacts(s: Dict, query: unknown, limit = 3): MemoryFact[] {
+  const q = new Set(tokens(query, 24));
+  if (!q.size) return [];
+  const { items } = collectItems(s, { includeSession: true, includeKbs: true, excludePinned: true });
+  if (!items.length) return [];
+  const rows = items.map((it) => [nodeFields(it.node), it] as [NodeFields, Item]);
+  const df = new Map<string, number>();
+  for (const [fields] of rows) {
+    const uniq = new Set<string>();
+    for (const set of Object.values(fields)) for (const t of set) uniq.add(t);
+    for (const t of uniq) df.set(t, (df.get(t) ?? 0) + 1);
+  }
+  const total = rows.length;
+  const scored = rows
+    .map(([fields, it]) => [scoreFields(fields, q, df, total), it] as [number, Item])
+    .sort((a, b) => b[0] - a[0]);
+  const out: MemoryFact[] = [];
+  const seen = new Set<string>();
+  for (const [score, it] of scored) {
+    if (score <= 0) break;
+    const title = String(it.node["title"] ?? "");
+    if (!title || seen.has(title)) continue;
+    seen.add(title);
+    out.push({
+      title,
+      category: String(it.node["category"] ?? "其他"),
+      content: String(it.node["content"] ?? "").replace(/\s+/g, " ").slice(0, 200),
+      scope: it.scope || "knowledge",
+    });
+    if (out.length >= Math.max(1, limit)) break;
+  }
+  return out;
+}
+
 function pickCacheKey(nodes: Dict[], userText: string): string {
   const h = createHash("sha1");
   h.update(String(userText ?? ""), "utf8");

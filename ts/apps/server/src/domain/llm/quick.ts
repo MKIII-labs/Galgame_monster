@@ -111,6 +111,8 @@ export interface QuickChatOptions {
   useCache?: boolean;
   temperature?: number;
   useLight?: boolean;
+  /** OpenAI 兼容通道要求 JSON 对象输出（response_format）；不支持时自动去掉重试一次。 */
+  json?: boolean;
   stop?: { isSet(): boolean } | null;
   cfg?: Dict;
 }
@@ -183,6 +185,9 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
     Object.assign(body, thinkingPayload(
       effectiveThinkMode(url, cfg), false, cfg["chat_think_level"] || "high",
     ));
+    if (opts.json && kind !== "anthropic") {
+      body["response_format"] = { type: "json_object" };
+    }
 
     const cacheKey = cacheKeyOf(url, model, opts.messages, maxTokens);
     if (useCache) {
@@ -190,25 +195,29 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
       if (cached !== null) return cached;
     }
 
+    const endpoint = kind === "anthropic" ? anthropicUrl(url) : url;
+    const headers = kind === "anthropic"
+      ? anthropicHeaders(key)
+      : {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json; charset=utf-8",
+      };
+    const send = () => postOnce(
+      endpoint,
+      headers,
+      kind === "anthropic"
+        ? anthropicBody(model, opts.messages, {
+          max_tokens: maxTokens, temperature: null, stream: false,
+        })
+        : body,
+      opts.timeoutSec ?? 60,
+      opts.stop ?? null,
+    );
+
     let outcome: FetchOutcome | null = null;
     for (let i = 0; i < tries; i += 1) {
       try {
-        outcome = await withSemaphore(() => postOnce(
-          kind === "anthropic" ? anthropicUrl(url) : url,
-          kind === "anthropic"
-            ? anthropicHeaders(key)
-            : {
-              Authorization: `Bearer ${key}`,
-              "Content-Type": "application/json; charset=utf-8",
-            },
-          kind === "anthropic"
-            ? anthropicBody(model, opts.messages, {
-              max_tokens: maxTokens, temperature: null, stream: false,
-            })
-            : body,
-          opts.timeoutSec ?? 60,
-          opts.stop ?? null,
-        ));
+        outcome = await withSemaphore(send);
         if (outcome.status < 500) break;
       } catch (e) {
         lastErr = e;
@@ -216,6 +225,15 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
         if (i === tries - 1) break;
       }
       if (i < tries - 1) await sleep(500 * (i + 1));
+    }
+    // 部分 OpenAI 兼容服务不认 response_format：400 时去掉它重试一次。
+    if (outcome && opts.json && kind !== "anthropic" && outcome.status === 400) {
+      delete body["response_format"];
+      try {
+        outcome = await withSemaphore(send);
+      } catch (e) {
+        lastErr = e;
+      }
     }
     if (!outcome) continue;               // 网络异常：换下一个候选模型
     lastOutcome = outcome;
