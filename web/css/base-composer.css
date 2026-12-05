@@ -295,7 +295,7 @@
 .attach-paste {
   flex: none; display: inline-flex; align-items: center; gap: 4px;
   max-width: 260px; padding: 2px 8px;
-  border: 1px solid var(--border); border-radius: 999px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: var(--bg); color: var(--text-dim);
   font-size: var(--fs-xs); cursor: zoom-in;
 }
@@ -339,7 +339,7 @@
 .attach-doc {
   flex: none; display: inline-flex; align-items: center; gap: 4px;
   max-width: 240px; padding: 2px 8px;
-  border: 1px solid var(--border); border-radius: 999px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: var(--bg); color: var(--text-dim);
   font-size: var(--fs-xs); cursor: zoom-in;
 }
@@ -383,14 +383,14 @@
   display: flex; flex-direction: column;
   padding: 12px 12px 8px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--bg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
+  box-shadow: var(--shadow);
   transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
 }
 .composer-box:focus-within {
   border-color: var(--accent);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), var(--ring);
 }
 /* 输入区永远不超过容器宽度：grid 子项默认 min-width:auto，长提示行会把整块撑出屏幕
    （390px 实测 composer 内容宽 469 > 视口 390，输入框与底部提示被裁切） */
@@ -413,7 +413,7 @@
 .cp-title { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text); }
 .cp-score { flex: none; font-size: var(--fs-2xs); color: var(--accent); font-variant-numeric: tabular-nums; }
 .cp-style {
-  flex: none; padding: 1px 6px; border-radius: 999px;
+  flex: none; padding: 1px 6px; border-radius: var(--radius-pill);
   font-size: var(--fs-2xs); color: var(--accent);
   border: 1px solid var(--accent); background: var(--accent-soft);
 }
@@ -481,7 +481,7 @@
   content: '松开以添加附件';
   position: absolute; inset: 0; z-index: 5;
   display: flex; align-items: center; justify-content: center;
-  border: 2px dashed var(--accent); border-radius: var(--radius-xl);
+  border: 2px dashed var(--accent); border-radius: var(--radius-lg);
   background: var(--bg); opacity: .96;
   color: var(--accent); font-size: var(--fs-sm); pointer-events: none;
 }
@@ -702,7 +702,7 @@
 .plan-card.collapsed .plan-head .tool-caret { transform: rotate(-90deg); }
 /* 进度条 + 一行副标题：折叠时也保留，扫一眼就知道做到哪 */
 .plan-progress {
-  height: 3px; margin: 0 10px; border-radius: 999px; overflow: hidden;
+  height: 3px; margin: 0 10px; border-radius: var(--radius-pill); overflow: hidden;
   background: var(--bg-hover);
 }
 .plan-progress i {
@@ -814,7 +814,7 @@
   margin-left: auto;
   padding: 1px 6px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--text-dim);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-medium);
@@ -1472,7 +1472,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .ask-q-text { font-size: var(--fs-md); color: var(--text); font-weight: var(--fw-bold); }
 .ask-opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .ask-opt {
-  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: transparent; color: var(--text); font-size: var(--fs-sm); cursor: pointer;
   transition: background var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease);
 }
@@ -1483,8 +1483,8 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
   position: relative;
   display: flex; flex-direction: column; gap: 6px;
   padding: 8px 10px 6px 12px;
-  border: 1px solid var(--border); border-radius: var(--radius-xl);
-  background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--bg-input);
   transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
 }
 .ask-composer:focus-within { border-color: var(--accent); box-shadow: var(--shadow-sm); }
@@ -1493,7 +1493,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
   content: '松开以添加附件';
   position: absolute; inset: 0; z-index: 5;
   display: flex; align-items: center; justify-content: center;
-  border: 2px dashed var(--accent); border-radius: var(--radius-xl);
+  border: 2px dashed var(--accent); border-radius: var(--radius-lg);
   background: var(--bg); opacity: .96;
   color: var(--accent); font-size: var(--fs-sm); pointer-events: none;
 }
@@ -1509,7 +1509,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .ask-composer-tools { display: flex; align-items: center; gap: 2px; }
 .ask-composer-tools .icon { width: 30px; height: 30px; border-radius: var(--radius-md); }
 .ask-composer-tools .icon .ic { width: 17px; height: 17px; }
-.ask-send { padding: 6px 16px; border-radius: 999px; font-size: var(--fs-sm); }
+.ask-send { padding: 6px 16px; border-radius: var(--radius-pill); font-size: var(--fs-sm); }
 .ask-atts { display: flex; flex-wrap: wrap; gap: 6px; }
 .ask-att {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
@@ -1577,7 +1577,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .ask-opt-label { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-bold); }
 .ask-opt-label p { display: inline; margin: 0; }
 .ask-opt-badge {
-  font-size: var(--fs-2xs); font-weight: var(--fw-bold); padding: 0 6px; border-radius: 999px;
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); padding: 0 6px; border-radius: var(--radius-pill);
   background: var(--accent-soft); color: var(--accent);
 }
 .ask-opt-desc { font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--text-dim); }
@@ -1806,7 +1806,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 }
 .stt-chip-tag { color: var(--accent); }
 .stt-revert {
-  padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer;
   transition: color var(--t) var(--ease), border-color var(--t) var(--ease);
 }

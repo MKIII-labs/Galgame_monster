@@ -452,7 +452,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .msg-run-chip {
   display: inline-flex; align-items: center;
   height: 22px; padding: 0 10px;
-  border: 1px solid var(--border); border-radius: 999px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: var(--bg-hover); color: var(--text-dim);
   font-size: var(--fs-2xs); white-space: nowrap;
 }
@@ -635,7 +635,6 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 /* ---------------- 站内确认框结束 ---------------- */
 
 /* ---------------- Markdown ---------------- */
-.content { line-height: 1.72; }
 .content > :first-child { margin-top: 0; }
 .content > :last-child { margin-bottom: 0; }
 .content h1, .content h2, .content h3,
@@ -1444,7 +1443,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   display: inline-flex; align-items: center; gap: 6px;
   max-width: 210px; padding: 6px 12px 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-side);
   color: var(--text-dim);
   font-size: var(--fs-sm);
@@ -1495,7 +1494,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-mute);
 }
-#today-bar .today-chev { flex: none; width: 14px; height: 14px; margin-left: auto; transition: transform .18s var(--ease); }
+#today-bar .today-chev { flex: none; width: 14px; height: 14px; margin-left: auto; transition: transform var(--t) var(--ease); }
 #today-bar.open .today-chev { transform: rotate(180deg); }
 #today-bar .today-panel {
   max-height: 42vh; overflow: auto;
@@ -1510,7 +1509,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 #today-bar .today-panel-actions { display: flex; gap: 6px; margin-left: auto; }
 #today-bar .today-mini {
   padding: 2px 8px;
-  border: 1px solid var(--border); border-radius: 999px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
   background: var(--bg); color: var(--text-dim);
   font-size: var(--fs-2xs);
 }
@@ -1555,7 +1554,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 #today-bar .today-progress {
   display: block;
   height: 3px; margin-top: 3px;
-  border-radius: 999px; background: var(--border); overflow: hidden;
+  border-radius: var(--radius-pill); background: var(--border); overflow: hidden;
 }
 #today-bar .today-progress > i { display: block; height: 100%; background: var(--accent); }
 #today-bar .today-empty { padding: 3px 5px; font-size: var(--fs-2xs); color: var(--text-mute); }
@@ -1594,7 +1593,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   margin: 0 auto 22px;
   padding: 8px 18px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--fs-sm);
   color: var(--text-dim);
   background: var(--bg);
@@ -1609,7 +1608,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   margin: 8px 0;
   padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-input);
   color: var(--text-dim);
   font-size: var(--fs-xs);
