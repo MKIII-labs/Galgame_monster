@@ -24,7 +24,8 @@
 - **今日概览移入检查器**：对话列不再显示工作台日程；检查器新增「今日」页签，单列展示今日日程 / 进行中 / 待办，保留刷新与「在工作台打开」。
 - **首页空态修复**：氛围层铺满对话区顶部，消除白缝；问候内容保持 3.7.2 的垂直位置。
 - **接口校验顺序**：`/api/compose` 先校验动作，再检查 API 密钥；无效动作返回 `bad_action`，不再被 `no_key` 抢先。
-- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25；UI 探针 `overflow_x=0`、`console_errors=[]`。`ui_smoke` 33/34，剩余 1 项是已知的长会话首屏 CLS（0.2881），与本次改动无关。
+- **安全加固**：首屏与静态资源补 Host 校验；`/api/state` 与设置接口不再返回明文 API Key（`***` 表示保持不变，空串表示清除）；审批快捷键在任一弹层打开时禁用。
+- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25；UI 探针 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36。
 
 **3.7.2 主要变化（2026-12-04）**
 
@@ -929,7 +930,7 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | TS 单测 + 类型检查 | `cd ts; bun run verify` | 705 项通过 |
 | TS 单测 | `cd ts; bun test` | 705 pass / 0 fail（102 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 25 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 79 个脚本；当前 78/79，`chat-compress` 为已知失败 |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 25/25，`chat-compress` 为已知失败 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
@@ -1061,11 +1062,14 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 **修复**
 
 - `/api/compose` 先校验动作再检查密钥，无效动作返回 `bad_action`，不再返回 `no_key`。
+- `/`、`/index.html`、`/legacy*`、`/static/*` 补 Host 校验，关闭 DNS rebinding 读取 TOKEN 的入口。
+- `/api/state` 与 `/api/settings?op=current` 密钥脱敏；保存时 `***` 保持旧值、空字符串清除，presets / search_engine_keys 深合并保留密钥。
+- 审批快捷键 `y/n/a` 在设置、确认框、命令面板等任一弹层打开时失效；`SELECT` 纳入输入焦点判断。
 
 **测试基线**
 
 - `tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25。
-- UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33/34，剩余 1 项为已知长会话首屏 CLS。
+- UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36（含审批快捷键门禁用例）。
 
 ### 3.7.2（2026-12-04）
 

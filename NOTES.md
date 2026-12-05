@@ -15196,3 +15196,12 @@
 - 修复：`/api/compose` 先校验动作再检查密钥，`misc-api` 从失败恢复，集成冒烟 25/25。
 - 验证：`tsc` 0；`bun test tests/unit` 705 pass / 0 fail（102 文件）；pytest 4 项；集成冒烟 25/25；`ui_probe` 桌面/移动 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33/34，剩余 1 项为已知长会话首屏 CLS 0.2881。
 - 坑：`ui_smoke --reader` 必须给项目沙箱内、`data/` 之外的 PDF；给 `data/` 下的文件会 400。
+
+## [2026-12-05] P0 安全修复（Host / 密钥脱敏 / 审批门禁）
+
+- P0-1：`/`、`/index.html`、`/legacy*`、`/static/*` 在 `serveStatic` 前统一 `hostOk`；新增 `ts/tests/integration/host-guard.ts`，覆盖 `Host: evil.example` 403、`127.0.0.1/localhost` 200、API 403/200。
+- P0-2a：`buildState` 返回 `config: redact(cfg)`；主页面只看到 `***`，`init.js` / `stop.js` 的 `chat_api_key` / `search_api_key` 真值判断仍成立。
+- P0-2b：`/api/settings?op=current` 同样脱敏；`savePatch` 对 `***` 保留旧值、空串清除；`*_presets` 与 `search_engine_keys` 深合并保留密钥；设置页提示「*** 表示已配置，清空即删除」，预设里的隐藏密钥不会自动切换主密钥。新增 `settings-secrets.ts` 覆盖保留/清除/新增预设。
+- P0-3：`ui-shell.js` 暴露 `gmAnyDialogOpen`；审批 `y/n/a` 在任一弹层 / `.cf-mask` / 命令面板打开时失效；`isTypingTarget` 补 SELECT；`ui_smoke` 新增两条门禁用例。
+- 验证：`tsc` 0；705 单测 0 fail；pytest 4；ruff 通过；集成冒烟 25/25；`ui_probe` 桌面/移动 overflow 0、console 0；`ui_smoke` 36/36。
+- 提交：`51d257e`（Host）、`9f5c1c4`（state 脱敏）、`93c2765`（设置脱敏）、`8f2d1e0`（审批门禁）。
