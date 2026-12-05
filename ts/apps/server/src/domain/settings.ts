@@ -36,6 +36,12 @@ export function isSecret(key: unknown): boolean {
 
 function redactValue(key: string, value: unknown): unknown {
   if (isSecret(key)) return "***";
+  // 搜索引擎 key 是「按引擎名」的映射，键名不是 api_key，需要单独脱敏。
+  if (key === "search_engine_keys" && isPlainObject(value)) {
+    const out: Dict = {};
+    for (const [k, v] of Object.entries(value)) out[k] = v ? "***" : "";
+    return out;
+  }
   if (isPlainObject(value)) {
     const out: Dict = {};
     for (const [k, v] of Object.entries(value)) out[k] = redactValue(k, v);
@@ -189,9 +195,42 @@ export interface SaveResult {
   source?: string;
 }
 
+/** 前端拿到的脱敏值 "***" 表示「保持不变」：不要把它写回 config。 */
+function mergeRedactedSecrets(patch: Dict, current: Dict): void {
+  for (const key of Object.keys(patch)) {
+    if (isSecret(key) && patch[key] === "***") {
+      delete patch[key];
+      continue;
+    }
+    if (!key.endsWith("_presets")) continue;
+    const incoming = patch[key];
+    if (!isPlainObject(incoming)) continue;
+    const cur = isPlainObject(current[key]) ? current[key] as Dict : {};
+    const merged: Dict = { ...cur };
+    for (const [name, preset] of Object.entries(incoming)) {
+      if (!isPlainObject(preset)) { merged[name] = preset; continue; }
+      const old = isPlainObject(cur[name]) ? cur[name] as Dict : {};
+      const next: Dict = { ...old, ...preset };
+      if (next["api_key"] === "***") next["api_key"] = old["api_key"] ?? "";
+      merged[name] = next;
+    }
+    patch[key] = merged;
+  }
+  if (isPlainObject(patch["search_engine_keys"])) {
+    const cur = isPlainObject(current["search_engine_keys"])
+      ? current["search_engine_keys"] as Dict : {};
+    const merged: Dict = { ...cur };
+    for (const [name, value] of Object.entries(patch["search_engine_keys"] as Dict)) {
+      if (value !== "***") merged[name] = value;
+    }
+    patch["search_engine_keys"] = merged;
+  }
+}
+
 export function savePatch(patch: unknown, source = "api"): SaveResult {
   const body: Dict = isPlainObject(patch) ? patch : {};
   const current = loadConfig();
+  mergeRedactedSecrets(body, current);
   const before = cloneContainers(current) as Dict;
   const merged: Dict = { ...current, ...body };
   const changed = Object.keys(body).filter((k) => {

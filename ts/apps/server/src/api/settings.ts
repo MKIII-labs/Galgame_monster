@@ -10,6 +10,7 @@ import {
   historyList,
   rollback,
   savePatch,
+  redact,
   validatePatch,
 } from "../domain/settings.ts";
 import { afterConfigSave } from "../domain/reminderSync.ts";
@@ -46,7 +47,7 @@ route("/api/settings")(async (h) => {
     return jsonResponse(
       {
         ok: true,
-        config: cfg,
+        config: redact(cfg),
         level: cfg["settings_level"] || "advanced",
         version: SETTINGS_VERSION,
       },

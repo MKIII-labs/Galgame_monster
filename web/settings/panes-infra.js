@@ -221,6 +221,7 @@ function buildSearchPane() {
       '<input id="search-ek-youcom" class="field-input" type="password" autocomplete="off">' +
       checkRowHtml('search-eon-youcom', '参与自动链：You.com（仅搜索）', 'youcom 引擎') +
     '</div>' +
+    hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。', '密钥 *** 脱敏') +
     '<div id="search-manual-box">' +
     checkRowHtml('search-prefer-api', '优先使用独立搜索 API（即使聊天模型自带搜索）', '优先 搜索 api 聊天模型 自带') +
     hintHtml('默认：聊天模型自带搜索时优先用它；'
@@ -232,6 +233,7 @@ function buildSearchPane() {
     labelHtml('API 密钥', '密钥 key api token 认证') +
     '<input id="search-key" class="field-input" type="password">' +
     '<label class="check-row"><input type="checkbox" id="search-show-key"> 显示密钥</label>' +
+    hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。', '密钥 *** 脱敏') +
     '</div>' +
     setGroupHtml('检索行为', '检索 条数 抓取') +
     checkRowHtml('search-research', '深度检索（默认开启：放宽来源条数 / 正文长度，弱结果自动补搜一次）', '深度 研究 检索 补搜') +

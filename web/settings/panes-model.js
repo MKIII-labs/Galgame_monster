@@ -58,6 +58,8 @@ function buildApiPane(provider, host) {
   html += labelHtml('API 密钥', '密钥 key api token 认证') +
     '<input id="' + provider + '-key" class="field-input" type="password">';
   html += '<label class="check-row"><input type="checkbox" id="' + provider + '-show-key"> 显示密钥</label>';
+  html += hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。'
+    + '预设里的隐藏密钥不会自动切换主密钥。', '密钥 *** 脱敏');
   if (provider === 'chat') {
     html += setGroupHtml('轻量任务的模型（可选）', '轻量 小模型 摘要 记忆挑选 分级 调度');
     html += hintHtml('摘要 / 记忆挑选 / 语音矫正这类轻量调用，可以改用更小更快的模型；'
@@ -211,7 +213,8 @@ function buildApiPane(provider, host) {
     if (!p) return;
     q('url').value = p.url || '';
     q('model').value = p.model || '';
-    q('key').value = p.api_key || '';
+    // *** 表示密钥已配置但不下发；不要把它写进主密钥框，保持当前值。
+    q('key').value = p.api_key === '***' ? q('key').value : (p.api_key || '');
     if (provider === 'chat') {
       if (p.context_limit != null && chatCtx.limitEl) chatCtx.limitEl.value = p.context_limit;
       if (p.reserve_output != null && chatCtx.reserveEl) chatCtx.reserveEl.value = p.reserve_output;
