@@ -1474,6 +1474,10 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
+/* 首页空态：氛围层直接铺到对话区顶部，避免 #chat 的 32px 顶内边距露成白缝。
+   有消息后 #empty 被移除，padding-top 自动恢复。 */
+#chat:has(> #empty) { padding-top: 0; }
+
 /* ---------------- 今日概览（检查器「今日」页签） ---------------- */
 /* 侧栏常开：去掉折叠条的外框与限高，三栏改成纵向单列 */
 #inspector #insp-pane-today .today-bar { max-width: none; margin: 0; padding: 0; }
