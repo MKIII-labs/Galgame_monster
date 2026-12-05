@@ -10,7 +10,7 @@ import {
   CONFIG_FILE, DATA_DIR, cloneContainers, readJson, writeJson,
 } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
-import { DEFAULT_CONFIG, loadConfig, saveConfig } from "./config.ts";
+import { DEFAULT_CONFIG, loadConfig, saveConfig, saveConfigAsync } from "./config.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -227,7 +227,20 @@ function mergeRedactedSecrets(patch: Dict, current: Dict): void {
   }
 }
 
-export function savePatch(patch: unknown, source = "api"): SaveResult {
+/** 串行化配置的「读→合并→写」：并发保存不会互相覆盖，也不会阻塞事件循环。 */
+let configWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueConfigWrite<T>(fn: () => Promise<T>): Promise<T> {
+  const run = configWriteQueue.then(fn, fn);
+  configWriteQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+export function savePatch(patch: unknown, source = "api"): Promise<SaveResult> {
+  return enqueueConfigWrite(() => savePatchNow(patch, source));
+}
+
+async function savePatchNow(patch: unknown, source: string): Promise<SaveResult> {
   const body: Dict = isPlainObject(patch) ? patch : {};
   const current = loadConfig();
   mergeRedactedSecrets(body, current);
@@ -246,7 +259,7 @@ export function savePatch(patch: unknown, source = "api"): SaveResult {
   }
   const hid = changed.length ? writeHistory(before, changed) : "";
   try {
-    saveConfig(merged);
+    await saveConfigAsync(merged);
   } catch (err) {
     return {
       ok: false,
@@ -325,38 +338,40 @@ function mergeSecretTree(target: unknown, current: unknown): void {
 }
 
 /** 恢复到一个历史快照；密钥沿用当前值。 */
-export function rollback(versionId: unknown): {
+export function rollback(versionId: unknown): Promise<{
   ok: boolean;
   config?: Dict;
   changed?: string[];
   errors: Array<{ key: string; message: string }>;
-} {
-  const ver = readVersion(versionId);
-  if (!ver) {
-    return { ok: false, errors: [{ key: "", message: "找不到这个历史版本" }] };
-  }
-  const current = loadConfig();
-  const target = (isPlainObject(ver["config"])
-    ? cloneContainers(ver["config"]) : {}) as Dict;
-  mergeSecretTree(target, current);
-  const keys = new Set<string>([...Object.keys(current), ...Object.keys(target)]);
-  const changed = [...keys].filter((k) => !jsonEqual(current[k], target[k]));
-  const effective: Dict = {};
-  for (const k of changed) {
-    if (k in target) effective[k] = target[k];
-  }
-  const errors = validatePatch(effective);
-  if (errors.length) return { ok: false, errors };
-  writeHistory(current, changed); // 回滚本身也可撤销
-  try {
-    saveConfig(target);
-  } catch (err) {
-    return {
-      ok: false,
-      errors: [{ key: "", message: `写入失败：${(err as Error).message}` }],
-    };
-  }
-  return { ok: true, config: loadConfig(), changed, errors: [] };
+}> {
+  return enqueueConfigWrite(async () => {
+    const ver = readVersion(versionId);
+    if (!ver) {
+      return { ok: false, errors: [{ key: "", message: "找不到这个历史版本" }] };
+    }
+    const current = loadConfig();
+    const target = (isPlainObject(ver["config"])
+      ? cloneContainers(ver["config"]) : {}) as Dict;
+    mergeSecretTree(target, current);
+    const keys = new Set<string>([...Object.keys(current), ...Object.keys(target)]);
+    const changed = [...keys].filter((k) => !jsonEqual(current[k], target[k]));
+    const effective: Dict = {};
+    for (const k of changed) {
+      if (k in target) effective[k] = target[k];
+    }
+    const errors = validatePatch(effective);
+    if (errors.length) return { ok: false, errors };
+    writeHistory(current, changed); // 回滚本身也可撤销
+    try {
+      await saveConfigAsync(target);
+    } catch (err) {
+      return {
+        ok: false,
+        errors: [{ key: "", message: `写入失败：${(err as Error).message}` }],
+      };
+    }
+    return { ok: true, config: loadConfig(), changed, errors: [] };
+  });
 }
 
 // ---------------- 旧配置迁移 ----------------

@@ -623,13 +623,46 @@ function replaceFile(src: string, dst: string): void {
 
 function replaceDir(src: string, dst: string): void {
   if (!isDir(src)) return;
-  if (isDir(dst)) rmSync(dst, { recursive: true, force: true });
-  else if (existsSync(dst)) unlinkSync(dst);
+  const old = dst + ".old-restore";
   try {
-    renameSync(src, dst);
+    rmSync(old, { recursive: true, force: true });
   } catch {
-    cpSync(src, dst, { recursive: true });
-    rmSync(src, { recursive: true, force: true });
+    /* ignore */
+  }
+  let hadOld = false;
+  if (existsSync(dst)) {
+    // 先把旧目录挪走，而不是直接删：新目录就位失败时还能还原
+    renameSync(dst, old);
+    hadOld = true;
+  }
+  try {
+    try {
+      renameSync(src, dst);
+    } catch {
+      cpSync(src, dst, { recursive: true });
+      rmSync(src, { recursive: true, force: true });
+    }
+  } catch (err) {
+    try {
+      rmSync(dst, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+    if (hadOld) {
+      try {
+        renameSync(old, dst);
+      } catch {
+        /* ignore：安全备份仍在 backups/ 下 */
+      }
+    }
+    throw err;
+  }
+  if (hadOld) {
+    try {
+      rmSync(old, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 }
 

@@ -5,7 +5,7 @@
  * 任务、日程、记忆索引、批注等表一次建全，供后续模块逐步接入。
  */
 import { Database } from "bun:sqlite";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 
@@ -396,16 +396,50 @@ export function databaseFile(): string {
 /** 用另一份数据库文件整体替换当前库（恢复备份用）。 */
 export function replaceDatabase(srcFile: string): void {
   closeCurrent();
-  for (const suffix of ["-wal", "-shm"]) {
+  const tmp = DB_FILE + ".restore.tmp";
+  const bak = DB_FILE + ".restore.bak";
+  try {
+    copyFileSync(srcFile, tmp);
+    rmSync(bak, { force: true });
+    const had = existsSync(DB_FILE);
+    if (had) renameSync(DB_FILE, bak);
+    for (const suffix of ["-wal", "-shm"]) {
+      try {
+        rmSync(DB_FILE + suffix, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
     try {
-      rmSync(DB_FILE + suffix, { force: true });
+      renameSync(tmp, DB_FILE);
+    } catch (err) {
+      if (had) {
+        try {
+          renameSync(bak, DB_FILE);
+        } catch {
+          /* ignore：安全备份仍在 backups/ 下 */
+        }
+      }
+      throw err;
+    }
+    if (had) {
+      try {
+        rmSync(bak, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
     } catch {
       /* ignore */
     }
+    throw err;
+  } finally {
+    inited = false;
+    initDb();
   }
-  copyFileSync(srcFile, DB_FILE);
-  inited = false;
-  initDb();
 }
 
 /** 把数据库指向另一个文件（仅供测试）。 */

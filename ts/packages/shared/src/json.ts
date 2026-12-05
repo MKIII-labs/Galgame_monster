@@ -7,6 +7,9 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  rename as renameAsync, stat as statAsync, unlink as unlinkAsync, writeFile as writeFileAsync,
+} from "node:fs/promises";
 
 const CACHE_MAX = 64;
 /** path -> { mtimeMs, data }（Map 的插入顺序即 LRU 顺序） */
@@ -19,6 +22,10 @@ function block(ms: number): void {
   while (Date.now() < end) {
     /* 写入重试窗口很短，自旋比引入异步更简单 */
   }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function remember(path: string, mtimeMs: number, data: unknown): void {
@@ -113,10 +120,55 @@ export function writeJson(
   return true;
 }
 
+/**
+ * 异步版 writeJson：重试等待不阻塞事件循环。
+ * 配置保存等会被用户高频触发的路径优先用它。
+ */
+export async function writeJsonAsync(
+  path: string,
+  obj: unknown,
+  indent: number | null = 2,
+  rememberAfterWrite = true,
+): Promise<boolean> {
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFileAsync(tmp, JSON.stringify(obj, null, indent ?? undefined), "utf8");
+    let lastErr: unknown = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        await renameAsync(tmp, path);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        await delay(100 * 3 ** i);
+      }
+    }
+    if (lastErr) throw lastErr;
+  } catch (err) {
+    console.log(`[存储] 写入失败 ${path}：${(err as Error).message}`);
+    try {
+      await unlinkAsync(tmp);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+  if (!rememberAfterWrite) {
+    cache.delete(path);
+    return true;
+  }
+  try {
+    remember(path, (await statAsync(path)).mtimeMs, obj);
+  } catch {
+    cache.delete(path);
+  }
+  return true;
+}
+
 export function dropCache(path: string): void {
   cache.delete(path);
 }
-
 /** 复制容器、共享标量（对齐 Python clone_containers）。 */
 export function cloneContainers<T>(obj: T): T {
   if (Array.isArray(obj)) return obj.map((v) => cloneContainers(v)) as unknown as T;

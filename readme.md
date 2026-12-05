@@ -25,7 +25,7 @@
 - **首页空态修复**：氛围层铺满对话区顶部，消除白缝；问候内容保持 3.7.2 的垂直位置。
 - **接口校验顺序**：`/api/compose` 先校验动作，再检查 API 密钥；无效动作返回 `bad_action`，不再被 `no_key` 抢先。
 - **安全加固**：首屏与静态资源补 Host 校验；`/api/state` 与设置接口不再返回明文 API Key（`***` 表示保持不变，空串表示清除）；审批快捷键在任一弹层打开时禁用。
-- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 28/28；UI 探针 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33 项检查，除本机缺样例 PDF 的阅读器项外全过。
+- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 30/30；UI 探针 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33 项检查，除本机缺样例 PDF 的阅读器项外全过。
 
 **3.7.2 主要变化（2026-12-04）**
 
@@ -935,15 +935,15 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
 | TS 单测 + 类型检查 | `cd ts; bun run verify` | 707 项通过 |
 | TS 单测 | `cd ts; bun test` | 707 pass / 0 fail（103 个文件） |
-| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 28 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 28/28，`chat-compress` 为已知失败 |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 28 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 30 个集成冒烟脚本）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
@@ -1076,7 +1076,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 **测试基线**
 
-- `tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 28/28。
+- `tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 30/30。
 - UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36（含审批快捷键门禁用例）。
 
 ### 3.7.2（2026-12-04）

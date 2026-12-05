@@ -15225,6 +15225,9 @@
 - 性能：`toolchain.ts` 改异步 `runProcess`，工具探测 30s 缓存 + `force` 清缓存；`latex.ts` 的 `buildLatex` 与 `/api/ide/export_pdf` 也改异步，`processRunner` 新增 `killTree` 选项统一超时回收；`api/git.ts` 的 status/diff/log 改异步实现。
 - Git 异步：新增 `stageAsync` / `unstageAsync` / `commitAsync` / `discardAsync` / `resetRepoAsync` / `checkoutBranchAsync` / `syncRepoAsync`，`api/git.ts` 对应路由改为 `await`；提交 hook、远端同步不再阻塞事件循环。`git_async.test.ts` 增加暂存→提交→重置的异步写路径用例（超时放宽到 20s）。
 - 预览隔离：`preview.ts` 从全局 `STATE` 改为 `STATES: Map<session_id, PreviewState>`；start/stop 按会话操作，Agent 预览走 `""` 公共槽位；删除会话时 `stopPreview(sid)` 收掉服务。`ide-tools.ts` 增加双会话预览隔离用例。
+- 配置保存并发安全：`shared/json.ts` 新增 `writeJsonAsync`（异步退避，不阻塞事件循环）；`config.ts` 新增 `saveConfigAsync`；`settings.ts` 的 `savePatch` / `rollback` 改为串行队列内的异步读-合并-写，避免并发丢配置。`settings-atomic.ts` 增加 4 路并发保存断言。
+- 备份恢复原子化：`backup.ts` 的 `replaceDir` 先把旧目录改名为 `.old-restore`，新目录就位失败时回滚；`db.ts` 的 `replaceDatabase` 先复制到 `.restore.tmp`、旧库改名为 `.restore.bak`，成功后再删，失败回滚。`backup-api.ts` 增加“无临时残留”断言。
+- 验证：`tsc` 0；707 单测；`settings-atomic` / `backup-api` / `settings-api` 通过；CI 冒烟扩到 30/30（新增 settings-atomic、backup-api）。
 - 性能实测：假 ruff 3020ms 期间 tools/status 371ms；假 LaTeX 3102ms 期间 393ms；假浏览器 2592ms 期间 4ms；工具状态 force 52.8ms vs 缓存 4.6ms。
 - 工具管理：IDE 活动栏新增「开发工具」侧栏，展示 python/ruff/gcc/cxx/gdb/clangd/clang-format 可用性。
 - 测试：`bun run verify` 707 pass / 103 文件；CI 冒烟 28/28（新增 ide-complete、ide-review、lsp-stub）；`ide-perf.ts` 实测 lint 3197ms 期间 tools/status 537ms 返回，工具状态 force 56ms vs 缓存 4.6ms；UI 冒烟 32/33（仅缺样例 PDF）。

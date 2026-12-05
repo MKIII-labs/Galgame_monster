@@ -6,7 +6,7 @@ import { afterConfigSave } from "../domain/reminderSync.ts";
 
 route("/api/config")(async (h) => {
   const incoming = await h.body();
-  const res = savePatch(incoming, "api/config");
+  const res = await savePatch(incoming, "api/config");
   if (!res.ok) {
     const msg = res.errors
       .filter(Boolean)

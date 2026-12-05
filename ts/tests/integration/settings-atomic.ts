@@ -90,6 +90,26 @@ async function main(): Promise<void> {
   check("失败时不写用户规则", readJson("user_profile.json")["manual"] === "new",
     JSON.stringify(readJson("user_profile.json")));
 
+  // 并发保存：串行队列必须把四个不同的键都合并进去，不能互相覆盖
+  const concurrent = await Promise.all([
+    post(base, { op: "save", config: { ide_ai_complete: false } }),
+    post(base, { op: "save", config: { agent_auto_continue: 1 } }),
+    post(base, { op: "save", config: { ide_autosave: "afterDelay" } }),
+    post(base, { op: "save", config: { ui_mode: "ide" } }),
+  ]);
+  check("并发保存全部成功", concurrent.every((r) => r["ok"] === true),
+    JSON.stringify(concurrent));
+  const merged = readJson("config.json");
+  check("并发保存无丢失",
+    merged["ide_ai_complete"] === false
+    && merged["agent_auto_continue"] === 1
+    && merged["ide_autosave"] === "afterDelay"
+    && merged["ui_mode"] === "ide",
+    JSON.stringify({
+      ai: merged["ide_ai_complete"], auto: merged["agent_auto_continue"],
+      save: merged["ide_autosave"], mode: merged["ui_mode"],
+    }));
+
   if (failures.length) {
     console.log("FAIL settings-atomic");
     for (const f of failures) console.log("  - " + f);

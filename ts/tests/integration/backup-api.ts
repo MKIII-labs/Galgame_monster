@@ -3,7 +3,9 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/backup-api.ts
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { ROOT } from "../../packages/shared/src/paths.ts";
@@ -158,6 +160,10 @@ async function main(): Promise<void> {
   const restored = JSON.parse(readFileSync(storeFile, "utf8")) as Dict;
   check("会话已恢复", (restored["session"] as Dict)?.["title"] === "备份前",
     JSON.stringify((restored["session"] as Dict)?.["title"]));
+  // 原子替换不应留下 .old-restore / .restore.tmp / .restore.bak
+  const leftovers = readdirSync(dataDir).filter((n) =>
+    n.includes(".old-restore") || n.includes(".restore.tmp") || n.includes(".restore.bak"));
+  check("恢复无临时残留", leftovers.length === 0, JSON.stringify(leftovers));
   const cfg = JSON.parse(readFileSync(resolve(dataDir, "config.json"), "utf8")) as Dict;
   check("配置不参与备份", cfg["theme"] === "dark", String(cfg["theme"]));
   check("安全备份存在", existsSync(resolve(dataDir, "backups")), "backups/");

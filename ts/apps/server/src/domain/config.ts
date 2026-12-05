@@ -4,7 +4,7 @@
  *
  * 默认值来自迁移期导出的 legacy-static.json（app 常量），运行时不再依赖 Python。
  */
-import { cloneContainers, readJsonCopy, writeJson } from "@gm/shared";
+import { cloneContainers, readJsonCopy, writeJson, writeJsonAsync } from "@gm/shared";
 import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 
@@ -66,6 +66,17 @@ function listValue(value: unknown): string[] {
 
 /** 落盘配置：清掉废弃键、规整列表型字段；写失败抛错（对齐 save_config）。 */
 export function saveConfig(cfg: Dict): void {
+  const out = normalizedConfig(cfg);
+  if (!writeJson(CONFIG_FILE, out)) throw new Error("写入配置失败");
+}
+
+/** 异步版保存：重试退避不阻塞事件循环；设置页热路径优先用它。 */
+export async function saveConfigAsync(cfg: Dict): Promise<void> {
+  const out = normalizedConfig(cfg);
+  if (!(await writeJsonAsync(CONFIG_FILE, out))) throw new Error("写入配置失败");
+}
+
+function normalizedConfig(cfg: Dict): Dict {
   const out: Dict = {};
   for (const [k, v] of Object.entries(cfg)) {
     if (!OBSOLETE_KEYS.has(k)) out[k] = v;
@@ -73,7 +84,7 @@ export function saveConfig(cfg: Dict): void {
   for (const k of LIST_KEYS) {
     if (k in out) out[k] = listValue(out[k]);
   }
-  if (!writeJson(CONFIG_FILE, out)) throw new Error("写入配置失败");
+  return out;
 }
 
 export function isLocalUrl(url: unknown): boolean {  const u = String(url ?? "").toLowerCase();

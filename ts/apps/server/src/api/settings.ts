@@ -62,7 +62,7 @@ route("/api/settings")(async (h) => {
   }
 
   if (op === "save") {
-    const res = savePatch(
+    const res = await savePatch(
       body["patch"] ?? body["config"] ?? {},
       String(body["source"] || "settings"),
     );
@@ -79,7 +79,7 @@ route("/api/settings")(async (h) => {
     // 设置页一次保存 config + profile：config 校验失败直接返回；
     // profile 落盘失败时回滚 config，避免「配置已改、用户规则没改」的半保存状态。
     const prev = loadConfig();
-    const res = savePatch(
+    const res = await savePatch(
       body["config"] ?? body["patch"] ?? {},
       String(body["source"] || "settings"),
     );
@@ -97,7 +97,7 @@ route("/api/settings")(async (h) => {
       }
     } catch (e) {
       try {
-        savePatch(prev, "settings-rollback");
+        await savePatch(prev, "settings-rollback");
       } catch {
         /* 回滚失败也要把原始错误报给前端 */
       }
@@ -129,7 +129,7 @@ route("/api/settings")(async (h) => {
   }
 
   if (op === "rollback") {
-    const res = rollback(body["id"] ?? "");
+    const res = await rollback(body["id"] ?? "");
     if (!res.ok) return errJson(h, res.errors);
     afterConfigSave(res.changed ?? []);
     return jsonResponse(
