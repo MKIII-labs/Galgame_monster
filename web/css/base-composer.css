@@ -195,7 +195,7 @@
 
 /* 生成中排队的消息（Enter 不再被直接丢弃）；可展开逐条修改 / 取消 */
 .queue-bar {
-  max-width: 800px; margin: 0 auto var(--sp-2);
+  max-width: var(--content-w); margin: 0 auto var(--sp-2);
   display: flex; flex-direction: column; gap: 6px;
   padding: 6px 8px 6px 10px;
   border: 1px dashed var(--border-strong, var(--border));
@@ -218,7 +218,7 @@
 .queue-inline { display: flex; align-items: center; gap: 6px; }
 /* 其它会话还有排队：本会话队列条不显示时也要能看见 */
 .queue-other {
-  max-width: 800px; margin: 0 auto var(--sp-2);
+  max-width: var(--content-w); margin: 0 auto var(--sp-2);
   padding: 6px 10px; border: 1px dashed var(--border);
   border-radius: var(--radius-md); background: var(--bg-side);
   font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer;
@@ -251,7 +251,7 @@
 
 /* 待发送引用（「添加到对话」）：类似 Trae 的「选中文本 1」小块 */
 .quote-bar {
-  max-width: 800px; margin: 0 auto var(--sp-2);
+  max-width: var(--content-w); margin: 0 auto var(--sp-2);
   display: flex; flex-wrap: wrap; gap: 6px;
 }
 /* 上下文引用（# 菜单）：与「选中文本引用」同形，但边框用强调色区分 */
@@ -274,7 +274,7 @@
 .quote-x:hover { color: var(--text); background: var(--bg-hover); }
 
 .attach-bar {
-  max-width: 800px; margin: 0 auto var(--sp-2);
+  max-width: var(--content-w); margin: 0 auto var(--sp-2);
   display: flex; align-items: center; gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
@@ -379,7 +379,7 @@
 
 .composer-box {
   position: relative;
-  max-width: 800px; margin: 0 auto;
+  max-width: var(--content-w); margin: 0 auto;
   display: flex; flex-direction: column;
   padding: 12px 12px 8px 16px;
   border: 1px solid var(--border);
@@ -401,7 +401,7 @@
 
 /* AI 深度具体化预览：不直接覆盖输入框，先让用户确认 */
 .compose-preview {
-  max-width: min(960px, 100%); margin: 0 auto 8px;
+  max-width: min(var(--content-w), 100%); margin: 0 auto 8px;
   padding: 12px 14px;
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-lg);
@@ -1229,7 +1229,7 @@
    正文里的提问卡宽出一截，选项换行、卡片高度和占位都会和设计不一致。 */
 .pending-interactions {
   display: flex; flex-direction: column; gap: 8px;
-  max-width: 800px;
+  max-width: var(--content-w);
   margin: 8px auto var(--sp-5);
   padding: 0 var(--msg-pad, var(--sp-6));
 }
@@ -1706,10 +1706,10 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 }
 
 /* 输入状态提示行（字符数 / 优化结果 / 撤销） */
-.composer-hint { max-width: 800px; margin: 6px auto 0; min-height: 16px; font-size: var(--fs-xs); color: var(--text-dim); }
+.composer-hint { max-width: var(--content-w); margin: 6px auto 0; min-height: 16px; font-size: var(--fs-xs); color: var(--text-dim); }
 /* 提示行：左边是按键提示，右边是「上下文预算」（打字时就该看到还能写多少） */
 .composer-hint-row {
-  max-width: 800px; margin: 6px auto 0;
+  max-width: var(--content-w); margin: 6px auto 0;
   display: flex; align-items: baseline; gap: 10px;
 }
 .composer-hint-row .composer-hint { flex: 1; min-width: 0; margin: 0; }
@@ -1800,7 +1800,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 
 /* 语音输入「AI 已矫正」提示条 */
 .stt-chip {
-  max-width: 800px; margin: 8px auto 0;
+  max-width: var(--content-w); margin: 8px auto 0;
   display: flex; align-items: center; gap: 8px;
   font-size: var(--fs-xs); color: var(--text-dim);
 }

@@ -1,5 +1,5 @@
 /* ---------------- 消息 ---------------- */
-.msg { max-width: 800px; margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
+.msg { max-width: var(--content-w); margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
   /* 长会话渲染虚拟化：离屏消息跳过布局 / 绘制，滚动与流式时只处理可见区。
      auto 会记住实测高度，展开过的高度不会每次都按 120px 估算。
      注意：content-visibility 自带 paint containment，会按 padding box 裁切；
@@ -18,9 +18,9 @@
 
 /* 历史压缩分隔线：横线 + 居中提示，替代右下角 toast */
 .compress-divider {
-  max-width: 800px;
+  max-width: var(--content-w);
   margin: 0 auto var(--sp-5);
-  padding: 0 var(--sp-6);
+  padding: 0 var(--msg-pad, var(--sp-6));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1462,7 +1462,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 /* ---------------- 今日概览（对话页折叠条） ---------------- */
 #today-bar {
   flex: none;
-  width: 100%; max-width: 800px;
+  width: 100%; max-width: var(--content-w);
   margin: 6px auto 0;
   padding: 0 var(--msg-pad, var(--sp-6));
   box-sizing: border-box;

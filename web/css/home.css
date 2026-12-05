@@ -12,7 +12,7 @@
   position: relative;
   max-width: none;
   margin: 0;
-  padding: clamp(28px, 6vh, 64px) clamp(16px, 4vw, 40px) 28px;
+  padding: clamp(28px, 6vh, 64px) var(--msg-pad, 24px) 28px;
   text-align: left;
   min-height: 100%;
   display: flex;
@@ -82,7 +82,7 @@ html[data-theme="dark"] .nh-blob-3 {
 .nh-shell {
   position: relative;
   z-index: 1;
-  width: min(960px, 100%);
+  width: min(var(--content-w), 100%);
   margin: 0 auto;
 }
 /* 问候区：不再放头像，标题直接作为首屏的第一视觉；保留原间距。 */
@@ -745,7 +745,7 @@ button.nh-key:focus-visible {
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 900px) {
   .empty.nh {
-    padding: 24px 16px 20px;
+    padding: 24px var(--msg-pad, 16px) 20px;
   }
   .empty.nh .nh-title { font-size: clamp(26px, 8vw, 34px); }
   .nh-grid { grid-template-columns: minmax(0, 1fr); }

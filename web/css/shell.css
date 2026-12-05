@@ -862,7 +862,7 @@ html.embed #btn-sidebar-top { display: none !important; }
    ============================================================ */
 
 #pending-tray {
-  max-width: 800px;
+  max-width: var(--content-w);
   margin: 0 auto var(--sp-2);
   padding: 6px 8px 8px;
   border: 1px solid var(--border);

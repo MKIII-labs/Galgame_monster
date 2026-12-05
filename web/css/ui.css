@@ -219,6 +219,7 @@
 /* 平板竖屏 / 手机：侧栏改成「覆盖式抽屉」，不再挤压主区 */
 @media (max-width: 900px) {
   #app { position: relative; }
+  .chat-col { --msg-pad: var(--sp-4); }
   #sidebar {
     position: absolute;
     top: 0;
@@ -278,7 +279,8 @@
   :is(.modal-head, .modal-foot) { padding: var(--sp-3); }
   .toast-stack { bottom: var(--toast-bottom, var(--sp-4)); width: calc(100vw - var(--sp-8)); }
   .toast-item { max-width: 100%; }
-  .msg { padding: 0 var(--sp-3); margin-bottom: var(--sp-4); }
+  .chat-col { --msg-pad: var(--sp-3); }
+  .msg { margin-bottom: var(--sp-4); }
   .composer { padding: 0 var(--sp-3) var(--sp-3); }
   /* 手机没有物理键盘，按键提示没意义；改成单行省略，别把输入区顶高 */
   .composer-hint {
