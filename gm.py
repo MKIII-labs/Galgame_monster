@@ -26,7 +26,8 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-STATE_FILE = os.path.join(ROOT, "data", "server.json")
+DATA_DIR = os.environ.get("GM_DATA_DIR") or os.path.join(ROOT, "data")
+STATE_FILE = os.path.join(DATA_DIR, "server.json")
 
 # Windows 终端默认代码页不是 UTF-8；先把自己的输出通道掰成 UTF-8，避免中文乱码。
 try:
@@ -352,7 +353,7 @@ def pick_session(sessions, current, arg):
     for s in sessions:
         if s.get("id") == arg:
             return arg
-    raise CliError("找不到会话：%s（用 -l 看编号）")
+    raise CliError("找不到会话：%s（用 -l 看编号）" % arg)
 
 
 HELP = """命令：
