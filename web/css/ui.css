@@ -235,7 +235,6 @@
   #app.side-collapsed #sidebar {
     width: min(82vw, 300px);
     padding: var(--sp-4) var(--sp-3);
-    padding-top: 42px;
     transform: translateX(-100%);
     opacity: 0;
     pointer-events: none;

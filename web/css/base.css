@@ -139,7 +139,6 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
   display: flex;
   flex-direction: column;
   padding: var(--sp-4) var(--sp-3);
-  padding-top: 42px;       /* 给顶部左侧的小方形按钮留出空间 */
   overflow: hidden;        /* 宽度动画期间裁掉溢出内容，避免展开瞬间闪出 */
   transition: width var(--t) var(--ease), flex-basis var(--t) var(--ease), padding var(--t) var(--ease);
 }

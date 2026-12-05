@@ -142,7 +142,6 @@ html[data-side-collapsed="1"] .sidebar-body {
     width: min(82vw, 300px);
     flex: none;
     padding: var(--sp-4) var(--sp-3);
-    padding-top: 42px;
     transform: translateX(-100%);
     opacity: 0;
     pointer-events: none;

@@ -365,7 +365,6 @@ summary:focus-visible,
 
 /* ≤980px：主侧栏与 IDE 内部各栏一起收窄 */
 @media (max-width: 1200px) {
-  :root { --sidebar-w: 208px; }
   #main.ide-mode .chat-col { flex: 0 0 280px; max-width: 280px; min-width: 200px; }
   #ide-panel .ide-side { width: 176px; flex: 0 0 176px; }
   #ide-panel .ide-tree { flex: 0 0 180px; }
@@ -394,7 +393,6 @@ summary:focus-visible,
 
 /* ≤760px：IDE 让位给聊天 —— 工作区改为可横向滚动，而不是被裁掉 */
 @media (max-width: 900px) {
-  :root { --sidebar-w: 168px; }
   #main.ide-mode .chat-col { flex: 1 1 auto; max-width: none; min-width: 0; }
   #ide-panel { overflow-x: auto; }
   #ide-panel .ide-side { width: 156px; flex: 0 0 156px; }
