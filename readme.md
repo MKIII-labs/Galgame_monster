@@ -886,10 +886,10 @@ Galgame_monster/
 ### 10.1 单一 TS 后端与 Python 插件运行时
 
 - **TS（Bun，`ts/`）**：唯一常驻后端。静态资源、`/share/`、`/archify/` 与全部 `/api/*` 都由它处理；提醒 / 日程 / 定时工作流调度、手机网关与启动维护也在 TS 内完成。语音识别用 `sherpa-onnx` WASM 跑在 Worker 里，解码不阻塞事件循环。
-- **Python（`app/`）**：不再常驻、不再提供 HTTP 服务。仅保留 `capabilities.py`（插件注册表 ABI）与 `store.py`（数据目录常量）；插件由 TS 的 pluginHost 按需 `spawn` Python 子进程加载，IDE 调试 Python 代码时使用 `debugpy`。
+- **Python（`app/`）**：不再常驻、不再提供 HTTP 服务。仅保留 `capabilities.py`（插件注册表 ABI）与 `store.py`（数据目录常量）；插件由 TS 的 pluginHost 按需 `spawn` Python 子进程加载，语义检索用 `ts/tools/embed_host.py`（fastembed）按需拉起，IDE 调试 Python 代码时使用 `debugpy`。
 - **网关**（`ts/apps/gateway`）：所有请求统一转发 TS，不再按路径分派，也没有 Python 回落；`/api/*` 只认 TS token。
 - **启动方式**：`Galgame_monster.bat` 优先用 `runtime/python/pythonw.exe`，其次 `.venv`；再由启动器拉起 TS 与网关（占用原来的对外端口），浏览器、CLI、手机网关的地址不变，`localStorage` 不会重置。缺少 Bun 或 `ts/node_modules` 时启动器直接报错，不再退回 Python 单进程。窗口关闭时 TS / 网关子进程一并结束。
-- **发布包**：必须包含 `runtime/bun/`、`ts/node_modules/` 与 `desktop/node_modules/`；`runtime/python/` 仅插件与调试需要（可按需精简依赖）。这些目录都在 `.gitignore` 中，`git pull` 不会带下来，用 zip 覆盖更新时请保留。便携 Python 由 `scripts/build_python_runtime.py` 生成，TS 依赖可在 `ts/` 执行 `bun install` 补齐，Electron 壳在 `desktop/` 执行 `npm install` 补齐。
+- **发布包**：必须包含 `runtime/bun/`、`ts/node_modules/` 与 `desktop/node_modules/`；`runtime/python/` 供插件、语义检索与调试使用（可按需精简依赖）。这些目录都在 `.gitignore` 中，`git pull` 不会带下来，用 zip 覆盖更新时请保留。便携 Python 由 `scripts/build_python_runtime.py` 生成，TS 依赖可在 `ts/` 执行 `bun install` 补齐，Electron 壳在 `desktop/` 执行 `npm install` 补齐。
 - **开发命令与测试矩阵**：见 [11. 开发、测试与发布包](#11-开发测试与发布包)。
 
 ---
@@ -904,6 +904,9 @@ python -m venv .venv
 
 cd ts
 bun install
+
+cd ..\desktop
+npm install
 ```
 
 源码运行不需要 `runtime/`（启动器会优先用它；没有时自动用 `.venv` + 系统 Bun）。
@@ -951,8 +954,9 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 1. 生成便携 Python：`.\.venv\Scripts\python.exe scripts\build_python_runtime.py`（输出 `runtime/python`，约 597MB）。
 2. 准备 Bun：把 `bun.exe` 放到 `runtime/bun/bun.exe`（约 110MB）。
 3. 准备 TS 依赖：`cd ts; bun install`（发布包需要包含 `ts/node_modules`，约 135MB）。
-4. 打包 zip：包含 `app/ web/ ts/ runtime/ scripts/ resources/ main.py gm.py gm.cmd Galgame_monster.bat app.ico requirements.txt version.json`；**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
-5. 验收：双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
+4. 准备 Electron 壳：`cd desktop; npm install`（发布包需要包含 `desktop/node_modules`）。
+5. 打包 zip：包含 `app/ web/ ts/ desktop/ runtime/ scripts/ resources/ main.py gm.py gm.cmd Galgame_monster.bat app.ico app-512.png requirements.txt version.json`；**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
+6. 验收：双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
 
 > `runtime/` 与 `ts/node_modules/` 在 `.gitignore` 中，git 拉取不会带下来；发布包必须手动包含。
 > 语义检索模型随 `resources/models/fastembed` 一起打包（约 91 MB）；`data/` 仍不需要。

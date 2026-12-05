@@ -94,10 +94,7 @@ def main():
     env["GM_DATA_DIR"] = check_dir
     checks = [
         ("stdlib", "import sys, sqlite3, ssl, ctypes; print(sys.version)"),
-        ("deps", "import requests, yaml, numpy, soundfile, PIL, reportlab, "
-                 "matplotlib, cryptography, qrcode, aiohttp, edge_tts, "
-                 "sherpa_onnx, pypdf, pypdfium2, fastembed, winpty, uiautomation; "
-                 "print('deps ok')"),
+        ("deps", "import fastembed, PIL, matplotlib, pypdf; print('deps ok')"),
         ("app", "import app.capabilities; print('app ok')"),
     ]
     for name, code in checks:

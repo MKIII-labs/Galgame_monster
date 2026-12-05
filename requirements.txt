@@ -1,8 +1,11 @@
 # Python 在 TS 重写后只承担两件事：
 #   1) 插件 ABI（app/capabilities.py、app/store.py）——只用标准库；
-#   2) IDE 的 Python 调试（debugpy）。
+#   2) 本地向量检索（ts/tools/embed_host.py，fastembed）与 IDE 的 Python 调试（debugpy）。
 # 业务、HTTP、PDF、二维码、加密、语音等都已迁到 TS/Bun 依赖，这里不再需要。
 # 便携运行时里保留了 pip，插件要装自己的第三方包时自行 `python -m pip install`。
+
+# 本地 embedding（语义检索）：embed_host.py 直接 import；缺失时语义检索自动回退关键词
+fastembed>=0.4
 
 # IDE 调试器（Python）：提供 DAP 适配器；未安装时调试面板会给出安装提示
 debugpy>=1.8
