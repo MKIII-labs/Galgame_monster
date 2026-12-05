@@ -264,8 +264,9 @@
     window.addEventListener('message', (e) => {
       const d = e && e.data;
       if (!d || typeof d !== 'object' || !d.__gmRichHtml) return;
-      const frame = htmlFrames.get(String(d.__gmRichHtml));
-      if (!frame || !frame.isConnected) return;
+      const key = String(d.__gmRichHtml);
+      const frame = htmlFrames.get(key);
+      if (!frame || !frame.isConnected) { htmlFrames.delete(key); return; }
       const h = Number(d.h) || 0;
       if (h > 0) frame.style.height = Math.max(120, Math.min(1600, Math.round(h))) + 'px';
     });
@@ -485,6 +486,7 @@
       try { it.chart.dispose(); } catch (e) { /* 忽略 */ }
     });
     charts.clear();
+    htmlFrames.clear();                 // iframe 已随 DOM 移除，别再抓着引用
   }
 
   /* 主题切换：图表 / 流程图要按新配色重画（SVG 与图片不需要） */

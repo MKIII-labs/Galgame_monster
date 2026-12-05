@@ -6071,23 +6071,34 @@ function buildAskGroup(qs, qid, meta) {
       .map((a) => ({ name: a.name, mime: a.mime, data: a.b64 })),
   });
 
+  // 只在菜单打开期间监听 document，避免每张提问卡都永久挂一个闭包
+  let docClickOff = null;
+  const closeAttachMenu = (e) => {
+    if (e && composer.contains(e.target)) return;
+    attachMenu.classList.add('hidden');
+    if (docClickOff) { docClickOff(); docClickOff = null; }
+  };
+  const openAttachMenu = () => {
+    attachMenu.classList.remove('hidden');
+    if (docClickOff) return;
+    document.addEventListener('click', closeAttachMenu);
+    docClickOff = () => document.removeEventListener('click', closeAttachMenu);
+  };
+
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     if (card.dataset.done || expired) return;
-    attachMenu.classList.toggle('hidden');
+    if (attachMenu.classList.contains('hidden')) openAttachMenu();
+    else closeAttachMenu();
   };
   attachMenu.querySelectorAll('[data-ask-attach]').forEach((b) => {
     b.onclick = () => {
-      attachMenu.classList.add('hidden');
+      closeAttachMenu();
       (b.dataset.askAttach === 'image' ? fileImg : fileDoc).click();
     };
   });
   fileImg.onchange = () => { addFiles(fileImg.files); fileImg.value = ''; };
   fileDoc.onchange = () => { addFiles(fileDoc.files); fileDoc.value = ''; };
-  const closeAttachMenu = (e) => {
-    if (!composer.contains(e.target)) attachMenu.classList.add('hidden');
-  };
-  document.addEventListener('click', closeAttachMenu);
   micBtn.onclick = () => {
     if (card.dataset.done || expired) return;
     if (typeof toggleMic === 'function') toggleMic(input.id, micBtn.id);
@@ -8129,6 +8140,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
     chat._rowSigs = null;                      // 空会话没有可复用的单行签名
     chat._rowKey = '';
     chat._msgSid = '';                         // 空会话不再沿用窗口起点
+    if (window.disposeRichMedia) window.disposeRichMedia();   // 清掉旧图表 / iframe 引用
     chat.innerHTML = EMPTY_HTML;
     chat.scrollTop = 0;                        // 新会话首屏从顶部开始（手机上内容会超出视口）
     const bottomBtn = $('#btn-bottom');
