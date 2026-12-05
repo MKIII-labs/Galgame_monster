@@ -54,7 +54,8 @@ function isImeComposing(e) {
 // 焦点是否在输入类元素里（快捷键让路判断用）
 function isTypingTarget(el) {
   const t = el || document.activeElement;
-  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
+    || t.tagName === 'SELECT' || t.isContentEditable));
 }
 
 const state = {

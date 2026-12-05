@@ -232,6 +232,25 @@ check('solo CLS < ' + CLS_LIMIT, solo.cls < CLS_LIMIT, `cls=${solo.cls} lcp=${so
 check('solo 无横向溢出', solo.overflow_x <= 1, `overflow=${solo.overflow_x}px`);
 check('solo 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
+// 审批快捷键：无弹层可用，任一弹层打开时禁用
+const approvalGate = await evaluate(`(() => {
+  const card = document.createElement('div');
+  card.className = 'approve-card';
+  const btn = document.createElement('button');
+  btn.className = 'approve-ok'; btn.textContent = '允许';
+  let clicked = 0; btn.onclick = () => { clicked += 1; };
+  card.appendChild(btn); document.body.appendChild(card); btn.focus();
+  const fire = () => btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true }));
+  fire(); const base = clicked;
+  const mask = document.createElement('div'); mask.className = 'cf-mask';
+  mask.style.cssText = 'position:fixed;inset:0;'; document.body.appendChild(mask);
+  fire(); const gated = clicked;
+  mask.remove(); card.remove();
+  return { base, gated };
+})()`);
+check('审批快捷键无弹层可用', approvalGate.base === 1, JSON.stringify(approvalGate));
+check('审批快捷键弹层打开时禁用', approvalGate.gated === 1, JSON.stringify(approvalGate));
+
 // 计划：消息卡进度 + 右侧检查器计划面板
 await evaluate(`document.querySelector('#btn-inspector').click()`);
 await sleep(300);

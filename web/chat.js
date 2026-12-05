@@ -8388,9 +8388,13 @@ function bindChips() {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   if (isImeComposing(e)) return;
+  if (e.defaultPrevented) return;
   const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-  if (document.querySelector('#modal:not(.hidden)')) return;
+  if (isTypingTarget(t)) return;
+  // 任一弹层 / 确认框 / 命令面板打开时，审批快捷键失效，避免误批准。
+  if (typeof window.gmAnyDialogOpen === 'function'
+    ? window.gmAnyDialogOpen()
+    : document.querySelector('#modal:not(.hidden)')) return;
   let card = null;
   card = approvalShortcutTarget();
   if (!card) return;

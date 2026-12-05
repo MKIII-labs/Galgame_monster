@@ -810,6 +810,18 @@
     return null;
   }
 
+  // 给全局单键快捷方式用：任一弹层 / 确认框 / 命令面板打开时都不应响应。
+  function anyDialogOpen() {
+    for (const [sel] of DIALOGS) {
+      const el = $(sel);
+      if (!el || el.classList.contains('hidden')) continue;
+      if (el.getClientRects().length) return true;
+    }
+    const mask = document.querySelector('.cf-mask');
+    return !!(mask && mask.getClientRects().length);
+  }
+  window.gmAnyDialogOpen = anyDialogOpen;
+
   // Tab / Shift+Tab 在打开的弹窗内循环；不改变任何弹窗自己的关闭逻辑
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
