@@ -15205,3 +15205,13 @@
 - P0-3：`ui-shell.js` 暴露 `gmAnyDialogOpen`；审批 `y/n/a` 在任一弹层 / `.cf-mask` / 命令面板打开时失效；`isTypingTarget` 补 SELECT；`ui_smoke` 新增两条门禁用例。
 - 验证：`tsc` 0；705 单测 0 fail；pytest 4；ruff 通过；集成冒烟 25/25；`ui_probe` 桌面/移动 overflow 0、console 0；`ui_smoke` 36/36。
 - 提交：`51d257e`（Host）、`9f5c1c4`（state 脱敏）、`93c2765`（设置脱敏）、`8f2d1e0`（审批门禁）。
+
+## [2026-12-05] 剩余高收益修复（终端归属 / 分享消毒 / 资源清理 / 发布链 / CLI）
+
+- 终端归属：`api/ide.ts` 新增 `termOwned(tid, sid)`，`term/input|resize|interrupt|clear|kill|stream` 与旧 tid 启动都要求属于当前会话，否则 404「终端已关闭或不属于当前会话」；`web/ide-term.js` 全部请求带 `session_id`；`ide-tools.ts` 增加跨会话拒绝用例。提交 `564b45f`。
+- 分享消毒：`domain/share/index.ts` 的 `save()` 落盘前调用 `render.ts` 的 `sanitize()`，移除 script / on* / javascript:；`share-api.ts` 增加脏 HTML 保存后用 `/share/<id>` 读回断言。提交 `5f31562`。
+- 链接白名单：`markdown.js` 暴露 `window.safeHref`；`chat.js` 的来源条目、搜索过程页链接、搜索结果卡片统一走它，`javascript:` / `data:` 降级为 `#`。提交 `f3fe7ed`。
+- 资源清理：`rich-media.js` 的 `dispose()` 清空 `htmlFrames`，消息监听收到已断开 iframe 时顺手删 map 项；空会话 `renderMessages` 分支也调用 `disposeRichMedia()`；提问卡附件菜单改为「打开时才挂 document 点击监听，关闭即移除」，不再每张卡永久挂闭包。提交 `6a01021`。
+- 发布链：`build_python_runtime.py` 的 deps 校验从旧 Python 时代清单收敛为 `fastembed / PIL / matplotlib / pypdf`；`requirements.txt` 补 `fastembed>=0.4`（`embed_host.py` 语义检索真实依赖）；README 11.1 补 `desktop/ npm install`，11.4 补 Electron 依赖步骤与 `desktop/`、`app-512.png` 打包项。提交 `9c71d5c`。
+- CLI：`gm.py` 的 `STATE_FILE` 优先读 `GM_DATA_DIR`；`pick_session` 错误文案补 `% arg`。提交 `60c05f4`。
+- 验证：`tsc` 0；705 单测 0 fail（102 文件）；pytest 4；ruff 通过；`share-api` 通过；`ui_smoke` 31/32（唯一失败是临时实例缺样例 PDF）。
