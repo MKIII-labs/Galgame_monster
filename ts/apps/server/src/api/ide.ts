@@ -410,12 +410,22 @@ function clampInt(v: unknown, fallback: number, lo: number, hi: number): number 
   return Math.max(lo, Math.min(hi, Math.trunc(n)));
 }
 
+/** 终端必须属于当前会话，避免拿 A 会话的 tid 操作 B 会话的终端。 */
+function termOwned(tid: unknown, sid: unknown) {
+  const t = getTerminal(str(tid));
+  if (!t || !str(sid) || t.sid !== str(sid)) return null;
+  return t;
+}
+
 route("/api/ide/term/start")(async (h) => {
   const body = await h.body();
   const sid = str(body["session_id"]);
   const sb = termSandbox(sid);
   if (sb instanceof Response) return sb;
   const oldTid = str(body["tid"]);
+  if (oldTid && !termOwned(oldTid, sid)) {
+    return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
+  }
   if (oldTid) dropTerminal(oldTid);
   try {
     const t = startTerminal(sid, sb.box, {
@@ -437,16 +447,16 @@ route("/api/ide/term/start")(async (h) => {
 
 route("/api/ide/term/input")(async (h) => {
   const body = await h.body();
-  const t = getTerminal(body["tid"]);
-  if (!t) return jsonResponse({ ok: false, error: "终端已关闭" }, 404, h.req);
+  const t = termOwned(body["tid"], body["session_id"]);
+  if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   const data = str(body["data"]);
   return jsonResponse({ ok: data ? t.write(data) : true }, 200, h.req);
 });
 
 route("/api/ide/term/resize")(async (h) => {
   const body = await h.body();
-  const t = getTerminal(body["tid"]);
-  if (!t) return jsonResponse({ ok: false, error: "终端已关闭" }, 404, h.req);
+  const t = termOwned(body["tid"], body["session_id"]);
+  if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   return jsonResponse({
     ok: t.resize(clampInt(body["cols"], 120, 20, 500), clampInt(body["rows"], 30, 5, 200)),
   }, 200, h.req);
@@ -454,20 +464,23 @@ route("/api/ide/term/resize")(async (h) => {
 
 route("/api/ide/term/interrupt")(async (h) => {
   const body = await h.body();
-  const t = getTerminal(body["tid"]);
-  if (!t) return jsonResponse({ ok: false, error: "终端已关闭" }, 404, h.req);
+  const t = termOwned(body["tid"], body["session_id"]);
+  if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   return jsonResponse({ ok: t.interrupt() }, 200, h.req);
 });
 
 route("/api/ide/term/clear")(async (h) => {
   const body = await h.body();
-  const t = getTerminal(body["tid"]);
-  if (!t) return jsonResponse({ ok: false, error: "终端已关闭" }, 404, h.req);
+  const t = termOwned(body["tid"], body["session_id"]);
+  if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   return jsonResponse({ ok: t.clear() }, 200, h.req);
 });
 
 route("/api/ide/term/kill")(async (h) => {
   const body = await h.body();
+  if (!termOwned(body["tid"], body["session_id"])) {
+    return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
+  }
   return jsonResponse({ ok: dropTerminal(body["tid"]) }, 200, h.req);
 });
 
@@ -490,8 +503,8 @@ function takeSub(sub: TerminalSub, timeoutMs: number): Promise<string | null | "
 }
 
 route("/api/ide/term/stream", ["GET"])(async (h) => {
-  const t = getTerminal(h.url.searchParams.get("tid") ?? "");
-  if (!t) return jsonResponse({ ok: false, error: "终端已关闭" }, 404, h.req);
+  const t = termOwned(h.url.searchParams.get("tid") ?? "", h.url.searchParams.get("session_id") ?? "");
+  if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   const rawOff = Number.parseInt(h.url.searchParams.get("off") ?? "0", 10);
   let off = Number.isFinite(rawOff) ? rawOff : 0;
   const sub = t.subscribe();

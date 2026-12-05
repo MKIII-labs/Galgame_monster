@@ -110,7 +110,7 @@ function ideTermCreate() {
     if (!st.tid) return;
     clearTimeout(st.resizeTimer);
     st.resizeTimer = setTimeout(() => {
-      if (st.tid) api('/api/ide/term/resize', { tid: st.tid, cols, rows }).catch(() => {});
+      if (st.tid) api('/api/ide/term/resize', { tid: st.tid, session_id: st.sid, cols, rows }).catch(() => {});
     }, 180);
   });
   pane.addEventListener('mousedown', () => {
@@ -295,7 +295,7 @@ function ideTermClose(st) {
   st = st || ideTermState;
   if (!st || !ideTermIsLive(st)) return;
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
-  if (st.tid) api('/api/ide/term/kill', { tid: st.tid }).catch(() => {});
+  if (st.tid) api('/api/ide/term/kill', { tid: st.tid, session_id: st.sid }).catch(() => {});
   const i = ideTerms.indexOf(st);
   try { st.term.dispose(); } catch (e) { /* 忽略 */ }
   if (st.host && st.host.parentElement) st.host.parentElement.removeChild(st.host);
@@ -394,7 +394,7 @@ function ideTermSendTo(st, data) {
     st.inTimer = 0;
     const chunk = st.inBuf;
     st.inBuf = '';
-    if (chunk) api('/api/ide/term/input', { tid: st.tid, data: chunk }).catch(() => {});
+    if (chunk) api('/api/ide/term/input', { tid: st.tid, session_id: st.sid, data: chunk }).catch(() => {});
   }, 25);
 }
 
@@ -432,7 +432,8 @@ function ideTermStream(st) {
   st.ctrl = ctrl;
   const tid = st.tid;
   const off = st.off || 0;
-  const url = '/api/ide/term/stream?tid=' + encodeURIComponent(tid) + '&off=' + off;
+  const url = '/api/ide/term/stream?tid=' + encodeURIComponent(tid)
+    + '&session_id=' + encodeURIComponent(st.sid || '') + '&off=' + off;
   fetch(url, { headers: { 'X-Auth-Token': TOKEN }, signal: ctrl.signal })
     .then(async (res) => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -516,7 +517,7 @@ function ideTermBindResizer() {
 function ideTermResetForSession() {
   ideTerms.slice().forEach((st) => {
     if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
-    if (st.tid) api('/api/ide/term/kill', { tid: st.tid }).catch(() => {});
+    if (st.tid) api('/api/ide/term/kill', { tid: st.tid, session_id: st.sid }).catch(() => {});
     try { st.term.dispose(); } catch (e) { /* 忽略 */ }
     if (st.host && st.host.parentElement) st.host.parentElement.removeChild(st.host);
   });

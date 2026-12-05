@@ -457,56 +457,66 @@ async function main(): Promise<void> {
   }
 
   // ---- 内置终端（Bun.Terminal / PTY） ----
-  const termStart = await post(base, "/api/ide/term/start", { cols: 100, rows: 30 });
+  const termStart = await post(base, "/api/ide/term/start", { session_id: SID, cols: 100, rows: 30 });
   const tid = String(termStart["tid"] ?? "");
   check("终端启动", termStart["ok"] === true && tid.startsWith("t_")
     && termStart["alive"] === true && typeof termStart["text"] === "string"
     && typeof termStart["cwd"] === "string" && typeof termStart["off"] === "number",
     JSON.stringify(termStart));
 
-  const termReuse = await post(base, "/api/ide/term/start", {});
+  const termReuse = await post(base, "/api/ide/term/start", { session_id: SID });
   check("终端复用", termReuse["ok"] === true && termReuse["tid"] === tid,
     JSON.stringify(termReuse));
 
+  const termWrong = await post(base, "/api/ide/term/input", {
+    tid, session_id: "s_not_this_session", data: "",
+  });
+  check("跨会话终端拒绝", termWrong["ok"] === false && termWrong["__status"] === 404,
+    JSON.stringify(termWrong));
+
   const termInput = await post(base, "/api/ide/term/input", {
-    tid, data: "echo GM_TERM_OK\r",
+    tid, session_id: SID, data: "echo GM_TERM_OK\r",
   });
   check("终端输入", termInput["ok"] === true, JSON.stringify(termInput));
 
   const off = Number(termStart["off"] ?? 0);
   const termOut = await readSse(
-    `${base}/api/ide/term/stream?tid=${encodeURIComponent(tid)}&off=${off}`,
+    `${base}/api/ide/term/stream?tid=${encodeURIComponent(tid)}`
+    + `&session_id=${encodeURIComponent(SID)}&off=${off}`,
     (t) => t.includes("GM_TERM_OK"),
   );
   check("终端输出流", termOut.includes("GM_TERM_OK"),
     JSON.stringify(termOut.slice(-300)));
 
-  const termResize = await post(base, "/api/ide/term/resize", { tid, cols: 120, rows: 40 });
+  const termResize = await post(base, "/api/ide/term/resize", {
+    tid, session_id: SID, cols: 120, rows: 40,
+  });
   check("终端改尺寸", termResize["ok"] === true, JSON.stringify(termResize));
-  const termIntr = await post(base, "/api/ide/term/interrupt", { tid });
+  const termIntr = await post(base, "/api/ide/term/interrupt", { tid, session_id: SID });
   check("终端中断", termIntr["ok"] === true, JSON.stringify(termIntr));
-  const termClear = await post(base, "/api/ide/term/clear", { tid });
+  const termClear = await post(base, "/api/ide/term/clear", { tid, session_id: SID });
   check("终端清屏", termClear["ok"] === true, JSON.stringify(termClear));
 
-  const termFresh = await post(base, "/api/ide/term/start", { new: true });
+  const termFresh = await post(base, "/api/ide/term/start", { session_id: SID, new: true });
   const tid2 = String(termFresh["tid"] ?? "");
   check("终端新开页签", termFresh["ok"] === true && tid2.startsWith("t_") && tid2 !== tid,
     JSON.stringify(termFresh));
 
-  const termKill2 = await post(base, "/api/ide/term/kill", { tid: tid2 });
+  const termKill2 = await post(base, "/api/ide/term/kill", { tid: tid2, session_id: SID });
   check("关闭新终端", termKill2["ok"] === true, JSON.stringify(termKill2));
-  const termKill = await post(base, "/api/ide/term/kill", { tid });
+  const termKill = await post(base, "/api/ide/term/kill", { tid, session_id: SID });
   check("关闭终端", termKill["ok"] === true, JSON.stringify(termKill));
-  const termDead = await post(base, "/api/ide/term/input", { tid, data: "x" });
+  const termDead = await post(base, "/api/ide/term/input", { tid, session_id: SID, data: "x" });
   check("关闭后输入 404", termDead["__status"] === 404
-    && termDead["error"] === "终端已关闭", JSON.stringify(termDead));
+    && String(termDead["error"]).includes("终端已关闭"), JSON.stringify(termDead));
 
-  const streamMiss = await fetch(`${base}/api/ide/term/stream?tid=t_nope`, {
+  const streamMiss = await fetch(`${base}/api/ide/term/stream?tid=t_nope`
+    + `&session_id=${encodeURIComponent(SID)}`, {
     headers: { "X-Auth-Token": TOKEN },
   });
   const streamMissData = await streamMiss.json() as Dict;
   check("终端流不存在 404", streamMiss.status === 404
-    && streamMissData["error"] === "终端已关闭", JSON.stringify(streamMissData));
+    && String(streamMissData["error"]).includes("终端已关闭"), JSON.stringify(streamMissData));
 
   const termNoSess = await post(base, "/api/ide/term/start", { session_id: "s_nope" });
   check("终端会话不存在 400", termNoSess["__status"] === 400
