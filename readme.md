@@ -22,7 +22,9 @@
 - **AI 形象审计收口**：强制色模式下保留可辨识的四芒星；注意 / 书写 / 陪伴等待补上形状线索；同一时刻只让一个头像呼吸；未配置密钥的首屏改用中性态，不再误判成「担心」；新增视觉矩阵脚本，覆盖对比度、尺寸自适应与 16px 极窄栏。
 - **ECharts 本地内置**：`web/vendor/echarts/` 内置 ECharts 5.5.0（约 1 MB），用量统计弹窗首次打开直接从本地加载，离线可用；CDN 仅作兜底。
 - **知识库菜单修复**：知识库「⋯」更多菜单改为右对齐，靠近屏幕右侧时不再溢出视口。
-- **测试基线**：`bun test tests/unit` 652 pass / 0 fail；`tsc` 0 错误。
+- **语义检索开关**：设置新增「语义检索」，默认关闭（只走字符检索）；模型 bge-small-zh-v1.5（约 91 MB）随包内置在 `resources/models/fastembed`，开启后知识库与代码检索叠加向量，关闭时不加载模型。
+- **AI 优化输入（v2）**：深度具体化新增确定性路由（澄清 / 改写 / 五问任务单）、事实包、独立 rubric 评审与按评审修复；前端支持段落级部分应用、澄清问答继续、反馈统计与 v1 / v2 / canary 灰度。新增 43 条金标与 8 条真实样本评测（`bun run eval:compose`、`--golden ../eval/compose/real.jsonl`）。
+- **测试基线**：`bun test tests/unit` 705 pass / 0 fail；`tsc` 0 错误。
 
 **3.7.1 主要变化（2026-12-04）**
 
@@ -49,7 +51,7 @@
 - **worktree 隔离**：同批多个可写子代理各拿一份本地 git 工作区（`agent_worktree_isolation = off / auto / always`），跑完产补丁、审批后回写并登记撤销；非 git 沙箱自动退回共享沙箱。
 - **子代理 MCP**：角色 frontmatter 的 `mcpServers` 现在真正生效——只下发并允许执行对应 `mcp__<server>__*` 工具；未声明时硬调会被拒绝。
 - **IDE 调用链**：`lsp_calls` 的 incoming / outgoing 都走真实 LSP（`callHierarchy`），不再返回「暂不支持」或退化为文本匹配。
-- **离线评测 / 指标**：`bun run eval:search`（金标排序 + 引用指标）与 `bun run search:stats`（P50 / P95 / 命中 / 抓取 / 空结果率）。
+- **离线评测 / 指标**：`bun run eval:search`（金标排序 + 引用指标）、`bun run eval:compose`（输入优化金标）与 `bun run search:stats`（P50 / P95 / 命中 / 抓取 / 空结果率）。
 - **清理**：删除 29 个失效 `parity:*` / `test:lifecycle` npm 脚本；`tool_search` 群组解锁、语义检索、`render_check` 截图描述、netwatch 外联审计均已补齐。
 
 **3 秒速览**
@@ -508,7 +510,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 数据存储 | JSON + Markdown + SQLite（`bun:sqlite`，WAL）+ JSONL |
 | 语音识别 | sherpa-onnx（本机离线） |
 | 代码补全 | Monaco InlineCompletionProvider + FIM 提示（走 `light_model`） |
-| 语义检索 | BM25 + 本地向量（bge-small-zh-v1.5，模型缺失时自动回退关键词） |
+| 语义检索（设置开关） | 默认字符检索（BM25）；开启后叠加本地向量 bge-small-zh-v1.5（模型随包内置、不联网），关闭时不加载模型 |
 | 语言服务 | pyright（首次调用经 npx 拉取） |
 | 调试 | debugpy（Python DAP） |
 | 图标 | 内嵌 SVG sprite（`currentColor` 跟随主题） |
@@ -649,6 +651,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 ```powershell
 cd ts
 bun run eval:search      # 离线金标评测（不联网、不调模型），FAIL 返回 1
+bun run eval:compose     # 输入优化金标（43 条；真实样本加 --golden ../eval/compose/real.jsonl）
 bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 / 空结果率
 ```
 
@@ -788,7 +791,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - `deploy` 内置静态服务器监听 `0.0.0.0` 的 7801–7860 端口，只做静态文件与局域网预览，不做公网托管；需要公网访问请自行做内网穿透。
 - 阅读器按段落流解析 PDF：双栏页按中间留白重排，并从绘制指令产出图表块；版式还原 PDF 以原页渲染图打底，图片 / 表格 / 公式原位保留，只在文字区域覆盖译文。
 - `archify` 需要本机装有 Node（缺 Node 时会直接说明，可改用 Markdown / Mermaid）。
-- 代码 / 知识库检索：BM25 关键词 + 本地向量（bge-small-zh-v1.5）；向量由常驻 Python 辅助进程（`ts/tools/embed_host.py`，复用 `data/models/fastembed`）生成，模型或依赖缺失时自动回退纯关键词，不会影响主流程。
+- 代码 / 知识库检索：默认只走 BM25 字符检索；在设置开启「语义检索」后叠加本地向量（bge-small-zh-v1.5，模型随包内置于 `resources/models/fastembed`，由 `ts/tools/embed_host.py` 离线加载）。关闭或模型缺失时自动只用关键词，不启动模型进程，不影响主流程。
 - IDE 的调用链支持 incoming / outgoing 两个方向（LSP `callHierarchy`）；语言服务不可用时给出明确错误，不退化成文本匹配。
 - worktree 隔离只对 git 沙箱生效：仓库没有任何提交、沙箱不在仓库内或 `git` 不可用时，会回退到共享沙箱并在子代理卡上说明原因。
 - 笔记库是 Obsidian 核心功能的自主实现，不含插件系统、主题、模板与同步；与 Obsidian 无代码关系。
@@ -942,6 +945,7 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 5. 验收：双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
 
 > `runtime/` 与 `ts/node_modules/` 在 `.gitignore` 中，git 拉取不会带下来；发布包必须手动包含。
+> 语义检索模型随 `resources/models/fastembed` 一起打包（约 91 MB）；`data/` 仍不需要。
 
 ### 11.5 环境变量
 
@@ -1043,6 +1047,12 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 - `web/vendor/echarts/` 内置 ECharts 5.5.0（`echarts.min.js` 约 1 MB，附 `LICENSE` / `NOTICE`），`__lazyLibs.echarts` 本地优先、CDN 兜底。
 - 用量统计弹窗首次打开即主动加载本地 ECharts，断网也能正常显示图表；加载失败时给出降级文案而不是空白。
+
+**语义检索开关**
+
+- 设置「模型接入 → 记忆检索」新增「语义检索（本地向量模型）」开关，默认关闭：只按字符（关键词 + IDF）检索，不启动模型进程。
+- 向量模型 bge-small-zh-v1.5（约 91 MB）随包内置在 `resources/models/fastembed`，以 `HF_HUB_OFFLINE=1` 离线加载；知识库召回与代码检索共用同一个开关。
+- 关闭时零额外内存；开启后常驻 Python 辅助进程约 190–430 MB，重启后首次语义查询约慢 0.3 秒。
 
 **修复**
 

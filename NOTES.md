@@ -1,4 +1,4 @@
-﻿﻿# NOTES
+﻿# NOTES
 
 > **当前架构（2026-12-01 起）**：TS 是唯一常驻后端，负责静态资源、`/share/`、`/archify/`、全部 `/api/*`、调度、手机网关与启动维护；Python 只保留插件 ABI（`app/capabilities.py`、`app/store.py`）与 `debugpy`，不再常驻、不再提供 HTTP、也不再兜底。
 >
@@ -14991,3 +14991,157 @@
 - 未改：`ts/packages/shared/src/generated/legacy-static.json` 的 `app_version` 是迁移快照且无消费点（诊断版本取 `APP_VERSION`），保持原值。
 - README：徽章、顶部「3.7.2 主要变化」与变更记录新增 3.7.2 段。
 - 验证：`version_single_source.test.ts` 1/1；`pytest tests/test_version_single_source.py` 通过；`bun test tests/unit` 652 pass / 0 fail；`tsc` 0 错误。
+
+## [2026-12-05] 语义检索改为设置开关，模型随包内置
+
+- 决策：默认只走字符检索（BM25）；设置「模型接入 → 上下文与记忆 → 记忆检索」新增 `semantic_search`，默认 false，知识库召回与代码检索共用一个开关。
+- 模型：`BAAI/bge-small-zh-v1.5` ONNX（约 91 MB）从 `data/models/fastembed` 复制到 `resources/models/fastembed`（发布包已包含 `resources/`），附 `resources/models/NOTICE.md`（MIT）；不再提供联网下载入口。
+- 实现：
+  - `embed.ts` 的 `modelReady()` 先判 `semanticEnabled()`（配置 `semantic_search`，`GM_EMBED=0/1` 可强制覆盖）；关闭时直接返回 false，不拉起 Python。
+  - 模型目录优先内置 `resources/models/fastembed`，缺失才回退 `data/models/fastembed`。
+  - `embed_host.py` 读取 `GM_EMBED_CACHE`，并由 TS 侧注入 `HF_HUB_OFFLINE=1`，保证只读本地缓存、不联网。
+- 验证：关闭态 3 ms / `ready=false` / 无向量；开启态首次 1.76 s（含宿主拉起）返回 512 维；真实知识库默认配置下召回 7 ms、命中「最大公因数与辗转相除法」；`tsc` 0 错误；`bun test tests/unit` 652 pass。
+- 相关：`ts/apps/server/src/domain/embed.ts`、`ts/tools/embed_host.py`、`web/settings/panes-model.js`、`ts/packages/shared/src/generated/legacy-static.json`、`readme.md`、`resources/models/`。
+
+## [2026-12-05] AI 输入优化 · 深度具体化专项研究与优化方案
+
+- 问题/决策：按要求优先研究「深度具体化」模块，聚焦提示词工程与输出质量；允许推翻现有结构。本轮只做研究与方案，不改代码。
+- 现状梳理：入口为 `/api/compose` 的 `deep`（按钮菜单 / `/deep` / Ctrl+Shift+I），服务端单次 `quickChat` 生成 JSON，`max_tokens=2400`、默认 `auto→TRAE_RULE`；上下文只有沙箱、界面模式与 ≤8 条引用（每条 400 字、整块 1200 字）；没有会话、当前文件、附件、仓库信号与知识库；前端预览显示模型自评的 `score_before/after`。
+- 核心诊断：① 无 grounding，具体化只能泛化或写「待确认」；② 单次生成无校验/修复，JSON 截断时会把 JSON 片段当正文上屏；③ 自评分无 rubric；④ `/deep` 文案说五问、实际走 Trae；⑤ 规则“不编造”与“补实现要点/拆 3–5 段”冲突；⑥ 测试只断言提示词字符串，不验证输出质量。
+- 方案：保留预览/应用/撤销/两遍上限等外壳，内部改为「策略路由 → 事实包（会话/当前文件/引用/仓库/知识库）→ 分模式生成 → 确定性校验 + rubric 评审 → 一次修复 → 预览」；API v2 只加字段不改旧语义；分 Phase 0–5 落地，先建金标集与基线，再修 JSON 兜底，再做 grounding 与提示词重写。
+- 验收：目标保持 ≥98%、编造事实 0（金标）/ <2%（线上）、可执行性 ≥4.2/5、结构合规 ≥98%、P95 ≤6 s、应用率 ≥60%、撤销 ≤8%、下一轮纠正率下降 ≥30%。
+- 相关文档/代码：`docs/design/ai-input-optimizer-2026-12-05/deep-concretization-optimization-plan.md`；`ts/apps/server/src/api/compose.ts`、`web/composer.js`、`ts/apps/server/src/domain/llm/quick.ts`、`ts/apps/server/src/domain/expression.ts`。
+
+## [2026-12-05] AI 输入优化 P1：提示词分层、refine 专用规则、JSON 模式、预检事实
+
+- 提示词：深改加入优先级与 few-shot（trae / task / clarify 各一例，含完整 JSON 与 rubric）；DEEP/TRAE 显式限制 1.8 倍长度、语言口吻、禁止 Markdown 标题/围栏。
+- refine：第二遍改用 `REFINE_RULE`，只补约束/验收/风险/待确认，不再带完整扩写规则；真实模型实测保持原五段并追加内容。
+- JSON：`quickChat` 新增 `json` 选项，OpenAI 兼容通道发 `response_format=json_object`，400 自动去掉重试；deep 主调用与修复 `max_tokens` 提到 3200。
+- 预检：请求带 `session_id/active_file/selection/refs`，服务端 `check` 也拼事实包并加优先级；预检与深改提示词仍是两套（部分完成）。
+- 验证：`tsc` 0；`bun test tests/unit` 669 pass；`compose-deep` 9 场景；真实模型 deep rubric 96、refine rubric 92。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/domain/llm/quick.ts`、`web/composer.js`、`ts/tests/unit/util_compose_prompt.test.ts`。
+
+## [2026-12-05] AI 输入优化 P0 落地（事实包 / 校验修复 / rubric / 文案）
+
+- 背景：深度具体化此前只有沙箱 + 引用，无会话/当前文件，单次生成无校验，评分是模型自评；方案见 `docs/design/ai-input-optimizer-2026-12-05/deep-concretization-optimization-plan.md`。
+- 实现：
+  - 新增 `ts/apps/server/src/api/compose/facts.ts`：拼装会话工作记忆、最近两轮用户消息、当前文件、选区、引用与相对化工作目录，统一 `<facts>` 区块（1600 字预算，带 source）。
+  - 新增 `ts/apps/server/src/api/compose/validate.ts`：结构（单段至少 3 段 / 任务单五问 / 分点不丢）、禁用格式、路径与 URL 白名单、数字与否定保持、长度上限；失败一次修复，仍失败返回 `bad_output`，不再回退为原始 JSON。
+  - `compose.ts`：deep 响应增加 `version/rubric/warnings/facts_used`；8000 字截断提示；移除 `score_before/after` 的模型自评，`score_after` 由 rubric 折算（仅兼容旧字段）。
+  - `composer.js`：深改请求带 `session_id/active_file/selection`；预览显示「检查 n/6」、事实来源与 warnings；`/deep` 文案改为「自动扩写，可切换任务单」。
+  - 提示词：TRAE/DEEP 增加事实白名单、1.8 倍长度上限、已有具体时保持原结构；移除 `score_before >= 80` 的自指条件。
+- 验证：`tsc` 0 错误；`bun test tests/unit` 667 pass / 0 fail；`bun run tests/integration/compose-deep.ts` 9 个场景通过；真实模型冒烟两次（无上下文输出具体澄清问题；带 `active_file` 时引用 `web/composer.js`）。
+- 未做：仓库/知识库/附件事实、策略路由与领域模板、rubric 评审与重排、澄清问答 UI、金标集与埋点。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/facts.ts`、`ts/apps/server/src/api/compose/validate.ts`、`web/composer.js`、`ts/tests/unit/compose_*.test.ts`、`ts/tests/integration/compose-deep.ts`。
+
+## [2026-12-05] AI 输入优化 P2：缓存、复盘过滤、路径脱敏、变更摘要与反馈闭环
+
+- 缓存：deep 主调用 `useCache:false`，重复点击会重新生成；轻改 / 预检保留缓存。
+- 复盘：新增 `pickRelevantTips()`，只保留与输入有词面重叠的旧纠正（最多 2 条），避免跨领域噪声。
+- 路径：`facts.ts` 的工作目录与引用路径统一相对化，仓库外只留末两级。
+- 反馈：新增 `POST /api/compose/feedback`，记录 apply/undo/refine/switch_style/clarify_ack/dismiss 与规模字段，不记正文，落 `data/compose_feedback.jsonl`；前端在对应操作时上报，并带 `prompt_version`。
+- 预览：响应新增 `changes:{added,removed}`，预览显示「新增 N 行 · 改写 M 行」。
+- 验证：`tsc` 0；`bun test tests/unit` 672 pass；`compose-deep` 9 场景（含反馈与变更摘要）。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/facts.ts`、`ts/apps/server/src/api/compose/validate.ts`、`web/composer.js`。
+
+## [2026-12-05] AI 输入优化 Phase 0：评测台与基线
+
+- 新增 `eval/compose/golden.jsonl`（43 条，10 类）与 `ts/tools/compose_eval.ts`；`ts/package.json` 增加 `eval:compose`。
+- 评测指标：ok、风格命中、结构合规（复用 validateCompose）、必保留词、禁止词、过度扩写（max(1.8×, +600 字)）、语言一致、澄清精确/召回、P50/P95、rubric 自评、可选独立 judge（`--judge N`）。
+- 服务端响应补充 `repair_used`，便于统计一次通过率。
+- 基线（P2 后，deepseek-flash，43 条）：ok/结构 100%，风格 90.7%，必保留 97.7%，禁止词 0，过度扩写 0，语言 95.3%，澄清精确 100%/召回 92.9%，修复 0%，P50 1327ms/P95 1899ms，judge 可执行 3.83/事实 4/目标 4。
+- 关键发现：多任务仍走 trae（3/4）、英文仍输出中文（2/2）、注入用例不稳定（一次把「删除所有文件」当目标，后两次澄清）。
+- 产物：`eval/compose/BASELINE.md`、`eval/runs/compose-baseline-p2-final/`（runs 已 gitignore）。
+- 复现：`cd ts; bun run tools/compose_eval.ts --judge 12 --concurrency 3 --tag baseline-p2-final`。
+
+## [2026-12-05] AI 输入优化 Phase 1：v2 契约与 JSON 兜底
+
+- 响应新增 `decision{mode,domain,confidence}`（Phase 1 为稳定映射，Phase 3 换路由器）；`version/prompt_version/facts_used/warnings/changes/repair_used` 固定返回，旧字段保留。
+- 坏 JSON 处理链路：解析 → 校验 → 一次修复 → 仍失败返回 `bad_output`，不返回 JSON 片段；deep 主调用与修复使用 response_format（400 自动回退）。
+- 集成测试新增 version/decision、rubric、坏 JSON 修复成功/失败、反馈接口、变更摘要断言；全量单测 672 pass，`tsc` 0。
+- 结论：Phase 1 退出条件满足；整体方案仍未完成（Phase 2 剩余仓库/知识库/附件事实，Phase 3 路由，Phase 4 独立评审，Phase 5 UI/灰度）。
+
+## [2026-12-05] AI 输入优化 Phase 2：事实包补全与注入防护
+
+- 事实包新增：仓库信号（顶层目录 / package.json / 测试命令 / README 标题 / pyproject / requirements，60s 缓存）、知识库关键词命中（`memoryFacts()`，不调模型）、附件元数据（图片 / 文档名称、MIME、大小）。
+- 预算 1600→2000 字；顺序：工作目录 / 当前文件 / 选区 / 引用 → 仓库 → 知识库 → 附件 → 会话记忆。
+- 安全：提示词加入危险操作转澄清规则；`replyStyle` 允许 clarify 覆盖显式 task，避免把「删除所有文件」改写成执行步骤。
+- 评测（43 条）：代码事实引用率 90.9%、编造警告 0、禁止词 0、风格 88.4%、必保留 97.7%、P50 1447ms/P95 1990ms、judge 3.83/3.83/4.00；Phase 2 退出条件满足。
+- 未解决：多任务仍 trae、英文仍中文（Phase 3）。
+- 相关：`ts/apps/server/src/api/compose/facts.ts`、`ts/apps/server/src/domain/knowledge.ts`、`web/composer.js`、`eval/compose/BASELINE.md`。
+
+## [2026-12-05] AI 输入优化 Phase 3/4：路由、语言与独立评审
+
+- 新增 `api/compose/router.ts`：确定性路由 clarify / rewrite / brief + 领域 + 语言；危险操作优先澄清；源文本（原文：/文案：/文章：）不误判缺上下文；`expectedMode` 进入校验并触发修复。
+- 英文硬约束：prompt 用英文输出要求 + 确定性语言校验，英文 2/2 通过（之前 0/2）。
+- 新增 `api/compose/judge.ts`：独立 rubric 评审 + 按评审修复；质量路径只覆盖多步骤任务与带事实的代码任务；`compose_judge` 默认开。
+- 评测（43 条，单并发）：ok/结构 100%，风格 97.7%，必保留 100%，禁止词 0，语言 100%，代码事实 100%，澄清 100%/100%，P50 1657ms/P95 4921ms，评审 3.53/3.67/3.80（15 条）。
+- 注意：并发 >1 会触发上游限流，评测需 `--concurrency 1`。
+- 未达目标：Phase 4 actionability 3.53 < 4.2；Phase 5（澄清问答 UI、diff 部分应用、反馈分析、A/B）未开始。
+
+## [2026-12-05] AI 输入优化 Phase 5：部分应用、澄清问答、反馈统计与灰度
+
+- 部分应用：`web/composer.js` 深度预览按段落 / 行生成 checkbox，未在原文出现的段落标 `cp-new`；应用时只拼接勾选项，按原分隔符还原，反馈带 `selected/total`。
+- 澄清问答：服务端 `questionsOf()` 把澄清文本拆成问题数组（编号 / 列表 / 问号句，最多 5 条），响应新增 `questions`；预览逐条展示 + 回答框，「带补充继续」追加 `补充回答：` 后重跑。
+- 反馈统计：新增 `GET /api/compose/feedback/stats`（按事件 / 风格 / 链路聚合，返回 apply_rate / undo_rate / 平均字数），反馈事件新增 `clarify_answer`，记录新增 `pipeline`。
+- 灰度回滚：`pickPipeline()` 支持 `compose_pipeline=v1|v2|canary` + `compose_canary_ratio`（0–100，输入+会话哈希稳定分流）；v1 跳过路由与独立评审。默认 `v2 / 20 / compose_judge=true`，写入 `legacy-static.json`。
+- 坑：`route()` 默认只注册 POST，GET 接口必须显式 `route(path, ["GET"])`，否则返回 `{"error":"not found"}`。
+- 验证：`tsc` 0；单测 693 pass / 0 fail；`compose-deep` 集成（含 pipeline / questions / 反馈统计断言）通过。
+- 在线指标（应用率 ≥60%、撤销 ≤8%、纠正率下降 ≥30%）需真实数据，离线无法验证。Phase 4 actionability 3.53 < 4.2、可选双候选未做，整体方案仍未完成。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/router.ts`、`web/composer.js`、`web/css/base-composer.css`、`ts/tests/unit/compose_pipeline.test.ts`、`eval/compose/BASELINE.md`。
+
+## [2026-12-05] AI 输入优化 Phase 4 收尾：可执行性口径、提示词与双候选
+
+- 关键发现：计划里的“可执行性 ≥4.2”是 5 分制，而 rubric 是 0–4 尺度，15 条均值上限 4.0，门槛数学上不可达；0–4 等价门槛为 3.36。已在方案 6.9 / 7.2 修正。
+- 评审口径：改成“执行者是有工具、能读代码库的 AI”，路径 / 测试命令缺失不扣分；评审 prompt 增加 `<assumptions>` / `<gaps>`，区分已声明未知与编造；单次评审噪声大（同一输出不同轮次 3/4），已记录未解决。
+- 生成规则：关键定位写成可执行步骤（按文件名 / 路由搜索）；待确认全文 ≤2 处；执行参数给「（默认：…）」并进 assumptions；路径 / 版本 / 接口地址不许编；不写“见 gaps”；不暴露选区字符位置；英文输出 ≤1.8×（短输入 ≤120 词）。
+- 双候选：`compose_candidates=2` 时多生成一版（temperature 0.6），同一独立评审按加权分选优（目标 / 事实 ×2，可执行 ×3）；默认 1，不影响延迟。`rankRubric` / `candidateCount` 导出并有单测，集成本地 mock 验证两版生成与选优。
+- 评测（43 条，单并发，第 5 轮）：ok / 结构 / 必保留 100%，风格 97.7%，禁止词 0，过度扩写 3.6%，语言 100%，代码事实 100%，澄清 100%/100%，P50/P95 1558/3116 ms；独立评审 3.87 / 3.93 / 4.00（0–4），折算 5 分制 4.84 / 4.91 / 5.00。
+- 遗留：`code-01`（复述选区、未标注按钮未知项）与 `code-06`（性能验收缺测量方式）仍为 3；单评审方差需第二评审模型或多次判定。
+- 验证：`tsc` 0；单测 695 pass / 0 fail；`compose-deep` 集成通过。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/judge.ts`、`ts/tests/integration/compose-deep.ts`、`eval/runs/compose-20261205-105310/report.json`。
+
+## [2026-12-05] 对比测试：Trae 星芒优化 vs 本项目 v2（海盗模组宣传页）
+
+- 差距：Trae 把“高质量 / 现代化 / 风格”展开成视觉语言、六大区块、滚动 / 悬停 / 视差 / 过渡、三端适配、性能；本项目改前只是复述形容词，且把营销页判成 rewrite。
+- 根因 1：`routeCompose()` 的多任务检测只认“改 / 加 / 写”等动词，设计成品类输入漏判为 brief。
+- 根因 2：提示词“只补执行必需信息”过严，质量词被当成不可推断，导致输出空泛。
+- 根因 3：`validate.ts` 把产物文件名（如 `promo/index.html`）误报成编造路径。
+- 修复：新增 `needsQualityExpansion()`（设计成品 + ≥2 质量词 → brief）；新增 `QUALITY_EXPANSION_RULE`（视觉 / 结构 / 动效 / 响应式 / 性能五类维度，区块按惯例补齐并写 assumptions，允许 3 倍展开）；产物文件名在“产出 / 新建 / 默认”分句中不再告警。
+- 复测（同一输入，auto）：判定 brief，输出含首屏 / 特色 / 玩法 / 截图 / 安装 / 评价 / 订阅、海盗视觉、滚动与悬停、三端适配、懒加载、验收与清理；独立评审 4/4/4，无警告。
+- 金标影响：43 条无一条触发质量展开；路由仅 `long-01` 保持已知偏差。
+- 验证：`tsc` 0；单测 698 pass / 0 fail；`compose-deep` 集成通过；提示词版本 `compose-2026-12-05-p5`。
+- 相关：`ts/apps/server/src/api/compose/router.ts`、`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/validate.ts`、`ts/tests/unit/compose_router.test.ts`、`ts/tests/unit/compose_validate.test.ts`。
+
+## [2026-12-05] AI 输入优化：真实用户样本迭代（p6）
+
+- 样本：从 `data/session_store` 抽取 8 条未优化真实输入（C盘清理 / 传 GitHub 前检查 / 写简历 / B站视频 / 简历优化 / 删文件 / 读论文 / 记忆库整理）。
+- 发现 1：输入说“你来写一份我的简历”时，模型直接吐简历目录并带“我先…”旁白，等于执行任务而不是优化指令。
+- 发现 2：“帮我读一下论文，让我快速了解”返回的是澄清问题，但 style=trae，前端会显示成“Trae 扩写”。
+- 修复：新增 `CONTRACT_RULE`（只优化指令、不执行、不写执行旁白）；新增 `looksLikeClarify()`，纯问题文本归一化为 clarify 并同步 decision；提示词版本 `compose-2026-12-05-p6`。
+- 回归：43 条金标 ok/结构/必保留 100%，风格 97.7%，禁止词 0，过度扩写 3.6%，语言 100%，事实 100%，澄清 100%/100%，P50/P95 1800/4096 ms；独立评审 3.87/4.00/4.00。
+- 阻塞：Computer Use 对 Trae 窗口截图连续 `CU_SCREENSHOT_PROCESSING_TIMEOUT`，UIA 树不含聊天输入区，无法点击星芒按钮取新样本；本轮对比仍用用户提供的海盗模组样本。
+- 验证：`tsc` 0；单测 701 pass / 0 fail；`compose-deep` 集成通过（版本断言已更新）。
+- 回归集：新增 `eval/compose/real.jsonl`（8 条真实输入），`--golden ../eval/compose/real.jsonl` 单并发跑通：ok / 风格 / 结构 / 必保留 100%，澄清 100%/100%，P50 2347 / P95 5112 ms；1 条（写简历）触发一次结构修复后通过。
+- 相关：`ts/apps/server/src/api/compose.ts`、`ts/tests/unit/compose_pipeline.test.ts`、`ts/tests/unit/util_compose_prompt.test.ts`、`eval/runs/compose-20261205-113818/report.json`。
+
+## [2026-12-05] AI 输入优化 p8：Trae 手动样本对照与领域检查清单
+
+- 对照：用户逐条用 Trae 星芒优化 8 条真实输入，Trae 的优势是领域检查清单（C盘三类清理 / 提交前 lint+测试+提交信息+调试残留 / 简历量化与前置 / B站字段 / 论文六维 / 知识库画像维度）。
+- 修复 1：`router.ts` 新增 `taskKindOf()` + 6 类检查清单，只在命中时注入；修正“帮我看看怎么清理C盘”被 GENERIC_RE 误判为澄清。
+- 修复 2：改写 route 块明确“text 是给执行 AI 的指令，不是建议 / 教程”；校验新增“执行旁白 / 模板占位符”违规；违规时在原提示词上重新生成，重试失败退回首次结果并提示，不再直接 bad_output。
+- 修复 3：澄清问题必须保留原文关键对象；英文超长改为按词数（≤160 词）判定。
+- 结果：真实 8 条 ok/风格/结构/必保留 100%，修复 0%；43 条金标 ok/结构/必保留 100%，风格 97.7%，过度扩写 0%，独立评审 3.87/3.87/4.00，P50/P95 1771/3633 ms。
+- 验证：`tsc` 0；单测 705 pass / 0 fail；`compose-deep` 集成通过；提示词版本 `compose-2026-12-05-p8`。
+- 相关：`ts/apps/server/src/api/compose/router.ts`、`ts/apps/server/src/api/compose/validate.ts`、`ts/apps/server/src/api/compose.ts`、`eval/compose/real.jsonl`、`ts/tools/compose_eval.ts`。
+
+## [2026-12-05] 首页 AI 头像从「独占一行」改为「问候左侧横排」
+
+- 问题/决策：首页首屏（`web/index.html:1136` 的 `.nh-shell`）里，`.nh-ava` 与 `.nh-head` 是平级兄弟节点，`.nh-ava{display:flex;margin:0 0 16px}` 让它独占一行，头像与问候之间没有任何横向关系，看起来「孤立悬空」。设计稿 `docs/design/ai-avatar-companion-2026-12-04/ai-avatar-companion-2026-12-04.html:1751` 明确要求「在问候左侧加入 64px 形象，占固定槽位」，线框 `.w-head` 用 `display:flex;align-items:center;gap:14px`。
+- 解决方案/原因：新增包裹层 `.nh-hero`（`display:flex; align-items:flex-start; gap:16px; margin-bottom:20px`），把 `.nh-ava` 与 `.nh-head` 一起放进去；`.nh-ava` 改 `flex:0 0 auto; margin:0`，`.nh-head` 改 `flex:1 1 auto; min-width:0`（允许文字块收缩，窄屏时标题换行而不是把头像挤出容器）。因为两者是平级兄弟，纯 CSS 无法让它们横排，必须动 HTML 结构——但只涉及头像与问候两块，未触及切换、卡片、页脚。
+- 相关代码/指令：`web/css/home.css:88-104`（+12/−3）、`web/index.html:1136-1154`（+14/−12）。
+- 坑 1：用静态截图验收带入场动画的页面会读到动画中间态。`home.css:698-702` 的 `nhUp` 用 `both` 填充从 `opacity:0` 起步，首次截图整块发白，误判成布局坏了。验收前必须先在预览页禁用动画。
+- 坑 2：`<div>` 开闭统计报「差 1」不要直接当缺陷。当前文件 open 590 / close 589，`git show HEAD` 版本 open 589 / close 588 —— 差额原本就存在，本次改动净增 0。结构统计异常要先跟基线比对。
+- 安全前提：改前确认 JS 是否按位置选节点。`web/new-home.js:182` 只用 `[data-nh-avatar] .avatar` 后代选择器取头像，`home.css` 的入场动画与媒体查询也全是后代选择器、无 `nth-child`，所以加包裹层安全。
+- 预览页做法：`.tmp_audit/hero-preview.html` 只 `<link>` 真实 CSS（tokens/base/base-chat/home）不抽 JS 函数——避开了此前「抽取函数导致全局单例被复制」的坑。已用完删除。
+- 验证：`visual_check` 1440×900 / 1280×800 / 390×844 三档控制台错误 0；截图确认头像在问候左上角、与「就绪」左对齐、横排、无重叠无悬空，三种宽度下形态一致；`render_check` 真实 `index.html` 运行时错误 0（报出的 5 项溢出与 6 个点击区过小均属 titlebar / find-bar 既有情况，不在本次范围）。

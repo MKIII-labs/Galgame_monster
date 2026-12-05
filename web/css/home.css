@@ -85,10 +85,19 @@ html[data-theme="dark"] .nh-blob-3 {
   width: min(960px, 100%);
   margin: 0 auto;
 }
-.nh-head { margin-bottom: 20px; }
-/* 空态大图：固定槽位，切换状态不引发布局跳动 */
-.nh-ava { display: flex; margin: 0 0 16px; }
+/* 问候区：形象与文字横排，左侧形成一条对齐线，避免形象单独占一行、
+   把首屏左上角空出一大块。形象仍在固定槽位（flex: 0 0 auto），
+   状态切换不引发布局跳动。 */
+.nh-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.nh-ava { display: flex; flex: 0 0 auto; margin: 0; }
 .nh-ava .avatar { --msg-ava: 64px; }
+/* 允许文字块收缩，窄屏时标题换行而不是把形象挤出容器 */
+.nh-head { flex: 1 1 auto; min-width: 0; }
 .nh-kicker {
   display: inline-flex; align-items: center; gap: 8px;
   font-size: var(--fs-2xs);

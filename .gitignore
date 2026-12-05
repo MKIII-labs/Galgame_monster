@@ -78,6 +78,9 @@ desktop.ini
 /ts/node_modules/
 **/node_modules/
 
+# 随包分发的本地向量模型（约 91 MB；发布 zip 手动包含，不入库）
+/resources/models/
+
 # 随发布包携带的 Bun 运行时（体积大，不入库；发布 zip 时包含）
 /runtime/bun/
 # 随发布包携带的便携 Python（scripts/build_python_runtime.py 生成，不入库）

@@ -6,8 +6,9 @@
                             或 {"id": 1, "error": "..."}
 启动后先输出 {"ready": true}（模型加载失败则 {"ready": false, "error": ...}）。
 
-模型：fastembed + BAAI/bge-small-zh-v1.5，缓存目录与 Python 版一致
-（GM_DATA_DIR/models/fastembed），避免重复下载。
+模型：fastembed + BAAI/bge-small-zh-v1.5；默认用随包内置的
+resources/models/fastembed（TS 通过 GM_EMBED_CACHE 传入），老开发机回退到
+GM_DATA_DIR/models/fastembed。强制离线，不会联网下载。
 """
 import json
 import os
@@ -17,15 +18,20 @@ MODEL_NAME = "BAAI/bge-small-zh-v1.5"
 DIM = 512
 
 
-def _data_dir():
-    raw = os.environ.get("GM_DATA_DIR") or ""
+def _cache_dir():
+    raw = os.environ.get("GM_EMBED_CACHE") or ""
     if raw:
         return os.path.abspath(raw)
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data"))
+    data_dir = os.environ.get("GM_DATA_DIR") or ""
+    if not data_dir:
+        data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data"))
+    return os.path.join(os.path.abspath(data_dir), "models", "fastembed")
 
 
 def main():
-    cache_dir = os.path.join(_data_dir(), "models", "fastembed")
+    cache_dir = _cache_dir()
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
     try:
         from fastembed import TextEmbedding
         model = TextEmbedding(model_name=MODEL_NAME, cache_dir=cache_dir)

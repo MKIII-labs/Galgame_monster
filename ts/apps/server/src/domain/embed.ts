@@ -5,6 +5,10 @@
  * TS 侧按需批量请求。为什么不用纯 JS：模型缓存与运行环境已经在 runtime/python 里，
  * 复用它能避免再引入一份 ONNX 运行时与 tokenizer 实现。
  *
+ * 开关：设置里的 semantic_search（默认 false）——关闭时只走字符检索，不拉起进程。
+ * 模型随包内置在 resources/models/fastembed，不联网；开发机若只在 data/ 下有缓存，
+ * 也继续复用。
+ *
  * 约定：模型缺失 / 进程失败 / 超时一律返回 null，调用方回退关键词检索；
  * 不允许因为向量不可用让主流程报错。
  */
@@ -12,14 +16,16 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR, ROOT } from "@gm/shared";
+import { DATA_DIR, RESOURCES_DIR, ROOT } from "@gm/shared";
+import { loadConfig } from "./config.ts";
 
 type Dict = Record<string, unknown>;
 
 export const MODEL_NAME = "BAAI/bge-small-zh-v1.5";
 export const EMBED_DIM = 512;
 
-const MODEL_CACHE = join(DATA_DIR, "models", "fastembed");
+const MODEL_BUNDLED_CACHE = join(RESOURCES_DIR, "models", "fastembed");
+const MODEL_DATA_CACHE = join(DATA_DIR, "models", "fastembed");
 const HOST_SCRIPT = join(ROOT, "ts", "tools", "embed_host.py");
 const BATCH = 32;
 const TIMEOUT_MS = 180_000;
@@ -28,14 +34,31 @@ const QUERY_CACHE_MAX = 128;
 
 const READY = { at: 0, ok: false };
 
-/** 模型文件是否已下载（不触发下载）；结果缓存 60 秒。 */
+/** 语义检索是否启用：设置里的 semantic_search（默认关）；GM_EMBED=0/1 可强制覆盖。 */
+export function semanticEnabled(): boolean {
+  const env = String(process.env["GM_EMBED"] ?? "").trim();
+  if (env === "0") return false;
+  if (env === "1") return true;
+  try {
+    return (loadConfig() as Dict)["semantic_search"] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** 模型目录：优先随包内置的 resources/models/fastembed，其次开发机的 data 缓存。 */
+export function modelCacheDir(): string {
+  return hasOnnx(MODEL_BUNDLED_CACHE, 0) ? MODEL_BUNDLED_CACHE : MODEL_DATA_CACHE;
+}
+
+/** 模型文件是否已存在（不触发下载）；结果缓存 60 秒。 */
 export function modelReady(): boolean {
-  if (String(process.env["GM_EMBED"] ?? "") === "0") return false;
+  if (!semanticEnabled()) return false;
   const now = Date.now();
   if (READY.at && now - READY.at < 60_000) return READY.ok;
   let ok = false;
   try {
-    ok = hasOnnx(MODEL_CACHE, 0);
+    ok = hasOnnx(modelCacheDir(), 0);
   } catch {
     ok = false;
   }
@@ -108,7 +131,13 @@ function ensureHost(): ChildProcess | null {
   try {
     next = spawn(pythonPath(), ["-u", HOST_SCRIPT], {
       cwd: ROOT,
-      env: { ...process.env },
+      env: {
+        ...process.env,
+        GM_EMBED_CACHE: modelCacheDir(),
+        // 模型已随包内置：强制离线，避免依赖缺失时悄悄联网下载。
+        HF_HUB_OFFLINE: "1",
+        TRANSFORMERS_OFFLINE: "1",
+      },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });

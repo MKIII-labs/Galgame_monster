@@ -449,6 +449,12 @@ function buildContextPane() {
              '打开后会在「首字节之前」多一次轻量模型往返，实测装配耗时 p90 1.9 秒、最坏 7 秒；' +
              '记忆条目很多、或常问「上次那个」这类模糊指代时再打开。',
              '记忆 挑选 延迟 首字节') +
+    checkRowHtml('semantic-search',
+      '语义检索（本地向量模型，默认关闭）', '语义 检索 向量 embedding 模型 开关') +
+    hintHtml('关闭（默认）：只按字符（关键词 + IDF）检索，不加载模型、不占额外内存。' +
+             '打开后，知识库召回与代码检索会叠加本地向量（bge-small-zh-v1.5，模型随包内置、不联网），' +
+             '换个说法也能召回；代价是常驻内存约 190–430 MB，重启后的首次语义查询约慢 0.3 秒。',
+             '语义 检索 向量 embedding 模型 开关 内存') +
     labelHtml('每轮记忆注入预算（tokens，默认 3000）', '记忆 注入 预算 token') +
     '<input id="memory-inject-tokens" class="field-input" type="number" min="300" max="50000" step="500">' +
     hintHtml('每轮「相关记忆」整块的 token 上限；单条正文仍截 400 字，命中与邻居合并最多 12 条。'
@@ -488,6 +494,7 @@ function buildContextPane() {
   q('compress-summary-tokens').value = cfg.compress_summary_tokens != null
     ? cfg.compress_summary_tokens : 8192;
   q('memory-llm-pick').checked = !!cfg.memory_llm_pick;
+  q('semantic-search').checked = cfg.semantic_search === true;
   q('session-memory-enabled').checked = cfg.session_memory_enabled !== false;
   q('microcompact-enabled').checked = cfg.microcompact_enabled !== false;
   q('memory-inject-tokens').value = cfg.memory_inject_tokens != null
@@ -563,6 +570,7 @@ function buildContextPane() {
     // 0 是合法值（不传 max_tokens），不能兜底成默认值
     chat_max_tokens: Math.max(0, Math.min(65536, intOr(q('chat-max-tokens').value, 0))),
     memory_llm_pick: !!q('memory-llm-pick').checked,
+    semantic_search: !!q('semantic-search').checked,
     session_memory_enabled: !!q('session-memory-enabled').checked,
     microcompact_enabled: !!q('microcompact-enabled').checked,
     memory_inject_tokens: Math.max(300,
