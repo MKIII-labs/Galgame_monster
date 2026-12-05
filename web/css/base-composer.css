@@ -1812,3 +1812,19 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 }
 .stt-revert:hover { color: var(--danger); border-color: var(--danger); }
 
+/* 触屏：放大输入区关键按钮的可见尺寸与命中区；只限定在 .composer 内，
+   不影响笔记 / 工作台里同名的全局 .icon / .send。 */
+@media (pointer: coarse) {
+  .composer-toggle { width: 32px; height: 32px; top: -16px; }
+  .composer-toggle::before {
+    content: ''; position: absolute; inset: -6px; border-radius: 50%;
+  }
+  .composer.collapsed .composer-toggle { top: auto; bottom: 54px; }
+  .composer-clear { width: 30px; height: 30px; top: 10px; right: 8px; }
+  .composer .icon,
+  .composer .send { width: 40px; height: 40px; }
+  .composer .icon .ic { width: 20px; height: 20px; }
+  .composer .swap-slot { width: 40px; height: 40px; }
+  .composer .swap-slot.live { width: 84px; }
+}
+

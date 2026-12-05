@@ -449,18 +449,33 @@ function cmpPrecheckWanted(text) {
 }
 
 /* ---------- 实时反馈（字符数 / 状态提示） ---------- */
+/* 发送键提示跟快捷键注册表同源：用户改键后，提示文案不再写死 Enter。 */
+function cmpHintSendKey() {
+  try {
+    if (typeof hkDef !== 'function' || typeof hkKeysOfDef !== 'function'
+        || typeof hkLabel !== 'function') return 'Enter';
+    const ov = JSON.parse(localStorage.getItem('hotkeys_v1') || '{}');
+    for (const id of ['cmp.sendEnter', 'cmp.send']) {
+      const keys = hkKeysOfDef(hkDef(id), ov);
+      if (keys && keys.length) return hkLabel(keys[0]);
+    }
+  } catch (e) { /* 注册表未加载 / 存储损坏时回退 */ }
+  return 'Enter';
+}
+
 function cmpUpdateHint() {
   const el = $('#composer-hint');
   const inp = cmpInput();
   if (!el || !inp) return;
   const n = inp.value.length;
   const over = n > CMP_LONG_TEXT;
+  const sendKey = cmpHintSendKey();
   const streaming = typeof isStreaming === 'function'
     ? isStreaming() : !!(typeof state !== 'undefined' && state.streaming);
   // 正在修改历史消息：优先显示状态，避免用户以为在写一条新消息
   if (editTarget && editTarget.sid === String((state && state.sessions && state.sessions.current) || '')) {
     el.textContent = '正在修改第 ' + (editTarget.index + 1) + ' 条消息'
-      + (isTouchUI() ? '' : ' · Enter 发送 · Esc 取消');
+      + (isTouchUI() ? '' : ' · ' + sendKey + ' 发送 · Esc 取消');
     el.classList.add('warn');
     return;
   }
@@ -482,12 +497,12 @@ function cmpUpdateHint() {
   const touch = isTouchUI();
   let txt = over
     ? ('内容较长（' + n + ' 字），建议精简或拆分')
-    : (n ? (touch ? (n + ' 字') : (n + ' 字 · ' + (streaming ? 'Enter 排队' : 'Enter 发送') + ' · Shift+Enter 换行'))
+    : (n ? (touch ? (n + ' 字') : (n + ' 字 · ' + (streaming ? sendKey + ' 排队' : sendKey + ' 发送') + ' · Shift+Enter 换行'))
          : (streaming
             ? (touch ? '正在生成… · 可继续输入，发送后排队'
-                     : '正在生成… · 可继续输入，Enter 排队，本轮结束后自动发送')
+                     : '正在生成… · 可继续输入，' + sendKey + ' 排队，本轮结束后自动发送')
             : (touch ? '/ 指令 · # 引用上下文'
-                     : 'Enter 发送 · Shift+Enter 换行 · / 指令 · # 引用上下文')));
+                     : sendKey + ' 发送 · Shift+Enter 换行 · / 指令 · # 引用上下文')));
   // 有请求在路上时给个反馈：否则「点了没反应」和「没触发」用户分不出来
   if (_precheckBusy && n) txt = '预检中… · ' + txt;
   if (el.textContent !== txt) el.textContent = txt;

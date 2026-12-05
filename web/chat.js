@@ -1420,10 +1420,18 @@ function loadComposerDraft(sid) {
 }
 
 /* 切完会话把焦点放回输入框（仅桌面）：以前点完会话想直接打字，还得再点一次输入框。 */
+function expandComposerIfCollapsed() {
+  const c = document.querySelector('.composer');
+  if (!c || !c.classList.contains('collapsed')) return;
+  const h = $('#composer-handle');
+  if (h) h.click();
+}
+
 function focusComposerAfterSwitch() {
   if (window.matchMedia && !window.matchMedia('(hover: hover)').matches) return;
   const modal = $('#modal');
   if (modal && !modal.classList.contains('hidden')) return;
+  expandComposerIfCollapsed();
   const input = $('#input');
   if (input) input.focus();
 }
@@ -1687,6 +1695,9 @@ function positionToBottomBtn() {
   const composer = document.querySelector('.composer');
   const h = composer ? composer.getBoundingClientRect().height : 0;
   document.documentElement.style.setProperty('--toast-bottom', (h > 0 ? h + 12 : 40) + 'px');
+  // 提问标记等悬浮件跟着输入区高度走；收起态至少留 80px，避免压到折叠按钮。
+  const col = document.querySelector('.chat-col');
+  if (col) col.style.setProperty('--composer-h', Math.max(h, 80) + 'px');
   const btn = $('#btn-bottom');
   if (!btn) return;
   btn.style.bottom = (h + 10) + 'px';
@@ -1809,7 +1820,33 @@ function buildActions(row, getText, index, role) {
     mk('trash', '删除', () => deleteMessage(index)).classList.add('act-danger');
   }
   bar.appendChild(list);
+  // 触屏：默认只露一个「更多」，点开再展开整组操作；桌面由 CSS 隐藏这个入口。
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'msg-act msg-act-more tip';
+  more.dataset.tip = '更多操作';
+  more.setAttribute('aria-label', '更多操作');
+  more.setAttribute('aria-expanded', 'false');
+  more.innerHTML = icon('more');
+  more.onclick = (e) => {
+    e.stopPropagation();
+    const on = !row.classList.contains('act-open');
+    closeMsgActionMenus(row);
+    row.classList.toggle('act-open', on);
+    more.setAttribute('aria-expanded', on ? 'true' : 'false');
+  };
+  bar.appendChild(more);
   return bar;
+}
+
+/** 触屏消息操作：关闭其它已展开的操作组（except 传入当前行）。 */
+function closeMsgActionMenus(except) {
+  document.querySelectorAll('.msg.act-open').forEach((m) => {
+    if (m === except) return;
+    m.classList.remove('act-open');
+    const b = m.querySelector('.msg-act-more');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  });
 }
 
 /* 写操作步骤：步级撤销 / 重做。数据来自 agent.list_steps（跨进程持久化）。 */
@@ -5877,6 +5914,7 @@ function buildAskGroup(qs, qid, meta) {
       input.value = text;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       if (typeof autoGrow === 'function') autoGrow();
+      expandComposerIfCollapsed();
       input.focus();
       toast('已填入输入框，确认后发送');
     };

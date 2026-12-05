@@ -1093,6 +1093,19 @@ async function init() {
   }
   window.addEventListener('resize', positionToBottomBtn);
 
+  // 触屏消息操作：点消息区空白或按 Esc 收起已展开的「更多」按钮组。
+  const chatEl = $('#chat');
+  if (chatEl) {
+    chatEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.msg-actions')) return;
+      if (typeof closeMsgActionMenus === 'function') closeMsgActionMenus(null);
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (typeof closeMsgActionMenus === 'function') closeMsgActionMenus(null);
+  });
+
   // 输入框 / 侧栏 可收起（状态记住，写进 config）
   function applyComposerCollapsed(on, animate) {
     const c = document.querySelector('.composer');
@@ -1103,6 +1116,15 @@ async function init() {
       c._collapseTimer = setTimeout(() => body.classList.remove('animating'), 240);
     }
     if (c) c.classList.toggle('collapsed', !!on);
+    // 收起时把输入区移出 Tab 序：否则看不见的 textarea 仍能被键盘聚焦。
+    // 只设 inert，不设 aria-hidden，避免焦点还在内部时触发浏览器警告。
+    if (body) {
+      if (on && body.contains(document.activeElement)) {
+        const handle = $('#composer-handle');
+        if (handle) handle.focus();
+      }
+      body.inert = !!on;
+    }
     const h = $('#composer-handle');
     if (h) {
       const label = on ? '展开输入框' : '收起输入框';

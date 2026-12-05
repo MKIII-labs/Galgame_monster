@@ -448,6 +448,21 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 /* 复制成功：按钮就地变 ✓，不再等底部 toast */
 .msg-act.copied { color: var(--ok); border-color: var(--ok-line); }
 .msg-act .msg-act-check { font-size: var(--fs-sm); font-weight: var(--fw-bold); line-height: 1; }
+/* 触屏：默认只留一个「更多」，点开再展开整组操作，避免一次铺 10 个小图标。 */
+.msg-act-more { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .msg-act-more { display: inline-flex; }
+  .msg:not(.act-open) .msg-act-list {
+    opacity: 0; transform: translateY(-3px); pointer-events: none;
+  }
+  .msg.act-open .msg-act-list {
+    opacity: 1; transform: none; pointer-events: auto; flex-wrap: wrap;
+  }
+  .msg-actions { gap: 6px; }
+  .msg-act { width: 36px; height: 36px; }
+  .msg-act .ic { width: 17px; height: 17px; }
+  #today-bar .today-toggle { min-height: 40px; }
+}
 /* 「后台运行中」：刷新/重开窗口后，最后一条只是进度快照时的常显提示 */
 .msg-run-chip {
   display: inline-flex; align-items: center;
@@ -1426,13 +1441,14 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 .qmarks {
   position: absolute;
   right: 18px;
-  bottom: 200px;
+  /* 跟随输入区实际高度；收起态至少 88px，避免压到折叠按钮 */
+  bottom: max(calc(var(--composer-h, 200px) + 16px), 88px);
   z-index: 5;
   display: flex;
   flex-direction: column-reverse;
   align-items: flex-end;
   gap: 6px;
-  max-height: calc(100% - 300px);
+  max-height: max(0px, calc(100% - var(--composer-h, 200px) - 40px));
   overflow-y: auto;
   overflow-x: hidden;
   padding: 2px;
@@ -1582,7 +1598,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 #main.work-mode #qmarks,
 #main.plugins-mode #qmarks { display: none; }
 @media (max-width: 900px) {
-  .qmarks { right: 10px; bottom: 170px; }
+  .qmarks { right: 10px; bottom: max(calc(var(--composer-h, 200px) + 12px), 84px); }
   .qmark-label { display: none; }              /* 窄屏只留图钉，点开才知道名字 */
   .qmark-btn { padding: 8px; border-radius: 50%; }
 }

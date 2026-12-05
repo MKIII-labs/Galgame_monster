@@ -810,11 +810,6 @@ html.embed #btn-sidebar-top { display: none !important; }
     opacity: 1;
     pointer-events: auto;
   }
-  .msg-act-list {
-    opacity: 1;
-    transform: none;
-    pointer-events: auto;
-  }
 }
 
 /* ---------------- 窄屏收口（P1 先保证不溢出） ---------------- */

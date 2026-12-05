@@ -527,11 +527,16 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
    阶段二 · 交互体验升级：流式滚动稳定 / 统一交互态 / 反馈 / 过渡
    ============================================================ */
 
-/* --- 消息区滚动：滚动条常驻占位，避免「出现 / 消失」把整列内容左右推 --- */
+/* --- 消息区滚动：滚动条常驻占位，避免「出现 / 消失」把整列内容左右推 ---
+   两侧同时留位，消息列中心才与今日概览 / 输入框保持同一条中线。 */
 #chat {
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior-y: contain;      /* 滚到顶/底不再把整页橡皮筋带动 */
   scroll-padding-bottom: 24px;
+}
+/* 手机用覆盖式滚动条，不要为 gutter 吃掉 20px 内容宽 */
+@media (max-width: 640px) {
+  #chat { scrollbar-gutter: auto; }
 }
 /* 跟随中关掉浏览器的滚动锚定：位置由 follow.js 自己算，避免两套补偿叠加后
    出现「先被浏览器顶走、再被脚本拉回」的抖动。不跟随时保留锚定，读历史更稳。 */
@@ -602,10 +607,7 @@ button:disabled { cursor: not-allowed; }
   animation: gmSpin .62s linear infinite;
 }
 
-/* --- 触屏 / 无悬停设备：消息操作条常显（否则永远看不到按钮） --- */
-@media (hover: none) {
-  .msg-act-list { opacity: 1; transform: none; pointer-events: auto; }
-}
+/* 触屏消息操作条由 base-chat.css 统一处理：默认只露「更多」，展开后再显示整组。 */
 
 /* --- 减弱动效：新增的入场动画一并不播 --- */
 @media (prefers-reduced-motion: reduce) {
