@@ -228,15 +228,42 @@ interface PreviewState {
   devOpen: string;
 }
 
-const STATE: PreviewState = {
-  server: null,
-  mode: "static",
-  root: "",
-  devTarget: "",
-  devToken: "",
-  devPrefix: "",
-  devOpen: "/",
-};
+const STATES = new Map<string, PreviewState>();
+
+/** 每个会话一份预览实例；"" 作为 Agent 等无会话调用的公共槽位。 */
+function stateOf(sid: string): PreviewState {
+  let st = STATES.get(sid);
+  if (!st) {
+    st = {
+      server: null,
+      mode: "static",
+      root: "",
+      devTarget: "",
+      devToken: "",
+      devPrefix: "",
+      devOpen: "/",
+    };
+    STATES.set(sid, st);
+  }
+  return st;
+}
+
+function resetState(st: PreviewState): void {
+  if (st.server) {
+    try {
+      st.server.stop(true);
+    } catch {
+      /* ignore */
+    }
+  }
+  st.server = null;
+  st.mode = "static";
+  st.root = "";
+  st.devTarget = "";
+  st.devToken = "";
+  st.devPrefix = "";
+  st.devOpen = "/";
+}
 
 function bridgeTag(token = ""): string {
   return `<script src="${token ? "/" + token : ""}${BRIDGE_PATH}" data-gm-preview="1"></script>`;
@@ -273,9 +300,10 @@ export function quoteRel(rel: string): string {
 
 // ---------------------------------------------------------------- 静态预览
 
-function startStatic(root: string): string {
+function startStatic(sid: string, root: string): string {
   const absRoot = realPath(root);
-  const prev = STATE.server;
+  const st = stateOf(sid);
+  const prev = st.server;
   if (prev) {
     try {
       prev.stop(true);
@@ -336,13 +364,13 @@ function startStatic(root: string): string {
       });
     },
   });
-  STATE.server = server;
-  STATE.mode = "static";
-  STATE.root = absRoot;
-  STATE.devTarget = "";
-  STATE.devToken = "";
-  STATE.devPrefix = "";
-  STATE.devOpen = "/";
+  st.server = server;
+  st.mode = "static";
+  st.root = absRoot;
+  st.devTarget = "";
+  st.devToken = "";
+  st.devPrefix = "";
+  st.devOpen = "/";
   return `http://127.0.0.1:${server.port}/`;
 }
 
@@ -506,23 +534,24 @@ interface WsData {
   closed: boolean;
 }
 
-function startDev(raw: unknown): string {
+function startDev(sid: string, raw: unknown): string {
   const t = parseLocalTarget(raw);
   const token = randomBytes(9).toString("base64url");
+  const st = stateOf(sid);
 
   // 复用：同一 target、服务还活着时只更新打开路径
-  if (STATE.mode === "dev" && STATE.devTarget === t.origin && STATE.server) {
-    STATE.devPrefix = t.prefix;
-    STATE.devOpen = t.openPath;
-    return `http://127.0.0.1:${STATE.server.port}/${STATE.devToken}${quotePath(t.openPath)}`;
+  if (st.mode === "dev" && st.devTarget === t.origin && st.server) {
+    st.devPrefix = t.prefix;
+    st.devOpen = t.openPath;
+    return `http://127.0.0.1:${st.server.port}/${st.devToken}${quotePath(t.openPath)}`;
   }
-  if (STATE.server) {
+  if (st.server) {
     try {
-      STATE.server.stop(true);
+      st.server.stop(true);
     } catch {
       /* ignore */
     }
-    STATE.server = null;
+    st.server = null;
   }
 
   const server = Bun.serve<WsData>({
@@ -651,51 +680,49 @@ function startDev(raw: unknown): string {
       },
     },
   });
-  STATE.server = server as unknown as ReturnType<typeof Bun.serve>;
-  STATE.mode = "dev";
-  STATE.root = "";
-  STATE.devTarget = t.origin;
-  STATE.devToken = token;
-  STATE.devPrefix = t.prefix;
-  STATE.devOpen = t.openPath;
+  st.server = server as unknown as ReturnType<typeof Bun.serve>;
+  st.mode = "dev";
+  st.root = "";
+  st.devTarget = t.origin;
+  st.devToken = token;
+  st.devPrefix = t.prefix;
+  st.devOpen = t.openPath;
   return `http://127.0.0.1:${server.port}/${token}${quotePath(t.openPath)}`;
 }
 
-/** 启动（或复用）静态预览，返回 base URL。 */
-export function startPreview(rootIn: unknown): string {
+/** 启动（或复用）静态预览，返回 base URL。sid 为空时用公共槽位。 */
+export function startPreview(rootIn: unknown, sidIn: unknown = ""): string {
+  const sid = String(sidIn ?? "");
   const root = realPath(cleanSandbox(rootIn));
-  if (STATE.mode === "static" && STATE.server && STATE.root === root) {
-    return `http://127.0.0.1:${STATE.server.port}/`;
+  const st = stateOf(sid);
+  if (st.mode === "static" && st.server && st.root === root) {
+    return `http://127.0.0.1:${st.server.port}/`;
   }
-  return startStatic(root);
+  return startStatic(sid, root);
 }
 
 /** 启动（或复用）dev 代理；地址不可达时抛 Error（调用方转 500）。 */
-export async function startDevPreview(raw: unknown): Promise<string> {
+export async function startDevPreview(raw: unknown, sidIn: unknown = ""): Promise<string> {
   const t = parseLocalTarget(raw);
   try {
     await probeTcp(t.host, t.port);
   } catch (e) {
     throw new Error(`dev server 未运行或不可达（${t.host}:${t.port}）：${(e as Error).message}`);
   }
-  return startDev(raw);
+  return startDev(String(sidIn ?? ""), raw);
 }
 
-export function stopPreview(): void {
-  if (STATE.server) {
-    try {
-      STATE.server.stop(true);
-    } catch {
-      /* ignore */
-    }
+export function stopPreview(sidIn: unknown = ""): void {
+  const sid = String(sidIn ?? "");
+  const st = STATES.get(sid);
+  if (st) {
+    resetState(st);
+    STATES.delete(sid);
+    return;
   }
-  STATE.server = null;
-  STATE.mode = "static";
-  STATE.root = "";
-  STATE.devTarget = "";
-  STATE.devToken = "";
-  STATE.devPrefix = "";
-  STATE.devOpen = "/";
+  // 兼容旧调用：没给会话时清理所有预览
+  for (const item of STATES.values()) resetState(item);
+  STATES.clear();
 }
 
 /** 把前端给的预览路径收敛成沙箱内相对路径；越界 / 敏感文件 / 不存在都抛 SandboxError。 */

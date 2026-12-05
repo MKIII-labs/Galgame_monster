@@ -318,7 +318,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 | 调试 | Node/CDP 与 Python（debugpy）调试：断点、单步、变量与调用栈；Python 未安装 debugpy 时给出安装提示 |
 | 语义索引 | Python 语言服务：诊断、大纲、定义 / 引用 / 实现、悬停文档、符号重命名；可在设置里关闭 `lsp_enabled` |
 | 构建与检查 | `Shift+Alt+F` 格式化；ruff 检查、gcc 语法检查与 C/C++ 构建；LaTeX 编译 / 清理 / PDF 打开；外部命令异步执行，不阻塞对话与终端 |
-| 预览与导出 | Markdown 分栏预览（`Ctrl+Shift+V`）与 PDF 导出；网页静态预览 / 本机 dev server 反代；PDF / Word / PPT 转交沉浸式阅读器 |
+| 预览与导出 | Markdown 分栏预览（`Ctrl+Shift+V`）与 PDF 导出；网页静态预览 / 本机 dev server 反代，按会话隔离，互不顶掉；PDF / Word / PPT 转交沉浸式阅读器 |
 | AI 能力 | Tab 补全（可配最大行数，`Tab` 接受 / `Esc` 关闭）、`Ctrl+I` 内联改写、`Ctrl+Alt+I` 选中追问、AI 改动审阅 |
 | 外部编辑 | 一键在本机 VS Code 中打开当前沙箱；可只读导入 VS Code 设置与扩展清单；当前不提供第三方扩展宿主 |
 

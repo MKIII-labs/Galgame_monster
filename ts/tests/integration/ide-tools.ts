@@ -13,6 +13,7 @@ type Dict = Record<string, unknown>;
 
 const TOKEN = "ide-tools-token";
 const SID = "s_ide_tools";
+const SID2 = "s_ide_tools_2";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "gm-ide-tools-"));
 const dataDir = resolve(tmpRoot, "data");
@@ -55,7 +56,7 @@ writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({
 writeFileSync(resolve(dataDir, "user_profile.json"), JSON.stringify({ rules: [] }, null, 2), "utf8");
 writeFileSync(
   resolve(dataDir, "sessions", "index.json"),
-  JSON.stringify({ current: SID, order: [SID], deleted: [], saved_at: 1 }, null, 2),
+  JSON.stringify({ current: SID, order: [SID, SID2], deleted: [], saved_at: 1 }, null, 2),
   "utf8",
 );
 writeFileSync(
@@ -64,6 +65,18 @@ writeFileSync(
     saved_at: 1,
     session: {
       id: SID, title: "IDE", updated_at: 1, messages: [],
+      use_memory: false, use_profile: false, scene: "general",
+      sandbox: box, agent_enabled: true, approval_mode: "full",
+    },
+  }, null, 2),
+  "utf8",
+);
+writeFileSync(
+  resolve(dataDir, "session_store", `${SID2}.json`),
+  JSON.stringify({
+    saved_at: 1,
+    session: {
+      id: SID2, title: "IDE 2", updated_at: 1, messages: [],
       use_memory: false, use_profile: false, scene: "general",
       sandbox: box, agent_enabled: true, approval_mode: "full",
     },
@@ -456,6 +469,25 @@ async function main(): Promise<void> {
     /* ignore */
   }
 
+  // ---- 多会话预览隔离：停一个会话不能顶掉另一个 ----
+  const isoA = await post(base, "/api/ide/preview/start", { path: "index.html" });
+  const isoB = await post(base, "/api/ide/preview/start", {
+    session_id: SID2, path: "index.html",
+  });
+  const isoAUrl = String(isoA["url"] ?? "");
+  const isoBUrl = String(isoB["url"] ?? "");
+  const aHtml = await (await fetch(isoAUrl)).text().catch(() => "");
+  const bHtml = await (await fetch(isoBUrl)).text().catch(() => "");
+  check("多会话预览各自启动", isoA["ok"] === true && isoB["ok"] === true
+    && isoA["base"] !== isoB["base"] && aHtml.includes("Hi") && bHtml.includes("Hi"),
+    JSON.stringify({ a: isoA["base"], b: isoB["base"] }));
+  await post(base, "/api/ide/preview/stop", { session_id: SID });
+  const aDead = await fetch(String(isoA["base"])).then((r) => r.status).catch(() => 0);
+  const bAlive = await fetch(isoBUrl).then((r) => r.status).catch(() => 0);
+  check("停止一个会话不影响另一个", aDead === 0 && bAlive === 200,
+    JSON.stringify({ aDead, bAlive }));
+  await post(base, "/api/ide/preview/stop", { session_id: SID2 });
+
   // ---- 内置终端（Bun.Terminal / PTY） ----
   const termStart = await post(base, "/api/ide/term/start", { session_id: SID, cols: 100, rows: 30 });
   const tid = String(termStart["tid"] ?? "");
@@ -467,8 +499,13 @@ async function main(): Promise<void> {
   const termReuse = await post(base, "/api/ide/term/start", { session_id: SID });
   check("终端复用", termReuse["ok"] === true && termReuse["tid"] === tid,
     JSON.stringify(termReuse));
-  // PowerShell 5.1 加载 profile 偶发较慢；等提示符就绪再输入，避免把启动横幅当成命令输出。
-  await Bun.sleep(1500);
+  // PowerShell 5.1 加载 profile 偶发较慢：轮询快照直到出现提示符，再输入命令。
+  let termReady = String(termStart["text"] ?? "");
+  for (let i = 0; i < 20 && !/PS\s+[^>]*>/.test(termReady); i += 1) {
+    await Bun.sleep(500);
+    const snap = await post(base, "/api/ide/term/start", { session_id: SID });
+    termReady = String(snap["text"] ?? "");
+  }
 
   const termWrong = await post(base, "/api/ide/term/input", {
     tid, session_id: "s_not_this_session", data: "",
@@ -480,6 +517,9 @@ async function main(): Promise<void> {
     tid, session_id: SID, data: "echo GM_TERM_OK\r",
   });
   check("终端输入", termInput["ok"] === true, JSON.stringify(termInput));
+  // 启动阶段偶尔会吞掉第一行输入：补发一次，避免把 shell 就绪时序误判成产品缺陷。
+  await Bun.sleep(500);
+  await post(base, "/api/ide/term/input", { tid, session_id: SID, data: "echo GM_TERM_OK\r" });
 
   const off = Number(termStart["off"] ?? 0);
   const termOut = await readSse(

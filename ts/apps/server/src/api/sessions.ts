@@ -9,6 +9,7 @@ import { currentContext } from "../domain/context.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { loadConfig, saveConfig } from "../domain/config.ts";
 import { sessionStart } from "../domain/hooks.ts";
+import { stopPreview } from "../domain/preview.ts";
 import {
   deleteSessionUploads,
   dropUploadFiles,
@@ -287,6 +288,7 @@ route("/api/session/delete")(async (h) => {
   data.current = String(data.sessions[0].id);
   cacheSessions(data);
   deleteSessionUploads(dropId);
+  stopPreview(dropId);                 // 会话没了，它的预览服务也一起收掉
   // 先删派生文件并写墓碑，再写索引：避免崩溃窗口里“索引无记录、墓碑未落盘、缓存还在”
   dropSessionFiles(dropId);
   saveIndex();
@@ -341,6 +343,7 @@ route("/api/session/group")(async (h) => {
     for (const sid of drop) {
       deleteSessionUploads(sid);
       dropSessionFiles(sid);
+      stopPreview(sid);
     }
     saveIndex();
     setCurrent(data.current);

@@ -586,7 +586,7 @@ route("/api/ide/preview/start")(async (h) => {
   const target = str(body["url"]).trim();
   if (target) {
     try {
-      const base = await startDevPreview(target);
+      const base = await startDevPreview(target, g.sid);
       return jsonResponse(
         { ok: true, base, url: base, mode: "dev", target }, 200, h.req,
       );
@@ -608,7 +608,7 @@ route("/api/ide/preview/start")(async (h) => {
     }
   }
   try {
-    const base = startPreview(g.sandbox);
+    const base = startPreview(g.sandbox, g.sid);
     const url = rel ? base + quoteRel(rel) : base;
     return jsonResponse({ ok: true, base, url, mode: "static" }, 200, h.req);
   } catch (e) {
@@ -619,7 +619,8 @@ route("/api/ide/preview/start")(async (h) => {
 });
 
 route("/api/ide/preview/stop")(async (h) => {
-  stopPreview();
+  const body = await h.body();
+  stopPreview(str(body["session_id"]));
   return jsonResponse({ ok: true }, 200, h.req);
 });
 

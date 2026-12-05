@@ -15224,6 +15224,7 @@
 - 智能提示/调试：Monaco `registerHoverProvider('python')` 接 `/api/ide/lsp/hover`；`ideLspEligible` 受 `lsp_enabled` 门禁；调试调用栈/变量/输出按签名增量更新；LSP 增加并发启动合并、死亡拒绝 pending、退出清理。
 - 性能：`toolchain.ts` 改异步 `runProcess`，工具探测 30s 缓存 + `force` 清缓存；`latex.ts` 的 `buildLatex` 与 `/api/ide/export_pdf` 也改异步，`processRunner` 新增 `killTree` 选项统一超时回收；`api/git.ts` 的 status/diff/log 改异步实现。
 - Git 异步：新增 `stageAsync` / `unstageAsync` / `commitAsync` / `discardAsync` / `resetRepoAsync` / `checkoutBranchAsync` / `syncRepoAsync`，`api/git.ts` 对应路由改为 `await`；提交 hook、远端同步不再阻塞事件循环。`git_async.test.ts` 增加暂存→提交→重置的异步写路径用例（超时放宽到 20s）。
+- 预览隔离：`preview.ts` 从全局 `STATE` 改为 `STATES: Map<session_id, PreviewState>`；start/stop 按会话操作，Agent 预览走 `""` 公共槽位；删除会话时 `stopPreview(sid)` 收掉服务。`ide-tools.ts` 增加双会话预览隔离用例。
 - 性能实测：假 ruff 3020ms 期间 tools/status 371ms；假 LaTeX 3102ms 期间 393ms；假浏览器 2592ms 期间 4ms；工具状态 force 52.8ms vs 缓存 4.6ms。
 - 工具管理：IDE 活动栏新增「开发工具」侧栏，展示 python/ruff/gcc/cxx/gdb/clangd/clang-format 可用性。
 - 测试：`bun run verify` 707 pass / 103 文件；CI 冒烟 28/28（新增 ide-complete、ide-review、lsp-stub）；`ide-perf.ts` 实测 lint 3197ms 期间 tools/status 537ms 返回，工具状态 force 56ms vs 缓存 4.6ms；UI 冒烟 32/33（仅缺样例 PDF）。
