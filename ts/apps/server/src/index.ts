@@ -70,7 +70,7 @@ import { setServerRuntime } from "./domain/runtime.ts";
 import { tick } from "./domain/workflow.ts";
 import { loadConfig, saveConfig } from "./domain/config.ts";
 import * as memory from "./domain/memory.ts";
-import { startupRecover } from "./domain/sessions.ts";
+import { findSession, loadSessions, startupRecover } from "./domain/sessions.ts";
 import { sweepUploads } from "./domain/uploads.ts";
 import { pruneReaderCache, pruneSessionBackups } from "./domain/cachePrune.ts";
 import { autoMaintenance } from "./api/storage.ts";
@@ -112,6 +112,18 @@ function currentUiMode(): string {
 
 const BRIDGE_PREFIX = "/api/computer/bridge/";
 
+/** 首屏是否直接有历史消息：注入给前端，避免先画空态再替换造成 CLS。 */
+function bootHasMessages(): boolean {
+  try {
+    const data = loadSessions(false);
+    const s = findSession(data, data.current) as unknown as
+      { messages?: unknown[] } | null;
+    return !!(s && Array.isArray(s.messages) && s.messages.length > 0);
+  } catch {
+    return false;
+  }
+}
+
 function handle(req: Request): Response | Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -126,7 +138,7 @@ function handle(req: Request): Response | Promise<Response> {
     if (!hostOk(host)) return textResponse("forbidden", 403);
     if (path === "/" || path === "/index.html" || path === "/legacy" || path === "/legacy/"
         || path === "/legacy/index.html") {
-      return serveStatic("index.html", TOKEN, req, currentUiMode());
+      return serveStatic("index.html", TOKEN, req, currentUiMode(), bootHasMessages());
     }
     if (path.startsWith("/static/")) {
       return serveStatic(path.slice("/static/".length), TOKEN, req);

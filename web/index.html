@@ -37,6 +37,13 @@
      用它覆盖浏览器里残留的上次模式；同一进程内刷新仍取当前配置。
      直接打开静态文件时占位符会保留，下面的白名单会把它回退成 solo。 */
   window.__GM_UI_MODE__ = "%%UI_MODE%%";
+  /* 首帧就有历史消息时先隐藏空态，避免「空态 → 消息」替换造成明显 CLS。
+     正常初始化会移除这个类；3 秒兜底防止接口异常时空态一直不显示。 */
+  window.__GM_BOOT_HAS_MSG__ = "%%BOOT_HAS_MSG%%" === "1";
+  if (window.__GM_BOOT_HAS_MSG__) document.documentElement.classList.add('boot-has-msg');
+  setTimeout(function () {
+    document.documentElement.classList.remove('boot-has-msg');
+  }, 3000);
   /* 嵌入模式（历史兼容）：外部页面把经典界面的某个工作区 iframe 进来时用这些参数：
        ?mode=ide|hall|work|plugins     直接进入对应工作区
        ?embed=1                          隐藏标题栏、侧栏与模式切换（只留工作区本体）
@@ -1489,8 +1496,7 @@
 
   <!-- 右侧检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注 -->
   <aside id="inspector" class="inspector hidden" aria-label="检查器">
-    <div id="insp-resizer" class="insp-resizer" title="拖动调整宽度，双击恢复默认"></div>
-    <div class="insp-head">
+    <div id="insp-resizer" class="insp-resizer" title="拖动调整宽度，双击恢复默认"></div>    <div class="insp-head">
       <div class="insp-tabs" role="tablist" aria-label="检查器页签">
         <button class="insp-tab active" type="button" data-itab="overview" role="tab"
                 aria-selected="true" aria-controls="insp-pane-overview">概览</button>
@@ -1580,6 +1586,9 @@
       </section>
     </div>
   </aside>
+
+  <!-- 窄屏检查器遮罩：点外部 / Esc 关闭，避免抽屉盖住输入区后无法退出 -->
+  <div id="insp-backdrop" class="insp-backdrop hidden" aria-hidden="true"></div>
 
   <!-- 联网搜索结果侧栏：点击对话里的「搜索到 N 个网页」展开 -->
   <aside id="search-panel" class="search-panel" tabindex="-1" aria-label="搜索结果" aria-hidden="true">

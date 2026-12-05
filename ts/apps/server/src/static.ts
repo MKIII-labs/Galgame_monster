@@ -49,6 +49,7 @@ export function serveStatic(
   token: string,
   req: Request,
   uiMode = "solo",
+  bootHasMsg = false,
 ): Response {
   const path = staticFilePath(rel);
   if (!path) return textResponse("not found", 404);
@@ -56,7 +57,9 @@ export function serveStatic(
   if (path.endsWith(".html")) {
     const raw = readFileSync(path, "utf8");
     const body = Buffer.from(
-      raw.split("%%TOKEN%%").join(token).split("%%UI_MODE%%").join(uiMode),
+      raw.split("%%TOKEN%%").join(token)
+        .split("%%UI_MODE%%").join(uiMode)
+        .split("%%BOOT_HAS_MSG%%").join(bootHasMsg ? "1" : "0"),
       "utf8",
     );
     return new Response(body, {

@@ -1,4 +1,6 @@
 /* ---------------- 消息 ---------------- */
+/* 服务端标记当前会话有历史消息：首帧先不画空态，避免空态被消息替换造成 CLS */
+html.boot-has-msg #empty { display: none; }
 .msg { max-width: var(--content-w); margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
   /* 长会话渲染虚拟化：离屏消息跳过布局 / 绘制，滚动与流式时只处理可见区。
      auto 会记住实测高度，展开过的高度不会每次都按 120px 估算。

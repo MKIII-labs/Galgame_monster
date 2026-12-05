@@ -75,6 +75,7 @@
 
   const insp = $('#inspector');
   const inspBtn = $('#btn-inspector');
+  const inspBackdrop = $('#insp-backdrop');
   const INSP_OPEN_KEY = 'gm.inspectorOpen';
   const INSP_WIDTH_KEY = 'gm.inspectorW';
   const INSP_W = { min: 280, max: 520, def: 320 };
@@ -571,12 +572,19 @@
 
   /* ---------- 打开 / 收起 / 宽度 ---------- */
 
+  /** 窄屏（检查器为底部抽屉）时显示遮罩；大屏保持原样。 */
+  function syncInspBackdrop(open) {
+    if (!inspBackdrop) return;
+    inspBackdrop.classList.toggle('hidden', !(open && window.innerWidth <= 900));
+  }
+
   function setInspOpen(open, tab) {
     if (!insp) return;
     const next = !!open && inspAllowed();
     inspWanted = next;
     try { localStorage.setItem(INSP_OPEN_KEY, next ? '1' : '0'); } catch (e) { /* 隐私模式 */ }
     insp.classList.toggle('hidden', !next);
+    syncInspBackdrop(next);
     if (inspBtn) {
       inspBtn.classList.toggle('is-on', next);
       inspBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
@@ -671,12 +679,21 @@
     window.addEventListener('resize', () => {
       const cur = parseInt(insp.style.getPropertyValue('--insp-w'), 10);
       if (cur) applyInspWidth(cur);
+      syncInspBackdrop(!insp.classList.contains('hidden'));
     });
   })();
 
   if (inspBtn) inspBtn.onclick = toggleInspector;
   const closeBtn = $('#insp-close');
   if (closeBtn) closeBtn.onclick = closeInspector;
+  if (inspBackdrop) inspBackdrop.onclick = closeInspector;
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!insp || insp.classList.contains('hidden') || window.innerWidth > 900) return;
+    // 有更高层弹窗时让弹窗先处理 Esc，别把检查器一起关掉
+    if (typeof window.gmAnyDialogOpen === 'function' && window.gmAnyDialogOpen()) return;
+    closeInspector();
+  });
 
   // 页签：点击 + 左右方向键切换（tablist 键盘语义）
   const inspTabs = $$('.insp-tab');

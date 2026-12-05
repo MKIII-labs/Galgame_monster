@@ -232,6 +232,26 @@ check('solo CLS < ' + CLS_LIMIT, solo.cls < CLS_LIMIT, `cls=${solo.cls} lcp=${so
 check('solo 无横向溢出', solo.overflow_x <= 1, `overflow=${solo.overflow_x}px`);
 check('solo 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
+// 移动端：检查器是底部抽屉，必须有遮罩，且 Esc 能关闭，避免盖住输入区后无法退出
+if (MOBILE) {
+  await evaluate(`document.querySelector('#btn-inspector').click()`);
+  await sleep(300);
+  const inspOpen = await evaluate(`(() => {
+    const b = document.querySelector('#insp-backdrop');
+    const i = document.querySelector('#inspector');
+    return { backdrop: !!b && !b.classList.contains('hidden'), open: !!i && !i.classList.contains('hidden') };
+  })()`);
+  check('移动端检查器有遮罩', inspOpen.backdrop && inspOpen.open, JSON.stringify(inspOpen));
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(200);
+  const inspClosed = await evaluate(`(() => {
+    const b = document.querySelector('#insp-backdrop');
+    const i = document.querySelector('#inspector');
+    return { backdrop: !b || b.classList.contains('hidden'), closed: !i || i.classList.contains('hidden') };
+  })()`);
+  check('移动端 Esc 关闭检查器', inspClosed.backdrop && inspClosed.closed, JSON.stringify(inspClosed));
+}
+
 // 审批快捷键：无弹层可用，任一弹层打开时禁用
 const approvalGate = await evaluate(`(() => {
   const card = document.createElement('div');

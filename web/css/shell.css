@@ -1094,6 +1094,16 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
   .insp-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
   .insp-resizer { display: none; }
 
+  /* 抽屉打开时的遮罩：点外部关闭，避免盖住输入区后只能再点顶栏 */
+  .insp-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0 0 var(--mobile-nav-h) 0;
+    background: rgba(0, 0, 0, .38);
+    z-index: 34;
+  }
+  .insp-backdrop.hidden { display: none; }
+
   /* iOS 输入框小于 16px 会触发页面缩放 */
   #input { font-size: 16px; }
 }
