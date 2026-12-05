@@ -15179,3 +15179,4 @@
 - 提示文案：`cmpHintSendKey()` 读快捷键注册表，改键后显示 Ctrl+J 等实际键位。
 - 验证：`ui_probe` 桌面 solo/ide/work/settings 与移动 solo 均 `overflow_x=0`、`console_errors=[]`；CDP 触摸模拟确认 more/展开/外部关闭/inert/qmarks 全通过；100% 与 120% 下消息、今日条、输入卡左右缘完全一致。
 - 已知：solo 桌面 CLS 0.2729 在重构前后一致，属基线问题；触摸媒体查询无法由 ui_probe 覆盖，需 CDP 触摸模拟或真机。
+- 首页空态：`.chat-col:has(#chat > #empty) #today-bar { display: none }`，没有对话时不显示工作台日程，进入会话后自动恢复。

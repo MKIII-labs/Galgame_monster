@@ -1475,6 +1475,8 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 }
 
 /* ---------------- 今日概览（对话页折叠条） ---------------- */
+/* 首页空态（#empty）不显示工作台日程：没有对话时不抢占首屏注意力 */
+.chat-col:has(#chat > #empty) #today-bar { display: none; }
 #today-bar {
   flex: none;
   width: 100%; max-width: var(--content-w);
