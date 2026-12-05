@@ -401,8 +401,8 @@
 
 /* AI 深度具体化预览：不直接覆盖输入框，先让用户确认 */
 .compose-preview {
-  max-width: 800px; margin: 0 auto 8px;
-  padding: 10px 12px;
+  max-width: min(960px, 100%); margin: 0 auto 8px;
+  padding: 12px 14px;
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-lg);
   background: var(--bg);
@@ -425,7 +425,7 @@
 .cp-close:hover { background: var(--bg-hover); color: var(--text); }
 .cp-meta { margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-mute); }
 .cp-text {
-  margin-top: 8px; max-height: 200px; overflow: auto;
+  margin-top: 8px; max-height: min(50vh, 420px); overflow: auto;
   padding: 8px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
