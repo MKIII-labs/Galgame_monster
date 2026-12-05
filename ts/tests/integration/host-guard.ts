@@ -13,7 +13,12 @@ const TOKEN = "host-guard-token";
 const tmpRoot = mkdtempSync(resolve(tmpdir(), "gm-host-guard-"));
 const dataDir = resolve(tmpRoot, "data");
 mkdirSync(dataDir, { recursive: true });
-writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({ ui_mode: "solo" }), "utf8");
+writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({
+  ui_mode: "solo",
+  chat_api_key: "sk-secret-chat",
+  search_api_key: "sk-secret-search",
+  chat_presets: { test: { url: "https://example.com", model: "m", api_key: "sk-secret-preset" } },
+}), "utf8");
 writeFileSync(resolve(dataDir, "user_profile.json"), JSON.stringify({ rules: [] }), "utf8");
 
 const proc = Bun.spawn({
@@ -91,6 +96,9 @@ async function main(): Promise<void> {
 
   const okApi = await rawGet(port, "/api/state", "127.0.0.1", TOKEN);
   check("Host=127 API 200", statusOf(okApi) === 200, String(statusOf(okApi)));
+  check("state 不含真实 key", !okApi.includes("sk-secret-chat")
+    && !okApi.includes("sk-secret-search") && !okApi.includes("sk-secret-preset"));
+  check("state 密钥已脱敏", (okApi.match(/"\*\*\*"/g) || []).length >= 3);
 
   if (failures.length) {
     console.log(`FAIL host-guard\n  - ${failures.join("\n  - ")}`);

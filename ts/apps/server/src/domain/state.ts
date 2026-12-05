@@ -14,6 +14,7 @@ import { currentContext } from "./context.ts";
 import { loadKbIndex } from "./kb.ts";
 import { loadProfile } from "./profile.ts";
 import { loadSessions, slimSessions } from "./sessions.ts";
+import { redact } from "./settings.ts";
 import { winContextMenuStatus } from "./winContextMenu.ts";
 import { activeSids } from "./chat/runtime.ts";
 
@@ -69,7 +70,8 @@ function effectiveSearchProvider(cfg: Dict): string {
 export function buildState(cfg: Dict = loadConfig()): Dict {
   const data = loadSessions();
   return {
-    config: cfg,
+    // 密钥只回 "***"：主页面只需要「是否已配置」，不要把明文送进前端内存。
+    config: redact(cfg),
     profile: loadProfile(),
     sessions: slimSessions(data),
     context: currentContext(data),
