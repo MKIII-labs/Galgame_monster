@@ -15162,5 +15162,20 @@
 ## [2026-12-05] 深度具体化预览视窗放大
 
 - 问题：预览卡 `max-width: 800px`、正文区 `max-height: 200px`，长结果需要频繁滚动，观感偏小。
-- 解决方案：预览卡改为 `max-width: min(960px, 100%)`，内边距 12/14；正文区改为 `max-height: min(50vh, 420px)`。窄窗口下仍受 100% 限制，不会横向溢出。
+- 解决方案：预览卡先扩到 960px；2026-12-05 Solo 重构后统一为 `--content-w`（800px），正文区保持 `min(50vh, 420px)`。窄窗口下仍受 100% 限制，不会横向溢出。
 - 相关：`web/css/base-composer.css:403`、`web/css/base-composer.css:427`。
+
+## [2026-12-05] Solo 模式界面重构
+
+- 目标/决策：Solo 功能已完整，本次只处理几何、层级与可达性，不做整屏换肤；不新增模型切换、不做全局 Esc 仲裁。
+- 内容列：`tokens.css` 新增 `--content-w: 800px`，替换 15 处 800/960；消息、输入卡、今日概览、托盘、空态、AI 预览共用。`#today-bar` 纳入 `--chat-zoom`，≤640 统一重置。
+- 水平节奏：`--msg-pad` 桌面 24 / ≤900 16 / ≤640 12，消息、空态、今日概览共用；移动端 `.msg` 顶部 6px 不再被清除。
+- 中线对齐：桌面 `#chat { scrollbar-gutter: stable both-edges }`，否则消息列会比今日条 / 输入卡左偏半个滚动条宽（实测 5px）；≤640 改回 `auto`。
+- 侧栏：删除 base-misc 两处被覆盖的 `--sidebar-w`（208/168）与 3 处 42px `padding-top`；最终仍是 268 / ≤1200 的 240。
+- 输入卡：`--bg-input` + `--radius-lg` + 默认 `--shadow`，聚焦叠加 `--ring`；深色下与画布分层。
+- 触屏：每条消息默认只露一个「更多」，展开后按钮组 `flex-wrap`；点空白 / Esc 关闭。`.msg-act` 36px、输入区 `.icon/.send` 40px、折叠按钮 32px + 44px 透明命中区。
+- 收起态：`.composer-body.inert` 移出 Tab 序；`expandComposerIfCollapsed()` 修好切会话 / 重新提问的聚焦路径。
+- 悬浮件：`positionToBottomBtn` 写 `--composer-h`（最小 80px）；qmarks 的 bottom 与 max-height 跟随，收起态不压折叠按钮。
+- 提示文案：`cmpHintSendKey()` 读快捷键注册表，改键后显示 Ctrl+J 等实际键位。
+- 验证：`ui_probe` 桌面 solo/ide/work/settings 与移动 solo 均 `overflow_x=0`、`console_errors=[]`；CDP 触摸模拟确认 more/展开/外部关闭/inert/qmarks 全通过；100% 与 120% 下消息、今日条、输入卡左右缘完全一致。
+- 已知：solo 桌面 CLS 0.2729 在重构前后一致，属基线问题；触摸媒体查询无法由 ui_probe 覆盖，需 CDP 触摸模拟或真机。
