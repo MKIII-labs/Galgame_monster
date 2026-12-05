@@ -84,7 +84,7 @@ route("/api/git/stage")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.stage(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.stageAsync(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -95,7 +95,7 @@ route("/api/git/unstage")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.unstage(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.unstageAsync(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -106,7 +106,7 @@ route("/api/git/commit")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.commit(
+    return jsonResponse(await git.commitAsync(
       g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
     ), 200, h.req);
   } catch (e) {
@@ -212,7 +212,7 @@ route("/api/git/discard")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.discard(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.discardAsync(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -257,7 +257,7 @@ route("/api/git/reset")(async (h) => {
     }, 400, h.req);
   }
   try {
-    return jsonResponse(git.resetRepo(g.sandbox, body["rev"] || "HEAD", mode), 200, h.req);
+    return jsonResponse(await git.resetRepoAsync(g.sandbox, body["rev"] || "HEAD", mode), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -301,7 +301,7 @@ route("/api/git/checkout")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.checkoutBranch(g.sandbox, body["branch"]), 200, h.req);
+    return jsonResponse(await git.checkoutBranchAsync(g.sandbox, body["branch"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -369,7 +369,7 @@ route("/api/git/sync")(async (h) => {
     }, 400, h.req);
   }
   try {
-    return jsonResponse(git.syncRepo(
+    return jsonResponse(await git.syncRepoAsync(
       g.sandbox, action, body["branch"] || "", Boolean(body["force"]),
     ), 200, h.req);
   } catch (e) {

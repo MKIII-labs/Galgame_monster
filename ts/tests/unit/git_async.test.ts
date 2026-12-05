@@ -3,11 +3,12 @@
  */
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  diffFile, diffFileAsync, log, logAsync, status, statusAsync,
+  commitAsync, diffFile, diffFileAsync, log, logAsync, resetRepoAsync,
+  stageAsync, status, statusAsync,
 } from "../../apps/server/src/domain/git.ts";
 import { runGitTool } from "../../apps/server/src/domain/agent/gitTools.ts";
 
@@ -28,8 +29,7 @@ function git(root: string, args: string[]): void {
   });
 }
 
-test.skipIf(!gitReady)("status / diff / log 的异步版与同步版一致", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gm-git-async-"));
+test.skipIf(!gitReady)("status / diff / log 的异步版与同步版一致", async () => {  const root = mkdtempSync(join(tmpdir(), "gm-git-async-"));
   try {
     git(root, ["init"]);
     git(root, ["config", "user.email", "test@example.com"]);
@@ -64,7 +64,17 @@ test.skipIf(!gitReady)("status / diff / log 的异步版与同步版一致", asy
     expect(logText).toContain("init");
     const diffText = await runGitTool(root, "git_diff", { path: "a.txt" });
     expect(diffText).toContain("changed");
+
+    // 写操作异步版：暂存 → 提交 → 重置
+    writeFileSync(join(root, "b.txt"), "b\n", "utf8");
+    await stageAsync(root, ["b.txt"]);
+    const committed = await commitAsync(root, "add b");
+    expect(committed["ok"]).toBe(true);
+    const afterCommit = await logAsync(root, 5);
+    expect((afterCommit["items"] as Record<string, unknown>[])[0]["subject"]).toBe("add b");
+    await resetRepoAsync(root, "HEAD~1", "hard");
+    expect(existsSync(join(root, "b.txt"))).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, 20_000);

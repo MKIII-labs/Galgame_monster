@@ -603,6 +603,19 @@ function pathsOf(root: string, relsIn: unknown): string[] {
   return rels.map((r) => safeRel(root, r));
 }
 
+/** 异步执行并检查退出码；IDE 面板的写操作热路径用。 */
+async function needOk(
+  root: string,
+  args: string[],
+  timeout: number,
+  fallback: string,
+  input?: string,
+): Promise<Buffer> {
+  const [code, out, err] = await runAsync(root, args, timeout, input);
+  if (code !== 0) throw new GitError(err || fallback);
+  return out;
+}
+
 export function stage(root: string, relsIn: unknown): Dict {
   const paths = pathsOf(root, relsIn);
   if (!paths.length) throw new GitError("缺少要暂存的文件");
@@ -942,8 +955,7 @@ export function lastCommitMessage(root: string): string {
   return ((r["items"] ?? []) as Dict[]).map((x) => "- " + String(x["subject"] ?? "")).join("\n");
 }
 
-/** 单个提交的元信息 + patch（供历史列表点开查看）。 */
-export function showCommit(root: string, revIn: unknown, contextIn: unknown = 3): Dict {
+/** 单个提交的元信息 + patch（供历史列表点开查看）。 */export function showCommit(root: string, revIn: unknown, contextIn: unknown = 3): Dict {
   const rev = String(revIn ?? "").trim();
   if (!/^[0-9a-fA-F]{4,40}$/.test(rev)) throw new GitError("提交号不合法：" + pyRepr(rev));
   const ctx = Math.max(0, Math.min(Number(contextIn) || 3, MAX_CONTEXT));
@@ -973,4 +985,136 @@ export function showCommit(root: string, revIn: unknown, contextIn: unknown = 3)
     subject: seg.length > 4 ? seg[4] : "",
     patch: body, adds, dels,
   };
+}
+
+// ---------------- 异步写操作（IDE 面板热路径） ----------------
+// 提交可能触发 pre-commit hook、同步可能等远端、reset/checkout 在大仓上也可能很慢；
+// 这些入口走异步执行，避免一次点击让整个 Bun 进程停摆。同步版本保留给测试与内部复用。
+
+export async function stageAsync(root: string, relsIn: unknown): Promise<Dict> {
+  const paths = pathsOf(root, relsIn);
+  if (!paths.length) throw new GitError("缺少要暂存的文件");
+  await needOk(root, ["add", "--", ...paths], TIMEOUT, "git add 失败");
+  return { ok: true, count: paths.length };
+}
+
+export async function unstageAsync(root: string, relsIn: unknown): Promise<Dict> {
+  const paths = pathsOf(root, relsIn);
+  if (!paths.length) throw new GitError("缺少要取消暂存的文件");
+  let [code, , err] = await runAsync(root, ["restore", "--staged", "--", ...paths]);
+  if (code !== 0) [code, , err] = await runAsync(root, ["reset", "-q", "HEAD", "--", ...paths]);
+  if (code !== 0) throw new GitError(err || "取消暂存失败");
+  return { ok: true, count: paths.length };
+}
+
+export async function commitAsync(
+  root: string,
+  message: unknown,
+  relsIn: unknown = null,
+  addAll = false,
+): Promise<Dict> {
+  let msg = String(message ?? "").trim();
+  if (!msg) throw new GitError("提交信息不能为空");
+  if (msg.length > 4000) msg = msg.slice(0, 4000);
+  if (addAll) {
+    await needOk(root, ["add", "-A", "--", "."], TIMEOUT, "git add -A 失败");
+  } else if (Array.isArray(relsIn) && relsIn.length) {
+    await stageAsync(root, relsIn);
+  }
+  const out = await needOk(root, ["commit", "-F", "-"], TIMEOUT,
+    "git commit 失败（可能没有已暂存的改动）", msg);
+  const [hcode, hout] = await runAsync(root, ["rev-parse", "--short", "HEAD"]);
+  return {
+    ok: true,
+    hash: hcode === 0 ? hout.toString("utf8").trim() : "",
+    summary: out.toString("utf8").trim().slice(-800),
+  };
+}
+
+export async function discardAsync(root: string, relsIn: unknown): Promise<Dict> {
+  const paths = pathsOf(root, relsIn);
+  if (!paths.length) throw new GitError("缺少要丢弃改动的文件");
+  const out = await needOk(root, ["ls-files", "--", ...paths], TIMEOUT, "读取文件状态失败");
+  const trackedSet = new Set(out.toString("utf8").split(/\r?\n/).filter(Boolean));
+  const tracked = paths.filter((p) => trackedSet.has(p));
+  const untracked = paths.filter((p) => !trackedSet.has(p));
+  if (tracked.length) {
+    await needOk(root, ["restore", "--worktree", "--", ...tracked], TIMEOUT, "撤销改动失败");
+  }
+  if (untracked.length) {
+    await needOk(root, ["clean", "-f", "--", ...untracked], TIMEOUT, "删除未跟踪文件失败");
+  }
+  return {
+    ok: true, count: paths.length, tracked: tracked.length, untracked: untracked.length,
+  };
+}
+
+export async function resetRepoAsync(
+  root: string,
+  revIn: unknown = "HEAD",
+  modeIn: unknown = "soft",
+): Promise<Dict> {
+  const mode = String(modeIn || "soft").toLowerCase();
+  if (!["soft", "mixed", "hard"].includes(mode)) {
+    throw new GitError("reset 模式只能是 soft / mixed / hard");
+  }
+  const rev = cleanRev(revIn);
+  await needOk(root, ["reset", "--" + mode, rev], TIMEOUT, "git reset 失败");
+  return { ok: true, mode, rev };
+}
+
+export async function checkoutBranchAsync(root: string, nameIn: unknown): Promise<Dict> {
+  const name = cleanBranch(nameIn);
+  let [code, , err] = await runAsync(root, ["switch", name]);
+  if (code !== 0) [code, , err] = await runAsync(root, ["checkout", name]);
+  if (code !== 0) throw new GitError(err || "切换分支失败");
+  return { ok: true, branch: name };
+}
+
+export async function syncRepoAsync(
+  root: string,
+  actionIn: unknown = "fetch",
+  branchIn: unknown = "",
+  force = false,
+  timeout = 180,
+): Promise<Dict> {
+  const action = String(actionIn || "fetch").toLowerCase();
+  if (!["fetch", "pull", "push"].includes(action)) {
+    throw new GitError("同步动作只能是 fetch / pull / push");
+  }
+  let out: Buffer;
+  let err = "";
+  if (action === "fetch") {
+    [out, err] = await needOkOut(root, ["fetch", "--all", "--prune"], timeout, "拉取远端信息失败");
+  } else if (action === "pull") {
+    [out, err] = await needOkOut(root, ["pull", "--no-edit"], timeout, "拉取并合并失败");
+  } else {
+    let b = String(branchIn ?? "").trim();
+    if (!b) {
+      const [c, o] = await runAsync(root, ["symbolic-ref", "--short", "HEAD"]);
+      b = c === 0 ? o.toString("utf8").trim() : "";
+    }
+    if (b) b = cleanBranch(b);
+    const hasUpstream = Boolean(await upstreamAsync(root));
+    const args = ["push"];
+    if (force) args.push("--force-with-lease");
+    if (b) args.push(...(hasUpstream ? [] : ["-u"]), "origin", b);
+    [out, err] = await needOkOut(root, args, timeout, "推送到远端失败");
+  }
+  return {
+    ok: true, action,
+    output: (out.toString("utf8") + "\n" + err).trim().slice(-4000),
+  };
+}
+
+/** 同步版 syncRepo 需要保留 stderr 作为输出；这里单独返回 [stdout, stderr]。 */
+async function needOkOut(
+  root: string,
+  args: string[],
+  timeout: number,
+  fallback: string,
+): Promise<[Buffer, string]> {
+  const [code, out, err] = await runAsync(root, args, timeout);
+  if (code !== 0) throw new GitError(err || fallback);
+  return [out, err];
 }
