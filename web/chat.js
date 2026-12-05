@@ -2706,7 +2706,7 @@ function sourceItemRows(items) {
     const row = document.createElement('div');
     row.className = 'src-item';
     const a = document.createElement('a');
-    a.href = it.url || '#';
+    a.href = window.safeHref ? window.safeHref(it.url) : '#';
     a.target = '_blank';
     a.rel = 'noreferrer';
     a.textContent = '[' + (i + 1) + '] ' + (it.title || it.url || '来源');
@@ -3108,7 +3108,7 @@ function searchSetFetching(box, total) {
 function buildSearchPageLink(title, url) {
   const a = document.createElement('a');
   a.className = 'search-page-link';
-  a.href = url || '#';
+  a.href = window.safeHref ? window.safeHref(url) : '#';
   if (url) { a.target = '_blank'; a.rel = 'noreferrer'; }
   const t = document.createElement('span');
   t.className = 'search-page-title';
@@ -3252,7 +3252,7 @@ function _searchResultNode(it, i) {
   const n = Number(it && it.n) || (i + 1);
   const a = document.createElement('a');
   a.className = 'search-result';
-  a.href = url || '#';
+  a.href = window.safeHref ? window.safeHref(url) : '#';
   a.dataset.n = String(n);
   if (url) { a.target = '_blank'; a.rel = 'noreferrer'; }
 

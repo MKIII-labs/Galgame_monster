@@ -683,4 +683,6 @@ function clearMarkdownCache() {
 // 流式块边界与渲染器：stream-core 与单测共用（纯函数）
 if (typeof window !== 'undefined') {
   window.MarkdownStream = { scanBlocks: scanStreamBlocks, render: renderMarkdown };
+  // 其它模块（对话里的来源/搜索链接）复用同一套 scheme 白名单
+  window.safeHref = safeHref;
 }
