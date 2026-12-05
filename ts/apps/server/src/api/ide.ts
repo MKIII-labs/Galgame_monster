@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { cleanSandbox } from "../domain/agent.ts";
-import { invalidateTree } from "../domain/agent/fsApi.ts";
+import { invalidateTree, writeText } from "../domain/agent/fsApi.ts";
 import { relPath, resolvePath, SandboxError } from "../domain/agent/sandbox.ts";
 import { registerUndo } from "../domain/agent/undoStore.ts";
 import { snap } from "../domain/agent/writeTools.ts";
@@ -294,7 +294,8 @@ route("/api/ide/lsp/rename")(async (h) => {
     for (const f of files) {
       const target = String(f["path"] ?? "");
       undoOps.push(snap(target));
-      writeFileSync(target, String(f["new"] ?? ""), "utf8");
+      // 走 writeText：沿用原文件编码（GB18030 等），不要无条件写成 UTF-8
+      writeText(g.sandbox, relPath(g.sandbox, target), String(f["new"] ?? ""));
       written.push(String(f["rel"] ?? ""));
     }
   } catch (e) {

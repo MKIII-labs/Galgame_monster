@@ -7,7 +7,8 @@
  * - 只做本机：路径必须落在沙箱内；重命名只出方案，写盘交给调用方复用撤销栈。
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { readTextFile } from "./agent/io.ts";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
@@ -111,9 +112,10 @@ function langOf(path: string): string {
   } as Record<string, string>)[ext] ?? "plaintext";
 }
 
+/** 读源码文本：按 UTF-8 / GB18030 自动识别，避免中文 Windows 老项目乱码。 */
 export function readText(path: string): string {
   try {
-    return readFileSync(path, "utf8").slice(0, MAX_FILE_BYTES);
+    return readTextFile(path, MAX_FILE_BYTES).text;
   } catch {
     return "";
   }
@@ -741,7 +743,7 @@ function nameUsedElsewhere(root: string, absPath: string, symbol: string): boole
       if (![".py", ".pyi"].includes(extname(ent.name).toLowerCase())) continue;
       try {
         const size = statSync(full).size;
-        if (size > 0 && size <= MAX_FILE_BYTES && pat.test(readFileSync(full, "utf8"))) {
+        if (size > 0 && size <= MAX_FILE_BYTES && pat.test(readText(full))) {
           return true;
         }
       } catch {

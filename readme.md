@@ -21,6 +21,8 @@
 
 - **移动端检查器**：底部抽屉打开时显示遮罩，`Esc` 或点击遮罩即可关闭，避免抽屉盖住输入区后难以退出。
 - **长会话首屏 CLS**：服务端注入「当前会话有历史消息」，首帧隐藏空态，避免「空态 → 消息」替换造成明显跳动；80 条消息样本实测 CLS 0.0174。
+- **源码编码兼容**：LSP / LaTeX 读取与 LSP 重命名写回按 UTF-8 / GB18030 自动识别，GBK 老项目不再乱码，写回保持原编码。
+- **启动器自愈**：窗口存活期间监控 TS 后端与网关，异常退出时按原端口与 token 自动重启一次，失败或再次退出时弹窗提示。
 
 **3.7.3 主要变化（2026-12-05）**
 
@@ -30,7 +32,7 @@
 - **首页空态修复**：氛围层铺满对话区顶部，消除白缝；问候内容保持 3.7.2 的垂直位置。
 - **接口校验顺序**：`/api/compose` 先校验动作，再检查 API 密钥；无效动作返回 `bad_action`，不再被 `no_key` 抢先。
 - **安全加固**：首屏与静态资源补 Host 校验；`/api/state` 与设置接口不再返回明文 API Key（`***` 表示保持不变，空串表示清除）；审批快捷键在任一弹层打开时禁用。
-- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 30/30；UI 探针 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33 项检查，除本机缺样例 PDF 的阅读器项外全过。
+- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 709 pass / 0 fail（104 个文件）；pytest 9 项通过；集成冒烟 30/30；UI 探针 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33 项检查，除本机缺样例 PDF 的阅读器项外全过。
 
 **3.7.2 主要变化（2026-12-04）**
 
@@ -830,7 +832,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test tests/unit` 707 pass；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 4 项通过。
+- **静态基线**：`tsc` 0 error、`bun test tests/unit` 709 pass；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -937,9 +939,9 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
-| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 707 项通过 |
-| TS 单测 | `cd ts; bun test` | 707 pass / 0 fail（103 个文件） |
+| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 709 项通过 |
+| TS 单测 | `cd ts; bun test` | 709 pass / 0 fail（104 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1081,7 +1083,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 **测试基线**
 
-- `tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 30/30。
+- `tsc` 0 错误；`bun test tests/unit` 709 pass / 0 fail（104 个文件）；pytest 9 项通过；集成冒烟 30/30。
 - UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36（含审批快捷键门禁用例）。
 
 ### 3.7.2（2026-12-04）

@@ -15234,3 +15234,13 @@
 - 工具管理：IDE 活动栏新增「开发工具」侧栏，展示 python/ruff/gcc/cxx/gdb/clangd/clang-format 可用性。
 - 测试：`bun run verify` 707 pass / 103 文件；CI 冒烟 28/28（新增 ide-complete、ide-review、lsp-stub）；`ide-perf.ts` 实测 lint 3197ms 期间 tools/status 537ms 返回，工具状态 force 56ms vs 缓存 4.6ms；UI 冒烟 32/33（仅缺样例 PDF）。
 - 报告：`docs/IDE_OPTIMIZATION_REPORT_2026-12-05.md`。
+
+## [2026-12-06] IDE 源码编码兼容与启动器子进程健康监控
+
+- 问题/决策：LSP / LaTeX 只按 UTF-8 读源码，中文 Windows 的 GBK 项目诊断与大纲乱码；LSP 重命名又固定按 UTF-8 写盘，会把原 GBK 文件改成 UTF-8。启动器只等待 Electron，Bun 后端或网关崩溃后窗口还在但 API 全 502，用户无感知。
+- 解决方案：
+  - `domain/lsp.ts` 的 `readText` 与 `domain/latex.ts` 的 `.tex` / `.log` 读取统一走 `readTextFile`（UTF-8 / GB18030 自动识别）；`api/ide.ts` 的 LSP 重命名写盘改用 `writeText`，保持原编码。
+  - `main.py` 新增 `_watch_ts_stack` 守护线程：每 2 秒检查 TS / 网关，任一退出时停掉另一半，按原外部端口与 token 重启一轮；失败或再次退出弹窗提示。新增 `_SHUTTING_DOWN` 事件，关窗路径先置位再停子进程，`_start_ts_stack` 也做短路，避免退出过程中被重新拉起。
+- 验证：`bunx tsc --noEmit` 0；`bun test tests/unit` 709 pass / 104 文件；`encoding_compat.test.ts` 覆盖 GB18030 读取/大纲/写回；`tests/test_launcher_watch.py` 5 项覆盖自动重启、失败提示、二次退出、关窗静默、退出中不启动；pytest 9 项、ruff、`py_compile` 通过；集成冒烟 30/30；`ide-tools.ts` 通过。
+- 相关代码：`ts/apps/server/src/domain/lsp.ts`、`domain/latex.ts`、`api/ide.ts`、`ts/tests/unit/encoding_compat.test.ts`、`main.py`、`tests/test_launcher_watch.py`。
+- 说明：请求体大小上限 + 上传配额按用户要求明确不做（避免文件被上限锁死无法发出）。

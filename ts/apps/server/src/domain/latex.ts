@@ -5,9 +5,10 @@
  * 与 Python 的差异：超时后尽力杀进程树（Windows 用 taskkill /T），
  * 不保证像 psutil 那样完整回收。
  */
-import { readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { relPath } from "./agent/sandbox.ts";
+import { readTextFile } from "./agent/io.ts";
 import { runProcess } from "./processRunner.ts";
 
 type Dict = Record<string, unknown>;
@@ -112,7 +113,8 @@ export function parseWarnings(logIn: unknown): string[] {
 
 function readIfExists(path: string): string {
   try {
-    return readFileSync(path, "utf8");
+    // .tex / .log 也容忍 GB18030：中文 Windows 老项目常见
+    return readTextFile(path, 2 * 1024 * 1024).text;
   } catch {
     return "";
   }

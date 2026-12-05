@@ -181,6 +181,7 @@ def _save_preferred_port(port):
 # ============================================================
 
 _TS_CHILDREN = []
+_SHUTTING_DOWN = threading.Event()
 
 
 def _bun_exe():
@@ -285,6 +286,8 @@ def _stop_ts_children():
 
 def _start_ts_stack(bind_port, token):
     """启动 TS 服务 + 迁移网关；成功返回 (ts_proc, gw_proc, public_port)，失败 None。"""
+    if _SHUTTING_DOWN.is_set():
+        return None
     bun = _bun_exe()
     env = dict(os.environ)
     env["GM_ROOT"] = ROOT
@@ -319,6 +322,45 @@ def _start_ts_stack(bind_port, token):
     _log("[协作] TS=%s 网关=%s（Python 不再常驻）" % (ts_port, public_port))
     _TS_CHILDREN.extend([ts_proc, gw_proc])
     return ts_proc, gw_proc, public_port
+
+
+def _watch_ts_stack(stack, bind_port, token, window_proc):
+    """窗口存活期间监控 TS / 网关；异常退出时提示并自动重启一轮。
+
+    以前只 wait Electron：Bun 崩溃后窗口还在，但所有 API 502，用户无感知。
+    这里每 2 秒检查一次，退出后停掉另一半、按原端口与 token 重启，
+    页面里的 TOKEN 仍然有效，不需要重新登录或刷新地址。
+    """
+    ts_proc, gw_proc = stack[0], stack[1]
+    restarted = False
+    while not _SHUTTING_DOWN.is_set() and window_proc.poll() is None:
+        time.sleep(2.0)
+        ts_code = ts_proc.poll()
+        gw_code = gw_proc.poll()
+        if ts_code is None and gw_code is None:
+            continue
+        _log("[协作] 子进程退出：ts=%s gw=%s" % (ts_code, gw_code))
+        if _SHUTTING_DOWN.is_set():
+            return
+        if restarted:
+            _message_box("后端服务已退出，请重新启动应用。")
+            return
+        _stop_ts_children()
+        time.sleep(1.0)
+        if _SHUTTING_DOWN.is_set():
+            return
+        new_stack = _start_ts_stack(bind_port, token)
+        if not new_stack:
+            _log("[协作] 自动重启失败")
+            _message_box("后端服务自动重启失败，请重新启动应用。")
+            return
+        if _SHUTTING_DOWN.is_set():
+            _stop_ts_children()
+            return
+        restarted = True
+        ts_proc, gw_proc = new_stack[0], new_stack[1]
+        _write_state(new_stack[2], token)
+        _log("[协作] 已自动重启一轮：网关端口 %s" % new_stack[2])
 
 
 def _write_state(port, token=""):
@@ -892,6 +934,11 @@ def main():
         _message_box(_ELECTRON_MISSING)
         raise RuntimeError("缺少 Electron 窗口壳")
 
+    # 窗口存活期间监控 TS / 网关；Bun 崩溃时自动重启一次，避免静默 502
+    threading.Thread(target=_watch_ts_stack,
+                     args=(stack, public_port, app_token, proc),
+                     daemon=True, name="ts-watch").start()
+
     # 稍等片刻：若 Electron 进程立刻退出，说明窗口没起来，保留服务等 Ctrl+C
     time.sleep(2.5)
     if proc.poll() is not None:
@@ -913,6 +960,7 @@ def main():
     # 后台运行中 / 重开连不上」的问题；现在窗口一关就退出进程。
     _log("browser window exited (code=%s); shutting down now"
          % (getattr(proc, "returncode", None) if proc is not None else "n/a"))
+    _SHUTTING_DOWN.set()
     _stop_ts_children()
     # 故意不删 state 文件：如果退出时还有残留线程把进程卡住，下一次启动
     # 会看到「pid 活着但端口没响应」，从而把这只僵尸连同子进程一起收掉。
