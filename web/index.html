@@ -1124,6 +1124,42 @@
       <button id="find-close" class="find-nav" title="关闭（Esc）">✕</button>
     </div>
     <span id="sr-status" class="gm-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+
+    <!-- 今日概览：折叠条 + 三栏面板；数据来自工作台日程 / 任务，只读展示 -->
+    <section id="today-bar" class="today-bar" aria-label="今日概览">
+      <button id="today-toggle" class="today-toggle" type="button"
+              aria-expanded="false" aria-controls="today-panel">
+        <svg class="ic today-ico" aria-hidden="true"><use href="#i-calendar"/></svg>
+        <span class="today-label">今天</span>
+        <span id="today-counts" class="today-counts"></span>
+        <span id="today-next" class="today-next"></span>
+        <svg class="ic today-chev" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <div id="today-panel" class="today-panel" hidden>
+        <div class="today-panel-head">
+          <span id="today-date" class="today-date"></span>
+          <span class="today-panel-actions">
+            <button id="today-refresh" class="today-mini" type="button">刷新</button>
+            <button id="today-open-work" class="today-mini" type="button">在工作台打开</button>
+          </span>
+        </div>
+        <div class="today-cols">
+          <section class="today-col" aria-labelledby="today-events-h">
+            <h3 id="today-events-h" class="today-col-h">今日日程 <span id="today-events-n" class="today-col-n"></span></h3>
+            <div id="today-events" class="today-list"></div>
+          </section>
+          <section class="today-col" aria-labelledby="today-running-h">
+            <h3 id="today-running-h" class="today-col-h">进行中 <span id="today-running-n" class="today-col-n"></span></h3>
+            <div id="today-running" class="today-list"></div>
+          </section>
+          <section class="today-col" aria-labelledby="today-todos-h">
+            <h3 id="today-todos-h" class="today-col-h">待办 <span id="today-todos-n" class="today-col-n"></span></h3>
+            <div id="today-todos" class="today-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
     <div id="chat" class="chat" role="region" aria-label="对话消息">
       <div id="empty" class="empty nh">
         <div class="nh-atmos" aria-hidden="true">
@@ -1134,22 +1170,12 @@
         </div>
 
         <div class="nh-shell">
-          <div class="nh-hero">
-            <div class="nh-ava" data-nh-avatar aria-hidden="true">
-              <div class="avatar nh-avatar" data-state="resting">
-                <span class="ava-orbit"></span>
-                <span class="ava-sp a"></span>
-                <span class="ava-sp b"></span>
-                <span class="ava-sp c"></span>
-              </div>
-            </div>
-            <header class="nh-head">
-              <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state" role="status" aria-live="polite">就绪</span></div>
-              <h1 class="nh-title"><span id="nh-greet">你好</span><span class="nh-caret" aria-hidden="true"></span></h1>
-              <p class="nh-sub">把想法丢进来，剩下的我来。</p>
-              <div class="nh-meta" id="nh-meta"></div>
-            </header>
-          </div>
+          <header class="nh-head">
+            <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state" role="status" aria-live="polite">就绪</span></div>
+            <h1 class="nh-title"><span id="nh-greet">你好</span><span class="nh-caret" aria-hidden="true"></span></h1>
+            <p class="nh-sub">把想法丢进来，剩下的我来。</p>
+            <div class="nh-meta" id="nh-meta"></div>
+          </header>
           <script>
             /* 首屏在 new-home.js 加载前就已可见：这里先按本地时间写问候，
                免得加载期间一直显示写死的默认文案。 */
@@ -3508,6 +3534,7 @@
 <script defer src="/static/turndots.js"></script>
 <script defer src="/static/auto.js"></script>
 <script defer src="/static/composer.js"></script>
+<script defer src="/static/today-bar.js"></script>
 <script defer src="/static/hk-core.js"></script>
 <script defer src="/static/hk-doc.js"></script>
 <script defer src="/static/hotkeys.js"></script>

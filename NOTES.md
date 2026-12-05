@@ -15135,13 +15135,32 @@
 - 验证：`tsc` 0；单测 705 pass / 0 fail；`compose-deep` 集成通过；提示词版本 `compose-2026-12-05-p8`。
 - 相关：`ts/apps/server/src/api/compose/router.ts`、`ts/apps/server/src/api/compose/validate.ts`、`ts/apps/server/src/api/compose.ts`、`eval/compose/real.jsonl`、`ts/tools/compose_eval.ts`。
 
-## [2026-12-05] 首页 AI 头像从「独占一行」改为「问候左侧横排」
+## [2026-12-05] 首页问候区移除 AI 头像
 
-- 问题/决策：首页首屏（`web/index.html:1136` 的 `.nh-shell`）里，`.nh-ava` 与 `.nh-head` 是平级兄弟节点，`.nh-ava{display:flex;margin:0 0 16px}` 让它独占一行，头像与问候之间没有任何横向关系，看起来「孤立悬空」。设计稿 `docs/design/ai-avatar-companion-2026-12-04/ai-avatar-companion-2026-12-04.html:1751` 明确要求「在问候左侧加入 64px 形象，占固定槽位」，线框 `.w-head` 用 `display:flex;align-items:center;gap:14px`。
-- 解决方案/原因：新增包裹层 `.nh-hero`（`display:flex; align-items:flex-start; gap:16px; margin-bottom:20px`），把 `.nh-ava` 与 `.nh-head` 一起放进去；`.nh-ava` 改 `flex:0 0 auto; margin:0`，`.nh-head` 改 `flex:1 1 auto; min-width:0`（允许文字块收缩，窄屏时标题换行而不是把头像挤出容器）。因为两者是平级兄弟，纯 CSS 无法让它们横排，必须动 HTML 结构——但只涉及头像与问候两块，未触及切换、卡片、页脚。
-- 相关代码/指令：`web/css/home.css:88-104`（+12/−3）、`web/index.html:1136-1154`（+14/−12）。
-- 坑 1：用静态截图验收带入场动画的页面会读到动画中间态。`home.css:698-702` 的 `nhUp` 用 `both` 填充从 `opacity:0` 起步，首次截图整块发白，误判成布局坏了。验收前必须先在预览页禁用动画。
-- 坑 2：`<div>` 开闭统计报「差 1」不要直接当缺陷。当前文件 open 590 / close 589，`git show HEAD` 版本 open 589 / close 588 —— 差额原本就存在，本次改动净增 0。结构统计异常要先跟基线比对。
-- 安全前提：改前确认 JS 是否按位置选节点。`web/new-home.js:182` 只用 `[data-nh-avatar] .avatar` 后代选择器取头像，`home.css` 的入场动画与媒体查询也全是后代选择器、无 `nth-child`，所以加包裹层安全。
-- 预览页做法：`.tmp_audit/hero-preview.html` 只 `<link>` 真实 CSS（tokens/base/base-chat/home）不抽 JS 函数——避开了此前「抽取函数导致全局单例被复制」的坑。已用完删除。
-- 验证：`visual_check` 1440×900 / 1280×800 / 390×844 三档控制台错误 0；截图确认头像在问候左上角、与「就绪」左对齐、横排、无重叠无悬空，三种宽度下形态一致；`render_check` 真实 `index.html` 运行时错误 0（报出的 5 项溢出与 6 个点击区过小均属 titlebar / find-bar 既有情况，不在本次范围）。
+- 问题/决策：首页首屏的头像与问候区排版违和；此前试过把头像横排到问候左侧，仍然显得多余，最终决定直接移除首页头像，让标题成为第一视觉。
+- 解决方案：删除 `web/index.html` 中 `[data-nh-avatar]` 与 `.nh-hero` 包装，问候 `<header>` 直接放进 `.nh-shell`；`.nh-head` 恢复 `margin-bottom: 20px`；清理 `.nh-ava` 相关 CSS。消息头像与设置里的形象预览保留；`.msg` 顶部补 6px 内边距，避免 `content-visibility: auto` 的 paint containment 裁掉消息头像光晕。
+- 相关代码：`web/index.html:1136`、`web/css/home.css:88`、`web/css/base-chat.css:2`。
+
+- 备注：静态截图验收带入场动画的页面会读到中间态，需先禁用动画；`<div>` 开闭统计差 1 是基线既有问题（HEAD 590/589），不要当成本次缺陷。
+
+## [2026-12-05] 对话页「今日概览」方案调研与设计
+
+- 目标：在对话页直接看今日日程、进行中任务、待办，不再来回切工作台。
+- 调研：工作台数据来自 `POST /api/calendar/events`（op:range/today）与 `POST /api/work/tasks`（op:list），存储是 `data/assistant.db`（SQLite）；SSE `/api/events` 已有 `calendar_update / task_update / artifact_update`，但当前只在 work 模式刷新工作台。
+- 方案：在 `#find-bar` 与 `#chat` 之间加 34px 折叠「今日条」，展开为三栏面板（宽列三栏 / 窄列单列，max-height 42vh）；复用两个接口，`web/today-bar.js` 负责加载/映射/渲染，`auto.js` 的 SSE 分支调用 `gmTodayRefresh`，工作台模式跳过避免重复请求。
+- 可行性实测（2026-12-05）：`op:today` 13ms / 3 条；任务列表 2ms / 2 条（均为 paused，字段含 progress/steps/due_at）；无需新增后端接口。`paused` 必须计入「进行中（已暂停）」。
+- 文档：`docs/design/chat-today-bar-2026-12-05/implementation-plan.md`（含界面草图、数据映射、实施步骤、验收标准、风险）。
+
+## [2026-12-05] 对话页「今日概览」落地与验证
+
+- 实现：`web/index.html` 插入 `#today-bar`（折叠条 + 三栏面板）；`web/today-bar.js` 负责 `mapToday` 纯映射、渲染、`gmTodayInit / gmTodayRefresh`、展开态 localStorage；`web/auto.js` 在 `calendar_update / task_update` 后调用刷新；`web/ide-core.js` 切回 solo / ide 时刷新；`web/init.js` 启动时初始化。
+- 验证：756px 视口折叠条显示「3 日程 2 进行中 0 待办」与下一条日程；展开三栏数据与工作台一致；376px 窄屏无横向滚动，面板底边 368px、输入区顶边 496px，不遮挡；F5 后保持展开态；控制台无报错。
+- SSE 验证：真实 Electron 窗口保持打开，通过接口新建测试日程后计数自动增加、删除 3 条后窗口在 3 秒内由「6 日程」自动回落为「3 日程」，全程未刷新页面，确认 `calendar_update → gmTodayRefresh` 生效；测试日程已全部删除。
+- 坑：Electron 会缓存旧 `index.html`，改完首屏结构需 Ctrl+R；不要在 Electron 里直接判断「没生效」。截图可用 `PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`），`CopyFromScreen` 对 Electron 窗口会得到纯黑。
+- 限制：v1 行点击统一跳工作台，未做行内详情与按 `session_id` 切会话；tiny（≤340）与 Electron 实际窗口宽度未单独截图验证。
+
+## [2026-12-05] 深度具体化预览视窗放大
+
+- 问题：预览卡 `max-width: 800px`、正文区 `max-height: 200px`，长结果需要频繁滚动，观感偏小。
+- 解决方案：预览卡改为 `max-width: min(960px, 100%)`，内边距 12/14；正文区改为 `max-height: min(50vh, 420px)`。窄窗口下仍受 100% 限制，不会横向溢出。
+- 相关：`web/css/base-composer.css:403`、`web/css/base-composer.css:427`。

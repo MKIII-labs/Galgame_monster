@@ -506,6 +506,7 @@ async function init() {
   applyTheme(bootTheme);
   renderSessions();
   renderMessages();
+  if (typeof window.gmTodayInit === 'function') window.gmTodayInit();
   // 上次断线 / 重开窗口时丢失的审批卡、提问卡：按服务端快照补回来
   if (typeof renderPendingCards === 'function') renderPendingCards();
   renderContextBar(data.context);

@@ -44,7 +44,13 @@ function applyUiModeNow(m) {
   if (m === 'work') ensurePanelMounted('work-panel');
   // 切模式时收起全屏看图浮层，否则它会盖在别的模式上
   if (typeof imgZoomClose === 'function') imgZoomClose();
+  const prevMode = state.uiMode;
   state.uiMode = m;
+  // 从工作台/大厅切回对话页时刷新今日概览；启动时同一模式不重复拉。
+  if (prevMode && prevMode !== m && (m === 'solo' || m === 'ide')
+      && typeof window.gmTodayRefresh === 'function') {
+    window.gmTodayRefresh(120);
+  }
   // 首帧占位 / IDE 专属布局都按 html[data-ui-mode] 取样式；boot 时由内联脚本写入，
   // 运行中切模式必须同步更新，否则新进入 IDE 的窗口拿不到这些规则（如 rail 48）。
   document.documentElement.setAttribute('data-ui-mode', m);

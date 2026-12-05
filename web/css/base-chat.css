@@ -1,7 +1,9 @@
 /* ---------------- 消息 ---------------- */
-.msg { max-width: 800px; margin: 0 auto var(--sp-5); padding: 0 var(--msg-pad, var(--sp-6)); display: flex; gap: var(--sp-3);
+.msg { max-width: 800px; margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
   /* 长会话渲染虚拟化：离屏消息跳过布局 / 绘制，滚动与流式时只处理可见区。
-     auto 会记住实测高度，展开过的高度不会每次都按 120px 估算。 */
+     auto 会记住实测高度，展开过的高度不会每次都按 120px 估算。
+     注意：content-visibility 自带 paint containment，会按 padding box 裁切；
+     顶部留 6px 给头像的状态光晕 / 轨道，避免窄栏里被切掉。 */
   content-visibility: auto;
   /* 单页只画 12 条，用户消息 ~100px、AI 长回答 ~1500px；取 800 作为平均估值，
      避免用 120px 时滚动到长回答才展开、scrollHeight 突然翻倍导致滚动条跳。 */
@@ -1455,6 +1457,124 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 .qmark-btn .ic { width: 13px; height: 13px; flex: 0 0 auto; color: var(--accent); }
 .qmark-label {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------------- 今日概览（对话页折叠条） ---------------- */
+#today-bar {
+  flex: none;
+  width: 100%; max-width: 800px;
+  margin: 6px auto 0;
+  padding: 0 var(--msg-pad, var(--sp-6));
+  box-sizing: border-box;
+}
+#today-bar .today-toggle {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-side);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  text-align: left;
+}
+#today-bar .today-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+#today-bar.open .today-toggle {
+  border-color: var(--border-strong);
+  border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+  color: var(--text);
+}
+#today-bar .today-ico { flex: none; width: 14px; height: 14px; color: var(--accent); }
+#today-bar .today-label { flex: none; font-weight: var(--fw-bold); color: var(--text); }
+#today-bar .today-counts { display: flex; gap: 8px; min-width: 0; color: var(--text-dim); }
+#today-bar .today-count { white-space: nowrap; }
+#today-bar .today-count b { color: var(--text); font-variant-numeric: tabular-nums; }
+#today-bar .today-count.is-overdue b { color: var(--danger); }
+#today-bar .today-next {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-mute);
+}
+#today-bar .today-chev { flex: none; width: 14px; height: 14px; margin-left: auto; transition: transform .18s var(--ease); }
+#today-bar.open .today-chev { transform: rotate(180deg); }
+#today-bar .today-panel {
+  max-height: 42vh; overflow: auto;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border-strong); border-top: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--bg-side);
+  scrollbar-width: thin;
+}
+#today-bar .today-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#today-bar .today-date { font-size: var(--fs-2xs); color: var(--text-dim); }
+#today-bar .today-panel-actions { display: flex; gap: 6px; margin-left: auto; }
+#today-bar .today-mini {
+  padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg); color: var(--text-dim);
+  font-size: var(--fs-2xs);
+}
+#today-bar .today-mini:hover { border-color: var(--accent); color: var(--accent); }
+#today-bar .today-mini[disabled] { opacity: .5; pointer-events: none; }
+#today-bar .today-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+#today-bar .today-col { min-width: 0; }
+#today-bar .today-col-h {
+  margin: 0 0 4px;
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold);
+  color: var(--text-dim);
+}
+#today-bar .today-col-n { font-weight: normal; color: var(--text-mute); }
+#today-bar .today-list { display: flex; flex-direction: column; gap: 1px; }
+#today-bar .today-row {
+  display: flex; align-items: flex-start; gap: 6px;
+  width: 100%; padding: 4px 5px;
+  border-radius: var(--radius-sm);
+  background: transparent; color: var(--text);
+  text-align: left;
+}
+#today-bar .today-row:hover { background: var(--bg-hover); }
+#today-bar .today-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#today-bar .today-time {
+  flex: none; width: 36px;
+  font-size: var(--fs-2xs); color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+#today-bar .today-row-main { flex: 1; min-width: 0; }
+#today-bar .today-row-title {
+  display: block;
+  font-size: var(--fs-xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#today-bar .today-row-meta {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-2xs); color: var(--text-mute);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#today-bar .today-row-meta.is-overdue { color: var(--danger); }
+#today-bar .today-progress {
+  display: block;
+  height: 3px; margin-top: 3px;
+  border-radius: 999px; background: var(--border); overflow: hidden;
+}
+#today-bar .today-progress > i { display: block; height: 100%; background: var(--accent); }
+#today-bar .today-empty { padding: 3px 5px; font-size: var(--fs-2xs); color: var(--text-mute); }
+#today-bar .today-stale { margin-left: 2px; color: var(--warn); }
+
+/* 窄列：三栏改单列，隐藏次要信息 */
+#main.ide-mode .chat-col[data-cw="narrow"] #today-bar .today-cols,
+#main.ide-mode .chat-col[data-cw="tiny"] #today-bar .today-cols { grid-template-columns: 1fr; }
+#main.ide-mode .chat-col[data-cw="tiny"] #today-bar .today-next,
+#main.ide-mode .chat-col[data-cw="tiny"] #today-bar .today-count-t { display: none; }
+
+@media (max-width: 720px) {
+  #today-bar .today-cols { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) {
+  #today-bar .today-next, #today-bar .today-count-t { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #today-bar .today-chev { transition: none; }
 }
 /* 只有 Solo 用它；IDE / GAL / 大厅 / 工作台 / 插件都隐藏，避免挡住别的面板 */
 #main.ide-mode #qmarks,

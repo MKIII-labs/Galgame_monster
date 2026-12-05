@@ -441,6 +441,7 @@ function handleAutoEvent(obj) {
   }
   // 日程 / 产物变更：工作台里直接刷新（事件驱动，30 秒轮询只是兜底）
   if (obj.type === 'calendar_update' || obj.type === 'artifact_update') {
+    if (typeof window.gmTodayRefresh === 'function') window.gmTodayRefresh(300);
     if (state.uiMode === 'work' && typeof workLoad === 'function') workLoad(false);
     return;
   }
@@ -448,6 +449,7 @@ function handleAutoEvent(obj) {
   // 只在本轮「刚结束」时弹一条系统通知。
   if (obj.type === 'task_update') {
     if (typeof workOnTaskEvent === 'function') workOnTaskEvent(obj.task);
+    if (typeof window.gmTodayRefresh === 'function') window.gmTodayRefresh(300);
     const t = obj.task || {};
     const steps = t.steps || [];
     // 用户看不到工作台时，才用系统通知催一下；正在工作台里就不打扰
