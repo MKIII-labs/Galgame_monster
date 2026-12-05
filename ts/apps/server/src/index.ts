@@ -122,6 +122,8 @@ function handle(req: Request): Response | Promise<Response> {
 
   if (req.method === "GET" || req.method === "HEAD") {
     const host = req.headers.get("Host") ?? "";
+    // 首屏与静态资源同样校验 Host：否则 DNS rebinding 可读取注入了 TOKEN 的首页。
+    if (!hostOk(host)) return textResponse("forbidden", 403);
     if (path === "/" || path === "/index.html" || path === "/legacy" || path === "/legacy/"
         || path === "/legacy/index.html") {
       return serveStatic("index.html", TOKEN, req, currentUiMode());
