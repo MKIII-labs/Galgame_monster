@@ -1475,8 +1475,12 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 }
 
 /* 首页空态：氛围层直接铺到对话区顶部，避免 #chat 的 32px 顶内边距露成白缝。
-   有消息后 #empty 被移除，padding-top 自动恢复。 */
+   内容本身仍保留原来的 32px 上边距，位置与改动前一致。 */
 #chat:has(> #empty) { padding-top: 0; }
+#chat:has(> #empty) .empty.nh { padding-top: calc(clamp(28px, 6vh, 64px) + var(--sp-8)); }
+@media (max-width: 900px) {
+  #chat:has(> #empty) .empty.nh { padding-top: calc(24px + var(--sp-8)); }
+}
 
 /* ---------------- 今日概览（检查器「今日」页签） ---------------- */
 /* 侧栏常开：去掉折叠条的外框与限高，三栏改成纵向单列 */
