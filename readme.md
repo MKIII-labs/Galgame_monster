@@ -25,7 +25,7 @@
 - **首页空态修复**：氛围层铺满对话区顶部，消除白缝；问候内容保持 3.7.2 的垂直位置。
 - **接口校验顺序**：`/api/compose` 先校验动作，再检查 API 密钥；无效动作返回 `bad_action`，不再被 `no_key` 抢先。
 - **安全加固**：首屏与静态资源补 Host 校验；`/api/state` 与设置接口不再返回明文 API Key（`***` 表示保持不变，空串表示清除）；审批快捷键在任一弹层打开时禁用。
-- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25；UI 探针 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36。
+- **测试基线**：`tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 28/28；UI 探针 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 33 项检查，除本机缺样例 PDF 的阅读器项外全过。
 
 **3.7.2 主要变化（2026-12-04）**
 
@@ -34,7 +34,7 @@
 - **知识库菜单修复**：知识库「⋯」更多菜单改为右对齐，靠近屏幕右侧时不再溢出视口。
 - **语义检索开关**：设置新增「语义检索」，默认关闭（只走字符检索）；模型 bge-small-zh-v1.5（约 91 MB）随包内置在 `resources/models/fastembed`，开启后知识库与代码检索叠加向量，关闭时不加载模型。
 - **AI 优化输入（v2）**：深度具体化新增确定性路由（澄清 / 改写 / 五问任务单）、事实包、独立 rubric 评审与按评审修复；前端支持段落级部分应用、澄清问答继续、反馈统计与 v1 / v2 / canary 灰度。新增 43 条金标与 8 条真实样本评测（`bun run eval:compose`、`--golden ../eval/compose/real.jsonl`）。
-- **测试基线**：`bun test tests/unit` 705 pass / 0 fail；`tsc` 0 错误。
+- **测试基线**：`bun test tests/unit` 707 pass / 0 fail；`tsc` 0 错误。
 
 **3.7.1 主要变化（2026-12-04）**
 
@@ -308,17 +308,19 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 
 | 功能 | 说明 |
 | --- | --- |
-| 基础编辑 | `Ctrl+S` 保存、`Ctrl+P` 快速打开、`Ctrl+Shift+P` 命令面板；沙箱内搜索；UTF-8 / GBK 自动识别并按原编码写回 |
+| 基础编辑 | `Ctrl+S` 保存、`Ctrl+P` 快速打开、`Ctrl+Shift+P` 命令面板（含「保存全部文件」）；自动保存支持 off / 延迟 / 失焦三档；沙箱内搜索、全局替换（dry-run + 可撤销）；UTF-8 / GBK 自动识别并按原编码写回 |
 | 布局 | 文件管理区可收起（`Ctrl+B`），也可拖拽调宽（双击恢复 245px）；右侧聊天栏可拖拽调宽（双击恢复 518px） |
 | 主题 | 跟随界面主题（浅色 / 深色 / 高对比暗 / 暗夜紫 / 深林绿 / 护眼纸白），IDE 与编辑器语法色一起跟随 |
 | 空白字符 | 关闭 / 仅选区内 / 仅行尾 / 词之间 / 全部 |
-| 侧边栏 | 资源管理器 / 沙箱内搜索 / 源代码管理 / 运行和调试 / 批注 |
-| 终端 | 内置终端面板（`Ctrl+\``） |
-| 调试 | Python 调试（debugpy）：断点、单步、变量与调用栈；未安装时给出安装提示 |
-| 语义索引 | 定义 / 引用 / 实现 / 调用链 / 符号搜索 / 语义重命名 / 影响面分析 |
-| AI Tab 补全 | 光标停顿 350ms 后给出灰色幽灵建议：`Tab` 接受、`Esc` 关闭；行尾补全，最多 8 行；需要配置 `light_model` |
-| 外部编辑 | 一键在本机 VS Code 中打开当前沙箱；可只读导入 VS Code 设置与扩展清单 |
-| 文档阅读 | 双击 PDF / Word / PPT 进入沉浸式阅读器（见 4.4）；`@文件` 支持 PDF（含 `#页码`）与 docx / xlsx / pptx 正文注入 |
+| 侧边栏 | 资源管理器 / 沙箱内搜索 / 源代码管理 / 运行和调试 / 批注 / 开发工具 |
+| 外部工具 | 设置与开发工具面板展示 ruff、gcc、clangd、clang-format、gdb、LaTeX、debugpy 的可用性；缺失时明确提示，不自动安装 |
+| 终端 | 内置终端面板（`Ctrl+\``），支持多页签、中断、清屏、重启与高度记忆 |
+| 调试 | Node/CDP 与 Python（debugpy）调试：断点、单步、变量与调用栈；Python 未安装 debugpy 时给出安装提示 |
+| 语义索引 | Python 语言服务：诊断、大纲、定义 / 引用 / 实现、悬停文档、符号重命名；可在设置里关闭 `lsp_enabled` |
+| 构建与检查 | `Shift+Alt+F` 格式化；ruff 检查、gcc 语法检查与 C/C++ 构建；LaTeX 编译 / 清理 / PDF 打开 |
+| 预览与导出 | Markdown 分栏预览（`Ctrl+Shift+V`）与 PDF 导出；网页静态预览 / 本机 dev server 反代；PDF / Word / PPT 转交沉浸式阅读器 |
+| AI 能力 | Tab 补全（可配最大行数，`Tab` 接受 / `Esc` 关闭）、`Ctrl+I` 内联改写、`Ctrl+Alt+I` 选中追问、AI 改动审阅 |
+| 外部编辑 | 一键在本机 VS Code 中打开当前沙箱；可只读导入 VS Code 设置与扩展清单；当前不提供第三方扩展宿主 |
 
 ### 4.4 文档阅读与翻译
 
@@ -452,6 +454,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、状态栏，内置
 - 页内按任务分区，可单独展开高级项；右侧为本页目录；每页可「恢复本页默认」。
 - `Esc` 关闭、`Ctrl+S` 保存、`←`/`→` 切换分类。
 - 快捷键可逐项改键：同组撞键拒绝，跨组撞键允许并提示，用户自定义优先；分组为 IDE 工作区 / 编辑器（VS Code）/ 输入框 / 全局。
+- IDE 常用键：`Ctrl+S` 保存、`Ctrl+P` 快速打开、`Ctrl+Shift+P` 命令面板、`Ctrl+B` 收起侧栏、`Ctrl+\`` 终端、`Ctrl+Shift+\`` 新终端、`Ctrl+Alt+J` 折叠对话、`F5` / `F10` / `F11` / `Shift+F11` / `Shift+F5` 调试、`F2` 重命名符号、`F12` / `Shift+F12` 定义 / 引用、`Ctrl+Shift+M` 问题面板、`Ctrl+Shift+O` 大纲、`Ctrl+Shift+V` Markdown 预览、`Ctrl+I` / `Ctrl+Alt+I` AI 改写 / 追问。
 
 ---
 
@@ -822,7 +825,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test tests/unit` 635 pass；全量集成 79 个脚本中 78 个通过，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 4 项通过。
+- **静态基线**：`tsc` 0 error、`bun test tests/unit` 707 pass；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 4 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -930,22 +933,23 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 705 项通过 |
-| TS 单测 | `cd ts; bun test` | 705 pass / 0 fail（102 个文件） |
-| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 25 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 25/25，`chat-compress` 为已知失败 |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 707 项通过 |
+| TS 单测 | `cd ts; bun test` | 707 pass / 0 fail（103 个文件） |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 28 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 28/28，`chat-compress` 为已知失败 |
+| IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 25 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 28 个集成冒烟脚本）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 79 个
+bun run verify:integration          # 全部 81 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
@@ -1072,7 +1076,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 **测试基线**
 
-- `tsc` 0 错误；`bun test tests/unit` 705 pass / 0 fail（102 个文件）；pytest 4 项通过；集成冒烟 25/25。
+- `tsc` 0 错误；`bun test tests/unit` 707 pass / 0 fail（103 个文件）；pytest 4 项通过；集成冒烟 28/28。
 - UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；最近一次 `ui_smoke` 36/36（含审批快捷键门禁用例）。
 
 ### 3.7.2（2026-12-04）

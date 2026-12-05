@@ -559,6 +559,7 @@
           <span id="ide-git-badge" class="act-badge hidden">0</span>
         </button>
         <button class="act-btn" data-act="debug" title="运行和调试"><svg class="ic"><use href="#i-debug"/></svg></button>
+        <button class="act-btn" data-act="tools" title="开发工具状态"><svg class="ic"><use href="#i-puzzle"/></svg></button>
         <button class="act-btn" data-act="annos" title="批注">
           <svg class="ic"><use href="#i-pin"/></svg>
           <span id="ide-anno-badge" class="act-badge hidden">0</span>
@@ -673,6 +674,22 @@
         <div id="ide-anno-file" class="ide-anno-file"></div>
         <div id="ide-anno-list" class="ide-anno-list">
           <div class="ide-empty">打开一个文件查看批注</div>
+        </div>
+      </div>
+
+      <!-- 侧边栏：开发工具状态（扩展管理的最小可用形态） -->
+      <div class="ide-side hidden" id="ide-side-tools">
+        <div class="ide-side-head">
+          <span class="ide-side-title">开发工具</span>
+          <span class="ide-side-actions">
+            <button id="ide-tools-refresh" class="ico-btn" title="重新检查本机工具"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          </span>
+        </div>
+        <div id="ide-tools-list" class="ide-tools-list">
+          <div class="ide-empty">正在检查本机工具…</div>
+        </div>
+        <div class="ide-tools-note">
+          只检测本机已安装的工具，不会自动安装。第三方扩展宿主暂未提供；需要插件时可用「在 VS Code 中打开」或「从 VS Code 导入设置」。
         </div>
       </div>
 

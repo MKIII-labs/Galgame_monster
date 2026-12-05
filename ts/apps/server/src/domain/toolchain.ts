@@ -1,10 +1,13 @@
 /**
  * 外部工具链：只调用本机已装好的工具（ruff / gcc / clang-format），
  * 对齐 app/toolchain.py：探测 → 调用 → 解析输出 → 回填问题面板。
+ *
+ * 外部命令一律异步执行：ruff / gcc 最长 60-120s，spawnSync 会让整个 Bun
+ * 进程（含聊天 SSE、终端心跳）一起停摆。
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
+import { runProcess } from "./processRunner.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -16,12 +19,28 @@ export const PY_EXTS = [".py", ".pyi"];
 
 const GCC_DIAG = /^(.+?):(\d+):(\d+):\s*(fatal error|error|warning|note):\s*(.+)$/;
 
+// 工具探测有成本（Bun.which 会扫 PATH）；IDE 的 lint/build/format/status 会反复调用。
+// 30 秒 TTL 足够避开连点，也不会让「刚装好工具」等太久。
+const TOOL_TTL_MS = 30_000;
+const toolCache = new Map<string, { at: number; path: string }>();
+
 export function findTool(name: string): string {
+  const now = Date.now();
+  const hit = toolCache.get(name);
+  if (hit && now - hit.at < TOOL_TTL_MS) return hit.path;
+  let path = "";
   try {
-    return Bun.which(name) ?? "";
+    path = Bun.which(name) ?? "";
   } catch {
-    return "";
+    path = "";
   }
+  toolCache.set(name, { at: now, path });
+  return path;
+}
+
+/** 设置里重新检测工具时调用；也让测试能清掉跨用例缓存。 */
+export function clearToolCache(): void {
+  toolCache.clear();
 }
 
 /** 前端用它决定显示哪些按钮 / 给什么提示。 */
@@ -37,25 +56,17 @@ export function toolchainStatus(): Dict {
   };
 }
 
-function run(cmd: string[], cwd: string, timeoutSec: number): [number, string, string] {
+async function run(cmd: string[], cwd: string, timeoutSec: number): Promise<[number, string, string]> {
   const [exe, ...args] = cmd;
-  const res = spawnSync(exe, args, {
+  const res = await runProcess(exe, args, {
     cwd,
-    timeout: timeoutSec * 1000,
-    encoding: "buffer",
-    windowsHide: true,
+    timeoutMs: timeoutSec * 1000,
+    maxBytes: 16 * 1024 * 1024,
   });
-  if (res.error) {
-    const code = (res.error as NodeJS.ErrnoException).code ?? "";
-    if (code === "ENOENT") return [127, "", `找不到命令：${exe}`];
-    if (/timed?\s*out/i.test(res.error.message ?? "")) {
-      return [124, "", `执行超时（${timeoutSec} 秒）`];
-    }
-    return [1, "", res.error.message ?? String(res.error)];
-  }
-  const out = res.stdout ? Buffer.from(res.stdout as Uint8Array).toString("utf8") : "";
-  const err = res.stderr ? Buffer.from(res.stderr as Uint8Array).toString("utf8") : "";
-  return [res.status ?? 1, out, err];
+  if (res.error === "ENOENT") return [127, "", `找不到命令：${exe}`];
+  if (res.timedOut) return [124, "", `执行超时（${timeoutSec} 秒）`];
+  if (res.error) return [1, "", res.error];
+  return [res.code ?? 1, res.stdout.toString("utf8"), res.stderr.toString("utf8")];
 }
 
 function intOf(v: unknown, fallback = 0): number {
@@ -66,10 +77,10 @@ function intOf(v: unknown, fallback = 0): number {
 // ---------------------------------------------------------------- Python
 
 /** ruff check → [items, error]。items 口径与 LSP 诊断一致（0 基行列 + Monaco severity）。 */
-export function ruffCheck(path: string, cwd: string): [Dict[] | null, string] {
+export async function ruffCheck(path: string, cwd: string): Promise<[Dict[] | null, string]> {
   const exe = findTool("ruff");
   if (!exe) return [null, "未安装 ruff"];
-  const [code, out, err] = run(
+  const [code, out, err] = await run(
     [exe, "check", "--output-format=json", "--no-cache", path], cwd, TIMEOUT_CHECK,
   );
   if (code === 127) return [null, err];
@@ -102,10 +113,10 @@ export function ruffCheck(path: string, cwd: string): [Dict[] | null, string] {
 // ---------------------------------------------------------------- C / C++
 
 /** `gcc -fsyntax-only` 当轻量诊断（没有 clangd 时的兜底）。 */
-export function gccCheck(path: string, cwd: string): [Dict[] | null, string] {
+export async function gccCheck(path: string, cwd: string): Promise<[Dict[] | null, string]> {
   const exe = findTool("gcc") || findTool("clang");
   if (!exe) return [null, "未安装 gcc / clang"];
-  const [code, out, err] = run(
+  const [code, out, err] = await run(
     [exe, "-fsyntax-only", "-Wall", "-Wextra", "-fdiagnostics-color=never", path],
     cwd, TIMEOUT_CHECK,
   );
@@ -132,18 +143,18 @@ export function gccCheck(path: string, cwd: string): [Dict[] | null, string] {
 }
 
 /** 编译成可执行文件（放在同目录）。返回 {ok, exe, errors, log}。 */
-export function buildC(relPath: string, cwd: string): Dict {
+export async function buildC(relPath: string, cwd: string): Promise<Dict> {
   const exe = findTool("gcc") || findTool("clang");
   if (!exe) return { ok: false, error: "未安装 gcc / clang", errors: [] };
   const stem = basename(relPath, extname(relPath));
   const outName = stem + (process.platform === "win32" ? ".exe" : "");
-  const [code, out, err] = run(
+  const [code, out, err] = await run(
     [exe, "-g", "-O0", "-Wall", "-Wextra", "-fdiagnostics-color=never",
       "-o", outName, relPath],
     cwd, TIMEOUT_BUILD,
   );
   let items: Dict[] = [];
-  if (code !== 0) items = gccCheck(relPath, cwd)[0] ?? [];
+  if (code !== 0) items = (await gccCheck(relPath, cwd))[0] ?? [];
   const exePath = join(cwd, outName);
   let ok = false;
   try {
@@ -166,19 +177,22 @@ export function buildC(relPath: string, cwd: string): Dict {
 // ---------------------------------------------------------------- 格式化
 
 /** 就地格式化。返回 [是否成功 / null 表示不支持, 说明]。 */
-export function formatWithToolchain(path: string, cwd: string): [boolean | null, string] {
+export async function formatWithToolchain(
+  path: string,
+  cwd: string,
+): Promise<[boolean | null, string]> {
   const ext = extname(path).toLowerCase();
   if (PY_EXTS.includes(ext)) {
     const exe = findTool("ruff");
     if (!exe) return [null, "未安装 ruff（Python 格式化需要它）"];
-    const [code, out, err] = run([exe, "format", path], cwd, TIMEOUT_CHECK);
+    const [code, out, err] = await run([exe, "format", path], cwd, TIMEOUT_CHECK);
     if (code !== 0) return [false, (err || out || "格式化失败").trim().slice(0, 400)];
     return [true, "已用 ruff 格式化"];
   }
   if (C_EXTS.includes(ext)) {
     const exe = findTool("clang-format");
     if (!exe) return [null, "未安装 clang-format（gcc 不带格式化器）"];
-    const [code, out, err] = run([exe, "-i", path], cwd, TIMEOUT_CHECK);
+    const [code, out, err] = await run([exe, "-i", path], cwd, TIMEOUT_CHECK);
     if (code !== 0) return [false, (err || out || "格式化失败").trim().slice(0, 400)];
     return [true, "已用 clang-format 格式化"];
   }

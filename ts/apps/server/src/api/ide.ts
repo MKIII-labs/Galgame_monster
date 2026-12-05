@@ -29,7 +29,7 @@ import {
 import type { TerminalSub } from "../domain/terminal.ts";
 import { buildFindRegex, replaceInSandbox } from "../domain/ideEdit.ts";
 import {
-  buildC, C_EXTS, formatWithToolchain, gccCheck, ruffCheck, toolchainStatus,
+  buildC, C_EXTS, clearToolCache, formatWithToolchain, gccCheck, ruffCheck, toolchainStatus,
 } from "../domain/toolchain.ts";
 import { loadConfig } from "../domain/config.ts";
 import {
@@ -90,6 +90,7 @@ route("/api/ide/tools/status")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
+  if (body["force"]) clearToolCache();
   return jsonResponse({ ok: true, tools: toolchainStatus() }, 200, h.req);
 });
 
@@ -99,7 +100,7 @@ route("/api/ide/py/lint")(async (h) => {
   if (g instanceof Response) return g;
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
-  const [items, why] = ruffCheck(t.rel, g.sandbox);
+  const [items, why] = await ruffCheck(t.rel, g.sandbox);
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "ruff" }, 200, h.req);
 });
@@ -110,7 +111,7 @@ route("/api/ide/c/check")(async (h) => {
   if (g instanceof Response) return g;
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
-  const [items, why] = gccCheck(t.rel, g.sandbox);
+  const [items, why] = await gccCheck(t.rel, g.sandbox);
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "gcc" }, 200, h.req);
 });
@@ -126,7 +127,7 @@ route("/api/ide/c/build")(async (h) => {
       { ok: false, error: "只能构建 .c / .cpp 文件", errors: [] }, 400, h.req,
     );
   }
-  const res = buildC(t.rel, g.sandbox);
+  const res = await buildC(t.rel, g.sandbox);
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
@@ -141,7 +142,7 @@ route("/api/ide/format")(async (h) => {
   let ok: boolean | null;
   let note: string;
   try {
-    [ok, note] = formatWithToolchain(t.abs, g.sandbox);
+    [ok, note] = await formatWithToolchain(t.abs, g.sandbox);
   } catch (e) {
     return jsonResponse({ ok: false, error: `格式化失败：${(e as Error).message}` }, 500, h.req);
   }

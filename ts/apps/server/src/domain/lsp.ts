@@ -173,6 +173,15 @@ export class LspSession {
 
   // ---- 生命周期 ----
 
+  /** 进程退出 / 会话关闭时立刻拒绝挂起请求，别让调用方干等 25s 超时。 */
+  private rejectPending(reason: string): void {
+    for (const [id, slot] of this.pending) {
+      clearTimeout(slot.timer);
+      slot.reject(new Unavailable(reason));
+      this.pending.delete(id);
+    }
+  }
+
   async start(): Promise<void> {
     if (this.proc && this.proc.exitCode === null) return;
     const cmd = this.command.length ? this.command : launcher();
@@ -204,6 +213,7 @@ export class LspSession {
     const p = this.proc;
     this.proc = null;
     this.gen += 1;
+    this.rejectPending("pyright 会话已关闭");
     if (!p) return;
     try {
       if (process.platform === "win32" && p.pid) {
@@ -258,10 +268,12 @@ export class LspSession {
         res = await reader.read();
       } catch (e) {
         this.dead = `读取失败：${(e as Error).message}`;
+        if (gen === this.gen) this.rejectPending(`pyright 进程已退出：${this.dead}`);
         break;
       }
       if (res.done) {
         this.dead = "连接已关闭";
+        if (gen === this.gen) this.rejectPending(`pyright 进程已退出：${this.dead}`);
         break;
       }
       buf = Buffer.concat([buf, Buffer.from(res.value ?? new Uint8Array())]);
@@ -273,6 +285,7 @@ export class LspSession {
         const n = m ? Number(m[1]) : 0;
         if (!n || n > 64 * 1024 * 1024) {
           this.dead = "读取失败：非法 Content-Length";
+          if (gen === this.gen) this.rejectPending(`pyright 进程已退出：${this.dead}`);
           return;
         }
         if (buf.length < idx + 4 + n) break;
@@ -477,6 +490,8 @@ export class LspSession {
 // ---------------------------------------------------------------- 会话管理
 
 const SESSIONS = new Map<string, LspSession>();
+/** 同一沙箱并发创建会话时合并成一次启动，避免两个 pyright 抢同一个 key。 */
+const STARTING = new Map<string, Promise<LspSession>>();
 
 /** 取（必要时创建）某个沙箱的会话。 */
 export async function session(rootIn: string, restart = false): Promise<LspSession> {
@@ -484,39 +499,60 @@ export async function session(rootIn: string, restart = false): Promise<LspSessi
   if (!root || !existsSync(root) || !statSync(root).isDirectory()) {
     throw new Unavailable(`沙箱目录不存在：${rootIn || "（空）"}`);
   }
-  let s = SESSIONS.get(root);
+  const inflight = STARTING.get(root);
+  if (inflight) return inflight;
+  const s = SESSIONS.get(root);
   if (s && s.alive() && !restart) {
     s.lastUsed = Date.now() / 1000;
     return s;
   }
-  if (s) s.stop();
-  if (SESSIONS.size >= MAX_SESSIONS) {
-    let victim: LspSession | null = null;
-    for (const item of SESSIONS.values()) {
-      if (!victim || item.lastUsed < victim.lastUsed) victim = item;
+  const task = (async (): Promise<LspSession> => {
+    if (s) s.stop();
+    if (SESSIONS.size >= MAX_SESSIONS) {
+      let victim: LspSession | null = null;
+      for (const item of SESSIONS.values()) {
+        if (!victim || item.lastUsed < victim.lastUsed) victim = item;
+      }
+      if (victim) {
+        victim.stop();
+        SESSIONS.delete(victim.root);
+      }
     }
-    if (victim) {
-      victim.stop();
-      SESSIONS.delete(victim.root);
+    const created = new LspSession(root);
+    SESSIONS.set(root, created);
+    try {
+      await created.start();
+    } catch (e) {
+      if (SESSIONS.get(root) === created) SESSIONS.delete(root);
+      throw e;
     }
-  }
-  s = new LspSession(root);
-  SESSIONS.set(root, s);
+    return created;
+  })();
+  STARTING.set(root, task);
   try {
-    await s.start();
-  } catch (e) {
-    if (SESSIONS.get(root) === s) SESSIONS.delete(root);
-    throw e;
+    return await task;
+  } finally {
+    if (STARTING.get(root) === task) STARTING.delete(root);
   }
-  return s;
 }
 
 /** 退出时清理（测试里也用它，避免留下 node 进程）。 */
 export function shutdown(): void {
   const items = [...SESSIONS.values()];
   SESSIONS.clear();
+  STARTING.clear();
   for (const s of items) s.stop();
 }
+
+// 进程正常退出时顺手收掉 pyright；SIGKILL / 崩溃无法执行到这里，
+// 由 stop() 里的 taskkill /T 在可控路径上兜底。
+process.once("exit", () => {
+  try {
+    shutdown();
+  } catch {
+    /* 退出阶段不再抛错 */
+  }
+});
 
 // ---------------------------------------------------------------- 结果整理
 

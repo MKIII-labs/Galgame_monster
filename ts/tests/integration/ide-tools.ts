@@ -467,6 +467,8 @@ async function main(): Promise<void> {
   const termReuse = await post(base, "/api/ide/term/start", { session_id: SID });
   check("终端复用", termReuse["ok"] === true && termReuse["tid"] === tid,
     JSON.stringify(termReuse));
+  // PowerShell 5.1 加载 profile 偶发较慢；等提示符就绪再输入，避免把启动横幅当成命令输出。
+  await Bun.sleep(1500);
 
   const termWrong = await post(base, "/api/ide/term/input", {
     tid, session_id: "s_not_this_session", data: "",
@@ -501,6 +503,10 @@ async function main(): Promise<void> {
   const tid2 = String(termFresh["tid"] ?? "");
   check("终端新开页签", termFresh["ok"] === true && tid2.startsWith("t_") && tid2 !== tid,
     JSON.stringify(termFresh));
+  // 新页签必须成为该会话的「当前终端」：下一次不传 new 应复用 tid2，而不是旧页签 tid
+  const termCurrent = await post(base, "/api/ide/term/start", { session_id: SID });
+  check("新页签成为会话当前终端", termCurrent["ok"] === true && termCurrent["tid"] === tid2,
+    JSON.stringify({ want: tid2, got: termCurrent["tid"] }));
 
   const termKill2 = await post(base, "/api/ide/term/kill", { tid: tid2, session_id: SID });
   check("关闭新终端", termKill2["ok"] === true, JSON.stringify(termKill2));

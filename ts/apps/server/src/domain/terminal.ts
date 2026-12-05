@@ -343,7 +343,9 @@ export function startTerminal(sid: string, sandbox: string, opts: StartOptions =
     throw new TerminalError("当前运行时既没有 PTY，也无法启动降级 shell");
   }
   TERMS.set(t.tid, t);
-  if (!oldTid || opts.force) BY_SID.set(sid, t.tid);
+  // 新建的终端（含新页签 / 重启）就是该会话当前终端；旧页签仍留在 TERMS 里，
+  // 不能因为 oldTid 存在就跳过映射，否则会留下按会话找不到的孤儿终端。
+  BY_SID.set(sid, t.tid);
   return t;
 }
 

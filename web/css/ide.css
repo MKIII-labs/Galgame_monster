@@ -1208,6 +1208,48 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-bottom-body { display: flex; flex-direction: column; min-height: 0; }
 /* 页签栏已经说明是哪个面板，内部标题不再重复 */
 #ide-bottom .ide-term { border-top: 0; }
+
+/* ---------------- 开发工具状态（扩展管理的最小形态） ---------------- */
+.ide-tools-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 8px 10px;
+}
+.ide-tool-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 6px;
+  border-radius: 5px;
+}
+.ide-tool-row:hover { background: var(--bg-hover); }
+.ide-tool-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  opacity: .55;
+}
+.ide-tool-dot.ok { background: var(--ok, #3fb950); opacity: 1; }
+.ide-tool-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ide-tool-name { color: var(--text); font-size: var(--fs-2xs); }
+.ide-tool-sub {
+  color: var(--text-dim);
+  font-size: var(--fs-2xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ide-tools-note {
+  flex: 0 0 auto;
+  padding: 9px 12px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  color: var(--text-dim);
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+}
 #ide-bottom .ide-intel { border-top: 0; }
 #ide-bottom .ide-intel-head { display: none; }
 

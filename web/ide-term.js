@@ -371,14 +371,14 @@ function ideTermRestart(st) {
 function ideTermClear(st) {
   st = st || ideTermState;
   if (!st || !st.tid) return;
-  api('/api/ide/term/clear', { tid: st.tid }).catch(() => {});
+  api('/api/ide/term/clear', { tid: st.tid, session_id: st.sid }).catch(() => {});
   try { st.term.clear(); } catch (e) { /* 忽略 */ }
 }
 
 function ideTermInterrupt(st) {
   st = st || ideTermState;
   if (!st || !st.tid) return;
-  api('/api/ide/term/interrupt', { tid: st.tid }).catch(() => {});
+  api('/api/ide/term/interrupt', { tid: st.tid, session_id: st.sid }).catch(() => {});
 }
 
 function ideTermSendTo(st, data) {

@@ -348,6 +348,19 @@ await goto('ide', 4500);
 check('ide 模式已生效', await evaluate(`document.querySelector('#main').classList.contains('ide-mode')`));
 check('ide 面板可见', await visible('#ide-panel'));
 check('ide 编辑器容器存在', await evaluate(`!!document.querySelector('#ide-editor')`));
+await evaluate(`document.querySelector('#ide-panel .act-btn[data-act="tools"]').click()`);
+await sleep(700);
+const ideTools = await evaluate(`(() => {
+  const side = document.querySelector('#ide-side-tools');
+  const list = document.querySelector('#ide-tools-list');
+  return {
+    open: !!side && !side.classList.contains('hidden'),
+    rows: list ? list.querySelectorAll('.ide-tool-row').length : 0,
+    text: list ? list.textContent : '',
+  };
+})()`);
+check('ide 开发工具面板', ideTools.open && (ideTools.rows >= 5 || ideTools.text.includes('检查失败')),
+  JSON.stringify(ideTools));
 check('ide 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 /* ---------------- 3. 工作台 ---------------- */

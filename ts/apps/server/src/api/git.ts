@@ -60,7 +60,7 @@ route("/api/git/status")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.status(g.sandbox), 200, h.req);
+    return jsonResponse(await git.statusAsync(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -71,7 +71,7 @@ route("/api/git/diff")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.diffFile(
+    return jsonResponse(await git.diffFileAsync(
       g.sandbox, body["path"], Boolean(body["staged"]), body["context"],
     ), 200, h.req);
   } catch (e) {
@@ -138,7 +138,7 @@ route("/api/git/log")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.log(g.sandbox, body["limit"]), 200, h.req);
+    return jsonResponse(await git.logAsync(g.sandbox, body["limit"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
