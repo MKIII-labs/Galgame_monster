@@ -446,6 +446,10 @@ route("/api/compose")(async (h) => {
     text = text.slice(0, 8000);
     warnings.push("输入超过 8000 字，仅前 8000 字参与优化");
   }
+  // 先校验动作：无效动作与密钥配置无关，避免客户端收到误导性的 no_key。
+  if (composeRuleFor(action, target, refine, style) === null) {
+    return jsonResponse({ ok: false, error: "bad_action", message: "不支持的动作" }, 200, h.req);
+  }
 
   const ctx = isDict(body["context"]) ? body["context"] as Dict : {};
   const refsArr = Array.isArray(ctx["refs"]) ? ctx["refs"] : [];
