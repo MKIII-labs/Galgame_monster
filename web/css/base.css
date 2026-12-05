@@ -504,10 +504,9 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
   /* 对话内容的水平节奏：消息 / 空态 / 今日概览共用；窄屏在 ui.css 里下调 */
   --msg-pad: var(--sp-6);
 }
-/* 对话缩放：消息区、输入区、今日概览共用同一条缩放根，右缘才对得齐 */
+/* 对话缩放：只缩消息区与输入区，不改变聊天栏宽度，编辑器不受影响 */
 .chat-col #chat,
-.chat-col .composer,
-.chat-col #today-bar { zoom: var(--chat-zoom, 1); }
+.chat-col .composer { zoom: var(--chat-zoom, 1); }
 
 /* 会话加载：2px 顶部进度条 + 「已补载」轻提示（不压住输入区） */
 .chat-progress {
@@ -543,8 +542,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
    390px 下输入区内容宽会超过视口被裁切（实测 scrollWidth 481 > clientWidth 355）。 */
 @media (max-width: 640px) {
   .chat-col #chat,
-  .chat-col .composer,
-  .chat-col #today-bar { zoom: 1; }
+  .chat-col .composer { zoom: 1; }
 }
 #main.ide-mode { flex-direction: row; }
 /* 首帧占位：<main> 里的早期脚本已经挂上 ide-mode，但 IDE 面板还是 hidden。

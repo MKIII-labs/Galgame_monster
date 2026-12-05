@@ -504,7 +504,7 @@
       <div class="topbar-right">
         <span id="status-line" class="status-line" aria-live="polite">加载中…</span>
         <button id="btn-inspector" class="topbar-icon" type="button"
-                title="检查器：概览 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器"
+                title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器"
                 aria-controls="inspector" aria-expanded="false">
           <svg class="ic"><use href="#i-panel"/></svg>
         </button>
@@ -1125,41 +1125,6 @@
     </div>
     <span id="sr-status" class="gm-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
 
-    <!-- 今日概览：折叠条 + 三栏面板；数据来自工作台日程 / 任务，只读展示 -->
-    <section id="today-bar" class="today-bar" aria-label="今日概览">
-      <button id="today-toggle" class="today-toggle" type="button"
-              aria-expanded="false" aria-controls="today-panel">
-        <svg class="ic today-ico" aria-hidden="true"><use href="#i-calendar"/></svg>
-        <span class="today-label">今天</span>
-        <span id="today-counts" class="today-counts"></span>
-        <span id="today-next" class="today-next"></span>
-        <svg class="ic today-chev" aria-hidden="true"><use href="#i-chevron"/></svg>
-      </button>
-      <div id="today-panel" class="today-panel" hidden>
-        <div class="today-panel-head">
-          <span id="today-date" class="today-date"></span>
-          <span class="today-panel-actions">
-            <button id="today-refresh" class="today-mini" type="button">刷新</button>
-            <button id="today-open-work" class="today-mini" type="button">在工作台打开</button>
-          </span>
-        </div>
-        <div class="today-cols">
-          <section class="today-col" aria-labelledby="today-events-h">
-            <h3 id="today-events-h" class="today-col-h">今日日程 <span id="today-events-n" class="today-col-n"></span></h3>
-            <div id="today-events" class="today-list"></div>
-          </section>
-          <section class="today-col" aria-labelledby="today-running-h">
-            <h3 id="today-running-h" class="today-col-h">进行中 <span id="today-running-n" class="today-col-n"></span></h3>
-            <div id="today-running" class="today-list"></div>
-          </section>
-          <section class="today-col" aria-labelledby="today-todos-h">
-            <h3 id="today-todos-h" class="today-col-h">待办 <span id="today-todos-n" class="today-col-n"></span></h3>
-            <div id="today-todos" class="today-list"></div>
-          </section>
-        </div>
-      </div>
-    </section>
-
     <div id="chat" class="chat" role="region" aria-label="对话消息">
       <div id="empty" class="empty nh">
         <div class="nh-atmos" aria-hidden="true">
@@ -1505,13 +1470,15 @@
   </main>
   </div><!-- /#app-body -->
 
-  <!-- 右侧检查器：概览 / 计划 / 变更 / 工具 / 旁注 -->
+  <!-- 右侧检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注 -->
   <aside id="inspector" class="inspector hidden" aria-label="检查器">
     <div id="insp-resizer" class="insp-resizer" title="拖动调整宽度，双击恢复默认"></div>
     <div class="insp-head">
       <div class="insp-tabs" role="tablist" aria-label="检查器页签">
         <button class="insp-tab active" type="button" data-itab="overview" role="tab"
                 aria-selected="true" aria-controls="insp-pane-overview">概览</button>
+        <button class="insp-tab" type="button" data-itab="today" role="tab"
+                aria-selected="false" aria-controls="insp-pane-today">今日</button>
         <button class="insp-tab" type="button" data-itab="plan" role="tab"
                 aria-selected="false" aria-controls="insp-pane-plan">计划</button>
         <button class="insp-tab" type="button" data-itab="changes" role="tab"
@@ -1537,6 +1504,34 @@
         <div class="insp-links">
           <button id="insp-usage-more" class="ghost insp-btn" type="button">用量统计</button>
           <button id="insp-traj-more" class="ghost insp-btn" type="button">查看轨迹</button>
+        </div>
+      </section>
+      <section class="insp-pane hidden" id="insp-pane-today" data-ipane="today" role="tabpanel"
+               aria-label="今日">
+        <div id="today-bar" class="today-bar today-side">
+          <div class="today-side-head">
+            <span id="today-date" class="today-date"></span>
+            <span class="today-panel-actions">
+              <button id="today-refresh" class="today-mini" type="button">刷新</button>
+              <button id="today-open-work" class="today-mini" type="button">在工作台打开</button>
+            </span>
+          </div>
+          <div id="today-panel" class="today-panel">
+            <div class="today-cols">
+              <section class="today-col" aria-labelledby="today-events-h">
+                <h3 id="today-events-h" class="today-col-h">今日日程 <span id="today-events-n" class="today-col-n"></span></h3>
+                <div id="today-events" class="today-list"></div>
+              </section>
+              <section class="today-col" aria-labelledby="today-running-h">
+                <h3 id="today-running-h" class="today-col-h">进行中 <span id="today-running-n" class="today-col-n"></span></h3>
+                <div id="today-running" class="today-list"></div>
+              </section>
+              <section class="today-col" aria-labelledby="today-todos-h">
+                <h3 id="today-todos-h" class="today-col-h">待办 <span id="today-todos-n" class="today-col-n"></span></h3>
+                <div id="today-todos" class="today-list"></div>
+              </section>
+            </div>
+          </div>
         </div>
       </section>
       <section class="insp-pane hidden" id="insp-pane-plan" data-ipane="plan" role="tabpanel"

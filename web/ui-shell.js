@@ -142,6 +142,7 @@
     });
     $$('.insp-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.ipane !== name));
     if (name === 'overview') { loadCtxParts(); loadUsage(); }
+    if (name === 'today' && typeof window.gmTodayRefresh === 'function') window.gmTodayRefresh(0);
     if (name === 'changes') syncChanges();
     if (name === 'tools') { syncTools(); syncSources(); watchTools(); }
     if (name === 'aside') loadAsides();

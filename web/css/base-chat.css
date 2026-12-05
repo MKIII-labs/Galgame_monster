@@ -1474,9 +1474,19 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* ---------------- 今日概览（对话页折叠条） ---------------- */
-/* 首页空态（#empty）不显示工作台日程：没有对话时不抢占首屏注意力 */
-.chat-col:has(#chat > #empty) #today-bar { display: none; }
+/* ---------------- 今日概览（检查器「今日」页签） ---------------- */
+/* 侧栏常开：去掉折叠条的外框与限高，三栏改成纵向单列 */
+#inspector #insp-pane-today .today-bar { max-width: none; margin: 0; padding: 0; }
+#inspector #insp-pane-today .today-side-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+#inspector #insp-pane-today .today-side-head .today-date { flex: 1; min-width: 0; font-size: var(--fs-xs); }
+#inspector #insp-pane-today .today-panel {
+  max-height: none; overflow: visible; padding: 0;
+  border: 0; border-radius: 0; background: transparent;
+}
+#inspector #insp-pane-today .today-cols { grid-template-columns: 1fr; gap: 14px; }
+#inspector #insp-pane-today .today-col-h { font-size: var(--fs-xs); }
+#inspector #insp-pane-today .today-row { padding: 5px 4px; }
+#inspector #insp-pane-today .today-empty { padding: 4px; }
 #today-bar {
   flex: none;
   width: 100%; max-width: var(--content-w);

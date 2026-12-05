@@ -220,33 +220,42 @@
   function render() {
     const counts = $('today-counts');
     const next = $('today-next');
-    if (!counts || !next) return;
+    const hasBar = !!(counts && next);
     if (S.loading && !S.at && !S.events.length && !S.tasks.length) {
-      counts.textContent = '加载中…';
-      next.textContent = '';
+      if (hasBar) {
+        counts.textContent = '加载中…';
+        next.textContent = '';
+      } else {
+        const date = $('today-date');
+        if (date) date.textContent = fmtDate(nowSec());
+      }
       return;
     }
     const now = nowSec();
     const m = mapToday(S.events, S.tasks, now);
-    counts.textContent = '';
-    counts.appendChild(countNode(m.events.length, '日程'));
-    counts.appendChild(countNode(m.running.length, '进行中'));
-    counts.appendChild(countNode(m.todos.length, '待办', m.overdue > 0));
-    counts.title = `日程 ${m.events.length} · 进行中 ${m.running.length} · 待办 ${m.todos.length}`;
+    if (hasBar) {
+      counts.textContent = '';
+      counts.appendChild(countNode(m.events.length, '日程'));
+      counts.appendChild(countNode(m.running.length, '进行中'));
+      counts.appendChild(countNode(m.todos.length, '待办', m.overdue > 0));
+      counts.title = `日程 ${m.events.length} · 进行中 ${m.running.length} · 待办 ${m.todos.length}`;
 
-    if (S.error && !S.events.length && !S.tasks.length) {
-      next.textContent = '数据暂不可用';
-    } else if (m.next) {
-      next.textContent = `${m.next.all_day ? '全天' : fmtClock(eventStart(m.next))} ${m.next.title || ''}`;
-    } else if (m.events.length) {
-      next.textContent = '今日日程已结束';
-    } else {
-      next.textContent = '今天暂无安排';
+      if (S.error && !S.events.length && !S.tasks.length) {
+        next.textContent = '数据暂不可用';
+      } else if (m.next) {
+        next.textContent = `${m.next.all_day ? '全天' : fmtClock(eventStart(m.next))} ${m.next.title || ''}`;
+      } else if (m.events.length) {
+        next.textContent = '今日日程已结束';
+      } else {
+        next.textContent = '今天暂无安排';
+      }
+      if (S.error && (S.events.length || S.tasks.length)) next.textContent += ' · 更新失败';
     }
-    if (S.error && (S.events.length || S.tasks.length)) next.textContent += ' · 更新失败';
 
     const date = $('today-date');
-    if (date) date.textContent = fmtDate(now);
+    if (date) {
+      date.textContent = fmtDate(now) + (S.error ? ' · 更新失败' : '');
+    }
     const setN = (id, n) => {
       const n2 = $(id);
       if (n2) n2.textContent = n ? `· ${n}` : '';
@@ -337,10 +346,16 @@
     const panel = $('today-panel');
     const refresh = $('today-refresh');
     const openWorkBtn = $('today-open-work');
-    if (!toggle || !panel) return false;
-    toggle.onclick = () => setOpen(!S.open, true);
+    if (!panel) return false;
     refresh && (refresh.onclick = () => { scheduleRefresh(0); });
     openWorkBtn && (openWorkBtn.onclick = openWork);
+    // 检查器里的「今日」页签没有折叠条：面板常开，不再记 localStorage。
+    if (!toggle) {
+      S.open = true;
+      panel.hidden = false;
+      return true;
+    }
+    toggle.onclick = () => setOpen(!S.open, true);
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && S.open) {
         e.stopPropagation();
