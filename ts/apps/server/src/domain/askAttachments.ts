@@ -23,7 +23,7 @@ export async function buildAskAttachments(
   const rawDocs = Array.isArray(body["docs"]) ? (body["docs"] as unknown[]) : [];
   const images: Dict[] = [];
   const docs: Dict[] = [];
-  for (const it of rawImgs.slice(0, 4)) {
+  for (const it of rawImgs) {
     if (!isDict(it) || !String(it["data"] ?? "").trim()) continue;
     const mime = String(it["mime"] || "image/png");
     const up = saveUpload(sid, mime, it["data"]);
@@ -36,7 +36,7 @@ export async function buildAskAttachments(
       size: up.size,
     });
   }
-  for (const it of rawDocs.slice(0, 10)) {
+  for (const it of rawDocs) {
     if (!isDict(it)) continue;
     const name = String(it["name"] ?? "").trim().slice(0, 200);
     if (!name || !String(it["data"] ?? "").trim()) continue;

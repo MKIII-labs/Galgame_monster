@@ -587,7 +587,7 @@ function askAttachmentNote(sid: string, atts: Dict, visionOn: boolean): Dict | n
   }
   const text = parts.join("\n\n");
   if (visionOn && imgs.length) {
-    const read = readMessageImages(sid, { images: imgs }, 4);
+    const read = readMessageImages(sid, { images: imgs });
     if (read.length) {
       return {
         role: "user",
@@ -671,7 +671,7 @@ async function saveAttachments(
   rawDocs: unknown[],
 ): Promise<[Dict[], Dict[]]> {
   const imgs: Dict[] = [];
-  for (const im of rawImgs.slice(0, 4)) {
+  for (const im of rawImgs) {
     if (!isDict(im) || !im["data"]) continue;
     const mime = strOf(im["mime"]) || "image/png";
     const up = saveUpload(sid, mime, im["data"]);
@@ -679,7 +679,7 @@ async function saveAttachments(
     imgs.push({ ...up, name: strOf(im["name"]) || up.name });
   }
   const docs: Dict[] = [];
-  for (const d of rawDocs.slice(0, 10)) {
+  for (const d of rawDocs) {
     if (!isDict(d) || !d["data"]) continue;
     const name = strOf(d["name"]) || "附件";
     const mime = strOf(d["mime"]);
@@ -1266,7 +1266,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         break;
       }
     }
-    const turnImgs = (lastUser ? readMessageImages(sid, lastUser, 4) : [])
+    const turnImgs = (lastUser ? readMessageImages(sid, lastUser) : [])
       .map((x) => ({ mime: x.mime, b64: x.data }));
     if (turnImgs.length) {
       for (let i = messages.length - 1; i >= 0; i -= 1) {

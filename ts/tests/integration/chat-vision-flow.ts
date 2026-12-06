@@ -285,6 +285,29 @@ async function main(): Promise<void> {
     String(docs3[0]?.["warn"] ?? "").includes("成功 1 页"),
     String(docs3[0]?.["warn"]));
 
+  // ---- 4. 单次附件不设数量上限：5 张图 + 11 个文档都要进模型 ----
+  seen.length = 0;
+  const manyImgs = Array.from({ length: 5 }, () => ({ mime: "image/png", data: PNG }));
+  const manyDocs = Array.from({ length: 11 }, (_, i) => ({
+    name: `doc${i}.txt`,
+    mime: "text/plain",
+    data: Buffer.from(`文档${i}`).toString("base64"),
+  }));
+  const ok4 = await send(base, { content: "一次发很多附件", images: manyImgs, docs: manyDocs });
+  check("多附件消息正常结束", ok4);
+  check("请求里带 5 个 image_url", imageParts(seen[0] ?? {}) === 5,
+    JSON.stringify(seen[0]?.messages ?? []).slice(0, 300));
+  const payloadText = JSON.stringify(seen[0]?.["messages"] ?? []);
+  const docHits = manyDocs.filter((d) => payloadText.includes(`【附件：${d.name}】`)).length;
+  check("11 个文档全部进入模型请求", docHits === 11, `命中 ${docHits}/11`);
+  const s4 = storedSession();
+  const m4 = [...(((s4["messages"] as Dict[]) ?? []))].reverse()
+    .find((m) => m["role"] === "user") as Dict;
+  check("会话保存 5 张图", (((m4["images"] as unknown[]) ?? []).length) === 5,
+    JSON.stringify(m4["images"]));
+  check("会话保存 11 个文档", (((m4["docs"] as unknown[]) ?? []).length) === 11,
+    JSON.stringify(m4["docs"]));
+
   if (failures.length) {
     console.log("FAIL chat-vision-flow");
     for (const f of failures) console.log("  - " + f);

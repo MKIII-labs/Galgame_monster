@@ -70,7 +70,7 @@ export function parseChatRequest(
   let imgs: Array<{ mime: string; data: string }> = [];
   const rawImgs = body["images"];
   if (Array.isArray(rawImgs)) {
-    for (const it of rawImgs.slice(0, 4)) {
+    for (const it of rawImgs) {
       if (isDict(it) && it["data"]) {
         imgs.push({
           mime: str(it["mime"]) || "image/png",
@@ -90,7 +90,7 @@ export function parseChatRequest(
   const docs: Array<{ name: string; mime: string; data: string }> = [];
   const rawDocs = body["docs"];
   if (Array.isArray(rawDocs)) {
-    for (const it of rawDocs.slice(0, 10)) {
+    for (const it of rawDocs) {
       if (!isDict(it)) continue;
       const nm = str(it["name"]).trim().slice(0, 200);
       const dt = str(it["data"]);

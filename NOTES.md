@@ -15244,3 +15244,15 @@
 - 验证：`bunx tsc --noEmit` 0；`bun test tests/unit` 709 pass / 104 文件；`encoding_compat.test.ts` 覆盖 GB18030 读取/大纲/写回；`tests/test_launcher_watch.py` 5 项覆盖自动重启、失败提示、二次退出、关窗静默、退出中不启动；pytest 9 项、ruff、`py_compile` 通过；集成冒烟 30/30；`ide-tools.ts` 通过。
 - 相关代码：`ts/apps/server/src/domain/lsp.ts`、`domain/latex.ts`、`api/ide.ts`、`ts/tests/unit/encoding_compat.test.ts`、`main.py`、`tests/test_launcher_watch.py`。
 - 说明：请求体大小上限 + 上传配额按用户要求明确不做（避免文件被上限锁死无法发出）。
+
+## [2026-12-06] 取消单次附件数量限制（4 图 / 10 文档 / 6 粘贴文本）
+
+- 问题/决策：用户明确要求取消单次发送的 4 张图、10 个文档、6 段粘贴文本上限，不做次数限制。
+- 解决方案：
+  - 前端 `web/stream/attach.js` 删除 `MAX_PENDING_IMAGES / MAX_PENDING_DOCS / MAX_PENDING_PASTES` 及对应提示，移除只服务于计数的 `imageLoads`；保留空文件与单文件 2GB 检查。
+  - 提问卡附件 `web/chat.js` 删除 `ASK_ATT_MAX_IMAGES / ASK_ATT_MAX_DOCS` 及拦截。
+  - 后端 `domain/chat/prepare.ts`、`api/chat.ts` 的 `saveAttachments`、`domain/askAttachments.ts` 去掉 `slice(0, 4/10)`。
+  - `domain/uploads.ts` 的 `readMessageImages` 改为 `limit <= 0` 表示不限制；当前回合与提问卡附图不再截 4 张，历史附图仍按 `limit=2` 控制。
+- 验证：`tsc` 0 错误；709 单测全过；`chat-vision-flow.ts` 新增「5 张图 + 11 个文档」用例，确认模型请求与会话都完整保留；集成冒烟 30/30。
+- 相关代码：`web/stream/attach.js`、`web/chat.js`、`ts/apps/server/src/domain/chat/prepare.ts`、`api/chat.ts`、`domain/askAttachments.ts`、`domain/uploads.ts`、`ts/tests/integration/chat-vision-flow.ts`。
+- 说明：Bun 默认 128MB 请求体上限与手机网关 8MB 仍是平台硬限制；`VISION_NATIVE_MAX=8` 只约束 Agent 单轮 `attachment_read` 附图数，与本次单次发送无关。

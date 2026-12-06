@@ -5732,8 +5732,6 @@ function askDraftDrop(qid) {
    附件先放本地（base64），提交回答时一起发给后端落盘，模型可用
    attachment_read 回看（图片走视觉链路，文档返回抽取的正文）。 */
 let askComposerSeq = 0;
-const ASK_ATT_MAX_IMAGES = 4;
-const ASK_ATT_MAX_DOCS = 10;
 
 function askClipboardFiles(dt) {
   if (!dt) return [];
@@ -6047,15 +6045,6 @@ function buildAskGroup(qs, qid, meta) {
     if (card.dataset.done || expired) return;
     Array.from(files || []).forEach((f) => {
       const kind = /^image\//.test(f.type || '') ? 'image' : 'doc';
-      const n = atts.filter((a) => a.kind === kind).length;
-      if (kind === 'image' && n >= ASK_ATT_MAX_IMAGES) {
-        toast('一次最多附带 ' + ASK_ATT_MAX_IMAGES + ' 张图片', 'error');
-        return;
-      }
-      if (kind === 'doc' && n >= ASK_ATT_MAX_DOCS) {
-        toast('一次最多附带 ' + ASK_ATT_MAX_DOCS + ' 个文档', 'error');
-        return;
-      }
       askReadAttach(f, kind, (item) => {
         if (!item) { toast('附件读取失败', 'error'); return; }
         if (card.dataset.done || expired) return;

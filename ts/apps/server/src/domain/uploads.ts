@@ -160,14 +160,14 @@ export function referencedFiles(m: unknown): string[] {
   return names;
 }
 
-/** 把某条消息已留存的图片读回内存（base64），用于重发 / 继续时重新附图。 */
+/** 把某条消息已留存的图片读回内存（base64），用于重发 / 继续时重新附图。limit <= 0 表示不限制。 */
 export function readMessageImages(
   sid: unknown,
   msg: unknown,
-  limit = 4,
+  limit = 0,
 ): Array<{ mime: string; data: string }> {
   const out: Array<{ mime: string; data: string }> = [];
-  const cap = Math.max(1, Math.trunc(limit || 4));
+  const cap = limit > 0 ? Math.max(1, Math.trunc(limit)) : Number.POSITIVE_INFINITY;
   for (const im of msgImages(msg)) {
     const name = basename(String(im["file"] || im["name"] || ""));
     if (!name) continue;

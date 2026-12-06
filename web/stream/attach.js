@@ -51,31 +51,19 @@ function docChipRender(obj, phase) {
 }
 
 const DOC_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 单个附件宽松上限 2GB（防误拖超大文件；实际仍受浏览器内存约束）
-const MAX_PENDING_DOCS = 10;                  // 一次最多带 10 个文档（再多会让请求体和上下文一起失控）
-const MAX_PENDING_IMAGES = 4;                 // 一次最多带 4 张图，避免请求体过大
 // 粘贴长文本：只在输入框上方生成一个轻量文本块（不生成文件、不上传、不走文档解析）。
 // 发送时按顺序并入消息正文；短文本仍走原生粘贴。
 const PASTE_BLOCK_MIN = 800;                  // 超过这个字数才收成文本块
-const MAX_PENDING_PASTES = 6;                 // 一次最多带 6 段，避免输入框上方堆满
 let pasteSeq = 0;                             // 文本块自增 id（删除 / 预览用）
 let attachSeq = 0;                            // 连续粘贴多张时保持顺序
 let attachEpoch = 0;                          // 清空 / 发送后作废还在读取的附件
-let imageLoads = 0;                           // 正在读取、还没 onload 的图片数
 
 function attachImageBlob(blob) {
   if (!blob) return;
-  const loaded = (state.pendingImages || []).length;
-  if (loaded + imageLoads >= MAX_PENDING_IMAGES) {
-    toast('一次最多发送 ' + MAX_PENDING_IMAGES + ' 张图片', 'error');
-    return;
-  }
   const seq = ++attachSeq;
   const epoch = attachEpoch;
-  imageLoads++;
   const reader = new FileReader();
-  const done = () => { imageLoads = Math.max(0, imageLoads - 1); };
   reader.onload = () => {
-    done();
     if (epoch !== attachEpoch) return;        // 读取期间已清空 / 已发送
     const url = String(reader.result || '');
     const mime = (url.match(/^data:([^;]+);/) || [])[1] || 'image/png';
@@ -90,7 +78,7 @@ function attachImageBlob(blob) {
     state.pendingImage = state.pendingImages[0];
     renderAttach();
   };
-  reader.onerror = () => { done(); toast('图片读取失败', 'error'); };
+  reader.onerror = () => { toast('图片读取失败', 'error'); };
   reader.readAsDataURL(blob);
 }
 
@@ -105,10 +93,6 @@ function attachDocBlob(file) {
   if (!file) return;
   if (file.size > DOC_MAX_BYTES) { toast('附件太大（上限 2GB）', 'error'); return; }
   if (!file.size) { toast('附件是空文件：' + (file.name || '未命名'), 'error'); return; }
-  if ((state.pendingDocs || []).length >= MAX_PENDING_DOCS) {
-    toast('一次最多发送 ' + MAX_PENDING_DOCS + ' 个文档', 'error');
-    return;
-  }
   const name = file.name || '附件';
   const seq = ++attachSeq;
   const epoch = attachEpoch;
@@ -169,10 +153,6 @@ function shouldPasteAsBlock(text) {
 function attachPastedBlock(text) {
   const s = String(text || '');
   if (!s) return;
-  if ((state.pendingPastes || []).length >= MAX_PENDING_PASTES) {
-    toast('一次最多添加 ' + MAX_PENDING_PASTES + ' 段粘贴文本', 'error');
-    return;
-  }
   state.pendingPastes = (state.pendingPastes || []).concat({ id: ++pasteSeq, text: s });
   renderAttach();
 }
