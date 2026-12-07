@@ -15528,3 +15528,13 @@
 - 相关文件：`web/markdown.js`、`web/index.html`、`web/vendor/dompurify/`、`scripts/ui_smoke.mjs`。
 - 验证：`scripts/ui_smoke.mjs` 48/48：阅读器停靠 IDE 编辑区、不遮挡右侧对话栏、停靠笔记与阅读器并行不重叠、关闭后侧栏与对话栏宽度恢复、0 console error；`node --check` 通过。
 - 相关文件：`web/reader.js`、`web/css/reader.css`、`web/css/shell.css`、`web/notes.js`、`web/ide-core.js`、`web/ui-shell.js`、`scripts/ui_smoke.mjs`。
+
+## [2026-12-07] 设置功能说明同步 + Solo 首屏 CLS 定位（content-visibility 估算高度）
+
+- 设置说明更新（`web/index.html` 帮助页）：IDE 说明补 PDF 在编辑区打开；重写「阅读 PDF 和文档」（PDF 标签、⤢ 全屏、原页/译页/版式对照、术语表、目录/参考文献、笔记与 AI 并行、<760px 自动收起目录）；新增「Markdown 里的 HTML 和注释」（常见 HTML 支持、注释隐藏、DOMPurify 过滤、class/id/style 被剥离）。`scripts/ui_smoke.mjs` 增加「功能说明已更新」「功能说明可筛选」两项。
+- CLS 现象：Solo 首屏 `cls=0.2232`（0.0014 顶栏 + 0.2147 消息 + 0.0072）。先回滚帮助文案复测，数值不变，排除文案因素。
+- 定位：给 layout-shift 记录加 `startTime` 与来源节点；只有一次 `renderMessages`，首屏消息按真实高度布局后，滚到底时 `.msg` 的 `content-visibility:auto` 把离屏行按 `contain-intrinsic-size:800px` 重排（实测真实高度 2588/1794/1255px），已绘制内容被顶走 → 0.2147。
+- 试过但不采用：`html.boot-has-msg #chat{visibility:hidden}` 无效；首屏后再加 `cv-ready` 更差（0.247，离屏行从真实高度被压回 806px，因为 `auto` 记忆尺寸尚未生效）。
+- 最终：`.msg` 移除 `content-visibility` / `contain-intrinsic-size`，保留 `.content > *` 的块级跳过（长内容开销主要由它承担）。Solo CLS 0.0014。
+- 验证：`ui_smoke` 58/58（含设置说明检查、阅读器全流程、0 console error）；`ui_probe` 五模式 `console_errors=[]`、`overflow_x=0`，Solo CLS 0.0014，work CLS 0.0516 为已知程序化切模式伪影。未重新压测超长会话滚动（行级跳过已移除，块级仍在）。
+- 相关文件：`web/index.html`、`web/css/base-chat.css`、`scripts/ui_smoke.mjs`、`data/ui-smoke-reader.json`。

@@ -20,7 +20,7 @@
 **3.9.0 主要变化（2026-12-07）**
 
 - **移动端检查器**：底部抽屉打开时显示遮罩，`Esc` 或点击遮罩即可关闭，避免抽屉盖住输入区后难以退出。
-- **长会话首屏 CLS**：服务端注入「当前会话有历史消息」，首帧隐藏空态，避免「空态 → 消息」替换造成明显跳动；80 条消息样本实测 CLS 0.0174。
+- **首屏 CLS 收口**：服务端注入「当前会话有历史消息」，首帧隐藏空态；消息区不再按 800px 估算离屏行高度（`content-visibility` 在滚到底后换成实测高度会顶动已绘制内容），Solo 首屏 CLS 0.2232 → 0.0014，长内容仍由 `.content > *` 块级跳过。
 - **源码编码兼容**：LSP / LaTeX 读取与 LSP 重命名写回按 UTF-8 / GB18030 自动识别，GBK 老项目不再乱码，写回保持原编码。
 - **启动器自愈**：窗口存活期间监控 TS 后端与网关，异常退出时按原端口与 token 自动重启一次，失败或再次退出时弹窗提示。
 - **附件不限数量**：取消单次 4 张图 / 10 个文档 / 6 段粘贴文本的上限，前后端同步放开；仍保留空文件与单文件 2GB 的防误操作检查。
@@ -35,6 +35,7 @@
 - **PDF 阅读器工作区化**：默认停靠 IDE 编辑区并显示 PDF 临时标签，可一键切回全屏；阅读时自动收起 IDE 文件树与阅读器目录，AI 对话与停靠笔记可同时保留，关闭后恢复原布局；切回代码标签或离开 IDE 自动收起。
 - **学术阅读增强**：章节层级、图表 / 公式引用与参考文献结构化；术语三层合并（用户 > 领域 > 自动）与译名回检；Context Builder 注入章节路径、邻段与关联对象；内置数学 / CS / 生物领域术语包；`bun run eval:reader <pdf>` 输出术语命中、编号保持、引用与关系指标。
 - **Markdown 原始 HTML**：内置 DOMPurify，按 GitHub 式 allowlist 放行 `details / summary / table / img / a` 等常见标签；HTML 注释隐藏，`script / style / iframe / 表单控件 / svg / math`、`class / id / style`、事件属性与 `javascript:` / `data:` 链接被剥离；代码围栏、公式和富媒体仍走原有渲染。
+- **设置帮助同步**：帮助页更新 PDF 阅读器（IDE 编辑区停靠 / PDF 标签 / `⤢` 全屏 / 术语表 / 文献面板 / 笔记与对话并行）与 Markdown 原始 HTML 安全说明，并支持按关键词筛选。
 
 **3.7.3 主要变化（2026-12-05）**
 
@@ -183,7 +184,7 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | 文档与部署 | `doc_create` 生成 Word / Excel / PPT / PDF；`deploy` 把沙箱内静态站点发布到内置服务器，给出本机 + 局域网链接 | Office 三件套用 `fflate` 手写最小 OOXML 包（PDF 用 pdfkit）；重复部署原地更新并保持端口，可随时停止；配置 `GM_DEPLOY_CMD` 可改走外部发布命令 |
 | IDE 工作区 | Monaco 编辑器、文件树、多标签、终端、Git、Python 调试、语义索引、AI Tab 补全 | 内置 Monaco，离线可用；编码按原文件自动识别 |
 | 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token |
-| 文档阅读与翻译 | PDF / Word / PPT 沉浸式阅读、按章节翻译、术语表、公式与图表裁图、译文导出 | PDF 提供原页 / 译页 / 版式对照；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
+| 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
 | 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持自动保存、本机草稿恢复、版本对比与多标签冲突提示 |
 | 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认关闭；启用后按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
 | 手机访问 | 同一 Wi-Fi 下用手机继续对话；HTTPS 网关、扫码配对、设备吊销 | 主服务仍只监听 `127.0.0.1`；传输叠加应用层端到端加密 |
@@ -347,11 +348,13 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 | 能力 | 说明 |
 | --- | --- |
+| 工作区 | 默认停靠 IDE 编辑区并在标签栏显示 PDF 标签；顶栏 `⤢` 可切回全屏，关闭 / 切到代码标签 / 离开 IDE 会还原原布局；阅读区 <760px 自动收起目录，笔记停靠时再收起文件树，顶栏 `☰` 手动展开 |
 | 版面重建 | PDF 用 `unpdf` 取文本层，按 y 聚行、按字号 / 行距合并段落；标题按相对字号分级；双栏页按中间留白带重排（通栏 → 左栏 → 右栏），并从绘制指令里产出图片区域的图表块（Word / PPT 降级为段落流） |
 | 结构感知 | 行内公式用占位符保护；列表缩进、图注 / 表注角色已识别；跨块定理 / 引理与证明的分组仍按启发式近似 |
 | 公式与图表 | 行间公式 / 多行公式组直接裁原页；配置视觉模型后可识别为 LaTeX 用 KaTeX 重排（失败保留原图）；行内公式用占位符保护 |
 | 翻译内核 | 同章节连续段落成批（≤4 段 / 1600 字），注入章节名、上一段原文与术语表；只补缺失段，支持断点续译与三级重试；并发默认 3（`reader_translate_parallel`，1–4） |
 | 术语表 | 首次翻译自动抽取高频术语并统一译名；设置里可逐条编辑、保存或重新生成 |
+| 文献 | 目录按正文 / 附录 / 参考文献分组；正文引用角标与 `[n]` 可打开文献面板并跳转对应页 |
 | 阅读辅助 | 划词翻译 / 提问 / 高亮 / 摘录；批注抽屉支持按页跳转、复制引用、导出 Markdown |
 | 译文导出 | 仅译文 PDF / 双语 PDF / Markdown：重排文档、字体嵌入、标题书签、页码；公式优先用无头浏览器 + 本地 KaTeX 渲染成图片插回原位，不可用时退回文本并提示；缺译段落保留原文并提示 |
 | 缓存 | `data/reader/<doc_id>/` 保存版面、译文、术语表、公式识别与裁图；文件变化自动失效。超过 200MB 或 90 天未用时按最久未用淘汰可再生的解析缓存，`exports/` 里的导出文件不受影响 |
@@ -957,6 +960,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
+| UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
+| UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
@@ -1093,10 +1098,21 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 - 时间线补 `role=list` / `listitem`，步骤标签补 heading；移动端工具参数独占第二行，隐藏次要耗时信息。
 - 服务端 blocks 补 `step` / `ts` 与 `role` 标注，新增 `blockRoles` 与相关单测。
 
+**阅读器与设置**
+
+- PDF 阅读器默认停靠 IDE 编辑区并显示临时 PDF 标签；顶栏 `⤢` 切回全屏，关闭 / 切到代码标签 / 离开 IDE 自动还原布局；阅读区 <760px 自动收起目录，笔记停靠时再收起文件树。
+- 阅读视图收敛为原页 / 译页 / 版式对照，Word / PPT 保留纯原文流，旧 `rd_mode` 偏好自动迁移。
+- 学术增强：章节分组、引用角标与文献面板、带版本的三层术语表与译名回检、Context Builder、内置领域术语包、`bun run eval:reader`。
+- Markdown 支持安全原始 HTML（DOMPurify allowlist）；帮助页同步阅读器工作区 / 全屏 / 学术辅助与 Markdown HTML 说明，并支持关键词筛选。
+
+**首屏 CLS**
+
+- 移除 `.msg` 行级 `content-visibility` 高度估算：首屏滚到底时 800px 估算换成实测高度会顶动已绘制内容，Solo 首屏 CLS 0.2232 → 0.0014；长内容仍由 `.content > *` 块级跳过。
+
 **测试基线**
 
 - `tsc` 0 错误；`bun test tests/unit` 723 pass / 0 fail（106 个文件）；pytest 9 项通过；集成冒烟 30/30。
-- UI 探针桌面 / 移动 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 32/33（仅本机缺样例 PDF）。
+- UI 探针五模式 `overflow_x=0`、`console_errors=[]`；`ui_smoke` 58/58（Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，0 console error）。
 
 ### 3.7.3（2026-12-05）
 

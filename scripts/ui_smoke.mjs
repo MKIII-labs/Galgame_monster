@@ -160,13 +160,29 @@ await cdp.send('Emulation.setDeviceMetricsOverride', {
 // 每次导航都重新初始化指标收集器
 await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
   source: `
-    window.__smoke = { lcp: 0, cls: 0 };
+    window.__smoke = { lcp: 0, cls: 0, shifts: [] };
     try {
       new PerformanceObserver((list) => {
         for (const e of list.getEntries()) window.__smoke.lcp = Math.max(window.__smoke.lcp, e.startTime);
       }).observe({ type: 'largest-contentful-paint', buffered: true });
       new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__smoke.cls += e.value;
+        for (const e of list.getEntries()) {
+          if (e.hadRecentInput) continue;
+          window.__smoke.cls += e.value;
+          if (window.__smoke.shifts.length < 8) {
+            window.__smoke.shifts.push({
+              v: +e.value.toFixed(4),
+              t: Math.round(e.startTime),
+              s: (e.sources || []).map((x) => ({
+                n: x.node ? (x.node.nodeName
+                  + (x.node.id ? '#' + x.node.id : '')
+                  + (x.node.className ? '.' + String(x.node.className).split(/\\s+/).slice(0, 2).join('.') : '')) : '',
+                p: x.previousRect ? [x.previousRect.x, x.previousRect.y, x.previousRect.width, x.previousRect.height] : null,
+                c: x.currentRect ? [x.currentRect.x, x.currentRect.y, x.currentRect.width, x.currentRect.height] : null,
+              })),
+            });
+          }
+        }
       }).observe({ type: 'layout-shift', buffered: true });
     } catch (e) {}
   `,
@@ -219,6 +235,7 @@ async function metrics() {
     const p = window.__smoke || { lcp: 0, cls: 0 };
     return { cls: Number((p.cls || 0).toFixed(4)),
              lcp: Math.round(p.lcp || 0),
+             shifts: p.shifts || [],
              nodes: document.querySelectorAll('*').length,
              overflow_x: document.documentElement.scrollWidth - window.innerWidth };
   })()`);
@@ -228,7 +245,9 @@ async function metrics() {
 await goto('solo', 3500);
 const solo = await metrics();
 check('solo 输入框可见', await visible('#input'));
-check('solo CLS < ' + CLS_LIMIT, solo.cls < CLS_LIMIT, `cls=${solo.cls} lcp=${solo.lcp}ms`);
+check('solo CLS < ' + CLS_LIMIT, solo.cls < CLS_LIMIT,
+  `cls=${solo.cls} lcp=${solo.lcp}ms`
+  + (solo.cls >= CLS_LIMIT ? ' shifts=' + JSON.stringify(solo.shifts).slice(0, 1200) : ''));
 check('solo 无横向溢出', solo.overflow_x <= 1, `overflow=${solo.overflow_x}px`);
 check('solo 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
@@ -454,6 +473,34 @@ for (const tab of ['agent', 'data', 'help', 'appearance']) {
   })()`);
   check(`设置页「${tab}」渲染`, ok);
 }
+const helpInfo = await evaluate(`(() => {
+  const btn = document.querySelector('#modal .snav-btn[data-tab="help"]');
+  if (btn) btn.click();
+  const pane = document.querySelector('#modal .pane[data-pane="help"]');
+  const text = pane ? pane.textContent : '';
+  return {
+    hasPdf: text.includes('阅读 PDF 和文档'),
+    hasWorkspace: text.includes('顶栏 ⤢') && text.includes('停靠笔记'),
+    hasHtml: text.includes('Markdown 里的 HTML 和注释'),
+    hasFilter: !!pane && !!pane.querySelector('#help-filter'),
+    count: pane ? pane.querySelectorAll('details.help-sec').length : 0,
+  };
+})()`);
+check('功能说明已更新',
+  !!(helpInfo.hasPdf && helpInfo.hasWorkspace && helpInfo.hasHtml && helpInfo.hasFilter && helpInfo.count > 20),
+  JSON.stringify(helpInfo));
+const helpFiltered = await evaluate(`(() => {
+  const f = document.querySelector('#modal #help-filter');
+  if (!f) return { visible: 0, count: '' };
+  f.value = 'PDF';
+  f.dispatchEvent(new Event('input', { bubbles: true }));
+  const count = document.querySelector('#modal #help-count').textContent;
+  const visible = document.querySelectorAll('#modal .pane[data-pane="help"] details.help-sec:not(.help-hidden)').length;
+  f.value = '';
+  f.dispatchEvent(new Event('input', { bubbles: true }));
+  return { visible, count };
+})()`);
+check('功能说明可筛选', helpFiltered.visible > 0 && helpFiltered.visible < 20, JSON.stringify(helpFiltered));
 check('设置导航分组已渲染', await evaluate(`(() => {
   const nav = document.querySelector('#modal .settings-nav');
   return !!nav && nav.querySelectorAll('.snav-group').length >= 4

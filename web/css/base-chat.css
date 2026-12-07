@@ -2,15 +2,12 @@
 /* 服务端标记当前会话有历史消息：首帧先不画空态，避免空态被消息替换造成 CLS */
 html.boot-has-msg #empty { display: none; }
 .msg { max-width: var(--content-w); margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
-  /* 长会话渲染虚拟化：离屏消息跳过布局 / 绘制，滚动与流式时只处理可见区。
-     auto 会记住实测高度，展开过的高度不会每次都按 120px 估算。
-     注意：content-visibility 自带 paint containment，会按 padding box 裁切；
-     顶部留 6px 给头像的状态光晕 / 轨道，避免窄栏里被切掉。 */
-  content-visibility: auto;
-  /* 单页只画 12 条，用户消息 ~100px、AI 长回答 ~1500px；取 800 作为平均估值，
-     避免用 120px 时滚动到长回答才展开、scrollHeight 突然翻倍导致滚动条跳。 */
-  contain-intrinsic-size: auto 800px;
+  /* 这里刻意不加 content-visibility：会话首屏是「先滚到底再绘制」，离屏消息若按
+     contain-intrinsic-size 估算高度，滚进视口时换成实测高度会把已画内容顶走，
+     实测首屏 CLS 0.21（3.9.x）。真正的长内容开销由下面 .content > * 的块级
+     跳过承担，长会话滚动仍只布局可见块。 */
 }
+
 .msg.user { justify-content: flex-end; }
 /* 只有「新出现」的消息播入场动画；历史重渲染不播，避免长会话刷动 */
 .msg.enter { animation: msgIn var(--t-slow) var(--ease); }

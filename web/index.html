@@ -2577,6 +2577,7 @@
               <li><strong>终端</strong>：编辑器下方可以打开真正的终端（默认 PowerShell），它也在当前文件夹里运行。</li>
               <li><strong>在 VS Code 打开</strong>：点活动栏的 VS Code 图标，会用你本机的 VS Code 打开同一个文件夹。</li>
               <li><strong>编码</strong>：打开时自动识别 UTF-8 / GBK，保存时按原编码写回，中文文件不会乱码。</li>
+              <li><strong>PDF</strong>：在文件树里点 PDF 会在编辑区打开阅读器，不会盖住整个应用；详情见「阅读 PDF 和文档」。</li>
             </ul>
           </div>
         </details>
@@ -2743,6 +2744,19 @@
           </div>
         </details>
 
+        <details class="help-sec" data-search="markdown html 注释 comment details summary 表格 安全 script 样式">
+          <summary>Markdown 里的 HTML 和注释</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>支持的 HTML</strong>：聊天和笔记里可以直接写常见 HTML，例如 <code>&lt;details&gt;&lt;summary&gt;…&lt;/summary&gt;…&lt;/details&gt;</code>、<code>&lt;table&gt;</code>、<code>&lt;kbd&gt;</code>、<code>&lt;sub&gt;</code>、<code>&lt;sup&gt;</code>、<code>&lt;img&gt;</code>、<code>&lt;a&gt;</code>。</li>
+              <li><strong>注释会隐藏</strong>：<code>&lt;!-- 备注 --&gt;</code> 不会显示在预览里，适合写给自己看的备注。</li>
+              <li><strong>安全过滤</strong>：<code>script / style / iframe / 表单 / svg / math</code>、事件属性（如 <code>onerror</code>）、<code>javascript:</code> / <code>data:</code> 链接会被移除；<code>class / id / style</code> 也会被剥离，避免影响应用界面。</li>
+              <li><strong>代码和公式不受影响</strong>：代码围栏、行内代码、公式和 <code>```html</code> 富媒体仍按原来的方式渲染。</li>
+              <li><strong>注意</strong>：这是 GitHub 式的安全子集，不是任意 HTML；带自定义样式的 HTML 会失去样式。</li>
+            </ul>
+          </div>
+        </details>
+
         <details class="help-sec" data-search="图片 图表 流程图 svg mermaid 画图 可视化">
           <summary>AI 生成的图片、图表和流程图</summary>
           <div class="help-body">
@@ -2754,13 +2768,16 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="阅读器 pdf 文档 翻译 原文 译文">
+        <details class="help-sec" data-search="阅读器 pdf 文档 翻译 原文 译文 全屏 目录 术语 参考文献 笔记 对话 版式 对照">
           <summary>阅读 PDF 和文档</summary>
           <div class="help-body">
             <ul>
-              <li>打开 PDF 会进入阅读器：左边是原页，右边是翻译后的阅读流，可以切换只看原文、双语或只看译文。</li>
-              <li>翻译按需进行，不会一打开就整本翻译；也可以只译当前页。</li>
-              <li>如果文件打不开，阅读器会保留界面并显示原因，点「重试」即可，不用重新打开。</li>
+              <li><strong>打开方式</strong>：在 IDE 文件树里点 PDF，阅读器会占住编辑区，并像普通文件一样出现在标签栏；点标签上的 ✕ 关闭，点别的代码标签会自动回到文件。</li>
+              <li><strong>阅读视图</strong>：PDF 支持「原页 / 译页 / 版式对照」；Word / PPT 没有原页图像，使用纯原文阅读流。顶栏 ⤢ 可以切回占满整个窗口的全屏模式。</li>
+              <li><strong>翻译</strong>：按需翻译，不会一打开就整本翻；可以只译当前页或整篇。术语表在阅读器的「Aa → 术语表」里，目录和参考文献在左侧导航。</li>
+              <li><strong>边读边问边记</strong>：阅读器右侧可以同时保留 AI 对话和停靠笔记；空间不够时，IDE 文件树和阅读器目录会自动收起，点顶栏 ☰ 可以再展开。</li>
+              <li><strong>学术辅助</strong>：目录按正文 / 附录 / 参考文献分组；正文引用角标可以打开文献面板；术语表支持用户 / 领域 / 自动三层合并，并可锁定译名。</li>
+              <li><strong>打不开时</strong>：阅读器会保留界面并显示原因，点「重试」即可，不用重新打开。</li>
             </ul>
           </div>
         </details>
