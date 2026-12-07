@@ -4718,12 +4718,14 @@ function idePersistSideHidden() {
 }
 
 // 只控制显隐（Ctrl+B / 收起按钮走这里）
-function ideSetSideHidden(hidden) {
+// persist=false 用于阅读器这类临时布局：收起文件树但不写进用户配置。
+function ideSetSideHidden(hidden, persist = true) {
   state.ideSideHidden = !!hidden;
   _ideAutoCollapsed = false;           // 手动操作后不再被自动收起覆盖
   ideSyncSideUI(true);                 // 收起 / 展开都走宽度过渡
-  idePersistSideHidden();
+  if (persist !== false) idePersistSideHidden();
 }
+window.ideSetSideHidden = ideSetSideHidden;
 
 // 收起 ↔ 展开
 function ideToggleSidebar() { ideSetSideHidden(!state.ideSideHidden); }
@@ -4947,6 +4949,8 @@ async function openIdeFile(rel, opts) {
     }
     return toast('阅读器脚本未加载，请刷新页面', 'error');
   }
+  // 打开普通代码文件时收起阅读器：阅读器占的是编辑区，不关会盖住新文件。
+  if (window.Reader && typeof window.Reader.close === 'function') window.Reader.close();
   if (state.ideTabList.includes(rel)) {
     ideActivate(rel);
     // 双击 / 明确打开同一个文件 = 把它从预览标签固定下来
@@ -5051,6 +5055,8 @@ function ideRenderCrumbs(rel) {
 
 function ideActivate(rel) {
   if (!rel) return;
+  // 切回代码标签时收起阅读器：两者共用编辑区，不能让阅读器继续盖住。
+  if (window.Reader && typeof window.Reader.close === 'function') window.Reader.close();
   state.ideOpen = rel;
   state.ideDir = rel.indexOf('/') >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : '';
   const c = state.ideCache[rel] || { text: '', enc: '' };

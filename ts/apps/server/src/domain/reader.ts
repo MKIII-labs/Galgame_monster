@@ -9,15 +9,22 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { DATA_DIR } from "@gm/shared";
+import { DATA_DIR, RESOURCES_DIR } from "@gm/shared";
 import { extractTextItems, getDocumentProxy, renderPageAsImage } from "unpdf";
 import { OPS } from "unpdf/pdfjs";
 import { resolvePath, SandboxError } from "./agent/sandbox.ts";
 import { getApiConf, loadConfig } from "./config.ts";
 import { extract as extractDocText } from "./docparse.ts";
 import { quickChat } from "./llm/quick.ts";
+import { analyzeStructure } from "./reader_structure.ts";
+import { buildRelations } from "./reader_relations.ts";
+import { linkCitations, parseReferences } from "./reader_references.ts";
+import {
+  canonicalTerm, glossaryVersion, mergeGlossary,
+} from "./reader_glossary.ts";
+import type { GlossaryTerm } from "./reader_glossary.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -32,7 +39,12 @@ type Dict = Record<string, unknown>;
 // 10：标题拆行合并（+ 行内上下标 / 根号按文本项坐标修正），旧缓存自动失效
 // 11：修正过公式的块 ID 带全文哈希，避免复用旧译文；旧缓存自动失效
 // 12：块 ID 保持稳定（批注锚点不丢），译文改用 tkey 失效；旧缓存自动失效
-export const TS_SCHEMA_VERSION = 12;
+// 13：输出结构分析 / 关系图 / 参考文献（section_path / ref_ids / cites 等），旧缓存自动失效
+// 14：参考文献按整段拼接后再切条目（作者-年份），旧缓存自动失效
+// 15：作者-年份切分收紧到句末边界，避免把第二作者当成新条目
+// 16：参考文献回填 cited 统计（作者-年份引用），旧缓存自动失效
+// 17：参考文献按「姓氏, 名缩写」切分并合并行尾连字符，旧缓存自动失效
+export const TS_SCHEMA_VERSION = 17;
 export const MAX_PARSE_PAGES = 1000;
 export const MAX_FILE_MB = 200;
 export const RICH_DOC_EXT = new Set([".pdf", ".docx", ".pptx"]);
@@ -97,7 +109,8 @@ export function docKey(absPath: string): string {
     .digest("hex").slice(0, 16);
 }
 
-export const GLOSSARY_VERSION = 1;
+// 2：术语支持 layer / locked / variants / domain，并记录 changed_terms
+export const GLOSSARY_VERSION = 2;
 
 export function glossaryPath(absPath: string, lang: string): string {
   const model = (String(loadConfig()["chat_model"] ?? "").trim()) || "chat";
@@ -114,34 +127,134 @@ function readJsonFile(path: string): Dict {
   }
 }
 
+function cleanTerm(raw: unknown, fallback: GlossaryTerm["layer"]): GlossaryTerm | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const it = raw as Dict;
+  const src = String(it["src"] ?? "").trim();
+  const dst = String(it["dst"] ?? "").trim();
+  if (!src || !dst) return null;
+  const layerRaw = String(it["layer"] ?? "");
+  const layer: GlossaryTerm["layer"] = layerRaw === "user" || layerRaw === "domain"
+    || layerRaw === "auto" ? layerRaw : fallback;
+  const term: GlossaryTerm = { src: src.slice(0, 120), dst: dst.slice(0, 120), layer };
+  if (it["locked"] === true) term.locked = true;
+  if (Array.isArray(it["variants"])) {
+    const variants = (it["variants"] as unknown[])
+      .map((v) => String(v).trim()).filter(Boolean).slice(0, 8);
+    if (variants.length) term.variants = variants;
+  }
+  const domain = String(it["domain"] ?? "").trim();
+  if (domain) term.domain = domain;
+  return term;
+}
+
+/** 术语列表清洗：去空、按 canonicalTerm 去重、限制字段长度。 */
+export function normalizeTerms(
+  raw: unknown, fallback: GlossaryTerm["layer"] = "auto",
+): GlossaryTerm[] {
+  const out: GlossaryTerm[] = [];
+  const seen = new Set<string>();
+  for (const it of Array.isArray(raw) ? raw : []) {
+    const term = cleanTerm(it, fallback);
+    if (!term) continue;
+    const key = canonicalTerm(term.src);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(term);
+  }
+  return out;
+}
+
+function userGlossaryPath(lang: string): string {
+  const safe = lang.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 40) || "zh";
+  return join(DATA_DIR, "glossary", `user_${safe}.json`);
+}
+
+function domainGlossaryPath(domain: string, lang: string): string | null {
+  const key = domain.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 40);
+  if (!key) return null;
+  const safeLang = lang.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 40) || "zh";
+  const override = join(DATA_DIR, "glossary", `domain_${key}_${safeLang}.json`);
+  if (existsSync(override)) return override;
+  const builtin = join(RESOURCES_DIR, "glossary", `${key}.json`);
+  return existsSync(builtin) ? builtin : null;
+}
+
+export function loadUserGlossary(lang: string): GlossaryTerm[] {
+  return normalizeTerms(readJsonFile(userGlossaryPath(lang))["terms"], "user");
+}
+
+/** 保存全局用户术语（跨文档生效）。 */
+export function saveUserGlossary(lang: string, terms: unknown): GlossaryTerm[] {
+  const clean = normalizeTerms(terms, "user");
+  const fp = userGlossaryPath(lang);
+  try {
+    mkdirSync(dirname(fp), { recursive: true });
+    writeFileSync(fp, JSON.stringify({ lang, terms: clean, at: Date.now() / 1000 }), "utf8");
+  } catch {
+    /* 写失败不影响内存结果 */
+  }
+  return clean;
+}
+
+/** 领域术语包：优先 data/glossary 的用户覆盖，其次 resources/glossary 内置包。 */
+export function loadDomainGlossary(domain: string, lang: string): GlossaryTerm[] {
+  const fp = domainGlossaryPath(domain, lang);
+  return fp ? normalizeTerms(readJsonFile(fp)["terms"], "domain") : [];
+}
+
 export function loadGlossary(absPath: string, lang: string): Dict {
   const data = readJsonFile(glossaryPath(absPath, lang));
   return {
     ...data,
-    terms: Array.isArray(data["terms"]) ? data["terms"] : [],
+    version: Number(data["version"]) || GLOSSARY_VERSION,
+    rev: Number(data["rev"]) || 0,
+    terms: normalizeTerms(data["terms"], "auto"),
     title: String(data["title"] ?? ""),
+    domain: String(data["domain"] ?? ""),
+    changed_terms: Array.isArray(data["changed_terms"])
+      ? (data["changed_terms"] as unknown[]).map((v) => String(v)).filter(Boolean)
+      : [],
   };
 }
 
-/** 保存人工编辑后的术语表。 */
-export function saveGlossary(absPath: string, lang: string, terms: unknown): Dict {
+/** 保存人工编辑后的术语表；changed_terms 供翻译层只重译受影响块。 */
+export function saveGlossary(
+  absPath: string, lang: string, terms: unknown, opts: { domain?: string; title?: string } = {},
+): Dict {
   const model = (String(loadConfig()["chat_model"] ?? "").trim()) || "chat";
   const fp = glossaryPath(absPath, lang);
-  const cur = readJsonFile(fp);
-  const clean: Dict[] = [];
-  const seen = new Set<string>();
-  for (const it of Array.isArray(terms) ? terms : []) {
-    if (!it || typeof it !== "object" || Array.isArray(it)) continue;
-    const src = String((it as Dict)["src"] ?? "").trim();
-    const dst = String((it as Dict)["dst"] ?? "").trim();
-    if (!src || !dst || seen.has(src.toLowerCase())) continue;
-    seen.add(src.toLowerCase());
-    clean.push({ src: src.slice(0, 80), dst: dst.slice(0, 80) });
-    if (clean.length >= 80) break;
+  const cur = loadGlossary(absPath, lang);
+  const clean = normalizeTerms(terms, "user");
+  const before = new Map<string, string>();
+  for (const t of cur.terms as GlossaryTerm[]) before.set(canonicalTerm(t.src), t.dst);
+  const after = new Map<string, string>();
+  for (const t of clean) after.set(canonicalTerm(t.src), t.dst);
+  const changed: string[] = [];
+  for (const [key, dst] of after) {
+    if (before.get(key) === dst) continue;
+    const hit = clean.find((t) => canonicalTerm(t.src) === key);
+    if (hit) changed.push(hit.src);
   }
+  for (const [key] of before) {
+    if (after.has(key)) continue;
+    const old = (cur.terms as GlossaryTerm[]).find((t) => canonicalTerm(t.src) === key);
+    if (old) changed.push(old.src);
+  }
+  // 调用方没传 domain / title 时保留原值；不能因为空字符串把已有领域清掉。
+  const domain = String(opts.domain ?? "").trim() || String(cur["domain"] ?? "").trim();
+  const title = String(opts.title ?? "").trim() || String(cur["title"] ?? "").trim();
   const data = {
     ...cur,
-    version: GLOSSARY_VERSION, lang, model, terms: clean, at: Date.now() / 1000,
+    version: GLOSSARY_VERSION,
+    rev: (Number(cur["rev"]) || 0) + 1,
+    lang,
+    model,
+    domain,
+    title,
+    terms: clean,
+    changed_terms: Array.from(new Set(changed)).slice(0, 120),
+    at: Date.now() / 1000,
   };
   try {
     mkdirSync(join(DATA_DIR, "reader", docKey(absPath)), { recursive: true });
@@ -150,6 +263,78 @@ export function saveGlossary(absPath: string, lang: string, terms: unknown): Dic
     /* 写失败不throw，接口仍返回内存结果 */
   }
   return data;
+}
+
+/** 三层合并后的术语与版本（翻译与 UI 共用，不写盘）。 */
+export function mergedGlossary(
+  absPath: string, lang: string, domainIn?: string,
+): { terms: GlossaryTerm[]; version: string; domain: string; changed_terms: string[] } {
+  const doc = loadGlossary(absPath, lang);
+  const domain = String(domainIn ?? doc["domain"] ?? "").trim();
+  const terms = mergeGlossary({
+    user: loadUserGlossary(lang),
+    domain: domain ? loadDomainGlossary(domain, lang) : [],
+    auto: doc.terms as GlossaryTerm[],
+  });
+  return {
+    terms,
+    version: glossaryVersion(terms),
+    domain,
+    changed_terms: (doc["changed_terms"] as string[]) ?? [],
+  };
+}
+
+export function glossaryStamp(absPath: string, lang: string): string {
+  return mergedGlossary(absPath, lang).version;
+}
+
+const DOMAIN_HINTS: Record<string, string[]> = {
+  math: [
+    "theorem", "lemma", "corollary", "polynomial", "matrix", "geometry", "homography",
+    "equation", "manifold", "topology", "algebra", "optimization", "perspective",
+  ],
+  cs: [
+    "neural", "network", "transformer", "learning", "dataset", "algorithm", "attention",
+    "classification", "segmentation", "detection", "embedding", "language model",
+  ],
+  bio: [
+    "protein", "cell", "gene", "clinical", "patient", "expression", "molecular", "enzyme",
+  ],
+};
+
+/** 领域推断：标题 + 正文关键词打分，命中不足 2 次返回空串。 */
+export function inferDomain(blocks: Dict[], title = ""): string {
+  const parts = [title];
+  let used = 0;
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (!b || typeof b !== "object") continue;
+    const text = String(b["text"] ?? "");
+    if (!text) continue;
+    parts.push(text);
+    used += text.length;
+    if (used > 24000) break;
+  }
+  const hay = parts.join(" ").toLowerCase();
+  let best = "";
+  let bestScore = 0;
+  for (const [domain, words] of Object.entries(DOMAIN_HINTS)) {
+    let score = 0;
+    for (const w of words) {
+      if (hay.includes(w)) score += 1;
+    }
+    if (score > bestScore) { bestScore = score; best = domain; }
+  }
+  return bestScore >= 2 ? best : "";
+}
+
+/** 解析完成后补结构 / 关系 / 参考文献，写入 meta 并就地补 block 字段。 */
+function enrichStructure(meta: Dict): void {
+  const blocks = Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : [];
+  if (!blocks.length) return;
+  meta["structure"] = analyzeStructure(blocks);
+  meta["relations"] = buildRelations(blocks);
+  // linkCitations 会返回带 cited 统计的新对象，不能用原始 references 覆盖。
+  meta["references"] = linkCitations(blocks, parseReferences(blocks));
 }
 
 function cachePath(key: string): string {
@@ -1713,6 +1898,7 @@ export async function parsePdf(
     if (scanPages.length && scanPages.length === n) {
       meta["warn"] = "这份 PDF 没有可提取的文本层（可能是扫描件），阅读流为空";
     }
+    enrichStructure(meta);
     writeBlocksCache(key, meta);
     return meta;
   } finally {
@@ -1785,6 +1971,7 @@ export async function parseDoc(
     scan_pages: [], filtered: 0, blocks, file_type: fileType,
     warn: warn ? `${DOC_LAYOUT_WARN}；${warn}` : DOC_LAYOUT_WARN,
   };
+  enrichStructure(meta);
   writeBlocksCache(key, meta);
   return meta;
 }

@@ -58,8 +58,17 @@
   const main = $('#main');
   if (main) {
     // 模式切换同时决定检查器是否可用（大厅 / 工作台 / 插件里不显示）
-    new MutationObserver(() => { syncTopbar(); syncInspectorMode(); })
-      .observe(main, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => {
+      syncTopbar(); syncInspectorMode();
+      // 阅读器挂在 IDE 编辑区时，离开 IDE 就收起，避免带着临时布局留在隐藏面板里。
+      const mode = currentMode();
+      const rd = document.getElementById('rd-root');
+      if (mode !== 'ide' && rd
+        && (rd.classList.contains('rd-in-editor') || rd.classList.contains('rd-fullscreen'))
+        && window.Reader && typeof window.Reader.close === 'function') {
+        window.Reader.close();
+      }
+    }).observe(main, { attributes: true, attributeFilter: ['class'] });
   }
   // 大厅模块标题 / 工作台副标题由各自脚本改写，顶栏跟着同步，避免两处标题各说各话
   ['#hall-title', '#work-sub'].forEach((sel) => {

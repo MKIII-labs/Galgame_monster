@@ -85,3 +85,39 @@ test("工具索引缺失 / 空 block：按答案兜底，不抛异常", () => {
   expect(() => ctx.textIsNarration(blocks, 0, [])).not.toThrow();
   expect(ctx.textIsNarration(blocks, 0, [])).toBe(false);
 });
+
+test("finish 后的收尾不把已交付正文打回过程", () => {
+  const ctx = load();
+  const blocks = [
+    text("过程说明"), tool(0),
+    text("整理结果"), tool(1),
+    reasoning(), text("收尾"),
+  ];
+  const tools = [{ tool: "read_file" }, { tool: "finish" }];
+  expect(ctx.textIsNarration(blocks, 0, tools)).toBe(true);
+  expect(ctx.textIsNarration(blocks, 2, tools)).toBe(false);
+  expect(ctx.textIsNarration(blocks, 5, tools)).toBe(false);
+});
+
+test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
+  const ctx = load();
+  const blocks = [
+    text("旧稿"), tool(0),
+    reasoning(), tool(1),
+    text("最终交付"), tool(2),
+    reasoning(), text("收尾"),
+  ];
+  const tools = [{ tool: "finish" }, { tool: "read_file" }, { tool: "finish" }];
+  expect(ctx.textIsNarration(blocks, 0, tools)).toBe(true);
+  expect(ctx.textIsNarration(blocks, 4, tools)).toBe(false);
+  expect(ctx.textIsNarration(blocks, 7, tools)).toBe(false);
+});
+
+test("最后一次 finish 后还有生产工具：退回位置规则", () => {
+  const ctx = load();
+  const blocks = [text("旧稿"), tool(0), text("中间说明"), tool(1), text("最终答案")];
+  const tools = [{ tool: "finish" }, { tool: "read_file" }];
+  expect(ctx.textIsNarration(blocks, 0, tools)).toBe(true);
+  expect(ctx.textIsNarration(blocks, 2, tools)).toBe(true);
+  expect(ctx.textIsNarration(blocks, 4, tools)).toBe(false);
+});

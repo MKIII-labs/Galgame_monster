@@ -13,8 +13,9 @@ import { getApiConf } from "../domain/config.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import {
-  cropPng, formulaAiAvailable, loadGlossary, parseDocument, readPdfBytes, recognizeFormula,
-  ReaderError, resolveDoc, saveGlossary, searchBlocks,
+  cropPng, formulaAiAvailable, loadGlossary, loadUserGlossary, mergedGlossary, parseDocument,
+  readPdfBytes, recognizeFormula, ReaderError, resolveDoc, saveGlossary, saveUserGlossary,
+  searchBlocks,
 } from "../domain/reader.ts";
 import {
   cancelJob, ensureGlossary, jobSnapshot, loadTranslations, startTranslate,
@@ -198,28 +199,82 @@ route("/api/reader/glossary")(async (h) => {
   const action = str(body["action"]);
   try {
     const abs = resolveDoc(g.sandbox, body["path"]);
+    const payload = (): Dict => {
+      const merged = mergedGlossary(abs, lang);
+      const doc = loadGlossary(abs, lang);
+      return {
+        ok: true,
+        terms: merged.terms,
+        title: String(doc["title"] ?? ""),
+        domain: merged.domain,
+        version: merged.version,
+        changed_terms: merged.changed_terms,
+      };
+    };
     if (action === "regenerate") {
       const meta = await parseDocument(abs, false, str(body["path"]));
-      const data = await ensureGlossary(
+      await ensureGlossary(
         abs, meta["blocks"] as Dict[], lang, LANG_NAMES[lang] ?? "简体中文", true,
       );
-      return jsonResponse({
-        ok: true,
-        terms: Array.isArray(data["terms"]) ? data["terms"] : [],
-        title: String(data["title"] ?? ""),
-      }, 200, h.req);
+      return jsonResponse(payload(), 200, h.req);
     }
-    const data = action === "save"
-      ? saveGlossary(abs, lang, body["terms"] ?? [])
-      : loadGlossary(abs, lang);
-    return jsonResponse({
-      ok: true,
-      terms: Array.isArray(data["terms"]) ? data["terms"] : [],
-      title: String(data["title"] ?? ""),
-    }, 200, h.req);
+    if (action === "save") {
+      saveGlossary(abs, lang, body["terms"] ?? [], { domain: str(body["domain"]) });
+      return jsonResponse(payload(), 200, h.req);
+    }
+    if (action === "feedback") {
+      const src = str(body["src"]).trim().slice(0, 120);
+      const dst = str(body["dst"]).trim().slice(0, 120);
+      if (!src || !dst) return bad(h, "术语和译名都不能为空");
+      const merged = mergedGlossary(abs, lang);
+      const next = merged.terms.filter((t) => t.src.toLowerCase() !== src.toLowerCase());
+      next.unshift({ src, dst, layer: "user", locked: true });
+      saveGlossary(abs, lang, next);
+      return jsonResponse(payload(), 200, h.req);
+    }
+    if (action === "lock") {
+      const src = str(body["src"]).trim();
+      if (!src) return bad(h, "缺少术语");
+      const merged = mergedGlossary(abs, lang);
+      const next = merged.terms.map((t) => (
+        t.src.toLowerCase() === src.toLowerCase()
+          ? { ...t, locked: Boolean(body["locked"]) } : t
+      ));
+      saveGlossary(abs, lang, next);
+      return jsonResponse(payload(), 200, h.req);
+    }
+    if (action === "user_load") {
+      return jsonResponse({ ok: true, terms: loadUserGlossary(lang) }, 200, h.req);
+    }
+    if (action === "user_save") {
+      const terms = saveUserGlossary(lang, body["terms"] ?? []);
+      return jsonResponse({ ok: true, terms }, 200, h.req);
+    }
+    return jsonResponse(payload(), 200, h.req);
   } catch (e) {
     if (e instanceof ReaderError) return bad(h, e.message);
     return bad(h, str((e as Error).message).slice(0, 200), 500);
+  }
+});
+
+// ---------------------------------------------------------------- 参考文献 / 关系
+
+route("/api/reader/references")(async (h) => {
+  const body = await h.body();
+  const g = sessionSandbox(body);
+  if (g instanceof Response) return g;
+  try {
+    const abs = resolveDoc(g.sandbox, body["path"]);
+    const meta = await parseDocument(abs, false, str(body["path"]));
+    return jsonResponse({
+      ok: true,
+      references: meta["references"] ?? { entries: [], cited: [] },
+      relations: meta["relations"] ?? { figures: [], tables: [], equations: [], citations: [], links: [] },
+      structure: meta["structure"] ?? { sections: [], groups: {} },
+    }, 200, h.req);
+  } catch (e) {
+    if (e instanceof ReaderError) return bad(h, e.message);
+    return bad(h, `解析失败：${(e as Error).message}`, 500);
   }
 });
 
@@ -358,6 +413,7 @@ route("/api/reader/translate")(async (h) => {
   try {
     const res = await startTranslate(abs, blocks, lang, LANG_NAMES[lang] ?? "简体中文", {
       force: Boolean(body["force"]),
+      forceStale: Boolean(body["force_stale"] || body["forceStale"]),
       allBlocks: Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : undefined,
     });
     return jsonResponse({ ok: true, job_id: res.jobId, total: res.total }, 200, h.req);

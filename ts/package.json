@@ -13,6 +13,7 @@
     "verify:integration": "bun run tools/run_integration.ts",
     "eval:search": "bun run scripts/search_eval.ts",
     "eval:compose": "bun run tools/compose_eval.ts",
+    "eval:reader": "bun run tools/reader_eval.ts",
     "bench": "bun run scripts/bench.ts",
     "search:stats": "bun run scripts/search_stats_report.ts",
     "test:plan-review": "bun run tests/integration/plan-review.ts",

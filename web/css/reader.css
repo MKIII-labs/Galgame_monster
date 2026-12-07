@@ -4,8 +4,9 @@
   --rd-fs: 16px;
   --rd-lh: 1.85;
   --rd-nav-w: 248px;
-  /* 独立全屏工作区：挂到 body、铺满窗口；Electron 下让出自绘标题栏 */
-  position: fixed;
+  /* 默认是 IDE 编辑区里的工作面板（absolute inset:0），像普通代码文件一样只占编辑区；
+     只有 IDE 没开时才退回 #main / body。 */
+  position: absolute;
   inset: 0;
   z-index: var(--z-workspace);
   display: flex;
@@ -14,10 +15,31 @@
   color: var(--text);
   font-family: var(--font);
 }
+.rd-root:focus { outline: none; }
 .rd-root.hidden { display: none; }
-html.electron .rd-root { top: var(--tb-h); }
+/* 没有工作区容器 / 全屏阅读时挂 body：fixed 覆盖整个窗口。
+   全屏时 top 必须归零；Electron 的标题栏偏移只给非全屏的 body 兜底用。 */
+.rd-root.rd-in-body { position: fixed; }
+html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--tb-h); }
 /* 沉浸模式：连自绘标题栏一起藏掉（由 html.rd-immersive 控制），铺满整窗 */
-.rd-root.rd-fullscreen { top: 0; }
+.rd-root.rd-fullscreen { position: fixed; inset: 0; top: 0; }
+
+/* 笔记停靠时 #main 已经有 padding-right，阅读器在编辑区里会自然收窄；
+   不要再给 .rd-root 加 right，否则会重复让出宽度。 */
+
+/* 阅读器占用 IDE 编辑区时，隐藏代码面包屑，避免显示上一个代码文件的路径 */
+#ide-panel.rd-reading .ide-crumbs { display: none; }
+
+/* 阅读器的临时 PDF 标签：放在代码标签后面，充当当前编辑区文档 */
+.rd-ide-tab {
+  flex: 0 0 auto;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* 阅读 PDF 时把原代码标签压暗，避免看起来有两个激活标签 */
+#ide-panel.rd-reading #ide-tabs .ide-tab.active {
+  background: var(--ide-tab-bg);
+  color: var(--ide-tab-fg-dim);
+}
 
 /* ---------- 顶栏 ---------- */
 .rd-bar {
@@ -286,6 +308,8 @@ html.electron .rd-root { top: var(--tb-h); }
 
 /* ---------- 主体 ---------- */
 .rd-body { position: relative; flex: 1 1 auto; display: flex; min-height: 0; }
+/* 目录 / 导航收起：把整列宽度让给论文正文（顶栏 ☰ 再展开） */
+.rd-root.rd-nav-hidden .rd-nav { display: none; }
 
 /* 打开失败：覆盖正文区（顶栏的关闭 / 返回仍可用），保留外壳 + 重试 */
 .rd-open-fail {
@@ -587,7 +611,6 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
   font-size: .82em;
   animation: rd-pulse 1.4s ease-in-out infinite;
 }
-.rd-mode-dual .rd-block[data-state="pending"] .rd-dst::before { content: ""; }
 @keyframes rd-pulse { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
 
 .rd-head .rd-src { font-size: 1.14em; font-weight: var(--fw-bold); line-height: var(--lh-snug); }
@@ -601,20 +624,15 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 .rd-head[data-level="1"] .rd-src { font-size: 1.5em; font-weight: var(--fw-bold); line-height: var(--lh-snug); }
 .rd-head[data-level="1"] .rd-dst { font-size: 1.45em; font-weight: var(--fw-bold); line-height: var(--lh-snug); }
 
-/* 参考文献：只显示原文，弱化显示；只看译文模式也不能被隐藏 */
+/* 参考文献：只显示原文，弱化显示 */
 .rd-ref { color: var(--text-dim); font-size: .92em; }
 .rd-ref:hover { background: none; }
-.rd-mode-trans .rd-ref .rd-src,
-.rd-mode-dual .rd-ref .rd-src { display: block; color: var(--text-dim); font-size: .92em; }
 
 /* 作者 / 单位 / 收稿日期：保留原文，弱化显示 */
 .rd-meta { color: var(--text-dim); font-size: .92em; }
 .rd-meta .rd-src { white-space: pre-wrap; }
 /* 表格行：不翻译，等宽显示以免列错位得更厉害 */
 .rd-table .rd-src { font-family: var(--mono); font-size: .88em; white-space: pre-wrap; }
-/* 仅译文模式下这两类没有译文，原文不能跟着隐藏 */
-.rd-mode-trans .rd-table .rd-src,
-.rd-mode-trans .rd-meta .rd-src { display: block; }
 /* 数字 / 引用可能丢失的段落：左侧琥珀色标记，悬停看缺了什么 */
 .rd-block.rd-warn { border-left-color: var(--warn); }
 
@@ -633,18 +651,7 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 .rd-block.rd-caption .rd-src,
 .rd-block.rd-caption .rd-dst { font-size: .86em; color: var(--text-dim); }
 
-.rd-mode-dual .rd-src { color: var(--text-dim); font-size: .93em; }
-.rd-mode-dual .rd-dst { color: var(--text); }
 .rd-mode-orig .rd-dst { display: none; }
-.rd-mode-trans .rd-src { display: none; }
-.rd-mode-trans .rd-dst { margin-top: 0; }
-/* 仅译文：没译出来的段落不要退回英文，给明确提示，点段落可看原文 */
-.rd-mode-trans .rd-block[data-state="fail"] .rd-src { display: none; }
-.rd-mode-trans .rd-block.show-src .rd-src {
-  display: block;
-  color: var(--text-dim);
-  margin-top: 6px;
-}
 
 /* 行内公式兜底：跟正文同字体、不再做成等宽「代码药丸」。
    KaTeX 可用时优先渲染成真正的数学排版（见 .rd-dst .katex）。 */
@@ -743,6 +750,8 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 
 @media (max-width: 1200px) {
   .rd-root { --rd-nav-w: 208px; }
+/* 阅读器被笔记 / 宽对话栏压窄时，左导航跟着收窄 */
+.rd-root.rd-narrow { --rd-nav-w: 176px; }
   .rd-left { width: calc((100% - var(--rd-nav-w)) * 0.38); }
   .rd-flow { padding: 24px 26px 120px; }
   .rd-modes button { padding: 4px 10px; }
@@ -1106,3 +1115,90 @@ mark.rd-hl-live {
 /* 沉浸阅读：把 Electron 自绘标题栏也藏掉，#app 铺满整窗（配合系统全屏才没有任务栏） */
 html.rd-immersive #titlebar { display: none !important; }
 html.rd-immersive #app { height: 100dvh; }
+
+/* 目录分组：正文 / 附录 / 参考文献 */
+.rd-toc-group {
+  padding: 10px 12px 4px;
+  font-size: var(--fs-2xs);
+  letter-spacing: .08em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+/* 参考文献面板 */
+.rd-ref-list { padding: 6px 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.rd-ref-empty { padding: 18px 12px; color: var(--text-dim); font-size: var(--fs-xs); line-height: 1.7; }
+.rd-ref-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.rd-ref-row:hover { background: var(--bg-hover); }
+.rd-ref-row.on { background: var(--accent-soft); }
+.rd-ref-no { font-size: var(--fs-2xs); color: var(--accent); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.rd-ref-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rd-ref-title { font-size: var(--fs-xs); line-height: 1.45; color: var(--text); word-break: break-word; }
+.rd-ref-meta { font-size: var(--fs-2xs); line-height: 1.5; color: var(--text-dim); word-break: break-word; }
+.rd-ref-cite { font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; }
+
+/* 阅读流里的引用角标 */
+.rd-cites { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.rd-cite {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.rd-cite:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+/* 译页 overflow：展开 / 收起，不再静默裁切 */
+.rd-ov-btn {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 3;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-card, #fff);
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 0 5px;
+  cursor: pointer;
+}
+.rd-tblock.rd-ov-open {
+  height: auto !important;
+  min-height: 0;
+  z-index: 40;
+  background: var(--bg-card, #fff);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+  border-radius: 3px;
+  padding-bottom: 12px;
+}
+.rd-tblock.rd-ov-open .rd-ttext { -webkit-line-clamp: unset; overflow: visible; }
+
+/* 术语层 / 锁定 */
+.rd-gloss-tag {
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: var(--text-dim);
+  background: var(--bg-soft, rgba(127, 127, 127, .08));
+}
+.rd-gloss-tag.user { color: var(--accent); background: var(--accent-soft); }
+.rd-gloss-lock { border: 0; background: transparent; cursor: pointer; font-size: 11px; padding: 0 2px; }

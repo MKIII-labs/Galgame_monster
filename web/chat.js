@@ -7273,9 +7273,12 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     if (!b || typeof b !== 'object' || b.kind !== 'text') return false;
     if (!String(b.text || '').trim()) return false;
     const role = String(b.role || '');
-    return role === 'narration'
-      || (role !== 'answer' && typeof textIsNarration === 'function'
-          && textIsNarration(list, i, allTools));
+    // 旧规则只写 role、没有 rv：answer 仍然安全，narration 可能是误判，
+    // 交给修正后的前端规则重算；rv >= 2 才信任服务端的 narration。
+    if (role === 'answer') return false;
+    if (Number(b.rv) >= 2 && role === 'narration') return true;
+    return typeof textIsNarration === 'function'
+      && textIsNarration(list, i, allTools);
   });
   const lastNarrationStep = Object.create(null);
   // 步骤内最后一个过程块（思考 / 工具）：只有排在它之后的旁白才算这一步的结论。

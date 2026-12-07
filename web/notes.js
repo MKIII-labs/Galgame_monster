@@ -4035,6 +4035,16 @@
     await openNotesModal();
     if (rel) await openNote(rel);
   };
+  /* 阅读器里的「笔记」入口：优先停靠到右侧，与阅读区并排而不是盖住它。 */
+  window.notesDockOpen = async function (rel) {
+    await openNotesModal();
+    const m = $0('#notes-modal');
+    if (m && !m.classList.contains('notes-dock') && dockCapable()) {
+      applyDock(true);
+      syncDockRoot();
+    }
+    if (rel) await openNote(rel);
+  };
   window.openNotesModal = openNotesModal;
   window.closeNotesModal = closeNotesModal;
   window.openNote = openNote;

@@ -58,3 +58,41 @@ test("工具索引缺失时按 answer 兜底，不抛异常", () => {
   expect(() => annotateBlockRoles(blocks, [])).not.toThrow();
   expect(blocks[0]["role"]).toBe("answer");
 });
+
+test("finish 后的收尾不把已交付正文打回过程", () => {
+  const blocks = [
+    text("过程说明", 1), tool(0, 1),
+    text("整理结果", 33), tool(1, 33),
+    reasoning(34), text("整理收尾了", 34),
+  ];
+  annotateBlockRoles(blocks, names("read_file", "finish"));
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[2]["role"]).toBe("answer");
+  expect(blocks[5]["role"]).toBe("answer");
+  expect(blocks[2]["rv"]).toBe(2);
+});
+
+test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
+  const blocks = [
+    text("旧稿", 23), tool(0, 23),
+    reasoning(24), tool(1, 24),
+    text("最终交付", 33), tool(2, 33),
+    reasoning(34), text("收尾", 34),
+  ];
+  annotateBlockRoles(blocks, names("finish", "edit_file", "finish"));
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[4]["role"]).toBe("answer");
+  expect(blocks[7]["role"]).toBe("answer");
+});
+
+test("最后一次 finish 后还有生产工具：退回位置规则", () => {
+  const blocks = [
+    text("旧稿", 1), tool(0, 1),
+    text("中间说明", 2), tool(1, 2),
+    text("最终答案", 3),
+  ];
+  annotateBlockRoles(blocks, names("finish", "read_file"));
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[2]["role"]).toBe("narration");
+  expect(blocks[4]["role"]).toBe("answer");
+});

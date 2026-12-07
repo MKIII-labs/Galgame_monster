@@ -1,4 +1,4 @@
-﻿# NOTES
+﻿﻿﻿# NOTES
 
 > **当前架构（2026-12-01 起）**：TS 是唯一常驻后端，负责静态资源、`/share/`、`/archify/`、全部 `/api/*`、调度、手机网关与启动维护；Python 只保留插件 ABI（`app/capabilities.py`、`app/store.py`）与 `debugpy`，不再常驻、不再提供 HTTP、也不再兜底。
 >
@@ -15453,4 +15453,62 @@
 - 验证（假 SSE 注入 `acceptance_review` + done 重排）：live 与 done 均为 `reviewCards=1 / inFlow=1 / outside=0 / cardParentIsFlow=true / lastIsReview=true`，`paddingLeft=22px`、`borderTop=0`、节点圆点 7px 红色，0 console error；截图 `.screenshots/acceptance-review-node.png`；`bun run verify` 通过。
 - 未解决：验收报告仍未落库，刷新 / 重进会话后节点会消失；折叠时验收结论随过程一起收起，折叠头暂无最终验收徽标。
 - 相关代码：`web/chat.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`；现状说明文档已同步更新 `docs/agent-acceptance-mechanism-2026-12-07/`。
+
+## [2026-12-07] 版本更新 3.7.3 → 3.8.0
+
+- 单一源同步：`version.json` 改为 3.8.0；`desktop/package.json`、`desktop/package-lock.json`（两处）、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts` 的兜底版本与示例同步。
+- README：版本徽标改 3.8.0；「近期优化（未发布）」改为「3.8.0 主要变化」并补单条时间线 / 懒加载 / 旧消息迁移 / 实时一致性 / 验收卡 / 可访问性；变更记录新增 3.8.0；3.7.3 历史测试基线恢复为 709 pass / 104 文件。
+- 验证：`bun test tests/unit/version_single_source.test.ts` 1 pass；`pytest tests/test_version_single_source.py` 通过。
+- 相关文件：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts`、`readme.md`。
+
+## [2026-12-07] 阅读器视图收敛：移除双语 / 译文阅读流
+
+- 问题/决策：双语 / 译文是重排文本流，没有原页版式，公式、图表、双栏、表格在阅读流里容易错位，几乎不适合学术论文阅读。按要求移除这两种视图，聚焦「原页 / 译页 / 版式对照」。
+- 前端：移除双语 / 译文按钮与 `rd-mode-dual` / `rd-mode-trans` 样式；`setMode()` 只接受 `pdf / orig / page / page-dual`；PDF 默认 `page-dual`；旧 `rd_mode=dual/trans` 自动迁移到 `page-dual/page`；`orig` 只建纯原文文本流、不触发翻译；目录点击在 `orig` 下滚动文本流；批注跳转在原页 / 纯原文时切到 `page` 或 `page-dual`。
+- 保留：Word / PPT 仍用 `orig` 纯原文段落流；导出「双语 PDF」不受影响，它属于导出模式而非阅读视图。
+- 验证：`node --check web/reader.js` 通过；全仓 grep 已无 `rd-mode-dual` / `rd-mode-trans`。仓库内没有样例 PDF，未做真实 PDF 打开回归。
+- 相关代码：`web/reader.js`、`web/css/reader.css`、`readme.md`。
+
+## [2026-12-07] 学术论文 PDF 阅读调研 + 优化方案（HTML）
+
+- 范围：只针对原页 / 译页 / 版式对照；双语 / 译文阅读流已移除，Word / PPT 保留纯原文段落流。
+- 调研：整理 20 项缺陷（P0 4 / P1 11 / P2 5），分翻译准确性、结构清晰度、版面与渲染、工程与评测四类；对标 BabelDOC / PDFMathTranslate、Immersive Translate、DeepL、Zotero PDF Translate、SciSpace、Scholarcy、Mathpix（评分为编辑评估 1–5，不代表官方排名）。
+- 方案：新增结构分析、关系抽取、术语服务、质量校验四层；术语三层合并 + 回检 + 版本化缓存；Context Builder 注入章节路径 / 邻段 / 图表公式关系；参考文献结构化与引用双向链接；译页最小字号 + overflow 侧栏；3 阶段 roadmap 与术语 / 引用 / 公式 / 结构四类验收指标。
+- 产物：`docs/pdf-reader-academic-2026-12-07/index.html`（入口）、`research.html`（调研）、`design.html`（方案）；自包含目录，本地 ECharts + Mermaid。
+- 验证：无头 Edge 三页 0 console error；3 个 ECharts 图、4 个 Mermaid 图（research 1 / design 3）正常渲染；横向溢出 0；截图 `.screenshots/pdf-reader-*.png`。
+- 未做：未对真实论文做大规模人工译文评分；行业对标为公开能力整理与编辑评估，不虚构市场份额 / BLEU 等数据。
 - 相关代码：`web/chat.js`、`web/chat-process.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`、`web/css/base-composer.css`。
+
+## [2026-12-07] 过程折叠误吞最终正文：以终态 finish 为交付边界
+
+- 问题：真实会话 `s_2eed2dd969cf` 第 2062 条消息里，step 33 的「## 整理结果」正文被标成 `narration` 收进过程折叠，折叠外只剩 step 34 的「整理收尾了」。根因是 `annotateBlockRoles()` 与前端 `textIsNarration()` 都是纯位置规则：文本后面只要还有 reasoning / 非 finish 工具就判旁白。`finish` 已声明交付完成后，代码仍继续往后扫，被收尾 reasoning 反向判成旁白。
+- 修复：改为以「终态 finish」为交付边界——最后一次 finish 之后不再有生产类工具（验收 `acceptance` 允许排在后面）时，把 finish 前紧邻、同一步骤的连续正文 + finish 之后的收尾文字标为 `answer`，更早的重复总结稿仍归过程。finish 后还有 read/write/run 等生产工具时，说明并未真正收尾，退回原位置规则。
+- 旧数据：role 增加规则版本 `rv=2`；前端只信任 `rv >= 2` 的 `narration`，旧消息没有 rv 时用修正后的前端规则重算；旧 `answer` 仍直接信任。无需批量迁移会话。
+- 验证：真实消息 2062 上服务端与前端两套规则均输出 `[122] 整理结果 = answer`、`[125] 收尾 = answer`、`[83/86/88/97/100] = narration`；`bun run verify` 729 pass / 0 fail；新增 6 条回归测试覆盖「finish 后收尾」「多次 finish」「finish 后继续生产」。
+- 相关代码：`ts/apps/server/src/domain/chat/blockRoles.ts`、`web/chat-process.js`、`web/chat.js`、`ts/tests/unit/block_roles.test.ts`、`ts/tests/unit/agent_fold_classify.test.ts`。
+
+## [2026-12-07] PDF 阅读器学术增强：结构 / 关系 / 参考文献 / 术语闭环
+
+- 目标：按 `docs/pdf-reader-academic-2026-12-07/design.html` 落地 P0/P1 核心项，让阅读器从「能放回去的翻译」变成「能读懂的论文」。
+- 新增纯逻辑模块（均有单测）：`reader_structure.ts`（编号 / 三级层级 / section_path / 正文·附录·参考文献分组 / abstract·keywords·theorem·proof 角色）、`reader_relations.ts`（图注 / 表注 / 公式编号 / 正文 Figure·Table·Eq.·Section 引用 / `[n]` 引用）、`reader_references.ts`（作者-年份与 IEEE 条目解析、`block_id/page` 回跳、编号与作者-年份双向链接）、`reader_glossary.ts`（三层优先级 / canonical 归一 / 版本哈希 / 预算选词 / 译名回检）、`reader_validate.ts`（占位符 / 数字 / 引用 / 标题编号 / 术语硬软校验 + repairPrompt）。
+- 解析层：`reader.ts` 在 PDF / Word / PPT 解析后统一补 `structure`、`relations`、`references`，块上写 `number/level/section_path/group/ref_ids/cites/cite_ids/equation_number`；`TS_SCHEMA_VERSION` 升到 17，旧缓存自动失效。
+- 翻译层：`reader_translate.ts` 接入三层术语（用户 > 领域 > 自动）、按块预算选词、Context Builder（章节路径 + 前后段 + 摘要 + 关联图注 / 公式）、锁定 / 用户 / 领域术语硬回检与定向重试、三级兜底也带术语表；缓存写入 `__meta.__glossary` 版本，术语变化时只把含变更术语的块标 stale，`force_stale` 可显式触发；公式 / 缩写块不再送翻译，避免“未翻译”反复重试。
+- 领域包：内置 `resources/glossary/math.json` / `cs.json` / `bio.json`；领域由标题与正文关键词自动推断，`data/glossary/` 可放用户覆盖包。
+- API：`/api/reader/open` 直接返回结构 / 关系 / 参考文献；新增 `/api/reader/references`；`/api/reader/glossary` 支持 save / regenerate / feedback / lock / user_load / user_save；`/api/reader/translate` 支持 `force_stale`。
+- 前端：目录按正文 / 附录 / 参考文献分组；新增文献面板（条目 + 引用次数 + 跳转）；正文引用角标可打开对应条目；译页 overflow 增加「展开 / 收起」，不再静默裁切；术语表显示层来源与锁定按钮，保存时保留 layer / locked。
+- 评测：新增 `ts/tools/reader_eval.ts`（`bun run eval:reader <pdf>`）输出术语命中、格式保持、标题编号、参考文献解析、关系关联 JSON。
+- 实测（IJCV26 四点透视论文，15 页 / 282 块 / 195 个可翻译块）：真实模型翻译 195/195 成功、0 error、0 term_miss；术语命中 99.1%，标题编号保持 100%，翻译覆盖 100%，参考文献 13 条（编号 + 作者-年份，cited 8）。`scripts/ui_smoke.mjs` 阅读器全流程 43/43（打开、原页 / 译页 / 版式对照、翻页、目录跳转、文献面板、术语表、关闭、0 console error）。
+- 已知限制：本 PDF 没有可识别的图注，图表关联率 32%（缺目标对象，不是链接规则失败）；参考文献 13 条中 9 条字段完整（69%），IEEE 年份在条目末尾时字段解析仍是 best-effort；表格表头翻译、公式解释 / 图表问答、扫描件 OCR 尚未落地。
+- 相关文件：`ts/apps/server/src/domain/reader*.ts`、`ts/apps/server/src/api/reader.ts`、`web/reader.js`、`web/css/reader.css`、`resources/glossary/*.json`、`ts/tools/reader_eval.ts`、`scripts/ui_smoke.mjs`、`ts/tests/unit/reader_*.test.ts`。
+
+## [2026-12-07] 阅读器停靠 IDE 编辑区，与 AI 对话 / 笔记并行
+
+- 问题：阅读器是 `position:fixed; inset:0` 的全屏层，直接盖住左侧应用栏、右侧 AI 对话栏和检查器；阅读时问 AI 或记笔记要先退出阅读器，或者笔记停靠后挡住阅读区。
+- 改造：`#rd-root` 改为挂到 `.ide-editor-wrap`（`position:absolute; inset:0`），像普通代码文件一样只占 IDE 编辑区；IDE 没开时才退回 `#main` / body。打开阅读器时临时收起 IDE 文件树（`ideSetSideHidden(true, false)`，不写用户配置），并把超过 520px 的 AI 对话栏收到 420px；关闭阅读器恢复原来的侧栏状态与对话栏宽度。阅读器工具栏新增「笔记」按钮，调用 `window.notesDockOpen()` 强制右侧停靠；笔记停靠依赖 `#main` 已有的 `padding-right`，阅读器自然收窄，不重复让宽。切回代码标签或离开 IDE 模式会自动关闭阅读器；方向键 / 空格等快捷键只在焦点位于阅读器或沉浸全屏时接管。阅读区宽度 < 620px 时加 `rd-narrow`，左导航收到 176px。
+- AI / 笔记入口：阅读器原先没给 AskKit 传 `onCapture`，「记入笔记」按钮被隐藏；现在接上后，AI 回答会连同原文引用与问题写入当前笔记 / 今日收件箱 / 新建笔记，并可填「我的想法」。划词浮层把「记入笔记」提为主按钮，「引用」降为「更多」；笔记浮层统一处理目标选择。
+- 全屏切换：顶栏新增 ⤢ 按钮，和「更多 → 全屏阅读」共用 `data-act="full"`，`syncFullBtn()` 现在同步两个入口；全屏时 `.rd-fullscreen` 改为 `position:fixed; inset:0; top:0`，实测覆盖 1440×900 整个窗口，再点一次回到 IDE 编辑区。
+- 全屏遮挡修复：`#ide-panel` 有 `overflow:hidden`，挂在 `.ide-editor-wrap` 里的 fixed 阅读器会被裁到 IDE 面板内，左侧目录被应用栏 / 活动栏压住。`applyImmersive(true)` 现在把 `#rd-root` 临时挂到 `body`（`rd-in-body` + `rd-fullscreen`），退出全屏再挂回 IDE 编辑区；Electron 的标题栏 top 偏移只给非全屏的 body 宿主。`ui_smoke` 增加 `elementFromPoint(20,400)` / `(400,20)` 命中检查，全屏时两处都命中阅读器。
+- 三栏 / 四栏挤压：IDE 文件树 + 阅读器目录 + AI 对话 + 笔记同时占宽时，论文正文被压到不可读。阅读器顶栏新增 ☰ 目录开关；阅读区宽度 < 760px 时自动收起阅读器目录，笔记停靠时再自动收起 IDE 文件树（`collapseIdeSideForReading` 不再被 `_rdSideSaved` 挡住），腾出的宽度全部给论文。手动点 ☰ 后 `_rdNavPinned` 生效，不再被自动收起覆盖；笔记关闭且空间恢复到 ≥820px 时自动展开目录；进入全屏自动展开因窄布局收起的目录。`ui_smoke` 新增「窄阅读区自动收起目录」「目录可手动展开」，52/52。
+- PDF 标签与离开 IDE 清理：阅读器打开时在 `.ide-tabsbar` 插入临时 `#rd-ide-tab`（文档名、✕ 关闭），阅读期间压暗原代码标签；关闭阅读器移除。`ui_shell` 的模式观察器现在也会在离开 IDE 时收起全屏阅读器（之前只认 `rd-in-editor`）。`ui_smoke` 增加 PDF 标签存在 / 随关闭移除两项，54/54。
+- 验证：`scripts/ui_smoke.mjs` 48/48：阅读器停靠 IDE 编辑区、不遮挡右侧对话栏、停靠笔记与阅读器并行不重叠、关闭后侧栏与对话栏宽度恢复、0 console error；`node --check` 通过。
+- 相关文件：`web/reader.js`、`web/css/reader.css`、`web/css/shell.css`、`web/notes.js`、`web/ide-core.js`、`web/ui-shell.js`、`scripts/ui_smoke.mjs`。

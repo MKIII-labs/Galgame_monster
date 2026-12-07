@@ -452,6 +452,19 @@ check('知识库可关闭', !(await visible('#kb-modal')));
 check('知识库流程无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 /* ---------------- 6. 阅读器（打开 / 切换视图 / 关闭） ---------------- */
+// 阅读器现在默认停靠 IDE 编辑区，先确保在 IDE 模式再测
+await goto('ide', 1600);
+// 模拟用户把右侧对话栏拉得很宽：阅读器打开时应临时收窄，关闭后恢复
+await evaluate(`document.documentElement.style.setProperty('--ide-chat-w', '700px')`);
+await sleep(300);
+const layoutBeforeReader = await evaluate(`(() => {
+  const sides = document.querySelector('#ide-sides');
+  const chat = document.querySelector('.chat-col');
+  return {
+    sideCollapsed: !!(sides && sides.classList.contains('collapsed')),
+    chatWidth: chat ? Math.round(chat.getBoundingClientRect().width) : 0,
+  };
+})()`);
 const pdfs = findSamplePdfs();
 if (!pdfs.length) {
   check('阅读器冒烟', false, '未找到样例 PDF（可用 --reader <路径> 或 GM_SMOKE_PDF 指定）');
@@ -489,22 +502,193 @@ if (!pdfs.length) {
         const n = root && root.querySelector('.rd-name');
         return !!n && n.textContent.trim().length > 0 && !root.classList.contains('hidden');
       })()`));
+      const host = await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        const parent = root && root.parentElement;
+        const chat = document.querySelector('.chat-col');
+        const rr = root ? root.getBoundingClientRect() : null;
+        const cr = chat ? chat.getBoundingClientRect() : null;
+        const overlap = !!(rr && cr) && !(rr.right <= cr.left + 2 || rr.left >= cr.right - 2);
+        return {
+          parent: parent ? parent.className : '',
+          inEditor: !!(parent && parent.classList.contains('ide-editor-wrap')),
+          chatVisible: !!(cr && cr.width > 0),
+          overlap,
+          reader: rr ? { left: Math.round(rr.left), right: Math.round(rr.right), width: Math.round(rr.width) } : null,
+          chat: cr ? { left: Math.round(cr.left), right: Math.round(cr.right), width: Math.round(cr.width) } : null,
+        };
+      })()`);
+      check('阅读器停靠在 IDE 编辑区', !!host.inEditor, JSON.stringify(host));
+      check('阅读器不遮挡对话栏', !!host.chatVisible && !host.overlap, JSON.stringify(host));
+      const pdfTab = await evaluate(`(() => {
+        const t = document.getElementById('rd-ide-tab');
+        return {
+          exists: !!t,
+          inBar: !!(t && t.closest('.ide-tabsbar')),
+          name: t ? (t.querySelector('.ide-tab-name') || {}).textContent || '' : '',
+        };
+      })()`);
+      check('阅读器在标签栏有 PDF 标签', !!(pdfTab.exists && pdfTab.inBar && pdfTab.name.includes('IJCV26')), JSON.stringify(pdfTab));
+
+      await evaluate(`document.querySelector('#rd-root .rd-actions [data-act="full"]').click()`);
+      await sleep(350);
+      const fullOn = await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        const btn = document.querySelector('#rd-root .rd-actions [data-act="full"]');
+        const r = root.getBoundingClientRect();
+        const full = r.left <= 1 && r.top <= 1
+          && r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2;
+        const atLeft = document.elementFromPoint(20, 400);
+        const atTop = document.elementFromPoint(400, 20);
+        return {
+          on: root.classList.contains('rd-fullscreen'), icon: btn ? btn.textContent : '',
+          full, rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          topAtLeft: atLeft ? (atLeft.id || atLeft.className) : '',
+          topAtTop: atTop ? (atTop.id || atTop.className) : '',
+          hitLeft: root.contains(atLeft),
+          hitTop: root.contains(atTop),
+        };
+      })()`);
+      check('阅读器可切回全屏',
+        !!(fullOn.on && fullOn.full && fullOn.hitLeft && fullOn.hitTop && fullOn.icon === '⤡'),
+        JSON.stringify(fullOn));
+      await evaluate(`document.querySelector('#rd-root .rd-actions [data-act="full"]').click()`);
+      await sleep(350);
+      check('阅读器可退出全屏', !(await evaluate(`document.querySelector('#rd-root').classList.contains('rd-fullscreen')`)));
       await evaluate(`(() => {
-        const b = document.querySelector('#rd-root .rd-modes [data-mode="trans"]');
+        const b = document.querySelector('#rd-root .rd-modes [data-mode="page"]');
         if (b) b.click();
         return true;
       })()`);
       await sleep(800);
-      check('阅读器可切换视图', await evaluate(`(() => {
+      check('阅读器可切换译页', await evaluate(`(() => {
         const root = document.querySelector('#rd-root');
-        return !!root && root.classList.contains('rd-mode-trans');
+        return !!root && root.classList.contains('rd-mode-page');
       })()`));
+      await evaluate(`(() => {
+        const b = document.querySelector('#rd-root [data-mode="page-dual"]');
+        if (b) b.click();
+        return true;
+      })()`);
+      await sleep(800);
+      const dualState = await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        return {
+          cls: root ? root.className : '',
+          hasBtn: !!(root && root.querySelector('.rd-modes [data-mode="page-dual"], .rd-more [data-mode="page-dual"]')),
+          visible: !!(root && root.querySelector('.rd-modes [data-mode="page-dual"]')),
+        };
+      })()`);
+      check('阅读器可切换版式对照', !!(dualState && dualState.cls.split(/\s+/).includes('rd-mode-page-dual')),
+        JSON.stringify(dualState));
+      check('阅读器目录分组 / 文献入口', await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        return !!root && root.querySelectorAll('.rd-toc-group').length > 0
+          && !!root.querySelector('[data-nav="refs"]');
+      })()`));
+
+      const pageBefore = await evaluate(`document.querySelector('#rd-root .rd-pageinput').value`);
+      await evaluate(`document.querySelector('#rd-root .rd-pager [data-act="next"]').click()`);
+      await sleep(700);
+      const pageAfter = await evaluate(`document.querySelector('#rd-root .rd-pageinput').value`);
+      check('阅读器可翻页', String(pageBefore) !== String(pageAfter), `${pageBefore}→${pageAfter}`);
+
+      const tocTarget = await evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('#rd-root .rd-toc-row'));
+        const row = rows.find((r) => Number(r.dataset.page) > 1);
+        return row ? { page: row.dataset.page, text: (row.querySelector('.rd-toc-t') || {}).textContent || '' } : null;
+      })()`);
+      if (tocTarget) {
+        await evaluate(`(() => {
+          const rows = Array.from(document.querySelectorAll('#rd-root .rd-toc-row'));
+          const row = rows.find((r) => r.dataset.page === ${JSON.stringify(String(tocTarget.page))});
+          if (row) row.click();
+          return true;
+        })()`);
+        await sleep(700);
+        const tocPage = await evaluate(`document.querySelector('#rd-root .rd-pageinput').value`);
+        check('阅读器目录可跳转', String(tocPage) === String(tocTarget.page),
+          `${tocTarget.text.trim().slice(0, 30)} → ${tocPage}`);
+      } else {
+        check('阅读器目录可跳转', false, '没有可跳转的二级页面标题');
+      }
+
+      await evaluate(`document.querySelector('#rd-root [data-nav="refs"]').click()`);
+      await sleep(400);
+      const refInfo = await evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('#rd-root .rd-ref-row'));
+        return { count: rows.length, first: rows[0] ? rows[0].textContent.trim().slice(0, 100) : '' };
+      })()`);
+      check('阅读器文献面板', refInfo.count > 0 && !!refInfo.first, JSON.stringify(refInfo));
+
+      await evaluate(`document.querySelector('#rd-root [data-act="settings"]').click()`);
+      await sleep(200);
+      await evaluate(`document.querySelector('#rd-root .rd-gloss-open').click()`);
+      await sleep(900);
+      const glossCount = await evaluate(`document.querySelectorAll('#rd-root .rd-gloss-row').length`);
+      check('阅读器术语表', glossCount > 0, String(glossCount));
+      await evaluate(`document.querySelector('#rd-root .rd-set-x').click()`);
+
+      await evaluate(`document.querySelector('#rd-root [data-act="notes"]').click()`);
+      await sleep(1200);
+      const noteDock = await evaluate(`(() => {
+        const nm = document.querySelector('#notes-modal');
+        const root = document.querySelector('#rd-root');
+        const nr = nm ? nm.getBoundingClientRect() : null;
+        const rr = root ? root.getBoundingClientRect() : null;
+        return {
+          visible: !!nm && !nm.classList.contains('hidden'),
+          docked: !!nm && nm.classList.contains('notes-dock'),
+          readerVisible: !!root && !root.classList.contains('hidden'),
+          overlap: !!(nr && rr) && !(rr.right <= nr.left + 2 || rr.left >= nr.right - 2),
+          readerWidth: rr ? Math.round(rr.width) : 0,
+        };
+      })()`);
+      check('阅读器内可打开停靠笔记', !!(noteDock.visible && noteDock.docked && noteDock.readerVisible), JSON.stringify(noteDock));
+      check('停靠笔记不遮挡阅读器', !noteDock.overlap, JSON.stringify(noteDock));
+
+      const navState = await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        const nav = root.querySelector('.rd-nav');
+        return {
+          hidden: root.classList.contains('rd-nav-hidden'),
+          display: nav ? getComputedStyle(nav).display : '',
+          hasBtn: !!root.querySelector('.rd-actions [data-act="nav"]'),
+        };
+      })()`);
+      check('窄阅读区自动收起目录', !!(navState.hidden && navState.display === 'none' && navState.hasBtn), JSON.stringify(navState));
+      await evaluate(`document.querySelector('#rd-root .rd-actions [data-act="nav"]').click()`);
+      await sleep(250);
+      const navOpen = await evaluate(`(() => {
+        const root = document.querySelector('#rd-root');
+        const nav = root.querySelector('.rd-nav');
+        return { hidden: root.classList.contains('rd-nav-hidden'), display: nav ? getComputedStyle(nav).display : '' };
+      })()`);
+      check('目录可手动展开', !navOpen.hidden && navOpen.display !== 'none', JSON.stringify(navOpen));
+
+      await evaluate(`document.querySelector('#btn-close-notes').click()`);
+      await sleep(500);
+
       await evaluate(`window.Reader && window.Reader.close()`);
       await sleep(800);
       check('阅读器可关闭', !(await evaluate(`(() => {
         const root = document.querySelector('#rd-root');
         return !!root && !root.classList.contains('hidden');
       })()`)));
+      const restored = await evaluate(`(() => {
+        const sides = document.querySelector('#ide-sides');
+        const chat = document.querySelector('.chat-col');
+        return {
+          sideCollapsed: !!(sides && sides.classList.contains('collapsed')),
+          chatWidth: chat ? Math.round(chat.getBoundingClientRect().width) : 0,
+        };
+      })()`);
+      check('关闭阅读器后恢复工作区布局',
+        restored.sideCollapsed === layoutBeforeReader.sideCollapsed
+          && Math.abs(restored.chatWidth - layoutBeforeReader.chatWidth) <= 2,
+        JSON.stringify({ before: layoutBeforeReader, after: restored }));
+      check('PDF 标签随阅读器关闭移除', !(await evaluate(`!!document.getElementById('rd-ide-tab')`)));
       // 只统计成功那次打开期间的报错（失败尝试的 400 / 异常不计）
       check('阅读器流程无控制台报错', readerErrors.length === 0, readerErrors.join(' | '));
     }

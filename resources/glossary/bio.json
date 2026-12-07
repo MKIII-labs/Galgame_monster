@@ -1,0 +1,20 @@
+{
+  "domain": "bio",
+  "terms": [
+    { "src": "protein", "dst": "蛋白质", "layer": "domain", "domain": "bio" },
+    { "src": "gene expression", "dst": "基因表达", "layer": "domain", "domain": "bio" },
+    { "src": "cell line", "dst": "细胞系", "layer": "domain", "domain": "bio" },
+    { "src": "clinical trial", "dst": "临床试验", "layer": "domain", "domain": "bio" },
+    { "src": "patient cohort", "dst": "患者队列", "layer": "domain", "domain": "bio" },
+    { "src": "molecular mechanism", "dst": "分子机制", "layer": "domain", "domain": "bio" },
+    { "src": "enzyme activity", "dst": "酶活性", "layer": "domain", "domain": "bio" },
+    { "src": "biomarker", "dst": "生物标志物", "layer": "domain", "domain": "bio" },
+    { "src": "genome", "dst": "基因组", "layer": "domain", "domain": "bio" },
+    { "src": "mutation", "dst": "突变", "layer": "domain", "domain": "bio" },
+    { "src": "signaling pathway", "dst": "信号通路", "layer": "domain", "domain": "bio" },
+    { "src": "in vitro", "dst": "体外", "layer": "domain", "domain": "bio" },
+    { "src": "in vivo", "dst": "体内", "layer": "domain", "domain": "bio" },
+    { "src": "statistical significance", "dst": "统计显著性", "layer": "domain", "domain": "bio" },
+    { "src": "confidence interval", "dst": "置信区间", "layer": "domain", "domain": "bio" }
+  ]
+}

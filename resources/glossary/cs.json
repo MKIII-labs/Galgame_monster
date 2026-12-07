@@ -1,0 +1,25 @@
+{
+  "domain": "cs",
+  "terms": [
+    { "src": "neural network", "dst": "神经网络", "layer": "domain", "domain": "cs" },
+    { "src": "transformer", "dst": "Transformer", "layer": "domain", "domain": "cs" },
+    { "src": "attention mechanism", "dst": "注意力机制", "layer": "domain", "domain": "cs" },
+    { "src": "self-attention", "dst": "自注意力", "layer": "domain", "domain": "cs" },
+    { "src": "large language model", "dst": "大语言模型", "layer": "domain", "domain": "cs" },
+    { "src": "pre-trained language model", "dst": "预训练语言模型", "layer": "domain", "domain": "cs" },
+    { "src": "fine-tuning", "dst": "微调", "layer": "domain", "domain": "cs" },
+    { "src": "embedding", "dst": "嵌入", "layer": "domain", "domain": "cs" },
+    { "src": "benchmark", "dst": "基准测试", "layer": "domain", "domain": "cs" },
+    { "src": "baseline", "dst": "基线", "layer": "domain", "domain": "cs" },
+    { "src": "ablation study", "dst": "消融实验", "layer": "domain", "domain": "cs" },
+    { "src": "dataset", "dst": "数据集", "layer": "domain", "domain": "cs" },
+    { "src": "training set", "dst": "训练集", "layer": "domain", "domain": "cs" },
+    { "src": "validation set", "dst": "验证集", "layer": "domain", "domain": "cs" },
+    { "src": "test set", "dst": "测试集", "layer": "domain", "domain": "cs" },
+    { "src": "generalization", "dst": "泛化", "layer": "domain", "domain": "cs" },
+    { "src": "inference", "dst": "推理", "layer": "domain", "domain": "cs" },
+    { "src": "latency", "dst": "延迟", "layer": "domain", "domain": "cs" },
+    { "src": "throughput", "dst": "吞吐量", "layer": "domain", "domain": "cs" },
+    { "src": "state of the art", "dst": "当前最优", "layer": "domain", "domain": "cs" }
+  ]
+}

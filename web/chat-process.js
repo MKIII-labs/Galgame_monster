@@ -73,30 +73,77 @@ function processFoldTitle(flow) {
   return base;
 }
 
-/* 文本块是不是过程旁白：只看它后面还有没有过程块，不按字数 / 关键词猜。
-   遇到提问卡就停（提问前的说明应留在正文）；finish 只是完成声明，不算过程。 */
+/* 文本块是不是过程旁白。
+   有终态 finish 时以它为交付边界：finish 前紧邻的正文 + finish 后的收尾留在正文，
+   更早的重复总结稿收进过程；没有终态 finish 时才退回位置规则。
+   两者都不看字数 / 关键词。 */
 function foldIsFinishTool(name) {
   if (typeof isFinishTool === 'function') return isFinishTool(name);
   return /^(finish|done|complete|finished|task_done|task_complete|finish_task|agent_finish)$/
     .test(String(name || ''));
 }
 
-function textIsNarration(blocks, index, tools) {
-  const list = Array.isArray(blocks) ? blocks : [];
-  const rows = Array.isArray(tools) ? tools : [];
-  for (let i = index + 1; i < list.length; i += 1) {
-    const b = list[i];
+function foldIsReviewTool(name) {
+  return String(name || '') === 'acceptance';
+}
+
+function foldToolNameAt(blocks, index, tools) {
+  const b = blocks[index];
+  if (!b || b.kind !== 'tool') return '';
+  const t = tools[Number(b.i)];
+  return t ? String(t.tool || '') : '';
+}
+
+/* 终态 finish：其后不再有生产类工具（验收 / 复核不算生产）。 */
+function foldTerminalFinish(blocks, tools) {
+  let last = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (foldIsFinishTool(foldToolNameAt(blocks, i, tools))) last = i;
+  }
+  if (last < 0) return -1;
+  for (let i = last + 1; i < blocks.length; i += 1) {
+    const name = foldToolNameAt(blocks, i, tools);
+    if (!name) continue;
+    if (foldIsFinishTool(name) || foldIsReviewTool(name)) continue;
+    return -1;
+  }
+  return last;
+}
+
+function foldPositionalNarration(blocks, index, tools) {
+  for (let i = index + 1; i < blocks.length; i += 1) {
+    const b = blocks[i];
     if (!b || typeof b !== 'object') continue;
     if (b.kind === 'text') continue;
     if (b.kind === 'reasoning') return true;
     if (b.kind !== 'tool') continue;
-    const t = rows[Number(b.i)];
+    const t = tools[Number(b.i)];
     if (!t) continue;
     if (t.tool === 'ask_user') return false;
     if (foldIsFinishTool(t.tool)) continue;
     return true;
   }
   return false;
+}
+
+function textIsNarration(blocks, index, tools) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const rows = Array.isArray(tools) ? tools : [];
+  const finish = foldTerminalFinish(list, rows);
+  if (finish >= 0) {
+    // finish 之后的收尾文字属于正文
+    if (index > finish) return false;
+    // finish 前紧邻、同一步骤的连续正文属于最终交付
+    const step = list[finish] ? list[finish].step : null;
+    for (let i = finish - 1; i >= 0; i -= 1) {
+      const b = list[i];
+      if (!b || b.kind !== 'text') break;
+      if (step != null && b.step != null && String(b.step) !== String(step)) break;
+      if (i === index) return false;
+    }
+    return true;
+  }
+  return foldPositionalNarration(list, index, rows);
 }
 
 /* 取 .proc-text 的正文，排除节点左上角的时间戳。 */
