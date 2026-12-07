@@ -8,6 +8,200 @@ function escapeHtml(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/* ============================================================
+   原始 HTML：GitHub 式 allowlist
+   ------------------------------------------------------------
+   只有 DOMPurify 可用时才接管；加载失败时保持原来的全转义（fail-closed）。
+   代码围栏 / 行内代码 / 公式在更早的步骤已经抽出，不会进入这里。
+   ============================================================ */
+const RAW_HTML_TAGS = new Set(`
+a abbr address area article aside audio b base bdi bdo blockquote body br button
+canvas caption cite code col colgroup data datalist dd del details dfn dialog div
+dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head
+header hgroup hr html i iframe img input ins kbd label legend li link main map
+mark menu meta meter nav noscript object ol optgroup option output p param picture
+pre progress q rp rt ruby s samp script search section select slot small source
+span strong style sub summary sup table tbody td template textarea tfoot th thead
+time title tr track u ul var video wbr svg math portal
+`.trim().split(/\s+/));
+
+const RAW_HTML_VOID = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+// 行首块级 HTML 不包 <p>；行内标签仍随段落排版
+const RAW_HTML_BLOCK = new Set([
+  'address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'div',
+  'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr',
+  'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
+]);
+
+const PURIFY_CFG = {
+  USE_PROFILES: { html: true },
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: true,
+  RETURN_TRUSTED_TYPE: false,
+  FORBID_TAGS: [
+    'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button',
+    'textarea', 'select', 'option', 'optgroup', 'label', 'fieldset', 'legend',
+    'meta', 'link', 'base', 'template', 'svg', 'math', 'video', 'audio',
+    'source', 'track', 'canvas', 'portal', 'dialog', 'body', 'html', 'head',
+    'title', 'noscript', 'frame', 'frameset', 'noframes', 'noembed',
+    'plaintext', 'xmp', 'listing', 'applet', 'marquee', 'blink',
+  ],
+  FORBID_ATTR: [
+    'style', 'class', 'id', 'srcset', 'formaction', 'ping', 'poster',
+    'background', 'xlink:href', 'xmlns', 'http-equiv', 'autofocus',
+    'contenteditable', 'srcdoc', 'dynsrc', 'lowsrc',
+  ],
+};
+
+let _purifyHooked = false;
+
+function isPurifyReady() {
+  return typeof window !== 'undefined' && window.DOMPurify
+    && typeof window.DOMPurify.sanitize === 'function';
+}
+
+function ensurePurifyHooks() {
+  if (_purifyHooked || !isPurifyReady()) return;
+  _purifyHooked = true;
+  const D = window.DOMPurify;
+  D.addHook('uponSanitizeAttribute', (node, data) => {
+    const name = String(data.attrName || '').toLowerCase();
+    if (!name) return;
+    // 类名 / id / style / 事件属性都可能干扰应用 UI 或执行脚本
+    if (name === 'class' || name === 'id' || name === 'style' || name.startsWith('on')) {
+      data.keepAttr = false;
+      return;
+    }
+    if (name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') {
+      const val = String(data.attrValue || '').trim();
+      const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(val);
+      const safeScheme = /^(?:https?:|mailto:)/i.test(val);
+      const explicitPath = /^(?:#|\/|\.\/|\.\.\/)/.test(val);
+      // 允许纯相对路径（image.png / foo/bar.png）；javascript: / data: / file: 等一律拒绝。
+      const relative = !hasScheme && !/^\/\//.test(val);
+      const ok = name === 'href'
+        ? (safeScheme || explicitPath || relative)
+        : (/^https?:/i.test(val) || explicitPath || relative);
+      if (!ok) data.keepAttr = false;
+    }
+  });
+  D.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'A' && node.getAttribute('target')) {
+      node.setAttribute('rel', 'noreferrer noopener');
+    }
+  });
+}
+
+function purifyRawHtml(raw) {
+  if (!isPurifyReady()) return '';
+  ensurePurifyHooks();
+  // 注释本身不执行；标准 Markdown 会隐藏，这里直接移除，避免出现在预览里。
+  const s = String(raw || '').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  if (!s.trim()) return '';
+  try {
+    return window.DOMPurify.sanitize(s, PURIFY_CFG);
+  } catch (e) {
+    return '';
+  }
+}
+
+/* 找到 `<` 起算的标签结束位置；尊重引号，避免属性里的 > 提前截断。 */
+function _tagEnd(s, from) {
+  let quote = '';
+  for (let i = from + 1; i < s.length; i += 1) {
+    const ch = s[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '>') return i + 1;
+  }
+  return -1;
+}
+
+/* 解析 at 处的标签；不是允许列表里的标签 / 未闭合时返回 null（保持转义）。 */
+function _rawTagAt(s, at) {
+  if (s[at] !== '<') return null;
+  let i = at + 1;
+  while (i < s.length && /\s/.test(s[i])) i += 1;
+  let close = false;
+  if (s[i] === '/') { close = true; i += 1; }
+  const m = /^[A-Za-z][\w:-]*/.exec(s.slice(i));
+  if (!m) return null;
+  const name = m[0].toLowerCase();
+  if (!RAW_HTML_TAGS.has(name)) return null;
+  const end = _tagEnd(s, at);
+  if (end < 0) return null;
+  const raw = s.slice(at, end);
+  return { name, close, selfClose: /\/\s*>$/.test(raw), end };
+}
+
+/*
+ * 把原始 HTML 片段抽成占位符，后续只对片段做 DOMPurify 清洗。
+ * 代码 / 公式已提前抽走，所以这里不会破坏代码块和 KaTeX。
+ */
+function extractRawHtml(text, out) {
+  if (!isPurifyReady() || text.indexOf('<') < 0) return text;
+  let res = '';
+  let i = 0;
+  const linePrefix = (at) => text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
+  const push = (html, block) => {
+    out.push({ html, block });
+    return (block ? '\u0000RB' : '\u0000RI') + (out.length - 1) + '\u0000';
+  };
+  while (i < text.length) {
+    const lt = text.indexOf('<', i);
+    if (lt < 0) { res += text.slice(i); break; }
+    res += text.slice(i, lt);
+    if (text.startsWith('<!--', lt)) {
+      const ce = text.indexOf('-->', lt + 4);
+      if (ce < 0) { res += text.slice(lt); break; }
+      res += push(text.slice(lt, ce + 3), /^ {0,3}$/.test(linePrefix(lt)));
+      i = ce + 3;
+      continue;
+    }
+    const tag = _rawTagAt(text, lt);
+    if (!tag) { res += '<'; i = lt + 1; continue; }
+    if (tag.close || tag.selfClose || RAW_HTML_VOID.has(tag.name)) {
+      res += push(text.slice(lt, tag.end),
+        RAW_HTML_BLOCK.has(tag.name) && /^ {0,3}$/.test(linePrefix(lt)));
+      i = tag.end;
+      continue;
+    }
+    // 成对元素：按同名标签深度找闭合；找不到就吃到文末，交给 DOMPurify 收尾。
+    let depth = 1;
+    let scan = tag.end;
+    let end = text.length;
+    while (scan < text.length) {
+      const next = text.indexOf('<', scan);
+      if (next < 0) break;
+      if (text.startsWith('<!--', next)) {
+        const ce = text.indexOf('-->', next + 4);
+        scan = ce < 0 ? text.length : ce + 3;
+        continue;
+      }
+      const t2 = _rawTagAt(text, next);
+      if (!t2) { scan = next + 1; continue; }
+      if (t2.name === tag.name) {
+        if (t2.close) depth -= 1;
+        else if (!t2.selfClose && !RAW_HTML_VOID.has(t2.name)) depth += 1;
+        if (depth <= 0) { end = t2.end; break; }
+      }
+      scan = t2.end > next ? t2.end : next + 1;
+    }
+    res += push(text.slice(lt, end),
+      RAW_HTML_BLOCK.has(tag.name) && /^ {0,3}$/.test(linePrefix(lt)));
+    i = end;
+  }
+  return res;
+}
+
 function mathHtml(tex, display) {
   if (window.katex) {
     try {
@@ -539,6 +733,12 @@ function renderBlocks(lines) {
   while (i < lines.length) {
     const line = lines[i];
     if (isBlank(line)) { i++; continue; }
+    // 行首块级 HTML 占位符：不要把 <div>/<details> 包进 <p>
+    if (/^\s*\u0000RB\d+\u0000\s*$/.test(line)) {
+      html += line.trim();
+      i++;
+      continue;
+    }
 
     let m = line.match(/^(#{1,6})\s+(.*)$/);
     if (m) {
@@ -643,6 +843,7 @@ function _renderMarkdown(src) {
 
   // 2) 抽出数学公式（$$ / \[ 为块级，$ / \( 为行内）
   const maths = [];
+  const rawHtml = [];
   const pushMath = (tex, display) => {
     maths.push({ tex, display });
     return '\u0000M' + (maths.length - 1) + '\u0000';
@@ -651,6 +852,9 @@ function _renderMarkdown(src) {
   text = text.replace(/\\\[([\s\S]+?)\\\]/g, (m, t) => pushMath(t, true));
   text = text.replace(/\\\(([\s\S]+?)\\\)/g, (m, t) => pushMath(t, false));
   text = text.replace(/\$([^\n$]+?)\$/g, (m, t) => pushMath(t, false));
+
+  // 2.5) 原始 HTML：先抽成占位符，渲染后再逐段做 allowlist 清洗
+  text = extractRawHtml(text, rawHtml);
 
   // 3) 转义剩余文本
   text = escapeHtml(text);
@@ -671,6 +875,11 @@ function _renderMarkdown(src) {
   html = html.replace(/\u0000M(\d+)\u0000/g, (m, idx) => {
     const k = maths[+idx];
     return k ? mathHtml(k.tex, k.display) : '';
+  });
+  // 6) 还原原始 HTML 片段：每个片段单独 sanitize，不碰我们自己生成的 Markdown 结构
+  html = html.replace(/\u0000R[BI](\d+)\u0000/g, (m, idx) => {
+    const item = rawHtml[+idx];
+    return item ? purifyRawHtml(item.html) : '';
   });
   return html;
 }

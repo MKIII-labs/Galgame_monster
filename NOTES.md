@@ -15517,5 +15517,14 @@
 - README：版本徽标改 3.9.0；「3.8.0 主要变化」改为「3.9.0 主要变化」；变更记录改为 3.9.0。
 - 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit/version_single_source.test.ts` 1 pass；`pytest tests/test_version_single_source.py` 通过。
 - 相关文件：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts`、`readme.md`。
+
+## [2026-12-07] Markdown 原始 HTML 安全增强（DOMPurify）
+
+- 问题：`safeRenderMarkdown` 在解析前 `escapeHtml`，`<!-- -->` 和所有行内 HTML 都按文本显示，与标准 Markdown / GitHub 行为不一致；但直接放开原始 HTML 会带来持久化 XSS（模型输出 / 网页 / PDF / 导入笔记都可能含恶意标签）。
+- 方案：内置 DOMPurify 3.5.1（`web/vendor/dompurify/purify.min.js`，含 LICENSE）；`markdown.js` 在 escape 前把原始 HTML 片段抽成占位符，渲染后逐段 sanitize。代码围栏 / 行内代码 / 公式先抽出，不会被 HTML 规则误伤。
+- allowlist：放行常见 HTML（details / summary / table / img / a 等）；移除注释；禁止 script / style / iframe / object / embed / 表单控件 / svg / math / video / audio 等；剥离 class / id / style / on* / data-* 和 `javascript:` / `data:` URL；保留 http(s) / mailto / 相对路径。
+- 兜底：DOMPurify 未加载时 `extractRawHtml` 直接跳过，退回原来的全转义（fail-closed）。
+- 验证：`ui_smoke` 新增 Markdown 安全 HTML 检查（details/div 块、script/onerror/javascript: 剥离、class 剥离、注释隐藏、行内代码转义、html 围栏富媒体、公式不被误判），56/56。
+- 相关文件：`web/markdown.js`、`web/index.html`、`web/vendor/dompurify/`、`scripts/ui_smoke.mjs`。
 - 验证：`scripts/ui_smoke.mjs` 48/48：阅读器停靠 IDE 编辑区、不遮挡右侧对话栏、停靠笔记与阅读器并行不重叠、关闭后侧栏与对话栏宽度恢复、0 console error；`node --check` 通过。
 - 相关文件：`web/reader.js`、`web/css/reader.css`、`web/css/shell.css`、`web/notes.js`、`web/ide-core.js`、`web/ui-shell.js`、`scripts/ui_smoke.mjs`。

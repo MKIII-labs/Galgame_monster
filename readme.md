@@ -34,6 +34,7 @@
 - **阅读视图收敛**：PDF 移除无排版能力的「双语 / 译文」阅读流模式，只保留原页、译页、版式对照；Word / PPT 保留纯原文段落流；旧 `rd_mode` 偏好自动迁移。
 - **PDF 阅读器工作区化**：默认停靠 IDE 编辑区并显示 PDF 临时标签，可一键切回全屏；阅读时自动收起 IDE 文件树与阅读器目录，AI 对话与停靠笔记可同时保留，关闭后恢复原布局；切回代码标签或离开 IDE 自动收起。
 - **学术阅读增强**：章节层级、图表 / 公式引用与参考文献结构化；术语三层合并（用户 > 领域 > 自动）与译名回检；Context Builder 注入章节路径、邻段与关联对象；内置数学 / CS / 生物领域术语包；`bun run eval:reader <pdf>` 输出术语命中、编号保持、引用与关系指标。
+- **Markdown 原始 HTML**：内置 DOMPurify，按 GitHub 式 allowlist 放行 `details / summary / table / img / a` 等常见标签；HTML 注释隐藏，`script / style / iframe / 表单控件 / svg / math`、`class / id / style`、事件属性与 `javascript:` / `data:` 链接被剥离；代码围栏、公式和富媒体仍走原有渲染。
 
 **3.7.3 主要变化（2026-12-05）**
 

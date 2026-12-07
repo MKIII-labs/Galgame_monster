@@ -232,6 +232,49 @@ check('solo CLS < ' + CLS_LIMIT, solo.cls < CLS_LIMIT, `cls=${solo.cls} lcp=${so
 check('solo 无横向溢出', solo.overflow_x <= 1, `overflow=${solo.overflow_x}px`);
 check('solo 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
+/* ---------------- 1.5 Markdown 原始 HTML 安全 ---------------- */
+const mdSafe = await evaluate(`(() => {
+  const html = safeRenderMarkdown([
+    '<!-- hidden comment -->',
+    '',
+    '<details><summary>标题</summary>正文</details>',
+    '',
+    '<div class="rd-root" id="x">块</div>',
+    '',
+    '<img src="x" onerror="alert(1)">',
+    '',
+    '<script>alert(2)</script>',
+    '',
+    '<a href="javascript:alert(3)">链接</a>',
+    '',
+    '**粗体**',
+  ].join('\\n'));
+  const bt = String.fromCharCode(96);
+  const code = safeRenderMarkdown(bt + '<kbd>Ctrl</kbd>' + bt);
+  const fence = safeRenderMarkdown(bt.repeat(3) + 'html\\n<div>x</div>\\n' + bt.repeat(3));
+  const math = safeRenderMarkdown('$x<y$');
+  return {
+    html,
+    hasDetails: html.includes('<details>') && html.includes('<summary>'),
+    hasBlock: /<div>块<\\/div>/.test(html) && !/<p>\\s*<div>/.test(html),
+    hasScript: /<script/i.test(html),
+    hasOnError: /onerror/i.test(html),
+    hasJsHref: /javascript:/i.test(html),
+    hasBold: html.includes('<strong>粗体</strong>'),
+    hasComment: html.includes('hidden comment'),
+    hasClass: /class="rd-root"/.test(html),
+    codeEscaped: code.includes('&lt;kbd&gt;') && !code.includes('<kbd>'),
+    fenceRich: fence.includes('data-rich="html"'),
+    mathSafe: !/<y>/.test(math) && math.length > 0,
+  };
+})()`);
+check('Markdown 安全 HTML',
+  !!(mdSafe.hasDetails && mdSafe.hasBlock && !mdSafe.hasScript && !mdSafe.hasOnError
+    && !mdSafe.hasJsHref && mdSafe.hasBold && !mdSafe.hasComment && !mdSafe.hasClass
+    && mdSafe.codeEscaped && mdSafe.fenceRich && mdSafe.mathSafe),
+  JSON.stringify(mdSafe).slice(0, 500));
+check('Markdown 安全 HTML 无控制台报错', errors.length === 0, errors.slice(0, 3).join(' | '));
+
 // 移动端：检查器是底部抽屉，必须有遮罩，且 Esc 能关闭，避免盖住输入区后无法退出
 if (MOBILE) {
   await evaluate(`document.querySelector('#btn-inspector').click()`);
