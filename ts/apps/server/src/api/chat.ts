@@ -117,6 +117,7 @@ import { conflictBlock } from "../domain/sessionFacts.ts";
 import { logError, logStorageFailure } from "../domain/logger.ts";
 import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText, uiContextLine } from "../domain/chat/assembly.ts";
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
+import { annotateBlockRoles } from "../domain/chat/blockRoles.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
 import { ensureJob, getJob, jobAttach, jobDetach, pushEvent, resetJob } from "../domain/chat/jobs.ts";
@@ -1867,6 +1868,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         roundVisibles.map((v) => v.trim()).filter(Boolean).join("\n\n"),
       );
       if (!partial && !toolLog.length) return;
+      annotateBlockRoles(blocks, toolLog);
       const base = cont && contBase !== null ? String(contBase) : "";
       mutateSession(sid, (sess) => {
         const r = sess as Dict;
@@ -2557,8 +2559,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
     lastVisible = rawVisible;
     lastReasoningMemo = summarizeReasoning(reverse);
     if (reverse) thinkParts.push(reverse);
-    if (reverse.trim()) blocks.push({ kind: "reasoning", text: reverse });
-    if (rawVisible.trim()) blocks.push({ kind: "text", text: rawVisible });
+    if (reverse.trim()) blocks.push({ kind: "reasoning", text: reverse, step: roundNo, ts: Date.now() / 1000 });
+    if (rawVisible.trim()) blocks.push({ kind: "text", text: rawVisible, step: roundNo, ts: Date.now() / 1000 });
     roundVisibles.push(rawVisible);
     // 轨迹：一次模型回复 = reasoning（可选）+ message
     try {
@@ -3043,7 +3045,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         results.push("【ask_user】用户回答：\n" + lines.join("\n"));
         // 与 Python 一致：提问记一条时间线（无 tool / tool_done 事件）
         toolLog.push({ tool: "ask_user", asks: merged, result: "", result_chars: 0 });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         logToolStep("ask_user", {}, "", true);
         continue;
       }
@@ -3102,7 +3104,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           tool: name, args: cargs, result: hit.text.slice(0, 500), write: false,
           ok: true, ms: 0, lines: tlines, result_chars: hit.text.length,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         emit({
           type: "tool_done", name, result: hit.text.slice(0, 500), write: false,
           ok: true, ms: 0, lines: tlines,
@@ -3136,7 +3138,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           tool: name, args: cargs, result: atext.slice(0, 500), write: false,
           ok: aok, ms: 0, lines: alines,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         emit({
           type: "tool_done", name, result: atext.slice(0, 500), write: false,
           ok: aok, ms: 0, lines: alines,
@@ -3245,7 +3247,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           const closing = finishClosingText(fsum, finishLeft);
           if (closing) {
             roundVisibles.push(closing);
-            blocks.push({ kind: "text", text: closing });
+            blocks.push({ kind: "text", text: closing, step: roundNo, ts: Date.now() / 1000 });
           }
         }
         let note = "【finish】已记录本轮完成" + (fsum ? "：" + fsum.slice(0, 200) : "");
@@ -3254,7 +3256,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           tool: "finish", args: { summary: fsum, details: fdet.slice(0, 500) },
           result: note, ok: true, ms: 0, lines: 1, result_chars: note.length,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         logToolStep("finish", { summary: fsum, details: fdet }, note, true);
         results.push(note);
         // 自动复核（auto-review）：本轮确实写过文件才跑 reviewer，结论回灌后再收尾。
@@ -3308,7 +3310,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           tool: MEMORY_TOOL_NAME, args: cargs, result: mtext.slice(0, 500),
           write: false, ok: mok, ms: 0, lines: mlines, result_chars: mtext.length,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         emit({
           type: "tool_done", name: MEMORY_TOOL_NAME, result: mtext.slice(0, 500),
           write: false, ok: mok, ms: 0, lines: mlines,
@@ -3359,7 +3361,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           ms: wfMs, lines: wfLines, result_chars: wfText.length,
           calls: wfStat.calls, workflows: wfStat.workflows, agents: wfStat.agents,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         emit({
           type: "tool_done", name, result: wfText.slice(0, 500),
           write: false, ok: wfOk, ms: wfMs, lines: wfLines,
@@ -3397,7 +3399,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           ms: scriptMs, lines: scriptLines, result_chars: scriptText.length,
           calls: scriptStat.calls,
         });
-        blocks.push({ kind: "tool", i: toolLog.length - 1 });
+        blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
         emit({
           type: "tool_done", name, result: scriptText.slice(0, 500),
           write: false, ok: scriptOk, ms: scriptMs, lines: scriptLines,
@@ -3772,7 +3774,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         round: roundNo, attempts: roundAttempt + 1,
         ...(toolTokens ? { tokens: toolTokens } : {}),
       });
-      blocks.push({ kind: "tool", i: toolLog.length - 1 });
+      blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
       // 轨迹：工具调用 → 结果（完整正文随事件存一份截断副本，全文在 tool_trace）
       try {
         trajectory.tool(sid, trajTurn, roundNo, {
@@ -4050,6 +4052,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
         if (blocks.length) {
           const oldBlocks = Array.isArray(last["blocks"]) ? (last["blocks"] as Dict[]) : [];
+          // 续写 / 继续输出时旧 blocks 的 step 从 1 开始，新 blocks 也从 1 开始；
+          // 先整体后移，避免两步被前端合并成一个步骤折叠组。
+          const maxOldStep = oldBlocks.reduce((m, b) => {
+            const n = Number(b && b["step"]);
+            return Number.isFinite(n) && n > m ? n : m;
+          }, 0);
+          if (maxOldStep > 0) {
+            blocks.forEach((b) => {
+              const n = Number(b && b["step"]);
+              if (Number.isFinite(n) && n > 0) b["step"] = n + maxOldStep;
+            });
+          }
+          annotateBlockRoles(blocks, toolLog);
           const hasText = oldBlocks.some((b) => b["kind"] === "text" && strOf(b["text"]).trim());
           const baseBlocks = hasText || !strOf(last["content"]).trim()
             ? oldBlocks
@@ -4100,7 +4115,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
       } else {
         const msg: Dict = { role: "assistant", content: text, done_at: doneAt };
         if (usage) msg["usage"] = usage;
-        if (blocks.length) msg["blocks"] = blocks;
+        if (blocks.length) {
+          annotateBlockRoles(blocks, toolLog);
+          msg["blocks"] = blocks;
+        }
         if (toolLog.length) msg["tools"] = toolLog;
         if (planState && Array.isArray(planState["steps"]) && planState["steps"].length) {
           msg["plan"] = planState;

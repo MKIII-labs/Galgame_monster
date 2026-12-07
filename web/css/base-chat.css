@@ -714,19 +714,111 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 
 /* 过程折叠：思考 + 工具收成一行，点开看全过程 */
 .process-fold {
+  /* 过程折叠专用色阶：只作用于本组件，避免影响设置页 / 侧栏等全局文本 */
+  --proc-ink: #101418;
+  --proc-ink-2: #4b5563;
+  --proc-ink-3: #5b6470;
+  --proc-surface: #f7f8fa;
+  --proc-surface-2: #eef1f4;
+  --proc-surface-3: #e6ebf0;
+  --proc-surface-4: #dde3e9;
+  --proc-line: #c9d2dc;
+  --proc-line-strong: #84909f;
+  --proc-accent-text: #2450e6;
   margin: 0 0 10px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--proc-line);
   border-radius: var(--radius-md);
   overflow: hidden;
   background: transparent;
+  position: relative;
   transition: background-color var(--t) var(--ease),
               border-color var(--t) var(--ease);
+}
+/* 连续步骤之间的连接线：把多步骤读成一条过程链，而不是互不相干的卡片。
+   线只占两步之间的 10px 间距，不改变原有排版高度。 */
+.step-connector {
+  --spine: #c9d2dc;
+  position: relative;
+  height: 10px;
+  margin-top: -10px;
+  pointer-events: none;
+}
+html[data-theme="dark"] .step-connector { --spine: #3f444a; }
+.step-connector::before {
+  content: '';
+  position: absolute;
+  left: 22px; top: 0; bottom: 0;
+  width: 1px;
+  background: var(--spine);
+}
+.process-fold::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--proc-line);
+  transition: opacity var(--t) var(--ease);
+}
+/* 展开后内层时间线接管左侧轴线，隐藏外层状态轨，避免两条竖线并排 */
+.process-fold:not(.collapsed)::before { opacity: 0; }
+.process-fold.running::before { background: var(--accent); }
+.process-fold.done::before { background: var(--ok); }
+.process-fold.has-fail::before { background: var(--danger); }
+.process-fold.stopped::before { background: var(--warn); }
+html[data-theme="dark"] .process-fold {
+  --proc-ink: #f5f7fa;
+  --proc-ink-2: #d5dae0;
+  --proc-ink-3: #b6bdc5;
+  --proc-surface: #242526;
+  --proc-surface-2: #2a2c2e;
+  --proc-surface-3: #313437;
+  --proc-surface-4: #393c3f;
+  --proc-line: #3f444a;
+  --proc-line-strong: #6f7b88;
+  --proc-accent-text: #8fa8ff;
+}
+html[data-theme="light"][data-contrast="high"] .process-fold {
+  --proc-ink-2: #33383d;
+  --proc-ink-3: #454b51;
+  --proc-line: #b6c0cb;
+  --proc-line-strong: #6f7b88;
+}
+html[data-theme="dark"][data-contrast="high"] .process-fold {
+  --proc-ink-2: #e7e9ee;
+  --proc-ink-3: #d5d8dd;
+  --proc-line: #6f7b88;
+  --proc-line-strong: #9aa6b2;
 }
 /* 展开态：轻微底色 + 实线边框，和正文段落区分开；
    收起态退回透明底，避免多个折叠头把正文挤成碎片。 */
 .process-fold:not(.collapsed) {
-  background: color-mix(in srgb, var(--bg-hover) 48%, transparent);
-  border-color: var(--border);
+  background: var(--proc-surface);
+  border-color: var(--proc-line-strong);
+  box-shadow: 0 1px 2px rgba(16, 20, 24, .04);
+}
+/* 展开态：头行换用 L2 面 + 分隔线，与收起态形成明确状态差 */
+.process-fold:not(.collapsed) .process-fold-head {
+  background: var(--proc-surface-2);
+  border-bottom: 1px solid var(--proc-line);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.process-fold:not(.collapsed) .process-fold-title { color: var(--proc-ink-2); }
+.process-fold:not(.collapsed) .process-fold-caret { color: var(--proc-ink-2); }
+/* 过程节点时间戳：统一小号数字，帮助按时间顺序追溯 */
+.process-fold .proc-ts {
+  flex: none;
+  color: var(--proc-ink-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.process-fold .proc-text > .proc-ts {
+  /* 与思考 / 工具组一致：时间贴右，形成可纵向扫读的时间列 */
+  float: right;
+  margin: 1px 0 2px 10px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  opacity: .85;
 }
 .process-fold.running { border-color: var(--accent-line); }
 .process-fold.has-fail { border-color: var(--danger-line); }
@@ -743,10 +835,10 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 }
 .process-fold-head {
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px;
+  padding: 9px 12px 9px 18px;
   min-height: 40px;
   border-radius: var(--radius-md);
-  color: var(--text-dim);
+  color: var(--proc-ink-3);
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
@@ -754,8 +846,41 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   transition: background-color var(--t-fast) var(--ease),
               color var(--t-fast) var(--ease);
 }
-.process-fold-head:hover { color: var(--text); background: var(--bg-hover); }
+.process-fold-head:hover { color: var(--proc-ink); background: var(--bg-hover); }
+.process-fold-head:active { background: var(--proc-surface-3); }
 .process-fold-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.process-fold-main {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; gap: 2px;
+}
+/* 标题与展开图标同一行：图标紧跟标题，不再固定到整行最右侧 */
+.process-fold-title-row {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0;
+}
+/* 收起态第二行：最后一句关键旁白，避免用户为了看结论反复展开 */
+.process-fold-summary {
+  display: block;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--proc-ink-3);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-normal);
+  line-height: 1.35;
+}
+.process-fold-summary:empty { display: none; }
+.process-fold:not(.collapsed) .process-fold-summary { display: none; }
+/* 收起态第二行：实际执行过的工具（动作 + 目标），保证折叠后仍能追溯关键节点；
+   与旁白摘要二选一，避免三行挤占高度 */
+.process-fold-events {
+  display: block;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--proc-ink-3);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-normal);
+  line-height: 1.35;
+}
+.process-fold-events:empty { display: none; }
+.process-fold:not(.collapsed) .process-fold-events { display: none; }
 /* 状态点保持简约：只用一个 6px 圆点，按运行 / 完成 / 失败 / 停止四色区分 */
 .process-fold-dot {
   flex: none; width: 6px; height: 6px; border-radius: 50%;
@@ -776,12 +901,14 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 /* 标题是折叠头唯一的主信息：「这一轮做了什么」；
    状态 / 步数 / 耗时各自独立，不再用四个小字段讲同一件事。 */
 .process-fold-title {
-  flex: 1; min-width: 0;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--proc-ink-3);
 }
 .process-fold.running .process-fold-title,
-.process-fold.has-fail .process-fold-title { color: var(--text); }
+.process-fold.has-fail .process-fold-title { color: var(--proc-ink); }
 /* 状态文字：颜色之外再给一句话，四态都能直接读出来；完成态最低调 */
 .process-fold-status {
   flex: none;
@@ -803,12 +930,12 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 }
 /* 折叠头右侧的「N 步 · N 步失败」：收起时也能看出这一轮做了多少事 */
 .process-fold-meta {
-  flex: none; font-size: var(--fs-xs); color: var(--text-dim);
+  flex: none; font-size: var(--fs-xs); color: var(--proc-ink-3);
   font-variant-numeric: tabular-nums;
   max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .process-fold-time {
-  flex: none; font-size: var(--fs-xs); color: var(--text-mute);
+  flex: none; font-size: var(--fs-xs); color: var(--proc-ink-3);
   font-variant-numeric: tabular-nums;
 }
 .process-fold-time:empty { display: none; }
@@ -836,16 +963,13 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .process-fold.collapsed .process-fold-caret { transform: rotate(-90deg); }
 .process-fold-body {
   padding: 8px 12px 10px;
-  border-top: 1px solid var(--border-subtle);
-  /* 过程步骤有自己的滚动条：主聊天不再被每一步推着走 */
-  max-height: min(38vh, 420px);
-  overflow-y: auto;
-  /* 不用 contain：内层滚到顶/底后让滚动链回主窗口，
-     否则用户在步骤区继续上翻会被“卡住”，看起来像抢走了滚动权。 */
+  border-top: 1px solid var(--proc-line);
+  /* 历史与流式一致：都随页面滚动，展开后完整展示每一步。
+     流式时不再单独做内层滚动容器——否则收尾替换成正式消息时会从
+     420px 跳到整轮高度，产生明显布局位移。 */
+  max-height: none;
+  overflow: visible;
   overscroll-behavior: auto;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
 }
 .process-fold-body::-webkit-scrollbar { width: 8px; height: 8px; }
 .process-fold-body::-webkit-scrollbar-track { background: transparent; }
@@ -864,15 +988,35 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .process-fold-body > *,
 .process-fold-body .chat-flow > * { flex: 0 0 auto; }
 .process-fold.collapsed .process-fold-body { display: none; }
-.process-fold.has-media .process-fold-body { max-height: min(50vh, 520px); }
+/* 展开时轻微淡入 + 上移，和 max-height 过渡一起形成“内容落下来”的反馈 */
+.process-fold:not(.collapsed) .process-fold-body {
+  animation: processFoldIn .18s var(--ease-out) both;
+}
+@keyframes processFoldIn {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .process-fold:not(.collapsed) .process-fold-body { animation: none; }
+}
 @media (max-width: 640px) {
-  .process-fold-body { max-height: min(34vh, 320px); }
-  .process-fold.has-media .process-fold-body { max-height: min(40vh, 380px); }
   .process-fold-meta { max-width: 46%; }
+  .process-fold-time { display: none; }
+  .process-fold-head { gap: 6px; }
+  /* 窄屏横向空间不够：标题允许两行（摘要与标题信息重叠，收起时先让位），
+     避免标题只剩「先看看…」这种无法识别的内容。 */
+  .process-fold .process-fold-summary { display: none; }
+  .process-fold .process-fold-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
+  }
 }
 /* 触屏：命中区拉到 48px，细条再准也难点 */
 @media (pointer: coarse) {
-  .process-fold-head { min-height: 48px; padding: 12px 14px; }
+  .process-fold-head { min-height: 48px; padding: 12px 14px 12px 18px; }
   .process-fold-fail { min-height: 30px; padding: 0 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -880,8 +1024,10 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   .process-fold.just-done { transition: none; }
 }
 .process-fold .chat-flow { margin: 0; }
-.process-fold .think, .process-fold .tool-group { margin: 0 0 6px; }
-.process-fold .think:last-child, .process-fold .tool-group:last-child { margin-bottom: 0; }
+.process-fold .think, .process-fold .tool-group, .process-fold .proc-text { margin: 0 0 6px; }
+.process-fold .think:last-child,
+.process-fold .tool-group:last-child,
+.process-fold .proc-text:last-child { margin-bottom: 0; }
 /* 视觉收束：过程折叠里不再套一层层「卡片」。
    思考 / 工具组只保留一条时间线，把层级让给最终答案。 */
 .process-fold .think,
@@ -895,39 +1041,182 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   position: relative;
   padding-left: 22px;
   border-left: 0;
+  color: var(--proc-ink-3);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
 }
-.process-fold .think-head { padding: 4px 6px; }
-.process-fold .think-body { border-top: 1px dashed var(--border-subtle); }
+.process-fold .think-head { padding: 4px 6px; color: var(--proc-ink-3); }
+.process-fold .think-body {
+  border-top: 1px dashed var(--proc-line);
+  color: var(--proc-ink-3);
+}
+/* 过程旁白：工具链中间的说明；短单句额外标成“一句话结论” */
+.process-fold .proc-text {
+  position: relative;
+  /* 与思考 / 工具组共用图标列：文字起点对齐，不因没有图标而左移 */
+  padding: 0 4px 0 38px;
+  color: var(--proc-ink-3);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+.process-fold .proc-text p { margin: 4px 0; }
+.process-fold .proc-text p:first-child { margin-top: 0; }
+.process-fold .proc-text p:last-child { margin-bottom: 0; }
+/* 步骤结论：每个步骤最后一段旁白；强调栏放在时间线内侧，避免打断轨道 */
+.process-fold .proc-text.is-conclusion {
+  padding: 8px 11px 8px 38px;
+  margin: 0 0 6px;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 13px 7px / 3px calc(100% - 14px) no-repeat,
+    color-mix(in srgb, var(--accent) 6%, var(--proc-surface));
+  color: var(--proc-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  line-height: 1.45;
+}
 .process-fold .tool-group {
   position: relative;
   padding-left: 22px;
 }
 .process-fold .tool-group-head {
-  padding: 4px 6px 4px 0;
-  border-left: 0;
+  padding: 5px 8px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--proc-line);
+  background: transparent;
+  color: var(--proc-ink-3);
+}
+/* 工具组内部不再画第二条竖线：层级交给步骤轨道与工具行节点 */
+.process-fold .tool-group-body::before { display: none; }
+/* 工具事件直接铺在时间线上：不再套工具组，卡片本身作为节点 */
+.process-fold .chat-flow > .tool-card {
+  position: relative;
+  margin: 0 0 6px;
+  padding-left: 22px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.process-fold .chat-flow > .tool-card .tool-head { padding: 4px 6px; }
+.process-fold .chat-flow > .tool-card .tool-result { margin-top: 2px; }
+/* Skill / 后台探索 / 验收判定卡也是时间线节点：透明、无边框、左侧留出节点位，
+   避免不透明卡片遮住 .chat-flow 的连续竖线。 */
+.process-fold .chat-flow > .skcard,
+.process-fold .chat-flow > .explore-batch-card,
+.process-fold .chat-flow > .review-card {
+  position: relative;
+  margin: 0 0 6px;
+  padding: 0 0 0 22px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.process-fold .chat-flow > .skcard .skcard-head,
+.process-fold .chat-flow > .explore-batch-card .explore-batch-head {
+  padding: 4px 6px;
+}
+/* 验收卡：头部 / 列表 / 差距都贴着时间线排版，不再是一张独立浮卡 */
+.process-fold .chat-flow > .review-card .review-head {
+  padding: 4px 6px;
   background: transparent;
 }
-/* 时间线：每条步骤左侧一个节点 + 一条竖向连接线 */
+.process-fold .chat-flow > .review-card .review-crits { padding: 2px 6px; }
+.process-fold .chat-flow > .review-card .review-gaps,
+.process-fold .chat-flow > .review-card .review-next { padding: 2px 6px 4px; }
+.process-fold .chat-flow > .review-card.pass .review-verdict { color: var(--ok); }
+.process-fold .chat-flow > .review-card.fail .review-verdict { color: var(--danger); }
+/* 正在执行的工具步骤：节点与行首轻微强调 */
+.process-fold .chat-flow > .tool-card.is-current::before {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.process-fold .chat-flow > .tool-card.is-current .tool-head {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.process-fold .chat-flow > .tool-card.failed::before,
+.process-fold .chat-flow > .tool-card.timed-out::before {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+/* 步骤边界：时间线上的一个轻量节点，不是独立折叠卡 */
+.process-fold .step-node {
+  position: relative;
+  margin: 6px 0;
+  padding: 4px 0 0 22px;
+  color: var(--proc-ink-2);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: .02em;
+}
+.process-fold .step-node-label {
+  display: flex; align-items: center; gap: 8px;
+}
+.process-fold .step-node-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--proc-line);
+  opacity: .55;
+}
+/* 时间线：整条 flow 画一根连续竖线，节点只负责自己的圆点；
+   这样多事件之间不会出现一段一段的断线。 */
+.process-fold .chat-flow {
+  position: relative;
+}
+.process-fold .chat-flow::before {
+  content: '';
+  position: absolute;
+  left: 9px; top: 10px; bottom: 10px;
+  width: 1px;
+  background: var(--proc-line);
+  pointer-events: none;
+}
+/* 时间线：每条步骤左侧一个节点 + 一条竖向连接线（思考 / 旁白 / 工具组 / 工具事件共用一条） */
 .process-fold .think::before,
-.process-fold .tool-group::before {
+.process-fold .tool-group::before,
+.process-fold .proc-text::before,
+.process-fold .chat-flow > .tool-card::before,
+.process-fold .chat-flow > .skcard::before,
+.process-fold .chat-flow > .explore-batch-card::before,
+.process-fold .chat-flow > .review-card::before,
+.process-fold .step-node::before {
   content: '';
   position: absolute;
   left: 6px; top: 10px;
   width: 7px; height: 7px;
   border-radius: 50%;
-  background: var(--bg);
-  border: 1.5px solid var(--border);
+  background: var(--proc-surface);
+  border: 1.5px solid var(--proc-line);
 }
+/* 步骤节点用更结实的边界，和时间线里的事件节点区分开 */
+.process-fold .step-node::before { border-color: var(--proc-line-strong); }
 .process-fold .think::after,
-.process-fold .tool-group::after {
+.process-fold .tool-group::after,
+.process-fold .proc-text::after,
+.process-fold .chat-flow > .tool-card::after,
+.process-fold .chat-flow > .skcard::after,
+.process-fold .chat-flow > .explore-batch-card::after,
+.process-fold .chat-flow > .review-card::after,
+.process-fold .step-node::after {
   content: '';
   position: absolute;
   left: 9px; top: 22px; bottom: -6px;
   width: 1px;
-  background: var(--border-subtle);
+  background: var(--proc-line);
 }
 .process-fold .think:last-child::after,
-.process-fold .tool-group:last-child::after { display: none; }
+.process-fold .tool-group:last-child::after,
+.process-fold .proc-text:last-child::after,
+.process-fold .chat-flow > .tool-card:last-child::after,
+.process-fold .chat-flow > .skcard:last-child::after,
+.process-fold .chat-flow > .explore-batch-card:last-child::after,
+.process-fold .chat-flow > .review-card:last-child::after,
+.process-fold .step-node:last-child::after { display: none; }
 .process-fold .tool-group.failed::before {
   border-color: var(--danger);
   background: var(--danger-soft);
@@ -937,11 +1226,37 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-.process-fold .tool-group.current .tool-group-head {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+/* 验收节点：通过 / 未通过用节点颜色直接区分 */
+.process-fold .chat-flow > .review-card.pass::before {
+  border-color: var(--ok);
+  background: var(--ok-soft);
 }
-.process-fold .tool-group .tool-card {
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
+.process-fold .chat-flow > .review-card.fail::before {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.process-fold .tool-group.current .tool-group-head {
+  background: color-mix(in srgb, var(--accent) 7%, var(--proc-surface-2));
+  color: var(--proc-ink);
+}
+.process-fold .tool-group .tool-card { background: transparent; }
+.process-fold .tool-group .tool-card + .tool-card {
+  border-top: 1px solid var(--proc-line);
+}
+.process-fold .tool-card .tool-name { color: var(--proc-ink); }
+.process-fold .tool-card .tool-arg { color: var(--proc-ink-2); }
+.process-fold .tool-card .tool-meta {
+  color: var(--proc-ink-3);
+  opacity: 1;
+}
+.process-fold .tool-card .tool-state { color: var(--proc-ink-2); }
+.process-fold .tool-card .tool-caret { color: var(--proc-ink-3); }
+.process-fold .tool-card .tool-preview { color: var(--proc-ink-3); }
+.process-fold .tool-card .tool-path { color: var(--proc-accent-text); }
+.process-fold .tool-card .tool-result {
+  background: var(--proc-surface-3);
+  border-top-color: var(--proc-line);
+  color: var(--proc-ink-2);
 }
 /* 「查看失败」跳转后的短暂高亮 */
 .process-fold .tool-card.flash-fail,
@@ -950,7 +1265,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-/* 过程里的中间正文已改为普通正文段（.content），不再有灰底的小字排版 */
+/* 过程旁白使用 .proc-text（小字、时间线节点）；最终答案仍是普通 .content */
 /* 自动续跑的轻提示：说明「这一轮不是结束，是它自己在继续」 */
 .auto-continue {
   align-self: flex-start;
@@ -1655,4 +1970,7 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
               border-color var(--t-fast) var(--ease);
 }
 .tool-lazy:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
+/* 懒建卡占位：展开前不占布局；时间线里与节点文字左对齐 */
+.tool-slot { display: none; }
+.process-fold .chat-flow > .tool-lazy { margin: 6px 0 6px 22px; }
 

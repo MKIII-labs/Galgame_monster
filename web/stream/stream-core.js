@@ -79,6 +79,8 @@ async function streamChat(extra, resume, attach, opts) {
   // 标记「这是尚未落库的实时行」：断流后回放接管时靠它撤掉旧行，
   // 否则同一轮会出现「半截实时行 + 从头回放的新行」两份。
   if (row) row.dataset.live = '1';
+  // 本轮验收报告：实时作为时间线节点挂进 flow，收尾重排后据此重新挂回。
+  if (row) row._acceptanceReports = [];
   // 把这一轮**整条消息**装进 host：切走时 #chat 会被重建，host 只是离开文档，节点与事件都还在。
   // 必须包住 row 本身而不是 row._wrap —— 否则切回来时 attachStreamHost 会把 host 移到 #chat 下，
   // .content-wrap 脱离 .msg，max-width / 居中 / 内边距全部失效（表现为内容贴满两侧）。
@@ -437,6 +439,7 @@ async function streamChat(extra, resume, attach, opts) {
     const kind = flowKind();
     rec.label.textContent = flowTitle(rec);
     rec.wrap.classList.remove('running');
+    rec.wrap.setAttribute('aria-busy', 'false');
     rec.wrap.classList.toggle('done', isLast ? (!kind || kind === 'done') : true);
     rec.wrap.classList.toggle('stopped', isLast && kind === 'stopped');
     rec.wrap.classList.toggle('is-older', !isLast);
@@ -497,7 +500,9 @@ async function streamChat(extra, resume, attach, opts) {
     if (!rec || rec.done) return;
     rec.done = true;
     const failed = styleFlow(rec, isLast);
-    if (!failed) scheduleFlowCollapse(rec);
+    // 最后一组完成时保持展开：过程事件留在视线里（参考图的行为）；
+    // 更早的步骤照旧自动收起，避免多步任务把页面撑满。
+    if (!failed && !isLast) scheduleFlowCollapse(rec);
   };
   const closeCurrentFlow = () => {
     if (!flowWrap || !flow) return;
@@ -537,10 +542,17 @@ async function streamChat(extra, resume, attach, opts) {
     c.appendChild(cur);
     answerClosed = false;
   };
+  // 流式节点也带时间：与历史回显一致，收尾重排时同一位置不会突然多出 / 少掉时间。
+  const liveTs = () => Math.floor(Date.now() / 1000);
+  const stampProc = (el, headSel) => {
+    if (!el || typeof appendProcTime !== 'function') return;
+    appendProcTime(el.querySelector(headSel), liveTs());
+  };
   const ensureFlow = () => {
     if (flow) return flow;
     flowWrap = document.createElement('div');
-    flowWrap.className = 'process-fold running';
+    flowWrap.className = 'process-fold running live';
+    flowWrap.setAttribute('aria-busy', 'true');
     // 与历史回显共用一个头部构造，避免两边字段 / 顺序各写一套
     const parts = buildFoldHead({ title: '正在处理…', status: '进行中' });
     const head = parts.head;
@@ -570,7 +582,7 @@ async function streamChat(extra, resume, attach, opts) {
     const toggle = () => {
       rec.toggled = true;
       const next = !foldIsOpen(selfWrap, 'collapsed');
-      foldTransition(selfWrap, body, next, { cls: 'collapsed' });
+      foldTransition(selfWrap, body, next, { cls: 'collapsed', ms: 180 });
       if (next && typeof expandFoldSteps === 'function') expandFoldSteps(body);
       head.setAttribute('aria-expanded', next ? 'true' : 'false');
     };
@@ -1200,6 +1212,14 @@ async function streamChat(extra, resume, attach, opts) {
           liveBox = null;
           tailBox = null;
           textNode = null;
+          // 第二步起在时间线上补「步骤 N」节点，与历史回显保持同一结构。
+          if (Number(obj.n) > 1) {
+            const sn = document.createElement('div');
+            sn.className = 'step-node';
+            sn.innerHTML = '<span class="step-node-label" role="heading" aria-level="3">步骤 '
+              + obj.n + '</span>';
+            ensureFlow().appendChild(sn);
+          }
           thinkBox = buildThinkBlock('', false);
           thinkBox._step = obj.n || 0;
           thinkBox._label.textContent = '步骤 ' + (obj.n || 1) + ' · 思考中…';
@@ -1208,6 +1228,7 @@ async function streamChat(extra, resume, attach, opts) {
           phase = 'think';
           phaseAt = Date.now();
           ensureFlow().appendChild(thinkBox);
+          stampProc(thinkBox, '.think-head');
           followProcessStep(thinkBox);
         } else if (obj.type === 'subagent_start') {
           const s = subagentRow(obj.id, obj.group);
@@ -1294,6 +1315,7 @@ async function streamChat(extra, resume, attach, opts) {
             thinkBox._step = row._toolStep || 1;
             thinkBox._label.textContent = '步骤 ' + thinkBox._step + ' · 思考中…';
             ensureFlow().appendChild(thinkBox);
+            stampProc(thinkBox, '.think-head');
           }
           thinkBox._body.textContent += obj.text;
           liveReasoning(live, obj.text, reasoningRetry);
@@ -1525,6 +1547,7 @@ async function streamChat(extra, resume, attach, opts) {
               && typeof buildSkillCard === 'function') {
             const sk = buildSkillCard(obj.name, obj.args);
             ensureFlow().appendChild(sk);
+            stampProc(sk, '.skcard-head');
             followProcessStep(sk);
             if (typeof updateFlowMeta === 'function') updateFlowMeta(row);
             const sq = (row._skillQueue = row._skillQueue || {});
@@ -1536,20 +1559,20 @@ async function streamChat(extra, resume, attach, opts) {
             scrollToBottom();
             continue;
           }
-          // 普通对话走过程流（工具组直接进 flow），不再需要末尾的 tool-list 容器
-          if (!row._flow && !row._toolsBox) {
-            row._toolsBox = document.createElement('div');
-            row._toolsBox.className = 'tool-list';
-            row._wrap.appendChild(row._toolsBox);
-            keepLiveLast();
-          }
+          // 普通对话走过程流：模型没先思考就直接调工具时，也要先建时间线，
+          // 不能再退回末尾的 tool-list / 工具组。
+          ensureFlow();
           const _li = liveTool(live, obj.name, obj.args);
           (liveToolQ[obj.name] = liveToolQ[obj.name] || []).push(_li);
           const card = buildToolCard(obj.name, obj.args, true);
           const g = toolGroup(row);        // 归进「步骤组」，标题实时更新
-          // 新步骤自动展开：上一步收起的组如果又被复用，先展开再放卡片
-          if (g.el.classList.contains('collapsed')) setToolGroupOpen(g, true, false);
+          // 新步骤自动展开：上一步收起的组如果又被复用，先展开再放卡片；
+          // 用户手动收起过的组不抢开。
+          if (g.el.classList.contains('collapsed') && !g.userToggled) {
+            setToolGroupOpen(g, true, false);
+          }
           g.body.appendChild(card);
+          stampProc(card, '.tool-head');
           g.pending++;
           // 记下当前步骤，组头显示「正在修改 xxx」而不是笼统的「运行中…」
           g.current = { name: obj.name,
@@ -1588,7 +1611,9 @@ async function streamChat(extra, resume, attach, opts) {
           liveToolDone(live, _lq && _lq.length ? _lq.shift() : -1, obj);
           const q = row._toolQueue && row._toolQueue[obj.name];
           const card = q && q.length ? q.shift() : null;
-          if (card) finishToolCard(card, obj);
+          // 同一轮里第二张起不再自动展开短结果，和历史的「多工具不铺开」保持一致。
+          const priorDone = row._toolGroup ? row._toolGroup.done : 0;
+          if (card) finishToolCard(card, obj, { noInline: priorDone >= 1 });
           // 智能体打开预览：工具结果里带 GM_PREVIEW_URL 时，直接弹出 IDE 预览面板
           if (isCur() && typeof idePreviewOpenProxy === 'function') {
             const m = /GM_PREVIEW_URL:(\S+)/.exec(String(obj.result || ''));
@@ -1808,11 +1833,15 @@ async function streamChat(extra, resume, attach, opts) {
       // 正文按段落 + 提问卡按真实位置排开。后台会话不重绘。
       const rebuild = !bg && doneBlocks && doneBlocks.length;
       if (rebuild) {
-        // 收尾重排默认收起；只有用户手动展开过（toggled）才沿用展开状态
+        // 收尾重排：最后一组默认保持展开（过程事件留在视线里），更早的步骤默认收起；
+        // 用户手动开合过的组以用户选择为准。
         const alive = liveFlows.filter((rec) => rec.wrap && rec.wrap.isConnected);
-        const openMap = alive.map((rec) => (rec.toggled
-          ? !rec.wrap.classList.contains('collapsed') : false));
-        const wasOpen = openMap.length ? openMap[openMap.length - 1] : false;
+        const openMap = alive.map((rec, i) => (rec.toggled
+          ? !rec.wrap.classList.contains('collapsed')
+          : i === alive.length - 1));
+        const wasOpen = openMap.length ? openMap[openMap.length - 1] : true;
+        const memBase = doneMsgIdx != null ? 'm' + doneMsgIdx
+          : (row.dataset.idx != null ? 'm' + row.dataset.idx : '');
         // 重排会换掉整段 DOM：记下视口里第一条过程折叠的位置，重建后补偿滚动，
         // 避免「正在看第 4 条，收尾时页面跳走」。
         const scroller = (typeof chatBox === 'function') ? chatBox() : null;
@@ -1827,8 +1856,7 @@ async function streamChat(extra, resume, attach, opts) {
                                      (endReason && endReason.kind) || '',
                                      { tools: doneTools || [], open: wasOpen,
                                        openMap: openMap, askReadonly: true,
-                                       foldKeyBase: row.dataset.idx != null
-                                         ? 'm' + row.dataset.idx : '' });
+                                       foldKeyBase: memBase });
         row._lastView = view;
         // 流式期间创建的所有过程组、正文段、提问卡作废，统一按落库的块重排
         liveFlows.forEach((rec) => { if (rec.wrap) rec.wrap.remove(); });
@@ -1841,12 +1869,19 @@ async function streamChat(extra, resume, attach, opts) {
           ? row._usageEl : null;
         const put = (n) => row._wrap.insertBefore(n, tail);
         view.segments.forEach(put);
+        if (typeof ensureStepConnectors === 'function') ensureStepConnectors(row._wrap);
         if (foldAnchor) {
           const folds2 = row._wrap.querySelectorAll('.process-fold');
           const el = folds2[foldAnchor.i];
           if (el) scroller.scrollTop += el.getBoundingClientRect().top - foldAnchor.top;
         }
         row._flows = view.flows || [];
+        // 把收尾时的开合状态写进折叠记忆：刷新 / 切会话回来时与刚才看到的保持一致。
+        // 记忆键按「重建后的过程组序号」写，不能用流式期间的组数——流式可能一步一组，
+        // 历史回显是单条时间线，两者数量对不上会导致刷新后找不到记忆。
+        if (memBase && view.flows.length && typeof foldMemSet === 'function') {
+          foldMemSet(foldMemKey(memBase, view.flows.length - 1), wasOpen);
+        }
         const lastFlow = view.flows && view.flows.length
           ? view.flows[view.flows.length - 1] : null;
         row._flowWrap = lastFlow ? lastFlow.wrap : null;
@@ -1856,6 +1891,11 @@ async function streamChat(extra, resume, attach, opts) {
         row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
         row._flowTime = null;
         row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
+        // 验收卡是过程时间线节点：收尾重排会换掉整段 DOM，按原顺序重新挂回新 flow。
+        if (Array.isArray(row._acceptanceReports) && row._acceptanceReports.length
+            && typeof acceptanceReviewRender === 'function') {
+          row._acceptanceReports.forEach((rep) => acceptanceReviewRender(row, rep, true));
+        }
         view.parts.forEach((p) => {
           if (p.classList.contains('ask-card')) row._asks.push(p);
           else row._secs.push(p);

@@ -4720,14 +4720,19 @@ function planReviewDone(row, obj) {
 }
 
 /* ---------- 验收子代理判定卡（独立 AI 打分 + 证据 + 差距） ---------- */
-function acceptanceReviewRender(row, report) {
+// replay=true：收尾重排后把已有报告重新挂回新的时间线，不重复记入 row._acceptanceReports。
+function acceptanceReviewRender(row, report, replay) {
   const wrap = row && row._wrap;
   if (!wrap || !report) return;
+  if (!replay) {
+    (row._acceptanceReports = row._acceptanceReports || []).push(report);
+  }
   const pass = !!report.passed;
   const crit = Array.isArray(report.criteria) ? report.criteria : [];
   const gaps = Array.isArray(report.gaps) ? report.gaps : [];
   const card = document.createElement('div');
   card.className = 'review-card ' + (pass ? 'pass' : 'fail');
+  card.dataset.verdict = pass ? 'pass' : 'fail';
   const critHtml = crit.map((c) => {
     const okc = !!c.passed;
     const ev = c.evidence ? '<span class="review-ev">' + escapeHtml(String(c.evidence)) + '</span>' : '';
@@ -4751,6 +4756,19 @@ function acceptanceReviewRender(row, report) {
     (report.next_action
       ? '<div class="review-next">下一步：' + escapeHtml(String(report.next_action)) + '</div>'
       : '');
+  // 验收结论是过程的一部分：直接作为时间线节点挂在 chat-flow 末尾，
+  // 收尾重排后由 replay 重新挂回新时间线，不再作为脱离折叠的独立卡。
+  const flow = row._flow
+    || (row._flowWrap && row._flowWrap.querySelector('.chat-flow'))
+    || (() => {
+      const flows = wrap.querySelectorAll('.process-fold .chat-flow');
+      return flows.length ? flows[flows.length - 1] : null;
+    })();
+  if (flow) {
+    flow.appendChild(card);
+    return;
+  }
+  // 极端情况：这一轮没有过程折叠（只有计划 / 极简回合），退回消息末尾。
   if (row._toolsBox && row._toolsBox.parentNode === wrap) {
     wrap.insertBefore(card, row._toolsBox.nextSibling);
   } else {
@@ -5290,12 +5308,14 @@ function buildToolCard(name, args, collapse) {
     '<div class="tool-head">' +
       '<span class="tool-ico">' + icon(info[0]) + '</span>' +
       '<span class="tool-name">' + escapeHtml(info[1]) + '</span>' +
+      // 展开箭头紧跟工具名：和折叠头一致，不再固定到整行最右侧
+      '<span class="tool-caret">' + icon('chevron') + '</span>' +
       (gi && gi.risk ? '<span class="tool-git-risk">高危</span>' : '') +
       '<span class="tool-arg">' + toolArgHtml(name, args) + '</span>' +
       '<span class="tool-meta"></span>' +
+      '<span class="tool-preview"></span>' +
       '<span class="tool-state">执行中…</span>' +
       '<span class="tool-stat"></span>' +
-      '<span class="tool-caret">' + icon('chevron') + '</span>' +
     '</div>' +
     '<pre class="tool-result"></pre>' +
     '<div class="tool-actions"></div>';
@@ -5331,9 +5351,9 @@ function buildToolCard(name, args, collapse) {
       cls: 'open', positive: true, ms: 180,
     });
   };
-  toolHead.setAttribute('aria-expanded', 'false');
+  // 可访问性等结果到达后再补：没有结果的卡不是按钮，不该进 Tab 顺序。
+  card._toolToggle = toolToggle;
   toolHead.addEventListener('click', toolToggle);
-  makeClickable(toolHead, toolToggle, '展开 / 收起工具结果');
   // 路径可点击：切到 IDE 模式并在应用内打开（stopPropagation 避免触发上面的折叠）
   card.querySelectorAll('.tool-path').forEach((a) => {
     a.addEventListener('click', (e) => {
@@ -5489,16 +5509,26 @@ function applyToolResultImage(card, result) {
     const f = card.closest && card.closest('.process-fold');
     if (f) f.classList.add('has-media');
   }, 0);
-  // 截图到达时工具组可能已经被自动收起：直接展开，别让图片藏在 0 高度里
+  // 截图到达时工具组可能已经被自动收起：直接展开，别让图片藏在 0 高度里。
+  // 用户手动收起过的组保持用户选择。
   const group = card.closest && card.closest('.tool-group');
-  if (group && group.classList.contains('collapsed')) {
-    group.classList.remove('collapsed');
-    const gb = group.querySelector('.tool-group-body');
-    if (gb) gb.style.maxHeight = '';
+  if (group && group.classList.contains('collapsed')
+      && !(group._group && group._group.userToggled)) {
+    if (group._group && typeof setToolGroupOpen === 'function') {
+      setToolGroupOpen(group._group, true, false);
+    } else {
+      group.classList.remove('collapsed');
+      const gb = group.querySelector('.tool-group-body');
+      if (gb) {
+        gb.inert = false;
+        gb.removeAttribute('aria-hidden');
+        gb.style.maxHeight = '';
+      }
+    }
   }
 }
 
-function finishToolCard(card, obj) {
+function finishToolCard(card, obj, opts) {
   obj = obj || {};
   card.classList.remove('running');
   card.classList.remove('streaming');
@@ -5513,6 +5543,16 @@ function finishToolCard(card, obj) {
     if (obj.ms != null) bits.push(fmtToolMs(obj.ms));
     if (parseInt(obj.lines, 10) > 1) bits.push(obj.lines + ' 行');
     meta.textContent = bits.join(' · ');
+  }
+  // 命令 / 搜索 / 诊断类工具给一行结果预览；点开完整结果后由 CSS 隐藏
+  const toolName = String(obj.name || card._toolName || '');
+  const preview = card.querySelector('.tool-preview');
+  if (preview) {
+    const show = /run_command|search|fetch|web|lsp|git|render|computer_/i.test(toolName);
+    const line = show
+      ? (String(obj.result || '').trim().split(/\r?\n/).find((x) => x.trim()) || '').trim()
+      : '';
+    preview.textContent = line.length > 56 ? line.slice(0, 55) + '…' : line;
   }
   // 写文件的工具卡：右侧补上和「文件改动卡」一致的 +adds −dels（口径同 ideReviewCounts）
   const stat = card.querySelector('.tool-stat');
@@ -5532,89 +5572,123 @@ function finishToolCard(card, obj) {
     pre.textContent = obj.result;
     card.classList.add('has-result');
     applyToolResultImage(card, obj.result);
-    // P2-2：短结果直接展开，省掉「再点一次工具卡」这一层
+    // P2-2：短结果直接展开，省掉「再点一次工具卡」这一层。
+    // 多工具轮次里不再逐张展开：几十张短结果会把时间线拉得很长。
     const txt = String(obj.result);
     const short = txt.length <= INLINE_TOOL_CHARS
       && txt.split('\n').length <= INLINE_TOOL_LINES;
+    const noInline = !!(opts && opts.noInline);
     // 带截图的结果不自动展开：媒体块本来就单独展示，再展开文本会重复占位
-    if (short && !card.querySelector('.tool-result-media')) {
+    if (short && !noInline && !card.querySelector('.tool-result-media')) {
       card.classList.add('open');
       const th = card.querySelector('.tool-head');
       if (th) th.setAttribute('aria-expanded', 'true');
     }
   }
   if (obj.undo) addWriteActions(card, obj);
+  syncToolCardAffordance(card);
 }
 
-/* ---------- 一轮的工具调用归成一个可折叠「步骤组」（Trae 式：一行一步骤） ---------- */
+/* 只有「真的有结果可展开」的工具卡才是按钮：没有结果时不进 Tab 顺序，
+   也不暴露 role=button / aria-expanded，避免按了没反应的假折叠入口。 */
+function syncToolCardAffordance(card) {
+  const head = card && card.querySelector('.tool-head');
+  if (!head) return;
+  if (!card.classList.contains('has-result')) {
+    head.removeAttribute('tabindex');
+    head.removeAttribute('role');
+    head.removeAttribute('aria-label');
+    head.removeAttribute('aria-expanded');
+    return;
+  }
+  if (!head._a11yReady) {
+    makeClickable(head, card._toolToggle || (() => {}), '展开 / 收起工具结果');
+    head._a11yReady = true;
+  }
+  head.setAttribute('aria-expanded', card.classList.contains('open') ? 'true' : 'false');
+}
+
+/* ---------- 一轮的工具调用归成一个「步骤组」 ----------
+   过程折叠内（row._flow 存在）只保留一行汇总，不再单独折叠：
+   折叠层级压到「过程折叠 + 工具卡」两层，避免三层折叠互相遮挡。
+   旧消息没有过程流时仍沿用原来的可折叠步骤组。 */
 function toolGroup(row) {
   if (row._toolGroup) {
+    // 平铺组没有组 DOM，一直复用直到流程关闭
+    if (row._toolGroup.flat) return row._toolGroup;
     // 已有组属于当前这条过程折叠才复用；属于上一条折叠时另起一组，
     // 否则新步骤会被追加到旧折叠里，打开旧折叠看到的是最后一步。
     if (!row._flow || row._toolGroup.el.parentNode === row._flow) return row._toolGroup;
     row._toolGroup = null;
   }
+  // 过程流内（含懒加载展开后的工具容器）一律平铺：工具卡直接作为时间线节点，
+  // 不再生成工具组这一层折叠 / 汇总行。
+  const flatTarget = row._flow
+    || (row._toolsBox && row._toolsBox.closest && row._toolsBox.closest('.chat-flow')
+      ? row._toolsBox : null);
+  const flat = !!flatTarget;
   const el = document.createElement('div');
-  el.className = 'tool-group running';
+  el.className = 'tool-group running' + (flat ? ' static' : '');
   el.innerHTML =
     '<div class="tool-group-head">' +
       '<span class="tool-group-ico">' + icon('gear') + '</span>' +
       '<span class="tool-group-title">运行中…</span>' +
-      '<span class="tool-caret">' + icon('chevron') + '</span>' +
+      (flat ? '' : '<span class="tool-caret">' + icon('chevron') + '</span>') +
     '</div>' +
     '<div class="tool-group-body"></div>';
   const gHead = el.querySelector('.tool-group-head');
-  const g = { el: el, body: el.querySelector('.tool-group-body'),
+  const g = { el: el, body: flat ? flatTarget : el.querySelector('.tool-group-body'),
               pending: 0, done: 0, ms: 0, failed: 0, kinds: {},
-              current: null, userToggled: false, hTimer: null,
+              current: null, userToggled: false, static: flat, flat: flat,
               row: row, step: row._toolStep || 0 };
-  gHead.addEventListener('click', () => setToolGroupOpen(g, el.classList.contains('collapsed'), true));
-  makeClickable(gHead, () => setToolGroupOpen(g, el.classList.contains('collapsed'), true),
-                '展开 / 收起这组工具');
-  // 有过程流就放进流里（与思考块按时间线排开），否则退回旧的末尾容器
-  if (row._flow) row._flow.appendChild(el);
-  else if (row._toolsBox) row._toolsBox.appendChild(el);
-  else row._wrap.appendChild(el);
+  el._group = g;
+  if (!flat) {
+    gHead.addEventListener('click', () => setToolGroupOpen(g, el.classList.contains('collapsed'), true));
+    makeClickable(gHead, () => setToolGroupOpen(g, el.classList.contains('collapsed'), true),
+                  '展开 / 收起这组工具');
+    // 有过程流就放进流里（与思考块按时间线排开），否则退回旧的末尾容器
+    if (row._flow) row._flow.appendChild(el);
+    else if (row._toolsBox) row._toolsBox.appendChild(el);
+    else row._wrap.appendChild(el);
+  }
   row._toolGroup = g;
   return g;
 }
 
-/* 展开 / 收起：用实测高度做过渡 —— max-height 写死会在长组上截断，动画也会「先跳一半」 */
+/* 展开 / 收起：与外层折叠、工具卡统一 180ms；收起时把内容移出焦点顺序，
+   避免键盘 / 读屏进入被裁剪的区域。 */
 function setToolGroupOpen(g, open, byUser) {
-  if (!g) return;
+  if (!g || g.static) return;
   const head = g.el.querySelector('.tool-group-head');
-  clearTimeout(g.hTimer);
-  if (open) {
-    g.el.classList.remove('collapsed');
-    g.body.style.maxHeight = g.body.scrollHeight + 'px';
-    g.hTimer = setTimeout(() => {
-      if (!g.el.classList.contains('collapsed')) g.body.style.maxHeight = '';
-    }, 240);
-  } else {
-    g.body.style.maxHeight = g.body.scrollHeight + 'px';
-    void g.body.offsetHeight;            // 先落一次高度，0 才有过渡起点
-    g.body.style.maxHeight = '0px';
-    g.el.classList.add('collapsed');
-  }
+  const body = g.body;
+  body.inert = !open;
+  if (open) body.removeAttribute('aria-hidden');
+  else body.setAttribute('aria-hidden', 'true');
+  if (!open && body.contains(document.activeElement) && head) head.focus();
+  foldTransition(g.el, body, open, {
+    cls: 'collapsed',
+    ms: 180,
+    // foldTransition 结束时清空内联高度；收起态要把 0 高度落回去，
+    // 否则 body 会按内容重新撑开（透明但仍占位）。
+    done: () => { if (!open) body.style.maxHeight = '0px'; },
+  });
   if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if (byUser) g.userToggled = true;
+  if (byUser) {
+    g.userToggled = true;
+    // 给外层展开逻辑留标记：用户手动收起过的组，不再被自动打开
+    g.el.dataset.userToggled = open ? 'open' : 'closed';
+  }
 }
 
 // 本轮结束 / 历史回显：默认折成一行；用户手动展开过就不再自动收。
 // 有失败的步骤不收：错误必须留在视线里（折叠起来用户就看不见问题了）。
 function autoCollapseToolGroup(g) {
-  if (!g || g.pending > 0 || g.userToggled || g.failed > 0) return;
+  if (!g || g.static || g.pending > 0 || g.userToggled || g.failed > 0) return;
   if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(g.el)) return;
   // 工具卡里有实机截图：不要自动收起，否则图片被折叠在 0 高度里
   if (g.el.querySelector('.tool-card.has-media')) return;
   if (g.el.classList.contains('collapsed')) return;
-  // 先落到实测高度再收：直接从 auto 跳到 0 没有过渡起点，看起来就是「啪」地消失
-  g.body.style.maxHeight = g.body.scrollHeight + 'px';
-  void g.body.offsetHeight;
-  g.el.classList.add('collapsed');
-  g.body.style.maxHeight = '0px';
-  const head = g.el.querySelector('.tool-group-head');
-  if (head) head.setAttribute('aria-expanded', 'false');
+  setToolGroupOpen(g, false, false);
 }
 
 function toolGroupTitle(g) {
@@ -5651,6 +5725,8 @@ function toolGroupTitle(g) {
     // 不存的话每次刷新都会把上一次的秒数再叠一遍。
     g.el._titleBase = s;
     t.textContent = s;
+    // 平铺模式下工具组没有 DOM，把实时进度写到过程折叠头
+    if (g.flat && g.row && g.row._flowLabel) g.row._flowLabel.textContent = s;
     return;
   }
   const kinds = Object.keys(g.kinds)
@@ -5668,6 +5744,7 @@ function toolGroupTitle(g) {
   if (g.failed) s += ' · ' + g.failed + ' 个失败';
   g.el._titleBase = s;
   t.textContent = s;
+  if (g.flat && g.row && g.row._flowLabel) g.row._flowLabel.textContent = s;
   // 每完成一步都刷新过程折叠头的「N 步 / N 步失败」，收起时也能看出这一轮的规模
   if (typeof updateFlowMeta === 'function') updateFlowMeta(g.row);
 }
@@ -6414,78 +6491,8 @@ function bindAskInputSync(card) {
 }
 
 // 历史回显：把 assistant 消息里保存的工具记录渲染出来
-const LAZY_TOOLS = 24;   // 历史消息里工具卡超过这个数就折叠成一个入口
-
-function renderToolLog(wrap, tools) {
-  if (!tools || !tools.length) return;
-  // 历史里动辄 200–300 张工具卡（每张还带一段 diff），光是节点就上万。
-  // 先只给一个入口，点开再建节点 —— 首屏/切会话的成本直接降一个数量级。
-  if (tools.length > LAZY_TOOLS) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'tool-lazy';
-    const kinds = {};
-    tools.forEach((t) => { kinds[t.tool] = (kinds[t.tool] || 0) + 1; });
-    const top = Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0];
-    const label = (TOOL_LABELS[top] || [null, top])[1] || top;
-    chip.textContent = '工具调用 ' + tools.length + ' 次（' +
-      (tools.length > 1 ? label + ' 为主' : label) + '）· 点击展开';
-    let done = false;
-    chip.onclick = () => {
-      if (done) return;
-      done = true;
-      const holder = document.createElement('div');
-      buildToolLog(holder, tools);
-      chip.replaceWith(holder);
-    };
-    wrap.appendChild(chip);
-    appendExploreBatchCards(wrap, tools);
-    appendDiagramCards(wrap, tools);
-    appendSkillCards(wrap, tools);            // Skill 不进折叠，懒展开时也常驻
-    return;
-  }
-  buildToolLog(wrap, tools);
-}
-
-function buildToolLog(wrap, tools) {
-  const box = document.createElement('div');
-  box.className = 'tool-list';
-  buildToolCards(box, tools);
-  wrap.appendChild(box);
-  appendExploreBatchCards(wrap, tools);
-  appendDiagramCards(wrap, tools);
-  appendSkillCards(wrap, tools);
-}
-
-/* 只建工具卡（不含 explore / diagram 附加卡），给「懒展开」复用 */
-function buildToolCards(box, tools, skipSpecial) {
-  const row = { _toolsBox: box };      // 复用「步骤组」的归组逻辑
-  tools.forEach((t) => {
-    if (t.tool === 'ask_user') {
-      if (skipSpecial) return;         // 新消息的提问卡已经放进过程流
-      const asks = Array.isArray(t.asks) ? t.asks
-                 : [{ question: t.question, options: t.options, answer: t.answer }];
-      // 历史记录里的提问：后端早已不再等待，渲染成只读，避免留下可点的假卡
-      box.appendChild(buildAskGroup(asks, null, { historical: true }));
-      return;
-    }
-    if (isBgExploreTool(t)) return;    // 后台批次单独成卡（下面统一渲染），不进步骤折叠
-    if (isSkillTool(t.tool)) return;   // Skill 单独成卡（appendSkillCards），不进步骤折叠
-    const card = buildToolCard(t.tool, t.args);
-    finishToolCard(card, { name: t.tool, args: t.args, result: t.result, undo: t.undo,
-                           write: t.write, ok: t.ok, ms: t.ms, lines: t.lines });
-    const g = toolGroup(row);
-    g.body.appendChild(card);
-    g.done++;
-    g.ms += parseInt(t.ms, 10) || 0;
-    g.kinds[t.tool] = (g.kinds[t.tool] || 0) + 1;
-    if (t.ok === false) g.failed++;
-  });
-  if (row._toolGroup) {
-    toolGroupTitle(row._toolGroup);
-    autoCollapseToolGroup(row._toolGroup);      // 历史回显默认折成一行
-  }
-}
+const LAZY_TOOLS = 24;   // 历史消息里工具卡超过这个数才启用懒建卡
+const LAZY_VISIBLE = 12; // 懒建卡时首屏先直铺多少张，其余留占位等展开
 
 /* ---------------- archify 图卡（对话内嵌可交互 HTML） ----------------
    非 Agent 模式也能画图：后端把产物写到 data/archify/<sid>/，经 /archify/ 路由
@@ -7147,21 +7154,55 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
   const wrap = document.createElement('div');
   wrap.className = 'content-wrap';
   if (sources && sources.length) wrap.appendChild(buildSourcesBlock(sources, false));
-  if (reasoning) wrap.appendChild(buildThinkBlock(reasoning, false));
   let planCard = null;
   if (plan && plan.steps && plan.steps.length) {
     planCard = buildPlanCard(plan, planAllDone(plan));
     wrap.appendChild(planCard);
   }
-  const c = document.createElement('div');
-  c.className = 'content';
-  c.innerHTML = contentHtml;
-  enhanceToc(c);
-  wrap.appendChild(c);
-  renderToolLog(wrap, tools);
+
+  let c = null;
+  let secs = [];
+  // 旧消息没有 blocks：按「思考 → 工具 → 最终答案」补一份等价结构，
+  // 走新时间线渲染，避免同一会话里新旧两种过程排版混排。
+  const hasTools = Array.isArray(tools) && tools.some((t) => t && !isFinishTool(t.tool));
+  if (hasTools) {
+    const blocks = [];
+    if (reasoning) blocks.push({ kind: 'reasoning', text: reasoning });
+    tools.forEach((t, i) => { if (t) blocks.push({ kind: 'tool', i: i }); });
+    if (rawText) blocks.push({ kind: 'text', text: rawText, role: 'answer' });
+    const view = buildBlocksView(blocks, null, 'done',
+      { tools: tools, open: false, askReadonly: true,
+        foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
+    view.segments.forEach((n) => wrap.appendChild(n));
+    view.parts.forEach((p) => {
+      if (p.classList.contains('ask-card')) return;
+      if (p.classList.contains('content')) enhanceToc(p);
+      secs.push(p);
+    });
+    c = secs.length ? secs[secs.length - 1] : null;
+    if (!c) {
+      c = document.createElement('div');
+      c.className = 'content';
+      if (!rawText) c.innerHTML = contentHtml;
+      wrap.appendChild(c);
+      secs.push(c);
+    }
+    appendExploreBatchCards(view.lastFlow || wrap, tools);
+    appendDiagramCards(wrap, tools);
+    if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
+  } else {
+    if (reasoning) wrap.appendChild(buildThinkBlock(reasoning, false));
+    c = document.createElement('div');
+    c.className = 'content';
+    c.innerHTML = contentHtml;
+    enhanceToc(c);
+    wrap.appendChild(c);
+    secs.push(c);
+  }
   row.appendChild(av);
   row.appendChild(wrap);
   row._content = c;
+  row._secs = secs;
   row._wrap = wrap;
   row._raw = rawText || '';
   // 历史行也要挂上：否则「继续输出 / 断线」时 planRender 找不到旧卡，会再建一张。
@@ -7190,46 +7231,148 @@ function isFinishTool(name) {
   return FINISH_TOOL_NAMES.has(String(name || ''));
 }
 
+/* 把 block 时间戳插到节点头部的 caret 前面；旧数据没有 ts 就跳过。 */
+function appendProcTime(head, ts) {
+  if (!head || typeof procClock !== 'function') return;
+  const text = procClock(ts);
+  if (!text) return;
+  const span = document.createElement('span');
+  span.className = 'proc-ts';
+  span.textContent = text;
+  // 工具事件直接铺在时间线上，箭头已跟到工具名后面；
+  // 时间戳放行尾，保持右侧时间列。
+  if (head.classList && head.classList.contains('tool-head')) {
+    head.appendChild(span);
+    return;
+  }
+  const caret = head.querySelector('.tool-caret, .think-caret, .skcard-caret, .process-fold-caret');
+  const cancel = head.querySelector('.explore-batch-cancel');
+  if (caret) head.insertBefore(span, caret);
+  else if (cancel) head.insertBefore(span, cancel);
+  else head.appendChild(span);
+}
+
 /* 把 blocks 还原成一条消息的结构（参考 DeepSeek Harness / Trae 的 part 流）：
-   - 所有 `text` 块都是正文，按出现顺序内联显示；不做字数 / 词表语义判定；
-   - 连续的过程块（思考 / 工具 / Skill / 子代理）合并成一个过程折叠组；
+   - `text` 按位置 / role 分成过程旁白与最终答案；
+   - 整轮过程只生成一条连续时间线；思考 / 工具 / Skill / 子代理都是时间线节点；
+   - 有 step 元数据时在时间线上插「步骤 N」节点，不再按步骤切成多张折叠卡；
+   - 工具卡直接作为节点铺开，不再套工具组；
    - 提问卡直接进正文流，收尾折叠后也能看到。
    返回 { segments, parts, asks, flows, lastFlow }。 */
 function buildBlocksView(blocks, timing, endKind, opts) {
   const options = opts || {};
   const list = blocks || [];
   const allTools = options.tools || [];
-  // 工具特别多的历史消息：先只给入口，展开再建卡（单条消息能从数千节点降到几十）
+  // 工具特别多时首屏只建前 N 张卡，其余留占位，展开再补（单条消息能从数千节点降到几十）
   const lazyTools = allTools.length > LAZY_TOOLS;
+  // 多工具轮次不逐张自动展开短结果，避免时间线被几十段结果拉长。
+  const multiTools = allTools.length > 1;
+  // 先判定每段文本是不是旁白，并记录每个步骤最后一段旁白：
+  // 每个步骤最后一段旁白就是该步结论；不按字数 / 关键词猜。
+  const narrationFlags = list.map((b, i) => {
+    if (!b || typeof b !== 'object' || b.kind !== 'text') return false;
+    if (!String(b.text || '').trim()) return false;
+    const role = String(b.role || '');
+    return role === 'narration'
+      || (role !== 'answer' && typeof textIsNarration === 'function'
+          && textIsNarration(list, i, allTools));
+  });
+  const lastNarrationStep = Object.create(null);
+  // 步骤内最后一个过程块（思考 / 工具）：只有排在它之后的旁白才算这一步的结论。
+  // 步骤开头的引导旁白后面还有工具，不能因为「它是本步最后一段旁白」就被标成结论。
+  const lastProcessStep = Object.create(null);
+  for (let i = 0; i < list.length; i += 1) {
+    const b = list[i];
+    const key = b == null || b.step == null ? '' : String(b.step);
+    if (b && (b.kind === 'reasoning' || b.kind === 'tool')) lastProcessStep[key] = i;
+    if (!narrationFlags[i]) continue;
+    lastNarrationStep[key] = i;
+  }
 
-  const segments = [];       // {type:'flow', body, toolCount} | {type:'node', node}
+  const segments = [];       // {type:'flow', body, toolCount, ms} | {type:'node', node}
   const parts = [];          // 正文段 + 提问卡，按顺序
   const asks = [];
   let flowBody = null;
   let flowToolCount = 0;
-  const ctx = { _flow: null, _toolGroup: null };
-  const finalizeGroup = () => {
-    if (!ctx._toolGroup) return;
-    toolGroupTitle(ctx._toolGroup);
-    autoCollapseToolGroup(ctx._toolGroup);
-    ctx._toolGroup = null;
+  let flowMs = 0;
+  // 折叠头统计 / 事件链按 blocks 预计算：懒建卡时 DOM 里只有首屏的卡，
+  // 但「N 步」「失败了几个」「碰过哪些文件」必须是整轮的完整口径。
+  let flowStats = null;      // { steps, failed }
+  let flowKinds = null;      // 工具名计数，给动作摘要
+  let flowEvents = null;     // 「动作 + 目标」列表
+  let flowBatches = null;    // 已统计过的后台批次，避免同一批次重复计步
+  let flowPending = null;    // [{slot, t, ts}] 当前流程里还没建卡的工具
+  let builtTools = 0;        // 已真正建卡的工具数（懒建卡首屏预算）
+  // 单条时间线：整轮所有过程事件进同一个 chat-flow；
+  // 步骤边界只插一个「步骤 N」节点，不再另起折叠卡。
+  const stepKeys = [];
+  const stepSeen = new Set();
+  list.forEach((b) => {
+    if (!b || b.step == null) return;
+    const k = String(b.step);
+    if (!stepSeen.has(k)) { stepSeen.add(k); stepKeys.push(k); }
+  });
+  const multiStep = stepKeys.length > 1;
+  let curStepKey = null;
+
+  const makeToolCard = (t, ts) => {
+    const card = buildToolCard(t.tool, t.args);
+    card.setAttribute('role', 'listitem');
+    finishToolCard(card, { name: t.tool, args: t.args, result: t.result, undo: t.undo,
+                           write: t.write, ok: t.ok, ms: t.ms, lines: t.lines },
+                   { noInline: multiTools });
+    appendProcTime(card.querySelector('.tool-head'), ts);
+    return card;
+  };
+  // 首屏预算用完后留空占位；展开时按原位置替换成卡，时间线顺序不变。
+  const appendLazyChip = (body, pending) => {
+    if (!pending.length) return;
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tool-lazy';
+    chip.textContent = '还有 ' + pending.length + ' 个工具 · 点击展开';
+    chip.onclick = () => {
+      pending.forEach((p) => {
+        if (!p.slot.parentNode) return;
+        p.slot.replaceWith(makeToolCard(p.t, p.ts));
+      });
+      pending.length = 0;
+      chip.remove();
+    };
+    body.appendChild(chip);
   };
   const ensureFlow = () => {
     if (flowBody) return flowBody;
     flowBody = document.createElement('div');
     flowBody.className = 'chat-flow';
     flowToolCount = 0;
-    ctx._flow = flowBody;
+    flowMs = 0;
+    flowStats = { steps: 0, failed: 0 };
+    flowKinds = Object.create(null);
+    flowEvents = [];
+    flowBatches = new Set();
+    flowPending = [];
     return flowBody;
   };
   const closeFlow = () => {
-    finalizeGroup();
     if (flowBody && flowBody.childNodes.length) {
-      segments.push({ type: 'flow', body: flowBody, toolCount: flowToolCount });
+      appendLazyChip(flowBody, flowPending);
+      // 时间线按列表语义朗读；懒展开入口是按钮，不占列表项。
+      flowBody.setAttribute('role', 'list');
+      Array.from(flowBody.children).forEach((n) => {
+        if (!n.classList.contains('tool-lazy')) n.setAttribute('role', 'listitem');
+      });
+      flowBody._procStats = flowStats;
+      flowBody._procKinds = flowKinds;
+      flowBody._procEvents = flowEvents;
+      segments.push({ type: 'flow', body: flowBody, toolCount: flowToolCount, ms: flowMs,
+                      stats: flowStats, kinds: flowKinds, events: flowEvents });
     }
     flowBody = null;
-    ctx._flow = null;
     flowToolCount = 0;
+    flowMs = 0;
+    flowStats = null; flowKinds = null; flowEvents = null;
+    flowBatches = null; flowPending = null;
   };
   const pushNode = (node, isAsk) => {
     closeFlow();
@@ -7237,17 +7380,46 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     parts.push(node);
     if (isAsk) asks.push(node);
   };
+  // 步骤边界：第二步起在时间线上插一个轻量节点，第一步不加噪音。
+  const markStep = (step) => {
+    if (!multiStep || step == null || step === '') return;
+    const key = String(step);
+    if (key === curStepKey) return;
+    curStepKey = key;
+    if (stepKeys[0] === key) return;
+    const idx = stepKeys.indexOf(key);
+    const d = document.createElement('div');
+    d.className = 'step-node';
+    d.innerHTML = '<span class="step-node-label" role="heading" aria-level="3">步骤 '
+      + (idx + 1) + '</span>';
+    ensureFlow().appendChild(d);
+  };
 
-  list.forEach((b) => {
+  list.forEach((b, bi) => {
     if (!b || typeof b !== 'object') return;
     if (b.kind === 'reasoning' && b.text) {
-      finalizeGroup();
+      markStep(b.step);
+      const body = ensureFlow();
+      const prev = body.lastElementChild;
+      // 连续思考（中间没有工具 / 旁白 / 步骤边界）合并成一块：长任务里
+      // 几十上百个独立「思考」节点会把时间线撑成瀑布；首段时间戳与顺序不变。
+      if (!b.retry && prev && prev.classList.contains('think') && !prev.dataset.retry) {
+        const n = (parseInt(prev.dataset.mergeCount, 10) || 1) + 1;
+        prev.dataset.mergeCount = String(n);
+        const tb = prev.querySelector('.think-body');
+        if (tb) tb.appendChild(document.createTextNode('\n\n' + b.text));
+        const head = thinkLineSummary(b.text, true);
+        prev._label.textContent = '思考 · ' + n + ' 段' + (head ? ' · ' + head : '');
+        return;
+      }
       const box = buildThinkBlock(b.text, false);
       const head = thinkLineSummary(b.text, true);
       // 失败尝试的思考也保留：标成「上次尝试」而不是普通思考
+      if (b.retry) box.dataset.retry = '1';
       box._label.textContent = (b.retry ? '上次尝试（上游中断）' : '思考')
         + (head ? ' · ' + head : '');
-      ensureFlow().appendChild(box);
+      body.appendChild(box);
+      appendProcTime(box.querySelector('.think-head'), b.ts);
       return;
     }
     if (b.kind === 'tool') {
@@ -7257,7 +7429,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       if (isFinishTool(t.tool)) return;
       // 提问卡是正文流的一部分，不再藏进过程折叠
       if (t.tool === 'ask_user') {
-        finalizeGroup();
         const asksArr = t.asks && t.asks.length
           ? t.asks : [{ question: t.question, options: t.options, answer: t.answer }];
         const askCard = buildAskGroup(asksArr, t.qid || null,
@@ -7270,71 +7441,144 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         return;
       }
       if (isSkillTool(t.tool)) {
-        finalizeGroup();
+        markStep(b.step);
+        const body = ensureFlow();
+        flowStats.steps += 1;
+        if (t.ok === false) flowStats.failed += 1;
         if (typeof buildSkillCard === 'function') {
           const sk = buildSkillCard(t.tool, t.args);
           finishSkillCard(sk, { result: t.result, ok: t.ok, ms: t.ms });
-          ensureFlow().appendChild(sk);
+          body.appendChild(sk);
+          appendProcTime(sk.querySelector('.skcard-head'), b.ts);
+          flowMs += parseInt(t.ms, 10) || 0;
         }
         return;
       }
       if (isBgExploreTool(t)) {
-        finalizeGroup();
+        markStep(b.step);
         const batch = String((t.args && t.args.batch) || '');
         const body = ensureFlow();
         if (batch && !body.querySelector('.explore-batch-card[data-batch="' + batch + '"]')) {
-          body.appendChild(buildExploreBatchCard(batch, t.args));
+          const card = buildExploreBatchCard(batch, t.args);
+          body.appendChild(card);
+          appendProcTime(card.querySelector('.explore-batch-head'), b.ts);
+          flowMs += parseInt(t.ms, 10) || 0;
+          if (!flowBatches.has(batch)) {
+            flowBatches.add(batch);
+            flowStats.steps += 1;
+            if (t.ok === false) flowStats.failed += 1;
+          }
         }
         return;
       }
-      if (lazyTools) { finalizeGroup(); return; }   // 懒展开：先不建卡
-      ensureFlow();
-      const g = toolGroup(ctx);
-      const card = buildToolCard(t.tool, t.args);
-      finishToolCard(card, { name: t.tool, args: t.args, result: t.result, undo: t.undo,
-                             write: t.write, ok: t.ok, ms: t.ms, lines: t.lines });
-      g.body.appendChild(card);
-      g.done++;
-      g.ms += parseInt(t.ms, 10) || 0;
-      g.kinds[t.tool] = (g.kinds[t.tool] || 0) + 1;
-      if (t.ok === false) g.failed++;
+      markStep(b.step);
+      const body = ensureFlow();
+      flowStats.steps += 1;
+      if (t.ok === false) flowStats.failed += 1;
+      flowKinds[t.tool] = (flowKinds[t.tool] || 0) + 1;
+      if (typeof toolEventText === 'function') {
+        flowEvents.push(toolEventText(t.tool, t.args));
+      }
       flowToolCount += 1;
+      flowMs += parseInt(t.ms, 10) || 0;
+      if (lazyTools && builtTools >= LAZY_VISIBLE) {
+        // 懒建卡：先留占位，点「还有 N 个」时在原位置替换成卡
+        const slot = document.createElement('span');
+        slot.className = 'tool-slot';
+        slot.setAttribute('aria-hidden', 'true');
+        body.appendChild(slot);
+        flowPending.push({ slot: slot, t: t, ts: b.ts });
+        return;
+      }
+      body.appendChild(makeToolCard(t, b.ts));
+      builtTools += 1;
       return;
     }
     if (b.kind === 'text') {
       const text = typeof b.text === 'string' ? b.text : '';
       if (!text.trim()) return;
       const d = document.createElement('div');
-      d.className = 'content';
       d.innerHTML = safeRenderMarkdown(text);
-      // 所有助手文本都是正文；过程折叠只收思考 / 工具，不靠语义猜。
-      pushNode(d, false);
+      const clock = typeof procClock === 'function' ? procClock(b.ts) : '';
+      if (clock) {
+        const tsEl = document.createElement('span');
+        tsEl.className = 'proc-ts';
+        tsEl.textContent = clock;
+        d.insertBefore(tsEl, d.firstChild);
+      }
+      // 服务端给了 role 就用 role；旧消息没有时才回退到位置规则。
+      const narration = narrationFlags[bi] === true;
+      const key = b.step == null ? '' : String(b.step);
+      // 只按结构判定：本步最后一段旁白，且后面不再有思考 / 工具，才算结论；
+      // 不按字数猜，也不把步骤开头的引导旁白当成结论。
+      const lastProc = lastProcessStep[key];
+      const conclusion = narration && lastNarrationStep[key] === bi
+        && (lastProc == null || lastProc < bi);
+      if (narration) {
+        d.className = 'content proc-text' + (conclusion ? ' is-conclusion' : '');
+        markStep(b.step);
+        ensureFlow().appendChild(d);
+      } else {
+        d.className = 'content';
+        pushNode(d, false);
+      }
     }
   });
-  finalizeGroup();
-  if (lazyTools) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'tool-lazy';
-    chip.textContent = '工具调用 ' + allTools.length + ' 次 · 点击展开';
-    chip.onclick = () => {
-      const holder = document.createElement('div');
-      holder.className = 'tool-list';
-      buildToolCards(holder, allTools, true);   // 特殊卡已经在过程流里，别再重复
-      chip.replaceWith(holder);
-    };
-    ensureFlow().appendChild(chip);
-  }
   closeFlow();
 
-  // 过程组按顺序物化；只有最后一组带整轮耗时 / 结束原因，中间组显示「过程 · 已完成」。
+  // 末尾工具过程：如果最后一个正文 / 提问节点之后还有 flow，把它并入最近的过程组，
+  // 或移到该节点之前，避免答案后面出现孤立的工具折叠。
+  (function mergeTrailingFlows() {
+    let lastNode = -1;
+    segments.forEach((s, i) => { if (s.type === 'node') lastNode = i; });
+    if (lastNode < 0) return;
+    const trailing = [];
+    for (let i = lastNode + 1; i < segments.length; i += 1) {
+      if (segments[i].type === 'flow') trailing.push(i);
+    }
+    if (!trailing.length) return;
+    let prevFlow = -1;
+    for (let i = lastNode - 1; i >= 0; i -= 1) {
+      if (segments[i].type === 'flow') { prevFlow = i; break; }
+    }
+    if (prevFlow >= 0) {
+      const target = segments[prevFlow];
+      trailing.forEach((idx) => {
+        const f = segments[idx];
+        while (f.body.firstChild) target.body.appendChild(f.body.firstChild);
+        target.toolCount += f.toolCount || 0;
+        target.ms += f.ms || 0;
+        // 合并后折叠头仍按整轮口径统计：DOM 节点拼过来了，预计算也要跟着并。
+        if (target.stats && f.stats) {
+          target.stats.steps += f.stats.steps;
+          target.stats.failed += f.stats.failed;
+        }
+        if (target.events && f.events) target.events.push(...f.events);
+        if (target.kinds && f.kinds) {
+          Object.keys(f.kinds).forEach((k) => {
+            target.kinds[k] = (target.kinds[k] || 0) + f.kinds[k];
+          });
+        }
+      });
+      for (let i = trailing.length - 1; i >= 0; i -= 1) segments.splice(trailing[i], 1);
+    } else {
+      const moved = trailing.map((idx) => segments[idx]);
+      for (let i = trailing.length - 1; i >= 0; i -= 1) segments.splice(trailing[i], 1);
+      segments.splice(lastNode, 0, ...moved);
+    }
+  })();
+
+  // 过程组按顺序物化；有 step 元数据时每个步骤一组，否则整轮一组。
+  // 每组尽量用自身工具耗时；没有时只有最后一组带整轮耗时。
   const nodes = [];
   const flows = [];
   let lastFlowIdx = -1;
   segments.forEach((s, i) => { if (s.type === 'flow') lastFlowIdx = i; });
   const flowCount = segments.reduce((n, s) => n + (s.type === 'flow' ? 1 : 0), 0);
+  // 有 step 元数据时 flow 数量与流式阶段不同，按索引沿用旧 openMap 会错位；直接走默认收起。
+  const hasStepMeta = list.some((b) => b && b.step != null);
   // 只有开合状态数量与重建后的过程组完全对得上才按索引沿用，避免错位。
-  const openMap = (Array.isArray(options.openMap) && options.openMap.length === flowCount)
+  const openMap = (!hasStepMeta && Array.isArray(options.openMap) && options.openMap.length === flowCount)
     ? options.openMap : null;
   // 记忆键基座（消息序号）：同一会话内重渲染 / 切走再回来都能对上同一条消息
   const foldBase = (options.foldKeyBase === 0 || options.foldKeyBase)
@@ -7351,15 +7595,17 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       : (openMap
         ? (flowIdx < openMap.length ? !!openMap[flowIdx] : false)
         : (options.open === true && isLast ? true : undefined));
+    // 单条时间线用整轮耗时；只有被正文/提问拆出的更早过程段才用工具耗时兜底
+    const stepTiming = isLast ? timing : ((s.ms && s.ms > 0) ? { total_ms: s.ms } : null);
     const wrap = buildProcessFold(
       s.body,
-      isLast ? timing : null,
+      stepTiming,
       isLast ? (endKind || 'done') : 'done',
       wanted,
       !isLast,
       memKey);
     nodes.push(wrap);
-    flows.push({ wrap: wrap, body: s.body, toolCount: s.toolCount });
+    flows.push({ wrap: wrap, body: s.body, toolCount: s.toolCount, ms: s.ms });
     flowIdx += 1;
   });
 
@@ -7377,6 +7623,23 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     fold: flows.length ? flows[0].wrap : null,
     flow: flows.length ? flows[flows.length - 1].body : null,
   };
+}
+
+/* 多步骤折叠之间补一条连接线：只连接直接相邻的 .process-fold，
+   中间夹着正文 / 提问卡时不连，避免把不同段落误画成一条时间线。 */
+function ensureStepConnectors(root) {
+  if (!root) return;
+  root.querySelectorAll('.step-connector').forEach((n) => n.remove());
+  const folds = Array.from(root.children).filter(
+    (n) => n.classList && n.classList.contains('process-fold'));
+  for (let i = 0; i < folds.length - 1; i += 1) {
+    const next = folds[i + 1];
+    if (folds[i].nextElementSibling !== next) continue;
+    const c = document.createElement('div');
+    c.className = 'step-connector';
+    c.setAttribute('aria-hidden', 'true');
+    next.parentNode.insertBefore(c, next);
+  }
 }
 
 /* 历史回显（新消息）：按落库的 blocks 还原「过程折叠 + 正文分段 + 提问卡原位」。
@@ -7433,8 +7696,13 @@ function buildAiRowFromBlocks(m, index) {
     secs.forEach((p) => {
       if (p.classList.contains('content')) decorateCitations(p, searchBox);
     });
+    // 过程旁白里也可能带 [n] 引用，同样变成可点击来源
+    wrap.querySelectorAll('.content.proc-text').forEach((p) => {
+      decorateCitations(p, searchBox);
+    });
   }
   const c = secs[secs.length - 1];
+  ensureStepConnectors(wrap);
 
   row.appendChild(av);
   row.appendChild(wrap);

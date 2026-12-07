@@ -15256,3 +15256,201 @@
 - 验证：`tsc` 0 错误；709 单测全过；`chat-vision-flow.ts` 新增「5 张图 + 11 个文档」用例，确认模型请求与会话都完整保留；集成冒烟 30/30。
 - 相关代码：`web/stream/attach.js`、`web/chat.js`、`ts/apps/server/src/domain/chat/prepare.ts`、`api/chat.ts`、`domain/askAttachments.ts`、`domain/uploads.ts`、`ts/tests/integration/chat-vision-flow.ts`。
 - 说明：Bun 默认 128MB 请求体上限与手机网关 8MB 仍是平台硬限制；`VISION_NATIVE_MAX=8` 只约束 Agent 单轮 `attachment_read` 附图数，与本次单次发送无关。
+
+## [2026-12-07] Agent 输出渲染与折叠机制研究（只读）
+
+- 问题/决策：用户反馈长任务中大量过程性输出（含单步结论短句）全量展开，视觉焦点被稀释；本轮只研究，不改代码。
+- 现状结论：项目已有 process-fold → tool-group → tool-card 三级折叠，以及 think / plan / subagent / skill / explore / sources 等组件；但 `web/chat.js` 的 `buildBlocksView()` 把所有 `text` block 当正文，服务端每轮 `rawVisible` 都 push 成 `text`，所以单步结论永远不会进折叠。流式过程默认展开、历史默认收起；短工具结果（≤400 字 / ≤6 行）自动展开。
+- Trae 参考：官方文档确认 SOLO 模式「设置 > 对话流 > 待办清单 > 对话流节点自动折叠」开启后，已完成任务自动生成摘要并折叠，可展开看细节；截图中表现为任务段单行摘要头 + 展开后的步骤 / diff / 命令输出，最终答案保持展开。Trae 闭源，内部 DOM / 实现只能观察，不能当作官方实现。
+- 下一轮方向：先引入任务/步骤边界与过程文本标记（narration vs answer），再按“过程收起、答案展开、提问/失败可见”的策略渲染；复用现有折叠头、开合记忆、选区保护、失败入口与懒建 DOM。
+- 交付：`docs/agent-output-folding-research-2026-12-07.html`（自包含 HTML 报告）。
+- 相关代码：`web/chat.js`、`web/chat-process.js`、`web/stream/stream-core.js`、`web/follow.js`、`web/css/base-chat.css`、`web/css/base-composer.css`、`ts/apps/server/src/api/chat.ts`。
+- 参考：`docs.trae.cn/ide_solo-mode`、`volcengine.com/docs/86677/1836862`、`trae.ai/blog/product_solo_1112`。
+
+## [2026-12-07] Agent 输出折叠优化设计（Phase 1 前端方案）
+
+- 问题/决策：研究后设计“过程旁白默认收纳”方案；本轮只出设计，不改代码。
+- 核心规则：对每个 `text` block 向后扫描，若先遇到 `reasoning` 或非 `finish` / 非 `ask_user` 的 `tool`，判为过程旁白；否则判为答案。普通问答、只有文本的轮次全部保留在正文；`ask_user` 与 `finish` 不触发折叠。
+- 渲染改动：`web/chat.js` 的 `buildBlocksView()` text 分支把旁白创建成 `.content.proc-text`，先 `finalizeGroup()` 再追加到当前 flow；旁白不进入 `parts`，`row._content` 仍指向最终答案。`web/chat-process.js` 的 `processFoldTitle()` 优先取第一段旁白的首行。`web/css/base-chat.css` 增加 `.proc-text` 排版与时间线节点。
+- 关键切点：`stream-core.js` 在 `done` 时已经用落库 blocks 重建整条消息，所以 Phase 1 不需要改流式协议或服务端；历史回显、切会话、刷新共用 `buildBlocksView()`，行为自然一致。流式阶段保持展开，完成后再收起。
+- 兼容：有 blocks 的旧消息同样按位置规则重排；无 blocks 的极老消息继续走 `buildAiRow`。折叠记忆 key 建议从 `gm.fold.open.v2` 升到 v3，避免 flow 数量变化导致旧记忆错位。
+- Phase 2（可选）：服务端 blocks 增加 `role: narration|answer` 与 `step` 元数据，前端优先读取、位置规则兜底；再做步骤级摘要 / 展开全部。
+- 交付：`docs/agent-output-folding-design-2026-12-07.html`。
+- 相关代码：`web/chat.js`、`web/chat-process.js`、`web/css/base-chat.css`、`web/stream/stream-core.js`。
+
+## [2026-12-07] Agent 输出折叠优化 Phase 1 实施
+
+- 已实施：`web/chat-process.js` 新增 `textIsNarration()`（位置规则）与 `foldIsFinishTool()` 兜底；`processFoldTitle()` 优先取第一段 `.proc-text` 首行；`FOLD_MEM_KEY` 升到 `gm.fold.open.v3`。
+- 已实施：`web/chat.js` 的 `buildBlocksView()` 把旁白渲染成 `.content.proc-text`，先 `finalizeGroup()` 再追加到当前 flow；答案仍走 `pushNode`；旁白里的 `[n]` 引用也走 `decorateCitations`。
+- 已实施：`web/css/base-chat.css` 增加 `.proc-text` 小字排版与时间线节点，更新“中间正文已改为普通正文段”的过期注释。
+- 测试：新增 `ts/tests/unit/agent_fold_classify.test.ts` 7 项（普通问答 / 单步 / 多步 / reasoning / ask / finish / 缺索引兜底）；`bun run verify` 716 pass / 105 文件；`node --check` 通过；集成冒烟 30/30。
+- 真机 UI 验证：临时数据目录 + `s_fold` 会话（3 个工具、4 段文本），浏览器确认最终态 1 个 `process-fold done collapsed`、折叠头“先检查样式冲突 · 已完成 · 3 步 · 4 秒”，最终答案“最终答案：已修复。”可见；点击折叠头展开后可见旁白与工具步骤。
+- 备注：流式阶段仍展开（不改协议），完成时由 `stream-core.js` 的现有 `buildBlocksView(doneBlocks)` 重排生效；无 blocks 的断流/旧消息保持原渲染。
+
+## [2026-12-07] Agent 输出折叠优化 Phase 2 实施（服务端元数据 + 步骤级折叠）
+
+- 2A 服务端：新增 `ts/apps/server/src/domain/chat/blockRoles.ts` 的 `annotateBlockRoles()`；`chat.ts` 所有 block push 都带 `step: roundNo`，保存 / 检查点 / done 前给 text 标注 `role: narration|answer`。续写 / 继续输出时把新 blocks 的 `step` 整体后移旧最大值，避免新旧步骤合并。
+- 2A 判定：text 后面有 reasoning / 非 finish / 非 ask 的工具，或进入下一个 step → narration；否则 answer。`ask_user` 停止扫描，`finish` 跳过；工具索引缺失按 answer 兜底。
+- 2B 前端：`web/chat.js` 的 `buildBlocksView()` 按 `b.step` 切换 flow，多个步骤各自成组；`ensureFlow(step)` 记录 step、工具耗时；有 `role` 优先用 role，旧消息回退 `textIsNarration()`。
+- 2B 视觉：`processFoldTitle()` 在多步骤时加「步骤 N · 」前缀；`flow.dataset.stepTotal` 控制单步不显示编号；折叠记忆 key 升到 `gm.fold.open.v4`。
+- 测试：新增 `ts/tests/unit/block_roles.test.ts` 7 项；`agent-p1-flow.ts` 增加 blocks 全部带 step、text 全部带 role、最后 text 为 answer 的断言；`bun run verify` 723 pass / 106 文件；集成冒烟 30/30。
+- 真机 UI 验证：临时数据目录 + `s_fold2` 会话（3 步、3 个工具、最终答案），浏览器确认 3 个折叠头分别显示「步骤 1 · 先检查样式冲突」「步骤 2 · 找到原因了，是 z-index」「步骤 3 · 现在开始修复」，默认全部收起，最终答案可见；点击步骤 2 展开后正文与工具明细正确显示。
+
+## [2026-12-07] 过程折叠组件视觉专项研究（只读 / HTML 原型）
+
+- 问题：过程折叠灰底“灰上加灰”、思考与一句话结论区分弱、工具调用信息不足；本轮只研究并出原型，不改业务代码。
+- 对比度实测（浅色）：正文 `#0f1115`/`#fff` 18.90；旁白 `#61666b`/`#f8f9fa` 5.50（AA）；次要文字 5.10；但 `.tool-meta` 75% 透明度后仅 3.16（不达 AA），`--accent #3964fe` 在 hover 灰底仅 4.26（不达 AA）；折叠面 vs 页面 1.05、工具卡 vs 折叠面 1.03（表面层级几乎不可见）。
+- 深色侧：正文/旁白对比充足，但 `#3964fe` 小字在 `#2c2c2e` 仅 2.94（不达 AA）。
+- 配色方案：新增 5 级灰阶 L0–L4（浅 `#fff/#f7f8fa/#eef1f4/#e6ebf0/#dde3e9`，深 `#1e1e1e/#242526/#2a2c2e/#313437/#393c3f`）；文本 `--proc-ink/-2/-3`；装饰线 `#c9d2dc`，语义边界 `#84909f`（浅色 L1 3.05:1）；小字强调色 `#2450e6` / 深色 `#8fa8ff`。建议只在 `.process-fold` 上新增 `--proc-*`，不改全局 token。
+- 思考 vs 结论：方案 A 时间线（推荐）13px/400/1.55 + 虚线左栏，结论 14px/600/1.45 + 3px 强调栏 + 极浅强调底；方案 B 灰卡/白卡；方案 C 纯排版（13px 对 15px + 2px 顶边）。均给出对比实测。
+- 工具调用：Claude Code 的 Normal/Thinking/Verbose + Focus view、VS Code Copilot 可折叠 tool call、Trae 独立 Diff 视图、Cursor started/completed 事件、Windsurf 20 次工具上限；综合为“默认一行摘要 + 展开详情 + 同类聚合 + diff 独立入口”。
+- 交付：`docs/process-fold-visual-research-2026-12-07.html`（单文件，含主题切换、3 组思考/结论原型、3 组工具调用原型、交互式对比检查器）。
+- 验证：HTML 锚点完整、内联脚本语法通过；本地 HTTP 预览用浏览器确认标题、明暗切换、7.11:1 初始对比值、A/B/C 工具原型切换全部 PASS。
+
+## [2026-12-07] 过程折叠视觉方案 A 落地
+
+- 已实施：`web/css/base-chat.css` 在 `.process-fold` 上新增 `--proc-*` 局部色阶（L1 `#f7f8fa` / L2 `#eef1f4` / L3 `#e6ebf0` / L4 `#dde3e9`，深色对应 `#242526/#2a2c2e/#313437/#393c3f`）；折叠面、边框、标题/元数据、工具组头、工具结果面色全部切到 `--proc-*`。
+- 已实施：思考块先改为方案 A 的虚线左栏（后续时间轴重构中统一为时间线）；步骤结论由“每步最后一段旁白”判定（后续已删除短句字数启发式），渲染为 `.proc-text.is-conclusion`（14px/600、3px accent 左栏、极浅 accent 底）；长旁白保持低调灰字。
+- 已实施：`web/css/base-composer.css` 移除 `.tool-meta { opacity: .75 }`（原先 3.16:1 不达 AA），新增 `.tool-preview` 行内结果预览；`web/chat.js` 在工具卡头插入预览、`finishToolCard` 为命令 / 搜索 / 诊断类工具填首行结果（展开完整结果时 CSS 隐藏预览）。
+- 测试：当时为 `isOneLineConclusion` 增加单测（后续已随硬编码启发式一起删除），`bun run verify` 724 pass / 106 文件；集成冒烟 30/30；`node --check` 通过。
+- 真机 UI 验证：临时 `s_visual` 会话，浏览器确认 `.proc-text.is-conclusion` 有 accent 左栏 + 浅色底、run_command 行显示 `42 passed` 预览、步骤 1 展开后折叠面 `#f7f8fa` / 工具结果面 `#e6ebf0`、思考块虚线左栏，PASS。
+- 说明：工具结果面比折叠面略深（内凹结果区），不是更亮；预览在工具卡展开时隐藏，收起时显示。
+
+## [2026-12-07] 过程折叠组件“结构清晰”重设计落地
+
+- 方案：`docs/process-fold-redesign-2026-12-07.html`（状态规范 / 层级 / 摘要 / 交互 / 场景 / 实现映射）。
+- 已实施：`.process-fold` 增加 3px 状态轨道（完成绿 / 运行强调色 / 失败红 / 停止黄）；收起态透明底 + 常规边框，展开态 L1 面 + 强边框 + L2 头行 + 分隔线；按下态 L3。
+- 已实施：折叠头改为“标题 + 关键结论”两行结构；`buildFoldHead()` 增加 `.process-fold-main/.process-fold-summary`，`buildProcessFold()` 从最后一段 `.proc-text` 提取 ≤48 字摘要，与标题相同则省略；展开后摘要隐藏。
+- 已实施：工具组弱化为透明底 + 底部分隔线，移除内部第二条竖线；工具行保持扁平；思考保持虚线左栏，一句话结论保持 accent 左栏。
+- 测试：`bun run verify` 724 pass / 106 文件；集成冒烟 30/30；`node --check` 通过。
+- 真机 UI 验证：临时 `s_redesign` 会话（2 步 + 最终答案），浏览器确认收起态第二行摘要「定位到 z-index 覆盖问题。」、展开后摘要隐藏且头行 `#eef1f4`、工具组头透明无卡片、`42 passed` 预览、完成步骤左轨 `rgb(47,122,74)`，PASS。
+- 相关代码：`web/chat-process.js`、`web/css/base-chat.css`、`web/css/base-composer.css`、`web/chat.js`。
+
+## [2026-12-07] 过程折叠深度专项研究 + 动效 / 可访问性收口
+
+- 研究：`docs/process-fold-deep-research-2026-12-07.html`，覆盖现状痛点、行业实践（Claude Code / VS Code Copilot / Cursor / Trae / Windsurf）、用户体验 / 视觉一致性 / 交互流畅度 / 场景适配四维分析、可访问性规范、优化映射与验证。
+- 动效：`buildProcessFold` 与流式折叠统一 180ms；展开态 `.process-fold-body` 增加 180ms 淡入 + 上移 `processFoldIn`，`prefers-reduced-motion` 下关闭。
+- 可访问性：流式运行折叠增加 `aria-busy=true`，完成后移除；收起时若焦点在折叠体内，自动把焦点移回折叠头；`aria-label` 已包含摘要行。
+- 场景适配：≤640px 隐藏耗时、缩小头行间距；触屏头行保持 48px；工具预览 120px。
+- 验证：`bun run verify` 724 pass / 106 文件；集成冒烟 30/30；`node --check` 通过；此前真机 UI 重设计验证 PASS（摘要 / 头行 / 工具组 / 轨道 / 预览）。
+- 说明：动效与 aria 改动未改变数据结构或 API；报告与设计文档均为单文件 HTML。
+
+## [2026-12-07] 修复结论高亮遗漏与时间线错位
+
+- 问题：`isOneLineConclusion()` 只认 ≤120 字、单行、非列表/标题的短句；多行长结论不会加 `.is-conclusion`，所以截图里部分结论没有高亮。
+- 时间线错位根因：`.is-conclusion` 原先用 `border-left: 3px` 且 `padding` 只有 8/11，同时隐藏了 `::before/::after` 时间线节点；强调栏在 x=0、时间线圆点在 x=6，导致左侧轨道断裂/偏移。
+- 修复：`buildBlocksView()` 预计算每段旁白标记与“每步最后一段旁白”；每步最后一段旁白加 `.is-conclusion`（长结论也能高亮）。
+- 修复：`.is-conclusion` 改为保留时间线圆点/竖线，强调栏用内部 `linear-gradient` 画在 13px 处，`padding-left:22px` 与其他旁白对齐，`border-left:0`、`margin:0 0 6px`。
+- 验证：临时 `s_concl` 会话（同一步短句 + 186 字长结论），浏览器确认两段均有 `proc-text is-conclusion`、`::before` 圆点保留、`border-left=0`、背景含 `linear-gradient`，长结论可见；`bun run verify` 724 pass / 106 文件，冒烟 30/30。
+
+## [2026-12-07] 移除硬编码字数结论判定
+
+- 问题/决策：用户指出 `isOneLineConclusion()` 的 `<=120 字 + 单行` 属于硬编码启发式，不可靠；短答案 / 长结论都会误判。
+- 修复：删除 `isOneLineConclusion()`；步骤结论只按结构判定——每个步骤最后一段旁白。短结论和长结论一视同仁，不再依赖字数、行数或关键词。
+- 影响：同一步中只有最后一段旁白高亮；中间的过程说明保持低调灰字。若某步只有一段旁白，它就是该步结论。
+- 验证：`bun run verify` 723 pass / 106 文件；`node --check` 通过；长结论 UI 验证已在上一轮覆盖。
+
+## [2026-12-07] 过程折叠时间轴重构 + 末尾工具合并
+
+- 服务端：所有 `blocks.push` 增加 `ts: Date.now()/1000`（reasoning / text / closing / tool），历史消息也带节点时间；`agent-p1-flow.ts` 增加 blocks 全部带 ts 断言。
+- 前端：`chat-process.js` 新增 `procClock()` 与 `procTextContent()`；`chat.js` 新增 `appendProcTime()`，思考头、工具组头、技能卡 / 探索卡头、旁白节点都显示 `HH:MM:SS`；旁白时间戳不影响折叠标题 / 摘要。
+- 时间轴统一：思考块不再用虚线左栏，恢复与旁白 / 工具组共用的时间线圆点与竖线；节点类型仍通过 ✦ 思考、accent 结论、工具组行、技能 / 探索卡区分。
+- 末尾工具合并：`buildBlocksView()` 增加 `mergeTrailingFlows()`；最后一个正文 / 提问节点之后的 flow 会并入最近过程组，或移动到该节点之前，避免答案后出现孤立工具折叠。
+- 验证：真机 `s_timeline` 会话确认 7 个 `.proc-ts`、思考块圆点存在、标题 / 摘要不以时间开头、最终答案后无 `.process-fold`；`bun run verify` 723 pass / 106 文件，冒烟 30/30。
+- 说明：旧消息没有 `ts` 时不显示时间戳，按原顺序渲染。
+
+## [2026-12-07] 实机视觉检查（真实数据）+ 过程折叠三处修复
+
+- 检查方式：用真实 `data/` 启动 TS 服务，headless Edge + CDP 对 91 个会话抽样截图（桌面浅色 / 深色、停止态、17 工具展开、390px 移动端）；另用隔离临时数据验证新消息带 `ts` 的时间轴路径，未写入真实数据。
+- 数据发现：真实库里 847 条助手消息的 `blocks` 都没有 `ts`（工具只有 `ms`，消息只有 `done_at`），所以真实会话的时间线只有节点、没有时钟；只有新消息显示 `HH:MM:SS`。这是数据版本差异，不是渲染 bug。
+- 修复 1（结论误判）：`buildBlocksView()` 记录每个 step 最后一个过程块；只有「本步最后一段旁白，且其后不再有思考 / 工具」才加 `.is-conclusion`。步骤开头的引导旁白不再被标成结论。
+- 修复 2（时间戳位置）：`.proc-text > .proc-ts` 从文字上方块级改为 `float:right`，与思考 / 工具组的时间列对齐，可纵向扫读。
+- 修复 3（移动端标题）：≤640px 隐藏摘要，标题允许两行（`-webkit-line-clamp:2`），状态与步数保留；390px 实测标题从约 9 字提升到约 25 字。
+- 验证：真实数据桌面折叠 / 展开 / 深色 / 停止态、移动端均无横向溢出与控制台错误；隔离样例确认结论高亮只落在工具后的收尾旁白、步骤 2 引导旁白不再高亮、旁白时间贴右；`node --check` 通过；`bun run verify` 723 pass / 106 文件。
+- 相关代码：`web/chat.js`、`web/css/base-chat.css`。
+- 遗留：真实数据当前窗口内没有失败态折叠，红色失败态未实拍；历史消息无逐节点时间无法还原。
+
+## [2026-12-07] 过程折叠第一批修复（嵌套状态 / 焦点 / 动画 / 假按钮）
+
+- 背景：对照 Trae 事件级时间线截图，确认 4 个交互问题；本轮只修第一批 F4/F5/F6/F11，不动信息架构。
+- F4 内层状态：`expandFoldSteps()` 不再无条件打开所有工具组；`setToolGroupOpen(..., byUser=true)` 记录 `userToggled` + `dataset.userToggled`，外层展开只打开未由用户收起的组。流式新工具到来时也不再强行打开用户收起的组（`stream-core.js` 增加 `!g.userToggled`）。
+- F5 收起内容焦点：收起工具组时给 `.tool-group-body` 设 `inert=true` + `aria-hidden=true`，展开时恢复；收起时若焦点在内部，先移回组头。历史回显、截图到达自动展开等路径同步处理。
+- F6 动画统一：工具组从手写 max-height（230ms）改为 `foldTransition`（180ms），与外层折叠、工具卡一致；CSS 只保留 `opacity 180ms`，收起后的 0 高度由 `done` 回调落到内联样式，避免测量前被 CSS 压成 0。
+- F11 假按钮：`buildToolCard` 不再无条件 `makeClickable`；`finishToolCard` 在结果到达后调用 `syncToolCardAffordance()`，只有 `has-result` 的工具头才进入 Tab 顺序并暴露 `role=button / aria-expanded`，无结果卡移除这些属性。
+- 验证（CDP 探针 + 隔离样例）：内层收起后反复开合外层，组保持 `collapsed=true`、`inert=true`、`maxHeight=0px`；收起组内 `.tool-head.focus()` 不再成功；工具组实测动画 180ms、CSS 过渡仅 `opacity 0.18s`；空结果工具卡 `tabIndex=-1`、无 `role/aria-expanded/aria-label`、箭头隐藏。真实会话 `s_2eed2dd969cf` 折叠 2 展开态无回归；`node --check` 通过；`bun run verify` 723 pass / 0 fail。
+- 相关代码：`web/chat.js`、`web/chat-process.js`、`web/stream/stream-core.js`、`web/css/base-composer.css`。
+- 遗留：流式结束后会按 blocks 重建消息，内层工具组的用户开合状态不会跨重建记忆（外层折叠有 foldKey 记忆）；混排「内层状态持久化」留待后续批次。
+
+## [2026-12-07] 过程折叠第二批修复（信息链 / 完成态展开 / 压平嵌套 / 箭头位置）
+
+- 背景：第一批修交互正确性；第二批按对比报告修 F1/F2/F3/F8，目标是让折叠态更接近参考图的事件级可见性。
+- F1 折叠态事件链：`buildFoldHead()` 新增 `.process-fold-events`；`processEventChain()` 从工具卡的 `_toolName/_toolArgs` 生成“动作 + 目标”链（最多 3 条，超出显示 +N），收起态显示、展开态隐藏。真实 `s_2eed2dd969cf` 折叠 2 收起可见「列目录 . · calendar.list · 列目录 MVG资料库 · +14」。
+- F2 完成不再整轮收起：`finalizeFlow(rec, isLast)` 只对非最后步骤调用 `scheduleFlowCollapse`；流式收尾重排时 `openMap` 最后一组默认 `true`，更早步骤默认 `false`，用户手动开合仍优先。`buildBlocksView(..., open:true)` 实测只展开最后一条 flow，`open:false` 全部收起。
+- F3 压平嵌套：`toolGroup()` 在过程流内（`row._flow`）加 `static` 类，不再生成组箭头、不注册点击/键盘开合；工具组只保留一行汇总，工具卡始终可见。旧消息无过程流的步骤组仍保持可折叠。
+- F8 箭头位置：`buildFoldHead()` 改为 `title-row`（标题 + 箭头同一行），箭头紧跟标题；CSS `.process-fold-title` 改为 `flex:0 1 auto`，长标题仍省略。状态/步数/耗时仍在右侧。
+- 视觉回归：桌面折叠态 66–74px（标题 / 摘要 / 事件链三行），展开态工具组无箭头且工具卡直接可见；390px 折叠态标题两行 + 事件链一行，无横向溢出；真实 17 工具折叠展开无错位。
+- 验证：`node --check` 通过；`bun run verify` 723 pass / 0 fail；CDP 探针确认 `static` 组无 role/tabIndex、cursor default、body 不折叠，箭头在标题之后，`open:true/false` 的 flow 开合符合预期。
+- 相关代码：`web/chat-process.js`、`web/chat.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`、`web/css/base-composer.css`。
+- 遗留：工具卡自身的展开箭头仍在行最右侧（结果详情按钮，未随 F8 移动）；折叠态三行在小屏上比参考图的单行事件更占高度。
+
+## [2026-12-07] 过程折叠第三批修复（时间线 / 内层滚动 / 旁白对齐 / 标题兜底）
+
+- 背景：第二批解决信息架构；第三批按对比报告修 F7/F9/F10/F12，主要收视觉与标题质量。
+- F7 双轨与断线：展开态隐藏外层 3px 状态轨（`:not(.collapsed)::before { opacity:0 }`），只保留内层时间线；折叠头左侧内边距从 14 调到 18，状态点与内层节点对齐（实测都为 599px）；`ensureStepConnectors()` 在相邻的 `.process-fold` 之间插入 `.step-connector`（10px 高、`margin-top:-10px`，不改变总间距），把多步骤连成一条链。真实会话每条消息只有一组折叠，故连接线为 0；样例两步骤为 1。
+- F9 内层滚动：`.process-fold-body` 默认 `max-height:none; overflow:visible`，历史消息随页面滚动完整展示；只有流式中的 `.process-fold.live` 保留 `max-height + overflow-y:auto`。`stream-core.js` 创建 live 折叠时加 `live` 类。真实 17 工具折叠展开 `clientHeight = scrollHeight = 1750`，无内层滚动。
+- F10 旁白对齐：`.proc-text` 左内边距 22→38，文字起点与思考 / 工具组标签对齐（实测旁白 627px，思考图标 618px、标签约 633px）；结论块同步改 38。时间戳仍贴右。
+- F12 标题兜底：标题来源统一先算完（旁白 → 工具摘要 → 最后思考），再做语言检查。纯英文标题优先换成动作链（`调用 memory apply`、`调用 calendar list`）并标记 `_titleFromActions`，避免事件链重复一行；只有思考、没有工具且标题以英文开头时退回「思考」。中文标题保持不变；未按字数猜内容。
+- 验证：真实 `s_2eed2dd969cf` 前 5 个折叠标题分别为「调用 memory apply」「调用 calendar list」「【本回合过程摘要】…」「思考」「用户问「笔记要怎么写？」…」；`node --check` 通过；`bun run verify` 723 pass / 0 fail。
+- 相关代码：`web/chat-process.js`、`web/chat.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`。
+- 遗留：多步骤连接线只连接直接相邻的折叠；中间夹正文 / 提问卡时仍断开（避免误连不同段落）。
+
+## [2026-12-07] 过程折叠遗留收口（两行折叠 / 工具箭头 / 连接线边界）
+
+- 折叠态高度：有事件链时不再显示旁白摘要，收起态从三行降为两行（标题 + 事件链）；无工具时才用摘要行。样例折叠高度 66→50px，真实 17 工具折叠 74→56px。
+- 工具卡箭头：`buildToolCard()` 把 `.tool-caret` 移到工具名后面（与折叠头一致），不再固定在行最右；无结果卡 `display:none`，不占位。
+- 连接线边界：复核后保留「只连直接相邻折叠」的规则。正文/提问卡夹在两组折叠之间代表流程被答案或用户输入打断，跨过去画线会压到文字或把暂停误画成连续过程；步骤号 `步骤 N` 已承担顺序提示。若以后要真正连续，需要把整轮步骤收进同一个时间线容器，属结构性改动。
+- 验证：样例折叠两行 + 事件链；展开后工具卡箭头紧跟工具名（无结果卡不占位）；真实折叠标题与事件链正常；`node --check` 通过；`bun run verify` 723 pass / 0 fail。
+- 相关代码：`web/chat-process.js`、`web/chat.js`、`web/css/base-chat.css`、`web/css/base-composer.css`。
+
+## [2026-12-07] 过程折叠改为真正的单条时间线 + 工具事件直铺
+
+- 历史回显：`buildBlocksView()` 不再按 step 切多张折叠卡；整轮过程只生成一个 `.chat-flow` / `.process-fold`。步骤变化时在时间线上插 `.step-node`（「步骤 N」轻量节点），不再分卡。
+- 工具事件：移除过程流内的工具组层级，`tool-card` 直接作为 `.chat-flow` 子节点；CSS 给 `.process-fold .chat-flow > .tool-card` 加时间线圆点/竖线、22px 节点缩进和扁平行样式。工具时间戳仍贴行尾。
+- 折叠头：不再加「步骤 N ·」前缀（步骤由时间线节点表达）；单条时间线使用整轮 `timing` 作为耗时，不再用工具耗时兜底。
+- 实时流：`toolGroup()` 在过程流内改为「虚拟组」——组 DOM 不挂载，`g.body` 直接指向 live flow，工具卡直接铺开；`toolGroupTitle()` 把实时进度写到折叠头标题，`updateFlowMeta()` 继续更新步数与状态。
+- 懒加载工具：`buildToolCards(..., flat=true)` 直接把卡片铺到时间线上，不再建工具组。
+- 验证：样例（2 步 / 4 工具）只剩 1 个折叠，展开后「思考 → 旁白 → 列目录 → 读文件 → 结论 → 步骤 2 → 思考 → grep → 运行命令」一条线；真实 `s_2eed2dd969cf` 17 工具折叠为单条时间线，`clientHeight = scrollHeight = 1277`；CDP 探针确认 live 平铺组 `groupInDom=false`、`bodyIsFlow=true`、工具卡为 flow 直接子节点、折叠头实时标题更新；`node --check` 通过；`bun run verify` 723 pass / 0 fail。
+- 视觉收口：整条 `.chat-flow` 用 `::before` 画一根连续竖线（top 10 / bottom 10），节点只负责圆点，消除事件之间的断线；实机截图 `.screenshots/process-timeline-real-2026-12-07.png`（真实 `s_2eed2dd969cf`，17 工具单条时间线）。
+- 相关代码：`web/chat.js`、`web/chat-process.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`、`web/css/base-composer.css`。
+
+## [2026-12-07] 过程折叠 P0/P1/P2/P3 收口（懒加载 / 旧消息 / 实时一致性 / 移动端）
+
+- P0-1 懒建卡：工具多时首屏直铺 12 张，其余插 `.tool-slot` 占位并显示「还有 N 个工具」；展开时按原位置替换成卡，时间线顺序不变。折叠头的步数 / 失败数 / 动作摘要 / 事件链改为渲染时预计算挂在 flow 上（`_procStats` / `_procKinds` / `_procEvents`），DOM 里只有首屏卡也不再缺统计；`markStep()` 移到懒分支之前，纯工具步骤也有「步骤 N」。真实 `s_4dd8ac1e79f0`：25 个懒折叠 meta/events 完整，点击前 12 卡 + 24 占位、点击后 36 卡且 chip 消失、统计不变。
+- P0-2 旧消息：`buildAiRow()` 在有 `tools` 时合成等价 blocks（思考 → 工具 → 最终答案）走 `buildBlocksView()`，旧消息不再出现「答案后挂工具组」；删除随之不再被调用的 `renderToolLog()` / `buildToolLog()` / `buildToolCards()`。真实 `s_2eed2dd969cf` 77 行：`.tool-group` 0、`.tool-list` 0，工具均在答案之前。
+- P1-1 实时流：live 路径补节点时间戳（思考 / 工具 / Skill）和「步骤 N」节点；去掉 live 内层 `max-height`，收尾重建不再从 420px 跳到整轮高度；模型没先思考直接调工具时也先建 flow，不再退回 `.tool-list`；收尾把最后一组开合状态写进折叠记忆，刷新后与刚才一致。假 SSE 实测：live `stepNodes=1 / think=2 / cards=1 / procTimes=3 / toolGroups=0`，done 后 `folds=1 / stepNodes=1 / procTimes=3`，flow 高度 202→184px。
+- P1-2 连续思考：相邻 `.think` 合并为「思考 · N 段」，`retry` 思考不参与合并；真实数据合并 23 处。工具穿插的思考仍保留独立节点（它们是真实执行顺序，不能跨工具合并）。
+- P1-3 移动端：≤640px 工具头改为换行布局，参数（路径 / 命令）独占第二行，隐藏耗时 meta；390px 实测参数宽 264 / 行宽 276、横向溢出 0。
+- P2：折叠态恢复最后一句结论摘要（与事件链并存，移动端仍隐藏摘要）；Skill / 后台探索卡改为透明时间线节点并补圆点 / 连线；短结果自动展开只保留在单工具轮次，多工具不再逐张铺开；收尾写折叠记忆。
+- P3：`.chat-flow` 补 `role=list`，直接节点补 `role=listitem`；步骤标签补 `role=heading aria-level=3`。配置项收敛与「用 plan 文本生成步骤标题」评估后不做：plan 步骤与 block `step` 元数据不保证一一对应，硬映射会制造错位。
+- 验证：`node --check` 三个前端脚本通过；`bun run verify` 723 pass / 0 fail；`ui_smoke` 32/33（仅本机缺样例 PDF）；真实数据 CDP 探针 0 console error；假 SSE 实时探针 0 console error。
+- 真实模型回合（deepseek-flash，临时会话，prompt 要求用 read_file 读 `version.json`）：实时快照 37 条，最佳态 `stepNodes=1 / think=2 / cards=1 / procTimes=3 / flowH=280`；收尾 `folds=1 / stepNodes=3 / think=4 / cards=1 / procTimes=8 / meta=1 步`，回答正确（3.7.3，未改文件），0 console error。
+- 刷新折叠记忆：真实回合收尾后写 `gm.fold.open.v4`，刷新重进同一会话，最后一组仍保持展开、结构一致（`open=[true]`）。首次实测失败，根因是写记忆时用了「流式期间的组序号」（流式一步一组，记成 `m1|3`），而历史回显是单条时间线（只有 `m1|0`）；改为按 `view.flows.length - 1` 写后通过。另单独验证用户手动开合的真实历史消息刷新后也能恢复。
+
+## [2026-12-07] Agent 模式验收机制现状审计（HTML 报告）
+
+- 范围：验收契约（acceptance 工具）、计划联动（accept / done_when / verify）、finish 收尾验收子代理（qualityGate）、判定合并、异常处理、前端展示与持久化、相邻机制（auto-review / explore 子验收 / plan review）。
+- 方法：全仓检索 `验收 / acceptance / qualityGate / review`，逐文件阅读；运行相关单测 `util_quality_gate.test.ts` + `agent_acceptance_run.test.ts`（34 pass / 0 fail）；未触发真实验收子代理。
+- 关键结论：机制骨架完整、纯函数单测质量好，但接线层有断点。P0：申诉链路未接线且 finish 描述与 schema 矛盾；验收报告不落库、完成卡验收徽标恒不显示、trajectory.review 未调用；最后一次复核不阻塞（默认第 2 次失败即放行）；reviewer 失败 / 无报告会静默放行。P1：missing_files 硬伤未接线；验收轮次未配置时实际无限；acceptance scope 变化会让旧项静默失效；finish 非硬停止；reviewer 工具面偏窄（search_code / git_diff / check_code / MCP 等未迁移）。
+- 产物：`docs/agent-acceptance-mechanism-2026-12-07/agent-acceptance-mechanism-2026-12-07.html`（自包含 HTML + 本地 Mermaid；3 个流程图、11 个表格、13 个问题卡）。
+- 验证：无头 Edge 打开 file://，0 console error，3 个 Mermaid SVG，横向溢出 0；截图 `.screenshots/agent-acceptance-report-preview.png` 与 `.screenshots/agent-acceptance-flow.png`。
+- 相关代码：`acceptance.ts` / `qualityGate.ts` / `chat.ts` / `schemas.ts` / `plan.ts` / `taskState.ts` / `assembly.ts` / `toolMeta.ts` / `stream-core.js` / `chat.js`。
+
+## [2026-12-07] 验收判定卡并入过程时间线
+
+- 显示：`acceptanceReviewRender()` 不再把 `.review-card` 挂在 `.content-wrap` 末尾，而是优先 append 到 `row._flow` / 最后一个 `.chat-flow`，与思考、工具、Skill 共用同一条时间线；没有过程折叠时才回退到消息末尾。
+- 重建：本轮报告暂存在 `row._acceptanceReports`；收尾重排换掉过程 DOM 后，按原顺序重新挂回新的 `.chat-flow`，同轮内不丢失、不重复。`streamChat` 开头重置该数组，避免续写复用旧行时串入上一轮报告。
+- 样式：`.process-fold .chat-flow > .review-card` 改为透明、无边框、左内边距 22px 的时间线节点，补 7px 圆点与连线；通过用绿色节点，未通过用红色节点；头部 / 列表 / 差距内边距同步收紧。
+- 验证（假 SSE 注入 `acceptance_review` + done 重排）：live 与 done 均为 `reviewCards=1 / inFlow=1 / outside=0 / cardParentIsFlow=true / lastIsReview=true`，`paddingLeft=22px`、`borderTop=0`、节点圆点 7px 红色，0 console error；截图 `.screenshots/acceptance-review-node.png`；`bun run verify` 通过。
+- 未解决：验收报告仍未落库，刷新 / 重进会话后节点会消失；折叠时验收结论随过程一起收起，折叠头暂无最终验收徽标。
+- 相关代码：`web/chat.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`；现状说明文档已同步更新 `docs/agent-acceptance-mechanism-2026-12-07/`。
+- 相关代码：`web/chat.js`、`web/chat-process.js`、`web/stream/stream-core.js`、`web/css/base-chat.css`、`web/css/base-composer.css`。

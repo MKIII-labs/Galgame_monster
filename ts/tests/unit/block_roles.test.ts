@@ -1,0 +1,60 @@
+/**
+ * 服务端 block 语义：text 是过程旁白还是最终答案。
+ * 关键场景：跨步骤的纯文本轮次（纠偏 / 审批 / 重试）也要归到旁白。
+ */
+import { expect, test } from "bun:test";
+import { annotateBlockRoles } from "../../apps/server/src/domain/chat/blockRoles.ts";
+
+type Dict = Record<string, unknown>;
+
+const text = (s: string, step = 1): Dict => ({ kind: "text", text: s, step });
+const tool = (i: number, step = 1): Dict => ({ kind: "tool", i, step });
+const reasoning = (step = 1): Dict => ({ kind: "reasoning", text: "想", step });
+const names = (...rows: string[]): Dict[] => rows.map((tool) => ({ tool }));
+
+test("工具链：最后一段文本是 answer，其余是 narration", () => {
+  const blocks = [text("先看", 1), tool(0, 1), text("再改", 2), tool(1, 2), text("完成", 3)];
+  annotateBlockRoles(blocks, names("read_file", "write_file"));
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[2]["role"]).toBe("narration");
+  expect(blocks[4]["role"]).toBe("answer");
+});
+
+test("跨步骤纯文本轮次：前一轮是 narration，最后一轮是 answer", () => {
+  const blocks = [text("先说明", 1), text("再说明", 2), text("最终答案", 3)];
+  annotateBlockRoles(blocks, []);
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[1]["role"]).toBe("narration");
+  expect(blocks[2]["role"]).toBe("answer");
+});
+
+test("同一轮多段文本：没有后续过程时都保留为 answer", () => {
+  const blocks = [text("第一段", 1), text("第二段", 1)];
+  annotateBlockRoles(blocks, []);
+  expect(blocks[0]["role"]).toBe("answer");
+  expect(blocks[1]["role"]).toBe("answer");
+});
+
+test("reasoning 也算过程：其前面的文本是 narration", () => {
+  const blocks = [text("说明", 1), reasoning(1)];
+  annotateBlockRoles(blocks, []);
+  expect(blocks[0]["role"]).toBe("narration");
+});
+
+test("ask_user 停止扫描：提问前的说明留在正文", () => {
+  const blocks = [text("想问你", 1), tool(0, 1), tool(1, 1)];
+  annotateBlockRoles(blocks, names("ask_user", "read_file"));
+  expect(blocks[0]["role"]).toBe("answer");
+});
+
+test("finish 不算过程：完成声明前的文本是 answer", () => {
+  const blocks = [text("完成了", 1), tool(0, 1)];
+  annotateBlockRoles(blocks, names("finish"));
+  expect(blocks[0]["role"]).toBe("answer");
+});
+
+test("工具索引缺失时按 answer 兜底，不抛异常", () => {
+  const blocks = [text("说明", 1), tool(9, 1)];
+  expect(() => annotateBlockRoles(blocks, [])).not.toThrow();
+  expect(blocks[0]["role"]).toBe("answer");
+});

@@ -225,6 +225,19 @@ async function main(): Promise<void> {
   const first = await chat(base, "读一下 a 和 b");
   const reads = first.filter((e) => e["type"] === "tool_done" && e["name"] === "read_file");
   check("两个只读工具都执行", reads.length === 2, String(reads.length));
+  const done1 = first.find((e) => e["type"] === "done");
+  const blocks1 = Array.isArray(done1?.["blocks"])
+    ? (done1!["blocks"] as Record<string, unknown>[]) : [];
+  check("blocks 全部带 step", blocks1.length > 0
+    && blocks1.every((b) => b["step"] != null), JSON.stringify(blocks1).slice(0, 300));
+  check("blocks 全部带 ts", blocks1.length > 0
+    && blocks1.every((b) => b["ts"] != null), JSON.stringify(blocks1).slice(0, 300));
+  const texts1 = blocks1.filter((b) => b["kind"] === "text");
+  check("text 全部带 role", texts1.length > 0
+    && texts1.every((b) => b["role"] === "narration" || b["role"] === "answer"),
+    JSON.stringify(texts1));
+  check("最后一段 text 是 answer", texts1[texts1.length - 1]?.["role"] === "answer",
+    JSON.stringify(texts1[texts1.length - 1]));
   const review1 = first.find((e) => e["type"] === "acceptance_review");
   check("finish 前有验收卡", Boolean(review1));
   check("验收通过", Boolean((review1?.["report"] as Record<string, unknown> | undefined)?.["passed"]));

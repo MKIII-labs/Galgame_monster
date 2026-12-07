@@ -634,6 +634,7 @@
   transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
 .tool-group-head:hover { color: var(--text); }
+.tool-group.static .tool-group-head { cursor: default; }
 .tool-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tool-group-ico {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
@@ -649,11 +650,13 @@
   background: color-mix(in srgb, var(--accent) 7%, var(--bg-hover));
   color: var(--text);
 }
-/* 折叠用实测高度过渡（JS 里设置 max-height），不再 display:none 硬切 */
+/* 折叠用实测高度过渡（JS 里 foldTransition 设置 max-height）；
+   max-height 动画交给 JS，这里只负责淡出，时长与外层折叠统一 180ms。
+   收起后的 0 高度由 JS 在动画结束时落到内联样式，避免测量前被 CSS 压成 0。 */
 .tool-group-body {
   position: relative; overflow: hidden; padding: 2px 6px 6px;
   max-height: none; opacity: 1;
-  transition: max-height var(--t-slow) var(--ease), opacity var(--t) var(--ease);
+  transition: opacity 180ms var(--ease);
 }
 .tool-group.collapsed .tool-group-body { opacity: 0; }
 .tool-group.collapsed .tool-group-head .tool-caret { transform: rotate(-90deg); }
@@ -1320,7 +1323,24 @@
 /* 正文里识别为文件路径的行内代码：双击在 IDE 中打开（与工具卡的路径跳转一致） */
 code.inline.path-jump { cursor: pointer; border-bottom: 1px dotted var(--accent); }
 code.inline.path-jump:hover { border-bottom-style: solid; }
-.tool-meta { flex: none; color: var(--text-dim); opacity: .75; font-size: var(--fs-xs); }
+.tool-meta { flex: none; color: var(--text-dim); font-size: var(--fs-xs); }
+/* 工具结果的一行预览：只在命令 / 搜索 / 诊断类工具上显示，点开完整结果后隐藏 */
+.tool-preview {
+  flex: 0 1 auto; min-width: 0; max-width: 220px;
+  color: var(--text-dim); font-size: var(--fs-2xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tool-preview:empty { display: none; }
+.tool-card.open .tool-preview { display: none; }
+@media (max-width: 640px) {
+  .tool-preview { max-width: 120px; }
+  /* 窄屏：工具名 / 状态留在第一行，参数（路径 / 命令）独占第二行，
+     否则 flex 会把路径挤成几个字符；耗时等次要信息先让位。 */
+  .tool-head { flex-wrap: wrap; row-gap: 2px; }
+  .tool-arg { flex: 1 1 100%; order: 10; }
+  .tool-meta { display: none; }
+  .tool-stat { order: 2; }
+}
 .tool-state { flex: none; color: var(--text-dim); }
 .tool-card.running .tool-state { color: var(--accent); }
 .tool-card.failed .tool-state { color: var(--danger); }
@@ -1345,7 +1365,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .tool-git-hint { padding: 0 10px 8px; font-size: var(--fs-xs); color: var(--danger); }
 .tool-caret { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); transition: transform var(--t-fast) var(--ease); }
 .tool-caret .ic { display: block; width: 12px; height: 12px; }
-.tool-card:not(.has-result) .tool-caret { visibility: hidden; }
+.tool-card:not(.has-result) .tool-caret { display: none; }
 .tool-card.open .tool-caret { transform: rotate(180deg); }
 .tool-result {
   display: none; margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto;
