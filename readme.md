@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.8.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -17,7 +17,7 @@
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
 
-**3.8.0 主要变化（2026-12-07）**
+**3.9.0 主要变化（2026-12-07）**
 
 - **移动端检查器**：底部抽屉打开时显示遮罩，`Esc` 或点击遮罩即可关闭，避免抽屉盖住输入区后难以退出。
 - **长会话首屏 CLS**：服务端注入「当前会话有历史消息」，首帧隐藏空态，避免「空态 → 消息」替换造成明显跳动；80 条消息样本实测 CLS 0.0174。
@@ -1070,7 +1070,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 ## 13. 变更记录
 
-### 3.8.0（2026-12-07）
+### 3.9.0（2026-12-07）
 
 **过程折叠：单条时间线**
 

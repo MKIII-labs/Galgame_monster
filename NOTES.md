@@ -15510,5 +15510,12 @@
 - 全屏遮挡修复：`#ide-panel` 有 `overflow:hidden`，挂在 `.ide-editor-wrap` 里的 fixed 阅读器会被裁到 IDE 面板内，左侧目录被应用栏 / 活动栏压住。`applyImmersive(true)` 现在把 `#rd-root` 临时挂到 `body`（`rd-in-body` + `rd-fullscreen`），退出全屏再挂回 IDE 编辑区；Electron 的标题栏 top 偏移只给非全屏的 body 宿主。`ui_smoke` 增加 `elementFromPoint(20,400)` / `(400,20)` 命中检查，全屏时两处都命中阅读器。
 - 三栏 / 四栏挤压：IDE 文件树 + 阅读器目录 + AI 对话 + 笔记同时占宽时，论文正文被压到不可读。阅读器顶栏新增 ☰ 目录开关；阅读区宽度 < 760px 时自动收起阅读器目录，笔记停靠时再自动收起 IDE 文件树（`collapseIdeSideForReading` 不再被 `_rdSideSaved` 挡住），腾出的宽度全部给论文。手动点 ☰ 后 `_rdNavPinned` 生效，不再被自动收起覆盖；笔记关闭且空间恢复到 ≥820px 时自动展开目录；进入全屏自动展开因窄布局收起的目录。`ui_smoke` 新增「窄阅读区自动收起目录」「目录可手动展开」，52/52。
 - PDF 标签与离开 IDE 清理：阅读器打开时在 `.ide-tabsbar` 插入临时 `#rd-ide-tab`（文档名、✕ 关闭），阅读期间压暗原代码标签；关闭阅读器移除。`ui_shell` 的模式观察器现在也会在离开 IDE 时收起全屏阅读器（之前只认 `rd-in-editor`）。`ui_smoke` 增加 PDF 标签存在 / 随关闭移除两项，54/54。
+
+## [2026-12-07] 版本更新 3.8.0 → 3.9.0
+
+- 单一源同步：`version.json` 改为 3.9.0；`desktop/package.json`、`desktop/package-lock.json`（两处）、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts` 的兜底版本与示例同步。
+- README：版本徽标改 3.9.0；「3.8.0 主要变化」改为「3.9.0 主要变化」；变更记录改为 3.9.0。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit/version_single_source.test.ts` 1 pass；`pytest tests/test_version_single_source.py` 通过。
+- 相关文件：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`app/store.py`、`main.py`、`ts/packages/shared/src/paths.ts`、`readme.md`。
 - 验证：`scripts/ui_smoke.mjs` 48/48：阅读器停靠 IDE 编辑区、不遮挡右侧对话栏、停靠笔记与阅读器并行不重叠、关闭后侧栏与对话栏宽度恢复、0 console error；`node --check` 通过。
 - 相关文件：`web/reader.js`、`web/css/reader.css`、`web/css/shell.css`、`web/notes.js`、`web/ide-core.js`、`web/ui-shell.js`、`scripts/ui_smoke.mjs`。
