@@ -36,7 +36,7 @@ import {
   REVIEW_READ_TOOLS, RUN_TOOLS, SELF_CHECK_TOOLS, SHELL_TOOLS, WRITE_TOOLS,
 } from "../domain/agent/toolMeta.ts";
 import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadTool, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
-import { missingWrittenFiles, noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
+import { noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
 import { judgeComputerAsync } from "../domain/agent/toolsComputer.ts";
 import { reviewAsk } from "../domain/agent/guardian.ts";
 import { runShell } from "../domain/agent/shell.ts";
@@ -1935,7 +1935,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const taskBudgetMin = Math.max(0, Number(cfg["agent_task_budget_min"]) || 0);
   let taskBudgetWarned = false;
   let taskBudgetHit = false;
-  let fileWatchDone = false;
   let sandboxWarned = false;
   const taskStartedAt = Date.now();
   turnBegin(sid);        // 整轮检查点：本轮写操作的 token 都记在这里
@@ -2213,30 +2212,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
       } catch {
         /* Git 状态读不到时不提示 */
-      }
-    }
-    // 文件监控：写过但已不在磁盘的文件提醒恢复一次。
-    if (!fileWatchDone && cfg["agent_file_watch"] !== false && agentOn && sandbox) {
-      fileWatchDone = true;
-      try {
-        const missing = missingWrittenFiles(sid, sandbox);
-        const warned = new Set(
-          Array.isArray(row["file_watch_warned"])
-            ? (row["file_watch_warned"] as unknown[]).map((x) => String(x)) : [],
-        );
-        const fresh = missing.filter((p) => !warned.has(String(p)));
-        row["file_watch_warned"] = fresh.length ? fresh.slice(0, 200) : undefined;
-        if (fresh.length) {
-          emit({ type: "warn", message: "文件监控：检测到写过的文件已不在磁盘：" + fresh.slice(0, 8).join("、") });
-          messages.push({
-            role: "user",
-            content: "（系统·文件监控）这些文件在工具调用之外消失："
-              + fresh.slice(0, 8).join("、")
-              + "。先用 recover_file 恢复，或说明为什么不需要它们。",
-          });
-        }
-      } catch {
-        /* 文件监控失败不阻断 */
       }
     }
     // 每轮过程纠偏提示：上一步推理摘要 + 预算 / 进度 + 记忆整理 + 计划体检 / 回标 / 复盘。

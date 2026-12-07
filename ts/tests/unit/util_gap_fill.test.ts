@@ -18,7 +18,7 @@ import {
   callSignatureWithScript, scriptStamp, shellIdle,
 } from "../../apps/server/src/domain/agent/exec.ts";
 import {
-  findSymbol, listStepsTool, missingWrittenFiles, parsePageRanges, readToolResultNotice,
+  findSymbol, listStepsTool, parsePageRanges, readToolResultNotice,
   recoverFile, redoStep, undoStep,
 } from "../../apps/server/src/domain/agent/files.ts";
 import { snap } from "../../apps/server/src/domain/agent/writeTools.ts";
@@ -236,7 +236,6 @@ describe("tools_files 缺口", () => {
     expect(token).toBeTruthy();
     unlinkSync(file);
 
-    expect(missingWrittenFiles(sid, dir)).toEqual(["note.txt"]);
     const listed = listStepsTool(dir, {}, { sid }).text;
     expect(listed).toContain(token as string);
     expect(listed).toContain("文件已丢失");

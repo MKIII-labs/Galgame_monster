@@ -15538,3 +15538,14 @@
 - 最终：`.msg` 移除 `content-visibility` / `contain-intrinsic-size`，保留 `.content > *` 的块级跳过（长内容开销主要由它承担）。Solo CLS 0.0014。
 - 验证：`ui_smoke` 58/58（含设置说明检查、阅读器全流程、0 console error）；`ui_probe` 五模式 `console_errors=[]`、`overflow_x=0`，Solo CLS 0.0014，work CLS 0.0516 为已知程序化切模式伪影。未重新压测超长会话滚动（行级跳过已移除，块级仍在）。
 - 相关文件：`web/index.html`、`web/css/base-chat.css`、`scripts/ui_smoke.mjs`、`data/ui-smoke-reader.json`。
+
+## [2026-12-07] 移除「系统检查文件消失」提示（file watch）
+
+- 问题/决策：用户不再需要系统自动提示「写过的文件已不在磁盘」。该检查只按原路径判存在，重命名 / 移动会被报成「消失」，噪音大于价值。
+- 解决方案/原因：
+  - 删除 `api/chat.ts` 每回合开始的文件监控块（`warn` 事件 + 「（系统·文件监控）…先用 recover_file 恢复」系统消息）与 `fileWatchDone` 状态。
+  - 删除只被它使用的 `domain/agent/files.ts#missingWrittenFiles` 及单测中的对应断言；`recover_file`、写后快照、`list_steps` / `undo_step` 里的「文件已丢失」提示保留（都是用户显式操作，不是系统主动提示）。
+  - 配置默认值移除 `agent_file_watch`。
+  - 质量门 `buildFacts` 的 `missing_files` 参数保持原样：TS 迁移后本就未接线，属既有死代码，本次未动。
+- 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 762 pass / 0 fail（111 个文件）；集成冒烟 30/30。
+- 相关文件：`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/agent/files.ts`、`ts/tests/unit/util_gap_fill.test.ts`、`ts/packages/shared/src/generated/legacy-static.json`。

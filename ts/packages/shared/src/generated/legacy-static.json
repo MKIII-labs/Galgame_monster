@@ -2068,7 +2068,6 @@
     "agent_explore_write": true,
     "agent_explore_write_max": 16,
     "agent_fail_streak": 2,
-    "agent_file_watch": true,
     "agent_formatter": "off",
     "agent_hall_prompt": true,
     "agent_max_rounds": 0,

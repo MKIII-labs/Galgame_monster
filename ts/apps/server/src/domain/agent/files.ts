@@ -24,7 +24,6 @@ import {
 import {
   SNAP_AFTER_MAX, listUndoItems, redoToken, undoLimit, undoToken,
 } from "./undoStore.ts";
-import type { UndoOp } from "./undoStore.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -755,42 +754,6 @@ function fmtLocalTime(tsSeconds: number): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
     + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-/** 本会话写过、但现在不在磁盘上的文件（对齐 missing_written_files）。 */
-export function missingWrittenFiles(
-  sid: unknown,
-  root: unknown,
-  limit = 50,
-  since: number | null = null,
-): string[] {
-  const items = listUndoItems(sid)
-    .filter((it) => since === null || (it.ts || 0) >= since)
-    .sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  const latest = new Map<string, Extract<UndoOp, { kind: "restore" }>>();
-  for (const item of items) {
-    for (const op of [...item.ops].reverse()) {
-      if (op.kind !== "restore" || !op.path) continue;
-      let key: string;
-      try {
-        key = realPath(op.path).toLowerCase();
-      } catch {
-        continue;
-      }
-      if (!latest.has(key)) latest.set(key, op);
-    }
-  }
-  const out: string[] = [];
-  for (const op of latest.values()) {
-    if (!op.after_existed) continue;
-    const rel = recoverRel(root, op.path);
-    if (!rel) continue;
-    if (!existsSync(op.path)) {
-      out.push(rel);
-      if (out.length >= limit) break;
-    }
-  }
-  return out;
 }
 
 /** 从写后快照恢复丢失文件；只允许写回当前沙箱（对齐 _t_recover_file）。 */
