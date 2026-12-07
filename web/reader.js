@@ -268,7 +268,9 @@
   function readerHost() {
     var ide = document.getElementById('ide-panel');
     if (ide && !ide.classList.contains('hidden')) {
-      var wrap = ide.querySelector('.ide-editor-wrap');
+      // 分屏时挂到当前分组的编辑区，另一栏保持可见
+      var wrap = (typeof ideActiveWrap === 'function' && ideActiveWrap())
+        || ide.querySelector('.ide-editor-wrap');
       if (wrap) return { el: wrap, cls: 'rd-in-editor' };
     }
     var main = document.getElementById('main');
@@ -299,7 +301,11 @@
   /* 在 IDE 标签栏显示一个临时 PDF 标签：和代码文件占同一块编辑区，
      点 ✕ 关闭阅读器；点普通代码标签会由 ideActivate 自动收起阅读器。 */
   function ensureReaderTab() {
-    var bar = document.querySelector('.ide-tabsbar');
+    // 分屏时把临时 PDF 标签放进当前分组的标签栏
+    var wrap = (typeof ideActiveWrap === 'function') ? ideActiveWrap() : null;
+    var bar = (wrap && wrap.parentElement)
+      ? wrap.parentElement.querySelector('.ide-tabsbar')
+      : document.querySelector('.ide-tabsbar');
     if (!bar) return;
     var tab = document.getElementById('rd-ide-tab');
     if (!tab) {
@@ -308,8 +314,10 @@
       tab.className = 'ide-tab rd-ide-tab active';
       tab.innerHTML = '<span class="ide-tab-name"></span>' +
         '<span class="ide-tab-x" title="关闭">✕</span>';
-      var tabs = bar.querySelector('#ide-tabs');
-      if (tabs && tabs.nextSibling) bar.insertBefore(tab, tabs.nextSibling);
+      var tabs = (typeof ideGroup === 'function')
+        ? document.querySelector(ideGroup().tabsSel)
+        : bar.querySelector('#ide-tabs');
+      if (tabs && tabs.parentElement === bar && tabs.nextSibling) bar.insertBefore(tab, tabs.nextSibling);
       else bar.appendChild(tab);
       tab.onclick = function () {
         var root = document.getElementById('rd-root');

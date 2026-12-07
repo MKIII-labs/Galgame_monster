@@ -15,6 +15,253 @@ function ensurePanelMounted(id) {
   return true;
 }
 
+/* ============================================================
+   分屏编辑分组（对齐 VS Code 的 editor group）
+   ------------------------------------------------------------
+   · state.ideGroups.left / right 各自保存 tabs / open / preview / editor / view；
+   · state.ideOpen / ideTabList / ideEditor / idePreviewTab 用 getter 指向「当前分组」，
+     这样保存、运行、脏标记、语言服务等既有代码不用逐个改；
+   · 富视图（图片 / Markdown / 网页预览 / diff）是单例 DOM，显示到哪个分组就移动到
+     哪个分组的 .ide-editor-wrap 下，因此两栏可以各显示不同类别的富视图。
+   ============================================================ */
+function ideGroupsInit() {
+  if (state.ideGroups) return state.ideGroups;
+  const mk = (id, sels) => ({
+    id: id, tabs: [], open: '', preview: '', editor: null,
+    view: 'editor', md: false, mdActive: false, mdRel: '', debugDecorations: [],
+    loadingRel: '', viewStates: {},
+    tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
+  });
+  state.ideGroups = {
+    left: mk('left', {
+      tabs: '#ide-tabs', crumbs: '#ide-crumbs',
+      wrap: '.ide-pane[data-pane="left"] .ide-editor-wrap', host: '#ide-editor',
+    }),
+    right: mk('right', {
+      tabs: '#ide-tabs-right', crumbs: '#ide-crumbs-right',
+      wrap: '.ide-pane[data-pane="right"] .ide-editor-wrap', host: '#ide-editor-right',
+    }),
+  };
+  state.ideActiveGroup = 'left';
+  state.ideSplit = false;
+  const cur = () => state.ideGroups[state.ideActiveGroup] || state.ideGroups.left;
+  const def = (key, get, set) => {
+    try {
+      Object.defineProperty(state, key, { configurable: true, enumerable: true, get: get, set: set });
+    } catch (e) { /* 已定义则保持原样 */ }
+  };
+  def('ideTabList', () => cur().tabs, (v) => { cur().tabs = Array.isArray(v) ? v : []; });
+  def('ideOpen', () => cur().open, (v) => { cur().open = v || ''; });
+  def('ideEditor', () => cur().editor, (v) => { cur().editor = v || null; });
+  def('idePreviewTab', () => cur().preview, (v) => { cur().preview = v || ''; });
+  return state.ideGroups;
+}
+ideGroupsInit();
+
+function ideGroup(gid) {
+  const groups = ideGroupsInit();
+  return groups[gid || state.ideActiveGroup] || groups.left;
+}
+function ideGroupWrap(gid) {
+  const g = ideGroup(gid);
+  return g ? document.querySelector(g.wrapSel) : null;
+}
+function ideActiveWrap() { return ideGroupWrap(); }
+function ideGroupOfWrap(el) {
+  if (!el || !el.closest) return null;
+  const pane = el.closest('.ide-pane');
+  const id = pane && pane.dataset.pane;
+  return id ? ideGroup(id) : null;
+}
+function ideGroupOfEditor(ed) {
+  if (!ed) return null;
+  const groups = ideGroupsInit();
+  return Object.keys(groups).map((k) => groups[k]).find((g) => g.editor === ed) || null;
+}
+function ideEditorForModel(model) {
+  if (!model) return null;
+  const groups = ideGroupsInit();
+  const g = Object.keys(groups).map((k) => groups[k])
+    .find((x) => x.editor && x.editor.getModel() === model);
+  return g ? g.editor : null;
+}
+function ideAnyGroupOpen(rel) {
+  if (!rel) return false;
+  const groups = ideGroupsInit();
+  return Object.keys(groups).some((k) => (groups[k].tabs || []).includes(rel)
+    || (groups[k].md && groups[k].mdRel === rel));
+}
+function ideActiveEditorFocused() {
+  const ed = state.ideEditor;
+  return !!(ed && typeof ed.hasTextFocus === 'function' && ed.hasTextFocus());
+}
+
+/* 切换当前分组：只做焦点/视觉同步，不重新打开文件，也不抢输入焦点 */
+function ideSetActiveGroup(gid) {
+  const groups = ideGroupsInit();
+  const g = groups[gid];
+  if (!g) return;
+  const changed = state.ideActiveGroup !== gid;
+  state.ideActiveGroup = gid;
+  $$('.ide-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === gid));
+  renderIdeTabs();
+  ideRenderCrumbs(g.open);
+  ideUpdateStatus();
+  ideSyncTreeActive();
+  ideUpdateDiffBtn();
+  ideUpdateActiveButtons(g.open);
+  // 该分组上次选中的是 Markdown 预览标签：把预览节点搬回来并重画
+  if (changed && g.md && g.mdActive) ideMdShowContent(g.id);
+  ideWelcomeVisible(g.view === 'editor' && !g.open);
+  if (changed && g.open) ideIntelOnOpen(g.open);
+}
+
+/* 运行 / Markdown 预览按钮只跟「当前分组」的文件走 */
+function ideUpdateActiveButtons(rel) {
+  const runBtn = $('#ide-run-btn');
+  if (runBtn) {
+    const canTex = ideTexEligible(rel);
+    const canPy = idePyEligible(rel);
+    const canC = ideCEligible(rel);
+    runBtn.classList.toggle('hidden', !(canTex || canPy || canC));
+    runBtn.title = canTex ? '编译 LaTeX（Ctrl+Alt+B）'
+      : (canPy ? '运行（Ctrl+Alt+R）' : '编译并运行（Ctrl+Alt+R）');
+  }
+  const mdToolBtn = $('#ide-md-btn');
+  if (mdToolBtn) {
+    const g = ideGroup();
+    const mdRel = (g.md && g.mdRel) || rel;
+    mdToolBtn.classList.toggle('hidden', !ideMdEligible(mdRel));
+    mdToolBtn.classList.toggle('active', !!(g.md && g.mdActive));
+  }
+}
+
+/* 开合分屏：开时把当前文件复制到右栏（VS Code 的 Split Editor），关时把右栏标签并回左栏 */
+function ideSplitToggle(force) {
+  const groups = ideGroupsInit();
+  const on = (typeof force === 'boolean') ? force : !state.ideSplit;
+  if (on === !!state.ideSplit) return state.ideSplit;
+  const pane = document.querySelector('.ide-pane[data-pane="right"]');
+  const resizer = $('#ide-split-resizer');
+  if (!pane) return state.ideSplit;
+  if (on && !state.ideMonaco) { toast('编辑器还在加载，稍后再分屏'); return false; }
+  state.ideSplit = !!on;
+  pane.classList.toggle('hidden', !on);
+  if (resizer) resizer.classList.toggle('hidden', !on);
+  const gR = groups.right;
+  if (on) {
+    const ed = ideEnsureEditor(state.ideMonaco, 'right');
+    const rel = state.ideOpen;
+    if (rel && !ideIsImage(rel)) {
+      gR.tabs = [rel];
+      gR.open = rel;
+      gR.preview = '';
+      gR.view = 'editor';
+      const model = state.ideModels[rel];
+      if (ed && model) ed.setModel(model);
+    }
+    ideSetActiveGroup('right');
+    setTimeout(() => {
+      if (ed) { try { ed.layout(); ed.focus(); } catch (e) { /* 忽略 */ } }
+      renderIdeTabs();
+    }, 30);
+  } else {
+    const gL = groups.left;
+    // 右栏里的 PDF 阅读器会随分屏一起隐藏：先关掉，避免留下看不见的打开状态
+    const rd = document.querySelector('.rd-root.rd-in-editor');
+    if (rd && rd.closest('.ide-pane[data-pane="right"]')
+        && window.Reader && typeof window.Reader.close === 'function') {
+      try { window.Reader.close(); } catch (e) { /* 忽略 */ }
+    }
+    (gR.tabs || []).forEach((rel) => { if (!gL.tabs.includes(rel)) gL.tabs.push(rel); });
+    if (gR.md) ideMdDiscard('right');
+    // 右栏的视图状态带回左栏，下次在左栏打开同一文件时还能回到原位置
+    if (gR.editor && gR.open) {
+      const rm = gR.editor.getModel();
+      if (rm && state.ideModels[gR.open] === rm) {
+        try { gR.viewStates[gR.open] = gR.editor.saveViewState(); } catch (e) { /* 忽略 */ }
+      }
+    }
+    Object.keys(gR.viewStates || {}).forEach((p) => {
+      if (!gL.viewStates[p]) gL.viewStates[p] = gR.viewStates[p];
+    });
+    gR.viewStates = {};
+    gR.tabs = []; gR.open = ''; gR.preview = ''; gR.view = 'editor';
+    if (gR.editor && gR.editor.getModel()) {
+      try { gR.editor.setModel(null); } catch (e) { /* 忽略 */ }
+    }
+    ideSetActiveGroup('left');
+    renderIdeTabs();
+    setTimeout(() => { if (gL.editor) { try { gL.editor.layout(); } catch (e) { /* 忽略 */ } } }, 30);
+  }
+  return state.ideSplit;
+}
+
+/* 在另一侧分组打开文件：左栏发起→右栏，右栏发起→左栏；未分屏时先分屏 */
+async function ideOpenToSide(rel, fromGid) {
+  const target = rel || state.ideOpen;
+  if (!target) return;
+  if (!state.ideMonaco) return toast('编辑器还在加载，稍后再试');
+  const toRight = !state.ideSplit || fromGid !== 'right';
+  const gid = toRight ? 'right' : 'left';
+  if (gid === 'right' && !state.ideSplit) ideSplitToggle(true);
+  ideSetActiveGroup(gid);
+  await openIdeFile(target, { pin: true });
+}
+
+function ideLayoutEditors() {
+  const groups = ideGroupsInit();
+  ['left', 'right'].forEach((k) => {
+    const ed = groups[k].editor;
+    if (ed) { try { ed.layout(); } catch (e) { /* 忽略 */ } }
+  });
+}
+
+/* 分屏拖拽条：4px 命中区，双击恢复 50% */
+function ideSplitBind() {
+  const close = $('#ide-split-close');
+  if (close && close.dataset.bound !== '1') {
+    close.dataset.bound = '1';
+    close.onclick = () => ideSplitToggle(false);
+  }
+  const rz = $('#ide-split-resizer');
+  if (!rz || rz.dataset.bound === '1') return;
+  rz.dataset.bound = '1';
+  const paneL = document.querySelector('.ide-pane[data-pane="left"]');
+  rz.addEventListener('dblclick', () => {
+    if (paneL) paneL.style.flex = '';
+    ideLayoutEditors();
+  });
+  rz.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !paneL) return;
+    const box = $('#ide-editors');
+    if (!box) return;
+    e.preventDefault();
+    const total = box.getBoundingClientRect().width;
+    const left0 = paneL.getBoundingClientRect().width;
+    const startX = e.clientX;
+    rz.classList.add('dragging');
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; ideLayoutEditors(); });
+    };
+    const move = (ev) => {
+      const w = Math.max(160, Math.min(total - 160, left0 + (ev.clientX - startX)));
+      paneL.style.flex = '0 0 ' + w + 'px';
+      schedule();
+    };
+    const up = () => {
+      rz.classList.remove('dragging');
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      ideLayoutEditors();
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+}
+
 function applyUiMode(mode) {
   const m = (mode === 'ide' || mode === 'hall' || mode === 'work'
     || mode === 'plugins') ? mode : 'solo';
@@ -162,9 +409,7 @@ function ideChatSetFold(on, persist) {
   if (persist !== false) {
     try { localStorage.setItem(IDE_CHAT_FOLD_KEY, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
   }
-  if (state.ideEditor && state.ideEditor.layout) {
-    try { state.ideEditor.layout(); } catch (e) { /* 忽略 */ }
-  }
+  if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
   if (typeof positionToBottomBtn === 'function') positionToBottomBtn();
 }
 
@@ -277,6 +522,7 @@ function ideInitOnce() {
   ideDragBindGlobal();                // 原生拖出后没有 dragend：兜底清理拖拽源
   ideCtxBind();                       // 文件树右键菜单（容器只绑定一次）
   ideTabsBind();                      // 顶部标签页：右键菜单 / 滚轮 / 快捷键
+  ideSplitBind();                     // 分屏：关闭按钮 / 拖拽分隔条
   ideWatchThemeIcons();               // light / dark 切换时重画文件图标
   ideWatchGitFocus();                 // 窗口重新聚焦时补拉 git 装饰
   ideIntelBindUI();
@@ -330,6 +576,12 @@ function ideInitOnce() {
   if (mdClose) mdClose.onclick = () => ideMdToggle(false);
   const mdPdf = $('#ide-md-pdf');
   if (mdPdf) mdPdf.onclick = () => ideMdExportPdf();
+  const mdHtml = $('#ide-md-html');
+  if (mdHtml) mdHtml.onclick = () => ideMdExportHtml();
+  const mdToc = $('#ide-md-toc-btn');
+  if (mdToc) mdToc.onclick = () => ideMdTocToggle();
+  const mdMode = $('#ide-md-mode');
+  if (mdMode) mdMode.onclick = () => ideMdOpenToSide();
   const texBtn = $('#ide-run-btn');
   if (texBtn) texBtn.onclick = () => ideRunCurrent();
   loadMonaco().then((m) => {
@@ -339,7 +591,7 @@ function ideInitOnce() {
     state.ideMonaco = m;
     ideRegisterLatexLanguage(m);     // 必须在建 model 之前：否则 tex 会先被当成 plaintext
     ideApplyEditorKeybindings();     // 用户改过的编辑器快捷键（没改过则一条都不下发）
-    ideEnsureEditor(m);
+    ideEnsureEditor(m, 'left');
     if (state.ideOpen) ideActivate(state.ideOpen);
     else ideShowView('editor');
     ideUpdateStatus();
@@ -465,15 +717,91 @@ function ideIsPdf(rel) {
   return ext === 'pdf' || ext === 'docx' || ext === 'pptx';
 }
 
-// 编辑区五态视图切换：Monaco / 纯文本兜底 / 图片预览 / diff / Git diff
+// 编辑区视图切换：Monaco / 纯文本兜底 / 图片预览 / diff / Git diff（每个分组各自一套状态）
+const IDE_VIEW_NODES = {
+  fallback: '#ide-fallback',
+  image: '#ide-image',
+  preview: '#ide-preview',
+  diff: '#ide-diff',
+  gitdiff: '#ide-git-diff',
+  gitreview: '#ide-git-review',
+};
+
+/* 把单例富视图搬到当前分组：原分组若正在显示同一视图，回退到编辑器 */
+function ideAdoptRichNode(kind) {
+  const g = ideGroup();
+  const wrap = ideGroupWrap(g.id);
+  const sel = IDE_VIEW_NODES[kind];
+  const el = sel ? document.querySelector(sel) : null;
+  if (!wrap || !el) return null;
+  const prev = ideGroupOfWrap(el.parentElement);
+  if (prev && prev.id !== g.id) {
+    if (prev.view === kind) {
+      prev.view = 'editor';
+      ideApplyGroupView(prev.id);
+    }
+  }
+  if (el.parentElement !== wrap) wrap.appendChild(el);
+  return el;
+}
+
+/* 按分组自身的 view 状态恢复容器里的显隐（不碰其它分组） */
+function ideApplyGroupView(gid) {
+  const g = ideGroup(gid);
+  const wrap = ideGroupWrap(g.id);
+  if (!wrap) return;
+  const kind = g.view || 'editor';
+  Object.keys(IDE_VIEW_NODES).forEach((k) => {
+    const el = document.querySelector(IDE_VIEW_NODES[k]);
+    if (!el || el.parentElement !== wrap) return;
+    el.classList.toggle('hidden', k !== kind);
+  });
+  const host = wrap.querySelector('.ide-editor-area');
+  if (host) host.classList.toggle('hidden', kind !== 'editor');
+}
+
 function ideShowView(kind) {
-  const ed = $('#ide-editor'); if (ed) ed.classList.toggle('hidden', kind !== 'editor');
-  const fb = $('#ide-fallback'); if (fb) fb.classList.toggle('hidden', kind !== 'fallback');
-  const im = $('#ide-image'); if (im) im.classList.toggle('hidden', kind !== 'image');
-  const df = $('#ide-diff'); if (df) df.classList.toggle('hidden', kind !== 'diff');
-  const gd = $('#ide-git-diff'); if (gd) gd.classList.toggle('hidden', kind !== 'gitdiff');
-  const gr = $('#ide-git-review'); if (gr) gr.classList.toggle('hidden', kind !== 'gitreview');
-  ideWelcomeVisible(kind === 'editor' && !state.ideOpen);
+  const g = ideGroup();
+  g.view = kind;
+  // 预览标签保留在标签栏，但内容让位给独占视图（vs Code 的预览标签也能随时切回）
+  if (kind !== 'editor' && g.mdActive) ideMdHideContent(g.id);
+  // 网页预览也是覆盖层：切到别的文件 / 图片 / diff 时收起（HTML 文件本身保留预览）
+  const wrap = ideGroupWrap(g.id);
+  const pv = document.getElementById('ide-preview');
+  if (wrap && pv && !pv.classList.contains('hidden') && pv.parentElement === wrap) {
+    const keep = (kind === 'editor' && /\.html?$/i.test(g.open || ''));
+    if (!keep) { try { idePreviewToggle(false); } catch (e) { /* 忽略 */ } }
+  }
+  if (kind !== 'editor') ideAdoptRichNode(kind);
+  ideApplyGroupView(g.id);
+  ideWelcomeVisible(kind === 'editor' && !g.open);
+}
+
+/* ---------- 打开文件的即时反馈 ----------
+   点击后先出加载标签 + 编辑区遮罩，不等磁盘 / 接口返回；请求序号变化时由新请求接管。 */
+function ideLoadingShow(gid, rel) {
+  const g = ideGroup(gid);
+  const wrap = ideGroupWrap(g.id);
+  const box = document.getElementById('ide-loading');
+  if (!g || !wrap || !box) return;
+  g.loadingRel = rel || '';
+  if (box.parentElement !== wrap) wrap.appendChild(box);
+  const t = document.getElementById('ide-loading-text');
+  if (t) t.textContent = '正在打开 ' + String(rel || '').split('/').pop() + '…';
+  box.classList.remove('hidden');
+  renderIdeTabs();
+}
+
+function ideLoadingHide(gid, rel) {
+  const g = ideGroup(gid);
+  if (!g) return;
+  // 更新的请求已经接管：旧请求的 finally 不能把新遮罩关掉
+  if (rel && g.loadingRel && g.loadingRel !== rel) return;
+  g.loadingRel = '';
+  const box = document.getElementById('ide-loading');
+  const wrap = ideGroupWrap(g.id);
+  if (box && wrap && box.parentElement === wrap) box.classList.add('hidden');
+  renderIdeTabs();
 }
 
 /* ---------- 欢迎页 / 最近打开 ---------- */
@@ -486,7 +814,19 @@ function ideRecentList() {
 }
 function ideWelcomeVisible(on) {
   const w = $('#ide-welcome');
-  if (w) w.classList.toggle('hidden', !on);
+  if (!w) return;
+  if (on) {
+    const wrap = ideActiveWrap();
+    const prev = ideGroupOfWrap(w.parentElement);
+    if (wrap && w.parentElement !== wrap) wrap.appendChild(w);
+    if (prev && prev.id !== state.ideActiveGroup && prev.view === 'welcome') {
+      prev.view = 'editor';
+      ideApplyGroupView(prev.id);
+    }
+    w.classList.remove('hidden');
+  } else {
+    w.classList.add('hidden');
+  }
 }
 function ideRenderWelcome() {
   const box = $('#ide-welcome-recent');
@@ -612,10 +952,12 @@ function ideRegisterColorProviders(monaco) {
   });
 }
 
-function ideEnsureEditor(monaco) {
-  if (state.ideEditor) return state.ideEditor;
+function ideEnsureEditor(monaco, gid) {
+  const g = ideGroup(gid || 'left');
+  if (!monaco) return null;
+  if (g.editor) return g.editor;
   ideRegisterColorProviders(monaco);
-  const host = $('#ide-editor');
+  const host = $(g.hostSel);
   if (!host) return null;
   const d = state.ideMonacoDefaults || {};
   /* 编辑器选项**不写死任何字体相关项**：留空即用 Monaco 内置默认，而 Monaco 的默认值
@@ -641,33 +983,53 @@ function ideEnsureEditor(monaco) {
   if (d.fontFamily) opt.fontFamily = d.fontFamily;
   if (d.wordWrap) opt.wordWrap = d.wordWrap;
   if (typeof d.mouseWheelZoom === 'boolean') opt.mouseWheelZoom = d.mouseWheelZoom;
-  state.ideEditor = monaco.editor.create(host, opt);
-  // 编辑器字号缩放（与聊天框独立）：配置里的 ide_editor_zoom 在创建后立即生效
-  if (typeof window.gmApplyEditorZoom === 'function') window.gmApplyEditorZoom();
-  state.ideEditor.onDidChangeModelContent(() => {
+  const ed = monaco.editor.create(host, opt);
+  g.editor = ed;
+  // 编辑器聚焦时也走 VS Code 语义：F8 问题跳转、Alt+←/→ 文件导航历史、Ctrl+\ 分屏
+  try {
+    const KM = monaco.KeyMod;
+    const KC = monaco.KeyCode;
+    ed.addCommand(KM.Shift | KC.F8, () => ideProblemJump(-1));
+    ed.addCommand(KC.F8, () => ideProblemJump(1));
+    ed.addCommand(KM.Alt | KC.LeftArrow, () => ideNavGo(-1));
+    ed.addCommand(KM.Alt | KC.RightArrow, () => ideNavGo(1));
+    ed.addCommand(KM.CtrlCmd | KC.Backslash, () => ideSplitToggle());
+  } catch (e) { /* 命令注册失败不影响编辑器 */ }
+  // 编辑器字号缩放（与聊天框独立）：只需对主编辑区下发一次
+  if (g.id === 'left' && typeof window.gmApplyEditorZoom === 'function') window.gmApplyEditorZoom();
+  ed.onDidFocusEditorText(() => {
+    if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+  });
+  ed.onDidChangeModelContent(() => {
     if (ideSuppressDirty) return;        // 外部改动 / 程序化重载不算用户编辑
-    if (state.ideOpen) ideSetDirty(state.ideOpen, true);
+    const rel = g.open;
+    if (!rel) return;
+    ideSetDirty(rel, true);
     // 开始编辑 = 这个标签被固定，之后打开别的文件不再顶掉它
-    if (state.idePreviewTab && state.idePreviewTab === state.ideOpen) idePinTab(state.ideOpen);
-    ideAutosaveSchedule();                 // 自动保存（afterDelay 档）
-    ideMdSchedule();                       // Markdown 预览跟着打字实时刷新（节流）
-    ideMdLintSchedule();                   // Markdown 语法检查（波浪线 + 问题面板）
+    if (g.id === state.ideActiveGroup && g.preview && g.preview === rel) idePinTab(rel);
+    ideAutosaveSchedule(rel);              // 自动保存（afterDelay 档）；后台分组也照常保存
+    if (g.id === state.ideActiveGroup) {
+      ideMdSchedule();                     // Markdown 预览跟着打字实时刷新（节流）
+      ideMdLintSchedule(rel);              // Markdown 语法检查（波浪线 + 问题面板）
+    }
   });
   // onFocusChange 档：编辑区失焦时保存当前文件
-  state.ideEditor.onDidBlurEditorText(() => {
+  ed.onDidBlurEditorText(() => {
     if (ideAutosaveMode() !== 'onFocusChange') return;
-    if (state.ideOpen && state.ideDirtyMap[state.ideOpen]) saveIdeFile();
+    if (g.open && state.ideDirtyMap[g.open]) saveIdeFileAt(g.open);
   });
-  state.ideEditor.onDidChangeCursorPosition((e) => {
+  ed.onDidChangeCursorPosition((e) => {
+    if (g.id !== state.ideActiveGroup) return;
     const el = $('#ide-status-pos');
     if (el) el.textContent = '行 ' + e.position.lineNumber + '，列 ' + e.position.column;
+    if (g.open) ideSymbolCrumbSchedule();
   });
-  ideAiInit(state.ideEditor, monaco);
-  ideIntelBindKeys(state.ideEditor, monaco);
+  ideAiInit(ed, monaco);
+  ideIntelBindKeys(ed, monaco);
   ideIntelBindHover(monaco);
-  debugBindEditor(state.ideEditor, monaco);
+  debugBindEditor(ed, monaco, g.id);
   debugApplyDecorations();
-  return state.ideEditor;
+  return ed;
 }
 
 /* ============================================================
@@ -745,8 +1107,9 @@ async function ideAiFetch(rel, model, position, token) {
 
 async function ideAiProvide(model, position, token) {
   if (!ideAiReady()) return { items: [] };
-  // 只服务主编辑区当前模型：diff / git-diff 那些编辑器也会命中同一个 provider
-  if (!state.ideEditor || state.ideEditor.getModel() !== model) return { items: [] };
+  // 只服务当前编辑分组里正在编辑的模型：diff / git-diff 那些编辑器也会命中同一个 provider
+  const editor = ideEditorForModel(model);
+  if (!editor) return { items: [] };
   if (IDE_AI_LANGS.indexOf(model.getLanguageId()) < 0) return { items: [] };
   const line = model.getLineContent(position.lineNumber);
   const before = line.slice(0, position.column - 1);
@@ -760,31 +1123,40 @@ async function ideAiProvide(model, position, token) {
   await ideAiSleep(ideAiDelay(), token);
   if (token && token.isCancellationRequested) return { items: [] };
   const verAtStart = model.getVersionId();
-  const texts = await ideAiFetch(state.ideOpen || '', model, position, token);
+  const grp = ideGroupOfEditor(editor);
+  const texts = await ideAiFetch((grp && grp.open) || state.ideOpen || '', model, position, token);
   if (!texts.length || (token && token.isCancellationRequested)) return { items: [] };
   // 请求期间内容 / 光标可能已经变了：过期结果不交给 Monaco，也不写进 Tab 判定状态
-  const cur = state.ideEditor.getPosition();
+  const cur = editor.getPosition();
   if (model.getVersionId() !== verAtStart || !cur ||
       cur.lineNumber !== position.lineNumber || cur.column !== position.column) {
     return { items: [] };
   }
   IDE_AI.ver = model.getVersionId();
+  IDE_AI.model = model;
   IDE_AI.line = position.lineNumber;
   IDE_AI.col = position.column;
   IDE_AI.text = texts[0];
   return { items: texts.map((t) => ({ insertText: t })) };
 }
 
+let ideAiProviderBound = false;
 function ideAiInit(editor, monaco) {
-  const provider = {
-    provideInlineCompletions: (model, position, ctx, token) =>
-      ideAiProvide(model, position, token),
-    freeInlineCompletions: () => {},
-  };
-  IDE_AI_LANGS.forEach((lang) => {
-    try { monaco.languages.registerInlineCompletionsProvider(lang, provider); }
-    catch (e) { /* 旧版本 Monaco 没有这个 API：静默停用 */ }
-  });
+  // provider 是 Monaco 全局的：两个分屏共用一个，只注册一次
+  if (!ideAiProviderBound) {
+    const provider = {
+      provideInlineCompletions: (model, position, ctx, token) =>
+        ideAiProvide(model, position, token),
+      freeInlineCompletions: () => {},
+    };
+    IDE_AI_LANGS.forEach((lang) => {
+      try { monaco.languages.registerInlineCompletionsProvider(lang, provider); }
+      catch (e) { /* 旧版本 Monaco 没有这个 API：静默停用 */ }
+    });
+    ideAiProviderBound = true;
+  }
+  if (!editor || editor.__gmAiBound) return;
+  editor.__gmAiBound = true;
   // Tab 接受：只在「建议确实存在且位置没变」时劫持，否则保持缩进
   editor.onKeyDown((e) => {
     if (e.keyCode === monaco.KeyCode.Escape) { IDE_AI.text = ''; IDE_AI.texts = []; return; }
@@ -793,6 +1165,7 @@ function ideAiInit(editor, monaco) {
     const model = editor.getModel();
     const pos = editor.getPosition();
     if (!model || !pos || !IDE_AI.text) return;
+    if (IDE_AI.model && IDE_AI.model !== model) return;
     if (IDE_AI.ver !== model.getVersionId()) return;
     if (IDE_AI.line !== pos.lineNumber || IDE_AI.col !== pos.column) return;
     e.preventDefault();
@@ -862,7 +1235,11 @@ function ideWhitespaceMode() {
   return IDE_WS_MODES.indexOf(v) >= 0 ? v : 'all';
 }
 function ideApplyWhitespace() {
-  if (state.ideEditor) state.ideEditor.updateOptions({ renderWhitespace: ideWhitespaceMode() });
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    const ed = groups[k].editor;
+    if (ed) { try { ed.updateOptions({ renderWhitespace: ideWhitespaceMode() }); } catch (e) { /* 忽略 */ } }
+  });
 }
 
 /* ============================================================
@@ -944,9 +1321,23 @@ function resetIdeForSession() {
   state.ideModels = {};
   state.ideCache = {};
   state.ideDirtyMap = {};
-  state.ideTabList = [];
-  state.idePreviewTab = '';
-  state.ideOpen = '';
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    g.tabs = [];
+    g.open = '';
+    g.preview = '';
+    g.view = 'editor';
+    g.md = false;
+    g.mdActive = false;
+    g.mdRel = '';
+    g.viewStates = {};
+    if (g.editor && g.editor.getModel()) { try { g.editor.setModel(null); } catch (e) { /* 忽略 */ } }
+    const w = ideGroupWrap(k);
+    if (w) w.classList.remove('md-split', 'md-full');
+  });
+  if (state.ideSplit) ideSplitToggle(false);
+  state.ideActiveGroup = 'left';
   state.ideDir = '';
   state.ideChanged.clear();
   state.ideGitMarks = {};
@@ -958,7 +1349,6 @@ function resetIdeForSession() {
     state.ideDiffModels.forEach((m) => { try { m.dispose(); } catch (e) { /* 忽略 */ } });
     state.ideDiffModels = null;
   }
-  if (state.ideEditor) state.ideEditor.setModel(null);
   ideShowView('editor');
   const t = $('#ide-text'); if (t) t.value = '';
   renderIdeTabs();
@@ -1112,10 +1502,30 @@ function ideIcoEl(name, isDir) {
 
 function ideToggleSel(rel) {
   if (!state.ideSel) state.ideSel = [];
+  state.ideSelAnchor = rel;
   const i = state.ideSel.indexOf(rel);
   if (i >= 0) state.ideSel.splice(i, 1);
   else state.ideSel.push(rel);
   ideSyncSel();
+}
+
+/* Shift+点击 / Shift+方向键：从锚点到目标，按可见行做范围选择（VS Code 语义）。 */
+function ideSelectRange(rel) {
+  const rows = ideVisibleRows();
+  const paths = rows.map((r) => r.dataset.path).filter(Boolean);
+  const b = paths.indexOf(rel);
+  if (b < 0) return;
+  let a = paths.indexOf(state.ideSelAnchor);
+  if (a < 0) {
+    const active = rows.find((r) => r.classList.contains('active'));
+    a = active ? paths.indexOf(active.dataset.path) : b;
+  }
+  if (a < 0) a = b;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  state.ideSel = paths.slice(lo, hi + 1);
+  ideSyncSel();
+  ideRowFocus(rows[b]);
 }
 
 function ideClearSel() {
@@ -1138,7 +1548,18 @@ function ideRemapPrefix(oldP, newP) {
   if (!oldP || !newP || oldP === newP) return;
   const under = (p) => p === oldP || p.indexOf(oldP + '/') === 0;
   const mapped = (p) => newP + p.slice(oldP.length);
-  state.ideTabList = (state.ideTabList || []).map((p) => (under(p) ? mapped(p) : p));
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    g.tabs = (g.tabs || []).map((p) => (under(p) ? mapped(p) : p));
+    if (g.preview && under(g.preview)) g.preview = mapped(g.preview);
+    if (g.open && under(g.open)) g.open = mapped(g.open);
+    if (g.mdRel && under(g.mdRel)) g.mdRel = mapped(g.mdRel);
+    const vs = g.viewStates || {};
+    const nvs = {};
+    Object.keys(vs).forEach((p) => { nvs[under(p) ? mapped(p) : p] = vs[p]; });
+    g.viewStates = nvs;
+  });
   state.ideSel = (state.ideSel || []).map((p) => (under(p) ? mapped(p) : p));
   Object.keys(state.ideModels || {}).forEach((p) => {
     if (!under(p)) return;
@@ -1149,7 +1570,13 @@ function ideRemapPrefix(oldP, newP) {
     delete state.ideDirtyMap[p];
     if (state.ideMonaco && model) {
       const text = model.getValue();
-      try { if (state.ideEditor && state.ideEditor.getModel() === model) state.ideEditor.setModel(null); } catch (e) { /* 忽略 */ }
+      try {
+        const gs = ideGroupsInit();
+        Object.keys(gs).forEach((k) => {
+          const ed = gs[k].editor;
+          if (ed && ed.getModel() === model) ed.setModel(null);
+        });
+      } catch (e) { /* 忽略 */ }
       try { model.dispose(); } catch (e) { /* 忽略 */ }
       const uri = state.ideMonaco.Uri.from({ scheme: 'sandbox', path: '/' + np });
       const nm = state.ideMonaco.editor.createModel(text, ideLangOf(np), uri);
@@ -1184,10 +1611,21 @@ function ideRemapPrefix(oldP, newP) {
       delete state.ideBreakpoints[p];
     });
   }
-  if (state.ideOpen && under(state.ideOpen)) state.ideOpen = mapped(state.ideOpen);
   if (state.ideDir && under(state.ideDir)) state.ideDir = mapped(state.ideDir);
   if (state.ideClip && state.ideClip.paths) {
     state.ideClip.paths = state.ideClip.paths.map((p) => (under(p) ? mapped(p) : p));
+  }
+  // 重建 model 后重新挂回两个分组的编辑器
+  const wasMdActive = !!(groups[state.ideActiveGroup] && groups[state.ideActiveGroup].mdActive);
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    if (!g.open || !state.ideModels[g.open]) return;
+    if (g.id === state.ideActiveGroup) ideActivate(g.open);
+    else if (g.editor) { try { g.editor.setModel(state.ideModels[g.open]); } catch (e) { /* 忽略 */ } }
+  });
+  if (wasMdActive) {
+    const ag = ideGroup();
+    if (ag.md) ideMdShowContent(ag.id);
   }
 }
 
@@ -1361,6 +1799,7 @@ function ideCtxOpen(x, y, row) {
     { label: '创建副本', disabled: !has, run: () => ideDuplicate(paths) },
     { sep: true },
     { label: '复制路径', disabled: !has, run: () => ideCopyPath(paths) },
+    { label: '在侧边打开', disabled: !has || paths.length !== 1 || !row || row.dataset.dir === '1', run: () => ideOpenToSide(paths[0]) },
     { label: '在资源管理器中显示', disabled: !has, run: () => ideRevealPath(paths[0]) },
     { label: '在 VS Code 中打开', disabled: !has, run: () => ideOpenPathInVsCode(paths[0]) },
     { sep: true },
@@ -1394,7 +1833,27 @@ function ideMenuShow(el, x, y, items) {
   const h = el.offsetHeight || 260;
   el.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
   el.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + 'px';
-  el.focus();
+  // 键盘导航：↑↓ / Home / End 移动，Enter 执行，Esc 关闭（VS Code 右键菜单的常规操作）
+  const enabled = Array.from(el.querySelectorAll('.ide-ctx-item:not(.disabled)'));
+  el.onkeydown = (e) => {
+    if (!enabled.length) return;
+    const cur = enabled.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = e.key === 'ArrowDown'
+        ? (cur < 0 ? 0 : (cur + 1) % enabled.length)
+        : (cur < 0 ? enabled.length - 1 : (cur - 1 + enabled.length) % enabled.length);
+      enabled[next].focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      enabled[e.key === 'Home' ? 0 : enabled.length - 1].focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      ideCtxClose();
+    }
+  };
+  if (enabled[0]) enabled[0].focus();
+  else el.focus();
 }
 
 function ideCtxBind() {
@@ -1741,13 +2200,17 @@ function buildIdeNodes(items, prefix, depth) {
         if (from && from !== rel) ideMoveEntry(from, rel);
       });
       row.onclick = (e) => {
+        if (e.shiftKey) { ideSelectRange(rel); return; }
         if (e.ctrlKey || e.metaKey) { ideToggleSel(rel); return; }
+        state.ideSelAnchor = rel;
         ideClearSel();
         ideToggleDir(row, kids);
       };
     } else {
       row.onclick = (e) => {
+        if (e.shiftKey) { ideSelectRange(rel); return; }
         if (e.ctrlKey || e.metaKey) { ideToggleSel(rel); return; }
+        state.ideSelAnchor = rel;
         ideClearSel();
         // 单击 = 预览标签（再点别的文件会被替换），双击 = 固定
         openIdeFile(rel, { preview: true });
@@ -1859,10 +2322,22 @@ function ideTreeKeydown(e) {
     }
   }
   switch (e.key) {
-    case 'ArrowDown':
-      e.preventDefault(); ideRowFocus(rows[Math.min(rows.length - 1, i + 1)]); break;
-    case 'ArrowUp':
-      e.preventDefault(); ideRowFocus(rows[Math.max(0, i - 1)]); break;
+    case 'ArrowDown': {
+      e.preventDefault();
+      const next = rows[Math.min(rows.length - 1, i + 1)];
+      ideRowFocus(next);
+      if (e.shiftKey && next && next.dataset.path) ideSelectRange(next.dataset.path);
+      else if (next) state.ideSelAnchor = next.dataset.path;
+      break;
+    }
+    case 'ArrowUp': {
+      e.preventDefault();
+      const prev = rows[Math.max(0, i - 1)];
+      ideRowFocus(prev);
+      if (e.shiftKey && prev && prev.dataset.path) ideSelectRange(prev.dataset.path);
+      else if (prev) state.ideSelAnchor = prev.dataset.path;
+      break;
+    }
     case 'ArrowRight':
       e.preventDefault();
       if (!isDir) break;
@@ -1974,12 +2449,18 @@ function ideChangeStatOf(rel) {
    ================================================================ */
 function ideDropTab(rel) {
   ideAutosaveClear(rel);
+  // 另一个分栏还开着同一个文件：model / 缓存 / 脏标记都要保留
+  if (ideAnyGroupOpen(rel)) return;
   if (state.ideModels[rel]) { try { state.ideModels[rel].dispose(); } catch (e) { /* 忽略 */ } delete state.ideModels[rel]; }
   const cached = state.ideCache[rel];
   if (cached && cached.image && cached.url) { try { URL.revokeObjectURL(cached.url); } catch (e) { /* 忽略 */ } }
   delete state.ideCache[rel];
   delete state.ideDirtyMap[rel];
-  if (state.idePreviewTab === rel) state.idePreviewTab = '';
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    delete groups[k].viewStates[rel];
+    if (groups[k].preview === rel) groups[k].preview = '';
+  });
 }
 
 function ideMarkTabKind(rel, preview) {
@@ -2002,9 +2483,9 @@ function idePinTab(rel) {
   renderIdeTabs();
 }
 
-function ideTabLabel(rel) {
+function ideTabLabel(rel, list) {
   const base = rel.split('/').pop();
-  const dup = (state.ideTabList || []).filter((p) => p.split('/').pop() === base);
+  const dup = (list || state.ideTabList || []).filter((p) => p.split('/').pop() === base);
   if (dup.length < 2) return base;
   const parts = rel.split('/');
   for (let n = 2; n <= parts.length; n += 1) {
@@ -2022,13 +2503,24 @@ function ideCycleTab(dir) {
 }
 
 function renderIdeTabs() {
-  const box = $('#ide-tabs');
+  const groups = ideGroupsInit();
+  renderIdeTabsGroup(groups.left);
+  if (state.ideSplit) renderIdeTabsGroup(groups.right);
+  else {
+    const rightBox = $(groups.right.tabsSel);
+    if (rightBox) rightBox.innerHTML = '';
+  }
+}
+
+function renderIdeTabsGroup(g) {
+  const box = $(g.tabsSel);
   if (!box) return;
   box.innerHTML = '';
   let activeEl = null;
-  (state.ideTabList || []).forEach((rel, idx) => {
-    const isActive = rel === state.ideOpen;
-    const isPreview = state.idePreviewTab === rel;
+  const loadingRel = (g.loadingRel && !(g.tabs || []).includes(g.loadingRel)) ? g.loadingRel : '';
+  (g.tabs || []).forEach((rel, idx) => {
+    const isActive = rel === g.open && !g.mdActive && !loadingRel;
+    const isPreview = g.preview === rel;
     const t = document.createElement('div');
     t.className = 'ide-tab' + (isActive ? ' active' : '') + (isPreview ? ' preview' : '');
     t.title = rel + (isPreview ? '\n预览标签：双击或开始编辑后固定' : '');
@@ -2036,7 +2528,7 @@ function renderIdeTabs() {
     t.dataset.path = rel;
     const nm = document.createElement('span');
     nm.className = 'ide-tab-name';
-    nm.textContent = ideTabLabel(rel);
+    nm.textContent = ideTabLabel(rel, g.tabs);
     t.appendChild(ideIcoEl(rel.split('/').pop(), false));
     t.appendChild(nm);
     if (state.ideDirtyMap[rel]) {
@@ -2057,14 +2549,18 @@ function renderIdeTabs() {
     x.className = 'ide-tab-x';
     x.textContent = '✕';
     x.title = '关闭';
-    x.onclick = (e) => { e.stopPropagation(); ideCloseTab(rel); };
+    x.onclick = (e) => { e.stopPropagation(); ideSetActiveGroup(g.id); ideCloseTab(rel); };
     t.appendChild(x);
-    t.onclick = () => { if (isPreview) idePinTab(rel); ideActivate(rel); };
-    t.addEventListener('dblclick', (e) => { e.preventDefault(); idePinTab(rel); });
+    t.onclick = () => {
+      ideSetActiveGroup(g.id);
+      if (isPreview) idePinTab(rel);
+      ideActivate(rel);
+    };
+    t.addEventListener('dblclick', (e) => { e.preventDefault(); ideSetActiveGroup(g.id); idePinTab(rel); });
     // 中键关闭（VS Code 的常规操作）
-    t.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); ideCloseTab(rel); } });
+    t.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); ideSetActiveGroup(g.id); ideCloseTab(rel); } });
     t.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
-    // 拖拽排序
+    // 拖拽排序（同一分组内）
     t.draggable = true;
     t.addEventListener('dragstart', (e) => {
       state.ideDragTab = rel;
@@ -2078,21 +2574,71 @@ function renderIdeTabs() {
       t.classList.remove('drop-target');
       const from = state.ideDragTab;
       if (!from || from === rel) return;
-      const list = (state.ideTabList || []).slice();
+      const list = (g.tabs || []).slice();
       const i = list.indexOf(from), j = list.indexOf(rel);
       if (i < 0 || j < 0) return;
       list.splice(i, 1);
       list.splice(j, 0, from);
-      state.ideTabList = list;
+      g.tabs = list;
       renderIdeTabs();
     });
     t.addEventListener('dragend', () => {
       state.ideDragTab = '';
-      $$('#ide-tabs .ide-tab').forEach((el) => el.classList.remove('dragging', 'drop-target'));
+      $$('.ide-tabs .ide-tab').forEach((el) => el.classList.remove('dragging', 'drop-target'));
     });
     box.appendChild(t);
     if (isActive) activeEl = t;
   });
+  // Markdown 预览标签：独立标签页，和源文件标签并列
+  if (g.md && g.mdRel) {
+    const rel = g.mdRel;
+    const t = document.createElement('div');
+    t.className = 'ide-tab ide-tab-mdprev' + (g.mdActive && !loadingRel ? ' active' : '');
+    t.title = rel + '\nMarkdown 预览标签';
+    t.dataset.path = rel;
+    t.dataset.mdprev = '1';
+    t.innerHTML = icon('book');
+    const nm = document.createElement('span');
+    nm.className = 'ide-tab-name';
+    nm.textContent = ideMdTabLabel(rel);
+    t.appendChild(nm);
+    if (state.ideDirtyMap[rel]) {
+      const dot = document.createElement('span');
+      dot.className = 'ide-tab-dot';
+      dot.textContent = '●';
+      t.appendChild(dot);
+    }
+    const x = document.createElement('span');
+    x.className = 'ide-tab-x';
+    x.textContent = '✕';
+    x.title = '关闭预览';
+    x.onclick = (e) => { e.stopPropagation(); ideSetActiveGroup(g.id); ideMdCloseTab(g.id); };
+    t.appendChild(x);
+    t.onclick = () => { ideSetActiveGroup(g.id); ideMdOpenTab(g.id, rel); };
+    t.addEventListener('auxclick', (e) => {
+      if (e.button === 1) { e.preventDefault(); ideSetActiveGroup(g.id); ideMdCloseTab(g.id); }
+    });
+    t.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+    box.appendChild(t);
+    if (g.mdActive) activeEl = t;
+  }
+  // 正在打开的文件：先出标签占位，不等接口返回（VS Code 的 optimistic tab）
+  if (loadingRel) {
+    const t = document.createElement('div');
+    t.className = 'ide-tab ide-tab-loading active';
+    t.title = '正在打开 ' + loadingRel;
+    t.dataset.path = loadingRel;
+    t.appendChild(ideIcoEl(String(loadingRel).split('/').pop(), false));
+    const nm = document.createElement('span');
+    nm.className = 'ide-tab-name';
+    nm.textContent = ideTabLabel(loadingRel, g.tabs);
+    t.appendChild(nm);
+    const sp = document.createElement('span');
+    sp.className = 'ide-tab-spin';
+    t.appendChild(sp);
+    box.appendChild(t);
+    activeEl = t;
+  }
   // 激活的标签必须可见：标签多到溢出时把它滚进视口（VS Code 同样行为）
   if (activeEl && box.scrollWidth > box.clientWidth) {
     try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ }
@@ -2104,12 +2650,15 @@ function ideCloseTabs(pred, title) {
   const targets = (state.ideTabList || []).filter(pred);
   if (!targets.length) return;
   const closeAll = () => {
+    ideRememberClosed(targets);
     targets.forEach((p) => {
       const i = (state.ideTabList || []).indexOf(p);
       if (i < 0) return;
       state.ideTabList.splice(i, 1);
+      delete ideGroup().viewStates[p];
       ideDropTab(p);
     });
+    if (title === '全部关闭' && ideGroup().md) ideMdDiscard(ideGroup().id);
     if ((state.ideTabList || []).includes(state.ideOpen)) { renderIdeTabs(); return; }
     const next = state.ideTabList[0] || '';
     if (next) ideActivate(next);
@@ -2125,47 +2674,154 @@ function ideCloseTabs(pred, title) {
 }
 
 function ideClearEditor() {
-  state.ideOpen = '';
-  if (state.ideEditor) state.ideEditor.setModel(null);
+  const g = ideGroup();
+  if (g.mdActive) ideMdHideContent(g.id);
+  g.open = '';
+  if (g.preview) g.preview = '';
+  if (g.editor && g.editor.getModel()) {
+    try { g.editor.setModel(null); } catch (e) { /* 忽略 */ }
+  }
   const t = $('#ide-text'); if (t) t.value = '';
   const img = $('#ide-image-img'); if (img) img.removeAttribute('src');
   ideShowView('editor');
   renderIdeTabs(); ideRenderCrumbs(''); ideSyncTreeActive(); ideUpdateStatus(); ideUpdateDiffBtn();
+  // 右栏最后一个标签关掉后自动合回单栏
+  if (g.id === 'right' && !(g.tabs || []).length) ideSplitToggle(false);
 }
 
-function ideTabCtxOpen(x, y, rel) {
+/* ---------------- 导航历史 / 重开关闭窗口 ---------------- */
+function ideNavStack() {
+  if (!state.ideNavHist) { state.ideNavHist = []; state.ideNavIdx = -1; }
+  return state.ideNavHist;
+}
+
+function ideNavPush(rel) {
+  if (!rel || state.ideNavSkip) return;
+  const hist = ideNavStack();
+  if (hist[state.ideNavIdx] === rel) return;
+  hist.length = Math.max(0, state.ideNavIdx + 1);   // 新导航截断前进分支
+  hist.push(rel);
+  if (hist.length > 60) hist.shift();
+  state.ideNavIdx = hist.length - 1;
+}
+
+async function ideNavGo(dir) {
+  const hist = ideNavStack();
+  const next = (state.ideNavIdx < 0 ? hist.length - 1 : state.ideNavIdx) + dir;
+  if (next < 0 || next >= hist.length) return;
+  state.ideNavIdx = next;
+  state.ideNavSkip = true;
+  try { await openIdeFile(hist[next], { pin: true }); }
+  finally { state.ideNavSkip = false; }
+}
+
+function ideRememberClosed(list) {
+  if (!Array.isArray(state.ideClosed)) state.ideClosed = [];
+  (list || []).forEach((rel) => {
+    if (!rel) return;
+    state.ideClosed.push({ rel: rel, preview: state.idePreviewTab === rel });
+    if (state.ideClosed.length > 20) state.ideClosed.shift();
+  });
+}
+
+async function ideReopenClosed() {
+  const stack = state.ideClosed || [];
+  const item = stack.pop();
+  if (!item) return toast('没有可重新打开的编辑器');
+  await openIdeFile(item.rel, item.preview ? { preview: true } : { pin: true });
+}
+
+/* F8 / Shift+F8：按 Monaco markers 在问题之间跳。 */
+function ideProblemJump(dir) {
+  const ed = state.ideEditor;
+  const m = state.ideMonaco;
+  const model = ed && ed.getModel();
+  if (!ed || !m || !model) return;
+  const all = m.editor.getModelMarkers({ resource: model.uri })
+    .filter((x) => (Number(x.severity) || 0) > 0);
+  let markers = all
+    .filter((x) => (Number(x.severity) || 0) >= 4)     // 优先 warning / error
+    .sort((a, b) => (a.startLineNumber - b.startLineNumber) || (a.startColumn - b.startColumn));
+  if (!markers.length) {
+    markers = all.sort((a, b) => (a.startLineNumber - b.startLineNumber) || (a.startColumn - b.startColumn));
+  }
+  if (!markers.length) return toast('当前文件没有问题');
+  const pos = ed.getPosition() || { lineNumber: 1, column: 1 };
+  const key = (x) => x.startLineNumber * 100000 + x.startColumn;
+  const cur = key(pos);
+  let target = null;
+  if (dir > 0) {
+    target = markers.find((x) => key(x) > cur) || markers[0];
+  } else {
+    const before = markers.filter((x) => key(x) < cur);
+    target = before.length ? before[before.length - 1] : markers[markers.length - 1];
+  }
+  ed.revealLineInCenter(target.startLineNumber);
+  ed.setPosition({ lineNumber: target.startLineNumber, column: target.startColumn });
+  ed.focus();
+  toast((Number(target.severity) === 8 ? '错误：' : '警告：') + (target.message || ''));
+}
+
+/* Zen：隐藏活动栏 / 侧栏 / 对话 / 状态栏 / 底部面板，编辑区占满。 */
+function ideZenToggle(force) {
+  const on = (typeof force === 'boolean') ? force : !document.body.classList.contains('ide-zen');
+  document.body.classList.toggle('ide-zen', on);
+  ideLayoutEditors();
+  toast(on ? '已进入 Zen 模式：Ctrl+Alt+Z / Esc 退出' : '已退出 Zen 模式');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !document.body.classList.contains('ide-zen')) return;
+  if (document.querySelector('.modal:not(.hidden)')) return;
+  e.preventDefault();
+  ideZenToggle(false);
+}, true);
+
+function ideTabCtxOpen(x, y, rel, gid) {
   const el = document.getElementById('ide-ctxmenu');
   if (!el) return;
-  const list = state.ideTabList || [];
+  const g = ideGroup(gid);
+  const list = g.tabs || [];
   const i = list.indexOf(rel);
   const items = [
-    { label: '关闭', key: 'Ctrl+W', run: () => ideCloseTab(rel) },
-    { label: '关闭其他', disabled: list.length < 2, run: () => ideCloseTabs((p) => p !== rel, '关闭其他') },
-    { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧') },
-    { label: '全部关闭', disabled: !list.length, run: () => ideCloseTabs(() => true, '全部关闭') },
+    { label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
+    { label: '关闭其他', disabled: list.length < 2, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => p !== rel, '关闭其他'); } },
+    { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
+    { label: '全部关闭', disabled: !list.length, run: () => { ideSetActiveGroup(g.id); ideCloseTabs(() => true, '全部关闭'); } },
     { sep: true },
+    { label: '在侧边打开', disabled: !state.ideMonaco || ideIsPdf(rel), run: () => ideOpenToSide(rel, g.id) },
     { label: '复制路径', run: () => ideCopyPath([rel]) },
+    { label: '在资源管理器中显示', run: () => ideRevealPath(rel) },
+    { label: '在 VS Code 中打开', run: () => ideOpenPathInVsCode(rel) },
   ];
   ideMenuShow(el, x, y, items);
 }
 
 function ideTabsBind() {
-  const box = $('#ide-tabs');
-  if (!box || box.dataset.bound === '1') return;
-  box.dataset.bound = '1';
-  // 溢出时滚轮/触控板直接横向滚（滚动条已隐藏）
-  box.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    box.scrollLeft += e.deltaY;
-    e.preventDefault();
-  }, { passive: false });
-  box.addEventListener('contextmenu', (e) => {
-    const t = e.target && e.target.closest ? e.target.closest('.ide-tab') : null;
-    if (!t) return;
-    e.preventDefault();
-    const rel = (state.ideTabList || [])[Number(t.dataset.i)];
-    if (rel) ideTabCtxOpen(e.clientX, e.clientY, rel);
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    const box = $(g.tabsSel);
+    if (!box || box.dataset.bound === '1') return;
+    box.dataset.bound = '1';
+    // 溢出时滚轮/触控板直接横向滚（滚动条已隐藏）
+    box.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      box.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+    box.addEventListener('contextmenu', (e) => {
+      const t = e.target && e.target.closest ? e.target.closest('.ide-tab') : null;
+      if (!t) return;
+      e.preventDefault();
+      const rel = (g.tabs || [])[Number(t.dataset.i)];
+      if (!rel) return;
+      ideSetActiveGroup(g.id);
+      ideTabCtxOpen(e.clientX, e.clientY, rel, g.id);
+    });
   });
+  if (ideTabsBind._keys) return;
+  ideTabsBind._keys = true;
   // 捕获阶段拦下，避免 Monaco / Electron 先吃掉这些键
   document.addEventListener('keydown', (e) => {
     if (state.uiMode !== 'ide') return;
@@ -2173,7 +2829,10 @@ function ideTabsBind() {
     const k = (e.key || '').toLowerCase();
     if (k === 'w' && state.ideOpen) {
       e.preventDefault(); e.stopPropagation();
-      ideCloseTab(state.ideOpen);
+      const g = ideGroup();
+      // 当前选中的是预览标签：Ctrl+W 关闭预览，而不是它背后的源文件
+      if (g.md && g.mdActive) ideMdCloseTab(g.id);
+      else ideCloseTab(state.ideOpen);
     } else if (k === 'tab') {
       e.preventDefault(); e.stopPropagation();
       ideCycleTab(e.shiftKey ? -1 : 1);
@@ -2184,21 +2843,16 @@ function ideTabsBind() {
   }, true);
 }
 
-/* 只更新当前标签的未保存圆点：打字时不再重建整条标签栏。
-   标签节点带 data-path，标签数量通常很少，线性查找比 querySelector 转义更稳。 */
-function ideTabEl(rel) {
-  const list = $$('#ide-tabs .ide-tab');
-  for (let i = 0; i < list.length; i += 1) {
-    if (list[i].dataset.path === rel) return list[i];
-  }
-  return null;
+/* 只更新标签上的未保存圆点：打字时不再重建整条标签栏。
+   同一文件可能同时开在左右两个分组里，两个标签都要更新。 */
+function ideTabEls(rel) {
+  return $$('.ide-tabs .ide-tab').filter((el) => el.dataset.path === rel);
 }
 
 function ideSetDirty(rel, on) {
   if (!rel) return;
   state.ideDirtyMap[rel] = !!on;
-  const tab = ideTabEl(rel);
-  if (tab) {
+  ideTabEls(rel).forEach((tab) => {
     let dot = tab.querySelector('.ide-tab-dot');
     if (on && !dot) {
       dot = document.createElement('span');
@@ -2209,7 +2863,7 @@ function ideSetDirty(rel, on) {
     } else if (!on && dot) {
       dot.remove();
     }
-  }
+  });
   ideUpdateStatus();
 }
 
@@ -2546,9 +3200,17 @@ async function ideRenameSymbol() {
    有未保存改动的文件默认跳过（保留用户的编辑），需要强制重载时传 { force: true }。 */
 async function ideReloadFiles(list, opts) {
   const force = !!(opts && opts.force);
+  const groups = ideGroupsInit();
   const kept = [];
+  const targets = [];
   (list || []).forEach((rel) => {
     if (state.ideDirtyMap[rel] && !force) { kept.push(rel); return; }
+    targets.push(rel);
+    // 先从两个分组的编辑器上摘下来，再释放 model，避免编辑器继续引用已 dispose 的对象
+    Object.keys(groups).forEach((k) => {
+      const ed = groups[k].editor;
+      if (ed && ed.getModel() === state.ideModels[rel]) { try { ed.setModel(null); } catch (e) { /* 忽略 */ } }
+    });
     if (state.ideModels[rel]) {
       try { state.ideModels[rel].dispose(); } catch (e) { /* 忽略 */ }
       delete state.ideModels[rel];
@@ -2559,11 +3221,19 @@ async function ideReloadFiles(list, opts) {
   if (kept.length) {
     toast('已保留 ' + kept.length + ' 个有未保存修改的文件，未重新载入', 'error');
   }
-  const cur = state.ideOpen;
-  if (cur && (list || []).indexOf(cur) >= 0 && kept.indexOf(cur) < 0) {
-    state.ideTabList = (state.ideTabList || []).filter((x) => x !== cur);
-    await openIdeFile(cur);
+  const prevActive = state.ideActiveGroup;
+  const prevEd = groups[prevActive] && groups[prevActive].editor;
+  const hadFocus = !!(prevEd && typeof prevEd.hasTextFocus === 'function' && prevEd.hasTextFocus());
+  for (const rel of targets) {
+    const openIn = Object.keys(groups).map((k) => groups[k]).filter((g) => g.open === rel);
+    for (const g of openIn) {
+      if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+      g.tabs = (g.tabs || []).filter((x) => x !== rel);
+      await openIdeFile(rel, { pin: true });
+    }
   }
+  if (state.ideActiveGroup !== prevActive) ideSetActiveGroup(prevActive);
+  if (hadFocus && prevEd) { try { prevEd.focus(); } catch (e) { /* 忽略 */ } }
   loadIdeTree();
 }
 
@@ -2571,8 +3241,12 @@ async function ideReloadFiles(list, opts) {
    有未保存改动的标签跳过，避免把用户正在写的丢掉。 */
 async function ideReloadAll() {
   if (state.uiMode !== 'ide' || !state.ideMonaco) return;
+  const groups = ideGroupsInit();
+  const list = [];
+  Object.keys(groups).forEach((k) => {
+    (groups[k].tabs || []).forEach((rel) => { if (!list.includes(rel)) list.push(rel); });
+  });
   const cur = state.ideOpen;
-  const list = (state.ideTabList || []).slice();
   const reload = list.filter((rel) => !state.ideDirtyMap[rel]);
   // 先重读内容到缓存（标签不删，切回去时直接从缓存建模型）
   for (const rel of reload) {
@@ -2580,12 +3254,26 @@ async function ideReloadAll() {
       const r = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
       if (r && r.ok) state.ideCache[rel] = { text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0 };
     } catch (e) { /* 读不到就保留旧缓存 */ }
+    Object.keys(groups).forEach((k) => {
+      const ed = groups[k].editor;
+      if (ed && ed.getModel() === state.ideModels[rel]) { try { ed.setModel(null); } catch (e) { /* 忽略 */ } }
+    });
     if (state.ideModels[rel]) {
       try { state.ideModels[rel].dispose(); } catch (e) { /* 忽略 */ }
       delete state.ideModels[rel];
     }
   }
-  if (cur && reload.indexOf(cur) >= 0) await ideActivate(cur);
+  const prevActive = state.ideActiveGroup;
+  const prevEd = groups[prevActive] && groups[prevActive].editor;
+  const hadFocus = !!(prevEd && typeof prevEd.hasTextFocus === 'function' && prevEd.hasTextFocus());
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    if (!g.open || reload.indexOf(g.open) < 0) return;
+    if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+    ideActivate(g.open);
+  });
+  if (state.ideActiveGroup !== prevActive) ideSetActiveGroup(prevActive);
+  if (hadFocus && prevEd) { try { prevEd.focus(); } catch (e) { /* 忽略 */ } }
   loadIdeTree();
   if (cur && reload.indexOf(cur) >= 0) ideIntelSchedule(cur);
 }
@@ -2879,6 +3567,11 @@ async function idePreviewToggle(force) {
   if (!box) return;
   const show = (typeof force === 'boolean') ? force : box.classList.contains('hidden');
   if (!show) { await idePreviewClose(); return; }
+  // 预览节点跟着当前分组走：另一栏的编辑器不会被盖住
+  const wrap = ideActiveWrap();
+  if (wrap && box.parentElement !== wrap) wrap.appendChild(box);
+  const g = ideGroup();
+  if (g.mdActive) ideMdHideContent(g.id);
   box.classList.remove('hidden');
   const inp = $('#ide-preview-url');
   const frame = $('#ide-preview-frame');
@@ -2984,63 +3677,384 @@ async function idePreviewClose() {
    PDF 导出 = 把渲染结果包成完整 HTML，交给后端用 headless Edge 打印。 */
 const IDE_MD_RE = /\.(md|markdown)$/i;
 
-const IDE_MD_PRINT_CSS = [
-  'body{font-family:"MiSans","Microsoft YaHei",-apple-system,sans-serif;line-height:1.75;',
-  'color:#16181d;margin:26px 30px;font-size:15px}',
-  'h1{font-size:24px}h2{font-size:20px}h3{font-size:18px}h4{font-size:16px}',
-  'h1,h2,h3,h4{line-height:1.4;margin:18px 0 8px}',
-  'p{margin:8px 0}ul,ol{padding-left:24px}li{margin:3px 0}',
-  'pre{background:#f6f7f9;border:1px solid #e3e6ea;border-radius:6px;padding:10px;',
-  'overflow:auto;font-size:14px;white-space:pre-wrap;word-break:break-word}',
-  'code{font-family:Consolas,Menlo,monospace;font-size:13.5px}',
-  'table{border-collapse:collapse;margin:10px 0}th,td{border:1px solid #dcdfe4;padding:5px 9px}',
-  'th{background:#f6f7f9}blockquote{border-left:3px solid #dcdfe4;margin:10px 0;',
-  'padding:2px 12px;color:#555}img{max-width:100%}a{color:#2b5cd9;text-decoration:none}',
-  'h1,h2,h3,h4{page-break-after:avoid}pre,table,img,blockquote{page-break-inside:avoid}',
-].join('');
+/* 导出用样式：独立于应用主题（PDF / 单文件 HTML 都按浅色排版），
+   代码高亮 token 配色对齐 GitHub light。 */
+const IDE_MD_PRINT_CSS = `
+@page { margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0; background: #fff; color: #1f2328;
+  font: 15px/1.72 "MiSans","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.markdown-body { max-width: 860px; margin: 0 auto; padding: 8px 4px 40px; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3,
+.markdown-body h4, .markdown-body h5, .markdown-body h6 {
+  margin: 26px 0 12px; line-height: 1.3; font-weight: 700; page-break-after: avoid;
+}
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body h1 { font-size: 26px; padding-bottom: 8px; border-bottom: 1px solid #d8dee4; }
+.markdown-body h2 { font-size: 21px; padding-bottom: 6px; border-bottom: 1px solid #eaeef2; }
+.markdown-body h3 { font-size: 18px; }
+.markdown-body h4, .markdown-body h5, .markdown-body h6 { font-size: 16px; }
+.markdown-body p { margin: 10px 0; }
+.markdown-body ul, .markdown-body ol { margin: 10px 0 14px; padding-left: 1.7em; }
+.markdown-body li { margin: 4px 0; }
+.markdown-body li.task { list-style: none; margin-left: -1.25em; }
+.markdown-body a { color: #0969da; text-decoration: none; }
+.markdown-body strong { font-weight: 700; }
+.markdown-body hr { border: 0; border-top: 1px solid #d8dee4; margin: 24px 0; }
+.markdown-body blockquote { margin: 14px 0; padding: 8px 14px; border-left: 3px solid #d0d7de;
+  background: #f6f8fa; color: #57606a; }
+.markdown-body blockquote p { margin: 4px 0; }
+.markdown-body code.inline { font-family: Consolas,Menlo,monospace; font-size: 13px;
+  background: #f3f4f6; padding: 1.5px 6px; border-radius: 4px; border: 1px solid #e5e7eb; }
+.markdown-body table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+.markdown-body th, .markdown-body td { border: 1px solid #d0d7de; padding: 7px 11px; text-align: left; vertical-align: top; }
+.markdown-body th { background: #f6f8fa; font-weight: 700; }
+.markdown-body tbody tr:nth-child(even) td { background: #fafbfc; }
+.markdown-body img { max-width: 100%; height: auto; }
+.markdown-body .table-wrap { overflow: visible; }
+.markdown-body details { margin: 12px 0; padding: 8px 12px; border: 1px solid #d8dee4; border-radius: 6px; background: #f6f8fa; }
+.markdown-body summary { cursor: pointer; font-weight: 700; }
+.markdown-body details[open] > summary { margin-bottom: 8px; }
+.markdown-body kbd { font-family: Consolas,Menlo,monospace; font-size: 12px; padding: 1px 5px;
+  border: 1px solid #d0d7de; border-bottom-width: 2px; border-radius: 4px; background: #f6f8fa; }
+.markdown-body mark { background: #fff8c5; color: inherit; padding: 0 2px; border-radius: 2px; }
+.markdown-body del { color: #57606a; }
+.markdown-body sub, .markdown-body sup { font-size: .75em; line-height: 0; position: relative; vertical-align: baseline; }
+.markdown-body sup { top: -.5em; }
+.markdown-body sub { bottom: -.25em; }
+.markdown-body dl { margin: 12px 0; }
+.markdown-body dt { font-weight: 700; margin-top: 8px; }
+.markdown-body dd { margin: 4px 0 0 1.5em; color: #57606a; }
+.markdown-body p > img { vertical-align: middle; }
+.markdown-body .code-block { margin: 14px 0; border: 1px solid #d8dee4; border-radius: 6px;
+  overflow: hidden; background: #f6f8fa; }
+.markdown-body .code-head { padding: 6px 12px; background: #eef1f4; border-bottom: 1px solid #d8dee4;
+  font: 12px Consolas,Menlo,monospace; color: #57606a; }
+.markdown-body .code-block pre { margin: 0; padding: 12px 14px; overflow: visible;
+  white-space: pre-wrap; word-break: break-word; }
+.markdown-body .code-block code { font-family: Consolas,Menlo,monospace; font-size: 13px;
+  line-height: 1.55; background: none; padding: 0; }
+.markdown-body .rich-media { margin: 14px 0; }
+.markdown-body .rich-media-body { display: block; padding: 8px; min-height: 0; }
+.markdown-body .rich-media-body svg, .markdown-body .rich-media-body img { max-width: 100%; height: auto; }
+.markdown-body .rich-media-fallback { margin: 0; padding: 10px 12px; white-space: pre-wrap;
+  word-break: break-word; font-size: 12px; background: #f6f8fa; }
+.markdown-body .katex-display { overflow: visible; }
+.markdown-body pre, .markdown-body table, .markdown-body img,
+.markdown-body blockquote, .markdown-body .rich-media { page-break-inside: avoid; }
+.hljs-comment, .hljs-quote { color: #6e7781; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #cf222e; }
+.hljs-string, .hljs-doctag { color: #0a3069; }
+.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable,
+.hljs-tag .hljs-attr { color: #0550ae; }
+.hljs-title, .hljs-section, .hljs-selector-id { color: #8250df; font-weight: 600; }
+.hljs-type, .hljs-class .hljs-title { color: #8250df; }
+.hljs-built_in, .hljs-builtin-name, .hljs-symbol, .hljs-bullet, .hljs-attr { color: #953800; }
+.hljs-meta { color: #6e7781; }
+.hljs-addition { color: #116329; background: #dafbe1; }
+.hljs-deletion { color: #82071e; background: #ffebe9; }
+`;
 
 function ideMdEligible(rel) { return IDE_MD_RE.test(String(rel || '')); }
 
 let ideMdTimer = 0;
 
-function ideMdToggle(force) {
-  const rel = state.ideOpen;
-  const wrap = document.querySelector('.ide-editor-wrap');
+/* Markdown 预览：对齐 VS Code 的「预览标签页」
+   - 预览是一个独立标签，和源文件标签并列；选中它时整块编辑区显示渲染结果；
+   - 切回源文件标签即回到编辑器，预览标签仍留在标签栏；
+   - 「在侧边预览」把预览标签开到另一个分组（必要时自动分屏）。 */
+function ideMdTabLabel(rel) {
+  return '预览 ' + String(rel || '').split('/').pop();
+}
+
+function ideMdShowContent(gid) {
+  const g = ideGroup(gid);
+  const wrap = ideGroupWrap(g.id);
   const box = document.getElementById('ide-md');
-  if (!wrap || !box) return;
-  if (!ideMdEligible(rel)) return toast('只有 Markdown 文件支持预览');
-  const show = (typeof force === 'boolean') ? force : box.classList.contains('hidden');
-  box.classList.toggle('hidden', !show);
-  wrap.classList.toggle('md-split', show);
-  const btn = document.getElementById('ide-md-btn');
-  if (btn) btn.classList.toggle('active', show);
-  if (show) ideMdRender();
-  else if (state.ideEditor) { try { state.ideEditor.layout(); } catch (e) { /* 忽略 */ } }
+  if (!wrap || !box || !g.md || !g.mdRel) return;
+  // 单例节点：如果之前在另一栏显示，先把那一栏的预览置为失焦
+  const prev = ideGroupOfWrap(box.parentElement);
+  if (prev && prev.id !== g.id) {
+    prev.mdActive = false;
+    const pw = ideGroupWrap(prev.id);
+    if (pw) pw.classList.remove('md-split', 'md-full');
+    if (prev.editor) { try { prev.editor.layout(); } catch (e) { /* 忽略 */ } }
+  }
+  if (box.parentElement !== wrap) wrap.appendChild(box);
+  wrap.classList.remove('md-split');
+  wrap.classList.add('md-full');
+  box.classList.remove('hidden');
+  g.mdActive = true;
+  ideMdRender(g.id);
+  renderIdeTabs();
+  if (g.id === state.ideActiveGroup) ideUpdateActiveButtons(g.open);
+  // 预览盖住 Monaco：把焦点移出编辑器，避免键盘输入改到看不见的文件
+  const body = document.getElementById('ide-md-body');
+  if (body) { try { body.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+}
+
+function ideMdHideContent(gid) {
+  const g = ideGroup(gid);
+  if (!g || !g.mdActive) return;
+  g.mdActive = false;
+  const wrap = ideGroupWrap(g.id);
+  const box = document.getElementById('ide-md');
+  if (wrap) wrap.classList.remove('md-split', 'md-full');
+  if (box && box.parentElement === wrap) box.classList.add('hidden');
+  if (g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
+  renderIdeTabs();
+  if (g.id === state.ideActiveGroup) ideUpdateActiveButtons(g.open);
+}
+
+/* 彻底丢弃预览标签（取消分屏 / 换会话）：不激活任何文件 */
+function ideMdDiscard(gid) {
+  const g = ideGroup(gid);
+  if (!g) return;
+  const rel = g.mdRel;
+  g.md = false;
+  g.mdActive = false;
+  g.mdRel = '';
+  const wrap = ideGroupWrap(g.id);
+  const box = document.getElementById('ide-md');
+  if (wrap) wrap.classList.remove('md-split', 'md-full');
+  if (box && box.parentElement === wrap) box.classList.add('hidden');
+  // 有未保存改动时保留 model / 缓存，交给关闭逻辑把源标签补回来
+  if (rel && !ideAnyGroupOpen(rel) && !state.ideDirtyMap[rel]) {
+    const model = state.ideModels[rel];
+    if (model) {
+      const groups = ideGroupsInit();
+      Object.keys(groups).forEach((k) => {
+        const ed = groups[k].editor;
+        if (ed && ed.getModel() === model) { try { ed.setModel(null); } catch (e) { /* 忽略 */ } }
+      });
+    }
+    ideDropTab(rel);
+  }
+}
+
+async function ideMdCloseTab(gid) {
+  const g = ideGroup(gid);
+  if (!g || !g.md) return;
+  const rel = g.mdRel;
+  const wasActive = g.mdActive;
+  ideMdDiscard(g.id);
+  renderIdeTabs();
+  if (wasActive && g.id === state.ideActiveGroup) {
+    // 只看本分组还剩什么标签；源文件在另一栏打开不影响本栏是否需要合回
+    if (!g.tabs.length) {
+      ideClearEditor();
+    } else {
+      const next = g.tabs.includes(g.open) ? g.open : g.tabs[g.tabs.length - 1];
+      ideActivate(next);
+    }
+  } else if (g.id === state.ideActiveGroup) {
+    ideUpdateActiveButtons(g.open);
+  }
+  // 源文件不剩任何标签引用：有未保存改动就把源标签补回来，否则释放缓存
+  if (rel && !ideAnyGroupOpen(rel)) {
+    if (state.ideDirtyMap[rel]) {
+      if (!g.tabs.includes(rel)) g.tabs.push(rel);
+      if (g.id === state.ideActiveGroup && !g.open) ideActivate(rel);
+      renderIdeTabs();
+    } else {
+      ideDropTab(rel);
+    }
+  }
+}
+
+async function ideMdOpenTab(gid, relIn) {
+  const g = ideGroup(gid);
+  if (!g) return;
+  const rel = relIn || g.open;
+  if (!rel || !ideMdEligible(rel)) {
+    if (g.id === state.ideActiveGroup) toast('只有 Markdown 文件支持预览');
+    return;
+  }
+  if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+  if (!g.tabs.includes(rel)) await openIdeFile(rel, { group: g.id, pin: true });
+  else if (g.open !== rel) ideActivate(rel);
+  g.md = true;
+  g.mdRel = rel;
+  ideMdShowContent(g.id);
+}
+
+function ideMdToggle(force) {
+  return ideMdToggleForGroup(state.ideActiveGroup, force);
+}
+
+function ideMdToggleForGroup(gid, force) {
+  const g = ideGroup(gid);
+  if (!g) return;
+  const rel = g.mdRel || g.open;
+  if (!ideMdEligible(rel)) {
+    if (g.id === state.ideActiveGroup) toast('只有 Markdown 文件支持预览');
+    return;
+  }
+  const show = (typeof force === 'boolean') ? force : !(g.md && g.mdActive);
+  if (!show) {
+    if (g.md && g.mdActive) ideMdCloseTab(g.id);
+    return;
+  }
+  if (g.md && g.mdActive) return;
+  if (g.md && g.mdRel === rel) { ideMdShowContent(g.id); return; }
+  return ideMdOpenTab(g.id, rel);
+}
+
+/* VS Code 的 Open Preview to the Side：把预览标签开到另一个分组（必要时自动分屏） */
+function ideMdOpenToSide() {
+  const g = ideGroup();
+  const rel = g.mdRel || g.open;
+  if (!rel || !ideMdEligible(rel)) { toast('只有 Markdown 文件支持预览'); return; }
+  const origin = state.ideActiveGroup;   // 必须在分屏前记下来：分屏会把焦点切到右栏
+  if (!state.ideSplit) ideSplitToggle(true);
+  const target = origin === 'left' ? 'right' : 'left';
+  ideSetActiveGroup(target);
+  ideMdOpenTab(target, rel);
 }
 
 function ideMdClose() {
   const box = document.getElementById('ide-md');
-  if (!box || box.classList.contains('hidden')) return;
-  ideMdToggle(false);
+  const g = box ? (ideGroupOfWrap(box.parentElement) || ideGroup()) : ideGroup();
+  ideMdCloseTab(g.id);
 }
 
 function ideMdSchedule() {
-  if (!ideMdEligible(state.ideOpen)) return;
+  const g = ideGroup();
+  if (!g.md || !g.mdActive || !g.mdRel) return;
   const box = document.getElementById('ide-md');
   if (!box || box.classList.contains('hidden')) return;
+  if (box.parentElement !== ideGroupWrap(g.id)) return;
+  if (!ideMdEligible(g.mdRel)) return;
   clearTimeout(ideMdTimer);
-  ideMdTimer = setTimeout(ideMdRender, 180);      // 打字时别每个字符都重排
+  ideMdTimer = setTimeout(() => ideMdRender(g.id), 180);      // 打字时别每个字符都重排
 }
 
-function ideMdRender() {
-  const rel = state.ideOpen;
+/* 预览增强：标题锚点 + 目录 + 本地图片按 md 所在目录解析，再交给聊天那套
+   富媒体增强器（代码高亮 / Mermaid / 图表 / 沙箱图片）。 */
+let ideMdBoundOnce = false;
+
+function ideMdJoinPath(dir, src) {
+  const parts = String(dir || '').split('/').filter(Boolean);
+  String(src || '').split('/').forEach((seg) => {
+    if (!seg || seg === '.') return;
+    if (seg === '..') { parts.pop(); return; }
+    parts.push(seg);
+  });
+  return parts.join('/');
+}
+
+function ideMdSlug(text, used) {
+  const base = String(text || '').toLowerCase()
+    .replace(/[\u2000-\u206f\u2e00-\u2e7f"'!$%&()*+,.\/:;<=>?@[\]^`{|}~\\]/g, '')
+    .trim().replace(/\s+/g, '-') || 'section';
+  let id = base;
+  let n = 2;
+  while (used.has(id)) { id = base + '-' + n; n += 1; }
+  used.add(id);
+  return id;
+}
+
+function ideMdDecorate(body, rel) {
+  const used = new Set();
+  const heads = Array.from(body.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+  heads.forEach((h) => { h.id = ideMdSlug(h.textContent, used); });
+  // 本地相对图片：基准是当前 md 文件的目录，不是沙箱根
+  const dir = rel && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+  body.querySelectorAll('.md-img-sandbox[data-src]').forEach((el) => {
+    const src = el.getAttribute('data-src') || '';
+    if (!src || /^([a-z]+:)?\/\//i.test(src) || src.startsWith('/')) return;
+    el.setAttribute('data-src', ideMdJoinPath(dir, src));
+  });
+  return heads;
+}
+
+function ideMdTocRender(heads) {
+  const panel = document.getElementById('ide-md-toc');
+  if (!panel) return;
+  if (!heads.length) {
+    panel.innerHTML = '<div class="ide-md-toc-empty">这个文件还没有标题</div>';
+    return;
+  }
+  panel.innerHTML = heads.map((h) => {
+    const lv = Math.min(6, Math.max(1, Number(h.tagName.slice(1)) || 1));
+    return '<button type="button" class="ide-md-toc-item lv' + lv + '" data-md-head="'
+      + escapeHtml(h.id) + '">' + escapeHtml(h.textContent) + '</button>';
+  }).join('');
+}
+
+function ideMdTocToggle(force) {
+  const panel = document.getElementById('ide-md-toc');
+  const btn = document.getElementById('ide-md-toc-btn');
+  if (!panel) return;
+  const show = (typeof force === 'boolean') ? force : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !show);
+  if (btn) btn.classList.toggle('active', show);
+}
+
+function ideMdBindOnce() {
+  if (ideMdBoundOnce) return;
+  ideMdBoundOnce = true;
+  const panel = document.getElementById('ide-md-toc');
+  if (panel) {
+    panel.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-md-head]');
+      if (!btn) return;
+      const body = document.getElementById('ide-md-body');
+      const el = body && body.querySelector('[id="' + btn.getAttribute('data-md-head') + '"]');
+      ideMdTocToggle(false);
+      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  }
+  const body = document.getElementById('ide-md-body');
+  if (body) {
+    // 文档内锚点：在预览容器里滚动，不跳转浏览器
+    body.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href^="#"]');
+      if (!a) return;
+      const id = decodeURIComponent((a.getAttribute('href') || '').slice(1));
+      const el = id ? body.querySelector('[id="' + id.replace(/"/g, '\\"') + '"]') : null;
+      if (!el) return;
+      e.preventDefault();
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  }
+  // 点空白处收起目录
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#ide-md-toc') || e.target.closest('#ide-md-toc-btn')) return;
+    ideMdTocToggle(false);
+  });
+}
+
+function ideMdDisposeCharts(body) {
+  if (!window.echarts) return;
+  body.querySelectorAll('.rich-media[data-rich="chart"] .rich-media-body').forEach((el) => {
+    try {
+      const inst = window.echarts.getInstanceByDom(el);
+      if (inst) inst.dispose();
+    } catch (e) { /* 忽略 */ }
+  });
+}
+
+function ideMdRender(gid) {
+  const box = document.getElementById('ide-md');
+  const g = gid ? ideGroup(gid) : ((box && ideGroupOfWrap(box.parentElement)) || ideGroup());
+  const rel = g.mdRel || g.open;
   const body = document.getElementById('ide-md-body');
   const model = rel && state.ideModels[rel];
   if (!body || !model) return;
+  const title = document.querySelector('#ide-md .ide-md-title');
+  if (title) title.textContent = 'Markdown 预览 · ' + String(rel).split('/').pop();
+  ideMdBindOnce();
+  ideMdDisposeCharts(body);          // 重建前先释放图表实例，避免每次打字泄漏一份
   const text = model.getValue();
   body.innerHTML = (typeof safeRenderMarkdown === 'function')
     ? safeRenderMarkdown(text)
     : ('<pre>' + escapeHtml(text) + '</pre>');
+  const heads = ideMdDecorate(body, rel);
+  ideMdTocRender(heads);
+  // 代码高亮 / Mermaid / 图表 / 沙箱图片交给聊天那套增强器；它按视口懒加载，
+  // 不会一次把整篇长文档都渲染掉。
+  if (window.enhanceRichMedia) window.enhanceRichMedia(body);
 }
 
 /* ---------------- Markdown 语法纠错（IDE 侧） ----------------
@@ -3118,28 +4132,200 @@ function ideMdFixAll() {
   toast('已修正 ' + r.fixed + ' 处');
 }
 
+/* ---------------- Markdown 导出（PDF / 单文件 HTML） ----------------
+   用预览 DOM（已做代码高亮 / Mermaid / 图片增强）做导出，避免 PDF 里出现
+   「渲染中…」或相对图片失效；图片统一转 data URL，导出的 HTML 可以单独带走。 */
+
+function ideMdBlobToDataUrl(blob) {
+  return new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result || ''));
+    fr.onerror = () => res('');
+    fr.readAsDataURL(blob);
+  });
+}
+
+async function ideMdFetchImageData(sid, path) {
+  try {
+    const res = await fetch('/api/sandbox/raw', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      body: JSON.stringify({ session_id: sid, path: path }),
+    });
+    if (!res.ok) return '';
+    return await ideMdBlobToDataUrl(await res.blob());
+  } catch (e) {
+    return '';
+  }
+}
+
+/** 等 Mermaid 库（懒加载）最多 ms 毫秒。 */
+async function ideMdWaitMermaid(ms) {
+  if (window.mermaid) return true;
+  if (typeof window.loadLazyLib === 'function') window.loadLazyLib('mermaid');
+  const end = Date.now() + (ms || 2500);
+  while (Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (window.mermaid) return true;
+  }
+  return false;
+}
+
+/** 把预览 DOM 处理成可独立分发的 HTML 片段。 */
+async function ideMdExportInner() {
+  const body = document.getElementById('ide-md-body');
+  if (!body) return '';
+  const clone = body.cloneNode(true);
+  const sid = state.sessions.current || '';
+
+  // 1) 代码块：离屏的还没高亮，这里同步补齐
+  if (window.hljs) {
+    clone.querySelectorAll('code.hljs[data-hl="pending"]').forEach((el) => {
+      const code = el.textContent || '';
+      const lang = el.getAttribute('data-lang') || '';
+      try {
+        el.innerHTML = (lang && window.hljs.getLanguage(lang))
+          ? window.hljs.highlight(code, { language: lang }).value
+          : window.hljs.highlightAuto(code).value;
+        el.dataset.hl = 'done';
+      } catch (e) { /* 保持纯文本 */ }
+    });
+  }
+
+  // 2) Mermaid：没渲染到的补渲染；失败就退回源码
+  const mmds = Array.from(clone.querySelectorAll('.rich-media[data-rich="mermaid"]:not([data-rich-done])'));
+  if (mmds.length && await ideMdWaitMermaid(2500)) {
+    try {
+      window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base' });
+    } catch (e) { /* 重复 initialize 不影响渲染 */ }
+    for (const box of mmds) {
+      const srcEl = box.querySelector('.rich-media-src');
+      const code = (srcEl ? srcEl.textContent : '').trim();
+      const target = box.querySelector('.rich-media-body');
+      if (!code || !target) continue;
+      try {
+        const out = await window.mermaid.render('gm-md-exp-' + Math.random().toString(36).slice(2), code);
+        if (out && out.svg) target.innerHTML = out.svg;
+      } catch (e) { /* 交给下面的源码兜底 */ }
+    }
+  }
+
+  // 3) 仍未渲染的富媒体：退回源码，别把「渲染中…」印进 PDF
+  clone.querySelectorAll('.rich-media[data-rich]:not([data-rich-done])').forEach((box) => {
+    const target = box.querySelector('.rich-media-body');
+    const srcEl = box.querySelector('.rich-media-src');
+    const code = (srcEl ? srcEl.textContent : '').trim();
+    if (target) target.innerHTML = '<pre class="rich-media-fallback">' + escapeHtml(code) + '</pre>';
+  });
+
+  // 4) 沙箱相对图片（离屏的还没换成 blob）：按沙箱路径取原图转 data URL
+  const pendingImgs = Array.from(clone.querySelectorAll('.md-img-sandbox[data-src]'));
+  await Promise.all(pendingImgs.map(async (el) => {
+    const data = sid ? await ideMdFetchImageData(sid, el.getAttribute('data-src') || '') : '';
+    if (!data) return;
+    const img = document.createElement('img');
+    img.className = 'md-img';
+    img.alt = el.getAttribute('data-alt') || '';
+    img.src = data;
+    el.replaceWith(img);
+  }));
+
+  // 5) 已经换成 blob 的图片：转 data URL，导出的文件才能离开当前页面
+  const blobImgs = Array.from(clone.querySelectorAll('img[src^="blob:"]'));
+  await Promise.all(blobImgs.map(async (img) => {
+    try {
+      const blob = await (await fetch(img.getAttribute('src'))).blob();
+      const data = await ideMdBlobToDataUrl(blob);
+      if (data) img.setAttribute('src', data);
+    } catch (e) { /* 忽略 */ }
+  }));
+
+  // 6) 图表 canvas → 图片
+  clone.querySelectorAll('canvas').forEach((cv) => {
+    try {
+      const img = document.createElement('img');
+      img.src = cv.toDataURL('image/png');
+      img.alt = 'chart';
+      img.style.maxWidth = '100%';
+      cv.replaceWith(img);
+    } catch (e) { /* 忽略 */ }
+  });
+
+  // 7) 去掉只对交互有意义的按钮 / 源码块
+  clone.querySelectorAll('.code-tools, .rich-media-head, .rich-media-src, [data-copy], [data-fold], [data-rich-source], [data-rich-download]')
+    .forEach((el) => el.remove());
+  return clone.innerHTML;
+}
+
+async function ideMdInlineCss(paths) {
+  const out = [];
+  for (const p of paths) {
+    try {
+      const r = await fetch(p);
+      if (!r.ok) continue;
+      let css = await r.text();
+      const dir = p.replace(/[^/]*$/, '');
+      css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (m, q, u) => {
+        if (/^(data:|https?:|\/|#)/i.test(u)) return m;
+        return 'url(' + q + location.origin + dir + u + q + ')';
+      });
+      out.push(css);
+    } catch (e) { /* 单个样式失败不影响导出 */ }
+  }
+  return out.join('\n');
+}
+
+async function ideMdExportDoc() {
+  if (document.getElementById('ide-md').classList.contains('hidden')) ideMdRender();
+  const inner = await ideMdExportInner();
+  const rel = String(state.ideOpen || '');
+  const title = (rel.split('/').pop() || 'Markdown').replace(/\.(md|markdown)$/i, '');
+  const css = await ideMdInlineCss([
+    '/static/vendor/katex/katex.min.css',
+    '/static/vendor/highlight/github.min.css',
+  ]);
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<title>' + escapeHtml(title) + '</title>'
+    + '<style>' + css + '\n' + IDE_MD_PRINT_CSS + '</style>'
+    + '</head><body><article class="markdown-body">' + inner + '</article></body></html>';
+}
+
 async function ideMdExportPdf() {
   const rel = state.ideOpen;
   const model = rel && state.ideModels[rel];
   if (!rel || !model) return toast('先打开一个 Markdown 文件');
   if (!model.getValue().trim()) return toast('文件是空的');
-  const bodyHtml = (typeof safeRenderMarkdown === 'function')
-    ? safeRenderMarkdown(model.getValue())
-    : ('<pre>' + escapeHtml(model.getValue()) + '</pre>');
-  const doc = '<!doctype html><html><head><meta charset="utf-8">'
-    + '<link rel="stylesheet" href="' + location.origin
-    + '/static/vendor/katex/katex.min.css">'
-    + '<style>' + IDE_MD_PRINT_CSS + '</style></head><body>'
-    + bodyHtml + '</body></html>';
   ideFlashStatus('生成 PDF…');
   let r = null;
   try {
+    const doc = await ideMdExportDoc();
     r = await api('/api/ide/export_pdf', {
       session_id: state.sessions.current, name: rel, html: doc,
     });
   } catch (e) { return toast('生成失败：' + e); }
   if (!r || !r.ok) return toast((r && r.error) || '生成失败');
   toast('已生成 ' + r.path + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）');
+  loadIdeTree();
+}
+
+async function ideMdExportHtml() {
+  const rel = state.ideOpen;
+  const model = rel && state.ideModels[rel];
+  if (!rel || !model) return toast('先打开一个 Markdown 文件');
+  if (!model.getValue().trim()) return toast('文件是空的');
+  ideFlashStatus('导出 HTML…');
+  let doc = '';
+  try { doc = await ideMdExportDoc(); } catch (e) { return toast('导出失败：' + e); }
+  const outRel = rel.replace(/\.(md|markdown)$/i, '.html');
+  let r = null;
+  try {
+    r = await api('/api/sandbox/save', {
+      session_id: state.sessions.current, path: outRel, content: doc,
+    });
+  } catch (e) { return toast('导出失败：' + e); }
+  if (!r || !r.ok) return toast((r && r.error) || '导出失败');
+  toast('已生成 ' + outRel + '（' + Math.max(1, Math.round(doc.length / 1024)) + ' KB）');
   loadIdeTree();
 }
 
@@ -3880,7 +5066,7 @@ async function ideRevertHunk(it, surface, hi) {
     if (!r || !r.ok) return toast((r && r.error) || '撤销这一段失败');
     it.kept = {};                          // 段下标会变，保留标记作废
     toast(r.changed ? '已撤销这一段，其余改动保留' : '这一段没有产生改动');
-    if (state.ideOpen === it.path) await ideReloadFiles([it.path]);
+    if (ideAnyGroupOpen(it.path)) await ideReloadFiles([it.path]);
     await ideReviewRender(it, surface);
     if ((Number(it.adds) || 0) + (Number(it.dels) || 0) === 0) {
       ideReviewDrop(it);
@@ -4938,6 +6124,11 @@ function ideSetRowLoading(rel, on) {
 
 async function openIdeFile(rel, opts) {
   if (!rel) return;
+  // 指定分组：需要时先分屏，并把当前分组切过去，后面的 push / activate 都落到这个分组
+  if (opts && opts.group) {
+    if (opts.group === 'right' && !state.ideSplit) ideSplitToggle(true);
+    if (opts.group !== state.ideActiveGroup) ideSetActiveGroup(opts.group);
+  }
   // PDF 不走编辑器：二进制文件没法当文本打开，交给沉浸式阅读器（左原页 + 右双语阅读流）
   if (ideIsPdf(rel)) {
     idePushRecent(rel);
@@ -4949,19 +6140,33 @@ async function openIdeFile(rel, opts) {
     }
     return toast('阅读器脚本未加载，请刷新页面', 'error');
   }
-  // 打开普通代码文件时收起阅读器：阅读器占的是编辑区，不关会盖住新文件。
-  if (window.Reader && typeof window.Reader.close === 'function') window.Reader.close();
+  // 打开普通代码文件时收起「当前分组」里的阅读器；另一栏的 PDF 不受影响
+  if (window.Reader && typeof window.Reader.close === 'function') {
+    const rd = document.querySelector('.rd-root.rd-in-editor');
+    const rdWrap = rd && rd.closest ? rd.closest('.ide-editor-wrap') : null;
+    if (rd && (!rdWrap || rdWrap === ideActiveWrap())) window.Reader.close();
+  }
   if (state.ideTabList.includes(rel)) {
     ideActivate(rel);
     // 双击 / 明确打开同一个文件 = 把它从预览标签固定下来
     if (opts && opts.pin) idePinTab(rel);
     return;
   }
+  // 另一个分组已经打开过 / 模型已存在：直接复用，避免重复读盘把未保存改动冲掉
+  if (state.ideCache[rel] || state.ideModels[rel]) {
+    state.ideTabList.push(rel);
+    ideMarkTabKind(rel, !!(opts && opts.preview));
+    ideActivate(rel);
+    idePushRecent(rel);
+    return;
+  }
   /* 请求序号：连续点 A→B 时，若 A 的响应后到，不能让它把已经打开的 B 覆盖掉。
      同时给对应行加 loading，点击后立刻有反馈，不用等磁盘。 */
   const seq = (state.ideOpenReq || 0) + 1;
   state.ideOpenReq = seq;
+  const gid = state.ideActiveGroup;
   ideSetRowLoading(rel, true);
+  ideLoadingShow(gid, rel);
   try {
     if (ideIsImage(rel)) {
       // 图片：走 raw 接口取二进制 → Blob URL 预览
@@ -5003,6 +6208,7 @@ async function openIdeFile(rel, opts) {
     }
   } finally {
     ideSetRowLoading(rel, false);
+    ideLoadingHide(gid, rel);
   }
   if (seq !== state.ideOpenReq) return;
   ideActivate(rel);
@@ -5011,8 +6217,9 @@ async function openIdeFile(rel, opts) {
 
 /* 面包屑：显示当前文件的路径层级。之前只有容器与 CSS，没有任何渲染代码（实测 0×0 隐藏）。
    点目录段 = 在资源管理器里逐级展开并定位；点文件名 = 定位当前文件。 */
-function ideRenderCrumbs(rel) {
-  const box = $('#ide-crumbs');
+function ideRenderCrumbs(rel, gid) {
+  const g = ideGroup(gid);
+  const box = $(g.crumbsSel);
   if (!box) return;
   const path = String(rel || '');
   box.innerHTML = '';
@@ -5049,19 +6256,72 @@ function ideRenderCrumbs(rel) {
   f.appendChild(fn);
   f.onclick = () => ideRevealInTree(path);
   frag.appendChild(f);
+  // 符号层：光标所在的最内层 class / function / 标题，点击打开符号快速选择
+  const ed = g.editor;
+  const pos = ed && typeof ed.getPosition === 'function' ? ed.getPosition() : null;
+  if (pos) {
+    const syms = ideFileSymbolsNow(path);
+    let cur = null;
+    for (const s of syms) {
+      if (s.line <= pos.lineNumber) cur = s;
+    }
+    if (cur) {
+      const sep = document.createElement('span');
+      sep.className = 'ide-crumb-sep';
+      sep.textContent = '›';
+      frag.appendChild(sep);
+      const sb = document.createElement('button');
+      sb.type = 'button';
+      sb.className = 'ide-crumb symbol';
+      sb.title = '跳到符号：' + cur.name + '（L' + cur.line + '）';
+      const sn = document.createElement('span');
+      sn.className = 'ide-crumb-name';
+      sn.textContent = cur.name;
+      sb.appendChild(sn);
+      sb.onclick = () => { ideSetActiveGroup(g.id); idePaletteOpen('symbol'); };
+      frag.appendChild(sb);
+    }
+  }
   box.appendChild(frag);
   box.classList.remove('hidden');
 }
 
+let ideCrumbTimer = 0;
+function ideSymbolCrumbSchedule() {
+  clearTimeout(ideCrumbTimer);
+  ideCrumbTimer = setTimeout(() => {
+    if (state.ideOpen) ideRenderCrumbs(state.ideOpen);
+  }, 150);
+}
+
 function ideActivate(rel) {
   if (!rel) return;
-  // 切回代码标签时收起阅读器：两者共用编辑区，不能让阅读器继续盖住。
-  if (window.Reader && typeof window.Reader.close === 'function') window.Reader.close();
+  const g = ideGroup();
+  // 切换文件前保存当前 Monaco 视图状态（光标 / 选区 / 滚动 / 折叠），切回来时恢复
+  if (rel !== g.open && state.ideEditor) {
+    const prevRel = g.open;
+    const prevModel = state.ideEditor.getModel();
+    if (prevRel && prevModel && state.ideModels[prevRel] === prevModel) {
+      try { g.viewStates[prevRel] = state.ideEditor.saveViewState(); } catch (e) { /* 忽略 */ }
+    }
+  }
+  // 切到普通文件标签：预览标签保留在标签栏，只把预览内容收起
+  if (g.mdActive) ideMdHideContent(g.id);
+  if (rel !== state.ideOpen) ideNavPush(rel);
+  // 切回代码标签时收起阅读器：只收起「当前分组」里的阅读器，另一栏的 PDF 不受影响
+  if (window.Reader && typeof window.Reader.close === 'function') {
+    const rd = document.querySelector('.rd-root.rd-in-editor');
+    const rdWrap = rd && rd.closest ? rd.closest('.ide-editor-wrap') : null;
+    if (rd && (!rdWrap || rdWrap === ideGroupWrap(g.id))) window.Reader.close();
+  }
   state.ideOpen = rel;
   state.ideDir = rel.indexOf('/') >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : '';
+  if (state.ideMonaco && !state.ideEditor) ideEnsureEditor(state.ideMonaco, g.id);
   const c = state.ideCache[rel] || { text: '', enc: '' };
   if (c.image) {
-    if (state.ideEditor) state.ideEditor.setModel(null);
+    if (state.ideEditor && state.ideEditor.getModel()) {
+      try { state.ideEditor.setModel(null); } catch (e) { /* 忽略 */ }
+    }
     const img = $('#ide-image-img');
     if (img) img.src = c.url || '';
     ideShowView('image');
@@ -5075,7 +6335,12 @@ function ideActivate(rel) {
       if (ts) model.updateOptions({ tabSize: ts, insertSpaces: true });
       state.ideModels[rel] = model;
     }
+    const prevModel = state.ideEditor.getModel();
     state.ideEditor.setModel(model);
+    if (prevModel !== model) {
+      const vs = g.viewStates[rel];
+      if (vs) { try { state.ideEditor.restoreViewState(vs); } catch (e) { /* 忽略 */ } }
+    }
     state.ideEditor.focus();
     ideShowView('editor');
     debugApplyDecorations();
@@ -5092,23 +6357,7 @@ function ideActivate(rel) {
   ideRevealInTree(rel);
   ideUpdateDiffBtn();
   ideIntelOnOpen(rel);
-  // 预览只对 Markdown 有意义：切到别的文件自动收起，切回来自动重画
-  if (!ideMdEligible(rel)) {
-    ideMdClose();
-  } else {
-    const mdBox = document.getElementById('ide-md');
-    if (mdBox && !mdBox.classList.contains('hidden')) ideMdRender();
-  }
-  // 「运行 / 编译」按钮：tex / py / c 才显示，标题按类型变
-  const runBtn = $('#ide-run-btn');
-  if (runBtn) {
-    const canTex = ideTexEligible(rel);
-    const canPy = idePyEligible(rel);
-    const canC = ideCEligible(rel);
-    runBtn.classList.toggle('hidden', !(canTex || canPy || canC));
-    runBtn.title = canTex ? '编译 LaTeX（Ctrl+Alt+B）'
-      : (canPy ? '运行（Ctrl+Alt+R）' : '编译并运行（Ctrl+Alt+R）');
-  }
+  ideUpdateActiveButtons(rel);
   if (ideCEligible(rel)) ideCCheck(rel);       // C：打开就做一次语法检查（gcc 很快）
 }
 
@@ -5124,9 +6373,17 @@ function ideCloseTab(rel) {
 function ideCloseTabForce(rel) {
   const i = (state.ideTabList || []).indexOf(rel);
   if (i < 0) return;
+  ideRememberClosed([rel]);
   state.ideTabList.splice(i, 1);
+  delete ideGroup().viewStates[rel];
   ideDropTab(rel);
   if (state.ideOpen === rel) {
+    const g = ideGroup();
+    // 预览标签正开着同一文件：源标签关掉后预览仍保持选中（VS Code 的预览是独立标签）
+    if (g.md && g.mdActive && g.mdRel === rel) {
+      renderIdeTabs(); ideUpdateStatus(); ideUpdateActiveButtons(rel);
+      return;
+    }
     // VS Code：优先激活右侧邻居，没有右侧才回退到左侧
     const next = state.ideTabList[i] || state.ideTabList[i - 1] || '';
     if (next) ideActivate(next);
@@ -5198,7 +6455,17 @@ async function saveIdeFileAt(relIn, opts) {
 
 /** 保存所有未保存的文件（命令面板「保存全部文件」）。 */
 async function ideSaveAll() {
-  const targets = (state.ideTabList || []).filter((rel) => state.ideDirtyMap[rel]);
+  const groups = ideGroupsInit();
+  const targets = [];
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    (g.tabs || []).forEach((rel) => {
+      if (state.ideDirtyMap[rel] && !targets.includes(rel)) targets.push(rel);
+    });
+    if (g.md && g.mdRel && state.ideDirtyMap[g.mdRel] && !targets.includes(g.mdRel)) {
+      targets.push(g.mdRel);       // 源标签已关闭、只留预览标签时也要能保存
+    }
+  });
   if (!targets.length) { toast('没有未保存的改动'); return; }
   let ok = 0;
   for (const rel of targets) {
@@ -5301,6 +6568,7 @@ async function ideDeleteTargets(paths) {
   ideConfirm(title, text, '删除', async () => {
     let done = 0;
     const failed = [];
+    const groups = ideGroupsInit();
     for (const p of list) {
       const prefix = p + '/';
       try {
@@ -5310,25 +6578,39 @@ async function ideDeleteTargets(paths) {
         if (r && r.ok) done += 1;
         else failed.push((r && r.error) || p);
       } catch (e) { failed.push(String(e)); }
-      // 目录删掉后，它下面所有打开的标签 / 缓存也要一起清掉
-      (state.ideTabList || []).slice().forEach((t) => {
-        if (t === p || t.indexOf(prefix) === 0) ideCloseTabForce(t);
+      // 目录删掉后，它下面所有打开的标签 / 缓存也要一起清掉（左右两个分组都处理）
+      const match = (t) => t === p || t.indexOf(prefix) === 0;
+      Object.keys(groups).forEach((k) => {
+        const g = groups[k];
+        g.tabs = (g.tabs || []).filter((t) => !match(t));
+        if (g.preview && match(g.preview)) g.preview = '';
+        if (g.open && match(g.open)) g.open = g.tabs[0] || '';
+        if (g.md && match(g.mdRel)) ideMdDiscard(k);
       });
       Object.keys(state.ideModels || {}).forEach((t) => {
-        if (t !== p && t.indexOf(prefix) !== 0) return;
+        if (!match(t)) return;
         try { state.ideModels[t].dispose(); } catch (e) { /* 忽略 */ }
         delete state.ideModels[t];
       });
       Object.keys(state.ideCache || {}).forEach((t) => {
-        if (t === p || t.indexOf(prefix) === 0) delete state.ideCache[t];
+        if (match(t)) delete state.ideCache[t];
       });
       Object.keys(state.ideDirtyMap || {}).forEach((t) => {
-        if (t === p || t.indexOf(prefix) === 0) delete state.ideDirtyMap[t];
+        if (match(t)) delete state.ideDirtyMap[t];
       });
-      if (state.ideOpen === p || state.ideOpen.indexOf(prefix) === 0) state.ideOpen = '';
     }
     ideClearSel();
-    if (!state.ideOpen && state.ideEditor) state.ideEditor.setModel(null);
+    Object.keys(groups).forEach((k) => {
+      const g = groups[k];
+      if (g.id === state.ideActiveGroup) {
+        if (g.open) ideActivate(g.open);
+        else ideClearEditor();
+      } else if (g.editor) {
+        const model = (g.open && state.ideModels[g.open]) || null;
+        try { g.editor.setModel(model); } catch (e) { /* 忽略 */ }
+      }
+    });
+    if (state.ideSplit && !groups.right.tabs.length) ideSplitToggle(false);
     renderIdeTabs(); ideUpdateStatus();
     await loadIdeTree();
     toast(failed.length
@@ -5354,12 +6636,14 @@ function ideRevealLine(rel, line) {
   state.ideEditor.focus();
 }
 
-async function ideSemanticSearch(pat, box) {
+async function ideSemanticSearch(pat, box, seq) {
+  const stale = () => seq != null && seq !== state.ideSearchSeq;
   box.innerHTML = '<div class="ide-empty">语义检索中…</div>';
   try {
     const r = await api('/api/codeindex/search', {
       session_id: state.sessions.current, query: pat, limit: 20,
     });
+    if (stale()) return;
     if (r && r.building) {
       box.innerHTML = '<div class="ide-empty">全仓索引构建中（'
         + escapeHtml(((r.status || {}).done || 0) + '/' + ((r.status || {}).total || '?'))
@@ -5373,7 +6657,8 @@ async function ideSemanticSearch(pat, box) {
     }
     const items = r.items || [];
     if (!items.length) { box.innerHTML = '<div class="ide-empty">没有语义命中</div>'; return; }
-    box.innerHTML = items.map((it, i) =>
+    box.innerHTML = '<div class="ide-search-count">' + items.length + ' 个结果</div>'
+      + items.map((it, i) =>
       '<div class="ide-hit" data-i="' + i + '" title="'
       + escapeHtml(it.path + ':' + it.start) + '">'
       + '<span class="ide-hit-path">' + escapeHtml(it.path) + ':' + Number(it.start)
@@ -5388,6 +6673,7 @@ async function ideSemanticSearch(pat, box) {
       };
     });
   } catch (e) {
+    if (stale()) return;
     box.innerHTML = '<div class="ide-empty">语义检索失败：' + escapeHtml(String(e)) + '</div>';
   }
 }
@@ -5397,12 +6683,15 @@ async function ideSearch() {
   const inp = $('#ide-search-input');
   if (!box || !inp) return;
   const pat = (inp.value || '').trim();
+  const seq = (state.ideSearchSeq || 0) + 1;
+  state.ideSearchSeq = seq;
   if (!pat) { box.innerHTML = ''; return; }
   const sem = $('#ide-search-semantic');
-  if (sem && sem.checked) return ideSemanticSearch(pat, box);
+  if (sem && sem.checked) return ideSemanticSearch(pat, box, seq);
   box.innerHTML = '<div class="ide-empty">搜索中…</div>';
   try {
     const r = await api('/api/sandbox/search', { session_id: state.sessions.current, pattern: pat });
+    if (seq !== state.ideSearchSeq) return;      // 输入已变：旧结果直接丢弃
     if (!r || !r.ok) { box.innerHTML = '<div class="ide-empty">' + escapeHtml((r && r.error) || '搜索失败') + '</div>'; return; }
     const lines = (r.text || '').split('\n').filter((x) => x.trim());
     const items = [];
@@ -5414,7 +6703,8 @@ async function ideSearch() {
       }
     });
     if (!items.length) { box.innerHTML = '<div class="ide-empty">无匹配</div>'; return; }
-    box.innerHTML = items.map((it, i) =>
+    box.innerHTML = '<div class="ide-search-count">' + items.length + ' 个结果</div>'
+      + items.map((it, i) =>
       '<div class="ide-hit" data-i="' + i + '" title="' + escapeHtml(it.path + (it.line ? ':' + it.line : '')) + '">' +
       '<span class="ide-hit-path">' + escapeHtml(it.path) + (it.line ? ':' + it.line : '') + '</span>' +
       '<span class="ide-hit-text">' + escapeHtml(it.text) + '</span></div>').join('');
@@ -5426,6 +6716,7 @@ async function ideSearch() {
       };
     });
   } catch (e) {
+    if (seq !== state.ideSearchSeq) return;
     box.innerHTML = '<div class="ide-empty">搜索失败：' + escapeHtml(String(e)) + '</div>';
   }
 }
@@ -5434,33 +6725,39 @@ async function ideSearch() {
 function debugRel() { return state.ideOpen || ''; }
 
 function debugApplyDecorations() {
-  const ed = state.ideEditor;
   const M = state.ideMonaco;
-  if (!ed || !M || !M.Range) return;
-  const rel = debugRel();
-  const deco = [];
-  (state.ideBreakpoints[rel] || []).forEach((line) => {
-    deco.push({ range: new M.Range(line, 1, line, 1),
-      options: { glyphMarginClassName: 'ide-bp-glyph' } });
-  });
-  const ds = state.debugState;
-  if (state.debugPaused && ds && (ds.frames || []).length) {
-    const top = ds.frames[0];
-    if (top && top.path === rel && top.line) {
-      deco.push({ range: new M.Range(top.line, 1, top.line, 1),
-        options: { isWholeLine: true, className: 'ide-debug-line' } });
+  if (!M || !M.Range) return;
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    const ed = g.editor;
+    if (!ed) return;
+    const rel = g.open || '';
+    const deco = [];
+    (state.ideBreakpoints[rel] || []).forEach((line) => {
+      deco.push({ range: new M.Range(line, 1, line, 1),
+        options: { glyphMarginClassName: 'ide-bp-glyph' } });
+    });
+    const ds = state.debugState;
+    if (state.debugPaused && ds && (ds.frames || []).length) {
+      const top = ds.frames[0];
+      if (top && top.path === rel && top.line) {
+        deco.push({ range: new M.Range(top.line, 1, top.line, 1),
+          options: { isWholeLine: true, className: 'ide-debug-line' } });
+      }
     }
-  }
-  state.debugDecorations = ed.deltaDecorations(state.debugDecorations || [], deco);
+    g.debugDecorations = ed.deltaDecorations(g.debugDecorations || [], deco);
+  });
 }
 
-function debugBindEditor(ed, M) {
+function debugBindEditor(ed, M, gid) {
   if (!ed || !M || !M.editor) return;
   ed.onMouseDown((e) => {
     const t = e.target && e.target.type;
     if (t !== M.editor.MouseTargetType.GUTTER_GLYPH_MARGIN
         && t !== M.editor.MouseTargetType.GUTTER_LINE_NUMBERS) return;
-    const rel = debugRel();
+    const g = ideGroup(gid);
+    const rel = (g && g.open) || debugRel();
     const line = e.target.position && e.target.position.lineNumber;
     if (!rel || !line) return;
     debugToggleBreakpoint(rel, line);
@@ -5860,6 +7157,7 @@ const IDE_COMMANDS = [
   { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', run: () => ideInlineAsk() },
   { title: '网页预览', run: () => idePreviewToggle(true) },
   { title: 'Markdown 预览', key: 'Ctrl+Shift+V', run: () => ideMdToggle() },
+  { title: 'Markdown 预览到侧边', run: () => ideMdOpenToSide() },
   { title: 'Markdown：修正可自动修的问题', run: () => ideMdFixAll() },
   { title: '导出当前 Markdown 为 PDF', run: () => ideMdExportPdf() },
   { title: '编译 LaTeX（生成 PDF）', key: 'Ctrl+Alt+B', run: () => ideTexBuild() },
@@ -5871,6 +7169,25 @@ const IDE_COMMANDS = [
   { title: 'C：语法检查（gcc）', run: () => ideCCheck(state.ideOpen) },
   { title: '显示资源管理器', run: () => ideSwitchSide('explorer') },
   { title: '收起 / 展开文件管理区', key: 'Ctrl+B', run: () => ideToggleSidebar() },
+  { title: '打开 / 关闭底部面板', key: 'Ctrl+J', run: () => {
+    if (window.ideBottom && window.ideBottom.toggle) window.ideBottom.toggle();
+  } },
+  { title: '最大化 / 还原底部面板', run: () => {
+    if (window.ideBottom && window.ideBottom.maxToggle) window.ideBottom.maxToggle();
+  } },
+  { title: '重新打开关闭的编辑器', key: 'Ctrl+Shift+T', run: () => ideReopenClosed() },
+  { title: '后退（上一个文件）', key: 'Alt+←', run: () => ideNavGo(-1) },
+  { title: '前进（下一个文件）', key: 'Alt+→', run: () => ideNavGo(1) },
+  { title: '下一个问题', key: 'F8', run: () => ideProblemJump(1) },
+  { title: '上一个问题', key: 'Shift+F8', run: () => ideProblemJump(-1) },
+  { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', run: () => ideZenToggle() },
+  { title: '拆分编辑器（左右）', key: 'Ctrl+\\', run: () => ideSplitToggle(true) },
+  { title: '取消拆分', run: () => ideSplitToggle(false) },
+  { title: '在侧边打开当前文件', run: () => ideOpenToSide(state.ideOpen) },
+  { title: '显示搜索', key: 'Ctrl+Shift+F', run: () => ideSwitchSide('search') },
+  { title: '显示源代码管理', key: 'Ctrl+Shift+G', run: () => ideSwitchSide('git') },
+  { title: '显示运行和调试', key: 'Ctrl+Shift+D', run: () => ideSwitchSide('debug') },
+  { title: '显示开发工具', key: 'Ctrl+Shift+X', run: () => { ideSwitchSide('tools'); ideToolsRefresh(true); } },
   { title: '折叠 / 展开 AI 对话', key: 'Ctrl+Alt+J', run: () => ideChatToggleFold() },
   { title: '打开 / 关闭终端', key: 'Ctrl+`', run: () => ideTermToggle() },
   { title: '查看 AI 对当前文件的改动', run: () => ideShowDiff(state.ideOpen) },
@@ -5881,15 +7198,92 @@ const IDE_COMMANDS = [
   { title: '切换到 Solo 模式', run: () => setUiMode('solo') },
 ];
 
-function ideFileList() {
-  const out = [];
+/* 快速打开的文件索引：按目录树签名缓存，避免每次按键都递归整棵树。
+   同时缓存小写路径，模糊匹配时不再逐文件 toLowerCase。 */
+function ideFileIndex() {
+  const sid = state.ideTreeSid || '';
+  const sig = state.ideTreeSig || '';
+  const c = state.ideFileIndexCache;
+  if (c && c.sid === sid && c.sig === sig) return c;
+  const list = [];
   (function walk(items, prefix) {
     (items || []).forEach((it) => {
       const rel = prefix ? prefix + '/' + it.name : it.name;
-      if (it.dir) walk(it.children || [], rel); else out.push(rel);
+      if (it.dir) walk(it.children || [], rel); else list.push(rel);
     });
   })((state.ideTree || {}).children || [], '');
-  return out;
+  const lower = list.map((p) => p.toLowerCase());
+  state.ideFileIndexCache = { sid: sid, sig: sig, list: list, lower: lower, set: new Set(list) };
+  return state.ideFileIndexCache;
+}
+
+/* 轻量符号提取：给快速打开的 @、面包屑和 Ctrl+Shift+O 用，不依赖语言服务。
+   Python / JS / TS / Go / Rust / C 系按常见声明正则；Markdown 取标题。 */
+function ideFileSymbolsNow(relIn) {
+  const rel = relIn || state.ideOpen;
+  const model = rel && state.ideModels[rel];
+  if (!model) return [];
+  const cache = state.ideSymbolCache;
+  const version = model.getVersionId ? model.getVersionId() : 0;
+  if (cache && cache.rel === rel && cache.version === version) return cache.items;
+  const text = model.getValue();
+  const isMd = /\.(md|markdown)$/i.test(rel);
+  const out = [];
+  text.split('\n').forEach((line, i) => {
+    if (isMd) {
+      const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (m && m[2]) out.push({ name: m[2], line: i + 1, depth: m[1].length - 1 });
+      return;
+    }
+    let m = /^\s*(?:export\s+)?(?:async\s+)?(class|def|function|func|fn|interface|struct|enum|type|const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(line);
+    if (m) { out.push({ name: m[2], line: i + 1, depth: 0 }); return; }
+    m = /^\s*(?:public|private|protected)?\s*(?:static\s+)?[A-Za-z_$][\w$<>\[\]., ]*\s+([A-Za-z_$][\w$]*)\s*\([^;]*$/.exec(line);
+    if (m && !['if', 'for', 'while', 'switch', 'catch'].includes(m[1])) {
+      out.push({ name: m[1], line: i + 1, depth: 0 });
+    }
+  });
+  const items = out.slice(0, 400);
+  state.ideSymbolCache = { rel: rel, version: version, items: items };
+  return items;
+}
+
+/* 子序列模糊匹配：返回分数；-1 = 不匹配。ideFuzzyScoreLower 假定入参已小写，
+   快速打开用它避免每个文件每次按键都重复 toLowerCase。 */
+function ideFuzzyScoreLower(t, q) {
+  if (!q) return 0;
+  let ti = 0;
+  let score = 0;
+  let streak = 0;
+  for (let qi = 0; qi < q.length; qi += 1) {
+    const idx = t.indexOf(q[qi], ti);
+    if (idx < 0) return -1;
+    if (idx === ti) { streak += 1; score += 8 + streak * 4; }
+    else { streak = 0; score += Math.max(1, 6 - (idx - ti)); }
+    if (idx === 0 || t[idx - 1] === '/' || t[idx - 1] === '_' || t[idx - 1] === '-') score += 6;
+    ti = idx + 1;
+  }
+  const base = t.split('/').pop();
+  if (base.indexOf(q) === 0) score += 20;
+  else if (base.indexOf(q) >= 0) score += 10;
+  return score;
+}
+function ideFuzzyScore(text, query) {
+  return ideFuzzyScoreLower(String(text || '').toLowerCase(), String(query || '').toLowerCase());
+}
+
+/* 命令面板的最近使用：无查询时 MRU 排前面，有查询时只做加权，不压过强匹配 */
+const IDE_CMD_MRU_KEY = 'gm.ide.cmdMru';
+function ideCmdMru() {
+  try {
+    const v = JSON.parse(localStorage.getItem(IDE_CMD_MRU_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch (e) { return []; }
+}
+function ideCmdMruPush(title) {
+  if (!title) return;
+  const list = ideCmdMru().filter((x) => x !== title);
+  list.unshift(title);
+  try { localStorage.setItem(IDE_CMD_MRU_KEY, JSON.stringify(list.slice(0, 12))); } catch (e) { /* 忽略 */ }
 }
 
 function idePaletteOpen(mode) {
@@ -5900,7 +7294,8 @@ function idePaletteOpen(mode) {
   if (!box || !inp) return;
   box.classList.remove('hidden');
   inp.value = '';
-  inp.placeholder = (mode === 'file') ? '输入文件名快速打开…' : '输入命令…';
+  inp.placeholder = (mode === 'file')
+    ? '输入文件名快速打开…（@ 符号 / : 行号 / > 命令）' : '输入命令…';
   inp.focus();
   idePaletteRender('');
 }
@@ -5912,20 +7307,101 @@ function idePaletteClose() {
 
 function idePaletteRender(q) {
   const box = $('#ide-cmd-list');
+  const inp = $('#ide-cmd-input');
   if (!box) return;
-  const query = (q || '').toLowerCase();
-  let items;
-  if (state.idePaletteMode === 'file') {
-    items = ideFileList().filter((p) => p.toLowerCase().indexOf(query) >= 0)
-      .map((p) => ({ title: p, run: () => openIdeFile(p) }));
-  } else {
-    items = IDE_COMMANDS.filter((c) => c.title.toLowerCase().indexOf(query) >= 0);
+  const raw = String(q || '');
+  let mode = state.idePaletteMode || 'file';
+  let query = raw;
+  if (mode === 'file' && raw.startsWith('>')) { mode = 'cmd'; query = raw.slice(1).trim(); }
+  else if (mode === 'file' && raw.startsWith('@')) { mode = 'symbol'; query = raw.slice(1).trim(); }
+  else if (mode === 'file' && raw.startsWith(':')) { mode = 'line'; query = raw.slice(1).trim(); }
+  if (inp) {
+    inp.placeholder = mode === 'cmd' ? '输入命令…'
+      : (mode === 'symbol' ? '输入符号名…'
+        : (mode === 'line' ? '输入行号…' : '输入文件名快速打开…（@ 符号 / : 行号 / > 命令）'));
   }
-  state.idePaletteItems = items.slice(0, 60);
-  if (state.idePaletteSel >= state.idePaletteItems.length) state.idePaletteSel = 0;
-  box.innerHTML = state.idePaletteItems.map((c, i) =>
+
+  let items = [];
+  if (mode === 'line') {
+    const n = parseInt(query, 10);
+    if (Number.isFinite(n) && n > 0) {
+      items = [{
+        title: '跳转到第 ' + n + ' 行',
+        run: () => {
+          const ed = state.ideEditor;
+          const model = ed && ed.getModel();
+          if (!model) return;
+          const line = Math.min(model.getLineCount(), n);
+          ed.revealLineInCenter(line);
+          ed.setPosition({ lineNumber: line, column: 1 });
+          ed.focus();
+        },
+      }];
+    }
+  } else if (mode === 'symbol') {
+    const syms = ideFileSymbolsNow()
+      .map((s) => ({ s: s, score: ideFuzzyScore(s.name, query) }))
+      .filter((x) => x.score >= 0)
+      .sort((a, b) => b.score - a.score || a.s.line - b.s.line)
+      .slice(0, 80);
+    items = syms.map((x) => ({
+      title: x.s.name,
+      meta: 'L' + x.s.line,
+      run: () => {
+        const ed = state.ideEditor;
+        if (!ed) return;
+        ed.revealLineInCenter(x.s.line);
+        ed.setPosition({ lineNumber: x.s.line, column: 1 });
+        ed.focus();
+      },
+    }));
+  } else if (mode === 'cmd') {
+    const mru = ideCmdMru();
+    items = IDE_COMMANDS
+      .map((c) => {
+        const score = ideFuzzyScore(c.title, query);
+        if (score < 0) return null;
+        const mi = mru.indexOf(c.title);
+        return { c: c, score: score + (mi >= 0 ? Math.max(6, 24 - mi * 2) : 0) };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 80)
+      .map((x) => ({
+        title: x.c.title,
+        key: x.c.key,
+        run: () => { ideCmdMruPush(x.c.title); x.c.run(); },
+      }));
+  } else {
+    const idx = ideFileIndex();
+    const files = idx.list;
+    if (!query) {
+      const recent = (typeof ideRecentList === 'function' ? ideRecentList() : [])
+        .filter((p) => idx.set.has(p));
+      const seen = new Set(recent);
+      items = recent.slice(0, 60).map((p) => ({ title: p, run: () => openIdeFile(p) }));
+      for (let i = 0; i < files.length && items.length < 60; i += 1) {
+        const p = files[i];
+        if (seen.has(p)) continue;
+        items.push({ title: p, run: () => openIdeFile(p) });
+      }
+    } else {
+      const ql = String(query).toLowerCase();
+      items = files
+        .map((p, i) => ({ p: p, score: ideFuzzyScoreLower(idx.lower[i], ql) }))
+        .filter((x) => x.score >= 0)
+        .sort((a, b) => b.score - a.score || a.p.length - b.p.length)
+        .slice(0, 60)
+        .map((x) => ({ title: x.p, run: () => openIdeFile(x.p) }));
+    }
+  }
+
+  state.idePaletteItems = items;
+  if (state.idePaletteSel >= items.length) state.idePaletteSel = 0;
+  box.innerHTML = items.map((c, i) =>
     '<div class="ide-cmd-item' + (i === state.idePaletteSel ? ' active' : '') + '" data-i="' + i + '">' +
     '<span class="ide-cmd-title">' + escapeHtml(c.title) + '</span>' +
+    (c.meta ? '<span class="ide-cmd-key">' + escapeHtml(c.meta) + '</span>' : '') +
     (c.key ? '<span class="ide-cmd-key">' + escapeHtml(c.key) + '</span>' : '') +
     '</div>').join('') || '<div class="ide-empty">无匹配</div>';
   $$('#ide-cmd-list .ide-cmd-item').forEach((el) => { el.onclick = () => idePaletteRun(Number(el.dataset.i)); });
@@ -5980,7 +7456,13 @@ async function ideImportVsCode() {
     if (st.fontFamily) opt.fontFamily = st.fontFamily;
     if (st.wordWrap) opt.wordWrap = st.wordWrap;
     if (typeof st.mouseWheelZoom === 'boolean') opt.mouseWheelZoom = st.mouseWheelZoom;
-    if (Object.keys(opt).length) state.ideEditor.updateOptions(opt);
+    if (Object.keys(opt).length) {
+      const gs = ideGroupsInit();
+      Object.keys(gs).forEach((k) => {
+        const ed = gs[k].editor;
+        if (ed) { try { ed.updateOptions(opt); } catch (e) { /* 忽略 */ } }
+      });
+    }
   }
   if (st.tabSize) {
     Object.keys(state.ideModels || {}).forEach((k) => {

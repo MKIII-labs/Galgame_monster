@@ -23,16 +23,25 @@ function ideBottomBind() {
 
   const tabs = $$('#ide-bottom .ide-bottom-tab');
   const closeBtn = $('#ide-bottom-close');
+  const head = $('#ide-bottom .ide-bottom-head');
   const isOpen = (el) => !!el && !el.classList.contains('hidden');
   const intelTab = () => {
     const b = $('#ide-intel .ide-intel-tab.active');
     return b ? b.dataset.intelTab : '';
   };
+  // 记住上次看的面板页签，Ctrl+J 重新打开时回到那一页
+  let lastKind = 'term';
+  try { lastKind = localStorage.getItem('gm.ide.panelTab') || 'term'; } catch (e) { /* 隐私模式 */ }
 
   function sync() {
     const termOn = isOpen(term);
     const intelOn = isOpen(intel);
     wrap.classList.toggle('hidden', !termOn && !intelOn);
+    const curKind = termOn ? 'term' : (intelOn ? intelTab() : '');
+    if (curKind) {
+      lastKind = curKind;
+      try { localStorage.setItem('gm.ide.panelTab', curKind); } catch (e) { /* 忽略 */ }
+    }
 
     tabs.forEach((b) => {
       const kind = b.dataset.btab;
@@ -56,17 +65,10 @@ function ideBottomBind() {
   function select(kind) {
     if (kind === 'term') {
       if (typeof ideTermToggle === 'function') ideTermToggle(true);
-      setTimeout(sync, 0);
-      return;
-    }
-    if (typeof ideTermToggle === 'function') ideTermToggle(false);
-    const btn = $('#ide-intel .ide-intel-tab[data-intel-tab="' + kind + '"]');
-    if (btn) {
-      if (isOpen(intel) && btn.classList.contains('active')) {
-        if (typeof ideIntelToggle === 'function') ideIntelToggle(kind, true);
-      } else {
-        btn.click();
-      }
+    } else if (typeof ideIntelToggle === 'function') {
+      // 直接走 ideIntelToggle：它会切页签、打开 #ide-intel 并收起终端。
+      // 不能只 btn.click()——那个处理器只更新内容，不改显隐，从关闭态点页签会打不开面板。
+      ideIntelToggle(kind, true);
     }
     setTimeout(sync, 0);
   }
@@ -83,6 +85,36 @@ function ideBottomBind() {
     };
   }
 
+  // Ctrl+J：有面板就全部收起，否则回到上次看的页签
+  function toggle() {
+    if (isOpen(term) || isOpen(intel)) {
+      if (isOpen(term) && typeof ideTermToggle === 'function') ideTermToggle(false);
+      if (isOpen(intel) && typeof ideIntelToggle === 'function') ideIntelToggle(null, false);
+      setTimeout(sync, 0);
+    } else {
+      select(lastKind || 'term');
+    }
+  }
+
+  // 双击面板标题栏 = 最大化 / 还原（VS Code 的 panel maximize）
+  function maxToggle(force) {
+    const max = (typeof force === 'boolean') ? force : !wrap.classList.contains('max');
+    wrap.classList.toggle('max', max);
+    const main = document.querySelector('.ide-main');
+    if (main) main.classList.toggle('max-panel', max);
+    if (typeof state !== 'undefined' && state.ideEditor) {
+      try { state.ideEditor.layout(); } catch (err) { /* 忽略 */ }
+    }
+    setTimeout(sync, 0);
+  }
+
+  if (head) {
+    head.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      maxToggle();
+    });
+  }
+
   new MutationObserver(sync).observe(term, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(sync).observe(intel, {
     subtree: true,
@@ -93,7 +125,7 @@ function ideBottomBind() {
   });
 
   sync();
-  window.ideBottom = { sync, select };
+  window.ideBottom = { sync, select, toggle, maxToggle };
 }
 
 document.addEventListener('gm:panel-mounted', (e) => {

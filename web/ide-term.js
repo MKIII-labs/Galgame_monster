@@ -260,7 +260,9 @@ function ideTermToggle(force) {
   if (!open) return;
   // xterm 内核按需加载：首次打开终端时若还没就绪，加载完再启动
   if (typeof window.Terminal !== 'function' && typeof window.gmLoadGroup === 'function') {
+    ideTermHint('正在加载终端内核…');
     window.gmLoadGroup('xterm').then(() => {
+      ideTermHint('');
       ideTermEnsure();
       setTimeout(() => {
         if (ideTermState) { ideTermFit(ideTermState); ideTermState.term.focus(); }

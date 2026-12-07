@@ -292,11 +292,14 @@ function applyVisualPrefs(cfg) {
   refreshEyeCare();
 }
 function applyEditorZoom() {
-  const ed = state.ideEditor;
-  if (ed) {
+  const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : null;
+  const eds = groups
+    ? Object.keys(groups).map((k) => groups[k].editor).filter(Boolean)
+    : [state.ideEditor].filter(Boolean);
+  if (eds.length) {
     const base = Number((state.ideMonacoDefaults || {}).fontSize) || 14;
     const px = Math.max(8, Math.min(40, Math.round(base * editorZoomValue())));
-    try { ed.updateOptions({ fontSize: px }); } catch (e) { /* 编辑器未就绪 */ }
+    eds.forEach((ed) => { try { ed.updateOptions({ fontSize: px }); } catch (e) { /* 编辑器未就绪 */ } });
   }
   updateZoomUI();
 }
@@ -319,7 +322,7 @@ function bindZoom() {
   window.addEventListener('wheel', (e) => {
     if (!e.ctrlKey || e.metaKey) return;
     const t = e.target;
-    const inEditor = t && t.closest && t.closest('#ide-editor');
+    const inEditor = t && t.closest && t.closest('#ide-editor, #ide-editor-right');
     const inChat = t && t.closest && t.closest('.chat-col');
     if (!inEditor && !inChat) return;
     e.preventDefault();
@@ -391,12 +394,39 @@ function bindIdePanelUI() {
   if ($('#ide-open-vscode')) $('#ide-open-vscode').onclick = ideOpenInVsCode;
   if ($('#ide-anno-add')) $('#ide-anno-add').onclick = () => ideAnnoAdd();
   if ($('#ide-anno-refresh')) $('#ide-anno-refresh').onclick = () => ideAnnoLoad(state.ideOpen);
-  // 沙箱内搜索
-  if ($('#ide-search-input')) {
-    $('#ide-search-input').addEventListener('keydown', (e) => {
-      if (isImeComposing(e)) return;
-      if (e.key === 'Enter') { e.preventDefault(); ideSearch(); }
+  // 沙箱内搜索：输入即搜（220ms 防抖），Enter 立即触发；旧请求由 ideSearchSeq 作废
+  const searchInp = $('#ide-search-input');
+  if (searchInp) {
+    let searchTimer = 0;
+    const runSearch = () => { clearTimeout(searchTimer); searchTimer = 0; ideSearch(); };
+    const showPending = () => {
+      const box = document.getElementById('ide-search-hits');
+      const q = (searchInp.value || '').trim();
+      if (box && q) box.innerHTML = '<div class="ide-empty">搜索中…</div>';
+      else if (box) box.innerHTML = '';
+    };
+    searchInp.addEventListener('input', (e) => {
+      if (e.isComposing) return;            // 输入法组词中不搜，等 compositionend
+      showPending();
+      clearTimeout(searchTimer);
+      if ((searchInp.value || '').trim()) searchTimer = setTimeout(runSearch, 220);
+      else state.ideSearchSeq = (state.ideSearchSeq || 0) + 1;
     });
+    searchInp.addEventListener('compositionend', () => {
+      showPending();
+      clearTimeout(searchTimer);
+      if ((searchInp.value || '').trim()) searchTimer = setTimeout(runSearch, 60);
+    });
+    searchInp.addEventListener('keydown', (e) => {
+      if (isImeComposing(e)) return;
+      if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+    });
+    const semToggle = $('#ide-search-semantic');
+    if (semToggle) {
+      semToggle.addEventListener('change', () => {
+        if ((searchInp.value || '').trim()) runSearch();
+      });
+    }
   }
   // 命令面板
   if ($('#ide-cmd-input')) {
@@ -809,6 +839,19 @@ async function init() {
     else if (hit.id === 'ide.chatFold') ideChatToggleFold();
     else if (hit.id === 'ide.terminal') ideTermToggle();
     else if (hit.id === 'ide.terminalNew') ideTermNew();
+    else if (hit.id === 'ide.viewExplorer') ideSwitchSide('explorer');
+    else if (hit.id === 'ide.viewSearch') ideSwitchSide('search');
+    else if (hit.id === 'ide.viewGit') ideSwitchSide('git');
+    else if (hit.id === 'ide.viewDebug') ideSwitchSide('debug');
+    else if (hit.id === 'ide.viewTools') ideSwitchSide('tools');
+    else if (hit.id === 'ide.panel') { if (window.ideBottom && window.ideBottom.toggle) window.ideBottom.toggle(); }
+    else if (hit.id === 'ide.reopen') ideReopenClosed();
+    else if (hit.id === 'ide.navBack') ideNavGo(-1);
+    else if (hit.id === 'ide.navForward') ideNavGo(1);
+    else if (hit.id === 'ide.nextProblem') ideProblemJump(1);
+    else if (hit.id === 'ide.prevProblem') ideProblemJump(-1);
+    else if (hit.id === 'ide.zen') ideZenToggle();
+    else if (hit.id === 'ide.split') ideSplitToggle();
     else if (hit.id.indexOf('ide.debug') === 0
              && typeof ideDebugShortcut === 'function') ideDebugShortcut(hit.id);
   });

@@ -414,8 +414,10 @@ export function revealEntry(sandbox: unknown, rel: unknown): void {
   if (!existsSync(target)) throw new SandboxError("路径不存在");
   try {
     if (process.platform === "win32") {
+      // 注意：不要传 windowsHide —— Bun/Node 会把它映射成 STARTUPINFO 的 SW_HIDE，
+      // Explorer 作为 GUI 进程会照做，结果进程起来了但窗口永远不可见（表现为「点了没反应」）。
       spawn("explorer", [`/select,${target}`], {
-        cwd: String(sandbox ?? ""), detached: true, stdio: "ignore", windowsHide: true,
+        cwd: String(sandbox ?? ""), detached: true, stdio: "ignore",
       }).unref();
     } else {
       const open = isDirectory(target) ? target : dirname(target);

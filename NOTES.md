@@ -15549,3 +15549,73 @@
   - 质量门 `buildFacts` 的 `missing_files` 参数保持原样：TS 迁移后本就未接线，属既有死代码，本次未动。
 - 验证：`bunx tsc --noEmit` 通过；`bun test tests/unit` 762 pass / 0 fail（111 个文件）；集成冒烟 30/30。
 - 相关文件：`ts/apps/server/src/api/chat.ts`、`ts/apps/server/src/domain/agent/files.ts`、`ts/tests/unit/util_gap_fill.test.ts`、`ts/packages/shared/src/generated/legacy-static.json`。
+
+## [2026-12-07] Markdown 预览升级：渲染一致性 / GitHub 样式 / 目录锚点 / 导出
+
+- 问题/决策：IDE 的 MD 预览复用 `safeRenderMarkdown` 后没有走富媒体增强，代码不高亮、Mermaid 一直「渲染中」、沙箱相对图片不加载；且复用了 `.work-preview-md` 的 `max-height:58vh`，预览只占半高。参考本机 VS Code 扩展的管线（`yzane.markdown-pdf`：markdown-it + highlight.js + KaTeX + Mermaid + Chromium 打印；`bierner.markdown-preview-github-styles`：用 `extendMarkdownIt` 把输出包进 `.github-markdown-body`，按 `data-color-mode` / `data-light-theme` / `data-dark-theme` 切换 GitHub 的结构 CSS + CSS 变量主题，系统模式走 `prefers-color-scheme`，另带 9 套明暗 / 高对比 / 色盲主题和 highlight-js 主题；`Markdown All in One`：TOC / 打印 HTML）。我们没有直接拷 GitHub CSS，而是用应用令牌复刻等效排版，并补了 `details / summary / kbd / mark / del / sub / sup / dl` 这些 GitHub 预览细节；明暗与高对比跟随 `data-theme` / `data-contrast`。
+- 方案：
+  - 预览渲染后统一做：标题 slug 锚点、目录数据、按 md 文件目录重写相对图片 `data-src`，再调 `enhanceRichMedia`（代码高亮 / Mermaid / 图表 / 沙箱图片按需增强）；重建前释放预览里的 ECharts 实例。
+  - `#ide-md-body` 去掉 `work-preview-md` 类，改用独立 GitHub 风格样式（明暗主题跟随令牌），不再受 58vh 限制。
+  - 头栏新增「目录」「导出 HTML」；预览内锚点点击改为容器内滚动。
+  - 预览入口修复：`#ide-md-btn` 原来一直带 `hidden`、从没露出来；现在按当前文件是否 md 显示 / 隐藏，并在切到非 md 时自动收起预览。
+  - 两种形态：默认「全宽」盖满编辑区（对应 VS Code Open Preview），头栏「分屏」切到右半边（Open Preview to the Side）；选择写 `localStorage.gm.mdPreviewMode`；全宽时把焦点移出 Monaco，避免看不见的编辑器继续吃键盘输入。
+  - 导出改为从预览 DOM 克隆：补齐离屏代码高亮 / Mermaid、沙箱图片转 data URL、canvas 转图，去掉交互按钮；PDF 与单文件 HTML 共用；HTML 通过 `/api/sandbox/save` 落到 md 同目录。
+- 验证：headless Edge 实测 `NOTES.md`：预览按钮可见、默认全宽（预览宽 = 编辑区宽）、切分屏后为 50%（560 → 280）、模式写入 localStorage、全宽时焦点落在预览体；17 个标题全部有 id、目录 17 项可跳转、代码块进入视口后 `data-hl=done`、相对图片按 `笔记/sub/img/foo.png` 重写、预览高度 724px；导出文档含 article / hljs span / SVG / KaTeX（约 102KB）；合成内容验证 `details` 边框、`kbd` 底边 2px、`mark` 背景、`sup` 上移、图片路径重写，导出 HTML 包含对应样式；`ui_smoke` 58/58。
+- 已知限制：导出的 KaTeX 字体仍引用应用本地资源（HTML 里的 `url()` 已改成绝对地址），离线打开且应用未运行时公式字体可能回退；图表导出为静态 PNG。
+- 相关文件：`web/ide-core.js`、`web/css/ide.css`、`web/index.html`、`readme.md`。
+
+## [2026-12-07] IDE 右键菜单检查：reveal 被 windowsHide 隐藏
+
+- 问题：右键「在资源管理器中显示」点击没反应。headless CDP 实测菜单能打开、项未禁用、点击后确实发出 `/api/sandbox/reveal` 并返回 200；后端也 spawn 了 explorer 进程，但没有可见窗口，所以看起来像「按钮坏了」。
+- 根因：`revealEntry` 的 `spawn("explorer", ..., { windowsHide: true })`。Bun/Node 会把 `windowsHide` 映射成 `STARTUPINFO.wShowWindow = SW_HIDE`，Explorer 是 GUI 进程也会照做 → 进程起来但窗口永远不可见。同参数对照（Bun）：`{}` +1 窗口、`{detached,stdio:"ignore"}` +1、`{windowsHide:true}` 0、`{detached,stdio:"ignore",windowsHide:true}` 0。
+- 修复：`revealEntry` 去掉 `windowsHide`，保留 `detached: true` + `stdio: "ignore"`。其他打开入口（`misc.ts` / `plugins.ts` / `skills.ts` / `work.ts` / `share.ts`）用的是 `Bun.spawn` 且本来就没传 `windowsHide`，所以一直正常。`openInVscode` 保留 `windowsHide`（CLI 是 `code.cmd`，隐藏控制台；实测能正常开出新窗口）。
+- 其余右键项核对：新建 / 重命名 / 删除 / 移动 / 复制 / 搜索 的后端由 `ts/tests/integration/sandbox-api.ts` 覆盖并全过；「在 VS Code 中打开」实测新窗口 `工具 - Visual Studio Code`；「复制路径」是前端 clipboard。
+- 验证：`bunx tsc --noEmit` 0 错误；`bun test tests/unit` 762 pass / 0 fail；`sandbox-api` 集成 1/1；修复后的 spawn 参数实测 Explorer 窗口 +1。
+- 备注：运行中的服务还是旧进程，需要重启应用后修复才生效。
+- 相关文件：`ts/apps/server/src/domain/agent/fsApi.ts`。
+
+## [2026-12-07] IDE 对标 VS Code：P0 键位布局 + P1 导航体验
+
+- 目标：把「操作别扭」的高频差距补齐（用户选定 P0+P1；P2 分屏编辑器随后实现，见下一条）。
+- 键位：`Ctrl+Shift+E/F/G/D/X` 切视图、`Ctrl+J` 底部面板（记忆上次页签）、`F1` 命令面板、`Ctrl+Shift+T` / `Ctrl+Alt+T` 重开标签、`Alt+←/→` 文件导航历史、`F8/Shift+F8` 问题跳转、`Ctrl+Alt+Z` Zen；同时注册到 Monaco（F8 / Alt+方向）。
+- 布局：侧栏拖拽上限 280 → 420px；底部面板标题栏双击最大化 / 还原；标签右键补「在资源管理器中显示」「在 VS Code 中打开」。
+- 导航：快速打开空查询按 `ideRecentList()` 最近优先；`>` 命令、`@` 符号、`:` 行号三种前缀；文件名与命令均走子序列模糊打分；文件树 Shift 范围选择（按可见行）、Ctrl 多选；面包屑追加光标所在符号（轻量正则解析，按 model version 缓存），点击打开符号面板。
+- 修 bug：`ide-bottom.js` 的 `select(kind)` 原来对问题/大纲/结果调 `btn.click()`，而该处理器只更新内容不改显隐，从关闭态点页签打不开面板 → 改为直接 `ideIntelToggle(kind, true)`。
+- 浏览器限制：`F1`、`Ctrl+Shift+T` 是 Chrome/Edge 保留键，真实浏览器可能拦截（合成 `keydown` 可命中；`Ctrl+Alt+T` 作别名）；headless CDP 的 `Input.dispatchKeyEvent` 无法送达 F1。
+- 验证（headless Edge CDP，1440×900）：outline / problems / term 三种页签各自「打开 → 关闭 → Ctrl+J 重开」均回到原页签且 localStorage `gm.ide.panelTab` 同步；快速打开首项 = 最近文件，`:120` 显示「跳转到第 120 行」，`>` 列出命令，`@` 在 NOTES.md 列出 17 个标题；标签右键 3 项齐全；`.ide-sides` max-width=420px；Zen 进出正常；底部双击 `maxed:true` / 再双击 `restored:true`；控制台 0 报错。`ui_smoke` 36/37（唯一失败是无样例 PDF，与本次改动无关）。
+- 相关文件：`web/hotkeys.js`、`web/init.js`、`web/ide-core.js`、`web/ide-bottom.js`、`web/css/ide.css`。
+
+## [2026-12-07] IDE P2：左右分屏编辑器（每栏独立标签 / 富视图）
+
+- 结构：`.ide-main` 里新增 `.ide-editors > .ide-pane(left/right)`，每栏各自拥有标签栏、面包屑、Monaco 宿主；中间 4px `#ide-split-resizer` 可拖拽、双击恢复 50%；右栏标签栏带「取消拆分」按钮。
+- 状态：新增 `state.ideGroups.left/right`（tabs / open / preview / editor / view / md），`state.ideOpen`、`ideTabList`、`ideEditor`、`idePreviewTab` 用 `Object.defineProperty` 变成指向当前分组的 getter / setter。这样保存、运行、脏标记、语言服务等原有代码基本不用改。
+- 交互：`Ctrl+\` 开 / 合分屏（Monaco 里也注册了同名命令）；标签右键与文件树右键新增「在侧边打开」；关闭右栏最后一个标签自动合回单栏；点击任一分组的编辑器 / 标签即切焦点；命令面板新增「拆分编辑器 / 取消拆分 / 在侧边打开当前文件」。
+- 富视图：图片、网页预览、diff / Git diff 都是单例 DOM；显示到哪一栏就把节点移动到哪一栏的 `.ide-editor-wrap`，另一栏的编辑器保持可见。Markdown 预览随后改为独立标签页（见下一条）。
+- 生命周期：`ideDropTab` 只在「两个分组都不再打开该文件」时释放 model / cache；改名 / 移动同时 remap 两栏标签；删除目录会清掉两栏里受影响的标签；保存全部遍历两栏；外部改动重载（`ideReloadFiles` / `ideReloadAll`）会先从两个编辑器摘下 model 再重建。
+- 阅读器：PDF 挂到当前分组的编辑区，临时 PDF 标签注入当前分组的标签栏；取消分屏时若阅读器在右栏会先关闭，避免留下隐藏的打开状态。
+- 限制：同一类富视图在同一时间只能出现在一栏（例如两栏各开一个 Markdown 预览不支持）；另一类富视图可以并存（左 md 预览 + 右网页预览）。工具栏的保存 / 运行 / 预览按钮仍共用一套，作用于当前分组。
+- 验证（headless Edge CDP，1600×900）：分屏后右栏复制当前文件为独立标签；左栏开 A、右栏开 B 互不影响，编辑只标脏对应文件；右栏 Markdown 预览的 `#ide-md` 位于右栏且左栏继续显示代码；右栏 `ideShowView('image')` 时图片节点移到右栏、右栏编辑器隐藏、左栏不变；关闭右栏全部标签后 `ideSplit:false` 且标签并回左栏；控制台 0 报错。`hotkeys_test` 82/82，`ui_smoke` 36/37（唯一失败仍是无样例 PDF）。
+- 备注：测试里「同一 tick 连续关闭右栏两个标签」会触发 Monaco 内部的 `Canceled`（inline suggest 取消），分步 / 真实点击不会出现；属于 Monaco 已知的快速 dispose 行为，未做全局异常吞掉。
+- 相关文件：`web/index.html`、`web/css/ide.css`、`web/ide-core.js`、`web/init.js`、`web/hotkeys.js`、`web/hk-doc.js`、`web/reader.js`。
+
+## [2026-12-07] Markdown 预览改为独立标签页（对齐 VS Code）
+
+- 问题：上一版把 Markdown 预览做成编辑区内的半宽 / 全宽遮罩，而 VS Code 的 Preview 是独立标签页；实际使用观感不一致。
+- 方案：预览以独立标签（`预览 文件名`，book 图标 + 强调色）出现在源文件标签旁；选中预览标签时整块编辑区显示渲染结果，切回源文件标签只隐藏预览内容、标签仍保留；关闭预览标签才真正释放。
+- 侧边预览：原来的「分屏 / 全宽」按钮改为「在侧边预览」，把预览标签开到另一个分栏（必要时自动分屏），对应 VS Code 的 Open Preview to the Side；命令面板新增同名命令。
+- 细节：预览标签上的 `Ctrl+W` 关闭预览而不是背后的源文件；源标签先关掉时预览标签保持选中；有未保存改动时关闭预览会把源标签补回，避免丢编辑；`ideAnyGroupOpen` 把预览引用也算作「打开中」，防止 model / 缓存被提前释放。
+- 验证（headless Edge CDP）：`ideMdToggle(true)` 后出现 `.ide-tab-mdprev.active`（文本「预览 NOTES.md」），`#ide-md` 在左栏且 md-full；点源标签后预览标签仍在但不 active、内容隐藏；再点预览标签恢复；关闭后标签消失且无残留；`ideMdOpenToSide` 自动分屏并把预览标签放进右栏、左栏保持源码；关闭右栏预览后自动合回单栏；源标签先关、只留预览时再关预览不会崩；编辑后重新激活预览，正文包含新增标记；控制台 0 报错。`hotkeys_test` 82/82，`ui_smoke` 36/37（唯一失败仍是无样例 PDF）。
+- 相关文件：`web/ide-core.js`、`web/index.html`、`web/css/ide.css`。
+
+## [2026-12-07] IDE 交互体感 P0+P1：上下文恢复 / 即时反馈 / 输入即搜
+
+- 问题（实测）：切标签后 Monaco 回到第 1 行、scrollTop=0；打开文件要等接口返回才有标签；搜索必须按 Enter；快速打开每次按键全量遍历目录树；`#` 菜单没有「当前文件」；标签关闭按钮只有 16×16；命令面板没有最近使用；右键菜单不支持键盘。
+- 修复：
+  - 每栏每文件保存 / 恢复 Monaco view state（光标、选区、滚动、折叠）；关标签、改名、取消分屏时同步清理或迁移。
+  - 打开文件立即出现 loading 标签（乐观 tab）+ 编辑区遮罩「正在打开 文件名…」，`ideOpenReq` 序号保证连点不串台、旧请求不会关掉新遮罩。
+  - 搜索改为输入即搜：220ms 防抖、`ideSearchSeq` 作废旧结果、即时「搜索中…」、结果计数；Enter 立即触发，输入法 compositionend 单独处理。
+  - 快速打开改为按目录树签名缓存的 `ideFileIndex()`（含小写路径与 Set），按键只做过滤和打分；空查询只取前 60 个，不再复制整份文件数组。
+  - `#` 菜单新增「当前文件」（排除图片 / PDF）；标签关闭按钮放大到 20×20；命令面板加入最近使用 MRU（无查询时排前，有查询时只加权）；右键菜单支持 ↑↓ / Home / End / Enter / Esc；终端首次打开显示「正在加载终端内核…」。
+- 验证（headless Edge CDP，1600×900）：切标签往返 300 行 / scrollTop 5342 完全一致；慢接口（人为延迟 600ms）下点击后立即出现 loading 标签与遮罩，完成后自动消失；快速打开索引缓存命中，38 个文件时按键渲染 avg 0.18ms / p95 0.5ms；搜索输入即时反馈 0.1ms，结果带「3 个结果」；标签关闭命中区 20×20；右键菜单 A→↓B→End B→Esc 关闭；命令 MRU 首项为最近执行的「快速打开文件」；`#` 菜单能取到当前文件 NOTES.md；控制台 0 报错。`hotkeys_test` 82/82，`ui_smoke` 36/37（唯一失败仍是无样例 PDF），P0/P1、分屏、Markdown 预览标签回归全过。
+- 说明：AI 内联补全仍以 Monaco ghost text 作为反馈，不额外加状态栏 spinner，避免每次停顿闪烁；内联改写已有「AI 改写中…」状态栏提示。
+- 相关文件：`web/ide-core.js`、`web/init.js`、`web/ide-term.js`、`web/composer.js`、`web/index.html`、`web/css/ide.css`。

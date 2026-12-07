@@ -34,11 +34,25 @@ const HK_SCOPES = [
 const HK_DEFS = [
   { id: 'ide.save',    scope: 'ide', name: '保存当前文件', keys: ['Ctrl+KeyS', 'Meta+KeyS'] },
   { id: 'ide.open',    scope: 'ide', name: '快速打开文件', keys: ['Ctrl+KeyP', 'Meta+KeyP'] },
-  { id: 'ide.palette', scope: 'ide', name: '命令面板', keys: ['Ctrl+Shift+KeyP', 'Meta+Shift+KeyP'] },
+  { id: 'ide.palette', scope: 'ide', name: '命令面板', keys: ['Ctrl+Shift+KeyP', 'Meta+Shift+KeyP', 'F1'] },
   { id: 'ide.sidebar', scope: 'ide', name: '收起 / 展开文件管理区', keys: ['Ctrl+KeyB', 'Meta+KeyB'] },
   { id: 'ide.chatFold', scope: 'ide', name: '折叠 / 展开 AI 对话', keys: ['Ctrl+Alt+KeyJ', 'Meta+Alt+KeyJ'] },
   { id: 'ide.terminal', scope: 'ide', name: '打开 / 关闭终端', keys: ['Ctrl+Backquote', 'Meta+Backquote'] },
   { id: 'ide.terminalNew', scope: 'ide', name: '新建终端', keys: ['Ctrl+Shift+Backquote', 'Meta+Shift+Backquote'] },
+  /* ---- 对齐 VS Code 的视图 / 面板键位 ---- */
+  { id: 'ide.viewExplorer', scope: 'ide', name: '显示资源管理器', keys: ['Ctrl+Shift+KeyE', 'Meta+Shift+KeyE'] },
+  { id: 'ide.viewSearch',   scope: 'ide', name: '显示搜索', keys: ['Ctrl+Shift+KeyF', 'Meta+Shift+KeyF'] },
+  { id: 'ide.viewGit',      scope: 'ide', name: '显示源代码管理', keys: ['Ctrl+Shift+KeyG', 'Meta+Shift+KeyG'] },
+  { id: 'ide.viewDebug',    scope: 'ide', name: '显示运行和调试', keys: ['Ctrl+Shift+KeyD', 'Meta+Shift+KeyD'] },
+  { id: 'ide.viewTools',    scope: 'ide', name: '显示开发工具', keys: ['Ctrl+Shift+KeyX', 'Meta+Shift+KeyX'] },
+  { id: 'ide.panel',        scope: 'ide', name: '打开 / 关闭底部面板', keys: ['Ctrl+KeyJ', 'Meta+KeyJ'] },
+  { id: 'ide.reopen',       scope: 'ide', name: '重新打开关闭的编辑器', keys: ['Ctrl+Shift+KeyT', 'Ctrl+Alt+KeyT', 'Meta+Shift+KeyT'] },
+  { id: 'ide.navBack',      scope: 'ide', name: '后退（上一个文件）', keys: ['Alt+ArrowLeft'] },
+  { id: 'ide.navForward',   scope: 'ide', name: '前进（下一个文件）', keys: ['Alt+ArrowRight'] },
+  { id: 'ide.nextProblem',  scope: 'ide', name: '下一个问题', keys: ['F8'] },
+  { id: 'ide.prevProblem',  scope: 'ide', name: '上一个问题', keys: ['Shift+F8'] },
+  { id: 'ide.zen',          scope: 'ide', name: 'Zen 模式（专注编辑）', keys: ['Ctrl+Alt+KeyZ', 'Meta+Alt+KeyZ'] },
+  { id: 'ide.split',        scope: 'ide', name: '拆分 / 取消拆分编辑器', keys: ['Ctrl+Backslash', 'Meta+Backslash'] },
 
   /* ---- 运行 / 调试 ----
      这些键由 gal-ide.js 的调试面板实现（不是 Monaco 动作），所以放在 ide 作用域：

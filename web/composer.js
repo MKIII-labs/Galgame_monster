@@ -622,6 +622,15 @@ function cmpCtxItems(q) {
       'code 代码 选区 selection'));
     }
   }
+  // 当前文件：Trae / VS Code 的 IDE 助手默认上下文；图片 / PDF 等二进制文件不作为文本上下文
+  if (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideOpen) {
+    const bad = (typeof ideIsImage === 'function' && ideIsImage(state.ideOpen))
+      || (typeof ideIsPdf === 'function' && ideIsPdf(state.ideOpen));
+    if (!bad) {
+      items.push(cmpCtxItem({ type: 'file', path: state.ideOpen }, '当前打开的文件', '上下文',
+        'file 当前文件 current active'));
+    }
+  }
   if (typeof ideTermRecentText === 'function' && ideTermRecentText(1)) {
     items.push(cmpCtxItem({ type: 'terminal' }, '终端最近输出', '上下文',
       'terminal 终端 输出 console'));

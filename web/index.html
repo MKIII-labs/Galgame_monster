@@ -758,6 +758,9 @@
 
       <!-- 编辑区 -->
       <div class="ide-main">
+        <!-- 左右编辑分组：各自独立标签 / 面包屑 / Monaco；富视图单例会在两个分组之间移动 -->
+        <div class="ide-editors" id="ide-editors">
+        <div class="ide-pane active" data-pane="left">
         <div class="ide-tabsbar">
           <div id="ide-tabs" class="ide-tabs"></div>
           <button id="ide-run-btn" class="ico-btn hidden" title="运行 / 编译并运行（Ctrl+Alt+R）"><svg class="ic"><use href="#i-play"/></svg></button>
@@ -773,6 +776,10 @@
         <div id="ide-crumbs" class="ide-crumbs hidden"></div>
         <div class="ide-editor-wrap">
           <div id="ide-editor" class="ide-editor-area"></div>
+          <div id="ide-loading" class="ide-loading hidden">
+            <span class="ide-loading-spin" aria-hidden="true"></span>
+            <span id="ide-loading-text">正在打开…</span>
+          </div>
           <div id="ide-fallback" class="ide-fallback">
             <textarea id="ide-text" class="ide-text" spellcheck="false"
                       placeholder="从左侧选择一个文件查看 / 编辑…"></textarea>
@@ -810,10 +817,14 @@
           <div id="ide-md" class="ide-md hidden">
             <div class="ide-md-head">
               <span class="ide-md-title">Markdown 预览</span>
-              <button id="ide-md-pdf" class="ide-btn" type="button">导出 PDF</button>
+              <button id="ide-md-mode" class="ide-btn" type="button" title="在另一个分栏打开预览">在侧边预览</button>
+              <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
+              <button id="ide-md-html" class="ide-btn" type="button" title="导出为单文件 HTML">导出 HTML</button>
+              <button id="ide-md-pdf" class="ide-btn" type="button" title="用无头浏览器打印为 PDF">导出 PDF</button>
               <button id="ide-md-close" class="ico-btn" title="关闭">✕</button>
             </div>
-            <div id="ide-md-body" class="ide-md-body work-preview-md"></div>
+            <div id="ide-md-toc" class="ide-md-toc hidden"></div>
+            <div id="ide-md-body" class="ide-md-body" tabindex="-1"></div>
           </div>
           <div id="ide-diff" class="ide-diff hidden">
             <div class="review-bar">
@@ -880,7 +891,22 @@
               <div id="ide-welcome-recent" class="ide-welcome-recent"></div>
             </div>
           </div>
-        </div>
+        </div><!-- /.ide-editor-wrap (left) -->
+        </div><!-- /.ide-pane (left) -->
+        <div id="ide-split-resizer" class="ide-split-resizer hidden"
+             title="拖动调整分屏宽度（双击恢复 50%）"></div>
+        <div class="ide-pane hidden" data-pane="right">
+          <div class="ide-tabsbar">
+            <div id="ide-tabs-right" class="ide-tabs"></div>
+            <button id="ide-split-close" class="ico-btn" type="button"
+                    title="取消拆分（Ctrl+\\）" aria-label="取消拆分">✕</button>
+          </div>
+          <div id="ide-crumbs-right" class="ide-crumbs hidden"></div>
+          <div class="ide-editor-wrap" data-pane-wrap="right">
+            <div id="ide-editor-right" class="ide-editor-area"></div>
+          </div>
+        </div><!-- /.ide-pane (right) -->
+        </div><!-- /.ide-editors -->
         <!-- 内置终端：ConPTY 会话，等于 VS Code 的集成终端（Ctrl+` 开关） -->
         <div id="ide-term-resizer" class="ide-term-resizer hidden" title="拖动调整终端高度（双击恢复）"></div>
         <!-- 底部面板：终端 / 问题 / 大纲 / 结果统一到一个页签栏（各面板内部实现不变） -->
