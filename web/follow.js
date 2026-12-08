@@ -89,6 +89,8 @@ function gmFollowCreate(options) {
     const el = box();
     if (!el || state.destroyed) return;
     if (!state.pinned || state.selecting) return;
+    // 已经在跑的一帧也要停：过程聚焦刚生效时，不能继续滑向底部。
+    if (opt.canFollow && opt.canFollow() === false) { state.lastTs = 0; return; }
     const max = maxTop(el);
     state.lastMaxTop = max;
     const dist = max - el.scrollTop;
@@ -116,6 +118,9 @@ function gmFollowCreate(options) {
 
   function follow() {
     if (state.destroyed || !state.pinned || state.selecting) return;
+    // 过程目标正在展示（见 _procHold）：暂停自动贴底，避免被下方长正文立刻拽回。
+    // 显式 snap / glide 不走这里，仍可强制回到底部。
+    if (opt.canFollow && opt.canFollow() === false) return;
     if (state.raf) return;
     state.lastTs = 0;
     state.raf = requestAnimationFrame(tick);
@@ -526,6 +531,7 @@ function isAtBottom(px) {
 function nearBottom() { return isAtBottom(120); }
 
 function setFollowBottom(on) {
+  if (on) _procHold = false;          // 明确要求贴底：退出过程聚焦
   if (CHAT_FOLLOW) {
     if (on) CHAT_FOLLOW.pin(); else CHAT_FOLLOW.unpin('api');
   } else {
@@ -540,7 +546,14 @@ function scrollToBottom(force) {
     if (c && force) c.scrollTop = c.scrollHeight;
     return;
   }
-  if (force) CHAT_FOLLOW.snap(); else CHAT_FOLLOW.follow();
+  if (force) {
+    _procHold = false;
+    CHAT_FOLLOW.snap();
+    return;
+  }
+  // 过程目标聚焦期间，正文增量不抢滚动；下一次 delta 会先 clearProcHold()。
+  if (_procHold) return;
+  CHAT_FOLLOW.follow();
 }
 
 function followScroll() {
@@ -548,6 +561,7 @@ function followScroll() {
 }
 
 function scrollToBottomSmooth() {
+  _procHold = false;                        // 用户明确要求回到底部：退出过程聚焦
   resumeProcessFollow();                    // 点「回到底部」= 也想看到最新步骤
   if (CHAT_FOLLOW) { CHAT_FOLLOW.glide(); return; }
   // 还没初始化跟随核心：优先用浏览器原生平滑滚动，不支持就退回瞬移
@@ -568,7 +582,7 @@ function scrollToBottomSmooth() {
 function settleChatBottom(delays) {
   const marks = Array.isArray(delays) ? delays : [0, 120, 320, 800, 1600];
   marks.forEach((d) => setTimeout(() => {
-    if (!CHAT_FOLLOW || !CHAT_FOLLOW.isPinned()) return;
+    if (!CHAT_FOLLOW || !CHAT_FOLLOW.isPinned() || _procHold) return;
     if (CHAT_FOLLOW.distance() > 2) CHAT_FOLLOW.snap();
   }, d));
 }
@@ -597,6 +611,7 @@ function anchorTarget(c, mem) {
 function restoreChatScroll(sid) {
   const c = chatBox();
   if (!c) return;
+  _procHold = false;                        // 切会话：退出上一轮的过程聚焦
   const raw = _chatScrollMem.get(String(sid || ''));
   const mem = typeof raw === 'number' ? { top: raw, atBottom: false } : raw;
   const seq = ++_restoreSeq;
@@ -662,6 +677,14 @@ function restoreChatScroll(sid) {
 const _procFollow = new WeakMap();
 const _procExpected = new WeakMap();
 let _procFollowRaf = 0;
+
+/* 过程目标聚焦：
+   折叠体已不是内层滚动容器，新步骤 / 审批卡可能被下方长正文顶到视口上方。
+   此时先把主窗口对齐到目标，并暂停自动贴底，避免下一次 Mutation/Resize
+   又把它拽回底部。正文 delta、用户滚动、「回到底部」、会话切换时退出。 */
+let _procHold = false;
+function clearProcHold() { _procHold = false; }
+window.clearProcHold = clearProcHold;
 
 function procSetScroll(body, top) {
   if (!body) return;
@@ -787,9 +810,29 @@ function ensureFoldVisible(fold, box) {
   CHAT_FOLLOW.writeTop(box.scrollTop + (fr.bottom - (br.bottom - pad)));
 }
 
+/* 把「具体的步骤 / 审批卡 / 子代理卡」带进主窗口视野。
+   折叠体已不是内层滚动容器，不能再靠 body.scrollTop；这里直接量目标与 #chat
+   的相对位置，返回 up / down / visible，由调用方决定是否进入过程聚焦。 */
+function ensureProcessTargetVisible(el, box) {
+  if (!el || !box || !CHAT_FOLLOW) return 'visible';
+  const br = box.getBoundingClientRect();
+  const er = el.getBoundingClientRect();
+  const pad = 24;
+  if (er.bottom > br.bottom - pad) {
+    CHAT_FOLLOW.writeTop(box.scrollTop + (er.bottom - (br.bottom - pad)));
+    return 'down';
+  }
+  if (er.top < br.top + pad) {
+    CHAT_FOLLOW.writeTop(box.scrollTop - ((br.top + pad) - er.top));
+    return 'up';
+  }
+  return 'visible';
+}
+
 function followProcessStep(el) {
-  if (!el) { scrollToBottom(); return; }
+  if (!el) { _procHold = false; scrollToBottom(); return; }
   if (!processFollowEnabled()) {
+    _procHold = false;
     scrollToBottom();
     return;
   }
@@ -816,21 +859,29 @@ function followProcessStep(el) {
         else if (er.top < br.top + pad) delta = er.top - (br.top + pad);
         if (delta) procSetScroll(body, body.scrollTop + delta);
       }
-      if (_followBottom) {
-        ensureFoldVisible(fold, box);
-        // 步骤跟随只保证折叠底边可见；跟随时仍要把主窗口收到底（否则会停在
-        // 离底几像素的位置，下次内容变化前都不会再动）。
-        CHAT_FOLLOW.follow();
+      if (!_followBottom) return;
+      const vis = ensureProcessTargetVisible(el, box);
+      if (vis === 'up') {
+        // 目标在视口上方：停在这里，别让下方长正文/下一次 mutation 把它顶走。
+        _procHold = true;
+        CHAT_FOLLOW.cancel();            // 停掉同帧内已排队的贴底动画
+        return;
       }
+      if (_procHold) return;             // 过程聚焦期间只对齐目标，不抢回底部
+      ensureFoldVisible(fold, box);
+      // 步骤跟随只保证折叠底边可见；跟随时仍要把主窗口收到底（否则会停在
+      // 离底几像素的位置，下次内容变化前都不会再动）。
+      CHAT_FOLLOW.follow();
       return;
     }
     if (!_followBottom) return;
-    const br = box.getBoundingClientRect();
-    const er = el.getBoundingClientRect();
-    const pad = 24;
-    if (er.bottom <= br.bottom - pad) return;
-    CHAT_FOLLOW.writeTop(box.scrollTop + (er.bottom - (br.bottom - pad)));
-    if (_followBottom) CHAT_FOLLOW.follow();
+    const vis = ensureProcessTargetVisible(el, box);
+    if (vis === 'up') {
+      _procHold = true;
+      CHAT_FOLLOW.cancel();              // 停掉同帧内已排队的贴底动画
+      return;
+    }
+    if (!_procHold) CHAT_FOLLOW.follow();
   });
 }
 
@@ -858,8 +909,11 @@ function bindChatFollow() {
     pinned: _followBottom,
     observeChildren: true,
     targets: chatFollowTargets,
+    // 过程聚焦期间暂停自动贴底；显式 snap / glide 不受影响。
+    canFollow: () => !_procHold,
     onChange({ pinned, reason }) {
       _followBottom = pinned;
+      if (!pinned) _procHold = false;          // 用户主动上翻：退出过程聚焦
       if (pinned && reason !== 'selection') resumeProcessFollow();   // 重新贴底：内层步骤也回到跟随
       box.classList.toggle('following', pinned);
       syncBottomBtn();
@@ -922,8 +976,10 @@ function bindChatFollow() {
   // 用户一旦主动滚动 / 按键 / 拖滚动条，立即停止「恢复位置的延迟校准」，
   // 否则迟到的图片加载会把用户刚滚到的位置再拽回去。
   ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
-    box.addEventListener(type, () => { _restoreSeq += 1; },
-                         { capture: true, passive: type !== 'keydown' });
+    box.addEventListener(type, () => {
+      _restoreSeq += 1;
+      _procHold = false;                 // 用户接管滚动：退出过程聚焦
+    }, { capture: true, passive: type !== 'keydown' });
   });
   watchProcessScroll();
   const btn = $('#btn-bottom');

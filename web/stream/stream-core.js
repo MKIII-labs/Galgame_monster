@@ -1334,6 +1334,7 @@ async function streamChat(extra, resume, attach, opts) {
             revealPos = acc.length;      // 续写起点整段直接可见，不做逐字动画
             liveText(live, bt);
             pushText(bt);
+            if (typeof window.clearProcHold === 'function') window.clearProcHold();
             scrollToBottom();
           }
         } else if (obj.type === 'delta') {
@@ -1346,6 +1347,8 @@ async function streamChat(extra, resume, attach, opts) {
           acc += obj.text;
           liveText(live, obj.text);
           pushText(obj.text);
+          // 正文开始输出：退出「过程目标聚焦」，恢复贴底跟随。
+          if (typeof window.clearProcHold === 'function') window.clearProcHold();
           scrollToBottom();
         } else if (obj.type === 'replace') {
           // 已经收到过 error 时不接受替换：否则真正的报错会被收尾文案盖掉

@@ -15646,3 +15646,28 @@
   - 未动：TS 工具结果里的 `❌ / ✅ / ⚠` 是给模型和工具卡片看的纯文本状态协议（500+ 处），不是 UI 图标；改成 SVG 需要改工具结果渲染协议，留作独立任务。
 - 验证（headless Edge，1440×900）：术语表 67 行，锁按钮 mask 13px，点击后 `data-locked=1` 且 title 更新；注入 `.tool-pending` / `.ask-wait` 的 `::before` 均为 12px mask；空态图标 30px；STT 文本已无 ✨；控制台 0 报错。`ui_smoke --reader 论文PDF` 58/58；`tsc --noEmit` 通过。
 - 相关文件：`web/css/base-chat.css`、`web/css/base-composer.css`、`web/css/reader.css`、`web/css/hall-interview.css`、`web/chat.js`、`web/reader.js`、`web/auto.js`、`web/hall-interview.js`、`web/index.html`、`web/knowledge.js`、`web/settings/panes-infra.js`、`web/skill-card.js`、`ts/apps/server/src/domain/scheduler.ts`、`ts/apps/server/src/domain/llm/stream.ts`。
+
+## [2026-12-08] 智能窗口跟随实测：长正文后折叠内新目标不进入视野
+
+- 问题/决策：Solo 对话「过程智能跟随」在「过程折叠在上、长正文在下」时，折叠内新增工具步骤 / 审批卡 / 子代理卡不会进入视野；窗口仍停在正文底部（pinned=true，distance=0）。
+- 复现：保持贴底（distance=0），过程折叠 + 1400px 正文；向折叠追加一步（64px）或审批卡。实测新步骤 top=-866 / bottom=-802，审批卡 top=-923，全部在视口上方；对照「长正文在上、折叠在下」则正常可见（top=554）。
+- 根因：
+  - `.process-fold-body` 已改为 `max-height:none; overflow:visible`，不再是内层滚动容器；`followProcessStep()` 仍按内层 `body.scrollTop` 计算，实际空操作。
+  - `ensureFoldVisible()` 只保证折叠底边可见；折叠整体在视口上方时直接返回，不滚动。
+  - 随后 `CHAT_FOLLOW.follow()` 滚到绝对底部（长正文），新步骤仍留在视口外。
+- 建议：在 `followProcessStep()` 增加「目标卡可见性」兜底（目标在视口上方时直接调整主窗口 scrollTop，仅 pinned 时执行）；过程目标对齐后不要再立即 `follow()` 回到底部；审批卡作为阻塞交互应无条件保证可见。不建议恢复内层滚动（会重新引入收尾高度跳变）。
+- 验证：DOM 矩阵 18/19 通过（唯一「失败」是 700px 超高卡顶部超出视口，属测量口径）；可控 SSE 回放覆盖 reasoning/tool/tool_stream/tool_output/tool_done/delta/approval/ask/subagent，控制台 0 异常；异常组 3 项稳定复现。
+- 报告：`docs/test-reports/follow-smart-window-20261208.md`。
+- 相关代码：`web/follow.js`、`web/css/base-chat.css`、`web/stream/stream-core.js`。
+
+## [2026-12-08] 修复：长正文后过程折叠内新目标不进入视野
+
+- 问题：折叠在上、长正文在下时，新工具步骤 / 审批卡 / 子代理卡被顶到视口上方；窗口仍贴正文底部（distance=0），用户看不到新目标。
+- 方案：
+  - `follow.js` 新增 `ensureProcessTargetVisible()`：直接量目标卡与 `#chat` 的相对位置，上方则向上对齐、下方则向下对齐，不再依赖已失效的内层 `body.scrollTop`。
+  - 新增过程聚焦 `_procHold`：目标在视口上方时进入，暂停自动贴底（`canFollow` 门禁 + `tick` 二次检查），避免折叠头定时刷新 / 长正文把目标顶走。
+  - 退出：正文 `delta` / `base`、用户滚轮/触摸/按键/点击、`scrollToBottomSmooth`、`scrollToBottom(true)`、会话切换、`setFollowBottom(true)`、过程跟随关闭。
+  - `settleChatBottom` 在聚焦期间跳过，避免收尾校准回底。
+- 验证：修复前新步骤 top=-866 / 审批卡 -923 / 子代理 -875，均不可见；修复后分别 top=142 / 142 / 152，全部可见。1.8s 后折叠头刷新仍保持可见；模拟 delta 后 hold=false、distance=0；用户上翻后 pinned=false；点回到底部 distance=0。DOM 矩阵 19 项通过（超高卡以底边可见为准），可控 SSE 16 事件 0 异常，`node --check` 通过。
+- 报告：`docs/test-reports/follow-smart-window-20261208.md` 第七节。
+- 相关代码：`web/follow.js`、`web/stream/stream-core.js`。
