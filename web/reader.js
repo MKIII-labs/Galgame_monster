@@ -64,15 +64,12 @@
         '<button class="rd-icon" data-act="back" title="关闭阅读器（Esc）">←</button>' +
         '<div class="rd-meta">' +
           '<div class="rd-name"></div>' +
-          '<div class="rd-sub">' +
-            '<span class="rd-pagewrap"><input class="rd-pageinput" inputmode="numeric" value="1" title="页码：输入后回车（Ctrl+G 聚焦）"><span class="rd-pagetotal">/ 1</span></span>' +
-            '<span class="rd-sep">·</span>' +
-            '<span class="rd-stat"></span>' +
-          '</div>' +
+          '<div class="rd-sub"><span class="rd-stat"></span></div>' +
         '</div>' +
-        '<div class="rd-pager">' +
-          '<button class="rd-icon" data-act="prev" title="上一页（←）">‹</button>' +
-          '<button class="rd-icon" data-act="next" title="下一页（→）">›</button>' +
+        '<div class="rd-pagegroup" title="页码：输入后回车（Ctrl+G 聚焦）">' +
+          '<button class="rd-pgbtn" data-act="prev" title="上一页（←）">‹</button>' +
+          '<span class="rd-pagewrap"><input class="rd-pageinput" inputmode="numeric" value="1" title="页码：输入后回车（Ctrl+G 聚焦）"><span class="rd-pagetotal">/ 1</span></span>' +
+          '<button class="rd-pgbtn" data-act="next" title="下一页（→）">›</button>' +
         '</div>' +
         '<div class="rd-modes" title="阅读视图">' +
           '<button data-mode="pdf" title="只看 PDF 原页（Alt+0）">原页</button>' +
@@ -80,22 +77,25 @@
         '</div>' +
         '<div class="rd-actions">' +
           '<button class="rd-btn rd-trans" data-act="page" title="翻译当前页">译本页</button>' +
-          '<button class="rd-btn primary rd-trans" data-act="all" title="翻译整篇（已译过的会跳过）">译全文</button>' +
+          '<span class="rd-div"></span>' +
           '<button class="rd-icon" data-act="nav" title="收起目录 / 导航">☰</button>' +
-          '<button class="rd-icon" data-act="full" title="全屏阅读">⤢</button>' +
-          '<button class="rd-icon" data-act="notes" title="打开笔记（停靠在右侧）">✎</button>' +
           '<button class="rd-icon" data-act="find" title="全文查找（Ctrl+F）">⌕</button>' +
           '<button class="rd-icon" data-act="settings" title="阅读设置">Aa</button>' +
           '<button class="rd-icon" data-act="more" title="更多">⋯</button>' +
         '</div>' +
       '</div>' +
       '<div class="rd-more hidden">' +
+        '<button data-act="all"><span>翻译全文</span><em>整篇</em></button>' +
+        '<button data-act="focus"><span>专注阅读</span><em>隐藏侧栏</em></button>' +
+        '<button data-act="notes"><span>笔记</span><em>停靠右侧</em></button>' +
+        '<div class="rd-more-sep"></div>' +
         '<button data-act="full"><span>全屏阅读</span><em>⤢</em></button>' +
         '<button data-act="meta"><span>文献信息</span><em>ⓘ</em></button>' +
         '<button data-act="anno-export"><span>导出批注</span><em>↓</em></button>' +
         '<button data-mode="orig"><span>纯原文视图</span><em>Alt+1</em></button>' +
         '<button data-mode="page-dual"><span>版式对照</span><em>Alt+3</em></button>' +
       '</div>' +
+      '<button class="rd-focus-exit" data-act="focus" title="退出专注阅读（Esc）">⤢ 退出专注</button>' +
       '<div class="rd-progress"><i></i></div>' +
       '<div class="rd-body">' +
         '<aside class="rd-nav">' +
@@ -226,6 +226,7 @@
           var w = root.getBoundingClientRect().width;
           // 停靠笔记 / 宽对话栏会把阅读区压窄：左导航跟着收窄，别把正文挤没。
           root.classList.toggle('rd-narrow', w < 620);
+          root.classList.toggle('rd-tight', w < 480);
           // 三栏 / 四栏挤压时先收起目录；用户手动展开后不自动覆盖。
           if (w > 0 && w < 760 && !root._rdNavPinned
             && !root.classList.contains('rd-nav-hidden')) {
@@ -385,15 +386,18 @@
     }, 80);
   }
 
-  /* 阅读器占编辑区时，如果右侧 AI 对话栏被拉得很宽，临时收到 420px，
-     让阅读区拿到可读宽度；关闭阅读器时恢复用户原来的宽度。 */
+  /* 阅读器占编辑区时，如果右侧 AI 对话栏被拉得很宽，临时收到 380px，
+     让阅读区拿到可读宽度；关闭阅读器时恢复用户原来的宽度。
+     380 而不是 420：对话栏仍能正常读消息，论文正文多拿 40px。 */
+  var RD_CHAT_CLAMP = 380;
   function clampIdeChatForReading(root) {
     if (root._rdChatW != null) return;
     var col = document.querySelector('.chat-col');
     var actual = col ? Math.round(col.getBoundingClientRect().width) : 0;
-    if (!actual || actual <= 520) return;
+    // 460 是「明显挤到阅读区」的阈值；再窄的对话栏收窄收益不大，反而更挤。
+    if (!actual || actual <= 460) return;
     root._rdChatW = actual;
-    document.documentElement.style.setProperty('--ide-chat-w', '420px');
+    document.documentElement.style.setProperty('--ide-chat-w', RD_CHAT_CLAMP + 'px');
   }
 
   function restoreIdeChatWidth(root) {
@@ -401,10 +405,43 @@
     var cur = parseInt(getComputedStyle(document.documentElement)
       .getPropertyValue('--ide-chat-w'), 10);
     // 用户阅读时自己拖过分隔条，就不再覆盖他的新宽度。
-    if (cur === 420) {
+    if (cur === RD_CHAT_CLAMP) {
       document.documentElement.style.setProperty('--ide-chat-w', root._rdChatW + 'px');
     }
     root._rdChatW = null;
+  }
+
+  /* 专注阅读：临时收起 IDE 文件树与右侧 AI 对话栏，把宽度全给论文。
+     状态只记录在本次阅读里（不写 localStorage），退出 / 关闭阅读器时恢复。 */
+  function toggleFocus(force) {
+    var root = document.getElementById('rd-root');
+    if (!root || root.classList.contains('hidden')) return;
+    var on = typeof force === 'boolean' ? force : !root.classList.contains('rd-focus');
+    if (on === root.classList.contains('rd-focus')) return;
+    var sides = document.querySelector('#ide-sides');
+    if (on) {
+      root._rdFocusState = {
+        sideHidden: !!(sides && sides.classList.contains('collapsed')),
+        chatFolded: (typeof window.ideChatFolded === 'function') ? window.ideChatFolded() : null,
+      };
+      if (typeof window.ideSetSideHidden === 'function') window.ideSetSideHidden(true, false);
+      if (typeof window.ideChatSetFold === 'function') window.ideChatSetFold(true, false);
+      root.classList.add('rd-focus');
+    } else {
+      var st = root._rdFocusState;
+      root._rdFocusState = null;
+      root.classList.remove('rd-focus');
+      if (st) {
+        if (typeof window.ideSetSideHidden === 'function') window.ideSetSideHidden(st.sideHidden, false);
+        if (st.chatFolded != null && typeof window.ideChatSetFold === 'function') {
+          window.ideChatSetFold(st.chatFolded, false);
+        }
+      }
+    }
+    setTimeout(function () {
+      resizePages();
+      if (RD.transOn) rerenderTransVisible();
+    }, 80);
   }
 
   /* 阅读偏好：字号 / 行距 / 是否显示原页，记在本机 */
@@ -686,6 +723,7 @@
           RD.allRequested = true;
           if (!RD.transOn) setMode(modeForTranslate());
           translate(null);
+          hideMore();
         } else if (act === 'settings') {
           toggleSettings();
         } else if (act === 'nav') {
@@ -700,6 +738,9 @@
         } else if (act === 'more') {
           var more = $('.rd-more', root);
           if (more) more.classList.toggle('hidden');
+        } else if (act === 'focus') {
+          toggleFocus();
+          hideMore();
         } else if (act === 'meta') {
           showDocMeta();
           hideMore();
@@ -1874,6 +1915,12 @@
         clearLive();
         return;
       }
+      // 专注阅读中先退回普通阅读，再按一次 Esc 才关闭阅读器。
+      if (root.classList.contains('rd-focus')) {
+        e.preventDefault();
+        toggleFocus(false);
+        return;
+      }
       e.preventDefault();
       close();
       return;
@@ -1982,7 +2029,7 @@
 
   function refreshTransBtns() {
     var busy = !!RD.streaming;
-    Array.prototype.forEach.call(document.querySelectorAll('.rd-actions [data-act="page"], .rd-actions [data-act="all"]'),
+    Array.prototype.forEach.call(document.querySelectorAll('#rd-root [data-act="page"], #rd-root [data-act="all"]'),
       function (b) {
         // 不要用 disabled：翻译期间按钮变灰会让人以为界面卡死。保持可点，只显示转圈。
         b.classList.toggle('busy', busy);
@@ -2143,6 +2190,8 @@
     });
     RD.thumbs = {}; RD.thumbOrder = [];
     if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } RD.pdf = null; }
+    // 专注阅读先退出，把文件树 / 对话栏恢复成进入前的状态。
+    if (root.classList.contains('rd-focus')) toggleFocus(false);
     root.classList.add('hidden');
     removeReaderTab();
     restoreIdeChatWidth(root);

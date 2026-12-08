@@ -582,8 +582,8 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden {
 }
 #main.ide-mode .ide-resizer:hover,
 #main.ide-mode .ide-resizer.dragging { background: var(--accent); }
-#main.ide-mode .chat { padding: 14px 0 var(--sp-5); }
-#main.ide-mode .composer { padding: 0 14px 12px; }
+#main.ide-mode .chat { padding: 16px 0 var(--sp-5); }
+#main.ide-mode .composer { padding: 0 14px 14px; }
 /* 拖动对话栏宽度时跟随鼠标的小气泡 */
 .ide-resizer-tip {
   position: fixed; z-index: var(--z-tip);

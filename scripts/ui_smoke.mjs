@@ -620,18 +620,18 @@ if (!pdfs.length) {
       })()`);
       check('阅读器在标签栏有 PDF 标签', !!(pdfTab.exists && pdfTab.inBar && pdfTab.name.includes('IJCV26')), JSON.stringify(pdfTab));
 
-      await evaluate(`document.querySelector('#rd-root .rd-actions [data-act="full"]').click()`);
+      await evaluate(`document.querySelector('#rd-root [data-act="full"]').click()`);
       await sleep(350);
       const fullOn = await evaluate(`(() => {
         const root = document.querySelector('#rd-root');
-        const btn = document.querySelector('#rd-root .rd-actions [data-act="full"]');
+        const btn = document.querySelector('#rd-root [data-act="full"]');
         const r = root.getBoundingClientRect();
         const full = r.left <= 1 && r.top <= 1
           && r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2;
         const atLeft = document.elementFromPoint(20, 400);
         const atTop = document.elementFromPoint(400, 20);
         return {
-          on: root.classList.contains('rd-fullscreen'), icon: btn ? btn.textContent : '',
+          on: root.classList.contains('rd-fullscreen'), icon: btn ? ((btn.querySelector('em') || {}).textContent || btn.textContent) : '',
           full, rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
           viewport: { width: window.innerWidth, height: window.innerHeight },
           topAtLeft: atLeft ? (atLeft.id || atLeft.className) : '',
@@ -643,7 +643,7 @@ if (!pdfs.length) {
       check('阅读器可切回全屏',
         !!(fullOn.on && fullOn.full && fullOn.hitLeft && fullOn.hitTop && fullOn.icon === '⤡'),
         JSON.stringify(fullOn));
-      await evaluate(`document.querySelector('#rd-root .rd-actions [data-act="full"]').click()`);
+      await evaluate(`document.querySelector('#rd-root [data-act="full"]').click()`);
       await sleep(350);
       check('阅读器可退出全屏', !(await evaluate(`document.querySelector('#rd-root').classList.contains('rd-fullscreen')`)));
       await evaluate(`(() => {
@@ -679,7 +679,7 @@ if (!pdfs.length) {
       })()`));
 
       const pageBefore = await evaluate(`document.querySelector('#rd-root .rd-pageinput').value`);
-      await evaluate(`document.querySelector('#rd-root .rd-pager [data-act="next"]').click()`);
+      await evaluate(`document.querySelector('#rd-root .rd-pagegroup [data-act="next"]').click()`);
       await sleep(700);
       const pageAfter = await evaluate(`document.querySelector('#rd-root .rd-pageinput').value`);
       check('阅读器可翻页', String(pageBefore) !== String(pageAfter), `${pageBefore}→${pageAfter}`);

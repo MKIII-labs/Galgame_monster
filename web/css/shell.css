@@ -102,11 +102,11 @@
 
 #app-topbar {
   flex: none;
-  height: 48px;
+  height: 46px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 14px;
+  gap: 10px;
+  padding: 0 12px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   z-index: 11;
@@ -817,6 +817,13 @@ html.embed #btn-sidebar-top { display: none !important; }
 @media (max-width: 1200px) {
   #inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow-lg); }
   #app-body { position: relative; }
+}
+
+@media (max-width: 1080px) {
+  /* IDE 模式：顶栏优先留搜索与工作区名，状态文字 / 副标题先让位 */
+  html[data-ui-mode="ide"] #app-topbar .topbar-right .status-line { display: none; }
+  html[data-ui-mode="ide"] #app-topbar .topbar-sub { display: none; }
+  .topbar-cmd { width: min(280px, 28vw); }
 }
 
 @media (max-width: 900px) {
