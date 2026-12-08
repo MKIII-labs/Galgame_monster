@@ -1256,4 +1256,19 @@ html.rd-immersive #app { height: 100dvh; }
   background: var(--bg-soft, rgba(127, 127, 127, .08));
 }
 .rd-gloss-tag.user { color: var(--accent); background: var(--accent-soft); }
-.rd-gloss-lock { border: 0; background: transparent; cursor: pointer; font-size: 11px; padding: 0 2px; }
+.rd-gloss-lock {
+  flex: none; width: 18px; height: 18px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: var(--text-dim); cursor: pointer;
+}
+/* 锁定状态用开锁 / 闭锁两枚 SVG mask 表示，不再依赖 emoji */
+.rd-gloss-lock::before {
+  content: ""; width: 13px; height: 13px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='10.5' width='14' height='9.5' rx='2.2'/><path d='M8 10.5V7.5a4 4 0 017.6-1.7'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='10.5' width='14' height='9.5' rx='2.2'/><path d='M8 10.5V7.5a4 4 0 017.6-1.7'/></svg>") center / contain no-repeat;
+}
+.rd-gloss-row[data-locked="1"] .rd-gloss-lock { color: var(--accent); }
+.rd-gloss-row[data-locked="1"] .rd-gloss-lock::before {
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='10.5' width='14' height='9.5' rx='2.2'/><path d='M8 10.5V7.5a4 4 0 018 0v3'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='10.5' width='14' height='9.5' rx='2.2'/><path d='M8 10.5V7.5a4 4 0 018 0v3'/></svg>") center / contain no-repeat;
+}

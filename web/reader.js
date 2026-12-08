@@ -4011,12 +4011,17 @@
       dst.value = t.dst || '';
       var lock = document.createElement('button');
       lock.className = 'rd-gloss-lock';
-      lock.title = '锁定后译文必须使用这个译名';
-      lock.textContent = t.locked ? '🔒' : '🔓';
+      var lockTitle = function (on) {
+        return on ? '已锁定：译文必须使用这个译名；点击解锁'
+                  : '未锁定：点击锁定后译文必须使用这个译名';
+      };
+      lock.title = lockTitle(!!t.locked);
+      lock.setAttribute('aria-label', lock.title);
       lock.onclick = function () {
         var on = row.dataset.locked !== '1';
         row.dataset.locked = on ? '1' : '';
-        lock.textContent = on ? '🔒' : '🔓';
+        lock.title = lockTitle(on);
+        lock.setAttribute('aria-label', lock.title);
       };
       var x = document.createElement('button');
       x.className = 'rd-gloss-x';

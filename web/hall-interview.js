@@ -1031,7 +1031,7 @@ function ivPolishedMarkdown() {
 function ivReportHtml() {
   const a = iv.analysis;
   if (!a && !iv.polish && !iv.jdMatch) {
-    return '<div class="iv-empty"><div class="iv-empty-ico">📄</div>'
+    return '<div class="iv-empty"><div class="iv-empty-ico">' + icon('note') + '</div>'
       + '<div class="iv-empty-title">还没有分析结果</div>'
       + '<div class="iv-empty-sub">粘贴简历后点「分析简历」；也可以先让 AI 引导你把经历整理成事实。</div></div>';
   }
@@ -3368,7 +3368,7 @@ function ivRenderDrillResult(panel) {
 function ivRenderHistory(panel) {
   const list = iv.store.history || [];
   if (!list.length) {
-    panel.innerHTML = '<div class="iv-empty"><div class="iv-empty-ico">🗂</div>'
+    panel.innerHTML = '<div class="iv-empty"><div class="iv-empty-ico">' + icon('folder') + '</div>'
       + '<div class="iv-empty-title">还没有面试记录</div>'
       + '<div class="iv-empty-sub">完成一场模拟面试后，复盘报告会自动保存在这里（最近 '
       + IV_HISTORY_LIMIT + ' 场）。</div>'

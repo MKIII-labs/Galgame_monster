@@ -5881,7 +5881,7 @@ function buildActionCard(list, qid, meta) {
       '<button type="button" class="act-done primary">我已完成，继续</button>' +
       '<button type="button" class="act-fail">无法完成</button>' +
     '</div>' +
-    '<div class="ask-wait">⏳ 正在等你在本机完成这一步…<span class="ask-timer"></span></div>';
+    '<div class="ask-wait">正在等你在本机完成这一步…<span class="ask-timer"></span></div>';
 
   const timerEl = card.querySelector('.ask-timer');
   const expiresAt = Number((meta && meta.expiresAt) || 0);
@@ -6045,7 +6045,7 @@ function buildAskGroup(qs, qid, meta) {
       '<input type="file" class="ask-file-img hidden" accept="image/*" multiple>' +
       '<input type="file" class="ask-file-doc hidden" multiple>' +
     '</div>' +
-    '<div class="ask-wait-row"><span class="ask-wait">⏳ 正在等待你的回复…（可直接在卡片里回答，也支持附件 / 语音 / 粘贴）</span>' +
+    '<div class="ask-wait-row"><span class="ask-wait">正在等待你的回复…（可直接在卡片里回答，也支持附件 / 语音 / 粘贴）</span>' +
       (qid ? '<button type="button" class="ask-link ask-dismiss" title="不等了，让 AI 按最稳妥的方案继续">让 AI 自己决定</button>' : '') +
     '</div>' +
     '<div class="ask-foot">' +

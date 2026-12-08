@@ -23,9 +23,12 @@ function skillArgName(args) {
 
 function skillResultParts(text) {
   const raw = String(text || '');
-  const m = /^【Skill：([^】]+)】\r?\n?/.exec(raw);
-  if (!m) return { name: '', body: raw, failed: /^❌/.test(raw) };
-  return { name: m[1], body: raw.slice(m[0].length), failed: false };
+  // 旧结果可能带 ✅ / ❌ 前缀：状态交给卡片的 failed 样式，正文里不再显示 emoji
+  const failed = /^❌/.test(raw);
+  const body = raw.replace(/^[❌✅]\s*/, '');
+  const m = /^【Skill：([^】]+)】\r?\n?/.exec(body);
+  if (!m) return { name: '', body, failed };
+  return { name: m[1], body: body.slice(m[0].length), failed: false };
 }
 
 function skillOpenSettings() {

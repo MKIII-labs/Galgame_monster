@@ -408,7 +408,7 @@ function handleAutoEvent(obj) {
     if (obj.session_id === state.sessions.current) {
       appendAutoMessage(obj.text || '', obj.title || '提醒');
     } else {
-      toast('⏰ ' + (obj.text || '有一条提醒'), 'success');
+      toast(obj.text || '有一条提醒', 'success');
     }
     return;
   }

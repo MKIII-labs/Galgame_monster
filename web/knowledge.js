@@ -289,7 +289,7 @@ function refreshKbSelect(selected) {
     const writable = bound.includes(k.id) && k.ai_write !== false;
     html += '<option value="' + k.id + '">' + escapeHtml(k.name) +
       (k.name === '用户画像' ? '（AI 自主记录）' : '') +
-      (writable ? ' ⚡AI 写入' : '') + '</option>';
+      (writable ? ' · AI 写入' : '') + '</option>';
   });
   sel.innerHTML = html;
   sel.value = selected || state.kbCurrent || 'session';

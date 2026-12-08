@@ -270,7 +270,7 @@ function fireReminder(task: Dict, now: number, deliver = true): void {
   const body = String(task["text"] ?? "").trim() || "时间到了";
   // deliver 只控制「会话里写不写消息」；桌面通知仍要发，否则关掉应用内提醒
   // 会把系统横幅一起关掉（开关名字只写了会话内提醒）。
-  if (deliver) appendMessage(task["session_id"], "⏰ **提醒**：" + body);
+  if (deliver) appendMessage(task["session_id"], "**提醒**：" + body);
   publish({
     type: "notify", kind: "reminder",
     session_id: task["session_id"], task_id: task["id"],
@@ -297,7 +297,7 @@ function tickCalendar(now: number): string[] {
   const fired: string[] = [];
   for (const item of dueReminders(now)) {
     if (inapp && item.session_id) {
-      appendMessage(item.session_id, "⏰ **提醒**：" + item.text);
+      appendMessage(item.session_id, "**提醒**：" + item.text);
     }
     // 应用内开关只影响会话消息；桌面通知始终投递（横幅 / 声音由「通知」开关控制）。
     publish({

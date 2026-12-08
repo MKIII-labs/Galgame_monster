@@ -1285,7 +1285,17 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   color: var(--text-dim);
   font-size: var(--fs-xs);
 }
-.tool-pending::before { content: '⏳'; }
+/* 等待时钟：内联 SVG mask，跟随文字颜色（替代原来的沙漏 emoji） */
+.tool-pending::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  opacity: .75;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8.5'/><path d='M12 7.5V12l3 1.8'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8.5'/><path d='M12 7.5V12l3 1.8'/></svg>") center / contain no-repeat;
+}
 .think {
   margin: 0 0 10px;
   border: 1px solid var(--border);

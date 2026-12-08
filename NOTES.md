@@ -15631,3 +15631,18 @@
   - 响应式：1200 / 1080 / 900 三档媒体查询 + 阅读器容器宽度 `rd-narrow`（<620）/`rd-tight`（<480）；窄档先隐藏翻译进度、`/ 总数`、压缩页码与图标，极窄档把「原页 / 译页」交给 Alt+0 / Alt+2 与 ⋯，优先保住翻页、翻译、查找。
 - 验证（headless Edge CDP，真实论文 PDF）：1920/1440/1280/1024 四档下 `.rd-bar` 均 `scrollWidth-clientWidth=0`、10 个交互控件全部在可视区内、页面无横向溢出；聊天栏 520→380（≤1024 走既有响应式 280）；关闭阅读器后侧栏 / 对话栏恢复。`ui_smoke --reader 论文PDF` 58/58 全过；移动端冒烟除既有「work AI 面板」「无样例 PDF」两项外全过。
 - 相关文件：`web/reader.js`、`web/css/reader.css`、`web/css/shell.css`、`web/css/base.css`、`scripts/ui_smoke.mjs`。
+
+## [2026-12-08] 前端 emoji 清理：等待 / 状态图标统一为 UI 图标
+
+- 问题/决策：扫描 `web/` 的 Extended_Pictographic，真彩色 emoji 共 10 类。用户确认只替换彩色 emoji，`✓ ✕ ⚠ ✖ ★ ✦ ↗ ▶ ⏸` 等单色排版符号保留。
+- 方案：
+  - `⏳`：`.tool-pending::before` 与 `.ask-wait::before` 改为 12px 内联 SVG mask（时钟），跟随 `currentColor`；原有 `textContent` 更新逻辑不变。
+  - `🔒 / 🔓`：术语表锁按钮改为 18×18 命中区 + 13px mask，`.rd-gloss-row[data-locked="1"]` 切换闭锁并高亮；`aria-label` / title 同步。
+  - `📄 / 🗂`：面试空态改用 `icon('note')` / `icon('folder')`；`✨` 语音矫正改用 `i-sparkle`。
+  - `⏰`：提醒 toast 去掉前缀（toast 自带 ✓ 状态符号）；服务端提醒消息（`scheduler.ts`）与上游超时错误（`llm/stream.ts`）的装饰性 `⏰` 一并移除。
+  - `⚡`：知识库 `<option>` 改纯文本「· AI 写入」（option 不支持 SVG）。
+  - `✅ / ❌`：MCP 测试输出改 `✓ / ✗`；Skill 结果解析剥掉旧前缀，失败状态交给卡片 `failed` 样式。
+  - `📁` 仅出现在注释；`©` 是地图版权文字，均保留。
+  - 未动：TS 工具结果里的 `❌ / ✅ / ⚠` 是给模型和工具卡片看的纯文本状态协议（500+ 处），不是 UI 图标；改成 SVG 需要改工具结果渲染协议，留作独立任务。
+- 验证（headless Edge，1440×900）：术语表 67 行，锁按钮 mask 13px，点击后 `data-locked=1` 且 title 更新；注入 `.tool-pending` / `.ask-wait` 的 `::before` 均为 12px mask；空态图标 30px；STT 文本已无 ✨；控制台 0 报错。`ui_smoke --reader 论文PDF` 58/58；`tsc --noEmit` 通过。
+- 相关文件：`web/css/base-chat.css`、`web/css/base-composer.css`、`web/css/reader.css`、`web/css/hall-interview.css`、`web/chat.js`、`web/reader.js`、`web/auto.js`、`web/hall-interview.js`、`web/index.html`、`web/knowledge.js`、`web/settings/panes-infra.js`、`web/skill-card.js`、`ts/apps/server/src/domain/scheduler.ts`、`ts/apps/server/src/domain/llm/stream.ts`。

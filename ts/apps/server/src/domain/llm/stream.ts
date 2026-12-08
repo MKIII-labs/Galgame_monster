@@ -493,7 +493,7 @@ export async function streamChat(
         controller.abort();
         emit({
           type: "error",
-          message: `⏰ 上游 ${Math.trunc(idleTimeout)} 秒没有任何响应数据，已中止本轮`
+          message: `上游 ${Math.trunc(idleTimeout)} 秒没有任何响应数据，已中止本轮`
             + "（设置 chat_stream_idle_timeout 可调，0 = 不限）",
         });
         break;
@@ -507,9 +507,9 @@ export async function streamChat(
         streamEnd = "idle";
         controller.abort();
         const msg = nReasonChars > 0
-          ? `⏰ 上游思考结束后 ${Math.trunc(stallCap)} 秒仍未开始输出正文，已中止本轮`
+          ? `上游思考结束后 ${Math.trunc(stallCap)} 秒仍未开始输出正文，已中止本轮`
             + "（设置 chat_stream_stall_timeout 可调，0 = 关）"
-          : `⏰ 上游 ${Math.trunc(stallCap)} 秒没有思考或正文（只收到空心跳），已中止本轮`
+          : `上游 ${Math.trunc(stallCap)} 秒没有思考或正文（只收到空心跳），已中止本轮`
             + "（设置 chat_stream_stall_timeout 可调，0 = 关）";
         emit({ type: "error", message: msg });
         break;
@@ -558,7 +558,7 @@ export async function streamChat(
       if (abortReason === "stopped") streamEnd = "stopped";
       else {
         streamEnd = "timeout";
-        emit({ type: "error", message: "⏰ 上游长时间没有返回数据，请求超时" });
+        emit({ type: "error", message: "上游长时间没有返回数据，请求超时" });
       }
     } else {
       const msg = String((err as Error)?.message ?? err);

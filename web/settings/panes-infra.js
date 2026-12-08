@@ -117,9 +117,9 @@ async function runMcpTest(pane, row) {
   if (out) out.textContent = '连接中…';
   try {
     const r = await api('/api/mcp/test', { server: sp });
-    if (out) out.textContent = (r.ok ? '✅ ' : '❌ ') + (r.text || r.error || '');
+    if (out) out.textContent = (r.ok ? '✓ ' : '✗ ') + (r.text || r.error || '');
   } catch (e) {
-    if (out) out.textContent = '❌ ' + (e && e.message ? e.message : '请求失败');
+    if (out) out.textContent = '✗ ' + (e && e.message ? e.message : '请求失败');
   }
 }
 
