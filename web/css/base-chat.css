@@ -406,7 +406,10 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   flex: 1;
   min-width: 0;
   line-height: var(--lh-loose);
-  word-break: break-word;
+  /* 只在整词放不下时才断行：word-break:break-word 会让表格列按单字符算
+     min-content，导致「100」被拆成「10 / 0」；普通正文也可能拆数字。 */
+  overflow-wrap: break-word;
+  word-break: normal;
   /* 不做透明度入场：后台遮挡时动画会停在首帧，整段正文会不可见。 */
 }
 /* 长回答内部按块跳过离屏布局：视口外的段落 / 表格不再参与进入消息时的整块 layout。 */
@@ -690,8 +693,14 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .table-wrap { width: 100%; overflow-x: auto; margin: 14px 0; border-radius: var(--radius-md);
   content-visibility: auto; contain-intrinsic-size: auto 360px; }
 .content table { border-collapse: collapse; margin: 0; width: 100%; font-size: .94em; }
-.content th, .content td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+.content th, .content td {
+  border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top;
+  /* 表格列宽按「最长整词」计算，数字 / 单位 / 短英文不拆行；超长 URL 仍可断。 */
+  word-break: normal; overflow-wrap: break-word;
+}
 .content th { background: var(--bg-hover); font-weight: var(--fw-bold); white-space: nowrap; }
+/* 纯数字 / 日期 / 区间单元格：整格不拆行，避免「100」变「10 / 0」 */
+.content td.md-num, .content th.md-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .content tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-side) 55%, transparent); }
 
 /* 深度思考折叠块 */

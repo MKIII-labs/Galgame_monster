@@ -15739,3 +15739,69 @@
   - 打开 / 关闭 / 代理预览 / PDF 预览都同步按钮状态；PDF 仍走原 LaTeX 路径。
 - 验证：`node --check web/ide-core.js` 通过；`ide-tools` 集成 1/1 通过。headless Edge + 临时沙箱：HTML 文件按钮可见；点击后预览面板打开，frame src 返回 200 且包含 HTML 标记；未保存改动保存后预览读到的是新内容（DIRTY 而非 OK）；切到 `app.js` 后面板关闭、按钮隐藏；再打开 HTML 按钮恢复。测试环境控制台只有 Monaco worker 的 Not Found，预览逻辑 0 异常。
 - 相关文件：`web/ide-core.js`。
+
+## [2026-12-08] 修复：老提问标记右键改名报「只能标记用户提问」
+
+- 问题：老标签的 `idx` 落在未分页加载的区间时，`curSession().messages[idx]` 是数组前部的空位（`null`），`qmarkEdit()` 先检查角色，直接提示「只能标记用户提问」；左键跳转后 `ssFocusMessage → loadOlderMessages` 把旧消息填回，右键才恢复正常。
+- 方案：`qmarkEdit()` 先取 `qmarkOf(idx)`；已有标记的改名 / 删除不再依赖消息是否已加载，也不要求当前消息是用户提问；只有新建标记才要求 `messages[idx]` 是 user。预览文案优先复用 `qmark.text`，避免已加载消息不在当前窗口时丢失。
+- 验证：headless Edge + 100 条消息、`qmark idx=2`、前端 `msg_loaded_start=76`、`messages[2]=null`；直接右键改名成功，`msg_loaded_start` 仍为 76、`messages[2]` 仍为 null，toast「已标记：改后的标签」，控制台 0 报错。
+- 相关文件：`web/turndots.js`。
+
+## [2026-12-08] 学习教练 skill：开场对齐目标 + 讲后验证
+
+- 问题：AI 直接开讲，不先说自己准备讲明白什么；在用户明显缺前置知识时尤其容易让人一头雾水。讲完一遍就默认学生会了，没有任何验证。
+- 方案：
+  - 新增「开场」段：每轮先给「本轮目标 / 前置检查 / 验证方式」；缺前置先说明并补最小前置，或先问用户要不要补。
+  - 核心步骤加入前置检查与验证；验证问题提出后必须停下来等用户回答，不能自问自答或继续讲下一段。
+  - 新增验证规则：学生说「懂了」也要用一个小题确认；至少满足「复述 / 同类题 / 指出常见错误」之一才算通过。
+  - 常见错误补充「不报目标直接开讲」「缺前置硬讲」「讲完默认会了」「说懂了就结束」。
+- 相关文件：`resources/presets/skills/study-coach/SKILL.md`、`data/skills/study-coach/SKILL.md`。
+
+## [2026-12-08] 学习教练专项研究：证据策略库、学段适配与会话工具包
+
+- 产出：`docs/learning-science-study-coach-20261208.md`，覆盖认知科学机制、策略证据评估、学段差异、效率痛点、方法框架、工具包与技能实施路径，附 27 个来源。
+- 核心结论：高效学习的主线是「提取—间隔—反馈—校正」；练习测试、分散练习、反馈、主动学习、形成性评价证据较强；交错、自我解释、样例学习有条件有效；重复阅读、划重点、学习风格匹配、考前突击不宜作为主策略；合意困难必须落在学生可应对的区间，前置知识优先。
+- 技能更新：
+  - `SKILL.md` 改为「硬性开场 → 核心流程 → 策略选择 → 验证规则 → 反馈规则 → 学段适配 → 常见错误」，并要求每轮只解决一个卡点、讲完必须提取验证、给出复习安排。
+  - 新增 `references/evidence-strategies.md`（策略证据与误用）、`references/stage-adaptation.md`（小学 / 初中 / 高中 / 大学适配）、`references/session-toolkit.md`（会话模板、验证阶梯、复习计划、反馈脚本、错题日志）。
+  - preset 与运行时 `data/skills/study-coach` 已同步。
+- 验证：`getSkill('study-coach')` 返回 body 2030 字、3 个参考文件；`hasOpening / hasVerification / hasStrategy / hasRefs` 均为 true。
+- 相关文件：`docs/learning-science-study-coach-20261208.md`、`resources/presets/skills/study-coach/SKILL.md`、`resources/presets/skills/study-coach/references/*.md`。
+
+## [2026-12-08] 修复：聊天表格数字 / 日期被拆行
+
+- 现象：用户当前会话 `s_2eed2dd969cf` 的第 2148 条回复里，表格「秒」列的 `100` 被显示成 `10` + `0` 两行；另一条回复的 `05–09` 在连字符处断开。看起来像“正文没有正确渲染”。
+- 根因：
+  - `.content` 继承 `word-break: break-word`（等价于允许任意位置断行），表格 auto 布局按「单字符」计算列的最小内容宽度，`秒` 列只分到 48px。
+  - 单元格内容 `100` 需要约 24px，但列内容区只有 48 - 24 padding = 24px，差一点点；浏览器选择在数字中间断行，而不是把列加宽。
+  - `05–09` 的连字符也是合法断行点，列窄时同样会断。
+- 修复：
+  - `.content` 改为 `overflow-wrap: break-word; word-break: normal;`：列宽按最长整词计算，长 URL 仍可断。
+  - 表格 `th/td` 明确 `word-break: normal; overflow-wrap: break-word;`。
+  - `renderMarkdown` 对纯数字 / 日期 / 区间短单元格加 `md-num` 类；CSS `white-space: nowrap; font-variant-numeric: tabular-nums`，避免 `100`、`05–09`、`3.9.0`、`1 / 3` 等被拆。
+  - 同步到 IDE Markdown 预览（`ide.css`）、工作台 Markdown 预览（`work.css`）、笔记表格（`notes.css`），避免同类问题在其他渲染面复现。
+  - `scripts/markdown_test.js` 增加 3 条断言：数字单元格、日期区间、普通文本不误标。
+- 验证（直接使用用户数据）：
+  - 修复前：`100` 的文本范围有 2 个 client rect（`10` / `0`），单元格高 65px；修复后 1 个 rect，高 41px，列宽 49px。
+  - `05–09` 修复后不再拆行；扫描最近 60 条消息，表格拆行 0 处，未发现残留 `**` / 表格竖线 / 行内代码标记。
+  - 展开过程折叠后实际可见：表头灰底、单元格边框正常，`100` 与 `05–09` 均为单行；`P7 balanced ≠ minimal` 只在空格处正常换行，不是数字拆分。若客户端仍显示旧样式，需硬刷新 / 重启窗口，静态 CSS 可能被缓存。
+  - 扫描剩余两项为误报：Windows 路径里的 `\(` 不是 LaTeX；行内代码 `HASH_OK|top=0` 的竖线在 `<code>` 内，不是表格。
+  - `node --check web/markdown.js`、`node scripts/markdown_test.js`（ALL OK）通过。
+- 相关文件：`web/css/base-chat.css`、`web/css/ide.css`、`web/css/work.css`、`web/css/notes.css`、`web/markdown.js`、`scripts/markdown_test.js`。
+
+## [2026-12-08] 修复：结构化长正文被收进过程折叠
+
+- 现象：用户当前会话 `s_2eed2dd969cf` 第 2148 条回复里的「明天台上」表格和方案，刷新后仍然显示在过程折叠里；用户认为它应该是正文。
+- 根因：
+  - 服务端 `annotateBlockRoles()` 只把「finish 前紧邻、同一步骤的连续正文」和 finish 后的文字判为 answer。
+  - 这条消息先生成 1315 字的完整方案（block 10，包含标题和表格），随后又补了 reasoning、短总结和 finish；正文与 finish 之间隔了 reasoning，被误判成 `narration`。
+  - 旧消息 `rv=2` 的 narration 被前端直接信任，所以刷新也不会重算。
+- 修复：
+  - `ROLE_RULE_VERSION` 升到 3；新增 `isSubstantiveText()`：表格 >=30 字、标题 >=180 字、代码块 >=500 字、纯长文 >=600 字，即使被 reasoning 隔开也判为 answer。
+  - `loadSession` / `loadSessions` 对 `rv < 3` 的旧消息就地重算 block role（内存迁移，不写会话文件）；新消息直接写 rv=3。
+  - `block_roles.test.ts` 新增「finish 前被 reasoning 隔开的结构化长正文仍是 answer」，旧 rv 断言改 3。
+- 验证：
+  - 用真实会话 `s_2eed2dd969cf` 的 idx 2148：迁移后 block 10 `role=answer`、`rv=3`；短旁白 block 6 / 13 仍是 narration；finish 后的 block 15 / 18 是 answer。
+  - 临时服务 + headless 页面打开消息 2148：表格 `hasProcText=false`、`inFold=false`、`contentClass=content`，尺寸 639×525；控制台 0 报错。
+  - `bun test ts/tests/unit/block_roles.test.ts` 11 pass / 0 fail；`tsc --noEmit` 通过。
+- 相关文件：`ts/apps/server/src/domain/chat/blockRoles.ts`、`ts/apps/server/src/domain/sessions.ts`、`ts/tests/unit/block_roles.test.ts`。

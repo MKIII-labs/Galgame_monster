@@ -410,7 +410,8 @@
 }
 .work-preview-md {
   max-height: 58vh; overflow: auto; padding: 2px;
-  font-size: var(--fs-sm); line-height: var(--lh); word-break: break-word;
+  font-size: var(--fs-sm); line-height: var(--lh);
+  overflow-wrap: break-word; word-break: normal;
 }
 .work-preview-md h1 { font-size: var(--fs-lg); margin: 10px 0 var(--sp-2); }
 .work-preview-md h2 { font-size: var(--fs); margin: var(--sp-3) 0 6px; }
@@ -425,6 +426,10 @@
 .work-preview-md table { border-collapse: collapse; margin: var(--sp-2) 0; }
 .work-preview-md th, .work-preview-md td {
   border: 1px solid var(--border); padding: var(--sp-1) var(--sp-2);
+  word-break: normal; overflow-wrap: break-word;
+}
+.work-preview-md td.md-num, .work-preview-md th.md-num {
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .work-csv-wrap { max-height: 58vh; overflow: auto; }
 .work-csv { border-collapse: collapse; font-size: var(--fs-xs); }

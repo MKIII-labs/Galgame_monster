@@ -769,9 +769,16 @@ function renderBlocks(lines) {
       while (i < lines.length && lines[i].indexOf('|') >= 0 && !isBlank(lines[i])) {
         rows.push(splitRow(lines[i])); i++;
       }
-      const cell = (tag, text, k) => '<' + tag +
-        (align[k] ? ' style="text-align:' + align[k] + '"' : '') + '>' +
-        inlineFmt(text) + '</' + tag + '>';
+      const cell = (tag, text, k) => {
+        const raw = String(text || '').trim();
+        // 纯数字 / 日期 / 区间不拆行：表格列宽较窄时，「100」会被拆成「10」「0」，
+        // 「05–09」会在连字符处断成两行。只对短单元格生效，长文本仍正常换行。
+        const numeric = raw.length > 0 && raw.length <= 16
+          && /^[\d\s.,/:%–—+()~×≈-]+$/.test(raw);
+        return '<' + tag + (numeric ? ' class="md-num"' : '') +
+          (align[k] ? ' style="text-align:' + align[k] + '"' : '') + '>' +
+          inlineFmt(text) + '</' + tag + '>';
+      };
       html += '<div class="table-wrap"><table><thead><tr>' +
         head.map((c, k) => cell('th', c, k)).join('') +
         '</tr></thead><tbody>' +

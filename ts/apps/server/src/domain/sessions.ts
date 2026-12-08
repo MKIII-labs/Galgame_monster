@@ -21,6 +21,7 @@ import {
 import type { Message, Session, SessionsIndex } from "@gm/shared";
 import { latestTs, rebuild, safeSid, seedLast, record, recordAll, dropLast } from "./events.ts";
 import { loadConfig } from "./config.ts";
+import { annotateBlockRoles, ROLE_RULE_VERSION } from "./chat/blockRoles.ts";
 
 const MSG_WINDOW = 40;
 const MAX_COMPRESS_MARKS = 50;
@@ -234,9 +235,23 @@ function applyCurrent(data: { current: string; sessions: Session[] }): void {
   if (id && data.sessions.some((s) => String(s.id) === id)) data.current = id;
 }
 
+/** 旧消息的 block role 规则升级：只处理 rv 落后的消息，升级后下次直接跳过。 */
+function upgradeBlockRoles(s: Session): void {
+  const row = s as unknown as Dict;
+  const msgs = Array.isArray(row["messages"]) ? (row["messages"] as Dict[]) : [];
+  for (const m of msgs) {
+    if (!m || !Array.isArray(m["blocks"]) || !m["blocks"].length) continue;
+    const blocks = m["blocks"] as Dict[];
+    const stale = blocks.some((b) => b && b["kind"] === "text"
+      && Number(b["rv"]) < ROLE_RULE_VERSION);
+    if (!stale) continue;
+    annotateBlockRoles(blocks, Array.isArray(m["tools"]) ? (m["tools"] as Dict[]) : []);
+  }
+}
+
 export function loadSessions(copy = true): { current: string; sessions: Session[] } {
   const data = getAggregate();
-  for (const s of data.sessions) normalizeSession(s);
+  for (const s of data.sessions) { normalizeSession(s); upgradeBlockRoles(s); }
   if (!data.sessions.some((s) => String(s.id) === data.current)) {
     data.current = String(data.sessions[0].id);
   }
@@ -256,6 +271,7 @@ export function loadSession(sid: string, copy = true): Session | null {
   const s = findSession(getAggregate(), sid);
   if (!s) return null;
   normalizeSession(s);
+  upgradeBlockRoles(s);
   return copy ? (cloneContainers(s) as Session) : s;
 }
 

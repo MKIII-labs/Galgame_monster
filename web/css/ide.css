@@ -341,7 +341,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-body {
   flex: 1; min-height: 0; overflow: auto;
   padding: 20px 26px 48px; font-size: var(--fs-sm); line-height: 1.72;
-  word-break: break-word;
+  overflow-wrap: break-word; word-break: normal;
 }
 
 /* 预览目录：标题下拉，绝对定位在头栏下方 */
@@ -403,8 +403,11 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-body table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .95em; }
 .ide-md-body th, .ide-md-body td {
   border: 1px solid var(--border); padding: 7px 11px; text-align: left; vertical-align: top;
+  word-break: normal; overflow-wrap: break-word;
 }
 .ide-md-body th { background: var(--bg-hover); font-weight: var(--fw-bold); }
+/* 纯数字 / 日期 / 区间单元格：整格不拆行，避免「100」变「10 / 0」 */
+.ide-md-body td.md-num, .ide-md-body th.md-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ide-md-body tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--bg-side) 55%, transparent);
 }

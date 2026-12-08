@@ -30,6 +30,15 @@ check('math in inline code is code', '`$$\\tag*{$\\blacksquare$}$$`',
 check('table with math',
   '| $t$ | 差 $=0.01e^t$ |\n|---|---|\n| 0 | 0.01 |',
   ['<table>', 'math-pending'], []);
+check('table numeric cell stays unbreakable',
+  '| 页 | 秒 |\n|---|---|\n| P5 | 100 |',
+  ['class="md-num">100</td>'], []);
+check('table date range stays unbreakable',
+  '| 章 | 内容 |\n|---|---|\n| 05–09 | 深入层 |',
+  ['class="md-num">05–09</td>'], []);
+check('table normal text cell not marked numeric',
+  '| 页 | 秒 |\n|---|---|\n| P5 封面 | 100 |',
+  [], ['class="md-num">P5 封面']);
 check('display math with inner dollars', '$$\\tag*{$\\blacksquare$}$$',
   ['math-pending', 'data-tex="\\tag*{$\\blacksquare$}"'], []);
 check('pseudo tool tag before heading',

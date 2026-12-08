@@ -69,7 +69,7 @@ test("finish 后的收尾不把已交付正文打回过程", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[5]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(2);
+  expect(blocks[2]["rv"]).toBe(3);
 });
 
 test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
@@ -83,6 +83,19 @@ test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程"
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[4]["role"]).toBe("answer");
   expect(blocks[7]["role"]).toBe("answer");
+});
+
+test("finish 前被 reasoning 隔开的结构化长正文仍是 answer", () => {
+  const blocks = [
+    text("先核对", 1), tool(0, 1),
+    text("## 方案\n\n| 页 | 秒 |\n|---|---|\n| P5 | 100 |", 2),
+    reasoning(3), text("完成", 3), tool(1, 3),
+  ];
+  annotateBlockRoles(blocks, names("read_file", "finish"));
+  expect(blocks[0]["role"]).toBe("narration");
+  expect(blocks[2]["role"]).toBe("answer");
+  expect(blocks[4]["role"]).toBe("answer");
+  expect(blocks[2]["rv"]).toBe(3);
 });
 
 test("最后一次 finish 后还有生产工具：退回位置规则", () => {

@@ -339,11 +339,16 @@ function syncQmarkBtn(idx) {
 /* 消息悬浮菜单 / 悬浮按钮右键共用：留空 = 删除标记 */
 async function qmarkEdit(idx) {
   const s = typeof curSession === 'function' ? curSession() : null;
-  const m = s && s.messages && s.messages[idx];
-  if (!m || m.role !== 'user') { toast('只能标记用户提问', 'error'); return; }
   const cur = qmarkOf(idx);
-  const preview = (typeof tdPreview === 'function' ? tdPreview(m) : String(m.content || ''))
-    .slice(0, 18);
+  const m = s && s.messages && s.messages[idx];
+  // 老标记的消息可能还没被分页加载（messages[idx] 是空位）：已有标记的改名 /
+  // 删除只依赖 qmark 本身，不能因为消息不在当前窗口就拒绝；只有新建标记才要求
+  // 当前消息是用户提问。
+  if (!cur && (!m || m.role !== 'user')) { toast('只能标记用户提问', 'error'); return; }
+  const preview = (cur && cur.text
+    ? String(cur.text)
+    : (m && typeof tdPreview === 'function' ? tdPreview(m) : String(m && m.content || ''))
+  ).slice(0, 18);
   const promptText = cur
     ? '重命名这个标记（留空 = 删除标记）'
     : '给这次提问起个名字（会显示在右侧悬浮按钮上）';

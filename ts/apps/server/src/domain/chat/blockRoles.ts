@@ -11,7 +11,7 @@
  */
 type Dict = Record<string, unknown>;
 
-const ROLE_RULE_VERSION = 2;
+export const ROLE_RULE_VERSION = 3;
 
 const FINISH_TOOL_NAMES = new Set([
   "finish", "done", "complete", "finished",
@@ -50,6 +50,23 @@ function terminalFinishIndex(blocks: Dict[], tools: Dict[]): number {
     return -1;
   }
   return last;
+}
+
+/**
+ * 结构化长正文：模型常先写完整答案，再补一段 reasoning / 收尾，最后才 finish。
+ * 这类正文离 finish 不近，但明显不是过程旁白；只看 finish 邻接会把整张表 / 整节方案
+ * 收进过程折叠。这里用「长度 + 结构」兜底，短旁白仍归过程。
+ */
+function isSubstantiveText(text: unknown): boolean {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  const hasTable = /(^|\n)\s*\|.*\|\s*(\n|$)/.test(s);
+  const hasHeading = /(^|\n)\s{0,3}#{1,6}\s/.test(s);
+  const hasFence = /(^|\n)\s*```/.test(s);
+  if (hasTable && s.length >= 30) return true;
+  if (hasHeading && s.length >= 180) return true;
+  if (hasFence && s.length >= 500) return true;
+  return s.length >= 600;
 }
 
 /** 没有终态 finish 时的旧位置规则：后面还有过程块就算旁白。 */
@@ -94,6 +111,11 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
       if (finishStep != null && b["step"] != null
           && String(b["step"]) !== String(finishStep)) break;
       answer.add(i);
+    }
+    // 结构化长正文即使被 reasoning 隔开，也属于本轮交付，不应收进过程折叠。
+    for (let i = 0; i < finish; i += 1) {
+      const b = blocks[i];
+      if (b && b["kind"] === "text" && isSubstantiveText(b["text"])) answer.add(i);
     }
   }
   for (let i = 0; i < blocks.length; i += 1) {
