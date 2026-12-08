@@ -86,7 +86,6 @@
       '</div>' +
       '<div class="rd-more hidden">' +
         '<button data-act="all"><span>翻译全文</span><em>整篇</em></button>' +
-        '<button data-act="focus"><span>专注阅读</span><em>隐藏侧栏</em></button>' +
         '<button data-act="notes"><span>笔记</span><em>停靠右侧</em></button>' +
         '<div class="rd-more-sep"></div>' +
         '<button data-act="full"><span>全屏阅读</span><em>⤢</em></button>' +
@@ -95,7 +94,6 @@
         '<button data-mode="orig"><span>纯原文视图</span><em>Alt+1</em></button>' +
         '<button data-mode="page-dual"><span>版式对照</span><em>Alt+3</em></button>' +
       '</div>' +
-      '<button class="rd-focus-exit" data-act="focus" title="退出专注阅读（Esc）">⤢ 退出专注</button>' +
       '<div class="rd-progress"><i></i></div>' +
       '<div class="rd-body">' +
         '<aside class="rd-nav">' +
@@ -411,39 +409,6 @@
     root._rdChatW = null;
   }
 
-  /* 专注阅读：临时收起 IDE 文件树与右侧 AI 对话栏，把宽度全给论文。
-     状态只记录在本次阅读里（不写 localStorage），退出 / 关闭阅读器时恢复。 */
-  function toggleFocus(force) {
-    var root = document.getElementById('rd-root');
-    if (!root || root.classList.contains('hidden')) return;
-    var on = typeof force === 'boolean' ? force : !root.classList.contains('rd-focus');
-    if (on === root.classList.contains('rd-focus')) return;
-    var sides = document.querySelector('#ide-sides');
-    if (on) {
-      root._rdFocusState = {
-        sideHidden: !!(sides && sides.classList.contains('collapsed')),
-        chatFolded: (typeof window.ideChatFolded === 'function') ? window.ideChatFolded() : null,
-      };
-      if (typeof window.ideSetSideHidden === 'function') window.ideSetSideHidden(true, false);
-      if (typeof window.ideChatSetFold === 'function') window.ideChatSetFold(true, false);
-      root.classList.add('rd-focus');
-    } else {
-      var st = root._rdFocusState;
-      root._rdFocusState = null;
-      root.classList.remove('rd-focus');
-      if (st) {
-        if (typeof window.ideSetSideHidden === 'function') window.ideSetSideHidden(st.sideHidden, false);
-        if (st.chatFolded != null && typeof window.ideChatSetFold === 'function') {
-          window.ideChatSetFold(st.chatFolded, false);
-        }
-      }
-    }
-    setTimeout(function () {
-      resizePages();
-      if (RD.transOn) rerenderTransVisible();
-    }, 80);
-  }
-
   /* 阅读偏好：字号 / 行距 / 是否显示原页，记在本机 */
   var PREFS_KEY = 'rd_prefs_v2';
   var prefs = { fs: 16, lh: 1.85, left: true, formula: true, zoomMode: 'width' };
@@ -738,9 +703,6 @@
         } else if (act === 'more') {
           var more = $('.rd-more', root);
           if (more) more.classList.toggle('hidden');
-        } else if (act === 'focus') {
-          toggleFocus();
-          hideMore();
         } else if (act === 'meta') {
           showDocMeta();
           hideMore();
@@ -1915,12 +1877,6 @@
         clearLive();
         return;
       }
-      // 专注阅读中先退回普通阅读，再按一次 Esc 才关闭阅读器。
-      if (root.classList.contains('rd-focus')) {
-        e.preventDefault();
-        toggleFocus(false);
-        return;
-      }
       e.preventDefault();
       close();
       return;
@@ -2190,8 +2146,6 @@
     });
     RD.thumbs = {}; RD.thumbOrder = [];
     if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } RD.pdf = null; }
-    // 专注阅读先退出，把文件树 / 对话栏恢复成进入前的状态。
-    if (root.classList.contains('rd-focus')) toggleFocus(false);
     root.classList.add('hidden');
     removeReaderTab();
     restoreIdeChatWidth(root);

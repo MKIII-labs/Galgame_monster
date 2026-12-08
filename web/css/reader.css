@@ -234,27 +234,6 @@ html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--tb-h); }
 .rd-more button.on { color: var(--accent); }
 .rd-more-sep { height: 1px; margin: 4px 2px; background: var(--border); }
 
-/* 专注阅读的浮层退出按钮：只在专注态出现，不占顶栏位置 */
-.rd-focus-exit {
-  display: none;
-  position: absolute;
-  top: 58px;
-  right: 16px;
-  z-index: 9;
-  height: 30px;
-  padding: 0 12px;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-side);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  box-shadow: var(--shadow-sm);
-  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
-}
-.rd-focus-exit:hover { color: var(--text); border-color: var(--border-strong); }
-.rd-root.rd-focus .rd-focus-exit { display: inline-flex; }
-
 /* ---------- 进度条 ---------- */
 .rd-progress {
   flex: 0 0 2px;
