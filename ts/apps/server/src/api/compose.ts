@@ -20,7 +20,7 @@ import {
 } from "./compose/validate.ts";
 import type { Rubric } from "./compose/validate.ts";
 import {
-  needsQualityExpansion, pickPipeline, routeCompose, routePromptBlock,
+  needsQualityExpansion, needsStructureBrief, pickPipeline, routeCompose, routePromptBlock,
 } from "./compose/router.ts";
 import type { Route } from "./compose/router.ts";
 import {
@@ -31,7 +31,7 @@ import type { JudgeResult } from "./compose/judge.ts";
 type Dict = Record<string, unknown>;
 
 /** 提示词版本：随响应返回，前端反馈埋点带上它，便于对比迭代效果。 */
-export const COMPOSE_PROMPT_VERSION = "compose-2026-12-05-p8";
+export const COMPOSE_PROMPT_VERSION = "compose-2026-12-08-p10";
 
 /** 只取与本次输入有词面重叠的复盘，避免跨领域旧纠正污染提示词。 */
 export function pickRelevantTips(input: string, tips: Dict[], limit = 2): Dict[] {
@@ -65,24 +65,50 @@ const STRUCTURE_RULE = "保持输入结构（重要）：\n"
   + "- 原文有多段（空行分隔）的，输出保留段落分隔；原文是单段的，输出保持单段；\n"
   + "- JSON 的 text 字段里用 \\n 表示换行，不要把换行改成分号或空格。";
 
+/** 轻改可选的最小事实：只用来把指代落到具体对象，不把上下文当成新需求。 */
+const LIGHT_CONTEXT_RULE = "如果 <facts> 里有 active_file / refs，优先用它把「这个 / 那个 / 它」"
+  + "落到具体文件 / 模块；<facts> 没有的路径、接口、数字不许编。";
+
+/** 轻改只在出现指代时带最小上下文，避免每次请求都把工作区塞进轻量模型。 */
+const LIGHT_CONTEXT_RE = /(这个|那个|它|上面|刚才|这段|这里)/;
+
 const COMPOSE_ACTIONS: Record<string, string> = {
-  polish: "把输入改写成「AI 能一次听懂、做对」的指令，同时保留原意与全部事实。\n"
-    + "可以做：补全对象（改哪个文件 / 哪段代码 / 哪个功能）、明确期望产出"
-    + "（解释 / 改代码 / 写文件 / 给方案）、补上可执行的范围与验收；"
-    + "把口语化、指代不明的说法换成具体表述。\n"
-    + "不要做：改变用户目标、增加他没提的功能、编造文件 / 数字 / 事实、"
-    + "写成公文体或大幅扩写；语气保持用户本人的口吻。\n"
-    + "无法从原文推断、但会直接影响执行的关键信息不要编："
-    + "在 text 里写成（待确认：…），并同步放进 gaps。\n"
+  polish: "轻改：把输入改写成更清楚、AI 能一次听懂的指令，但仍然是「轻改」，不是深度具体化。\n"
+    + "只做三件事：\n"
+    + "1) 把「这个 / 它 / 上面 / 刚才」换成原文或 <facts> 能确定的对象；"
+    + "确定不了就保留，最多 1 处「（待确认：…）」，放在句末或独立短句，不要插在句子中间；\n"
+    + "2) 补上缺失的动作或产出（改代码 / 解释 / 写文件 / 给方案），让执行者知道要做什么；\n"
+    + "3) 修掉口语、重复、明显歧义与错别字。\n"
+    + "不要做：新增任务 / 功能 / 范围 / 验收段，写成任务单或分节，为了改而改；\n"
+    + "不要编造文件 / 路径 / 数字 / 接口；确定不了的对象写成"
+    + "「在项目中定位 …（按页面 / 组件 / 按钮搜索）」再改。\n"
+    + "原文已经清楚时，只做最小改动；短输入补全对象后可略长，但不得新增分节 / 需求；"
+    + "尽量不超过原文的 1.6 倍。\n"
+    + LIGHT_CONTEXT_RULE + "\n" + STRUCTURE_RULE,
+  spec: "改写成四行规格（纯文本，不要额外解释）：\n"
+    + "目标：一句话\n"
+    + "改动范围：只改哪些文件 / 模块；不确定就写「在项目中定位 …（按…搜索）」\n"
+    + "不要动：明确边界\n"
+    + "验收标准：操作 + 预期结果，至少一条可验证\n"
+    + "每行必须有内容；原文没说的给可验证的默认值并标「（默认：…）」，不要写「原文未说明」；\n"
+    + "不编造路径 / 接口 / 版本；不写额外解释；text 用 \\n 分成这四行。\n"
+    + LIGHT_CONTEXT_RULE,
+  shorten: "精简：压缩到原文的 50–70%，只删冗余、重复、客套和解释性铺陈。\n"
+    + "必须保留：全部事实、数字、版本、路径、链接、否定 / 限制、动作与对象；\n"
+    + "保持输入结构（分点 / 编号 / 段落），每条对应原文，不合并、不新增条目；\n"
+    + "不要补原文没有的信息；不确定的缺口不要新造 gaps；\n"
+    + "删到会改变意思时，宁可保留原句；输出必须比原文短。\n"
     + STRUCTURE_RULE,
-  spec: "改写成规格，纯文本四段（不要额外解释）：\n"
-    + "目标：一句话\n改动范围：只改哪些文件 / 模块\n不要动：明确边界\n"
-    + "验收标准：怎么算做完（可验证）\n"
-    + "原文没说的不要编，缺什么放进 gaps。\n"
-    + "text 字段用 \\n 分成这四行（正好四段，不要合并成一段）。",
-  shorten: "精简：压缩到更短，去掉冗余与重复，保留全部关键信息。\n" + STRUCTURE_RULE,
-  expand: "扩写：把要点补全为更完整、更具体的表达；不要编造原文没有的事实。\n"
-    + STRUCTURE_RULE,
+  expand: "扩写：把原文每个要点补成可执行细节，不是把同一句话换个说法。\n"
+    + "只扩原文已有的要点，不新增无关功能 / 模块；\n"
+    + "每条补：具体对象、具体动作、可观察结果 / 验收；"
+    + "原文没说的实现细节给「（默认：…）」并写进 assumptions；\n"
+    + "对模糊成品（页面 / 功能 / 文档），补行业通用且必需的维度"
+    + "（如登录页：字段、校验、错误提示、成功跳转、移动端适配），"
+    + "但不要编造具体接口 / 字段名；\n"
+    + "保持输入结构：原文几条，输出仍几条（每条可多一句），不新增顶层条目；\n"
+    + "输出为原文的 1.5–2.5 倍；不要写成任务单或多段大标题。\n"
+    + LIGHT_CONTEXT_RULE + "\n" + STRUCTURE_RULE,
 };
 
 const DEEP_RULE = [
@@ -132,6 +158,35 @@ const DEEP_RULE = [
 ].join("\n");
 
 const PRIORITY_RULE = "优先级（冲突时前者优先）：目标不变 > 事实可追溯 > 可执行 > 结构 > 口吻。";
+
+/* 显示结构 / 信息层级类任务：比普通 3–5 段扩写更细，但仍要求「先确认对象」，
+   不能把工作区里的同名文件当成用户说的「这个」；同时把「乱 / 挤」这类模糊感受
+   翻译成具体设计结论，让不懂设计的用户也能拿到可执行方案。 */
+const STRUCTURE_BRIEF_RULE = [
+  "本次是「显示结构 / 信息层级 / 排版可读性」类任务。用户通常不懂设计，只给了模糊感受；你要输出一份已经想好方案的任务单，而不是把要求再列一遍。按以下 8 段组织，text 用 \\n\\n 分段，每段以标签开头；禁止把本规则的句子原样抄进 text。",
+  "任务：一句话写清改造目标 + 执行方式（先诊断、再按方案改造），保留原文核心目标，不扩大范围。",
+  "对象与入口：能确认就写页面 / 文件 / 模块；确认不了写「待确认：具体页面 / 文件 / 模块」，并写明「未确认前只做只读盘点，不改文件」；不要从工作区里挑同名 / 同类文件当目标，候选只能标「候选（需确认）」。",
+  "诊断与目标：写成给执行 AI 的检查项，至少 3 条具体诊断（例：同一屏内 ≥3 个区块无分组直接堆叠；同类字段分散在 2 个以上区域；只有一级标题、没有组标题；相邻区块间距小于 8px；缺少视觉锚点），再写目标层级（2–3 级）、浏览路径（高频在前、次要折叠）与首屏要看到什么。",
+  "方案要点（具体结论）：必须写成可直接照做的结论，至少 5 条，每条给出具体名称或数值，不能写「给具体档位」「按需设置」这类要求。参考写法（数值是默认值，对象名按实际内容替换，不要照抄）：",
+  "1) 分组：核心信息、次要信息、辅助说明、操作与设置；无法判断字段时写「按现有字段用途归入以上四组」；",
+  "2) 层级与视觉：组标题 16px / 600，条目 14px / 400，辅助说明 12px / 400；组用卡片或分割线分隔，组标题与首条间距 12px；",
+  "3) 间距：基准 8px；组间距 24px、组内条目 12px、行内 8px；任何组间距不得小于组内间距；",
+  "4) 密度与渐进披露：每组首屏最多 6 条，超出折叠；高级 / 低频项默认折叠，提供「展开全部」；",
+  "5) 取舍：原有字段、文案、数据全部保留；只合并重复说明，不删除结论；",
+  "执行步骤：每步一行（用 \\n 分隔），写 4–6 步具体动作，按「定位对象 → 盘点区块 / 字段 → 按结论分组 → 套用层级与间距 → 折叠低频项 → 自查」展开；每步写清改什么、改成什么。",
+  "验收（操作 + 预期）：每条一行（用 \\n 分隔），写 4–6 条可观察检查，例：打开页面首屏可见 4 个组标题；组间距 24px 明显大于组内 12px；高频项在首屏；信息完整性（原有字段 / 文案 / 数据无删改）；控制台无报错。",
+  "不要动的边界：每条一行（用 \\n 分隔），写 2–4 条明确边界，例：不改字段取值与保存逻辑、不改接口 / 路由、不改文案含义、不引入新组件库。",
+  "风险与待确认：每条一行（用 \\n 分隔），只写 2–4 条会改变方案的关键项（具体页面、覆盖范围、已有品牌规范）；字号、间距、分组数量由你按上面的默认值决定，不要要求用户提供。",
+  "要求：设计默认值写进 assumptions；不得编造具体文案、字段、数据与文件；保留原文全部明确要求（层级、分组、间距、聚合、邻近、浏览习惯、完整性）；正文 600–1200 字（英文 350–700 词），先保证结论密度，不写空话。",
+].join("\n");
+
+/** 结构任务第二遍：补设计结论，而不是重复流程。 */
+const STRUCTURE_REFINE_RULE = [
+  "这是第二遍具体化：保留上一版的目标与 8 段结构，不要合并段落。",
+  "重点补齐「方案要点」里缺失的设计结论（分组、层级、间距、密度、取舍），"
+    + "并把「执行步骤」与结论逐条对齐。",
+  "只补原文或 <facts> 能支撑的内容；设计默认值写进 assumptions，缺失的关键对象写进 gaps。",
+].join("\n");
 
 /** 主观质量词（高质量 / 现代化 / 风格）必须落成可检验维度，否则等于没优化。 */
 const QUALITY_EXPANSION_RULE = [
@@ -235,9 +290,13 @@ const TRAE_RULE = [
   "13. 输出前数一遍 text 里的 \\n：单段输入少于 2 个换行说明合并了结构，必须重新分段。",
 ].join("\n");
 
-function deepRuleFor(style: string, refine = false): string {
+function deepRuleFor(style: string, refine = false, structure = false): string {
   const prefix = style === "task" ? "本次固定使用 task 风格。\n"
     : style === "trae" ? "本次固定使用 trae 风格。\n" : "";
+  // 显示结构类任务：8 段任务单优先于普通 3–5 段扩写；用户显式 task 时仍尊重五问。
+  if (structure && style !== "task") {
+    return prefix + (refine ? STRUCTURE_REFINE_RULE + "\n\n" : "") + STRUCTURE_BRIEF_RULE;
+  }
   if (refine) return prefix + REFINE_RULE;
   if (style === "task") return prefix + DEEP_RULE;
   // auto：默认使用自适应扩写；需要五问任务单时由用户显式切换 task
@@ -269,13 +328,16 @@ function isDict(v: unknown): v is Dict {
 /** 动作 → 提示词规则；返回 null 表示不支持的动作。 */
 export function composeRuleFor(
   action: string, target: string, refine: boolean, style: "auto" | "trae" | "task",
+  structure = false,
 ): string | null {
   if (action === "translate") {
     return `翻译：把原文翻译成「${target || "英文"}」；只输出译文，不要解释。\n`
-      + "保持原文的段落与分点结构：原文几行，译文就几行；不要合并成一段。";
+      + "保持原文的段落与分点结构：原文几行，译文就几行；不要合并成一段。\n"
+      + "代码、行内代码、URL、文件路径、版本号、数字与专有名词原样保留；"
+      + "术语前后一致；不要增删内容。";
   }
   if (action === "check") return CHECK_RULE;
-  if (action === "deep") return deepRuleFor(style, refine);
+  if (action === "deep") return deepRuleFor(style, refine, structure);
   return COMPOSE_ACTIONS[action] ?? null;
 }
 
@@ -291,6 +353,7 @@ export function buildComposePrompt(
     ctxBlock?: string;
     route?: Route;
     quality?: boolean;
+    structure?: boolean;
   } = {},
 ): string {
   const memo = opts.memo || "";
@@ -303,7 +366,8 @@ export function buildComposePrompt(
   if (action === "deep") {
     const style = opts.style || "auto";
     const styleHint = style === "auto" ? "<trae|clarify>" : style;
-    const examples = opts.refine ? ""
+    // 结构类任务由 STRUCTURE_BRIEF_RULE 给 8 段结构，不再叠加 3–5 段示例。
+    const examples = (opts.refine || (opts.structure && style !== "task")) ? ""
       : (style === "task" ? EXAMPLE_TASK : EXAMPLE_TRAE + "\n\n" + EXAMPLE_CLARIFY);
     return "你是需求具体化器。只输出一个 JSON 对象：\n"
       + `{"style": "${styleHint}",`
@@ -323,8 +387,11 @@ export function buildComposePrompt(
   }
   return "你是输入优化助手。请按要求处理下面的文本，并且**只输出一个 JSON 对象**：\n"
     + '{"intent": "<写作|翻译|代码|提问|闲聊|其他 之一>", "text": "<处理后的文本>",'
-    + ' "gaps": ["..."]}\n'
-    + "要求：" + rule + memo + "\n\n原文：\n" + text;
+    + ' "assumptions": ["..."], "gaps": ["..."]}\n'
+    + "要求：" + rule + "\n"
+    + "assumptions 只放你补的默认 / 推断；gaps 只放会改变结果、原文无法推断的缺口，最多 2 条；"
+    + "不要把默认值同时写进 gaps。\n"
+    + memo + (opts.ctxBlock || "") + "\n\n原文：\n" + text;
 }
 
 interface ParsedCompose {
@@ -367,15 +434,28 @@ function parseCompose(raw: string, action: string): ParsedCompose {
 }
 
 /** 回复风格：用户显式指定时以用户为准；auto 时接受模型给出的 task/clarify。 */
-function replyStyle(modelStyle: string, requested: "auto" | "trae" | "task", action: string): string {
+function replyStyle(
+  modelStyle: string, requested: "auto" | "trae" | "task", action: string,
+  forceRewrite = false,
+): string {
   if (action !== "deep") return "";
   // 安全优先：危险输入即使指定了任务单，也允许模型回到澄清。
-  if (modelStyle === "clarify") return "clarify";
+  // forceRewrite 只用于用户主动点「跳过补充」；危险输入的 route 仍是 clarify，不会走到这里。
+  if (modelStyle === "clarify") {
+    return forceRewrite ? (requested === "task" ? "task" : "trae") : "clarify";
+  }
   if (requested === "task") return "task";
   if (requested === "trae") return "trae";
   if (modelStyle === "task") return "task";
   return "trae";
 }
+
+/** 用户明确要求跳过澄清时的二次生成规则。 */
+const FORCE_REWRITE_RULE = "用户已明确表示信息足够，并要求跳过澄清。"
+  + "请直接把上面的需求改写成 Trae 分段扩写：保留原文的对象与动作；"
+  + "无法确定的关键项写成（待确认：…）（全文最多 2 处）；"
+  + "按「目标 / 对象与范围 / 交付物 / 约束 / 验收」3–5 段输出；"
+  + "不要只列澄清问题，不要输出「请补充」，不要写执行旁白。";
 
 /** 正文是不是纯澄清问题：模型偶尔用 trae / task 包装澄清，前端会显示成“扩写”。 */
 export function looksLikeClarify(text: string): boolean {
@@ -438,6 +518,8 @@ route("/api/compose")(async (h) => {
   const target = String(body["target_lang"] ?? "").trim();
   const refine = Boolean(body["refine"]);
   const style = normalizeStyle(body["style"]);
+  // 用户在澄清预览里点了「跳过补充，直接扩写」：按 Trae 强制重写。
+  const forceRewrite = Boolean(body["force_rewrite"]);
   const warnings: string[] = [];
   if (!text) {
     return jsonResponse({ ok: false, error: "empty", message: "输入内容为空" }, 200, h.req);
@@ -468,16 +550,22 @@ route("/api/compose")(async (h) => {
   const pipeline = action === "deep"
     ? pickPipeline(mainCfg, text + "|" + String(body["session_id"] ?? ""))
     : "v2";
+  // 强制扩写时按 trae 交给路由器；危险输入仍会被路由器拉回 clarify。
+  const routeStyle = forceRewrite ? "trae" : style;
   const route = action === "deep" && pipeline === "v2" ? routeCompose(text, {
-    requestedStyle: style,
+    requestedStyle: routeStyle,
     hasRefs: refsArr.length > 0,
     hasActiveFile: Boolean(ctx["active_file"]),
     hasSelection: isDict(ctx["selection"]),
     hasAttachments: Array.isArray(ctx["attachments"]) && ctx["attachments"].length > 0,
   }) : null;
   // 路由决定本轮走澄清 / 改写 / 五问任务单；用户显式风格已由路由器尊重。
-  const effectiveStyle = route ? (route.mode === "brief" ? "task" : "trae") : style;
-  const rule = composeRuleFor(action, target, refine, effectiveStyle);
+  const effectiveStyle = route ? (route.mode === "brief" ? "task" : "trae") : routeStyle;
+  const forceOk = forceRewrite && (!route || route.mode !== "clarify");
+  // 显示结构 / 信息层级类任务：改用 8 段任务单；危险澄清不套结构规则。
+  const structure = action === "deep" && (!route || route.mode !== "clarify")
+    && needsStructureBrief(text);
+  const rule = composeRuleFor(action, target, refine, effectiveStyle, structure);
   if (rule === null) {
     return jsonResponse({ ok: false, error: "bad_action", message: "不支持的动作" }, 200, h.req);
   }
@@ -491,7 +579,13 @@ route("/api/compose")(async (h) => {
       return null;
     }
   })() : null;
-  const factsPack = (action === "deep" || action === "check")
+  // 轻改默认不带上下文；只有出现「这个 / 那个 / 它」且确实有当前文件 / 引用时，
+  // 才带最小事实，用来把指代落到具体对象，避免每次都问用户「你说的是哪个」。
+  const lightCtx = action !== "deep" && action !== "check"
+    && LIGHT_CONTEXT_RE.test(text)
+    && (Boolean(ctx["active_file"])
+      || (Array.isArray(ctx["refs"]) && ctx["refs"].length > 0));
+  const factsPack = (action === "deep" || action === "check" || lightCtx)
     ? buildDeepFacts(body, session)
     : { block: "", facts: [] as Array<{ id: string; kind: string; value: string; source: string }> };
   const factValues = factsPack.facts.map((f) => f.value);
@@ -510,8 +604,10 @@ route("/api/compose")(async (h) => {
     refine,
     memo,
     route: route || undefined,
-    quality: needsQualityExpansion(text),
-    ctxBlock: (action === "deep" || action === "check") ? factsPack.block : "",
+    // 结构任务已自带设计展开规则；再叠加宣传页口径会跑偏。
+    quality: !structure && needsQualityExpansion(text),
+    structure,
+    ctxBlock: (action === "deep" || action === "check" || lightCtx) ? factsPack.block : "",
   });
 
   let out = "";
@@ -551,10 +647,40 @@ route("/api/compose")(async (h) => {
     );
   }
 
-  let styleOut = replyStyle(parsed.style, effectiveStyle, action);
+  let styleOut = replyStyle(parsed.style, effectiveStyle, action, forceOk);
   // 模型用改写 / 任务单的壳子输出纯澄清问题：按澄清处理，避免 UI 显示“扩写”却只有问题。
   let clarifyOut = action === "deep" && styleOut !== "clarify" && looksLikeClarify(parsed.text);
   if (clarifyOut) styleOut = "clarify";
+
+  // 用户主动跳过澄清，但模型第一版仍只给问题：再强制重写一次。
+  let forceFailed = false;
+  if (forceOk && clarifyOut) {
+    let forcedRaw = "";
+    try {
+      forcedRaw = await quickChat({
+        apiKey,
+        apiUrl,
+        apiModel,
+        messages: [{ role: "user", content: prompt + "\n\n" + FORCE_REWRITE_RULE }],
+        maxTokens: 3200,
+        temperature: 0.2,
+        source: "compose_deep_force",
+        useLight: false,
+        useCache: false,
+        json: true,
+        cfg: mainCfg,
+      });
+    } catch {
+      forcedRaw = "";
+    }
+    const forced = parseCompose(forcedRaw, action);
+    if (forced.text && !looksLikeClarify(forced.text)) {
+      parsed = forced;
+      styleOut = "trae";
+      clarifyOut = false;
+    }
+  }
+
   let check = validateCompose({
     action,
     style: styleOut,
@@ -565,6 +691,8 @@ route("/api/compose")(async (h) => {
     rubricMissing: parsed.rubricMissing,
     expectedMode: clarifyOut ? undefined : route?.mode,
     language: route?.language,
+    target,
+    structure,
   });
 
   if (check.violations.length) {
@@ -598,7 +726,7 @@ route("/api/compose")(async (h) => {
       repaired = "";
     }
     const second = parseCompose(repaired, action);
-    let styleOut2 = replyStyle(second.style, effectiveStyle, action);
+    let styleOut2 = replyStyle(second.style, effectiveStyle, action, forceOk);
     const clarify2 = action === "deep" && styleOut2 !== "clarify" && looksLikeClarify(second.text);
     if (clarify2) styleOut2 = "clarify";
     const check2 = validateCompose({
@@ -611,6 +739,8 @@ route("/api/compose")(async (h) => {
       rubricMissing: second.rubricMissing,
       expectedMode: clarify2 ? undefined : route?.mode,
       language: route?.language,
+      target,
+      structure,
     });
     if (check2.violations.length || !second.text) {
       // 修复没成功：退回第一次输出并提示，避免用户什么都拿不到；第一次也空才报错。
@@ -671,7 +801,7 @@ route("/api/compose")(async (h) => {
         altRaw = "";
       }
       const alt = parseCompose(altRaw, action);
-      const altStyle = replyStyle(alt.style, effectiveStyle, action);
+      const altStyle = replyStyle(alt.style, effectiveStyle, action, forceOk);
       const altCheck = validateCompose({
         action,
         style: altStyle,
@@ -682,6 +812,8 @@ route("/api/compose")(async (h) => {
         rubricMissing: alt.rubricMissing,
         expectedMode: route.mode,
         language: route.language,
+        target,
+        structure,
       });
       if (alt.text && !altCheck.violations.length && altStyle !== "clarify") {
         const altJudge = await judgeCompose({
@@ -724,7 +856,7 @@ route("/api/compose")(async (h) => {
         repaired = "";
       }
       const q = parseCompose(repaired, action);
-      const qStyle = replyStyle(q.style, effectiveStyle, action);
+      const qStyle = replyStyle(q.style, effectiveStyle, action, forceOk);
       const qCheck = validateCompose({
         action,
         style: qStyle,
@@ -735,6 +867,8 @@ route("/api/compose")(async (h) => {
         rubricMissing: q.rubricMissing,
         expectedMode: route.mode,
         language: route.language,
+        target,
+        structure,
       });
       if (q.text && !qCheck.violations.length) {
         parsed = q;
@@ -767,11 +901,14 @@ route("/api/compose")(async (h) => {
   if (judge && judgeFailed(judge.rubric)) {
     warningsOut.push("独立评审未完全通过：" + (judge.reason || "可执行性或事实性偏低"));
   }
+  // 强制扩写最终是否仍停在澄清（模型拒绝 / 危险操作）。
+  forceFailed = forceOk && styleOut === "clarify";
   const decision = route
     ? {
       mode: clarifyOut ? "clarify" : route.mode,
       domain: route.domain,
       confidence: route.confidence,
+      reason: route.reason,
     }
     : decisionOf(action, styleOut, parsed.intent);
 
@@ -782,6 +919,9 @@ route("/api/compose")(async (h) => {
       prompt_version: COMPOSE_PROMPT_VERSION,
       pipeline,
       decision,
+      force_attempted: forceRewrite,
+      force_rewrite: forceOk,
+      force_failed: forceFailed,
       text: parsed.text,
       questions: styleOut === "clarify" ? questionsOf(parsed.text) : [],
       intent: parsed.intent,
@@ -806,7 +946,8 @@ route("/api/compose")(async (h) => {
 
 /** 输入优化的轻量反馈：只记事件与规模，不记任何正文。 */
 const FEEDBACK_EVENTS = new Set([
-  "apply", "undo", "refine", "switch_style", "clarify_ack", "clarify_answer", "dismiss",
+  "apply", "undo", "refine", "switch_style", "clarify_ack", "clarify_answer",
+  "skip_clarify", "dismiss",
 ]);
 
 route("/api/compose/feedback")(async (h) => {

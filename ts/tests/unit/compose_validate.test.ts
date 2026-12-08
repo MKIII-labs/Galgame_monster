@@ -143,4 +143,60 @@ describe("compose 输出校验", () => {
     const r = run({ language: "en" });
     expect(r.violations.join("；")).toContain("英文");
   });
+
+  test("spec 缺少验收标签会被判违规", () => {
+    const r = run({
+      action: "spec",
+      original: "改设置页",
+      text: "目标：改设置页\n改动范围：设置页\n不要动：后端",
+    });
+    expect(r.violations.join("；")).toContain("规格缺少：验收标准");
+  });
+
+  test("spec 里的未填写占位会提示", () => {
+    const r = run({
+      action: "spec",
+      original: "改设置页",
+      text: "目标：改设置页\n改动范围：设置页\n不要动：后端\n验收标准：原文未说明",
+    });
+    expect(r.warnings.join("；")).toContain("未填写的占位");
+  });
+
+  test("轻改扩写过多会提示", () => {
+    const r = run({
+      action: "polish",
+      original: "改按钮",
+      text: "请修改按钮的点击行为，并补充交互状态、异常提示、加载状态、禁用状态与移动端适配，"
+        + "同时补充空状态、错误状态、成功提示、键盘操作、无障碍标签与响应式布局。",
+    });
+    expect(r.warnings.join("；")).toContain("轻改扩写过多");
+  });
+
+  test("精简没有变短会提示", () => {
+    const r = run({
+      action: "shorten",
+      original: "这次发布需要先检查工作区并跑测试",
+      text: "这次发布需要先检查工作区并跑测试",
+    });
+    expect(r.warnings.join("；")).toContain("没有变短");
+  });
+
+  test("扩写幅度太小会提示", () => {
+    const r = run({
+      action: "expand",
+      original: "做个登录页",
+      text: "做登录页",
+    });
+    expect(r.warnings.join("；")).toContain("扩写幅度较小");
+  });
+
+  test("翻译目标英文但中文更多会提示", () => {
+    const r = run({
+      action: "translate",
+      target: "英文",
+      original: "你好",
+      text: "你好世界",
+    });
+    expect(r.warnings.join("；")).toContain("没有翻译完整");
+  });
 });

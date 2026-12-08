@@ -423,7 +423,14 @@
   border-radius: var(--radius-sm); color: var(--text-dim);
 }
 .cp-close:hover { background: var(--bg-hover); color: var(--text); }
-.cp-meta { margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-mute); }
+.cp-meta {
+  margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;
+  font-size: var(--fs-2xs); color: var(--text-mute);
+}
+.cp-meta-chip {
+  padding: 1px 6px; border: 1px solid var(--border-subtle);
+  border-radius: 999px; background: var(--bg); white-space: nowrap;
+}
 .cp-text {
   margin-top: 8px; max-height: min(50vh, 420px); overflow: auto;
   padding: 8px 10px;
@@ -436,14 +443,46 @@
 }
 /* 段落级部分应用：每段可单独勾选 */
 .cp-block {
-  display: flex; align-items: flex-start; gap: 6px;
-  padding: 2px 4px; border-radius: var(--radius-sm);
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
   cursor: pointer;
 }
-.cp-block:hover { background: var(--bg); }
-.cp-block + .cp-block { margin-top: 4px; }
+.cp-block:hover { border-color: var(--accent-line); }
+.cp-block + .cp-block { margin-top: 6px; }
 .cp-check { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
-.cp-block-text { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.cp-block-text {
+  flex: 1; min-width: 0; white-space: normal; word-break: break-word;
+  display: flex; flex-direction: column; gap: 3px;
+}
+/* 段落里的小标题（目标 / 对象与范围 / 交付物 / 约束 / 验收） */
+.cp-sec-head {
+  font-size: var(--fs-xs); font-weight: var(--fw-bold);
+  color: var(--text); line-height: 1.35;
+}
+.cp-sec-body, .cp-plain {
+  font-size: var(--fs-sm); line-height: var(--lh); color: var(--text);
+}
+.cp-plain { white-space: pre-wrap; }
+.cp-sec-list {
+  margin: 0; padding-left: 1.15em;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cp-sec-list li { line-height: var(--lh); }
+/* 执行步骤本身带 1) / 2) 编号：去掉圆点缩进，避免双重编号 */
+.cp-sec-lines { padding-left: 0; }
+.cp-sec-lines > div { line-height: var(--lh); }
+/* 正文里的「待确认 / 默认」就地标色，不用再翻下面的说明区 */
+.cp-anno {
+  padding: 0 3px; border-radius: 3px;
+  background: var(--bg-hover); color: var(--text-dim);
+}
+.cp-anno[data-kind="待确认"] {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
 /* 原文里没有的新增段落：左侧绿条，方便一眼分辨补了什么 */
 .cp-new { border-left: 2px solid var(--ok); }
 .cp-questions {
@@ -460,7 +499,8 @@
   resize: vertical;
 }
 .cp-answer:focus { outline: none; border-color: var(--accent); }
-.cp-notes { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-2xs); color: var(--text-dim); }
+.cp-notes { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-2xs); color: var(--text-dim); }
+.cp-notes-cap { margin-top: 2px; font-weight: var(--fw-bold); color: var(--text-dim); }
 .cp-notes b { font-weight: var(--fw-bold); color: var(--text); }
 .cp-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .cp-actions button {
@@ -472,6 +512,8 @@
 .cp-actions button:hover { border-color: var(--accent); color: var(--accent); }
 .cp-actions .cp-apply { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .cp-actions .cp-apply:hover { background: var(--accent); color: var(--on-accent); }
+.cp-actions .cp-skip { border-color: var(--accent); color: var(--accent); }
+.cp-actions .cp-skip:hover { background: var(--accent-soft); color: var(--accent); }
 /* 拖文件到输入框：整块高亮 + 中央提示 */
 .composer-box.drag-over {
   border-color: var(--accent);

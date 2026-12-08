@@ -211,6 +211,30 @@ async function main(): Promise<void> {
     vague["ok"] === true && vague["style"] === "clarify"
     && String(vague["text"]).includes("请补充"), JSON.stringify(vague));
 
+  // 用户在澄清预览里点「跳过补充，直接扩写」：模型第一版仍给问题时，服务端强制重写。
+  const forced = await compose(url, {
+    text: "帮我看看这个", action: "deep", style: "trae", force_rewrite: true,
+  });
+  check("跳过澄清：模型先给问题也会被强制改为 Trae",
+    forced["ok"] === true && forced["style"] === "trae"
+    && forced["force_attempted"] === true && forced["force_rewrite"] === true
+    && forced["force_failed"] === false,
+    JSON.stringify(forced));
+
+  const structure = await compose(url, {
+    text: "这次针对这个显示结构研究后做一次更新和优化，主要目的是让信息结构更清晰，"
+      + "现在的优化后都堆成一坨，非常不适合观看",
+    action: "deep", style: "trae",
+  });
+  check("显示结构任务使用 8 段任务单并给设计结论",
+    structure["ok"] === true
+    && last().prompt.includes("对象与入口")
+    && last().prompt.includes("诊断与目标")
+    && last().prompt.includes("方案要点")
+    && last().prompt.includes("不懂设计")
+    && last().prompt.includes("不要从工作区"),
+    last().prompt.slice(0, 200));
+
   check("deep 返回链路 pipeline",
     trae["pipeline"] === "v2", JSON.stringify(trae["pipeline"]));
   check("澄清返回可逐条回答的问题",
@@ -229,6 +253,18 @@ async function main(): Promise<void> {
   check("轻改仍按 hybrid_mode=light 走轻量模型",
     polish["ok"] === true && last().model === "light-model"
     && last().path.includes("/light/"), `model=${last().model} path=${last().path}`);
+  check("轻改提示词使用轻量约束",
+    last().prompt.includes("轻改") && last().prompt.includes("1.6 倍"),
+    last().prompt.slice(0, 200));
+
+  const lightCtx = await compose(url, {
+    text: "把这个按钮改一下", action: "polish",
+    context: { active_file: "web/settings.js" },
+  });
+  check("轻改指代不明时带最小事实",
+    lightCtx["ok"] === true && last().prompt.includes("<facts>")
+    && last().prompt.includes("web/settings.js") && last().model === "light-model",
+    last().prompt.slice(0, 260));
 
   const refine = await compose(url, {
     text: "第一版", action: "deep", style: "trae", refine: true,
@@ -246,7 +282,7 @@ async function main(): Promise<void> {
     JSON.stringify({ rubric: trae["rubric"], score: trae["score_after"] }));
 
   check("deep 返回变更摘要与提示词版本",
-    trae["prompt_version"] === "compose-2026-12-05-p8"
+    trae["prompt_version"] === "compose-2026-12-08-p10"
     && Boolean(trae["changes"]) && Number((trae["changes"] as Dict)["added"]) > 0,
     JSON.stringify({ v: trae["prompt_version"], c: trae["changes"] }));
 
@@ -255,7 +291,7 @@ async function main(): Promise<void> {
     headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
     body: JSON.stringify({
       event: "apply", action: "deep", style: "trae", pass: 1,
-      prompt_version: "compose-2026-12-05-p8",
+      prompt_version: "compose-2026-12-08-p10",
     }),
   });
   const fbJson = await fb.json() as Dict;

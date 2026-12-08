@@ -344,6 +344,24 @@ function cmpDeepContext() {
   };
 }
 
+/* 轻改的最小上下文：只在出现「这个 / 那个 / 它」时带当前文件与已挂引用，
+   用来把指代落到具体对象；不带附件、选区正文与仓库信号，保持轻量。 */
+function cmpLightContext() {
+  const active = (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideOpen)
+    ? String(state.ideOpen) : '';
+  return {
+    active_file: active,
+    refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
+      type: String(r.type || ''),
+      path: String(r.path || ''),
+      start: Number(r.start) || 0,
+      end: Number(r.end) || 0,
+      title: String(r.title || ''),
+      label: cmpRefLabel(r),
+    })),
+  };
+}
+
 /* ---------- 发送前预检（非阻塞：只提示缺什么，不拦发送） ----------
    目标：让用户的输入更容易被 AI 一次听懂。只做两件事：
    ① 输入停顿时判断「AI 会不会理解错」（指代 / 上下文 / 期望产出 / 多任务 / 约束）；
@@ -937,6 +955,103 @@ function cmpHideDeepPreview() {
   _deepPreview = null;
 }
 
+/* 预览展示：把「目标：…；…」拆成小标题 + 要点，避免长句堆成一整段。
+   只影响展示；应用时仍使用原始 seg，不改变生成文本。 */
+function cpSplitTop(text, seps) {
+  const out = [];
+  let cur = '';
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '（' || ch === '(' || ch === '【' || ch === '[') depth += 1;
+    else if (ch === '）' || ch === ')' || ch === '】' || ch === ']') depth = Math.max(0, depth - 1);
+    if (depth === 0 && seps.indexOf(ch) >= 0) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+function cpSplitLines(body) {
+  const raw = String(body || '').replace(/\r/g, '');
+  const items = [];
+  raw.split(/\n+/).forEach((line) => {
+    const t = line.trim();
+    if (!t) return;
+    // 括号外才拆：默认值 / 待确认里的分号不应被拆开
+    items.push.apply(items, cpSplitTop(t, ['；', ';', '。']));
+  });
+  const out = [];
+  items.forEach((it) => {
+    if (it.length <= 90) { out.push(it); return; }
+    // 仍很长的条目再按逗号拆一次，避免一行超过两三行
+    const parts = cpSplitTop(it, ['，', ',']);
+    if (parts.length > 1) out.push.apply(out, parts);
+    else out.push(it);
+  });
+  return out.filter(Boolean);
+}
+
+function cpAppendAnnotated(parent, text) {
+  const re = /（(待确认|默认)[^）]*）/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const span = document.createElement('span');
+    span.className = 'cp-anno';
+    span.dataset.kind = m[1];
+    span.textContent = m[0];
+    parent.appendChild(span);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+
+function cpRenderBlock(container, seg) {
+  const text = String(seg || '').trim();
+  // 「1. 我要完成什么：…」/「目标：…」：取出小标题
+  const m = /^(?:(\d+)[.、．]\s*)?([^：:\n]{1,20})[：:]\s*([\s\S]*)$/.exec(text);
+  let label = '';
+  let body = text;
+  // 纯 URL / 带路径的「label」不当作小节标题，避免把链接拆坏
+  const labelLike = m && m[2] && m[3] != null
+    && !/^https?:\/\//i.test(text) && !/[./\\]/.test(m[2]);
+  if (labelLike) {
+    label = m[2].trim();
+    body = m[3].trim();
+  }
+  if (label) {
+    const head = document.createElement('div');
+    head.className = 'cp-sec-head';
+    head.textContent = label;
+    container.appendChild(head);
+  }
+  const items = cpSplitLines(body);
+  const wrap = document.createElement('div');
+  wrap.className = label ? 'cp-sec-body' : 'cp-plain';
+  if (items.length > 1) {
+    // 已经是「1) / 2)」编号的步骤不再加圆点，避免出现「• 1)」双重编号。
+    // 用 some：长条目按分号拆开后可能只有首条带编号，仍按分行展示更稳。
+    const numbered = items.some((t) => /^\s*\d+[.)、．]/.test(t));
+    const list = document.createElement(numbered ? 'div' : 'ul');
+    list.className = 'cp-sec-list' + (numbered ? ' cp-sec-lines' : '');
+    items.forEach((t) => {
+      const row = document.createElement(numbered ? 'div' : 'li');
+      cpAppendAnnotated(row, t);
+      list.appendChild(row);
+    });
+    wrap.appendChild(list);
+  } else {
+    cpAppendAnnotated(wrap, items[0] || body);
+  }
+  container.appendChild(wrap);
+}
+
 /* 深度具体化预览：不直接覆盖输入框，先展示检查项 / 依据 / 假设 / 待确认，再决定应用。 */
 function cmpShowDeepPreview(before, data, pass) {
   const box = $('#compose-preview');
@@ -1008,7 +1123,13 @@ function cmpShowDeepPreview(before, data, pass) {
     if (removedN) cp.push('改写 ' + removedN + ' 行');
     bits.push(cp.join(' · '));
   }
-  meta.textContent = bits.join(' · ') || '未改动目标，只补了必要结构';
+  const metaBits = bits.length ? bits : ['未改动目标，只补了必要结构'];
+  metaBits.forEach((t) => {
+    const chip = document.createElement('span');
+    chip.className = 'cp-meta-chip';
+    chip.textContent = t;
+    meta.appendChild(chip);
+  });
 
   const text = document.createElement('div');
   text.className = 'cp-text';
@@ -1026,9 +1147,9 @@ function cmpShowDeepPreview(before, data, pass) {
       row.className = 'cp-block';
       const cb = document.createElement('input');
       cb.type = 'checkbox'; cb.className = 'cp-check'; cb.checked = true;
-      const body = document.createElement('span');
+      const body = document.createElement('div');
       body.className = 'cp-block-text';
-      body.textContent = seg;
+      cpRenderBlock(body, seg);
       const key = seg.replace(/\s+/g, '').slice(0, 24);
       if (beforeNorm && key && !beforeNorm.includes(key)) row.classList.add('cp-new');
       row.appendChild(cb); row.appendChild(body);
@@ -1061,6 +1182,12 @@ function cmpShowDeepPreview(before, data, pass) {
 
   const notes = document.createElement('div');
   notes.className = 'cp-notes';
+  if (assumptions.length || gaps.length || warnings.length) {
+    const cap = document.createElement('div');
+    cap.className = 'cp-notes-cap';
+    cap.textContent = '补充说明';
+    notes.appendChild(cap);
+  }
   assumptions.forEach((a) => {
     const row = document.createElement('div');
     const b = document.createElement('b'); b.textContent = '按此理解：';
@@ -1183,7 +1310,44 @@ function cmpShowDeepPreview(before, data, pass) {
       cmpComposeFeedback('clarify_ack', { action: 'deep', style: style });
       cmpHideDeepPreview(); cmpUpdateHint();
     };
-    acts.appendChild(go); acts.appendChild(know);
+    // 信息可能已经在上下文里：允许跳过澄清，直接按 Trae 分段扩写。
+    const danger = String((d.decision && d.decision.reason) || '').indexOf('危险') >= 0;
+    const forceBlocked = danger
+      || (d.force_attempted && (d.force_failed || d.force_rewrite === false));
+    const skip = document.createElement('button');
+    skip.type = 'button';
+    skip.className = 'cp-skip';
+    skip.textContent = '跳过补充，直接扩写';
+    skip.title = '信息可能已在上下文里：按 Trae 分段扩写，未知项写成（待确认）';
+    if (forceBlocked) {
+      skip.disabled = true;
+      skip.title = danger ? '该输入包含高风险操作，需先确认范围'
+        : '模型仍认为信息不足，请补充关键项后再试';
+    } else {
+      skip.onclick = () => {
+        if (!_deepPreview) return;
+        const inp = cmpInput();
+        if (!inp || String(inp.value) !== String(_deepPreview.before)) {
+          toast('输入已变化，请重新优化');
+          cmpHideDeepPreview();
+          return;
+        }
+        cmpComposeFeedback('skip_clarify', {
+          action: 'deep', style: style,
+          prompt_version: (_deepPreview.data || {}).prompt_version,
+          pipeline: (_deepPreview.data || {}).pipeline,
+          input_chars: String(_deepPreview.before || '').length,
+        });
+        improveInput('deep', '', {
+          style: 'trae',
+          before: _deepPreview.before,
+          pass: 1,
+          forceRewrite: true,
+          keepPreview: true,
+        });
+      };
+    }
+    acts.appendChild(go); acts.appendChild(skip); acts.appendChild(know);
   } else {
     acts.appendChild(apply); acts.appendChild(swap); acts.appendChild(refine); acts.appendChild(cancel);
   }
@@ -1202,8 +1366,9 @@ async function improveInput(action, targetLang, opts) {
   const inp = cmpInput();
   if (!inp) return;
   const isDeep = action === 'deep';
-  // 新一轮优化（非「再具体一点」）开始时，先撤掉上一张预览卡，避免和输入框内容错位
-  if (!isDeep || !o.refine) cmpHideDeepPreview();
+  // 新一轮优化（非「再具体一点」）开始时，先撤掉上一张预览卡，避免和输入框内容错位。
+  // 「跳过补充」保留旧预览：失败时用户还能回到原来的澄清问题。
+  if ((!isDeep || !o.refine) && !o.keepPreview) cmpHideDeepPreview();
   const before = (isDeep && o.before != null) ? String(o.before) : inp.value;
   const text = (isDeep && o.base) ? String(o.base).trim() : inp.value.trim();
   if (!text) { toast('先输入一些内容，再用 AI 优化'); inp.focus(); return; }
@@ -1222,6 +1387,11 @@ async function improveInput(action, targetLang, opts) {
       payload.context = cmpDeepContext();
       if (o.refine) payload.refine = true;
       if (o.style) payload.style = o.style;
+      if (o.forceRewrite) payload.force_rewrite = true;
+    } else if (/(这个|那个|它|上面|刚才|这段|这里)/.test(text)) {
+      // 轻改默认不带上下文；只有指代不明且确实有当前文件 / 引用时才带最小事实。
+      const lctx = cmpLightContext();
+      if (lctx.active_file || lctx.refs.length) payload.context = lctx;
     }
     const r = await api('/api/compose', payload);
     if (mine !== _improveSeq) return;  // 期间又发起了新的优化 / 已按建议改写 / 已发送
@@ -1236,6 +1406,13 @@ async function improveInput(action, targetLang, opts) {
     if (isDeep) {
       // 深改不直接覆盖：先给预览，应用时才写回输入框
       cmpShowDeepPreview(before, r, o.pass || 1);
+      if (o.forceRewrite) {
+        if (r.force_rewrite === false) {
+          toast('该输入包含高风险操作，仍需先确认范围');
+        } else if (r.force_failed) {
+          toast('模型仍认为信息不足，已保留澄清；可补充关键项后再试');
+        }
+      }
       cmpSetHint('深度具体化完成 · 在预览里确认');
       cmpImproveFx(btn, 'done');
       return;
@@ -1248,11 +1425,15 @@ async function improveInput(action, targetLang, opts) {
       action: action || 'polish', prompt_version: r.prompt_version,
       input_chars: before.length, output_chars: out.length,
     });
-    if (Array.isArray(r.warnings) && r.warnings.length) toast(String(r.warnings[0]));
+    if (Array.isArray(r.warnings) && r.warnings.length) {
+      toast(r.warnings.slice(0, 2).map(String).join('；'));
+    }
+    const delta = out.length - before.length;
+    const deltaText = delta === 0 ? '字数不变' : (delta > 0 ? '+' + delta + ' 字' : delta + ' 字');
     cmpImproveFx(btn, 'done');
     if (r.intent) {
       const el = $('#composer-hint');
-      if (el) el.innerHTML = '意图：' + escapeHtml(r.intent) + ' · 已优化 · ' +
+      if (el) el.innerHTML = '意图：' + escapeHtml(r.intent) + ' · 已优化（' + deltaText + '） · ' +
         '<button type="button" class="cmp-undo">撤销</button>';
       const b = el.querySelector('.cmp-undo');
       if (b) b.onclick = () => { inp.value = before; autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); };

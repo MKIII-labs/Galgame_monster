@@ -134,6 +134,22 @@ function ideUpdateActiveButtons(rel) {
     mdToolBtn.classList.toggle('hidden', !ideMdEligible(mdRel));
     mdToolBtn.classList.toggle('active', !!(g.md && g.mdActive));
   }
+  idePreviewSyncBtn(rel);
+}
+
+/** HTML / HTM 文件才显示「网页预览」按钮，避免普通代码文件出现无效入口。 */
+function idePreviewEligible(rel) {
+  return /\.html?$/i.test(String(rel || ''));
+}
+
+function idePreviewSyncBtn(relIn) {
+  const btn = $('#ide-preview-btn');
+  if (!btn) return;
+  const can = idePreviewEligible(relIn == null ? state.ideOpen : relIn);
+  const box = $('#ide-preview');
+  btn.classList.toggle('hidden', !can);
+  btn.classList.toggle('active', can && !!box && !box.classList.contains('hidden'));
+  btn.title = can ? 'HTML 预览（会先保存当前文件）' : '网页预览';
 }
 
 /* 开合分屏：开时把当前文件复制到右栏（VS Code 的 Split Editor），关时把右栏标签并回左栏 */
@@ -769,7 +785,11 @@ function ideShowView(kind) {
   const wrap = ideGroupWrap(g.id);
   const pv = document.getElementById('ide-preview');
   if (wrap && pv && !pv.classList.contains('hidden') && pv.parentElement === wrap) {
-    const keep = (kind === 'editor' && /\.html?$/i.test(g.open || ''));
+    const inp = $('#ide-preview-url');
+    const devUrl = !!(inp && /^https?:\/\//i.test(inp.value || ''));
+    // 同一个 HTML / dev server 预览保留；切到另一个 HTML 时先收起，避免预览停留在旧文件。
+    const keep = kind === 'editor' && idePreviewEligible(g.open || '')
+      && (idePreviewRel === g.open || devUrl);
     if (!keep) { try { idePreviewToggle(false); } catch (e) { /* 忽略 */ } }
   }
   if (kind !== 'editor') ideAdoptRichNode(kind);
@@ -3374,6 +3394,8 @@ function ideInlineAsk() {
    沙箱目录由后端临时挂到 127.0.0.1:<随机端口>（只读、只监听本机），
    也可以直接填自己的 dev server 地址。关掉面板就把临时服务停掉。 */
 let idePreviewBase = '';
+// 当前静态预览的文件（dev server / PDF 预览时为空）；用于切 HTML 文件时判断是否要换预览。
+let idePreviewRel = '';
 
 /* 预览桥：app/preview.py 会往沙箱 HTML 和本机 dev server 代理的 HTML 注入脚本，负责
    ① 元素选择（悬停高亮 + 点击回传选择器 / 样式 / HTML）
@@ -3567,6 +3589,13 @@ async function idePreviewToggle(force) {
   if (!box) return;
   const show = (typeof force === 'boolean') ? force : box.classList.contains('hidden');
   if (!show) { await idePreviewClose(); return; }
+  const rel = state.ideOpen || '';
+  const isHtml = idePreviewEligible(rel);
+  // 静态预览读的是磁盘文件：有未保存改动时先保存，避免预览的是旧内容。
+  if (isHtml && state.ideDirtyMap[rel]) {
+    const saved = await saveIdeFileAt(rel);
+    if (!saved) return;
+  }
   // 预览节点跟着当前分组走：另一栏的编辑器不会被盖住
   const wrap = ideActiveWrap();
   if (wrap && box.parentElement !== wrap) wrap.appendChild(box);
@@ -3575,8 +3604,6 @@ async function idePreviewToggle(force) {
   box.classList.remove('hidden');
   const inp = $('#ide-preview-url');
   const frame = $('#ide-preview-frame');
-  const rel = state.ideOpen || '';
-  const isHtml = /\.html?$/i.test(rel);
   // 输入框跟当前文件对齐；已经填了 dev server 地址就不覆盖
   if (inp && (!inp.value || (isHtml && !/^https?:\/\//i.test(inp.value)))) {
     inp.value = isHtml ? rel : 'http://localhost:5173';
@@ -3584,9 +3611,11 @@ async function idePreviewToggle(force) {
   // 当前打开的就是网页：直接渲染出来，不用再多点一次「打开」
   if (isHtml && frame && !frame.getAttribute('src') && inp && inp.value === rel) {
     await idePreviewOpen();
+    idePreviewSyncBtn();
     return;
   }
   if (inp) inp.focus();
+  idePreviewSyncBtn();
 }
 
 async function idePreviewOpen() {
@@ -3602,8 +3631,10 @@ async function idePreviewOpen() {
   }
   // 已经是代理地址（智能体打开 / 重复点「打开」）：不要再套一层代理
   if (idePreviewBase && v.indexOf(idePreviewBase) === 0) {
+    idePreviewRel = '';
     idePreviewResetBridge();
     frame.src = v;
+    idePreviewSyncBtn();
     return;
   }
   // 本机 dev server：走后端反向代理，才能注入预览桥（控制台 / 元素选择）
@@ -3615,13 +3646,17 @@ async function idePreviewOpen() {
     } catch (e) { return toast('预览代理启动失败：' + e); }
     if (!r || !r.ok) return toast((r && r.error) || '预览代理启动失败');
     idePreviewBase = r.base || '';
+    idePreviewRel = '';
     idePreviewResetBridge();
     frame.src = r.url;
+    idePreviewSyncBtn();
     return;
   }
   if (/^https?:\/\//i.test(v)) {
+    idePreviewRel = '';
     idePreviewResetBridge();
     frame.src = v;
+    idePreviewSyncBtn();
     return;
   }
   let r = null;
@@ -3630,8 +3665,10 @@ async function idePreviewOpen() {
   } catch (e) { return toast('预览启动失败：' + e); }
   if (!r || !r.ok) return toast((r && r.error) || '预览启动失败');
   idePreviewBase = r.base || '';
+  idePreviewRel = v;
   idePreviewResetBridge();
   frame.src = r.url;
+  idePreviewSyncBtn();
 }
 
 /* 智能体 open_preview 工具返回代理地址后，由对话流直接打开预览面板。 */
@@ -3643,8 +3680,10 @@ function idePreviewOpenProxy(url) {
   const inp = $('#ide-preview-url');
   if (inp) inp.value = url;
   idePreviewBase = url;
+  idePreviewRel = '';
   idePreviewResetBridge();
   frame.src = url;
+  idePreviewSyncBtn();
 }
 
 function idePreviewReload() {
@@ -3663,6 +3702,7 @@ async function idePreviewClose() {
   if (box) box.classList.add('hidden');
   const frame = $('#ide-preview-frame');
   if (frame) frame.removeAttribute('src');
+  idePreviewRel = '';
   idePreviewResetBridge();
   idePreviewConsoleToggle(false);
   if (idePreviewBase) {
@@ -3670,6 +3710,7 @@ async function idePreviewClose() {
     try { await api('/api/ide/preview/stop', { session_id: state.sessions.current }); }
     catch (e) { /* 停不掉就下次启动时复用 */ }
   }
+  idePreviewSyncBtn();
 }
 
 /* ---------------- Markdown 预览（右半屏） ----------------
@@ -4361,9 +4402,11 @@ async function ideTexShowPdf(pdfRel) {
   } catch (e) { return toast('打开 PDF 失败：' + e); }
   if (!r || !r.ok) return toast((r && r.error) || '打开 PDF 失败');
   idePreviewBase = r.base || '';
+  idePreviewRel = '';
   if (inp) inp.value = pdfRel;
   box.classList.remove('hidden');
   frame.src = r.url;
+  idePreviewSyncBtn();
 }
 
 async function ideTexBuild() {

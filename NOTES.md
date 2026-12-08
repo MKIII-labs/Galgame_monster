@@ -15671,3 +15671,71 @@
 - 验证：修复前新步骤 top=-866 / 审批卡 -923 / 子代理 -875，均不可见；修复后分别 top=142 / 142 / 152，全部可见。1.8s 后折叠头刷新仍保持可见；模拟 delta 后 hold=false、distance=0；用户上翻后 pinned=false；点回到底部 distance=0。DOM 矩阵 19 项通过（超高卡以底边可见为准），可控 SSE 16 事件 0 异常，`node --check` 通过。
 - 报告：`docs/test-reports/follow-smart-window-20261208.md` 第七节。
 - 相关代码：`web/follow.js`、`web/stream/stream-core.js`。
+
+## [2026-12-08] 深度具体化：澄清预览支持「跳过补充，直接扩写」
+
+- 问题：输入信息其实已在工作目录 / 会话上下文里，但路由器或模型仍判定 clarify，预览只给问题，用户被卡在「补充信息」。
+- 方案：
+  - 前端澄清预览新增「跳过补充，直接扩写」：以 `style=trae` + `force_rewrite=true` 重新请求，保留原预览直到新结果返回。
+  - 服务端 `force_rewrite`：路由器按 trae 走 rewrite；模型若仍返回 clarify，忽略其 style 并按 Trae 处理；若正文仍是纯问题，再用 `FORCE_REWRITE_RULE` 强制重写一次（source=`compose_deep_force`）。
+  - 安全边界：危险/不可逆输入的 route 仍为 clarify，`forceOk=false`，不会被跳过；前端根据 `decision.reason` 或 `force_attempted/force_rewrite/force_failed` 禁用按钮。
+  - 返回新增 `force_attempted / force_rewrite / force_failed`；反馈事件新增 `skip_clarify`。
+- 验证：`tsc --noEmit` 通过；`compose-deep` 集成 1/1 通过（含新增「模型先给问题也会被强制改为 Trae」）；compose 相关单测 54/54 通过；headless Edge 实测按钮出现、请求带 `style=trae&force_rewrite=true`、结果切到「深度具体化预览」，危险输入按钮禁用，控制台 0 报错。
+- 相关文件：`web/composer.js`、`web/css/base-composer.css`、`ts/apps/server/src/api/compose.ts`、`ts/tests/integration/compose-deep.ts`。
+
+## [2026-12-08] 深度具体化预览：长段落改为「小标题 + 要点」
+
+- 问题：深度具体化预览把「目标 / 对象与范围 / 交付物 / 约束 / 验收」各压成一整段长句，5 段堆在一起很难扫读。
+- 方案：
+  - 新增预览分组：识别 `目标：` / `1. 我要完成什么：` 这类小标题，标题单独成行；正文按换行、中文分号、句号拆成要点，括号内的「默认 / 待确认」不拆。
+  - 超过 90 字的长条目再按逗号拆一次；「（待确认：…）」「（默认：…）」就地标色，减少来回对照底部说明。
+  - 每个段落变成独立卡片（细边框 + 勾选框），新增段落保留左侧绿条；顶部元信息改为 chip，底部补「补充说明」小标题。
+  - 只改展示：勾选应用后仍写回原始 seg，不改变发给执行 AI 的文本。
+- 验证（headless Edge）：Trae 样例 5 个小标题正确，对象与范围拆 4 条、约束 3 条、验收 3 条；任务单 5 个小标题正确；应用后输入框与原始文本完全一致（493 字）；控制台 0 报错。
+- 相关文件：`web/composer.js`、`web/css/base-composer.css`。
+
+## [2026-12-08] 显示结构任务：8 段任务单 + 设计结论 + 对象待确认
+
+- 问题：用户说「这个显示结构 / 信息结构太乱」时，普通 Trae 扩写只给 3–5 段泛化指令；7 段任务单虽然结构清楚，但内容偏流程、缺少具体结论，还会把「需要什么视觉风格」反过来问用户，不懂设计的用户拿不到可执行方案。截图版提示词还会把「这个」误判成工作区里的同名 HTML 文件，目标发生偏移。
+- 方案：
+  - 新增 `needsStructureBrief(text)`：命中显示结构 / 信息层级 / 排版 / 可读性 / 堆叠 / 拥挤 / 分组 / 缩进 / 间距等词且含优化 / 重构 / 调整等动作时，直接走 rewrite，不再因「这个 / 当前」反复澄清。
+  - `STRUCTURE_BRIEF_RULE` 扩为 8 段：任务、对象与入口、诊断与目标、方案要点（具体结论）、执行步骤、验收（操作 + 预期）、不要动的边界、风险与待确认。
+  - 「方案要点」必须给结论：分组方案、层级与视觉规范、间距尺度（组间距 > 组内间距 > 行内间距）、信息密度与渐进披露、信息取舍；执行步骤写「改什么 → 改成什么」并与结论逐条对应。
+  - 第一版规则实跑后，模型把规则原样抄进 text（只写「给具体档位」，没有具体数值）。规则加入「禁止把本规则的句子原样抄进 text」和「参考写法」（四组名称、16/14/12px 字号、24/12/8px 间距）后，输出才变成可直接照做的结论。
+  - 面向不懂设计的用户：字号 / 间距 / 分组数量 / 折叠策略由模型给专业默认值并写进 assumptions，不反向要求用户提供；只对具体页面、覆盖范围、已有品牌规范保留待确认。
+  - 「诊断与目标」要求指到具体区域 / 元素，不能只写「乱 / 挤」；验收覆盖层级可辨、间距成组、快速定位与信息完整性。
+  - 「对象与入口」明确：原文与 `<facts>` 无法确认对象时写「待确认」，不要从工作区挑同名 / 同类文件当目标；候选文件只能标「候选（需确认）」。
+  - 结构任务跳过 few-shot 示例，也不叠加宣传页口径的 `QUALITY_EXPANSION_RULE`；第二遍使用 `STRUCTURE_REFINE_RULE` 补设计结论，而不是走普通「只补约束 / 验收」。
+  - 长度：正文控制在 1200 字以内；校验上限放宽为 `max(3 倍, 1400)`，避免短输入写完整方案时误报。
+  - 预览对编号条目使用 `cp-sec-lines`（div 行）而不是 `ul > li`；判断改为 `some`，长条目按分号拆开后仍不会出现「• 1)」双重编号。
+  - 提示词版本升级为 `compose-2026-12-08-p10`（与同日的轻改更新共用版本号）。
+- 验证：`tsc --noEmit` 通过；compose 相关单测 29/29 通过；`compose-deep` 集成 1/1 通过；headless Edge 实测 8 个小标题齐全、方案要点 5 行 / 执行步骤 4 行均无圆点、应用后输入文本不变、控制台 0 报错。真实模型探针（原始输入、style=auto）：8 段齐全，1184 字；方案要点给出四组名称与 24/12/8px 间距、16/14/12px 字号；执行步骤、验收、边界、风险均逐条换行；验收含信息完整性；无 warnings。
+- 相关文件：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/router.ts`、`ts/apps/server/src/api/compose/validate.ts`、`web/composer.js`、`web/css/base-composer.css`、`ts/tests/unit/compose_router.test.ts`、`ts/tests/unit/util_compose_prompt.test.ts`、`ts/tests/integration/compose-deep.ts`。
+
+## [2026-12-08] 轻改质量更新：更像轻改，扩写给结论
+
+- 问题：轻改（`polish` / `shorten` / `expand` / `spec` / `translate`）规则偏泛；真实模型探针里 `expand` 只把原句换了个说法，`spec` 写「验收标准：原文未说明」，`polish` 遇到「那个按钮」只能反复待确认；轻改也没有自己的质量护栏。
+- 方案：
+  - `polish` 明确只做三件事：指代落地、补动作 / 产出、修口语；不新增任务 / 范围 / 验收段，不写成任务单；待确认最多 1 处且放句末；短输入允许补全对象，但尽量不超过原文 1.6 倍。
+  - `expand` 要求把每个原文要点补成可执行细节（对象、动作、可观察结果 / 验收），补行业通用维度并标「（默认：…）」；原文几条输出仍几条，不新增顶层条目；目标 1.5–2.5 倍。
+  - `shorten` 明确 50–70%，必须保留事实、数字、版本、路径、链接、否定 / 限制；输出必须比原文短。
+  - `spec` 四行都要有内容；缺失的给可验证默认值并标「（默认：…）」，禁止「原文未说明」占位。
+  - `translate` 保留代码、URL、路径、版本、数字与专有名词，术语前后一致。
+  - 轻改默认仍不带上下文；只有出现「这个 / 那个 / 它」且当前有 IDE 文件 / 已挂引用时，前端才带最小上下文（active_file + refs，不含附件、选区正文、仓库信号），服务端拼进 `<facts>`，用于把指代落到具体对象。
+  - 轻改 JSON 新增 `assumptions`；默认 / 推断放 assumptions，gaps 最多 2 条且不重复默认值。
+  - `validateCompose` 新增轻改护栏：`polish` 超过 `max(1.8 倍, +60 字)`、`shorten` 没变短、`expand` 少于 1.15 倍、`spec` 缺标签或有占位、`translate` 目标语言不完整，都只给 warning。
+  - 前端轻改成功后提示「已优化（+N 字 / -N 字）」，最多显示 2 条 warning；保留撤销。
+  - 提示词版本统一为 `compose-2026-12-08-p10`。
+- 验证：`tsc --noEmit` 通过；compose 相关单测 55/55 通过；`compose-deep` 集成 1/1 通过；`node --check web/composer.js` 通过。真实模型探针：带 `active_file=web/settings.js` 的「那个按钮」输出落到该文件、无过扩写误报；`expand` 给出字段 / 校验 / 错误提示 / 跳转 / 移动端默认；`spec` 给出可验证的默认验收；`shorten` 保留 3.9.0→3.9.1 与全部步骤。
+- 相关文件：`ts/apps/server/src/api/compose.ts`、`ts/apps/server/src/api/compose/validate.ts`、`web/composer.js`、`ts/tests/unit/util_compose_prompt.test.ts`、`ts/tests/unit/compose_validate.test.ts`、`ts/tests/integration/compose-deep.ts`。
+
+## [2026-12-08] IDE：HTML 文件直接预览
+
+- 问题：IDE 已有 `#ide-preview` 预览面板和 `/api/ide/preview/start` 静态服务，但顶栏 `#ide-preview-btn` 从未在 HTML 文件时显示；用户只能从命令面板「网页预览」或智能体打开，缺少可见入口。
+- 方案：
+  - 新增 `idePreviewEligible()`（`.html` / `.htm`）与 `idePreviewSyncBtn()`；`ideUpdateActiveButtons()` 时按当前文件显示 / 隐藏按钮，并同步预览打开时的 active 态。
+  - 点预览前若有未保存改动，先 `saveIdeFileAt()` 再启动静态预览，保证预览读到最新内容；按钮 title 注明「会先保存当前文件」。
+  - 记录 `idePreviewRel`：同一个 HTML / dev server 预览保留；切到另一个 HTML 或普通文件时收起，避免预览停在旧文件。
+  - 打开 / 关闭 / 代理预览 / PDF 预览都同步按钮状态；PDF 仍走原 LaTeX 路径。
+- 验证：`node --check web/ide-core.js` 通过；`ide-tools` 集成 1/1 通过。headless Edge + 临时沙箱：HTML 文件按钮可见；点击后预览面板打开，frame src 返回 200 且包含 HTML 标记；未保存改动保存后预览读到的是新内容（DIRTY 而非 OK）；切到 `app.js` 后面板关闭、按钮隐藏；再打开 HTML 按钮恢复。测试环境控制台只有 Monaco worker 的 Not Found，预览逻辑 0 异常。
+- 相关文件：`web/ide-core.js`。

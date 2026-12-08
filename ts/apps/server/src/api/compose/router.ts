@@ -42,11 +42,20 @@ const MULTI_MARK_RE = /(先.{0,20}再|然后|最后|同时|顺便|另外|并且|
 /** 设计 / 成品交付类要求：这类输入的质量词必须展开成可检验维度，否则等于没写。 */
 const DESIGN_RE = /(页面|网页|宣传|落地页|海报|演示文稿|幻灯片|PPT|封面|UI|设计稿|landing)/i;
 const QUALITY_RE = /(高质量|高品质|现代化|专业|精美|美观|好看|沉浸|质感|风格|视觉|交互|动效|响应式|性能|流畅|完整)/g;
+/** 显示结构 / 信息层级 / 排版可读性：需要 8 段任务单，而不是普通 3–5 段扩写。 */
+const STRUCTURE_RE = /(显示结构|信息结构|信息层级|层级划分|排版|可读性|堆叠|拥挤|挤成|浏览体验|分组|分区|缩进|间距)/;
 
 /** 是否需要把“高质量 / 现代化”等主观要求展开为可检验维度。 */
 export function needsQualityExpansion(text: string): boolean {
   const s = String(text ?? "");
   return DESIGN_RE.test(s) && countMatches(s, QUALITY_RE) >= 2;
+}
+
+/** 是否是「显示结构 / 信息层级」类任务：需要更细的分区与验收。 */
+export function needsStructureBrief(text: string): boolean {
+  const s = String(text ?? "").trim();
+  if (s.length < 18 || !STRUCTURE_RE.test(s)) return false;
+  return /(优化|重构|更新|整理|改版|清晰|重排|调整)/.test(s);
 }
 
 /** 任务类型：给常见真实任务注入对应的检查清单。 */
@@ -148,6 +157,11 @@ export function routeCompose(input: string, opts: RouteInput): Route {
   }
   if (opts.requestedStyle === "trae") {
     return { ...base, mode: "rewrite", confidence: 0.9, reason: "用户指定扩写" };
+  }
+  // 显示结构 / 信息层级类任务：即使原文有「这个 / 之前」等指代，也先按结构化改写，
+  // 由提示词里的「对象与入口」把不确定目标写成待确认，而不是反复追问。
+  if (needsStructureBrief(text)) {
+    return { ...base, mode: "rewrite", confidence: 0.78, reason: "显示结构 / 信息层级优化" };
   }
 
   if (!contextLike) {

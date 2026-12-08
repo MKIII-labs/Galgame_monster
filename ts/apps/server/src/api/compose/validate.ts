@@ -31,6 +31,10 @@ export interface ValidateInput {
   rubricMissing: string[];
   expectedMode?: "clarify" | "rewrite" | "brief";
   language?: "zh" | "en";
+  /** 翻译目标语言：只用于 translate 的完整性提示。 */
+  target?: string;
+  /** 显示结构 / 信息层级类任务：允许更长（8 段任务单）。 */
+  structure?: boolean;
 }
 
 export interface ValidateResult {
@@ -125,8 +129,48 @@ export function validateCompose(input: ValidateInput): ValidateResult {
     if (cjk > latin) violations.push("输出语言应为英文");
   }
 
-  if (input.action === "spec" && nonEmptyLines(text).length < 4) {
-    violations.push("规格必须包含目标 / 范围 / 不要动 / 验收四段");
+  if (input.action === "spec") {
+    if (nonEmptyLines(text).length < 4) {
+      violations.push("规格必须包含目标 / 范围 / 不要动 / 验收四段");
+    }
+    const need = [
+      { re: /目标\s*[:：]/, name: "目标" },
+      { re: /(改动范围|范围)\s*[:：]/, name: "改动范围" },
+      { re: /(不要动|不要改动|边界)\s*[:：]/, name: "不要动" },
+      { re: /(验收标准|验收)\s*[:：]/, name: "验收标准" },
+    ];
+    const missing = need.filter((x) => !x.re.test(text)).map((x) => x.name);
+    if (missing.length) violations.push("规格缺少：" + missing.join("、"));
+    if (/(^|\n)\s*(?:目标|改动范围|不要动|验收标准)\s*[:：]\s*(?:原文未说明|未说明|待确认)\s*(?:\n|$)/.test(text)) {
+      warnings.push("规格里还有未填写的占位");
+    }
+  }
+
+  // 轻改的质量护栏：只提示、不拦，避免模型把轻改做成深改或没改到点子上。
+  if (input.action === "polish") {
+    // 短输入补全对象（如补一个文件名）本来就会变长，给 +60 字的余量。
+    if (text.length > Math.max(original.length * 1.8, original.length + 60)) {
+      warnings.push("轻改扩写过多，建议改用深度具体化");
+    }
+    const pending = (text.match(/（待确认/g) ?? []).length;
+    if (pending > 1) warnings.push("轻改的待确认超过 1 处");
+  }
+  if (input.action === "shorten" && text.length >= original.length) {
+    warnings.push("精简后没有变短");
+  }
+  if (input.action === "expand" && text.length < original.length * 1.15) {
+    warnings.push("扩写幅度较小，可能没有补出可执行细节");
+  }
+  if (input.action === "translate" && input.target) {
+    const target = input.target.toLowerCase();
+    const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    const latin = (text.match(/[a-z]/gi) ?? []).length;
+    if (/(英文|英语|english|\ben\b)/.test(target) && cjk > latin) {
+      warnings.push("译文可能没有翻译完整（中文仍多于英文）");
+    }
+    if (/(中文|汉语|chinese|\bzh\b)/.test(target) && latin > cjk) {
+      warnings.push("译文可能没有翻译完整（英文仍多于中文）");
+    }
   }
 
   // 优化 ≠ 执行：出现执行旁白或模板占位符，说明模型直接做了任务而不是给指令。
@@ -189,7 +233,10 @@ export function validateCompose(input: ValidateInput): ValidateResult {
     warnings.push("原文的否定/限制可能丢失");
   }
 
-  const cap = Math.max(original.length * 1.8, original.length + 600);
+  // 结构任务要写诊断与方案结论，短输入也可能产出千字任务单。
+  const cap = input.structure
+    ? Math.max(original.length * 3, 1400)
+    : Math.max(original.length * 1.8, original.length + 600);
   if (text.length > cap) warnings.push("输出明显长于原文，请确认没有扩写成新需求");
 
   return { violations, warnings };
@@ -204,7 +251,8 @@ export function buildRepairPrompt(
       + '"text":"...","assumptions":["..."],"gaps":["..."],'
       + '"rubric":{"goal_preserved":0,"factual_grounding":0,"actionability":0,'
       + '"structure":0,"voice":0,"clarification_fit":0}}'
-    : '{"intent":"写作|翻译|代码|提问|闲聊|其他","text":"...","gaps":["..."]}';
+    : '{"intent":"写作|翻译|代码|提问|闲聊|其他","text":"...",'
+      + '"assumptions":["..."],"gaps":["..."]}';
   const contractBroken = violations.some((v) =>
     v.includes("给执行 AI 的指令") || v.includes("缺少指令结构"));
   return "你是 JSON 修复器。上一次输出不合格。只修复 JSON 结构与下列违规项。\n"

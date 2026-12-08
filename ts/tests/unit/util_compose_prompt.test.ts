@@ -28,7 +28,9 @@ describe("compose 提示词：结构保持", () => {
   });
 
   test("spec 固定四行", () => {
-    expect(composeRuleFor("spec", "", false, "auto")).toContain("正好四段");
+    const rule = composeRuleFor("spec", "", false, "auto") || "";
+    expect(rule).toContain("分成这四行");
+    expect(rule).toContain("验收标准");
   });
 
   test("deep/trae 单段输入必须拆成 3–5 段，不能压成一整段", () => {
@@ -54,6 +56,66 @@ describe("compose 提示词：结构保持", () => {
   test("deep 的澄清结果至少两行", () => {
     const deep = composeRuleFor("deep", "", false, "trae") || "";
     expect(deep).toContain("2–4 行澄清请求");
+  });
+
+  test("显示结构类任务使用 8 段任务单，并要求给出设计结论", () => {
+    const rule = composeRuleFor("deep", "", false, "trae", true);
+    expect(rule).toContain("对象与入口");
+    expect(rule).toContain("诊断与目标");
+    expect(rule).toContain("方案要点");
+    expect(rule).toContain("不懂设计");
+    expect(rule).toContain("禁止把本规则的句子原样抄进 text");
+    expect(rule).toContain("每步一行");
+    expect(rule).toContain("不要从工作区");
+    expect(rule).toContain("组间距 24px");
+    expect(rule).toContain("组内条目 12px");
+    expect(rule).toContain("信息完整性");
+    expect(rule).toContain("不要要求用户提供");
+    expect(rule).toContain("1200 字");
+    const prompt = buildComposePrompt(rule || "", "deep", "优化信息层级", { structure: true });
+    expect(prompt).toContain("对象与入口");
+    expect(prompt).not.toContain("示例（只学结构与口径");
+  });
+
+  test("结构任务第二遍补设计结论，不回到普通第二遍规则", () => {
+    const refine = composeRuleFor("deep", "", true, "trae", true) || "";
+    expect(refine).toContain("第二遍");
+    expect(refine).toContain("方案要点");
+    expect(refine).not.toContain("只补上一版缺少的约束");
+  });
+
+  test("轻改各动作有独立的质量约束", () => {
+    const polish = composeRuleFor("polish", "", false, "auto") || "";
+    expect(polish).toContain("轻改");
+    expect(polish).toContain("1.6 倍");
+    expect(polish).toContain("不要插在句子中间");
+    expect(polish).not.toContain("验收标准：");
+
+    const shorten = composeRuleFor("shorten", "", false, "auto") || "";
+    expect(shorten).toContain("50–70%");
+    expect(shorten).toContain("数字");
+    expect(shorten).toContain("否定");
+
+    const expand = composeRuleFor("expand", "", false, "auto") || "";
+    expect(expand).toContain("可执行细节");
+    expect(expand).toContain("1.5–2.5 倍");
+    expect(expand).toContain("原文几条");
+
+    const spec = composeRuleFor("spec", "", false, "auto") || "";
+    expect(spec).toContain("验收标准");
+    expect(spec).toContain("默认");
+
+    const translate = composeRuleFor("translate", "英文", false, "auto") || "";
+    expect(translate).toContain("URL");
+    expect(translate).toContain("专有名词");
+  });
+
+  test("轻改提示词可携带最小事实", () => {
+    const prompt = buildComposePrompt("轻改", "polish", "把这个按钮改一下", {
+      ctxBlock: "\n\n<facts>\n[f2] kind=active_file source=editor value=web/settings.js\n</facts>",
+    });
+    expect(prompt).toContain("<facts>");
+    expect(prompt).toContain("web/settings.js");
   });
 
   test("第二遍具体化也要求保持分行", () => {

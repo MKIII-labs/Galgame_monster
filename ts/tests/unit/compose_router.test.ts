@@ -1,7 +1,7 @@
 /** 策略路由：clarify / rewrite / brief、领域与语言。 */
 import { describe, expect, test } from "bun:test";
 import {
-  needsQualityExpansion, routeCompose, routePromptBlock, taskKindOf,
+  needsQualityExpansion, needsStructureBrief, routeCompose, routePromptBlock, taskKindOf,
 } from "../../apps/server/src/api/compose/router.ts";
 
 const noCtx = {
@@ -67,6 +67,15 @@ describe("compose 路由", () => {
     });
     expect(block).toContain("lint 与单元测试");
     expect(block).toContain(".gitignore");
+  });
+
+  test("显示结构 / 信息层级类任务 → rewrite，不因指代反复追问", () => {
+    const s = "这次针对这个显示结构研究后做一次更新和优化，主要目的是让信息结构更清晰，"
+      + "现在的优化后都堆成一坨，非常不适合观看";
+    expect(needsStructureBrief(s)).toBe(true);
+    expect(routeCompose(s, noCtx).mode).toBe("rewrite");
+    // 短小的样式微调不该套 8 段任务单
+    expect(needsStructureBrief("调整按钮间距")).toBe(false);
   });
 
   test("帮我看看怎么…是明确任务，不再误判为缺对象", () => {
