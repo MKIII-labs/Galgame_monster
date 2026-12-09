@@ -109,7 +109,7 @@ import { visionAttachments } from "../domain/agent/toolsMedia.ts";
 import { imageAttachment } from "../domain/agent/attachmentRead.ts";
 import { cleanAssistantText, AUTHORIZE_RE, looksLikeQuestion, MSG_PSEUDO_CALL, stripFinalBareCalls } from "../domain/chat/nudge.ts";
 import {
-  autoContinueReason, budgetHint, failDiagnose, memoryOrganizeHint, planCanInherit,
+  attemptMemoText, autoContinueReason, budgetHint, failDiagnose, memoryOrganizeHint, planCanInherit,
   planHealthHint, planPendingLine, planReadyHint,
   planReplanHint, planRetroHint, planSyncHint, progressHint, summarizeReasoning,
 } from "../domain/chat/stepctx.ts";
@@ -897,6 +897,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         delete row["acceptance"];
         taskState.reset(row);
         taskState.setGoal(row, gtxt);
+        delete row["attempt_memo"];   // 新任务不继承上一轮失败尝试的半成品
       }
     }
     row["updated_at"] = Date.now() / 1000;
@@ -1900,7 +1901,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let turnFinished = false;
   let obsRetries = 0;   // 本轮传输重试次数（[chat-obs] 可观测）
   let obsRewinds = 0;   // 本轮因重试回滚正文的次数（观测面板用）
-  let attemptMemo = ""; // 上次失败尝试被回滚的正文，保留其推理要点给下一次 attempt
+  // 上次失败尝试的半成品（推理 + 已写正文），跨轮 / 续跑时从会话恢复
+  let attemptMemo = strOf(row["attempt_memo"]).trim();
   // 收尾验收子代理：finish 前独立复核，不通过就把差距回灌让主模型返工。
   let reviewAttempts = 0;
   let reviewWarned = false;
@@ -2372,8 +2374,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
         const reqMessages = attemptMemo
           ? [...messages, {
             role: "user",
-            content: "【上一次尝试已回滚，保留的推理要点】\n" + attemptMemo
-              + "\n请在此基础上接着做：不要重复已经排除的路径，也不要从头重新分析。",
+            content: "【上一次尝试的半成品（正文已回滚，推理与已写内容已保留）】\n" + attemptMemo
+              + "\n请在此基础上接着做：不要重复已经排除的路径，也不要从头重写。",
           }]
           : messages;
         res = await streamChat(p.key, p.url, p.model, reqMessages, {
@@ -2414,9 +2416,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
         roundAttempt += 1;
         retryTotal += 1;
         obsRetries += 1;
-        // 半成品保留：正文回滚，但把这次尝试的推理压成备忘录交给下一次
-        const failedMemo = summarizeReasoning(strOf(res["reasoning"]), 600).trim();
-        if (failedMemo) attemptMemo = failedMemo;
+        // 半成品保留：正文已回滚，但推理结论 + 已写正文尾部压成备忘录，交给下一次 attempt
+        const failedMemo = attemptMemoText(res["reasoning"], res["visible"]);
+        if (failedMemo) {
+          attemptMemo = failedMemo;
+          row["attempt_memo"] = attemptMemo;   // 随本轮落库，续跑 / 下一轮可恢复
+        }
         const why = strOf(_STREAM_FAIL_TEXT[st] || st || "当前服务商不可用");
         const delayMs = retryDelay(st, roundAttempt, Number(res["retry_after"]) || 0);
         console.log(`[chat-obs] retry sid=${sid} round=${rounds} attempt=${roundAttempt} state=${st} total=${retryTotal} mode=${retryMode} delay_ms=${delayMs}`);
@@ -2443,8 +2448,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         || st === "eof" || st === "upload" || st === "empty";
       if (bad && i < chain.length - 1 && !stop.isSet()) {
         const why = strOf(_STREAM_FAIL_TEXT[st] || "当前服务商不可用");
-        const chainMemo = summarizeReasoning(strOf(res?.["reasoning"]), 600).trim();
-        if (chainMemo) attemptMemo = chainMemo;
+        const chainMemo = attemptMemoText(res?.["reasoning"], res?.["visible"]);
+        if (chainMemo) {
+          attemptMemo = chainMemo;
+          row["attempt_memo"] = attemptMemo;
+        }
         // 最后一次尝试如果已经吐出正文，切备用前必须先回滚，否则两段正文会拼在一起。
         if (lastAttemptVisible > 0) {
           console.log(`[chat-obs] rewind sid=${sid} chars=${lastAttemptVisible} state=${st} chain=${i}`);
@@ -2505,7 +2513,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     state = strOf(rr["stream_state"]);
     finish = strOf(rr["finish_reason"]);
-    attemptMemo = "";
+    // 只有这一轮真的可用时才丢弃半成品备忘录；空转 / 超时轮要留到续跑时接着用
+    if (!(_FATAL_STATES.includes(state)
+        || ["idle", "timeout", "eof", "upload", "empty"].includes(state))) {
+      attemptMemo = "";
+      delete row["attempt_memo"];
+    }
     // 上下文超窗：先折叠旧工具结果、再丢中间，然后重发一次（只影响本次请求）
     if (state === "context" && !overflowRetried && !stop.isSet()) {
       overflowRetried = true;

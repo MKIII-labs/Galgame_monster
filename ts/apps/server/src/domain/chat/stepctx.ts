@@ -234,6 +234,30 @@ export function summarizeReasoning(text: unknown, limit = 240): string {
   return picked;
 }
 
+/**
+ * 失败尝试的半成品备忘录：推理结论 + 已写出的正文尾部。
+ *
+ * 正文已经被前端 rewind 回滚，不能当 assistant 消息回灌（会和重试后的新正文拼接）；
+ * 但整段丢掉会让模型从头重写，所以压成一条 note 交给下一次 attempt。
+ */
+export function attemptMemoText(
+  reasoning: unknown,
+  visible: unknown,
+  limit = 1400,
+): string {
+  const v = String(visible ?? "").trim();
+  const body = v
+    ? "上次已写出的正文（未完成，已被回滚）：\n" + (v.length > 800 ? "…" + v.slice(-800) : v)
+    : "";
+  // 正文优先保留：它决定「接着写」能省多少；推理只吃剩余预算
+  const reserve = Math.max(80, Math.min(600, limit - (body ? body.length + 2 : 0)));
+  const r = summarizeReasoning(reasoning, reserve).trim();
+  const parts: string[] = [];
+  if (r) parts.push("推理要点：" + r);
+  if (body) parts.push(body);
+  return parts.join("\n\n").slice(0, limit);
+}
+
 const FAIL_HINTS: Array<[string, string[], string]> = [
   ["edit_file", ["未找到", "找不到", "不是唯一", "不唯一", "必须唯一"],
     "old 片段与文件当前内容对不上：先 read_file 看清原文（缩进、空行也要一致），"

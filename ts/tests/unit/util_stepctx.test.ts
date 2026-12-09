@@ -1,7 +1,7 @@
 /** stepctx 软提示纯函数：失败诊断 / 预算进度 / 计划体检 / 回标 / 就绪步骤 / 继承判定。 */
 import { describe, expect, test } from "bun:test";
 import {
-  budgetHint, failDiagnose, planCanInherit, planHealthHint, planPendingLine,
+  attemptMemoText, budgetHint, failDiagnose, planCanInherit, planHealthHint, planPendingLine,
   planReadyHint, planReplanHint, planRetroHint, planSyncGaps, planSyncHint,
   progressHint, readySteps, summarizeReasoning,
 } from "../../apps/server/src/domain/chat/stepctx.ts";
@@ -26,6 +26,20 @@ describe("stepctx 软提示", () => {
     const got = summarizeReasoning(long, 20);
     expect(got.startsWith("…")).toBe(true);
     expect(got.endsWith("结论是改 C。")).toBe(true);
+  });
+
+  test("attemptMemoText：推理结论 + 已写正文尾部，正文优先且总量受限", () => {
+    const memo = attemptMemoText("先看 A。所以需要改 B。", "第一段。第二段。");
+    expect(memo).toContain("推理要点：");
+    expect(memo).toContain("需要改 B");
+    expect(memo).toContain("上次已写出的正文");
+    expect(memo).toContain("第二段。");
+
+    const huge = attemptMemoText("思".repeat(3000), "文".repeat(3000));
+    expect(huge.length).toBeLessThanOrEqual(1400);
+    // 正文尾部必须完整保留：它是「接着写」的依据
+    expect(huge.endsWith("文")).toBe(true);
+    expect(huge).toContain("…");
   });
 
   test("failDiagnose：按工具给具体建议，未知工具给通用分类", () => {
