@@ -2402,7 +2402,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
         // 上层会先发 rewind 回滚前端（对齐 3.5.2 的 _retryable_failure）。
         const bad = _FATAL_STATES.includes(st) || st === "idle" || st === "timeout"
           || st === "eof" || st === "upload" || st === "empty";
-        if (!bad || stop.isSet()) break;
+        if (stop.isSet()) {
+          // 用户手动停止：正文不会 rewind（继续时作为 contBase），但推理结论要留下
+          const stopMemo = summarizeReasoning(res["reasoning"], 600).trim();
+          if (stopMemo) {
+            attemptMemo = stopMemo;
+            row["attempt_memo"] = attemptMemo;
+          }
+          break;
+        }
+        if (!bad) break;
         const capRetries = st === "upload" ? Math.max(roundRetries, uploadRetries) : roundRetries;
         let canRetry = _RETRYABLE_STATES.has(st) && capRetries > 0
           && (retryMode === "always"
@@ -2513,9 +2522,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     state = strOf(rr["stream_state"]);
     finish = strOf(rr["finish_reason"]);
-    // 只有这一轮真的可用时才丢弃半成品备忘录；空转 / 超时轮要留到续跑时接着用
-    if (!(_FATAL_STATES.includes(state)
-        || ["idle", "timeout", "eof", "upload", "empty"].includes(state))) {
+    // 只有这一轮真的可用、且不是用户停止时才丢弃半成品备忘录；
+    // 空转 / 超时 / 手动停止都要留到「继续」时接着用
+    if (!stop.isSet()
+        && !(_FATAL_STATES.includes(state)
+          || ["idle", "timeout", "eof", "upload", "empty"].includes(state))) {
       attemptMemo = "";
       delete row["attempt_memo"];
     }

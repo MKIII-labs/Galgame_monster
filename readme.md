@@ -596,8 +596,8 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `chat_max_tokens` | `8192` | 单次输出上限 |
 | `chat_output_window_ratio` | `0.25` | 输出上限最多占窗口的比例 |
 | `chat_retry_mode` | `always` | 断流重试策略（瞬时错误无上限重试，billing / auth / context 类不重试） |
-| `chat_stream_idle_timeout` | `90` | 上游多久没有任何数据就中止本轮（秒） |
-| `chat_stream_stall_timeout` | `45` | 有数据但无有效增量的超时（秒） |
+| `chat_stream_idle_timeout` | `300` | 上游多久没有任何数据就中止本轮（秒） |
+| `chat_stream_stall_timeout` | `300` | 有数据但无有效增量的超时（秒）；思考模型整条流统一用 `max(stall, idle)` |
 | `usage_daily_tokens` | `0` | 每日 token 上限；`0` = 不限 |
 
 ### 6.3 轻量模型与视觉模型

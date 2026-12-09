@@ -499,15 +499,17 @@ export async function streamChat(
         break;
       }
       let stallCap = stallTimeout;
-      if (stallTimeout > 0 && nContentChars === 0) {
-        if (nReasonChars > 0 || opts.think) stallCap = Math.max(stallTimeout, idleTimeout || stallTimeout);
+      // 思考模型（出现过 reasoning 或显式开启 think）：整条流都用放宽阈值，
+      // 不能因为正文刚开始就回落到短阈值——答案开头 / 长公式常有几十秒停顿。
+      if (stallTimeout > 0 && (nReasonChars > 0 || opts.think)) {
+        stallCap = Math.max(stallTimeout, idleTimeout || stallTimeout);
       }
       if (stallTimeout > 0 && tFirstData !== null && now - tProgress >= stallCap) {
         abortReason = "idle";
         streamEnd = "idle";
         controller.abort();
         const msg = nReasonChars > 0
-          ? `上游思考结束后 ${Math.trunc(stallCap)} 秒仍未开始输出正文，已中止本轮`
+          ? `上游 ${Math.trunc(stallCap)} 秒没有新的思考或正文（已收到部分输出），已中止本轮`
             + "（设置 chat_stream_stall_timeout 可调，0 = 关）"
           : `上游 ${Math.trunc(stallCap)} 秒没有思考或正文（只收到空心跳），已中止本轮`
             + "（设置 chat_stream_stall_timeout 可调，0 = 关）";

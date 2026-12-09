@@ -136,8 +136,8 @@ function buildApiPane(provider, host) {
     html += labelHtml('空心跳判定（秒，0 = 关）', '空心跳 卡住 思考 正文 静默');
     html += '<input id="chat-stream-stall" class="field-input" type="number" min="0" step="5">';
     html += hintHtml('上游一直在发空 data / role-only / usage，但连续这么久没有思考或正文，' +
-                     '就中止本轮并重试（默认 45 秒，0 = 关）。' +
-                     '完全没有任何 data 仍按 chat_stream_idle_timeout（默认 90 秒）处理。',
+                     '就中止本轮并重试（默认 300 秒，0 = 关）。' +
+                     '完全没有任何 data 仍按 chat_stream_idle_timeout（默认 300 秒）处理。',
                      '空心跳 卡住 思考 正文 静默');
   }
   html += setGroupHtml('账户余额', '余额 balance 查询 充值 赠金') +
@@ -185,7 +185,7 @@ function buildApiPane(provider, host) {
     const ur = pane.querySelector('#chat-upload-retries');
     if (ur) ur.value = cfg.chat_upload_retries != null ? cfg.chat_upload_retries : 4;
     const st = pane.querySelector('#chat-stream-stall');
-    if (st) st.value = cfg.chat_stream_stall_timeout != null ? cfg.chat_stream_stall_timeout : 45;
+    if (st) st.value = cfg.chat_stream_stall_timeout != null ? cfg.chat_stream_stall_timeout : 300;
   }
   q('balance-url').value = cfg[provider + '_balance_url'] || '';
   q('balance-refresh').onclick = () => refreshBalance(provider, pane);
@@ -295,7 +295,7 @@ function buildApiPane(provider, host) {
       const ur = pane.querySelector('#chat-upload-retries');
       out.chat_upload_retries = ur ? Math.max(0, parseInt(ur.value, 10) || 0) : 4;
       const st = pane.querySelector('#chat-stream-stall');
-      out.chat_stream_stall_timeout = st ? Math.max(0, parseInt(st.value, 10) || 0) : 45;
+      out.chat_stream_stall_timeout = st ? Math.max(0, parseInt(st.value, 10) || 0) : 300;
     }
     return out;
   };
