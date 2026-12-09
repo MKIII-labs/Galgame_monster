@@ -11,7 +11,7 @@
  */
 type Dict = Record<string, unknown>;
 
-export const ROLE_RULE_VERSION = 3;
+export const ROLE_RULE_VERSION = 4;
 
 const FINISH_TOOL_NAMES = new Set([
   "finish", "done", "complete", "finished",
@@ -69,6 +69,102 @@ function isSubstantiveText(text: unknown): boolean {
   return s.length >= 600;
 }
 
+function textLen(text: unknown): number {
+  return String(text ?? "").trim().length;
+}
+
+/**
+ * 在一组相似草稿里挑最完整的一版做代表
+ * （长度最大；长度相近时取更靠后的一版，通常是定稿）。
+ */
+function pickRichestSubstantive(blocks: Dict[], indices: number[]): number {
+  let best = indices[0];
+  let bestLen = textLen(blocks[best] ? blocks[best]["text"] : "");
+  for (const i of indices) {
+    const len = textLen(blocks[i] ? blocks[i]["text"] : "");
+    if (len > bestLen * 1.05) {
+      best = i;
+      bestLen = len;
+    } else if (len >= bestLen * 0.95 && i > best) {
+      best = i;
+      bestLen = len;
+    }
+  }
+  return best;
+}
+
+// 同一轮多版草稿的合并阈值：实测同一份报告的反复重写相似度 ≥0.45，不同答案通常 <0.40。
+const SUBSTANTIVE_DUP_THRESHOLD = 0.45;
+
+function charBigrams(text: unknown): Map<string, number> {
+  const t = String(text ?? "").replace(/\s+/g, "");
+  const m = new Map<string, number>();
+  for (let i = 0; i + 1 < t.length; i += 1) {
+    const g = t.slice(i, i + 2);
+    m.set(g, (m.get(g) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** a 有多大比例被 b 覆盖（字符 bigram 包含度）。 */
+function coverage(a: Map<string, number>, b: Map<string, number>): number {
+  let sizeA = 0;
+  let inter = 0;
+  for (const [g, c] of a) {
+    sizeA += c;
+    const cb = b.get(g);
+    if (cb) inter += Math.min(c, cb);
+  }
+  return sizeA ? inter / sizeA : 0;
+}
+
+/**
+ * 同一轮里最完整的一份交付：多个结构化长正文通常只是同一份报告的反复重写。
+ * 先按相似度聚成同一份报告（草稿链），每组只保留最完整的一版
+ * （长度最大；长度相近时取更靠后的一版，通常是定稿），其余作为过程稿收进折叠。
+ * 相似度低的是不同答案，各自保留。
+ */
+function pickSubstantiveAnswers(blocks: Dict[], indices: number[]): number[] {
+  const grams = new Map<number, Map<string, number>>();
+  for (const i of indices) grams.set(i, charBigrams(blocks[i] ? blocks[i]["text"] : ""));
+  const parent = new Map<number, number>();
+  for (const i of indices) parent.set(i, i);
+  const find = (x: number): number => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r) as number;
+    while (parent.get(x) !== r) {
+      const next = parent.get(x) as number;
+      parent.set(x, r);
+      x = next;
+    }
+    return r;
+  };
+  for (let ai = 0; ai < indices.length; ai += 1) {
+    for (let bi = ai + 1; bi < indices.length; bi += 1) {
+      const ia = indices[ai];
+      const ib = indices[bi];
+      const ga = grams.get(ia) as Map<string, number>;
+      const gb = grams.get(ib) as Map<string, number>;
+      const sim = Math.max(coverage(ga, gb), coverage(gb, ga));
+      if (sim >= SUBSTANTIVE_DUP_THRESHOLD) {
+        const ra = find(ia);
+        const rb = find(ib);
+        if (ra !== rb) parent.set(ra, rb);
+      }
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (const i of indices) {
+    const r = find(i);
+    const g = groups.get(r);
+    if (g) g.push(i);
+    else groups.set(r, [i]);
+  }
+  const keep: number[] = [];
+  for (const members of groups.values()) keep.push(pickRichestSubstantive(blocks, members));
+  return keep;
+}
+
 /** 没有终态 finish 时的旧位置规则：后面还有过程块就算旁白。 */
 function positionalNarration(blocks: Dict[], tools: Dict[], index: number): boolean {
   const step = blocks[index] ? blocks[index]["step"] : undefined;
@@ -112,16 +208,30 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
           && String(b["step"]) !== String(finishStep)) break;
       answer.add(i);
     }
-    // 结构化长正文即使被 reasoning 隔开，也属于本轮交付，不应收进过程折叠。
-    for (let i = 0; i < finish; i += 1) {
-      const b = blocks[i];
-      if (b && b["kind"] === "text" && isSubstantiveText(b["text"])) answer.add(i);
-    }
+  }
+  // 结构化长正文即使被 reasoning 隔开，也可能是本轮交付；但同一轮的多版草稿只留最完整的一版。
+  const substantive: number[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (b && b["kind"] === "text" && isSubstantiveText(b["text"])) substantive.push(i);
+  }
+  const substantiveSet = new Set(substantive);
+  if (substantive.length) {
+    const keep = pickSubstantiveAnswers(blocks, substantive);
+    for (const i of substantive) answer.delete(i);
+    for (const i of keep) answer.add(i);
   }
   for (let i = 0; i < blocks.length; i += 1) {
     const b = blocks[i];
     if (!b || b["kind"] !== "text") continue;
-    const narration = finish >= 0 ? !answer.has(i) : positionalNarration(blocks, tools, i);
+    let narration: boolean;
+    if (answer.has(i)) {
+      narration = false;
+    } else if (finish >= 0 || substantiveSet.has(i)) {
+      narration = true;
+    } else {
+      narration = positionalNarration(blocks, tools, i);
+    }
     b["role"] = narration ? "narration" : "answer";
     b["rv"] = ROLE_RULE_VERSION;
   }

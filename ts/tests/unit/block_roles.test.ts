@@ -69,7 +69,7 @@ test("finish 后的收尾不把已交付正文打回过程", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[5]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(3);
+  expect(blocks[2]["rv"]).toBe(4);
 });
 
 test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
@@ -95,7 +95,33 @@ test("finish 前被 reasoning 隔开的结构化长正文仍是 answer", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[4]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(3);
+  expect(blocks[2]["rv"]).toBe(4);
+});
+
+test("同一轮多版结构化草稿：只保留最完整的一版为正文", () => {
+  const base = "## 结论\n\n" + "第一版内容。".repeat(60);
+  const draft2 = base + "\n\n补充：更完整的第二版。".repeat(20);
+  const blocks = [
+    text(base, 16), tool(0, 16),
+    reasoning(32), text(draft2, 32), tool(1, 32),
+    reasoning(33), text("验收通过", 33), tool(2, 33),
+  ];
+  annotateBlockRoles(blocks, names("read_file", "finish", "finish"));
+  expect(blocks[0]["role"]).toBe("narration");   // 旧草稿
+  expect(blocks[3]["role"]).toBe("answer");      // 最完整的一版
+  expect(blocks[6]["role"]).toBe("answer");      // 收尾
+});
+
+test("同一轮两份不同答案：相似度低，各自保留为正文", () => {
+  const ansA = "## 结论：岗位不满足线上要求\n\n" + "这家公司招的是线下上门家教。".repeat(30);
+  const ansB = "## 结论：公开渠道查不到报名通知\n\n" + "只找到去年的旧通知，年份对不上。".repeat(30);
+  const blocks = [
+    text(ansA, 1), tool(0, 1),
+    text(ansB, 2), tool(1, 2),
+  ];
+  annotateBlockRoles(blocks, names("read_file", "finish"));
+  expect(blocks[0]["role"]).toBe("answer");
+  expect(blocks[2]["role"]).toBe("answer");
 });
 
 test("最后一次 finish 后还有生产工具：退回位置规则", () => {

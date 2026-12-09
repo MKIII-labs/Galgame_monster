@@ -243,7 +243,7 @@ function upgradeBlockRoles(s: Session): void {
     if (!m || !Array.isArray(m["blocks"]) || !m["blocks"].length) continue;
     const blocks = m["blocks"] as Dict[];
     const stale = blocks.some((b) => b && b["kind"] === "text"
-      && Number(b["rv"]) < ROLE_RULE_VERSION);
+      && !(Number(b["rv"]) >= ROLE_RULE_VERSION));
     if (!stale) continue;
     annotateBlockRoles(blocks, Array.isArray(m["tools"]) ? (m["tools"] as Dict[]) : []);
   }
