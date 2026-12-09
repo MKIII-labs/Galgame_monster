@@ -12,6 +12,7 @@ import { manualBlock, loadProfile } from "../profile.ts";
 import { memoryIndexBlock, retrieveMemory } from "../knowledge.ts";
 import { contextBlock as memoryContextBlock } from "../memory.ts";
 import * as taskState from "../taskState.ts";
+import * as searchLedger from "../agent/searchLedger.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -176,6 +177,8 @@ export async function baseSystemParts(
   }
   const ledText = taskState.text(row);
   if (ledText) dyn = dyn ? dyn + "\n\n" + ledText : ledText;
+  const searchText = searchLedger.text(row);
+  if (searchText) dyn = dyn ? dyn + "\n\n" + searchText : searchText;
   if (opts.clock) dyn = dyn ? dyn + "\n\n" + opts.clock : opts.clock;
   return [fixed, dedupeBlockLines(dyn), memCount];
 }

@@ -101,7 +101,9 @@ async function exportDiagnostics() {
   try {
     const res = await fetch('/api/diagnostics/export', {
       method: 'POST',
-      headers: { 'X-Auth-Token': TOKEN },
+      headers: { 'X-Auth-Token': TOKEN, 'Content-Type': 'application/json' },
+      // 流式观测只存在浏览器内存：导出时一起交给服务端打包，排障时能看到空转 / 重试 / 回滚
+      body: JSON.stringify({ stream_obs: (window.__gmStreamObs || []).slice(-400) }),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const blob = await res.blob();

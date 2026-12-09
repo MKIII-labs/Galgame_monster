@@ -279,6 +279,51 @@ export async function pdfPageText(raw: Uint8Array, page: number): Promise<string
   }
 }
 
+export interface PdfPageSlice {
+  page: number;
+  total: number;
+  text: string;
+  start_line: number;
+  end_line: number;
+}
+
+/** 与 unpdf mergePages:true 的归一化口径一致，页级行号才能和整篇 read_file 对上。 */
+function mergePageTexts(pages: string[]): string {
+  return pages.join("\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
+}
+
+/**
+ * 取 PDF 某一页的正文，以及它在整篇合并文本中的行号区间（1 起）。
+ * 模型按页定位题面时不再需要猜行号。
+ */
+export async function pdfPageSlice(raw: Uint8Array, page: number): Promise<PdfPageSlice | null> {
+  if (!Number.isFinite(page) || page < 1) return null;
+  try {
+    const { totalPages, text } = await extractText(new Uint8Array(raw), { mergePages: false });
+    const pages = (Array.isArray(text) ? text : [String(text ?? "")]).map((p) => String(p ?? ""));
+    const idx = Math.trunc(page) - 1;
+    if (idx < 0 || idx >= pages.length) return null;
+    const body = mergePageTexts([pages[idx]]).trim();
+    if (!body) return null;
+    const before = idx > 0 ? mergePageTexts(pages.slice(0, idx)) : "";
+    const start = before ? before.split("\n").length + 1 : 1;
+    const count = body.split("\n").length;
+    return {
+      page: idx + 1,
+      total: totalPages,
+      text: body,
+      start_line: start,
+      end_line: start + Math.max(0, count - 1),
+    };
+  } catch {
+    return null;
+  }
+}
+
+
 /** 抽取上传文档的纯文本；text 为 null 时 warn 是给用户看的原因。 */
 export async function extract(
   name: unknown,

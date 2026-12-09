@@ -34,6 +34,7 @@ async function _keepRecovering(sid, err, tries, stopped) {
   state.streamingSids[String(sid)] = true;
   if (typeof refreshStreamingUI === 'function') refreshStreamingUI();
   let failures = 0;
+  if (typeof gmObsLog === 'function') gmObsLog('recover_start', { sid, tries: limit });
   for (let i = 0; i < limit; i++) {
     let r = null;
     try { r = await waitJobThenRefresh(sid); failures = 0; } catch (e) {
@@ -51,6 +52,7 @@ async function _keepRecovering(sid, err, tries, stopped) {
       }
     }
     if (r && r.ok) {
+      if (typeof gmObsLog === 'function') gmObsLog('recover_done', { sid, kind: String((r.reason && r.reason.kind) || "") });
       // 任务真正结束：按服务端回放的 end_reason 补一条通知（窗口在后台 / 别的会话才弹）。
       // 关键：服务端只在**异常时**才发 end_reason；拿不到原因 + 落库末条是完整
       // assistant，说明这一轮其实正常完成 —— 不能因为本地流丢过 done 就报「连接中断」。
@@ -131,6 +133,7 @@ const _resumingOut = new Set();
 async function resumeLiveOutput(sid) {
   const key = String(sid || '');
   if (!key || _resumingOut.has(key)) return;
+  if (typeof gmObsLog === 'function') gmObsLog('resume_live', { sid: key });
   const local = streamOf(key);
   // 恢复等待中的 attach 读取不算「本地流已接管」：点「回到实时输出」要换成完整 attach
   const alreadyLocal = !!local && !local.replay;

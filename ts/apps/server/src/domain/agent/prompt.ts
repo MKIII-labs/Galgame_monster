@@ -337,9 +337,10 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
     toolsBlock = [
       "可用工具：",
       "- list_dir     {path}                        列出目录内容",
-      "- read_file    {path, start?, limit?, raw?}  读取文件（带行号；单次最多 1MB，"
+      "- read_file    {path, start?, limit?, page?, raw?}  读取文件（带行号；单次最多 1MB，"
       + "超过用 start / limit 分段；raw=true 返回**不带行号的原文**，便于精确匹配 / 自己统计）；"
       + "**也支持 .pdf / .docx / .xlsx / .pptx**（自动抽出正文，可用 start/limit 分段读；"
+      + "PDF 直接传 page=N 按页读，返回页码与行号区间，不要猜行号；"
       + "普通的先都用它读，只有它报「没有文本层 / 扫描件」时才改用 doc_read 并传 pages"
       + "（如 \"289-292\"）按页 OCR）",
       "- read_files   {paths[], start?, limit?, raw?}  一次读取多个文件（最多 16 个）；"

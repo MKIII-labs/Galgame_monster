@@ -309,6 +309,13 @@ function applyUiModeNow(m) {
   if (typeof imgZoomClose === 'function') imgZoomClose();
   const prevMode = state.uiMode;
   state.uiMode = m;
+  // 模式往返保留聊天阅读位置：大厅/工作台/插件会把聊天列 display:none，
+  // 滚动容器的 scrollTop 可能归零，长会话切回来会跳回顶部。离开前先存，回来再还原。
+  const chatEl = $('#chat');
+  const nonChatMode = (mode) => mode === 'hall' || mode === 'work' || mode === 'plugins';
+  if (chatEl && (prevMode === 'solo' || prevMode === 'ide') && nonChatMode(m)) {
+    try { window.__gmChatScrollY = chatEl.scrollTop; } catch (e) { /* 忽略 */ }
+  }
   // 从工作台/大厅切回对话页时刷新今日概览；启动时同一模式不重复拉。
   if (prevMode && prevMode !== m && (m === 'solo' || m === 'ide')
       && typeof window.gmTodayRefresh === 'function') {
@@ -342,6 +349,13 @@ function applyUiModeNow(m) {
   if (wp) wp.classList.toggle('hidden', m !== 'work');
   const pp = $('#plugins-panel');
   if (pp) pp.classList.toggle('hidden', m !== 'plugins');
+  // 从大厅/工作台/插件回到对话页：还原刚才记住的阅读位置（生成中不还原，交给自动跟随）
+  const backToChat = (m === 'solo' || m === 'ide') && nonChatMode(prevMode);
+  const streaming = typeof isStreaming === 'function' && isStreaming();
+  if (chatEl && backToChat && !streaming && typeof window.__gmChatScrollY === 'number') {
+    const y = window.__gmChatScrollY;
+    requestAnimationFrame(() => { try { chatEl.scrollTop = y; } catch (e) { /* 忽略 */ } });
+  }
   $$('#mode-switch .ms-btn').forEach((b) => {
     const on = b.dataset.mode === m;
     b.classList.toggle('active', on);
@@ -1954,6 +1968,8 @@ function ideWatchStop() {
 
 async function ideWatchTick() {
   if (state.uiMode !== 'ide' || !state.sessions.current) return;
+  // 窗口不可见（最小化 / 切到别的应用）时暂停轮询：既省整树序列化，也避免后台无谓唤醒
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   let r = null;
   try { r = await api('/api/sandbox/tree', { session_id: state.sessions.current }); }
   catch (e) { return; }

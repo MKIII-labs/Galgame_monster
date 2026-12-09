@@ -356,6 +356,27 @@ html[data-theme="dark"] .cat-other { background: #6b7683; }
 .act-table td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .act-empty { margin: 0; padding: 16px 0; font-size: var(--fs-sm); color: var(--text-mute); }
 
+/* 运行观测：每个回合一张小卡，表头与 act-table 一致 */
+.obs-turns { display: flex; flex-direction: column; gap: 12px; }
+.obs-turn {
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-elevated); overflow-x: auto;
+}
+.obs-turn-head {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline;
+  padding: 9px 12px; background: var(--bg-side);
+  font-size: var(--fs-xs); color: var(--text-mute);
+}
+.obs-turn-head b { color: var(--text); font-size: var(--fs-sm); }
+.obs-turn .act-table { min-width: 380px; }
+.obs-warn { color: var(--danger); font-weight: 650; }
+.obs-events {
+  margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-elevated); color: var(--text-mute);
+  font-size: var(--fs-2xs); line-height: 1.6; white-space: pre-wrap; word-break: break-all;
+}
+
 @media (max-width: 720px) {
   .act-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .act-toolbar { align-items: stretch; }

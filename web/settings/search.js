@@ -157,6 +157,7 @@ function updateSettingsPageHead(name) {
     if (typeof loadSettingsHistory === 'function') loadSettingsHistory();
   }
   if (name === 'activity' && typeof loadActivityStats === 'function') loadActivityStats();
+  if (name === 'observe' && typeof loadObservePanel === 'function') loadObservePanel();
   if (name === 'mobile' && typeof loadMobileStatus === 'function') loadMobileStatus();
 }
 

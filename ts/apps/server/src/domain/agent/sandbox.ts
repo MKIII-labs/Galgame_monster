@@ -123,8 +123,10 @@ export function resolvePath(
     }
     target = realPath(join(root, norm));
     if (target !== root && !target.startsWith(root + sep)) {
+      // 把解析结果一并给出：模型不用反复换相对路径试探，直接用绝对路径即可
       throw new SandboxError(
-        "路径越出沙箱范围：" + raw + "（相对路径只在沙箱内解析，沙箱外请用绝对路径）",
+        "路径越出沙箱范围：" + raw + "（实际解析为 " + target + "）。"
+        + "相对路径只在沙箱内解析，不能用 .. 跳出；要读沙箱外的文件请直接用绝对路径。",
       );
     }
   }

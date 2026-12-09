@@ -37,6 +37,7 @@ import {
 } from "../domain/agent/toolMeta.ts";
 import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadTool, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
 import { noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
+import * as searchLedger from "../domain/agent/searchLedger.ts";
 import { judgeComputerAsync } from "../domain/agent/toolsComputer.ts";
 import { reviewAsk } from "../domain/agent/guardian.ts";
 import { runShell } from "../domain/agent/shell.ts";
@@ -184,6 +185,9 @@ const _RETRYABLE_STATES = new Set([
   "network", "http", "upload", "empty",
 ]);
 
+/** 富文档（PDF/Office）：检索台账只跟踪这类文件的行号定位，避免污染代码阅读。 */
+const RICH_DOC_FILE = /\.(pdf|docx?|pptx?|xlsx?|xlsm)$/i;
+
 /** 原生视觉：一轮最多把多少张图直接附进上下文（对齐 3.5.2 VISION_NATIVE_MAX）。 */
 const VISION_NATIVE_MAX = 8;
 
@@ -287,6 +291,9 @@ function slimRoundsDetail(rows: Dict[]): Dict[] {
     n: r["n"],
     prompt: intOf(r["prompt"]),
     completion: intOf(r["completion"]),
+    reasoning: intOf(r["reasoning"]),
+    cached: intOf(r["cached"]),
+    attempts: intOf(r["attempts"]),
     state: strOf(r["state"]),
     finish: strOf(r["finish"]),
     tools: intOf(r["tools"]),
@@ -1891,6 +1898,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
   };
   let overflowRetried = false;
   let turnFinished = false;
+  let obsRetries = 0;   // 本轮传输重试次数（[chat-obs] 可观测）
+  let obsRewinds = 0;   // 本轮因重试回滚正文的次数（观测面板用）
+  let attemptMemo = ""; // 上次失败尝试被回滚的正文，保留其推理要点给下一次 attempt
   // 收尾验收子代理：finish 前独立复核，不通过就把差距回灌让主模型返工。
   let reviewAttempts = 0;
   let reviewWarned = false;
@@ -1924,11 +1934,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let pseudoNudges = 0;          // 伪调用纠正已给过几次（每回合最多 2 次）
   let nudgedCite = false;        // 引用编号 / 数字对不上原文：已纠正过一次
   let turnWrites = 0;
-  let autoContinues = 0;         // 自动续跑次数（0 = 关闭，-1 = 无上限）
-  // 自动续跑是全局对话开关，不依赖 Agent：非 Agent 模式只在「结尾征询继续」时接管，
-  // 且最多 2 次，避免模型反复追问造成死循环。
+  let autoContinues = 0;         // 自动续跑次数（0 = 关闭）
+  // 自动续跑是全局对话开关，不依赖 Agent：非 Agent 模式只在「结尾征询继续」时接管，最多 2 次；
+  // Agent 模式也给有限预算（默认 3 次）——否则「无限续跑 × 无限重推」能把一轮拖到几十分钟。
   const autoContinueCfg = intOf(cfg["agent_auto_continue"], -1) === 0 ? 0 : -1;
-  const autoContinueLimit = autoContinueCfg === 0 ? 0 : (agentOn ? -1 : 2);
+  const autoContinueMax = Math.max(1, intOf(cfg["agent_auto_continue_max"], 3));
+  const autoContinueLimit = autoContinueCfg === 0
+    ? 0 : (agentOn ? autoContinueMax : Math.min(2, autoContinueMax));
   const autoReviewOn = cfg["agent_auto_review"] === true
     && cfg["agent_explore_enabled"] !== false;
   let autoReviewed = false;
@@ -2309,7 +2321,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       routeTxt = routeHint(toolLog);
       if (routeTxt) routedNudged = true;
     }
-    const roundNote = [ledgerBlock, gapHint, routeTxt, explore.formatJobs()]
+    const roundNote = [ledgerBlock, searchLedger.text(row), gapHint, routeTxt, explore.formatJobs()]
       .filter(Boolean).join("\n\n");
     if (roundNote) attachDynTail(messages, roundNote, "");
     const roundNo = rounds + 1;
@@ -2356,7 +2368,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
       let lastAttemptVisible = 0;
       for (;;) {
         let attemptVisible = 0;
-        res = await streamChat(p.key, p.url, p.model, messages, {
+        // 上一次尝试的正文已被回滚，但推理结论不该跟着丢：压成短备忘录带进本次请求。
+        const reqMessages = attemptMemo
+          ? [...messages, {
+            role: "user",
+            content: "【上一次尝试已回滚，保留的推理要点】\n" + attemptMemo
+              + "\n请在此基础上接着做：不要重复已经排除的路径，也不要从头重新分析。",
+          }]
+          : messages;
+        res = await streamChat(p.key, p.url, p.model, reqMessages, {
           think: thinkPayloadGen,
           shouldStop: () => stop.isSet(),
           emit: (ev) => {
@@ -2393,9 +2413,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (!canRetry) break;
         roundAttempt += 1;
         retryTotal += 1;
+        obsRetries += 1;
+        // 半成品保留：正文回滚，但把这次尝试的推理压成备忘录交给下一次
+        const failedMemo = summarizeReasoning(strOf(res["reasoning"]), 600).trim();
+        if (failedMemo) attemptMemo = failedMemo;
         const why = strOf(_STREAM_FAIL_TEXT[st] || st || "当前服务商不可用");
         const delayMs = retryDelay(st, roundAttempt, Number(res["retry_after"]) || 0);
-        if (attemptVisible > 0) emit({ type: "rewind", chars: attemptVisible, why });
+        console.log(`[chat-obs] retry sid=${sid} round=${rounds} attempt=${roundAttempt} state=${st} total=${retryTotal} mode=${retryMode} delay_ms=${delayMs}`);
+        if (attemptVisible > 0) {
+          console.log(`[chat-obs] rewind sid=${sid} chars=${attemptVisible} state=${st}`);
+          obsRewinds += 1;
+          emit({ type: "rewind", chars: attemptVisible, why });
+        }
         emit({
           type: "retry", state: st,
           n: retryMode === "always" ? retryTotal : roundAttempt,
@@ -2414,8 +2443,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
         || st === "eof" || st === "upload" || st === "empty";
       if (bad && i < chain.length - 1 && !stop.isSet()) {
         const why = strOf(_STREAM_FAIL_TEXT[st] || "当前服务商不可用");
+        const chainMemo = summarizeReasoning(strOf(res?.["reasoning"]), 600).trim();
+        if (chainMemo) attemptMemo = chainMemo;
         // 最后一次尝试如果已经吐出正文，切备用前必须先回滚，否则两段正文会拼在一起。
         if (lastAttemptVisible > 0) {
+          console.log(`[chat-obs] rewind sid=${sid} chars=${lastAttemptVisible} state=${st} chain=${i}`);
+          obsRewinds += 1;
           emit({ type: "rewind", chars: lastAttemptVisible, why });
         }
         emit({ type: "warn", message: `当前服务商失败（${why}），已切换到备用：${chain[i + 1].name}` });
@@ -2472,6 +2505,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     state = strOf(rr["stream_state"]);
     finish = strOf(rr["finish_reason"]);
+    attemptMemo = "";
     // 上下文超窗：先折叠旧工具结果、再丢中间，然后重发一次（只影响本次请求）
     if (state === "context" && !overflowRetried && !stop.isSet()) {
       overflowRetried = true;
@@ -2513,6 +2547,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         n: roundNo,
         prompt: promptTokens,
         completion: intOf(roundUsage?.["completion_tokens"]),
+        reasoning: intOf(
+          roundUsage && isDict(roundUsage["completion_tokens_details"])
+            ? (roundUsage["completion_tokens_details"] as Dict)["reasoning_tokens"]
+            : 0,
+        ),
         // 缓存命中与重试都按轮记录，便于定位「贵在哪一轮 / 重试了几次」
         cached: cachedTokens,
         cache_ratio: promptTokens > 0 ? cachedTokens / promptTokens : 0,
@@ -2620,6 +2659,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (ac) {
           autoContinues += 1;
           const limTxt = autoContinueLimit < 0 ? "∞" : String(autoContinueLimit);
+          console.log(`[chat-obs] auto_continue sid=${sid} n=${autoContinues} limit=${autoContinueLimit} why=${ac.why}`);
           emit({
             type: "auto_continue", n: autoContinues,
             limit: autoContinueLimit, why: ac.why,
@@ -3749,6 +3789,34 @@ async function runTurn(args: TurnArgs): Promise<void> {
         round: roundNo, attempts: roundAttempt + 1,
         ...(toolTokens ? { tokens: toolTokens } : {}),
       });
+      // 检索台账：记下文档、页码锚点、已读区间，续跑时不再重复推导
+      try {
+        if (ok && (name === "read_file" || name === "read_files")) {
+          const rawPaths = name === "read_files"
+            ? (Array.isArray(cargs["paths"]) ? cargs["paths"] : [cargs["paths"]])
+            : [cargs["path"]];
+          const start = Math.max(1, intOf(cargs["start"], 1));
+          const limit = intOf(cargs["limit"], 0);
+          const page = intOf(cargs["page"], 0);
+          for (const rawPath of rawPaths.slice(0, 16)) {
+            const p = strOf(rawPath).trim();
+            if (!p || !RICH_DOC_FILE.test(p)) continue;
+            searchLedger.noteTarget(row, p, page || null);
+            searchLedger.noteRange(row, start, limit > 0 ? start + limit - 1 : lines);
+            if (page > 0) searchLedger.noteAnchor(row, page, start);
+          }
+        } else if (ok && name === "doc_read") {
+          const p = strOf(cargs["path"]).trim();
+          if (p && RICH_DOC_FILE.test(p)) searchLedger.noteTarget(row, p);
+        } else if (!ok && name === "read_file") {
+          const p = strOf(cargs["path"]).trim();
+          if (/\.pdf$/i.test(p) && /没有文本层|无文本层|扫描件/.test(tText)) {
+            searchLedger.noteMissing(row, p + " 没有文本层，需要 OCR");
+          }
+        }
+      } catch {
+        /* 台账是旁路，失败不影响工具结果 */
+      }
       blocks.push({ kind: "tool", i: toolLog.length - 1, step: roundNo, ts: Date.now() / 1000 });
       // 轨迹：工具调用 → 结果（完整正文随事件存一份截断副本，全文在 tool_trace）
       try {
@@ -3837,6 +3905,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     planSigSeen = planSig;
     rounds += 1;
     checkpointProgress();
+    {
+      const rd = roundsDetail[roundsDetail.length - 1];
+      console.log(`[chat-obs] round sid=${sid} n=${rounds} finish=${rd ? rd["finish"] : ""} tools=${roundTools.length} prompt=${rd ? rd["prompt"] : 0} completion=${rd ? rd["completion"] : 0} ttft_ms=${rd ? rd["ttft_ms"] : ""} failures=${roundFailures}`);
+    }
     if (maxRounds > 0 && rounds >= maxRounds) {
       emit({
         type: "warn",
@@ -3919,9 +3991,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
       review: null,
       action: "",
     };
+  } else if (agentOn && finish === "stop" && toolLog.length) {
+    // Agent 用工具后模型自己停了（finish=stop）却没声明完成：不能静默结束，给用户一个「继续」入口
+    endReason = {
+      kind: "paused",
+      text: "模型已停止输出，但没有声明完成；已完成的步骤都保留，可以点「继续」接着做。",
+      action: "continue",
+    };
   } else if (!hadError && !text.trim() && !toolLog.length) {
     endReason = { kind: "empty", text: "本轮没有产出内容（可能思考耗尽或工具格式未识别）", action: "retry" };
   }
+
+  console.log(`[chat-obs] turn_end sid=${sid} rounds=${rounds} retries=${obsRetries} auto_continues=${autoContinues} finish=${finish} state=${state} end=${endReason ? endReason["kind"] : "none"} tools=${toolLog.length} ms=${Math.trunc(performance.now() - t0)}`);
 
   // 轨迹：收尾（最后一次 step_end + 轮次结束原因）
   try {
@@ -4038,6 +4119,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
               const n = Number(b && b["step"]);
               if (Number.isFinite(n) && n > 0) b["step"] = n + maxOldStep;
             });
+            // 续写位置留一个标记：前端据此插入「以上为前情」分隔，避免看起来像重跑
+            const marks = Array.isArray(last["cont_marks"]) ? last["cont_marks"] as Dict[] : [];
+            marks.push({ step: maxOldStep + 1, at: doneAt });
+            last["cont_marks"] = marks.slice(-6);
           }
           annotateBlockRoles(blocks, toolLog);
           const hasText = oldBlocks.some((b) => b["kind"] === "text" && strOf(b["text"]).trim());
@@ -4055,9 +4140,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
           last["plan"] = planState;
         }
         const prevT = isDict(last["timing"]) ? (last["timing"] as Dict) : {};
+        const prevDetail = Array.isArray(prevT["rounds_detail"])
+          ? prevT["rounds_detail"] as Dict[] : [];
         last["timing"] = {
           total_ms: intOf(prevT["total_ms"]) + totalMs,
           rounds: intOf(prevT["rounds"]) + roundCount,
+          retries: intOf(prevT["retries"]) + obsRetries,
+          rewinds: intOf(prevT["rewinds"]) + obsRewinds,
+          auto_continues: intOf(prevT["auto_continues"]) + autoContinues,
+          rounds_detail: [...prevDetail, ...slimRoundsDetail(roundsDetail)].slice(-200),
         };
         if (memNote) last["memory"] = memNote;
         if (turnSources.length) {
@@ -4098,7 +4189,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (planState && Array.isArray(planState["steps"]) && planState["steps"].length) {
           msg["plan"] = planState;
         }
-        msg["timing"] = { total_ms: totalMs, rounds: roundCount, rounds_detail: slimRoundsDetail(roundsDetail) };
+        msg["timing"] = {
+          total_ms: totalMs, rounds: roundCount,
+          retries: obsRetries, rewinds: obsRewinds, auto_continues: autoContinues,
+          rounds_detail: slimRoundsDetail(roundsDetail),
+        };
         msg["ctx_cut"] = ctxCut;
         if (turnSources.length) {
           msg["sources"] = turnSources;

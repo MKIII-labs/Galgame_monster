@@ -618,6 +618,19 @@ function ssClose() {
   if (input) input.value = '';
 }
 
+// 侧栏搜索按钮：和命令面板的「搜索会话」共用同一个浮层，给一个一眼可见的入口
+(function bindSessionSearchEntry() {
+  const bind = () => {
+    const btn = document.getElementById('session-search-btn');
+    if (btn) btn.addEventListener('click', () => ssOpen());
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bind, { once: true });
+  } else {
+    bind();
+  }
+})();
+
 async function ssFetch(q) {
   const list = $('#ss-results');
   ssState.q = String(q || '');
@@ -7262,6 +7275,11 @@ function appendProcTime(head, ts) {
 function buildBlocksView(blocks, timing, endKind, opts) {
   const options = opts || {};
   const list = blocks || [];
+  // 续写位置：服务端在续跑合并时记下「新内容从第几步开始」，这里插一条分隔，
+  // 让用户看到「以上为前情」，而不是误以为又从开头重跑。
+  const contMarks = Array.isArray(options.contMarks) ? options.contMarks : [];
+  const contSteps = new Set(contMarks.map((x) => String(x && x.step)).filter(Boolean));
+  const contSeen = new Set();
   const allTools = options.tools || [];
   // 工具特别多时首屏只建前 N 张卡，其余留占位，展开再补（单条消息能从数千节点降到几十）
   const lazyTools = allTools.length > LAZY_TOOLS;
@@ -7400,6 +7418,18 @@ function buildBlocksView(blocks, timing, endKind, opts) {
 
   list.forEach((b, bi) => {
     if (!b || typeof b !== 'object') return;
+    const bStepKey = b.step == null ? '' : String(b.step);
+    if (bStepKey && contSteps.has(bStepKey) && !contSeen.has(bStepKey)) {
+      contSeen.add(bStepKey);
+      const mark = contMarks.find((x) => String(x && x.step) === bStepKey) || {};
+      const dv = document.createElement('div');
+      dv.className = 'cont-divider';
+      const clock = typeof procClock === 'function' ? procClock(mark.at) : '';
+      dv.textContent = '以上为前情 · 以下为本次续写' + (clock ? '（' + clock + '）' : '');
+      closeFlow();
+      // 只进 segments，不进 parts：分隔条不是正文段，不能被当成「最后一段答案」。
+      segments.push({ type: 'node', node: dv });
+    }
     if (b.kind === 'reasoning' && b.text) {
       markStep(b.step);
       const body = ensureFlow();
@@ -7669,6 +7699,7 @@ function buildAiRowFromBlocks(m, index) {
 
   const view = buildBlocksView(m.blocks, m.timing, m.end_reason && m.end_reason.kind,
                                { tools: m.tools, open: false, askReadonly: true,
+                                 contMarks: m.cont_marks,
                                  foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
   view.segments.forEach((n) => wrap.appendChild(n));

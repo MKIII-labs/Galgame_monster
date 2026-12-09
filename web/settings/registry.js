@@ -19,6 +19,7 @@ const SETTINGS_PANE_META = {
   keys: 'advanced',
   data: 'advanced',
   activity: 'basic',
+  observe: 'advanced',
   flow: 'advanced',
   ext: 'advanced',
   mobile: 'advanced',

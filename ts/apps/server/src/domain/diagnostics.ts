@@ -78,7 +78,9 @@ function stamp(d: Date): string {
     + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-export function buildDiagnostics(): { name: string; bytes: Uint8Array } {
+export function buildDiagnostics(
+  streamObs: unknown = null,
+): { name: string; bytes: Uint8Array } {
   const now = new Date();
   let cfg: Dict = {};
   try {
@@ -124,6 +126,12 @@ export function buildDiagnostics(): { name: string; bytes: Uint8Array } {
     "logs/server.log": new TextEncoder().encode(redact(tail(serverLog)) || "(empty)\n"),
     "logs/desktop.log": new TextEncoder().encode(redact(tail(desktopLog)) || "(empty)\n"),
   };
+  // 前端流式观测（window.__gmStreamObs）：定位空转 / 重试 / 回滚时最直接的一手数据
+  if (Array.isArray(streamObs) && streamObs.length) {
+    files["logs/stream_obs.json"] = new TextEncoder().encode(
+      redact(JSON.stringify(streamObs.slice(-400), null, 2)),
+    );
+  }
   return {
     name: `Galgame_monster_diagnostics_${stamp(now)}.zip`,
     bytes: zipSync(files, { level: 6 }),

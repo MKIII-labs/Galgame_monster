@@ -156,7 +156,8 @@ async function revertDiscardedFiles(index, opts) {
       const u = await api('/api/agent/undo', { session_id: s.id, tokens: tokens });
       undone = (u && u.done) || 0;
     } catch (e) {
-      if (!confirm('文件改动还原失败（' + e.message + '），仍然继续？')) {
+      if (!(await appConfirm('文件改动还原失败（' + e.message + '），仍然继续？',
+        { danger: true, okText: '仍然继续' }))) {
         return { ok: false, tokens: tokens, pv: pv, undone: 0 };
       }
     }
@@ -222,7 +223,8 @@ async function deleteMessage(index) {
   const m = s && s.messages[index];
   if (!m) return;
   const label = m.role === 'user' ? '用户消息' : 'AI 回复';
-  if (!confirm('删除这条' + label + '？此操作不可恢复。')) return;
+  if (!(await appConfirm('删除这条' + label + '？此操作不可恢复。',
+    { danger: true, okText: '删除' }))) return;
   try {
     const r = await api('/api/message/withdraw', {
       session_id: state.sessions.current, index: index, only_this: true,
@@ -291,6 +293,16 @@ function cancelEditTarget(clearInput) {
 async function regenerateReply(index) {
   if (isStreaming() || typeof index !== 'number') return;
   if (!hasChatKey()) { toast('请先在「设置 → 模型接入」中填写密钥', 'error'); return; }
+  // 重新发言会把这条及其后的消息一并丢弃（resend 默认截断）。多于一条时先确认，避免误删历史。
+  const s = curSession();
+  const msgs = (s && s.messages) || [];
+  const removed = msgs.length - index;
+  if (removed > 1) {
+    const ok = await appConfirm(
+      '重新发言会删除这条回复及其后共 ' + removed + ' 条消息，是否继续？',
+      { danger: true, okText: '重新发言' });
+    if (!ok) return;
+  }
   await resend({ mode: 'regenerate', index: index });
 }
 

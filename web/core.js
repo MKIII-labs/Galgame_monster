@@ -489,6 +489,22 @@ function toastErr(what, e) {
   toast(what + '失败：' + e, 'error');
 }
 
+// 成功提示（带 ✓ 与短停留），用于保存 / 删除 / 提交等有明确结果的操作
+function toastOk(msg) {
+  toast(msg, 'success');
+}
+
+/* 轻量可观测：最近 200 条流式 / 恢复事件，供控制台或诊断排查。
+   排查「空转 → 重连 → 续跑」这类问题时，可在控制台看 window.__gmStreamObs。 */
+function gmObsLog(tag, data) {
+  try {
+    const arr = (window.__gmStreamObs = window.__gmStreamObs || []);
+    arr.push({ t: Date.now(), tag: String(tag || ""), data: data || null });
+    if (arr.length > 200) arr.splice(0, arr.length - 200);
+  } catch (e) { /* 忽略 */ }
+  try { console.log("[stream] " + tag, data || ""); } catch (e) { /* 忽略 */ }
+}
+
 /* 平滑滚动也要尊重「减少动态效果」：reduce 时退化为瞬时定位。
    供 chat / reader / notes / 设置帮助等处的 scrollIntoView 复用。 */
 const GM_SMOOTH = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -626,7 +642,13 @@ function appConfirm(message, opts) {
     __confirmClose = done;
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === 'Enter' && !isImeComposing(e)) {
+      else if (e.key === 'Tab') {
+        // 确认框是独立浮层（不在设置弹窗的焦点栈里）：Tab 只在本框两个按钮间循环
+        const active = document.activeElement;
+        if (!card.contains(active)) { e.preventDefault(); yes.focus(); }
+        else if (e.shiftKey && active === no) { e.preventDefault(); yes.focus(); }
+        else if (!e.shiftKey && active === yes) { e.preventDefault(); no.focus(); }
+      } else if (e.key === 'Enter' && !isImeComposing(e)) {
         if (e.target === no) return;          // 焦点在「取消」上：交给原生 click
         e.preventDefault();
         done(true);
@@ -636,7 +658,8 @@ function appConfirm(message, opts) {
     yes.onclick = () => done(true);
     mask.addEventListener('mousedown', (e) => { if (e.target === mask) done(false); });
     document.addEventListener('keydown', onKey, true);
-    setTimeout(() => { try { yes.focus(); } catch (e) { /* 忽略 */ } }, 20);
+    // 危险操作默认把焦点放在「取消」上，避免顺手按 Enter 直接删除
+    setTimeout(() => { try { (o.danger ? no : yes).focus(); } catch (e) { /* 忽略 */ } }, 20);
   });
 }
 

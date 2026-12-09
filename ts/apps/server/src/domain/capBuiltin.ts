@@ -451,7 +451,8 @@ capability(
 
 const FILE_TOOLS: Array<[string, string, Dict, "read" | "write"]> = [
   ["list_dir", "列出目录内容", { path: "str" }, "read"],
-  ["read_file", "读取文本文件（带行号）", { path: "str", start: "int?", limit: "int?" }, "read"],
+  ["read_file", "读取文本文件（带行号；PDF 可按页读）",
+    { path: "str", start: "int?", limit: "int?", page: "int?" }, "read"],
   ["search_files", "按内容或文件名搜索", { pattern: "str", glob: "str?" }, "read"],
   ["write_file", "覆盖或创建文件", { path: "str", content: "str" }, "write"],
   ["download_file", "把 URL 下载到沙箱", { url: "str", path: "str", overwrite: "bool?" }, "write"],

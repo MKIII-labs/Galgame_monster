@@ -56,7 +56,7 @@ function fileVer(p: string): string | null {
 /** 同会话同回合、文件版本没变、且上次给过全文 → 只回一行提示。 */
 export function repeatReadStub(root: unknown, args: unknown, turnKey: string): string {
   const a = isDict(args) ? args : {};
-  if (!turnKey || a["start"] || a["limit"] || a["raw"]) return "";
+  if (!turnKey || a["start"] || a["limit"] || a["page"] || a["raw"]) return "";
   let p: string;
   try {
     p = resolvePath(root, a["path"], true, true);
@@ -210,10 +210,17 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
   if (RICH_DOC_EXT.has(ext)) {
     const label = { ".pdf": "PDF", ".docx": "Word", ".xlsx": "Excel",
       ".xlsm": "Excel", ".pptx": "PPT" }[ext] ?? ext.replace(/^\./, "").toUpperCase();
-    let parsed: { text?: unknown; warn?: unknown };
+    let parsed: {
+      text?: unknown; warn?: unknown; page?: unknown; total?: unknown;
+      start_line?: unknown; end_line?: unknown;
+    };
+    // PDF 可传 page 按页读：避免模型在整篇文本里反复猜行号。
+    const page = ext === ".pdf" ? Math.max(0, intArg(a["page"] ?? 0, 0)) : 0;
     try {
       const r = Bun.spawnSync({
-        cmd: [process.execPath, READ_DOC_TOOL, p],
+        cmd: page > 0
+          ? [process.execPath, READ_DOC_TOOL, p, String(page)]
+          : [process.execPath, READ_DOC_TOOL, p],
         stdout: "pipe",
         stderr: "pipe",
         timeout: 30_000,
@@ -221,7 +228,7 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
       if (r.exitCode !== 0) {
         return { text: `❌ 读取 ${label} 失败：${(r.stderr.toString() || "").slice(-300)}`, undo: null };
       }
-      parsed = JSON.parse(r.stdout.toString()) as { text?: unknown; warn?: unknown };
+      parsed = JSON.parse(r.stdout.toString()) as typeof parsed;
     } catch (e) {
       return { text: `❌ 读取 ${label} 失败：${(e as Error).message}`, undo: null };
     }
@@ -231,6 +238,22 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
         text: `❌ 无法从这个 ${label} 提取文本：${String(parsed.warn || "未知原因")}\n`
           + "提示：若它是**扫描件 / 纯图片文档**，改用 doc_read 并传 pages（如 \"289-292\"）"
           + "按页 OCR；也可以让用户在输入框用「附件」上传该文件。",
+        undo: null,
+      };
+    }
+    if (page > 0) {
+      const start = Math.max(1, intArg(parsed.start_line ?? 1, 1));
+      const end = Math.max(start, intArg(parsed.end_line ?? start, start));
+      const total = Math.max(page, intArg(parsed.total ?? page, page));
+      const pageLines = bodyText.split(/\r?\n/);
+      const width = String(end).length;
+      const body = pageLines.map((s, i) =>
+        `${String(start + i).padStart(width, " ")} | ${s}`).join("\n");
+      return {
+        text: `文件：${relp}（PDF，第 ${page}/${total} 页｜第 ${start}–${end} 行）\n`
+          + body
+          + "\n\n已经按页定位：同一页不要再用 start / limit 猜行号；"
+          + `继续看下一页直接传 page=${page + 1}。`,
         undo: null,
       };
     }

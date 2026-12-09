@@ -611,10 +611,9 @@
       toastSafe('检查器只在 Solo / IDE 模式可用');
       return;
     }
-    // 窄一点的大屏上，检查器 + 搜索侧栏会把聊天区挤到 400px 以下
-    if (window.innerWidth < 1400 && typeof closeSearchPanel === 'function') {
-      closeSearchPanel();
-    }
+    // 检查器与搜索侧栏共用右侧空间：宽屏下搜索面板是 fixed 抽屉，会和检查器重叠，
+    // 所以打开检查器时一律收起搜索面板，避免右栏两块内容互相遮挡。
+    if (typeof closeSearchPanel === 'function') closeSearchPanel();
     // 笔记停靠和检查器抢同一块右侧空间：先收起笔记（全屏时同理）
     const nm = document.querySelector('#notes-modal');
     if (nm && !nm.classList.contains('hidden')

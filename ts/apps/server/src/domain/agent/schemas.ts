@@ -150,12 +150,14 @@ function readToolSchemas(): Dict[] {
     fnTool("read_file",
       "读取单个文件（带行号；单次最多 1MB，超过用 start / limit 分段）。"
       + "多个文件请用 read_files，按内容搜索请用 search_files。也支持 "
-      + ".pdf / .docx / .xlsx / .pptx（自动抽出正文）；扫描件没有文本层时会报错，"
+      + ".pdf / .docx / .xlsx / .pptx（自动抽出正文）；PDF 可直接传 page 按页读"
+      + "（返回页码与行号区间，不用猜行号）；扫描件没有文本层时会报错，"
       + "这时改用 doc_read 并传 pages（如 \"289-292\"）按页 OCR",
       {
         path: { type: "string", description: "文件路径；未选择沙箱目录时用绝对路径" },
         start: { type: "integer", description: "起始行，从 1 开始" },
         limit: { type: "integer", description: "最多读多少行" },
+        page: { type: "integer", description: "PDF 专用：按页读取（1 起），返回该页正文与整篇行号区间" },
         raw: { type: "boolean", description: "true = 返回原文（不加行号），便于精确匹配与统计" },
       }, ["path"]),
     fnTool("read_files", "一次读取多个文件（最多 16 个）。要看多个文件时优先用它，少跑几轮", {

@@ -946,6 +946,7 @@ async function streamChat(extra, resume, attach, opts) {
       const sec = Math.round(idle / 1000);
       if (!staleShown) {
         staleShown = true;
+        if (typeof gmObsLog === 'function') gmObsLog('idle_no_event', { sec: Math.round(idle / 1000) });
         setLive('连接中断，正在自动重连');
         if (thinkBox) thinkBox._label.textContent = '连接中断，正在自动重连…';
         // 15 秒一个字节都没有（连 tick 都没有）：这条连接已经死了，
@@ -953,6 +954,7 @@ async function streamChat(extra, resume, attach, opts) {
         // 停止键也点不动。这里主动断开，交给 finally → keepRecovering 补状态。
         if (ac) {
           console.warn('[stream] 15s 无事件，断开会话流以触发恢复 sid=' + sid);
+          if (typeof gmObsLog === 'function') gmObsLog('abort_idle', { sec: Math.round(idle / 1000) });
           try { ac.abort(); } catch (e) { /* 已断开 */ }
           localAborted = true;
         }
@@ -980,6 +982,7 @@ async function streamChat(extra, resume, attach, opts) {
     if (phase !== 'tool' && !waitingApproval && contentIdle > 15000) {
       if (!contentStaleShown) {
         contentStaleShown = true;
+        if (typeof gmObsLog === 'function') gmObsLog('idle_no_content', { sec: Math.round(contentIdle / 1000) });
         setLive('模型尚未产出思考或正文');
       }
       setLiveSec(Math.round(contentIdle / 1000) + 's');
@@ -1301,6 +1304,9 @@ async function streamChat(extra, resume, attach, opts) {
           }
         } else if (obj.type === 'auto_continue') {
           // 自动续跑：在过程流里留一条轻提示，让用户知道不是卡住了，是它自己在往下做
+          if (typeof gmObsLog === 'function') {
+            gmObsLog('auto_continue', { n: obj.n, limit: obj.limit, why: obj.why || '' });
+          }
           const tip = document.createElement('div');
           tip.className = 'auto-continue';
           tip.textContent = '自动续跑 ' + obj.n + '/' + (obj.limit < 0 ? '∞' : obj.limit)
@@ -1368,6 +1374,7 @@ async function streamChat(extra, resume, attach, opts) {
           // 整步重试：把本次失败尝试已经流出来的正文从界面与 acc 里回滚。
           // 只回滚「本次尝试」的字符数，前面成功轮次的内容保留。
           const n = Math.max(0, parseInt(obj.chars, 10) || 0);
+          if (typeof gmObsLog === 'function') gmObsLog('rewind', { chars: n, why: obj.why || '' });
           if (n > 0 && acc) {
             acc = acc.slice(0, Math.max(0, acc.length - n));
             if (segStart > acc.length) segStart = acc.length;
@@ -1387,6 +1394,12 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'retry') {
           // 重试不清空：上一次尝试的思考折叠成「上次尝试（上游中断）」留在过程里，
           // 新一次尝试另起一个思考块（下一条 reasoning 会创建）。
+          if (typeof gmObsLog === 'function') {
+            gmObsLog('retry', {
+              state: obj.state, n: obj.n, total: obj.total, limit: obj.limit,
+              mode: obj.mode, why: obj.why || '', delay_ms: obj.delay_ms,
+            });
+          }
           clearToolPending();
           if (thinkBox) {
             const text = thinkBox._body.textContent || '';

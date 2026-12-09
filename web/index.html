@@ -482,6 +482,10 @@
     </div>
     <div class="side-head">
       <span class="side-label">会话记录</span>
+      <button id="session-search-btn" class="side-head-btn" type="button"
+              title="搜索会话（也可按 Ctrl+K 搜索）" aria-label="搜索会话">
+        <svg class="ic"><use href="#i-search"/></svg>
+      </button>
       <button id="session-group-toggle" class="side-head-btn" type="button"
               title="按目录分组（点击切为平铺）" aria-label="切换会话分组方式" aria-pressed="true">
         <svg class="ic"><use href="#i-folder"/></svg>
@@ -1712,6 +1716,7 @@
           <button class="snav-btn" data-tab="mobile" data-search="手机 移动端 局域网 网关 https 端口 二维码 配对 设备 审计"><svg class="ic"><use href="#i-external"/></svg>手机访问</button>
           <button class="snav-btn" data-tab="data" data-search="数据 目录 备份 恢复 会话 存储 运行状态 轨迹 索引 右键菜单 配置历史 重置 关于 版本"><svg class="ic"><use href="#i-folder"/></svg>系统维护</button>
           <button class="snav-btn" data-tab="activity" data-search="使用 时长 统计 时间 活跃 今日 本周 本月 累计 分类 导出 学习 写代码 阅读"><svg class="ic"><use href="#i-chart"/></svg>使用统计</button>
+          <button class="snav-btn" data-tab="observe" data-search="观测 重试 回滚 rewind 续跑 空转 指标 逐轮 token 诊断"><svg class="ic"><use href="#i-brain"/></svg>运行观测</button>
           <button class="snav-btn" data-tab="help" data-search="帮助 说明 文档 faq"><svg class="ic"><use href="#i-question"/></svg>帮助</button>
         </div>
       </nav>
@@ -2350,6 +2355,20 @@
         <h4 class="set-group" data-search="明细 每日 小时 月份 记录">明细</h4>
         <div id="activity-rows" class="act-rows"></div>
         <p id="activity-status" class="hint" role="status" aria-live="polite"></p>
+      </section>
+      <section class="pane hidden" data-pane="observe">
+        <h4 class="set-group" data-search="观测 回合 重试 回滚 续跑 逐轮 输出 思考 token">按回合观测</h4>
+        <p class="hint">数据来自当前会话已保存的 timing：每轮输入 / 输出 / 思考 token、重试次数、回滚次数与自动续跑次数。
+          旧消息没有逐轮明细时只显示汇总。</p>
+        <div class="preset-row">
+          <button id="observe-refresh" class="ghost" type="button">刷新</button>
+          <button id="observe-export" class="ghost" type="button">导出观测 JSON</button>
+        </div>
+        <div id="observe-turns" class="obs-turns"></div>
+
+        <h4 class="set-group" data-search="流事件 实时 诊断 心跳 重连 重试">最近的流事件</h4>
+        <p class="hint">最近 60 条流事件（window.__gmStreamObs）。导出诊断包时会一并带上完整记录。</p>
+        <pre id="observe-events" class="obs-events" aria-live="polite"></pre>
       </section>
       <section class="pane hidden" data-pane="help">
         <div id="help-head" class="help-head"></div>
@@ -3580,6 +3599,7 @@
 <script defer src="/static/settings/draft.js"></script>
 <script defer src="/static/settings/data.js"></script>
 <script defer src="/static/settings/activity.js"></script>
+<script defer src="/static/settings/observe.js"></script>
 <script defer src="/static/settings/history.js"></script>
 <script defer src="/static/settings/theme.js"></script>
 <script defer src="/static/settings/preview.js"></script>

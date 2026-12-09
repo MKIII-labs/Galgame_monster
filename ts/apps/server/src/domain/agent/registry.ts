@@ -123,7 +123,7 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
   if (tool === "list_dir" && !out["path"]) out["path"] = ".";
   if (tool === "set_reminder" && !out["text"] && out["content"]) out["text"] = out["content"];
 
-  for (const k of ["start", "limit", "pages", "qty", "count", "remind_before"]) {
+  for (const k of ["start", "limit", "page", "pages", "qty", "count", "remind_before"]) {
     if (!(k in out)) continue;
     const v = out[k];
     if (typeof v === "boolean") out[k] = v ? 1 : 0;

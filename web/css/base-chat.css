@@ -1223,6 +1223,24 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 .process-fold .chat-flow > .explore-batch-card:last-child::after,
 .process-fold .chat-flow > .review-card:last-child::after,
 .process-fold .step-node:last-child::after { display: none; }
+/* 续写分隔：标出「前情 / 本次续写」的边界，避免误以为整轮重跑 */
+.cont-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  color: var(--text-weak);
+  font-size: var(--fs-2xs);
+  letter-spacing: .02em;
+  user-select: none;
+}
+.cont-divider::before,
+.cont-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
 .process-fold .tool-group.failed::before {
   border-color: var(--danger);
   background: var(--danger-soft);

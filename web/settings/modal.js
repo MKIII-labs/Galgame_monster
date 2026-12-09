@@ -15,7 +15,7 @@ const _modalStack = [];
    DOM 位置在弹窗（#notes-modal 等）之外，但它们是从弹窗内容里「长出来」的子界面。
    不豁免的话：弹窗开着时点浮层里的输入框，focusin 会立刻把焦点拉回弹窗，
    表现为「看得见、点不出光标、打不了字」（与 selkit.js insideOwn 同一份名单）。 */
-const MODAL_FOCUS_EXEMPT = '.askkit, .selbar, .selbar-more-menu, .nt-anno-pop';
+const MODAL_FOCUS_EXEMPT = '.askkit, .selbar, .selbar-more-menu, .nt-anno-pop, .cf-mask';
 function _inExemptLayer(node) {
   return !!(node && node.closest && node.closest(MODAL_FOCUS_EXEMPT));
 }
