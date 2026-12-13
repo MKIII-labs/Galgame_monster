@@ -16,6 +16,7 @@ const AUTO = {
   liveNotifs: [],  // 浏览器模式下持有 Notification 引用，避免 onclick 随 GC 丢失
   notifyTargets: {},         // 通知 id -> 点击后的落点（Electron 主进程点击回调按 id 找回）
   notifySeq: 0,
+  askNotifyAt: {},           // sid -> 最近一次「等你回答」通知时间：流 / 待办 / 快照三路共用
 };
 
 /** Electron 壳是否可用（主进程通知点击可靠，且能还原最小化窗口） */
@@ -272,6 +273,19 @@ function notifyOnce(key, title, text, kind, target) {
   showSystemNotify(title, text, kind, target);
 }
 
+/* 「等你回答」统一入口：同一个提问会同时从流式事件、会话待办、断线快照
+   三个入口到达，各自的 key 不同，notifyOnce 拦不住。这里按会话做 5 秒
+   滑动窗口，只保留最先到的那条（流式的文案带「N 个问题」，信息量最大）。 */
+const ASK_NOTIFY_WINDOW = 5000;
+function notifyAskOnce(sid, title, text) {
+  const key = String(sid || '');
+  const now = Date.now();
+  if (key && now - (AUTO.askNotifyAt[key] || 0) < ASK_NOTIFY_WINDOW) return;
+  if (key) AUTO.askNotifyAt[key] = now;
+  notifyOnce('ask:' + (key || 'global') + ':' + now, title, text, 'ask',
+             key ? { sessionId: key } : null);
+}
+
 /* 轻量对账：只拉「待审批 / 待回答」快照（/api/state 会读整份会话，太重）。
    断线、休眠、切回前台时用它兜底，避免错过清理事件后一直留着假橙点。 */
 async function syncPendingState() {
@@ -341,6 +355,11 @@ function pendingCardVisible(sid) {
 function notifySessionPending(sid, kind, text, at) {
   if (pendingCardVisible(sid)) return;
   const title = kind === 'approval' ? '等待你批准' : '需要你回答';
+  if (kind !== 'approval') {
+    // 提问走统一入口：流式事件通常已经先弹过（文案带问题数），这里不再重复
+    notifyAskOnce(sid, title, String(text || '').slice(0, 140));
+    return;
+  }
   const key = 'pending:' + sid + ':' + kind + ':' + (at || 0);
   notifyOnce(key, title, String(text || '').slice(0, 140), 'ask', { sessionId: sid });
 }
@@ -362,8 +381,13 @@ function handleAutoEvent(obj) {
     Object.keys(state.pending).forEach((sid) => {
       const kind = String(state.pending[sid] || '');
       if (!kind || prev[sid] === kind || pendingCardVisible(sid)) return;
-      notifyOnce('pending-snapshot:' + sid + ':' + kind,
-        kind === 'approval' ? '等待你批准' : '需要你回答',
+      const title = kind === 'approval' ? '等待你批准' : '需要你回答';
+      if (kind !== 'approval') {
+        // 提问走统一入口：流式 / 待办通知通常刚到过，这里不重复弹
+        notifyAskOnce(sid, title, '有会话在等待你处理');
+        return;
+      }
+      notifyOnce('pending-snapshot:' + sid + ':' + kind, title,
         '有会话在等待你处理', 'ask', { sessionId: sid });
     });
     // 重连快照里仍有待回答 / 待审批：把卡片补回当前会话的消息流

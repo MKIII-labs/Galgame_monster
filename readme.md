@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.2-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.3-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,10 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.3 主要变化（2026-12-13）**
+
+- **通知去重**：「等你回答」不再一次弹多条。流式事件、会话待办、断线快照三个入口统一按会话 5 秒去重，只保留信息最全的那条（带「N 个问题」），提示音也只响一声；审批通知保持原逻辑不变。
 
 **3.9.2 主要变化（2026-12-13）**
 
@@ -1103,6 +1107,19 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.3（2026-12-13）
+
+**通知**
+
+- 「等你回答」统一入口：`web/auto.js` 新增 `notifyAskOnce()`，按会话做 5 秒滑动窗口（`ASK_NOTIFY_WINDOW = 5000`）。同一个提问会从流式事件（`ask:<qid>`）、会话待办（`pending:<sid>:ask:<at>`）、断线快照（`pending-snapshot:<sid>:kind`）三路到达，各自 `notifyOnce` 键不同，原来拦不住，多问题卡时会叠 2–3 条文案不同的系统通知。
+- 三路都改走 `notifyAskOnce`；流式事件通常最先到且文案带问题数，窗口策略等价于「保留信息最全的那条」，提示音也从多条降到一条。
+- 审批（`approval`）不参与该去重，仍按 `at` 拼键，保持原有行为。
+
+**测试基线**
+
+- `bun test tests/unit` 797 pass / 0 fail（118 个文件）；`node --check web/auto.js`、`node --check web/stream/stream-core.js` 通过。
+- 用 Node vm 加载真实 `web/auto.js`（stub DOM / 通知）断言 11 项：流式先到只弹 1 条且带问题数、待办与快照在窗口内被拦住、审批重复推送仍只弹 1 条、`at` 变化视为新审批、其它会话不受影响、窗口过期后可再弹、无 sid 退化为普通通知。
 
 ### 3.9.2（2026-12-13）
 

@@ -1703,7 +1703,11 @@ async function streamChat(extra, resume, attach, opts) {
             const title = qs.length > 1
               ? 'AI 有 ' + qs.length + ' 个问题等你回答' : 'AI 在等你回答';
             const body = String((qs[0] || {}).question || '').slice(0, 90);
-            if (typeof notifyOnce === 'function') {
+            // 提问通知走统一入口（按会话 5 秒去重）：同一提问还会从会话待办 /
+            // 断线快照两个入口到达，各自的 key 不同，只有这里能拦住重复。
+            if (typeof notifyAskOnce === 'function') {
+              notifyAskOnce(sid, title, body);
+            } else if (typeof notifyOnce === 'function') {
               notifyOnce(obj.qid ? 'ask:' + obj.qid : '', title, body, 'ask',
                          { sessionId: sid });
             } else if (typeof showSystemNotify === 'function') {
