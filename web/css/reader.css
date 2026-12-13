@@ -457,6 +457,8 @@ html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--tb-h); }
   width: calc((100% - var(--rd-nav-w)) * 0.46);
   min-width: 220px;
   overflow: auto;
+  /* 左右栏固定预留滚动条宽度：否则单栏切换时两边内容宽度差一个滚动条（约 10px） */
+  scrollbar-gutter: stable;
   background: var(--bg-side);
   padding: 14px;
   scroll-behavior: smooth;
@@ -493,7 +495,11 @@ html.electron .rd-root.rd-in-body:not(.rd-fullscreen) { top: var(--tb-h); }
 .rd-split:hover, .rd-split.on { opacity: 1; background: var(--accent); }
 body.rd-resizing { user-select: none; cursor: col-resize; }
 
-.rd-right { flex: 1 1 auto; min-width: 0; position: relative; overflow: auto; }
+.rd-right {
+  flex: 1 1 auto; min-width: 0; position: relative; overflow: auto;
+  /* 与原页栏一样预留滚动条：两边内容宽度一致，页面比例才对得上 */
+  scrollbar-gutter: stable;
+}
 .rd-flow {
   max-width: 780px;
   margin: 0 auto;
@@ -504,11 +510,12 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 /* 版式译页：原页 canvas + 按 block.rect 内嵌的译文 */
 .rd-tpages {
   display: flex; flex-direction: column; align-items: center; gap: 18px;
-  padding: 24px 18px 100px;
+  /* 左右 24px 与原页模式（.rd-mode-pdf .rd-left）对齐：单栏切换时页面宽度一致 */
+  padding: 24px 24px 100px;
 }
 .rd-tpages.hidden { display: none; }
 .rd-tpage {
-  position: relative; width: 100%; max-width: 1000px;
+  position: relative; width: 100%; max-width: 100%;
   background: #fff; box-shadow: var(--shadow); border-radius: var(--radius-xs); overflow: hidden;
 }
 .rd-tpage.loading::after {

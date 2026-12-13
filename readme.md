@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.1-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.2-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,16 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.2 主要变化（2026-12-13）**
+
+- **长任务稳定性**：静默超时放宽到「无数据 300s / 无增量 300s」，思考模型整条流统一用 `max(stall, idle)`；余额不足 / 密钥无效等致命错误立即结束本轮并可切备用，不再把同一轮无限重放。
+- **新会话修复**：创建时同步 `current_session.json`，修掉「发第二条消息崩溃」和「刷新回到旧会话」。
+- **阅读器比例**：原页 / 译页 / 版式对照共用同一页面宽度（对照取左右较窄值），切换不再跳大小。
+- **流式与用量**：跳转旧消息窗口化并给「↓ 显示后续 N 条」；用量脚注按结束原因显示「完成 / 停止 / 失败」；生成中在输入区提示「计划 k/n」。
+- **交互细节**：输入框多行自适应；窄屏会话抽屉从顶栏下方展开；对话记录面板窄屏贴底、可随时关闭；同一异常只弹一张错误卡。
+- **检索与工具**：工具 schema 分层（`lsp` / `explore_jobs` / `output` 默认不下发，按需解锁）；`read_file` 支持 PDF 页级读取；新增检索台账。
+- **存储与观测**：检查点只追加事件、不再重写物化缓存；旧事件备份可归档；运行观测页新增存储体积、孤儿目录与旧事件统计。
 
 **3.9.1 主要变化（2026-12-08）**
 
@@ -196,7 +206,7 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | 文档与部署 | `doc_create` 生成 Word / Excel / PPT / PDF；`deploy` 把沙箱内静态站点发布到内置服务器，给出本机 + 局域网链接 | Office 三件套用 `fflate` 手写最小 OOXML 包（PDF 用 pdfkit）；重复部署原地更新并保持端口，可随时停止；配置 `GM_DEPLOY_CMD` 可改走外部发布命令 |
 | IDE 工作区 | Monaco 编辑器、文件树、多标签、终端、Git、Python 调试、语义索引、AI Tab 补全 | 内置 Monaco，离线可用；编码按原文件自动识别 |
 | 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token |
-| 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
+| 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照，三种视图共用同一页面宽度（版式对照取左右栏较窄值），切换时页面不跳大小；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
 | 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持自动保存、本机草稿恢复、版本对比与多标签冲突提示 |
 | 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认关闭；启用后按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
 | 手机访问 | 同一 Wi-Fi 下用手机继续对话；HTTPS 网关、扫码配对、设备吊销 | 主服务仍只监听 `127.0.0.1`；传输叠加应用层端到端加密 |
@@ -865,7 +875,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 774 pass / 0 fail（111 个文件）；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 797 pass / 0 fail（118 个文件）；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -973,8 +983,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 774 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 774 pass / 0 fail（111 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 797 项通过（含 `tsc` 0 错误） |
+| TS 单测 | `cd ts; bun test` | 797 pass / 0 fail（118 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1093,6 +1103,40 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.2（2026-12-13）
+
+**对话稳定性**
+
+- 静默超时：`chat_stream_idle_timeout` / `chat_stream_stall_timeout` 默认 90/45 → 300/300；思考模型整条流统一用 `max(stall, idle)`，避免正文开始后回落到短阈值被误杀。
+- 失败尝试保留半成品：推理结论 + 已写正文尾部压成备忘录，重试与跨轮「继续」都能接着用。
+- 失败轮收尾：`billing` / `auth` / `bad_request` / `not_found` 等致命错误直接结束本轮并给出原因，配置了备用服务商时先切换；不再掉进「用过工具没 finish」的补提示循环。
+- 新会话：`/api/session/new` 同步写 `current_session.json`，前端对 `messages:null` 的 slim 视图兜底，修掉第二条消息崩溃与刷新回退旧会话。
+
+**前端体验**
+
+- 跳转旧消息窗口化：只渲染目标附近一页，底部「↓ 显示后续 N 条」按页追加，避免一次建上千行 DOM。
+- 用量脚注按结束原因显示「完成 / 停止 / 失败」；生成中在输入区提示「计划 k/n」。
+- 输入框多行自适应（测量后无条件写回高度）；窄屏会话抽屉从顶栏下方展开，顶栏开关始终可点。
+- 对话记录面板：挂到 body，窄屏改为输入区上方的贴底抽屉，常驻关闭按钮，点面板外或 `Esc` 收起；消息未补载到最前面时不显示序号，标题改「最近 N 条」。
+- 错误卡按文案去重（3s → 10s），同一异常不再叠 3 张。
+- 会话列表显示水位、观测页 8 秒缓存、长正文更早切换纯文本等渲染开销优化。
+
+**阅读器**
+
+- 原页 / 译页 / 版式对照共用 `pageDisplayWidth()`：单栏取该栏可用宽度，对照取左右较窄值，上限 800px；左右栏 padding 与滚动条占位统一，切换视图不再跳大小。
+
+**检索、工具与存储**
+
+- 工具 schema 分层：`lsp` / `explore_jobs` / `output` 默认不挂载，`tool_search` 或关键词命中才解锁。
+- `read_file` 支持 `page`：直接返回该页正文与在整篇中的行号区间。
+- 检查点只追加事件（`cache:false`），大会话每个工具轮不再整份写盘；`events.1.jsonl` 可归档到 `data/event_prune_backup/`；运行观测页新增存储体积、孤儿目录与旧事件统计。
+- 多版长正文按相似度聚类，仅保留最完整一版作为正文。
+
+**测试基线**
+
+- `tsc` 0 错误；`bun test tests/unit` 797 pass / 0 fail（118 个文件）。
+- 新增 `stream_timeout` / `docparse_pdf_page` / `util_event_backup` / `web_render_window` / `web_error_guard` 五组用例；浏览器实测覆盖新会话连发、停止 / 继续、窄屏抽屉、对话记录面板与阅读器页面尺寸。
 
 ### 3.9.1（2026-12-08）
 

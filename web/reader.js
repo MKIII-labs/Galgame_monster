@@ -2294,6 +2294,33 @@
     }
   }
 
+  /* 原页 / 译页共用的页面显示宽度（CSS px，未乘 zoom）。
+     单栏模式取当前栏的可用宽度；版式对照取两边较窄的那个，
+     这样左原页与右译页始终同宽同比例，切模式也不会忽大忽小。 */
+  function pageDisplayWidth() {
+    var root = document.getElementById('rd-root');
+    var max = 800;
+    var left = $('.rd-left');
+    var right = $('.rd-right');
+    var mode = RD.mode;
+    var leftW = 0;
+    if (left && left.clientWidth && !(root && root.classList.contains('rd-no-left'))) {
+      var host = $('.rd-pages');
+      leftW = Math.min(max, (host && host.clientWidth) || (left.clientWidth - 28));
+    }
+    var rightW = right && right.clientWidth ? Math.min(max, right.clientWidth - 48) : 0;
+    var avail;
+    if (mode === 'page-dual') {
+      var vals = [leftW, rightW].filter(function (v) { return v > 0; });
+      avail = vals.length ? Math.min.apply(null, vals) : max;
+    } else if (mode === 'page') {
+      avail = rightW || max;
+    } else {
+      avail = leftW || max;
+    }
+    return Math.max(240, Math.floor(avail));
+  }
+
   async function renderTransPage(no) {
     var st = RD.tpages[no];
     var right = $('.rd-right');
@@ -2305,7 +2332,8 @@
       if (gen !== TRENDER.gen || RD.tpages[no] !== st) return;
       st.page = page;
       var base = page.getViewport({ scale: 1 });
-      var availW = Math.max(240, Math.min(1000, right.clientWidth - 36));
+      // 与左栏原页共用同一显示宽度：译页 800 / 版式对照取两边较窄值
+      var availW = pageDisplayWidth();
       var scale = availW / base.width * RD.zoom;
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       var vp = page.getViewport({ scale: scale * dpr });
@@ -2720,14 +2748,13 @@
       if (gen !== RENDER.gen || RD.pages[no] !== st) return;
       st.page = page;
       var base = page.getViewport({ scale: 1 });
-      // 用 .rd-pages 的实际宽度算缩放：原页模式 / 并排模式下 CSS 的宽度上限
-      // （800 / 1000）会直接生效，页面不会再被拉到窗口宽度。
-      var pagesHost = $('.rd-pages');
-      var availW = Math.max(180,
-        (pagesHost && pagesHost.clientWidth) || (left.clientWidth - 28));
+      // 与译页共用同一显示宽度；版式对照取两边较窄值，保证左右同宽同比例
+      var availW = Math.max(180, pageDisplayWidth());
       var availH = Math.max(180, left.clientHeight - 28);
       var fit;
-      if (RD.zoomMode === 'page') fit = Math.min(availW / base.width, availH / base.height);
+      // 版式对照必须同比例：忽略「整页适配 / 实际大小」，统一按宽度铺满
+      if (RD.mode === 'page-dual') fit = availW / base.width;
+      else if (RD.zoomMode === 'page') fit = Math.min(availW / base.width, availH / base.height);
       else if (RD.zoomMode === 'actual') fit = 96 / 72;      // PDF pt → CSS px（96dpi）
       else fit = availW / base.width;
       var scale = fit * RD.zoom;
