@@ -18,7 +18,7 @@ import {
   callSignatureWithScript, scriptStamp, shellIdle,
 } from "../../apps/server/src/domain/agent/exec.ts";
 import {
-  findSymbol, listStepsTool, parsePageRanges, readToolResultNotice,
+  findSymbol, listStepsTool, readToolResultNotice,
   recoverFile, redoStep, undoStep,
 } from "../../apps/server/src/domain/agent/files.ts";
 import { snap } from "../../apps/server/src/domain/agent/writeTools.ts";
@@ -202,14 +202,6 @@ describe("exec 缺口", () => {
 });
 
 describe("tools_files 缺口", () => {
-  test("parsePageRanges：范围 / 逆序 / 上限 / 非法", () => {
-    expect(parsePageRanges("1-3,5", 10)).toEqual([1, 2, 3, 5]);
-    expect(parsePageRanges("5-3", 10)).toEqual([3, 4, 5]);
-    expect(parsePageRanges("1-10", 10, 2)).toEqual([1, 2]);
-    expect(parsePageRanges("x,y", 10)).toEqual([]);
-    expect(parsePageRanges("0-2", 2)).toEqual([1, 2]);
-  });
-
   test("readToolResultNotice 固定提示", () => {
     expect(readToolResultNotice().text).toContain("read_tool_result");
   });

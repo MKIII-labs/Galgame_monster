@@ -481,6 +481,8 @@ function bindSessionGroupToggle() {
 }
 
 let _sessionsRenderSig = '';
+// 平铺模式的显示水位：会话很多时先只建前 N 行，点「显示更多」再加一页
+let _flatWatermark = 0;
 
 /* 消费 done 的增量会话摘要：只更新对应会话行与当前消息，避免每轮解析整份 sessions。 */
 function applySessionPatch(p, message) {
@@ -531,6 +533,7 @@ function renderSessionsNow() {
   const all = state.sessions.sessions || [];
   // 侧栏被 SSE 的 pending 事件高频触发；数据没变时不要 innerHTML='' 全量重建。
   const sig = sessionGroupMode() + '|' + (state.sessions.current || '') + '|'
+    + (_flatWatermark || 0) + '|'
     + all.map((s) => {
       const st = sessionStatusOf(s);
       return [s.id, s.title || '', s.pinned ? 1 : 0, s.updated_at || 0,
@@ -544,7 +547,37 @@ function renderSessionsNow() {
   _sessionsRenderSig = sig;
   box.innerHTML = '';
   if (sessionGroupMode() === 'flat') {
-    all.forEach((s) => box.appendChild(sessionRowEl(s)));
+    // 平铺模式也走水位：几百个会话时不再一次性建全部行
+    const limit = Math.max(SESSION_GROUP_WATERMARK, _flatWatermark || SESSION_GROUP_WATERMARK);
+    let shown = 0;
+    all.forEach((s, i) => {
+      if (i < limit || sessionLive(s) || sessionUnread(s) || s.id === state.sessions.current) {
+        box.appendChild(sessionRowEl(s));
+        shown += 1;
+      }
+    });
+    const rest = all.length - shown;
+    if (rest > 0) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'session-group-more';
+      more.textContent = '显示更多（还有 ' + rest + ' 条）';
+      more.onclick = () => {
+        _flatWatermark = limit + SESSION_GROUP_WATERMARK;
+        renderSessions();
+      };
+      box.appendChild(more);
+    } else if (limit > SESSION_GROUP_WATERMARK) {
+      const less = document.createElement('button');
+      less.type = 'button';
+      less.className = 'session-group-more';
+      less.textContent = '收起';
+      less.onclick = () => {
+        _flatWatermark = 0;
+        renderSessions();
+      };
+      box.appendChild(less);
+    }
   } else {
     sessionGroupsOf(all).forEach((g) => box.appendChild(sessionGroupEl(g)));
   }
@@ -749,7 +782,10 @@ async function ssFocusMessage(idx, q) {
     toast('这条消息已不在当前视图里');
     return;
   }
+  // 先钉住目标并给提示：补载较早分页可能要几百毫秒，静默等待会像「点了没反应」
+  if (typeof tdMarkJumpTarget === 'function') tdMarkJumpTarget(idx);
   const start = Math.max(0, idx - 3);
+  if ((Number(s.msg_loaded_start) || 0) > start) toast('正在加载更早的消息…');
   let guard = 0;
   while ((Number(s.msg_loaded_start) || 0) > start && guard < 30) {
     const ok = await loadOlderMessages(Number(s.msg_loaded_start), undefined, true);
@@ -3480,10 +3516,18 @@ function clockText(ts) {
     ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
+// 结束原因 → 时间行的标签：中断 / 失败时不能再写「完成」，否则会被误认为正常跑完
+function endLabel(kind) {
+  const k = String(kind || '');
+  if (!k || k === 'done') return '完成';
+  if (k === 'stopped' || k === 'paused' || k === 'budget') return '停止';
+  return '失败';
+}
+
 // 用量行：拆成「标签 + 数值」的行，窄栏里按组换行，不再被 pre-line 拆成一堆碎字。
 // usage.prompt 是整回合「每轮输入相加」的累计值，不是单次请求。
 // timing.total_ms：从用户发出指令（服务端收到请求）到整轮输出完成，精确到毫秒。
-function usageRows(u, doneAt, calls, timing) {
+function usageRows(u, doneAt, calls, timing, endKind) {
   const ms = Number(timing && timing.total_ms) || 0;
   const f = (n) => (n || 0).toLocaleString('en-US');
   const rows = [];
@@ -3505,7 +3549,7 @@ function usageRows(u, doneAt, calls, timing) {
     rows.push([['耗时', (ms / 1000).toFixed(1) + ' 秒']]);
   }
   const t = clockText(doneAt);
-  if (t) rows.push([['完成', t]]);
+  if (t) rows.push([[endLabel(endKind), t]]);
   return rows;
 }
 
@@ -3519,10 +3563,10 @@ function usageTitle(u, timing) {
 }
 
 // 统一入口：结构化数值 + 悬停解释一起设置，避免各调用点重复。
-function setUsage(el, u, doneAt, calls, timing) {
+function setUsage(el, u, doneAt, calls, timing, endKind) {
   if (!el) return;
   el.textContent = '';
-  usageRows(u, doneAt, calls, timing).forEach((row) => {
+  usageRows(u, doneAt, calls, timing, endKind).forEach((row) => {
     const line = document.createElement('span');
     line.className = 'ug-row';
     row.forEach((pair) => {
@@ -5434,10 +5478,20 @@ function appendToolOutput(card, text) {
   // 用户往上翻看时不要强行拉回底部
   const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
   card.classList.add('streaming');
-  const lines = (pre.textContent + String(text)).split('\n');
-  const kept = lines.length > TOOL_OUTPUT_MAX_LINES
-    ? lines.slice(lines.length - TOOL_OUTPUT_MAX_LINES) : lines;
-  pre.textContent = kept.join('\n');
+  // 只追加新片段：以前每来一段就把整份日志 split/join 一次，长日志是 O(n²)。
+  const piece = String(text);
+  const addedLines = (piece.match(/\n/g) || []).length;
+  const tail = pre.lastChild;
+  if (tail && tail.nodeType === 3) tail.appendData(piece);
+  else pre.appendChild(document.createTextNode(piece));
+  pre._outLines = (pre._outLines || 0) + addedLines;
+  // 超出行数上限才裁剪，且只裁一次到上限（每次都从头扫一遍整份日志才是真正的开销）
+  if (pre._outLines > TOOL_OUTPUT_MAX_LINES) {
+    const lines = pre.textContent.split('\n');
+    const kept = lines.slice(lines.length - TOOL_OUTPUT_MAX_LINES);
+    pre.textContent = kept.join('\n');
+    pre._outLines = kept.length;
+  }
   if (wasEmpty || atBottom) pre.scrollTop = pre.scrollHeight;
 }
 
@@ -7765,8 +7819,8 @@ function buildAiRowFromBlocks(m, index) {
   if (m.usage || m.done_at) {
     const u = document.createElement('div');
     u.className = 'usage-line';
-    setUsage(u, m.usage, m.done_at, usageCalls(m), m.timing);
-    if (!u.textContent) u.textContent = '完成时间 ' + clockText(m.done_at);
+    setUsage(u, m.usage, m.done_at, usageCalls(m), m.timing, m.end_reason && m.end_reason.kind);
+    if (!u.textContent) u.textContent = endLabel(m.end_reason && m.end_reason.kind) + '时间 ' + clockText(m.done_at);
     wrap.appendChild(u);
     row._usageEl = u;
   }
@@ -8004,7 +8058,7 @@ function rowForMsg(msgs, idx) {
   }
   // 旧路径（buildAiRow）拿不到 timing，统一在这里补「N 次调用累计」的口径。
   if (row._usageEl && m.usage) {
-    setUsage(row._usageEl, m.usage, m.done_at, usageCalls(m), m.timing);
+    setUsage(row._usageEl, m.usage, m.done_at, usageCalls(m), m.timing, m.end_reason && m.end_reason.kind);
   }
   if (m.end_reason) {
     try {
@@ -8245,6 +8299,57 @@ function compressClearAll() {
   compressFlushQueue();
 }
 
+// 「显示后续」按钮：跳转窗口只画到 end，剩余消息按页追加，避免一次建上千行
+function makeMoreDownBtn(end) {
+  const s = curSession();
+  const total = s ? ((s.messages || []).length) : 0;
+  const rest = Math.max(0, total - end);
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'load-more-down';
+  b.textContent = '↓ 显示后续 ' + Math.min(rest, RENDER_PAGE) + ' 条（还有 ' + rest + ' 条）';
+  b.onclick = () => appendLaterMessages(end);
+  return b;
+}
+
+/* 追加后续消息：窗口化跳转后按页向后补，不触发整窗重排 */
+function appendLaterMessages(from) {
+  const chat = $('#chat');
+  const s = curSession();
+  if (!chat || !s) return;
+  const msgs = s.messages || [];
+  const total = msgs.length;
+  const start = Math.max(0, Math.min(Number(from) || 0, total));
+  if (start >= total) return;
+  const end = Math.min(total, start + RENDER_PAGE);
+  const sigOf = (window.GM_RENDER && window.GM_RENDER.messageSig)
+    ? window.GM_RENDER.messageSig : null;
+  // 正在生成时，最后一条 assistant 由实时行承担，别再建一份
+  const skipLast = (typeof isStreaming === 'function') && isStreaming()
+    && total > 0 && msgs[total - 1] && msgs[total - 1].role === 'assistant';
+  const frag = document.createDocumentFragment();
+  for (let idx = start; idx < end; idx++) {
+    if (!msgs[idx]) continue;
+    if (skipLast && idx === total - 1) continue;
+    if (chat._rowSigs && sigOf) chat._rowSigs[idx] = sigOf(msgs[idx]);
+    frag.appendChild(rowForMsgSafe(msgs, idx));
+  }
+  const old = chat.querySelector('.load-more-down');
+  const after = old ? old.nextSibling : null;   // 通常实时行在后面，新按钮要插在它前面
+  if (old) chat.insertBefore(frag, old);
+  else chat.appendChild(frag);
+  if (old) old.remove();
+  chat.dataset.end = String(end);
+  if (end < total) {
+    const btn = makeMoreDownBtn(end);
+    if (after && after.parentNode === chat) chat.insertBefore(btn, after);
+    else chat.appendChild(btn);
+  }
+  if (window.enhanceRichMedia) window.enhanceRichMedia(chat);
+  if (typeof planSweepHistory === 'function') planSweepHistory(true);
+  if (typeof turnDotsSync === 'function') turnDotsSync();
+}
+
 // 「展开更早」按钮：本地已有更早消息就在本地展开；否则向后端按需拉一页
 function makeMoreBtn(start) {
   const s = curSession();
@@ -8428,6 +8533,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
     findState.hits = [];                       // 整块重排后，之前的高亮节点已经不存在了
     findState.idx = -1;
     chat.dataset.start = '';
+    chat.dataset.end = '';
     chat._rowSigs = null;                      // 空会话没有可复用的单行签名
     chat._rowKey = '';
     chat._msgSid = '';                         // 空会话不再沿用窗口起点
@@ -8516,6 +8622,19 @@ function renderMessages(fromIndex, forceWindow, opts) {
   } else {
     start = Math.max(loadedFrom, total - FIRST_PAGE);
   }
+  // 窗口结束位置：跳转到很早的消息时先只画目标附近一页（从目标一路画到最新，
+  // 在 2185 条会话里会一次建上千行 DOM）；之后的重绘沿用已经展开到的 end。
+  const _prevEndRaw = chat.dataset.end;
+  const _prevEnd = (_prevEndRaw === undefined || _prevEndRaw === '') ? NaN : Number(_prevEndRaw);
+  const _sameSid = chat._msgSid === _sid;
+  const _endOpts = {
+    expanding, forceWindow: !!forceWindow, start, total, page: RENDER_PAGE,
+    prevEnd: _prevEnd, sameSid: _sameSid,
+  };
+  const end = (window.GM_RENDER && GM_RENDER.windowEnd)
+    ? GM_RENDER.windowEnd(_endOpts)
+    : (expanding && forceWindow && total - start > RENDER_PAGE * 2
+      ? Math.min(total, start + RENDER_PAGE) : total);
   // 正在生成的这一条由实时数据承担：历史只画到它之前，末尾再挂 live 投影。
   // 这是「一条回答只有一条投影」的唯一判定点——切会话、刷新、重连都走这里，
   // 不再需要在每条路径上单独删除「进度快照行」。
@@ -8539,12 +8658,12 @@ function renderMessages(fromIndex, forceWindow, opts) {
   // 指纹必须带会话 id：两个会话窗口内容恰好相同时，不能因此跳过渲染（否则切过去
   // 看到的还是上一个会话的 DOM）。
   const _sig = ((window.GM_RENDER && GM_RENDER.messagesSignature)
-    ? GM_RENDER.messagesSignature(msgs, start, total) : '') + '@' + _sid;
+    ? GM_RENDER.messagesSignature(msgs, start, end) : '') + '@' + _sid;
   const _sigOf = (window.GM_RENDER && window.GM_RENDER.messageSig)
     ? window.GM_RENDER.messageSig : null;
   // 定向替换的窗口指纹：会话、区间、消息总数、被实时行承担的那条、压缩点。
   // 任一项变化都说明 DOM 与数据不再一一对应，必须整窗重建。
-  const _rowKey = [_sid, start, total, _skipIdx,
+  const _rowKey = [_sid, start, end, total, _skipIdx,
     latestMark ? compressMarkKey(latestMark) : ''].join('#');
   if (!expanding && !forceWindow && _sig && chat._renderSig === _sig
       && !(_liveData && !_liveRow) && chat.querySelector('.msg')) {
@@ -8557,7 +8676,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
       && !findState.hits.length && !_searchPanelBox) {
     const changed = [];
     let tooMany = false;
-    for (let idx = start; idx < total; idx++) {
+    for (let idx = start; idx < end; idx++) {
       if (!msgs[idx] || idx === _skipIdx) continue;
       if (chat._rowSigs[idx] === _sigOf(msgs[idx])) continue;
       changed.push(idx);
@@ -8611,13 +8730,14 @@ function renderMessages(fromIndex, forceWindow, opts) {
   const frag = document.createDocumentFragment();
   if (start > 0) frag.appendChild(makeMoreBtn(start));
   const _sigs = {};
-  for (let idx = start; idx < total; idx++) {
+  for (let idx = start; idx < end; idx++) {
     if (!msgs[idx] || idx === _skipIdx) continue;   // 还没加载的旧消息 / 由实时行承担的那条
     if (_sigOf) _sigs[idx] = _sigOf(msgs[idx]);
     addMarks(frag, idx);
     frag.appendChild(rowForMsgSafe(msgs, idx));
   }
-  addMarks(frag, total);
+  addMarks(frag, end);
+  if (end < total) frag.appendChild(makeMoreDownBtn(end));
   chat.appendChild(frag);
   if (_keepHost) {
     chat.appendChild(_keepHost);       // 本地流还活着：复用它的 DOM，内容不闪
@@ -8625,13 +8745,14 @@ function renderMessages(fromIndex, forceWindow, opts) {
     chat.appendChild(buildLiveRow(_sid, _live));   // 只有数据没有 DOM：按数据重建
   }
   chat.dataset.start = String(start);
+  chat.dataset.end = String(end);
   chat._msgSid = _sid;                // 下次同一会话重绘时沿用这个窗口起点
   // 记下这次整窗渲染的指纹与每行签名：下次只有个别消息变化时可定向替换
   chat._rowKey = _rowKey;
   chat._rowSigs = _sigs;
   // 压缩点落在本次渲染窗口之前（那段还没加载 / 已被折叠）时上面不会画到：
   // 兜底补一条，位置仍按真实压缩点算，不能因为没命中就丢掉或贴到底部。
-  if (latestMark && typeof latestMark === 'object'
+  if (end === total && latestMark && typeof latestMark === 'object'
       && !chat.querySelector('.compress-divider')) {
     compressPlaceAtMark(chat, compressDividerEl(latestMark), latestMark);
   }
@@ -8652,7 +8773,8 @@ function renderMessages(fromIndex, forceWindow, opts) {
     if (typeof turnDotsSync === 'function') turnDotsSync();
     if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh();
   });
-  if (typeof maybeAutoOlder === 'function') maybeAutoOlder();
+  // 窗口化（还有后续没画）时不自动向上补载：否则会从跳转目标处把窗口继续拉大
+  if (end === total && typeof maybeAutoOlder === 'function') maybeAutoOlder();
   // 切会话时整块换内容，给一帧淡入，避免「闪白 → 突然满屏文字」
   if (!expanding && !keepScroll && typeof replayEnter === 'function') {
     replayEnter(chat, 'chat-fade');

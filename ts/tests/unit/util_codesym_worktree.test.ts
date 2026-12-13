@@ -217,7 +217,7 @@ describe("worktree：路径 / 命名 / 命令拼装", () => {
 
 describe("exportMd / sandboxLauncher", () => {
   test("文件名收敛与会话 Markdown", async () => {
-    const ex = await import("../../apps/server/src/domain/exportMd.ts");
+    const ex = await import("../../apps/server/src/domain/sessions.ts");
     expect(ex.mdName('a/b:c*?"<>|d', "fb")).toBe("a_b_c_d");
     expect(ex.mdName("  ..  ", "fb")).toBe("fb");
     expect(ex.mdName("x".repeat(100), "fb")).toHaveLength(60);

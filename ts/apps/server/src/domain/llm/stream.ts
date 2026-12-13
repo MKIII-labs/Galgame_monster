@@ -54,7 +54,6 @@ export interface StreamOpts {
   onVisible?: (text: string) => void;
   allowTool?: boolean;
   tools?: unknown[] | null;
-  timeout?: [number, number];
   maxTokens?: number | null;
   kind?: "openai" | "anthropic" | null;
   idleTimeout?: number | null;
@@ -116,10 +115,6 @@ export async function streamChat(
   if (!Number.isFinite(idleTimeout)) idleTimeout = 0;
   let stallTimeout = opts.stallTimeout ?? Number(cfg["chat_stream_stall_timeout"] || 0);
   if (!Number.isFinite(stallTimeout)) stallTimeout = 0;
-  let timeout: [number, number] = opts.timeout ?? [10, 300];
-  if (idleTimeout > 0) {
-    timeout = [timeout[0], Math.min(timeout[1], idleTimeout + 5)];
-  }
 
   const tReq = nowSec();
   emit({ type: "model_wait", timeout: Math.trunc(idleTimeout || 0), model: apiModel });

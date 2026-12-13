@@ -1974,8 +1974,9 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   .qmark-btn { padding: 8px; border-radius: 50%; }
 }
 
-/* 「展开更早」按钮 */
-.load-more {
+/* 「展开更早」/「显示后续」按钮 */
+.load-more,
+.load-more-down {
   display: block;
   margin: 0 auto 22px;
   padding: 8px 18px;
@@ -1987,7 +1988,9 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   transition: background var(--t) var(--ease), color var(--t) var(--ease),
               border-color var(--t) var(--ease), transform var(--t-press) var(--ease);
 }
-.load-more:hover { background: var(--bg-hover); color: var(--text); }
+.load-more:hover,
+.load-more-down:hover { background: var(--bg-hover); color: var(--text); }
+.load-more-down { margin: 22px auto 0; }
 
 /* 历史里的工具卡太多时折叠成一个入口：点开才建工具卡节点 */
 .tool-lazy {

@@ -14,15 +14,27 @@ const INPUT_PAD_V = 8;
 const INPUT_MIN_LINES = 1;
 const INPUT_MAX_LINES = 12;
 
+let _autoGrowRaf = 0;
 function autoGrow() {
-  const el = $('#input');
-  if (!el) return;
-  el.style.height = 'auto';
-  // scrollHeight 含上下内边距；先折成行数，再夹到 [最小行, 最大行] 并向上取整到整行
-  const raw = (el.scrollHeight - INPUT_PAD_V) / INPUT_LINE_H;
-  const lines = Math.max(INPUT_MIN_LINES, Math.min(INPUT_MAX_LINES, Math.ceil(raw - 0.05)));
-  el.style.height = (lines * INPUT_LINE_H + INPUT_PAD_V) + 'px';
-  syncSendBtn();
+  // 同一帧内的多次 input（粘贴 / 程序化设值 / 输入法）合并成一次测量，
+  // 避免每次按键都强制 layout 两遍。
+  if (_autoGrowRaf) return;
+  _autoGrowRaf = requestAnimationFrame(() => {
+    _autoGrowRaf = 0;
+    const el = $('#input');
+    if (!el) return;
+    el.style.height = 'auto';
+    // scrollHeight 含上下内边距；先折成行数，再夹到 [最小行, 最大行] 并向上取整到整行
+    const raw = (el.scrollHeight - INPUT_PAD_V) / INPUT_LINE_H;
+    const lines = Math.max(INPUT_MIN_LINES, Math.min(INPUT_MAX_LINES, Math.ceil(raw - 0.05)));
+    const next = lines * INPUT_LINE_H + INPUT_PAD_V;
+    // 必须无条件写回：上面为了量 scrollHeight 把 height 设成了 auto，
+    // 若因为「行数没变」而跳过写回，元素会停在 auto（只剩一行高），
+    // 表现为多行内容被压成一行、只能内部滚动。
+    el.style.height = next + 'px';
+    el._lastH = next;
+    syncSendBtn();
+  });
 }
 
 /* ============================================================

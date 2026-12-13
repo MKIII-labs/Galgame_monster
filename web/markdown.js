@@ -368,7 +368,7 @@ function safeRenderMarkdown(src) {
 
 // 纯函数，可安全缓存：长会话反复切换 / 展开更早时避免重复解析同一段文本
 const _mdCache = new Map();
-const MD_CACHE_MAX = 300;
+const MD_CACHE_MAX = 600;
 
 // 模型偶尔不写 ```tool 围栏，直接在正文末尾吐 {"calls":[...]}。
 // 这类 JSON 不会被当成工具调用，只会把整段源码露给用户 → 从末尾摘掉。

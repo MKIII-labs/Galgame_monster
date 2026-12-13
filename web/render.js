@@ -27,5 +27,21 @@
       for (let i = start; i < total; i++) h += '|' + i + ':' + messageSig(msgs[i]);
       return h;
     },
+    /* 渲染窗口的上界（不含）。跳转到很早的消息时先只画目标附近一页，
+       避免从目标一路画到最新；同一会话的后续重绘沿用已展开到的 end。 */
+    windowEnd(opts) {
+      const o = opts || {};
+      const total = Math.max(0, Number(o.total) || 0);
+      const start = Math.max(0, Math.min(Number(o.start) || 0, total));
+      const page = Math.max(1, Number(o.page) || 30);
+      const prevEnd = Number(o.prevEnd);
+      if (o.expanding && o.forceWindow && total - start > page * 2) {
+        return Math.min(total, start + page);
+      }
+      if (!o.expanding && o.sameSid && Number.isFinite(prevEnd) && prevEnd > 0) {
+        return Math.max(start + 1, Math.min(prevEnd, total));
+      }
+      return total;
+    },
   };
 })();

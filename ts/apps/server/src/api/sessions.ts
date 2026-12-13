@@ -87,7 +87,8 @@ route("/api/session/reorder")(async (h) => {
 
 route("/api/session/select")(async (h) => {
   const body = await h.body();
-  const data = loadSessions();
+  // 只读视图：不要 loadSessions() 的整份深拷贝（大会话可达几十 MB）
+  const data = loadSessions(false);
   const sid = String(body["id"] ?? "");
   if (findSession(data, sid)) {
     data.current = sid;

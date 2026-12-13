@@ -376,6 +376,7 @@ html[data-theme="dark"] .cat-other { background: #6b7683; }
   background: var(--bg-elevated); color: var(--text-mute);
   font-size: var(--fs-2xs); line-height: 1.6; white-space: pre-wrap; word-break: break-all;
 }
+.obs-storage { display: flex; flex-direction: column; gap: 6px; }
 
 @media (max-width: 720px) {
   .act-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

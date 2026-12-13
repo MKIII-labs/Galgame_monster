@@ -2366,6 +2366,16 @@
         </div>
         <div id="observe-turns" class="obs-turns"></div>
 
+        <h4 class="set-group" data-search="存储 事件流 备份 缓存 启动 告警 维护">存储与运行状态</h4>
+        <p class="hint">会话事件流与物化缓存的体积。旧事件备份（events.1.jsonl）不再参与启动重建，
+          但仍占磁盘；「归档」只会把它移到 event_prune_backup，不会删除。</p>
+        <div class="preset-row">
+          <button id="observe-storage-refresh" class="ghost" type="button">刷新状态</button>
+          <button id="observe-archive-backups" class="ghost" type="button">归档旧事件备份…</button>
+          <button id="observe-maintenance" class="ghost" type="button">事件压缩 / 孤儿清理…</button>
+        </div>
+        <div id="observe-storage" class="obs-storage">读取中…</div>
+
         <h4 class="set-group" data-search="流事件 实时 诊断 心跳 重连 重试">最近的流事件</h4>
         <p class="hint">最近 60 条流事件（window.__gmStreamObs）。导出诊断包时会一并带上完整记录。</p>
         <pre id="observe-events" class="obs-events" aria-live="polite"></pre>

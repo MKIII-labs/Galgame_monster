@@ -875,7 +875,7 @@ async function defaultChat(
       emit: ctx.emit,
       allowTool: true,
       tools: schemas,
-      timeout: [10, RUN_TIMEOUT],
+      // streamChat 只有 idle/stall 看门狗：质量闸显式不限，避免长思考被误杀
       idleTimeout: 0,
       stallTimeout: 0,
       kind: p.kind,

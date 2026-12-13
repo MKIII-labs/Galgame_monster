@@ -38,6 +38,11 @@ const TOOL_GROUPS: Record<string, string[]> = {
   workflow: ["run_workflow", "run_workflow_script", "workflow_status", "workflow_resume", "workflow_cancel"],
   utility: ["sleep", "set_reminder"],
   diagram: ["archify"],
+  // 低频、可 tool_search 解锁的组：默认不挂 schema，省下每轮的固定开销
+  lsp: ["lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_rename",
+    "lsp_hover", "lsp_symbols", "lsp_implementation", "lsp_calls"],
+  explore_jobs: ["explore_status", "explore_result", "explore_cancel", "explore_followup"],
+  output: ["doc_create", "deploy_site", "notebook_edit"],
 };
 
 /** 意图关键词：用户这轮消息里出现这些词，就整组挂载（宁可多挂，不要该用却看不见）。 */
@@ -56,6 +61,10 @@ const TOOL_GROUP_KEYS: Record<string, string[]> = {
     "示意图", "脑图"],
   workflow: ["工作流", "workflow", "自动化流程"],
   utility: ["等待", "睡眠", "sleep", "提醒", "闹钟", "定时"],
+  // 收窄关键词：避免「定义 / 引用 / 文档」这类泛词误挂整组
+  lsp: ["pyright", "类型检查", "跳转定义", "查找引用", "重命名符号", "调用链", "lsp"],
+  explore_jobs: ["子代理", "后台任务", "批次", "探索进度", "followup"],
+  output: ["生成文档", "创建文档", "导出文档", "生成 pdf", "部署", "发布网站", "deploy", "notebook", "ipynb"],
 };
 
 /** group → meta 名（tool_search 目录用）。 */
@@ -107,7 +116,10 @@ function toolGroupCatalog(hidden: Set<string> | null = null): string {
 
 function groupCatalogLabel(group: string, names: string[]): string {
   const metaName = GROUP_META[group];
-  if (!metaName) return names.join(" / ");
+  if (!metaName) {
+    const head = names.slice(0, 4).join(" / ");
+    return names.length > 4 ? `${head} 等 ${names.length} 个` : head;
+  }
   const meta = META[metaName];
   if (!meta) return metaName;
   const actions = META_ACTION_ORDER[metaName] ?? Object.keys(meta.actions);

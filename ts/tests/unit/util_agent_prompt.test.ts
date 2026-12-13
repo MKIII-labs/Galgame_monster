@@ -275,6 +275,12 @@ describe("buildAgentPrompt", () => {
     // 解锁后该组不再出现在「未挂载」清单里
     const unlocked = hiddenToolNames("写个接口", ["visual"]);
     expect(unlocked.has("render_check")).toBe(false);
+    // 低频组默认隐藏：lsp / explore_jobs / output 不进 schema，关键词命中才挂载
+    expect(hidden.has("lsp_diagnostics")).toBe(true);
+    expect(hidden.has("explore_status")).toBe(true);
+    expect(hidden.has("doc_create")).toBe(true);
+    expect(hiddenToolNames("跑一下 pyright 类型检查").has("lsp_diagnostics")).toBe(false);
+    expect(hiddenToolNames("发布网站").has("deploy_site")).toBe(false);
   });
 
   test("searchToolGroups：组名 / 关键词 / 未命中返回目录", () => {

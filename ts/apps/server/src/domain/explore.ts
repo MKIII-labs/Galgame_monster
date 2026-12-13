@@ -1273,7 +1273,7 @@ async function defaultChat(
           allowTool: true,
           tools: schemas,
           maxTokens,
-          timeout: [10, SUB_TIMEOUT],
+          // streamChat 只有 idle/stall 看门狗：子代理显式不限，避免长思考被误杀
           idleTimeout: 0,
           stallTimeout: 0,
           kind: p.kind,

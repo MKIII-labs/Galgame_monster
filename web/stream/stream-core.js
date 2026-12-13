@@ -330,13 +330,31 @@ async function streamChat(extra, resume, attach, opts) {
   const PAINT_MS_LONG = 56;         // 尾巴偏长：解析成本上来了，降一档
   const PAINT_MS_FENCE = 90;        // 代码围栏未闭合：每帧重解析代价最高，再降一档
   const PAINT_MS_HIDDEN = 200;      // 标签页不可见：让出主线程，回来后立即补一帧
-  const TAIL_RENDER_MAX = 8000;     // 尾巴超过这个长度就不逐帧渲染（避免长代码块反复高亮）
+  const TAIL_RENDER_MAX = 1500;     // 尾巴超过这个长度就不再逐帧解析 Markdown（长段落掉帧主因）
   let tailFence = false;            // 尾巴是否落在未闭合的代码围栏里（决定重绘频率）
   // 尾巴纯文本判定：没有换行、没有 Markdown 标记、也不是列表项开头。
   const TAIL_PLAIN_RE = /^[^\n`*_~[\]<>#|!\\]*$/;
   const tailIsPlain = (t) => !!t && TAIL_PLAIN_RE.test(t)
     && !/^\s*(?:[-+]|\d+[.)])\s/.test(t);
   let thinkBox = null;
+  // 思考正文按 16ms 批量追加文本节点：每个 chunk 重写整段 textContent，
+  // 在 20k–32k 字的思考里会反复触发整块重排（长思考卡顿的主因之一）。
+  let thinkPending = '';
+  let thinkFlushTimer = 0;
+  const flushThink = () => {
+    if (thinkFlushTimer) { clearTimeout(thinkFlushTimer); thinkFlushTimer = 0; }
+    if (!thinkPending) return;
+    const chunk = thinkPending;
+    thinkPending = '';
+    if (thinkBox && thinkBox._body) {
+      thinkBox._body.appendChild(document.createTextNode(chunk));
+    }
+  };
+  const appendThink = (text) => {
+    if (!thinkBox) return;
+    thinkPending += text;
+    if (!thinkFlushTimer) thinkFlushTimer = setTimeout(flushThink, 16);
+  };
   let flow = null;              // 当前打开的过程流（思考块 + 工具组）
   let flowWrap = null;          // 当前过程组的外层折叠容器
   let flowHead = null;
@@ -399,19 +417,21 @@ async function streamChat(extra, resume, attach, opts) {
     contentStaleShown = false;
   };
 
-  // 思考标题节流：流式时最多每 150ms 更新一次，避免逐 token 抖动
+  // 思考标题节流：流式时最多每 500ms 更新一次；正文长度没明显增长就跳过全文 split。
   let thinkLabelAt = 0;
   const refreshThinkLabel = (box, settled) => {
     if (!box) return;
     const now = Date.now();
-    if (!settled && now - thinkLabelAt < 150) return;
+    if (!settled && now - thinkLabelAt < 500) return;
+    const body = box._body.textContent || '';
+    if (!settled && box._labelLen && body.length - box._labelLen < 200) return;
     thinkLabelAt = now;
-    const head = thinkLineSummary(box._body.textContent, settled);
+    box._labelLen = body.length;
+    const head = thinkLineSummary(body, settled);
     const step = box._step || 1;
     box._hasSummary = !!head;      // 有摘要后，每秒计时器不再把标题改回「思考中… Ns」
     box._label.textContent = '步骤 ' + step + (head ? ' · ' + head : ' · 思考中');
-    // 折叠头只写稳定主体「第 N 步」，思考摘要属于每 150ms 会变的细节，只进状态条。
-    // 以前摘要拼进主串，折叠头标题跟着思考内容不停抖动。
+    // 折叠头只写稳定主体「第 N 步」，思考摘要属于会变的细节，只进状态条。
     if (head) setLive('第 ' + step + ' 步', clipText(head, 60));
   };
 
@@ -655,6 +675,7 @@ async function streamChat(extra, resume, attach, opts) {
   // 非空的标题换成一行摘要（点开还能看全文）。
   const closeThink = (label) => {
     if (!thinkBox) return;
+    flushThink();
     const text = thinkBox._body.textContent || '';
     if (!text.trim()) thinkBox.remove();
     else {
@@ -1323,7 +1344,7 @@ async function streamChat(extra, resume, attach, opts) {
             ensureFlow().appendChild(thinkBox);
             stampProc(thinkBox, '.think-head');
           }
-          thinkBox._body.textContent += obj.text;
+          appendThink(obj.text);
           liveReasoning(live, obj.text, reasoningRetry);
           reasoningRetry = false;
           refreshThinkLabel(thinkBox, false);   // 标题 / 状态条显示「最近完成段落」的首行
@@ -1401,6 +1422,7 @@ async function streamChat(extra, resume, attach, opts) {
             });
           }
           clearToolPending();
+          flushThink();
           if (thinkBox) {
             const text = thinkBox._body.textContent || '';
             if (!text.trim()) {
@@ -1749,7 +1771,8 @@ async function streamChat(extra, resume, attach, opts) {
             if (row._usageEl && (row._usageData || timingNow)) {
               // 输出完成时间 + 完成耗时挂在缓存命中后面：排查「这轮什么时候结束 / 花了多久」
               setUsage(row._usageEl, row._usageData || null, row._doneAt,
-                       usageCalls({ timing: timingNow || {} }), timingNow);
+                       usageCalls({ timing: timingNow || {} }), timingNow,
+                       (endReason && endReason.kind) || '');
             }
             clearToolPending();
             phase = 'idle';

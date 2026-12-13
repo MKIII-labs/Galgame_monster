@@ -222,7 +222,9 @@
   .chat-col { --msg-pad: var(--sp-4); }
   #sidebar {
     position: absolute;
-    top: 0;
+    /* 从顶栏下方展开：顶栏（含「收起会话列表」按钮）始终可见可点，
+       否则抽屉会把左侧开关整个盖住，窄屏下只能用点空白处关闭 */
+    top: 46px;
     bottom: 0;
     left: 0;
     z-index: var(--z-pop);
@@ -239,11 +241,12 @@
     opacity: 0;
     pointer-events: none;
   }
-  /* 抽屉展开时压暗主区；点击主区任意位置关闭抽屉（见 init.js 的 pointerdown）。 */
+  /* 抽屉展开时压暗主区；点击主区任意位置关闭抽屉（见 init.js 的 pointerdown）。
+     同样避开顶栏，保证顶栏按钮不被遮罩拦截。 */
   #app:not(.side-collapsed) #main::after {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: 46px 0 0 0;
     z-index: calc(var(--z-pop) - 1);
     background: var(--overlay);
     pointer-events: auto;

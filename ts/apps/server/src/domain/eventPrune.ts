@@ -285,3 +285,48 @@ export function backupStamp(): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-`
     + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
+
+export interface EventBackupRow {
+  sid: string;
+  path: string;
+  bytes: number;
+}
+
+/** 扫描各会话目录下的 events.1.jsonl（轮转后的旧事件）；这些文件不再参与启动重建。 */
+export function scanEventBackups(root: string = SESSIONS_ROOT): EventBackupRow[] {
+  let names: string[] = [];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return [];
+  }
+  const rows: EventBackupRow[] = [];
+  for (const name of names) {
+    const p = resolve(root, name, "events.1.jsonl");
+    try {
+      const st = statSync(p);
+      if (!st.isFile()) continue;
+      rows.push({ sid: name, path: p, bytes: st.size });
+    } catch {
+      /* 没有旧备份 */
+    }
+  }
+  return rows;
+}
+
+/** 把旧事件备份移到 backupDir；返回 [移动份数, 字节数]。 */
+export function moveEventBackups(rows: EventBackupRow[], backupDir: string): [number, number] {
+  let moved = 0;
+  let bytes = 0;
+  for (const row of rows) {
+    try {
+      mkdirSync(backupDir, { recursive: true });
+      renameSync(row.path, join(backupDir, `${row.sid}.events.1.jsonl`));
+      moved += 1;
+      bytes += row.bytes;
+    } catch {
+      /* 单份失败不影响其余 */
+    }
+  }
+  return [moved, bytes];
+}

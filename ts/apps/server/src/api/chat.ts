@@ -179,6 +179,8 @@ const _STREAM_FAIL_TEXT: Dict = {
 const _FATAL_STATES = [
   "error", "http", "auth", "bad_request", "not_found", "server",
   "rate_limit", "network", "context",
+  // 余额不足重试同一家没有意义：算致命错误，交给切备用 / 结束本轮
+  "billing",
 ];
 const _RETRYABLE_STATES = new Set([
   "error", "timeout", "idle", "eof", "rate_limit", "server",
@@ -1878,6 +1880,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (!partial && !toolLog.length) return;
       annotateBlockRoles(blocks, toolLog);
       const base = cont && contBase !== null ? String(contBase) : "";
+      // 检查点只追加事件、不重写物化缓存：大会话每轮省一次几十 MB 的序列化 + 写盘，
+      // 崩溃恢复仍能从事件流重建。
       mutateSession(sid, (sess) => {
         const r = sess as Dict;
         const msgs = (r["messages"] as Dict[]) ?? [];
@@ -1892,7 +1896,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           _progress: true,
         });
         return "";
-      });
+      }, { cache: false });
     } catch (e) {
       console.log(`[检查点] 写入失败：${(e as Error).message}`);
     }
@@ -2522,6 +2526,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
     state = strOf(rr["stream_state"]);
     finish = strOf(rr["finish_reason"]);
+    // 本轮彻底失败（重试、切备用都没救回来）：失败轮不能再走补提示 / 续跑，
+    // 否则「用过工具没 finish」会把同一轮无限 nudge 回来（不增加 rounds、没有产出）。
+    const roundFailed = _FATAL_STATES.includes(state)
+      || ["idle", "timeout", "eof", "upload", "empty"].includes(state);
     // 只有这一轮真的可用、且不是用户停止时才丢弃半成品备忘录；
     // 空转 / 超时 / 手动停止都要留到「继续」时接着用
     if (!stop.isSet()
@@ -2614,6 +2622,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
       });
     } catch {
       /* 轨迹旁路 */
+    }
+
+    if (roundFailed) {
+      console.log(`[chat-obs] turn_fail_break sid=${sid} round=${roundNo} state=${state}`);
+      break;
     }
 
     const calls = Array.isArray(rr["tool_calls"]) ? (rr["tool_calls"] as Dict[]) : [];

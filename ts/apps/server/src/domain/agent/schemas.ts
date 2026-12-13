@@ -108,7 +108,7 @@ export function toolSearchSchema(): Dict {
   return fnTool(
     "tool_search",
     "查找并解锁本轮未下发的工具组（visual / image / asset / audio / workflow / "
-      + "utility / diagram）。解锁后下一轮即可直接调用",
+      + "utility / diagram / lsp / explore_jobs / output）。解锁后下一轮即可直接调用",
     {
       query: { type: "string", description: "组名或关键词，如 visual / 素材 / 音频 / 提醒" },
       group: { type: "string", description: "可选：直接指定组名" },

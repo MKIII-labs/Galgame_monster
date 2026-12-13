@@ -996,30 +996,3 @@ export function redoStep(root: unknown, args: unknown, caps: unknown = {}): Tool
     undo: null,
   };
 }
-
-/** 解析 pages="1-5,7" / "3" 这类范围；1-based，最多 maxPages 页。 */
-export function parsePageRanges(spec: unknown, total: number, maxPages = 20): number[] {
-  const out: number[] = [];
-  for (const raw of String(spec ?? "").replace(/，/g, ",").split(",")) {
-    const part = raw.trim();
-    if (!part) continue;
-    let lo: number;
-    let hi: number;
-    if (part.includes("-")) {
-      const [a, b] = part.split("-", 2);
-      lo = Number.parseInt(a, 10);
-      hi = Number.parseInt(b, 10);
-    } else {
-      lo = Number.parseInt(part, 10);
-      hi = lo;
-    }
-    if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue;
-    if (lo > hi) [lo, hi] = [hi, lo];
-    const upper = Math.min(Math.trunc(total), hi);
-    for (let n = Math.max(1, lo); n <= upper; n += 1) {
-      if (!out.includes(n)) out.push(n);
-      if (out.length >= maxPages) return out;
-    }
-  }
-  return out;
-}

@@ -653,6 +653,7 @@ export function saveSessions(data: { current: string; sessions: Session[]; saved
 export function mutateSession(
   sid: unknown,
   fn: (s: Session) => string,
+  opts: { cache?: boolean } = {},
 ): [Session | null, string] {
   const key = String(sid ?? "");
   if (!key) return [null, "not found"];
@@ -660,7 +661,9 @@ export function mutateSession(
   const s = findSession(data, key);
   if (!s) return [null, "not found"];
   const err = fn(s) || "";
-  if (!err) saveSession(s);
+  // cache=false：只追加事件（事实源），跳过整份物化缓存重写。
+  // 检查点这类高频调用用它，避免每个工具轮都把几十 MB 的会话重新序列化一遍。
+  if (!err) saveSession(s, opts.cache !== false);
   return [s, err];
 }
 
@@ -997,6 +1000,7 @@ export function storageStats(ttl = STATS_TTL): Dict {
   const known = new Set(order);
   for (const t of TOMBSTONES) known.add(t);
   let eventBytes = 0;
+  let backupBytes = 0;
   let largestEvent = 0;
   let orphans = 0;
   let names: string[] = [];
@@ -1015,7 +1019,9 @@ export function storageStats(ttl = STATS_TTL): Dict {
     let cur = 0;
     for (const fn of ["events.jsonl", "events.1.jsonl"]) {
       try {
-        cur += statSync(resolve(d, fn)).size;
+        const sz = statSync(resolve(d, fn)).size;
+        cur += sz;
+        if (fn === "events.1.jsonl") backupBytes += sz;
       } catch {
         /* ignore */
       }
@@ -1029,6 +1035,7 @@ export function storageStats(ttl = STATS_TTL): Dict {
     current: String(idx.current ?? ""),
     cache_bytes: cacheBytes,
     event_bytes: eventBytes,
+    event_backup_bytes: backupBytes,
     largest_event_bytes: largestEvent,
     event_warn: largestEvent >= EVENT_WARN_BYTES,
     orphan_dirs: orphans,

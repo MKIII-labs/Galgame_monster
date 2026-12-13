@@ -205,11 +205,17 @@ function tdSyncDots() {
 /* 目标不在当前渲染窗口、或还没从后端加载时，交给 ssFocusMessage 先补数据再定位；
    它不可用才退回 tdJump。 */
 function tdGoto(idx) {
+  const n = Number(idx);
+  if (!Number.isFinite(n) || n < 0) return;
+  // 先给即时反馈：补载 / 重排可能要几百毫秒，不给任何变化会像「点了没反应」。
+  // 同步高亮目标圆点并收起面板，再去做真正的跳转。
+  tdMarkJumpTarget(n);
+  tdOpen(false);
   if (typeof ssFocusMessage === 'function') {
-    ssFocusMessage(idx).catch(() => tdJump(idx));
+    ssFocusMessage(n).catch(() => tdJump(n));
     return;
   }
-  tdJump(idx);
+  tdJump(n);
 }
 
 /* 跳到某条消息：以目标为第一行开窗重排（比整段插到最前面稳，也更快），

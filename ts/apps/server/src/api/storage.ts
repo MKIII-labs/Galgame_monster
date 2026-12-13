@@ -16,7 +16,9 @@ import {
   applyOrphan,
   applyRow,
   backupStamp,
+  moveEventBackups,
   plan as prunePlan,
+  scanEventBackups,
   scanOrphans,
 } from "../domain/eventPrune.ts";
 
@@ -253,4 +255,34 @@ route("/api/storage/maintenance")(async (h) => {
       h.req,
     );
   }
+});
+
+/**
+ * 旧事件备份（events.1.jsonl）：统计 / 归档。
+ *
+ * 轮转后的旧事件不再参与启动重建（loadOne 只读主文件），但会一直占着目录；
+ * 这里把它移到 event_prune_backup，避免每次启动都去 parse 几十 MB 的历史。
+ */
+route("/api/storage/archive-event-backups")(async (h) => {
+  const body = await h.body();
+  const apply = Boolean(body["apply"]);
+  const rows = scanEventBackups();
+  const bytes = rows.reduce((sum, r) => sum + r.bytes, 0);
+  if (!apply || !rows.length) {
+    return jsonResponse({ ok: true, apply, count: rows.length, bytes }, 200, h.req);
+  }
+  if (activeStreamCount() > 0) {
+    return jsonResponse(
+      { ok: false, error: "有会话正在生成，等它结束后再归档" },
+      200,
+      h.req,
+    );
+  }
+  const backup = join(DATA_DIR, "event_prune_backup", `events-old-${backupStamp()}`);
+  const [moved, movedBytes] = moveEventBackups(rows, backup);
+  return jsonResponse(
+    { ok: true, apply, count: rows.length, bytes, moved, moved_bytes: movedBytes, backup },
+    200,
+    h.req,
+  );
 });
