@@ -33,11 +33,11 @@ def _read_version():
             return v
     except Exception:
         pass
-    return "3.9.3"
+    return "3.9.4"
 
 
 def _version4():
-    """把版本号补成 exe 资源要求的四段版本（3.9.3 → 3.9.3.0）。"""
+    """把版本号补成 exe 资源要求的四段版本（3.9.4 → 3.9.4.0）。"""
     parts = [p for p in _read_version().split(".") if p.isdigit()]
     while len(parts) < 4:
         parts.append("0")

@@ -137,6 +137,72 @@ function warmNotifySound() {
   } catch (e) { /* ignore */ }
 }
 
+/* ------------------------------------------------------------
+   通知文案：系统通知只吃纯文本
+   ------------------------------------------------------------
+   Windows 通知（Electron Notification → Toast）没有 Markdown / 富文本通道，
+   **加粗**、###、`代码`、[链接](url)、表格竖线、代码围栏都会原样露出来。
+   所有进通知的文案先在这里压成一句话：代码块 →「[代码]」、图片 →「[图片]」、
+   链接只留文字、去掉标题 / 引用 / 列表 / 表格 / 强调标记，再按句读截断。
+   ------------------------------------------------------------ */
+function mdToPlain(text, max) {
+  let s = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  // 代码块 / 图片 / 链接：留可读占位或文字，丢掉标记与地址
+  s = s.replace(/```[\s\S]*?(?:```|$)/g, ' [代码] ');
+  s = s.replace(/~~~[\s\S]*?(?:~~~|$)/g, ' [代码] ');
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' [图片] ');
+  s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, (_m, t) => (t || ' '));
+  s = s.replace(/<((?:https?|mailto):[^>\s]+)>/g, ' ');
+  // 只清常见 HTML 标签：`ask:<qid>` 这类代码里的尖括号不是标签，不能一起吃掉
+  s = s.replace(/<!--[\s\S]*?-->/g, ' ');
+  s = s.replace(/<\/?(?:a|b|i|em|strong|code|pre|br|p|div|span|ul|ol|li|table|thead|tbody|tr|td|th|img|h[1-6]|blockquote|hr|del|sup|sub)\b[^>]*>/gi, ' ');
+  // 行首标记：标题、引用、列表、分隔线
+  s = s.replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, '');
+  s = s.replace(/^[ \t]{0,3}>[ \t]?/gm, '');
+  s = s.replace(/^[ \t]{0,3}(?:[-*+]|\d{1,3}[.)])[ \t]+/gm, '');
+  s = s.replace(/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, ' ');
+  // 表格：先扔掉 |---| 对齐行，再把竖线换成空格
+  s = s.replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$/gm, ' ');
+  s = s.replace(/\|/g, ' ');
+  // 强调 / 行内代码 / 删除线：成对才去，保留 snake_case 与 2*3 这类算式
+  s = s.replace(/(\*\*\*|___)(?=\S)([\s\S]*?\S)\1/g, '$2');
+  s = s.replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2');
+  s = s.replace(/(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1');
+  s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1');
+  s = s.replace(/`([^`\n]+)`/g, '$1');
+  // 常见 HTML 实体与空白收口
+  s = s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+       .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  s = s.replace(/\s+/g, ' ').trim();
+  // 占位符 / 链接留下的空格别顶在中文标点前面
+  s = s.replace(/\s+([，。；：！？、）】」』])/g, '$1').replace(/([（【「『])\s+/g, '$1');
+  const limit = Math.max(8, Number(max) || 100);
+  if (s.length <= limit) return s;
+  const head = s.slice(0, limit);
+  // 优先断在句读 / 逗号 / 空格，断点太靠前就硬截
+  const at = Math.max(head.lastIndexOf('。'), head.lastIndexOf('！'), head.lastIndexOf('？'),
+    head.lastIndexOf('；'), head.lastIndexOf('，'), head.lastIndexOf('、'), head.lastIndexOf(' '));
+  const keep = at >= Math.floor(limit * 0.6) ? head.slice(0, at) : head;
+  return keep.replace(/[，。；、\s]+$/, '') + '…';
+}
+
+/* 通知标题统一成「对象 · 事件」：会话 / 任务 / 提醒的名字在前，事件在后。
+   对象截到 14 字，保证事件词不被系统按标题宽度截掉；没有对象时只留事件。 */
+function notifyTitle(subject, event) {
+  const name = mdToPlain(subject, 14);
+  const act = mdToPlain(event, 18);
+  if (!name) return act || 'Galgame_monster';
+  return act ? name + ' · ' + act : name;
+}
+
+/* 会话标题：用侧栏里显示的名字；查不到时给中性称呼，避免标题以「 · 」开头。 */
+function sessionLabel(sid) {
+  const rows = (typeof state !== 'undefined' && state.sessions && state.sessions.sessions) || [];
+  const row = rows.find((x) => x && String(x.id || '') === String(sid || ''));
+  const title = row ? String(row.title || '').trim() : '';
+  return title || '未命名会话';
+}
+
 // kind：done / ask / warn / error / remind —— 决定提示音音高（缺省按完成）
 // target：点击通知后跳到哪儿，{ sessionId } 开会话、{ taskId } 开任务详情；不传就只把窗口拉前台
 function showSystemNotify(title, text, kind, target) {
@@ -144,6 +210,9 @@ function showSystemNotify(title, text, kind, target) {
   // 声音与横幅分开控制：横幅关掉时仍按事件播提示音；声音开关在 playNotifySound 里判断
   playNotifySound(kind);
   if (!cfg.banner) return;
+  // 标题一行、正文两三行：系统按宽度自己截断，这里先压成纯文本并控长度
+  const head = mdToPlain(title, 40) || 'Galgame_monster';
+  const body = mdToPlain(text, 100);
   // Electron 壳：通知交给主进程创建。Windows 上渲染进程的 HTML5 Notification
   // 点击事件不可靠（点了没反应），主进程的 'click' 稳定，且能先还原最小化窗口。
   const gw = nativeNotify();
@@ -152,8 +221,8 @@ function showSystemNotify(title, text, kind, target) {
       gw.notify({
         id: rememberNotifyTarget(target),
         target: target || null,
-        title: title || 'Galgame_monster',
-        body: text || '',
+        title: head,
+        body,
       });
       return;
     } catch (e) { /* 主进程通知失败就退回浏览器通知 */ }
@@ -161,7 +230,7 @@ function showSystemNotify(title, text, kind, target) {
   if (!notifySupported() || Notification.permission !== 'granted') return;
   try {
     // silent：上面的 playNotifySound 已经出过提示音了，浏览器/系统不要再补一声
-    const n = new Notification(title || 'Galgame_monster', { body: text || '', silent: true });
+    const n = new Notification(head, { body, silent: true });
     // 持有引用：某些环境下通知对象被 GC 后 onclick 会一起失效（点了没反应）
     AUTO.liveNotifs.push(n);
     if (AUTO.liveNotifs.length > 20) AUTO.liveNotifs.shift();
@@ -354,14 +423,14 @@ function pendingCardVisible(sid) {
    at 是后端登记时间戳，拼进去重键：同一张卡重复推送只提醒一次。 */
 function notifySessionPending(sid, kind, text, at) {
   if (pendingCardVisible(sid)) return;
-  const title = kind === 'approval' ? '等待你批准' : '需要你回答';
+  const title = notifyTitle(sessionLabel(sid), kind === 'approval' ? '等待你批准' : '等你回答');
   if (kind !== 'approval') {
     // 提问走统一入口：流式事件通常已经先弹过（文案带问题数），这里不再重复
-    notifyAskOnce(sid, title, String(text || '').slice(0, 140));
+    notifyAskOnce(sid, title, String(text || ''));
     return;
   }
   const key = 'pending:' + sid + ':' + kind + ':' + (at || 0);
-  notifyOnce(key, title, String(text || '').slice(0, 140), 'ask', { sessionId: sid });
+  notifyOnce(key, title, String(text || ''), 'ask', { sessionId: sid });
 }
 
 function handleAutoEvent(obj) {
@@ -381,7 +450,7 @@ function handleAutoEvent(obj) {
     Object.keys(state.pending).forEach((sid) => {
       const kind = String(state.pending[sid] || '');
       if (!kind || prev[sid] === kind || pendingCardVisible(sid)) return;
-      const title = kind === 'approval' ? '等待你批准' : '需要你回答';
+      const title = notifyTitle(sessionLabel(sid), kind === 'approval' ? '等待你批准' : '等你回答');
       if (kind !== 'approval') {
         // 提问走统一入口：流式 / 待办通知通常刚到过，这里不重复弹
         notifyAskOnce(sid, title, '有会话在等待你处理');
@@ -427,12 +496,12 @@ function handleAutoEvent(obj) {
     return;
   }
   if (obj.type === 'notify') {
-    showSystemNotify(obj.title || '提醒', obj.text || '', 'remind',
+    showSystemNotify(obj.title ? notifyTitle(obj.title, '提醒') : '提醒', obj.text || '', 'remind',
                      { sessionId: obj.session_id });
     if (obj.session_id === state.sessions.current) {
       appendAutoMessage(obj.text || '', obj.title || '提醒');
     } else {
-      toast(obj.text || '有一条提醒', 'success');
+      toast(mdToPlain(obj.text || '有一条提醒', 80), 'success');
     }
     return;
   }
@@ -481,19 +550,28 @@ function handleAutoEvent(obj) {
     const nudge = away || state.uiMode !== 'work';
     const blocked = steps.find((s) => s.status === 'blocked');
     if (blocked && nudge) {
-      notifyOnce('task-blocked:' + t.id + ':' + blocked.id, '任务等待确认',
-        (t.title || '任务') + ' · ' + (blocked.title || '下一步'), 'ask', { taskId: t.id });
+      notifyOnce('task-blocked:' + t.id + ':' + blocked.id,
+        notifyTitle(t.title || '任务', '等待确认'),
+        blocked.title || '下一步', 'ask', { taskId: t.id });
     }
     const manual = (t.status === 'paused')
       ? steps.find((s) => s.status === 'pending' && !s.tool) : null;
     if (manual && nudge) {
-      notifyOnce('task-manual:' + t.id + ':' + manual.id, '任务等待你完成',
-        (t.title || '任务') + ' · ' + (manual.title || '下一步'), 'ask', { taskId: t.id });
+      notifyOnce('task-manual:' + t.id + ':' + manual.id,
+        notifyTitle(t.title || '任务', '等待你完成'),
+        manual.title || '下一步', 'ask', { taskId: t.id });
     }
     if (nudge && (t.status === 'done' || t.status === 'failed')) {
+      // 正文别重复任务名（标题里已经有了）：给进度或失败原因
+      const p = t.progress || {};
+      const total = Number(p.total || steps.length || 0);
+      const doneN = Number(p.done || 0);
+      const detail = t.status === 'failed'
+        ? String(t.error || '任务执行失败')
+        : (total ? ('已完成 ' + doneN + '/' + total + ' 步') : '任务已完成');
       notifyOnce('task-' + t.status + ':' + t.id + ':' + (t.updated_at || t.finished_at || ''),
-        t.status === 'done' ? '任务完成' : '任务失败', t.title || '',
-        t.status === 'done' ? 'done' : 'error', { taskId: t.id });
+        notifyTitle(t.title || '任务', t.status === 'done' ? '任务完成' : '任务失败'),
+        detail, t.status === 'done' ? 'done' : 'error', { taskId: t.id });
     }
   }
 }

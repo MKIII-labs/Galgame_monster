@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.3-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.4-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,10 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.4 主要变化（2026-12-13）**
+
+- **通知可读性**：系统通知标题统一成「会话 / 任务 · 事件」，正文统一压成纯文本摘要——去掉 `**加粗**`、`###`、代码围栏、表格竖线，链接只留文字，图片压成「[图片]」，并按句读截断。Windows 通知本身只能显示纯文本，这里在唯一入口统一处理，Electron 与浏览器两条路径一致。
 
 **3.9.3 主要变化（2026-12-13）**
 
@@ -879,7 +883,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 797 pass / 0 fail（118 个文件）；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 812 pass / 0 fail（119 个文件）；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -988,7 +992,7 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
 | TS 单测 + 类型检查 | `cd ts; bun run verify` | 797 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 797 pass / 0 fail（118 个文件） |
+| TS 单测 | `cd ts; bun test` | 812 pass / 0 fail（119 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1107,6 +1111,20 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.4（2026-12-13）
+
+**通知文案**
+
+- 系统通知标题统一成「对象 · 事件」：完成 / 中断 → `会话名 · 输出完成`；提问 → `会话名 · N 个问题等你回答`；审批 → `会话名 · 等待你批准`；任务 → `任务名 · 等待确认 / 等待你完成 / 任务完成 / 任务失败`；提醒 → `标题 · 提醒`。对象截到 14 字，保证事件词不被系统按标题宽度截掉。
+- 新增 `mdToPlain()`：代码围栏 →「[代码]」、图片 →「[图片]」、链接只留文字、去标题 / 引用 / 列表 / 表格 / 强调标记，HTML 只清常见标签（`ask:<qid>` 这类代码尖括号保留），按句读截断并在断点太靠前时硬截。
+- `showSystemNotify()` 在唯一入口统一洗文案（标题 40 / 正文 100 字），Electron 与浏览器路径共用；跨会话提醒的应用内 toast 也走同一套。
+- 任务完成通知的正文改显示「已完成 k/n 步」或失败原因，不再重复任务名；`send.js` 原来 `[#*`>|-]` 的粗糙字符过滤已删除。
+
+**测试基线**
+
+- `bun test tests/unit` 812 pass / 0 fail（119 个文件）；`tsc` 0 error；`node --check web/auto.js`、`web/stream/send.js`、`web/stream/stream-core.js` 通过。
+- 新增 `web_notify_text.test.ts` 15 项断言：强调 / 标题 / 引用 / 列表 / 链接 / 图片 / 代码围栏 / 表格 / snake_case 与算式 / 截断 / HTML 实体 / 标题拼装 / 会话名兜底。
 
 ### 3.9.3（2026-12-13）
 

@@ -1700,9 +1700,12 @@ async function streamChat(extra, resume, attach, opts) {
           if (!askedNotified && chatWindowAway()) {
             askedNotified = true;
             const qs = obj.questions || [];
-            const title = qs.length > 1
-              ? 'AI 有 ' + qs.length + ' 个问题等你回答' : 'AI 在等你回答';
-            const body = String((qs[0] || {}).question || '').slice(0, 90);
+            const event = qs.length > 1
+              ? qs.length + ' 个问题等你回答' : '等你回答';
+            // 标题统一成「会话名 · 事件」：同时有好几个后台会话时能一眼分辨来源
+            const title = (typeof notifyTitle === 'function' && typeof sessionLabel === 'function')
+              ? notifyTitle(sessionLabel(sid), event) : ('AI · ' + event);
+            const body = String((qs[0] || {}).question || '');
             // 提问通知走统一入口（按会话 5 秒去重）：同一提问还会从会话待办 /
             // 断线快照两个入口到达，各自的 key 不同，只有这里能拦住重复。
             if (typeof notifyAskOnce === 'function') {

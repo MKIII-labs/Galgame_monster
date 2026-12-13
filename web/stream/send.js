@@ -33,19 +33,18 @@ function notifyChatDone(info) {
   const bgSession = !!opts.title;
   if (!bgSession && !chatWindowAway()) return;
   if (typeof showSystemNotify !== 'function') return;
-  const who = bgSession ? ('会话「' + String(opts.title).slice(0, 18) + '」') : 'AI 回复';
+  const who = bgSession ? String(opts.title) : 'AI 回复';
   const label = END_REASON_LABEL[kind] || (opts.error ? '连接中断' : '输出完成');
   // 正文优先用服务端给的原因（余额不足 / 超时 / 截断说明），其次回复摘要，最后请求异常
   const errText = opts.error ? String(opts.error.message || opts.error) : '';
-  const clean = String((opts.reason && opts.reason.text) || opts.text || errText || '')
-    .replace(/[#*`>|\-]/g, ' ')
-    .replace(/\s+/g, ' ').trim();
+  const raw = String((opts.reason && opts.reason.text) || opts.text || errText || '');
   const tone = (kind === 'billing' || kind === 'network') ? 'error'
              : kind === 'done' ? 'done'
              : kind ? 'warn' : (opts.error ? 'error' : 'done');
   const target = { sessionId: opts.sessionId };
   if (typeof opts.messageIndex === 'number') target.messageIndex = opts.messageIndex;
-  showSystemNotify(who + ' · ' + label, clean.slice(0, 90) || ('本轮' + label), tone, target);
+  // 标题「会话名 · 结束原因」；正文交给 mdToPlain 去 Markdown 并按句读截断
+  showSystemNotify(notifyTitle(who, label), mdToPlain(raw, 100) || ('本轮' + label), tone, target);
 }
 
 function syncSearchPill() {
