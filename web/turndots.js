@@ -43,10 +43,12 @@ function tdItems() {
     lastUser && lastUser.images ? 1 : 0, lastUser && lastUser.doc ? 1 : 0,
   ].join('|');
   if (_tdItemsCache.sig === sig) return _tdItemsCache.items;
+  // 只有补载到最前面时才知道全局第几条；否则编号会随加载窗口变化，宁可不显示
+  const full = (Number(s && s.msg_loaded_start) || 0) === 0;
   const all = [];
   msgs.forEach((m, idx) => {
     if (!m || m.role !== 'user') return;
-    all.push({ idx: idx, n: all.length + 1, text: tdPreview(m) });
+    all.push({ idx: idx, n: full ? all.length + 1 : 0, text: tdPreview(m) });
   });
   _tdItemsCache = { sig: sig, items: all };
   return all;
@@ -103,19 +105,26 @@ function tdRender() {
   const list = $('#td-list');
   if (!box || !list) return;
   const items = tdItems();
+  const s = typeof curSession === 'function' ? curSession() : null;
+  const full = (Number(s && s.msg_loaded_start) || 0) === 0;
   box.classList.toggle('hidden', !items.length);
   const cnt = $('#td-count');
-  if (cnt) cnt.textContent = items.length ? items.length + ' 条' : '';
+  if (cnt) {
+    cnt.textContent = items.length
+      ? (full ? items.length + ' 条' : '最近 ' + items.length + ' 条')
+      : '';
+  }
   list.innerHTML = '';
   items.forEach((it) => {
     const row = document.createElement('div');
-    row.className = 'td-row';
+    row.className = 'td-row' + (it.n ? '' : ' no-num');
     row.dataset.idx = String(it.idx);
-    row.dataset.tip = '第 ' + it.n + ' 条：' + it.text.slice(0, 40);
+    const label = (it.n ? '第 ' + it.n + ' 条：' : '提问：') + it.text.slice(0, 40);
+    row.dataset.tip = label;
     row.title = it.text;
     const no = document.createElement('span');
     no.className = 'td-no';
-    no.textContent = String(it.n);
+    no.textContent = it.n ? String(it.n) : '';
     const tx = document.createElement('span');
     tx.className = 'td-text';
     tx.textContent = it.text;
@@ -123,7 +132,8 @@ function tdRender() {
     row.appendChild(tx);
     row.onclick = () => tdGoto(it.idx);
     if (typeof makeClickable === 'function') {
-      makeClickable(row, () => tdGoto(it.idx), '第 ' + it.n + ' 条提问：' + it.text.slice(0, 20));
+      makeClickable(row, () => tdGoto(it.idx),
+        (it.n ? '第 ' + it.n + ' 条提问：' : '提问：') + it.text.slice(0, 20));
     }
     list.appendChild(row);
   });
@@ -194,7 +204,7 @@ function tdSyncDots() {
       const dot = document.createElement('span');
       dot.className = 'td-dot';
       dot.dataset.idx = String(it.idx);
-      dot.title = '第 ' + it.n + ' 条：' + it.text.slice(0, 40);
+      dot.title = (it.n ? '第 ' + it.n + ' 条：' : '提问：') + it.text.slice(0, 40);
       dot.onclick = () => tdGoto(it.idx);
       rail.appendChild(dot);
     });
@@ -250,12 +260,24 @@ function tdFit() {
   const comp = document.querySelector('.composer');
   const dots = $('#turn-dots');
   if (!panel || !col || !comp || !dots) return;
+  // 窄屏走 CSS 的贴底抽屉定位，内联的 top / left / maxHeight 会让它失效
+  if (window.matchMedia && matchMedia('(max-width: 900px)').matches) {
+    panel.style.top = '';
+    panel.style.left = '';
+    panel.style.maxHeight = '';
+    // 贴底但要停在输入区上方：固定 bottom:12 会把输入框整个盖住
+    const compTop = comp.getBoundingClientRect().top;
+    panel.style.bottom = Math.max(12, Math.round(window.innerHeight - compTop + 8)) + 'px';
+    return;
+  }
+  panel.style.bottom = '';
   const colBox = col.getBoundingClientRect();
   const compBox = comp.getBoundingClientRect();
   const dotsBox = dots.getBoundingClientRect();
   const avail = Math.max(160, compBox.top - colBox.top - 12);
   panel.style.maxHeight = Math.round(avail) + 'px';
-  panel.style.top = Math.round(colBox.top + avail / 2 - dotsBox.top) + 'px';
+  panel.style.left = Math.round(dotsBox.right + 4) + 'px';
+  panel.style.top = Math.round(colBox.top + avail / 2) + 'px';
 }
 
 function tdOpen(on) {
@@ -391,6 +413,17 @@ async function qmarkSave(idx, label, preview) {
 function bindTurnDots() {
   const box = $('#turn-dots');
   if (!box) return;
+  // 面板挂到 body：导轨自身带 transform，fixed 子元素会被它当作包含块，
+  // 窄屏的左右贴边就只剩导轨宽度（实测只有 6px）。
+  const panelEl = $('#td-panel');
+  if (panelEl && panelEl.parentElement !== document.body) {
+    document.body.appendChild(panelEl);
+    panelEl.addEventListener('mouseenter', () => clearTimeout(tdState.timer));
+    panelEl.addEventListener('mouseleave', () => {
+      clearTimeout(tdState.timer);
+      tdState.timer = setTimeout(() => tdOpen(false), 160);
+    });
+  }
   box.addEventListener('mouseenter', () => {
     clearTimeout(tdState.timer);
     tdOpen(true);
@@ -401,6 +434,17 @@ function bindTurnDots() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && tdState.open) tdOpen(false);
+  });
+  // 触屏 / 窄窗没有 hover：点面板外或关闭按钮都能收起
+  const close = $('#td-close');
+  if (close) close.addEventListener('click', () => tdOpen(false));
+  document.addEventListener('pointerdown', (e) => {
+    if (!tdState.open) return;
+    const panel = $('#td-panel');
+    const t = e.target;
+    if (panel && t instanceof Node && panel.contains(t)) return;
+    if (t instanceof Node && box.contains(t)) return;
+    tdOpen(false);
   });
   window.addEventListener('resize', () => { if (tdState.open) tdFit(); });
   // 列表往上滑时圆点跟着换：用 rAF 合并同一帧里的多次 scroll

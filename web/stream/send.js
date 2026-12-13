@@ -328,8 +328,12 @@ async function sendMessage(payload) {
   // 刚发出的附件还没有落盘名，先记在内存里，点开预览不必等会话重载
   if (docs.length && typeof rememberSentDoc === 'function') docs.forEach((d) => rememberSentDoc(d));
   if (!fromQueue) setSendBusy(true);          // 点击即反馈：按钮转圈，请求受理后复原
+  // 会话可能是 slim 视图（messages 为 null）：只做长度提示，不能让它阻断发送
+  const sendCur = curSession();
+  const sendCount = sendCur && Array.isArray(sendCur.messages)
+    ? sendCur.messages.length : undefined;
   appendUser(text || (docLabel || imgLabel || refLabel || quoteLabel),
-             curSession() ? curSession().messages.length : undefined,
+             sendCount,
              (imgs.length || docs.length || echoRefs.length || quotes.length) ? echo : undefined);
   if (!fromQueue) {
     clearAttach();

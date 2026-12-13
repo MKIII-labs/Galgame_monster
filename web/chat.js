@@ -4179,6 +4179,10 @@ function planFill(card, plan) {
     title.textContent = t;
     card.title = goal || '';
   }
+  // 计划推进时同步输入区提示（长任务不必上翻找「第几步」）
+  if (typeof cmpUpdateHint === 'function') {
+    try { cmpUpdateHint(); } catch (e) { /* 提示刷新失败不影响计划卡 */ }
+  }
   // 副标题只留最关键的一行：正在做什么 > 目标 > 下一步（不在折叠时也被藏起来）
   const subEl = card.querySelector('.plan-sub');
   if (subEl) {
@@ -7586,13 +7590,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       if (!text.trim()) return;
       const d = document.createElement('div');
       d.innerHTML = safeRenderMarkdown(text);
-      const clock = typeof procClock === 'function' ? procClock(b.ts) : '';
-      if (clock) {
-        const tsEl = document.createElement('span');
-        tsEl.className = 'proc-ts';
-        tsEl.textContent = clock;
-        d.insertBefore(tsEl, d.firstChild);
-      }
       // 服务端给了 role 就用 role；旧消息没有时才回退到位置规则。
       const narration = narrationFlags[bi] === true;
       const key = b.step == null ? '' : String(b.step);
@@ -7602,6 +7599,14 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       const conclusion = narration && lastNarrationStep[key] === bi
         && (lastProc == null || lastProc < bi);
       if (narration) {
+        // 时间戳只属于过程时间线：最终答案插进去会变成一个 16px 的正文数字
+        const clock = typeof procClock === 'function' ? procClock(b.ts) : '';
+        if (clock) {
+          const tsEl = document.createElement('span');
+          tsEl.className = 'proc-ts';
+          tsEl.textContent = clock;
+          d.insertBefore(tsEl, d.firstChild);
+        }
         d.className = 'content proc-text' + (conclusion ? ' is-conclusion' : '');
         markStep(b.step);
         ensureFlow().appendChild(d);

@@ -135,6 +135,9 @@ route("/api/session/new")(async (h) => {
   if (err) return jsonResponse({ ok: false, error: err }, 400, h.req);
   saveSession(s as unknown as Session);
   saveIndex();
+  // index 与 sidecar 必须同步更新：只写 index 的话，下一次 loadSessions 会认为
+  // 新会话不是 current，前端拿到 messages:null，发第二条消息直接抛异常。
+  setCurrent(String(s["id"]));
   return okSessions(h, data);
 });
 

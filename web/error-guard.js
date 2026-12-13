@@ -45,9 +45,11 @@
       setTimeout(function () { show(title, detail); }, 300);
       return;
     }
-    var key = String(title) + '|' + String(detail || '').slice(0, 160);
+    // 只按错误文案去重：同一个异常从 click / keydown / unhandledrejection
+    // 三个入口进来时栈不同，按「标题+栈」会比出三张一模一样的卡。
+    var key = String(title);
     var now = Date.now();
-    if (key === lastKey && now - lastAt < 3000) return;
+    if (key === lastKey && now - lastAt < 10000) return;
     lastKey = key;
     lastAt = now;
     if (shown >= MAX_CARDS) return;

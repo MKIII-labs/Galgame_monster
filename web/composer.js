@@ -481,6 +481,19 @@ function cmpHintSendKey() {
   return 'Enter';
 }
 
+/* 生成中把计划进度带进输入区提示：长任务动辄十几分钟，用户不必上翻找计划卡 */
+function cmpPlanProgress() {
+  try {
+    const titles = document.querySelectorAll('#chat .plan-card .plan-title');
+    if (!titles.length) return '';
+    const t = String(titles[titles.length - 1].textContent || '');
+    const m = /(\d+)\s*\/\s*(\d+)\s*步/.exec(t);
+    return m ? '计划 ' + m[1] + '/' + m[2] : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function cmpUpdateHint() {
   const el = $('#composer-hint');
   const inp = cmpInput();
@@ -523,6 +536,10 @@ function cmpUpdateHint() {
                      : sendKey + ' 发送 · Shift+Enter 换行 · / 指令 · # 引用上下文')));
   // 有请求在路上时给个反馈：否则「点了没反应」和「没触发」用户分不出来
   if (_precheckBusy && n) txt = '预检中… · ' + txt;
+  if (streaming) {
+    const plan = cmpPlanProgress();
+    if (plan) txt = plan + ' · ' + txt;
+  }
   if (el.textContent !== txt) el.textContent = txt;
   el.classList.toggle('warn', over);
 }
