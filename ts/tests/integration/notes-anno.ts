@@ -276,6 +276,23 @@ async function main(): Promise<void> {
   check("缺标题 400", noTitle["__status"] === 400
     && noTitle["error"] === "请填写笔记标题", JSON.stringify(noTitle));
 
+  // 新建笔记时指定文件夹（分类）
+  await post(base, "/api/notes/folder/new", { path: "分类/数学" });
+  const inDir = await post(base, "/api/notes/capture", {
+    text: "辛", role: "ai", msg_index: 10, session_id: SID,
+    whole: true, target: "new", title: "指定目录笔记", dir: "分类/数学",
+  });
+  check("新建笔记指定文件夹", inDir["ok"] === true
+    && inDir["path"] === "分类/数学/指定目录笔记.md", JSON.stringify(inDir));
+  const inDirGet = await post(base, "/api/notes/get", { path: "分类/数学/指定目录笔记.md" });
+  check("指定文件夹内容写入", inDirGet["ok"] === true
+    && String(inDirGet["content"] ?? "").includes("辛"), JSON.stringify(inDirGet));
+  const badDir = await post(base, "/api/notes/capture", {
+    text: "壬", target: "new", title: "越界目录", dir: "../escape",
+  });
+  check("新建笔记非法目录 400", badDir["__status"] === 400
+    && badDir["error"] === "目标目录不合法", JSON.stringify(badDir));
+
   if (failures.length) {
     console.log("FAIL notes-anno");
     for (const f of failures) console.log("  - " + f);

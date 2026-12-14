@@ -1008,6 +1008,8 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
   const info: Dict = { ...info0, msg_index: midx, role, session_id: sid };
 
   const target = String(info["target"] ?? "inbox").trim();
+  const dirRaw = String(info["dir"] ?? info["folder"] ?? "").trim()
+    .replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   let rel: string;
   if (target === "current") {
     const p = safe(String(info["path"] ?? "").trim(), true);
@@ -1017,7 +1019,14 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
     let name = cleanName(info["title"]);
     if (!name) return [false, "请填写笔记标题"];
     if (!name.toLowerCase().endsWith(".md")) name += ".md";
-    rel = name;
+    if (dirRaw) {
+      const d = safe(dirRaw);
+      if (!d) return [false, "目标目录不合法"];
+      if (existsSync(d) && !isDir(d)) return [false, "目标目录被同名文件占用"];
+      rel = dirRaw + "/" + name;
+    } else {
+      rel = name;
+    }
     const p = safe(rel);
     if (!p) return [false, "路径非法"];
     if (existsSync(p)) return [false, "同名笔记已存在"];

@@ -3482,9 +3482,30 @@
         '<button type="button" data-t="inbox">' + icon('folder') + '今日学习收件箱</button>' +
         '<button type="button" data-t="new">' + icon('file-plus') + '新建笔记…</button>' +
       '</div>' +
+      '<div class="nt-cap-new hidden">' +
+        '<input type="text" class="nt-cap-new-title" placeholder="新笔记标题">' +
+        '<select class="nt-cap-new-dir" aria-label="选择保存文件夹"></select>' +
+        '<div class="nt-cap-new-acts">' +
+          '<button type="button" class="nt-cap-new-ok">创建并记入</button>' +
+          '<button type="button" class="nt-cap-new-cancel">返回</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="nt-cap-hint">只在你点选后写入一次；笔记与对话各自独立。' +
         (clipped ? ' 内容较长，已截断到 3 万字。' : '') + '</div>';
     document.body.appendChild(el);
+
+    const place = () => {
+      const r = meta.rect;
+      const w = el.offsetWidth || 300;
+      const h = el.offsetHeight || 220;
+      let left = r ? r.right - w : window.innerWidth - w - 20;
+      let top = r ? r.bottom + 8 : window.innerHeight - h - 80;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+    };
+    place();
 
     // 默认落点：优先上次用过的；没有记录时停靠模式默认「当前笔记」，否则「今日收件箱」。
     // 按钮加「默认」标记并聚焦，回车即可写入，连续整理时不用每次重新选。
@@ -3506,16 +3527,6 @@
       closeCapturePop();
     });
 
-    const r = meta.rect;
-    const w = el.offsetWidth || 300;
-    const h = el.offsetHeight || 220;
-    let left = r ? r.right - w : window.innerWidth - w - 20;
-    let top = r ? r.bottom + 8 : window.innerHeight - h - 80;
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
-    el.style.left = left + 'px';
-    el.style.top = top + 'px';
-
     capOutside = (ev) => {
       if (el.contains(ev.target)) return;
       // 从旁注卡片点「记入笔记」打开的浮层：回到卡片里看回答时不要顺手关掉它
@@ -3524,36 +3535,102 @@
     };
     document.addEventListener('pointerdown', capOutside, true);
 
+    const collectBody = () => {
+      const thought = el.querySelector('.nt-cap-thought').value.trim();
+      // 「连同上一条提问」：把问答拼成一段再写入；超长只截尾部，弹层里已提示
+      const pairBox = el.querySelector('.nt-cap-with-q');
+      const withQ = !!(pairBox && pairBox.checked && question);
+      let body = withQ ? '问：' + question + '\n\n答：' + text : text;
+      if (body.length > CAPTURE_MAX) body = body.slice(0, CAPTURE_MAX);
+      return { body, thought, nextMeta: Object.assign({}, meta, { with_question: withQ }) };
+    };
+
+    const showNewForm = async () => {
+      const actsEl = el.querySelector('.nt-cap-acts');
+      const formEl = el.querySelector('.nt-cap-new');
+      if (!actsEl || !formEl) return;
+      actsEl.classList.add('hidden');
+      formEl.classList.remove('hidden');
+      place();
+      const titleEl = formEl.querySelector('.nt-cap-new-title');
+      const dirEl = formEl.querySelector('.nt-cap-new-dir');
+      const okBtn = formEl.querySelector('.nt-cap-new-ok');
+      const cancelBtn = formEl.querySelector('.nt-cap-new-cancel');
+      // 取最新文件夹列表（不必先打开笔记面板）
+      let tree = WS.tree || [];
+      try {
+        const r = await api('/api/notes/tree', {});
+        if (r && r.ok && Array.isArray(r.tree)) {
+          tree = r.tree;
+          WS.tree = r.tree;
+        }
+      } catch (e) { /* 失败就用现有树 */ }
+      const dirs = allDirPaths(tree)
+        .sort((a, b) => String(a).localeCompare(String(b), 'zh-Hans-CN',
+          { numeric: true, sensitivity: 'base' }));
+      dirEl.innerHTML = '<option value="">根目录（不分类）</option>'
+        + dirs.map((d) => '<option value="' + escapeHtml(d) + '">' + escapeHtml(d)
+          + '</option>').join('');
+      const curDir = current ? parentOf(current) : '';
+      if (curDir && dirs.indexOf(curDir) >= 0) dirEl.value = curDir;
+      place();
+      cancelBtn.onclick = () => {
+        formEl.classList.add('hidden');
+        actsEl.classList.remove('hidden');
+        place();
+      };
+      okBtn.onclick = async () => {
+        if (okBtn.disabled) return;
+        const title = String(titleEl.value || '').trim();
+        if (!title) {
+          toast('请填写笔记标题', 'error');
+          try { titleEl.focus(); } catch (e) { /* 忽略 */ }
+          return;
+        }
+        const dir = String(dirEl.value || '').trim();
+        const picked = collectBody();
+        okBtn.disabled = true;
+        const ok = await doCapture(picked.body, picked.nextMeta, 'new', '', title, picked.thought, dir);
+        okBtn.disabled = false;
+        if (!ok) {
+          try { titleEl.focus(); } catch (e) { /* 忽略 */ }
+        }
+      };
+      titleEl.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          okBtn.click();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelBtn.click();
+        }
+      };
+      setTimeout(() => { try { titleEl.focus(); } catch (e) { /* 忽略 */ } }, 0);
+    };
+
     el.querySelectorAll('[data-t]').forEach((b) => {
       b.onclick = () => {
         const target = b.dataset.t;
-        const thought = el.querySelector('.nt-cap-thought').value.trim();
-        // 「连同上一条提问」：把问答拼成一段再写入；超长只截尾部，弹层里已提示
-        const pairBox = el.querySelector('.nt-cap-with-q');
-        const withQ = !!(pairBox && pairBox.checked && question);
-        let body = withQ ? '问：' + question + '\n\n答：' + text : text;
-        if (body.length > CAPTURE_MAX) body = body.slice(0, CAPTURE_MAX);
-        const nextMeta = Object.assign({}, meta, { with_question: withQ });
         if (target === 'new') {
-          closeCapturePop();
-          appPrompt('新笔记标题').then((t) => {
-            if (t && t.trim()) doCapture(body, nextMeta, 'new', '', t.trim(), thought);
-          });
+          showNewForm();
           return;
         }
+        const picked = collectBody();
         if (target === 'current' || target === 'inbox') lsSet(CAP_TARGET_KEY, target);
-        doCapture(body, nextMeta, target, target === 'current' ? current : '', '', thought);
+        doCapture(picked.body, picked.nextMeta, target, target === 'current' ? current : '',
+          '', picked.thought, '');
       };
     });
   }
 
-  async function doCapture(text, meta, target, path, title, thought) {
+  async function doCapture(text, meta, target, path, title, thought, dir) {
     if (target === 'current' && WS.current) {
       const saved = await flushSave();
-      if (!saved) return;          // 保存失败就别再往文件里追加，免得覆盖未保存内容
+      if (!saved) return false;          // 保存失败就别再往文件里追加，免得覆盖未保存内容
     }
     const r = await api('/api/notes/capture', {
-      target: target, path: path || '', title: title || '',
+      target: target, path: path || '', title: title || '', dir: dir || '',
       text: text, note: thought || '',
       session_id: meta.session_id || '', session_title: meta.session_title || '',
       msg_index: meta.msg_index, role: meta.role || '', whole: !!meta.whole,
@@ -3561,7 +3638,7 @@
     });
     if (!r || !r.ok) {
       toast('写入失败：' + ((r && r.error) || ''), 'error');
-      return;
+      return false;
     }
     closeCapturePop();
     if (notesVisible()) {
@@ -3572,6 +3649,7 @@
     if (meta.session_id) syncCaptures(meta.session_id, true);
     toast(r.deduped ? '这条已经记过了'
       : (r.updated ? '已更新笔记里的这条摘录' : '已记入《' + (r.title || '笔记') + '》'));
+    return true;
   }
 
   function paintCaptures(sid, items) {

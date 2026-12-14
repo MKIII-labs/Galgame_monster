@@ -1258,6 +1258,28 @@ html.electron #notes-modal.notes-dock.modal { top: calc(var(--tb-h) + 48px); }
 }
 .nt-cap-acts .ic { width: 14px; height: 14px; flex: none; }
 .nt-cap-hint { margin-top: 8px; color: var(--text-mute); font-size: var(--fs-2xs); line-height: var(--lh-snug); }
+.nt-cap-new { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.nt-cap-new.hidden { display: none; }
+.nt-cap-new-title,
+.nt-cap-new-dir {
+  width: 100%; box-sizing: border-box; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-input); color: var(--text); font: inherit; font-size: var(--fs-xs);
+}
+.nt-cap-new-title:focus,
+.nt-cap-new-dir:focus { outline: none; border-color: var(--accent); }
+.nt-cap-new-acts { display: flex; gap: 4px; }
+.nt-cap-new-acts button {
+  flex: 1; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-hover); color: var(--text);
+  font: inherit; font-size: var(--fs-xs); cursor: pointer;
+}
+.nt-cap-new-acts button:hover { border-color: var(--accent-line); color: var(--accent); }
+.nt-cap-new-acts .nt-cap-new-ok {
+  border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft);
+}
+.nt-cap-new-acts button:disabled { opacity: .5; cursor: default; }
 
 /* 焦点 */
 #notes-modal .notes-shell:focus { outline: none; }

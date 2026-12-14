@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.4-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.5-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,13 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.5 主要变化（2026-12-14）**
+
+- **本地备份**：新增 `data/backups/` 本地备份目录与「一键备份到本地 / 打开备份目录」；原「导出备份」保存框流程与恢复流程保持不变。
+- **会话多选**：侧栏「会话记录」支持进入多选模式，批量置顶 / 取消置顶 / 删除（自动跳过生成中的会话，仍保证至少保留一个）。
+- **Skill 卡片与工具参数**：Skill 卡片区分「主流程 / 参考文件」并展示完整内容（旧历史卡片展开时从设置同源数据补全）；修复 `skill_read` 参数别名、工具可选参数被静默忽略、能力 schema 类型错误与空字符串校验。
+- **笔记捕获**：对话「记入笔记 → 新建笔记…」支持选择已有文件夹分类后创建并写入。
 
 **3.9.4 主要变化（2026-12-13）**
 
@@ -1111,6 +1118,24 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.5（2026-12-14）
+
+**本地备份与会话管理**
+
+- 新增本地备份目录 `data/backups/`：`POST /api/backup/local/info` 返回并创建目录，`POST /api/backup/local` 一键写入 `galgame-backup-YYYYMMDD-HHMMSS.zip`（`.tmp` 写入后改名、同秒自动加后缀、失败清理临时文件、并发锁），`POST /api/backup/open-dir` 打开备份目录。工作台备份弹窗新增路径显示、「一键备份到本地」「打开备份目录」，原「导出备份」与恢复区保持不变。
+- 会话记录新增多选模式：标题旁多选按钮进入，行内复选框 + 批量操作条（已选数量 / 全选 / 完成 / 置顶 / 取消置顶 / 删除）；`/api/session/pin` 与 `/api/session/delete` 支持 `ids` 批量，删除前确认并跳过生成中的会话。
+
+**Skill 与工具参数**
+
+- 对话 Skill 卡片解析 `【参考文件：…】` 头部，区分「主流程」与「参考文件：references/xxx.md」并显示完整正文 / 参考文件内容；旧历史消息（500 字预览）展开时从 `/api/skills` 补全全文并更新字数；`skill_read` / `skill.read` 的落库与 SSE 结果保留完整文本。
+- `skills.ts` 兼容 `skill_read` 的 `file / path / filename` 参数（修 21:30 停止异常）；`search_files.path`、`search_code` 的 `path/pattern`、`fetch_url.query` 落地；修复 `calendar.create/update` 的 `remind_before` 与 `stock.state.detail` schema 类型；必填字符串允许空值（`edit_file new=""` / `write_file content=""`）。
+
+**笔记与测试**
+
+- 对话「记入笔记 → 新建笔记…」支持选择已有文件夹分类（`/api/notes/capture` 的 `target=new` 支持 `dir` 并校验路径），写入 `目录/标题.md`。
+- 新增单测 `skill_read_args.test.ts`、`tool_param_scope.test.ts`、`web_skill_card.test.ts` 与集成脚本 `backup-local.ts`、`session-batch.ts`；扩展 `notes-anno.ts` 覆盖分类目录新建。
+- 测试基线：`bun test tests/unit` 832 pass / 0 fail（124 个文件）；`tsc` 0 error；全量集成 84 个脚本。
 
 ### 3.9.4（2026-12-13）
 
