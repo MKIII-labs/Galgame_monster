@@ -192,6 +192,18 @@ function applySessionsPayload(payload, opts) {
       s.msg_loaded_start = 0;
     }
   });
+  // 服务端只给「它认为的 current」附带消息：另一端（手机 / 另一个窗口）切过会话后，
+  // 本端 current 会拿到 messages:null。这里保留本端已加载的那份，别让内存消息被清空
+  // —— 否则撤回 / 修改按 index 全部失效，只能刷新页面才能恢复。
+  if (keepCurrent && uiCurrent && uiCurrent !== DRAFT_SID) {
+    const row = payload.sessions.find((s) => s && s.id === uiCurrent);
+    const prevRow = ((state.sessions && state.sessions.sessions) || [])
+      .find((s) => s && s.id === uiCurrent);
+    if (row && !Array.isArray(row.messages) && prevRow && Array.isArray(prevRow.messages)) {
+      row.messages = prevRow.messages;
+      row.msg_loaded_start = Number(prevRow.msg_loaded_start) || 0;
+    }
+  }
   // 会话被删除后，缓存也跟着清掉，避免下次切回已经不存在的数据
   const alive = new Set(payload.sessions.map((s) => s.id));
   Object.keys(state.msgCache).forEach((k) => { if (!alive.has(k)) delete state.msgCache[k]; });

@@ -7879,13 +7879,19 @@ function buildLiveRow(sid, live) {
   return row;
 }
 
-function appendAi(contentHtml, rawText, index, reasoning, sources, usage, memory) {
+function appendAi(contentHtml, rawText, index, reasoning, sources, usage, memory, opts) {
   const row = buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memory);
   row.classList.add('enter');                    // 只有新消息播入场动画，历史重渲染不播
   $('#chat').appendChild(row);
   placeCtxRing();                               // 新行会插到圆环之后，重新挂回末尾
   if (window.enhanceRichMedia) window.enhanceRichMedia(row);
-  scrollToBottom(true);
+  // 提醒卡这类「非本轮内容」插入时不抢滚动：否则刚写完的正文会被顶出视口。
+  // 同时冻结收尾阶段的自动贴底几拍（holdChatScroll），让读者停在答案末尾。
+  if (opts && opts.keepScroll) {
+    if (typeof window.holdChatScroll === 'function') window.holdChatScroll(4000);
+  } else {
+    scrollToBottom(true);
+  }
   return row;
 }
 

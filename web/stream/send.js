@@ -203,6 +203,7 @@ async function sendMessage(payload) {
     // 发送前先把这些回复产生的文件改动还原（弹窗预览）；取消则输入框与编辑状态都保留
     const rb = await revertDiscardedFiles(idx, {
       title: '修改这条消息并重新生成？',
+      modalTitle: '修改并重新生成',
       empty: '这条消息之后没有可还原的文件改动。',
       sub: (count, pv) => revertSub(
         Math.max(0, count - 1)

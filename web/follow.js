@@ -576,12 +576,21 @@ function scrollToBottomSmooth() {
   scrollToBottom(true);
 }
 
+/* 提醒等「非本轮内容」插入时短暂冻结收尾贴底：否则 settleChatBottom 的定时拍子
+   会把刚渲染好的正文顶出视口（提醒本身已经通过系统通知 / 声音告知过）。 */
+let _scrollHoldUntil = 0;
+function holdChatScroll(ms) {
+  _scrollHoldUntil = Date.now() + Math.max(0, Number(ms) || 0);
+}
+window.holdChatScroll = holdChatScroll;
+
 /* 迟到的布局变化（5MB 字体、富媒体、收尾折叠动画）会把「已经到底」的视野留在半截。
    在仍然处于跟随状态时分几拍确认底部；用户一旦上翻 pinned=false，后续拍子自动跳过，
    不会把正在读历史的用户拽回底部。 */
 function settleChatBottom(delays) {
   const marks = Array.isArray(delays) ? delays : [0, 120, 320, 800, 1600];
   marks.forEach((d) => setTimeout(() => {
+    if (Date.now() < _scrollHoldUntil) return;
     if (!CHAT_FOLLOW || !CHAT_FOLLOW.isPinned() || _procHold) return;
     if (CHAT_FOLLOW.distance() > 2) CHAT_FOLLOW.snap();
   }, d));

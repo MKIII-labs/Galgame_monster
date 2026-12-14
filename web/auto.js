@@ -602,9 +602,11 @@ function appendAutoMessage(text, tag) {
     s.messages.push({ role: 'assistant', content: text, auto: true });
   }
   try {
-    appendAi(safeRenderMarkdown(text), text, undefined);
+    appendAi(safeRenderMarkdown(text), text, undefined, undefined, undefined,
+             undefined, undefined, { keepScroll: true });
   } catch (e) {
-    appendAi(text, text, undefined);
+    appendAi(text, text, undefined, undefined, undefined,
+             undefined, undefined, { keepScroll: true });
   }
 }
 

@@ -13,6 +13,7 @@
 async function withdrawUserMessage(index) {
   return rollbackMessage(index, {
     title: '撤回这条消息？',
+    modalTitle: '撤回确认',
     doneText: '已撤回',
     plainText: '已撤回该消息及其后的回复',
   });
@@ -48,6 +49,9 @@ function rollbackConfirm(opts) {
     const btnCancel = $('#rb-cancel');
     const btnClose = $('#rb-close');
     lead.textContent = o.title || '确定要回滚到此步骤并重新开始吗？';
+    // 同一张弹窗被撤回 / 修改 / 切换版本复用：标题跟着语义走，别再一律写「回滚确认」
+    const titleEl = $('#rb-title');
+    if (titleEl) titleEl.textContent = o.modalTitle || '回滚确认';
     sub.textContent = o.sub || '';
     list.innerHTML = '';
     const files = o.files || [];
@@ -144,6 +148,7 @@ async function revertDiscardedFiles(index, opts) {
   const sub = typeof o.sub === 'function' ? o.sub(count, pv, tokens) : (o.sub || '');
   if (!(await rollbackConfirm({
     title: o.title || '确定要回退到这条消息之前吗？',
+    modalTitle: o.modalTitle || '回滚确认',
     sub: sub,
     files: pv ? pv.files : [],
     empty: o.empty || '这段对话没有可还原的文件改动。',
@@ -171,12 +176,18 @@ async function revertDiscardedFiles(index, opts) {
    opts 可换标题 / 提示文案：「撤回」用户消息复用的就是这套流程。 */
 async function rollbackMessage(index, opts) {
   const o = opts || {};
-  if (isStreaming() || typeof index !== 'number') return;
+  if (isStreaming()) {
+    // 静默返回会让按钮看起来是坏的：和「修改」一样给出原因
+    toast('正在生成回复，等这轮结束再撤回', 'error');
+    return;
+  }
+  if (typeof index !== 'number') return;
   const s = curSession();
   const msgs = (s && s.messages) || [];
   if (!s || index < 0 || index >= msgs.length) return;
   const rb = await revertDiscardedFiles(index, {
     title: o.title || '确定要回退到这条消息之前吗？',
+    modalTitle: o.modalTitle || '回滚确认',
     empty: '这段对话没有可还原的文件改动。',
     sub: (count, pv, tokens) => {
       let sub = '会移除它及其后的 ' + count + ' 条消息';
@@ -379,6 +390,7 @@ async function switchVersion(index, vidx) {
   // 换版本会丢弃其后的回复并重新生成：先把那些回复的文件改动还原（弹窗预览）
   const rb = await revertDiscardedFiles(index, {
     title: '切换到第 ' + (vidx + 1) + ' 个版本并重新生成？',
+    modalTitle: '切换版本',
     empty: '这条消息之后没有可还原的文件改动。',
     sub: (count, pv) => revertSub(
       Math.max(0, count - 1)
