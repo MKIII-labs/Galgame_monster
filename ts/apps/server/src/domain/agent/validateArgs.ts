@@ -139,11 +139,14 @@ export function validateToolArgs(
   const errors: string[] = [];
 
   for (const key of required) {
+    const prop = isDict(props[key]) ? (props[key] as Dict) : {};
+    const en = Array.isArray(prop["enum"]) ? (prop["enum"] as unknown[]) : [];
+    // 普通字符串参数允许空字符串（edit_file new="" 表示删掉片段，write_file 写空文件）
+    if (out[key] === "" && typeOfSchema(prop) === "string" && !en.length) continue;
     if (!looksMissing(out[key])) continue;
     if (DEFAULTED_REQUIRED[name]?.has(key)) continue;
     const alias = REQUIRED_ALIASES[name]?.[key] ?? [];
     if (alias.some((k) => !looksMissing(out[k]))) continue;
-    const prop = isDict(props[key]) ? (props[key] as Dict) : {};
     errors.push(`缺少必填参数：${key}（${expectedText(prop)}）`);
   }
 

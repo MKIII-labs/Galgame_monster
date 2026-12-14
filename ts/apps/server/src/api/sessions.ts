@@ -66,6 +66,22 @@ route("/api/session/rename")(async (h) => {
 route("/api/session/pin")(async (h) => {
   const body = await h.body();
   const pinned = Boolean(body["pinned"]);
+  if (Array.isArray(body["ids"])) {
+    const ids = [...new Set(
+      (body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),
+    )];
+    if (!ids.length) return jsonResponse({ ok: false, error: "缺少会话 id" }, 400, h.req);
+    let hit = 0;
+    for (const id of ids) {
+      const [s] = mutateSession(id, (sess) => {
+        (sess as unknown as Dict)["pinned"] = pinned;
+        return "";
+      });
+      if (s) hit += 1;
+    }
+    if (!hit) return jsonResponse({ ok: false, error: "没有匹配的会话" }, 400, h.req);
+    return okSessions(h, loadSessions(false));
+  }
   mutateSession(body["id"], (s) => {
     (s as Record<string, unknown>)["pinned"] = pinned;
     return "";
@@ -279,6 +295,30 @@ route("/api/session/clear")(async (h) => {
 
 route("/api/session/delete")(async (h) => {
   const body = await h.body();
+  if (Array.isArray(body["ids"])) {
+    const ids = [...new Set(
+      (body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),
+    )];
+    if (!ids.length) return jsonResponse({ ok: false, error: "缺少要删除的会话" }, 400, h.req);
+    const data = loadSessions();
+    const drop = new Set(ids);
+    const removed = data.sessions.filter((s) => drop.has(String(s.id)));
+    if (!removed.length) return jsonResponse({ ok: false, error: "没有匹配的会话" }, 400, h.req);
+    const remain = data.sessions.filter((s) => !drop.has(String(s.id)));
+    if (!remain.length) return jsonResponse({ ok: false, error: "至少保留一个会话" }, 400, h.req);
+    data.sessions = remain;
+    if (drop.has(String(data.current))) data.current = String(remain[0].id);
+    cacheSessions(data);
+    for (const s of removed) {
+      const sid = String(s.id);
+      deleteSessionUploads(sid);
+      dropSessionFiles(sid);
+      stopPreview(sid);
+    }
+    saveIndex();
+    setCurrent(data.current);
+    return okSessions(h, data);
+  }
   const data = loadSessions();
   const dropId = String(body["id"] ?? "");
   // 重复删除 / 已不存在的 id：保持现状，不重置用户当前会话

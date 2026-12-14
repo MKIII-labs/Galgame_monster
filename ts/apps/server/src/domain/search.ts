@@ -456,9 +456,11 @@ export function tidy(text: unknown): string {
  * 网页正文往往前 2500 字全是导航 / 版权声明；按段落命中数从高到低挑，
  * 再按原文顺序拼回去，同样的字数里信息密度高得多。
  */
-export function excerpt(text: unknown, query: unknown, limit = FETCH_CHARS): string {
+export function excerpt(
+  text: unknown, query: unknown, limit = FETCH_CHARS, force = false,
+): string {
   const raw = asStr(text);
-  if (raw.length <= limit) return raw;
+  if (!force && raw.length <= limit) return raw;
   const terms = asStr(query).split(/[\s,，。;；、/|]+/).filter((t) => t.length >= 2).slice(0, 8);
   const paras = raw.split("\n").map((p) => p.trim()).filter(Boolean);
   if (!terms.length || !paras.length) return raw.slice(0, limit);

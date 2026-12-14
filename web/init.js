@@ -726,6 +726,7 @@ async function init() {
 
   // 双击会话名可重命名
   $('#session-list').addEventListener('dblclick', (e) => {
+    if (typeof SESSION_SELECT !== 'undefined' && SESSION_SELECT.active) return;
     const item = e.target.closest('.session-item');
     if (!item) return;
     const idx = Array.from($('#session-list').children).indexOf(item);
@@ -894,6 +895,8 @@ async function init() {
   if (typeof bindSessionSearch === 'function') bindSessionSearch();
   // 会话记录：按目录分组 / 平铺切换
   if (typeof bindSessionGroupToggle === 'function') bindSessionGroupToggle();
+  // 会话记录：多选批量操作
+  if (typeof bindSessionSelect === 'function') bindSessionSelect();
   // 上次关在剧场时，若当前会话不是剧场会话，就落到大厅，避免会话列表空白
   const embedCfg = window.__GM_EMBED__ || {};
   let startMode = (state.config && state.config.ui_mode) || 'solo';

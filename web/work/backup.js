@@ -23,6 +23,45 @@ function workFmtBytes(n) {
   return (v / 1048576).toFixed(1) + ' MB';
 }
 
+function workBackupSize(n) {
+  const v = Number(n) || 0;
+  if (v >= 1073741824) return (v / 1073741824).toFixed(2) + ' GB';
+  if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB';
+  if (v >= 1024) return (v / 1024).toFixed(0) + ' KB';
+  return v + ' B';
+}
+
+/** 一键备份到本地备份目录（data/backups），不弹保存框。 */
+async function workBackupLocal(btn) {
+  const label = btn ? btn.textContent : '';
+  const reset = () => { if (btn) { btn.disabled = false; btn.textContent = label || '一键备份到本地'; } };
+  const info = workEl('backup-local-info');
+  const setInfo = (t) => { if (info) info.textContent = t; };
+  if (btn) { btn.disabled = true; btn.textContent = '正在备份…'; }
+  setInfo('正在生成备份，请稍候…');
+  try {
+    const r = await api('/api/backup/local', {});
+    if (!r || !r.ok) throw new Error((r && r.error) || '备份失败');
+    setInfo('已保存：' + (r.path || r.name) + '（' + workBackupSize(r.bytes) + '）');
+    toast('本地备份完成：' + (r.name || r.path), 'success');
+  } catch (e) {
+    setInfo('本地备份失败：' + (e && e.message ? e.message : e));
+    toastErr('一键备份', e);
+  } finally {
+    reset();
+  }
+}
+
+async function workBackupOpenDir() {
+  try {
+    const r = await api('/api/backup/open-dir', {});
+    if (!r || !r.ok) throw new Error((r && r.error) || '打开失败');
+    toast('已打开备份目录', 'success');
+  } catch (e) {
+    toastErr('打开备份目录', e);
+  }
+}
+
 /* 把备份文件 POST 到后端。用 XHR 而不是 fetch：
    - 有 upload.onprogress，能显示真实上传百分比；
    - File 直接交给 send()，浏览器按块流式发送，不像 arrayBuffer() 那样
@@ -236,6 +275,25 @@ function workOpenBackupDialog() {
     body.appendChild(workElNew('p', 'work-hint',
       '备份包含：知识库、会话、笔记、记忆索引、附件、GAL 存档、任务与日程。'
       + '不包含 API Key 和浏览器缓存。'));
+    body.appendChild(workElNew('div', 'work-hint', '本地备份目录：'));
+    const localDir = workElNew('div', 'work-hint', '读取中…');
+    localDir.id = 'backup-local-dir';
+    body.appendChild(localDir);
+    const localBtn = workElNew('button', 'work-btn primary', '一键备份到本地');
+    localBtn.type = 'button';
+    localBtn.onclick = () => workBackupLocal(localBtn);
+    body.appendChild(localBtn);
+    const openDirBtn = workElNew('button', 'work-btn ghost', '打开备份目录');
+    openDirBtn.type = 'button';
+    openDirBtn.onclick = workBackupOpenDir;
+    body.appendChild(openDirBtn);
+    const localInfo = workElNew('div', 'work-hint', '尚未生成本地备份');
+    localInfo.id = 'backup-local-info';
+    body.appendChild(localInfo);
+    api('/api/backup/local/info', {}).then((r) => {
+      localDir.textContent = (r && r.ok && r.dir) ? r.dir : '读取备份目录失败';
+    }).catch(() => { localDir.textContent = '读取备份目录失败'; });
+    body.appendChild(workElNew('div', 'work-hint', '导出备份（会弹出保存框，可另存到指定位置）：'));
     const exportBtn = workElNew('button', 'work-btn primary', '导出备份');
     exportBtn.type = 'button';
     exportBtn.onclick = () => workBackupExport(exportBtn);

@@ -244,6 +244,43 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .side-head-btn.active { color: var(--accent); opacity: 1; }
 .side-head-btn .ic { width: 14px; height: 14px; }
 
+/* 会话多选：标题旁按钮进入选择模式，批量条只在选择模式显示 */
+.session-batch-bar {
+  margin: 0 0 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  font-size: var(--fs-xs);
+}
+.sbb-row { display: flex; align-items: center; gap: 6px; }
+.sbb-row + .sbb-row { margin-top: 6px; }
+.sbb-count { flex: 1 1 auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.sbb-link {
+  flex: none;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+.sbb-link:hover { background: var(--bg); }
+.sbb-actions { display: flex; gap: 4px; }
+.sbb-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.sbb-btn:hover:not(:disabled) { background: var(--bg); border-color: var(--border-strong); }
+.sbb-btn.danger { color: var(--danger); }
+.sbb-btn.danger:hover:not(:disabled) { border-color: var(--danger); }
+.sbb-btn:disabled { opacity: .45; cursor: default; }
+
 .session-list { flex: 1; overflow-y: auto; margin: 0 -6px; scrollbar-gutter: stable; }
 
 /* 会话分组：组头可折叠，组内默认只露前 5 条（有状态的会穿透水位） */
@@ -361,6 +398,18 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 }
 .session-item:hover { background: var(--bg-hover); }
 .session-item.active { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); }
+.session-item.selecting { cursor: default; }
+.session-item.selecting .sacts { display: none; }
+.session-item .scheck {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.session-item.selected { background: var(--accent-soft); }
+.session-item.selecting.selected:hover { background: var(--accent-soft); }
 /* 多会话并行：生成中转圈点 / 后台完成未读点（同一位置，两种颜色） */
 .session-item .sdot {
   width: 6px;

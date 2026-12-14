@@ -18,7 +18,7 @@ import { docCreate } from "./docCreate.ts";
 import { tDeploySite } from "./toolsDeploy.ts";
 import { startDevPreview, startPreview } from "../preview.ts";
 import {
-  fetchTextFull, getSearchConf,
+  excerpt, fetchTextFull, getSearchConf,
 } from "../search.ts";
 import { runSearchFlow } from "../searchFlow.ts";
 import { note as researchNote } from "../research.ts";
@@ -699,6 +699,19 @@ function fmtBgResult(res: Dict, format: (r: Dict) => string): string {
   return format(res);
 }
 
+/** fetch_url 的 query 过滤：命中检索词时只保留相关段落，无命中时退回截断原文。 */
+export function pickQueryPassages(text: string, query: string, limit: number): string {
+  const raw = String(text ?? "");
+  const q = String(query ?? "").trim();
+  let width = Math.trunc(Number(limit));
+  if (!Number.isFinite(width) || width <= 0) width = 12000;
+  if (!raw || !q) return raw.slice(0, width);
+  const terms = q.toLowerCase().split(/[\s,，。;；、/|]+/).filter((t) => t.length >= 2);
+  const low = raw.toLowerCase();
+  if (!terms.length || !terms.some((t) => low.includes(t))) return raw.slice(0, width);
+  return excerpt(raw, q, width, true) || raw.slice(0, width);
+}
+
 /** 扩展工具执行；不认识的工具返回 null（调用方继续走原路径）。 */
 export async function runExtraTool(
   sandbox: unknown,
@@ -754,7 +767,13 @@ export async function runExtraTool(
       return { text: r.text, pages: r.pages };
     }
     if (name === "fetch_url") {
-      const text = await fetchTextFull(a["url"], 20, a["chars"] ?? 12000);
+      const query = strOf(a["query"]).trim();
+      let limit = Math.trunc(Number(a["chars"] ?? 12000));
+      if (!Number.isFinite(limit) || limit <= 0) limit = 12000;
+      const raw = await fetchTextFull(
+        a["url"], 20, query ? Math.max(limit * 4, 40000) : limit,
+      );
+      const text = query ? pickQueryPassages(raw, query, limit) : raw;
       return { text: text || "❌ 抓取失败：页面没有返回可读正文（或地址不合法）" };
     }
     if (name === "sleep") {

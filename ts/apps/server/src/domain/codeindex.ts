@@ -510,6 +510,37 @@ export function limitsInfo(): Dict {
 
 export interface SearchOptions {
   limit?: unknown;
+  path?: unknown;
+  pattern?: unknown;
+}
+
+/** search_code 的结果过滤：path 限定目录/文件，pattern 按正则匹配路径或正文。 */
+export function searchFilter(
+  opts: SearchOptions = {},
+): (meta: { path?: unknown; text?: unknown }) => boolean {
+  const rawPath = String(opts.path ?? "").trim()
+    .replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "").toLowerCase();
+  let rx: RegExp | null = null;
+  const pat = String(opts.pattern ?? "").trim();
+  if (pat) {
+    try {
+      rx = new RegExp(pat);
+    } catch {
+      rx = new RegExp(pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    }
+  }
+  if (!rawPath && !rx) return () => true;
+  return (meta) => {
+    const p = String(meta.path ?? "").replace(/\\/g, "/").toLowerCase();
+    if (rawPath && p !== rawPath && !p.startsWith(rawPath + "/")) return false;
+    if (rx) {
+      if (rx.global || rx.sticky) rx.lastIndex = 0;
+      const ok = rx.test(p) || rx.test(String(meta.text ?? ""));
+      if (rx.global || rx.sticky) rx.lastIndex = 0;
+      if (!ok) return false;
+    }
+    return true;
+  };
 }
 
 /** 结构化检索结果（IDE 语义搜索用）：[{path,start,end,symbol,score,keyword,snippet}]。 */
@@ -536,10 +567,13 @@ export function searchItems(sandbox: unknown, query: unknown, opts: SearchOption
   const bm = bm25Index(idx.meta);
   const sparse = bm25Scores(bm, q);
   const n = idx.meta.length;
-  const cand = Math.min(n, Math.max(limit * 10, 60));
+  const match = searchFilter(opts);
+  const matched = Array.from({ length: n }, (_v, i) => i)
+    .filter((i) => match(idx.meta[i]));
+  const cand = Math.min(matched.length, Math.max(limit * 10, 60));
   const picked: Dict[] = [];
   const seen = new Map<string, number>();
-  const order = Array.from({ length: n }, (_v, i) => i)
+  const order = matched
     .sort((a, b) => sparse[b] - sparse[a] || a - b)
     .slice(0, cand);
   for (const i of order) {
@@ -595,11 +629,14 @@ export async function searchItemsAsync(
   const sparse = bm25Scores(bm, q);
   const emb = idx.emb!;
   const dense = idx.meta.map((_m, i) => (i < emb.length ? cosine(emb[i], qv) : 0));
-  const cand = Math.min(n, Math.max(limit * 10, 60));
-  const byDense = Array.from({ length: n }, (_v, i) => i)
+  const match = searchFilter(opts);
+  const matched = Array.from({ length: n }, (_v, i) => i)
+    .filter((i) => match(idx.meta[i]));
+  const cand = Math.min(matched.length, Math.max(limit * 10, 60));
+  const byDense = matched.slice()
     .sort((a, b) => dense[b] - dense[a] || a - b)
     .slice(0, cand);
-  const bySparse = Array.from({ length: n }, (_v, i) => i)
+  const bySparse = matched.slice()
     .sort((a, b) => sparse[b] - sparse[a] || a - b)
     .slice(0, cand);
 

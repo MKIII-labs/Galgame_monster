@@ -242,6 +242,40 @@ export function backupName(): string {
   return `galgame-backup-${stampFile()}.zip`;
 }
 
+/** 本地备份目录：默认 data/backups；一键备份与恢复前安全备份共用。 */
+export function localBackupDir(dataDir?: string): string {
+  return resolve(dataDir || DATA_DIR, "backups");
+}
+
+/** 一键备份到本地目录；先写 .tmp 再改名，避免失败时留下半截 ZIP。 */
+export async function createLocalBackup(
+  dataDir?: string,
+  dbFile?: string,
+): Promise<{ name: string; path: string; dir: string; bytes: number; files: number }> {
+  const root = resolve(dataDir || DATA_DIR);
+  const dir = localBackupDir(root);
+  mkdirSync(dir, { recursive: true });
+  const base = backupName();
+  let name = base;
+  for (let i = 2; existsSync(join(dir, name)); i += 1) {
+    name = base.replace(/\.zip$/i, `-${i}.zip`);
+  }
+  const path = join(dir, name);
+  const tmp = path + ".tmp";
+  try {
+    const built = await buildBackupToFile(tmp, root, resolve(dbFile || databaseFile()));
+    renameSync(tmp, path);
+    return { name, path, dir, bytes: statSync(path).size, files: built.files.length };
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+    throw err;
+  }
+}
+
 /** 打包整份备份；返回 { bytes, files }。 */
 export function buildBackup(dataDir?: string, dbFile?: string): {
   bytes: Uint8Array;

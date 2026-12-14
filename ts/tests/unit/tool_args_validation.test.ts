@@ -55,6 +55,15 @@ test("未知工具直接放行（MCP / 动态插件）", () => {
   expect(r.ok).toBe(true);
 });
 
+test("字符串必填参数允许空字符串（删行 / 写空文件）", () => {
+  const del = validateToolArgs("edit_file", { path: "a.txt", old: "x", new: "" }, MAP);
+  expect(del.ok).toBe(true);
+  const createEmpty = validateToolArgs("write_file", { path: "a.txt", content: "" }, MAP);
+  expect(createEmpty.ok).toBe(true);
+  const missing = validateToolArgs("edit_file", { path: "a.txt", old: "x" }, MAP);
+  expect(missing.ok).toBe(false);
+});
+
 test("能力工具的点号写法与 schema 下划线名视为同一工具", () => {
   const mounted = new Set(["doc_read", "read_file"]);
   // 模型按提示词里的 doc.read 调用，不能被误判成「未下发」

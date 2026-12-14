@@ -1178,6 +1178,12 @@
   flex: 1; min-width: 0; font-weight: var(--fw-bold); color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.skcard-file {
+  flex: 0 1 auto; max-width: 52%; min-width: 0;
+  font-size: var(--fs-2xs); color: var(--text-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.skcard-file:empty { display: none; }
 .skcard-state { flex: none; font-size: var(--fs-2xs); color: var(--text-dim); }
 .skcard.running .skcard-state { color: var(--accent); }
 .skcard.ok .skcard-state { color: var(--ok); }

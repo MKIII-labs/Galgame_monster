@@ -7,7 +7,7 @@
 import {
   existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
 } from "node:fs";
-import { dirname, extname, join, sep } from "node:path";
+import { basename, dirname, extname, join, sep } from "node:path";
 import { searchItems, searchItemsAsync } from "../codeindex.ts";
 import { loadConfig } from "../config.ts";
 import { impact as codesymImpact, lookup as codesymLookup, testsFor as codesymTests } from "../codesym.ts";
@@ -402,12 +402,35 @@ export function searchFiles(root: unknown, args: unknown): ToolResult {
     Math.min(intArg(a["max_per_file"] ?? MAX_SEARCH_PER_FILE, MAX_SEARCH_PER_FILE), 50),
   );
   const countOnly = Boolean(a["count_only"]);
+  const sub = str(a["path"]).trim();
+  let entries: Iterable<{ dir: string; files: string[] }>;
+  if (sub) {
+    let base: string;
+    try {
+      base = resolvePath(root, sub);
+    } catch (e) {
+      return { text: `❌ ${(e as Error).message}`, undo: null };
+    }
+    let isFile = false;
+    try {
+      const st = statSync(base);
+      isFile = st.isFile();
+      if (!isFile && !st.isDirectory()) return { text: `❌ 路径不存在：${sub}`, undo: null };
+    } catch {
+      return { text: `❌ 路径不存在：${sub}`, undo: null };
+    }
+    entries = isFile
+      ? [{ dir: dirname(base), files: [basename(base)] }]
+      : walk(base);
+  } else {
+    entries = walk(root);
+  }
   const [rules, rerr] = loadEffectiveRules(root);
   const blocks: string[] = [];
   const perFileCounts: Array<[string, number]> = [];
   let total = 0;
   let shown = 0;
-  for (const entry of walk(root)) {
+  for (const entry of entries) {
     if (!countOnly && shown >= MAX_SEARCH_HITS) break;
     for (const fn of entry.files) {
       const full = join(entry.dir, fn);
@@ -531,7 +554,9 @@ export function searchCode(root: unknown, args: unknown): ToolResult {
   const q = str(a["query"]).trim();
   if (!q) return { text: "请提供 query：用一句自然语言描述你要找的代码或逻辑。", undo: null };
   const limit = Math.max(1, Math.min(intArg(a["limit"] || 6, 6), 10));
-  return renderSearch(searchItems(root, q, { limit }), q);
+  return renderSearch(
+    searchItems(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,
+  );
 }
 
 /** 主聊天 / 异步链路用：向量模型可用时走语义 + 关键词混合检索。 */
@@ -540,7 +565,9 @@ export async function searchCodeAsync(root: unknown, args: unknown): Promise<Too
   const q = str(a["query"]).trim();
   if (!q) return { text: "请提供 query：用一句自然语言描述你要找的代码或逻辑。", undo: null };
   const limit = Math.max(1, Math.min(intArg(a["limit"] || 6, 6), 10));
-  return renderSearch(await searchItemsAsync(root, q, { limit }), q);
+  return renderSearch(
+    await searchItemsAsync(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,
+  );
 }
 
 function renderSearch(res: Dict, q: string): ToolResult {

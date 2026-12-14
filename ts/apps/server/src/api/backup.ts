@@ -1,6 +1,6 @@
 /** 全量备份接口：对齐 app/api/backup.py（export / preflight / preflight job / restore）。 */
 import { randomBytes } from "node:crypto";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
@@ -8,7 +8,9 @@ import { route } from "../router.ts";
 import {
   backupName,
   buildBackupToFile,
+  createLocalBackup,
   inspectBackup,
+  localBackupDir,
   preflightJobStatus,
   restoreBackup,
   startPreflightJob,
@@ -25,6 +27,63 @@ function drop(path: string): void {
     /* ignore */
   }
 }
+
+let localBackupRunning = false;
+
+route("/api/backup/local/info")(async (h) => {
+  const dir = localBackupDir();
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: (err as Error).message }, 500, h.req);
+  }
+  return jsonResponse({ ok: true, dir }, 200, h.req);
+});
+
+route("/api/backup/local")(async (h) => {
+  if (localBackupRunning) {
+    return jsonResponse({ ok: false, error: "正在备份中，请稍候…" }, 409, h.req);
+  }
+  localBackupRunning = true;
+  try {
+    const info = await createLocalBackup();
+    return jsonResponse({ ok: true, ...info }, 200, h.req);
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, error: `本地备份失败：${(err as Error).message}` },
+      500,
+      h.req,
+    );
+  } finally {
+    localBackupRunning = false;
+  }
+});
+
+route("/api/backup/open-dir")(async (h) => {
+  const dir = localBackupDir();
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, error: `创建备份目录失败：${(err as Error).message}` },
+      500,
+      h.req,
+    );
+  }
+  if (process.platform !== "win32") {
+    return jsonResponse({ ok: false, error: "当前系统不支持打开文件夹" }, 500, h.req);
+  }
+  try {
+    Bun.spawn({ cmd: ["explorer.exe", dir], stdout: "ignore", stderr: "ignore" });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, error: `打开文件夹失败：${(err as Error).message}` },
+      500,
+      h.req,
+    );
+  }
+  return jsonResponse({ ok: true, path: dir }, 200, h.req);
+});
 
 route("/api/backup/export")(async () => {
   const path = tmpPath();

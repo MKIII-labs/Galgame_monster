@@ -313,7 +313,7 @@ python -m venv .venv
 | --- | --- |
 | 流式输出 | 回复逐字显示，可随时「停止」（联网搜索阶段也能立即停）；被中断的回复可「继续输出」，写回同一条消息；刷新 / 重开页面后自动接管后台任务，思考块、正文与计划持续回放更新，完成后按落库结果重绘；长表格 / 方案等结构化正文保留在正文，不因后续 reasoning 被误收进过程折叠；用量脚注的时间行按结束原因标注「完成 / 停止 / 失败」，中断与报错不再写成「完成」；生成中在输入区提示「计划 k/n」，长任务不用上翻找进度 |
 | Markdown / 公式 | 标题、粗体、列表、引用、表格、代码高亮、KaTeX 公式；渲染失败退回原文，不显示红色报错；表格数字 / 日期 / 区间整格不拆行 |
-| 多会话 | 新建 / 切换 / 双击重命名 / 删除（二次确认）；会话列表支持置顶、分组与搜索；新会话首屏带问候、最近会话与快捷入口；窄屏（≤900px）下面板改为从顶栏下方展开的抽屉，顶栏「收起会话列表」始终可点 |
+| 多会话 | 新建 / 切换 / 双击重命名 / 删除（二次确认）；会话列表支持置顶、分组、搜索与多选批量置顶 / 删除；新会话首屏带问候、最近会话与快捷入口；窄屏（≤900px）下面板改为从顶栏下方展开的抽屉，顶栏「收起会话列表」始终可点 |
 | 新会话首屏 | 模型 / 会话数 / 项目三个状态都可点：未配密钥、未选项目会明确提示；「灵感」卡片只填入草稿不直接发送，占位模板没替换时拦截发送；「继续」提供「上次做到这里」恢复入口与带运行 / 未读 / 待处理状态的会话列表；「项目」从历史会话派生最近项目，选中即开启 Agent，可一键进 IDE |
 | 分支 | 在任意一条 AI 回复处「从这条回复分支」：按消息切片复制出新会话，原会话原样保留；不再生成磁盘存档副本 |
 | 会话交接 | 从当前会话新开一个只带交接摘要的会话（`/api/session/handoff`），不继承整段历史；适合长对话换窗口继续 |
@@ -823,7 +823,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 
 更新时先关闭应用窗口再覆盖；源码开发若 `requirements.txt` 有变化，重新执行 `pip install -r requirements.txt` 并重新生成 `runtime/python`；发布包用户无需执行任何安装命令。
 
-应用内也提供「备份与恢复」：导出 zip（含 `manifest.json` 与 SHA-256 校验）、恢复前预检并自动生成安全备份。
+应用内也提供「备份与恢复」：导出 zip（含 `manifest.json` 与 SHA-256 校验，弹出保存框可另存到指定位置）、一键备份到本地目录 `data/backups/`（文件名 `galgame-backup-YYYYMMDD-HHMMSS.zip`，可直接打开备份目录）、恢复前预检并自动生成安全备份。
 
 **本地缓存与备份的保留策略**
 
@@ -883,7 +883,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 819 pass / 0 fail（121 个文件）；全量集成 81 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 832 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -991,10 +991,10 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 797 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 819 pass / 0 fail（121 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 832 项通过（含 `tsc` 0 错误） |
+| TS 单测 | `cd ts; bun test` | 832 pass / 0 fail（124 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 81 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 84 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
@@ -1009,7 +1009,7 @@ CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest t
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 81 个
+bun run verify:integration          # 全部 84 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 

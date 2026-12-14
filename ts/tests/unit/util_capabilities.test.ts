@@ -6,6 +6,7 @@ import "../../apps/server/src/domain/capBuiltin.ts";
 import "../../apps/server/src/domain/taskEngine.ts";
 import { chatItems, invokeCapability } from "../../apps/server/src/domain/capabilities.ts";
 import { agentToolSchemas, applyHiddenTools, dedupeToolSchemas } from "../../apps/server/src/domain/agent/schemas.ts";
+import { buildToolSchemaMap, validateToolArgs } from "../../apps/server/src/domain/agent/validateArgs.ts";
 import { memoryToolSchema } from "../../apps/server/src/domain/memTool.ts";
 import { normalizeToolName } from "../../apps/server/src/domain/agent/registry.ts";
 import { closeCurrent, configureDatabase } from "../../apps/server/src/domain/db.ts";
@@ -49,6 +50,18 @@ test("原生 schema 暴露能力工具，memory_apply 带详细 ops", () => {
   };
   expect(mem.function.parameters.properties.ops.items.required).toEqual(["scope", "op"]);
   expect(mem.function.parameters.properties.ops.items.properties.op.enum).toContain("append_note");
+});
+
+test("能力 schema 类型与 handler 读取一致", () => {
+  const map = buildToolSchemaMap(agentToolSchemas({}));
+  const cal = validateToolArgs(
+    "calendar_create",
+    { title: "测试", start_at: "2026-12-15 10:00", remind_before: 600 },
+    map,
+  );
+  expect(cal.ok).toBe(true);
+  const stock = validateToolArgs("stock_state", { detail: true }, map);
+  expect(stock.ok).toBe(true);
 });
 
 test("记忆 ops schema 带字段约束", () => {

@@ -490,6 +490,22 @@
               title="按目录分组（点击切为平铺）" aria-label="切换会话分组方式" aria-pressed="true">
         <svg class="ic"><use href="#i-folder"/></svg>
       </button>
+      <button id="session-select-btn" class="side-head-btn" type="button"
+              title="批量选择会话（置顶 / 删除）" aria-label="批量选择会话" aria-pressed="false">
+        <svg class="ic"><use href="#i-select"/></svg>
+      </button>
+    </div>
+    <div id="session-batch-bar" class="session-batch-bar hidden" role="toolbar" aria-label="会话批量操作">
+      <div class="sbb-row">
+        <span id="session-batch-count" class="sbb-count">已选 0 个</span>
+        <button id="session-batch-all" class="sbb-link" type="button">全选</button>
+        <button id="session-batch-done" class="sbb-link" type="button">完成</button>
+      </div>
+      <div class="sbb-row sbb-actions">
+        <button id="session-batch-pin" class="sbb-btn" type="button">置顶</button>
+        <button id="session-batch-unpin" class="sbb-btn" type="button">取消置顶</button>
+        <button id="session-batch-del" class="sbb-btn danger" type="button">删除</button>
+      </div>
     </div>
     <div id="session-list" class="session-list"></div>
     </div><!-- /.sidebar-body -->

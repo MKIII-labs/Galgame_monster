@@ -39,6 +39,7 @@
     "test:settings-api": "bun run tests/integration/settings-api.ts",
     "test:storage-api": "bun run tests/integration/storage-api.ts",
     "test:backup-api": "bun run tests/integration/backup-api.ts",
+    "test:backup-local": "bun run tests/integration/backup-local.ts",
     "test:scene-open": "bun run tests/integration/scene-open.ts",
     "test:skills-api": "bun run tests/integration/skills-api.ts",
     "test:observe-api": "bun run tests/integration/observe-api.ts",

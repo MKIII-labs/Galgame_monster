@@ -552,6 +552,12 @@ export function template(name = "新 Skill"): string {
     + "## 常见错误\n\n- \n";
 }
 
+/** skill_read 的参考文件名参数：schema 里叫 file；模型偶尔按其它工具习惯传 path / filename，一并兼容。 */
+export function skillReadFileArg(args: Dict): string {
+  const v = args["file"] ?? args["path"] ?? args["filename"];
+  return String(v ?? "").trim();
+}
+
 /** skill.read 工具实现（对齐 app/skill_caps.py 的 _read）。 */
 export function runSkillRead(args: Dict): string {
   const name = String(args["name"] ?? args["id"] ?? "").trim();
@@ -560,7 +566,7 @@ export function runSkillRead(args: Dict): string {
   const it = getSkill(name);
   if (!it) return `❌ 没有这个 Skill：${name}。可用：${names()}`;
   if (!skillEnabled(it.id)) return `❌ Skill 已停用：${it.name}`;
-  const file = String(args["file"] ?? "").trim();
+  const file = skillReadFileArg(args);
   if (file) {
     const text = readReference(it.id, file);
     if (!text) {

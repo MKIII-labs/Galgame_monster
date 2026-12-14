@@ -17,6 +17,7 @@ function curSession() {
 const SESSION_GROUP_COLLAPSED_KEY = 'gm.session.group.collapsed.v1';
 const SESSION_GROUP_WATERMARK = 5;      // 每组默认先显示几条
 const SESSION_GROUP_NONE = '__none__';   // 还没选目录的会话
+const SESSION_SELECT = { active: false, ids: new Set() };
 
 function sessionGroupMode() {
   return (state.config && state.config.session_group_mode) === 'flat' ? 'flat' : 'dir';
@@ -109,13 +110,147 @@ function applySessionOrder(ids) {
   }).catch((e) => toastErr('保存排序', e));
 }
 
+/* ---------------- 会话多选 ---------------- */
+function sessionSelectIds() {
+  const alive = new Set((state.sessions.sessions || []).map((s) => String(s.id)));
+  return [...SESSION_SELECT.ids].filter((id) => alive.has(String(id)));
+}
+
+function sessionSelectToggle(id) {
+  const key = String(id || '');
+  if (!SESSION_SELECT.active || !key) return;
+  if (SESSION_SELECT.ids.has(key)) SESSION_SELECT.ids.delete(key);
+  else SESSION_SELECT.ids.add(key);
+  renderSessions();
+  syncSessionSelectUI();
+}
+
+function sessionSelectExit() {
+  SESSION_SELECT.active = false;
+  SESSION_SELECT.ids.clear();
+  renderSessions();
+  syncSessionSelectUI();
+}
+
+function sessionSelectToggleMode(force) {
+  const next = force === undefined ? !SESSION_SELECT.active : !!force;
+  SESSION_SELECT.active = next;
+  SESSION_SELECT.ids.clear();
+  renderSessions();
+  syncSessionSelectUI();
+}
+
+function sessionSelectAll() {
+  const all = state.sessions.sessions || [];
+  if (!all.length) return;
+  const alive = new Set(all.map((s) => String(s.id)));
+  for (const id of [...SESSION_SELECT.ids]) if (!alive.has(id)) SESSION_SELECT.ids.delete(id);
+  if (SESSION_SELECT.ids.size >= alive.size) SESSION_SELECT.ids.clear();
+  else all.forEach((s) => SESSION_SELECT.ids.add(String(s.id)));
+  renderSessions();
+  syncSessionSelectUI();
+}
+
+function syncSessionSelectUI() {
+  const active = SESSION_SELECT.active;
+  if (active) {
+    const alive = new Set((state.sessions.sessions || []).map((s) => String(s.id)));
+    for (const id of [...SESSION_SELECT.ids]) if (!alive.has(id)) SESSION_SELECT.ids.delete(id);
+  }
+  const btn = $('#session-select-btn');
+  if (btn) {
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const bar = $('#session-batch-bar');
+  if (bar) bar.classList.toggle('hidden', !active);
+  const all = state.sessions.sessions || [];
+  const n = SESSION_SELECT.ids.size;
+  const count = $('#session-batch-count');
+  if (count) count.textContent = '已选 ' + n + ' 个';
+  const allBtn = $('#session-batch-all');
+  if (allBtn) allBtn.textContent = (all.length && n === all.length) ? '取消全选' : '全选';
+  for (const sel of ['#session-batch-pin', '#session-batch-unpin', '#session-batch-del']) {
+    const b = $(sel);
+    if (b) b.disabled = !active || n === 0;
+  }
+}
+
+async function sessionBatchPin(pinned) {
+  const ids = sessionSelectIds();
+  if (!ids.length) return;
+  try {
+    const r = await api('/api/session/pin', { ids: ids, pinned: !!pinned });
+    if (!r || !r.ok) throw new Error((r && r.error) || '操作失败');
+    applySessionsPayload(r.sessions);
+    sessionSelectExit();
+    renderSessions();
+    toast((pinned ? '已置顶 ' : '已取消置顶 ') + ids.length + ' 个会话', 'ok');
+  } catch (e) { toastErr(pinned ? '批量置顶' : '取消置顶', e); }
+}
+
+async function sessionBatchDelete() {
+  const picked = sessionSelectIds();
+  if (!picked.length) return;
+  const busy = picked.filter((id) => state.streams && state.streams[id]);
+  const ids = picked.filter((id) => !busy.includes(id));
+  if (!ids.length) {
+    toast('所选会话正在生成，先点「停止」再删除');
+    return;
+  }
+  const msg = ids.length === 1
+    ? '删除选中的 1 个会话？\n它的全部对话都会一并删除，且不可恢复。'
+    : '删除选中的 ' + ids.length + ' 个会话？\n它们的全部对话都会一并删除，且不可恢复。';
+  if (!(await appConfirm(msg, { danger: true, okText: '删除' }))) return;
+  try {
+    const r = await api('/api/session/delete', { ids: ids });
+    if (!r || !r.ok) throw new Error((r && r.error) || '删除失败');
+    applySessionsPayload(r.sessions, { keepCurrent: false });
+    for (const id of ids) {
+      if (typeof dropQueuedForSession === 'function') dropQueuedForSession(id);
+    }
+    sessionSelectExit();
+    renderSessions();
+    renderMessages();
+    if (typeof renderSendQueue === 'function') renderSendQueue();
+    resetIdeForSession();
+    if (r) renderContextBar(r.context);
+    toast('已删除 ' + ids.length + ' 个会话'
+      + (busy.length ? '（跳过 ' + busy.length + ' 个正在生成的会话）' : ''), 'ok');
+  } catch (e) { toastErr('批量删除', e); }
+}
+
+function bindSessionSelect() {
+  const on = (sel, fn) => {
+    const el = $(sel);
+    if (el) el.addEventListener('click', fn);
+  };
+  on('#session-select-btn', () => sessionSelectToggleMode());
+  on('#session-batch-done', () => sessionSelectToggleMode(false));
+  on('#session-batch-all', sessionSelectAll);
+  on('#session-batch-pin', () => sessionBatchPin(true));
+  on('#session-batch-unpin', () => sessionBatchPin(false));
+  on('#session-batch-del', sessionBatchDelete);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !SESSION_SELECT.active) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    sessionSelectExit();
+  });
+  syncSessionSelectUI();
+}
+
 /* 单个会话行：与平铺模式共用，分组只是外面套一层组头。 */
 function sessionRowEl(s) {
   const status = sessionStatusOf(s);
+  const selecting = SESSION_SELECT.active;
+  const selected = selecting && SESSION_SELECT.ids.has(String(s.id));
   const el = document.createElement('div');
   el.className = 'session-item' + (s.id === state.sessions.current ? ' active' : '')
     + (status.kind ? ' ' + status.kind : '')
-    + (s.pinned ? ' pinned' : '');
+    + (s.pinned ? ' pinned' : '')
+    + (selecting ? ' selecting' : '')
+    + (selected ? ' selected' : '');
   // 悬停显示完整会话名：标题过长时列表里会被省略号截断，靠 title 看全名
   el.title = (s.pinned ? '已置顶 · ' : '') + (s.title || '新对话');
   const dot = document.createElement('span');
@@ -151,6 +286,18 @@ function sessionRowEl(s) {
   acts.appendChild(exp);
   acts.appendChild(ren);
   acts.appendChild(del);
+  if (selecting) {
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'scheck';
+    cb.checked = selected;
+    cb.setAttribute('aria-label', '选择会话：' + (s.title || '新对话'));
+    cb.onclick = (e) => {
+      e.stopPropagation();
+      sessionSelectToggle(s.id);
+    };
+    el.appendChild(cb);
+  }
   el.appendChild(dot);
   if (s.pinned) {                       // 已置顶：标题前常驻一枚小图钉
     const mark = document.createElement('span');
@@ -167,11 +314,17 @@ function sessionRowEl(s) {
     el.appendChild(st);
   }
   el.appendChild(acts);
-  el.onclick = () => selectSession(s.id);
-  el.onpointerenter = () => prefetchSessionMessages(s.id);   // 指到就开始拉最后一屏
-  el.ondblclick = () => renameSession(s.id);
+  const primaryAction = () => {
+    if (SESSION_SELECT.active) sessionSelectToggle(s.id);
+    else selectSession(s.id);
+  };
+  el.onclick = primaryAction;
+  el.onpointerenter = () => {
+    if (!SESSION_SELECT.active) prefetchSessionMessages(s.id);   // 指到就开始拉最后一屏
+  };
+  el.ondblclick = () => { if (!SESSION_SELECT.active) renameSession(s.id); };
   // 键盘可达：会话项本身与四个操作键都能 Tab 到、Enter 触发
-  makeClickable(el, () => selectSession(s.id), '会话：' + (s.title || '新对话'));
+  makeClickable(el, primaryAction, '会话：' + (s.title || '新对话'));
   makeClickable(pin, () => toggleSessionPin(s.id),
                 (s.pinned ? '取消置顶会话：' : '置顶会话：') + (s.title || '新对话'));
   makeClickable(exp, () => exportSession(s.id), '导出会话：' + (s.title || '新对话'));
@@ -179,8 +332,9 @@ function sessionRowEl(s) {
   makeClickable(del, () => deleteSession(s.id), '删除会话：' + (s.title || '新对话'));
 
   // ---- 拖拽排序（HTML5 DnD；触屏没有 hover/drag，不启用）----
-  el.draggable = true;
+  el.draggable = !selecting;
   el.ondragstart = (e) => {
+    if (SESSION_SELECT.active) { e.preventDefault(); return; }
     state.dragSession = s;
     el.classList.add('dragging');
     try {
@@ -195,6 +349,7 @@ function sessionRowEl(s) {
       .forEach((x) => x.classList.remove('drop-before', 'drop-after'));
   };
   el.ondragover = (e) => {
+    if (SESSION_SELECT.active) return;
     const drag = state.dragSession;
     if (!drag || drag.id === s.id) return;
     if (sessionGroupMode() !== 'flat'
@@ -210,6 +365,7 @@ function sessionRowEl(s) {
   el.ondragleave = () => el.classList.remove('drop-before', 'drop-after');
   // 键盘可达的排序（拖拽的等价入口）
   el.addEventListener('keydown', (e) => {
+    if (SESSION_SELECT.active) return;
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault();
     moveSessionBy(s, e.key === 'ArrowUp' ? -1 : 1);
@@ -219,7 +375,7 @@ function sessionRowEl(s) {
     e.preventDefault();
     const before = el.classList.contains('drop-before');
     el.classList.remove('drop-before', 'drop-after');
-    if (!drag || drag.id === s.id) return;
+    if (SESSION_SELECT.active || !drag || drag.id === s.id) return;
     const ids = sessionDragOrder(drag, s.id, before);
     if (ids) applySessionOrder(ids);
   };
@@ -531,15 +687,22 @@ function renderSessions() {
 function renderSessionsNow() {
   const box = $('#session-list');
   const all = state.sessions.sessions || [];
+  // 选中的会话被别处删掉时同步清理，避免批量操作指向不存在的会话
+  if (SESSION_SELECT.active) {
+    const alive = new Set(all.map((s) => String(s.id)));
+    for (const id of [...SESSION_SELECT.ids]) if (!alive.has(id)) SESSION_SELECT.ids.delete(id);
+  }
   // 侧栏被 SSE 的 pending 事件高频触发；数据没变时不要 innerHTML='' 全量重建。
   const sig = sessionGroupMode() + '|' + (state.sessions.current || '') + '|'
     + (_flatWatermark || 0) + '|'
+    + (SESSION_SELECT.active ? 'sel:' + [...SESSION_SELECT.ids].sort().join(',') : '') + '|'
     + all.map((s) => {
       const st = sessionStatusOf(s);
       return [s.id, s.title || '', s.pinned ? 1 : 0, s.updated_at || 0,
         st.kind, st.label || '', s.sandbox_key || ''].join(':');
     }).join(';');
   if (sig === _sessionsRenderSig && box.childElementCount) {
+    syncSessionSelectUI();
     updateStatusLine();
     if (typeof window.gmHomeRefresh === 'function') window.gmHomeRefresh();
     return;
@@ -582,6 +745,7 @@ function renderSessionsNow() {
     sessionGroupsOf(all).forEach((g) => box.appendChild(sessionGroupEl(g)));
   }
   syncSessionGroupToggle();
+  syncSessionSelectUI();
   updateStatusLine();
   syncAgentUI();
   if (typeof renderKbBadge === 'function') renderKbBadge();   // 侧栏知识库「未绑定」角标
@@ -7538,7 +7702,9 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         if (t.ok === false) flowStats.failed += 1;
         if (typeof buildSkillCard === 'function') {
           const sk = buildSkillCard(t.tool, t.args);
-          finishSkillCard(sk, { result: t.result, ok: t.ok, ms: t.ms });
+          finishSkillCard(sk, {
+            result: t.result, ok: t.ok, ms: t.ms, resultChars: t.result_chars,
+          });
           body.appendChild(sk);
           appendProcTime(sk.querySelector('.skcard-head'), b.ts);
           flowMs += parseInt(t.ms, 10) || 0;

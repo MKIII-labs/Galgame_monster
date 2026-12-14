@@ -3818,8 +3818,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
         logStorageFailure("tool_trace", e, { sid, tool: name });
       }
       const entryTraceId = traceId || cid;
+      // Skill 卡片要展示完整正文 / 参考文件，不能被 500 字预览截断
+      const logResult = (name === "skill_read" || name === "skill.read")
+        ? tText : tText.slice(0, 500);
       toolLog.push({
-        tool: name, args: cargs, result: tText.slice(0, 500), undo: token,
+        tool: name, args: cargs, result: logResult, undo: token,
         write: isWrite, ok, ms, lines, result_chars: tText.length,
         trace_id: entryTraceId,
         // 工具 → 轮次关联 + 本轮模型重试次数（子代理 token 单独计数）
@@ -3866,7 +3869,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         /* 轨迹旁路 */
       }
       emit({
-        type: "tool_done", name, result: tText.slice(0, 500), undo: token,
+        type: "tool_done", name, result: logResult, undo: token,
         write: isWrite, ok, ms, lines, round: roundNo,
         ...(toolTokens ? { tokens: toolTokens } : {}),
       });

@@ -20,6 +20,7 @@ function capProp(value: unknown): Dict {
       : { type: "string" };
   }
   if (t === "int") return { type: "integer" };
+  if (t === "秒") return { type: "integer", description: "秒" };
   if (t === "bool") return { type: "boolean" };
   if (t === "list") return { type: "array", items: { type: "string" } };
   if (t === "0-1") return { type: "number", minimum: 0, maximum: 1 };
@@ -171,8 +172,9 @@ function readToolSchemas(): Dict[] {
     }, ["paths"]),
     fnTool("search_files",
       "按正则搜索文件内容（每个文件默认列 5 处，可带上下文或只统计数量）；"
-      + "按语义 / 符号找代码请用 search_code", {
+      + "path 可限定目录或单个文件；按语义 / 符号找代码请用 search_code", {
       pattern: { type: "string" },
+      path: { type: "string", description: "可选：限定目录或单个文件（沙箱内路径），默认沙箱根" },
       glob: { type: "string", description: "文件名过滤，如 *.py" },
       context: { type: "integer", description: "每处命中前后各显示几行（0–5，默认 0）" },
       max_per_file: { type: "integer", description: "每个文件最多列几处（默认 5）" },

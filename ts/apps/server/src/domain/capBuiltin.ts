@@ -704,7 +704,7 @@ capability(
 capability(
   "stock.state",
   "当前对局状态：模拟日、行情状态、观察池、我的资产与持仓、待成交、AI 决策情况",
-  { game_id: "str?", detail: "int?" },
+  { game_id: "str?", detail: "bool?" },
 )((args) => {
   try {
     const gid = pickGame(args["game_id"]);
