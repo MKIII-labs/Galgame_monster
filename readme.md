@@ -22,6 +22,7 @@
 - **本地备份**：新增 `data/backups/` 本地备份目录与「一键备份到本地 / 打开备份目录」；原「导出备份」保存框流程与恢复流程保持不变。
 - **会话多选**：侧栏「会话记录」支持进入多选模式，批量置顶 / 取消置顶 / 删除（自动跳过生成中的会话，仍保证至少保留一个）。
 - **Skill 卡片与工具参数**：Skill 卡片区分「主流程 / 参考文件」并展示完整内容（旧历史卡片展开时从设置同源数据补全）；修复 `skill_read` 参数别名、工具可选参数被静默忽略、能力 schema 类型错误与空字符串校验。
+- **去 AI 味 Skill**：新增预设 Skill `去AI味`（id: `de-ai-flavor`），按「说话身份 × 读者关系 × 体裁/平台 × 共享语境」先定语域再改句，带 5 个参考文件（语境矩阵、诊断、改写手册、评分卡、示例）；`写作润色` 不再承接「去 AI 味」触发词。
 - **笔记捕获**：对话「记入笔记 → 新建笔记…」支持选择已有文件夹分类后创建并写入。
 
 **3.9.4 主要变化（2026-12-13）**
@@ -1130,6 +1131,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 - 对话 Skill 卡片解析 `【参考文件：…】` 头部，区分「主流程」与「参考文件：references/xxx.md」并显示完整正文 / 参考文件内容；旧历史消息（500 字预览）展开时从 `/api/skills` 补全全文并更新字数；`skill_read` / `skill.read` 的落库与 SSE 结果保留完整文本。
 - `skills.ts` 兼容 `skill_read` 的 `file / path / filename` 参数（修 21:30 停止异常）；`search_files.path`、`search_code` 的 `path/pattern`、`fetch_url.query` 落地；修复 `calendar.create/update` 的 `remind_before` 与 `stock.state.detail` schema 类型；必填字符串允许空值（`edit_file new=""` / `write_file content=""`）。
+- 新增预设 Skill `de-ai-flavor`（去AI味）：`SKILL.md` 按语境契约组织，`references/` 含 `context-matrix.md`（身份 × 关系 × 体裁/平台 × 共享语境、模板容忍度）、`diagnosis.md`、`rewrite-playbook.md`、`rubric.md`、`examples.md`；启动时按「缺失才补」播种到 `data/skills/`。`writing-polish` 的 description / keywords 移除「去 AI 味」，避免两个 Skill 抢触发。
 
 **笔记与测试**
 
