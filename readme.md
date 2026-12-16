@@ -890,7 +890,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 832 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 833 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -998,8 +998,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 832 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 832 pass / 0 fail（124 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 833 项通过（含 `tsc` 0 错误） |
+| TS 单测 | `cd ts; bun test` | 833 pass / 0 fail（124 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 84 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1135,7 +1135,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 - 对话「记入笔记 → 新建笔记…」支持选择已有文件夹分类（`/api/notes/capture` 的 `target=new` 支持 `dir` 并校验路径），写入 `目录/标题.md`。
 - 新增单测 `skill_read_args.test.ts`、`tool_param_scope.test.ts`、`web_skill_card.test.ts` 与集成脚本 `backup-local.ts`、`session-batch.ts`；扩展 `notes-anno.ts` 覆盖分类目录新建。
-- 测试基线：`bun test tests/unit` 832 pass / 0 fail（124 个文件）；`tsc` 0 error；全量集成 84 个脚本。
+- 测试基线：`bun test tests/unit` 833 pass / 0 fail（124 个文件）；`tsc` 0 error；全量集成 84 个脚本。
 
 ### 3.9.4（2026-12-13）
 

@@ -69,7 +69,7 @@ test("finish 后的收尾不把已交付正文打回过程", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[5]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(4);
+  expect(blocks[2]["rv"]).toBe(5);
 });
 
 test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
@@ -95,7 +95,7 @@ test("finish 前被 reasoning 隔开的结构化长正文仍是 answer", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[4]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(4);
+  expect(blocks[2]["rv"]).toBe(5);
 });
 
 test("同一轮多版结构化草稿：只保留最完整的一版为正文", () => {
@@ -122,6 +122,22 @@ test("同一轮两份不同答案：相似度低，各自保留为正文", () =>
   annotateBlockRoles(blocks, names("read_file", "finish"));
   expect(blocks[0]["role"]).toBe("answer");
   expect(blocks[2]["role"]).toBe("answer");
+});
+
+test("finish 边界交付优先于更长的旧稿：旧稿收进过程，定稿正文保留", () => {
+  const core = "今晚 ODE 作业，本周美赛准备，周末家教，月底期末考试，按紧急程度排列。";
+  const oldDraft = "## 结论\n\n" + core.repeat(20) + "\n\n旧稿补充。";
+  const finishDraft = "## 结论\n\n" + core.repeat(18) + "\n\n定稿补充。";
+  const tailDraft = "## 结论\n\n" + core.repeat(19) + "\n\n收尾补充。";
+  const blocks = [
+    text(oldDraft, 12), reasoning(12),
+    reasoning(13), text(finishDraft, 13), tool(0, 13),
+    reasoning(14), text(tailDraft, 14),
+  ];
+  annotateBlockRoles(blocks, names("finish"));
+  expect(blocks[0]["role"]).toBe("narration");   // 更早的旧稿
+  expect(blocks[3]["role"]).toBe("answer");      // finish 前紧邻定稿
+  expect(blocks[6]["role"]).toBe("answer");      // finish 后收尾
 });
 
 test("最后一次 finish 后还有生产工具：退回位置规则", () => {

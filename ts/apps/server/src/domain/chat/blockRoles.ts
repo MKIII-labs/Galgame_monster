@@ -11,7 +11,7 @@
  */
 type Dict = Record<string, unknown>;
 
-export const ROLE_RULE_VERSION = 4;
+export const ROLE_RULE_VERSION = 5;
 
 const FINISH_TOOL_NAMES = new Set([
   "finish", "done", "complete", "finished",
@@ -123,8 +123,13 @@ function coverage(a: Map<string, number>, b: Map<string, number>): number {
  * 先按相似度聚成同一份报告（草稿链），每组只保留最完整的一版
  * （长度最大；长度相近时取更靠后的一版，通常是定稿），其余作为过程稿收进折叠。
  * 相似度低的是不同答案，各自保留。
+ *
+ * 例外：finish 边界上的正文（finish 前紧邻同一步骤 + finish 之后收尾）
+ * 才是本轮真正的交付，即使更早的旧稿更长也必须让位给边界正文。
  */
-function pickSubstantiveAnswers(blocks: Dict[], indices: number[]): number[] {
+function pickSubstantiveAnswers(
+  blocks: Dict[], indices: number[], boundary: Set<number>,
+): number[] {
   const grams = new Map<number, Map<string, number>>();
   for (const i of indices) grams.set(i, charBigrams(blocks[i] ? blocks[i]["text"] : ""));
   const parent = new Map<number, number>();
@@ -161,7 +166,11 @@ function pickSubstantiveAnswers(blocks: Dict[], indices: number[]): number[] {
     else groups.set(r, [i]);
   }
   const keep: number[] = [];
-  for (const members of groups.values()) keep.push(pickRichestSubstantive(blocks, members));
+  for (const members of groups.values()) {
+    const finals = members.filter((i) => boundary.has(i));
+    if (finals.length) keep.push(...finals);
+    else keep.push(pickRichestSubstantive(blocks, members));
+  }
   return keep;
 }
 
@@ -194,10 +203,14 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
   if (!Array.isArray(blocks) || !blocks.length) return;
   const finish = terminalFinishIndex(blocks, tools);
   const answer = new Set<number>();
+  const boundary = new Set<number>();
   if (finish >= 0) {
     // finish 之后的文字属于这次交付的收尾 / 补充。
     for (let i = finish + 1; i < blocks.length; i += 1) {
-      if (blocks[i] && blocks[i]["kind"] === "text") answer.add(i);
+      if (blocks[i] && blocks[i]["kind"] === "text") {
+        answer.add(i);
+        boundary.add(i);
+      }
     }
     // finish 前紧邻、同一步骤的连续正文才是最终交付；中间隔了 reasoning 就停。
     const finishStep = blocks[finish] ? blocks[finish]["step"] : undefined;
@@ -207,6 +220,7 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
       if (finishStep != null && b["step"] != null
           && String(b["step"]) !== String(finishStep)) break;
       answer.add(i);
+      boundary.add(i);
     }
   }
   // 结构化长正文即使被 reasoning 隔开，也可能是本轮交付；但同一轮的多版草稿只留最完整的一版。
@@ -217,7 +231,7 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
   }
   const substantiveSet = new Set(substantive);
   if (substantive.length) {
-    const keep = pickSubstantiveAnswers(blocks, substantive);
+    const keep = pickSubstantiveAnswers(blocks, substantive, boundary);
     for (const i of substantive) answer.delete(i);
     for (const i of keep) answer.add(i);
   }
