@@ -265,7 +265,7 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# 生成发布用的便携 Python（约 600MB，输出到 runtime/python）
+# 生成发布用的精简便携 Python（约 174MB，输出到 runtime/python）
 .\.venv\Scripts\python.exe scripts\build_python_runtime.py
 ```
 
@@ -946,7 +946,7 @@ Galgame_monster/
 ├── desktop/              # Electron 窗口壳（必需；node_modules 需随包提供）
 │   └── builtin-browser.js # 内置浏览器：WebContentsView、多标签与本地 CDP 桥
 ├── scripts/              # 开发与运维脚本
-│   ├── build_python_runtime.py · fetch_speech_model.py · make_icon.py
+│   ├── build_python_runtime.py · build_release.py · fetch_speech_model.py · make_icon.py
 │   ├── gen_seti_icons.py · clean_unused_imports.py · probe_pdf_env.py · check_stock_ui.py
 │   ├── make_shortcut.ps1 · notify.ps1
 │   ├── ui/                # 浏览器交互回归（设置交互等）
@@ -1034,15 +1034,20 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 
 ### 11.4 构建发布包
 
-1. 生成便携 Python：`.\.venv\Scripts\python.exe scripts\build_python_runtime.py`（输出 `runtime/python`，约 597MB）。
+1. 生成精简便携 Python：`.\.venv\Scripts\python.exe scripts\build_python_runtime.py`（输出 `runtime/python`，约 174MB；只带 fastembed / debugpy 及其依赖闭包和 pip，不再复制整个 `.venv`）。
 2. 准备 Bun：把 `bun.exe` 放到 `runtime/bun/bun.exe`（约 110MB）。
-3. 准备 TS 依赖：`cd ts; bun install`（发布包需要包含 `ts/node_modules`，约 135MB）。
-4. 准备 Electron 壳：`cd desktop; npm install`（发布包需要包含 `desktop/node_modules`）。
-5. 打包 zip：包含 `app/ web/ ts/ desktop/ runtime/ scripts/ resources/ main.py gm.py gm.cmd Galgame_monster.bat app.ico app-512.png requirements.txt version.json`；**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`。
-6. 验收：双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
+3. 准备 Electron 壳：`cd desktop; npm install` 一次即可；打包脚本会自动生成带图标/版本信息的 `Galgame_monster.exe`，并剔除重复的 `electron.exe` 与多余语言包。
+4. 生成发布包：
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\build_release.py              # 默认不含语义模型
+   .\.venv\Scripts\python.exe scripts\build_release.py --with-models # 内置 fastembed（+约 91MB）
+   .\.venv\Scripts\python.exe scripts\build_release.py --no-zip      # 只生成目录
+   ```
+   输出 `dist/Galgame_monster-<版本>-win64/` 与同名 `.zip`；脚本会在临时目录执行 `bun install --production --frozen-lockfile --linker=hoisted`（hoisted 布局无 junction/symlink，zip 解压后依赖仍可解析），只带 TS 生产依赖（约 73MB），并**排除** `data/`、`.venv/`、`docs/`、`NOTES.md`、`.git/`、`tests/`。
+5. 验收：在发布目录双击 `Galgame_monster.bat`，`data/app.log` 应出现 `[协作] TS=… 网关=…（Python 不再常驻）`；浏览器地址与旧版一致。
 
-> `runtime/` 与 `ts/node_modules/` 在 `.gitignore` 中，git 拉取不会带下来；发布包必须手动包含。
-> 语义检索模型随 `resources/models/fastembed` 一起打包（约 91 MB）；`data/` 仍不需要。
+> `runtime/`、`ts/node_modules/`、`desktop/node_modules/` 都在 `.gitignore` 中，git 拉取与 GitHub 源码 ZIP 不会带下来；发布包必须用 `scripts/build_release.py` 生成，或用它生成的 Release ZIP。
+> 默认不内置 `resources/models/fastembed`（约 91MB）；语义检索默认关闭，缺少模型时自动回退关键词检索。需要随包内置时加 `--with-models`（脚本会优先取 `resources/models`，其次取 `data/models/fastembed`）。
 
 ### 11.5 环境变量
 

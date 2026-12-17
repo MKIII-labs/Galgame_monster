@@ -800,12 +800,33 @@ def _prepare_electron_exe(exe):
 
 
 def _electron_shell():
-    """Electron 窗口壳是否就绪；未就绪返回 None（不再回退浏览器 --app）。"""
+    """Electron 窗口壳是否就绪；未就绪返回 None（不再回退浏览器 --app）。
+
+    发布包可以删掉原始 electron.exe，只保留已改好图标/版本信息的
+    Galgame_monster.exe（+ .patched 标记），能少带约 238MB 重复可执行文件。
+    """
     if os.name != "nt":
         return None
-    exe = os.path.join(ROOT, "desktop", "node_modules", "electron", "dist", "electron.exe")
+    dist = os.path.join(ROOT, "desktop", "node_modules", "electron", "dist")
+    exe = os.path.join(dist, "electron.exe")
+    custom = os.path.join(dist, _EXE_NAME)
+    marker = custom + ".patched"
     js = os.path.join(ROOT, "desktop", "main.js")
-    if os.path.isfile(exe) and os.path.isfile(js):
+    if not os.path.isfile(js):
+        return None
+    if os.path.isfile(custom):
+        fresh = False
+        try:
+            if os.path.isfile(marker):
+                with open(marker, "r", encoding="utf-8") as f:
+                    fresh = f.read().strip() == _EXE_PATCH_REV
+            if fresh and os.path.isfile(exe):
+                fresh = os.path.getmtime(custom) >= os.path.getmtime(exe)
+        except OSError:
+            fresh = False
+        if fresh or not os.path.isfile(exe):
+            return custom, js
+    if os.path.isfile(exe):
         return _prepare_electron_exe(exe), js
     return None
 
