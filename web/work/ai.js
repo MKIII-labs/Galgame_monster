@@ -141,20 +141,29 @@ function workAiRenderFocus() {
       (why ? '<span>' + workAiEsc(why) + '</span>' : '') +
       (Number(t.due_at || 0) > 0 && Number(t.due_at) < now
         ? '<em>已逾期</em>' : '');
+    const hasAuto = workTaskHasAutoStep(t);
+    const goLabel = t.status === 'running' ? '继续'
+      : (!hasAuto ? '处理'
+        : (t.status === 'paused' ? '继续' : (t.status === 'failed' ? '重试' : '开始')));
     const go = workAiBtn(
-      t.status === 'running' ? '继续'
-        : (t.status === 'paused' ? '继续' : (t.status === 'failed' ? '重试' : '开始')),
-      'small primary',
+      goLabel,
+      hasAuto && t.status !== 'running' ? 'small primary' : 'small',
       async (e) => {
         e.stopPropagation();
-        if (t.status === 'running') { workOpenTask(t.id); return; }
+        // 手动步骤 / 等待确认的步骤不能靠 resume 自动推进：直接打开任务详情让用户处理
+        if (t.status === 'running' || !hasAuto) { workOpenTask(t.id); return; }
         const op = t.status === 'paused' ? 'resume'
           : (t.status === 'failed' ? 'retry' : 'start');
         try {
           const r = await api('/api/work/tasks', { op, id: t.id });
           if (!r.ok) throw new Error(r.error || '启动失败');
-          toast('已开始：' + t.title, 'success');
           await workLoad(true);
+          const fresh = (WORK.tasks || []).find((x) => x.id === t.id);
+          if (fresh && fresh.status === 'paused') {
+            workOpenTask(t.id);
+            return;
+          }
+          toast('已开始：' + t.title, 'success');
         } catch (err) { toastErr('启动任务失败', err); }
       });
     row.appendChild(main);

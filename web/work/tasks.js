@@ -387,18 +387,23 @@ function workRenderTaskDialog() {
     }
 
     const actions = workElNew('div', 'work-detail-actions');
-    if (t.status === 'pending') {
+    const hasAuto = workTaskHasAutoStep(t);
+    if (hasAuto && t.status === 'pending') {
       const b = workElNew('button', 'work-btn primary', '开始');
       b.onclick = () => workTaskAct(t.id, 'start');
       actions.appendChild(b);
-    } else if (t.status === 'paused') {
+    } else if (hasAuto && t.status === 'paused') {
       const b = workElNew('button', 'work-btn primary', '继续');
       b.onclick = () => workTaskAct(t.id, 'resume');
       actions.appendChild(b);
-    } else if (t.status === 'failed') {
+    } else if (hasAuto && t.status === 'failed') {
       const b = workElNew('button', 'work-btn primary', '重试失败步骤');
       b.onclick = () => workTaskAct(t.id, 'retry');
       actions.appendChild(b);
+    } else if (!hasAuto && ['pending', 'paused', 'failed'].includes(t.status)) {
+      const blocked = (t.steps || []).some((s) => s.status === 'blocked');
+      actions.appendChild(workElNew('span', 'hint',
+        blocked ? '请先确认上面的写操作步骤' : '按上面的步骤操作，完成后点「标记完成」'));
     }
     if (t.status === 'running') {
       const b = workElNew('button', 'work-btn', '暂停');

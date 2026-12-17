@@ -263,6 +263,13 @@ function workLeaveMode() {
   workCloseDialog();
 }
 
+/* 是否有可自动执行的步骤：只有带 tool 且仍待执行的步骤才适合「开始 / 继续 / 重试」。
+   纯手动步骤（无 tool）或等待用户确认的 blocked 步骤必须进任务详情里人工处理。 */
+function workTaskHasAutoStep(t) {
+  return ((t && t.steps) || []).some((s) =>
+    s && String(s.tool || '').trim() && (s.status === 'pending' || s.status === 'failed'));
+}
+
 function workOnTaskEvent(task) {
   if (!task || !task.id) return;
   const i = WORK.tasks.findIndex((t) => t.id === task.id);
