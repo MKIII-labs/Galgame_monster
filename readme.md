@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.5-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.6-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -17,12 +17,17 @@
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
 
+**3.9.6 主要变化（2026-12-17）**
+
+- **正文折叠修复**：`blockRoles` 规则升级到 v5，`finish` 边界前后紧邻的定稿正文优先保留，更早的相似旧稿收进过程折叠；旧会话加载时自动重新标注（`ROLE_RULE_VERSION` 4 → 5）。
+- **去 AI 味 Skill**：新增预设 Skill `去AI味`（id: `de-ai-flavor`），按「说话身份 × 读者关系 × 体裁/平台 × 共享语境」先定语域再改句，带 5 个参考文件（语境矩阵、诊断、改写手册、评分卡、示例）；`写作润色` 不再承接「去 AI 味」触发词。
+- **旁注 / 划词问答**：面板默认 420px / 正文 15px，支持 Aa 三档字号（标准 / 适中 / 大）和右边、底边、右下角拖拽调整宽高，偏好存本机；三套旁注 prompt 增加 LaTeX 定界符要求，修复公式输出成裸文本的问题。
+
 **3.9.5 主要变化（2026-12-14）**
 
 - **本地备份**：新增 `data/backups/` 本地备份目录与「一键备份到本地 / 打开备份目录」；原「导出备份」保存框流程与恢复流程保持不变。
 - **会话多选**：侧栏「会话记录」支持进入多选模式，批量置顶 / 取消置顶 / 删除（自动跳过生成中的会话，仍保证至少保留一个）。
 - **Skill 卡片与工具参数**：Skill 卡片区分「主流程 / 参考文件」并展示完整内容（旧历史卡片展开时从设置同源数据补全）；修复 `skill_read` 参数别名、工具可选参数被静默忽略、能力 schema 类型错误与空字符串校验。
-- **去 AI 味 Skill**：新增预设 Skill `去AI味`（id: `de-ai-flavor`），按「说话身份 × 读者关系 × 体裁/平台 × 共享语境」先定语域再改句，带 5 个参考文件（语境矩阵、诊断、改写手册、评分卡、示例）；`写作润色` 不再承接「去 AI 味」触发词。
 - **笔记捕获**：对话「记入笔记 → 新建笔记…」支持选择已有文件夹分类后创建并写入。
 
 **3.9.4 主要变化（2026-12-13）**
@@ -1120,6 +1125,25 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 ## 13. 变更记录
 
+### 3.9.6（2026-12-17）
+
+**正文折叠修复**
+
+- `blockRoles` 把 `finish` 边界前后紧邻/收尾的正文标为边界交付；多版相似长正文聚类时优先保留边界正文，更早同组旧稿收进过程折叠；`ROLE_RULE_VERSION` 4 → 5，旧会话加载时自动重新标注。修复会话末轮最新交付正文被旧草稿覆盖 / 收进「过程」的问题。
+- 新增回归单测覆盖「finish 边界交付优先于更长旧稿」「多次 finish 只留最终交付」等场景。
+
+**Skill**
+
+- 新增预设 Skill `de-ai-flavor`（去AI味）：`SKILL.md` 按语境契约组织，`references/` 含 `context-matrix.md`（身份 × 关系 × 体裁/平台 × 共享语境、模板容忍度）、`diagnosis.md`、`rewrite-playbook.md`、`rubric.md`、`examples.md`；启动时按「缺失才补」播种到 `data/skills/`。
+- `writing-polish` 的 description / keywords 移除「去 AI 味」，避免两个 Skill 抢触发；`skills-api` 集成测试预设清单补 `de-ai-flavor` 与 `note-for-learning`。
+
+**旁注 / 划词问答（AskKit）**
+
+- `.askkit` 默认宽 420px；正文 / 问题 / 输入使用面板级字号变量（默认正文 15px、问题 14px，仍乘全局字号 / 行高倍率）：Aa 菜单提供「标准 / 适中 / 大」三档。偏好与尺寸存 `localStorage` 的 `gm.askkit.prefs.v1`（`fs` / `width` / `height`），对话旁注、笔记、PDF 划词问答共用。
+- 新增拖拽调尺寸：右边 6px 调宽（360–720px）、底边 6px 调高（280–760px）、右下角同时调宽高；窗口 resize 自动夹紧，≤900px 保持底部全宽面板并隐藏手柄。
+- `aside.ts` 三套 prompt（对话 / 笔记 / 论文阅读）增加 LaTeX 公式格式规则（行内 `$...$`、块级 `$$...$$`，禁止 `e^{ax}`、`1/cos x` 等裸文本）。
+- 验证：`bun test tests/unit` 833 pass / 0 fail（124 个文件）；`tsc` 0 error；`ask-api`、`skills-api` 集成通过；旁注面板字号 / 宽高 / 持久化与公式渲染场景经浏览器实测通过。
+
 ### 3.9.5（2026-12-14）
 
 **本地备份与会话管理**
@@ -1131,7 +1155,6 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 - 对话 Skill 卡片解析 `【参考文件：…】` 头部，区分「主流程」与「参考文件：references/xxx.md」并显示完整正文 / 参考文件内容；旧历史消息（500 字预览）展开时从 `/api/skills` 补全全文并更新字数；`skill_read` / `skill.read` 的落库与 SSE 结果保留完整文本。
 - `skills.ts` 兼容 `skill_read` 的 `file / path / filename` 参数（修 21:30 停止异常）；`search_files.path`、`search_code` 的 `path/pattern`、`fetch_url.query` 落地；修复 `calendar.create/update` 的 `remind_before` 与 `stock.state.detail` schema 类型；必填字符串允许空值（`edit_file new=""` / `write_file content=""`）。
-- 新增预设 Skill `de-ai-flavor`（去AI味）：`SKILL.md` 按语境契约组织，`references/` 含 `context-matrix.md`（身份 × 关系 × 体裁/平台 × 共享语境、模板容忍度）、`diagnosis.md`、`rewrite-playbook.md`、`rubric.md`、`examples.md`；启动时按「缺失才补」播种到 `data/skills/`。`writing-polish` 的 description / keywords 移除「去 AI 味」，避免两个 Skill 抢触发。
 
 **笔记与测试**
 
