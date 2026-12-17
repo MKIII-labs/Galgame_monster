@@ -8,7 +8,7 @@
 .askkit {
   position: fixed;
   z-index: var(--z-float-3);
-  width: 400px;
+  width: 420px;
   max-width: calc(100vw - 24px);
   max-height: min(64vh, 580px);
   display: flex;
@@ -18,12 +18,29 @@
   border-radius: var(--radius-md);
   box-shadow: 0 18px 48px var(--scrim-soft);
   overflow: hidden;
+  /* 面板级字号（不污染全局 --fs-scale）：默认「适中」= 正文 15 / 辅助 14；三档由头部 Aa 切换。 */
+  --ak-fs-body: calc(15px * var(--fs-scale));
+  --ak-fs-aux: calc(14px * var(--fs-scale));
+  --ak-fs-input: calc(15px * var(--fs-scale));
+  --ak-lh-body: calc(1.65 * var(--lh-scale));
   /* Electron 无边框窗口：顶栏是 -webkit-app-region: drag 的拖拽区。
      面板拖到顶部压在拖拽区时，那里的点击会被系统当成拖动窗口而吞掉，
      所以整体声明 no-drag（面板自身的拖动由 askkit.js 的 pointer 事件实现）。 */
   -webkit-app-region: no-drag;
 }
 .askkit.hidden { display: none; }
+.askkit[data-fs="std"] {
+  --ak-fs-body: calc(14px * var(--fs-scale));
+  --ak-fs-aux: calc(13px * var(--fs-scale));
+  --ak-fs-input: calc(14px * var(--fs-scale));
+  --ak-lh-body: calc(1.6 * var(--lh-scale));
+}
+.askkit[data-fs="xl"] {
+  --ak-fs-body: calc(17px * var(--fs-scale));
+  --ak-fs-aux: calc(15px * var(--fs-scale));
+  --ak-fs-input: calc(17px * var(--fs-scale));
+  --ak-lh-body: calc(1.7 * var(--lh-scale));
+}
 
 .askkit-head {
   flex: 0 0 auto;
@@ -57,11 +74,32 @@
 .askkit-tab-x:hover { opacity: 1; color: var(--text); }
 .askkit-new,
 .askkit-pin,
+.askkit-fs,
 .askkit-x {
   flex: 0 0 auto; padding: 0 4px; border: 0; background: none;
   color: var(--text-dim); font-size: var(--fs-md); line-height: 1; cursor: pointer;
 }
 .askkit-x { font-size: var(--fs-sm); }
+.askkit-fs { font-size: var(--fs-sm); font-weight: var(--fw-bold); letter-spacing: -0.02em; }
+.askkit-fs:hover, .askkit-fs[aria-expanded="true"] { color: var(--text); }
+.askkit-fs[aria-expanded="true"] { background: var(--bg-hover); border-radius: var(--radius-sm); }
+
+/* 字号档位浮层：标准 / 大 / 特大 */
+.askkit-fs-pop {
+  position: absolute; top: 42px; right: 36px; z-index: 6;
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 104px; padding: 6px;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-md); box-shadow: 0 10px 30px var(--scrim-soft);
+}
+.askkit-fs-pop.hidden { display: none; }
+.askkit-fs-opt {
+  padding: 6px 10px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text); font-family: var(--font);
+  font-size: var(--fs-sm); text-align: left; cursor: pointer;
+}
+.askkit-fs-opt:hover { background: var(--bg-hover); }
+.askkit-fs-opt.active { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); }
 /* 钉住：图标按钮（#i-pin），钉住态用强调色 + 浅底区分 */
 .askkit-pin {
   display: inline-flex; align-items: center; justify-content: center;
@@ -76,7 +114,7 @@
   margin: 8px 10px 0; padding: 6px 10px;
   border-left: 3px solid var(--accent);
   background: var(--bg-hover); border-radius: var(--radius-sm);
-  font-size: var(--fs-xs); line-height: var(--lh); color: var(--text-dim);
+  font-size: var(--ak-fs-aux); line-height: var(--lh); color: var(--text-dim);
   max-height: 3.8em; overflow: hidden; cursor: pointer;
 }
 .askkit-quote::before {
@@ -105,7 +143,7 @@
   max-height: 180px; overflow: auto;
   margin: 6px 10px 0; padding: 8px 10px;
   border: 1px dashed var(--border); border-radius: var(--radius-md);
-  font-size: var(--fs-sm); line-height: var(--lh); color: var(--text);
+  font-size: var(--ak-fs-body); line-height: var(--ak-lh-body); color: var(--text);
   white-space: pre-wrap; word-break: break-word;
 }
 .askkit-toolout.hidden { display: none; }
@@ -129,7 +167,7 @@
   box-sizing: border-box; width: 100%; min-height: 54px; resize: vertical;
   padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--bg); color: var(--text);
-  font-size: var(--fs-sm); font-family: var(--font);
+  font-size: var(--ak-fs-input); font-family: var(--font);
 }
 .askkit-note-save {
   margin-top: 6px; padding: 4px 12px;
@@ -147,12 +185,12 @@
 }
 .askkit-turn { display: flex; flex-direction: column; gap: 4px; }
 .askkit-q {
-  font-size: var(--fs-xs); color: var(--text-dim);
+  font-size: var(--ak-fs-aux); color: var(--text-dim);
   padding-left: 8px; border-left: 2px solid var(--border);
 }
 .askkit-q::before { content: "问："; color: var(--text-dim); }
 .askkit-a {
-  font-size: var(--fs-sm); line-height: var(--lh);
+  font-size: var(--ak-fs-body); line-height: var(--ak-lh-body);
   white-space: pre-wrap; word-break: break-word;
 }
 .askkit-a.err { color: var(--danger); }
@@ -161,12 +199,12 @@
 .askkit-a pre {
   margin: 6px 0; padding: 8px 10px; overflow: auto;
   background: var(--bg-side); border-radius: var(--radius-sm);
-  font-size: var(--fs-xs); line-height: var(--lh); white-space: pre;
+  font-size: var(--ak-fs-aux); line-height: var(--lh); white-space: pre;
 }
 .askkit-a code {
   padding: 1px 4px; border-radius: var(--radius-xs);
   background: var(--bg-hover);
-  font-family: Consolas, Menlo, monospace; font-size: var(--fs-xs);
+  font-family: Consolas, Menlo, monospace; font-size: 0.92em;
 }
 .askkit-a pre code { padding: 0; background: none; }
 .askkit-stopped { margin-top: 4px; font-size: var(--fs-2xs); color: var(--text-dim); }
@@ -196,7 +234,7 @@
   padding: 6px 10px; resize: none;
   border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg); color: var(--text);
-  font-size: var(--fs-sm); line-height: var(--lh-snug); font-family: var(--font);
+  font-size: var(--ak-fs-input); line-height: var(--lh-snug); font-family: var(--font);
 }
 .askkit-input:focus { border-color: var(--accent); }
 .askkit-input:focus:not(:focus-visible) { outline: none; }
@@ -212,7 +250,7 @@
 .askkit-foot {
   flex: 0 0 auto;
   display: flex; align-items: center; gap: 10px;
-  padding: 0 10px 10px;
+  padding: 0 22px 10px 10px;
 }
 .askkit-link {
   padding: 0; border: 0; background: none;
@@ -223,10 +261,31 @@
 .askkit-link:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
 .askkit-hint { margin-left: auto; font-size: var(--fs-2xs); color: var(--text-dim); }
 
+/* 拖拽调尺寸（桌面端）：右边调宽、底边调高、右下角同时调宽高 */
+.askkit-resize,
+.askkit-resize-w,
+.askkit-resize-h {
+  position: absolute; z-index: 4; touch-action: none;
+}
+.askkit-resize-w { top: 38px; right: 0; bottom: 12px; width: 6px; cursor: ew-resize; }
+.askkit-resize-h { left: 12px; right: 12px; bottom: 0; height: 6px; cursor: ns-resize; }
+.askkit-resize { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.askkit-resize::before {
+  content: ""; position: absolute; right: 4px; bottom: 4px;
+  width: 7px; height: 7px;
+  border-right: 2px solid var(--border-strong, var(--border));
+  border-bottom: 2px solid var(--border-strong, var(--border));
+  opacity: .7;
+}
+.askkit-resize:hover::before { border-color: var(--accent); opacity: 1; }
+
 @media (max-width: 900px) {
   .askkit {
     left: 8px !important; right: 8px; top: auto !important; bottom: 8px;
     width: auto; max-height: 70vh;
   }
   .askkit-hint { display: none; }
+  .askkit-resize,
+  .askkit-resize-w,
+  .askkit-resize-h { display: none; }
 }

@@ -18,7 +18,13 @@
 
 (function () {
   var MAX_HISTORY = 12;      // 与服务端 aside_store.MAX_HISTORY 对齐
-  var WIDTH = 400;
+  var WIDTH = 420;
+  var MIN_WIDTH = 360;
+  var MAX_WIDTH = 720;
+  var MIN_HEIGHT = 280;
+  var MAX_HEIGHT = 760;
+  var PREF_KEY = 'gm.askkit.prefs.v1';
+  var FS_LEVELS = ['std', 'lg', 'xl'];
 
   var S = {
     panel: null,
@@ -34,11 +40,90 @@
     openSeq: 0,
     pending: null,
     drag: null,
+    resize: null,
+    prefs: loadPrefs(),      // 面板级字号档位 + 拖拽宽度
     loadedFor: '',
     ro: null,
   };
 
   function $(sel, root) { return (root || S.panel || document).querySelector(sel); }
+
+  function loadPrefs() {
+    var out = { fs: 'lg', width: 0, height: 0 };
+    try {
+      var raw = localStorage.getItem(PREF_KEY);
+      if (!raw) return out;
+      var obj = JSON.parse(raw);
+      if (obj && FS_LEVELS.indexOf(obj.fs) >= 0) out.fs = obj.fs;
+      var w = Number(obj && obj.width);
+      if (Number.isFinite(w) && w >= MIN_WIDTH && w <= MAX_WIDTH) out.width = Math.round(w);
+      var h = Number(obj && obj.height);
+      if (Number.isFinite(h) && h >= MIN_HEIGHT && h <= MAX_HEIGHT) out.height = Math.round(h);
+    } catch (e) { /* 忽略损坏的本地偏好 */ }
+    return out;
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        fs: S.prefs.fs,
+        width: S.prefs.width || 0,
+        height: S.prefs.height || 0,
+      }));
+    } catch (e) { /* 忽略存储不可用 */ }
+  }
+
+  function clampWidth(w) {
+    var max = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - 24));
+    return Math.max(MIN_WIDTH, Math.min(max, w));
+  }
+
+  function clampHeight(h) {
+    var max = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, window.innerHeight - 24));
+    return Math.max(MIN_HEIGHT, Math.min(max, h));
+  }
+
+  function applyFont() {
+    var panel = S.panel;
+    if (!panel) return;
+    var fs = FS_LEVELS.indexOf(S.prefs.fs) >= 0 ? S.prefs.fs : 'lg';
+    panel.setAttribute('data-fs', fs);
+    Array.prototype.forEach.call(panel.querySelectorAll('.askkit-fs-opt'), function (b) {
+      var on = b.getAttribute('data-fs-opt') === fs;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function applyWidth() {
+    var panel = S.panel;
+    if (!panel) return;
+    if (window.innerWidth <= 900) { panel.style.width = ''; return; }
+    panel.style.width = S.prefs.width ? clampWidth(S.prefs.width) + 'px' : '';
+  }
+
+  function applyHeight() {
+    var panel = S.panel;
+    if (!panel) return;
+    if (window.innerWidth <= 900) {
+      panel.style.height = '';
+      panel.style.maxHeight = '';
+      return;
+    }
+    if (S.prefs.height) {
+      panel.style.height = clampHeight(S.prefs.height) + 'px';
+      panel.style.maxHeight = 'none';
+    } else {
+      panel.style.height = '';
+      panel.style.maxHeight = '';
+    }
+  }
+
+  function applyPrefs() {
+    applyFont();
+    applyWidth();
+    applyHeight();
+  }
 
   function esc(text) {
     if (typeof window.escapeHtml === 'function') return window.escapeHtml(text);
@@ -94,8 +179,14 @@
         '<span class="askkit-title">划词问答</span>' +
         '<div class="askkit-tabs" role="tablist"></div>' +
         '<button type="button" class="askkit-new" title="在当前选区上新建一个问答">＋</button>' +
+        '<button type="button" class="askkit-fs" title="字号（标准 / 适中 / 大）" aria-label="调整字号" aria-haspopup="true" aria-expanded="false">Aa</button>' +
         '<button type="button" class="askkit-pin" title="钉住面板（点击外部不关闭）" aria-label="钉住面板" aria-pressed="false"><svg class="ic"><use href="#i-pin"/></svg></button>' +
         '<button type="button" class="askkit-x" title="关闭（Esc）">✕</button>' +
+      '</div>' +
+      '<div class="askkit-fs-pop hidden" role="menu" aria-label="字号">' +
+        '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="std" aria-pressed="false">标准</button>' +
+        '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="lg" aria-pressed="false">适中</button>' +
+        '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="xl" aria-pressed="false">大</button>' +
       '</div>' +
       '<div class="askkit-quote" title="点击展开 / 收起"></div>' +
       '<div class="askkit-tools"></div>' +
@@ -112,7 +203,10 @@
         '<button type="button" class="askkit-link" data-act="capture" hidden>记入笔记</button>' +
         '<button type="button" class="askkit-link" data-act="save" hidden>存为批注</button>' +
         '<span class="askkit-hint">Enter 发送 · Shift+Enter 换行</span>' +
-      '</div>';
+      '</div>' +
+      '<div class="askkit-resize-w" data-rz="w" title="拖动调整宽度" aria-hidden="true"></div>' +
+      '<div class="askkit-resize-h" data-rz="h" title="拖动调整高度" aria-hidden="true"></div>' +
+      '<div class="askkit-resize" data-rz="both" title="拖动调整宽度和高度" aria-hidden="true"></div>';
     panel.addEventListener('click', onPanelClick);
     panel.addEventListener('click', onToolClick);
     panel.addEventListener('dblclick', function (e) {
@@ -131,10 +225,11 @@
         askInput();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        close();
+        if (!hideFsPop()) close();
       }
     });
     bindDrag(panel);
+    bindResize(panel);
     document.body.appendChild(panel);
     return panel;
   }
@@ -143,9 +238,10 @@
     if (!S.panel) {
       S.panel = buildPanel();
       S.panel.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      applyPrefs();
       if (typeof window.ResizeObserver === 'function') {
         S.ro = new window.ResizeObserver(function () {
-          if (S.drag) return;      // 用户正在拖动时不要抢位置
+          if (S.drag || S.resize) return;      // 用户正在拖动 / 调宽时不要抢位置
           clampIntoView();
         });
         S.ro.observe(S.panel);
@@ -155,6 +251,10 @@
   }
 
   function onPanelClick(e) {
+    if (!e.target.closest('.askkit-fs-pop') && !e.target.closest('.askkit-fs')) hideFsPop();
+    if (e.target.closest('.askkit-fs')) return toggleFsPop();
+    var fsOpt = e.target.closest('.askkit-fs-opt');
+    if (fsOpt) return setFs(fsOpt.getAttribute('data-fs-opt'));
     var closeX = e.target.closest('.askkit-tab-x');
     if (closeX) { e.stopPropagation(); return closeTab(closeX.dataset.close); }
     var tab = e.target.closest('.askkit-tab');
@@ -230,6 +330,91 @@
     var end = function () { S.drag = null; };
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
+  }
+
+  function toggleFsPop(force) {
+    var pop = $('.askkit-fs-pop');
+    var btn = $('.askkit-fs');
+    if (!pop || !btn) return;
+    var show = typeof force === 'boolean' ? force : pop.classList.contains('hidden');
+    pop.classList.toggle('hidden', !show);
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+  }
+
+  /* 返回 true 表示当时浮层开着、本次已经关闭（Esc 优先关浮层） */
+  function hideFsPop() {
+    var pop = $('.askkit-fs-pop');
+    if (!pop || pop.classList.contains('hidden')) return false;
+    toggleFsPop(false);
+    return true;
+  }
+
+  function setFs(level) {
+    if (FS_LEVELS.indexOf(level) < 0) return;
+    S.prefs.fs = level;
+    applyFont();
+    savePrefs();
+    hideFsPop();
+    if (S.panel && !S.panel.classList.contains('hidden')) clampIntoView();
+  }
+
+  function bindResize(panel) {
+    var handles = panel.querySelectorAll('[data-rz]');
+    Array.prototype.forEach.call(handles, function (handle) {
+      handle.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (window.innerWidth <= 900) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var r = panel.getBoundingClientRect();
+        S.resize = {
+          mode: handle.getAttribute('data-rz') || 'both',
+          x: e.clientX, y: e.clientY,
+          w: r.width, h: r.height, left: r.left, top: r.top,
+        };
+        try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      });
+      handle.addEventListener('pointermove', function (e) {
+        if (!S.resize) return;
+        var st = S.resize;
+        if (st.mode === 'w' || st.mode === 'both') {
+          var w = clampWidth(st.w + (e.clientX - st.x));
+          panel.style.width = w + 'px';
+          var left = st.left;
+          if (left + w > window.innerWidth - 6) left = Math.max(6, window.innerWidth - w - 6);
+          panel.style.left = left + 'px';
+        }
+        if (st.mode === 'h' || st.mode === 'both') {
+          var h = clampHeight(st.h + (e.clientY - st.y));
+          panel.style.height = h + 'px';
+          panel.style.maxHeight = 'none';
+          var top = st.top;
+          if (top + h > window.innerHeight - 6) top = Math.max(6, window.innerHeight - h - 6);
+          panel.style.top = top + 'px';
+        }
+      });
+      var end = function (e) {
+        if (!S.resize) return;
+        var st = S.resize;
+        S.resize = null;
+        var r = panel.getBoundingClientRect();
+        if (st.mode === 'w' || st.mode === 'both') {
+          var w = Math.round(r.width);
+          if (w >= MIN_WIDTH && w <= MAX_WIDTH) S.prefs.width = w;
+        }
+        if (st.mode === 'h' || st.mode === 'both') {
+          var h = Math.round(r.height);
+          if (h >= MIN_HEIGHT && h <= MAX_HEIGHT) S.prefs.height = h;
+        }
+        savePrefs();
+        if (e && e.pointerId != null) {
+          try { handle.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+        }
+        clampIntoView();
+      };
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    });
   }
 
   function renderHeader() {
@@ -706,6 +891,8 @@
     S.loadedFor = '';
     S.pending = null;
     var panel = ensurePanel();
+    applyPrefs();
+    hideFsPop();
     panel.classList.remove('hidden');
     setPinned(false);
     panel.querySelector('.askkit-thread').innerHTML = '';
@@ -741,7 +928,9 @@
     S.threadId = '';
     S.history = [];
     S.loadedFor = '';
+    S.resize = null;
     if (S.panel) {
+      hideFsPop();
       S.panel.classList.add('hidden');
       hideTool();
     }
@@ -751,6 +940,7 @@
   document.addEventListener('pointerdown', function (e) {
     if (!S.panel || S.panel.classList.contains('hidden')) return;
     if (S.panel.contains(e.target)) return;
+    hideFsPop();
     if (e.target.closest && (e.target.closest('.selbar') || e.target.closest('.selbar-more-menu'))) return;
     // 「记入笔记」浮层挂在 body 上，点它也不能把旁注关掉
     if (e.target.closest && e.target.closest('#nt-cap-pop')) return;
@@ -764,12 +954,17 @@
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (!S.panel || S.panel.classList.contains('hidden')) return;
+    if (hideFsPop()) { e.preventDefault(); e.stopPropagation(); return; }
     e.preventDefault();
     close();
   }, true);
 
   window.addEventListener('resize', function () {
-    if (S.panel && !S.panel.classList.contains('hidden')) place();
+    if (!S.panel) return;
+    if (S.resize) return;
+    applyWidth();
+    applyHeight();
+    if (!S.panel.classList.contains('hidden')) place();
   });
 
   // 扩展按钮事件委托（面板只建一次）
