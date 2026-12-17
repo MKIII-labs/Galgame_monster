@@ -33,7 +33,7 @@ def _read_version():
             return v
     except Exception:
         pass
-    return "3.9.6"
+    return "3.9.7"
 
 
 def _version4():

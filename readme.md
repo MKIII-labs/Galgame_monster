@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.6-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.7-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,12 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.7 主要变化（2026-12-17）**
+
+- **笔记保存**：移除浏览器本机草稿与恢复横幅，编辑改为 250ms 防抖实时保存到本地 `data/notes/`；切走页面立即保存，保存失败保留在编辑器并提示重试，启动时清理旧 `gm.notes.draft.v1:*` 键。
+- **笔记搜索**：修复笔记弹窗打开时 Ctrl+P 快速搜索框被模态焦点约束抢走焦点、无法输入的问题（补充 `#nt-quick` 等浮层豁免）。
+- **旁注 / 划词问答**：移除独立的 `aside_max_tokens=800`，与主聊天共用 `chat_max_tokens` 输出上限，修复思考内容占满预算导致正文为空的情况。
 
 **3.9.6 主要变化（2026-12-17）**
 
@@ -1124,6 +1130,22 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.7（2026-12-17）
+
+**笔记**
+
+- 移除浏览器本机草稿机制（`gm.notes.draft.v1:*`）与“发现本机草稿，与服务器内容不同”恢复横幅；启动时清理历史遗留草稿键。
+- 笔记编辑改为实时保存到本地文件 `data/notes/`：自动保存防抖 900ms → 250ms，块编辑器与源码编辑器统一走 `scheduleSave`；`visibilitychange` 隐藏时立即保存；保存失败状态显示「保存失败」并提示可点状态或 `Ctrl+S` 重试，切换 / 关闭笔记时提示未保存修改会丢失。
+- 修复笔记弹窗模态焦点约束误抢 Ctrl+P 快速搜索框焦点：`MODAL_FOCUS_EXEMPT` 增加 `#nt-quick`、`#nt-dock-pick`、`#nt-cap-pop`。
+
+**旁注 / 划词问答**
+
+- 删除 `aside_max_tokens`（原默认 800）默认配置并加入 `obsolete_keys`；`ask.ts` 改用与主聊天一致的 `effectiveOutputCap`（`chat_max_tokens` + 上下文比例上限），修复思考模型把 800 token 预算耗光后正文为空、显示「（没有返回内容）」的问题。
+
+**测试基线**
+
+- `tsc` 0 error；`bun test tests/unit` 833 pass / 0 fail（124 个文件）；`ask-api` 1/1、`skills-api` 1/1 通过。
 
 ### 3.9.6（2026-12-17）
 
