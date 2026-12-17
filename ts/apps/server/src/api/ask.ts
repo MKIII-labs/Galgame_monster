@@ -6,7 +6,7 @@
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { getApiConf, loadConfig } from "../domain/config.ts";
+import { effectiveOutputCap, getApiConf, loadConfig } from "../domain/config.ts";
 import { buildMessages } from "../domain/aside.ts";
 import * as store from "../domain/asideStore.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
@@ -116,8 +116,8 @@ function streamAnswer(h: { req: Request }, bodyIn: unknown): Response {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   if (!apiKey) return bad(h, "请先在「设置 → 模型接入」填写密钥", 400);
   const model = String(cfg["aside_model"] ?? "").trim() || apiModel;
-  const rawMax = Number(cfg["aside_max_tokens"] ?? 800);
-  const maxTokens = Math.max(128, Math.min(4000, Number.isFinite(rawMax) ? Math.trunc(rawMax) : 800));
+  // 旁注 / 划词问答与主聊天共用输出上限设置（chat_max_tokens 与上下文比例上限），不再单独设 aside_max_tokens
+  const maxTokens = effectiveOutputCap(null, cfg);
   const sid = String(body["session_id"] || scope);
   const why = enter(sid);
   if (why) return bad(h, why, 429);
@@ -146,7 +146,7 @@ function streamAnswer(h: { req: Request }, bodyIn: unknown): Response {
           },
           allowTool: false, // 划词问答永远不调工具
           shouldStop: () => stop,
-          maxTokens,
+          maxTokens: maxTokens || null,
         });
         if (thread) store.appendQa(scope, tid, body["question"], answer.join(""));
         send({ type: "done", usage: res?.usage ?? {}, model, thread_id: tid });

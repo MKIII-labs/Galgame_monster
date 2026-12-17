@@ -2109,7 +2109,6 @@
     "approval_scene_delete": true,
     "approval_scene_mcp": true,
     "aside_enabled": true,
-    "aside_max_tokens": 800,
     "aside_model": "",
     "auto_context_budget_chars": 8000,
     "auto_context_inline_max": 2,
@@ -2445,6 +2444,7 @@
     }
   },
   "obsolete_keys": [
+    "aside_max_tokens",
     "auto_chat_enabled",
     "bili_comment_pages",
     "bili_sessdata",
