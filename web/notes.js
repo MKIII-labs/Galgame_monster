@@ -25,7 +25,7 @@
     sel: new Set(), lastSel: '', rows: [], info: {},
     dragPaths: [], expandTimer: 0, sort: 'name',
     saveTimer: 0, previewTimer: 0, srcTimer: 0, lintTimer: 0, searchTimer: 0,
-    statTimer: 0, draftTimer: 0, srcSyncTimer: 0,
+    statTimer: 0, srcSyncTimer: 0,
     lastSavedAt: 0, graphNet: null, positions: {}, quickIndex: 0,
     rev: 0, savePromise: null, openSeq: 0, hits: [], hitIndex: 0, focusPath: '',
     loadTimer: 0, menuEl: null, outlineRaf: 0,
@@ -53,9 +53,6 @@
   const DOCK_KEY = 'gm.notes.dock';
   const DOCKW_KEY = 'gm.notes.dockW';
   const CAP_TARGET_KEY = 'gm.notes.capTarget';
-  const DRAFT_PREFIX = 'gm.notes.draft.v1:';
-  const DRAFT_KEEP = 20;
-  const DRAFT_MAX_CHARS = 2_000_000;
   const SYNC_KEY = 'gm.notes.sync.v1';
   const DOCK_MIN = 340;
   WS.openDirs = loadOpenDirs();
@@ -113,113 +110,18 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* 隐私模式 */ }
   }
 
-  /* ---------------- 本机草稿：断网 / 崩溃后恢复 ----------------
-     每条草稿单独一个 localStorage key，避免每次保存都重写整张草稿表。 */
-  function draftKey(path) { return DRAFT_PREFIX + path; }
-  function draftGet(path) {
-    if (!path) return null;
+  /* 旧版浏览器本机草稿已废弃：笔记改为实时保存到本地服务器（data/notes）。
+     启动时顺手清掉历史遗留的 gm.notes.draft.v1:* 键，避免旧草稿继续占空间。 */
+  const LEGACY_DRAFT_PREFIX = 'gm.notes.draft.v1:';
+  function cleanupLegacyDrafts() {
     try {
-      const raw = localStorage.getItem(draftKey(path));
-      if (!raw) return null;
-      const d = JSON.parse(raw);
-      return d && typeof d.content === 'string' ? d : null;
-    } catch (e) { return null; }
-  }
-  function draftKeys() {
-    const keys = [];
-    try {
+      const keys = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const k = localStorage.key(i);
-        if (k && k.indexOf(DRAFT_PREFIX) === 0) keys.push(k);
+        if (k && k.indexOf(LEGACY_DRAFT_PREFIX) === 0) keys.push(k);
       }
+      keys.forEach((k) => localStorage.removeItem(k));
     } catch (e) { /* 隐私模式 */ }
-    return keys;
-  }
-  function draftPrune(keepPath) {
-    const rows = [];
-    draftKeys().forEach((k) => {
-      try {
-        const d = JSON.parse(localStorage.getItem(k) || 'null');
-        if (!d) { localStorage.removeItem(k); return; }
-        rows.push({ k, ts: Number(d.ts) || 0, chars: String(d.content || '').length });
-      } catch (e) { /* 坏数据下次覆盖 */ }
-    });
-    rows.sort((a, b) => b.ts - a.ts);
-    let total = 0;
-    rows.forEach((row, i) => {
-      total += row.chars;
-      const overCount = i >= DRAFT_KEEP;
-      const overSize = total > DRAFT_MAX_CHARS && i > 0;
-      if ((overCount || overSize) && row.k !== draftKey(keepPath || '')) {
-        try { localStorage.removeItem(row.k); } catch (e) { /* 忽略 */ }
-      }
-    });
-  }
-  function draftPut(path, content, rev) {
-    if (!path) return;
-    const text = String(content == null ? '' : content);
-    try {
-      localStorage.setItem(draftKey(path), JSON.stringify({
-        content: text, rev: rev || '', ts: Date.now(),
-      }));
-      draftPrune(path);
-    } catch (e) {
-      // 配额满：先只留当前这条，再试一次。
-      try {
-        draftKeys().forEach((k) => {
-          if (k !== draftKey(path)) localStorage.removeItem(k);
-        });
-        localStorage.setItem(draftKey(path), JSON.stringify({
-          content: text, rev: rev || '', ts: Date.now(),
-        }));
-      } catch (e2) { /* 隐私模式或仍超限：放弃本机草稿 */ }
-    }
-  }
-  function draftDrop(path) {
-    if (!path) return;
-    try { localStorage.removeItem(draftKey(path)); } catch (e) { /* 忽略 */ }
-  }
-  function sameNoteText(a, b) {
-    // 编辑器序列化会去掉末尾空行，服务器文件可能保留；比较时忽略结尾换行差异。
-    const norm = (v) => String(v == null ? '' : v)
-      .replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-    return norm(a) === norm(b);
-  }
-  function draftDropIfSaved(path, content) {
-    const d = draftGet(path);
-    if (d && sameNoteText(d.content, content)) draftDrop(path);
-  }
-  function draftRemap(moved) {
-    const rows = [];
-    draftKeys().forEach((k) => {
-      const path = k.slice(DRAFT_PREFIX.length);
-      const next = remapPath(path, moved);
-      if (next !== path) rows.push({ from: k, to: draftKey(next) });
-    });
-    rows.forEach((row) => {
-      try {
-        const raw = localStorage.getItem(row.from);
-        if (raw != null) localStorage.setItem(row.to, raw);
-        localStorage.removeItem(row.from);
-      } catch (e) { /* 忽略 */ }
-    });
-  }
-  function scheduleDraft() {
-    clearTimeout(WS.draftTimer);
-    WS.draftTimer = setTimeout(() => {
-      if (!WS.current) return;
-      draftPut(WS.current, WS.md || currentMarkdown(), WS.baseRev);
-    }, 300);
-  }
-  function draftFlush() {
-    if (!WS.current) return;
-    draftPut(WS.current, currentMarkdown(), WS.baseRev);
-  }
-  /** 用户选择直接继续编辑时，旧草稿已被当前内容取代，不再反复提示。 */
-  function dismissDraftOnEdit() {
-    if (WS.bannerKind !== 'draft') return;
-    draftDrop(WS.current);
-    hideNoteBanner('draft');
   }
   function flatten(tree, out) {
     const acc = out || [];
@@ -275,11 +177,11 @@
     const el = $0('#nt-save');
     if (!el) return;
     el.classList.toggle('saving', kind === 'saving');
-    el.classList.toggle('error', kind === 'error' || kind === 'conflict');
+    el.classList.toggle('error', kind === 'error' || kind === 'conflict' || kind === 'offline');
     if (kind === 'saving') el.textContent = '保存中…';
     else if (kind === 'dirty') el.textContent = '未保存';
     else if (kind === 'error') el.textContent = '保存失败';
-    else if (kind === 'offline') el.textContent = '已存本机草稿';
+    else if (kind === 'offline') el.textContent = '保存失败';
     else if (kind === 'conflict') el.textContent = '有冲突';
     else if (kind === 'saved') {
       const d = new Date((WS.lastSavedAt || Date.now() / 1000) * 1000);
@@ -287,11 +189,11 @@
       const mm = String(d.getMinutes()).padStart(2, '0');
       el.textContent = '已保存 ' + hh + ':' + mm;
     } else el.textContent = '—';
-    el.title = kind === 'offline' ? '网络不可用，内容已保存在本机草稿；点击可重试保存'
+    el.title = kind === 'offline' ? '保存失败，内容尚未写入本地；点击重试保存（Ctrl+S）'
       : '点击立即保存（Ctrl+S）';
   }
 
-  /* 顶部提示条：草稿恢复 / 保存冲突 / 其它窗口已更新，共用一条，避免堆叠。 */
+  /* 顶部提示条：保存冲突 / 其它窗口已更新，共用一条，避免堆叠。 */
   function showNoteBanner(kind, text, actions) {
     const bar = $0('#nt-banner');
     const label = $0('#nt-banner-text');
@@ -357,41 +259,6 @@
         ]);
   }
 
-  function checkDraftOnOpen(path, serverContent, serverRev) {
-    const d = draftGet(path);
-    if (!d) { hideNoteBanner('draft'); return; }
-    if (sameNoteText(d.content, serverContent)) {
-      draftDrop(path);
-      hideNoteBanner('draft');
-      return;
-    }
-    const when = new Date(Number(d.ts) || Date.now())
-      .toLocaleString('zh-CN', { hour12: false });
-    showNoteBanner('draft',
-      '发现 ' + when + ' 的本机草稿（' + String(d.content).length + ' 字符），与服务器内容不同。', [
-        {
-          label: '恢复草稿',
-          onClick: () => {
-            hideNoteBanner('draft');
-            applyContent(d.content);
-            WS.baseRev = serverRev || WS.baseRev;
-            WS.dirty = true;
-            setSaveState('dirty');
-            scheduleSave();
-            scheduleDraft();
-            toast('已恢复本机草稿');
-          },
-        },
-        {
-          label: '丢弃草稿',
-          onClick: () => {
-            draftDrop(path);
-            hideNoteBanner('draft');
-            toast('已丢弃本机草稿');
-          },
-        },
-      ]);
-  }
   function readBoxes() {
     return $$0('#nt-edit-wrap .nt-read-box');
   }
@@ -490,7 +357,6 @@
       state.noteCurrent = cur;
       renderPath(cur);
     }
-    draftRemap(moved);
   }
   function plainTextOf(md) {
     return String(md || '')
@@ -1185,8 +1051,6 @@
     }
     WS.tree = tree;
     WS.graph = graph;
-    if (isCurrent) draftDrop(WS.current);
-    list.forEach((p) => draftDrop(p));
     WS.sel = new Set(Array.from(WS.sel).filter((p) =>
       !list.some((q) => p === q || p.indexOf(q + '/') === 0)));
     renderTree();
@@ -1242,13 +1106,12 @@
     if (!path) return;
     const seq = ++WS.openSeq;
     if (WS.current) {
-      // 保存失败时不要静默切走：先提示，内容已写入本机草稿，仍可切换。
+      // 保存失败时不要静默切走：提示未保存的修改会丢失，再让用户决定。
       const saved = await flushSave();
       if (!saved) {
-        draftFlush();
         const leave = typeof appConfirm === 'function'
-          ? await appConfirm('当前笔记保存失败，内容已暂存在本机草稿。仍要切换吗？',
-            { okText: '切换' })
+          ? await appConfirm('当前笔记保存失败，切换会丢失未保存的修改。仍要切换吗？',
+            { okText: '丢弃并切换', danger: true })
           : false;
         if (!leave) return;
       }
@@ -1281,7 +1144,6 @@
     WS.conflict = null;
     hideNoteBanner();
     applyContent(r.content || '');
-    checkDraftOnOpen(path, r.content || '', WS.baseRev);
     renderPath(path);
     $0('#nt-empty').classList.add('hidden');
     $0('#nt-edit-wrap').classList.remove('hidden');
@@ -1312,7 +1174,8 @@
     WS.dirty = true;
     setSaveState('dirty');
     clearTimeout(WS.saveTimer);
-    WS.saveTimer = setTimeout(saveNoteNow, 900);
+    // 实时保存到本地服务器（data/notes）：250ms 防抖，不再依赖浏览器本机草稿
+    WS.saveTimer = setTimeout(saveNoteNow, 250);
   }
 
   async function postNoteSave(path, content, force) {
@@ -1347,7 +1210,6 @@
       WS.baseRev = r.rev || '';
       WS.conflict = null;
       WS.dirty = false;
-      draftDrop(path);
       applyContent(r.content || '');
       hideNoteBanner('conflict');
       setSaveState('saved');
@@ -1392,9 +1254,8 @@
       }
       if (!r || !r.ok || status < 200 || status >= 300) {
         setSaveState('offline');
-        draftPut(path, md, WS.baseRev);
         toast('保存失败：' + ((r && (r.message || r.error)) || ('HTTP ' + status))
-          + '，内容已暂存在本机草稿');
+          + '；修改仍在编辑器，可点「保存失败」或 Ctrl+S 重试');
         return false;
       }
       const isCurrent = WS.current === path;
@@ -1414,7 +1275,6 @@
       if (isCurrent) {
         WS.dirty = false;
         setSaveState('saved');
-        draftDropIfSaved(path, md);
         broadcastSaved(path, r.rev || WS.baseRev);
         if (r.backlinks) renderBacklinks(r.backlinks);
         if (WS.tab === 'outline') renderOutline();
@@ -1424,8 +1284,8 @@
     }, (err) => {
       WS.savePromise = null;
       setSaveState('offline');
-      draftPut(path, md, WS.baseRev);
-      toast('保存失败：' + ((err && err.message) || '网络异常') + '，内容已暂存在本机草稿');
+      toast('保存失败：' + ((err && err.message) || '网络异常')
+        + '；修改仍在编辑器，可点「保存失败」或 Ctrl+S 重试');
       return false;
     });
     return WS.savePromise;
@@ -1446,11 +1306,9 @@
 
   function onEditorChange(md, blocks) {
     WS.rev += 1;
-    dismissDraftOnEdit();
     if (typeof md === 'string') WS.md = md;
     if (Array.isArray(blocks)) WS.blocks = blocks;
     scheduleSave();
-    scheduleDraft();
     updateHistoryButtons();
     // 源码编辑器正在输入时不要回写它（否则会打断输入 / 撤销栈）；
     // 源码不可见时也不必每次按键都重写隐藏的 Monaco，切到源码页时再同步。
@@ -1470,15 +1328,10 @@
   /* 源码模式的输入处理：textarea 与 Monaco 共用同一套（自动保存 / 同步块编辑器 / 预览 / 纠错） */
   function onSourceInput() {
     WS.rev += 1;
-    WS.dirty = true;
-    dismissDraftOnEdit();
     WS.md = srcValue();
     WS.srcStale = false;
-    setSaveState('dirty');
-    scheduleDraft();
+    scheduleSave();
     updateHistoryButtons();
-    clearTimeout(WS.saveTimer);
-    WS.saveTimer = setTimeout(saveNoteNow, 900);
     clearTimeout(WS.previewTimer);
     WS.previewTimer = setTimeout(() => {
       updateStats();
@@ -3406,7 +3259,6 @@
           { okText: '丢弃并关闭', danger: true })
         : false;
       if (!leave) return;
-      draftDrop(WS.current);
     }
     notesViewMem = captureNotesView();   // 先记位置，再保存 / 收起（避免收尾渲染把滚动重置）
     closeQuick();
@@ -3724,6 +3576,7 @@
   function bindNotesEvents() {
     if (bindNotesEvents._done) return;
     bindNotesEvents._done = true;
+    cleanupLegacyDrafts();
 
     $0('#btn-notes').onclick = () => openNotesModal();
     $0('#btn-close-notes').onclick = () => closeNotesModal();
@@ -4004,16 +3857,13 @@
     const saveStateEl = $0('#nt-save');
     if (saveStateEl) saveStateEl.addEventListener('click', () => { if (WS.current) saveNoteNow(); });
 
-    // 多标签 / 多窗口保存通知；断网重试与关闭前草稿落盘
+    // 多标签 / 多窗口保存通知；断网重试与切走前的即时落盘
     setupNotesSync();
     window.addEventListener('online', () => {
       if (WS.dirty && WS.current) saveNoteNow();
     });
-    window.addEventListener('beforeunload', () => {
-      if (WS.current) draftFlush();
-    });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && WS.current) draftFlush();
+      if (document.visibilityState === 'hidden' && WS.current && WS.dirty) saveNoteNow();
     });
 
     // 快捷键：全屏时全局生效；停靠时只有焦点在笔记内（或笔记浮层内）才生效
