@@ -494,7 +494,7 @@ function setupIdeSideResizer() {
    ============================================================ */
 async function init() {
   bindZoom();
-  const res = await fetch('/api/state', { headers: { 'X-Auth-Token': TOKEN } });
+  const res = await fetch('/api/state', { headers: authHeaders() });
   const data = await res.json();
   state.config = data.config;
   // 启动时先把头像动效档位落到 <html>，breathing / off 的首帧就正确（不依赖第一条消息渲染）
@@ -1118,9 +1118,10 @@ async function init() {
         btn.classList.remove('done');
       }, 1200);
     };
-    navigator.clipboard.writeText(code ? code.textContent : '')
-      .then(done)
-      .catch(() => toast('复制失败，请手动选择代码', 'error'));
+    copyText(code ? code.textContent : '').then((ok) => {
+      if (ok) done();
+      else toast('复制失败，请手动选择代码', 'error');
+    });
   };
   $('#chat').addEventListener('click', onCodeBlockClick);
 

@@ -1455,7 +1455,8 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .tool-result {
   display: none; margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto;
   border-top: 1px solid var(--border); white-space: pre-wrap; word-break: break-word;
-  color: var(--text-dim); font-size: var(--fs-xs); line-height: var(--lh-snug); background: var(--bg-hover);
+  color: var(--text-dim); font-family: var(--mono); font-size: var(--fs-2xs);
+  line-height: var(--lh-snug); background: var(--bg-hover);
 }
 .tool-card.open .tool-result, .tool-card.always-open .tool-result { display: block; }
 /* 工具结果里的实机截图：默认就展开显示，不用再点工具卡 */
@@ -1535,6 +1536,19 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .fc-open:hover { color: var(--accent); }
 .fc-list { border-top: 1px solid var(--border); }
 .files-changed.collapsed .fc-list { display: none; }
+.fc-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
+.fc-row + .fc-row { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.fc-acts { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.fc-act {
+  padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-dim); font-size: var(--fs-xs);
+  white-space: nowrap; cursor: pointer;
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.fc-act:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.fc-act[data-role="undo"]:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
+.fc-act:disabled { opacity: .55; cursor: default; }
+.fc-row .fc-file { flex: 1; min-width: 0; width: auto; }
 .fc-file {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 8px 12px; border: 0; background: transparent;

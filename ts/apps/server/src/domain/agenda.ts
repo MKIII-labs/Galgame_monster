@@ -30,7 +30,11 @@ function reminderActive(task: Dict): boolean {
 }
 
 /** 生成 [start, end) 区间的统一议程；时间非法或超过最长跨度时抛错。 */
-export function buildAgenda(startIn: unknown, endIn: unknown): Dict {
+export function buildAgenda(
+  startIn: unknown,
+  endIn: unknown,
+  opts: { include_events?: boolean } = {},
+): Dict {
   const now = Date.now() / 1000;
   let start = parseTime(startIn);
   let end = parseTime(endIn);
@@ -44,8 +48,9 @@ export function buildAgenda(startIn: unknown, endIn: unknown): Dict {
   const items: Dict[] = [];
   const eventTaskIds = new Set<string>();
   const eventReminderIds = new Set<string>();
+  const rawEvents = listEvents(start, end);
 
-  for (const ev of listEvents(start, end)) {
+  for (const ev of rawEvents) {
     const source = str(ev["source"] || "calendar");
     const sourceId = str(ev["source_id"]);
     if (source === "task" && sourceId) eventTaskIds.add(sourceId);
@@ -63,6 +68,7 @@ export function buildAgenda(startIn: unknown, endIn: unknown): Dict {
       location: str(ev["location"]),
       all_day: Boolean(ev["all_day"]),
       rrule: str(ev["rrule"]),
+      remind_before: num(ev["remind_before"]),
       source,
       source_id: sourceId,
       session_id: str(ev["session_id"]),
@@ -135,11 +141,14 @@ export function buildAgenda(startIn: unknown, endIn: unknown): Dict {
     const t = str(it["type"]);
     if (t === "event" || t === "reminder" || t === "task_due") counts[t] += 1;
   }
-  return {
+  const out: Dict = {
     range: { start_at: start, end_at: end },
     generated_at: now,
     counts,
     total: items.length,
     items,
   };
+  // 工作台等调用方一次拿走原始日历事件，避免同范围再请求一次 /api/calendar/events
+  if (opts.include_events) out["events"] = rawEvents;
+  return out;
 }

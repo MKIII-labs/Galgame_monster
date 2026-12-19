@@ -394,6 +394,7 @@ async function streamChat(extra, resume, attach, opts) {
   let doneBlocks = null;        // 服务端落库后的块：流结束时按它重绘一次（V3）
   let doneTiming = null;
   let doneTools = null;
+  let doneRunMeta = null;       // 服务端 run_meta（goal / phases / summary / artifacts）
   let doneMsgIdx = null;        // 本轮回复在会话里的消息下标（点击通知时精确定位）
   let streamError = null;       // 流式请求异常（用于后台通知）
   let endReason = null;         // 非正常结束时服务端给的原因（长度/网络/轮数/手动停止…）
@@ -521,6 +522,7 @@ async function streamChat(extra, resume, attach, opts) {
           },
         });
         rec.head.setAttribute('aria-expanded', 'false');
+        if (typeof syncFoldAria === 'function') syncFoldAria(rec.wrap);
       }, 520);
     }, 620);
   };
@@ -528,8 +530,7 @@ async function streamChat(extra, resume, attach, opts) {
     if (!rec || rec.done) return;
     rec.done = true;
     const failed = styleFlow(rec, isLast);
-    // 最后一组完成时保持展开：过程事件留在视线里（参考图的行为）；
-    // 更早的步骤照旧自动收起，避免多步任务把页面撑满。
+    // 过程默认收起，用户自己点开才展开；用户手动打开过的组保持不动。
     if (!failed && !isLast) scheduleFlowCollapse(rec);
   };
   const closeCurrentFlow = () => {
@@ -581,6 +582,7 @@ async function streamChat(extra, resume, attach, opts) {
     seg.className = 'content streaming';
     const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
     row._wrap.insertBefore(seg, anchor);
+    if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
     row._secs.push(seg);
     c = seg;
     row._content = c;
@@ -602,7 +604,7 @@ async function streamChat(extra, resume, attach, opts) {
   const ensureFlow = () => {
     if (flow) return flow;
     flowWrap = document.createElement('div');
-    flowWrap.className = 'process-fold running live';
+    flowWrap.className = 'process-fold running live collapsed';
     flowWrap.setAttribute('aria-busy', 'true');
     // 与历史回显共用一个头部构造，避免两边字段 / 顺序各写一套
     const parts = buildFoldHead({ title: '正在处理…', status: '进行中' });
@@ -628,18 +630,24 @@ async function streamChat(extra, resume, attach, opts) {
     };
     const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
     row._wrap.insertBefore(flowWrap, anchor);
+    if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
     const rec = makeFlowRecord(flowWrap, body, head, title, parts.status, meta,
                                time, caret, failBtn);
     const toggle = () => {
       rec.toggled = true;
       const next = !foldIsOpen(selfWrap, 'collapsed');
-      foldTransition(selfWrap, body, next, { cls: 'collapsed', ms: 180 });
+      if (next && typeof syncRunSheet === 'function') syncRunSheet(selfWrap, true);
+      foldTransition(selfWrap, body, next, {
+        cls: 'collapsed', ms: 180,
+        done: () => { if (!next && typeof syncRunSheet === 'function') syncRunSheet(selfWrap, false); },
+      });
       if (next && typeof expandFoldSteps === 'function') expandFoldSteps(body);
       head.setAttribute('aria-expanded', next ? 'true' : 'false');
+      if (typeof syncFoldAria === 'function') syncFoldAria(selfWrap);
     };
     head.onclick = toggle;
     makeClickable(head, toggle, '展开 / 收起过程');
-    head.setAttribute('aria-expanded', 'true');
+    head.setAttribute('aria-expanded', 'false');
     if (typeof syncFoldAria === 'function') syncFoldAria(flowWrap);
     flow = body;
     flowHead = head;
@@ -655,6 +663,9 @@ async function streamChat(extra, resume, attach, opts) {
     row._flowTime = time;
     row._flowCaret = caret;
     answerClosed = true;
+    if (typeof applyRunEnvelope === 'function') {
+      try { applyRunEnvelope(row); } catch (e) { /* 运行头增强失败不影响流式 */ }
+    }
     return flow;
   };
 
@@ -956,16 +967,19 @@ async function streamChat(extra, resume, attach, opts) {
     startReveal();               // 按帧把新到的文字「写」上屏
   };
 
-  // 提问卡属于正文流：当前正文段收口，卡片插在正文段之后，后续正文另起一段。
+  // 提问卡属于交互卡：永远置顶且默认展开，不进入过程折叠。
   const splitAtAsk = (card) => {
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
     flushReveal();                                    // 尾巴先落屏，别丢字
     segStart = acc.length;
     liveRendered = acc.length;
     revealPos = acc.length;
-    closeCurrentFlow();                               // 提问卡之前的过程组到此为止
-    const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
-    row._wrap.insertBefore(card, anchor);             // 直接进正文流
+    closeCurrentFlow();                               // 提问之前的过程组到此为止
+    if (typeof pinInteractionCard === 'function') {
+      pinInteractionCard(row._wrap, card);
+    } else {
+      row._wrap.insertBefore(card, row._wrap.firstChild || null);
+    }
     row._asks.push(card);
     answerClosed = true;
     liveBox = null;
@@ -1253,14 +1267,6 @@ async function streamChat(extra, resume, attach, opts) {
           liveBox = null;
           tailBox = null;
           textNode = null;
-          // 第二步起在时间线上补「步骤 N」节点，与历史回显保持同一结构。
-          if (Number(obj.n) > 1) {
-            const sn = document.createElement('div');
-            sn.className = 'step-node';
-            sn.innerHTML = '<span class="step-node-label" role="heading" aria-level="3">步骤 '
-              + obj.n + '</span>';
-            ensureFlow().appendChild(sn);
-          }
           thinkBox = buildThinkBlock('', false);
           thinkBox._step = obj.n || 0;
           thinkBox._label.textContent = '步骤 ' + (obj.n || 1) + ' · 思考中…';
@@ -1514,11 +1520,13 @@ async function streamChat(extra, resume, attach, opts) {
           if (typeof buildApprovalCard === 'function') {
             // 把流所属会话带给卡片：用户切走后再点审批，也不会用错 session
             const card = buildApprovalCard(Object.assign({}, obj, { sid: sid }));
-            // 审批卡属于「过程」，必须按事件顺序落在过程流里。
-            // 以前追加到 row._wrap 末尾（在状态条之后），审批通过后的正文会插到它前面，
-            // 卡片就被夹在对话中间；收尾重排时也无法归位。
+            // 审批卡是交互卡：置顶在 Run Header 上方并保持展开，绝不折叠进过程。
             if (obj.aid) card.dataset.pendingApproval = String(obj.aid);
-            ensureFlow().appendChild(card);
+            if (typeof pinInteractionCard === 'function') {
+              pinInteractionCard(row._wrap, card);
+            } else {
+              row._wrap.insertBefore(card, row._wrap.firstChild || null);
+            }
             followProcessStep(card);
           }
           setLive('等待你确认');
@@ -1677,9 +1685,7 @@ async function streamChat(extra, resume, attach, opts) {
           liveToolDone(live, _lq && _lq.length ? _lq.shift() : -1, obj);
           const q = row._toolQueue && row._toolQueue[obj.name];
           const card = q && q.length ? q.shift() : null;
-          // 同一轮里第二张起不再自动展开短结果，和历史的「多工具不铺开」保持一致。
-          const priorDone = row._toolGroup ? row._toolGroup.done : 0;
-          if (card) finishToolCard(card, obj, { noInline: priorDone >= 1 });
+          if (card) finishToolCard(card, obj);
           // 智能体打开预览：工具结果里带 GM_PREVIEW_URL 时，直接弹出 IDE 预览面板
           if (isCur() && typeof idePreviewOpenProxy === 'function') {
             const m = /GM_PREVIEW_URL:(\S+)/.exec(String(obj.result || ''));
@@ -1814,8 +1820,17 @@ async function streamChat(extra, resume, attach, opts) {
             doneBlocks = Array.isArray(obj.blocks) ? obj.blocks : null;
             doneTiming = obj.timing || null;
             doneTools = Array.isArray(obj.tools) ? obj.tools : null;
+            doneRunMeta = (obj.run_meta && typeof obj.run_meta === 'object')
+              ? obj.run_meta
+              : ((obj.message && obj.message.run_meta) || row._runMeta || null);
+            row._runMeta = doneRunMeta || row._runMeta || null;
+            if (Array.isArray(doneTools)) row._tools = doneTools;
+            row._streamDone = true;
             if (thinkBox) closeThink();          // 最后一个思考块落定，标题换成摘要
             foldLiveProcess();                   // 整个过程折成「过程 · 工作 X 秒」
+            if (typeof applyRunEnvelope === 'function') {
+              try { applyRunEnvelope(row, row._plan || null, doneRunMeta); } catch (e) { /* 运行头增强失败不影响收尾 */ }
+            }
             // 本轮查到的文件 / 代码引用：自动检索的放在回答下方；
             // 显式引用已经在用户气泡上，这里用服务端解析结果校正一次（刷新前后一致）。
             if (typeof setUserRefs === 'function') {
@@ -1906,13 +1921,12 @@ async function streamChat(extra, resume, attach, opts) {
       // 正文按段落 + 提问卡按真实位置排开。后台会话不重绘。
       const rebuild = !bg && doneBlocks && doneBlocks.length;
       if (rebuild) {
-        // 收尾重排：最后一组默认保持展开（过程事件留在视线里），更早的步骤默认收起；
-        // 用户手动开合过的组以用户选择为准。
+        // 收尾重排：所有过程默认收起；只有用户手动开合过的组才按用户选择还原。
         const alive = liveFlows.filter((rec) => rec.wrap && rec.wrap.isConnected);
-        const openMap = alive.map((rec, i) => (rec.toggled
+        const openMap = alive.map((rec) => (rec.toggled
           ? !rec.wrap.classList.contains('collapsed')
-          : i === alive.length - 1));
-        const wasOpen = openMap.length ? openMap[openMap.length - 1] : true;
+          : false));
+        const wasOpen = openMap.length ? openMap[openMap.length - 1] : false;
         const memBase = doneMsgIdx != null ? 'm' + doneMsgIdx
           : (row.dataset.idx != null ? 'm' + row.dataset.idx : '');
         // 重排会换掉整段 DOM：记下视口里第一条过程折叠的位置，重建后补偿滚动，
@@ -1942,6 +1956,10 @@ async function streamChat(extra, resume, attach, opts) {
           ? row._usageEl : null;
         const put = (n) => row._wrap.insertBefore(n, tail);
         view.segments.forEach(put);
+        // 交互卡（提问）收尾重排后仍置顶，不随过程折叠收起
+        if (Array.isArray(view.asks) && typeof pinInteractionCard === 'function') {
+          view.asks.forEach((n) => pinInteractionCard(row._wrap, n));
+        }
         if (typeof ensureStepConnectors === 'function') ensureStepConnectors(row._wrap);
         if (foldAnchor) {
           const folds2 = row._wrap.querySelectorAll('.process-fold');
@@ -1949,10 +1967,11 @@ async function streamChat(extra, resume, attach, opts) {
           if (el) scroller.scrollTop += el.getBoundingClientRect().top - foldAnchor.top;
         }
         row._flows = view.flows || [];
-        // 把收尾时的开合状态写进折叠记忆：刷新 / 切会话回来时与刚才看到的保持一致。
+        // 只把用户手动开合过的状态写进折叠记忆：默认收起不落记忆，刷新 / 切会话仍保持收起。
         // 记忆键按「重建后的过程组序号」写，不能用流式期间的组数——流式可能一步一组，
         // 历史回显是单条时间线，两者数量对不上会导致刷新后找不到记忆。
-        if (memBase && view.flows.length && typeof foldMemSet === 'function') {
+        if (alive.some((rec) => rec.toggled) && memBase && view.flows.length
+            && typeof foldMemSet === 'function') {
           foldMemSet(foldMemKey(memBase, view.flows.length - 1), wasOpen);
         }
         const lastFlow = view.flows && view.flows.length
@@ -1964,10 +1983,16 @@ async function streamChat(extra, resume, attach, opts) {
         row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
         row._flowTime = null;
         row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
-        // 验收卡是过程时间线节点：收尾重排会换掉整段 DOM，按原顺序重新挂回新 flow。
+        row._tools = Array.isArray(doneTools) ? doneTools : (row._tools || []);
+        // 验收卡是过程时间线节点：收尾重排会换掉整段 DOM，按原顺序重新挂回新 flow，
+        // 且要在 applyRunEnvelope 之前挂好，Header 的阶段 / 复核摘要才能把它统计进去。
+        row._reviewNodes = [];
         if (Array.isArray(row._acceptanceReports) && row._acceptanceReports.length
             && typeof acceptanceReviewRender === 'function') {
           row._acceptanceReports.forEach((rep) => acceptanceReviewRender(row, rep, true));
+        }
+        if (typeof applyRunEnvelope === 'function') {
+          try { applyRunEnvelope(row, row._plan || null, doneRunMeta); } catch (e) { /* 运行头增强失败不影响收尾 */ }
         }
         view.parts.forEach((p) => {
           if (p.classList.contains('ask-card')) row._asks.push(p);
@@ -2037,8 +2062,25 @@ async function streamChat(extra, resume, attach, opts) {
       idx = (!bg && mine && Array.isArray(mine.messages))
         ? mine.messages.length - 1 : undefined;
       if (typeof idx === 'number') row.dataset.idx = idx;
+      if (typeof renderAnswerTldr === 'function') {
+        try { renderAnswerTldr(row, doneRunMeta || row._runMeta, endReason || null); } catch (e) { /* 摘要失败不影响正文 */ }
+      }
       if (!bg) {
-        if (memNote) row._wrap.appendChild(buildMemoryChip(memNote, idx));
+        const ev = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(row) : null;
+        if (sourcesBox) {
+          if (ev) ev.appendChild(sourcesBox);
+          else row._wrap.insertBefore(sourcesBox, row._wrap.firstChild);
+        }
+        if (row._refsBlock) {
+          if (ev) ev.appendChild(row._refsBlock);
+          else row._wrap.appendChild(row._refsBlock);
+        }
+        if (memNote) {
+          const chip = buildMemoryChip(memNote, idx);
+          if (ev) ev.appendChild(chip);
+          else row._wrap.appendChild(chip);
+        }
+        if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
         row._wrap.appendChild(buildActions(row, () => row._raw, idx, 'ai'));
         refreshKbIfOpen(memNote && memNote.changed);
       }
@@ -2073,6 +2115,7 @@ async function streamChat(extra, resume, attach, opts) {
     }
     // 文件改动声明：正文 / 过程折叠 / 操作条都落位之后再摆一次，保持在操作条上方
     if (!bg && typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
+    if (!bg && typeof placeRunEvidence === 'function') placeRunEvidence(row);
     // 停止 / 断流时收不到 done：本轮已经写过的文件也要结算进审阅队列，
     // 否则 pending 留到下一轮，会和同一文件的下一次写入合并成一条（baseToken 串轮）。
     if (!bg && !gotDone && typeof ideReviewEndTurn === 'function') ideReviewEndTurn(row, true, sid);

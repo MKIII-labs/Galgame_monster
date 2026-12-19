@@ -1967,9 +1967,10 @@ function buildActions(row, getText, index, role) {
   };
   mk('copy', '复制', (e) => {
     const btn = e && e.currentTarget;
-    navigator.clipboard.writeText(getText())
-      .then(() => flashCopied(btn))
-      .catch(() => toast('复制失败，请手动选择文本', 'error'));
+    copyText(getText()).then((ok) => {
+      if (ok) flashCopied(btn);
+      else toast('复制失败，请手动选择文本', 'error');
+    });
   });
   // 显式捕获：把这条消息（或是选中的一段）记进笔记；不复制会话，也不改会话
   mk('note', '整段记入笔记', (e) => {
@@ -2072,7 +2073,7 @@ async function openStepsPanel() {
   try {
     const res = await fetch('/api/agent/steps', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid }),
     });
     const data = await res.json();
@@ -2120,7 +2121,7 @@ async function openStepsPanel() {
       try {
         const r = await fetch(s.undone ? '/api/agent/redo' : '/api/agent/undo', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ token: s.token }),
         });
         const d = await r.json();
@@ -2155,7 +2156,7 @@ async function openStepsPanel() {
         try {
           const r = await fetch('/api/agent/checkpoint', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ session_id: sid, token: s.token }),
           });
           const d = await r.json();
@@ -2273,7 +2274,7 @@ function attachBlobUrl(sid, name) {
   if (attachBlobCache.has(key)) return Promise.resolve(attachBlobCache.get(key));
   return fetch('/api/attach/get', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ session_id: sid, name: name }),
   }).then((res) => {
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2459,6 +2460,7 @@ function docPvBuild() {
   wrap.innerHTML =
     '<div class="doc-pv-bar">' +
     '  <span class="doc-pv-name"></span>' +
+    '  <button type="button" class="doc-pv-reader hidden" title="在阅读器中打开（翻译 / 批注 / 检索）">阅读器打开</button>' +
     '  <a class="doc-pv-dl" download>下载</a>' +
     '  <span class="doc-pv-spacer"></span>' +
     '  <button type="button" class="doc-pv-close" title="关闭（Esc）">✕ 关闭</button>' +
@@ -2469,6 +2471,7 @@ function docPvBuild() {
     wrap, body: wrap.querySelector('.doc-pv-body'),
     name: wrap.querySelector('.doc-pv-name'),
     dl: wrap.querySelector('.doc-pv-dl'),
+    reader: wrap.querySelector('.doc-pv-reader'),
     url: '', open: false, onKey: null,
   };
   wrap.querySelector('.doc-pv-close').onclick = () => docPreviewClose();
@@ -2488,6 +2491,18 @@ function docPreviewOpen(blob, name, mime, opts) {
   z.url = URL.createObjectURL(blob);
   z.dl.href = z.url;
   z.dl.download = name || 'attachment';
+  const readerPath = (opts && opts.readerPath) ? String(opts.readerPath) : '';
+  if (z.reader) {
+    z.reader.classList.toggle('hidden', !readerPath);
+    z.reader.onclick = readerPath ? () => {
+      docPreviewClose();
+      if (window.Reader && typeof window.Reader.open === 'function') {
+        window.Reader.open(readerPath, { name: name || '' });
+      } else {
+        toast('阅读器未加载，请刷新后重试', 'error');
+      }
+    } : null;
+  }
   z.body.innerHTML = '';
   if (opts && typeof opts.text === 'string') {
     // 后端已抽好的文本（Office 文件）：版式不可还原，但至少能直接看内容
@@ -2607,10 +2622,12 @@ async function docPreviewStored(dc, sid) {
   const file = dc.file || dc.name;
   if (!file) { toast('找不到附件文件'); return; }
   const ext = String(dc.name || file).split('.').pop().toLowerCase();
+  // 阅读器支持 PDF / Word / PPT；聊天附件在 data/uploads，用 @upload/ 前缀交给阅读器解析
+  const readerPath = ['pdf', 'docx', 'pptx'].indexOf(ext) >= 0 ? ('@upload/' + file) : '';
   try {
     const res = await fetch('/api/attach/get', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, name: file }),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2627,11 +2644,11 @@ async function docPreviewStored(dc, sid) {
             .concat(r.warn ? [String(r.warn)] : [])
             .join(' · ');
           docPreviewOpen(new Blob([blob], { type: mime }), dc.name || file, mime,
-                         { text: r.text || '（空文件）', note: note });
+                         { text: r.text || '（空文件）', note: note, readerPath: readerPath });
         } else {
           docPreviewOpen(new Blob([blob], { type: mime }), dc.name || file, mime,
                          { text: '（无法提取文本：' + ((r && r.error) || '未知原因') + '）',
-                           note: '可点右上角「下载」用本机应用打开' });
+                           note: '可点右上角「下载」用本机应用打开', readerPath: readerPath });
         }
         return;
       } catch (e) {
@@ -2639,7 +2656,8 @@ async function docPreviewStored(dc, sid) {
       }
     }
     // 重新包一层：服务端 Content-Type 与消息里记录的 mime 不一致时，以消息为准
-    docPreviewOpen(new Blob([blob], { type: mime }), dc.name || file, mime);
+    docPreviewOpen(new Blob([blob], { type: mime }), dc.name || file, mime,
+                   { readerPath: readerPath });
   } catch (e) {
     toast('附件已不存在或读取失败');
   }
@@ -2863,6 +2881,7 @@ function buildThinkBlock(text, open, opts) {
   const head = document.createElement('div');
   head.className = 'think-head';
   const dot = document.createElement('span');
+  dot.className = 'think-ico';
   dot.textContent = '✦';
   const label = document.createElement('span');
   label.className = 'think-label';
@@ -3761,14 +3780,15 @@ function usageCalls(m) {
 /* ---------- Agent：工具卡片 / 提问卡片 ---------- */
 const TOOL_LABELS = {
   list_dir: ['folder', '列目录'], read_file: ['note', '读文件'],
-  read_files: ['note', '批量读取'], search_files: ['search', '搜索文件'],
+  read_files: ['note', '读取'], search_files: ['search', '搜索文件'],
   search_code: ['search', '语义检索'],
   repo_map: ['list', '仓库结构'],
   fetch_url: ['globe', '抓取网页'],
   attachment_read: ['note', '读取附件'],
-  'memory.apply': ['brain', '写入记忆'],
+  'memory.apply': ['brain', '写入记忆'], memory_apply: ['brain', '写入记忆'],
   'note.search': ['search', '检索笔记'], 'note.read': ['note', '读笔记'],
-  write_file: ['pencil', '写文件'], edit_file: ['pencil', '修改文件'], make_dir: ['folder-plus', '新建目录'],
+  write_file: ['pencil', '写文件'], edit_file: ['pencil', '修改文件'],
+  multi_edit: ['pencil', '修改'], make_dir: ['folder-plus', '新建目录'],
   archify: ['branch', '架构图'],
   move_file: ['box', '移动'], delete_file: ['trash', '删除'], ask_user: ['question', '提问'],
   finish: ['check', '声明完成'],
@@ -3845,6 +3865,16 @@ function toolArgText(name, args) {
   if (name === 'run_command') {
     return (Array.isArray(args.argv) ? args.argv.join(' ') : '') || args.cmd || args.command || '';
   }
+  if (name === 'read_files') {
+    const paths = Array.isArray(args.paths) ? args.paths : (args.path ? [args.path] : []);
+    return paths.map(String).filter(Boolean).join('  ');
+  }
+  if (name === 'multi_edit') {
+    const paths = Array.isArray(args.edits)
+      ? args.edits.map((e) => e && e.path).filter(Boolean)
+      : (args.path ? [args.path] : []);
+    return [...new Set(paths.map(String))].join('  ');
+  }
   if (name === 'move_file') return (args.from || '') + ' → ' + (args.to || '');
   if (name === 'computer_open') return args.url || '';
   if (name === 'computer_act') {
@@ -3912,6 +3942,15 @@ function toolArgHtml(name, args) {
     if (args.from || args.to) {
       return (args.from ? link(args.from) : '') + ' → ' + (args.to ? link(args.to) : '');
     }
+  } else if (name === 'read_files') {
+    const paths = Array.isArray(args.paths) ? args.paths : (args.path ? [args.path] : []);
+    if (paths.length) return paths.map((p) => link(p)).join('  ');
+  } else if (name === 'multi_edit') {
+    const paths = Array.isArray(args.edits)
+      ? args.edits.map((e) => e && e.path).filter(Boolean)
+      : (args.path ? [args.path] : []);
+    const uniq = [...new Set(paths.map(String))];
+    if (uniq.length) return uniq.map((p) => link(p)).join('  ');
   } else if (TOOL_PATH_TOOLS.includes(name) && args.path) {
     return link(args.path);
   }
@@ -4047,12 +4086,6 @@ function fmtToolMs(ms) {
 /* ---------- 执行计划卡（Plan / TODO） ----------
    模型通过 update_plan 工具维护；这里只负责把最新计划画成一张可折叠清单。 */
 const PLAN_MARK = { done: '✓', doing: '●', pending: '○', blocked: '!' };
-
-// 历史回显的折叠规则要和实时一致：只有全部完成才收起，没做完就保持展开。
-function planAllDone(plan) {
-  const steps = (plan && plan.steps) || (Array.isArray(plan) ? plan : []);
-  return steps.length > 0 && steps.every((s) => s.status === 'done');
-}
 
 /* ---------------- 复盘：把模型常写的 Python dict / JSON / 标签文本统一成三段 ----------------
    典型输入：
@@ -4242,7 +4275,7 @@ function buildPlanCard(plan, collapsed) {
   const toggle = () => {
     const next = !foldIsOpen(card, 'collapsed');
     foldTransition(card, body, next, { cls: 'collapsed' });
-    // 记住这是「用户自己折的」：之后新计划到达时不再自动展开，尊重用户操作
+    // 记住这是用户自己开合的：之后新计划到达时保持当前状态
     card._userCollapsed = !next;
     head.setAttribute('aria-expanded', next ? 'true' : 'false');
   };
@@ -4451,7 +4484,7 @@ function planRender(row, plan, note) {
   const full = isArr ? { steps: steps } : plan;
   let card = row._planCard;
   if (!card) {
-    card = buildPlanCard(full, false);
+    card = buildPlanCard(full, true);
     if (row._content && row._content.parentNode === row._wrap) {
       row._wrap.insertBefore(card, row._content);     // 计划在正文上方
     } else if (row._wrap) {
@@ -4468,8 +4501,9 @@ function planRender(row, plan, note) {
   setSessionPlan(full);            // 右侧检查器的计划面板同步进度
   // 同一会话只留一张「活卡」：续跑接管后旧块的卡自动折叠，避免两张展开的卡同时存在
   planMarkLive(card);
-  // 续跑后步骤重新变回未完成：把系统折叠的卡展开，别让用户以为计划卡「不会继续了」
-  if (steps.some((s) => (s && s.status) !== 'done')) planAutoExpand(card);
+  if (typeof applyRunEnvelope === 'function') {
+    try { applyRunEnvelope(row, full); } catch (e) { /* 运行头增强失败不影响计划展示 */ }
+  }
 }
 
 /* 继承卡标记：接管 / 续跑新起的行里，计划是从上一轮继承来的，标题旁挂一个「续」徽标 */
@@ -4531,16 +4565,7 @@ function planMarkLive(card) {
   });
 }
 
-// 系统自动折叠（收尾 / supersede）的卡，遇到又「没做完」的计划时自动展开
-function planAutoExpand(card) {
-  if (!card || card._userCollapsed || !card.classList.contains('collapsed')) return;
-  foldTransition(card, card.querySelector('.plan-body'), true, { cls: 'collapsed' });
-  const head = card.querySelector('.plan-head');
-  if (head) head.setAttribute('aria-expanded', 'true');
-}
-
-/* 渲染完历史：只有最新那条计划保持展开，更早的卡收成「已续至最新输出」。
-   与实时一致的规则，避免刷新后满屏都是展开的计划卡。
+/* 渲染完历史：最新那条计划保留（默认收起），更早的卡收成「已续至最新输出」。
    instant：渲染历史时用，立即落态（折叠会改高度，必须赶在定位之前完成）。 */
 function planSweepHistory(instant) {
   const chat = $('#chat');
@@ -4729,6 +4754,15 @@ function planPanelLocate(pid) {
   const cards = chat.querySelectorAll('.plan-card');
   const card = cards.length ? cards[cards.length - 1] : null;
   if (!card) { toast('消息里还没有计划卡'); return; }
+  const runFold = card.closest('.process-fold.collapsed');
+  if (runFold) {
+    const rb = runFold.querySelector('.process-fold-body');
+    if (typeof syncRunSheet === 'function') syncRunSheet(runFold, true);
+    if (rb) foldTransition(runFold, rb, true, { cls: 'collapsed' });
+    const rh = runFold.querySelector('.process-fold-head');
+    if (rh) rh.setAttribute('aria-expanded', 'true');
+    if (typeof syncFoldAria === 'function') syncFoldAria(runFold);
+  }
   if (card.classList.contains('collapsed')) {
     foldTransition(card, card.querySelector('.plan-body'), true, { cls: 'collapsed' });
   }
@@ -4759,11 +4793,12 @@ function planPanelLocateReview() {
 window.uiInspectorSyncPlan = planPanelSync;
 window.planPanelSet = (plan) => setSessionPlan(plan, true);
 
-// 本轮结束：全部完成才自动折叠（没做完就保持展开，方便看到卡在哪一步）
+// 本轮结束：全部完成时收起（用户自己展开过的保持不变）
 function planAutoCollapse(row) {
   const card = row && row._planCard;
   const steps = (row && row._planSteps) || [];
   if (!card || !steps.length || !steps.every((s) => s.status === 'done')) return;
+  if (card._userCollapsed === false) return;
   // 用户正在悬停 / 选中卡片内容时不要自动收走
   if (typeof foldAutoCollapseBlocked === 'function' && foldAutoCollapseBlocked(card)) return;
   foldTransition(card, card.querySelector('.plan-body'), false, { cls: 'collapsed' });
@@ -4867,6 +4902,7 @@ function planReviewRender(row, obj) {
 
   const settle = (text, cls) => {
     card.classList.add(cls || 'settled');
+    releaseInteractionFocus(card);
     state.sessionPlanReview = '';
     planPanelSync(false);
     // 交互完就收起：卡片留在原地当记录，但不再占一屏
@@ -4920,11 +4956,10 @@ function planReviewRender(row, obj) {
   ok.onclick = () => send('approve');
   re.onclick = () => send('comment');
 
-  if (row._planCard && row._planCard.parentNode === wrap) {
-    wrap.insertBefore(card, row._planCard.nextSibling);
-  } else {
-    wrap.appendChild(card);
-  }
+  // 计划审批卡是交互卡：置顶在 Run Header 上方并保持展开，不进入过程折叠。
+  card.classList.remove('collapsed');
+  card.querySelectorAll('.plan-review-body').forEach((b) => b.classList.remove('collapsed'));
+  pinInteractionCard(wrap, card);
   row._planReviewCard = card;
   if (obj && obj.plan) setSessionPlan(obj.plan, true);
   state.sessionPlanReview = card._rid;
@@ -5026,7 +5061,144 @@ function buildReviewCard(reports) {
   return card;
 }
 
-/* 把复核卡挂在消息正文下方（操作条 / 用量行之前），不混进过程折叠的时间线。 */
+/* ---------- L3 证据与产物尾部聚合区 ---------- */
+/* 复核汇总卡、改动文件、引用来源、记忆写入统一收进答案尾部的 .run-evidence，
+   操作条 / 用量行仍在它之后；流式期间由 placeRunEvidence 保持在状态条之前。 */
+function ensureRunEvidence(rowOrWrap) {
+  const wrap = rowOrWrap && rowOrWrap._wrap ? rowOrWrap._wrap : rowOrWrap;
+  if (!wrap || !wrap.querySelector) return null;
+  let box = wrap.querySelector(':scope > .run-evidence');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'run-evidence';
+    box.dataset.runEvidence = '1';
+    wrap.appendChild(box);
+  }
+  return box;
+}
+
+function placeRunEvidence(rowOrWrap) {
+  const wrap = rowOrWrap && rowOrWrap._wrap ? rowOrWrap._wrap : rowOrWrap;
+  const box = wrap && wrap.querySelector ? wrap.querySelector(':scope > .run-evidence') : null;
+  if (!wrap || !box) return null;
+  let anchor = null;
+  for (let i = 0; i < wrap.children.length; i += 1) {
+    const n = wrap.children[i];
+    if (n === box) continue;
+    if (n.classList.contains('live-bar') || n.classList.contains('msg-actions')
+        || n.classList.contains('usage-line') || n.classList.contains('end-note')
+        || n.classList.contains('msg-run-chip') || n.classList.contains('retry-note')) {
+      anchor = n;
+      break;
+    }
+  }
+  if (anchor) wrap.insertBefore(box, anchor);
+  else wrap.appendChild(box);
+  return box;
+}
+
+function interactionCardActive(card) {
+  if (!card || !card.classList) return false;
+  if (card.dataset && card.dataset.done === '1') return false;
+  return !(card.classList.contains('done')
+    || card.classList.contains('allowed') || card.classList.contains('denied')
+    || card.classList.contains('settled') || card.classList.contains('approved')
+    || card.classList.contains('replan') || card.classList.contains('timed-out'));
+}
+
+/* 一次最多一张视觉焦点卡：待操作的最新一张高亮，其余置顶卡降级为次要样式（仍展开、不折叠）。 */
+function refreshInteractionFocus(wrap) {
+  if (!wrap || !wrap.querySelectorAll) return;
+  const cards = Array.from(wrap.querySelectorAll(':scope > .interaction-pin'));
+  if (!cards.length) return;
+  let focus = null;
+  for (let i = cards.length - 1; i >= 0; i -= 1) {
+    if (interactionCardActive(cards[i])) { focus = cards[i]; break; }
+  }
+  cards.forEach((c) => {
+    const isFocus = c === focus;
+    c.classList.toggle('interaction-focus', isFocus);
+    c.classList.toggle('interaction-secondary', !!focus && !isFocus);
+  });
+}
+
+function releaseInteractionFocus(card) {
+  if (!card || !card.closest) return;
+  const wrap = card.closest('.content-wrap');
+  if (wrap) refreshInteractionFocus(wrap);
+}
+
+/* 交互卡（提问 / 审批 / 计划审批）：置顶到消息最上方、默认展开，绝不折叠进过程。 */
+function pinInteractionCard(wrap, card) {
+  if (!wrap || !card || !card.classList) return;
+  card.classList.add('interaction-pin');
+  let last = null;
+  for (let i = 0; i < wrap.children.length; i += 1) {
+    const n = wrap.children[i];
+    if (n !== card && n.classList && n.classList.contains('interaction-pin')) last = n;
+  }
+  if (last) wrap.insertBefore(card, last.nextSibling);
+  else wrap.insertBefore(card, wrap.firstChild);
+  refreshInteractionFocus(wrap);
+}
+
+/* 后续出现通过的复核时，早期失败节点改判「已恢复」：红色只留给最终未通过。 */
+function reviewReportRecovered(reports) {
+  const arr = reviewReportList(reports);
+  let lastPassAt = -1;
+  arr.forEach((r, i) => { if (r && r.passed) lastPassAt = i; });
+  return arr.map((r, i) => !(r && r.passed) && lastPassAt > i);
+}
+
+function applyReviewNodeRecovered(node, recovered) {
+  if (!node || !node.classList) return;
+  node.classList.toggle('review-recovered', !!recovered);
+  if (node.dataset) {
+    node.dataset.verdict = recovered
+      ? 'recovered' : (node.classList.contains('pass') ? 'pass' : 'fail');
+  }
+  const meta = node.querySelector('.review-meta');
+  if (meta) {
+    const base = meta.textContent.replace(/ · 已恢复$/, '');
+    meta.textContent = recovered ? (base ? base + ' · 已恢复' : '已恢复') : base;
+  }
+}
+
+/* 验收复核节点：时间线里只显示一行判定 + 展开证据；答案尾部另保留汇总卡。 */
+function buildReviewTimelineNode(report, recovered) {
+  const node = buildReviewCard([report]);
+  if (!node) return null;
+  node.classList.add('review-node');
+  node.dataset.reviewNode = '1';
+  node.setAttribute('role', 'listitem');
+  const latest = report || {};
+  const crit = Array.isArray(latest.criteria)
+    ? latest.criteria.filter((c) => c && typeof c === 'object') : [];
+  const okCount = crit.filter((c) => !!c.passed).length;
+  const verdict = node.querySelector('.review-verdict');
+  if (verdict) verdict.textContent = '验收复核';
+  const meta = node.querySelector('.review-meta');
+  if (meta && crit.length) meta.textContent = okCount + '/' + crit.length + ' 通过 · 证据 ' + crit.length + ' 项';
+  applyReviewNodeRecovered(node, !!recovered);
+  return node;
+}
+
+function appendReviewTimelineNode(row, report, recovered) {
+  if (!row || !report) return null;
+  const body = (row._flow && row._flow.isConnected)
+    ? row._flow
+    : ((row._flowWrap && row._flowWrap.querySelector)
+      ? row._flowWrap.querySelector('.chat-flow') : null);
+  if (!body) return null;
+  const node = buildReviewTimelineNode(report, recovered);
+  if (!node) return null;
+  body.appendChild(node);
+  if (!Array.isArray(row._reviewNodes)) row._reviewNodes = [];
+  row._reviewNodes.push(node);
+  return node;
+}
+
+/* 把复核汇总卡挂在答案尾部（run-evidence 内），不混进过程折叠的时间线。 */
 function renderRowReviewCards(row) {
   const wrap = row && row._wrap;
   if (!wrap) return;
@@ -5036,22 +5208,28 @@ function renderRowReviewCards(row) {
   const card = buildReviewCard(list);
   if (!card) return;
   card.dataset.rowReview = '1';
-  // 流式期间 .live-bar 常驻在 wrap 末尾；复核卡必须插在它之前，否则会被状态条压到下面、
-  // 下一次正文/工具插入时顺序还会来回跳。
-  const anchor = wrap.querySelector(
-    ':scope > .msg-actions, :scope > .usage-line, :scope > .msg-run-chip, :scope > .end-note,'
-    + ' :scope > .live-bar, :scope > .retry-note');
-  wrap.insertBefore(card, anchor || null);
+  const box = ensureRunEvidence(row);
+  if (box) box.insertBefore(card, box.firstChild);
+  else wrap.appendChild(card);
+  if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
   if (typeof ensureStepConnectors === 'function') ensureStepConnectors(wrap);
 }
 
-// replay=true：收尾重排后按已有报告重绘卡片，不重复记入 row._acceptanceReports。
+// replay=true：收尾重排后按已有报告重绘卡片与时间线节点，不重复记入 row._acceptanceReports。
 function acceptanceReviewRender(row, report, replay) {
   if (!row || !report) return;
   if (!replay) {
     (row._acceptanceReports = row._acceptanceReports || []).push(report);
   }
+  const list = row._acceptanceReports || [];
+  const flags = reviewReportRecovered(list);
+  (row._reviewNodes || []).forEach((node, i) => applyReviewNodeRecovered(node, !!flags[i]));
   renderRowReviewCards(row);
+  const idx = replay ? (row._reviewNodes || []).length : list.length - 1;
+  appendReviewTimelineNode(row, report, !!flags[idx]);
+  if (!replay && typeof applyRunEnvelope === 'function') {
+    try { applyRunEnvelope(row, row._plan || null, row._runMeta || null); } catch (e) { /* 刷新阶段统计失败不影响展示 */ }
+  }
 }
 
 /* ---------- 验收申诉裁决卡（主模型申诉 → 验收代理裁决） ---------- */
@@ -5363,6 +5541,7 @@ function buildApprovalCard(obj) {
     stopExpiryTimer();
     if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
     card.classList.add('denied');
+    releaseInteractionFocus(card);
     const acts = card.querySelector('.approve-actions');
     if (acts) acts.remove();
     if (askBox) askBox.hidden = true;
@@ -5390,6 +5569,7 @@ function buildApprovalCard(obj) {
   const settle = (ok, remember, always) => {
     stopExpiryTimer();
     card.classList.add(ok ? 'allowed' : 'denied');
+    releaseInteractionFocus(card);
     if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
     const acts = card.querySelector('.approve-actions');
     if (acts) acts.remove();
@@ -5412,6 +5592,7 @@ function buildApprovalCard(obj) {
           // 审批记录已经不存在（超时 / 被别的操作处理）：不能再显示「已允许」
           stopExpiryTimer();
           card.classList.add('denied');
+          releaseInteractionFocus(card);
           if (obj.aid) PENDING_APPROVALS.delete(String(obj.aid));
           const acts = card.querySelector('.approve-actions');
           if (acts) acts.remove();
@@ -5562,13 +5743,7 @@ async function renderPendingCards() {
   scrollToBottom();
 }
 
-/* P2-2：短结果直接展开，少点一层。
-   过程折叠 → 步骤组 → 工具卡 三层都是可折叠的，两行输出也要点三次才看得见，
-   这是「外层展开了里面还是一堆折叠头」的主要来源。短结果自动展开后，
-   打开过程折叠（步骤组会被 expandFoldSteps 一并展开）即可直接读到内容。
-   长结果（构建日志 / 大 diff）仍默认收起，避免把过程折叠撑爆。 */
-const INLINE_TOOL_LINES = 6;
-const INLINE_TOOL_CHARS = 400;
+/* AI 过程与各类输出默认收起：工具结果也不自动展开，用户点哪张看哪张。 */
 
 /* collapse=true：结果默认收起，点这一行才展开 */
 function buildToolCard(name, args, collapse) {
@@ -5585,15 +5760,19 @@ function buildToolCard(name, args, collapse) {
   card.innerHTML =
     '<div class="tool-head">' +
       '<span class="tool-ico">' + icon(info[0]) + '</span>' +
-      '<span class="tool-name">' + escapeHtml(info[1]) + '</span>' +
-      // 展开箭头紧跟工具名：和折叠头一致，不再固定到整行最右侧
-      '<span class="tool-caret">' + icon('chevron') + '</span>' +
-      (gi && gi.risk ? '<span class="tool-git-risk">高危</span>' : '') +
-      '<span class="tool-arg">' + toolArgHtml(name, args) + '</span>' +
-      '<span class="tool-meta"></span>' +
-      '<span class="tool-preview"></span>' +
-      '<span class="tool-state">执行中…</span>' +
-      '<span class="tool-stat"></span>' +
+      '<span class="tool-main">' +
+        '<span class="tool-line">' +
+          '<span class="tool-name">' + escapeHtml(info[1]) + '</span>' +
+          // 展开箭头紧跟工具名：和折叠头一致，不再固定到整行最右侧
+          '<span class="tool-caret">' + icon('chevron') + '</span>' +
+          (gi && gi.risk ? '<span class="tool-git-risk">高危</span>' : '') +
+          '<span class="tool-arg">' + toolArgHtml(name, args) + '</span>' +
+          '<span class="tool-stat"></span>' +
+          '<span class="tool-state">执行中…</span>' +
+          '<span class="tool-meta"></span>' +
+        '</span>' +
+        '<span class="tool-preview"></span>' +
+      '</span>' +
     '</div>' +
     '<pre class="tool-result"></pre>' +
     '<div class="tool-actions"></div>';
@@ -5816,7 +5995,7 @@ function applyToolResultImage(card, result) {
   }
 }
 
-function finishToolCard(card, obj, opts) {
+function finishToolCard(card, obj) {
   obj = obj || {};
   card.classList.remove('running');
   card.classList.remove('streaming');
@@ -5835,12 +6014,85 @@ function finishToolCard(card, obj, opts) {
   // 命令 / 搜索 / 诊断类工具给一行结果预览；点开完整结果后由 CSS 隐藏
   const toolName = String(obj.name || card._toolName || '');
   const preview = card.querySelector('.tool-preview');
+  let hasPassTag = false;
   if (preview) {
     const show = /run_command|search|fetch|web|lsp|git|render|computer_/i.test(toolName);
-    const line = show
-      ? (String(obj.result || '').trim().split(/\r?\n/).find((x) => x.trim()) || '').trim()
-      : '';
+    const lines = String(obj.result || '').trim().split(/\r?\n/)
+      .map((x) => x.trim()).filter(Boolean);
+    let line = '';
+    if (show) {
+      if (toolName === 'run_command') {
+        // 成功命令优先取输出里的结果行（3 passed / tests passed），失败时保留结论原因
+        const concl = lines.find((x) => /^结论[:：]/.test(x)) || '';
+        const outIdx = lines.findIndex((x) => /^输出[:：]/.test(x));
+        if (/成功/.test(concl) && outIdx >= 0) {
+          const rest = lines.slice(outIdx + 1);
+          line = rest.find((x) => /\b\d+\s+(?:passed|failed)\b|passed in|tests? passed/i.test(x))
+            || rest.find((x) => !/^[-=._\s]+$/.test(x))
+            || '';
+        }
+        if (!line) {
+          line = (concl || lines.find((x) => !/^(命令|工作目录|输出|退出码)[:：]/.test(x)) || '')
+            .replace(/^结论[:：]\s*/, '');
+        }
+      } else {
+        line = lines[0] || '';
+      }
+    }
     preview.textContent = line.length > 56 ? line.slice(0, 55) + '…' : line;
+    // 命令结果标签（3 passed / 1 failed）：与 05 方案的步骤徽标一致
+    let rtag = card.querySelector('.tool-result-tag');
+    if (show && /\b\d+\s+(?:passed|failed)\b/i.test(line)) {
+      hasPassTag = true;
+      if (!rtag) {
+        rtag = document.createElement('span');
+        rtag.className = 'tool-result-tag';
+        const lineEl = card.querySelector('.tool-line');
+        const stEl = card.querySelector('.tool-state');
+        if (lineEl) lineEl.insertBefore(rtag, stEl || null);
+      }
+      const rm = line.match(/\b\d+\s+(?:passed|failed)\b/i);
+      rtag.textContent = rm ? rm[0] : '';
+      rtag.classList.toggle('fail', /failed/i.test(line));
+    } else if (rtag) {
+      rtag.remove();
+    }
+  }
+  // 退出码徽标：命令类工具解析「退出码：N」；0 且已有 passed 徽标时不再重复显示
+  const resultText = String(obj.result || '');
+  const isCommand = /run_command|terminal|exec|bash|shell/i.test(toolName);
+  const exitMatch = isCommand ? resultText.match(/(?:退出码|exit\s*code)\s*[:：]?\s*(-?\d+)/i) : null;
+  const exitCode = exitMatch ? parseInt(exitMatch[1], 10) : null;
+  let exitTag = card.querySelector('.tool-exit');
+  if (exitCode !== null && (exitCode !== 0 || !hasPassTag)) {
+    if (!exitTag) {
+      exitTag = document.createElement('span');
+      exitTag.className = 'tool-exit';
+      const lineEl = card.querySelector('.tool-line');
+      const stEl = card.querySelector('.tool-state');
+      if (lineEl) lineEl.insertBefore(exitTag, stEl || null);
+    }
+    exitTag.textContent = 'exit ' + exitCode;
+    exitTag.classList.toggle('fail', exitCode !== 0);
+  } else if (exitTag) {
+    exitTag.remove();
+  }
+  // 失败原因标签：环境不可用与普通命令失败分开标，避免把环境问题当成代码问题
+  let reasonTag = card.querySelector('.tool-reason');
+  if (!ok) {
+    if (!reasonTag) {
+      reasonTag = document.createElement('span');
+      reasonTag.className = 'tool-reason';
+      const lineEl = card.querySelector('.tool-line');
+      const metaEl = card.querySelector('.tool-meta');
+      if (lineEl) lineEl.insertBefore(reasonTag, metaEl || null);
+    }
+    const envFail = /No module named|command not found|not recognized as an internal|不是内部或外部命令|Cannot find module|MODULE_NOT_FOUND|ENOENT|Permission denied|EACCES|EPERM/i
+      .test(resultText);
+    reasonTag.textContent = envFail ? '环境失败' : '命令失败';
+    reasonTag.classList.toggle('env', envFail);
+  } else if (reasonTag) {
+    reasonTag.remove();
   }
   // 写文件的工具卡：右侧补上和「文件改动卡」一致的 +adds −dels（口径同 ideReviewCounts）
   const stat = card.querySelector('.tool-stat');
@@ -5855,23 +6107,15 @@ function finishToolCard(card, obj, opts) {
         + '<b class="del">−' + c.dels + '</b>';
     }
   }
+  card._toolOk = ok;
+  card._toolMs = Number(obj.ms) || 0;
+  card._toolResult = String(obj.result || '').slice(0, 800);
+  card._toolPreview = preview ? preview.textContent : '';
   const pre = card.querySelector('.tool-result');
   if (pre && obj.result) {
     pre.textContent = obj.result;
     card.classList.add('has-result');
     applyToolResultImage(card, obj.result);
-    // P2-2：短结果直接展开，省掉「再点一次工具卡」这一层。
-    // 多工具轮次里不再逐张展开：几十张短结果会把时间线拉得很长。
-    const txt = String(obj.result);
-    const short = txt.length <= INLINE_TOOL_CHARS
-      && txt.split('\n').length <= INLINE_TOOL_LINES;
-    const noInline = !!(opts && opts.noInline);
-    // 带截图的结果不自动展开：媒体块本来就单独展示，再展开文本会重复占位
-    if (short && !noInline && !card.querySelector('.tool-result-media')) {
-      card.classList.add('open');
-      const th = card.querySelector('.tool-head');
-      if (th) th.setAttribute('aria-expanded', 'true');
-    }
   }
   if (obj.undo) addWriteActions(card, obj);
   syncToolCardAffordance(card);
@@ -6181,6 +6425,7 @@ function buildActionCard(list, qid, meta) {
     card.dataset.done = '1';
     stopTimer();
     card.classList.add('timed-out');
+    releaseInteractionFocus(card);
     card.querySelectorAll('.act-actions button').forEach((b) => { b.disabled = true; });
     const w = card.querySelector('.ask-wait');
     if (w) w.textContent = reason || '已超时：AI 已按「未完成」继续，可以重新向它提问。';
@@ -6204,6 +6449,7 @@ function buildActionCard(list, qid, meta) {
     releaseAskCard(qid);
     stopTimer();
     card.classList.add('done');
+    releaseInteractionFocus(card);
     card.innerHTML = head('需要你操作') + summary(arr);
     scrollToBottom(true);
   };
@@ -6569,6 +6815,7 @@ function buildAskGroup(qs, qid, meta) {
     stopTimer();
     card.dataset.done = '1';
     card.classList.add('timed-out');
+    releaseInteractionFocus(card);
     [prev, next, send, submitAll, input].forEach((el) => { if (el) el.disabled = true; });
     attachBtn.disabled = true;
     micBtn.disabled = true;
@@ -6614,6 +6861,7 @@ function buildAskGroup(qs, qid, meta) {
     teardown();
     askDraftDrop(qid);
     card.classList.add('done');
+    releaseInteractionFocus(card);
     card.innerHTML = doneHtml(answers2);          // 换成只读汇总
     // 提问期间底部输入框可能被同步填过内容 → 提交后清掉，避免残留
     const mainInput = $('#input');
@@ -6656,6 +6904,7 @@ function buildAskGroup(qs, qid, meta) {
       teardown();
       askDraftDrop(qid);
       card.classList.add('done');
+      releaseInteractionFocus(card);
       card.innerHTML = doneHtml(arr);
       toast('已交给 AI 决定', 'success');
       scrollToBottom(true);
@@ -6779,8 +7028,6 @@ function bindAskInputSync(card) {
 }
 
 // 历史回显：把 assistant 消息里保存的工具记录渲染出来
-const LAZY_TOOLS = 24;   // 历史消息里工具卡超过这个数才启用懒建卡
-const LAZY_VISIBLE = 12; // 懒建卡时首屏先直铺多少张，其余留占位等展开
 
 /* ---------------- archify 图卡（对话内嵌可交互 HTML） ----------------
    非 Agent 模式也能画图：后端把产物写到 data/archify/<sid>/，经 /archify/ 路由
@@ -7434,7 +7681,7 @@ function aiAvatar() {
   return av;
 }
 
-function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memory, tools, plan) {
+function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memory, tools, plan, runMeta) {
   const row = document.createElement('div');
   row.className = 'msg ai';
   if (typeof index === 'number') row.dataset.idx = index;
@@ -7444,7 +7691,7 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
   if (sources && sources.length) wrap.appendChild(buildSourcesBlock(sources, false));
   let planCard = null;
   if (plan && plan.steps && plan.steps.length) {
-    planCard = buildPlanCard(plan, planAllDone(plan));
+    planCard = buildPlanCard(plan, true);
     wrap.appendChild(planCard);
   }
 
@@ -7477,6 +7724,7 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     }
     appendExploreBatchCards(view.lastFlow || wrap, tools);
     appendDiagramCards(wrap, tools);
+    if (Array.isArray(view.asks)) view.asks.forEach((n) => pinInteractionCard(wrap, n));
     if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   } else {
     if (reasoning) wrap.appendChild(buildThinkBlock(reasoning, false));
@@ -7487,17 +7735,26 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     wrap.appendChild(c);
     secs.push(c);
   }
+  demoteAnswerPreamble(c);
+  if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   row.appendChild(av);
   row.appendChild(wrap);
   row._content = c;
   row._secs = secs;
   row._wrap = wrap;
   row._raw = rawText || '';
+  row._tools = Array.isArray(tools) ? tools : [];
   // 历史行也要挂上：否则「继续输出 / 断线」时 planRender 找不到旧卡，会再建一张。
   row._planCard = planCard;
   row._plan = planCard ? plan : null;
   row._planSteps = planCard ? plan.steps : [];
-  if (memory) wrap.appendChild(buildMemoryChip(memory, index));
+  const ev = ensureRunEvidence(row);
+  if (ev && sources && sources.length) {
+    const sbox = wrap.querySelector(':scope > .search-box, :scope > .sources');
+    if (sbox) ev.appendChild(sbox);
+  }
+  if (ev && memory) ev.appendChild(buildMemoryChip(memory, index));
+  else if (memory) wrap.appendChild(buildMemoryChip(memory, index));
   if (rawText) wrap.appendChild(buildActions(row, () => row._raw, index, 'ai'));
   if (usage) {
     const u = document.createElement('div');
@@ -7506,6 +7763,14 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     wrap.appendChild(u);
     row._usageEl = u;
   }
+  row._runMeta = runMeta || null;
+  if (typeof applyRunEnvelope === 'function') {
+    try { applyRunEnvelope(row, plan, runMeta || null); } catch (e) { /* 运行头增强失败不影响历史展示 */ }
+  }
+  if (typeof renderAnswerTldr === 'function') {
+    try { renderAnswerTldr(row, runMeta || null, null); } catch (e) { /* 摘要失败不影响正文 */ }
+  }
+  if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
   return row;
 }
 
@@ -7527,10 +7792,13 @@ function appendProcTime(head, ts) {
   const span = document.createElement('span');
   span.className = 'proc-ts';
   span.textContent = text;
-  // 工具事件直接铺在时间线上，箭头已跟到工具名后面；
-  // 时间戳放行尾，保持右侧时间列。
+  const tsNum = Number(ts);
+  if (Number.isFinite(tsNum) && tsNum > 0) span.dataset.ts = String(tsNum);
+  // 工具卡：时间收进 tool-main（桌面绝对定位到右上角，移动端落到副标题行）
   if (head.classList && head.classList.contains('tool-head')) {
-    head.appendChild(span);
+    const main = head.querySelector('.tool-main');
+    if (main) main.appendChild(span);
+    else head.appendChild(span);
     return;
   }
   const caret = head.querySelector('.tool-caret, .think-caret, .skcard-caret, .process-fold-caret');
@@ -7558,8 +7826,7 @@ function blockMetaOpen(text) {
 /* 把 blocks 还原成一条消息的结构（参考 DeepSeek Harness / Trae 的 part 流）：
    - `text` 按位置 / role 分成过程旁白与最终答案；
    - 整轮过程只生成一条连续时间线；思考 / 工具 / Skill / 子代理都是时间线节点；
-   - 有 step 元数据时在时间线上插「步骤 N」节点，不再按步骤切成多张折叠卡；
-   - 工具卡直接作为节点铺开，不再套工具组；
+   - 阶段按计划 / 工具语义分组为静态阶段头，全部工具直接建卡铺开；
    - 提问卡直接进正文流，收尾折叠后也能看到。
    返回 { segments, parts, asks, flows, lastFlow }。 */
 function buildBlocksView(blocks, timing, endKind, opts) {
@@ -7571,10 +7838,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   const contSteps = new Set(contMarks.map((x) => String(x && x.step)).filter(Boolean));
   const contSeen = new Set();
   const allTools = options.tools || [];
-  // 工具特别多时首屏只建前 N 张卡，其余留占位，展开再补（单条消息能从数千节点降到几十）
-  const lazyTools = allTools.length > LAZY_TOOLS;
-  // 多工具轮次不逐张自动展开短结果，避免时间线被几十段结果拉长。
-  const multiTools = allTools.length > 1;
   // 先判定每段文本是不是旁白，并记录每个步骤最后一段旁白：
   // 每个步骤最后一段旁白就是该步结论；不按字数 / 关键词猜。
   const narrationFlags = list.map((b, i) => {
@@ -7647,51 +7910,22 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   let flowBody = null;
   let flowToolCount = 0;
   let flowMs = 0;
-  // 折叠头统计 / 事件链按 blocks 预计算：懒建卡时 DOM 里只有首屏的卡，
-  // 但「N 步」「失败了几个」「碰过哪些文件」必须是整轮的完整口径。
+  // 折叠头统计 / 事件链按 blocks 预计算：整轮所有工具都直接建卡，
+  // 「N 步」「失败了几个」「碰过哪些文件」以完整口径统计。
   let flowStats = null;      // { steps, failed }
-  let flowKinds = null;      // 工具名计数，给动作摘要
-  let flowEvents = null;     // 「动作 + 目标」列表
   let flowBatches = null;    // 已统计过的后台批次，避免同一批次重复计步
-  let flowPending = null;    // [{slot, t, ts}] 当前流程里还没建卡的工具
-  let builtTools = 0;        // 已真正建卡的工具数（懒建卡首屏预算）
+  let flowActions = null;    // 动作链原始数据：{name,args,result,ok}，标题 / 事件链共用
   // 单条时间线：整轮所有过程事件进同一个 chat-flow；
   // 步骤边界只插一个「步骤 N」节点，不再另起折叠卡。
-  const stepKeys = [];
-  const stepSeen = new Set();
-  list.forEach((b) => {
-    if (!b || b.step == null) return;
-    const k = String(b.step);
-    if (!stepSeen.has(k)) { stepSeen.add(k); stepKeys.push(k); }
-  });
-  const multiStep = stepKeys.length > 1;
-  let curStepKey = null;
 
-  const makeToolCard = (t, ts) => {
+  const makeToolCard = (t, ts, step) => {
     const card = buildToolCard(t.tool, t.args);
     card.setAttribute('role', 'listitem');
+    if (step != null && step !== '') card.dataset.step = String(step);
     finishToolCard(card, { name: t.tool, args: t.args, result: t.result, undo: t.undo,
-                           write: t.write, ok: t.ok, ms: t.ms, lines: t.lines },
-                   { noInline: multiTools });
+                           write: t.write, ok: t.ok, ms: t.ms, lines: t.lines });
     appendProcTime(card.querySelector('.tool-head'), ts);
     return card;
-  };
-  // 首屏预算用完后留空占位；展开时按原位置替换成卡，时间线顺序不变。
-  const appendLazyChip = (body, pending) => {
-    if (!pending.length) return;
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'tool-lazy';
-    chip.textContent = '还有 ' + pending.length + ' 个工具 · 点击展开';
-    chip.onclick = () => {
-      pending.forEach((p) => {
-        if (!p.slot.parentNode) return;
-        p.slot.replaceWith(makeToolCard(p.t, p.ts));
-      });
-      pending.length = 0;
-      chip.remove();
-    };
-    body.appendChild(chip);
   };
   const ensureFlow = () => {
     if (flowBody) return flowBody;
@@ -7700,31 +7934,25 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     flowToolCount = 0;
     flowMs = 0;
     flowStats = { steps: 0, failed: 0 };
-    flowKinds = Object.create(null);
-    flowEvents = [];
+    flowActions = [];
     flowBatches = new Set();
-    flowPending = [];
     return flowBody;
   };
   const closeFlow = () => {
     if (flowBody && flowBody.childNodes.length) {
-      appendLazyChip(flowBody, flowPending);
-      // 时间线按列表语义朗读；懒展开入口是按钮，不占列表项。
+      // 时间线按列表语义朗读
       flowBody.setAttribute('role', 'list');
-      Array.from(flowBody.children).forEach((n) => {
-        if (!n.classList.contains('tool-lazy')) n.setAttribute('role', 'listitem');
-      });
+      Array.from(flowBody.children).forEach((n) => n.setAttribute('role', 'listitem'));
       flowBody._procStats = flowStats;
-      flowBody._procKinds = flowKinds;
-      flowBody._procEvents = flowEvents;
+      flowBody._procActions = flowActions || [];
       segments.push({ type: 'flow', body: flowBody, toolCount: flowToolCount, ms: flowMs,
-                      stats: flowStats, kinds: flowKinds, events: flowEvents });
+                      stats: flowStats, actions: flowActions || [] });
     }
     flowBody = null;
     flowToolCount = 0;
     flowMs = 0;
-    flowStats = null; flowKinds = null; flowEvents = null;
-    flowBatches = null; flowPending = null;
+    flowStats = null; flowActions = null;
+    flowBatches = null;
   };
   const pushNode = (node, isAsk) => {
     closeFlow();
@@ -7732,21 +7960,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     parts.push(node);
     if (isAsk) asks.push(node);
   };
-  // 步骤边界：第二步起在时间线上插一个轻量节点，第一步不加噪音。
-  const markStep = (step) => {
-    if (!multiStep || step == null || step === '') return;
-    const key = String(step);
-    if (key === curStepKey) return;
-    curStepKey = key;
-    if (stepKeys[0] === key) return;
-    const idx = stepKeys.indexOf(key);
-    const d = document.createElement('div');
-    d.className = 'step-node';
-    d.innerHTML = '<span class="step-node-label" role="heading" aria-level="3">步骤 '
-      + (idx + 1) + '</span>';
-    ensureFlow().appendChild(d);
-  };
-
   list.forEach((b, bi) => {
     if (!b || typeof b !== 'object') return;
     const bStepKey = b.step == null ? '' : String(b.step);
@@ -7762,7 +7975,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       segments.push({ type: 'node', node: dv });
     }
     if (b.kind === 'reasoning' && b.text) {
-      markStep(b.step);
       const body = ensureFlow();
       const prev = body.lastElementChild;
       // 连续思考（中间没有工具 / 旁白 / 步骤边界）合并成一块：长任务里
@@ -7801,12 +8013,13 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         if (!options.askReadonly && t.qid && !askCard.classList.contains('done')) {
           mountAskCard(askCard, t.qid);
         }
-        pushNode(askCard, true);
+        // 交互卡置顶显示、不打断过程流：只登记，不 closeFlow / 不进 segments。
+        parts.push(askCard);
+        asks.push(askCard);
         return;
       }
       if (isSkillTool(t.tool)) {
-        markStep(b.step);
-        const body = ensureFlow();
+          const body = ensureFlow();
         flowStats.steps += 1;
         if (t.ok === false) flowStats.failed += 1;
         if (typeof buildSkillCard === 'function') {
@@ -7821,8 +8034,7 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         return;
       }
       if (isBgExploreTool(t)) {
-        markStep(b.step);
-        const batch = String((t.args && t.args.batch) || '');
+          const batch = String((t.args && t.args.batch) || '');
         const body = ensureFlow();
         if (batch && !body.querySelector('.explore-batch-card[data-batch="' + batch + '"]')) {
           const card = buildExploreBatchCard(batch, t.args);
@@ -7837,27 +8049,20 @@ function buildBlocksView(blocks, timing, endKind, opts) {
         }
         return;
       }
-      markStep(b.step);
       const body = ensureFlow();
       flowStats.steps += 1;
       if (t.ok === false) flowStats.failed += 1;
-      flowKinds[t.tool] = (flowKinds[t.tool] || 0) + 1;
-      if (typeof toolEventText === 'function') {
-        flowEvents.push(toolEventText(t.tool, t.args));
-      }
+      flowActions.push({
+        name: String(t.tool || ''),
+        args: t.args || {},
+        result: String(t.result || '').slice(0, 800),
+        ok: t.ok !== false,
+        write: !!t.write,
+        ms: Number(t.ms) || 0,
+      });
       flowToolCount += 1;
       flowMs += parseInt(t.ms, 10) || 0;
-      if (lazyTools && builtTools >= LAZY_VISIBLE) {
-        // 懒建卡：先留占位，点「还有 N 个」时在原位置替换成卡
-        const slot = document.createElement('span');
-        slot.className = 'tool-slot';
-        slot.setAttribute('aria-hidden', 'true');
-        body.appendChild(slot);
-        flowPending.push({ slot: slot, t: t, ts: b.ts });
-        return;
-      }
-      body.appendChild(makeToolCard(t, b.ts));
-      builtTools += 1;
+      body.appendChild(makeToolCard(t, b.ts, b.step));
       return;
     }
     if (b.kind === 'text') {
@@ -7874,7 +8079,8 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       const conclusion = narration && lastNarrationStep[key] === bi
         && (lastProc == null || lastProc < bi);
       if (narration) {
-        if (blockMetaOpen(text)) {
+        const metaNarration = blockMetaOpen(text);
+        if (metaNarration) {
           if (seenMetaNarration) return;
           seenMetaNarration = true;
         }
@@ -7884,10 +8090,12 @@ function buildBlocksView(blocks, timing, endKind, opts) {
           const tsEl = document.createElement('span');
           tsEl.className = 'proc-ts';
           tsEl.textContent = clock;
+          const tsNum = Number(b.ts);
+          if (Number.isFinite(tsNum) && tsNum > 0) tsEl.dataset.ts = String(tsNum);
           d.insertBefore(tsEl, d.firstChild);
         }
         d.className = 'content proc-text' + (conclusion ? ' is-conclusion' : '');
-        markStep(b.step);
+        if (metaNarration) d.dataset.meta = '1';
         ensureFlow().appendChild(d);
       } else {
         d.className = 'content';
@@ -7924,11 +8132,8 @@ function buildBlocksView(blocks, timing, endKind, opts) {
           target.stats.steps += f.stats.steps;
           target.stats.failed += f.stats.failed;
         }
-        if (target.events && f.events) target.events.push(...f.events);
-        if (target.kinds && f.kinds) {
-          Object.keys(f.kinds).forEach((k) => {
-            target.kinds[k] = (target.kinds[k] || 0) + f.kinds[k];
-          });
+        if (Array.isArray(f.body._procActions)) {
+          target.body._procActions = (target.body._procActions || []).concat(f.body._procActions);
         }
       });
       for (let i = trailing.length - 1; i >= 0; i -= 1) segments.splice(trailing[i], 1);
@@ -8027,13 +8232,12 @@ function buildAiRowFromBlocks(m, index) {
   let searchBox = null;
   const trace = buildSearchTraceFromMessage(m);
   if (trace) {
-    // 刷新 / 重进窗口：按落库的 sources 重建搜索 trace，而不是只留一个「参考来源」块
+    // 刷新 / 重进窗口：按落库的 sources 重建搜索 trace；L3 证据统一挂到答案尾部
     searchBox = trace;
-    wrap.appendChild(trace);
   }
   let planCard = null;
   if (m.plan && m.plan.steps && m.plan.steps.length) {
-    planCard = buildPlanCard(m.plan, planAllDone(m.plan));
+    planCard = buildPlanCard(m.plan, true);
     wrap.appendChild(planCard);
   }
 
@@ -8043,12 +8247,13 @@ function buildAiRowFromBlocks(m, index) {
                                  foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
   view.segments.forEach((n) => wrap.appendChild(n));
-  const secs = [];
+  // 交互卡置顶且不折叠：历史回显同样移到 Header 上方
   const asks = [];
   view.parts.forEach((p) => {
     if (p.classList.contains('ask-card')) asks.push(p);
-    else secs.push(p);
   });
+  asks.forEach((n) => pinInteractionCard(wrap, n));
+  const secs = view.parts.filter((p) => !p.classList.contains('ask-card'));
   if (!secs.length) {
     // 正文全是过场旁白时，它们已经在过程折叠里了：答案区留空，别把全文再贴回来。
     // 只有真的没有任何正文块，才退回落库文本兜底。
@@ -8065,14 +8270,14 @@ function buildAiRowFromBlocks(m, index) {
   }
   appendExploreBatchCards(view.lastFlow || wrap, m.tools);   // 后台探索批次：在过程流里
   appendDiagramCards(wrap, m.tools);        // archify 图卡：内嵌可交互 HTML
-  // 结构化复核记录：独立折叠卡挂在正文下方，不混入过程折叠时间线。
+  // 验收复核：时间线节点 + 答案尾部 L3 汇总卡
   const historyReviews = reviewReportList(m.acceptance_reviews);
-  if (historyReviews.length) {
-    const reviewCard = buildReviewCard(historyReviews);
-    if (reviewCard) {
-      reviewCard.dataset.rowReview = '1';
-      wrap.appendChild(reviewCard);
-    }
+  if (historyReviews.length && view.flow) {
+    const recoveredFlags = reviewReportRecovered(historyReviews);
+    historyReviews.forEach((rep, i) => {
+      const node = buildReviewTimelineNode(rep, recoveredFlags[i]);
+      if (node) view.flow.appendChild(node);
+    });
   }
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   if (searchBox) {
@@ -8085,6 +8290,7 @@ function buildAiRowFromBlocks(m, index) {
     });
   }
   const c = secs[secs.length - 1];
+  demoteAnswerPreamble(c);
   ensureStepConnectors(wrap);
 
   row.appendChild(av);
@@ -8094,6 +8300,7 @@ function buildAiRowFromBlocks(m, index) {
   row._asks = asks;
   row._wrap = wrap;
   row._raw = m.content || '';
+  row._tools = m.tools || [];
   row._planCard = planCard;
   row._plan = planCard ? m.plan : null;
   row._planSteps = planCard ? m.plan.steps : [];
@@ -8108,7 +8315,21 @@ function buildAiRowFromBlocks(m, index) {
   row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
   row._flowTime = null;
   row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
-  if (m.memory) wrap.appendChild(buildMemoryChip(m.memory, index));
+  row._runMeta = m.run_meta || null;
+  if (typeof applyRunEnvelope === 'function') {
+    try { applyRunEnvelope(row, m.plan || null, m.run_meta || null); } catch (e) { /* 运行头增强失败不影响历史展示 */ }
+  }
+  // L3 证据与产物：答案尾部固定聚合（复核汇总 + 改动文件 + 来源 + 记忆）
+  const ev = ensureRunEvidence(row);
+  if (historyReviews.length) {
+    const reviewCard = buildReviewCard(historyReviews);
+    if (reviewCard) {
+      reviewCard.dataset.rowReview = '1';
+      if (ev) ev.insertBefore(reviewCard, ev.firstChild); else wrap.appendChild(reviewCard);
+    }
+  }
+  if (searchBox) (ev || wrap).appendChild(searchBox);
+  if (m.memory) (ev || wrap).appendChild(buildMemoryChip(m.memory, index));
   // 空内容也建操作条：中断 / 报错的轮次没有正文，但「继续输出 / 重新发言 /
   // 上下文压缩」仍要能操作（圆环只挂在 .msg-actions 上）。
   wrap.appendChild(buildActions(row, () => row._raw, index, 'ai'));
@@ -8134,11 +8355,11 @@ function buildLiveRow(sid, live) {
   wrap.className = 'content-wrap';
   let planCard = null;
   if (live.plan && live.plan.steps && live.plan.steps.length) {
-    planCard = buildPlanCard(live.plan, planAllDone(live.plan));
+    planCard = buildPlanCard(live.plan, true);
     wrap.appendChild(planCard);
   }
   const view = buildBlocksView(live.blocks, live.timing, '',
-                               { tools: live.tools || [], open: true });
+                               { tools: live.tools || [], open: false });
   view.segments.forEach((n) => wrap.appendChild(n));
   const secs = [];
   const asks = [];
@@ -8146,14 +8367,17 @@ function buildLiveRow(sid, live) {
     if (p.classList.contains('ask-card')) asks.push(p);
     else secs.push(p);
   });
+  asks.forEach((n) => pinInteractionCard(wrap, n));
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   row.appendChild(av);
   row.appendChild(wrap);
   row._content = secs[secs.length - 1] || null;
+  demoteAnswerPreamble(row._content);
   row._secs = secs;
   row._asks = asks;
   row._wrap = wrap;
   row._raw = live.text || '';
+  row._tools = Array.isArray(live.tools) ? live.tools : [];
   row._planCard = planCard;
   row._plan = live.plan || null;
   row._planSteps = planCard ? live.plan.steps : [];
@@ -8167,6 +8391,13 @@ function buildLiveRow(sid, live) {
   row._flowMeta = lastFlow ? lastFlow.wrap.querySelector('.process-fold-meta') : null;
   row._flowTime = null;
   row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
+  row._runMeta = live.run_meta || null;
+  if (typeof renderAnswerTldr === 'function') {
+    try { renderAnswerTldr(row, live.run_meta || null, live.end_reason || null); } catch (e) { /* 摘要失败不影响实时展示 */ }
+  }
+  if (typeof applyRunEnvelope === 'function') {
+    try { applyRunEnvelope(row, live.plan || null, live.run_meta || null); } catch (e) { /* 运行头增强失败不影响实时展示 */ }
+  }
   return row;
 }
 
@@ -8352,11 +8583,16 @@ function rowForMsg(msgs, idx) {
   const row = (m.blocks && m.blocks.length)
     ? buildAiRowFromBlocks(m, idx)
     : buildAiRow(safeRenderMarkdown(m.content), m.content, idx, m.reasoning,
-                 m.sources, m.usage, m.memory, m.tools, m.plan);
+                 m.sources, m.usage, m.memory, m.tools, m.plan, m.run_meta);
+  // 答案首屏 TL;DR：优先 run_meta.tldr，其次结束原因摘要（旧消息没有就留空）
+  if (typeof renderAnswerTldr === 'function') {
+    try { renderAnswerTldr(row, m.run_meta || null, m.end_reason || null); } catch (e) { /* 摘要失败不影响正文 */ }
+  }
   // 显式引用已经显示在用户气泡上，这里只保留自动检索的条目，避免重复
   const autoRefs = (m.references || []).filter((r) => r && r.auto);
   if (autoRefs.length) {
-    row._wrap.appendChild(buildReferencesBlock(autoRefs));
+    const ev = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(row) : null;
+    (ev || row._wrap).appendChild(buildReferencesBlock(autoRefs));
   }
   // 旧路径（buildAiRow）拿不到 timing，统一在这里补「N 次调用累计」的口径。
   if (row._usageEl && m.usage) {
@@ -8380,6 +8616,7 @@ function rowForMsg(msgs, idx) {
       /* 卡片失败不影响消息本身 */
     }
   }
+  if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
   return row;
 }
 
@@ -8747,6 +8984,105 @@ function bindAutoOlderLoader() {
 }
 bindAutoOlderLoader();
 
+/* 答案开头的纯元描述（如「已修复并验证完成，以下是汇报。」）会抢走首屏焦点：
+   渲染后把它隐藏，让答案直接以结论/正文结构开始；raw 仍保留，复制与重试不丢原句。 */
+function isAnswerPreambleText(raw) {
+  const t = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 80) return false;
+  const core = t.replace(/[，,。.；;：:！!？?\s]/g, '');
+  if (!core) return false;
+  if (/^(已|任务|本轮|这次|以上|复核|工作)/.test(core)
+      && /(汇报|总结|说明|报告|执行结果|结果|结论)$/.test(core)
+      && /(完成|收尾|修复|处理|结束|复核)/.test(core)) return true;
+  if (/^(任务|本轮|这次)?(已)?(完成|收尾|结束|处理完成|修复完成)(了)?$/.test(core)) return true;
+  if (/^(已|任务|本轮|这次).{0,12}(完成|收尾|结束)$/.test(core)) return true;
+  if (/^复核结论(是|为|如下)?$/.test(core)) return true;
+  return false;
+}
+
+function demoteAnswerPreamble(root) {
+  if (!root || !root.children) return;
+  let checked = 0;
+  const kids = Array.from(root.children);
+  for (const el of kids) {
+    if (!el || !el.tagName) continue;
+    if (el.classList && el.classList.contains('md-toc')) continue;
+    const tag = String(el.tagName).toLowerCase();
+    if (tag === 'details' && el.classList && el.classList.contains('md-toc')) continue;
+    if (tag !== 'p' && tag !== 'div') break;
+    const text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    checked += 1;
+    if (checked > 2) break;
+    if (isAnswerPreambleText(text)) {
+      el.classList.add('answer-preamble');
+      el.hidden = true;
+      continue;
+    }
+    break;
+  }
+}
+
+/* TL;DR：答案开头的结论摘要（最多 3 条），只做分句与截断，不编造内容。
+   优先服务端 run_meta.tldr，其次结束原因摘要，旧数据没有就返回空（可选块）。 */
+function tldrTextItems(raw) {
+  const text = String(raw || '')
+    .replace(/^本轮由模型声明完成[:：]\s*/, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[>*_`~]/g, '')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return [];
+  const parts = text.split(/(?<=[。！？!?；;])\s*/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    out.push(p.length > 96 ? p.slice(0, 95) + '…' : p);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function tldrItemsFor(meta, endReason) {
+  const metaTldr = meta && Array.isArray(meta.tldr)
+    ? meta.tldr.map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+  if (metaTldr.length) return metaTldr.slice(0, 3);
+  if (endReason && typeof endReason === 'object') {
+    const items = tldrTextItems(endReason.summary || endReason.text || '');
+    if (items.length) return items;
+  }
+  return [];
+}
+
+function renderAnswerTldr(row, meta, endReason) {
+  const c = row && row._content;
+  if (!c || !c.querySelector) return;
+  const old = c.querySelector(':scope > .answer-tldr');
+  if (old) old.remove();
+  const items = tldrItemsFor(meta, endReason);
+  if (!items.length) return;
+  const box = document.createElement('section');
+  box.className = 'answer-tldr';
+  box.setAttribute('aria-label', '结论摘要');
+  const eyebrow = document.createElement('div');
+  eyebrow.className = 'answer-tldr-eyebrow';
+  eyebrow.textContent = '摘要 · TL;DR';
+  const ul = document.createElement('ul');
+  items.forEach((it) => {
+    const li = document.createElement('li');
+    li.textContent = it;
+    ul.appendChild(li);
+  });
+  box.appendChild(eyebrow);
+  box.appendChild(ul);
+  const toc = c.querySelector(':scope > .md-toc');
+  if (toc && toc.nextSibling) c.insertBefore(box, toc.nextSibling);
+  else if (toc) c.appendChild(box);
+  else c.insertBefore(box, c.firstChild);
+}
+
 // 长回答的目录：h2/h3 ≥ 3 个（或 h1–h4 至少 2 个且正文较长）时，在正文最上方插一个可折叠目录。
 // 只做「跳转」，不改 Markdown 渲染结果；历史消息与流式收尾共用。
 let _tocSeq = 0;
@@ -8826,6 +9162,7 @@ function setTocOpen(box, open) {
 }
 
 function renderMessages(fromIndex, forceWindow, opts) {
+  if (typeof closeRunSheets === 'function') closeRunSheets();
   const chat = $('#chat');
   const expanding = typeof fromIndex === 'number';
   const keepScroll = !!(opts && opts.keepScroll);   // 后台事件刷新：保持用户当前阅读位置

@@ -59,11 +59,10 @@
       seq: ++seq,
     };
     if (stopAt) body.stop_at = stopAt;
-    const token = typeof TOKEN !== 'undefined' ? TOKEN : '';
     try {
       fetch('/api/activity/ping', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': token },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
         keepalive: state !== 'active',
       }).catch(function () { /* 计时失败不影响正常使用 */ });

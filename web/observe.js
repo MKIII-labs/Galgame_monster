@@ -51,7 +51,7 @@ async function loadObserve() {
     let qs = '?days=' + observeDays;
     if (observeSubject) qs += '&subject=' + encodeURIComponent(observeSubject);
     if (observeTopic) qs += '&topic=' + encodeURIComponent(observeTopic);
-    const res = await fetch('/api/observe' + qs, { headers: { 'X-Auth-Token': TOKEN } });
+    const res = await fetch('/api/observe' + qs, { headers: authHeaders() });
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || '加载失败');
     renderObserve(data);

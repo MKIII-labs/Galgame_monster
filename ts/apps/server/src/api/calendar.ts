@@ -2,10 +2,7 @@
 import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
-  createEvent,
   dayStart,
-  deleteEvent,
-  deleteOccurrence,
   exportIcs,
   getEvent,
   importIcs,
@@ -13,9 +10,9 @@ import {
   moveOccurrence,
   parseTime,
   purgeExpired,
-  updateEvent,
   updateOccurrence,
 } from "../domain/calendar.ts";
+import { createAgendaItem, deleteAgendaItem, updateAgendaItem } from "../domain/agendaWrite.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -47,18 +44,8 @@ route("/api/calendar/events")(async (h) => {
 
   if (op === "create") {
     try {
-      const ev = createEvent({
-        title: body["title"],
-        start_at: body["start_at"],
-        end_at: body["end_at"],
-        all_day: Boolean(body["all_day"]),
-        location: body["location"] ?? "",
-        notes: body["notes"] ?? "",
-        rrule: body["rrule"] ?? "",
-        remind_before: body["remind_before"] ?? 0,
-        session_id: body["session_id"] ?? "",
-      });
-      return jsonResponse({ ok: true, event: ev }, 200, h.req);
+      const out = createAgendaItem({ ...body, type: "event" });
+      return jsonResponse({ ok: true, event: out["event"] }, 200, h.req);
     } catch (err) {
       return bad(h, (err as Error).message);
     }
@@ -67,23 +54,16 @@ route("/api/calendar/events")(async (h) => {
   if (op === "update") {
     const eid = String(body["id"] ?? "").trim();
     if (!eid) return bad(h, "缺少 id");
-    const fields: Dict = {};
-    for (const [k, v] of Object.entries(body)) {
-      if (k !== "op" && k !== "id") fields[k] = v;
-    }
-    const ev = updateEvent(eid, fields);
-    if (!ev) return bad(h, "找不到日程", 404);
-    return jsonResponse({ ok: true, event: ev }, 200, h.req);
+    const out = updateAgendaItem({ ...body, type: "event" });
+    if (!out) return bad(h, "找不到日程", 404);
+    return jsonResponse({ ok: true, event: out["event"] }, 200, h.req);
   }
 
   if (op === "delete") {
     const eid = String(body["id"] ?? "").trim();
     if (!eid) return bad(h, "缺少 id");
-    const occ = body["occurrence_at"];
-    if (body["scope"] === "one" && occ) {
-      return jsonResponse({ ok: deleteOccurrence(eid, occ) }, 200, h.req);
-    }
-    return jsonResponse({ ok: deleteEvent(eid) }, 200, h.req);
+    const out = deleteAgendaItem({ ...body, type: "event" });
+    return jsonResponse({ ok: Boolean(out["removed"]) }, 200, h.req);
   }
 
   if (op === "move_occurrence" || op === "update_occurrence") {

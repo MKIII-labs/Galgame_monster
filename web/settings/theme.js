@@ -43,7 +43,7 @@ function syncWindowChrome() {
     try {
       fetch('/api/window/theme', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ theme: c.dark ? 'dark' : 'light', bg: c.bg }),
       }).catch(() => {});
     } catch (e) { /* 忽略 */ }

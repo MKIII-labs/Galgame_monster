@@ -146,6 +146,15 @@ async function main(): Promise<void> {
     && fallback[0]["source"] === "task" && fallback[0]["source_id"] === task2["id"]
     && fallback[0]["readonly"] === true, JSON.stringify(fallback));
 
+  const withEvents = await post(base, "/api/agenda", {
+    start_at: baseAt - 3600, end_at: baseAt + 86400, include_events: true,
+  });
+  check("include_events 返回原始日历事件", withEvents["ok"] === true
+    && Array.isArray(withEvents["events"])
+    && (withEvents["events"] as unknown[]).length === 3
+    && (withEvents["events"] as Dict[]).every((e) => e["occurrence_at"] !== undefined),
+    JSON.stringify({ n: Array.isArray(withEvents["events"]) ? withEvents["events"].length : -1 }));
+
   const badRange = await post(base, "/api/agenda", {
     start_at: baseAt + 7200, end_at: baseAt,
   });
@@ -157,6 +166,102 @@ async function main(): Promise<void> {
   });
   check("超长范围返回 400", tooWide["ok"] === false && tooWide["__status"] === 400,
     JSON.stringify(tooWide));
+
+  // ---------------- P3-1 统一写入口（/api/agenda op=create/update/delete/complete/toggle） ----------------
+  const wBase = baseAt + 2 * 86400;
+
+  const uwEvent = await post(base, "/api/agenda", {
+    op: "create", type: "event", title: "统一事件", start_at: wBase, end_at: wBase + 3600,
+  });
+  const uwEventId = String(((uwEvent["event"] ?? {}) as Dict)["id"] ?? "");
+  check("统一议程创建事件", uwEvent["ok"] === true && uwEvent["kind"] === "event"
+    && uwEventId.startsWith("e_"), JSON.stringify(uwEvent).slice(0, 200));
+
+  const uwEventUpd = await post(base, "/api/agenda", {
+    op: "update", type: "event", id: uwEventId, title: "统一事件2",
+  });
+  check("统一议程更新事件", uwEventUpd["ok"] === true
+    && ((uwEventUpd["event"] ?? {}) as Dict)["title"] === "统一事件2",
+    JSON.stringify(uwEventUpd).slice(0, 200));
+
+  const uwTask = await post(base, "/api/agenda", {
+    op: "create", type: "task", title: "统一任务", due_at: wBase + 7200, session_id: "s_agenda",
+  });
+  const uwTaskObj = (uwTask["task"] ?? {}) as Dict;
+  const uwTaskId = String(uwTaskObj["id"] ?? "");
+  const uwDueEventId = String(((uwTaskObj["meta"] ?? {}) as Dict)["event_id"] ?? "");
+  check("统一议程创建任务并镜像截止日程", uwTask["ok"] === true && uwTask["kind"] === "task"
+    && uwTaskId.startsWith("k_") && uwDueEventId.startsWith("e_"),
+    JSON.stringify(uwTask).slice(0, 300));
+
+  const uwTaskUpd = await post(base, "/api/agenda", {
+    op: "update", type: "task", id: uwTaskId, title: "统一任务2", due_at: wBase + 9000,
+  });
+  const uwTaskUpdObj = (uwTaskUpd["task"] ?? {}) as Dict;
+  const uwNewDueEventId = String(((uwTaskUpdObj["meta"] ?? {}) as Dict)["event_id"] ?? "");
+  check("统一议程更新任务并重建截止日程", uwTaskUpd["ok"] === true
+    && uwTaskUpdObj["title"] === "统一任务2" && Number(uwTaskUpdObj["due_at"]) === wBase + 9000
+    && Boolean(uwNewDueEventId) && uwNewDueEventId !== uwDueEventId,
+    JSON.stringify(uwTaskUpd).slice(0, 300));
+
+  const uwDone = await post(base, "/api/agenda", { op: "complete", type: "task", id: uwTaskId });
+  const closedEv = await post(base, "/api/calendar/events", { op: "get", id: uwNewDueEventId });
+  check("统一议程完成任务并关闭截止日程", uwDone["ok"] === true
+    && ((uwDone["task"] ?? {}) as Dict)["status"] === "done"
+    && ((closedEv["event"] ?? {}) as Dict)["status"] === "done",
+    JSON.stringify({ done: uwDone["ok"], ev: closedEv }).slice(0, 300));
+
+  const uwRem = await post(base, "/api/agenda", {
+    op: "create", type: "reminder", session_id: "s_agenda", at: wBase + 10800, text: "统一提醒",
+  });
+  const uwRemEv = (uwRem["event"] ?? {}) as Dict;
+  const uwRemId = String(uwRemEv["id"] ?? "");
+  check("统一议程创建提醒并入日程", uwRem["ok"] === true && uwRem["kind"] === "reminder"
+    && uwRemEv["source"] === "legacy_reminder"
+    && String(uwRemEv["source_id"] ?? "") === String(uwRem["task_id"] ?? ""),
+    JSON.stringify(uwRem).slice(0, 300));
+
+  const uwOff = await post(base, "/api/agenda", {
+    op: "toggle", type: "reminder", id: uwRemId, enabled: false,
+  });
+  const uwOn = await post(base, "/api/agenda", {
+    op: "toggle", type: "reminder", id: uwRemId, enabled: true,
+  });
+  check("统一议程启停旧提醒镜像", uwOff["ok"] === true
+    && ((uwOff["event"] ?? {}) as Dict)["status"] === "done"
+    && uwOn["ok"] === true && ((uwOn["event"] ?? {}) as Dict)["status"] === "active",
+    JSON.stringify({ off: uwOff["ok"], on: uwOn["ok"] }));
+
+  const uwRemDel = await post(base, "/api/agenda", {
+    op: "delete", type: "reminder", id: uwRemId,
+  });
+  check("统一议程删除提醒", uwRemDel["ok"] === true && uwRemDel["removed"] === true,
+    JSON.stringify(uwRemDel));
+
+  const uwEvDel = await post(base, "/api/agenda", {
+    op: "delete", type: "event", id: uwEventId,
+  });
+  check("统一议程删除事件", uwEvDel["ok"] === true && uwEvDel["removed"] === true,
+    JSON.stringify(uwEvDel));
+
+  // 独立提醒（tasks.json）也能从统一入口删除
+  const uwSched = await post(base, "/api/tasks", {
+    op: "add", session_id: "s_agenda", at: wBase + 14400, text: "独立提醒",
+  });
+  const uwSchedId = String(((uwSched["task"] ?? {}) as Dict)["id"] ?? "");
+  const uwSchedDel = await post(base, "/api/agenda", {
+    op: "delete", type: "reminder", id: uwSchedId,
+  });
+  const uwTasksAfter = await post(base, "/api/tasks", { op: "list" });
+  check("统一议程删除独立提醒", uwSchedDel["ok"] === true && uwSchedDel["removed"] === true
+    && !((uwTasksAfter["tasks"] ?? []) as Dict[]).some((t) => t["id"] === uwSchedId),
+    JSON.stringify({ del: uwSchedDel, n: ((uwTasksAfter["tasks"] ?? []) as unknown[]).length }));
+
+  const uwBadOp = await post(base, "/api/agenda", { op: "nope" });
+  const uwBadType = await post(base, "/api/agenda", { op: "create", type: "unknown", title: "x" });
+  check("统一议程非法操作/类型返回 400", uwBadOp["ok"] === false && uwBadOp["__status"] === 400
+    && uwBadType["ok"] === false && uwBadType["__status"] === 400,
+    JSON.stringify({ op: uwBadOp, type: uwBadType }));
 
   if (failures.length) {
     console.log("FAIL agenda-api");

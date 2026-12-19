@@ -4,6 +4,7 @@
  *
  * 对齐 app/api/reader.py；Word / PPT 走 docparse 的段落流，版式导出为近似实现。
  */
+import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { jsonResponse, SECURITY_HEADERS, textResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
@@ -16,9 +17,10 @@ import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import {
   cropPng, formulaAiAvailable, loadGlossary, loadUserGlossary, mergedGlossary, parseDocument,
-  readPdfBytes, recognizeFormula, ReaderError, resolveDoc, saveGlossary, saveUserGlossary,
-  searchBlocks,
+  recognizeFormula, ReaderError, resolveDoc, saveGlossary, saveUserGlossary,
+  searchBlocks, validateDocPath,
 } from "../domain/reader.ts";
+import { uploadPath } from "../domain/uploads.ts";
 import {
   cancelJob, ensureGlossary, jobSnapshot, loadTranslations, startTranslate,
 } from "../domain/reader_translate.ts";
@@ -41,13 +43,27 @@ function sessionSandbox(body: Dict): { sandbox: string } | Response {
   return { sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]) };
 }
 
+const UPLOAD_PREFIX = "@upload/";
+
+/** 解析阅读器文档：普通路径走用户沙箱；@upload/文件名 走当前会话的聊天附件目录。 */
+function readerAbs(body: Dict, g: { sandbox: string }): string {
+  const raw = str(body["path"]);
+  if (raw.startsWith(UPLOAD_PREFIX)) {
+    const name = raw.slice(UPLOAD_PREFIX.length);
+    const up = uploadPath(str(body["session_id"]), name);
+    if (!up) throw new ReaderError("附件不存在或已被清理");
+    return validateDocPath(up, name);
+  }
+  return resolveDoc(g.sandbox, raw);
+}
+
 route("/api/reader/open")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   const rel = str(body["path"]);
   try {
-    const abs = resolveDoc(g.sandbox, rel);
+    const abs = readerAbs(body, g);
     const meta = await parseDocument(abs, Boolean(body["force"]), rel, {
       ocr: Boolean(body["ocr"]),
     });
@@ -90,7 +106,7 @@ route("/api/reader/file")(async (h) => {
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   try {
-    const data = readPdfBytes(g.sandbox, body["path"]);
+    const data = readFileSync(readerAbs(body, g));
     return new Response(data, {
       status: 200,
       headers: {
@@ -112,7 +128,7 @@ route("/api/reader/search")(async (h) => {
   const rel = str(body["path"]);
   const q = str(body["q"]).trim();
   try {
-    const abs = resolveDoc(g.sandbox, rel);
+    const abs = readerAbs(body, g);
     const meta = await parseDocument(abs, false, rel);
     if (!q) return jsonResponse({ ok: true, items: [], total: 0, truncated: false }, 200, h.req);
     const res = searchBlocks(meta, q);
@@ -162,7 +178,7 @@ route("/api/reader/glossary")(async (h) => {
   const lang = str(body["lang"]) || "zh";
   const action = str(body["action"]);
   try {
-    const abs = resolveDoc(g.sandbox, body["path"]);
+    const abs = readerAbs(body, g);
     const payload = (): Dict => {
       const merged = mergedGlossary(abs, lang);
       const doc = loadGlossary(abs, lang);
@@ -228,7 +244,7 @@ route("/api/reader/references")(async (h) => {
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   try {
-    const abs = resolveDoc(g.sandbox, body["path"]);
+    const abs = readerAbs(body, g);
     const meta = await parseDocument(abs, false, str(body["path"]));
     return jsonResponse({
       ok: true,
@@ -250,7 +266,7 @@ route("/api/reader/anno/save")(async (h) => {
   if (g instanceof Response) return g;
   const rel = str(body["path"]);
   try {
-    resolveDoc(g.sandbox, rel);
+    readerAbs(body, g);
   } catch {
     return bad(h, "文件不存在");
   }
@@ -291,7 +307,7 @@ route("/api/reader/anno/delete")(async (h) => {
   if (g instanceof Response) return g;
   const rel = str(body["path"]);
   try {
-    resolveDoc(g.sandbox, rel);
+    readerAbs(body, g);
   } catch {
     return bad(h, "文件不存在");
   }
@@ -311,7 +327,7 @@ route("/api/reader/crop")(async (h) => {
     return bad(h, "参数不对");
   }
   try {
-    const abs = resolveDoc(g.sandbox, body["path"]);
+    const abs = readerAbs(body, g);
     const png = await cropPng(abs, page, rect);
     return new Response(png, {
       status: 200,
@@ -337,7 +353,7 @@ route("/api/reader/formula")(async (h) => {
     return bad(h, "参数不合法");
   }
   try {
-    const abs = resolveDoc(g.sandbox, body["path"]);
+    const abs = readerAbs(body, g);
     const latex = await recognizeFormula(abs, page, rect);
     return jsonResponse({ ok: true, latex }, 200, h.req);
   } catch (e) {
@@ -355,7 +371,7 @@ route("/api/reader/translate")(async (h) => {
   let abs: string;
   let meta: Dict;
   try {
-    abs = resolveDoc(g.sandbox, body["path"]);
+    abs = readerAbs(body, g);
     meta = await parseDocument(abs, false, str(body["path"]));
   } catch (e) {
     if (e instanceof ReaderError) return bad(h, e.message);
@@ -463,7 +479,7 @@ route("/api/reader/export")(async (h) => {
   let abs: string;
   let meta: Dict;
   try {
-    abs = resolveDoc(g.sandbox, body["path"]);
+    abs = readerAbs(body, g);
     meta = await parseDocument(abs, false, str(body["path"]));
   } catch (e) {
     if (e instanceof ReaderError) return bad(h, e.message);

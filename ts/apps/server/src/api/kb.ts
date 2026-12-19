@@ -3,6 +3,7 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { loadKb, loadKbIndex } from "../domain/kb.ts";
+import { searchKnowledge } from "../domain/knowledgeSearch.ts";
 import { tagList } from "../domain/tags.ts";
 import {
   MAX_KB_PROMPT, deleteKb, isProfileKb, kbMarkdown, kbStats, newKb, saveKb, setKbWrite,
@@ -32,24 +33,11 @@ route("/api/kb/list")((h) => {
 
 route("/api/kb/nodes")(async (h) => {
   const body = await h.body();
-  const q = String(body["q"] ?? "").trim().toLowerCase();
-  const items: Array<{ kb: unknown; node: unknown; title: string; category: string }> = [];
-  for (const item of loadKbIndex().kbs ?? []) {
-    const kb = loadKb(item.id);
-    if (!kb) continue;
-    for (const n of (kb.nodes ?? []) as Array<Record<string, unknown>>) {
-      const title = String(n["title"] ?? "").trim();
-      if (!title) continue;
-      const cat = String(n["category"] ?? "");
-      const tags = (Array.isArray(n["tags"]) ? n["tags"] : []).map(String);
-      const aliases = (Array.isArray(n["aliases"]) ? n["aliases"] : []).map(String);
-      const hay = [title, cat, String(n["content"] ?? ""), ...tags, ...aliases]
-        .join("\n").toLowerCase();
-      if (q && !hay.includes(q)) continue;
-      items.push({ kb: item.id, node: n["id"], title, category: cat });
-      if (items.length >= 200) return jsonResponse({ ok: true, items }, 200, h.req);
-    }
-  }
+  const q = String(body["q"] ?? "").trim();
+  const out = searchKnowledge(q, { types: ["kb_node"], limit: 200, list: true });
+  const items = out.items.map((hit) => ({
+    kb: hit.kb_id, node: hit.node_id, title: hit.title, category: hit.category || "",
+  }));
   return jsonResponse({ ok: true, items }, 200, h.req);
 });
 

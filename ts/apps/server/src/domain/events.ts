@@ -21,7 +21,7 @@ const SID_RE = /[^A-Za-z0-9_-]/g;
 const MAX_BYTES = 64 * 1024 * 1024;
 const LAST_CAP = 64;
 const MSG_FIELDS = ["blocks", "timing", "usage", "end_reason", "interrupted",
-  "plan", "sources", "memory", "ctx_cut", "_progress"];
+  "plan", "sources", "memory", "ctx_cut", "_progress", "run_meta"];
 
 export function safeSid(sid: unknown): string {
   return String(sid ?? "").trim().replace(SID_RE, "_").slice(0, 80);

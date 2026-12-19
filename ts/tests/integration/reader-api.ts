@@ -53,6 +53,9 @@ function makePdf(lines: string[]): Uint8Array {
 const pdfBytes = makePdf(["Hello Reader", "Second line here"]);
 writeFileSync(resolve(box, "doc.pdf"), pdfBytes);
 writeFileSync(resolve(box, "page.txt"), "not a pdf\n", "utf8");
+// 聊天附件位于 data/uploads/<sid>/：验证阅读器 @upload/ 前缀可直接打开
+mkdirSync(resolve(dataDir, "uploads", SID), { recursive: true });
+writeFileSync(resolve(dataDir, "uploads", SID, "attach.pdf"), makePdf(["Hello Upload"]));
 writeFileSync(resolve(box, "fake.docx"), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
 
 /** 生成一份最小合法 docx（word/document.xml 里每段一个 <w:p>）。 */
@@ -171,6 +174,25 @@ async function main(): Promise<void> {
     && ((ocrNoop["scan_pages"] as unknown[]) ?? []).length === 0
     && ((ocrNoop["blocks"] as Dict[]) ?? []).length === 1,
     JSON.stringify({ ok: ocrNoop["ok"], used: ocrNoop["ocr_used"], scan: ocrNoop["scan_pages"] }));
+
+  // 聊天附件统一入口：@upload/<文件名> 走 data/uploads/<sid>/
+  const upOpen = await post(base, "/api/reader/open", { path: "@upload/attach.pdf" });
+  check("阅读器打开聊天附件", upOpen["ok"] === true && upOpen["file_type"] === "pdf"
+    && upOpen["name"] === "attach.pdf"
+    && ((upOpen["blocks"] as Dict[]) ?? []).some((b) => String(b["text"]).includes("Hello Upload")),
+    JSON.stringify({ ok: upOpen["ok"], name: upOpen["name"], err: upOpen["error"] }));
+  const upFile = await fetch(`${base}/api/reader/file`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+    body: JSON.stringify({ session_id: SID, path: "@upload/attach.pdf" }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const upBytes = new Uint8Array(await upFile.arrayBuffer());
+  check("阅读器原始字节支持聊天附件", upFile.status === 200
+    && upBytes.length > 0 && String.fromCharCode(...upBytes.slice(0, 5)) === "%PDF-", String(upFile.status));
+  const upBad = await post(base, "/api/reader/open", { path: "@upload/../secret.pdf" });
+  check("附件路径拒绝目录穿越", upBad["ok"] === false && upBad["__status"] === 400,
+    JSON.stringify(upBad));
 
   const found = await post(base, "/api/reader/search", { path: "doc.pdf", q: "second" });
   const hits = (found["items"] as Dict[]) ?? [];
@@ -312,7 +334,7 @@ async function main(): Promise<void> {
   } catch {
     cacheCount = 0;
   }
-  check("解析缓存写入", cacheCount === 2, String(cacheCount));
+  check("解析缓存写入", cacheCount === 3, String(cacheCount));
 
   if (failures.length) {
     console.log("FAIL reader-api");

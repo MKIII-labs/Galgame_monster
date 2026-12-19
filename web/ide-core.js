@@ -1112,7 +1112,7 @@ async function ideAiFetch(rel, model, position, token) {
   try {
     const res = await fetch('/api/ide/complete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         session_id: state.sessions.current, path: rel,
         language: model.getLanguageId(), prefix: prefix, suffix: suffix,
@@ -1775,12 +1775,10 @@ async function ideDuplicate(paths) {
 function ideCopyPath(paths) {
   const text = (paths || []).join('\n');
   if (!text) return;
-  const done = () => toast('已复制路径');
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done).catch(() => window.prompt('复制路径：', text));
-  } else {
-    window.prompt('复制路径：', text);
-  }
+  copyText(text).then((ok) => {
+    if (ok) toast('已复制路径');
+    else window.prompt('复制路径：', text);
+  });
 }
 
 async function ideRevealPath(rel) {
@@ -4195,7 +4193,7 @@ async function ideMdFetchImageData(sid, path) {
   try {
     const res = await fetch('/api/sandbox/raw', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, path: path }),
     });
     if (!res.ok) return '';
@@ -4698,6 +4696,13 @@ function ideReviewCounts(name, args) {
   }
   if (name === 'apply_worktree') {     // 隔离工作区回写：增删行数由后端算好
     return { adds: Number(args.adds) || 0, dels: Number(args.dels) || 0 };
+  }
+  if (name === 'multi_edit') {         // 批量替换：逐条累计新旧文本行数
+    const edits = Array.isArray(args.edits) ? args.edits : [];
+    return edits.reduce((acc, e) => ({
+      adds: acc.adds + lines(e && e.new),
+      dels: acc.dels + lines(e && e.old),
+    }), { adds: 0, dels: 0 });
   }
   return { adds: 0, dels: 0 };
 }
@@ -5379,11 +5384,26 @@ function ideReviewOpenInIde() {
   ideChangedOpen(it);
 }
 
+/* 产物卡归入答案尾部的 L3 证据区：复核汇总之后、来源 / 记忆之前。 */
+function placeArtifactInEvidence(box, el) {
+  if (!box || !el) return;
+  let anchor = null;
+  box.querySelectorAll(':scope > .review-card').forEach((r) => { anchor = r.nextSibling; });
+  if (anchor) box.insertBefore(el, anchor);
+  else box.insertBefore(el, box.firstChild);
+}
+
 /* 卡片挂在「正文之后、操作条/等待提示之前」：回合结束时正文 / 过程折叠会重排一次，
    每次刷新都重新定位，避免卡片被排到过程区上面或落到「正在生成」提示下面。 */
 function ideChangedPlace(c) {
   const wrap = c && c.row && c.row._wrap;
   if (!wrap || !c.el) return;
+  const box = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(c.row) : null;
+  if (box) {
+    placeArtifactInEvidence(box, c.el);
+    if (typeof placeRunEvidence === 'function') placeRunEvidence(c.row);
+    return;
+  }
   let anchor = null;
   for (let i = 0; i < wrap.children.length; i++) {
     const n = wrap.children[i];
@@ -5399,20 +5419,94 @@ function ideChangedPlace(c) {
 
 /* 单行文件（live 审阅卡与历史回显卡共用同一套排版 / 点击行为）。 */
 function ideChangedRowEl(g) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'fc-file';
-  row.title = g.path;
-  row.innerHTML =
+  const row = document.createElement('div');
+  row.className = 'fc-row';
+  const file = document.createElement('button');
+  file.type = 'button';
+  file.className = 'fc-file';
+  file.title = g.path;
+  file.innerHTML =
     '<span class="fc-ico">' + FC_ICON + '</span>' +
     '<span class="fc-name"></span>' +
     '<span class="fc-path"></span>' +
     '<span class="fc-file-stat"><b class="add"></b> <b class="del"></b></span>';
-  row.querySelector('.fc-name').textContent = ideChangedBase(g.path);
-  row.querySelector('.fc-path').textContent = '.\\' + String(g.path).replace(/\//g, '\\');
-  row.querySelector('.fc-file-stat .add').textContent = '+' + g.adds;
-  row.querySelector('.fc-file-stat .del').textContent = '−' + g.dels;
-  row.onclick = () => ideChangedOpen(g);
+  file.querySelector('.fc-name').textContent = ideChangedBase(g.path);
+  file.querySelector('.fc-path').textContent = '.\\' + String(g.path).replace(/\//g, '\\');
+  file.querySelector('.fc-file-stat .add').textContent = '+' + g.adds;
+  file.querySelector('.fc-file-stat .del').textContent = '−' + g.dels;
+  file.onclick = () => ideChangedOpen(g);
+  row.appendChild(file);
+
+  const tokens = Array.isArray(g.tokens) ? g.tokens.filter(Boolean) : [];
+  if (!tokens.length) return row;
+  const settled = state.ideSettledTokens || {};
+  const pending = tokens.filter((t) => !settled[t]);
+  const acts = document.createElement('span');
+  acts.className = 'fc-acts';
+
+  const view = document.createElement('button');
+  view.type = 'button';
+  view.className = 'fc-act';
+  view.dataset.role = 'view';
+  view.textContent = pending.length ? '查看变更' : '已处理';
+  view.title = pending.length ? '查看这次改动的差异' : '这次改动已经处理过了';
+  view.disabled = !pending.length;
+  view.onclick = (e) => {
+    e.stopPropagation();
+    if (pending.length) reviewOpenFor(g.path, pending[0]);
+  };
+
+  const undo = document.createElement('button');
+  undo.type = 'button';
+  undo.className = 'fc-act';
+  undo.dataset.role = 'undo';
+  undo.textContent = '撤回';
+  undo.title = '撤回这次改动';
+  undo.disabled = !pending.length;
+  if (!pending.length) {
+    undo.textContent = tokens.every((t) => settled[t] === 'accepted') ? '已保留' : '已撤回';
+  }
+  undo.onclick = async (e) => {
+    e.stopPropagation();
+    if (!pending.length || undo.disabled) return;
+    undo.disabled = true;
+    try {
+      let r;
+      try {
+        r = await api('/api/agent/undo', {
+          session_id: g.sid || state.sessions.current,
+          tokens: pending,
+        });
+      } catch (err) {
+        undo.disabled = false;
+        return toast('撤回失败：' + (err && err.message ? err.message : err));
+      }
+      if (!r || !r.ok) {
+        undo.disabled = false;
+        return toast((r && r.error) || '撤回失败：快照可能已过期');
+      }
+      pending.forEach((t) => {
+        state.ideSettledTokens[t] = 'undone';
+        if (typeof reviewForgetToken === 'function') reviewForgetToken(t);
+      });
+      if (typeof ideReviewSyncCards === 'function') ideReviewSyncCards(pending, '已撤回');
+      if (state.ideDiffs) delete state.ideDiffs[g.path];
+      if (typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
+      if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh();
+      undo.textContent = '已撤回';
+      undo.disabled = true;
+      view.disabled = true;
+      view.textContent = '已处理';
+      toast('已撤回该文件的改动');
+    } catch (err) {
+      undo.disabled = false;
+      toast('撤回失败：' + (err && err.message ? err.message : err));
+    }
+  };
+
+  acts.appendChild(view);
+  acts.appendChild(undo);
+  row.appendChild(acts);
   return row;
 }
 
@@ -5422,16 +5516,18 @@ function ideChangedGroupsFromTools(tools) {
   (tools || []).forEach((t) => {
     if (!t || !t.write || !t.undo) return;
     const name = String(t.tool || '');
-    if (name !== 'write_file' && name !== 'edit_file' && name !== 'apply_worktree') return;
+    if (name !== 'write_file' && name !== 'edit_file' && name !== 'multi_edit'
+        && name !== 'apply_worktree') return;
     const a = t.args || {};
     const path = String(a.path || '').replace(/\\/g, '/');
     if (!path) return;
     const c = ideReviewCounts(name, a);
     let g = groups.find((x) => x.path === path);
     if (!g) {
-      g = { path: path, sid: '', adds: 0, dels: 0 };
+      g = { path: path, sid: t.sid || state.sessions.current || '', adds: 0, dels: 0, tokens: [] };
       groups.push(g);
     }
+    if (t.undo && g.tokens.indexOf(t.undo) < 0) g.tokens.push(t.undo);
     g.adds += c.adds;
     g.dels += c.dels;
   });
@@ -5489,12 +5585,18 @@ function ideChangedHistoryCard(tools) {
   return el;
 }
 
-/* 挂到一条历史 AI 消息的末尾（正文之后、操作条之前）。 */
+/* 挂到一条历史 AI 消息的末尾（答案尾部 L3 证据区）。 */
 function ideChangedHistoryAttach(wrap, tools) {
   if (!wrap || !wrap.querySelector) return;
   if (wrap.querySelector('.files-changed')) return;     // 已有 live 卡 / 已挂过
   const el = ideChangedHistoryCard(tools);
   if (!el) return;
+  const box = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(wrap) : null;
+  if (box) {
+    placeArtifactInEvidence(box, el);
+    if (typeof placeRunEvidence === 'function') placeRunEvidence(wrap);
+    return;
+  }
   let anchor = null;
   for (let i = 0; i < wrap.children.length; i++) {
     const n = wrap.children[i];
@@ -5559,11 +5661,12 @@ function ideReviewCardRefresh() {
     items.forEach((it) => {
       let g = groups.find((x) => x.path === it.path);
       if (!g) {
-        g = { path: it.path, sid: it.sid, adds: 0, dels: 0, states: [] };
+        g = { path: it.path, sid: it.sid, adds: 0, dels: 0, states: [], tokens: [] };
         groups.push(g);
       }
       g.adds += Number(it.adds) || 0;
       g.dels += Number(it.dels) || 0;
+      (it.tokens || []).forEach((t) => { if (t && g.tokens.indexOf(t) < 0) g.tokens.push(t); });
       g.states.push(ideReviewItemStatus(it));
     });
     const adds = groups.reduce((n, g) => n + g.adds, 0);
@@ -6222,7 +6325,7 @@ async function openIdeFile(rel, opts) {
       try {
         const res = await fetch('/api/sandbox/raw', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ session_id: state.sessions.current, path: rel }),
         });
         if (!res.ok) {
@@ -7550,7 +7653,7 @@ function ideOnToolDone(obj, row, sid) {
   paths.forEach((p) => { state.ideChanged.add(p); });
   // 记下这次写操作：同一轮同一文件合并成一条审阅记录
   if (obj.undo && (obj.name === 'write_file' || obj.name === 'edit_file'
-                   || obj.name === 'apply_worktree')) {
+                   || obj.name === 'multi_edit' || obj.name === 'apply_worktree')) {
     const p = String(a.path || '').replace(/\\/g, '/');
     if (p) ideReviewAdd(p, obj.undo, obj.name, a, row, sid);
   }

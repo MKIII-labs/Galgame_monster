@@ -360,7 +360,7 @@
     if (!usageAt) el.textContent = '读取中…';
     try {
       const res = await fetch('/api/usage?mode=day&span=7', {
-        headers: { 'X-Auth-Token': typeof TOKEN === 'string' ? TOKEN : '' },
+        headers: authHeaders(),
       });
       const data = await res.json();
       const s = (data && data.summary) || {};
@@ -557,10 +557,7 @@
     try {
       const res = await fetch('/api/ask/threads', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Auth-Token': typeof TOKEN === 'string' ? TOKEN : '',
-        },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ op: 'list', scope: 'session:' + sid, source: 'chat' }),
       });
       const data = await res.json();

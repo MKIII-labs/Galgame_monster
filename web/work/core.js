@@ -8,7 +8,7 @@
    与大厅一样，是「整屏」模式：进入后隐藏右侧对话列。
    后端接口：
      POST /api/calendar/events  {op: range|create|update|delete}
-     POST /api/agenda           {start_at, end_at}（只读：日程 + 任务截止 + 提醒）
+     POST /api/agenda           {start_at, end_at} 读；{op: create|update|delete|complete|toggle} 写
      POST /api/work/tasks       {op: list|create|start|pause|resume|cancel|...}
      POST /api/work/artifacts   {op: list}
    任务进度通过 /api/events 的 task_update 事件实时刷新（auto.js 转发进来）。
@@ -291,17 +291,26 @@ async function workLoad(showError) {
   try {
     const rangeStart = workDayStart(now) - 31 * 86400;
     const rangeEnd = workDayStart(now) + 90 * 86400;
-    const [cal, tasks, agenda] = await Promise.all([
-      api('/api/calendar/events', {
-        op: 'range', start_at: rangeStart, end_at: rangeEnd,
-      }),
+    // 统一议程一次取出：items 供今日/本周列表，events 供周/月视图与编辑，
+    // 避免同一轮轮询里再请求一次 /api/calendar/events。
+    const [tasks, agenda] = await Promise.all([
       api('/api/work/tasks', { op: 'list', limit: 200 }),
-      api('/api/agenda', { start_at: rangeStart, end_at: rangeEnd }).catch(() => null),
+      api('/api/agenda', {
+        start_at: rangeStart, end_at: rangeEnd, include_events: true,
+      }).catch(() => null),
     ]);
-    WORK.events = cal.events || [];
     WORK.tasks = tasks.tasks || [];
-    WORK.agenda = (agenda && agenda.ok && Array.isArray(agenda.items))
-      ? agenda.items : WORK.events;
+    if (agenda && agenda.ok) {
+      WORK.events = Array.isArray(agenda.events) ? agenda.events : [];
+      WORK.agenda = Array.isArray(agenda.items) ? agenda.items : WORK.events;
+    } else {
+      // /api/agenda 异常时退回原日历接口，保持工作台可用
+      const cal = await api('/api/calendar/events', {
+        op: 'range', start_at: rangeStart, end_at: rangeEnd,
+      }).catch(() => null);
+      WORK.events = (cal && cal.events) || [];
+      WORK.agenda = WORK.events;
+    }
     WORK.taskBaseTotal = Number(tasks.total || WORK.tasks.length);
     if (!WORK.taskQuery.trim()) WORK.taskTotal = WORK.taskBaseTotal;
     WORK.lastErr = '';

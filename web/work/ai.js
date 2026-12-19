@@ -541,10 +541,9 @@ function workAiRenderReview() {
     body.appendChild(note);
   }
   foot.appendChild(workAiBtn('复制复盘', 'primary', () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(WORK_AI.review.markdown || '')
-        .then(() => toast('已复制复盘', 'success'));
-    }
+    copyText(WORK_AI.review.markdown || '').then((ok) => {
+      toast(ok ? '已复制复盘' : '复制失败', ok ? 'success' : 'error');
+    });
   }));
   foot.appendChild(workAiBtn('重新生成', 'ghost', () => workAiLoadReview(WORK_AI.review.days || 7)));
 }

@@ -17,6 +17,7 @@ import { join } from "node:path";
 const SMOKE = new Set([
   "activity-api",
   "activity-persistence",
+  "agenda-api",
   "anno-api",
   "ask-flow",
   "ask-recover-flow",
@@ -28,6 +29,7 @@ const SMOKE = new Set([
   "ide-complete",
   "ide-review",
   "kb-api",
+  "knowledge-search-api",
   "lsp-stub",
   "memory-api",
   "misc-api",

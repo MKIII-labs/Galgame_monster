@@ -4,21 +4,25 @@ import { dirname, extname, isAbsolute, join, resolve as resolvePath, sep } from 
 import { DATA_DIR } from "@gm/shared";
 import { cleanSandbox } from "../domain/agent.ts";
 import { createQuickEvent, listEvents } from "../domain/calendar.ts";
+import {
+  completeAgendaItem, createAgendaItem, deleteAgendaItem, updateAgendaItem,
+} from "../domain/agendaWrite.ts";
 import { capIds, getCapability } from "../domain/capabilities.ts";
 import { getApiConf } from "../domain/config.ts";
 import { jsonResponse, bad } from "../http.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import {
-  addFocus, deleteTemplate, getTemplate, listFocus, listTemplates,
+  addFocus, deleteTemplate, listFocus, listTemplates,
   saveTemplate, workSummary,
 } from "../domain/workExtras.ts";
 import {
-  addStep, completeStep, completeTask, confirmStep, countTasks, createTask,
-  deleteArtifact, deleteStep, deleteTask, getArtifact, getTask, listArtifacts,
+  addStep, completeStep, confirmStep, countTasks,
+  deleteArtifact, deleteStep, getArtifact, getTask, listArtifacts,
   listTasks, moveStep, pauseTask, reopenTask, reorderTasks, resumeTask,
-  retryTask, startTask, updateStep, updateTask, cancelTask,
+  retryTask, startTask, updateStep, cancelTask,
 } from "../domain/taskEngine.ts";
+
 import { route } from "../router.ts";
 import { intOr } from "@gm/shared/util";
 
@@ -459,49 +463,20 @@ route("/api/work/tasks")(async (h) => {
   }
 
   if (op === "create") {
-    const payload: Dict = { ...body };
-    const tplId = String(body["template_id"] ?? "").trim();
-    if (tplId) {
-      const tpl = getTemplate(tplId);
-      if (!tpl) return bad(h, "模板不存在");
-      if (payload["title"] === undefined) payload["title"] = tpl["title"];
-      if (payload["steps"] === undefined) payload["steps"] = tpl["steps"];
-      if (payload["tags"] === undefined) payload["tags"] = tpl["tags"];
-      if (payload["priority"] === undefined) payload["priority"] = tpl["priority"];
-      if (payload["estimate_min"] === undefined) payload["estimate_min"] = tpl["estimate_min"];
-    }
-    let task: Dict;
     try {
-      task = createTask(payload["title"], payload["steps"] ?? [], {
-        session_id: payload["session_id"] ?? "",
-        scene: payload["scene"] ?? "general",
-        intent: payload["intent"] ?? "",
-        due_at: payload["due_at"],
-        remind_before: payload["remind_before"],
-        priority: payload["priority"] ?? 0,
-        tags: payload["tags"] ?? "",
-        parent_id: payload["parent_id"] ?? "",
-        depends_on: payload["depends_on"] ?? "",
-        repeat_rule: payload["repeat_rule"] ?? "",
-        estimate_min: payload["estimate_min"] ?? 0,
-      });
+      const out = createAgendaItem({ ...body, type: "task" });
+      return jsonResponse({ ok: true, task: out["task"] }, 200, h.req);
     } catch (e) {
       return bad(h, (e as Error).message);
     }
-    if (body["auto_start"]) task = startTask(task["id"]) as Dict;
-    return jsonResponse({ ok: true, task }, 200, h.req);
   }
 
   if (op === "update") {
     const tid = String(body["id"] ?? "").trim();
     if (!tid) return bad(h, "缺少 id");
-    const fields: Dict = {};
-    for (const k of ["title", "priority", "tags", "due_at", "remind_before",
-      "parent_id", "depends_on", "repeat_rule", "estimate_min", "sort_order"]) {
-      if (k in body) fields[k] = body[k];
-    }
     try {
-      const task = updateTask(tid, fields);
+      const out = updateAgendaItem({ ...body, type: "task" });
+      const task = out ? out["task"] : null;
       return jsonResponse({ ok: Boolean(task), task }, 200, h.req);
     } catch (e) {
       return bad(h, (e as Error).message);
@@ -511,9 +486,13 @@ route("/api/work/tasks")(async (h) => {
   if (op === "complete") {
     const tid = String(body["id"] ?? "").trim();
     if (!tid) return bad(h, "缺少 id");
-    const res = completeTask(tid);
-    if (!res) return bad(h, "找不到任务");
-    return jsonResponse({ ok: true, task: res.task, next: res.next }, 200, h.req);
+    try {
+      const out = completeAgendaItem({ ...body, type: "task" });
+      if (!out) return bad(h, "找不到任务");
+      return jsonResponse({ ok: true, task: out["task"], next: out["next"] }, 200, h.req);
+    } catch (e) {
+      return bad(h, (e as Error).message);
+    }
   }
 
   if (op === "batch") {
@@ -527,9 +506,9 @@ route("/api/work/tasks")(async (h) => {
       try {
         let ok = false;
         if (action === "delete") {
-          ok = deleteTask(tid);
+          ok = Boolean(deleteAgendaItem({ type: "task", id: tid })["removed"]);
         } else if (action === "complete") {
-          ok = Boolean(completeTask(tid));
+          ok = Boolean(completeAgendaItem({ type: "task", id: tid }));
         } else if (["start", "pause", "resume", "cancel"].includes(action)) {
           if ((action === "start" || action === "resume") && blockedBy(tid).length) {
             failed.push(tid);
@@ -540,7 +519,7 @@ route("/api/work/tasks")(async (h) => {
           };
           ok = Boolean(fn[action](tid));
         } else if (action === "priority" || action === "tags") {
-          ok = Boolean(updateTask(tid, { [action]: body["value"] }));
+          ok = Boolean(updateAgendaItem({ type: "task", id: tid, [action]: body["value"] }));
         } else {
           return bad(h, `未知批量操作：${action}`);
         }
@@ -617,7 +596,10 @@ route("/api/work/tasks")(async (h) => {
   if (["start", "pause", "resume", "cancel", "reopen", "delete"].includes(op)) {
     const tid = String(body["id"] ?? "").trim();
     if (!tid) return bad(h, "缺少 id");
-    if (op === "delete") return jsonResponse({ ok: deleteTask(tid) }, 200, h.req);
+    if (op === "delete") {
+      const out = deleteAgendaItem({ type: "task", id: tid });
+      return jsonResponse({ ok: Boolean(out["removed"]) }, 200, h.req);
+    }
     if (op === "start" || op === "resume") {
       const blocked = blockedBy(tid);
       if (blocked.length) return bad(h, `前置任务未完成：${blocked[0]}`);

@@ -253,6 +253,12 @@ async function main(): Promise<void> {
     && doneCrits[0]?.["passed"] === true
     && String(doneCrits[0]?.["criterion"] || "") === "任务完成",
     JSON.stringify(doneCrits).slice(0, 200));
+  const doneMeta = ((doneEvent?.["run_meta"] || doneMessage["run_meta"]) || {}) as Record<string, unknown>;
+  check("done 消息携带 run_meta", doneMeta["version"] === 1
+    && typeof doneMeta["title"] === "string" && String(doneMeta["title"]).length > 0
+    && Array.isArray(doneMeta["phases"]) && (doneMeta["phases"] as unknown[]).length >= 1
+    && Number(doneMeta["steps"] || 0) >= 2,
+    JSON.stringify(doneMeta).slice(0, 300));
   const msgRes = await fetch(`${base}/api/session/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
@@ -267,6 +273,11 @@ async function main(): Promise<void> {
   check("落库消息保留结构化复核报告", storedReviews.length >= 1
     && storedReviews[0]?.["passed"] === true,
     JSON.stringify(storedReviews).slice(0, 200));
+  const storedMeta = (lastAssistant?.["run_meta"] || {}) as Record<string, unknown>;
+  check("落库消息保留 run_meta", storedMeta["version"] === 1
+    && Array.isArray(storedMeta["phases"]) && (storedMeta["phases"] as unknown[]).length >= 1
+    && (storedMeta["reviews"] as Record<string, unknown> | undefined)?.["count"] !== 0,
+    JSON.stringify(storedMeta).slice(0, 300));
 
   const second = await chat(base, "写个文件");
   check("共享沙箱可写子代理落盘", existsSync(resolve(box, "out.txt")));

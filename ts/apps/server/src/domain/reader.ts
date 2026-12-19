@@ -57,15 +57,8 @@ const DOC_LAYOUT_WARN = "Word / PPT 没有原页坐标，版面已降级为段�
 
 export class ReaderError extends Error {}
 
-/** 沙箱内可阅读文档的绝对路径。只允许读，且必须真的是文件。 */
-export function resolveDoc(sandbox: unknown, relIn: unknown): string {
-  let abs: string;
-  try {
-    abs = resolvePath(sandbox, relIn, true, true);
-  } catch (e) {
-    const msg = e instanceof SandboxError ? e.message : (e as Error).message;
-    throw new ReaderError(msg);
-  }
+/** 校验一个已解析的绝对路径是否可交给阅读器（文件存在、类型与大小符合）。 */
+export function validateDocPath(abs: string, label: unknown): string {
   let isDir = false;
   try {
     isDir = statSync(abs).isDirectory();
@@ -74,7 +67,7 @@ export function resolveDoc(sandbox: unknown, relIn: unknown): string {
   }
   if (isDir) throw new ReaderError("这是目录，不是文件");
   if (!existsSync(abs) || !statSync(abs).isFile()) {
-    throw new ReaderError("文件不存在：" + String(relIn ?? ""));
+    throw new ReaderError("文件不存在：" + String(label ?? ""));
   }
   if (!RICH_DOC_EXT.has(extname(abs).toLowerCase())) {
     throw new ReaderError("只能打开 PDF / Word / PPT 文件");
@@ -84,6 +77,18 @@ export function resolveDoc(sandbox: unknown, relIn: unknown): string {
     throw new ReaderError(`文件过大（${(size / 1048576).toFixed(1)} MB），暂不支持阅读`);
   }
   return abs;
+}
+
+/** 沙箱内可阅读文档的绝对路径。只允许读，且必须真的是文件。 */
+export function resolveDoc(sandbox: unknown, relIn: unknown): string {
+  let abs: string;
+  try {
+    abs = resolvePath(sandbox, relIn, true, true);
+  } catch (e) {
+    const msg = e instanceof SandboxError ? e.message : (e as Error).message;
+    throw new ReaderError(msg);
+  }
+  return validateDocPath(abs, relIn);
 }
 
 export function readPdfBytes(sandbox: unknown, rel: unknown): Uint8Array {

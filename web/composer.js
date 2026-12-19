@@ -50,13 +50,11 @@ let _popIndex = -1;
 let _refNodes = [];        // `#` 引用的数据源之一：当前会话的记忆条目（预加载缓存）
 let _refFiles = [];        // `#` 引用的数据源之二：当前沙箱里的文件（相对路径）
 let _refFilesKey = '';     // 会话 + 沙箱路径；变了才重新拉树，避免每次敲 # 都请求
-let _refDocs = [];         // `#doc` 的数据源：知识库条目（首次打开菜单时拉一次）
-let _refDocsLoading = false;
-let _refDocsLoaded = false;
-let _refDocsAt = 0;        // 上次拉取时间：超过 30s 允许刷新，新建的知识条目不用重开页面
+let _refDocs = [];         // `#doc` 的数据源：知识库条目（来自统一知识检索）
 let _refNotes = [];        // `#` 笔记库条目：{ path, title }
-let _refNotesLoading = false;
-let _refNotesAt = 0;
+let _refKnowledgeLoading = false;
+let _refKnowledgeKey = ''; // 会话 id：切会话要重新拉当前会话的记忆条目
+let _refKnowledgeAt = 0;   // 上次拉取时间：超过 30s 允许刷新，新建的知识条目不用重开页面
 
 function cmpInput() { return $('#input'); }
 
@@ -120,21 +118,44 @@ function cmpHistoryNav(step) {          // step: -1 = 更旧，+1 = 更新
 }
 
 /* ---------- `#` 引用源（记忆条目 + 沙箱文件） ---------- */
-let _refNodesLoading = false;
-let _refNodesAt = 0;
-
-async function refreshRefNodes() {
-  if (_refNodesLoading) return;
-  if (_refNodesAt && Date.now() - _refNodesAt < 30000) return;
-  _refNodesLoading = true;
-  try {
-    const r = await api('/api/memory/get', { session_id: state.sessions.current });
-    _refNodes = (r && r.ok && r.memory && r.memory.nodes) || [];
-  } catch (e) { _refNodes = []; } finally {
-    _refNodesLoading = false;
-    _refNodesAt = Date.now();
-    if (_popOpen) cmpDetect();          // 菜单开着时数据才回来：补一次渲染
-  }
+/* 知识类引用源统一走 /api/knowledge/search：一次拿回知识库条目 / 笔记 / 当前会话记忆节点 */
+function refreshRefKnowledge() {
+  if (_refKnowledgeLoading) return;
+  const sid = String(state.sessions.current || '');
+  if (sid === _refKnowledgeKey && _refKnowledgeAt && Date.now() - _refKnowledgeAt < 30000) return;
+  _refKnowledgeLoading = true;
+  api('/api/knowledge/search', {
+    q: '', list: true, limit: 500, session_id: sid,
+    types: ['kb_node', 'note', 'session_node'],
+  }).then((r) => {
+    if (sid !== String(state.sessions.current || '')) return;   // 期间切了会话，丢弃旧结果
+    const list = (r && r.ok && r.items) || [];
+    const docs = [];
+    const notes = [];
+    const nodes = [];
+    list.forEach((it) => {
+      if (!it) return;
+      if (it.type === 'kb_node') {
+        docs.push({ kb: it.kb_id, node: it.node_id, title: it.title, category: it.category || '' });
+      } else if (it.type === 'note') {
+        notes.push({ path: it.path, title: it.title });
+      } else if (it.type === 'session_node') {
+        nodes.push({ id: it.node_id, title: it.title, category: it.category || '' });
+      }
+    });
+    _refDocs = docs;
+    _refNotes = notes;
+    _refNodes = nodes;
+  }).catch(() => {
+    if (sid === String(state.sessions.current || '')) {
+      _refDocs = []; _refNotes = []; _refNodes = [];
+    }
+  }).then(() => {
+    _refKnowledgeLoading = false;
+    _refKnowledgeKey = sid;
+    _refKnowledgeAt = Date.now();
+    if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
+  });
 }
 
 // 沙箱树 → 扁平相对路径列表（目录不出现，只列文件；最多 4 层，与后端 tree 的 max_depth 对齐）
@@ -167,46 +188,7 @@ function ensureRefSources() {
   const s = (typeof curSession === 'function') ? curSession() : null;
   const key = String(state.sessions.current || '') + '|' + String((s && s.sandbox) || '');
   if (key !== _refFilesKey) { _refFilesKey = key; refreshRefFiles(s, key); }
-  if (!_refNodes.length) refreshRefNodes();
-  refreshNoteRefs();
-}
-
-// 笔记库列表：整篇引用用，与知识库一样按 30 秒缓存，新建的笔记不用重开页面
-function refreshNoteRefs() {
-  if (_refNotesLoading) return;
-  if (_refNotesAt && Date.now() - _refNotesAt < 30000) return;
-  _refNotesLoading = true;
-  const flat = [];
-  const walk = (nodes) => {
-    (nodes || []).forEach((n) => {
-      if (!n) return;
-      if (n.type === 'dir' || n.dir) walk(n.children || []);
-      else if (n.path) flat.push({ path: String(n.path), title: String(n.name || n.path) });
-    });
-  };
-  api('/api/notes/tree', {}).then((r) => {
-    _refNotes = [];
-    walk(r && r.ok ? r.tree : []);
-  }).catch(() => { _refNotes = []; }).then(() => {
-    _refNotesLoading = false;
-    _refNotesAt = Date.now();
-    if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
-  });
-}
-
-// 知识库条目只在第一次打开 # 菜单时拉一次；失败也不反复重试，避免每次按键都打服务端
-function ensureDocRefs() {
-  if (_refDocsLoading) return;
-  if (_refDocsLoaded && Date.now() - _refDocsAt < 30000) return;
-  _refDocsLoading = true;
-  api('/api/kb/nodes', {}).then((r) => {
-    _refDocs = (r && r.ok && r.items) || [];
-  }).catch(() => { _refDocs = []; }).then(() => {
-    _refDocsLoading = false;
-    _refDocsLoaded = true;
-    _refDocsAt = Date.now();
-    if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
-  });
+  refreshRefKnowledge();
 }
 
 /* ---------- `#` 引用 chip：输入框上方可单独移除 ---------- */
@@ -792,7 +774,6 @@ function cmpDetect() {
     if (!tail || !/^\s/.test(tail)) {
       const q = tail.trim().toLowerCase();
       ensureRefSources();
-      ensureDocRefs();
       const items = cmpCtxItems(q);
       if (items.length) { cmpShow(items); return; }
     }

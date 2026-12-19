@@ -100,12 +100,15 @@
   function kindOf(c) { return KIND[c.kind] || { label: c.kind || '?', cls: 'ctx' }; }
   function copyText(text) {
     const t = String(text == null ? '' : text);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(() => toast('已复制', 'success'))
-        .catch(() => window.prompt('复制以下内容：', t));
-    } else {
-      window.prompt('复制以下内容：', t);
+    if (!t) return;
+    if (typeof window.copyText === 'function') {
+      window.copyText(t).then((ok) => {
+        if (ok) toast('已复制', 'success');
+        else window.prompt('复制以下内容：', t);
+      });
+      return;
     }
+    window.prompt('复制以下内容：', t);
   }
   function isOpen() {
     const m = el('trajectory-modal');

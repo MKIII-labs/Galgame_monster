@@ -2,6 +2,7 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import * as notes from "../domain/notes.ts";
+import { searchKnowledge } from "../domain/knowledgeSearch.ts";
 
 function notesState() {
   return { ok: true, tree: notes.listTree(), graph: notes.graph() };
@@ -180,7 +181,14 @@ route("/api/notes/backlinks")(async (h) => {
 
 route("/api/notes/search")(async (h) => {
   const body = await h.body();
-  return jsonResponse({ ok: true, hits: notes.search(body["q"]) }, 200, h.req);
+  const out = searchKnowledge(body["q"], { types: ["note"], limit: 60 });
+  const hits = out.items.map((hit) => ({
+    path: hit.path || "",
+    name: hit.title,
+    line: hit.line ?? 0,
+    snippet: hit.snippet,
+  }));
+  return jsonResponse({ ok: true, hits }, 200, h.req);
 });
 
 route("/api/notes/anno/list")(async (h) => {

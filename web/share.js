@@ -29,7 +29,7 @@
 
   async function fetchAsDataUrl(url) {
     try {
-      const headers = (typeof TOKEN !== 'undefined' && TOKEN) ? { 'X-Auth-Token': TOKEN } : {};
+      const headers = authHeaders();
       const res = await fetch(url, { headers });
       if (!res.ok) return '';
       const blob = await res.blob();
@@ -64,8 +64,7 @@
       try {
         const res = await fetch('/api/sandbox/raw', {
           method: 'POST',
-          headers: Object.assign({ 'Content-Type': 'application/json' },
-            (typeof TOKEN !== 'undefined' && TOKEN) ? { 'X-Auth-Token': TOKEN } : {}),
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ session_id: sid, path: p.getAttribute('data-src') }),
         });
         if (res.ok) {
@@ -569,7 +568,7 @@
       })();
       const text = (q ? '> ' + q.replace(/\n/g, '\n> ') + '\n\n' : '')
         + ((m && m.content) || '');
-      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('已复制 Markdown'));
+      copyText(text).then((ok) => toast(ok ? '已复制 Markdown' : '复制失败', ok ? undefined : 'error'));
     };
     acts.appendChild(copy);
     left.appendChild(acts);

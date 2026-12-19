@@ -2055,7 +2055,7 @@ async function ivCheckSpeech(line, silent) {
   if (!line) return;
   if (!silent) line.textContent = '正在检测语音识别模型…';
   try {
-    const res = await fetch('/api/stt/status', { headers: { 'X-Auth-Token': TOKEN } });
+    const res = await fetch('/api/stt/status', { headers: authHeaders() });
     const j = await res.json();
     const sp = j && j.speech ? j.speech : {};
     if (sp.stream) {
@@ -2454,8 +2454,8 @@ async function ivMicPush() {
   try {
     const res = await fetch('/api/stt/chunk', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Auth-Token': TOKEN,
-        'X-Stt-Sid': iv.mic.sid },
+      headers: authHeaders({ 'Content-Type': 'application/octet-stream',
+        'X-Stt-Sid': iv.mic.sid }),
       body: pcm,
     });
     const data = await res.json().catch(() => ({}));
@@ -2512,8 +2512,8 @@ async function ivMicStop(silent) {
       const pcm = pcmEncodePcm16(pcmResample(pcmConcatF32(pend), rate, 16000));
       const res = await fetch('/api/stt/chunk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream', 'X-Auth-Token': TOKEN,
-          'X-Stt-Sid': sid },
+        headers: authHeaders({ 'Content-Type': 'application/octet-stream',
+          'X-Stt-Sid': sid }),
         body: pcm,
       });
       const data = await res.json().catch(() => ({}));
@@ -3513,7 +3513,7 @@ function ivOpenSettings() {
 async function ivRefreshSpeechStatus(el) {
   if (!el) return;
   try {
-    const res = await fetch('/api/stt/status', { headers: { 'X-Auth-Token': TOKEN } });
+    const res = await fetch('/api/stt/status', { headers: authHeaders() });
     const j = await res.json();
     const sp = (j && j.speech) || {};
     if (sp.stream) {

@@ -8,8 +8,8 @@
   "scripts": {
     "server": "bun run apps/server/src/index.ts",
     "gateway": "bun run apps/gateway/src/index.ts",
-    "verify": "bunx tsc --noEmit && bun test tests/unit",
-    "verify:ci": "bunx tsc --noEmit && bun test tests/unit && bun run tools/run_integration.ts --smoke",
+    "verify": "bunx tsc --noEmit --noUnusedLocals --noUnusedParameters && bun test tests/unit",
+    "verify:ci": "bunx tsc --noEmit --noUnusedLocals --noUnusedParameters && bun test tests/unit && bun run tools/run_integration.ts --smoke",
     "verify:integration": "bun run tools/run_integration.ts",
     "eval:search": "bun run scripts/search_eval.ts",
     "eval:compose": "bun run tools/compose_eval.ts",

@@ -38,21 +38,7 @@
   function copyText(text) {
     const t = String(text || '');
     if (!t) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(
-        () => toast('已复制'),
-        () => toast('复制失败', 'error'));
-      return;
-    }
-    const ta = document.createElement('textarea');
-    ta.value = t;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); toast('已复制'); }
-    catch (e) { toast('复制失败', 'error'); }
-    ta.remove();
+    window.copyText(t).then((ok) => toast(ok ? '已复制' : '复制失败', ok ? undefined : 'error'));
   }
 
   function registerSelection() {

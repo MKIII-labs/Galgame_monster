@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.7-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.8-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,16 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.8 主要变化（2026-12-20）**
+
+- **Agent 输出 UX 重构**：按 L0–L4 分层收敛信息焦点——过程折叠默认收起，Run Header 合并计划卡与过程条（两行：状态 + 标题 + 元信息 + 阶段 Stepper）；答案开头新增最多 3 条 TL;DR，目录收成答案头行胶囊，过滤空标题且 H1 最多一个；时间轴按计划 / 工具语义生成静态阶段头，全部工具直接建卡铺开（无「还有 N 个工具」入口），展开过程即显示完整时间轴，显示内容统一由顶部「全部 / 思考 / 工具 / 异常」横条切换；验收复核节点早期失败在后续通过后标为琥珀「已恢复」，复核汇总 / 改动文件 / 来源 / 记忆收进答案尾部 L3 证据区；产物行补「查看变更 / 撤回」；服务端每轮落库 `run_meta`（goal / title / summary / tldr / phases / artifacts / reviews）。
+- **移动端过程抽屉**：窄屏展开过程改为底部抽屉（50% / 88% 两档吸附、拖动条触摸拖拽、遮罩 / Esc / 收起后焦点回 Header），修复 `#main` 层叠上下文导致抽屉被遮罩盖住无法触摸的问题；表格首列固定 +「左右滑动查看全部」提示，触控目标 ≥44px。
+- **视觉规范与验收**：补 48 项对比度 / 触控自动检查、reduced-motion、ARIA 与键盘操作；新增 5 组记录（S1–S5）离线回放脚本 `scripts/agent_ux_replay.mjs`；「已恢复失败」在工具卡 / 复核节点上统一琥珀色，不再残留红色标签。
+- **统一议程 API**：新增 `agendaWrite.ts`，`/api/agenda` 支持 `create / update / delete / complete / toggle`，统一分派日历事件 / 任务 / 提醒并保留镜像与级联语义；`/api/calendar/events`、`/api/tasks`、`/api/work/tasks` 继续作为兼容入口。
+- **统一知识检索**：新增 `/api/knowledge/search`（`knowledgeSearch.ts`），聚合 `note / kb_node / session_node / memory` 四类来源并去重镜像条目；笔记搜索、知识库节点搜索与输入框 `#` 引用统一走该接口。
+- **阅读器附件与公共工具**：阅读器支持直接打开 / 搜索 / 翻译 / 批注 / 裁剪 / 公式识别 `@upload/` 聊天附件；`web/common.js` 的 `authHeaders` / `copyText` 去重到笔记、旁注、阅读器、面试、工作台、轨迹等页面，移除重复的鉴权头与剪贴板实现。
+- **工程与测试基线**：`verify:ci` / CI 的 `tsc` 启用未使用变量 / 参数检查；CI 新增 Web JS 语法检查、UI 令牌 / 对比度 / 触控检查；`bun test tests/unit` 847 pass / 0 fail（127 个文件），集成冒烟 32/32。
 
 **3.9.7 主要变化（2026-12-17）**
 
@@ -564,7 +574,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 聊天与上下文 | `/api/chat`、`/api/chat/attach`、`/api/stop`、`/api/context/*`（compress / summary / restore） |
 | Agent 与沙箱 | `/api/agent/*`（approve / undo / redo / steps / rules）、`/api/sandbox/*`（tree / file / save / diff / search / pick） |
 | 配置与状态 | `/api/config`、`/api/settings`、`/api/state`、`/api/health`、`/api/usage`、`/api/balance` |
-| 记忆 / 知识 / 笔记 | `/api/memory*`、`/api/kb/*`、`/api/notes/*` |
+| 记忆 / 知识 / 笔记 | `/api/memory*`、`/api/kb/*`、`/api/notes/*`、`/api/knowledge/search` |
 | 搜索与索引 | 搜索在聊天工具内执行（SSE `search_*`）；`/api/codeindex/*`（reindex / search / status） |
 | 阅读与附件 | `/api/reader/*`、`/api/attach/*`、`/api/doc/*` |
 | 工作台 | `/api/work/*`、`/api/calendar/events`、`/api/agenda`、`/api/tasks`、`/api/workflow/*` |
@@ -903,7 +913,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 833 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 847 pass / 0 fail（127 个文件）；全量集成 86 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -1016,11 +1026,14 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 833 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 833 pass / 0 fail（124 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 847 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 847 pass / 0 fail（127 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 84 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 111 个自有 JS 语法通过（排除 vendor） |
+| UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
+| Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 86 个脚本；冒烟 32/32，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
@@ -1030,7 +1043,7 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests` + `node scripts/transpage_test.js`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 30 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests` + `node scripts/transpage_test.js` + `node scripts/check_web_syntax.mjs` + `node scripts/check_ui_tokens.mjs`；TS 侧跑 `bun run verify:ci`（tsc 未使用检查 + 单测 + 32 个集成冒烟脚本）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
@@ -1143,6 +1156,29 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.8（2026-12-20）
+
+**Agent 输出 UX**
+
+- 按 L0–L4 分层重构 Agent 输出：过程默认收起，Run Header 合并计划卡与过程条，标题优先任务目标 / 计划 goal / 动作链；答案开头新增 TL;DR（≤3 条）、目录胶囊、空标题过滤与 H1 预算。
+- 时间轴按计划 / 工具语义生成阶段头（编号 + 标题 + 步数 + 耗时 + 承接），阶段头只做静态分组、不再折叠；全部工具卡直接铺开，移除「还有 N 个工具」懒建卡入口；显示内容统一由顶部「全部 / 思考 / 工具 / 异常」横条切换。
+- 验收复核节点在后继复核通过后改琥珀「已恢复」，红色只留给最终未通过；复核汇总 / 改动文件 / 来源 / 记忆收进答案尾部 L3 证据区；产物行支持「查看变更 / 撤回」；服务端落库 `run_meta`。
+- 移动端过程改为底部抽屉（50% / 88% 两档吸附、真实触摸拖拽、遮罩 / Esc / 收起后焦点回 Header），修复 `#main` 的 `view-transition-name` 层叠上下文导致抽屉被遮罩拦截触摸的问题；补 48 项对比度 / 触控 / reduced-motion / ARIA 检查；新增 `scripts/agent_ux_replay.mjs` 5 组记录离线回放。
+
+**议程 / 知识 / 阅读器**
+
+- 新增统一议程写入口 `agendaWrite.ts`：`/api/agenda` 支持 create / update / delete / complete / toggle，统一处理事件 / 任务 / 提醒并保留镜像与级联语义。
+- 新增统一知识检索 `/api/knowledge/search`（`knowledgeSearch.ts`）：聚合笔记 / 知识库节点 / 会话记忆节点 / memory 四类来源并去重镜像；笔记搜索、知识库节点搜索与输入框 `#` 引用改走该接口。
+- 阅读器支持 `@upload/` 聊天附件（打开 / 搜索 / 翻译 / 批注 / 裁剪 / 公式识别）；`authHeaders` / `copyText` 等公共工具在笔记、旁注、阅读器、面试、工作台、轨迹等页面完成去重；修复阅读器附件文件名显示。
+
+**工程**
+
+- `verify:ci` 与 CI 的 `tsc` 启用 `--noUnusedLocals --noUnusedParameters`；CI 增加 Web JS 语法检查与 UI 令牌 / 对比度 / 触控检查；集成冒烟扩展到 32 个脚本（新增 agenda-api、knowledge-search-api）。
+
+**测试基线**
+
+- `tsc`（含未使用检查）0 error；`bun test tests/unit` 847 pass / 0 fail（127 个文件）；集成冒烟 32/32；`pytest` 9 项通过；`transpage_test` 29/29；`check_web_syntax` 111 文件；`check_ui_tokens` 48 项 + 触控通过。
 
 ### 3.9.7（2026-12-17）
 
@@ -1294,16 +1330,15 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 **过程折叠：单条时间线**
 
-- 历史与实时过程统一为一个 `.chat-flow`：思考、旁白、工具、Skill、后台探索、验收判定都作为时间线节点，步骤变化只插「步骤 N」节点，不再按步骤拆多张折叠卡。
-- 工具事件直接铺在时间线上，移除过程流内的工具组折叠层级；整条时间线用一根连续竖线，节点只负责圆点。
-- 工具超过 24 个时首屏直铺 12 张，其余用占位 +「还有 N 个工具」展开；折叠头统计 / 事件链按整轮预计算，懒加载不再缺步数或事件。
+- 历史与实时过程统一为一个 `.chat-flow`：思考、旁白、工具、Skill、后台探索、验收判定都作为时间线节点，按计划 / 工具语义归入静态阶段头（编号 + 标题 + 步数 + 耗时 + 承接），不再按步骤拆多张折叠卡。
+- 工具事件直接铺在时间线上，全部工具直接建卡渲染（无懒加载入口）；整条时间线用一根连续竖线，节点只负责圆点；显示内容统一由顶部「全部 / 思考 / 工具 / 异常」过滤横条切换。
 - 没有 blocks 的历史消息在渲染时补成「思考 → 工具 → 答案」结构，统一走新时间线，不再出现答案后挂工具组的旧排版。
 
 **实时流一致性**
 
 - 实时节点补时间戳与「步骤 N」节点；模型没先思考直接调工具时也先建时间线。
 - 去掉 live 过程的内层 max-height / 滚动，收尾重建不再从 420px 跳到整轮高度。
-- 收尾把最后一组开合状态写入折叠记忆，刷新后与刚才保持一致。
+- 过程折叠默认收起（流式、收尾与历史一致）；只有用户手动展开 / 收起过的组会写入折叠记忆，刷新后保持一致。
 
 **验收与可访问性**
 

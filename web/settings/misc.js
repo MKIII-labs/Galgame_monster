@@ -151,7 +151,7 @@ async function sttStart(denoise) {
 async function sttChunk(sid, buf) {
   const res = await fetch('/api/stt/chunk', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-Auth-Token': TOKEN, 'X-Stt-Sid': sid },
+    headers: authHeaders({ 'Content-Type': 'application/octet-stream', 'X-Stt-Sid': sid }),
     body: buf,
   });
   const data = await res.json().catch(() => ({}));

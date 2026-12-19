@@ -119,6 +119,7 @@ import { logError, logStorageFailure } from "../domain/logger.ts";
 import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, normalizeQuotes, systemClockText, uiContextLine } from "../domain/chat/assembly.ts";
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { annotateBlockRoles } from "../domain/chat/blockRoles.ts";
+import { buildRunMeta } from "../domain/chat/runMeta.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
 import { ensureJob, getJob, jobAttach, jobDetach, pushEvent, resetJob } from "../domain/chat/jobs.ts";
@@ -4267,6 +4268,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
           last["sources"] = merged;
           last["search"] = { hits: merged.length, pages: mergedPages };
         }
+        last["run_meta"] = buildRunMeta({
+          plan: last["plan"], tools: last["tools"], blocks: last["blocks"],
+          reviews: last["acceptance_reviews"],
+          endReason: endReason ?? (stop.isSet() ? { kind: "stopped" } : null),
+          timing: last["timing"], finalText: last["content"], task: content,
+          stopped: stop.isSet(),
+        });
       } else {
         const msg: Dict = { role: "assistant", content: text, done_at: doneAt };
         if (usage) msg["usage"] = usage;
@@ -4292,6 +4300,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (stop.isSet()) msg["interrupted"] = true;
         if (memNote) msg["memory"] = memNote;
         if (reviewReports.length) msg["acceptance_reviews"] = reviewReports.slice(-8);
+        msg["run_meta"] = buildRunMeta({
+          plan: msg["plan"], tools: msg["tools"], blocks: msg["blocks"],
+          reviews: msg["acceptance_reviews"],
+          endReason: endReason ?? (stop.isSet() ? { kind: "stopped" } : null),
+          timing: msg["timing"], finalText: text, task: content,
+          stopped: stop.isSet(),
+        });
         msgs.push(msg);
       }
       // 记忆写入的原话锚点：到落库这一刻才知道最终消息下标
@@ -4382,12 +4397,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const doneMessage = doneMsgIdx !== null && finalMsgs[doneMsgIdx]
     ? Object.fromEntries(Object.entries(finalMsgs[doneMsgIdx]).filter(([k]) => k !== "blocks" && k !== "tools"))
     : null;
+  const doneRunMeta = finalMsgs.length && doneMsgIdx !== null
+    ? (finalMsgs[doneMsgIdx]["run_meta"] ?? null) : null;
   emit({
     type: "done",
     stopped: stop.isSet(),
     blocks: finalMsgs.length && doneMsgIdx !== null ? (finalMsgs[doneMsgIdx]["blocks"] ?? []) : [],
     timing: finalMsgs.length && doneMsgIdx !== null ? (finalMsgs[doneMsgIdx]["timing"] ?? {}) : {},
     tools: finalMsgs.length && doneMsgIdx !== null ? (finalMsgs[doneMsgIdx]["tools"] ?? []) : [],
+    run_meta: doneRunMeta,
     done_at: doneAt,
     msg_idx: doneMsgIdx,
     references: [],

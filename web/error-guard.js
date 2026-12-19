@@ -10,12 +10,10 @@
 
   function copy(text) {
     var s = String(text || '');
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(s).catch(function () {});
-        return;
-      }
-    } catch (e) { /* 退回 textarea */ }
+    if (typeof window.copyText === 'function') {
+      window.copyText(s);
+      return;
+    }
     try {
       var ta = document.createElement('textarea');
       ta.value = s;

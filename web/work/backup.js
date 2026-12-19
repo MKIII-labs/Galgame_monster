@@ -71,7 +71,7 @@ function workBackupPost(url, file, extraHeaders, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
-    xhr.setRequestHeader('X-Auth-Token', TOKEN);
+    xhr.setRequestHeader('X-Auth-Token', authToken());
     xhr.setRequestHeader('Content-Type', 'application/zip');
     Object.keys(extraHeaders || {}).forEach((k) => xhr.setRequestHeader(k, extraHeaders[k]));
     xhr.upload.onprogress = (e) => {
@@ -129,7 +129,7 @@ async function workBackupExport(btn) {
         url: location.origin + '/api/backup/export',
         name,
         method: 'POST',
-        headers: { 'X-Auth-Token': TOKEN },
+        headers: authHeaders(),
         title: '保存备份',
       });
       if (r && r.ok) toast('备份已保存：' + r.path, 'success');
@@ -160,7 +160,7 @@ async function workBackupExport(btn) {
     if (handle) {
       try {
         const res = await fetch('/api/backup/export', {
-          method: 'POST', headers: { 'X-Auth-Token': TOKEN },
+          method: 'POST', headers: authHeaders(),
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const total = Number(res.headers.get('Content-Length')) || 0;
@@ -187,7 +187,7 @@ async function workBackupExport(btn) {
 
   try {
     const res = await fetch('/api/backup/export', {
-      method: 'POST', headers: { 'X-Auth-Token': TOKEN },
+      method: 'POST', headers: authHeaders(),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const blob = await res.blob();

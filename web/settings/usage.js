@@ -55,7 +55,7 @@ async function openUsage(rangeKey) {
   loadUsageBalance();                  // 余额单独拉，不阻塞下面的用量主体
   try {
     const res = await fetch('/api/usage?mode=' + r.mode + '&span=' + r.span,
-      { headers: { 'X-Auth-Token': TOKEN } });
+      { headers: authHeaders() });
     renderUsage(await res.json());
   } catch (e) {
     $('#usage-tables').innerHTML = '<p class="usage-empty">加载失败：' + escapeHtml(String(e)) + '</p>';

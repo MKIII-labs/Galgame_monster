@@ -274,6 +274,25 @@ function parseFileHref(href) {
   };
 }
 
+/* 文件链接展示名：模型若把长绝对路径写进 label，自动收成短文件名 + 行号。 */
+function shortFileLabel(label, file) {
+  const raw = String(label || '').trim();
+  if (!raw || raw.length <= 36) return raw;
+  if (!/[\\/]/.test(raw) && !/^[A-Za-z]:/.test(raw) && !/^file:/i.test(raw)) return raw;
+  const clean = raw.replace(/^file:\/+/, '').replace(/\\/g, '/');
+  const base = clean.split('/').pop() || clean;
+  let out = base;
+  if (file && file.line) {
+    out += ':' + file.line + (file.end && file.end !== file.line ? '-' + file.end : '');
+  }
+  return out.length > 44 ? out.slice(0, 43) + '…' : out;
+}
+
+/* 纯中文词组不当行内代码（只保留标识符 / 命令 / 路径 / 字段名）。 */
+function isPlainChineseCode(txt) {
+  return /^[\u3400-\u9fff\u3000-\u303f，。；：！？、（）\s]+$/.test(String(txt || ""));
+}
+
 function inlineFmt(s) {
   // 双链 [[目标]] / [[目标|别名]] / [[目标#锚点]]（放在最前面，避免被其它规则干扰）
   s = s.replace(/\[\[([^\[\]\n]+?)\]\]/g, (m, raw) => {
@@ -286,9 +305,20 @@ function inlineFmt(s) {
     return '<a class="wikilink" data-note="' + target
       + '" data-anchor="' + anchor + '">' + label + '</a>';
   });
-  s = s.replace(/`([^`]+)`/g, (m, code) =>
-    '<code class="inline">' + escapeHtml(code) + '</code>');
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/`([^`]+)`/g, (m, code) => {
+    const txt = String(code || '');
+    // 纯中文词组不包 code：只保留标识符 / 命令 / 路径 / 字段名
+    if (isPlainChineseCode(txt)) return txt;
+    return '<code class="inline">' + escapeHtml(txt) + '</code>';
+  });
+  // 加粗预算：约每 60 字最多 1 处，禁止整段/整句加粗
+  let boldLeft = Math.max(1, Math.floor(String(s).replace(/[*`]/g, '').length / 60));
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, (m, body) => {
+    const txt = String(body || '');
+    if (txt.length > 28 || /[。！？!?；;]/.test(txt) || boldLeft <= 0) return txt;
+    boldLeft -= 1;
+    return '<strong>' + txt + '</strong>';
+  });
   s = s.replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   // 图片：远程地址直接渲染；沙箱相对路径先占位，由 rich-media.js 带鉴权换成 blob
   s = s.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (m, alt, src) => {
@@ -306,9 +336,11 @@ function inlineFmt(s) {
     // 文件链接：不跳浏览器，交给我们自己的点击处理（IDE 打开 + 定位行）
     const file = parseFileHref(href);
     if (file) {
+      const shown = shortFileLabel(label, file);
+      const labelHtml = shown === String(label || '').trim() ? label : escapeHtml(shown);
       return '<a class="file-link" href="#" data-file="' + escapeHtml(file.path)
         + '" data-line="' + (file.line || '') + '" data-end="' + (file.end || '')
-        + '" title="点击在 IDE 中打开">' + label + '</a>';
+        + '" title="点击在 IDE 中打开">' + labelHtml + '</a>';
     }
     return '<a href="' + safeHref(href)
       + '" target="_blank" rel="noreferrer">' + label + '</a>';
@@ -725,6 +757,7 @@ function scanStreamBlocks(text, from) {
 function renderBlocks(lines) {
   let html = '';
   let i = 0;
+  let h1Seen = false;
   const isBlank = (l) => /^\s*$/.test(l);
   while (i < lines.length) {
     const line = lines[i];
@@ -738,7 +771,18 @@ function renderBlocks(lines) {
 
     let m = line.match(/^(#{1,6})\s+(.*)$/);
     if (m) {
-      const lv = Math.min(m[1].length, 6);
+      const raw = String(m[2] || '').trim();
+      // 过滤「完成 / 已完成」这类没有信息量的空标题
+      const plain = raw.replace(/[*_`~\s]/g, '').replace(/[。.!！:：]+$/g, '');
+      if (/^(?:完成|已完成|任务完成|本轮完成|全部完成|done|completed|finished)$/i.test(plain)) {
+        i++; continue;
+      }
+      let lv = Math.min(m[1].length, 6);
+      // H1 只在有意使用时出现：同一段回答里多余的一级标题降为 H2
+      if (lv === 1) {
+        if (h1Seen) lv = 2;
+        else h1Seen = true;
+      }
       html += '<h' + lv + '>' + inlineFmt(m[2]) + '</h' + lv + '>';
       i++; continue;
     }
@@ -840,6 +884,7 @@ function _renderMarkdown(src) {
   // 1.5) 抽出行内代码：先保护 `...`，否则里面的 $...$ / $$...$$ 会被误当成公式
   const inlines = [];
   text = text.replace(/`([^`\n]+)`/g, (m, code) => {
+    if (isPlainChineseCode(code)) return code;
     inlines.push(code);
     return '\u0000I' + (inlines.length - 1) + '\u0000';
   });

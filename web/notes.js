@@ -673,7 +673,7 @@
         if (k === 'open') { openNote(path); return; }
         if (k === 'copy-link') {
           const link = '[[' + noteTitleOf(path) + ']]';
-          if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => toast('已复制 ' + link), () => toast('复制失败', 'error'));
+          copyText(link).then((ok) => toast(ok ? '已复制 ' + link : '复制失败', ok ? undefined : 'error'));
         } else if (k === 'pin') {
           const list = pins();
           const i = list.indexOf(path);
@@ -1181,7 +1181,7 @@
   async function postNoteSave(path, content, force) {
     const res = await fetch('/api/notes/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         path: path, content: content, base_rev: WS.baseRev, force: !!force,
       }),
@@ -2141,18 +2141,7 @@
   function copyPlainText(text) {
     const t = String(text || '');
     if (!t) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(() => toast('已复制'), () => toast('复制失败', 'error'));
-      return;
-    }
-    const ta = document.createElement('textarea');
-    ta.value = t;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('复制失败', 'error'); }
-    ta.remove();
+    copyText(t).then((ok) => toast(ok ? '已复制' : '复制失败', ok ? undefined : 'error'));
   }
 
   async function quoteNoteDraft(draft) {

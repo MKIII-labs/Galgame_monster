@@ -658,11 +658,10 @@ function marketMount(root) {
       btn.textContent = '已复制';
       setTimeout(() => { btn.textContent = '复制安装命令'; }, 1200);
     };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => window.prompt('复制这条命令：', text));
-    } else {
-      window.prompt('复制这条命令：', text);
-    }
+    copyText(text).then((ok) => {
+      if (ok) done();
+      else window.prompt('复制这条命令：', text);
+    });
   });
 
   let timer = null;

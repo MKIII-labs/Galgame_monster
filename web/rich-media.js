@@ -308,7 +308,7 @@
     if (imgBusy.has(key)) return imgBusy.get(key);
     const p = fetch('/api/sandbox/raw', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, path }),
     }).then(async (res) => {
       if (!res.ok) {

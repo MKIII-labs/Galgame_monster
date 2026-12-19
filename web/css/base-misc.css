@@ -2,20 +2,20 @@
 .usage-line {
   margin: 8px 0 0;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--text-mute);
   font-variant-numeric: tabular-nums;
   line-height: var(--lh);
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   gap: 2px 14px;
-  opacity: .9;
+  opacity: 1;
 }
 /* 行内容器不占整行：让 3 行统计在宽屏压成 1–2 行，减少对正文的视觉干扰 */
 .ug-row { display: contents; }
 .ug { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .ug-k { font-style: normal; color: var(--text-mute); }
-.ug-v { color: var(--text-dim); }
+.ug-v { color: var(--text-mute); }
 
 /* ---------------- 记忆写入标记 ---------------- */
 .mem-chip {

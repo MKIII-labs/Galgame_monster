@@ -94,11 +94,12 @@
   flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.doc-pv-dl {
+.doc-pv-dl, .doc-pv-reader {
   flex: none; padding: 4px 10px; font-size: var(--fs-sm); color: var(--accent);
   border: 1px solid var(--border); border-radius: 999px; text-decoration: none;
+  background: transparent; cursor: pointer;
 }
-.doc-pv-dl:hover { border-color: var(--accent); background: var(--accent-soft); }
+.doc-pv-dl:hover, .doc-pv-reader:hover { border-color: var(--accent); background: var(--accent-soft); }
 .doc-pv-close {
   flex: none; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer;
   color: var(--text-dim); background: transparent;

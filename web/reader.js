@@ -1170,11 +1170,9 @@
   function copySelection(text) {
     var t = String(text || sel.copyText || sel.text || '');
     if (!t) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(function () {
-        toast('已复制选中的文字', 'ok');
-      }).catch(function () { toast('复制失败', 'error'); });
-    }
+    copyText(t).then(function (ok) {
+      toast(ok ? '已复制选中的文字' : '复制失败', ok ? 'ok' : 'error');
+    });
   }
 
   /* ---------- 高亮 / 批注 / 批注抽屉 ---------- */
@@ -1273,8 +1271,10 @@
       btn.className = 'askkit-note-save';
       btn.textContent = '复制译文';
       btn.onclick = function () {
-        if (navigator.clipboard && r.text) navigator.clipboard.writeText(r.text);
-        toast('已复制译文', 'ok');
+        if (!r.text) return;
+        copyText(r.text).then(function (ok) {
+          toast(ok ? '已复制译文' : '复制失败', ok ? 'ok' : 'error');
+        });
       };
       wrap.appendChild(body);
       wrap.appendChild(btn);
@@ -2024,7 +2024,7 @@
       gmPageIn(root.querySelector('.rd-card') || root);
     }
     $('.rd-loading', root).classList.remove('hidden');
-    $('.rd-name', root).textContent = rel;
+    $('.rd-name', root).textContent = String(rel || '').replace(/^@upload\//, '');
     $('.rd-flow', root).innerHTML = '';
     $('.rd-pages', root).innerHTML = '';
     $('.rd-tpages', root).innerHTML = '';
@@ -3823,13 +3823,13 @@
     if (window.gmWin && typeof window.gmWin.saveUrl === 'function') {
       var r = await window.gmWin.saveUrl({
         url: url, name: info.name, method: 'GET',
-        headers: { 'X-Auth-Token': TOKEN }, title: '保存导出文件',
+        headers: authHeaders(), title: '保存导出文件',
       });
       if (r && r.ok) return r.path;
       if (r && r.canceled) return 'canceled';
       throw new Error((r && r.error) || '保存失败');
     }
-    var res = await fetch(url, { headers: { 'X-Auth-Token': TOKEN } });
+    var res = await fetch(url, { headers: authHeaders() });
     if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
     var blob = await res.blob();
     downloadBlob(blob, info.name);

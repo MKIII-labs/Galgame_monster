@@ -184,7 +184,7 @@ async function exportActivity(format) {
     const res = await fetch(
       '/api/activity/export?range=' + encodeURIComponent(activityRange)
       + '&format=' + encodeURIComponent(format),
-      { headers: { 'X-Auth-Token': TOKEN } },
+      { headers: authHeaders() },
     );
     if (!res.ok) throw new Error('导出失败（HTTP ' + res.status + '）');
     const blob = await res.blob();

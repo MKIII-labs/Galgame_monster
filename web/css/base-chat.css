@@ -463,7 +463,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
     display: flex; opacity: 1; transform: none; pointer-events: auto; flex-wrap: wrap;
   }
   .msg-actions { gap: 6px; }
-  .msg-act { width: 36px; height: 36px; }
+  .msg-act { width: 44px; height: 44px; }
   .msg-act .ic { width: 17px; height: 17px; }
   #today-bar .today-toggle { min-height: 40px; }
 }
@@ -698,7 +698,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 }
 .content blockquote p { margin: 4px 0; }
 .content code.inline {
-  font-family: var(--mono); font-size: .88em;
+  font-family: var(--mono); font-size: .84em;
   background: var(--inline-bg); padding: 1.5px 6px;
   border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
 }
@@ -717,7 +717,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 }
 /* 少列表格给短列一个下限：避免「修复前 / 指向」被压到 86px，中文单字断行 */
 .table-wrap:is(.cols-2, .cols-3, .cols-4, .cols-5) th,
-.table-wrap:is(.cols-2, .cols-3, .cols-4, .cols-5) td { min-width: 7.8em; }
+.table-wrap:is(.cols-2, .cols-3, .cols-4, .cols-5) td { min-width: 5.5em; }
 .content th { background: var(--bg-hover); font-weight: var(--fw-bold); white-space: nowrap; }
 /* 纯数字 / 日期 / 区间单元格：整格不拆行，避免「100」变「10 / 0」 */
 .content td.md-num, .content th.md-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -735,6 +735,18 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   .table-wrap tbody tr:nth-child(even) td:first-child {
     background: color-mix(in srgb, var(--bg-side) 55%, var(--bg));
   }
+  /* 移动端表格横向滑动提示：首列固定，底部常驻轻提示 */
+  .table-wrap::after {
+    content: '左右滑动查看全部 →';
+    position: sticky; left: 0; z-index: 2;
+    display: block; width: max-content;
+    padding: 3px 8px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg);
+    color: var(--text-mute);
+    font-size: var(--fs-2xs);
+    line-height: 1.4;
+  }
 }
 
 /* 深度思考折叠块 */
@@ -746,7 +758,7 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .content-wrap > .content + .ask-card,
 .content-wrap > .ask-card + .content { margin-top: var(--sp-4); }
 /* 过程流：每一步的思考块与工具组按时间线排在这里 */
-.chat-flow { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.chat-flow { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; }
 .chat-flow:empty { display: none; }
 .chat-flow .think { margin: 0; }
 .chat-flow .tool-list { margin: 0; }
@@ -805,7 +817,7 @@ html[data-theme="dark"] .step-connector { --spine: #3f444a; }
 .process-fold.done::before { background: var(--ok); }
 .process-fold.has-fail::before { background: var(--danger); }
 .process-fold.has-recovered::before { background: var(--ok); }
-.process-fold.stopped::before { background: var(--warn); }
+.process-fold.stopped::before { background: var(--proc-ink-3); }
 html[data-theme="dark"] .process-fold {
   --proc-ink: #f5f7fa;
   --proc-ink-2: #d5dae0;
@@ -870,7 +882,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 }
 .process-fold.has-recovered .process-fold-meta { color: var(--warn); }
 .process-fold.has-recovered .process-fold-fail { display: none; }
-.process-fold.stopped { border-color: var(--warn-line); }
+.process-fold.stopped { border-color: var(--proc-line-strong); }
 /* 刚结束的一组过程：短暂闪一下绿边，再自动收起，避免「突然消失」 */
 .process-fold.just-done {
   border-color: var(--ok-line);
@@ -940,7 +952,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 }
 .process-fold.done .process-fold-dot { background: var(--ok); }
 .process-fold.has-fail .process-fold-dot { background: var(--danger); }
-.process-fold.stopped .process-fold-dot { background: var(--warn); }
+.process-fold.stopped .process-fold-dot { background: var(--proc-ink-3); }
 @keyframes procDotPulse {
   0% { box-shadow: 0 0 0 0 var(--accent-soft); }
   70% { box-shadow: 0 0 0 5px transparent; }
@@ -974,7 +986,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line);
 }
 .process-fold.stopped .process-fold-status {
-  color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line);
+  color: var(--proc-ink-2); background: var(--proc-surface-2); border-color: var(--proc-line);
 }
 /* 折叠头右侧的「N 步 · N 步失败」：收起时也能看出这一轮做了多少事 */
 .process-fold-meta {
@@ -987,6 +999,9 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   font-variant-numeric: tabular-nums;
 }
 .process-fold-time:empty { display: none; }
+/* 步数与耗时之间补「·」，统一成 8 步 · 55 秒 的元信息文案 */
+.process-fold-time::before { content: '· '; color: var(--proc-ink-3); }
+.process-fold.has-recovered .process-fold-time::before { color: var(--warn); }
 .process-fold.has-fail .process-fold-meta { color: var(--danger); }
 .process-fold.has-fail .process-fold-caret { color: var(--danger); }
 /* 失败时给一个直接跳到失败步骤的入口 */
@@ -1073,13 +1088,24 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 @media (pointer: coarse) {
   .process-fold-head { min-height: 48px; padding: 12px 14px 12px 18px; }
   .process-fold-fail { min-height: 30px; padding: 0 10px; }
+  .process-fold .tool-head,
+  .process-fold .think-head,
+  .process-fold .run-filter-btn,
+  .process-fold .run-jump,
+  .process-fold .run-sheet-close { min-height: 44px; }
+  .process-fold .run-filter-btn { padding: 8px 12px; }
+  .process-fold .run-jump,
+  .process-fold .run-foot .run-jump { padding: 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .process-fold.running .process-fold-dot { animation: none; }
   .process-fold.just-done { transition: none; }
 }
 .process-fold .chat-flow { margin: 0; }
-.process-fold .think, .process-fold .tool-group, .process-fold .proc-text { margin: 0 0 6px; }
+.process-fold .think, .process-fold .tool-group, .process-fold .proc-text { margin: 0 0 2px; }
+/* 过程内步骤标题 13px、副标题 12px，对齐 6.1 排版表 */
+.process-fold .chat-flow .tool-card { font-size: var(--fs-xs); }
+.process-fold .chat-flow .tool-arg { font-size: var(--fs-2xs); }
 .process-fold .think:last-child,
 .process-fold .tool-group:last-child,
 .process-fold .proc-text:last-child { margin-bottom: 0; }
@@ -1148,7 +1174,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 /* 工具事件直接铺在时间线上：不再套工具组，卡片本身作为节点 */
 .process-fold .chat-flow > .tool-card {
   position: relative;
-  margin: 0 0 6px;
+  margin: 0 0 2px;
   padding-left: 22px;
   border: 0;
   border-radius: 0;
@@ -1156,12 +1182,13 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   box-shadow: none;
   overflow: visible;
 }
-.process-fold .chat-flow > .tool-card .tool-head { padding: 4px 6px; }
+.process-fold .chat-flow > .tool-card .tool-head { padding: 7px 8px; }
 .process-fold .chat-flow > .tool-card .tool-result { margin-top: 2px; }
 /* Skill / 后台探索 / 验收判定卡也是时间线节点：透明、无边框、左侧留出节点位，
    避免不透明卡片遮住 .chat-flow 的连续竖线。 */
 .process-fold .chat-flow > .skcard,
 .process-fold .chat-flow > .explore-batch-card,
+.process-fold .chat-flow > .subagent-card,
 .process-fold .chat-flow > .review-card {
   position: relative;
   margin: 0 0 6px;
@@ -1239,12 +1266,16 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 .process-fold .chat-flow > .tool-card::before,
 .process-fold .chat-flow > .skcard::before,
 .process-fold .chat-flow > .explore-batch-card::before,
+.process-fold .chat-flow > .subagent-card::before,
 .process-fold .chat-flow > .review-card::before,
 .process-fold .step-node::before {
   content: '';
   position: absolute;
   left: 6px; top: 10px;
   width: 7px; height: 7px;
+  /* 伪元素不受全局 * 的 box-sizing 影响，必须显式 border-box：
+     否则 1.5px 边框加到 7px 外侧，圆心会比轨道右偏 1.5px。 */
+  box-sizing: border-box;
   border-radius: 50%;
   background: var(--proc-surface);
   border: 1.5px solid var(--proc-line);
@@ -1257,6 +1288,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 .process-fold .chat-flow > .tool-card::after,
 .process-fold .chat-flow > .skcard::after,
 .process-fold .chat-flow > .explore-batch-card::after,
+.process-fold .chat-flow > .subagent-card::after,
 .process-fold .chat-flow > .review-card::after,
 .process-fold .step-node::after {
   content: '';
@@ -1271,6 +1303,7 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 .process-fold .chat-flow > .tool-card:last-child::after,
 .process-fold .chat-flow > .skcard:last-child::after,
 .process-fold .chat-flow > .explore-batch-card:last-child::after,
+.process-fold .chat-flow > .subagent-card:last-child::after,
 .process-fold .chat-flow > .review-card:last-child::after,
 .process-fold .step-node:last-child::after { display: none; }
 /* 续写分隔：标出「前情 / 本次续写」的边界，避免误以为整轮重跑 */
@@ -1756,8 +1789,8 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 .code-block pre { margin: 0; padding: 14px 16px; overflow-x: auto; }
 .code-block code {
   font-family: var(--mono);
-  font-size: var(--fs-sm);
-  line-height: var(--lh);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
   background: none;
   padding: 0;
 }
@@ -2034,22 +2067,684 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 .load-more-down:hover { background: var(--bg-hover); color: var(--text); }
 .load-more-down { margin: 22px auto 0; }
 
-/* 历史里的工具卡太多时折叠成一个入口：点开才建工具卡节点 */
-.tool-lazy {
-  display: inline-flex; align-items: center; gap: 6px;
-  margin: 8px 0;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg-input);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  text-align: left;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
-              border-color var(--t-fast) var(--ease);
-}
-.tool-lazy:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
-/* 懒建卡占位：展开前不占布局；时间线里与节点文字左对齐 */
-.tool-slot { display: none; }
-.process-fold .chat-flow > .tool-lazy { margin: 6px 0 6px 22px; }
 
+
+/* ============================================================
+   Run Envelope 视觉升级（Agent 输出专项，2026-12-19）
+   ------------------------------------------------------------
+   - 过程折叠升级为两行 Run Header：标题/状态/元信息 + 阶段 Stepper；
+   - 计划卡并入抽屉首部，不再在答案前单独占一张卡；
+   - 时间线增加过滤工具条与「跳到正文」；
+   - 目录收成答案头行的紧凑胶囊。
+   ============================================================ */
+.process-fold .process-fold-head { flex-wrap: wrap; row-gap: 6px; }
+.process-fold.has-phases .process-fold-summary,
+.process-fold.has-phases .process-fold-events { display: none; }
+.process-fold-title { color: var(--proc-ink-2); font-weight: var(--fw-bold); }
+.process-fold:not(.collapsed) .process-fold-title { color: var(--proc-ink); }
+.process-fold.done:not(.has-recovered):not(.has-fail):not(.stopped) .process-fold-status {
+  color: var(--ok); background: var(--ok-soft); border-color: var(--ok-line);
+}
+.run-phases {
+  flex: 1 0 100%; min-width: 0;
+  display: flex; align-items: center; gap: 0;
+  padding-left: 16px; margin: 1px 0 0;
+  overflow-x: auto; white-space: nowrap;
+  scrollbar-width: none;
+}
+.run-phases:empty { display: none; }
+.run-phases::-webkit-scrollbar { display: none; }
+.run-phases .phase-step {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--fs-2xs); color: var(--proc-ink-3); line-height: 1.4;
+}
+.run-phases .phase-step .mark {
+  width: 15px; height: 15px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  font-size: 10px; flex: none;
+  border: 1px solid var(--ok-line); background: var(--ok-soft); color: var(--ok);
+}
+.run-phases .phase-step.current .mark {
+  border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent);
+}
+.run-phases .phase-step.amber .mark {
+  border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn);
+}
+.run-phases .phase-step.pending .mark {
+  border-color: var(--proc-line); background: var(--proc-surface-2); color: var(--proc-ink-3);
+}
+.run-phases .phase-connector {
+  width: 18px; height: 1px; margin: 0 5px; flex: none;
+  background: var(--proc-line); opacity: .8;
+}
+.run-tools {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  margin: 0 0 8px; padding: 6px 8px;
+  border: 1px solid var(--proc-line); border-radius: var(--radius-sm);
+  background: var(--proc-surface-2);
+}
+.run-filter-btn {
+  border: 1px solid transparent; background: transparent;
+  color: var(--proc-ink-3); border-radius: var(--radius-pill);
+  padding: 3px 9px; font-family: var(--font); font-size: var(--fs-2xs); cursor: pointer;
+}
+.run-filter-btn:hover { background: var(--bg); color: var(--proc-ink); }
+.run-filter-btn.active {
+  background: var(--bg); border-color: var(--proc-line);
+  color: var(--proc-ink); font-weight: var(--fw-bold);
+}
+.run-filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.run-tools-spacer { flex: 1; }
+.run-jump {
+  border: 0; background: transparent; color: var(--proc-accent-text);
+  font-family: var(--font); font-size: var(--fs-2xs); font-weight: var(--fw-bold);
+  cursor: pointer; padding: 3px 6px; border-radius: var(--radius-sm);
+}
+.run-jump:hover { background: var(--accent-soft); }
+.run-filter-hidden { display: none !important; }
+.process-fold .step-node-label { display: flex; align-items: center; gap: 7px; }
+.process-fold .step-node-label::after { margin-left: 2px; }
+/* 并行批次：同一步骤的并列工具卡 */
+.tool-card .parallel-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--proc-line);
+  border-radius: var(--radius-pill);
+  background: var(--proc-surface-2);
+  color: var(--proc-ink-3);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.tool-card.is-parallel .parallel-tag { border-color: var(--accent-line); color: var(--proc-accent-text); }
+
+/* 答案目录：收成答案头行的胶囊，展开时恢复块状 */
+.content .md-toc {
+  display: inline-block; float: right; width: auto; max-width: 220px;
+  margin: 2px 0 8px 12px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-side) 86%, transparent);
+}
+.content .md-toc > summary { padding: 4px 10px; gap: 6px; font-size: var(--fs-xs); border-bottom: 0; }
+.content .md-toc-ico .ic { width: 14px; height: 14px; }
+.content .md-toc-count { margin-left: 2px; }
+.content .md-toc.is-open {
+  display: block; float: none; width: 100%; max-width: none;
+  margin: 6px 0 12px; border-radius: var(--radius-md);
+}
+.content .md-toc.is-open > summary { border-bottom-color: var(--border-subtle); }
+.content::after { content: ''; display: block; clear: both; }
+
+@media (max-width: 640px) {
+  .content .md-toc { max-width: 180px; }
+  .run-phases { padding-left: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-filter-btn, .run-jump { transition: none; }
+}
+
+/* 移动端过程抽屉：展开过程时把时间线固定到底部，遮罩 + 收起按钮 + 锁滚动 */
+.run-sheet-mask { display: none; }
+.run-sheet-handle { display: none; }
+body.run-sheet-lock { overflow: hidden; }
+/* #main 的 view-transition-name 会形成层叠上下文，把抽屉困在其中、被 body 级遮罩盖住；
+   抽屉打开期间临时去掉，抽屉 z-index 才能压过遮罩并接收触摸拖动。 */
+body.has-run-sheet #main { view-transition-name: none; }
+@media (max-width: 640px) {
+  body.has-run-sheet .run-sheet-mask {
+    display: block; position: fixed; inset: 0;
+    z-index: var(--z-pop); background: var(--overlay);
+  }
+  .process-fold.run-sheet-open .process-fold-body {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    z-index: var(--z-tip);
+    display: block !important; width: auto; max-width: none;
+    height: 50vh;
+    max-height: 88vh; overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 16px 16px 0 0;
+    border-top: 1px solid var(--proc-line-strong);
+    background: var(--proc-surface);
+    box-shadow: var(--shadow-lg);
+    padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
+    animation: runSheetIn .2s var(--ease-out) both;
+    transition: height .18s var(--ease-out);
+  }
+  .process-fold.is-history.run-sheet-open:not(.collapsed) .process-fold-body { max-height: 88vh; }
+  .process-fold.run-sheet-open .process-fold-body.is-tall { height: 88vh; }
+  .process-fold.run-sheet-open .process-fold-body.is-dragging { transition: none; }
+  .process-fold.run-sheet-open .run-sheet-handle {
+    display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+    position: sticky; top: -10px; z-index: 3;
+    margin: -10px -12px 8px;
+    padding: 10px 64px 8px 12px;
+    background: var(--proc-surface);
+    border-radius: 16px 16px 0 0;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .process-fold.run-sheet-open .run-sheet-handle:active { cursor: grabbing; }
+  .process-fold.run-sheet-open .run-sheet-handle:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+  .run-sheet-title {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--proc-ink);
+    text-align: center;
+  }
+  /* 过滤芯片在抽屉内吸顶（位于 sticky 抽屉头下方） */
+  .process-fold.run-sheet-open .run-tools {
+    position: sticky; top: 32px; z-index: 2;
+    margin: 0 -12px 8px;
+    padding: 5px 12px;
+    border-radius: 0;
+    background: var(--proc-surface-2);
+  }
+  .process-fold .chat-flow .proc-ts { font-size: 11px; margin-left: auto; }
+  .run-sheet-handle i {
+    width: 36px; height: 4px; border-radius: var(--radius-pill);
+    background: var(--proc-line-strong); display: block;
+  }
+  .run-sheet-close {
+    position: absolute; right: 12px; top: 7px;
+    border: 1px solid var(--proc-line); background: var(--bg);
+    color: var(--proc-ink-2); border-radius: var(--radius-pill);
+    padding: 3px 10px; font-family: var(--font); font-size: var(--fs-2xs);
+    cursor: pointer;
+  }
+  .process-fold.run-sheet-open::before { display: none; }
+}
+@keyframes runSheetIn {
+  from { transform: translateY(18px); opacity: .4; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .process-fold.run-sheet-open .process-fold-body { animation: none; }
+}
+
+/* ============================================================
+   Run Envelope 视觉对齐（与设计稿一致：编号阶段头 / 紧凑计划 / 工具条计数 / 底部汇总）
+   ============================================================ */
+.run-tools {
+  border: 0; border-radius: 8px;
+  background: var(--proc-surface-2);
+  padding: 5px 8px;
+}
+.run-filter-btn { padding: 4px 10px; }
+.run-phases .phase-summary {
+  margin-left: auto; padding-left: 10px;
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold);
+  color: var(--ok); white-space: nowrap;
+}
+.run-phases .phase-summary.fail { color: var(--danger); }
+.process-fold-body > .plan-card.plan-inline {
+  margin: 0 0 8px; border: 0; background: transparent;
+}
+.process-fold-body > .plan-card.plan-inline .plan-progress,
+.process-fold-body > .plan-card.plan-inline .plan-sub { display: none; }
+.process-fold-body > .plan-card.plan-inline .plan-head {
+  padding: 4px 6px; background: transparent;
+  font-size: var(--fs-xs); color: var(--proc-ink-3);
+}
+.process-fold-body > .plan-card.plan-inline .plan-title {
+  color: var(--proc-ink-2); font-weight: var(--fw-bold);
+}
+.run-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 10px; padding-top: 8px;
+  border-top: 1px solid var(--proc-line);
+  color: var(--proc-ink-3); font-size: var(--fs-2xs);
+}
+.run-foot .run-jump { padding: 2px 4px; }
+
+/* 已恢复失败的节点统一琥珀色；Header 阶段摘要右侧提示 */
+.run-phases .phase-summary.warn { color: var(--warn); }
+.process-fold.has-recovered .chat-flow > .tool-card.failed,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out { background: transparent; }
+.process-fold.has-recovered .chat-flow > .tool-card.failed::before,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out::before {
+  border-color: var(--warn); background: var(--warn-soft);
+}
+.process-fold.has-recovered .chat-flow > .tool-card.failed .tool-ico,
+.process-fold.has-recovered .chat-flow > .tool-card.failed .tool-name,
+.process-fold.has-recovered .chat-flow > .tool-card.failed .tool-state,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out .tool-ico,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out .tool-state { color: var(--warn); }
+.process-fold .chat-flow > .tool-card.recovered-tool .tool-state { color: var(--warn); }
+/* 已恢复失败：失败原因 / 退出码徽标同样改琥珀，红色只留给最终未恢复失败 */
+.process-fold.has-recovered .chat-flow > .tool-card.failed .tool-reason,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out .tool-reason,
+.process-fold.has-recovered .chat-flow > .tool-card.failed .tool-exit,
+.process-fold.has-recovered .chat-flow > .tool-card.timed-out .tool-exit {
+  background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn);
+}
+
+/* 折叠头显式操作胶囊（与示意图一致） */
+.process-fold-toggle {
+  flex: none; display: inline-flex; align-items: center;
+  padding: 3px 10px; line-height: 1.4;
+  border: 1px solid var(--proc-line); border-radius: var(--radius-pill);
+  background: var(--bg); color: var(--proc-ink-2);
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); white-space: nowrap;
+}
+.process-fold:not(.collapsed) .process-fold-toggle {
+  border-color: var(--proc-line-strong); color: var(--proc-ink);
+}
+@media (max-width: 640px) {
+  .process-fold-toggle { display: none; }
+}
+
+/* 状态点并入状态胶囊，标题左对齐（与示意图一致） */
+.process-fold.has-phases .process-fold-dot { display: none; }
+.process-fold.has-phases .process-fold-head { padding-left: 12px; }
+.process-fold.has-phases .run-phases { padding-left: 0; }
+.process-fold-status::before {
+  content: ''; display: inline-block;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; margin-right: 5px; vertical-align: 1px;
+}
+
+/* 答案开头纯元描述隐藏；已恢复失败摘要可点击跳转 */
+.content .answer-preamble { display: none !important; }
+.run-phases button.phase-summary {
+  border: 0; background: transparent; padding: 0 0 0 10px;
+  font-family: inherit; cursor: pointer;
+}
+.run-phases button.phase-summary:hover { text-decoration: underline; }
+
+/* ============================================================
+   Run Envelope L0–L4 补齐（方案 02 / 03）
+   - L0 TL;DR：答案开头唯一的强调底色块，最多 3 条；
+   - L1 头部一行变更摘要；
+   - L3 尾部证据区：复核汇总 + 改动文件 + 来源 + 记忆；
+   - 交互卡置顶且不进入过程折叠。
+   ============================================================ */
+/* Run Header 标题按 6.1 排版规范固定 14px / 600，与阶段 / 元信息拉开一级 */
+.process-fold-title { font-size: var(--fs-sm); }
+.content .answer-tldr {
+  margin: 4px 0 18px;
+  padding: 4px 12px 4px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  font-size: var(--fs-md);          /* 15px */
+  line-height: var(--lh);
+  color: var(--text);
+}
+.content .answer-tldr-eyebrow {
+  margin-bottom: 3px;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: .02em;
+  color: var(--proc-accent-text, var(--accent));
+}
+.content .answer-tldr ul { margin: 0 0 0 18px; padding: 0; }
+.content .answer-tldr li { margin: 2px 0; }
+
+.run-phases .run-change {
+  margin-left: auto; padding: 0 0 0 10px;
+  border: 0; background: transparent;
+  font-family: inherit; font-size: var(--fs-2xs); font-weight: var(--fw-bold);
+  color: var(--proc-ink-3); white-space: nowrap; cursor: pointer;
+}
+.run-phases .run-change:hover { color: var(--proc-ink); text-decoration: underline; }
+.run-phases .run-change + .phase-summary { margin-left: 0; padding-left: 8px; }
+.run-phases .phase-summary + .phase-summary { margin-left: 0; padding-left: 8px; }
+/* 复核摘要：绿色小徽标（复核 4/4 通过），未通过时红色 */
+.run-phases .phase-summary.review-summary {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-line);
+  color: var(--ok);
+}
+.run-phases .phase-summary.review-summary.fail {
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+/* L3 证据与产物：尾部固定聚合区，在操作条 / 用量行之上 */
+.content-wrap > .run-evidence {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 10px 0 2px;
+}
+.content-wrap > .run-evidence:empty { display: none; }
+.content-wrap > .run-evidence > .review-card,
+.content-wrap > .run-evidence > .files-changed,
+.content-wrap > .run-evidence > .sources,
+.content-wrap > .run-evidence > .think { margin: 0; }
+.content-wrap > .run-evidence > .mem-chip { align-self: flex-start; }
+
+/* 交互卡（提问 / 审批 / 计划审批）：置顶、默认展开、不进入过程 */
+.content-wrap > .interaction-pin {
+  border-left: 3px solid var(--accent);
+  background: var(--surface-3, var(--bg-elevated));
+  box-shadow: var(--shadow-md);
+  margin: 0 0 10px;
+}
+.content-wrap > .interaction-pin + .interaction-pin { margin-top: 0; }
+/* 单焦点：待操作的最新交互卡保持强调；其余置顶卡降级为次要样式，仍展开不折叠 */
+.content-wrap > .interaction-pin.interaction-secondary {
+  border-left-color: var(--border-strong, var(--border));
+  background: var(--surface-1, var(--bg-side));
+  box-shadow: var(--shadow-xs);
+}
+
+/* ============================================================
+   05 时间轴视觉对齐：阶段头贴轨道 / 图标盒 / 徽标 / 副标题 / 相对时间
+   ============================================================ */
+.process-fold:not(.collapsed) { border-color: var(--proc-line); }
+.process-fold-body { padding: 10px 14px 12px; }
+
+/* 阶段头：编号方块取代轨道圆点，文字从 38px 起 */
+.process-fold .step-node.phase-head {
+  position: relative;
+  display: block;
+  margin: 10px 0 2px;
+  padding: 6px 0 4px 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+}
+.process-fold .step-node.phase-head:first-child { margin-top: 2px; padding-top: 4px; }
+.process-fold .step-node.phase-head::before,
+.process-fold .step-node.phase-head::after { display: none; }
+.process-fold .step-node.phase-head .step-node-label {
+  position: relative;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  min-height: 24px;
+  padding-left: 38px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  color: var(--proc-ink);
+}
+.process-fold .step-node.phase-head .step-node-label::after { display: none; }
+.process-fold .step-node.phase-head .tl-phase-mark {
+  position: absolute; left: -2px; top: 50%; transform: translateY(-50%);
+  width: 23px; height: 23px; border-radius: 7px;
+  display: inline-grid; place-items: center;
+  font-family: var(--mono); font-size: 12px; font-weight: var(--fw-bold);
+  border: 1px solid var(--accent-line);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  color: var(--proc-accent-text);
+}
+.process-fold .step-node.phase-head .tl-phase-mark.amber {
+  border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn);
+}
+.process-fold .step-node.phase-head .tl-phase-mark.current {
+  border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent);
+}
+.process-fold .step-node.phase-head .tl-phase-mark.pending {
+  border-color: var(--proc-line); background: var(--proc-surface-2); color: var(--proc-ink-3);
+}
+.process-fold .step-node.phase-head .tl-phase-title {
+  font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--proc-ink);
+}
+.process-fold .step-node.phase-head .tl-phase-count,
+.process-fold .step-node.phase-head .tl-phase-time {
+  font-size: var(--fs-2xs); font-weight: var(--fw-normal); color: var(--proc-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.process-fold .step-node.phase-head .tl-phase-time::before { content: '· '; }
+.process-fold .step-node.phase-head .tl-phase-dep {
+  padding: 1px 8px; border-radius: var(--radius-pill);
+  border: 1px solid var(--proc-line);
+  background: var(--proc-surface-2);
+  color: var(--proc-ink-2);
+  font-size: 11px; font-weight: var(--fw-normal);
+}
+.process-fold .step-node.phase-head .tl-phase-dep::before { content: none; }
+
+/* 节点内容统一从 36px 起，避免贴着左侧轨道 */
+.process-fold .chat-flow > .tool-card,
+.process-fold .think,
+.process-fold .proc-text,
+.process-fold .chat-flow > .skcard,
+.process-fold .chat-flow > .explore-batch-card,
+.process-fold .chat-flow > .subagent-card,
+.process-fold .chat-flow > .review-card,
+.process-fold .tool-group { padding-left: 36px; }
+.process-fold .proc-text { padding-left: 38px; }
+
+/* 工具卡行：图标盒 + 标题/徽标 + 副标题 + 右侧时间 */
+.process-fold .chat-flow > .tool-card { margin-bottom: 1px; }
+.process-fold .chat-flow > .tool-card .tool-head {
+  align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: 8px;
+}
+.process-fold .tool-ico {
+  width: 26px; height: 26px; flex: none;
+  display: inline-grid; place-items: center;
+  border-radius: 8px;
+  background: var(--proc-surface-2);
+  color: var(--proc-ink-2);
+}
+.process-fold .tool-ico .ic { width: 15px; height: 15px; }
+.process-fold .tool-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.process-fold .tool-line {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  min-width: 0;
+}
+.process-fold .tool-line .tool-name { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--proc-ink); }
+.process-fold .tool-line .tool-caret { order: 1; margin-left: -2px; color: var(--proc-ink-3); }
+.process-fold .tool-line .parallel-tag { order: 2; }
+.process-fold .tool-line .tool-arg {
+  order: 2; flex: 0 1 auto; min-width: 0; max-width: 100%;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  font-family: var(--mono); font-size: 11px; color: var(--proc-ink-2);
+}
+.process-fold .tool-arg .tool-path {
+  display: inline-block; padding: 1px 7px;
+  border: 1px solid var(--proc-line); border-radius: 6px;
+  background: var(--proc-surface-2);
+  color: var(--proc-ink-2); text-decoration: none; font-family: var(--mono);
+  cursor: pointer;
+}
+.process-fold .tool-arg .tool-path:hover { border-color: var(--accent-line); color: var(--proc-accent-text); }
+.process-fold .tool-line .tool-arg:not(:has(.tool-path)) {
+  padding: 1px 7px; border: 1px solid var(--proc-line); border-radius: 6px;
+  background: var(--proc-surface-2);
+}
+.process-fold .tool-line .tool-stat { order: 3; }
+.process-fold .tool-line .tool-result-tag {
+  order: 4; padding: 1px 7px; border-radius: 5px;
+  background: var(--ok-soft); border: 1px solid var(--ok-line); color: var(--ok);
+  font-family: var(--mono); font-size: 11px; font-weight: var(--fw-bold); white-space: nowrap;
+}
+.process-fold .tool-line .tool-result-tag.fail {
+  background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger);
+}
+.process-fold .tool-line .tool-exit {
+  order: 4; padding: 1px 7px; border-radius: 5px;
+  background: var(--ok-soft); border: 1px solid var(--ok-line); color: var(--ok);
+  font-family: var(--mono); font-size: 11px; font-weight: var(--fw-bold); white-space: nowrap;
+}
+.process-fold .tool-line .tool-exit.fail {
+  background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger);
+}
+.process-fold .tool-line .tool-reason {
+  order: 6; padding: 1px 7px; border-radius: 5px;
+  background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger);
+  font-size: 11px; font-weight: var(--fw-bold); white-space: nowrap;
+}
+.process-fold .tool-line .tool-reason.env {
+  background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn);
+}
+.process-fold .tool-line .tool-stat b {
+  display: inline-block; padding: 0 5px; border-radius: 5px;
+  font-size: 11px; font-family: var(--mono);
+}
+.process-fold .tool-line .tool-stat b.add { background: var(--ok-soft); color: var(--ok); }
+.process-fold .tool-line .tool-stat b.del { background: var(--danger-soft); color: var(--danger); }
+.process-fold .tool-line .tool-state { order: 5; font-size: 11px; }
+.process-fold .tool-card.ok .tool-state { display: none; }
+.process-fold .tool-card.running .tool-state {
+  display: inline-flex; padding: 1px 7px; border-radius: 5px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+  color: var(--proc-accent-text);
+}
+.process-fold .tool-card.failed .tool-state,
+.process-fold .tool-card.timed-out .tool-state {
+  display: inline-flex; padding: 1px 7px; border-radius: 5px;
+  border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger);
+  font-weight: var(--fw-bold);
+}
+.process-fold .tool-card.recovered-tool .tool-state {
+  border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn);
+}
+.process-fold .tool-line .tool-meta { display: none; }
+.process-fold .tool-preview {
+  display: inline-block; max-width: 100%; width: fit-content;
+  padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--proc-line); background: var(--bg);
+  color: var(--proc-ink-2); font-family: var(--mono);
+  font-size: 11px; line-height: 1.5; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.process-fold .tool-preview:empty { display: none; }
+.process-fold .tool-card.failed .tool-preview,
+.process-fold .tool-card.timed-out .tool-preview {
+  border-color: transparent; background: transparent; padding: 0 2px;
+  font-family: var(--font); color: var(--proc-ink-3); white-space: normal;
+}
+.process-fold .tool-card.open .tool-preview { display: none; }
+.process-fold .tool-card .proc-ts {
+  flex: none; margin-left: auto; padding-top: 3px;
+  font-size: 11px; color: var(--proc-ink-3); font-variant-numeric: tabular-nums;
+}
+/* 工具时间：桌面贴右上角，移动端落到 tool-main 最后一行（步骤副标题） */
+.process-fold .chat-flow > .tool-card .tool-head { position: relative; }
+.process-fold .tool-card .tool-main .proc-ts {
+  position: absolute; right: 8px; top: 9px; margin: 0; padding-top: 0;
+}
+.process-fold .tool-card .tool-main { position: relative; }
+.process-fold .tool-line { padding-right: 46px; }
+.process-fold .chat-flow > .tool-card::before { top: 16px; }
+.process-fold .chat-flow > .tool-card::after { top: 25px; }
+.process-fold .chat-flow > .tool-card.ok::before { border-color: var(--ok-line); background: var(--ok-soft); }
+
+/* 思考行 */
+.process-fold .think { margin-bottom: 1px; }
+.process-fold .think-head { align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; }
+.process-fold .think-ico {
+  width: 26px; height: 26px; flex: none;
+  display: inline-grid; place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--proc-surface-2));
+  color: var(--proc-accent-text); font-size: 14px;
+}
+.process-fold .think-head .think-label {
+  flex: 1; min-width: 0; font-size: var(--fs-xs); font-weight: var(--fw-bold);
+  color: var(--proc-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.process-fold .think-head .proc-ts {
+  flex: none; margin-left: auto; font-size: 11px; color: var(--proc-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.process-fold .think-head .think-caret { margin-left: 0; color: var(--proc-ink-3); }
+.process-fold .think::before { top: 16px; border-color: var(--accent-line); background: var(--accent-soft); }
+.process-fold .think::after { top: 25px; }
+
+/* 验收复核节点行 */
+.process-fold .chat-flow > .review-card.review-node { margin-bottom: 1px; padding-left: 36px; }
+.process-fold .chat-flow > .review-card.review-node .review-head {
+  display: flex; align-items: center; gap: 9px;
+  padding: 6px 8px; border-radius: 8px; min-height: 38px;
+  font-size: var(--fs-xs);
+}
+.process-fold .chat-flow > .review-card.review-node .review-ico {
+  width: 26px; height: 26px; flex: none;
+  display: inline-grid; place-items: center; border-radius: 8px;
+  background: var(--ok-soft);
+}
+.process-fold .chat-flow > .review-card.review-node.fail .review-ico { background: var(--danger-soft); }
+.process-fold .chat-flow > .review-card.review-node .review-verdict {
+  flex: none; font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--proc-ink);
+}
+.process-fold .chat-flow > .review-card.review-node.pass .review-verdict { color: var(--proc-ink); }
+.process-fold .chat-flow > .review-card.review-node .review-meta {
+  padding: 1px 8px; border-radius: var(--radius-pill);
+  background: var(--ok-soft); border: 1px solid var(--ok-line); color: var(--ok);
+  font-size: 11px; font-weight: var(--fw-normal);
+}
+.process-fold .chat-flow > .review-card.review-node.fail .review-meta {
+  background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger);
+}
+.process-fold .chat-flow > .review-card.review-node .review-caret { margin-left: 0; }
+.process-fold .chat-flow > .review-card.review-node::before { top: 16px; }
+.process-fold .chat-flow > .review-card.review-node::after { top: 25px; }
+/* 早期失败但后续已通过：琥珀「已恢复」，红色只留给最终未通过 */
+.process-fold .chat-flow > .review-card.review-node.review-recovered .review-ico {
+  background: var(--warn-soft); color: var(--warn);
+}
+.process-fold .chat-flow > .review-card.review-node.review-recovered .review-verdict { color: var(--proc-ink); }
+.process-fold .chat-flow > .review-card.review-node.review-recovered .review-meta {
+  background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn);
+}
+.process-fold .chat-flow > .review-card.review-node.review-recovered::before {
+  border-color: var(--warn-line); background: var(--warn-soft);
+}
+
+/* 子代理 / Skill / 后台探索：沿用 05 时间线的图标盒与行排版，内部行 / 指标保持不变 */
+.process-fold .chat-flow > .subagent-card .subagent-head {
+  padding: 6px 8px; gap: 9px; border: 0; border-radius: 8px;
+  background: transparent; font-size: var(--fs-xs); font-weight: var(--fw-bold);
+  color: var(--proc-ink);
+}
+.process-fold .chat-flow > .subagent-card .subagent-head:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.process-fold .chat-flow > .subagent-card .subagent-fold {
+  width: 26px; height: 26px; flex: none;
+  display: inline-grid; place-items: center;
+  border-radius: 8px; background: var(--proc-surface-2); color: var(--proc-ink-2);
+  font-size: 12px;
+}
+.process-fold .chat-flow > .subagent-card .subagent-body {
+  margin: 2px 0 6px; border: 1px solid var(--proc-line); border-radius: 8px;
+  background: var(--proc-surface-2); overflow: hidden;
+}
+.process-fold .chat-flow > .subagent-card .subagent-top { padding: 6px 8px; }
+.process-fold .chat-flow > .subagent-card .subagent-detail { padding: 0 8px 8px 24px; }
+.process-fold .chat-flow > .skcard .skcard-head {
+  align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: 8px;
+}
+.process-fold .chat-flow > .skcard .skcard-ico {
+  width: 26px; height: 26px; flex: none;
+  display: inline-grid; place-items: center; border-radius: 8px;
+  background: var(--proc-surface-2); color: var(--proc-ink-2);
+}
+.process-fold .chat-flow > .skcard .skcard-ico .ic { width: 15px; height: 15px; }
+.process-fold .chat-flow > .explore-batch-card .explore-batch-head {
+  align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: 8px;
+}
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot {
+  width: 26px; height: 26px; flex: none; border-radius: 8px; opacity: 1;
+  background: var(--proc-surface-2);
+}
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot::after {
+  content: ''; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--proc-ink-3);
+}
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot.running::after { background: var(--accent); }
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot.done::after { background: var(--ok); }
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot.fail::after { background: var(--danger); }
+.process-fold .chat-flow > .explore-batch-card .explore-batch-dot { display: inline-grid; place-items: center; }
+.process-fold .chat-flow > .explore-batch-card .explore-batch-title {
+  font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--proc-ink);
+}
+
+@media (max-width: 640px) {
+  .process-fold .tool-line .tool-arg { order: 10; flex-basis: 100%; max-width: 100%; }
+  .process-fold .step-node.phase-head .step-node-label { padding-left: 34px; }
+  .process-fold .step-node.phase-head .tl-phase-mark { left: -3px; }
+  /* 移动端时间列收进副标题，避免横向挤压 */
+  .process-fold .tool-line { padding-right: 0; }
+  .process-fold .tool-card .tool-main .proc-ts {
+    position: static; right: auto; top: auto; order: 99;
+    align-self: flex-start; margin: 0; padding-top: 0;
+  }
+  .process-fold .think-head { flex-wrap: wrap; }
+  .process-fold .think-head .think-label { flex: 1 1 calc(100% - 80px); }
+  .process-fold .think-head .proc-ts { order: 10; margin-left: 35px; }
+  .process-fold .think-head .think-caret { margin-left: auto; }
+}
