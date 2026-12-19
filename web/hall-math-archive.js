@@ -352,42 +352,24 @@ function mathBuildNotes() {
   return lines.join('\n').trim() + '\n';
 }
 
-function mathCopyFallback(text) {
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.left = '-9999px';
-  ta.style.top = '0';
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-  document.body.removeChild(ta);
-  toast(ok ? 'Markdown 已复制' : '复制失败，请手动选择预览内容', ok ? undefined : 'error');
-}
-
 function mathCopyText(text) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text)
-      .then(() => toast('Markdown 已复制'))
-      .catch(() => mathCopyFallback(text));
+  if (typeof window.copyText === 'function') {
+    window.copyText(text).then((ok) => {
+      toast(ok ? 'Markdown 已复制' : '复制失败，请手动选择预览内容', ok ? undefined : 'error');
+    });
     return;
   }
-  mathCopyFallback(text);
+  toast('复制失败，请手动选择预览内容', 'error');
 }
 
 function mathDownloadNotes(text, filename) {
-  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename || ('数学错题笔记-' + mathNoteStamp() + '.md');
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 1500);
-  toast('笔记已开始下载');
+  const name = filename || ('数学错题笔记-' + mathNoteStamp() + '.md');
+  if (typeof window.downloadText === 'function') {
+    window.downloadText(text, name, 'text/markdown;charset=utf-8');
+    toast('笔记已开始下载');
+    return;
+  }
+  toast('下载失败：当前页面缺少下载组件', 'error');
 }
 
 function mathOpenNotes() {

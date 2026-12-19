@@ -362,15 +362,9 @@ async function skillExport() {
     const bin = atob(r.data || '');
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = r.filename || (id + '.zip');
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('已导出 ' + a.download, 'ok');
+    const filename = r.filename || (id + '.zip');
+    downloadBlob(new Blob([bytes], { type: 'application/zip' }), filename);
+    toast('已导出 ' + filename, 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }

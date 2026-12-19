@@ -3,37 +3,45 @@
 'use strict';
 
 function workAgendaRow(e, withDate) {
+  const ro = !!e.readonly;
   const card = workElNew('div', 'work-agenda');
-  card.title = '点击编辑';
-  card.tabIndex = 0;
-  card.setAttribute('role', 'button');
+  card.title = ro ? '只读议程' : '点击编辑';
+  card.tabIndex = ro ? -1 : 0;
+  if (!ro) card.setAttribute('role', 'button');
   const time = workElNew('div', 'work-agenda-time' + (withDate ? ' wide' : ''),
     workFmt(e.occurrence_at, withDate));
   const main = workElNew('div', 'work-agenda-main');
   main.appendChild(workElNew('div', 'work-agenda-title', e.title));
   const meta = [];
-  if (e.source === 'legacy_reminder') meta.push('提醒');
+  const isReminder = e.type === 'reminder' || e.source === 'legacy_reminder';
+  const isTaskDue = e.type === 'task_due' || e.source === 'task';
+  if (isReminder) meta.push('提醒');
+  if (isTaskDue) meta.push('任务截止');
   if (e.location) meta.push(e.location);
   if (e.rrule) meta.push('重复');
-  if (e.source === 'task') meta.push('任务截止');
+  if (e.readonly) meta.push('只读');
   if (meta.length) main.appendChild(workElNew('div', 'work-agenda-meta', meta.join(' · ')));
   const actions = workElNew('div', 'work-agenda-actions');
-  const del = workElNew('button', 'work-icon-btn', '✕');
-  del.title = '删除日程';
-  del.onclick = (ev) => {
-    ev.stopPropagation();
-    workDeleteEvent(e);
-  };
-  actions.appendChild(del);
+  if (!ro) {
+    const del = workElNew('button', 'work-icon-btn', '✕');
+    del.title = '删除日程';
+    del.onclick = (ev) => {
+      ev.stopPropagation();
+      workDeleteEvent(e);
+    };
+    actions.appendChild(del);
+  }
   card.appendChild(time);
   card.appendChild(main);
   card.appendChild(actions);
-  card.onclick = () => workOpenEventDialog(e);
-  card.onkeydown = (ev) => {
-    if (ev.key !== 'Enter' && ev.key !== ' ') return;
-    ev.preventDefault();
-    workOpenEventDialog(e);
-  };
+  if (!ro) {
+    card.onclick = () => workOpenEventDialog(e);
+    card.onkeydown = (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      workOpenEventDialog(e);
+    };
+  }
   return card;
 }
 
@@ -48,11 +56,12 @@ function workRenderToday() {
   const start = workDayStart(Date.now() / 1000);
   const span = WORK.range === 'week' ? 7 : 1;
   const end = start + span * 86400;
-  const today = WORK.events.filter((e) => e.occurrence_at >= start
+  const agenda = Array.isArray(WORK.agenda) ? WORK.agenda : WORK.events;
+  const today = agenda.filter((e) => e.occurrence_at >= start
     && e.occurrence_at < start + 86400);
   const badge = workEl('work-today-count');
   if (badge) {
-    const n = WORK.events.filter((e) => e.occurrence_at >= start
+    const n = agenda.filter((e) => e.occurrence_at >= start
       && e.occurrence_at < end).length;
     badge.textContent = String(n);
     badge.title = WORK.range === 'week' ? ('未来 7 天 ' + n + ' 条') : ('今日 ' + n + ' 条');
@@ -61,7 +70,7 @@ function workRenderToday() {
   if (WORK.range === 'week') {
     for (let i = 0; i < 7; i++) {
       const dayStart = start + i * 86400;
-      const items = WORK.events.filter((e) => e.occurrence_at >= dayStart
+      const items = agenda.filter((e) => e.occurrence_at >= dayStart
         && e.occurrence_at < dayStart + 86400);
       const d = new Date(dayStart * 1000);
       const label = (i === 0 ? '今天 · ' : '') + (d.getMonth() + 1) + ' 月 '
@@ -76,14 +85,14 @@ function workRenderToday() {
     return;
   }
 
-  const upcoming = WORK.events.filter((e) => e.occurrence_at >= start + 86400
+  const upcoming = agenda.filter((e) => e.occurrence_at >= start + 86400
     && e.occurrence_at < start + 30 * 86400).slice(0, 8);
   if (!today.length && !upcoming.length) {
-    box.appendChild(workEmpty('还没有日程', '直接在上方输入「明天 10 点 开会」试试'));
+    box.appendChild(workEmpty('还没有安排', '直接在上方输入「明天 10 点 开会」试试'));
     return;
   }
   if (!today.length) {
-    box.appendChild(workElNew('div', 'work-agenda-empty', '今天没有日程'));
+    box.appendChild(workElNew('div', 'work-agenda-empty', '今天没有安排'));
   }
   today.forEach((e) => box.appendChild(workAgendaRow(e, false)));
   if (upcoming.length) {
@@ -360,15 +369,8 @@ async function workExportIcs() {
   try {
     const r = await api('/api/calendar/events', { op: 'ics_export' });
     if (!r.ok) throw new Error(r.error || '导出失败');
-    const blob = new Blob([r.ics || ''], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'calendar-' + workDateValue(new Date()) + '.ics';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    downloadText(r.ics || '', 'calendar-' + workDateValue(new Date()) + '.ics',
+      'text/calendar;charset=utf-8');
     toast('已导出 ICS', 'success');
   } catch (e) {
     toastErr('导出日历失败', e);

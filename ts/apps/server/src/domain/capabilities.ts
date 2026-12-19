@@ -13,7 +13,7 @@ type Dict = Record<string, unknown>;
 
 type CapHandler = (args: Dict, ctx: Dict) => string | Promise<string>;
 
-export interface Capability {
+interface Capability {
   id: string;
   description: string;
   schema: Dict;

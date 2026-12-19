@@ -23,10 +23,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import PDFDocument from "pdfkit";
 import { renderPageAsImage } from "unpdf";
 import { CROP_SCALE, FORMULA_VERSION, cropPng, docKey } from "./reader.ts";
+import {
+  hasCjkFont, loadPdfKit, pickCjkFonts, type PdfDoc, type PdfFonts,
+} from "./pdfKit.ts";
 import { dirUri, edgePath } from "./webprobe.ts";
+
+export { hasCjkFont };
 
 type Dict = Record<string, unknown>;
 
@@ -159,42 +163,12 @@ const STYLES: Record<string, Style> = {
 
 // ---------------------------------------------------------------- 字体
 
-const BODY_CANDIDATES = [
-  "C:/Windows/Fonts/Deng.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-  "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-  "/System/Library/Fonts/Supplemental/Songti.ttc",
-  "/System/Library/Fonts/PingFang.ttc",
-];
-const HEAD_CANDIDATES = [
-  "C:/Windows/Fonts/Dengb.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  ...BODY_CANDIDATES,
-];
-
-/** 当前机器是否有可用的中文字体（CI 的精简镜像可能没有）。 */
-export function hasCjkFont(): boolean {
-  return !!firstExisting(BODY_CANDIDATES);
-}
-
-function firstExisting(paths: string[]): string {
-  for (const p of paths) if (existsSync(p)) return p;
-  return "";
-}
-
-interface Fonts {
-  body: string;
-  head: string;
-}
-
-function pickFonts(): Fonts {
-  const body = firstExisting(BODY_CANDIDATES);
-  if (!body) {
+function pickFonts(): PdfFonts {
+  const fonts = pickCjkFonts();
+  if (!fonts) {
     throw new ExportError("系统里没有可用的中文字体（需要 DengXian / 黑体 / Noto CJK），无法生成 PDF");
   }
-  const head = firstExisting(HEAD_CANDIDATES) || body;
-  return { body, head };
+  return fonts;
 }
 
 // ---------------------------------------------------------------- 公式渲染
@@ -436,33 +410,6 @@ async function cropBlock(docPath: string, block: Dict): Promise<Uint8Array | nul
 
 // ---------------------------------------------------------------- 极简排版器
 
-/** pdfkit 的最小类型（@types/pdfkit 的模块导出是实例，不能直接 new）。 */
-interface PdfDoc {
-  page: { width: number; height: number };
-  y: number;
-  font(name: string, size?: number): PdfDoc;
-  fontSize(n: number): PdfDoc;
-  fillColor(c: string): PdfDoc;
-  text(text: string, x?: number, y?: number, opts?: Dict): PdfDoc;
-  image(src: Buffer | string, x?: number, y?: number, opts?: Dict): PdfDoc;
-  rect(x: number, y: number, w: number, h: number): PdfDoc;
-  fill(color?: string): PdfDoc;
-  addPage(opts?: Dict): PdfDoc;
-  moveTo(x: number, y: number): PdfDoc;
-  lineTo(x: number, y: number): PdfDoc;
-  strokeColor(c: string): PdfDoc;
-  lineWidth(n: number): PdfDoc;
-  stroke(): PdfDoc;
-  registerFont(name: string, src: string, family?: string): PdfDoc;
-  outline: { addItem(title: string, opts?: Dict): unknown };
-  on(ev: string, cb: (...args: unknown[]) => void): PdfDoc;
-  end(): void;
-  bufferedPageRange(): { start: number; count: number };
-  switchToPage(n: number): unknown;
-}
-
-type PdfCtor = new (opts?: Dict) => PdfDoc;
-
 /** 把 pdfkit 文档收成 Buffer（排版器和版式导出共用）。 */
 function renderBuffer(d: PdfDoc): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
@@ -578,8 +525,10 @@ class Doc {
   }
 }
 
-function newDoc(title: string, fonts: Fonts): Doc {
-  const Ctor = PDFDocument as unknown as PdfCtor;
+function newDoc(title: string, fonts: PdfFonts): Doc {
+  const Ctor = loadPdfKit(() => new ExportError(
+    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
+  ));
   const d = new Ctor({
     size: "A4",
     margins: { top: MT, bottom: MB, left: MX, right: MX },
@@ -870,7 +819,9 @@ async function exportLayoutPdf(
   meta: Dict, translations: Dict, dual: boolean, srcPath = "",
 ): Promise<{ raw: Buffer; missing: number; warnings: string[] }> {
   const fonts = pickFonts();
-  const Ctor = PDFDocument as unknown as PdfCtor;
+  const Ctor = loadPdfKit(() => new ExportError(
+    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
+  ));
   const pages = layoutPages(meta);
   const byPage = new Map<number, Dict[]>();
   const obstacles = new Map<number, Rect[]>();

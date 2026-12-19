@@ -130,13 +130,6 @@
     a.remove();
   }
 
-  function downloadText(text, name, mime) {
-    const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    downloadHref(url, name);
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  }
-
   // ---------------- SVG ----------------
   function renderSvg(box, body, code) {
     const raw = String(code || '').trim();

@@ -853,7 +853,7 @@ export async function capturePng(timeout = 15): Promise<string> {
 }
 
 /** 关掉所有 CDP 连接（不杀浏览器）。 */
-export function closeAll(): void {
+function closeAll(): void {
   for (const c of state.conns.values()) {
     try {
       c.close();

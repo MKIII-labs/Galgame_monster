@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, ROOT, writeJson } from "@gm/shared";
 
-export const NOTIFY_DIR = join(DATA_DIR, "notify");
+const NOTIFY_DIR = join(DATA_DIR, "notify");
 const PS1 = join(ROOT, "scripts", "notify.ps1");
 const TASK_PREFIX = "Galgame_monster_Reminder_";
 

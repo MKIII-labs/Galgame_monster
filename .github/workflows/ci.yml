@@ -30,7 +30,7 @@ jobs:
         run: python -m compileall -q app scripts main.py
 
   test:
-    name: test · pytest（Windows / py3.13）    # 只跑 Windows：pywinpty（ConPTY）、uiautomation（桌面）、Edge 扩展等能力是 Windows 专属，
+    name: test · pytest + Web 单测（Windows / py3.13）    # 只跑 Windows：pywinpty（ConPTY）、uiautomation（桌面）、Edge 扩展等能力是 Windows 专属，
     # 换 Linux 需要先改造这些测试；跨平台绿不在本次承诺范围内。
     runs-on: windows-latest
     timeout-minutes: 30
@@ -51,6 +51,8 @@ jobs:
           python -m pip install "pytest>=8"
       - name: pytest（插件 ABI）
         run: python -m pytest -q --tb=short
+      - name: Web 译页版式单测
+        run: node scripts/transpage_test.js
 
   ts:
     name: ts · tsc + bun test + 集成冒烟

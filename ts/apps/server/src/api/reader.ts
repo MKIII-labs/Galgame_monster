@@ -8,7 +8,9 @@ import { basename, extname } from "node:path";
 import { jsonResponse, SECURITY_HEADERS, textResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
-import { deleteAnnotation, getDocument, listAnnotations, saveAnnotation, saveDocument } from "../domain/anno.ts";
+import {
+  deleteAnnotation, getDocument, listDocAnnotations, saveAnnotation, saveDocument,
+} from "../domain/anno.ts";
 import { getApiConf } from "../domain/config.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
@@ -39,42 +41,6 @@ function sessionSandbox(body: Dict): { sandbox: string } | Response {
   return { sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]) };
 }
 
-function parseTags(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.map(String);
-  try {
-    const v = JSON.parse(String(raw ?? "[]")) as unknown;
-    return Array.isArray(v) ? v.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** 阅读器批注 → 前端用的扁平结构。 */
-function annoShape(row: Dict): Dict {
-  let anchor: Dict = {};
-  try {
-    const v = JSON.parse(String(row["anchor"] ?? "{}")) as unknown;
-    anchor = v && typeof v === "object" && !Array.isArray(v) ? v as Dict : {};
-  } catch {
-    anchor = {};
-  }
-  return {
-    id: row["id"],
-    block_id: row["block_id"] ?? anchor["block_id"] ?? "",
-    page: Number(row["page"] ?? anchor["page"] ?? 0) || 0,
-    side: row["side"] ?? anchor["side"] ?? "src",
-    quote: row["quote"] ?? "",
-    question: row["question"] ?? "",
-    answer: row["answer"] ?? "",
-    comment: row["comment"] ?? "",
-    kind: row["kind"] ?? "note",
-    color: row["color"] ?? "yellow",
-    tags: parseTags(row["tags"]),
-    created: row["created_at"],
-    updated: row["updated_at"],
-  };
-}
-
 route("/api/reader/open")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -82,7 +48,9 @@ route("/api/reader/open")(async (h) => {
   const rel = str(body["path"]);
   try {
     const abs = resolveDoc(g.sandbox, rel);
-    const meta = await parseDocument(abs, Boolean(body["force"]), rel);
+    const meta = await parseDocument(abs, Boolean(body["force"]), rel, {
+      ocr: Boolean(body["ocr"]),
+    });
     const lang = str(body["lang"]) || "zh";
     // 文献信息只补空白字段：PDF 内嵌元数据 / 首页文本提取到的不覆盖用户手填内容
     let doc = getDocument(rel);
@@ -107,7 +75,7 @@ route("/api/reader/open")(async (h) => {
       ...meta,
       translations: loadTranslations(abs, lang, meta["blocks"] as Dict[]),
       formula_ai: formulaAiAvailable(),
-      annotations: listAnnotations(rel).map(annoShape),
+      annotations: listDocAnnotations(rel),
       document: doc,
       ok: true,
     }, 200, h.req);
@@ -313,7 +281,7 @@ route("/api/reader/anno/save")(async (h) => {
   });
   if (!aid) return bad(h, "批注内容不能为空");
   return jsonResponse({
-    ok: true, id: aid, items: listAnnotations(rel).map(annoShape),
+    ok: true, id: aid, items: listDocAnnotations(rel),
   }, 200, h.req);
 });
 
@@ -328,7 +296,7 @@ route("/api/reader/anno/delete")(async (h) => {
     return bad(h, "文件不存在");
   }
   deleteAnnotation(body["id"]);
-  return jsonResponse({ ok: true, items: listAnnotations(rel).map(annoShape) }, 200, h.req);
+  return jsonResponse({ ok: true, items: listDocAnnotations(rel) }, 200, h.req);
 });
 
 // ---------------------------------------------------------------- 裁图 / 公式

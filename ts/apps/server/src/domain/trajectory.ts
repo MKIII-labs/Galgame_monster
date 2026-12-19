@@ -329,10 +329,6 @@ export function newTurn(sid: unknown): number {
   return n;
 }
 
-export function lastTurn(sid: unknown): number {
-  return ensureTurn(sid);
-}
-
 export function turnEnd(sid: unknown, turn: unknown, reason = "completed"): void {
   append(sid, "turn/end", { turn: toInt(turn, 0), reason: String(reason ?? "") });
 }

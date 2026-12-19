@@ -25,7 +25,7 @@ function normHost(value: unknown): string {
 }
 
 /** 当前白名单（去重后的主机名列表）；空列表表示不限制。 */
-export function allowlist(conf: Dict | null = null): string[] {
+function allowlist(conf: Dict | null = null): string[] {
   const cfg = conf ?? (loadConfig() as Dict);
   let raw = cfg["agent_net_allow"] ?? [];
   if (typeof raw === "string") {

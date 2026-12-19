@@ -59,19 +59,8 @@ function toast(text, ms) {
 }
 
 async function copyText(text, note) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(note || '已复制');
-  } catch (e) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); toast(note || '已复制'); } catch (e2) { toast('复制失败'); }
-    ta.remove();
-  }
+  const ok = (typeof window.copyText === 'function') ? await window.copyText(text) : false;
+  toast(ok ? (note || '已复制') : '复制失败');
 }
 
 function setConnected(on) {
@@ -357,15 +346,9 @@ class Link {
   }
 
   _feedSSE(entry, final) {
-    const parts = entry.text.split('\n\n');
-    entry.text = final ? '' : parts.pop();
-    parts.forEach((frame) => {
-      const line = frame.split('\n').find((l) => l.startsWith('data: '));
-      if (!line) return;
-      let obj = null;
-      try { obj = JSON.parse(line.slice(6)); } catch (e) { return; }
-      if (entry.onEvent) entry.onEvent(obj);
-    });
+    const parsed = sseSplit(entry.text, final);
+    entry.text = parsed.rest;
+    parsed.events.forEach((obj) => { if (entry.onEvent) entry.onEvent(obj); });
   }
 
   send(type, obj) {
@@ -639,6 +622,40 @@ function sessionRow(s) {
 function renderInto(box, text) {
   const raw = String(text || '');
   box.textContent = '';
+  box.classList.remove('md');
+  // 与桌面端共用 markdown.js（标题 / 列表 / 表格 / 代码块 / 公式占位 / 链接）
+  if (raw && typeof window.safeRenderMarkdown === 'function') {
+    box.innerHTML = window.safeRenderMarkdown(raw);
+    box.classList.add('md');
+    box.querySelectorAll('.md-img-sandbox').forEach((span) => {
+      const img = document.createElement('img');
+      img.setAttribute('data-sandbox', span.getAttribute('data-src') || '');
+      img.alt = span.getAttribute('data-alt') || '';
+      span.replaceWith(img);
+    });
+    box.querySelectorAll('a.file-link').forEach((a) => { a.removeAttribute('href'); });
+    box.querySelectorAll('img[data-sandbox]').forEach(hydrateImage);
+    box.querySelectorAll('.code-tools [data-copy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const block = btn.closest('.code-block');
+        const code = block && block.querySelector('pre code');
+        if (code) copyText(code.textContent, '已复制代码');
+      });
+    });
+    box.querySelectorAll('.code-tools [data-fold]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const block = btn.closest('.code-block');
+        if (!block) return;
+        const folded = block.classList.toggle('folded');
+        btn.textContent = folded
+          ? ('展开全部（' + (btn.dataset.total || '') + ' 行）') : '收起';
+      });
+    });
+    box.querySelectorAll('img').forEach((img) => {
+      img.addEventListener('click', () => { if (img.src) showImage(img.src); });
+    });
+    return;
+  }
   if (!/```|`|\*\*|!\[|\]\(/.test(raw)) {
     box.textContent = raw;
     return;
@@ -781,8 +798,9 @@ function newTurn() {
   const typing = el('div', 'typing', '正在生成…');
   bubble.append(steps, text, typing);
   $('#messages').appendChild(bubble);
-  bindLongPress(bubble, () => text.textContent || '');
-  return { bubble, steps, text, typing, stepList: [] };
+  const turn = { bubble, steps, text, typing, stepList: [], raw: '' };
+  bindLongPress(bubble, () => turn.raw || text.textContent || '');
+  return turn;
 }
 
 function argsBrief(args) {
@@ -830,7 +848,8 @@ function appendStepOutput(turn, ev) {
 function handleChatEvent(ev, turn) {
   if (!ev || !ev.type) return;
   if (ev.type === 'delta') {
-    turn.text.textContent += ev.text || '';
+    turn.raw = (turn.raw || '') + (ev.text || '');
+    turn.text.textContent = turn.raw;
     setSub('正在生成…');
     scrollBottom();
     return;
@@ -875,8 +894,11 @@ function handleChatEvent(ev, turn) {
 function finishTurn(turn, ev) {
   if (turn.typing) turn.typing.remove();
   turn.typing = null;
-  if (!turn.text.textContent.trim() && !turn.stepList.length) {
+  const rawText = turn.raw || turn.text.textContent;
+  if (!String(rawText || '').trim() && !turn.stepList.length) {
     turn.text.textContent = ev && ev.stopped ? '（已停止）' : '（无输出）';
+  } else if (String(rawText || '').trim()) {
+    renderInto(turn.text, rawText);
   }
   if (ev && ev.error) appendNotice('本轮出错：' + ev.error);
   keepAwake(false);

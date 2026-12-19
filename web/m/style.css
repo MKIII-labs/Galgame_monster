@@ -99,10 +99,42 @@ h3{font-size:12.5px;color:var(--muted);margin:16px 0 6px;font-weight:600;letter-
 .msg.system{align-self:center;background:transparent;color:var(--muted);font-size:12px;
   border:1px dashed var(--line);padding:5px 9px}
 .msg .text{white-space:pre-wrap}
+.msg .text.md{white-space:normal}
+.msg .text.md > :first-child{margin-top:0}
+.msg .text.md > :last-child{margin-bottom:0}
+.msg .text.md p{margin:6px 0}
+.msg .text.md h1,.msg .text.md h2,.msg .text.md h3,.msg .text.md h4{
+  margin:12px 0 6px;line-height:1.35;font-weight:600}
+.msg .text.md h1{font-size:18px}
+.msg .text.md h2{font-size:16px}
+.msg .text.md h3{font-size:15px}
+.msg .text.md h4{font-size:14px}
+.msg .text.md ul,.msg .text.md ol{margin:6px 0;padding-left:20px}
+.msg .text.md li{margin:3px 0}
+.msg .text.md blockquote{margin:8px 0;padding:4px 10px;border-left:3px solid var(--brand-dim);
+  color:var(--muted);background:rgba(255,255,255,.02)}
+.msg .text.md hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.msg .text.md table{display:block;width:max-content;max-width:100%;overflow-x:auto;margin:8px 0;
+  border-collapse:collapse;font-size:12.5px}
+.msg .text.md th,.msg .text.md td{border:1px solid var(--line);padding:4px 7px;text-align:left;
+  vertical-align:top;word-break:break-word}
+.msg .text.md th{background:var(--panel2)}
+.msg .text.md .file-link{color:var(--muted);text-decoration:none}
+.msg .text.md .md-img{display:inline-block;color:var(--muted);font-size:12px}
 .msg pre{margin:6px 0;background:#0a100e;border:1px solid var(--line);border-radius:8px;
   padding:8px;overflow:auto;font-size:12px;font-family:var(--mono);position:relative}
 .msg pre code{font-family:inherit;white-space:pre}
 .msg code{background:#0a100e;border-radius:4px;padding:1px 4px;font-size:12.5px;font-family:var(--mono)}
+.msg .code-block{margin:6px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#0a100e}
+.msg .code-block pre{margin:0;border:0;border-radius:0}
+.msg .code-block.folded pre{max-height:180px;overflow:hidden}
+.msg .code-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:4px 7px;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted);
+  font-family:var(--mono)}
+.msg .code-tools{display:flex;gap:4px}
+.msg .code-tools .copy,.msg .code-block .copy{
+  background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+  border-radius:5px;font-size:11px;padding:1px 6px}
 .msg img{max-width:100%;border-radius:8px;display:block;margin:6px 0}
 .msg a{color:var(--blue)}
 .copy-btn{

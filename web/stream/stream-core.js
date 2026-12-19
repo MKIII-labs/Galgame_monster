@@ -91,6 +91,11 @@ async function streamChat(extra, resume, attach, opts) {
     host.appendChild(row);
   }
   registerStream(sid, host, row, turnId);
+  // attach：历史里可能已经有一条进度快照行；立即按实时行重排一次，让这条由 live 行接管，
+  // 避免「快照行 + 实时行」两份同时出现。
+  if (attach && isCur() && typeof renderMessages === 'function') {
+    renderMessages(undefined, true);
+  }
   // 只有当前会话的实时行接管活跃头像；后台会话不抢可见头像。
   if (isCur()) {
     const liveAv = row.querySelector('.avatar');
@@ -116,6 +121,9 @@ async function streamChat(extra, resume, attach, opts) {
                    + '<span class="live-sec" aria-hidden="true"></span>';
   // 放在 content 外层：正文每次重绘都会清空 c.textContent，放里面会被冲掉
   row._wrap.appendChild(typing);
+  // 发送后先强制贴底一次：长会话里 live 行 / 状态条若落在 composer 遮罩下，
+  // 在首个 SSE 事件到来前会看起来像「发完消息什么都没有」。
+  scrollToBottom(true);
   // 状态条常驻在正文下方，直到本轮结束。
   // 每个 delta 都 appendChild 会把节点「移除再插入」，CSS 动画随之重头播一遍（图标会抖），
   // 所以只有它不在末尾时才挪。
@@ -1079,7 +1087,7 @@ async function streamChat(extra, resume, attach, opts) {
       // 接管模式：不发送新消息，只从 since 回放服务端已产生的事件，再继续跟随到 done
       res = await fetch('/api/chat/attach', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         signal: ac ? ac.signal : undefined,
         body: JSON.stringify({ session_id: sid, since: attach.since || 0 }),
       });
@@ -1092,7 +1100,7 @@ async function streamChat(extra, resume, attach, opts) {
     } else {
       res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         signal: ac ? ac.signal : undefined,
         body: JSON.stringify(Object.assign({
           session_id: sid,
@@ -1125,22 +1133,7 @@ async function streamChat(extra, resume, attach, opts) {
       }
       setSendBusy(false);              // 后端已受理（拿到响应头），发送按钮复原
     }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let pos;
-      while ((pos = buf.indexOf('\n\n')) >= 0) {
-        const chunk = buf.slice(0, pos);
-        buf = buf.slice(pos + 2);
-        const line = chunk.replace(/^data:\s*/, '');
-        if (!line) continue;
-        let obj;
-        try { obj = JSON.parse(line); } catch (e) { continue; }
+    await readSSE(res, (obj) => {
         lastEventAt = Date.now();          // 任何事件都算「后端还活着」
         if (stRef) stRef.lastEvent = lastEventAt;   // 手动压缩据此判断「本轮是否还在跑」
         if (obj.type !== 'tick') {
@@ -1586,7 +1579,7 @@ async function streamChat(extra, resume, attach, opts) {
             setLive('正在收尾');
             setLiveSec('');
             scrollToBottom();
-            continue;
+            return;
           }
           // 原生工具调用参数正在生成：整轮结束前先把名字 / 大小显示出来。
           // 否则界面只有「思考中」或「尚未产出」，用户不知道它在写工具参数。
@@ -1609,7 +1602,7 @@ async function streamChat(extra, resume, attach, opts) {
           // Code Mode 脚本的实时日志：只更新状态条，不写进正文
           setLive('脚本运行中', String(obj.text || '').slice(0, 60));
         } else if (obj.type === 'tool') {
-          if (isFinishTool(obj.name)) continue;
+          if (isFinishTool(obj.name)) return;
           setAva('working');
           beginProcessPhase(obj.name);        // 兜底：没有 tool_stream 的供应商在这里收口
           clearToolPending();
@@ -1629,7 +1622,7 @@ async function streamChat(extra, resume, attach, opts) {
             setLive('使用 Skill · ' + (skillArgName(obj.args) || '读取中'));
             setLiveSec('');
             scrollToBottom();
-            continue;
+            return;
           }
           // 普通对话走过程流：模型没先思考就直接调工具时，也要先建时间线，
           // 不能再退回末尾的 tool-list / 工具组。
@@ -1669,7 +1662,7 @@ async function streamChat(extra, resume, attach, opts) {
             appendToolOutput(card, obj.text);
           }
         } else if (obj.type === 'tool_done') {
-          if (isFinishTool(obj.name)) continue;
+          if (isFinishTool(obj.name)) return;
           setAva('thinking');           // 工具落定：等模型继续想 / 写
           const _sq = row._skillQueue && row._skillQueue[obj.name];
           if (_sq && _sq.length && typeof finishSkillCard === 'function') {
@@ -1678,7 +1671,7 @@ async function streamChat(extra, resume, attach, opts) {
             if (_si && _si.length) liveToolDone(live, _si.shift(), obj);
             auditLiveStructure();
             scrollToBottom();
-            continue;
+            return;
           }
           const _lq = liveToolQ[obj.name];
           liveToolDone(live, _lq && _lq.length ? _lq.shift() : -1, obj);
@@ -1848,8 +1841,7 @@ async function streamChat(extra, resume, attach, opts) {
           renderSessions();
           if (obj.context && isCur()) renderContextBar(obj.context);
         }
-      }
-    }
+    });
   } catch (e) {
     if (localAborted || (e && e.name === 'AbortError')) {
       // 本端主动断开（停止超时 / 15s 无事件）：不是请求失败，不要往正文里塞错误文案。
@@ -2137,6 +2129,14 @@ async function streamChat(extra, resume, attach, opts) {
       if (attachGone) {
         // 接管时任务已经结束：只拉一次状态对齐，不进恢复轮询
         waitJobThenRefresh(sid).catch(() => {});
+      } else if (!stopped && typeof resumeLiveOutput === 'function') {
+        // 非手动停止的断流：自动重新 attach 接管实时输出，避免停在空白 / 只有快照的状态。
+        if (!state.streamingSids) state.streamingSids = {};
+        state.streamingSids[String(sid)] = true;
+        if (typeof refreshStreamingUI === 'function') refreshStreamingUI();
+        resumeLiveOutput(sid).catch(() => {
+          keepRecovering(sid, streamError || new Error('连接提前结束'), 120, false).catch(() => {});
+        });
       } else {
         keepRecovering(sid, streamError || new Error('连接提前结束'),
                        stopped ? 24 : 120, stopped).catch(() => {});

@@ -110,12 +110,7 @@ async function exportDiagnostics() {
     const cd = res.headers.get('Content-Disposition') || '';
     const m = /filename="([^"]+)"/.exec(cd);
     const name = m ? m[1] : 'Galgame_monster_diagnostics.zip';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    downloadBlob(blob, name);
     toast('诊断包已导出', 'success');
   } catch (e) {
     toastErr('导出诊断包失败', e);

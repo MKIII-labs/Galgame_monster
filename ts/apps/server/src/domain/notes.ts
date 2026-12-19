@@ -698,7 +698,7 @@ function normTargetDir(targetDir: unknown): string {
 }
 
 /** 把笔记移动到另一个目录（targetDir="" 表示根目录）。双链按名字解析，不必改写。 */
-export function moveNote(relpath: unknown, targetDir: unknown): [boolean, string] {
+function moveNote(relpath: unknown, targetDir: unknown): [boolean, string] {
   const p = safe(relpath, true);
   if (!p || isDir(p)) return [false, "笔记不存在"];
   const tdir = normTargetDir(targetDir);

@@ -359,7 +359,7 @@ function notifyAskOnce(sid, title, text) {
    断线、休眠、切回前台时用它兜底，避免错过清理事件后一直留着假橙点。 */
 async function syncPendingState() {
   try {
-    const res = await fetch('/api/pending', { headers: { 'X-Auth-Token': TOKEN } });
+    const res = await fetch('/api/pending', { headers: authHeaders() });
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.ok) return;
@@ -376,29 +376,14 @@ function startEvents() {
     let ok = false;
     try {
       const res = await fetch('/api/events', {
-        headers: { 'X-Auth-Token': TOKEN },
+        headers: authHeaders(),
         signal: AUTO.ctrl.signal,
       });
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
       ok = true;
       AUTO.retry = 0;
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const frames = buf.split('\n\n');
-        buf = frames.pop();
-        for (const frame of frames) {
-          const line = frame.split('\n').find((l) => l.startsWith('data: '));
-          if (!line) continue;                   // ": ping" / ": connected" 注释帧
-          let obj = null;
-          try { obj = JSON.parse(line.slice(6)); } catch (e) { continue; }
-          handleAutoEvent(obj);
-        }
-      }
+      await readSSE(res, handleAutoEvent);
+
     } catch (e) {
       if (e && e.name === 'AbortError') return;
     }

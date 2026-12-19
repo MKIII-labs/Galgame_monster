@@ -544,10 +544,19 @@ async function init() {
   // 远端流（刷新后本地没有流对象）也要立刻把「停止」按钮亮起来：
   // 以前只填了 streamingSids，没有同步 UI，结果界面显示「模型输出中」却没有停止键。
   if (typeof refreshStreamingUI === 'function') refreshStreamingUI();
-  if (_running.indexOf(String(state.sessions.current)) >= 0
-      && typeof keepRecovering === 'function') {
-    toast('检测到后台任务仍在运行，完成后会自动刷新');
-    keepRecovering(state.sessions.current).catch(() => {});
+  if (_running.indexOf(String(state.sessions.current)) >= 0) {
+    // 自动接回实时输出（attach 回放），而不是只每 5 秒轮询一次进度快照：
+    // 后者在首个快照出现前 / 快照间隔里会让界面只剩用户消息与停止键，像「输出消失了」。
+    if (typeof resumeLiveOutput === 'function') {
+      resumeLiveOutput(state.sessions.current).catch(() => {
+        if (typeof keepRecovering === 'function') {
+          keepRecovering(state.sessions.current).catch(() => {});
+        }
+      });
+    } else if (typeof keepRecovering === 'function') {
+      toast('检测到后台任务仍在运行，完成后会自动刷新');
+      keepRecovering(state.sessions.current).catch(() => {});
+    }
   }
   // 首屏先渲染完；把已经就绪的库补齐（未就绪的等 onLibReady 回调）
   Object.keys(window.__libs || {}).forEach(onLibReady);

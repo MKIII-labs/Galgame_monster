@@ -7,6 +7,7 @@
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
+import { extractJson } from "./llm/json.ts";
 import { asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
@@ -30,21 +31,9 @@ interface Verdict {
   why: string;
 }
 
-function extractJson(text: unknown): unknown {
-  const s = asStr(text).trim().replace(/^```(?:json)?\s*|\s*```$/gi, "");
-  const a = s.indexOf("[");
-  const b = s.lastIndexOf("]");
-  if (a < 0 || b <= a) return null;
-  try {
-    return JSON.parse(s.slice(a, b + 1)) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 /** 把模型输出解析成 [{i, ok, why}]；无法解析返回 []。 */
 export function parseVerdicts(text: unknown, n: number): Verdict[] {
-  const arr = extractJson(text);
+  const arr = extractJson(text, "array");
   if (!Array.isArray(arr)) return [];
   const out: Verdict[] = [];
   for (const row of arr) {

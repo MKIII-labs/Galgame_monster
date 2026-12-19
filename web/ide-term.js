@@ -436,28 +436,14 @@ function ideTermStream(st) {
   const off = st.off || 0;
   const url = '/api/ide/term/stream?tid=' + encodeURIComponent(tid)
     + '&session_id=' + encodeURIComponent(st.sid || '') + '&off=' + off;
-  fetch(url, { headers: { 'X-Auth-Token': TOKEN }, signal: ctrl.signal })
+  fetch(url, { headers: authHeaders(), signal: ctrl.signal })
     .then(async (res) => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const reader = res.body.getReader();
-      const dec = new TextDecoder('utf-8');
-      let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let idx;
-        while ((idx = buf.indexOf('\n\n')) >= 0) {
-          const frame = buf.slice(0, idx);
-          buf = buf.slice(idx + 2);
-          const line = frame.split('\n').find((l) => l.indexOf('data: ') === 0);
-          if (!line) continue;
-          let obj = null;
-          try { obj = JSON.parse(line.slice(6)); } catch (e) { continue; }
-          if (!ideTermIsLive(st) || st.tid !== tid) return;   // 已关闭 / 已重启
-          ideTermParsePoint(st, obj);
-        }
-      }
+      await readSSE(res, (obj) => {
+        if (!ideTermIsLive(st) || st.tid !== tid) return false;   // 已关闭 / 已重启
+        ideTermParsePoint(st, obj);
+        return undefined;
+      }, { shouldStop: () => !ideTermIsLive(st) || st.tid !== tid });
     })
     .catch((e) => {
       if (e && e.name === 'AbortError') return;

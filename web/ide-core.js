@@ -7621,7 +7621,7 @@ async function ideAnnoLoad(rel) {
   if (fileEl) fileEl.textContent = key || '（未打开文件）';
   if (!key) { state.ideAnnos = []; ideAnnoRender(); ideAnnoDecorate(); return; }
   try {
-    const r = await api('/api/anno/list', { session_id: state.sessions.current, path: key });
+    const r = await AnnoKit.list('doc', { session_id: state.sessions.current, path: key });
     if (state.ideAnnoFile !== key) return;      // 期间切了文件，丢弃旧结果
     state.ideAnnos = (r && r.ok && r.items) || [];
   } catch (e) { state.ideAnnos = []; }
@@ -7663,8 +7663,8 @@ function ideAnnoRender() {
     const del = row.querySelector('[data-del]');
     if (del) del.onclick = async (ev) => {
       ev.stopPropagation();
-      if (!confirm('删除这条批注？')) return;
-      await api('/api/anno/delete', {
+      if (!(await AnnoKit.confirmDelete())) return;
+      await AnnoKit.remove('doc', {
         session_id: state.sessions.current, id: row.dataset.id, path: state.ideAnnoFile,
       });
       ideAnnoLoad(state.ideAnnoFile);
@@ -7713,7 +7713,7 @@ async function ideAnnoAdd() {
   if (comment === null) return;
   const txt = String(comment || '').trim();
   if (!txt && !quote) return toast('没有可批注的内容');
-  const r = await api('/api/anno/save', {
+  const r = await AnnoKit.save('doc', {
     session_id: state.sessions.current, path: rel,
     kind: txt ? 'note' : 'highlight',
     quote: quote, comment: txt,

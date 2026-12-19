@@ -1,9 +1,10 @@
 'use strict';
 
 /* 只缓存静态壳；API / WebSocket / 握手信息一律走网络，绝不缓存消息内容。 */
-const CACHE = 'gm-mobile-v2';
+const CACHE = 'gm-mobile-v3';
 const ASSETS = [
-  '/', '/index.html', '/app.js', '/style.css', '/manifest.webmanifest',
+  '/', '/index.html', '/common.js', '/markdown.js', '/vendor/dompurify/purify.min.js',
+  '/app.js', '/style.css', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 

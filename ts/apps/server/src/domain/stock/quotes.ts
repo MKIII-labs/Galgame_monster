@@ -33,7 +33,7 @@ export interface Bar {
   amount: number;
 }
 
-export interface Quote {
+interface Quote {
   symbol: string;
   code: string;
   name: string;

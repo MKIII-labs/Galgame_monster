@@ -164,6 +164,11 @@ async function main(): Promise<void> {
   const shellResp = await tlsGet(`https://${gwHost}:${gwPort}/`);
   check("移动端静态壳", shellResp.status === 200
     && (await shellResp.text()).includes("<html"), String(shellResp.status));
+  const mdResp = await tlsGet(`https://${gwHost}:${gwPort}/markdown.js`);
+  check("移动端共享 markdown", mdResp.status === 200
+    && (await mdResp.text()).includes("safeRenderMarkdown"), String(mdResp.status));
+  const purifyResp = await tlsGet(`https://${gwHost}:${gwPort}/vendor/dompurify/purify.min.js`);
+  check("移动端共享 DOMPurify", purifyResp.status === 200, String(purifyResp.status));
 
   const missingResp = await tlsGet(`https://${gwHost}:${gwPort}/secret.txt`);
   check("网关只服务白名单静态文件", missingResp.status === 404, String(missingResp.status));

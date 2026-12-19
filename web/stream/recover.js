@@ -190,8 +190,10 @@ function startJobReplay(sid) {
   if (curStream && !curStream.replay) return null;   // 主链路还活着，别动它的 DOM
   const chat = $('#chat');
   if (!chat) return null;
-  // 断流残留的未落库实时行先撤掉；进度快照行保留，由 renderMessages 结构化渲染。
-  // 不再创建纯文本回放行：它会把多轮 text/reasoning 拼成一段，造成流式中途结构错乱。
+  // 只有界面里已经有可替代的结构化快照行时，才撤掉未落库的实时行；
+  // 否则保留它，避免恢复早期只剩用户消息 + 停止键（看起来像输出凭空消失）。
+  const snapRow = chat.querySelector('.msg.ai:not([data-live])');
+  if (!snapRow) return null;
   chat.querySelectorAll('.msg.ai[data-live]').forEach((n) => n.remove());
   chat.querySelectorAll('.stream-host').forEach((h) => {
     if (!h.querySelector('.msg')) h.remove();
@@ -232,7 +234,7 @@ async function _waitJobThenRefresh(key) {
   }
   _replays.set(key, h);
   const pullState = async (scroll = true) => {
-    const st = await fetch('/api/state', { headers: { 'X-Auth-Token': TOKEN } });
+    const st = await fetch('/api/state', { headers: authHeaders() });
     if (!st.ok) return null;
     const d = await st.json();
     applySessionsPayload(d.sessions);
@@ -262,7 +264,7 @@ async function _waitJobThenRefresh(key) {
   try {
     const res = await fetch('/api/chat/attach', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, since: 0 }),
     });
     if (!res.ok || !res.body) {
@@ -270,31 +272,19 @@ async function _waitJobThenRefresh(key) {
       if (h.takenOver) return { ok: false, reason: 'taken-over' };
       return { ok: (await pullState()) === true, reason: reason, done: sawDone };
     }
-    const reader = res.body.getReader();
+    let stopReading = false;
+    const readCtrl = new AbortController();
     // 手动「回到实时输出」时用它立刻掐断恢复读取，避免两套流同时写消息区
-    h.stop = () => { try { reader.cancel(); } catch (e) { /* 已关闭 */ } };
-    const dec = new TextDecoder();
-    let buf = '';
-    let finished = false;
-    while (!finished && !h.takenOver) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let pos;
-      while ((pos = buf.indexOf('\n\n')) >= 0) {
-        const chunk = buf.slice(0, pos);
-        buf = buf.slice(pos + 2);
-        const line = chunk.replace(/^data:\s*/, '');
-        if (!line) continue;
-        let obj;
-        try { obj = JSON.parse(line); } catch (e) { continue; }
-        if (obj.type === 'end_reason') reason = obj.reason || null;
-        if (obj.type === 'done') { sawDone = true; finished = true; break; }
-      }
-    }
+    h.stop = () => {
+      stopReading = true;
+      try { readCtrl.abort(); } catch (e) { /* 已关闭 */ }
+    };
+    await readSSE(res, (obj) => {
+      if (obj.type === 'end_reason') reason = obj.reason || null;
+      if (obj.type === 'done') { sawDone = true; stopReading = true; }
+    }, { signal: readCtrl.signal, shouldStop: () => h.takenOver || stopReading });
     // 已被完整接管：不 pullState（会把刚接管的实时行整块重画掉）
     if (h.takenOver) return { ok: false, reason: 'taken-over' };
-    try { reader.cancel(); } catch (e) { /* 已关闭 */ }
     // 只有 /api/state 明确确认「不在跑」才算恢复完成；拉取失败（null）必须继续重试，
     // 否则一次网络抖动就会把仍在后台等待回答的任务当成已结束。
     return { ok: (await pullState()) === true, reason: reason, done: sawDone };

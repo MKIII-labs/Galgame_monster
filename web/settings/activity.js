@@ -188,16 +188,10 @@ async function exportActivity(format) {
     );
     if (!res.ok) throw new Error('导出失败（HTTP ' + res.status + '）');
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
     const stamp = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = 'activity-' + activityRange + '-' + stamp + '.' + format;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    if (status) status.textContent = '已导出 ' + a.download;
+    const name = 'activity-' + activityRange + '-' + stamp + '.' + format;
+    downloadBlob(blob, name);
+    if (status) status.textContent = '已导出 ' + name;
   } catch (e) {
     if (status) status.textContent = '导出失败：' + (e && e.message ? e.message : e);
   }

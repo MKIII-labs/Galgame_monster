@@ -37,8 +37,8 @@
     // state 是 core.js 里的顶层 const：直接按变量名读，不能写 window.state（那是 undefined）
     try { return (state.sessions && state.sessions.current) || ''; } catch (e) { return ''; }
   }
-  function authHeaders() {
-    return { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN };
+  function rdAuthHeaders() {
+    return authHeaders({ 'Content-Type': 'application/json' });
   }
 
   /* 文本归一化：去掉空白 / 零宽 / 软连字符并转小写。
@@ -87,6 +87,7 @@
       '<div class="rd-more hidden">' +
         '<button data-act="all"><span>翻译全文</span><em>整篇</em></button>' +
         '<button data-act="notes"><span>笔记</span><em>停靠右侧</em></button>' +
+        '<button data-act="ocr" class="hidden"><span>识别扫描页</span><em>OCR</em></button>' +
         '<div class="rd-more-sep"></div>' +
         '<button data-act="full"><span>全屏阅读</span><em>⤢</em></button>' +
         '<button data-act="meta"><span>文献信息</span><em>ⓘ</em></button>' +
@@ -703,6 +704,9 @@
         } else if (act === 'more') {
           var more = $('.rd-more', root);
           if (more) more.classList.toggle('hidden');
+        } else if (act === 'ocr') {
+          hideMore();
+          startOcr();
         } else if (act === 'meta') {
           showDocMeta();
           hideMore();
@@ -1178,7 +1182,7 @@
 
   async function saveHighlight(color) {
     if (!RD.doc || !sel.blockId || !sel.text) { toast('先在段落里选中文字'); return false; }
-    var r = await api('/api/reader/anno/save', {
+    var r = await AnnoKit.save('reader', {
       session_id: sessionId(), path: RD.rel,
       block_id: sel.blockId, page: sel.page, side: sel.side,
       kind: 'highlight', color: color, quote: sel.text,
@@ -1346,7 +1350,7 @@
 
   async function saveReaderAskAsAnno(qa) {
     if (!RD.doc || !sel.blockId || !sel.text) throw new Error('这段内容没有对应的译文块');
-    var r = await api('/api/reader/anno/save', {
+    var r = await AnnoKit.save('reader', {
       session_id: sessionId(), path: RD.rel,
       block_id: sel.blockId, page: sel.page, side: sel.side,
       quote: sel.text, question: (qa && qa.question) || '',
@@ -1427,13 +1431,7 @@
       session_id: sessionId(), path: RD.rel, format: 'md',
     });
     if (!r || !r.ok) { toast('导出失败'); return; }
-    var blob = new Blob([r.text || ''], { type: 'text/markdown;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = r.name || 'annotations.md';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    downloadText(r.text || '', r.name || 'annotations.md', 'text/markdown;charset=utf-8');
     toast('已导出批注', 'ok');
   }
 
@@ -1441,7 +1439,7 @@
     if (!RD.doc || !sel.blockId || !sel.text) { toast('先选中一段文字'); return false; }
     var text = String(txt || '').trim();
     if (!text) return false;
-    var r = await api('/api/reader/anno/save', {
+    var r = await AnnoKit.save('reader', {
       session_id: sessionId(), path: RD.rel,
       block_id: sel.blockId, page: sel.page, side: sel.side,
       kind: 'note', comment: text, quote: sel.text,
@@ -1502,12 +1500,7 @@
     return last;
   }
 
-  function kindLabel(a) {
-    if (a.kind === 'qa') return '问答';
-    if (a.kind === 'highlight') return '高亮';
-    if (a.kind === 'excerpt') return '摘录';
-    return '批注';
-  }
+  function kindLabel(a) { return AnnoKit.kindLabel(a); }
 
   function updateAnnoCount() {
     var n = (RD.annos || []).length;
@@ -1735,21 +1728,17 @@
       items.map(function (a) {
         var body = '';
         if (a.kind === 'qa') {
-          var ans = (typeof safeRenderMarkdown === 'function')
-            ? safeRenderMarkdown(a.answer || '') : escapeHtml(a.answer || '');
           body = '<div class="rd-anno-q">Q：' + escapeHtml(a.question || '这段内容讲了什么？') + '</div>' +
-            '<div class="rd-anno-a">' + ans + '</div>';
+            '<div class="rd-anno-a">' + AnnoKit.bodyHtml(a.answer || '') + '</div>';
         } else if (a.comment) {
-          var cm = (typeof safeRenderMarkdown === 'function')
-            ? safeRenderMarkdown(a.comment) : escapeHtml(a.comment);
-          body = '<div class="rd-anno-a">' + cm + '</div>';
+          body = '<div class="rd-anno-a">' + AnnoKit.bodyHtml(a.comment) + '</div>';
         }
         var canCopy = !!(a.answer || a.comment || a.quote);
         return '<div class="rd-anno-item" data-id="' + escapeHtml(a.id) + '">' +
           '<div class="rd-anno-kind"><b class="rd-anno-no">' + (no[a.id] || '') + '</b>' +
           'p.' + (a.page || '?') + ' · ' + kindLabel(a) + '</div>' +
           body +
-          (a.quote ? '<div class="rd-anno-quote">“' + escapeHtml(a.quote.slice(0, 120)) + '”</div>' : '') +
+          (a.quote ? '<div class="rd-anno-quote">' + AnnoKit.quoteHtml(a.quote, 120) + '</div>' : '') +
           '<div class="rd-anno-acts">' +
           '<button data-cite>复制引用</button>' +
           (canCopy ? '<button data-copy>复制内容</button>' : '') +
@@ -1772,9 +1761,7 @@
         citeBtn.onclick = function () {
           var a = (RD.annos || []).find(function (x) { return x.id === id; });
           var line = citationLine(a);
-          if (line && navigator.clipboard) {
-            navigator.clipboard.writeText(line).then(function () { toast('已复制引用', 'ok'); });
-          }
+          if (line) AnnoKit.copy(line, '已复制引用');
         };
       }
       var copyBtn = row.querySelector('[data-copy]');
@@ -1782,14 +1769,12 @@
         copyBtn.onclick = function () {
           var a = (RD.annos || []).find(function (x) { return x.id === id; });
           var text = a ? (a.answer || a.comment || a.quote || '') : '';
-          if (text && navigator.clipboard) {
-            navigator.clipboard.writeText(text).then(function () { toast('已复制', 'ok'); });
-          }
+          if (text) AnnoKit.copy(text, '已复制');
         };
       }
       row.querySelector('[data-del]').onclick = async function () {
-        if (!confirm('删除这条批注？')) return;
-        var res = await api('/api/reader/anno/delete', {
+        if (!(await AnnoKit.confirmDelete())) return;
+        var res = await AnnoKit.remove('reader', {
           session_id: sessionId(), path: RD.rel, id: id,
         });
         if (!res || !res.ok) { toast('删除失败'); return; }
@@ -1994,10 +1979,38 @@
 
   /* ------------------------------------------------------------ 打开 / 关闭 */
 
-  async function open(rel) {
+  async function startOcr() {
+    if (!RD.rel || RD.ocrBusy) return;
+    var btn = document.querySelector('.rd-more [data-act="ocr"]');
+    RD.ocrBusy = true;
+    if (btn) {
+      btn.disabled = true;
+      var sp = btn.querySelector('span');
+      if (sp) sp.textContent = '识别中…';
+    }
+    toast('正在识别扫描页文字，可能需要几十秒…');
+    try {
+      await open(RD.rel, { ocr: true, force: true });
+      if (RD.ocrUsed && RD.ocrUsed.length) toast('已识别 ' + RD.ocrUsed.length + ' 页扫描件', 'ok');
+      else toast('没有识别出可用文字（可检查视觉模型配置）', 'error');
+    } finally {
+      RD.ocrBusy = false;
+      var b2 = document.querySelector('.rd-more [data-act="ocr"]');
+      if (b2) {
+        b2.disabled = false;
+        var sp2 = b2.querySelector('span');
+        if (sp2) sp2.textContent = '识别扫描页';
+      }
+    }
+  }
+
+  async function open(rel, opts) {
+    opts = opts || {};
     var root = ensureRoot();
     mountReaderHost(root, root.classList.contains('rd-fullscreen'));
     root.classList.remove('hidden');
+    var ocrBtn0 = $('.rd-more [data-act="ocr"]', root);
+    if (ocrBtn0) { ocrBtn0.classList.add('hidden'); ocrBtn0.disabled = false; }
     // 新文档默认展开目录；窄布局下 ResizeObserver 会再自动收起。
     root._rdNavPinned = false;
     root._rdNavAutoCollapsed = false;
@@ -2023,6 +2036,7 @@
     RD.pending = new Set(); RD.requested = new Set();
     RD.totalBlocks = 0; RD.doneBlocks = 0; RD.skipped = 0;
     RD.translations = {};
+    RD.ocrUsed = [];
     RD.allRequested = false;
     RD.streaming = false;
     RD.job = null;
@@ -2054,6 +2068,7 @@
     try {
       var r = await api('/api/reader/open', {
         session_id: sessionId(), path: rel, lang: 'zh',
+        force: !!(opts.force || opts.ocr), ocr: !!opts.ocr,
       });
       if (!r || !r.ok) throw new Error((r && r.error) || '打不开这个文档');
       RD.doc = r;
@@ -2062,6 +2077,9 @@
       RD.formulaAI = r.formula_ai !== false;
       RD.annos = r.annotations || [];
       RD.docMeta = r.document || null;
+      RD.ocrUsed = r.ocr_used || [];
+      var ocrBtn = $('.rd-more [data-act="ocr"]', root);
+      if (ocrBtn) ocrBtn.classList.toggle('hidden', !((r.scan_pages || []).length));
       root.classList.toggle('rd-docmode', RD.fileType !== 'pdf');
       $('.rd-name', root).textContent = r.name;    // 页数在页码徽标里，标题不再重复
       if (RD.fileType === 'pdf') {
@@ -2096,7 +2114,7 @@
           + '<button type="button" class="rd-btn primary" id="rd-open-retry">重试</button>';
         body.appendChild(fail);
         var retry = fail.querySelector('#rd-open-retry');
-        if (retry) retry.onclick = function () { open(rel); };
+        if (retry) retry.onclick = function () { open(rel, opts); };
       }
       toast('打开失败：' + (e.message || e), 'error');
     }
@@ -2108,7 +2126,7 @@
       RD.pdfjs.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.mjs';
     }
     var res = await fetch('/api/reader/file', {
-      method: 'POST', headers: authHeaders(),
+      method: 'POST', headers: rdAuthHeaders(),
       body: JSON.stringify({ session_id: sessionId(), path: RD.rel }),
     });
     if (!res.ok) throw new Error('读取 PDF 失败（HTTP ' + res.status + '）');
@@ -2127,7 +2145,7 @@
     if (RD.stream) { try { RD.stream.abort(); } catch (e) { /* 忽略 */ } RD.stream = null; }
     if (RD.job) {
       fetch('/api/reader/cancel', {
-        method: 'POST', headers: authHeaders(),
+        method: 'POST', headers: rdAuthHeaders(),
         body: JSON.stringify({ session_id: sessionId(), job_id: RD.job }),
       }).catch(function () { /* 忽略 */ });
       RD.job = null;
@@ -3459,7 +3477,7 @@
     if (RD.crops[key]) { img.src = RD.crops[key]; maybeFormula(img); return; }
     try {
       var res = await fetch('/api/reader/crop', {
-        method: 'POST', headers: authHeaders(),
+        method: 'POST', headers: rdAuthHeaders(),
         body: JSON.stringify({ session_id: sessionId(), path: RD.rel, page: page, rect: rect }),
       });
       if (!res.ok) throw new Error('crop');
@@ -3814,12 +3832,7 @@
     var res = await fetch(url, { headers: { 'X-Auth-Token': TOKEN } });
     if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
     var blob = await res.blob();
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = info.name;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    downloadBlob(blob, info.name);
     return info.name;
   }
 
@@ -4146,51 +4159,35 @@
     RD.stream = ctrl;
     try {
       var res = await fetch('/api/reader/events', {
-        method: 'POST', headers: authHeaders(),
+        method: 'POST', headers: rdAuthHeaders(),
         body: JSON.stringify({ job_id: jobId, since: 0 }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) throw new Error('事件流断开');
-      var reader = res.body.getReader();
-      var dec = new TextDecoder();
-      var buf = '';
-      while (true) {
-        var chunk = await reader.read();
-        if (chunk.done) break;
-        buf += dec.decode(chunk.value, { stream: true });
-        var idx;
-        while ((idx = buf.indexOf('\n\n')) >= 0) {
-          var frame = buf.slice(0, idx);
-          buf = buf.slice(idx + 2);
-          frame.split('\n').forEach(function (line) {
-            if (line.indexOf('data: ') !== 0) return;
-            var obj;
-            try { obj = JSON.parse(line.slice(6)); } catch (e) { return; }
-            if (obj.type === 'block') {
-              applyTrans(obj.id, obj.text);
-              if (obj.warn) markWarn(obj.id, obj.warn);
-              if (obj.term_miss) markWarn(obj.id, obj.term_miss);
-            } else if (obj.type === 'error') toast('部分段落翻译失败：' + (obj.message || ''), 'error');
-            else if (obj.type === 'glossary') {
-              if (obj.count) RD.terms = obj.count;
-              RD.glossaryVersion = obj.version || RD.glossaryVersion;
-            } else if (obj.type === 'stale') {
-              if (obj.count) toast('术语表已更新，正在重译 ' + obj.count + ' 个受影响段落', 'ok');
-            }
-            else if (obj.type === 'queued') {
-              RD.skipped = Number(obj.skipped || 0);
-              updateStat();
-            } else if (obj.type === 'done') {
-              RD.job = null;
-              RD.skipped = Number(obj.skipped || RD.skipped || 0);
-              if (obj.failed) {
-                toast('有 ' + obj.failed + ' 段没译出来，可在「设置 → 翻译 → 重试失败段」重试', 'error');
-              }
-              updateProgress();
-            }
-          });
+      await readSSE(res, function (obj) {
+        if (obj.type === 'block') {
+          applyTrans(obj.id, obj.text);
+          if (obj.warn) markWarn(obj.id, obj.warn);
+          if (obj.term_miss) markWarn(obj.id, obj.term_miss);
+        } else if (obj.type === 'error') toast('部分段落翻译失败：' + (obj.message || ''), 'error');
+        else if (obj.type === 'glossary') {
+          if (obj.count) RD.terms = obj.count;
+          RD.glossaryVersion = obj.version || RD.glossaryVersion;
+        } else if (obj.type === 'stale') {
+          if (obj.count) toast('术语表已更新，正在重译 ' + obj.count + ' 个受影响段落', 'ok');
         }
-      }
+        else if (obj.type === 'queued') {
+          RD.skipped = Number(obj.skipped || 0);
+          updateStat();
+        } else if (obj.type === 'done') {
+          RD.job = null;
+          RD.skipped = Number(obj.skipped || RD.skipped || 0);
+          if (obj.failed) {
+            toast('有 ' + obj.failed + ' 段没译出来，可在「设置 → 翻译 → 重试失败段」重试', 'error');
+          }
+          updateProgress();
+        }
+      });
     } catch (e) {
       if (e.name !== 'AbortError') toast('翻译事件流中断：' + (e.message || e), 'error');
     } finally {

@@ -268,14 +268,7 @@
   function exportMd() {
     const id = (el('agents-id').value || 'agent').trim() || 'agent';
     const text = el('agents-text').value || '';
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = id + '.md';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadText(text, id + '.md', 'text/markdown');
   }
 
   function importMd(file) {

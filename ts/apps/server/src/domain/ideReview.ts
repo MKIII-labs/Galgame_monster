@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { getApiConf } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
+import { stripFence } from "./llm/json.ts";
 import { build as buildDiff } from "./diffview.ts";
 import { resolvePath, SandboxError } from "./agent/sandbox.ts";
 import { ensureUndoLoaded, undoOldContent } from "./agent/undoStore.ts";
@@ -94,18 +95,6 @@ export function aiDiff(sandbox: unknown, sid: unknown, itemsIn: unknown): Dict {
   return {
     ok: true, error: "", label, text: text.slice(0, MAX_DIFF_CHARS), files, skipped,
   };
-}
-
-/** 去掉整体包裹的 ``` 围栏。 */
-export function stripFence(text: unknown): string {
-  let t = String(text ?? "").trim();
-  if (t.startsWith("```")) {
-    const nl = t.indexOf("\n");
-    t = nl >= 0 ? t.slice(nl + 1) : "";
-  }
-  const tail = t.replace(/\s+$/, "");
-  if (tail.endsWith("```")) t = tail.slice(0, -3);
-  return t.trim();
 }
 
 /** 从模型输出里抠出 JSON 对象；失败返回 null。 */

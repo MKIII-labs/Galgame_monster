@@ -18,7 +18,7 @@ import { arrOf, asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const STATE_FILE = join(DATA_DIR, "cache", "search_engines.json");
+const STATE_FILE = join(DATA_DIR, "cache", "search_engines.json");
 
 const FIRECRAWL_BASE = "https://api.firecrawl.dev";
 const KEENABLE_BASE = "https://api.keenable.ai";

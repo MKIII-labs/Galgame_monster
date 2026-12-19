@@ -7,7 +7,7 @@
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
-export const MAX_SELECTION = 4000;
+const MAX_SELECTION = 4000;
 export const MAX_CONTEXT = 1200;
 const MAX_QUESTION = 2000;
 export const MAX_ANSWER = 4000;

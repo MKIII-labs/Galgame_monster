@@ -145,25 +145,21 @@
   function copyText(text) {
     var t = String(text || '');
     if (!t) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(function () { toast('已复制', 'ok'); },
-        function () { window.prompt('复制这段内容：', t); });
+    if (typeof window.copyText === 'function') {
+      window.copyText(t).then(function (ok) {
+        if (ok) toast('已复制', 'ok');
+        else window.prompt('复制这段内容：', t);
+      });
       return;
     }
     window.prompt('复制这段内容：', t);
-  }
-
-  function authToken() {
-    // core.js 里是顶层 const TOKEN（不是 window 属性）；跨脚本能按名字读到。
-    try { if (typeof TOKEN !== 'undefined' && TOKEN) return TOKEN; } catch (e) { /* 忽略 */ }
-    return window.__TOKEN__ || '';
   }
 
   function apiJson(url, body) {
     if (typeof window.api === 'function') return window.api(url, body);
     return fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': authToken() },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
     }).then(function (r) { return r.json(); });
   }
@@ -698,7 +694,7 @@
     var failed = '';
     fetch('/api/ask/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': authToken() },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
       signal: ctrl.signal,
     }).then(function (res) {
@@ -707,36 +703,18 @@
           throw new Error((j && j.error) || ('HTTP ' + res.status));
         });
       }
-      var reader = res.body.getReader();
-      var dec = new TextDecoder();
-      var buf = '';
-      function pump() {
-        return reader.read().then(function (r) {
-          if (r.done) return;
-          buf += dec.decode(r.value, { stream: true });
-          var pos;
-          while ((pos = buf.indexOf('\n\n')) >= 0) {
-            var chunk = buf.slice(0, pos);
-            buf = buf.slice(pos + 2);
-            var line = chunk.replace(/^data:\s*/, '').trim();
-            if (!line) continue;
-            var obj = null;
-            try { obj = JSON.parse(line); } catch (e) { continue; }
-            if (obj.type === 'delta') {
-              answer += obj.text || '';
-              aEl.textContent = answer;
-              aEl.parentElement.parentElement.scrollTop = aEl.parentElement.parentElement.scrollHeight;
-            } else if (obj.type === 'error') {
-              failed = obj.message || '问答失败';
-            } else if (obj.type === 'reasoning' && !answer) {
-              // 思考阶段的正文还没到：给一个比「…」更明确的占位
-              aEl.textContent = '思考中…';
-            }
-          }
-          return pump();
-        });
-      }
-      return pump();
+      return readSSE(res, function (obj) {
+        if (obj.type === 'delta') {
+          answer += obj.text || '';
+          aEl.textContent = answer;
+          aEl.parentElement.parentElement.scrollTop = aEl.parentElement.parentElement.scrollHeight;
+        } else if (obj.type === 'error') {
+          failed = obj.message || '问答失败';
+        } else if (obj.type === 'reasoning' && !answer) {
+          // 思考阶段的正文还没到：给一个比「…」更明确的占位
+          aEl.textContent = '思考中…';
+        }
+      });
     }).then(function () {
       if (seq !== S.openSeq) return;
       if (failed) throw new Error(failed);

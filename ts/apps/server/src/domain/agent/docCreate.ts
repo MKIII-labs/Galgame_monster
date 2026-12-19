@@ -8,14 +8,18 @@
  * - 只负责生成 + 落盘，审批 / 读前守卫由调用方负责，不依赖 chat。
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import type { UndoOp } from "./undoStore.ts";
 import { relPath, resolvePath } from "./sandbox.ts";
 import { snap } from "./writeTools.ts";
+import {
+  loadPdfKit, pickCjkFonts, type PdfDoc,
+} from "../pdfKit.ts";
 import { isDict, isDir } from "@gm/shared/util";
+
+export { hasCjkFont as hasPdfCjkFont } from "../pdfKit.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -536,74 +540,6 @@ const PDF_MARGIN_Y = 18 * MM;
 const PDF_BODY_SIZE = 11;
 const PDF_BODY_LEADING = 17;
 
-const PDF_FONT_CANDIDATES = [
-  "C:/Windows/Fonts/Deng.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-  "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-  "/System/Library/Fonts/Supplemental/Songti.ttc",
-];
-const PDF_HEAD_CANDIDATES = [
-  "C:/Windows/Fonts/Dengb.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  ...PDF_FONT_CANDIDATES,
-];
-
-/** 当前机器是否有可用的中文字体（CI 的精简镜像可能没有）。 */
-export function hasPdfCjkFont(): boolean {
-  return !!firstExisting(PDF_FONT_CANDIDATES);
-}
-
-interface PdfDoc {
-  page: { width: number; height: number };
-  y: number;
-  font(name: string, size?: number): PdfDoc;
-  fontSize(n: number): PdfDoc;
-  fillColor(c: string): PdfDoc;
-  strokeColor(c: string): PdfDoc;
-  lineWidth(n: number): PdfDoc;
-  text(text: string, x?: number, y?: number, opts?: Dict): PdfDoc;
-  heightOfString(text: string, opts?: Dict): number;
-  addPage(): PdfDoc;
-  moveTo(x: number, y: number): PdfDoc;
-  lineTo(x: number, y: number): PdfDoc;
-  stroke(): PdfDoc;
-  rect(x: number, y: number, w: number, h: number): PdfDoc;
-  fill(color?: string): PdfDoc;
-  registerFont(name: string, src: string, family?: string): PdfDoc;
-  on(ev: string, cb: (...args: unknown[]) => void): PdfDoc;
-  end(): void;
-}
-
-type PdfCtor = new (opts?: Dict) => PdfDoc;
-
-const nodeRequire = createRequire(import.meta.url);
-let pdfCtorCache: PdfCtor | null = null;
-
-/** 运行时加载 pdfkit；没装依赖时给出明确错误而不是崩在 import 阶段。 */
-function pdfCtor(): PdfCtor {
-  if (pdfCtorCache) return pdfCtorCache;
-  try {
-    pdfCtorCache = nodeRequire("pdfkit") as PdfCtor;
-  } catch {
-    throw new DocCreateError("缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）");
-  }
-  return pdfCtorCache;
-}
-
-function firstExisting(paths: string[]): string {
-  for (const p of paths) if (existsSync(p)) return p;
-  return "";
-}
-
-function pickFonts(): { body: string; head: string } {
-  const body = firstExisting(PDF_FONT_CANDIDATES);
-  if (!body) {
-    throw new DocCreateError("找不到可用的中文字体（需要 DengXian / 黑体 / Noto CJK 之一）");
-  }
-  return { body, head: firstExisting(PDF_HEAD_CANDIDATES) || body };
-}
-
 /** 去掉非法控制字符（PDF 用原始文本，不做 XML 转义）。 */
 function pdfSafe(v: unknown): string {
   return String(v ?? "").replace(ILLEGAL_XML, "");
@@ -697,8 +633,13 @@ class PdfWriter {
 
 /** 生成 PDF 字节（pdfkit 输出是流式的，因此 async）。 */
 export async function pdfBytes(title: string, blocks: unknown): Promise<Buffer> {
-  const fonts = pickFonts();
-  const Ctor = pdfCtor();
+  const fonts = pickCjkFonts();
+  if (!fonts) {
+    throw new DocCreateError("找不到可用的中文字体（需要 DengXian / 黑体 / Noto CJK 之一）");
+  }
+  const Ctor = loadPdfKit(() => new DocCreateError(
+    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
+  ));
   const d = new Ctor({
     size: "A4",
     margins: { top: PDF_MARGIN_Y, bottom: PDF_MARGIN_Y, left: PDF_MARGIN_X, right: PDF_MARGIN_X },

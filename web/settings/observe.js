@@ -109,13 +109,8 @@ function observeExport() {
     stream_obs: Array.isArray(window.__gmStreamObs) ? window.__gmStreamObs : [],
   };
   try {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'stream_observe_' + Date.now() + '.json';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    downloadText(JSON.stringify(payload, null, 2),
+      'stream_observe_' + Date.now() + '.json', 'application/json');
     toast('观测数据已导出', 'success');
   } catch (e) {
     toastErr('导出观测数据', e);

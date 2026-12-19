@@ -14,6 +14,7 @@ import { registerUndo } from "../domain/agent/undoStore.ts";
 import { snap } from "../domain/agent/writeTools.ts";
 import { getApiConf } from "../domain/config.ts";
 import { quickChat } from "../domain/llm/quick.ts";
+import { stripFence } from "../domain/llm/json.ts";
 import { edgePath } from "../domain/share/image.ts";
 import {
   PreviewTargetError, previewRel, quoteRel, startDevPreview, startPreview, stopPreview,
@@ -636,13 +637,6 @@ const INLINE_SYSTEM = [
   "3. 保持原有的缩进风格、命名风格与语言习惯；能少改就少改。",
   "4. 如果要求无法完成或选区本身有语法错误，输出一行：// ERROR: 原因（不要输出半成品代码）。",
 ].join("\n");
-
-/** 模型偶尔仍会套 ```：剥掉最外层围栏，避免把围栏写进代码。 */
-function stripFence(textIn: unknown): string {
-  const t = String(textIn ?? "").trim();
-  const m = /^```[a-zA-Z0-9_+-]*\s*\n([\s\S]*?)\n?```$/.exec(t);
-  return m ? m[1] : t;
-}
 
 route("/api/ide/inline_edit")(async (h) => {
   const body = await h.body();

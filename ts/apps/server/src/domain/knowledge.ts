@@ -11,10 +11,10 @@ import { clipText } from "./textclip.ts";
 import type { Session } from "@gm/shared";
 import { estimateTokens, pyRoundTo } from "./tokens.ts";
 import { tokens } from "./textmatch.ts";
-import { loadConfig, getApiConf, lightChatIsLocal, hybridOn, isLocalUrl } from "./config.ts";
+import { loadConfig, lightChatIsLocal } from "./config.ts";
 import { defaultGraph, kbPath, loadKb, loadKbIndex } from "./kb.ts";
 import { findSession, loadSessions, saveSession } from "./sessions.ts";
-import { quickChat } from "./llm/quick.ts";
+import { llmJson } from "./llm/json.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
 import { arrOf, isDict } from "@gm/shared/util";
 import { intOr as intOrCfg } from "@gm/shared/util";
@@ -30,7 +30,7 @@ export const PROFILE_INJECT_LIMIT = 30;
 const NEIGHBOR_LIMIT = 4;
 const MATCH_KEEP = PICK_LIMIT - NEIGHBOR_LIMIT;
 const INJECT_NODE_CHARS = 400;
-export const INJECT_MAX_TOKENS = 3000;
+const INJECT_MAX_TOKENS = 3000;
 const WORLD_MAX_CHARS = 9000;
 const MEMORY_INDEX_LINES = 200;
 const MEMORY_INDEX_BYTES = 25000;
@@ -131,7 +131,7 @@ function normalizeRelation(raw: unknown): string {
   return "related";
 }
 
-export function relationLabel(code: unknown): string {
+function relationLabel(code: unknown): string {
   return RELATION_LABEL[String(code ?? "")] ?? "相关";
 }
 
@@ -544,60 +544,20 @@ const PICK_CACHE_MAX = 64;
 const PICK_TTL = 120.0;
 
 async function chatJson(prompt: string, maxTokens = 800, temperature = 0.2): Promise<unknown> {
-  const cfg = loadConfig();
-  const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
-  if (!apiKey) return null;
   // 记忆挑选是分类任务：先用轻量模型，失败 / 输出不可解析再回退主模型
-  const lm = String(cfg["light_model"] ?? "").trim();
-  const lightUsable = Boolean(lm) && (hybridOn(cfg) || !isLocalUrl(cfg["light_url"]));
-  const attempts = lightUsable ? [true, false] : [false];
-  for (const useLight of attempts) {
-    try {
-      const out = await quickChat({
-        apiKey, apiUrl, apiModel,
-        messages: [
-          { role: "system", content: "你是记忆整理助手，只输出 JSON，不要解释。" },
-          { role: "user", content: prompt },
-        ],
-        maxTokens,
-        temperature,
-        useCache: false,
-        useLight,
-        source: "memory_pick",
-        timeoutSec: 90,
-      });
-      const data = extractJson(out);
-      if (data !== null) return data;
-    } catch (e) {
-      console.log(`[记忆] 调用失败（${useLight ? "轻量" : "主"}模型）：${(e as Error).message}`);
-    }
-  }
-  return null;
-}
-
-function extractJson(text: string): unknown {
-  if (!text) return null;
-  let t = text.trim();
-  if (t.startsWith("```")) {
-    t = t.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "");
-  }
-  try {
-    return JSON.parse(t);
-  } catch {
-    /* fallthrough */
-  }
-  for (const [a, b] of [["{", "}"], ["[", "]"]]) {
-    const i = t.indexOf(a);
-    const j = t.lastIndexOf(b);
-    if (0 <= i && i < j) {
-      try {
-        return JSON.parse(t.slice(i, j + 1));
-      } catch {
-        continue;
-      }
-    }
-  }
-  return null;
+  return llmJson({
+    cfg: loadConfig(),
+    system: "你是记忆整理助手，只输出 JSON，不要解释。",
+    user: prompt,
+    maxTokens,
+    temperature,
+    useCache: false,
+    useLight: "auto",
+    source: "memory_pick",
+    timeoutSec: 90,
+    retry: false,
+    logTag: "记忆",
+  });
 }
 
 async function pickRelevant(nodes: Dict[], userText: string): Promise<number[] | null> {

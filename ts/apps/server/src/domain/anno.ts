@@ -225,6 +225,47 @@ export function listAnnotations(
   return rows.map(annoRow);
 }
 
+function parseAnnoTags(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  try {
+    const v = JSON.parse(String(raw ?? "[]")) as unknown;
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 文档批注（阅读器 / IDE 通用扁平结构）。 */
+export function docAnnoShape(row: Dict): Dict {
+  let anchor: Dict = {};
+  try {
+    const v = JSON.parse(String(row["anchor"] ?? "{}")) as unknown;
+    anchor = v && typeof v === "object" && !Array.isArray(v) ? v as Dict : {};
+  } catch {
+    anchor = {};
+  }
+  return {
+    id: row["id"],
+    block_id: row["block_id"] ?? anchor["block_id"] ?? "",
+    page: Number(row["page"] ?? anchor["page"] ?? 0) || 0,
+    side: row["side"] ?? anchor["side"] ?? "src",
+    quote: row["quote"] ?? "",
+    question: row["question"] ?? "",
+    answer: row["answer"] ?? "",
+    comment: row["comment"] ?? "",
+    kind: row["kind"] ?? "note",
+    color: row["color"] ?? "yellow",
+    tags: parseAnnoTags(row["tags"]),
+    created: row["created_at"],
+    updated: row["updated_at"],
+  };
+}
+
+/** 文档批注列表（阅读器 / IDE 通用扁平结构）。 */
+export function listDocAnnotations(docKey: unknown): Dict[] {
+  return listAnnotations(docKey).map(docAnnoShape);
+}
+
 /** 按类型统计某个文档的批注数。 */
 export function annoCounts(docKey: unknown): Dict {
   const rows = dbHandle().query(

@@ -20,7 +20,7 @@ export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategory, string> = {
   other: "其他",
 };
 
-export const ACTIVITY_RANGES = ["day", "week", "month", "all"] as const;
+const ACTIVITY_RANGES = ["day", "week", "month", "all"] as const;
 export type ActivityRange = (typeof ACTIVITY_RANGES)[number];
 
 export const WEEK_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];

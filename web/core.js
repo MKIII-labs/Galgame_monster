@@ -320,7 +320,7 @@ async function api(path, body, opts) {
   try {
     const res = await fetch(path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': TOKEN },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: method === 'GET' ? undefined : JSON.stringify(body || {}),
       signal: signal,
     });
@@ -619,17 +619,6 @@ function makeDraggable(winEl, handleEl) {
   };
   handleEl.addEventListener('pointerup', end);
   handleEl.addEventListener('pointercancel', end);
-}
-
-// 触发浏览器下载一个 Blob URL，并延迟回收
-function saveBlobUrl(url, filename) {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename || '';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 // SVG 图标（图标库见 index.html 顶部的 #icon-sprite）；返回可直接塞进 innerHTML 的字符串

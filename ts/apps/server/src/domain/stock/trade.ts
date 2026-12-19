@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { getApiConf } from "../config.ts";
-import { quickChat } from "../llm/quick.ts";
+import { llmJson } from "../llm/json.ts";
 import { StockError } from "./errors.ts";
 import {
   BENCHMARK_NAME, BENCHMARK_SYMBOL, CRYPTO_BENCHMARK, CRYPTO_BENCHMARK_NAME,
@@ -910,68 +910,25 @@ function buildAiPrompt(conn: Database, g: Dict, p: Dict): string {
     + "不交易就把 orders 写成空数组。";
 }
 
-/** 从模型回复里提取第一个合法 JSON 对象（允许前后有解释文字）。 */
-export function extractJson(text: unknown): Dict | null {
-  const s = str(text);
-  let start = s.indexOf("{");
-  while (start >= 0) {
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    for (let i = start; i < s.length; i += 1) {
-      const ch = s[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === "{") depth += 1;
-      else if (ch === "}") {
-        depth -= 1;
-        if (depth === 0) {
-          try {
-            const obj = JSON.parse(s.slice(start, i + 1)) as unknown;
-            if (isDict(obj)) return obj;
-          } catch {
-            /* 继续找下一个 { */
-          }
-          break;
-        }
-      }
-    }
-    start = s.indexOf("{", start + 1);
-  }
-  return null;
-}
-
-async function callAi(prompt: string): Promise<string> {
-  const [apiKey, apiUrl, apiModel] = getApiConf("chat");
+async function callAi(prompt: string): Promise<Dict> {
+  const [apiKey] = getApiConf("chat");
   if (!apiKey.trim()) {
     throw new StockError("尚未配置聊天 API 密钥，AI 无法决策（设置 → 接入与密钥）");
   }
-  const messages: Dict[] = [
-    { role: "system", content: "你是模拟盘交易员。只输出合法 JSON，不输出解释。" },
-    { role: "user", content: prompt },
-  ];
-  let text = await quickChat({
-    apiKey, apiUrl, apiModel, messages, maxTokens: 700, source: "stock",
+  const got = await llmJson({
+    system: "你是模拟盘交易员。只输出合法 JSON，不输出解释。",
+    user: prompt,
+    maxTokens: 700,
+    source: "stock",
+    kind: "object",
+    retry: true,
+    throwOnError: true,
+    logTag: "模拟盘",
+    retryPrompt: "上面的内容不是合法 JSON。请只输出一个 JSON 对象，"
+      + "格式为 {\"orders\":[...],\"journal\":\"...\"}，不要任何其他文字。",
   });
-  if (!extractJson(text)) {
-    const messages2 = messages.concat([
-      { role: "assistant", content: text.slice(0, 1500) },
-      {
-        role: "user",
-        content: "上面的内容不是合法 JSON。请只输出一个 JSON 对象，"
-          + "格式为 {\"orders\":[...],\"journal\":\"...\"}，不要任何其他文字。",
-      },
-    ]);
-    text = await quickChat({
-      apiKey, apiUrl, apiModel, messages: messages2, maxTokens: 700, source: "stock",
-    });
-  }
-  return text;
+  if (!isDict(got)) throw new StockError("AI 没有返回可解析的订单 JSON，请重试");
+  return got;
 }
 
 function normalizeSide(v: unknown): string {
@@ -1150,12 +1107,10 @@ export async function aiDecide(gameId: unknown, playerId: unknown): Promise<Dict
   }
   if (AI_BUSY.has(key)) throw new StockError("这个 AI 正在决策，请稍候");
   AI_BUSY.add(key);
-  let parsed: Dict | null;
+  let parsed: Dict;
   try {
     const prompt = buildAiPrompt(conn, g, p);
-    const text = await callAi(prompt);
-    parsed = extractJson(text);
-    if (!parsed) throw new StockError("AI 没有返回可解析的订单 JSON，请重试");
+    parsed = await callAi(prompt);
   } finally {
     AI_BUSY.delete(key);
   }
@@ -1167,14 +1122,14 @@ export async function aiDecide(gameId: unknown, playerId: unknown): Promise<Dict
     return aiResult(conn, g2, player(conn, gid, pid));
   }
   const tx = conn.transaction(() => {
-    const { accepted, rejected } = validateAiOrders(conn, g2, p, parsed as Dict);
-    let journal = str((parsed as Dict)["journal"]).trim().slice(0, 500);
+    const { accepted, rejected } = validateAiOrders(conn, g2, p, parsed);
+    let journal = str(parsed["journal"]).trim().slice(0, 500);
     if (!journal) journal = accepted.length ? `已提交 ${accepted.length} 笔订单` : "观望";
     conn.query(
       "INSERT OR REPLACE INTO journals(game_id,player_id,date,text,created_at) "
       + "VALUES(?,?,?,?,?)",
     ).run(gid, pid, cursor, journal, Date.now() / 1000);
-    const rawAnalysis = (parsed as Dict)["analysis"];
+    const rawAnalysis = parsed["analysis"];
     const parsedAnalysis = isDict(rawAnalysis) ? rawAnalysis : {};
     const analysisText = str(parsedAnalysis["text"] || journal).trim().slice(0, 2000);
     const analysisKind = parsedAnalysis["kind"] || (accepted.length ? "持仓" : "复盘");

@@ -42,6 +42,7 @@ import "./api/compose.ts";
 import "./api/market.ts";
 import "./api/share.ts";
 import "./api/calendar.ts";
+import "./api/agenda.ts";
 import "./api/work.ts";
 import "./api/workflow.ts";
 import "./api/trajectory.ts";

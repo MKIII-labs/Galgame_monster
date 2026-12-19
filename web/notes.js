@@ -1123,7 +1123,7 @@
     try {
       [r, ar] = await Promise.all([
         api('/api/notes/get', { path: path }),
-        api('/api/notes/anno/list', { path: path }),
+        AnnoKit.list('note', { path: path }),
       ]);
     } catch (e) {
       // 网络 / 服务端异常也要收掉骨架，否则会一直停在加载态，且无法重试
@@ -1882,11 +1882,8 @@
     if (!box) return;
     box.innerHTML = items.length
       ? items.map((a) => '<div class="nt-anno-item" data-id="' + escapeHtml(a.id) + '">' +
-          '<div class="q">“' + escapeHtml(a.quote) + '”</div>' +
-          '<div class="c">' +
-          ((typeof safeRenderMarkdown === 'function')
-            ? safeRenderMarkdown(a.comment || '') : escapeHtml(a.comment || '')) +
-          '</div></div>').join('')
+          '<div class="q">' + AnnoKit.quoteHtml(a.quote) + '</div>' +
+          '<div class="c">' + AnnoKit.bodyHtml(a.comment || '') + '</div></div>').join('')
       : '<div class="hint nt-pane-hint">在阅读或分栏里选中一段文字，点「批注」写下想法。</div>';
     box.querySelectorAll('.nt-anno-item').forEach((el) => {
       el.onclick = () => {
@@ -2203,7 +2200,7 @@
   }
 
   function saveAskAsAnno(draft, path, qa) {
-    return api('/api/notes/anno/save', {
+    return AnnoKit.save('note', {
       path: path, id: '', quote: draft.quote, prefix: draft.prefix, suffix: draft.suffix,
       nth: draft.nth, question: (qa && qa.question) || '', answer: (qa && qa.answer) || '',
     }).then((r) => {
@@ -2304,7 +2301,7 @@
     if (!pop || !noteAnnoDraft || !WS.current) return;
     const comment = pop.querySelector('.nt-anno-text').value.trim();
     if (!comment) { toast('批注内容不能为空'); return; }
-    const r = await api('/api/notes/anno/save', {
+    const r = await AnnoKit.save('note', {
       path: WS.current, id: noteAnnoDraft.id || '',
       quote: noteAnnoDraft.quote, prefix: noteAnnoDraft.prefix,
       suffix: noteAnnoDraft.suffix, nth: noteAnnoDraft.nth, comment: comment,
@@ -2319,10 +2316,8 @@
 
   async function deleteAnnoPop() {
     if (!noteAnnoDraft || !noteAnnoDraft.id || !WS.current) return;
-    if (typeof appConfirm === 'function'
-        ? !(await appConfirm('删除这条批注？', { danger: true }))
-        : !confirm('删除这条批注？')) return;
-    const r = await api('/api/notes/anno/delete', { path: WS.current, id: noteAnnoDraft.id });
+    if (!(await AnnoKit.confirmDelete())) return;
+    const r = await AnnoKit.remove('note', { path: WS.current, id: noteAnnoDraft.id });
     if (!r || !r.ok) { toast('删除失败'); return; }
     WS.annos = r.items || [];
     hideAnnoPop();
@@ -2652,15 +2647,7 @@
   function exportNote() {
     if (!WS.current) { toast('先打开一篇笔记'); return; }
     const name = noteTitle() + '.md';
-    const blob = new Blob([currentMarkdown()], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    downloadText(currentMarkdown(), name, 'text/markdown;charset=utf-8');
     toast('已导出 ' + name);
   }
 

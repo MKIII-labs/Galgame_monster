@@ -33,7 +33,8 @@ const M_DIR = join(WEB_DIR, "m");
 
 /** 只允许这些文件经网关返回（避免把任意路径暴露给局域网） */
 const STATIC_FILES = new Set([
-  "", "index.html", "common.js", "app.js", "style.css", "manifest.webmanifest", "sw.js",
+  "", "index.html", "common.js", "markdown.js", "app.js", "style.css",
+  "manifest.webmanifest", "sw.js", "vendor/dompurify/purify.min.js",
   "icons/icon-192.png", "icons/icon-512.png",
 ]);
 
@@ -130,7 +131,9 @@ function securityHeaders(headers: Headers): void {
 }
 
 function file(name: string, cache = "no-store"): Response {
-  const full = name === "common.js" ? join(WEB_DIR, "common.js") : join(M_DIR, name);
+  const shared = name === "common.js" || name === "markdown.js"
+    || name === "vendor/dompurify/purify.min.js";
+  const full = shared ? join(WEB_DIR, name) : join(M_DIR, name);
   let body: Uint8Array;
   try {
     body = readFileSync(full);

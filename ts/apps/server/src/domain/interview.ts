@@ -7,8 +7,7 @@
  * 4. 会话是进程内状态（重启即清空）。
  */
 import { randomBytes } from "node:crypto";
-import { getApiConf } from "./config.ts";
-import { quickChat } from "./llm/quick.ts";
+import { llmJson as callLlmJson } from "./llm/json.ts";
 import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
@@ -98,108 +97,13 @@ function toInt(v: unknown, def: number): number {
   return Number.isFinite(n) ? Math.trunc(n) : def;
 }
 
-// ---------------- JSON 解析 ----------------
-
-/** 从指定位置解析一个完整 JSON 值（等价 Python JSONDecoder.raw_decode 的宽松版）。 */
-function decodeAt(s: string, start: number): unknown {
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  for (let i = start; i < s.length; i += 1) {
-    const ch = s[i];
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") depth += 1;
-    else if (ch === "}" || ch === "]") {
-      depth -= 1;
-      if (depth === 0) {
-        try {
-          return JSON.parse(s.slice(start, i + 1));
-        } catch {
-          return undefined;
-        }
-      }
-    }
-  }
-  return undefined;
-}
-
-/** 从模型输出里尽力提取 JSON：纯 JSON / ```json 围栏 / 正文夹一段 JSON。 */
-export function extractJson(text: unknown): unknown {
-  let s = String(text ?? "").trim();
-  if (!s) return null;
-  if (s.startsWith("```")) {
-    s = s.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "").trim();
-  }
-  try {
-    return JSON.parse(s);
-  } catch {
-    /* 继续尝试围栏 / 片段 */
-  }
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) {
-    try {
-      return JSON.parse(fence[1].trim());
-    } catch {
-      /* 继续尝试片段 */
-    }
-  }
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i];
-    if (ch !== "{" && ch !== "[") continue;
-    const obj = decodeAt(s, i);
-    if (obj !== undefined) return obj;
-  }
-  return null;
-}
+// ---------------- JSON 调用 ----------------
 
 /** 调用聊天模型并解析 JSON；无密钥 / 网络失败 / 两次解析失败都返回 null。 */
-export async function llmJson(
+export function llmJson(
   system: string, user: string, maxTokens = 1800, source = "interview",
 ): Promise<unknown> {
-  const [apiKey, apiUrl, apiModel] = getApiConf("chat");
-  if (!apiKey) return null;
-  const messages: Dict[] = [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
-  let text = "";
-  try {
-    text = await quickChat({ apiKey, apiUrl, apiModel, messages, maxTokens, source });
-  } catch (e) {
-    console.log(`[面试] 模型调用失败：${(e as Error).message}`);
-    return null;
-  }
-  const obj = extractJson(text);
-  if (obj !== null) return obj;
-  // 格式纠正重试一次：把上一次输出带上，明确要求只回 JSON
-  try {
-    const text2 = await quickChat({
-      apiKey,
-      apiUrl,
-      apiModel,
-      messages: [
-        ...messages,
-        { role: "assistant", content: clip(text, 4000) },
-        {
-          role: "user",
-          content: "上面的输出不是合法 JSON。请只输出一个合法 JSON 对象，"
-            + "不要代码围栏、不要解释、不要前后缀。",
-        },
-      ],
-      maxTokens,
-      source,
-    });
-    return extractJson(text2);
-  } catch (e) {
-    console.log(`[面试] 模型纠正重试失败：${(e as Error).message}`);
-    return null;
-  }
+  return callLlmJson({ system, user, maxTokens, source, retry: true, logTag: "面试" });
 }
 
 // ---------------- 简历：文本统计与本地兜底 ----------------

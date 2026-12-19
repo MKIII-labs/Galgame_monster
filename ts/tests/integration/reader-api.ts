@@ -164,6 +164,14 @@ async function main(): Promise<void> {
   check("强制重解析", forced["ok"] === true
     && ((forced["blocks"] as Dict[]) ?? []).length === 1, JSON.stringify(forced).slice(0, 200));
 
+  // 扫描件 OCR 与附件/能力共用 docRead.ocrPdf；有文本层的 PDF 应保持原样、不触发 OCR
+  const ocrNoop = await post(base, "/api/reader/open", { path: "doc.pdf", ocr: true, force: true });
+  check("OCR 选项对文本层 PDF 无副作用", ocrNoop["ok"] === true
+    && ocrNoop["ocr_used"] === undefined
+    && ((ocrNoop["scan_pages"] as unknown[]) ?? []).length === 0
+    && ((ocrNoop["blocks"] as Dict[]) ?? []).length === 1,
+    JSON.stringify({ ok: ocrNoop["ok"], used: ocrNoop["ocr_used"], scan: ocrNoop["scan_pages"] }));
+
   const found = await post(base, "/api/reader/search", { path: "doc.pdf", q: "second" });
   const hits = (found["items"] as Dict[]) ?? [];
   check("全文查找", found["ok"] === true && found["total"] === 1 && hits.length === 1

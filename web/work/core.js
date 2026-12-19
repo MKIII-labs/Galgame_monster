@@ -8,6 +8,7 @@
    与大厅一样，是「整屏」模式：进入后隐藏右侧对话列。
    后端接口：
      POST /api/calendar/events  {op: range|create|update|delete}
+     POST /api/agenda           {start_at, end_at}（只读：日程 + 任务截止 + 提醒）
      POST /api/work/tasks       {op: list|create|start|pause|resume|cancel|...}
      POST /api/work/artifacts   {op: list}
    任务进度通过 /api/events 的 task_update 事件实时刷新（auto.js 转发进来）。
@@ -16,13 +17,14 @@
 
 const WORK = {
   events: [],
+  agenda: [],
   tasks: [],
   artifacts: [],
   timer: null,
   bound: false,
   onOk: null,
   currentTask: null,
-  sig: { events: '', tasks: '', artifacts: '' },
+  sig: { events: '', agenda: '', tasks: '', artifacts: '' },
   scene: 'general',
   scenes: [],
   range: 'today',          // today | week（「今天」三栏里的日程范围）
@@ -287,15 +289,19 @@ async function workLoad(showError) {
   const artsP = api('/api/work/artifacts', { op: 'list', include_working: WORK.showWorking })
     .catch((e) => ({ __err: e }));
   try {
-    const [cal, tasks] = await Promise.all([
+    const rangeStart = workDayStart(now) - 31 * 86400;
+    const rangeEnd = workDayStart(now) + 90 * 86400;
+    const [cal, tasks, agenda] = await Promise.all([
       api('/api/calendar/events', {
-        op: 'range', start_at: workDayStart(now) - 31 * 86400,
-        end_at: workDayStart(now) + 90 * 86400,
+        op: 'range', start_at: rangeStart, end_at: rangeEnd,
       }),
       api('/api/work/tasks', { op: 'list', limit: 200 }),
+      api('/api/agenda', { start_at: rangeStart, end_at: rangeEnd }).catch(() => null),
     ]);
     WORK.events = cal.events || [];
     WORK.tasks = tasks.tasks || [];
+    WORK.agenda = (agenda && agenda.ok && Array.isArray(agenda.items))
+      ? agenda.items : WORK.events;
     WORK.taskBaseTotal = Number(tasks.total || WORK.tasks.length);
     if (!WORK.taskQuery.trim()) WORK.taskTotal = WORK.taskBaseTotal;
     WORK.lastErr = '';
@@ -364,10 +370,12 @@ function workRenderAll(force) {
   // 只有数据真的变了才重绘：4 秒轮询如果每次都重建 DOM，
   // 会让正在看的卡片闪一下，也会让浏览器的元素引用失效（自动化测试踩过）。
   const se = JSON.stringify(WORK.events);
+  const sAG = JSON.stringify(WORK.agenda);
   const st = JSON.stringify(WORK.tasks);
   const sa = JSON.stringify(WORK.artifacts);
-  if (force || se !== WORK.sig.events) {
+  if (force || se !== WORK.sig.events || sAG !== WORK.sig.agenda) {
     WORK.sig.events = se;
+    WORK.sig.agenda = sAG;
     workRenderToday();
   }
   if (force || st !== WORK.sig.tasks) {

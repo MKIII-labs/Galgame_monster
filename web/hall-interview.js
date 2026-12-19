@@ -402,6 +402,7 @@ function ivHasStale() {
 /* ---------------- 通用小工具 ---------------- */
 
 function ivEsc(s) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(s);
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
@@ -427,8 +428,11 @@ function ivDuration(ms) {
 
 function ivCopy(text) {
   const t = String(text || '');
+  if (typeof window.copyText === 'function') {
+    return window.copyText(t).then((ok) => { if (!ok) throw new Error('复制失败'); });
+  }
   // 老式兜底：Clipboard API 被拒（窗口没焦点 / 权限）时退回 execCommand
-  const legacy = () => new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const ta = document.createElement('textarea');
     ta.value = t;
     ta.style.position = 'fixed';
@@ -438,10 +442,6 @@ function ivCopy(text) {
     try { document.execCommand('copy'); resolve(); } catch (e) { reject(e); }
     ta.remove();
   });
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    return navigator.clipboard.writeText(t).catch(legacy);
-  }
-  return legacy();
 }
 
 /* Ctrl/Cmd + Enter 直接触发提交类按钮 */
@@ -457,7 +457,13 @@ function ivHotkey(el, fn) {
 
 function ivDownload(name, text) {
   try {
-    const blob = new Blob([String(text || '')], { type: 'text/markdown;charset=utf-8' });
+    const mime = /\.json$/i.test(String(name || ''))
+      ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
+    if (typeof window.downloadText === 'function') {
+      window.downloadText(String(text == null ? '' : text), name, mime);
+      return;
+    }
+    const blob = new Blob([String(text || '')], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

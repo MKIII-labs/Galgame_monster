@@ -17,6 +17,7 @@ import { OPS } from "unpdf/pdfjs";
 import { resolvePath, SandboxError } from "./agent/sandbox.ts";
 import { getApiConf, loadConfig } from "./config.ts";
 import { extract as extractDocText } from "./docparse.ts";
+import { ocrPdf } from "./docRead.ts";
 import { quickChat } from "./llm/quick.ts";
 import { analyzeStructure } from "./reader_structure.ts";
 import { buildRelations } from "./reader_relations.ts";
@@ -1812,14 +1813,57 @@ async function extractDocMeta(
   return out;
 }
 
+const OCR_MAX_PAGES = 60;
+
+/** 把扫描页交给与附件/能力共用的 ocrPdf，生成阅读流块（rect 为空，不参与版式还原）。 */
+async function ocrScanBlocks(
+  data: Uint8Array,
+  pages: number[],
+): Promise<{ blocks: Dict[]; done: number[]; warns: string[] }> {
+  const blocks: Dict[] = [];
+  const done: number[] = [];
+  const warns: string[] = [];
+  for (const pageNo of pages.slice(0, OCR_MAX_PAGES)) {
+    try {
+      const [text, warn, ok] = await ocrPdf(data, pageNo, pageNo, 1);
+      if (!ok || !text) {
+        if (warn) warns.push(warn);
+        continue;
+      }
+      const body = text.replace(/^【第\s*\d+\s*页】\s*/, "").trim();
+      if (!body) continue;
+      const paras = body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+      const segs = paras.length ? paras : [body];
+      segs.forEach((para, i) => {
+        const head = Array.from(para).length <= 70 && !/[。.:：;；,，]$/.test(para);
+        const bid = "o" + createHash("sha1")
+          .update(`ocr|${pageNo}|${i}|${para.slice(0, 60)}`, "utf8").digest("hex").slice(0, 10);
+        const block: Dict = {
+          id: bid, page: pageNo, kind: head ? "heading" : "text", col: 0,
+          rect: [], text: para, ttext: para, size: head ? 15 : 12,
+          level: head ? 2 : undefined, math: {}, parts: [],
+        };
+        annotateFormula(block, para);
+        blocks.push(block);
+      });
+      done.push(pageNo);
+    } catch (e) {
+      warns.push(`第 ${pageNo} 页识别失败：${(e as Error).message}`);
+    }
+  }
+  return { blocks, done, warns };
+}
+
 /** 解析整份 PDF，返回 {version,key,name,pages,blocks,scan_pages,...}。 */
 async function parsePdf(
   absPath: string,
   force = false,
   relName = "",
+  opts: { ocr?: boolean } = {},
 ): Promise<Dict> {
+  const wantOcr = Boolean(opts.ocr);
   const key = docKey(absPath);
-  if (!force) {
+  if (!force && !wantOcr) {
     const cached = readBlocksCache(key, "pdf");
     if (cached) return cached;
   }
@@ -1869,6 +1913,20 @@ async function parsePdf(
       markListIndent(got, pageW);
       blocks.push(...got);
     }
+    let ocrDone: number[] = [];
+    let ocrWarns: string[] = [];
+    let remainingScan = scanPages;
+    if (wantOcr && scanPages.length) {
+      const ocr = await ocrScanBlocks(new Uint8Array(data), scanPages);
+      if (ocr.blocks.length) {
+        blocks.push(...ocr.blocks);
+        blocks.sort((a, b) => (Number(a["page"]) || 0) - (Number(b["page"]) || 0));
+      }
+      ocrDone = ocr.done;
+      ocrWarns = ocr.warns;
+      const doneSet = new Set(ocrDone);
+      remainingScan = scanPages.filter((p) => !doneSet.has(p));
+    }
     markReferenceBlocks(blocks);
     markFrontMatter(blocks);
     mergeSplitHeadings(blocks);
@@ -1881,14 +1939,18 @@ async function parsePdf(
       pages: totalPages,
       parsed_pages: n,
       sizes,
-      scan_pages: scanPages,
+      scan_pages: remainingScan,
       filtered,
       blocks,
       doc_meta: docMeta,
       file_type: "pdf",
     };
-    if (scanPages.length && scanPages.length === n) {
+    if (ocrDone.length) meta["ocr_used"] = ocrDone;
+    if (remainingScan.length && remainingScan.length === n) {
       meta["warn"] = "这份 PDF 没有可提取的文本层（可能是扫描件），阅读流为空";
+    } else if (ocrDone.length) {
+      meta["warn"] = `已通过视觉模型识别 ${ocrDone.length} 页扫描件`
+        + (ocrWarns.length ? `；${ocrWarns[0]}` : "");
     }
     enrichStructure(meta);
     writeBlocksCache(key, meta);
@@ -1973,9 +2035,10 @@ export async function parseDocument(
   absPath: string,
   force = false,
   relName = "",
+  opts: { ocr?: boolean } = {},
 ): Promise<Dict> {
   const ext = extname(absPath).toLowerCase();
-  if (ext === ".pdf") return parsePdf(absPath, force, relName);
+  if (ext === ".pdf") return parsePdf(absPath, force, relName, opts);
   if (ext === ".docx" || ext === ".pptx") return parseDoc(absPath, force, relName);
   throw new ReaderError("只能打开 PDF / Word / PPT 文件");
 }

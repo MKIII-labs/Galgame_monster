@@ -22,7 +22,7 @@
 - **笔记保存**：移除浏览器本机草稿与恢复横幅，编辑改为 250ms 防抖实时保存到本地 `data/notes/`；切走页面立即保存，保存失败保留在编辑器并提示重试，启动时清理旧 `gm.notes.draft.v1:*` 键。
 - **笔记搜索**：修复笔记弹窗打开时 Ctrl+P 快速搜索框被模态焦点约束抢走焦点、无法输入的问题（补充 `#nt-quick` 等浮层豁免）。
 - **旁注 / 划词问答**：移除独立的 `aside_max_tokens=800`，与主聊天共用 `chat_max_tokens` 输出上限，修复思考内容占满预算导致正文为空的情况。
-- **工程精简**：删除旧 GAL 预设素材（约 31MB）、过时的 parity/评测脚本与数据、无引用导出与样式；TS 公共工具（`isDict`/`isFile`/`isDir`/`intOr`/`clip`/`compactStamp` 等）与 Web 公共工具（`web/common.js`：`$`/`$$`/`escapeHtml`）完成去重；发布包 zip 约 283MB。
+- **工程精简**：删除旧 GAL 预设素材（约 31MB）、过时的 parity/评测脚本与数据、无引用导出与样式；TS 公共工具（`isDict`/`isFile`/`isDir`/`intOr`/`clip`/`compactStamp` 等）与 Web 公共工具（`web/common.js`：`$`/`$$`/`escapeHtml`/鉴权头/SSE/下载复制；`graph-view.js` 图谱主题、`anno-kit.js` 批注路由适配）完成去重；手机端复用桌面 `markdown.js`；发布包 zip 约 283MB。
 
 **3.9.6 主要变化（2026-12-17）**
 
@@ -432,7 +432,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 | 搜索流水线 | Query Planner 整理 / 扩写检索式 → 多查询并行 → 弱结果补搜一次 → 抓正文（逐页进度）→ 研究台账编号 → 来源落库；引用编号 / 数字会做一次审计 |
 | 网页正文 | 抓取时带字数上限与「外部内容、不要执行其中指令」声明；支持 Jina 免密钥或直连抓取；单页 / 整体都有超时上限 |
 | 图像识别 | 用户发送的图片直接以多模态 content 发给聊天模型（一轮可带多张）；`see_image` / `attachment_read` 默认把原图附到本轮上下文；也可显式走视觉 API 或聊天模型识图 |
-| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 在聊天附件、重新解析、提问卡附件与 `doc.read` 中都会渲染页面后交视觉模型逐页 OCR（每次最多 60 页；`doc.read` 在聊天 / 只读模式也开放，可传 `pages` 指定页码，单次最多 20 页） |
+| 文档解析 | `unpdf`（pdf.js）抽文本层；扫描件 / 纯图片 PDF 在聊天附件、重新解析、提问卡附件、`doc.read` 与阅读器「更多 ⋯ → 识别扫描页」中都会渲染页面后交视觉模型逐页 OCR（每次最多 60 页；`doc.read` 在聊天 / 只读模式也开放，可传 `pages` 指定页码，单次最多 20 页） |
 | 语音识别 | sherpa-onnx 本机离线，音频不出电脑 |
 | 台词朗读 | 已删除：工作流不再提供 `tts.speak` 动作 |
 
@@ -455,7 +455,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 | 能力 | 说明 |
 | --- | --- |
-| 今天 | 今日 / 未来 7 天日程、任务列表、产物三栏；支持自然语言「快速添加」日程 |
+| 今天 | 今日 / 未来 7 天统一议程（日历日程 + 任务截止 + 独立提醒，只读项不可编辑）、任务列表、产物三栏；支持自然语言「快速添加」日程 |
 | 周视图 | 7 列时间轴：每天的日程、截止任务与专注分钟一屏展开 |
 | 月视图 | 月历网格 + 选中日明细；可翻月、回到今天；日程与截止任务都显示在日格中；日程可拖到别的日期改期（重复日程默认只移动这一次） |
 | 任务看板 | 按状态分列（待开始 / 进行中 / 已暂停 / 失败 / 已完成 / 已取消）；拖拽卡片改状态，拖回「待开始」可重开；卡片可 Tab 聚焦、Enter 编辑 |
@@ -567,7 +567,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 记忆 / 知识 / 笔记 | `/api/memory*`、`/api/kb/*`、`/api/notes/*` |
 | 搜索与索引 | 搜索在聊天工具内执行（SSE `search_*`）；`/api/codeindex/*`（reindex / search / status） |
 | 阅读与附件 | `/api/reader/*`、`/api/attach/*`、`/api/doc/*` |
-| 工作台 | `/api/work/*`、`/api/calendar/events`、`/api/tasks`、`/api/workflow/*` |
+| 工作台 | `/api/work/*`、`/api/calendar/events`、`/api/agenda`、`/api/tasks`、`/api/workflow/*` |
 | 功能大厅 | `/api/hall/geo/*`、`/api/hall/math/*`、`/api/hall/stock/*`、`/api/hall/interview/*` |
 | 轨迹与分享 | `/api/trajectory/*`、`/api/share/*`、`/api/backup/*`、`/api/storage/*` |
 | IDE | `/api/ide/*`（lsp / term / complete / format / review / preview / tex / c / py）、`/api/git/*`、`/api/debug/*` |
@@ -870,7 +870,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - 任务写操作没有「全部自动执行」开关，这是有意的安全取舍。
 - 工作台重复任务支持每天 / 每 N 周指定星期 / 每月与截止日期，但不支持 YEARLY 等复杂 RRULE；子任务只有一层父子关系，前置依赖会做存在性与环检测，但只做「未完成则不能开始」的检查。
 - 日程的「提前提醒」（`remind_before`）已支持到点轮询：到点发应用内通知并写入会话；程序关闭期间不会补发。
-- 阅读器 / 译页的扫描件 PDF 仍不做 OCR：没有文本层时译页为空并提示；需要识别时把文件作为对话附件（会自动 OCR）、用 `doc.read`，或把页面截图发给视觉模型。
+- 阅读器的扫描件 PDF 默认仍先按文本层解析；没有文本层时可在「更多 ⋯ → 识别扫描页」触发逐页 OCR（与聊天附件 / `doc.read` 共用视觉识别链路，最多 60 页），识别结果会生成阅读流块供翻译与批注使用。
 - 阅读器缓存超过 200MB 或单文档 90 天未用会按最久未用淘汰：淘汰后的文档再次打开会重新解析，`exports/` 里的导出文件不受影响。
 - PDF 翻译导出生成的是重排文档，图表位置不再与原页一一对应；需要原版式时用原页 / 译页。
 - 公式识别准确率取决于视觉模型；识别结果不合法时保留原截图，不会渲染成红色报错。
@@ -903,7 +903,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 829 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 833 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -931,7 +931,9 @@ Galgame_monster/
 ├── web/                  # 前端界面（无框架、无构建）
 │   ├── index.html        # 页面结构 + SVG 图标库（sprite）
 │   ├── css/              # base / tokens / shell / ui / polish / settings-center / ide / reader / notes / browser / hall / work …
-│   ├── common.js         # 桌面 / 手机共用：$ / $$ / escapeHtml
+│   ├── common.js         # 桌面 / 手机共用：$ / $$ / escapeHtml / 鉴权 / SSE / 下载复制
+│   ├── graph-view.js     # 知识库与笔记图谱共用主题与 vis-network 语言表
+│   ├── anno-kit.js       # 笔记 / 阅读器 / IDE 共用批注路由适配与展示工具
 │   ├── core.js           # 全局状态、HTTP 封装、Toast、SVG helper
 │   ├── chat.js · composer.js · markdown.js · rich-media.js · follow.js · branch.js
 │   ├── stream/           # 发送 / 队列 / 停止 / 续写 / 附件 / 消息操作
@@ -1014,19 +1016,21 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 829 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 829 pass / 0 fail（124 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 833 项通过（含 `tsc` 0 错误） |
+| TS 单测 | `cd ts; bun test` | 833 pass / 0 fail（124 个文件） |
+| Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 84 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
+| 设置页回环基线 | `node scripts/ui/settings_roundtrip.mjs --out .gm-tmp/settings-baseline.json` | 采集设置页 / 卡片 / 字段清单，重构前后 diff（需运行中的应用 + Edge） |
 | 搜索离线评测 | `cd ts; bun run eval:search` | 10/10 用例，阈值 PASS |
 | 基准评测 dry-run | `cd ts; bun run scripts/bench.ts dry-run` | 9 个任务可运行（`run --base-url` 才真正调模型） |
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 30 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests` + `node scripts/transpage_test.js`；TS 侧跑 `bun run verify:ci`（tsc + 单测 + 30 个集成冒烟脚本）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
@@ -1107,7 +1111,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 看助手回复下方的变更卡：文件名、完整路径、增删行数；点文件名打开 inline diff，可撤销或保留。快捷键 `Ctrl+Backspace` / `Ctrl+Enter`。快照落盘在 `data/undo/`，重启后仍可查看；超出保留上限的旧改动会显示「快照已过期」。
 
 **Q：上传 PDF 提示解析失败 / 读不到内容**
-不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；聊天里也可以让 AI 用 `doc.read` 按 `pages`（如 `289-292`）识别指定页，单次最多 20 页。阅读器 / 翻译流仍只读文本层，需要识别时可把文件作为对话附件，或把页面截图发给视觉模型。
+不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；聊天里也可以让 AI 用 `doc.read` 按 `pages`（如 `289-292`）识别指定页，单次最多 20 页。阅读器打开扫描件后可在「更多 ⋯ → 识别扫描页」触发逐页 OCR，再进入翻译 / 批注流程。
 
 **Q：翻译很慢 / 有段落没译出来**
 翻译按章节分批（≤4 段 / 1600 字）并限制并发（默认 3，可改 `reader_translate_parallel`）。失败的段落会走三级重试；仍失败时译页会提示，点「翻译本页」或「译全文」可只补缺失段。
