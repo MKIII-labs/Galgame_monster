@@ -35,13 +35,9 @@ import { MAX_DOC_CHARS, parsePageRange, readDocument } from "./docRead.ts";
 import { listGames } from "./stock/db.ts";
 import { barsFor, gameState } from "./stock/index.ts";
 import { analysisBundle, tradeScoreboard } from "./stock/analysis.ts";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
-
-function intOr(v: unknown, fallback: number): number {
-  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
 
 function timeOr(v: unknown, fallback: number): number {
   if (v === null || v === undefined || v === "") return fallback;

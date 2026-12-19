@@ -41,7 +41,7 @@ export function allowlist(conf: Dict | null = null): string[] {
 }
 
 /** 返回 "" 表示放行，否则是拒绝原因（给模型看的文案）。 */
-export function checkHost(host: unknown, conf: Dict | null = null): string {
+function checkHost(host: unknown, conf: Dict | null = null): string {
   const allow = allowlist(conf);
   if (!allow.length) return "";
   const h = normHost(host);
@@ -65,4 +65,3 @@ export function checkUrl(url: unknown, conf: Dict | null = null): string {
   return checkHost(host, conf);
 }
 
-export { normHost };

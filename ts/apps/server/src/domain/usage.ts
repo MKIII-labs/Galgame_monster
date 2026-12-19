@@ -13,7 +13,7 @@ import { databaseFile, getDb, initDb } from "./db.ts";
 
 type Dict = Record<string, unknown>;
 
-export const UNKNOWN_ENDPOINT = "未记录端点";
+const UNKNOWN_ENDPOINT = "未记录端点";
 /** 旧版 JSONL 流水 / 轮转归档：只在首次迁移时读取。 */
 const LEGACY_USAGE = "token_usage.jsonl";
 const LEGACY_ARCHIVE = "token_usage.archive.jsonl";
@@ -277,7 +277,7 @@ function bucketKey(ts: number, mode: string): string {
 }
 
 /** 从今往前的连续时间桶（补全无数据的日期，折线图才连续）。 */
-export function bucketKeys(mode: string, span: number): string[] {
+function bucketKeys(mode: string, span: number): string[] {
   const now = new Date();
   const keys: string[] = [];
   if (mode === "month") {

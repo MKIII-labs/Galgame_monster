@@ -15,7 +15,7 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -60,7 +60,6 @@ import threading
 _LOCK = threading.Lock()
 _IDS = itertools.count(1)
 
-
 class ToolError(RuntimeError):
     """脚本里的工具失败：带稳定的 code，便于按类型处理。"""
     def __init__(self, message, code="TOOL_FAILED", tool=""):
@@ -68,19 +67,16 @@ class ToolError(RuntimeError):
         self.code = code
         self.tool = tool
 
-
 def _send(obj):
     with _LOCK:
         sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\\n")
         sys.stdout.flush()
-
 
 def _recv():
     line = sys.stdin.readline()
     if not line:
         raise RuntimeError("gm bridge closed")
     return json.loads(line)
-
 
 def _catalog():
     try:
@@ -90,11 +86,9 @@ def _catalog():
     except Exception:
         return []
 
-
 def tools():
     """当前脚本可调用的工具目录（name / description / parameters）。"""
     return _catalog()
-
 
 def help(name):
     """取一个工具的 schema；找不到返回空 dict。"""
@@ -102,7 +96,6 @@ def help(name):
         if str(it.get("name") or "") == str(name):
             return it
     return {}
-
 
 def call(tool, **kwargs):
     """调用一个工具，返回结果文本。失败抛 ToolError（带 code / tool）。"""
@@ -124,11 +117,9 @@ def call(tool, **kwargs):
                         obj.get("code") or "TOOL_FAILED", str(tool))
     return obj.get("result") or ""
 
-
 def log(*parts):
     """实时日志：推到界面，不计入最终输出。"""
     _send({"type": "log", "text": " ".join(str(p) for p in parts)})
-
 
 def _parallel(calls, workers=4, detail=False):
     items = []
@@ -160,11 +151,9 @@ def _parallel(calls, workers=4, detail=False):
         return rows
     return [(it.get("result") or "") if it.get("ok") else None for it in rows]
 
-
 def parallel(calls, workers=4):
     """并发跑一批调用，返回结果列表（失败的位置为 None）。"""
     return _parallel(calls, workers=workers, detail=False)
-
 
 def parallel_detail(calls, workers=4):
     """并发跑一批调用，返回 [{tool, ok, result, error, code}, ...]。"""
@@ -216,21 +205,17 @@ try:
 except Exception:
     pass
 
-
 def _gm_real(p):
     try:
         return _gm_os.path.realpath(_gm_os.fsdecode(p))
     except (TypeError, ValueError, OSError):
         return ""
 
-
 def _gm_inside(p, root):
     return bool(root) and (p == root or p.startswith(root + _gm_os.sep))
 
-
 def _gm_deny(what):
     raise PermissionError("Code Mode 安全护栏拒绝：" + what)
-
 
 def _gm_check_open(path, mode, flags):
     if path is None or isinstance(path, int):
@@ -258,7 +243,6 @@ def _gm_check_open(path, mode, flags):
     elif not _gm_outside and not _gm_inside(p, _gm_root):
         _gm_deny("只能读沙箱内的文件：" + p)
 
-
 def _gm_check_fs(event, args):
     if not _gm_write:
         _gm_deny("%s 需要开启「允许脚本写入」（code_mode_allow_write）" % event)
@@ -273,7 +257,6 @@ def _gm_check_fs(event, args):
             if not _gm_inside(_gm_p, _gm_root):
                 _gm_deny("只能修改沙箱内的路径：" + _gm_p)
 
-
 def _gm_hook(event, args):
     if event == "open":
         _gm_check_open(args[0], args[1], args[2])
@@ -286,10 +269,10 @@ def _gm_hook(event, args):
         if not _gm_cmd:
             _gm_deny("脚本内执行命令需要开启「允许脚本执行命令」（code_mode_allow_cmd）")
 
-
 _gm_sys.addaudithook(_gm_hook)
 # ===== 安全护栏结束 =====
 `;
+import { isDict, isDir } from "@gm/shared/util";
 
 // ============================================================
 // 进程抽象（可注入，测试不启动 python）
@@ -318,7 +301,7 @@ export interface CodeSpawnOptions {
   script: string;
 }
 
-export type SpawnCodeProcess = (opts: CodeSpawnOptions) => CodeProcess | Promise<CodeProcess>;
+type SpawnCodeProcess = (opts: CodeSpawnOptions) => CodeProcess | Promise<CodeProcess>;
 
 /** 默认执行器：spawn python -u script，并把 stdout/stderr 按行转成事件。 */
 export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
@@ -401,9 +384,9 @@ export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
 // 工具执行
 // ============================================================
 
-export type ToolOutcome = string | { text?: unknown; undo?: unknown; isWrite?: boolean };
+type ToolOutcome = string | { text?: unknown; undo?: unknown; isWrite?: boolean };
 
-export interface CodeCaps {
+interface CodeCaps {
   code_max_calls?: unknown;
   code_parallel?: unknown;
   /** 脚本内写入登记撤销快照用的会话 id。 */
@@ -428,7 +411,7 @@ export interface CodeDeps {
   catalog?: Dict[] | null;
 }
 
-export interface CodeOptions {
+interface CodeOptions {
   caps?: CodeCaps;
   stop?: { isSet(): boolean } | null;
   emit?: (obj: Dict) => void;
@@ -441,7 +424,7 @@ export interface CodeOptions {
   deps?: CodeDeps;
 }
 
-export interface CodeStats {
+interface CodeStats {
   calls: number;
   seconds: number;
   aborted: boolean;
@@ -509,10 +492,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function toInt(v: unknown, fallback: number): number {
   if (v === null || v === undefined || v === "") return fallback;
   const n = Number(v);
@@ -528,14 +507,6 @@ function safeReal(p: string): string {
     } catch {
       return p;
     }
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
   }
 }
 

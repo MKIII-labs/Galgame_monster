@@ -14,15 +14,12 @@ import {
 } from "../domain/sessions.ts";
 import { uploadPath } from "../domain/uploads.ts";
 import { recognizeWith } from "../domain/vision.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 const DOC_TEXT_COMPAT_MAX = 200_000;
 const MAX_INLINE_DOC_CHARS = 2_000_000;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function errOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);

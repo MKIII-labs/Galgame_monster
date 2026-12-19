@@ -140,11 +140,6 @@ function stockClearTimer() {
   }
 }
 
-function stockEsc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-}
-
 /* ---- 市场差异：A 股 vs 币市 ---- */
 function stockIsCrypto() {
   if (stockState.game) return stockState.game.market === 'crypto';
@@ -208,7 +203,7 @@ async function stockLoadSetup(gen) {
   } catch (e) {
     if (gen !== stockState.gen) return;
     stockState.el.root.innerHTML = '<div class="stock-loading err">加载失败：'
-      + stockEsc(e.message || e) + '</div>';
+      + escAttr(e.message || e) + '</div>';
   }
 }
 
@@ -219,8 +214,8 @@ function stockRenderSetup(games) {
   stockState.el.chart = null;
   const cryptoSetup = stockState.market === 'crypto';
   const chips = stockState.selected.map((it) => (
-    '<span class="stock-chip" data-sym="' + stockEsc(it.symbol) + '">'
-    + stockEsc(it.name) + '<b>' + stockEsc(it.symbol) + '</b>'
+    '<span class="stock-chip" data-sym="' + escAttr(it.symbol) + '">'
+    + escAttr(it.name) + '<b>' + escAttr(it.symbol) + '</b>'
     + (cryptoSetup ? '' : '<button class="stock-chip-x" title="移除">×</button>') + '</span>'
   )).join('');
   const gamesHtml = games.length ? (
@@ -228,14 +223,14 @@ function stockRenderSetup(games) {
     + '<div class="stock-games-title">最近的模拟盘</div>'
     + games.map((g) => (
       '<div class="stock-game-row">'
-      + '<div><b>' + stockEsc(g.name) + '</b>'
-      + '<span>' + stockEsc(g.market === 'crypto' ? '币市' : 'A股')
-      + ' · ' + stockEsc(g.mode === 'live' ? '实时' : '回放')
-      + ' · ' + stockEsc(g.cursor_date) + ' · ' + (g.status === 'finished' ? '已结束' : '进行中')
+      + '<div><b>' + escAttr(g.name) + '</b>'
+      + '<span>' + escAttr(g.market === 'crypto' ? '币市' : 'A股')
+      + ' · ' + escAttr(g.mode === 'live' ? '实时' : '回放')
+      + ' · ' + escAttr(g.cursor_date) + ' · ' + (g.status === 'finished' ? '已结束' : '进行中')
       + '</span></div>'
       + '<div class="stock-game-num">' + stockPct(g.return_pct) + '</div>'
-      + '<button class="stock-btn" data-open="' + stockEsc(g.id) + '">继续</button>'
-      + '<button class="stock-btn ghost" data-del="' + stockEsc(g.id) + '">删除</button>'
+      + '<button class="stock-btn" data-open="' + escAttr(g.id) + '">继续</button>'
+      + '<button class="stock-btn ghost" data-del="' + escAttr(g.id) + '">删除</button>'
       + '</div>'
     )).join('')
     + '</div>'
@@ -418,10 +413,10 @@ async function stockSearch(q) {
       box.innerHTML = '<div class="stock-result-empty">没有匹配的 A 股 / ETF</div>';
     } else {
       box.innerHTML = stockState.results.map((it) => (
-        '<button class="stock-result" data-add="' + stockEsc(it.symbol) + '">'
-        + '<span>' + stockEsc(it.name) + '</span>'
-        + '<b>' + stockEsc(it.symbol) + '</b>'
-        + '<em>' + stockEsc(it.type) + '</em></button>'
+        '<button class="stock-result" data-add="' + escAttr(it.symbol) + '">'
+        + '<span>' + escAttr(it.name) + '</span>'
+        + '<b>' + escAttr(it.symbol) + '</b>'
+        + '<em>' + escAttr(it.type) + '</em></button>'
       )).join('');
       box.querySelectorAll('[data-add]').forEach((btn) => {
         btn.onclick = () => stockAddSymbol(btn.dataset.add);
@@ -593,7 +588,7 @@ function stockRenderGame() {
     '          <button data-side="sell">卖出</button>',
     '        </div>',
     '        <input id="stock-qty" type="number" min="' + (stockIsCrypto() ? '0.000001' : '100')
-      + '" step="' + (stockIsCrypto() ? '0.001' : '100') + '" value="' + stockEsc(prevQty) + '">',
+      + '" step="' + (stockIsCrypto() ? '0.001' : '100') + '" value="' + escAttr(prevQty) + '">',
     '        <div class="stock-quick" id="stock-quick">',
     '          <button type="button" data-frac="0.25" title="按可用资金 / 可卖数量的四分之一">1/4</button>',
     '          <button type="button" data-frac="0.5" title="按可用资金 / 可卖数量的二分之一">1/2</button>',
@@ -820,7 +815,7 @@ function stockRenderToolbar() {
   stockState.el.pillCursor.textContent = g.cursor_date;
   stockState.el.pillMode.textContent = g.mode === 'live' ? '实时' : '回放';
   stockState.el.pillRemain.textContent = remain;
-  stockState.el.pillBench.innerHTML = stockEsc(stockBenchName()) + ' <i class="'
+  stockState.el.pillBench.innerHTML = escAttr(stockBenchName()) + ' <i class="'
     + (Number(bm.return_pct) >= 0 ? 'up' : 'down') + '">' + stockPct(bm.return_pct) + '</i>';
   stockState.el.pillNext.textContent = g.mode === 'live'
     ? '下一交易日：收盘后更新'
@@ -938,10 +933,10 @@ function stockRenderSymbols() {
   box.innerHTML = (g.symbols || []).map((s) => {
     const cls = 'stock-sym' + (s.symbol === stockState.symbol ? ' active' : '');
     const up = Number(s.change_pct) >= 0;
-    return '<button class="' + cls + '" data-sym="' + stockEsc(s.symbol) + '">'
-      + '<span class="stock-sym-name">' + stockEsc(s.name)
+    return '<button class="' + cls + '" data-sym="' + escAttr(s.symbol) + '">'
+      + '<span class="stock-sym-name">' + escAttr(s.name)
       + (held[s.symbol] ? ' <em>持仓</em>' : '') + '</span>'
-      + '<span class="stock-sym-code">' + stockEsc(s.symbol) + '</span>'
+      + '<span class="stock-sym-code">' + escAttr(s.symbol) + '</span>'
       + '<span class="stock-sym-price ' + (up ? 'up' : 'down') + '"'
       + ' title="当日涨跌幅（相对前一交易日收盘）">'
       + stockMoney(s.last) + ' <i>' + stockPct(s.change_pct) + '</i></span>'
@@ -1026,10 +1021,10 @@ async function stockAddSearch(pop, q) {
       .map((s) => s.symbol));
     pop.msg.textContent = '';
     pop.list.innerHTML = items.length ? items.map((it) => (
-      '<button class="stock-add-item" data-add="' + stockEsc(it.symbol) + '"'
+      '<button class="stock-add-item" data-add="' + escAttr(it.symbol) + '"'
       + (have.has(it.symbol) ? ' disabled' : '') + '>'
-      + '<span>' + stockEsc(it.name) + '</span>'
-      + '<b>' + stockEsc(it.symbol) + '</b>'
+      + '<span>' + escAttr(it.name) + '</span>'
+      + '<b>' + escAttr(it.symbol) + '</b>'
       + '<em>' + (have.has(it.symbol) ? '已在池中' : '＋ 加入') + '</em></button>'
     )).join('') : '<div class="stock-empty small">没有匹配的 A 股 / ETF</div>';
     pop.list.querySelectorAll('[data-add]').forEach((btn) => {
@@ -1092,14 +1087,14 @@ function stockRenderPlayers() {
     if (!me) {
       if (stockState.aiBusy[p.id]) status = '<span class="stock-ai-state busy">决策中…</span>';
       else if (p.decided) status = '<span class="stock-ai-state ok">已决策</span>';
-      else status = '<button class="stock-ai-btn" data-ai="' + stockEsc(p.id) + '">让 AI 决策</button>';
+      else status = '<button class="stock-ai-btn" data-ai="' + escAttr(p.id) + '">让 AI 决策</button>';
     }
     // 持仓优先用 game_state 里的（下单后立刻是最新的），名称兜底查观察池
     const allPos = (p.positions && p.positions.length)
       ? p.positions : ((r && r.positions) || []);
     const pos = allPos.slice(0, 3).map((x) => (
-      '<span class="stock-pos" title="' + stockEsc(x.symbol) + '">'
-      + stockEsc(x.name || stockSymbolName(x.symbol)) + ' ' + stockQtyText(x.qty)
+      '<span class="stock-pos" title="' + escAttr(x.symbol) + '">'
+      + escAttr(x.name || stockSymbolName(x.symbol)) + ' ' + stockQtyText(x.qty)
       + stockUnit() + '</span>'
     )).join('') + (allPos.length > 3
       ? '<span class="stock-pos dim">+' + (allPos.length - 3) + '</span>' : '')
@@ -1112,7 +1107,7 @@ function stockRenderPlayers() {
       .slice(0, 3).reduce((sum, x) => sum + (Number(x.market_value) || 0), 0);
     const posPct = p.equity > 0 ? (mvNow / p.equity * 100) : 0;
     const conc = mvNow > 0 ? (top3Now / mvNow * 100) : 0;
-    const styleTag = r ? '<span class="stock-ref-style">' + stockEsc(r.style) + '</span>' : '';
+    const styleTag = r ? '<span class="stock-ref-style">' + escAttr(r.style) + '</span>' : '';
     const metrics = r
       ? '<div class="stock-ref-metrics">仓位 ' + posPct.toFixed(1) + '% · 换手 '
         + r.turnover + '% · 集中 ' + conc.toFixed(1) + '% · 回撤 ' + r.max_drawdown + '%</div>'
@@ -1121,12 +1116,12 @@ function stockRenderPlayers() {
       ? '<span class="stock-ref-recent ' + (r.recent5 >= 0 ? 'up' : 'down') + '">近5日 '
         + stockPct(r.recent5) + '</span>' : '';
     const err = stockState.aiErrors[p.id]
-      ? '<div class="stock-ai-err">' + stockEsc(stockState.aiErrors[p.id]) + '</div>' : '';
+      ? '<div class="stock-ai-err">' + escAttr(stockState.aiErrors[p.id]) + '</div>' : '';
     const open = !!stockState.expanded[p.id];
     const decisions = (r && Array.isArray(r.decisions)) ? r.decisions : [];
     const hasDetail = allPos.length > 0 || decisions.length > 0;
     const toggle = hasDetail
-      ? '<button class="stock-player-toggle" data-expand="' + stockEsc(p.id) + '"'
+      ? '<button class="stock-player-toggle" data-expand="' + escAttr(p.id) + '"'
         + ' aria-expanded="' + (open ? 'true' : 'false') + '">'
         + (open ? '收起明细' : '展开明细') + '</button>'
       : '';
@@ -1135,8 +1130,8 @@ function stockRenderPlayers() {
       const rows = allPos.map((x) => {
         const pnl = Number(x.pnl_pct) || 0;
         const fn = x.name || stockSymbolName(x.symbol) || x.symbol;
-        return '<tr title="' + stockEsc(x.symbol) + '">'
-          + '<td class="stock-rival-name">' + stockEsc(fn) + '</td>'
+        return '<tr title="' + escAttr(x.symbol) + '">'
+          + '<td class="stock-rival-name">' + escAttr(fn) + '</td>'
           + '<td>' + stockQtyText(x.qty) + '</td>'
           + '<td>' + stockMoney(x.avg_cost) + '</td>'
           + '<td>' + stockMoney(x.last) + '</td>'
@@ -1150,8 +1145,8 @@ function stockRenderPlayers() {
           + '</tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="stock-empty small">当前空仓</div>';
       const timeline = decisions.length
-        ? decisions.map((d) => '<div class="stock-journal"><i>' + stockEsc(d.date)
-          + '</i>' + stockEsc(d.text) + '</div>').join('')
+        ? decisions.map((d) => '<div class="stock-journal"><i>' + escAttr(d.date)
+          + '</i>' + escAttr(d.text) + '</div>').join('')
         : '<div class="stock-empty small">还没有决策记录</div>';
       detail = '<div class="stock-player-detail">'
         + '<div class="stock-detail-sec"><div class="stock-detail-title">持仓明细</div>'
@@ -1162,7 +1157,7 @@ function stockRenderPlayers() {
     }
     return '<div class="stock-player' + (me ? ' me' : '') + (open ? ' open' : '') + '">'
       + '<div class="stock-player-top"><span class="stock-rank">' + (i + 1) + '</span>'
-      + '<b>' + stockEsc(p.name) + '</b>' + styleTag + status + toggle + '</div>'
+      + '<b>' + escAttr(p.name) + '</b>' + styleTag + status + toggle + '</div>'
       + '<div class="stock-player-num">'
       + '<span class="stock-player-label">总收益率</span>'
       + '<span title="相对初始资金的总收益率（含浮盈浮亏）" class="'
@@ -1237,8 +1232,8 @@ function stockDrawNav() {
     }));
     if (legend) {
       legend.innerHTML += '<span class="stock-nav-item"><i style="background:'
-        + (colors[p.id] || '#8a8f98') + '"></i>' + stockEsc(p.style)
-        + (p.kind === 'human' ? '' : ' ' + stockEsc(p.name.replace(/^(价值派|趋势派|逆势派)/, '')))
+        + (colors[p.id] || '#8a8f98') + '"></i>' + escAttr(p.style)
+        + (p.kind === 'human' ? '' : ' ' + escAttr(p.name.replace(/^(价值派|趋势派|逆势派)/, '')))
         + '</span>';
     }
   });
@@ -1278,10 +1273,10 @@ function stockRenderJournals() {
   box.innerHTML = ais.map((p) => {
     const rows = (g.journals && g.journals[p.id]) || [];
     const text = rows.length
-      ? rows.slice(0, 2).map((r) => '<div class="stock-journal"><i>' + stockEsc(r.date)
-        + '</i>' + stockEsc(r.text) + '</div>').join('')
+      ? rows.slice(0, 2).map((r) => '<div class="stock-journal"><i>' + escAttr(r.date)
+        + '</i>' + escAttr(r.text) + '</div>').join('')
       : '<div class="stock-empty small">还没有复盘</div>';
-    return '<div class="stock-journal-block"><b>' + stockEsc(p.name) + '</b>' + text + '</div>';
+    return '<div class="stock-journal-block"><b>' + escAttr(p.name) + '</b>' + text + '</div>';
   }).join('');
 }
 
@@ -1302,10 +1297,10 @@ function stockRenderTrades() {
       : '';
     return '<div class="stock-trade"><span class="' + (t.side === 'buy' ? 'up' : 'down') + '">'
       + (t.side === 'buy' ? '买' : '卖') + '</span>'
-      + '<b>' + stockEsc(t.name || t.symbol) + '</b>'
+      + '<b>' + escAttr(t.name || t.symbol) + '</b>'
       + '<em>' + stockQtyText(t.qty) + stockUnit() + ' @ ' + stockMoney(t.price) + '</em>'
       + fwd
-      + '<i>' + stockEsc(t.date) + '</i></div>';
+      + '<i>' + escAttr(t.date) + '</i></div>';
   }).join('');
 }
 
@@ -1322,10 +1317,10 @@ function stockRenderHoldings() {
   }
   box.innerHTML = rows.map((p) => {
     const pnl = Number(p.pnl_pct) || 0;
-    return '<div class="stock-hold" data-hold="' + stockEsc(p.symbol) + '"'
-      + ' title="点击切换到 ' + stockEsc(p.name || p.symbol) + '">'
+    return '<div class="stock-hold" data-hold="' + escAttr(p.symbol) + '"'
+      + ' title="点击切换到 ' + escAttr(p.name || p.symbol) + '">'
       + '<div class="stock-hold-top"><b>'
-      + stockEsc(p.name || stockSymbolName(p.symbol)) + '</b>'
+      + escAttr(p.name || stockSymbolName(p.symbol)) + '</b>'
       + '<span class="' + (pnl >= 0 ? 'up' : 'down') + '">' + stockPct(pnl) + '</span></div>'
       + '<div class="stock-hold-num"><span>' + stockQtyText(p.qty) + stockUnit()
       + '<em>可卖 ' + stockQtyText(p.available_qty) + '</em></span>'
@@ -1433,11 +1428,11 @@ function stockRenderPending() {
   box.innerHTML = '<div class="stock-pending-title">待成交（下一交易日开盘）</div>'
     + rows.map((o) => (
       '<div class="stock-pending-row"><span class="' + (o.side === 'buy' ? 'up' : 'down') + '">'
-      + (o.side === 'buy' ? '买' : '卖') + '</span><b>' + stockEsc(o.name || o.symbol) + '</b>'
+      + (o.side === 'buy' ? '买' : '卖') + '</span><b>' + escAttr(o.name || o.symbol) + '</b>'
       + '<em>' + stockQtyText(o.qty) + stockUnit() + '</em>'
       + (o.local
         ? '<span class="stock-pending-local">提交中…</span>'
-        : '<button class="stock-link" data-cancel="' + stockEsc(o.id) + '">撤单</button>')
+        : '<button class="stock-link" data-cancel="' + escAttr(o.id) + '">撤单</button>')
       + '</div>'
     )).join('');
   box.querySelectorAll('[data-cancel]').forEach((btn) => {
@@ -1815,7 +1810,7 @@ function stockUpdateLegend() {
   const parts = Object.keys(who).map((w) => w + ' ' + who[w]);
   box.innerHTML = '<span class="up">▲ 买入 ' + buy + ' 笔</span>'
     + '<span class="down">▼ 卖出 ' + sell + ' 笔</span>'
-    + '<span class="stock-ov-dim">' + stockEsc(parts.join(' · ')) + '</span>';
+    + '<span class="stock-ov-dim">' + escAttr(parts.join(' · ')) + '</span>';
 }
 
 /* 真正的绘制：小图与放大浮层共用同一套逻辑。
@@ -2087,13 +2082,13 @@ function stockDrawKline(opt) {
     if (opt.onHoverDate) opt.onHoverDate(b.date);
     if (tip) {
       const dayTrades = marksByDate[b.date] || [];
-      tip.innerHTML = '<b>' + stockEsc(b.date) + '</b>'
+      tip.innerHTML = '<b>' + escAttr(b.date) + '</b>'
         + '<span>开 ' + stockMoney(b.open) + '　收 ' + stockMoney(b.close) + '</span>'
         + '<span>高 ' + stockMoney(b.high) + '　低 ' + stockMoney(b.low) + '</span>'
         + dayTrades.map((m) => '<span class="stock-tip-trade ' + (m.side === 'sell' ? 'down' : 'up')
           + '">' + (m.side === 'sell' ? '▼ 卖出 ' : '▲ 买入 ') + stockQtyText(m.qty) + stockUnit() + ' @ '
           + stockMoney(m.price) + (m.amount ? '（' + stockMoney(m.amount) + ' ' + stockCur() + '）' : '')
-          + ' · ' + stockEsc(stockWho(m))
+          + ' · ' + escAttr(stockWho(m))
           + '</span>').join('');
       tip.classList.remove('hidden');
       const wr = (wrap || svg.parentNode).getBoundingClientRect();
@@ -2360,8 +2355,8 @@ function _stockKindChips(kinds, active) {
   return '<button class="stock-chip-btn' + (!active ? ' active' : '')
     + '" data-kind="">全部</button>'
     + kinds.map((k) => '<button class="stock-chip-btn'
-      + (k === active ? ' active' : '') + '" data-kind="' + stockEsc(k) + '">'
-      + stockEsc(k) + '</button>').join('');
+      + (k === active ? ' active' : '') + '" data-kind="' + escAttr(k) + '">'
+      + escAttr(k) + '</button>').join('');
 }
 
 /* ---------------- 时间轴回溯（只读快照） ---------------- */
@@ -2514,22 +2509,22 @@ function stockHistoryRender() {
 
   h.symbols.innerHTML = (st.symbols || []).map((s) => (
     '<button class="stock-sym' + (s.symbol === h.symbol ? ' active' : '')
-    + '" data-sym="' + stockEsc(s.symbol) + '">'
-    + '<span class="stock-sym-name">' + stockEsc(s.name) + '</span>'
+    + '" data-sym="' + escAttr(s.symbol) + '">'
+    + '<span class="stock-sym-name">' + escAttr(s.name) + '</span>'
     + '<span class="stock-sym-price ' + (Number(s.change_pct) >= 0 ? 'up' : 'down') + '">'
     + stockMoney(s.last) + ' <i>' + stockPct(s.change_pct) + '</i></span></button>'
   )).join('');
 
   h.assets.innerHTML = (st.players || []).map((p) => {
     const pos = (p.positions || []).map((x) => (
-      '<div class="stock-pos-row"><b>' + stockEsc(stockSymbolName(x.symbol)) + '</b>'
+      '<div class="stock-pos-row"><b>' + escAttr(stockSymbolName(x.symbol)) + '</b>'
       + '<em>' + stockQtyText(x.qty) + ' ' + stockUnit() + ' · 成本 ' + stockMoney(x.avg_cost) + ' · 现价 '
       + stockMoney(x.last) + '</em>'
       + '<span class="' + (x.pnl_pct >= 0 ? 'up' : 'down') + '">' + stockPct(x.pnl_pct)
       + '</span></div>'
     )).join('') || '<div class="stock-empty small">该时刻空仓</div>';
     return '<div class="stock-hist-player"><div class="stock-hist-player-top">'
-      + '<b>' + stockEsc(p.name) + '</b>'
+      + '<b>' + escAttr(p.name) + '</b>'
       + '<span class="' + (p.return_pct >= 0 ? 'up' : 'down') + '"'
       + ' title="总收益率（相对初始资金，含浮盈浮亏）">' + stockPct(p.return_pct)
       + '</span><em>' + stockMoney(p.equity) + '</em></div>'
@@ -2540,12 +2535,12 @@ function stockHistoryRender() {
 
   const rows = st.analyses || [];
   h.analyses.innerHTML = rows.length ? rows.map((a) => (
-    '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + stockEsc(a.date)
-    + '</i><em>' + stockEsc(a.kind) + '</em><b>'
-    + stockEsc((st.players.find((p) => p.id === a.player_id) || {}).name || a.player_id)
-    + '</b></div><div class="stock-analysis-text">' + stockEsc(a.text) + '</div>'
+    '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + escAttr(a.date)
+    + '</i><em>' + escAttr(a.kind) + '</em><b>'
+    + escAttr((st.players.find((p) => p.id === a.player_id) || {}).name || a.player_id)
+    + '</b></div><div class="stock-analysis-text">' + escAttr(a.text) + '</div>'
     + (a.keywords ? '<div class="stock-analysis-kw">'
-      + stockEsc(a.keywords).split(',').filter(Boolean).map((k) => '<span>#' + stockEsc(k)
+      + escAttr(a.keywords).split(',').filter(Boolean).map((k) => '<span>#' + escAttr(k)
         + '</span>').join('') + '</div>' : '')
     + '</div>'
   )).join('') : '<div class="stock-empty small">该时刻还没有 AI 分析</div>';
@@ -2554,10 +2549,10 @@ function stockHistoryRender() {
   h.trades.innerHTML = trades.length ? trades.slice(0, 20).map((t) => (
     '<div class="stock-trade"><span class="' + (t.side === 'buy' ? 'up' : 'down') + '">'
     + (t.side === 'buy' ? '买' : '卖') + '</span><b>'
-    + stockEsc(t.name || stockSymbolName(t.symbol)) + '</b><em>' + stockQtyText(t.qty)
+    + escAttr(t.name || stockSymbolName(t.symbol)) + '</b><em>' + stockQtyText(t.qty)
     + stockUnit() + ' @ '
-    + stockMoney(t.price) + '</em><i>' + stockEsc(stockWho(t)) + ' · '
-    + stockEsc(t.date) + '</i></div>'
+    + stockMoney(t.price) + '</em><i>' + escAttr(stockWho(t)) + ' · '
+    + escAttr(t.date) + '</i></div>'
   )).join('') : '<div class="stock-empty small">该时刻还没有成交</div>';
 
   stockHistoryDraw();
@@ -2733,16 +2728,16 @@ async function stockSearchRun(pageNo) {
       const nameOf = {};
       (stockState.game.players || []).forEach((x) => { nameOf[x.id] = x.name; });
       p.list.innerHTML = items.map((a) => (
-        '<div class="stock-analysis" data-date="' + stockEsc(a.date) + '">'
-        + '<div class="stock-analysis-top"><i>' + stockEsc(a.date) + '</i>'
-        + '<em>' + stockEsc(a.kind) + '</em><b>'
-        + stockEsc(a.player_name || nameOf[a.player_id] || a.player_id) + '</b>'
+        '<div class="stock-analysis" data-date="' + escAttr(a.date) + '">'
+        + '<div class="stock-analysis-top"><i>' + escAttr(a.date) + '</i>'
+        + '<em>' + escAttr(a.kind) + '</em><b>'
+        + escAttr(a.player_name || nameOf[a.player_id] || a.player_id) + '</b>'
         + (a.symbols && a.symbols.length ? '<span class="stock-analysis-syms">'
-          + a.symbols.map((s) => stockEsc(stockSymbolName(s))).join(' · ') + '</span>' : '')
-        + '</div><div class="stock-analysis-text">' + stockEsc(a.text) + '</div>'
+          + a.symbols.map((s) => escAttr(stockSymbolName(s))).join(' · ') + '</span>' : '')
+        + '</div><div class="stock-analysis-text">' + escAttr(a.text) + '</div>'
         + (a.keywords ? '<div class="stock-analysis-kw">'
-          + stockEsc(a.keywords).split(',').filter(Boolean).map((k) => '<span>#'
-            + stockEsc(k) + '</span>').join('') + '</div>' : '')
+          + escAttr(a.keywords).split(',').filter(Boolean).map((k) => '<span>#'
+            + escAttr(k) + '</span>').join('') + '</div>' : '')
         + '<span class="stock-analysis-go">查看当天 →</span>'
         + '</div>'
       )).join('');
@@ -2885,7 +2880,7 @@ async function stockCompareLoad(dates) {
     stockCompareRender();
   } catch (e) {
     if (seq !== c.seq || !c.open) return;
-    c.grid.innerHTML = '<div class="stock-empty">对比加载失败：' + stockEsc(e.message || e)
+    c.grid.innerHTML = '<div class="stock-empty">对比加载失败：' + escAttr(e.message || e)
       + '</div>';
   }
 }
@@ -2900,7 +2895,7 @@ function stockCompareRender() {
     + '<div class="stock-cmp-head"><b>节点 ' + (i + 1) + '</b>'
     + '<input type="date" class="stock-cmp-date" data-col="' + i + '"'
     + ' title="只改这一屏的时间点" value="'
-    + stockEsc(node.as_of) + '">'
+    + escAttr(node.as_of) + '">'
     + '<span class="stock-ov-dim">看第 '
     + (Math.max(0, c.timeline.indexOf(node.as_of)) + 1) + ' / ' + c.timeline.length
     + ' 个交易日</span></div>'
@@ -2909,13 +2904,13 @@ function stockCompareRender() {
     + '<div class="stock-cmp-sec"><div class="stock-card-title">资产 / 持仓</div>'
     + ((node.players || []).map((p) => (
       '<div class="stock-hist-player"><div class="stock-hist-player-top"><b>'
-      + stockEsc(p.name) + '</b><span class="' + (p.return_pct >= 0 ? 'up' : 'down') + '"'
+      + escAttr(p.name) + '</b><span class="' + (p.return_pct >= 0 ? 'up' : 'down') + '"'
       + ' title="总收益率（相对初始资金，含浮盈浮亏）">'
       + stockPct(p.return_pct) + '</span><em>' + stockMoney(p.equity) + '</em></div>'
       + '<div class="stock-hist-player-sub">现金 ' + stockMoney(p.cash) + ' · 市值 '
       + stockMoney(p.market_value) + '</div>'
       + ((p.positions || []).map((x) => '<div class="stock-pos-row"><b>'
-        + stockEsc(stockSymbolName(x.symbol)) + '</b><em>' + stockQtyText(x.qty)
+        + escAttr(stockSymbolName(x.symbol)) + '</b><em>' + stockQtyText(x.qty)
         + ' ' + stockUnit() + '</em>'
         + '<span class="' + (x.pnl_pct >= 0 ? 'up' : 'down') + '">' + stockPct(x.pnl_pct)
         + '</span></div>').join('') || '<div class="stock-empty small">空仓</div>')
@@ -2923,10 +2918,10 @@ function stockCompareRender() {
     )).join('')) + '</div>'
     + '<div class="stock-cmp-sec"><div class="stock-card-title">AI 分析</div>'
     + ((node.analyses || []).slice(0, 4).map((a) => (
-      '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + stockEsc(a.date)
-      + '</i><em>' + stockEsc(a.kind) + '</em><b>'
-      + stockEsc(nameOf[a.player_id] || a.player_id) + '</b></div>'
-      + '<div class="stock-analysis-text">' + stockEsc(a.text) + '</div></div>'
+      '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + escAttr(a.date)
+      + '</i><em>' + escAttr(a.kind) + '</em><b>'
+      + escAttr(nameOf[a.player_id] || a.player_id) + '</b></div>'
+      + '<div class="stock-analysis-text">' + escAttr(a.text) + '</div></div>'
     )).join('') || '<div class="stock-empty small">该时刻还没有 AI 分析</div>') + '</div>'
     + '</div>'
   )).join('');

@@ -18,8 +18,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
+import { isDict } from "@gm/shared/util";
 
-export const SNAP_DIR: string = resolve(DATA_DIR, "snapshots");
+const SNAP_DIR: string = resolve(DATA_DIR, "snapshots");
 const AUTHOR = { name: "Galgame Monster", email: "undo@local" };
 
 const WARNED = new Set<string>();
@@ -141,14 +142,10 @@ export function repoRelPath(root: string, path: string): string {
 }
 
 /** 检查点里的一文件：before / after 为 null 表示「当时不存在」（新建 / 删除）。 */
-export interface SnapFile {
+interface SnapFile {
   path: string;
   before?: Uint8Array | null;
   after?: Uint8Array | null;
-}
-
-function isDict(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /**

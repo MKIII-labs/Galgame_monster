@@ -8,6 +8,8 @@ import { expect, test } from "bun:test";
 const g = globalThis as unknown as Record<string, unknown>;
 if (!g.window) g.window = globalThis;
 // @ts-expect-error 浏览器脚本由页面直接加载，没有类型声明
+await import("../../../web/common.js");
+// @ts-expect-error 浏览器脚本由页面直接加载，没有类型声明
 await import("../../../web/markdown.js");
 const MS = (g.window as Record<string, unknown>).MarkdownStream as {
   scanBlocks: (text: string, from?: number) => { cut: number; fence: boolean };

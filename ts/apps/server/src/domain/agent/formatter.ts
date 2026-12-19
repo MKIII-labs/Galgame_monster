@@ -22,11 +22,6 @@ function whichTool(name: string): string {
   }
 }
 
-/** 本机有没有任何可用的格式化器（设置页展示用）。 */
-export function formatterAvailable(): boolean {
-  return Boolean(whichTool("ruff") || whichTool("prettier"));
-}
-
 interface CaptureResult {
   code: number | null;
   stdout: string;

@@ -23,11 +23,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { clipText } from "./textclip.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_SOURCES = 200; // 来源「详情」保留条数（编号索引不设上限，旧 [n] 始终可解析）
-export const MAX_GAPS = 80;
+const MAX_SOURCES = 200; // 来源「详情」保留条数（编号索引不设上限，旧 [n] 始终可解析）
+const MAX_GAPS = 80;
 export const MAX_CLAIMS = 80;
 
 /** 去重时忽略的跟踪参数：同一页带不同 utm / 广告参数只登记一次。 */
@@ -76,7 +77,7 @@ const NUM_RE = /(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?:\s*(?
 const CLAIM_SPLIT_RE = /(?<=[。！？!?；;])\s*|\n+/;
 const IDENT_RE = /`([^`]{2,40})`/g;
 
-export interface Evidence {
+interface Evidence {
   quote: string;
   line_start: number;
   line_end: number;
@@ -93,45 +94,41 @@ export interface Source {
   query: string;
 }
 
-export interface Gap {
+interface Gap {
   id: string;
   q: string;
   open: boolean;
 }
 
-export interface Claim {
+interface Claim {
   id: string;
   text: string;
   sources: number[];
 }
 
-export interface UnsupportedClaim {
+interface UnsupportedClaim {
   n: number;
   claim: string;
   missing: string[];
 }
 
-export interface AuditResult {
+interface AuditResult {
   bad: number[];
   unsupported: UnsupportedClaim[];
 }
 
-export interface ClaimEvidence {
+interface ClaimEvidence {
   i: number;
   n: number;
   claim: string;
   evidence: string;
 }
 
-export interface Stats {
+interface Stats {
   searches: number;
   sources: number;
   gaps: number;
   claims: number;
-}
-
-function isDict(v: unknown): v is Dict {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
 function str(v: unknown): string {

@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import {
   copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
-  readdirSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync,
+  readdirSync, realpathSync, rmSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -29,6 +29,7 @@ import { unzipSync } from "fflate";
 import { loadConfig, saveConfig } from "./config.ts";
 import * as pluginHost from "./pluginHost.ts";
 import { capability, getCapability } from "./capabilities.ts";
+import { isDict, isDir, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -46,26 +47,6 @@ export const RUNTIME_UNMIGRATED = "未迁移：Python 插件运行时（B 方案
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /** 相对仓库根展示；不在根内时保留绝对路径（对齐 Python 版 _rel 的兜底）。 */
@@ -142,7 +123,7 @@ export interface PluginRuntimeState {
  * 可注入的插件运行时。B 方案里插件由 Python 进程加载，TS 只负责管理面；
  * 需要执行时由调用方注入一个「调外部进程」的实现即可。
  */
-export interface PluginRunner {
+interface PluginRunner {
   /** 触发一次加载（对齐 capabilities.ids() 的副作用）。 */
   load?(): void;
   /** 本次进程实际加载过的插件：id -> 状态。 */
@@ -155,7 +136,7 @@ export interface PluginRunner {
  * 默认 runner：插件仍然由 Python 进程加载 / 执行，这里只做转发。
  * load() 是同步接口，所以把真正的加载放到后台；状态在下一次读取时可见。
  */
-export const pythonPluginRunner: PluginRunner = {
+const pythonPluginRunner: PluginRunner = {
   load(): void {
     try {
       const cfg = loadConfig();

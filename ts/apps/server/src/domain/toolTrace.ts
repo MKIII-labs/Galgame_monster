@@ -38,7 +38,7 @@ function legacySidOf(name: string): string {
 }
 
 /** 首次调用把 data/tool_trace/*.jsonl 一次性导入 SQLite；文件保留作只读备份。 */
-export function importLegacyToolTrace(): void {
+function importLegacyToolTrace(): void {
   try {
     const d = db();
     if (d.query("SELECT value FROM tool_trace_meta WHERE key=?").get(LEGACY_MARK)) return;

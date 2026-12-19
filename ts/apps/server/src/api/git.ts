@@ -6,11 +6,11 @@
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { statSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import * as git from "../domain/git.ts";
 import { commitMessage } from "../domain/ideReview.ts";
+import { isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -21,14 +21,6 @@ function str(v: unknown): string {
 interface Guard {
   session: Dict;
   sandbox: string;
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /** 会话不存在 404；沙箱未设置 / 不存在 400（避免 git 落在服务进程的 cwd 上）。 */

@@ -9,10 +9,11 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig } from "./config.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const CONFIG_TTL = 3.0;
+const CONFIG_TTL = 3.0;
 export const DEFAULT_TIMEOUT = 10;
 export const MAX_OUTPUT = 6000;
 
@@ -50,12 +51,8 @@ function items(event: string): Dict[] {
   return list.filter((h): h is Dict => !!h && typeof h === "object" && !Array.isArray(h));
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 /** 从钩子 stdout 里取 JSON 对象（容忍前面混入的提示行）。 */
-export function parseOutput(text: unknown): Dict | null {
+function parseOutput(text: unknown): Dict | null {
   const t = String(text ?? "").trim();
   if (!t) return null;
   try {
@@ -77,7 +74,7 @@ export function parseOutput(text: unknown): Dict | null {
   return null;
 }
 
-export interface HookResult {
+interface HookResult {
   decision: string;
   reason: string;
   contexts: string[];

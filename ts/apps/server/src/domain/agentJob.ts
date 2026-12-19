@@ -4,7 +4,6 @@
  * 与聊天主循环刻意不共用：没有 SSE / 演出 / TTS / 记忆写入；
  * 工具白名单只有只读五项，轮数与总时长双上限。
  */
-import { statSync } from "node:fs";
 import { getApiConf } from "./config.ts";
 import { normalizeCall } from "./agent/calls.ts";
 import { runReadTool } from "./agent/runTool.ts";
@@ -12,6 +11,7 @@ import { readOnlyToolSchemas } from "./agent/schemas.ts";
 import { streamChat } from "./llm/stream.ts";
 import { recordLlmUsage } from "./usage.ts";
 import { cleanSandbox } from "./agent.ts";
+import { isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -50,14 +50,6 @@ export function findingsOf(text: unknown): boolean {
 
 function fail(msg: string): Dict {
   return { ok: false, text: msg, findings: false, rounds: 0, tools: [], ms: 0 };
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /** 跑一轮只读巡检，返回 {ok, text, findings, rounds, tools, ms}。 */

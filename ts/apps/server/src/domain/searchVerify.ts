@@ -7,6 +7,7 @@
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
+import { asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -23,14 +24,10 @@ const PROMPT = [
   "- 拿不准 → ok=false（宁可让模型改引，也不要放过无依据结论）。",
 ].join("\n");
 
-export interface Verdict {
+interface Verdict {
   i: number;
   ok: boolean;
   why: string;
-}
-
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
 }
 
 function extractJson(text: unknown): unknown {

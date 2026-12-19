@@ -23,7 +23,6 @@ from app.store import DATA_DIR
 PLUGIN_DIR = os.path.join(DATA_DIR, "plugins")
 _PLUGIN_NAME = re.compile(r"^[A-Za-z0-9_-]+\.py$")
 _PLUGINS = {"loaded": False}
-_LOADED = {}          # id -> {"ok": bool, "error": str, "path": str}（插件页展示用）
 
 
 @dataclass
@@ -109,11 +108,6 @@ def plugin_entries():
     return out
 
 
-def loaded_plugins():
-    """本次进程实际加载过的插件：id -> {ok, error, path}。"""
-    return {k: dict(v) for k, v in _LOADED.items()}
-
-
 def _ensure_plugins():
     """第一次访问能力表时加载 `data/plugins/**`。
 
@@ -124,7 +118,6 @@ def _ensure_plugins():
     if _PLUGINS["loaded"]:
         return
     _PLUGINS["loaded"] = True          # 先置位，避免导入期间递归进来
-    _LOADED.clear()
     try:
         with open(os.path.join(DATA_DIR, "config.json"), "r", encoding="utf-8") as f:
             cfg = json.load(f) or {}
@@ -136,17 +129,14 @@ def _ensure_plugins():
     disabled = set(cfg.get("plugins_disabled") or [])
     for pid, path, err in plugin_entries():
         if pid in disabled:
-            _LOADED[pid] = {"ok": False, "error": "已停用", "path": path}
             continue
         if err or not path:
-            _LOADED[pid] = {"ok": False, "error": err or "入口不可用", "path": path}
             print("[插件] %s：%s" % (pid, err or "入口不可用"))
             continue
         mod_name = "gm_plugin_" + pid.replace("-", "_")
         try:
             spec = importlib.util.spec_from_file_location(mod_name, path)
             if spec is None or spec.loader is None:
-                _LOADED[pid] = {"ok": False, "error": "无法创建模块", "path": path}
                 continue
             mod = importlib.util.module_from_spec(spec)
             sys.modules[mod_name] = mod
@@ -154,11 +144,9 @@ def _ensure_plugins():
             reg = getattr(mod, "register", None)
             if callable(reg):
                 reg()
-            _LOADED[pid] = {"ok": True, "error": "", "path": path}
             print("[插件] 已加载：%s" % pid)
         except Exception as e:                       # noqa: BLE001
             sys.modules.pop(mod_name, None)
-            _LOADED[pid] = {"ok": False, "error": str(e), "path": path}
             print("[插件] %s 加载失败：%s" % (pid, e))
 
 
@@ -184,28 +172,8 @@ def invoke(cid, args, ctx=None):
     return str(text if text is not None else ""), cap.permission == "write"
 
 
-def describe_lines(chat_only=True):
-    """给系统提示词用的能力清单"""
-    _ensure_plugins()
-    with _lock:
-        caps = sorted(_CAPS.values(), key=lambda c: c.id)
-    if chat_only:
-        caps = [c for c in caps if c.chat]
-    lines = []
-    for c in caps:
-        args = ", ".join(c.schema.keys()) if c.schema else ""
-        lines.append("- %-16s {%s}  %s" % (c.id, args, c.description))
-    return lines
-
-
 def ids():
     _ensure_plugins()
     with _lock:
         return sorted(_CAPS.keys())
 
-
-def chat_items():
-    """主对话可见的能力对象（供原生 function calling 生成 schema）。"""
-    _ensure_plugins()
-    with _lock:
-        return [c for c in sorted(_CAPS.values(), key=lambda c: c.id) if c.chat]

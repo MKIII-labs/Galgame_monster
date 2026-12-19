@@ -7,6 +7,7 @@
 import legacyJson from "../../../../../packages/shared/src/generated/legacy-static.json";
 import { extractBareCalls, stripUnknownTags } from "../llm/text.ts";
 import { parseCalls } from "../agent/calls.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -23,10 +24,6 @@ const CAP_DOMAIN_KEYS: Record<string, string[]> = {
   memory: ["记忆", "记住", "回忆", "忘记", "知识库", "记一下", "帮我记"],
   observe: ["学习", "复盘", "错题", "练习", "刷题"],
 };
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /** 伪工具调用：模型把调用写成了纯文本（自创 XML / DeepSeek DSML），运行时不会执行。
  *  只做「点明 + 要求改用原生调用」，每回合最多提醒 2 次。 */

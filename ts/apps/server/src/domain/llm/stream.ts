@@ -33,11 +33,12 @@ import {
   shortError,
   stripControlMarkers,
 } from "./text.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export class BillingError extends Error {}
-export class UpstreamError extends Error {
+class BillingError extends Error {}
+class UpstreamError extends Error {
   state: string;
   retryAfter: number;
   constructor(state: string, message: string, retryAfter = 0) {
@@ -47,7 +48,7 @@ export class UpstreamError extends Error {
   }
 }
 
-export interface StreamOpts {
+interface StreamOpts {
   think?: Dict | null;
   shouldStop?: () => boolean;
   emit?: (ev: Dict) => void;
@@ -62,7 +63,7 @@ export interface StreamOpts {
   onToolReady?: (call: ToolCall) => void;
 }
 
-export interface StreamResult {
+interface StreamResult {
   visible: string;
   tool_block: string;
   tool_calls: ToolCall[];
@@ -89,10 +90,6 @@ interface NativeSlot {
 }
 
 const EARLY_READY_MAX = 200_000;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function nowSec(): number {
   return performance.now() / 1000;

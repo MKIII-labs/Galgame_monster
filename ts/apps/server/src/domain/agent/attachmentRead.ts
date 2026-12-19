@@ -11,6 +11,7 @@ import { attId } from "../attachments.ts";
 import { loadSession } from "../sessions.ts";
 import { mimeByExt, uploadDir, uploadPath } from "../uploads.ts";
 import { recognizeWith } from "../vision.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -29,10 +30,6 @@ const IMG_MAX_BYTES = 20 * 1024 * 1024;
 
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function collect(sid: string): AttItem[] {

@@ -11,7 +11,7 @@
  */
 type Dict = Record<string, unknown>;
 
-export type CapHandler = (args: Dict, ctx: Dict) => string | Promise<string>;
+type CapHandler = (args: Dict, ctx: Dict) => string | Promise<string>;
 
 export interface Capability {
   id: string;
@@ -25,7 +25,7 @@ export interface Capability {
   required: string[];
 }
 
-export interface CapabilityOptions {
+interface CapabilityOptions {
   permission?: "read" | "write";
   chat?: boolean;
   required?: string[];

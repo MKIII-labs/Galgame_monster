@@ -11,6 +11,7 @@ import {
 } from "./db.ts";
 import { gameState, lastCloses, replayPositions, tradesFor } from "./index.ts";
 import { qnum } from "./quotes.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -25,10 +26,6 @@ function str(v: unknown): string {
 function num(v: unknown, def = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function round(v: number, digits = 2): number {
@@ -57,14 +54,6 @@ function tradingDates(
   }
   return (conn.query(sql).all(...args as never[]) as Dict[]).map((r) => str(r["date"]));
 }
-
-
-
-
-
-
-
-
 
 /** 下注：某个标的 N 个交易日后的方向，到期自动结算。 */
 
@@ -134,7 +123,7 @@ export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100):
 }
 
 /** 参考散户：净值曲线 + 仓位 / 换手 / 集中度 / 回撤 + 持仓明细 + 最近决策。 */
-export function aiReference(gameId: unknown): Dict {
+function aiReference(gameId: unknown): Dict {
   initDb();
   const conn = getDb();
   const gid = str(gameId);

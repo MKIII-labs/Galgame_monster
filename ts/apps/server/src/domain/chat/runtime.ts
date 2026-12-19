@@ -44,7 +44,7 @@ export function releaseActive(sid: string, flag: StopFlag): void {
   }
 }
 
-export interface StopInfo {
+interface StopInfo {
   found: boolean;
   pending: boolean;
   /** 仅当请求携带 turn_id 时回显，便于客户端确认停止作用到了哪一轮。 */

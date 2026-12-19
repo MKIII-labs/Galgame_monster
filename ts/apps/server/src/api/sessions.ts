@@ -1,5 +1,5 @@
 /** 会话接口：对齐 app/api/sessions.py 的 messages / 元数据写操作。 */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
@@ -39,6 +39,7 @@ import {
   trimCompressMarks,
   trimQmarks,
 } from "../domain/sessions.ts";
+import { isDir as isDirectory } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -112,14 +113,6 @@ route("/api/session/select")(async (h) => {
   }
   return okSessions(h, data);
 });
-
-function isDirectory(path: string): boolean {
-  try {
-    return existsSync(path) && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 route("/api/session/new")(async (h) => {
   const body = await h.body();

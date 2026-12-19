@@ -8,7 +8,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export interface StopLike {
+interface StopLike {
   isSet(): boolean;
 }
 

@@ -30,7 +30,7 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-export function staticFilePath(rel: string): string {
+function staticFilePath(rel: string): string {
   const root = resolve(WEB_DIR);
   const full = resolve(WEB_DIR, rel);
   if (full !== root && !full.startsWith(root + sep)) return "";

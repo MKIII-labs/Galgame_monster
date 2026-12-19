@@ -17,7 +17,7 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
 
@@ -35,26 +35,6 @@ const PLUGIN_FILE_RE = /^[A-Za-z0-9_-]+\.py$/;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 // ------------------------------------------------------------ Python 解释器
@@ -75,7 +55,7 @@ export function pythonPath(): string {
 
 // ------------------------------------------------------------ 插件清单
 
-export interface PluginEntry {
+interface PluginEntry {
   id: string;
   path: string;
   error: string;
@@ -134,14 +114,14 @@ export function pluginEntries(dir = PLUGIN_DIR): PluginEntry[] {
 
 // ------------------------------------------------------------ 子进程协议
 
-export interface HostRunResult {
+interface HostRunResult {
   code: number | null;
   stdout: string;
   stderr: string;
   timedOut: boolean;
 }
 
-export interface HostSpawnOptions {
+interface HostSpawnOptions {
   argv: string[];
   input: string;
   timeoutMs: number;
@@ -150,7 +130,7 @@ export interface HostSpawnOptions {
 }
 
 /** 可注入的进程执行器：单测用假 python / 假 runner，不真的加载插件。 */
-export type HostRunner = (opts: HostSpawnOptions) => Promise<HostRunResult>;
+type HostRunner = (opts: HostSpawnOptions) => Promise<HostRunResult>;
 
 /** 超时后连同子进程一起杀掉（插件可能再起子进程）。 */
 function killTree(pid: number | undefined): void {
@@ -247,17 +227,14 @@ import traceback
 _orig_stdout = sys.stdout
 sys.stdout = sys.stderr
 
-
 def _emit(obj):
     _orig_stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
     _orig_stdout.flush()
-
 
 def _field(obj, key, default=None):
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
-
 
 def _docline(fn):
     try:
@@ -266,14 +243,12 @@ def _docline(fn):
     except Exception:
         return ""
 
-
 def _schema_of(spec):
     for key in ("schema", "parameters", "input_schema"):
         val = spec.get(key) if isinstance(spec, dict) else None
         if isinstance(val, dict):
             return val
     return {}
-
 
 def _normalize_tools(mod, value):
     out = {}
@@ -324,7 +299,6 @@ def _normalize_tools(mod, value):
             }
     return out
 
-
 def _call(handler, args, ctx):
     try:
         sig = inspect.signature(handler)
@@ -342,7 +316,6 @@ def _call(handler, args, ctx):
         except TypeError:
             return handler(args)
 
-
 def _text(value):
     if value is None:
         return ""
@@ -352,7 +325,6 @@ def _text(value):
         return json.dumps(value, ensure_ascii=False)
     except Exception:
         return str(value)
-
 
 try:
     req = json.loads(sys.stdin.read() or "{}")
@@ -452,6 +424,7 @@ except Exception as e:
 finally:
     sys.stdout = _orig_stdout
 `;
+import { isDict, isDir, isFile } from "@gm/shared/util";
 
 interface PluginRef {
   id: string;
@@ -509,7 +482,7 @@ export interface PluginRuntimeState {
   path?: string;
 }
 
-export interface PluginToolInfo {
+interface PluginToolInfo {
   plugin: string;
   id: string;
   description: string;
@@ -554,7 +527,7 @@ function parseTools(pid: string, raw: unknown): PluginToolInfo[] {
   return out;
 }
 
-export interface LoadPluginsOptions {
+interface LoadPluginsOptions {
   pluginDir?: string;
   root?: string;
   disabled?: Iterable<string>;

@@ -10,9 +10,9 @@ import QRCode from "qrcode";
 import type { Dict } from "./types.ts";
 import { verifyPairProof } from "./crypto.ts";
 
-export const PAIR_TTL = 300;
-export const MAX_ATTEMPTS = 5;
-export const FAIL_WINDOW = 600;
+const PAIR_TTL = 300;
+const MAX_ATTEMPTS = 5;
+const FAIL_WINDOW = 600;
 export const FAIL_LIMIT = 10;
 
 export class PairingError extends Error {
@@ -76,7 +76,7 @@ export function createTicket(ttl = PAIR_TTL): Dict {
   return ticket;
 }
 
-export function getTicket(pairId: unknown): Dict | undefined {
+function getTicket(pairId: unknown): Dict | undefined {
   return TICKETS.get(String(pairId ?? ""));
 }
 

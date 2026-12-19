@@ -6,17 +6,18 @@
  * 不允许交互（GIT_TERMINAL_PROMPT=0）。写操作（stage/commit/reset…）留待后续。
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { build } from "./diffview.ts";
 import { realPath } from "./agent/sandbox.ts";
 import { runProcess } from "./processRunner.ts";
+import { isDir, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 export const TIMEOUT = 20;
 export const MAX_FILES = 500;
-export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 export const MAX_CONTEXT = 200;
 
 export class GitError extends Error {}
@@ -92,28 +93,12 @@ function textOf(raw: Buffer): string | null {
   return buf.toString("utf8");
 }
 
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 function normCase(p: string): string {
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
 
 /** 把用户 / 模型给的相对路径收敛到沙箱内；越界直接拒绝。 */
-export function safeRel(root: string, raw: unknown): string {
+function safeRel(root: string, raw: unknown): string {
   const rel = String(raw ?? "").trim().replace(/\\/g, "/");
   if (!rel || rel.startsWith("/") || isAbsolute(rel)) {
     throw new GitError("路径必须是沙箱内的相对路径：" + pyRepr(rel));
@@ -138,7 +123,7 @@ export function repoInfo(root: unknown): { ok: boolean; root: string; reason: st
 }
 
 /** repoInfo 的异步版。 */
-export async function repoInfoAsync(
+async function repoInfoAsync(
   root: unknown,
 ): Promise<{ ok: boolean; root: string; reason: string }> {
   const r = String(root ?? "");
@@ -811,49 +796,6 @@ export function stash(root: string, actionIn: unknown = "push", message: unknown
   const [code, out, err] = run(root, args);
   if (code !== 0) throw new GitError(err || "stash 失败");
   return { ok: true, action, output: out.toString("utf8").slice(-2000) };
-}
-
-/** fetch / pull / push。缺凭据时立即失败并回传 stderr。 */
-export function syncRepo(
-  root: string,
-  actionIn: unknown = "fetch",
-  branchIn: unknown = "",
-  force = false,
-  timeout = 180,
-): Dict {
-  const action = String(actionIn || "fetch").toLowerCase();
-  if (!["fetch", "pull", "push"].includes(action)) {
-    throw new GitError("同步动作只能是 fetch / pull / push");
-  }
-  let code: number;
-  let out: Buffer;
-  let err: string;
-  let label = "";
-  if (action === "fetch") {
-    [code, out, err] = run(root, ["fetch", "--all", "--prune"], timeout);
-    label = "拉取远端信息";
-  } else if (action === "pull") {
-    [code, out, err] = run(root, ["pull", "--no-edit"], timeout);
-    label = "拉取并合并";
-  } else {
-    let b = String(branchIn ?? "").trim();
-    if (!b) {
-      const [c, o] = run(root, ["symbolic-ref", "--short", "HEAD"]);
-      b = c === 0 ? o.toString("utf8").trim() : "";
-    }
-    if (b) b = cleanBranch(b);
-    const hasUpstream = Boolean(upstream(root));
-    const args = ["push"];
-    if (force) args.push("--force-with-lease");
-    if (b) args.push(...(hasUpstream ? [] : ["-u"]), "origin", b);
-    [code, out, err] = run(root, args, timeout);
-    label = "推送到远端";
-  }
-  if (code !== 0) throw new GitError(err || (label + "失败"));
-  return {
-    ok: true, action,
-    output: (out.toString("utf8") + "\n" + err).trim().slice(-4000),
-  };
 }
 
 /** 本地标签列表（按创建时间倒序）。 */

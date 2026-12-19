@@ -8,6 +8,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DATA_DIR, RESOURCES_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig } from "./config.ts";
+import { isDict } from "@gm/shared/util";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -23,15 +25,6 @@ const PLUGIN_INDEX_TTL = 3600;
 const PLUGIN_INDEX_MAX_BYTES = 2 * 1024 * 1024;
 const PLUGIN_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function intOr(v: unknown, fallback: number): number {
-  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
 
 async function fetchJson(url: string, timeoutMs: number, maxBytes: number): Promise<unknown> {
   const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });

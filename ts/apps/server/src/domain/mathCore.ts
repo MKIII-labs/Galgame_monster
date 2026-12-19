@@ -88,12 +88,12 @@ export const HUMAN_ID = "you";
 
 // ------------------------------------------------------------ 过程能力层
 
-export const ABILITIES = [
+const ABILITIES = [
   "framing", "assumption", "method", "condition",
   "evidence", "robustness", "argument", "reflection",
 ] as const;
 
-export const ABILITY_NAMES: Record<string, string> = {
+const ABILITY_NAMES: Record<string, string> = {
   framing: "定义问题",
   assumption: "建立假设",
   method: "选择方法",
@@ -105,7 +105,7 @@ export const ABILITY_NAMES: Record<string, string> = {
 };
 
 /** 96 个知识点 → 主能力。按学科分组，便于以后人工校正。 */
-export const SKILL_ABILITY: Record<string, string> = {
+const SKILL_ABILITY: Record<string, string> = {
   // 数学分析
   "数列极限": "method",
   "连续与可导": "condition",
@@ -216,7 +216,7 @@ export const SKILL_ABILITY: Record<string, string> = {
   "命题逻辑": "argument",
 };
 
-export function abilityOf(skill: unknown): string {
+function abilityOf(skill: unknown): string {
   const key = skill ? String(skill) : "";
   return SKILL_ABILITY[key] ?? "method";
 }
@@ -430,7 +430,7 @@ export class RNG {
 // ------------------------------------------------------------ 观测辅助
 
 /** 标准 CRC32（UTF-8），用于按题目 id 派生 AI 随机种子。 */
-export function crc32(text: string): number {
+function crc32(text: string): number {
   const bytes = new TextEncoder().encode(text);
   let c = 0xffffffff;
   for (const b of bytes) {

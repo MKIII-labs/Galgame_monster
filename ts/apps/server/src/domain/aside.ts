@@ -4,11 +4,12 @@
  * 旁注只读「选中片段 + 少量上下文」，不写 messages / memory / trajectory，
  * 也不挂任何工具；上下文由前端冻结后传进来。
  */
+import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
 export const MAX_SELECTION = 4000;
 export const MAX_CONTEXT = 1200;
-export const MAX_QUESTION = 2000;
+const MAX_QUESTION = 2000;
 export const MAX_ANSWER = 4000;
 export const MAX_HISTORY = 12;
 export const MAX_TOTAL = 14000;
@@ -24,7 +25,7 @@ export const SYSTEM = [
   "6. 需要写数学公式、变量关系或分式时，一律用 LaTeX 定界符：行内 $...$，独立成行用 $$...$$；不要输出 e^{ax}、1/cos x、y=C1y1+C2y2 这类裸文本。",
 ].join("\n");
 
-export const SYSTEM_NOTES = [
+const SYSTEM_NOTES = [
   "你是「笔记助手」，基于给出的笔记标题、上下文和选中片段回答用户的问题。",
   "规则：",
   "1. 只回答与这段笔记相关的问题；信息不足就直说，不要编造。",
@@ -33,7 +34,7 @@ export const SYSTEM_NOTES = [
   "4. 需要写数学公式、变量关系或分式时，一律用 LaTeX 定界符：行内 $...$，独立成行用 $$...$$；不要输出 e^{ax}、1/cos x、y=C1y1+C2y2 这类裸文本。",
 ].join("\n");
 
-export const SYSTEM_READER = [
+const SYSTEM_READER = [
   "你是「论文阅读助手」，基于给出的文档上下文和选中片段回答用户的问题。",
   "规则：",
   "1. 只回答与这段文档相关的问题；信息不足就直说，不要编造。",
@@ -46,10 +47,6 @@ const SOURCE_SYSTEM: Record<string, string> = {
   notes: SYSTEM_NOTES,
   reader: SYSTEM_READER,
 };
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function clip(text: unknown, limit: number): string {
   const s = String(text ?? "").trim();

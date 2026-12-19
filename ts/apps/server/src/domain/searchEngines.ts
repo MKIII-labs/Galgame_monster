@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig } from "./config.ts";
 import { providerQuality } from "./searchRank.ts";
+import { arrOf, asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -23,20 +24,20 @@ const FIRECRAWL_BASE = "https://api.firecrawl.dev";
 const KEENABLE_BASE = "https://api.keenable.ai";
 const YOUCOM_URL = "https://api.you.com/v1/agents/search";
 
-export const CHAIN = ["firecrawl", "keenable", "youcom"] as const;
+const CHAIN = ["firecrawl", "keenable", "youcom"] as const;
 const ENV_KEYS: Record<string, string> = {
   firecrawl: "FIRECRAWL_API_KEY",
   keenable: "KEENABLE_API_KEY",
   youcom: "YOUCOM_API_KEY",
 };
-export const SNIPPET_MAX = 600; // Firecrawl 的 description 是整页 markdown，必须截断
+const SNIPPET_MAX = 600; // Firecrawl 的 description 是整页 markdown，必须截断
 export const DEFAULT_TIMEOUT = 20;
 export const SCRAPE_TIMEOUT = 30;
-export const QUOTA_COOLDOWN = 3600; // 配额 / 鉴权失败后冷却多久（秒）
-export const QUALITY_MIN = 0.18; // 引擎结果与查询的最低相关度；低于它先换源，但会留作兜底
+const QUOTA_COOLDOWN = 3600; // 配额 / 鉴权失败后冷却多久（秒）
+const QUALITY_MIN = 0.18; // 引擎结果与查询的最低相关度；低于它先换源，但会留作兜底
 
 /** kind: quota（额度）、auth（鉴权）、network（超时 / 5xx / 其它）、disabled、all。 */
-export class EngineError extends Error {
+class EngineError extends Error {
   kind: string;
   ttl: number;
 
@@ -48,16 +49,8 @@ export class EngineError extends Error {
   }
 }
 
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
-
 function dictOf(v: unknown): Dict {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Dict) : {};
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 
 /** 每个引擎的 Key：设置页优先，其次环境变量（与 modsearch 一致）。 */
@@ -105,15 +98,6 @@ function setCooldown(name: string, ttl = QUOTA_COOLDOWN): void {
     writeJson(STATE_FILE, cur);
   } catch {
     /* 冷却只是优化，写失败不影响搜索 */
-  }
-}
-
-export function clearCooldown(): void {
-  try {
-    mkdirSync(dirname(STATE_FILE), { recursive: true });
-    writeJson(STATE_FILE, {});
-  } catch {
-    /* ignore */
   }
 }
 
@@ -180,7 +164,7 @@ function limitOf(count: unknown, fallback: number, max: number): number {
 }
 
 // ---------------------------------------------------------------- 引擎
-export async function firecrawlSearch(query: string, count = 8, key = ""): Promise<Dict[]> {
+async function firecrawlSearch(query: string, count = 8, key = ""): Promise<Dict[]> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (key) headers["authorization"] = "Bearer " + key;
   const limit = limitOf(count, 8, 20);
@@ -196,7 +180,7 @@ export async function firecrawlSearch(query: string, count = 8, key = ""): Promi
     .map((r) => item(r["title"], r["url"], r["description"]));
 }
 
-export async function keenableSearch(query: string, count = 8, key = ""): Promise<Dict[]> {
+async function keenableSearch(query: string, count = 8, key = ""): Promise<Dict[]> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   let url: string;
   if (key) {
@@ -222,7 +206,7 @@ export async function keenableSearch(query: string, count = 8, key = ""): Promis
 }
 
 /** You.com 目前只有 keyless 端点；key 参数留空即可（保留签名便于以后接 keyed）。 */
-export async function youcomSearch(query: string, count = 8, _key = ""): Promise<Dict[]> {
+async function youcomSearch(query: string, count = 8, _key = ""): Promise<Dict[]> {
   const limit = limitOf(count, 8, 50);
   const data = await call("GET", YOUCOM_URL, null, { accept: "application/json" },
     DEFAULT_TIMEOUT, { query, count: limit });

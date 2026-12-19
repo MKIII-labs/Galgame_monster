@@ -5,9 +5,48 @@
 
 const TOKEN = window.__TOKEN__ || '';
 const DRAFT_SID = '__draft__';    // 「新对话」的本地草案：发出第一条消息前不落库
-const $ = (s) => document.querySelector(s)
-  || (typeof window.__gmDetachedEl === 'function' ? window.__gmDetachedEl(s) : null);
-const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+/* 通用小工具：属性转义与语音 PCM 处理（大厅 / 设置页共用） */
+function escAttr(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// 线性插值重采样
+function pcmResample(input, inRate, outRate) {
+  if (!input.length || inRate === outRate) return input;
+  const ratio = inRate / outRate;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const frac = pos - i0;
+    out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+  }
+  return out;
+}
+
+// float32 [-1,1] → 16-bit 小端 PCM
+function pcmEncodePcm16(f32) {
+  const buf = new ArrayBuffer(f32.length * 2);
+  const view = new DataView(buf);
+  for (let i = 0; i < f32.length; i++) {
+    const s = Math.max(-1, Math.min(1, f32[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return buf;
+}
+
+function pcmConcatF32(chunks) {
+  let total = 0;
+  chunks.forEach((c) => { total += c.length; });
+  const all = new Float32Array(total);
+  let off = 0;
+  chunks.forEach((c) => { all.set(c, off); off += c.length; });
+  return all;
+}
 
 // 界面主题：浅色 / 深色 / 跟随系统（三套都属于现代扁平化）
 // dark=深色底（用于图表配色 / color-scheme / 应用标题栏）；title=窗口标题栏底色

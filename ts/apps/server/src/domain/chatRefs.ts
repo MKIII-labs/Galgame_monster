@@ -6,6 +6,7 @@ import { findSession, loadSessions } from "./sessions.ts";
 import * as fileref from "./fileref.ts";
 import * as codeindex from "./codeindex.ts";
 import { loadConfig } from "./config.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -16,12 +17,8 @@ const PROBLEMS_MENTION = /@problems\b/gi;
 const CHAT_MENTION = /@chat:([A-Za-z0-9_-]+)/gi;
 const WEB_MENTION = /#web(?:\s+https?:\/\/\S+)?/gi;
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 /** 历史对话摘要引用。 */
-export function pastChatRef(sid: unknown, currentSid: unknown): Dict | null {
+function pastChatRef(sid: unknown, currentSid: unknown): Dict | null {
   const key = String(sid ?? "").trim();
   if (!key || key === String(currentSid ?? "")) return null;
   let old: Dict | null = null;

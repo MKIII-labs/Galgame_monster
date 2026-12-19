@@ -27,12 +27,13 @@ import * as identity from "./identity.ts";
 import * as lan from "./lan.ts";
 import * as pairing from "./pairing.ts";
 import * as policy from "./policy.ts";
+import { isDict } from "@gm/shared/util";
 
 const M_DIR = join(WEB_DIR, "m");
 
 /** 只允许这些文件经网关返回（避免把任意路径暴露给局域网） */
 const STATIC_FILES = new Set([
-  "", "index.html", "app.js", "style.css", "manifest.webmanifest", "sw.js",
+  "", "index.html", "common.js", "app.js", "style.css", "manifest.webmanifest", "sw.js",
   "icons/icon-192.png", "icons/icon-512.png",
 ]);
 
@@ -77,10 +78,6 @@ interface State {
 const STATE: State = {
   server: null, port: 0, mainPort: 0, token: "", error: "", started: 0, conns: 0,
 };
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function safe<T>(fn: () => T, def: T): T {
   try {
@@ -133,7 +130,7 @@ function securityHeaders(headers: Headers): void {
 }
 
 function file(name: string, cache = "no-store"): Response {
-  const full = join(M_DIR, name);
+  const full = name === "common.js" ? join(WEB_DIR, "common.js") : join(M_DIR, name);
   let body: Uint8Array;
   try {
     body = readFileSync(full);

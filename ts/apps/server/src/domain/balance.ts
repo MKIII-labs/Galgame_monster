@@ -22,7 +22,7 @@ function searchConf(): [string, string, string] {
 }
 
 /** 余额接口地址：优先自定义，其次按 API 地址自动识别 DeepSeek。 */
-export function balanceEndpoint(provider: string): string {
+function balanceEndpoint(provider: string): string {
   if (provider === "search") {
     const [, , url] = searchConf();
     return url;

@@ -34,7 +34,7 @@ const SID_RE = /[^A-Za-z0-9_-]/g;
 const BATCH_RE = /ex_[A-Za-z0-9]{4,}/;
 const SUBAGENT_TOOLS = new Set(["explore", "delegate"]);
 
-export interface TrajEvent {
+interface TrajEvent {
   v: number;
   seq: string;
   ts: number;
@@ -118,7 +118,7 @@ function legacySidOf(name: string): string {
 }
 
 /** 首次调用把 data/trajectory/*.jsonl 一次性导入 SQLite；文件保留作只读备份。 */
-export function importLegacyTrajectory(): void {
+function importLegacyTrajectory(): void {
   try {
     const d = db();
     if (d.query("SELECT value FROM trajectory_meta WHERE key=?").get(LEGACY_MARK)) return;
@@ -347,7 +347,7 @@ export function question(sid: unknown, turn: unknown, data: Dict): void {
   append(sid, "question", { turn: toInt(turn, 0), ...data });
 }
 
-export interface UnfinishedTurn {
+interface UnfinishedTurn {
   turn: number;
   started_at: number;
   last_event_at: number;
@@ -540,7 +540,7 @@ function loadLastHeader(sid: unknown): HeaderState | null {
   return null;
 }
 
-export interface HeaderInput {
+interface HeaderInput {
   model?: unknown;
   provider?: unknown;
   system?: unknown;
@@ -643,7 +643,7 @@ export function assistant(
   });
 }
 
-export interface ToolEntry {
+interface ToolEntry {
   tool?: unknown;
   args?: unknown;
   result?: unknown;

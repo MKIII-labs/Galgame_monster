@@ -21,11 +21,13 @@ import * as desktop from "../computer/desktop.ts";
 import * as computer from "../computer/index.ts";
 import * as trace from "../computer/trace.ts";
 import { cleanSandbox } from "../agent.ts";
+import { isDict } from "@gm/shared/util";
+import { intOf as intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 /** 工具结果：桌面路径返回 Promise，外部命令桥同步返回。 */
-export type ComputerText = string | Promise<string>;
+type ComputerText = string | Promise<string>;
 
 export interface CommandResult {
   status: number | null;
@@ -37,7 +39,7 @@ export interface CommandResult {
 export type CommandRunner = (cmd: string, args: string[], input: string) => CommandResult;
 
 /** 异步命令执行器：审批预判用，不阻塞事件循环。 */
-export type AsyncCommandRunner = (
+type AsyncCommandRunner = (
   cmd: string, args: string[], input: string,
 ) => Promise<CommandResult>;
 
@@ -48,12 +50,12 @@ export interface ComputerDeps {
   runner?: CommandRunner;
 }
 
-export interface AsyncComputerDeps extends ComputerDeps {
+interface AsyncComputerDeps extends ComputerDeps {
   /** 可替换的异步命令执行器（测试注入）。 */
   asyncRunner?: AsyncCommandRunner;
 }
 
-export const COMPUTER_CMD_ENV = "GM_COMPUTER_CMD";
+const COMPUTER_CMD_ENV = "GM_COMPUTER_CMD";
 
 export const spawnCommandRunner: CommandRunner = (cmd, args, input) => {
   const res = spawnSync(cmd, args, {
@@ -121,17 +123,8 @@ export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) =>
     }
   });
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function intOr(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
-
 /** 外部控制命令的参数（工具名；负载走 stdin）。 */
-export function computerArgs(name: string): string[] {
+function computerArgs(name: string): string[] {
   return [name];
 }
 

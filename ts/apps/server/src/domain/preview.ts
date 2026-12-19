@@ -377,7 +377,7 @@ function startStatic(sid: string, root: string): string {
 // ---------------------------------------------------------------- dev 代理
 
 /** 把 dev server URL 的路径拆成 [挂载前缀, 要打开的页面]。 */
-export function splitTargetPath(pathIn: unknown): [string, string] {
+function splitTargetPath(pathIn: unknown): [string, string] {
   let p = "";
   try {
     p = decodeURIComponent(String(pathIn ?? ""));
@@ -402,7 +402,7 @@ interface Target {
 }
 
 /** 校验 dev server 地址：只允许本机 http(s)、端口 >= 1024。 */
-export function parseLocalTarget(raw: unknown): Target {
+function parseLocalTarget(raw: unknown): Target {
   let s = String(raw ?? "").trim();
   if (!s) throw new PreviewTargetError("缺少 dev server 地址");
   if (!s.includes("://")) s = "http://" + s;

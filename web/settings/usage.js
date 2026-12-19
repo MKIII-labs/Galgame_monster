@@ -18,10 +18,9 @@ const USAGE_RANGES = {
 
 // 接入通道：流水里的 api 字段（chat / light / vision）
 const USAGE_API_LABEL = { chat: '对话主模型', light: '轻量任务', vision: '图像识别' };
-// 用量来源：区分「对话」与剧本生成 / 节点判定等内部轻量调用
+// 用量来源标签
 const USAGE_SRC_LABEL = {
-  chat: '对话', vision: '图像识别', char_profile: '角色设定生成',
-  gal_script: '剧本生成', gal_act: '续写下一幕', gal_node: '剧情节点判定',
+  chat: '对话', vision: '图像识别',
 };
 
 const fmtNum = (n) => (n || 0).toLocaleString('en-US');

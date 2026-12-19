@@ -16,6 +16,7 @@ import { isSecretPath } from "./agent/approval.ts";
 import { realPath } from "./agent/sandbox.ts";
 import { loadConfig } from "./config.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -84,11 +85,6 @@ interface JobState extends Dict {
 const CACHE = new Map<string, IndexData>();
 const JOBS = new Map<string, JobState>();
 const WALK_CACHE = new Map<string, { at: number; stamp: string; files: Array<[string, string]> }>();
-
-function intOf(v: unknown, fb = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fb;
-}
 
 // ---------------------------------------------------------------- 分词 / BM25
 

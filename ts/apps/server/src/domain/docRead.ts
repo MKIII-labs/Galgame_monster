@@ -12,14 +12,14 @@ import { extract } from "./docparse.ts";
 import { recognizeResult } from "./vision.ts";
 
 export const MAX_DOC_CHARS = 40000;
-export const PDF_MAX_OCR_PAGES = 60;
-export const PDF_RENDER_SCALE = 2.0;
+const PDF_MAX_OCR_PAGES = 60;
+const PDF_RENDER_SCALE = 2.0;
 
 const OCR_PROMPT = "这是 PDF 的一页。请把这一页的全部文字**逐字**识别出来，"
   + "保持原有顺序与分段；表格用 Markdown 表格、公式用 LaTeX。"
   + "不要总结、不要补充、不要遗漏。";
 
-export interface DocReadOptions {
+interface DocReadOptions {
   /** 允许对没有文本层的 PDF 逐页 OCR；默认 true */
   ocr?: boolean;
   /** 正文上限；0 = 不截断 */
@@ -41,7 +41,7 @@ export function parsePageRange(v: unknown): [number, number] | null {
   return a <= b ? [a, b] : [b, a];
 }
 
-export interface DocReadResult {
+interface DocReadResult {
   text: string | null;
   warn: string;
   usedOcr: boolean;

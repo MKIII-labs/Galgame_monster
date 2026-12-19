@@ -265,7 +265,7 @@
 .settings-search-list { max-height: 280px; overflow: auto; }
 
 /* 窄屏：行内控件换行而不是把内容撑出横向滚动条 */
-.preset-row, .skill-actions, .balance-row { flex-wrap: wrap; }
+.preset-row, .balance-row { flex-wrap: wrap; }
 .preset-row > *, .set-card { min-width: 0; }
 .modal-foot .primary, .modal-foot .ghost { flex: none; white-space: nowrap; }
 .foot-note { min-width: 0; }
@@ -542,13 +542,12 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
    出现「先被浏览器顶走、再被脚本拉回」的抖动。不跟随时保留锚定，读历史更稳。 */
 #chat.following { overflow-anchor: none; }
 
-/* --- 视图切换：面板淡入（只动 opacity，见 gal-ide.js 的说明） ---
+/* --- 视图切换：面板淡入（只动 opacity） ---
    2026-11 P1：时长统一走 tokens.css 的 --t-*，不再维护第二套 --dur-*。 */
 @keyframes panelIn {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-.panel-in { animation: panelIn var(--t) var(--ease-out); }
 .chat-fade { animation: panelIn var(--t) var(--ease-out); }
 
 /* --- 页面切换：顶层只动主内容区（View Transitions，见 page-transition.js） ---
@@ -611,7 +610,7 @@ button:disabled { cursor: not-allowed; }
 
 /* --- 减弱动效：新增的入场动画一并不播 --- */
 @media (prefers-reduced-motion: reduce) {
-  .panel-in, .chat-fade { animation: none; }
+  .chat-fade { animation: none; }
   .page-in { animation: none; }
   ::view-transition-old(gm-main),
   ::view-transition-new(gm-main) { animation: none; }

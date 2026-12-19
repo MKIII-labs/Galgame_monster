@@ -8,14 +8,14 @@
  */
 import { Buffer } from "node:buffer";
 import {
-  createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes,
+  createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync,
   timingSafeEqual,
 } from "node:crypto";
 import type { Dict } from "./types.ts";
 
-export const MAGIC = Buffer.from("GM", "ascii");
+const MAGIC = Buffer.from("GM", "ascii");
 export const VERSION = 1;
-export const HEADER_LEN = 17;
+const HEADER_LEN = 17;
 
 export const T_REQ = 1;
 export const T_RES_HEAD = 2;
@@ -28,7 +28,7 @@ export const T_ERROR = 8;
 
 const HKDF_INFO = Buffer.from("gm-mobile-v1", "utf8");
 
-export class CryptoError extends Error {
+class CryptoError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CryptoError";
@@ -36,7 +36,7 @@ export class CryptoError extends Error {
 }
 
 /** 键排序的紧凑 JSON（transcript 两侧字节一致）。 */
-export function canonicalJson(v: unknown): string {
+function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
   if (v && typeof v === "object") {
     const obj = v as Dict;
@@ -69,7 +69,7 @@ export function sasCode(transcript: Uint8Array): string {
 }
 
 /** 配对证明：HMAC-SHA256(ticket_secret, transcript)。 */
-export function pairProof(ticketSecret: string, transcript: Uint8Array): Buffer {
+function pairProof(ticketSecret: string, transcript: Uint8Array): Buffer {
   return createHmac("sha256", String(ticketSecret)).update(transcript).digest();
 }
 
@@ -86,7 +86,7 @@ export function verifyPairProof(
 }
 
 /** 64 位滑窗：只接受没见过的更大计数（乱序容忍 64 帧）。 */
-export class ReplayWindow {
+class ReplayWindow {
   size: number;
   highest = -1;
   private bits = 0n;
@@ -176,10 +176,6 @@ export class FrameCipher {
       throw new CryptoError(`decrypt failed: ${(e as Error).message}`);
     }
   }
-}
-
-export function newNonce(size = 32): Buffer {
-  return randomBytes(size);
 }
 
 export function jpack(obj: unknown): Buffer {

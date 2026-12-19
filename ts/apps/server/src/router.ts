@@ -4,7 +4,7 @@
 import type { Ctx } from "./http.ts";
 import { jsonResponse } from "./http.ts";
 
-export type Handler = (h: Ctx) => Response | Promise<Response>;
+type Handler = (h: Ctx) => Response | Promise<Response>;
 
 const ROUTES = new Map<string, Handler>();
 

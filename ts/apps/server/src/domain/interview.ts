@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { getApiConf } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -42,10 +43,6 @@ export class InterviewError extends Error {
 }
 
 // ---------------- 通用小工具 ----------------
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function str(v: unknown): string {
   if (v === null || v === undefined || v === false || v === 0 || v === "") return "";
@@ -240,7 +237,7 @@ interface ResumeStats {
 }
 
 /** 简历的可计算指标：本地兜底评分与前端展示共用。 */
-export function resumeStats(textInput: unknown): ResumeStats {
+function resumeStats(textInput: unknown): ResumeStats {
   const text = String(textInput ?? "");
   const plain = text.replace(/\s+/g, "");
   const low = text.toLowerCase();
@@ -1844,7 +1841,7 @@ function round1(n: number): number {
 }
 
 /** 根据作答文本与时长统计语速、口头禅。 */
-export function expressionStats(itemsInput: unknown, langInput = "zh"): Dict {
+function expressionStats(itemsInput: unknown, langInput = "zh"): Dict {
   const lang = langOf(langInput);
   const rows: Dict[] = [];
   let totalUnits = 0;
@@ -1954,11 +1951,6 @@ interface Session {
 }
 
 const SESSIONS = new Map<string, Session>();
-
-/** 测试用：清空所有面试会话 */
-export function resetSessions(): void {
-  SESSIONS.clear();
-}
 
 function nowSec(): number {
   return Date.now() / 1000;

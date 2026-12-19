@@ -1,5 +1,6 @@
 /** 步骤上下文里的「等用户拍板」判定：对齐 app/stepctx.py 的 _pending_decision。 */
 
+import { arrOf, isDict } from "@gm/shared/util";
 const DECISION_ASK_RE =
   /要不要|是否需要|是否|需要我|要我|你想|你希望|你倾向|选哪|哪个|哪种|哪一套|可以吗|行吗|确认一下/;
 const DECISION_CONTINUE_HINT = ["继续", "下一步", "接着"];
@@ -9,7 +10,7 @@ const HANDOFF_RE = /你直接说|按你的来|你来定|你拍板|等你(?:确�
 const DECISION_CHOICE_RE = /(?:^|\n)\s*\d+[.、]\s|备选|选项|方案\s*[A-Za-z1-9]/m;
 
 /** 结尾是否是「等你拍板」的决策问句。 */
-export function pendingDecision(text: unknown, width = 160): boolean {
+function pendingDecision(text: unknown, width = 160): boolean {
   const lines = String(text ?? "")
     .split(/\r\n|\r|\n/)
     .map((x) => x.trim())
@@ -91,7 +92,7 @@ function pendingSteps(plan: unknown): string[] {
   return out;
 }
 
-export interface AutoContinueReason {
+interface AutoContinueReason {
   why: string;
   msg: string;
 }
@@ -179,16 +180,8 @@ export function autoContinueReason(
 
 type Dict = Record<string, unknown>;
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 
 function planSteps(plan: unknown): Dict[] {
@@ -298,7 +291,7 @@ export function budgetHint(rounds: number, maxRounds: number): string {
     + "没做完的部分明确告诉用户还剩什么，不要硬凑。";
 }
 
-export const PROGRESS_EVERY = 20;
+const PROGRESS_EVERY = 20;
 
 /** 每 20 轮注入一次「先自查、再决定要不要继续」的软提示。 */
 export function progressHint(rounds: number): string {

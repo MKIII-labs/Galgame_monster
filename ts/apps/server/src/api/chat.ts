@@ -156,6 +156,7 @@ import {
   slimSessions,
   trimCompressMarks,
 } from "../domain/sessions.ts";
+import { intOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -264,15 +265,6 @@ function cmdOutputSink(name: string, emit: (obj: Dict, transient?: boolean) => v
   };
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function intOf(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
@@ -374,7 +366,7 @@ function finishClosingText(summary: unknown, left: unknown[]): string {
 }
 
 /** 「继续任务」用的断点摘要（对齐 _resume_brief）：回灌上次的工具时间线与计划状态。 */
-export function resumeBrief(msg: Dict, maxItems = 30, maxChars = 3000): string {
+function resumeBrief(msg: Dict, maxItems = 30, maxChars = 3000): string {
   const lines: string[] = [];
   const tools = Array.isArray(msg["tools"]) ? (msg["tools"] as Dict[]) : [];
   for (const t of tools.slice(-maxItems)) {

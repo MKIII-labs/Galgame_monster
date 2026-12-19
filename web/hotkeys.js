@@ -55,7 +55,7 @@ const HK_DEFS = [
   { id: 'ide.split',        scope: 'ide', name: '拆分 / 取消拆分编辑器', keys: ['Ctrl+Backslash', 'Meta+Backslash'] },
 
   /* ---- 运行 / 调试 ----
-     这些键由 gal-ide.js 的调试面板实现（不是 Monaco 动作），所以放在 ide 作用域：
+     这些键由 IDE 调试面板（web/ide-core.js）实现（不是 Monaco 动作），所以放在 ide 作用域：
      只在 IDE 模式下、焦点不在输入框 / 编辑器里时生效。 */
   { id: 'ide.debugStart', scope: 'ide', name: '启动调试 / 继续运行', keys: ['F5'] },
   { id: 'ide.debugNext',  scope: 'ide', name: '单步跳过', keys: ['F10'] },
@@ -68,7 +68,7 @@ const HK_DEFS = [
      所以默认状态下我们**一行都不介入**，行为与 VS Code 完全一致（含多光标、
      只读、查找框开着等边界场景 —— 那些都由 Monaco 自己管）。
      只有当你为某条规则改了键，才会：① 解绑 Monaco 的原键 ② 把新键绑回同一个动作
-     （见 web/gal/gal-ide.js 的 ideApplyEditorKeybindings）。
+     （见 web/ide-core.js 的 ideApplyEditorKeybindings）。
      `mono` = Monaco 的 action / command id，改键时用它把新键绑回原动作。
      注意：`Ctrl+F` / `Ctrl+/` 这两条在本表里同时存在于「编辑器」与「全局」两个作用域，
      分流规则是「编辑器聚焦时让给 Monaco」 —— 这也是 VS Code 的语义。 */
@@ -90,9 +90,9 @@ const HK_DEFS = [
   { id: 'ed.replace',     scope: 'editor', name: '编辑器内替换', keys: ['Ctrl+KeyH', 'Meta+KeyH'], mono: 'editor.action.startFindReplaceAction' },
   { id: 'ed.gotoLine',    scope: 'editor', name: '跳转到行…', keys: ['Ctrl+KeyG', 'Meta+KeyG'], mono: 'editor.action.gotoLine' },
 
-  /* ---- IDE 进阶（由 gal-ide.js 通过 addAction 注册的 gm.* 动作）----
+  /* ---- IDE 进阶（由 web/ide-core.js 通过 addAction 注册的 gm.* 动作）----
      默认键就是 VS Code / Trae 的习惯；只有改键时才会解绑默认键并绑回同一个动作
-     （见 gal-ide.js::ideApplyEditorKeybindings，按 mono 找到动作 id）。 */
+     （见 web/ide-core.js::ideApplyEditorKeybindings，按 mono 找到动作 id）。 */
   { id: 'ed.gotoDef',     scope: 'editor', name: '转到定义', keys: ['F12'], mono: 'gm.gotoDef' },
   { id: 'ed.gotoRefs',    scope: 'editor', name: '查找引用', keys: ['Shift+F12'], mono: 'gm.gotoRefs' },
   { id: 'ed.renameSymbol', scope: 'editor', name: '重命名符号', keys: ['F2'], mono: 'gm.renameSymbol' },

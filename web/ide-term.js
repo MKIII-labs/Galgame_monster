@@ -17,7 +17,7 @@ const IDE_TERM_FONT = 15;
 const IDE_TERM_SCROLLBACK = 1000;
 
 let ideTerms = [];             // 所有终端实例：{ k, term, fit, host, tid, ... }
-let ideTermState = null;       // 当前激活实例（gal-ide.js 会直接读它）
+let ideTermState = null;       // 当前激活实例（ide-core.js 会直接读它）
 let ideTermInited = false;
 let ideTermSeq = 0;
 

@@ -87,7 +87,7 @@ function intOf(value: unknown): number | null {
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
-export interface StatsSummary {
+interface StatsSummary {
   count: number;
   p50_ms: number;
   p95_ms: number;

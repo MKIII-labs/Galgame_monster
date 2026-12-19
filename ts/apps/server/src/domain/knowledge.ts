@@ -12,30 +12,31 @@ import type { Session } from "@gm/shared";
 import { estimateTokens, pyRoundTo } from "./tokens.ts";
 import { tokens } from "./textmatch.ts";
 import { loadConfig, getApiConf, lightChatIsLocal, hybridOn, isLocalUrl } from "./config.ts";
-import { manualBlock, loadProfile } from "./profile.ts";
 import { defaultGraph, kbPath, loadKb, loadKbIndex } from "./kb.ts";
 import { findSession, loadSessions, saveSession } from "./sessions.ts";
 import { quickChat } from "./llm/quick.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
+import { arrOf, isDict } from "@gm/shared/util";
+import { intOr as intOrCfg } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const PROFILE_KB_NAME = "用户画像";
+const PROFILE_KB_NAME = "用户画像";
 export const MAX_KB_PROMPT = 2000;
-export const PICK_THRESHOLD = 40;
-export const PICK_LIMIT = 12;
-export const CAND_LIMIT = 60;
+const PICK_THRESHOLD = 40;
+const PICK_LIMIT = 12;
+const CAND_LIMIT = 60;
 export const PROFILE_INJECT_LIMIT = 30;
-export const NEIGHBOR_LIMIT = 4;
-export const MATCH_KEEP = PICK_LIMIT - NEIGHBOR_LIMIT;
-export const INJECT_NODE_CHARS = 400;
+const NEIGHBOR_LIMIT = 4;
+const MATCH_KEEP = PICK_LIMIT - NEIGHBOR_LIMIT;
+const INJECT_NODE_CHARS = 400;
 export const INJECT_MAX_TOKENS = 3000;
-export const WORLD_MAX_CHARS = 9000;
-export const MEMORY_INDEX_LINES = 200;
-export const MEMORY_INDEX_BYTES = 25000;
-export const EDGE_FACT_MAX = 200;
+const WORLD_MAX_CHARS = 9000;
+const MEMORY_INDEX_LINES = 200;
+const MEMORY_INDEX_BYTES = 25000;
+const EDGE_FACT_MAX = 200;
 
-export const PINNED_CATEGORIES = ["规则", "能力", "力量"];
+const PINNED_CATEGORIES = ["规则", "能力", "力量"];
 
 export const RELATIONS: Array<[string, string, string]> = [
   ["related", "相关", "一般关联（默认）"],
@@ -51,13 +52,13 @@ export const RELATIONS: Array<[string, string, string]> = [
   ["purpose", "目的", "A 是为了 B"],
 ];
 
-export const LEGACY_RELATION_LABEL: Record<string, string> = { sequence: "顺承", turn: "转折" };
-export const RELATION_LABEL: Record<string, string> = Object.fromEntries(
+const LEGACY_RELATION_LABEL: Record<string, string> = { sequence: "顺承", turn: "转折" };
+const RELATION_LABEL: Record<string, string> = Object.fromEntries(
   RELATIONS.map(([c, lb]) => [c, lb]),
 );
 Object.assign(RELATION_LABEL, LEGACY_RELATION_LABEL);
-export const RELATION_CODES = RELATIONS.map(([c]) => c);
-export const SYMMETRIC_RELATIONS = new Set(["related", "same", "opposite"]);
+const RELATION_CODES = RELATIONS.map(([c]) => c);
+const SYMMETRIC_RELATIONS = new Set(["related", "same", "opposite"]);
 
 const REL_ALIASES: Record<string, string> = {
   相关: "related", 关联: "related", 有关: "related", related: "related",
@@ -77,8 +78,8 @@ const REL_ALIASES: Record<string, string> = {
 
 // ---------------- 节点外观 ----------------
 
-export const NODE_SIZE_MIN = 8;
-export const NODE_SIZE_MAX = 60;
+const NODE_SIZE_MIN = 8;
+const NODE_SIZE_MAX = 60;
 
 const NODE_PALETTE: Record<string, string> = {
   red: "#e5484d", orange: "#e8890c", yellow: "#d9a406",
@@ -90,16 +91,8 @@ const PALETTE_ALIASES: Record<string, string> = {
   青: "teal", 蓝: "blue", 紫: "purple", 粉: "pink", 灰: "gray",
 };
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
 /** 把颜色归一成 hex；无法识别返回 null（不设颜色 / 恢复默认）。 */
-export function normalizeColor(raw: unknown): string | null {
+function normalizeColor(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
   let s = String(raw).trim().toLowerCase();
   s = s.replace(/^#+/, "");
@@ -115,7 +108,7 @@ export function normalizeColor(raw: unknown): string | null {
 }
 
 /** 把节点大小夹紧到 [8,60] 的整数；非法 / 空返回 null。 */
-export function normalizeSize(raw: unknown): number | null {
+function normalizeSize(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === "") return null;
   const f = Number(raw);
   if (!Number.isFinite(f)) return null;
@@ -123,11 +116,11 @@ export function normalizeSize(raw: unknown): number | null {
   return Math.max(NODE_SIZE_MIN, Math.min(NODE_SIZE_MAX, n));
 }
 
-export function isSymmetric(code: unknown): boolean {
+function isSymmetric(code: unknown): boolean {
   return SYMMETRIC_RELATIONS.has(String(code ?? ""));
 }
 
-export function normalizeRelation(raw: unknown): string {
+function normalizeRelation(raw: unknown): string {
   const text = raw ? String(raw).trim().toLowerCase().replace(/ /g, "").replace(/-/g, "_") : "";
   if (!text) return "related";
   if (RELATION_CODES.includes(text)) return text;
@@ -142,23 +135,17 @@ export function relationLabel(code: unknown): string {
   return RELATION_LABEL[String(code ?? "")] ?? "相关";
 }
 
-export function relationsPayload(): Array<Dict> {
-  return RELATIONS.map(([code, label, desc]) => ({
-    code, label, desc, sym: SYMMETRIC_RELATIONS.has(code),
-  }));
-}
-
 // ---------------- 知识库读写 ----------------
 
 function newId(prefix: string): string {
   return prefix + randomBytes(5).toString("hex").slice(0, 10);
 }
 
-export function ensureKbDir(): void {
+function ensureKbDir(): void {
   mkdirSync(KB_DIR, { recursive: true });
 }
 
-export function saveKbIndex(index: Dict): void {
+function saveKbIndex(index: Dict): void {
   ensureKbDir();
   writeJson(KB_INDEX, index);
 }
@@ -268,7 +255,7 @@ export function profileKbId(): string {
 
 // ---------------- 节点构造 ----------------
 
-export function cleanAliases(v: unknown): string[] {
+function cleanAliases(v: unknown): string[] {
   let list: unknown[] = [];
   if (typeof v === "string") list = v.split(/[,，、;；\n]/);
   else if (Array.isArray(v)) list = v;
@@ -289,7 +276,7 @@ const KIND_BY_CAT: Array<[string, RegExp]> = [
   ["concept", /概念|定理|定义|原理|知识|公式|教材|学科|方法/],
 ];
 
-export function inferKind(category: unknown): string {
+function inferKind(category: unknown): string {
   const cat = String(category ?? "");
   for (const [kind, pat] of KIND_BY_CAT) {
     if (pat.test(cat)) return kind;
@@ -297,14 +284,14 @@ export function inferKind(category: unknown): string {
   return "fact";
 }
 
-export interface MakeNodeOpts {
+interface MakeNodeOpts {
   size?: unknown;
   color?: unknown;
   aliases?: unknown;
   kind?: unknown;
 }
 
-export function makeNode(
+function makeNode(
   title: unknown,
   content = "",
   category = "其他",
@@ -336,7 +323,7 @@ export function makeNode(
   return node;
 }
 
-export function appendNodeNote(node: Dict, content: unknown, source = "user"): Dict | null {
+function appendNodeNote(node: Dict, content: unknown, source = "user"): Dict | null {
   const text = String(content ?? "").trim();
   if (!node || !text || node["locked"]) return null;
   const note: Dict = {
@@ -421,7 +408,7 @@ function clearWinner(cand: Array<[number, Item]>): boolean {
   return cand[0][0] >= cand[PICK_LIMIT][0] * 2.0;
 }
 
-export interface Item {
+interface Item {
   node: Dict;
   scope: string;
   scope_key: string;
@@ -446,7 +433,7 @@ function llmPickEnabled(): boolean {
   }
 }
 
-export function collectItems(
+function collectItems(
   s: Dict,
   opts: { includeKbs?: boolean; excludePinned?: boolean; includeSession?: boolean } = {},
 ): { items: Item[]; edgesMap: Record<string, Dict[]>; nodesMap: Record<string, Record<string, Dict>> } {
@@ -500,7 +487,7 @@ export function collectItems(
   return { items, edgesMap, nodesMap };
 }
 
-export interface MemoryFact {
+interface MemoryFact {
   title: string;
   category: string;
   content: string;
@@ -798,7 +785,7 @@ function injectLine(node: Dict, score: number | null = null, relation = ""): str
   return head + (content ? `：${content}` : "");
 }
 
-export interface RetrieveOptions {
+interface RetrieveOptions {
   excludePinned?: boolean;
   skipProfile?: boolean;
   includeKbs?: boolean;
@@ -1075,21 +1062,6 @@ export function clearMemoryIndexCache(): void {
   PICK_CACHE.clear();
 }
 
-export function profileReadBlock(limit = 30): string {
-  const kb = loadKb(getProfileKb());
-  const nodes = arrOf((kb as Dict | null)?.["nodes"]).filter((n): n is Dict => isDict(n));
-  if (!nodes.length) return "";
-  const lines = ["【用户画像（只读；供理解用户，不要修改）】"];
-  for (const n of nodes.slice(0, Math.max(1, Math.trunc(limit || 30)))) {
-    const title = String(n["title"] ?? "").trim();
-    if (!title) continue;
-    const cat = String(n["category"] ?? "其他");
-    const content = clipText(String(n["content"] ?? "").replace(/\n/g, " "), 80);
-    lines.push(`- （${cat}）${title}${content ? "：" + content : ""}`);
-  }
-  return lines.length > 1 ? lines.join("\n") : "";
-}
-
 // ---------------- 节点 / 边定位 ----------------
 
 function normText(s: unknown): string {
@@ -1106,7 +1078,7 @@ function aliasMatches(node: Dict, t: string, nt: string | null = null): boolean 
   return false;
 }
 
-export function findNode(
+function findNode(
   nodes: Dict[],
   nid: unknown = null,
   title: unknown = null,
@@ -1156,14 +1128,14 @@ function sameEdge(edge: Dict, aId: string, bId: string, rel: string, directed: b
   return false;
 }
 
-export function normalizeEdgeFact(raw: unknown): string {
+function normalizeEdgeFact(raw: unknown): string {
   return String(raw ?? "").split(/\s+/).filter(Boolean).join(" ").slice(0, EDGE_FACT_MAX);
 }
 
 export function edgeIsValid(edge: unknown): boolean {  return !(isDict(edge) && edge["invalid_at"]);
 }
 
-export function invalidateEdge(edge: Dict, at: unknown = null): boolean {
+function invalidateEdge(edge: Dict, at: unknown = null): boolean {
   if (!isDict(edge) || edge["invalid_at"]) return false;
   edge["invalid_at"] = Number(at || Date.now() / 1000);
   return true;
@@ -1516,15 +1488,6 @@ export function anchorChanged(
   return n;
 }
 
-/** 用户画像的只读提示（供 GAL 等「读画像但不写」场景）。 */
-export function profileManualText(): string {
-  try {
-    return manualBlock(loadProfile()).trim();
-  } catch {
-    return "";
-  }
-}
-
 // ---------------- 读取成本估算 / 导出 ----------------
 
 /** 估算「AI 读取这些知识库」要花多少输入 token（全量 + 每轮两个口径）。 */
@@ -1576,11 +1539,6 @@ export function kbStats(kbIds: unknown[]): Dict {
     memory_index_max_lines: idxLines,
     memory_index_max_bytes: idxBytes,
   };
-}
-
-function intOrCfg(v: unknown, fallback: number): number {
-  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 function yamlStr(raw: unknown): string {

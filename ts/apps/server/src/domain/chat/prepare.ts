@@ -6,12 +6,13 @@
 import type { Session } from "@gm/shared";
 import { loadSession } from "../sessions.ts";
 import { compressBusy } from "../compress.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export type Reject = (payload: Dict, code?: number) => void;
+type Reject = (payload: Dict, code?: number) => void;
 
-export interface ChatRequest {
+interface ChatRequest {
   content: string;
   questionPolicy: string;
   askTimeout: number;
@@ -35,10 +36,6 @@ export interface ChatRequest {
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 export function questionPolicyOf(cfg: Dict): string {

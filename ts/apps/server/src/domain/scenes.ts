@@ -5,7 +5,7 @@
  * 是会话级设置（session.scene），默认 general。
  */
 
-export interface SceneInfo {
+interface SceneInfo {
   name: string;
   desc: string;
   prompt: string;

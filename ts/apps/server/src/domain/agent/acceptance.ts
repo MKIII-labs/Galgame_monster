@@ -5,16 +5,17 @@
  */
 import { pyDumps } from "../llm/providers.ts";
 import * as taskState from "../taskState.ts";
+import { arrOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const ACCEPT_SAFE = new Set([
+const ACCEPT_SAFE = new Set([
   "check_code", "read_file", "search_files", "search_code", "git_diff",
   "render_check", "visual_check", "see_image", "image_compare",
   "image_analyze", "asset_scan", "asset_validate", "mesh_inspect",
   "render_views", "geometry_compare", "scene_assert",
 ]);
-export const ACCEPT_TOOLS = new Set([...ACCEPT_SAFE, "run_command"]);
+const ACCEPT_TOOLS = new Set([...ACCEPT_SAFE, "run_command"]);
 
 const TOOL_ALIASES: Record<string, string> = {
   read: "read_file", readfile: "read_file", cat: "read_file",
@@ -23,15 +24,7 @@ const TOOL_ALIASES: Record<string, string> = {
   bash: "run_command", shell: "run_command", exec: "run_command", run: "run_command",
 };
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
-export function normTool(tool: unknown): string {
+function normTool(tool: unknown): string {
   const t = String(tool ?? "").trim();
   if (!t) return "";
   return TOOL_ALIASES[t.toLowerCase()] ?? t;
@@ -42,7 +35,7 @@ const METRIC_MARKERS = [
   "__GEOMETRY_METRICS__", "__SCENE_METRICS__",
 ];
 
-export function acceptanceMetrics(text: unknown): Dict {
+function acceptanceMetrics(text: unknown): Dict {
   for (const line of String(text ?? "").split(/\r?\n/)) {
     for (const marker of METRIC_MARKERS) {
       if (!line.startsWith(marker)) continue;
@@ -87,7 +80,7 @@ function pyNumStr(v: unknown): string {
 }
 
 /** 执行 expect 断言，返回 [ok, 说明]。 */
-export function acceptanceExpect(expIn: unknown, text: unknown): [boolean, string] {
+function acceptanceExpect(expIn: unknown, text: unknown): [boolean, string] {
   const exp = isDict(expIn) ? expIn : {};
   let ok = true;
   const notes: string[] = [];
@@ -151,7 +144,7 @@ export function acceptanceScope(plan: unknown): string {
   return String(p["goal"] ?? "").trim().slice(0, 400);
 }
 
-export function acceptanceStatusText(s: Dict): string {
+function acceptanceStatusText(s: Dict): string {
   const criteria = acceptanceCriteria(s);
   if (!criteria.length) return "当前没有验收项。";
   const passed = criteria.filter((c) => c["status"] === "passed").length;
@@ -174,7 +167,7 @@ export function acceptanceStatusText(s: Dict): string {
 }
 
 /** 把一条验收项收敛成内部结构；失败返回 [null, 原因]。 */
-export function acceptanceNormCriterion(
+function acceptanceNormCriterion(
   c: unknown,
   i = 1,
 ): [Dict | null, string] {
@@ -219,7 +212,7 @@ export function acceptanceNudgeMsg(pending: Dict[]): string {
     + "evidence=...)。确实无法机检的项，请在最终回答里说明原因。";
 }
 
-export interface AcceptanceCtx {
+interface AcceptanceCtx {
   sandbox: string;
   agentOn: boolean;
   scope: string;

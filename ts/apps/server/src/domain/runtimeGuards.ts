@@ -45,7 +45,7 @@ function appendLog(line: string): void {
 }
 
 /** 记录一次进程级异常；返回写入的文本（便于测试）。 */
-export function reportRuntimeError(kind: string, err: unknown): string {
+function reportRuntimeError(kind: string, err: unknown): string {
   const sids = activeSids();
   const line = `[${new Date().toISOString()}] ${kind}`
     + (sids.length ? ` active=${sids.join(",")}` : "")

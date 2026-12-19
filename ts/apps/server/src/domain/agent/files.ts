@@ -24,6 +24,7 @@ import {
 import {
   SNAP_AFTER_MAX, listUndoItems, redoToken, undoLimit, undoToken,
 } from "./undoStore.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -109,10 +110,6 @@ const TEXT_EXT = new Set([
 const RICH_DOC_EXT = new Set([".pdf", ".docx", ".xlsx", ".xlsm", ".pptx"]);
 const LEGACY_OFFICE_EXT = new Set([".doc", ".xls", ".ppt"]);
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
@@ -136,7 +133,7 @@ function compareCodePoints(a: string, b: string): number {
   }
 }
 
-export interface ToolResult {
+interface ToolResult {
   text: string;
   undo: null;
 }

@@ -29,15 +29,17 @@ import { DATA_DIR, dropCache } from "@gm/shared";
 import { databaseFile, replaceDatabase } from "./db.ts";
 import { loadSessions, resetCache, saveSessions } from "./sessions.ts";
 import { clearMemoryIndexCache } from "./knowledge.ts";
+import { isDir, isFile } from "@gm/shared/util";
+import { compactStamp } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const APP_NAME = "Galgame_monster";
-export const FORMAT_VERSION = 1;
-export const MAX_BACKUP_BYTES = 4 * 1024 * 1024 * 1024;
-export const MAX_BACKUP_RATIO = 200;
-export const MAX_BACKUP_RATIO_MIN = 512 * 1024 * 1024;
-export const MAX_BACKUP_ENTRIES = 20000;
+const APP_NAME = "Galgame_monster";
+const FORMAT_VERSION = 1;
+const MAX_BACKUP_BYTES = 4 * 1024 * 1024 * 1024;
+const MAX_BACKUP_RATIO = 200;
+const MAX_BACKUP_RATIO_MIN = 512 * 1024 * 1024;
+const MAX_BACKUP_ENTRIES = 20000;
 
 const FILE_NAMES = ["sessions.json", "tasks.json", "user_profile.json",
   "chat_history.txt", "token_usage.jsonl"];
@@ -52,22 +54,6 @@ function readBytes(path: string): Uint8Array | null {
     return new Uint8Array(readFileSync(path));
   } catch {
     return null;
-  }
-}
-
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
   }
 }
 
@@ -134,7 +120,7 @@ function walkCount(dir: string, pred: (rel: string, full: string) => boolean): n
 }
 
 /** 与 app/backup.py 的 _counts 一致：只统计用户数据。 */
-export function backupCounts(root: string): Dict {
+function backupCounts(root: string): Dict {
   let saves = 0;
   try {
     for (const name of readdirSync(join(root, "saves"))) {
@@ -231,15 +217,8 @@ function stamp(): string {
     + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function stampFile(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-`
-    + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
 export function backupName(): string {
-  return `galgame-backup-${stampFile()}.zip`;
+  return `galgame-backup-${compactStamp()}.zip`;
 }
 
 /** 本地备份目录：默认 data/backups；一键备份与恢复前安全备份共用。 */
@@ -277,7 +256,7 @@ export async function createLocalBackup(
 }
 
 /** 打包整份备份；返回 { bytes, files }。 */
-export function buildBackup(dataDir?: string, dbFile?: string): {
+function buildBackup(dataDir?: string, dbFile?: string): {
   bytes: Uint8Array;
   files: Array<{ path: string; size: number; sha256: string }>;
 } {
@@ -307,10 +286,6 @@ export function buildBackup(dataDir?: string, dbFile?: string): {
   zipInput["manifest.json"] = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
   const bytes = zipSync(zipInput, { level: 6 });
   return { bytes, files };
-}
-
-export function exportBackup(dataDir?: string, dbFile?: string): { bytes: Uint8Array; name: string } {
-  return { bytes: buildBackup(dataDir, dbFile).bytes, name: backupName() };
 }
 
 /** 备份条目的来源：磁盘文件走流式读取，SQLite 快照 / 目录条目直接在内存里。 */
@@ -734,7 +709,7 @@ export function restoreBackup(
   if (makeSafety) {
     const blob = buildBackup(root, dbf).bytes;
     mkdirSync(join(root, "backups"), { recursive: true });
-    safety = join(root, "backups", `pre-restore-${stampFile()}.zip`);
+    safety = join(root, "backups", `pre-restore-${compactStamp()}.zip`);
     writeFileSync(safety, blob);
   }
   const bytes = typeof data === "string" ? new Uint8Array(readFileSync(data)) : data;

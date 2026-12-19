@@ -11,16 +11,16 @@ import { spawn } from "node:child_process";
 
 type Dict = Record<string, unknown>;
 
-export interface LauncherPayload {
+interface LauncherPayload {
   argv: string[];
   shell_cmd: string;
   cwd: string;
   network: boolean;
 }
 
-export type RunDirect = (payload: LauncherPayload) => number | Promise<number>;
+type RunDirect = (payload: LauncherPayload) => number | Promise<number>;
 
-export interface LauncherDeps {
+interface LauncherDeps {
   runDirect?: RunDirect;
   /** 启动失败时的错误输出（默认 process.stderr.write）。 */
   stderr?: (text: string) => void;
@@ -47,7 +47,7 @@ export function decodePayload(raw: string | undefined): LauncherPayload | null {
 }
 
 /** 默认执行器：用 spawn 直接跑命令，stdout/stderr 继承父进程。 */
-export const defaultRunDirect: RunDirect = (payload) => new Promise<number>((resolve) => {
+const defaultRunDirect: RunDirect = (payload) => new Promise<number>((resolve) => {
   const shellCmd = payload.shell_cmd;
   const argv = payload.argv;
   const cmd = shellCmd || argv[0] || "";

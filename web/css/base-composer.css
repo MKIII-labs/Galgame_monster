@@ -651,8 +651,7 @@
 }
 .pill.disabled { opacity: .5; cursor: not-allowed; }
 .pill.disabled:hover { background: transparent; color: var(--text-dim); }
-.pill-dot { font-size: var(--fs-2xs); }
-.pill-recording,
+
 .pill.recording {
   background: var(--danger-soft);
   color: var(--danger);
@@ -962,7 +961,6 @@
 .plan-review-actions button:disabled { opacity: .5; cursor: default; }
 .plan-review-ok { border-color: var(--accent) !important; color: var(--accent) !important; }
 .plan-review-ok:hover { background: var(--accent-soft); }
-.plan-review-note { color: var(--text-dim); font-size: var(--fs-xs); }
 .plan-review-card.approved { border-color: var(--ok); }
 .plan-review-card.replan { border-color: var(--border); }
 
@@ -1712,7 +1710,6 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
   vertical-align: -.14em;
 }
 .pill .ic { margin-top: -1px; }          /* 与胶囊内文字视觉对齐 */
-.gal-tbtn .ic { margin-right: 6px; }
 .ghost .ic { margin-right: 6px; }
 .icon .ic { width: 19px; height: 19px; }
 .act-btn .ic { width: 19px; height: 19px; }

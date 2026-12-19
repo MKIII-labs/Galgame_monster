@@ -21,7 +21,7 @@ type Dict = Record<string, unknown>;
 /** 提示词契约版本：静态段结构变化时递增，轨迹里据此定位行为变化。 */
 export const PROMPT_REVISION = "2026-12-03-p1";
 
-export interface IntentHint {
+interface IntentHint {
   tool: string;
   args: Record<string, unknown>;
   confidence: number;
@@ -181,13 +181,13 @@ export function hiddenToolNames(
 }
 
 /** hidden 集合里实际涉及的组名（用于提示词里的「未挂载」清单）。 */
-export function groupNamesOf(hidden: Set<string>): string[] {
+function groupNamesOf(hidden: Set<string>): string[] {
   return Object.entries(TOOL_GROUPS)
     .filter(([, names]) => names.some((n) => hidden.has(n)))
     .map(([group]) => group);
 }
 
-export interface ToolGroupHit {
+interface ToolGroupHit {
   groups: string[];
   text: string;
 }
@@ -1011,7 +1011,7 @@ function capabilityPrompt(
 
 // ---------------------------------------------------------------- 决策纪律
 
-export interface ToolDecisionOptions {
+interface ToolDecisionOptions {
   fileReady?: boolean;
   searchReady?: boolean;
   native?: boolean;
@@ -1329,7 +1329,7 @@ export function intentHint(text: unknown, _session: Dict | null = null): IntentH
 
 // ---------------------------------------------------------------- 系统提示装配
 
-export interface BuildAgentPromptOptions {
+interface BuildAgentPromptOptions {
   searchReady?: boolean;
   nativeTools?: boolean;
   computerOn?: boolean;

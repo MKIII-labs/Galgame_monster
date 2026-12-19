@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 /** TS 编译器对象没有类型声明，这里统一用动态结构访问。 */
 type Dict = any;
 
-export interface JsDef {
+interface JsDef {
   name: string;
   qual: string;
   kind: "def" | "class";
@@ -20,18 +20,18 @@ export interface JsDef {
   doc: string;
 }
 
-export interface JsRef {
+interface JsRef {
   name: string;
   qual: string;
   line: number;
 }
 
-export interface JsImport {
+interface JsImport {
   local: string;
   target: string;
 }
 
-export interface JsAstResult {
+interface JsAstResult {
   defs: JsDef[];
   refs: JsRef[];
   calls: JsRef[];
@@ -51,10 +51,6 @@ function loadTs(): Dict | null {
     TS = null;
   }
   return TS;
-}
-
-export function jsAstAvailable(): boolean {
-  return loadTs() !== null;
 }
 
 function scriptKind(ts: Dict, fileName: string): unknown {

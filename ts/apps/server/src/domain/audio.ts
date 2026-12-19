@@ -14,24 +14,24 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
 
-export const MAX_SECONDS = 120.0; // 只分析前 120 秒：一个音效 / 一小段 BGM 足够
+const MAX_SECONDS = 120.0; // 只分析前 120 秒：一个音效 / 一小段 BGM 足够
 export const MAX_BYTES = 80 * 1024 * 1024; // 再大就不是「听一下」的场景了
-export const ENV_WIN = 0.02; // 包络帧长 20ms：能看清起音，又不会被噪声抖动带偏
-export const NFFT = 2048;
-export const MAX_SPEC_FRAMES = 6000; // 频谱分析最多取这么多帧（长音频等间隔抽样）
-export const CURVE_WIN = 0.5; // 压力曲线的时间分辨率（秒）
+const ENV_WIN = 0.02; // 包络帧长 20ms：能看清起音，又不会被噪声抖动带偏
+const NFFT = 2048;
+const MAX_SPEC_FRAMES = 6000; // 频谱分析最多取这么多帧（长音频等间隔抽样）
+const CURVE_WIN = 0.5; // 压力曲线的时间分辨率（秒）
 // 不使用空格当最低档：空格在文本里看不见，会让曲线看起来凭空少几格
-export const BARS = "▁▂▃▄▅▆▇█";
-export const TONAL_MIN = 0.35; // 自相关峰低于它就不算「有明确音高」
+const BARS = "▁▂▃▄▅▆▇█";
+const TONAL_MIN = 0.35; // 自相关峰低于它就不算「有明确音高」
 export const EPS = 1e-12;
 
 /** 交给 ffmpeg 解码的压缩格式（WAV 走内置解析，不依赖外部程序）。 */
-export const FFMPEG_EXTS = new Set([
+const FFMPEG_EXTS = new Set([
   ".flac", ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".aac", ".wma",
 ]);
-export const FFMPEG_SAMPLE_RATE = 16000; // ffmpeg 统一解到 16kHz 单声道
+const FFMPEG_SAMPLE_RATE = 16000; // ffmpeg 统一解到 16kHz 单声道
 
-export const PROXY_FORMULAS = `代理公式（0–1，只用于同族音效之间的比较，不代表听感）：
+const PROXY_FORMULAS = `代理公式（0–1，只用于同族音效之间的比较，不代表听感）：
   冲击 = 0.45·低频占比 + 0.35·起音陡度 + 0.20·峰值因数
   压迫 = 0.40·事件密度 + 0.35·(1−动态范围) + 0.25·低频占比
   空间 = 0.50·RT60 + 0.30·250ms 后能量占比 + 0.20·立体声宽度
@@ -39,7 +39,7 @@ export const PROXY_FORMULAS = `代理公式（0–1，只用于同族音效之�
 
 export type Dict = Record<string, unknown>;
 
-export interface AudioMeta {
+interface AudioMeta {
   path: string;
   name: string;
   format: string;
@@ -50,17 +50,17 @@ export interface AudioMeta {
   truncated: boolean;
 }
 
-export interface StereoMetric {
+interface StereoMetric {
   corr: number;
   width: number;
 }
 
-export interface TonalMetric {
+interface TonalMetric {
   f0: number;
   strength: number;
 }
 
-export interface SpectrumResult {
+interface SpectrumResult {
   centroid: number;
   rolloff: number;
   flatness: number;
@@ -409,7 +409,7 @@ export function loadAudio(path: string): LoadResult {
 }
 
 /** 多声道下混成单声道（取平均，避免左右相消时把能量算丢）。 */
-export function monoDownmix(data: Float32Array[]): Float64Array {
+function monoDownmix(data: Float32Array[]): Float64Array {
   const ch = data.length;
   const n = ch ? data[0].length : 0;
   const out = new Float64Array(n);
@@ -435,14 +435,14 @@ export function db(v: number): number {
   return 20 * Math.log10(Math.max(v, 1e-9));
 }
 
-export interface Envelope {
+interface Envelope {
   env: Float64Array;
   times: Float64Array;
   hop: number;
 }
 
 /** 20ms 短时 RMS 包络 + 每帧中心时间。 */
-export function envelope(x: Float64Array, sr: number): Envelope {
+function envelope(x: Float64Array, sr: number): Envelope {
   const win = Math.max(8, Math.trunc(sr * ENV_WIN));
   const hop = Math.max(1, Math.trunc(win / 2));
   const n = x.length < win ? 1 : 1 + Math.trunc((x.length - win) / hop);
@@ -463,20 +463,20 @@ export function envelope(x: Float64Array, sr: number): Envelope {
 }
 
 /** 第一个 <= thr 的下标；没有就返回 -1。 */
-export function firstBelow(arr: Float64Array, thr: number): number {
+function firstBelow(arr: Float64Array, thr: number): number {
   for (let i = 0; i < arr.length; i += 1) if (arr[i] <= thr) return i;
   return -1;
 }
 
 /** 第一个 >= thr 的下标；没有就返回 -1。 */
-export function firstAbove(arr: Float64Array, thr: number, len = arr.length): number {
+function firstAbove(arr: Float64Array, thr: number, len = arr.length): number {
   const n = Math.min(len, arr.length);
   for (let i = 0; i < n; i += 1) if (arr[i] >= thr) return i;
   return -1;
 }
 
 /** Schroeder 反向积分估 RT60（秒）；不满足条件返回 null。 */
-export function rt60(x: Float64Array, sr: number, peakIdx: number): number | null {
+function rt60(x: Float64Array, sr: number, peakIdx: number): number | null {
   const seg = x.subarray(Math.max(0, peakIdx));
   if (seg.length < Math.trunc(sr * 0.08)) return null;
   const rev = new Float64Array(seg.length);
@@ -548,7 +548,7 @@ function ifftReal(power: Float64Array): Float64Array {
 }
 
 /** 频谱形状：质心、85% 滚降、平坦度、通量、四段频带能量占比。 */
-export function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
+function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
   let nfft = NFFT;
   while (nfft > x.length && nfft > 256) nfft >>= 1;
   if (nfft < 64) return null;
@@ -729,7 +729,7 @@ export function tonal(x: Float64Array, sr: number): TonalMetric | null {
 }
 
 /** 过阈值上升沿计数；30ms 内的抖动算同一个事件。 */
-export function eventCount(envDb: Float64Array, hop: number, sr: number, peakDb: number): number {
+function eventCount(envDb: Float64Array, hop: number, sr: number, peakDb: number): number {
   if (envDb.length < 3) return 0;
   const thr = Math.max(peakDb - 25.0, percentileValue(envDb, 70));
   const above = new Uint8Array(envDb.length);
@@ -750,7 +750,7 @@ export function eventCount(envDb: Float64Array, hop: number, sr: number, peakDb:
 }
 
 /** 峰值之后 250ms 起的能量占整段尾部的比例。 */
-export function lateRatio(x: Float64Array, sr: number, peakIdx: number, start = 0.25): number {
+function lateRatio(x: Float64Array, sr: number, peakIdx: number, start = 0.25): number {
   const seg = x.subarray(Math.max(0, peakIdx));
   const n0 = Math.trunc(start * sr);
   let total = 0;
@@ -802,7 +802,7 @@ export function stereo(data: Float32Array[]): StereoMetric | null {
 }
 
 /** 过零率：相邻样本符号翻转的比例。 */
-export function zeroCrossingRate(x: Float64Array): number {
+function zeroCrossingRate(x: Float64Array): number {
   if (x.length < 2) return 0;
   let hits = 0;
   for (let i = 1; i < x.length; i += 1) {
@@ -859,7 +859,7 @@ export function proxies(f: Features): Record<string, number> {
 }
 
 /** 每 0.5 秒一个「压力」值 → 字符条。 */
-export function pressureCurve(env: Float64Array, sr: number, hop: number, lowRatio: number): string {
+function pressureCurve(env: Float64Array, sr: number, hop: number, lowRatio: number): string {
   if (env.length === 0) return "";
   const step = Math.max(1, Math.trunc((CURVE_WIN * sr) / hop));
   let peak = 0;
@@ -1080,7 +1080,7 @@ function interpAt(fraction: number, arr: Float64Array): number {
 }
 
 /** 两条包络的相关系数（各自先减均值，抵消整体响度差）。 */
-export function shapeCorr(a: Float64Array, b: Float64Array): number {
+function shapeCorr(a: Float64Array, b: Float64Array): number {
   const n = 480;
   const xa = new Float64Array(n);
   const xb = new Float64Array(n);

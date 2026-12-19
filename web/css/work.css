@@ -625,7 +625,6 @@
 
 /* 任务卡补充：逾期 / 依赖 / 子任务 */
 .work-task.overdue { border-color: var(--danger-line); }
-.work-task-wait { color: var(--warn); }
 .work-task-parent { font-size: var(--fs-2xs); color: var(--text-dim); }
 
 /* 看板：铺满可用高度，列内滚动（否则数据少时下面是一整屏空白） */

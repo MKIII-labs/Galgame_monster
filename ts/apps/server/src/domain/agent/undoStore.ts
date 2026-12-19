@@ -15,6 +15,7 @@ import { DATA_DIR } from "@gm/shared";
 import { loadConfig } from "../config.ts";
 import { build as buildDiff } from "../diffview.ts";
 import { logStorageFailure } from "../logger.ts";
+import { isDir as isDirSync } from "@gm/shared/util";
 
 export type UndoOp =
   | {
@@ -247,7 +248,7 @@ function captureAfter(ops: UndoOp[]): void {
 
 // ---------------- 整轮检查点（回滚本轮） ----------------
 
-export const MAX_TURNS = 5;
+const MAX_TURNS = 5;
 
 interface TurnItem {
   tokens: string[];
@@ -278,13 +279,13 @@ export function turnBegin(sid: unknown): void {
 }
 
 /** 把一次写操作的 undo token 记到本轮（供「回滚本轮」反向重放）。 */
-export function turnNote(sid: unknown, token: string | null): void {
+function turnNote(sid: unknown, token: string | null): void {
   const key = String(sid ?? "");
   if (!key || !token) return;
   TURNS.get(key)?.tokens.push(token);
 }
 
-export function turnTokens(sid: unknown): string[] {
+function turnTokens(sid: unknown): string[] {
   return [...(TURNS.get(String(sid ?? ""))?.tokens ?? [])];
 }
 
@@ -416,7 +417,7 @@ export function listSteps(sid: unknown): Array<Record<string, unknown>> {
   }));
 }
 
-export interface UndoEntry extends UndoItem {
+interface UndoEntry extends UndoItem {
   token: string;
 }
 
@@ -428,10 +429,6 @@ export function listUndoItems(sid: unknown): UndoEntry[] {
     .filter(([, v]) => key && v.sid === key)
     .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0))
     .map(([token, item]) => ({ ...item, token }));
-}
-
-export function undoKnown(token: string): boolean {
-  return UNDO.has(token);
 }
 
 export function resetUndo(): void {
@@ -523,14 +520,6 @@ export function turnUndo(sid: unknown): [number, number] {
 type Dict = Record<string, unknown>;
 
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
-
-function isDirSync(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** 读当前磁盘状态：file / missing / dir / error；超过 8MB 返回 file + null。 */
 function readDiskState(p: string): ["file" | "missing" | "dir" | "error", Buffer | null] {

@@ -7,9 +7,10 @@
  * - References / Appendix 切换分组，其它标题保持当前分组；
  * - Abstract / Keywords 角色向后续非标题块传递，结论块识别 theorem / proof。
  */
+import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
-export interface StructureSection {
+interface StructureSection {
   id: string;
   page: number;
   title: string;
@@ -19,7 +20,7 @@ export interface StructureSection {
   group: "body" | "appendix" | "references";
 }
 
-export interface StructureInfo {
+interface StructureInfo {
   sections: StructureSection[];
   groups: Record<"body" | "appendix" | "references", string[]>;
 }
@@ -41,10 +42,6 @@ const PROOF_RE = /^proof\b|^证明/i;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /** 已有 role 一律不覆盖（caption / theorem 等由解析层给出）。 */

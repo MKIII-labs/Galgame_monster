@@ -339,7 +339,7 @@ function geoEnsureMap() {
     geo.mapPromise = null;
     if (gen === geo.gen && geo.el.map) {
       geo.el.map.innerHTML = '<div class="geo-loading-map">地图加载失败：'
-        + geoEsc((e && e.message) || e) + '<br>请检查网络后重试。</div>';
+        + escAttr((e && e.message) || e) + '<br>请检查网络后重试。</div>';
     }
     return null;
   });
@@ -367,8 +367,8 @@ function geoPinIcon(o) {
     html: '<span class="geo-pin ' + (o.cls || '') + '" style="' + style + '"></span>'
         + '<span class="geo-pin-label ' + (o.cls || '') + (o.below ? ' below' : '')
         + '" style="' + style + '"'
-        + (tip ? ' title="' + geoEsc(tip) + '"' : '') + '>'
-        + geoEsc(o.label || '') + '</span>',
+        + (tip ? ' title="' + escAttr(tip) + '"' : '') + '>'
+        + escAttr(o.label || '') + '</span>',
     iconSize: [22, 22],        // 与 .geo-pin 同尺寸，锚点才是圆心
     iconAnchor: [11, 11],
   });
@@ -556,7 +556,7 @@ async function geoNewRound() {
     if (gen !== geo.gen) return;
     geo.busy = false;
     geo.el.photoBox.innerHTML = '<div class="geo-photo-msg">取题失败：'
-      + geoEsc(e.message || e) + '<br><button class="geo-retry" id="geo-retry-1">重试</button></div>';
+      + escAttr(e.message || e) + '<br><button class="geo-retry" id="geo-retry-1">重试</button></div>';
     const b = geo.el.photoBox.querySelector('#geo-retry-1');
     if (b) b.onclick = () => geoNewRound();
     geoMsg('取不到照片，可直接重试', 'err');
@@ -579,11 +579,6 @@ async function geoNewRound() {
     if (!m || gen !== geo.gen || geo.result) return;
     m.setView([26, 8], 2);
   });
-}
-
-function geoEsc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 function geoSetPhoto(round) {
@@ -1128,7 +1123,7 @@ function geoRenderResult() {
   const win = res.winner;
   const head = document.createElement('div');
   if (win) {
-    head.innerHTML = '本局冠军：<b>' + geoEsc(win.name) + '</b>（'
+    head.innerHTML = '本局冠军：<b>' + escAttr(win.name) + '</b>（'
       + win.distance_km.toFixed(2) + ' km）';
   } else {
     head.textContent = '本局无人完成标注';

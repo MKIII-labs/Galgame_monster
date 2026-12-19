@@ -5,24 +5,21 @@
  * 这类调用错误尽早变成结构化反馈，避免模型只看到一段含糊的异常。
  * 未知工具或没有 parameters 的 schema 直接放行（MCP / 动态插件可能不在表里）。
  */
+import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
-export interface ArgCheckOk {
+interface ArgCheckOk {
   ok: true;
   args: Dict;
 }
 
-export interface ArgCheckFail {
+interface ArgCheckFail {
   ok: false;
   message: string;
   errors: string[];
 }
 
-export type ArgCheck = ArgCheckOk | ArgCheckFail;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+type ArgCheck = ArgCheckOk | ArgCheckFail;
 
 function fnName(schema: unknown): string {
   if (!isDict(schema)) return "";

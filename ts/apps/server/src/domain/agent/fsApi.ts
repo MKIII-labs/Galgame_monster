@@ -20,14 +20,14 @@ import { bindTreeInvalidator } from "./undoStore.ts";
 
 type Dict = Record<string, unknown>;
 
-export const IMAGE_MIME: Record<string, string> = {
+const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
   ".ico": "image/x-icon", ".avif": "image/avif",
   ".svg": "image/svg+xml",
 };
-export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
-export const TREE_TTL = 12.0;
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const TREE_TTL = 12.0;
 const BLOCKED_SEGMENTS = new Set([
   ".git", ".venv", "venv", "node_modules", "__pycache__",
   ".browser_profile", ".idea", ".vscode",
@@ -69,7 +69,7 @@ export function readBytes(
   return [readFileSync(p), size];
 }
 
-export interface EditorFile {
+interface EditorFile {
   text: string;
   encoding: string;
   size: number;
@@ -121,7 +121,7 @@ function encodeText(text: string, enc: string): Buffer {
   }
 }
 
-export interface WriteTextResult {
+interface WriteTextResult {
   encoding: string;
   path: string;
   mtime: number;
@@ -431,7 +431,7 @@ export function revealEntry(sandbox: unknown, rel: unknown): void {
 }
 
 /** 定位 VS Code 的 code 命令（PATH 优先，其次常见安装目录）。 */
-export function findVscodeCli(): string {
+function findVscodeCli(): string {
   const cmd = process.platform === "win32" ? "where" : "which";
   for (const name of ["code", "code.cmd"]) {
     const r = spawnSync(cmd, [name], { encoding: "utf8", windowsHide: true });

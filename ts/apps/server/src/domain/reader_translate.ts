@@ -10,14 +10,13 @@
  * 因此不吃 ttext/math，也没有 figure/formula 之外的结构化上下文。
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { getApiConf, loadConfig } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
 import {
-  docKey, glossaryPath, inferDomain, loadDomainGlossary, loadGlossary,
-  mergedGlossary, saveGlossary,
+  docKey, inferDomain, loadGlossary, mergedGlossary, saveGlossary,
 } from "./reader.ts";
 import {
   canonicalTerm, mergeGlossary, selectTerms,
@@ -28,7 +27,7 @@ import type { ValidateIssue } from "./reader_validate.ts";
 
 type Dict = Record<string, unknown>;
 
-export const PROMPT_VERSION = "rd5";
+const PROMPT_VERSION = "rd5";
 export const GLOSSARY_VERSION = 2;
 const JOB_TTL = 1800;
 const JOB_MAX_EVENTS = 4000;
@@ -46,7 +45,7 @@ const TRANSLATE_RULES = `2. 原样保留 ⟦F1⟧ 这类占位符（数量和位
 9. 章节标题保留原有编号（如 3.2）；译文要短，不要改写成句子。
 10. 如果原文已经是中文，原样返回。`;
 
-export const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
+const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
 
 硬性要求：
 1. 只输出 JSON 数组，形如 [{"i":1,"t":"译文"}]，不要解释、不要 markdown 代码块。
@@ -81,7 +80,7 @@ function writeJsonDict(path: string, data: Dict): void {
   }
 }
 
-export function modelOf(cfg: Dict): string {
+function modelOf(cfg: Dict): string {
   return str(cfg["chat_model"]).trim() || "chat";
 }
 
@@ -95,7 +94,7 @@ export function translationPath(absPath: string, lang: string): string {
 
 // ---------------------------------------------------------------- 任务注册表
 
-export interface ReaderJob {
+interface ReaderJob {
   id: string;
   doc: string;
   done: boolean;
@@ -171,7 +170,7 @@ export function transKey(b: Dict | undefined): string {
   return str(b?.["tkey"]) || str(b?.["id"]);
 }
 
-export function normalizeTranslations(data: Dict, blocks: Dict[]): Dict {
+function normalizeTranslations(data: Dict, blocks: Dict[]): Dict {
   const out: Dict = {};
   const known = new Set<string>();
   for (const b of blocks) {
@@ -272,7 +271,7 @@ export function validateTranslation(src: unknown, dst: unknown, lang: string): s
 }
 
 /** 软校验：数字 / 引用编号丢失。只记录，不重试。 */
-export function softIssues(src: unknown, dst: unknown): string[] {
+function softIssues(src: unknown, dst: unknown): string[] {
   const s = str(src);
   const d = str(dst);
   const bad: string[] = [];
@@ -760,7 +759,7 @@ async function runPool<T>(
   await Promise.all(Array.from({ length: n }, () => worker()));
 }
 
-export interface StartTranslateResult {
+interface StartTranslateResult {
   jobId: string;
   total: number;
 }

@@ -10,11 +10,11 @@ import * as spill from "./spill.ts";
 export const TOOL_RESULT_MAX = 30000;
 export const TOOL_RESULT_HEAD = 4000;
 export const TOOL_RESULT_TAIL = 1000;
-export const TOOL_STORE_MAX = 6;
-export const TOOL_READ_CHUNK = 12000;
+const TOOL_STORE_MAX = 6;
+const TOOL_READ_CHUNK = 12000;
 
 export type SeenMap = Map<string, [number, string]>;
-export interface ToolStore {
+interface ToolStore {
   handles: Map<string, { name: string; text: string }>;
 }
 
@@ -74,7 +74,7 @@ export function newToolStore(): ToolStore {
   return { handles: new Map() };
 }
 
-export interface ReadArgs {
+interface ReadArgs {
   handle?: unknown;
   start?: unknown;
   end?: unknown;
@@ -85,7 +85,7 @@ export interface ReadArgs {
   max_hits?: unknown;
 }
 
-export interface ReadResult {
+interface ReadResult {
   text: string;
   brief: string;
   ok: boolean;

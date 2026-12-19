@@ -207,7 +207,7 @@ export function ensureFresh(force = false): boolean {
 // 写入
 // ------------------------------------------------------------
 
-export interface RememberOptions {
+interface RememberOptions {
   type?: string;
   importance?: number;
   scope?: string;
@@ -275,7 +275,7 @@ function categoryOf(type: unknown, target: string): string {
   ] ?? "其他";
 }
 
-export interface AddMemoryOptions {
+interface AddMemoryOptions {
   type?: string;
   target?: string;
   sessionId?: string;

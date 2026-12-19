@@ -15,7 +15,7 @@ import { resolvePath } from "./agent/sandbox.ts";
 import { parseJsAst } from "./jsast.ts";
 
 export const MAX_FILES = 60;
-export const MAX_SYMBOLS_PER_FILE = 25;
+const MAX_SYMBOLS_PER_FILE = 25;
 export const MAX_CHARS = 6000;
 
 const PY_EXT = new Set([".py", ".pyw"]);
@@ -34,7 +34,7 @@ const JS_PATTERNS = [
   /^[ \t]*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/gm,
 ];
 
-export interface RepoSymbol {
+interface RepoSymbol {
   line: number;
   kind: string;
   name: string;

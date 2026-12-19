@@ -176,18 +176,8 @@
 .mcp-cell .field-label { margin: 0; font-size: var(--fs-xs); }
 .mcp-cell.mcp-ops { flex: 0 0 auto; flex-direction: row; align-items: flex-end; gap: 6px; }
 .mcp-cell.mcp-ops .ghost { padding: 8px 12px; font-size: var(--fs-sm); }
-
-/* ---------------- 知识库图谱 ---------------- */
-.kb-head { align-items: center; padding-bottom: 12px; }
-#kb-modal .modal-card { width: min(1240px, 96vw); }   /* 知识库弹窗比其它弹窗更宽 */
-.kb-head-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-/* 顶栏按钮统一成「带描边的小控件」，否则默认 ghost 是无边框的，和下拉框混在一起没有边界 */
-.kb-head-left .ghost {
-  flex: none; padding: 8px 10px; font-size: var(--fs-sm);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
+#kb-modal .modal-card { width: min(1240px, 96vw); }
 .kb-select { width: 190px; }
-.kb-check { margin: 0; white-space: nowrap; }
 
 /* 节点搜索框 */
 .kb-search-wrap { position: relative; display: flex; align-items: center; width: 260px; flex: 0 1 260px; }
@@ -252,7 +242,7 @@
 }
 .kb-resizer:hover::before, .kb-resizer.active::before { background: var(--accent); }
 /* 图谱画布：细点阵提供空间参照；底色与节点填充由主题 token 决定 */
-.kb-graph, .notes-graph, .gal-journal-graph {
+.kb-graph, .notes-graph {
   background-color: var(--kb-graph-bg);
   background-image: radial-gradient(circle, var(--kb-graph-dot) 1px, transparent 1px);
   background-size: 22px 22px;
@@ -266,8 +256,7 @@
 }
 /* vis-network 自带的画布编辑按钮：默认会把「编辑」折成两行，且配色和全站控件不一致 */
 #kb-graph .vis-button,
-.notes-graph .vis-button,
-.gal-journal-graph .vis-button {
+.notes-graph .vis-button {
   font-family: inherit !important;
   font-size: var(--fs-xs) !important;
   color: var(--text-dim) !important;
@@ -279,8 +268,7 @@
   box-shadow: var(--shadow-sm);
 }
 #kb-graph .vis-button:hover,
-.notes-graph .vis-button:hover,
-.gal-journal-graph .vis-button:hover {
+.notes-graph .vis-button:hover {
   background-color: var(--bg-hover) !important;
   color: var(--text) !important;
 }
@@ -401,7 +389,6 @@
   font-size: var(--fs-xs); color: var(--text-dim); line-height: var(--lh-snug);
 }
 .kb-token-est b { color: var(--text); font-weight: var(--fw-bold); }
-.kb-token-est .kb-token-warn { color: var(--warn, var(--warn)); }
 .kb-token-est .kb-token-hint { opacity: .75; font-size: var(--fs-2xs); }
 .kb-notes { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .kb-notes-list { display: flex; flex-direction: column; gap: 6px; max-height: 140px; overflow: auto; }

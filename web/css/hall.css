@@ -340,10 +340,6 @@
   overflow: hidden; background: var(--bg-side);
 }
 .geo-map .leaflet-container { background: var(--bg-side); font-family: var(--font); }
-.geo-map-hint {
-  padding: 6px 10px; border-radius: var(--radius-md);
-  background: var(--bg-side); font-size: var(--fs-xs); color: var(--text-dim);
-}
 .geo-loading-map {
   height: 100%; display: grid; place-items: center;
   font-size: var(--fs-sm); color: var(--text-dim); text-align: center; padding: 16px;
@@ -427,27 +423,10 @@
   .geo-map { flex: 0 0 auto; height: 52vh; min-height: 320px; }
 }
 
-/* ---------- GAL 剧场（大厅入口） ---------- */
-.gal-hall {
-  max-width: 760px; display: flex; flex-direction: column; gap: 18px;
-  padding: 8px 0 24px;
-}
+/* ---------- 大厅入口 hero（插件页等复用） ---------- */
 .gal-hall-hero {
   box-sizing: border-box; padding: 20px 22px;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
 .gal-hall-title { margin-bottom: 8px; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .gal-hall-hero p { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); line-height: var(--lh); }
-.gal-hall-label { font-size: var(--fs-sm); color: var(--text-dim); letter-spacing: .04em; }
-.gal-hall-list { display: flex; flex-direction: column; gap: 8px; }
-.gal-hall-session {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--bg-side); color: var(--text); cursor: pointer; text-align: left;
-}
-.gal-hall-session:hover { border-color: var(--border-strong); background: var(--bg-hover); }
-.gal-hall-session.active { border-color: var(--accent); background: var(--accent-soft); }
-.gal-hall-session-name { font-size: var(--fs-md); font-weight: var(--fw-bold); }
-.gal-hall-session-meta { font-size: var(--fs-xs); color: var(--text-dim); }
-.gal-hall-opts { display: flex; flex-direction: column; gap: 2px; }
-.gal-hall-actions { display: flex; gap: 10px; flex-wrap: wrap; }

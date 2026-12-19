@@ -247,7 +247,6 @@
 
 .stock-chart-head { display: flex; align-items: center; gap: 8px; }
 .stock-chart-title { font-size: var(--fs-sm); font-weight: var(--fw-bold); }
-.stock-chart-sub { color: var(--text-dim); font-size: var(--fs-2xs); }
 .stock-chart-legend { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-2xs); }
 .stock-mark-filter {
   padding: 6px 8px; min-height: 28px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -697,7 +696,6 @@
 /* --- K 线：十字光标 / 标记 hover --- */
 .stock-mark { cursor: pointer; }
 .stock-mark:hover path { opacity: 1; }
-.stock-cross { pointer-events: none; }
 
 /* --- 工具栏分组 / 下单区限价 / 行情行 / 对比日期 --- */
 .stock-tb-group {
@@ -726,7 +724,3 @@
   background: var(--bg); color: var(--text);
   font-family: var(--font); font-size: var(--fs-xs);
 }
-.stock-cross.hidden { display: none; }
-.stock-cross line { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
-.stock-cross rect { fill: color-mix(in srgb, var(--accent) 85%, #000); rx: 3; }
-.stock-cross text { fill: var(--on-accent); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }

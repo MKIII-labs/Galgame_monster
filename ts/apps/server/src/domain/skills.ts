@@ -22,30 +22,31 @@ import { unzipSync, zipSync } from "fflate";
 import { DATA_DIR, RESOURCES_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig, saveConfig } from "./config.ts";
 import { tokens as textmatchTokens } from "./textmatch.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const SKILLS_DIR = resolve(DATA_DIR, "skills");
-export const PRESETS_DIR = resolve(RESOURCES_DIR, "presets", "skills");
-export const FILE_NAME = "SKILL.md";
-export const REF_DIR = "references";
-export const BODY_LIMIT = 8000;
-export const REF_LIMIT = 12000;
-export const MAX_REF_BYTES = 512 * 1024;
+const SKILLS_DIR = resolve(DATA_DIR, "skills");
+const PRESETS_DIR = resolve(RESOURCES_DIR, "presets", "skills");
+const FILE_NAME = "SKILL.md";
+const REF_DIR = "references";
+const BODY_LIMIT = 8000;
+const REF_LIMIT = 12000;
+const MAX_REF_BYTES = 512 * 1024;
 export const MAX_REF_FILES = 40;
-export const MAX_ZIP_BYTES = 2 * 1024 * 1024;
-export const PRESET_VERSION = 3;
-export const REF_SUFFIX = [".md", ".txt"];
+const MAX_ZIP_BYTES = 2 * 1024 * 1024;
+const PRESET_VERSION = 3;
+const REF_SUFFIX = [".md", ".txt"];
 const LEGACY_PRESETS = ["code-review", "debug-helper", "decision-compare",
   "doc-digest", "study-coach", "writing-polish"];
 const BAD_CHARS = new Set('\\/:*?"<>|');
 
-export interface SkillFile {
+interface SkillFile {
   name: string;
   size: number;
 }
 
-export interface SkillItem {
+interface SkillItem {
   id: string;
   name: string;
   description: string;
@@ -57,10 +58,6 @@ export interface SkillItem {
   path: string;
   folder: string;
   files: SkillFile[];
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 export function skillsDir(): string {
@@ -82,7 +79,7 @@ export function safeId(sid: unknown): string {
   return s;
 }
 
-export function safeRefName(name: unknown): string {
+function safeRefName(name: unknown): string {
   let s = String(name ?? "").trim().replace(/\\/g, "/");
   if (s.toLowerCase().startsWith(REF_DIR + "/")) s = s.slice(REF_DIR.length + 1);
   if (!s || s.length > 80 || s.includes("/") || s === "." || s === ".." || s.startsWith(".")) {
@@ -458,7 +455,7 @@ function saveStats(data: Dict): void {
   writeJson(statsPath(), data, null, false);
 }
 
-export function recordUse(sid: unknown): void {
+function recordUse(sid: unknown): void {
   const key = safeId(sid);
   if (!key) return;
   const data = loadStats();

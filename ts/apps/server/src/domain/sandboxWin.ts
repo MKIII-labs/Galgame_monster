@@ -15,18 +15,18 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
-  existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { loadConfig } from "./config.ts";
+import { isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const PROFILE_NAME = "GalgameMonster.Agent";
-export const CAP_INTERNET = "S-1-15-3-1";
-export const PERM_READ = "RX";
-export const PERM_WRITE = "M";
+const PROFILE_NAME = "GalgameMonster.Agent";
+const PERM_READ = "RX";
+const PERM_WRITE = "M";
 
 const ERROR_ALREADY_EXISTS = 183;
 /** 内置组「所有应用程序包」：Chromium 要求 AppContainer 可访问的安装目录同时给它读权限 */
@@ -42,7 +42,7 @@ export interface CommandResult {
   error?: Error;
 }
 
-export interface CommandOptions {
+interface CommandOptions {
   timeoutMs?: number;
   cwd?: string;
   env?: Record<string, string>;
@@ -55,7 +55,7 @@ export type CommandRunner = (
   opts?: CommandOptions,
 ) => Promise<CommandResult>;
 
-export interface SandboxDeps {
+interface SandboxDeps {
   runner?: CommandRunner;
   /** 直接指定 AppContainer SID（测试用；正常由 PowerShell 解析）。 */
   sid?: string;
@@ -309,14 +309,6 @@ function realPath(path: string): string {
   }
 }
 
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** 按 PATH / PATHEXT 找可执行文件（Bun.which 优先）。 */
 function which(name: string): string {
   try {
@@ -492,10 +484,10 @@ export interface ProcessOptions {
 }
 
 /** 可注入的普通子进程执行器（AppContainer 未迁移时的回退路径）。 */
-export type ProcessRunner = (argv: string[], opts: ProcessOptions) => Promise<ProcessResult>;
+type ProcessRunner = (argv: string[], opts: ProcessOptions) => Promise<ProcessResult>;
 
 /** 默认执行器：spawn + 采集输出 + 超时 / 停止杀进程树。 */
-export const spawnProcessRunner: ProcessRunner = (argv, opts) => new Promise((resolve) => {
+const spawnProcessRunner: ProcessRunner = (argv, opts) => new Promise((resolve) => {
   const [exe, ...rest] = argv;
   const chunks: string[] = [];
   const decoder = new TextDecoder("utf-8");
@@ -577,7 +569,7 @@ function resolveExe(exe: string): string {
   return which(exe) || exe;
 }
 
-export interface RunOptions {
+interface RunOptions {
   env?: Record<string, string> | null;
   timeout?: number;
   stop?: { isSet(): boolean } | null;
@@ -866,14 +858,14 @@ function parseLauncherOutput(stdout: string, stderr: string): {
   return { code, output: kept.join("\n") + stderr, fail };
 }
 
-export interface RestrictedRun extends ProcessResult {
+interface RestrictedRun extends ProcessResult {
   /** true 表示确实在 AppContainer 内执行；false 表示已回落普通子进程。 */
   isolated: boolean;
   /** 未隔离时的原因（固定前缀「AppContainer 未启用，回落普通子进程」）。 */
   reason: string;
 }
 
-export interface RestrictedRunOptions extends RunOptions {
+interface RestrictedRunOptions extends RunOptions {
   /** SID / ACL / PowerShell 启动器使用的外部命令执行器（测试注入）。 */
   commandRunner?: CommandRunner;
   /** 直接指定 AppContainer SID（测试用）。 */
@@ -957,7 +949,7 @@ export const SHELL_AGENT = [
   "-Command", "Remove-Module PSReadLine -ErrorAction SilentlyContinue",
 ];
 
-export interface ShellSnapshot {
+interface ShellSnapshot {
   text: string;
   off: number;
   alive: boolean;

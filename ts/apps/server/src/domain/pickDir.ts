@@ -120,7 +120,7 @@ public static class GmFolderPicker {
 `;
 
 /** PowerShell 脚本（导出给编译自检用）。 */
-export function pickerScript(): string {
+function pickerScript(): string {
   return [
     "$ErrorActionPreference='Stop';",
     "Add-Type -TypeDefinition @'\n", CS, "\n'@;",

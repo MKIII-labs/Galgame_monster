@@ -13,14 +13,15 @@ import { diffText } from "./git.ts";
 import { loadKb } from "./kb.ts";
 import { extract as docExtract, pdfPageText } from "./docparse.ts";
 import { noteTitle, readNote } from "./notes.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_REF_CHARS = 12000;
-export const MAX_REF_TOTAL = 30000;
+const MAX_REF_CHARS = 12000;
+const MAX_REF_TOTAL = 30000;
 export const MAX_REF_FILES = 8;
-export const MAX_REF_LINES = 400;
-export const MAX_TERMINAL_CHARS = 8000;
+const MAX_REF_LINES = 400;
+const MAX_TERMINAL_CHARS = 8000;
 
 const MENTION_RE = /@([^\s@，。；、！？：（）()\[\]【】「」]+)/g;
 const PAGE_RE = /^(.*?)#(?:p)?(\d{1,4})$/;
@@ -32,10 +33,6 @@ const TEXT_EXT = new Set([
   ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".rb", ".php", ".sh",
   ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift",
 ]);
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function readUtf8(path: string, limit = 0): string {
   const raw = readFileSync(path);
@@ -268,7 +265,7 @@ export function problemsRef(items: unknown): Dict {
 }
 
 /** 知识库条目引用：按 id 精确取一条，取不到再按标题模糊匹配。 */
-export function docRef(kbId: unknown, nodeId: unknown): Dict | null {
+function docRef(kbId: unknown, nodeId: unknown): Dict | null {
   const kid = String(kbId ?? "").trim();
   const nid = String(nodeId ?? "").trim();
   const kb = kid ? loadKb(kid) : null;
@@ -287,7 +284,7 @@ export function docRef(kbId: unknown, nodeId: unknown): Dict | null {
 }
 
 /** 会话记忆节点引用：按 id / 标题取一条。 */
-export function memoryRef(nodes: unknown, key: unknown): Dict | null {
+function memoryRef(nodes: unknown, key: unknown): Dict | null {
   const k = String(key ?? "").trim();
   if (!k) return null;
   const list = Array.isArray(nodes) ? nodes : [];
@@ -311,7 +308,7 @@ function virtualRef(title: string, text: unknown, limit = MAX_REF_CHARS): Dict |
 }
 
 /** 笔记库整篇引用：正文在发送时现取，路径越界 / 不存在时返回 null。 */
-export function noteRef(rel: unknown): Dict | null {
+function noteRef(rel: unknown): Dict | null {
   const path = String(rel ?? "").trim();
   if (!path) return null;
   const text = readNote(path);

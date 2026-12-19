@@ -7,8 +7,6 @@
   z-index: 6;
 }
 .turn-dots.hidden { display: none; }
-/* 剧场模式没有普通气泡，入口一并隐藏 */
-#main.gal-mode .turn-dots { display: none; }
 
 .td-rail {
   display: flex;

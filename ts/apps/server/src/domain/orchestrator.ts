@@ -19,6 +19,8 @@ import {
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
+import { arrOf, isDict } from "@gm/shared/util";
+import { clip } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -27,7 +29,7 @@ export const MAX_PARALLEL = 8;
 export const MAX_TEXT = 200;
 /** 单节点落盘 / 回灌上限 */
 export const MAX_OUTPUT = 20000;
-export const NODE_TYPES = [
+const NODE_TYPES = [
   "tool", "command", "script", "explore", "verify", "final",
   "loop", "map", "condition",
 ];
@@ -63,22 +65,14 @@ const COMPUTER_TOOLS = new Set([
 ]);
 
 /** 注入的节点执行器（写文件 / 跑命令仍由调用方审批）。 */
-export type ExecNode = (
+type ExecNode = (
   node: Dict,
   wf: Dict,
 ) => Dict | null | undefined | Promise<Dict | null | undefined>;
-export type EmitFn = (ev: Dict) => void;
+type EmitFn = (ev: Dict) => void;
 export type StopEvent = { isSet(): boolean } | null | undefined;
 
 // ---------------------------------------------------------------- 小工具
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
 
 function stepsOf(wf: Dict | null | undefined): Dict[] {
   return arrOf(wf?.["steps"]).filter(isDict);
@@ -567,7 +561,7 @@ export function cancel(wfId: unknown): boolean {
   return setFlag(wfId, "cancel");
 }
 
-export function setFlag(wfId: unknown, name: string): boolean {
+function setFlag(wfId: unknown, name: string): boolean {
   const wid = String(wfId ?? "").trim();
   if (!valid(wid) || (name !== "pause" && name !== "cancel")) return false;
   const live = _LIVE.get(wid);
@@ -1015,11 +1009,6 @@ function verify(node: Dict, wf: Dict): Dict {
 }
 
 // ---------------------------------------------------------------- 给模型看
-
-function clip(text: unknown, n: number): string {
-  const t = String(text ?? "");
-  return t.length <= n ? t : t.slice(0, Math.max(0, n - 1)) + "…";
-}
 
 /** 压成给主模型的一小段：状态 + 每节点一行 + 最终产出。 */
 export function summaryText(wfIn: Dict | null | undefined): string {

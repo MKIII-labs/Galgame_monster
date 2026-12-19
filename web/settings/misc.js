@@ -164,15 +164,6 @@ async function sttFinish(sid) {
   return (r && r.ok) ? (r.text || '') : '';
 }
 
-function _concatF32(chunks) {
-  let total = 0;
-  chunks.forEach((c) => { total += c.length; });
-  const all = new Float32Array(total);
-  let off = 0;
-  chunks.forEach((c) => { all.set(c, off); off += c.length; });
-  return all;
-}
-
 // 定时把累积的新录音送去识别
 async function micPush() {
   if (!mic.active || !mic.sid || mic.sending) return;   // sid 未就绪时先攒着，不丢录音
@@ -180,7 +171,7 @@ async function micPush() {
   const pend = mic.pending;
   mic.pending = [];
   if (!pend.length) return;
-  const pcm = encodePcm16(resample(_concatF32(pend), mic.sampleRate, 16000));
+  const pcm = pcmEncodePcm16(pcmResample(pcmConcatF32(pend), mic.sampleRate, 16000));
   mic.sending = true;
   try {
     const text = await sttChunk(mic.sid, pcm);
@@ -290,7 +281,7 @@ async function micStop() {
   try {
     let text = '';
     if (pend.length) {                   // 把最后一段没送出的音频补上
-      try { mic.text = (await sttChunk(sid, encodePcm16(resample(_concatF32(pend), rate, 16000)))) || mic.text; }
+      try { mic.text = (await sttChunk(sid, pcmEncodePcm16(pcmResample(pcmConcatF32(pend), rate, 16000)))) || mic.text; }
       catch (e) { /* 忽略 */ }
     }
     text = mic.text || '';
@@ -352,33 +343,6 @@ function revertSttChip() {
   input.focus();
   hideSttChip();
   toast('已恢复原始转写');
-}
-
-// 线性插值重采样
-function resample(input, inRate, outRate) {
-  if (!input.length || inRate === outRate) return input;
-  const ratio = inRate / outRate;
-  const outLen = Math.max(1, Math.floor(input.length / ratio));
-  const out = new Float32Array(outLen);
-  for (let i = 0; i < outLen; i++) {
-    const pos = i * ratio;
-    const i0 = Math.floor(pos);
-    const i1 = Math.min(i0 + 1, input.length - 1);
-    const frac = pos - i0;
-    out[i] = input[i0] * (1 - frac) + input[i1] * frac;
-  }
-  return out;
-}
-
-// float32 [-1,1] → 16-bit 小端 PCM
-function encodePcm16(f32) {
-  const buf = new ArrayBuffer(f32.length * 2);
-  const view = new DataView(buf);
-  for (let i = 0; i < f32.length; i++) {
-    const s = Math.max(-1, Math.min(1, f32[i]));
-    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-  }
-  return buf;
 }
 
 /* ============================================================

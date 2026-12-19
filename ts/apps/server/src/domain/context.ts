@@ -17,33 +17,34 @@ import { pyDumps } from "./llm/providers.ts";
 import { looksLikeContextOverflow } from "./llm/text.ts";
 import { quickChat } from "./llm/quick.ts";
 import { roundsForTurn } from "./usage.ts";
+import { isDict } from "@gm/shared/util";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const MSG_OVERHEAD = 4;
-export const IMAGE_TOKENS = 1600;
+const MSG_OVERHEAD = 4;
+const IMAGE_TOKENS = 1600;
 export const TOOL_MSG_PREFIX = "工具执行结果如下，请据此继续：";
 /** 送进摘要的单条消息上限（防止单条超大附件再次撑爆窗口） */
 export const COMPRESS_MSG_CHARS = 20000;
 /** 连续失败达到上限后熔断一段时间 */
-export const COMPRESS_BREAKER_FAILS = 3;
-export const COMPRESS_BREAKER_SECS = 600;
+const COMPRESS_BREAKER_FAILS = 3;
+const COMPRESS_BREAKER_SECS = 600;
 /** 摘要请求自己超长时，按最旧丢一段再试的次数 */
-export const COMPRESS_PTL_RETRIES = 3;
+const COMPRESS_PTL_RETRIES = 3;
 /** 微压缩：上下文到 60% 预算后，对单条过大的工具结果做轻量摘要 */
-export const MICROCOMPACT_MIN_TOKENS = 3000;
-export const MICROCOMPACT_TRIGGER_RATIO = 0.6;
-export const MICROCOMPACT_KEEP_RECENT = 2;
-export const MICROCOMPACT_MAX_PER_PASS = 3;
-export const MICROCOMPACT_INPUT_CHARS = 12000;
-export const MICROCOMPACT_MAX_CHARS = 1200;
+const MICROCOMPACT_MIN_TOKENS = 3000;
+const MICROCOMPACT_TRIGGER_RATIO = 0.6;
+const MICROCOMPACT_KEEP_RECENT = 2;
+const MICROCOMPACT_MAX_PER_PASS = 3;
+const MICROCOMPACT_INPUT_CHARS = 12000;
+const MICROCOMPACT_MAX_CHARS = 1200;
 /** 压缩时至少保留的最近原文条数 */
-export const COMPRESS_KEEP_MIN = 8;
+const COMPRESS_KEEP_MIN = 8;
 /** 按 token 预算保留时最多回溯多少条 */
-export const COMPRESS_KEEP_MAX = 60;
+const COMPRESS_KEEP_MAX = 60;
 /** 保留最近约 25% 窗口的原文 */
 export const COMPRESS_KEEP_RATIO = 0.25;
-export const COMPRESS_RATIO = 0.8;
 /** 最近几条 assistant 消息保留原文（更早的压成过程摘要） */
 export const HISTORY_PROCESS_KEEP_TURNS = 2;
 export const HISTORY_PROCESS_DIGEST = 240;
@@ -60,16 +61,6 @@ function strOf(v: unknown): string {
 }
 
 /** 对齐 Python 的 int()（None / 非法值按 fallback）。 */
-function intOr(v: unknown, fallback = 0): number {
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : fallback;
-  const n = Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 /** Python int() 在「None / 空串 / 非整数字符串」上抛错 → 返回 NaN。 */
 function strictInt(v: unknown): number {
   if (v === null || v === undefined || v === "") return NaN;
@@ -179,7 +170,7 @@ export function msgText(m: Dict, refsHandle = false): string {
   return text;
 }
 
-export function msgTokens(m: Dict, refsHandle = false): number {
+function msgTokens(m: Dict, refsHandle = false): number {
   let n = MSG_OVERHEAD + estimateTokens(msgText(m, refsHandle));
   const content = m["content"];
   if (Array.isArray(content)) {
@@ -188,7 +179,7 @@ export function msgTokens(m: Dict, refsHandle = false): number {
   return n;
 }
 
-export function contextTextTokens(
+function contextTextTokens(
   systemPrompt: string,
   summary: string,
   msgs: Dict[],
@@ -203,7 +194,7 @@ export function contextTextTokens(
   return n;
 }
 
-export function contextParts(
+function contextParts(
   systemPrompt: string,
   summary: string,
   msgs: Dict[],
@@ -231,12 +222,12 @@ export function contextParts(
 }
 
 /** 省费模式下历史引用只留句柄（token_profile != quality）。 */
-export function refsHandleOn(cfg: Dict = loadConfig()): boolean {
+function refsHandleOn(cfg: Dict = loadConfig()): boolean {
   return String(cfg["token_profile"] ?? "balanced").toLowerCase() !== "quality";
 }
 
 /** 最后一条「真正的用户消息」的下标：它保留引用正文，更早的用句柄。 */
-export function refsInlineFrom(msgs: Dict[]): number | null {
+function refsInlineFrom(msgs: Dict[]): number | null {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (!isDict(m) || m["role"] !== "user") continue;
@@ -277,7 +268,7 @@ export function calibrateRatio(sess: Dict, systemPrompt = ""): number {
   return 1;
 }
 
-export interface SessionContext {
+interface SessionContext {
   used: number;
   limit: number;
   reserve: number;
@@ -446,7 +437,7 @@ export function clampKeepFrom(msgs: Dict[], cut: number, keepFrom: number): numb
 }
 
 /** 会话压缩点之后的原文消息。 */
-export function sessionCut(s: Dict): Dict[] {
+function sessionCut(s: Dict): Dict[] {
   const cut = intOr(s["summary_upto"]);
   return ((s["messages"] as Dict[]) ?? []).slice(cut);
 }
@@ -464,7 +455,7 @@ export function chatVisionOn(cfg: Dict): boolean {
   return Boolean(getApiConf("chat", cfg)[0]);
 }
 
-export function msgImageCount(m: Dict, perMsg = 2): number {
+function msgImageCount(m: Dict, perMsg = 2): number {
   const imgs = Array.isArray(m["images"]) && (m["images"] as unknown[]).length
     ? (m["images"] as unknown[])
     : (isDict(m["image"]) ? [m["image"]] : []);
@@ -484,7 +475,7 @@ export function historyImageMsgs(msgs: Dict[], keep: number): Dict[] {
 }
 
 /** 历史里会被重新附图的图片数量（供上下文估算补 IMAGE_TOKENS）。 */
-export function historyImageCount(s: Dict, keep: number, perMsg = 2): number {
+function historyImageCount(s: Dict, keep: number, perMsg = 2): number {
   return historyImageMsgs(sessionCut(s), keep)
     .reduce((n, m) => n + msgImageCount(m, perMsg), 0);
 }
@@ -655,7 +646,7 @@ export function assistantKeepSet(msgs: Dict[], keepTurns: unknown, step: unknown
 }
 
 /** 本地小模型的压缩系统提示：只要求结构化要点。 */
-export const COMPRESS_SYSTEM_SMALL = "你是上下文压缩器。只输出中文结构化要点，不要寒暄、不要解释过程。"
+const COMPRESS_SYSTEM_SMALL = "你是上下文压缩器。只输出中文结构化要点，不要寒暄、不要解释过程。"
   + "必须保留：文件路径、函数/命令名、错误原文、未完成事项、已做决定。"
   + "信息不足时写「(none)」，不要编造。";
 
@@ -702,7 +693,7 @@ export function extractAnchors(text: unknown): string[] {
 }
 
 /** 事实锚点权重：文件路径 / 错误串最贵，普通标识符只作参考。 */
-export function anchorWeight(anchor: string): number {
+function anchorWeight(anchor: string): number {
   try {
     if (ANCHOR_PATH_FULL.test(anchor)) return 3;
     if (ANCHOR_ERR_HEAD.test(anchor)) return 3;
@@ -728,7 +719,7 @@ function intOrFallback(v: unknown, fallback: number): number {
 }
 
 /** 本地摘要的事实保留闸门：加权召回不足就回退主模型。 */
-export function summaryQualityOk(
+function summaryQualityOk(
   replayText: unknown,
   summary: unknown,
   pins: unknown,
@@ -750,7 +741,7 @@ export function summaryQualityOk(
 }
 
 /** 从原文里抽「必须原样保留」的文件路径与错误串。 */
-export function criticalFacts(text: unknown): [string[], string[]] {
+function criticalFacts(text: unknown): [string[], string[]] {
   const body = String(text ?? "");
   const paths: string[] = [];
   const errs: string[] = [];
@@ -766,7 +757,7 @@ export function criticalFacts(text: unknown): [string[], string[]] {
 }
 
 /** 本地摘要自动补一份「原文事实清单」：路径 / 错误串不依赖模型转述。 */
-export function augmentSummary(summary: unknown, replayText: unknown): string {
+function augmentSummary(summary: unknown, replayText: unknown): string {
   const [paths, errs] = criticalFacts(replayText);
   const body = String(summary ?? "");
   const missP = paths.filter((p) => !body.includes(p));
@@ -781,7 +772,7 @@ export function augmentSummary(summary: unknown, replayText: unknown): string {
 }
 
 /** 按 token 预算把回放消息切成若干块（本地 8k 上下文的安全线）。 */
-export function splitReplayChunks(replay: Dict[], limitTokens: number): string[] {
+function splitReplayChunks(replay: Dict[], limitTokens: number): string[] {
   const chunks: string[] = [];
   let cur: string[] = [];
   let curTokens = 0;
@@ -865,7 +856,7 @@ export function noteCompressResult(
 }
 
 /** 结构化检查点提示词（对齐 context.COMPRESS_PROMPT）。 */
-export const COMPRESS_PROMPT = "请把下面这段较早的对话压缩成一份结构化检查点，让另一个模型能无损接续。\n"
+const COMPRESS_PROMPT = "请把下面这段较早的对话压缩成一份结构化检查点，让另一个模型能无损接续。\n"
   + "【摘要】正文严格按以下 Markdown 结构输出，每节都要有，空的写「(none)」：\n\n"
   + "## 主要请求与意图\n- [用户最初与变化后的目标；关键原话保留]\n\n"
   + "## 关键技术概念\n- [技术、框架、模式、约定]\n\n"
@@ -883,7 +874,7 @@ export const COMPRESS_PROMPT = "请把下面这段较早的对话压缩成一份
   + "- 值得长期记住的结论，每条一行，最多 6 条；没有就写（无）";
 
 /** 本地轻量模型用的短版压缩提示：结构少、token 预算低时更稳。 */
-export const COMPRESS_PROMPT_SMALL = "请把下面这段较早的对话压缩成一份接续检查点，只输出三节：\n\n"
+const COMPRESS_PROMPT_SMALL = "请把下面这段较早的对话压缩成一份接续检查点，只输出三节：\n\n"
   + "## 目标\n- [用户要做什么、当前目标]\n\n"
   + "## 事实锚点\n- [文件路径、函数 / 命令名、错误原文、已确认的决定；没有就写 (none)]\n\n"
   + "## 待办\n- [还没做完的事与下一步；没有就写 (none)]\n\n"
@@ -973,7 +964,7 @@ async function mergeLocalSummaries(
   }
 }
 
-export interface LocalCompressOptions {
+interface LocalCompressOptions {
   apiKey: string;
   apiUrl: string;
   apiModel: string;

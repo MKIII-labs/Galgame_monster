@@ -30,7 +30,7 @@ const CITE_N_RE = /\[(\d{1,3})\]/g;
 
 let AGG: { current: string; sessions: Session[] } | null = null;
 const TOMBSTONES = new Set<string>();
-export const EVENT_WARN_BYTES = 64 * 1024 * 1024;
+const EVENT_WARN_BYTES = 64 * 1024 * 1024;
 
 // 会话缓存的外部写入探测：记录载入时的 mtime 与本地版本号。
 // 只告警不阻断——当前 Python 仍是主写者，先用它统计并发写频率。
@@ -457,7 +457,7 @@ export function sandboxGroup(path: unknown): [string, string] {
   return [p.toLowerCase(), base];
 }
 
-export interface SlimSession {
+interface SlimSession {
   id: string;
   title: string;
   updated_at: number;
@@ -598,7 +598,7 @@ export function saveSession(s: Session, cache = true): void {
   if (cache) writeCache(s);
 }
 
-export function writeIndex(data: { current: string; sessions: Session[] }): boolean {
+function writeIndex(data: { current: string; sessions: Session[] }): boolean {
   const order = (data.sessions ?? [])
     .filter((s) => s && s.id)
     .map((s) => String(s.id));

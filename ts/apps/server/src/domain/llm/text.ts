@@ -10,6 +10,7 @@ import {
   DSML_OPEN,
   TOOL_FENCE,
 } from "../agent/memoryExtractor.ts";
+import { isDict } from "@gm/shared/util";
 
 // ---- 正则（逐字对应 Python）----
 
@@ -29,10 +30,6 @@ const PROTO_PAIR_MAX = 2000;
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function isDict(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 正文里是否出现「看起来像工具调用、但运行时不会执行」的写法。 */
@@ -120,7 +117,7 @@ export function fenceSpans(s: string): FenceSpan[] {
 }
 
 /** 从 start 处的 { 或 [ 做括号配平，返回闭合符号之后的位置；失败返回 -1。 */
-export function jsonEnd(s: string, start: number): number {
+function jsonEnd(s: string, start: number): number {
   if (start >= s.length || !"[{".includes(s[start])) return -1;
   const stack: string[] = [];
   let inStr = false;

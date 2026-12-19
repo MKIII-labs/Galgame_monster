@@ -6,14 +6,9 @@ import {
   build, cellDetail, exportHtml, exportTrajectory, revision, safeSid, search,
   toolDetail, turnIndex, unfinishedTurns,
 } from "../domain/trajectory.ts";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
-
-function intOr(v: unknown, fallback: number): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  const n = Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 function sidOf(body: Dict): string {
   const sid = String(body["session_id"] ?? body["sid"] ?? "").trim();

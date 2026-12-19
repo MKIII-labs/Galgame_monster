@@ -9,13 +9,13 @@ import { quickChat } from "./llm/quick.ts";
 
 type Dict = Record<string, unknown>;
 
-export const PREFIX_MAX = 6000;
-export const SUFFIX_MAX = 2000;
+const PREFIX_MAX = 6000;
+const SUFFIX_MAX = 2000;
 export const MAX_LINES = 8;
 export const MAX_CHARS = 600;
 export const MAX_CANDIDATES = 2;
 /** 模型输出多个候选时的分隔行。 */
-export const CANDIDATE_SEP = "---CANDIDATE---";
+const CANDIDATE_SEP = "---CANDIDATE---";
 const CAND_RE = new RegExp("^[ \\t]*---CANDIDATE---[ \\t]*$", "m");
 const MIN_INTERVAL = 0.8;
 const FAIL_LIMIT = 5;

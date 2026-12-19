@@ -4,19 +4,11 @@
  * 压缩摘要会丢细节，但「为什么做、做到什么算完成、刚改了哪些文件、哪些错误
  * 还没解决」不能丢；这些字段单独存进会话，压缩时原样保留，每轮以紧凑文本注入。
  */
+import { arrOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
 const MAX_FILES = 12;
 const MAX_ERRORS = 6;
-const MAX_DECISIONS = 8;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
 
 export function ledgerOf(s: unknown): Dict {
   if (!isDict(s)) return {};
@@ -83,49 +75,6 @@ export function noteError(s: unknown, text: unknown): void {
   let errs = arrOf(led["open_errors"]).filter((x) => x !== t);
   errs.push(t.slice(0, 300));
   led["open_errors"] = errs.slice(-MAX_ERRORS);
-}
-
-export function clearError(s: unknown, text = ""): void {
-  const led = ledgerOf(s);
-  if (!text) {
-    led["open_errors"] = [];
-    return;
-  }
-  const t = String(text).trim();
-  led["open_errors"] = arrOf(led["open_errors"]).filter((x) => x !== t);
-}
-
-export function noteDecision(s: unknown, text: unknown): void {
-  const led = ledgerOf(s);
-  const t = String(text ?? "").trim();
-  if (!t) return;
-  let ds = arrOf(led["decisions"]).filter((x) => x !== t);
-  ds.push(t.slice(0, 300));
-  led["decisions"] = ds.slice(-MAX_DECISIONS);
-}
-
-export function noteAssetManifest(s: unknown, summary: unknown): void {
-  const led = ledgerOf(s);
-  const t = String(summary ?? "").trim();
-  if (t) {
-    led["asset_manifest"] = t.slice(0, 2000);
-    led["asset_at"] = Date.now() / 1000;
-  }
-}
-
-export function noteVisualBaseline(s: unknown, path: unknown, metrics: unknown = null): void {
-  const led = ledgerOf(s);
-  const p = String(path ?? "").trim();
-  if (!p) return;
-  let items = arrOf(led["visual_baselines"]).filter(
-    (x) => !(isDict(x) && x["path"] === p),
-  );
-  items.push({
-    path: p,
-    metrics: isDict(metrics) ? { ...metrics } : {},
-    at: Date.now() / 1000,
-  });
-  led["visual_baselines"] = items.slice(-8);
 }
 
 /** 给模型看的紧凑任务状态；没有内容时返回空串。 */

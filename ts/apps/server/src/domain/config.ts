@@ -15,10 +15,9 @@ const API_PROVIDERS = legacy.api_providers as Record<
   string,
   { url_default: string; model_default: string; protocol_default: string }
 >;
-const OBSOLETE_KEYS = new Set(legacy.obsolete_keys as string[]);
 const LIST_KEYS = legacy.list_keys as string[];
 /** reserve 上限（对齐 app/config.py MAX_RESERVE） */
-export const MAX_RESERVE = 32000;
+const MAX_RESERVE = 32000;
 
 /** 旧版键名兼容：deepseek_* / dashscope_* → chat_* / vision_* */
 const LEGACY_PREFIXES: Array<[string, string]> = [
@@ -64,7 +63,7 @@ function listValue(value: unknown): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-/** 落盘配置：清掉废弃键、规整列表型字段；写失败抛错（对齐 save_config）。 */
+/** 落盘配置：规整列表型字段；写失败抛错（对齐 save_config）。 */
 export function saveConfig(cfg: Dict): void {
   const out = normalizedConfig(cfg);
   if (!writeJson(CONFIG_FILE, out)) throw new Error("写入配置失败");
@@ -77,10 +76,7 @@ export async function saveConfigAsync(cfg: Dict): Promise<void> {
 }
 
 function normalizedConfig(cfg: Dict): Dict {
-  const out: Dict = {};
-  for (const [k, v] of Object.entries(cfg)) {
-    if (!OBSOLETE_KEYS.has(k)) out[k] = v;
-  }
+  const out: Dict = { ...cfg };
   for (const k of LIST_KEYS) {
     if (k in out) out[k] = listValue(out[k]);
   }
@@ -162,7 +158,7 @@ export function useChatForVision(cfg: Dict = loadConfig()): boolean {
   return Boolean(getApiConf("chat", cfg)[0]);
 }
 
-export interface ProviderEntry {
+interface ProviderEntry {
   name: string;
   kind: "openai" | "anthropic";
   key: string;
@@ -239,11 +235,11 @@ export function requestBudget(cfg: Dict = loadConfig()): number {
 }
 
 /** 上下文窗口：只认用户填的 chat_context_limit（0 = 不限）。 */
-export function modelContextLimit(cfg: Dict = loadConfig()): number {  const n = Number.parseInt(String(cfg["chat_context_limit"] ?? 0), 10);
+function modelContextLimit(cfg: Dict = loadConfig()): number {  const n = Number.parseInt(String(cfg["chat_context_limit"] ?? 0), 10);
   return Math.max(0, Number.isFinite(n) ? n : 0);
 }
 
-export interface ContextLimits {
+interface ContextLimits {
   limit: number;
   reserve: number;
 }

@@ -652,7 +652,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 
 /* 块对渲染的两种底色：
    块级浅色盖住整段（含未改动的上下文行），改动行再压一层深色。
-   这些 class 由 gal-ide.js 以整行 decoration 的方式打在 Monaco 行上。 */
+   这些 class 由 ide-core.js 以整行 decoration 的方式打在 Monaco 行上。 */
 .review-editor .dv-ctx-old { background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .review-editor .dv-del { background: color-mix(in srgb, var(--danger) 24%, transparent); }
 .review-editor .dv-ctx-new { background: color-mix(in srgb, var(--ok) 9%, transparent); }
@@ -960,7 +960,6 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-btn.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
 .ide-btn.danger:hover { filter: brightness(1.08); }
 
-
 /* ============================================================
    内置终端（ConPTY + xterm.js）：编辑器下方的面板
    ============================================================ */
@@ -1261,9 +1260,6 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
   border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 1px var(--scrim-soft);
 }
 .ide-debug-line { background: rgba(255, 200, 0, .16); }
-
-
-
 
 /* ---------- 文件批注（IDE 侧栏） ---------- */
 .ide-anno-line {

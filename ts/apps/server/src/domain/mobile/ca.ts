@@ -9,10 +9,10 @@ import { join } from "node:path";
 import * as forge from "node-forge";
 import { TLS_DIR } from "./common.ts";
 
-export const CA_CERT = join(TLS_DIR, "ca.pem");
-export const CA_KEY = join(TLS_DIR, "ca.key");
-export const SRV_CERT = join(TLS_DIR, "server.pem");
-export const SRV_KEY = join(TLS_DIR, "server.key");
+const CA_CERT = join(TLS_DIR, "ca.pem");
+const CA_KEY = join(TLS_DIR, "ca.key");
+const SRV_CERT = join(TLS_DIR, "server.pem");
+const SRV_KEY = join(TLS_DIR, "server.key");
 const CA_NAME = "Galgame Monster Mobile CA";
 const DAY = 86400_000;
 
@@ -57,7 +57,7 @@ function newKey(): forge.pki.rsa.KeyPair {
 }
 
 /** 返回 [caCert, caKey]；不存在则生成。 */
-export function ensureCa(): [forge.pki.Certificate, forge.pki.rsa.PrivateKey] {
+function ensureCa(): [forge.pki.Certificate, forge.pki.rsa.PrivateKey] {
   mkdirSync(TLS_DIR, { recursive: true });
   const cert = loadCert(CA_CERT);
   const key = loadKey(CA_KEY);
@@ -116,7 +116,7 @@ function certCovers(cert: forge.pki.Certificate, ips: unknown): boolean {
 }
 
 /** 确保站点证书覆盖给定 IP；返回 [certPath, keyPath]。 */
-export function ensureServerCert(ips: unknown): [string, string] {
+function ensureServerCert(ips: unknown): [string, string] {
   const [caCert, caKey] = ensureCa();
   const values = sanValues(ips);
   let cert = loadCert(SRV_CERT);

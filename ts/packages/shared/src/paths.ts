@@ -22,7 +22,6 @@ export const STORE_DIR = resolve(DATA_DIR, "session_store");
 export const SESSIONS_ROOT = resolve(DATA_DIR, "sessions");
 export const INDEX_FILE = resolve(SESSIONS_ROOT, "index.json");
 export const NOTES_DIR = resolve(DATA_DIR, "notes");
-export const NOTE_LINK_FILE = resolve(DATA_DIR, "note_links.json");
 export const KB_DIR = resolve(DATA_DIR, "knowledge");
 export const KB_INDEX = resolve(KB_DIR, "index.json");
 export const USAGE_FILE = resolve(DATA_DIR, "token_usage.jsonl");

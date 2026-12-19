@@ -196,11 +196,11 @@ function worstKind(plan: CmdPlan): "readonly" | "normal" | "high" {
 // ---------------------------------------------------------------- 持久 shell
 
 /** 持久 shell 的自主度（对齐 Trae 的 AutoRunCommandsConfigV2 / command_policy）。 */
-export const SHELL_AUTONOMY_MODES = ["ask", "whitelist", "auto"];
-export const SHELL_AUTONOMY_DEFAULT = "whitelist";
+const SHELL_AUTONOMY_MODES = ["ask", "whitelist", "auto"];
+const SHELL_AUTONOMY_DEFAULT = "whitelist";
 
 /** 内置只读白名单：glob 匹配「单段命令」（已按 ; | && 换行拆开）。 */
-export const SHELL_ALLOW_DEFAULT = [
+const SHELL_ALLOW_DEFAULT = [
   "dir", "dir *", "ls", "ls *", "gci", "gci *", "get-childitem*",
   "cat", "cat *", "type", "type *", "gc *", "get-content*",
   "get-item *", "get-itemproperty*", "test-path*", "resolve-path*",
@@ -220,7 +220,7 @@ export const SHELL_ALLOW_DEFAULT = [
 
 const SHELL_BAD_RE = /[><$`{}()&]/;
 
-export function normalizeShellAutonomy(raw: unknown): string {
+function normalizeShellAutonomy(raw: unknown): string {
   const m = String(raw ?? "").trim().toLowerCase();
   return SHELL_AUTONOMY_MODES.includes(m) ? m : SHELL_AUTONOMY_DEFAULT;
 }
@@ -334,7 +334,7 @@ function shellSegmentAllowed(seg: string, allow: string[], deny: string[]): [boo
   return [false, "不在只读白名单：" + String(seg).slice(0, 80)];
 }
 
-export interface ShellJudgeOptions {
+interface ShellJudgeOptions {
   unrestricted?: boolean;
   interactive?: boolean;
   sandbox?: unknown;

@@ -13,7 +13,7 @@
 
 type Dict = Record<string, unknown>;
 
-export interface RelationsInfo {
+interface RelationsInfo {
   figures: Dict[];
   tables: Dict[];
   equations: Dict[];

@@ -4,18 +4,19 @@
  *
  * 提问卡只活在内存里；超时 / 被停止后返回 None，调用方按「未回答」继续。
  */
+import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
-export const MAX_ASKS = 6;
-export const ASK_TIMEOUT = 600;
+const MAX_ASKS = 6;
+const ASK_TIMEOUT = 600;
 
-export interface AskOption {
+interface AskOption {
   label: string;
   desc: string;
   recommended: boolean;
 }
 
-export interface AskItem {
+interface AskItem {
   question: string;
   options: AskOption[];
   multiple: boolean;
@@ -44,17 +45,13 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function truthy(v: unknown): boolean {
   if (v === true) return true;
   return ["1", "true", "yes", "on"].includes(str(v).trim().toLowerCase());
 }
 
 /** 选项统一成 {label, desc, recommended}；兼容旧的纯字符串写法。 */
-export function normalizeOptions(raw: unknown): AskOption[] {
+function normalizeOptions(raw: unknown): AskOption[] {
   const out: AskOption[] = [];
   const items = Array.isArray(raw) ? raw.slice(0, 6) : [];
   for (const o of items) {

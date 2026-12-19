@@ -12,6 +12,7 @@
  * - 保留模型给的原始检索式，不替换。
  */
 
+import { asStr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
 export const MAX_QUERIES = 5;
@@ -27,10 +28,6 @@ const CMP_SPLIT_RE = /\s*(?:vs\.?|versus|对比|和|与)\s*/i;
 const YEAR_RE = /(19|20)\d{2}/;
 const CJK_RE = /[\u4e00-\u9fff]/;
 const LATIN_RE = /[a-z0-9][a-z0-9_+.#-]{1,}/g;
-
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
 
 function clean(q: unknown): string {
   let s = asStr(q).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
@@ -95,7 +92,7 @@ function language(text: unknown): string {
   return "";
 }
 
-export interface SearchPlan {
+interface SearchPlan {
   intent: string;
   freshness: string;
   language: string;

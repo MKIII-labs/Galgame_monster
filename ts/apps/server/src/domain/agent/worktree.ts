@@ -22,13 +22,13 @@ import { DATA_DIR } from "@gm/shared";
 type Dict = Record<string, unknown>;
 
 export const GIT_TIMEOUT = 60;
-export const PATCH_MAX = 8 * 1024 * 1024;
+const PATCH_MAX = 8 * 1024 * 1024;
 const UNTRACKED_FILE_MAX = 2 * 1024 * 1024;
 const UNTRACKED_TOTAL_MAX = 32 * 1024 * 1024;
 const KEEP_DAYS = 1.0;
 const NAME_MAX = 40;
 
-export class WorktreeError extends Error {}
+class WorktreeError extends Error {}
 
 export interface WorktreeState {
   ok: boolean;

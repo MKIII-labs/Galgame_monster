@@ -2380,40 +2380,6 @@ function ivStopSpeak() {
 
 /* ---------------- 本地语音识别（复用 /api/stt/*） ---------------- */
 
-function ivResample(input, inRate, outRate) {
-  if (!input.length || inRate === outRate) return input;
-  const ratio = inRate / outRate;
-  const outLen = Math.max(1, Math.floor(input.length / ratio));
-  const out = new Float32Array(outLen);
-  for (let i = 0; i < outLen; i++) {
-    const pos = i * ratio;
-    const i0 = Math.floor(pos);
-    const i1 = Math.min(i0 + 1, input.length - 1);
-    const frac = pos - i0;
-    out[i] = input[i0] * (1 - frac) + input[i1] * frac;
-  }
-  return out;
-}
-
-function ivEncodePcm16(f32) {
-  const buf = new ArrayBuffer(f32.length * 2);
-  const view = new DataView(buf);
-  for (let i = 0; i < f32.length; i++) {
-    const s = Math.max(-1, Math.min(1, f32[i]));
-    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-  }
-  return buf;
-}
-
-function ivConcatF32(chunks) {
-  let total = 0;
-  chunks.forEach((c) => { total += c.length; });
-  const all = new Float32Array(total);
-  let off = 0;
-  chunks.forEach((c) => { all.set(c, off); off += c.length; });
-  return all;
-}
-
 function ivPaintMic() {
   document.querySelectorAll('.iv-mic-btn').forEach((btn) => {
     btn.classList.toggle('recording', !!iv.mic.active);
@@ -2477,7 +2443,7 @@ async function ivMicPush() {
   const pend = iv.mic.pending;
   iv.mic.pending = [];
   if (!pend.length) return;
-  const pcm = ivEncodePcm16(ivResample(ivConcatF32(pend), iv.mic.sampleRate, 16000));
+  const pcm = pcmEncodePcm16(pcmResample(pcmConcatF32(pend), iv.mic.sampleRate, 16000));
   iv.mic.sending = true;
   try {
     const res = await fetch('/api/stt/chunk', {
@@ -2537,7 +2503,7 @@ async function ivMicStop(silent) {
   let text = m.text || '';
   try {
     if (pend.length && sid) {
-      const pcm = ivEncodePcm16(ivResample(ivConcatF32(pend), rate, 16000));
+      const pcm = pcmEncodePcm16(pcmResample(pcmConcatF32(pend), rate, 16000));
       const res = await fetch('/api/stt/chunk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream', 'X-Auth-Token': TOKEN,

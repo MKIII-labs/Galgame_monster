@@ -10,16 +10,12 @@ import {
 } from "../domain/codeindex.ts";
 import { modelReady } from "../domain/embed.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function intOf(v: unknown, fb: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fb;
 }
 
 function sessionSandbox(body: Dict): { sandbox: string } | Response {

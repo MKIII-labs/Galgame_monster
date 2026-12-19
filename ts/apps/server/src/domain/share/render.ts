@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT } from "@gm/shared";
 
-export const KATEX_DIR = resolve(ROOT, "web", "vendor", "katex");
+const KATEX_DIR = resolve(ROOT, "web", "vendor", "katex");
 const KATEX_CSS_PATH = join(KATEX_DIR, "katex.min.css");
 const KATEX_FONTS = join(KATEX_DIR, "fonts");
 
@@ -24,7 +24,7 @@ const JS_HREF_RE = /(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi;
 const ON_ATTR_RE = /\s+on[a-z]+\s*=\s*(["'])[\s\S]*?\1/gi;
 const TOC_RE = /<h([23])(\s[^>]*)?>([\s\S]*?)<\/h\1>/gi;
 
-export const BASE_CSS = `
+const BASE_CSS = `
 :root{color-scheme:light dark;--fg:#1f2328;--dim:#6a737d;--bg:#fff;--line:#e6e8eb;
 --code:#f6f8fa;--accent:#3b82f6}
 @media (prefers-color-scheme:dark){:root{--fg:#e6e6e6;--dim:#9aa0a6;--bg:#1b1c1f;
@@ -102,7 +102,7 @@ export function escapeHtml(text: unknown): string {
 }
 
 /** 内联 KaTeX 样式；字体只保留 woff2 并转成 data URL。失败时返回空串。 */
-export function katexCss(): string {
+function katexCss(): string {
   let css: string;
   try {
     css = readFileSync(KATEX_CSS_PATH, "utf8");
@@ -139,7 +139,7 @@ export function sanitize(html: unknown): string {
 }
 
 /** h2/h3 ≥ 3 时在正文最上方插一个折叠目录，返回 [html, 节数]。 */
-export function withToc(answerHtml: unknown): [string, number] {
+function withToc(answerHtml: unknown): [string, number] {
   let count = 0;
   const body = String(answerHtml ?? "").replace(
     TOC_RE,

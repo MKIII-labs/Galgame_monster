@@ -15,29 +15,18 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize } from "node:path";
 import { MODEL_EXTS } from "./assets.ts";
+import { isDict, isFile } from "@gm/shared/util";
 
 export type Dict = Record<string, unknown>;
 
 export const MAX_FILE = 64 * 1024 * 1024; // 单文件上限：再大就别塞进上下文了
-export const MAX_LIST = 8; // 明细列表最多列几项
+const MAX_LIST = 8; // 明细列表最多列几项
 
 const GLB_MAGIC = "glTF";
 const CHUNK_JSON = 0x4e4f534a;
 
 /** 解析类错误：文案与 Python 的 ValueError 分支一致。 */
 class ParseError extends Error {}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
 
 function num(v: unknown): number {
   const f = Number(v);

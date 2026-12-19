@@ -28,10 +28,11 @@ import * as shots from "../computer/shots.ts";
 import { relPath, resolvePath, walk } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { snap } from "./writeTools.ts";
+import { isDict, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface MediaResult {
+interface MediaResult {
   text: string;
   undo: UndoOp[] | null;
 }
@@ -51,18 +52,6 @@ const BLANK_STD_MIN = 2.0;
 const BLANK_RANGE_MIN = 8.0;
 const BLANK_SCAN_MAX = 3000;
 const SHOTS_KEEP = 100;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
 
 function intOr(v: unknown, fallback = 0): number {
   const n = Number(v ?? 0);
@@ -480,7 +469,7 @@ export function tAudioCompare(root: unknown, args: unknown, _allowOutside = fals
 }
 
 /** 读图并压到最长边 maxSide，转 JPEG 后 base64（附图用，控制 token）。 */
-export async function b64ForVision(
+async function b64ForVision(
   path: string, maxSide = 1024,
 ): Promise<[string, string]> {
   try {

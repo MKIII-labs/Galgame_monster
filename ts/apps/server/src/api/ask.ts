@@ -4,23 +4,20 @@
  * 覆盖三种来源：chat（对话 / 编辑器旁注）、notes（笔记预览）、reader（PDF）。
  * 刻意不走 /api/chat：那条链路同会话串行、会写消息与轨迹；这里只要一次轻量调用。
  */
-import { jsonResponse } from "../http.ts";
+import { bad, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { effectiveOutputCap, getApiConf, loadConfig } from "../domain/config.ts";
 import { buildMessages } from "../domain/aside.ts";
 import * as store from "../domain/asideStore.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
 import { streamChat } from "../domain/llm/stream.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 const ACTIVE = new Map<string, number>();
 const MAX_PER_SESSION = 1;
 const MAX_GLOBAL = 4;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /** SSE 头与 /api/events 保持一致。 */
 const SSE_HEADERS: Record<string, string> = {
@@ -85,10 +82,6 @@ function threadsOp(bodyIn: unknown): Dict {
     return { ok: store.deleteThread(scope, body["thread_id"]), scope };
   }
   return { ok: false, error: `未知操作：${op}` };
-}
-
-function bad(h: { req: Request }, msg: string, code: number) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
 }
 
 function streamAnswer(h: { req: Request }, bodyIn: unknown): Response {

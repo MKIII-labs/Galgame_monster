@@ -4,7 +4,7 @@
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
-export interface MessageDoc {
+interface MessageDoc {
   name?: string;
   size?: number;
   chars?: number;
@@ -51,11 +51,6 @@ export interface Session {
   summary_upto?: number;
   summary_at?: number;
   [k: string]: unknown;
-}
-
-export interface SessionsFile {
-  current: string;
-  sessions: Session[];
 }
 
 export interface SessionsIndex {

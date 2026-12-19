@@ -3,27 +3,12 @@
  *
  * 只读读取本机 VS Code 的设置 / 快捷键路径 / 扩展清单，不修改任何文件。
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isDir, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** VS Code 用户配置目录候选（含 Insiders）。 */
 function userDirs(): string[] {

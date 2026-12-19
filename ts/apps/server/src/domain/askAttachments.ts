@@ -5,14 +5,11 @@
 import { extract as docExtract } from "./docparse.ts";
 import { ocrPdf } from "./docRead.ts";
 import { saveUpload } from "./uploads.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const ASK_DOC_MAX_CHARS = 2_000_000;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+const ASK_DOC_MAX_CHARS = 2_000_000;
 
 /** 提问卡附带的图片 / 文档（base64），只取结构正确的项。 */
 export async function buildAskAttachments(

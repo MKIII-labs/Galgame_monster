@@ -3,12 +3,12 @@
  * 对齐 app/stockkit/corporate.py。
  */
 import { StockError } from "./errors.ts";
-import { isCrypto, lotSize } from "./rules.ts";
+import { isCrypto } from "./rules.ts";
 
 type Dict = Record<string, unknown>;
 
-export const CASH_DIVIDEND = "dividend";
-export const SPLIT = "split";
+const CASH_DIVIDEND = "dividend";
+const SPLIT = "split";
 export const SUSPEND = "suspend";
 export const RESUME = "resume";
 export const KINDS = [CASH_DIVIDEND, SPLIT, SUSPEND, RESUME];
@@ -20,14 +20,6 @@ function num(v: unknown, def = 0): number {
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function roundQty(qty: unknown, symbol: string): number {
-  const q = num(qty);
-  const lot = lotSize(symbol);
-  if (lot <= 0) return Math.round(q * 1e6) / 1e6;
-  // 送转可能产生零股：只抹浮点噪声，不向下取整到手
-  return Math.round(q);
 }
 
 /** 校验并归一化一条公司行为。 */
@@ -67,7 +59,7 @@ export function normalizeAction(action: unknown, symbol = ""): Dict {
 }
 
 /** 送转 / 拆股后的 [数量, 成本价]。 */
-export function splitPosition(qty: unknown, avgCost: unknown, ratio: unknown): [number, number] {
+function splitPosition(qty: unknown, avgCost: unknown, ratio: unknown): [number, number] {
   const q = num(qty);
   const avg = num(avgCost);
   const r = num(ratio, 1);
@@ -77,7 +69,7 @@ export function splitPosition(qty: unknown, avgCost: unknown, ratio: unknown): [
 }
 
 /** 现金分红金额（负数按 0 处理）。 */
-export function dividendCash(qty: unknown, perShare: unknown): number {
+function dividendCash(qty: unknown, perShare: unknown): number {
   return Math.max(0, num(qty) * Math.max(0, num(perShare)));
 }
 
@@ -106,7 +98,4 @@ export function applyToPosition(
   return { qty: q, avg_cost: avg, cash: 0 };
 }
 
-/** 按标的最小单位取整（供调用方落库前使用）。 */
-export function roundPositionQty(qty: unknown, symbol: string): number {
-  return roundQty(qty, symbol);
-}
+

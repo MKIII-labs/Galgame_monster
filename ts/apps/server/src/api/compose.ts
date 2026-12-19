@@ -27,11 +27,12 @@ import {
   buildQualityRepairPrompt, judgeCompose, judgeEnabled, judgeFailed,
 } from "./compose/judge.ts";
 import type { JudgeResult } from "./compose/judge.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 /** 提示词版本：随响应返回，前端反馈埋点带上它，便于对比迭代效果。 */
-export const COMPOSE_PROMPT_VERSION = "compose-2026-12-08-p10";
+const COMPOSE_PROMPT_VERSION = "compose-2026-12-08-p10";
 
 /** 只取与本次输入有词面重叠的复盘，避免跨领域旧纠正污染提示词。 */
 export function pickRelevantTips(input: string, tips: Dict[], limit = 2): Dict[] {
@@ -320,10 +321,6 @@ const CHECK_RULE = "只判断、不改写。判断这条输入能否让 AI 一�
   + "rewrite 给一版改清楚后的指令：只补指代、上下文、期望产出与结构，"
   + "绝不编造原文没有的事实；没说的关键信息写成（待确认：…）。\n"
   + "rewrite 也要保持原文的分点 / 多行结构，JSON 里用 \\n 表示换行。";
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /** 动作 → 提示词规则；返回 null 表示不支持的动作。 */
 export function composeRuleFor(

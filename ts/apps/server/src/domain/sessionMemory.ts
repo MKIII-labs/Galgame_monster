@@ -40,7 +40,7 @@ const PROMPT_PATCH = "你是会话工作记忆维护器。现有工作记忆已�
   + "- 确实需要新章节时直接新增；\n"
   + "- 不要解释、不要代码块、不要输出整篇笔记。\n\n";
 
-export interface MemorySection {
+interface MemorySection {
   title: string;
   body: string;
 }
@@ -217,7 +217,7 @@ async function callModel(cfg: Dict, messages: Dict[]): Promise<string> {
 }
 
 /** 跑一次轻量模型，返回要写回会话的字段；失败返回 null。 */
-export async function buildSessionMemoryUpdate(
+async function buildSessionMemoryUpdate(
   s: Dict, cfg: Dict,
 ): Promise<Dict | null> {
   const dialog = newDialogText(s);

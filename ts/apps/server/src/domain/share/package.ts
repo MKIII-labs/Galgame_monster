@@ -4,22 +4,19 @@
  */
 import { createHash } from "node:crypto";
 import { unzipSync, zipSync } from "fflate";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const FORMAT = "gmshare";
+const FORMAT = "gmshare";
 export const VERSION = 1;
-export const MAX_ZIP = 40 * 1024 * 1024;
-export const MAX_UNZIP = 120 * 1024 * 1024;
+const MAX_ZIP = 40 * 1024 * 1024;
+const MAX_UNZIP = 120 * 1024 * 1024;
 export const MAX_FILES = 200;
 const NAME_RE = /^(?:manifest|messages)\.json$|^preview\.html$|^assets\/[A-Za-z0-9_.\-]+$/;
 
 function sha(buf: Uint8Array): string {
   return "sha256:" + createHash("sha256").update(buf).digest("hex");
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 返回 zip 字节。messages 是 dict（会被 JSON 序列化）。 */

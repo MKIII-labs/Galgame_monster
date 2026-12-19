@@ -30,8 +30,8 @@ import { dirUri, edgePath } from "./webprobe.ts";
 
 type Dict = Record<string, unknown>;
 
-export const PAGE_W = 595.28;
-export const PAGE_H = 841.89;
+const PAGE_W = 595.28;
+const PAGE_H = 841.89;
 const MX = 62.0;
 const MT = 58.0;
 const MB = 60.0;
@@ -208,7 +208,7 @@ function pngSize(png: Uint8Array): [number, number] | null {
   return [view.getUint32(16), view.getUint32(20)];
 }
 
-export interface FormulaRender {
+interface FormulaRender {
   png: Uint8Array | null;
   error: string;
 }
@@ -324,7 +324,7 @@ async function trimPng(png: Buffer): Promise<Uint8Array | null> {
  * 和 Python 的 matplotlib mathtext 是同一个位置；浏览器 / KaTeX 资源缺一不可，
  * 缺了返回明确错误（调用方据此退回文本并写进 warnings），不静默丢掉公式。
  */
-export async function renderFormulaPng(latex: unknown, timeoutSec = 60): Promise<FormulaRender> {
+async function renderFormulaPng(latex: unknown, timeoutSec = 60): Promise<FormulaRender> {
   const body = str(latex).trim();
   if (!body) return { png: null, error: "公式为空" };
   const edge = edgePath();
@@ -989,7 +989,7 @@ async function exportLayoutPdf(
   return { raw: await renderBuffer(doc), missing, warnings };
 }
 
-export interface ExportResult {
+interface ExportResult {
   raw: Buffer;
   ext: string;
   mime: string;

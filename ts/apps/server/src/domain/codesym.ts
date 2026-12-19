@@ -28,7 +28,7 @@ export const INDEX_VERSION = 5;
 export const MAX_FILES = 1500;
 export const MAX_FILE_BYTES = 512 * 1024;
 export const MAX_REFS_PER_FILE = 600;
-export const MAX_JS_TEXT = 256 * 1024;
+const MAX_JS_TEXT = 256 * 1024;
 
 const PY_EXT = new Set([".py", ".pyw"]);
 const JS_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
@@ -75,9 +75,9 @@ const PY_CLASS_RE = /^class\s+([A-Za-z_]\w*)/;
 const PY_REF = /[A-Za-z_]\w*/g;
 const PY_CALL = /([A-Za-z_]\w*)\s*\(/g;
 
-export type Confidence = "low" | "high";
+type Confidence = "low" | "high";
 
-export interface SymbolDef {
+interface SymbolDef {
   name: string;
   qual: string;
   kind: "def" | "class";
@@ -89,19 +89,19 @@ export interface SymbolDef {
   confidence: Confidence;
 }
 
-export interface SymbolRef {
+interface SymbolRef {
   name: string;
   qual: string;
   line: number;
   confidence: Confidence;
 }
 
-export interface ImportItem {
+interface ImportItem {
   local: string;
   target: string;
 }
 
-export interface FileData {
+interface FileData {
   lang: "py" | "js";
   defs: SymbolDef[];
   refs: SymbolRef[];
@@ -117,13 +117,13 @@ interface SymbolNode {
   imports: Array<[string, ImportItem]>;
 }
 
-export interface Hits {
+interface Hits {
   defs: Array<[string, SymbolDef]>;
   refs: Array<[string, SymbolRef]>;
   calls: Array<[string, SymbolRef]>;
 }
 
-export interface LookupResult extends Hits {
+interface LookupResult extends Hits {
   total: number;
   parsed: number;
   known: boolean;

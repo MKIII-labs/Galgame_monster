@@ -9,7 +9,7 @@
 
 type Dict = Record<string, unknown>;
 
-export interface ReferencesInfo {
+interface ReferencesInfo {
   entries: Dict[];
   cited: Dict[];
 }

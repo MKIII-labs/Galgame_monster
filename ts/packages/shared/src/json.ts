@@ -14,8 +14,6 @@ import {
 const CACHE_MAX = 64;
 /** path -> { mtimeMs, data }（Map 的插入顺序即 LRU 顺序） */
 const cache = new Map<string, { mtimeMs: number; data: unknown }>();
-/** 常读大文件不参与淘汰（与 Python 的 _json_pinned 一致） */
-const pinned = new Set<string>();
 
 function block(ms: number): void {
   const end = Date.now() + ms;
@@ -32,20 +30,10 @@ function remember(path: string, mtimeMs: number, data: unknown): void {
   cache.delete(path);
   cache.set(path, { mtimeMs, data });
   while (cache.size > CACHE_MAX) {
-    let victim: string | undefined;
-    for (const key of cache.keys()) {
-      if (!pinned.has(key)) {
-        victim = key;
-        break;
-      }
-    }
+    const victim = cache.keys().next().value;
     if (victim === undefined) break;
     cache.delete(victim);
   }
-}
-
-export function pinJson(path: string): void {
-  pinned.add(path);
 }
 
 export function readJson<T = unknown>(path: string, fallback: T): T {

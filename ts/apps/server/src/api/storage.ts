@@ -15,12 +15,12 @@ import { gateStats } from "../domain/agent/commandGate.ts";
 import {
   applyOrphan,
   applyRow,
-  backupStamp,
   moveEventBackups,
   plan as prunePlan,
   scanEventBackups,
   scanOrphans,
 } from "../domain/eventPrune.ts";
+import { compactStamp } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -44,13 +44,6 @@ function storeSize(): number {
   return total;
 }
 
-function stamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-`
-    + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
 route("/api/storage/compact")(async (h) => {
   const body = await h.body();
   const apply = Boolean(body["apply"]);
@@ -61,7 +54,7 @@ route("/api/storage/compact")(async (h) => {
   let after = Buffer.byteLength(pyDumps(data), "utf8");
   if (apply && stats.messages) {
     if (existsSync(STORE_DIR)) {
-      backup = `${STORE_DIR}.bak-${stamp()}`;
+      backup = `${STORE_DIR}.bak-${compactStamp()}`;
       cpSync(STORE_DIR, backup, { recursive: true });
       pruneSessionBackups(DATA_DIR);
     }
@@ -204,7 +197,7 @@ function maintenance(events: boolean, orphans: boolean, apply: boolean): Dict {
     moved: 0,
   };
   if (!apply) return out;
-  const backup = join(DATA_DIR, "event_prune_backup", backupStamp());
+  const backup = join(DATA_DIR, "event_prune_backup", compactStamp());
   out["done"] = todo.length ? applyEventPrune(data, todo, backup) : 0;
   out["moved"] = orph.length ? applyOrphans(orph, backup) : 0;
   out["backup"] = todo.length || orph.length ? backup : "";
@@ -278,7 +271,7 @@ route("/api/storage/archive-event-backups")(async (h) => {
       h.req,
     );
   }
-  const backup = join(DATA_DIR, "event_prune_backup", `events-old-${backupStamp()}`);
+  const backup = join(DATA_DIR, "event_prune_backup", `events-old-${compactStamp()}`);
   const [moved, movedBytes] = moveEventBackups(rows, backup);
   return jsonResponse(
     { ok: true, apply, count: rows.length, bytes, moved, moved_bytes: movedBytes, backup },

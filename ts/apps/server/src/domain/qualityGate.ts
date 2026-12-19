@@ -22,22 +22,23 @@ import {
 import { normalizeShellMode, runCommand } from "./agent/exec.ts";
 import { finalizeToolText, runReadTool, toolResultOk } from "./agent/runTool.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 export const MAX_ROUNDS = 12;              // 验收代理自己的工具轮次上限（0 = 不限）
-export const RUN_TIMEOUT = 180;            // 单次验收最长多久（秒）
-export const MAX_BRIEF_TOOLS = 40;         // 工具流水最多列多少条
-export const MAX_CRITERIA = 12;            // 验收项最多几条
-export const MAX_CHECKS = 8;               // 计划里自带的验收条件最多核对几条
-export const MAX_CHALLENGES = 2;           // 每回合最多申诉几条
+const RUN_TIMEOUT = 180;            // 单次验收最长多久（秒）
+const MAX_BRIEF_TOOLS = 40;         // 工具流水最多列多少条
+const MAX_CRITERIA = 12;            // 验收项最多几条
+const MAX_CHECKS = 8;               // 计划里自带的验收条件最多核对几条
+const MAX_CHALLENGES = 2;           // 每回合最多申诉几条
 
 // 验收项来源 / 强度：
 //   user     = 用户任务里明确要求的结果（锁定：不可删、不可降级、不可申诉）
 //   plan     = 计划里写明的验收条件（blocking，但主模型可以申诉）
 //   reviewer = 验收代理自行补充的检查（默认 advisory，只进建议，不否决交付）
 export const SOURCES = ["user", "plan", "reviewer"] as const;
-export const SEVERITIES = ["blocking", "advisory"] as const;
+const SEVERITIES = ["blocking", "advisory"] as const;
 
 // 申诉类型：主模型必须说明「为什么这一项在实际环境下不该判不通过」。
 export const CHALLENGE_KINDS = [
@@ -57,7 +58,7 @@ export const DENY_TOOLS = new Set<string>([
   "plan", "agent", "workflow", "utility",
 ]);
 
-export const REVIEW_SYSTEM = [
+const REVIEW_SYSTEM = [
   "你是独立的验收代理。你不是主代理：不要接着做任务，只负责判定交付是否真的达标。",
   "你有和主代理相同的工具权限（读文件 / 写文件 / 跑命令），但原则上**不要改文件**；"
   + "只有在验证必须时（例如跑测试、生成对比图）才执行命令，每次都会经过用户审批。",
@@ -104,7 +105,7 @@ export const REVIEW_SYSTEM = [
   + "gaps 最多 5 条，按影响从大到小排。",
 ].join("\n");
 
-export const FACTS_ONLY_NOTE =
+const FACTS_ONLY_NOTE =
   "本轮你没有可用的工具，只能依据下面列出的客观事实判定；"
   + "事实里没有覆盖到的验收项一律写 passed=false（evidence 写「未核实」）。";
 
@@ -154,10 +155,6 @@ const NON_RETRYABLE = new RegExp(
   + "禁止访问|密钥 / 凭据|需要管理员|没有权限|拒绝 1024",
   "i",
 );
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function str(v: unknown): string {
   return v === null || v === undefined ? "" : String(v);
@@ -350,7 +347,7 @@ export function uncoveredChecks(checks: unknown, criteria: unknown): Dict[] {
   return out;
 }
 
-export interface FactsOpts {
+interface FactsOpts {
   toolLog?: unknown;
   plan?: unknown;
   criteria?: unknown;
@@ -713,7 +710,7 @@ export function allowedNames(schemas: unknown): Set<string> {
   return names;
 }
 
-export interface BriefOpts {
+interface BriefOpts {
   task?: unknown;
   planText?: unknown;
   toolLog?: unknown;
@@ -797,29 +794,29 @@ export function buildBrief(opts: BriefOpts = {}): string {
 // ---------------------------------------------------------------- 模型 / 工具
 
 /** 与 Python stop_event 对齐：只需要 is_set()。 */
-export interface ReviewStopEvent {
+interface ReviewStopEvent {
   isSet(): boolean;
 }
 
-export interface ReviewChatResult {
+interface ReviewChatResult {
   visible?: string;
   tool_calls?: Array<{ tool?: string; args?: Dict }>;
   usage?: Dict;
 }
 
-export type ReviewChatFn = (
+type ReviewChatFn = (
   ctx: ReviewCtx,
   messages: Dict[],
   schemas: Dict[],
   stop: ReviewStopEvent | null,
 ) => ReviewChatResult | Promise<ReviewChatResult>;
 
-export type ReviewToolFn = (
+type ReviewToolFn = (
   name: string,
   args: Dict,
 ) => [boolean, string] | Promise<[boolean, string]>;
 
-export interface ReviewCtx {
+interface ReviewCtx {
   sandbox?: string;
   sessionId?: string;
   apiKey?: string;
@@ -839,7 +836,7 @@ export interface ReviewCtx {
   timeout?: unknown;
 }
 
-export interface ReviewRunResult {
+interface ReviewRunResult {
   ok: boolean;
   report: Dict | null;
   raw: string;

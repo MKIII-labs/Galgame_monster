@@ -14,10 +14,10 @@ import { ensureUndoLoaded, undoOldContent } from "./agent/undoStore.ts";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_DIFF_CHARS = 60000;
-export const MAX_FILE_DIFF = 12000;
-export const REVIEW_MAX_TOKENS = 1600;
-export const MESSAGE_MAX_TOKENS = 240;
+const MAX_DIFF_CHARS = 60000;
+const MAX_FILE_DIFF = 12000;
+const REVIEW_MAX_TOKENS = 1600;
+const MESSAGE_MAX_TOKENS = 240;
 
 function readText(p: string): string {
   try {

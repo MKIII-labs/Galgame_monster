@@ -6,6 +6,7 @@ import { quickChat } from "../../domain/llm/quick.ts";
 import { loadsLoose } from "../../domain/agent/registry.ts";
 import { parseRubric, RUBRIC_KEYS } from "./validate.ts";
 import type { Rubric } from "./validate.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -14,7 +15,7 @@ export interface JudgeResult {
   reason: string;
 }
 
-export interface JudgeOptions {
+interface JudgeOptions {
   apiKey: string;
   apiUrl: string;
   apiModel: string;
@@ -27,10 +28,6 @@ export interface JudgeOptions {
   /** 生成模型声明的推断与缺口：评审据此区分“已声明未知”和“凭空编造”。 */
   assumptions?: string[];
   gaps?: string[];
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 export function judgeEnabled(cfg: Dict): boolean {

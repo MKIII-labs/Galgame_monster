@@ -59,7 +59,7 @@ function pad(n: number): string {
 }
 
 /** 把通知内容写成 UTF-8 JSON，供 notify.ps1 读取；返回绝对路径。 */
-export function writePayload(
+function writePayload(
   taskId: unknown, title: string, text: string, repeat = "",
 ): string {
   mkdirSync(NOTIFY_DIR, { recursive: true });
@@ -68,11 +68,11 @@ export function writePayload(
   return path;
 }
 
-export function payloadPath(taskId: unknown): string {
+function payloadPath(taskId: unknown): string {
   return join(NOTIFY_DIR, `${String(taskId)}.json`);
 }
 
-export function taskName(taskId: unknown): string {
+function taskName(taskId: unknown): string {
   return TASK_PREFIX + String(taskId);
 }
 

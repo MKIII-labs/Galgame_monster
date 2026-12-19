@@ -2,10 +2,11 @@
  * 读取权限规则文件：对齐 app/agent/rules.py（.gm/agent-rules.json + data/agent-rules.json）。
  * 只实现「读取 / 合并 / 匹配」，写入与命令的判定留给后续切片。
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { cleanSandbox } from "../agent.ts";
+import { isFile } from "@gm/shared/util";
 
 export interface RuleSet {
   allow: string[];
@@ -27,14 +28,6 @@ export function rulesPath(sandbox: unknown): string {
 /** 全局规则文件：写在 data/ 下，对所有项目生效。 */
 export function globalRulesPath(): string {
   return join(DATA_DIR, "agent-rules.json");
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
 }
 
 function strList(v: unknown): string[] {

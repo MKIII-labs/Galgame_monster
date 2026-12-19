@@ -8,9 +8,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 
-export const DEFAULT_MAX = 50000;
-export const DEFAULT_KEEP = 400;
-export const DEFAULT_MB = 256;
+const DEFAULT_KEEP = 400;
+const DEFAULT_MB = 256;
 
 const LOC_RE = /^sp_[0-9a-f]{10}$/;
 
@@ -96,7 +95,7 @@ export function keyLines(text: string, limit = 20, maxChars = 200): string[] {
   return out;
 }
 
-export interface SpillHit {
+interface SpillHit {
   line: number;
   offset: number;
   text: string;

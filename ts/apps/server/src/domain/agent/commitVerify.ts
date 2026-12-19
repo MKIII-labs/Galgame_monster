@@ -12,7 +12,7 @@ import { cmdEnv } from "./exec.ts";
 const VERIFY_MAX_TESTS = 6;
 const VERIFY_TIMEOUT = 120;
 
-export interface VerifyResult {
+interface VerifyResult {
   ok: boolean;
   note: string;
 }

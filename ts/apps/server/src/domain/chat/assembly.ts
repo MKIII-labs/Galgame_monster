@@ -16,9 +16,9 @@ import * as searchLedger from "../agent/searchLedger.ts";
 
 type Dict = Record<string, unknown>;
 
-export const GLOBAL_RULES_HEAD = "【全局规则（必须遵守；与本轮用户消息冲突时以本轮为准）】";
-export const SCENE_HEAD = "【场景模板（系统默认补充；被全局规则覆盖）】";
-export const EXECUTION_RULES =
+const GLOBAL_RULES_HEAD = "【全局规则（必须遵守；与本轮用户消息冲突时以本轮为准）】";
+const SCENE_HEAD = "【场景模板（系统默认补充；被全局规则覆盖）】";
+const EXECUTION_RULES =
   "\n\n【执行纪律（每轮适用）】\n"
   + "1. 回答前先判断：本轮是否推进了全局规则里的目标？偏离就先纠正。\n"
   + "2. 规则要求证据时，只使用对话、记忆、工具结果里的事实；没有就说「证据不足」。\n"
@@ -93,7 +93,7 @@ export function baseSystemFixed(s: Session | null): string {
   return fixed;
 }
 
-export interface SystemPartsOptions {
+interface SystemPartsOptions {
   /** 用户手动规则（profile.manual）；不传则从 profile 读。 */
   profileManual?: string;
   /** 记忆工具静态说明（buildToolPrompt(parts=true)[0]）。 */
@@ -268,7 +268,7 @@ function compactHistoryAssistant(m: Dict, digestChars: number): string | null {
   return "【本回合过程摘要】" + proc + "\n\n" + texts[texts.length - 1];
 }
 
-export interface BuildContextOptions {
+interface BuildContextOptions {
   /**
    * 历史附图：把最近几条带图消息的图片重新作为多模态 content 附上。
    * 返回 content parts；返回 null / 空数组时退回纯文本。

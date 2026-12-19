@@ -12,14 +12,14 @@ import { unzipSync } from "fflate";
 import iconv from "iconv-lite";
 import { extractText } from "unpdf";
 
-export interface ExtractResult {
+interface ExtractResult {
   /** null 表示不支持 / 解析失败，具体原因看 warn */
   text: string | null;
   warn: string;
 }
 
 /** 扫描件逐页 OCR 回调：返回 [正文, 警告, 成功页数]。 */
-export type PdfOcr = (raw: Uint8Array) => Promise<[string, string, number]>;
+type PdfOcr = (raw: Uint8Array) => Promise<[string, string, number]>;
 
 const TEXT_EXT = new Set([
   ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
@@ -279,7 +279,7 @@ export async function pdfPageText(raw: Uint8Array, page: number): Promise<string
   }
 }
 
-export interface PdfPageSlice {
+interface PdfPageSlice {
   page: number;
   total: number;
   text: string;

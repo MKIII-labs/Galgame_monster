@@ -5,6 +5,7 @@
  * 前端展示的是「变更前整块在上、变更后整块在下」，未改动的上下文行也属于块，
  * 因此每行还要带种类（ctx / del / ins）。
  */
+import { intOf as intOr } from "@gm/shared/util";
 
 // 超大文件不做逐行对齐：这种规模下把界面拖住。
 // 40000 = 两边行数之和；实测 ~1.3 万行的 NOTES.md（两边合计 ~2.6 万行）逐行 diff 只需约 140ms，
@@ -18,11 +19,6 @@ function linesOf(text: unknown): string[] {
   const t = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   if (!t) return [];
   return t.split("\n");
-}
-
-function intOr(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 /** Python difflib.SequenceMatcher（无 junk、autojunk=False）的最小移植。 */
@@ -125,7 +121,7 @@ class SequenceMatcher {
   }
 }
 
-export interface DiffHunk {
+interface DiffHunk {
   old_start: number;
   new_start: number;
   old: string[];
@@ -135,7 +131,7 @@ export interface DiffHunk {
   gap_before: number;
 }
 
-export interface DiffResult {
+interface DiffResult {
   hunks: DiffHunk[];
   adds: number;
   dels: number;

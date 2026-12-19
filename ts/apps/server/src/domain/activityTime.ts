@@ -5,7 +5,7 @@
  * 持久化与聚合逻辑在 activity.ts。
  */
 
-export const ACTIVITY_CATEGORIES = [
+const ACTIVITY_CATEGORIES = [
   "chat", "code", "learn", "work", "hall", "system", "other",
 ] as const;
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];

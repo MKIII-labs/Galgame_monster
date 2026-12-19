@@ -91,11 +91,6 @@ function ideAnyGroupOpen(rel) {
   return Object.keys(groups).some((k) => (groups[k].tabs || []).includes(rel)
     || (groups[k].md && groups[k].mdRel === rel));
 }
-function ideActiveEditorFocused() {
-  const ed = state.ideEditor;
-  return !!(ed && typeof ed.hasTextFocus === 'function' && ed.hasTextFocus());
-}
-
 /* 切换当前分组：只做焦点/视觉同步，不重新打开文件，也不抢输入焦点 */
 function ideSetActiveGroup(gid) {
   const groups = ideGroupsInit();
@@ -3967,12 +3962,6 @@ function ideMdOpenToSide() {
   const target = origin === 'left' ? 'right' : 'left';
   ideSetActiveGroup(target);
   ideMdOpenTab(target, rel);
-}
-
-function ideMdClose() {
-  const box = document.getElementById('ide-md');
-  const g = box ? (ideGroupOfWrap(box.parentElement) || ideGroup()) : ideGroup();
-  ideMdCloseTab(g.id);
 }
 
 function ideMdSchedule() {

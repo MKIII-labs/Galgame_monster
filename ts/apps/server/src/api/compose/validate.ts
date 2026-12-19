@@ -16,12 +16,12 @@ export const RUBRIC_KEYS = [
 
 export type Rubric = Record<(typeof RUBRIC_KEYS)[number], number>;
 
-export interface ParseRubric {
+interface ParseRubric {
   rubric: Rubric | null;
   missing: string[];
 }
 
-export interface ValidateInput {
+interface ValidateInput {
   action: string;
   style: string;
   original: string;
@@ -37,7 +37,7 @@ export interface ValidateInput {
   structure?: boolean;
 }
 
-export interface ValidateResult {
+interface ValidateResult {
   violations: string[];
   warnings: string[];
 }

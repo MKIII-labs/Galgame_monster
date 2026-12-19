@@ -6,12 +6,10 @@
  * 读取优先级：项目 .trae/agents > 本应用 data/agents > 用户级 ~/.trae-cn/agents > 内置。
  */
 import {
-  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -19,6 +17,8 @@ import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { parse } from "./skills.ts";
+import { isFile } from "@gm/shared/util";
+import { isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -41,9 +41,9 @@ const DEFS = legacy.agent_defs as unknown as {
   max_turns_limit: number;
 };
 
-export const AGENTS_DIR = join(DATA_DIR, "agents");
-export const USER_AGENTS_DIR = join(homedir(), ".trae-cn", "agents");
-export const PROJECT_AGENTS_REL = join(".trae", "agents");
+const AGENTS_DIR = join(DATA_DIR, "agents");
+const USER_AGENTS_DIR = join(homedir(), ".trae-cn", "agents");
+const PROJECT_AGENTS_REL = join(".trae", "agents");
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 const READ_ONLY_TOOLS = new Set(DEFS.read_only_tools);
@@ -208,22 +208,6 @@ function scopeDirs(sandbox = ""): string[] {
   if (sb) dirs.push(join(sb, PROJECT_AGENTS_REL));
   dirs.push(AGENTS_DIR, USER_AGENTS_DIR);
   return dirs;
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(path: string): boolean {
-  try {
-    return existsSync(path) && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /** 对齐 Python 文本模式的 universal newlines：\r\n / \r → \n。 */

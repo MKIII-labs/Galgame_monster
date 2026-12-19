@@ -4,14 +4,11 @@
  * 只做「请求体 / 流式事件」的最薄转换；工具解析、记忆块、压缩等业务侧完全复用。
  */
 import { stripLoneSurrogates } from "../textclip.ts";
+import { isDict } from "@gm/shared/util";
 
-export const ANTHROPIC_VERSION = "2023-06-01";export const DEFAULT_MAX_TOKENS = 4096;
+const ANTHROPIC_VERSION = "2023-06-01";export const DEFAULT_MAX_TOKENS = 4096;
 
 type Dict = Record<string, unknown>;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /**
  * 发给上游的 JSON 序列化：顺手把落单的 UTF-16 代理项换成 U+FFFD。
@@ -63,7 +60,7 @@ export function anthropicHeaders(apiKey: unknown): Record<string, string> {
 }
 
 /** OpenAI 风格 content -> Anthropic content。 */
-export function toAnthropicContent(content: unknown): unknown {
+function toAnthropicContent(content: unknown): unknown {
   if (typeof content === "string") return content;
   if (content === null || content === undefined) return "";
   if (!Array.isArray(content)) return pyDumps(content);
@@ -97,7 +94,7 @@ export function toAnthropicContent(content: unknown): unknown {
   return blocks;
 }
 
-export function splitSystem(messages: unknown): [string, Array<Dict>] {
+function splitSystem(messages: unknown): [string, Array<Dict>] {
   const sysText: string[] = [];
   const conv: Array<Dict> = [];
   for (const m of Array.isArray(messages) ? messages : []) {
@@ -147,7 +144,7 @@ function markLastCacheable(conv: Array<Dict>): boolean {
   return false;
 }
 
-export interface AnthropicBodyOpts {
+interface AnthropicBodyOpts {
   max_tokens?: number;
   think?: unknown;
   stream?: boolean;
@@ -186,7 +183,7 @@ export function anthropicBody(model: string, messages: unknown, opts: AnthropicB
   return body;
 }
 
-export function toAnthropicTool(schema: unknown): Dict | null {
+function toAnthropicTool(schema: unknown): Dict | null {
   if (!isDict(schema)) return null;
   const fn: Dict = isDict(schema["function"]) ? (schema["function"] as Dict) : schema;
   const name = String(fn["name"] ?? "").trim();
@@ -230,7 +227,7 @@ export function isDone(obj: unknown): boolean {
   return isDict(obj) && obj["type"] === "message_stop";
 }
 
-export type Delta = [text: string, reasoning: string, finish: string | null, usage: unknown];
+type Delta = [text: string, reasoning: string, finish: string | null, usage: unknown];
 
 export function delta(obj: unknown): Delta | null {
   if (!isDict(obj)) return null;

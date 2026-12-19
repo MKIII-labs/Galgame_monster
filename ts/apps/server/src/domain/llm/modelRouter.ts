@@ -9,13 +9,13 @@ import {
 
 type Dict = Record<string, unknown>;
 
-export interface MainModel {
+interface MainModel {
   apiKey: string;
   apiUrl: string;
   apiModel: string;
 }
 
-export interface ModelTarget {
+interface ModelTarget {
   name: "chat" | "light";
   kind: "openai" | "anthropic";
   key: string;

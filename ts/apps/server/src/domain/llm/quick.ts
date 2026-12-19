@@ -98,7 +98,7 @@ export class QuickChatError extends Error {
   }
 }
 
-export interface QuickChatOptions {
+interface QuickChatOptions {
   apiKey: string;
   apiUrl: string;
   apiModel: string;

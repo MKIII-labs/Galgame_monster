@@ -10,13 +10,14 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { relPath } from "./agent/sandbox.ts";
 import { readTextFile } from "./agent/io.ts";
 import { runProcess } from "./processRunner.ts";
+import { isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 export const TIMEOUT = 180;
-export const MAX_LOG = 20000;
+const MAX_LOG = 20000;
 export const MAX_ERRORS = 40;
-export const AUX_EXTS = [
+const AUX_EXTS = [
   ".aux", ".log", ".out", ".toc", ".lof", ".lot", ".fls", ".fdb_latexmk",
   ".synctex.gz", ".synctex", ".bbl", ".blg", ".nav", ".snm", ".vrb", ".xdv",
   ".ilg", ".ind", ".idx", ".glo", ".gls", ".glg", ".run.xml", ".bcf",
@@ -61,7 +62,7 @@ export function findEngine(cfgIn: unknown): [string, string] {
 }
 
 /** 从日志里抽错误：-file-line-error 与传统 `! ...` + `l.N` 两种格式。 */
-export function parseErrors(logIn: unknown): Dict[] {
+function parseErrors(logIn: unknown): Dict[] {
   const out: Dict[] = [];
   const seen = new Set<string>();
   const lines = String(logIn ?? "").split(/\r?\n/);
@@ -100,7 +101,7 @@ export function parseErrors(logIn: unknown): Dict[] {
   return out;
 }
 
-export function parseWarnings(logIn: unknown): string[] {
+function parseWarnings(logIn: unknown): string[] {
   const out: string[] = [];
   for (const ln of String(logIn ?? "").split(/\r?\n/)) {
     if (ln.startsWith("LaTeX Warning:") || /^Package \S+ Warning:/.test(ln)) {
@@ -117,14 +118,6 @@ function readIfExists(path: string): string {
     return readTextFile(path, 2 * 1024 * 1024).text;
   } catch {
     return "";
-  }
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
   }
 }
 

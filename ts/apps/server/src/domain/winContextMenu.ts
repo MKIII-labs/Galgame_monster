@@ -18,7 +18,7 @@ const TARGETS: Array<[string, string]> = [
 ];
 const CACHE_MS = 30_000;
 
-export interface ContextMenuStatus {
+interface ContextMenuStatus {
   installed: boolean;
   command: string;
   supported: boolean;

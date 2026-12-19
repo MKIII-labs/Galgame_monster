@@ -24,11 +24,12 @@ import { buildHtml, sanitize } from "./render.ts";
 import { redactHtml } from "./redact.ts";
 import * as pkg from "./package.ts";
 import { htmlToPng } from "./image.ts";
+import { compactStamp } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const SHARE_DIR = resolve(DATA_DIR, "shares");
-export const IMPORT_DIR = join(SHARE_DIR, "imported");
+const SHARE_DIR = resolve(DATA_DIR, "shares");
+const IMPORT_DIR = join(SHARE_DIR, "imported");
 const LEGACY_EXPORT_DIR = join(SHARE_DIR, "exports");
 
 function downloadsDir(): string {
@@ -44,10 +45,10 @@ function downloadsDir(): string {
   return home;
 }
 
-export const DEFAULT_EXPORT_DIR = join(downloadsDir(), "Galgame Monster 分享");
+const DEFAULT_EXPORT_DIR = join(downloadsDir(), "Galgame Monster 分享");
 export const EXPORT_DIR = DEFAULT_EXPORT_DIR;
 
-export const MAX_HTML = 8 * 1024 * 1024;
+const MAX_HTML = 8 * 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_\-]{6,40}$/;
 export const EXPORT_RE = /^sh_[a-f0-9]{8,16}\.(?:html|png|gmshare)$/;
 const TITLE_RE = /<title[^>]*>([\s\S]{0,200}?)<\/title>/i;
@@ -57,13 +58,6 @@ function stampDate(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-function stampName(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-`
-    + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
 // ---------------- 旧版：本机预览页 ----------------
@@ -104,7 +98,7 @@ function titleOf(payload: Dict): string {
 }
 
 /** 返回 {html, report, sections, title}；预览与导出共用同一份。 */
-export function buildDocument(
+function buildDocument(
   payload: Dict,
   redact = true,
 ): { html: string; report: Dict; sections: number; title: string } {
@@ -178,7 +172,7 @@ export function exportPath(name: unknown): string {
 }
 
 export function defaultName(fmt = "html"): string {
-  return `分享-${stampName()}${EXT_OF[fmt] ?? ".html"}`;
+  return `分享-${compactStamp()}${EXT_OF[fmt] ?? ".html"}`;
 }
 
 /** 系统「另存为」对话框：TS 迁移期不接 GUI，返回 null 让调用方走默认目录。 */

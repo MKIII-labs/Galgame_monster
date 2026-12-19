@@ -46,7 +46,7 @@ const UIA_HINT = "桌面操作依赖 Windows UIA（PowerShell + System.Windows.A
   + "当前环境无法加载 UIAutomationClient。请确认在 Windows 上运行，"
   + "并允许 PowerShell 加载 .NET 程序集后重启应用。";
 
-export interface WindowInfo {
+interface WindowInfo {
   hwnd: number;
   pid: number;
   exe: string;
@@ -92,7 +92,7 @@ export interface SnapshotData {
   texts: string[];
 }
 
-export interface BuiltSnapshot {
+interface BuiltSnapshot {
   data: SnapshotData;
   refs: Map<number, SnapshotItem>;
 }
@@ -152,7 +152,7 @@ export function enabled(): boolean {
 }
 
 /** 无限制：不检查 exe 白名单（提权窗口 / 密码框等硬限制仍生效）。 */
-export function unrestrictedEnabled(): boolean {
+function unrestrictedEnabled(): boolean {
   return Boolean(cfg()["computer_desktop_unrestricted"]);
 }
 

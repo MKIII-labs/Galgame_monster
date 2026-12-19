@@ -19,6 +19,8 @@ import { join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
 import { edgePath } from "./webprobe.ts";
 import { runProcess } from "./processRunner.ts";
+import { isDict, isFile } from "@gm/shared/util";
+import { compactStamp } from "@gm/shared/util";
 
 export type Dict = Record<string, unknown>;
 
@@ -26,40 +28,28 @@ export type Dict = Record<string, unknown>;
 // 与 Python 版按文件位置推导 ROOT 的行为一致。
 const MODULE_ROOT = resolve(import.meta.dir, "../../../../..");
 const PRIMARY_SKILL_DIR = resolve(ROOT, "vendor", "archify");
-export const SKILL_DIR = isFile(resolve(PRIMARY_SKILL_DIR, "bin", "archify.mjs"))
+const SKILL_DIR = isFile(resolve(PRIMARY_SKILL_DIR, "bin", "archify.mjs"))
   ? PRIMARY_SKILL_DIR
   : resolve(MODULE_ROOT, "vendor", "archify");
-export const BIN = resolve(SKILL_DIR, "bin", "archify.mjs");
+const BIN = resolve(SKILL_DIR, "bin", "archify.mjs");
 export const PACKAGE = resolve(SKILL_DIR, "package.json");
 
 export const DIAGRAM_TYPES = [
   "architecture", "workflow", "sequence", "dataflow", "lifecycle",
   "erd", "tree", "class", "timeline", "waterfall", "explainer",
 ] as const;
-export const MARKDOWN_TYPES = new Set(["explainer"]); // 其余图型都用 JSON 候选
+const MARKDOWN_TYPES = new Set(["explainer"]); // 其余图型都用 JSON 候选
 
-export const MAX_CANDIDATE = 4 * 1024 * 1024; // 候选文件上限
-export const MAX_SCHEMA_CHARS = 26000; // schema + 示例回灌上限
-export const MAX_EXAMPLE_CHARS = 12000;
+const MAX_CANDIDATE = 4 * 1024 * 1024; // 候选文件上限
+const MAX_SCHEMA_CHARS = 26000; // schema + 示例回灌上限
+const MAX_EXAMPLE_CHARS = 12000;
 export const DEFAULT_TIMEOUT = 180;
 export const MAX_TIMEOUT = 600;
-export const GATE_ORDER = ["validate", "deliver", "check", "browser-check"] as const;
+const GATE_ORDER = ["validate", "deliver", "check", "browser-check"] as const;
 
 // Viewer 的按钮 / 图例 / 提示等界面文案由 meta.locale 决定（vendor/archify/locales）。
 // 上游默认 en；这里统一补 zh-CN，候选里显式写了 locale 的保持原样。
-export const DEFAULT_LOCALE = "zh-CN";
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+const DEFAULT_LOCALE = "zh-CN";
 
 /** 读文本；cap>0 时截断并标注。 */
 export function readText(path: string, cap = 0): string {
@@ -100,7 +90,7 @@ function which(cmd: string): string {
   return "";
 }
 
-export function nodePath(): string {
+function nodePath(): string {
   return which("node");
 }
 
@@ -440,16 +430,9 @@ export async function doctor(): Promise<string> {
   return body ? body.slice(-3000) : `❌ doctor 没有输出（exit=${String(res.code)}）`;
 }
 
-function stampNow(): string {
-  const d = new Date();
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`
-    + `-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
 /** 没给 output 时的默认位置：沙箱内 .archify/<type>-<时间>/<type>.html。 */
 export function defaultOutput(kind: unknown, sandbox: string): string {
-  const stamp = stampNow();
+  const stamp = compactStamp();
   const safe = String(kind || "diagram").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 30);
   return join(sandbox, ".archify", `${safe}-${stamp}`, `${safe}.html`);
 }
@@ -473,7 +456,7 @@ export function workspaceRoot(sid: unknown): string {
 
 // 产物在对话里用 iframe 内嵌：iframe 不能跨文档量高度，注入一段脚本
 // 把自身 scrollHeight postMessage 给父窗口，前端据此调高度。
-export const HEIGHT_JS = Buffer.from(`<script>
+const HEIGHT_JS = Buffer.from(`<script>
 (function () {
   if (window.parent === window) return;
   function send() {
@@ -519,7 +502,7 @@ export function viewUrl(sid: unknown, rel: unknown): string {
 
 /** 把模型内联给的候选写到沙箱内，返回候选文件绝对路径。 */
 export function prepareInline(kind: unknown, text: unknown, sandbox: string): string {
-  const stamp = stampNow();
+  const stamp = compactStamp();
   const safe = String(kind || "diagram").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 30);
   const folder = join(sandbox, ".archify", `${safe}-${stamp}`);
   mkdirSync(folder, { recursive: true });

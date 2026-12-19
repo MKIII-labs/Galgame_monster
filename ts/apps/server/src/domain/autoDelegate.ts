@@ -9,7 +9,7 @@ import type { ExploreCtx } from "./explore.ts";
 
 type Dict = Record<string, unknown>;
 
-export const READ_TOOLS = new Set([
+const READ_TOOLS = new Set([
   "read_file", "read_files", "list_dir", "search_files", "search_code",
   "repo_map", "code_context", "impact", "find_symbol",
   "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
@@ -17,10 +17,10 @@ export const READ_TOOLS = new Set([
   "git_status", "git_diff", "git_log", "web_search", "fetch_url",
   "read_tool_result",
 ]);
-export const DELEGATE_TOOLS = new Set([
+const DELEGATE_TOOLS = new Set([
   "delegate", "explore", "explore_followup", "workflow_run",
 ]);
-export const READ_NUDGE_AT = 4;
+const READ_NUDGE_AT = 4;
 
 const TASK_RE = new RegExp(
   "实现|重构|重写|修复|排查|优化|改造|升级|接入|迁移|新增|添加|删除|拆分|合并"
@@ -34,7 +34,7 @@ function str(v: unknown): string {
 }
 
 /** 当前启用且定义没坏的子代理。 */
-export function enabledAgents(sandbox = ""): Dict[] {
+function enabledAgents(sandbox = ""): Dict[] {
   return listAgents(sandbox)
     .filter((a) => a.enabled && !a.error)
     .map((a) => a as unknown as Dict);

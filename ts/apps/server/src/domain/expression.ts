@@ -5,19 +5,16 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DATA_DIR, readJson } from "@gm/shared";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 /** Python 版落在项目 data/ 下；TS 统一跟随 GM_DATA_DIR，便于测试隔离。 */
-export const EXPRESSION_FILE = resolve(DATA_DIR, "expression_tips.json");
-export const MAX_TIPS = 20;
+const EXPRESSION_FILE = resolve(DATA_DIR, "expression_tips.json");
+const MAX_TIPS = 20;
 
 const CORRECT_RE = /不是(?:这个|这|我(?:说|要|指)的)|我没说|理解错|误解|搞错|改错|弄错|我是说|我的意思|不是让你|不要(?:动|改|碰)|别(?:动|改|碰)|重(?:来|新做)/;
 const MIN_FIX = 4;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function load(): Dict {
   const data = readJson<unknown>(EXPRESSION_FILE, {});

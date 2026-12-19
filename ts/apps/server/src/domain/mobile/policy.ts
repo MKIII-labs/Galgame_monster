@@ -45,26 +45,3 @@ export function isSensitive(path: unknown): boolean {
   return SENSITIVE_PATHS.has(String(path ?? ""));
 }
 
-/** 简单令牌桶：rate 个/秒，最多 burst 个。 */
-export class TokenBucket {
-  rate: number;
-  burst: number;
-  tokens: number;
-  stamp: number;
-
-  constructor(rate = 20.0, burst = 40) {
-    this.rate = rate;
-    this.burst = burst;
-    this.tokens = burst;
-    this.stamp = Date.now() / 1000;
-  }
-
-  take(cost = 1.0): boolean {
-    const now = Date.now() / 1000;
-    this.tokens = Math.min(this.burst, this.tokens + (now - this.stamp) * this.rate);
-    this.stamp = now;
-    if (this.tokens < cost) return false;
-    this.tokens -= cost;
-    return true;
-  }
-}

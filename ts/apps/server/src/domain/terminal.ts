@@ -15,14 +15,14 @@ import { SHELL_AGENT, ShellSession } from "./sandboxWin.ts";
 
 export { SHELL_AGENT };
 
-export const BUFFER_CHARS = 200_000;
-export const IDLE_SECONDS = 2 * 3600;
-export const MAX_TERMS = 8;
+const BUFFER_CHARS = 200_000;
+const IDLE_SECONDS = 2 * 3600;
+const MAX_TERMS = 8;
 const SWEEP_MS = 300_000;
 /** 降级（管道）模式轮询间隔：把新输出转成订阅事件。 */
 const PIPE_POLL_MS = 120;
 
-export type TerminalMode = "pty" | "pipe";
+type TerminalMode = "pty" | "pipe";
 
 export class TerminalError extends Error {}
 
@@ -61,7 +61,7 @@ export interface TerminalSub {
   wake: (() => void) | null;
 }
 
-export interface Snapshot {
+interface Snapshot {
   text: string;
   off: number;
   truncated: boolean;
@@ -372,7 +372,7 @@ export function dropTerminal(tid: unknown): boolean {
   return true;
 }
 
-export function killAllTerminals(): void {
+function killAllTerminals(): void {
   const items = [...TERMS.values()];
   TERMS.clear();
   BY_SID.clear();

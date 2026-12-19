@@ -22,20 +22,20 @@ export interface ToolSelectionCase {
   forbid: string[];
 }
 
-export interface ToolDoc {
+interface ToolDoc {
   name: string;
   description: string;
   tokens: Map<string, number>;
   length: number;
 }
 
-export interface ToolIndex {
+interface ToolIndex {
   docs: ToolDoc[];
   idf: Map<string, number>;
   avgLength: number;
 }
 
-export interface RankedTool {
+interface RankedTool {
   name: string;
   score: number;
 }
@@ -129,7 +129,7 @@ export function buildToolIndex(schemas: Dict[]): ToolIndex {
 }
 
 /** BM25 排序：任务文本作为查询，工具名 + 描述作为文档。 */
-export function rankTools(task: string, index: ToolIndex, limit = 3): RankedTool[] {
+function rankTools(task: string, index: ToolIndex, limit = 3): RankedTool[] {
   const query = [...new Set(tokenize(task))];
   const queryMulti = MULTI_CUE.test(task);
   const querySingle = !queryMulti && SINGLE_CUE.test(task);
@@ -154,14 +154,14 @@ export function rankTools(task: string, index: ToolIndex, limit = 3): RankedTool
   return ranked.slice(0, limit);
 }
 
-export function jaccard(a: Set<string>, b: Set<string>): number {
+function jaccard(a: Set<string>, b: Set<string>): number {
   if (!a.size && !b.size) return 0;
   let intersection = 0;
   for (const token of a) if (b.has(token)) intersection += 1;
   return intersection / (a.size + b.size - intersection);
 }
 
-export interface OverlapPair {
+interface OverlapPair {
   a: string;
   b: string;
   score: number;
@@ -222,12 +222,12 @@ export function loadCases(path: string): ToolSelectionCase[] {
   return parseCases(raw);
 }
 
-export function defaultCasesPath(): string {
+function defaultCasesPath(): string {
   return join(import.meta.dir, "..", "tests", "fixtures", "tool_selection_cases.json");
 }
 
 /** 用给定的选择器（返回候选名，按分数降序）跑一遍评估。 */
-export function evaluateCases(
+function evaluateCases(
   cases: ToolSelectionCase[],
   pick: (task: string) => string[],
 ): EvalResult {
@@ -284,7 +284,7 @@ function argNum(name: string, fallback: number): number {
 }
 
 /** 从模型输出里认领一个工具名（优先整行匹配，其次最长包含匹配）。 */
-export function parseModelChoice(text: string, names: string[]): string | null {
+function parseModelChoice(text: string, names: string[]): string | null {
   const lower = String(text ?? "").toLowerCase();
   const words: string[] = lower.match(/[a-z][a-z0-9_]*/g) ?? [];
   const byLength = [...names].sort((a, b) => b.length - a.length);

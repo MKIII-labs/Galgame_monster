@@ -4,10 +4,10 @@
  * Phase 4 的评审会在这之后介入，不依赖这里的置信度。
  */
 
-export type RouteMode = "clarify" | "rewrite" | "brief";
-export type RouteDomain = "code" | "writing" | "research" | "ops" | "life" | "other";
-export type RouteLanguage = "zh" | "en";
-export type TaskKind = "cleanup" | "pre_commit" | "resume" | "paper"
+type RouteMode = "clarify" | "rewrite" | "brief";
+type RouteDomain = "code" | "writing" | "research" | "ops" | "life" | "other";
+type RouteLanguage = "zh" | "en";
+type TaskKind = "cleanup" | "pre_commit" | "resume" | "paper"
   | "knowledge" | "content_list" | "generic";
 
 export interface Route {
@@ -20,7 +20,7 @@ export interface Route {
   kind?: TaskKind;
 }
 
-export interface RouteInput {
+interface RouteInput {
   requestedStyle: "auto" | "trae" | "task";
   hasRefs: boolean;
   hasActiveFile: boolean;

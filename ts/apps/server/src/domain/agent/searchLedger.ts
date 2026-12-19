@@ -6,20 +6,13 @@
  * 每轮以紧凑 note 注入，让模型不必重复扫描。
  */
 import * as taskState from "../taskState.ts";
+import { arrOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 const MAX_RANGES = 12;
 const MAX_ANCHORS = 20;
 const MAX_MISSING = 6;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : String(v ?? "");

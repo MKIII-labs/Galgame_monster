@@ -12,10 +12,11 @@ import { fallbackQuery, plan as planQueries } from "./searchPlan.ts";
 import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import * as searchStats from "./searchStats.ts";
 import { get as researchGet } from "./research.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface SearchFlowCtx {
+interface SearchFlowCtx {
   sid?: string;
   cfg?: Dict;
   emit?: (ev: Dict) => void;
@@ -28,7 +29,7 @@ export interface SearchFlowCtx {
   fetchLimit?: number | null;
 }
 
-export interface SearchFlowResult {
+interface SearchFlowResult {
   ok: boolean;
   /** 给模型的参考资料；失败/空结果时是明确说明。 */
   text: string;
@@ -44,11 +45,6 @@ export interface SearchFlowResult {
 
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function intOf(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 /** 首轮结果很弱：无结果，或前 8 条最高分 < 0.32 且总数 < 6（对齐 _hits_weak）。 */

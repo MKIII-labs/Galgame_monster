@@ -10,9 +10,7 @@ fastembed>=0.4
 # IDE 调试器（Python）：提供 DAP 适配器；未安装时调试面板会给出安装提示
 debugpy>=1.8
 
-# 以下仅供开发脚本（scripts/）使用：生成图标 / 预览图、解析 PDF fixture
+# 以下仅供开发脚本（scripts/make_icon.py）使用：生成图标
 Pillow>=10.0
-matplotlib>=3.7
-pypdf>=4.0
 
 # 测试依赖不放进运行时：CI 单独安装 `pytest>=8`（见 .github/workflows/ci.yml）

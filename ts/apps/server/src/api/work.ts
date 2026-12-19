@@ -6,7 +6,7 @@ import { cleanSandbox } from "../domain/agent.ts";
 import { createQuickEvent, listEvents } from "../domain/calendar.ts";
 import { capIds, getCapability } from "../domain/capabilities.ts";
 import { getApiConf } from "../domain/config.ts";
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, bad } from "../http.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import {
@@ -20,6 +20,7 @@ import {
   retryTask, startTask, updateStep, updateTask, cancelTask,
 } from "../domain/taskEngine.ts";
 import { route } from "../router.ts";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -33,16 +34,6 @@ const IMG_MIME: Record<string, string> = {
 };
 const PREVIEW_MAX = 256 * 1024;
 const IMAGE_MAX = 5 * 1024 * 1024;
-
-function bad(h: { req: Request }, msg: string, code = 400) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
-}
-
-function intOr(v: unknown, fallback = 0): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  const n = Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 function num(v: unknown, fallback = 0): number {
   const n = Number(v);

@@ -8,17 +8,14 @@ import { readJson, writeJson } from "@gm/shared";
 import { DATA_DIR } from "@gm/shared";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const ASIDE_FILE = join(DATA_DIR, "aside.json");
-export const MAX_THREADS = 20;
+const ASIDE_FILE = join(DATA_DIR, "aside.json");
+const MAX_THREADS = 20;
 export const MAX_HISTORY = 12;
-export const MAX_TITLE = 40;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+const MAX_TITLE = 40;
 
 export function normScope(key: unknown): string {
   const s = String(key ?? "").trim();

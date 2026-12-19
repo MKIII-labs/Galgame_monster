@@ -10,10 +10,11 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface BenchTask {
+interface BenchTask {
   id: string;
   kind: "bench" | "coding";
   title: string;
@@ -25,10 +26,6 @@ export interface BenchTask {
   /** coding 任务的测试命令；bench 任务为空。 */
   test?: string[];
   solution?: Record<string, string>;
-}
-
-function isDict(v: unknown): v is Dict {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
 function readJson(path: string): Dict {

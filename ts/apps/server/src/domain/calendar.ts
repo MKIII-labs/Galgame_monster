@@ -141,7 +141,7 @@ function addDays(d: Date, n: number): Date {
 }
 
 /** 从一句话里抽出时间，返回 [start_ts, title]；没识别出时间返回 [null, 原文]。 */
-export function parseNaturalTime(
+function parseNaturalTime(
   text: unknown,
   nowIn?: number,
 ): [number | null, string] {
@@ -294,7 +294,7 @@ function parseUntil(v: unknown): number {
   return 0;
 }
 
-export function parseRRule(rawIn: unknown): Rule | null {
+function parseRRule(rawIn: unknown): Rule | null {
   let s = String(rawIn ?? "").trim();
   if (!s) return null;
   const low = s.toLowerCase();
@@ -460,7 +460,7 @@ export function listEvents(rangeStart: number, rangeEnd: number): Dict[] {
 }
 
 /** 返回与 [start_at, end_at) 重叠的日程（最多 5 条）。 */
-export function findConflicts(startAt: number, endAt: number, excludeId = ""): Dict[] {
+function findConflicts(startAt: number, endAt: number, excludeId = ""): Dict[] {
   const items = listEvents(startAt - 7 * 86400, endAt + 7 * 86400);
   const hits: Dict[] = [];
   for (const it of items) {
@@ -473,7 +473,7 @@ export function findConflicts(startAt: number, endAt: number, excludeId = ""): D
   return hits;
 }
 
-export interface CreateEventInput {
+interface CreateEventInput {
   title: unknown;
   start_at: unknown;
   end_at?: unknown;
@@ -1012,7 +1012,7 @@ export async function applySystemSwitch(): Promise<Set<string>> {
   return keep;
 }
 
-export interface DueReminder {
+interface DueReminder {
   event_id: string;
   title: string;
   text: string;

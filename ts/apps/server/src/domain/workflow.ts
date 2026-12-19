@@ -12,14 +12,15 @@ import { publish } from "./eventsBus.ts";
 import { mutateSession } from "./sessions.ts";
 import { createTask, startTask } from "./taskEngine.ts";
 import { run as runAgentJob } from "./agentJob.ts";
+import { clip } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const ACTION_TYPES = [
+const ACTION_TYPES = [
   "task.create", "notify", "calendar.create", "session.message",
   "capability", "agent.run",
 ];
-export const TRIGGER_TYPES = ["manual", "time", "event"];
+const TRIGGER_TYPES = ["manual", "time", "event"];
 export const EVENT_NAMES = ["task.done", "calendar.due"];
 export const TEMPLATES: unknown[] = [];
 
@@ -149,7 +150,7 @@ function validateTrigger(
   return triggerEvent;
 }
 
-export interface CreateWorkflowInput {
+interface CreateWorkflowInput {
   name?: unknown;
   trigger_type?: unknown;
   trigger_at?: unknown;
@@ -252,11 +253,6 @@ function fill(text: unknown, ctx: Dict): string {
   let s = String(text ?? "");
   for (const [k, v] of Object.entries(ctx ?? {})) s = s.split(`{{${k}}}`).join(String(v));
   return s;
-}
-
-function clip(text: unknown, n = 800): string {
-  const t = String(text ?? "");
-  return t.length <= n ? t : t.slice(0, Math.max(0, n - 1)) + "…";
 }
 
 function fillValue(value: unknown, ctx: Dict): unknown {

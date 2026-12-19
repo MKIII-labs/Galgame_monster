@@ -1,5 +1,5 @@
 /** 日程接口：对齐 app/api/calendar.py。 */
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
   createEvent,
@@ -18,10 +18,6 @@ import {
 } from "../domain/calendar.ts";
 
 type Dict = Record<string, unknown>;
-
-function bad(h: { req: Request }, msg: string, code = 400) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
-}
 
 route("/api/calendar/events")(async (h) => {
   const body = await h.body();

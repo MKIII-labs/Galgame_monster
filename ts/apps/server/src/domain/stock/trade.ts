@@ -26,10 +26,11 @@ import {
 import { MAX_PENDING_DAYS, planFill } from "./matching.ts";
 import { applyToPosition, normalizeAction, RESUME, SUSPEND } from "./corporate.ts";
 import { gameState } from "./index.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const PERSONAS = [
+const PERSONAS = [
   {
     id: "ai_value", name: "价值派老陈",
     style: "偏好估值合理、盈利稳定、现金流好的公司；愿意长期持有，换手低，"
@@ -54,10 +55,6 @@ function str(v: unknown): string {
 function num(v: unknown, def = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function uid(prefix: string, bytes: number): string {
@@ -162,7 +159,7 @@ async function symbolNames(
   return out;
 }
 
-export interface CreateGameOptions {
+interface CreateGameOptions {
   mode?: string;
   market?: string;
   symbols?: unknown;

@@ -21,6 +21,7 @@ import * as policy from "./policy.ts";
 import * as shots from "./shots.ts";
 import * as snapshot from "./snapshot.ts";
 import * as trace from "./trace.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -43,10 +44,6 @@ export function setConfigProvider(fn: (() => Dict) | null): void {
 /** 清空自动截图防抖（测试用）。 */
 export function resetAutoShot(): void {
   lastShot.clear();
-}
-
-function isDict(value: unknown): value is Dict {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function cfg(): Dict {
@@ -122,7 +119,7 @@ async function guardAfter(_urlBefore: string): Promise<string> {
 // 工具实现
 // ============================================================
 
-export async function openUrl(url: string, sandbox: string | null = null): Promise<string> {
+async function openUrl(url: string, sandbox: string | null = null): Promise<string> {
   // 「无限制」开关：不再要求站点白名单；内置禁区 / 设置里的禁止站点 / 自身界面仍拒绝
   const skip = Boolean(cfg()["computer_browser_unrestricted"]);
   const [decision, why] = policy.check(url, sandbox, skip);
@@ -154,7 +151,7 @@ export async function openUrl(url: string, sandbox: string | null = null): Promi
   return `已打开：${title || "(无标题)"}（${final}）\n\n${text}${tail}`;
 }
 
-export interface SeeOptions {
+interface SeeOptions {
   start?: unknown;
   limit?: unknown;
   sandbox?: string | null;
@@ -384,7 +381,7 @@ export async function resize(args: unknown = null): Promise<string> {
 }
 
 /** 标签页管理（list / new / select / close）。 */
-export async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
+async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
   const a = isDict(args) ? args : {};
   const op = String(action || "list").toLowerCase();
   try {

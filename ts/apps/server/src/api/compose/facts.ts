@@ -6,17 +6,18 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { ROOT } from "@gm/shared";
 import { memoryFacts } from "../../domain/knowledge.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface Fact {
+interface Fact {
   id: string;
   kind: string;
   value: string;
   source: string;
 }
 
-export interface FactsPack {
+interface FactsPack {
   block: string;
   facts: Fact[];
 }
@@ -29,10 +30,6 @@ const SKIP_TOP = new Set([
   ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build",
   "data", "runtime", ".trae", ".idea", ".vscode",
 ]);
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function one(v: unknown, n: number): string {
   return String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);

@@ -28,8 +28,8 @@ import type { CodeDeps, CodeProcEvent, CodeProcess } from "../codeMode.ts";
 type Dict = Record<string, unknown>;
 
 export const CMD_DEFAULT_TIMEOUT = 60;
-export const CMD_MAX_TIMEOUT = 600;
-export const CMD_MAX_OUTPUT = 20000;
+const CMD_MAX_TIMEOUT = 600;
+const CMD_MAX_OUTPUT = 20000;
 
 /** 可执行白名单（不在名单里的一律拒绝） */
 const CMD_ALLOW_EXES = new Set([
@@ -91,14 +91,14 @@ const CMD_NOISE_PREFIXES = [
   "warning: ignoring invalid distribution",
 ];
 
-export const SHELL_MODES = ["strict", "standard", "trusted"] as const;
+const SHELL_MODES = ["strict", "standard", "trusted"] as const;
 export const SHELL_DEFAULT = "strict";
 
 /** 持久 shell 的默认 / 最大等待秒数（对齐 tools_exec.SHELL_WAIT_*）。 */
 export const SHELL_WAIT_DEFAULT = 8;
 export const SHELL_WAIT_MAX = 60;
 
-export interface CmdSegment {
+interface CmdSegment {
   argv: string[];
   redirect: string;
   target: string;
@@ -111,28 +111,8 @@ export interface CmdPlan {
   segments: CmdSegment[];
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function stripQuotes(s: string): string {
   return s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "");
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -147,7 +127,7 @@ function toInt(v: unknown, fallback: number): number {
 }
 
 /** shlex.split(cmd, posix=False) 的近似：引号保留在 token 里。 */
-export function shlexSplit(cmd: string): string[] {
+function shlexSplit(cmd: string): string[] {
   const out: string[] = [];
   let cur = "";
   let quote = "";
@@ -498,7 +478,7 @@ export function cleanOutput(raw: string): string {
 }
 
 /** 退出码 0 时过滤掉「假报错」行（失败时保留全部输出）。 */
-export function stripCmdNoise(text: string, returncode: number | null): string {
+function stripCmdNoise(text: string, returncode: number | null): string {
   if (returncode !== 0 || !text) return text;
   const lines = text.split(/\r\n|\r|\n/);
   const kept = lines.filter((ln) => {
@@ -542,7 +522,7 @@ export function cleanCwd(raw: unknown): string {
 }
 
 /** 命令参数里直接点名了密钥文件 → 返回相对路径（否则空串）。 */
-export function cmdSecretHit(root: unknown, argsIn: unknown): string {
+function cmdSecretHit(root: unknown, argsIn: unknown): string {
   const args = isDict(argsIn) ? argsIn : {};
   const raw = args["argv"];
   let toks: string[];
@@ -570,7 +550,7 @@ export function cmdSecretHit(root: unknown, argsIn: unknown): string {
 }
 
 /** 从单个参数里取出「可能是路径」的值（支持 --out=path 形式）。 */
-export function pathToken(tok: unknown): string {
+function pathToken(tok: unknown): string {
   let s = String(tok ?? "").trim().replace(/^["']+|["']+$/g, "");
   if (!s) return "";
   if (s.includes("=") && !s.startsWith("\\\\") && !s.startsWith("/")
@@ -637,7 +617,7 @@ export function outsidePaths(
   return out;
 }
 
-export interface RunCommandOptions {
+interface RunCommandOptions {
   shellMode?: string;
   unrestricted?: boolean;
   stop?: { isSet(): boolean } | null;
@@ -970,19 +950,16 @@ import threading
 _LOCK = threading.Lock()
 _IDS = itertools.count(1)
 
-
 class ToolError(RuntimeError):
     def __init__(self, message, code="TOOL_FAILED", tool=""):
         super().__init__(message)
         self.code = code
         self.tool = tool
 
-
 def _send(obj):
     with _LOCK:
         sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\\n")
         sys.stdout.flush()
-
 
 def _wait(rid, kind):
     while True:
@@ -993,7 +970,6 @@ def _wait(rid, kind):
         if obj.get("type") == kind and obj.get("id") == rid:
             return obj
 
-
 def _catalog():
     try:
         p = os.path.join(os.path.dirname(__file__), "tools.json")
@@ -1002,10 +978,8 @@ def _catalog():
     except Exception:
         return []
 
-
 def tools():
     return _catalog()
-
 
 def help(name):
     for it in _catalog():
@@ -1013,10 +987,8 @@ def help(name):
             return it
     return {}
 
-
 def log(*parts):
     _send({"type": "log", "text": " ".join(str(p) for p in parts)})
-
 
 def call(tool, **kwargs):
     rid = next(_IDS)
@@ -1026,7 +998,6 @@ def call(tool, **kwargs):
         raise ToolError(obj.get("error") or "tool failed",
                         obj.get("code") or "TOOL_FAILED", str(tool))
     return obj.get("result") or ""
-
 
 def _parallel(calls, workers=4, detail=False):
     items = []
@@ -1046,14 +1017,11 @@ def _parallel(calls, workers=4, detail=False):
         return rows
     return [(it.get("result") or "") if it.get("ok") else None for it in rows]
 
-
 def parallel(calls, workers=4):
     return _parallel(calls, workers=workers, detail=False)
 
-
 def parallel_detail(calls, workers=4):
     return _parallel(calls, workers=workers, detail=True)
-
 
 def _workflow(spec, detail=False):
     rid = next(_IDS)
@@ -1064,14 +1032,11 @@ def _workflow(spec, detail=False):
                         obj.get("code") or "WORKFLOW_FAILED", "workflow")
     return (obj.get("data") or {}) if detail else (obj.get("text") or "")
 
-
 def workflow(spec):
     return _workflow(spec, detail=True)
 
-
 def workflow_text(spec):
     return _workflow(spec, detail=False)
-
 
 def _agents(payload):
     rid = next(_IDS)
@@ -1082,29 +1047,27 @@ def _agents(payload):
                         obj.get("code") or "AGENTS_FAILED", "agents")
     return obj.get("text") or ""
 
-
 def agent(name, task, goal="", verify=False):
     """跑一个命名子代理，返回结论文本（写权限跟随代理定义，写入仍走审批）。"""
     return _agents({"agents": [{"agent": str(name), "task": str(task)}],
                     "goal": str(goal or ""), "verify": bool(verify)})
-
 
 def agents(items, goal="", verify=False):
     """并行跑多个命名子代理；items 形如 [{"agent": "reviewer", "task": "..."}]。"""
     return _agents({"agents": items, "goal": str(goal or ""),
                     "verify": bool(verify)})
 
-
 def pipeline(names, task, goal=""):
     """串行交接：上一阶段的结论作为下一阶段的背景。"""
     return _agents({"pipeline": [str(x) for x in (names or [])],
                     "task": str(task), "goal": str(goal or "")})
 `;
+import { isDict, isDir, isFile } from "@gm/shared/util";
 
-export const WF_DEFAULT_TIMEOUT = 300;
-export const WF_MAX_TIMEOUT = 600;
-export const WF_MAX_WORKFLOWS = 16;
-export const WF_MAX_AGENT_CALLS = 8;
+const WF_DEFAULT_TIMEOUT = 300;
+const WF_MAX_TIMEOUT = 600;
+const WF_MAX_WORKFLOWS = 16;
+const WF_MAX_AGENT_CALLS = 8;
 
 export interface WorkflowScriptStats extends ScriptStats {
   workflows: number;
@@ -1583,18 +1546,6 @@ export async function runWorkflowScript(
     exit_code: rc,
     ok: !failed,
   }];
-}
-
-/** 命令是否成功：❌ 前缀之外，还要看真实退出码。 */
-export function commandResultOk(text: unknown): boolean {
-  const t = String(text ?? "").replace(/^\s+/, "");
-  if (t.startsWith("❌")) return false;
-  const m = /退出码：(-?\d+)/.exec(t);
-  if (m) {
-    const n = Number(m[1]);
-    return Number.isFinite(n) ? n === 0 : true;
-  }
-  return true;
 }
 
 /** 输出末尾是否已回到 PowerShell 提示符（对齐 tools_exec._shell_idle）。 */

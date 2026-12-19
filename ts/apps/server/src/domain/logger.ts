@@ -9,9 +9,9 @@ import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 
-export type LogLevel = "info" | "warn" | "error";
+type LogLevel = "info" | "warn" | "error";
 
-export interface LogContext {
+interface LogContext {
   sid?: string;
   turn?: number;
   tool?: string;
@@ -73,14 +73,6 @@ function writer(level: LogLevel, message: string, ctx: LogContext = {}, err?: un
   append(row);
 }
 
-export function logInfo(message: string, ctx: LogContext = {}): void {
-  writer("info", message, ctx);
-}
-
-export function logWarn(message: string, ctx: LogContext = {}): void {
-  writer("warn", message, ctx);
-}
-
 export function logError(code: string, message: string, err?: unknown, ctx: LogContext = {}): void {
   writer("error", message, { ...ctx, code }, err);
 }
@@ -91,7 +83,7 @@ export function logStorageFailure(scope: string, err: unknown, ctx: LogContext =
   logError("storage." + scope, `持久化失败：${scope}`, err, ctx);
 }
 
-export interface LogStats {
+interface LogStats {
   errors: number;
   warns: number;
   storage_failures: number;

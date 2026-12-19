@@ -332,7 +332,7 @@ export function lastClose(conn: Database, gameId: string, symbol: string, date: 
 // ---------------------------------------------------------------- 视图
 
 /** 单个参与者的资产视图；positions 可由调用方批量预取。 */
-export function playerView(
+function playerView(
   conn: Database, gameId: string, p: Dict, date: string,
   posRows?: Dict[], decided?: boolean,
 ): Dict {

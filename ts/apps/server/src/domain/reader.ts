@@ -25,6 +25,7 @@ import {
   canonicalTerm, glossaryVersion, mergeGlossary,
 } from "./reader_glossary.ts";
 import type { GlossaryTerm } from "./reader_glossary.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -44,21 +45,16 @@ type Dict = Record<string, unknown>;
 // 15：作者-年份切分收紧到句末边界，避免把第二作者当成新条目
 // 16：参考文献回填 cited 统计（作者-年份引用），旧缓存自动失效
 // 17：参考文献按「姓氏, 名缩写」切分并合并行尾连字符，旧缓存自动失效
-export const TS_SCHEMA_VERSION = 17;
-export const MAX_PARSE_PAGES = 1000;
-export const MAX_FILE_MB = 200;
+const TS_SCHEMA_VERSION = 17;
+const MAX_PARSE_PAGES = 1000;
+const MAX_FILE_MB = 200;
 export const RICH_DOC_EXT = new Set([".pdf", ".docx", ".pptx"]);
 /** Word / PPT 的伪分页：每 10 段一页，只用于目录跳转与进度。 */
-export const DOC_PARAGRAPHS_PER_PAGE = 10;
+const DOC_PARAGRAPHS_PER_PAGE = 10;
 /** Word / PPT 没有原页坐标，版面只能降级成段落流。 */
-export const DOC_LAYOUT_WARN = "Word / PPT 没有原页坐标，版面已降级为段落流（图表与原始版式不还原）";
+const DOC_LAYOUT_WARN = "Word / PPT 没有原页坐标，版面已降级为段落流（图表与原始版式不还原）";
 
 export class ReaderError extends Error {}
-
-function intOf(v: unknown, fb = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fb;
-}
 
 /** 沙箱内可阅读文档的绝对路径。只允许读，且必须真的是文件。 */
 export function resolveDoc(sandbox: unknown, relIn: unknown): string {
@@ -112,7 +108,7 @@ export function docKey(absPath: string): string {
 // 2：术语支持 layer / locked / variants / domain，并记录 changed_terms
 export const GLOSSARY_VERSION = 2;
 
-export function glossaryPath(absPath: string, lang: string): string {
+function glossaryPath(absPath: string, lang: string): string {
   const model = (String(loadConfig()["chat_model"] ?? "").trim()) || "chat";
   const safe = `${lang}_${model}`.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 60);
   return join(DATA_DIR, "reader", docKey(absPath), `glossary_${safe}.json`);
@@ -149,7 +145,7 @@ function cleanTerm(raw: unknown, fallback: GlossaryTerm["layer"]): GlossaryTerm 
 }
 
 /** 术语列表清洗：去空、按 canonicalTerm 去重、限制字段长度。 */
-export function normalizeTerms(
+function normalizeTerms(
   raw: unknown, fallback: GlossaryTerm["layer"] = "auto",
 ): GlossaryTerm[] {
   const out: GlossaryTerm[] = [];
@@ -198,7 +194,7 @@ export function saveUserGlossary(lang: string, terms: unknown): GlossaryTerm[] {
 }
 
 /** 领域术语包：优先 data/glossary 的用户覆盖，其次 resources/glossary 内置包。 */
-export function loadDomainGlossary(domain: string, lang: string): GlossaryTerm[] {
+function loadDomainGlossary(domain: string, lang: string): GlossaryTerm[] {
   const fp = domainGlossaryPath(domain, lang);
   return fp ? normalizeTerms(readJsonFile(fp)["terms"], "domain") : [];
 }
@@ -282,10 +278,6 @@ export function mergedGlossary(
     domain,
     changed_terms: (doc["changed_terms"] as string[]) ?? [],
   };
-}
-
-export function glossaryStamp(absPath: string, lang: string): string {
-  return mergedGlossary(absPath, lang).version;
 }
 
 const DOMAIN_HINTS: Record<string, string[]> = {
@@ -1821,7 +1813,7 @@ async function extractDocMeta(
 }
 
 /** 解析整份 PDF，返回 {version,key,name,pages,blocks,scan_pages,...}。 */
-export async function parsePdf(
+async function parsePdf(
   absPath: string,
   force = false,
   relName = "",
@@ -2066,7 +2058,7 @@ export function searchBlocks(
 // ---------------------------------------------------------------- 裁图 / 公式识别
 
 export const CROP_SCALE = 3.0;
-export const CROP_VERSION = 3;
+const CROP_VERSION = 3;
 export const FORMULA_VERSION = 3;
 
 const FORMULA_PROMPT = "这是一篇学术论文里的一块数学公式截图（可能是一行，也可能是多行公式组）。"

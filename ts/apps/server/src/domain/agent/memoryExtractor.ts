@@ -9,7 +9,7 @@ export const DSML_OPEN = "<\uff5c\uff5cDSML\uff5c\uff5c calls>";
 export const DSML_CLOSE = "</\uff5c\uff5cDSML\uff5c\uff5c>";
 export const TOOL_FENCE = "```tool";
 
-export type Opener = [string, string] | [string, string, boolean];
+type Opener = [string, string] | [string, string, boolean];
 
 function fenceAtLineStart(buf: string, i: number, prevChar: string): boolean {
   const seg = buf.slice(0, i);
@@ -19,7 +19,7 @@ function fenceAtLineStart(buf: string, i: number, prevChar: string): boolean {
 }
 
 /** 从流式文本里摘出控制块（块内容不对外展示）。 */
-export class TextBlockExtractor {
+class TextBlockExtractor {
   openers: Opener[];
   visible: string[] = [];
   blockText = "";

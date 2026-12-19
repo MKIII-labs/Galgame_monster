@@ -110,13 +110,6 @@
 .usage-tables th { color: var(--text-dim); font-weight: var(--fw-bold); white-space: nowrap; }
 .usage-tables td { color: var(--text); }
 .usage-empty { color: var(--text-dim); font-size: var(--fs-sm); padding: 18px 0; text-align: center; }
-
-/* ---------------- 学习观测面板 ---------------- */
-.observe-filterbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin-bottom: 14px;
-}
-.observe-filterbar .hint { font-size: var(--fs-xs); color: var(--text-dim); }
 .observe-groups { display: flex; flex-direction: column; gap: 8px; }
 .observe-group {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
@@ -128,7 +121,6 @@
 .observe-group:hover { border-color: var(--accent); }
 .observe-group .og-name { font-size: var(--fs-md); font-weight: var(--fw-bold); }
 .observe-group .og-meta { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
-.observe-h3 { font-size: var(--fs-md); font-weight: var(--fw-bold); margin: 20px 0 8px; }
 .observe-items {
   display: flex; flex-direction: column; gap: 8px;
   max-height: 320px; overflow-y: auto;
@@ -158,17 +150,6 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .observe-empty { color: var(--text-dim); font-size: var(--fs-sm); padding: 18px 0; text-align: center; }
-/* 功能大厅里的学习观测面板 */
-.observe-hall { display: flex; flex-direction: column; gap: 12px; }
-.observe-hall .observe-tabs { border-bottom: 1px solid var(--border); }
-
-
-/* ---------------- 快捷键：「?」清单 + 设置里的改键面板 ---------------- */
-.hk-hud {
-  position: fixed; right: 14px; bottom: 14px; z-index: var(--z-pop);
-  display: flex; flex-direction: row-reverse; align-items: center; gap: 8px;
-  pointer-events: none;                 /* 只有图标可点，其余穿透，避免挡住演出 */
-}
 .hk-hud-toggle { pointer-events: auto; }
 .hk-hud-toggle {
   width: 30px; height: 30px; flex: none; padding: 0;
@@ -178,7 +159,7 @@
   color: var(--text-dim); box-shadow: var(--shadow-sm); opacity: .7;
   transition: opacity var(--t) var(--ease), color var(--t) var(--ease), border-color var(--t) var(--ease);
 }
-.hk-hud:hover .hk-hud-toggle, .hk-hud-toggle:focus-visible { opacity: 1; }
+ .hk-hud-toggle:focus-visible { opacity: 1; }
 .hk-hud-toggle:hover { color: var(--accent); border-color: var(--accent); }
 .hk-hud-toggle .ic { width: 14px; height: 14px; }
 .hk-row-keys kbd {
@@ -273,54 +254,6 @@
 .hk-doc-sum { color: var(--text-dim); }
 .hk-doc-sum kbd { margin: 0 1px; }
 
-/* ---------------- 设置 → GAL 演出主题：带预览的卡片选择器 ---------------- */
-.gal-theme-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 10px; margin: 6px 0 4px;
-}
-.gal-theme-card {
-  position: relative; display: flex; flex-direction: column; gap: 4px;
-  padding: 8px; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--bg-side);
-  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease),
-              box-shadow var(--t-fast) var(--ease);
-}
-.gal-theme-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
-.gal-theme-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-/* :has 给现代 Chromium；下面这条 :checked + 兄弟选择器是所有浏览器都能用的兜底描边 */
-.gal-theme-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.gal-theme-card input:checked + .gtc-prev { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 1px var(--line); }
-.gal-theme-card input:focus-visible + .gtc-prev { outline: 2px solid var(--accent); outline-offset: 2px; }
-.gtc-name { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text); }
-.gtc-sub { font-size: var(--fs-2xs); color: var(--text-dim); }
-
-/* 迷你舞台：一块背景 + 一条对话框（含名牌与两行文字）+ 一条选项 */
-.gtc-prev {
-  display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
-  width: 100%; aspect-ratio: 16 / 10; padding: 8px 6px 6px;
-  border-radius: var(--radius-sm); background: var(--p-stage, var(--bg-active));
-  box-shadow: inset 0 0 0 1px var(--line-subtle);
-}
-.gtc-dlg {
-  display: flex; flex-direction: column; gap: 2px; padding: 4px 6px;
-  border-radius: var(--p-r, 6px); background: var(--p-dlg, var(--bg));
-  box-shadow: inset 0 0 0 1px var(--p-nm, var(--accent));
-}
-.gtc-nm { display: block; width: 34%; height: 5px; border-radius: calc(var(--p-r, 6px) / 2); background: var(--p-nm, var(--accent)); }
-.gtc-ln { display: block; height: 3px; border-radius: var(--radius-xs); background: var(--p-line, var(--border-strong)); }
-.gtc-ln:last-child { width: 68%; }
-.gtc-op { display: block; height: 7px; border-radius: var(--p-r, 6px); background: var(--p-op, var(--bg)); box-shadow: inset 0 0 0 1px var(--p-opb, var(--accent)); }
-
-/* 各主题的迷你配色（象征性近似，不追求与真实主题逐像素一致） */
-.gtc-prev[data-t="sakura"] { --p-stage: linear-gradient(160deg, #fff3f7, #ffe6ef); --p-dlg: #fff4f8; --p-line: #e8c4d3; --p-nm: #e493a8; --p-op: #fff0f6; --p-opb: #e493a8; --p-r: 8px; }
-.gtc-prev[data-t="night"]  { --p-stage: linear-gradient(160deg, #0d1320, #141c2e); --p-dlg: #111726; --p-line: #2b3a56; --p-nm: #4d7ad6; --p-op: #182136; --p-opb: #4d7ad6; --p-r: 6px; }
-.gtc-prev[data-t="washi"]  { --p-stage: linear-gradient(160deg, #fdfaf4, #f1e8d6); --p-dlg: #fcf8f0; --p-line: #ddd0b8; --p-nm: #8a6b4a; --p-op: #faf4e8; --p-opb: #bfa987; --p-r: 4px; }
-.gtc-prev[data-t="mono"]   { --p-stage: linear-gradient(160deg, #f4f4f6, #e0e0e5); --p-dlg: #fcfcfd; --p-line: #c6c6cc; --p-nm: #4b4f57; --p-op: #fafafc; --p-opb: #9a9ea6; --p-r: 5px; }
-.gtc-prev[data-t="cyber"]  { --p-stage: linear-gradient(160deg, #070a13, #0d1424); --p-dlg: #0a0e1a; --p-line: #23324f; --p-nm: #00b8d9; --p-op: #101728; --p-opb: #00c4e0; --p-r: 4px; }
-.gtc-prev[data-t="pixel"]  { --p-stage: linear-gradient(160deg, #101538, #070a1c); --p-dlg: #0d1030; --p-line: #2b3a7a; --p-nm: #ffd166; --p-op: #10163e; --p-opb: #7f8ff0; --p-r: 0px; }
-
-
 /* ---------------- 焦点可见性兜底 ----------------
    项目里多处为了美观写了 `outline: none`，其中有些（如 .preset-row select / .notes-textarea / .ide-text）
    没有任何替代样式，键盘用户会「焦点丢失」。这里统一兜一层：
@@ -374,7 +307,6 @@ summary:focus-visible,
 /* ≤840px：笔记 / 知识库弹窗从「左右并排」改成「上下堆叠」，
    否则固定宽度（252+336 / 320+图谱）在窄窗里会把内容裁掉 */
 @media (max-width: 900px) {
-  #notes-modal .notes-card { width: 96vw; height: min(760px, 92vh); }
   #notes-modal .notes-body { flex-direction: column; }
   #notes-modal .notes-left {
     width: auto; flex: 0 0 auto; max-height: 40%;
@@ -409,7 +341,6 @@ summary:focus-visible,
 }
 
 .hidden { display: none !important; }
-
 
 /* 通用开关：checkbox + 轨道（Skill 列表、全局规则共用）
    原生勾选框在列表里太吵，这里只换外观，语义仍是 checkbox，键盘可操作 */

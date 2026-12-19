@@ -17,7 +17,7 @@ import { loadConfig } from "../config.ts";
 type Dict = Record<string, unknown>;
 
 /** 内置敏感站点（P0 不允许通过配置解除）：命中即拒绝，连授权弹窗都不给。 */
-export const SENSITIVE_HOSTS = [
+const SENSITIVE_HOSTS = [
   // 银行
   "*.icbc.com.cn", "*.ccb.com", "*.abchina.com", "*.boc.cn", "*.cmbchina.com",
   "*.bankofchina.com", "*.bankcomm.com", "*.psbc.com", "*.cib.com.cn",
@@ -36,9 +36,9 @@ const SPECIAL_SCHEMES = ["file:", "javascript:", "data:", "chrome:", "edge:"];
 
 const sessionGranted = new Set<string>();
 
-export type Decision = "allow" | "ask" | "deny";
+type Decision = "allow" | "ask" | "deny";
 
-export interface UrlInfo {
+interface UrlInfo {
   scheme: string;
   host: string;
   port: number;
@@ -66,7 +66,7 @@ function cfg(): Dict {
 }
 
 /** 本项目服务的端口：从 data/app_port.txt 读，读不到返回 0。 */
-export function ownPort(): number {
+function ownPort(): number {
   if (ownPortProvider) {
     try {
       return Math.trunc(Number(ownPortProvider()) || 0);
@@ -163,7 +163,7 @@ function suspicious(info: UrlInfo): boolean {
 }
 
 /** 最小 URL 解析：不引入边界宽松的解析器，只认 scheme://host[:port]/path。 */
-export function splitUrl(url: unknown): UrlInfo | null {
+function splitUrl(url: unknown): UrlInfo | null {
   const raw = String(url ?? "").trim();
   if (!raw) return null;
   const low = raw.toLowerCase();

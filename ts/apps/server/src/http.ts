@@ -49,7 +49,7 @@ export function makeCtx(req: Request): Ctx {
   };
 }
 
-export function acceptsGzip(header: string): boolean {
+function acceptsGzip(header: string): boolean {
   for (const part of String(header ?? "").split(",")) {
     const [nameRaw, ...paramParts] = part.split(";");
     const name = nameRaw.trim().toLowerCase();
@@ -123,4 +123,9 @@ export function sameOriginOk(origin: string, host: string): boolean {
 export function hostOk(hostHeader: string): boolean {
   const host = String(hostHeader ?? "").split(":")[0];
   return host === "127.0.0.1" || host === "localhost";
+}
+
+/** 统一错误响应（API 模块共用）。 */
+export function bad(h: { req: Request }, msg: string, code = 400): Response {
+  return jsonResponse({ ok: false, error: msg }, code, h.req);
 }

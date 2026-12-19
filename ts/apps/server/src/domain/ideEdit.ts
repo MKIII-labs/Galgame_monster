@@ -21,7 +21,7 @@ import { snap } from "./agent/writeTools.ts";
 type Dict = Record<string, unknown>;
 
 export const MAX_FILES = 200;
-export const MAX_MATCHES = 2000;
+const MAX_MATCHES = 2000;
 export const MAX_BYTES = 2 * 1024 * 1024;
 const PREVIEW_PER_FILE = 3;
 
@@ -71,7 +71,7 @@ function rollback(undoOps: UndoOp[]): void {
   }
 }
 
-export interface ReplaceOptions {
+interface ReplaceOptions {
   sid: string;
   sandbox: string;
   query: string;

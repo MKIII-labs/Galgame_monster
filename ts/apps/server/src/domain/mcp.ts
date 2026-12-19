@@ -15,16 +15,16 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { statSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
+import { isDict, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 export const DEFAULT_TIMEOUT = 60;
-export const TOOLS_TTL = 300; // 工具清单缓存多久（秒）；收到 list_changed 会立刻失效
-export const MAX_FAILS = 3; // 连续失败几次后熔断
-export const STDERR_TAIL = 4096;
+const TOOLS_TTL = 300; // 工具清单缓存多久（秒）；收到 list_changed 会立刻失效
+const MAX_FAILS = 3; // 连续失败几次后熔断
+const STDERR_TAIL = 4096;
 const PROTOCOL_VERSION = "2025-06-18";
 const CFG_TTL = 2.0; // 一轮里会频繁读配置，缓存 2 秒
 const PAGE_LIMIT = 20; // tools/list / resources/list 最多翻多少页
@@ -44,14 +44,10 @@ let cfgVal: Dict | null = null;
 
 export class McpError extends Error {}
 
-export class McpTimeout extends McpError {}
+class McpTimeout extends McpError {}
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 读配置（带短 TTL 缓存，避免一轮对话里反复解析 config.json）。 */
@@ -147,14 +143,6 @@ export async function reset(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- 传输层
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
 
 /** 近似 shutil.which：按 PATH / PATHEXT 找可执行文件。 */
 function which(cmd: string): string {

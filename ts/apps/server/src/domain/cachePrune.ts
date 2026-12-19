@@ -12,10 +12,10 @@ import { join } from "node:path";
 type Dict = Record<string, unknown>;
 
 /** 阅读器缓存上限：总大小与最长闲置时间，任一超出即淘汰最久未用的文档缓存。 */
-export const READER_MAX_BYTES = 200 * 1024 * 1024;
-export const READER_MAX_AGE_MS = 90 * 86400_000;
+const READER_MAX_BYTES = 200 * 1024 * 1024;
+const READER_MAX_AGE_MS = 90 * 86400_000;
 /** 会话备份保留份数（每个前缀各留 N 份）。 */
-export const BACKUP_KEEP = 2;
+const BACKUP_KEEP = 2;
 
 const CACHE_DIRS = ["crops", "formulas"];
 const CACHE_FILE = /^(ts-blocks-v1|glossary_.+|t_.+)\.json$/;

@@ -38,7 +38,7 @@ export function buildVisionContent(text: unknown, images: VisionImage[]): Dict[]
   return parts;
 }
 
-export interface RecognizeResult {
+interface RecognizeResult {
   ok: boolean;
   text: string;
   /** 失败原因（含 ⚠️/❌ 前缀，便于直接展示） */

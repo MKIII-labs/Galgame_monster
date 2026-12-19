@@ -8,6 +8,7 @@ import { basename, extname, join, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { attId } from "./attachments.ts";
 import { loadSessions } from "./sessions.ts";
+import { isDir as isDirPath } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -64,7 +65,7 @@ export function uploadPath(sid: unknown, name: unknown): string | null {
 }
 
 /** 与 uploads._safe_sid 一致：允许点号、去掉首尾点，空则 "_"。 */
-export function uploadSafeSid(sid: unknown): string {
+function uploadSafeSid(sid: unknown): string {
   const s = String(sid ?? "").replace(/[^A-Za-z0-9_.-]/g, "_").replace(/^\.+|\.+$/g, "");
   return s || "_";
 }
@@ -83,7 +84,7 @@ function safeExt(name: unknown): string {
   return /^\.[a-z0-9]{1,8}$/.test(e) ? e : "";
 }
 
-export interface SavedUpload {
+interface SavedUpload {
   id: string;
   name: string;
   mime: string;
@@ -135,7 +136,7 @@ function msgImages(m: unknown): Dict[] {
 }
 
 /** 一条消息引用到的落盘文件名。 */
-export function referencedFiles(m: unknown): string[] {
+function referencedFiles(m: unknown): string[] {
   const names: string[] = [];
   for (const im of msgImages(m)) {
     const sel = im["file"] || im["name"];
@@ -210,14 +211,6 @@ export function deleteSessionUploads(sid: unknown): void {
 }
 
 const QUARANTINE_DIR = ".orphan";
-
-function isDirPath(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 function recentEnough(p: string, minAge: number): boolean {
   if (minAge <= 0) return false;

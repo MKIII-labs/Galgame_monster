@@ -8,16 +8,15 @@
  * 导航后重新开始编号（旧编号直接失效）。
  */
 import * as browser from "./browser.ts";
+import { isDict } from "@gm/shared/util";
 
-type Dict = Record<string, unknown>;
-
-export interface SnapCanvas {
+interface SnapCanvas {
   id?: string;
   w?: number;
   h?: number;
 }
 
-export interface SnapItem {
+interface SnapItem {
   ref: number;
   tag: string;
   role?: string;
@@ -46,7 +45,7 @@ export interface SnapData {
   text?: string;
 }
 
-export interface ElementOption {
+interface ElementOption {
   v: string;
   t: string;
 }
@@ -62,10 +61,6 @@ export interface ElementInfo {
   w: number;
   h: number;
   options?: ElementOption[] | null;
-}
-
-function isDict(value: unknown): value is Dict {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function toInt(value: unknown, fallback = 0): number {

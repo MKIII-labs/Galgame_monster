@@ -7,6 +7,7 @@
  */
 import legacyJson from "../../../../../packages/shared/src/generated/legacy-static.json";
 import { getCapability } from "../capabilities.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -45,10 +46,6 @@ const EXTRA_RAW_TOOLS = new Set([
 ]);
 
 const MCP_LIST = new Set(["mcp_list_servers", "mcp_list_tools", "mcp_list_resources", "mcp_read_resource"]);
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /** 把模型写的工具名收敛到注册表里的规范名；认不出就原样返回。 */
 export function normalizeToolName(name: unknown): string {

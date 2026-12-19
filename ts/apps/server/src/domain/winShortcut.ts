@@ -27,7 +27,7 @@ export interface ProcResult {
 /** 可注入的命令执行器（测试用它替代真实 PowerShell / reg）。 */
 export type CommandRunner = (cmd: string, args: string[]) => ProcResult;
 
-export function spawnRunner(cmd: string, args: string[]): ProcResult {
+function spawnRunner(cmd: string, args: string[]): ProcResult {
   const r = spawnSync(cmd, args, {
     encoding: "utf8", windowsHide: true, timeout: 20_000,
   });
@@ -90,7 +90,7 @@ export function psQuote(text: unknown): string {
   return `'${String(text ?? "").replace(/'/g, "''")}'`;
 }
 
-export interface ShortcutFields {
+interface ShortcutFields {
   target?: string;
   args?: string;
   workdir?: string;
@@ -122,7 +122,7 @@ export function parseShortcutJson(out: unknown): ShortcutFields | null {
 }
 
 /** 读回快捷方式用的 PowerShell 命令（导出便于单测断言转义）。 */
-export function buildReadCommand(lnk: string): [string, string[]] {
+function buildReadCommand(lnk: string): [string, string[]] {
   const q = psQuote(lnk);
   const script = "$ErrorActionPreference='Stop';"
     + `if(-not (Test-Path -LiteralPath ${q})){exit 2};`
@@ -146,7 +146,7 @@ export function readShortcut(lnk: string, runner: CommandRunner = spawnRunner): 
 }
 
 /** 让资源管理器重新读取图标（不重启 explorer）。 */
-export function refreshShellIcons(runner: CommandRunner = spawnRunner): void {
+function refreshShellIcons(runner: CommandRunner = spawnRunner): void {
   if (!isWindows()) return;
   // 未迁移：SHChangeNotify(0x08000000) 需要 shell32 调用，改用 ie4uinit 重建缓存。
   try {
@@ -156,7 +156,7 @@ export function refreshShellIcons(runner: CommandRunner = spawnRunner): void {
   }
 }
 
-export interface EnsureResult {
+interface EnsureResult {
   ok: boolean;
   note: string;
 }

@@ -18,7 +18,7 @@ const TAG_SPLIT = /(<[^>]*>)/;
 
 const SAMPLE_MAX = 3;
 
-export function newReport(): Dict {
+function newReport(): Dict {
   return { secrets: 0, kv: 0, paths: 0, lan: 0, samples: [] };
 }
 
@@ -30,7 +30,7 @@ function note(rep: Dict, kind: string, text: unknown): void {
 }
 
 /** 对一段纯文本做替换；mask=false 时只统计不替换。 */
-export function redactText(textIn: unknown, rep: Dict, mask = true): string {
+function redactText(textIn: unknown, rep: Dict, mask = true): string {
   let out = String(textIn ?? "");
   for (const rx of SECRET_RES) {
     out = out.replace(rx, (m) => {

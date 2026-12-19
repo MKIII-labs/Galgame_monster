@@ -5,7 +5,7 @@
  * 对齐 app/api/reader.py；Word / PPT 走 docparse 的段落流，版式导出为近似实现。
  */
 import { basename, extname } from "node:path";
-import { jsonResponse, SECURITY_HEADERS, textResponse } from "../http.ts";
+import { jsonResponse, SECURITY_HEADERS, textResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { deleteAnnotation, getDocument, listAnnotations, saveAnnotation, saveDocument } from "../domain/anno.ts";
@@ -31,10 +31,6 @@ const DOC_ID_RE = /^[0-9a-f]{16}$/;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function bad(h: { req: Request }, msg: string, code = 400) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
 }
 
 function sessionSandbox(body: Dict): { sandbox: string } | Response {

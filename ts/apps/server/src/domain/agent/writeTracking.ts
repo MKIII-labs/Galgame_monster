@@ -8,6 +8,7 @@ import { statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { toolError, READ_REQUIRED, STALE_VERSION } from "./protocol.ts";
 import { SandboxError, realPath, relPath, resolvePath } from "./sandbox.ts";
+import { isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 type Ver = string;
@@ -69,14 +70,6 @@ export function rememberRead(sandbox: unknown, p: string): void {
     const first = READ_STATE.keys().next().value;
     if (first === undefined) break;
     READ_STATE.delete(first);
-  }
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
   }
 }
 

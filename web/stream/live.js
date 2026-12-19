@@ -37,13 +37,6 @@ function liveText(L, t) {
   else L.blocks.push({ kind: 'text', text: s });
 }
 
-/* 接管 / 续写：起点正文是「整段给定」而不是增量，直接重置成一段 text */
-function liveSetText(L, t) {
-  if (!L) return;
-  L.text = String(t || '');
-  L.blocks = L.text ? [{ kind: 'text', text: L.text }] : [];
-}
-
 function liveReasoning(L, t, retry) {
   const s = String(t || '');
   if (!L || !s) return;

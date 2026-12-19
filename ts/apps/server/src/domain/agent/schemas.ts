@@ -105,7 +105,7 @@ export function dedupeToolSchemas(list: Dict[]): Dict[] {
 }
 
 /** tool_search：按组名 / 关键词解锁本轮未下发的工具组（下一轮生效）。 */
-export function toolSearchSchema(): Dict {
+function toolSearchSchema(): Dict {
   return fnTool(
     "tool_search",
     "查找并解锁本轮未下发的工具组（visual / image / asset / audio / workflow / "

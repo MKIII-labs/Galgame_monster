@@ -22,6 +22,7 @@
 - **笔记保存**：移除浏览器本机草稿与恢复横幅，编辑改为 250ms 防抖实时保存到本地 `data/notes/`；切走页面立即保存，保存失败保留在编辑器并提示重试，启动时清理旧 `gm.notes.draft.v1:*` 键。
 - **笔记搜索**：修复笔记弹窗打开时 Ctrl+P 快速搜索框被模态焦点约束抢走焦点、无法输入的问题（补充 `#nt-quick` 等浮层豁免）。
 - **旁注 / 划词问答**：移除独立的 `aside_max_tokens=800`，与主聊天共用 `chat_max_tokens` 输出上限，修复思考内容占满预算导致正文为空的情况。
+- **工程精简**：删除旧 GAL 预设素材（约 31MB）、过时的 parity/评测脚本与数据、无引用导出与样式；TS 公共工具（`isDict`/`isFile`/`isDir`/`intOr`/`clip`/`compactStamp` 等）与 Web 公共工具（`web/common.js`：`$`/`$$`/`escapeHtml`）完成去重；发布包 zip 约 283MB。
 
 **3.9.6 主要变化（2026-12-17）**
 
@@ -776,7 +777,7 @@ bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 /
 | JSONL | `token_usage.jsonl`（逐次调用用量） |
 | 目录 | `uploads/`（聊天附件）、`reader/`（版面 / 译文 / 裁图缓存，超 200MB 或 90 天未用时自动淘汰）、`plugins/`（工具插件）、`models/`（语音模型）、`mobile/`（手机身份 / 设备 / 证书 / 审计）、`notify/`（系统提醒载荷，随任务注销清理）、`trajectory/`（轨迹）、`tool_trace/`（工具结果原文）、`subagents/`（子代理批次）、`worktrees/`（Git 隔离）、`deploy/`（发布站点）、`archify/`（交互图产物） |
 
-`resources/presets/skills/` 在启动时按「缺失才补、不覆盖已有」播种到 `data/skills`；知识库与 GAL 素材不自动播种。
+`resources/presets/skills/` 在启动时按「缺失才补、不覆盖已有」播种到 `data/skills`。
 
 事件流是事实源：检查点只追加事件，物化缓存只在收尾 / 维护时重写，避免大会话每个工具轮都整份写盘。轮转后的旧事件（`events.1.jsonl`）不参与启动重建，可在「设置 → 运行观测 → 存储与运行状态」里查看体积并一键归档到 `data/event_prune_backup/`。
 
@@ -902,7 +903,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc` 0 error、`bun test` 833 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc` 0 error、`bun test` 829 pass / 0 fail（124 个文件）；全量集成 84 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -930,6 +931,7 @@ Galgame_monster/
 ├── web/                  # 前端界面（无框架、无构建）
 │   ├── index.html        # 页面结构 + SVG 图标库（sprite）
 │   ├── css/              # base / tokens / shell / ui / polish / settings-center / ide / reader / notes / browser / hall / work …
+│   ├── common.js         # 桌面 / 手机共用：$ / $$ / escapeHtml
 │   ├── core.js           # 全局状态、HTTP 封装、Toast、SVG helper
 │   ├── chat.js · composer.js · markdown.js · rich-media.js · follow.js · branch.js
 │   ├── stream/           # 发送 / 队列 / 停止 / 续写 / 附件 / 消息操作
@@ -947,12 +949,14 @@ Galgame_monster/
 │   └── builtin-browser.js # 内置浏览器：WebContentsView、多标签与本地 CDP 桥
 ├── scripts/              # 开发与运维脚本
 │   ├── build_python_runtime.py · build_release.py · fetch_speech_model.py · make_icon.py
-│   ├── gen_seti_icons.py · clean_unused_imports.py · probe_pdf_env.py · check_stock_ui.py
+│   ├── gen_seti_icons.py · clean_unused_imports.py · check_stock_ui.py
 │   ├── make_shortcut.ps1 · notify.ps1
-│   ├── ui/                # 浏览器交互回归（设置交互等）
+│   ├── ui/                # 浏览器交互回归（设置回环基线）
 │   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · follow_test.mjs
 ├── resources/
-│   └── presets/          # 示例 Skill / 知识库 / GAL 素材（仅 skills 会播种）
+│   ├── presets/          # 示例 Skill 预设（skills 会播种）
+│   ├── eval/             # 基准评测任务与夹具
+│   └── glossary/         # 内置领域术语包（按领域读取）
 ├── docs/                 # 开发笔记（本地，不入库）
 ├── data/                 # 运行时数据（整目录忽略，不提交）
 ├── tests/                # pytest（插件 ABI + 版本单一源）
@@ -1010,8 +1014,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 833 项通过（含 `tsc` 0 错误） |
-| TS 单测 | `cd ts; bun test` | 833 pass / 0 fail（124 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 829 项通过（含 `tsc` 0 错误） |
+| TS 单测 | `cd ts; bun test` | 829 pass / 0 fail（124 个文件） |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 30 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 84 个脚本；冒烟 30/30，`chat-compress` 为已知失败 |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |

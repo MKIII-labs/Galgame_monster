@@ -8,11 +8,12 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { runProcess } from "./processRunner.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const TIMEOUT_CHECK = 60;
-export const TIMEOUT_BUILD = 120;
+const TIMEOUT_CHECK = 60;
+const TIMEOUT_BUILD = 120;
 export const MAX_ITEMS = 80;
 export const C_EXTS = [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx"];
 export const PY_EXTS = [".py", ".pyi"];
@@ -24,7 +25,7 @@ const GCC_DIAG = /^(.+?):(\d+):(\d+):\s*(fatal error|error|warning|note):\s*(.+)
 const TOOL_TTL_MS = 30_000;
 const toolCache = new Map<string, { at: number; path: string }>();
 
-export function findTool(name: string): string {
+function findTool(name: string): string {
   const now = Date.now();
   const hit = toolCache.get(name);
   if (hit && now - hit.at < TOOL_TTL_MS) return hit.path;
@@ -67,11 +68,6 @@ async function run(cmd: string[], cwd: string, timeoutSec: number): Promise<[num
   if (res.timedOut) return [124, "", `执行超时（${timeoutSec} 秒）`];
   if (res.error) return [1, "", res.error];
   return [res.code ?? 1, res.stdout.toString("utf8"), res.stderr.toString("utf8")];
-}
-
-function intOf(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 // ---------------------------------------------------------------- Python

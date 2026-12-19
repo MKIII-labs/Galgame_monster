@@ -9,8 +9,8 @@
  *
  * 存储格式仍是逗号分隔字符串（任务 / 模板）或字符串数组（知识库 / 批注）。
  */
-export const MAX_TAGS = 20;
-export const MAX_TAG_LEN = 40;
+const MAX_TAGS = 20;
+const MAX_TAG_LEN = 40;
 
 export function tagList(input: unknown, maxTags = MAX_TAGS, maxLen = MAX_TAG_LEN): string[] {
   let raw: string[];
@@ -37,7 +37,7 @@ export function normalizeTags(input: unknown, maxTags = MAX_TAGS, maxLen = MAX_T
 }
 
 /** LIKE 模式转义（配合 SQL 的 ESCAPE '\'）。 */
-export function escapeLike(text: string): string {
+function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (m) => "\\" + m);
 }
 

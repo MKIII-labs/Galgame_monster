@@ -6,12 +6,13 @@
  * 也为后续引用数字校验提供逐字引句。
  */
 import { queryTerms } from "./searchRank.ts";
+import { asStr } from "@gm/shared/util";
 
 const HEAD_RE = /^\s{0,3}#{1,6}\s+\S/;
 const SENT_RE = /(?<=[。！？!?；;])/;
 const MAX_BLOCK = 700;
 
-export interface EvidenceBlock {
+interface EvidenceBlock {
   text: string;
   line_start: number;
   line_end: number;
@@ -22,10 +23,6 @@ export interface EvidenceItem {
   line_start: number;
   line_end: number;
   score: number;
-}
-
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
 }
 
 /** 超长段落按句子切成 ~500 字的小块；行号沿用原行（页面通常一个段落一行）。 */

@@ -5,8 +5,6 @@
    设备私钥是不可导出的 CryptoKey（IndexedDB 保存），审批/发消息等高危请求由它签名。
    界面取向：深色、高信息密度，按「工具」而不是「聊天软件」来排版。 */
 
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => Array.from(document.querySelectorAll(s));
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const T = { REQ: 1, RES_HEAD: 2, RES_CHUNK: 3, RES_END: 4, CANCEL: 5, PING: 6, PONG: 7, ERROR: 8 };
@@ -637,11 +635,6 @@ function sessionRow(s) {
 }
 
 /* ---------------- 聊天 ---------------- */
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 function renderInto(box, text) {
   const raw = String(text || '');

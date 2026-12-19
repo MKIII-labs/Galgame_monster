@@ -6,6 +6,7 @@
  * 或 text/event-stream。只做 initialize → initialized → tools/list。
  */
 import { loadConfig } from "./config.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -14,10 +15,6 @@ const PROTOCOL_VERSION = "2025-06-18";
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 class McpError extends Error {}

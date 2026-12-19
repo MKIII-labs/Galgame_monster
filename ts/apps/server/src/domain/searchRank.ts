@@ -19,6 +19,7 @@
 
 import * as embed from "./embed.ts";
 import { loadConfig } from "./config.ts";
+import { asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -53,10 +54,6 @@ const NEWS_HOSTS = [
 
 const CJK_RE = /[\u4e00-\u9fff]{2,}/g;
 const LATIN_RE = /[a-z0-9][a-z0-9_+.#-]{1,}/g;
-
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
 
 function round4(v: number): number {
   return Math.round(v * 10000) / 10000;

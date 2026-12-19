@@ -11,6 +11,7 @@ import { Buffer } from "node:buffer";
 import { getApiConf, useChatForVision } from "./config.ts";
 import { recognizeWith } from "./vision.ts";
 import type { Dict } from "./mobile/types.ts";
+import { isDict } from "@gm/shared/util";
 
 const EARTH_R_KM = 6371.0088; // IUGG 平均地球半径
 const PANORAMAX_SEARCH = "https://api.panoramax.xyz/api/search";
@@ -21,10 +22,6 @@ const HUMAN_ID = "you";
 
 function searchUrl(): string {
   return process.env.GM_GEO_SEARCH_URL || PANORAMAX_SEARCH;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function round4(n: number): number {
@@ -75,7 +72,7 @@ interface Region {
 }
 
 /** 题面区域池：城市量级 bbox，已逐个实测有照片。 */
-export const GEO_REGIONS: Region[] = [
+const GEO_REGIONS: Region[] = [
   { name: "巴黎", bbox: [2.25, 48.80, 2.45, 48.92], continent: "欧洲" },
   { name: "里昂", bbox: [4.78, 45.70, 4.92, 45.80], continent: "欧洲" },
   { name: "马赛", bbox: [5.30, 43.25, 5.42, 43.33], continent: "欧洲" },
@@ -160,7 +157,7 @@ function isEquirectangular(props: Dict): boolean {
   return h > 0 && w / h > 1.9;
 }
 
-export interface Photo {
+interface Photo {
   photo_id: string;
   image_url: string;
   thumb_url: string;
@@ -203,7 +200,7 @@ export function normalizePhoto(feat: unknown): Photo | null {
 }
 
 /** 随机取一道合格题面；全部落空才抛错，让上层给明确提示。 */
-export async function fetchPhoto(
+async function fetchPhoto(
   timeout = 15, tries = 6, regions?: Region[],
 ): Promise<Photo> {
   const pool = regions ? shuffle([...regions]) : sampleRegions(tries);
@@ -508,21 +505,6 @@ async function readRemoteImage(
   return { mime, b64: Buffer.concat(chunks).toString("base64") };
 }
 
-/** 让一个 AI 参与者给出坐标；任何一步失败都退化成盲猜，不抛异常。 */
-export async function aiLocate(imageUrl: string, style = ""): Promise<Dict> {
-  let mime = "";
-  let b64 = "";
-  try {
-    const got = await readRemoteImage(imageUrl);
-    mime = got.mime;
-    b64 = got.b64;
-  } catch {
-    mime = "";
-    b64 = "";
-  }
-  return aiLocateBytes(mime, b64, style);
-}
-
 async function aiLocateBytes(
   mime: string, b64: string, style = "", template = "",
 ): Promise<Dict> {
@@ -674,15 +656,6 @@ export function putGuess(
     at: Date.now() / 1000,
   };
   return [{ ...r.guesses[String(pid)] }, ""];
-}
-
-/** 给 AI 用的一次性上下文（模型调用在锁外做）。 */
-export function aiContext(rid: unknown, pid: unknown): [Dict | null, string] {
-  const [r, err] = liveRound(rid);
-  if (err || !r) return [null, err];
-  const p = playerOf(r, pid);
-  if (!p || p["kind"] !== "ai") return [null, "对局里没有这个 AI 参与者"];
-  return [{ image_url: r.photo.image_url, style: p["style"] ?? "" }, ""];
 }
 
 /** 校验参与者并占位；已有标注直接返回，避免重复调用模型。 */

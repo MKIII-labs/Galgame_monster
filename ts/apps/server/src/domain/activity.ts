@@ -93,7 +93,7 @@ function cleanupSessions(): void {
   }
 }
 
-export interface ActivityPing {
+interface ActivityPing {
   session: string;
   state: string;
   category?: unknown;

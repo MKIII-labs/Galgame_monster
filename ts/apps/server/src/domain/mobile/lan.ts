@@ -4,7 +4,7 @@
 import { networkInterfaces } from "node:os";
 import type { Dict } from "./types.ts";
 
-export const RULE_NAME = "Galgame Monster Mobile";
+const RULE_NAME = "Galgame Monster Mobile";
 const IS_WIN = process.platform === "win32";
 
 function usable(ip: string): boolean {
@@ -85,7 +85,7 @@ export function firewallStatus(): Dict {
 }
 
 /** 入站规则命令：只放行本子网（localsubnet），专用/公用网络都生效。 */
-export function ruleCommand(port: number): string {
+function ruleCommand(port: number): string {
   return 'netsh advfirewall firewall add rule name="' + RULE_NAME + '" dir=in action=allow '
     + `protocol=TCP localport=${Math.trunc(port)} profile=private,public remoteip=localsubnet`;
 }
@@ -143,8 +143,4 @@ export function ensureFirewall(port: number): Dict {
   };
 }
 
-export function removeFirewall(): boolean {
-  if (!IS_WIN || !isAdmin()) return false;
-  const [code] = netsh(["advfirewall", "firewall", "delete", "rule", "name=" + RULE_NAME]);
-  return code === 0;
-}
+

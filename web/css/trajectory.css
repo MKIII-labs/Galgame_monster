@@ -471,7 +471,6 @@ body.traj-locked { overflow: hidden; }
 .traj-tk svg { display: block; width: 100%; height: 116px; }
 .tk-grid { stroke: var(--border-subtle); stroke-width: 1; }
 .tk-axis { fill: var(--text-mute); font: 8px var(--mono); }
-.tk-area { fill: var(--accent-soft); }
 .tk-line { fill: none; stroke: var(--accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 .tk-out { fill: var(--ok); opacity: .55; }
 

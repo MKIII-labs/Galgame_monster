@@ -1,5 +1,5 @@
 /** 子代理管理接口：对齐 app/api/agents.py（list / get / save / toggle / delete）。 */
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
   ALLOWED_TOOLS,
@@ -11,10 +11,6 @@ import {
   saveAgent,
   setAgentEnabled,
 } from "../domain/agentDefs.ts";
-
-function bad(h: { req: Request }, msg: string, code = 400) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
-}
 
 route("/api/agents")(async (h) => {
   const body = await h.body();

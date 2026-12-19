@@ -22,7 +22,7 @@ export { deleteGame, listGames };
 export { searchSymbols } from "./quotes.ts";
 export type { SearchItem } from "./quotes.ts";
 
-export const ANALYSIS_KINDS = ["大盘", "个股", "持仓", "风险", "机会", "复盘"];
+const ANALYSIS_KINDS = ["大盘", "个股", "持仓", "风险", "机会", "复盘"];
 const ANALYSIS_COUNT_CAP = 20001;
 
 function str(v: unknown): string {
@@ -194,13 +194,13 @@ export function lastCloses(conn: Database, gameId: string, asOf: string): Record
   return out;
 }
 
-export interface ReplayPos {
+interface ReplayPos {
   symbol: string;
   qty: number;
   available_qty: number;
   avg_cost: number;
 }
-export interface ReplayState {
+interface ReplayState {
   cash: number;
   realized_pnl: number;
   positions: Record<string, ReplayPos>;
@@ -455,7 +455,7 @@ function analysisSource(
   return { from, where: conds.length ? conds.join(" AND ") : "1=1", args };
 }
 
-export interface AnalyseQuery {
+interface AnalyseQuery {
   gameId?: string;
   q?: string;
   kind?: string;

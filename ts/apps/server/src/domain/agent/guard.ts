@@ -4,6 +4,7 @@
  *
  * 目的：识别「原地打转」与「同一目标连续失败」，避免无限重试同一件事。
  */
+import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 
 export const REPEAT_LIMIT = 5;
@@ -19,10 +20,6 @@ const FAIL_KEYS = [
   "path", "target", "command", "argv", "pattern", "query", "url",
   "batch", "token", "id", "cwd",
 ];
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 /** Python json.dumps(v, sort_keys=True, ensure_ascii=False) 的近似。 */
 function sortedDumps(v: unknown): string {
@@ -43,7 +40,7 @@ export function callSignature(name: string, args: unknown): string {
   return `${name || ""}|${sortedDumps(isDict(args) ? args : {})}`;
 }
 
-export interface RepeatState {
+interface RepeatState {
   sig: string;
   n: number;
 }
@@ -60,7 +57,7 @@ export function repeatGuard(state: RepeatState, sig: string, limit = REPEAT_LIMI
   return state.n >= lim;
 }
 
-export interface LoopState {
+interface LoopState {
   hist: string[];
 }
 
@@ -92,7 +89,7 @@ export function failureSignature(name: string, args: unknown, err = ""): string 
   return `${name || ""}|${sortedDumps(picked)}|${m ? m[1] : ""}`;
 }
 
-export interface FailState {
+interface FailState {
   key: string;
   n: number;
 }

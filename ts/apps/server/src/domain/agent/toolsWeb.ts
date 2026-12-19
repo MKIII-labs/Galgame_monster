@@ -14,19 +14,12 @@ import { UA, publicGet, publicUrlError } from "./net.ts";
 import { relPath, resolvePath } from "./sandbox.ts";
 import { snap } from "./writeTools.ts";
 import type { UndoOp } from "./undoStore.ts";
+import { isDict } from "@gm/shared/util";
 
-type Dict = Record<string, unknown>;
-
-export const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
-export const DOWNLOAD_CHUNK = 64 * 1024;
-
-export interface DownloadResult {
+const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
+interface DownloadResult {
   text: string;
   undo: UndoOp[] | null;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 把 URL 直接下载到沙箱，内容不经过模型上下文。 */

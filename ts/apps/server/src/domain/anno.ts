@@ -29,7 +29,7 @@ export function normKey(path: unknown): string {
   return p.replace(/^\/+/, "").slice(0, 500);
 }
 
-export function docTypeOf(docKey: unknown): string {
+function docTypeOf(docKey: unknown): string {
   const key = String(docKey ?? "");
   if (key.startsWith("notes:")) return "md";
   const dot = key.lastIndexOf(".");
@@ -150,8 +150,8 @@ export function dropNoteKeys(relIn: unknown, isDir = false): number {
 
 type Dict = Record<string, unknown>;
 
-export const ANNO_COLORS = new Set(["yellow", "green", "blue", "pink", "purple"]);
-export const ANNO_KINDS = new Set(["highlight", "note", "excerpt", "qa"]);
+const ANNO_COLORS = new Set(["yellow", "green", "blue", "pink", "purple"]);
+const ANNO_KINDS = new Set(["highlight", "note", "excerpt", "qa"]);
 
 const ANCHOR_KEYS = [
   "block_id", "page", "side", "line_start", "line_end",

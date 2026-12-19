@@ -25,13 +25,6 @@ function actFmt(seconds) {
   return s > 0 ? s + ' 秒' : '0 分';
 }
 
-function actFmtShort(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  if (total >= 3600) return (Math.round(total / 360) / 10) + 'h';
-  if (total >= 60) return Math.round(total / 60) + 'm';
-  return total > 0 ? total + 's' : '0';
-}
-
 function actEl(id) {
   const pane = activityPane || document.querySelector('#modal .pane[data-pane="activity"]');
   return pane ? pane.querySelector('#' + id) : null;

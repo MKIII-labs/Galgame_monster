@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT, cloneContainers } from "@gm/shared";
+import { isDict } from "@gm/shared/util";
 
 const SID_RE = /[^A-Za-z0-9_-]/g;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -231,10 +232,6 @@ const LAST = new Map<string, Dict>();
 const SEQ = new Map<string, number>();
 let seqCounter = 0;
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -432,7 +429,7 @@ function appendEvents(sid: string, evs: Array<[string, Dict]>, ts: number): void
 }
 
 /** 无条件追加一条完整基线（迁移 / 缓存丢失后对账用）；返回事件 ts。 */
-export function appendBaseline(s: Dict): number {
+function appendBaseline(s: Dict): number {
   if (!isDict(s) || !s["id"]) return 0;
   const sid = String(s["id"]);
   const snap = cloneContainers(s) as Dict;

@@ -11,6 +11,7 @@ import {
 import { networkInterfaces } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -30,10 +31,6 @@ const SKIP_EXT = new Set([".map", ".pyc", ".pyo", ".log", ".tmp", ".part"]);
 const SITES = new Map<string, Dict>();
 const SERVERS = new Map<string, ReturnType<typeof Bun.serve>>();
 let loaded = false;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);

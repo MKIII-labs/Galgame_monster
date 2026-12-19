@@ -56,15 +56,6 @@ def _norm(name):
     return re.sub(r"[-_.]+", "-", str(name or "").strip().lower())
 
 
-def _dist_name(dist, attr):
-    val = None
-    try:
-        val = dist.metadata.get(attr)
-    except Exception:
-        val = None
-    return _norm(val)
-
-
 def collect_runtime_dists():
     """解析 fastembed / debugpy 的运行时依赖闭包（只取当前环境适用的依赖）。"""
     try:

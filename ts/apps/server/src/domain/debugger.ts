@@ -12,22 +12,14 @@ import { createServer, connect, type Socket } from "node:net";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
+import { intOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export class DebugError extends Error {}
+class DebugError extends Error {}
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function intOf(v: unknown, fb = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fb;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** CDP / DAP 的变量值 → 展示字符串。 */

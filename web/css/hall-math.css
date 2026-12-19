@@ -549,7 +549,6 @@
   .math-modal-foot { padding: 10px 14px; }
 }
 
-
 /* ---------- 期末冲刺 ---------- */
 .math-exam-hero {
   padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -846,7 +845,6 @@
   border-color: transparent; background: var(--accent-soft);
   color: var(--accent); font-weight: var(--fw-bold);
 }
-
 
 /* ---- 学习观测（并入竞技场） ---- */
 .math-observe {

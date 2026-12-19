@@ -1870,8 +1870,6 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   border-bottom-left-radius: 0; border-bottom-right-radius: 0;
   color: var(--text);
 }
-#today-bar .today-ico { flex: none; width: 14px; height: 14px; color: var(--accent); }
-#today-bar .today-label { flex: none; font-weight: var(--fw-bold); color: var(--text); }
 #today-bar .today-counts { display: flex; gap: 8px; min-width: 0; color: var(--text-dim); }
 #today-bar .today-count { white-space: nowrap; }
 #today-bar .today-count b { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1881,8 +1879,6 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-mute);
 }
-#today-bar .today-chev { flex: none; width: 14px; height: 14px; margin-left: auto; transition: transform var(--t) var(--ease); }
-#today-bar.open .today-chev { transform: rotate(180deg); }
 #today-bar .today-panel {
   max-height: 42vh; overflow: auto;
   padding: 8px 10px 10px;
@@ -1891,7 +1887,6 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   background: var(--bg-side);
   scrollbar-width: thin;
 }
-#today-bar .today-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 #today-bar .today-date { font-size: var(--fs-2xs); color: var(--text-dim); }
 #today-bar .today-panel-actions { display: flex; gap: 6px; margin-left: auto; }
 #today-bar .today-mini {
@@ -1945,7 +1940,6 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 }
 #today-bar .today-progress > i { display: block; height: 100%; background: var(--accent); }
 #today-bar .today-empty { padding: 3px 5px; font-size: var(--fs-2xs); color: var(--text-mute); }
-#today-bar .today-stale { margin-left: 2px; color: var(--warn); }
 
 /* 窄列：三栏改单列，隐藏次要信息 */
 #main.ide-mode .chat-col[data-cw="narrow"] #today-bar .today-cols,
@@ -1960,11 +1954,9 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
   #today-bar .today-next, #today-bar .today-count-t { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #today-bar .today-chev { transition: none; }
 }
-/* 只有 Solo 用它；IDE / GAL / 大厅 / 工作台 / 插件都隐藏，避免挡住别的面板 */
+/* 只有 Solo 用它；IDE / 大厅 / 工作台 / 插件都隐藏，避免挡住别的面板 */
 #main.ide-mode #qmarks,
-#main.gal-mode #qmarks,
 #main.hall-mode #qmarks,
 #main.work-mode #qmarks,
 #main.plugins-mode #qmarks { display: none; }

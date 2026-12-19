@@ -14,16 +14,9 @@ import {
   normPathCase,
   saveSessions,
 } from "./sessions.ts";
+import { isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
-
-function isDir(path: string): boolean {
-  try {
-    return existsSync(path) && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** 把 ``--open`` / ``%1`` 传进来的值收敛成已存在的目录；文件取其所在目录。 */
 export function normDir(pathIn: unknown): string {

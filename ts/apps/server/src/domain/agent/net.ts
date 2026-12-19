@@ -78,13 +78,13 @@ export async function publicUrlError(url: unknown): Promise<string> {
   return "";
 }
 
-export interface PublicGetOptions {
+interface PublicGetOptions {
   timeout?: number;
   headers?: Record<string, string>;
   maxRedirects?: number;
 }
 
-export interface PublicGetResult {
+interface PublicGetResult {
   res: Response;
   finalUrl: string;
 }

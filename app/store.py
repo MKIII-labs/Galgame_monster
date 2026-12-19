@@ -26,8 +26,7 @@ def _read_app_version():
 
 APP_VERSION = _read_app_version()
 WEB_DIR = os.path.join(ROOT, "web")
-# 运行时数据（整目录 gitignore）。GM_DATA_DIR 仅用于迁移期的隔离测试
-# （parity 会起第二个 Python 进程指向临时目录），不设置时行为与从前完全一致。
+# 运行时数据（整目录 gitignore）。GM_DATA_DIR 可指向隔离的临时数据目录供测试使用。
 DATA_DIR = os.environ.get("GM_DATA_DIR") or os.path.join(ROOT, "data")
 RESOURCES_DIR = os.path.join(ROOT, "resources")   # 随项目发布的静态资源
 
@@ -36,7 +35,6 @@ os.makedirs(DATA_DIR, exist_ok=True)
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 PROFILE_FILE = os.path.join(DATA_DIR, "user_profile.json")
 SESSION_FILE = os.path.join(DATA_DIR, "sessions.json")
-LEGACY_HISTORY = os.path.join(DATA_DIR, "chat_history.txt")
 USAGE_FILE = os.path.join(DATA_DIR, "token_usage.jsonl")   # 用量流水（每行一条 JSON）
 TASKS_FILE = os.path.join(DATA_DIR, "tasks.json")          # 定时提醒任务
 NOTIFY_DIR = os.path.join(DATA_DIR, "notify")              # 系统通知的载荷文件（中文走文件，避开命令行编码坑）
@@ -46,53 +44,6 @@ ACTIVE_STREAMS = {}  # session_id -> threading.Event
 PENDING_STOPS = {}   # session_id -> 请求停止的时间戳（请求还没登记流时先记下）
 _PENDING_LOCK = threading.Lock()
 PENDING_STOP_TTL = 120.0
-
-# 会话即时开关（agent_enabled / sandbox）：设置接口写入，正在进行的回合每轮取走一次。
-# 只用于「同一轮回复中途改设置」；持久化仍以会话存储为准，取走后自动删除，
-# 避免下次回合读到过期值。
-LIVE_SESSION_FLAGS = {}
-
-
-def set_live_flags(sid, flags):
-    """记录一次「本轮生效」的会话开关；下一次回合取走。"""
-    key = str(sid or "").strip()
-    if not key or not isinstance(flags, dict) or not flags:
-        return
-    with _lock:
-        LIVE_SESSION_FLAGS[key] = dict(flags)
-
-
-def take_live_flags(sid):
-    """取走并清除该会话的即时开关；没有返回 None。"""
-    key = str(sid or "").strip()
-    if not key:
-        return None
-    with _lock:
-        return LIVE_SESSION_FLAGS.pop(key, None)
-
-
-def peek_live_flags(sid):
-    """读该会话的即时开关但不消费（落库时用来避免把刚改的开关写回旧值）。"""
-    key = str(sid or "").strip()
-    if not key:
-        return None
-    with _lock:
-        row = LIVE_SESSION_FLAGS.get(key)
-        return dict(row) if isinstance(row, dict) else None
-
-
-def stream_active(sid):
-    """该会话当前是否登记了活跃的聊天流。
-
-    Python 已不再承载聊天主链路（默认由 TS 处理），这里只反映本进程内
-    是否还有登记中的流；供 Python 单进程工具接口做互斥判断。
-    """
-    key = str(sid or "").strip()
-    if not key:
-        return False
-    with _lock:
-        return key in ACTIVE_STREAMS
-
 
 def request_stop(sid):
     """请求停止：已有流就置事件；还没登记就留下 pending stop，等登记时消费。
@@ -172,11 +123,6 @@ def read_json(path, default=None):
     return data
 
 
-def read_json_copy(path, default=None):
-    """读取 JSON 并复制容器骨架；给会修改返回值的调用方用，避免污染读缓存。"""
-    return clone_containers(read_json(path, default))
-
-
 def write_json(path, obj, indent=2, remember=True):
     """写 JSON。先落临时文件再 os.replace —— 中途崩溃/断电不会把原文件写坏
     （os.replace 在同一分区上是原子的）。
@@ -217,39 +163,6 @@ def write_json(path, obj, indent=2, remember=True):
     except OSError:
         _json_cache.pop(path, None)
     return True
-
-
-def put_cache(path, data):
-    """把内存里已修正过的数据登记为读缓存（不落盘）。
-
-    给「加载时修过数据、但不能立刻写盘」的路径用：修改结果只对下一次 read_json
-    生效，不会像 write_json 那样产生一次真实写入。
-    """
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        return False
-    _remember(path, mtime, data)
-    return True
-
-
-def drop_cache(path):
-    _json_cache.pop(path, None)
-
-
-def clone_containers(obj):
-    """复制容器、共享标量：落盘快照用的浅拷贝。
-
-    与 copy.deepcopy 的区别：字符串 / 数字 / 布尔不复制。Python 里字符串不可变，
-    共享引用就够了；会话动辄几十 MB，deepcopy 会把全部容器再分配一遍，
-    每次落库多花上百毫秒、还多占几十 MB。这里只重建 dict / list 骨架。"""
-    if isinstance(obj, dict):
-        return {k: clone_containers(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [clone_containers(v) for v in obj]
-    if isinstance(obj, tuple):
-        return tuple(clone_containers(v) for v in obj)
-    return obj
 
 
 def new_id():

@@ -40,7 +40,7 @@ except Exception:
 print("SYNTAX" + json.dumps(msg, ensure_ascii=False))
 `;
 
-export interface LangProfile {
+interface LangProfile {
   languages: string[];
   package_manager: string;
   build: string[];
@@ -70,7 +70,7 @@ function nodePm(root: string): string {
 }
 
 /** 扫项目根目录的标记文件，返回语言 / 包管理器 / 构建 / 测试命令。 */
-export function detect(rootIn: string): LangProfile {
+function detect(rootIn: string): LangProfile {
   const out: LangProfile = {
     languages: [], package_manager: "", build: [], test: [], markers: [],
   };

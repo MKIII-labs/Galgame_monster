@@ -7,12 +7,12 @@
  */
 type Dict = Record<string, unknown>;
 
-export interface SessionFact {
+interface SessionFact {
   key: string;
   value: string;
 }
 
-export interface FactConflict {
+interface FactConflict {
   key: string;
   before: string;
   after: string;

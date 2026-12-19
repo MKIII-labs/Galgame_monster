@@ -191,7 +191,7 @@
 
 /* ── 6. 标签页 ──────────────────────────────────────────────
    页签统一用「下划线强调」表达选中；不要再用整块实色 */
-:is(.tab, .itc-tab) {
+.tab {
   transition: color var(--t-fast) var(--ease), border-color var(--t) var(--ease);
 }
 
@@ -260,8 +260,7 @@
 @media (max-width: 640px) {
   /* 用 ID 提高优先级：各弹窗自己的 width 规则（96vw 等）在 base.css 里更具体 */
   #modal .modal-card,
-  #kb-modal .modal-card,
-  #notes-modal .notes-card {
+  #kb-modal .modal-card {
     width: 100vw;
     max-width: 100vw;
     height: 100dvh;

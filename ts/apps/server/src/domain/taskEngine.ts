@@ -28,6 +28,7 @@ import { findSession, loadSessions } from "./sessions.ts";
 import { exactTagPattern, normalizeTags } from "./tags.ts";
 // 副作用注册：日历 / 记忆 / 笔记 / 观测 / 文件 / LLM 等能力（对齐 task_engine.py 的 import）
 import "./capBuiltin.ts";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -51,12 +52,6 @@ function now(): number {
 
 function num(v: unknown, fallback = 0): number {
   const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function intOr(v: unknown, fallback = 0): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  const n = Number.parseInt(String(v ?? ""), 10);
   return Number.isFinite(n) ? n : fallback;
 }
 
@@ -133,7 +128,7 @@ function setStep(stepId: string, status: string, fields: Dict = {}): void {
  * 把步骤参数里的 {{last}} / {{step.N.result}} 换成前面步骤的实际结果。
  * N 从 1 开始（和界面上看到的序号一致）。
  */
-export function renderArgs(obj: unknown, task: Dict | null): unknown {
+function renderArgs(obj: unknown, task: Dict | null): unknown {
   const taskObj: Dict = task ?? {};
   const steps = (taskObj["steps"] as Dict[] | undefined) ?? [];
   const done = steps.filter((s) => s["status"] === "done" && s["result"]);
@@ -177,7 +172,7 @@ function artifactKind(path: unknown): "working" | "deliverable" {
 }
 
 /** 把产物路径解析成绝对路径（相对路径按任务会话的沙箱解析）。 */
-export function artifactAbs(path: unknown, task: Dict | null): string {
+function artifactAbs(path: unknown, task: Dict | null): string {
   const raw = String(path ?? "");
   if (isAbsolute(raw)) return raw;
   const sid = String((task ?? {})["session_id"] ?? "");
@@ -238,23 +233,6 @@ function addArtifact(taskId: string, step: Dict): void {
   const kind = artifactKind(path);
   const name = basename(path.replace(/[/\\]+$/, "")) || path;
   upsertArtifact(taskId, path, kind, name, real);
-}
-
-/** 登记「不是任务步骤产出」的文件（例如本地生成的图片）。 */
-export function registerArtifact(
-  path: unknown,
-  name = "",
-  kind = "deliverable",
-  taskId = "",
-): Dict | null {
-  const raw = String(path ?? "").trim();
-  if (!raw) return null;
-  const task = taskId ? getTask(taskId) : null;
-  const real = artifactAbs(raw, task);
-  if (!real || !(existsSync(real) && statSync(real).isFile())) return null;
-  const outName = name || basename(raw.replace(/[/\\]+$/, "")) || raw;
-  const aid = upsertArtifact(String(taskId), raw, kind, outName, real);
-  return getArtifact(aid);
 }
 
 // ---------------------------------------------------------------- 控件 / 调度
@@ -368,7 +346,7 @@ function detachReferences(tid: string): void {
 
 // ---------------------------------------------------------------- 公开接口
 
-export interface CreateTaskInput {
+interface CreateTaskInput {
   session_id?: unknown;
   scene?: unknown;
   intent?: unknown;
@@ -569,16 +547,6 @@ export function deleteArtifact(aidIn: unknown): boolean {
   return changed;
 }
 
-/** 产物的绝对路径；无法解析时返回空串。 */
-export function artifactPath(aidIn: unknown): string {
-  const art = getArtifact(aidIn);
-  if (!art) return "";
-  const path = String(art["path"] ?? "");
-  if (isAbsolute(path)) return path;
-  const task = art["task_id"] ? getTask(art["task_id"]) : null;
-  return artifactAbs(path, task);
-}
-
 function resetFailedSteps(tid: string): number {
   const conn = db();
   const res = conn.query(
@@ -721,7 +689,7 @@ function nextDue(ts: number, ruleIn: unknown): number {
   return 0;
 }
 
-export interface UpdateTaskFields {
+interface UpdateTaskFields {
   title?: unknown;
   priority?: unknown;
   tags?: unknown;

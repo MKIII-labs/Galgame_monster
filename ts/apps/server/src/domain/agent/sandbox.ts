@@ -4,11 +4,12 @@
  * 读类工具（forRead=true）允许绝对路径读沙箱外，但禁止目录段（.git 等）与 data/；
  * 写类工具只接受沙箱内路径。相对路径一律只在沙箱内解析。
  */
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { cleanSandbox } from "../agent.ts";
+import { isDir } from "@gm/shared/util";
 
 export class SandboxError extends Error {}
 
@@ -45,14 +46,6 @@ export function realPath(path: string): string {
 
 function normRel(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\\/g, "/");
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function inWorktreeDir(target: string): boolean {
@@ -159,7 +152,7 @@ export function isDirectory(path: string): boolean {
   return existsSync(path) && isDir(path);
 }
 
-export interface WalkEntry {
+interface WalkEntry {
   dir: string;
   dirs: string[];
   files: string[];

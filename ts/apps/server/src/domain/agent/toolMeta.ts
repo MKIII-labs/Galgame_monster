@@ -6,7 +6,7 @@
  * 里的集合，避免新增工具时多处漏改。
  */
 
-export interface ToolMeta {
+interface ToolMeta {
   /** 会修改文件内容或目录结构（走写入审批）。 */
   write?: boolean;
   /** 覆盖已有文件前要求先读过。 */

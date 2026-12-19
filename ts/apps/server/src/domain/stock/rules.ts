@@ -13,7 +13,7 @@ export const MAX_ORDERS_PER_DAY = 5;
 export const MAX_SINGLE_POSITION = 0.35;
 export const MARKET_CLOSE_MIN = 15 * 60 + 5;
 
-export interface Fees {
+interface Fees {
   commission: number;
   min_commission: number;
   stamp_duty: number;

@@ -28,12 +28,13 @@ import { verifyBeforeCommit } from "./commitVerify.ts";
 import * as orchestrator from "../orchestrator.ts";
 import type { ExploreCtx } from "../explore.ts";
 import { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
+import { intOf, isDict } from "@gm/shared/util";
 
 export { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
 
 type Dict = Record<string, unknown>;
 
-export interface ExtraToolResult {
+interface ExtraToolResult {
   text: string;
   undo?: UndoOp[] | null;
   /** 联网搜索真正抓过正文的页面（落库 search.pages 用）。 */
@@ -42,7 +43,7 @@ export interface ExtraToolResult {
   tokens?: number;
 }
 
-export interface ExtraToolContext {
+interface ExtraToolContext {
   sid?: string;
   emit?: (ev: Dict) => void;
   stop?: { isSet(): boolean } | null;
@@ -73,17 +74,8 @@ export function extraWritesFiles(name: string, args: unknown): boolean {
   return false;
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function intOf(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 /** 本次提交实际会写进 Git 历史的文件（提交前验证用，对齐 _commit_targets）。 */

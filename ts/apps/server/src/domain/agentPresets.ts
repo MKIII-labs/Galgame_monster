@@ -7,10 +7,11 @@
  * - 写入是覆盖式的，应用前先把旧文件备份成 .bak，避免手写规则被误删。
  */
 import {
-  copyFileSync, mkdirSync, rmSync, statSync, writeFileSync,
+  copyFileSync, mkdirSync, rmSync, writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import { globalRulesPath } from "./agent/rules.ts";
+import { isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -82,14 +83,6 @@ export function presetNames(): Dict[] {
   return Object.entries(PRESETS).map(([id, v]) => ({
     id, name: v.name, desc: v.desc, rules: v.rules,
   }));
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
 }
 
 function pad(n: number): string {

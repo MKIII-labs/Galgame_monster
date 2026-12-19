@@ -15,7 +15,6 @@
  * 浏览器发现 / 视口解析 / file URI 直接复用 webprobe，避免重复实现。
  * 截图存在 DATA_DIR/visual/<session>/，不写进沙箱工程。
  */
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync,
@@ -27,8 +26,10 @@ import { DATA_DIR } from "@gm/shared";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 
 import { loadGray, ssim as ssimArrays } from "./imagecmp.ts";
-import { dirUri, edgePath, parseViewport } from "./webprobe.ts";
+import { dirUri, edgePath, htmlUnescape, parseViewport, runBrowser } from "./webprobe.ts";
 import { describeShot } from "./vision.ts";
+import { isDict, isFile } from "@gm/shared/util";
+import { compactStamp } from "@gm/shared/util";
 
 export type Dict = Record<string, unknown>;
 
@@ -218,10 +219,6 @@ const SCENE_TAIL = String.raw`
 
 // ---------------------------------------------------------------- 小工具
 
-function isDict(v: unknown): v is Dict {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
 function asList(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return v === null || v === undefined ? [] : [v];
@@ -246,40 +243,7 @@ function fnum(v: unknown, fallback: number | null = null): number | null {
   return fallback;
 }
 
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
-};
-
 /** 近似 html.unescape：dump-dom 只会转义 & < > 等少数实体。 */
-function htmlUnescape(text: string): string {
-  return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (m, ent: string) => {
-    try {
-      if (ent.startsWith("#x") || ent.startsWith("#X")) {
-        return String.fromCodePoint(parseInt(ent.slice(2), 16));
-      }
-      if (ent.startsWith("#")) return String.fromCodePoint(parseInt(ent.slice(1), 10));
-    } catch {
-      return m;
-    }
-    return NAMED_ENTITIES[ent.toLowerCase()] ?? m;
-  });
-}
-
-function stampNow(): string {
-  const d = new Date();
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`
-    + `-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
 /**
  * 读源码并统一成 UTF-8：dump-dom 的序列化结果按 UTF-8 解码。
  * （webprobe 的同名逻辑未导出，这里保留最小实现。）
@@ -317,7 +281,7 @@ export function inject(text: unknown, baseDir: string): string {
 }
 
 /** 只注入 <base>（相对资源能加载）与可选尾脚本，不跑 VQA 的帧率采样。 */
-export function injectMin(text: unknown, baseDir: string, tail = ""): string {
+function injectMin(text: unknown, baseDir: string, tail = ""): string {
   let out = String(text ?? "");
   let base = `<base href="${dirUri(baseDir)}/">`;
   if (!/<meta[^>]+charset/i.test(out)) base += '<meta charset="utf-8">';
@@ -350,7 +314,7 @@ export function extract(dom: unknown): Dict | null {
 }
 
 /** 从 --dump-dom 输出里取最后一个 `#vqa-scene` JSON；没有返回 null。 */
-export function extractScene(dom: unknown): Dict | null {
+function extractScene(dom: unknown): Dict | null {
   const re = /<pre id="vqa-scene"[^>]*>([\s\S]*?)<\/pre>/g;
   let last: string | null = null;
   for (const m of String(dom ?? "").matchAll(re)) last = m[1] ?? null;
@@ -365,63 +329,7 @@ export function extractScene(dom: unknown): Dict | null {
 
 // ---------------------------------------------------------------- 启动浏览器
 
-interface RunResult {
-  stdout: Buffer;
-  stderr: Buffer;
-  code: number | null;
-  timedOut: boolean;
-  error: string;
-}
-
 /** 跑一次浏览器；Windows 下不弹控制台窗口（webprobe 的同类实现未导出）。 */
-function runBrowser(edge: string, args: string[], timeoutSec: number): Promise<RunResult> {
-  return new Promise((resolvePromise) => {
-    let settled = false;
-    let timedOut = false;
-    const done = (r: RunResult): void => {
-      if (settled) return;
-      settled = true;
-      resolvePromise(r);
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(edge, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e) {
-      done({
-        stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
-        code: null, timedOut: false, error: (e as Error).message,
-      });
-      return;
-    }
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout?.on("data", (chunk: Buffer) => out.push(Buffer.from(chunk)));
-    child.stderr?.on("data", (chunk: Buffer) => err.push(Buffer.from(chunk)));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }, Math.max(1, timeoutSec) * 1000);
-    child.on("error", (e: Error) => {
-      clearTimeout(timer);
-      done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err),
-        code: null, timedOut, error: e.message,
-      });
-    });
-    child.on("close", (code: number | null) => {
-      clearTimeout(timer);
-      done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err),
-        code, timedOut, error: "",
-      });
-    });
-  });
-}
-
 /** --dump-dom 取视觉探针 DOM；没抓到结果时换 profile 重试一次。 */
 async function dumpVqa(
   edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
@@ -587,7 +495,7 @@ export async function ssim(pathA: string, pathB: string): Promise<number | null>
 // ---------------------------------------------------------------- 输出目录
 
 /** DATA_DIR/visual/<session>/：截图与基线都放这里。 */
-export function visualDir(sid: unknown): string {
+function visualDir(sid: unknown): string {
   const name = String(sid || "unknown").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
   const d = join(DATA_DIR, "visual", name);
   mkdirSync(d, { recursive: true });
@@ -601,7 +509,7 @@ export function safeName(name: unknown): string {
 
 // ---------------------------------------------------------------- 视觉自检
 
-export interface CheckOptions {
+interface CheckOptions {
   /** 注入的浏览器 runner：单测里用它跳过真实截图 */
   runner?: VqaRunner;
 }
@@ -644,7 +552,7 @@ export async function check(
     if (!outDirCache) outDirCache = visualDir(sid);
     return outDirCache;
   };
-  const stamp = stampNow();
+  const stamp = compactStamp();
   const reports: string[] = [];
   const allMetrics: Dict[] = [];
   try {
@@ -733,7 +641,7 @@ export async function check(
 }
 
 /** 单个视口的报告文本。纯函数，便于测试。 */
-export function formatOne(name: string, item: Dict): string {
+function formatOne(name: string, item: Dict): string {
   const lines = [`【视觉 QA】${name} · 视口 ${String(item["viewport"] ?? "")}`];
   const errs = toInt(item["console_errors"]);
   const warns = toInt(item["console_warns"]);
@@ -783,10 +691,10 @@ export function formatOne(name: string, item: Dict): string {
 // 多视图渲染（renderViews）：固定视角截图，供 geometry_compare 对照
 // ============================================================
 
-export const DEFAULT_VIEWS = ["front", "side", "top", "iso"];
-export const MAX_VIEWS = 8;
+const DEFAULT_VIEWS = ["front", "side", "top", "iso"];
+const MAX_VIEWS = 8;
 
-export interface ParsedView {
+interface ParsedView {
   name: string;
   query: string;
   file: string;
@@ -851,7 +759,7 @@ export async function renderViews(
     return `❌ views 为空：给 1–${MAX_VIEWS} 个视角（如 front / side / top / iso）`;
   }
   const work = mkdtempSync(join(tmpdir(), "gal_views_"));
-  const stamp = stampNow();
+  const stamp = compactStamp();
   const outDir = join(visualDir(sid), "views", stamp);
   const rows: Dict[] = [];
   try {

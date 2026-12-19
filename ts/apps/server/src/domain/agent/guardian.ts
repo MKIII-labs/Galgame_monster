@@ -9,9 +9,9 @@ import { createHash } from "node:crypto";
 
 type Dict = Record<string, unknown>;
 
-export type ReviewSource = "user" | "guardian" | "guardian_fallback" | "reviewer" | "local";
+type ReviewSource = "user" | "guardian" | "guardian_fallback" | "reviewer" | "local";
 
-export interface ReviewResult {
+interface ReviewResult {
   decision: "allow" | "ask" | "deny";
   reason: string;
   source: ReviewSource;
@@ -55,7 +55,7 @@ function reviewerOf(cfg: Dict): string {
 }
 
 /** 只有配置了可用的轻量模型才启用 Guardian，避免每次审批都烧主模型。 */
-export function guardianAvailable(cfg: Dict): boolean {
+function guardianAvailable(cfg: Dict): boolean {
   const lm = String(cfg["light_model"] ?? "").trim();
   if (!lm) return false;
   const hy = String(cfg["hybrid_mode"] ?? "off").trim().toLowerCase();
@@ -121,7 +121,7 @@ function cachePut(key: string, value: ReviewResult, ttl: number): void {
   }
 }
 
-export interface ReviewAskOpts {
+interface ReviewAskOpts {
   name: string;
   args: Dict;
   reason: string;

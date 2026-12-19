@@ -128,7 +128,6 @@
 /* 卡片头只留折叠按钮后，右侧操作区更安静 */
 #modal .set-card-acts .set-card-act[data-act="reset-card"] { display: none; }
 
-
 /* ---------- 草稿恢复条 ---------- */
 .settings-draft-bar {
   display: flex;

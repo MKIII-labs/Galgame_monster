@@ -14,10 +14,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { CDP, CDPError } from "./cdp.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface BridgeInfo {
+interface BridgeInfo {
   baseUrl: string;
   token: string;
 }
@@ -78,10 +79,6 @@ async function request(
   } finally {
     clearTimeout(timer);
   }
-}
-
-function isDict(value: unknown): value is Dict {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /** 桥是否可用（不抛错）。 */
@@ -150,7 +147,7 @@ export async function closeTab(id: unknown): Promise<void> {
 }
 
 /** 一条 CDP 命令：主进程用 webContents.debugger.sendCommand 执行。 */
-export async function sendCdp(
+async function sendCdp(
   tabId: string, method: string, params: Dict, timeout: number,
 ): Promise<Dict> {
   const data = await request("/cdp", {

@@ -15,19 +15,20 @@ import { strToU8, zipSync } from "fflate";
 import type { UndoOp } from "./undoStore.ts";
 import { relPath, resolvePath } from "./sandbox.ts";
 import { snap } from "./writeTools.ts";
+import { isDict, isDir } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_BLOCKS = 4000;
-export const MAX_CELL_CHARS = 20000;
+const MAX_BLOCKS = 4000;
+const MAX_CELL_CHARS = 20000;
 export const MAX_SHEETS = 50;
-export const MAX_SLIDES = 60;
-export const MAX_BULLETS = 30;
+const MAX_SLIDES = 60;
+const MAX_BULLETS = 30;
 
 const ILLEGAL_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f]/g;
 
 /** doc_create 的「预期失败」：调用方把 message 原样回灌给模型。 */
-export class DocCreateError extends Error {}
+class DocCreateError extends Error {}
 
 /** XML 文本转义：去掉非法控制字符，再转义 & < > "（与 Python 的 escape 对齐）。 */
 export function escapeXml(v: unknown): string {
@@ -41,10 +42,6 @@ export function escapeXml(v: unknown): string {
 
 function asList(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 归一化 blocks：字符串当段落，对象原样保留，其余丢弃；超过上限报错。 */
@@ -778,17 +775,9 @@ export async function pdfBytes(title: string, blocks: unknown): Promise<Buffer> 
 // 工具入口
 // ============================================================
 
-export interface DocCreateResult {
+interface DocCreateResult {
   text: string;
   undo: UndoOp[] | null;
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function exists(p: string): boolean {

@@ -20,11 +20,12 @@ import { extractEvidence, type EvidenceItem } from "./searchEvidence.ts";
 import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import { extract as docExtract } from "./docparse.ts";
 import { publicGet as netPublicGet, publicUrlError } from "./agent/net.ts";
+import { arrOf, asStr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 /** 联网搜索服务商（可在「设置 → 联网搜索」里改地址/密钥） */
-export const SEARCH_PROVIDERS: Record<string, { name: string; url: string; hint: string }> = {
+const SEARCH_PROVIDERS: Record<string, { name: string; url: string; hint: string }> = {
   auto: {
     name: "自动（免注册引擎链）",
     url: "",
@@ -56,11 +57,11 @@ export const SEARCH_PROVIDERS: Record<string, { name: string; url: string; hint:
 };
 
 export const MAX_QUERIES = 5; // 单次最多几个检索式（Query Planner 会控制在 2–5）
-export const MAX_MERGED = 12; // 合并去重后的结果上限
-export const FETCH_CHARS = 2500; // 每条正文最多截取多少字
+const MAX_MERGED = 12; // 合并去重后的结果上限
+const FETCH_CHARS = 2500; // 每条正文最多截取多少字
 export const SCRAPE_TIMEOUT = 30; // 云端抓页（Firecrawl）比本地抓取慢，单独给更长预算
-export const JINA_TIMEOUT = 5; // r.jina.ai 的短超时：国内网络经常不可达，不能让它拖满 20s
-export const JINA_COOLDOWN = 600; // jina 失败后的冷却时间（秒），期间直接走直连
+const JINA_TIMEOUT = 5; // r.jina.ai 的短超时：国内网络经常不可达，不能让它拖满 20s
+const JINA_COOLDOWN = 600; // jina 失败后的冷却时间（秒），期间直接走直连
 let jinaDownUntil = 0;
 export const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
   + " (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -77,18 +78,10 @@ export const BROWSER_HEADERS: Record<string, string> = {
   "Sec-Fetch-Site": "none",
   "Upgrade-Insecure-Requests": "1",
 };
-export const FETCH_URL_FULL_CHARS = 40000; // 原文直读的上限：与 agent 侧 FETCH_URL_MAX_CHARS 对齐
-
-function asStr(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
+const FETCH_URL_FULL_CHARS = 40000; // 原文直读的上限：与 agent 侧 FETCH_URL_MAX_CHARS 对齐
 
 function dictOf(v: unknown): Dict {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Dict) : {};
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 
 function trimStr(v: unknown): string {
@@ -138,7 +131,7 @@ export function effectiveSearchProvider(cfg: Dict = loadConfig()): string {
   return provider;
 }
 
-export interface SearchConf {
+interface SearchConf {
   provider: string;
   url: string;
   key: string;
@@ -794,7 +787,7 @@ async function fetchReaderRace(
  * → r.jina.ai → 直连（浏览器式请求头）去标签。
  * 云端那步会把 URL 发给 Firecrawl，所以私网目标直接跳过，只走本地。
  */
-export async function fetchDocUncached(
+async function fetchDocUncached(
   url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
   cloud: boolean | null = null,
 ): Promise<[string, EvidenceItem[]]> {
@@ -822,32 +815,6 @@ export async function fetchDocUncached(
   return directCase(target, timeout, query, chars);
 }
 
-/** 抓单个网页正文（兼容旧调用）；失败返回空串。 */
-export async function fetchOne(
-  url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
-  cloud: boolean | null = null,
-): Promise<string> {
-  const [text] = await fetchDoc(url, reader, timeout, query, chars, cloud);
-  return text;
-}
-
-/**
- * 抓单个网页正文（供 fetch_url 工具用）；失败返回空串。
- *
- * 复用搜索链路的 reader：优先 r.jina.ai（正文干净），失败再直连 + 去标签。
- */
-export async function fetchText(
-  url: unknown, timeout = 20, query = "", chars = FETCH_CHARS,
-): Promise<string> {
-  let reader = "jina";
-  try {
-    reader = String(loadConfig()["search_fetch_reader"] ?? "jina");
-  } catch {
-    reader = "jina";
-  }
-  return fetchOne(url, reader, timeout, query, chars);
-}
-
 // 原文直读：这些 URL 就是文件本体，不能再走「挑 3 段证据」的摘要逻辑
 const FULL_TEXT_EXTS = [
   ".md", ".markdown", ".txt", ".json", ".jsonl", ".yml", ".yaml",
@@ -857,7 +824,7 @@ const FULL_TEXT_EXTS = [
 ];
 
 /** 判断这个 URL 是否指向「文件原文」而不是需要抽正文的网页。 */
-export function looksRawText(url: unknown): boolean {
+function looksRawText(url: unknown): boolean {
   const u = asStr(url).toLowerCase().split("?")[0].split("#")[0];
   if (u.startsWith("https://raw.githubusercontent.com/") || u.includes("/raw/")) return true;
   return FULL_TEXT_EXTS.some((ext) => u.endsWith(ext));
@@ -887,7 +854,7 @@ export async function fetchTextFull(
 }
 
 /** 完整正文抓取（不截段）。失败返回空串。 */
-export async function fetchFullUncached(
+async function fetchFullUncached(
   url: unknown, timeout = 20, cloud: boolean | null = null,
 ): Promise<string> {
   const target = trimStr(url);
@@ -934,7 +901,7 @@ export async function fetchFullUncached(
 }
 
 /** 直连取正文：非 HTML 按原文返回，HTML 去标签。 */
-export async function fetchRawText(
+async function fetchRawText(
   url: unknown, timeout = 20, _cloud = false,
 ): Promise<string> {
   const r = await publicGet(url, timeout, BROWSER_HEADERS);

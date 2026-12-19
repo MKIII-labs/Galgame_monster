@@ -94,8 +94,3 @@ export function pushEvent(job: ChatJob, obj: Dict, transient = false): Dict {
   }
   return item;
 }
-
-export function markDone(job: ChatJob): void {
-  job.done = true;
-  job.ts = nowSec();
-}

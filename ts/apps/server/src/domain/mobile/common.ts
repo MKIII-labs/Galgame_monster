@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 
-export const MOBILE_DIR = join(DATA_DIR, "mobile");
+const MOBILE_DIR = join(DATA_DIR, "mobile");
 export const IDENTITY_FILE = join(MOBILE_DIR, "identity.json");
 export const DEVICES_FILE = join(MOBILE_DIR, "devices.json");
 export const AUDIT_FILE = join(MOBILE_DIR, "audit.jsonl");

@@ -7,9 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RESOURCES_DIR } from "@gm/shared";
 
-export const PRESETS_FILE = resolve(RESOURCES_DIR, "learning_presets.json");
+const PRESETS_FILE = resolve(RESOURCES_DIR, "learning_presets.json");
 
-export const FALLBACK_LEARNING_PROMPT = `你是用户画像的维护者：从对话中持续构建并维护关于这位用户的长期画像。
+const FALLBACK_LEARNING_PROMPT = `你是用户画像的维护者：从对话中持续构建并维护关于这位用户的长期画像。
 - 主动、不遗漏：偏好、禁忌、说话方式、身份背景、长期目标、常用工具与环境都值得记
 - 稳定优先：只记跨对话仍成立的信息；一次性内容不记
 - 不是只增不减：旧条目过时、被推翻、重复或太笼统时要更新或删除，让画像精简、准确、不矛盾
@@ -25,7 +25,7 @@ export const FALLBACK_LEARNING_PROMPT = `你是用户画像的维护者：从对
 AI回复：{ai_reply}
 `;
 
-export function loadBuiltinLearningPresets(): Record<string, string> {
+function loadBuiltinLearningPresets(): Record<string, string> {
   if (!existsSync(PRESETS_FILE)) return {};
   try {
     const data = JSON.parse(readFileSync(PRESETS_FILE, "utf8")) as unknown;
@@ -48,7 +48,7 @@ export function defaultLearningPrompt(): string {
   return vals.length ? vals[0] : FALLBACK_LEARNING_PROMPT;
 }
 
-export interface TemplateVars {
+interface TemplateVars {
   current_auto?: string;
   user_input?: string;
   ai_reply?: string;
@@ -69,6 +69,4 @@ export function renderTemplate(tmpl: string, vars: TemplateVars = {}): string {
   return t.replace(/\u0000/g, "{").replace(/\u0001/g, "}");
 }
 
-export function renderLearningPrompt(tmpl: string, vars: TemplateVars = {}): string {
-  return renderTemplate(tmpl, vars);
-}
+

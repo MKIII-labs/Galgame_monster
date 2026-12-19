@@ -20,36 +20,17 @@ import { basename, dirname, join, resolve } from "node:path";
 import { SESSIONS_ROOT, STORE_DIR } from "@gm/shared";
 import { eventPathOf, replayEvents } from "./events.ts";
 import { pyDumps } from "./llm/providers.ts";
+import { isDict, isDir, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const MIN_BYTES = 64 * 1024;
-export const MIN_SAVING = 32 * 1024;
-export const BASELINE_TYPE = "session/baseline";
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+const MIN_BYTES = 64 * 1024;
+const MIN_SAVING = 32 * 1024;
+const BASELINE_TYPE = "session/baseline";
 
 function num(v: unknown): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function sizeOf(path: string): number {
@@ -160,7 +141,7 @@ function verify(newEvents: Dict[], snap: Dict, tail: Dict[]): boolean {
   return true;
 }
 
-export function inspectSession(
+function inspectSession(
   sid: string,
   snap: Dict,
   baseTs: number,
@@ -279,14 +260,7 @@ export function applyRow(row: Dict, backupDir: string): boolean {
   return true;
 }
 
-export function backupStamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-`
-    + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
-export interface EventBackupRow {
+interface EventBackupRow {
   sid: string;
   path: string;
   bytes: number;

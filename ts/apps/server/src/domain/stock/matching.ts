@@ -4,15 +4,15 @@
  */
 import { lotSize } from "./rules.ts";
 
-export const PARTICIPATION = 0.10;
+const PARTICIPATION = 0.10;
 export const MAX_PENDING_DAYS = 5;
 const EPS = 1e-9;
-export const BUY = "buy";
-export const SELL = "sell";
+const BUY = "buy";
+const SELL = "sell";
 
 type Dict = Record<string, unknown>;
 
-export interface Fill {
+interface Fill {
   price: number;
   qty: number;
   reason: string;
@@ -30,13 +30,13 @@ function fill(price = 0, qty = 0, reason = ""): Fill {
 }
 
 /** 当日是否停牌（无行情 / 零成交 / 无开盘价）。 */
-export function isSuspended(bar: Dict | null | undefined): boolean {
+function isSuspended(bar: Dict | null | undefined): boolean {
   if (!bar) return true;
   return num(bar["volume"]) <= 0 || num(bar["open"]) <= 0;
 }
 
 /** 按参与率限制成交量，并向下取整到交易单位。 */
-export function capByVolume(qty: number, symbol: string, volume: unknown): number {
+function capByVolume(qty: number, symbol: string, volume: unknown): number {
   const cap = num(volume) * PARTICIPATION;
   if (cap <= 0) return 0;
   let q = qty;
@@ -47,14 +47,14 @@ export function capByVolume(qty: number, symbol: string, volume: unknown): numbe
 }
 
 /** 返回 [涨停价, 跌停价]；limit<=0（币市）返回 [0,0]。 */
-export function limitUpDown(prevClose: unknown, limit: unknown): [number, number] {
+function limitUpDown(prevClose: unknown, limit: unknown): [number, number] {
   const pc = num(prevClose);
   if (pc <= 0 || num(limit) <= 0) return [0, 0];
   return [pc * (1 + num(limit)), pc * (1 - num(limit))];
 }
 
 /** 开盘即涨跌停时能否成交；返回判废原因或空串。 */
-export function blockedByLimit(
+function blockedByLimit(
   side: string, openPrice: unknown, prevClose: unknown, limit: unknown,
 ): string {
   const [up, down] = limitUpDown(prevClose, limit);
@@ -72,7 +72,7 @@ function clamp(px: number, bar: Dict): number {
   return Math.min(Math.max(px, low), high);
 }
 
-export interface FillArgs {
+interface FillArgs {
   side: string;
   qty: number;
   bar: Dict | null | undefined;

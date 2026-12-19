@@ -2,7 +2,7 @@
  * 统一记忆 API：对齐 app/api/memory.py 的 POST /api/memory（op 分发）。
  * 记忆的源在知识库 / 会话记忆；这里负责全局搜索、写回与索引刷新。
  */
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
   addMemory, estimate, forget, reindex, search, similar, stats,
@@ -17,10 +17,6 @@ import { undo as memUndo } from "../domain/memTool.ts";
 import { currentContext } from "../domain/context.ts";
 
 type Dict = Record<string, unknown>;
-
-function bad(h: { req: Request }, msg: string, code = 400): Response {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
-}
 
 function currentSid(body: Dict): string {
   return String(body["session_id"] || loadSessions().current || "");

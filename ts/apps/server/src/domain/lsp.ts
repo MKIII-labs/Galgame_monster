@@ -12,16 +12,15 @@ import { readTextFile } from "./agent/io.ts";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
+import { intOf } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const REQ_TIMEOUT = 25;
-export const START_TIMEOUT = 120;
-export const DIAG_WAIT = 10;
+const REQ_TIMEOUT = 25;
+const START_TIMEOUT = 120;
+const DIAG_WAIT = 10;
 export const MAX_FILE_BYTES = 1024 * 1024;
-export const MAX_DIAG_FILES = 60;
-export const MAX_DIAG_ITEMS = 80;
-export const MAX_REFERENCES = 50;
+const MAX_DIAG_ITEMS = 80;
 export const MAX_SESSIONS = 2;
 export const MAX_SYMBOLS = 120;
 
@@ -38,7 +37,7 @@ const SKIP_DIRS = new Set([
   ".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build",
 ]);
 
-export class Unavailable extends Error {}
+class Unavailable extends Error {}
 
 let launcherOverride: string[] | null = null;
 
@@ -57,7 +56,7 @@ function which(name: string): string {
   }
 }
 
-export function uriOf(path: string): string {
+function uriOf(path: string): string {
   return pathToFileURL(resolve(path)).href;
 }
 
@@ -95,11 +94,6 @@ function launcher(): string[] {
 /** 有没有可用的启动方式（不代表能立刻起来：npx 首次要下载）。 */
 export function lspAvailable(): boolean {
   return launcher().length > 0;
-}
-
-function intOf(v: unknown, fb = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fb;
 }
 
 function langOf(path: string): string {
@@ -155,7 +149,7 @@ interface DiagEntry {
   at: number;
 }
 
-export class LspSession {
+class LspSession {
   root: string;
   command: string[];
   private proc: ReturnType<typeof Bun.spawn> | null = null;
@@ -599,12 +593,6 @@ function collectLocations(root: string, result: unknown): Loc[] {
   return out;
 }
 
-function snippetAt(root: string, rel: string, line0: number, width: number): string {
-  const src = readText(join(root, rel.split("/").join(sep))).split(/\r?\n/);
-  if (line0 >= 0 && line0 < src.length) return "  " + src[line0].trim().slice(0, width);
-  return "";
-}
-
 function markupText(contents: unknown): string {
   if (typeof contents === "string") return contents;
   if (contents && typeof contents === "object" && !Array.isArray(contents)) {
@@ -1027,40 +1015,3 @@ export function changedLines(file: Dict): number {
   return diff + Math.abs(oldLines.length - newLines.length);
 }
 
-/** 引用 / 实现这类给人看的文本（供后续 Agent 工具复用，API 目前不用）。 */
-export async function referencesText(
-  root: string,
-  path: string,
-  line: unknown,
-  symbol = "",
-): Promise<[string, string]> {
-  const abs = resolve(path);
-  if (!existsSync(abs) || !statSync(abs).isFile()) {
-    return [`❌ 文件不存在：${relOf(root, abs)}`, ""];
-  }
-  let res: unknown;
-  try {
-    const [line0, char0] = symbolColumn(readText(abs), intOf(line, 1), symbol);
-    const s = await session(root);
-    const [uri] = await s.sync(abs);
-    res = await s.request("textDocument/references", {
-      textDocument: { uri },
-      position: { line: line0, character: char0 },
-      context: { includeDeclaration: true },
-    });
-  } catch (e) {
-    return [`❌ ${(e as Error).message}`, ""];
-  }
-  const locs = collectLocations(root, res);
-  if (!locs.length) return ["没有找到引用。", ""];
-  const lines = [`引用 ${locs.length} 处（最多列 ${MAX_REFERENCES} 条）：`];
-  for (const l of locs.slice(0, MAX_REFERENCES)) {
-    lines.push(`  ${l.rel}:${l.line + 1}:${l.col + 1}`);
-    const sn = snippetAt(root, l.rel, l.line, 110);
-    if (sn) lines.push(sn);
-  }
-  if (locs.length > MAX_REFERENCES) {
-    lines.push(`…（还有 ${locs.length - MAX_REFERENCES} 处未列出）`);
-  }
-  return [lines.join("\n"), ""];
-}

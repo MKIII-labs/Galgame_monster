@@ -27,16 +27,13 @@ import { pyDumps } from "./llm/providers.ts";
 import * as hooks from "./hooks.ts";
 import * as taskState from "./taskState.ts";
 import { applyMemoryOps } from "./knowledge.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export const SUMMARY_MAX_TOKENS = 2048;
-export const SESSION_MEMORY_MAX_AGE = 6 * 3600;
-export const SESSION_MEMORY_MIN_CHARS = 200;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
+const SUMMARY_MAX_TOKENS = 2048;
+const SESSION_MEMORY_MAX_AGE = 6 * 3600;
+const SESSION_MEMORY_MIN_CHARS = 200;
 
 /** Python int() 在非法值上抛错的语义 → 返回 NaN。 */
 function pyIntT(v: unknown): number {
@@ -170,7 +167,7 @@ export function compressStopEvent(sid: unknown): CancelFlag | null {
   return CANCEL.get(String(sid ?? "")) ?? null;
 }
 
-export interface CompressHistoryOptions {
+interface CompressHistoryOptions {
   systemPrompt?: string;
   stop?: { isSet(): boolean } | null;
   preferLocal?: boolean;
@@ -466,7 +463,7 @@ export function flushSummaryMemory(sid: unknown): number {
   }
 }
 
-export interface MaybePrecompressOptions {
+interface MaybePrecompressOptions {
   systemTokens?: number;
   extraTokens?: number;
   systemPrompt?: string;

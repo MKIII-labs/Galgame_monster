@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { getApiConf, loadConfig, normalizeContent } from "./config.ts";
 import type { Dict } from "./mobile/types.ts";
+import { isFile } from "@gm/shared/util";
 
 const MODEL_NAME = "sherpa-onnx-paraformer-zh-small-2024-03-09";
 const STREAM_MODEL_NAME = "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30";
@@ -40,21 +41,13 @@ function defaultFinalDir(): string {
   return join(modelsRoot, FINAL_MODEL_NAME);
 }
 
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
 function cfgStr(key: string): string {
   if (forceModelsRoot) return "";
   return String(loadConfig()[key] ?? "").trim();
 }
 
 /** 模型目录：优先配置 speech_model_dir。 */
-export function modelDir(): string {
+function modelDir(): string {
   return cfgStr("speech_model_dir") || defaultModelDir();
 }
 
@@ -70,7 +63,7 @@ export function findModelFiles(): [string, string] | null {
   return null;
 }
 
-export function streamModelDir(): string {
+function streamModelDir(): string {
   return cfgStr("speech_stream_model_dir") || defaultStreamDir();
 }
 
@@ -116,7 +109,7 @@ export function findStreamModelFiles(): Dict | null {
   return Object.values(files).every(Boolean) ? files : null;
 }
 
-export function denoiseModelPath(): string {
+function denoiseModelPath(): string {
   return cfgStr("speech_denoise_model") || defaultDenoisePath();
 }
 
@@ -125,7 +118,7 @@ export function findDenoiseModel(): string | null {
   return p && isFile(p) ? p : null;
 }
 
-export function finalModelDir(): string {
+function finalModelDir(): string {
   return cfgStr("speech_final_model_dir") || defaultFinalDir();
 }
 

@@ -19,7 +19,7 @@ export const PS_MARK = "__GM_PS__";
 /** 单次 PowerShell 输出上限，防止异常进程把内存打满。 */
 const MAX_PS_OUTPUT = 8 * 1024 * 1024;
 
-export interface PsResult {
+interface PsResult {
   status: number | null;
   stdout: string;
   stderr: string;
@@ -27,12 +27,12 @@ export interface PsResult {
 }
 
 /** 可注入的 PowerShell 执行器。 */
-export type PowerShellRunner = (
+type PowerShellRunner = (
   script: string,
   opts?: { timeoutMs?: number },
 ) => Promise<PsResult>;
 
-export interface PsCtx {
+interface PsCtx {
   runner?: PowerShellRunner;
   timeoutMs?: number;
 }
@@ -46,7 +46,7 @@ export function powershellArgs(script: string): string[] {
 }
 
 /** 默认执行器：调用 Windows PowerShell（powershell.exe）。 */
-export const defaultPowerShellRunner: PowerShellRunner = (script, opts = {}) => {
+const defaultPowerShellRunner: PowerShellRunner = (script, opts = {}) => {
   if (process.platform !== "win32") {
     return Promise.resolve({
       status: null,
@@ -119,7 +119,7 @@ export function hasCustomPowerShellRunner(): boolean {
   return customRunner !== null;
 }
 
-export function resolvePowerShellRunner(ctx: PsCtx = {}): PowerShellRunner {
+function resolvePowerShellRunner(ctx: PsCtx = {}): PowerShellRunner {
   return ctx.runner ?? customRunner ?? defaultPowerShellRunner;
 }
 
@@ -634,7 +634,7 @@ const HOTKEY_SCRIPT = [
   "[GmHot]::UnregisterHotKey([IntPtr]::Zero,1) | Out-Null",
 ].join("\n");
 
-export interface HotkeyCtx {
+interface HotkeyCtx {
   /** 注入长驻进程启动器（测试用，默认 node:child_process.spawn）。 */
   spawn?: typeof spawn;
 }

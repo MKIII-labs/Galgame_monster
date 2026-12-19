@@ -5,7 +5,6 @@
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { statSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
   getApproval, pendingApprovals, rememberApprovalRule, resolveApproval, describeCall,
@@ -26,6 +25,7 @@ import { getApiConf } from "../domain/config.ts";
 import { pendingPlanReviews } from "../domain/agent/plan.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
+import { isFile } from "@gm/shared/util";
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
@@ -142,14 +142,6 @@ route("/api/interactions")(async (h) => {
   rows.sort((a, b) => Number(a["at"] ?? 0) - Number(b["at"] ?? 0));
   return jsonResponse({ ok: true, items: rows }, 200, h.req);
 });
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
 
 /** 读取项目级 + 全局级规则，供前端展示与「自定义」提示。 */
 route("/api/agent/rules")(async (h) => {

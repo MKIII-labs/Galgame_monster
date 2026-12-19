@@ -6,21 +6,14 @@ import { randomBytes } from "node:crypto";
 import { getDb, initDb } from "./db.ts";
 import { pyDumps } from "./llm/providers.ts";
 import { normalizeTags, tagList } from "./tags.ts";
+import { isDict } from "@gm/shared/util";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function num(v: unknown, fallback = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
-}
-
-function intOr(v: unknown, fallback = 0): number {
-  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 function db() {

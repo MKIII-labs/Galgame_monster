@@ -9,32 +9,13 @@ import iconv from "iconv-lite";
 import { pySplitLines, readTextFile } from "./io.ts";
 import { realPath, relPath, resolvePath } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
+import { isDict, isDir, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface WriteResult {
+interface WriteResult {
   text: string;
   undo: UndoOp[] | null;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
 }
 
 /** 记录文件原状，供撤销用（对齐 undo._snap）。 */
@@ -81,7 +62,7 @@ function countOccurrences(text: string, needle: string): number {
 }
 
 /** 替换唯一一处文本；不唯一 / 找不到时拒绝。 */
-export function editFile(root: unknown, args: unknown): WriteResult {
+function editFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (!isFile(p)) return { text: "文件不存在：" + relPath(root, p), undo: null };
@@ -112,7 +93,7 @@ export function editFile(root: unknown, args: unknown): WriteResult {
 }
 
 /** 建目录（已存在时报错）。 */
-export function makeDir(root: unknown, args: unknown): WriteResult {  const a = isDict(args) ? args : {};
+function makeDir(root: unknown, args: unknown): WriteResult {  const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (isDir(p)) return { text: "目录已存在：" + relPath(root, p), undo: null };
   if (isFile(p)) return { text: "同名文件已存在：" + relPath(root, p), undo: null };
@@ -125,7 +106,7 @@ export function makeDir(root: unknown, args: unknown): WriteResult {  const a = 
 }
 
 /** 一次替换多处文本（原子：任一处失败都不写盘）。 */
-export function multiEdit(root: unknown, args: unknown): WriteResult {
+function multiEdit(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (!isFile(p)) return { text: "文件不存在：" + relPath(root, p), undo: null };
@@ -300,7 +281,7 @@ export function applyPatch(root: unknown, args: unknown): WriteResult {
 }
 
 /** 移动 / 重命名（目标已存在时拒绝）。 */
-export function moveFile(root: unknown, args: unknown): WriteResult {
+function moveFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const src = resolvePath(root, a["from"]);
   const dst = resolvePath(root, a["to"]);
@@ -320,7 +301,7 @@ export function moveFile(root: unknown, args: unknown): WriteResult {
 }
 
 /** 复制文件（默认不覆盖）。 */
-export function copyFile(root: unknown, args: unknown): WriteResult {
+function copyFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const src = resolvePath(root, a["from"]);
   let dst = resolvePath(root, a["to"]);
@@ -343,7 +324,7 @@ export function copyFile(root: unknown, args: unknown): WriteResult {
 }
 
 /** 删除文件 / 空目录。 */
-export function deleteFile(root: unknown, args: unknown): WriteResult {
+function deleteFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (p === realRoot(root)) return { text: "不能删除沙箱根目录", undo: null };
@@ -374,7 +355,7 @@ export function deleteFile(root: unknown, args: unknown): WriteResult {
 
 /** 工具名 → 实现（未知返回 null）。 */
 /** 编辑 .ipynb 的单个单元格（replace / insert / delete）。 */
-export function notebookEdit(root: unknown, args: unknown): WriteResult {
+function notebookEdit(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (!isFile(p)) return { text: "文件不存在：" + relPath(root, p), undo: null };

@@ -25,6 +25,7 @@ import {
   remapNoteKeys,
   saveAnnotation as annoSave,
 } from "./anno.ts";
+import { isDir } from "@gm/shared/util";
 
 const WIKILINK_RE = /\[\[([^\[\]\n]+?)\]\]/g;
 const INVALID_RE = /[\\/:*?"<>|\x00-\x1f]/;
@@ -115,7 +116,7 @@ export function allNotes(): Record<string, string> {
   return out;
 }
 
-export function linkTargets(text: unknown): string[] {
+function linkTargets(text: unknown): string[] {
   const out: string[] = [];
   for (const m of String(text ?? "").matchAll(WIKILINK_RE)) {
     const raw = (m[1].split("|")[0].split("#")[0] ?? "").trim();
@@ -167,14 +168,6 @@ export function listTree(): NoteNode[] {
   return walk(NOTES_DIR);
 }
 
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** 对齐 Python 文本模式的 universal newlines：\r\n / \r → \n */
 function readText(p: string): string {
   return readFileSync(p, "utf8").replace(/\r\n?/g, "\n");
@@ -194,7 +187,7 @@ function versionDir(rel: string): string {
   return join(VERSIONS_DIR, key);
 }
 
-export interface NoteVersion {
+interface NoteVersion {
   id: string;
   ts: number;
   size: number;
@@ -349,7 +342,7 @@ function nameIndex(notes: Map<string, NoteMeta>): Map<string, string> {
   return idx;
 }
 
-export interface NoteGraph {
+interface NoteGraph {
   nodes: Array<{ id: string; label: string; folder: string; missing: boolean }>;
   edges: Array<{ id: string; from: string; to: string }>;
 }
@@ -425,7 +418,7 @@ export function backlinks(
   return out;
 }
 
-export interface NoteHit {
+interface NoteHit {
   path: string;
   name: string;
   line: number;
@@ -464,7 +457,7 @@ export function search(q: unknown, limit = 60): NoteHit[] {
 
 type Dict = Record<string, unknown>;
 
-export function ensureNotesDir(): void {
+function ensureNotesDir(): void {
   mkdirSync(NOTES_DIR, { recursive: true });
 }
 
@@ -512,7 +505,7 @@ export function writeNote(relpath: unknown, content: unknown): boolean {
   return writeRaw(p, normalizeText(content));
 }
 
-export interface NoteSaveResult {
+interface NoteSaveResult {
   ok: boolean;
   rev: string;
   conflict?: boolean;
@@ -811,10 +804,6 @@ function dropLinks(relIn: string, isDir = false): void {
 // ============================================================
 // 笔记批注：统一存在 annotations 表（doc_key = notes:<相对路径>）
 // ============================================================
-
-export function isValidNotePath(relpath: unknown): boolean {
-  return safe(relpath) !== null;
-}
 
 function annoKey(rel: string): string {
   return "notes:" + rel.replace(/\\/g, "/");

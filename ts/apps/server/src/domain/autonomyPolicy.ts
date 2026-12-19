@@ -13,8 +13,8 @@ import { quickChat } from "./llm/quick.ts";
 type Dict = Record<string, unknown>;
 
 export const MODES = ["auto", "smart", "ask"] as const;
-export const DEFAULT_MODE = "smart";
-export const ANSWER_MAX_CHARS = 400;
+const DEFAULT_MODE = "smart";
+const ANSWER_MAX_CHARS = 400;
 
 // 不可逆 / 高风险：动钱、动凭据、动别人的东西、覆盖已有成果。
 const HIGH_RISK_RE = new RegExp(
@@ -50,9 +50,9 @@ const PREFERENCE_RE = new RegExp(
   "i",
 );
 
-export type Risk = "high" | "info" | "low";
+type Risk = "high" | "info" | "low";
 
-export interface PolicyDecision {
+interface PolicyDecision {
   action: "auto" | "ask";
   answer: string;
   why: string;

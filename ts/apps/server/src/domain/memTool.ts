@@ -19,6 +19,7 @@ import {
 } from "./knowledge.ts";
 import { loadKb, loadKbIndex } from "./kb.ts";
 import type { ApplyResult } from "./knowledge.ts";
+import { arrOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -104,11 +105,11 @@ export function parseOpsArg(raw: unknown): unknown[] {
   return ops.filter((o) => o && typeof o === "object" && !Array.isArray(o)).slice(0, MAX_OPS);
 }
 
-export const OP_NAMES: Record<string, string> = {
+const OP_NAMES: Record<string, string> = {
   add: "新增", update: "修改", delete: "删除",
   link: "连线", unlink: "断开", append_note: "追加",
 };
-export const MAX_OPS = 20;
+const MAX_OPS = 20;
 export const MAX_UNDO = 20;
 
 interface UndoItem {
@@ -119,26 +120,18 @@ interface UndoItem {
 
 const UNDO = new Map<string, UndoItem>();
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function arrOf(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
 function newUndoToken(): string {
   return "u_" + randomBytes(5).toString("hex").slice(0, 10);
 }
 
-export interface ScopeOptions {
+interface ScopeOptions {
   includeProfile?: boolean;
   includeKb?: boolean;
   includeSession?: boolean;
 }
 
 /** AI 被允许写入的作用域：[("session"|kb_id, 显示名)]。 */
-export function writableScopes(s: Dict, opts: ScopeOptions = {}): Array<[string, string]> {
+function writableScopes(s: Dict, opts: ScopeOptions = {}): Array<[string, string]> {
   const includeProfile = opts.includeProfile !== false;
   const includeKb = opts.includeKb !== false;
   const includeSession = opts.includeSession !== false;

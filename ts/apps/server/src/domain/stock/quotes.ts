@@ -8,6 +8,7 @@ import {
   BENCHMARK_SYMBOL, CRYPTO_SYMBOLS, MARKET_CLOSE_MIN,
   isCrypto, normalizeSymbol, symbolCode,
 } from "./rules.ts";
+import { isDict } from "@gm/shared/util";
 
 const TENCENT_QUOTE = "https://qt.gtimg.cn/q=";
 const TENCENT_KLINE = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
@@ -49,11 +50,6 @@ export interface Quote {
 
 const BARS_CACHE = new Map<string, { at: number; bars: Bar[] }>();
 const QUOTE_CACHE = new Map<string, { at: number; quote: Quote }>();
-
-export function resetQuotes(): void {
-  BARS_CACHE.clear();
-  QUOTE_CACHE.clear();
-}
 
 function fnum(v: unknown, def = 0): number {
   const x = Number(v);
@@ -108,10 +104,6 @@ async function httpJson(url: string, params?: Dict): Promise<unknown> {
   } catch {
     throw new StockError("行情接口返回的不是合法 JSON");
   }
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 /** 交易时段内最后一根日 K 是未收盘的临时 bar，结算前必须丢掉。 */

@@ -30,7 +30,7 @@ function isPlainObject(v: unknown): v is Dict {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
-export function isSecret(key: unknown): boolean {
+function isSecret(key: unknown): boolean {
   return SECRET_RE.test(String(key ?? ""));
 }
 
@@ -187,7 +187,7 @@ function jsonEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-export interface SaveResult {
+interface SaveResult {
   ok: boolean;
   errors: Array<{ key: string; message: string }>;
   history_id: string;
@@ -278,11 +278,6 @@ function readVersion(versionId: unknown): Dict | null {
   if (!safe) return null;
   const data = readJson<unknown>(resolve(HISTORY_DIR, safe + ".json"), null);
   return isPlainObject(data) ? data : null;
-}
-
-/** 读取某个历史快照（对齐 settings_center.load_version）；找不到返回 null。 */
-export function loadVersion(versionId: unknown): Dict | null {
-  return readVersion(versionId);
 }
 
 /** 最近的保存前快照（新 → 旧），只含元信息，不含配置正文。 */
@@ -376,7 +371,7 @@ export function rollback(versionId: unknown): Promise<{
 
 // ---------------- 旧配置迁移 ----------------
 
-export interface MigrateDeps {
+interface MigrateDeps {
   /** 默认 CONFIG_FILE；测试可注入临时文件 */
   configFile?: string;
   load?: () => Dict;
@@ -384,7 +379,7 @@ export interface MigrateDeps {
   now?: Date;
 }
 
-export interface MigrateResult {
+interface MigrateResult {
   migrated: boolean;
   created?: boolean;
   from?: number;

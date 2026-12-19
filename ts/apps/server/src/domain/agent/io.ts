@@ -5,9 +5,9 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { pyRoundTo } from "../tokens.ts";
 
-export const MAX_READ_BYTES = 256 * 1024;
+const MAX_READ_BYTES = 256 * 1024;
 
-export interface TextFile {
+interface TextFile {
   text: string;
   enc: string;
   size: number;

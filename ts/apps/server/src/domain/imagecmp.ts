@@ -15,14 +15,14 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 
 export const MAX_SIDE = 1024;
-export const GRID = 3;
-export const TOP_COLORS = 8;
+const GRID = 3;
+const TOP_COLORS = 8;
 
 export type Region = [number, number, number, number];
 export type Rect = [number, number, number, number];
 export type Dict = Record<string, unknown>;
 
-export interface LoadedImage {
+interface LoadedImage {
   /** 长度 w*h*3，0–255 的 RGB 浮点值 */
   rgb: Float32Array;
   /** 长度 w*h，1 = 前景 */
@@ -115,7 +115,7 @@ function luminance(r: number, g: number, b: number): number {
 // ---------------------------------------------------------------- 读图
 
 /** 读图 → RGB / 前景 mask / 尺寸 / 背景；失败抛 Error（文案与 Python 一致）。 */
-export async function loadPixels(
+async function loadPixels(
   path: string, region: Region | null = null, maxSide = MAX_SIDE,
 ): Promise<LoadedImage> {
   let img;
@@ -558,7 +558,7 @@ function axisHas(
 }
 
 /** 按整行 / 整列的低覆盖背景把图切成面板（启发式，仅供对照参考）。 */
-export function splitPanels(
+function splitPanels(
   mask: Uint8Array, width: number, height: number,
   minGapRatio = 0.02, minAreaRatio = 0.004, maxPanels = 12,
 ): Rect[] {
@@ -591,7 +591,7 @@ export function splitPanels(
 }
 
 /** 行 / 列前景占比（0–100，从上到下 / 从左到右）。 */
-export function rowColProfile(
+function rowColProfile(
   mask: Uint8Array, width: number, height: number, buckets = 12,
 ): { rows: number[]; cols: number[] } {
   const rows: number[] = [];
@@ -618,7 +618,7 @@ export function rowColProfile(
 }
 
 /** 把 mask 缩成字符画（#=前景）。 */
-export function asciiMask(
+function asciiMask(
   mask: Uint8Array, width: number, height: number, cols = 44, rowCount = 20,
 ): string {
   const src = new Float32Array(mask.length);
@@ -643,21 +643,21 @@ export function hexOfBin(key: number): string {
 
 // ---------------------------------------------------------------- 对外入口
 
-export interface AnalyzeResult {
+interface AnalyzeResult {
   ok: boolean;
   text: string;
   info: Dict;
   error: string;
 }
 
-export interface CompareResult {
+interface CompareResult {
   ok: boolean;
   text: string;
   metrics: Dict;
   error: string;
 }
 
-export interface CompareViewsResult {
+interface CompareViewsResult {
   ok: boolean;
   text: string;
   metrics: Dict;

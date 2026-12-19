@@ -1,98 +1,64 @@
 # 评测协议（可复现）
 
-目标：同一份代码、同一个模型、同一组任务，任何人重跑都能得到相近结果；失败题也保留。
+目标：同一份代码、同一个模型、同一组任务，任何人重跑都能得到相近结果；失败题也会保留。
 
-## 两个工具
+评测工具当前全部在 `ts/` 下运行（先 `cd ts`）。运行产物默认写入仓库根目录的 `eval/runs/`，该目录已被 `.gitignore` 忽略。
 
-| 工具 | 作用 | 是否调用模型 |
+## 工具一览
+
+| 命令 | 作用 | 是否调用模型 |
 |---|---|---|
-| `python scripts/bench.py` | 文件 / 命令 / 视觉类任务（`resources/eval/bench_tasks.json`） | 是 |
-| `python scripts/eval_research_run.py` | 检索 / 复刻类任务（`resources/eval/research_tasks.json`） | 是 |
-| `python scripts/eval_research.py` | 对**已有会话**做机检（不跑模型） | 否 |
+| `bun run scripts/bench.ts dry-run` | 校验任务集与夹具（bench + coding）是否齐全 | 否 |
+| `bun run scripts/bench.ts run --base-url <URL> [--token T]` | 跑基准任务（`resources/eval/bench_tasks.json` 与 `evals/coding/tasks/*.json`） | 是 |
+| `bun run scripts/search_eval.ts` | 离线检索评测（默认 `tests/search_eval/golden.jsonl`） | 否 |
+| `bun run tools/compose_eval.ts --golden eval/compose/golden.jsonl` | 输入优化离线评测（可加 `--judge N` 调用主模型评审） | 可选 |
+| `bun run tools/reader_eval.ts <pdf/docx/pptx> [lang]` | 阅读器学术翻译评测（术语命中、编号/引用保持等） | 否 |
+| `bun run scripts/search_stats_report.ts` | 检索统计数据汇总 | 否 |
 
-## 固定变量
+## 基准评测（bench）
 
-每次 run 都会写 `env.json`，包含：
-
-- 模型名、温度（评测固定 `0`）、重复次数、仓库 commit、是否有未提交改动
-- Python / 平台 / 应用版本 / 运行时间
-- 单题 `max_turns` 与 `timeout`（默认 12 轮 / 300 秒；研究任务 6 轮 / 240 秒）
-
-不包含：API Key、模型服务地址、浏览器 profile。
-
-## 跑法
+`bench.ts run` 要求应用已在运行，并且模型 / 密钥已配置。每道题会：复制夹具到临时沙箱 → 新建会话（带 `sandbox` + `agent_enabled`）→ 发 prompt → 等流结束 → 拉会话消息统计工具调用 → 按 `expect` 检查产物。
 
 ```bash
-# 1. 只校验任务集，不花钱
-python scripts/bench.py dry-run
-python scripts/eval_research_run.py --list
+cd ts
 
-# 2. 先跑一条烟雾测试
-python scripts/bench.py run --only bug_fix --repeat 1 --out eval/runs/smoke
+# 1. 只校验任务集与夹具，不花钱
+bun run scripts/bench.ts dry-run
+
+# 2. 跑一条烟雾测试
+bun run scripts/bench.ts run --base-url http://127.0.0.1:8080 --token <TOKEN> \
+  --only bug_fix --repeat 1 --out ../eval/runs/smoke
 
 # 3. 正式基线：每条重复 3 次
-python scripts/bench.py run --repeat 3 --out eval/runs/2026-11-01/<model>
-
-# 4. 消融：基线 + 单个消融分别跑（回答“哪层在起作用”）
-python scripts/bench.py run --repeat 3 --ablate no_subagent,no_code_mode \
-  --out eval/runs/2026-11-01/<model>-ablate
-
-# 5. 研究评测
-python scripts/eval_research_run.py --repeat 3 --out eval/runs/2026-11-01/research
+bun run scripts/bench.ts run --base-url http://127.0.0.1:8080 --token <TOKEN> \
+  --repeat 3 --out ../eval/runs/2026-12-19/<model>
 ```
 
-## 结果目录
+可选参数：
 
-```
-eval/runs/<日期>/<模型>/
-  env.json          环境快照
-  summary.md        人看：按任务通过率 + 每次运行明细
-  summary.json      机读汇总（by_task / by_ablation）
-  <task>.json       第一次运行
-  <task>.2.json     第二次运行（重复不覆盖）
-  <task>.3.json
-```
+- `--base-url <URL>`（或环境变量 `GM_BASE_URL`）：必填
+- `--token <T>`（或环境变量 `GM_TOKEN`）
+- `--only <task-id>`
+- `--repeat <N>`（默认 1）
+- `--out <dir>`（默认 `eval/runs/<YYYY-MM-DD>`）
+
+输出：`<out>/result.json`，包含每次运行的 `ok`、耗时、工具调用与逐项 `checks`。
+
+## 任务集与夹具
+
+- `resources/eval/bench_tasks.json`：6 个 bench 任务（`bug_fix`、`refactor`、`tool_pipeline`、`asset_mc`、`web_voxel`、`ui_restore`），夹具在 `resources/eval/fixtures/`。
+- `evals/coding/tasks/*.json`：3 个 coding 任务与 `evals/coding/fixtures/` 夹具。
+- `eval/compose/golden.jsonl` / `real.jsonl`：输入优化评测样本。
+- `tests/search_eval/golden.jsonl`：检索排序与引用评测样本。
 
 ## 判定口径
 
-- `bench`：任务自己的 `expect` 断言（文件内容 / 命令退出码 / 视觉指标 / 工具轨迹）全部通过才算过。
-- `research`：`must_search` 次数、写文件后是否补搜、是否有真实来源、`key_facts` 覆盖率 ≥ 50% 才算过。
-- 研究评测是**保守机检**，只用于发现明显跑偏，不等于文风或结论质量评分。
-
-## 单代理 vs 团队
-
-```bash
-# 团队模式：任务提示里要求优先用 delegate 派活
-python scripts/bench.py run --only tool_pipeline --repeat 1 --team \
-  --out eval/runs/team-smoke
-
-# 对照组：同样提示，但移除 delegate 工具
-python scripts/bench.py run --only tool_pipeline --repeat 1 --team \
-  --ablate no_delegate --out eval/runs/team-smoke
-```
-
-- `--team`：在任务 prompt 末尾追加「独立子任务优先 delegate」。
-- `--ablate no_delegate`：基线 + 移除 `delegate` 的消融，两者会在同一次 run 里分两组。
-- 注意：当前 6 题偏小，团队往往只增加轮次与耗时；它的价值在跨模块、需要反证或可拆分的任务上。
-
-首轮结果（2026-10-31，`tool_pipeline`，`deepseek-flash`）：
-
-| 组 | 轮次 | 工具 | 耗时 | 结果 |
-|---|---:|---:|---:|---|
-| 团队（delegate 可用） | 9 | 10 | 29.1s | 通过 |
-| 无 delegate | 5 | 6 | 11.1s | 通过 |
-
-团队组实际派出 `reviewer` 复核 `summary.json`，子代理 6.8s / 7196 token 返回逐项核对结论。结论：**小任务上没有准确率收益，成本约 2.6 倍**；要证明团队价值，需要更大的任务集。
-
-## 发布时一起给出
-
-1. `summary.md` + `summary.json` + `env.json` + 原始 trace（`<task>*.json` 里的 `tools`）。
-2. 重复 3 次的通过率，不要只报最好一次。
-3. 失败题与失败原因。
-4. 明确区分「模型分数」与「harness 分数」：同模型再跑一次裸循环基线，差值才是 harness 的贡献。
+- `bench` / `coding`：任务自己的 `expect` 断言（文件内容 / 命令退出码 / 视觉指标 / 工具轨迹）全部通过，且流正常结束（出现 `done` 事件）。
+- `search_eval`：默认阈值 `domain_hit >= 0.8`、`citation_ok == 1.0`、`unsupported_ok >= 0.9`。
+- `compose_eval`：读 `eval/compose/golden.jsonl` 调 `/api/compose` 计算确定性指标；`--judge` 时额外用主模型评审。
 
 ## 已知局限
 
 - `temperature=0` 也不保证完全确定，必须看重复区间。
-- `bench` 走内部循环，不经过 HTTP / 审批 / 记忆 / 历史压缩，和产品实际链路有差异。
-- 任务集目前只有 6 + 12 条，样本小，不适合对外宣称绝对强弱。
+- bench 只覆盖「任务集 + 判定」这一层，和产品实际交互链路存在差异。
+- 任务集样本较小，不适合对外宣称绝对强弱。

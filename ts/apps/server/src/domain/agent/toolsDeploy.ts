@@ -13,6 +13,8 @@ import { statSync } from "node:fs";
 import { listSites, publishSite, stopSite } from "../deploy.ts";
 import { runProcess } from "../processRunner.ts";
 import { relPath, resolvePath, SandboxError } from "./sandbox.ts";
+import { isDict } from "@gm/shared/util";
+import { intOr } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -27,14 +29,14 @@ export type CommandRunner = (
   cmd: string, args: string[], input: string,
 ) => CommandResult | Promise<CommandResult>;
 
-export interface DeployDeps {
+interface DeployDeps {
   /** 外部发布命令；缺省读环境变量 GM_DEPLOY_CMD。 */
   command?: string;
   /** 可替换的命令执行器（测试注入）。 */
   runner?: CommandRunner;
 }
 
-export const DEPLOY_CMD_ENV = "GM_DEPLOY_CMD";
+const DEPLOY_CMD_ENV = "GM_DEPLOY_CMD";
 
 export const spawnCommandRunnerAsync: CommandRunner = async (cmd, args, input) => {
   const res = await runProcess(cmd, args, {
@@ -50,17 +52,8 @@ export const spawnCommandRunnerAsync: CommandRunner = async (cmd, args, input) =
   };
 };
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function intOr(v: unknown, fallback: number): number {
-  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
-
 /** 外部发布命令的参数（动作名；负载走 stdin）。 */
-export function deployArgs(action: string): string[] {
+function deployArgs(action: string): string[] {
   return [action];
 }
 

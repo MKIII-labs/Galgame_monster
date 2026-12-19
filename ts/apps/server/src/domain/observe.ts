@@ -9,13 +9,13 @@ import { pyRound } from "./tokens.ts";
 
 type Dict = Record<string, unknown>;
 
-export const MAX_SUBJECT = 40;
-export const MAX_TOPIC = 60;
-export const MAX_VALUE = 2000;
+const MAX_SUBJECT = 40;
+const MAX_TOPIC = 60;
+const MAX_VALUE = 2000;
 export const MAX_EVIDENCE = 600;
 export const DEFAULT_DAYS = 14;
 export const MAX_ROWS = 200;
-export const PRUNE_DAYS = 180;
+const PRUNE_DAYS = 180;
 const PRUNE_EVERY = 3600;
 let lastPrune = 0;
 

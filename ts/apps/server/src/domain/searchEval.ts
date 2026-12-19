@@ -16,7 +16,7 @@ import { rankHits } from "./searchRank.ts";
 
 type Dict = Record<string, unknown>;
 
-export interface EvalCase {
+interface EvalCase {
   id?: string;
   query?: string;
   intent?: string;
@@ -28,7 +28,7 @@ export interface EvalCase {
   expect_unsupported?: boolean;
 }
 
-export interface EvalRow {
+interface EvalRow {
   id: string;
   top_host: string;
   domain_ok: boolean;

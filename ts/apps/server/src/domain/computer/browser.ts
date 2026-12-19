@@ -25,19 +25,20 @@ import * as bridge from "./bridge.ts";
 import * as builtin from "./builtin.ts";
 import { CDP, CDPError } from "./cdp.ts";
 import type { CdpRpc } from "./cdp.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 /** 拉起后的浏览器进程只需要这几个能力。 */
-export interface LaunchedProcess {
+interface LaunchedProcess {
   exitCode: number | null;
   on(event: "exit" | "error", listener: (...args: unknown[]) => void): unknown;
   kill(signal?: string | number): boolean;
 }
 
-export type BrowserSpawner = (exe: string, args: string[]) => LaunchedProcess;
+type BrowserSpawner = (exe: string, args: string[]) => LaunchedProcess;
 
-export interface BrowserDeps {
+interface BrowserDeps {
   /** 测试可注入配置读取。 */
   configProvider?: (() => Dict) | null;
   /** 可替换的浏览器启动器（默认 node:child_process.spawn）。 */
@@ -59,11 +60,11 @@ export interface BrowserDeps {
   navWaitMs?: number;
 }
 
-export const LAUNCH_WAIT = 25.0;   // 冷启动等待上限（首次创建 profile 会慢）
-export const NAV_WAIT = 15.0;
+const LAUNCH_WAIT = 25.0;   // 冷启动等待上限（首次创建 profile 会慢）
+const NAV_WAIT = 15.0;
 export const DEFAULT_PORT = 9333;  // 固定端口：端口文件丢了也能接上还活着的窗口
 
-export interface ViewportState {
+interface ViewportState {
   width: number;
   height: number;
   dpr: number;
@@ -111,10 +112,6 @@ export function resetBrowserState(): void {
   ext.opened = false;
 }
 
-function isDict(value: unknown): value is Dict {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
 function sleep(ms: number): Promise<void> {
   return (deps.sleep ?? ((n: number) => new Promise<void>((r) => setTimeout(r, n))))(ms);
 }
@@ -150,7 +147,7 @@ export function useExtension(): boolean {
 }
 
 /** 设置里选了内置浏览器（Electron 窗口内的 WebContentsView）。 */
-export function useBuiltin(): boolean {
+function useBuiltin(): boolean {
   const backend = String(cfg()["computer_backend"] ?? "local").toLowerCase();
   return backend === "builtin";
 }
@@ -669,7 +666,7 @@ export async function clearViewport(): Promise<void> {
   state.viewport = null;
 }
 
-export interface TabInfo {
+interface TabInfo {
   id: string;
   url: string;
   title: string;

@@ -13,6 +13,7 @@ import {
 } from "../terminal.ts";
 import { available as sandboxAvailable } from "../sandboxWin.ts";
 import { loadConfig } from "../config.ts";
+import { intOf, isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -37,7 +38,7 @@ function isolationNote(key: string): string {
 /** 同一 key 的调用串行化（Python 用 _SHELL_LOCK，这里用 promise 链）。 */
 const CHAINS = new Map<string, Promise<unknown>>();
 
-export interface ShellOptions {
+interface ShellOptions {
   /** 会话 id；没有时直接报错（与 Python 的 caps.sid 一致）。 */
   sid?: unknown;
   /** 停止信号：轮询期间发现已停止就提前返回。 */
@@ -57,17 +58,8 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function intOf(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
 /** 持久 shell 的一个动作：run / read / interrupt / input / status / close。 */

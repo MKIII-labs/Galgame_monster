@@ -4,7 +4,7 @@
  * 附件解析会把同一篇正文同时写进 docs[0].text / doc.text / doc_text；这里只做
  * 「去重 + 截断 + 拒绝二进制」，不改消息顺序 / 正文 / 元信息。
  */
-type Dict = Record<string, unknown>;
+import { isDict } from "@gm/shared/util";
 
 const AUDIO_EXT = new Set([
   ".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
@@ -16,12 +16,8 @@ const VIDEO_EXT = new Set([
 ]);
 const MEDIA_EXT = new Set([...AUDIO_EXT, ...VIDEO_EXT]);
 
-export const MAX_INLINE = 2_000_000;
+const MAX_INLINE = 2_000_000;
 const BINARY_HEAD = 16384;
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 
 function binaryish(text: unknown): boolean {
   if (typeof text !== "string" || !text) return false;
@@ -41,7 +37,7 @@ function extOf(raw: unknown): string {
 }
 
 /** 压缩一条消息；返回 [changed, freedChars, notes]。 */
-export function compactMessage(msg: unknown): [boolean, number, string[]] {
+function compactMessage(msg: unknown): [boolean, number, string[]] {
   if (!isDict(msg)) return [false, 0, []];
   let changed = false;
   let freed = 0;
@@ -109,7 +105,7 @@ export function compactMessage(msg: unknown): [boolean, number, string[]] {
   return [changed, freed, notes];
 }
 
-export interface CompactStats {
+interface CompactStats {
   sessions: number;
   messages: number;
   freed_chars: number;

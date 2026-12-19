@@ -636,7 +636,7 @@ export const CONCEPTS: Dict[] = [
 // 新增课程的题库元信息：提示 / 考试套路 / 应用场景
 // ------------------------------------------------------------
 
-export const SUBJECT_HINTS: Record<string, Record<string, string[]>> = {
+const SUBJECT_HINTS: Record<string, Record<string, string[]>> = {
   analysis: {
     tf: ["先分清条件与结论的方向：是「谁推谁」。", "尝试用尖点、振荡数列、调和级数这类最小反例。"],
     counter: ["逐项检查是否真的满足题干前提。", "把候选代入定义，重点看边界与退化情形。"],
@@ -683,7 +683,7 @@ export const SUBJECT_HINTS: Record<string, Record<string, string[]>> = {
   },
 };
 
-export const EXAM_TIPS: Record<string, string> = {
+const EXAM_TIPS: Record<string, string> = {
   analysis: "极限/积分题先写存在条件再算；端点、符号和取整是常见丢分点。",
   algebra: "先看秩与特征值，再决定用消元、对角化还是相似不变量。",
   number: "先分解质因数或看模数，再用同余性质；注意 gcd=1 的前提。",
@@ -698,7 +698,7 @@ export const EXAM_TIPS: Record<string, string> = {
 };
 
 // 已有计算题的提示按「知识点」给，避免所有题都退化成同一句空话
-export const SKILL_HINTS: Record<string, string[]> = {
+const SKILL_HINTS: Record<string, string[]> = {
   "最大公因数": ["用辗转相除：用较小数除较大数，余数继续。", "最后一次非零余数就是最大公因数。"],
   "欧拉函数": ["先把 n 分解成素数幂。", "φ(n)=n∏(1-1/p)，逐个素因子相乘。"],
   "模逆": ["解 ax+my=1，用扩展欧几里得。", "把 x 取模 m，得到 0..m-1 的逆元。"],
@@ -725,7 +725,7 @@ export const SKILL_HINTS: Record<string, string[]> = {
 };
 
 // 给老题库补上「用在哪」，让刷题不只停在符号层面
-export const SCENE_BY_SKILL: Record<string, string> = {
+const SCENE_BY_SKILL: Record<string, string> = {
   "最大公因数": "分数约分、密码学中的模运算",
   "欧拉函数": "RSA 加密与互素计数",
   "模逆": "密码学与同余方程求解",
@@ -751,14 +751,14 @@ export const SCENE_BY_SKILL: Record<string, string> = {
   "初等交换群": "二进制向量空间",
 };
 
-export function splitSteps(text: unknown): string[] {
+function splitSteps(text: unknown): string[] {
   const raw = str(text);
   const parts = raw.split(/[。；;\n]/).map((p) => p.replace(/^[ \t\r\n。；;.]+|[ \t\r\n。；;.]+$/g, ""));
   const out = parts.filter((p) => p);
   return out.length ? out : (raw ? [raw] : []);
 }
 
-export function defaultHints(q: Dict): string[] {
+function defaultHints(q: Dict): string[] {
   const kind = str(q["kind"], "calc");
   if (kind === "calc") {
     return SKILL_HINTS[str(q["skill"])] ?? [
@@ -2590,21 +2590,6 @@ function calcDiscrete(rng: RNG, level: number): Dict {
 
 type CalcGenerator = (rng: RNG, level: number) => Dict;
 
-export const CALC_GENERATORS: Record<string, CalcGenerator> = {
-  analysis: calcAnalysis,
-  algebra: calcAlgebra,
-  number: calcNumber,
-  abstract: calcAbstract,
-  probability: calcProbability,
-  statistics: calcStatistics,
-  ode: calcOde,
-  complex: calcComplex,
-  geometry: calcGeometry,
-  numerical: calcNumerical,
-  modeling: calcModeling,
-  discrete: calcDiscrete,
-};
-
 // 选课粒度到生成器的映射
 export const COURSE_GENERATORS: Record<string, CalcGenerator> = {
   analysis1: calcAnalysis1,
@@ -2668,7 +2653,7 @@ function publicQuestion(q: Dict): Dict {
 // ------------------------------------------------------------
 
 export const ROUNDS = new Map<string, Dict>();
-export const PAPERS = new Map<string, Dict>();
+const PAPERS = new Map<string, Dict>();
 
 function gcLocked(now = Date.now() / 1000): void {
   for (const [rid, v] of ROUNDS) {

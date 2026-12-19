@@ -30,20 +30,21 @@ import { effectiveThinkMode, loadConfig, providerChain, thinkingPayload } from "
 import { estimateMessagesTokens, TOOL_MSG_PREFIX, trimToolResults } from "./context.ts";
 import { streamChat } from "./llm/stream.ts";
 import { pyRoundTo } from "./tokens.ts";
+import { isDict, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
 export const MAX_QUESTIONS = 12;
 export const MAX_DEPTH = 5; // 子代理最多再往下派 5 层（根 depth=0）
 export const MAX_TOTAL = 100; // 一棵子代理树最多派几个（0 = 不限）
-export const MAX_SUB_ROUNDS = 30; // 兜底轮次；实际取配置 subagent_max_rounds（0 = 不限）
-export const SUB_TIMEOUT = 180.0; // 单个侦察兵最长多久
-export const CRITIC_TIMEOUT = 180.0; // 反证者同样给足时间
-export const TOTAL_TIMEOUT = 360.0; // 一批侦察兵最长多久
+const MAX_SUB_ROUNDS = 30; // 兜底轮次；实际取配置 subagent_max_rounds（0 = 不限）
+const SUB_TIMEOUT = 180.0; // 单个侦察兵最长多久
+const CRITIC_TIMEOUT = 180.0; // 反证者同样给足时间
+const TOTAL_TIMEOUT = 360.0; // 一批侦察兵最长多久
 // 子代理的容错（对齐主循环）：链路抖动先在同一家重试，换服务商兜底
-export const SUB_RETRIES = 1;
-export const SUB_RETRY_BACKOFF = 1.0;
-export const SUB_MAX_PROVIDERS = 4;
+const SUB_RETRIES = 1;
+const SUB_RETRY_BACKOFF = 1.0;
+const SUB_MAX_PROVIDERS = 4;
 // 链路抖动：同一家重试有意义
 const SUB_RETRY_STATES = new Set([
   "idle", "timeout", "network", "eof", "upload", "error",
@@ -51,13 +52,13 @@ const SUB_RETRY_STATES = new Set([
 ]);
 // 这家服务商不行：不重试同一家，直接换下一家
 const SUB_SWITCH_STATES = new Set(["billing", "auth", "not_found", "bad_request"]);
-export const SEARCH_RESULT_CHARS = 9000; // 调研员单次搜索结果的回灌上限
-export const FOLLOWUP_TTL = 600; // 子会话内存保留秒数；0 = 关闭
-export const MAX_BATCHES = 32;
-export const WRITE_MAX = 8; // 一批子代理最多写几次（防审批轰炸）
+const SEARCH_RESULT_CHARS = 9000; // 调研员单次搜索结果的回灌上限
+const FOLLOWUP_TTL = 600; // 子会话内存保留秒数；0 = 关闭
+const MAX_BATCHES = 32;
+const WRITE_MAX = 8; // 一批子代理最多写几次（防审批轰炸）
 
 // 角色中文名：前端不再维护第二份映射，避免自定义/内置角色回退成英文 id。
-export const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<string, string> = {
   searcher: "外部调研", reader: "精读", finder: "定位", worker: "落地",
   critic: "反证者", researcher: "资料调研员", reviewer: "代码审查员",
   "fidelity-reviewer": "还原复核员", implementer: "实现者",
@@ -66,7 +67,7 @@ export const ROLE_LABELS: Record<string, string> = {
   explainer: "代码讲解员",
 };
 
-export const VERIFY_EVIDENCE = true;
+const VERIFY_EVIDENCE = true;
 
 // 子代理允许写的工具：只给「建 / 改」，删除 / 移动仍留给主代理
 const SUB_WRITE_TOOLS = ["write_file", "edit_file", "make_dir"];
@@ -123,18 +124,6 @@ const BATCH_ID_RE = /^ex_[0-9a-f]{8}$/;
 
 function str(v: unknown): string {
   return v == null ? "" : String(v);
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
 }
 
 /** Python int()：None / 非法字符串 / 非有限数 → fallback。 */
@@ -241,7 +230,7 @@ export interface RoleSpec {
   max_turns?: number;
 }
 
-export interface NormalizedPlan {
+interface NormalizedPlan {
   goal: string;
   questions: Dict[];
   verify: boolean;
@@ -422,7 +411,7 @@ async function buildAgentSchemas(opts: BuildSchemaOpts): Promise<Dict[]> {
 }
 
 /** 子代理可用的工具 schema 并集（对齐 build_schemas）。 */
-export async function buildSchemas(
+async function buildSchemas(
   research = false,
   extraTools: Iterable<string> = [],
   sandbox = "",
@@ -464,7 +453,7 @@ export class Budget {
 }
 
 /** 同一轮里所有子代理共享的只读结果缓存：同一文件只读一次。 */
-export class ReadCache {
+class ReadCache {
   readonly sandbox: string;
   readonly allowOutside: boolean;
   readonly maxEntries: number;
@@ -841,14 +830,14 @@ function gcFiles(ttl: number): void {
 
 // ---------------------------------------------------------------- 内部类型
 
-export type Emit = (ev: Dict) => void;
+type Emit = (ev: Dict) => void;
 
 /** 对齐 Python stop_event：只需要 is_set()。 */
 export interface StopEvent {
   isSet(): boolean;
 }
 
-export interface ChatResult {
+interface ChatResult {
   visible?: string;
   tool_calls?: Array<{ tool?: string; args?: Dict; id?: string }>;
   reasoning?: string;
@@ -866,12 +855,12 @@ export type ChatFn = (
   model?: string,
 ) => Promise<ChatResult>;
 
-export type WriteToolFn = (
+type WriteToolFn = (
   name: string,
   args: Dict,
 ) => [boolean, string] | Promise<[boolean, string]>;
 
-export type SearchFn = (
+type SearchFn = (
   queries: string[],
 ) => [boolean, string] | Promise<[boolean, string]>;
 
@@ -2620,7 +2609,7 @@ export function cancel(batchRaw: unknown): Dict {
 }
 
 /** 所有后台批次（含已完成）。 */
-export function listJobs(): Dict[] {
+function listJobs(): Dict[] {
   const now = Date.now() / 1000;
   return [...JOBS.values()].map((j) => ({
     batch: j.batch,

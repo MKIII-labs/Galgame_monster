@@ -152,7 +152,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 #app.side-collapsed #sidebar {
   width: 0; flex: 0 0 0; padding: 0; border: 0;
 }
-/* IDE 模式下也保留侧栏宽度动画，但过渡期间由 gal-ide.js 的 ideFreezeEditorLayout()
+/* IDE 模式下也保留侧栏宽度动画，但过渡期间由 ide-core.js 的 ideFreezeEditorLayout()
    冻结 Monaco 的 automaticLayout（否则每帧一次全量 layout，收起/展开会明显卡一下），
    过渡结束再恢复并手动 layout 一次。 */
 #app.side-collapsed .sidebar-body {
@@ -506,26 +506,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .session-item .sren:hover,
 .session-item .spin:hover { color: var(--accent); background: var(--bg); }
 .session-item.pinned .spin { color: var(--accent); }
-#session-list .sexp { opacity: 1; }   /* 覆盖 search.css 里默认的半透明导出键 */
-
-.side-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-top: var(--sp-3);
-  margin-top: var(--sp-2);
-}
-.side-foot .wide { flex: 0 0 100%; }
-/* 新版界面入口：用强调色描边，和普通侧栏按钮区分开 */
-.side-foot a.ghost {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-  border: 1px solid var(--accent-line);
-  text-decoration: none;
-}
-.side-foot a.ghost:hover { background: var(--accent-soft); color: var(--accent); }
+#session-list .sexp { opacity: 1; }
 .ghost {
   flex: 1;
   padding: 8px 12px;
@@ -665,18 +646,10 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden {
 .side-top .ms-btn .ic { display: none; }
 
 .ide-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ide-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 12px; border-bottom: 1px solid var(--border);
-}
-.ide-title { flex: none; font-weight: var(--fw-bold); font-size: var(--fs-sm); }
 .ide-root {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--fs-xs); color: var(--text-dim);
   font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-.ide-head .ghost {
-  padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--fs-sm);
 }
 .ide-body { flex: 1; display: flex; min-height: 0; }
 .ide-tree {
@@ -684,17 +657,6 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden {
   padding: 8px 6px; font-size: var(--fs-sm);
 }
 .ide-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.ide-editor-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 10px; border-bottom: 1px solid var(--border);
-}
-.ide-path {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fs-sm); font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-.ide-dirty { flex: none; font-size: var(--fs-xs); color: var(--danger); }
-.ide-editor-head .ghost { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-sm); }
-.ide-editor-head .primary { padding: 4px 12px; border-radius: var(--radius-md); font-size: var(--fs-sm); }
 .ide-text {
   flex: 1; width: 100%; border: 0; outline: none; resize: none;
   padding: 12px 14px; background: transparent; color: var(--text);

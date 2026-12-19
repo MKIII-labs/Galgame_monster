@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { describeShot } from "./vision.ts";
+import { isDict, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
@@ -185,10 +186,6 @@ const PROBE_TAIL = String.raw`
 
 // ---------------------------------------------------------------- 小工具
 
-function isDict(v: unknown): v is Dict {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
 function asList(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return v === null || v === undefined ? [] : [v];
@@ -197,14 +194,6 @@ function asList(v: unknown): unknown[] {
 function toInt(v: unknown): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
 }
 
 // ============================================================
@@ -291,7 +280,7 @@ export function dirUri(path: unknown): string {
 // 3. 启动浏览器 / 读回结果
 // ============================================================
 
-interface RunResult {
+export interface RunResult {
   stdout: Buffer;
   stderr: Buffer;
   code: number | null;
@@ -300,7 +289,7 @@ interface RunResult {
 }
 
 /** 跑一次浏览器；Windows 下不弹控制台窗口。 */
-function runBrowser(edge: string, args: string[], timeoutSec: number): Promise<RunResult> {
+export function runBrowser(edge: string, args: string[], timeoutSec: number): Promise<RunResult> {
   return new Promise((resolvePromise) => {
     let settled = false;
     let timedOut = false;
@@ -353,7 +342,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 /** 近似 html.unescape：dump-dom 只会转义 & < > 等少数实体。 */
-function htmlUnescape(text: string): string {
+export function htmlUnescape(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (m, ent: string) => {
     try {
       if (ent.startsWith("#x") || ent.startsWith("#X")) {

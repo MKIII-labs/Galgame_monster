@@ -9,7 +9,6 @@ import { streamChat } from "../../apps/server/src/domain/llm/stream.ts";
 
 const enc = new TextEncoder();
 const sse = (obj: unknown): Uint8Array => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 let server: ReturnType<typeof Bun.serve> | null = null;
 

@@ -5,7 +5,7 @@
  * lint / trigger / 参考文件读写 / 导入导出。启停写 config，不动 SKILL.md。
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { jsonResponse } from "../http.ts";
+import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
   allSkills,
@@ -31,10 +31,6 @@ import {
 } from "../domain/skills.ts";
 
 type Dict = Record<string, unknown>;
-
-function bad(h: { req: Request }, msg: string, code = 400) {
-  return jsonResponse({ ok: false, error: msg }, code, h.req);
-}
 
 function stripErr(msg: string): string {
   return msg.replace(/^[❌ ]+/, "");

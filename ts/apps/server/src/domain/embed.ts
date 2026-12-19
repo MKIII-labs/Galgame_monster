@@ -22,8 +22,6 @@ import { loadConfig } from "./config.ts";
 type Dict = Record<string, unknown>;
 
 export const MODEL_NAME = "BAAI/bge-small-zh-v1.5";
-export const EMBED_DIM = 512;
-
 const MODEL_BUNDLED_CACHE = join(RESOURCES_DIR, "models", "fastembed");
 const MODEL_DATA_CACHE = join(DATA_DIR, "models", "fastembed");
 const HOST_SCRIPT = join(ROOT, "ts", "tools", "embed_host.py");
@@ -35,7 +33,7 @@ const QUERY_CACHE_MAX = 128;
 const READY = { at: 0, ok: false };
 
 /** 语义检索是否启用：设置里的 semantic_search（默认关）；GM_EMBED=0/1 可强制覆盖。 */
-export function semanticEnabled(): boolean {
+function semanticEnabled(): boolean {
   const env = String(process.env["GM_EMBED"] ?? "").trim();
   if (env === "0") return false;
   if (env === "1") return true;
@@ -47,7 +45,7 @@ export function semanticEnabled(): boolean {
 }
 
 /** 模型目录：优先随包内置的 resources/models/fastembed，其次开发机的 data 缓存。 */
-export function modelCacheDir(): string {
+function modelCacheDir(): string {
   return hasOnnx(MODEL_BUNDLED_CACHE, 0) ? MODEL_BUNDLED_CACHE : MODEL_DATA_CACHE;
 }
 

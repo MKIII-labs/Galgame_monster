@@ -1,10 +1,9 @@
 /**
- * codesym / worktree / exportMd / sandboxLauncher / deploy / computer 的单测。
+ * codesym / exportMd / sandboxLauncher / deploy / computer 的单测。
  * 全部在临时目录里跑；deploy / computer 只做「可注入 runner 的命令拼装」，
  * 不会真的发布站点或打开浏览器。
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,85 +134,6 @@ describe("codesym：Python ast / 正则回退", () => {
   });
 });
 
-describe("worktree：路径 / 命名 / 命令拼装", () => {
-  test("安全目录名：非 ASCII 走内容哈希后缀", async () => {
-    const wt = await import("../../apps/server/src/domain/worktree.ts");
-    const raw = "中文 id/../x";
-    const name = wt.safeWorktreeName(raw);
-    expect(name).toMatch(/^[0-9A-Za-z_.-]+$/);
-    expect(name.endsWith("-" + createHash("sha1").update(raw).digest("hex").slice(0, 6)))
-      .toBe(true);
-    expect(wt.safeWorktreeName("agent-01").startsWith("agent-01-")).toBe(true);
-    expect(wt.safeWorktreeName("").startsWith("agent-")).toBe(true);
-  });
-
-  test("repoInfo / applyCheck 的命令拼装（注入 runner，不跑 git）", async () => {
-    const wt = await import("../../apps/server/src/domain/worktree.ts");
-    const root = tempDir("gm-wt-");
-    const calls: Array<{ args: string[]; input?: Buffer | string }> = [];
-    wt.setGitRunner((_cmd, args, opts) => {
-      calls.push({ args, input: opts.input });
-      if (args.includes("--show-toplevel")) {
-        return { status: 0, stdout: Buffer.from(root + "\n"), stderr: Buffer.alloc(0) };
-      }
-      return { status: 0, stdout: Buffer.from("HEAD\n"), stderr: Buffer.alloc(0) };
-    });
-    try {
-      const [info, err] = wt.repoInfo(root);
-      expect(err).toBe("");
-      expect(info!.repo).toBe(root);
-      expect(info!.rel).toBe("");
-      expect(calls[0].args).toEqual(["-C", root, "rev-parse", "--show-toplevel"]);
-      expect(calls[1].args).toEqual(["-C", root, "rev-parse", "--verify", "HEAD"]);
-
-      const [ok, applyErr] = wt.applyCheck(root, Buffer.from("patch"));
-      expect([ok, applyErr]).toEqual([true, ""]);
-      const last = calls[calls.length - 1];
-      expect(last.args).toEqual([
-        "-C", root, "apply", "--check", "--binary", "--whitespace=nowarn",
-      ]);
-      expect(String(last.input)).toBe("patch");
-    } finally {
-      wt.setGitRunner(null);
-    }
-  });
-
-  test("repoInfo：目录不存在 / 不是仓库时返回明确错误", async () => {
-    const wt = await import("../../apps/server/src/domain/worktree.ts");
-    expect(wt.repoInfo(join(tempDir("gm-wt-miss-"), "nope"))[1]).toBe("沙箱目录不存在");
-
-    const root = tempDir("gm-wt-norepo-");
-    wt.setGitRunner(() => ({
-      status: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: not a git repository"),
-    }));
-    try {
-      expect(wt.repoInfo(root)[1]).toBe("沙箱不是 git 仓库");
-    } finally {
-      wt.setGitRunner(null);
-    }
-  });
-
-  test("create：建不成时降级为 ok=false + 明确错误，不抛异常", async () => {
-    const wt = await import("../../apps/server/src/domain/worktree.ts");
-    const bad = wt.create(join(tempDir("gm-wt-bad-"), "missing"), "agent");
-    expect(bad.ok).toBe(false);
-    expect(bad.error).toBe("沙箱目录不存在");
-    expect(bad.display().startsWith("worktree:agent-")).toBe(true);
-
-    const root = tempDir("gm-wt-err-");
-    wt.setGitRunner(() => ({
-      status: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: no repo"),
-    }));
-    try {
-      const w = wt.create(root, "agent");
-      expect(w.ok).toBe(false);
-      expect(w.error).toBe("沙箱不是 git 仓库");
-      expect(() => wt.remove(w)).not.toThrow();
-    } finally {
-      wt.setGitRunner(null);
-    }
-  });
-});
 
 describe("exportMd / sandboxLauncher", () => {
   test("文件名收敛与会话 Markdown", async () => {

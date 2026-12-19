@@ -10,6 +10,7 @@ import {
   normalizeArgs,
   normalizeToolName,
 } from "./registry.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 export interface ToolCall {
@@ -17,10 +18,6 @@ export interface ToolCall {
   args: Dict;
   /** 原生 function calling 的调用 id（文本协议没有） */
   id?: string;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function stable(v: unknown): string {

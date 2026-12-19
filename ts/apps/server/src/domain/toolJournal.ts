@@ -65,7 +65,7 @@ function argsHash(args: unknown): string {
 }
 
 /** 这个工具是否可能改变外部状态。读类工具不算。 */
-export function sideEffecting(tool: unknown): boolean {
+function sideEffecting(tool: unknown): boolean {
   const t = String(tool ?? "");
   return WRITE_TOOLS.has(t) || RUN_TOOLS.has(t) || GIT_WRITE_TOOLS.has(t);
 }

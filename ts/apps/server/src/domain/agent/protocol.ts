@@ -8,14 +8,13 @@ import { pyDumps } from "../llm/providers.ts";
 export const NOT_FOUND = "NOT_FOUND";
 export const READ_REQUIRED = "READ_REQUIRED";
 export const STALE_VERSION = "STALE_VERSION";
-export const AMBIGUOUS = "AMBIGUOUS";
+const AMBIGUOUS = "AMBIGUOUS";
 export const INVALID_ARG = "INVALID_ARG";
 export const SANDBOX_DENIED = "SANDBOX_DENIED";
 export const PERMISSION = "PERMISSION";
 export const TIMEOUT = "TIMEOUT";
-export const CANCELLED = "CANCELLED";
+const CANCELLED = "CANCELLED";
 export const CONFLICT = "CONFLICT";
-export const REPEAT = "REPEAT";
 export const TOOL_ERROR = "TOOL_ERROR";
 
 type Dict = Record<string, unknown>;
@@ -51,7 +50,7 @@ export function isError(text: unknown): boolean {
   return ERR_PREFIXES.some((p) => t.startsWith(p));
 }
 
-export function codeOf(text: unknown): string {
+function codeOf(text: unknown): string {
   const t = String(text ?? "");
   for (const [key, code] of TEXT_MAP) {
     if (t.includes(key)) return code;
@@ -76,7 +75,7 @@ function pyRepr(value: string): string {
   return quote + out + quote;
 }
 
-export function recoveryOf(code: string, name = "", args: Dict = {}): string {
+function recoveryOf(code: string, name = "", args: Dict = {}): string {
   const p = String(args["path"] ?? args["from"] ?? "");
   if (code === NOT_FOUND) return `先 list_dir 确认路径，再重试 ${name || "工具"}`;
   if (code === READ_REQUIRED) return `先 read_file(path=${pyRepr(p)})，再重试 ${name || "写入"}`;

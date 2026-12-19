@@ -7,17 +7,14 @@
 import { getAgent } from "./agentDefs.ts";
 import * as explore from "./explore.ts";
 import type { ExploreCtx, RoleSpec } from "./explore.ts";
+import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
 
-export interface ResolveResult {
+interface ResolveResult {
   roles: Record<string, RoleSpec>;
   questions: Dict[];
   bad: string[];
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function str(v: unknown): string {

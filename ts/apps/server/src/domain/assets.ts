@@ -23,11 +23,12 @@ import {
 import type { Dirent } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { isDir, isFile } from "@gm/shared/util";
 
 export type Dict = Record<string, unknown>;
 
 export const IMG_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
-export const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".flac", ".m4a"]);
+const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".flac", ".m4a"]);
 export const MODEL_EXTS = new Set([".obj", ".gltf", ".glb", ".fbx", ".mtl"]);
 
 export const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv", ".idea"]);
@@ -38,22 +39,6 @@ const MIME_MAP: Record<string, string> = {
   ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
   ".flac": "audio/flac", ".m4a": "audio/mp4",
 };
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** 与 Python 版一致的体积格式化。 */
 export function human(n: unknown): string {
@@ -76,7 +61,7 @@ export function kindOf(ext: unknown): string {
 }
 
 /** 文件指纹：大小 + 头尾 64KB，避免大素材全量读。 */
-export function fileHash(path: string): string {
+function fileHash(path: string): string {
   try {
     const size = statSync(path).size;
     const h = createHash("sha1");
@@ -127,7 +112,7 @@ function sniffFormat(buf: Buffer): { format: string; mode: string } {
 }
 
 /** 图片尺寸 / 格式；读不了返回 {error}（对齐 _image_info）。 */
-export async function imageInfo(path: string): Promise<Dict> {
+async function imageInfo(path: string): Promise<Dict> {
   try {
     let raw = Buffer.alloc(0);
     const fd = openSync(path, "r");
@@ -211,7 +196,7 @@ function canRunFfprobe(cmd: string): boolean {
 }
 
 /** 找可用的 ffprobe：GAL_FFPROBE 优先；显式指定但不可用时不再回退 PATH。 */
-export function resolveFfprobe(): string | null {
+function resolveFfprobe(): string | null {
   const env = String(process.env.GAL_FFPROBE ?? "").trim();
   if (env) return canRunFfprobe(env) ? env : null;
   if (ffprobeCache !== undefined) return ffprobeCache;
@@ -220,7 +205,7 @@ export function resolveFfprobe(): string | null {
 }
 
 /** ffprobe 参数（纯函数）：只取第一条音频流的采样率 / 声道 / 编码与容器时长。 */
-export function ffprobeArgs(path: string): string[] {
+function ffprobeArgs(path: string): string[] {
   return [
     "-v", "error", "-select_streams", "a:0",
     "-show_entries", "stream=sample_rate,channels,codec_name:format=duration",
@@ -552,7 +537,7 @@ export async function atlas(
 }
 
 /** 扩展名 → MIME（对齐 _mime）。 */
-export function mimeOf(ext: unknown): string {
+function mimeOf(ext: unknown): string {
   return MIME_MAP[String(ext ?? "").toLowerCase()] ?? "application/octet-stream";
 }
 
