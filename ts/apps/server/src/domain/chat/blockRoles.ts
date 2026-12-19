@@ -11,7 +11,7 @@
  */
 type Dict = Record<string, unknown>;
 
-export const ROLE_RULE_VERSION = 5;
+export const ROLE_RULE_VERSION = 6;
 
 const FINISH_TOOL_NAMES = new Set([
   "finish", "done", "complete", "finished",
@@ -52,6 +52,29 @@ function terminalFinishIndex(blocks: Dict[], tools: Dict[]): number {
   return last;
 }
 
+/** 收尾 / 复核 / 元描述开场：这类短文本即使落在 finish 边界，也不该当成第二份正文。 */
+const META_TAIL_RE = new RegExp(
+  "^(?:#{1,3}\\s*(?:完成|已完成|交付完成|收尾)\\s*\\n+)?"
+  + "(?:任务已(?:经)?(?:收尾|完成)|计划已(?:完整)?交付|决策建议已完整给出|"
+  + "报告已交付|交付完成|验收项已全部通过|本轮已完成并交付|所有交付都已完成|"
+  + "复核(?:结论(?:是|[:：])?|通过|未通过)|已(?:经)?在(?:回复)?正文(?:中)?(?:直接)?交付|已直接(?:在回复)?(?:正文)?交付)",
+);
+
+function isMetaTail(text: unknown): boolean {
+  const s = String(text ?? "").trim();
+  return Boolean(s) && META_TAIL_RE.test(s);
+}
+
+/** 真正承载交付的结构：≥2 个标题 / 表格 / 代码围栏。 */
+function isStructuredAnswer(text: unknown): boolean {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  const headings = (s.match(/(^|\n)\s{0,3}#{1,6}\s/g) ?? []).length;
+  if (headings >= 2) return true;
+  if (/(^|\n)\s*\|.*\|\s*(\n|$)/.test(s)) return true;
+  return /(^|\n)\s*```/.test(s);
+}
+
 /**
  * 结构化长正文：模型常先写完整答案，再补一段 reasoning / 收尾，最后才 finish。
  * 这类正文离 finish 不近，但明显不是过程旁白；只看 finish 邻接会把整张表 / 整节方案
@@ -60,6 +83,8 @@ function terminalFinishIndex(blocks: Dict[], tools: Dict[]): number {
 function isSubstantiveText(text: unknown): boolean {
   const s = String(text ?? "").trim();
   if (!s) return false;
+  // 只有元描述、没有交付结构的收尾稿不算「正文候选」；S1/S2 的「## 完成」复述走这里。
+  if (isMetaTail(s) && !isStructuredAnswer(s)) return false;
   const hasTable = /(^|\n)\s*\|.*\|\s*(\n|$)/.test(s);
   const hasHeading = /(^|\n)\s{0,3}#{1,6}\s/.test(s);
   const hasFence = /(^|\n)\s*```/.test(s);
@@ -168,7 +193,9 @@ function pickSubstantiveAnswers(
   const keep: number[] = [];
   for (const members of groups.values()) {
     const finals = members.filter((i) => boundary.has(i));
-    if (finals.length) keep.push(...finals);
+    // 同一份交付在 finish 边界可能留下多段近似草稿/收尾：只保留最完整的一版，
+    // 否则同一轮会出现两份几乎相同的正文（实测 S3 行重合 0.71 / S5 重复 4 个 H2）。
+    if (finals.length) keep.push(pickRichestSubstantive(blocks, finals));
     else keep.push(pickRichestSubstantive(blocks, members));
   }
   return keep;
@@ -234,6 +261,14 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
     const keep = pickSubstantiveAnswers(blocks, substantive, boundary);
     for (const i of substantive) answer.delete(i);
     for (const i of keep) answer.add(i);
+    // 已有完整交付时，finish 边界上的「任务已收尾 / 计划已完整交付 / 复核结论是」
+    // 只是收尾说明，不再占一份正文（S1/S2/S4）。
+    const kept = new Set(keep);
+    for (const i of Array.from(answer)) {
+      const b = blocks[i];
+      if (!b || kept.has(i)) continue;
+      if (isMetaTail(b["text"]) && !isSubstantiveText(b["text"])) answer.delete(i);
+    }
   }
   for (let i = 0; i < blocks.length; i += 1) {
     const b = blocks[i];

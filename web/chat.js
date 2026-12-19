@@ -4944,61 +4944,114 @@ function planReviewDone(row, obj) {
                a === 'comment' ? 'replan' : 'approved');
 }
 
-/* ---------- 验收子代理判定卡（独立 AI 打分 + 证据 + 差距） ---------- */
-// replay=true：收尾重排后把已有报告重新挂回新的时间线，不重复记入 row._acceptanceReports。
-function acceptanceReviewRender(row, report, replay) {
-  const wrap = row && row._wrap;
-  if (!wrap || !report) return;
-  if (!replay) {
-    (row._acceptanceReports = row._acceptanceReports || []).push(report);
-  }
-  const pass = !!report.passed;
+/* ---------- 验收子代理判定卡（结构化 acceptance_reviews：独立复核记录卡） ---------- */
+function reviewReportList(reports) {
+  const arr = Array.isArray(reports) ? reports : (reports ? [reports] : []);
+  return arr.filter((r) => r && typeof r === 'object');
+}
+
+function reviewReportBodyHtml(report) {
   const crit = Array.isArray(report.criteria) ? report.criteria : [];
   const gaps = Array.isArray(report.gaps) ? report.gaps : [];
-  const card = document.createElement('div');
-  card.className = 'review-card ' + (pass ? 'pass' : 'fail');
-  card.dataset.verdict = pass ? 'pass' : 'fail';
+  const sug = Array.isArray(report.suggestions) ? report.suggestions : [];
   const critHtml = crit.map((c) => {
     const okc = !!c.passed;
-    const ev = c.evidence ? '<span class="review-ev">' + escapeHtml(String(c.evidence)) + '</span>' : '';
+    const evText = String(c.evidence || '');
+    const ev = evText
+      ? '<span class="review-ev" title="' + escapeHtml(evText) + '">' + escapeHtml(evText) + '</span>'
+      : '';
     return '<div class="review-crit' + (okc ? '' : ' bad') + '">'
       + '<span class="review-mark">' + (okc ? '✓' : '✗') + '</span>'
       + '<span class="review-crit-text">' + escapeHtml(String(c.criterion || '')) + '</span>'
       + ev + '</div>';
   }).join('');
-  const gapHtml = gaps.length
-    ? '<div class="review-gaps"><b>差距</b><ul>'
-      + gaps.map((g) => '<li>' + escapeHtml(String(g)) + '</li>').join('') + '</ul></div>'
-    : '';
-  card.innerHTML =
-    '<div class="review-head">' +
-      '<span class="review-ico">' + icon(pass ? 'check' : 'alert') + '</span>' +
-      '<span class="review-verdict">' + (pass ? '验收通过' : '验收未通过') + '</span>' +
-      (report.model ? '<span class="review-model">' + escapeHtml(String(report.model)) + '</span>' : '') +
-    '</div>' +
-    (critHtml ? '<div class="review-crits">' + critHtml + '</div>' : '') +
-    gapHtml +
-    (report.next_action
+  const listHtml = (label, items) => (items.length
+    ? '<div class="review-gaps"><b>' + label + '</b><ul>'
+      + items.map((g) => '<li>' + escapeHtml(String(g)) + '</li>').join('') + '</ul></div>'
+    : '');
+  return (critHtml ? '<div class="review-crits">' + critHtml + '</div>' : '')
+    + listHtml('差距', gaps)
+    + listHtml('建议', sug)
+    + (report.next_action
       ? '<div class="review-next">下一步：' + escapeHtml(String(report.next_action)) + '</div>'
       : '');
-  // 验收结论是过程的一部分：直接作为时间线节点挂在 chat-flow 末尾，
-  // 收尾重排后由 replay 重新挂回新时间线，不再作为脱离折叠的独立卡。
-  const flow = row._flow
-    || (row._flowWrap && row._flowWrap.querySelector('.chat-flow'))
-    || (() => {
-      const flows = wrap.querySelectorAll('.process-fold .chat-flow');
-      return flows.length ? flows[flows.length - 1] : null;
-    })();
-  if (flow) {
-    flow.appendChild(card);
-    return;
-  }
-  // 极端情况：这一轮没有过程折叠（只有计划 / 极简回合），退回消息末尾。
-  if (row._toolsBox && row._toolsBox.parentNode === wrap) {
-    wrap.insertBefore(card, row._toolsBox.nextSibling);
+}
+
+/* 构建单张可折叠「复核记录」卡：多条报告合成一张，头部显示最终判定，展开后按次列出。 */
+function buildReviewCard(reports) {
+  const list = reviewReportList(reports);
+  if (!list.length) return null;
+  const latest = list[list.length - 1];
+  const pass = !!latest.passed;
+  const critCount = (Array.isArray(latest.criteria) ? latest.criteria : []).length;
+  const gapCount = (Array.isArray(latest.gaps) ? latest.gaps : []).length;
+  const metaBits = [];
+  if (critCount) metaBits.push(critCount + ' 项检查');
+  if (gapCount) metaBits.push(gapCount + ' 条差距');
+  if (list.length > 1) metaBits.push('共复核 ' + list.length + ' 次');
+  const card = document.createElement('div');
+  card.className = 'review-card review-fold collapsed ' + (pass ? 'pass' : 'fail');
+  card.dataset.verdict = pass ? 'pass' : 'fail';
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'review-head';
+  head.setAttribute('aria-expanded', 'false');
+  head.innerHTML =
+    '<span class="review-ico">' + icon(pass ? 'check' : 'alert') + '</span>'
+    + '<span class="review-verdict">复核记录 · ' + (pass ? '验收通过' : '验收未通过') + '</span>'
+    + (latest.model ? '<span class="review-model">' + escapeHtml(String(latest.model)) + '</span>' : '')
+    + (metaBits.length ? '<span class="review-meta">' + escapeHtml(metaBits.join(' · ')) + '</span>' : '')
+    + '<span class="review-caret" aria-hidden="true">▾</span>';
+  const body = document.createElement('div');
+  body.className = 'review-body';
+  if (list.length > 1) {
+    body.innerHTML = list.map((rep, i) => (
+      '<div class="review-attempt ' + (rep.passed ? 'pass' : 'fail') + '">'
+      + '<div class="review-attempt-head">第 ' + (i + 1) + ' 次复核 · '
+      + (rep.passed ? '通过' : '未通过') + '</div>'
+      + (reviewReportBodyHtml(rep) || '<div class="review-empty">没有更多复核明细</div>')
+      + '</div>'
+    )).join('');
   } else {
-    wrap.appendChild(card);
+    body.innerHTML = reviewReportBodyHtml(latest)
+      || '<div class="review-empty">没有更多复核明细</div>';
   }
+  head.onclick = () => {
+    const open = card.classList.contains('collapsed');
+    card.classList.toggle('collapsed', !open);
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  card.appendChild(head);
+  card.appendChild(body);
+  return card;
+}
+
+/* 把复核卡挂在消息正文下方（操作条 / 用量行之前），不混进过程折叠的时间线。 */
+function renderRowReviewCards(row) {
+  const wrap = row && row._wrap;
+  if (!wrap) return;
+  wrap.querySelectorAll(':scope > .review-card[data-row-review]').forEach((n) => n.remove());
+  const list = reviewReportList(row._acceptanceReports);
+  if (!list.length) return;
+  const card = buildReviewCard(list);
+  if (!card) return;
+  card.dataset.rowReview = '1';
+  // 流式期间 .live-bar 常驻在 wrap 末尾；复核卡必须插在它之前，否则会被状态条压到下面、
+  // 下一次正文/工具插入时顺序还会来回跳。
+  const anchor = wrap.querySelector(
+    ':scope > .msg-actions, :scope > .usage-line, :scope > .msg-run-chip, :scope > .end-note,'
+    + ' :scope > .live-bar, :scope > .retry-note');
+  wrap.insertBefore(card, anchor || null);
+  if (typeof ensureStepConnectors === 'function') ensureStepConnectors(wrap);
+}
+
+// replay=true：收尾重排后按已有报告重绘卡片，不重复记入 row._acceptanceReports。
+function acceptanceReviewRender(row, report, replay) {
+  if (!row || !report) return;
+  if (!replay) {
+    (row._acceptanceReports = row._acceptanceReports || []).push(report);
+  }
+  renderRowReviewCards(row);
 }
 
 /* ---------- 验收申诉裁决卡（主模型申诉 → 验收代理裁决） ---------- */
@@ -7406,7 +7459,7 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
     tools.forEach((t, i) => { if (t) blocks.push({ kind: 'tool', i: i }); });
     if (rawText) blocks.push({ kind: 'text', text: rawText, role: 'answer' });
     const view = buildBlocksView(blocks, null, 'done',
-      { tools: tools, open: false, askReadonly: true,
+      { tools: tools, open: false, askReadonly: true, history: true,
         foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
     view.segments.forEach((n) => wrap.appendChild(n));
     view.parts.forEach((p) => {
@@ -7487,6 +7540,21 @@ function appendProcTime(head, ts) {
   else head.appendChild(span);
 }
 
+/* 文本块结构辅助：过程/答案归属兜底与元描述识别，规则与服务端 blockRoles 对齐。 */
+const BLOCK_META_OPEN_RE = /^(?:#{1,3}\s*(?:完成|已完成|交付完成|收尾)\s*\n+)?(?:任务已(?:经)?(?:收尾|完成)|计划已(?:完整)?交付|决策建议已完整给出|报告已交付|交付完成|验收项已全部通过|本轮已完成并交付|所有交付都已完成|复核(?:结论(?:是|[:：])?|通过|未通过)|已(?:经)?在(?:回复)?正文(?:中)?(?:直接)?交付|已直接(?:在回复)?(?:正文)?交付)/;
+function blockTextStructured(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  const headings = (s.match(/(^|\n)\s{0,3}#{1,6}\s/g) || []).length;
+  return headings >= 2
+    || /(^|\n)\s*\|.*\|\s*(\n|$)/.test(s)
+    || /(^|\n)\s*```/.test(s);
+}
+function blockMetaOpen(text) {
+  const s = String(text || '').trim();
+  return !!s && BLOCK_META_OPEN_RE.test(s);
+}
+
 /* 把 blocks 还原成一条消息的结构（参考 DeepSeek Harness / Trae 的 part 流）：
    - `text` 按位置 / role 分成过程旁白与最终答案；
    - 整轮过程只生成一条连续时间线；思考 / 工具 / Skill / 子代理都是时间线节点；
@@ -7520,6 +7588,46 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     return typeof textIsNarration === 'function'
       && textIsNarration(list, i, allTools);
   });
+  // 兜底（兼容旧消息 / 模型仍未按新协议输出）：
+  // 1) 回答区缺少结构化长文时，把被误判成旁白的最完整长文提升为正文；
+  // 2) 已有前一份正文时，后面的「任务已收尾 / 报告已交付 / 验收已通过」等元描述尾段降为旁白。
+  (function reconcileAnswerRoles() {
+    const textIds = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const b = list[i];
+      if (!b || b.kind !== 'text' || !String(b.text || '').trim()) continue;
+      textIds.push(i);
+    }
+    const answerIdx = textIds.filter((i) => !narrationFlags[i]);
+    const hasStrong = answerIdx.some((i) => blockTextStructured(list[i].text));
+    if (!hasStrong) {
+      let best = -1;
+      let bestLen = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        const b = list[i];
+        if (!narrationFlags[i] || !b || b.kind !== 'text') continue;
+        const text = String(b.text || '');
+        if (text.trim().length < 600 || !blockTextStructured(text)) continue;
+        if (text.length > bestLen) { best = i; bestLen = text.length; }
+      }
+      if (best >= 0) {
+        narrationFlags[best] = false;
+        answerIdx.push(best);
+        answerIdx.sort((a, b) => a - b);
+      }
+    }
+    let seenAnswer = false;
+    answerIdx.forEach((i) => {
+      const b = list[i];
+      const text = b && typeof b.text === 'string' ? b.text : '';
+      if (!text.trim()) return;
+      if (seenAnswer && blockMetaOpen(text)) {
+        narrationFlags[i] = true;
+        return;
+      }
+      seenAnswer = true;
+    });
+  })();
   const lastNarrationStep = Object.create(null);
   // 步骤内最后一个过程块（思考 / 工具）：只有排在它之后的旁白才算这一步的结论。
   // 步骤开头的引导旁白后面还有工具，不能因为「它是本步最后一段旁白」就被标成结论。
@@ -7535,6 +7643,7 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   const segments = [];       // {type:'flow', body, toolCount, ms} | {type:'node', node}
   const parts = [];          // 正文段 + 提问卡，按顺序
   const asks = [];
+  let seenMetaNarration = false;   // 收尾/复核类元旁白只留一条，避免过程折叠被复述稿撑成长瀑布
   let flowBody = null;
   let flowToolCount = 0;
   let flowMs = 0;
@@ -7765,6 +7874,10 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       const conclusion = narration && lastNarrationStep[key] === bi
         && (lastProc == null || lastProc < bi);
       if (narration) {
+        if (blockMetaOpen(text)) {
+          if (seenMetaNarration) return;
+          seenMetaNarration = true;
+        }
         // 时间戳只属于过程时间线：最终答案插进去会变成一个 16px 的正文数字
         const clock = typeof procClock === 'function' ? procClock(b.ts) : '';
         if (clock) {
@@ -7862,6 +7975,8 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       wanted,
       !isLast,
       memKey);
+    // 历史回显的过程折叠展开时限高滚动；流式仍用完整高度，避免收尾时整页跳动。
+    if (options.history) wrap.classList.add('is-history');
     nodes.push(wrap);
     flows.push({ wrap: wrap, body: s.body, toolCount: s.toolCount, ms: s.ms });
     flowIdx += 1;
@@ -7923,7 +8038,7 @@ function buildAiRowFromBlocks(m, index) {
   }
 
   const view = buildBlocksView(m.blocks, m.timing, m.end_reason && m.end_reason.kind,
-                               { tools: m.tools, open: false, askReadonly: true,
+                               { tools: m.tools, open: false, askReadonly: true, history: true,
                                  contMarks: m.cont_marks,
                                  foldKeyBase: typeof index === 'number' ? 'm' + index : '' });
   // 过程组与正文段按时间顺序内联，不再统一把过程堆在消息顶部
@@ -7950,6 +8065,15 @@ function buildAiRowFromBlocks(m, index) {
   }
   appendExploreBatchCards(view.lastFlow || wrap, m.tools);   // 后台探索批次：在过程流里
   appendDiagramCards(wrap, m.tools);        // archify 图卡：内嵌可交互 HTML
+  // 结构化复核记录：独立折叠卡挂在正文下方，不混入过程折叠时间线。
+  const historyReviews = reviewReportList(m.acceptance_reviews);
+  if (historyReviews.length) {
+    const reviewCard = buildReviewCard(historyReviews);
+    if (reviewCard) {
+      reviewCard.dataset.rowReview = '1';
+      wrap.appendChild(reviewCard);
+    }
+  }
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   if (searchBox) {
     secs.forEach((p) => {
@@ -7973,6 +8097,7 @@ function buildAiRowFromBlocks(m, index) {
   row._planCard = planCard;
   row._plan = planCard ? m.plan : null;
   row._planSteps = planCard ? m.plan.steps : [];
+  row._acceptanceReports = historyReviews;
   row._flows = view.flows || [];
   const lastFlow = view.flows && view.flows.length
     ? view.flows[view.flows.length - 1] : null;
@@ -8622,13 +8747,14 @@ function bindAutoOlderLoader() {
 }
 bindAutoOlderLoader();
 
-// 长回答的目录：单条内容里 h2/h3 ≥ 3 个时，在正文最上方插一个可折叠目录。
+// 长回答的目录：h2/h3 ≥ 3 个（或 h1–h4 至少 2 个且正文较长）时，在正文最上方插一个可折叠目录。
 // 只做「跳转」，不改 Markdown 渲染结果；历史消息与流式收尾共用。
 let _tocSeq = 0;
 function enhanceToc(root) {
   if (!root || root.querySelector('.md-toc')) return;
-  const hs = Array.from(root.querySelectorAll('h2, h3'));
-  if (hs.length < 3) return;
+  const hs = Array.from(root.querySelectorAll('h1, h2, h3, h4'));
+  if (hs.length < 2) return;
+  if (hs.length < 3 && String(root.textContent || '').length < 2500) return;
   const box = document.createElement('details');
   box.className = 'md-toc';
   const sum = document.createElement('summary');
@@ -8644,7 +8770,8 @@ function enhanceToc(root) {
   hs.forEach((h) => {
     if (!h.id) h.id = 'mdh-' + (++_tocSeq);
     const a = document.createElement('a');
-    a.className = 'md-toc-item' + (h.tagName === 'H3' ? ' lvl3' : '');
+    const lvl = Number(String(h.tagName || '').slice(1)) || 2;
+    a.className = 'md-toc-item lvl' + lvl;
     a.href = '#' + h.id;
     const dot = document.createElement('span');
     dot.className = 'md-toc-dot';

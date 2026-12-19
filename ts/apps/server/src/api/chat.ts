@@ -365,6 +365,46 @@ function finishClosingText(summary: unknown, left: unknown[]): string {
   return parts.join("\n\n");
 }
 
+/**
+ * 验收复核报告落库瘦身：只保留展示所需字段（判定 / 检查项 / 差距 / 建议 / 下一步），
+ * 不把 facts、工具流水等大对象写进消息；历史回显与实时卡片共用同一份结构。
+ */
+function slimReviewReport(rep: Dict): Dict {
+  const criteria: Dict[] = [];
+  if (Array.isArray(rep["criteria"])) {
+    for (const raw of rep["criteria"]) {
+      if (!isDict(raw)) continue;
+      criteria.push({
+        criterion: strOf(raw["criterion"]).slice(0, 300),
+        passed: Boolean(raw["passed"]),
+        evidence: strOf(raw["evidence"]).slice(0, 400),
+        severity: strOf(raw["severity"]),
+        source: strOf(raw["source"]),
+      });
+      if (criteria.length >= 12) break;
+    }
+  }
+  const toList = (v: unknown, max: number, cut: number): string[] => (
+    Array.isArray(v)
+      ? (v as unknown[]).map((x) => strOf(x).slice(0, cut)).filter(Boolean).slice(0, max)
+      : []
+  );
+  return {
+    passed: Boolean(rep["passed"]),
+    verdict: strOf(rep["verdict"]) || (rep["passed"] ? "pass" : "fail"),
+    terminal: Boolean(rep["terminal"]),
+    arbitrate: Boolean(rep["arbitrate"]),
+    model: strOf(rep["model"]),
+    criteria,
+    gaps: toList(rep["gaps"], 10, 320),
+    suggestions: toList(rep["suggestions"], 8, 260),
+    next_action: strOf(rep["next_action"]).slice(0, 600),
+    rounds: intOf(rep["rounds"]),
+    ms: intOf(rep["ms"]),
+    tokens: intOf(rep["tokens"]),
+  };
+}
+
 /** 「继续任务」用的断点摘要（对齐 _resume_brief）：回灌上次的工具时间线与计划状态。 */
 function resumeBrief(msg: Dict, maxItems = 30, maxChars = 3000): string {
   const lines: string[] = [];
@@ -1878,7 +1918,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         const r = sess as Dict;
         const msgs = (r["messages"] as Dict[]) ?? [];
         while (msgs.length && msgs[msgs.length - 1]["_progress"]) msgs.pop();
-        msgs.push({
+        const snap: Dict = {
           role: "assistant",
           content: base + partial,
           tools: toolLog.slice(),
@@ -1886,7 +1926,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
           usage: compactUsage(usageTotal) ?? undefined,
           done_at: Date.now() / 1000,
           _progress: true,
-        });
+        };
+        if (reviewReports.length) snap["acceptance_reviews"] = reviewReports.slice();
+        msgs.push(snap);
         return "";
       }, { cache: false });
     } catch (e) {
@@ -1895,6 +1937,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   };
   let overflowRetried = false;
   let turnFinished = false;
+  // 收尾后是否又有新的非 finish 工具调用：没有的话重复 finish 直接忽略，避免空转到轮次上限。
+  let toolsSinceFinish = 0;
   let obsRetries = 0;   // 本轮传输重试次数（[chat-obs] 可观测）
   let obsRewinds = 0;   // 本轮因重试回滚正文的次数（观测面板用）
   // 上次失败尝试的半成品（推理 + 已写正文），跨轮 / 续跑时从会话恢复
@@ -1902,6 +1946,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 收尾验收子代理：finish 前独立复核，不通过就把差距回灌让主模型返工。
   let reviewAttempts = 0;
   let reviewWarned = false;
+  // 本轮验收子代理的结构化报告（落库到 assistant.acceptance_reviews，历史回显独立复核卡）。
+  const reviewReports: Dict[] = [];
   const reviewMax = Math.max(1, intOf(cfg["agent_acceptance_max_reviews"], 2));
   const reviewOn = cfg["agent_acceptance_review"] !== false;
   let finishBodyNudged = 0;
@@ -2871,6 +2917,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const call = calls[ci];
       if (stop.isSet()) break;
       const name = normalizeToolName(strOf(call["tool"]));
+      if (name !== "finish") toolsSinceFinish += 1;
       let cargs = normalizeArgs(
         name, isDict(call["args"]) ? (call["args"] as Dict) : {},
       );
@@ -3193,6 +3240,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       // finish：显式收尾声明。不发 tool / tool_done（Python 同），只记时间线 + 回灌。
       if (name === "finish") {
+        // 本轮已经完成、之后也没有任何新工具工作：模型再反复调 finish 多为空转
+        // （实测 S1 连续 26 次 finish / 28 轮），直接忽略；results 为空时主循环自然结束。
+        if (turnFinished && toolsSinceFinish === 0) continue;
         const fsum = strOf(cargs["summary"]).trim();
         const fdet = strOf(cargs["details"]).trim();
         const fleft = Array.isArray(cargs["incomplete"])
@@ -3258,6 +3308,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
               rep["rounds"] = res.rounds;
               rep["ms"] = res.ms;
               rep["tokens"] = res.tokens;
+              reviewReports.push(slimReviewReport(rep));
               emit({ type: "acceptance_review", report: rep });
               const passed = Boolean(rep["passed"]);
               const terminal = Boolean(rep["terminal"]);
@@ -3281,6 +3332,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           }
         }
         turnFinished = true;
+        toolsSinceFinish = 0;
         finishSummary = fsum;
         finishDetails = fdet;
         finishLeft = fleft;
@@ -4183,6 +4235,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
           rounds_detail: [...prevDetail, ...slimRoundsDetail(roundsDetail)].slice(-200),
         };
         if (memNote) last["memory"] = memNote;
+        if (reviewReports.length) {
+          const prevR = Array.isArray(last["acceptance_reviews"])
+            ? (last["acceptance_reviews"] as Dict[]) : [];
+          last["acceptance_reviews"] = [...prevR, ...reviewReports].slice(-8);
+        }
         if (turnSources.length) {
           // 续写：与已有来源按 URL / 标题去重合并（对齐 Python 的 _merge_search_msg）
           const prev = Array.isArray(last["sources"]) ? (last["sources"] as Dict[]) : [];
@@ -4234,6 +4291,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (endReason) msg["end_reason"] = endReason;
         if (stop.isSet()) msg["interrupted"] = true;
         if (memNote) msg["memory"] = memNote;
+        if (reviewReports.length) msg["acceptance_reviews"] = reviewReports.slice(-8);
         msgs.push(msg);
       }
       // 记忆写入的原话锚点：到落库这一刻才知道最终消息下标

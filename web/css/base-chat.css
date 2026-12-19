@@ -423,7 +423,8 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 .msg-actions {
-  display: flex; align-items: center; gap: 8px; margin-top: 6px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; row-gap: 4px; margin-top: 6px;
+  max-width: 100%; min-width: 0;
 }
 /* 仅按钮组随消息悬停淡入；同一行右侧的上下文圆环常显 */
 .msg-act-list {
@@ -454,11 +455,12 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .msg-act-more { display: none; }
 @media (hover: none), (pointer: coarse) {
   .msg-act-more { display: inline-flex; }
+  /* 收起时不占位：隐藏的整组按钮若仍参与 flex 布局，会把同一行的上下文圆环顶出屏幕 */
   .msg:not(.act-open) .msg-act-list {
-    opacity: 0; transform: translateY(-3px); pointer-events: none;
+    display: none; opacity: 0; transform: translateY(-3px); pointer-events: none;
   }
   .msg.act-open .msg-act-list {
-    opacity: 1; transform: none; pointer-events: auto; flex-wrap: wrap;
+    display: flex; opacity: 1; transform: none; pointer-events: auto; flex-wrap: wrap;
   }
   .msg-actions { gap: 6px; }
   .msg-act { width: 36px; height: 36px; }
@@ -609,14 +611,24 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.md-toc-item.lvl1 {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
 .md-toc-item.lvl3 {
   padding-left: 22px;
   font-size: var(--fs-xs);
   color: var(--text-mute);
 }
 .md-toc-item.lvl3 .md-toc-dot { width: 4px; height: 4px; background: var(--border); }
+.md-toc-item.lvl4 {
+  padding-left: 38px;
+  font-size: var(--fs-xs);
+  color: var(--text-mute);
+}
+.md-toc-item.lvl4 .md-toc-dot { width: 4px; height: 4px; background: var(--border); }
 /* 点目录跳转时别把标题顶到 topbar 下面 */
-.content h2, .content h3 { scroll-margin-top: 64px; }
+.content h1, .content h2, .content h3, .content h4 { scroll-margin-top: 64px; }
 
 /* ---------------- 站内确认框（替代原生 confirm） ---------------- */
 .cf-mask {
@@ -655,11 +667,11 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
 .content > :first-child { margin-top: 0; }
 .content > :last-child { margin-bottom: 0; }
 .content h1, .content h2, .content h3,
-.content h4, .content h5, .content h6 { margin: 22px 0 10px; line-height: var(--lh-tight); font-weight: var(--fw-bold); }
-.content h1 { font-size: var(--fs-xl); padding-bottom: 8px; border-bottom: 1px solid var(--border); }
-.content h2 { font-size: var(--fs-lg); padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
-.content h3 { font-size: var(--fs); }
-.content h4, .content h5, .content h6 { font-size: var(--fs-md); }
+.content h4, .content h5, .content h6 { margin: 24px 0 12px; line-height: var(--lh-tight); font-weight: var(--fw-bold); }
+.content h1 { font-size: var(--fs-2xl); padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.content h2 { font-size: var(--fs-xl); padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+.content h3 { font-size: var(--fs-lg); }
+.content h4, .content h5, .content h6 { font-size: var(--fs); }
 .content p { margin: 12px 0; }
 .content ul, .content ol { margin: 10px 0 12px; padding-left: 1.6em; }
 .content li { margin: 6px 0; }
@@ -691,17 +703,39 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before {
   border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
 }
 .table-wrap { width: 100%; overflow-x: auto; margin: 14px 0; border-radius: var(--radius-md);
-  content-visibility: auto; contain-intrinsic-size: auto 360px; }
+  content-visibility: auto; contain-intrinsic-size: auto 360px;
+  overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.table-wrap::-webkit-scrollbar { height: 8px; }
+.table-wrap::-webkit-scrollbar-track { background: transparent; }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
 .content table { border-collapse: collapse; margin: 0; width: 100%; font-size: .94em; }
 .content th, .content td {
   border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top;
   /* 表格列宽按「最长整词」计算，数字 / 单位 / 短英文不拆行；超长 URL 仍可断。 */
   word-break: normal; overflow-wrap: break-word;
 }
+/* 少列表格给短列一个下限：避免「修复前 / 指向」被压到 86px，中文单字断行 */
+.table-wrap:is(.cols-2, .cols-3, .cols-4, .cols-5) th,
+.table-wrap:is(.cols-2, .cols-3, .cols-4, .cols-5) td { min-width: 7.8em; }
 .content th { background: var(--bg-hover); font-weight: var(--fw-bold); white-space: nowrap; }
 /* 纯数字 / 日期 / 区间单元格：整格不拆行，避免「100」变「10 / 0」 */
 .content td.md-num, .content th.md-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.content th.md-num { text-align: right; }
 .content tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-side) 55%, transparent); }
+/* 手机：表格横向滑动时首列固定，避免滑到右侧后丢失行标签 */
+@media (max-width: 640px) {
+  .table-wrap th:first-child,
+  .table-wrap td:first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--bg);
+    box-shadow: 1px 0 0 var(--border);
+  }
+  .table-wrap thead th:first-child { background: var(--bg-hover); }
+  .table-wrap tbody tr:nth-child(even) td:first-child {
+    background: color-mix(in srgb, var(--bg-side) 55%, var(--bg));
+  }
+}
 
 /* 深度思考折叠块 */
 .content-wrap { flex: 1; min-width: 0; }
@@ -770,6 +804,7 @@ html[data-theme="dark"] .step-connector { --spine: #3f444a; }
 .process-fold.running::before { background: var(--accent); }
 .process-fold.done::before { background: var(--ok); }
 .process-fold.has-fail::before { background: var(--danger); }
+.process-fold.has-recovered::before { background: var(--ok); }
 .process-fold.stopped::before { background: var(--warn); }
 html[data-theme="dark"] .process-fold {
   --proc-ink: #f5f7fa;
@@ -828,6 +863,13 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
 }
 .process-fold.running { border-color: var(--accent-line); }
 .process-fold.has-fail { border-color: var(--danger-line); }
+/* 中间有失败、最终已完成：用琥珀色弱提示，不显示红色失败徽标 */
+.process-fold.has-recovered { border-color: var(--warn-line); }
+.process-fold.has-recovered .process-fold-status {
+  color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line);
+}
+.process-fold.has-recovered .process-fold-meta { color: var(--warn); }
+.process-fold.has-recovered .process-fold-fail { display: none; }
 .process-fold.stopped { border-color: var(--warn-line); }
 /* 刚结束的一组过程：短暂闪一下绿边，再自动收起，避免「突然消失」 */
 .process-fold.just-done {
@@ -977,6 +1019,13 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   overflow: visible;
   overscroll-behavior: auto;
 }
+/* 历史回显展开过程时限高滚动：避免 S1 这类 27 步展开后 1.5 万像素把用户甩在长页里。
+   流式行不带 .is-history，仍保留完整高度，收尾替换时不会整页跳动。 */
+.process-fold.is-history:not(.collapsed) .process-fold-body {
+  max-height: min(70vh, 820px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .process-fold-body::-webkit-scrollbar { width: 8px; height: 8px; }
 .process-fold-body::-webkit-scrollbar-track { background: transparent; }
 .process-fold-body::-webkit-scrollbar-thumb {
@@ -1075,7 +1124,8 @@ html[data-theme="dark"][data-contrast="high"] .process-fold {
   border-left: 0;
   border-radius: 0 8px 8px 0;
   background:
-    linear-gradient(var(--accent), var(--accent)) 13px 7px / 3px calc(100% - 14px) no-repeat,
+    /* 强调栏避开时间线轨道（x=9）与节点圆点（left:6/宽:7），放在节点右侧 4px 处 */
+    linear-gradient(var(--accent), var(--accent)) 17px 7px / 3px calc(100% - 14px) no-repeat,
     color-mix(in srgb, var(--accent) 6%, var(--proc-surface));
   color: var(--proc-ink);
   font-size: var(--fs-sm);

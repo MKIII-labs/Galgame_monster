@@ -14,13 +14,15 @@ function workDuration(ms) {
   return m + ' 分' + (s ? ' ' + s + ' 秒' : '');
 }
 
-/* 折叠头状态：四态各有一句可读文案，不再只靠 6px 色点与边框色 */
-function foldStatusText(kind, failed, running) {
+/* 折叠头状态：四态各有一句可读文案，不再只靠 6px 色点与边框色。
+   recovered：过程中有工具失败但最终已完成 → 失败已恢复，不再显示红色「失败」。 */
+function foldStatusText(kind, failed, running, recovered) {
   if (running) return '进行中';
   const k = String(kind || '');
   if (k === 'stopped') return '已停止';
   if (k === 'billing') return '余额不足';
   if (k === 'network' || k === 'server' || k === 'error') return '已中断';
+  if (recovered) return '已完成';
   if (failed) return '失败';
   return '已完成';
 }
@@ -196,12 +198,16 @@ function flowMetaText(st) {
 function updateFlowMeta(row) {
   if (!row || !row._flowWrap) return;
   const st = processStats(row._flow);
-  if (row._flowMeta) row._flowMeta.textContent = flowMetaText(st);
-  row._flowWrap.classList.toggle('has-fail', st.failed > 0);
+  const running = row._flowWrap.classList.contains('running');
+  const recovered = !running && st.failed > 0;
+  if (row._flowMeta) {
+    row._flowMeta.textContent = flowMetaText(st) + (recovered ? '（已恢复）' : '');
+  }
+  row._flowWrap.classList.toggle('has-fail', st.failed > 0 && !recovered);
+  row._flowWrap.classList.toggle('has-recovered', recovered);
   const status = row._flowWrap.querySelector('.process-fold-status');
   if (status) {
-    status.textContent = foldStatusText('', st.failed > 0,
-      row._flowWrap.classList.contains('running'));
+    status.textContent = foldStatusText('', st.failed > 0 && !recovered, running, recovered);
   }
   syncFoldAria(row._flowWrap);
 }
@@ -477,14 +483,17 @@ function buildFoldHead(opts) {
 function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   const st = processStats(flow);
   const kind = String(endKind || '');
-  const failed = st.failed > 0
-    || kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
+  const hardFailed = kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
+  // 中间步骤踩过坑、最终已完成：用中性「已恢复」样式，避免红标和「已完成」打架（S2）。
+  const recovered = !hardFailed && st.failed > 0 && (kind === '' || kind === 'done');
+  const failed = hardFailed || (st.failed > 0 && !recovered);
   // 默认收起：失败也不再自动展开，避免一条长任务把页面撑满；
   // 失败状态仍用红点 +「查看失败」入口提示，点击后会自动展开并跳到失败步骤。
   const shouldOpen = (open === true || open === false) ? open : false;
   const wrap = document.createElement('div');
   wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
     + (failed ? ' has-fail' : '')
+    + (recovered ? ' has-recovered' : '')
     + (kind === 'stopped' ? ' stopped' : '')
     + (!kind || kind === 'done' ? ' done' : '')
     + (flow.querySelector('.tool-result-media') ? ' has-media' : '')
@@ -503,12 +512,12 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   const summaryText = summaryRaw && summaryRaw !== baseTitle ? summaryRaw : '';
   const parts = buildFoldHead({
     title: titleText,
-    status: foldStatusText(kind, failed, false),
+    status: foldStatusText(kind, failed, false, recovered),
     summary: summaryText,
     events: eventsText,
   });
   const head = parts.head;
-  parts.meta.textContent = flowMetaText(st);
+  parts.meta.textContent = flowMetaText(st) + (recovered ? '（已恢复）' : '');
   parts.time.textContent = timing && timing.total_ms ? workDuration(timing.total_ms) : '';
   const body = document.createElement('div');
   body.className = 'process-fold-body';

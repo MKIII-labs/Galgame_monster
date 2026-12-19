@@ -964,7 +964,7 @@
 .plan-review-card.approved { border-color: var(--ok); }
 .plan-review-card.replan { border-color: var(--border); }
 
-/* 验收子代理判定卡（独立 AI 打分 + 证据 + 差距） */
+/* 验收复核记录卡（结构化 acceptance_reviews：默认一行摘要，展开看检查项 / 差距 / 建议） */
 .review-card {
   border: 1px solid var(--border); border-radius: var(--radius-md); margin: 8px 0 2px;
   font-size: var(--fs-sm); overflow: hidden;
@@ -975,6 +975,14 @@
   display: flex; align-items: center; gap: 8px; padding: 6px 10px;
   background: var(--bg-hover); color: var(--text);
 }
+.review-fold { margin: 12px 0 4px; background: var(--bg-side); }
+.review-fold .review-head {
+  width: 100%; border: 0; margin: 0; font: inherit; text-align: left;
+  cursor: pointer; user-select: none;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.review-fold .review-head:hover { background: color-mix(in srgb, var(--bg-hover) 70%, var(--bg)); }
+.review-fold .review-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .review-ico { flex: none; display: inline-flex; }
 .review-card.pass .review-ico { color: var(--ok); }
 .review-card.fail .review-ico { color: var(--danger); }
@@ -985,6 +993,27 @@
   color: var(--text-dim); font-size: var(--fs-2xs); max-width: 180px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.review-meta {
+  flex: none; color: var(--text-dim); font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.review-caret {
+  flex: none; color: var(--text-mute); font-size: var(--fs-2xs);
+  transition: transform var(--t) var(--ease);
+}
+.review-fold.collapsed .review-caret { transform: rotate(-90deg); }
+.review-body { border-top: 1px solid var(--border-subtle); padding: 2px 0 4px; }
+.review-fold.collapsed .review-body { display: none; }
+.review-attempt + .review-attempt {
+  border-top: 1px dashed var(--border-subtle); margin-top: 4px; padding-top: 4px;
+}
+.review-attempt-head {
+  padding: 4px 10px 2px; font-size: var(--fs-xs); font-weight: var(--fw-bold);
+  color: var(--text-dim);
+}
+.review-attempt.pass .review-attempt-head { color: var(--ok); }
+.review-attempt.fail .review-attempt-head { color: var(--danger); }
+.review-empty { padding: 6px 10px; color: var(--text-dim); font-size: var(--fs-xs); }
 .review-crits { padding: 6px 10px 2px; display: flex; flex-direction: column; gap: 4px; }
 .review-crit { display: flex; align-items: flex-start; gap: 6px; color: var(--text-dim); }
 .review-mark { flex: none; color: var(--ok); }
@@ -994,11 +1023,21 @@
   flex: 0 1 auto; max-width: 55%; color: var(--text-dim); font-size: var(--fs-2xs);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 复核记录卡展开后证据换行完整显示，不再截断 */
+.review-fold .review-crit { flex-wrap: wrap; }
+.review-fold .review-ev {
+  flex: 1 1 100%; max-width: none; padding-left: 16px;
+  white-space: normal; line-height: var(--lh-snug); overflow: visible;
+}
 .review-gaps, .review-next {
   padding: 4px 10px 6px; color: var(--text-dim); font-size: var(--fs-xs);
 }
 .review-gaps ul { margin: 2px 0 0 18px; padding: 0; }
 .review-gaps li { margin: 1px 0; }
+@media (max-width: 640px) {
+  .review-model { display: none; }
+  .review-meta { max-width: 44%; overflow: hidden; text-overflow: ellipsis; }
+}
 
 /* 计划完成判据修订卡（done_when 中途变更） */
 .plan-revised-card {

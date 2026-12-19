@@ -543,6 +543,29 @@ async function streamChat(extra, resume, attach, opts) {
     row._flowTime = null;
     row._flowCaret = null;
   };
+  /* 只含「步骤 N」占位、还没有任何工具/思考/旁白的过程折叠是空壳（例如无思考步骤
+     直接吐正文、或 finish 后的收尾回合）。收掉它，别在流式中途留一个空白「任务过程」盒。 */
+  const dropEmptyProcessFlow = () => {
+    if (!flowWrap || !flow || !flowWrap.isConnected) return;
+    if (flow.querySelector('.tool-card, .skcard, .explore-batch-card, .ask-card, .think, .proc-text')) return;
+    const idx = liveFlows.findIndex((r) => r.wrap === flowWrap);
+    if (idx >= 0) liveFlows.splice(idx, 1);
+    flowWrap.remove();
+    flow = null;
+    flowWrap = null;
+    flowHead = null;
+    flowLabel = null;
+    flowMeta = null;
+    flowTime = null;
+    flowCaret = null;
+    row._flowWrap = null;
+    row._flow = null;
+    row._flowHead = null;
+    row._flowLabel = null;
+    row._flowMeta = null;
+    row._flowTime = null;
+    row._flowCaret = null;
+  };
   const newAnswerSegment = (start) => {
     if (flowWrap) closeCurrentFlow();
     if (c) c.classList.remove('streaming');
@@ -1219,6 +1242,7 @@ async function streamChat(extra, resume, attach, opts) {
           setAva('thinking');
           clearToolPending();
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
+          dropEmptyProcessFlow();
           if (row._toolGroup) autoCollapseToolGroup(row._toolGroup);
           row._toolGroup = null;
           row._toolStep = obj.n || 0;
@@ -1368,6 +1392,7 @@ async function streamChat(extra, resume, attach, opts) {
           retryWait = null;
           setAva('writing');
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
+          dropEmptyProcessFlow();
           setLive('正在输出');
           setLiveSec('');
           phase = 'output';
@@ -1555,6 +1580,14 @@ async function streamChat(extra, resume, attach, opts) {
           setLiveSec('');
           scrollToBottom();
         } else if (obj.type === 'tool_stream') {
+          // finish 只是收尾声明，不产生工具卡；别为它建空的过程折叠（复核卡会单独出现）
+          if (isFinishTool(obj.name)) {
+            setAva('writing');
+            setLive('正在收尾');
+            setLiveSec('');
+            scrollToBottom();
+            continue;
+          }
           // 原生工具调用参数正在生成：整轮结束前先把名字 / 大小显示出来。
           // 否则界面只有「思考中」或「尚未产出」，用户不知道它在写工具参数。
           setAva('working');
@@ -1576,6 +1609,7 @@ async function streamChat(extra, resume, attach, opts) {
           // Code Mode 脚本的实时日志：只更新状态条，不写进正文
           setLive('脚本运行中', String(obj.text || '').slice(0, 60));
         } else if (obj.type === 'tool') {
+          if (isFinishTool(obj.name)) continue;
           setAva('working');
           beginProcessPhase(obj.name);        // 兜底：没有 tool_stream 的供应商在这里收口
           clearToolPending();
@@ -1635,6 +1669,7 @@ async function streamChat(extra, resume, attach, opts) {
             appendToolOutput(card, obj.text);
           }
         } else if (obj.type === 'tool_done') {
+          if (isFinishTool(obj.name)) continue;
           setAva('thinking');           // 工具落定：等模型继续想 / 写
           const _sq = row._skillQueue && row._skillQueue[obj.name];
           if (_sq && _sq.length && typeof finishSkillCard === 'function') {

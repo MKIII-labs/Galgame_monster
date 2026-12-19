@@ -282,6 +282,9 @@
   .toast-item { max-width: 100%; }
   .chat-col { --msg-pad: var(--sp-3); }
   .msg { margin-bottom: var(--sp-4); }
+  /* 窄屏操作条允许换行，上下文圆环不把 #chat 撑出横向滚动 */
+  .msg-actions { flex-wrap: wrap; row-gap: 4px; }
+  .ctx-ring-dock { flex: 0 1 auto; min-width: 0; }
   .composer { padding: 0 var(--sp-3) var(--sp-3); }
   /* 手机没有物理键盘，按键提示没意义；改成单行省略，别把输入区顶高 */
   .composer-hint {

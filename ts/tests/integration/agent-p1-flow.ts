@@ -241,6 +241,32 @@ async function main(): Promise<void> {
   const review1 = first.find((e) => e["type"] === "acceptance_review");
   check("finish 前有验收卡", Boolean(review1));
   check("验收通过", Boolean((review1?.["report"] as Record<string, unknown> | undefined)?.["passed"]));
+  const doneEvent = first.find((e) => e["type"] === "done");
+  const doneMessage = (doneEvent?.["message"] || {}) as Record<string, unknown>;
+  const doneReviews = Array.isArray(doneMessage["acceptance_reviews"])
+    ? (doneMessage["acceptance_reviews"] as Record<string, unknown>[]) : [];
+  check("done 消息携带结构化复核报告", doneReviews.length >= 1
+    && doneReviews[0]?.["passed"] === true, JSON.stringify(doneReviews).slice(0, 200));
+  const doneCrits = Array.isArray(doneReviews[0]?.["criteria"])
+    ? (doneReviews[0]!["criteria"] as Record<string, unknown>[]) : [];
+  check("复核报告保留检查项与证据", doneCrits.length >= 1
+    && doneCrits[0]?.["passed"] === true
+    && String(doneCrits[0]?.["criterion"] || "") === "任务完成",
+    JSON.stringify(doneCrits).slice(0, 200));
+  const msgRes = await fetch(`${base}/api/session/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+    body: JSON.stringify({ session_id: SID, limit: 10 }),
+  });
+  const msgData = await msgRes.json() as Record<string, unknown>;
+  const msgList = Array.isArray(msgData["messages"])
+    ? (msgData["messages"] as Record<string, unknown>[]) : [];
+  const lastAssistant = [...msgList].reverse().find((m) => m?.["role"] === "assistant");
+  const storedReviews = Array.isArray(lastAssistant?.["acceptance_reviews"])
+    ? (lastAssistant!["acceptance_reviews"] as Record<string, unknown>[]) : [];
+  check("落库消息保留结构化复核报告", storedReviews.length >= 1
+    && storedReviews[0]?.["passed"] === true,
+    JSON.stringify(storedReviews).slice(0, 200));
 
   const second = await chat(base, "写个文件");
   check("共享沙箱可写子代理落盘", existsSync(resolve(box, "out.txt")));

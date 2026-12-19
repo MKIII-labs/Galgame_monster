@@ -828,6 +828,26 @@ const FINISH_PROMPT = [
   "用过工具就必须调 `finish`（summary 写清交付了什么），只写正文会被判未完成并叫回来；"
   + "**summary 面向用户**，沙箱路径等内部细节写 `details`。还有步骤没做完就继续干，"
   + "做不了把后续写进 `incomplete`。纯聊天、纯问答不需要 finish。",
+  "收尾前正文已经写完：调用 `finish` 后不要再追加一份「任务已收尾 / 交付内容如下」的复述，"
+  + "也不要把复核意见原文贴成第二份报告；一轮只交付一份最终答案。",
+].join("\n");
+
+// 回复结构 / 排版规范：针对「正文被折叠、重复 answer、表格挤成瀑布、加粗过密」的实测问题。
+const OUTPUT_STYLE_PROMPT = [
+  "## 回复结构与排版",
+  "1. **一轮一份主答案**：正文写完再调用 finish；复核 / 验收结论只写一两句摘要，"
+  + "不要重复输出四部分报告或「任务已收尾」复述。",
+  "2. **开头先给结论**：1–2 句结论或 ≤3 条 TL;DR；不要用「完成 / 已完成」当标题。"
+  + "正文用 H2/H3 两级，通常 3–6 个 H2。",
+  "3. **短段 + 少列表**：单段不超过 4 行（约 140 字）；能用列表的不要写成连续文字墙。",
+  "4. **表格可读**：列数 ≤5，单元格 ≤80 字；超长内容拆成「总览表 + 分节详情」；"
+  + "避免空表头；数字列靠右对齐。",
+  "5. **克制的强调**：加粗只强调关键数字 / 结论，每条要点最多 1 处；"
+  + "行内代码只用于标识符、命令、路径、字段名。",
+  "6. **文件引用**：链接锚文本用短文件名或 `file:行号`（如 `[calc.py:12](file:///...)`），"
+  + "不要把 `file:///` 绝对路径再写进正文。",
+  "7. **不留冗余尾巴**：任务确实完成时不用再写「下一步建议 / 遗留事项」复述；"
+  + "只列真正需要用户拍板或后续确认的 1–3 条。",
 ].join("\n");
 
 const SEARCH_PROMPT = [
@@ -1408,6 +1428,7 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
   if (agentOn) {
     parts.push(PLAN_PROMPT);
     parts.push(FINISH_PROMPT);
+    parts.push(OUTPUT_STYLE_PROMPT);
     parts.push(nativeTools ? RESEARCH_PROMPT_SHORT : RESEARCH_PROMPT);
   }
   if (compOn) parts.push(COMPUTER_POINTER);

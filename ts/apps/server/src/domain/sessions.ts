@@ -331,7 +331,7 @@ export function slimMessageForClient(m: unknown, slim = false): unknown {
     );
   }
   if (slim) {
-    for (const k of ["blocks", "tools", "timing", "plan", "usage", "memory", "reasoning", "end_reason"]) {
+    for (const k of ["blocks", "tools", "timing", "plan", "usage", "memory", "reasoning", "end_reason", "acceptance_reviews"]) {
       delete out[k];
     }
   }
