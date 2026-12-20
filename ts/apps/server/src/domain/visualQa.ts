@@ -27,6 +27,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 
 import { loadGray, ssim as ssimArrays } from "./imagecmp.ts";
 import { dirUri, edgePath, htmlUnescape, parseViewport, runBrowser } from "./webprobe.ts";
+import { escapeHtml, renderHeadless } from "./headlessPage.ts";
 import { describeShot } from "./vision.ts";
 import { isDict, isFile } from "@gm/shared/util";
 import { compactStamp } from "@gm/shared/util";
@@ -334,6 +335,16 @@ function extractScene(dom: unknown): Dict | null {
 async function dumpVqa(
   edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<string> {
+  try {
+    const r = await renderHeadless({
+      url, width: vw, height: vh, mobile: vw < 500,
+      selector: "#vqa", waitTimeoutMs: 8000, waitMs: 120, timeoutSec: timeout,
+    });
+    if (r.dataText) return `<pre id="vqa">${escapeHtml(r.dataText)}</pre>`;
+  } catch {
+    /* 桌面视口下面回退 CLI；窄视口不能用失真宽度 */
+  }
+  if (vw < 500) return "";
   const args = [
     "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,
@@ -356,6 +367,23 @@ async function browserShot(
   edge: string, url: string, profile: string, vw: number, vh: number,
   png: string, timeout: number,
 ): Promise<string> {
+  try {
+    const r = await renderHeadless({
+      url, width: vw, height: vh, mobile: vw < 500,
+      waitMs: Math.max(WAIT_MS + 300, 1400), screenshot: true, timeoutSec: timeout,
+    });
+    if (r.screenshotB64) {
+      try {
+        writeFileSync(png, Buffer.from(r.screenshotB64, "base64"));
+      } catch {
+        /* 调用方还会用返回的 base64，落盘失败不致命 */
+      }
+      return r.screenshotB64;
+    }
+  } catch {
+    /* 桌面视口下面回退 CLI */
+  }
+  if (vw < 500) return "";
   const args = [
     "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--user-data-dir=" + profile,
@@ -376,6 +404,16 @@ async function browserShot(
 async function dumpScene(
   edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<string> {
+  try {
+    const r = await renderHeadless({
+      url, width: vw, height: vh, mobile: vw < 500,
+      selector: "#vqa-scene", waitTimeoutMs: 6000, waitMs: 100, timeoutSec: timeout,
+    });
+    if (r.dataText) return `<pre id="vqa-scene">${escapeHtml(r.dataText)}</pre>`;
+  } catch {
+    /* 桌面视口下面回退 CLI */
+  }
+  if (vw < 500) return "";
   const args = [
     "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,

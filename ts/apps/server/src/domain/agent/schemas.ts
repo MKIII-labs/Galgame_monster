@@ -186,6 +186,17 @@ function readToolSchemas(): Dict[] {
         name: { type: "string", description: "Skill 名称或 id（见系统提示里的 Skill 索引）" },
         file: { type: "string", description: "参考文件名（如 references/示例.md）" },
       }, ["name"]),
+    fnTool("skill_asset",
+      "把 Skill 附带的离线资产（字体 / ECharts / Mermaid / 模板 / 脚本）复制到沙箱内，"
+      + "供交付物本地引用；用前先 skill_read 看该 Skill 说明里的路径",
+      {
+        skill: { type: "string", description: "Skill 名称或 id，如 html-report" },
+        file: {
+          type: "string",
+          description: "Skill 内资产相对路径，如 assets/js/echarts.min.js、canvas-fonts/Outfit-Regular.ttf",
+        },
+        dest: { type: "string", description: "沙箱内目标相对路径，如 report/_shared/js/echarts.min.js" },
+      }, ["skill", "file", "dest"]),
   ];
 }
 

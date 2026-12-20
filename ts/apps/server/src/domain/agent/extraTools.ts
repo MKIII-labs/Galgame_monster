@@ -219,17 +219,18 @@ function mediaSchemas(): Dict[] {
         site_id: { type: "string", description: "stop 时的站点 id 或名字" },
       }, []),
     fnTool("render_check",
-      "用无头浏览器真的打开 HTML，回传运行时错误与布局问题", {
+      "用无头浏览器真的打开 HTML，回传运行时错误与布局问题；"
+      + "默认截图并把截图附到你的上下文（HTML / UI 验收请查 1440x900 与 390x844 两个视口）", {
         path: { type: "string", description: "沙箱内的 .html / .htm" },
-        viewport: { type: "string", description: "视口，如 1280x800，默认 1280x800" },
-        screenshot: { type: "boolean", description: "true 时额外截图并描述画面" },
+        viewport: { type: "string", description: "视口，如 1440x900 / 390x844，默认 1280x800" },
+        screenshot: { type: "boolean", description: "是否截图，默认 true；不要为设计验收关掉" },
       }, ["path"]),
     fnTool("visual_check",
-      "视觉 QA：错误 + WebGL 指标 + 帧率 + 截图 + 基线 SSIM", {
+      "视觉 QA：错误 + WebGL 指标 + 帧率 + 截图 + 基线 SSIM；截图默认附到上下文", {
         path: { type: "string", description: "沙箱内的 .html / .htm" },
         viewport: { type: "string", description: "视口，默认 1280x720" },
-        viewports: { type: "array", items: { type: "string" }, description: "最多 3 个视口" },
-        screenshot: { type: "boolean", description: "是否截图，默认 true" },
+        viewports: { type: "array", items: { type: "string" }, description: "最多 3 个视口，如 [\"1440x900\",\"390x844\"]" },
+        screenshot: { type: "boolean", description: "是否截图，默认 true；不要为设计验收关掉" },
         describe: { type: "boolean", description: "true 时让视觉模型描述截图" },
         baseline: { type: "string", description: "基线名；有基线时回传 SSIM" },
         save_baseline: { type: "boolean", description: "true 时保存为基线" },

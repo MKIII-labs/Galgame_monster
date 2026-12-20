@@ -7,6 +7,7 @@
  */
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -17,7 +18,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 import { DATA_DIR, RESOURCES_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig, saveConfig } from "./config.ts";
@@ -37,6 +38,8 @@ export const MAX_REF_FILES = 40;
 const MAX_ZIP_BYTES = 2 * 1024 * 1024;
 const PRESET_VERSION = 3;
 const REF_SUFFIX = [".md", ".txt"];
+/** Skill 附带的离线资产目录（字体 / JS 库 / 图示脚本 / 脚手架），由 skill_asset 复制到沙箱。 */
+const ASSET_DIRS = ["assets", "canvas-fonts", "diagrams", "scripts"];
 const LEGACY_PRESETS = ["code-review", "debug-helper", "decision-compare",
   "doc-digest", "study-coach", "writing-polish"];
 const BAD_CHARS = new Set('\\/:*?"<>|');
@@ -213,18 +216,28 @@ function copyPreset(srcDir: string, dstDir: string): void {
   mkdirSync(dstDir, { recursive: true });
   copyFileSync(join(srcDir, FILE_NAME), join(dstDir, FILE_NAME));
   const refSrc = join(srcDir, REF_DIR);
-  if (!existsSync(refSrc)) return;
-  const refDst = join(dstDir, REF_DIR);
-  mkdirSync(refDst, { recursive: true });
-  for (const name of readdirSync(refSrc).sort()) {
-    if (!safeRefName(name)) continue;
-    const full = join(refSrc, name);
-    try {
-      if (!statSync(full).isFile()) continue;
-    } catch {
-      continue;
+  if (existsSync(refSrc)) {
+    const refDst = join(dstDir, REF_DIR);
+    mkdirSync(refDst, { recursive: true });
+    for (const name of readdirSync(refSrc).sort()) {
+      if (!safeRefName(name)) continue;
+      const full = join(refSrc, name);
+      try {
+        if (!statSync(full).isFile()) continue;
+      } catch {
+        continue;
+      }
+      copyFileSync(full, join(refDst, name));
     }
-    copyFileSync(full, join(refDst, name));
+  }
+  for (const sub of ASSET_DIRS) {
+    const assetSrc = join(srcDir, sub);
+    if (!existsSync(assetSrc)) continue;
+    try {
+      cpSync(assetSrc, join(dstDir, sub), { recursive: true, force: true });
+    } catch (e) {
+      console.log(`[Skill] 资产复制失败 ${sub}：${(e as Error).message}`);
+    }
   }
 }
 
@@ -369,6 +382,7 @@ export function indexBlock(): string {
     "- 涉及改代码 / 改文件时，优先看「先读后改」「验证先行」「安全重构」这几个 Skill。",
     "- 每轮最多展开 1 个；无关话题不要调用。",
     "- 正文里指到 references/ 下的文件时，用 skill_read(file=\"references/文件名\") 单独读取。",
+    "- Skill 附带的字体 / JS 库 / 模板资产用 skill_asset(skill=\"<id>\", file=\"assets/...\", dest=\"沙箱内路径\") 复制；不要用外链 CDN。",
     "- 正文建议包含：何时用 / 不适用 / 核心步骤 / 输出格式 / 失败处理 / 常见错误。",
     "- 条目格式：名称（id）：何时用；有参考文件时附「参考：…」；有 when_not 时附「不适用：…」。",
   ];
@@ -555,6 +569,90 @@ export function skillReadFileArg(args: Dict): string {
   return String(v ?? "").trim();
 }
 
+function safeAssetRel(rel: unknown): string {
+  const s = String(rel ?? "").trim().replace(/\\/g, "/").replace(/^\.\/+/, "");
+  if (!s || s.length > 240 || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return "";
+  const parts = s.split("/");
+  if (parts.some((p) => !p || p === "." || p === "..")) return "";
+  if (!ASSET_DIRS.includes(parts[0])) return "";
+  return parts.join("/");
+}
+
+/** 列出 Skill 目录下可复制的离线资产（相对 Skill 目录的路径）。 */
+export function skillAssetFiles(sid: unknown): string[] {
+  const it = getSkill(sid);
+  if (!it) return [];
+  const out: string[] = [];
+  const walkDir = (rel: string): void => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(it.folder, rel)).sort();
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith(".")) continue;
+      const child = rel + "/" + name;
+      let isDir = false;
+      try {
+        isDir = statSync(join(it.folder, child)).isDirectory();
+      } catch {
+        continue;
+      }
+      if (isDir) walkDir(child);
+      else if (out.length < 400) out.push(child);
+    }
+  };
+  for (const sub of ASSET_DIRS) {
+    if (existsSync(join(it.folder, sub))) walkDir(sub);
+  }
+  return out;
+}
+
+/** 把 Skill 附带的字体 / JS 库 / 模板复制到沙箱内指定相对路径。 */
+export function copySkillAsset(
+  sidIn: unknown, fileIn: unknown, root: unknown, destIn: unknown,
+): string {
+  const it = getSkill(sidIn);
+  if (!it) return `❌ 没有这个 Skill：${String(sidIn ?? "")}`;
+  const rel = safeAssetRel(fileIn);
+  if (!rel) {
+    return `❌ 资产路径不合法：${String(fileIn ?? "")}（只能从 `
+      + `${ASSET_DIRS.map((d) => d + "/").join("、")} 下复制）`;
+  }
+  const src = join(it.folder, rel);
+  let isFile = false;
+  try {
+    isFile = existsSync(src) && statSync(src).isFile();
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) {
+    const all = skillAssetFiles(it.id);
+    const hint = all.slice(0, 12).join("、") + (all.length > 12 ? ` 等共 ${all.length} 个` : "");
+    return `❌ Skill ${it.name} 没有这个资产：${rel}。${hint ? "可用例如：" + hint : ""}`;
+  }
+  const rootStr = String(root ?? "").trim();
+  if (!rootStr) return "❌ 需要沙箱根目录才能复制资产。";
+  const dest = String(destIn ?? "").trim().replace(/\\/g, "/");
+  if (!dest || dest.startsWith("/") || /^[A-Za-z]:/.test(dest)
+    || dest.split("/").some((p) => p === "..")) {
+    return "❌ dest 必须是沙箱内相对路径（不能是绝对路径，也不能包含 ..）。";
+  }
+  const rootAbs = resolve(rootStr);
+  const dstAbs = resolve(rootAbs, dest);
+  if (dstAbs !== rootAbs && !dstAbs.startsWith(rootAbs + sep)) {
+    return `❌ dest 越出沙箱：${dest}`;
+  }
+  try {
+    mkdirSync(dirname(dstAbs), { recursive: true });
+    copyFileSync(src, dstAbs);
+    return `已复制 Skill 资产：${rel} → ${dest}（${statSync(dstAbs).size} 字节）。`;
+  } catch (e) {
+    return `❌ 复制失败：${(e as Error).message}`;
+  }
+}
+
 /** skill.read 工具实现（对齐 app/skill_caps.py 的 _read）。 */
 export function runSkillRead(args: Dict): string {
   const name = String(args["name"] ?? args["id"] ?? "").trim();
@@ -568,7 +666,11 @@ export function runSkillRead(args: Dict): string {
     const text = readReference(it.id, file);
     if (!text) {
       const files = it.files.map((f) => f.name).join("、") || "（这个 Skill 没有参考文件）";
-      return `❌ 没有这个参考文件：${file}。可用：${files}`;
+      const assets = skillAssetFiles(it.id);
+      const assetHint = assets.length
+        ? `；资产（用 skill_asset 复制）：${assets.slice(0, 8).join("、")}${assets.length > 8 ? "…" : ""}`
+        : "";
+      return `❌ 没有这个参考文件：${file}。可用：${files}${assetHint}`;
     }
     recordUse(it.id);
     return `【Skill：${it.name}】\n【参考文件：${file}】\n${text}`;

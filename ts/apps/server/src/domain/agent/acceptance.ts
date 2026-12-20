@@ -50,6 +50,57 @@ function acceptanceMetrics(text: unknown): Dict {
   return {};
 }
 
+/**
+ * 从 render_check / visual_check 的报告里抽出仍未处理的真实问题。
+ *
+ * 只算会直接影响交付的：运行时 / 控制台错误、资源失败、字号过小、点击区过小、
+ * 对比度不足、遮挡、零尺寸容器、横向溢出。长页面的纵向「溢出首屏」不算缺陷。
+ */
+export function renderResidualIssues(text: unknown): string[] {
+  const raw = String(text ?? "");
+  const out: string[] = [];
+  const vp = /视口\s*(\d{2,5})\s*[x×]\s*(\d{2,5})/i.exec(raw);
+  const vw = vp ? Number(vp[1]) : 0;
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    const rt = /^运行时\s*\/\s*控制台（(\d+)\s*条/.exec(line);
+    if (rt) {
+      let hasErr = false;
+      for (let j = i + 1; j < lines.length && lines[j].startsWith("  - "); j += 1) {
+        const item = lines[j].trim();
+        if (/^-\s*(error|promise):/i.test(item)) {
+          hasErr = true;
+          out.push("运行时错误 " + item.replace(/^-\s*/, "").slice(0, 100));
+        }
+      }
+      if (Number(rt[1]) > 0 && !hasErr) out.push(`运行时 / 控制台有 ${rt[1]} 条日志`);
+      continue;
+    }
+    const vq = /控制台错误\s*(\d+)\s*·.*?资源失败\s*(\d+)/.exec(line);
+    if (vq) {
+      if (Number(vq[1]) > 0) out.push(`控制台错误 ${vq[1]}`);
+      if (Number(vq[2]) > 0) out.push(`资源失败 ${vq[2]}`);
+      continue;
+    }
+    const sec = /^(溢出首屏|被遮挡|字号过小|对比度不足|点击区过小|零尺寸容器)（(\d+)）[：:]?$/.exec(line);
+    if (!sec) continue;
+    const kind = sec[1];
+    const count = Number(sec[2]);
+    if (kind === "溢出首屏") {
+      let horiz = 0;
+      for (let j = i + 1; j < lines.length && lines[j].startsWith("  - "); j += 1) {
+        const m = /右\/下\s*(\d+)\/(\d+)/.exec(lines[j]);
+        if (m && vw > 0 && Number(m[1]) > vw + 2) horiz += 1;
+      }
+      if (horiz > 0) out.push(`横向溢出 ${horiz} 处`);
+    } else if (count > 0) {
+      out.push(`${kind} ${count} 处`);
+    }
+  }
+  return [...new Set(out)];
+}
+
 const METRIC_CHECKS: Record<string, [string, ">=" | "<="]> = {
   fps_min: ["fps", ">="], fps_max: ["fps", "<="],
   console_errors_max: ["console_errors", "<="], resource_errors_max: ["resource_errors", "<="],
@@ -101,6 +152,13 @@ function acceptanceExpect(expIn: unknown, text: unknown): [boolean, string] {
     } catch {
       ok = false;
       notes.push("正则非法");
+    }
+  }
+  if ("no_render_issues" in exp && Boolean(exp["no_render_issues"])) {
+    const issues = renderResidualIssues(text);
+    if (issues.length) {
+      ok = false;
+      notes.push("渲染自检仍有问题：" + issues.slice(0, 6).join("；"));
     }
   }
   const metrics = acceptanceMetrics(text);
@@ -185,6 +243,11 @@ function acceptanceNormCriterion(
     && !["contains", "not_contains", "regex"].some((k) => k in exp)) {
     return [null, `第 ${i} 条是读取类检查，expect 至少要给 contains / not_contains / regex，`
       + "否则「能读到」不算验收。"];
+  }
+  if (tool === "render_check" || tool === "visual_check") {
+    if (cargs["screenshot"] === false || String(cargs["screenshot"]).toLowerCase() === "false") {
+      return [null, `第 ${i} 条是视觉自检，args 不能传 screenshot:false（没有截图无法验收）。`];
+    }
   }
   const cid = String(c["id"] ?? `a${i}`).trim();
   if (!cid) return [null, `第 ${i} 条的 id 为空。`];

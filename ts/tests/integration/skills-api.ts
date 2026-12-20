@@ -20,8 +20,8 @@ mkdirSync(dataDir, { recursive: true });
 
 const PRESETS = ["asset-pipeline", "code-review", "coding-discipline", "commit-pr",
   "computer-use", "data-analysis", "de-ai-flavor", "debug-helper", "decision-compare", "doc-digest",
-  "note-for-learning", "read-before-write", "repo-onboarding", "safe-refactor", "security-review",
-  "spec-clarify", "study-coach", "translate", "verify-first", "visual-restore",
+  "html-report", "note-for-learning", "read-before-write", "repo-onboarding", "safe-refactor",
+  "security-review", "spec-clarify", "study-coach", "translate", "verify-first", "visual-restore",
   "workflow-orchestrator", "writing-polish"];
 
 writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({

@@ -12,7 +12,7 @@ import { WRITE_TOOLS } from "../../apps/server/src/domain/agent/approvals.ts";
 type Dict = Record<string, unknown>;
 
 // 只由聊天主循环内部处理的工具：不在 registry 的 TOOLS 里，但确实可用
-const INTERNAL = new Set(["finish", "skill_read"]);
+const INTERNAL = new Set(["finish", "skill_read", "skill_asset"]);
 
 function names(list: Dict[]): string[] {
   return list.map((s) => {

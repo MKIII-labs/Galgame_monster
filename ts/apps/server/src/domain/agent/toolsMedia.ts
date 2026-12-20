@@ -136,7 +136,8 @@ export async function tRenderCheck(
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
-  const shot = truthy(a["screenshot"]);
+  // 默认截图：HTML / UI 自检的核心是「真的看到画面」，不再默认关掉。
+  const shot = a["screenshot"] === undefined ? true : truthy(a["screenshot"]);
   const text = await webprobe.check(p, a["viewport"] ?? null, shot, 90,
     shot ? (b64) => shots.savePng(b64, root, "render") : undefined);
   return { text, undo: null };
@@ -156,7 +157,7 @@ export async function tVisualCheck(
   const sid = String((caps ?? {})["sid"] ?? "");
   const vps = Array.isArray(a["viewports"]) ? a["viewports"] as unknown[] : null;
   const screenshots = a["screenshot"] === undefined ? true : Boolean(a["screenshot"]);
-  const text = await visualQa.check(
+  let text = await visualQa.check(
     p,
     strOf(a["viewport"]),
     sid,
@@ -167,6 +168,10 @@ export async function tVisualCheck(
     90,
     vps,
   );
+  if (!screenshots) {
+    text += "\n\n⚠️ 本次 screenshot=false：没有截图，视觉问题无法被看到；"
+      + "HTML / UI 设计交付必须用 screenshot=true（默认）复测。";
+  }
   return { text: mirrorShots(text, root), undo: null };
 }
 

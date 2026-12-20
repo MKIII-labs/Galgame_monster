@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { describeShot } from "./vision.ts";
+import { renderHeadless } from "./headlessPage.ts";
 import { isDict, isFile } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
@@ -174,6 +175,7 @@ const PROBE_TAIL = String.raw`
     ];
     var pre = document.createElement("pre");
     pre.id = ${JSON.stringify(PROBE_ID)};
+    pre.style.display = "none";
     pre.textContent = JSON.stringify(out);
     document.body.appendChild(pre);
   }
@@ -363,7 +365,7 @@ export function htmlUnescape(text: string): string {
  * 这个 id，先出现的那个不是我们的结果。
  */
 export function extractProbe(dom: unknown): Dict | null {
-  const re = new RegExp(`<pre id="${PROBE_ID}">([\\s\\S]*?)</pre>`, "g");
+  const re = new RegExp(`<pre id="${PROBE_ID}"[^>]*>([\\s\\S]*?)</pre>`, "g");
   let last: string | null = null;
   for (const m of String(dom ?? "").matchAll(re)) last = m[1] ?? null;
   if (last === null) return null;
@@ -495,28 +497,62 @@ export async function check(
     const copy = join(work, "page.html");
     writeFileSync(copy, injectProbe(readHtml(path), dirname(path)), "utf8");
     const url = "file:///" + copy.replace(/\\/g, "/").replace(/^\/+/, "");
-    const { dom, err, timedOut } = await dumpDom(
-      edge, url, join(work, "prof"), vw, vh, timeout,
-    );
-    if (timedOut) {
-      return `❌ 渲染超时（${timeout} 秒）：页面可能有死循环或一直在等网络资源。`;
+    let data: Dict | null = null;
+    let shotB64 = "";
+    let cdpErr = "";
+    // 优先用 CDP 精确视口：Windows 无头窗口有最小宽度（390 会被放大到 ~500），
+    // 桌面 --window-size 也会比请求值小一圈；CDP Emulation 才能拿到真实 1440/390。
+    try {
+      const r = await renderHeadless({
+        url, width: vw, height: vh, mobile: vw < 500,
+        selector: `#${PROBE_ID}`, waitMs: WAIT_MS + 80,
+        waitTimeoutMs: Math.min(12000, timeout * 1000),
+        screenshot, timeoutSec: timeout,
+      });
+      if (r.dataText.trim()) {
+        try {
+          const parsed = JSON.parse(r.dataText) as unknown;
+          if (isDict(parsed)) data = parsed;
+        } catch {
+          data = null;
+        }
+      }
+      shotB64 = r.screenshotB64;
+    } catch (e) {
+      cdpErr = (e as Error).message;
     }
-    const data = extractProbe(dom);
+    // 桌面视口 CDP 不可用时回退 CLI；窄视口不能用 CLI 的失真宽度冒充 390。
+    if (data === null && vw >= 500) {
+      const { dom, err, timedOut } = await dumpDom(
+        edge, url, join(work, "prof"), vw, vh, timeout,
+      );
+      if (timedOut) {
+        return `❌ 渲染超时（${timeout} 秒）：页面可能有死循环或一直在等网络资源。`;
+      }
+      data = extractProbe(dom);
+      if (data === null) {
+        const tail = err.trim().split(/\r?\n/).filter(Boolean).slice(-3);
+        return "❌ 浏览器没有回传探针结果（页面可能拒绝加载或浏览器会话异常）。\n"
+          + `浏览器 stderr：${tail.join(" / ") || "（空）"}\n`
+          + `可先自己用浏览器打开 ${name} 看是否正常，或稍后重试。`;
+      }
+      if (screenshot) {
+        shotB64 = await captureShot(edge, url, join(work, "shotprof"), vw, vh,
+          join(work, "shot.png"), timeout);
+      }
+    }
     if (data === null) {
-      const tail = err.trim().split(/\r?\n/).filter(Boolean).slice(-3);
       return "❌ 浏览器没有回传探针结果（页面可能拒绝加载或浏览器会话异常）。\n"
-        + `浏览器 stderr：${tail.join(" / ") || "（空）"}\n`
+        + (cdpErr ? `CDP 错误：${cdpErr}\n` : "")
         + `可先自己用浏览器打开 ${name} 看是否正常，或稍后重试。`;
     }
     let report = formatReport(data, name, [vw, vh]);
     if (screenshot) {
-      const b64 = await captureShot(edge, url, join(work, "shotprof"), vw, vh,
-        join(work, "shot.png"), timeout);
-      if (b64) {
-        report += "\n\n【视觉模型看到的画面】\n" + await describeShot(b64);
+      if (shotB64) {
+        report += "\n\n【视觉模型看到的画面】\n" + await describeShot(shotB64);
         if (shotSink) {
           try {
-            const rel = shotSink(b64) || "";
+            const rel = shotSink(shotB64) || "";
             if (rel) report += "\n\n截图：" + rel;
           } catch {
             /* 截图落盘失败不影响自检 */

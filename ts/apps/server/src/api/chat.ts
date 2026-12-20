@@ -195,6 +195,19 @@ const RICH_DOC_FILE = /\.(pdf|docx?|pptx?|xlsx?|xlsm)$/i;
 /** 原生视觉：一轮最多把多少张图直接附进上下文（对齐 3.5.2 VISION_NATIVE_MAX）。 */
 const VISION_NATIVE_MAX = 8;
 
+/** 会产生截图的视觉工具：结果里的 .gm/screenshots 图自动附给主模型看。 */
+const VISUAL_SHOT_TOOLS = new Set(["render_check", "visual_check", "render_views"]);
+const SHOT_PATH_RE = /\.gm\/screenshots\/[A-Za-z0-9._-]+\.png/g;
+
+function shotPathsIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of String(text ?? "").matchAll(SHOT_PATH_RE)) {
+    const p = m[0];
+    if (!out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 /**
  * 逐轮输入构成（in_parts）：键与用量面板的分类一致，全部按 token 估算。
  *
@@ -3733,6 +3746,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
           tText = setReminderTool(sid, cargs);
         } else if (name === "skill_read" || name === "skill.read") {
           tText = skills.runSkillRead(cargs);
+        } else if (name === "skill_asset") {
+          tText = skills.copySkillAsset(
+            cargs["skill"] ?? cargs["name"], cargs["file"], sandbox, cargs["dest"] ?? cargs["to"],
+          );
         } else if (isMcpTool(name)) {
           // 外部 MCP 工具：元工具本地实现，mcp__<server>__<tool> 转发给 server
           tText = await runMcpTool(name, cargs);
@@ -3808,6 +3825,42 @@ async function runTurn(args: TurnArgs): Promise<void> {
       } catch {
         /* ignore */
       }
+      // 视觉闭环：渲染 / 视觉自检截图自动附到本轮上下文，让主模型真的看到画面。
+      if (ok && nativeVisionOn && sandbox && VISUAL_SHOT_TOOLS.has(name)) {
+        try {
+          const shots = shotPathsIn(tText).filter((p) => !visionSeen.has(p));
+          const room = Math.max(0, VISION_NATIVE_MAX - visionSeen.size);
+          const take = shots.slice(0, Math.min(4, room));
+          if (take.length) {
+            const [vimgs, verr] = await visionAttachments(sandbox, { paths: take }, true);
+            if (!verr && vimgs.length) {
+              const added: Array<{ path: string; mime: string; b64: string }> = [];
+              for (const it of vimgs) {
+                if (visionSeen.has(it.path)) continue;
+                visionSeen.set(it.path, visionSeen.size + 1);
+                added.push({ path: it.path, mime: it.mime, b64: it.b64 });
+              }
+              if (added.length) {
+                const listing = added
+                  .map((it) => `第 ${visionSeen.get(it.path)} 张：${it.path}`).join("；");
+                visionPending.push({
+                  role: "user",
+                  content: buildVisionContent(
+                    `【视觉截图｜${name}】${listing}\n`
+                      + "这是刚生成的渲染截图。请直接看图检查：首屏层次、文字可读性、留白、对齐 / 遮挡、"
+                      + "图表是否真的渲染、手机端是否横向溢出；发现问题先改再复测，"
+                      + "不要只看文字报告下结论。",
+                    added.map((it) => ({ mime: it.mime, b64: it.b64 })),
+                  ),
+                });
+                tText += `\n\n（已将 ${added.length} 张截图附到本轮上下文：${listing}；请直接看图核查）`;
+              }
+            }
+          }
+        } catch {
+          /* 附图失败不影响工具结果回灌 */
+        }
+      }
       toolJournal.outcome(sid, cid, ok, ok ? "" : tText.slice(0, 500), tText.length,
         undefined, decision, source);
       if (isWrite) {
@@ -3863,9 +3916,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
         logStorageFailure("tool_trace", e, { sid, tool: name });
       }
       const entryTraceId = traceId || cid;
-      // Skill 卡片要展示完整正文 / 参考文件，不能被 500 字预览截断
-      const logResult = (name === "skill_read" || name === "skill.read")
-        ? tText : tText.slice(0, 500);
+      // Skill 卡片要展示完整正文 / 参考文件；渲染/视觉自检要供验收审计解析，
+      // 都不能被 500 字预览截断。
+      const logResult = (name === "skill_read" || name === "skill.read"
+        || name === "skill_asset" || VISUAL_SHOT_TOOLS.has(name))
+        ? tText.slice(0, name === "skill_read" || name === "skill.read" ? 200000 : 8000)
+        : tText.slice(0, 500);
       toolLog.push({
         tool: name, args: cargs, result: logResult, undo: token,
         write: isWrite, ok, ms, lines, result_chars: tText.length,

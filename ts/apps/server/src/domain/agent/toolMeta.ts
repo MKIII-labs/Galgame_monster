@@ -73,6 +73,12 @@ const META: Record<string, ToolMeta> = {
   check_code: { prefetch: true },
   list_steps: { prefetch: true },
   find_symbol: { prefetch: true },
+  render_check: { reviewRead: true },
+  visual_check: { reviewRead: true },
+  render_views: { reviewRead: true },
+  see_image: { reviewRead: true },
+  image_compare: { reviewRead: true },
+  image_analyze: { reviewRead: true },
 };
 
 function pick(flag: keyof ToolMeta): Set<string> {

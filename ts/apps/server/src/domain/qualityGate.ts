@@ -22,6 +22,8 @@ import {
 import { normalizeShellMode, runCommand } from "./agent/exec.ts";
 import { finalizeToolText, runReadTool, toolResultOk } from "./agent/runTool.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
+import { renderResidualIssues } from "./agent/acceptance.ts";
+import * as media from "./agent/toolsMedia.ts";
 import { isDict } from "@gm/shared/util";
 
 type Dict = Record<string, unknown>;
@@ -92,6 +94,10 @@ const REVIEW_SYSTEM = [
   + '"challenge_results":[{"criterion":"被申诉的验收项","accepted":false,'
   + '"reason":"为什么接受 / 不接受"}]}',
   "",
+  "9. HTML / 报告 / 设计稿类交付必须核查真实截图与两个视口（1440×900、390×844）的渲染自检："
+  + "未处理的 render_check 警告（字号 <12px、点击区 <24px、对比度不足、遮挡、横向溢出、运行时错误）、"
+  + "缺少其中一个视口、screenshot 被关闭或截图失败，都按 blocking 缺陷判不通过；"
+  + "来源引用必须真实可核实，编造来源 / 编号 / 链接同样按不通过。",
   "如果任务书给出了「计划里写明的验收条件」，必须为每一条单独列一个 criterion，"
   + "文本逐字照抄，source=plan，并独立核对；漏掉任何一条（已通过申诉降级的除外）"
   + "都会按未通过计。",
@@ -357,6 +363,102 @@ interface FactsOpts {
   changedFiles?: unknown;
 }
 
+function normRel(p: unknown): string {
+  return str(p).trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
+function viewportWidthsIn(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/视口\s*(\d{2,5})\s*[x×]\s*(\d{2,5})/gi)) {
+    const w = Number(m[1]);
+    if (Number.isFinite(w) && !out.includes(w)) out.push(w);
+  }
+  return out;
+}
+
+/**
+ * HTML 交付物的视觉验收审计：只看磁盘动作留下的客观证据。
+ *
+ * 要求每个本轮写入的 HTML 在最后一次写入之后：
+ * - 有桌面（≥1200 宽）与手机（320–480 宽）视口的 render_check / visual_check；
+ * - 每个视口的最新一次自检没有未处理警告（横向溢出 / 字号 / 点击区 / 对比度 / 遮挡 / 运行时错误）；
+ * - 每个视口都真的截过图（screenshot 未被关闭）。
+ */
+export function designAudit(toolLog: unknown, changedFiles: unknown): string[] {
+  const entries = (Array.isArray(toolLog) ? toolLog : []).filter(isDict);
+  const htmlFiles = new Set<string>();
+  for (const e of entries) {
+    if (!WRITE_TOOLS.has(str(e["tool"])) || !okOf(e)) continue;
+    const a = isDict(e["args"]) ? e["args"] : {};
+    const p = str(a["path"] ?? a["to"]);
+    if (/\.html?$/i.test(p)) htmlFiles.add(normRel(p));
+  }
+  for (const f of (Array.isArray(changedFiles) ? changedFiles : [])) {
+    if (/\.html?$/i.test(str(f))) htmlFiles.add(normRel(f));
+  }
+  if (!htmlFiles.size) return [];
+  const out: string[] = [];
+  for (const file of [...htmlFiles].slice(0, 6)) {
+    let lastWrite = -1;
+    entries.forEach((e, i) => {
+      if (!WRITE_TOOLS.has(str(e["tool"]))) return;
+      const a = isDict(e["args"]) ? e["args"] : {};
+      if (normRel(a["path"] ?? a["to"]) === file) lastWrite = i;
+    });
+    interface VisualCheckEntry {
+      widths: number[];
+      shot: boolean;
+      issues: string[];
+    }
+    const checks: VisualCheckEntry[] = [];
+    entries.forEach((e, i) => {
+      if (i <= lastWrite) return;
+      const name = str(e["tool"]);
+      if (!["render_check", "visual_check", "render_views"].includes(name)) return;
+      if (!okOf(e)) return;
+      const a = isDict(e["args"]) ? e["args"] : {};
+      if (normRel(a["path"]) !== file) return;
+      const result = str(e["result"]);
+      const widths = viewportWidthsIn(result);
+      const vpArg = /(\d{2,5})\s*[xX×]\s*(\d{2,5})/.exec(str(a["viewport"]));
+      if (vpArg && !widths.includes(Number(vpArg[1]))) widths.push(Number(vpArg[1]));
+      for (const v of (Array.isArray(a["viewports"]) ? a["viewports"] : [])) {
+        const mm = /(\d{2,5})\s*[xX×]\s*(\d{2,5})/.exec(str(v));
+        if (mm && !widths.includes(Number(mm[1]))) widths.push(Number(mm[1]));
+      }
+      if (!widths.length) widths.push(1280);
+      const shotArg = a["screenshot"];
+      const shotOn = !(shotArg === false || str(shotArg).trim().toLowerCase() === "false");
+      const shotEvidence = /截图：|【视觉模型看到的画面】|【视觉模型描述】|截图附到本轮上下文/
+        .test(result);
+      checks.push({
+        widths,
+        shot: shotOn && shotEvidence,
+        issues: renderResidualIssues(result),
+      });
+    });
+    if (!checks.length) {
+      out.push(`${file} 写入后没有做浏览器渲染自检（需 render_check 1440x900 与 390x844）`);
+      continue;
+    }
+    const desktop = checks.filter((c) => c.widths.some((w) => w >= 1200));
+    const mobile = checks.filter((c) => c.widths.some((w) => w >= 320 && w <= 480));
+    if (!desktop.length) out.push(`${file} 缺少桌面视口（1440x900）渲染自检`);
+    if (!mobile.length) out.push(`${file} 缺少手机视口（390x844）渲染自检`);
+    for (const [label, list] of [["桌面", desktop], ["手机", mobile]] as const) {
+      if (!list.length) continue;
+      const last = list[list.length - 1]!;
+      if (last.issues.length) {
+        out.push(`${file} ${label}视口仍有渲染自检问题：${last.issues.slice(0, 4).join("；")}`);
+      }
+      if (!list.some((c) => c.shot)) {
+        out.push(`${file} ${label}视口没有真实截图核查（screenshot 被关闭或截图失败）`);
+      }
+    }
+  }
+  return out;
+}
+
 /** 把客观事实收敛成一份 dict（只陈述事实，不做评价）。 */
 export function buildFacts(opts: FactsOpts = {}): Dict {
   const plan = isDict(opts.plan) ? opts.plan : {};
@@ -384,6 +486,7 @@ export function buildFacts(opts: FactsOpts = {}): Dict {
     criteria,
     plan_checks: planChecks(plan),
     plan_hints: planHints(plan),
+    design_issues: designAudit(opts.toolLog, opts.changedFiles),
     // 完成判据的修订记录：验收代理据此知道「标准中途变过」，不用旧标准卡人
     done_when_rev: revs.filter(isDict).slice(-5).map((x) => ({ ...(x as Dict) })),
   };
@@ -598,6 +701,9 @@ export function mergeReport(report: unknown, factsIn: unknown): Dict {
   if (acceptPending.length) {
     hard.push("验收项未通过：" + acceptPending.slice(0, 4).map(str).join("、"));
   }
+  const designIssues = (Array.isArray(facts["design_issues"]) ? facts["design_issues"] : [])
+    .map(str).filter(Boolean);
+  for (const d of designIssues) if (!hard.includes(d)) hard.push(d);
   // 计划里写明的 blocking 条件必须逐条被核对；漏项等于没验。
   // 已通过申诉的项不算漏核对（验收代理可能直接把它从清单里删掉了）。
   const missing = uncoveredChecks(planChecksList, criteria);
@@ -771,6 +877,10 @@ export function buildBrief(opts: BriefOpts = {}): string {
   if (planPending.length) objective.push("计划未完成步骤：" + planPending.map(str).join("、"));
   const acceptPending = Array.isArray(facts["accept_pending"]) ? facts["accept_pending"] : [];
   if (acceptPending.length) objective.push("未通过的验收项：" + acceptPending.map(str).join("、"));
+  const designIssues = Array.isArray(facts["design_issues"]) ? facts["design_issues"] : [];
+  if (designIssues.length) {
+    objective.push("HTML 视觉验收缺口：" + designIssues.slice(0, 5).map(str).join("；"));
+  }
   parts.push("【系统核对的客观事实】\n" + (objective.join("\n") || "（没有发现硬伤）"));
   const challenges = Array.isArray(opts.challenges) ? opts.challenges : [];
   if (challenges.length) {
@@ -937,6 +1047,24 @@ async function defaultTool(ctx: ReviewCtx, name: string, args: Dict): Promise<[b
   }
   if (["list_dir", "read_file", "read_files", "search_files"].includes(name)) {
     const text = runReadTool(sandbox, name, args);
+    return [toolResultOk(text, name), text];
+  }
+  if (["render_check", "visual_check", "render_views", "see_image",
+    "image_compare", "image_analyze"].includes(name)) {
+    let text = "";
+    try {
+      if (name === "render_check") text = (await media.tRenderCheck(sandbox, args, true)).text;
+      else if (name === "visual_check") {
+        text = (await media.tVisualCheck(sandbox, args, { sid: ctx.sessionId })).text;
+      } else if (name === "render_views") {
+        text = (await media.tRenderViews(sandbox, args, { sid: ctx.sessionId })).text;
+      } else if (name === "see_image") text = (await media.tSeeImage(sandbox, args, true)).text;
+      else if (name === "image_compare") {
+        text = (await media.tImageCompare(sandbox, args, true)).text;
+      } else text = (await media.tImageAnalyze(sandbox, args, true)).text;
+    } catch (e) {
+      return [false, `工具执行失败：${(e as Error).message}`];
+    }
     return [toolResultOk(text, name), text];
   }
   return [false, `未迁移：工具 ${name} 在 TS 侧还没有统一执行器。`];

@@ -50,7 +50,7 @@ const TOOL_GROUP_KEYS: Record<string, string[]> = {
   asset: ["素材", "贴图", "图集", "纹理", "图片", "图标", "sprite", "atlas", "png", "jpg",
     "3d", "模型", "mesh", "glb", "gltf", "obj", "fbx", "建模", "场景"],
   visual: ["页面", "网页", "html", "css", "canvas", "画布", "游戏", "渲染",
-    "截图", "界面", "前端", "视觉", "布局", "ui",
+    "截图", "界面", "前端", "视觉", "布局", "ui", "报告", "设计稿", "白皮书", "仪表盘", "prd",
     "视角", "多视图", "相机", "灯光", "场景", "3d", "模型", "几何"],
   image: ["图片", "看图", "截图", "参考图", "对比", "尺寸", "色彩", "png", "jpg",
     "webp", "视觉", "图像"],
@@ -316,7 +316,7 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
       ["视觉与素材", ["see_image", "image_compare", "image_analyze", "render_check",
         "visual_check", "render_views", "geometry_compare", "scene_assert", "mesh_inspect",
         "audio_probe", "audio_compare", "archify"]],
-      ["其他", ["ask_user", "sleep", "set_reminder", "skill_read", "run_workflow_script"]],
+      ["其他", ["ask_user", "sleep", "set_reminder", "skill_read", "skill_asset", "run_workflow_script"]],
     ];
     // 手写分组可能落后于 schema：把漏掉的工具补进「其他」，避免模型看不见
     try {
@@ -407,10 +407,10 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
       + "用户说「发布 / 部署 / 上线 / 给我个链接」时用它",
       "- render_check {path, viewport?, screenshot?}  用**无头浏览器真的打开**沙箱里的 HTML，"
       + "回传运行时错误 + 布局问题（溢出 / 遮挡 / 字号 / 对比度 / 零尺寸画布 / 点击区过小）；"
-      + "screenshot=true 额外截图交给视觉模型描述画面（更慢更贵，判断观感时才开）",
-      "- visual_check {path, viewport?, viewports?, baseline?, save_baseline?, describe?}"
+      + "**截图默认开启**，截图会自动附到你的本轮上下文里，直接看图核查（HTML / UI 至少查 1440x900 与 390x844）",
+      "- visual_check {path, viewport?, viewports?, screenshot?, describe?, baseline?, save_baseline?}"
       + "  视觉 QA：控制台/资源错误、WebGL canvas 与 draw calls、三角面 / 着色器 / 绑定纹理、"
-      + "帧率、亮度/对比度/清晰度/边缘密度、截图；给 baseline 时与基线比 SSIM。"
+      + "帧率、亮度/对比度/清晰度/边缘密度、截图（默认附到上下文）；给 baseline 时与基线比 SSIM。"
       + "做页面 / canvas / 3D / 游戏 / 动画时用它量化「画面糊不糊、卡不卡、几何量对不对」",
       "- render_views {path, views?, viewport?}      多视图截图：按 ?view= 让页面切换相机；"
       + "页面没读 view 参数时会提示「所有截图相同」；产物在 data/visual 下",
@@ -556,16 +556,20 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
     "2. **先看再改**：改文件前先用 read_file / search_files 看清现状，不要凭空猜内容。",
     "3. edit_file 的 old 必须是文件里的**原文片段且唯一**，不要带行号前缀。",
     "4. **命令只能通过 run_command 执行**；你不能操作图形界面。"
-    + "**要看画面就用 render_check**（无头浏览器真渲染，可选截图给视觉模型），"
-    + "不要凭想象描述画面，也不要假装执行过命令。",
+    + "**要看画面就用 render_check / visual_check**（无头浏览器真渲染，默认截图并把截图附到你的上下文），"
+    + "直接看图核查；不要凭想象描述画面，也不要假装执行过命令。",
     "5. `.git`、`.venv`、`node_modules`、`__pycache__` 与本项目 `data/` 目录禁止访问。",
     "6. 文本文件编码会自动识别（UTF-8 / GBK 等），read_file 会告诉你检测到的编码，"
     + "edit_file 会**保持原编码**写回，不必担心乱码。",
     "7. **写总结的时机**：整个任务做完了再写「改了什么、为什么」；中途不要逐批写总结，"
     + "只有关键节点一句话（见规则 1），不要把每个批次都当成收尾来总结。",
     "8. **可视产物先自检再交付**（网页 / 小游戏 / UI / 图表 / 动画）："
-    + "能命令行验证的（语法 / 测试 / 构建）先跑；画面用 render_check 真渲染，"
-    + "有报错先修，判断观感可加 screenshot=true，但主观手感仍交给用户确认；"
+    + "能命令行验证的（语法 / 测试 / 构建）先跑；HTML / UI / 设计交付必须用 render_check 在 "
+    + "**桌面 1440x900 与手机 390x844** 两个视口真渲染（截图默认开启，不要传 screenshot:false），"
+    + "截图会自动附到你的上下文——**必须真的看图**，发现字号过小 / 点击区过小 / 对比度不足 / 遮挡 / "
+    + "横向溢出 / 图表空白 / 层次混乱就修完再复测；两个视口都干净、且你看过截图后才能收尾。"
+    + "未处理 render_check 警告不得通过验收；视觉通道不可用时用 describe=true 或 see_image，"
+    + "仍不可用要在交付说明里如实写明「未做视觉验证」。"
     + "交付给能直接打开的方式（路径 / 启动命令），不要只贴代码；"
     + "收到截图 / 报错按现象定位再改，不要凭猜；写时自查多处硬编码与状态初始化。",
     "9. **命令使用规范**：先最小验证再跑全量；失败先读第一处错误，不要盲目重跑；"
@@ -621,7 +625,8 @@ const VISUAL_HEAD = [
   + "禁 `<script>` / `<foreignObject>` / 外链。",
   "- ```chart：ECharts option JSON（xAxis / yAxis / series），≤4 个系列。",
   "- ```mermaid：`flowchart TD` / `sequenceDiagram` / `stateDiagram-v2` 开头；节点 2–5 词，3–5 步。",
-  "- ```html：需要**交互**时用；单文件内联 CSS+JS，不依赖外部 CDN / localStorage。",
+  "- ```html：只在要交付**完整可运行**的交互页面时用（单文件内联 CSS+JS，不依赖外部 CDN / localStorage）；"
+  + "展示 HTML 片段 / 文档示例请用 ```markup 或 ```text（围栏写 html 会被当成交互页面渲染）。",
 ];
 
 const VISUAL_BITMAP_OK = "- 位图（matplotlib / PIL 生成的 PNG）：用 run_command 生成到沙箱内，"
@@ -666,7 +671,9 @@ const BASE_PRINCIPLES = [
   "## 基本原则（所有任务都适用）",
   "1. 只做用户要求的事：不顺手改其他文件，也不做没被要求的重构、优化或补注释。",
   "2. 回答本身就是交付：查看、解释、分析、对比、评估这类请求，用只读工具取到信息后"
-  + "直接在正文里回答；不要为了「有个产物」而新建文件（报告、总结、说明文档都不需要）。",
+  + "直接在正文里回答；不要为了「有个产物」而新建文件（报告、总结、说明文档都不需要）。"
+  + "**例外**：用户明确要求制作 HTML 报告 / 设计稿 / 网页等交付物时，按交付物要求写入文件，"
+  + "并使用对应 Skill（如 html-report）完成设计与视觉验证。",
   "3. 只有用户明确要求创建 / 修改 / 生成文件时才写入；能改现有文件就不要新建文件。",
   "4. 拿不准要不要动手时，按「只回答」处理，把结论说清楚即可；"
   + "不要用「要不要我…」结尾。",

@@ -232,10 +232,22 @@ function richBlockHtml(kind, code) {
     '</div>';
 }
 
+/* 只有完整可运行的 HTML 文档才当交互页面渲染；文档里引用的 HTML 片段（注释、单个
+   script / figure / img 等）仍按普通代码块显示，避免被塞进 iframe 变成空白卡片。 */
+function isCompleteHtmlDocument(code) {
+  const s = String(code || '').trim();
+  if (s.length < 60) return false;
+  if (!/<!doctype\s+html|<html[\s>]/i.test(s)) return false;
+  if (!/<\/html\s*>/i.test(s)) return false;
+  if (/\n\s*\.{3,}\s*(?:\n|$)/.test(s)) return false;
+  return /<(?!\/)(?:body|main|div|section|article|canvas|svg|h[1-6]|p|button|table|ul|ol|form|input)\b/i.test(s);
+}
+
 function codeBlockHtml(lang, code, closed) {
   const l = String(lang || '').trim().toLowerCase();
   const kind = RICH_LANGS[l];
-  if (closed !== false && typeof kind === 'string') return richBlockHtml(kind, code);
+  if (closed !== false && typeof kind === 'string'
+    && (kind !== 'html' || isCompleteHtmlDocument(code))) return richBlockHtml(kind, code);
   const lines = String(code).split('\n').length;
   const fold = lines > 28;   // 超长代码块默认折叠，避免刷屏
   // 这里只输出纯文本（data-hl="pending"），上色交给 rich-media.js 的视口增强器：

@@ -87,7 +87,9 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
     const k0 = String(key);
     const lk = k0.toLowerCase();
     let k = k0;
-    if (["file", "filename", "file_name", "filepath", "file_path"].includes(lk)) {
+    if (tool === "skill_asset" && (lk === "path" || lk === "file")) {
+      k = "file";
+    } else if (["file", "filename", "file_name", "filepath", "file_path"].includes(lk)) {
       k = "path";
     } else if (["dir", "directory", "folder"].includes(lk) && (tool === "list_dir" || tool === "make_dir")) {
       k = "path";
@@ -101,8 +103,8 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
       k = "new";
     } else if (["src", "source", "from_path"].includes(lk)) {
       k = "from";
-    } else if (["dst", "dest", "destination", "to_path"].includes(lk)) {
-      k = "to";
+    } else if (["dst", "dest", "destination", "to_path", "to"].includes(lk)) {
+      k = tool === "skill_asset" ? "dest" : "to";
     } else if (["text", "body", "data"].includes(lk) && tool === "write_file") {
       k = "content";
     } else if (["start_line", "offset"].includes(lk) && tool === "read_file") {
