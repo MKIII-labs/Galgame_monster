@@ -114,6 +114,11 @@ async function streamChat(extra, resume, attach, opts) {
   setAva('thinking');                 // 先把姿态放到“一起想”，首个 delta 再转书写
   const stRef = state.streams[sid];
   let c = row._content;
+  // 流式期间 c 会被换成新建的正文段；过程旁白降级后要能把 c 退回首段
+  const firstContent = c;
+  // 待定正文段：跟在过程组后面的文字先按正文展示，后面若再接过程事件
+  // （下一步 / 工具 / 思考）就降级成过程旁白并回同一个折叠；整轮结束时它才是最终正文
+  let pendingText = null;
   // 正文分段：提问卡插在两次正文之间，后续输出另起一段，不再堆到消息末尾
   row._secs = [c];
   row._asks = [];
@@ -302,8 +307,11 @@ async function streamChat(extra, resume, attach, opts) {
     const tip = extra ? main + ' · ' + extra : main;
     if (liveTip && liveTip.textContent !== tip) liveTip.textContent = tip;
     srAnnounce(main);
-    // 折叠头同步当前动作：收起时也能一眼看到在干什么；收尾时 styleFlow 会覆盖成摘要
-    if (flowLabel && flowWrap && main && flowWrap.classList.contains('running')) {
+    // 折叠头同步当前动作：收起时也能一眼看到在干什么；收尾时 styleFlow 会覆盖成摘要。
+    // 已有计划 / 任务标题（_runTitle）时保持稳定，不让「第 N 步」把标题覆盖掉
+    // （步骤信息仍在状态条里显示），否则标题与右侧「N 步」口径打架。
+    if (flowLabel && flowWrap && main && flowWrap.classList.contains('running')
+        && !flowWrap._runTitle) {
       const s = flowActionText(main);
       if (s && flowLabel.textContent !== s) flowLabel.textContent = s;
     }
@@ -584,7 +592,8 @@ async function streamChat(extra, resume, attach, opts) {
     row._flowCaret = null;
   };
   const newAnswerSegment = (start) => {
-    if (flowWrap) closeCurrentFlow();
+    // 不在这里关掉过程组：文字先按「待定正文」挂在过程组之后，
+    // 后面还有过程事件就降级成旁白并回同一个折叠，避免一轮过程被拆成多张折叠卡
     if (c) c.classList.remove('streaming');
     const seg = document.createElement('div');
     seg.className = 'content streaming';
@@ -602,6 +611,47 @@ async function streamChat(extra, resume, attach, opts) {
     revealPos = segStart;
     c.appendChild(cur);
     answerClosed = false;
+    pendingText = flowWrap ? { seg: seg, start: segStart } : null;
+  };
+  /* 待定正文降级成过程旁白：并回当前过程折叠末尾（.proc-text），
+     与收尾按 blocks 重排时服务端的 narration 判定保持一致。
+     只有「后面还有过程事件」才调用；这就是整轮结束时的最终正文不降级。 */
+  const demotePendingText = () => {
+    const p = pendingText;
+    if (!p || !p.seg) return;
+    pendingText = null;
+    const seg = p.seg;
+    if (!flow || !flowWrap) { pendingText = p; return; }
+    if (!seg.isConnected) return;
+    if (revealRaf) { cancelAnimationFrame(revealRaf); revealRaf = 0; }
+    if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
+    const from = Math.max(0, Math.min(Number(p.start) || 0, acc.length));
+    const raw = acc.slice(from).trim();
+    if (raw) {
+      const d = document.createElement('div');
+      d.className = 'content proc-text';
+      const ts = liveTs();
+      const clock = typeof procClock === 'function' ? procClock(ts) : '';
+      if (clock) {
+        const tsEl = document.createElement('span');
+        tsEl.className = 'proc-ts';
+        tsEl.textContent = clock;
+        tsEl.dataset.ts = String(ts);
+        d.appendChild(tsEl);
+      }
+      d.innerHTML = safeRenderMarkdown(raw);
+      flow.appendChild(d);
+    }
+    seg.remove();
+    const si = row._secs.indexOf(seg);
+    if (si >= 0) row._secs.splice(si, 1);
+    if (row._content === seg) {
+      c = firstContent;
+      row._content = c;
+    }
+    liveBox = null;
+    tailBox = null;
+    textNode = null;
   };
   // 流式节点也带时间：与历史回显一致，收尾重排时同一位置不会突然多出 / 少掉时间。
   const liveTs = () => Math.floor(Date.now() / 1000);
@@ -936,6 +986,8 @@ async function streamChat(extra, resume, attach, opts) {
   const beginProcessPhase = (toolName) => {
     if (!String(toolName || '').trim()) return;   // 名字还没到：等 tool 事件
     if (isFinishTool(toolName)) return;           // finish 不产生过程卡，正文继续
+    // 过程继续：刚才那段文字其实是旁白，并回当前过程折叠，不再另起折叠卡
+    demotePendingText();
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
     flushReveal();                                // 先把已收到的字全部落屏
     auditLiveStructure();                         // 收口前对一次账，错位就重建这段
@@ -983,6 +1035,7 @@ async function streamChat(extra, resume, attach, opts) {
     liveRendered = acc.length;
     revealPos = acc.length;
     closeCurrentFlow();                               // 提问之前的过程组到此为止
+    pendingText = null;                               // 提问前的正文是正文，不再并回过程折叠
     if (typeof pinInteractionCard === 'function') {
       pinInteractionCard(row._wrap, card);
     } else {
@@ -1259,6 +1312,8 @@ async function streamChat(extra, resume, attach, opts) {
           // 每一步开始：上一步的思考收尾、工具组换新，过程按时间线往下排
           setAva('thinking');
           clearToolPending();
+          // 上一步之后的文字属于过程旁白：先并回折叠，避免把过程拆成多张折叠卡
+          demotePendingText();
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
           dropEmptyProcessFlow();
           if (row._toolGroup) autoCollapseToolGroup(row._toolGroup);
@@ -1366,11 +1421,14 @@ async function streamChat(extra, resume, attach, opts) {
           tip.className = 'auto-continue';
           tip.textContent = '自动续跑 ' + obj.n + '/' + (obj.limit < 0 ? '∞' : obj.limit)
             + (obj.why ? ' · ' + obj.why : '');
+          demotePendingText();
           ensureFlow().appendChild(tip);
           followProcessStep(tip);
         } else if (obj.type === 'reasoning') {
           retryWait = null;
           setAva('thinking');
+          // 思考又来了：前面那段文字属于过程旁白，并回同一个折叠
+          demotePendingText();
           if (!thinkBox) {
             thinkBox = buildThinkBlock('', false);
             thinkBox._step = row._toolStep || 1;
