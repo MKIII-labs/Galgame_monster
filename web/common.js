@@ -8,9 +8,7 @@
     return String(s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   };
-
   /* ---------------- 鉴权 ---------------- */
-
   // 桌面端 index.html 注入 window.__TOKEN__；手机端走加密网关，不依赖这里。
   global.authToken = function authToken() {
     return (typeof global.__TOKEN__ === 'string' && global.__TOKEN__) || '';
@@ -21,9 +19,7 @@
     if (token) out['X-Auth-Token'] = token;
     return out;
   };
-
   /* ---------------- SSE ---------------- */
-
   /** 把一段 SSE 文本切成事件对象；返回 { rest, events }。final=true 时不保留半帧。 */
   global.sseSplit = function sseSplit(text, final) {
     const s = String(text || '').replace(/\r\n/g, '\n');
@@ -41,15 +37,12 @@
     }
     return { rest, events };
   };
-
   /* 流式读取 fetch 响应里的 SSE `data:` 事件。
      opts: { signal, shouldStop() -> bool, onReader(reader) }
      回调返回 false 可主动停止并断开 reader。 */
   global.readSSE = async function readSSE(res, onEvent, opts) {
     opts = opts || {};
-    if (!res || !res.body || typeof res.body.getReader !== 'function') {
-      throw new Error('响应不支持流式读取');
-    }
+    if (!res || !res.body || typeof res.body.getReader !== 'function') throw new Error('响应不支持流式读取');
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -57,7 +50,12 @@
     const cancel = () => {
       if (cancelled) return;
       cancelled = true;
-      try { reader.cancel(); } catch (e) { /* 已关闭 */ }
+      try {
+        // 底层流已因 abort / 网络错误进入 errored 状态时，reader.cancel() 会返回
+        // 一个 rejected Promise（AbortError）；不接住会冒成全局 unhandledrejection。
+        const p = reader.cancel();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) { /* 已关闭 */ }
     };
     const onAbort = () => cancel();
     if (opts.signal) {
@@ -65,11 +63,12 @@
       opts.signal.addEventListener('abort', onAbort, { once: true });
     }
     if (typeof opts.onReader === 'function') opts.onReader(reader, cancel);
+    let ended = false;
     try {
       for (;;) {
         if (typeof opts.shouldStop === 'function' && opts.shouldStop()) { cancel(); break; }
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) { ended = true; break; }
         buf += dec.decode(value, { stream: true });
         const parsed = global.sseSplit(buf, false);
         buf = parsed.rest;
@@ -80,12 +79,12 @@
       }
     } finally {
       if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+      // 回调抛错等异常路径也要主动断开底层流，不能只 releaseLock 把连接晾着
+      if (!ended) cancel();
       try { reader.releaseLock(); } catch (e) { /* 忽略 */ }
     }
   };
-
   /* ---------------- 下载 / 复制 ---------------- */
-
   /** 触发浏览器下载一个 Blob URL，并延迟回收。 */
   global.saveBlobUrl = function saveBlobUrl(url, filename) {
     const a = document.createElement('a');
@@ -96,19 +95,15 @@
     a.remove();
     setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 4000);
   };
-
   global.downloadBlob = function downloadBlob(blob, filename) {
     if (!blob) return false;
     global.saveBlobUrl(URL.createObjectURL(blob), filename);
     return true;
   };
-
   global.downloadText = function downloadText(text, filename, mime) {
-    const blob = new Blob([String(text == null ? '' : text)],
-      { type: mime || 'text/plain;charset=utf-8' });
+    const blob = new Blob([String(text == null ? '' : text)], { type: mime || 'text/plain;charset=utf-8' });
     return global.downloadBlob(blob, filename);
   };
-
   /** 复制文本：优先 Clipboard API，被拒时退回 execCommand。返回 Promise<boolean>。 */
   global.copyText = function copyText(text) {
     const t = String(text == null ? '' : text);

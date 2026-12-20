@@ -4,35 +4,26 @@
 const SKILL_STATE = {
   items: [],
   current: '',        // 正在编辑的 id；空 = 新建中
-  dir: '',
-  dirty: false,
-  q: '',
+  dir: '', dirty: false, q: '',
   extra: [],          // 当前 skill 的其余 frontmatter 键值（保序）
   refs: [],           // 当前 skill 的参考文件 [{name,size}]
   refCur: '',         // 正在编辑的参考文件名
-  refDirty: false,
-  lintTimer: 0,
+  refDirty: false, lintTimer: 0,
 };
-
 // 中文名转不出 ASCII 时退回时间戳；服务端 unique 会再加 -2/-3 避免覆盖
 function skillSlug(name) {
-  const s = String(name || '').toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
+  const s = String(name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
   return s || ('skill-' + Date.now().toString(36));
 }
-
 function skillById(id) {
   return SKILL_STATE.items.find((x) => x.id === id) || null;
 }
-
 function skillRelPath(id) {
   return 'data/skills/' + id + '/SKILL.md';
 }
-
 function skillOneLine(v) {
   return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 }
-
 /* 解析 SKILL.md：返回 {name, description, keywords, when_not, body, extra} */
 function skillParse(text) {
   const raw = String(text || '').replace(/^\uFEFF/, '');
@@ -63,12 +54,9 @@ function skillParse(text) {
   out.body = lines.slice(end + 1).join('\n').trim();
   return out;
 }
-
 /* 把表单重新拼回 SKILL.md（未知字段原样写回） */
 function skillCompose(d) {
-  const lines = ['---',
-    'name: ' + skillOneLine(d.name),
-    'description: ' + skillOneLine(d.desc)];
+  const lines = ['---', 'name: ' + skillOneLine(d.name), 'description: ' + skillOneLine(d.desc)];
   const keys = skillOneLine(d.keys);
   if (keys) lines.push('keywords: ' + keys);
   const whenNot = skillOneLine(d.whenNot);
@@ -81,17 +69,14 @@ function skillCompose(d) {
   const body = String(d.body || '').replace(/\s+$/, '');
   return lines.join('\n') + (body ? '\n' + body : '') + '\n';
 }
-
 function skillVisibleItems() {
   const q = SKILL_STATE.q.trim().toLowerCase();
   if (!q) return SKILL_STATE.items;
   return SKILL_STATE.items.filter((it) => {
-    const hay = [it.name, it.description, it.keywords, it.id]
-      .map((x) => String(x || '')).join(' ').toLowerCase();
+    const hay = [it.name, it.description, it.keywords, it.id].map((x) => String(x || '')).join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
   });
 }
-
 function skillRender() {
   const box = $('#skill-list');
   if (!box) return;
@@ -101,20 +86,15 @@ function skillRender() {
   } else if (!list.length) {
     box.innerHTML = '<p class="skill-empty-tip">没有匹配的 Skill。</p>';
   } else {
-    box.innerHTML = list.map((it) => (
-      '<div class="skill-row' + (it.id === SKILL_STATE.current ? ' active' : '') +
+    box.innerHTML = list.map((it) => ('<div class="skill-row' + (it.id === SKILL_STATE.current ? ' active' : '') +
         '" data-id="' + escapeHtml(it.id) + '" title="' + escapeHtml(skillRelPath(it.id)) + '">' +
-        '<div class="skill-row-main">' +
-          '<div class="skill-row-name">' + escapeHtml(it.name) +
+        '<div class="skill-row-main">' + '<div class="skill-row-name">' + escapeHtml(it.name) +
             (it.enabled ? '' : '<span class="skill-badge">已停用</span>') +
             (it.uses ? '<span class="skill-badge">用过 ' + it.uses + '</span>' : '') + '</div>' +
           '<div class="skill-row-desc">' + escapeHtml(it.description || '无描述') + '</div>' +
-        '</div>' +
-        '<label class="ui-switch" title="启用 / 停用">' +
+        '</div><label class="ui-switch" title="启用 / 停用">' +
           '<input type="checkbox" data-act="toggle"' + (it.enabled ? ' checked' : '') + '>' +
-          '<span class="ui-switch-track"></span>' +
-        '</label>' +
-      '</div>'
+          '<span class="ui-switch-track"></span></label></div>'
     )).join('');
   }
   const cnt = $('#skill-count');
@@ -123,14 +103,12 @@ function skillRender() {
     cnt.textContent = '共 ' + SKILL_STATE.items.length + ' 个 · 启用 ' + on;
   }
 }
-
 function skillShowEditor(show) {
   const ed = $('#skill-editor');
   const empty = $('#skill-empty');
   if (ed) ed.classList.toggle('hidden', !show);
   if (empty) empty.classList.toggle('hidden', show);
 }
-
 function skillFmtTime(ts) {
   const n = Number(ts || 0);
   if (!n) return '';
@@ -138,7 +116,6 @@ function skillFmtTime(ts) {
   const p = (x) => String(x).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
-
 function skillMetaLine() {
   const box = $('#skill-current');
   if (!box) return;
@@ -147,18 +124,11 @@ function skillMetaLine() {
     box.innerHTML = '新建中：保存后自动分配 id，不会覆盖已有 Skill';
     return;
   }
-  const bits = [
-    'id: <code>' + escapeHtml(it.id) + '</code>',
-    '文件：<code title="' + escapeHtml(it.path || '') + '">' +
-      escapeHtml(skillRelPath(it.id)) + '</code>',
-  ];
-  if (it.uses) {
-    bits.push('用过 ' + it.uses + ' 次' +
-      (it.last_used ? '（最近 ' + skillFmtTime(it.last_used) + '）' : ''));
-  }
+  const bits = ['id: <code>' + escapeHtml(it.id) + '</code>', '文件：<code title="' + escapeHtml(it.path || '') + '">' +
+      escapeHtml(skillRelPath(it.id)) + '</code>', ];
+  if (it.uses) bits.push('用过 ' + it.uses + ' 次' + (it.last_used ? '（最近 ' + skillFmtTime(it.last_used) + '）' : ''));
   box.innerHTML = bits.join(' · ');
 }
-
 function skillFillEditor(name, desc, keys, whenNot, body, extra) {
   $('#skill-name').value = name || '';
   $('#skill-desc').value = desc || '';
@@ -173,7 +143,6 @@ function skillFillEditor(name, desc, keys, whenNot, body, extra) {
   skillShowEditor(true);
   skillLintNow();
 }
-
 function skillSetDirty(on) {
   SKILL_STATE.dirty = !!on;
   const st = $('#skill-ed-state');
@@ -183,13 +152,11 @@ function skillSetDirty(on) {
   }
   if (on) skillLintNow();
 }
-
 /* 有未保存改动时，切走 / 新建 / 删除前问一句 */
 function skillLeaveGuard(what) {
   if (!SKILL_STATE.dirty) return true;
   return confirm('当前 Skill 有未保存的改动，放弃并' + (what || '继续') + '？');
 }
-
 /* ---------- 校验：规则在服务端（和提示词同一份实现），这里只负责展示 ---------- */
 function skillLintNow() {
   clearTimeout(SKILL_STATE.lintTimer);
@@ -200,29 +167,22 @@ function skillLintNow() {
   }
   SKILL_STATE.lintTimer = setTimeout(skillLint, 450);
 }
-
 function skillRenderLint(items) {
   const box = $('#skill-lint');
   if (!box) return;
   if (!items || !items.length) { box.innerHTML = ''; return; }
   const rows = items.filter((x) => x.level !== 'ok');
   const label = { error: '错误', warn: '建议', info: '提示' };
-  box.innerHTML = rows.map((x) => (
-    '<span class="slint-item ' + x.level + '">' + label[x.level] + ' · ' +
+  box.innerHTML = rows.map((x) => ('<span class="slint-item ' + x.level + '">' + label[x.level] + ' · ' +
       escapeHtml(x.message) + '</span>'
   )).join('');
 }
-
 async function skillLint() {
   const box = $('#skill-lint');
   if (!box) return;
   const text = skillCompose({
-    name: $('#skill-name').value,
-    desc: $('#skill-desc').value,
-    keys: $('#skill-keys').value,
-    whenNot: ($('#skill-when-not') || {}).value || '',
-    body: $('#skill-body').value,
-    extra: SKILL_STATE.extra,
+    name: $('#skill-name').value, desc: $('#skill-desc').value, keys: $('#skill-keys').value,
+    whenNot: ($('#skill-when-not') || {}).value || '', body: $('#skill-body').value, extra: SKILL_STATE.extra,
   });
   try {
     const r = await api('/api/skills', {
@@ -230,11 +190,9 @@ async function skillLint() {
     });
     skillRenderLint(r.items || []);
   } catch (e) {
-    box.innerHTML = '<span class="slint-item error">校验失败：' +
-      escapeHtml(e.message) + '</span>';
+    box.innerHTML = '<span class="slint-item error">校验失败：' + escapeHtml(e.message) + '</span>';
   }
 }
-
 /* ---------- 试触发：用服务端同一套匹配规则预览会命中哪些 Skill ---------- */
 async function skillTriggerRun() {
   const input = $('#skill-trigger-input');
@@ -249,8 +207,7 @@ async function skillTriggerRun() {
       out.innerHTML = '<span class="strig-none">没有命中：这句话不会把任何 Skill 带进上下文。</span>';
       return;
     }
-    out.innerHTML = hits.map((h) => (
-      '<span class="strig-hit">' + escapeHtml(h.name) +
+    out.innerHTML = hits.map((h) => ('<span class="strig-hit">' + escapeHtml(h.name) +
         ' <code>' + escapeHtml(h.id) + '</code> · 分 ' + h.score + '</span>' +
         (h.id === SKILL_STATE.current ? '<span class="strig-cur">当前</span>' : '')
     )).join('');
@@ -258,7 +215,6 @@ async function skillTriggerRun() {
     out.textContent = '试触发失败：' + e.message;
   }
 }
-
 /* ---------- 参考文件（references/） ---------- */
 function skillRefRender() {
   const list = $('#skill-ref-list');
@@ -267,18 +223,15 @@ function skillRefRender() {
   if (!items.length) {
     list.innerHTML = '<span class="skill-ref-empty">还没有参考文件</span>';
   } else {
-    list.innerHTML = items.map((f) => (
-      '<button type="button" class="skill-ref-item' +
+    list.innerHTML = items.map((f) => ('<button type="button" class="skill-ref-item' +
         (f.name === SKILL_STATE.refCur ? ' active' : '') +
-        '" data-name="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) +
-        '<span class="skill-ref-size">' +
+        '" data-name="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '<span class="skill-ref-size">' +
           Math.max(1, Math.round((f.size || 0) / 1024)) + ' KB</span></button>'
     )).join('');
   }
   const edit = $('#skill-ref-edit');
   if (edit) edit.classList.toggle('hidden', !SKILL_STATE.refCur);
 }
-
 function skillRefSet(name, text) {
   SKILL_STATE.refCur = name || '';
   SKILL_STATE.refDirty = false;
@@ -288,12 +241,10 @@ function skillRefSet(name, text) {
   if (b) b.value = text || '';
   skillRefRender();
 }
-
 function skillRefGuard() {
   if (!SKILL_STATE.refDirty) return true;
   return confirm('参考文件有未保存的改动，放弃并继续？');
 }
-
 async function skillRefOpen(name) {
   if (!SKILL_STATE.current || !skillRefGuard()) return;
   try {
@@ -305,7 +256,6 @@ async function skillRefOpen(name) {
     toast(e.message, 'err');
   }
 }
-
 function skillRefNew() {
   if (!SKILL_STATE.current) { toast('先保存 Skill，再添加参考文件', 'err'); return; }
   if (!skillRefGuard()) return;
@@ -313,7 +263,6 @@ function skillRefNew() {
   $('#skill-ref-name').focus();
   $('#skill-ref-name').select();
 }
-
 async function skillRefSave() {
   const id = SKILL_STATE.current;
   if (!id) { toast('先保存 Skill，再保存参考文件', 'err'); return; }
@@ -335,7 +284,6 @@ async function skillRefSave() {
     toast(e.message, 'err');
   }
 }
-
 async function skillRefDel() {
   const id = SKILL_STATE.current;
   const name = ($('#skill-ref-name').value || '').trim() || SKILL_STATE.refCur;
@@ -352,7 +300,6 @@ async function skillRefDel() {
     toast(e.message, 'err');
   }
 }
-
 /* ---------- 导入 / 导出 ---------- */
 async function skillExport() {
   const id = SKILL_STATE.current;
@@ -369,12 +316,10 @@ async function skillExport() {
     toast(e.message, 'err');
   }
 }
-
 function skillImportPick() {
   const el = $('#skill-import-file');
   if (el) { el.value = ''; el.click(); }
 }
-
 async function skillImportFile(file) {
   if (!file) return;
   if (file.size > 4 * 1024 * 1024) { toast('zip 太大（上限 4MB）', 'err'); return; }
@@ -383,7 +328,6 @@ async function skillImportFile(file) {
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   await skillImportSend({ op: 'import', filename: file.name, data: btoa(bin) });
 }
-
 async function skillImportDir() {
   const path = (typeof appPrompt === 'function')
     ? await appPrompt('输入 Skill 文件夹的完整路径（文件夹里要有 SKILL.md）', '')
@@ -391,7 +335,6 @@ async function skillImportDir() {
   if (!path) return;
   await skillImportSend({ op: 'import_path', path: path });
 }
-
 async function skillImportSend(body) {
   try {
     const r = await api('/api/skills', body);
@@ -403,7 +346,6 @@ async function skillImportSend(body) {
     toast(e.message, 'err');
   }
 }
-
 function skillSelect(id) {
   const it = skillById(id);
   if (!it) return;
@@ -416,18 +358,15 @@ function skillSelect(id) {
   SKILL_STATE.refCur = '';
   SKILL_STATE.refDirty = false;
   skillRender();
-  skillFillEditor(parsed.name, parsed.description, parsed.keywords,
-                  parsed.when_not, parsed.body, parsed.extra);
+  skillFillEditor(parsed.name, parsed.description, parsed.keywords, parsed.when_not, parsed.body, parsed.extra);
   skillRefSet('', '');
   skillSetDirty(false);
 }
-
 function skillClearSearch() {
   SKILL_STATE.q = '';
   const se = $('#skill-search');
   if (se) se.value = '';
 }
-
 function skillNew() {
   if (!skillLeaveGuard('新建') || !skillRefGuard()) return;
   skillClearSearch();
@@ -435,10 +374,7 @@ function skillNew() {
   SKILL_STATE.refs = [];
   SKILL_STATE.refCur = '';
   skillRender();
-  skillFillEditor('新 Skill',
-                  '当用户……时使用',
-                  '',
-                  '',
+  skillFillEditor('新 Skill', '当用户……时使用', '', '',
                   '# 新 Skill\n\n## 何时用\n\n- \n\n## 不适用\n\n- \n\n## 核心步骤\n\n1. \n\n## 输出格式\n\n- \n\n## 失败处理\n\n- \n\n## 常见错误\n\n- ',
                   []);
   skillRefSet('', '');
@@ -448,7 +384,6 @@ function skillNew() {
   $('#skill-name').focus();
   $('#skill-name').select();
 }
-
 async function loadSkills() {
   const box = $('#skill-list');
   if (!box) return;
@@ -472,17 +407,12 @@ async function loadSkills() {
     box.innerHTML = '<p class="skill-empty-tip">读取失败：' + escapeHtml(e.message) + '</p>';
   }
 }
-
 async function skillSave() {
   const name = $('#skill-name').value.trim();
   if (!name) { toast('先给这个 Skill 起个名字', 'err'); $('#skill-name').focus(); return; }
   const text = skillCompose({
-    name: name,
-    desc: $('#skill-desc').value,
-    keys: $('#skill-keys').value,
-    whenNot: ($('#skill-when-not') || {}).value || '',
-    body: $('#skill-body').value,
-    extra: SKILL_STATE.extra,
+    name: name, desc: $('#skill-desc').value, keys: $('#skill-keys').value,
+    whenNot: ($('#skill-when-not') || {}).value || '', body: $('#skill-body').value, extra: SKILL_STATE.extra,
   });
   const creating = !SKILL_STATE.current;
   const id = creating ? skillSlug(name) : SKILL_STATE.current;
@@ -509,7 +439,6 @@ async function skillSave() {
     toast(e.message, 'err');
   }
 }
-
 async function skillDelete() {
   const id = SKILL_STATE.current;
   if (!id) { toast('这是还没保存的新 Skill，直接改或者离开即可', 'err'); return; }
@@ -529,7 +458,6 @@ async function skillDelete() {
     toast(e.message, 'err');
   }
 }
-
 async function skillOpenDir() {
   try {
     await api('/api/skills', { op: 'open' });
@@ -538,11 +466,9 @@ async function skillOpenDir() {
     toast(e.message, 'err');
   }
 }
-
 function skillBind() {
   const box = $('#skill-list');
   if (!box) return;
-
   // 启停开关：勾选态来自服务端；失败回滚
   box.addEventListener('change', async (e) => {
     const cb = e.target;
@@ -561,14 +487,12 @@ function skillBind() {
       toast(err.message, 'err');
     }
   });
-
   // 点行切换（开关自己会 stopPropagation，不会误触）
   box.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('.ui-switch')) return;
     const row = e.target.closest ? e.target.closest('.skill-row') : null;
     if (row) skillSelect(row.dataset.id);
   });
-
   const search = $('#skill-search');
   if (search) {
     search.addEventListener('input', () => {
@@ -576,7 +500,6 @@ function skillBind() {
       skillRender();
     });
   }
-
   // 表单改动 → 未保存；Ctrl/Cmd+S 直接保存
   ['#skill-name', '#skill-desc', '#skill-keys', '#skill-when-not', '#skill-body'].forEach((sel) => {
     const el = $(sel);
@@ -595,7 +518,6 @@ function skillBind() {
       }
     });
   });
-
   // 参考文件：点列表打开；输入内容标记未保存
   const refList = $('#skill-ref-list');
   if (refList) {
@@ -609,7 +531,6 @@ function skillBind() {
     if (!el) return;
     el.addEventListener('input', () => { SKILL_STATE.refDirty = true; });
   });
-
   // 试触发：按钮或回车
   const triggerBtn = $('#skill-trigger-btn');
   if (triggerBtn) triggerBtn.addEventListener('click', skillTriggerRun);
@@ -619,7 +540,6 @@ function skillBind() {
       if (e.key === 'Enter') { e.preventDefault(); skillTriggerRun(); }
     });
   }
-
   const on = (sel, fn) => {
     const el = $(sel);
     if (el) el.addEventListener('click', fn);
@@ -634,7 +554,6 @@ function skillBind() {
   on('#skill-ref-add', skillRefNew);
   on('#skill-ref-save', skillRefSave);
   on('#skill-ref-del', skillRefDel);
-
   const importFile = $('#skill-import-file');
   if (importFile) {
     importFile.addEventListener('change', () => {
@@ -643,7 +562,6 @@ function skillBind() {
     });
   }
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', skillBind);
 } else {

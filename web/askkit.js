@@ -3,19 +3,16 @@
    ------------------------------------------------------------
    对话旁注 / 笔记 / PDF 三处原来各写一套问答卡片：三种 DOM、三条请求链路、
    三份定位与关闭逻辑，能力也不一致（只有对话流式、只有对话有多轮）。
-
    这里统一成一张卡片，适配器只声明：
      scope/source/selection  —— 线程分组与上下文（后端据此拼 prompt）
      anchor                  —— 同一段选区复用同一个线程
      persist                 —— 「存为批注」落到 annotations 表
      extras                  —— PDF 的翻译 / 高亮 / 批注等扩展按钮
      onQuote                 —— 「引用到对话」
-
    内核负责：面板渲染、定位 / 拖动、线程（多轮 + 服务端持久化）、SSE 流式、
    停止、错误态、markdown、复制 / 引用 / 存批注、Esc / 外部点击关闭。
    ============================================================ */
 'use strict';
-
 (function () {
   var MAX_HISTORY = 12;      // 与服务端 aside_store.MAX_HISTORY 对齐
   var WIDTH = 420;
@@ -25,29 +22,18 @@
   var MAX_HEIGHT = 760;
   var PREF_KEY = 'gm.askkit.prefs.v1';
   var FS_LEVELS = ['std', 'lg', 'xl'];
-
   var S = {
-    panel: null,
-    opts: null,
-    scope: '',
-    source: 'chat',
-    threads: [],
-    threadId: '',
+    panel: null, opts: null, scope: '', source: 'chat', threads: [], threadId: '',
     history: [],             // [{ q, a }]
     busy: false,
     pinned: false,           // 钉住：点击卡片外部也不关闭
-    aborter: null,
-    openSeq: 0,
-    pending: null,
-    drag: null,
-    resize: null,
+    aborter: null, openSeq: 0, pending: null, drag: null, resize: null,
     prefs: loadPrefs(),      // 面板级字号档位 + 拖拽宽度
-    loadedFor: '',
-    ro: null,
+    loadedFor: '', ro: null,
+    docked: false,           // 停靠模式：固定在右侧陪伴栏里，不浮动、不遮挡正文
+    dockRoot: null,
   };
-
   function $(sel, root) { return (root || S.panel || document).querySelector(sel); }
-
   function loadPrefs() {
     var out = { fs: 'lg', width: 0, height: 0 };
     try {
@@ -62,27 +48,21 @@
     } catch (e) { /* 忽略损坏的本地偏好 */ }
     return out;
   }
-
   function savePrefs() {
     try {
       localStorage.setItem(PREF_KEY, JSON.stringify({
-        fs: S.prefs.fs,
-        width: S.prefs.width || 0,
-        height: S.prefs.height || 0,
+        fs: S.prefs.fs, width: S.prefs.width || 0, height: S.prefs.height || 0,
       }));
     } catch (e) { /* 忽略存储不可用 */ }
   }
-
   function clampWidth(w) {
     var max = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - 24));
     return Math.max(MIN_WIDTH, Math.min(max, w));
   }
-
   function clampHeight(h) {
     var max = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, window.innerHeight - 24));
     return Math.max(MIN_HEIGHT, Math.min(max, h));
   }
-
   function applyFont() {
     var panel = S.panel;
     if (!panel) return;
@@ -94,17 +74,15 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
-
   function applyWidth() {
     var panel = S.panel;
-    if (!panel) return;
+    if (!panel || S.docked) return;
     if (window.innerWidth <= 900) { panel.style.width = ''; return; }
     panel.style.width = S.prefs.width ? clampWidth(S.prefs.width) + 'px' : '';
   }
-
   function applyHeight() {
     var panel = S.panel;
-    if (!panel) return;
+    if (!panel || S.docked) return;
     if (window.innerWidth <= 900) {
       panel.style.height = '';
       panel.style.maxHeight = '';
@@ -118,30 +96,24 @@
       panel.style.maxHeight = '';
     }
   }
-
   function applyPrefs() {
     applyFont();
     applyWidth();
     applyHeight();
   }
-
   function esc(text) {
     if (typeof window.escapeHtml === 'function') return window.escapeHtml(text);
-    return String(text == null ? '' : text)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return String(text == null ? '' : text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-
   function md(text) {
     return (typeof window.safeRenderMarkdown === 'function')
       ? window.safeRenderMarkdown(String(text || ''))
       : esc(text).replace(/\n/g, '<br>');
   }
-
   function toast(msg, type) {
     if (typeof window.toast === 'function') window.toast(msg, type);
   }
-
   function copyText(text) {
     var t = String(text || '');
     if (!t) return;
@@ -154,53 +126,32 @@
     }
     window.prompt('复制这段内容：', t);
   }
-
   function apiJson(url, body) {
     if (typeof window.api === 'function') return window.api(url, body);
     return fetch(url, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body || {}),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body || {}),
     }).then(function (r) { return r.json(); });
   }
-
   /* ---------------- 面板 ---------------- */
-
   function buildPanel() {
     var panel = document.createElement('div');
     panel.className = 'askkit hidden';
     panel.setAttribute('role', 'dialog');
     panel.innerHTML =
-      '<div class="askkit-head">' +
-        '<span class="askkit-title">划词问答</span>' +
-        '<div class="askkit-tabs" role="tablist"></div>' +
-        '<button type="button" class="askkit-new" title="在当前选区上新建一个问答">＋</button>' +
+      '<div class="askkit-head"><span class="askkit-title">划词问答</span><div class="askkit-tabs" role="tablist"></div><button type="button" class="askkit-new" title="在当前选区上新建一个问答">＋</button>' +
         '<button type="button" class="askkit-fs" title="字号（标准 / 适中 / 大）" aria-label="调整字号" aria-haspopup="true" aria-expanded="false">Aa</button>' +
+        '<button type="button" class="askkit-more hidden" title="更多" aria-label="更多" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-more"/></svg></button>' +
         '<button type="button" class="askkit-pin" title="钉住面板（点击外部不关闭）" aria-label="钉住面板" aria-pressed="false"><svg class="ic"><use href="#i-pin"/></svg></button>' +
-        '<button type="button" class="askkit-x" title="关闭（Esc）">✕</button>' +
-      '</div>' +
-      '<div class="askkit-fs-pop hidden" role="menu" aria-label="字号">' +
+        '<button type="button" class="askkit-x" title="关闭（Esc）">✕</button></div><div class="askkit-fs-pop hidden" role="menu" aria-label="字号">' +
         '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="std" aria-pressed="false">标准</button>' +
         '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="lg" aria-pressed="false">适中</button>' +
-        '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="xl" aria-pressed="false">大</button>' +
-      '</div>' +
-      '<div class="askkit-quote" title="点击展开 / 收起"></div>' +
-      '<div class="askkit-tools"></div>' +
-      '<div class="askkit-toolout hidden"></div>' +
-      '<div class="askkit-thread"></div>' +
-      '<div class="askkit-chips"></div>' +
-      '<div class="askkit-input-row">' +
-        '<textarea class="askkit-input" rows="2" placeholder="就这段内容提问…（Enter 发送，Shift+Enter 换行）"></textarea>' +
-        '<button type="button" class="askkit-send">发送</button>' +
-      '</div>' +
-      '<div class="askkit-foot">' +
-        '<button type="button" class="askkit-link" data-act="copy">复制回答</button>' +
-        '<button type="button" class="askkit-link" data-act="quote">引用到对话</button>' +
-        '<button type="button" class="askkit-link" data-act="capture" hidden>记入笔记</button>' +
-        '<button type="button" class="askkit-link" data-act="save" hidden>存为批注</button>' +
-        '<span class="askkit-hint">Enter 发送 · Shift+Enter 换行</span>' +
-      '</div>' +
-      '<div class="askkit-resize-w" data-rz="w" title="拖动调整宽度" aria-hidden="true"></div>' +
+        '<button type="button" class="askkit-fs-opt" role="menuitemradio" data-fs-opt="xl" aria-pressed="false">大</button></div><div class="askkit-more-pop hidden" role="menu" aria-label="更多操作">' +
+        '<div class="askkit-tools"></div><button type="button" class="askkit-link askkit-menu-item" data-act="capture" hidden>记入笔记</button>' +
+        '<button type="button" class="askkit-link askkit-menu-item" data-act="save" hidden>存为批注</button></div><div class="askkit-quote" title="点击展开 / 收起"></div>' +
+      '<div class="askkit-toolout hidden"></div><div class="askkit-thread"></div><div class="askkit-chips"></div><div class="askkit-input-row">' +
+        '<textarea class="askkit-input" rows="2" placeholder="就这段内容提问…（Enter 发送，Shift+Enter 换行）"></textarea><button type="button" class="askkit-send">发送</button></div><div class="askkit-foot">' +
+        '<button type="button" class="askkit-link" data-act="copy">复制回答</button><button type="button" class="askkit-link" data-act="quote">引用到对话</button>' +
+        '<span class="askkit-hint">Enter 发送 · Shift+Enter 换行</span></div><div class="askkit-resize-w" data-rz="w" title="拖动调整宽度" aria-hidden="true"></div>' +
       '<div class="askkit-resize-h" data-rz="h" title="拖动调整高度" aria-hidden="true"></div>' +
       '<div class="askkit-resize" data-rz="both" title="拖动调整宽度和高度" aria-hidden="true"></div>';
     panel.addEventListener('click', onPanelClick);
@@ -229,7 +180,6 @@
     document.body.appendChild(panel);
     return panel;
   }
-
   function ensurePanel() {
     if (!S.panel) {
       S.panel = buildPanel();
@@ -245,10 +195,11 @@
     }
     return S.panel;
   }
-
   function onPanelClick(e) {
     if (!e.target.closest('.askkit-fs-pop') && !e.target.closest('.askkit-fs')) hideFsPop();
     if (e.target.closest('.askkit-fs')) return toggleFsPop();
+    if (!e.target.closest('.askkit-more-pop') && !e.target.closest('.askkit-more')) hideMorePop();
+    if (e.target.closest('.askkit-more')) return toggleMorePop();
     var fsOpt = e.target.closest('.askkit-fs-opt');
     if (fsOpt) return setFs(fsOpt.getAttribute('data-fs-opt'));
     var closeX = e.target.closest('.askkit-tab-x');
@@ -263,8 +214,8 @@
       var id = act.dataset.act;
       if (id === 'copy') return copyAnswer();
       if (id === 'quote') return quoteToChat();
-      if (id === 'capture') return captureToNote();
-      if (id === 'save') return saveAsAnno();
+      if (id === 'capture') { var r = act.getBoundingClientRect(); hideMorePop(); return captureToNote(r); }
+      if (id === 'save') { hideMorePop(); return saveAsAnno(); }
     }
     var chip = e.target.closest('.askkit-chip');
     if (chip && !S.busy) {
@@ -276,10 +227,27 @@
     var quote = e.target.closest('.askkit-quote');
     if (quote) quote.classList.toggle('open');
   }
-
+  /* 停靠 / 脱离：停靠时面板挂进宿主容器（右侧陪伴栏）并铺满，不再 fixed 浮动 */
+  function setDock(dockRoot) {
+    var panel = S.panel;
+    if (!panel) return;
+    S.docked = !!dockRoot;
+    S.dockRoot = dockRoot || null;
+    var host = dockRoot || document.body;
+    if (panel.parentNode !== host) host.appendChild(panel);
+    panel.classList.toggle('askkit-docked', S.docked);
+    if (S.docked) {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.width = '';
+      panel.style.height = '';
+      panel.style.maxHeight = '';
+      setPinned(false);
+    }
+  }
   function place() {
     var panel = S.panel;
-    if (!panel || panel.classList.contains('hidden') || !S.opts) return;
+    if (!panel || panel.classList.contains('hidden') || !S.opts || S.docked) return;
     var rect = S.opts.rect || { left: 80, top: 120, bottom: 140 };
     var w = panel.offsetWidth || WIDTH;
     var h = panel.offsetHeight || 320;
@@ -290,7 +258,6 @@
     panel.style.left = left + 'px';
     panel.style.top = top + 'px';
   }
-
   /* 面板高度不是常量：回答在流式增长、切换线程、补历史、扩展工具输出都会变高。
      只在「打开」时定位一次的话，一旦长过窗口下沿，面板最底部的输入框就会落到
      窗口之外——看得见卡片却点不进去、也打不出字。
@@ -298,7 +265,7 @@
      增长时面板来回跳。 */
   function clampIntoView() {
     var panel = S.panel;
-    if (!panel || panel.classList.contains('hidden')) return;
+    if (!panel || panel.classList.contains('hidden') || S.docked) return;
     var w = panel.offsetWidth || WIDTH;
     var h = panel.offsetHeight || 320;
     var r = panel.getBoundingClientRect();
@@ -307,11 +274,10 @@
     if (Math.abs(left - r.left) > 0.5) panel.style.left = left + 'px';
     if (Math.abs(top - r.top) > 0.5) panel.style.top = top + 'px';
   }
-
   function bindDrag(panel) {
     var head = $('.askkit-head', panel);
     head.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button')) return;
+      if (S.docked || e.target.closest('button')) return;
       var r = panel.getBoundingClientRect();
       S.drag = { x: e.clientX - r.left, y: e.clientY - r.top };
       head.setPointerCapture(e.pointerId);
@@ -327,16 +293,15 @@
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
   }
-
   function toggleFsPop(force) {
     var pop = $('.askkit-fs-pop');
     var btn = $('.askkit-fs');
     if (!pop || !btn) return;
     var show = typeof force === 'boolean' ? force : pop.classList.contains('hidden');
+    if (show) hideMorePop();
     pop.classList.toggle('hidden', !show);
     btn.setAttribute('aria-expanded', show ? 'true' : 'false');
   }
-
   /* 返回 true 表示当时浮层开着、本次已经关闭（Esc 优先关浮层） */
   function hideFsPop() {
     var pop = $('.askkit-fs-pop');
@@ -344,7 +309,31 @@
     toggleFsPop(false);
     return true;
   }
-
+  function toggleMorePop(force) {
+    var pop = $('.askkit-more-pop');
+    var btn = $('.askkit-more');
+    if (!pop || !btn) return;
+    var show = typeof force === 'boolean' ? force : pop.classList.contains('hidden');
+    if (show) hideFsPop();
+    pop.classList.toggle('hidden', !show);
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+  }
+  function hideMorePop() {
+    var pop = $('.askkit-more-pop');
+    if (!pop || pop.classList.contains('hidden')) return false;
+    toggleMorePop(false);
+    return true;
+  }
+  function syncMore() {
+    var btn = $('.askkit-more');
+    if (!btn) return;
+    var extras = (S.opts && S.opts.extras) || [];
+    var cap = $('[data-act="capture"]');
+    var save = $('[data-act="save"]');
+    var show = extras.length > 0 || !!(cap && !cap.hidden) || !!(save && !save.hidden);
+    btn.classList.toggle('hidden', !show);
+    if (!show) hideMorePop();
+  }
   function setFs(level) {
     if (FS_LEVELS.indexOf(level) < 0) return;
     S.prefs.fs = level;
@@ -353,19 +342,18 @@
     hideFsPop();
     if (S.panel && !S.panel.classList.contains('hidden')) clampIntoView();
   }
-
   function bindResize(panel) {
     var handles = panel.querySelectorAll('[data-rz]');
     Array.prototype.forEach.call(handles, function (handle) {
       handle.addEventListener('pointerdown', function (e) {
+        if (S.docked) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (window.innerWidth <= 900) return;
         e.preventDefault();
         e.stopPropagation();
         var r = panel.getBoundingClientRect();
         S.resize = {
-          mode: handle.getAttribute('data-rz') || 'both',
-          x: e.clientX, y: e.clientY,
+          mode: handle.getAttribute('data-rz') || 'both', x: e.clientX, y: e.clientY,
           w: r.width, h: r.height, left: r.left, top: r.top,
         };
         try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
@@ -412,7 +400,6 @@
       handle.addEventListener('pointercancel', end);
     });
   }
-
   function renderHeader() {
     var opts = S.opts || {};
     $('.askkit-title').textContent = opts.title || '划词问答';
@@ -429,8 +416,9 @@
     if (cap) cap.hidden = !opts.onCapture;
     var quoteBtn = $('[data-act="quote"]');
     if (quoteBtn) quoteBtn.hidden = !opts.onQuote;
+    hideMorePop();
+    syncMore();
   }
-
   function renderTabs() {
     var box = $('.askkit-tabs');
     if (!box) return;
@@ -455,7 +443,6 @@
       box.appendChild(b);
     });
   }
-
   function renderTools() {
     var box = $('.askkit-tools');
     var extras = (S.opts && S.opts.extras) || [];
@@ -471,7 +458,6 @@
       box.appendChild(b);
     });
   }
-
   function renderChips() {
     var box = $('.askkit-chips');
     var quick = (S.opts && S.opts.quick) || [];
@@ -487,7 +473,6 @@
       box.appendChild(b);
     });
   }
-
   function renderHistory() {
     var box = $('.askkit-thread');
     box.innerHTML = '';
@@ -497,7 +482,6 @@
     box.scrollTop = box.scrollHeight;
     renderChips();
   }
-
   function appendTurn(q, a, streaming) {
     var box = $('.askkit-thread');
     var wrap = document.createElement('div');
@@ -515,7 +499,6 @@
     box.scrollTop = box.scrollHeight;
     return aEl;
   }
-
   function showTool(html) {
     var out = $('.askkit-toolout');
     if (!out) return;
@@ -524,14 +507,12 @@
     else { out.innerHTML = ''; out.appendChild(html); }
     out.scrollTop = 0;
   }
-
   function hideTool() {
     var out = $('.askkit-toolout');
     if (!out) return;
     out.classList.add('hidden');
     out.innerHTML = '';
   }
-
   function setBusy(on) {
     S.busy = !!on;
     var send = $('.askkit-send');
@@ -541,36 +522,23 @@
     var chips = S.panel ? S.panel.querySelectorAll('.askkit-chip') : [];
     Array.prototype.forEach.call(chips, function (b) { b.disabled = on; });
   }
-
   /* ---------------- 线程 ---------------- */
-
   function threadsOp(body) {
     return apiJson('/api/ask/threads', body).catch(function () { return null; });
   }
-
   function threadPayload(op) {
     var opts = S.opts || {};
     return {
-      op: op,
-      scope: S.scope,
-      source: S.source,
-      thread_id: S.threadId,
-      selection: opts.selection || {},
-      include_message: !!opts.includeMessage,
-      message_text: opts.messageText || '',
-      anchor: opts.anchor || '',
-      doc_key: opts.docKey || '',
-      title: String(opts.quote || '').replace(/\s+/g, ' ').slice(0, 40),
+      op: op, scope: S.scope, source: S.source, thread_id: S.threadId, selection: opts.selection || {},
+      include_message: !!opts.includeMessage, message_text: opts.messageText || '', anchor: opts.anchor || '',
+      doc_key: opts.docKey || '', title: String(opts.quote || '').replace(/\s+/g, ' ').slice(0, 40),
     };
   }
-
   function sameAnchor(t) {
     var opts = S.opts || {};
-    return String(t.anchor || '') === String(opts.anchor || '')
-      && String(t.source || '') === String(S.source || '')
+    return String(t.anchor || '') === String(opts.anchor || '') && String(t.source || '') === String(S.source || '')
       && String((t.selection || {}).text || '') === String((opts.selection || {}).text || '');
   }
-
   function ensureThreads() {
     var key = S.scope + '|' + S.source;
     if (S.loadedFor === key) return Promise.resolve();
@@ -580,7 +548,6 @@
       renderTabs();
     });
   }
-
   function ensureThread() {
     if (S.pending) return S.pending;
     var seq = S.openSeq;
@@ -605,7 +572,6 @@
     }).finally(function () { S.pending = null; });
     return S.pending;
   }
-
   function applyThread(t) {
     if (!t) return;
     S.threadId = t.id;
@@ -615,13 +581,11 @@
     var save = $('[data-act="save"]');
     if (save) save.disabled = !lastAnswer();
   }
-
   function switchThread(tid) {
     if (!tid || tid === S.threadId || S.busy) return;
     var t = S.threads.find(function (x) { return x.id === tid; });
     if (t) applyThread(t);
   }
-
   function newThread() {
     if (S.busy) return toast('等这条回答结束再新建');
     threadsOp(threadPayload('create')).then(function (j) {
@@ -632,7 +596,6 @@
       if (input) { input.value = ''; input.focus(); }
     });
   }
-
   function renameThread(tid) {
     var t = S.threads.find(function (x) { return x.id === tid; });
     if (!t) return;
@@ -644,7 +607,6 @@
       renderTabs();
     });
   }
-
   function closeTab(tid) {
     if (S.busy && tid === S.threadId) return toast('等这条回答结束再关闭');
     threadsOp({ op: 'delete', scope: S.scope, thread_id: tid }).then(function (j) {
@@ -658,9 +620,7 @@
       close();
     });
   }
-
   /* ---------------- 提问 ---------------- */
-
   function askInput() {
     if (S.busy) return stop();
     var input = $('.askkit-input');
@@ -669,7 +629,6 @@
     if (input) input.value = '';
     ask(q);
   }
-
   function ask(question) {
     if (!S.opts || S.busy) return;
     var opts = S.opts;
@@ -681,21 +640,14 @@
     var ctrl = new AbortController();
     S.aborter = ctrl;
     var payload = {
-      scope: S.scope,
-      source: S.source,
-      thread_id: S.threadId,
+      scope: S.scope, source: S.source, thread_id: S.threadId,
       session_id: (typeof state !== 'undefined' && state.sessions && state.sessions.current) || '',
-      selection: opts.selection || {},
-      include_message: !!opts.includeMessage,
-      message_text: opts.messageText || '',
-      question: question,
-      history: S.history.slice(-MAX_HISTORY),
+      selection: opts.selection || {}, include_message: !!opts.includeMessage, message_text: opts.messageText || '',
+      question: question, history: S.history.slice(-MAX_HISTORY),
     };
     var failed = '';
     fetch('/api/ask/stream', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(payload),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload),
       signal: ctrl.signal,
     }).then(function (res) {
       if (!res.ok) {
@@ -749,18 +701,15 @@
       if (save) save.disabled = !lastAnswer();
     });
   }
-
   function stop() {
     if (S.aborter) {
       try { S.aborter.abort(); } catch (e) { /* 已结束 */ }
     }
   }
-
   function lastAnswer() {
     var last = S.history[S.history.length - 1];
     return (last && last.a) || '';
   }
-
   /* 钉住：点击卡片外部不再关闭（Esc / ✕ 仍可关），方便一边看旁注一边翻笔记、知识库 */
   function setPinned(on) {
     S.pinned = !!on;
@@ -770,17 +719,15 @@
     btn.setAttribute('aria-pressed', S.pinned ? 'true' : 'false');
     btn.title = S.pinned ? '已钉住（点击外部不关闭）' : '钉住面板（点击外部不关闭）';
   }
-
   /* 记入笔记：把「原文 + 全部问答」交给适配器，由它决定落到哪个笔记 */
-  function captureToNote() {
+  function captureToNote(anchorRect) {
     if (!S.history.length) return toast('先提问再记入笔记');
     if (!S.opts || typeof S.opts.onCapture !== 'function') return;
     var btn = $('[data-act="capture"]');
-    var rect = btn ? btn.getBoundingClientRect() : null;
+    var rect = anchorRect || (btn ? btn.getBoundingClientRect() : null);
     try {
       Promise.resolve(S.opts.onCapture({
-        quote: (S.opts && S.opts.quote) || '',
-        history: S.history.slice(),
+        quote: (S.opts && S.opts.quote) || '', history: S.history.slice(),
       }, rect)).catch(function (e) {
         toast('记入笔记失败：' + ((e && e.message) || e), 'error');
       });
@@ -788,13 +735,11 @@
       toast('记入笔记失败：' + ((e && e.message) || e), 'error');
     }
   }
-
   function copyAnswer() {
     var text = lastAnswer();
     if (!text) return toast('还没有可复制的回答');
     copyText(text);
   }
-
   function quoteToChat() {
     var last = S.history[S.history.length - 1];
     if (!last || !last.a) return toast('先提问再引用');
@@ -804,38 +749,28 @@
     else return toast('当前界面不支持引用', 'error');
     toast('已引用到对话');
   }
-
   function saveAsAnno() {
     var last = S.history[S.history.length - 1];
     if (!last || !last.a) return toast('先提问再保存');
     if (!S.opts || typeof S.opts.persist !== 'function') return;
     var btn = $('[data-act="save"]');
     if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
-    Promise.resolve(S.opts.persist({ question: last.q, answer: last.a }))
-      .then(function (ok) {
+    Promise.resolve(S.opts.persist({ question: last.q, answer: last.a })).then(function (ok) {
         if (ok === false) return;
         toast('已存为批注', 'ok');
-      })
-      .catch(function (e) { toast('保存失败：' + ((e && e.message) || e), 'error'); })
+      }).catch(function (e) { toast('保存失败：' + ((e && e.message) || e), 'error'); })
       .finally(function () {
         if (btn) { btn.disabled = false; btn.textContent = '存为批注'; }
       });
   }
-
   /* ---------------- 扩展按钮（PDF 翻译 / 高亮 / 批注） ---------------- */
-
   function runExtra(id) {
     var extras = (S.opts && S.opts.extras) || [];
     var ex = extras.find(function (x) { return x.id === id; });
     if (!ex) return;
     var kit = {
-      showTool: showTool,
-      hideTool: hideTool,
-      toast: toast,
-      close: close,
-      quote: (S.opts && S.opts.quote) || '',
-      selection: (S.opts && S.opts.selection) || {},
-      ask: function (q) { ask(q); },
+      showTool: showTool, hideTool: hideTool, toast: toast, close: close, quote: (S.opts && S.opts.quote) || '',
+      selection: (S.opts && S.opts.selection) || {}, ask: function (q) { ask(q); },
     };
     try {
       Promise.resolve(ex.run(kit)).catch(function (e) {
@@ -845,18 +780,21 @@
       showTool('<div class="askkit-tool-err">' + esc((e && e.message) || e) + '</div>');
     }
   }
-
   // 扩展按钮点击（事件委托，避免每次重渲染重复绑定）
   function onToolClick(e) {
     var btn = e.target.closest('[data-extra]');
     if (!btn) return;
+    hideMorePop();
     runExtra(btn.dataset.extra);
   }
-
   /* ---------------- 打开 / 关闭 ---------------- */
-
   function open(opts) {
     opts = opts || {};
+    // 从别的入口重新打开（例如阅读器 → 对话）：先让上一个宿主清理自己的停靠态
+    if (S.panel && !S.panel.classList.contains('hidden') && S.opts
+        && typeof S.opts.onClose === 'function' && S.opts.onClose !== opts.onClose) {
+      try { S.opts.onClose(); } catch (e) { /* 忽略 */ }
+    }
     if (S.busy) stop();
     S.openSeq += 1;
     S.opts = opts;
@@ -869,8 +807,10 @@
     S.loadedFor = '';
     S.pending = null;
     var panel = ensurePanel();
+    setDock(opts.dockRoot || null);
     applyPrefs();
     hideFsPop();
+    hideMorePop();
     panel.classList.remove('hidden');
     setPinned(false);
     panel.querySelector('.askkit-thread').innerHTML = '';
@@ -891,13 +831,12 @@
       place();
     });
     return {
-      close: close,
-      runExtra: runExtra,
-      focus: function () { if (input) input.focus(); },
+      close: close, runExtra: runExtra, focus: function () { if (input) input.focus(); },
     };
   }
-
   function close() {
+    var prev = S.opts;
+    var wasOpen = !!(S.panel && !S.panel.classList.contains('hidden'));
     stop();
     S.openSeq += 1;
     S.busy = false;
@@ -909,34 +848,49 @@
     S.resize = null;
     if (S.panel) {
       hideFsPop();
+      hideMorePop();
       S.panel.classList.add('hidden');
       hideTool();
     }
+    if (wasOpen && prev && typeof prev.onClose === 'function') {
+      try { prev.onClose(); } catch (e) { /* 忽略 */ }
+    }
   }
-
+  /* 宿主布局变化（全屏切换 / 停靠栏出现或消失）时把已打开的面板移到新宿主 */
+  function redock(dockRoot) {
+    if (!S.panel || S.panel.classList.contains('hidden')) return false;
+    if (S.opts) S.opts.dockRoot = dockRoot || null;
+    setDock(dockRoot || null);
+    applyPrefs();
+    if (!S.docked) place();
+    return true;
+  }
   // 点击卡片外部关闭（回答进行中不关，避免误触丢结果）
   document.addEventListener('pointerdown', function (e) {
     if (!S.panel || S.panel.classList.contains('hidden')) return;
     if (S.panel.contains(e.target)) return;
     hideFsPop();
+    hideMorePop();
     if (e.target.closest && (e.target.closest('.selbar') || e.target.closest('.selbar-more-menu'))) return;
     // 「记入笔记」浮层挂在 body 上，点它也不能把旁注关掉
     if (e.target.closest && e.target.closest('#nt-cap-pop')) return;
     // 浮层开着时，外部点击只关浮层（交互更接近「选择目标」而不是「放弃」）
     if (document.getElementById('nt-cap-pop')) return;
+    // 停靠面板是陪读栏：点正文 / 滚页面不关闭，只能点 ✕ 或 Esc
+    if (S.docked) return;
     if (S.pinned) return;
     if (S.busy) return;
     close();
   }, true);
-
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (!S.panel || S.panel.classList.contains('hidden')) return;
-    if (hideFsPop()) { e.preventDefault(); e.stopPropagation(); return; }
+    var hadPop = hideFsPop();
+    if (hideMorePop()) hadPop = true;
+    if (hadPop) { e.preventDefault(); e.stopPropagation(); return; }
     e.preventDefault();
     close();
   }, true);
-
   window.addEventListener('resize', function () {
     if (!S.panel) return;
     if (S.resize) return;
@@ -944,11 +898,8 @@
     applyHeight();
     if (!S.panel.classList.contains('hidden')) place();
   });
-
   // 扩展按钮事件委托（面板只建一次）
   window.AskKit = {
-    open: open,
-    close: close,
-    get current() { return S.opts; },
+    open: open, close: close, redock: redock, get current() { return S.opts; },
   };
 })();

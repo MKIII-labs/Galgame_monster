@@ -1,7 +1,6 @@
 /* 工作台 · stats
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 async function workLoadStats(force) {
   if (WORK.stats && !force) { workRenderStats(); return; }
   try {
@@ -12,11 +11,8 @@ async function workLoadStats(force) {
   }
   workRenderStats();
 }
-
 function workBarChart(values, labels, cls) {
-  if (!values.some((v) => Number(v) > 0)) {
-    return workElNew('div', 'wv-bars-empty', '暂无数据');
-  }
+  if (!values.some((v) => Number(v) > 0)) return workElNew('div', 'wv-bars-empty', '暂无数据');
   const wrap = workElNew('div', 'wv-bars');
   const max = Math.max(1, ...values.map((v) => Number(v) || 0));
   values.forEach((v, i) => {
@@ -30,7 +26,6 @@ function workBarChart(values, labels, cls) {
   });
   return wrap;
 }
-
 function workRenderStats() {
   const box = workEl('work-view-stats');
   if (!box) return;
@@ -73,14 +68,12 @@ function workRenderStats() {
   };
   tabs.appendChild(ai);
   box.appendChild(tabs);
-
   const st = WORK.stats;
   if (!st) {
     box.appendChild(workEmpty('正在统计…', '完成任务与专注记录后这里会有数据'));
     return;
   }
   const grid = workElNew('div', 'wv-stats');
-
   const kpi = workElNew('div', 'wv-card');
   kpi.appendChild(workElNew('h4', '', '概览'));
   const kpis = workElNew('div', 'wv-kpis');
@@ -111,7 +104,6 @@ function workRenderStats() {
     '较上期：完成 ' + dlt(doneTotal, pv.done) + ' · 新建 ' + dlt(createdTotal, pv.created)
     + ' · 专注 ' + dlt(st.focus_minutes, pv.focus) + ' 分钟'));
   grid.appendChild(kpi);
-
   const labels = (st.days_at || []).map((ts) => {
     const d = new Date(Number(ts) * 1000);
     return (d.getMonth() + 1) + '/' + d.getDate();
@@ -120,12 +112,10 @@ function workRenderStats() {
   doneCard.appendChild(workElNew('h4', '', '每日完成任务'));
   doneCard.appendChild(workBarChart(st.done_by_day || [], labels));
   grid.appendChild(doneCard);
-
   const focusCard = workElNew('div', 'wv-card');
   focusCard.appendChild(workElNew('h4', '', '每日专注分钟'));
   focusCard.appendChild(workBarChart(st.focus_by_day || [], labels, 'focus'));
   grid.appendChild(focusCard);
-
   const tagCard = workElNew('div', 'wv-card');
   tagCard.appendChild(workElNew('h4', '', '未完成任务的标签'));
   const tags = workElNew('div', 'wv-tagbar');
@@ -135,7 +125,6 @@ function workRenderStats() {
   if (!(st.tag_count || []).length) tags.appendChild(workElNew('span', 'wv-empty', '没有标签'));
   tagCard.appendChild(tags);
   grid.appendChild(tagCard);
-
   const od = workElNew('div', 'wv-card');
   od.appendChild(workElNew('h4', '', '逾期任务'));
   const list = workElNew('div', 'wv-list');
@@ -149,9 +138,6 @@ function workRenderStats() {
   if (!(st.overdue_tasks || []).length) list.appendChild(workElNew('div', 'wv-empty', '没有逾期任务'));
   od.appendChild(list);
   grid.appendChild(od);
-
   box.appendChild(grid);
 }
-
 /* ---------------- 专注计时 ---------------- */
-

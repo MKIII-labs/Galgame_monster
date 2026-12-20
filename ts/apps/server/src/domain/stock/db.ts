@@ -11,18 +11,14 @@ import { dirname, join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { StockError } from "./errors.ts";
 import {
-  BENCHMARK_NAME, BENCHMARK_SYMBOL, CRYPTO_BENCHMARK_NAME, calcFee, isCrypto,
-  normalizeSymbol,
+  BENCHMARK_NAME, BENCHMARK_SYMBOL, CRYPTO_BENCHMARK_NAME, calcFee, isCrypto, normalizeSymbol,
 } from "./rules.ts";
-
 type Dict = Record<string, unknown>;
-
 /** Python round(x, n) 的近似（极少数 .5 边界可能与银行家舍入差 1 分）。 */
 export function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
 }
-
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS games (
   id            TEXT PRIMARY KEY,
@@ -215,11 +211,9 @@ CREATE TABLE IF NOT EXISTS corporate_actions (
 CREATE INDEX IF NOT EXISTS idx_stock_corp_game
   ON corporate_actions(game_id, symbol, date);
 `;
-
 let dbPath = join(DATA_DIR, "stock.db");
 let db: Database | null = null;
 let inited = false;
-
 export function configure(path: string): void {
   if (db) {
     try {
@@ -232,7 +226,6 @@ export function configure(path: string): void {
   inited = false;
   dbPath = path;
 }
-
 export function getDb(): Database {
   if (!db) {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -242,18 +235,15 @@ export function getDb(): Database {
   }
   return db;
 }
-
 function tableInfo(conn: Database, table: string): Dict[] {
   return conn.query(`PRAGMA table_info(${table})`).all() as Dict[];
 }
-
 function ensurePlayerPk(conn: Database): void {
   const info = tableInfo(conn, "players");
   if (!info.length) return;
   const pk = info.filter((r) => r["pk"]).map((r) => String(r["name"])).sort();
   if (pk.length === 2 && pk[0] === "game_id" && pk[1] === "id") return;
-  conn.exec(
-    "ALTER TABLE players RENAME TO players_old;\n"
+  conn.exec("ALTER TABLE players RENAME TO players_old;\n"
     + "CREATE TABLE players (id TEXT NOT NULL, game_id TEXT NOT NULL, name TEXT NOT NULL, "
     + "kind TEXT NOT NULL, persona TEXT NOT NULL DEFAULT '', cash REAL NOT NULL, "
     + "initial_cash REAL NOT NULL, realized_pnl REAL NOT NULL DEFAULT 0, "
@@ -262,29 +252,22 @@ function ensurePlayerPk(conn: Database): void {
     + "initial_cash, realized_pnl) SELECT id, game_id, name, kind, persona, cash, "
     + "initial_cash, realized_pnl FROM players_old;\n"
     + "DROP TABLE players_old;\n"
-    + "CREATE INDEX IF NOT EXISTS idx_stock_players_game ON players(game_id);\n",
-  );
+    + "CREATE INDEX IF NOT EXISTS idx_stock_players_game ON players(game_id);\n",);
 }
-
 function ensureGameMarket(conn: Database): void {
   const info = tableInfo(conn, "games");
   if (!info.length || info.some((r) => r["name"] === "market")) return;
   conn.exec("ALTER TABLE games ADD COLUMN market TEXT NOT NULL DEFAULT 'stock'");
 }
-
 function ensureOrderColumns(conn: Database): void {
   const info = tableInfo(conn, "orders");
   if (!info.length) return;
   const cols = new Set(info.map((r) => String(r["name"])));
-  for (const [name, ddl] of [
-    ["limit_price", "REAL NOT NULL DEFAULT 0"],
-    ["filled_qty", "REAL NOT NULL DEFAULT 0"],
-    ["pending_days", "INTEGER NOT NULL DEFAULT 0"],
-  ] as Array<[string, string]>) {
+  for (const [name, ddl] of [["limit_price", "REAL NOT NULL DEFAULT 0"], ["filled_qty", "REAL NOT NULL DEFAULT 0"],
+    ["pending_days", "INTEGER NOT NULL DEFAULT 0"], ] as Array<[string, string]>) {
     if (!cols.has(name)) conn.exec(`ALTER TABLE orders ADD COLUMN ${name} ${ddl}`);
   }
 }
-
 export function initDb(): void {
   if (inited) return;
   const conn = getDb();
@@ -294,54 +277,37 @@ export function initDb(): void {
   ensureOrderColumns(conn);
   inited = true;
 }
-
 // ---------------------------------------------------------------- 基础查询
-
 export function game(conn: Database, gameId: string): Dict {
   const row = conn.query("SELECT * FROM games WHERE id=?").get(gameId) as Dict | null;
   if (!row) throw new StockError("对局不存在");
   return row;
 }
-
 export function players(conn: Database, gameId: string): Dict[] {
   return conn.query("SELECT * FROM players WHERE game_id=? ORDER BY rowid").all(gameId) as Dict[];
 }
-
 export function player(conn: Database, gameId: string, playerId: string): Dict {
-  const row = conn.query(
-    "SELECT * FROM players WHERE game_id=? AND id=?",
-  ).get(gameId, playerId) as Dict | null;
+  const row = conn.query("SELECT * FROM players WHERE game_id=? AND id=?",).get(gameId, playerId) as Dict | null;
   if (!row) throw new StockError("对局里没有这个参与者");
   return row;
 }
-
 function symbols(conn: Database, gameId: string, tradableOnly = true): Dict[] {
   const sql = "SELECT * FROM symbols WHERE game_id=?"
     + (tradableOnly ? " AND tradable=1" : "") + " ORDER BY rowid";
   return conn.query(sql).all(gameId) as Dict[];
 }
-
 export function lastClose(conn: Database, gameId: string, symbol: string, date: string): number {
-  const row = conn.query(
-    "SELECT close FROM bars WHERE game_id=? AND symbol=? AND date<=? "
-    + "ORDER BY date DESC LIMIT 1",
-  ).get(gameId, symbol, date) as Dict | null;
+  const row = conn.query("SELECT close FROM bars WHERE game_id=? AND symbol=? AND date<=? "
+    + "ORDER BY date DESC LIMIT 1",).get(gameId, symbol, date) as Dict | null;
   return row ? Number(row["close"]) || 0 : 0;
 }
-
 // ---------------------------------------------------------------- 视图
-
 /** 单个参与者的资产视图；positions 可由调用方批量预取。 */
-function playerView(
-  conn: Database, gameId: string, p: Dict, date: string,
-  posRows?: Dict[], decided?: boolean,
-): Dict {
-  const rows = posRows ?? conn.query(
-    "SELECT p.symbol, p.qty, p.available_qty, p.avg_cost, "
+function playerView(conn: Database, gameId: string, p: Dict, date: string, posRows?: Dict[], decided?: boolean,): Dict {
+  const rows = posRows ?? conn.query("SELECT p.symbol, p.qty, p.available_qty, p.avg_cost, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=p.game_id AND b.symbol=p.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last "
-    + "FROM positions p WHERE p.game_id=? AND p.player_id=? AND p.qty>0",
-  ).all(date, gameId, String(p["id"])) as Dict[];
+    + "FROM positions p WHERE p.game_id=? AND p.player_id=? AND p.qty>0",).all(date, gameId, String(p["id"])) as Dict[];
   const cash = Number(p["cash"]) || 0;
   let mv = 0;
   const posOut: Dict[] = [];
@@ -352,78 +318,59 @@ function playerView(
     mv += value;
     const avg = Number(pos["avg_cost"]) || 0;
     posOut.push({
-      symbol: pos["symbol"], qty,
-      available_qty: Number(pos["available_qty"]) || 0,
-      avg_cost: round(avg, 3), last: round(last, 3),
-      market_value: round(value, 2),
+      symbol: pos["symbol"], qty, available_qty: Number(pos["available_qty"]) || 0,
+      avg_cost: round(avg, 3), last: round(last, 3), market_value: round(value, 2),
       pnl_pct: avg > 0 ? round((last / avg - 1) * 100, 2) : 0,
     });
   }
   const equity = cash + mv;
   const init = Number(p["initial_cash"]) || 1;
-  const isDecided = decided ?? Boolean(conn.query(
-    "SELECT 1 FROM journals WHERE game_id=? AND player_id=? AND date=?",
+  const isDecided = decided ?? Boolean(conn.query("SELECT 1 FROM journals WHERE game_id=? AND player_id=? AND date=?",
   ).get(gameId, String(p["id"]), date));
   return {
     id: p["id"], name: p["name"], kind: p["kind"], persona: p["persona"],
     cash: round(cash, 2), market_value: round(mv, 2), equity: round(equity, 2),
-    return_pct: round((equity / init - 1) * 100, 2),
-    realized_pnl: round(Number(p["realized_pnl"]) || 0, 2),
+    return_pct: round((equity / init - 1) * 100, 2), realized_pnl: round(Number(p["realized_pnl"]) || 0, 2),
     positions: posOut, decided: isDecided,
   };
 }
-
 function positionsAllWithLast(conn: Database, gameId: string, date: string): Record<string, Dict[]> {
   const out: Record<string, Dict[]> = {};
-  const rows = conn.query(
-    "SELECT p.player_id AS pid, p.symbol, p.qty, p.available_qty, p.avg_cost, "
+  const rows = conn.query("SELECT p.player_id AS pid, p.symbol, p.qty, p.available_qty, p.avg_cost, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=p.game_id AND b.symbol=p.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last "
-    + "FROM positions p WHERE p.game_id=? AND p.qty>0 ORDER BY p.player_id",
-  ).all(date, gameId) as Dict[];
+    + "FROM positions p WHERE p.game_id=? AND p.qty>0 ORDER BY p.player_id",).all(date, gameId) as Dict[];
   for (const r of rows) {
     const pid = String(r["pid"]);
     (out[pid] ??= []).push(r);
   }
   return out;
 }
-
 export function playersView(conn: Database, gameId: string, date: string): Dict[] {
   const list = players(conn, gameId);
   const pos = positionsAllWithLast(conn, gameId, date);
-  const decided = new Set(
-    (conn.query(
-      "SELECT DISTINCT player_id FROM journals WHERE game_id=? AND date=?",
-    ).all(gameId, date) as Dict[]).map((r) => String(r["player_id"])),
-  );
-  return list.map((p) => playerView(
-    conn, gameId, p, date, pos[String(p["id"])], decided.has(String(p["id"])),
-  ));
+  const decided = new Set((conn.query("SELECT DISTINCT player_id FROM journals WHERE game_id=? AND date=?",
+    ).all(gameId, date) as Dict[]).map((r) => String(r["player_id"])),);
+  return list.map((p) => playerView(conn, gameId, p, date, pos[String(p["id"])], decided.has(String(p["id"])),));
 }
-
 function symbolsView(conn: Database, gameId: string, cursor: string): Dict[] {
-  const rows = conn.query(
-    "SELECT s.symbol, s.name, s.kind, "
+  const rows = conn.query("SELECT s.symbol, s.name, s.kind, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=s.game_id AND b.symbol=s.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=s.game_id AND b.symbol=s.symbol "
     + " AND b.date<? ORDER BY b.date DESC LIMIT 1) AS prev "
-    + "FROM symbols s WHERE s.game_id=? AND s.tradable=1 ORDER BY s.rowid",
-  ).all(cursor, cursor, gameId) as Dict[];
+    + "FROM symbols s WHERE s.game_id=? AND s.tradable=1 ORDER BY s.rowid",).all(cursor, cursor, gameId) as Dict[];
   return rows.map((r) => {
     const last = Number(r["last"]) || 0;
     const prev = Number(r["prev"]) || 0;
     return {
-      symbol: r["symbol"], name: r["name"], kind: r["kind"],
-      last: round(last, 3),
+      symbol: r["symbol"], name: r["name"], kind: r["kind"], last: round(last, 3),
       change_pct: prev ? round((last / prev - 1) * 100, 2) : 0,
     };
   });
 }
-
 function journalsMap(conn: Database, gameId: string, cursor = "", limit = 5): Record<string, Dict[]> {
-  const ids = (conn.query(
-    "SELECT id FROM players WHERE game_id=? AND kind='ai' ORDER BY rowid",
+  const ids = (conn.query("SELECT id FROM players WHERE game_id=? AND kind='ai' ORDER BY rowid",
   ).all(gameId) as Dict[]).map((r) => String(r["id"]));
   const out: Record<string, Dict[]> = {};
   for (const id of ids) out[id] = [];
@@ -443,69 +390,51 @@ function journalsMap(conn: Database, gameId: string, cursor = "", limit = 5): Re
   }
   return out;
 }
-
 function bm(gameRow: Dict): string {
   return String(gameRow["benchmark"] || BENCHMARK_SYMBOL);
 }
-
 function benchmarkStats(conn: Database, gameRow: Dict, date: string): Dict {
   const sym = bm(gameRow);
   const start = lastClose(conn, String(gameRow["id"]), sym, String(gameRow["start_date"]));
   const now = lastClose(conn, String(gameRow["id"]), sym, date);
   return {
-    symbol: sym,
-    name: isCrypto(sym) ? CRYPTO_BENCHMARK_NAME : BENCHMARK_NAME,
+    symbol: sym, name: isCrypto(sym) ? CRYPTO_BENCHMARK_NAME : BENCHMARK_NAME,
     start_close: round(start, 2), current_close: round(now, 2),
     return_pct: start > 0 ? round((now / start - 1) * 100, 2) : 0,
   };
 }
-
 function nextDate(conn: Database, gameRow: Dict): string {
   if (gameRow["mode"] === "live") return "";
-  const row = conn.query(
-    "SELECT MIN(date) AS d FROM bars WHERE game_id=? AND symbol=? "
-    + "AND date>? AND date<=?",
-  ).get(String(gameRow["id"]), bm(gameRow), String(gameRow["cursor_date"]),
+  const row = conn.query("SELECT MIN(date) AS d FROM bars WHERE game_id=? AND symbol=? "
+    + "AND date>? AND date<=?",).get(String(gameRow["id"]), bm(gameRow), String(gameRow["cursor_date"]),
     String(gameRow["end_date"] || "9999-12-31")) as Dict | null;
   return row && row["d"] ? String(row["d"]) : "";
 }
-
 function remaining(conn: Database, gameRow: Dict): number | null {
   if (gameRow["mode"] === "live") return null;
-  const row = conn.query(
-    "SELECT COUNT(DISTINCT date) AS n FROM bars WHERE game_id=? AND symbol=? "
-    + "AND date>? AND date<=?",
-  ).get(String(gameRow["id"]), bm(gameRow), String(gameRow["cursor_date"]),
+  const row = conn.query("SELECT COUNT(DISTINCT date) AS n FROM bars WHERE game_id=? AND symbol=? "
+    + "AND date>? AND date<=?",).get(String(gameRow["id"]), bm(gameRow), String(gameRow["cursor_date"]),
     String(gameRow["end_date"] || "9999-12-31")) as Dict | null;
   return row ? Number(row["n"]) || 0 : 0;
 }
-
 function pendingOrders(conn: Database, gameId: string, playerId: string): Dict[] {
-  return conn.query(
-    "SELECT o.*, s.name FROM orders o LEFT JOIN symbols s "
+  return conn.query("SELECT o.*, s.name FROM orders o LEFT JOIN symbols s "
     + "ON s.game_id=o.game_id AND s.symbol=o.symbol "
     + "WHERE o.game_id=? AND o.player_id=? AND o.status='pending' "
-    + "ORDER BY o.created_at",
-  ).all(gameId, playerId) as Dict[];
+    + "ORDER BY o.created_at",).all(gameId, playerId) as Dict[];
 }
-
 function recentTrades(conn: Database, gameId: string, playerId: string, limit = 20): Dict[] {
-  return conn.query(
-    "SELECT t.*, s.name FROM trades t LEFT JOIN symbols s "
+  return conn.query("SELECT t.*, s.name FROM trades t LEFT JOIN symbols s "
     + "ON s.game_id=t.game_id AND s.symbol=t.symbol "
     + "WHERE t.game_id=? AND t.player_id=? ORDER BY t.created_at DESC LIMIT ?",
   ).all(gameId, playerId, Math.max(1, Math.trunc(limit))) as Dict[];
 }
-
 /** 用本局基准判断「当前是什么行情」：趋势 / 波动 / 量能。 */
 export function regime(conn: Database, gameId: string, date: string): Dict {
-  const rows = (conn.query(
-    "SELECT close,volume FROM bars WHERE game_id=? AND symbol=? AND date<=? "
-    + "ORDER BY date DESC LIMIT 130",
-  ).all(gameId, bm(game(conn, gameId)), date) as Dict[]).reverse();
+  const rows = (conn.query("SELECT close,volume FROM bars WHERE game_id=? AND symbol=? AND date<=? "
+    + "ORDER BY date DESC LIMIT 130",).all(gameId, bm(game(conn, gameId)), date) as Dict[]).reverse();
   const neutral = {
-    trend: "range", trend_label: "震荡", vol: "mid", vol_label: "中波动",
-    volume: "normal", volume_label: "正常", label: "数据不足",
+    trend: "range", trend_label: "震荡", vol: "mid", vol_label: "中波动", volume: "normal", volume_label: "正常", label: "数据不足",
     vol20: 0, volume_ratio: 0, close: 0, ma20: 0,
   };
   if (rows.length < 21) return neutral;
@@ -562,45 +491,34 @@ export function regime(conn: Database, gameId: string, date: string): Dict {
     vlabel = "缩量";
   }
   return {
-    trend, trend_label: trendLabel, vol, vol_label: volLabel,
-    volume: vstate, volume_label: vlabel,
+    trend, trend_label: trendLabel, vol, vol_label: volLabel, volume: vstate, volume_label: vlabel,
     label: `${trendLabel} · ${volLabel} · ${vlabel}`,
-    vol20: round(vol20 * 100, 3), volume_ratio: round(ratio, 2),
-    close: round(last, 2), ma20: round(ma20, 2),
+    vol20: round(vol20 * 100, 3), volume_ratio: round(ratio, 2), close: round(last, 2), ma20: round(ma20, 2),
   };
 }
-
 function summary(conn: Database, g: Dict): Dict {
-  const human = conn.query(
-    "SELECT * FROM players WHERE game_id=? AND kind='human' LIMIT 1",
+  const human = conn.query("SELECT * FROM players WHERE game_id=? AND kind='human' LIMIT 1",
   ).get(String(g["id"])) as Dict | null;
   let snap: Dict | null = null;
   if (human) {
-    snap = conn.query(
-      "SELECT * FROM snapshots WHERE game_id=? AND player_id=? AND date=?",
+    snap = conn.query("SELECT * FROM snapshots WHERE game_id=? AND player_id=? AND date=?",
     ).get(String(g["id"]), String(human["id"]), String(g["cursor_date"])) as Dict | null;
   }
   const equity = snap ? Number(snap["equity"]) : Number(human?.["cash"]) || 0;
   const init = Number(human?.["initial_cash"]) || 1;
   return {
-    id: g["id"], name: g["name"], mode: g["mode"],
-    market: String(g["market"] || "stock"), status: g["status"],
-    created_at: g["created_at"], start_date: g["start_date"],
-    cursor_date: g["cursor_date"], end_date: g["end_date"],
+    id: g["id"], name: g["name"], mode: g["mode"], market: String(g["market"] || "stock"), status: g["status"],
+    created_at: g["created_at"], start_date: g["start_date"], cursor_date: g["cursor_date"], end_date: g["end_date"],
     equity: round(equity, 2), return_pct: round((equity / init - 1) * 100, 2),
   };
 }
-
 export function listGames(limit = 20): Dict[] {
   initDb();
   const conn = getDb();
   const n = Math.max(1, Math.min(Math.trunc(limit || 20), 100));
-  const rows = conn.query(
-    "SELECT * FROM games ORDER BY created_at DESC LIMIT ?",
-  ).all(n) as Dict[];
+  const rows = conn.query("SELECT * FROM games ORDER BY created_at DESC LIMIT ?",).all(n) as Dict[];
   return rows.map((g) => summary(conn, g));
 }
-
 export function deleteGame(gameId: string): Dict {
   initDb();
   const conn = getDb();
@@ -613,38 +531,25 @@ export function deleteGame(gameId: string): Dict {
   conn.query("DELETE FROM games WHERE id=?").run(gameId);
   return { ok: true };
 }
-
 export { symbolsView, journalsMap, benchmarkStats, nextDate, remaining, pendingOrders, recentTrades, symbols };
-
 // ---------------------------------------------------------------- 写入侧（撮合 / 快照 / 分析）
-
 export function isTradable(conn: Database, gameId: string, symbol: string): boolean {
-  return Boolean(conn.query(
-    "SELECT 1 FROM symbols WHERE game_id=? AND symbol=? AND tradable=1",
-  ).get(gameId, symbol));
+  return Boolean(conn.query("SELECT 1 FROM symbols WHERE game_id=? AND symbol=? AND tradable=1",).get(gameId, symbol));
 }
-
 export function position(conn: Database, gameId: string, playerId: string, symbol: string): Dict | null {
-  return conn.query(
-    "SELECT * FROM positions WHERE game_id=? AND player_id=? AND symbol=?",
+  return conn.query("SELECT * FROM positions WHERE game_id=? AND player_id=? AND symbol=?",
   ).get(gameId, playerId, symbol) as Dict | null;
 }
-
 export function positions(conn: Database, gameId: string, playerId: string): Dict[] {
-  return conn.query(
-    "SELECT * FROM positions WHERE game_id=? AND player_id=? AND qty>0",
-  ).all(gameId, playerId) as Dict[];
+  return conn.query("SELECT * FROM positions WHERE game_id=? AND player_id=? AND qty>0",).all(gameId, playerId) as Dict[];
 }
-
 /** 未成交买单占用的资金（限价单按限价冻结）。 */
 export function pendingBuyCost(conn: Database, gameRow: Dict, playerId: string): number {
-  const rows = conn.query(
-    "SELECT o.qty, o.limit_price, o.filled_qty, "
+  const rows = conn.query("SELECT o.qty, o.limit_price, o.filled_qty, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=o.game_id AND b.symbol=o.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS px "
     + "FROM orders o WHERE o.game_id=? AND o.player_id=? AND o.status='pending' "
-    + "AND o.side='buy'",
-  ).all(String(gameRow["cursor_date"]), String(gameRow["id"]), playerId) as Dict[];
+    + "AND o.side='buy'",).all(String(gameRow["cursor_date"]), String(gameRow["id"]), playerId) as Dict[];
   let total = 0;
   for (const r of rows) {
     const left = Math.max(0, (Number(r["qty"]) || 0) - (Number(r["filled_qty"]) || 0));
@@ -654,23 +559,16 @@ export function pendingBuyCost(conn: Database, gameRow: Dict, playerId: string):
   }
   return total;
 }
-
-export function pendingQty(
-  conn: Database, gameId: string, playerId: string, symbol: string, side: string,
-): number {
-  const row = conn.query(
-    "SELECT COALESCE(SUM(qty),0) AS n FROM orders WHERE game_id=? AND player_id=? "
-    + "AND symbol=? AND side=? AND status='pending'",
-  ).get(gameId, playerId, symbol, side) as Dict | null;
+export function pendingQty(conn: Database, gameId: string, playerId: string, symbol: string, side: string,): number {
+  const row = conn.query("SELECT COALESCE(SUM(qty),0) AS n FROM orders WHERE game_id=? AND player_id=? "
+    + "AND symbol=? AND side=? AND status='pending'",).get(gameId, playerId, symbol, side) as Dict | null;
   return Math.trunc(Number(row?.["n"]) || 0);
 }
-
 /** 单个参与者在 date 日终估值并落快照。 */
 export function snapshot(conn: Database, gameId: string, player: Dict, date: string): Dict {
   const cash = Number(player["cash"]) || 0;
   let mv = 0;
-  for (const pos of conn.query(
-    "SELECT p.symbol, p.qty, p.available_qty, p.avg_cost, "
+  for (const pos of conn.query("SELECT p.symbol, p.qty, p.available_qty, p.avg_cost, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=p.game_id AND b.symbol=p.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last "
     + "FROM positions p WHERE p.game_id=? AND p.player_id=? AND p.qty>0",
@@ -679,23 +577,19 @@ export function snapshot(conn: Database, gameId: string, player: Dict, date: str
   }
   const equity = cash + mv;
   const pnl = equity - (Number(player["initial_cash"]) || 0);
-  conn.query(
-    "INSERT OR REPLACE INTO snapshots"
+  conn.query("INSERT OR REPLACE INTO snapshots"
     + "(game_id,player_id,date,cash,market_value,equity,pnl) VALUES(?,?,?,?,?,?,?)",
   ).run(gameId, String(player["id"]), date, cash, mv, equity, pnl);
   return { cash, market_value: mv, equity, pnl };
 }
-
 /** 一次事务里给全部参与者估值（固定 2 条 SQL）。 */
 export function snapshotAll(conn: Database, gameId: string, date: string): void {
   const list = players(conn, gameId);
   const mvByPlayer = new Map<string, number>();
-  for (const r of conn.query(
-    "SELECT p.player_id AS pid, p.qty, "
+  for (const r of conn.query("SELECT p.player_id AS pid, p.qty, "
     + "(SELECT b.close FROM bars b WHERE b.game_id=p.game_id AND b.symbol=p.symbol "
     + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last "
-    + "FROM positions p WHERE p.game_id=? AND p.qty>0",
-  ).all(date, gameId) as Dict[]) {
+    + "FROM positions p WHERE p.game_id=? AND p.qty>0",).all(date, gameId) as Dict[]) {
     const pid = String(r["pid"]);
     mvByPlayer.set(pid, (mvByPlayer.get(pid) ?? 0)
       + (Number(r["qty"]) || 0) * (Number(r["last"]) || 0));
@@ -704,21 +598,16 @@ export function snapshotAll(conn: Database, gameId: string, date: string): void 
     const cash = Number(p["cash"]) || 0;
     const mv = mvByPlayer.get(String(p["id"])) ?? 0;
     const equity = cash + mv;
-    conn.query(
-      "INSERT OR REPLACE INTO snapshots"
+    conn.query("INSERT OR REPLACE INTO snapshots"
       + "(game_id,player_id,date,cash,market_value,equity,pnl) VALUES(?,?,?,?,?,?,?)",
-    ).run(gameId, String(p["id"]), date, cash, mv, equity,
-      equity - (Number(p["initial_cash"]) || 0));
+    ).run(gameId, String(p["id"]), date, cash, mv, equity, equity - (Number(p["initial_cash"]) || 0));
   }
 }
-
 const ANALYSIS_KIND_SET = new Set(["大盘", "个股", "持仓", "风险", "机会", "复盘"]);
-
 function normKind(v: unknown): string {
   const k = String(v ?? "").trim();
   return ANALYSIS_KIND_SET.has(k) ? k : "复盘";
 }
-
 function normKeywords(v: unknown): string[] {
   let items: unknown[];
   if (Array.isArray(v)) items = v;
@@ -730,7 +619,6 @@ function normKeywords(v: unknown): string[] {
   }
   return out;
 }
-
 function normSymbols(v: unknown): string[] {
   const out: string[] = [];
   for (const item of Array.isArray(v) ? v : []) {
@@ -743,47 +631,36 @@ function normSymbols(v: unknown): string[] {
   }
   return out;
 }
-
 /** 写一条 AI 分析：热表 + 标的关联（FTS 未迁移）。 */
-export function insertAnalysis(
-  conn: Database, gameId: string, playerId: string, date: string,
-  kind: unknown, text: unknown, keywords: unknown, symbols: unknown,
-): Dict {
+export function insertAnalysis(conn: Database, gameId: string, playerId: string, date: string,
+  kind: unknown, text: unknown, keywords: unknown, symbols: unknown,): Dict {
   const aid = "an_" + randomBytes(6).toString("hex");
   const k = normKind(kind);
   const body = String(text ?? "").trim().slice(0, 2000);
   const kws = normKeywords(keywords).join(",").slice(0, 200);
   const syms = normSymbols(symbols);
-  conn.query(
-    "INSERT INTO analyses(id,game_id,player_id,date,kind,text,keywords,created_at) "
-    + "VALUES(?,?,?,?,?,?,?,?)",
-  ).run(aid, gameId, playerId, String(date).slice(0, 10), k, body, kws, Date.now() / 1000);
+  conn.query("INSERT INTO analyses(id,game_id,player_id,date,kind,text,keywords,created_at) "
+    + "VALUES(?,?,?,?,?,?,?,?)",).run(aid, gameId, playerId, String(date).slice(0, 10), k, body, kws, Date.now() / 1000);
   for (const s of syms) {
-    conn.query(
-      "INSERT OR IGNORE INTO analysis_symbols(game_id,analysis_id,symbol) VALUES(?,?,?)",
-    ).run(gameId, aid, s);
+    conn.query("INSERT OR IGNORE INTO analysis_symbols(game_id,analysis_id,symbol) VALUES(?,?,?)",).run(gameId, aid, s);
   }
   return {
     id: aid, game_id: gameId, player_id: playerId, date: String(date).slice(0, 10),
     kind: k, text: body, keywords: kws, symbols: syms,
   };
 }
-
 function targetSymbol(target: string, benchmark: string): string {
   return target === "benchmark" ? benchmark : target;
 }
-
 /** 把到期预测结算成 对 / 错（只用 <= cursor 的行情）。 */
 export function settlePredictions(conn: Database, gameId: string, cursor: string): void {
-  const rows = conn.query(
-    "SELECT * FROM predictions WHERE game_id=? AND hit=-1 AND created_date<?",
+  const rows = conn.query("SELECT * FROM predictions WHERE game_id=? AND hit=-1 AND created_date<?",
   ).all(gameId, cursor) as Dict[];
   if (!rows.length) return;
   const benchmark = bm(game(conn, gameId));
   for (const p of rows) {
     const h = Math.trunc(Number(p["horizon"]) || 0);
-    const dates = (conn.query(
-      "SELECT date FROM bars WHERE game_id=? AND symbol=? AND date>? AND date<=? "
+    const dates = (conn.query("SELECT date FROM bars WHERE game_id=? AND symbol=? AND date>? AND date<=? "
       + "ORDER BY date",
     ).all(gameId, benchmark, String(p["created_date"]), cursor) as Dict[]).map((r) => String(r["date"]));
     if (dates.length < h) continue;
@@ -794,10 +671,8 @@ export function settlePredictions(conn: Database, gameId: string, cursor: string
     const actual = (close / base - 1) * 100;
     const thr = Number(p["threshold"]) || 0;
     const got = actual > thr ? "up" : actual < -thr ? "down" : "flat";
-    conn.query(
-      "UPDATE predictions SET due_date=?,settle_close=?,actual_pct=?,hit=?,settled_at=? "
-      + "WHERE id=?",
-    ).run(due, close, round(actual, 3), got === p["direction"] ? 1 : 0,
+    conn.query("UPDATE predictions SET due_date=?,settle_close=?,actual_pct=?,hit=?,settled_at=? "
+      + "WHERE id=?",).run(due, close, round(actual, 3), got === p["direction"] ? 1 : 0,
       Date.now() / 1000, String(p["id"]));
   }
 }

@@ -10,15 +10,12 @@ import { basename } from "node:path";
 import { getDocumentProxy, renderPageAsImage } from "unpdf";
 import { extract } from "./docparse.ts";
 import { recognizeResult } from "./vision.ts";
-
 export const MAX_DOC_CHARS = 40000;
 const PDF_MAX_OCR_PAGES = 60;
 const PDF_RENDER_SCALE = 2.0;
-
 const OCR_PROMPT = "这是 PDF 的一页。请把这一页的全部文字**逐字**识别出来，"
   + "保持原有顺序与分段；表格用 Markdown 表格、公式用 LaTeX。"
   + "不要总结、不要补充、不要遗漏。";
-
 interface DocReadOptions {
   /** 允许对没有文本层的 PDF 逐页 OCR；默认 true */
   ocr?: boolean;
@@ -29,7 +26,6 @@ interface DocReadOptions {
   /** 单次最多 OCR 多少页；默认 PDF_MAX_OCR_PAGES */
   ocrMaxPages?: number;
 }
-
 /** 解析 "289" / "289-292" / "289–292" 页码范围；非法返回 null。 */
 export function parsePageRange(v: unknown): [number, number] | null {
   const s = String(v ?? "").trim();
@@ -40,18 +36,15 @@ export function parsePageRange(v: unknown): [number, number] | null {
   const b = m[2] ? Math.max(1, Number.parseInt(m[2], 10)) : a;
   return a <= b ? [a, b] : [b, a];
 }
-
 interface DocReadResult {
   text: string | null;
   warn: string;
   usedOcr: boolean;
 }
-
 function truncate(text: string, limit: number): string {
   if (!limit || text.length <= limit) return text;
   return text.slice(0, limit) + `\n\n（已截断，全文 ${text.length} 字）`;
 }
-
 async function recognizePage(png: Uint8Array): Promise<string> {
   const b64 = Buffer.from(png).toString("base64");
   const first = await recognizeResult("chat", "image/png", b64, OCR_PROMPT);
@@ -59,13 +52,8 @@ async function recognizePage(png: Uint8Array): Promise<string> {
   const second = await recognizeResult("vision", "image/png", b64, OCR_PROMPT);
   return second.ok ? second.text : "";
 }
-
 /** 扫描件 OCR：返回 [正文, 警告, 成功页数]。可指定页码范围与单次页数上限。 */
-export async function ocrPdf(
-  raw: Uint8Array,
-  fromPage = 1,
-  toPage = 0,
-  maxPages = PDF_MAX_OCR_PAGES,
+export async function ocrPdf(raw: Uint8Array, fromPage = 1, toPage = 0, maxPages = PDF_MAX_OCR_PAGES,
 ): Promise<[string, string, number]> {
   let total = 0;
   try {
@@ -86,9 +74,7 @@ export async function ocrPdf(
     let png: Uint8Array;
     try {
       png = await renderPageAsImage(new Uint8Array(raw), pno, {
-        scale: PDF_RENDER_SCALE,
-        format: "png",
-        canvasImport: () => import("@napi-rs/canvas"),
+        scale: PDF_RENDER_SCALE, format: "png", canvasImport: () => import("@napi-rs/canvas"),
       });
     } catch {
       continue;
@@ -115,12 +101,8 @@ export async function ocrPdf(
   }
   return [parts.join("\n\n"), warn, ok];
 }
-
 /** 抽取一个文档的正文；失败时 text 为 null，warn 说明原因。 */
-export async function readDocument(
-  absPath: string,
-  opts: DocReadOptions = {},
-): Promise<DocReadResult> {
+export async function readDocument(absPath: string, opts: DocReadOptions = {},): Promise<DocReadResult> {
   try {
     if (!statSync(absPath).isFile()) return { text: null, warn: "文件不存在", usedOcr: false };
   } catch (e) {
@@ -139,12 +121,8 @@ export async function readDocument(
     return { text: truncate(first.text, limit), warn: first.warn, usedOcr: false };
   }
   if (absPath.toLowerCase().endsWith(".pdf") && opts.ocr !== false) {
-    const [text, warn, ok] = await ocrPdf(
-      raw,
-      opts.ocrPages?.[0] ?? 1,
-      opts.ocrPages?.[1] ?? 0,
-      opts.ocrMaxPages ?? PDF_MAX_OCR_PAGES,
-    );
+    const [text, warn, ok] = await ocrPdf(raw, opts.ocrPages?.[0] ?? 1, opts.ocrPages?.[1] ?? 0,
+      opts.ocrMaxPages ?? PDF_MAX_OCR_PAGES,);
     if (ok) return { text: truncate(text, limit), warn, usedOcr: true };
     return { text: null, warn: warn || first.warn, usedOcr: true };
   }

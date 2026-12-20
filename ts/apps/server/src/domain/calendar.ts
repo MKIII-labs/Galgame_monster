@@ -11,9 +11,7 @@ import { getDb, initDb } from "./db.ts";
 import { publish } from "./eventsBus.ts";
 import * as notify from "./notify.ts";
 import { systemRemindersOn } from "./reminderSwitches.ts";
-
 type Dict = Record<string, unknown>;
-
 const WEEKDAY: Record<string, number> = {
   MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6,
 };
@@ -21,47 +19,32 @@ const REV_WEEKDAY: Record<number, string> = {
   0: "MO", 1: "TU", 2: "WE", 3: "TH", 4: "FR", 5: "SA", 6: "SU",
 };
 const MAX_OCCURRENCES = 500;
-
 function num(v: unknown, fallback = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
 }
-
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
-
 function db() {
   initDb();
   return getDb();
 }
-
 function rowList(sql: string, params: unknown[] = []): Dict[] {
   return db().query(sql).all(...(params as never[])) as Dict[];
 }
-
 function rowOne(sql: string, params: unknown[] = []): Dict | null {
   return (db().query(sql).get(...(params as never[])) as Dict | undefined) ?? null;
 }
-
 // ------------------------------------------------------------
 // 时间
 // ------------------------------------------------------------
-
-function localTs(
-  y: number, mo: number, d: number, hh = 0, mi = 0, ss = 0,
-): number | null {
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh < 0 || hh > 23
-    || mi < 0 || mi > 59 || ss < 0 || ss > 59) {
-    return null;
-  }
+function localTs(y: number, mo: number, d: number, hh = 0, mi = 0, ss = 0,): number | null {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mi < 0 || mi > 59 || ss < 0 || ss > 59) return null;
   const dt = new Date(y, mo - 1, d, hh, mi, ss, 0);
-  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
-    return null;
-  }
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
   return dt.getTime() / 1000;
 }
-
 /** 把 epoch 或常见字符串解析成 epoch 秒；失败返回 null。 */
 export function parseTime(v: unknown): number | null {
   if (typeof v === "boolean") return null;
@@ -73,26 +56,18 @@ export function parseTime(v: unknown): number | null {
     const n = Number(s);
     return Number.isFinite(n) ? n : null;
   }
-  const pats = [
-    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/,
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/,
-    /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})$/,
-    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/,
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/,
-    /^(\d{4})-(\d{2})-(\d{2})$/,
-  ];
+  const pats = [/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/, /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/,
+    /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})$/, /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/,
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/, /^(\d{4})-(\d{2})-(\d{2})$/, ];
   for (const re of pats) {
     const m = re.exec(s);
     if (!m) continue;
-    const ts = localTs(
-      Number(m[1]), Number(m[2]), Number(m[3]),
-      m[4] ? Number(m[4]) : 0, m[5] ? Number(m[5]) : 0, m[6] ? Number(m[6]) : 0,
-    );
+    const ts = localTs(Number(m[1]), Number(m[2]), Number(m[3]),
+      m[4] ? Number(m[4]) : 0, m[5] ? Number(m[5]) : 0, m[6] ? Number(m[6]) : 0,);
     if (ts !== null) return ts;
   }
   return null;
 }
-
 export function fmtTime(ts: unknown): string {
   const n = Number(ts);
   if (!Number.isFinite(n)) return "?";
@@ -101,21 +76,16 @@ export function fmtTime(ts: unknown): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} `
     + `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
-
 export function dayStart(ts: number): number {
   const d = new Date(ts * 1000);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000;
 }
-
 // ------------------------------------------------------------
 // 自然语言快速添加
 // ------------------------------------------------------------
-
 const CN_DIGITS: Record<string, number> = {
-  零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4,
-  五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+  零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
 };
-
 function cnInt(sIn: unknown): number {
   const s = String(sIn ?? "").trim();
   if (!s) return -1;
@@ -130,21 +100,14 @@ function cnInt(sIn: unknown): number {
   if (s.length === 1 && s in CN_DIGITS) return CN_DIGITS[s];
   return -1;
 }
-
 function pyWeekday(d: Date): number {
   return (d.getDay() + 6) % 7; // Monday = 0
 }
-
 function addDays(d: Date, n: number): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n,
-    d.getHours(), d.getMinutes(), d.getSeconds());
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes(), d.getSeconds());
 }
-
 /** 从一句话里抽出时间，返回 [start_ts, title]；没识别出时间返回 [null, 原文]。 */
-function parseNaturalTime(
-  text: unknown,
-  nowIn?: number,
-): [number | null, string] {
+function parseNaturalTime(text: unknown, nowIn?: number,): [number | null, string] {
   const raw = String(text ?? "").trim();
   if (!raw) return [null, ""];
   const now = num(nowIn, Date.now() / 1000);
@@ -154,7 +117,6 @@ function parseNaturalTime(
   let hour: number | null = null;
   let minute: number | null = null;
   let rest = raw;
-
   let ampm = "";
   let m = /(下午|晚上|傍晚|夜里|中午)/.exec(rest);
   if (m) {
@@ -167,16 +129,13 @@ function parseNaturalTime(
       rest = rest.slice(0, m.index) + " " + rest.slice(m.index + m[0].length);
     }
   }
-
-  for (const [word, delta] of [["大后天", 3], ["后天", 2], ["明天", 1],
-    ["今天", 0], ["今晚", 0]] as Array<[string, number]>) {
+  for (const [word, delta] of [["大后天", 3], ["后天", 2], ["明天", 1], ["今天", 0], ["今晚", 0]] as Array<[string, number]>) {
     if (rest.includes(word)) {
       rest = rest.replace(word, " ");
       day = addDays(base, delta);
       break;
     }
   }
-
   if (day === null) {
     m = /(下)?(?:周|星期|礼拜)([一二三四五六日天1-7])/.exec(rest);
     if (m) {
@@ -190,7 +149,6 @@ function parseNaturalTime(
       weekdayGiven = true;
     }
   }
-
   if (day === null) {
     m = /(\d{1,2}|[一二三四五六七八九十]+)\s*月\s*(\d{1,2}|[一二三四五六七八九十]+)\s*[日号]?/.exec(rest);
     if (m) {
@@ -203,7 +161,6 @@ function parseNaturalTime(
       }
     }
   }
-
   m = /(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/.exec(rest);
   if (m) {
     hour = parseInt(m[1], 10);
@@ -220,7 +177,6 @@ function parseNaturalTime(
       rest = rest.slice(0, m.index) + " " + rest.slice(m.index + m[0].length);
     }
   }
-
   if (hour !== null) {
     if (hour < 0 || hour > 23 || minute === null || minute < 0 || minute > 59) {
       hour = null;
@@ -231,13 +187,11 @@ function parseNaturalTime(
       hour = 0;
     }
   }
-
   if (day === null && hour === null) return [null, raw];
   if (hour === null) {
     hour = 9;
     minute = 0;
   }
-
   let cand: Date;
   if (day === null) {
     cand = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour, minute!, 0, 0);
@@ -246,25 +200,21 @@ function parseNaturalTime(
     cand = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute!, 0, 0);
     if (weekdayGiven && cand.getTime() / 1000 <= now + 60) cand = addDays(cand, 7);
   }
-
   let title = rest.replace(/\s+/g, " ").trim();
   title = title.replace(/^[\s,，。;；:：\-—]+/, "");
   title = title.replace(/^(在|于)\s*/, "");
   if (!title) title = "新日程";
   return [cand.getTime() / 1000, title];
 }
-
 /** 按自然语言创建一条 1 小时的日程（默认提前 10 分钟提醒）。 */
 export function createQuickEvent(text: unknown, nowIn?: number): Dict {
   const [start, title] = parseNaturalTime(text, nowIn);
   if (start === null) throw new Error("没识别出时间，试试「明天 10 点 开会」");
   return createEvent({ title, start_at: start, end_at: start + 3600, remind_before: 600 });
 }
-
 // ------------------------------------------------------------
 // 重复规则
 // ------------------------------------------------------------
-
 interface Rule {
   freq: string;
   interval: number;
@@ -272,7 +222,6 @@ interface Rule {
   bymonthday: number[];
   until: number;
 }
-
 function parseUntil(v: unknown): number {
   const s = String(v ?? "").trim().toUpperCase();
   const utc = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(s);
@@ -293,14 +242,11 @@ function parseUntil(v: unknown): number {
   }
   return 0;
 }
-
 function parseRRule(rawIn: unknown): Rule | null {
   let s = String(rawIn ?? "").trim();
   if (!s) return null;
   const low = s.toLowerCase();
-  if (low === "daily" || low === "weekly" || low === "monthly") {
-    s = "FREQ=" + low.toUpperCase();
-  }
+  if (low === "daily" || low === "weekly" || low === "monthly") s = "FREQ=" + low.toUpperCase();
   const out: Rule = { freq: "", interval: 1, byday: [], bymonthday: [], until: 0 };
   for (const part of s.toUpperCase().split(";")) {
     if (!part.includes("=")) continue;
@@ -325,23 +271,15 @@ function parseRRule(rawIn: unknown): Rule | null {
   if (!["DAILY", "WEEKLY", "MONTHLY"].includes(out.freq)) return null;
   return out;
 }
-
 function addMonths(y: number, m: number, n: number): [number, number] {
   const total = y * 12 + (m - 1) + n;
   return [Math.floor(total / 12), (total % 12) + 1];
 }
-
 /** 生成 [range_start, range_end) 内的重复起始时间。 */
-function iterStarts(
-  dtstart: Date,
-  rule: Rule,
-  rangeStart: number,
-  rangeEnd: number,
-): number[] {
+function iterStarts(dtstart: Date, rule: Rule, rangeStart: number, rangeEnd: number,): number[] {
   const freq = rule.freq;
   const step = rule.interval;
   const out: number[] = [];
-
   if (freq === "DAILY") {
     let cur = new Date(dtstart);
     const curTs = cur.getTime() / 1000;
@@ -356,7 +294,6 @@ function iterStarts(
     }
     return out;
   }
-
   if (freq === "WEEKLY") {
     const byday = rule.byday.length ? rule.byday : [pyWeekday(dtstart)];
     let anchor = addDays(dtstart, -pyWeekday(dtstart));
@@ -377,7 +314,6 @@ function iterStarts(
     }
     return [...new Set(out)].sort((a, b) => a - b);
   }
-
   // MONTHLY
   const day = rule.bymonthday.length ? rule.bymonthday[0] : dtstart.getDate();
   let y = dtstart.getFullYear();
@@ -385,9 +321,7 @@ function iterStarts(
   const rsYear = new Date(rangeStart * 1000).getFullYear();
   const rsMonth = new Date(rangeStart * 1000).getMonth() + 1;
   const diff = (rsYear - y) * 12 + (rsMonth - m);
-  if (diff > 0) {
-    [y, m] = addMonths(y, m, Math.max(0, Math.floor(diff / step)) * step);
-  }
+  if (diff > 0) [y, m] = addMonths(y, m, Math.max(0, Math.floor(diff / step)) * step);
   const reYear = new Date(rangeEnd * 1000).getFullYear();
   const reMonth = new Date(rangeEnd * 1000).getMonth() + 1;
   while (out.length < MAX_OCCURRENCES) {
@@ -401,23 +335,16 @@ function iterStarts(
   }
   return out;
 }
-
 // ------------------------------------------------------------
 // 存取
 // ------------------------------------------------------------
-
 export function getEvent(eid: unknown): Dict | null {
   return rowOne("SELECT * FROM events WHERE id=?", [String(eid ?? "")]);
 }
-
 function exdates(eid: unknown): Set<number> {
-  const rows = rowList(
-    "SELECT occurrence_at FROM event_exdates WHERE event_id=?",
-    [String(eid ?? "")],
-  );
+  const rows = rowList("SELECT occurrence_at FROM event_exdates WHERE event_id=?", [String(eid ?? "")],);
   return new Set(rows.map((r) => num(r["occurrence_at"])));
 }
-
 function occurrences(ev: Dict, rangeStart: number, rangeEnd: number): number[] {
   const start = num(ev["start_at"]);
   const end = num(ev["end_at"], start) || start;
@@ -434,20 +361,13 @@ function occurrences(ev: Dict, rangeStart: number, rangeEnd: number): number[] {
   const ex = exdates(ev["id"]);
   return starts.filter((s) => !ex.has(s) && s + duration > rangeStart);
 }
-
 /** 列出区间内的日程（重复事件会展开成多条 occurrence）。 */
 export function listEvents(rangeStart: number, rangeEnd: number): Dict[] {
   if (rangeEnd <= rangeStart) return [];
-  const rows = rowList(
-    "SELECT * FROM events WHERE status='active' AND start_at < ? ORDER BY start_at",
-    [rangeEnd],
-  );
+  const rows = rowList("SELECT * FROM events WHERE status='active' AND start_at < ? ORDER BY start_at", [rangeEnd],);
   const out: Dict[] = [];
   for (const ev of rows) {
-    const duration = Math.max(
-      1,
-      (num(ev["end_at"], 0) || num(ev["start_at"])) - num(ev["start_at"]),
-    );
+    const duration = Math.max(1, (num(ev["end_at"], 0) || num(ev["start_at"])) - num(ev["start_at"]),);
     for (const occ of occurrences(ev, rangeStart, rangeEnd)) {
       const item: Dict = { ...ev };
       item["occurrence_at"] = occ;
@@ -458,7 +378,6 @@ export function listEvents(rangeStart: number, rangeEnd: number): Dict[] {
   out.sort((a, b) => num(a["occurrence_at"]) - num(b["occurrence_at"]));
   return out;
 }
-
 /** 返回与 [start_at, end_at) 重叠的日程（最多 5 条）。 */
 function findConflicts(startAt: number, endAt: number, excludeId = ""): Dict[] {
   const items = listEvents(startAt - 7 * 86400, endAt + 7 * 86400);
@@ -472,7 +391,6 @@ function findConflicts(startAt: number, endAt: number, excludeId = ""): Dict[] {
   }
   return hits;
 }
-
 interface CreateEventInput {
   title: unknown;
   start_at: unknown;
@@ -487,7 +405,6 @@ interface CreateEventInput {
   source_id?: unknown;
   session_id?: unknown;
 }
-
 export function createEvent(input: CreateEventInput): Dict {
   const title = String(input.title ?? "").trim();
   if (!title) throw new Error("标题不能为空");
@@ -497,21 +414,15 @@ export function createEvent(input: CreateEventInput): Dict {
   let end = input.end_at ? parseTime(input.end_at) : null;
   if (end === null) end = start + (allDay ? 86400 : 3600);
   if (end <= start) throw new Error("结束时间必须晚于开始时间");
-
   const conflict = input.check_conflict === false ? [] : findConflicts(start, end);
   const eid = "e_" + randomBytes(6).toString("hex");
   const now = Date.now() / 1000;
-  db().query(
-    "INSERT INTO events (id,title,notes,start_at,end_at,all_day,location,"
+  db().query("INSERT INTO events (id,title,notes,start_at,end_at,all_day,location,"
     + "rrule,remind_before,status,source,source_id,session_id,created_at,updated_at) "
-    + "VALUES (?,?,?,?,?,?,?,?,?, 'active', ?,?,?, ?,?)",
-  ).run(
+    + "VALUES (?,?,?,?,?,?,?,?,?, 'active', ?,?,?, ?,?)",).run(
     eid, title, String(input.notes ?? ""), start, end, allDay ? 1 : 0,
-    String(input.location ?? ""), String(input.rrule ?? ""),
-    Math.max(0, Math.trunc(num(input.remind_before))),
-    String(input.source || "calendar"), String(input.source_id ?? ""),
-    String(input.session_id ?? ""), now, now,
-  );
+    String(input.location ?? ""), String(input.rrule ?? ""), Math.max(0, Math.trunc(num(input.remind_before))),
+    String(input.source || "calendar"), String(input.source_id ?? ""), String(input.session_id ?? ""), now, now,);
   const ev = getEvent(eid)!;
   ev["_conflicts"] = conflict.map((c) => ({
     id: c["id"], title: c["title"], start_at: c["occurrence_at"],
@@ -520,7 +431,6 @@ export function createEvent(input: CreateEventInput): Dict {
   publish({ type: "calendar_update" });
   return ev;
 }
-
 /** 修改日程；字段非法时忽略该字段。返回更新后的行，找不到返回 null。 */
 export function updateEvent(eidIn: unknown, fields: Dict): Dict | null {
   const eid = String(eidIn ?? "");
@@ -558,7 +468,6 @@ export function updateEvent(eidIn: unknown, fields: Dict): Dict | null {
   publish({ type: "calendar_update" });
   return ev2;
 }
-
 export function deleteEvent(eidIn: unknown): boolean {
   const eid = String(eidIn ?? "");
   const ev = getEvent(eid);
@@ -574,27 +483,18 @@ export function deleteEvent(eidIn: unknown): boolean {
   }
   return false;
 }
-
 /** 把某一次重复日程标为排除（EXDATE），不影响整个系列。 */
 export function deleteOccurrence(eid: unknown, occurrenceAt: unknown): boolean {
   if (!getEvent(eid)) return false;
   const key = String(eid ?? "");
   const occ = num(occurrenceAt);
-  db().query("INSERT OR IGNORE INTO event_exdates (event_id, occurrence_at) VALUES (?,?)")
-    .run(key, occ);
-  db().query("DELETE FROM event_fired WHERE event_id=? AND occurrence_at=?")
-    .run(key, occ);
+  db().query("INSERT OR IGNORE INTO event_exdates (event_id, occurrence_at) VALUES (?,?)").run(key, occ);
+  db().query("DELETE FROM event_fired WHERE event_id=? AND occurrence_at=?").run(key, occ);
   publish({ type: "calendar_update" });
   return true;
 }
-
 /** 改「仅这一次」：重复日程挖掉原 occurrence 后建独立的一条；一次性日程直接改时间。 */
-export function moveOccurrence(
-  eidIn: unknown,
-  occurrenceAt: unknown,
-  startAt: unknown,
-  endAt?: unknown,
-): Dict | null {
+export function moveOccurrence(eidIn: unknown, occurrenceAt: unknown, startAt: unknown, endAt?: unknown,): Dict | null {
   const ev = getEvent(eidIn);
   if (!ev) return null;
   const occ = num(occurrenceAt);
@@ -606,29 +506,16 @@ export function moveOccurrence(
   if (String(ev["rrule"] ?? "").trim()) {
     deleteOccurrence(eidIn, occ);
     return createEvent({
-      title: ev["title"],
-      start_at: start,
-      end_at: end,
-      all_day: Boolean(ev["all_day"]),
-      location: ev["location"] ?? "",
-      notes: ev["notes"] ?? "",
-      rrule: "",
-      remind_before: ev["remind_before"] ?? 0,
-      source: String(ev["source"] || "calendar"),
-      source_id: String(ev["source_id"] ?? ""),
-      session_id: String(ev["session_id"] ?? ""),
-      check_conflict: false,
+      title: ev["title"], start_at: start, end_at: end, all_day: Boolean(ev["all_day"]), location: ev["location"] ?? "",
+      notes: ev["notes"] ?? "", rrule: "", remind_before: ev["remind_before"] ?? 0,
+      source: String(ev["source"] || "calendar"), source_id: String(ev["source_id"] ?? ""),
+      session_id: String(ev["session_id"] ?? ""), check_conflict: false,
     });
   }
   return updateEvent(eidIn, { start_at: start, end_at: end });
 }
-
 /** 改「仅这一次」并套用标题 / 地点 / 提醒等字段。 */
-export function updateOccurrence(
-  eidIn: unknown,
-  occurrenceAt: unknown,
-  fields: Dict,
-): Dict | null {
+export function updateOccurrence(eidIn: unknown, occurrenceAt: unknown, fields: Dict,): Dict | null {
   const ev = getEvent(eidIn);
   if (!ev) return null;
   const occ = num(occurrenceAt);
@@ -646,21 +533,16 @@ export function updateOccurrence(
   }
   return Object.keys(patch).length ? updateEvent(base["id"], patch) : base;
 }
-
 // ------------------------------------------------------------
 // ICS
 // ------------------------------------------------------------
-
 function icsEsc(s: unknown): string {
   return String(s ?? "").replace(/\\/g, "\\\\").replace(/\r\n/g, "\\n")
     .replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
 }
-
 function icsUnesc(s: unknown): string {
-  return String(s ?? "").replace(/\\n/g, "\n").replace(/\\,/g, ",")
-    .replace(/\\;/g, ";").replace(/\\\\/g, "\\");
+  return String(s ?? "").replace(/\\n/g, "\n").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\");
 }
-
 function icsFold(line: string): string {
   const data = Buffer.from(line, "utf8");
   const out: string[] = [];
@@ -674,20 +556,15 @@ function icsFold(line: string): string {
   out.push(data.subarray(start).toString("utf8"));
   return out.join("\r\n ");
 }
-
 function icsDt(ts: unknown, allDay = false): string {
   const d = new Date(num(ts) * 1000);
   const date = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
   if (allDay) return date;
   return date + `T${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
 }
-
 /** 导出全部 active 日程；重复日程保留 RRULE + EXDATE。 */
 export function exportIcs(limit = 5000): string {
-  const rows = rowList(
-    "SELECT * FROM events WHERE status='active' ORDER BY start_at LIMIT ?",
-    [Math.trunc(limit)],
-  );
+  const rows = rowList("SELECT * FROM events WHERE status='active' ORDER BY start_at LIMIT ?", [Math.trunc(limit)],);
   const exMap = new Map<string, number[]>();
   for (const r of rowList("SELECT event_id, occurrence_at FROM event_exdates")) {
     const key = String(r["event_id"]);
@@ -726,13 +603,11 @@ export function exportIcs(limit = 5000): string {
   lines.push("END:VCALENDAR");
   return lines.map(icsFold).join("\r\n") + "\r\n";
 }
-
 function icsUnfold(text: string): string[] {
   let s = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   s = s.replace(/\n[ \t]/g, "");
   return s.split("\n");
 }
-
 function icsProp(line: string): [string, Dict, string] {
   const idx = line.indexOf(":");
   const head = idx >= 0 ? line.slice(0, idx) : line;
@@ -746,33 +621,24 @@ function icsProp(line: string): [string, Dict, string] {
   }
   return [parts[0].trim().toUpperCase(), params, value];
 }
-
 function icsTime(value: unknown): number | null {
   const v = String(value ?? "").trim();
   if (!v) return null;
   if (v.toUpperCase().endsWith("Z")) {
     const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(v);
     if (!m) return null;
-    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
-      Number(m[4]), Number(m[5]), Number(m[6])) / 1000;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])) / 1000;
   }
   if (v.length === 8) {
     const m = /^(\d{4})(\d{2})(\d{2})$/.exec(v);
     return m ? localTs(Number(m[1]), Number(m[2]), Number(m[3])) : null;
   }
   let m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(v);
-  if (m) {
-    return localTs(Number(m[1]), Number(m[2]), Number(m[3]),
-      Number(m[4]), Number(m[5]), Number(m[6]));
-  }
+  if (m) return localTs(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
   m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})$/.exec(v);
-  if (m) {
-    return localTs(Number(m[1]), Number(m[2]), Number(m[3]),
-      Number(m[4]), Number(m[5]), 0);
-  }
+  if (m) return localTs(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), 0);
   return null;
 }
-
 function icsRRule(raw: unknown): string {
   const rule = parseRRule(raw);
   if (!rule) return "";
@@ -783,9 +649,7 @@ function icsRRule(raw: unknown): string {
   if (rule.until) out += ";UNTIL=" + icsDt(rule.until);
   return out;
 }
-
 type IcsTuple = [string, Dict];
-
 interface IcsEvent {
   SUMMARY?: IcsTuple;
   DTSTART?: IcsTuple;
@@ -797,7 +661,6 @@ interface IcsEvent {
   UID?: IcsTuple;
   EXDATE?: Array<[string, Dict]>;
 }
-
 function importOneIcs(ev: IcsEvent): boolean {
   const summary = ev.SUMMARY ?? ["", {}];
   const startRaw = ev.DTSTART;
@@ -818,26 +681,13 @@ function importOneIcs(ev: IcsEvent): boolean {
   }
   if (end <= start) end = start + (allDay ? 86400 : 3600);
   const title = icsUnesc(summary[0]).trim() || "（未命名日程）";
-  const exists = rowOne(
-    "SELECT id FROM events WHERE status='active' AND title=? AND ABS(start_at-?)<1",
-    [title, start],
-  );
+  const exists = rowOne("SELECT id FROM events WHERE status='active' AND title=? AND ABS(start_at-?)<1", [title, start],);
   if (exists) return false;
   createEvent({
-    title,
-    start_at: start,
-    end_at: end,
-    all_day: allDay,
-    location: icsUnesc(ev.LOCATION?.[0]),
-    notes: icsUnesc(ev.DESCRIPTION?.[0]),
-    rrule: icsRRule(ev.RRULE?.[0]),
-    remind_before: 600,
-    check_conflict: false,
+    title, start_at: start, end_at: end, all_day: allDay, location: icsUnesc(ev.LOCATION?.[0]),
+    notes: icsUnesc(ev.DESCRIPTION?.[0]), rrule: icsRRule(ev.RRULE?.[0]), remind_before: 600, check_conflict: false,
   });
-  const newEv = rowOne(
-    "SELECT id FROM events WHERE status='active' AND title=? AND ABS(start_at-?)<1",
-    [title, start],
-  );
+  const newEv = rowOne("SELECT id FROM events WHERE status='active' AND title=? AND ABS(start_at-?)<1", [title, start],);
   if (newEv) {
     for (const [value] of ev.EXDATE ?? []) {
       for (const piece of String(value ?? "").split(",")) {
@@ -848,7 +698,6 @@ function importOneIcs(ev: IcsEvent): boolean {
   }
   return true;
 }
-
 /** 导入 ICS 文本；返回 {created, skipped, errors}。 */
 export function importIcs(text: unknown): Dict {
   let created = 0;
@@ -878,61 +727,39 @@ export function importIcs(text: unknown): Dict {
     const [name, params, value] = icsProp(line);
     if (name === "EXDATE") {
       (cur.EXDATE ??= []).push([value, params]);
-    } else if (["SUMMARY", "DTSTART", "DTEND", "DURATION",
-      "LOCATION", "DESCRIPTION", "RRULE", "UID"].includes(name)) {
+    } else if (["SUMMARY", "DTSTART", "DTEND", "DURATION", "LOCATION", "DESCRIPTION", "RRULE", "UID"].includes(name)) {
       (cur as Record<string, unknown>)[name] = [value, params];
     }
   }
   return { created, skipped, errors: errors.slice(0, 5) };
 }
-
 // ------------------------------------------------------------
 // 任务截止日程
 // ------------------------------------------------------------
-
 /** 给任务建一条截止日程。 */
-export function bindTaskEvent(
-  taskId: unknown,
-  title: unknown,
-  dueAt: unknown,
-  remindBefore = 600,
-  sessionId = "",
-  notes = "",
-): Dict | null {
+export function bindTaskEvent(taskId: unknown, title: unknown, dueAt: unknown, remindBefore = 600, sessionId = "",
+  notes = "",): Dict | null {
   const start = parseTime(dueAt);
   if (start === null) return null;
   return createEvent({
-    title: "任务截止：" + String(title ?? "").trim(),
-    start_at: start,
-    end_at: start + 60,
+    title: "任务截止：" + String(title ?? "").trim(), start_at: start, end_at: start + 60,
     notes: String(notes || `任务：${String(title ?? "")}`),
-    remind_before: Math.max(0, Math.trunc(num(remindBefore))),
-    source: "task",
-    source_id: String(taskId ?? ""),
-    session_id: String(sessionId ?? ""),
-    check_conflict: false,
+    remind_before: Math.max(0, Math.trunc(num(remindBefore))), source: "task", source_id: String(taskId ?? ""),
+    session_id: String(sessionId ?? ""), check_conflict: false,
   });
 }
-
 /** 任务完成 / 取消后关掉对应日程，避免到期还提醒。 */
 export function closeTaskEvent(taskId: unknown): number {
-  const res = db().query(
-    "UPDATE events SET status='done', updated_at=? "
-    + "WHERE source='task' AND source_id=? AND status='active'",
-  ).run(Date.now() / 1000, String(taskId ?? ""));
+  const res = db().query("UPDATE events SET status='done', updated_at=? "
+    + "WHERE source='task' AND source_id=? AND status='active'",).run(Date.now() / 1000, String(taskId ?? ""));
   return Number(res.changes) || 0;
 }
-
 /** 删除任务时连带删掉它的截止日程。 */
 export function deleteTaskEvent(taskId: unknown): number {
-  const rows = rowList(
-    "SELECT id FROM events WHERE source='task' AND source_id=?",
-    [String(taskId ?? "")],
-  );
+  const rows = rowList("SELECT id FROM events WHERE source='task' AND source_id=?", [String(taskId ?? "")],);
   for (const row of rows) deleteEvent(row["id"]);
   return rows.length;
 }
-
 /** 手动清理：删除已经结束的一次性日程（重复日程保留）。 */
 export function purgeExpired(before?: unknown): number {
   const cutoff = String(before ?? "").trim()
@@ -942,20 +769,17 @@ export function purgeExpired(before?: unknown): number {
   for (const row of rows) deleteEvent(row["id"]);
   return rows.length;
 }
-
 /** 旧提醒下一次触发时间；没有下一次（一次性且已过）返回 0。 */
 export function nextOccurrenceAt(ev: Dict, after: number): number {
   const occ = occurrences(ev, after + 1, after + 370 * 86400);
   return occ.length ? occ[0] : 0;
 }
-
 function legacyRepeat(ev: Dict): "" | "daily" | "weekly" {
   const rule = String(ev["rrule"] ?? "").toUpperCase();
   if (rule.includes("FREQ=DAILY")) return "daily";
   if (rule.includes("FREQ=WEEKLY")) return "weekly";
   return "";
 }
-
 /**
  * 把一条旧提醒同步成 Windows 计划任务；关掉系统通知 / 已过期时注销。
  * 新增、修改、删除、启动清理都走这里，避免「删了还弹、改时间按旧时间弹」。
@@ -969,13 +793,10 @@ export function syncLegacyNotify(ev: Dict): boolean {
     notify.cleanupPayload(key);
     return false;
   }
-  const [ok] = notify.register(
-    key, new Date(next * 1000), String(ev["title"] ?? "提醒"),
-    String(ev["notes"] ?? ""), legacyRepeat(ev),
-  );
+  const [ok] = notify.register(key, new Date(next * 1000), String(ev["title"] ?? "提醒"),
+    String(ev["notes"] ?? ""), legacyRepeat(ev),);
   return ok;
 }
-
 /**
  * 提醒总开关 / 系统通知开关变化后，同步旧提醒的 Windows 计划任务。
  * 返回仍然保留的提醒 key（供启动清理使用）。批量注册只起一次 PowerShell。
@@ -984,9 +805,7 @@ export async function applySystemSwitch(): Promise<Set<string>> {
   const keep = new Set<string>();
   if (!notify.available()) return keep;
   const on = systemRemindersOn();
-  const rows = rowList(
-    "SELECT * FROM events WHERE status='active' AND source='legacy_reminder'",
-  );
+  const rows = rowList("SELECT * FROM events WHERE status='active' AND source='legacy_reminder'",);
   const drop: string[] = [];
   const items: notify.RegisterItem[] = [];
   rows.forEach((ev) => {
@@ -998,10 +817,7 @@ export async function applySystemSwitch(): Promise<Set<string>> {
       return;
     }
     items.push({
-      id: key,
-      at: new Date(next * 1000),
-      title: String(ev["title"] ?? "提醒"),
-      text: String(ev["notes"] ?? ""),
+      id: key, at: new Date(next * 1000), title: String(ev["title"] ?? "提醒"), text: String(ev["notes"] ?? ""),
       repeat: legacyRepeat(ev),
     });
     // 注册失败也保留：启动清理不该把可能仍然有效的旧任务删掉。
@@ -1011,7 +827,6 @@ export async function applySystemSwitch(): Promise<Set<string>> {
   await notify.unregisterMany(drop);
   return keep;
 }
-
 interface DueReminder {
   event_id: string;
   title: string;
@@ -1021,7 +836,6 @@ interface DueReminder {
   occurrence_at: number;
   legacy: boolean;
 }
-
 /**
  * 找出该提醒、且还没提醒过的日程（由调度器每 15 秒调用）。
  *
@@ -1032,10 +846,8 @@ interface DueReminder {
 export function dueReminders(nowIn?: number): DueReminder[] {
   const now = Number(nowIn) || Date.now() / 1000;
   const conn = db();
-  const rows = conn.query(
-    "SELECT * FROM events WHERE status='active' AND "
-    + "(remind_before > 0 OR source='legacy_reminder' OR session_id != '')",
-  ).all() as Dict[];
+  const rows = conn.query("SELECT * FROM events WHERE status='active' AND "
+    + "(remind_before > 0 OR source='legacy_reminder' OR session_id != '')",).all() as Dict[];
   const out: DueReminder[] = [];
   for (const ev of rows) {
     const isLegacy = ev["source"] === "legacy_reminder";
@@ -1046,11 +858,9 @@ export function dueReminders(nowIn?: number): DueReminder[] {
       } else if (!(occ <= now && now < occ + 900)) {
         continue;
       }
-      const ins = conn.query(
-        "INSERT OR IGNORE INTO event_fired (event_id,occurrence_at,fired_at) VALUES (?,?,?)",
+      const ins = conn.query("INSERT OR IGNORE INTO event_fired (event_id,occurrence_at,fired_at) VALUES (?,?,?)",
       ).run(String(ev["id"]), occ, now);
       if (!Number(ins.changes)) continue;
-
       let text: string;
       if (isLegacy) {
         text = String(ev["notes"] ?? "").trim() || "时间到了";
@@ -1065,13 +875,8 @@ export function dueReminders(nowIn?: number): DueReminder[] {
         if (notes) text += `\n${notes}`;
       }
       out.push({
-        event_id: String(ev["id"]),
-        title: String(ev["title"] ?? "提醒"),
-        text,
-        session_id: String(ev["session_id"] ?? ""),
-        source_id: String(ev["source_id"] ?? ""),
-        occurrence_at: occ,
-        legacy: isLegacy,
+        event_id: String(ev["id"]), title: String(ev["title"] ?? "提醒"), text, session_id: String(ev["session_id"] ?? ""),
+        source_id: String(ev["source_id"] ?? ""), occurrence_at: occ, legacy: isLegacy,
       });
     }
   }

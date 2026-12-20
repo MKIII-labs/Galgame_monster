@@ -18,9 +18,7 @@ import { llmJson } from "./llm/json.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
 import { arrOf, isDict } from "@gm/shared/util";
 import { intOr as intOrCfg } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const PROFILE_KB_NAME = "用户画像";
 export const MAX_KB_PROMPT = 2000;
 const PICK_THRESHOLD = 40;
@@ -35,31 +33,16 @@ const WORLD_MAX_CHARS = 9000;
 const MEMORY_INDEX_LINES = 200;
 const MEMORY_INDEX_BYTES = 25000;
 const EDGE_FACT_MAX = 200;
-
 const PINNED_CATEGORIES = ["规则", "能力", "力量"];
-
-export const RELATIONS: Array<[string, string, string]> = [
-  ["related", "相关", "一般关联（默认）"],
-  ["isa", "上下位", "A 属于 / 是 B 的一种"],
-  ["partof", "组成", "A 是 B 的组成部分"],
-  ["attribute", "属性", "B 是 A 的特征 / 属性"],
-  ["same", "同义", "A 与 B 等价 / 同指"],
-  ["opposite", "对立", "A 与 B 相反 / 互斥"],
-  ["instance", "例证", "B 是 A 的实例 / 例子"],
-  ["cause", "因果", "A 导致 / 引起 B"],
-  ["condition", "条件", "A 是 B 的前提条件"],
-  ["means", "手段", "通过 A 达成 B"],
-  ["purpose", "目的", "A 是为了 B"],
-];
-
+export const RELATIONS: Array<[string, string, string]> = [["related", "相关", "一般关联（默认）"], ["isa", "上下位", "A 属于 / 是 B 的一种"],
+  ["partof", "组成", "A 是 B 的组成部分"], ["attribute", "属性", "B 是 A 的特征 / 属性"], ["same", "同义", "A 与 B 等价 / 同指"],
+  ["opposite", "对立", "A 与 B 相反 / 互斥"], ["instance", "例证", "B 是 A 的实例 / 例子"], ["cause", "因果", "A 导致 / 引起 B"],
+  ["condition", "条件", "A 是 B 的前提条件"], ["means", "手段", "通过 A 达成 B"], ["purpose", "目的", "A 是为了 B"], ];
 const LEGACY_RELATION_LABEL: Record<string, string> = { sequence: "顺承", turn: "转折" };
-const RELATION_LABEL: Record<string, string> = Object.fromEntries(
-  RELATIONS.map(([c, lb]) => [c, lb]),
-);
+const RELATION_LABEL: Record<string, string> = Object.fromEntries(RELATIONS.map(([c, lb]) => [c, lb]),);
 Object.assign(RELATION_LABEL, LEGACY_RELATION_LABEL);
 const RELATION_CODES = RELATIONS.map(([c]) => c);
 const SYMMETRIC_RELATIONS = new Set(["related", "same", "opposite"]);
-
 const REL_ALIASES: Record<string, string> = {
   相关: "related", 关联: "related", 有关: "related", related: "related",
   上下位: "isa", 属于: "isa", 是一: "isa", 包含: "isa", isa: "isa", subclass: "isa",
@@ -71,26 +54,19 @@ const REL_ALIASES: Record<string, string> = {
   因果: "cause", 导致: "cause", 引起: "cause", 因为: "cause", cause: "cause", causes: "cause",
   条件: "condition", 前提: "condition", condition: "condition",
   顺承: "related", 先于: "related", 然后: "related", 接着: "related", sequence: "related",
-  手段: "means", 方法: "means", 方式: "means", 通过: "means", means: "means",
-  目的: "purpose", 为了: "purpose", purpose: "purpose",
+  手段: "means", 方法: "means", 方式: "means", 通过: "means", means: "means", 目的: "purpose", 为了: "purpose", purpose: "purpose",
   转折: "related", 但是: "related", 让步: "related", turn: "related",
 };
-
 // ---------------- 节点外观 ----------------
-
 const NODE_SIZE_MIN = 8;
 const NODE_SIZE_MAX = 60;
-
 const NODE_PALETTE: Record<string, string> = {
-  red: "#e5484d", orange: "#e8890c", yellow: "#d9a406",
-  green: "#30a46c", teal: "#12a594", blue: "#4d6bfe",
+  red: "#e5484d", orange: "#e8890c", yellow: "#d9a406", green: "#30a46c", teal: "#12a594", blue: "#4d6bfe",
   purple: "#8e4ec6", pink: "#d6409f", gray: "#8b8d98",
 };
 const PALETTE_ALIASES: Record<string, string> = {
-  红: "red", 橙: "orange", 黄: "yellow", 绿: "green",
-  青: "teal", 蓝: "blue", 紫: "purple", 粉: "pink", 灰: "gray",
+  红: "red", 橙: "orange", 黄: "yellow", 绿: "green", 青: "teal", 蓝: "blue", 紫: "purple", 粉: "pink", 灰: "gray",
 };
-
 /** 把颜色归一成 hex；无法识别返回 null（不设颜色 / 恢复默认）。 */
 function normalizeColor(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
@@ -106,7 +82,6 @@ function normalizeColor(raw: unknown): string | null {
   if (/^[0-9a-f]{3}$/.test(s)) return "#" + s.split("").map((ch) => ch + ch).join("");
   return null;
 }
-
 /** 把节点大小夹紧到 [8,60] 的整数；非法 / 空返回 null。 */
 function normalizeSize(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === "") return null;
@@ -115,11 +90,9 @@ function normalizeSize(raw: unknown): number | null {
   const n = Math.trunc(pyRoundTo(f, 0));
   return Math.max(NODE_SIZE_MIN, Math.min(NODE_SIZE_MAX, n));
 }
-
 function isSymmetric(code: unknown): boolean {
   return SYMMETRIC_RELATIONS.has(String(code ?? ""));
 }
-
 function normalizeRelation(raw: unknown): string {
   const text = raw ? String(raw).trim().toLowerCase().replace(/ /g, "").replace(/-/g, "_") : "";
   if (!text) return "related";
@@ -130,32 +103,25 @@ function normalizeRelation(raw: unknown): string {
   }
   return "related";
 }
-
 function relationLabel(code: unknown): string {
   return RELATION_LABEL[String(code ?? "")] ?? "相关";
 }
-
 // ---------------- 知识库读写 ----------------
-
 function newId(prefix: string): string {
   return prefix + randomBytes(5).toString("hex").slice(0, 10);
 }
-
 function ensureKbDir(): void {
   mkdirSync(KB_DIR, { recursive: true });
 }
-
 function saveKbIndex(index: Dict): void {
   ensureKbDir();
   writeJson(KB_INDEX, index);
 }
-
 export function isProfileKb(kbId: unknown): boolean {
   const id = String(kbId ?? "");
   const item = loadKbIndex().kbs.find((k) => String(k["id"] ?? "") === id);
   return Boolean(item && item["name"] === PROFILE_KB_NAME);
 }
-
 export function saveKb(kb: Dict): void {
   ensureKbDir();
   kb["updated_at"] = Date.now() / 1000;
@@ -172,33 +138,21 @@ export function saveKb(kb: Dict): void {
   }
   saveKbIndex(idx);
 }
-
 export function newKb(name: unknown): Dict {
   const now = Date.now() / 1000;
   const kb: Dict = {
-    id: newId("kb_"),
-    name: String(name ?? "").trim() || "未命名知识库",
-    prompt: "",
-    families: [],
-    layout_mode: "stable",
-    layout_version: 1,
-    nodes: [],
-    edges: [],
-    graph: defaultGraph(),
-    created_at: now,
-    updated_at: now,
+    id: newId("kb_"), name: String(name ?? "").trim() || "未命名知识库", prompt: "", families: [], layout_mode: "stable",
+    layout_version: 1, nodes: [], edges: [], graph: defaultGraph(), created_at: now, updated_at: now,
   };
   saveKb(kb);
   const idx = loadKbIndex() as unknown as Dict;
   idx["kbs"] = arrOf(idx["kbs"]);
   (idx["kbs"] as unknown[]).push({
-    id: kb["id"], name: kb["name"], ai_write: true,
-    created_at: now, updated_at: now, node_count: 0,
+    id: kb["id"], name: kb["name"], ai_write: true, created_at: now, updated_at: now, node_count: 0,
   });
   saveKbIndex(idx);
   return kb;
 }
-
 export function deleteKb(kbId: unknown): boolean {
   const id = String(kbId ?? "");
   if (isProfileKb(id)) return false;
@@ -217,12 +171,9 @@ export function deleteKb(kbId: unknown): boolean {
       changed = true;
     }
   }
-  if (changed) {
-    for (const s of data.sessions) saveSession(s);
-  }
+  if (changed) for (const s of data.sessions) saveSession(s);
   return true;
 }
-
 export function setKbWrite(kbId: unknown, enabled: unknown): Dict {
   const idx = loadKbIndex() as unknown as Dict;
   idx["kbs"] = arrOf(idx["kbs"]);
@@ -235,7 +186,6 @@ export function setKbWrite(kbId: unknown, enabled: unknown): Dict {
   saveKbIndex(idx);
   return idx;
 }
-
 /** 返回「用户画像」知识库 id（不存在则创建）。 */
 export function getProfileKb(): string {
   const idx = loadKbIndex();
@@ -244,7 +194,6 @@ export function getProfileKb(): string {
   }
   return String(newKb(PROFILE_KB_NAME)["id"] ?? "");
 }
-
 /** 只查索引、不创建（提示词装配不该顺手新建库）。 */
 export function profileKbId(): string {
   for (const item of loadKbIndex().kbs) {
@@ -252,9 +201,7 @@ export function profileKbId(): string {
   }
   return "";
 }
-
 // ---------------- 节点构造 ----------------
-
 function cleanAliases(v: unknown): string[] {
   let list: unknown[] = [];
   if (typeof v === "string") list = v.split(/[,，、;；\n]/);
@@ -266,16 +213,10 @@ function cleanAliases(v: unknown): string[] {
   }
   return out.slice(0, 8);
 }
-
 const KINDS = ["fact", "preference", "person", "event", "task", "concept"];
-const KIND_BY_CAT: Array<[string, RegExp]> = [
-  ["preference", /喜好|偏好|禁忌|习惯|口味|喜欢|讨厌|雷点/],
-  ["person", /人物|角色|朋友|家人|同事|客户|联系人/],
-  ["event", /事件|日程|计划|经历|发生|会议|提醒|行程/],
-  ["task", /任务|待办|todo/i],
-  ["concept", /概念|定理|定义|原理|知识|公式|教材|学科|方法/],
-];
-
+const KIND_BY_CAT: Array<[string, RegExp]> = [["preference", /喜好|偏好|禁忌|习惯|口味|喜欢|讨厌|雷点/],
+  ["person", /人物|角色|朋友|家人|同事|客户|联系人/], ["event", /事件|日程|计划|经历|发生|会议|提醒|行程/], ["task", /任务|待办|todo/i],
+  ["concept", /概念|定理|定义|原理|知识|公式|教材|学科|方法/], ];
 function inferKind(category: unknown): string {
   const cat = String(category ?? "");
   for (const [kind, pat] of KIND_BY_CAT) {
@@ -283,61 +224,37 @@ function inferKind(category: unknown): string {
   }
   return "fact";
 }
-
 interface MakeNodeOpts {
   size?: unknown;
   color?: unknown;
   aliases?: unknown;
   kind?: unknown;
 }
-
-function makeNode(
-  title: unknown,
-  content = "",
-  category = "其他",
-  tags: unknown[] = [],
-  source: unknown = null,
-  opts: MakeNodeOpts = {},
-): Dict {
+function makeNode(title: unknown, content = "", category = "其他", tags: unknown[] = [], source: unknown = null,
+  opts: MakeNodeOpts = {},): Dict {
   const now = Date.now() / 1000;
   const kind = typeof opts.kind === "string" && KINDS.includes(opts.kind)
     ? opts.kind : inferKind(category);
   const node: Dict = {
-    id: newId("n_"),
-    title: String(title ?? "").trim().slice(0, 120),
-    content: content || "",
-    category: category || "其他",
-    tags: tags || [],
-    aliases: cleanAliases(opts.aliases),
-    kind,
-    locked: false,
-    notes: [],
-    x: null,
-    y: null,
-    created_at: now,
-    updated_at: now,
-    source,
+    id: newId("n_"), title: String(title ?? "").trim().slice(0, 120), content: content || "", category: category || "其他",
+    tags: tags || [], aliases: cleanAliases(opts.aliases), kind, locked: false, notes: [], x: null, y: null,
+    created_at: now, updated_at: now, source,
   };
   if (opts.size !== null && opts.size !== undefined) node["size"] = opts.size;
   if (opts.color) node["color"] = opts.color;
   return node;
 }
-
 function appendNodeNote(node: Dict, content: unknown, source = "user"): Dict | null {
   const text = String(content ?? "").trim();
   if (!node || !text || node["locked"]) return null;
   const note: Dict = {
-    id: newId("note_"),
-    content: text.slice(0, 4000),
-    created_at: Date.now() / 1000,
-    source: source || "user",
+    id: newId("note_"), content: text.slice(0, 4000), created_at: Date.now() / 1000, source: source || "user",
   };
   if (!Array.isArray(node["notes"])) node["notes"] = [];
   (node["notes"] as unknown[]).push(note);
   node["updated_at"] = Date.now() / 1000;
   return note;
 }
-
 function applyAppearance(node: Dict, op: Dict): void {
   if ("size" in op) {
     const sz = normalizeSize(op["size"]);
@@ -350,13 +267,10 @@ function applyAppearance(node: Dict, op: Dict): void {
     else delete node["color"];
   }
 }
-
 // ---------------- 检索 ----------------
-
 export function tokenize(text: unknown, limit = 256): Set<string> {
   return new Set(tokens(text, limit));
 }
-
 interface NodeFields {
   title: Set<string>;
   aliases: Set<string>;
@@ -364,7 +278,6 @@ interface NodeFields {
   category: Set<string>;
   body: Set<string>;
 }
-
 function nodeFields(node: Dict): NodeFields {
   const aliases = new Set<string>();
   for (const a of arrOf(node["aliases"])) {
@@ -375,20 +288,11 @@ function nodeFields(node: Dict): NodeFields {
     for (const x of tokenize(t)) tags.add(x);
   }
   return {
-    title: tokenize(node["title"] ?? ""),
-    aliases,
-    tags,
-    category: tokenize(node["category"] ?? ""),
+    title: tokenize(node["title"] ?? ""), aliases, tags, category: tokenize(node["category"] ?? ""),
     body: tokenize(node["content"] ?? ""),
   };
 }
-
-function scoreFields(
-  fields: NodeFields,
-  qTokens: Set<string>,
-  df: Map<string, number> | null = null,
-  total = 0,
-): number {
+function scoreFields(fields: NodeFields, qTokens: Set<string>, df: Map<string, number> | null = null, total = 0,): number {
   let score = 0;
   for (const t of qTokens) {
     let w = 1.0;
@@ -402,18 +306,15 @@ function scoreFields(
   const size = fields.title.size + fields.body.size;
   return score / (1.0 + Math.log(1.0 + size / 200.0));
 }
-
 function clearWinner(cand: Array<[number, Item]>): boolean {
   if (cand.length <= PICK_LIMIT) return true;
   return cand[0][0] >= cand[PICK_LIMIT][0] * 2.0;
 }
-
 interface Item {
   node: Dict;
   scope: string;
   scope_key: string;
 }
-
 /** 每轮「相关记忆」整块的 token 预算。 */
 export function injectBudget(): number {
   let v = INJECT_MAX_TOKENS;
@@ -424,7 +325,6 @@ export function injectBudget(): number {
   }
   return Math.max(300, Math.min(50000, Math.trunc(v)));
 }
-
 function llmPickEnabled(): boolean {
   try {
     return Boolean((loadConfig() as Dict)["memory_llm_pick"]);
@@ -432,17 +332,12 @@ function llmPickEnabled(): boolean {
     return false;
   }
 }
-
-function collectItems(
-  s: Dict,
-  opts: { includeKbs?: boolean; excludePinned?: boolean; includeSession?: boolean } = {},
+function collectItems(s: Dict, opts: { includeKbs?: boolean; excludePinned?: boolean; includeSession?: boolean } = {},
 ): { items: Item[]; edgesMap: Record<string, Dict[]>; nodesMap: Record<string, Record<string, Dict>> } {
   const includeKbs = opts.includeKbs !== false;
   const excludePinned = Boolean(opts.excludePinned);
   const includeSession = opts.includeSession !== false;
-  const skip = (n: Dict): boolean =>
-    excludePinned && PINNED_CATEGORIES.includes(String(n["category"] ?? ""));
-
+  const skip = (n: Dict): boolean => excludePinned && PINNED_CATEGORIES.includes(String(n["category"] ?? ""));
   const pkbId = profileKbId();
   const scopes: Array<[string, string, Dict]> = [];
   if (includeSession) scopes.push(["session", "会话记忆", s]);
@@ -454,7 +349,6 @@ function collectItems(
       if (kb) scopes.push([kbId, String(kb["name"] ?? "") || "知识库", kb as Dict]);
     }
   }
-
   const items: Item[] = [];
   const edgesMap: Record<string, Dict[]> = {};
   const nodesMap: Record<string, Record<string, Dict>> = {};
@@ -486,14 +380,12 @@ function collectItems(
   }
   return { items, edgesMap, nodesMap };
 }
-
 interface MemoryFact {
   title: string;
   category: string;
   content: string;
   scope: string;
 }
-
 /**
  * 给输入优化的事实包用：纯关键词排序，不调模型、不做向量。
  * 只返回真正有词面命中的前 N 条，避免把无关记忆塞进提示词。
@@ -511,8 +403,7 @@ export function memoryFacts(s: Dict, query: unknown, limit = 3): MemoryFact[] {
     for (const t of uniq) df.set(t, (df.get(t) ?? 0) + 1);
   }
   const total = rows.length;
-  const scored = rows
-    .map(([fields, it]) => [scoreFields(fields, q, df, total), it] as [number, Item])
+  const scored = rows.map(([fields, it]) => [scoreFields(fields, q, df, total), it] as [number, Item])
     .sort((a, b) => b[0] - a[0]);
   const out: MemoryFact[] = [];
   const seen = new Set<string>();
@@ -522,44 +413,29 @@ export function memoryFacts(s: Dict, query: unknown, limit = 3): MemoryFact[] {
     if (!title || seen.has(title)) continue;
     seen.add(title);
     out.push({
-      title,
-      category: String(it.node["category"] ?? "其他"),
-      content: String(it.node["content"] ?? "").replace(/\s+/g, " ").slice(0, 200),
-      scope: it.scope || "knowledge",
+      title, category: String(it.node["category"] ?? "其他"),
+      content: String(it.node["content"] ?? "").replace(/\s+/g, " ").slice(0, 200), scope: it.scope || "knowledge",
     });
     if (out.length >= Math.max(1, limit)) break;
   }
   return out;
 }
-
 function pickCacheKey(nodes: Dict[], userText: string): string {
   const h = createHash("sha1");
   h.update(String(userText ?? ""), "utf8");
   for (const n of nodes) h.update(String(n["id"] ?? n["title"] ?? ""), "utf8");
   return h.digest("hex");
 }
-
 const PICK_CACHE = new Map<string, [number, number[]]>();
 const PICK_CACHE_MAX = 64;
 const PICK_TTL = 120.0;
-
 async function chatJson(prompt: string, maxTokens = 800, temperature = 0.2): Promise<unknown> {
   // 记忆挑选是分类任务：先用轻量模型，失败 / 输出不可解析再回退主模型
   return llmJson({
-    cfg: loadConfig(),
-    system: "你是记忆整理助手，只输出 JSON，不要解释。",
-    user: prompt,
-    maxTokens,
-    temperature,
-    useCache: false,
-    useLight: "auto",
-    source: "memory_pick",
-    timeoutSec: 90,
-    retry: false,
-    logTag: "记忆",
+    cfg: loadConfig(), system: "你是记忆整理助手，只输出 JSON，不要解释。", user: prompt, maxTokens, temperature, useCache: false,
+    useLight: "auto", source: "memory_pick", timeoutSec: 90, retry: false, logTag: "记忆",
   });
 }
-
 async function pickRelevant(nodes: Dict[], userText: string): Promise<number[] | null> {
   const key = pickCacheKey(nodes, userText);
   const hit = PICK_CACHE.get(key);
@@ -593,11 +469,7 @@ async function pickRelevant(nodes: Dict[], userText: string): Promise<number[] |
   }
   return out;
 }
-
-async function rankItems(
-  items: Item[],
-  query: string,
-  allowModel = true,
+async function rankItems(items: Item[], query: string, allowModel = true,
 ): Promise<{ chosen: Array<[number, Item]>; q: Set<string>; usedModel: boolean }> {
   const q = new Set(tokens(query, 24));
   if (!q.size || !items.length) return { chosen: [], q, usedModel: false };
@@ -638,11 +510,9 @@ async function rankItems(
   }
   return { chosen: cand.slice(0, PICK_LIMIT), q, usedModel: false };
 }
-
 const VEC_MIN = 0.35;
 const VEC_WEIGHT = 0.55;
 const VEC_CACHE: { sig: string; mat: number[][] | null } = { sig: "", mat: null };
-
 /** 参与向量化的文本：标题 + 别名 + 分类 + 正文前 300 字。 */
 function vecText(node: Dict): string {
   const parts = [String(node["title"] ?? ""), String(node["category"] ?? "")];
@@ -651,7 +521,6 @@ function vecText(node: Dict): string {
   parts.push(String(node["content"] ?? "").slice(0, 300));
   return parts.filter(Boolean).join("\n").trim();
 }
-
 /** 候选节点 → 余弦相似度；模型不可用返回 null。 */
 async function vecScores(items: Item[], query: string): Promise<Map<string, number> | null> {
   if (!modelReady() || !items.length) return null;
@@ -683,13 +552,8 @@ async function vecScores(items: Item[], query: string): Promise<Map<string, numb
     return null;
   }
 }
-
-function expandNeighbors(
-  chosen: Array<[number, Item]>,
-  edgesMap: Record<string, Dict[]>,
-  nodesMap: Record<string, Record<string, Dict>>,
-  limit = NEIGHBOR_LIMIT,
-): Array<[number, Item, string]> {
+function expandNeighbors(chosen: Array<[number, Item]>, edgesMap: Record<string, Dict[]>,
+  nodesMap: Record<string, Record<string, Dict>>, limit = NEIGHBOR_LIMIT,): Array<[number, Item, string]> {
   const out: Array<[number, Item, string]> = [];
   const seen = new Set(chosen.map(([, it]) => String(it.node["id"] ?? "")));
   for (const [score, it] of chosen) {
@@ -714,27 +578,19 @@ function expandNeighbors(
   }
   return out;
 }
-
-function mergeRanked(
-  chosen: Array<[number, Item]>,
-  neighbors: Array<[number, Item, string]>,
-  limit = PICK_LIMIT,
-  matchKeep = MATCH_KEEP,
-): Array<[number, Item, string, string]> {
+function mergeRanked(chosen: Array<[number, Item]>, neighbors: Array<[number, Item, string]>, limit = PICK_LIMIT,
+  matchKeep = MATCH_KEEP,): Array<[number, Item, string, string]> {
   const ordered: Array<[number, Item, string, string]> =
     chosen.slice(0, matchKeep).map(([sc, it]) => [sc, it, "", "match"]);
-  const rest: Array<[number, Item, string, string]> =
-    chosen.slice(matchKeep).map(([sc, it]) => [sc, it, "", "match"]);
+  const rest: Array<[number, Item, string, string]> = chosen.slice(matchKeep).map(([sc, it]) => [sc, it, "", "match"]);
   rest.push(...neighbors.map(([sc, it, rel]) => [sc, it, rel, "neighbor"] as [number, Item, string, string]));
   rest.sort((a, b) => b[0] - a[0]);
   return ordered.concat(rest).slice(0, limit);
 }
-
 /** Python str(float) 形式：整数补 .0。 */
 function pyFloatStr(x: number): string {
   return Number.isInteger(x) ? `${x}.0` : String(x);
 }
-
 function injectLine(node: Dict, score: number | null = null, relation = ""): string {
   const content = clipText(String(node["content"] ?? "").trim(), INJECT_NODE_CHARS, "…");
   const cat = String(node["category"] ?? "其他");
@@ -744,7 +600,6 @@ function injectLine(node: Dict, score: number | null = null, relation = ""): str
     : `- （${pyFloatStr(pyRoundTo(score || 0, 2))}·${cat}）${title}`;
   return head + (content ? `：${content}` : "");
 }
-
 interface RetrieveOptions {
   excludePinned?: boolean;
   skipProfile?: boolean;
@@ -753,13 +608,8 @@ interface RetrieveOptions {
   budgetTokens?: number | null;
   includeSession?: boolean;
 }
-
 /** 检索记忆：用户画像固定注入 + 其余来源两段式召回。返回 [文本块, 条数]。 */
-export async function retrieveMemory(
-  s: Dict,
-  userText: unknown,
-  opts: RetrieveOptions = {},
-): Promise<[string, number]> {
+export async function retrieveMemory(s: Dict, userText: unknown, opts: RetrieveOptions = {},): Promise<[string, number]> {
   const includeKbs = opts.includeKbs !== false;
   const includeSession = opts.includeSession !== false;
   let budget = opts.budgetTokens;
@@ -771,8 +621,7 @@ export async function retrieveMemory(
   let recentText = opts.recentText ?? "";
   if (!recentText) {
     const msgs = arrOf(s["messages"]).filter(
-      (m): m is Dict => isDict(m) && m["role"] === "user" && String(m["content"] ?? "").trim() !== "",
-    );
+      (m): m is Dict => isDict(m) && m["role"] === "user" && String(m["content"] ?? "").trim() !== "",);
     if (msgs.length >= 2) recentText = String(msgs[msgs.length - 2]["content"] ?? "").slice(0, 500);
   }
   const parts: string[] = [];
@@ -799,18 +648,14 @@ export async function retrieveMemory(
       }
     }
   }
-
   const { items, edgesMap, nodesMap } = collectItems(s, {
     includeKbs, excludePinned: opts.excludePinned, includeSession,
   });
   let query = String(userText ?? "");
-  if (tokens(query, 24).length <= 2 && recentText) {
-    query = (query + "\n" + recentText).trim();
-  }
+  if (tokens(query, 24).length <= 2 && recentText) query = (query + "\n" + recentText).trim();
   const { chosen } = await rankItems(items, query, llmPickEnabled());
   const neighbors = expandNeighbors(chosen, edgesMap, nodesMap);
   const ranked = mergeRanked(chosen, neighbors);
-
   const lines: string[] = [];
   const nlines: string[] = [];
   for (const [score, it, rel, kind] of ranked) {
@@ -834,20 +679,15 @@ export async function retrieveMemory(
   if (!parts.length) return ["", 0];
   return [parts.join("\n"), count];
 }
-
 /** 检索调试：返回本轮会注入的条目、分数与来源，不拼接文本。 */
-export async function recallDetail(
-  s: Dict,
-  userText: unknown,
-  opts: { recentText?: string; includeKbs?: boolean; includeSession?: boolean } = {},
-): Promise<Dict> {
+export async function recallDetail(s: Dict, userText: unknown,
+  opts: { recentText?: string; includeKbs?: boolean; includeSession?: boolean } = {},): Promise<Dict> {
   const includeKbs = opts.includeKbs !== false;
   const includeSession = opts.includeSession !== false;
   let recentText = opts.recentText ?? "";
   if (!recentText) {
     const msgs = arrOf(s["messages"]).filter(
-      (m): m is Dict => isDict(m) && m["role"] === "user" && String(m["content"] ?? "").trim() !== "",
-    );
+      (m): m is Dict => isDict(m) && m["role"] === "user" && String(m["content"] ?? "").trim() !== "",);
     if (msgs.length >= 2) recentText = String(msgs[msgs.length - 2]["content"] ?? "").slice(0, 500);
   }
   const { items, edgesMap, nodesMap } = collectItems(s, { includeKbs, includeSession });
@@ -859,37 +699,20 @@ export async function recallDetail(
   for (const [score, it, rel, kind] of mergeRanked(chosen, neighbors)) {
     const n = it.node;
     out.push({
-      node_id: n["id"] ?? null,
-      title: String(n["title"] ?? ""),
-      category: String(n["category"] ?? "其他"),
-      scope: it.scope,
-      scope_key: it.scope_key,
-      score: pyRoundTo(score, 2),
-      kind,
-      relation: rel,
+      node_id: n["id"] ?? null, title: String(n["title"] ?? ""), category: String(n["category"] ?? "其他"), scope: it.scope,
+      scope_key: it.scope_key, score: pyRoundTo(score, 2), kind, relation: rel,
     });
   }
   return {
-    query,
-    tokens: [...q].sort(),
-    items: out,
-    used_model: usedModel,
-    candidates: items.length,
-    budget: injectBudget(),
+    query, tokens: [...q].sort(), items: out, used_model: usedModel, candidates: items.length, budget: injectBudget(),
   };
 }
-
 // ---------------- 记忆索引（L3） ----------------
-
 const MEM_INDEX_CACHE = new Map<string, [string, string]>();
 const MEM_INDEX_CACHE_MAX = 32;
-
 /** 长期记忆的常驻标题清单；受行数 / 字节双上限约束。 */
-export function memoryIndexBlock(
-  s: Dict,
-  opts: { includeProfile?: boolean; includeKbs?: boolean; includeSession?: boolean;
-    maxLines?: number | null; maxBytes?: number | null } = {},
-): string {
+export function memoryIndexBlock(s: Dict, opts: { includeProfile?: boolean; includeKbs?: boolean; includeSession?: boolean;
+    maxLines?: number | null; maxBytes?: number | null } = {},): string {
   const includeProfile = opts.includeProfile !== false;
   const includeKbs = opts.includeKbs !== false;
   const includeSession = opts.includeSession !== false;
@@ -912,7 +735,6 @@ export function memoryIndexBlock(
     const n = Number(raw ?? MEMORY_INDEX_BYTES);
     maxBytes = Number.isFinite(n) ? Math.trunc(n) : MEMORY_INDEX_BYTES;
   }
-
   let pkbId = "";
   if (includeProfile && s["use_profile"] !== false) pkbId = profileKbId();
   const scopes: Array<[string, string, Dict[]]> = [];
@@ -929,17 +751,14 @@ export function memoryIndexBlock(
       if (!kbId || kbId === pkbId) continue;
       const kb = loadKb(kbId);
       if (kb) {
-        scopes.push([kbId, String(kb["name"] ?? "") || "知识库",
-          arrOf(kb["nodes"]).filter((n): n is Dict => isDict(n))]);
+        scopes.push([kbId, String(kb["name"] ?? "") || "知识库", arrOf(kb["nodes"]).filter((n): n is Dict => isDict(n))]);
       }
     }
   }
   if (includeSession) {
     const mem = isDict(s["memory"]) ? (s["memory"] as Dict) : {};
-    scopes.push(["session", "会话记忆",
-      arrOf(mem["nodes"]).filter((n): n is Dict => isDict(n))]);
+    scopes.push(["session", "会话记忆", arrOf(mem["nodes"]).filter((n): n is Dict => isDict(n))]);
   }
-
   const rows: Array<[string, string, Dict]> = [];
   const seen = new Set<string>();
   for (const [key, name, nodes] of scopes) {
@@ -952,15 +771,13 @@ export function memoryIndexBlock(
       rows.push([key, name, n]);
     }
   }
-
   const h = createHash("sha1");
   h.update(`cfg|${maxLines}|${maxBytes}\n`, "utf8");
   for (const [key, _name, n] of rows) {
     h.update(
       `${key}|${String(n["id"] ?? "")}|${String(n["updated_at"] ?? 0)}|`
       + `${String(n["title"] ?? "")}|${String(n["content"] ?? "").length}\n`,
-      "utf8",
-    );
+      "utf8",);
   }
   const sig = h.digest("hex");
   const sid = String(s["id"] ?? "");
@@ -968,7 +785,6 @@ export function memoryIndexBlock(
     const hit = MEM_INDEX_CACHE.get(sid);
     if (hit && hit[0] === sig) return hit[1];
   }
-
   rows.sort((a, b) => {
     const av = Number(a[2]["updated_at"] || a[2]["created_at"] || 0);
     const bv = Number(b[2]["updated_at"] || b[2]["created_at"] || 0);
@@ -992,7 +808,6 @@ export function memoryIndexBlock(
     hook = clipText(hook, 80, "…");
     lines.push(`- [${name}·${cat}] ${title}${hook ? " — " + hook : ""}`);
   }
-
   let body = lines.join("\n");
   if (maxBytes && Buffer.byteLength(body, "utf8") > maxBytes) {
     body = Buffer.from(body, "utf8").subarray(0, maxBytes).toString("utf8");
@@ -1016,18 +831,14 @@ export function memoryIndexBlock(
   }
   return out;
 }
-
 export function clearMemoryIndexCache(): void {
   MEM_INDEX_CACHE.clear();
   PICK_CACHE.clear();
 }
-
 // ---------------- 节点 / 边定位 ----------------
-
 function normText(s: unknown): string {
   return String(s ?? "").replace(/\s+/g, "").toLowerCase();
 }
-
 function aliasMatches(node: Dict, t: string, nt: string | null = null): boolean {
   for (const a of arrOf(node["aliases"])) {
     const sa = String(a ?? "").trim();
@@ -1037,13 +848,7 @@ function aliasMatches(node: Dict, t: string, nt: string | null = null): boolean 
   }
   return false;
 }
-
-function findNode(
-  nodes: Dict[],
-  nid: unknown = null,
-  title: unknown = null,
-  fuzzy = false,
-): Dict | null {
+function findNode(nodes: Dict[], nid: unknown = null, title: unknown = null, fuzzy = false,): Dict | null {
   if (nid) {
     for (const n of nodes) {
       if (n["id"] === nid) return n;
@@ -1060,25 +865,21 @@ function findNode(
   for (const n of nodes) {
     if (normText(n["title"]) === nt || aliasMatches(n, "", nt)) return n;
   }
-  const hit = nodes.filter((n) =>
-    normText(n["title"]).includes(nt)
+  const hit = nodes.filter((n) => normText(n["title"]).includes(nt)
     || arrOf(n["aliases"]).some((a) => normText(a).includes(nt)));
   return hit.length === 1 ? hit[0] : null;
 }
-
 function truthy(v: unknown): boolean {
   if (typeof v === "boolean") return v;
   if (typeof v === "number") return Boolean(v);
   const s = String(v ?? "").trim().toLowerCase();
   return ["1", "true", "yes", "y", "on", "单向", "有向", "directed", "forward"].includes(s);
 }
-
 function edgeDirected(op: Dict, rel: string): boolean {
   if ("bidirectional" in op) return !truthy(op["bidirectional"]);
   if ("directed" in op) return truthy(op["directed"]);
   return !isSymmetric(rel);
 }
-
 function sameEdge(edge: Dict, aId: string, bId: string, rel: string, directed: boolean): boolean {
   if (String(edge["relation"] ?? "related") !== rel) return false;
   const ef = edge["from"];
@@ -1087,26 +888,17 @@ function sameEdge(edge: Dict, aId: string, bId: string, rel: string, directed: b
   if (!directed && ef === bId && et === aId) return true;
   return false;
 }
-
 function normalizeEdgeFact(raw: unknown): string {
   return String(raw ?? "").split(/\s+/).filter(Boolean).join(" ").slice(0, EDGE_FACT_MAX);
 }
-
 export function edgeIsValid(edge: unknown): boolean {  return !(isDict(edge) && edge["invalid_at"]);
 }
-
 function invalidateEdge(edge: Dict, at: unknown = null): boolean {
   if (!isDict(edge) || edge["invalid_at"]) return false;
   edge["invalid_at"] = Number(at || Date.now() / 1000);
   return true;
 }
-
-function findEdge(
-  edges: Dict[],
-  edgeId: unknown = null,
-  aId: unknown = null,
-  bId: unknown = null,
-  rel: unknown = null,
+function findEdge(edges: Dict[], edgeId: unknown = null, aId: unknown = null, bId: unknown = null, rel: unknown = null,
 ): Dict | null {
   for (const e of edges ?? []) {
     if (!isDict(e) || !edgeIsValid(e)) continue;
@@ -1124,21 +916,14 @@ function findEdge(
   }
   return null;
 }
-
 // ---------------- 写入 ----------------
-
 export interface ApplyResult {
   counts: Record<string, number>;
   problems: string[];
   changed: Record<string, Record<string, string[]>>;
 }
-
 /** 把 AI 产出的操作指令应用到会话记忆与允许的知识库。 */
-export function applyMemoryOps(
-  sessionId: unknown,
-  allowedKbIds: unknown[],
-  ops: unknown[],
-): ApplyResult {
+export function applyMemoryOps(sessionId: unknown, allowedKbIds: unknown[], ops: unknown[],): ApplyResult {
   const problems: string[] = [];
   const data = loadSessions(false);
   const s = findSession(data, sessionId);
@@ -1151,17 +936,12 @@ export function applyMemoryOps(
   const counts: Record<string, number> = {};
   const changed: Record<string, Set<string>> = {};
   const changedOut: Record<string, Record<string, Set<string>>> = {};
-
   const mark = (scopeKey: string, kind: string, itemId: unknown): void => {
     if (!itemId) return;
     const box = changedOut[scopeKey] ?? (changedOut[scopeKey] = {});
     (box[kind] ?? (box[kind] = new Set<string>())).add(String(itemId));
   };
-
-  const allKeys = ["session"].concat(
-    (allowedKbIds ?? []).map(String).filter((k) => k !== "session"),
-  );
-
+  const allKeys = ["session"].concat((allowedKbIds ?? []).map(String).filter((k) => k !== "session"),);
   const scopeStore = (scopeKey: string): [Dict[] | null, Dict[] | null] => {
     if (scopeKey === "session") {
       const mem = sess["memory"] as Dict;
@@ -1177,7 +957,6 @@ export function applyMemoryOps(
     if (!Array.isArray(kb["edges"])) kb["edges"] = [];
     return [kb["nodes"] as Dict[], kb["edges"] as Dict[]];
   };
-
   let key = "session";
   const locate = (ref: unknown): [string | null, Dict | null] => {
     if (!ref) return [null, null];
@@ -1190,7 +969,6 @@ export function applyMemoryOps(
     }
     return [null, null];
   };
-
   for (const rawOp of ops ?? []) {
     if (!isDict(rawOp)) continue;
     const op = rawOp;
@@ -1229,18 +1007,10 @@ export function applyMemoryOps(
           counts["update"] = (counts["update"] ?? 0) + 1;
           mark(key, "node_update", exist["id"]);
         } else if (!exist) {
-          const node = makeNode(
-            title,
-            String(op["content"] ?? ""),
-            String(op["category"] ?? "其他"),
-            arrOf(op["tags"]),
-            sessionId,
-            {
-              size: normalizeSize(op["size"]),
-              color: normalizeColor(op["color"]),
-              aliases: op["aliases"],
-            },
-          );
+          const node = makeNode(title, String(op["content"] ?? ""), String(op["category"] ?? "其他"), arrOf(op["tags"]),
+            sessionId, {
+              size: normalizeSize(op["size"]), color: normalizeColor(op["color"]), aliases: op["aliases"],
+            },);
           nodes.push(node);
           did = true;
           counts["add"] = (counts["add"] ?? 0) + 1;
@@ -1295,8 +1065,7 @@ export function applyMemoryOps(
         const [aScope, a] = locate(op["from"]);
         const [, b] = locate(op["to"]);
         if (!a || !b) {
-          const miss = [[op["from"], a], [op["to"], b]]
-            .filter(([, n]) => !n)
+          const miss = [[op["from"], a], [op["to"], b]].filter(([, n]) => !n)
             .map(([x]) => String(x));
           problems.push(`找不到节点「${miss.join("」「")}」`);
           continue;
@@ -1337,8 +1106,7 @@ export function applyMemoryOps(
           const label = String(op["label"] ?? "").trim() || relationLabel(rel);
           const edgeId = newId("e_");
           tEdges.push({
-            id: edgeId, from: a["id"], to: b["id"],
-            label, relation: rel, directed,
+            id: edgeId, from: a["id"], to: b["id"], label, relation: rel, directed,
             type: "relation", fact, valid_at: Date.now() / 1000,
           });
           counts["link"] = (counts["link"] ?? 0) + 1;
@@ -1362,10 +1130,7 @@ export function applyMemoryOps(
           problems.push(`作用域 ${tkey} 不存在`);
           continue;
         }
-        const e = findEdge(
-          tEdges, eid || null,
-          a ? a["id"] : null, b ? b["id"] : null, rel,
-        );
+        const e = findEdge(tEdges, eid || null, a ? a["id"] : null, b ? b["id"] : null, rel,);
         if (!e) {
           problems.push("找不到要失效的关系");
           continue;
@@ -1384,7 +1149,6 @@ export function applyMemoryOps(
     if (key === "session") sChanged = true;
     else touched.add(key);
   }
-
   if (sChanged) {
     sess["updated_at"] = Date.now() / 1000;
     saveSession(sess as unknown as Session);
@@ -1404,16 +1168,9 @@ export function applyMemoryOps(
   void changed;
   return { counts, problems, changed: changedResult };
 }
-
 /** 给本轮写入的节点 / 边打上「原话锚点」source_msg（消息下标）。 */
-export function anchorChanged(
-  changed: unknown,
-  session: Dict | null,
-  msgIndex: unknown,
-): number {
-  if (!isDict(changed) || typeof msgIndex !== "number" || !Number.isInteger(msgIndex) || msgIndex < 0) {
-    return 0;
-  }
+export function anchorChanged(changed: unknown, session: Dict | null, msgIndex: unknown,): number {
+  if (!isDict(changed) || typeof msgIndex !== "number" || !Number.isInteger(msgIndex) || msgIndex < 0) return 0;
   const kbs: Record<string, Dict> = {};
   let n = 0;
   for (const [scope, part] of Object.entries(changed)) {
@@ -1447,9 +1204,7 @@ export function anchorChanged(
   for (const kb of Object.values(kbs)) saveKb(kb);
   return n;
 }
-
 // ---------------- 读取成本估算 / 导出 ----------------
-
 /** 估算「AI 读取这些知识库」要花多少输入 token（全量 + 每轮两个口径）。 */
 export function kbStats(kbIds: unknown[]): Dict {
   const items: Dict[] = [];
@@ -1477,8 +1232,7 @@ export function kbStats(kbIds: unknown[]): Dict {
       }
     }
     items.push({
-      id: kid, name: kb.name || kid, nodes: nodes.length,
-      chars, tokens: toks,
+      id: kid, name: kb.name || kid, nodes: nodes.length, chars, tokens: toks,
       pinned_nodes: pinN, pinned_chars: pinChars, pinned_tokens: pinToks,
     });
   }
@@ -1492,23 +1246,17 @@ export function kbStats(kbIds: unknown[]): Dict {
   const idxLines = intOrCfg(cfg["memory_index_max_lines"], MEMORY_INDEX_LINES);
   const idxBytes = intOrCfg(cfg["memory_index_max_bytes"], MEMORY_INDEX_BYTES);
   return {
-    items, total,
-    inject_max_tokens: injectBudget(),
-    world_max_chars: WORLD_MAX_CHARS,
-    memory_index_enabled: cfg["memory_index_enabled"] !== false,
-    memory_index_max_lines: idxLines,
+    items, total, inject_max_tokens: injectBudget(), world_max_chars: WORLD_MAX_CHARS,
+    memory_index_enabled: cfg["memory_index_enabled"] !== false, memory_index_max_lines: idxLines,
     memory_index_max_bytes: idxBytes,
   };
 }
-
 function yamlStr(raw: unknown): string {
   return JSON.stringify(String(raw ?? ""));
 }
-
 function mdTitle(n: Dict): string {
   return String(n["title"] ?? "").trim() || "(无标题)";
 }
-
 function fmtDate(ts: unknown, withTime = false): string {
   const ms = Number(ts) || 0;
   if (!ms) return "";
@@ -1517,7 +1265,6 @@ function fmtDate(ts: unknown, withTime = false): string {
   const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   return withTime ? `${day} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` : day;
 }
-
 /** 节点 + 关系拼成 Markdown：YAML frontmatter + 节点正文 + 链接 + 事实清单。 */
 export function kbMarkdown(kb: Dict): string {
   const nodes = ((kb["nodes"] ?? []) as unknown[]).filter((n): n is Dict => isDict(n));
@@ -1552,12 +1299,9 @@ export function kbMarkdown(kb: Dict): string {
   lines.push(
     `nodes: ${nodes.length}`,
     `relations: ${facts.length}`,
-    "exported: " + fmtDate(Date.now() / 1000, true),
-    "generator: Galgame_monster",
-  );
+    "exported: " + fmtDate(Date.now() / 1000, true), "generator: Galgame_monster",);
   const tags = [...new Set(
-    nodes.flatMap((n) => ((n["tags"] ?? []) as unknown[]).map((t) => String(t).trim())).filter(Boolean),
-  )].sort();
+    nodes.flatMap((n) => ((n["tags"] ?? []) as unknown[]).map((t) => String(t).trim())).filter(Boolean),)].sort();
   if (tags.length) lines.push("tags: [" + tags.map((t) => yamlStr(t)).join(", ") + "]");
   lines.push("---", "", "# " + name, "");
   for (const n of nodes) {

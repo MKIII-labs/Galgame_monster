@@ -6,7 +6,6 @@
  * - 启动失败（如 ENOENT）不抛异常，放在 error 字段里由调用方转成业务错误。
  */
 import { spawn, spawnSync } from "node:child_process";
-
 export interface ProcessResult {
   code: number | null;
   ok: boolean;
@@ -18,7 +17,6 @@ export interface ProcessResult {
   error: string;
   ms: number;
 }
-
 export interface ProcessOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -29,32 +27,22 @@ export interface ProcessOptions {
   /** 超时 / 中止时连子进程树一起杀（Windows 用 taskkill /T）。 */
   killTree?: boolean;
 }
-
-export function runProcess(
-  exe: string,
-  args: string[],
-  opts: ProcessOptions = {},
-): Promise<ProcessResult> {
+export function runProcess(exe: string, args: string[], opts: ProcessOptions = {},): Promise<ProcessResult> {
   const started = Date.now();
   const maxBytes = Math.max(1024, Math.trunc(opts.maxBytes ?? 16 * 1024 * 1024));
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(exe, args, {
-        cwd: opts.cwd,
-        env: opts.env ?? process.env,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
+        cwd: opts.cwd, env: opts.env ?? process.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (e) {
       resolve({
         code: null, ok: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
-        timedOut: false, truncated: false, error: (e as Error).message,
-        ms: Date.now() - started,
+        timedOut: false, truncated: false, error: (e as Error).message, ms: Date.now() - started,
       });
       return;
     }
-
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outLen = 0;
@@ -63,7 +51,6 @@ export function runProcess(
     let timedOut = false;
     let spawnError = "";
     let settled = false;
-
     const kill = (): void => {
       if (opts.killTree && child.pid && process.platform === "win32") {
         try {
@@ -92,7 +79,6 @@ export function runProcess(
       if (opts.signal.aborted) kill();
       else opts.signal.addEventListener("abort", onAbort, { once: true });
     }
-
     child.stdout?.on("data", (chunk: Buffer) => {
       if (outLen >= maxBytes) {
         truncated = true;
@@ -122,17 +108,10 @@ export function runProcess(
       if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
       resolve({
-        code,
-        ok: code === 0 && !timedOut && !spawnError,
-        stdout: Buffer.concat(out, outLen),
-        stderr: Buffer.concat(err, errLen),
-        timedOut,
-        truncated,
-        error: spawnError,
-        ms: Date.now() - started,
+        code, ok: code === 0 && !timedOut && !spawnError, stdout: Buffer.concat(out, outLen),
+        stderr: Buffer.concat(err, errLen), timedOut, truncated, error: spawnError, ms: Date.now() - started,
       });
     });
-
     if (opts.input !== undefined) child.stdin?.write(opts.input);
     child.stdin?.end();
   });

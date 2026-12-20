@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    对话渲染辅助（消息行构建仍在 chat.js）
    - messageSig：单条消息的轻量签名，用于按 idx 判断哪一条真的变了
@@ -19,10 +18,8 @@
       + ':' + (((it.plan || {}).steps || []).length)
       + ':' + (it.end_reason ? 1 : 0);
   }
-
   window.GM_RENDER = {
-    messageSig: messageSig,
-    messagesSignature(msgs, start, total) {
+    messageSig: messageSig, messagesSignature(msgs, start, total) {
       let h = total + '#' + start;
       for (let i = start; i < total; i++) h += '|' + i + ':' + messageSig(msgs[i]);
       return h;
@@ -35,9 +32,7 @@
       const start = Math.max(0, Math.min(Number(o.start) || 0, total));
       const page = Math.max(1, Number(o.page) || 30);
       const prevEnd = Number(o.prevEnd);
-      if (o.expanding && o.forceWindow && total - start > page * 2) {
-        return Math.min(total, start + page);
-      }
+      if (o.expanding && o.forceWindow && total - start > page * 2) return Math.min(total, start + page);
       if (!o.expanding && o.sameSid && Number.isFinite(prevEnd) && prevEnd > 0) {
         return Math.max(start + 1, Math.min(prevEnd, total));
       }

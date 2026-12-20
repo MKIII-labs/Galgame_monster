@@ -12,19 +12,16 @@
  * 旧消息没有 run_meta 时前端按原有 plan / blocks / tools 兜底（推导不出阶段时退化为单阶段）。
  */
 type Dict = Record<string, unknown>;
-
 export interface RunMetaPhase {
   id: string;
   title: string;
   status: "done" | "doing" | "blocked" | "pending" | "warn";
   steps: number;
 }
-
 export interface RunMetaArtifact {
   path: string;
   action: "write" | "edit" | "delete";
 }
-
 export interface RunMeta {
   version: 1;
   goal: string;
@@ -39,7 +36,6 @@ export interface RunMeta {
   artifacts: RunMetaArtifact[];
   reviews: { count: number; passed: boolean | null };
 }
-
 export interface RunMetaInput {
   plan?: unknown;
   tools?: unknown;
@@ -51,32 +47,24 @@ export interface RunMetaInput {
   task?: unknown;
   stopped?: boolean;
 }
-
-const FINISH_RE =
-  /^(finish|done|complete|finished|task_done|task_complete|finish_task|agent_finish)$/i;
-
+const FINISH_RE = /^(finish|done|complete|finished|task_done|task_complete|finish_task|agent_finish)$/i;
 function isObj(v: unknown): v is Dict {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
-
 function arr(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
-
 function str(v: unknown): string {
   return v == null ? "" : String(v).trim();
 }
-
 function clip(s: string, n: number): string {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n - 1) + "…" : t;
 }
-
 function planPhaseStatus(s: string): RunMetaPhase["status"] {
   if (s === "done" || s === "doing" || s === "blocked" || s === "pending") return s;
   return "pending";
 }
-
 function shortPhaseTitle(text: string, fallback: string): string {
   const t = text.trim();
   if (!t) return clip(fallback, 80);
@@ -88,7 +76,6 @@ function shortPhaseTitle(text: string, fallback: string): string {
   if (/读取|搜索|查找|浏览|扫描|收集|检索/.test(t)) return "读取";
   return clip(t, 8);
 }
-
 function phasesFromPlan(plan: Dict | null): RunMetaPhase[] {
   if (!plan) return [];
   const steps = arr(plan["steps"]).filter(isObj);
@@ -103,10 +90,7 @@ function phasesFromPlan(plan: Dict | null): RunMetaPhase[] {
       const status: RunMetaPhase["status"] = done ? "done"
         : (blocked ? "blocked" : (doing ? "doing" : "pending"));
       return {
-        id,
-        title: clip(str(m["title"]) || id, 80),
-        status,
-        steps: ss.length,
+        id, title: clip(str(m["title"]) || id, 80), status, steps: ss.length,
       };
     }).filter((p) => p.title);
   }
@@ -131,14 +115,10 @@ function phasesFromPlan(plan: Dict | null): RunMetaPhase[] {
     else if (g.statuses.length > 0 && g.statuses.every((x) => x === "done")) status = "done";
     else status = planPhaseStatus(g.statuses[g.statuses.length - 1] || "pending");
     return {
-      id: g.id,
-      title: shortPhaseTitle(g.text, g.id),
-      status,
-      steps: g.statuses.length,
+      id: g.id, title: shortPhaseTitle(g.text, g.id), status, steps: g.statuses.length,
     };
   });
 }
-
 function toolCategory(name: string): string {
   const n = String(name || "").toLowerCase();
   if (!n) return "执行";
@@ -147,15 +127,12 @@ function toolCategory(name: string): string {
   if (/^(read|read_file|read_files|list|list_dir|glob|grep|search|find|fetch|web|explore|codeindex|repomap|lsp|note\.|doc\.)/.test(n)) {
     return "读取";
   }
-  if (/^(edit|write|write_file|multi_edit|make_dir|create|delete|move|rename|copy|patch|apply|note\.)/.test(n)) {
-    return "修改";
-  }
+  if (/^(edit|write|write_file|multi_edit|make_dir|create|delete|move|rename|copy|patch|apply|note\.)/.test(n)) return "修改";
   if (/^(run|run_command|terminal|exec|bash|code|test|check|check_code|acceptance|verify|render|preview)/.test(n)) {
     return "验证";
   }
   return "执行";
 }
-
 function phasesFromTools(tools: Dict[], finalStatus: string): RunMetaPhase[] {
   const out: Array<{ title: string; count: number; failed: boolean }> = [];
   for (const t of tools) {
@@ -172,14 +149,10 @@ function phasesFromTools(tools: Dict[], finalStatus: string): RunMetaPhase[] {
     let status: RunMetaPhase["status"] = "done";
     if (p.failed) status = finalStatus === "done" || finalStatus === "" ? "warn" : "blocked";
     return {
-      id: "P" + (i + 1),
-      title: p.title,
-      status,
-      steps: p.count,
+      id: "P" + (i + 1), title: p.title, status, steps: p.count,
     };
   });
 }
-
 function actionOfTool(name: string): RunMetaArtifact["action"] | null {
   const n = String(name || "").toLowerCase();
   if (/^(delete_file|delete|remove_file)/.test(n)) return "delete";
@@ -189,7 +162,6 @@ function actionOfTool(name: string): RunMetaArtifact["action"] | null {
   if (/edit|patch/.test(n)) return "edit";
   return null;
 }
-
 function artifactPaths(args: Dict): string[] {
   const out: string[] = [];
   const add = (v: unknown): void => {
@@ -211,7 +183,6 @@ function artifactPaths(args: Dict): string[] {
   }
   return out;
 }
-
 function artifactsFromTools(tools: Dict[]): RunMetaArtifact[] {
   const seen = new Set<string>();
   const out: RunMetaArtifact[] = [];
@@ -229,13 +200,11 @@ function artifactsFromTools(tools: Dict[]): RunMetaArtifact[] {
   }
   return out;
 }
-
 function shortPath(path: string): string {
   const s = String(path || "").replace(/\\/g, "/");
   const base = s.split("/").pop() || s;
   return clip(base, 20);
 }
-
 function readToolPaths(args: Dict): string[] {
   const out: string[] = [];
   const add = (v: unknown): void => {
@@ -249,7 +218,6 @@ function readToolPaths(args: Dict): string[] {
   }
   return out;
 }
-
 /** 命令短名：取可执行文件名；`python -m pytest -q` → `pytest`。 */
 function commandLabel(args: Dict): string {
   let parts: string[] = [];
@@ -278,7 +246,6 @@ function commandLabel(args: Dict): string {
   const base = token.split(/[\\/]/).pop() || token;
   return clip(base.replace(/\.(exe|cmd|bat|ps1|sh)$/i, ""), 18) || "命令";
 }
-
 function commandOutcome(result: string, ok: boolean): string {
   const r = String(result || "");
   const passed = r.match(/(\d+)\s+passed\b/i);
@@ -289,7 +256,6 @@ function commandOutcome(result: string, ok: boolean): string {
   if (/结论[:：]\s*失败/.test(r)) return "失败";
   return ok ? "完成" : "失败";
 }
-
 /** 动作链摘要：读取 N 个文件 → 修改 xxx → pytest 3 passed（最多 3 段）。 */
 function actionChainFromTools(tools: Dict[]): string {
   const readPaths = new Set<string>();
@@ -344,27 +310,20 @@ function actionChainFromTools(tools: Dict[]): string {
   if (!segs.length && otherCount) segs.push("执行 " + otherCount + " 步");
   return segs.slice(0, 3).join(" → ");
 }
-
 function cleanSummaryText(raw: string): string {
   return String(raw || "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/[>*_`~]/g, "")
-    .replace(/\|/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/\|/g, " ").replace(/\s+/g, " ")
     .trim();
 }
-
 /** 把摘要拆成 ≤3 条 TL;DR 要点；只做分句与截断，不编造内容。 */
 function tldrFromText(raw: string): string[] {
-  const text = cleanSummaryText(
-    String(raw || "").replace(/^本轮由模型声明完成[:：]\s*/, ""),
-  );
+  const text = cleanSummaryText(String(raw || "").replace(/^本轮由模型声明完成[:：]\s*/, ""),);
   if (!text) return [];
-  const parts = text
-    .split(/(?<=[。！？!?；;])\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const parts = text.split(/(?<=[。！？!?；;])\s*/)
+    .map((s) => s.trim()).filter(Boolean);
   const out: string[] = [];
   for (const p of parts) {
     out.push(clip(p, 96));
@@ -372,37 +331,29 @@ function tldrFromText(raw: string): string[] {
   }
   return out;
 }
-
 function summaryFromInput(input: RunMetaInput): string {
   const blocks = arr(input.blocks).filter(isObj);
-  const answerTexts = blocks
-    .filter((b) => str(b["kind"]) === "text" && str(b["role"]) === "answer" && str(b["text"]))
+  const answerTexts = blocks.filter((b) => str(b["kind"]) === "text" && str(b["role"]) === "answer" && str(b["text"]))
     .map((b) => str(b["text"]));
   const candidate = answerTexts.length
     ? answerTexts[answerTexts.length - 1]
     : str(input.finalText);
   return clip(cleanSummaryText(candidate), 160);
 }
-
 export function buildRunMeta(input: RunMetaInput = {}): RunMeta {
   const plan = isObj(input.plan) ? input.plan : null;
   const er = isObj(input.endReason) ? input.endReason : {};
   const tools = arr(input.tools).filter(isObj);
   const workTools = tools.filter((t) => !FINISH_RE.test(str(t["tool"])));
   const status = str(er["kind"]) || (input.stopped ? "stopped" : "done");
-
   const goal = clip(str(plan?.["goal"]), 200);
   let phases = phasesFromPlan(plan);
   if (!phases.length) phases = phasesFromTools(workTools, status);
   if (!phases.length) {
     phases = [{
-      id: "run",
-      title: "执行过程",
-      status: status === "done" || status === "" ? "done" : "blocked",
-      steps: 0,
+      id: "run", title: "执行过程", status: status === "done" || status === "" ? "done" : "blocked", steps: 0,
     }];
   }
-
   const summary = summaryFromInput(input);
   const erSummary = str(er["summary"]);
   let tldr = tldrFromText(erSummary);
@@ -411,37 +362,21 @@ export function buildRunMeta(input: RunMetaInput = {}): RunMeta {
   const genericTitle = !erTitle || /^(任务完成|本轮完成|完成)$/.test(erTitle);
   const task = clip(str(input.task), 80);
   const actionChain = actionChainFromTools(workTools);
-  const title = goal
-    || (!genericTitle ? clip(erTitle, 80) : "")
-    || task
-    || clip(actionChain, 80)
-    || clip(erSummary, 80)
-    || clip(summary, 80)
+  const title = goal || (!genericTitle ? clip(erTitle, 80) : "")
+    || task || clip(actionChain, 80)
+    || clip(erSummary, 80) || clip(summary, 80)
     || "任务执行";
-
   const reviewList = arr(input.reviews).filter(isObj);
   let passed: boolean | null = null;
   if (reviewList.length) {
-    const flags = reviewList.map((r) =>
-      r["passed"] === false ? false : (r["passed"] === true ? true : null));
+    const flags = reviewList.map((r) => r["passed"] === false ? false : (r["passed"] === true ? true : null));
     passed = flags.includes(false) ? false : (flags.includes(true) ? true : null);
   }
-
   const timing = isObj(input.timing) ? input.timing : {};
   const totalMs = Number(timing["total_ms"]);
   const durationMs = Number.isFinite(totalMs) && totalMs > 0 ? Math.trunc(totalMs) : 0;
-
   return {
-    version: 1,
-    goal,
-    title,
-    summary,
-    tldr,
-    status,
-    phases,
-    steps: workTools.length,
-    duration_ms: durationMs,
-    artifacts: artifactsFromTools(workTools),
-    reviews: { count: reviewList.length, passed },
+    version: 1, goal, title, summary, tldr, status, phases, steps: workTools.length, duration_ms: durationMs,
+    artifacts: artifactsFromTools(workTools), reviews: { count: reviewList.length, passed },
   };
 }

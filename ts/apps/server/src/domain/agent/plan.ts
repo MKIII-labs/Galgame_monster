@@ -6,9 +6,7 @@
  */
 import { clear as clearStatus, mark as markStatus } from "../sessionStatus.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const PLAN_MAX_STEPS = 24;
 const PLAN_MAX_MILESTONES = 6;
 export const PLAN_MAX_TEXT = 120;
@@ -17,30 +15,24 @@ const PLAN_MAX_RETRO = 600;
 const PLAN_MAX_ACCEPT = 6;
 const PLAN_LOG_MAX = 20;
 const PLAN_STATUSES = ["pending", "doing", "done", "blocked"];
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function planTxt(v: unknown, limit = PLAN_MAX_TEXT): string {
   const t = str(v).trim();
   return t.length > limit ? t.slice(0, limit) + "…" : t;
 }
-
 function planStatus(v: unknown): string {
   const s = str(v || "pending").trim().toLowerCase();
   return PLAN_STATUSES.includes(s) ? s : "pending";
 }
-
 function planToken(raw: unknown, fallback: string, limit = 16): string {
   const s = str(raw).replace(/[^A-Za-z0-9_-]/g, "").slice(0, limit);
   return s || fallback;
 }
-
 function splitList(v: string): string[] {
   return v.split(/[,，;；\s]+/).filter(Boolean);
 }
-
 function planDeps(v: unknown): string[] {
   let items: unknown[] = [];
   if (typeof v === "string") items = splitList(v);
@@ -53,7 +45,6 @@ function planDeps(v: unknown): string[] {
   }
   return out;
 }
-
 function planAccept(v: unknown): string[] {
   let items: unknown[] = [];
   if (typeof v === "string") items = splitList(v);
@@ -66,7 +57,6 @@ function planAccept(v: unknown): string[] {
   }
   return out;
 }
-
 function planDoneWhen(v: unknown): string[] {
   const items = typeof v === "string" ? [v] : Array.isArray(v) ? v : [];
   const out: string[] = [];
@@ -76,20 +66,15 @@ function planDoneWhen(v: unknown): string[] {
   }
   return out;
 }
-
 /** 复盘统一成「实际结果 / 与计划的偏差 / 可复用经验」三段文本。 */
 function planRetro(v: unknown, base: unknown): string {
   const raw = v !== null && v !== undefined && v !== "" ? v : base;
   if (isDict(raw)) return formatRetroDict(raw);
   return planTxt(raw, PLAN_MAX_RETRO);
 }
-
 function formatRetroDict(obj: Dict): string {
-  const spec: Array<[string, string[]]> = [
-    ["实际结果", ["实际结果", "结果"]],
-    ["与计划的偏差", ["与计划的偏差", "与计划偏差", "偏差"]],
-    ["可复用经验", ["可复用经验", "经验"]],
-  ];
+  const spec: Array<[string, string[]]> = [["实际结果", ["实际结果", "结果"]], ["与计划的偏差", ["与计划的偏差", "与计划偏差", "偏差"]],
+    ["可复用经验", ["可复用经验", "经验"]], ];
   const lines: string[] = [];
   for (const [label, names] of spec) {
     let val = "";
@@ -102,7 +87,6 @@ function formatRetroDict(obj: Dict): string {
   if (!lines.length) return planTxt(str(obj), PLAN_MAX_RETRO);
   return planTxt(lines.join("\n"), PLAN_MAX_RETRO);
 }
-
 function planLog(baseLog: unknown, extra: unknown): Dict {
   const out: Dict = { decisions: [], discoveries: [] };
   const push = (kind: string, at: unknown, text: string): void => {
@@ -119,8 +103,7 @@ function planLog(baseLog: unknown, extra: unknown): Dict {
   let items: unknown[] = [];
   if (Array.isArray(extra)) items = extra;
   else if (isDict(extra)) {
-    items = Object.entries(extra)
-      .filter(([, v]) => typeof v === "string")
+    items = Object.entries(extra).filter(([, v]) => typeof v === "string")
       .map(([k, v]) => ({ kind: k, text: v }));
   }
   for (const it of items) {
@@ -137,7 +120,6 @@ function planLog(baseLog: unknown, extra: unknown): Dict {
   }
   return out;
 }
-
 /** 把模型给的 plan 参数收敛成计划对象；返回 [plan, err]。 */
 export function normalizePlan(argsIn: unknown, baseIn?: unknown): [Dict | null, string] {
   const args = isDict(argsIn) ? argsIn : {};
@@ -168,13 +150,9 @@ export function normalizePlan(argsIn: unknown, baseIn?: unknown): [Dict | null, 
         if (!text) return;
         flat.push({
           id: planToken(st["id"], `${mid}S${i + 1}`),
-          text,
-          status: planStatus(st["status"]),
-          milestone: mid,
-          verify: planTxt(st["verify"] || st["check"], PLAN_MAX_VERIFY),
-          deps: planDeps(st["deps"]),
-          ref: planTxt(st["ref"], 80),
-          accept: planAccept(st["accept"]),
+          text, status: planStatus(st["status"]), milestone: mid,
+          verify: planTxt(st["verify"] || st["check"], PLAN_MAX_VERIFY), deps: planDeps(st["deps"]),
+          ref: planTxt(st["ref"], 80), accept: planAccept(st["accept"]),
         });
       });
     }
@@ -189,13 +167,8 @@ export function normalizePlan(argsIn: unknown, baseIn?: unknown): [Dict | null, 
     if (!mid && milestones.length === 1) mid = str(milestones[0]["id"]);
     flat.push({
       id: planToken(st["id"], `S${i + 1}`),
-      text,
-      status: planStatus(st["status"]),
-      milestone: mid,
-      verify: planTxt(st["verify"] || st["check"], PLAN_MAX_VERIFY),
-      deps: planDeps(st["deps"]),
-      ref: planTxt(st["ref"], 80),
-      accept: planAccept(st["accept"]),
+      text, status: planStatus(st["status"]), milestone: mid, verify: planTxt(st["verify"] || st["check"], PLAN_MAX_VERIFY),
+      deps: planDeps(st["deps"]), ref: planTxt(st["ref"], 80), accept: planAccept(st["accept"]),
     });
   });
   if (!flat.length) return [null, "steps / milestones 里没有可用的步骤文本。"];
@@ -212,22 +185,27 @@ export function normalizePlan(argsIn: unknown, baseIn?: unknown): [Dict | null, 
     }
   }
   const revision = (Number.parseInt(str(base["revision"] || 0), 10) || 0) + 1;
+  const locked = ((base["done_when_locked"] as unknown[]) ?? []).map((x) => String(x)).filter((x) => x.trim()).slice(0, 8);
+  const nextDw = planDoneWhen(args["done_when"] || base["done_when"]);
+  // update_plan 整份重写也必须守住「用户已确认的完成判据不可删除」；
+  // 以前只有 plan_patch 校验，模型改用 update_plan 就能静默换掉验收标准。
+  if (locked.length) {
+    const keep = new Set(nextDw.map((x) => String(x).trim()));
+    const removed = locked.filter((x) => !keep.has(String(x).trim()));
+    if (removed.length) {
+      return [null, "不能删除用户已确认的完成判据：" + removed.slice(0, 3).join("、")
+        + "。确需调整请先向用户确认（或用 plan_patch 说明原因）。"];
+    }
+  }
   return [{
-    goal: planTxt(args["goal"] || base["goal"], 200),
-    done_when: planDoneWhen(args["done_when"] || base["done_when"]),
-    done_when_locked: ((base["done_when_locked"] as unknown[]) ?? [])
-      .map((x) => String(x)).filter((x) => x.trim()).slice(0, 8),
+    goal: planTxt(args["goal"] || base["goal"], 200), done_when: nextDw,
+    done_when_locked: locked.filter((x) => nextDw.some((y) => String(y).trim() === String(x).trim())),
     done_when_rev: ((base["done_when_rev"] as unknown[]) ?? [])
-      .filter((x): x is Dict => isDict(x)).slice(-10).map((x) => ({ ...x })),
-    revision,
-    milestones,
-    steps: trimmed,
-    log: planLog(base["log"], args["log"]),
-    retro: planRetro(args["retro"], base["retro"]),
+      .filter((x): x is Dict => isDict(x)).slice(-10).map((x) => ({ ...x })), revision, milestones, steps: trimmed,
+    log: planLog(base["log"], args["log"]), retro: planRetro(args["retro"], base["retro"]),
     note: planTxt(args["note"], PLAN_MAX_TEXT),
   }, ""];
 }
-
 /** 在不重发整份计划的前提下改计划；返回 [plan, err, summary]。 */
 export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, string, string] {
   if (!isDict(planIn) || !Array.isArray(planIn["steps"]) || !planIn["steps"].length) {
@@ -247,14 +225,11 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
         + "。确需调整请先向用户确认。", ""];
     }
   }
-  let milestones = ((plan["milestones"] as unknown[]) ?? [])
-    .filter((m): m is Dict => isDict(m)).map((m) => ({ ...m }));
+  let milestones = ((plan["milestones"] as unknown[]) ?? []).filter((m): m is Dict => isDict(m)).map((m) => ({ ...m }));
   const mids = new Set(milestones.map((m) => str(m["id"])));
-  let steps = ((plan["steps"] as unknown[]) ?? [])
-    .filter((s): s is Dict => isDict(s)).map((s) => ({ ...s }));
+  let steps = ((plan["steps"] as unknown[]) ?? []).filter((s): s is Dict => isDict(s)).map((s) => ({ ...s }));
   const byId = new Map<string, Dict>(steps.map((s) => [str(s["id"]), s]));
   let changed = 0;
-
   for (const mRaw of (args["add_milestones"] as unknown[]) ?? []) {
     if (!isDict(mRaw)) continue;
     const title = planTxt(mRaw["title"]);
@@ -273,8 +248,7 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
       if (byId.has(sid)) sid = `${mid}S${i + 1}`;
       const item: Dict = {
         id: sid, text, status: planStatus(stRaw["status"]), milestone: mid,
-        verify: planTxt(stRaw["verify"], PLAN_MAX_VERIFY),
-        deps: planDeps(stRaw["deps"]), ref: planTxt(stRaw["ref"], 80),
+        verify: planTxt(stRaw["verify"], PLAN_MAX_VERIFY), deps: planDeps(stRaw["deps"]), ref: planTxt(stRaw["ref"], 80),
         accept: planAccept(stRaw["accept"]),
       };
       steps.push(item);
@@ -282,7 +256,6 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
       changed += 1;
     });
   }
-
   let defaultMid = "";
   const doing = steps.find((s) => s["status"] === "doing");
   if (doing) defaultMid = str(doing["milestone"]);
@@ -296,16 +269,13 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
     let sid = `S${steps.length + 1}`;
     while (byId.has(sid)) sid += "x";
     const item: Dict = {
-      id: sid, text, status: planStatus(stRaw["status"]), milestone: mid,
-      verify: planTxt(stRaw["verify"], PLAN_MAX_VERIFY),
-      deps: planDeps(stRaw["deps"]), ref: planTxt(stRaw["ref"], 80),
-      accept: planAccept(stRaw["accept"]),
+      id: sid, text, status: planStatus(stRaw["status"]), milestone: mid, verify: planTxt(stRaw["verify"], PLAN_MAX_VERIFY),
+      deps: planDeps(stRaw["deps"]), ref: planTxt(stRaw["ref"], 80), accept: planAccept(stRaw["accept"]),
     };
     steps.push(item);
     byId.set(sid, item);
     changed += 1;
   }
-
   for (const uRaw of (args["update_steps"] as unknown[]) ?? []) {
     if (!isDict(uRaw)) continue;
     const item = byId.get(str(uRaw["id"]).trim());
@@ -322,36 +292,24 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
     if ("accept" in uRaw) item["accept"] = planAccept(uRaw["accept"]);
     changed += 1;
   }
-
-  const drop = new Set(((args["remove_steps"] as unknown[]) ?? [])
-    .map((x) => str(x)).filter((x) => x.trim()));
+  const drop = new Set(((args["remove_steps"] as unknown[]) ?? []).map((x) => str(x)).filter((x) => x.trim()));
   if (drop.size) {
     steps = steps.filter((s) => !drop.has(str(s["id"])));
     changed += drop.size;
   }
-
-  if (!changed && !args["log"] && !args["reason"] && !args["goal"]
-    && !args["done_when"] && !args["retro"]) {
+  if (!changed && !args["log"] && !args["reason"] && !args["goal"] && !args["done_when"] && !args["retro"]) {
     return [null, "plan_patch 没有可执行的改动：给 add_steps / update_steps / remove_steps / log / retro / reason 之一。", ""];
   }
-
   const [newp, err] = normalizePlan({
-    goal: args["goal"] || plan["goal"] || "",
-    done_when: args["done_when"] || plan["done_when"] || [],
-    milestones,
-    steps,
-    log: args["log"] || [],
-    retro: args["retro"] || plan["retro"] || "",
-    note: args["note"] || plan["note"] || "",
+    goal: args["goal"] || plan["goal"] || "", done_when: args["done_when"] || plan["done_when"] || [], milestones, steps,
+    log: args["log"] || [], retro: args["retro"] || plan["retro"] || "", note: args["note"] || plan["note"] || "",
   }, plan);
   if (err || !newp) return [null, err, ""];
   if (Array.isArray(newDw) && JSON.stringify(newp["done_when"]) !== JSON.stringify(oldDw)) {
     const rev = ((plan["done_when_rev"] as unknown[]) ?? [])
       .filter((x): x is Dict => isDict(x)).slice(-9).map((x) => ({ ...x }));
     rev.push({
-      at: Math.trunc(Date.now() / 1000),
-      old: oldDw,
-      new: [...((newp["done_when"] as unknown[]) ?? [])],
+      at: Math.trunc(Date.now() / 1000), old: oldDw, new: [...((newp["done_when"] as unknown[]) ?? [])],
       reason: reason || "调整完成判据",
     });
     newp["done_when_rev"] = rev;
@@ -366,26 +324,19 @@ export function applyPlanPatch(planIn: unknown, argsIn: unknown): [Dict | null, 
   let summary = `已更新计划 v${newp["revision"] || 1}：`
     + `${((newp["milestones"] as unknown[]) ?? []).length} 个里程碑 / `
     + `${((newp["steps"] as unknown[]) ?? []).length} 步`;
-  if (Array.isArray(newDw) && JSON.stringify(newp["done_when"]) !== JSON.stringify(oldDw)) {
-    summary += "（完成判据已修订）";
-  }
+  if (Array.isArray(newDw) && JSON.stringify(newp["done_when"]) !== JSON.stringify(oldDw)) summary += "（完成判据已修订）";
   if (reason) summary += "；变更原因：" + reason;
   return [newp, "", summary];
 }
-
 /** 给模型看的一行计划摘要（贴在本轮工具结果末尾）。 */
 export function planBrief(planIn: unknown): string {
   const plan = isDict(planIn) ? planIn : {};
-  const steps = ((plan["steps"] as unknown[]) ?? []).filter(
-    (s): s is Dict => isDict(s),
-  );
+  const steps = ((plan["steps"] as unknown[]) ?? []).filter((s): s is Dict => isDict(s),);
   if (!steps.length) return "";
   const done = steps.filter((s) => s["status"] === "done").length;
   const doing = str((steps.find((s) => s["status"] === "doing") ?? {})["text"]);
-  const todo = steps.filter((s) => !["done", "blocked"].includes(str(s["status"])))
-    .map((s) => str(s["text"]));
-  const blocked = steps.filter((s) => s["status"] === "blocked")
-    .map((s) => str(s["text"]));
+  const todo = steps.filter((s) => !["done", "blocked"].includes(str(s["status"]))).map((s) => str(s["text"]));
+  const blocked = steps.filter((s) => s["status"] === "blocked").map((s) => str(s["text"]));
   let out = `【当前计划】${done}/${steps.length}`;
   const rev = Number.parseInt(str(plan["revision"] || 1), 10) || 1;
   if (rev > 1) out += ` v${rev}`;
@@ -397,7 +348,6 @@ export function planBrief(planIn: unknown): string {
   if (todo.length > 1) out += ` · 还剩 ${todo.length} 步`;
   return out;
 }
-
 /** 工具结果里的计划清单（带 id / 里程碑 / 验收）。 */
 export function planResultText(planIn: unknown): string {
   const plan = isDict(planIn) ? planIn : {};
@@ -435,49 +385,33 @@ export function planResultText(planIn: unknown): string {
   if (retro) lines.push("复盘：" + retro);
   return lines.join("\n");
 }
-
 /** 计划卡 SSE 事件。 */
 export function planSse(planIn: unknown): Dict {
   const plan = isDict(planIn) ? planIn : {};
   return {
-    type: "plan",
-    steps: plan["steps"] ?? [],
-    milestones: plan["milestones"] ?? [],
-    goal: plan["goal"] ?? "",
-    done_when: plan["done_when"] ?? [],
-    revision: plan["revision"] ?? 1,
-    log: plan["log"] ?? {},
-    retro: plan["retro"] ?? "",
+    type: "plan", steps: plan["steps"] ?? [], milestones: plan["milestones"] ?? [], goal: plan["goal"] ?? "",
+    done_when: plan["done_when"] ?? [], revision: plan["revision"] ?? 1, log: plan["log"] ?? {}, retro: plan["retro"] ?? "",
     note: plan["note"] ?? "",
   };
 }
-
 /** 第一批写 / 多工具调用前是否必须先建计划（纯函数）。 */
 export function needsPlanGate(calls: unknown[], agentOn: boolean): boolean {
-  const names = calls
-    .map((c) => (isDict(c) ? str(c["tool"]).trim() : ""))
+  const names = calls.map((c) => (isDict(c) ? str(c["tool"]).trim() : ""))
     .filter(Boolean);
-  if (!names.length || names.includes("update_plan") || names.includes("plan_patch")) {
-    return false;
-  }
+  if (!names.length || names.includes("update_plan") || names.includes("plan_patch")) return false;
   if (names.some((n) => ["write_file", "edit_file", "make_dir", "move_file", "copy_file", "delete_file"].includes(n))) {
     return true;
   }
   return agentOn && names.length >= 2;
 }
-
-export const MSG_PLAN_FIRST =
-  "（系统）这次需要动手（改文件 / 跑命令 / 多步处理），但还没有执行计划。"
+export const MSG_PLAN_FIRST = "（系统）这次需要动手（改文件 / 跑命令 / 多步处理），但还没有执行计划。"
   + "请先调用 update_plan：简单任务给 1–8 步；大型任务给 2–6 个里程碑"
   + "（每个 2–6 步，每步写清「目标 + verify」）。第一件要做的事标成 doing、"
   + "其余 pending；然后再继续调用其他工具。"
   + "确实只有一步的小改动，也先建成单步计划再动手。";
-
 // ---------------- 计划审批（等你批准计划） ----------------
-
 export const PLAN_REVIEW_TIMEOUT = 1800;
 export const PLAN_REVIEW_ACTIONS = ["approve", "comment", "edit"];
-
 interface PlanReview {
   sid: string;
   plan: Dict;
@@ -487,9 +421,7 @@ interface PlanReview {
   resolved: boolean;
   ts: number;
 }
-
 const PLAN_REVIEWS = new Map<string, PlanReview>();
-
 function planNotice(plan: unknown): string {
   const p = isDict(plan) ? plan : {};
   let t = str(p["goal"]).trim();
@@ -499,31 +431,22 @@ function planNotice(plan: unknown): string {
   }
   return t ? "计划：" + t : "计划待批准";
 }
-
 function randomHex(n: number): string {
   const bytes = new Uint8Array(Math.ceil(n / 2));
   crypto.getRandomValues(bytes);
   return Buffer.from(bytes).toString("hex").slice(0, n);
 }
-
 /** 登记一次「等你批准计划」，返回 rid。侧栏会显示「待批准」。 */
 export function newPlanReview(sid: string, plan: unknown): string {
   const rid = "pr_" + randomHex(10);
   PLAN_REVIEWS.set(rid, {
-    sid, plan: isDict(plan) ? plan : {}, action: "", comment: "",
-    steps: null, resolved: false, ts: Date.now() / 1000,
+    sid, plan: isDict(plan) ? plan : {}, action: "", comment: "", steps: null, resolved: false, ts: Date.now() / 1000,
   });
   markStatus(sid, "approval", planNotice(plan));
   return rid;
 }
-
 /** 前端回传审批结果。同一条记录只接受第一次回答。 */
-export function resolvePlanReview(
-  rid: string,
-  actionIn: unknown,
-  comment = "",
-  steps: unknown[] | null = null,
-): boolean {
+export function resolvePlanReview(rid: string, actionIn: unknown, comment = "", steps: unknown[] | null = null,): boolean {
   const a = str(actionIn).trim().toLowerCase();
   if (!PLAN_REVIEW_ACTIONS.includes(a)) return false;
   const item = PLAN_REVIEWS.get(rid);
@@ -534,12 +457,8 @@ export function resolvePlanReview(
   item.resolved = true;
   return true;
 }
-
 /** 阻塞直到用户回答 / 超时 / 停止。返回结果或 null。 */
-export async function waitPlanReview(
-  rid: string,
-  timeout = PLAN_REVIEW_TIMEOUT,
-  stop?: { isSet(): boolean } | null,
+export async function waitPlanReview(rid: string, timeout = PLAN_REVIEW_TIMEOUT, stop?: { isSet(): boolean } | null,
 ): Promise<Dict | null> {
   const item = PLAN_REVIEWS.get(rid);
   if (!item) return null;
@@ -554,7 +473,6 @@ export async function waitPlanReview(
   if (!item.resolved || !item.action) return null;
   return { action: item.action, comment: item.comment, steps: item.steps };
 }
-
 /** 仍在等用户批准的计划（断线 / 刷新后重建计划审批卡用）。 */
 export function pendingPlanReviews(sid?: unknown): Dict[] {
   const want = str(sid).trim();

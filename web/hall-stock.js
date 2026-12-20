@@ -5,42 +5,16 @@
    人类与 AI 共用同一套撮合规则：T+1、100 股整手、涨跌停、费用、滑点。
    ============================================================ */
 'use strict';
-
-const STOCK_DEFAULT_SYMBOLS = [
-  { symbol: 'sh600519', name: '贵州茅台', type: '股票' },
-  { symbol: 'sz000001', name: '平安银行', type: '股票' },
-  { symbol: 'sh510300', name: '沪深300ETF', type: 'ETF' },
-  { symbol: 'sz300750', name: '宁德时代', type: '股票' },
-];
-
-const CRYPTO_DEFAULT_SYMBOLS = [
-  { symbol: 'BTCUSDT', name: '比特币', type: '币' },
-  { symbol: 'ETHUSDT', name: '以太坊', type: '币' },
-  { symbol: 'SOLUSDT', name: 'Solana', type: '币' },
-];
-
+const STOCK_DEFAULT_SYMBOLS = [{ symbol: 'sh600519', name: '贵州茅台', type: '股票' },
+  { symbol: 'sz000001', name: '平安银行', type: '股票' }, { symbol: 'sh510300', name: '沪深300ETF', type: 'ETF' },
+  { symbol: 'sz300750', name: '宁德时代', type: '股票' }, ];
+const CRYPTO_DEFAULT_SYMBOLS = [{ symbol: 'BTCUSDT', name: '比特币', type: '币' },
+  { symbol: 'ETHUSDT', name: '以太坊', type: '币' }, { symbol: 'SOLUSDT', name: 'Solana', type: '币' }, ];
 const stockState = {
-  gen: 0,
-  el: {},
-  game: null,
-  mode: 'replay',
-  market: 'stock',
-  selected: STOCK_DEFAULT_SYMBOLS.slice(),
-  results: [],
-  symbol: '',
-  side: 'buy',
-  busy: false,
-  aiBusy: {},
-  aiErrors: {},
+  gen: 0, el: {}, game: null, mode: 'replay', market: 'stock', selected: STOCK_DEFAULT_SYMBOLS.slice(), results: [],
+  symbol: '', side: 'buy', busy: false, aiBusy: {}, aiErrors: {},
   expanded: {},         // 对手卡片展开状态：player_id -> true
-  aiRunFor: '',
-  autoRun: false,
-  autoTimer: null,
-  searchTimer: null,
-  barsCache: {},
-  barsFor: '',
-  barsCursor: '',
-  games: [],
+  aiRunFor: '', autoRun: false, autoTimer: null, searchTimer: null, barsCache: {}, barsFor: '', barsCursor: '', games: [],
   chartBars: [],
   chartMarks: [],       // 当前标的的成交标注（与 chartBars 同一时间口径）
   markFilter: 'all',    // 成交标注筛选：all / me / ai
@@ -57,19 +31,11 @@ const stockState = {
   timeline: [],         // 可回溯日期
   risk: null,           // 组合风险指标（/risk 异步加载）
 };
-
 hallRegister({
-  id: 'stock',
-  name: '模拟股市',
-  icon: 'i-chart',
-  tag: '对局',
-  desc: '用真实 A 股 / ETF 或 BTC / ETH / SOL 行情，和三个不同风格的 AI 比一比谁更会交易。',
-  meta: 'A股 · ETF · 币市 · 历史回放 / 实时每日盘',
-  mount: stockMount,
-  unmount: stockUnmount,
+  id: 'stock', name: '模拟股市', icon: 'i-chart', tag: '对局', desc: '用真实 A 股 / ETF 或 BTC / ETH / SOL 行情，和三个不同风格的 AI 比一比谁更会交易。',
+  meta: 'A股 · ETF · 币市 · 历史回放 / 实时每日盘', mount: stockMount, unmount: stockUnmount,
   onHide: stockHideAll,     // 离开大厅时收起所有浮层，否则会盖在别的模式上
 });
-
 /* 收起全部浮层（K 线放大 / 时间轴回溯 / 分析检索 / 多节点对比） */
 function stockHideAll() {
   stockCloseZoom();
@@ -78,9 +44,7 @@ function stockHideAll() {
   stockCloseCompare();
   stockCloseAddSymbol();
 }
-
 /* ---------------- 挂载 / 卸载 ---------------- */
-
 function stockMount(root) {
   const gen = ++stockState.gen;
   stockState.el = { root: root };
@@ -110,7 +74,6 @@ function stockMount(root) {
   root.innerHTML = '<div class="stock-loading">正在加载模拟盘…</div>';
   stockLoadSetup(gen);
 }
-
 function stockUnmount() {
   stockState.gen += 1;
   stockClearTimer();
@@ -132,58 +95,48 @@ function stockUnmount() {
   stockDestroyCompare();
   stockCloseAddSymbol();
 }
-
 function stockClearTimer() {
   if (stockState.autoTimer) {
     clearInterval(stockState.autoTimer);
     stockState.autoTimer = null;
   }
 }
-
 /* ---- 市场差异：A 股 vs 币市 ---- */
 function stockIsCrypto() {
   if (stockState.game) return stockState.game.market === 'crypto';
   return stockState.market === 'crypto';
 }
-
 function stockUnit() {
   return stockIsCrypto() ? '枚' : '股';
 }
-
 function stockCur() {
   return stockIsCrypto() ? 'USDT' : '元';
 }
-
 // 币市数量可能是 0.000001 级别：去掉末尾多余的 0，股票保持整数
 function stockQtyText(v) {
   const n = Number(v) || 0;
   if (!stockIsCrypto()) return String(v);
   return String(Number(n.toFixed(6)));
 }
-
 function stockBenchName() {
   const bm = stockState.game && stockState.game.benchmark;
   if (bm && bm.name) return bm.name;
   return stockIsCrypto() ? '比特币' : '沪深300';
 }
-
 function stockScrollTop() {
   const body = stockState.el.root && stockState.el.root.closest('.hall-body');
   if (body) body.scrollTop = 0;
 }
-
 function stockMoney(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '0.00';
   return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-
 function stockPct(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '0.00%';
   return (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
 }
-
 function stockMsg(text, err) {
   const box = stockState.el.msg;
   if (!box) { if (text) toast(text, err ? 'error' : 'success'); return; }
@@ -191,9 +144,7 @@ function stockMsg(text, err) {
   box.classList.toggle('err', !!err);
   box.classList.toggle('hidden', !text);
 }
-
 /* ---------------- 开局设置 ---------------- */
-
 async function stockLoadSetup(gen) {
   try {
     const data = await api('/api/hall/stock/list', {});
@@ -206,23 +157,18 @@ async function stockLoadSetup(gen) {
       + escAttr(e.message || e) + '</div>';
   }
 }
-
 function stockRenderSetup(games) {
   const root = stockState.el.root;
   stockCloseZoom();   // 回开局设置就没有行情了，放大浮层必须收掉
   stockCloseAddSymbol();
   stockState.el.chart = null;
   const cryptoSetup = stockState.market === 'crypto';
-  const chips = stockState.selected.map((it) => (
-    '<span class="stock-chip" data-sym="' + escAttr(it.symbol) + '">'
+  const chips = stockState.selected.map((it) => ('<span class="stock-chip" data-sym="' + escAttr(it.symbol) + '">'
     + escAttr(it.name) + '<b>' + escAttr(it.symbol) + '</b>'
     + (cryptoSetup ? '' : '<button class="stock-chip-x" title="移除">×</button>') + '</span>'
   )).join('');
-  const gamesHtml = games.length ? (
-    '<div class="stock-games">'
-    + '<div class="stock-games-title">最近的模拟盘</div>'
-    + games.map((g) => (
-      '<div class="stock-game-row">'
+  const gamesHtml = games.length ? ('<div class="stock-games"><div class="stock-games-title">最近的模拟盘</div>'
+    + games.map((g) => ('<div class="stock-game-row">'
       + '<div><b>' + escAttr(g.name) + '</b>'
       + '<span>' + escAttr(g.market === 'crypto' ? '币市' : 'A股')
       + ' · ' + escAttr(g.mode === 'live' ? '实时' : '回放')
@@ -230,75 +176,44 @@ function stockRenderSetup(games) {
       + '</span></div>'
       + '<div class="stock-game-num">' + stockPct(g.return_pct) + '</div>'
       + '<button class="stock-btn" data-open="' + escAttr(g.id) + '">继续</button>'
-      + '<button class="stock-btn ghost" data-del="' + escAttr(g.id) + '">删除</button>'
-      + '</div>'
+      + '<button class="stock-btn ghost" data-del="' + escAttr(g.id) + '">删除</button></div>'
     )).join('')
     + '</div>'
   ) : '';
-
-  root.innerHTML = [
-    '<div class="stock-setup">',
-    '  <div class="stock-setup-head">',
-    '    <h3>' + (cryptoSetup ? '模拟币市' : '模拟股市') + '</h3>',
-    '    <p>' + (cryptoSetup
+  root.innerHTML = ['<div class="stock-setup">', '  <div class="stock-setup-head">',
+    '    <h3>' + (cryptoSetup ? '模拟币市' : '模拟股市') + '</h3>', '    <p>' + (cryptoSetup
       ? '真实 BTC / ETH / SOL 日线，7×24、无涨跌停、可买小数；和 A 股共用同一套对局与 AI 对手。'
       : '真实 A 股 / ETF 行情，历史回放或实时每日盘；可以和 AI 对战，也可以关掉 AI 独自练习。')
-      + '</p>',
-    '  </div>',
-    '  <div class="stock-mode-row stock-market-row">',
+      + '</p>', '  </div>', '  <div class="stock-mode-row stock-market-row">',
     '    <button class="stock-mode' + (!cryptoSetup ? ' active' : '')
-      + '" data-market="stock">A 股</button>',
-    '    <button class="stock-mode' + (cryptoSetup ? ' active' : '')
-      + '" data-market="crypto">币市</button>',
-    '    <span class="stock-mode-tip">'
+      + '" data-market="stock">A 股</button>', '    <button class="stock-mode' + (cryptoSetup ? ' active' : '')
+      + '" data-market="crypto">币市</button>', '    <span class="stock-mode-tip">'
       + (cryptoSetup ? 'BTC / ETH / SOL · 单边手续费 0.1%' : '沪深 A 股 / ETF')
-      + '</span>',
-    '  </div>',
-    '  <div class="stock-mode-row">',
+      + '</span>', '  </div>', '  <div class="stock-mode-row">',
     '    <button class="stock-mode' + (stockState.mode === 'replay' ? ' active' : '')
       + '" data-mode="replay">历史回放</button>',
     '    <button class="stock-mode' + (stockState.mode === 'live' ? ' active' : '')
-      + '" data-mode="live">实时每日盘</button>',
-    '    <span class="stock-mode-tip" id="stock-mode-tip">'
+      + '" data-mode="live">实时每日盘</button>', '    <span class="stock-mode-tip" id="stock-mode-tip">'
       + (stockState.mode === 'replay'
         ? '冻结一段历史行情，点「下一日」快速推进。'
         : '每个真实交易日收盘后结算一次，节奏慢但更像实盘。')
-      + '</span>',
-    '  </div>',
-    cryptoSetup ? '' : [
-      '  <div class="stock-search-box">',
+      + '</span>', '  </div>', cryptoSetup ? '' : ['  <div class="stock-search-box">',
       '    <input id="stock-q" type="text" placeholder="搜索股票 / ETF：茅台、510300、宁德时代…" autocomplete="off">',
-      '    <div id="stock-results" class="stock-results hidden"></div>',
-      '  </div>',
-    ].join(''),
-    '  <div class="stock-chips" id="stock-chips">' + chips + '</div>',
-    '  <div class="stock-opts">',
+      '    <div id="stock-results" class="stock-results hidden"></div>', '  </div>', ].join(''),
+    '  <div class="stock-chips" id="stock-chips">' + chips + '</div>', '  <div class="stock-opts">',
     '    <label id="stock-days-wrap">回放天数 <select id="stock-days">'
       + [10, 20, 30, 45, 60].map((n) => '<option value="' + n + '"'
         + (n === 20 ? ' selected' : '') + '>' + n + ' 个交易日</option>').join('')
-      + '</select></label>',
-    '    <div class="stock-opt-ai">',
-    '      <span class="stock-opt-title">AI 对手</span>',
-    '      <div class="stock-opt-ai-row">',
-    '        <span id="stock-ai-switch"></span>',
-    '        <select id="stock-ai">'
+      + '</select></label>', '    <div class="stock-opt-ai">', '      <span class="stock-opt-title">AI 对手</span>',
+    '      <div class="stock-opt-ai-row">', '        <span id="stock-ai-switch"></span>', '        <select id="stock-ai">'
       + [1, 2, 3].map((n) => '<option value="' + n + '"'
         + (n === 3 ? ' selected' : '') + '>' + n + ' 位</option>').join('')
-      + '</select>',
-    '      </div>',
-    '    </div>',
-    '    <label>初始资金 <select id="stock-cash">'
+      + '</select>', '      </div>', '    </div>', '    <label>初始资金 <select id="stock-cash">'
       + [500000, 1000000, 5000000].map((n) => '<option value="' + n + '"'
         + (n === 1000000 ? ' selected' : '') + '>'
         + (n >= 10000 ? (n / 10000) + ' 万' : n) + '</option>').join('')
-      + '</select></label>',
-    '    <button class="stock-btn primary" id="stock-create">开始模拟</button>',
-    '  </div>',
-    '  <div class="stock-msg hidden" id="stock-setup-msg"></div>',
-    gamesHtml,
-    '</div>',
-  ].join('');
-
+      + '</select></label>', '    <button class="stock-btn primary" id="stock-create">开始模拟</button>', '  </div>',
+    '  <div class="stock-msg hidden" id="stock-setup-msg"></div>', gamesHtml, '</div>', ].join('');
   stockState.el.setupMsg = root.querySelector('#stock-setup-msg');
   stockState.el.q = root.querySelector('#stock-q');
   stockState.el.results = root.querySelector('#stock-results');
@@ -331,7 +246,6 @@ function stockRenderSetup(games) {
       api('/api/config', { hall_stock_ai_count: n }).catch(() => {});
     }
   };
-
   root.querySelectorAll('.stock-market-row .stock-mode').forEach((btn) => {
     btn.onclick = () => {
       const m = btn.dataset.market === 'crypto' ? 'crypto' : 'stock';
@@ -348,10 +262,7 @@ function stockRenderSetup(games) {
       stockRenderSetup(stockState.games);
     };
   });
-  if (stockState.el.daysWrap) {
-    stockState.el.daysWrap.classList.toggle('hidden', stockState.mode === 'live');
-  }
-
+  if (stockState.el.daysWrap) stockState.el.daysWrap.classList.toggle('hidden', stockState.mode === 'live');
   if (stockState.el.q && stockState.el.results) {
     stockState.el.q.oninput = () => {
       clearTimeout(stockState.searchTimer);
@@ -388,7 +299,6 @@ function stockRenderSetup(games) {
   });
   stockScrollTop();
 }
-
 function stockSetupMsg(text, err) {
   const box = stockState.el.setupMsg;
   if (box) {
@@ -398,7 +308,6 @@ function stockSetupMsg(text, err) {
   }
   if (text) toast(text, err ? 'error' : 'success');
 }
-
 async function stockSearch(q) {
   if (!q) return;
   const gen = stockState.gen;
@@ -412,8 +321,7 @@ async function stockSearch(q) {
     if (!stockState.results.length) {
       box.innerHTML = '<div class="stock-result-empty">没有匹配的 A 股 / ETF</div>';
     } else {
-      box.innerHTML = stockState.results.map((it) => (
-        '<button class="stock-result" data-add="' + escAttr(it.symbol) + '">'
+      box.innerHTML = stockState.results.map((it) => ('<button class="stock-result" data-add="' + escAttr(it.symbol) + '">'
         + '<span>' + escAttr(it.name) + '</span>'
         + '<b>' + escAttr(it.symbol) + '</b>'
         + '<em>' + escAttr(it.type) + '</em></button>'
@@ -427,7 +335,6 @@ async function stockSearch(q) {
     if (gen === stockState.gen) stockSetupMsg(e.message || e, true);
   }
 }
-
 function stockAddSymbol(symbol) {
   if (stockState.selected.some((x) => x.symbol === symbol)) {
     stockSetupMsg('已经在观察池里了');
@@ -439,14 +346,11 @@ function stockAddSymbol(symbol) {
   }
   const hit = stockState.results.find((x) => x.symbol === symbol);
   stockState.selected.push({
-    symbol: symbol,
-    name: (hit && hit.name) || symbol,
-    type: (hit && hit.type) || '股票',
+    symbol: symbol, name: (hit && hit.name) || symbol, type: (hit && hit.type) || '股票',
   });
   stockRenderSetup(stockState.games);
   if (stockState.el.results) stockState.el.results.classList.add('hidden');
 }
-
 async function stockCreateGame(games) {
   if (stockState.busy) return;
   if (stockState.selected.length < 2) {
@@ -459,13 +363,9 @@ async function stockCreateGame(games) {
   stockSetupMsg('正在抓取历史行情并冻结快照，首次可能需要几秒…');
   try {
     const data = await api('/api/hall/stock/create', {
-      mode: stockState.mode,
-      market: stockState.market,
-      symbols: stockState.selected.map((x) => x.symbol),
-      days: Number(stockState.el.days.value) || 20,
-      ai_count: hallAiEnabled('stock')
-        ? (Number(stockState.el.ai.value) || 3) : 0,
-      initial_cash: Number(stockState.el.cash.value) || 1000000,
+      mode: stockState.mode, market: stockState.market, symbols: stockState.selected.map((x) => x.symbol),
+      days: Number(stockState.el.days.value) || 20, ai_count: hallAiEnabled('stock')
+        ? (Number(stockState.el.ai.value) || 3) : 0, initial_cash: Number(stockState.el.cash.value) || 1000000,
     });
     stockState.game = data.game;
     stockState.symbol = (data.game.symbols[0] || {}).symbol || '';
@@ -485,7 +385,6 @@ async function stockCreateGame(games) {
     if (btn) { btn.disabled = false; btn.textContent = '开始模拟'; }
   }
 }
-
 async function stockLoadGame(gameId) {
   const gen = stockState.gen;
   try {
@@ -506,193 +405,106 @@ async function stockLoadGame(gameId) {
     toast(e.message || e, 'error');
   }
 }
-
 /* ---------------- 对局界面 ---------------- */
-
 /* ---------------- 对局界面 ----------------
    渲染分三步：外壳（结构，只在进局/换局时重建）→ 全量（applyFull）→ 增量（applyPatch）。
    原来的做法是每次下单 / 撤单 / 推进 / AI 决策都重拉整份 state 再整页 innerHTML 重绘，
    操作反馈被全量渲染拖慢；现在只回变化的切片并只更新对应节点。 */
-
 function stockRenderGame() {
   const g = stockState.game;
   if (!g) { stockLoadSetup(stockState.gen); return; }
   const root = stockState.el.root;
   const prevQty = (stockState.el.qty && stockState.el.qty.value) || '100';
-
   if (!stockState.symbol) stockState.symbol = (g.symbols[0] || {}).symbol || '';
-
-  root.innerHTML = [
-    '<div class="stock-root">',
-    '  <div class="stock-main">',
-    '    <div class="stock-toolbar">',
-    '      <div class="stock-tb-group">',
-    '        <span class="stock-pill accent" id="stock-pill-cursor"></span>',
+  root.innerHTML = ['<div class="stock-root">', '  <div class="stock-main">', '    <div class="stock-toolbar">',
+    '      <div class="stock-tb-group">', '        <span class="stock-pill accent" id="stock-pill-cursor"></span>',
     '        <span class="stock-pill" id="stock-pill-mode"></span>',
     '        <span class="stock-pill" id="stock-pill-remain"></span>',
-    '        <span class="stock-pill dim" id="stock-pill-next"></span>',
-    '      </div>',
-    '      <div class="stock-tb-group">',
-    '        <span class="stock-pill" id="stock-pill-bench"></span>',
-    '        <span class="stock-pill regime" id="stock-pill-regime"></span>',
-    '      </div>',
-    '      <span class="stock-spacer"></span>',
-    '      <div class="stock-tb-actions">',
+    '        <span class="stock-pill dim" id="stock-pill-next"></span>', '      </div>',
+    '      <div class="stock-tb-group">', '        <span class="stock-pill" id="stock-pill-bench"></span>',
+    '        <span class="stock-pill regime" id="stock-pill-regime"></span>', '      </div>',
+    '      <span class="stock-spacer"></span>', '      <div class="stock-tb-actions">',
     '        <button class="stock-btn primary" id="stock-advance">下一日</button>',
     '        <button class="stock-btn" id="stock-auto">自动播放</button>',
-    '        <button class="stock-btn" id="stock-ai-all"'
-      + ' title="让所有还没决策的 AI 一次做完">AI 一键决策</button>',
+    '        <button class="stock-btn" id="stock-ai-all" title="让所有还没决策的 AI 一次做完">AI 一键决策</button>',
     '        <span class="stock-menu-wrap">',
-    '          <button class="stock-btn" id="stock-history-menu" aria-haspopup="menu"'
-      + ' aria-expanded="false">更多 ▾</button>',
+    '          <button class="stock-btn" id="stock-history-menu" aria-haspopup="menu" aria-expanded="false">更多 ▾</button>',
     '          <div class="stock-menu hidden" id="stock-history-dropdown" role="menu">',
-    '            <button type="button" data-hm="back" role="menuitem">'
-      + '<b>时间轴回溯</b><span>还原到某一天，只看不改</span></button>',
-    '            <button type="button" data-hm="search" role="menuitem">'
-      + '<b>分析检索</b><span>按时间 / 类型 / 标的 / 关键词查找</span></button>',
-    '            <button type="button" data-hm="compare" role="menuitem">'
-      + '<b>历史对比</b><span>最多三个时间点并列查看</span></button>',
-    '            <button type="button" data-hm="report" role="menuitem">'
-      + '<b>导出报告</b><span>下载本局 Markdown 复盘报告</span></button>',
-    '          </div>',
-    '        </span>',
-    '        <button class="stock-btn ghost" id="stock-new">新开一局</button>',
-    '      </div>',
-    '    </div>',
-    '    <div class="stock-msg hidden" id="stock-msg"></div>',
-    '    <div class="stock-chart-card">',
-    '      <div class="stock-chart-head">',
+    '            <button type="button" data-hm="back" role="menuitem"><b>时间轴回溯</b><span>还原到某一天，只看不改</span></button>',
+    '            <button type="button" data-hm="search" role="menuitem"><b>分析检索</b><span>按时间 / 类型 / 标的 / 关键词查找</span></button>',
+    '            <button type="button" data-hm="compare" role="menuitem"><b>历史对比</b><span>最多三个时间点并列查看</span></button>',
+    '            <button type="button" data-hm="report" role="menuitem"><b>导出报告</b><span>下载本局 Markdown 复盘报告</span></button>',
+    '          </div>', '        </span>', '        <button class="stock-btn ghost" id="stock-new">新开一局</button>',
+    '      </div>', '    </div>', '    <div class="stock-msg hidden" id="stock-msg"></div>',
+    '    <div class="stock-chart-card">', '      <div class="stock-chart-head">',
     '        <span class="stock-chart-title">K 线</span>',
-    '        <span class="stock-chart-legend" id="stock-legend"></span>',
-    '        <span class="stock-spacer"></span>',
-    '        <select class="stock-mark-filter" id="stock-mark-filter"'
-      + ' title="成交标注按谁筛选">',
-    '          <option value="all">成交：全部</option>',
-    '          <option value="me">成交：只看我</option>',
-    '          <option value="ai">成交：只看 AI</option>',
-    '        </select>',
-    '        <button class="stock-btn" id="stock-zoom-open"'
-      + ' title="全屏放大查看 K 线（滚轮缩放 · 按住拖动平移）">放大</button>',
-    '      </div>',
+    '        <span class="stock-chart-legend" id="stock-legend"></span>', '        <span class="stock-spacer"></span>',
+    '        <select class="stock-mark-filter" id="stock-mark-filter" title="成交标注按谁筛选">',
+    '          <option value="all">成交：全部</option>', '          <option value="me">成交：只看我</option>',
+    '          <option value="ai">成交：只看 AI</option>', '        </select>',
+    '        <button class="stock-btn" id="stock-zoom-open" title="全屏放大查看 K 线（滚轮缩放 · 按住拖动平移）">放大</button>', '      </div>',
     '      <div class="stock-symbol-bar" id="stock-symbols"></div>',
     '      <div class="stock-chart-wrap" id="stock-chart-wrap">',
     '        <svg id="stock-chart" class="stock-chart" viewBox="0 0 720 360"></svg>',
-    '        <div class="stock-tip hidden" id="stock-tip"></div>',
-    '      </div>',
-    '    </div>',
+    '        <div class="stock-tip hidden" id="stock-tip"></div>', '      </div>', '    </div>',
     '    <div class="stock-order-card">',
     '      <div class="stock-order-head"><b>下单</b><span id="stock-account"></span></div>',
-    '      <div class="stock-order-row">',
-    '        <div class="stock-buy-sell">',
-    '          <button data-side="buy" class="active">买入</button>',
-    '          <button data-side="sell">卖出</button>',
-    '        </div>',
-    '        <input id="stock-qty" type="number" min="' + (stockIsCrypto() ? '0.000001' : '100')
+    '      <div class="stock-order-row">', '        <div class="stock-buy-sell">',
+    '          <button data-side="buy" class="active">买入</button>', '          <button data-side="sell">卖出</button>',
+    '        </div>', '        <input id="stock-qty" type="number" min="' + (stockIsCrypto() ? '0.000001' : '100')
       + '" step="' + (stockIsCrypto() ? '0.001' : '100') + '" value="' + escAttr(prevQty) + '">',
     '        <div class="stock-quick" id="stock-quick">',
     '          <button type="button" data-frac="0.25" title="按可用资金 / 可卖数量的四分之一">1/4</button>',
     '          <button type="button" data-frac="0.5" title="按可用资金 / 可卖数量的二分之一">1/2</button>',
-    '          <button type="button" data-frac="1" title="尽量用满可用资金 / 全部可卖">全部</button>',
-    '        </div>',
+    '          <button type="button" data-frac="1" title="尽量用满可用资金 / 全部可卖">全部</button>', '        </div>',
     '        <label class="stock-limit-toggle" title="不填价格即市价单，下一交易日开盘撮合">',
-    '          <input type="checkbox" id="stock-limit-on"> 限价',
-    '        </label>',
+    '          <input type="checkbox" id="stock-limit-on"> 限价', '        </label>',
     '        <input id="stock-limit" class="stock-limit-input hidden" type="number"'
-      + ' min="0" step="' + (stockIsCrypto() ? '0.0001' : '0.01') + '"'
-      + ' placeholder="限价，留空=市价">',
+      + ' min="0" step="' + (stockIsCrypto() ? '0.0001' : '0.01') + '" placeholder="限价，留空=市价">',
     '        <span class="stock-est" id="stock-est"></span>',
-    '        <button class="stock-btn primary" id="stock-submit">提交委托</button>',
-    '      </div>',
-    '      <div class="stock-pending" id="stock-pending"></div>',
-    '    </div>',
-    '  </div>',
-    '  <aside class="stock-side">',
+    '        <button class="stock-btn primary" id="stock-submit">提交委托</button>', '      </div>',
+    '      <div class="stock-pending" id="stock-pending"></div>', '    </div>', '  </div>', '  <aside class="stock-side">',
     '    <div class="stock-tabs" role="tablist">',
-    '      <button type="button" class="stock-tab active" role="tab"'
-      + ' aria-selected="true" data-tab="pos">持仓成交</button>',
-    '      <button type="button" class="stock-tab" role="tab"'
-      + ' aria-selected="false" data-tab="rival">对手</button>',
-    '    </div>',
-    '    <div class="stock-tabpanel active" data-panel="pos" role="tabpanel">',
+    '      <button type="button" class="stock-tab active" role="tab" aria-selected="true" data-tab="pos">持仓成交</button>',
+    '      <button type="button" class="stock-tab" role="tab" aria-selected="false" data-tab="rival">对手</button>',
+    '    </div>', '    <div class="stock-tabpanel active" data-panel="pos" role="tabpanel">',
     '      <div class="stock-card">',
-    '        <div class="stock-card-title">我的持仓'
-      + ' <span class="stock-ov-dim">按当前标的展开</span></div>',
-    '        <div id="stock-holdings"></div>',
-    '      </div>',
+    '        <div class="stock-card-title">我的持仓 <span class="stock-ov-dim">按当前标的展开</span></div>',
+    '        <div id="stock-holdings"></div>', '      </div>', '      <div class="stock-card">',
+    '        <div class="stock-card-title">我的成交</div>', '        <div id="stock-trades"></div>', '      </div>',
     '      <div class="stock-card">',
-    '        <div class="stock-card-title">我的成交</div>',
-    '        <div id="stock-trades"></div>',
-    '      </div>',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">决策计分板'
-      + ' <span class="stock-ov-dim">看判断质量，不只看盈亏</span></div>',
-    '        <div id="stock-scoreboard"></div>',
-    '      </div>',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">组合风险'
-      + ' <span class="stock-ov-dim">最大回撤 · 胜率 · 盈亏比</span></div>',
-    '        <div id="stock-risk"></div>',
-    '      </div>',
-    '    </div>',
-    '    <div class="stock-tabpanel hidden" data-panel="rival" role="tabpanel">',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">参考散户'
-      + ' <span class="stock-ov-dim">风格对照 · 按总资产</span></div>',
-    '        <div id="stock-players"></div>',
-    '        <div class="stock-nav-wrap" id="stock-nav-wrap">',
-    '          <svg class="stock-nav-svg" id="stock-nav"></svg>',
-    '        </div>',
-    '        <div class="stock-nav-legend" id="stock-nav-legend"></div>',
-    '      </div>',
-    '      <div class="stock-card">',
-    '        <div class="stock-card-title">AI 复盘</div>',
-    '        <div id="stock-journals"></div>',
-    '      </div>',
-    '    </div>',
-    '  </aside>',
-    '</div>',
-  ].join('');
-
+    '        <div class="stock-card-title">决策计分板 <span class="stock-ov-dim">看判断质量，不只看盈亏</span></div>',
+    '        <div id="stock-scoreboard"></div>', '      </div>', '      <div class="stock-card">',
+    '        <div class="stock-card-title">组合风险 <span class="stock-ov-dim">最大回撤 · 胜率 · 盈亏比</span></div>',
+    '        <div id="stock-risk"></div>', '      </div>', '    </div>',
+    '    <div class="stock-tabpanel hidden" data-panel="rival" role="tabpanel">', '      <div class="stock-card">',
+    '        <div class="stock-card-title">参考散户 <span class="stock-ov-dim">风格对照 · 按总资产</span></div>',
+    '        <div id="stock-players"></div>', '        <div class="stock-nav-wrap" id="stock-nav-wrap">',
+    '          <svg class="stock-nav-svg" id="stock-nav"></svg>', '        </div>',
+    '        <div class="stock-nav-legend" id="stock-nav-legend"></div>', '      </div>', '      <div class="stock-card">',
+    '        <div class="stock-card-title">AI 复盘</div>', '        <div id="stock-journals"></div>', '      </div>',
+    '    </div>', '  </aside>', '</div>', ].join('');
   Object.assign(stockState.el, {
-    symbols: root.querySelector('#stock-symbols'),
-    players: root.querySelector('#stock-players'),
-    journals: root.querySelector('#stock-journals'),
-    trades: root.querySelector('#stock-trades'),
-    pending: root.querySelector('#stock-pending'),
-    account: root.querySelector('#stock-account'),
-    qty: root.querySelector('#stock-qty'),
-    est: root.querySelector('#stock-est'),
-    submit: root.querySelector('#stock-submit'),
-    advance: root.querySelector('#stock-advance'),
-    auto: root.querySelector('#stock-auto'),
-    aiAll: root.querySelector('#stock-ai-all'),
-    newBtn: root.querySelector('#stock-new'),
-    historyMenu: root.querySelector('#stock-history-menu'),
-    historyDropdown: root.querySelector('#stock-history-dropdown'),
-    legend: root.querySelector('#stock-legend'),
-    markFilter: root.querySelector('#stock-mark-filter'),
-    pillCursor: root.querySelector('#stock-pill-cursor'),
-    pillMode: root.querySelector('#stock-pill-mode'),
-    pillRemain: root.querySelector('#stock-pill-remain'),
-    pillBench: root.querySelector('#stock-pill-bench'),
-    pillRegime: root.querySelector('#stock-pill-regime'),
-    nav: root.querySelector('#stock-nav'),
-    navWrap: root.querySelector('#stock-nav-wrap'),
-    navLegend: root.querySelector('#stock-nav-legend'),
-    scoreboard: root.querySelector('#stock-scoreboard'),
-    pillNext: root.querySelector('#stock-pill-next'),
-    zoomOpen: root.querySelector('#stock-zoom-open'),
-    chart: root.querySelector('#stock-chart'),
-    chartWrap: root.querySelector('#stock-chart-wrap'),
-    tip: root.querySelector('#stock-tip'),
-    msg: root.querySelector('#stock-msg'),
-    holdings: root.querySelector('#stock-holdings'),
-    riskBox: root.querySelector('#stock-risk'),
-    quick: root.querySelector('#stock-quick'),
-    limitOn: root.querySelector('#stock-limit-on'),
+    symbols: root.querySelector('#stock-symbols'), players: root.querySelector('#stock-players'),
+    journals: root.querySelector('#stock-journals'), trades: root.querySelector('#stock-trades'),
+    pending: root.querySelector('#stock-pending'), account: root.querySelector('#stock-account'),
+    qty: root.querySelector('#stock-qty'), est: root.querySelector('#stock-est'),
+    submit: root.querySelector('#stock-submit'), advance: root.querySelector('#stock-advance'),
+    auto: root.querySelector('#stock-auto'), aiAll: root.querySelector('#stock-ai-all'),
+    newBtn: root.querySelector('#stock-new'), historyMenu: root.querySelector('#stock-history-menu'),
+    historyDropdown: root.querySelector('#stock-history-dropdown'), legend: root.querySelector('#stock-legend'),
+    markFilter: root.querySelector('#stock-mark-filter'), pillCursor: root.querySelector('#stock-pill-cursor'),
+    pillMode: root.querySelector('#stock-pill-mode'), pillRemain: root.querySelector('#stock-pill-remain'),
+    pillBench: root.querySelector('#stock-pill-bench'), pillRegime: root.querySelector('#stock-pill-regime'),
+    nav: root.querySelector('#stock-nav'), navWrap: root.querySelector('#stock-nav-wrap'),
+    navLegend: root.querySelector('#stock-nav-legend'), scoreboard: root.querySelector('#stock-scoreboard'),
+    pillNext: root.querySelector('#stock-pill-next'), zoomOpen: root.querySelector('#stock-zoom-open'),
+    chart: root.querySelector('#stock-chart'), chartWrap: root.querySelector('#stock-chart-wrap'),
+    tip: root.querySelector('#stock-tip'), msg: root.querySelector('#stock-msg'),
+    holdings: root.querySelector('#stock-holdings'), riskBox: root.querySelector('#stock-risk'),
+    quick: root.querySelector('#stock-quick'), limitOn: root.querySelector('#stock-limit-on'),
     limitInput: root.querySelector('#stock-limit'),
   });
-
   root.querySelectorAll('.stock-order-row [data-side]').forEach((btn) => {
     btn.onclick = () => {
       stockState.side = btn.dataset.side === 'sell' ? 'sell' : 'buy';
@@ -796,13 +608,11 @@ function stockRenderGame() {
   stockLoadBars();
   stockLoadAnalysis();
   stockLoadRisk();
-
   if (stockState.autoRun) {
     stockState.autoRun = false;
     stockEnsureAI();
   }
 }
-
 /* 工具栏是增量更新的重点：只改文字与禁用态，不重建 DOM */
 function stockRenderToolbar() {
   const g = stockState.game;
@@ -830,9 +640,7 @@ function stockRenderToolbar() {
   }
   if (stockState.el.advance) stockState.el.advance.disabled = finished;
   if (stockState.el.submit) stockState.el.submit.disabled = finished;
-  if (stockState.el.auto) {
-    stockState.el.auto.textContent = stockState.autoTimer ? '停止自动' : '自动播放';
-  }
+  if (stockState.el.auto) stockState.el.auto.textContent = stockState.autoTimer ? '停止自动' : '自动播放';
   // 一键决策：显示还剩几个 AI 没决策；有请求在飞时禁用，避免重复触发
   if (stockState.el.aiAll) {
     const ais = (g.players || []).filter((p) => p.kind === 'ai');
@@ -845,7 +653,6 @@ function stockRenderToolbar() {
       : (undecided ? 'AI 一键决策 (' + undecided + ')' : 'AI 已全部决策');
   }
 }
-
 /* 全量渲染：进局 / 换局 / 兜底时用 */
 function stockApplyFull(game) {
   stockState.game = game;
@@ -860,14 +667,12 @@ function stockApplyFull(game) {
   stockUpdateEstimate();
   stockLoadRisk();
 }
-
 /* 把增量切片并回本地 state：只覆盖 patch 里真的带了的字段 */
 function stockMergePatch(patch) {
   const g = stockState.game;
   if (!g || !patch) return false;
   if (patch.id && patch.id !== g.id) return false;
-  ['cursor_date', 'status', 'next_date', 'remaining_days', 'ai_ready', 'ai_count',
-    'benchmark', 'regime'].forEach((k) => {
+  ['cursor_date', 'status', 'next_date', 'remaining_days', 'ai_ready', 'ai_count', 'benchmark', 'regime'].forEach((k) => {
     if (patch[k] !== undefined) g[k] = patch[k];
   });
   if (patch.players) {
@@ -878,8 +683,7 @@ function stockMergePatch(patch) {
       if (!merged.some((x) => x.id === p.id)) merged.push(p);
     });
     g.players = merged;
-    g.leaderboard = patch.leaderboard
-      || merged.slice().sort((a, b) => b.equity - a.equity);
+    g.leaderboard = patch.leaderboard || merged.slice().sort((a, b) => b.equity - a.equity);
   }
   ['symbols', 'pending_orders', 'trades'].forEach((k) => {
     if (patch[k] !== undefined) g[k] = patch[k];
@@ -890,7 +694,6 @@ function stockMergePatch(patch) {
   }
   return true;
 }
-
 /* 增量渲染：只更新发生变化的区块，整页不再重建 */
 function stockApplyPatch(patch) {
   if (!stockState.game) { stockReloadState(); return; }
@@ -911,7 +714,6 @@ function stockApplyPatch(patch) {
   }
   if (stockState.zoom && stockState.zoom.open) stockZoomDraw();
 }
-
 async function stockReloadState() {
   const g = stockState.game;
   if (!g) return;
@@ -922,7 +724,6 @@ async function stockReloadState() {
     stockApplyFull(data.game);
   } catch (e) { /* 兜底失败就保持旧界面，下个操作还会再试 */ }
 }
-
 function stockRenderSymbols() {
   const g = stockState.game;
   const box = stockState.el.symbols;
@@ -937,14 +738,11 @@ function stockRenderSymbols() {
       + '<span class="stock-sym-name">' + escAttr(s.name)
       + (held[s.symbol] ? ' <em>持仓</em>' : '') + '</span>'
       + '<span class="stock-sym-code">' + escAttr(s.symbol) + '</span>'
-      + '<span class="stock-sym-price ' + (up ? 'up' : 'down') + '"'
-      + ' title="当日涨跌幅（相对前一交易日收盘）">'
-      + stockMoney(s.last) + ' <i>' + stockPct(s.change_pct) + '</i></span>'
-      + '</button>';
+      + '<span class="stock-sym-price ' + (up ? 'up' : 'down') + '" title="当日涨跌幅（相对前一交易日收盘）">'
+      + stockMoney(s.last) + ' <i>' + stockPct(s.change_pct) + '</i></span></button>';
   }).join('')
     + (stockIsCrypto() ? '' : (
-      '<button class="stock-sym stock-sym-add" id="stock-sym-add"'
-      + ' title="中途加入一只股票 / ETF">＋ 加入标的</button>'));
+      '<button class="stock-sym stock-sym-add" id="stock-sym-add" title="中途加入一只股票 / ETF">＋ 加入标的</button>'));
   box.querySelectorAll('[data-sym]').forEach((btn) => {
     btn.onclick = () => {
       stockState.symbol = btn.dataset.sym;
@@ -956,9 +754,7 @@ function stockRenderSymbols() {
   const addBtn = box.querySelector('#stock-sym-add');
   if (addBtn) addBtn.onclick = () => stockOpenAddSymbol();
 }
-
 /* ---------------- 中途加入标的 ---------------- */
-
 function stockOpenAddSymbol() {
   if (!stockState.game) return;
   if (stockState.addPop && stockState.addPop.open) {
@@ -967,25 +763,15 @@ function stockOpenAddSymbol() {
   }
   const wrap = document.createElement('div');
   wrap.className = 'stock-add-mask';
-  wrap.innerHTML = [
-    '<div class="stock-add-pop">',
-    '  <div class="stock-add-head"><b>加入观察池</b>',
-    '    <span>加入后 AI、K 线与下单立即可用</span>',
-    '    <button type="button" class="stock-add-x" title="关闭（Esc）">✕</button></div>',
-    '  <input id="stock-add-q" type="text" autocomplete="off"',
-    '    placeholder="搜索股票 / ETF：茅台、510300、宁德时代…">',
-    '  <div class="stock-add-list" id="stock-add-list"></div>',
-    '  <div class="stock-add-msg" id="stock-add-msg"></div>',
-    '</div>',
-  ].join('');
+  wrap.innerHTML = ['<div class="stock-add-pop">', '  <div class="stock-add-head"><b>加入观察池</b>',
+    '    <span>加入后 AI、K 线与下单立即可用</span>', '    <button type="button" class="stock-add-x" title="关闭（Esc）">✕</button></div>',
+    '  <input id="stock-add-q" type="text" autocomplete="off"', '    placeholder="搜索股票 / ETF：茅台、510300、宁德时代…">',
+    '  <div class="stock-add-list" id="stock-add-list"></div>', '  <div class="stock-add-msg" id="stock-add-msg"></div>',
+    '</div>', ].join('');
   document.body.appendChild(wrap);
-
   const pop = stockState.addPop = {
-    wrap: wrap,
-    q: wrap.querySelector('#stock-add-q'),
-    list: wrap.querySelector('#stock-add-list'),
-    msg: wrap.querySelector('#stock-add-msg'),
-    open: true, seq: 0, timer: null, onKey: null,
+    wrap: wrap, q: wrap.querySelector('#stock-add-q'), list: wrap.querySelector('#stock-add-list'),
+    msg: wrap.querySelector('#stock-add-msg'), open: true, seq: 0, timer: null, onKey: null,
   };
   const close = () => stockCloseAddSymbol();
   wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
@@ -1008,7 +794,6 @@ function stockOpenAddSymbol() {
   };
   pop.q.focus();
 }
-
 async function stockAddSearch(pop, q) {
   if (!pop || !pop.open || !q) return;
   const seq = ++pop.seq;
@@ -1017,8 +802,7 @@ async function stockAddSearch(pop, q) {
     const data = await api('/api/hall/stock/search', { q: q });
     if (seq !== pop.seq || !pop.open) return;
     const items = data.items || [];
-    const have = new Set(((stockState.game && stockState.game.symbols) || [])
-      .map((s) => s.symbol));
+    const have = new Set(((stockState.game && stockState.game.symbols) || []).map((s) => s.symbol));
     pop.msg.textContent = '';
     pop.list.innerHTML = items.length ? items.map((it) => (
       '<button class="stock-add-item" data-add="' + escAttr(it.symbol) + '"'
@@ -1035,7 +819,6 @@ async function stockAddSearch(pop, q) {
     pop.msg.textContent = e.message || e;
   }
 }
-
 async function stockAddSymbolToGame(pop, symbol) {
   if (!pop || !stockState.game) return;
   pop.msg.textContent = '正在拉取行情并加入…';
@@ -1060,7 +843,6 @@ async function stockAddSymbolToGame(pop, symbol) {
     pop.list.querySelectorAll('button').forEach((b) => { b.disabled = false; });
   }
 }
-
 function stockCloseAddSymbol() {
   const pop = stockState.addPop;
   if (!pop) return;
@@ -1071,7 +853,6 @@ function stockCloseAddSymbol() {
   if (pop.wrap.parentNode) pop.wrap.parentNode.removeChild(pop.wrap);
   stockState.addPop = null;
 }
-
 function stockRenderPlayers() {
   const g = stockState.game;
   const box = stockState.el.players;
@@ -1092,18 +873,15 @@ function stockRenderPlayers() {
     // 持仓优先用 game_state 里的（下单后立刻是最新的），名称兜底查观察池
     const allPos = (p.positions && p.positions.length)
       ? p.positions : ((r && r.positions) || []);
-    const pos = allPos.slice(0, 3).map((x) => (
-      '<span class="stock-pos" title="' + escAttr(x.symbol) + '">'
+    const pos = allPos.slice(0, 3).map((x) => ('<span class="stock-pos" title="' + escAttr(x.symbol) + '">'
       + escAttr(x.name || stockSymbolName(x.symbol)) + ' ' + stockQtyText(x.qty)
       + stockUnit() + '</span>'
     )).join('') + (allPos.length > 3
-      ? '<span class="stock-pos dim">+' + (allPos.length - 3) + '</span>' : '')
-      || '<span class="stock-pos dim">空仓</span>';
+      ? '<span class="stock-pos dim">+' + (allPos.length - 3) + '</span>' : '') || '<span class="stock-pos dim">空仓</span>';
     // 参考散户的行为特征：仓位 / 换手 / 集中度 / 回撤
     // 仓位与集中度按当前持仓现算，避免刚下单时显示上一交易日的旧值
     const mvNow = allPos.reduce((sum, x) => sum + (Number(x.market_value) || 0), 0);
-    const top3Now = allPos.slice().sort(
-      (a, b) => (Number(b.market_value) || 0) - (Number(a.market_value) || 0))
+    const top3Now = allPos.slice().sort((a, b) => (Number(b.market_value) || 0) - (Number(a.market_value) || 0))
       .slice(0, 3).reduce((sum, x) => sum + (Number(x.market_value) || 0), 0);
     const posPct = p.equity > 0 ? (mvNow / p.equity * 100) : 0;
     const conc = mvNow > 0 ? (top3Now / mvNow * 100) : 0;
@@ -1136,31 +914,24 @@ function stockRenderPlayers() {
           + '<td>' + stockMoney(x.avg_cost) + '</td>'
           + '<td>' + stockMoney(x.last) + '</td>'
           + '<td>' + stockMoney(x.market_value) + '</td>'
-          + '<td class="' + (pnl >= 0 ? 'up' : 'down') + '">' + stockPct(pnl) + '</td>'
-          + '</tr>';
+          + '<td class="' + (pnl >= 0 ? 'up' : 'down') + '">' + stockPct(pnl) + '</td></tr>';
       }).join('');
       const posTable = allPos.length
-        ? '<table class="stock-rival-table"><thead><tr>'
-          + '<th>标的</th><th>数量</th><th>成本</th><th>现价</th><th>市值</th><th>浮盈</th>'
+        ? '<table class="stock-rival-table"><thead><tr><th>标的</th><th>数量</th><th>成本</th><th>现价</th><th>市值</th><th>浮盈</th>'
           + '</tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="stock-empty small">当前空仓</div>';
       const timeline = decisions.length
         ? decisions.map((d) => '<div class="stock-journal"><i>' + escAttr(d.date)
           + '</i>' + escAttr(d.text) + '</div>').join('')
         : '<div class="stock-empty small">还没有决策记录</div>';
-      detail = '<div class="stock-player-detail">'
-        + '<div class="stock-detail-sec"><div class="stock-detail-title">持仓明细</div>'
-        + posTable + '</div>'
-        + '<div class="stock-detail-sec"><div class="stock-detail-title">决策记录'
+      detail = '<div class="stock-player-detail"><div class="stock-detail-sec"><div class="stock-detail-title">持仓明细</div>'
+        + posTable + '</div><div class="stock-detail-sec"><div class="stock-detail-title">决策记录'
         + (decisions.length ? '（最近 ' + decisions.length + ' 条）' : '') + '</div>'
         + timeline + '</div></div>';
     }
     return '<div class="stock-player' + (me ? ' me' : '') + (open ? ' open' : '') + '">'
       + '<div class="stock-player-top"><span class="stock-rank">' + (i + 1) + '</span>'
-      + '<b>' + escAttr(p.name) + '</b>' + styleTag + status + toggle + '</div>'
-      + '<div class="stock-player-num">'
-      + '<span class="stock-player-label">总收益率</span>'
-      + '<span title="相对初始资金的总收益率（含浮盈浮亏）" class="'
+      + '<b>' + escAttr(p.name) + '</b>' + styleTag + status + toggle + '</div><div class="stock-player-num"><span class="stock-player-label">总收益率</span><span title="相对初始资金的总收益率（含浮盈浮亏）" class="'
       + (p.return_pct >= 0 ? 'up' : 'down') + '">' + stockPct(p.return_pct) + '</span>'
       + recent
       + '<em>总资产 ' + stockMoney(p.equity) + '</em></div>'
@@ -1182,7 +953,6 @@ function stockRenderPlayers() {
   });
   stockDrawNav();
 }
-
 /* 四条净值曲线：你 + 三个参考散户，归一化到开局 1.0 */
 function stockDrawNav() {
   const svg = stockState.el.nav;
@@ -1204,9 +974,7 @@ function stockDrawNav() {
   (ref.players || []).forEach((p) => {
     (p.nav || []).forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
   });
-  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 1e-6) {
-    lo -= 0.01; hi += 0.01;
-  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 1e-6) { lo -= 0.01; hi += 0.01; }
   const pad = (hi - lo) * 0.15;
   lo -= pad; hi += pad;
   const y = (v) => top + (hi - v) / (hi - lo) * (bottom - top);
@@ -1216,8 +984,7 @@ function stockDrawNav() {
       stroke: '#7d838d', 'stroke-width': 0.5, opacity: 0.32, 'stroke-dasharray': '3 3',
     }));
   }
-  const colors = { you: '#4d6bfe', ai_value: '#e0a33c',
-    ai_trend: '#e5534b', ai_contrarian: '#2f9e6f' };
+  const colors = { you: '#4d6bfe', ai_value: '#e0a33c', ai_trend: '#e5534b', ai_contrarian: '#2f9e6f' };
   (ref.players || []).forEach((p) => {
     const nav = p.nav || [];
     if (nav.length < 2) return;
@@ -1227,8 +994,7 @@ function stockDrawNav() {
       d += (i ? ' L' : 'M') + x.toFixed(1) + ' ' + y(v).toFixed(1);
     });
     svg.appendChild(stockSvg('path', {
-      d: d, fill: 'none', stroke: colors[p.id] || '#8a8f98',
-      'stroke-width': 1.5, opacity: 0.95, 'stroke-linejoin': 'round',
+      d: d, fill: 'none', stroke: colors[p.id] || '#8a8f98', 'stroke-width': 1.5, opacity: 0.95, 'stroke-linejoin': 'round',
     }));
     if (legend) {
       legend.innerHTML += '<span class="stock-nav-item"><i style="background:'
@@ -1238,7 +1004,6 @@ function stockDrawNav() {
     }
   });
 }
-
 /* 决策计分板：买入 5 日胜率 / 平均超额 / 卖出避跌 */
 function stockRenderScoreboard() {
   const box = stockState.el.scoreboard;
@@ -1246,24 +1011,18 @@ function stockRenderScoreboard() {
   const sc = stockState.analysis && stockState.analysis.scoreboard;
   const s = (sc && sc.stats) || null;
   if (!s || (!s.buy_count && !s.sell_count)) {
-    box.innerHTML = '<div class="stock-empty small">还没有可评估的成交'
-      + '（成交后需再走满 5 个交易日）</div>';
+    box.innerHTML = '<div class="stock-empty small">还没有可评估的成交（成交后需再走满 5 个交易日）</div>';
     return;
   }
   const row = (label, value, cls) => '<div class="stock-score-row"><span>' + label
     + '</span><b class="' + (cls || '') + '">' + value + '</b></div>';
-  box.innerHTML = [
-    row('买入后 5 日胜率', s.buy_count
+  box.innerHTML = [row('买入后 5 日胜率', s.buy_count
       ? (s.buy_win5 + '/' + s.buy_count + '（' + s.buy_win5_pct + '%）') : '—'),
-    row('买入平均 5 日收益', s.buy_count ? stockPct(s.buy_avg_fwd5) : '—',
-      s.buy_avg_fwd5 >= 0 ? 'up' : 'down'),
+    row('买入平均 5 日收益', s.buy_count ? stockPct(s.buy_avg_fwd5) : '—', s.buy_avg_fwd5 >= 0 ? 'up' : 'down'),
     row('平均超额（vs ' + stockBenchName() + '）', s.buy_count ? stockPct(s.buy_avg_excess5) : '—',
-      s.buy_avg_excess5 >= 0 ? 'up' : 'down'),
-    row('卖出后 5 日避跌', s.sell_count
-      ? (s.sell_avoid5 + '/' + s.sell_count + '（' + s.sell_avoid5_pct + '%）') : '—'),
-  ].join('');
+      s.buy_avg_excess5 >= 0 ? 'up' : 'down'), row('卖出后 5 日避跌', s.sell_count
+      ? (s.sell_avoid5 + '/' + s.sell_count + '（' + s.sell_avoid5_pct + '%）') : '—'), ].join('');
 }
-
 function stockRenderJournals() {
   const g = stockState.game;
   const box = stockState.el.journals;
@@ -1279,7 +1038,6 @@ function stockRenderJournals() {
     return '<div class="stock-journal-block"><b>' + escAttr(p.name) + '</b>' + text + '</div>';
   }).join('');
 }
-
 function stockRenderTrades() {
   const box = stockState.el.trades;
   if (!box) return;
@@ -1303,7 +1061,6 @@ function stockRenderTrades() {
       + '<i>' + escAttr(t.date) + '</i></div>';
   }).join('');
 }
-
 /* 我的持仓：全部持仓一张紧凑表，点一行切换到该标的 */
 function stockRenderHoldings() {
   const box = stockState.el.holdings;
@@ -1318,8 +1075,7 @@ function stockRenderHoldings() {
   box.innerHTML = rows.map((p) => {
     const pnl = Number(p.pnl_pct) || 0;
     return '<div class="stock-hold" data-hold="' + escAttr(p.symbol) + '"'
-      + ' title="点击切换到 ' + escAttr(p.name || p.symbol) + '">'
-      + '<div class="stock-hold-top"><b>'
+      + ' title="点击切换到 ' + escAttr(p.name || p.symbol) + '"><div class="stock-hold-top"><b>'
       + escAttr(p.name || stockSymbolName(p.symbol)) + '</b>'
       + '<span class="' + (pnl >= 0 ? 'up' : 'down') + '">' + stockPct(pnl) + '</span></div>'
       + '<div class="stock-hold-num"><span>' + stockQtyText(p.qty) + stockUnit()
@@ -1336,7 +1092,6 @@ function stockRenderHoldings() {
     };
   });
 }
-
 /* 组合风险：口径全部来自后端 stockkit.risk，这里只负责显示，不自己算 */
 function stockRenderRisk() {
   const box = stockState.el.riskBox;
@@ -1344,20 +1099,15 @@ function stockRenderRisk() {
   const r = stockState.risk;
   if (!r) { box.innerHTML = '<div class="stock-empty small">风险指标加载中…</div>'; return; }
   const num = (v) => Number(v) || 0;
-  const rows = [
-    ['最大回撤', stockPct(-num(r.max_drawdown)), 'down'],
-    ['年化波动', num(r.annualized_volatility).toFixed(2) + '%', ''],
-    ['夏普比率', num(r.sharpe).toFixed(2), ''],
-    ['胜率', num(r.win_rate).toFixed(2) + '%', ''],
-    ['盈亏比', num(r.profit_factor).toFixed(2), ''],
-    ['超额收益', stockPct(num(r.excess_return)), num(r.excess_return) >= 0 ? 'up' : 'down'],
-  ];
+  const rows = [['最大回撤', stockPct(-num(r.max_drawdown)), 'down'],
+    ['年化波动', num(r.annualized_volatility).toFixed(2) + '%', ''], ['夏普比率', num(r.sharpe).toFixed(2), ''],
+    ['胜率', num(r.win_rate).toFixed(2) + '%', ''], ['盈亏比', num(r.profit_factor).toFixed(2), ''],
+    ['超额收益', stockPct(num(r.excess_return)), num(r.excess_return) >= 0 ? 'up' : 'down'], ];
   box.innerHTML = rows.map((x) => '<div class="stock-risk-row"><span>' + x[0]
     + '</span><b class="' + x[2] + '">' + x[1] + '</b></div>').join('')
     + '<div class="stock-risk-note">平仓 ' + num(r.closed_trades).toFixed(0) + ' 笔 · 样本 '
     + num(r.days).toFixed(0) + ' 个交易日</div>';
 }
-
 async function stockLoadRisk() {
   const g = stockState.game;
   if (!g) return;
@@ -1372,7 +1122,6 @@ async function stockLoadRisk() {
   }
   stockRenderRisk();
 }
-
 /* 快捷仓位：按可用资金 / 可卖数量折算，A 股向下取整到 100 股 */
 function stockFillQuick(frac) {
   const g = stockState.game;
@@ -1394,7 +1143,6 @@ function stockFillQuick(frac) {
   }
   stockUpdateEstimate();
 }
-
 /* 导出报告：后端返回文本 + 文件名，这里造一个 Blob 直接下载 */
 async function stockExportReport() {
   const g = stockState.game;
@@ -1412,15 +1160,13 @@ async function stockExportReport() {
     stockMsg(e.message || e, true);
   }
 }
-
 function stockRenderPending() {
   const box = stockState.el.pending;
   if (!box) return;
   const rows = stockState.game.pending_orders || [];
   if (!rows.length) { box.innerHTML = '<div class="stock-empty small">没有待成交委托</div>'; return; }
   box.innerHTML = '<div class="stock-pending-title">待成交（下一交易日开盘）</div>'
-    + rows.map((o) => (
-      '<div class="stock-pending-row"><span class="' + (o.side === 'buy' ? 'up' : 'down') + '">'
+    + rows.map((o) => ('<div class="stock-pending-row"><span class="' + (o.side === 'buy' ? 'up' : 'down') + '">'
       + (o.side === 'buy' ? '买' : '卖') + '</span><b>' + escAttr(o.name || o.symbol) + '</b>'
       + '<em>' + stockQtyText(o.qty) + stockUnit() + '</em>'
       + (o.local
@@ -1437,8 +1183,7 @@ function stockRenderPending() {
       g.pending_orders = prevPending.filter((o) => o.id !== oid);
       stockRenderPending();
       try {
-        const data = await api('/api/hall/stock/cancel',
-          { game_id: g.id, order_id: oid, delta: 1 });
+        const data = await api('/api/hall/stock/cancel', { game_id: g.id, order_id: oid, delta: 1 });
         if (data.patch) stockApplyPatch(data.patch);
         else if (data.game) stockApplyFull(data.game);
       } catch (e) {
@@ -1449,12 +1194,10 @@ function stockRenderPending() {
     };
   });
 }
-
 function stockSelectedSymbol() {
   return (stockState.game.symbols || []).find((s) => s.symbol === stockState.symbol)
     || (stockState.game.symbols || [])[0] || null;
 }
-
 function stockUpdateAccount() {
   const g = stockState.game;
   const human = (g.players || []).find((p) => p.kind === 'human');
@@ -1466,7 +1209,6 @@ function stockUpdateAccount() {
       + (pos ? ' · 可卖 <b>' + stockQtyText(pos.available_qty) + '</b> ' + stockUnit() : '');
   }
 }
-
 function stockUpdateEstimate() {
   const sel = stockSelectedSymbol();
   const qty = Number((stockState.el.qty && stockState.el.qty.value) || 0);
@@ -1475,7 +1217,6 @@ function stockUpdateEstimate() {
     stockState.el.est.textContent = '约 ' + stockMoney(amount) + ' ' + stockCur();
   }
 }
-
 async function stockSubmitOrder() {
   if (stockState.busy || !stockState.game) return;
   const sel = stockSelectedSymbol();
@@ -1520,12 +1261,7 @@ async function stockSubmitOrder() {
   stockMsg('正在提交委托…');
   try {
     const data = await api('/api/hall/stock/order', {
-      game_id: g.id,
-      symbol: sel.symbol,
-      side: stockState.side,
-      qty: qty,
-      limit_price: limitPrice,
-      delta: 1,
+      game_id: g.id, symbol: sel.symbol, side: stockState.side, qty: qty, limit_price: limitPrice, delta: 1,
     });
     if (data.patch) stockApplyPatch(data.patch);
     else if (data.game) stockApplyFull(data.game);
@@ -1538,12 +1274,10 @@ async function stockSubmitOrder() {
     stockState.busy = false;
   }
 }
-
 async function stockNextDay() {
   if (stockState.busy || !stockState.game) return;
   if (stockState.game.status === 'finished') return;
-  const undecided = (stockState.game.players || []).filter(
-    (p) => p.kind === 'ai' && !p.decided).length;
+  const undecided = (stockState.game.players || []).filter((p) => p.kind === 'ai' && !p.decided).length;
   if (undecided && !confirm('还有 ' + undecided + ' 个 AI 没有决策，继续会跳过它们本日决策。继续？')) return;
   stockState.busy = true;
   stockMsg('正在结算…');
@@ -1568,7 +1302,6 @@ async function stockNextDay() {
     stockState.busy = false;
   }
 }
-
 function stockToggleAuto() {
   if (stockState.autoTimer) {
     stockClearTimer();
@@ -1588,35 +1321,29 @@ function stockToggleAuto() {
   stockState.el.auto.textContent = '停止自动';
   toast('自动播放：AI 决策完成后每 5 秒推进一天');
 }
-
 async function stockEnsureAI(force) {
   const g = stockState.game;
   if (!g) return;
   if (!force && stockState.aiRunFor === g.cursor_date) return;
   stockState.aiRunFor = g.cursor_date;
-  const pending = (g.players || []).filter(
-    (p) => p.kind === 'ai' && !p.decided && !stockState.aiBusy[p.id]);
+  const pending = (g.players || []).filter((p) => p.kind === 'ai' && !p.decided && !stockState.aiBusy[p.id]);
   if (!pending.length) return;
   await Promise.all(pending.map((p) => stockDecideAI(p.id)));
 }
-
 /* 一键决策：把所有还没决策的 AI 并行跑完，不用逐个点 */
 async function stockDecideAll() {
   const g = stockState.game;
   if (!g) return;
-  const pending = (g.players || []).filter(
-    (p) => p.kind === 'ai' && !p.decided && !stockState.aiBusy[p.id]);
+  const pending = (g.players || []).filter((p) => p.kind === 'ai' && !p.decided && !stockState.aiBusy[p.id]);
   if (!pending.length) { toast('所有 AI 都已决策'); return; }
   stockState.aiRunFor = g.cursor_date;
   stockMsg('正在让 ' + pending.length + ' 个 AI 同时决策…');
   await Promise.all(pending.map((p) => stockDecideAI(p.id)));
-  const left = (stockState.game ? stockState.game.players : []).filter(
-    (p) => p.kind === 'ai' && !p.decided);
+  const left = (stockState.game ? stockState.game.players : []).filter((p) => p.kind === 'ai' && !p.decided);
   stockMsg(left.length
     ? '还有 ' + left.length + ' 个 AI 未完成，可再点一次'
     : '全部 AI 已决策，可以推进到下一日');
 }
-
 async function stockDecideAI(playerId) {
   if (!stockState.game || stockState.aiBusy[playerId]) return;
   const gid = stockState.game.id;
@@ -1628,9 +1355,7 @@ async function stockDecideAI(playerId) {
   stockRenderToolbar();
   try {
     const data = await api('/api/hall/stock/ai', {
-      game_id: gid,
-      player_id: playerId,
-      delta: 1,
+      game_id: gid, player_id: playerId, delta: 1,
     });
     delete stockState.aiBusy[playerId];
     if (!stockState.game || stockState.game.id !== gid
@@ -1641,17 +1366,14 @@ async function stockDecideAI(playerId) {
   } catch (e) {
     delete stockState.aiBusy[playerId];
     stockState.aiErrors[playerId] = e.message || String(e);
-    if (stockState.game && stockState.game.id === gid
-        && stockState.game.cursor_date === cursor) {
+    if (stockState.game && stockState.game.id === gid && stockState.game.cursor_date === cursor) {
       stockRenderPlayers();
       stockRenderToolbar();
     }
     toast('AI 决策失败：' + (e.message || e), 'error');
   }
 }
-
 /* ---------------- 辅助数据：参考散户 / 决策计分板 / 组合风险 ---------------- */
-
 async function stockLoadAnalysis() {
   const g = stockState.game;
   if (!g) return;
@@ -1666,9 +1388,7 @@ async function stockLoadAnalysis() {
     stockRenderTrades();       // 成交列表补上「5 日收益」
   } catch (e) { /* 辅助数据拿不到不影响下单 / 行情等主流程 */ }
 }
-
 /* ---------------- K 线图 ---------------- */
-
 async function stockLoadBars() {
   const g = stockState.game;
   if (!g || !stockState.symbol) return;
@@ -1691,8 +1411,7 @@ async function stockLoadBars() {
     const data = await api('/api/hall/stock/bars', {
       game_id: g.id, symbol: symbol, limit: 120, marks: 1,
     });
-    if (!stockState.game || stockState.game.cursor_date !== cursor
-        || stockState.symbol !== symbol) return;
+    if (!stockState.game || stockState.game.cursor_date !== cursor || stockState.symbol !== symbol) return;
     stockState.barsFor = cursor;
     stockState.barsCache[symbol] = data.bars || [];
     stockState.marksCache[mkey] = data.marks || [];
@@ -1700,69 +1419,50 @@ async function stockLoadBars() {
     stockState.chartMarks = data.marks || [];
     stockDrawChart();
   } catch (e) {
-    if (!stockState.game || stockState.game.cursor_date !== cursor
-        || stockState.symbol !== symbol) return;
+    if (!stockState.game || stockState.game.cursor_date !== cursor || stockState.symbol !== symbol) return;
     stockState.chartBars = [];
     stockState.chartMarks = [];
     stockDrawChart('行情加载失败：' + (e.message || e));
   }
 }
-
 function stockSvg(tag, attrs) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   Object.keys(attrs || {}).forEach((k) => el.setAttribute(k, attrs[k]));
   return el;
 }
-
 /* 小图（对局页那张）的几何：720×360。原为 720×300，为把图拉高、压窄价格区与量区的
    比例（priceBottom 276 后留 16 给分隔、量区 292–346）而增高 60px；
    gapRight 是后加的「绘图区右留白」—— 让最新一根 K 线不贴着右侧价格刻度 */
 const STOCK_CHART_GEOM = {
-  w: 720, h: 360, left: 8, right: 62, gapRight: 14, top: 14,
-  priceBottom: 276, volTop: 292, volBottom: 346,
+  w: 720, h: 360, left: 8, right: 62, gapRight: 14, top: 14, priceBottom: 276, volTop: 292, volBottom: 346,
   fs: 1, barMax: 8,
 };
-
 /* 放大浮层的几何：viewBox 单位直接取舞台像素，于是字号/线宽/格子都按屏幕实际尺寸算，
    整屏放大后不会出现「一根 K 线被拉成一块砖、日期字糊成一团」 */
 function stockZoomGeom(w, h) {
   const fs = Math.max(1, Math.min(2.4, w / 720));
   return {
-    w: w, h: h,
-    left: Math.round(10 * fs), right: Math.round(66 * fs),
-    gapRight: Math.round(16 * fs),
-    top: Math.round(h * 0.05),
-    priceBottom: Math.round(h * 0.675),
-    volTop: Math.round(h * 0.745),
-    volBottom: Math.round(h * 0.955),
-    fs: fs, barMax: Math.max(8, Math.round(12 * fs)),
+    w: w, h: h, left: Math.round(10 * fs), right: Math.round(66 * fs), gapRight: Math.round(16 * fs),
+    top: Math.round(h * 0.05), priceBottom: Math.round(h * 0.675), volTop: Math.round(h * 0.745),
+    volBottom: Math.round(h * 0.955), fs: fs, barMax: Math.max(8, Math.round(12 * fs)),
   };
 }
-
 function stockSymbolName(sym) {
-  const list = ((stockState.game && stockState.game.symbols) || [])
-    .concat(stockState.selected || []);
+  const list = ((stockState.game && stockState.game.symbols) || []).concat(stockState.selected || []);
   const hit = list.find((s) => s && s.symbol === sym);
   return (hit && hit.name) || sym;
 }
-
 function stockDrawChart(emptyText) {
   const svg = stockState.el.chart;
   if (!svg) return;
   stockDrawKline({
-    svg: svg,
-    tip: stockState.el.tip,
-    wrap: stockState.el.chartWrap,
-    bars: stockState.chartBars || [],
-    marks: stockVisibleMarks(),
-    geom: STOCK_CHART_GEOM,
-    emptyText: emptyText,
+    svg: svg, tip: stockState.el.tip, wrap: stockState.el.chartWrap, bars: stockState.chartBars || [],
+    marks: stockVisibleMarks(), geom: STOCK_CHART_GEOM, emptyText: emptyText,
   });
   stockUpdateLegend();
   // 换标的 / 推进交易日之后，放大浮层里的图也要跟着刷新（原来贴右端就继续贴右端）
   if (stockState.zoom && stockState.zoom.open) stockZoomDraw();
 }
-
 /* 「谁下的单」：人类显示「你」，AI 去掉「价值派 / 趋势派 / 逆势派」前缀只留名字 */
 function stockWho(m) {
   if (!m) return '';
@@ -1770,7 +1470,6 @@ function stockWho(m) {
   const name = String(m.player_name || m.player_id || '');
   return name.replace(/^(价值派|趋势派|逆势派)/, '') || name;
 }
-
 /* 图表上的成交筛选：全部 / 只看我 / 只看 AI */
 function stockVisibleMarks() {
   const all = stockState.chartMarks || [];
@@ -1780,7 +1479,6 @@ function stockVisibleMarks() {
   if (f === 'ai') return all.filter((m) => !mine(m));
   return all;
 }
-
 /* 图例：按当前可见区间统计买卖笔数，让「▲/▼ 到底是什么」不用悬停也能看懂 */
 function stockUpdateLegend() {
   const box = stockState.el.legend;
@@ -1805,7 +1503,6 @@ function stockUpdateLegend() {
     + '<span class="down">▼ 卖出 ' + sell + ' 笔</span>'
     + '<span class="stock-ov-dim">' + escAttr(parts.join(' · ')) + '</span>';
 }
-
 /* 真正的绘制：小图与放大浮层共用同一套逻辑。
    bars 是「要画的这几根」，maSource/maOffset 用来补足左边被裁掉的均线预热数据。 */
 function stockDrawKline(opt) {
@@ -1822,8 +1519,7 @@ function stockDrawKline(opt) {
   const plotW = plotRight - left;
   if (!bars.length) {
     const t = stockSvg('text', {
-      x: W / 2, y: H / 2, 'text-anchor': 'middle',
-      fill: '#8a8f98', 'font-size': String(13 * fs),
+      x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: '#8a8f98', 'font-size': String(13 * fs),
     });
     t.textContent = opt.emptyText || '暂无行情';
     svg.appendChild(t);
@@ -1843,15 +1539,13 @@ function stockDrawKline(opt) {
   const y = (v) => top + (hi - v) / (hi - lo) * (priceBottom - top);
   const step = plotW / bars.length;
   const bw = Math.max(1, Math.min(geom.barMax || 8, step * 0.58));
-
   // 网格与价格刻度
   const gridColor = '#7d838d';
   for (let i = 0; i <= 4; i += 1) {
     const v = lo + (hi - lo) * i / 4;
     const yy = y(v);
     svg.appendChild(stockSvg('line', {
-      x1: left, y1: yy, x2: plotRight, y2: yy,
-      stroke: gridColor, 'stroke-width': 0.5 * fs, opacity: 0.18,
+      x1: left, y1: yy, x2: plotRight, y2: yy, stroke: gridColor, 'stroke-width': 0.5 * fs, opacity: 0.18,
     }));
     const tx = stockSvg('text', {
       x: plotRight + 5 * fs, y: yy + 4 * fs, fill: '#8a8f98', 'font-size': String(10 * fs),
@@ -1859,14 +1553,12 @@ function stockDrawKline(opt) {
     tx.textContent = v.toFixed(2);
     svg.appendChild(tx);
   }
-
   // 悬停高亮：鼠标所在那一根的整列底色（放在 K 线之下，不挡内容）
   const hl = stockSvg('rect', {
     x: left, y: top, width: Math.max(1, step), height: priceBottom - top,
     fill: '#4d6bfe', opacity: 0, 'pointer-events': 'none',
   });
   svg.appendChild(hl);
-
   // K 线 + 成交量
   const maxVol = Math.max.apply(null, bars.map((b) => Number(b.volume) || 0)) || 1;
   bars.forEach((b, i) => {
@@ -1875,8 +1567,7 @@ function stockDrawKline(opt) {
     const up = c >= o;
     const color = up ? '#e5534b' : '#2f9e6f';
     svg.appendChild(stockSvg('line', {
-      x1: x, y1: y(h), x2: x, y2: y(l),
-      stroke: color, 'stroke-width': fs,
+      x1: x, y1: y(h), x2: x, y2: y(l), stroke: color, 'stroke-width': fs,
     }));
     const yy = y(Math.max(o, c));
     const hh = Math.max(1, Math.abs(y(o) - y(c)));
@@ -1885,11 +1576,9 @@ function stockDrawKline(opt) {
     }));
     const vh = (Number(b.volume) || 0) / maxVol * (volBottom - volTop);
     svg.appendChild(stockSvg('rect', {
-      x: x - bw / 2, y: volBottom - vh, width: bw, height: Math.max(1, vh),
-      fill: color, opacity: 0.42,
+      x: x - bw / 2, y: volBottom - vh, width: bw, height: Math.max(1, vh), fill: color, opacity: 0.42,
     }));
   });
-
   // 均线：closes 取 maSource（含窗口左边被裁掉的预热数据），off 是窗口在其中的起点，
   // 否则放大到中段时 MA20 会从窗口第 20 根才开始画，看上去像断了一截
   const off = opt.maOffset || 0;
@@ -1909,7 +1598,6 @@ function stockDrawKline(opt) {
   };
   drawMA(5, '#e0a33c');
   drawMA(20, '#4d6bfe');
-
   // 成交标注：▲买入（蓝，标在成交价下方）· ▼卖出（橙，标在成交价上方）。
   // 用蓝/橙而不是红/绿，是为了和「红涨绿跌」的 K 线本体区分开，一眼能看出这是「我的动作」
   // 而不是「当天涨了」。x 由成交日定位到 K 线、y 由成交价走同一套价格刻度，与 K 线精准对齐。
@@ -1951,15 +1639,13 @@ function stockDrawKline(opt) {
         const g = stockSvg('g', {});
         // 引线：从三角尖端连回成交价，明确「这笔标的是这个价位」
         g.appendChild(stockSvg('line', {
-          x1: x.toFixed(2), y1: apexY.toFixed(2),
-          x2: cx.toFixed(2), y2: py.toFixed(2),
+          x1: x.toFixed(2), y1: apexY.toFixed(2), x2: cx.toFixed(2), y2: py.toFixed(2),
           stroke: color, 'stroke-width': 0.8 * fs, opacity: 0.55,
         }));
         const tri = stockSvg('path', {
           d: 'M' + x.toFixed(2) + ' ' + apexY.toFixed(2)
             + ' L' + (x - half).toFixed(2) + ' ' + baseY.toFixed(2)
-            + ' L' + (x + half).toFixed(2) + ' ' + baseY.toFixed(2) + ' Z',
-          fill: color, opacity: 0.95,
+            + ' L' + (x + half).toFixed(2) + ' ' + baseY.toFixed(2) + ' Z', fill: color, opacity: 0.95,
           stroke: 'rgba(0,0,0,.45)', 'stroke-width': 0.6 * fs,
         });
         g.appendChild(tri);
@@ -1978,7 +1664,6 @@ function stockDrawKline(opt) {
       });
     });
   }
-
   // 日期刻度：按绘图区宽度自适应个数，小图 5 个、放大到整屏能到 8 个
   const tickCount = Math.max(2, Math.min(8, Math.round(plotW / (90 * fs))));
   const tickEvery = Math.max(1, Math.floor((bars.length - 1) / Math.max(1, tickCount - 1)));
@@ -1991,7 +1676,6 @@ function stockDrawKline(opt) {
     tx.textContent = String(b.date || '').slice(2);
     svg.appendChild(tx);
   }
-
   // 联动锚点（多节点对比）：把同一天在各屏里都用竖线highlight出来
   const anchorDate = opt.anchorDate || '';
   if (anchorDate) {
@@ -2004,11 +1688,9 @@ function stockDrawKline(opt) {
       }));
     }
   }
-
   // 悬浮提示（含当日成交详情）
   const overlay = stockSvg('rect', {
-    x: left, y: top, width: plotW, height: priceBottom - top,
-    fill: 'none', 'pointer-events': 'all',
+    x: left, y: top, width: plotW, height: priceBottom - top, fill: 'none', 'pointer-events': 'all',
   });
   const tip = opt.tip;
   const wrap = opt.wrap;
@@ -2017,19 +1699,16 @@ function stockDrawKline(opt) {
      否则不可见的价签矩形会被判定为「遮挡」其他元素 */
   const crossG = stockSvg('g', { display: 'none', 'pointer-events': 'none' });
   const crossV = stockSvg('line', {
-    y1: top, y2: volBottom, stroke: '#8a8f98', 'stroke-width': 1 * fs,
-    'stroke-dasharray': '4 3', opacity: 0.75,
+    y1: top, y2: volBottom, stroke: '#8a8f98', 'stroke-width': 1 * fs, 'stroke-dasharray': '4 3', opacity: 0.75,
   });
   const crossH = stockSvg('line', {
-    x1: left, x2: plotRight, stroke: '#8a8f98', 'stroke-width': 1 * fs,
-    'stroke-dasharray': '4 3', opacity: 0.75,
+    x1: left, x2: plotRight, stroke: '#8a8f98', 'stroke-width': 1 * fs, 'stroke-dasharray': '4 3', opacity: 0.75,
   });
   const priceTagBg = stockSvg('rect', {
     x: plotRight + 2 * fs, width: right - 6 * fs, height: 15 * fs, rx: 3 * fs, fill: '#4d6bfe',
   });
   const priceTagTx = stockSvg('text', {
-    x: plotRight + 5 * fs, y: 0, fill: '#fff',
-    'font-size': String(9.5 * fs), 'dominant-baseline': 'middle',
+    x: plotRight + 5 * fs, y: 0, fill: '#fff', 'font-size': String(9.5 * fs), 'dominant-baseline': 'middle',
   });
   const dateTagBg = stockSvg('rect', {
     y: H - 16 * fs, width: 62 * fs, height: 14 * fs, rx: 3 * fs, fill: '#4d6bfe',
@@ -2044,13 +1723,11 @@ function stockDrawKline(opt) {
   crossG.appendChild(dateTagBg);
   crossG.appendChild(dateTagTx);
   svg.appendChild(crossG);
-
   overlay.addEventListener('mousemove', (e) => {
     const rect = svg.getBoundingClientRect();
     const px = (e.clientX - rect.left) / Math.max(1, rect.width) * W;
     const py = (e.clientY - rect.top) / Math.max(1, rect.height) * H;
-    const idx = Math.max(0, Math.min(bars.length - 1,
-      Math.floor((px - left) / step)));
+    const idx = Math.max(0, Math.min(bars.length - 1, Math.floor((px - left) / step)));
     const b = bars[idx];
     if (!b) return;
     hl.setAttribute('x', (left + idx * step).toFixed(2));
@@ -2099,20 +1776,16 @@ function stockDrawKline(opt) {
   svg.appendChild(overlay);
   return { w: W, h: H, left: left, plotW: plotW, step: step };
 }
-
 /* ---------------- K 线放大（全屏浮层） ----------------
    浮层挂在 <body> 上而不是大厅容器里：大厅容器带 overflow 限制，塞在里面放不成全屏。
    缩放模型就一句话：可见窗口 = chartBars 的 [start, start + count) 这一段 ——
    count 越小 = 放得越大（看到的根数越少），start 是窗口左端在整段行情里的下标。
    于是「滚轮缩放」= 改 count、「拖动平移」= 改 start，不用碰任何 transform。 */
-
 const STOCK_ZOOM_MIN_BARS = 10;      // 放到最大也留 10 根，再少就看不出形态了
 const STOCK_ZOOM_DEFAULT_BARS = 60;  // 打开 / 双击复位时的默认可见根数
-
 function stockZoomTotal() {
   return (stockState.chartBars || []).length;
 }
-
 /* 窗口合法化：count 收在 [min(10, 总数), 总数]，start 收在 [0, 总数 - count]；
    顺手记下「是否贴住右端」—— 推进交易日刷新数据后，原本贴右端的窗口继续贴右端 */
 function stockZoomSet(start, count) {
@@ -2124,41 +1797,26 @@ function stockZoomSet(start, count) {
   z.start = Math.max(0, Math.min(Math.max(0, total - z.count), Math.round(start)));
   z.atRight = (z.start + z.count >= total);
 }
-
 function stockBuildZoom() {
   const wrap = document.createElement('div');
   wrap.className = 'stock-zoom hidden';
-  wrap.innerHTML = [
-    '<div class="stock-zoom-bar">',
-    '  <span class="stock-zoom-title" id="stock-zoom-title">K 线</span>',
-    '  <span class="stock-zoom-info" id="stock-zoom-info"></span>',
-    '  <span class="stock-zoom-spacer"></span>',
+  wrap.innerHTML = ['<div class="stock-zoom-bar">', '  <span class="stock-zoom-title" id="stock-zoom-title">K 线</span>',
+    '  <span class="stock-zoom-info" id="stock-zoom-info"></span>', '  <span class="stock-zoom-spacer"></span>',
     '  <button type="button" data-z="out" title="缩小：看到更多 K 线">−</button>',
     '  <button type="button" data-z="in" title="放大：看到更少 K 线">＋</button>',
     '  <button type="button" data-z="fit" title="把全部行情放进一屏">适应全部</button>',
     '  <button type="button" data-z="last" title="回到最近的一段">最新</button>',
-    '  <button type="button" data-z="close" title="关闭（Esc）">✕ 关闭</button>',
-    '</div>',
-    '<div class="stock-zoom-stage">',
-    '  <svg class="stock-zoom-svg"></svg>',
-    '  <div class="stock-tip hidden"></div>',
-    '</div>',
-    '<div class="stock-zoom-hint">滚轮缩放 · 按住拖动平移 · 双击复位 · Esc 关闭</div>',
-  ].join('');
+    '  <button type="button" data-z="close" title="关闭（Esc）">✕ 关闭</button>', '</div>', '<div class="stock-zoom-stage">',
+    '  <svg class="stock-zoom-svg"></svg>', '  <div class="stock-tip hidden"></div>', '</div>',
+    '<div class="stock-zoom-hint">滚轮缩放 · 按住拖动平移 · 双击复位 · Esc 关闭</div>', ].join('');
   document.body.appendChild(wrap);
-
   const stage = wrap.querySelector('.stock-zoom-stage');
   const z = stockState.zoom = {
-    overlay: wrap,
-    stage: stage,
-    svg: wrap.querySelector('.stock-zoom-svg'),
-    tip: wrap.querySelector('.stock-tip'),
-    title: wrap.querySelector('#stock-zoom-title'),
-    info: wrap.querySelector('#stock-zoom-info'),
+    overlay: wrap, stage: stage, svg: wrap.querySelector('.stock-zoom-svg'), tip: wrap.querySelector('.stock-tip'),
+    title: wrap.querySelector('#stock-zoom-title'), info: wrap.querySelector('#stock-zoom-info'),
     open: false, start: 0, count: STOCK_ZOOM_DEFAULT_BARS, atRight: true,
     drag: null, metrics: null, raf: 0, onKey: null, onResize: null,
   };
-
   wrap.querySelector('.stock-zoom-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-z]');
     if (!btn) return;
@@ -2192,7 +1850,6 @@ function stockBuildZoom() {
   window.addEventListener('resize', z.onResize);
   return z;
 }
-
 /* 以窗口中点为锚点缩放（＋/− 按钮用；滚轮用鼠标位置当锚点，见 stockZoomWheel） */
 function stockZoomBy(factor) {
   const z = stockState.zoom;
@@ -2203,7 +1860,6 @@ function stockZoomBy(factor) {
   stockZoomSet(z.start + z.count / 2 - count / 2, count);
   stockZoomDraw();
 }
-
 function stockOpenZoom() {
   const total = stockZoomTotal();
   if (!total) { toast('暂无行情，先点「下一日」再看'); return; }
@@ -2216,7 +1872,6 @@ function stockOpenZoom() {
   window.addEventListener('keydown', z.onKey, true);
   stockZoomDraw();
 }
-
 function stockCloseZoom() {
   const z = stockState.zoom;
   if (!z || !z.open) return;
@@ -2227,7 +1882,6 @@ function stockCloseZoom() {
   z.overlay.classList.add('hidden');
   window.removeEventListener('keydown', z.onKey, true);
 }
-
 function stockDestroyZoom() {
   const z = stockState.zoom;
   if (!z) return;
@@ -2237,13 +1891,11 @@ function stockDestroyZoom() {
   if (z.overlay.parentNode) z.overlay.parentNode.removeChild(z.overlay);
   stockState.zoom = null;
 }
-
 function stockZoomSchedule() {
   const z = stockState.zoom;
   if (!z || !z.metrics || z.raf) return;
   z.raf = requestAnimationFrame(() => { z.raf = 0; stockZoomDraw(); });
 }
-
 function stockZoomDraw() {
   const z = stockState.zoom;
   if (!z || !z.open) return;
@@ -2258,10 +1910,8 @@ function stockZoomDraw() {
   const all = stockState.chartBars || [];
   const bars = all.slice(z.start, z.start + z.count);
   z.metrics = stockDrawKline({
-    svg: z.svg, tip: z.tip, wrap: stage, bars: bars,
-    marks: stockVisibleMarks(),
-    geom: stockZoomGeom(w, h), emptyText: '暂无行情',
-    maSource: all, maOffset: z.start,
+    svg: z.svg, tip: z.tip, wrap: stage, bars: bars, marks: stockVisibleMarks(),
+    geom: stockZoomGeom(w, h), emptyText: '暂无行情', maSource: all, maOffset: z.start,
   });
   z.title.textContent = stockSymbolName(stockState.symbol);
   z.info.textContent = '可见 ' + (z.start + 1) + '–' + (z.start + bars.length)
@@ -2270,7 +1920,6 @@ function stockZoomDraw() {
   const fit = z.overlay.querySelector('button[data-z="fit"]');
   if (fit) fit.disabled = (z.count >= total);
 }
-
 function stockZoomWheel(e) {
   const z = stockState.zoom;
   if (!z || !z.open || !z.metrics) return;
@@ -2282,13 +1931,11 @@ function stockZoomWheel(e) {
   const anchor = z.start + (px - m.left) / m.step;
   const total = stockZoomTotal();
   const min = Math.min(STOCK_ZOOM_MIN_BARS, Math.max(1, total));
-  const count = Math.max(min, Math.min(Math.max(1, total),
-    Math.round(z.count * (e.deltaY < 0 ? 1 / 1.28 : 1.28))));
+  const count = Math.max(min, Math.min(Math.max(1, total), Math.round(z.count * (e.deltaY < 0 ? 1 / 1.28 : 1.28))));
   if (count === z.count) return;
   stockZoomSet(anchor - (px - m.left) / (m.plotW / count), count);
   stockZoomSchedule();
 }
-
 function stockZoomDown(e) {
   const z = stockState.zoom;
   if (!z || !z.open || e.button !== 0) return;
@@ -2297,7 +1944,6 @@ function stockZoomDown(e) {
   z.stage.classList.add('dragging');
   try { z.stage.setPointerCapture(e.pointerId); } catch (err) { /* 不支持捕获也能拖 */ }
 }
-
 function stockZoomMove(e) {
   const z = stockState.zoom;
   if (!z || !z.drag || !z.metrics) return;
@@ -2305,22 +1951,18 @@ function stockZoomMove(e) {
   stockZoomSet(z.drag.start - (e.clientX - z.drag.sx) / z.metrics.step, z.count);
   stockZoomSchedule();
 }
-
 function stockZoomUp() {
   const z = stockState.zoom;
   if (!z) return;
   z.drag = null;
   z.stage.classList.remove('dragging');
 }
-
 /* ---------------- 通用浮层工具 ---------------- */
-
 function stockOvEl(cls) {
   const wrap = document.createElement('div');
   wrap.className = 'stock-ov ' + cls + ' hidden';
   return wrap;
 }
-
 function stockBindEsc(owner, close) {
   owner.onKey = (e) => {
     if (e.key === 'Escape' && owner.open) {
@@ -2330,11 +1972,9 @@ function stockBindEsc(owner, close) {
   };
   window.addEventListener('keydown', owner.onKey, true);
 }
-
 function stockUnbindEsc(owner) {
   if (owner && owner.onKey) window.removeEventListener('keydown', owner.onKey, true);
 }
-
 async function stockLoadTimeline(force) {
   if (!force && stockState.timeline.length) return stockState.timeline;
   const g = stockState.game;
@@ -2343,7 +1983,6 @@ async function stockLoadTimeline(force) {
   stockState.timeline = data.dates || [];
   return stockState.timeline;
 }
-
 function _stockKindChips(kinds, active) {
   return '<button class="stock-chip-btn' + (!active ? ' active' : '')
     + '" data-kind="">全部</button>'
@@ -2351,65 +1990,39 @@ function _stockKindChips(kinds, active) {
       + (k === active ? ' active' : '') + '" data-kind="' + escAttr(k) + '">'
       + escAttr(k) + '</button>').join('');
 }
-
 /* ---------------- 时间轴回溯（只读快照） ---------------- */
-
 /* 回溯视图：把 state_at 的结果画成「当时的行情 + 持仓 + 分析 + 成交」。
    行情用同一套 stockDrawKline，所以标注（▲买 ▼卖）在回溯里也在。 */
 function stockBuildHistory() {
   const wrap = stockOvEl('stock-history');
-  wrap.innerHTML = [
-    '<div class="stock-ov-bar">',
-    '  <button type="button" data-h="back">← 返回对局</button>',
-    '  <b>时间轴回溯</b>',
-    '  <span class="stock-ov-badge">只读快照 · 不影响当前对局</span>',
-    '  <span class="stock-ov-info" id="stock-hist-info"></span>',
-    '  <span class="stock-ov-spacer"></span>',
-    '  <button type="button" data-h="prev">‹ 前一天</button>',
+  wrap.innerHTML = ['<div class="stock-ov-bar">', '  <button type="button" data-h="back">← 返回对局</button>', '  <b>时间轴回溯</b>',
+    '  <span class="stock-ov-badge">只读快照 · 不影响当前对局</span>', '  <span class="stock-ov-info" id="stock-hist-info"></span>',
+    '  <span class="stock-ov-spacer"></span>', '  <button type="button" data-h="prev">‹ 前一天</button>',
     '  <input type="range" id="stock-hist-range" min="0" max="0" value="0">',
-    '  <button type="button" data-h="next">后一天 ›</button>',
-    '  <input type="date" id="stock-hist-date">',
-    '  <button type="button" data-h="latest">回到最新</button>',
-    '  <button type="button" data-h="close">✕ 关闭</button>',
-    '</div>',
-    '<div class="stock-ov-body">',
-    '  <div class="stock-hist-main">',
+    '  <button type="button" data-h="next">后一天 ›</button>', '  <input type="date" id="stock-hist-date">',
+    '  <button type="button" data-h="latest">回到最新</button>', '  <button type="button" data-h="close">✕ 关闭</button>',
+    '</div>', '<div class="stock-ov-body">', '  <div class="stock-hist-main">',
     '    <div class="stock-hist-head"><span id="stock-hist-title">K 线</span>',
     '      <span class="stock-ov-dim" id="stock-hist-sub"></span></div>',
     '    <div class="stock-hist-symbols" id="stock-hist-symbols"></div>',
     '    <div class="stock-hist-stage"><svg class="stock-hist-svg"></svg>',
-    '      <div class="stock-tip hidden"></div></div>',
-    '  </div>',
-    '  <div class="stock-hist-side">',
+    '      <div class="stock-tip hidden"></div></div>', '  </div>', '  <div class="stock-hist-side">',
     '    <div class="stock-card"><div class="stock-card-title">该时刻资产 / 持仓</div>',
     '      <div id="stock-hist-assets"></div></div>',
     '    <div class="stock-card"><div class="stock-card-title">AI 分析</div>',
     '      <div id="stock-hist-analyses"></div></div>',
     '    <div class="stock-card"><div class="stock-card-title">历史成交</div>',
-    '      <div id="stock-hist-trades"></div></div>',
-    '  </div>',
-    '</div>',
-    '<div class="stock-ov-hint">只读：行情 / 持仓 / 资产 / AI 分析都还原到该日收盘；'
-      + '这里不能下单，看完点「← 返回对局」继续。</div>',
-  ].join('');
+    '      <div id="stock-hist-trades"></div></div>', '  </div>', '</div>',
+    '<div class="stock-ov-hint">只读：行情 / 持仓 / 资产 / AI 分析都还原到该日收盘；这里不能下单，看完点「← 返回对局」继续。</div>', ].join('');
   document.body.appendChild(wrap);
-
   const h = stockState.history = {
-    overlay: wrap,
-    info: wrap.querySelector('#stock-hist-info'),
-    range: wrap.querySelector('#stock-hist-range'),
-    dateInput: wrap.querySelector('#stock-hist-date'),
-    title: wrap.querySelector('#stock-hist-title'),
-    sub: wrap.querySelector('#stock-hist-sub'),
-    symbols: wrap.querySelector('#stock-hist-symbols'),
-    stage: wrap.querySelector('.stock-hist-stage'),
-    svg: wrap.querySelector('.stock-hist-svg'),
-    tip: wrap.querySelector('.stock-tip'),
-    assets: wrap.querySelector('#stock-hist-assets'),
-    analyses: wrap.querySelector('#stock-hist-analyses'),
-    trades: wrap.querySelector('#stock-hist-trades'),
-    open: false, idx: 0, date: '', symbol: '', node: null, seq: 0,
-    onKey: null, onResize: null, raf: 0,
+    overlay: wrap, info: wrap.querySelector('#stock-hist-info'), range: wrap.querySelector('#stock-hist-range'),
+    dateInput: wrap.querySelector('#stock-hist-date'), title: wrap.querySelector('#stock-hist-title'),
+    sub: wrap.querySelector('#stock-hist-sub'), symbols: wrap.querySelector('#stock-hist-symbols'),
+    stage: wrap.querySelector('.stock-hist-stage'), svg: wrap.querySelector('.stock-hist-svg'),
+    tip: wrap.querySelector('.stock-tip'), assets: wrap.querySelector('#stock-hist-assets'),
+    analyses: wrap.querySelector('#stock-hist-analyses'), trades: wrap.querySelector('#stock-hist-trades'),
+    open: false, idx: 0, date: '', symbol: '', node: null, seq: 0, onKey: null, onResize: null, raf: 0,
   };
   const jump = (delta) => {
     const total = stockState.timeline.length;
@@ -2428,8 +2041,7 @@ function stockBuildHistory() {
   h.range.addEventListener('input', () => {
     const total = stockState.timeline.length;
     if (!total) return;
-    stockHistoryLoad(stockState.timeline[Math.max(0, Math.min(total - 1, Number(h.range.value)))]
-      || '');
+    stockHistoryLoad(stockState.timeline[Math.max(0, Math.min(total - 1, Number(h.range.value)))] || '');
   });
   h.dateInput.addEventListener('change', () => {
     if (h.dateInput.value) stockHistoryLoad(h.dateInput.value);
@@ -2443,7 +2055,6 @@ function stockBuildHistory() {
   window.addEventListener('resize', h.onResize);
   return h;
 }
-
 async function stockOpenHistory() {
   if (!stockState.game) return;
   const h = stockState.history || stockBuildHistory();
@@ -2461,7 +2072,6 @@ async function stockOpenHistory() {
     h.info.textContent = '加载失败：' + (e.message || e);
   }
 }
-
 async function stockHistoryLoad(date, symbol) {
   const h = stockState.history;
   if (!h || !h.open) return;
@@ -2471,9 +2081,7 @@ async function stockHistoryLoad(date, symbol) {
   h.info.textContent = '加载中…';
   try {
     const data = await api('/api/hall/stock/state_at', {
-      game_id: g.id,
-      date: date || '',
-      symbol: symbol || h.symbol || stockState.symbol || '',
+      game_id: g.id, date: date || '', symbol: symbol || h.symbol || stockState.symbol || '',
     });
     if (seq !== h.seq || !h.open) return;
     h.node = data.state;
@@ -2485,7 +2093,6 @@ async function stockHistoryLoad(date, symbol) {
     h.info.textContent = '加载失败：' + (e.message || e);
   }
 }
-
 function stockHistoryRender() {
   const h = stockState.history;
   const st = h.node;
@@ -2499,15 +2106,12 @@ function stockHistoryRender() {
   h.title.textContent = (stockSymbolName(h.symbol) || 'K 线') + ' · 回溯';
   const bm = st.benchmark || {};
   h.sub.textContent = stockBenchName() + ' ' + stockPct(bm.return_pct);
-
-  h.symbols.innerHTML = (st.symbols || []).map((s) => (
-    '<button class="stock-sym' + (s.symbol === h.symbol ? ' active' : '')
+  h.symbols.innerHTML = (st.symbols || []).map((s) => ('<button class="stock-sym' + (s.symbol === h.symbol ? ' active' : '')
     + '" data-sym="' + escAttr(s.symbol) + '">'
     + '<span class="stock-sym-name">' + escAttr(s.name) + '</span>'
     + '<span class="stock-sym-price ' + (Number(s.change_pct) >= 0 ? 'up' : 'down') + '">'
     + stockMoney(s.last) + ' <i>' + stockPct(s.change_pct) + '</i></span></button>'
   )).join('');
-
   h.assets.innerHTML = (st.players || []).map((p) => {
     const pos = (p.positions || []).map((x) => (
       '<div class="stock-pos-row"><b>' + escAttr(stockSymbolName(x.symbol)) + '</b>'
@@ -2525,7 +2129,6 @@ function stockHistoryRender() {
       + ' · 市值 ' + stockMoney(p.market_value)
       + ' · 已实现 ' + stockMoney(p.realized_pnl) + '</div>' + pos + '</div>';
   }).join('');
-
   const rows = st.analyses || [];
   h.analyses.innerHTML = rows.length ? rows.map((a) => (
     '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + escAttr(a.date)
@@ -2537,7 +2140,6 @@ function stockHistoryRender() {
         + '</span>').join('') + '</div>' : '')
     + '</div>'
   )).join('') : '<div class="stock-empty small">该时刻还没有 AI 分析</div>';
-
   const trades = st.trades || [];
   h.trades.innerHTML = trades.length ? trades.slice(0, 20).map((t) => (
     '<div class="stock-trade"><span class="' + (t.side === 'buy' ? 'up' : 'down') + '">'
@@ -2547,10 +2149,8 @@ function stockHistoryRender() {
     + stockMoney(t.price) + '</em><i>' + escAttr(stockWho(t)) + ' · '
     + escAttr(t.date) + '</i></div>'
   )).join('') : '<div class="stock-empty small">该时刻还没有成交</div>';
-
   stockHistoryDraw();
 }
-
 function stockHistoryDraw() {
   const h = stockState.history;
   if (!h || !h.open || !h.node) return;
@@ -2559,12 +2159,10 @@ function stockHistoryDraw() {
   const ah = Math.max(200, Math.round(h.stage.clientHeight) || 0);
   h.svg.setAttribute('viewBox', '0 0 ' + w + ' ' + ah);
   stockDrawKline({
-    svg: h.svg, tip: h.tip, wrap: h.stage,
-    bars: chart.bars || [], marks: chart.marks || [],
+    svg: h.svg, tip: h.tip, wrap: h.stage, bars: chart.bars || [], marks: chart.marks || [],
     geom: stockZoomGeom(w, ah), emptyText: '该时刻暂无行情',
   });
 }
-
 function stockCloseHistory() {
   const h = stockState.history;
   if (!h || !h.open) return;
@@ -2574,7 +2172,6 @@ function stockCloseHistory() {
   h.overlay.classList.add('hidden');
   stockUnbindEsc(h);
 }
-
 function stockDestroyHistory() {
   const h = stockState.history;
   if (!h) return;
@@ -2583,57 +2180,31 @@ function stockDestroyHistory() {
   if (h.overlay.parentNode) h.overlay.parentNode.removeChild(h.overlay);
   stockState.history = null;
 }
-
 /* ---------------- 历史分析检索 ---------------- */
-
 const STOCK_SEARCH_KINDS = ['大盘', '个股', '持仓', '风险', '机会', '复盘'];
-
 function stockBuildSearch() {
   const wrap = stockOvEl('stock-search');
-  wrap.innerHTML = [
-    '<div class="stock-ov-bar">',
-    '  <button type="button" data-s="back">← 返回对局</button>',
-    '  <b>历史分析检索</b>',
-    '  <span class="stock-ov-dim">先筛条件，再点任意一条回看当天的行情</span>',
-    '  <span class="stock-ov-dim" id="stock-search-engine"></span>',
-    '  <span class="stock-ov-spacer"></span>',
-    '  <button type="button" data-s="close">✕ 关闭</button>',
-    '</div>',
-    '<div class="stock-search-filters">',
+  wrap.innerHTML = ['<div class="stock-ov-bar">', '  <button type="button" data-s="back">← 返回对局</button>',
+    '  <b>历史分析检索</b>', '  <span class="stock-ov-dim">先筛条件，再点任意一条回看当天的行情</span>',
+    '  <span class="stock-ov-dim" id="stock-search-engine"></span>', '  <span class="stock-ov-spacer"></span>',
+    '  <button type="button" data-s="close">✕ 关闭</button>', '</div>', '<div class="stock-search-filters">',
     '  <input id="stock-s-q" type="text" placeholder="关键词：突破 / 放量 / 回撤…（留空表示不限）">',
     '  <input id="stock-s-symbol" type="text" placeholder="标的代码，例如 600000（可留空）">',
-    '  <input id="stock-s-from" type="date" title="起始日期">',
-    '  <input id="stock-s-to" type="date" title="结束日期">',
-    '  <select id="stock-s-size">',
-    '    <option value="20">每页 20</option>',
-    '    <option value="50">每页 50</option>',
-    '    <option value="100">每页 100</option>',
-    '  </select>',
-    '  <button class="stock-btn primary" id="stock-s-go">检索</button>',
-    '</div>',
-    '<div class="stock-search-kinds" id="stock-s-kinds"></div>',
-    '<div class="stock-ov-info" id="stock-s-meta"></div>',
-    '<div class="stock-search-list" id="stock-s-list"></div>',
-    '<div class="stock-search-page">',
-    '  <button type="button" data-s="prev">‹ 上一页</button>',
-    '  <span id="stock-s-page"></span>',
-    '  <button type="button" data-s="next">下一页 ›</button>',
-    '</div>',
-  ].join('');
+    '  <input id="stock-s-from" type="date" title="起始日期">', '  <input id="stock-s-to" type="date" title="结束日期">',
+    '  <select id="stock-s-size">', '    <option value="20">每页 20</option>', '    <option value="50">每页 50</option>',
+    '    <option value="100">每页 100</option>', '  </select>',
+    '  <button class="stock-btn primary" id="stock-s-go">检索</button>', '</div>',
+    '<div class="stock-search-kinds" id="stock-s-kinds"></div>', '<div class="stock-ov-info" id="stock-s-meta"></div>',
+    '<div class="stock-search-list" id="stock-s-list"></div>', '<div class="stock-search-page">',
+    '  <button type="button" data-s="prev">‹ 上一页</button>', '  <span id="stock-s-page"></span>',
+    '  <button type="button" data-s="next">下一页 ›</button>', '</div>', ].join('');
   document.body.appendChild(wrap);
-
   const p = stockState.searchPanel = {
-    overlay: wrap,
-    engine: wrap.querySelector('#stock-search-engine'),
-    q: wrap.querySelector('#stock-s-q'),
-    symbol: wrap.querySelector('#stock-s-symbol'),
-    from: wrap.querySelector('#stock-s-from'),
-    to: wrap.querySelector('#stock-s-to'),
-    size: wrap.querySelector('#stock-s-size'),
-    kinds: wrap.querySelector('#stock-s-kinds'),
-    meta: wrap.querySelector('#stock-s-meta'),
-    list: wrap.querySelector('#stock-s-list'),
-    page: wrap.querySelector('#stock-s-page'),
+    overlay: wrap, engine: wrap.querySelector('#stock-search-engine'), q: wrap.querySelector('#stock-s-q'),
+    symbol: wrap.querySelector('#stock-s-symbol'), from: wrap.querySelector('#stock-s-from'),
+    to: wrap.querySelector('#stock-s-to'), size: wrap.querySelector('#stock-s-size'),
+    kinds: wrap.querySelector('#stock-s-kinds'), meta: wrap.querySelector('#stock-s-meta'),
+    list: wrap.querySelector('#stock-s-list'), page: wrap.querySelector('#stock-s-page'),
     open: false, pageNo: 1, total: 0, pages: 0, kind: '', seq: 0, onKey: null,
   };
   p.kinds.innerHTML = _stockKindChips(STOCK_SEARCH_KINDS, '');
@@ -2645,8 +2216,7 @@ function stockBuildSearch() {
     stockSearchRun(1);
   });
   wrap.querySelector('.stock-ov-bar').addEventListener('click', (e) => {
-    if (e.target.closest('button[data-s="close"]')
-        || e.target.closest('button[data-s="back"]')) stockCloseSearch();
+    if (e.target.closest('button[data-s="close"]') || e.target.closest('button[data-s="back"]')) stockCloseSearch();
   });
   wrap.querySelector('.stock-search-page').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-s]');
@@ -2666,13 +2236,11 @@ function stockBuildSearch() {
     if (!card) return;
     const date = card.dataset.date;
     stockCloseSearch();
-    Promise.resolve(stockOpenHistory())
-      .then(() => stockHistoryLoad(date))
+    Promise.resolve(stockOpenHistory()).then(() => stockHistoryLoad(date))
       .catch(() => {});
   });
   return p;
 }
-
 async function stockOpenSearch() {
   if (!stockState.game) return;
   const p = stockState.searchPanel || stockBuildSearch();
@@ -2686,7 +2254,6 @@ async function stockOpenSearch() {
   } catch (e) { /* 引擎信息拿不到不影响检索 */ }
   stockSearchRun(1);
 }
-
 async function stockSearchRun(pageNo) {
   const p = stockState.searchPanel;
   if (!p || !p.open || !stockState.game) return;
@@ -2695,14 +2262,8 @@ async function stockSearchRun(pageNo) {
   p.meta.textContent = '检索中…';
   try {
     const data = await api('/api/hall/stock/analyses', {
-      game_id: stockState.game.id,
-      q: p.q.value.trim(),
-      kind: p.kind,
-      symbol: p.symbol.value.trim(),
-      date_from: p.from.value,
-      date_to: p.to.value,
-      page: page,
-      size: Number(p.size.value) || 20,
+      game_id: stockState.game.id, q: p.q.value.trim(), kind: p.kind, symbol: p.symbol.value.trim(),
+      date_from: p.from.value, date_to: p.to.value, page: page, size: Number(p.size.value) || 20,
     });
     if (seq !== p.seq || !p.open) return;
     p.pageNo = data.page || 1;
@@ -2720,8 +2281,7 @@ async function stockSearchRun(pageNo) {
     } else {
       const nameOf = {};
       (stockState.game.players || []).forEach((x) => { nameOf[x.id] = x.name; });
-      p.list.innerHTML = items.map((a) => (
-        '<div class="stock-analysis" data-date="' + escAttr(a.date) + '">'
+      p.list.innerHTML = items.map((a) => ('<div class="stock-analysis" data-date="' + escAttr(a.date) + '">'
         + '<div class="stock-analysis-top"><i>' + escAttr(a.date) + '</i>'
         + '<em>' + escAttr(a.kind) + '</em><b>'
         + escAttr(a.player_name || nameOf[a.player_id] || a.player_id) + '</b>'
@@ -2731,8 +2291,7 @@ async function stockSearchRun(pageNo) {
         + (a.keywords ? '<div class="stock-analysis-kw">'
           + escAttr(a.keywords).split(',').filter(Boolean).map((k) => '<span>#'
             + escAttr(k) + '</span>').join('') + '</div>' : '')
-        + '<span class="stock-analysis-go">查看当天 →</span>'
-        + '</div>'
+        + '<span class="stock-analysis-go">查看当天 →</span></div>'
       )).join('');
     }
     p.page.textContent = p.pageNo + ' / ' + Math.max(1, p.pages);
@@ -2746,7 +2305,6 @@ async function stockSearchRun(pageNo) {
     p.list.innerHTML = '';
   }
 }
-
 function stockCloseSearch() {
   const p = stockState.searchPanel;
   if (!p || !p.open) return;
@@ -2755,7 +2313,6 @@ function stockCloseSearch() {
   p.overlay.classList.add('hidden');
   stockUnbindEsc(p);
 }
-
 function stockDestroySearch() {
   const p = stockState.searchPanel;
   if (!p) return;
@@ -2763,44 +2320,26 @@ function stockDestroySearch() {
   if (p.overlay.parentNode) p.overlay.parentNode.removeChild(p.overlay);
   stockState.searchPanel = null;
 }
-
 /* ---------------- 历史对比（最多 3 个节点 + 多屏联动） ---------------- */
-
 const STOCK_COMPARE_MAX = 3;
-
 function stockBuildCompare() {
   const wrap = stockOvEl('stock-compare');
-  wrap.innerHTML = [
-    '<div class="stock-ov-bar">',
-    '  <button type="button" data-c="back">← 返回对局</button>',
-    '  <b>历史对比</b>',
-    '  <span class="stock-ov-dim">三屏各看一个时间点；参考线只在各屏画出同一天的竖线</span>',
-    '  <span class="stock-ov-spacer"></span>',
-    '  <label class="stock-ov-check"><input type="checkbox" id="stock-c-link" checked>'
-      + ' 同步参考线</label>',
+  wrap.innerHTML = ['<div class="stock-ov-bar">', '  <button type="button" data-c="back">← 返回对局</button>', '  <b>历史对比</b>',
+    '  <span class="stock-ov-dim">三屏各看一个时间点；参考线只在各屏画出同一天的竖线</span>', '  <span class="stock-ov-spacer"></span>',
+    '  <label class="stock-ov-check"><input type="checkbox" id="stock-c-link" checked> 同步参考线</label>',
     '  <input type="range" id="stock-c-range" min="0" max="0" value="0">',
-    '  <span class="stock-ov-info" id="stock-c-anchor"></span>',
-    '  <button type="button" data-c="reset">重置节点</button>',
-    '  <button type="button" data-c="close">✕ 关闭</button>',
-    '</div>',
+    '  <span class="stock-ov-info" id="stock-c-anchor"></span>', '  <button type="button" data-c="reset">重置节点</button>',
+    '  <button type="button" data-c="close">✕ 关闭</button>', '</div>',
     '<div class="stock-compare-grid" id="stock-c-grid"></div>',
-    '<div class="stock-ov-hint">每屏可单独改日期；开启「同步参考线」后，悬停任一屏或拖动滑杆，'
-      + '三屏会同时标出同一天（虚线）。若某屏的时间点早于参考线，该屏不画线。</div>',
-  ].join('');
+    '<div class="stock-ov-hint">每屏可单独改日期；开启「同步参考线」后，悬停任一屏或拖动滑杆，三屏会同时标出同一天（虚线）。若某屏的时间点早于参考线，该屏不画线。</div>', ].join('');
   document.body.appendChild(wrap);
-
   const c = stockState.compare = {
-    overlay: wrap,
-    grid: wrap.querySelector('#stock-c-grid'),
-    range: wrap.querySelector('#stock-c-range'),
-    link: wrap.querySelector('#stock-c-link'),
-    anchorLabel: wrap.querySelector('#stock-c-anchor'),
-    open: false, dates: [], cols: [], timeline: [], anchor: '', seq: 0,
-    onKey: null, raf: 0,
+    overlay: wrap, grid: wrap.querySelector('#stock-c-grid'), range: wrap.querySelector('#stock-c-range'),
+    link: wrap.querySelector('#stock-c-link'), anchorLabel: wrap.querySelector('#stock-c-anchor'),
+    open: false, dates: [], cols: [], timeline: [], anchor: '', seq: 0, onKey: null, raf: 0,
   };
   wrap.querySelector('.stock-ov-bar').addEventListener('click', (e) => {
-    if (e.target.closest('button[data-c="close"]')
-        || e.target.closest('button[data-c="back"]')) stockCloseCompare();
+    if (e.target.closest('button[data-c="close"]') || e.target.closest('button[data-c="back"]')) stockCloseCompare();
     else if (e.target.closest('button[data-c="reset"]')) stockCompareReset();
   });
   // 滑杆只移动「参考线」，不重新加载三屏 —— 否则三屏会变成同一天，对比就没意义了
@@ -2817,7 +2356,6 @@ function stockBuildCompare() {
   };
   return c;
 }
-
 /* 重置为默认的三个节点：最早 / 中间 / 最新 */
 async function stockCompareReset() {
   const c = stockState.compare;
@@ -2829,7 +2367,6 @@ async function stockCompareReset() {
   c.anchor = null;
   await stockCompareLoad(picks);
 }
-
 async function stockOpenCompare() {
   if (!stockState.game) return;
   const c = stockState.compare || stockBuildCompare();
@@ -2853,7 +2390,6 @@ async function stockOpenCompare() {
     toast('对比加载失败：' + (e.message || e), 'error');
   }
 }
-
 async function stockCompareLoad(dates) {
   const c = stockState.compare;
   if (!c || !c.open) return;
@@ -2863,9 +2399,7 @@ async function stockCompareLoad(dates) {
   c.grid.innerHTML = '<div class="stock-empty">正在加载对比数据…</div>';
   try {
     const data = await api('/api/hall/stock/compare', {
-      game_id: g.id,
-      dates: list,
-      symbol: stockState.symbol || '',
+      game_id: g.id, dates: list, symbol: stockState.symbol || '',
     });
     if (seq !== c.seq || !c.open) return;
     c.dates = list;
@@ -2877,28 +2411,19 @@ async function stockCompareLoad(dates) {
       + '</div>';
   }
 }
-
 function stockCompareRender() {
   const c = stockState.compare;
   if (!c || !c.cols.length) return;
   const nameOf = {};
   ((c.cols[0].players) || []).forEach((p) => { nameOf[p.id] = p.name; });
-  c.grid.innerHTML = c.cols.map((node, i) => (
-    '<div class="stock-cmp-col" data-col="' + i + '">'
+  c.grid.innerHTML = c.cols.map((node, i) => ('<div class="stock-cmp-col" data-col="' + i + '">'
     + '<div class="stock-cmp-head"><b>节点 ' + (i + 1) + '</b>'
-    + '<input type="date" class="stock-cmp-date" data-col="' + i + '"'
-    + ' title="只改这一屏的时间点" value="'
-    + escAttr(node.as_of) + '">'
-    + '<span class="stock-ov-dim">看第 '
+    + '<input type="date" class="stock-cmp-date" data-col="' + i + '" title="只改这一屏的时间点" value="'
+    + escAttr(node.as_of) + '"><span class="stock-ov-dim">看第 '
     + (Math.max(0, c.timeline.indexOf(node.as_of)) + 1) + ' / ' + c.timeline.length
-    + ' 个交易日</span></div>'
-    + '<div class="stock-cmp-chart"><svg class="stock-cmp-svg"></svg>'
-    + '<div class="stock-tip hidden"></div></div>'
-    + '<div class="stock-cmp-sec"><div class="stock-card-title">资产 / 持仓</div>'
-    + ((node.players || []).map((p) => (
-      '<div class="stock-hist-player"><div class="stock-hist-player-top"><b>'
-      + escAttr(p.name) + '</b><span class="' + (p.return_pct >= 0 ? 'up' : 'down') + '"'
-      + ' title="总收益率（相对初始资金，含浮盈浮亏）">'
+    + ' 个交易日</span></div><div class="stock-cmp-chart"><svg class="stock-cmp-svg"></svg><div class="stock-tip hidden"></div></div><div class="stock-cmp-sec"><div class="stock-card-title">资产 / 持仓</div>'
+    + ((node.players || []).map((p) => ('<div class="stock-hist-player"><div class="stock-hist-player-top"><b>'
+      + escAttr(p.name) + '</b><span class="' + (p.return_pct >= 0 ? 'up' : 'down') + '" title="总收益率（相对初始资金，含浮盈浮亏）">'
       + stockPct(p.return_pct) + '</span><em>' + stockMoney(p.equity) + '</em></div>'
       + '<div class="stock-hist-player-sub">现金 ' + stockMoney(p.cash) + ' · 市值 '
       + stockMoney(p.market_value) + '</div>'
@@ -2908,17 +2433,14 @@ function stockCompareRender() {
         + '<span class="' + (x.pnl_pct >= 0 ? 'up' : 'down') + '">' + stockPct(x.pnl_pct)
         + '</span></div>').join('') || '<div class="stock-empty small">空仓</div>')
       + '</div>'
-    )).join('')) + '</div>'
-    + '<div class="stock-cmp-sec"><div class="stock-card-title">AI 分析</div>'
+    )).join('')) + '</div><div class="stock-cmp-sec"><div class="stock-card-title">AI 分析</div>'
     + ((node.analyses || []).slice(0, 4).map((a) => (
       '<div class="stock-analysis"><div class="stock-analysis-top"><i>' + escAttr(a.date)
       + '</i><em>' + escAttr(a.kind) + '</em><b>'
       + escAttr(nameOf[a.player_id] || a.player_id) + '</b></div>'
       + '<div class="stock-analysis-text">' + escAttr(a.text) + '</div></div>'
-    )).join('') || '<div class="stock-empty small">该时刻还没有 AI 分析</div>') + '</div>'
-    + '</div>'
+    )).join('') || '<div class="stock-empty small">该时刻还没有 AI 分析</div>') + '</div></div>'
   )).join('');
-
   c.grid.querySelectorAll('input.stock-cmp-date').forEach((inp) => {
     inp.onchange = () => {
       const idx = Number(inp.dataset.col);
@@ -2933,7 +2455,6 @@ function stockCompareRender() {
   c.anchorLabel.textContent = '';
   c.cols.forEach((node, i) => stockCompareDraw(i));
 }
-
 function stockCompareDraw(i) {
   const c = stockState.compare;
   const node = c && c.cols[i];
@@ -2948,14 +2469,11 @@ function stockCompareDraw(i) {
   svg.setAttribute('viewBox', '0 0 ' + w + ' ' + hgt);
   const chart = node.chart || {};
   stockDrawKline({
-    svg: svg, tip: tip, wrap: stage,
-    bars: chart.bars || [], marks: chart.marks || [],
-    geom: stockZoomGeom(w, hgt), emptyText: '该时刻暂无行情',
-    anchorDate: c.anchor,
+    svg: svg, tip: tip, wrap: stage, bars: chart.bars || [], marks: chart.marks || [],
+    geom: stockZoomGeom(w, hgt), emptyText: '该时刻暂无行情', anchorDate: c.anchor,
     onHoverDate: (d) => { if (c.link.checked) stockCompareAnchor(d); },
   });
 }
-
 /* 多屏联动：锚点日同步画到每一屏上（悬停 / 拖时间轴都会走到这里） */
 function stockCompareAnchor(date) {
   const c = stockState.compare;
@@ -2969,7 +2487,6 @@ function stockCompareAnchor(date) {
     c.cols.forEach((_n, i) => stockCompareDraw(i));
   });
 }
-
 function stockCloseCompare() {
   const c = stockState.compare;
   if (!c || !c.open) return;
@@ -2979,7 +2496,6 @@ function stockCloseCompare() {
   c.overlay.classList.add('hidden');
   stockUnbindEsc(c);
 }
-
 function stockDestroyCompare() {
   const c = stockState.compare;
   if (!c) return;

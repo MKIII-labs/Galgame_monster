@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · panes-agent.js
    Agent 执行页与执行上限
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ---- 把一个 pane 里的若干分区（h4.set-group 起，到下一个 h4 前）搬到另一个 pane ---- */
 function _moveSections(from, to, titles) {
   Array.from(from.children).forEach((node) => {
@@ -18,7 +16,6 @@ function _moveSections(from, to, titles) {
     }
   });
 }
-
 /* 多个 pane 合起来当成一个查询根：拆页后仍沿用原来「按 id 找控件」的写法 */
 function _paneRoot(panes) {
   return {
@@ -34,7 +31,6 @@ function _paneRoot(panes) {
     addEventListener: (type, fn) => panes.forEach((p) => p.addEventListener(type, fn)),
   };
 }
-
 /* ---- Agent 执行上限：默认值与 app/agent.py 的常量一致，这里只放最常调的 7 项 ---- */
 function buildAgentPane() {
   const cfg = settingsDraft();
@@ -61,7 +57,6 @@ function buildAgentPane() {
     '<span class="approve-opt-text"><b>' + label + '</b><i>' + desc + '</i></span>' +
     '<span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>' +
     '</button>';
-
   const pane = mkPane('agent');
   pane.innerHTML =
     hintHtml('这些是 Agent 自主执行时的「安全阀」：调大能让它一次做完更多事，但更费 token，' +
@@ -78,56 +73,34 @@ function buildAgentPane() {
              '中间换过一次别的调用就重新计数；填 0 = 不拦截。', '重复 原地打转 拦截 不限') +
     checkRowHtml('agent-acceptance-review',
       '完成后运行验收子代理', '验收 复核 review 子代理 收尾 finish') +
-    hintHtml('开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工（默认）。'
-             + '关闭：和普通聊天一样直接收尾，不做子代理验收，也不产生验收卡片与申诉裁决。',
+    hintHtml('开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工（默认）。关闭：和普通聊天一样直接收尾，不做子代理验收，也不产生验收卡片与申诉裁决。',
              '验收 复核 review 子代理 收尾 finish 普通聊天') +
     setGroupHtml('提问卡', '提问 策略 自主 决策 提问卡 主动提问') +
     labelHtml('遇到提问卡 / 需要拍板时', '提问 策略 自主 决策 提问卡') +
-    '<select id="autonomy-question-policy" class="field-input">' +
-    '<option value="ask">ask（一律问我）</option>' +
-    '<option value="smart">smart（可逆自决，不可逆 / 缺外部信息问我）</option>' +
-    '<option value="auto">auto（一律自决，不阻塞）</option>' +
-    '</select>' +
-    hintHtml('smart 只把不可逆 / 缺信息的决定摆给你，auto 能自决就自决。'
-             + 'auto 也不会执行删除 / 覆盖 / 发布 / 付款 / 改凭据这类不可逆操作，'
-             + '而是选可回滚的最小方案。',
+    '<select id="autonomy-question-policy" class="field-input"><option value="ask">ask（一律问我）</option><option value="smart">smart（可逆自决，不可逆 / 缺外部信息问我）</option>' +
+    '<option value="auto">auto（一律自决，不阻塞）</option></select>' +
+    hintHtml('smart 只把不可逆 / 缺信息的决定摆给你，auto 能自决就自决。auto 也不会执行删除 / 覆盖 / 发布 / 付款 / 改凭据这类不可逆操作，而是选可回滚的最小方案。',
              '提问 策略 自主 决策 不可逆 普通聊天') +
     setGroupHtml('工具与写入', '工具 写入 shell 命令 沙箱 写前读 大厅 提示词') +
     labelHtml('Shell 自由度', 'Shell 命令 管道 重定向 白名单') +
-    '<select id="agent-shell-mode" class="field-input">' +
-    '<option value="strict">strict（禁管道 / 重定向）</option>' +
-    '<option value="standard">standard（允许管道与沙箱内重定向）</option>' +
-    '<option value="trusted">trusted（允许 ; && || 串联，仅手动会话）</option>' +
-    '</select>' +
-    hintHtml('默认 standard：对齐 dsh 的完整 bash，但仍逐段过命令白名单；'
-             + 'strict 更保守，trusted 只建议手动会话使用。',
+    '<select id="agent-shell-mode" class="field-input"><option value="strict">strict（禁管道 / 重定向）</option><option value="standard">standard（允许管道与沙箱内重定向）</option>' +
+    '<option value="trusted">trusted（允许 ; && || 串联，仅手动会话）</option></select>' +
+    hintHtml('默认 standard：对齐 dsh 的完整 bash，但仍逐段过命令白名单；strict 更保守，trusted 只建议手动会话使用。',
              'Shell 自由度 管道 重定向 白名单') +
     labelHtml('Shell 只读命令审批', 'Shell 审批 只读 白名单 免审批 自主度') +
-    '<select id="agent-shell-autonomy" class="field-input">' +
-    '<option value="whitelist">只读免审批（推荐）</option>' +
-    '<option value="ask">每次执行都问</option>' +
-    '<option value="auto">全部直接执行</option>' +
-    '</select>' +
+    '<select id="agent-shell-autonomy" class="field-input"><option value="whitelist">只读免审批（推荐）</option><option value="ask">每次执行都问</option><option value="auto">全部直接执行</option></select>' +
     labelHtml('只读白名单（每行一条，留空用内置）', 'Shell 白名单 只读 命令') +
-    '<textarea id="agent-shell-allow" class="field-input" rows="3" spellcheck="false" ' +
-    'placeholder="Get-ChildItem*&#10;git status*&#10;rg *"></textarea>' +
+    '<textarea id="agent-shell-allow" class="field-input" rows="3" spellcheck="false" placeholder="Get-ChildItem*&#10;git status*&#10;rg *"></textarea>' +
     labelHtml('禁止清单（优先于白名单）', 'Shell 禁止 黑名单 命令') +
-    '<textarea id="agent-shell-deny" class="field-input" rows="2" spellcheck="false" ' +
-    'placeholder="Get-Content *.env&#10;cat *secret*"></textarea>' +
-    hintHtml('取输出 / 状态 / 关闭（read、status、close、interrupt）永远不弹审批；'
-             + '执行命令只有每一段都命中只读白名单才放行。含重定向 <code>&gt;</code>、'
-             + '子表达式 <code>$(...)</code>、脚本块 <code>{...}</code>、命令串联的写法一律回到审批。'
+    '<textarea id="agent-shell-deny" class="field-input" rows="2" spellcheck="false" placeholder="Get-Content *.env&#10;cat *secret*"></textarea>' +
+    hintHtml('取输出 / 状态 / 关闭（read、status、close、interrupt）永远不弹审批；执行命令只有每一段都命中只读白名单才放行。含重定向 <code>&gt;</code>、子表达式 <code>$(...)</code>、脚本块 <code>{...}</code>、命令串联的写法一律回到审批。'
              + '白名单留空时使用内置查看类命令（Get-ChildItem / Get-Content / Select-String / git status 等）。',
              'Shell 只读 白名单 审批 重定向 子表达式') +
     setGroupHtml('自动审批（ai 档）', '自动审批 guardian LLM reviewer 场景 审批') +
     labelHtml('灰区操作交给谁判定', '自动审批 guardian LLM reviewer 审批') +
-    '<select id="approval-reviewer" class="field-input">' +
-    '<option value="llm">LLM Guardian 自动判定（推荐，需配置轻量模型）</option>' +
-    '<option value="user">每次都问我</option>' +
-    '<option value="always_deny">灰区一律拒绝</option>' +
+    '<select id="approval-reviewer" class="field-input"><option value="llm">LLM Guardian 自动判定（推荐，需配置轻量模型）</option><option value="user">每次都问我</option><option value="always_deny">灰区一律拒绝</option>' +
     '</select>' +
-    hintHtml('只有配置了可用的轻量模型才会启用 Guardian；危险命令、高危 Git、桌面操作'
-             + '永远由你确认。Guardian 拒绝、超时或返回异常时都会回退到审批卡。',
+    hintHtml('只有配置了可用的轻量模型才会启用 Guardian；危险命令、高危 Git、桌面操作永远由你确认。Guardian 拒绝、超时或返回异常时都会回退到审批卡。',
              '自动审批 guardian 轻量模型 回退 审批') +
     checkRowHtml('approval-scene-delete', '删除文件前需要审批',
                  '自动审批 删除 场景 审批') +
@@ -137,32 +110,22 @@ function buildAgentPane() {
                  '自动审批 危险命令 场景 审批') +
     labelHtml('网络域名白名单（每行一条，留空 = 不限制）',
               '网络 域名 白名单 fetch_url download 下载 联网') +
-    '<textarea id="agent-net-allow" class="field-input" rows="3" spellcheck="false" ' +
-    'placeholder="github.com&#10;raw.githubusercontent.com"></textarea>' +
-    hintHtml('只影响 <code>fetch_url</code> 与 <code>download_file</code> 两个联网工具；'
-             + '写 <code>github.com</code> 会同时放行 <code>api.github.com</code> 等子域名，'
-             + '<code>raw.githubusercontent.com</code> 是另一个域，需要单独写。'
-             + '留空时不做限制（默认）。',
+    '<textarea id="agent-net-allow" class="field-input" rows="3" spellcheck="false" placeholder="github.com&#10;raw.githubusercontent.com"></textarea>' +
+    hintHtml('只影响 <code>fetch_url</code> 与 <code>download_file</code> 两个联网工具；写 <code>github.com</code> 会同时放行 <code>api.github.com</code> 等子域名，<code>raw.githubusercontent.com</code> 是另一个域，需要单独写。留空时不做限制（默认）。',
              '网络 域名 白名单 联网 下载') +
-    '<div class="agent-approval-cap" data-search="code mode 脚本 编排 run_script 写入 命令">' +
-    'Code Mode（脚本批量编排）</div>' +
+    '<div class="agent-approval-cap" data-search="code mode 脚本 编排 run_script 写入 命令">Code Mode（脚本批量编排）</div>' +
     checkRowHtml('code-mode-write',
       '允许脚本直接写文件（仍限沙箱内，每次写入登记可撤销快照）',
       'code mode 脚本 run_script 写入 编排') +
     checkRowHtml('code-mode-cmd',
       '允许脚本执行命令（仍过进程白名单与超时限制）',
       'code mode 脚本 run_script 命令 执行 编排') +
-    hintHtml('<code>run_script</code> 让模型写一段 Python，在一次调用里循环 / 并发跑几十个工具，'
-             + '只有脚本输出回到对话，长任务能省下大量上下文。'
-             + '默认只读沙箱内文件（内置 <code>open()</code>、<code>os.remove</code>、'
-             + '<code>subprocess</code> 都会被护栏拒绝）；上面两项打开后，'
-             + '脚本才能写文件 / 执行命令，写入仍限沙箱内。脚本内部无法逐次弹审批，'
-             + '所以这是全局开关 —— 只在可信任务里打开。',
+    hintHtml('<code>run_script</code> 让模型写一段 Python，在一次调用里循环 / 并发跑几十个工具，只有脚本输出回到对话，长任务能省下大量上下文。默认只读沙箱内文件（内置 <code>open()</code>、<code>os.remove</code>、<code>subprocess</code> 都会被护栏拒绝）；上面两项打开后，'
+             + '脚本才能写文件 / 执行命令，写入仍限沙箱内。脚本内部无法逐次弹审批，所以这是全局开关 —— 只在可信任务里打开。',
              'code mode 脚本 写入 命令 沙箱 护栏 审批') +
     checkRowHtml('agent-hall-prompt',
       '注入大厅功能说明（模拟股市）', '大厅 股票 提示词 噪声') +
-    hintHtml('关闭后系统提示不再介绍模拟股市与大厅界面数据，减少纯代码任务的噪声；'
-             + '日历 / 日程始终注入，不受影响。',
+    hintHtml('关闭后系统提示不再介绍模拟股市与大厅界面数据，减少纯代码任务的噪声；日历 / 日程始终注入，不受影响。',
              '大厅 股票 提示词 噪声 日历') +
     setGroupHtml('只读并行与预取', '并行 并发 读取 预取 速度') +
     labelHtml('只读工具并发数', '并发 并行 读取 预取 速度') +
@@ -172,16 +135,13 @@ function buildAgentPane() {
              '并发 并行 读取 预取 速度') +
     checkRowHtml('agent-tool-parallel',
       '执行阶段只读并行（屏障之后的读也并行）', '并行 执行 阶段 只读 屏障') +
-    hintHtml('与预取不同：写 / 命令 / 交互之后的独立只读调用也会并发。'
-             + '例如「跑测试 → 读 B/C/D」里的三次读会一起执行；写 / 命令本身仍串行。',
+    hintHtml('与预取不同：写 / 命令 / 交互之后的独立只读调用也会并发。例如「跑测试 → 读 B/C/D」里的三次读会一起执行；写 / 命令本身仍串行。',
              '并行 执行 阶段 只读 屏障 命令后') +
     labelHtml('执行阶段并发数', '并行 执行 阶段 并发') +
     limitRow('agent-tool-parallel-max', intVal(cfg.agent_tool_parallel_max, 10)) +
     checkRowHtml('agent-require-read',
       '覆盖已有文件前必须先读', '写前读 版本 冲突 覆盖 安全') +
-    hintHtml('开启后 write_file / edit_file 覆盖本会话还没读过的文件会被拒绝，'
-             + '并提示先 read_file；读后文件又被外部改动会要求重读（防止拿过期内容覆盖）。'
-             + '新建文件不受影响。',
+    hintHtml('开启后 write_file / edit_file 覆盖本会话还没读过的文件会被拒绝，并提示先 read_file；读后文件又被外部改动会要求重读（防止拿过期内容覆盖）。新建文件不受影响。',
              '写前读 版本 冲突 覆盖 安全 重读') +
     labelHtml('单轮最多预取几个只读调用', '预取 上限 并发 批量') +
     limitRow('agent-prefetch-max', intVal(cfg.agent_prefetch_max, 24)) +
@@ -200,34 +160,23 @@ function buildAgentPane() {
     limitRow('tool-result-keep-recent', intVal(cfg.tool_result_keep_recent, 2)) +
     labelHtml('旧结果折叠上限（字）', '旧结果 折叠 摘要 字数') +
     limitRow('tool-result-fold-chars', intVal(cfg.tool_result_fold_chars, 240)) +
-    hintHtml('清理单位是<b>单个工具结果</b>：超出预算时把较早的结果折成「工具名 + 目标 + 首尾 + 关键行」，'
-             + '最近若干条保留原文；被折叠结果的全文仍可用 read_tool_result 按区间取回。',
+    hintHtml('清理单位是<b>单个工具结果</b>：超出预算时把较早的结果折成「工具名 + 目标 + 首尾 + 关键行」，最近若干条保留原文；被折叠结果的全文仍可用 read_tool_result 按区间取回。',
              '旧结果 折叠 摘要 关键行 粒度') +
     setGroupHtml('写入审批 · 自动判定', '自动审批 ai 风险 高 低 放行 审批') +
     hintHtml('按动作风险判定，不按执行次数：新建文件、建目录、普通编辑、只读命令、' +
-             '跑测试与脚本都直接放行；删除 / 移动 / 语义重命名、覆盖已有文件、' +
-             '安装依赖 / 联网 / 破坏性 Git（push、reset、clean）才转人工确认。' +
+             '跑测试与脚本都直接放行；删除 / 移动 / 语义重命名、覆盖已有文件、安装依赖 / 联网 / 破坏性 Git（push、reset、clean）才转人工确认。' +
              '需要更细的规则可改用「自定义」档写 .gm/agent-rules.json。',
              '自动审批 风险 删除 覆盖 安装 转人工') +
     setGroupHtml('写入审批 · 全局规则', '全局 规则 预设 权限 agent-rules 标准 谨慎 只读') +
-    '<div class="agent-approval">' +
-    '<button class="approve-opt agent-preset" type="button" data-preset="standard">' +
-    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-check"/></svg></span>' +
-    '<span class="approve-opt-text"><b>标准开发</b><i>测试 / 构建 / 本地提交放行</i></span></button>' +
-    '<button class="approve-opt agent-preset" type="button" data-preset="cautious">' +
-    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span>' +
-    '<span class="approve-opt-text"><b>谨慎</b><i>写入与命令都问</i></span></button>' +
-    '<button class="approve-opt agent-preset" type="button" data-preset="readonly">' +
-    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>' +
-    '<span class="approve-opt-text"><b>只读审查</b><i>禁止写入与命令</i></span></button>' +
-    '<button class="approve-opt agent-preset" type="button" data-preset="clear">' +
-    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-trash"/></svg></span>' +
-    '<span class="approve-opt-text"><b>清空</b><i>删除全局规则</i></span></button>' +
-    '</div>' +
+    '<div class="agent-approval"><button class="approve-opt agent-preset" type="button" data-preset="standard"><span class="approve-opt-ico"><svg class="ic"><use href="#i-check"/></svg></span>' +
+    '<span class="approve-opt-text"><b>标准开发</b><i>测试 / 构建 / 本地提交放行</i></span></button><button class="approve-opt agent-preset" type="button" data-preset="cautious">' +
+    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span><span class="approve-opt-text"><b>谨慎</b><i>写入与命令都问</i></span></button>' +
+    '<button class="approve-opt agent-preset" type="button" data-preset="readonly"><span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>' +
+    '<span class="approve-opt-text"><b>只读审查</b><i>禁止写入与命令</i></span></button><button class="approve-opt agent-preset" type="button" data-preset="clear">' +
+    '<span class="approve-opt-ico"><svg class="ic"><use href="#i-trash"/></svg></span><span class="approve-opt-text"><b>清空</b><i>删除全局规则</i></span></button></div>' +
     '<div class="hint" id="agent-preset-state" style="margin:6px 0 10px;color:var(--text-dim)"></div>' +
     hintHtml('预设写入 <code>data/agent-rules.json</code>，对所有项目生效；' +
-             '项目里的 <code>.gm/agent-rules.json</code> 可以追加或收紧。' +
-             '应用前会自动备份旧文件；只影响「自定义」档与「自动审批」的规则判定，' +
+             '项目里的 <code>.gm/agent-rules.json</code> 可以追加或收紧。应用前会自动备份旧文件；只影响「自定义」档与「自动审批」的规则判定，' +
              '不会改动命令白名单与秘密文件护栏。', '全局 规则 预设 权限 agent-rules') +
     setGroupHtml('命令执行与审计', '命令 超时 run_command 秒 不限 外联 网络 审计 连接') +
     labelHtml('命令默认超时（秒）', '命令 超时 秒 不限') +
@@ -335,11 +284,7 @@ function buildAgentPane() {
              'cookie 会留在它自己的配置目录里。银行 / 支付 / 邮箱 / 密码管理器内置禁止，无法解除。',
              '浏览器 独立窗口 登录 禁止') +
     labelHtml('新站点授权方式', '授权 默认 询问 自动 批准 始终允许 站点') +
-    '<select id="computer-site-mode" class="field-input">' +
-    '<option value="ask">每次询问（默认）</option>' +
-    '<option value="auto">自动批准，只拦可疑地址</option>' +
-    '<option value="allow">始终允许（不建议）</option>' +
-    '</select>' +
+    '<select id="computer-site-mode" class="field-input"><option value="ask">每次询问（默认）</option><option value="auto">自动批准，只拦可疑地址</option><option value="allow">始终允许（不建议）</option></select>' +
     hintHtml('自动批准只放行 https 公网域名；http、IP 地址、非常规端口、punycode 域名仍会先问你。' +
              '银行 / 支付 / 邮箱 / 密码管理器、设置里的禁止站点与本程序界面<b>永远拒绝</b>；' +
              '提交 / 支付 / 删除类按钮仍会先问你。', '授权 自动 可疑 危险 站点 禁区') +
@@ -348,18 +293,13 @@ function buildAgentPane() {
     hintHtml('写进来的站点在任何档位下都直接放行；留空则按上面的授权方式处理。' +
              '本程序的端口与 web/ 目录永远不允许操作。', '白名单 站点 授权') +
     labelHtml('浏览器后端', '后端 扩展 登录态 独立窗口') +
-    '<select id="computer-backend" class="field-input">' +
-    '<option value="local">本地受控窗口（独立 profile，看不到登录态）</option>' +
-    '<option value="builtin">内置浏览器（应用窗口内，AI 可直接操作）</option>' +
-    '<option value="extension">浏览器扩展（复用你已登录的浏览器）</option>' +
-    '</select>' +
+    '<select id="computer-backend" class="field-input"><option value="local">本地受控窗口（独立 profile，看不到登录态）</option><option value="builtin">内置浏览器（应用窗口内，AI 可直接操作）</option>' +
+    '<option value="extension">浏览器扩展（复用你已登录的浏览器）</option></select>' +
     hintHtml('内置浏览器只在桌面窗口（Electron）里可用，页面会在应用右侧展开一键可接管；' +
              '扩展模式：先在浏览器里加载 <code>browser_ext/</code> 目录（chrome://extensions → 开发者模式 → 加载已解压），' +
              '点「获取连接码」把它填进扩展设置。扩展会新开一个标签页执行任务，不动你正在看的页面。',
              '内置 扩展 连接码 复用登录态') +
-    '<div class="balance-row">' +
-    '<input id="computer-pair" class="field-input" readonly placeholder="点右侧按钮获取连接码">' +
-    '<button type="button" class="ghost" id="computer-pair-btn">获取连接码</button></div>' +
+    '<div class="balance-row"><input id="computer-pair" class="field-input" readonly placeholder="点右侧按钮获取连接码"><button type="button" class="ghost" id="computer-pair-btn">获取连接码</button></div>' +
     checkRowHtml('computer-auto-shot',
       '结构不足时自动补一张截图（canvas / 自绘界面）', '截图 自动 canvas 视觉') +
     hintHtml('页面全是画布、或桌面窗口没有可读控件时，自动截一张图交给视觉模型描述；' +
@@ -377,8 +317,7 @@ function buildAgentPane() {
              '<b>急停：Ctrl+Alt+Shift+Esc</b>（按一次冻结，再按恢复）。',
              '桌面 提权 密码 急停') +
     labelHtml('允许操作的桌面程序（每行一个 exe 名，支持 *.exe）', '白名单 程序 exe') +
-    '<textarea id="computer-apps" class="field-input" rows="3" spellcheck="false" ' +
-    'placeholder="notepad.exe&#10;Code.exe"></textarea>' +
+    '<textarea id="computer-apps" class="field-input" rows="3" spellcheck="false" placeholder="notepad.exe&#10;Code.exe"></textarea>' +
     hintHtml('不在这个列表里的窗口连「列出」都不会出现 —— 这是桌面的第一道闸门。留空 = 桌面功能不可用。' +
              'UWP 应用（计算器 / 设置 / 照片等）在窗口列表里显示为 <code>ApplicationFrameHost.exe</code>；' +
              '不想按 exe 限制时用下面的「无限制」。',
@@ -406,8 +345,7 @@ function buildAgentPane() {
     hintHtml('首次调用会用 npx 拉取 pyright（约 50MB，走国内镜像），之后复用缓存。' +
              '关掉后模型退回正则版 find_symbol：只能按名字扫文本，拿不到类型检查。',
              'pyright 下载 镜像 缓存') +
-    '<div class="agent-approval-cap" data-search="git 提交 commit 权限 自动">AI 提交 Git 的权限</div>' +
-    '<div class="agent-approval" data-cfg="git_commit_mode">' +
+    '<div class="agent-approval-cap" data-search="git 提交 commit 权限 自动">AI 提交 Git 的权限</div><div class="agent-approval" data-cfg="git_commit_mode">' +
     gitModeBtn('off', 'alert', '不开放', '模型只能看状态和 diff') +
     gitModeBtn('ask', 'check', '每次确认', '推荐：提交前问你一次') +
     gitModeBtn('auto', 'refresh', '完全自动', '改完就提交，不留确认') +
@@ -423,16 +361,11 @@ function buildAgentPane() {
              '工具的 description 与返回值都来自外部，可能夹带指令 —— 不要接不可信的 server。',
              'mcp 安全 进程 数据 审批 注入') +
     labelHtml('工具下发方式', 'mcp 懒注入 上下文 token') +
-    '<select id="mcp-tool-mode" class="field-input">' +
-    '<option value="lazy">懒注入（推荐：模型要用哪个 server 才挂它的工具）</option>' +
-    '<option value="always">全量常驻（每轮都挂所有工具，更费 token）</option>' +
-    '</select>' +
+    '<select id="mcp-tool-mode" class="field-input"><option value="lazy">懒注入（推荐：模型要用哪个 server 才挂它的工具）</option><option value="always">全量常驻（每轮都挂所有工具，更费 token）</option></select>' +
     labelHtml('单次调用超时（秒）', 'mcp 超时') +
     numInput('mcp-timeout', intVal(cfg.mcp_timeout, 60), 5, 600) +
     labelHtml('MCP server 列表', 'mcp server 列表 命令 url 环境变量') +
-    '<div id="mcp-list" class="mcp-list"></div>' +
-    '<button type="button" class="ghost" id="mcp-add">添加 server</button>' +
-    '<div id="mcp-test-out" class="hint"></div>' +
+    '<div id="mcp-list" class="mcp-list"></div><button type="button" class="ghost" id="mcp-add">添加 server</button><div id="mcp-test-out" class="hint"></div>' +
     setGroupHtml('生命周期钩子（Hooks）', 'hooks 钩子 工具 前后 审计 上下文') +
     checkRowHtml('hooks-enabled',
       '启用 Hooks（工具前后 / 回合边界可插自定义逻辑）', 'hooks 钩子 开启') +
@@ -440,10 +373,8 @@ function buildAgentPane() {
              'PreToolUse 返回 <code>{"decision":"block","reason":"..."}</code> 可阻止工具执行；' +
              '返回 <code>{"context":"..."}</code> 会注入模型上下文。钩子写坏了默认放行（fail-open）。',
              'hooks 阻止 上下文 审计 放行') +
-    '<textarea id="hooks-json" class="field-input" rows="6" spellcheck="false" ' +
-    'placeholder=\'{"PreToolUse":[{"type":"command","command":"python hooks/audit.py","timeout":10}]}\'></textarea>' +
+    '<textarea id="hooks-json" class="field-input" rows="6" spellcheck="false" placeholder=\'{"PreToolUse":[{"type":"command","command":"python hooks/audit.py","timeout":10}]}\'></textarea>' +
     '<div id="hooks-err" class="hint"></div>';
-
   // 这一页原本是「Agent 大杂烩」：按任务拆成 执行 / 子代理与流程 / 外部能力 三个 pane。
   // 节点是搬过去的，控件 id 与绑定逻辑不变；查找统一走 _paneRoot。
   const flowPane = mkPane('flow');
@@ -459,7 +390,6 @@ function buildAgentPane() {
   ]);
   const panes = [pane, flowPane, extPane];
   const root = _paneRoot(panes);
-
   // ---- MCP server 列表：结构化行（动态增删，保存在 config.json 的 mcp_servers）----
   const mcpList = qIn(root, 'mcp-list');
   if (mcpList) {
@@ -493,7 +423,6 @@ function buildAgentPane() {
   }
   const hooksOn = qIn(root, 'hooks-enabled');
   if (hooksOn) hooksOn.checked = !!cfg.hooks_enabled;
-
   const sitesEl = qIn(root, 'computer-sites');
   if (sitesEl) sitesEl.value = settingsList(cfg.computer_sites).join('\n');
   const compOnEl = qIn(root, 'computer-enabled');
@@ -587,7 +516,6 @@ function buildAgentPane() {
       }
     };
   }
-
   const clamp = (id, d, lo, hi) => {
     const n = parseInt((qIn(root, id) || {}).value, 10);
     return Math.max(lo, Math.min(hi, Number.isFinite(n) ? n : d));
@@ -734,7 +662,6 @@ function buildAgentPane() {
     hooks_enabled: !!(qIn(root, 'hooks-enabled') || {}).checked,
     hooks: parseHooksJson(qIn(root, 'hooks-json') || { value: '' }),
   });
-
   // 三个 pane 共用同一套读取逻辑，各自只上报本页的键（「恢复本页默认」按它推导范围）
   const AGENT_KEYS = [
     'agent_max_rounds', 'agent_acceptance_review',

@@ -4,7 +4,6 @@
  * 纯函数、不读磁盘：只接受大厅 / 股市的白名单字段，防止把用户文本注入系统提示。
  */
 type Dict = Record<string, unknown>;
-
 /** 只保留 ASCII 字母数字与 _ - . :，防止把用户文本注入系统提示。 */
 function safeToken(v: unknown, n = 40): string {
   const s = String(v ?? "");
@@ -16,7 +15,6 @@ function safeToken(v: unknown, n = 40): string {
   }
   return out;
 }
-
 /** 把前端上报的当前界面压成一行动态上下文（对齐 prompt_assembly.ui_context_line）。 */
 export function uiContextLine(raw: unknown, hall = true): string {
   if (!hall || !raw || typeof raw !== "object" || Array.isArray(raw)) return "";

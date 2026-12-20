@@ -1,13 +1,10 @@
 'use strict';
-
 /* 设置弹窗 · help.js
    功能说明页：目录 / 筛选 / 去设置
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    功能说明页：目录 / 筛选 / 展开收起 / 去设置
    ============================================================ */
-
 // 条目标题 → [设置分页, 定位关键词]。没有对应设置页的条目不列（不给假的入口）。
 const HELP_SET_TARGET = {
   '第一次打开：先做这三件事': ['chat', '密钥'],
@@ -34,21 +31,17 @@ const HELP_SET_TARGET = {
   '数据、备份与恢复': ['data', '备份'],
   '快捷键': ['keys', '快捷键'],
 };
-
 let helpGroups = [];
 let helpOpenSnap = null;      // 筛选前的展开状态，清空筛选时还原
 let helpSpyBound = false;
-
 function helpPaneEl() {
   return settingsPaneEl('help');
 }
-
 function initHelpPane() {
   const pane = helpPaneEl();
   const head = pane && pane.querySelector('#help-head');
   if (!pane || !head || pane.dataset.helpReady === '1') return;
   pane.dataset.helpReady = '1';
-
   // 按文档顺序切组：h4 开头，后面到下一个 h4 之间的 details 属于该组
   const nodes = Array.from(pane.querySelectorAll('h4.set-group, details.help-sec'));
   helpGroups = [];
@@ -62,16 +55,10 @@ function initHelpPane() {
       if (!el.id) el.id = 'help-' + (i + 1);    // 稳定锚点，便于深链
     }
   });
-
   head.innerHTML =
-    '<div class="help-toolbar">' +
-    '<input id="help-filter" class="help-filter" type="search" ' +
-    'placeholder="筛选本页说明（如 压缩 / 通知 / 计划）" aria-label="筛选功能说明">' +
-    '<button class="help-act" type="button" data-act="toggle">全部展开</button>' +
-    '</div>' +
-    '<div class="help-toc-row"><div class="help-toc" id="help-toc"></div>' +
+    '<div class="help-toolbar"><input id="help-filter" class="help-filter" type="search" placeholder="筛选本页说明（如 压缩 / 通知 / 计划）" aria-label="筛选功能说明">' +
+    '<button class="help-act" type="button" data-act="toggle">全部展开</button></div><div class="help-toc-row"><div class="help-toc" id="help-toc"></div>' +
     '<span class="help-count" id="help-count"></span></div>';
-
   const toc = head.querySelector('#help-toc');
   toc.innerHTML = helpGroups.map((g, i) =>
     '<button type="button" data-g="' + i + '">' + escapeHtml(g.title) +
@@ -81,13 +68,11 @@ function initHelpPane() {
     g.chip = b;
     b.onclick = () => helpJumpGroup(g);
   });
-
   helpGroups.forEach((g) => {
     const note = document.createElement('span');
     note.className = 'help-group-note';
     note.textContent = g.secs.length + ' 条';
     g.h4.appendChild(note);
-
     g.secs.forEach((sec) => {
       const sum = sec.querySelector('summary');
       if (!sum) return;
@@ -114,7 +99,6 @@ function initHelpPane() {
       }
     });
   });
-
   const filter = head.querySelector('#help-filter');
   filter.oninput = () => helpApplyFilter(filter.value);
   head.querySelector('[data-act="toggle"]').onclick = () => {
@@ -127,29 +111,24 @@ function initHelpPane() {
     }));
     btn.textContent = anyClosed ? '全部收起' : '全部展开';
   };
-
   helpBindSpy(pane);
   helpCountUpdate();
   helpSyncHeadHeight(pane);
-
   // 深链：#help-12 / openModal({ tab:'help', anchor:'help-12' })
   const m = /^#(help-\d+)$/.exec(location.hash || '');
   if (m) openHelpAnchor(m[1]);
 }
-
 function resetHelpFilter() {
   const f = document.querySelector('#modal #help-filter');
   if (f) f.value = '';
   if (helpGroups.length) helpApplyFilter('');
 }
-
 function helpCountUpdate(hit) {
   const el = document.querySelector('#modal #help-count');
   if (!el) return;
   const total = helpGroups.reduce((n, g) => n + g.secs.length, 0);
   el.textContent = (hit == null || hit === total) ? ('共 ' + total + ' 条') : ('命中 ' + hit + ' / ' + total);
 }
-
 function helpApplyFilter(q) {
   const pane = helpPaneEl();
   if (!pane || !helpGroups.length) return;
@@ -163,7 +142,6 @@ function helpApplyFilter(q) {
     }));
     helpOpenSnap = null;
   }
-
   let shown = 0;
   helpGroups.forEach((g) => {
     let visible = 0;
@@ -196,12 +174,10 @@ function helpApplyFilter(q) {
   const box = pane.parentElement;
   if (kws.length && box) box.scrollTop = 0;
 }
-
 function helpJumpGroup(g) {
   if (!g) return;
   g.h4.scrollIntoView({ block: 'start', behavior: GM_SMOOTH });
 }
-
 function helpGoSetting(tab, kw) {
   const pane = settingsPaneEl(tab);
   if (!pane) return;
@@ -227,7 +203,6 @@ function helpGoSetting(tab, kw) {
     setTimeout(() => target.classList.remove('help-flash'), 1200);
   });
 }
-
 function helpBindSpy(pane) {
   if (helpSpyBound) return;
   const box = pane.parentElement;
@@ -239,7 +214,6 @@ function helpBindSpy(pane) {
   }, { passive: true });
   window.addEventListener('resize', () => helpSyncHeadHeight(pane));
 }
-
 /* 「功能说明」内部的吸附区贴在滚动区顶部。设置页页头现在已经不吸顶，
    只有页头仍是 sticky 时才需要为它让位（保留兼容，方便以后改回去）。
    高度同时写进 CSS 变量，供目录高亮与 scroll-margin 使用 */
@@ -258,7 +232,6 @@ function helpSyncHeadHeight(pane) {
       (ph + Math.round(head.getBoundingClientRect().height) + 28) + 'px');
   } catch (e) { /* 忽略 */ }
 }
-
 function helpUpdateSpy() {
   const pane = helpPaneEl();
   const toc = pane && pane.querySelector('#help-toc');
@@ -276,7 +249,6 @@ function helpUpdateSpy() {
     b.classList.toggle('active', Number(b.dataset.g) === idx);
   });
 }
-
 function openHelpAnchor(id) {
   const sec = document.getElementById(id);
   if (!sec) return;

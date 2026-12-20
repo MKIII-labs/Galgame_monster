@@ -1,15 +1,13 @@
 /* 工作台 · events
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 function workAgendaRow(e, withDate) {
   const ro = !!e.readonly;
   const card = workElNew('div', 'work-agenda');
   card.title = ro ? '只读议程' : '点击编辑';
   card.tabIndex = ro ? -1 : 0;
   if (!ro) card.setAttribute('role', 'button');
-  const time = workElNew('div', 'work-agenda-time' + (withDate ? ' wide' : ''),
-    workFmt(e.occurrence_at, withDate));
+  const time = workElNew('div', 'work-agenda-time' + (withDate ? ' wide' : ''), workFmt(e.occurrence_at, withDate));
   const main = workElNew('div', 'work-agenda-main');
   main.appendChild(workElNew('div', 'work-agenda-title', e.title));
   const meta = [];
@@ -44,11 +42,9 @@ function workAgendaRow(e, withDate) {
   }
   return card;
 }
-
 function workWeekday(ts) {
   return '周' + '日一二三四五六'[new Date(Number(ts) * 1000).getDay()];
 }
-
 function workRenderToday() {
   const box = workEl('work-today-body');
   if (!box) return;
@@ -57,21 +53,17 @@ function workRenderToday() {
   const span = WORK.range === 'week' ? 7 : 1;
   const end = start + span * 86400;
   const agenda = Array.isArray(WORK.agenda) ? WORK.agenda : WORK.events;
-  const today = agenda.filter((e) => e.occurrence_at >= start
-    && e.occurrence_at < start + 86400);
+  const today = agenda.filter((e) => e.occurrence_at >= start && e.occurrence_at < start + 86400);
   const badge = workEl('work-today-count');
   if (badge) {
-    const n = agenda.filter((e) => e.occurrence_at >= start
-      && e.occurrence_at < end).length;
+    const n = agenda.filter((e) => e.occurrence_at >= start && e.occurrence_at < end).length;
     badge.textContent = String(n);
     badge.title = WORK.range === 'week' ? ('未来 7 天 ' + n + ' 条') : ('今日 ' + n + ' 条');
   }
-
   if (WORK.range === 'week') {
     for (let i = 0; i < 7; i++) {
       const dayStart = start + i * 86400;
-      const items = agenda.filter((e) => e.occurrence_at >= dayStart
-        && e.occurrence_at < dayStart + 86400);
+      const items = agenda.filter((e) => e.occurrence_at >= dayStart && e.occurrence_at < dayStart + 86400);
       const d = new Date(dayStart * 1000);
       const label = (i === 0 ? '今天 · ' : '') + (d.getMonth() + 1) + ' 月 '
         + d.getDate() + ' 日 · ' + workWeekday(dayStart);
@@ -84,23 +76,19 @@ function workRenderToday() {
     }
     return;
   }
-
   const upcoming = agenda.filter((e) => e.occurrence_at >= start + 86400
     && e.occurrence_at < start + 30 * 86400).slice(0, 8);
   if (!today.length && !upcoming.length) {
     box.appendChild(workEmpty('还没有安排', '直接在上方输入「明天 10 点 开会」试试'));
     return;
   }
-  if (!today.length) {
-    box.appendChild(workElNew('div', 'work-agenda-empty', '今天没有安排'));
-  }
+  if (!today.length) box.appendChild(workElNew('div', 'work-agenda-empty', '今天没有安排'));
   today.forEach((e) => box.appendChild(workAgendaRow(e, false)));
   if (upcoming.length) {
     box.appendChild(workElNew('div', 'work-agenda-sep', '接下来'));
     upcoming.forEach((e) => box.appendChild(workAgendaRow(e, true)));
   }
 }
-
 /* 重复规则：解析成表单需要的字段（兼容旧的 daily / weekly / monthly 简写） */
 function workRruleParts(raw) {
   const s = String(raw || '').trim();
@@ -120,7 +108,6 @@ function workRruleParts(raw) {
   if (un) out.until = un[1].slice(0, 4) + '-' + un[1].slice(4, 6) + '-' + un[1].slice(6, 8);
   return out;
 }
-
 function workOpenEventDialog(ev) {
   const editing = !!ev;
   const now = Date.now() / 1000;
@@ -134,7 +121,6 @@ function workOpenEventDialog(ev) {
     titleEl = workField(body, '标题', workElNew('input', 'work-input'));
     titleEl.placeholder = '例如：产品周会';
     titleEl.value = editing ? (ev.title || '') : '';
-
     let mode = 'custom';
     DURS.forEach(([m]) => {
       if (Math.round((end - start) / 60) === m) mode = String(m);
@@ -151,7 +137,6 @@ function workOpenEventDialog(ev) {
       },
     });
     workFieldBox(body, '开始', startPick.el);
-
     const durChips = workElNew('div', 'work-dt-chips');
     workFieldBox(body, '时长', durChips);
     const durBtns = DURS.map(([m, label]) => {
@@ -177,52 +162,37 @@ function workOpenEventDialog(ev) {
     durChips.appendChild(customBtn);
     durBtns.push([customBtn, 'custom']);
     durBtns.forEach(([b, v]) => b.classList.toggle('on', v === mode));
-
     endField = workFieldBox(body, '结束', endPick.el);
     endField.hidden = mode !== 'custom';
-
     locEl = workField(body, '地点（可选）', workElNew('input', 'work-input'));
     locEl.placeholder = '例如：3 楼会议室';
     locEl.value = editing ? (ev.location || '') : '';
     const parts = editing ? workRruleParts(ev.rrule)
       : { kind: '', interval: 1, days: [], until: '' };
     repeatEl = workField(body, '重复', workElNew('select', 'work-input'));
-    [['', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']]
-      .forEach(([v, t]) => {
-        const o = document.createElement('option');
-        o.value = v; o.textContent = t; repeatEl.appendChild(o);
-      });
+    workFillSelect(repeatEl, [['', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']]);
     repeatEl.value = parts.kind || '';
-
     const wk = workElNew('div', 'work-dt-chips');
-    const dayNames = [['MO', '一'], ['TU', '二'], ['WE', '三'], ['TH', '四'],
-      ['FR', '五'], ['SA', '六'], ['SU', '日']];
+    const dayNames = [['MO', '一'], ['TU', '二'], ['WE', '三'], ['TH', '四'], ['FR', '五'], ['SA', '六'], ['SU', '日']];
     dayBtns = dayNames.map(([code, label]) => {
-      const b = workElNew('button', 'work-dt-chip' + (parts.days.includes(code) ? ' on' : ''),
-        '周' + label);
+      const b = workElNew('button', 'work-dt-chip' + (parts.days.includes(code) ? ' on' : ''), '周' + label);
       b.type = 'button';
       b.onclick = () => b.classList.toggle('on');
       wk.appendChild(b);
       return [b, code];
     });
     const wkRow = workFieldBox(body, '每周的星期（不选=开始那天）', wk);
-
     intervalEl = workElNew('input', 'work-input');
     intervalEl.type = 'number';
     intervalEl.min = '1';
     intervalEl.max = '52';
     intervalEl.value = String(parts.interval || 1);
     const intervalRow = workFieldBox(body, '每隔（天 / 周 / 月）', intervalEl);
-
     untilEl = workElNew('input', 'work-input');
     untilEl.type = 'date';
     untilEl.value = parts.until || '';
     const untilRow = workFieldBox(body, '重复截止（可选）', untilEl);
-
-    if (editing && ev.rrule) {
-      scopeEl = workField(body, '修改范围', workSelect(
-        [['all', '整个系列'], ['one', '仅这一次']]));
-    }
+    if (editing && ev.rrule) scopeEl = workField(body, '修改范围', workSelect([['all', '整个系列'], ['one', '仅这一次']]));
     const syncRepeat = () => {
       const kind = repeatEl.value;
       intervalRow.hidden = !kind;
@@ -232,21 +202,14 @@ function workOpenEventDialog(ev) {
     repeatEl.onchange = syncRepeat;
     syncRepeat();
     remindEl = workField(body, '提醒', workElNew('select', 'work-input'));
-    const remindOpts = [[0, '不提醒'], [5, '提前 5 分钟'], [10, '提前 10 分钟'],
-      [30, '提前 30 分钟'], [60, '提前 1 小时']];
+    const remindOpts = [[0, '不提醒'], [5, '提前 5 分钟'], [10, '提前 10 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时']];
     const curRemind = editing ? Number(ev.remind_before || 0) : 10;
     if (curRemind && !remindOpts.some(([v]) => v === curRemind)) {
       remindOpts.push([curRemind, '提前 ' + Math.round(curRemind / 60) + ' 分钟']);
     }
-    remindOpts.forEach(([v, t]) => {
-      const o = document.createElement('option');
-      o.value = String(v); o.textContent = t; remindEl.appendChild(o);
-    });
+    workFillSelect(remindEl, remindOpts);
     remindEl.value = String(curRemind);
-    if (editing && ev.rrule) {
-      body.appendChild(workElNew('div', 'work-hint',
-        '这是重复日程：选「仅这一次」只改当前这次，其它次保持不变。'));
-    }
+    if (editing && ev.rrule) body.appendChild(workElNew('div', 'work-hint', '这是重复日程：选「仅这一次」只改当前这次，其它次保持不变。'));
   }, async () => {
     const title = titleEl.value.trim();
     if (!title) { toast('请填写标题', 'error'); return false; }
@@ -268,13 +231,9 @@ function workOpenEventDialog(ev) {
     const scope = (editing && scopeEl) ? scopeEl.value : 'all';
     const one = editing && scope === 'one';
     const payload = {
-      op: editing ? (one ? 'update_occurrence' : 'update') : 'create',
-      title,
-      start_at: workLocalInput(startTs).replace('T', ' '),
-      end_at: workLocalInput(endTs).replace('T', ' '),
-      location: locEl.value.trim(),
-      rrule,
-      remind_before: Number(remindEl.value || 0),
+      op: editing ? (one ? 'update_occurrence' : 'update') : 'create', title,
+      start_at: workLocalInput(startTs).replace('T', ' '), end_at: workLocalInput(endTs).replace('T', ' '),
+      location: locEl.value.trim(), rrule, remind_before: Number(remindEl.value || 0),
     };
     if (editing) {
       payload.id = ev.id;
@@ -296,7 +255,6 @@ function workOpenEventDialog(ev) {
     }
   });
 }
-
 async function workDeleteEvent(ev, title) {
   if (typeof ev === 'string') {                    // 兼容旧调用
     if (!window.confirm('删除日程「' + title + '」？')) return;
@@ -307,7 +265,6 @@ async function workDeleteEvent(ev, title) {
   if (!window.confirm('删除日程「' + (ev.title || '') + '」？')) return;
   return workDeleteEventRequest({ op: 'delete', id: ev.id }, '日程已删除');
 }
-
 async function workDeleteEventRequest(payload, okMsg) {
   try {
     const r = await api('/api/calendar/events', payload);
@@ -318,11 +275,9 @@ async function workDeleteEventRequest(payload, okMsg) {
     toastErr('删除日程失败', e);
   }
 }
-
 function workDeleteRecurring(ev) {
   workOpenDialog('删除重复日程', (body) => {
-    body.appendChild(workElNew('div', 'work-hint',
-      '「' + (ev.title || '') + '」是重复日程，选择删除范围：'));
+    body.appendChild(workElNew('div', 'work-hint', '「' + (ev.title || '') + '」是重复日程，选择删除范围：'));
     const row = workElNew('div', 'work-detail-actions');
     const one = workElNew('button', 'work-btn small', '仅删除这一次');
     one.onclick = async () => {
@@ -341,7 +296,6 @@ function workDeleteRecurring(ev) {
     body.appendChild(row);
   }, async () => true, { okText: '取消', hideCancel: true });
 }
-
 /* 月视图拖拽改期：一次性日程直接改时间；重复日程只移动这一次 */
 async function workMoveEventToDay(info, dayStart) {
   const at = Number(info && info.occurrence_at) || 0;
@@ -352,8 +306,7 @@ async function workMoveEventToDay(info, dayStart) {
   const end = Number(info.end || (at + 3600)) + delta;
   try {
     const r = await api('/api/calendar/events', {
-      op: 'move_occurrence', id: info.id, occurrence_at: at,
-      start_at: workLocalInput(start).replace('T', ' '),
+      op: 'move_occurrence', id: info.id, occurrence_at: at, start_at: workLocalInput(start).replace('T', ' '),
       end_at: workLocalInput(end).replace('T', ' '),
     });
     if (!r.ok) throw new Error(r.error || '改期失败');
@@ -363,20 +316,17 @@ async function workMoveEventToDay(info, dayStart) {
     toastErr('改期失败', e);
   }
 }
-
 /* ---------------- ICS 导入 / 导出 ---------------- */
 async function workExportIcs() {
   try {
     const r = await api('/api/calendar/events', { op: 'ics_export' });
     if (!r.ok) throw new Error(r.error || '导出失败');
-    downloadText(r.ics || '', 'calendar-' + workDateValue(new Date()) + '.ics',
-      'text/calendar;charset=utf-8');
+    downloadText(r.ics || '', 'calendar-' + workDateValue(new Date()) + '.ics', 'text/calendar;charset=utf-8');
     toast('已导出 ICS', 'success');
   } catch (e) {
     toastErr('导出日历失败', e);
   }
 }
-
 function workImportIcsPick() {
   const inp = workEl('work-ics-file');
   if (!inp) return;
@@ -396,22 +346,18 @@ function workImportIcsPick() {
   };
   inp.click();
 }
-
 async function workCleanupEvents() {
   if (!window.confirm('清理所有已结束的一次性日程？重复日程会保留，操作不可恢复。')) return;
   try {
     const r = await api('/api/calendar/events', { op: 'cleanup' });
     if (!r.ok) throw new Error(r.error || '清理失败');
     await workLoad(true);
-    toast(r.removed ? ('已清理 ' + r.removed + ' 条过期日程') : '没有可清理的过期日程',
-      'success');
+    toast(r.removed ? ('已清理 ' + r.removed + ' 条过期日程') : '没有可清理的过期日程', 'success');
   } catch (e) {
     toastErr('清理日程失败', e);
   }
 }
-
 /* ---------------- 数据备份 ---------------- */
-
 async function workQuickAdd() {
   const input = workEl('work-quick');
   const text = ((input && input.value) || '').trim();
@@ -429,11 +375,9 @@ async function workQuickAdd() {
     toastErr('快速添加失败', e);
   }
 }
-
 function workToggleRange() {
   WORK.range = WORK.range === 'week' ? 'today' : 'week';
   const btn = workEl('work-range');
   if (btn) btn.textContent = WORK.range === 'week' ? '7 天' : '今天';
   workRenderToday();
 }
-

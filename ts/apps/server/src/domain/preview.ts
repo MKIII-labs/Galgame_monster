@@ -16,9 +16,7 @@ import type { ServerWebSocket } from "bun";
 import { isSecretPath } from "./agent/approval.ts";
 import { realPath, relPath, resolvePath, SandboxError } from "./agent/sandbox.ts";
 import { cleanSandbox } from "./agent.ts";
-
 const BRIDGE_PATH = "/__gm_preview_bridge.js";
-
 const BRIDGE_JS = String.raw`
 (function () {
   if (window.__gmPreviewBridge) return;
@@ -215,9 +213,7 @@ const BRIDGE_JS = String.raw`
   post('ready', { url: location.href, title: document.title });
 })();
 `;
-
 export class PreviewTargetError extends Error {}
-
 interface PreviewState {
   server: ReturnType<typeof Bun.serve> | null;
   mode: "static" | "dev";
@@ -227,27 +223,18 @@ interface PreviewState {
   devPrefix: string;
   devOpen: string;
 }
-
 const STATES = new Map<string, PreviewState>();
-
 /** 每个会话一份预览实例；"" 作为 Agent 等无会话调用的公共槽位。 */
 function stateOf(sid: string): PreviewState {
   let st = STATES.get(sid);
   if (!st) {
     st = {
-      server: null,
-      mode: "static",
-      root: "",
-      devTarget: "",
-      devToken: "",
-      devPrefix: "",
-      devOpen: "/",
+      server: null, mode: "static", root: "", devTarget: "", devToken: "", devPrefix: "", devOpen: "/",
     };
     STATES.set(sid, st);
   }
   return st;
 }
-
 function resetState(st: PreviewState): void {
   if (st.server) {
     try {
@@ -264,11 +251,9 @@ function resetState(st: PreviewState): void {
   st.devPrefix = "";
   st.devOpen = "/";
 }
-
 function bridgeTag(token = ""): string {
   return `<script src="${token ? "/" + token : ""}${BRIDGE_PATH}" data-gm-preview="1"></script>`;
 }
-
 /** 把桥接脚本插到 </body> 前；没有 body 就追加。 */
 function injectHtml(body: Buffer, tag: string): Buffer {
   const tagBuf = Buffer.from(tag, "utf8");
@@ -277,29 +262,21 @@ function injectHtml(body: Buffer, tag: string): Buffer {
   if (idx >= 0) return Buffer.concat([body.subarray(0, idx), tagBuf, body.subarray(idx)]);
   return Buffer.concat([body, tagBuf]);
 }
-
 function bridgeResponse(extra: Record<string, string> = {}): Response {
   return new Response(BRIDGE_JS, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/javascript; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...extra,
+    status: 200, headers: {
+      "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store",...extra,
     },
   });
 }
-
 function quotePath(rel: string): string {
   return rel.split("/").map((seg) => encodeURIComponent(seg)).join("/");
 }
-
 /** 预览 URL 里对相对路径做同 `urllib.parse.quote(rel, safe="/")` 的编码。 */
 export function quoteRel(rel: string): string {
   return quotePath(rel);
 }
-
 // ---------------------------------------------------------------- 静态预览
-
 function startStatic(sid: string, root: string): string {
   const absRoot = realPath(root);
   const st = stateOf(sid);
@@ -312,9 +289,7 @@ function startStatic(sid: string, root: string): string {
     }
   }
   const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(req) {
+    hostname: "127.0.0.1", port: 0, async fetch(req) {
       const url = new URL(req.url);
       let pathname = url.pathname;
       try {
@@ -350,8 +325,7 @@ function startStatic(sid: string, root: string): string {
         try {
           const body = readFileSync(abs);
           return new Response(injectHtml(body, bridgeTag()), {
-            status: 200,
-            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+            status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
           });
         } catch {
           return new Response("Not Found", { status: 404 });
@@ -359,8 +333,7 @@ function startStatic(sid: string, root: string): string {
       }
       const file = Bun.file(abs);
       return new Response(file, {
-        status: 200,
-        headers: { "Cache-Control": "no-store" },
+        status: 200, headers: { "Cache-Control": "no-store" },
       });
     },
   });
@@ -373,9 +346,7 @@ function startStatic(sid: string, root: string): string {
   st.devOpen = "/";
   return `http://127.0.0.1:${server.port}/`;
 }
-
 // ---------------------------------------------------------------- dev 代理
-
 /** 把 dev server URL 的路径拆成 [挂载前缀, 要打开的页面]。 */
 function splitTargetPath(pathIn: unknown): [string, string] {
   let p = "";
@@ -391,7 +362,6 @@ function splitTargetPath(pathIn: unknown): [string, string] {
   const d = p.slice(0, p.lastIndexOf("/"));
   return [d.replace(/\/+$/, ""), "/" + name];
 }
-
 interface Target {
   scheme: "http" | "https";
   host: string;
@@ -400,7 +370,6 @@ interface Target {
   openPath: string;
   origin: string;
 }
-
 /** 校验 dev server 地址：只允许本机 http(s)、端口 >= 1024。 */
 function parseLocalTarget(raw: unknown): Target {
   let s = String(raw ?? "").trim();
@@ -413,16 +382,10 @@ function parseLocalTarget(raw: unknown): Target {
     throw new PreviewTargetError("dev server 地址不合法");
   }
   if (u.protocol === "file:") {
-    throw new PreviewTargetError(
-      "url 只接受 http / https；沙箱内的本地文件请改用 path 参数（例如 path=\"index.html\"）",
-    );
+    throw new PreviewTargetError("url 只接受 http / https；沙箱内的本地文件请改用 path 参数（例如 path=\"index.html\"）",);
   }
-  if (u.protocol !== "http:" && u.protocol !== "https:") {
-    throw new PreviewTargetError("url 只接受 http / https");
-  }
-  if (u.username || u.password) {
-    throw new PreviewTargetError("dev server 地址不能带用户名 / 密码");
-  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new PreviewTargetError("url 只接受 http / https");
+  if (u.username || u.password) throw new PreviewTargetError("dev server 地址不能带用户名 / 密码");
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!["localhost", "127.0.0.1", "::1"].includes(host)) {
     throw new PreviewTargetError("只允许预览本机 dev server（localhost / 127.0.0.1 / ::1）");
@@ -435,12 +398,10 @@ function parseLocalTarget(raw: unknown): Target {
   const [prefix, openPath] = splitTargetPath(u.pathname);
   const hostUrl = host.includes(":") ? `[${host}]` : host;
   return {
-    scheme: u.protocol === "https:" ? "https" : "http",
-    host, port, prefix, openPath,
+    scheme: u.protocol === "https:" ? "https" : "http", host, port, prefix, openPath,
     origin: `${u.protocol}//${hostUrl}:${port}`,
   };
 }
-
 function probeTcp(host: string, port: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection({ host, port });
@@ -459,32 +420,21 @@ function probeTcp(host: string, port: number): Promise<void> {
     });
   });
 }
-
 function rewriteLocation(value: string, targetOrigin: string, proxyBase: string): string {
   const v = String(value ?? "");
   if (v.startsWith(targetOrigin)) return proxyBase + v.slice(targetOrigin.length);
   if (v.startsWith("/") && !v.startsWith("//")) return proxyBase + v;
   return v;
 }
-
-const HOP_HEADERS = new Set([
-  "host", "connection", "proxy-connection", "keep-alive",
-  "transfer-encoding", "upgrade", "accept-encoding", "content-length",
-]);
-
+const HOP_HEADERS = new Set(["host", "connection", "proxy-connection", "keep-alive",
+  "transfer-encoding", "upgrade", "accept-encoding", "content-length", ]);
 interface ProxyResult {
   status: number;
   statusText: string;
   headers: Array<[string, string]>;
   body: Buffer;
 }
-
-function proxyRequest(
-  t: Target,
-  method: string,
-  path: string,
-  reqHeaders: Headers,
-  body: Buffer | null,
+function proxyRequest(t: Target, method: string, path: string, reqHeaders: Headers, body: Buffer | null,
 ): Promise<ProxyResult> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = {};
@@ -500,8 +450,7 @@ function proxyRequest(
     if (body) headers["Content-Length"] = String(body.length);
     const mod = t.scheme === "https" ? https : http;
     const opts: http.RequestOptions = {
-      hostname: t.host, port: t.port, path: t.prefix + path, method,
-      headers, timeout: 30_000,
+      hostname: t.host, port: t.port, path: t.prefix + path, method, headers, timeout: 30_000,
     };
     if (t.scheme === "https") (opts as https.RequestOptions).rejectUnauthorized = false;
     const req = mod.request(opts, (res) => {
@@ -513,10 +462,7 @@ function proxyRequest(
           rows.push([res.rawHeaders[i], res.rawHeaders[i + 1]]);
         }
         resolve({
-          status: res.statusCode ?? 502,
-          statusText: res.statusMessage ?? "",
-          headers: rows,
-          body: Buffer.concat(chunks),
+          status: res.statusCode ?? 502, statusText: res.statusMessage ?? "", headers: rows, body: Buffer.concat(chunks),
         });
       });
     });
@@ -526,19 +472,16 @@ function proxyRequest(
     req.end();
   });
 }
-
 interface WsData {
   path: string;
   upstream: WebSocket | null;
   queue: Array<string | Uint8Array>;
   closed: boolean;
 }
-
 function startDev(sid: string, raw: unknown): string {
   const t = parseLocalTarget(raw);
   const token = randomBytes(9).toString("base64url");
   const st = stateOf(sid);
-
   // 复用：同一 target、服务还活着时只更新打开路径
   if (st.mode === "dev" && st.devTarget === t.origin && st.server) {
     st.devPrefix = t.prefix;
@@ -553,11 +496,8 @@ function startDev(sid: string, raw: unknown): string {
     }
     st.server = null;
   }
-
   const server = Bun.serve<WsData>({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(req, srv) {
+    hostname: "127.0.0.1", port: 0, async fetch(req, srv) {
       const url = new URL(req.url);
       const prefix = `/${token}`;
       let path = url.pathname;
@@ -572,9 +512,7 @@ function startDev(sid: string, raw: unknown): string {
         return ok ? undefined : new Response("Bad Request", { status: 400 });
       }
       let body: Buffer | null = null;
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        body = Buffer.from(await req.arrayBuffer());
-      }
+      if (req.method !== "GET" && req.method !== "HEAD") body = Buffer.from(await req.arrayBuffer());
       let res: ProxyResult;
       try {
         res = await proxyRequest(t, req.method, path + url.search, req.headers, body);
@@ -587,8 +525,7 @@ function startDev(sid: string, raw: unknown): string {
       };
       const ctype = get("content-type");
       const enc = get("content-encoding");
-      const inject = ctype.toLowerCase().includes("text/html")
-        && (!enc || enc.toLowerCase() === "identity");
+      const inject = ctype.toLowerCase().includes("text/html") && (!enc || enc.toLowerCase() === "identity");
       let data = res.body;
       const proxyBase = `http://127.0.0.1:${srv.port}/${token}`;
       if (inject) {
@@ -600,10 +537,8 @@ function startDev(sid: string, raw: unknown): string {
         text = text.split(tWs).join(pWs);
         data = Buffer.from(text, "utf8");
       }
-      const skip = new Set([
-        "connection", "keep-alive", "proxy-connection", "transfer-encoding",
-        "content-length", "upgrade", "x-frame-options",
-      ]);
+      const skip = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding",
+        "content-length", "upgrade", "x-frame-options", ]);
       const outHeaders = new Headers();
       for (const [k, v] of res.headers) {
         const lk = k.toLowerCase();
@@ -619,12 +554,9 @@ function startDev(sid: string, raw: unknown): string {
       outHeaders.set("Cache-Control", "no-store");
       outHeaders.set("Connection", "close");
       return new Response(req.method === "HEAD" ? null : data, {
-        status: res.status,
-        statusText: res.statusText || undefined,
-        headers: outHeaders,
+        status: res.status, statusText: res.statusText || undefined, headers: outHeaders,
       });
-    },
-    websocket: {
+    }, websocket: {
       open(ws: ServerWebSocket<WsData>) {
         const d = ws.data;
         const upUrl = t.origin.replace(/^https:\/\//, "wss://").replace(/^http:\/\//, "ws://")
@@ -657,8 +589,7 @@ function startDev(sid: string, raw: unknown): string {
         };
         up.onclose = () => ws.close();
         up.onerror = () => ws.close();
-      },
-      message(ws: ServerWebSocket<WsData>, msg) {
+      }, message(ws: ServerWebSocket<WsData>, msg) {
         const d = ws.data;
         if (d.upstream && d.upstream.readyState === WebSocket.OPEN) {
           try {
@@ -669,8 +600,7 @@ function startDev(sid: string, raw: unknown): string {
         } else {
           d.queue.push(msg as string | Uint8Array);
         }
-      },
-      close(ws: ServerWebSocket<WsData>) {
+      }, close(ws: ServerWebSocket<WsData>) {
         ws.data.closed = true;
         try {
           ws.data.upstream?.close();
@@ -689,7 +619,6 @@ function startDev(sid: string, raw: unknown): string {
   st.devOpen = t.openPath;
   return `http://127.0.0.1:${server.port}/${token}${quotePath(t.openPath)}`;
 }
-
 /** 启动（或复用）静态预览，返回 base URL。sid 为空时用公共槽位。 */
 export function startPreview(rootIn: unknown, sidIn: unknown = ""): string {
   const sid = String(sidIn ?? "");
@@ -700,7 +629,6 @@ export function startPreview(rootIn: unknown, sidIn: unknown = ""): string {
   }
   return startStatic(sid, root);
 }
-
 /** 启动（或复用）dev 代理；地址不可达时抛 Error（调用方转 500）。 */
 export async function startDevPreview(raw: unknown, sidIn: unknown = ""): Promise<string> {
   const t = parseLocalTarget(raw);
@@ -711,7 +639,6 @@ export async function startDevPreview(raw: unknown, sidIn: unknown = ""): Promis
   }
   return startDev(String(sidIn ?? ""), raw);
 }
-
 export function stopPreview(sidIn: unknown = ""): void {
   const sid = String(sidIn ?? "");
   const st = STATES.get(sid);
@@ -724,7 +651,6 @@ export function stopPreview(sidIn: unknown = ""): void {
   for (const item of STATES.values()) resetState(item);
   STATES.clear();
 }
-
 /** 把前端给的预览路径收敛成沙箱内相对路径；越界 / 敏感文件 / 不存在都抛 SandboxError。 */
 export function previewRel(sandbox: unknown, relIn: unknown): string {
   const rel = String(relIn ?? "").trim().replace(/\\/g, "/").replace(/^\/+/, "");

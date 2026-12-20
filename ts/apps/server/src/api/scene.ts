@@ -3,9 +3,7 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { findSession, loadSessions, saveSessions } from "../domain/sessions.ts";
 import { listScenes, normalizeScene } from "../domain/scenes.ts";
-
 type Dict = Record<string, unknown>;
-
 route("/api/scene")(async (h) => {
   const body = await h.body();
   const op = String(body["op"] ?? "get").trim();
@@ -14,15 +12,9 @@ route("/api/scene")(async (h) => {
   const s = findSession(data, sid);
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
   if (op === "get") {
-    return jsonResponse(
-      {
-        ok: true,
-        scene: String((s as Dict)["scene"] ?? "") || "general",
-        scenes: listScenes(),
-      },
-      200,
-      h.req,
-    );
+    return jsonResponse({
+        ok: true, scene: String((s as Dict)["scene"] ?? "") || "general", scenes: listScenes(),
+      }, 200, h.req,);
   }
   if (op === "set") {
     const scene = normalizeScene(body["scene"]);

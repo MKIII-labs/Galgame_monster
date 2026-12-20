@@ -8,10 +8,8 @@
  */
 import { getApiConf, hybridOn, isLocalUrl, loadConfig } from "../config.ts";
 import { quickChat } from "./quick.ts";
-
 type Dict = Record<string, unknown>;
 export type JsonKind = "any" | "object" | "array";
-
 /** 去掉整体包裹的 ``` 围栏。 */
 export function stripFence(text: unknown): string {
   let t = String(text ?? "").trim();
@@ -23,7 +21,6 @@ export function stripFence(text: unknown): string {
   if (tail.endsWith("```")) t = tail.slice(0, -3);
   return t.trim();
 }
-
 /** 从指定位置解析一个完整 JSON 值（等价 Python JSONDecoder.raw_decode 的宽松版）。 */
 function decodeAt(s: string, start: number): unknown {
   let depth = 0;
@@ -52,13 +49,11 @@ function decodeAt(s: string, start: number): unknown {
   }
   return undefined;
 }
-
 function matchesKind(v: unknown, kind: JsonKind): boolean {
   if (kind === "object") return !!v && typeof v === "object" && !Array.isArray(v);
   if (kind === "array") return Array.isArray(v);
   return v !== undefined && v !== null;
 }
-
 /** 从模型输出里尽力提取 JSON：纯 JSON / ```json 围栏 / 正文夹一段 JSON。 */
 export function extractJson(text: unknown, kind: JsonKind = "any"): unknown {
   let s = String(text ?? "").trim();
@@ -88,7 +83,6 @@ export function extractJson(text: unknown, kind: JsonKind = "any"): unknown {
   }
   return null;
 }
-
 export interface LlmJsonOptions {
   system?: string;
   user?: string;
@@ -112,10 +106,8 @@ export interface LlmJsonOptions {
   /** 上游调用异常时直接抛出（默认吞掉返回 null） */
   throwOnError?: boolean;
 }
-
 const DEFAULT_RETRY_PROMPT = "上面的输出不是合法 JSON。请只输出一个合法 JSON 对象，"
   + "不要代码围栏、不要解释、不要前后缀。";
-
 /** 调用聊天模型并解析 JSON；无密钥 / 网络失败 / 解析失败都返回 null（throwOnError 除外）。 */
 export async function llmJson(opts: LlmJsonOptions): Promise<unknown> {
   const cfg = opts.cfg ?? loadConfig();
@@ -123,10 +115,7 @@ export async function llmJson(opts: LlmJsonOptions): Promise<unknown> {
   if (!apiKey) return null;
   const baseMessages: Dict[] = opts.messages
     ? opts.messages.slice()
-    : [
-      { role: "system", content: opts.system ?? "" },
-      { role: "user", content: opts.user ?? "" },
-    ];
+    : [{ role: "system", content: opts.system ?? "" }, { role: "user", content: opts.user ?? "" }, ];
   let attempts: boolean[] = [false];
   if (opts.useLight === "auto") {
     const lm = String(cfg["light_model"] ?? "").trim();
@@ -139,20 +128,9 @@ export async function llmJson(opts: LlmJsonOptions): Promise<unknown> {
   const kind = opts.kind ?? "any";
   const source = opts.source || "llm-json";
   const ask = (messages: Dict[], useLight: boolean) => quickChat({
-    apiKey,
-    apiUrl,
-    apiModel,
-    messages,
-    maxTokens: opts.maxTokens ?? 1800,
-    temperature: opts.temperature ?? 0.2,
-    useCache: opts.useCache,
-    useLight,
-    source,
-    timeoutSec: opts.timeoutSec,
-    tries: opts.tries,
-    cfg,
+    apiKey, apiUrl, apiModel, messages, maxTokens: opts.maxTokens ?? 1800, temperature: opts.temperature ?? 0.2,
+    useCache: opts.useCache, useLight, source, timeoutSec: opts.timeoutSec, tries: opts.tries, cfg,
   });
-
   for (const useLight of attempts) {
     let text = "";
     try {
@@ -165,10 +143,8 @@ export async function llmJson(opts: LlmJsonOptions): Promise<unknown> {
     const got = extractJson(text, kind);
     if (got !== null) return got;
     if (!opts.retry) continue;
-    const retryMessages: Dict[] = baseMessages.concat([
-      { role: "assistant", content: String(text ?? "").slice(0, 4000) },
-      { role: "user", content: opts.retryPrompt || DEFAULT_RETRY_PROMPT },
-    ]);
+    const retryMessages: Dict[] = baseMessages.concat([{ role: "assistant", content: String(text ?? "").slice(0, 4000) },
+      { role: "user", content: opts.retryPrompt || DEFAULT_RETRY_PROMPT }, ]);
     try {
       const text2 = await ask(retryMessages, useLight);
       return extractJson(text2, kind);

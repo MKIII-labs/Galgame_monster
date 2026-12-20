@@ -12,16 +12,13 @@ import { estimateMessagesTokens, msgText } from "./context.ts";
 import { quickChat } from "./llm/quick.ts";
 import { loadSession, mutateSession } from "./sessions.ts";
 import { asFacts, diffFacts, extractFacts } from "./sessionFacts.ts";
-
 type Dict = Record<string, unknown>;
-
 const MIN_TOKENS = 6000;
 const INITIAL_TOKENS = 8000;
 const MIN_TOOL_CALLS = 3;
 const MAX_INPUT_CHARS = 24000;
 const MAX_MEMORY_CHARS = 12000;
 const MIN_OUTPUT_CHARS = 60;
-
 const PROMPT_HEAD = "你是会话工作记忆维护器。把「现有工作记忆」和「新增对话」合并成一份"
   + "供另一个模型无损接续的 Markdown 笔记。\n"
   + "要求：\n"
@@ -32,19 +29,16 @@ const PROMPT_HEAD = "你是会话工作记忆维护器。把「现有工作记�
   + "## 目标\n## 已完成\n## 关键决定与理由\n## 文件与命令\n"
   + "## 错误与修复\n## 未完成与下一步\n## 用户偏好与纠正\n"
   + "- 总长不超过 6000 字。\n\n";
-
 const PROMPT_PATCH = "你是会话工作记忆维护器。现有工作记忆已经存在，不要重写整篇。\n"
   + "只输出本次需要修改或新增的章节：\n"
   + "- 每节以 `## 章节名` 开头，章节名沿用现有笔记；\n"
   + "- 没改动的章节不要输出；旧结论被推翻时改写对应章节；\n"
   + "- 确实需要新章节时直接新增；\n"
   + "- 不要解释、不要代码块、不要输出整篇笔记。\n\n";
-
 interface MemorySection {
   title: string;
   body: string;
 }
-
 /** 按 `## 标题` 切分会话笔记；标题前的正文归到 title="" 的段落。 */
 export function splitMemorySections(text: unknown): MemorySection[] {
   const out: MemorySection[] = [];
@@ -67,7 +61,6 @@ export function splitMemorySections(text: unknown): MemorySection[] {
   push();
   return out;
 }
-
 /** 把「只含变化章节」的补丁合并回旧笔记；补丁没有有效章节时返回空串。 */
 export function mergeMemoryPatch(oldText: unknown, patchText: unknown): string {
   const oldSections = splitMemorySections(oldText);
@@ -84,29 +77,22 @@ export function mergeMemoryPatch(oldText: unknown, patchText: unknown): string {
       merged[i] = { title: p.title, body: p.body };
     }
   }
-  return merged
-    .filter((s) => s.title || s.body)
+  return merged.filter((s) => s.title || s.body)
     .map((s) => (s.title ? `## ${s.title}\n${s.body || "(none)"}` : s.body))
-    .join("\n\n")
-    .trim();
+    .join("\n\n").trim();
 }
-
 function enabled(cfg: Dict): boolean {
   return cfg["session_memory_enabled"] !== false;
 }
-
 function countToolCalls(msgs: unknown[]): number {
   let n = 0;
   for (const m of msgs) {
     if (!m || typeof m !== "object" || Array.isArray(m)) continue;
     const row = m as Dict;
-    if (row["role"] === "assistant" && Array.isArray(row["tools"])) {
-      n += (row["tools"] as unknown[]).length;
-    }
+    if (row["role"] === "assistant" && Array.isArray(row["tools"])) n += (row["tools"] as unknown[]).length;
   }
   return n;
 }
-
 function lastHadTools(msgs: unknown[]): boolean {
   for (let i = msgs.length - 1; i >= 0; i -= 1) {
     const m = msgs[i];
@@ -116,7 +102,6 @@ function lastHadTools(msgs: unknown[]): boolean {
   }
   return false;
 }
-
 function shouldUpdate(s: Dict, hadTools: boolean): boolean {
   const msgs = Array.isArray(s["messages"]) ? s["messages"] as unknown[] : [];
   if (!msgs.length) return false;
@@ -129,7 +114,6 @@ function shouldUpdate(s: Dict, hadTools: boolean): boolean {
   const toolsSince = countToolCalls(msgs.slice(upto));
   return toolsSince >= MIN_TOOL_CALLS || !hadTools;
 }
-
 function excerpt(m: Dict): string {
   let text = msgText(m).trim();
   const tools = Array.isArray(m["tools"]) ? m["tools"] as unknown[] : [];
@@ -151,7 +135,6 @@ function excerpt(m: Dict): string {
   }
   return text;
 }
-
 function newDialogText(s: Dict): string {
   const msgs = Array.isArray(s["messages"]) ? s["messages"] as unknown[] : [];
   const upto = Number.parseInt(String(s["session_memory_upto"] ?? 0), 10) || 0;
@@ -171,7 +154,6 @@ function newDialogText(s: Dict): string {
   }
   return out.join("\n\n");
 }
-
 function cleanOutput(text: unknown): string {
   let t = String(text ?? "").trim();
   if (t.startsWith("```")) {
@@ -181,20 +163,17 @@ function cleanOutput(text: unknown): string {
   if (t.length > MAX_MEMORY_CHARS) t = t.slice(0, MAX_MEMORY_CHARS) + "\n…（已截断）";
   return t;
 }
-
 function wouldUseLight(cfg: Dict): boolean {
   const lm = String(cfg["light_model"] ?? "").trim();
   if (!lm) return false;
   if (isLocalUrl(cfg["light_url"]) && !hybridOn(cfg)) return false;
   return true;
 }
-
 async function callModel(cfg: Dict, messages: Dict[]): Promise<string> {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   if (!apiKey) return "";
   const opts = {
-    apiKey, apiUrl, apiModel, messages,
-    maxTokens: 1400, source: "session-memory", timeoutSec: 120, tries: 2,
+    apiKey, apiUrl, apiModel, messages, maxTokens: 1400, source: "session-memory", timeoutSec: 120, tries: 2,
     useCache: false, cfg,
   };
   try {
@@ -215,11 +194,8 @@ async function callModel(cfg: Dict, messages: Dict[]): Promise<string> {
     return "";
   }
 }
-
 /** 跑一次轻量模型，返回要写回会话的字段；失败返回 null。 */
-async function buildSessionMemoryUpdate(
-  s: Dict, cfg: Dict,
-): Promise<Dict | null> {
+async function buildSessionMemoryUpdate(s: Dict, cfg: Dict,): Promise<Dict | null> {
   const dialog = newDialogText(s);
   if (!dialog.trim()) return null;
   const old = String(s["session_memory"] ?? "").trim();
@@ -230,19 +206,15 @@ async function buildSessionMemoryUpdate(
   if (old) {
     const patchUser = PROMPT_PATCH + "现有工作记忆：\n" + old
       + "\n\n新增对话：\n" + dialog + "\n\n请输出需要修改或新增的章节。";
-    const patch = await callModel(cfg, [
-      { role: "system", content: "你是会话工作记忆维护器，只输出变化章节的 Markdown。" },
-      { role: "user", content: patchUser },
-    ]);
+    const patch = await callModel(cfg, [{ role: "system", content: "你是会话工作记忆维护器，只输出变化章节的 Markdown。" },
+      { role: "user", content: patchUser }, ]);
     text = cleanOutput(mergeMemoryPatch(old, patch));
   }
   if (!text) {
     const user = PROMPT_HEAD + "现有工作记忆：\n" + (old || "（暂无）")
       + "\n\n新增对话：\n" + dialog + "\n\n请输出合并后的完整笔记。";
-    const txt = await callModel(cfg, [
-      { role: "system", content: "你是会话工作记忆维护器，只输出 Markdown 笔记。" },
-      { role: "user", content: user },
-    ]);
+    const txt = await callModel(cfg, [{ role: "system", content: "你是会话工作记忆维护器，只输出 Markdown 笔记。" },
+      { role: "user", content: user }, ]);
     text = cleanOutput(txt);
   }
   if (!text) return null;
@@ -250,17 +222,12 @@ async function buildSessionMemoryUpdate(
   let oldFacts = asFacts(s["session_memory_facts"]);
   if (!oldFacts.length && old) oldFacts = extractFacts(old);
   return {
-    session_memory: text,
-    session_memory_upto: msgs.length,
-    session_memory_at: Date.now() / 1000,
-    session_memory_tokens: estimateMessagesTokens(msgs),
-    session_memory_tool_calls: countToolCalls(msgs),
-    session_memory_fp: rangeFingerprint(msgs, msgs.length),
-    session_memory_facts: facts,
+    session_memory: text, session_memory_upto: msgs.length, session_memory_at: Date.now() / 1000,
+    session_memory_tokens: estimateMessagesTokens(msgs), session_memory_tool_calls: countToolCalls(msgs),
+    session_memory_fp: rangeFingerprint(msgs, msgs.length), session_memory_facts: facts,
     session_memory_conflicts: diffFacts(oldFacts, facts),
   };
 }
-
 /** 回合结束后在后台尝试更新一次；不阻塞、失败不影响回复。 */
 export async function maybeUpdateSessionMemory(sid: string, cfg?: Dict): Promise<void> {
   const conf = cfg ?? loadConfig();

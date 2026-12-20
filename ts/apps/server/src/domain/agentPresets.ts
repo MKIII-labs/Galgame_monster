@@ -12,89 +12,50 @@ import {
 import { dirname } from "node:path";
 import { globalRulesPath } from "./agent/rules.ts";
 import { isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface Preset {
   name: string;
   desc: string;
   rules: Dict;
 }
-
 const PRESETS: Record<string, Preset> = {
   standard: {
-    name: "标准开发",
-    desc: "测试 / 构建 / 本地 Git 提交放行；装依赖、推送、改历史才问",
-    rules: {
+    name: "标准开发", desc: "测试 / 构建 / 本地 Git 提交放行；装依赖、推送、改历史才问", rules: {
       allow: ["docs/**", "README.md"],
-      ask: [],
-      deny: [],
-      commands: {
-        allow: [
-          "python -m pytest*", "pytest*",
-          "python *", "python3 *", "py *",
-          "node *", "npm run *", "npm test*",
-          "pnpm *", "yarn *", "bun *",
-          "go test*", "go build*", "go vet*",
-          "cargo test*", "cargo build*", "cargo check*",
-          "mvn test*", "mvn package*", "gradle *", "gradlew *",
-          "dotnet build*", "dotnet test*",
-          "make*", "cmake *",
-          "git status*", "git log*", "git diff*",
-          "git add*", "git commit*",
-          "ruff check*", "ruff format*",
-        ],
-        ask: [
-          "pip install*", "pip3 install*", "python -m pip*",
-          "npm install*", "npx *", "pnpm install*", "yarn add*",
-          "go get*", "go install*", "cargo add*", "cargo install*",
-          "dotnet add*", "dotnet restore*",
-          "git push*", "git reset*", "git clean*",
-          "git checkout*", "git switch*", "git rebase*",
-        ],
-        deny: [],
+      ask: [], deny: [], commands: {
+        allow: ["python -m pytest*", "pytest*", "python *", "python3 *", "py *", "node *", "npm run *", "npm test*",
+          "pnpm *", "yarn *", "bun *", "go test*", "go build*", "go vet*", "cargo test*", "cargo build*", "cargo check*",
+          "mvn test*", "mvn package*", "gradle *", "gradlew *", "dotnet build*", "dotnet test*", "make*", "cmake *",
+          "git status*", "git log*", "git diff*", "git add*", "git commit*", "ruff check*", "ruff format*", ], ask: [
+          "pip install*", "pip3 install*", "python -m pip*", "npm install*", "npx *", "pnpm install*", "yarn add*",
+          "go get*", "go install*", "cargo add*", "cargo install*", "dotnet add*", "dotnet restore*",
+          "git push*", "git reset*", "git clean*", "git checkout*", "git switch*", "git rebase*", ], deny: [],
       },
     },
-  },
-  cautious: {
-    name: "谨慎",
-    desc: "任何写入和命令都先问你",
-    rules: {
-      allow: [],
-      ask: ["**"],
-      deny: [],
-      commands: { allow: [], ask: ["*"], deny: [] },
+  }, cautious: {
+    name: "谨慎", desc: "任何写入和命令都先问你", rules: {
+      allow: [], ask: ["**"], deny: [], commands: { allow: [], ask: ["*"], deny: [] },
     },
-  },
-  readonly: {
-    name: "只读审查",
-    desc: "只允许读取与搜索；写入和命令一律拒绝",
-    rules: {
-      allow: [],
-      ask: [],
-      deny: ["**"],
-      commands: { allow: [], ask: [], deny: ["*"] },
+  }, readonly: {
+    name: "只读审查", desc: "只允许读取与搜索；写入和命令一律拒绝", rules: {
+      allow: [], ask: [], deny: ["**"], commands: { allow: [], ask: [], deny: ["*"] },
     },
   },
 };
-
 /** 给前端下拉 / 按钮用的预设清单（保持声明顺序）。 */
 export function presetNames(): Dict[] {
   return Object.entries(PRESETS).map(([id, v]) => ({
     id, name: v.name, desc: v.desc, rules: v.rules,
   }));
 }
-
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
-
 function stamp(): string {
   const d = new Date();
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
     + `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
-
 function backup(path: string): string {
   const bak = `${path}.${stamp()}.bak`;
   try {
@@ -104,7 +65,6 @@ function backup(path: string): string {
     return "";
   }
 }
-
 /** 把预设写入全局规则文件；返回 [path, 备份路径或空串]。未知预设抛错。 */
 export function applyPreset(preset: unknown): [string, string] {
   const key = String(preset ?? "").trim().toLowerCase();
@@ -116,7 +76,6 @@ export function applyPreset(preset: unknown): [string, string] {
   writeFileSync(path, JSON.stringify(item.rules, null, 2) + "\n", "utf8");
   return [path, bak];
 }
-
 /** 删除全局规则文件（等同于「不设全局规则」）；返回 [path, 备份路径]。 */
 export function clearPreset(): [string, string] {
   const path = globalRulesPath();

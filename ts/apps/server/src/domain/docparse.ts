@@ -11,38 +11,25 @@ import { extname } from "node:path";
 import { unzipSync } from "fflate";
 import iconv from "iconv-lite";
 import { extractText } from "unpdf";
-
 interface ExtractResult {
   /** null 表示不支持 / 解析失败，具体原因看 warn */
   text: string | null;
   warn: string;
 }
-
 /** 扫描件逐页 OCR 回调：返回 [正文, 警告, 成功页数]。 */
 type PdfOcr = (raw: Uint8Array) => Promise<[string, string, number]>;
-
-const TEXT_EXT = new Set([
-  ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
+const TEXT_EXT = new Set([".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
   ".log", ".ini", ".conf", ".env", ".html", ".htm", ".xml", ".css", ".js", ".mjs",
   ".ts", ".tsx", ".jsx", ".py", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".go",
-  ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift",
-]);
-
+  ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift", ]);
 const LEGACY_OFFICE_EXT = new Set([".doc", ".xls", ".ppt"]);
-
-const AUDIO_EXT = new Set([
-  ".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
-  ".amr", ".opus", ".aiff", ".aif", ".ape",
-]);
-const VIDEO_EXT = new Set([
-  ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".flv", ".wmv",
-  ".mpeg", ".mpg", ".3gp", ".ogv", ".rmvb", ".rm",
-]);
+const AUDIO_EXT = new Set([".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
+  ".amr", ".opus", ".aiff", ".aif", ".ape", ]);
+const VIDEO_EXT = new Set([".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".flv", ".wmv",
+  ".mpeg", ".mpg", ".3gp", ".ogv", ".rmvb", ".rm", ]);
 const MEDIA_EXT = new Set([...AUDIO_EXT, ...VIDEO_EXT]);
-
 const MAX_CSV_ROWS = 200;
 const MAX_CSV_COLS = 20;
-
 function decodeText(raw: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(raw);
@@ -58,30 +45,23 @@ function decodeText(raw: Uint8Array): string {
   }
   return new TextDecoder("utf-8").decode(raw);
 }
-
 function isSane(ch: string): boolean {
   const o = ch.codePointAt(0) ?? 0;
   return (o >= 0x20 && o < 0x7f) || o === 9 || o === 10 || o === 13
     || (o >= 0x4e00 && o <= 0x9fff) || (o >= 0x3000 && o <= 0x303f)
-    || (o >= 0xff00 && o <= 0xffef) || (o >= 0x3040 && o <= 0x30ff)
-    || (o >= 0xac00 && o <= 0xd7af);
+    || (o >= 0xff00 && o <= 0xffef) || (o >= 0x3040 && o <= 0x30ff) || (o >= 0xac00 && o <= 0xd7af);
 }
-
 function saneRatio(text: string, n = 1500): number {
   const head = Array.from(text.slice(0, n));
   if (!head.length) return 1;
   return head.filter(isSane).length / head.length;
 }
-
 function unescapeXml(s: string): string {
-  return s
-    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
+  return s.replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
     .replace(/&#x([0-9a-fA-F]+);/g, (_m, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
 }
-
 function docxText(raw: Uint8Array): string {
   const files = unzipSync(raw);
   const names = Object.keys(files);
@@ -89,19 +69,15 @@ function docxText(raw: Uint8Array): string {
   for (const name of ["word/document.xml", "word/header1.xml", "word/footer1.xml"]) {
     if (!names.includes(name)) continue;
     let xml = new TextDecoder("utf-8").decode(files[name]);
-    xml = xml.replace(/<\/w:p>/g, "\n")
-      .replace(/<w:tab[^>]*\/>/g, "\t")
-      .replace(/<w:br[^>]*\/>/g, "\n")
-      .replace(/<[^>]+>/g, "");
+    xml = xml.replace(/<\/w:p>/g, "\n").replace(/<w:tab[^>]*\/>/g, "\t")
+      .replace(/<w:br[^>]*\/>/g, "\n").replace(/<[^>]+>/g, "");
     out.push(xml);
   }
   return out.join("\n");
 }
-
 function utf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8").decode(bytes);
 }
-
 /** xlsx：共享字符串表 + 各工作表，按行输出制表符分隔的文本。 */
 function xlsxText(raw: Uint8Array): string {
   const files = unzipSync(raw);
@@ -110,13 +86,11 @@ function xlsxText(raw: Uint8Array): string {
   if (names.includes("xl/sharedStrings.xml")) {
     const sx = utf8(files["xl/sharedStrings.xml"]);
     for (const si of sx.matchAll(/<si>(.*?)<\/si>/gs)) {
-      const text = Array.from(si[1].matchAll(/<t[^>]*>(.*?)<\/t>/gs))
-        .map((m) => m[1]).join("");
+      const text = Array.from(si[1].matchAll(/<t[^>]*>(.*?)<\/t>/gs)).map((m) => m[1]).join("");
       shared.push(text);
     }
   }
-  const sheets = names
-    .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
+  const sheets = names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
     .sort((a, b) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 0)
       - Number(/(\d+)\.xml$/.exec(b)?.[1] ?? 0));
   const out: string[] = [];
@@ -146,7 +120,6 @@ function xlsxText(raw: Uint8Array): string {
   });
   return out.join("\n");
 }
-
 /** pptx：每页是 ppt/slides/slideN.xml，正文在 <a:t> 里。 */
 function pptxText(raw: Uint8Array): string {
   const files = unzipSync(raw);
@@ -161,15 +134,13 @@ function pptxText(raw: Uint8Array): string {
   let hasText = false;
   for (const [idx, name] of slides) {
     const xml = utf8(files[name]);
-    const texts = Array.from(xml.matchAll(/<a:t[^>]*>(.*?)<\/a:t>/gs))
-      .map((m) => unescapeXml(m[1]).trim()).filter(Boolean);
+    const texts = Array.from(xml.matchAll(/<a:t[^>]*>(.*?)<\/a:t>/gs)).map((m) => unescapeXml(m[1]).trim()).filter(Boolean);
     if (texts.length) hasText = true;
     out.push(`### 幻灯片 ${idx}\n${texts.join("\n") || "（本页无文本）"}`);
   }
   // 整份都是图片 / 空页时返回空串，让 extract 给出「没有可提取的文本」
   return hasText ? out.join("\n\n") : "";
 }
-
 function parseCsvRows(text: string, delim: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -209,7 +180,6 @@ function parseCsvRows(text: string, delim: string): string[][] {
   rows.push(row);
   return rows;
 }
-
 /** csv / tsv：解析成 Markdown 表格，限制行列避免一次塞满上下文。 */
 function csvTable(raw: Uint8Array, ext: string): ExtractResult {
   const text = decodeText(raw);
@@ -231,12 +201,8 @@ function csvTable(raw: Uint8Array, ext: string): ExtractResult {
     warn = `表格共 ${totalRows} 行 × ${totalCols} 列，只显示了前 `
       + `${Math.min(body.length, MAX_CSV_ROWS)} 行、前 ${head.length} 列。`;
   }
-  const cell = (x: string): string => String(x ?? "").replace(/\|/g, "\\|")
-    .replace(/\n/g, " ").trim();
-  const lines = [
-    "| " + head.map(cell).join(" | ") + " |",
-    "| " + head.map(() => "---").join(" | ") + " |",
-  ];
+  const cell = (x: string): string => String(x ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ").trim();
+  const lines = ["| " + head.map(cell).join(" | ") + " |", "| " + head.map(() => "---").join(" | ") + " |", ];
   for (const r of body) {
     const cells = r.slice(0, head.length).map(cell);
     while (cells.length < head.length) cells.push("");
@@ -245,7 +211,6 @@ function csvTable(raw: Uint8Array, ext: string): ExtractResult {
   if (warn) lines.unshift("（" + warn + "）\n");
   return { text: lines.join("\n"), warn };
 }
-
 async function pdfText(raw: Uint8Array, ocr?: PdfOcr): Promise<ExtractResult> {
   try {
     const { totalPages, text } = await extractText(new Uint8Array(raw), { mergePages: true });
@@ -257,8 +222,7 @@ async function pdfText(raw: Uint8Array, ocr?: PdfOcr): Promise<ExtractResult> {
         return { text: null, warn: owarn || "该 PDF 没有可提取的文本层（可能是扫描件）。" };
       }
       return {
-        text: null,
-        warn: "该 PDF 没有可提取的文本层（可能是扫描件）。",
+        text: null, warn: "该 PDF 没有可提取的文本层（可能是扫描件）。",
       };
     }
     return { text: joined, warn: "" };
@@ -266,7 +230,6 @@ async function pdfText(raw: Uint8Array, ocr?: PdfOcr): Promise<ExtractResult> {
     return { text: null, warn: `PDF 解析失败：${(e as Error).message}` };
   }
 }
-
 /** 取 PDF 指定页的文本（1 起）；越界 / 失败返回空串。 */
 export async function pdfPageText(raw: Uint8Array, page: number): Promise<string> {
   if (!Number.isFinite(page) || page < 1) return "";
@@ -278,7 +241,6 @@ export async function pdfPageText(raw: Uint8Array, page: number): Promise<string
     return "";
   }
 }
-
 interface PdfPageSlice {
   page: number;
   total: number;
@@ -286,15 +248,11 @@ interface PdfPageSlice {
   start_line: number;
   end_line: number;
 }
-
 /** 与 unpdf mergePages:true 的归一化口径一致，页级行号才能和整篇 read_file 对上。 */
 function mergePageTexts(pages: string[]): string {
-  return pages.join("\n")
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ ?\n ?/g, "\n")
-    .replace(/\n{3,}/g, "\n\n");
+  return pages.join("\n").replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n");
 }
-
 /**
  * 取 PDF 某一页的正文，以及它在整篇合并文本中的行号区间（1 起）。
  * 模型按页定位题面时不再需要猜行号。
@@ -312,24 +270,14 @@ export async function pdfPageSlice(raw: Uint8Array, page: number): Promise<PdfPa
     const start = before ? before.split("\n").length + 1 : 1;
     const count = body.split("\n").length;
     return {
-      page: idx + 1,
-      total: totalPages,
-      text: body,
-      start_line: start,
-      end_line: start + Math.max(0, count - 1),
+      page: idx + 1, total: totalPages, text: body, start_line: start, end_line: start + Math.max(0, count - 1),
     };
   } catch {
     return null;
   }
 }
-
-
 /** 抽取上传文档的纯文本；text 为 null 时 warn 是给用户看的原因。 */
-export async function extract(
-  name: unknown,
-  raw: Uint8Array,
-  ocr?: PdfOcr,
-): Promise<ExtractResult> {
+export async function extract(name: unknown, raw: Uint8Array, ocr?: PdfOcr,): Promise<ExtractResult> {
   if (!raw || !raw.length) return { text: null, warn: "文件是空的" };
   const ext = extname(String(name ?? "")).toLowerCase();
   if (MEDIA_EXT.has(ext)) {
@@ -396,9 +344,7 @@ export async function extract(
     if (ctrl > 40) return { text: null, warn: `无法识别的文件类型：${ext || "无扩展名"}` };
   }
   let warn = "";
-  if (saneRatio(text) < 0.8) {
-    warn = "这个文件的编码没有识别准，内容可能乱码；建议用 UTF-8 重新保存后再上传";
-  }
+  if (saneRatio(text) < 0.8) warn = "这个文件的编码没有识别准，内容可能乱码；建议用 UTF-8 重新保存后再上传";
   text = text.trim();
   if (!text) {
     return { text: null, warn: "没有提取到文本（可能是扫描件 / 空文件 / 纯图片文档）" };

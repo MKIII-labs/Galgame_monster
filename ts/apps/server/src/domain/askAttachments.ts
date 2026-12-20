@@ -6,16 +6,10 @@ import { extract as docExtract } from "./docparse.ts";
 import { ocrPdf } from "./docRead.ts";
 import { saveUpload } from "./uploads.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const ASK_DOC_MAX_CHARS = 2_000_000;
-
 /** 提问卡附带的图片 / 文档（base64），只取结构正确的项。 */
-export async function buildAskAttachments(
-  sid: unknown,
-  body: Dict,
-): Promise<Dict | null> {
+export async function buildAskAttachments(sid: unknown, body: Dict,): Promise<Dict | null> {
   const rawImgs = Array.isArray(body["images"]) ? (body["images"] as unknown[]) : [];
   const rawDocs = Array.isArray(body["docs"]) ? (body["docs"] as unknown[]) : [];
   const images: Dict[] = [];
@@ -26,11 +20,7 @@ export async function buildAskAttachments(
     const up = saveUpload(sid, mime, it["data"]);
     if (!up) continue;
     images.push({
-      id: up.id,
-      file: up.name,
-      name: String(it["name"] || up.name).slice(0, 200),
-      mime,
-      size: up.size,
+      id: up.id, file: up.name, name: String(it["name"] || up.name).slice(0, 200), mime, size: up.size,
     });
   }
   for (const it of rawDocs) {
@@ -60,8 +50,6 @@ export async function buildAskAttachments(
   }
   if (!images.length && !docs.length) return null;
   return {
-    images,
-    docs,
-    names: [...images, ...docs].map((x) => String(x["name"] ?? "")),
+    images, docs, names: [...images, ...docs].map((x) => String(x["name"] ?? "")),
   };
 }

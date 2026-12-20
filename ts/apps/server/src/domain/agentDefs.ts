@@ -6,11 +6,7 @@
  * 读取优先级：项目 .trae/agents > 本应用 data/agents > 用户级 ~/.trae-cn/agents > 内置。
  */
 import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
+  mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,9 +15,7 @@ import legacy from "../../../../packages/shared/src/generated/legacy-static.json
 import { parse } from "./skills.ts";
 import { isFile } from "@gm/shared/util";
 import { isDir } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface BuiltinSpec {
   name: string;
   description: string;
@@ -31,7 +25,6 @@ interface BuiltinSpec {
   permission?: string;
   prompt: string;
 }
-
 const DEFS = legacy.agent_defs as unknown as {
   builtins: Record<string, BuiltinSpec>;
   aliases: Record<string, string>;
@@ -40,12 +33,10 @@ const DEFS = legacy.agent_defs as unknown as {
   default_max_turns: number;
   max_turns_limit: number;
 };
-
 const AGENTS_DIR = join(DATA_DIR, "agents");
 const USER_AGENTS_DIR = join(homedir(), ".trae-cn", "agents");
 const PROJECT_AGENTS_REL = join(".trae", "agents");
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
-
 const READ_ONLY_TOOLS = new Set(DEFS.read_only_tools);
 export const WRITE_TOOLS = new Set(DEFS.write_tools);
 export const ALLOWED_TOOLS = new Set([...READ_ONLY_TOOLS, ...WRITE_TOOLS]);
@@ -53,7 +44,6 @@ const BUILTINS = DEFS.builtins;
 const ALIASES = DEFS.aliases;
 const DEFAULT_MAX_TURNS = DEFS.default_max_turns;
 const MAX_TURNS_LIMIT = DEFS.max_turns_limit;
-
 export interface AgentSpec {
   id: string;
   name: string;
@@ -72,19 +62,15 @@ export interface AgentSpec {
   text?: string;
   error?: string;
 }
-
 /** 可直接展示给用户的定义错误。 */
 export class AgentDefError extends Error {}
-
 function agentsDir(): string {
   mkdirSync(AGENTS_DIR, { recursive: true });
   return AGENTS_DIR;
 }
-
 function agentPath(aid: string): string {
   return join(agentsDir(), aid + ".md");
 }
-
 function toolsList(raw: unknown): string[] {
   const text = String(raw ?? "").trim().replace(/^\[/, "").replace(/\]$/, "");
   const out: string[] = [];
@@ -94,7 +80,6 @@ function toolsList(raw: unknown): string[] {
   }
   return out;
 }
-
 /** 逗号分隔的名单（MCP server 名可能含空格，不能按空白切）。 */
 function csvList(raw: unknown): string[] {
   const text = String(raw ?? "").trim().replace(/^\[/, "").replace(/\]$/, "");
@@ -105,14 +90,12 @@ function csvList(raw: unknown): string[] {
   }
   return out;
 }
-
 /** frontmatter 解析会把键转小写；camelCase 字段要兼容两种写法。 */
 function metaGet(meta: Dict, key: string, fallback: unknown = null): unknown {
   if (key in meta) return meta[key];
   const low = key.toLowerCase();
   return low in meta ? meta[low] : fallback;
 }
-
 function render(meta: Dict, prompt: unknown): string {
   const lines = ["---"];
   for (const key of ["name", "description", "tools", "disallowedTools", "model",
@@ -125,18 +108,9 @@ function render(meta: Dict, prompt: unknown): string {
   lines.push("---", "", String(prompt ?? "").trim());
   return lines.join("\n") + "\n";
 }
-
-function normalize(
-  aid: string,
-  metaIn: Dict,
-  body: unknown,
-  builtin = false,
-  path = "",
-): AgentSpec {
+function normalize(aid: string, metaIn: Dict, body: unknown, builtin = false, path = "",): AgentSpec {
   const meta = metaIn && typeof metaIn === "object" ? metaIn : {};
-  if (!ID_RE.test(aid)) {
-    throw new AgentDefError("id 只能包含字母、数字、下划线和短横线（≤32）");
-  }
+  if (!ID_RE.test(aid)) throw new AgentDefError("id 只能包含字母、数字、下划线和短横线（≤32）");
   const name = String(meta["name"] || aid).trim().slice(0, 40);
   const desc = String(meta["description"] || "").trim().slice(0, 200);
   const tools = toolsList(meta["tools"]);
@@ -164,43 +138,24 @@ function normalize(
   if (!prompt) {
     throw new AgentDefError(`${aid} 缺少系统提示词（frontmatter 之后的正文）`);
   }
-  const enabled = !["false", "0", "no"]
-    .includes(String(meta["enabled"] || "true").trim().toLowerCase());
+  const enabled = !["false", "0", "no"].includes(String(meta["enabled"] || "true").trim().toLowerCase());
   return {
-    id: aid,
-    name,
-    description: desc,
-    tools,
-    effective_tools: effective,
-    disallowed_tools: disallowed,
-    mcp_servers: mcpServers,
-    model: String(meta["model"] || "").trim().slice(0, 80),
-    max_turns: turns,
-    permission,
-    enabled,
-    prompt,
-    builtin,
-    path: path || agentPath(aid),
+    id: aid, name, description: desc, tools, effective_tools: effective, disallowed_tools: disallowed,
+    mcp_servers: mcpServers, model: String(meta["model"] || "").trim().slice(0, 80), max_turns: turns, permission, enabled,
+    prompt, builtin, path: path || agentPath(aid),
   };
 }
-
 function builtinSpec(aid: string): AgentSpec {
   const spec = BUILTINS[aid];
   const meta: Dict = {
-    name: spec.name,
-    description: spec.description,
-    tools: spec.tools,
-    model: spec.model,
-    max_turns: spec.max_turns,
-    permission: spec.permission || "readonly",
-    enabled: "true",
+    name: spec.name, description: spec.description, tools: spec.tools, model: spec.model, max_turns: spec.max_turns,
+    permission: spec.permission || "readonly", enabled: "true",
   };
   const obj = normalize(aid, meta, spec.prompt, true);
   obj.text = render(meta, spec.prompt);
   obj.path = "";
   return obj;
 }
-
 /** 代理目录，按优先级从高到低：项目 > 本应用 data/agents > 用户级。 */
 function scopeDirs(sandbox = ""): string[] {
   const dirs: string[] = [];
@@ -209,12 +164,10 @@ function scopeDirs(sandbox = ""): string[] {
   dirs.push(AGENTS_DIR, USER_AGENTS_DIR);
   return dirs;
 }
-
 /** 对齐 Python 文本模式的 universal newlines：\r\n / \r → \n。 */
 function readText(path: string): string {
   return readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
 }
-
 function readAgentFile(path: string, aid: string): AgentSpec {
   let raw: string;
   try {
@@ -227,7 +180,6 @@ function readAgentFile(path: string, aid: string): AgentSpec {
   obj.text = raw;
   return obj;
 }
-
 /** 按 id 取代理；项目 > data/agents > 用户级 > 内置；不存在 / 已停用返回 null。 */
 export function getAgent(aidIn: unknown, sandbox = ""): AgentSpec | null {
   const aid = String(aidIn ?? "").trim();
@@ -246,7 +198,6 @@ export function getAgent(aidIn: unknown, sandbox = ""): AgentSpec | null {
   }
   return null;
 }
-
 /** 内置 + 项目 / 本应用 / 用户文件；高优先级同名覆盖低优先级。 */
 export function listAgents(sandbox = ""): AgentSpec[] {
   const rows = new Map<string, AgentSpec>();
@@ -268,34 +219,23 @@ export function listAgents(sandbox = ""): AgentSpec[] {
         rows.set(aid, readAgentFile(path, aid));
       } catch (err) {
         rows.set(aid, {
-          id: aid, name: aid, description: "", tools: [],
-          effective_tools: [], disallowed_tools: [], mcp_servers: [],
+          id: aid, name: aid, description: "", tools: [], effective_tools: [], disallowed_tools: [], mcp_servers: [],
           model: "", max_turns: DEFAULT_MAX_TURNS, permission: "readonly", enabled: false,
-          prompt: "", builtin: false, text: "", path,
-          error: (err as Error).message,
+          prompt: "", builtin: false, text: "", path, error: (err as Error).message,
         });
       }
     }
   }
   return [...rows.keys()].sort().map((k) => rows.get(k)!);
 }
-
 function writeText(path: string, text: string): void {
   // Python 文本模式在 Windows 上把 \n 写成 \r\n，保持一致
   const body = process.platform === "win32" ? text.replace(/\n/g, "\r\n") : text;
   writeFileSync(path, body, "utf8");
 }
-
-export function saveAgent(
-  aidIn: unknown,
-  text: unknown,
-  create = false,
-  oldIdIn = "",
-): AgentSpec {
+export function saveAgent(aidIn: unknown, text: unknown, create = false, oldIdIn = "",): AgentSpec {
   const aid = String(aidIn ?? "").trim();
-  if (!ID_RE.test(aid)) {
-    throw new AgentDefError("id 只能包含字母、数字、下划线和短横线（≤32）");
-  }
+  if (!ID_RE.test(aid)) throw new AgentDefError("id 只能包含字母、数字、下划线和短横线（≤32）");
   const { meta, body } = parse(String(text ?? ""));
   const obj = normalize(aid, meta, body, aid in BUILTINS);
   if (create && (isFile(agentPath(aid)) || aid in BUILTINS)) {
@@ -313,7 +253,6 @@ export function saveAgent(
   obj.text = String(text ?? "");
   return obj;
 }
-
 /** 启用 / 停用；内置代理会落一份用户文件来保存开关。 */
 export function setAgentEnabled(aidIn: unknown, enabled: unknown): AgentSpec {
   const aid = String(aidIn ?? "").trim();
@@ -339,7 +278,6 @@ export function setAgentEnabled(aidIn: unknown, enabled: unknown): AgentSpec {
   obj.text = text;
   return obj;
 }
-
 /** 删除用户覆盖；内置代理会回退到默认定义。 */
 export function deleteAgent(aidIn: unknown): boolean {
   const aid = String(aidIn ?? "").trim();

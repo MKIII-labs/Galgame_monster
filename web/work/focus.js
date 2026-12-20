@@ -1,15 +1,12 @@
 /* 工作台 · focus
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 const WORK_FOCUS_KEY = 'gm.work.focus';
-
 function workClock(sec) {
   const s = Math.max(0, Math.round(sec));
   return String(Math.floor(s / 60)).padStart(2, '0') + ':'
     + String(s % 60).padStart(2, '0');
 }
-
 /* 持久化：刷新 / 重启后接着计时；endAt 是绝对时间，后台标签被节流也不会走慢 */
 function workFocusSave() {
   const f = WORK.focus;
@@ -21,11 +18,9 @@ function workFocusSave() {
     }));
   } catch (e) { /* 隐私模式 / 配额满：计时仍可用，只是不跨刷新 */ }
 }
-
 function workFocusClearSaved() {
   try { localStorage.removeItem(WORK_FOCUS_KEY); } catch (e) { /* 忽略 */ }
 }
-
 function workFocusRestore() {
   if (WORK.focusRestored) return;
   WORK.focusRestored = true;
@@ -66,7 +61,6 @@ function workFocusRestore() {
   if (remain >= f.total) workFocusClearSaved();   // 已结束的旧记录
   workRenderFocusBtn();
 }
-
 function workRenderFocusBtn() {
   const btn = workEl('work-focus');
   const f = WORK.focus;
@@ -95,7 +89,6 @@ function workRenderFocusBtn() {
       + '，点击暂停 / 结束';
   }
 }
-
 function workFocusTick() {
   const f = WORK.focus;
   if (!f.running) return;
@@ -111,7 +104,6 @@ function workFocusTick() {
   if (f.remain % 5 === 0) workFocusSave();
   workRenderFocusBtn();
 }
-
 function workFocusStart(minutes, taskId, title) {
   const f = WORK.focus;
   clearInterval(f.timer);
@@ -127,7 +119,6 @@ function workFocusStart(minutes, taskId, title) {
   workFocusSave();
   workRenderFocusBtn();
 }
-
 /* 休息阶段：只在专注自然结束后启动，不写入专注统计 */
 function workFocusBreak(minutes) {
   const f = WORK.focus;
@@ -145,7 +136,6 @@ function workFocusBreak(minutes) {
   workRenderFocusBtn();
   toast('休息 ' + Math.round(f.total / 60) + ' 分钟');
 }
-
 function workFocusBreakDone() {
   const f = WORK.focus;
   clearInterval(f.timer);
@@ -158,7 +148,6 @@ function workFocusBreakDone() {
   workRenderFocusBtn();
   toast('休息结束', 'success');
 }
-
 function workFocusPause() {
   const f = WORK.focus;
   if (!f.running) return;
@@ -170,7 +159,6 @@ function workFocusPause() {
   workFocusSave();
   workRenderFocusBtn();
 }
-
 function workFocusFinish(auto, noBreak) {
   const f = WORK.focus;
   clearInterval(f.timer);
@@ -179,8 +167,7 @@ function workFocusFinish(auto, noBreak) {
   const startAt = f.startedAt || (Date.now() / 1000 - used * 60);
   const endedAt = (f.endAt && f.remain <= 0) ? f.endAt : Date.now() / 1000;
   const payload = {
-    op: 'add', task_id: f.taskId, title: f.title,
-    start_at: startAt, end_at: endedAt, minutes: used,
+    op: 'add', task_id: f.taskId, title: f.title, start_at: startAt, end_at: endedAt, minutes: used,
   };
   const wasActive = f.startedAt > 0;
   f.running = false;
@@ -199,7 +186,6 @@ function workFocusFinish(auto, noBreak) {
     if (WORK.view === 'stats') workLoadStats(true);
   }).catch((e) => toastErr('记录专注失败', e));
 }
-
 function workOpenFocusDialog() {
   const f = WORK.focus;
   const running = f.running;
@@ -231,8 +217,7 @@ function workOpenFocusDialog() {
         workOpenFocusDialog();
       };
       row.appendChild(pause);
-      const stop = workElNew('button', 'work-btn small ghost',
-        breaking ? '跳过休息' : '结束并记录');
+      const stop = workElNew('button', 'work-btn small ghost', breaking ? '跳过休息' : '结束并记录');
       stop.onclick = () => {
         if (WORK.focus.mode === 'break') workFocusBreakDone();
         else workFocusFinish(false);
@@ -248,13 +233,11 @@ function workOpenFocusDialog() {
     minuteSel.max = '180';
     minuteSel.value = '25';
     workField(body, '时长（分钟，1–180）', minuteSel);
-    breakSel = workSelect([['0', '不休息'], ['5', '休息 5 分钟'],
-      ['10', '休息 10 分钟'], ['15', '休息 15 分钟']]);
+    breakSel = workSelect([['0', '不休息'], ['5', '休息 5 分钟'], ['10', '休息 10 分钟'], ['15', '休息 15 分钟']]);
     breakSel.value = String([0, 5, 10, 15].includes(Number(f.breakMin))
       ? Number(f.breakMin) : 5);
     workField(body, '结束后', breakSel);
-    const choices = [['', '不关联任务']].concat(
-      WORK.tasks.filter((t) => !['done', 'canceled'].includes(t.status))
+    const choices = [['', '不关联任务']].concat(WORK.tasks.filter((t) => !['done', 'canceled'].includes(t.status))
         .map((t) => [t.id, t.title]));
     taskSel = workSelect(choices);
     workField(body, '关联任务（可选）', taskSel);
@@ -266,12 +249,9 @@ function workOpenFocusDialog() {
     const task = WORK.tasks.find((t) => t.id === taskId);
     const mins = Math.max(1, Math.min(180, Number(minuteSel.value || 25) || 25));
     WORK.focus.breakMin = Math.max(0, Math.min(60, Number(breakSel.value || 0) || 0));
-    workFocusStart(mins, taskId,
-      (titleInp && titleInp.value.trim()) || (task && task.title) || '');
+    workFocusStart(mins, taskId, (titleInp && titleInp.value.trim()) || (task && task.title) || '');
     toast('已开始专注 ' + mins + ' 分钟', 'success');
     return true;
   }, { okText: running || hasPending ? '关闭' : '开始' });
 }
-
 /* ---------------- 任务模板 ---------------- */
-

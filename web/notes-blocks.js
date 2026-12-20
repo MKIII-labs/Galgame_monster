@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    笔记块编辑器（无构建链、Markdown 仍是唯一存储格式）
    ------------------------------------------------------------
@@ -10,16 +9,13 @@
    ============================================================ */
 (function () {
   if (window.NoteBlocks) return;
-
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     ));
   }
-
   /** 支持在编辑视图就地预览的代码块语言（阅读视图由 markdown.js / rich-media.js 渲染）。 */
   const RICH_KINDS = { mermaid: 'mermaid', svg: 'svg', chart: 'chart', echarts: 'chart' };
-
   /* ---------- 行内 Markdown → HTML ---------- */
   function inlineToHtml(text) {
     let s = esc(text);
@@ -37,8 +33,7 @@
       return '<a class="wikilink" data-note="' + esc(target) + '" contenteditable="false">'
         + esc(label) + '</a>';
     });
-    s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (m, label, url) =>
-      (/^(https?:|mailto:|#|\/|\.)/i.test(url)
+    s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (m, label, url) => (/^(https?:|mailto:|#|\/|\.)/i.test(url)
         ? '<a href="' + url + '" target="_blank" rel="noreferrer">' + label + '</a>'
         : m));
     s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
@@ -47,7 +42,6 @@
     s = s.replace(/\u0000C(\d+)\u0000/g, (m, i) => '<code>' + esc(codes[+i] || '') + '</code>');
     return s;
   }
-
   function nodeToMd(n) {
     if (n.nodeType === 3) return n.nodeValue || '';
     if (n.nodeType !== 1) return '';
@@ -88,27 +82,22 @@
       default: return inner;
     }
   }
-
   function inlineToMd(root) {
     if (!root) return '';
     const tmp = document.createElement('div');
     Array.prototype.forEach.call(root.childNodes, (n) => tmp.appendChild(n.cloneNode(true)));
     return nodeToMd(tmp).replace(/\u00a0/g, ' ').replace(/\n+$/, '');
   }
-
   /* ---------- Markdown ↔ blocks ---------- */
   let seq = 0;
   function nid() { seq += 1; return 'b' + Date.now().toString(36) + seq.toString(36); }
-
   const LIST_TYPES = { ul: 1, ol: 1, task: 1 };
   const RAW_START = /^(?:\s*\|[\s:|-]|<\/?[a-zA-Z][^>]*>|\s{4,}|\t)/;
   const NESTED_LIST = /^\s{2,}(?:[-*+]\s|\d+[.)]\s)/;
-
   function indentOf(line) {
     const m = /^\s*/.exec(line);
     return Math.min(6, Math.floor((m ? m[0].length : 0) / 2));
   }
-
   function parse(md) {
     const lines = String(md == null ? '' : md).replace(/\r\n?/g, '\n').split('\n');
     const out = [];
@@ -117,7 +106,6 @@
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) { i += 1; continue; }
-
       // 围栏代码
       let m = /^\s*```([\w+-]*)\s*$/.exec(line);
       if (m) {
@@ -129,19 +117,15 @@
         push('code', buf.join('\n'), { lang: lang });
         continue;
       }
-
       if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) { push('hr', ''); i += 1; continue; }
-
       m = /^(#{1,3})\s+(.*)$/.exec(line);
       if (m) { push('h' + m[1].length, m[2].trim()); i += 1; continue; }
-
       m = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(line);
       if (m) {
         push('task', m[2], { checked: m[1].toLowerCase() === 'x', indent: indentOf(line) });
         i += 1;
         continue;
       }
-
       m = /^\s*[-*+]\s+(.*)$/.exec(line);
       if (m) {
         const indent = indentOf(line);
@@ -153,7 +137,6 @@
         push('ul', buf.join('\n'), { indent: indent });
         continue;
       }
-
       m = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
       if (m) {
         const indent = indentOf(line);
@@ -165,7 +148,6 @@
         push('ol', buf.join('\n'), { num: Number(m[1]) || 1, indent: indent });
         continue;
       }
-
       if (/^\s*>\s?/.test(line)) {
         const buf = [];
         while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
@@ -175,7 +157,6 @@
         push('quote', buf.join('\n'));
         continue;
       }
-
       // 表格 / HTML / 缩进代码：整段原样保留，避免保存时被改写
       if (RAW_START.test(line)) {
         const buf = [];
@@ -183,7 +164,6 @@
         push('raw', buf.join('\n'));
         continue;
       }
-
       // 普通段落：连续非空、且不是其它块开头的行合成一段
       const buf = [line];
       i += 1;
@@ -198,7 +178,6 @@
     if (!out.length) out.push({ id: nid(), type: 'p', text: '', meta: {} });
     return out;
   }
-
   function serialize(blocks) {
     const parts = [];
     (blocks || []).forEach((b) => {
@@ -232,14 +211,12 @@
     });
     return out;
   }
-
   /* ---------- 编辑器 ---------- */
   function fragToMd(frag) {
     const box = document.createElement('div');
     box.appendChild(frag);
     return inlineToMd(box);
   }
-
   function setCaretTextOffset(root, offset) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let left = Math.max(0, offset);
@@ -257,7 +234,6 @@
       left -= len;
     }
   }
-
   function caretRect(body) {
     const sel = document.getSelection();
     if (sel && sel.rangeCount) {
@@ -266,7 +242,6 @@
     }
     return body.getBoundingClientRect();
   }
-
   function BlockEditor(el, opts) {
     this.el = el;
     this.opts = opts || {};
@@ -281,7 +256,6 @@
     this._katexLoading = false;
     this._bind();
   }
-
   BlockEditor.prototype._bind = function () {
     const self = this;
     this.el.addEventListener('input', (e) => self._onInput(e));
@@ -364,17 +338,14 @@
     });
     this.el.addEventListener('dragend', () => { self.dragIndex = -1; });
   };
-
   BlockEditor.prototype._openWiki = function (name) {
     if (this.opts.onWikiLink) this.opts.onWikiLink(name);
   };
-
   BlockEditor.prototype._blockOf = function (node) {
     const blk = node.closest ? node.closest('.nb-block') : null;
     if (!blk) return null;
     return this.blocks.find((b) => b.id === blk.dataset.id) || null;
   };
-
   /* 输入时把 onChange 合并到 120ms 内一次，避免每个按键都序列化整篇笔记；
      结构操作（回车 / 删除 / 改块类型）传 immediate=true，立即通知。 */
   BlockEditor.prototype._fireChange = function () {
@@ -399,18 +370,15 @@
     this._emitTimer = 0;
     this._fireChange();
   };
-
   BlockEditor.prototype._body = function (block) {
     return this.el.querySelector('.nb-block[data-id="' + block.id + '"] .nb-body');
   };
-
   BlockEditor.prototype._sync = function (body) {
     const b = this._blockOf(body);
     if (!b) return;
     if (b.type === 'code' || b.type === 'raw') b.text = String(body.textContent || '').replace(/\n$/, '');
     else b.text = inlineToMd(body);
   };
-
   /* ---------- 行内公式：可视区渲染，点击回到源码 ---------- */
   const MATH_CACHE = new Map();
   function mathHtml(tex, display) {
@@ -428,19 +396,15 @@
     }
     return html;
   }
-
   BlockEditor.prototype._loadKatex = function () {
     if (window.katex || this._katexLoading) return;
     if (typeof window.loadLazyLib !== 'function') return;
     this._katexLoading = true;
     window.loadLazyLib('katex').then((ok) => {
       this._katexLoading = false;
-      if (ok && window.notesBlockEditor && window.notesBlockEditor._renderMathAll) {
-        window.notesBlockEditor._renderMathAll();
-      }
+      if (ok && window.notesBlockEditor && window.notesBlockEditor._renderMathAll) window.notesBlockEditor._renderMathAll();
     });
   };
-
   BlockEditor.prototype._renderMathIn = function (body) {
     if (!body) return;
     const blockEl = body.closest('.nb-block');
@@ -485,7 +449,6 @@
       if (node.parentNode) node.parentNode.replaceChild(frag, node);
     });
   };
-
   BlockEditor.prototype._renderMathAll = function () {
     if (this._mathObserver) {
       try { this._mathObserver.disconnect(); } catch (e) { /* 忽略 */ }
@@ -504,7 +467,6 @@
     }, { root: this.el, rootMargin: '600px 0px' });
     Array.prototype.forEach.call(bodies, (body) => this._mathObserver.observe(body));
   };
-
   BlockEditor.prototype._editMath = function (span) {
     const body = span.closest('.nb-body');
     if (!body) return;
@@ -519,7 +481,6 @@
     const sel = document.getSelection();
     if (sel) { sel.removeAllRanges(); sel.addRange(r); }
   };
-
   /* ---------- 撤销 / 重做：结构操作快照 + 浏览器原生撤销兜底 ---------- */
   BlockEditor.prototype._snapshot = function (idx) {
     if (this._restoring) return;
@@ -530,7 +491,6 @@
     if (this._history.length > 100) this._history.shift();
     this._redo = [];
   };
-
   BlockEditor.prototype._restore = function (snap, pushRedo) {
     if (!snap) return;
     if (pushRedo) {
@@ -538,8 +498,7 @@
         ? document.activeElement.closest('.nb-body') : null;
       const b = activeBody ? this._blockOf(activeBody) : null;
       this._redo.push({
-        blocks: JSON.stringify(this.blocks),
-        idx: Math.max(0, this.blocks.indexOf(b)),
+        blocks: JSON.stringify(this.blocks), idx: Math.max(0, this.blocks.indexOf(b)),
       });
     }
     this._restoring = true;
@@ -549,7 +508,6 @@
     this.focusBlock(Math.max(0, Math.min(Number(snap.idx) || 0, this.blocks.length - 1)), true);
     this._emit();
   };
-
   BlockEditor.prototype._undo = function () {
     const before = this.getMarkdown();
     let ok = false;
@@ -567,7 +525,6 @@
     this._restore(snap, true);
     return true;
   };
-
   BlockEditor.prototype._redo = function () {
     const snap = this._redo.pop();
     if (snap) { this._restore(snap, false); return true; }
@@ -576,7 +533,6 @@
     if (this.getMarkdown() !== before) { this._emit(); return true; }
     return false;
   };
-
   /* 工具栏用的公开入口；撤销栈是结构快照，文本输入仍由浏览器原生撤销兜底。 */
   BlockEditor.prototype.undo = function () { return this._undo(); };
   BlockEditor.prototype.redo = function () { return this._redo(); };
@@ -591,7 +547,6 @@
     if (this._redo.length > 0) return true;
     try { return document.queryCommandEnabled('redo'); } catch (e) { return false; }
   };
-
   /* 重绘时保留光标所在块与行内偏移，避免拖动排序 / 结构变化后跳回开头。 */
   BlockEditor.prototype._caretSnapshot = function () {
     const active = document.activeElement;
@@ -625,16 +580,11 @@
     this.render();
     if (snap) this._caretRestore(snap);
   };
-
-  const MD_RULES = [
-    { re: /^(#{1,3})\s+/, type: (m) => 'h' + m[1].length },
-    { re: /^[-*+]\s+\[([ xX])\]\s+/, type: () => 'task',
-      meta: (m) => ({ checked: m[1].toLowerCase() === 'x' }) },
+  const MD_RULES = [{ re: /^(#{1,3})\s+/, type: (m) => 'h' + m[1].length },
+    { re: /^[-*+]\s+\[([ xX])\]\s+/, type: () => 'task', meta: (m) => ({ checked: m[1].toLowerCase() === 'x' }) },
     { re: /^[-*+]\s+/, type: () => 'ul' },
     { re: /^(\d+)[.)]\s+/, type: () => 'ol', meta: (m) => ({ num: Number(m[1]) || 1 }) },
-    { re: /^>\s+/, type: () => 'quote' },
-  ];
-
+    { re: /^>\s+/, type: () => 'quote' }, ];
   /* 输入即格式：段落开头的 Markdown 标记转成对应块 */
   BlockEditor.prototype._applyMarkdownRule = function (body) {
     const b = this._blockOf(body);
@@ -671,7 +621,6 @@
     }
     return false;
   };
-
   BlockEditor.prototype._onInput = function (e) {
     const body = e.target.closest && e.target.closest('.nb-body');
     if (!body) return;
@@ -690,7 +639,6 @@
     this._maybeSlash(body);
     this._maybeWiki(body);
   };
-
   /* 输入 `/` 时弹出块类型菜单（只在空段落里） */
   BlockEditor.prototype._maybeSlash = function (body) {
     const b = this._blockOf(body);
@@ -700,20 +648,12 @@
     this._slash = { block: b, query: q.slice(1) };
     this._renderSlash(body);
   };
-
-  const SLASH_ITEMS = [
-    { type: 'p', label: '文本', hint: '普通段落' },
-    { type: 'h1', label: '标题 1', hint: '# 大标题' },
-    { type: 'h2', label: '标题 2', hint: '## 小标题' },
-    { type: 'h3', label: '标题 3', hint: '### 更小标题' },
-    { type: 'ul', label: '无序列表', hint: '- 项目' },
-    { type: 'ol', label: '有序列表', hint: '1. 编号' },
-    { type: 'task', label: '待办', hint: '- [ ] 勾选' },
-    { type: 'quote', label: '引用', hint: '> 引用' },
+  const SLASH_ITEMS = [{ type: 'p', label: '文本', hint: '普通段落' }, { type: 'h1', label: '标题 1', hint: '# 大标题' },
+    { type: 'h2', label: '标题 2', hint: '## 小标题' }, { type: 'h3', label: '标题 3', hint: '### 更小标题' },
+    { type: 'ul', label: '无序列表', hint: '- 项目' }, { type: 'ol', label: '有序列表', hint: '1. 编号' },
+    { type: 'task', label: '待办', hint: '- [ ] 勾选' }, { type: 'quote', label: '引用', hint: '> 引用' },
     { type: 'code', label: '代码块', hint: '```' },
-    { type: 'hr', label: '分割线', hint: '---' },
-  ];
-
+    { type: 'hr', label: '分割线', hint: '---' }, ];
   BlockEditor.prototype._renderSlash = function (body) {
     let pop = this.el.querySelector('.nb-slash');
     if (!pop) {
@@ -722,8 +662,7 @@
       this.el.appendChild(pop);
     }
     const q = (this._slash.query || '').toLowerCase();
-    const items = SLASH_ITEMS.filter((it) => !q
-      || it.label.toLowerCase().indexOf(q) >= 0 || it.type.indexOf(q) >= 0);
+    const items = SLASH_ITEMS.filter((it) => !q || it.label.toLowerCase().indexOf(q) >= 0 || it.type.indexOf(q) >= 0);
     if (!items.length) { this._closeSlash(); return; }
     pop.innerHTML = items.map((it, i) =>
       '<div class="nb-slash-item' + (i === 0 ? ' on' : '') + '" data-type="' + it.type + '">'
@@ -739,13 +678,11 @@
       };
     });
   };
-
   BlockEditor.prototype._closeSlash = function () {
     this._slash = null;
     const pop = this.el.querySelector('.nb-slash');
     if (pop) pop.remove();
   };
-
   BlockEditor.prototype._applySlash = function (type) {
     const ctx = this._slash;
     this._closeSlash();
@@ -768,7 +705,6 @@
     }
     this._emit();
   };
-
   /* 输入 [[ 时补全笔记双链 */
   BlockEditor.prototype._maybeWiki = function (body) {
     const b = this._blockOf(body);
@@ -788,7 +724,6 @@
                    index: Math.max(0, Math.min(keep, items.length - 1)) };
     this._renderWiki(body);
   };
-
   BlockEditor.prototype._renderWiki = function (body) {
     const ctx = this._wiki;
     if (!ctx) return;
@@ -812,7 +747,6 @@
       };
     });
   };
-
   BlockEditor.prototype._applyWiki = function (item) {
     const ctx = this._wiki;
     this._closeWiki();
@@ -828,13 +762,11 @@
     this.focusBlock(this.blocks.indexOf(b), true);
     this._emit();
   };
-
   BlockEditor.prototype._closeWiki = function () {
     this._wiki = null;
     const pop = this.el.querySelector('.nb-wiki');
     if (pop) pop.remove();
   };
-
   /* 计算光标前的 Markdown 与之后的 Markdown */
   function caretSplit(body) {
     const sel = document.getSelection();
@@ -849,7 +781,6 @@
     post.setStart(r.endContainer, r.endOffset);
     return { before: fragToMd(pre.cloneContents()), after: fragToMd(post.cloneContents()) };
   }
-
   function caretAtStart(body) {
     const sel = document.getSelection();
     if (!sel || !sel.rangeCount) return false;
@@ -860,7 +791,6 @@
     pre.setEnd(r.startContainer, r.startOffset);
     return pre.toString().length === 0;
   }
-
   function caretAtEnd(body) {
     const sel = document.getSelection();
     if (!sel || !sel.rangeCount) return false;
@@ -871,7 +801,6 @@
     post.setStart(r.endContainer, r.endOffset);
     return post.toString().length === 0;
   }
-
   BlockEditor.prototype._onKey = function (e) {
     const body = e.target.closest && e.target.closest('.nb-body');
     if (!body) return;
@@ -879,7 +808,6 @@
     if (!b) return;
     const idx = this.blocks.indexOf(b);
     const mod = e.ctrlKey || e.metaKey;
-
     if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) this._redo(); else this._undo();
@@ -901,7 +829,6 @@
       return;
     }
     if (mod && e.key === 's') { e.preventDefault(); if (this.opts.onSaveNow) this.opts.onSaveNow(); return; }
-
     if (this._wiki && this._wiki.block === b) {
       if (e.key === 'Escape') { e.preventDefault(); this._closeWiki(); return; }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -917,7 +844,6 @@
         return;
       }
     }
-
     if (this._slash && this.blocks[idx] === this._slash.block) {
       if (e.key === 'Escape') { e.preventDefault(); this._closeSlash(); return; }
       if (e.key === 'Enter') {
@@ -927,7 +853,6 @@
         return;
       }
     }
-
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       if (b.type === 'code' || b.type === 'raw') return;      // 代码块内换行
       e.preventDefault();
@@ -964,7 +889,6 @@
       this._emit();
       return;
     }
-
     if (e.key === 'Backspace' && !e.isComposing && caretAtStart(body)) {
       this._snapshot(idx);
       if (b.type !== 'p') {
@@ -994,7 +918,6 @@
       }
       return;
     }
-
     if (e.key === 'ArrowUp' && caretAtStart(body) && idx > 0) {
       e.preventDefault();
       this.focusBlock(idx - 1, true);
@@ -1041,7 +964,6 @@
       return;
     }
   };
-
   BlockEditor.prototype._onPaste = function (e) {
     const dt = e.clipboardData || window.clipboardData;
     if (!dt) return;
@@ -1078,7 +1000,6 @@
     this.focusBlock(idx + (blocks.length - 1), true);
     this._emit();
   };
-
   BlockEditor.prototype.applyInline = function (cmd) {
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
@@ -1102,7 +1023,6 @@
     this._sync(body);
     this._emit();
   };
-
   BlockEditor.prototype.applyLink = function () {
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
@@ -1115,12 +1035,10 @@
     if (!raw) return;
     let href = String(raw).trim();
     if (!/^(https?:|mailto:|#|\/|\.)/i.test(href)) href = 'https://' + href;
-    document.execCommand('insertHTML', false,
-      '<a href="' + esc(href) + '">' + esc(text || '链接') + '</a>');
+    document.execCommand('insertHTML', false, '<a href="' + esc(href) + '">' + esc(text || '链接') + '</a>');
     this._sync(body);
     this._emit();
   };
-
   BlockEditor.prototype.setType = function (type) {
     const body = document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.nb-body') : null;
@@ -1142,13 +1060,11 @@
     }
     this._emit();
   };
-
   BlockEditor.prototype.render = function () {
     const self = this;
     this.el.innerHTML = this.blocks.map((b) => self._html(b)).join('');
     this._renderMathAll();
   };
-
   BlockEditor.prototype._html = function (b) {
     const type = b.type || 'p';
     let inner = '';
@@ -1171,8 +1087,7 @@
     const bodyHtml = '<div class="nb-body" contenteditable="true" spellcheck="false">' + inner + '</div>';
     const innerHtml = richKind
       ? '<div class="nb-rich-wrap">' + bodyHtml
-        + '<button type="button" class="nb-rich-btn" contenteditable="false" data-rich-btn>预览</button>'
-        + '<div class="nb-rich-out" contenteditable="false"></div></div>'
+        + '<button type="button" class="nb-rich-btn" contenteditable="false" data-rich-btn>预览</button><div class="nb-rich-out" contenteditable="false"></div></div>'
       : bodyHtml;
     const num = type === 'ol' ? ' data-num="' + Number((b.meta && b.meta.num) || 1) + '"' : '';
     const indent = LIST_TYPES[type]
@@ -1181,13 +1096,9 @@
     return '<div class="nb-block nb-' + type + (richKind ? ' has-rich' : '') + '"' + num + pad + ' data-id="' + b.id + '" data-type="' + type + '">'
       + this._gutterHtml() + lang + innerHtml + '</div>';
   };
-
   BlockEditor.prototype._gutterHtml = function () {
-    return '<div class="nb-gutter" contenteditable="false">'
-      + '<button type="button" class="nb-handle" title="拖动排序">⋮⋮</button>'
-      + '<button type="button" class="nb-plus" title="在下方插入">＋</button></div>';
+    return '<div class="nb-gutter" contenteditable="false"><button type="button" class="nb-handle" title="拖动排序">⋮⋮</button><button type="button" class="nb-plus" title="在下方插入">＋</button></div>';
   };
-
   /** 编辑视图里的 ```mermaid / ```svg / ```chart 就地预览（渲染复用 rich-media.js）。 */
   BlockEditor.prototype._toggleRich = function (btn) {
     const blk = btn.closest('.nb-block');
@@ -1202,14 +1113,12 @@
     }
     const kind = RICH_KINDS[String((b.meta && b.meta.lang) || '').trim().toLowerCase()];
     if (!kind) return;
-    out.innerHTML = '<div class="rich-media" data-rich="' + kind + '">'
-      + '<div class="rich-media-body"><div class="rich-media-loading">渲染中…</div></div>'
+    out.innerHTML = '<div class="rich-media" data-rich="' + kind + '"><div class="rich-media-body"><div class="rich-media-loading">渲染中…</div></div>'
       + '<pre class="rich-media-src hidden">' + esc(b.text || '') + '</pre></div>';
     out.classList.add('show');
     btn.textContent = '收起';
     if (window.enhanceRichMedia) window.enhanceRichMedia(out, true);
   };
-
   BlockEditor.prototype.setMarkdown = function (md) {
     if (this._emitTimer) { clearTimeout(this._emitTimer); this._emitTimer = 0; }
     this.blocks = parse(md);
@@ -1217,22 +1126,17 @@
     this._redo = [];
     this.render();
   };
-
   BlockEditor.prototype.getMarkdown = function () {
     return serialize(this.blocks);
   };
-
   BlockEditor.prototype.getBlocks = function () { return this.blocks; };
-
   BlockEditor.prototype.insertBlock = function (at, block) {
     this._snapshot(at);
-    const b = { id: block.id || nid(), type: block.type || 'p',
-                text: block.text || '', meta: block.meta || {} };
+    const b = { id: block.id || nid(), type: block.type || 'p', text: block.text || '', meta: block.meta || {} };
     this.blocks.splice(Math.max(0, Math.min(at, this.blocks.length)), 0, b);
     this.render();
     this._emit();
   };
-
   BlockEditor.prototype.moveBlock = function (from, to) {
     if (from < 0 || from >= this.blocks.length) return;
     this._snapshot(from);
@@ -1243,7 +1147,6 @@
     this.renderPreserve();
     this._emit();
   };
-
   BlockEditor.prototype.focusBlock = function (idx, atEnd) {
     const b = this.blocks[idx];
     if (!b) return;
@@ -1258,25 +1161,18 @@
     sel.removeAllRanges();
     sel.addRange(r);
   };
-
   BlockEditor.prototype.scrollToBlock = function (idx) {
     const b = this.blocks[idx];
     if (!b) return;
     const el = this.el.querySelector('.nb-block[data-id="' + b.id + '"]');
     if (el) el.scrollIntoView({ block: 'center', behavior: GM_SMOOTH });
   };
-
   BlockEditor.prototype.mount = function () {
     this.render();
     return this;
   };
-
   window.NoteBlocks = {
-    parse: parse,
-    serialize: serialize,
-    inlineToHtml: inlineToHtml,
-    inlineToMd: inlineToMd,
-    BlockEditor: BlockEditor,
+    parse: parse, serialize: serialize, inlineToHtml: inlineToHtml, inlineToMd: inlineToMd, BlockEditor: BlockEditor,
     mount: function (el, opts) { return new BlockEditor(el, opts).mount(); },
   };
 })();

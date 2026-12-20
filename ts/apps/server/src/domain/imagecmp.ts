@@ -13,15 +13,12 @@
  * 剩下的指标算法逐函数照搬；无法解码时返回明确错误。
  */
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-
 export const MAX_SIDE = 1024;
 const GRID = 3;
 const TOP_COLORS = 8;
-
 export type Region = [number, number, number, number];
 export type Rect = [number, number, number, number];
 export type Dict = Record<string, unknown>;
-
 interface LoadedImage {
   /** 长度 w*h*3，0–255 的 RGB 浮点值 */
   rgb: Float32Array;
@@ -32,14 +29,11 @@ interface LoadedImage {
   /** 背景色；带透明通道时为 null（透明即背景） */
   bg: [number, number, number] | null;
 }
-
 // ---------------------------------------------------------------- 基础工具
-
 function roundTo(v: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(v * f) / f;
 }
-
 /** 归一化区域 [x, y, w, h]（0–1）→ 合法元组；非法返回 null。 */
 export function clipRegion(region: unknown): Region | null {
   if (!Array.isArray(region) || region.length !== 4) return null;
@@ -58,11 +52,8 @@ export function clipRegion(region: unknown): Region | null {
   if (w <= 0 || h <= 0) return null;
   return [x, y, w, h];
 }
-
 /** 双线性缩放（对齐 PIL resize(BILINEAR) 的像素中心映射）。 */
-function bilinearResize(
-  src: Float32Array, sw: number, sh: number, dw: number, dh: number,
-): Float32Array {
+function bilinearResize(src: Float32Array, sw: number, sh: number, dw: number, dh: number,): Float32Array {
   const out = new Float32Array(dw * dh);
   if (dw === sw && dh === sh) {
     out.set(src);
@@ -89,11 +80,8 @@ function bilinearResize(
   }
   return out;
 }
-
 /** 最近邻缩放（对齐 PIL resize(NEAREST)），输入是 0/1 mask。 */
-function nearestResizeBool(
-  src: Uint8Array, sw: number, sh: number, dw: number, dh: number,
-): Uint8Array {
+function nearestResizeBool(src: Uint8Array, sw: number, sh: number, dw: number, dh: number,): Uint8Array {
   if (dw === sw && dh === sh) return src.slice();
   const out = new Uint8Array(dw * dh);
   const sx = sw / dw;
@@ -107,17 +95,12 @@ function nearestResizeBool(
   }
   return out;
 }
-
 function luminance(r: number, g: number, b: number): number {
   return Math.trunc((r * 299 + g * 587 + b * 114) / 1000);
 }
-
 // ---------------------------------------------------------------- 读图
-
 /** 读图 → RGB / 前景 mask / 尺寸 / 背景；失败抛 Error（文案与 Python 一致）。 */
-async function loadPixels(
-  path: string, region: Region | null = null, maxSide = MAX_SIDE,
-): Promise<LoadedImage> {
+async function loadPixels(path: string, region: Region | null = null, maxSide = MAX_SIDE,): Promise<LoadedImage> {
   let img;
   try {
     img = await loadImage(path);
@@ -154,7 +137,6 @@ async function loadPixels(
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
   const px = ctx.getImageData(0, 0, dw, dh).data;
-
   const n = dw * dh;
   const rgb = new Float32Array(n * 3);
   const mask = new Uint8Array(n);
@@ -168,7 +150,6 @@ async function loadPixels(
     rgb[i * 3 + 2] = b;
     if (px[i * 4 + 3] < 250) hasAlpha = true;
   }
-
   let bg: [number, number, number] | null = null;
   if (hasAlpha) {
     // 带透明通道：透明即背景
@@ -201,9 +182,7 @@ async function loadPixels(
       sb += rgb[i * 3 + 2];
       cnt += 1;
     }
-    const bgArr: [number, number, number] = [
-      cnt ? sr / cnt : 0, cnt ? sg / cnt : 0, cnt ? sb / cnt : 0,
-    ];
+    const bgArr: [number, number, number] = [cnt ? sr / cnt : 0, cnt ? sg / cnt : 0, cnt ? sb / cnt : 0, ];
     for (let i = 0; i < n; i += 1) {
       const d = Math.abs(rgb[i * 3] - bgArr[0])
         + Math.abs(rgb[i * 3 + 1] - bgArr[1])
@@ -212,12 +191,9 @@ async function loadPixels(
     }
     bg = [Math.round(bgArr[0]), Math.round(bgArr[1]), Math.round(bgArr[2])];
   }
-  if (!mask.includes(1)) {
-    throw new Error("前景为空：背景可能和主体同色，或 region 裁错了");
-  }
+  if (!mask.includes(1)) throw new Error("前景为空：背景可能和主体同色，或 region 裁错了");
   return { rgb, mask, width: dw, height: dh, bg };
 }
-
 /** 读图 → 256×256 灰度（visualQa.ssim 用；与 Python 的 _gray256 同口径）。 */
 export async function loadGray(path: string, size = 256): Promise<Float32Array> {
   let img;
@@ -237,13 +213,9 @@ export async function loadGray(path: string, size = 256): Promise<Float32Array> 
   }
   return out;
 }
-
 // ---------------------------------------------------------------- mask 工具
-
 /** 前景里最大连通块的包围盒（原图坐标；先缩到 work 边长做 4 邻域 BFS）。 */
-export function largestBox(
-  mask: Uint8Array, width: number, height: number, work = 256,
-): Rect | null {
+export function largestBox(mask: Uint8Array, width: number, height: number, work = 256,): Rect | null {
   if (width <= 0 || height <= 0) return null;
   const scale = Math.max(width, height) > work ? work / Math.max(width, height) : 1;
   let smallW = width;
@@ -279,9 +251,7 @@ export function largestBox(
         if (cx > x1) x1 = cx;
         if (cy < y0) y0 = cy;
         if (cy > y1) y1 = cy;
-        const neighbours: Array<[number, number]> = [
-          [cy + 1, cx], [cy - 1, cx], [cy, cx + 1], [cy, cx - 1],
-        ];
+        const neighbours: Array<[number, number]> = [[cy + 1, cx], [cy - 1, cx], [cy, cx + 1], [cy, cx - 1], ];
         for (const [ny, nx] of neighbours) {
           if (ny < 0 || ny >= smallH || nx < 0 || nx >= smallW) continue;
           const idx = ny * smallW + nx;
@@ -312,11 +282,8 @@ export function largestBox(
   if (bx1 <= bx0 || by1 <= by0) return null;
   return [bx0, by0, bx1, by1];
 }
-
 /** 按包围盒裁出 mask 并缩放到 size×size（最近邻，保持形状）。 */
-export function normMask(
-  mask: Uint8Array, width: number, box: Rect, size = 256,
-): Uint8Array {
+export function normMask(mask: Uint8Array, width: number, box: Rect, size = 256,): Uint8Array {
   const [x0, y0, x1, y1] = box;
   const cw = x1 - x0 + 1;
   const ch = y1 - y0 + 1;
@@ -328,11 +295,8 @@ export function normMask(
   }
   return nearestResizeBool(crop, cw, ch, size, size);
 }
-
 /** 按包围盒裁出 RGB 并转灰度、缩放到 size×size（双线性）。 */
-export function gray(
-  rgb: Float32Array, width: number, box: Rect, size = 256,
-): Float32Array {
+export function gray(rgb: Float32Array, width: number, box: Rect, size = 256,): Float32Array {
   const [x0, y0, x1, y1] = box;
   const cw = x1 - x0 + 1;
   const ch = y1 - y0 + 1;
@@ -345,7 +309,6 @@ export function gray(
   }
   return bilinearResize(crop, cw, ch, size, size);
 }
-
 /** 全局 SSIM（单窗口），与 visual_qa 同一口径。 */
 export function ssim(a: Float32Array, b: Float32Array): number | null {
   if (a.length !== b.length || a.length === 0) return null;
@@ -378,11 +341,8 @@ export function ssim(a: Float32Array, b: Float32Array): number | null {
   const v = ((2 * muA * muB + c1) * (2 * cov + c2)) / den;
   return Math.max(-1, Math.min(1, v));
 }
-
 /** 前景主色分布：RGB 各取高 3 位（8³ 桶），返回 {桶: 占比}。 */
-export function palette(
-  rgb: Float32Array, mask: Uint8Array, top = TOP_COLORS,
-): Record<number, number> {
+export function palette(rgb: Float32Array, mask: Uint8Array, top = TOP_COLORS,): Record<number, number> {
   const counts = new Int32Array(512);
   let total = 0;
   for (let i = 0; i < mask.length; i += 1) {
@@ -403,11 +363,8 @@ export function palette(
   for (const k of keys.slice(0, top)) out[k] = counts[k] / total;
   return out;
 }
-
 /** 两组主色分布的 L1/2 距离（0–1）。 */
-export function paletteDelta(
-  pa: Record<number, number>, pb: Record<number, number>,
-): number {
+export function paletteDelta(pa: Record<number, number>, pb: Record<number, number>,): number {
   const keys = new Set<number>();
   for (const k of Object.keys(pa)) keys.add(Number(k));
   for (const k of Object.keys(pb)) keys.add(Number(k));
@@ -415,11 +372,8 @@ export function paletteDelta(
   for (const k of keys) sum += Math.abs((pa[k] ?? 0) - (pb[k] ?? 0));
   return 0.5 * sum;
 }
-
 /** 边缘密度：相邻像素差的平均值 / 255。 */
-export function edgeDensity(
-  grayArr: Float32Array, width: number, height: number,
-): number {
+export function edgeDensity(grayArr: Float32Array, width: number, height: number,): number {
   let gx = 0;
   if (width > 1) {
     let s = 0;
@@ -442,10 +396,8 @@ export function edgeDensity(
   }
   return (gx + gy) / 2 / 255;
 }
-
 /** 把两张归一化 mask 切 grid×grid，返回每格前景占比差与最大差。 */
-export function gridDelta(
-  ma: Uint8Array, mb: Uint8Array, width: number, height: number, grid = GRID,
+export function gridDelta(ma: Uint8Array, mb: Uint8Array, width: number, height: number, grid = GRID,
 ): { cells: number[]; max: number } {
   const cells: number[] = [];
   for (let gy = 0; gy < grid; gy += 1) {
@@ -471,11 +423,8 @@ export function gridDelta(
   }
   return { cells, max: cells.length ? Math.max(...cells) : 0 };
 }
-
 /** 整张 mask 的包围盒（遍历所有前景像素）。 */
-export function bboxAll(
-  mask: Uint8Array, width: number, height: number,
-): Rect | null {
+export function bboxAll(mask: Uint8Array, width: number, height: number,): Rect | null {
   let x0 = width;
   let y0 = height;
   let x1 = -1;
@@ -492,7 +441,6 @@ export function bboxAll(
   if (x1 < 0 || y1 < 0) return null;
   return [x0, y0, x1, y1];
 }
-
 /** 把宽度 < minGap 的空隙合并掉，避免把主体内部的小缝切成面板。 */
 export function closeGaps(has: Uint8Array, minGap: number): Uint8Array {
   const out = has.slice();
@@ -511,7 +459,6 @@ export function closeGaps(has: Uint8Array, minGap: number): Uint8Array {
   }
   return out;
 }
-
 /** 连续为 1 的区间列表 [start, end]。 */
 export function segments(has: Uint8Array): Array<[number, number]> {
   const segs: Array<[number, number]> = [];
@@ -526,16 +473,13 @@ export function segments(has: Uint8Array): Array<[number, number]> {
   if (start !== null) segs.push([start, has.length - 1]);
   return segs;
 }
-
 /**
  * 按覆盖率判断这一列 / 行有没有内容（axis=0 按列，axis=1 按行）。
  *
  * 不能用「有没有像素」：参考图的外框和分隔线只占 1–2 像素，
  * 却会让每一列都有像素，导致永远切不开面板。1% 覆盖率能滤掉细线。
  */
-function axisHas(
-  mask: Uint8Array, width: number, rect: Rect, axis: 0 | 1, minCov = 0.01,
-): Uint8Array {
+function axisHas(mask: Uint8Array, width: number, rect: Rect, axis: 0 | 1, minCov = 0.01,): Uint8Array {
   const [x0, y0, x1, y1] = rect;
   const rw = x1 - x0 + 1;
   const rh = y1 - y0 + 1;
@@ -556,12 +500,9 @@ function axisHas(
   }
   return out;
 }
-
 /** 按整行 / 整列的低覆盖背景把图切成面板（启发式，仅供对照参考）。 */
-function splitPanels(
-  mask: Uint8Array, width: number, height: number,
-  minGapRatio = 0.02, minAreaRatio = 0.004, maxPanels = 12,
-): Rect[] {
+function splitPanels(mask: Uint8Array, width: number, height: number,
+  minGapRatio = 0.02, minAreaRatio = 0.004, maxPanels = 12,): Rect[] {
   const box = bboxAll(mask, width, height);
   if (!box) return [];
   const rects: Rect[] = [];
@@ -589,11 +530,8 @@ function splitPanels(
   split(box, 0);
   return rects;
 }
-
 /** 行 / 列前景占比（0–100，从上到下 / 从左到右）。 */
-function rowColProfile(
-  mask: Uint8Array, width: number, height: number, buckets = 12,
-): { rows: number[]; cols: number[] } {
+function rowColProfile(mask: Uint8Array, width: number, height: number, buckets = 12,): { rows: number[]; cols: number[] } {
   const rows: number[] = [];
   for (let i = 0; i < buckets; i += 1) {
     const a = Math.trunc((height * i) / buckets);
@@ -616,11 +554,8 @@ function rowColProfile(
   }
   return { rows, cols };
 }
-
 /** 把 mask 缩成字符画（#=前景）。 */
-function asciiMask(
-  mask: Uint8Array, width: number, height: number, cols = 44, rowCount = 20,
-): string {
+function asciiMask(mask: Uint8Array, width: number, height: number, cols = 44, rowCount = 20,): string {
   const src = new Float32Array(mask.length);
   for (let i = 0; i < mask.length; i += 1) src[i] = mask[i] ? 255 : 0;
   const small = bilinearResize(src, width, height, cols, rowCount);
@@ -632,7 +567,6 @@ function asciiMask(
   }
   return lines.join("\n");
 }
-
 /** 量化桶 → 代表色（每通道取桶中心）。 */
 export function hexOfBin(key: number): string {
   const r = (Math.floor(key / 64) % 8) * 32 + 16;
@@ -640,23 +574,19 @@ export function hexOfBin(key: number): string {
   const b = (key % 8) * 32 + 16;
   return "#" + [r, g, b].map((v) => v.toString(16).toUpperCase().padStart(2, "0")).join("");
 }
-
 // ---------------------------------------------------------------- 对外入口
-
 interface AnalyzeResult {
   ok: boolean;
   text: string;
   info: Dict;
   error: string;
 }
-
 interface CompareResult {
   ok: boolean;
   text: string;
   metrics: Dict;
   error: string;
 }
-
 interface CompareViewsResult {
   ok: boolean;
   text: string;
@@ -664,21 +594,18 @@ interface CompareViewsResult {
   views: Dict[];
   error: string;
 }
-
 /**
  * 测量一张图：背景、前景占比、bbox、宽高比、主色、行/列剖面、面板切分。
  *
  * 只做图像统计，不理解内容；返回的 region 是**原图归一化坐标**，
  * 可以直接交给 compare(region=...) 逐面板对照。
  */
-export async function analyze(
-  path: string, region: unknown = null, panels: unknown = "auto", maxSide = MAX_SIDE,
+export async function analyze(path: string, region: unknown = null, panels: unknown = "auto", maxSide = MAX_SIDE,
 ): Promise<AnalyzeResult> {
   const reg = clipRegion(region);
   if (region !== null && region !== undefined && reg === null) {
     return {
-      ok: false, text: "❌ region 需要 [x, y, w, h]（0–1 的归一化坐标）",
-      info: {}, error: "bad_region",
+      ok: false, text: "❌ region 需要 [x, y, w, h]（0–1 的归一化坐标）", info: {}, error: "bad_region",
     };
   }
   let loaded: LoadedImage;
@@ -692,8 +619,7 @@ export async function analyze(
   const box = bboxAll(mask, w, h);
   if (!box) {
     return {
-      ok: false, text: "❌ 没有前景像素（检查背景 / region）",
-      info: {}, error: "empty_mask",
+      ok: false, text: "❌ 没有前景像素（检查背景 / region）", info: {}, error: "empty_mask",
     };
   }
   const [x0, y0, x1, y1] = box;
@@ -708,27 +634,19 @@ export async function analyze(
     for (let x = x0; x <= x1; x += 1) fillCount += mask[y * w + x];
   }
   const fill = fillCount / (bw * bh);
-
   // 归一化坐标 → 原图坐标（region 先裁剪过就映射回去）
   const toOrig = (nx0: number, ny0: number, nx1: number, ny1: number): number[] => {
-    if (!reg) {
-      return [roundTo(nx0, 4), roundTo(ny0, 4), roundTo(nx1 - nx0, 4), roundTo(ny1 - ny0, 4)];
-    }
+    if (!reg) return [roundTo(nx0, 4), roundTo(ny0, 4), roundTo(nx1 - nx0, 4), roundTo(ny1 - ny0, 4)];
     const [rx, ry, rw, rh] = reg;
-    return [
-      roundTo(rx + nx0 * rw, 4), roundTo(ry + ny0 * rh, 4),
-      roundTo((nx1 - nx0) * rw, 4), roundTo((ny1 - ny0) * rh, 4),
-    ];
+    return [roundTo(rx + nx0 * rw, 4), roundTo(ry + ny0 * rh, 4),
+      roundTo((nx1 - nx0) * rw, 4), roundTo((ny1 - ny0) * rh, 4), ];
   };
-
   const bboxRegion = toOrig(x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h);
-
   const pal = palette(rgb, mask, 6);
   const palRows = Object.keys(pal).map(Number).sort((a, b) => pal[b] - pal[a]);
   const palTxt = palRows
     .map((k) => `${hexOfBin(k)} ${Math.round(pal[k] * 100)}%`)
     .join(" · ") || "（无）";
-
   const { rows: rowsProf, cols: colsProf } = rowColProfile(mask, w, h);
   const panelRows: Dict[] = [];
   const mode = String(panels ?? "auto").trim().toLowerCase();
@@ -756,10 +674,8 @@ export async function analyze(
           }
         }
         panelRows.push({
-          n: panelRows.length + 1,
-          region: toOrig(nx0, ny0, nx1, ny1),
-          aspect: roundTo(((nx1 - nx0) * w) / Math.max(1, (ny1 - ny0) * h), 3),
-          fg: n ? roundTo(s / n, 3) : 0,
+          n: panelRows.length + 1, region: toOrig(nx0, ny0, nx1, ny1),
+          aspect: roundTo(((nx1 - nx0) * w) / Math.max(1, (ny1 - ny0) * h), 3), fg: n ? roundTo(s / n, 3) : 0,
           px: [px0, py0, px1, py1],
         });
       }
@@ -776,22 +692,15 @@ export async function analyze(
         for (let x = px0; x <= px1; x += 1) s += mask[y * w + x];
       }
       panelRows.push({
-        n: panelRows.length + 1,
-        region: toOrig(px0 / w, py0 / h, (px1 + 1) / w, (py1 + 1) / h),
-        aspect: roundTo(pw / (ph || 1), 3),
-        fg: roundTo(s / (pw * ph), 3),
-        px: [px0, py0, px1, py1],
+        n: panelRows.length + 1, region: toOrig(px0 / w, py0 / h, (px1 + 1) / w, (py1 + 1) / h),
+        aspect: roundTo(pw / (ph || 1), 3), fg: roundTo(s / (pw * ph), 3), px: [px0, py0, px1, py1],
       });
     }
   }
-
   const info: Dict = {
-    size: [w, h], bg, fg_ratio: roundTo(fgRatio, 4),
-    bbox_region: bboxRegion, aspect: roundTo(aspect, 3),
-    fill: roundTo(fill, 3),
-    palette: palRows.map((k) => ({ hex: hexOfBin(k), pct: roundTo(pal[k] * 100, 1) })),
-    row_profile: rowsProf, col_profile: colsProf,
-    panels: panelRows.map((p) => ({
+    size: [w, h], bg, fg_ratio: roundTo(fgRatio, 4), bbox_region: bboxRegion, aspect: roundTo(aspect, 3),
+    fill: roundTo(fill, 3), palette: palRows.map((k) => ({ hex: hexOfBin(k), pct: roundTo(pal[k] * 100, 1) })),
+    row_profile: rowsProf, col_profile: colsProf, panels: panelRows.map((p) => ({
       n: p["n"], region: p["region"], aspect: p["aspect"], fg: p["fg"],
     })),
   };
@@ -803,8 +712,7 @@ export async function analyze(
     `尺寸 ${w}×${h} · 背景 ${bgTxt} · 前景占比 ${(fgRatio * 100).toFixed(1)}%`,
     `主体 bbox（归一化）${JSON.stringify(bboxRegion)} · 宽高比 ${aspect.toFixed(2)}`
       + ` · 内部填充 ${fill.toFixed(2)}`,
-    "主色（前 6）：" + palTxt,
-  ];
+    "主色（前 6）：" + palTxt, ];
   if (panelRows.length) {
     const how = grid ? `网格 ${mode}` : "自动切分（启发式）";
     lines.push(`面板 ${panelRows.length} 个（${how}）：`);
@@ -824,16 +732,13 @@ export async function analyze(
   lines.push("__IMAGE_ANALYZE__ " + JSON.stringify(info));
   return { ok: true, text: lines.join("\n"), info, error: "" };
 }
-
 /** 对照两张图。返回 {ok, text, metrics, error}；失败时 ok=false。 */
-export async function compare(
-  refPath: string, candPath: string, region: unknown = null, maxSide = MAX_SIDE,
+export async function compare(refPath: string, candPath: string, region: unknown = null, maxSide = MAX_SIDE,
 ): Promise<CompareResult> {
   const reg = clipRegion(region);
   if (region !== null && region !== undefined && reg === null) {
     return {
-      ok: false, text: "❌ region 需要 [x, y, w, h]（0–1 的归一化坐标）",
-      metrics: {}, error: "bad_region",
+      ok: false, text: "❌ region 需要 [x, y, w, h]（0–1 的归一化坐标）", metrics: {}, error: "bad_region",
     };
   }
   let a: LoadedImage;
@@ -849,11 +754,9 @@ export async function compare(
   const boxB = largestBox(b.mask, b.width, b.height);
   if (!boxA || !boxB) {
     return {
-      ok: false, text: "❌ 有一侧没有前景像素（检查背景 / region）",
-      metrics: {}, error: "empty_mask",
+      ok: false, text: "❌ 有一侧没有前景像素（检查背景 / region）", metrics: {}, error: "empty_mask",
     };
   }
-
   const ma = normMask(a.mask, a.width, boxA);
   const mb = normMask(b.mask, b.width, boxB);
   let inter = 0;
@@ -870,7 +773,6 @@ export async function compare(
   fillA /= ma.length;
   fillB /= mb.length;
   const fillDelta = Math.abs(fillA - fillB);
-
   const aw = boxA[2] - boxA[0] + 1;
   const ah = boxA[3] - boxA[1] + 1;
   const bw = boxB[2] - boxB[0] + 1;
@@ -878,31 +780,23 @@ export async function compare(
   const aspectA = aw / (ah || 1);
   const aspectB = bw / (bh || 1);
   const aspectDelta = Math.abs(aspectA - aspectB) / Math.max(aspectA, aspectB, 1e-6);
-
   const grayA = gray(a.rgb, a.width, boxA);
   const grayB = gray(b.rgb, b.width, boxB);
   const ssimValue = ssim(grayA, grayB);
   const edgeA = edgeDensity(grayA, 256, 256);
   const edgeB = edgeDensity(grayB, 256, 256);
   const edgeDelta = Math.abs(edgeA - edgeB);
-
-  const paletteDeltaValue = paletteDelta(
-    palette(a.rgb, a.mask), palette(b.rgb, b.mask),
-  );
-
+  const paletteDeltaValue = paletteDelta(palette(a.rgb, a.mask), palette(b.rgb, b.mask),);
   const { max: gridMax } = gridDelta(ma, mb, 256, 256);
-
   const sIou = Math.max(0, Math.min(1, iou));
   const sSsim = Math.max(0, Math.min(1, ssimValue ?? 0));
   const sPal = Math.max(0, 1 - Math.min(1, paletteDeltaValue));
   const sAsp = Math.max(0, 1 - Math.min(1, aspectDelta / 0.6));
   const sEdge = Math.max(0, 1 - Math.min(1, edgeDelta / 0.08));
   const sGrid = Math.max(0, 1 - Math.min(1, gridMax));
-  const score = roundTo(100 * (
-    0.30 * sIou + 0.18 * sSsim + 0.14 * sPal
+  const score = roundTo(100 * (0.30 * sIou + 0.18 * sSsim + 0.14 * sPal
     + 0.10 * sAsp + 0.08 * sEdge + 0.20 * sGrid
   ), 1);
-
   // 差距清单：只写指标与建议阈值，不含任何领域名词
   const gaps: Array<[number, string]> = [];
   if (iou < 0.75) {
@@ -925,18 +819,12 @@ export async function compare(
   }
   gaps.sort((x, y) => y[0] - x[0]);
   const topGaps = gaps.slice(0, 3).map((g) => g[1]);
-
   const metrics: Dict = {
-    score, iou: roundTo(iou, 4),
-    aspect_delta: roundTo(aspectDelta, 4),
-    ssim: ssimValue === null ? null : roundTo(ssimValue, 4),
-    palette_delta: roundTo(paletteDeltaValue, 4),
-    edge_delta: roundTo(edgeDelta, 4),
-    fill_delta: roundTo(fillDelta, 4),
-    grid_max: roundTo(gridMax, 4),
+    score, iou: roundTo(iou, 4), aspect_delta: roundTo(aspectDelta, 4),
+    ssim: ssimValue === null ? null : roundTo(ssimValue, 4), palette_delta: roundTo(paletteDeltaValue, 4),
+    edge_delta: roundTo(edgeDelta, 4), fill_delta: roundTo(fillDelta, 4), grid_max: roundTo(gridMax, 4),
     aspect_ref: roundTo(aspectA, 3), aspect_cand: roundTo(aspectB, 3),
-    size_ref: [a.width, a.height], size_cand: [b.width, b.height],
-    top_gaps: topGaps,
+    size_ref: [a.width, a.height], size_cand: [b.width, b.height], top_gaps: topGaps,
   };
   const lines = [
     `图像对照：${refPath} ↔ ${candPath}`,
@@ -958,15 +846,13 @@ export async function compare(
   lines.push("__IMAGE_METRICS__ " + JSON.stringify(metrics));
   return { ok: true, text: lines.join("\n"), metrics, error: "" };
 }
-
 /**
  * 多视图对照：pairs = [[name, ref_path, cand_path], ...]。
  *
  * 每个视图复用单图 compare 的指标（轮廓 IoU / SSIM / 主色 / 局部差），
  * 再给整体与最差视图。视角不同、单视图看不出比例问题时用它。
  */
-export async function compareViews(
-  pairs: unknown, region: unknown = null, maxSide = MAX_SIDE, minScore = 70,
+export async function compareViews(pairs: unknown, region: unknown = null, maxSide = MAX_SIDE, minScore = 70,
 ): Promise<CompareViewsResult> {
   const rows: Dict[] = [];
   const skipped: string[] = [];
@@ -989,18 +875,13 @@ export async function compareViews(
   }
   if (!rows.length) {
     return {
-      ok: false,
-      text: "❌ 没有可对照的视图：" + (skipped.slice(0, 4).join("、") || "缺少配对的图片"),
+      ok: false, text: "❌ 没有可对照的视图：" + (skipped.slice(0, 4).join("、") || "缺少配对的图片"),
       metrics: {}, views: [], error: "no_views",
     };
   }
-
-  const scores = rows.filter((r) => r["score"] !== null && r["score"] !== undefined)
-    .map((r) => Number(r["score"]));
-  const ious = rows.filter((r) => r["iou"] !== null && r["iou"] !== undefined)
-    .map((r) => Number(r["iou"]));
-  const ssims = rows.filter((r) => r["ssim"] !== null && r["ssim"] !== undefined)
-    .map((r) => Number(r["ssim"]));
+  const scores = rows.filter((r) => r["score"] !== null && r["score"] !== undefined).map((r) => Number(r["score"]));
+  const ious = rows.filter((r) => r["iou"] !== null && r["iou"] !== undefined).map((r) => Number(r["iou"]));
+  const ssims = rows.filter((r) => r["ssim"] !== null && r["ssim"] !== undefined).map((r) => Number(r["ssim"]));
   const mean = scores.length ? roundTo(scores.reduce((s, v) => s + v, 0) / scores.length, 1) : 0;
   let worst = rows[0];
   let best = rows[0];
@@ -1010,11 +891,8 @@ export async function compareViews(
   }
   const failed = rows.filter((r) => Number(r["score"] ?? 0) < Number(minScore ?? 0));
   const metrics: Dict = {
-    views: rows.length,
-    views_failed: failed.length,
-    view_score: mean,
-    view_score_min: roundTo(Number(worst["score"] ?? 0), 1),
-    view_score_max: roundTo(Number(best["score"] ?? 0), 1),
+    views: rows.length, views_failed: failed.length, view_score: mean,
+    view_score_min: roundTo(Number(worst["score"] ?? 0), 1), view_score_max: roundTo(Number(best["score"] ?? 0), 1),
     view_iou: ious.length ? roundTo(Math.min(...ious), 4) : null,
     view_ssim: ssims.length ? roundTo(Math.min(...ssims), 4) : null,
   };

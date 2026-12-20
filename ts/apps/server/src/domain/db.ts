@@ -8,9 +8,7 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-
 type Dict = Record<string, unknown>;
-
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tasks (
   id          TEXT PRIMARY KEY,
@@ -289,48 +287,32 @@ CREATE TABLE IF NOT EXISTS tool_trace_meta (
   value TEXT NOT NULL DEFAULT ''
 );
 `;
-
 let DB_FILE = resolve(DATA_DIR, "assistant.db");
 let conn: Database | null = null;
 let inited = false;
-
 function columns(db: Database, table: string): Set<string> {
   const rows = db.query(`PRAGMA table_info(${table})`).all() as Array<Dict>;
   return new Set(rows.map((r) => String(r["name"] ?? "")));
 }
-
 function ensureEventColumns(db: Database): void {
   const cols = columns(db, "events");
-  const add: Array<[string, string]> = [
-    ["source", "TEXT NOT NULL DEFAULT 'calendar'"],
-    ["source_id", "TEXT NOT NULL DEFAULT ''"],
-    ["session_id", "TEXT NOT NULL DEFAULT ''"],
-  ];
+  const add: Array<[string, string]> = [["source", "TEXT NOT NULL DEFAULT 'calendar'"],
+    ["source_id", "TEXT NOT NULL DEFAULT ''"], ["session_id", "TEXT NOT NULL DEFAULT ''"], ];
   for (const [name, ddl] of add) {
     if (!cols.has(name)) db.exec(`ALTER TABLE events ADD COLUMN ${name} ${ddl}`);
   }
 }
-
 function ensureMemoryColumns(db: Database): void {
   const cols = columns(db, "memory_items");
-  if (!cols.has("title")) {
-    db.exec("ALTER TABLE memory_items ADD COLUMN title TEXT NOT NULL DEFAULT ''");
-  }
+  if (!cols.has("title")) db.exec("ALTER TABLE memory_items ADD COLUMN title TEXT NOT NULL DEFAULT ''");
 }
-
 function ensureTaskColumns(db: Database): void {
   const cols = columns(db, "tasks");
   let added = false;
-  const add: Array<[string, string]> = [
-    ["priority", "INTEGER NOT NULL DEFAULT 0"],
-    ["tags", "TEXT NOT NULL DEFAULT ''"],
-    ["due_at", "REAL NOT NULL DEFAULT 0"],
-    ["parent_id", "TEXT NOT NULL DEFAULT ''"],
-    ["depends_on", "TEXT NOT NULL DEFAULT ''"],
-    ["repeat_rule", "TEXT NOT NULL DEFAULT ''"],
-    ["estimate_min", "INTEGER NOT NULL DEFAULT 0"],
-    ["sort_order", "REAL NOT NULL DEFAULT 0"],
-  ];
+  const add: Array<[string, string]> = [["priority", "INTEGER NOT NULL DEFAULT 0"], ["tags", "TEXT NOT NULL DEFAULT ''"],
+    ["due_at", "REAL NOT NULL DEFAULT 0"], ["parent_id", "TEXT NOT NULL DEFAULT ''"],
+    ["depends_on", "TEXT NOT NULL DEFAULT ''"], ["repeat_rule", "TEXT NOT NULL DEFAULT ''"],
+    ["estimate_min", "INTEGER NOT NULL DEFAULT 0"], ["sort_order", "REAL NOT NULL DEFAULT 0"], ];
   for (const [name, ddl] of add) {
     if (!cols.has(name)) {
       db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${ddl}`);
@@ -338,9 +320,7 @@ function ensureTaskColumns(db: Database): void {
     }
   }
   if (added) {
-    const rows = db.query(
-      "SELECT id, meta, updated_at, due_at, sort_order FROM tasks",
-    ).all() as Array<Dict>;
+    const rows = db.query("SELECT id, meta, updated_at, due_at, sort_order FROM tasks",).all() as Array<Dict>;
     for (const r of rows) {
       let due = Number(r["due_at"] ?? 0) || 0;
       if (!due) {
@@ -352,13 +332,11 @@ function ensureTaskColumns(db: Database): void {
         }
       }
       const order = Number(r["sort_order"] ?? 0) || Number(r["updated_at"] ?? 0) || 0;
-      db.query("UPDATE tasks SET due_at=?, sort_order=? WHERE id=?")
-        .run(due, order, String(r["id"] ?? ""));
+      db.query("UPDATE tasks SET due_at=?, sort_order=? WHERE id=?").run(due, order, String(r["id"] ?? ""));
     }
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_at)");
 }
-
 export function initDb(): void {
   if (inited) return;
   const db = getDb();
@@ -368,7 +346,6 @@ export function initDb(): void {
   ensureTaskColumns(db);
   inited = true;
 }
-
 export function getDb(): Database {
   if (conn) return conn;
   mkdirSync(dirname(DB_FILE), { recursive: true });
@@ -378,7 +355,6 @@ export function getDb(): Database {
   conn.exec("PRAGMA foreign_keys=ON");
   return conn;
 }
-
 export function closeCurrent(): void {
   try {
     conn?.close();
@@ -387,12 +363,10 @@ export function closeCurrent(): void {
   }
   conn = null;
 }
-
 /** 当前数据库文件路径（备份 / 快照用）。 */
 export function databaseFile(): string {
   return DB_FILE;
 }
-
 /** 用另一份数据库文件整体替换当前库（恢复备份用）。 */
 export function replaceDatabase(srcFile: string): void {
   closeCurrent();
@@ -441,7 +415,6 @@ export function replaceDatabase(srcFile: string): void {
     initDb();
   }
 }
-
 /** 把数据库指向另一个文件（仅供测试）。 */
 export function configureDatabase(path: string): void {
   closeCurrent();

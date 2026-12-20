@@ -6,19 +6,6 @@
  * 两套队列状态：HTTP 端点、浏览器会话都从这一个模块取同样的函数。
  */
 export {
-  BridgeError,
-  available,
-  call,
-  heartbeat,
-  lastSeenMs,
-  poll,
-  postResult,
-  reset,
-  key,
-  checkKey,
-  baseUrl,
-  pairingString,
-  status,
-  setEventSink,
-  pushEvent,
+  BridgeError, available, call, heartbeat, lastSeenMs, poll, postResult, reset, key, checkKey, baseUrl, pairingString,
+  status, setEventSink, pushEvent,
 } from "../computerBridge.ts";

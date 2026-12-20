@@ -27,9 +27,7 @@ import {
 } from "./reader_glossary.ts";
 import type { GlossaryTerm } from "./reader_glossary.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 // 2：块结构新增 rect / lines / parts（版式导出依赖），旧缓存自动失效
 // 3：新增 formula 块（latex）与行内公式占位（math / ttext），旧缓存自动失效
 // 4：新增 doc_meta（PDF 文献元数据自动提取），旧缓存自动失效
@@ -54,9 +52,7 @@ export const RICH_DOC_EXT = new Set([".pdf", ".docx", ".pptx"]);
 const DOC_PARAGRAPHS_PER_PAGE = 10;
 /** Word / PPT 没有原页坐标，版面只能降级成段落流。 */
 const DOC_LAYOUT_WARN = "Word / PPT 没有原页坐标，版面已降级为段落流（图表与原始版式不还原）";
-
 export class ReaderError extends Error {}
-
 /** 校验一个已解析的绝对路径是否可交给阅读器（文件存在、类型与大小符合）。 */
 export function validateDocPath(abs: string, label: unknown): string {
   let isDir = false;
@@ -66,19 +62,14 @@ export function validateDocPath(abs: string, label: unknown): string {
     isDir = false;
   }
   if (isDir) throw new ReaderError("这是目录，不是文件");
-  if (!existsSync(abs) || !statSync(abs).isFile()) {
-    throw new ReaderError("文件不存在：" + String(label ?? ""));
-  }
-  if (!RICH_DOC_EXT.has(extname(abs).toLowerCase())) {
-    throw new ReaderError("只能打开 PDF / Word / PPT 文件");
-  }
+  if (!existsSync(abs) || !statSync(abs).isFile()) throw new ReaderError("文件不存在：" + String(label ?? ""));
+  if (!RICH_DOC_EXT.has(extname(abs).toLowerCase())) throw new ReaderError("只能打开 PDF / Word / PPT 文件");
   const size = statSync(abs).size;
   if (size > MAX_FILE_MB * 1024 * 1024) {
     throw new ReaderError(`文件过大（${(size / 1048576).toFixed(1)} MB），暂不支持阅读`);
   }
   return abs;
 }
-
 /** 沙箱内可阅读文档的绝对路径。只允许读，且必须真的是文件。 */
 export function resolveDoc(sandbox: unknown, relIn: unknown): string {
   let abs: string;
@@ -90,11 +81,9 @@ export function resolveDoc(sandbox: unknown, relIn: unknown): string {
   }
   return validateDocPath(abs, relIn);
 }
-
 export function readPdfBytes(sandbox: unknown, rel: unknown): Uint8Array {
   return readFileSync(resolveDoc(sandbox, rel));
 }
-
 /** doc_id 与 Python 一致：绝对路径 + size + mtime（文件一变就自动失效）。 */
 export function docKey(absPath: string): string {
   let size = 0;
@@ -110,16 +99,13 @@ export function docKey(absPath: string): string {
   return createHash("sha1").update(`${resolve(absPath)}|${size}|${mtime}`, "utf8")
     .digest("hex").slice(0, 16);
 }
-
 // 2：术语支持 layer / locked / variants / domain，并记录 changed_terms
 export const GLOSSARY_VERSION = 2;
-
 function glossaryPath(absPath: string, lang: string): string {
   const model = (String(loadConfig()["chat_model"] ?? "").trim()) || "chat";
   const safe = `${lang}_${model}`.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 60);
   return join(DATA_DIR, "reader", docKey(absPath), `glossary_${safe}.json`);
 }
-
 function readJsonFile(path: string): Dict {
   try {
     const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -128,7 +114,6 @@ function readJsonFile(path: string): Dict {
     return {};
   }
 }
-
 function cleanTerm(raw: unknown, fallback: GlossaryTerm["layer"]): GlossaryTerm | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const it = raw as Dict;
@@ -141,19 +126,15 @@ function cleanTerm(raw: unknown, fallback: GlossaryTerm["layer"]): GlossaryTerm 
   const term: GlossaryTerm = { src: src.slice(0, 120), dst: dst.slice(0, 120), layer };
   if (it["locked"] === true) term.locked = true;
   if (Array.isArray(it["variants"])) {
-    const variants = (it["variants"] as unknown[])
-      .map((v) => String(v).trim()).filter(Boolean).slice(0, 8);
+    const variants = (it["variants"] as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 8);
     if (variants.length) term.variants = variants;
   }
   const domain = String(it["domain"] ?? "").trim();
   if (domain) term.domain = domain;
   return term;
 }
-
 /** 术语列表清洗：去空、按 canonicalTerm 去重、限制字段长度。 */
-function normalizeTerms(
-  raw: unknown, fallback: GlossaryTerm["layer"] = "auto",
-): GlossaryTerm[] {
+function normalizeTerms(raw: unknown, fallback: GlossaryTerm["layer"] = "auto",): GlossaryTerm[] {
   const out: GlossaryTerm[] = [];
   const seen = new Set<string>();
   for (const it of Array.isArray(raw) ? raw : []) {
@@ -166,12 +147,10 @@ function normalizeTerms(
   }
   return out;
 }
-
 function userGlossaryPath(lang: string): string {
   const safe = lang.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 40) || "zh";
   return join(DATA_DIR, "glossary", `user_${safe}.json`);
 }
-
 function domainGlossaryPath(domain: string, lang: string): string | null {
   const key = domain.replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 40);
   if (!key) return null;
@@ -181,11 +160,9 @@ function domainGlossaryPath(domain: string, lang: string): string | null {
   const builtin = join(RESOURCES_DIR, "glossary", `${key}.json`);
   return existsSync(builtin) ? builtin : null;
 }
-
 export function loadUserGlossary(lang: string): GlossaryTerm[] {
   return normalizeTerms(readJsonFile(userGlossaryPath(lang))["terms"], "user");
 }
-
 /** 保存全局用户术语（跨文档生效）。 */
 export function saveUserGlossary(lang: string, terms: unknown): GlossaryTerm[] {
   const clean = normalizeTerms(terms, "user");
@@ -198,31 +175,23 @@ export function saveUserGlossary(lang: string, terms: unknown): GlossaryTerm[] {
   }
   return clean;
 }
-
 /** 领域术语包：优先 data/glossary 的用户覆盖，其次 resources/glossary 内置包。 */
 function loadDomainGlossary(domain: string, lang: string): GlossaryTerm[] {
   const fp = domainGlossaryPath(domain, lang);
   return fp ? normalizeTerms(readJsonFile(fp)["terms"], "domain") : [];
 }
-
 export function loadGlossary(absPath: string, lang: string): Dict {
   const data = readJsonFile(glossaryPath(absPath, lang));
-  return {
-    ...data,
-    version: Number(data["version"]) || GLOSSARY_VERSION,
-    rev: Number(data["rev"]) || 0,
-    terms: normalizeTerms(data["terms"], "auto"),
-    title: String(data["title"] ?? ""),
-    domain: String(data["domain"] ?? ""),
+  return {...data,
+    version: Number(data["version"]) || GLOSSARY_VERSION, rev: Number(data["rev"]) || 0,
+    terms: normalizeTerms(data["terms"], "auto"), title: String(data["title"] ?? ""), domain: String(data["domain"] ?? ""),
     changed_terms: Array.isArray(data["changed_terms"])
       ? (data["changed_terms"] as unknown[]).map((v) => String(v)).filter(Boolean)
       : [],
   };
 }
-
 /** 保存人工编辑后的术语表；changed_terms 供翻译层只重译受影响块。 */
-export function saveGlossary(
-  absPath: string, lang: string, terms: unknown, opts: { domain?: string; title?: string } = {},
+export function saveGlossary(absPath: string, lang: string, terms: unknown, opts: { domain?: string; title?: string } = {},
 ): Dict {
   const model = (String(loadConfig()["chat_model"] ?? "").trim()) || "chat";
   const fp = glossaryPath(absPath, lang);
@@ -246,17 +215,9 @@ export function saveGlossary(
   // 调用方没传 domain / title 时保留原值；不能因为空字符串把已有领域清掉。
   const domain = String(opts.domain ?? "").trim() || String(cur["domain"] ?? "").trim();
   const title = String(opts.title ?? "").trim() || String(cur["title"] ?? "").trim();
-  const data = {
-    ...cur,
-    version: GLOSSARY_VERSION,
-    rev: (Number(cur["rev"]) || 0) + 1,
-    lang,
-    model,
-    domain,
-    title,
-    terms: clean,
-    changed_terms: Array.from(new Set(changed)).slice(0, 120),
-    at: Date.now() / 1000,
+  const data = {...cur,
+    version: GLOSSARY_VERSION, rev: (Number(cur["rev"]) || 0) + 1, lang, model, domain, title, terms: clean,
+    changed_terms: Array.from(new Set(changed)).slice(0, 120), at: Date.now() / 1000,
   };
   try {
     mkdirSync(join(DATA_DIR, "reader", docKey(absPath)), { recursive: true });
@@ -266,40 +227,25 @@ export function saveGlossary(
   }
   return data;
 }
-
 /** 三层合并后的术语与版本（翻译与 UI 共用，不写盘）。 */
-export function mergedGlossary(
-  absPath: string, lang: string, domainIn?: string,
+export function mergedGlossary(absPath: string, lang: string, domainIn?: string,
 ): { terms: GlossaryTerm[]; version: string; domain: string; changed_terms: string[] } {
   const doc = loadGlossary(absPath, lang);
   const domain = String(domainIn ?? doc["domain"] ?? "").trim();
   const terms = mergeGlossary({
-    user: loadUserGlossary(lang),
-    domain: domain ? loadDomainGlossary(domain, lang) : [],
-    auto: doc.terms as GlossaryTerm[],
+    user: loadUserGlossary(lang), domain: domain ? loadDomainGlossary(domain, lang) : [], auto: doc.terms as GlossaryTerm[],
   });
   return {
-    terms,
-    version: glossaryVersion(terms),
-    domain,
-    changed_terms: (doc["changed_terms"] as string[]) ?? [],
+    terms, version: glossaryVersion(terms), domain, changed_terms: (doc["changed_terms"] as string[]) ?? [],
   };
 }
-
 const DOMAIN_HINTS: Record<string, string[]> = {
-  math: [
-    "theorem", "lemma", "corollary", "polynomial", "matrix", "geometry", "homography",
-    "equation", "manifold", "topology", "algebra", "optimization", "perspective",
-  ],
-  cs: [
+  math: ["theorem", "lemma", "corollary", "polynomial", "matrix", "geometry", "homography",
+    "equation", "manifold", "topology", "algebra", "optimization", "perspective", ], cs: [
     "neural", "network", "transformer", "learning", "dataset", "algorithm", "attention",
-    "classification", "segmentation", "detection", "embedding", "language model",
-  ],
-  bio: [
-    "protein", "cell", "gene", "clinical", "patient", "expression", "molecular", "enzyme",
-  ],
+    "classification", "segmentation", "detection", "embedding", "language model", ], bio: [
+    "protein", "cell", "gene", "clinical", "patient", "expression", "molecular", "enzyme", ],
 };
-
 /** 领域推断：标题 + 正文关键词打分，命中不足 2 次返回空串。 */
 export function inferDomain(blocks: Dict[], title = ""): string {
   const parts = [title];
@@ -324,7 +270,6 @@ export function inferDomain(blocks: Dict[], title = ""): string {
   }
   return bestScore >= 2 ? best : "";
 }
-
 /** 解析完成后补结构 / 关系 / 参考文献，写入 meta 并就地补 block 字段。 */
 function enrichStructure(meta: Dict): void {
   const blocks = Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : [];
@@ -334,25 +279,19 @@ function enrichStructure(meta: Dict): void {
   // linkCitations 会返回带 cited 统计的新对象，不能用原始 references 覆盖。
   meta["references"] = linkCitations(blocks, parseReferences(blocks));
 }
-
 function cachePath(key: string): string {
   return join(DATA_DIR, "reader", key, "ts-blocks-v1.json");
 }
-
 /** 读解析缓存；版本或文件类型不匹配一律视为没有缓存。 */
 function readBlocksCache(key: string, fileType: string): Dict | null {
   try {
     const cached = JSON.parse(readFileSync(cachePath(key), "utf8")) as Dict;
-    if (cached && cached["version"] === TS_SCHEMA_VERSION
-      && cached["file_type"] === fileType) {
-      return cached;
-    }
+    if (cached && cached["version"] === TS_SCHEMA_VERSION && cached["file_type"] === fileType) return cached;
   } catch {
     /* 无缓存 / 缓存坏了就重解析 */
   }
   return null;
 }
-
 function writeBlocksCache(key: string, meta: Dict): void {
   try {
     mkdirSync(join(DATA_DIR, "reader", key), { recursive: true });
@@ -361,9 +300,7 @@ function writeBlocksCache(key: string, meta: Dict): void {
     /* 缓存写失败不影响阅读 */
   }
 }
-
 // ---------------------------------------------------------------- 公式识别
-
 /**
  * 公式块与 reader_export 对齐：`kind: "formula"` + `latex`，
  * 另保留原文 `text` 与版式坐标 `rect`（没有原页坐标时允许缺省，如 Word / PPT）。
@@ -374,11 +311,9 @@ const LATEX_CMD_RE = /\\frac\s*\{|\\sqrt\s*[\[{]|\\sum|\\prod|\\int|\\lim|\\left
 const PROSE_WORD_RE = /[A-Za-z]{3,}/g;
 /** 行内公式：$$…$$ / \(…\) / $…$（整段公式由 blockLatexOf 先处理）。 */
 const INLINE_MATH_RE = /\$\$([^$\n]+)\$\$|\\\(([^$\n]+)\\\)|(?<!\\)\$([^$\n]+)\$/g;
-
 // ---------------------------------------------------------------- 版面分类（对齐 3.5.2）
 /** 数学符号表：用于判断「这一段像不像公式」。括号 / 斜杠 / 百分号太常见，单列强符号。 */
-const MATH_CHARS = new Set(Array.from(
-  "=+-−×÷±∓≤≥≠≈≡∝∞∑∏∫∬∮√∂∇∈∉⊂⊃⊆⊇∪∩∀∃¬∧∨⇒⇔→←↔²³"
+const MATH_CHARS = new Set(Array.from("=+-−×÷±∓≤≥≠≈≡∝∞∑∏∫∬∮√∂∇∈∉⊂⊃⊆⊇∪∩∀∃¬∧∨⇒⇔→←↔²³"
   + "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ·^_{}[]()<>|/\\%"));
 const NUM_RE = /\d+(?:\.\d+)?/g;
 const WORD_RE = /[A-Za-z]{2,}/g;
@@ -396,13 +331,11 @@ const REF_HEAD_ONLY_RE = /^(?:references|bibliography|参考文献|參考文獻)
 const REF_ENTRY_RE = /^\[\d+\]/;
 const AFFIL_RE = /@|https?:\/\/|doi\.org|\b(?:University|Universit[äaé]t|Department|Institute|Faculty|School|College|Laboratory|Laboratoire|CNRS|Politecnico|Academy)\b/i;
 const META_SKIP_RE = /^(?:This (?:CVPR|ICCV|ECCV|WACV|BMVC|ACCV) paper is the Open Access version|Except for this watermark|the final published version|International Journal of\s*Computer\s*Vision\s*\(\d{4}\))|https?:\/\/doi\.org|Received:|Accepted:|Published online|© The Author|arXiv:\d/i;
-
 function mathRatio(text: string): number {
   const body = Array.from(text).filter((c) => !/\s/.test(c));
   if (!body.length) return 0;
   return body.filter((c) => MATH_CHARS.has(c)).length / body.length;
 }
-
 /** 表格行：短、数字多、词少，且不像公式 / 正常句子。 */
 function looksTableRow(text: string): boolean {
   const t = text || "";
@@ -410,14 +343,11 @@ function looksTableRow(text: string): boolean {
   const nums = t.match(NUM_RE) ?? [];
   const words = t.match(WORD_RE) ?? [];
   if (nums.length < 5 || words.length > 8) return false;
-  if (/^(?:Theorem|Lemma|Definition|Corollary|Proposition|Remark|Example|Problem)\s+\d/i.test(t)) {
-    return false;
-  }
+  if (/^(?:Theorem|Lemma|Definition|Corollary|Proposition|Remark|Example|Problem)\s+\d/i.test(t)) return false;
   if (TABLE_MATH_RE.test(t) || (t.match(TABLE_STOP_RE)?.length ?? 0) >= 2) return false;
   if (words.length >= 8 && /[.。]$/.test(t.trimEnd())) return false;
   return true;
 }
-
 /** 这一行是不是纯公式行：用来把分式的分子 / 分母 / 编号并进同一段。 */
 function lineIsMathy(text: string): boolean {
   const t = (text || "").trim();
@@ -425,7 +355,6 @@ function lineIsMathy(text: string): boolean {
   if (/[A-Za-z]{2,}/.test(t)) return false;
   return /[=≤≥≠<>+−×÷^_√∑∏∫∈∉⊆⊂∪∩·()\[\]{},;]/.test(t);
 }
-
 /** 成对的 ⌊…⌋ / ⌈…⌉ 保留；被拆到正文行里的孤立括号删掉。 */
 function dropUnmatchedFloors(text: string): string {
   const stack: number[] = [];
@@ -444,7 +373,6 @@ function dropUnmatchedFloors(text: string): string {
   for (let i = 0; i < text.length; i += 1) if (!drop.has(i)) out += text[i];
   return out;
 }
-
 /**
  * PDF 文本层把数学字形映射成了普通字母：⌊/⌈/⌋/⌉ 常被提取成 b/d/c/e。
  * 依据原始文本项的坐标（根号、上标单独成项）在行内做保守修正，
@@ -454,21 +382,17 @@ function repairMathText(raw: string): string {
   let t = raw;
   if (!t || !/[√≤≥∈⊆⊂∑∏⌊⌋]/u.test(t)) return t;
   // ⌊√n⌋ / ⌈√n⌉：b√nc、d√ne、b2√nc、b√ nc
-  t = t.replace(
-    /(?<![A-Za-z])([bd])\s*(?:\d\s*)?√\s*([A-Za-z0-9]{1,3})\s*([ce])(?![A-Za-z])/g,
+  t = t.replace(/(?<![A-Za-z])([bd])\s*(?:\d\s*)?√\s*([A-Za-z0-9]{1,3})\s*([ce])(?![A-Za-z])/g,
     (_m, l: string, inner: string, r: string) =>
       `${l === "b" ? "⌊" : "⌈"}√${inner}${r === "c" ? "⌋" : "⌉"}`,
   );
   // ⌊n/a⌋：没有根号，但内部带除号
-  t = t.replace(
-    /(?<![A-Za-z])([bd])\s*([A-Za-z0-9]\s*\/\s*[A-Za-z0-9])\s*([ce])(?![A-Za-z])/g,
+  t = t.replace(/(?<![A-Za-z])([bd])\s*([A-Za-z0-9]\s*\/\s*[A-Za-z0-9])\s*([ce])(?![A-Za-z])/g,
     (_m, l: string, inner: string, r: string) =>
       `${l === "b" ? "⌊" : "⌈"}${inner.replace(/\s+/g, "")}${r === "c" ? "⌋" : "⌉"}`,
   );
   // ⌊n⌋：单变量 + c/e（避免 because / due 这类普通词）
-  t = t.replace(
-    /(?<![A-Za-z])([bd])\s*([nmraxkj])\s*([ce])(?![A-Za-z])/g,
-    (_m, l: string, inner: string, r: string) =>
+  t = t.replace(/(?<![A-Za-z])([bd])\s*([nmraxkj])\s*([ce])(?![A-Za-z])/g, (_m, l: string, inner: string, r: string) =>
       `${l === "b" ? "⌊" : "⌈"}${inner}${r === "c" ? "⌋" : "⌉"}`,
   );
   // 落单的 √（根号与操作数被拆到了相邻行）：前后都没有操作数时才删掉
@@ -477,17 +401,14 @@ function repairMathText(raw: string): string {
   t = dropUnmatchedFloors(t);
   return t;
 }
-
 function normBlockText(text: unknown): string {
   return String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 }
-
 /** 去掉定界符后是否像数学公式：不能有中文，且要有数学信号或整体是一个 token。 */
 function mathy(latex: string): boolean {
   if (!latex || CJK_RE.test(latex)) return false;
   return /[=^_\\{}<>+\-*/]|\\[A-Za-z]+/.test(latex) || !/\s/.test(latex);
 }
-
 /** 整段就是公式时返回去掉定界符的 LaTeX，否则 null。 */
 function blockLatexOf(text: string): string | null {
   const t = String(text ?? "").trim();
@@ -514,13 +435,11 @@ function blockLatexOf(text: string): string | null {
   const latex = cleanLatex(t);
   return latex && mathy(latex) ? latex : null;
 }
-
 /** 段落里的行内公式换成 ⟦F1⟧ 占位（值存 LaTeX），与 reader_export 的 math / restoreInline 对齐。 */
 function protectInlineMath(text: string): { text: string; math: Dict } {
   const math: Dict = {};
   let n = 0;
-  const out = String(text ?? "").replace(
-    INLINE_MATH_RE,
+  const out = String(text ?? "").replace(INLINE_MATH_RE,
     (whole: string, block?: string, paren?: string, dollar?: string) => {
       const latex = cleanLatex(block ?? paren ?? dollar ?? "");
       if (!latex || !mathy(latex)) return whole;
@@ -529,11 +448,9 @@ function protectInlineMath(text: string): { text: string; math: Dict } {
       const key = `F${n}`;
       math[key] = latex;
       return `⟦${key}⟧`;
-    },
-  );
+    },);
   return { text: out, math };
 }
-
 /** 给块补公式信息：整段公式 → formula 块；含行内公式 → ttext 占位 + math 表。 */
 function annotateFormula(block: Dict, text: string): void {
   const latex = blockLatexOf(text);
@@ -552,9 +469,7 @@ function annotateFormula(block: Dict, text: string): void {
     block["math"] = math;
   }
 }
-
 // ---------------------------------------------------------------- 版面重建
-
 interface TextItem {
   str: string;
   x: number;
@@ -564,7 +479,6 @@ interface TextItem {
   fontSize?: number;
   hasEOL?: boolean;
 }
-
 interface Line {
   y: number;
   size: number;
@@ -580,27 +494,22 @@ interface Line {
   /** 文本被行内公式修正过：块 ID 要带上全文，避免复用旧的（含乱码的）译文。 */
   repaired?: boolean;
 }
-
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
-
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-
 /** 块 ID：页 + 合并后的四边 + 文本前 40 字；标题合并后重算，旧译文自然失效。 */
 function blockId(pageNo: number, rect: number[], text: string): string {
   return `p${pageNo}b` + createHash("sha1")
     .update(`${pageNo}|[${rect.join(", ")}]|${text.slice(0, 40)}`, "utf8")
     .digest("hex").slice(0, 10);
 }
-
 /** 修正过公式的块：译文缓存键带全文哈希，避免复用旧（含乱码）译文；id 保持稳定给批注用。 */
 function transKey(id: string, text: string): string {
   return `${id}~${createHash("sha1").update(text, "utf8").digest("hex").slice(0, 8)}`;
 }
-
 /** 过滤 PDF 里的不可见文本层（CVPR/ICCV 常见：宽度不到 0.1pt 的 LaTeX 源码）。 */
 function filterHiddenItems(items: TextItem[]): TextItem[] {
   const kept: TextItem[] = [];
@@ -617,7 +526,6 @@ function filterHiddenItems(items: TextItem[]): TextItem[] {
   // 整页都是不可见层（扫描 OCR 等）时不能全丢，否则读不到任何文字
   return hidden.length > kept.length ? [...kept, ...hidden] : kept;
 }
-
 /** 字号众数：按字符数加权，避免下标 / 上标等短片段把整行字号拉低。 */
 function weightedMode(values: Array<[number, number]>, fallback = 10): number {
   let best = 0;
@@ -631,20 +539,16 @@ function weightedMode(values: Array<[number, number]>, fallback = 10): number {
   }
   return best || fallback;
 }
-
 /** 同一基线的 text item → 视觉行。 */
 /** unpdf 的 fontSize / height 是 em 大小；3.5.2 的 block.size 是字形墨迹高度（≈0.55em）。 */
 const INK_RATIO = 0.55;
-
 function buildLines(items: TextItem[], pageH: number): Line[] {
   const valid = items.filter((it) => it && typeof it.str === "string");
-  const sizeOf = (it: TextItem): number => (
-    (it.fontSize && it.fontSize > 0 ? it.fontSize : (it.height || 10)) * INK_RATIO
+  const sizeOf = (it: TextItem): number => ((it.fontSize && it.fontSize > 0 ? it.fontSize : (it.height || 10)) * INK_RATIO
   );
   const heights = valid.map(sizeOf).sort((a, b) => a - b);
   // 容差用全页字号中位数：同一行内字号忽大忽小会让容差跟着抖
   const tol = Math.max(2, 0.45 * (heights[Math.floor(heights.length / 2)] || 10));
-
   // 先按基线分桶。不能边扫边合并：左右两栏的基线可能差 0.05pt，
   // 排序后右栏先到，左栏会以「负间距」被粘到同一行，整页被并成一块。
   const buckets: Array<{ cy: number; items: TextItem[] }> = [];
@@ -653,7 +557,6 @@ function buildLines(items: TextItem[], pageH: number): Line[] {
     if (last && Math.abs(last.cy - it.y) <= tol) last.items.push(it);
     else buckets.push({ cy: it.y, items: [it] });
   }
-
   const lines: Line[] = [];
   for (const bucket of buckets) {
     const row = bucket.items.sort((a, b) => a.x - b.x);
@@ -667,9 +570,7 @@ function buildLines(items: TextItem[], pageH: number): Line[] {
         return bottom - (it.height > 0 ? it.height : sizeOf(it));
       });
       const bottoms = cur.map((it) => pageH - it.y);
-      const size = weightedMode(cur.map((it) => [
-        Math.round(sizeOf(it) * 10) / 10, Math.max(1, it.str.length),
-      ]));
+      const size = weightedMode(cur.map((it) => [Math.round(sizeOf(it) * 10) / 10, Math.max(1, it.str.length), ]));
       let text = "";
       let lastX = 0;
       for (const it of cur) {
@@ -678,19 +579,14 @@ function buildLines(items: TextItem[], pageH: number): Line[] {
         } else {
           const gap = it.x - lastX;
           let piece = it.str;
-          if (text && gap > Math.max(1, size * 0.2)
-            && !/\s$/.test(text) && !/^\s/.test(piece)) {
-            piece = " " + piece;
-          }
+          if (text && gap > Math.max(1, size * 0.2) && !/\s$/.test(text) && !/^\s/.test(piece)) piece = " " + piece;
           text += piece;
         }
         lastX = it.x + it.width;
       }
       lines.push({
-        y: cur[0]!.y, size, lastX, text,
-        x0: Math.min(...xs), x1: Math.max(...xe),
-        top: Math.min(...tops), bottom: Math.max(...bottoms),
-        items: cur.slice(),
+        y: cur[0]!.y, size, lastX, text, x0: Math.min(...xs), x1: Math.max(...xe),
+        top: Math.min(...tops), bottom: Math.max(...bottoms), items: cur.slice(),
       });
       cur = [];
     };
@@ -713,7 +609,6 @@ function buildLines(items: TextItem[], pageH: number): Line[] {
   }
   return lines.sort((a, b) => (a.top - b.top) || (a.x0 - b.x0));
 }
-
 /**
  * 双栏分界：把页面按 6pt 切成横向条带，统计「这条竖线上有多少条带是空的」。
  * 真正的栏间空带在绝大多数条带里都没有字；单栏正文则几乎每条带都压过页面中段。
@@ -767,7 +662,6 @@ function columnBoundary(lines: Line[], pageW: number): number | null {
   }
   return bestX !== null && bestGap >= 0.65 ? bestX : null;
 }
-
 /** 行尾软连字符 / 断词续接；CJK 之间不加空格。 */
 function joinLines(lines: string[]): string {
   let text = "";
@@ -793,10 +687,7 @@ function joinLines(lines: string[]): string {
   }
   let out = text.replace(/\s{2,}/g, " ").trim();
   // PDF 里常见「教 育 背 景」这种字间空格（排版工具按字定位）：中文之间不保留空格
-  out = out.replace(
-    /(?<=[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af])\s+(?=[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af])/g,
-    "",
-  );
+  out = out.replace(/(?<=[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af])\s+(?=[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af])/g, "",);
   out = out.replace(/\s+([,.;:!?])/g, "$1");
   if (out.includes("http")) {
     out = out.replace(/(https?)\s*:\s*\/\s*\/\s*/g, "$1://").replace(/\s*\/\s*/g, "/");
@@ -804,21 +695,17 @@ function joinLines(lines: string[]): string {
   out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
   return out.replace(/\u00ad/g, "").trim();
 }
-
 /**
  * 视觉行 → 段落块（同一栏内按字号 / 行距合并）。
  * rect 用左上角原点（点单位），lines 是视觉行数；图表行原地产出 figure 块。
  */
-function blocksFromLines(
-  lines: Line[], pageNo: number, col: number, ids: { f: number },
-): Dict[] {
+function blocksFromLines(lines: Line[], pageNo: number, col: number, ids: { f: number },): Dict[] {
   const ordered = lines.slice().sort((a, b) => (a.top - b.top) || (a.x0 - b.x0));
   const body = ordered.filter((l) => !l.figure);
   const sizes = body.map((l) => l.size).sort((a, b) => a - b);
   const base = sizes[Math.max(0, Math.floor(sizes.length * 0.3))] || 10;
   const left = body.length ? Math.min(...body.map((l) => l.x0)) : 0;
   const right = body.length ? Math.max(...body.map((l) => l.x1)) : 0;
-
   const blocks: Dict[] = [];
   interface Cur {
     lines: string[];
@@ -852,7 +739,6 @@ function blocksFromLines(
     }
     cur = null;
   };
-
   for (const ln of ordered) {
     if (ln.figure) {
       flush();
@@ -877,18 +763,13 @@ function blocksFromLines(
       const prev = cur.lines[cur.lines.length - 1] ?? "";
       const hyphen = /[-\u00ad]$/.test(prev);
       const bullet = /^\s*([•·\-–—*]|\(?\d+[.)])\s/.test(cur.lines[0] ?? "");
-      let same = !disjoint && (hyphen || (
-        gap <= Math.max(3.5, 0.8 * base)
-        && ln.size < base * 1.35 && cur.size < base * 1.35
-        && !(indent && gap > 0.25 * base && !bullet)
+      let same = !disjoint && (hyphen || (gap <= Math.max(3.5, 0.8 * base)
+        && ln.size < base * 1.35 && cur.size < base * 1.35 && !(indent && gap > 0.25 * base && !bullet)
         && !(shortPrev && gap > 0.5 * base && !bullet)
       ));
       // 二维公式（分式 / 多重求和）：分子、分母、编号紧挨着，字号还可能不同；
       // 两行都是纯公式就并进同一块，后面的 formula 判定才能裁出完整一张图。
-      if (!same && !disjoint && gap <= Math.max(6, 0.9 * base)
-        && lineIsMathy(prev) && lineIsMathy(text)) {
-        same = true;
-      }
+      if (!same && !disjoint && gap <= Math.max(6, 0.9 * base) && lineIsMathy(prev) && lineIsMathy(text)) same = true;
       if (same) {
         // 同一视觉行被切成多段（词间大间距）时只扩行带，不算新行，
         // 否则前端按行数反推行距会把字号压得极小。
@@ -909,15 +790,13 @@ function blocksFromLines(
       flush();
     }
     cur = {
-      lines: [text], size: ln.size, rows: 1,
-      x0: ln.x0, x1: ln.x1, top: ln.top, bottom: ln.bottom, lastX1: ln.x1,
+      lines: [text], size: ln.size, rows: 1, x0: ln.x0, x1: ln.x1, top: ln.top, bottom: ln.bottom, lastX1: ln.x1,
       repaired: !!ln.repaired,
     };
   }
   flush();
   return blocks;
 }
-
 /** 把纵向重叠的行段缝成视觉行：上标 / 下标 / 字体切换会让同一行碎成多段。 */
 /** 两个行段的文本项在水平方向紧贴（上标 / 根号紧挨前一个字形）。 */
 function itemsAdjacent(a: Line, b: Line): boolean {
@@ -935,7 +814,6 @@ function itemsAdjacent(a: Line, b: Line): boolean {
   }
   return false;
 }
-
 /** 上标 / 根号这类小碎片：字号或高度明显偏小，或基线明显偏移。 */
 function scriptFragment(a: Line, b: Line): boolean {
   const ha = a.bottom - a.top;
@@ -946,7 +824,6 @@ function scriptFragment(a: Line, b: Line): boolean {
   const shifted = Math.abs(a.y - b.y) > Math.max(a.size, b.size) * 1.2;
   return short && (smaller || shifted) && b.text.trim().length > a.text.trim().length;
 }
-
 /** 统计一行每个文本项在行文本里的起始偏移（用于把上标 / 根号插回正确字间位置）。 */
 function itemTextOffsets(line: Line): { text: string; starts: number[] } {
   const items = line.items ?? [];
@@ -959,16 +836,13 @@ function itemTextOffsets(line: Line): { text: string; starts: number[] } {
     let piece = it.str;
     if (text) {
       const gap = it.x - lastX;
-      if (gap > Math.max(1, line.size * 0.2) && !/\s$/.test(text) && !/^\s/.test(piece)) {
-        piece = " " + piece;
-      }
+      if (gap > Math.max(1, line.size * 0.2) && !/\s$/.test(text) && !/^\s/.test(piece)) piece = " " + piece;
     }
     text += piece;
     lastX = it.x + it.width;
   }
   return { text, starts };
 }
-
 /**
  * 把上标 / 根号这类「独立成行的小碎片」按字形位置插回基行文本。
  *
@@ -1005,9 +879,7 @@ function attachScriptFragments(lines: Line[]): Line[] {
       let off = 0;
       for (let i = 0; i < ownerItems.length; i += 1) {
         const it = ownerItems[i]!;
-        if (it.x + it.width <= fid.x + 1.6) {
-          off = rec.starts[i]! + it.str.length;
-        }
+        if (it.x + it.width <= fid.x + 1.6) off = rec.starts[i]! + it.str.length;
       }
       return { frag, off, fid };
     }).sort((a, b) => (a.off - b.off) || (a.frag.x0 - b.frag.x0));
@@ -1017,8 +889,7 @@ function attachScriptFragments(lines: Line[]): Line[] {
       const off = m.off + shift;
       let piece = m.frag.text.trim();
       const em = Number(m.fid.fontSize) || 10;
-      if (/^[23]$/.test(piece) && m.fid.y - owner.y > em * 0.25
-        && /[A-Za-z)\]]$/.test(text.slice(0, off))) {
+      if (/^[23]$/.test(piece) && m.fid.y - owner.y > em * 0.25 && /[A-Za-z)\]]$/.test(text.slice(0, off))) {
         piece = piece === "2" ? "²" : "³";
       }
       text = text.slice(0, off) + piece + text.slice(off);
@@ -1035,7 +906,6 @@ function attachScriptFragments(lines: Line[]): Line[] {
   }
   return sorted.filter((l) => !used.has(l));
 }
-
 function stitchRows(lines: Line[], boundary: number | null): Line[] {
   const body = lines.slice().sort((a, b) => (a.top - b.top) || (a.x0 - b.x0));
   const parent = body.map((_, i) => i);
@@ -1052,8 +922,7 @@ function stitchRows(lines: Line[], boundary: number | null): Line[] {
     const b = find(j);
     if (a !== b) parent[b] = a;
   };
-  const wide = (s: Line): boolean => (
-    boundary !== null && s.x0 < boundary - 2 && s.x1 > boundary + 2
+  const wide = (s: Line): boolean => (boundary !== null && s.x0 < boundary - 2 && s.x1 > boundary + 2
   );
   for (let i = 0; i < body.length; i += 1) {
     const a = body[i]!;
@@ -1063,10 +932,7 @@ function stitchRows(lines: Line[], boundary: number | null): Line[] {
       if (b.bottom < a.top - 4) break;
       if (wide(b)) continue;
       // 有分栏时不能跨过分界缝合：左右两栏的行经常在同一高度
-      if (boundary !== null
-        && ((a.x0 + a.x1) / 2 < boundary) !== ((b.x0 + b.x1) / 2 < boundary)) {
-        continue;
-      }
+      if (boundary !== null && ((a.x0 + a.x1) / 2 < boundary) !== ((b.x0 + b.x1) / 2 < boundary)) continue;
       const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       const h = Math.min(a.bottom - a.top, b.bottom - b.top);
       const tall = Math.max(a.bottom - a.top, b.bottom - b.top);
@@ -1102,30 +968,21 @@ function stitchRows(lines: Line[], boundary: number | null): Line[] {
       } else {
         const gap = s.x0 - lastX;
         let piece = s.text;
-        if (gap > Math.max(1, s.size * 0.2)
-          && !/\s$/.test(text) && !/^\s/.test(piece)) {
-          piece = " " + piece;
-        }
+        if (gap > Math.max(1, s.size * 0.2) && !/\s$/.test(text) && !/^\s/.test(piece)) piece = " " + piece;
         text += piece;
       }
       lastX = s.x1;
     }
     const fixed = repairMathText(text);
     out.push({
-      y: sorted[0]!.y,
-      size: size || 10,
-      lastX: Math.max(...sorted.map((s) => s.lastX)),
-      text: fixed,
-      x0: Math.min(...sorted.map((s) => s.x0)),
-      x1: Math.max(...sorted.map((s) => s.x1)),
-      top: Math.min(...sorted.map((s) => s.top)),
-      bottom: Math.max(...sorted.map((s) => s.bottom)),
+      y: sorted[0]!.y, size: size || 10, lastX: Math.max(...sorted.map((s) => s.lastX)), text: fixed,
+      x0: Math.min(...sorted.map((s) => s.x0)), x1: Math.max(...sorted.map((s) => s.x1)),
+      top: Math.min(...sorted.map((s) => s.top)), bottom: Math.max(...sorted.map((s) => s.bottom)),
       repaired: fixed !== text || sorted.some((s) => s.repaired),
     });
   }
   return out.sort((a, b) => (a.top - b.top) || (a.x0 - b.x0));
 }
-
 /**
  * 一页的 text items + 图表 rect → 阅读流块。
  *
@@ -1133,19 +990,13 @@ function stitchRows(lines: Line[], boundary: number | null): Line[] {
  * 常被误算成右栏，导致正文与公式左右分家。判定成立后按「横向带 → 带内左/右栏」
  * 重排；整宽元素（标题 / 跨栏图）单独成带，图表跟着正文顺序走。
  */
-function pageBlocks(
-  items: TextItem[], pageNo: number, pageH: number, pageW: number, figures: number[][] = [],
-): Dict[] {
+function pageBlocks(items: TextItem[], pageNo: number, pageH: number, pageW: number, figures: number[][] = [],): Dict[] {
   const clean = filterHiddenItems(items.filter((it) => it && typeof it.str === "string"));
-  const bodyLines = attachScriptFragments(
-    buildLines(clean, pageH).filter((l) => l.text.trim()),
-  );
+  const bodyLines = attachScriptFragments(buildLines(clean, pageH).filter((l) => l.text.trim()),);
   const ids = { f: 0 };
-  const figLines: Line[] = figures
-    .filter((r) => Array.isArray(r) && r.length === 4)
+  const figLines: Line[] = figures.filter((r) => Array.isArray(r) && r.length === 4)
     .map((r) => ({
-      y: 0, size: 0, lastX: r[2], text: "",
-      x0: r[0], x1: r[2], top: r[1], bottom: r[3], figure: true,
+      y: 0, size: 0, lastX: r[2], text: "", x0: r[0], x1: r[2], top: r[1], bottom: r[3], figure: true,
     }));
   const boundary = columnBoundary(bodyLines, pageW);
   // 分界判定用未缝合的行段（和 3.5.2 一致），排版前再缝上标 / 公式碎片
@@ -1166,8 +1017,7 @@ function pageBlocks(
   let cursor = 0;
   for (const w of wide) {
     bands.push({
-      wide: false,
-      rows: narrow.filter((r) => r.top >= cursor - 0.5 && r.top < w.top - 0.5),
+      wide: false, rows: narrow.filter((r) => r.top >= cursor - 0.5 && r.top < w.top - 0.5),
     });
     bands.push({ wide: true, rows: [w] });
     cursor = w.bottom;
@@ -1187,36 +1037,23 @@ function pageBlocks(
   }
   return out;
 }
-
 // ---------------------------------------------------------------- 图表块
-
 type Mat = [number, number, number, number, number, number];
-
 /** pdf.js 的矩阵复合：先 m1 后 m2（与 Util.transform 一致）。 */
 function matMul(m1: Mat, m2: Mat): Mat {
-  return [
-    m1[0] * m2[0] + m1[2] * m2[1],
-    m1[1] * m2[0] + m1[3] * m2[1],
-    m1[0] * m2[2] + m1[2] * m2[3],
-    m1[1] * m2[2] + m1[3] * m2[3],
-    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
-    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
-  ] as Mat;
+  return [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5], ] as Mat;
 }
-
 function matApply(m: Mat, x: number, y: number): [number, number] {
   return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 }
-
 /**
  * 从页面绘制指令里找出被绘制的图片区域，产出 figure 块（page + rect）。
  *
  * 前端按 page / rect 懒裁图显示（`/api/reader/crop`），所以这里不需要解码图片；
  * 只跟踪 CTM 把单位方框映射回页面坐标，过滤掉图标级的小图与整页背景。
  */
-async function pageFigures(
-  page: PageLike, pageNo: number, pageH: number, pageW: number,
-): Promise<Dict[]> {
+async function pageFigures(page: PageLike, pageNo: number, pageH: number, pageW: number,): Promise<Dict[]> {
   if (typeof page.getOperatorList !== "function") return [];
   let ops: { fnArray: number[]; argsArray: unknown[][] };
   try {
@@ -1244,12 +1081,8 @@ async function pageFigures(
       if (Array.isArray(a) && a.length === 6) ctm = matMul(ctm, a);
       continue;
     }
-    if (fn !== OPS.paintImageXObject && fn !== OPS.paintInlineImageXObject
-        && fn !== OPS.paintImageMaskXObject) {
-      continue;
-    }
-    const pts = [matApply(ctm, 0, 0), matApply(ctm, 1, 0),
-      matApply(ctm, 0, 1), matApply(ctm, 1, 1)];
+    if (fn !== OPS.paintImageXObject && fn !== OPS.paintInlineImageXObject && fn !== OPS.paintImageMaskXObject) continue;
+    const pts = [matApply(ctm, 0, 0), matApply(ctm, 1, 0), matApply(ctm, 0, 1), matApply(ctm, 1, 1)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     const x0 = Math.max(0, Math.min(...xs));
@@ -1266,15 +1099,13 @@ async function pageFigures(
     seen.add(key);
     const block: Dict = {
       id: `p${pageNo}f${out.length + 1}`, page: pageNo, kind: "figure",
-      text: "", size: 0, lines: 0, col: 0,
-      rect, parts: [{ page: pageNo, rect }],
+      text: "", size: 0, lines: 0, col: 0, rect, parts: [{ page: pageNo, rect }],
     };
     out.push(block);
     if (out.length >= 30) break;
   }
   return out;
 }
-
 /**
  * 标题判定：相对整页正文字号；编号章节允许与正文同号。
  * 结尾只看句号/问号/叹号：标题常以冒号结尾（「...{1,...,n}:」）。
@@ -1289,32 +1120,23 @@ function looksHeading(text: string, size: number, base: number, lines: number): 
   const sizeOk = size >= base * 1.05;
   const titleBig = size >= base * 1.25;
   const upperWords = words.filter((w) => w === w.toUpperCase() && w.length >= 2).length;
-  const plainOk = text.length <= 80 && words.length >= 1 && lines <= 2
-    && mathRatio(text) < 0.15
-    && nums.length < 3 && letterDensity >= 0.45
-    && !text.includes("@") && !LATEX_SRC_RE.test(text)
-    && !HEAD_MATH_RE.test(text)
-    && !/\[\d+\]/.test(text)
-    && !HEAD_PROSE_RE.test(text)
-    && !HEAD_END_FUNC_RE.test(text)
-    && !(text.length < 8 && words.length <= 2)
-    && !(upperWords >= 3 && words.length <= 6)
-    && !(/[A-Z]{2,}/.test(text) && words.length <= 6)
-    && !text.includes(" / ")
+  const plainOk = text.length <= 80 && words.length >= 1 && lines <= 2 && mathRatio(text) < 0.15
+    && nums.length < 3 && letterDensity >= 0.45 && !text.includes("@") && !LATEX_SRC_RE.test(text)
+    && !HEAD_MATH_RE.test(text) && !/\[\d+\]/.test(text)
+    && !HEAD_PROSE_RE.test(text) && !HEAD_END_FUNC_RE.test(text)
+    && !(text.length < 8 && words.length <= 2) && !(upperWords >= 3 && words.length <= 6)
+    && !(/[A-Z]{2,}/.test(text) && words.length <= 6) && !text.includes(" / ")
     && !/[.!?。！？;；,，]$/.test(text);
   if (!plainOk || bullet) return false;
   if (sizeOk && !(/^[a-z]/.test(text) && !titleBig)) return true;
   // 编号章节允许字号等于正文；但要是纯叙述/公式就不算
   return numbered && !HEAD_MATH_RE.test(text);
 }
-
 /** 表格块（可能已把多行表格并成一段）：数字密、词少、不是正文句子。 */
 function looksTableBlock(text: string): boolean {
   const t = text || "";
   if (t.length > 2000 || CAPTION_RE.test(t)) return false;
-  if (/^(?:Theorem|Lemma|Definition|Corollary|Proposition|Remark|Example|Problem)\s+\d/i.test(t)) {
-    return false;
-  }
+  if (/^(?:Theorem|Lemma|Definition|Corollary|Proposition|Remark|Example|Problem)\s+\d/i.test(t)) return false;
   const nums = t.match(NUM_RE) ?? [];
   const words = t.match(WORD_RE) ?? [];
   const digits = Array.from(t).filter((c) => /[0-9]/.test(c)).length;
@@ -1327,7 +1149,6 @@ function looksTableBlock(text: string): boolean {
   // 普通正文里也会出现公式 / 年份；只有「数字 token 明显多于词」才算表格
   return nums.length >= words.length * 2;
 }
-
 /** 本页正文基准字号：取「有实际内容的 text 块」里字符数最多的字号，避免公式碎片拉低。 */
 function pageBodyBase(blocks: Dict[]): number {
   const weighted: Array<[number, number]> = [];
@@ -1341,14 +1162,11 @@ function pageBodyBase(blocks: Dict[]): number {
   }
   const best = weightedMode(weighted, 0);
   if (best > 0) return best;
-  const all = blocks
-    .filter((b) => String(b["text"] ?? "").trim())
-    .map((b) => Number(b["size"]) || 0)
-    .filter((n) => n > 0)
+  const all = blocks.filter((b) => String(b["text"] ?? "").trim())
+    .map((b) => Number(b["size"]) || 0).filter((n) => n > 0)
     .sort((a, b) => a - b);
   return all[Math.max(0, Math.floor(all.length * 0.5))] || 10;
 }
-
 /**
  * 每页块分类（对齐 3.5.2 的 _make_block）：
  * 公式 / 表格 / 列表 / 标题 / 图注 / 定理；这些 kind 决定翻译是否跳过。
@@ -1370,8 +1188,7 @@ function classifyBlocks(blocks: Dict[], pageBase: number): void {
     if (!bullet && /[\uf8f1\uf8f2\uf8f3\uf8f4]/.test(text)) {
       // 大括号字形（cases / 分段函数）在 PDF 里是私用区字符：整块裁原图最保真
       next = "formula";
-    } else if (!bullet && lines <= 1 && words.length <= 1
-      && text.length <= 120 && ratio >= 0.18) {
+    } else if (!bullet && lines <= 1 && words.length <= 1 && text.length <= 120 && ratio >= 0.18) {
       // 单行公式：几乎没有英文词、符号密度高
       next = "formula";
     } else if (!bullet && lines >= 2 && lines <= 8 && words.length <= 1
@@ -1390,9 +1207,7 @@ function classifyBlocks(blocks: Dict[], pageBase: number): void {
       next = "heading";
     }
     // 少数 PDF 的不可见层字符宽度正常，整块是 LaTeX 命令的标记 hidden，稍后丢掉
-    if ((text.match(/\\/g)?.length ?? 0) >= 2 && LATEX_SRC_RE.test(text)) {
-      next = "hidden";
-    }
+    if ((text.match(/\\/g)?.length ?? 0) >= 2 && LATEX_SRC_RE.test(text)) next = "hidden";
     b["kind"] = next;
     if (next === "heading") {
       b["level"] = (Number(b["size"]) || 0) >= pageBase * 1.45 ? 1 : 2;
@@ -1403,7 +1218,6 @@ function classifyBlocks(blocks: Dict[], pageBase: number): void {
     }
   }
 }
-
 /** 列表缩进：以本页正文最常见左边界为基准，按每级 ≈3% 页宽换算层级。 */
 function markListIndent(blocks: Dict[], pageW: number): void {
   const xs: number[] = [];
@@ -1431,7 +1245,6 @@ function markListIndent(blocks: Dict[], pageW: number): void {
     b["indent"] = Math.max(0, Math.min(3, Math.round((rect[0] - left) / unit)));
   }
 }
-
 /**
  * 论文标题常被 PDF 拆成 2–3 行、每行一个 heading（3.5.2 也一样）。
  * 合并回一块：目录 / 阅读流 / 译页只出现一个标题，译页两行字号也一致。
@@ -1449,14 +1262,12 @@ function mergeSplitHeadings(blocks: Dict[]): void {
   blocks.length = 0;
   blocks.push(...out);
 }
-
 function blockRect(b: Dict): number[] | null {
   const r = b["rect"];
   if (!Array.isArray(r) || r.length !== 4) return null;
   const vals = r.map(Number);
   return vals.every((v) => Number.isFinite(v)) ? vals : null;
 }
-
 function canMergeHeading(prev: Dict, cur: Dict): boolean {
   if (prev["kind"] !== "heading" || cur["kind"] !== "heading") return false;
   if (Number(prev["page"]) !== Number(cur["page"])) return false;
@@ -1478,15 +1289,12 @@ function canMergeHeading(prev: Dict, cur: Dict): boolean {
   const minW = Math.min(a[2]! - a[0]!, b[2]! - b[0]!);
   return minW > 0 && overlap >= minW * 0.3;
 }
-
 function mergeHeading(prev: Dict, cur: Dict): void {
   const a = blockRect(prev)!;
   const b = blockRect(cur)!;
   const text = `${String(prev["text"]).trim()} ${String(cur["text"]).trim()}`;
-  const rect = [
-    round2(Math.min(a[0]!, b[0]!)), round2(Math.min(a[1]!, b[1]!)),
-    round2(Math.max(a[2]!, b[2]!)), round2(Math.max(a[3]!, b[3]!)),
-  ];
+  const rect = [round2(Math.min(a[0]!, b[0]!)), round2(Math.min(a[1]!, b[1]!)),
+    round2(Math.max(a[2]!, b[2]!)), round2(Math.max(a[3]!, b[3]!)), ];
   prev["text"] = text;
   prev["rect"] = rect;
   prev["size"] = round1(Math.max(Number(prev["size"]) || 0, Number(cur["size"]) || 0));
@@ -1497,19 +1305,14 @@ function mergeHeading(prev: Dict, cur: Dict): void {
   const ca = prev["cover_rect"];
   const cb = cur["cover_rect"];
   if (Array.isArray(ca) && ca.length === 4 && Array.isArray(cb) && cb.length === 4) {
-    prev["cover_rect"] = [
-      round2(Math.min(Number(ca[0]), Number(cb[0]))),
-      round2(Math.min(Number(ca[1]), Number(cb[1]))),
-      round2(Math.max(Number(ca[2]), Number(cb[2]))),
-      round2(Math.max(Number(ca[3]), Number(cb[3]))),
-    ];
+    prev["cover_rect"] = [round2(Math.min(Number(ca[0]), Number(cb[0]))), round2(Math.min(Number(ca[1]), Number(cb[1]))),
+      round2(Math.max(Number(ca[2]), Number(cb[2]))), round2(Math.max(Number(ca[3]), Number(cb[3]))), ];
   } else {
     delete prev["cover_rect"];
   }
   prev["id"] = blockId(Number(prev["page"]), rect, text);
   delete prev["tkey"];
 }
-
 /**
  * References / Bibliography 之后的条目标成 ref：只显示原文，不送翻译。
  * 标题本身若单独成行则保留 heading；被粘上首条文献的整块标成 ref。
@@ -1549,7 +1352,6 @@ function markReferenceBlocks(blocks: Dict[]): void {
     b["role"] = "";
   }
 }
-
 /**
  * 摘要之前的作者 / 单位 / 邮箱 / 收稿日期标成 meta：不翻译、不进章节。
  * 标题按「front matter 里最大字号的 heading」保留（可能被拆成两行）。
@@ -1568,8 +1370,7 @@ function markFrontMatter(blocks: Dict[]): void {
   const front = blocks.slice(0, absI);
   let ref: Dict | null = null;
   for (const b of front) {
-    if (b["kind"] !== "hidden"
-      && !META_SKIP_RE.test(String(b["text"] ?? "").trim())) {
+    if (b["kind"] !== "hidden" && !META_SKIP_RE.test(String(b["text"] ?? "").trim())) {
       ref = b;
       break;
     }
@@ -1580,17 +1381,14 @@ function markFrontMatter(blocks: Dict[]): void {
   const refRect = ref["rect"] as number[] | undefined;
   if (refRect && refRect.length === 4) prevBottom = refRect[3];
   for (const b of front) {
-    if (b === ref || b["kind"] === "hidden"
-      || b["kind"] === "figure" || b["kind"] === "formula") continue;
+    if (b === ref || b["kind"] === "hidden" || b["kind"] === "figure" || b["kind"] === "formula") continue;
     const text = String(b["text"] ?? "").trim();
     const r = b["rect"] as number[] | undefined;
     const gap = r && r.length === 4 && prevBottom !== null ? r[1] - prevBottom : null;
     const size = Number(b["size"]) || 0;
-    const titleLike = (b["kind"] === "heading" || b["kind"] === "text")
-      && refSize > 0 && gap !== null
+    const titleLike = (b["kind"] === "heading" || b["kind"] === "text") && refSize > 0 && gap !== null
       // 有些模板把标题两行放在同一个 y 上（上下行矩形重叠），gap 会是负数
-      && -2 * refSize <= gap && gap <= 1.8 * Math.max(refSize, size)
-      && refSize * 0.7 <= size && size <= refSize * 1.6
+      && -2 * refSize <= gap && gap <= 1.8 * Math.max(refSize, size) && refSize * 0.7 <= size && size <= refSize * 1.6
       && !text.includes("@");
     if (titleLike) {
       // 标题被拆行时第二行常以 "a / of / for" 开头，字号又与正文接近，
@@ -1624,7 +1422,6 @@ function markFrontMatter(blocks: Dict[]): void {
     }
   }
 }
-
 /** 丢掉水印 / 页眉页脚 / 跨页重复短文本；保留图表与公式块。返回过滤数量。 */
 function cleanMetaBlocks(blocks: Dict[], sizes: number[][]): number {
   const repeated = new Map<string, Set<number>>();
@@ -1656,8 +1453,7 @@ function cleanMetaBlocks(blocks: Dict[], sizes: number[][]): number {
       continue;
     }
     // 单位 / 邮箱行即使漏到正文区也不翻译、不占阅读流
-    if ((kind === "heading" || kind === "text" || kind === "list")
-      && text.length <= 140 && AFFIL_RE.test(text)
+    if ((kind === "heading" || kind === "text" || kind === "list") && text.length <= 140 && AFFIL_RE.test(text)
       && !/[.。!?！？]$/.test(text)) {
       filtered += 1;
       continue;
@@ -1665,8 +1461,7 @@ function cleanMetaBlocks(blocks: Dict[], sizes: number[][]): number {
     const rect = b["rect"] as number[] | undefined;
     const page = Number(b["page"]) || 0;
     if (rect && rect.length === 4 && page > 0 && page <= sizes.length && text.length <= 90
-      && (kind === "text" || kind === "heading"
-        || kind === "list" || kind === "table" || kind === "ref")) {
+      && (kind === "text" || kind === "heading" || kind === "list" || kind === "table" || kind === "ref")) {
       const ph = Number(sizes[page - 1]?.[1]) || 0;
       if (ph && (rect[3] < ph * 0.055 || rect[1] > ph * 0.925)) {
         filtered += 1;
@@ -1684,16 +1479,13 @@ function cleanMetaBlocks(blocks: Dict[], sizes: number[][]): number {
   blocks.push(...out);
   return filtered;
 }
-
 interface PageLike {
   getViewport(opts: { scale: number }): { width: number; height: number };
   getOperatorList?(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
 }
-
 /** 从首页 text items 里取 DOI：允许 DOI 被拆成同一行上的多个 run。 */
 function doiFromItems(items: TextItem[]): string {
-  const sorted = items.filter((it) => it.str.trim())
-    .sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const sorted = items.filter((it) => it.str.trim()).sort((a, b) => (b.y - a.y) || (a.x - b.x));
   for (let i = 0; i < sorted.length; i += 1) {
     const m = /10\.\d{4,9}\//.exec(sorted[i].str);
     if (!m) continue;
@@ -1717,17 +1509,12 @@ function doiFromItems(items: TextItem[]): string {
   }
   return "";
 }
-
 /**
  * 从 PDF 内嵌信息 + 首页文本里补文献元数据（标题 / 作者 / 年份 / DOI / 摘要）。
  *
  * 只做「填空白」：用户在批注/文献面板里手填过的字段不会被覆盖。
  */
-async function extractDocMeta(
-  pdf: unknown,
-  blocks: Dict[],
-  pageItems: TextItem[] = [],
-): Promise<Dict> {
+async function extractDocMeta(pdf: unknown, blocks: Dict[], pageItems: TextItem[] = [],): Promise<Dict> {
   const out: Dict = { title: "", authors: [] as string[], year: 0, venue: "", doi: "", abstract: "" };
   try {
     const fn = (pdf as { getMetadata?: () => Promise<unknown> }).getMetadata;
@@ -1738,8 +1525,7 @@ async function extractDocMeta(
     if (title) out["title"] = title.slice(0, 400);
     const author = String(info["Author"] ?? "").trim();
     if (author) {
-      out["authors"] = author.split(/[;,；、]/).map((s) => s.trim())
-        .filter(Boolean).slice(0, 8);
+      out["authors"] = author.split(/[;,；、]/).map((s) => s.trim()).filter(Boolean).slice(0, 8);
     }
     const created = String(info["CreationDate"] ?? "");
     const ym = /(?:19|20)\d{2}/.exec(created);
@@ -1747,14 +1533,12 @@ async function extractDocMeta(
   } catch {
     /* 元数据读不到就只靠首页文本 */
   }
-
   // 首页文本行：优先用原始 text item 重建（按 y 聚行、行内按 x 排列），
   // 避免版式分块把跨栏的长行（如摘要里的 DOI）拆到两个块里。
   const lines: string[] = [];
   if (pageItems.length) {
     const rows: Array<{ y: number; parts: Array<{ x: number; t: string }> }> = [];
-    const sorted = pageItems.filter((it) => it.str.trim())
-      .sort((a, b) => (b.y - a.y) || (a.x - b.x));
+    const sorted = pageItems.filter((it) => it.str.trim()).sort((a, b) => (b.y - a.y) || (a.x - b.x));
     for (const it of sorted) {
       const last = rows[rows.length - 1];
       if (last && Math.abs(last.y - it.y) <= Math.max(2, (it.height || 10) * 0.6)) {
@@ -1764,16 +1548,13 @@ async function extractDocMeta(
       }
     }
     for (const row of rows) {
-      const text = row.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(" ")
-        .replace(/\s+/g, " ").trim();
+      const text = row.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(" ").replace(/\s+/g, " ").trim();
       if (text) lines.push(text);
     }
   }
   if (!lines.length) {
-    lines.push(...blocks
-      .filter((b) => Number(b["page"]) === 1)
-      .map((b) => String(b["text"] ?? "").trim())
-      .filter(Boolean));
+    lines.push(...blocks.filter((b) => Number(b["page"]) === 1)
+      .map((b) => String(b["text"] ?? "").trim()).filter(Boolean));
   }
   if (!out["title"]) {
     const cand = lines.find((t) => t.length >= 6 && t.length <= 200 && !/[。！？]$/.test(t));
@@ -1785,8 +1566,7 @@ async function extractDocMeta(
     const cand = next.find((t) => t.length <= 120 && /[A-Za-z\u4e00-\u9fff]/.test(t)
       && !/[。！？]/.test(t) && !/^(abstract|摘要|关键词|keywords)\b/i.test(t));
     if (cand) {
-      out["authors"] = cand.split(/[,，;；、]/).map((s) => s.trim())
-        .filter(Boolean).slice(0, 8);
+      out["authors"] = cand.split(/[,，;；、]/).map((s) => s.trim()).filter(Boolean).slice(0, 8);
     }
   }
   const joined = lines.join("\n");
@@ -1817,13 +1597,9 @@ async function extractDocMeta(
   }
   return out;
 }
-
 const OCR_MAX_PAGES = 60;
-
 /** 把扫描页交给与附件/能力共用的 ocrPdf，生成阅读流块（rect 为空，不参与版式还原）。 */
-async function ocrScanBlocks(
-  data: Uint8Array,
-  pages: number[],
+async function ocrScanBlocks(data: Uint8Array, pages: number[],
 ): Promise<{ blocks: Dict[]; done: number[]; warns: string[] }> {
   const blocks: Dict[] = [];
   const done: number[] = [];
@@ -1845,8 +1621,7 @@ async function ocrScanBlocks(
           .update(`ocr|${pageNo}|${i}|${para.slice(0, 60)}`, "utf8").digest("hex").slice(0, 10);
         const block: Dict = {
           id: bid, page: pageNo, kind: head ? "heading" : "text", col: 0,
-          rect: [], text: para, ttext: para, size: head ? 15 : 12,
-          level: head ? 2 : undefined, math: {}, parts: [],
+          rect: [], text: para, ttext: para, size: head ? 15 : 12, level: head ? 2 : undefined, math: {}, parts: [],
         };
         annotateFormula(block, para);
         blocks.push(block);
@@ -1858,14 +1633,8 @@ async function ocrScanBlocks(
   }
   return { blocks, done, warns };
 }
-
 /** 解析整份 PDF，返回 {version,key,name,pages,blocks,scan_pages,...}。 */
-async function parsePdf(
-  absPath: string,
-  force = false,
-  relName = "",
-  opts: { ocr?: boolean } = {},
-): Promise<Dict> {
+async function parsePdf(absPath: string, force = false, relName = "", opts: { ocr?: boolean } = {},): Promise<Dict> {
   const wantOcr = Boolean(opts.ocr);
   const key = docKey(absPath);
   if (!force && !wantOcr) {
@@ -1890,8 +1659,7 @@ async function parsePdf(
       let pageW = 595;
       let page: PageLike | null = null;
       try {
-        page = await (pdf as unknown as { getPage(n: number): Promise<PageLike> })
-          .getPage(i + 1);
+        page = await (pdf as unknown as { getPage(n: number): Promise<PageLike> }).getPage(i + 1);
         const vp = page.getViewport({ scale: 1 });
         pageH = vp.height || pageH;
         pageW = vp.width || pageW;
@@ -1907,10 +1675,7 @@ async function parsePdf(
           /* 图表识别失败不影响正文 */
         }
       }
-      const got = pageBlocks(
-        (items[i] ?? []) as TextItem[], i + 1, pageH, pageW,
-        figs.map((f) => f["rect"] as number[]),
-      );
+      const got = pageBlocks((items[i] ?? []) as TextItem[], i + 1, pageH, pageW, figs.map((f) => f["rect"] as number[]),);
       if (!got.length) scanPages.push(i + 1);
       // 标题 / 公式 / 表格按「本页正文基准字号」判定，跨页字号差异不会串味
       const pageBase = pageBodyBase(got);
@@ -1938,17 +1703,8 @@ async function parsePdf(
     const filtered = cleanMetaBlocks(blocks, sizes);
     const docMeta = await extractDocMeta(pdf, blocks, (items[0] ?? []) as TextItem[]);
     const meta: Dict = {
-      version: TS_SCHEMA_VERSION,
-      key,
-      name: relName ? basename(relName) : basename(absPath),
-      pages: totalPages,
-      parsed_pages: n,
-      sizes,
-      scan_pages: remainingScan,
-      filtered,
-      blocks,
-      doc_meta: docMeta,
-      file_type: "pdf",
+      version: TS_SCHEMA_VERSION, key, name: relName ? basename(relName) : basename(absPath), pages: totalPages,
+      parsed_pages: n, sizes, scan_pages: remainingScan, filtered, blocks, doc_meta: docMeta, file_type: "pdf",
     };
     if (ocrDone.length) meta["ocr_used"] = ocrDone;
     if (remainingScan.length && remainingScan.length === n) {
@@ -1968,25 +1724,17 @@ async function parsePdf(
     }
   }
 }
-
 // ---------------------------------------------------------------- Word / PPT
-
 /**
  * 把 docx / pptx 抽成阅读流块（没有原页图像，纯文本重排）。
  *
  * 复用 PDF 阅读流的块结构，翻译 / 划词提问 / 批注都不用改；
  * 页号是「每 10 段一页」的伪分页，只用于目录跳转与进度显示。
  */
-export async function parseDoc(
-  absPath: string,
-  force = false,
-  relName = "",
-): Promise<Dict> {
+export async function parseDoc(absPath: string, force = false, relName = "",): Promise<Dict> {
   const ext = extname(absPath).toLowerCase();
   const fileType = ext.replace(/^\./, "");
-  if (fileType !== "docx" && fileType !== "pptx") {
-    throw new ReaderError("只能解析 Word / PPT 文档");
-  }
+  if (fileType !== "docx" && fileType !== "pptx") throw new ReaderError("只能解析 Word / PPT 文档");
   const key = docKey(absPath);
   if (!force) {
     const cached = readBlocksCache(key, fileType);
@@ -2005,18 +1753,14 @@ export async function parseDoc(
   }
   // 先按空行分段；段数太少说明是逐行文本，再退回按行切
   let paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  if (paras.length < 3) {
-    paras = text.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
-  }
+  if (paras.length < 3) paras = text.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
   const blocks: Dict[] = paras.map((para, i) => {
     const page = Math.floor(i / DOC_PARAGRAPHS_PER_PAGE) + 1;
-    const head = Array.from(para).length <= 70
-      && !/[。.:：;；,，]$/.test(para);
+    const head = Array.from(para).length <= 70 && !/[。.:：;；,，]$/.test(para);
     const bid = "d" + createHash("sha1")
       .update(`${i}|${para.slice(0, 60)}`, "utf8").digest("hex").slice(0, 10);
     const block: Dict = {
-      id: bid, page, kind: head ? "heading" : "text", col: 0,
-      rect: [], text: para, ttext: para, size: head ? 15 : 12,
+      id: bid, page, kind: head ? "heading" : "text", col: 0, rect: [], text: para, ttext: para, size: head ? 15 : 12,
       level: head ? 2 : undefined, math: {}, parts: [],
     };
     // 公式块没有原页坐标（rect 缺省），导出侧会直接用 latex
@@ -2026,32 +1770,23 @@ export async function parseDoc(
   const pages = blocks.length ? Number(blocks[blocks.length - 1]["page"]) : 1;
   const meta: Dict = {
     version: TS_SCHEMA_VERSION, key, name, pages, parsed_pages: pages,
-    sizes: Array.from({ length: pages }, () => [595, 842]),
-    scan_pages: [], filtered: 0, blocks, file_type: fileType,
+    sizes: Array.from({ length: pages }, () => [595, 842]), scan_pages: [], filtered: 0, blocks, file_type: fileType,
     warn: warn ? `${DOC_LAYOUT_WARN}；${warn}` : DOC_LAYOUT_WARN,
   };
   enrichStructure(meta);
   writeBlocksCache(key, meta);
   return meta;
 }
-
 /** 按扩展名选择解析器：PDF 走版面重建，docx / pptx 走纯文本阅读流。 */
-export async function parseDocument(
-  absPath: string,
-  force = false,
-  relName = "",
-  opts: { ocr?: boolean } = {},
+export async function parseDocument(absPath: string, force = false, relName = "", opts: { ocr?: boolean } = {},
 ): Promise<Dict> {
   const ext = extname(absPath).toLowerCase();
   if (ext === ".pdf") return parsePdf(absPath, force, relName, opts);
   if (ext === ".docx" || ext === ".pptx") return parseDoc(absPath, force, relName);
   throw new ReaderError("只能打开 PDF / Word / PPT 文件");
 }
-
 // ---------------------------------------------------------------- 全文查找
-
 const SEARCH_SKIP_RE = /[\s\u200b-\u200d\ufeff\u00ad]/u;
-
 function searchNorm(s: unknown): string {
   let out = "";
   for (const ch of Array.from(String(s ?? ""))) {
@@ -2060,7 +1795,6 @@ function searchNorm(s: unknown): string {
   }
   return out;
 }
-
 /** 归一化命中后把位置映射回原文。 */
 function spanInText(text: string, needle: string): [number, number] | null {
   const chars: string[] = [];
@@ -2078,27 +1812,19 @@ function spanInText(text: string, needle: string): [number, number] | null {
   if (pos < 0) return null;
   return [idx[pos], idx[pos + needle.length - 1] + 1];
 }
-
 /** 在已解析的 blocks 里查子串；返回 {items,total,truncated}。 */
-export function searchBlocks(
-  meta: Dict,
-  q: unknown,
-  limit = 200,
-  perPage = 20,
-): Dict {
+export function searchBlocks(meta: Dict, q: unknown, limit = 200, perPage = 20,): Dict {
   const rows: Array<{ page: number; bid: string; text: string; norm: string }> = [];
   for (const b of (Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : [])) {
     if (b["kind"] === "figure") continue;
     const text = String(b["text"] ?? "");
     if (!text) continue;
     rows.push({
-      page: intOf(b["page"], 0), bid: String(b["id"] ?? ""),
-      text, norm: searchNorm(text),
+      page: intOf(b["page"], 0), bid: String(b["id"] ?? ""), text, norm: searchNorm(text),
     });
   }
   const needle = searchNorm(q);
   if (!needle) return { items: [], total: 0, truncated: false };
-
   const items: Dict[] = [];
   const per: Record<number, number> = {};
   let total = 0;
@@ -2116,19 +1842,15 @@ export function searchBlocks(
       + (right < row.text.length ? "…" : "");
     per[row.page] = (per[row.page] ?? 0) + 1;
     items.push({
-      page: row.page, block_id: row.bid,
-      quote: row.text.slice(s, e), snippet,
+      page: row.page, block_id: row.bid, quote: row.text.slice(s, e), snippet,
     });
   }
   return { items, total, truncated: total > items.length };
 }
-
 // ---------------------------------------------------------------- 裁图 / 公式识别
-
 export const CROP_SCALE = 3.0;
 const CROP_VERSION = 3;
 export const FORMULA_VERSION = 3;
-
 const FORMULA_PROMPT = "这是一篇学术论文里的一块数学公式截图（可能是一行，也可能是多行公式组）。"
   + "请只输出它的 LaTeX 源码，不要 $、不要代码块、不要解释。"
   + "多行公式用 \\begin{aligned} … \\end{aligned} 保持原来的换行与对齐；"
@@ -2136,20 +1858,13 @@ const FORMULA_PROMPT = "这是一篇学术论文里的一块数学公式截图�
   + "注意：向下取整是 \\lfloor … \\rfloor，不要写成 b√nc 之类的近似；"
   + "不要臆造命令或符号，看不清的地方宁可保守输出也不要用占位符；"
   + "如果图中不是数学公式，只输出 NOT_FORMULA。";
-
 function rectOf(raw: unknown): number[] | null {
   const vals = (Array.isArray(raw) ? raw : []).map(Number);
   if (vals.length !== 4 || vals.some((v) => !Number.isFinite(v))) return null;
   return vals;
 }
-
 /** 按 PDF 坐标（左上角原点的点单位）裁一块图。 */
-export async function cropPng(
-  absPath: string,
-  pageNo: number,
-  rect: unknown,
-  scale = CROP_SCALE,
-): Promise<Uint8Array> {
+export async function cropPng(absPath: string, pageNo: number, rect: unknown, scale = CROP_SCALE,): Promise<Uint8Array> {
   const vals = rectOf(rect);
   if (!vals) throw new ReaderError("参数不对");
   if (!Number.isFinite(pageNo) || pageNo < 1) throw new ReaderError("参数不对");
@@ -2159,12 +1874,10 @@ export async function cropPng(
     .digest("hex").slice(0, 20);
   const fp = join(dir, key + ".png");
   if (existsSync(fp)) return readFileSync(fp);
-
   let png: Uint8Array;
   try {
     png = await renderPageAsImage(new Uint8Array(readFileSync(absPath)), pageNo, {
-      scale, format: "png",
-      canvasImport: () => import("@napi-rs/canvas"),
+      scale, format: "png", canvasImport: () => import("@napi-rs/canvas"),
     });
   } catch (e) {
     throw new ReaderError(`渲染页面失败：${(e as Error).message}`);
@@ -2191,7 +1904,6 @@ export async function cropPng(
   }
   return out;
 }
-
 function cleanLatex(text: unknown): string {
   let t = String(text ?? "").trim();
   t = t.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "").trim();
@@ -2200,7 +1912,6 @@ function cleanLatex(text: unknown): string {
   t = t.replace(/^\\\[|\\\]$/g, "").trim();
   return t.replace(/\n/g, " ").trim();
 }
-
 /** 公式识别结果的硬校验：括号 / 环境必须成对，且不能混入中文说明。 */
 function latexSane(t: string): boolean {
   if (!t || t.length > 800) return false;
@@ -2220,7 +1931,6 @@ function latexSane(t: string): boolean {
   const ends = Array.from(t.matchAll(/\\end\s*\{([^{}]+)\}/g)).map((m) => m[1]).sort();
   return JSON.stringify(begins) === JSON.stringify(ends);
 }
-
 export function formulaAiAvailable(): boolean {
   try {
     return Boolean(getApiConf("chat")[0]);
@@ -2228,13 +1938,8 @@ export function formulaAiAvailable(): boolean {
     return false;
   }
 }
-
 /** 把一行公式的裁图交给视觉模型转成 LaTeX（结果按文档 + 坐标缓存）。 */
-export async function recognizeFormula(
-  absPath: string,
-  pageNo: number,
-  rect: unknown,
-): Promise<string> {
+export async function recognizeFormula(absPath: string, pageNo: number, rect: unknown,): Promise<string> {
   const vals = rectOf(rect);
   if (!vals || pageNo < 1) throw new ReaderError("参数不合法");
   const dir = join(DATA_DIR, "reader", docKey(absPath), "formulas");
@@ -2246,22 +1951,15 @@ export async function recognizeFormula(
     const data = readJsonFile(fp);
     if (String(data["latex"] ?? "").trim()) return String(data["latex"]);
   }
-  if (!formulaAiAvailable()) {
-    throw new ReaderError("没有配置可用的视觉/聊天模型，无法识别公式");
-  }
+  if (!formulaAiAvailable()) throw new ReaderError("没有配置可用的视觉/聊天模型，无法识别公式");
   const png = await cropPng(absPath, pageNo, vals);
   const dataUrl = "data:image/png;base64," + Buffer.from(png).toString("base64");
   const [apiKey, apiUrl, apiModel] = getApiConf("chat");
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel, source: "reader", maxTokens: 1200,
-      useLight: false, timeoutSec: 90,
-      messages: [{
-        role: "user",
-        content: [
-          { type: "text", text: FORMULA_PROMPT },
-          { type: "image_url", image_url: { url: dataUrl } },
+      apiKey, apiUrl, apiModel, source: "reader", maxTokens: 1200, useLight: false, timeoutSec: 90, messages: [{
+        role: "user", content: [{ type: "text", text: FORMULA_PROMPT }, { type: "image_url", image_url: { url: dataUrl } },
         ],
       }],
     });
@@ -2269,9 +1967,7 @@ export async function recognizeFormula(
     throw new ReaderError(`公式识别失败：${(e as Error).message}`);
   }
   const latex = cleanLatex(raw);
-  if (!latex || /^(?:NOT_FORMULA|❌|⚠️)/i.test(latex)) {
-    throw new ReaderError("这行不是可识别的公式");
-  }
+  if (!latex || /^(?:NOT_FORMULA|❌|⚠️)/i.test(latex)) throw new ReaderError("这行不是可识别的公式");
   if (latex.length > 800) throw new ReaderError("公式识别结果过长");
   if (!latexSane(latex)) throw new ReaderError("公式识别结果不完整（LaTeX 括号/环境不配对）");
   try {

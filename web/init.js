@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    第三方库异步就绪后的「补齐渲染」
    （首屏不等 CDN；库到位后再补公式 / 代码高亮 / 图表 / 图谱）
@@ -21,7 +20,27 @@ function onLibReady(name) {
   }
 }
 window.__onLibReady = onLibReady;
-
+/* 轨迹回放按需加载：保留 window.openTrajectory 入口，首次调用先拉 trajectory 组（css + js）再打开。
+   trajectory.js 加载后会用自己的实现覆盖这个包装函数；此后调用直接走真实实现。 */
+if (typeof window.openTrajectory !== 'function') {
+  window.openTrajectory = function (opts) {
+    const load = (typeof window.gmLoadGroup === 'function')
+      ? window.gmLoadGroup('trajectory')
+      : Promise.resolve();
+    return load.then(() => (typeof window.openTrajectory === 'function' ? window.openTrajectory(opts) : undefined
+    ));
+  };
+}
+/* 分享面板按需加载：同样保留 window.openSharePanel 入口，首次点击再拉 share.js。 */
+if (typeof window.openSharePanel !== 'function') {
+  window.openSharePanel = function (index) {
+    const load = (typeof window.gmLoadGroup === 'function')
+      ? window.gmLoadGroup('share')
+      : Promise.resolve();
+    return load.then(() => (typeof window.openSharePanel === 'function' ? window.openSharePanel(index) : undefined
+    ));
+  };
+}
 /* 自绘标题栏（仅 Electron 壳）：按钮走 preload 暴露的 window.gmWin。
    双击拖动区 = 最大化 / 还原；最大化状态由壳推送，用来切换「最大化 / 还原」图标。 */
 function bindTitlebar() {
@@ -49,7 +68,6 @@ function bindTitlebar() {
     });
   }
 }
-
 function upgradeMath() {
   if (!window.katex) return;
   document.querySelectorAll('code.math-pending').forEach((el) => {
@@ -68,7 +86,6 @@ function upgradeMath() {
     if (typeof clearMarkdownCache === 'function') clearMarkdownCache();
   } catch (e) { }
 }
-
 // 消息重新渲染时可能再次插入 math-pending（尤其是 KaTeX 晚于首屏加载）。
 // 监听 #chat，发现新的待渲染公式就补一次。
 let _mathUpgradeTimer = null;
@@ -98,19 +115,16 @@ function watchMathNodes() {
   const chatEl = document.getElementById('chat');
   if (chatEl) obs.observe(chatEl, { childList: true, subtree: true });
 }
-
 function upgradeCode() {
   /* hljs 就绪后交给 rich-media.js 的视口增强器：已经在视口里的代码块会立刻上色，
      视口外的等滚到再处理。**不要**在这里整窗高亮（那等于把按需高亮又改回全量，
      首屏 14 个代码块会被一次性刷成上万 span）。 */
   if (window.enhanceRichMedia) window.enhanceRichMedia(document);
 }
-
 /* Ctrl+Shift+V（Solo）：切换 AI 回复的「渲染 / 源码」。
    有选区时用选区所在的那条；否则用最后一条 AI 回复。 */
 function toggleChatRenderByKey() {
-  const rows = Array.prototype.slice.call(
-    document.querySelectorAll('#chat .msg.ai[data-idx]'));
+  const rows = Array.prototype.slice.call(document.querySelectorAll('#chat .msg.ai[data-idx]'));
   if (!rows.length) { toast('还没有可切换的 AI 回复'); return; }
   let row = null;
   try {
@@ -121,10 +135,7 @@ function toggleChatRenderByKey() {
         if (node.nodeType === 1 && node.classList && node.classList.contains('msg')) break;
         node = node.parentNode;
       }
-      if (node && node.nodeType === 1 && node.classList.contains('ai')
-          && node.dataset.idx !== undefined) {
-        row = node;
-      }
+      if (node && node.nodeType === 1 && node.classList.contains('ai') && node.dataset.idx !== undefined) row = node;
     }
   } catch (e) { /* 读不到选区就退回最后一条 */ }
   if (!row) row = rows[rows.length - 1];
@@ -134,7 +145,6 @@ function toggleChatRenderByKey() {
   }
   toggleRawView(row);
 }
-
 /* ============================================================
    独立缩放：编辑器（Monaco 字号）与主聊天框（CSS zoom）互不影响
    ------------------------------------------------------------
@@ -150,7 +160,6 @@ const ZOOM_STEP = 0.1;
 let _zoomWheelAt = 0;
 let _zoomSavePatch = {};
 let _zoomSaveTimer = 0;
-
 function clampZoom(z) {
   const n = Number(z);
   if (!Number.isFinite(n) || n <= 0) return 1;
@@ -184,7 +193,6 @@ function applyChatZoom() {
   updateZoomUI();
   if (typeof scrollToBottom === 'function') scrollToBottom(true);
 }
-
 /* ============================================================
    视觉舒适度：全局字号 / 行高 / 密度 / 护眼色温
    ------------------------------------------------------------
@@ -197,7 +205,6 @@ function clampVisual(v, lo, hi, def) {
   if (!Number.isFinite(n)) return def;
   return Math.max(lo, Math.min(hi, n));
 }
-
 function applyEyeCare(mode) {
   const m = mode === 'soft' || mode === 'strong' ? mode : 'off';
   document.documentElement.setAttribute('data-eye-care', m);
@@ -213,24 +220,20 @@ function applyEyeCare(mode) {
     document.body.appendChild(layer);
   }
 }
-
 /* 场景化护眼：手动优先；手动为 off 时才由「阅读器 / 夜间时段」兜底。
    阅读器开关由 reader.js 在 open / close 时回调 refreshEyeCare()。 */
 let _eyeCareClock = 0;
 let _eyeBreakClock = 0;
 let _eyeNightOn = false;
 let _eyeBreakOn = false;
-
 function readerPanelOpen() {
   const r = document.getElementById('rd-root');
   return !!(r && !r.classList.contains('hidden'));
 }
-
 function isNightNow() {
   const h = new Date().getHours();
   return h >= 22 || h < 7;
 }
-
 function effectiveEyeCare(c) {
   const base = c.eye_care;
   if (base === 'soft' || base === 'strong') return base;
@@ -238,12 +241,10 @@ function effectiveEyeCare(c) {
   if (c.eye_care_night_enabled && isNightNow()) return 'soft';
   return 'off';
 }
-
 /** 重新计算当前应显示的护眼档位（配置保存、阅读器开关、夜间切换都调它）。 */
 function refreshEyeCare() {
   applyEyeCare(effectiveEyeCare(state.config || {}));
 }
-
 function syncVisualTimers(c) {
   const night = !!c.eye_care_night_enabled;
   if (night !== _eyeNightOn) {
@@ -266,13 +267,11 @@ function syncVisualTimers(c) {
     }
   }
 }
-
 function applyReaderFont() {
   if (window.Reader && typeof window.Reader.applyPrefs === 'function') {
     try { window.Reader.applyPrefs(); } catch (e) { /* 阅读器未创建 */ }
   }
 }
-
 function applyVisualPrefs(cfg) {
   const c = cfg || state.config || {};
   const fs = clampVisual(c.ui_font_scale, 0.9, 1.3, 1);
@@ -317,7 +316,6 @@ function setEditorZoom(z) {
 }
 function stepChatZoom(dir) { setChatZoom(chatZoomValue() + dir * ZOOM_STEP); }
 function stepEditorZoom(dir) { setEditorZoom(editorZoomValue() + dir * ZOOM_STEP); }
-
 function bindZoom() {
   window.addEventListener('wheel', (e) => {
     if (!e.ctrlKey || e.metaKey) return;
@@ -351,7 +349,6 @@ function bindZoom() {
   }, true);
   bindZoomButtons();
 }
-
 /* 缩放的 −/＋/百分比按钮：IDE 状态栏里的那组在面板惰性挂载后才存在，
    所以单独拆出来，挂载后可以再调一次（用 onclick 赋值，重复调用不会叠加）。 */
 function bindZoomButtons() {
@@ -367,7 +364,6 @@ function bindZoomButtons() {
   if (cc) cc.onclick = () => setChatZoom(1);
 }
 window.gmApplyEditorZoom = applyEditorZoom;
-
 /* IDE 面板在 index.html 里放在 <template id="tpl-ide-panel">，首次进入 IDE 才挂载；
    面板内控件的绑定统一放这里，挂载完成（gm:panel-mounted）后执行一次。 */
 let _idePanelBound = false;
@@ -450,7 +446,6 @@ function bindIdePanelUI() {
 document.addEventListener('gm:panel-mounted', (e) => {
   if (e.detail && e.detail.id === 'ide-panel') bindIdePanelUI();
 });
-
 /* IDE 模式：拖动调整左侧文件管理区宽度（双击恢复默认 245px；松手后记住） */
 function setupIdeSideResizer() {
   const rz = $('#ide-side-resizer');
@@ -488,7 +483,6 @@ function setupIdeSideResizer() {
   });
   rz.addEventListener('dblclick', () => { apply(DEFAULT_SIDE_W); persist(); });
 }
-
 /* ============================================================
    初始化
    ============================================================ */
@@ -519,11 +513,8 @@ async function init() {
   watchMathNodes();
   // 本地 KaTeX 正常会很快加载；8 秒后仍有待渲染公式，说明库没起来（文件缺失/被拦截）
   setTimeout(() => {
-    if (!window.katex && document.querySelector('code.math-pending')) {
-      toast('公式库未加载，公式会显示为源码', 'error');
-    }
+    if (!window.katex && document.querySelector('code.math-pending')) toast('公式库未加载，公式会显示为源码', 'error');
   }, 8000);
-
   // 上次窗口异常关闭 / 页面刷新时后端可能还有任务在跑：先记进 streamingSids，
   // 侧栏才会显示「生成中」；再自动挂上 attach，任务结束后自动刷新。
   const _running = Array.isArray(data.streaming) ? data.streaming : [];
@@ -560,7 +551,6 @@ async function init() {
   }
   // 首屏先渲染完；把已经就绪的库补齐（未就绪的等 onLibReady 回调）
   Object.keys(window.__libs || {}).forEach(onLibReady);
-
   $('#btn-new').onclick = newSession;
   const handoffBtn = $('#btn-handoff');
   if (handoffBtn) handoffBtn.onclick = handoffSession;
@@ -593,7 +583,6 @@ async function init() {
   bindKbEvents();
   bindNotesEvents();
   bindTitlebar();
-
   // 弹窗无障碍语义：7 个 .modal 共用，一处补齐
   // （原来都没有 role="dialog" / aria-modal，屏幕阅读器不知道这是对话框，也无法把焦点限制进来）
   $$('.modal').forEach((m) => {
@@ -605,26 +594,21 @@ async function init() {
       if (txt) m.setAttribute('aria-label', txt);
     }
   });
-
   // 六个弹窗支持按住标题栏拖动移动
   $$('.modal .modal-card').forEach((card) => {
     const head = card.querySelector('.modal-head');
     if (head) makeDraggable(card, head);
   });
-
   // 刷新页面：和 Ctrl+R 等价（后端仍在跑的任务会在重载后自动挂回）
   $('#btn-reload').onclick = () => location.reload();
-
   $('#btn-theme').onclick = () => {
     // 浅色 → 深色 → 跟随系统 → 浅色
     const next = nextThemeMode(currentThemeMode());
     const prev = state.config.theme;
     state.config.theme = next;
     applyTheme(next);
-    api('/api/config', Object.assign({}, state.config, { theme: next }))
-      .catch(() => { state.config.theme = prev; });
+    api('/api/config', Object.assign({}, state.config, { theme: next })).catch(() => { state.config.theme = prev; });
   };
-
   // 深度思考开关 + 档位（状态存进 config.json，重启保留）
   // 档位不再用常驻下拉：和 Agent 一样收进小箭头浮层，工具栏只留一个胶囊
   const thinkPill = $('#btn-think');
@@ -632,18 +616,15 @@ async function init() {
   const thinkMenu = $('#think-menu');
   state.thinkEnabled = !!state.config.chat_think_enabled;
   state.thinkLevel = state.config.chat_think_level || 'high';
-
   function closeThinkMenu() {
     thinkMenu.classList.add('hidden');
     thinkMore.setAttribute('aria-expanded', 'false');
   }
-
   function toggleThinkMenu(force) {
     const open = (typeof force === 'boolean') ? force : thinkMenu.classList.contains('hidden');
     thinkMenu.classList.toggle('hidden', !open);
     thinkMore.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
-
   function syncThinkUI() {
     thinkPill.classList.toggle('active', !!state.thinkEnabled);
     const card = thinkPill.closest('.cap-card');
@@ -666,16 +647,13 @@ async function init() {
     state.thinkLevel = state.config.chat_think_level || 'high';
     syncThinkUI();
   };
-
   thinkPill.onclick = () => {
     state.thinkEnabled = !state.thinkEnabled;
     syncThinkUI();
     api('/api/config', { chat_think_enabled: state.thinkEnabled })
       .then(() => { state.config.chat_think_enabled = state.thinkEnabled; });
   };
-
   thinkMore.onclick = (e) => { e.stopPropagation(); toggleThinkMenu(); };
-
   $$('#think-menu .think-opt').forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -686,7 +664,6 @@ async function init() {
         .then(() => { state.config.chat_think_level = state.thinkLevel; });
     };
   });
-
   // 点外部 / Esc 收起，与 Agent 浮层同一套交互
   document.addEventListener('click', (e) => {
     if (!e.target.closest || !e.target.closest('.think-wrap')) closeThinkMenu();
@@ -698,18 +675,15 @@ async function init() {
     const p = $('#search-panel');
     if (p && p.classList.contains('open')) closeSearchPanel(true);
   });
-
   // 联网搜索开关（未配置密钥时不允许点亮）
   state.searchEnabled = !!state.config.search_enabled && hasSearchKey();
   if (state.config.search_enabled && !hasSearchKey()) {
     api('/api/config', { search_enabled: false }).then(() => { state.config.search_enabled = false; });
   }
   syncSearchPill();
-
   // 语音降噪（持久化到 config.speech_denoise；开关在「设置 → 语音与提醒」）
   state.denoise = !!state.config.speech_denoise;
   syncDenoisePill();
-
   $('#btn-search').onclick = () => {
     if (!state.searchEnabled && !hasSearchKey()) {
       toast(state.config.search_provider === 'auto'
@@ -722,7 +696,6 @@ async function init() {
     api('/api/config', { search_enabled: state.searchEnabled })
       .then(() => { state.config.search_enabled = state.searchEnabled; });
   };
-
   // 用量统计
   $('#btn-close-usage').onclick = closeUsage;
   $$('#usage-modal .tab').forEach((t) => {
@@ -732,7 +705,6 @@ async function init() {
     if (usageChart) usageChart.resize();
     if (usageBars) usageBars.resize();
   });
-
   // 双击会话名可重命名
   $('#session-list').addEventListener('dblclick', (e) => {
     if (typeof SESSION_SELECT !== 'undefined' && SESSION_SELECT.active) return;
@@ -742,7 +714,6 @@ async function init() {
     const s = state.sessions.sessions[idx];
     if (s) renameSession(s.id);
   });
-
   // 输入框
   const input = $('#input');
   input.addEventListener('input', () => { autoGrow(); hideSttChip(); });
@@ -760,11 +731,9 @@ async function init() {
   initComposer();                // 输入框增强（composer.js）：补全 / 指令 / 清空 / 快捷键 / AI 优化
   initHotkeys();                 // 快捷键：实时 HUD + 「?」清单（hotkeys.js）
   initHall();                    // 功能大厅：卡片入口与返回（hall.js）
-
   // 语音输入（不传参数就是 Solo 主输入框）
   $('#btn-mic').onclick = () => toggleMic();
   $('#stt-revert').onclick = revertSttChip;
-
   // Agent：开关 + 沙箱目录
   $('#btn-agent').onclick = toggleAgent;
   $('#btn-sandbox').onclick = pickSandbox;
@@ -787,7 +756,6 @@ async function init() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAgentMenu(); });
   }
   syncAgentUI();
-
   // IDE / Solo 模式
   const PREFETCH_GROUP = { ide: 'xterm', hall: 'hall', work: 'work' };
   $$('#mode-switch .ms-btn').forEach((b) => {
@@ -862,8 +830,7 @@ async function init() {
     else if (hit.id === 'ide.prevProblem') ideProblemJump(-1);
     else if (hit.id === 'ide.zen') ideZenToggle();
     else if (hit.id === 'ide.split') ideSplitToggle();
-    else if (hit.id.indexOf('ide.debug') === 0
-             && typeof ideDebugShortcut === 'function') ideDebugShortcut(hit.id);
+    else if (hit.id.indexOf('ide.debug') === 0 && typeof ideDebugShortcut === 'function') ideDebugShortcut(hit.id);
   });
   // 对话内查找（Ctrl+F）；设置面板打开时不接管
   document.addEventListener('keydown', (e) => {
@@ -878,7 +845,6 @@ async function init() {
     findOpen();
   });
   setupFindBar();
-
   // Ctrl+Shift+V：切换「渲染 / 源码」。笔记里是预览 ↔ 编辑；Solo 里切最后一条
   // AI 回复（有选区时切选区所在的那条）。IDE 模式让给 Monaco 的 Markdown 预览。
   document.addEventListener('keydown', (e) => {
@@ -899,7 +865,6 @@ async function init() {
     e.preventDefault();
     toggleChatRenderByKey();
   });
-
   // 会话搜索：居中浮层（匹配标题与对话正文）
   if (typeof bindSessionSearch === 'function') bindSessionSearch();
   // 会话记录：按目录分组 / 平铺切换
@@ -941,7 +906,6 @@ async function init() {
     cmBtn.dataset.installed = on ? '1' : '0';
     cmBtn.textContent = on ? '移除右键菜单' : '注册右键菜单';
   }
-
   // 图片
   // 附件：一个按钮 + 下拉菜单（上传图片 / 上传文档）
   const attachMenu = $('#attach-menu');
@@ -997,7 +961,6 @@ async function init() {
       else attachDocBlob(f);                                          // 其余文件 → 文档通道
     }
   });
-
   // 自主推送：定时提醒
   if ($('#remind-add')) $('#remind-add').onclick = addReminder;
   if ($('#reminders-enabled') && typeof bindReminderSwitches === 'function') bindReminderSwitches();
@@ -1006,7 +969,6 @@ async function init() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && typeof syncPendingState === 'function') syncPendingState();
   });
-
   // IDE 模式：拖动分隔条调整右侧聊天栏宽度（双击恢复默认；松手后记住）
   (function setupIdeResizer() {
     const rz = $('#ide-resizer');
@@ -1091,9 +1053,7 @@ async function init() {
     });
     rz.addEventListener('dblclick', () => { apply(DEFAULT_W); persist(); });
   })();
-
   // IDE 模式：拖动调整左侧文件管理区宽度（见 setupIdeSideResizer，随面板挂载时绑定）
-
   // 代码块：复制 / 超长折叠展开
   const onCodeBlockClick = (e) => {
     const foldBtn = e.target.closest('[data-fold]');
@@ -1124,7 +1084,6 @@ async function init() {
     });
   };
   $('#chat').addEventListener('click', onCodeBlockClick);
-
   // 设置弹窗左侧导航切换
   $$('#modal .settings-nav .snav-btn').forEach((tab) => {
     tab.onclick = () => {
@@ -1137,19 +1096,14 @@ async function init() {
       }
     };
   });
-
   // 自动跟随（贴底 / 回到底部按钮 / 用户上翻暂停）统一由 web/follow.js 绑定：
   // 尺寸突变与用户滚动在那里分开判定，避免「内容一跳就断跟随」。
   bindChatFollow();
-
   // 输入区高度会变（上下文进度条显隐 / 附件条 / 提示换行 / 文本域长高），
   // 按钮的 bottom 必须跟着走，否则会压到输入框上
   positionToBottomBtn();
-  if (window.ResizeObserver) {
-    new ResizeObserver(positionToBottomBtn).observe(document.querySelector('.composer'));
-  }
+  if (window.ResizeObserver) new ResizeObserver(positionToBottomBtn).observe(document.querySelector('.composer'));
   window.addEventListener('resize', positionToBottomBtn);
-
   // 触屏消息操作：点消息区空白或按 Esc 收起已展开的「更多」按钮组。
   const chatEl = $('#chat');
   if (chatEl) {
@@ -1162,7 +1116,6 @@ async function init() {
     if (e.key !== 'Escape') return;
     if (typeof closeMsgActionMenus === 'function') closeMsgActionMenus(null);
   });
-
   // 输入框 / 侧栏 可收起（状态记住，写进 config）
   function applyComposerCollapsed(on, animate) {
     const c = document.querySelector('.composer');
@@ -1208,7 +1161,6 @@ async function init() {
     syncModeSwitchHome();
   }
   applyComposerCollapsed(!!(state.config && state.config.composer_collapsed));
-
   /* ---------------- 会话侧栏：按模式记忆 ---------------- */
   // Solo 以会话列表为主要工作区，默认展开；IDE / 大厅 / 工作台 / 插件默认收起。
   // 每个模式单独记忆手动开合，互不影响；Solo 仍同步服务端偏好，其余只存本地。
@@ -1262,7 +1214,6 @@ async function init() {
   window.gmSidebarSync = (mode) => {
     try { applySidebarForMode(mode); } catch (e) { /* 侧栏同步失败不影响切模式 */ }
   };
-
   applySidebarCollapsed(sidebarCollapsedFor(state.uiMode || 'solo'));
   // 窄屏：进入抽屉态时自动收起；点遮罩 / 主区任意位置关闭，避免侧栏盖住对话
   (function bindNarrowSidebar() {
@@ -1296,9 +1247,7 @@ async function init() {
     const on = (typeof force === 'boolean') ? force : !$('#app').classList.contains('side-collapsed');
     // IDE 模式下侧栏宽度过渡会带着 Monaco 一起变宽：过渡期间冻结自动布局，
     // 否则每一帧都全量 layout，动画看起来就是「卡一下」（见 base.css 的说明）。
-    if (state.uiMode === 'ide' && typeof ideFreezeEditorLayout === 'function') {
-      ideFreezeEditorLayout(240);
-    }
+    if (state.uiMode === 'ide' && typeof ideFreezeEditorLayout === 'function') ideFreezeEditorLayout(240);
     applySidebarCollapsed(on);
     if (sidebarIsNarrow()) {
       try { localStorage.setItem('gm.sideMobile', on ? '1' : '0'); } catch (e) { /* 隐私模式 */ }
@@ -1314,15 +1263,12 @@ async function init() {
   }
   if ($('#btn-sidebar-top')) $('#btn-sidebar-top').onclick = () => toggleSidebar();
   bindChips();
-
   if (!String(state.config.chat_api_key || '').trim()) {
     setTimeout(() => { window.gmOpenSettings({ tab: 'chat' }); toast('首次使用：请先填写聊天 API 密钥'); }, 400);
   }
   input.focus({ preventScroll: true });
 }
-
 document.addEventListener('DOMContentLoaded', init);
-
 /* ============================================================
    模式切换：固定放在左侧导航栏
    ------------------------------------------------------------
@@ -1335,7 +1281,6 @@ function syncModeSwitchHome() {
   if (!ms || !rail) return;
   if (!rail.contains(ms)) rail.insertBefore(ms, rail.children[1] || null);
 }
-
 /* Ctrl+Alt+1..4 直接切模式：不依赖侧栏，也不依赖当前模式 */
 document.addEventListener('keydown', (e) => {
   if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey) return;

@@ -8,61 +8,40 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-
 export interface Conn {
   exe: string;
   ip: string;
   port: number;
 }
-
 const POLL_MS = 700;
 const LIMIT = 6;
-
 const PS_SCRIPT = (rootPid: number): string => [
   `$root = [int]${rootPid}`,
-  "$seen = @{}",
-  "while ($true) {",
+  "$seen = @{}", "while ($true) {",
   "  $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId,ParentProcessId,Name",
-  "  $ids = New-Object 'System.Collections.Generic.HashSet[int]'",
-  "  [void]$ids.Add($root)",
-  "  $changed = $true",
-  "  while ($changed) {",
-  "    $changed = $false",
-  "    foreach ($p in $procs) {",
+  "  $ids = New-Object 'System.Collections.Generic.HashSet[int]'", "  [void]$ids.Add($root)", "  $changed = $true",
+  "  while ($changed) {", "    $changed = $false", "    foreach ($p in $procs) {",
   "      if ($ids.Contains([int]$p.ParentProcessId) -and -not $ids.Contains([int]$p.ProcessId)) {",
-  "        [void]$ids.Add([int]$p.ProcessId)",
-  "        $changed = $true",
-  "      }",
-  "    }",
-  "  }",
+  "        [void]$ids.Add([int]$p.ProcessId)", "        $changed = $true", "      }", "    }", "  }",
   "  foreach ($c in (Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {",
-  "    if (-not $ids.Contains([int]$c.OwningProcess)) { continue }",
-  "    $ip = [string]$c.RemoteAddress",
+  "    if (-not $ids.Contains([int]$c.OwningProcess)) { continue }", "    $ip = [string]$c.RemoteAddress",
   "    if ($ip.StartsWith('127.') -or $ip -eq '::1' -or $ip -eq '0.0.0.0' -or $ip -eq '::' -or $ip.StartsWith('fe80:') -or $ip.StartsWith('169.254.')) { continue }",
   "    $name = ''",
   "    foreach ($p in $procs) { if ($p.ProcessId -eq $c.OwningProcess) { $name = [string]$p.Name; break } }",
-  "    [Console]::Out.WriteLine($name + [char]9 + $ip + [char]9 + $c.RemotePort)",
-  "    [Console]::Out.Flush()",
-  "  }",
+  "    [Console]::Out.WriteLine($name + [char]9 + $ip + [char]9 + $c.RemotePort)", "    [Console]::Out.Flush()", "  }",
   `  Start-Sleep -Milliseconds ${POLL_MS}`,
-  "}",
-].join("\n");
-
+  "}", ].join("\n");
 /** 一条命令的外联观察器；start 后异步采样，stop 返回去重后的连接列表。 */
 export class NetWatcher {
   private child: ChildProcess | null = null;
   private readonly seen = new Map<string, Conn>();
   private buf = "";
-
   constructor(private readonly rootPid: number) {}
-
   start(): this {
     if (process.platform !== "win32" || !this.rootPid) return this;
     try {
-      this.child = spawn("powershell.exe", [
-        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-        "-Command", PS_SCRIPT(this.rootPid),
-      ], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+      this.child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-Command", PS_SCRIPT(this.rootPid), ], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     } catch {
       this.child = null;
       return this;
@@ -74,7 +53,6 @@ export class NetWatcher {
     });
     return this;
   }
-
   private onData(chunk: string): void {
     this.buf += chunk;
     const lines = this.buf.split(/\r?\n/);
@@ -89,7 +67,6 @@ export class NetWatcher {
       this.seen.set(`${ip}:${port}`, { exe, ip, port });
     }
   }
-
   /** 停止采样并返回去重结果（失败返回空数组）。 */
   stop(): Conn[] {
     const child = this.child;
@@ -104,7 +81,6 @@ export class NetWatcher {
     return [...this.seen.values()].sort((a, b) => `${a.ip}:${a.port}`.localeCompare(`${b.ip}:${b.port}`));
   }
 }
-
 /** 把连接列表压成一行；没有发现时返回空串（不打扰正常命令）。 */
 export function summary(items: Conn[], limit = LIMIT): string {
   const rows = Array.isArray(items) ? items : [];

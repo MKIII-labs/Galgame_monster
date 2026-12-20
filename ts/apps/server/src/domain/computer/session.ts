@@ -8,11 +8,9 @@
  * 空闲超过 60 秒后自动让出。桌面窗口不经过这把锁。
  */
 const IDLE_MS = 60_000;
-
 let owner = "";
 let ownerAt = 0;
 let chain: Promise<unknown> = Promise.resolve();
-
 export function withBrowser<T>(sid: string, fn: () => Promise<T>): Promise<T> {
   const key = String(sid || "default");
   const run = async (): Promise<T> => {
@@ -32,7 +30,6 @@ export function withBrowser<T>(sid: string, fn: () => Promise<T>): Promise<T> {
   chain = p.then(() => undefined, () => undefined);
   return p;
 }
-
 /** 显式释放（会话结束 / 用户停止时调用）。 */
 export function release(sid?: string): void {
   if (!sid || sid === owner) {
@@ -40,13 +37,11 @@ export function release(sid?: string): void {
     ownerAt = 0;
   }
 }
-
 export function reset(): void {
   owner = "";
   ownerAt = 0;
   chain = Promise.resolve();
 }
-
 export function stateText(): string {
   return owner
     ? `受控浏览器：${owner}（${Math.max(0, Date.now() - ownerAt)}ms 前）`

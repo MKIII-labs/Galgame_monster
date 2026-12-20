@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    知识库 / 记忆图谱（vis-network）
    ============================================================ */
@@ -18,31 +17,25 @@ let kbLoading = false;      // 正在从服务端拉取当前库（左栏/中栏
 let kbSearchTimer = null;
 let kbNavLockUntil = 0;     // 点分区导航后的短暂锁定：别让平滑滚动把刚点亮的 chip 又改掉
 let kbFormDirty = false;    // 节点表单有未应用的编辑（切换 / 新建前确认，避免默默丢弃）
-
 function kbMeta(id) {
   return (state.kbs || []).find((k) => k.id === id) || null;
 }
-
 function profileKbId() {
   const k = (state.kbs || []).find((x) => x.name === '用户画像');
   return k ? k.id : null;
 }
-
 function kbFamilies() {
   return (state.kbData && Array.isArray(state.kbData.families)) ? state.kbData.families : [];
 }
-
 function currentKbFamily() {
   return kbFamilies().find((f) => f.id === state.kbFamily) || null;
 }
-
 function refreshKbFamilySelect() {
   const sel = $('#kb-family');
   const fams = kbFamilies();
   if (!fams.some((f) => f.id === state.kbFamily)) state.kbFamily = '';
   if (sel) {
-    sel.innerHTML = '<option value="">全部主题</option>' +
-      fams.map((f) => '<option value="' + f.id + '">' +
+    sel.innerHTML = '<option value="">全部主题</option>' + fams.map((f) => '<option value="' + f.id + '">' +
         escapeHtml(String(f.title || '未命名主题')) + '</option>').join('');
     sel.value = state.kbFamily;
   }
@@ -52,7 +45,6 @@ function refreshKbFamilySelect() {
   if (t) t.value = cur ? (cur.title || '') : '';
   if (d) d.value = cur ? (cur.description || '') : '';
 }
-
 function saveKbFamily() {
   const title = ($('#kf-title') || {}).value ? $('#kf-title').value.trim() : '';
   if (!title) { toast('请填写主题名称', 'error'); return; }
@@ -74,7 +66,6 @@ function saveKbFamily() {
   scheduleKbSave();
   toast(isNew ? '主题已保存，可在顶部下拉框选择' : '主题已保存', 'success');
 }
-
 function addSelectedToFamily() {
   const f = currentKbFamily();
   if (!f) { toast('先选择或新建一个主题', 'error'); return; }
@@ -87,7 +78,6 @@ function addSelectedToFamily() {
   scheduleKbSave();
   toast('已加入主题', 'success');
 }
-
 function deleteKbFamily() {
   const f = currentKbFamily();
   if (!f) { toast('当前没有选中主题', 'error'); return; }
@@ -99,16 +89,12 @@ function deleteKbFamily() {
   scheduleKbSave();
   toast('主题已删除', 'success');
 }
-
 /* ---------- 节点外观（大小 / 颜色）与图谱力学 ---------- */
 // 与后端 NODE_PALETTE 保持一致
-const KB_PALETTE = [
-  ['red', '#e5484d'], ['orange', '#e8890c'], ['yellow', '#d9a406'],
+const KB_PALETTE = [['red', '#e5484d'], ['orange', '#e8890c'], ['yellow', '#d9a406'],
   ['green', '#30a46c'], ['teal', '#12a594'], ['blue', '#4d6bfe'],
-  ['purple', '#8e4ec6'], ['pink', '#d6409f'], ['gray', '#8b8d98'],
-];
+  ['purple', '#8e4ec6'], ['pink', '#d6409f'], ['gray', '#8b8d98'], ];
 const KB_GRAPH_DEFAULT = { repel: 9000, center: 0.3, link: 0.04, distance: 130 };
-
 // 由 state.kbData.graph 生成 vis 物理参数
 function kbPhysicsOptions() {
   const g = Object.assign({}, KB_GRAPH_DEFAULT, (state.kbData && state.kbData.graph) || {});
@@ -116,23 +102,16 @@ function kbPhysicsOptions() {
     enabled: true,
     // fit 交给 drawKbGraph 在稳定后显式执行：
     // vis 默认会在 stabilization 结束时自动 fit，把随后的 focus 覆盖掉。
-    stabilization: { enabled: true, fit: false },
-    barnesHut: {
-      gravitationalConstant: -Math.abs(Number(g.repel) || KB_GRAPH_DEFAULT.repel),
-      centralGravity: Number(g.center),
-      springConstant: Number(g.link),
-      springLength: Number(g.distance),
+    stabilization: { enabled: true, fit: false }, barnesHut: {
+      gravitationalConstant: -Math.abs(Number(g.repel) || KB_GRAPH_DEFAULT.repel), centralGravity: Number(g.center),
+      springConstant: Number(g.link), springLength: Number(g.distance),
     },
   };
 }
-
-const KB_SLIDERS = [
-  ['#kg-repel', '#kg-repel-val', 'repel', (v) => String(Math.round(v))],
+const KB_SLIDERS = [['#kg-repel', '#kg-repel-val', 'repel', (v) => String(Math.round(v))],
   ['#kg-center', '#kg-center-val', 'center', (v) => Number(v).toFixed(2)],
   ['#kg-link', '#kg-link-val', 'link', (v) => Number(v).toFixed(3)],
-  ['#kg-distance', '#kg-distance-val', 'distance', (v) => String(Math.round(v))],
-];
-
+  ['#kg-distance', '#kg-distance-val', 'distance', (v) => String(Math.round(v))], ];
 // 用当前 kbData.graph 刷新四个滑块与数值
 function syncGraphSliders() {
   const g = Object.assign({}, KB_GRAPH_DEFAULT, (state.kbData && state.kbData.graph) || {});
@@ -144,7 +123,6 @@ function syncGraphSliders() {
     if (out) out.textContent = fmt(el.value);
   });
 }
-
 // 拖动滑块：实时改物理参数并保存
 function bindKbGraphSettings() {
   const apply = () => {
@@ -180,7 +158,6 @@ function bindKbGraphSettings() {
     };
   }
 }
-
 // 渲染节点颜色色块（含「默认」），当前选中高亮
 function renderColorSwatches(selected) {
   const box = $('#kd-color');
@@ -202,7 +179,6 @@ function renderColorSwatches(selected) {
     };
   });
 }
-
 function applySessions(r, opts) {
   if (!r) return;
   if (r.sessions) applySessionsPayload(r.sessions, opts);
@@ -211,17 +187,14 @@ function applySessions(r, opts) {
   if (typeof renderSendQueue === 'function') renderSendQueue();
   if ('context' in r) renderContextBar(r.context);
 }
-
 function refreshKbSelect(selected) {
   const sel = $('#kb-select');
   const s = curSession();
   const bound = (s && s.kb_ids) || [];
-  let html = '<option value="session">本会话记忆' +
-    (s && s.ai_write === false ? '（AI 写入已关）' : '') + '</option>';
+  let html = '<option value="session">本会话记忆' + (s && s.ai_write === false ? '（AI 写入已关）' : '') + '</option>';
   (state.kbs || []).forEach((k) => {
     const writable = bound.includes(k.id) && k.ai_write !== false;
-    html += '<option value="' + k.id + '">' + escapeHtml(k.name) +
-      (k.name === '用户画像' ? '（AI 自主记录）' : '') +
+    html += '<option value="' + k.id + '">' + escapeHtml(k.name) + (k.name === '用户画像' ? '（AI 自主记录）' : '') +
       (writable ? ' · AI 写入' : '') + '</option>';
   });
   sel.innerHTML = html;
@@ -229,7 +202,6 @@ function refreshKbSelect(selected) {
   renderKbAiTarget();
   kbRenderLibList();
 }
-
 // 明确标出 AI 每轮实际会写入哪些目标，避免"看错地方"
 function renderKbAiTarget() {
   const el = $('#kb-ai-target');
@@ -249,7 +221,6 @@ function renderKbAiTarget() {
     : 'AI 写入已全部关闭';
   el.classList.toggle('off', !names.length);
 }
-
 async function openKbModal(initialKey) {
   kbMarkHintSeen();      // 打开弹窗即视为已看到绑定区，侧栏红点不再重复
   const key = initialKey || state.kbCurrent || 'session';
@@ -267,7 +238,6 @@ async function openKbModal(initialKey) {
   ensureKbVis();                 // 与接口请求并行：冷启动时不用等图谱库加载完才开始拉数据
   await loadKbGraph(key);
 }
-
 /* vis-network 是首屏后空闲加载的，冷启动时用户可能抢在它前面打开知识库。
    这里按需拉取并等待；加载期间画骨架，失败才回退列表（旧行为是一发现没加载就回退）。 */
 function ensureKbVis() {
@@ -289,35 +259,29 @@ function ensureKbVis() {
     });
   const timeout = new Promise((resolve) => setTimeout(() => resolve(false), 8000));
   kbVisPromise = Promise.race([wait, timeout])
-    .then(function (v) { return v !== false && !!(window.vis && window.vis.Network); })
-    .catch(function () { return false; })
+    .then(function (v) { return v !== false && !!(window.vis && window.vis.Network); }).catch(function () { return false; })
     .then(function (ok) {
       if (!ok) kbVisPromise = null;   // 失败 / 超时允许下次重试
       return ok;
     });
   return kbVisPromise;
 }
-
 function kbGraphSkeleton(msg) {
   return gmLoadingHtml(msg || '正在加载图谱…', 'kb-graph-loading');
 }
-
 // 供工作台「记忆」跳转：打开指定知识库并定位到节点
 async function kbOpenNode(kbId, nodeId) {
   state.kbPendingFocus = nodeId ? { id: nodeId, scale: 1.15 } : null;
   await openKbModal(kbId || 'session');
-  const node = ((state.kbData && state.kbData.nodes) || [])
-    .find((n) => n.id === nodeId);
+  const node = ((state.kbData && state.kbData.nodes) || []).find((n) => n.id === nodeId);
   if (node) showNodeForm(node);
 }
 window.kbOpenNode = kbOpenNode;
-
 // 供「已更新记忆」标记跳转：打开本轮写入的库，并高亮新增/修改的节点与连线
 async function kbOpenChanges(changed) {
   const keys = Object.keys(changed || {}).filter((k) => {
     const c = changed[k] || {};
-    return (c.node_add || []).length || (c.node_update || []).length
-      || (c.edge_add || []).length;
+    return (c.node_add || []).length || (c.node_update || []).length || (c.edge_add || []).length;
   });
   if (!keys.length) return;
   const key = (state.kbCurrent && keys.includes(state.kbCurrent))
@@ -335,13 +299,11 @@ async function kbOpenChanges(changed) {
     : (firstEdge ? { edgeId: firstEdge, scale: 1.25 } : null);
   await openKbModal(key);
   if (firstNode) {
-    const node = ((state.kbData && state.kbData.nodes) || [])
-      .find((n) => n.id === firstNode);
+    const node = ((state.kbData && state.kbData.nodes) || []).find((n) => n.id === firstNode);
     if (node) showNodeForm(node);
   }
 }
 window.kbOpenChanges = kbOpenChanges;
-
 function closeKbModal() {
   flushKbSave();               // 关闭前立刻落盘，避免 700ms 定时器被下一轮打开清掉
   kbCloseDrawers();
@@ -353,7 +315,6 @@ function closeKbModal() {
   const mm = $('#kb-more-menu'); if (mm) mm.classList.add('hidden');
   hideWithAnim($('#kb-modal'));
 }
-
 /* 「AI 读取这个知识库要花多少 token」的预估。
    必须把口径分开写，否则很容易被读成「每轮都花这么多」：
    · 整库规模 = 库里有多少（不是单次成本）
@@ -362,7 +323,6 @@ function kbFmtNum(n) {
   const v = Number(n) || 0;
   return v >= 10000 ? (v / 10000).toFixed(1) + ' 万' : String(v);
 }
-
 async function renderKbTokenEst(ids) {
   const box = $('#kb-token-est');
   if (!box) return;
@@ -393,7 +353,6 @@ async function renderKbTokenEst(ids) {
   box.innerHTML = lines.join('');
   box.classList.remove('hidden');
 }
-
 /* 会话记忆 / 用户画像的注入量估算。
    两个来源规则不同，文案里必须各自写清上限：
    · 画像：每轮固定注入最多 PROFILE_INJECT_LIMIT 条，其余靠检索
@@ -424,13 +383,11 @@ async function renderMemTokenEst() {
   }
   if (sbox) {
     sbox.innerHTML = '<div><b>会话记忆</b>：本会话共 ' + (s.items || 0) + ' 条 · '
-      + kbFmtNum(s.chars) + '字 ≈ ' + kbFmtNum(s.tokens) + ' token'
-      + ' <span class="kb-token-hint">（每轮按检索注入，与知识库共用 '
+      + kbFmtNum(s.chars) + '字 ≈ ' + kbFmtNum(s.tokens) + ' token <span class="kb-token-hint">（每轮按检索注入，与知识库共用 '
       + budget + ' token/轮 预算）</span></div>';
     sbox.classList.remove('hidden');
   }
 }
-
 function renderKbBindList() {
   const box = $('#kb-bind-list');
   const s = curSession();
@@ -438,8 +395,7 @@ function renderKbBindList() {
   const pid = profileKbId();
   const list = (state.kbs || []).filter((k) => k.id !== pid);
   const warn = (list.length && !bound.length)
-    ? '<div class="kb-bind-warn">' + icon('alert') + ' 本会话还没有绑定任何知识库，AI 读不到它们的内容'
-      + '（世界设定 / 背景设定会被忽略）。勾选下面的库即可。</div>'
+    ? '<div class="kb-bind-warn">' + icon('alert') + ' 本会话还没有绑定任何知识库，AI 读不到它们的内容（世界设定 / 背景设定会被忽略）。勾选下面的库即可。</div>'
     : '';
   box.innerHTML = warn + (list.length
     ? list.map((k) => '<label class="check-row"><input type="checkbox" data-kbid="' + k.id + '"' +
@@ -465,9 +421,7 @@ function renderKbBindList() {
   const umEl = $('#sess-use-memory');
   if (umEl) umEl.checked = !s || s.use_memory !== false;
 }
-
 const KB_HINT_KEY = 'kb_hint_seen';
-
 // 侧栏知识库红点只做一次引导：看过绑定区后就不再重复提醒
 function kbHintSeen() {
   try { return localStorage.getItem(KB_HINT_KEY) === '1'; } catch (e) { return false; }
@@ -475,7 +429,6 @@ function kbHintSeen() {
 function kbMarkHintSeen() {
   try { localStorage.setItem(KB_HINT_KEY, '1'); } catch (e) { /* 隐私模式：下次仍会提示 */ }
 }
-
 // 侧栏「知识库」按钮：当前会话有可绑库却未绑定时，标一个提醒（红点只出现一次）
 function renderKbBadge() {
   const btn = $('#btn-kb');
@@ -488,7 +441,6 @@ function renderKbBadge() {
   btn.classList.toggle('kb-unbound', unbound && !kbHintSeen());
   btn.title = unbound ? '本会话未绑定知识库，点此绑定' : '知识库 / 记忆图谱';
 }
-
 async function loadKbGraph(key) {
   clearTimeout(kbSaveTimer);
   kbSaveTimer = null;
@@ -532,8 +484,7 @@ async function loadKbGraph(key) {
       if (token !== kbLoadSeq) return;
       if (!r.ok) state.kbError = '知识库读取失败：' + (r.error || '');
       else {
-        data = { nodes: r.kb.nodes || [], edges: r.kb.edges || [],
-          graph: r.kb.graph || {}, families: r.kb.families || [] };
+        data = { nodes: r.kb.nodes || [], edges: r.kb.edges || [], graph: r.kb.graph || {}, families: r.kb.families || [] };
         const meta = kbMeta(key);
         const isProfile = !!meta && meta.name === '用户画像';
         $('#kb-ai-write').checked = meta ? meta.ai_write !== false : true;
@@ -566,56 +517,44 @@ async function loadKbGraph(key) {
     if (token === kbLoadSeq) drawKbGraph();
   });
 }
-
 /* 关系类型：颜色 + 取词（词表本体由后端 /api/state 下发，避免两处维护） */
 const RELATION_COLORS = {
   related: '#8a8a94', isa: '#4d6bfe', partof: '#12a594', attribute: '#8e5cf7',
   same: '#2ea043', opposite: '#e5534b', instance: '#d9822b', cause: '#c2410c',
-  condition: '#0d8fd9', sequence: '#0891b2', means: '#16a34a', purpose: '#7c3aed',
-  turn: '#a16207',
+  condition: '#0d8fd9', sequence: '#0891b2', means: '#16a34a', purpose: '#7c3aed', turn: '#a16207',
 };
-
 // th 可选：传入主题时，「相关」改用主题的连线色，避免和画布底色撞在一起
 function relationColor(code, th) {
   if (th && (!code || code === 'related')) return th.edge;
   return RELATION_COLORS[code] || (th ? th.edge : '#8a8a94');
 }
-
 function relationMeta(code) {
   return (state.relations || []).find((r) => r.code === code) || null;
 }
-
 // 已下线的旧关系码：词表里不再提供，但老图上的边要照旧显示中文名
 const LEGACY_REL_LABEL = { sequence: '顺承', turn: '转折' };
-
 function relationLabel(code) {
   const m = relationMeta(code);
   return m ? m.label : (LEGACY_REL_LABEL[code] || code || '相关');
 }
-
 /* 对称关系（相关 / 同义 / 对立）默认画双向箭头；sym 标记由后端词表下发 */
 const SYM_RELATIONS_FALLBACK = ['related', 'same', 'opposite'];
-
 function isSymmetricRel(code) {
   const m = relationMeta(code);
   if (m && typeof m.sym === 'boolean') return m.sym;
   return SYM_RELATIONS_FALLBACK.indexOf(code || 'related') >= 0;
 }
-
 // 老数据没有 directed 字段时，按关系类型推断
 function isEdgeDirected(e) {
   if (e && typeof e.directed === 'boolean') return e.directed;
   return !isSymmetricRel(e && e.relation);
 }
-
 function edgeArrows(directed) {
   const s = 0.7;          // 0.55 在深色 / 高 DPI 下箭头太小，看不清方向
   return directed
     ? { to: { enabled: true, scaleFactor: s } }
-    : { to: { enabled: true, scaleFactor: s },
-        from: { enabled: true, scaleFactor: s } };
+    : { to: { enabled: true, scaleFactor: s }, from: { enabled: true, scaleFactor: s } };
 }
-
 // 边的悬浮说明：关系名 + 一句话陈述；老数据没有 fact 就直说「未写依据」
 function edgeTooltip(e) {
   const rel = (e && (e.label || relationLabel(e.relation))) || '相关';
@@ -624,7 +563,6 @@ function edgeTooltip(e) {
   if (e && e.invalid_at) s = '已失效 · ' + s;
   return s;
 }
-
 function renderRelationHelp() {
   const box = $('#help-relations');
   if (!box) return;
@@ -635,7 +573,6 @@ function renderRelationHelp() {
         escapeHtml(r.desc) + (r.sym ? '　<b>⇄ 默认双向</b>' : '') + '</li>').join('')
     : '<li class="hint">关系词表由后端下发，加载后显示。</li>';
 }
-
 function fillRelationSelect(sel, selected) {
   const list = state.relations || [];
   sel.innerHTML = list.length
@@ -645,7 +582,6 @@ function fillRelationSelect(sel, selected) {
   sel.value = selected || 'related';
   if (!sel.value) sel.value = 'related';
 }
-
 // 图谱顶部的「AI 本轮改动」提示条；点「知道了」清除高亮。本轮无变更则不显示。
 function renderKbChangeTip(addNodes, updNodes, addEdges, graphEl) {
   const n = addNodes.size, u = updNodes.size, e = addEdges.size;
@@ -661,14 +597,12 @@ function renderKbChangeTip(addNodes, updNodes, addEdges, graphEl) {
   // 变更节点序列（新增在前、修改在后）。本轮常常同时改好几个，只高亮不跳转的话
   // 用户得自己在画布上一个个找，所以下面给一对上/下一个箭头。
   const seq = [];
-  Array.from(addNodes).concat(Array.from(updNodes))
-    .forEach((id) => { if (!seq.includes(id)) seq.push(id); });
+  Array.from(addNodes).concat(Array.from(updNodes)).forEach((id) => { if (!seq.includes(id)) seq.push(id); });
   // 「定位」：用户拖走视角后，可以一键回到本轮第一个变更节点
   const firstEdgeId = Array.from(addEdges)[0];
   let focusId = seq[0] || '';
   if (!focusId && firstEdgeId) {
-    const edge = ((state.kbData && state.kbData.edges) || [])
-      .find((x) => x.id === firstEdgeId);
+    const edge = ((state.kbData && state.kbData.edges) || []).find((x) => x.id === firstEdgeId);
     if (edge) focusId = edge.from;
   }
   if (focusId) {
@@ -713,32 +647,26 @@ function renderKbChangeTip(addNodes, updNodes, addEdges, graphEl) {
   tip.appendChild(btn);
   graphEl.parentNode.insertBefore(tip, graphEl);
 }
-
 // 空态统一外观：图标 + 说明居中，避免只剩一行灰字像渲染失败
 function kbEmptyHtml(ico, msg) {
   return '<div class="kb-fallback"><div class="kb-empty">' + icon(ico) +
     '<p class="hint">' + escapeHtml(msg) + '</p></div></div>';
 }
-
 // 加载骨架：等待接口时不再显示「0 个节点」，避免被误读成空库
 function kbSkeletonHtml(rows) {
   let out = '<div class="kb-skel" aria-hidden="true">';
   for (let i = 0; i < (rows || 6); i++) out += '<div class="kb-skel-row"></div>';
   return out + '</div>';
 }
-
 // 错误态：说清发生了什么，并给一个明确的重试入口
 function kbErrorHtml(msg) {
-  return '<div class="kb-fallback"><div class="kb-empty">' + icon('alert') +
-    '<p class="hint">' + escapeHtml(msg) + '</p>' +
+  return '<div class="kb-fallback"><div class="kb-empty">' + icon('alert') + '<p class="hint">' + escapeHtml(msg) + '</p>' +
     '<button type="button" class="kb-retry">重试</button></div></div>';
 }
-
 function kbBindRetry(el) {
   const b = el && el.querySelector ? el.querySelector('.kb-retry') : null;
   if (b) b.onclick = () => loadKbGraph(state.kbCurrent || 'session');
 }
-
 /* 视图间选中态同步：左栏 / 列表 / 时间线共用 state.kbSelNode */
 function kbSyncSelectionInViews(id) {
   const g = $('#kb-graph');
@@ -749,7 +677,6 @@ function kbSyncSelectionInViews(id) {
     x.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
-
 /* 让「div / article + onclick」的卡片可被键盘操作，并标明选中状态 */
 function kbA11yRow(el, pressed) {
   if (!el) return;
@@ -763,7 +690,6 @@ function kbA11yRow(el, pressed) {
     }
   });
 }
-
 // 显式列表视图：按分类分组，点击条目打开右侧节点详情（不创建 vis 实例）
 function renderKbList(el, nodes, allNodes, family) {
   if (!nodes.length) {
@@ -781,25 +707,19 @@ function renderKbList(el, nodes, allNodes, family) {
     const c = String(n.category || '其他').trim() || '其他';
     (groups[c] = groups[c] || []).push(n);
   });
-  const cats = Object.keys(groups).sort((a, b) =>
-    groups[b].length - groups[a].length || a.localeCompare(b));
+  const cats = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
   let html = '<div class="kb-fallback">';
   cats.forEach((cat) => {
-    html += '<div class="kb-fgroup">' + escapeHtml(cat) + '（' + groups[cat].length +
-            '）</div><ul class="kb-flist">';
+    html += '<div class="kb-fgroup">' + escapeHtml(cat) + '（' + groups[cat].length + '）</div><ul class="kb-flist">';
     groups[cat].forEach((n) => {
       const cls = [addNodes.has(n.id) ? 'is-new' : (updNodes.has(n.id) ? 'is-chg' : ''),
                    state.kbSelNode === n.id ? 'sel' : ''].filter(Boolean).join(' ');
-      const tags = (n.tags || []).map((t) =>
-        '<span class="kb-fcat">' + escapeHtml(String(t)) + '</span>').join('');
+      const tags = (n.tags || []).map((t) => '<span class="kb-fcat">' + escapeHtml(String(t)) + '</span>').join('');
       const body = String(n.content || '');
-      html += '<li data-id="' + escapeHtml(String(n.id)) + '"' +
-        (cls ? ' class="' + cls + '"' : '') + '>' +
-        '<b>' + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
-        (tags ? ' ' + tags : '') +
+      html += '<li data-id="' + escapeHtml(String(n.id)) + '"' + (cls ? ' class="' + cls + '"' : '') + '>' +
+        '<b>' + escapeHtml(String(n.title || '(无标题)')) + '</b>' + (tags ? ' ' + tags : '') +
         (body ? '<div class="kb-fcontent">' + escapeHtml(body.slice(0, 160)) +
-                (body.length > 160 ? '…' : '') + '</div>' : '') +
-        '</li>';
+                (body.length > 160 ? '…' : '') + '</div>' : '') + '</li>';
     });
     html += '</ul>';
   });
@@ -821,20 +741,11 @@ function renderKbList(el, nodes, allNodes, family) {
     };
   });
 }
-
 /* ---------- 节点类型（数据模型升级：老数据按分类推导，不迁移也不丢字段） ---------- */
-const KB_KINDS = [
-  { v: 'fact', label: '事实' }, { v: 'preference', label: '偏好' },
-  { v: 'person', label: '人物' }, { v: 'event', label: '事件' },
-  { v: 'task', label: '任务' }, { v: 'concept', label: '概念' },
-];
-const KB_KIND_BY_CAT = [
-  ['preference', /喜好|偏好|禁忌|习惯|口味|喜欢|讨厌|雷点/],
-  ['person', /人物|角色|朋友|家人|同事|客户|联系人/],
-  ['event', /事件|日程|计划|经历|发生|会议|提醒|行程/],
-  ['task', /任务|待办|todo/i],
-  ['concept', /概念|定理|定义|原理|知识|公式|教材|学科|方法/],
-];
+const KB_KINDS = [{ v: 'fact', label: '事实' }, { v: 'preference', label: '偏好' },
+  { v: 'person', label: '人物' }, { v: 'event', label: '事件' }, { v: 'task', label: '任务' }, { v: 'concept', label: '概念' }, ];
+const KB_KIND_BY_CAT = [['preference', /喜好|偏好|禁忌|习惯|口味|喜欢|讨厌|雷点/], ['person', /人物|角色|朋友|家人|同事|客户|联系人/],
+  ['event', /事件|日程|计划|经历|发生|会议|提醒|行程/], ['task', /任务|待办|todo/i], ['concept', /概念|定理|定义|原理|知识|公式|教材|学科|方法/], ];
 function kbKindOf(n) {
   const k = n && n.kind;
   if (k && KB_KINDS.some((x) => x.v === k)) return k;
@@ -864,7 +775,6 @@ function kbSourceLabel(n) {
   if (n.source) return '导入/手动';
   return '手动';
 }
-
 /* 当前库 + 主题 + 类型 + 搜索词 过滤后的节点 */
 function kbVisibleNodes() {
   const data = state.kbData || { nodes: [] };
@@ -876,12 +786,10 @@ function kbVisibleNodes() {
     if (memberSet && !memberSet.has(n.id)) return false;
     if (kind && kbKindOf(n) !== kind) return false;
     if (!q) return true;
-    return [n.title, n.content, n.category]
-      .concat(n.tags || [], n.aliases || [])
+    return [n.title, n.content, n.category].concat(n.tags || [], n.aliases || [])
       .some((x) => String(x || '').toLowerCase().indexOf(q) >= 0);
   });
 }
-
 function kbSortedNodes(list) {
   const mode = ($('#kb-sort') && $('#kb-sort').value) || 'updated';
   const arr = list.slice();
@@ -893,7 +801,6 @@ function kbSortedNodes(list) {
   });
   return arr;
 }
-
 /* 左栏：知识库列表（本会话记忆 / 用户画像 / 各个库） */
 function kbRenderLibList() {
   const box = $('#kb-lib-list');
@@ -903,11 +810,9 @@ function kbRenderLibList() {
     ? (state.kbData.nodes || []).length : ((s && s.mem_count) || 0);
   const rows = [{ id: 'session', name: '本会话记忆', count: cur, icon: 'chat' }];
   (state.kbs || []).forEach((k) => {
-    rows.push({ id: k.id, name: k.name, count: Number(k.node_count) || 0,
-                icon: k.name === '用户画像' ? 'brain' : 'library' });
+    rows.push({ id: k.id, name: k.name, count: Number(k.node_count) || 0, icon: k.name === '用户画像' ? 'brain' : 'library' });
   });
-  box.innerHTML = rows.map((r) =>
-    '<button type="button" class="kb-lib-row' + (state.kbCurrent === r.id ? ' active' : '') +
+  box.innerHTML = rows.map((r) => '<button type="button" class="kb-lib-row' + (state.kbCurrent === r.id ? ' active' : '') +
     '" data-kb="' + escapeHtml(r.id) + '" title="' + escapeHtml(r.name) + '">' +
     '<svg class="ic"><use href="#i-' + r.icon + '"/></svg>' +
     '<span class="kb-lib-name">' + escapeHtml(r.name) + '</span>' +
@@ -923,7 +828,6 @@ function kbRenderLibList() {
     };
   });
 }
-
 /* 左栏：节点列表（搜索 / 类型 / 主题 / 排序） */
 function kbRenderNodeList() {
   const box = $('#kb-node-list');
@@ -957,12 +861,9 @@ function kbRenderNodeList() {
     return '<div class="' + cls.join(' ') + '" data-id="' + escapeHtml(String(n.id)) +
       '" title="' + escapeHtml(String(n.content || '').slice(0, 160)) + '">' +
       '<span class="kb-kind k-' + kind + '">' + kbKindLabel(kind) + '</span>' +
-      '<div class="kb-node-main"><b>' + (n.star ? '★ ' : '') +
-      escapeHtml(String(n.title || '(无标题)')) + '</b>' +
-      '<span class="kb-node-sub">' + (n.locked ? '锁定 · ' : '') +
-      kbFmtWhen(n.updated_at || n.created_at) + '</span></div>' +
-      (tags ? '<span class="kb-node-tags">' + tags + '</span>' : '') +
-      '</div>';
+      '<div class="kb-node-main"><b>' + (n.star ? '★ ' : '') + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
+      '<span class="kb-node-sub">' + (n.locked ? '锁定 · ' : '') + kbFmtWhen(n.updated_at || n.created_at) + '</span></div>' +
+      (tags ? '<span class="kb-node-tags">' + tags + '</span>' : '') + '</div>';
   }).join('');
   box.querySelectorAll('.kb-node-row').forEach((el) => {
     kbA11yRow(el, el.classList.contains('active'));
@@ -984,7 +885,6 @@ function kbRenderNodeList() {
     };
   });
 }
-
 /* 中栏：时间线视图（按创建时间分组） */
 function kbRenderTimeline(el, nodes) {
   if (!nodes.length) {
@@ -1005,10 +905,8 @@ function kbRenderTimeline(el, nodes) {
     if (!g) { g = { key: key, items: [] }; groups.push(g); }
     g.items.push(n);
   });
-  el.innerHTML = '<div class="kb-timeline">' + groups.map((g) =>
-    '<section class="kb-tl-group"><h4>' + escapeHtml(g.key) +
-    '<span>' + g.items.length + ' 条</span></h4>' +
-    g.items.map((n) => {
+  el.innerHTML = '<div class="kb-timeline">' + groups.map((g) => '<section class="kb-tl-group"><h4>' + escapeHtml(g.key) +
+    '<span>' + g.items.length + ' 条</span></h4>' + g.items.map((n) => {
       const kind = kbKindOf(n);
       const body = String(n.content || '');
       return '<article class="kb-tl-item' + (state.kbSelNode === n.id ? ' sel' : '') +
@@ -1016,8 +914,7 @@ function kbRenderTimeline(el, nodes) {
         '<span class="kb-kind k-' + kind + '">' + kbKindLabel(kind) + '</span>' +
         '<div class="kb-tl-main"><b>' + escapeHtml(String(n.title || '(无标题)')) + '</b>' +
         (body ? '<p>' + escapeHtml(body.slice(0, 180)) + (body.length > 180 ? '…' : '') + '</p>' : '') +
-        '<div class="kb-tl-meta">' + escapeHtml(String(n.category || '')) +
-        ' · ' + kbSourceLabel(n) + '</div></div>' +
+        '<div class="kb-tl-meta">' + escapeHtml(String(n.category || '')) + ' · ' + kbSourceLabel(n) + '</div></div>' +
         '<time>' + kbFmtWhen(n.created_at || n.updated_at) + '</time></article>';
     }).join('') + '</section>').join('') + '</div>';
   el.querySelectorAll('.kb-tl-item').forEach((it) => {
@@ -1028,13 +925,11 @@ function kbRenderTimeline(el, nodes) {
     };
   });
 }
-
 // 切换「图谱 / 列表 / 时间线」视图
 function kbSetView(view) {
   kbView = (view === 'list' || view === 'timeline') ? view : 'graph';
   kbHideBulk();
-  [['graph', '#kb-view-graph'], ['list', '#kb-view-list'], ['timeline', '#kb-view-timeline']]
-    .forEach((pair) => {
+  [['graph', '#kb-view-graph'], ['list', '#kb-view-list'], ['timeline', '#kb-view-timeline']].forEach((pair) => {
       const b = $(pair[1]);
       if (b) b.classList.toggle('active', kbView === pair[0]);
     });
@@ -1045,13 +940,11 @@ function kbSetView(view) {
   }
   drawKbGraph();
 }
-
 /* 已有坐标的节点占多数时，给缺坐标的节点补一个近似位置，让整图可以静态出图。
    返回 false 表示「坐标太少，还是交给物理布局」，避免凭一两个点猜出难看的图。 */
 function kbSeedMissingPositions(list, edges, viewW, viewH) {
   if (!Array.isArray(list) || !list.length) return false;
-  const hasXY = (n) => n && typeof n.x === 'number' && typeof n.y === 'number'
-    && isFinite(n.x) && isFinite(n.y);
+  const hasXY = (n) => n && typeof n.x === 'number' && typeof n.y === 'number' && isFinite(n.x) && isFinite(n.y);
   const fixed = list.filter(hasXY);
   if (!fixed.length) return false;
   if (fixed.length < Math.max(3, Math.ceil(list.length * 0.5))) return false;
@@ -1123,7 +1016,6 @@ function kbSeedMissingPositions(list, edges, viewW, viewH) {
   }
   return true;
 }
-
 function drawKbGraph() {
   const el = $('#kb-graph');
   const seq = ++kbDrawSeq;              // 等 vis 加载完再画时，旧绘制不能覆盖新库
@@ -1144,7 +1036,6 @@ function drawKbGraph() {
   // 已有坐标的节点足够多时，把缺坐标的节点补到邻居附近，然后整图静态渲染：
   // 不再跑物理稳定，打开更快、也不会出现「整张图先漂一下」。
   const staticLayout = kbSeedMissingPositions(visibleNodes, visibleEdges, el.clientWidth, el.clientHeight);
-
   // 兜底视图：图谱库缺失或渲染异常时，用列表把节点显示出来（仍可点选编辑），
   // 避免"数据写进去了但界面一片空白"。
   const fallback = (msg, isError) => {
@@ -1168,7 +1059,6 @@ function drawKbGraph() {
     });
     if (isError) kbBindRetry(el);
   };
-
   if (state.kbError) { fallback(state.kbError, true); return; }
   // 手动切到列表视图：不创建 vis 实例（节点多时更易读，也不受网络影响）
   if (kbView === 'list') {
@@ -1183,8 +1073,7 @@ function drawKbGraph() {
   }
   if (!nodesData.length) {          // 空库：不需要等图谱库，直接给空态
     state.kbPendingFocus = null;
-    el.innerHTML = kbEmptyHtml('brain', '这个知识库还是空的 —— '
-      + '可以点上方「节点」手动新增，也可以直接在对话里让 AI 自己记（它会用记忆工具写进来）。');
+    el.innerHTML = kbEmptyHtml('brain', '这个知识库还是空的 —— 可以点上方「节点」手动新增，也可以直接在对话里让 AI 自己记（它会用记忆工具写进来）。');
     return;
   }
   if (!window.vis || !window.vis.Network || !window.vis.DataSet) {
@@ -1200,8 +1089,7 @@ function drawKbGraph() {
   }
   if (family && !visibleNodes.length) {
     state.kbPendingFocus = null;
-    el.innerHTML = kbEmptyHtml('graph', '主题「' + String(family.title || '') + '」还没有成员。'
-      + '选中节点后点侧栏的「加入选中节点」。');
+    el.innerHTML = kbEmptyHtml('graph', '主题「' + String(family.title || '') + '」还没有成员。选中节点后点侧栏的「加入选中节点」。');
     return;
   }
   el.innerHTML = '';
@@ -1221,10 +1109,8 @@ function drawKbGraph() {
       id: n.id, label: String(n.title || ''), title: String(n.content || '').slice(0, 200),
       shape: 'dot', size: sz, borderWidth: 2,
       // 默认节点不再用白/黑同色，填充 + 描边 + 阴影一起把节点从画布上"抬起来"
-      color: graphNodeColor(n.color, th),
-      shadow: { enabled: true, color: th.nodeShadow, size: 7, x: 0, y: 1 },
-      font: { color: th.font, size: sz >= 26 ? 15 : 14,
-              strokeWidth: 3, strokeColor: th.labelBg },
+      color: graphNodeColor(n.color, th), shadow: { enabled: true, color: th.nodeShadow, size: 7, x: 0, y: 1 },
+      font: { color: th.font, size: sz >= 26 ? 15 : 14, strokeWidth: 3, strokeColor: th.labelBg },
     };
     if (notes.length) {                  // 追加越多越亮：尺寸 + 暖色光晕，有上限
       o.borderWidth = 2 + Math.min(2.5, notes.length * 0.4);
@@ -1235,20 +1121,16 @@ function drawKbGraph() {
       const hl = isNew ? '#22c55e' : '#f59e0b';
       const bg = o.color.background;
       o.borderWidth = 4;
-      o.color = { background: bg, border: hl,
-                  highlight: { background: bg, border: hl },
+      o.color = { background: bg, border: hl, highlight: { background: bg, border: hl },
                   hover: { background: bg, border: hl } };
-      o.shadow = { enabled: true, size: 22, x: 0, y: 0,
-                   color: isNew ? 'rgba(34,197,94,.75)' : 'rgba(245,158,11,.75)' };
+      o.shadow = { enabled: true, size: 22, x: 0, y: 0, color: isNew ? 'rgba(34,197,94,.75)' : 'rgba(245,158,11,.75)' };
       o.font = Object.assign({}, o.font, {
         background: isNew ? 'rgba(34,197,94,.16)' : 'rgba(245,158,11,.16)',
       });
       o.label = String(n.title || '') + (isNew ? '  · 新' : '  · 改');
     }
     let px = null, py = null;
-    if (typeof n.x === 'number' && typeof n.y === 'number') {
-      px = n.x; py = n.y;
-    }
+    if (typeof n.x === 'number' && typeof n.y === 'number') { px = n.x; py = n.y; }
     if (px !== null && py !== null) { o.x = px; o.y = py; }
     return o;
   });
@@ -1258,22 +1140,16 @@ function drawKbGraph() {
     const dead = !!e.invalid_at;             // S2：被新结论替代的旧边，虚线 + 淡化
     // 标签加画布色描边：彩色小字压在边和点阵上时不会糊成一团
     const o = {
-      id: e.id, from: e.from, to: e.to,
-      label: (e.label || relationLabel(rel)) + (dead ? '（已失效）' : ''),
-      title: edgeTooltip(e),
-      font: { color: col, size: dead ? 10 : 11, align: 'middle',
-              strokeWidth: 3, strokeColor: th.labelBg },
-      color: { color: col, highlight: col, hover: col,
-               opacity: dead ? 0.4 : 1 },
-      arrows: edgeArrows(isEdgeDirected(e)),
-      width: dead ? 1.1 : 1.6,
+      id: e.id, from: e.from, to: e.to, label: (e.label || relationLabel(rel)) + (dead ? '（已失效）' : ''),
+      title: edgeTooltip(e), font: { color: col, size: dead ? 10 : 11, align: 'middle',
+              strokeWidth: 3, strokeColor: th.labelBg }, color: { color: col, highlight: col, hover: col,
+               opacity: dead ? 0.4 : 1 }, arrows: edgeArrows(isEdgeDirected(e)), width: dead ? 1.1 : 1.6,
     };
     if (dead) o.dashes = [4, 5];
     if (addEdges.has(e.id)) {            // 本轮 AI 新增的连线：加粗 + 绿色
       o.width = 3;
       o.color = { color: '#22c55e', highlight: '#22c55e', hover: '#22c55e' };
-      o.font = { color: '#22c55e', size: 11, align: 'middle',
-                 strokeWidth: 3, strokeColor: th.labelBg };
+      o.font = { color: '#22c55e', size: 11, align: 'middle', strokeWidth: 3, strokeColor: th.labelBg };
     }
     return o;
   });
@@ -1283,8 +1159,7 @@ function drawKbGraph() {
     const ids = family.members.filter((id) => visibleNodes.some((n) => n.id === id));
     for (let i = 1; i < ids.length; i++) {
       familyEdges.push({
-        id: 'family_' + family.id + '_' + i,
-        from: ids[i - 1], to: ids[i],
+        id: 'family_' + family.id + '_' + i, from: ids[i - 1], to: ids[i],
         color: { color: 'rgba(245,158,11,.55)' }, width: 1.5, dashes: [4, 4],
         arrows: { to: { enabled: false } }, font: { size: 0 }, title: '',
       });
@@ -1295,26 +1170,19 @@ function drawKbGraph() {
     const ds = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(allEdges) };
     kbNetwork = new vis.Network(el, ds, {
     // 已有坐标的库直接静态渲染：省掉物理稳定，首帧即最终布局
-    physics: staticLayout ? { enabled: false } : kbPhysicsOptions(),
-    interaction: { hover: true, multiselect: true },
+    physics: staticLayout ? { enabled: false } : kbPhysicsOptions(), interaction: { hover: true, multiselect: true },
     nodes: { borderWidthSelected: 4 },   // 选中的节点（含搜索命中）描边更粗
-    locale: 'cn',
-    locales: VIS_LOCALES,
-    manipulation: {
+    locale: 'cn', locales: VIS_LOCALES, manipulation: {
       enabled: true, initiallyActive: false,
       // vis 9.x 只接受函数；传 false 会在控制台报 "Expected function" 并让整组选项失效
-      addNode: (data, cb) => { cb(null); },
-      editNode: (data, cb) => { cb(null); },
-      addEdge: (data, cb) => {
+      addNode: (data, cb) => { cb(null); }, editNode: (data, cb) => { cb(null); }, addEdge: (data, cb) => {
         // 拖拽连线不直接落库：先打开表单补「为什么」，没有陈述的边等于噪声
         cb(null);
         showEdgeForm(data.from);
         const toSel = $('#ke-to');
         if (toSel) toSel.value = data.to;
         toast('请补一句话说明这条关系的依据');
-      },
-      editEdge: (data, cb) => { cb(data); },
-      deleteEdge: (data, cb) => {
+      }, editEdge: (data, cb) => { cb(data); }, deleteEdge: (data, cb) => {
         const ids = (data && data.edges) || [];
         if (!ids.length) { cb(null); return; }
         if (!window.confirm('删除选中的 ' + ids.length + ' 条连线？')) { cb(null); return; }
@@ -1382,7 +1250,6 @@ function drawKbGraph() {
     fallback('图谱渲染失败：' + (err && err.message ? err.message : String(err)) + '；已切换为列表视图。');
   }
 }
-
 function fmtKbNoteTime(ts) {
   const d = new Date((Number(ts) || 0) * 1000);
   if (!Number.isFinite(d.getTime())) return '';
@@ -1390,7 +1257,6 @@ function fmtKbNoteTime(ts) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
     ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-
 function renderKbNotes(node) {
   const box = $('#kd-notes-list');
   if (!box) return;
@@ -1402,7 +1268,6 @@ function renderKbNotes(node) {
   const input = $('#kd-note-input');
   if (input) input.value = '';
 }
-
 function addKbNodeNote() {
   const n = (state.kbData && state.kbData.nodes || []).find((x) => x.id === state.kbSelNode);
   const input = $('#kd-note-input');
@@ -1410,15 +1275,13 @@ function addKbNodeNote() {
   if (!n || !text) return;
   const now = Date.now() / 1000;
   n.notes = Array.isArray(n.notes) ? n.notes : [];
-  n.notes.push({ id: 'note_' + Math.random().toString(36).slice(2, 10),
-    content: text, created_at: now, source: 'user' });
+  n.notes.push({ id: 'note_' + Math.random().toString(36).slice(2, 10), content: text, created_at: now, source: 'user' });
   n.updated_at = now;
   if (input) input.value = '';
   drawKbGraph();
   renderKbNotes(n);             // 只刷新笔记列表，不动表单里未应用的编辑
   scheduleKbSave();
 }
-
 /* 有未应用的表单编辑时先确认；确认丢弃返回 true */
 function kbConfirmDiscard(msg) {
   if (!kbFormDirty) return true;
@@ -1426,7 +1289,6 @@ function kbConfirmDiscard(msg) {
   kbFormDirty = false;
   return true;
 }
-
 function showNodeForm(node) {
   if (node ? node.id !== state.kbSelNode : !!state.kbSelNode) {
     if (!kbConfirmDiscard('当前节点有未应用的修改，切换后将丢失。继续？')) return;
@@ -1486,7 +1348,6 @@ function showNodeForm(node) {
   kbRenderNodeList();
   kbFormDirty = false;          // 表单已按节点数据回填，脏标记归零
 }
-
 // 回到写下这条记忆的那条回复。消息数组不删（压缩只移动 summary_upto），下标稳定。
 async function kbJumpToOrigin() {
   const nodes = (state.kbData && state.kbData.nodes) || [];
@@ -1501,7 +1362,6 @@ async function kbJumpToOrigin() {
     toast('跳转失败：原会话可能已删除');
   }
 }
-
 // ---------- 关联：入边 + 未链接提及 ----------
 function renderKbLinks(node) {
   const box = $('#kd-links');
@@ -1520,8 +1380,7 @@ function renderKbLinks(node) {
     const rel = e.label || relationLabel(e.relation);
     const dir = e.from === node.id ? '→' : (e.directed ? '←' : '⇄');
     const dead = e.invalid_at ? '已失效 · ' : '';
-    rows.push({ id: otherId, title: other.title || '(无标题)',
-                meta: dead + rel + ' ' + dir, tip: edgeTooltip(e) });
+    rows.push({ id: otherId, title: other.title || '(无标题)', meta: dead + rel + ' ' + dir, tip: edgeTooltip(e) });
   });
   const title = String(node.title || '').trim();
   if (title) {
@@ -1555,7 +1414,6 @@ function renderKbLinks(node) {
     box.appendChild(b);
   });
 }
-
 function addKbNode(pos) {
   if (!kbConfirmDiscard('当前节点有未应用的修改，新建节点后将丢失。继续？')) return;
   const now = Date.now() / 1000;
@@ -1568,8 +1426,7 @@ function addKbNode(pos) {
   if (kbNetwork && kbNetwork._ds) {
     const th = graphTheme();
     const vn = { id: n.id, label: n.title, title: '', shape: 'dot', size: 16, borderWidth: 2,
-      color: graphNodeColor(null, th),
-      shadow: { enabled: true, color: th.nodeShadow, size: 7, x: 0, y: 1 },
+      color: graphNodeColor(null, th), shadow: { enabled: true, color: th.nodeShadow, size: 7, x: 0, y: 1 },
       font: { color: th.font, size: 14, strokeWidth: 3, strokeColor: th.labelBg } };
     if (pos) { n.x = pos.x; n.y = pos.y; vn.x = pos.x; vn.y = pos.y; }
     kbNetwork._ds.nodes.add(vn);
@@ -1579,7 +1436,6 @@ function addKbNode(pos) {
   scheduleKbSave();
   showNodeForm(n);
 }
-
 function applyNodeForm() {
   const n = state.kbData.nodes.find((x) => x.id === state.kbSelNode);
   if (!n) return;
@@ -1607,9 +1463,7 @@ function applyNodeForm() {
   kbFormDirty = false;
   toast('已应用');
 }
-
 // ---------- 新增连线 ----------
-
 function showEdgeForm(fromId) {
   const nodes = state.kbData ? (state.kbData.nodes || []) : [];
   if (nodes.length < 2) { toast('至少要有两个节点才能连线'); return; }
@@ -1630,7 +1484,6 @@ function showEdgeForm(fromId) {
   $('#kb-node-empty').classList.add('hidden');
   $('#kb-edge-form').classList.remove('hidden');
 }
-
 // 选关系时把方向切到该关系的默认值：对称关系双向，其余单向
 function syncEdgeDir() {
   const sel = $('#ke-dir');
@@ -1638,14 +1491,12 @@ function syncEdgeDir() {
   const rel = $('#ke-relation').value || 'related';
   sel.value = isSymmetricRel(rel) ? '0' : '1';
 }
-
 function hideEdgeForm() {
   kbEdgeFrom = null;
   $('#kb-edge-form').classList.add('hidden');
   if (state.kbSelNode) showNodeForm(state.kbData.nodes.find((n) => n.id === state.kbSelNode));
   else showNodeForm(null);
 }
-
 function addKbEdge() {
   const to = $('#ke-to').value;
   const rel = $('#ke-relation').value || 'related';
@@ -1661,8 +1512,7 @@ function addKbEdge() {
   const label = relationLabel(rel);
   state.kbData.edges = state.kbData.edges || [];
   // (from,to,relation) 唯一：无向边反着连也算重复，避免出现 A⇄B / B⇄A 两条重影
-  const same = (e) => (e.relation || 'related') === rel &&
-    ((e.from === kbEdgeFrom && e.to === to) ||
+  const same = (e) => (e.relation || 'related') === rel && ((e.from === kbEdgeFrom && e.to === to) ||
      (!directed && e.from === to && e.to === kbEdgeFrom));
   const dup = state.kbData.edges.filter((e) => same(e) && !e.invalid_at);
   let replaced = false;
@@ -1676,10 +1526,8 @@ function addKbEdge() {
     old.invalid_at = Date.now() / 1000;
     replaced = true;
   }
-  const e = { id: 'e_' + Math.random().toString(36).slice(2, 10),
-              from: kbEdgeFrom, to: to, label: label, relation: rel,
-              directed: directed, type: 'relation', fact: fact,
-              valid_at: Date.now() / 1000 };
+  const e = { id: 'e_' + Math.random().toString(36).slice(2, 10), from: kbEdgeFrom, to: to, label: label, relation: rel,
+              directed: directed, type: 'relation', fact: fact, valid_at: Date.now() / 1000 };
   state.kbData.edges.push(e);
   if (replaced || !kbNetwork || !kbNetwork._ds) {
     drawKbGraph();                     // 有边失效：整图重画一次，虚线与新边一起生效
@@ -1687,19 +1535,15 @@ function addKbEdge() {
     const th = graphTheme();
     const col = relationColor(rel, th);
     kbNetwork._ds.edges.add({
-      id: e.id, from: e.from, to: e.to, label: e.label, title: e.fact,
-      font: { color: col, size: 11, align: 'middle',
-              strokeWidth: 3, strokeColor: th.labelBg },
-      color: { color: col, highlight: col, hover: col },
+      id: e.id, from: e.from, to: e.to, label: e.label, title: e.fact, font: { color: col, size: 11, align: 'middle',
+              strokeWidth: 3, strokeColor: th.labelBg }, color: { color: col, highlight: col, hover: col },
       arrows: edgeArrows(directed), width: 1.6,
     });
   }
   scheduleKbSave();
-  toast(replaced ? ('已替代旧陈述：' + label) :
-        ('已添加连线：' + label + (directed ? '（单向）' : '（双向）')));
+  toast(replaced ? ('已替代旧陈述：' + label) : ('已添加连线：' + label + (directed ? '（单向）' : '（双向）')));
   hideEdgeForm();
 }
-
 function deleteKbNode() {
   const id = state.kbSelNode;
   if (!id || !confirm('删除这个节点？')) return;
@@ -1716,14 +1560,11 @@ function deleteKbNode() {
   showNodeForm(null);
   scheduleKbSave();
 }
-
 /* ---------- 保存状态：顶栏常驻，改没改 / 存没存一眼可见 ---------- */
 function kbClockText(ts) {
   const d = new Date(Number(ts) || Date.now());
-  return String(d.getHours()).padStart(2, '0') + ':' +
-    String(d.getMinutes()).padStart(2, '0');
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
-
 function kbRenderSaveStatus() {
   const el = $('#kb-save-status');
   if (!el) return;
@@ -1737,21 +1578,18 @@ function kbRenderSaveStatus() {
   el.title = kbSaveState === 'error' ? '点击重试保存' : '';
   el.onclick = kbSaveState === 'error' ? () => { saveKbGraph(); } : null;
 }
-
 function kbMarkDirty() {
   kbEditGen += 1;
   if (kbSaveState === 'saving') return;   // 保存中继续编辑：等这次结果回来再标脏
   kbSaveState = 'dirty';
   kbRenderSaveStatus();
 }
-
 function scheduleKbSave() {
   clearTimeout(kbSaveTimer);
   kbRenderNodeList();                 // 新增 / 改名 / 删除后左栏立即同步
   kbMarkDirty();
   kbSaveTimer = setTimeout(() => { kbSaveTimer = null; saveKbGraph(); }, 700);
 }
-
 // 切库 / 刷新 / 关闭前把待保存的改动落盘，避免被下一次 load 的 clearTimeout 丢掉
 // 返回 false 表示保存失败：调用方应取消切换，别让改动跟着旧库一起消失
 async function flushKbSave() {
@@ -1759,7 +1597,6 @@ async function flushKbSave() {
   if (kbSaveState === 'dirty' || kbSaveState === 'error') await saveKbGraph();
   return kbSaveState !== 'error';
 }
-
 // AI 本轮写入记忆后，刷新正打开的图谱，并把「本轮变更 id」带进来做高亮/提示
 function refreshKbIfOpen(changed) {
   const m = $('#kb-modal');
@@ -1769,7 +1606,6 @@ function refreshKbIfOpen(changed) {
   if (!key) return;
   loadKbGraph(key);
 }
-
 /* ---------- 批量操作（vis-network 多选） ---------- */
 function kbShowBulk(ids) {
   state.kbSel = ids.slice();
@@ -1783,18 +1619,15 @@ function kbShowBulk(ids) {
   try { box.scrollIntoView({ block: 'nearest', behavior: kbScrollBehavior() }); }
   catch (e) { /* 忽略 */ }
 }
-
 function kbHideBulk() {
   state.kbSel = [];
   const box = $('#kb-bulk');
   if (box) box.classList.add('hidden');
 }
-
 function kbBulkNodes() {
   const ids = state.kbSel || [];
   return ids.map((id) => (state.kbData.nodes || []).find((n) => n.id === id)).filter(Boolean);
 }
-
 function kbBulkFamily() {
   const fam = currentKbFamily();
   if (!fam) { toast('先在左侧「主题」里选一个主题', 'error'); return; }
@@ -1804,7 +1637,6 @@ function kbBulkFamily() {
   scheduleKbSave();
   toast('已把 ' + ids.length + ' 个节点加入主题');
 }
-
 async function kbBulkTag() {
   const tag = ((await appPrompt('给选中的节点加一个标签：')) || '').trim();
   if (!tag) return;
@@ -1816,14 +1648,12 @@ async function kbBulkTag() {
   scheduleKbSave();
   toast('已加标签');
 }
-
 function kbBulkMerge() {
   const nodes = kbBulkNodes();
   if (nodes.length < 2) { toast('至少选择两个节点', 'error'); return; }
   const target = nodes[0];
   const rest = nodes.slice(1);
-  if (!confirm('合并到「' + (target.title || '无标题') + '」？\n将并入：' +
-               rest.map((n) => n.title || '无标题').join('、') +
+  if (!confirm('合并到「' + (target.title || '无标题') + '」？\n将并入：' + rest.map((n) => n.title || '无标题').join('、') +
                '\n其余节点会删除，连线与备注会转到保留节点。')) return;
   const restIds = new Set(rest.map((n) => n.id));
   rest.forEach((src) => {
@@ -1833,8 +1663,7 @@ function kbBulkMerge() {
     });
     target.notes = (target.notes || []).concat(src.notes || []);
     target.tags = Array.from(new Set([].concat(target.tags || [], src.tags || [])));
-    target.aliases = Array.from(new Set([].concat(
-      target.aliases || [], [src.title], src.aliases || []
+    target.aliases = Array.from(new Set([].concat(target.aliases || [], [src.title], src.aliases || []
     ).filter(Boolean))).slice(0, 8);
     const sc = String(src.content || '').trim();
     if (sc) {
@@ -1866,15 +1695,13 @@ function kbBulkMerge() {
   showNodeForm(target);
   toast('已合并 ' + rest.length + ' 个节点');
 }
-
 function kbBulkDelete() {
   const nodes = kbBulkNodes();
   if (!nodes.length) return;
   if (!confirm('删除选中的 ' + nodes.length + ' 个节点？相关连线也会删除。')) return;
   const ids = new Set(nodes.map((n) => n.id));
   state.kbData.nodes = state.kbData.nodes.filter((n) => !ids.has(n.id));
-  state.kbData.edges = (state.kbData.edges || [])
-    .filter((e) => !ids.has(e.from) && !ids.has(e.to));
+  state.kbData.edges = (state.kbData.edges || []).filter((e) => !ids.has(e.from) && !ids.has(e.to));
   (state.kbData.families || []).forEach((f) => {
     f.members = (f.members || []).filter((m) => !ids.has(m));
   });
@@ -1884,7 +1711,6 @@ function kbBulkDelete() {
   scheduleKbSave();
   toast('已删除 ' + ids.size + ' 个节点');
 }
-
 /* ---------- 导出 ---------- */
 async function kbExport(fmt) {
   try {
@@ -1899,10 +1725,8 @@ async function kbExport(fmt) {
     toastErr('导出', e);
   }
 }
-
 function kbExportPng() {
-  const list = Array.prototype.slice.call(document.querySelectorAll('#kb-graph canvas'))
-    .filter((c) => c.width && c.height);
+  const list = Array.prototype.slice.call(document.querySelectorAll('#kb-graph canvas')).filter((c) => c.width && c.height);
   if (!list.length) { toast('当前没有可导出的图谱', 'error'); return; }
   const w = Math.max.apply(null, list.map((c) => c.width));
   const h = Math.max.apply(null, list.map((c) => c.height));
@@ -1934,7 +1758,6 @@ function kbExportPng() {
   a.remove();
   toast('已导出图谱图片');
 }
-
 /* ---------- 检索测试 ---------- */
 async function kbRunRecall() {
   const q = ($('#kb-recall-q').value || '').trim();
@@ -1950,8 +1773,7 @@ async function kbRunRecall() {
     if (!r || !r.ok) { if (meta) meta.textContent = '检索失败'; return; }
     const items = r.items || [];
     if (meta) {
-      meta.textContent = items.length + ' 条 · 候选 ' + (r.candidates || 0) +
-        (r.used_model ? ' · 已调用模型挑选' : ' · 未调用模型');
+      meta.textContent = items.length + ' 条 · 候选 ' + (r.candidates || 0) + (r.used_model ? ' · 已调用模型挑选' : ' · 未调用模型');
     }
     if (!items.length) {
       list.innerHTML = '<div class="hint">没有命中。换一种说法，或确认当前库已绑到本会话。</div>';
@@ -1967,8 +1789,7 @@ async function kbRunRecall() {
       t.textContent = (it.kind === 'neighbor' ? '↳ ' : '') + (it.title || '(无标题)');
       const m = document.createElement('span');
       m.className = 'kb-recall-meta';
-      m.textContent = (it.kind === 'neighbor' ? '关联·' + (it.relation || '') + ' · ' : '') +
-        it.scope + ' · ' + it.score;
+      m.textContent = (it.kind === 'neighbor' ? '关联·' + (it.relation || '') + ' · ' : '') + it.scope + ' · ' + it.score;
       row.appendChild(t);
       row.appendChild(m);
       row.onclick = () => {
@@ -1985,7 +1806,6 @@ async function kbRunRecall() {
     if (meta) meta.textContent = '检索失败：' + (e.message || e);
   }
 }
-
 async function saveKbGraph() {
   // 用调用时的快照，避免异步期间切换库导致写错目标
   const key = state.kbCurrent;
@@ -2003,8 +1823,7 @@ async function saveKbGraph() {
       if (s && state.sessions.current === sid) s.mem_count = data.nodes.length;
     } else {
       const r = await api('/api/kb/save', {
-        id: key, nodes: data.nodes, edges: data.edges, graph: data.graph,
-        families: data.families || [],
+        id: key, nodes: data.nodes, edges: data.edges, graph: data.graph, families: data.families || [],
       });
       if (!r || r.ok === false) throw new Error((r && r.error) || '知识库保存失败');
       if (r.kbs && state.kbCurrent === key) {
@@ -2026,24 +1845,19 @@ async function saveKbGraph() {
     toast('保存失败：' + (e && e.message ? e.message : String(e)), 'error');
   }
 }
-
 /* ---------- 节点搜索：输入关键字 → 高亮命中 + 逐个定位 ---------- */
 let kbHits = [];      // 当前命中的节点 id
 let kbHitIdx = -1;
 let kbGlobalToken = 0;
-
 function kbMatchNodes(q) {
   const nodes = (state.kbData && state.kbData.nodes) || [];
   const low = q.toLowerCase();
-  return nodes.filter((n) =>
-    String(n.title || '').toLowerCase().indexOf(low) >= 0 ||
-    String(n.content || '').toLowerCase().indexOf(low) >= 0 ||
-    String(n.category || '').toLowerCase().indexOf(low) >= 0 ||
+  return nodes.filter((n) => String(n.title || '').toLowerCase().indexOf(low) >= 0 ||
+    String(n.content || '').toLowerCase().indexOf(low) >= 0 || String(n.category || '').toLowerCase().indexOf(low) >= 0 ||
     (n.tags || []).some((t) => String(t).toLowerCase().indexOf(low) >= 0) ||
     (n.aliases || []).some((t) => String(t).toLowerCase().indexOf(low) >= 0)
   ).map((n) => n.id);
 }
-
 function updateKbSearchCount() {
   const el = $('#kb-search-count');
   if (!el) return;
@@ -2052,7 +1866,6 @@ function updateKbSearchCount() {
   el.textContent = kbHits.length ? ((kbHitIdx + 1) + '/' + kbHits.length) : '无匹配';
   el.classList.toggle('none', !kbHits.length);
 }
-
 // 让 vis 的 canvas 始终等于容器尺寸；否则 focus 只在旧画布（可能只有一半高）里居中
 function kbFitCanvas() {
   const el = $('#kb-graph');
@@ -2064,19 +1877,16 @@ function kbFitCanvas() {
     kbNetwork.redraw();
   } catch (e) { /* 图谱可能已被销毁 */ }
 }
-
 function kbFocusNodeNow(id, scale, select) {
   if (!kbNetwork || !id) return;
   kbFitCanvas();
   try {
     kbNetwork.focus(id, { scale: scale || 1.2, animation: true });
     const nodes = (state.kbData && state.kbData.nodes) || [];
-    const ids = ((select && select.length) ? select : [id])
-      .filter((x) => nodes.some((n) => n.id === x));
+    const ids = ((select && select.length) ? select : [id]).filter((x) => nodes.some((n) => n.id === x));
     kbNetwork.selectNodes(ids.length ? ids : [id]);
   } catch (e) { /* 图谱可能已被销毁 */ }
 }
-
 // 图谱刚创建时，等物理稳定后再决定「fit 全图」还是「focus 目标节点」。
 // stabilization.fit=false 已关掉 vis 的自动 fit，因此这里的决定不会被覆盖。
 function kbApplyPendingFocus() {
@@ -2089,8 +1899,7 @@ function kbApplyPendingFocus() {
     return;
   }
   if (pending && pending.edgeId) {
-    const edge = ((state.kbData && state.kbData.edges) || [])
-      .find((e) => e.id === pending.edgeId);
+    const edge = ((state.kbData && state.kbData.edges) || []).find((e) => e.id === pending.edgeId);
     if (edge) {
       kbFocusNodeNow(edge.from, pending.scale);
       kbNetwork.selectEdges([pending.edgeId]);
@@ -2103,7 +1912,6 @@ function kbApplyPendingFocus() {
     .filter((id) => nodes.some((n) => n.id === id));
   if (changed.length) kbNetwork.selectNodes(changed);
 }
-
 function kbFocusNode(id) {
   if (!id) return;
   const node = (state.kbData.nodes || []).find((n) => n.id === id);
@@ -2127,11 +1935,9 @@ function kbFocusNode(id) {
   // 等一帧：侧栏 / 节点表单可能刚改变布局，先让 canvas 跟到最终尺寸
   requestAnimationFrame(() => kbFocusNodeNow(id, 1.15));
 }
-
 function kbFocusHit() {
   kbFocusNode(kbHits[kbHitIdx]);
 }
-
 async function kbGlobalSearch(q) {
   const box = $('#kb-global-results');
   const count = $('#kb-search-count');
@@ -2148,9 +1954,7 @@ async function kbGlobalSearch(q) {
     if (token !== kbGlobalToken) return;
     const items = (r && r.items) || [];
     box.innerHTML = '';
-    if (!items.length) {
-      box.innerHTML = '<div class="kb-global-empty">没有匹配的记忆</div>';
-    }
+    if (!items.length) box.innerHTML = '<div class="kb-global-empty">没有匹配的记忆</div>';
     items.forEach((it) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -2185,7 +1989,6 @@ async function kbGlobalSearch(q) {
     box.classList.remove('hidden');
   }
 }
-
 function applyKbSearch() {
   const q = ($('#kb-search') && $('#kb-search').value || '').trim();
   kbRenderNodeList();                 // 左栏列表始终跟着搜索词/类型过滤
@@ -2207,7 +2010,6 @@ function applyKbSearch() {
   }
   updateKbSearchCount();
 }
-
 function kbSearchStep(dir) {
   const scopeEl = $('#kb-search-scope');
   if (scopeEl && scopeEl.value === 'global') return;
@@ -2223,7 +2025,6 @@ function kbSearchStep(dir) {
   updateKbSearchCount();
   kbFocusHit();
 }
-
 function resetKbSearch() {
   kbHits = []; kbHitIdx = -1;
   kbGlobalToken += 1;
@@ -2238,7 +2039,6 @@ function resetKbSearch() {
   }
   updateKbSearchCount();
 }
-
 function bindKbSearch() {
   const inp = $('#kb-search');
   if (inp) {
@@ -2263,7 +2063,6 @@ function bindKbSearch() {
   const next = $('#kb-search-next');
   if (prev) prev.onclick = () => kbSearchStep(-1);
   if (next) next.onclick = () => kbSearchStep(1);
-
   const scope = $('#kb-search-scope');
   if (scope) scope.onchange = () => applyKbSearch();
   // 点结果面板与搜索框以外的区域时收起「全部记忆」结果
@@ -2275,7 +2074,6 @@ function bindKbSearch() {
     box.classList.add('hidden');
   });
 }
-
 /* ---------- 顶栏「⋯」更多菜单 ---------- */
 function bindKbMore() {
   const btn = $('#kb-more-btn');
@@ -2295,7 +2093,6 @@ function bindKbMore() {
     if (!menu.contains(e.target) && e.target !== btn) menu.classList.add('hidden');
   });
 }
-
 /* ---------- 右栏拖动调宽 ---------- */
 function bindKbResizer() {
   const bar = $('#kb-resizer');
@@ -2326,7 +2123,6 @@ function bindKbResizer() {
   bar.addEventListener('pointerup', end);
   bar.addEventListener('pointercancel', end);
 }
-
 /* ---------- 窄屏抽屉（左栏 / 右栏） ---------- */
 function kbIsNarrowLeft() { return window.matchMedia('(max-width: 1200px)').matches; }
 function kbIsNarrowRight() { return window.matchMedia('(max-width: 900px)').matches; }
@@ -2335,7 +2131,6 @@ function kbScrollBehavior() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   } catch (e) { return 'auto'; }
 }
-
 function kbSetDrawer(which, open) {
   const modal = $('#kb-modal');
   if (!modal) return;
@@ -2349,12 +2144,10 @@ function kbSetDrawer(which, open) {
   if (mask) mask.classList.toggle('hidden', !anyOpen);
   if (open) kbSyncSectNav();
 }
-
 function kbCloseDrawers() {
   kbSetDrawer('left', false);
   kbSetDrawer('right', false);
 }
-
 function bindKbDrawers() {
   const btnL = $('#kb-toggle-left');
   const btnR = $('#kb-toggle-right');
@@ -2373,16 +2166,13 @@ function bindKbDrawers() {
     if (!kbIsNarrowRight()) kbSetDrawer('right', false);
   });
 }
-
 /* ---------- 右栏分区导航：点一下滚到分区，滚动时高亮当前分区 ---------- */
 function kbSectNodes() {
   const nav = $('#kb-side-nav');
   if (!nav) return [];
   return Array.prototype.slice.call(nav.querySelectorAll('button[data-sect]'))
-    .map((b) => ({ btn: b, el: document.getElementById(b.dataset.sect) }))
-    .filter((x) => x.el);
+    .map((b) => ({ btn: b, el: document.getElementById(b.dataset.sect) })).filter((x) => x.el);
 }
-
 function kbSyncSectNav() {
   const nav = $('#kb-side-nav');
   const side = $('#kb-modal .kb-side');
@@ -2403,7 +2193,6 @@ function kbSyncSectNav() {
   }
   rows.forEach((x) => x.btn.classList.toggle('active', x.btn.dataset.sect === active));
 }
-
 function bindKbSectNav() {
   const nav = $('#kb-side-nav');
   const side = $('#kb-modal .kb-side');
@@ -2424,7 +2213,6 @@ function bindKbSectNav() {
   }, { passive: true });
   kbSyncSectNav();
 }
-
 /* 选中节点时把右栏带回「节点详情」：只在用户已经滚到下方时才动，避免打断浏览 */
 function kbRevealNodePanel() {
   const side = $('#kb-modal .kb-side');
@@ -2436,7 +2224,6 @@ function kbRevealNodePanel() {
   side.scrollTo({ top: Math.max(0, top), behavior: kbScrollBehavior() });
   kbSyncSectNav();
 }
-
 function bindKbEvents() {
   const kbBtn = $('#btn-kb');
   kbBtn.onclick = () => openKbModal();
@@ -2514,8 +2301,7 @@ function bindKbEvents() {
     openKbModal(pid || 'session');
   };
   $('#sess-ai-write').onchange = async () => {
-    applySessions(await api('/api/session/bind',
-      { id: state.sessions.current, ai_write: $('#sess-ai-write').checked }));
+    applySessions(await api('/api/session/bind', { id: state.sessions.current, ai_write: $('#sess-ai-write').checked }));
     refreshKbSelect($('#kb-select').value || state.kbCurrent);
   };
   $('#sess-use-profile').onchange = async () => {

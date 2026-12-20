@@ -10,18 +10,13 @@ import { route } from "../router.ts";
 import {
   checkKey, heartbeat, pairingString, poll, postResult, pushEvent, status,
 } from "../domain/computerBridge.ts";
-
 type Dict = Record<string, unknown>;
-
 function ok(h: { header(n: string): string; url: URL }): boolean {
-  return hostOk(h.header("Host"))
-    && checkKey({ get: (n) => h.header(n) }, h.url.searchParams.get("k") ?? "");
+  return hostOk(h.header("Host")) && checkKey({ get: (n) => h.header(n) }, h.url.searchParams.get("k") ?? "");
 }
-
 function deny(req?: Request): Response {
   return jsonResponse({ error: "unauthorized" }, 403, req);
 }
-
 route("/api/computer/bridge/poll", ["GET"])(async (h) => {
   if (!ok(h)) return deny(h.req);
   const raw = Number(h.url.searchParams.get("wait") ?? "20");
@@ -30,7 +25,6 @@ route("/api/computer/bridge/poll", ["GET"])(async (h) => {
   const cmd = await poll(Math.min(25, Math.max(0, wait)));
   return jsonResponse(cmd || { op: "" }, 200, h.req);
 });
-
 route("/api/computer/bridge/result")(async (h) => {
   if (!ok(h)) return deny(h.req);
   const body = await h.body();
@@ -38,14 +32,12 @@ route("/api/computer/bridge/result")(async (h) => {
   const done = postResult(body["id"], body["ok"], body["data"], String(body["error"] ?? ""));
   return jsonResponse({ ok: done }, 200, h.req);
 });
-
 route("/api/computer/bridge/hello")(async (h) => {
   if (!ok(h)) return deny(h.req);
   const body = await h.body();
   heartbeat(String(body["url"] ?? ""), String(body["title"] ?? ""), body["attached"]);
   return jsonResponse({ ok: true, server: "galgame-monster" }, 200, h.req);
 });
-
 route("/api/computer/bridge/event")(async (h) => {
   if (!ok(h)) return deny(h.req);
   const body = await h.body();
@@ -58,7 +50,6 @@ route("/api/computer/bridge/event")(async (h) => {
   }
   return jsonResponse({ ok: true }, 200, h.req);
 });
-
 route("/api/computer/bridge/status", ["GET"])(async (h) => {
   if (!ok(h)) return deny(h.req);
   const st = status();

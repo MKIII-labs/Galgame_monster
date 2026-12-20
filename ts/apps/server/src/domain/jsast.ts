@@ -6,10 +6,8 @@
  * 依赖缺失 / 解析失败时返回 null，调用方回退到原来的正则实现。
  */
 import { createRequire } from "node:module";
-
 /** TS 编译器对象没有类型声明，这里统一用动态结构访问。 */
 type Dict = any;
-
 interface JsDef {
   name: string;
   qual: string;
@@ -19,29 +17,24 @@ interface JsDef {
   sig: string;
   doc: string;
 }
-
 interface JsRef {
   name: string;
   qual: string;
   line: number;
 }
-
 interface JsImport {
   local: string;
   target: string;
 }
-
 interface JsAstResult {
   defs: JsDef[];
   refs: JsRef[];
   calls: JsRef[];
   imports: JsImport[];
 }
-
 const MAX_REFS_PER_FILE = 600;
 let TS: Dict | null | undefined;
 const requireCjs = createRequire(import.meta.url);
-
 /** 懒加载 TS 5 编译器；返回 null 时调用方应该回退正则。 */
 function loadTs(): Dict | null {
   if (TS !== undefined) return TS;
@@ -52,27 +45,21 @@ function loadTs(): Dict | null {
   }
   return TS;
 }
-
 function scriptKind(ts: Dict, fileName: string): unknown {
   if (/\.tsx$/i.test(fileName)) return (ts["ScriptKind"] as Dict)["TSX"];
   if (/\.ts$/i.test(fileName)) return (ts["ScriptKind"] as Dict)["TS"];
   if (/\.jsx$/i.test(fileName)) return (ts["ScriptKind"] as Dict)["JSX"];
   return (ts["ScriptKind"] as Dict)["JS"];
 }
-
 function isIdentifier(ts: Dict, node: Dict): boolean {
   return node["kind"] === (ts["SyntaxKind"] as Dict)["Identifier"];
 }
-
-export function parseJsAst(
-  text: string, fileName: string, noise: Set<string>, withRefs = true,
-): JsAstResult | null {
+export function parseJsAst(text: string, fileName: string, noise: Set<string>, withRefs = true,): JsAstResult | null {
   const ts = loadTs();
   if (!ts) return null;
   let sf: Dict;
   try {
-    sf = (ts["createSourceFile"] as (
-      n: string, t: string, v: unknown, p: boolean, k: unknown,
+    sf = (ts["createSourceFile"] as (n: string, t: string, v: unknown, p: boolean, k: unknown,
     ) => Dict)(fileName, text, (ts["ScriptTarget"] as Dict)["Latest"], true, scriptKind(ts, fileName));
   } catch {
     return null;
@@ -87,15 +74,12 @@ export function parseJsAst(
   );
   const docOf = (node: Dict): string => {
     try {
-      const ranges = (ts["getLeadingCommentRanges"] as (
-        t: string, p: number,
+      const ranges = (ts["getLeadingCommentRanges"] as (t: string, p: number,
       ) => Array<{ pos: number; end: number }> | undefined)(text, node["getFullStart"]() as number);
       const last = ranges?.[ranges.length - 1];
       if (!last) return "";
-      return text.slice(last.pos, last.end)
-        .replace(/^\/\*\*?|\*\/$/g, "")
-        .replace(/^\s*\/\/\s?/gm, "")
-        .replace(/^\s*\*\s?/gm, "")
+      return text.slice(last.pos, last.end).replace(/^\/\*\*?|\*\/$/g, "")
+        .replace(/^\s*\/\/\s?/gm, "").replace(/^\s*\*\s?/gm, "")
         .trim().split(/\r?\n/)[0]!.slice(0, 200);
     } catch {
       return "";
@@ -113,18 +97,14 @@ export function parseJsAst(
   const addDef = (node: Dict, name: string, kind: "def" | "class", qual: string): void => {
     if (!name) return;
     defs.push({
-      name, qual: qual || name, kind,
-      line: lineOf(node["getStart"]() as number),
-      end: lineOf(node["end"] as number),
-      sig: kind === "def" ? sigOf(node) : "",
-      doc: docOf(node),
+      name, qual: qual || name, kind, line: lineOf(node["getStart"]() as number), end: lineOf(node["end"] as number),
+      sig: kind === "def" ? sigOf(node) : "", doc: docOf(node),
     });
   };
   const nameText = (node: Dict): string => {
     const n = node["name"] as Dict | undefined;
     return n && isIdentifier(ts!, n) ? String(n["text"]) : "";
   };
-
   const walk = (node: Dict, scope: string[]): void => {
     const kind = node["kind"];
     if (kind === kinds["ClassDeclaration"] || kind === kinds["ClassExpression"]) {
@@ -132,25 +112,20 @@ export function parseJsAst(
       const qual = [...scope, name].filter(Boolean).join(".");
       addDef(node, name, "class", qual);
       (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-        node, (child) => walk(child, name ? [...scope, name] : scope),
-      );
+        node, (child) => walk(child, name ? [...scope, name] : scope),);
       return;
     }
     if (kind === kinds["FunctionDeclaration"]) {
       const name = nameText(node);
       addDef(node, name, "def", [...scope, name].filter(Boolean).join("."));
       (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-        node, (child) => walk(child, name ? [...scope, name] : scope),
-      );
+        node, (child) => walk(child, name ? [...scope, name] : scope),);
       return;
     }
-    if (kind === kinds["MethodDeclaration"] || kind === kinds["GetAccessor"]
-      || kind === kinds["SetAccessor"]) {
+    if (kind === kinds["MethodDeclaration"] || kind === kinds["GetAccessor"] || kind === kinds["SetAccessor"]) {
       const name = nameText(node);
       addDef(node, name, "def", [...scope, name].filter(Boolean).join("."));
-      (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-        node, (child) => walk(child, scope),
-      );
+      (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(node, (child) => walk(child, scope),);
       return;
     }
     if (kind === kinds["VariableStatement"]) {
@@ -161,27 +136,20 @@ export function parseJsAst(
         if (!init) continue;
         const ik = init["kind"];
         if (ik === kinds["ArrowFunction"] || ik === kinds["FunctionExpression"]) {
-          addDef(init, String(nameNode["text"]), "def",
-            [...scope, String(nameNode["text"])].join("."));
+          addDef(init, String(nameNode["text"]), "def", [...scope, String(nameNode["text"])].join("."));
         }
       }
-      (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-        node, (child) => walk(child, scope),
-      );
+      (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(node, (child) => walk(child, scope),);
       return;
     }
     if (kind === kinds["InterfaceDeclaration"] || kind === kinds["EnumDeclaration"]) {
       const name = nameText(node);
       addDef(node, name, "class", [...scope, name].filter(Boolean).join("."));
     }
-    (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-      node, (child) => walk(child, scope),
-    );
+    (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(node, (child) => walk(child, scope),);
   };
   walk(sf, []);
-
   if (!withRefs) return { defs, refs, calls, imports };
-
   // imports：import x from "m" / import { a as b } / import * as ns / const x = require("m")
   const visitImports = (node: Dict): void => {
     if (node["kind"] === kinds["ImportDeclaration"]) {
@@ -207,16 +175,12 @@ export function parseJsAst(
     (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(node, visitImports);
   };
   visitImports(sf);
-
   // refs / calls：identifiers（跳过声明名与噪音词）
-  const declKinds = new Set<unknown>([
-    kinds["FunctionDeclaration"], kinds["ClassDeclaration"], kinds["MethodDeclaration"],
+  const declKinds = new Set<unknown>([kinds["FunctionDeclaration"], kinds["ClassDeclaration"], kinds["MethodDeclaration"],
     kinds["VariableDeclaration"], kinds["Parameter"], kinds["PropertyDeclaration"],
     kinds["PropertySignature"], kinds["TypeAliasDeclaration"], kinds["InterfaceDeclaration"],
     kinds["EnumDeclaration"], kinds["ImportSpecifier"], kinds["ImportClause"],
-    kinds["NamespaceImport"], kinds["BindingElement"], kinds["EnumMember"],
-    kinds["GetAccessor"], kinds["SetAccessor"],
-  ]);
+    kinds["NamespaceImport"], kinds["BindingElement"], kinds["EnumMember"], kinds["GetAccessor"], kinds["SetAccessor"], ]);
   const cap = (list: JsRef[]): boolean => list.length < MAX_REFS_PER_FILE;
   const visitIds = (node: Dict, parent: Dict | null): void => {
     if (isIdentifier(ts, node)) {
@@ -225,23 +189,17 @@ export function parseJsAst(
         const isDecl = parent && parent["name"] === node && declKinds.has(parent["kind"]);
         if (!isDecl) {
           const line = lineOf(node["getStart"]() as number);
-          const isCallee = parent && (
-            (parent["kind"] === kinds["CallExpression"] && parent["expression"] === node)
-            || (parent["kind"] === kinds["PropertyAccessExpression"]
-              && parent["name"] === node
-              && parent["parent"]?.["kind"] === kinds["CallExpression"]
-              && parent["parent"]?.["expression"] === parent)
+          const isCallee = parent && ((parent["kind"] === kinds["CallExpression"] && parent["expression"] === node)
+            || (parent["kind"] === kinds["PropertyAccessExpression"] && parent["name"] === node
+              && parent["parent"]?.["kind"] === kinds["CallExpression"] && parent["parent"]?.["expression"] === parent)
           );
           if (isCallee && cap(calls)) calls.push({ name, qual: "", line });
           else if (cap(refs)) refs.push({ name, qual: "", line });
         }
       }
     }
-    (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(
-      node, (child) => visitIds(child, node),
-    );
+    (ts!["forEachChild"] as (n: Dict, f: (c: Dict) => void) => void)(node, (child) => visitIds(child, node),);
   };
   visitIds(sf, null);
-
   return { defs, refs, calls, imports };
 }

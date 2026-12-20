@@ -9,13 +9,11 @@
  */
 import * as browser from "./browser.ts";
 import { isDict } from "@gm/shared/util";
-
 interface SnapCanvas {
   id?: string;
   w?: number;
   h?: number;
 }
-
 interface SnapItem {
   ref: number;
   tag: string;
@@ -30,7 +28,6 @@ interface SnapItem {
   w: number;
   h: number;
 }
-
 export interface SnapData {
   url?: string;
   title?: string;
@@ -44,12 +41,10 @@ export interface SnapData {
   canvases?: SnapCanvas[];
   text?: string;
 }
-
 interface ElementOption {
   v: string;
   t: string;
 }
-
 export interface ElementInfo {
   tag: string;
   type: string;
@@ -62,12 +57,10 @@ export interface ElementInfo {
   h: number;
   options?: ElementOption[] | null;
 }
-
 function toInt(value: unknown, fallback = 0): number {
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 // 采集脚本：返回 JSON，由 TS 侧排版。
 // 只收「可交互元素 + 画布 + 正文摘要」，不收整棵 DOM —— 那是 token 黑洞。
 function collectJs(start: number, limit: number): string {
@@ -140,30 +133,19 @@ function collectJs(start: number, limit: number): string {
 })(${start}, ${limit})
 `;
 }
-
 // 本地缓存：给审批层（同步 classify）提供最近一次看到的元素信息。
 const elementCache = new Map<number, ElementInfo>();
-
 function cacheItem(item: SnapItem): void {
   if (!item || typeof item.ref !== "number") return;
   elementCache.set(item.ref, {
-    tag: item.tag,
-    type: item.type,
-    name: item.name,
-    pass: Boolean(item.pass),
-    disabled: Boolean(item.disabled),
-    x: item.x,
-    y: item.y,
-    w: item.w,
-    h: item.h,
+    tag: item.tag, type: item.type, name: item.name, pass: Boolean(item.pass), disabled: Boolean(item.disabled), x: item.x,
+    y: item.y, w: item.w, h: item.h,
   });
 }
-
 /** 清空元素缓存（页面导航后调用）。 */
 export function clearElementCache(): void {
   elementCache.clear();
 }
-
 /** 取一页结构化快照（start 用于翻页）。 */
 export async function collect(start = 0, limit = 40): Promise<SnapData | null> {
   const safeStart = Math.max(0, toInt(start, 0));
@@ -174,7 +156,6 @@ export async function collect(start = 0, limit = 40): Promise<SnapData | null> {
   for (const item of items) cacheItem(item);
   return data as SnapData;
 }
-
 function one(it: SnapItem): string {
   const tag = it.tag || "?";
   const name = String(it.name ?? "").replace(/\n/g, " ").trim();
@@ -188,7 +169,6 @@ function one(it: SnapItem): string {
   bits.push(`(${it.x},${it.y})`);
   return bits.join(" ");
 }
-
 /** 把采集结果排版成给模型看的文本。纯函数，便于测试。 */
 export function render(data: unknown, maxChars = 4000): string {
   const d = isDict(data) ? (data as SnapData) : {};
@@ -217,12 +197,9 @@ export function render(data: unknown, maxChars = 4000): string {
     lines.push(`（共 ${count} 个可交互元素，已显示 ${start + 1}–${shown}；继续看用 start=${shown}）`);
   }
   let out = lines.join("\n");
-  if (out.length > maxChars) {
-    out = out.slice(0, maxChars) + "\n…（快照过长已截断；可用 start 翻页或调小 limit）";
-  }
+  if (out.length > maxChars) out = out.slice(0, maxChars) + "\n…（快照过长已截断；可用 start 翻页或调小 limit）";
   return out;
 }
-
 function elementJs(ref: number): string {
   return String.raw`
     (function (ref) {
@@ -252,7 +229,6 @@ function elementJs(ref: number): string {
     })(${ref})
     `;
 }
-
 /** 按编号取元素信息（给电脑操作层用）。 */
 export async function element(ref: unknown): Promise<ElementInfo | null> {
   const n = toInt(ref, -1);
@@ -260,23 +236,15 @@ export async function element(ref: unknown): Promise<ElementInfo | null> {
   const info = await browser.evaluate(elementJs(n), 10);
   if (!isDict(info)) return null;
   const parsed: ElementInfo = {
-    tag: String(info["tag"] ?? ""),
-    type: String(info["type"] ?? ""),
-    name: String(info["name"] ?? ""),
-    pass: Boolean(info["pass"]),
-    disabled: Boolean(info["disabled"]),
-    x: toInt(info["x"]),
-    y: toInt(info["y"]),
-    w: toInt(info["w"]),
-    h: toInt(info["h"]),
-    options: Array.isArray(info["options"])
+    tag: String(info["tag"] ?? ""), type: String(info["type"] ?? ""), name: String(info["name"] ?? ""),
+    pass: Boolean(info["pass"]), disabled: Boolean(info["disabled"]), x: toInt(info["x"]), y: toInt(info["y"]),
+    w: toInt(info["w"]), h: toInt(info["h"]), options: Array.isArray(info["options"])
       ? (info["options"] as ElementOption[])
       : null,
   };
   elementCache.set(n, parsed);
   return parsed;
 }
-
 /** 同步取最近一次缓存的元素信息（审批层不能 await）。 */
 export function elementCached(ref: unknown): ElementInfo | null {
   const n = toInt(ref, -1);

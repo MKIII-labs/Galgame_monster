@@ -10,15 +10,11 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig } from "./config.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const CONFIG_TTL = 3.0;
 export const DEFAULT_TIMEOUT = 10;
 export const MAX_OUTPUT = 6000;
-
 const CFG: { at: number; val: Dict } = { at: 0, val: {} };
-
 function cfg(): Dict {
   const now = Date.now() / 1000;
   if (now - CFG.at < CONFIG_TTL) return CFG.val;
@@ -32,16 +28,13 @@ function cfg(): Dict {
   CFG.val = val;
   return val;
 }
-
 export function clearCache(): void {
   CFG.at = 0;
   CFG.val = {};
 }
-
 export function enabled(): boolean {
   return Boolean(cfg()["hooks_enabled"]);
 }
-
 function items(event: string): Dict[] {
   let raw = cfg()["hooks"];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
@@ -50,7 +43,6 @@ function items(event: string): Dict[] {
   if (!Array.isArray(list)) return [];
   return list.filter((h): h is Dict => !!h && typeof h === "object" && !Array.isArray(h));
 }
-
 /** 从钩子 stdout 里取 JSON 对象（容忍前面混入的提示行）。 */
 function parseOutput(text: unknown): Dict | null {
   const t = String(text ?? "").trim();
@@ -73,13 +65,11 @@ function parseOutput(text: unknown): Dict | null {
   }
   return null;
 }
-
 interface HookResult {
   decision: string;
   reason: string;
   contexts: string[];
 }
-
 async function runOne(h: Dict, event: string, payload: Dict, timeout: number): Promise<Dict> {
   const kind = String(h["type"] ?? "command").trim().toLowerCase();
   if (kind === "python") {
@@ -102,10 +92,7 @@ async function runOne(h: Dict, event: string, payload: Dict, timeout: number): P
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(cmd, [], {
-        shell: true,
-        cwd: cwd && existsSync(cwd) ? resolve(cwd) : undefined,
-        env,
-        stdio: ["pipe", "pipe", "pipe"],
+        shell: true, cwd: cwd && existsSync(cwd) ? resolve(cwd) : undefined, env, stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       });
     } catch (e) {
@@ -149,12 +136,8 @@ async function runOne(h: Dict, event: string, payload: Dict, timeout: number): P
     }
   });
 }
-
 /** 按顺序执行某事件的钩子。 */
-export async function run(
-  event: string,
-  payloadIn: Dict | null = null,
-  timeout: number | null = null,
+export async function run(event: string, payloadIn: Dict | null = null, timeout: number | null = null,
 ): Promise<HookResult> {
   const payload: Dict = { ...(payloadIn ?? {}) };
   if (!("event" in payload)) payload["event"] = event;
@@ -190,50 +173,30 @@ export async function run(
   }
   return out;
 }
-
-export async function beforeTool(
-  name: unknown,
-  args: unknown,
-  sandbox = "",
-  sid = "",
-): Promise<HookResult> {
+export async function beforeTool(name: unknown, args: unknown, sandbox = "", sid = "",): Promise<HookResult> {
   return await run("PreToolUse", { tool: name, args, cwd: sandbox || "", session: sid });
 }
-
-export async function afterTool(
-  name: unknown,
-  args: unknown,
-  ok: unknown,
-  result: unknown,
-  sandbox = "",
-  sid = "",
+export async function afterTool(name: unknown, args: unknown, ok: unknown, result: unknown, sandbox = "", sid = "",
 ): Promise<HookResult> {
   return await run("PostToolUse", {
-    tool: name, args, ok: Boolean(ok),
-    result: String(result ?? "").slice(0, MAX_OUTPUT),
-    cwd: sandbox || "", session: sid,
+    tool: name, args, ok: Boolean(ok), result: String(result ?? "").slice(0, MAX_OUTPUT), cwd: sandbox || "", session: sid,
   });
 }
-
 /** UserPromptSubmit：返回要追加到本轮上下文里的文本（没有就空串）。 */
 export async function promptContext(text: unknown, sid = ""): Promise<string> {
   const res = await run("UserPromptSubmit", {
-    prompt: String(text ?? "").slice(0, MAX_OUTPUT),
-    session: sid,
+    prompt: String(text ?? "").slice(0, MAX_OUTPUT), session: sid,
   });
   if (res.decision === "block") return `【hook 拒绝了本轮】${res.reason ?? ""}`;
   return res.contexts.join("\n");
 }
-
 export async function sessionStart(sid = "", cwd = ""): Promise<string> {
   const res = await run("SessionStart", { session: sid, cwd: cwd || "" });
   return res.contexts.join("\n");
 }
-
 export async function stopHook(sid = "", cwd = ""): Promise<HookResult> {
   return await run("Stop", { session: sid, cwd: cwd || "" });
 }
-
 export async function preCompact(sid = "", cwd = ""): Promise<HookResult> {
   return await run("PreCompact", { session: sid, cwd: cwd || "" });
 }

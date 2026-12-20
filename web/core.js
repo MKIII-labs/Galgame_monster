@@ -2,16 +2,13 @@
    Galgame_monster —— 前端逻辑
    ============================================================ */
 'use strict';
-
 const TOKEN = window.__TOKEN__ || '';
 const DRAFT_SID = '__draft__';    // 「新对话」的本地草案：发出第一条消息前不落库
-
 /* 通用小工具：属性转义与语音 PCM 处理（大厅 / 设置页共用） */
 function escAttr(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
-
 // 线性插值重采样
 function pcmResample(input, inRate, outRate) {
   if (!input.length || inRate === outRate) return input;
@@ -27,7 +24,6 @@ function pcmResample(input, inRate, outRate) {
   }
   return out;
 }
-
 // float32 [-1,1] → 16-bit 小端 PCM
 function pcmEncodePcm16(f32) {
   const buf = new ArrayBuffer(f32.length * 2);
@@ -38,7 +34,6 @@ function pcmEncodePcm16(f32) {
   }
   return buf;
 }
-
 function pcmConcatF32(chunks) {
   let total = 0;
   chunks.forEach((c) => { total += c.length; });
@@ -47,12 +42,10 @@ function pcmConcatF32(chunks) {
   chunks.forEach((c) => { all.set(c, off); off += c.length; });
   return all;
 }
-
 // 界面主题：浅色 / 深色 / 跟随系统（三套都属于现代扁平化）
 // dark=深色底（用于图表配色 / color-scheme / 应用标题栏）；title=窗口标题栏底色
 const THEME_META = {
-  'light': { dark: false, title: '#ffffff' },
-  'dark':  { dark: true,  title: '#1e1e1e' },
+  'light': { dark: false, title: '#ffffff' }, 'dark':  { dark: true,  title: '#1e1e1e' },
 };
 // 把任意历史值归一为当前支持的主题模式：light | dark | auto（旧 aurora 也迁到浅色）
 function normalizeTheme(theme) {
@@ -77,7 +70,6 @@ function isDarkTheme() {
   const t = document.documentElement.getAttribute('data-theme');
   return !!(THEME_META[t] && THEME_META[t].dark);
 }
-
 /* 中文输入法组词保护：组词时按 Enter 是「确认候选字」，不能触发发送 / 搜索 / 提交。
    浏览器差异：多数情况下 e.isComposing 为 true；部分 Windows 输入法在
    compositionend 之后才派发 keydown，因此额外用 keyCode===229 和短暂标记兜底。 */
@@ -89,22 +81,16 @@ document.addEventListener('compositionend', () => {
 function isImeComposing(e) {
   return __imeComposing || !!(e && (e.isComposing || e.keyCode === 229));
 }
-
 // 焦点是否在输入类元素里（快捷键让路判断用）
 function isTypingTarget(el) {
   const t = el || document.activeElement;
-  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
-    || t.tagName === 'SELECT' || t.isContentEditable));
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
 }
-
 const state = {
-  config: null,
-  profile: null,
-  sessions: { current: null, sessions: [] },
+  config: null, profile: null, sessions: { current: null, sessions: [] },
   // 首页 / 草案状态下的 Agent 开关：还没有真实会话，先记在这里，
   // 第一条消息落库时随 /api/session/new 一起创建，不必先建一个空会话。
-  draftAgent: { enabled: false, sandbox: '' },
-  streaming: false,
+  draftAgent: { enabled: false, sandbox: '' }, streaming: false,
   stopping: false,           // 已点「停止」，正在等后端收尾（当前会话的派生值）
   streams: {},               // sid -> { host, row, stopping }：每个会话一条独立的流
   streamingSids: {},         // sid -> true：后端仍在跑的会话（刷新 / 后台恢复用）
@@ -136,12 +122,7 @@ const state = {
   ideSide: 'explorer',
   ideSideHidden: false,      // 文件管理区（活动栏右侧）是否收起
   // 调试器：断点表 rel -> [line]；debugState 保存后端最近一次 stack/scopes
-  ideBreakpoints: {},
-  debugActive: false,
-  debugPaused: false,
-  debugState: null,
-  debugTimer: null,
-  debugDecorations: [],
+  ideBreakpoints: {}, debugActive: false, debugPaused: false, debugState: null, debugTimer: null, debugDecorations: [],
   ideTabList: [],            // 已打开的标签（沙箱内相对路径）
   ideCache: {},              // rel -> { text, enc }
   ideDirtyMap: {},           // rel -> 是否有未保存改动
@@ -167,12 +148,9 @@ const state = {
   sessionPlanReview: '',     // 待审批计划卡的 rid（空 = 没有待审批）
   ideDiffDoc: null,          // IDE 内嵌审阅的合成文档（行号 / 折叠条定位）
   ideReviewDoc: null,        // Solo 弹窗里的同一份
-  idePaletteMode: 'file',
-  idePaletteSel: 0,
-  idePaletteItems: [],
+  idePaletteMode: 'file', idePaletteSel: 0, idePaletteItems: [],
   msgCache: {},              // sid -> { messages, msg_loaded_start }：切回会话先秒出内容
 };
-
 /* 会话消息缓存最多保留几份：开过的长会话太多会一直占内存。 */
 const MSG_CACHE_MAX = 3;
 function trimMsgCache() {
@@ -180,7 +158,6 @@ function trimMsgCache() {
   const keys = Object.keys(state.msgCache);
   while (keys.length > MSG_CACHE_MAX) delete state.msgCache[keys.shift()];
 }
-
 /* 服务端只回最近 MSG_WINDOW 条消息（带 msg_total / msg_start）。
    前端把数组补齐成「全局下标」：老消息位置放 null，按下标访问的撤回 / 编辑 /
    版本预览等逻辑不用改；已展开过的旧消息优先保留，避免每次刷新回到 80 条。 */
@@ -215,8 +192,7 @@ function applySessionsPayload(payload, opts) {
     const newStart = Math.max(0, total - incoming.length);
     const cached = state.msgCache ? state.msgCache[s.id] : null;
     if (total === 0 && cached) delete state.msgCache[s.id];
-    if (cached && Array.isArray(cached.messages)
-        && cached.messages.length <= total
+    if (cached && Array.isArray(cached.messages) && cached.messages.length <= total
         && cached.messages.length >= incoming.length && newStart <= cached.messages.length) {
       // 已展开过更早的消息：保留前面的页，只覆盖（并补齐）尾部窗口
       cached.messages.length = total;
@@ -236,8 +212,7 @@ function applySessionsPayload(payload, opts) {
   // —— 否则撤回 / 修改按 index 全部失效，只能刷新页面才能恢复。
   if (keepCurrent && uiCurrent && uiCurrent !== DRAFT_SID) {
     const row = payload.sessions.find((s) => s && s.id === uiCurrent);
-    const prevRow = ((state.sessions && state.sessions.sessions) || [])
-      .find((s) => s && s.id === uiCurrent);
+    const prevRow = ((state.sessions && state.sessions.sessions) || []).find((s) => s && s.id === uiCurrent);
     if (row && !Array.isArray(row.messages) && prevRow && Array.isArray(prevRow.messages)) {
       row.messages = prevRow.messages;
       row.msg_loaded_start = Number(prevRow.msg_loaded_start) || 0;
@@ -248,18 +223,15 @@ function applySessionsPayload(payload, opts) {
   Object.keys(state.msgCache).forEach((k) => { if (!alive.has(k)) delete state.msgCache[k]; });
   state.sessions = payload;
   // 界面当前会话优先：除非调用方明确要求跟随服务端（切会话 / 新建 / 删除 / 恢复）
-  if (keepCurrent && uiCurrent
-      && (uiCurrent === DRAFT_SID || payload.sessions.some((s) => s.id === uiCurrent))) {
+  if (keepCurrent && uiCurrent && (uiCurrent === DRAFT_SID || payload.sessions.some((s) => s.id === uiCurrent))) {
     payload.current = uiCurrent;
   }
   // 切会话时收掉旁注卡片并中止进行中的旁注（旁注不跨会话）
-  if (prevCur && payload.current && payload.current !== prevCur
-      && typeof window.asideOnSessionChange === 'function') {
+  if (prevCur && payload.current && payload.current !== prevCur && typeof window.asideOnSessionChange === 'function') {
     try { window.asideOnSessionChange(payload.current); } catch (e) { /* 旁注是可选功能 */ }
   }
   return payload;
 }
-
 /* 切走之前把当前会话已加载的消息留在内存里（最多 3 个），切回来先渲染。 */
 function cacheLooseMessages() {
   const list = (state.sessions && state.sessions.sessions) || [];
@@ -269,14 +241,12 @@ function cacheLooseMessages() {
   state.msgCache[s.id] = { messages: s.messages, msg_loaded_start: s.msg_loaded_start || 0 };
   trimMsgCache();
 }
-
 /* ---------------- HTTP ---------------- */
 /* 429 / 额度不足：各服务商文案不统一，这里统一翻成「稍后重试 + 去哪儿检查」 */
 function friendlyHttpError(msg, res) {
   const s = res && res.status;
   const text = String(msg || '');
-  const limited = s === 429
-    || /rate.?limit|too many requests|insufficient_quota|quota.*exceeded|额度|限流/i.test(text);
+  const limited = s === 429 || /rate.?limit|too many requests|insufficient_quota|quota.*exceeded|额度|限流/i.test(text);
   if (!limited) return '';
   let wait = '';
   try {
@@ -289,15 +259,13 @@ function friendlyHttpError(msg, res) {
     + (detail ? '：' + detail : '')
     + (wait ? '；' + wait : '；可稍后重试，或到「设置 → 模型」检查额度 / 密钥');
 }
-
 /* 把 HTTP 失败翻译成「能看懂 + 知道去哪儿检查」的文案。
    全站的失败提示都从 api() 出去，所以引导性文案在这里统一加，而不是让每个调用点各自拼。 */
 async function api(path, body, opts) {
   const method = (opts && opts.method) || 'POST';
   // 长任务（压缩 / 重建索引 / 翻译导出 / 备份）不设超时；其余 30 秒兜底，避免请求悬挂。
   const SLOW = ['/api/storage/', '/api/codeindex/reindex', '/api/reader/translate',
-                '/api/reader/export', '/api/reader/open', '/api/backup/',
-                '/api/work/assist', '/api/kb/'];
+                '/api/reader/export', '/api/reader/open', '/api/backup/', '/api/work/assist', '/api/kb/'];
   const slow = SLOW.some((p) => String(path).indexOf(p) === 0);
   const timeout = (opts && opts.timeout != null) ? Number(opts.timeout) : (slow ? 0 : 30000);
   const caller = opts && opts.signal;
@@ -319,10 +287,8 @@ async function api(path, body, opts) {
   }
   try {
     const res = await fetch(path, {
-      method,
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: method === 'GET' ? undefined : JSON.stringify(body || {}),
-      signal: signal,
+      method, headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: method === 'GET' ? undefined : JSON.stringify(body || {}), signal: signal,
     });
     if (res.ok) return await res.json();
     let msg = '';
@@ -354,7 +320,6 @@ async function api(path, body, opts) {
     if (timer) clearTimeout(timer);
   }
 }
-
 /* ---------------- Toast：底部堆叠 ----------------
    以前是单例 div：第二条提示直接把第一条顶掉，连点「复制」也只闪一下。
    现在最多同时 3 条；同一句 2.6s 内只累加计数（×2 / ×3），点一下即可关掉。 */
@@ -363,7 +328,6 @@ const TOAST_MAX = 3;
 const TOAST_MS = 5000;
 const TOAST_MS_OK = 2400;      // 成功提示（已复制等）扫一眼就够，别长时间挡住视线
 const _toastRecs = new Map();          // key -> { el, n, timer, key }
-
 function _toastStack() {
   let s = $('#toast-stack');
   if (!s) {
@@ -376,7 +340,6 @@ function _toastStack() {
   }
   return s;
 }
-
 function _dismissToast(rec) {
   if (!rec || !rec.el) return;
   clearTimeout(rec.timer);
@@ -387,7 +350,6 @@ function _dismissToast(rec) {
   el.classList.add('leaving');
   setTimeout(() => el.remove(), 220);
 }
-
 function toast(msg, type) {
   const text = String(msg == null ? '' : msg);
   if (!text) return;
@@ -446,7 +408,6 @@ function toast(msg, type) {
   el.classList.add('show');
   rec.timer = setTimeout(() => _dismissToast(rec), kind === 'ok' ? TOAST_MS_OK : TOAST_MS);
 }
-
 /* 一次性入场动画：先摘类、强制重排、再加回。
    同一目标连续切换两次时，不加这一步第二次不会有动画。 */
 function replayEnter(el, cls) {
@@ -455,7 +416,6 @@ function replayEnter(el, cls) {
   void el.offsetWidth;
   el.classList.add(cls);
 }
-
 /* ---------- 折叠栏过渡（通用） ----------
    适用于「根节点靠一个类控制折叠、内容体在收起时 display:none」的结构。
    用实测高度 + WAAPI 做 max-height 动画：auto 高度、内部可滚动都适用，不写死高度。
@@ -469,7 +429,6 @@ function foldIsOpen(root, cls, positive) {
   const has = root.classList.contains(cls || 'collapsed');
   return positive ? has : !has;
 }
-
 function foldTransition(root, body, open, opts) {
   if (!root || !body) return;
   const o = opts || {};
@@ -501,8 +460,7 @@ function foldTransition(root, body, open, opts) {
   body.style.display = '';
   body.style.maxHeight = '';
   body.style.overflow = '';
-  const reduce = window.matchMedia
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce || !body.animate) {
     setClass(target);
     if (o.done) o.done(target);
@@ -522,8 +480,7 @@ function foldTransition(root, body, open, opts) {
   const from = target ? 0 : h;
   const to = target ? h : 0;
   body.style.maxHeight = from + 'px';
-  const anim = body.animate(
-    [{ maxHeight: from + 'px' }, { maxHeight: to + 'px' }],
+  const anim = body.animate([{ maxHeight: from + 'px' }, { maxHeight: to + 'px' }],
     { duration: Math.max(0, Number(o.ms) || 220), easing: o.ease || 'cubic-bezier(.25,.8,.3,1)' });
   root._foldAnim = anim;
   anim.onfinish = () => {
@@ -534,17 +491,14 @@ function foldTransition(root, body, open, opts) {
     if (root._foldAnim === anim) root._foldAnim = null;
   };
 }
-
 // 「XX 失败」统一提示（等价于 toast('XX失败：' + e, 'error')）
 function toastErr(what, e) {
   toast(what + '失败：' + e, 'error');
 }
-
 // 成功提示（带 ✓ 与短停留），用于保存 / 删除 / 提交等有明确结果的操作
 function toastOk(msg) {
   toast(msg, 'success');
 }
-
 /* 轻量可观测：最近 200 条流式 / 恢复事件，供控制台或诊断排查。
    排查「空转 → 重连 → 续跑」这类问题时，可在控制台看 window.__gmStreamObs。 */
 function gmObsLog(tag, data) {
@@ -555,12 +509,10 @@ function gmObsLog(tag, data) {
   } catch (e) { /* 忽略 */ }
   try { console.log("[stream] " + tag, data || ""); } catch (e) { /* 忽略 */ }
 }
-
 /* 平滑滚动也要尊重「减少动态效果」：reduce 时退化为瞬时定位。
    供 chat / reader / notes / 设置帮助等处的 scrollIntoView 复用。 */
 const GM_SMOOTH = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)
   ? 'auto' : 'smooth';
-
 /* 让 <div>/<span> 这类非交互元素也能用键盘操作（Tab 可达 + Enter/Space 触发）。
    项目里不少列表项 / 折叠头是 div + onclick，键盘用户原本完全够不着。 */
 function makeClickable(el, fn, label) {
@@ -573,7 +525,6 @@ function makeClickable(el, fn, label) {
   });
   return el;
 }
-
 /* 让浮层支持「按住标题栏拖动」：位移用 transform: translate 表达，不破坏原有的居中布局。
    用 pointer capture，指针移出窗口也能继续拖；松手保留位置，下次打开时由 showWithAnim 复位。 */
 function makeDraggable(winEl, handleEl) {
@@ -620,12 +571,10 @@ function makeDraggable(winEl, handleEl) {
   handleEl.addEventListener('pointerup', end);
   handleEl.addEventListener('pointercancel', end);
 }
-
 // SVG 图标（图标库见 index.html 顶部的 #icon-sprite）；返回可直接塞进 innerHTML 的字符串
 function icon(name, cls) {
   return '<svg class="ic' + (cls ? ' ' + cls : '') + '"><use href="#i-' + name + '"/></svg>';
 }
-
 /* ============================================================
    应用内输入框
    Electron 不支持 window.prompt()（调用会直接抛错），所有需要
@@ -635,7 +584,6 @@ function icon(name, cls) {
 let __promptResolve = null;
 let __confirmEl = null;
 let __confirmClose = null;
-
 /* 站内确认框：替代原生 confirm —— 和全站弹窗同一套外观，Enter 确定 / Esc 取消。
    返回 Promise<boolean>；连续调用时上一个按「取消」收尾，避免 Promise 悬着。 */
 function appConfirm(message, opts) {
@@ -668,7 +616,6 @@ function appConfirm(message, opts) {
     mask.appendChild(card);
     document.body.appendChild(mask);
     __confirmEl = mask;
-
     const prevFocus = document.activeElement;
     const done = (v) => {
       if (__confirmEl === mask) { __confirmEl = null; __confirmClose = null; }
@@ -702,7 +649,6 @@ function appConfirm(message, opts) {
     setTimeout(() => { try { (o.danger ? no : yes).focus(); } catch (e) { /* 忽略 */ } }, 20);
   });
 }
-
 function appPrompt(message, defaultValue) {
   const modal = $('#input-modal');
   const input = $('#input-dialog');

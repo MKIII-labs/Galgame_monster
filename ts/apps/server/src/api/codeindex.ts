@@ -11,19 +11,15 @@ import {
 import { modelReady } from "../domain/embed.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function sessionSandbox(body: Dict): { sandbox: string } | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   return { sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]) };
 }
-
 route("/api/codeindex/status")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -35,7 +31,6 @@ route("/api/codeindex/status")(async (h) => {
   st["limits"] = limitsInfo();
   return jsonResponse(st, 200, h.req);
 });
-
 route("/api/codeindex/reindex")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -45,7 +40,6 @@ route("/api/codeindex/reindex")(async (h) => {
   st["ok"] = true;
   return jsonResponse(st, 200, h.req);
 });
-
 route("/api/codeindex/search")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);

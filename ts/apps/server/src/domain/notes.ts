@@ -5,28 +5,15 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { DATA_DIR, NOTES_DIR, readJson, writeJson } from "@gm/shared";
 import type { NoteNode } from "@gm/shared";
 import {
-  deleteAnnotation as annoDelete,
-  dropNoteKeys,
-  listAnnotations as annoList,
-  remapNoteKeys,
-  saveAnnotation as annoSave,
+  deleteAnnotation as annoDelete, dropNoteKeys, listAnnotations as annoList, remapNoteKeys, saveAnnotation as annoSave,
 } from "./anno.ts";
 import { isDir } from "@gm/shared/util";
-
 const WIKILINK_RE = /\[\[([^\[\]\n]+?)\]\]/g;
 const INVALID_RE = /[\\/:*?"<>|\x00-\x1f]/;
 const INVALID_RE_G = /[\\/:*?"<>|\x00-\x1f]/g;
@@ -37,7 +24,6 @@ const VERSIONS_DIR = resolve(NOTES_DIR, ".versions");
 const VERSION_KEEP = 40;
 const VERSION_GAP_MS = 60_000;
 const VERSION_MAX_BYTES = 512 * 1024;
-
 interface NoteMeta {
   mtimeMs: number;
   size: number;
@@ -46,11 +32,9 @@ interface NoteMeta {
   stem: string;
   links: string[];
 }
-
 /** rel -> meta（只读缓存；本进程不写笔记，失效靠 mtime+size） */
 const INDEX = new Map<string, NoteMeta>();
 let INDEX_ROOT: string | null = null;
-
 function safe(relpath: unknown, mustExist = false): string | null {
   if (typeof relpath !== "string") return null;
   const rel = relpath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
@@ -66,16 +50,13 @@ function safe(relpath: unknown, mustExist = false): string | null {
   if (mustExist && !existsSync(abs)) return null;
   return abs;
 }
-
 function relOf(abs: string): string {
   return abs.slice(resolve(NOTES_DIR).length + 1).replace(/\\/g, "/");
 }
-
 export function noteTitle(rel: string): string {
   const base = rel.toLowerCase().endsWith(".md") ? rel.slice(0, -3) : rel;
   return base.split("/").pop() ?? base;
 }
-
 /** {相对路径: 全文}（对齐 app/notes.py 的 _all_notes / os.walk 顺序）。 */
 export function allNotes(): Record<string, string> {
   const root = resolve(NOTES_DIR);
@@ -115,7 +96,6 @@ export function allNotes(): Record<string, string> {
   walk(root);
   return out;
 }
-
 function linkTargets(text: unknown): string[] {
   const out: string[] = [];
   for (const m of String(text ?? "").matchAll(WIKILINK_RE)) {
@@ -124,7 +104,6 @@ function linkTargets(text: unknown): string[] {
   }
   return out;
 }
-
 export function listTree(): NoteNode[] {
   const walk = (dir: string): NoteNode[] => {
     const out: NoteNode[] = [];
@@ -155,11 +134,7 @@ export function listTree(): NoteNode[] {
           continue;
         }
         out.push({
-          type: "file",
-          name: name.slice(0, -3),
-          path: relOf(p),
-          size: st.size,
-          mtime: st.mtimeMs / 1000,
+          type: "file", name: name.slice(0, -3), path: relOf(p), size: st.size, mtime: st.mtimeMs / 1000,
         });
       }
     }
@@ -167,32 +142,26 @@ export function listTree(): NoteNode[] {
   };
   return walk(NOTES_DIR);
 }
-
 /** 对齐 Python 文本模式的 universal newlines：\r\n / \r → \n */
 function readText(p: string): string {
   return readFileSync(p, "utf8").replace(/\r\n?/g, "\n");
 }
-
 function normalizeText(value: unknown): string {
   return String(value ?? "").replace(/\r\n?/g, "\n");
 }
-
 /** 内容版本号：用于多标签/多窗口保存冲突检测。 */
 export function contentRev(text: unknown): string {
   return createHash("sha1").update(normalizeText(text), "utf8").digest("hex").slice(0, 16);
 }
-
 function versionDir(rel: string): string {
   const key = createHash("sha1").update(rel, "utf8").digest("hex").slice(0, 20);
   return join(VERSIONS_DIR, key);
 }
-
 interface NoteVersion {
   id: string;
   ts: number;
   size: number;
 }
-
 function versionFiles(rel: string): NoteVersion[] {
   const dir = versionDir(rel);
   let names: string[] = [];
@@ -215,7 +184,6 @@ function versionFiles(rel: string): NoteVersion[] {
   out.sort((a, b) => b.ts - a.ts);
   return out;
 }
-
 /** 写入一份版本快照；默认每分钟最多一份，force=true 时强制新建。 */
 function snapshotVersion(rel: string, text: string, force = false): string {
   if (!text) return "";
@@ -242,7 +210,6 @@ function snapshotVersion(rel: string, text: string, force = false): string {
   }
   return String(ts);
 }
-
 export function readNote(relpath: unknown): string | null {
   const p = safe(relpath, true);
   if (!p || !existsSync(p)) return null;
@@ -252,7 +219,6 @@ export function readNote(relpath: unknown): string | null {
     return null;
   }
 }
-
 function refreshIndex(): Map<string, NoteMeta> {
   const root = resolve(NOTES_DIR);
   if (INDEX_ROOT !== root) {
@@ -296,12 +262,7 @@ function refreshIndex(): Map<string, NoteMeta> {
       }
       const stem = rel.toLowerCase().endsWith(".md") ? rel.slice(0, -3) : rel;
       INDEX.set(rel, {
-        mtimeMs: st.mtimeMs,
-        size: st.size,
-        text,
-        title: noteTitle(rel),
-        stem,
-        links: linkTargets(text),
+        mtimeMs: st.mtimeMs, size: st.size, text, title: noteTitle(rel), stem, links: linkTargets(text),
       });
     }
     for (const p of subdirs) walk(p);
@@ -310,11 +271,9 @@ function refreshIndex(): Map<string, NoteMeta> {
   for (const rel of [...INDEX.keys()]) if (!alive.has(rel)) INDEX.delete(rel);
   return INDEX;
 }
-
 function notesMeta(): Map<string, NoteMeta> {
   return new Map(refreshIndex());
 }
-
 /** 让索引条目失效（只删缓存，不读盘）。 */
 function invalidateIndex(rel?: string | null, isDir = false): void {
   if (rel === undefined || rel === null) {
@@ -330,7 +289,6 @@ function invalidateIndex(rel?: string | null, isDir = false): void {
     INDEX.delete(rel);
   }
 }
-
 function nameIndex(notes: Map<string, NoteMeta>): Map<string, string> {
   const idx = new Map<string, string>();
   for (const [rel, meta] of notes) {
@@ -341,12 +299,10 @@ function nameIndex(notes: Map<string, NoteMeta>): Map<string, string> {
   }
   return idx;
 }
-
 interface NoteGraph {
   nodes: Array<{ id: string; label: string; folder: string; missing: boolean }>;
   edges: Array<{ id: string; from: string; to: string }>;
 }
-
 export function graph(): NoteGraph {
   const notes = notesMeta();
   const byName = nameIndex(notes);
@@ -354,16 +310,12 @@ export function graph(): NoteGraph {
   const edges: NoteGraph["edges"] = [];
   const seen = new Set<string>();
   const ghosts = new Map<string, NoteGraph["nodes"][number]>();
-
   for (const [rel, meta] of notes) {
     nodes.push({
-      id: rel,
-      label: meta.title,
-      folder: dirname(rel).replace(/\\/g, "/") === "." ? "/" : dirname(rel).replace(/\\/g, "/"),
+      id: rel, label: meta.title, folder: dirname(rel).replace(/\\/g, "/") === "." ? "/" : dirname(rel).replace(/\\/g, "/"),
       missing: false,
     });
   }
-
   const sorted = [...notes.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [rel, meta] of sorted) {
     for (const t of meta.links) {
@@ -390,17 +342,13 @@ export function graph(): NoteGraph {
   }
   return { nodes, edges };
 }
-
 function snippet(text: string, needle: string): string {
   for (const line of String(text ?? "").split("\n")) {
     if (line.includes(needle)) return line.trim().slice(0, 120);
   }
   return "";
 }
-
-export function backlinks(
-  relpath: unknown,
-): Array<{ path: string; name: string; snippet: string }> {
+export function backlinks(relpath: unknown,): Array<{ path: string; name: string; snippet: string }> {
   const rel = String(relpath ?? "");
   const name = noteTitle(rel).toLowerCase();
   const stem = (rel.toLowerCase().endsWith(".md") ? rel.slice(0, -3) : rel).toLowerCase();
@@ -417,14 +365,12 @@ export function backlinks(
   }
   return out;
 }
-
 interface NoteHit {
   path: string;
   name: string;
   line: number;
   snippet: string;
 }
-
 export function search(q: unknown, limit = 60): NoteHit[] {
   const query = String(q ?? "").trim();
   if (!query) return [];
@@ -450,22 +396,17 @@ export function search(q: unknown, limit = 60): NoteHit[] {
   }
   return hits.slice(0, limit);
 }
-
 // ============================================================
 // 写入：增删改 / 文件夹 / 改名 / 移动（对齐 app/notes.py）
 // ============================================================
-
 type Dict = Record<string, unknown>;
-
 function ensureNotesDir(): void {
   mkdirSync(NOTES_DIR, { recursive: true });
 }
-
 /** 清洗文件名 / 文件夹名：去掉非法字符与首尾空白、点。 */
 export function cleanName(name: unknown): string {
   return String(name ?? "").replace(INVALID_RE_G, "").trim().replace(/^[. ]+|[. ]+$/g, "");
 }
-
 /** 同目录临时文件 + rename：中途崩溃不会留下半截笔记。
  *  写入时按 Python 文本模式把 \n 转成平台换行（Windows 上是 \r\n），保证与旧版字节一致。 */
 function atomicWrite(p: string, text: string): void {
@@ -484,7 +425,6 @@ function atomicWrite(p: string, text: string): void {
     throw err;
   }
 }
-
 function writeRaw(p: string, text: string): boolean {
   try {
     const d = dirname(p);
@@ -497,14 +437,12 @@ function writeRaw(p: string, text: string): boolean {
   invalidateIndex(relOf(p));
   return true;
 }
-
 export function writeNote(relpath: unknown, content: unknown): boolean {
   ensureNotesDir();
   const p = safe(relpath);
   if (!p || isDir(p)) return false;
   return writeRaw(p, normalizeText(content));
 }
-
 interface NoteSaveResult {
   ok: boolean;
   rev: string;
@@ -513,17 +451,13 @@ interface NoteSaveResult {
   content?: string;
   versioned?: boolean;
 }
-
 /**
  * 用户保存：带版本号冲突检测，并在覆盖前创建版本快照。
  * - baseRev 与服务端当前版本不一致且未 force 时返回 conflict；
  * - 内容没变化时不写盘、不产生版本。
  */
-export function saveNote(
-  relpath: unknown,
-  content: unknown,
-  opts: { baseRev?: unknown; force?: boolean; version?: boolean } = {},
-): NoteSaveResult {
+export function saveNote(relpath: unknown, content: unknown,
+  opts: { baseRev?: unknown; force?: boolean; version?: boolean } = {},): NoteSaveResult {
   ensureNotesDir();
   const p = safe(relpath);
   if (!p || isDir(p)) return { ok: false, rev: "" };
@@ -541,19 +475,15 @@ export function saveNote(
   }
   if (existing === text) return { ok: true, rev: currentRev, versioned: false };
   let versioned = "";
-  if (existing != null && existing !== "" && opts.version !== false) {
-    versioned = snapshotVersion(relOf(p), existing, false);
-  }
+  if (existing != null && existing !== "" && opts.version !== false) versioned = snapshotVersion(relOf(p), existing, false);
   if (!writeRaw(p, text)) return { ok: false, rev: "" };
   return { ok: true, rev: contentRev(text), versioned: !!versioned };
 }
-
 export function listVersions(relpath: unknown): NoteVersion[] {
   const p = safe(relpath);
   if (!p) return [];
   return versionFiles(relOf(p));
 }
-
 export function readVersion(relpath: unknown, versionId: unknown): string | null {
   const p = safe(relpath);
   if (!p) return null;
@@ -567,7 +497,6 @@ export function readVersion(relpath: unknown, versionId: unknown): string | null
     return null;
   }
 }
-
 /** 手动保存当前内容为一个版本（版本对比面板的「保存当前版本」）。 */
 export function createVersion(relpath: unknown): string {
   const p = safe(relpath, true);
@@ -578,7 +507,6 @@ export function createVersion(relpath: unknown): string {
     return "";
   }
 }
-
 /** 新建笔记；已存在则返回 [false, 已存在的路径]。 */
 export function createNote(relpath: unknown, content = ""): [boolean, string] {
   ensureNotesDir();
@@ -595,7 +523,6 @@ export function createNote(relpath: unknown, content = ""): [boolean, string] {
   invalidateIndex(relOf(p));
   return [true, relOf(p)];
 }
-
 export function deleteNote(relpath: unknown): boolean {
   const p = safe(relpath, true);
   if (!p || isDir(p)) return false;
@@ -610,7 +537,6 @@ export function deleteNote(relpath: unknown): boolean {
   dropNoteKeys(rel);
   return true;
 }
-
 export function createFolder(relpath: unknown): [boolean, string] {
   ensureNotesDir();
   const p = safe(relpath);
@@ -619,7 +545,6 @@ export function createFolder(relpath: unknown): [boolean, string] {
   mkdirSync(p, { recursive: true });
   return [true, relOf(p)];
 }
-
 export function deleteFolder(relpath: unknown): boolean {
   const p = safe(relpath, true);
   if (!p || !isDir(p)) return false;
@@ -630,11 +555,9 @@ export function deleteFolder(relpath: unknown): boolean {
   dropNoteKeys(rel, true);
   return true;
 }
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 /** 改名后自动更新其它笔记里的 [[旧名]] / [[旧名|别名]] / [[旧名#锚点]]。 */
 function rewriteLinks(oldStem: string, newStem: string): void {
   if (!oldStem || oldStem === newStem) return;
@@ -649,8 +572,7 @@ function rewriteLinks(oldStem: string, newStem: string): void {
     used.add(oldF.toLowerCase());
     subs.push([
       new RegExp(`\\[\\[\\s*${escapeRe(oldF)}\\s*([|#][^\\[\\]\\n]*)?\\]\\]`, "gi"),
-      newF,
-    ]);
+      newF, ]);
   }
   if (!subs.length) return;
   for (const [rel, meta] of [...notesMeta().entries()]) {
@@ -663,7 +585,6 @@ function rewriteLinks(oldStem: string, newStem: string): void {
     if (newText !== text) writeNote(rel, newText);
   }
 }
-
 /** 重命名文件或文件夹（同一目录内）；笔记会顺带改写其它笔记里的双链。 */
 export function renamePath(relpath: unknown, newName: unknown): [boolean, string] {
   const p = safe(relpath, true);
@@ -692,11 +613,9 @@ export function renamePath(relpath: unknown, newName: unknown): [boolean, string
   }
   return [true, newRel];
 }
-
 function normTargetDir(targetDir: unknown): string {
   return String(targetDir ?? "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 }
-
 /** 把笔记移动到另一个目录（targetDir="" 表示根目录）。双链按名字解析，不必改写。 */
 function moveNote(relpath: unknown, targetDir: unknown): [boolean, string] {
   const p = safe(relpath, true);
@@ -726,7 +645,6 @@ function moveNote(relpath: unknown, targetDir: unknown): [boolean, string] {
   remapNoteKeys(oldRel, newRel);
   return [true, newRel];
 }
-
 /** 移动笔记或文件夹（文件树拖拽用）。 */
 export function movePath(relpath: unknown, targetDir: unknown): [boolean, string] {
   const p = safe(relpath, true);
@@ -760,19 +678,15 @@ export function movePath(relpath: unknown, targetDir: unknown): [boolean, string
   remapNoteKeys(oldRel, newRel, true);
   return [true, newRel];
 }
-
 // ---- 对话 → 笔记的来源索引（data/note_links.json） ----
-
 function loadLinks(): Dict[] {
   const data = readJson<unknown>(LINK_FILE, []);
   return Array.isArray(data) ? data.filter((x): x is Dict => !!x && typeof x === "object" && !Array.isArray(x)) : [];
 }
-
 function saveLinks(items: Dict[]): void {
   mkdirSync(dirname(LINK_FILE), { recursive: true });
   writeJson(LINK_FILE, items.slice(-LINK_MAX), null);
 }
-
 function remapLinkPaths(oldRelIn: string, newRelIn: string, isDir = false): void {
   const oldRel = String(oldRelIn ?? "").replace(/\\/g, "/");
   const newRel = String(newRelIn ?? "").replace(/\\/g, "/");
@@ -789,26 +703,20 @@ function remapLinkPaths(oldRelIn: string, newRelIn: string, isDir = false): void
   }
   if (changed) saveLinks(items);
 }
-
 function dropLinks(relIn: string, isDir = false): void {
   const rel = String(relIn ?? "").replace(/\\/g, "/");
   if (!rel) return;
   const items = loadLinks();
-  const kept = items.filter(
-    (it) => !(it["note_path"] === rel
-      || (isDir && String(it["note_path"] ?? "").startsWith(rel + "/"))),
-  );
+  const kept = items.filter((it) => !(it["note_path"] === rel
+      || (isDir && String(it["note_path"] ?? "").startsWith(rel + "/"))),);
   if (kept.length !== items.length) saveLinks(kept);
 }
-
 // ============================================================
 // 笔记批注：统一存在 annotations 表（doc_key = notes:<相对路径>）
 // ============================================================
-
 function annoKey(rel: string): string {
   return "notes:" + rel.replace(/\\/g, "/");
 }
-
 /** 笔记批注列表（对齐 app/notes.py 的 list_annotations）。 */
 export function listNoteAnnotations(relpath: unknown): Dict[] {
   if (!safe(relpath)) return [];
@@ -818,22 +726,13 @@ export function listNoteAnnotations(relpath: unknown): Dict[] {
       ? it["anchor"] : {}) as Dict;
     const nth = Math.trunc(Number(anchor["nth"] ?? it["nth"] ?? 0)) || 0;
     out.push({
-      id: it["id"],
-      kind: it["kind"] || "note",
-      quote: it["quote"] || "",
-      prefix: it["prefix"] || "",
-      suffix: it["suffix"] || "",
-      nth: Math.max(0, nth),
-      comment: it["comment"] || "",
-      question: it["question"] || "",
-      answer: it["answer"] || "",
-      created: it["created_at"],
-      updated: it["updated_at"],
+      id: it["id"], kind: it["kind"] || "note", quote: it["quote"] || "", prefix: it["prefix"] || "",
+      suffix: it["suffix"] || "", nth: Math.max(0, nth), comment: it["comment"] || "", question: it["question"] || "",
+      answer: it["answer"] || "", created: it["created_at"], updated: it["updated_at"],
     });
   }
   return out;
 }
-
 /** 新建或更新一条笔记批注，返回 id；参数不合法返回 null。 */
 export function saveNoteAnnotation(relpath: unknown, infoIn: unknown): string | null {
   if (!safe(relpath)) return null;
@@ -854,56 +753,41 @@ export function saveNoteAnnotation(relpath: unknown, infoIn: unknown): string | 
   const suffix = String(info["suffix"] ?? "").slice(0, 40);
   const kind = answer || info["kind"] === "qa" ? "qa" : "note";
   return annoSave({
-    id: info["id"],
-    doc_key: annoKey(String(relpath)),
-    kind,
-    quote, prefix, suffix,
-    comment,
-    question, answer,
+    id: info["id"], doc_key: annoKey(String(relpath)), kind, quote, prefix, suffix, comment, question, answer,
     anchor: { quote, nth, prefix, suffix },
   });
 }
-
 export function deleteNoteAnnotation(relpath: unknown, aid: unknown): boolean {
   if (!safe(relpath)) return false;
   annoDelete(String(aid ?? ""));
   return true;
 }
-
 // ---- 对话 → 笔记摘录（data/note_links.json 去重） ----
-
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
-
 function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
-
 function clock(): string {
   const d = new Date();
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
-
 /** 对齐 Python urllib.parse.quote(s, safe="")。 */
 function pyQuote(s: string): string {
-  return encodeURIComponent(s).replace(/[!'()*]/g, (c) =>
-    "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 }
-
 function intOrNull(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
   if (typeof v === "boolean") return v ? 1 : 0;
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return parseInt(v.trim(), 10);
   return null;
 }
-
 /** 短摘录才用引用块；整段 / 多行 Markdown 原样保留。 */
 const QUOTE_MAX_LINES = 3;
 const QUOTE_MAX_CHARS = 240;
 const MD_BLOCK_RE = /^(#{1,6}\s|```|~~~|[-*+]\s|\d+\.\s|\|)/m;
-
 /** 整段内容里的标题降两级；代码围栏内不改，避免把代码里的 # 注释也当标题。 */
 function demoteHeadings(text: string): string {
   let fence = false;
@@ -917,10 +801,8 @@ function demoteHeadings(text: string): string {
     return ln.replace(/^(#{1,4})(\s)/, "##$1$2");
   }).join("\n");
 }
-
 /** 一次捕获最多写入多少字；超出截断（前端会先提示，不做静默丢弃）。 */
 const CAPTURE_MAX_CHARS = 30000;
-
 /** 生成追加到笔记末尾的 Markdown 块（对齐 _capture_block）。 */
 function captureBlock(text: string, info: Dict, stamp: string): string {
   const role = String(info["role"] ?? "");
@@ -935,8 +817,7 @@ function captureBlock(text: string, info: Dict, stamp: string): string {
   // 整段消息（按钮「整段记入笔记」）或带 Markdown 块结构的内容不逐行加 "> "：
   // 否则标题、列表、代码块都会变成引用块，整篇笔记看起来像被注释掉了。
   const whole = Boolean(info["whole"]);
-  const short = !whole && raw.length <= QUOTE_MAX_LINES && text.length <= QUOTE_MAX_CHARS
-    && !MD_BLOCK_RE.test(text);
+  const short = !whole && raw.length <= QUOTE_MAX_LINES && text.length <= QUOTE_MAX_CHARS && !MD_BLOCK_RE.test(text);
   if (short) {
     for (const ln of raw) lines.push("> " + ln);
   } else {
@@ -958,7 +839,6 @@ function captureBlock(text: string, info: Dict, stamp: string): string {
   if (thought) lines.push("", "我的想法：" + thought);
   return lines.join("\n") + "\n";
 }
-
 /** 从摘录块内部向后找块尾：跳过块自己的标题，遇到下一条锚点或二级标题结束；代码围栏内不算。 */
 function findCaptureEnd(text: string, from: number): number {
   let idx = from;
@@ -978,7 +858,6 @@ function findCaptureEnd(text: string, from: number): number {
   }
   return text.length;
 }
-
 /**
  * 把一段对话摘录显式写入笔记（对齐 capture_from_chat）。
  * target: current（当前笔记）/ inbox（今日学习收件箱）/ new（新建笔记）
@@ -995,10 +874,8 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
   if (role !== "user" && role !== "ai") role = "";
   const sid = String(info0["session_id"] ?? "").trim();
   const info: Dict = { ...info0, msg_index: midx, role, session_id: sid };
-
   const target = String(info["target"] ?? "inbox").trim();
-  const dirRaw = String(info["dir"] ?? info["folder"] ?? "").trim()
-    .replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const dirRaw = String(info["dir"] ?? info["folder"] ?? "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   let rel: string;
   if (target === "current") {
     const p = safe(String(info["path"] ?? "").trim(), true);
@@ -1027,7 +904,6 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
     if (!existsSync(p)) createNote(rel, `# ${today()} 学习收件箱\n`);
   }
   const title = noteTitle(rel);
-
   const textHash = createHash("sha1").update(text, "utf8").digest("hex");
   const items = loadLinks();
   let existing: Dict | null = null;
@@ -1039,11 +915,9 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
       break;
     }
   }
-
   const block = captureBlock(text, info, clock());
   const old = readNote(rel) ?? "";
   const body = old.replace(/\n+$/, "");
-
   // 同一条消息再次记入同一篇笔记：有锚点就原地替换旧块（比如先记了半截，回答结束后补全）
   const mark = sid && midx !== null ? `<!-- gm-cap:${sid}:${midx} -->` : "";
   if (existing && mark) {
@@ -1063,7 +937,6 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
       return [true, { path: rel, title, deduped: false, updated: true }];
     }
   }
-
   writeNote(rel, body ? body + "\n\n" + block : block);
   if (existing) {
     // 旧记录没有锚点（升级前写入）：沿用同一条记录，避免消息下方出现两个「已记入」标记
@@ -1074,21 +947,17 @@ export function captureFromChat(infoIn: unknown): [boolean, Dict | string] {
     existing["at"] = Date.now() / 1000;
   } else {
     items.push({
-      session_id: sid, msg_index: midx, role,
-      note_path: rel, note_title: title,
-      quote: text.slice(0, 300), text_hash: textHash,
-      at: Date.now() / 1000,
+      session_id: sid, msg_index: midx, role, note_path: rel, note_title: title,
+      quote: text.slice(0, 300), text_hash: textHash, at: Date.now() / 1000,
     });
   }
   saveLinks(items);
   return [true, { path: rel, title, deduped: false }];
 }
-
 /** 某条会话已经被记进笔记的消息（新→旧）。 */
 export function listChatCaptures(sessionId: unknown): Dict[] {
   const sid = String(sessionId ?? "").trim();
   if (!sid) return [];
-  return loadLinks()
-    .filter((it) => it["session_id"] === sid)
+  return loadLinks().filter((it) => it["session_id"] === sid)
     .sort((a, b) => (Number(b["at"]) || 0) - (Number(a["at"]) || 0));
 }

@@ -8,19 +8,16 @@
    - 关闭按钮同时关闭两个面板。
    ============================================================ */
 'use strict';
-
 /* IDE 面板是惰性挂载的（<template id="tpl-ide-panel">）：面板挂载完成后再取节点绑定。 */
 function ideBottomBind() {
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-
   const wrap = $('#ide-bottom');
   const term = $('#ide-term');
   const intel = $('#ide-intel');
   if (!wrap || !term || !intel) return;
   if (wrap.dataset.ibound === '1') return;
   wrap.dataset.ibound = '1';
-
   const tabs = $$('#ide-bottom .ide-bottom-tab');
   const closeBtn = $('#ide-bottom-close');
   const head = $('#ide-bottom .ide-bottom-head');
@@ -32,7 +29,6 @@ function ideBottomBind() {
   // 记住上次看的面板页签，Ctrl+J 重新打开时回到那一页
   let lastKind = 'term';
   try { lastKind = localStorage.getItem('gm.ide.panelTab') || 'term'; } catch (e) { /* 隐私模式 */ }
-
   function sync() {
     const termOn = isOpen(term);
     const intelOn = isOpen(intel);
@@ -42,26 +38,22 @@ function ideBottomBind() {
       lastKind = curKind;
       try { localStorage.setItem('gm.ide.panelTab', curKind); } catch (e) { /* 忽略 */ }
     }
-
     tabs.forEach((b) => {
       const kind = b.dataset.btab;
       const on = (kind === 'term' && termOn) || (intelOn && kind === intelTab());
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-
     const pc = $('#ide-bottom-pcount');
     const oc = $('#ide-bottom-ocount');
     const srcP = $('#ide-intel-pcount');
     const srcO = $('#ide-intel-ocount');
     if (pc) pc.textContent = srcP ? (srcP.textContent || '').trim() : '';
     if (oc) oc.textContent = srcO ? (srcO.textContent || '').trim() : '';
-
     const srcR = $('#ide-intel .ide-intel-tab[data-intel-tab="results"]');
     const dstR = tabs.find((b) => b.dataset.btab === 'results');
     if (dstR) dstR.classList.toggle('hidden', !srcR || srcR.classList.contains('hidden'));
   }
-
   function select(kind) {
     if (kind === 'term') {
       if (typeof ideTermToggle === 'function') ideTermToggle(true);
@@ -72,11 +64,9 @@ function ideBottomBind() {
     }
     setTimeout(sync, 0);
   }
-
   tabs.forEach((b) => {
     b.onclick = () => select(b.dataset.btab);
   });
-
   if (closeBtn) {
     closeBtn.onclick = () => {
       if (isOpen(term) && typeof ideTermToggle === 'function') ideTermToggle(false);
@@ -84,7 +74,6 @@ function ideBottomBind() {
       setTimeout(sync, 0);
     };
   }
-
   // Ctrl+J：有面板就全部收起，否则回到上次看的页签
   function toggle() {
     if (isOpen(term) || isOpen(intel)) {
@@ -95,7 +84,6 @@ function ideBottomBind() {
       select(lastKind || 'term');
     }
   }
-
   // 双击面板标题栏 = 最大化 / 还原（VS Code 的 panel maximize）
   function maxToggle(force) {
     const max = (typeof force === 'boolean') ? force : !wrap.classList.contains('max');
@@ -107,27 +95,19 @@ function ideBottomBind() {
     }
     setTimeout(sync, 0);
   }
-
   if (head) {
     head.addEventListener('dblclick', (e) => {
       if (e.target.closest('button')) return;
       maxToggle();
     });
   }
-
   new MutationObserver(sync).observe(term, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(sync).observe(intel, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ['class'],
+    subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'],
   });
-
   sync();
   window.ideBottom = { sync, select, toggle, maxToggle };
 }
-
 document.addEventListener('gm:panel-mounted', (e) => {
   if (e.detail && e.detail.id === 'ide-panel') ideBottomBind();
 });

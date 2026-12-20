@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · theme.js
    明暗主题 / 应用窗口标题栏
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    主题
    ============================================================ */
@@ -13,7 +11,6 @@
    不再只认 applyTheme 那一处。 */
 let _winChromeTimer = null;
 let _winChromeLast = '';
-
 function windowChromeColor() {
   const el = document.querySelector('#sidebar');
   if (!el) return { dark: false, bg: '' };
@@ -32,7 +29,6 @@ function windowChromeColor() {
   }
   return { dark: dark, bg: bg };
 }
-
 function syncWindowChrome() {
   clearTimeout(_winChromeTimer);
   _winChromeTimer = setTimeout(() => {
@@ -49,7 +45,6 @@ function syncWindowChrome() {
     } catch (e) { /* 忽略 */ }
   }, 200);
 }
-
 function applyTheme(theme, opts) {
   const mode = normalizeTheme(theme);
   const t = resolveTheme(mode);
@@ -91,14 +86,12 @@ function applyTheme(theme, opts) {
   // 设置面板 / 左下角按钮同步到当前风格与模式
   syncThemeCards(mode);
 }
-
 /* 当前选择模式（light / dark / auto）；以 <html> 上的选择态为准 */
 function currentThemeMode() {
   const choice = document.documentElement.getAttribute('data-theme-choice');
   if (choice) return normalizeTheme(choice);
   try { return normalizeTheme(localStorage.getItem('gm.theme')); } catch (e) { return 'light'; }
 }
-
 /* 跟随系统：只监听系统明暗变化，用户选了 auto 才重新解析并应用 */
 function watchSystemTheme() {
   if (!window.matchMedia) return;
@@ -114,16 +107,13 @@ function watchSystemTheme() {
   }
 }
 watchSystemTheme();
-
 /* ============================================================
    主题：浅色 / 深色
    ============================================================ */
-
 function nextThemeMode(mode) {
   const m = normalizeTheme(mode);
   return m === 'light' ? 'dark' : (m === 'dark' ? 'auto' : 'light');
 }
-
 function syncThemeButton(theme) {
   const mode = normalizeTheme(theme || currentThemeMode());
   const t = resolveTheme(mode);
@@ -140,7 +130,6 @@ function syncThemeButton(theme) {
   btn.setAttribute('aria-label', '切换主题');
   if (label) label.textContent = mode === 'auto' ? '跟随' : '深浅';
 }
-
 function syncThemeCards(theme) {
   const current = normalizeTheme(theme
     || document.documentElement.getAttribute('data-theme-choice')
@@ -148,17 +137,14 @@ function syncThemeCards(theme) {
     || document.documentElement.getAttribute('data-theme'));
   const radio = document.querySelector('input[name="theme"][value="' + current + '"]');
   if (radio) radio.checked = true;
-
   $$('.theme-card').forEach((card) => {
     const on = card.dataset.themeChoice === current;
     card.classList.toggle('is-on', on);
     card.setAttribute('aria-checked', on ? 'true' : 'false');
     card.tabIndex = on ? 0 : -1;
   });
-
   syncThemeButton(current);
 }
-
 // 设置页里只做预览（不写 gm.theme），点保存才真正持久化
 function applyThemeChoice(theme) {
   const mode = normalizeTheme(theme);
@@ -167,7 +153,6 @@ function applyThemeChoice(theme) {
   if (radio) radio.checked = true;
   syncThemeCards(mode);
 }
-
 document.addEventListener('click', (e) => {
   const hit = e.target && e.target.closest;
   if (!hit) return;
@@ -176,7 +161,6 @@ document.addEventListener('click', (e) => {
     applyThemeChoice(card.dataset.themeChoice);
   }
 });
-
 document.addEventListener('keydown', (e) => {
   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!step) return;

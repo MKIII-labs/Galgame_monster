@@ -1,32 +1,22 @@
 // 设置 → 子代理：列表 + Markdown 编辑器（数据本体在 data/agents/<id>.md）
 (function () {
-  const AG = { list: [], cur: '', oldId: '', isNew: false, tools: [],
-    writeTools: [], bound: false };
-
+  const AG = { list: [], cur: '', oldId: '', isNew: false, tools: [], writeTools: [], bound: false };
   function el(id) { return document.getElementById(id); }
-
   function template() {
-    return '---\nname: 新代理\ndescription: 一句话说明它负责什么\n'
-      + 'tools: read_file, search_code\ndisallowedTools: \nmcpServers: \n'
-      + 'model: \nmax_turns: 6\n'
-      + 'permission: readonly\n---\n'
-      + '你是……（写清任务、边界、输出格式与证据要求）\n';
+    return '---\nname: 新代理\ndescription: 一句话说明它负责什么\ntools: read_file, search_code\ndisallowedTools: \nmcpServers: \nmodel: \nmax_turns: 6\npermission: readonly\n---\n你是……（写清任务、边界、输出格式与证据要求）\n';
   }
-
   function msg(text, bad) {
     const box = el('agents-msg');
     if (!box) return;
     box.textContent = text || '';
     box.style.color = bad ? 'var(--danger)' : '';
   }
-
   // ---- frontmatter 读写（只处理第一段 --- ... ---）----
   function splitFm(text) {
     const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(String(text || ''));
     if (!m) return null;
     return { fm: m[1], body: String(text).slice(m[0].length) };
   }
-
   function getField(text, key) {
     const fm = splitFm(text);
     if (!fm) return '';
@@ -34,7 +24,6 @@
     const m = re.exec(fm.fm);
     return m ? m[1].trim() : '';
   }
-
   function setField(text, key, value) {
     const fm = splitFm(text);
     if (!fm) return text;
@@ -44,12 +33,9 @@
     else block = block.replace(/\s*$/, '') + '\n' + key + ': ' + value;
     return '---\n' + block + '\n---\n' + fm.body;
   }
-
   function toolList(text) {
-    return getField(text, 'tools').replace(/[\[\]]/g, '')
-      .split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+    return getField(text, 'tools').replace(/[\[\]]/g, '').split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
   }
-
   // ---- 列表 ----
   function render() {
     const box = el('agents-list');
@@ -60,7 +46,6 @@
       row.className = 'rule-item agent-row' + (a.id === AG.cur ? ' sel' : '');
       row.tabIndex = 0;
       row.setAttribute('role', 'button');
-
       const head = document.createElement('div');
       head.className = 'rule-head';
       const sw = document.createElement('label');
@@ -79,7 +64,6 @@
       sw.appendChild(cb);
       sw.appendChild(track);
       head.appendChild(sw);
-
       const name = document.createElement('span');
       name.className = 'rule-index';
       name.textContent = (a.name || a.id) + ' · ' + a.id;
@@ -90,7 +74,6 @@
       tag.textContent = a.enabled === false ? '已停用' : (a.builtin ? '内置' : '自定义');
       head.appendChild(tag);
       row.appendChild(head);
-
       const meta = document.createElement('div');
       meta.className = 'rule-meta';
       meta.textContent = (a.error ? '✗ ' + a.error
@@ -98,7 +81,6 @@
           + (a.model ? ' · 模型 ' + a.model : ''));
       if (a.error) meta.style.color = 'var(--danger)';
       row.appendChild(meta);
-
       const open = () => openEditor(a);
       row.onclick = open;
       row.onkeydown = (e) => {
@@ -113,7 +95,6 @@
       box.appendChild(p);
     }
   }
-
   // ---- 编辑器 ----
   function buildTools(tools) {
     const box = el('agents-tools');
@@ -138,13 +119,11 @@
       box.appendChild(label);
     });
   }
-
   function buildModels() {
     const dl = el('agents-model-list');
     if (!dl) return;
     const cfg = (window.state && window.state.config) || {};
-    const names = [cfg.api_model, cfg.chat_model, cfg.light_model, cfg.vision_model]
-      .filter(Boolean);
+    const names = [cfg.api_model, cfg.chat_model, cfg.light_model, cfg.vision_model].filter(Boolean);
     const seen = {};
     dl.innerHTML = '';
     names.forEach((n) => {
@@ -155,7 +134,6 @@
       dl.appendChild(o);
     });
   }
-
   function syncFromText() {
     const ta = el('agents-text');
     if (!ta) return;
@@ -173,7 +151,6 @@
     const model = el('agents-model');
     if (model && document.activeElement !== model) model.value = getField(ta.value, 'model');
   }
-
   function openEditor(agent, isNew) {
     AG.cur = agent ? agent.id : '';
     AG.oldId = agent ? agent.id : '';
@@ -191,7 +168,6 @@
     msg(isNew ? '新建：保存后不能与其他代理重名' : '');
     render();
   }
-
   async function load(keep) {
     try {
       const r = await api('/api/agents', { op: 'list' });
@@ -210,7 +186,6 @@
       msg('加载子代理失败：' + e.message, true);
     }
   }
-
   async function toggle(id, enabled) {
     try {
       const r = await api('/api/agents', { op: 'toggle', id, enabled });
@@ -222,7 +197,6 @@
       toastErr('切换子代理失败', e);
     }
   }
-
   async function save() {
     const id = (el('agents-id').value || '').trim();
     const text = el('agents-text').value || '';
@@ -245,7 +219,6 @@
       msg('保存失败：' + e.message, true);
     }
   }
-
   async function remove() {
     const id = (el('agents-id').value || '').trim();
     if (!id) return;
@@ -264,20 +237,17 @@
       msg('删除失败：' + e.message, true);
     }
   }
-
   function exportMd() {
     const id = (el('agents-id').value || 'agent').trim() || 'agent';
     const text = el('agents-text').value || '';
     downloadText(text, id + '.md', 'text/markdown');
   }
-
   function importMd(file) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result || '');
-      const id = (file.name || 'agent.md').replace(/\.md$/i, '')
-        .replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 32) || 'agent';
+      const id = (file.name || 'agent.md').replace(/\.md$/i, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 32) || 'agent';
       openEditor(null, true);
       el('agents-id').value = id;
       el('agents-text').value = text;
@@ -287,7 +257,6 @@
     };
     reader.readAsText(file, 'utf-8');
   }
-
   function bind() {
     const n = el('agents-new');
     if (n) n.onclick = () => openEditor(null, true);
@@ -325,7 +294,6 @@
       syncFromText();
     };
   }
-
   window.loadAgents = function () {
     if (!el('agents-list')) return;
     if (!AG.bound) { bind(); AG.bound = true; }

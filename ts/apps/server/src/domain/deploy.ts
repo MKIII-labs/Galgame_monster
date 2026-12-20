@@ -5,16 +5,13 @@
  * - 同一来源重复发布原地更新并保持原端口。
  */
 import {
-  existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync,
-  writeFileSync,
+  existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const DEPLOY_DIR = resolve(DATA_DIR, "deploy");
 const SITES_DIR = join(DEPLOY_DIR, "sites");
 const REG_PATH = join(DEPLOY_DIR, "sites.json");
@@ -22,20 +19,15 @@ const BASE_PORT = 7801;
 const PORT_SPAN = 60;
 const MAX_FILES = 500;
 const MAX_BYTES = 50 * 1024 * 1024;
-const SKIP_DIRS = new Set([
-  ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
-  ".idea", ".vscode", ".next", ".cache",
-]);
+const SKIP_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+  ".idea", ".vscode", ".next", ".cache", ]);
 const SKIP_EXT = new Set([".map", ".pyc", ".pyo", ".log", ".tmp", ".part"]);
-
 const SITES = new Map<string, Dict>();
 const SERVERS = new Map<string, ReturnType<typeof Bun.serve>>();
 let loaded = false;
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function load(): void {
   if (loaded) return;
   loaded = true;
@@ -48,7 +40,6 @@ function load(): void {
     /* 没有 / 坏了：从空注册表开始 */
   }
 }
-
 function save(): void {
   try {
     mkdirSync(DEPLOY_DIR, { recursive: true });
@@ -59,12 +50,10 @@ function save(): void {
     /* 注册表写失败不影响已启动的服务 */
   }
 }
-
 function slug(name: string): string {
   const s = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
   return s.slice(0, 40) || "site";
 }
-
 /** 局域网 IPv4（找不到就返回空串，只给本机地址）。 */
 export function lanIp(): string {
   try {
@@ -79,7 +68,6 @@ export function lanIp(): string {
   }
   return "";
 }
-
 /** 复制发布文件；返回 (文件数, 字节数)。符号链接一律跳过。 */
 function copyPublic(src: string, dst: string): { files: number; bytes: number } {
   if (existsSync(dst)) rmSync(dst, { recursive: true, force: true });
@@ -123,12 +111,9 @@ function copyPublic(src: string, dst: string): { files: number; bytes: number } 
   walk(src);
   return { files, bytes };
 }
-
 function serveSite(root: string, port: number): ReturnType<typeof Bun.serve> {
   return Bun.serve({
-    hostname: "0.0.0.0",
-    port,
-    fetch(req) {
+    hostname: "0.0.0.0", port, fetch(req) {
       let pathname = "/";
       try {
         pathname = decodeURIComponent(new URL(req.url).pathname);
@@ -149,7 +134,6 @@ function serveSite(root: string, port: number): ReturnType<typeof Bun.serve> {
     },
   });
 }
-
 function startServer(site: Dict): void {
   const sid = strOf(site["id"]);
   const old = SERVERS.get(sid);
@@ -158,9 +142,7 @@ function startServer(site: Dict): void {
     SERVERS.delete(sid);
   }
   const publicDir = strOf(site["public"]);
-  if (!publicDir || !existsSync(publicDir)) {
-    throw new Error("发布目录不存在：" + publicDir);
-  }
+  if (!publicDir || !existsSync(publicDir)) throw new Error("发布目录不存在：" + publicDir);
   const want = Math.trunc(Number(site["port"])) || 0;
   let lastErr = "";
   const ports = want ? [want, ...portRange()] : portRange();
@@ -176,34 +158,27 @@ function startServer(site: Dict): void {
   throw new Error(`本地端口 ${BASE_PORT}–${BASE_PORT + PORT_SPAN - 1} 都被占用`
     + (lastErr ? `：${lastErr}` : ""));
 }
-
 function portRange(): number[] {
   const out: number[] = [];
   for (let i = 0; i < PORT_SPAN; i += 1) out.push(BASE_PORT + i);
   return out;
 }
-
 function siteView(site: Dict): Dict {
   const port = Math.trunc(Number(site["port"])) || 0;
   const lan = lanIp();
-  return {
-    ...site,
+  return {...site,
     running: SERVERS.has(strOf(site["id"])),
     url: `http://127.0.0.1:${port}/`,
     lan_url: lan ? `http://${lan}:${port}/` : "",
   };
 }
-
 /** 发布目录；同一来源重复发布原地更新。 */
-export function publishSite(
-  srcIn: string, name = "", portIn = 0, sourceLabel = "",
-): Dict {
+export function publishSite(srcIn: string, name = "", portIn = 0, sourceLabel = "",): Dict {
   load();
   const src = resolve(strOf(srcIn));
   let isDir = false;
   try { isDir = statSync(src).isDirectory(); } catch { isDir = false; }
   if (!isDir) throw new Error("来源目录不存在：" + src);
-
   let hit: Dict | undefined;
   for (const s of SITES.values()) {
     if (strOf(s["source"]) && resolve(strOf(s["source"])) === src) { hit = s; break; }
@@ -216,24 +191,15 @@ export function publishSite(
   }
   const publicDir = join(SITES_DIR, sid, "public");
   const copied = copyPublic(src, publicDir);
-  if (!copied.files) {
-    throw new Error("来源目录里没有可发布的文件（已跳过隐藏文件 / .git / node_modules）");
-  }
+  if (!copied.files) throw new Error("来源目录里没有可发布的文件（已跳过隐藏文件 / .git / node_modules）");
   const hasIndex = existsSync(join(publicDir, "index.html"));
   const now = Date.now() / 1000;
   const site: Dict = hit ?? { id: sid, created_at: now, source_label: sourceLabel || src };
   const keepPort = SERVERS.has(sid) ? Math.trunc(Number(site["port"])) || 0 : 0;
   const wantPort = Math.trunc(Number(portIn)) || keepPort || 0;
   Object.assign(site, {
-    name: label,
-    source: src,
-    source_label: sourceLabel || strOf(site["source_label"]) || src,
-    public: publicDir,
-    port: wantPort,
-    updated_at: now,
-    files: copied.files,
-    bytes: copied.bytes,
-    has_index: hasIndex,
+    name: label, source: src, source_label: sourceLabel || strOf(site["source_label"]) || src, public: publicDir,
+    port: wantPort, updated_at: now, files: copied.files, bytes: copied.bytes, has_index: hasIndex,
   });
   SITES.set(sid, site);
   save();
@@ -241,14 +207,11 @@ export function publishSite(
   save();
   return siteView(site);
 }
-
 export function listSites(): Dict[] {
   load();
-  return [...SITES.values()]
-    .sort((a, b) => (Number(b["updated_at"]) || 0) - (Number(a["updated_at"]) || 0))
+  return [...SITES.values()].sort((a, b) => (Number(b["updated_at"]) || 0) - (Number(a["updated_at"]) || 0))
     .map(siteView);
 }
-
 export function stopSite(siteId: unknown): Dict {
   load();
   let sid = strOf(siteId).trim();

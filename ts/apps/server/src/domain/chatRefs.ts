@@ -7,16 +7,13 @@ import * as fileref from "./fileref.ts";
 import * as codeindex from "./codeindex.ts";
 import { loadConfig } from "./config.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const FOLDER_MENTION = /@folder:([^\s@，。；、]+)/gi;
 const WORKSPACE_MENTION = /@workspace\b/gi;
 const RULE_MENTION = /@rule\b/gi;
 const PROBLEMS_MENTION = /@problems\b/gi;
 const CHAT_MENTION = /@chat:([A-Za-z0-9_-]+)/gi;
 const WEB_MENTION = /#web(?:\s+https?:\/\/\S+)?/gi;
-
 /** 历史对话摘要引用。 */
 function pastChatRef(sid: unknown, currentSid: unknown): Dict | null {
   const key = String(sid ?? "").trim();
@@ -39,19 +36,11 @@ function pastChatRef(sid: unknown, currentSid: unknown): Dict | null {
   }
   if (!lines.length) return null;
   return {
-    path: "历史对话：" + String(old["title"] || key),
-    type: "chat",
-    virtual: true,
-    text: lines.join("\n\n").slice(0, 12000),
+    path: "历史对话：" + String(old["title"] || key), type: "chat", virtual: true, text: lines.join("\n\n").slice(0, 12000),
   };
 }
-
 /** 前端 `#` 菜单 chip 引用：chat 类在这里解析，其余交给 fileref。 */
-export async function clientRefs(
-  refs: unknown,
-  s: Dict | null,
-  body: Dict,
-): Promise<[Dict[], boolean]> {
+export async function clientRefs(refs: unknown, s: Dict | null, body: Dict,): Promise<[Dict[], boolean]> {
   const list = Array.isArray(refs) ? refs.slice(0, 24) : [];
   if (!list.length) return [[], false];
   const chats: Dict[] = [];
@@ -61,31 +50,21 @@ export async function clientRefs(
     if (String(raw["type"] ?? "").toLowerCase() === "chat") chats.push(raw);
     else rest.push(raw);
   }
-  const [out, forceWs] = await fileref.fromClient(
-    rest,
-    (s ?? {})["sandbox"],
-    body["problems"],
-    ((s ?? {})["memory"] as Dict | undefined)?.["nodes"],
-  );
+  const [out, forceWs] = await fileref.fromClient(rest, (s ?? {})["sandbox"], body["problems"],
+    ((s ?? {})["memory"] as Dict | undefined)?.["nodes"],);
   for (const r of chats) {
     const one = pastChatRef(r["sid"] ?? r["id"], (s ?? {})["id"]);
     if (one) out.push(one);
   }
   return [out, forceWs];
 }
-
 /** 解析 @folder / @workspace / @rule / @problems / @chat。 */
-export function specialRefs(
-  text: unknown,
-  s: Dict | null,
-  body: Dict,
-): [Dict[], string, boolean] {
+export function specialRefs(text: unknown, s: Dict | null, body: Dict,): [Dict[], string, boolean] {
   const raw = String(text ?? "");
   let clean = raw;
   const refs: Dict[] = [];
   let forceWs = false;
   const sandbox = (s ?? {})["sandbox"];
-
   for (const rel of raw.match(FOLDER_MENTION) ?? []) {
     const path = rel.replace(/^@folder:/i, "");
     clean = clean.replace(FOLDER_MENTION, " ");
@@ -100,9 +79,7 @@ export function specialRefs(
     const rules = fileref.projectRules(sandbox);
     if (rules.trim()) {
       refs.push({
-        path: "项目规则（AGENTS.md / CLAUDE.md）",
-        virtual: true,
-        text: rules.slice(0, 20000),
+        path: "项目规则（AGENTS.md / CLAUDE.md）", virtual: true, text: rules.slice(0, 20000),
       });
     }
   }
@@ -117,13 +94,8 @@ export function specialRefs(
   }
   return [refs, clean, forceWs];
 }
-
 /** 提问时自动从代码索引召回相关片段（只读，不阻塞首次建索引）。 */
-export async function autoCodeRefs(
-  s: Dict | null,
-  query: unknown,
-  explicit: unknown = null,
-  force = false,
+export async function autoCodeRefs(s: Dict | null, query: unknown, explicit: unknown = null, force = false,
 ): Promise<Dict[]> {
   const sandbox = String((s ?? {})["sandbox"] ?? "").trim();
   if (!sandbox) return [];
@@ -131,16 +103,11 @@ export async function autoCodeRefs(
   if (cfg["chat_auto_context"] === false) return [];
   const q = String(query ?? "").replace(WEB_MENTION, " ").trim();
   const low = q.toLowerCase();
-  if (!force && (q.length < 5
-    || ["继续", "好的", "谢谢", "ok", "go on", "continue"].includes(low))) {
-    return [];
-  }
+  if (!force && (q.length < 5 || ["继续", "好的", "谢谢", "ok", "go on", "continue"].includes(low))) return [];
   try {
     const st = codeindex.statusFor(sandbox);
     if (st["state"] !== "ready") {
-      if (st["state"] === "idle" || st["state"] === "error") {
-        codeindex.reindex(sandbox, true);
-      }
+      if (st["state"] === "idle" || st["state"] === "error") codeindex.reindex(sandbox, true);
       return [];
     }
     const res = await codeindex.searchItemsAsync(sandbox, q, { limit: 8 });
@@ -148,10 +115,8 @@ export async function autoCodeRefs(
     // TS 侧有关键词兜底，但自动引用必须与 Python 保持一致：fallback 结果不参与自动召回。
     if (res["fallback"]) return [];
     let items = (Array.isArray(res["items"]) ? res["items"] : []) as Dict[];
-    const explicitPaths = new Set(
-      (Array.isArray(explicit) ? explicit : [])
-        .map((r) => String((isDict(r) ? r["path"] : "") ?? ""))
-        .filter(Boolean),
+    const explicitPaths = new Set((Array.isArray(explicit) ? explicit : [])
+        .map((r) => String((isDict(r) ? r["path"] : "") ?? "")).filter(Boolean),
     );
     const budgetRaw = Number(cfg["auto_context_budget_chars"] ?? 8000);
     const budget = Number.isFinite(budgetRaw) ? Math.trunc(budgetRaw) : 8000;
@@ -159,9 +124,7 @@ export async function autoCodeRefs(
     const inlineMax = Number.isFinite(inlineRaw) ? Math.trunc(inlineRaw) : 2;
     const itemsRaw = Number(cfg["auto_context_items"] ?? 0);
     const maxItems = Number.isFinite(itemsRaw) ? Math.trunc(itemsRaw) : 0;
-    items = items.slice().sort(
-      (a, b) => Number(b["score"] ?? 0) - Number(a["score"] ?? 0),
-    );
+    items = items.slice().sort((a, b) => Number(b["score"] ?? 0) - Number(a["score"] ?? 0),);
     const out: Dict[] = [];
     let used = 0;
     let inlined = 0;
@@ -180,9 +143,7 @@ export async function autoCodeRefs(
         inlined += 1;
       }
       out.push({
-        path, start, end, symbol, auto: true,
-        slim: !inline,
-        text: inline ? body : "",
+        path, start, end, symbol, auto: true, slim: !inline, text: inline ? body : "",
       });
       if (maxItems > 0 && out.length >= maxItems) break;
     }

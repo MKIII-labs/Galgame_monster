@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · dirty.js
    脏状态对比与按分区恢复默认
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ---- 脏状态：每次改动都与打开时的快照对比 ---- */
 function countSettingDiff(a, b) {
   if (a === b) return 0;
@@ -18,7 +16,6 @@ function countSettingDiff(a, b) {
   }
   return 1;
 }
-
 function updateSettingsDirty() {
   if (!settingsSnapshot) return;
   const cur = JSON.stringify(collectSettings());
@@ -40,28 +37,24 @@ function updateSettingsDirty() {
   if (typeof renderSettingsChangeSummary === 'function') renderSettingsChangeSummary();
   if (typeof syncSettingsPreviewButton === 'function') syncSettingsPreviewButton();
 }
-
 function queueDirtyCheck() {
   clearTimeout(_dirtyTimer);
   _dirtyTimer = setTimeout(updateSettingsDirty, 80);
   // 草稿防抖写盘：关掉设置 / 刷新页面后还能恢复
   if (typeof scheduleSettingsDraft === 'function') scheduleSettingsDraft();
 }
-
 /* 同步判断（不依赖 80ms 的防抖），供保存 / 关闭前使用 */
 function settingsChangedNow() {
   if (!settingsSnapshot) return false;
   try { return JSON.stringify(collectSettings()) !== settingsSnapshot; }
   catch (e) { return true; }
 }
-
 /* 把界面上所有设置收集成 {config, profile}（保存与脏状态共用） */
 function collectSettings() {
   const cfg = Object.assign({}, draftCfg || state.config || {});
   allSettingsPanes().forEach((pane) => {
     if (pane._collect) Object.assign(cfg, pane._collect());
   });
-
   const tr = settingsQuery('input[name="theme"]:checked');
   if (tr) cfg.theme = tr.value;
   if ($('#ide-whitespace')) cfg.ide_whitespace = $('#ide-whitespace').value;
@@ -85,7 +78,6 @@ function collectSettings() {
   if ($('#eye-care-night')) cfg.eye_care_night_enabled = !!$('#eye-care-night').checked;
   if ($('#reader-auto-eye-care')) cfg.reader_auto_eye_care = !!$('#reader-auto-eye-care').checked;
   if ($('#eye-break-reminder')) cfg.eye_break_reminder = !!$('#eye-break-reminder').checked;
-
   cfg.speech_polish = !!$('#speech-polish').checked;
   // 通知设置（「语音与提醒」页）
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
@@ -96,7 +88,6 @@ function collectSettings() {
     const nvol = parseInt($('#notify-volume').value, 10);
     cfg.notify_volume = Number.isFinite(nvol) ? Math.max(0, Math.min(100, nvol)) : 60;
   }
-
   cfg.trajectory_enabled = !!($('#traj-enabled') || {}).checked;
   cfg.storage_auto_prune = !!($('#storage-auto-prune') || {}).checked;
   if ($('#mobile-port')) {
@@ -124,7 +115,6 @@ function collectSettings() {
     const n = parseInt($('#codeindex-max-file-kb').value, 10);
     cfg.codeindex_max_file_kb = Number.isFinite(n) && n >= 16 ? n : 512;
   }
-
   // 自动派发（子代理页）
   cfg.agent_auto_route = !!($('#agent-auto-route') || {}).checked;
   cfg.agent_auto_plan = !!($('#agent-auto-plan') || {}).checked;
@@ -148,7 +138,6 @@ function collectSettings() {
   if ($('#agent-native-vision')) {
     cfg.agent_native_vision = !!$('#agent-native-vision').checked;
   }
-
   const profile = {
     // 旧字段 manual 在载入时已折算进 rules；保存后统一以 rules 为准
     rules: collectProfileRules(),
@@ -158,7 +147,6 @@ function collectSettings() {
   };
   return { config: cfg, profile: profile };
 }
-
 /* ---- 恢复默认 ---- */
 async function ensureSettingsDefaults() {
   if (settingsDefaults) return settingsDefaults;
@@ -167,7 +155,6 @@ async function ensureSettingsDefaults() {
   settingsDefaults = { config: r.config || {}, profile: r.profile || {} };
   return settingsDefaults;
 }
-
 function pageResetSpec(name) {
   const config = [];
   const profile = [];
@@ -187,7 +174,6 @@ function pageResetSpec(name) {
   });
   return (config.length || profile.length) ? { config, profile } : null;
 }
-
 function rebuildSettingsFromDraft() {
   buildDynamicPanes();
   fillStaticSettings(draftCfg, draftProfile);
@@ -199,7 +185,6 @@ function rebuildSettingsFromDraft() {
   setSettingsTab(settingsCurrentTab || 'chat');
   updateSettingsDirty();
 }
-
 async function resetCurrentSettingsPage() {
   const name = settingsCurrentTab;
   const spec = pageResetSpec(name);
@@ -217,13 +202,11 @@ async function resetCurrentSettingsPage() {
   rebuildSettingsFromDraft();
   toast('已恢复本页默认值，点「保存」生效');
 }
-
 /* ---- 按分区恢复默认 ----
    卡片归属的配置键不靠手写映射表：临时扰动卡片里的每个控件，比较收集结果，找出它真正
    影响的键；随后把控件恢复原状，并校验整页收集结果与扰动前完全一致——校验不过就认为
    这次映射不可信，宁可不提供本节重置，也不误改别处的配置。 */
 const CARD_RESET_SKIP = /(^|\.)(rules|manual)$|api_key|sessdata|_presets$/;
-
 function flattenSettingPaths(obj, prefix, out) {
   out = out || {};
   Object.keys(obj || {}).forEach((k) => {
@@ -234,12 +217,10 @@ function flattenSettingPaths(obj, prefix, out) {
   });
   return out;
 }
-
 function settingsOracle(pane) {
   if (typeof pane._collect === 'function') return () => ({ config: pane._collect() });
   return () => collectSettings();
 }
-
 function radioGroupOf(el) {
   if (!el.name) return [el];
   const out = [];
@@ -248,7 +229,6 @@ function radioGroupOf(el) {
   });
   return out;
 }
-
 function perturbControl(el) {
   if (el.tagName === 'SELECT') {
     if (el.options.length < 2) return false;
@@ -274,11 +254,9 @@ function perturbControl(el) {
   }
   return false;
 }
-
 function settingsFingerprint(flat) {
   return Object.keys(flat).sort().map((k) => k + '=' + flat[k]).join('\n');
 }
-
 function cardKeyMap(pane) {
   if (pane._cardKeyMap) return pane._cardKeyMap;
   const oracle = settingsOracle(pane);
@@ -311,7 +289,6 @@ function cardKeyMap(pane) {
   pane._cardKeyMap = map;
   return map;
 }
-
 function cardResetPaths(card) {
   const pane = card.closest('.pane');
   if (!pane) return [];
@@ -331,13 +308,11 @@ function cardResetPaths(card) {
   }
   return Array.from(out).filter((p) => !CARD_RESET_SKIP.test(p));
 }
-
 function findCardByTitle(pane, title) {
   if (!pane) return null;
   return Array.from(pane.querySelectorAll('.set-card'))
     .find((c) => (c.dataset.card || '') === title) || null;
 }
-
 async function resetSettingsCard(card) {
   const title = card.dataset.card || '本节';
   const paths = cardResetPaths(card);
@@ -370,7 +345,6 @@ async function resetSettingsCard(card) {
   });
   toast('已恢复「' + title + '」默认值，点「保存」生效');
 }
-
 async function resetAllSettings() {
   if (!window.confirm('把设置页里的可调项恢复为默认值？\nAPI 密钥与自定义预设会保留。恢复后仍需点「保存」生效。')) return;
   let defs;

@@ -1,10 +1,7 @@
 'use strict';
-
 /* 流式对话 · queue.js
    发送队列：排队 / 展开编辑 / 取消
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
-
 /* ============================================================
    发送 / 流式
    ============================================================ */
@@ -18,13 +15,11 @@ let _queueFlushTimer = null;
 const _pausedSids = new Set();     // 手动停止后暂停发送的会话：队列保留，等用户点「继续发送」
 let _queueOpen = false;            // 展开态：逐条修改 / 取消（默认收起，只显示汇总）
 let editTarget = null;             // { sid, index }：正在输入框里改的历史用户消息
-
 /* 队列按会话隔离：全局数组保留所有会话的排队项，
    但界面只显示当前会话的，修改 / 取消也只能动当前会话的。 */
 function queueSid() {
   return String((state.sessions && state.sessions.current) || '');
 }
-
 function currentQueueItems() {
   const sid = queueSid();
   const out = [];
@@ -33,7 +28,6 @@ function currentQueueItems() {
   });
   return out;
 }
-
 function queueSummary(items) {
   items = items || currentQueueItems();
   const n = items.length;
@@ -45,7 +39,6 @@ function queueSummary(items) {
   }
   return '已排队 ' + n + ' 条，本轮结束后依次发送';
 }
-
 /* 单条的附件 / 引用标记：图 2 · 文档 2 · 引用 1 */
 function queueBadge(q) {
   const parts = [];
@@ -57,7 +50,6 @@ function queueBadge(q) {
   if (qn) parts.push('引用 ' + qn);
   return parts.join(' · ');
 }
-
 function renderSendQueue() {
   const bar = $('#queue-bar');
   if (!bar) return;
@@ -157,12 +149,10 @@ function renderSendQueue() {
   renderOtherQueue();
   if (typeof renderQueueGhosts === 'function') renderQueueGhosts();
 }
-
 function queueSidTitle(sid) {
   const s = ((state.sessions && state.sessions.sessions) || []).find((x) => x.id === sid);
   return (s && s.title) || '其它会话';
 }
-
 /* 其它会话的排队提示：切走后本会话的队列条会消失，别让用户以为消息丢了 */
 function renderOtherQueue() {
   const el = $('#queue-other');
@@ -193,7 +183,6 @@ function renderOtherQueue() {
     if (firstSid && typeof selectSession === 'function') selectSession(firstSid);
   };
 }
-
 /* 排队中的消息在对话末尾显示成「幽灵气泡」：
    底部队列条只有贴近输入框才看得到，用户翻着历史根本不知道排了什么。
    这里只读队列数据，不参与发送；取消复用 removeQueueItem。 */
@@ -235,13 +224,11 @@ function renderQueueGhosts() {
   // 始终挂在最后（重排 / 新消息插入后都要回到末尾）
   if (host.parentNode !== box || host.nextElementSibling) box.appendChild(host);
 }
-
 function toggleSendQueue() {
   if (currentQueueItems().length <= 1) return;      // 单条不需要展开
   _queueOpen = !_queueOpen;
   renderSendQueue();
 }
-
 /* 单条取消：只影响这一条，其余继续排队 */
 function removeQueueItem(i) {
   const item = sendQueue[i];
@@ -250,7 +237,6 @@ function removeQueueItem(i) {
   renderSendQueue();
   toast('已取消这条排队消息');
 }
-
 /* 单条修改：从队列取出，把文本 / 附件 / 引用一起退回输入框，由用户改完再发 */
 function editQueueItem(i) {
   const item = sendQueue[i];
@@ -258,7 +244,6 @@ function editQueueItem(i) {
   if (editTarget) cancelEditTarget(false);      // 别和历史消息编辑叠在一起
   sendQueue.splice(i, 1);
   renderSendQueue();
-
   const input = $('#input');
   if (input) {
     // 输入框已有草稿时换行追加，别把用户正在写的东西吃掉
@@ -270,7 +255,6 @@ function editQueueItem(i) {
     input.focus();
     try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
   }
-
   // 附件：队列里存的就是 pendingImages / pendingDocs 的同构结构，直接还原
   if ((item.imgs && item.imgs.length) || (item.docs && item.docs.length)) {
     clearAttach();
@@ -293,7 +277,6 @@ function editQueueItem(i) {
   }
   toast('已退回输入框，改完再发');
 }
-
 function cancelSendQueue(quiet) {
   const sid = queueSid();
   const n = sendQueue.filter((q) => String(q.sid) === sid).length;
@@ -306,7 +289,6 @@ function cancelSendQueue(quiet) {
   renderSendQueue();
   if (!quiet) toast(n > 1 ? ('已取消 ' + n + ' 条排队消息') : '已取消排队消息');
 }
-
 /** 手动停止：保留当前会话的排队消息，只暂停发送。返回保留条数。 */
 function pauseSendQueue() {
   const sid = queueSid();
@@ -316,7 +298,6 @@ function pauseSendQueue() {
   renderSendQueue();
   return n;
 }
-
 /** 用户点「继续发送」：恢复队列并立即尝试发送。 */
 function resumeSendQueue() {
   const sid = queueSid();
@@ -336,7 +317,6 @@ function resumeSendQueue() {
   };
   setTimeout(pump, 0);
 }
-
 /* 删除会话时清掉它的排队项，避免残留成永远发不出去的幽灵消息 */
 function dropQueuedForSession(sid) {
   const key = String(sid);
@@ -346,7 +326,6 @@ function dropQueuedForSession(sid) {
   _pausedSids.delete(key);
   renderSendQueue();
 }
-
 function flushSendQueue() {
   _queueFlushTimer = null;
   // 只在「当前会话」空闲时发；后台会话的排队项不动（它是另一个 sid 的）
@@ -357,5 +336,14 @@ function flushSendQueue() {
   if (i < 0) { renderSendQueue(); return; }
   const item = sendQueue.splice(i, 1)[0];
   renderSendQueue();
-  sendMessage(item);
+  // 先出队再发送：如果 sendMessage 早退（录音中 / 缺密钥 / 草案失败）或抛错，
+  // 必须把消息放回队列，不能静默丢掉用户排队的内容。
+  const restore = (why) => {
+    sendQueue.unshift(item);
+    renderSendQueue();
+    toast(why || '排队消息未发送，已放回队列', 'error');
+  };
+  Promise.resolve(sendMessage(item)).then((ok) => {
+    if (ok === false) restore('排队消息未发送，已放回队列');
+  }).catch(() => restore('排队消息发送失败，已放回队列'));
 }

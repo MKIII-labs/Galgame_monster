@@ -18,41 +18,27 @@ import { join } from "node:path";
 import { loadConfig } from "../config.ts";
 import { describeShot } from "../vision.ts";
 import * as winapi from "./winapi.ts";
-
 type Dict = Record<string, unknown>;
-
 /** 值得暴露给模型的控件类型（Text / Pane 这类容器会淹没信号，不收）。 */
-const INTERESTING = new Set([
-  "ButtonControl", "SplitButtonControl", "EditControl", "ComboBoxControl",
+const INTERESTING = new Set(["ButtonControl", "SplitButtonControl", "EditControl", "ComboBoxControl",
   "CheckBoxControl", "RadioButtonControl", "ListItemControl", "TabItemControl",
-  "MenuItemControl", "HyperlinkControl", "SliderControl", "SpinnerControl",
-  "TreeItemControl", "DocumentControl",
-]);
-
-const HIGH_RISK_WORDS = [
-  "支付", "付款", "购买", "下单", "转账", "汇款", "删除", "卸载",
-  "格式化", "重置", "注销", "解绑", "提交", "确认支付", "提交订单",
-  "pay", "purchase", "delete", "remove", "unsubscribe", "reset",
-];
-
+  "MenuItemControl", "HyperlinkControl", "SliderControl", "SpinnerControl", "TreeItemControl", "DocumentControl", ]);
+const HIGH_RISK_WORDS = ["支付", "付款", "购买", "下单", "转账", "汇款", "删除", "卸载", "格式化", "重置", "注销", "解绑", "提交", "确认支付", "提交订单",
+  "pay", "purchase", "delete", "remove", "unsubscribe", "reset", ];
 const MAX_NODES = 600;   // 单次遍历的控件上限（大树也不至于卡死）
 const MAX_ITEMS = 200;   // 收集上限
 const MAX_TEXTS = 12;    // 只读文字上限（结果 / 状态这类，不能点击）
 const MAX_DEPTH = 12;
-
 const ACTIONS = new Set(["click", "type", "press", "scroll", "hover"]);
-
 const UIA_HINT = "桌面操作依赖 Windows UIA（PowerShell + System.Windows.Automation），"
   + "当前环境无法加载 UIAutomationClient。请确认在 Windows 上运行，"
   + "并允许 PowerShell 加载 .NET 程序集后重启应用。";
-
 interface WindowInfo {
   hwnd: number;
   pid: number;
   exe: string;
   title: string;
 }
-
 export interface TreeRow {
   type: string;
   name: string;
@@ -66,7 +52,6 @@ export interface TreeRow {
   parent: string;
   path: number[];
 }
-
 export interface SnapshotItem {
   ref: number;
   type: string;
@@ -81,7 +66,6 @@ export interface SnapshotItem {
   h: number;
   path: number[];
 }
-
 export interface SnapshotData {
   key: string;
   title: string;
@@ -91,39 +75,31 @@ export interface SnapshotData {
   items: SnapshotItem[];
   texts: string[];
 }
-
 interface BuiltSnapshot {
   data: SnapshotData;
   refs: Map<number, SnapshotItem>;
 }
-
 interface TreeRaw {
   ok?: boolean;
   nodes?: unknown[];
 }
-
 interface WindowsRaw {
   ok?: boolean;
   windows?: unknown[];
 }
-
 const WINDOWS = new Map<string, WindowInfo>();   // key -> {hwnd, pid, exe, title}
 const REFS = new Map<string, Map<number, SnapshotItem>>();
 const LAST = new Map<string, SnapshotData>();
 const SHOT_ORIGIN = new Map<number, [number, number, winapi.Rect | null]>();
 let seq = 0;
-
 // 急停状态（对齐 app/computer/stop.py 的最小实现；全局热键在 winapi 里注册）
 let stopped = false;
 let hotkeyReady = false;
-
 /** 测试可注入配置读取，避免读真实 data/config.json。 */
 let configProvider: (() => Dict) | null = null;
-
 export function setConfigProvider(fn: (() => Dict) | null): void {
   configProvider = fn;
 }
-
 /** 清空窗口 / refs / 截图原点 / 急停状态（测试用）。 */
 export function resetDesktopState(): void {
   WINDOWS.clear();
@@ -134,7 +110,6 @@ export function resetDesktopState(): void {
   stopped = false;
   hotkeyReady = false;
 }
-
 function cfg(): Dict {
   try {
     return (configProvider ?? loadConfig)() ?? {};
@@ -142,20 +117,16 @@ function cfg(): Dict {
     return {};
   }
 }
-
 // ============================================================
 // 开关与白名单
 // ============================================================
-
 export function enabled(): boolean {
   return Boolean(cfg()["computer_desktop_enabled"]);
 }
-
 /** 无限制：不检查 exe 白名单（提权窗口 / 密码框等硬限制仍生效）。 */
 function unrestrictedEnabled(): boolean {
   return Boolean(cfg()["computer_desktop_unrestricted"]);
 }
-
 export function allowedExes(): string[] {
   const raw = cfg()["computer_apps"];
   const list = Array.isArray(raw)
@@ -170,13 +141,11 @@ export function allowedExes(): string[] {
   }
   return out;
 }
-
 function baseName(path: unknown): string {
   const text = String(path ?? "");
   const idx = Math.max(text.lastIndexOf("\\"), text.lastIndexOf("/"));
   return idx >= 0 ? text.slice(idx + 1) : text;
 }
-
 /** fnmatch 的 JS 版：支持 * / ? / [abc]，用于 exe 通配符白名单。 */
 function fnmatchCase(name: string, pattern: string): boolean {
   let re = "^";
@@ -207,7 +176,6 @@ function fnmatchCase(name: string, pattern: string): boolean {
     return false;
   }
 }
-
 /** exe 是否在白名单里（支持 *.exe 与完整路径）。纯函数，便于测试。 */
 export function exeAllowed(exe: unknown, patterns?: string[]): boolean {
   const raw = String(exe ?? "");
@@ -223,19 +191,12 @@ export function exeAllowed(exe: unknown, patterns?: string[]): boolean {
   }
   return false;
 }
-
 /** UIA 依赖是否可用：跑一次只读的 Add-Type 探测，不碰桌面。 */
 export async function available(): Promise<boolean> {
-  const script = [
-    "$ErrorActionPreference='Stop';",
-    "Add-Type -AssemblyName UIAutomationClient;",
-    "Add-Type -AssemblyName UIAutomationTypes;",
-    "$__gm_v=$true;",
-    emit("$__gm_v"),
-  ].join("\n");
+  const script = ["$ErrorActionPreference='Stop';", "Add-Type -AssemblyName UIAutomationClient;",
+    "Add-Type -AssemblyName UIAutomationTypes;", "$__gm_v=$true;", emit("$__gm_v"), ].join("\n");
   return (await winapi.runPowerShellJson<unknown>(script)) === true;
 }
-
 function ensureHotkey(): void {
   if (hotkeyReady) return;
   // 注入 runner 表示处于测试 / 嵌入环境：不注册系统级热键，避免影响真实桌面。
@@ -244,43 +205,33 @@ function ensureHotkey(): void {
     toggleStop();
   });
 }
-
 // ============================================================
 // 急停（对齐 app/computer/stop.py）
 // ============================================================
-
 export function isStopped(): boolean {
   return stopped;
 }
-
 export function toggleStop(): boolean {
   stopped = !stopped;
   return stopped;
 }
-
 export function stopStateText(): string {
   return stopped ? "已急停（再按 Ctrl+Alt+Shift+Esc 恢复）" : "运行中";
 }
-
 // ============================================================
 // PowerShell / UIA 脚本
 // ============================================================
-
 function emit(expr: string): string {
   return `$__gm_v=${expr}; `
     + `Write-Output ('${winapi.PS_MARK}' + (ConvertTo-Json -InputObject $__gm_v -Compress -Depth 20));`;
 }
-
 function toInt(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? Math.trunc(value) : null;
-  }
+  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : null;
   const text = String(value ?? "").trim();
   if (!/^[+-]?\d+$/.test(text)) return null;
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
 }
-
 function toPath(value: unknown): number[] {
   const arr = Array.isArray(value)
     ? value
@@ -289,116 +240,65 @@ function toPath(value: unknown): number[] {
       : [value];
   return arr.map((v) => toInt(v) ?? 0);
 }
-
 function pathExpr(path: number[]): string {
   return `@(${path.map((n) => String(toInt(n) ?? 0)).join(",")})`;
 }
-
 /** UIA 公共前置：加载程序集、取控件视图 Walker、数值收敛函数。 */
-const UIA_PRELUDE = [
-  "$ErrorActionPreference='Stop';",
-  "Add-Type -AssemblyName UIAutomationClient;",
-  "Add-Type -AssemblyName UIAutomationTypes;",
-  "$gmWalker=[System.Windows.Automation.TreeWalker]::ControlViewWalker;",
-  "$gmTrue=[System.Windows.Automation.Condition]::TrueCondition;",
-  "function Gm-Int($v) { try { $d=[double]$v; "
+const UIA_PRELUDE = ["$ErrorActionPreference='Stop';", "Add-Type -AssemblyName UIAutomationClient;",
+  "Add-Type -AssemblyName UIAutomationTypes;", "$gmWalker=[System.Windows.Automation.TreeWalker]::ControlViewWalker;",
+  "$gmTrue=[System.Windows.Automation.Condition]::TrueCondition;", "function Gm-Int($v) { try { $d=[double]$v; "
     + "if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { return 0 }; "
-    + "return [int]$d } catch { return 0 } }",
-].join("\n");
-
+    + "return [int]$d } catch { return 0 } }", ].join("\n");
 /** 按「子节点索引路径」重新定位控件。 */
-const UIA_AT = [
-  "function Gm-At($root, $path) {",
-  "  $node=$root;",
-  "  foreach ($i in @($path)) {",
-  "    $child=$gmWalker.GetFirstChild($node);",
-  "    $n=0;",
-  "    while ($null -ne $child -and $n -lt [int]$i) {",
-  "      $child=$gmWalker.GetNextSibling($child); $n++",
-  "    }",
-  "    if ($null -eq $child) { throw '控件路径已失效，请重新 computer_see' }",
-  "    $node=$child",
-  "  }",
-  "  return $node",
-  "}",
+const UIA_AT = ["function Gm-At($root, $path) {", "  $node=$root;", "  foreach ($i in @($path)) {",
+  "    $child=$gmWalker.GetFirstChild($node);", "    $n=0;", "    while ($null -ne $child -and $n -lt [int]$i) {",
+  "      $child=$gmWalker.GetNextSibling($child); $n++", "    }",
+  "    if ($null -eq $child) { throw '控件路径已失效，请重新 computer_see' }", "    $node=$child", "  }", "  return $node", "}",
 ].join("\n");
-
 /** 枚举顶层窗口（含 exe 路径，一次 PowerShell 调用拿全）。 */
 function windowsScript(): string {
-  return [
-    UIA_PRELUDE,
-    "$gmRoot=[System.Windows.Automation.AutomationElement]::RootElement;",
+  return [UIA_PRELUDE, "$gmRoot=[System.Windows.Automation.AutomationElement]::RootElement;",
     "$gmRows=New-Object System.Collections.ArrayList;",
-    "foreach ($gmW in $gmRoot.FindAll([System.Windows.Automation.TreeScope]::Children,$gmTrue)) {",
-    "  try {",
-    "    $gmC=$gmW.Current;",
-    "    $gmPid=[int]$gmC.ProcessId;",
-    "    $gmExe='';",
+    "foreach ($gmW in $gmRoot.FindAll([System.Windows.Automation.TreeScope]::Children,$gmTrue)) {", "  try {",
+    "    $gmC=$gmW.Current;", "    $gmPid=[int]$gmC.ProcessId;", "    $gmExe='';",
     "    try { $gmP=Get-Process -Id $gmPid -ErrorAction SilentlyContinue; "
-      + "if ($gmP -and $gmP.Path) { $gmExe=[string]$gmP.Path } } catch { }",
-    "    $gmR=$gmC.BoundingRectangle;",
+      + "if ($gmP -and $gmP.Path) { $gmExe=[string]$gmP.Path } } catch { }", "    $gmR=$gmC.BoundingRectangle;",
     "    [void]$gmRows.Add([pscustomobject]@{",
     "      name=[string]$gmC.Name; pid=$gmPid; hwnd=[long]$gmC.NativeWindowHandle;",
-    "      offscreen=[bool]$gmC.IsOffscreen;",
-    "      left=(Gm-Int $gmR.X); top=(Gm-Int $gmR.Y);",
-    "      width=(Gm-Int $gmR.Width); height=(Gm-Int $gmR.Height); exe=$gmExe",
-    "    });",
-    "  } catch { }",
-    "}",
-    "$__gm_v=[pscustomobject]@{ok=$true; windows=$gmRows};",
-    emit("$__gm_v"),
-  ].join("\n");
+    "      offscreen=[bool]$gmC.IsOffscreen;", "      left=(Gm-Int $gmR.X); top=(Gm-Int $gmR.Y);",
+    "      width=(Gm-Int $gmR.Width); height=(Gm-Int $gmR.Height); exe=$gmExe", "    });", "  } catch { }", "}",
+    "$__gm_v=[pscustomobject]@{ok=$true; windows=$gmRows};", emit("$__gm_v"), ].join("\n");
 }
-
 /** 广度优先遍历控件树，返回扁平节点（路径用于后续定位控件）。 */
 function treeScript(hwnd: number, maxDepth: number, maxNodes: number): string {
-  return [
-    UIA_PRELUDE,
+  return [UIA_PRELUDE,
     `$gmRoot=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd});`,
-    "$gmRows=New-Object System.Collections.ArrayList;",
-    "$gmQueue=New-Object System.Collections.Queue;",
+    "$gmRows=New-Object System.Collections.ArrayList;", "$gmQueue=New-Object System.Collections.Queue;",
     "$gmQueue.Enqueue(@{el=$gmRoot; depth=0; parent=''; path=@()});",
     `while ($gmQueue.Count -gt 0 -and $gmRows.Count -lt ${maxNodes}) {`,
     "  $gmItem=$gmQueue.Dequeue();",
     `  if ($gmItem.depth -ge ${maxDepth}) { continue }`,
-    "  $gmChild=$gmWalker.GetFirstChild($gmItem.el);",
-    "  $gmIdx=0;",
+    "  $gmChild=$gmWalker.GetFirstChild($gmItem.el);", "  $gmIdx=0;",
     `  while ($null -ne $gmChild -and $gmRows.Count -lt ${maxNodes}) {`,
-    "    try {",
-    "      $gmC=$gmChild.Current;",
-    "      $gmR=$gmC.BoundingRectangle;",
-    "      $gmPath=@($gmItem.path)+$gmIdx;",
-    "      [void]$gmRows.Add([pscustomobject]@{",
+    "    try {", "      $gmC=$gmChild.Current;", "      $gmR=$gmC.BoundingRectangle;",
+    "      $gmPath=@($gmItem.path)+$gmIdx;", "      [void]$gmRows.Add([pscustomobject]@{",
     "        type=[string]$gmC.ControlType.ProgrammaticName;",
     "        name=[string]$gmC.Name; enabled=[bool]$gmC.IsEnabled;",
     "        offscreen=[bool]$gmC.IsOffscreen; password=[bool]$gmC.IsPassword;",
-    "        left=(Gm-Int $gmR.X); top=(Gm-Int $gmR.Y);",
-    "        width=(Gm-Int $gmR.Width); height=(Gm-Int $gmR.Height);",
-    "        parent=[string]$gmItem.parent; path=$gmPath",
-    "      });",
+    "        left=(Gm-Int $gmR.X); top=(Gm-Int $gmR.Y);", "        width=(Gm-Int $gmR.Width); height=(Gm-Int $gmR.Height);",
+    "        parent=[string]$gmItem.parent; path=$gmPath", "      });",
     "      $gmQueue.Enqueue(@{el=$gmChild; depth=($gmItem.depth+1);",
-    "        parent=[string]$gmC.ControlType.ProgrammaticName; path=$gmPath});",
-    "    } catch { }",
-    "    $gmChild=$gmWalker.GetNextSibling($gmChild);",
-    "    $gmIdx++;",
-    "  }",
-    "}",
-    "$__gm_v=[pscustomobject]@{ok=$true; nodes=$gmRows};",
-    emit("$__gm_v"),
-  ].join("\n");
+    "        parent=[string]$gmC.ControlType.ProgrammaticName; path=$gmPath});", "    } catch { }",
+    "    $gmChild=$gmWalker.GetNextSibling($gmChild);", "    $gmIdx++;", "  }", "}",
+    "$__gm_v=[pscustomobject]@{ok=$true; nodes=$gmRows};", emit("$__gm_v"), ].join("\n");
 }
-
 /** 依次尝试 Invoke / Toggle / SelectionItem / ExpandCollapse。 */
 function patternClickScript(hwnd: number, path: number[]): string {
-  return [
-    UIA_PRELUDE,
-    UIA_AT,
+  return [UIA_PRELUDE, UIA_AT,
     `$gmRoot=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd});`,
-    "$__gm_v=[pscustomobject]@{ok=$false;action='none';error=''};",
-    "try {",
+    "$__gm_v=[pscustomobject]@{ok=$false;action='none';error=''};", "try {",
     `  $gmEl=Gm-At $gmRoot (${pathExpr(path)});`,
-    "  $gmP=$null;",
-    "  if ($gmEl.TryGetCurrentPattern("
+    "  $gmP=$null;", "  if ($gmEl.TryGetCurrentPattern("
       + "[System.Windows.Automation.InvokePattern]::Pattern,[ref]$gmP)) {",
     "    $gmP.Invoke(); $__gm_v=[pscustomobject]@{ok=$true;action='invoke';error=''}",
     "  } elseif ($gmEl.TryGetCurrentPattern("
@@ -411,97 +311,55 @@ function patternClickScript(hwnd: number, path: number[]): string {
       + "[System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$gmP)) {",
     "    $gmState=$gmP.Current.ExpandCollapseState;",
     "    if ($gmState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {",
-    "      $gmP.Expand(); $__gm_v=[pscustomobject]@{ok=$true;action='expand';error=''}",
-    "    } else {",
-    "      $gmP.Collapse(); $__gm_v=[pscustomobject]@{ok=$true;action='collapse';error=''}",
-    "    }",
-    "  }",
+    "      $gmP.Expand(); $__gm_v=[pscustomobject]@{ok=$true;action='expand';error=''}", "    } else {",
+    "      $gmP.Collapse(); $__gm_v=[pscustomobject]@{ok=$true;action='collapse';error=''}", "    }", "  }",
     "} catch { $__gm_v=[pscustomobject]@{ok=$false;action='none';"
-      + "error=[string]$_.Exception.Message} }",
-    emit("$__gm_v"),
-  ].join("\n");
+      + "error=[string]$_.Exception.Message} }", emit("$__gm_v"), ].join("\n");
 }
-
 /** ValuePattern.SetValue；SetValue 只改文本不动光标，所以补一次 Ctrl+End。 */
-function patternSetValueScript(
-  hwnd: number, path: number[], text: string, clear: boolean,
-): string {
+function patternSetValueScript(hwnd: number, path: number[], text: string, clear: boolean,): string {
   const b64 = Buffer.from(text, "utf8").toString("base64");
-  return [
-    UIA_PRELUDE,
-    UIA_AT,
-    "Add-Type -AssemblyName System.Windows.Forms;",
+  return [UIA_PRELUDE, UIA_AT, "Add-Type -AssemblyName System.Windows.Forms;",
     `$gmRoot=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd});`,
-    "$__gm_v=[pscustomobject]@{ok=$false;mode='none';error=''};",
-    "try {",
+    "$__gm_v=[pscustomobject]@{ok=$false;mode='none';error=''};", "try {",
     `  $gmEl=Gm-At $gmRoot (${pathExpr(path)});`,
     `  $gmText=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'));`,
-    "  $gmP=$null;",
-    "  if ($gmEl.TryGetCurrentPattern("
+    "  $gmP=$null;", "  if ($gmEl.TryGetCurrentPattern("
       + "[System.Windows.Automation.ValuePattern]::Pattern,[ref]$gmP)) {",
     `    $gmOld=if (${clear ? "$true" : "$false"}) { '' } else { [string]$gmP.Current.Value };`,
-    "    $gmP.SetValue($gmOld+$gmText);",
-    "    try { $gmEl.SetFocus(); "
+    "    $gmP.SetValue($gmOld+$gmText);", "    try { $gmEl.SetFocus(); "
       + "[System.Windows.Forms.SendKeys]::SendWait('^{END}') } catch { }",
-    "    $__gm_v=[pscustomobject]@{ok=$true;mode='value';error=''}",
-    "  }",
+    "    $__gm_v=[pscustomobject]@{ok=$true;mode='value';error=''}", "  }",
     "} catch { $__gm_v=[pscustomobject]@{ok=$false;mode='none';"
-      + "error=[string]$_.Exception.Message} }",
-    emit("$__gm_v"),
-  ].join("\n");
+      + "error=[string]$_.Exception.Message} }", emit("$__gm_v"), ].join("\n");
 }
-
 /** 读 ValuePattern；没有 Pattern 时返回空串（与 Python 一致）。 */
 function patternReadValueScript(hwnd: number, path: number[]): string {
-  return [
-    UIA_PRELUDE,
-    UIA_AT,
+  return [UIA_PRELUDE, UIA_AT,
     `$gmRoot=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd});`,
-    "$__gm_v=[pscustomobject]@{ok=$false;value='';error=''};",
-    "try {",
+    "$__gm_v=[pscustomobject]@{ok=$false;value='';error=''};", "try {",
     `  $gmEl=Gm-At $gmRoot (${pathExpr(path)});`,
-    "  $gmP=$null;",
-    "  if ($gmEl.TryGetCurrentPattern("
+    "  $gmP=$null;", "  if ($gmEl.TryGetCurrentPattern("
       + "[System.Windows.Automation.ValuePattern]::Pattern,[ref]$gmP)) {",
-    "    $__gm_v=[pscustomobject]@{ok=$true;value=[string]$gmP.Current.Value;error=''}",
-    "  } else {",
-    "    $__gm_v=[pscustomobject]@{ok=$true;value='';error=''}",
-    "  }",
+    "    $__gm_v=[pscustomobject]@{ok=$true;value=[string]$gmP.Current.Value;error=''}", "  } else {",
+    "    $__gm_v=[pscustomobject]@{ok=$true;value='';error=''}", "  }",
     "} catch { $__gm_v=[pscustomobject]@{ok=$false;value='';"
-      + "error=[string]$_.Exception.Message} }",
-    emit("$__gm_v"),
-  ].join("\n");
+      + "error=[string]$_.Exception.Message} }", emit("$__gm_v"), ].join("\n");
 }
-
 function focusScript(hwnd: number, path: number[]): string {
-  return [
-    UIA_PRELUDE,
-    UIA_AT,
+  return [UIA_PRELUDE, UIA_AT,
     `$gmRoot=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd});`,
-    "$__gm_v=$false;",
-    "try {",
+    "$__gm_v=$false;", "try {",
     `  $gmEl=Gm-At $gmRoot (${pathExpr(path)});`,
-    "  $gmEl.SetFocus(); $__gm_v=$true",
-    "} catch { }",
-    emit("$__gm_v"),
-  ].join("\n");
+    "  $gmEl.SetFocus(); $__gm_v=$true", "} catch { }", emit("$__gm_v"), ].join("\n");
 }
-
 /** PowerShell SendKeys：按键串按 SendKeys 语法解释，文本请先转义。 */
 function sendKeysScript(keys: string): string {
   const b64 = Buffer.from(keys, "utf8").toString("base64");
-  return [
-    "$ErrorActionPreference='Stop';",
-    "$__gm_v=$false;",
-    "try {",
-    "  Add-Type -AssemblyName System.Windows.Forms;",
+  return ["$ErrorActionPreference='Stop';", "$__gm_v=$false;", "try {", "  Add-Type -AssemblyName System.Windows.Forms;",
     `  $gmS=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'));`,
-    "  [System.Windows.Forms.SendKeys]::SendWait($gmS); $__gm_v=$true",
-    "} catch { }",
-    emit("$__gm_v"),
-  ].join("\n");
+    "  [System.Windows.Forms.SendKeys]::SendWait($gmS); $__gm_v=$true", "} catch { }", emit("$__gm_v"), ].join("\n");
 }
-
 /** SendKeys 里把普通文本转义成字面量（+ ^ % ~ ( ) { } [ ] 有特殊含义）。 */
 function escapeSendKeysText(text: string): string {
   let out = "";
@@ -511,15 +369,12 @@ function escapeSendKeysText(text: string): string {
   }
   return out;
 }
-
 async function sendKeys(keys: string): Promise<boolean> {
   return (await winapi.runPowerShellJson<unknown>(sendKeysScript(keys))) === true;
 }
-
 // ============================================================
 // 窗口列表
 // ============================================================
-
 interface ListedWindow {
   key: string;
   title: string;
@@ -528,7 +383,6 @@ interface ListedWindow {
   height: number;
   pid: number;
 }
-
 export async function listWindows(): Promise<string> {
   if (!enabled()) {
     return "⚠️ 桌面操作未开启：设置 → Agent → Computer Use → 「允许操作桌面程序」"
@@ -597,12 +451,10 @@ export async function listWindows(): Promise<string> {
   lines.push(`急停：Ctrl+Alt+Shift+Esc（${stopStateText()}）`);
   return lines.join("\n");
 }
-
 interface WindowCheck {
   info?: WindowInfo;
   error?: string;
 }
-
 async function checkWindow(key: unknown): Promise<WindowCheck> {
   const k = String(key ?? "");
   const info = WINDOWS.get(k);
@@ -624,23 +476,18 @@ async function checkWindow(key: unknown): Promise<WindowCheck> {
       + "重新 computer_windows 取新编号后再试。",
   };
 }
-
 export function windowTitle(key: unknown): string {
   return WINDOWS.get(String(key ?? ""))?.title ?? "";
 }
-
 // ============================================================
 // 快照
 // ============================================================
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 function sameRect(a: winapi.Rect, b: winapi.Rect): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }
-
 /** 截图坐标系原点（屏幕物理像素）：优先用最近一次截图的实测原点。 */
 async function localOrigin(info: WindowInfo): Promise<[number, number]> {
   const hwnd = info.hwnd;
@@ -655,14 +502,10 @@ async function localOrigin(info: WindowInfo): Promise<[number, number]> {
   const rect = await winapi.windowRect(hwnd);
   return rect ? [rect[0], rect[1]] : [0, 0];
 }
-
-async function toScreen(
-  info: WindowInfo, x: unknown, y: unknown,
-): Promise<[number, number]> {
+async function toScreen(info: WindowInfo, x: unknown, y: unknown,): Promise<[number, number]> {
   const [ox, oy] = await localOrigin(info);
   return [ox + (toInt(x) ?? 0), oy + (toInt(y) ?? 0)];
 }
-
 /** 图标字体（私有区字符）不算可读文字。 */
 function isGlyph(name: string): boolean {
   for (const ch of name) {
@@ -673,48 +516,32 @@ function isGlyph(name: string): boolean {
   }
   return true;
 }
-
 /** PowerShell 返回的 ControlType.Button → ButtonControl（对齐 Python 命名）。 */
 export function controlTypeName(raw: unknown): string {
   const text = String(raw ?? "").trim();
   const m = /^ControlType\.(.+)$/.exec(text);
   return m ? `${m[1]}Control` : text;
 }
-
 function normalizeRows(raw: unknown[]): TreeRow[] {
   const out: TreeRow[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const row = item as Dict;
     out.push({
-      type: String(row["type"] ?? ""),
-      name: String(row["name"] ?? ""),
-      enabled: Boolean(row["enabled"]),
-      offscreen: Boolean(row["offscreen"]),
-      password: Boolean(row["password"]),
-      left: toInt(row["left"]) ?? 0,
-      top: toInt(row["top"]) ?? 0,
-      width: toInt(row["width"]) ?? 0,
-      height: toInt(row["height"]) ?? 0,
-      parent: String(row["parent"] ?? ""),
-      path: toPath(row["path"]),
+      type: String(row["type"] ?? ""), name: String(row["name"] ?? ""), enabled: Boolean(row["enabled"]),
+      offscreen: Boolean(row["offscreen"]), password: Boolean(row["password"]), left: toInt(row["left"]) ?? 0,
+      top: toInt(row["top"]) ?? 0, width: toInt(row["width"]) ?? 0, height: toInt(row["height"]) ?? 0,
+      parent: String(row["parent"] ?? ""), path: toPath(row["path"]),
     });
   }
   return out;
 }
-
 /**
  * 把扁平的 UIA 节点整理成快照（纯函数，便于测试）。
  * 坐标 x / y 是截图坐标（左上角 0,0）；sx / sy 是屏幕坐标，供点击校验。
  */
-export function buildSnapshot(
-  key: string,
-  info: { title?: string; exe?: string },
-  rows: TreeRow[],
-  start = 0,
-  limit = 30,
-  origin: [number, number] = [0, 0],
-): BuiltSnapshot {
+export function buildSnapshot(key: string, info: { title?: string; exe?: string }, rows: TreeRow[], start = 0, limit = 30,
+  origin: [number, number] = [0, 0],): BuiltSnapshot {
   const safeStart = Math.max(0, toInt(start) ?? 0);
   const safeLimit = Math.max(1, Math.min(60, toInt(limit) ?? 30));
   const ox = toInt(origin[0]) ?? 0;
@@ -745,8 +572,7 @@ export function buildSnapshot(
     const name = String(row.name ?? "").trim();
     if (ctype === "TextControl") {
       blocked.add(pathKey);
-      if (name && !texts.includes(name) && name.length >= 2
-        && !INTERESTING.has(controlTypeName(row.parent))
+      if (name && !texts.includes(name) && name.length >= 2 && !INTERESTING.has(controlTypeName(row.parent))
         && texts.length < MAX_TEXTS && !isGlyph(name)) {
         texts.push(name.slice(0, 60));
       }
@@ -757,17 +583,8 @@ export function buildSnapshot(
     const sy = Math.trunc(row.top + row.height / 2);
     ref += 1;
     const meta: SnapshotItem = {
-      ref,
-      type: ctype.replace(/Control/g, ""),
-      name: name.slice(0, 48),
-      enabled: Boolean(row.enabled),
-      pass: Boolean(row.password),
-      x: sx - ox,
-      y: sy - oy,
-      sx,
-      sy,
-      w: Math.trunc(row.width),
-      h: Math.trunc(row.height),
+      ref, type: ctype.replace(/Control/g, ""), name: name.slice(0, 48), enabled: Boolean(row.enabled),
+      pass: Boolean(row.password), x: sx - ox, y: sy - oy, sx, sy, w: Math.trunc(row.width), h: Math.trunc(row.height),
       path,
     };
     refs.set(ref, meta);
@@ -776,21 +593,12 @@ export function buildSnapshot(
   const count = items.length;
   return {
     data: {
-      key: String(key),
-      title: String(info.title ?? ""),
-      exe: baseName(info.exe),
-      count,
-      start: safeStart,
-      items: items.slice(safeStart, safeStart + safeLimit),
-      texts,
-    },
-    refs,
+      key: String(key), title: String(info.title ?? ""), exe: baseName(info.exe), count, start: safeStart,
+      items: items.slice(safeStart, safeStart + safeLimit), texts,
+    }, refs,
   };
 }
-
-export async function snapshot(
-  key: unknown, start = 0, limit = 30,
-): Promise<string> {
+export async function snapshot(key: unknown, start = 0, limit = 30,): Promise<string> {
   const { info, error } = await checkWindow(key);
   if (!info) return "❌ " + (error ?? "窗口不可用");
   if (await winapi.isElevated(info.pid)) {
@@ -800,23 +608,18 @@ export async function snapshot(
   const res = await winapi.runPowerShell(treeScript(info.hwnd, MAX_DEPTH, MAX_NODES));
   const raw = winapi.parseMarkedJson<TreeRaw>(res.stdout);
   if (!raw || raw.ok !== true || !Array.isArray(raw.nodes)) {
-    const why = res.error?.message || res.stderr.trim().slice(0, 300)
-      || "UIA 没有返回控件树";
+    const why = res.error?.message || res.stderr.trim().slice(0, 300) || "UIA 没有返回控件树";
     return "❌ 读取控件树失败：" + why;
   }
   const [ox, oy] = await localOrigin(info);
-  const built = buildSnapshot(
-    String(key), info, normalizeRows(raw.nodes), start, limit, [ox, oy],
-  );
+  const built = buildSnapshot(String(key), info, normalizeRows(raw.nodes), start, limit, [ox, oy],);
   REFS.set(String(key), built.refs);
   LAST.set(String(key), built.data);
   return render(built.data);
 }
-
 export function lastSnapshot(key: unknown): SnapshotData | Dict {
   return LAST.get(String(key ?? "")) ?? {};
 }
-
 /** 桌面快照排版。纯函数，便于测试。 */
 export function render(data: unknown, maxChars = 4000): string {
   const d = (data && typeof data === "object" ? data : {}) as Partial<SnapshotData>;
@@ -824,9 +627,7 @@ export function render(data: unknown, maxChars = 4000): string {
     `# 桌面窗口 ${d.key ?? ""} · ${d.title || "(无标题)"} · ${d.exe || "?"}`,
   ];
   const items: SnapshotItem[] = Array.isArray(d.items) ? d.items : [];
-  if (items.length) {
-    lines.push("坐标为截图坐标：左上角 (0,0)，x 向右、y 向下（与 computer_shot 网格一致）");
-  }
+  if (items.length) lines.push("坐标为截图坐标：左上角 (0,0)，x 向右、y 向下（与 computer_shot 网格一致）");
   for (const it of items) {
     const bits = [`[${it.ref}]`, it.type || "?"];
     bits.push(`「${it.name}」`);
@@ -856,11 +657,9 @@ export function render(data: unknown, maxChars = 4000): string {
   if (out.length > maxChars) out = out.slice(0, maxChars) + "\n…（快照过长已截断）";
   return out;
 }
-
 // ============================================================
 // 动作
 // ============================================================
-
 function getRef(key: unknown, ref: unknown): SnapshotItem | null {
   const mapping = REFS.get(String(key ?? ""));
   if (!mapping) return null;
@@ -868,30 +667,22 @@ function getRef(key: unknown, ref: unknown): SnapshotItem | null {
   if (n === null) return null;
   return mapping.get(n) ?? null;
 }
-
 /** 动作风险：deny / high / low。纯函数，便于测试。 */
-export function classifyMeta(
-  action: unknown, meta: SnapshotItem | null,
-): [string, string] {
+export function classifyMeta(action: unknown, meta: SnapshotItem | null,): [string, string] {
   const act = String(action ?? "").toLowerCase();
   if (!ACTIONS.has(act)) return ["deny", `未知动作：${act}`];
   if (!meta && (act === "click" || act === "type")) return ["low", ""];
   if (act === "type" && meta?.pass) return ["deny", "密码框禁止填写"];
   const name = String(meta?.name ?? "").toLowerCase();
-  if ((act === "click" || act === "press")
-    && HIGH_RISK_WORDS.some((w) => name.includes(w))) {
+  if ((act === "click" || act === "press") && HIGH_RISK_WORDS.some((w) => name.includes(w))) {
     return ["high", `目标「${meta?.name ?? ""}」看起来会删除 / 提交 / 支付`];
   }
   return ["low", ""];
 }
-
 /** 动作风险：给审批层用。 */
-export function classify(
-  key: unknown, action: unknown, ref: unknown,
-): [string, string] {
+export function classify(key: unknown, action: unknown, ref: unknown,): [string, string] {
   return classifyMeta(action, getRef(key, ref));
 }
-
 /** 坐标是否落在目标窗口上（先置顶，避免点/输入落到别的窗口）。 */
 async function hitError(hwnd: number, x: number, y: number): Promise<string> {
   await winapi.raiseWindow(hwnd);
@@ -901,14 +692,12 @@ async function hitError(hwnd: number, x: number, y: number): Promise<string> {
   }
   return "";
 }
-
 async function clickAt(hwnd: number, x: number, y: number): Promise<string> {
   const err = await hitError(hwnd, x, y);
   if (err) return err;
   const ok = await winapi.sendClick(x, y);
   return ok ? "" : "❌ 鼠标点击失败（权限不足或系统限制）。";
 }
-
 /** 点击后窗口激活需要一点时间：轮询前台，别一看到旧句柄就放弃。 */
 async function waitForeground(hwnd: number, timeout = 0.6): Promise<boolean> {
   const end = Date.now() + Math.max(50, timeout * 1000);
@@ -919,20 +708,15 @@ async function waitForeground(hwnd: number, timeout = 0.6): Promise<boolean> {
   }
   return false;
 }
-
 /** 按截图坐标聚焦后输入文本：中文走剪贴板 + Ctrl+V（SendKeys 对中文不稳）。 */
-async function coordType(
-  info: WindowInfo, x: number, y: number, text: string, clear: boolean,
-): Promise<string> {
+async function coordType(info: WindowInfo, x: number, y: number, text: string, clear: boolean,): Promise<string> {
   const [sx, sy] = await toScreen(info, x, y);
   const err = await clickAt(info.hwnd, sx, sy);
   if (err) return err;
   if (!(await waitForeground(info.hwnd))) {
     // 点击一般会激活窗口；仍失败时才尝试强制置前，避免输入落到别的窗口
     await winapi.forceForeground(info.hwnd);
-    if (!(await waitForeground(info.hwnd, 0.4))) {
-      return "❌ 点击后目标窗口仍未激活，已取消输入（避免落到别的窗口）。";
-    }
+    if (!(await waitForeground(info.hwnd, 0.4))) return "❌ 点击后目标窗口仍未激活，已取消输入（避免落到别的窗口）。";
   }
   if (clear) {
     await sendKeys("^a");
@@ -945,11 +729,8 @@ async function coordType(
   await sendKeys(escapeSendKeysText(text));
   return `已在截图坐标 (${x},${y}) 输入 ${text.length} 个字符（键盘回退）`;
 }
-
 async function doClick(info: WindowInfo, meta: SnapshotItem): Promise<string> {
-  const res = await winapi.runPowerShellJson<Dict>(
-    patternClickScript(info.hwnd, meta.path),
-  );
+  const res = await winapi.runPowerShellJson<Dict>(patternClickScript(info.hwnd, meta.path),);
   const action = String(res?.["action"] ?? "none");
   if (res?.["ok"] === true && action === "invoke") {
     return `已点击「${meta.name}」（Invoke）`;
@@ -971,13 +752,8 @@ async function doClick(info: WindowInfo, meta: SnapshotItem): Promise<string> {
   await winapi.sendClick(meta.sx, meta.sy);
   return `已点击「${meta.name}」（坐标回退）`;
 }
-
-async function doType(
-  info: WindowInfo, meta: SnapshotItem, text: string, clear: boolean,
-): Promise<string> {
-  const res = await winapi.runPowerShellJson<Dict>(
-    patternSetValueScript(info.hwnd, meta.path, text, clear),
-  );
+async function doType(info: WindowInfo, meta: SnapshotItem, text: string, clear: boolean,): Promise<string> {
+  const res = await winapi.runPowerShellJson<Dict>(patternSetValueScript(info.hwnd, meta.path, text, clear),);
   if (res?.["ok"] === true) {
     return `已输入 ${text.length} 个字符（SetValue）`;
   }
@@ -988,75 +764,43 @@ async function doType(
   await sendKeys(escapeSendKeysText(text));
   return `已输入 ${text.length} 个字符（键盘回退）`;
 }
-
 export const KEYS: Record<string, string> = {
-  Enter: "{ENTER}",
-  Tab: "{TAB}",
-  Escape: "{ESC}",
-  Esc: "{ESC}",
-  Backspace: "{BACKSPACE}",
-  Delete: "{DELETE}",
-  Space: " ",
-  ArrowUp: "{UP}",
-  ArrowDown: "{DOWN}",
-  ArrowLeft: "{LEFT}",
-  ArrowRight: "{RIGHT}",
-  Home: "{HOME}",
-  End: "{END}",
+  Enter: "{ENTER}", Tab: "{TAB}", Escape: "{ESC}", Esc: "{ESC}", Backspace: "{BACKSPACE}", Delete: "{DELETE}", Space: " ",
+  ArrowUp: "{UP}", ArrowDown: "{DOWN}", ArrowLeft: "{LEFT}", ArrowRight: "{RIGHT}", Home: "{HOME}", End: "{END}",
 };
-
 // 模型经常写小写 / 别名（enter、return、esc、down…）：统一归一。
 const KEY_ALIASES: Record<string, string> = {
-  return: "Enter", enter: "Enter", tab: "Tab",
-  escape: "Escape", esc: "Escape", backspace: "Backspace",
+  return: "Enter", enter: "Enter", tab: "Tab", escape: "Escape", esc: "Escape", backspace: "Backspace",
   delete: "Delete", del: "Delete", space: "Space", spacebar: "Space",
-  up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
-  arrow_up: "ArrowUp", arrow_down: "ArrowDown",
-  arrow_left: "ArrowLeft", arrow_right: "ArrowRight",
-  home: "Home", end: "End",
+  up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", arrow_up: "ArrowUp", arrow_down: "ArrowDown",
+  arrow_left: "ArrowLeft", arrow_right: "ArrowRight", home: "Home", end: "End",
 };
-
 export function normalizeKey(key: unknown): string {
   const k = String(key ?? "").trim();
   if (!k) return "Enter";
   if (k in KEYS) return k;
   return KEY_ALIASES[k.toLowerCase()] ?? k;
 }
-
-async function doPress(
-  info: WindowInfo, meta: SnapshotItem | null, key: string,
-): Promise<string> {
+async function doPress(info: WindowInfo, meta: SnapshotItem | null, key: string,): Promise<string> {
   const normalized = normalizeKey(key);
   const token = KEYS[normalized];
   if (!token) {
     return `❌ 不支持的按键：${normalized}（可用：${Object.keys(KEYS).join("、")}）`;
   }
   await winapi.setForeground(info.hwnd);
-  if (meta) {
-    await winapi.runPowerShellJson<unknown>(focusScript(info.hwnd, meta.path));
-  }
+  if (meta) await winapi.runPowerShellJson<unknown>(focusScript(info.hwnd, meta.path));
   await sendKeys(token);
   return `已按键 ${normalized}`;
 }
-
-export async function act(
-  key: unknown,
-  action: unknown,
-  ref: unknown = null,
-  value = "",
-  clear = false,
-  x: unknown = null,
-  y: unknown = null,
-): Promise<string> {
+export async function act(key: unknown, action: unknown, ref: unknown = null, value = "", clear = false, x: unknown = null,
+  y: unknown = null,): Promise<string> {
   if (!enabled()) return "⚠️ 桌面操作未开启。";
   if (stopped) {
     return `⏹ 已急停：${stopStateText()}。告诉我「恢复」后再继续。`;
   }
   const { info, error } = await checkWindow(key);
   if (!info) return "❌ " + (error ?? "窗口不可用");
-  if (await winapi.isElevated(info.pid)) {
-    return "❌ 目标是提权窗口，按安全策略不操作。";
-  }
+  if (await winapi.isElevated(info.pid)) return "❌ 目标是提权窗口，按安全策略不操作。";
   const actName = String(action ?? "").toLowerCase();
   if (!ACTIONS.has(actName)) return `❌ 不支持的动作：${action}`;
   let pos: [number, number] | null = null;
@@ -1070,7 +814,6 @@ export async function act(
     return "❌ 需要 ref 或坐标 (x,y)：先 computer_see 取编号；"
       + "自绘界面用 computer_shot 看画面后直接给 x / y。";
   }
-
   let note = "";
   try {
     if (actName === "click") {
@@ -1134,7 +877,6 @@ export async function act(
   const brief = await snapshot(key, 0, 12);
   return `${note}\n\n${brief}`;
 }
-
 export async function readWindow(key: unknown): Promise<string> {
   const k = String(key ?? "");
   const info = WINDOWS.get(k);
@@ -1169,11 +911,9 @@ export async function readWindow(key: unknown): Promise<string> {
   }
   return lines.join("\n");
 }
-
 // ============================================================
 // 截图
 // ============================================================
-
 function savePng(b64: string, sandbox: string, prefix = "win"): string {
   if (!b64 || !sandbox) return "";
   try {
@@ -1186,7 +926,6 @@ function savePng(b64: string, sandbox: string, prefix = "win"): string {
     return "";
   }
 }
-
 export async function shot(key: unknown, sandbox = ""): Promise<string> {
   if (!enabled()) return "⚠️ 桌面操作未开启。";
   const { info, error } = await checkWindow(key);
@@ -1225,7 +964,6 @@ export async function shot(key: unknown, sandbox = ""): Promise<string> {
     : "";
   return `【窗口截图 ${Math.floor(b64.length / 1024)} KB】${pic}\n${desc}${warn}`;
 }
-
 /** 读某个输入框的值（密码框拒绝）。 */
 export async function readValue(key: unknown, ref: unknown): Promise<string> {
   const meta = getRef(key, ref);
@@ -1233,9 +971,7 @@ export async function readValue(key: unknown, ref: unknown): Promise<string> {
   if (meta.pass) return "❌ 密码框：按安全策略不读取。";
   const info = WINDOWS.get(String(key ?? ""));
   if (!info) return `❌ 窗口编号 ${key} 不存在：先 computer_windows。`;
-  const res = await winapi.runPowerShellJson<Dict>(
-    patternReadValueScript(info.hwnd, meta.path),
-  );
+  const res = await winapi.runPowerShellJson<Dict>(patternReadValueScript(info.hwnd, meta.path),);
   if (res?.["ok"] !== true) {
     const why = String(res?.["error"] ?? "UIA 没有返回数据");
     return `❌ 读取失败：${why}`;
@@ -1243,20 +979,16 @@ export async function readValue(key: unknown, ref: unknown): Promise<string> {
   const value = String(res["value"] ?? "");
   return value ? `值：${value.slice(0, 500)}` : "（空）";
 }
-
 // ============================================================
 // 审批
 // ============================================================
-
 /**
  * 返回 (decision, reason)。name 是 computer_act / computer_shot 等。
  *
  * unrestricted=True（完全放权档位）：桌面白名单与高危动作都不再询问；
  * 「无限制」配置开关只跳过 exe 白名单，高危动作仍然问。
  */
-export function judge(
-  name: unknown, args: unknown, unrestricted = false,
-): [string, string] {
+export function judge(name: unknown, args: unknown, unrestricted = false,): [string, string] {
   const a = args && typeof args === "object" && !Array.isArray(args)
     ? (args as Dict)
     : {};

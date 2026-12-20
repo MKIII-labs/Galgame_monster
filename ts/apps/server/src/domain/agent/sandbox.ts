@@ -10,17 +10,12 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { cleanSandbox } from "../agent.ts";
 import { isDir } from "@gm/shared/util";
-
 export class SandboxError extends Error {}
-
 /** 禁止访问的目录段 */
-export const BLOCKED_SEGMENTS = new Set([
-  ".git", ".venv", "venv", "node_modules", "__pycache__",
-  ".browser_profile", ".idea", ".vscode",
-]);
+export const BLOCKED_SEGMENTS = new Set([".git", ".venv", "venv", "node_modules", "__pycache__",
+  ".browser_profile", ".idea", ".vscode", ]);
 /** 读类工具额外放行的目录段（写入 / 删除仍然禁止） */
 export const READ_ONLY_SEGMENTS = new Set(["node_modules", ".venv", "venv", "__pycache__"]);
-
 /** os.path.realpath(os.path.abspath(path)) 的近似实现。 */
 export function realPath(path: string): string {
   const abs = resolve(path || ".");
@@ -43,11 +38,9 @@ export function realPath(path: string): string {
     }
   }
 }
-
 function normRel(raw: unknown): string {
   return String(raw ?? "").trim().replace(/\\/g, "/");
 }
-
 function inWorktreeDir(target: string): boolean {
   try {
     const base = realPath(join(DATA_DIR, "worktrees"));
@@ -56,12 +49,9 @@ function inWorktreeDir(target: string): boolean {
     return false;
   }
 }
-
 function assertNotBlocked(target: string, forRead: boolean): void {
   for (const seg of target.replace(/\\/g, "/").split("/")) {
-    if (BLOCKED_SEGMENTS.has(seg) && !(forRead && READ_ONLY_SEGMENTS.has(seg))) {
-      throw new SandboxError("该目录被禁止访问：" + seg);
-    }
+    if (BLOCKED_SEGMENTS.has(seg) && !(forRead && READ_ONLY_SEGMENTS.has(seg))) throw new SandboxError("该目录被禁止访问：" + seg);
   }
   const data = realPath(DATA_DIR);
   // data/worktrees 是子代理隔离工作区（用户代码副本），允许读写
@@ -69,27 +59,17 @@ function assertNotBlocked(target: string, forRead: boolean): void {
     throw new SandboxError("data 目录被禁止访问（含密钥等运行数据）");
   }
 }
-
 /** 把路径解析成绝对路径；越界 / 禁止目录抛 SandboxError。
  *
  * `_allowOutside` 仅为兼容旧调用保留（对齐 Python：读类工具已默认允许沙箱外绝对路径）。
  */
-export function resolvePath(
-  sandbox: unknown,
-  rel: unknown,
-  _allowOutside = false,
-  forRead = false,
-): string {
+export function resolvePath(sandbox: unknown, rel: unknown, _allowOutside = false, forRead = false,): string {
   const rootRaw = cleanSandbox(sandbox);
   let raw = String(rel ?? "").trim().replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "");
   if (raw.toLowerCase().startsWith("file://")) raw = raw.slice(7);
   if (!rootRaw) {
-    if (!forRead) {
-      throw new SandboxError("尚未选择沙箱目录：写入 / 删除 / 执行命令前请先在工具栏选择目录。");
-    }
-    if (!(isAbsolute(raw) || (raw.length > 1 && raw[1] === ":"))) {
-      throw new SandboxError("尚未选择沙箱目录：读取请用绝对路径，或先在工具栏选择工作目录。");
-    }
+    if (!forRead) throw new SandboxError("尚未选择沙箱目录：写入 / 删除 / 执行命令前请先在工具栏选择目录。");
+    if (!(isAbsolute(raw) || (raw.length > 1 && raw[1] === ":"))) throw new SandboxError("尚未选择沙箱目录：读取请用绝对路径，或先在工具栏选择工作目录。");
     const target = realPath(raw);
     assertNotBlocked(target, forRead);
     const data = realPath(DATA_DIR);
@@ -111,23 +91,17 @@ export function resolvePath(
   } else {
     let norm = normRel(raw);
     const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    if (base && (norm === base || norm.startsWith(base + "/"))) {
-      norm = norm.slice(base.length).replace(/^\/+/, "");
-    }
+    if (base && (norm === base || norm.startsWith(base + "/"))) norm = norm.slice(base.length).replace(/^\/+/, "");
     target = realPath(join(root, norm));
     if (target !== root && !target.startsWith(root + sep)) {
       // 把解析结果一并给出：模型不用反复换相对路径试探，直接用绝对路径即可
-      throw new SandboxError(
-        "路径越出沙箱范围：" + raw + "（实际解析为 " + target + "）。"
-        + "相对路径只在沙箱内解析，不能用 .. 跳出；要读沙箱外的文件请直接用绝对路径。",
-      );
+      throw new SandboxError("路径越出沙箱范围：" + raw + "（实际解析为 " + target + "）。"
+        + "相对路径只在沙箱内解析，不能用 .. 跳出；要读沙箱外的文件请直接用绝对路径。",);
     }
   }
   const parts = relative(root, target).replace(/\\/g, "/").split("/");
   for (const seg of parts) {
-    if (BLOCKED_SEGMENTS.has(seg) && !(forRead && READ_ONLY_SEGMENTS.has(seg))) {
-      throw new SandboxError("该目录被禁止访问：" + seg);
-    }
+    if (BLOCKED_SEGMENTS.has(seg) && !(forRead && READ_ONLY_SEGMENTS.has(seg))) throw new SandboxError("该目录被禁止访问：" + seg);
   }
   const data = realPath(DATA_DIR);
   if (!inWorktreeDir(target) && (target === data || target.startsWith(data + sep))) {
@@ -135,7 +109,6 @@ export function resolvePath(
   }
   return target;
 }
-
 /** 展示用相对路径：统一用 "/"；沙箱为空时返回原路径。 */
 export function relPath(root: unknown, path: string): string {
   const clean = String(root ?? "");
@@ -146,18 +119,15 @@ export function relPath(root: unknown, path: string): string {
     return path;
   }
 }
-
 /** 判断目录是否真实存在（对齐 os.path.isdir）。 */
 export function isDirectory(path: string): boolean {
   return existsSync(path) && isDir(path);
 }
-
 interface WalkEntry {
   dir: string;
   dirs: string[];
   files: string[];
 }
-
 /** 遍历沙箱，跳过禁止目录与本项目 data 目录（对齐 _walk / os.walk）。 */
 export function* walk(root: unknown): Generator<WalkEntry> {
   const rootReal = realPath(String(root ?? ""));
@@ -185,4 +155,3 @@ export function* walk(root: unknown): Generator<WalkEntry> {
   }
   yield* rec(rootReal);
 }
-

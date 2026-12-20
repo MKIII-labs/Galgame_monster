@@ -3,15 +3,9 @@
  */
 import type { Ctx } from "./http.ts";
 import { jsonResponse } from "./http.ts";
-
 type Handler = (h: Ctx) => Response | Promise<Response>;
-
 const ROUTES = new Map<string, Handler>();
-
-export function route(
-  path: string,
-  methods: string[] = ["POST"],
-): (fn: Handler) => Handler {
+export function route(path: string, methods: string[] = ["POST"],): (fn: Handler) => Handler {
   if (!path.startsWith("/api/")) throw new Error(`只允许注册 /api/ 下的路径：${path}`);
   return (fn: Handler): Handler => {
     for (const m of methods) {
@@ -22,15 +16,12 @@ export function route(
     return fn;
   };
 }
-
 export function get(method: string, path: string): Handler | undefined {
   return ROUTES.get(`${String(method ?? "").toUpperCase()} ${path}`);
 }
-
 export function snapshot(): Map<string, Handler> {
   return new Map(ROUTES);
 }
-
 export function notFound(h: Ctx): Response {
   return jsonResponse({ error: "not found" }, 404, h.req);
 }

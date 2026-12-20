@@ -11,18 +11,14 @@ import { findSession, loadSessions } from "../domain/sessions.ts";
 import * as git from "../domain/git.ts";
 import { commitMessage } from "../domain/ideReview.ts";
 import { isDir } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 interface Guard {
   session: Dict;
   sandbox: string;
 }
-
 /** 会话不存在 404；沙箱未设置 / 不存在 400（避免 git 落在服务进程的 cwd 上）。 */
 function guard(body: Dict): Guard | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
@@ -35,18 +31,15 @@ function guard(body: Dict): Guard | Response {
   }
   return { session: s as unknown as Dict, sandbox };
 }
-
 function fail(e: unknown): Response {
   return jsonResponse({ ok: false, error: (e as Error).message }, 400);
 }
-
 /** paths 数组；只有 path 时包成单元素数组。 */
 function relPaths(body: Dict): unknown[] {
   const paths = body["paths"];
   if (!paths && body["path"]) return [body["path"]];
   return Array.isArray(paths) ? paths : [];
 }
-
 route("/api/git/status")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -57,20 +50,17 @@ route("/api/git/status")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/diff")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.diffFileAsync(
-      g.sandbox, body["path"], Boolean(body["staged"]), body["context"],
+    return jsonResponse(await git.diffFileAsync(g.sandbox, body["path"], Boolean(body["staged"]), body["context"],
     ), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 route("/api/git/stage")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -81,7 +71,6 @@ route("/api/git/stage")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/unstage")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -92,20 +81,17 @@ route("/api/git/unstage")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/commit")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.commitAsync(
-      g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
+    return jsonResponse(await git.commitAsync(g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
     ), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 /** 根据暂存区（没有就工作区）的改动生成一条提交信息（只读）。 */
 route("/api/git/message")(async (h) => {
   const body = await h.body();
@@ -124,7 +110,6 @@ route("/api/git/message")(async (h) => {
   if (why) return jsonResponse({ ok: false, error: why }, 400, h.req);
   return jsonResponse({ ok: true, message: msg, staged: Boolean(d["staged"]) }, 200, h.req);
 });
-
 route("/api/git/log")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -135,7 +120,6 @@ route("/api/git/log")(async (h) => {
     return fail(e);
   }
 });
-
 /** 工作区 / 暂存区的 unified diff 文本（只读）。 */
 route("/api/git/patch")(async (h) => {
   const body = await h.body();
@@ -147,21 +131,17 @@ route("/api/git/patch")(async (h) => {
     return fail(e);
   }
 });
-
 /** 单个提交的元信息 + patch（只读）。 */
 route("/api/git/show")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.showCommit(
-      g.sandbox, body["rev"] || body["hash"], body["context"],
-    ), 200, h.req);
+    return jsonResponse(git.showCommit(g.sandbox, body["rev"] || body["hash"], body["context"],), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 /** 本会话里 AI 执行过的 git 命令（从工具时间线聚合，只读）。 */
 route("/api/git/ops")(async (h) => {
   const body = await h.body();
@@ -188,17 +168,14 @@ route("/api/git/ops")(async (h) => {
       let sub = argv.length > 1 ? str(argv[1]) : "";
       if (sub.startsWith("-")) sub = "";
       items.push({
-        i: mi, sub: sub || "git",
-        argv: (argv as unknown[]).slice(0, 20).map((x) => str(x)),
-        ok: Boolean(t["ok"]), ms: Math.trunc(Number(t["ms"])) || 0,
-        result: str(t["result"]).slice(0, 300),
+        i: mi, sub: sub || "git", argv: (argv as unknown[]).slice(0, 20).map((x) => str(x)),
+        ok: Boolean(t["ok"]), ms: Math.trunc(Number(t["ms"])) || 0, result: str(t["result"]).slice(0, 300),
         risk: ["checkout", "restore", "reset", "clean", "push", "switch", "rebase"].includes(sub),
       });
     }
   }
   return jsonResponse({ ok: true, items: items.slice(-30) }, 200, h.req);
 });
-
 route("/api/git/discard")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -209,7 +186,6 @@ route("/api/git/discard")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/rm")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -220,7 +196,6 @@ route("/api/git/rm")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/clean")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -237,7 +212,6 @@ route("/api/git/clean")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/reset")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -254,7 +228,6 @@ route("/api/git/reset")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/revert")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -265,7 +238,6 @@ route("/api/git/revert")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/amend")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -276,7 +248,6 @@ route("/api/git/amend")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/branches")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -287,7 +258,6 @@ route("/api/git/branches")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/checkout")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -298,7 +268,6 @@ route("/api/git/checkout")(async (h) => {
     return fail(e);
   }
 });
-
 /** action = create / delete / rename。 */
 route("/api/git/branch")(async (h) => {
   const body = await h.body();
@@ -307,18 +276,13 @@ route("/api/git/branch")(async (h) => {
   const action = str(body["action"]).toLowerCase();
   try {
     if (action === "create") {
-      return jsonResponse(git.branchCreate(
-        g.sandbox, body["name"], body["start_point"] || "",
-      ), 200, h.req);
+      return jsonResponse(git.branchCreate(g.sandbox, body["name"], body["start_point"] || "",), 200, h.req);
     }
     if (action === "delete") {
-      return jsonResponse(git.branchDelete(
-        g.sandbox, body["name"], Boolean(body["force"]),
-      ), 200, h.req);
+      return jsonResponse(git.branchDelete(g.sandbox, body["name"], Boolean(body["force"]),), 200, h.req);
     }
     if (action === "rename") {
-      return jsonResponse(git.branchRename(
-        g.sandbox, body["old"] || body["name"], body["new"] || body["new_name"],
+      return jsonResponse(git.branchRename(g.sandbox, body["old"] || body["name"], body["new"] || body["new_name"],
       ), 200, h.req);
     }
     return jsonResponse({
@@ -328,20 +292,16 @@ route("/api/git/branch")(async (h) => {
     return fail(e);
   }
 });
-
 route("/api/git/stash")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.stash(
-      g.sandbox, body["action"] || "push", body["message"] || "",
-    ), 200, h.req);
+    return jsonResponse(git.stash(g.sandbox, body["action"] || "push", body["message"] || "",), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 /** fetch / pull / push。远端凭据缺失时 git 会立即失败并回传 stderr。 */
 route("/api/git/sync")(async (h) => {
   const body = await h.body();
@@ -354,21 +314,18 @@ route("/api/git/sync")(async (h) => {
       ok: false, error: "拉取会合并远端改动，需要二次确认",
     }, 400, h.req);
   }
-  if (action === "push" && Boolean(body["force"])
-    && confirm !== true && confirm !== "force") {
+  if (action === "push" && Boolean(body["force"]) && confirm !== true && confirm !== "force") {
     return jsonResponse({
       ok: false, error: "强制推送会改写远端历史，需要二次确认",
     }, 400, h.req);
   }
   try {
-    return jsonResponse(await git.syncRepoAsync(
-      g.sandbox, action, body["branch"] || "", Boolean(body["force"]),
+    return jsonResponse(await git.syncRepoAsync(g.sandbox, action, body["branch"] || "", Boolean(body["force"]),
     ), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 /** action = list / create / delete。 */
 route("/api/git/tag")(async (h) => {
   const body = await h.body();
@@ -377,19 +334,14 @@ route("/api/git/tag")(async (h) => {
   const action = str(body["action"] || "list").toLowerCase();
   try {
     if (action === "create") {
-      return jsonResponse(git.tagCreate(
-        g.sandbox, body["name"], body["rev"] || "", body["message"] || "",
-      ), 200, h.req);
+      return jsonResponse(git.tagCreate(g.sandbox, body["name"], body["rev"] || "", body["message"] || "",), 200, h.req);
     }
-    if (action === "delete") {
-      return jsonResponse(git.tagDelete(g.sandbox, body["name"]), 200, h.req);
-    }
+    if (action === "delete") return jsonResponse(git.tagDelete(g.sandbox, body["name"]), 200, h.req);
     return jsonResponse(git.tags(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-
 route("/api/git/graph")(async (h) => {
   const body = await h.body();
   const g = guard(body);

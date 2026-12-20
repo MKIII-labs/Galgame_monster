@@ -7,15 +7,11 @@
  */
 import { Buffer } from "node:buffer";
 import type { Dict } from "./types.ts";
-
 let usable: boolean | null = process.platform === "win32" ? null : false;
-
 function runPs(script: string): Buffer | null {
   try {
-    const proc = Bun.spawnSync(
-      ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-      { stdout: "pipe", stderr: "pipe", timeout: 30_000 },
-    );
+    const proc = Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+      { stdout: "pipe", stderr: "pipe", timeout: 30_000 },);
     if (proc.exitCode !== 0) return null;
     const out = new TextDecoder().decode(proc.stdout).trim();
     if (!out) return null;
@@ -24,37 +20,29 @@ function runPs(script: string): Buffer | null {
     return null;
   }
 }
-
 function protect(data: Uint8Array): Buffer | null {
   if (usable === false) return null;
   const b64 = Buffer.from(data).toString("base64");
-  const out = runPs(
-    "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; "
+  const out = runPs("$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; "
     + `$b=[Convert]::FromBase64String('${b64}'); `
     + "$p=[System.Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser'); "
-    + "[Convert]::ToBase64String($p)",
-  );
+    + "[Convert]::ToBase64String($p)",);
   usable = out !== null;
   return out;
 }
-
 function unprotect(data: Uint8Array): Buffer | null {
   if (usable === false) return null;
   const b64 = Buffer.from(data).toString("base64");
-  const out = runPs(
-    "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; "
+  const out = runPs("$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; "
     + `$b=[Convert]::FromBase64String('${b64}'); `
     + "$p=[System.Security.Cryptography.ProtectedData]::Unprotect($b,$null,'CurrentUser'); "
-    + "[Convert]::ToBase64String($p)",
-  );
+    + "[Convert]::ToBase64String($p)",);
   usable = out !== null;
   return out;
 }
-
 export function available(): boolean {
   return usable === true;
 }
-
 /** 字符串 → dict（可直接塞进 JSON）。 */
 export function sealText(text: string): Dict {
   const raw = Buffer.from(String(text), "utf8");
@@ -62,7 +50,6 @@ export function sealText(text: string): Dict {
   if (enc === null) return { dpapi: false, data: raw.toString("base64") };
   return { dpapi: true, data: enc.toString("base64") };
 }
-
 /** dict → 字符串；失败返回空串。 */
 export function openText(obj: unknown): string {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";

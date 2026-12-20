@@ -13,37 +13,26 @@ import { findSession, loadSessions, saveSessions } from "./sessions.ts";
 import * as notify from "./notify.ts";
 import { createEvent, dueReminders } from "./calendar.ts";
 import { switchOn, systemRemindersOn } from "./reminderSwitches.ts";
-
 export { switchOn } from "./reminderSwitches.ts";
-
 type Dict = Record<string, unknown>;
-
 const DEFAULT_TASKS_FILE = join(DATA_DIR, "tasks.json");
 let TASKS_FILE = DEFAULT_TASKS_FILE;
 const SCAN_INTERVAL = 15;
 const STALE_AFTER = 86400;
-
 /** 仅供测试：把任务文件指向临时目录。 */
 export function configureScheduler(path: string): void {
   TASKS_FILE = path;
 }
-
 let started = false;
-
 function nowSec(): number {
   return Date.now() / 1000;
 }
-
 function newId(): string {
   return "t_" + randomBytes(5).toString("hex");
 }
-
 function parseLocal(text: string): number | null {
-  const patterns = [
-    /^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2})$/,
-    /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2})$/,
-    /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{1,2})$/,
-  ];
+  const patterns = [/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2})$/,
+    /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2})$/, /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{1,2})$/, ];
   for (const rx of patterns) {
     const m = rx.exec(text);
     if (!m) continue;
@@ -57,7 +46,6 @@ function parseLocal(text: string): number | null {
   }
   return null;
 }
-
 /** 把时间解析成 epoch 秒：epoch 数字或几种常见字符串；失败返回 null。 */
 export function parseAt(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
@@ -65,26 +53,21 @@ export function parseAt(v: unknown): number | null {
   if (!s) return null;
   return parseLocal(s);
 }
-
 function loadTasks(): { items: Dict[] } {
   const data = readJson<unknown>(TASKS_FILE, null);
   if (!data || typeof data !== "object" || Array.isArray(data)) return { items: [] };
   const items = (data as Dict)["items"];
   return { items: Array.isArray(items) ? items as Dict[] : [] };
 }
-
 function saveTasks(data: { items: Dict[] }): void {
   writeJson(TASKS_FILE, data, null, false);
 }
-
 export function listTasks(): Dict[] {
   return [...loadTasks().items];
 }
-
 export function findTask(taskId: unknown): Dict | null {
   return listTasks().find((t) => t["id"] === taskId) ?? null;
 }
-
 function update(taskId: unknown, fields: Dict): Dict | null {
   const data = loadTasks();
   const hit = data.items.find((t) => t["id"] === taskId);
@@ -93,31 +76,16 @@ function update(taskId: unknown, fields: Dict): Dict | null {
   saveTasks(data);
   return hit;
 }
-
 function defaultTitle(text: string): string {
   const t = (text || "").trim();
   return t ? "提醒：" + t.slice(0, 24) : "提醒";
 }
-
 /** 新增提醒；reminder 会同时注册 Windows 计划任务（系统通知的唯一来源）。 */
-export function addTask(
-  sessionId: string, at: number, text = "", kind = "reminder",
-  repeat = "", title = "", registerSystem = true,
-): Dict {
+export function addTask(sessionId: string, at: number, text = "", kind = "reminder",
+  repeat = "", title = "", registerSystem = true,): Dict {
   const task: Dict = {
-    id: newId(),
-    session_id: sessionId,
-    kind,
-    at: Number(at),
-    text: text || "",
-    title: title || defaultTitle(text),
-    repeat: repeat || "",
-    enabled: true,
-    paused: false,
-    silent: 0,
-    created_at: nowSec(),
-    last_fired: 0.0,
-    fired: 0,
+    id: newId(), session_id: sessionId, kind, at: Number(at), text: text || "", title: title || defaultTitle(text),
+    repeat: repeat || "", enabled: true, paused: false, silent: 0, created_at: nowSec(), last_fired: 0.0, fired: 0,
   };
   const data = loadTasks();
   data.items.push(task);
@@ -125,7 +93,6 @@ export function addTask(
   if (kind === "reminder" && registerSystem) syncSystemTask(task);
   return task;
 }
-
 /**
  * 新增提醒：注册 Windows 计划任务（程序关着也能弹），再并入工作台「日程」。
  *
@@ -133,24 +100,16 @@ export function addTask(
  * Windows 计划任务，建完从 tasks.json 移除但 unregister=false，避免同一提醒响两次。
  * 日历创建失败时保留 tasks.json 里的任务，至少还能在应用内提醒。
  */
-export function addLegacyReminder(
-  sessionId: string, at: number, text = "", repeat = "", title = "",
+export function addLegacyReminder(sessionId: string, at: number, text = "", repeat = "", title = "",
 ): { task: Dict; event: Dict | null } {
   // 先不注册：createEvent 里的 syncLegacyNotify 会统一注册，避免同一提醒跑两次 PowerShell。
   const task = addTask(sessionId, at, text, "reminder", repeat, title, false);
   let event: Dict | null = null;
   try {
     event = createEvent({
-      title: String(task["title"] ?? "提醒"),
-      start_at: at,
-      end_at: at + 60,
-      notes: text,
-      rrule: repeat === "daily" ? "FREQ=DAILY" : (repeat === "weekly" ? "FREQ=WEEKLY" : ""),
-      remind_before: 0,
-      check_conflict: false,
-      source: "legacy_reminder",
-      source_id: task["id"],
-      session_id: sessionId,
+      title: String(task["title"] ?? "提醒"), start_at: at, end_at: at + 60, notes: text,
+      rrule: repeat === "daily" ? "FREQ=DAILY" : (repeat === "weekly" ? "FREQ=WEEKLY" : ""), remind_before: 0,
+      check_conflict: false, source: "legacy_reminder", source_id: task["id"], session_id: sessionId,
     });
     removeTask(task["id"], false);
   } catch {
@@ -159,7 +118,6 @@ export function addLegacyReminder(
   }
   return { task, event };
 }
-
 export function removeTask(taskId: unknown, unregister = true): boolean {
   const data = loadTasks();
   const hit = data.items.find((t) => t["id"] === taskId);
@@ -174,7 +132,6 @@ export function removeTask(taskId: unknown, unregister = true): boolean {
   }
   return false;
 }
-
 export function setEnabled(taskId: unknown, on: boolean): Dict | null {
   const hit = update(taskId, { enabled: Boolean(on), paused: false });
   if (!hit) return null;
@@ -184,23 +141,17 @@ export function setEnabled(taskId: unknown, on: boolean): Dict | null {
   }
   return hit;
 }
-
 function syncSystemTask(task: Dict): boolean {
   if (task["kind"] !== "reminder" || !notify.available()) return false;
   if (!switchOn("reminders_enabled") || !switchOn("reminder_system_enabled")) return false;
   const at = new Date(Number(task["at"] ?? 0) * 1000);
-  const [ok, info] = notify.register(
-    task["id"], at, String(task["title"] ?? "提醒"), String(task["text"] ?? ""),
-    String(task["repeat"] ?? ""),
-  );
+  const [ok, info] = notify.register(task["id"], at, String(task["title"] ?? "提醒"), String(task["text"] ?? ""),
+    String(task["repeat"] ?? ""),);
   if (!ok) console.log(`[提醒] 注册系统计划任务失败：${info}`);
   return ok;
 }
-
 /** 纯决策：按开关决定哪些提醒需要注册 / 注销（便于单测，不碰 PowerShell）。 */
-export function planSwitchTasks(
-  tasks: Dict[], systemOn: boolean,
-): { sync: string[]; remove: string[] } {
+export function planSwitchTasks(tasks: Dict[], systemOn: boolean,): { sync: string[]; remove: string[] } {
   const sync: string[] = [];
   const remove: string[] = [];
   tasks.forEach((task) => {
@@ -212,7 +163,6 @@ export function planSwitchTasks(
   });
   return { sync, remove };
 }
-
 /**
  * 设置里的提醒开关变化后，同步已有提醒的 Windows 计划任务。
  *
@@ -229,11 +179,8 @@ export async function applySwitches(): Promise<Set<string>> {
     const task = findTask(id);
     if (!task) return;
     items.push({
-      id,
-      at: new Date(Number(task["at"] ?? 0) * 1000),
-      title: String(task["title"] ?? "提醒"),
-      text: String(task["text"] ?? ""),
-      repeat: String(task["repeat"] ?? ""),
+      id, at: new Date(Number(task["at"] ?? 0) * 1000), title: String(task["title"] ?? "提醒"),
+      text: String(task["text"] ?? ""), repeat: String(task["repeat"] ?? ""),
     });
     // 注册失败也保留：启动清理不该把可能仍然有效的旧任务删掉。
     keep.add(id);
@@ -242,7 +189,6 @@ export async function applySwitches(): Promise<Set<string>> {
   await notify.unregisterMany(plan.remove);
   return keep;
 }
-
 function appendMessage(sid: unknown, content: string, auto = true): boolean {
   const data = loadSessions();
   const s = findSession(data, sid);
@@ -256,7 +202,6 @@ function appendMessage(sid: unknown, content: string, auto = true): boolean {
   saveSessions(data);
   return true;
 }
-
 function retire(task: Dict): void {
   // 一次性提醒已经触发，计划任务不再需要；不注销会一直留在任务计划程序里。
   notify.unregister(task["id"]);
@@ -265,15 +210,13 @@ function retire(task: Dict): void {
   data.items = data.items.filter((t) => t["id"] !== task["id"]);
   saveTasks(data);
 }
-
 function fireReminder(task: Dict, now: number, deliver = true): void {
   const body = String(task["text"] ?? "").trim() || "时间到了";
   // deliver 只控制「会话里写不写消息」；桌面通知仍要发，否则关掉应用内提醒
   // 会把系统横幅一起关掉（开关名字只写了会话内提醒）。
   if (deliver) appendMessage(task["session_id"], "**提醒**：" + body);
   publish({
-    type: "notify", kind: "reminder",
-    session_id: task["session_id"], task_id: task["id"],
+    type: "notify", kind: "reminder", session_id: task["session_id"], task_id: task["id"],
     title: task["title"] || "提醒", text: body,
   });
   const repeat = String(task["repeat"] ?? "");
@@ -289,29 +232,22 @@ function fireReminder(task: Dict, now: number, deliver = true): void {
     retire(task);
   }
 }
-
 /** 扫一遍到期日程提醒，返回本轮触发的事件 id。 */
 function tickCalendar(now: number): string[] {
   if (!switchOn("reminder_calendar_enabled")) return [];
   const inapp = switchOn("reminder_inapp_enabled");
   const fired: string[] = [];
   for (const item of dueReminders(now)) {
-    if (inapp && item.session_id) {
-      appendMessage(item.session_id, "**提醒**：" + item.text);
-    }
+    if (inapp && item.session_id) appendMessage(item.session_id, "**提醒**：" + item.text);
     // 应用内开关只影响会话消息；桌面通知始终投递（横幅 / 声音由「通知」开关控制）。
     publish({
-      type: "notify", kind: "reminder",
-      session_id: item.session_id,
-      task_id: item.source_id || item.event_id,
-      title: item.title,
-      text: item.text,
+      type: "notify", kind: "reminder", session_id: item.session_id, task_id: item.source_id || item.event_id,
+      title: item.title, text: item.text,
     });
     fired.push(item.event_id);
   }
   return fired;
 }
-
 /** 扫一遍到期任务，返回本轮触发的任务 id 列表（测试用）。 */
 export function tick(now = nowSec()): string[] {
   if (!switchOn("reminders_enabled")) return [];
@@ -339,7 +275,6 @@ export function tick(now = nowSec()): string[] {
   }
   return fired;
 }
-
 /** 启动调度循环（重复调用只生效一次）。 */
 export function startScheduler(): void {
   if (started) return;

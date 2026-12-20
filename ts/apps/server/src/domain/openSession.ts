@@ -9,22 +9,15 @@ import { basename, dirname, resolve } from "node:path";
 import { newId } from "@gm/shared";
 import type { Session } from "@gm/shared";
 import {
-  ensureSessionKbFields,
-  loadSessions,
-  normPathCase,
-  saveSessions,
+  ensureSessionKbFields, loadSessions, normPathCase, saveSessions,
 } from "./sessions.ts";
 import { isDir } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 /** 把 ``--open`` / ``%1`` 传进来的值收敛成已存在的目录；文件取其所在目录。 */
 export function normDir(pathIn: unknown): string {
   let p = String(pathIn ?? "").trim().replace(/^['"]+|['"]+$/g, "");
   if (!p) return "";
-  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) {
-    p = resolve(homedir(), p.slice(p === "~" ? 1 : 2));
-  }
+  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) p = resolve(homedir(), p.slice(p === "~" ? 1 : 2));
   try {
     p = resolve(p);
   } catch {
@@ -33,7 +26,6 @@ export function normDir(pathIn: unknown): string {
   if (existsSync(p) && statSync(p).isFile()) p = dirname(p);
   return isDir(p) ? p : "";
 }
-
 function sameDir(a: unknown, b: unknown): boolean {
   try {
     return normPathCase(String(a)) === normPathCase(String(b));
@@ -41,7 +33,6 @@ function sameDir(a: unknown, b: unknown): boolean {
     return false;
   }
 }
-
 /** 返回 [会话, 是否新建]；path 必须是 normDir 处理过的目录。 */
 export function openDirSession(path: string): [Session, boolean] {
   const data = loadSessions();
@@ -49,18 +40,12 @@ export function openDirSession(path: string): [Session, boolean] {
   let newest: Dict | null = null;
   for (const s of rows) {
     if (!s["sandbox"] || !sameDir(s["sandbox"], path)) continue;
-    if (newest === null
-      || Number(s["updated_at"] ?? 0) > Number(newest["updated_at"] ?? 0)) {
-      newest = s;
-    }
+    if (newest === null || Number(s["updated_at"] ?? 0) > Number(newest["updated_at"] ?? 0)) newest = s;
   }
   let created = false;
   if (newest === null) {
     newest = {
-      id: newId(),
-      title: basename(resolve(path)) || path,
-      updated_at: Date.now() / 1000,
-      messages: [],
+      id: newId(), title: basename(resolve(path)) || path, updated_at: Date.now() / 1000, messages: [],
     };
     ensureSessionKbFields(newest);
     newest["sandbox"] = path;

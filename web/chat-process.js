@@ -1,5 +1,4 @@
 'use strict';
-
 /* 聊天过程折叠：折叠头 / 步骤统计 / 开合记忆。
    从 chat.js 原样搬出（经典脚本，仍共享全局作用域），加载顺序见 index.html：
    本文件排在 chat.js 之前。
@@ -13,20 +12,22 @@ function workDuration(ms) {
   const s = sec % 60;
   return m + ' 分' + (s ? ' ' + s + ' 秒' : '');
 }
-
+/* 结束原因分类：过程折叠头 / 收尾区 / 流式收尾共用同一份失败口径，避免一边「已完成」一边「未完成」。 */
+const END_FAIL_KINDS = ['network', 'server', 'error', 'billing', 'length', 'max_rounds', 'empty'];
+const END_STOP_KINDS = ['stopped', 'paused', 'budget'];
 /* 折叠头状态：四态各有一句可读文案，不再只靠 6px 色点与边框色。
    recovered：过程中有工具失败但最终已完成 → 失败已恢复，不再显示红色「失败」。 */
 function foldStatusText(kind, failed, running, recovered) {
   if (running) return '进行中';
   const k = String(kind || '');
-  if (k === 'stopped') return '已停止';
+  if (END_STOP_KINDS.includes(k)) return '已停止';
   if (k === 'billing') return '余额不足';
   if (k === 'network' || k === 'server' || k === 'error') return '已中断';
+  if (k === 'length' || k === 'max_rounds' || k === 'empty') return '未完成';
   if (recovered) return '已完成';
   if (failed) return '失败';
   return '已完成';
 }
-
 /* 折叠头主标题：这一轮到底做了什么（唯一的大字信息）。
    优先第一段过程旁白，其次工具动作摘要，再其次最后一段思考的首句，
    最后退回「任务过程」。
@@ -81,8 +82,7 @@ function processFoldTitle(flow) {
     } else if (flow.querySelector('.think')) {
       base = '思考';
     }
-  } else if (base && /^[A-Za-z]/.test(base)
-             && !flow.querySelector('.tool-card') && flow.querySelector('.think')) {
+  } else if (base && /^[A-Za-z]/.test(base) && !flow.querySelector('.tool-card') && flow.querySelector('.think')) {
     base = '思考';
   }
   if (!base && flow.querySelector('.ask-card')) base = '向你确认信息';
@@ -90,28 +90,23 @@ function processFoldTitle(flow) {
   // 步骤编号已经由时间线内的 .step-node 表达，折叠头不再加「步骤 N ·」前缀
   return base;
 }
-
 /* 文本块是不是过程旁白。
    有终态 finish 时以它为交付边界：finish 前紧邻的正文 + finish 后的收尾留在正文，
    更早的重复总结稿收进过程；没有终态 finish 时才退回位置规则。
    两者都不看字数 / 关键词。 */
 function foldIsFinishTool(name) {
   if (typeof isFinishTool === 'function') return isFinishTool(name);
-  return /^(finish|done|complete|finished|task_done|task_complete|finish_task|agent_finish)$/
-    .test(String(name || ''));
+  return /^(finish|done|complete|finished|task_done|task_complete|finish_task|agent_finish)$/.test(String(name || ''));
 }
-
 function foldIsReviewTool(name) {
   return String(name || '') === 'acceptance';
 }
-
 function foldToolNameAt(blocks, index, tools) {
   const b = blocks[index];
   if (!b || b.kind !== 'tool') return '';
   const t = tools[Number(b.i)];
   return t ? String(t.tool || '') : '';
 }
-
 /* 终态 finish：其后不再有生产类工具（验收 / 复核不算生产）。 */
 function foldTerminalFinish(blocks, tools) {
   let last = -1;
@@ -127,7 +122,6 @@ function foldTerminalFinish(blocks, tools) {
   }
   return last;
 }
-
 function foldPositionalNarration(blocks, index, tools) {
   for (let i = index + 1; i < blocks.length; i += 1) {
     const b = blocks[i];
@@ -143,7 +137,6 @@ function foldPositionalNarration(blocks, index, tools) {
   }
   return false;
 }
-
 function textIsNarration(blocks, index, tools) {
   const list = Array.isArray(blocks) ? blocks : [];
   const rows = Array.isArray(tools) ? tools : [];
@@ -163,7 +156,6 @@ function textIsNarration(blocks, index, tools) {
   }
   return foldPositionalNarration(list, index, rows);
 }
-
 /* 取 .proc-text 的正文，排除节点左上角的时间戳。 */
 function procTextContent(el) {
   if (!el) return '';
@@ -174,12 +166,10 @@ function procTextContent(el) {
   });
   return out;
 }
-
 function clipText(s, n) {
   const t = String(s || '').trim();
   return t.length > n ? t.slice(0, Math.max(1, n - 1)) + '…' : t;
 }
-
 /* 过程节点时间戳：服务端 block.ts（秒）；旧数据没有就返回空。 */
 function procClock(ts) {
   const n = Number(ts);
@@ -188,7 +178,6 @@ function procClock(ts) {
   const pad = (v) => String(v).padStart(2, '0');
   return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 }
-
 // 过程统计：数真实步骤卡（工具 / 子代理 / Skill / 提问），不数思考块。
 // 历史渲染会把完整统计预挂在 flow 上。
 function processStats(flow) {
@@ -202,14 +191,12 @@ function processStats(flow) {
   });
   return { steps: cards.length, failed: failed };
 }
-
 function flowMetaText(st) {
   const parts = [];
   if (st.steps) parts.push(st.steps + ' 步');
   if (st.failed) parts.push(st.failed + ' 步失败');
   return parts.join(' · ');
 }
-
 // 流式过程中每完成一个工具就刷新一次折叠头的统计（stream.js 建头时挂了 _flowMeta）
 function updateFlowMeta(row) {
   if (!row || !row._flowWrap) return;
@@ -224,15 +211,12 @@ function updateFlowMeta(row) {
   row._flowWrap.classList.toggle('has-fail', st.failed > 0 && !recovered);
   row._flowWrap.classList.toggle('has-recovered', recovered);
   const status = row._flowWrap.querySelector('.process-fold-status');
-  if (status) {
-    status.textContent = foldStatusText('', st.failed > 0 && !recovered, running, recovered);
-  }
+  if (status) status.textContent = foldStatusText('', st.failed > 0 && !recovered, running, recovered);
   syncFoldAria(row._flowWrap);
   if (typeof applyRunEnvelope === 'function') {
     try { applyRunEnvelope(row); } catch (e) { /* 阶段刷新失败不影响流式 */ }
   }
 }
-
 /* 折叠头 aria-label 统一从可见文案拼：标题 / 状态 / 规模 / 耗时只维护一份 */
 function syncFoldAria(wrap) {
   if (!wrap) return;
@@ -249,7 +233,6 @@ function syncFoldAria(wrap) {
   const toggle = wrap.querySelector('.process-fold-toggle');
   if (toggle) toggle.textContent = wrap.classList.contains('collapsed') ? '展开过程' : '收起过程';
 }
-
 // 当前步骤高亮：并行的多个工具会同时高亮，完成一个灭一个。
 // 只影响样式，不改变过程流的排布 / 折叠状态。
 function markProcessStep(card) {
@@ -258,14 +241,12 @@ function markProcessStep(card) {
   const g = card.closest ? card.closest('.tool-group') : null;
   if (g) g.classList.add('current');
 }
-
 function unmarkProcessStep(card) {
   if (!card || !card.classList) return;
   card.classList.remove('is-current');
   const g = card.closest ? card.closest('.tool-group') : null;
   if (g && !g.querySelector('.tool-card.is-current')) g.classList.remove('current');
 }
-
 // 动作链数据：历史优先用预挂的 _procActions（未建卡也能统计），实时从工具卡读取。
 function flowActionList(flow) {
   if (!flow) return [];
@@ -275,22 +256,18 @@ function flowActionList(flow) {
     const name = String(c._toolName || '');
     if (!name) return;
     out.push({
-      name: name,
-      args: c._toolArgs || {},
-      result: String(c._toolResult || ''),
+      name: name, args: c._toolArgs || {}, result: String(c._toolResult || ''),
       ok: c._toolOk !== false && !c.classList.contains('failed') && !c.classList.contains('timed-out'),
       write: !!c._toolArgs && /^(write|edit|multi_edit|apply)/i.test(name),
     });
   });
   return out;
 }
-
 function actionShortPath(path) {
   const s = String(path || '').replace(/\\/g, '/');
   const base = s.split('/').pop() || s;
   return clipText(base, 20);
 }
-
 function actionPaths(args) {
   const out = [];
   const add = (v) => { if (typeof v === 'string' && v.trim()) out.push(v.trim()); };
@@ -301,7 +278,6 @@ function actionPaths(args) {
   });
   return out;
 }
-
 /* 命令短名：取可执行文件名；`python -m pytest -q` → `pytest`。 */
 function actionCommandLabel(args) {
   let parts = [];
@@ -327,7 +303,6 @@ function actionCommandLabel(args) {
   const base = token.split(/[\\/]/).pop() || token;
   return clipText(base.replace(/\.(exe|cmd|bat|ps1|sh)$/i, ''), 18) || '命令';
 }
-
 function actionCommandOutcome(result, ok) {
   const r = String(result || '');
   const passed = r.match(/(\d+)\s+passed\b/i);
@@ -338,7 +313,6 @@ function actionCommandOutcome(result, ok) {
   if (/结论[:：]\s*失败/.test(r)) return '失败';
   return ok ? '完成' : '失败';
 }
-
 /* 动作链摘要：读取 N 个文件 → 修改 xxx → pytest 3 passed（最多 3 段）。 */
 function actionChainText(actions, limit) {
   const max = Number(limit) > 0 ? Number(limit) : 3;
@@ -386,16 +360,13 @@ function actionChainText(actions, limit) {
   if (!segs.length && otherCount) segs.push('执行 ' + otherCount + ' 步');
   return segs.slice(0, max).join(' → ');
 }
-
 function processActionChain(flow, limit) {
   return actionChainText(flowActionList(flow), limit);
 }
-
 /* 收起态事件链：与动作链同源，用箭头 + 结果动词表达「读取 → 修改 → 验证结果」。 */
 function processEventChain(flow, limit) {
   return processActionChain(flow, limit);
 }
-
 /* 把目标元素在各层滚动容器（历史过程体限高滚动 + #chat）里居中。
    不用 scrollIntoView：展开动画收尾的布局变动会把它打断，只滚内层不滚主窗口。 */
 function centerInScrollers(el) {
@@ -418,7 +389,6 @@ function centerInScrollers(el) {
     node = node.parentElement;
   }
 }
-
 function locateFoldFailure(body) {
   if (!body) return;
   const bad = body.querySelector('.tool-card.failed, .tool-card.timed-out, .tool-group.failed');
@@ -433,7 +403,6 @@ function locateFoldFailure(body) {
   bad.classList.add('flash-fail');
   setTimeout(() => bad.classList.remove('flash-fail'), 1200);
 }
-
 // 失败时直接跳到第一个失败步骤；折叠中会先展开。
 // 展开动画期间布局还在变，立即滚动会把目标甩出视口，所以等过渡结束再定位。
 function jumpToFoldFailure(wrap, body) {
@@ -455,7 +424,6 @@ function jumpToFoldFailure(wrap, body) {
   if (head) head.setAttribute('aria-expanded', 'true');
   if (typeof syncFoldAria === 'function') syncFoldAria(wrap);
 }
-
 /* 展开过程折叠时，把里面仍收起的步骤组一并打开：
    否则外层展开了，里面只剩一堆「工具组」折叠头，看起来仍像打不开。
    用户手动收起过的组保持收起，不被外层展开覆盖。 */
@@ -479,9 +447,7 @@ function expandFoldSteps(body) {
     if (h) h.setAttribute('aria-expanded', 'true');
   });
 }
-
 let _foldSeq = 0;
-
 /* 折叠开合记忆：按「会话 + 消息序号 + 过程组序号」记住用户最后一次选择。
    只存内存时切会话就丢；落 localStorage 后刷新也能还原。
    数量封顶 + 防抖写盘，避免长会话无限膨胀。 */
@@ -489,7 +455,6 @@ const FOLD_MEM_KEY = 'gm.fold.open.v5';
 const FOLD_MEM_MAX = 400;
 let _foldMem = null;
 let _foldMemTimer = 0;
-
 function foldMemStore() {
   if (_foldMem) return _foldMem;
   _foldMem = {};
@@ -499,16 +464,13 @@ function foldMemStore() {
   } catch (e) { _foldMem = {}; }
   return _foldMem;
 }
-
 function foldMemKey(base, idx) {
   return String((state.sessions && state.sessions.current) || '') + '|' + base + '|' + idx;
 }
-
 function foldMemGet(key) {
   const v = foldMemStore()[key];
   return typeof v === 'boolean' ? v : null;
 }
-
 function foldMemSet(key, open) {
   const store = foldMemStore();
   store[key] = !!open;
@@ -522,7 +484,6 @@ function foldMemSet(key, open) {
     catch (e) { /* 配额满时放弃持久化，本次会话内仍生效 */ }
   }, 250);
 }
-
 /* ---- 悬停 / 选区保护 ----
    用户正在拖选文字时，折叠头点击不生效；自动收起遇到悬停或选区也先让路。
    否则拖选的终点落在折叠头上会立刻收起，选中的内容直接消失。 */
@@ -535,13 +496,11 @@ function foldSelectionActive(el) {
     return el.contains(r.startContainer) || el.contains(r.endContainer);
   } catch (e) { return false; }
 }
-
 function foldAutoCollapseBlocked(el) {
   if (!el || !el.isConnected) return false;
   try { if (el.matches(':hover')) return true; } catch (e) { /* 忽略 */ }
   return foldSelectionActive(el);
 }
-
 /* 统一折叠头：流式与历史回显共用同一套结构，避免两处各写一份后走样。
    顺序 = 状态点 / 标题 + 展开图标 / 摘要 / 事件链 / 状态文字 / 规模 / 耗时 / 失败入口。 */
 function buildFoldHead(opts) {
@@ -605,17 +564,15 @@ function buildFoldHead(opts) {
   head.appendChild(toggle);
   head.appendChild(phases);
   return { head: head, dot: dot, title: title, summary: summary, events: events,
-           status: status, meta: meta, time: time, failBtn: failBtn, caret: caret,
-           phases: phases, toggle: toggle };
+           status: status, meta: meta, time: time, failBtn: failBtn, caret: caret, phases: phases, toggle: toggle };
 }
-
 // 过程折叠：思考 + 工具在上，最终答案在下；默认收起。
 // open：true / false 表示用户已表达过开合意愿；undefined 走默认规则（失败展开）。
 // foldKey：记忆键；有值时点击开合会写回，重渲染 / 切会话 / 刷新后还原。
 function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   const st = processStats(flow);
   const kind = String(endKind || '');
-  const hardFailed = kind === 'network' || kind === 'server' || kind === 'error' || kind === 'billing';
+  const hardFailed = END_FAIL_KINDS.includes(kind);
   // 中间步骤踩过坑、最终已完成：用中性「已恢复」样式，避免红标和「已完成」打架（S2）。
   const recovered = !hardFailed && st.failed > 0 && (kind === '' || kind === 'done');
   const failed = hardFailed || (st.failed > 0 && !recovered);
@@ -626,7 +583,7 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   wrap.className = 'process-fold' + (shouldOpen ? '' : ' collapsed')
     + (failed ? ' has-fail' : '')
     + (recovered ? ' has-recovered' : '')
-    + (kind === 'stopped' ? ' stopped' : '')
+    + (END_STOP_KINDS.includes(kind) ? ' stopped' : '')
     + (!kind || kind === 'done' ? ' done' : '')
     + (flow.querySelector('.tool-result-media') ? ' has-media' : '')
     + (older ? ' is-older' : '');
@@ -643,10 +600,7 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   // 两者并存最多三行，移动端会隐藏摘要行。
   const summaryText = summaryRaw && summaryRaw !== baseTitle ? summaryRaw : '';
   const parts = buildFoldHead({
-    title: titleText,
-    status: foldStatusText(kind, failed, false, recovered),
-    summary: summaryText,
-    events: eventsText,
+    title: titleText, status: foldStatusText(kind, failed, false, recovered), summary: summaryText, events: eventsText,
   });
   const head = parts.head;
   parts.meta.textContent = recovered ? (st.steps ? st.steps + ' 步' : '') : flowMetaText(st);
@@ -679,9 +633,7 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
     head.setAttribute('aria-expanded', next ? 'true' : 'false');
     syncFoldAria(wrap);
     // 收起时如果焦点在体内，移回折叠头，避免焦点留在 display:none 的内容里
-    if (!next && document.activeElement && body.contains(document.activeElement)) {
-      head.focus();
-    }
+    if (!next && document.activeElement && body.contains(document.activeElement)) head.focus();
     if (foldKey) foldMemSet(foldKey, next);
   };
   wrap._foldKey = foldKey || '';
@@ -695,7 +647,6 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
   }
   return wrap;
 }
-
 /* ============================================================
    Run Envelope：把计划卡 / 过程头 / 目录收成一条运行容器
    ------------------------------------------------------------
@@ -704,11 +655,9 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
    - 展开后提供过滤芯片（全部 / 思考 / 工具 / 异常）与「跳到正文」；
    - 兼容既有 .process-fold / .plan-card / .md-toc DOM 与测试。
    ============================================================ */
-
 function runPhaseCountLabel(n) {
   return n ? ' · ' + n + ' 项' : '';
 }
-
 function runPhaseMark(status) {
   if (status === 'done') return { mark: '✓', cls: '' };
   if (status === 'blocked' || status === 'failed' || status === 'warn') {
@@ -717,7 +666,6 @@ function runPhaseMark(status) {
   if (status === 'doing' || status === 'current') return { mark: '●', cls: 'current' };
   return { mark: '○', cls: 'pending' };
 }
-
 function shortPhaseLabel(textIn) {
   const t = String(textIn || '').trim();
   if (!t) return '步骤';
@@ -729,7 +677,6 @@ function shortPhaseLabel(textIn) {
   if (/读取|搜索|查找|浏览|扫描|收集|检索/.test(t)) return '读取';
   return clipText(t, 8);
 }
-
 function runPhasesFromPlan(plan) {
   if (!plan || typeof plan !== 'object') return [];
   const steps = Array.isArray(plan.steps) ? plan.steps : [];
@@ -767,21 +714,17 @@ function runPhasesFromPlan(plan) {
     return { label: g.label, mark: pm.mark, cls: pm.cls, count: g.count, tip: g.tip };
   });
 }
-
 function runPhasesFromMeta(meta) {
   if (!meta || typeof meta !== 'object' || !Array.isArray(meta.phases)) return [];
   return meta.phases.slice(0, 12).map((ph) => {
     const st = String((ph && ph.status) || 'done');
     const pm = runPhaseMark(st === 'warn' ? 'warn' : st);
     return {
-      label: shortPhaseLabel(String((ph && (ph.title || ph.id)) || '阶段')),
-      mark: pm.mark,
-      cls: pm.cls,
+      label: shortPhaseLabel(String((ph && (ph.title || ph.id)) || '阶段')), mark: pm.mark, cls: pm.cls,
       count: Number((ph && ph.steps) || 0) || 0,
     };
   });
 }
-
 function runPhaseCategory(name) {
   const n = String(name || '').toLowerCase();
   if (!n) return '执行';
@@ -790,15 +733,12 @@ function runPhaseCategory(name) {
   if (/^(read|read_file|read_files|list|list_dir|glob|grep|search|find|fetch|web|explore|codeindex|repomap|lsp|note\.|doc\.)/.test(n)) {
     return '读取';
   }
-  if (/^(edit|write|write_file|multi_edit|make_dir|create|delete|move|rename|copy|patch|apply|note\.)/.test(n)) {
-    return '修改';
-  }
+  if (/^(edit|write|write_file|multi_edit|make_dir|create|delete|move|rename|copy|patch|apply|note\.)/.test(n)) return '修改';
   if (/^(run|run_command|terminal|exec|bash|code|test|check|check_code|acceptance|verify|render|preview)/.test(n)) {
     return '验证';
   }
   return '执行';
 }
-
 /* 纯 DOM 推导阶段：计划未到达 / 旧消息没有 plan 时的退路。 */
 function runPhasesFromFlow(flow, running) {
   if (!flow) return [];
@@ -820,9 +760,7 @@ function runPhasesFromFlow(flow, running) {
     let cat = runPhaseCategory(name);
     const low = String(name || '').toLowerCase();
     if (cat === '修改') seenEdit = true;
-    if (cat === '验证' && !seenEdit && /^(run|run_command|terminal|exec|bash|test|check|check_code)$/.test(low)) {
-      cat = '定位';
-    }
+    if (cat === '验证' && !seenEdit && /^(run|run_command|terminal|exec|bash|test|check|check_code)$/.test(low)) cat = '定位';
     const p = push(cat);
     p.count += 1;
     if (failed) p.failed = true;
@@ -859,7 +797,6 @@ function runPhasesFromFlow(flow, running) {
   });
   return out;
 }
-
 function renderRunPhases(wrap, phases) {
   if (!wrap) return;
   const host = wrap.querySelector('.run-phases');
@@ -897,14 +834,12 @@ function renderRunPhases(wrap, phases) {
   });
   syncFoldAria(wrap);
 }
-
 function renderRunPhasesFromFlow(wrap, flow) {
   if (!wrap || !flow) return [];
   const phases = runPhasesFromFlow(flow, wrap.classList.contains('running'));
   renderRunPhases(wrap, phases);
   return phases;
 }
-
 /* 时间线阶段：按统一阶段模型分组（Header 与时间线共用同一套 phases）。 */
 function timelinePhaseCategory(el) {
   if (!el || !el.classList) return '';
@@ -920,7 +855,6 @@ function timelinePhaseCategory(el) {
   if (el.classList.contains('think') || el.classList.contains('proc-text')) return '';
   return '';
 }
-
 /* 节点语义桶：把类别收敛到 5 个桶，便于和自由命名的里程碑标题对齐。 */
 function categoryBucket(cat) {
   const c = String(cat || '');
@@ -932,7 +866,6 @@ function categoryBucket(cat) {
   if (c === '读取' || c === '定位') return 'read';
   return '';
 }
-
 /* 阶段标题语义桶：兼容「定位 / 修改 / 验证」这类短标签，也兼容自由命名的里程碑标题。 */
 function phaseBucketOfLabel(label) {
   const t = String(label || '').trim();
@@ -949,7 +882,6 @@ function phaseBucketOfLabel(label) {
   if (/定位|规划|读取|取证|摸清|调研|研究|参考|对标|分析|排查|诊断|探索|收集|检索|浏览|查找|扫描|了解|现状|探明|核对/.test(t)) return 'read';
   return '';
 }
-
 /* 纯函数：把节点类别按时间顺序分配到时序阶段，返回与 cats 等长的阶段下标数组。
    - 节点类别经语义桶对齐阶段标题（短标签与自由命名里程碑都支持）；
    - 同一语义桶对应多个阶段时，只按开头连续同类块、按计划步骤数切分；
@@ -1037,7 +969,6 @@ function assignTimelinePhaseGroups(cats, phases) {
   });
   return out;
 }
-
 /* 并行批次标记：连续同一 step 的工具卡标注「并行 · N」。 */
 function markParallelTools(flow) {
   if (!flow) return;
@@ -1052,8 +983,7 @@ function markParallelTools(flow) {
     let j = i + 1;
     while (j < seq.length) {
       const nx = seq[j];
-      if (nx && nx.classList && nx.classList.contains('tool-card')
-          && String(nx.dataset.step || '') === step) j += 1;
+      if (nx && nx.classList && nx.classList.contains('tool-card') && String(nx.dataset.step || '') === step) j += 1;
       else break;
     }
     const count = j - i;
@@ -1074,7 +1004,6 @@ function markParallelTools(flow) {
     i = j;
   }
 }
-
 /* 时间戳统一成相对本轮起点的 mm:ss（与 05 方案一致，不再显示墙上时间）。 */
 function normalizeProcTimes(flow) {
   if (!flow) return;
@@ -1094,16 +1023,13 @@ function normalizeProcTimes(flow) {
     s.textContent = String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
   });
 }
-
 /* 时间线阶段分组与阶段头：编号 + 短标题 + 项数 + 耗时 + 依赖提示；只做分组标签，不折叠。 */
 function enhanceTimelinePhases(wrap, plan, phasesIn) {
   if (!wrap) return;
   const flow = wrap.querySelector('.chat-flow');
   if (!flow) return;
   let phases = Array.isArray(phasesIn) ? phasesIn.filter((p) => p && p.label) : [];
-  if (!phases.length && plan && Array.isArray(plan.steps) && plan.steps.length) {
-    phases = runPhasesFromPlan(plan);
-  }
+  if (!phases.length && plan && Array.isArray(plan.steps) && plan.steps.length) phases = runPhasesFromPlan(plan);
   if (!phases.length) phases = runPhasesFromFlow(flow, wrap.classList.contains('running'));
   if (!phases.length) return;
   // 清掉旧阶段头与旧版「步骤 N」分隔
@@ -1188,7 +1114,6 @@ function enhanceTimelinePhases(wrap, plan, phasesIn) {
   markParallelTools(flow);
   normalizeProcTimes(flow);
 }
-
 function applyRunFilter(fold, kind) {
   const flow = fold && fold.querySelector('.chat-flow');
   if (!flow) return;
@@ -1234,14 +1159,11 @@ function applyRunFilter(fold, kind) {
   // 过滤切换后恢复原滚动位置，避免长过程体被浏览器 clamp 到别处
   const restore = () => {
     if (body) body.scrollTop = Math.min(keepBody, Math.max(0, body.scrollHeight - body.clientHeight));
-    if (chat && keepChat != null) {
-      chat.scrollTop = Math.min(keepChat, Math.max(0, chat.scrollHeight - chat.clientHeight));
-    }
+    if (chat && keepChat != null) chat.scrollTop = Math.min(keepChat, Math.max(0, chat.scrollHeight - chat.clientHeight));
   };
   restore();
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
 }
-
 function jumpToRunAnswer(row, fold) {
   const secs = (row && Array.isArray(row._secs)) ? row._secs : [];
   const target = secs.find((el) => el && el.isConnected)
@@ -1250,7 +1172,6 @@ function jumpToRunAnswer(row, fold) {
   try { target.scrollIntoView({ block: 'start', behavior: GM_SMOOTH }); }
   catch (e) { target.scrollIntoView(); }
 }
-
 function updateRunToolbarCounts(fold) {
   const bar = fold && fold.querySelector('.run-tools');
   const flow = fold && fold.querySelector('.chat-flow');
@@ -1282,7 +1203,6 @@ function updateRunToolbarCounts(fold) {
     b.textContent = (names[k] || k) + (n ? ' ' + n : '');
   });
 }
-
 function ensureRunFoot(row, fold, phases, meta, steps) {
   const body = fold && fold.querySelector('.process-fold-body');
   const flow = fold && fold.querySelector('.chat-flow');
@@ -1321,7 +1241,6 @@ function ensureRunFoot(row, fold, phases, meta, steps) {
   back.onclick = () => jumpToRunAnswer(row, fold);
   foot.appendChild(back);
 }
-
 /* 头部一行变更摘要：只给出文件数 / 增删行数，完整产物列表在答案尾部 L3 证据区。 */
 function rowChangeInfo(row, meta) {
   let files = 0;
@@ -1340,8 +1259,7 @@ function rowChangeInfo(row, meta) {
     files = seen.size;
     hasStats = files > 0;
   }
-  if (!files && row && typeof state !== 'undefined' && state
-      && Array.isArray(state.changeCards)) {
+  if (!files && row && typeof state !== 'undefined' && state && Array.isArray(state.changeCards)) {
     const c = state.changeCards.find((x) => x && x.row === row);
     if (c) {
       (c.items || []).forEach((it) => {
@@ -1361,7 +1279,6 @@ function rowChangeInfo(row, meta) {
   if (!files) return null;
   return { files: files, adds: adds, dels: dels, hasStats: hasStats };
 }
-
 function jumpToRunEvidence(row) {
   const wrap = row && row._wrap;
   if (!wrap) return;
@@ -1400,7 +1317,6 @@ function jumpToRunEvidence(row) {
   }
   centerInScrollers(footer);
 }
-
 function renderRunChangeSummary(fold, row, meta) {
   const host = fold && fold.querySelector('.run-phases');
   if (!host) return;
@@ -1419,7 +1335,6 @@ function renderRunChangeSummary(fold, row, meta) {
   btn.onclick = (e) => { e.stopPropagation(); jumpToRunEvidence(row); };
   host.appendChild(btn);
 }
-
 function renderRunPhaseSummary(fold, row, meta) {
   const host = fold && fold.querySelector('.run-phases');
   if (!host) return;
@@ -1465,7 +1380,6 @@ function renderRunPhaseSummary(fold, row, meta) {
   }
   host.appendChild(span);
 }
-
 /* 已恢复的失败：单个失败工具节点不再用红色（避免和「已完成」打架），统一改为琥珀色。 */
 function applyRecoveredToolStyle(fold) {
   if (!fold) return;
@@ -1481,7 +1395,6 @@ function applyRecoveredToolStyle(fold) {
     }
   });
 }
-
 function syncRunMetaLine(fold) {
   if (!fold) return;
   const meta = fold.querySelector('.process-fold-meta');
@@ -1491,7 +1404,6 @@ function syncRunMetaLine(fold) {
   const recovered = fold.classList.contains('has-recovered');
   meta.textContent = recovered ? (st.steps ? st.steps + ' 步' : '') : flowMetaText(st);
 }
-
 function ensureRunTools(row, fold) {
   if (!fold) return;
   const body = fold.querySelector('.process-fold-body');
@@ -1539,14 +1451,12 @@ function ensureRunTools(row, fold) {
     body.insertBefore(bar, body.firstChild);
   }
 }
-
 /* ---------------- 移动端：展开过程 → 底部抽屉 ----------------
    只在窄屏接管展开态；桌面仍是内联抽屉。遮罩与锁滚动只在有抽屉打开时生效。 */
 function isRunSheetViewport() {
   try { return window.matchMedia && window.matchMedia('(max-width: 640px)').matches; }
   catch (e) { return false; }
 }
-
 function setRunSheetSnap(fold, snap) {
   const body = fold && fold.querySelector('.process-fold-body');
   if (!body) return;
@@ -1556,7 +1466,6 @@ function setRunSheetSnap(fold, snap) {
   body.style.height = '';
   body.style.maxHeight = '';
 }
-
 /* 底部抽屉拖动条：支持上拉 / 下拉在两档（50% / 88%）间吸附，点击也可切换。 */
 function bindRunSheetDrag(fold, handle, body) {
   if (handle._dragBound) return;
@@ -1612,7 +1521,6 @@ function bindRunSheetDrag(fold, handle, body) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
   });
 }
-
 function ensureRunSheetChrome(fold) {
   const body = fold && fold.querySelector('.process-fold-body');
   if (!body || body.querySelector('.run-sheet-handle')) return;
@@ -1636,7 +1544,6 @@ function ensureRunSheetChrome(fold) {
   body.insertBefore(handle, body.firstChild);
   bindRunSheetDrag(fold, handle, body);
 }
-
 function runSheetMask() {
   let mask = document.getElementById('run-sheet-mask');
   if (!mask) {
@@ -1651,7 +1558,6 @@ function runSheetMask() {
   }
   return mask;
 }
-
 function syncRunSheet(fold, open) {
   if (!fold) return;
   const should = !!open && isRunSheetViewport();
@@ -1689,7 +1595,6 @@ function syncRunSheet(fold, open) {
     }
   }
 }
-
 function closeRunSheet(fold) {
   if (!fold) return;
   const body = fold.querySelector('.process-fold-body');
@@ -1714,7 +1619,6 @@ function closeRunSheet(fold) {
   }
   if (head) head.setAttribute('aria-expanded', 'false');
 }
-
 function closeRunSheets() {
   document.querySelectorAll('.process-fold.run-sheet-open').forEach((f) => {
     f.classList.remove('run-sheet-open');
@@ -1723,7 +1627,6 @@ function closeRunSheets() {
   if (mask) mask.remove();
   document.body.classList.remove('has-run-sheet', 'run-sheet-lock');
 }
-
 if (typeof window !== 'undefined' && !window.__runSheetEscBound) {
   window.__runSheetEscBound = true;
   document.addEventListener('keydown', (e) => {
@@ -1734,7 +1637,6 @@ if (typeof window !== 'undefined' && !window.__runSheetEscBound) {
     closeRunSheet(open);
   }, true);
 }
-
 /* 纯计划消息（没有工具/过程块）：用同一套 Run Header 收住计划卡，避免答案前再出现独立卡片。
    流式过程中暂不建（后续工具流会创建真正的过程折叠），等 done 后再建。 */
 function buildPlanOnlyFold(row, planCard, plan, meta) {
@@ -1748,9 +1650,7 @@ function buildPlanOnlyFold(row, planCard, plan, meta) {
   wrap._foldKey = '';
   const parts = buildFoldHead({
     title: (meta && (meta.title || meta.goal)) || (plan && plan.goal) || '执行计划',
-    status: allDone ? '已完成' : (doing ? '进行中' : '计划'),
-    summary: '',
-    events: '',
+    status: allDone ? '已完成' : (doing ? '进行中' : '计划'), summary: '', events: '',
   });
   parts.head.setAttribute('aria-expanded', 'false');
   parts.meta.textContent = steps.length ? (doneCount + '/' + steps.length + ' 步') : '';
@@ -1774,31 +1674,49 @@ function buildPlanOnlyFold(row, planCard, plan, meta) {
     });
     parts.head.setAttribute('aria-expanded', next ? 'true' : 'false');
     syncFoldAria(wrap);
-    if (!next && document.activeElement && body.contains(document.activeElement)) {
-      parts.head.focus();
-    }
+    if (!next && document.activeElement && body.contains(document.activeElement)) parts.head.focus();
   };
   parts.head.onclick = () => toggle(true);
-  if (typeof makeClickable === 'function') {
-    makeClickable(parts.head, () => toggle(false), '展开 / 收起执行计划');
-  }
+  if (typeof makeClickable === 'function') makeClickable(parts.head, () => toggle(false), '展开 / 收起执行计划');
   syncFoldAria(wrap);
   if (typeof observeProcessFold === 'function') observeProcessFold(wrap);
   return wrap;
 }
-
+/* 运行头挂哪条过程折叠：优先当前过程流；已脱离文档 / 收尾时把引用清空，
+   取最后一条真实过程折叠（非 plan-only），别把运行头挂到继承计划留下的空占位上。 */
+function pickRunEnvelopeFold(wrap, row) {
+  if (row && row._flowWrap && row._flowWrap.isConnected) return row._flowWrap;
+  const folds = wrap ? Array.from(wrap.querySelectorAll(':scope > .process-fold')) : [];
+  for (let i = folds.length - 1; i >= 0; i -= 1) {
+    if (!folds[i].classList.contains('plan-only')) return folds[i];
+  }
+  return folds.length ? folds[0] : null;
+}
 /* Build 完成后调用：把计划卡并入抽屉、填 Run Header 标题与阶段、挂过滤工具条。 */
 function applyRunEnvelope(row, plan, runMeta) {
   if (!row || !row._wrap) return;
   const wrap = row._wrap;
-  let fold = (row._flowWrap && row._flowWrap.isConnected)
-    ? row._flowWrap : wrap.querySelector('.process-fold');
+  let fold = pickRunEnvelopeFold(wrap, row);
+  // 真实过程折叠在场时，早先继承计划建的 plan-only 占位卡已无意义：摘掉，
+  // 避免同一轮出现「假完成 4/4 步」+ 真实过程两张卡。
+  if (fold && !fold.classList.contains('plan-only')) {
+    wrap.querySelectorAll(':scope > .process-fold.plan-only').forEach((n) => {
+      if (n !== fold) n.remove();
+    });
+  }
   const p = plan || row._plan || null;
   const meta = (runMeta && typeof runMeta === 'object') ? runMeta : (row._runMeta || null);
   if (meta) row._runMeta = meta;
   let planCard = (row._planCard && row._planCard.isConnected)
     ? row._planCard : wrap.querySelector('.plan-card');
   const streaming = row.dataset && row.dataset.live === '1' && !row._streamDone;
+  // 收尾重排会移除实时过程折叠（计划卡可能随旧折叠一起被删）：有计划数据就重建一张，
+  // 否则计划卡会在收尾后从消息里消失，直到切会话 / 刷新才回来。
+  if (!planCard && p && Array.isArray(p.steps) && p.steps.length && typeof buildPlanCard === 'function') {
+    planCard = buildPlanCard(p, true);
+    row._planCard = planCard;
+    wrap.appendChild(planCard);
+  }
   if (!fold && !streaming && planCard && p && Array.isArray(p.steps) && p.steps.length) {
     fold = buildPlanOnlyFold(row, planCard, p, meta);
     // 先按计划卡原位置挂折叠，再由下方统一把卡片移进抽屉；
@@ -1849,9 +1767,7 @@ function applyRunEnvelope(row, plan, runMeta) {
   }
   let phases = runPhasesFromMeta(meta);
   if (!phases.length) phases = p ? runPhasesFromPlan(p) : [];
-  if (!phases.length && flow) {
-    phases = runPhasesFromFlow(flow, fold.classList.contains('running'));
-  }
+  if (!phases.length && flow) phases = runPhasesFromFlow(flow, fold.classList.contains('running'));
   renderRunPhases(fold, phases);
   applyRecoveredToolStyle(fold);
   syncRunMetaLine(fold);

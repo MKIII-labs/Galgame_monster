@@ -5,7 +5,6 @@
  * 是否需要写前读 / 写后自检 / 格式化 / 并发预取」这些散落在 chat、approvals
  * 里的集合，避免新增工具时多处漏改。
  */
-
 interface ToolMeta {
   /** 会修改文件内容或目录结构（走写入审批）。 */
   write?: boolean;
@@ -30,61 +29,34 @@ interface ToolMeta {
   /** 走扩展工具桥（runExtraTool）的写工具。 */
   extraWrite?: boolean;
 }
-
 const META: Record<string, ToolMeta> = {
   // 写入
   write_file: { write: true, readBeforeWrite: true, selfCheck: true, format: true },
   edit_file: { write: true, readBeforeWrite: true, selfCheck: true, format: true },
   multi_edit: { write: true, readBeforeWrite: true, selfCheck: true, format: true },
   apply_patch: { write: true, readBeforeWrite: true, selfCheck: true, format: true },
-  notebook_edit: { write: true, readBeforeWrite: true, selfCheck: true },
-  move_file: { write: true, selfCheck: true },
-  make_dir: { write: true },
-  copy_file: { write: true },
-  delete_file: { write: true },
-  download_file: { write: true },
-  doc_create: { write: true, extraWrite: true },
-  asset_convert: { write: true, extraWrite: true },
-  asset_atlas: { write: true, extraWrite: true },
-  asset_inline: { write: true, extraWrite: true },
-  lsp_rename: { write: true, extraWrite: true },
-  recover_file: { write: true },
-
+  notebook_edit: { write: true, readBeforeWrite: true, selfCheck: true }, move_file: { write: true, selfCheck: true },
+  make_dir: { write: true }, copy_file: { write: true }, delete_file: { write: true }, download_file: { write: true },
+  doc_create: { write: true, extraWrite: true }, asset_convert: { write: true, extraWrite: true },
+  asset_atlas: { write: true, extraWrite: true }, asset_inline: { write: true, extraWrite: true },
+  lsp_rename: { write: true, extraWrite: true }, recover_file: { write: true },
   // Git
-  git_status: { gitRead: true, prefetch: true },
-  git_diff: { gitRead: true, prefetch: true },
-  git_log: { gitRead: true, prefetch: true },
-  git_commit: { gitWrite: true },
-  split_commit: { gitWrite: true },
-
+  git_status: { gitRead: true, prefetch: true }, git_diff: { gitRead: true, prefetch: true },
+  git_log: { gitRead: true, prefetch: true }, git_commit: { gitWrite: true }, split_commit: { gitWrite: true },
   // 命令
-  run_command: { run: true },
-  shell: { shell: true },
-
+  run_command: { run: true }, shell: { shell: true },
   // 只读 / 预取 / 验收
-  list_dir: { prefetch: true, reviewRead: true },
-  read_file: { prefetch: true, reviewRead: true },
-  read_files: { prefetch: true, reviewRead: true },
-  search_files: { prefetch: true, reviewRead: true },
-  search_code: { prefetch: true },
-  repo_map: { prefetch: true },
-  code_context: { prefetch: true },
-  impact: { prefetch: true },
-  check_code: { prefetch: true },
-  list_steps: { prefetch: true },
-  find_symbol: { prefetch: true },
-  render_check: { reviewRead: true },
-  visual_check: { reviewRead: true },
-  render_views: { reviewRead: true },
-  see_image: { reviewRead: true },
-  image_compare: { reviewRead: true },
+  list_dir: { prefetch: true, reviewRead: true }, read_file: { prefetch: true, reviewRead: true },
+  read_files: { prefetch: true, reviewRead: true }, search_files: { prefetch: true, reviewRead: true },
+  search_code: { prefetch: true }, repo_map: { prefetch: true }, code_context: { prefetch: true },
+  impact: { prefetch: true }, check_code: { prefetch: true }, list_steps: { prefetch: true },
+  find_symbol: { prefetch: true }, render_check: { reviewRead: true }, visual_check: { reviewRead: true },
+  render_views: { reviewRead: true }, see_image: { reviewRead: true }, image_compare: { reviewRead: true },
   image_analyze: { reviewRead: true },
 };
-
 function pick(flag: keyof ToolMeta): Set<string> {
   return new Set(Object.entries(META).filter(([, v]) => v[flag]).map(([k]) => k));
 }
-
 export const WRITE_TOOLS = pick("write");
 export const READ_BEFORE_WRITE = pick("readBeforeWrite");
 export const SELF_CHECK_TOOLS = pick("selfCheck");

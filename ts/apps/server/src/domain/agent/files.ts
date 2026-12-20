@@ -25,9 +25,7 @@ import {
   SNAP_AFTER_MAX, listUndoItems, redoToken, undoLimit, undoToken,
 } from "./undoStore.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const MAX_READ_FILE_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
 const MAX_READ_FILES = 16;
@@ -36,15 +34,12 @@ const READ_DOC_TOOL = join(import.meta.dir, "../../../../../tools/read_doc.ts");
 const MAX_SEARCH_PER_FILE = 5;
 const MAX_SEARCH_CONTEXT = 5;
 const MAX_SEARCH_FILES = 80;
-
 // 同回合重复读去重：key = sandbox + 文件 + 回合标识，value = [版本, 回合标识]。
 const READ_SEEN = new Map<string, [string, string]>();
 const READ_SEEN_MAX = 4096;
-
 function readSeenKey(root: unknown, p: string, turnKey: string): string {
   return `${realPath(String(root ?? ""))}\u0000${p}\u0000${turnKey}`;
 }
-
 function fileVer(p: string): string | null {
   try {
     const st = statSync(p);
@@ -53,7 +48,6 @@ function fileVer(p: string): string | null {
     return null;
   }
 }
-
 /** 同会话同回合、文件版本没变、且上次给过全文 → 只回一行提示。 */
 export function repeatReadStub(root: unknown, args: unknown, turnKey: string): string {
   const a = isDict(args) ? args : {};
@@ -77,7 +71,6 @@ export function repeatReadStub(root: unknown, args: unknown, turnKey: string): s
   return `文件未变化：${relPath(root, p)}（${fmtSize(size)}，本回合已读过，正文仍在上下文里）。`
     + "要看别的区间请带 start / limit；要无行号原文请加 raw=true。";
 }
-
 /** 记录「这个文件的全文已经给过模型了」（同回合内有效）。 */
 export function noteFullRead(root: unknown, args: unknown, turnKey: string): void {
   const a = isDict(args) ? args : {};
@@ -99,26 +92,19 @@ export function noteFullRead(root: unknown, args: unknown, turnKey: string): voi
     READ_SEEN.delete(first);
   }
 }
-
-const TEXT_EXT = new Set([
-  ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
+const TEXT_EXT = new Set([".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
   ".log", ".ini", ".conf", ".env", ".html", ".htm", ".xml", ".css", ".js", ".mjs",
   ".ts", ".tsx", ".jsx", ".py", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".go",
-  ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift",
-]);
-
+  ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift", ]);
 const RICH_DOC_EXT = new Set([".pdf", ".docx", ".xlsx", ".xlsm", ".pptx"]);
 const LEGACY_OFFICE_EXT = new Set([".doc", ".xls", ".ppt"]);
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function intArg(v: unknown, fallback: number): number {
   const n = Number(String(v ?? "").trim());
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 /** 按 Unicode 码点排序（Python sorted 的默认口径）。 */
 function compareCodePoints(a: string, b: string): number {
   const ia = a[Symbol.iterator]();
@@ -132,12 +118,10 @@ function compareCodePoints(a: string, b: string): number {
     if (ca !== cb) return ca - cb;
   }
 }
-
 interface ToolResult {
   text: string;
   undo: null;
 }
-
 /** 列出目录内容（返回文本，未做工具协议包装）。 */
 export function listDir(root: unknown, args: unknown, allowOutside = false): ToolResult {
   const a = isDict(args) ? args : {};
@@ -148,7 +132,9 @@ export function listDir(root: unknown, args: unknown, allowOutside = false): Too
     return { text: "不是目录：" + relPath(root, p), undo: null };
   }
   const rootReal = root ? realPath(String(root)) : "";
-  const outside = !root || (Boolean(allowOutside) && !(p === rootReal || p.startsWith(rootReal + "\\")));
+  const insideRoot = p === rootReal || p.startsWith(rootReal + sep)
+    || p.startsWith(rootReal + "/") || p.startsWith(rootReal + "\\");
+  const outside = !root || (Boolean(allowOutside) && !insideRoot);
   const rows: string[] = [];
   let names: string[] = [];
   try {
@@ -186,7 +172,6 @@ export function listDir(root: unknown, args: unknown, allowOutside = false): Too
     + `（共 ${rows.length} 项${outside ? "，沙箱外：以下为绝对路径" : ""}）`;
   return { text: head + "\n" + (rows.length ? rows.join("\n") : "（空）"), undo: null };
 }
-
 /** 读取文件（带行号；单次最多 1MB）。 */
 export function readFile(root: unknown, args: unknown, allowOutside = false): ToolResult {
   const a = isDict(args) ? args : {};
@@ -217,10 +202,7 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
       const r = Bun.spawnSync({
         cmd: page > 0
           ? [process.execPath, READ_DOC_TOOL, p, String(page)]
-          : [process.execPath, READ_DOC_TOOL, p],
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 30_000,
+          : [process.execPath, READ_DOC_TOOL, p], stdout: "pipe", stderr: "pipe", timeout: 30_000,
       });
       if (r.exitCode !== 0) {
         return { text: `❌ 读取 ${label} 失败：${(r.stderr.toString() || "").slice(-300)}`, undo: null };
@@ -234,8 +216,7 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
       return {
         text: `❌ 无法从这个 ${label} 提取文本：${String(parsed.warn || "未知原因")}\n`
           + "提示：若它是**扫描件 / 纯图片文档**，改用 doc_read 并传 pages（如 \"289-292\"）"
-          + "按页 OCR；也可以让用户在输入框用「附件」上传该文件。",
-        undo: null,
+          + "按页 OCR；也可以让用户在输入框用「附件」上传该文件。", undo: null,
       };
     }
     if (page > 0) {
@@ -267,22 +248,19 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
       + `${limit ? `（${chunk.length} 行）` : ""}：`;
     return {
       text: head + "\n" + body + "\n\n注意：行号只是为了方便你定位；"
-        + "文档很长时可再用 start / limit 分段读。",
-      undo: null,
+        + "文档很长时可再用 start / limit 分段读。", undo: null,
     };
   }
   if (LEGACY_OFFICE_EXT.has(ext)) {
     return {
       text: `❌ 不支持旧版 Office 格式（${ext}）。请让用户另存为 .docx / .xlsx / .pdf，`
-        + "或在输入框用「附件」上传。",
-      undo: null,
+        + "或在输入框用「附件」上传。", undo: null,
     };
   }
   if (!TEXT_EXT.has(ext) && looksBinary(p)) {
     return {
       text: `❌ 这是二进制文件（${ext || "无扩展名"}），不能按文本读。图片请用 vision 相关工具，`
-        + "文档请让用户在输入框用「附件」上传。",
-      undo: null,
+        + "文档请让用户在输入框用「附件」上传。", undo: null,
     };
   }
   const { text, enc, size, truncated } = readTextFile(p, MAX_READ_FILE_BYTES);
@@ -304,8 +282,7 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
             return {
               text: `文件大纲：${relp}（共 ${lines.length} 行，${fmtSize(size)}）。`
                 + "下面是符号与起始行号；看某一节请用 read_file(path=..., start=行号, limit=行数)。\n"
-                + ol,
-              undo: null,
+                + ol, undo: null,
             };
           }
         }
@@ -323,7 +300,6 @@ export function readFile(root: unknown, args: unknown, allowOutside = false): To
   const tip = "\n注意：行号只是为了方便你定位，edit_file 的 old 参数必须用不含行号的原文。";
   return { text: head + "\n" + body + tip, undo: null };
 }
-
 /** 批量读取：一次返回多个文件，减少「一轮只读一个」的往返。 */
 export function readFiles(root: unknown, args: unknown, allowOutside = false): ToolResult {
   const a = isDict(args) ? args : {};
@@ -349,7 +325,6 @@ export function readFiles(root: unknown, args: unknown, allowOutside = false): T
   }
   return { text: out.join("\n\n"), undo: null };
 }
-
 /** glob → 匹配相对路径的正则：** 跨目录，* 不跨 /（对齐 _glob_to_regex）。 */
 export function globToRegex(pat: string): RegExp {
   const p = String(pat ?? "").replace(/\\/g, "/").trim();
@@ -375,7 +350,6 @@ export function globToRegex(pat: string): RegExp {
   }
   return new RegExp("^" + out + "$");
 }
-
 /** 按内容正则 / 文件名 glob 搜索（对齐 _t_search_files）。 */
 export function searchFiles(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
@@ -394,10 +368,7 @@ export function searchFiles(root: unknown, args: unknown): ToolResult {
   }
   const globRx = globpat ? globToRegex(globpat) : null;
   const context = Math.max(0, Math.min(intArg(a["context"] ?? 0, 0), MAX_SEARCH_CONTEXT));
-  const perFile = Math.max(
-    1,
-    Math.min(intArg(a["max_per_file"] ?? MAX_SEARCH_PER_FILE, MAX_SEARCH_PER_FILE), 50),
-  );
+  const perFile = Math.max(1, Math.min(intArg(a["max_per_file"] ?? MAX_SEARCH_PER_FILE, MAX_SEARCH_PER_FILE), 50),);
   const countOnly = Boolean(a["count_only"]);
   const sub = str(a["path"]).trim();
   let entries: Iterable<{ dir: string; files: string[] }>;
@@ -499,19 +470,14 @@ export function searchFiles(root: unknown, args: unknown): ToolResult {
   if (!blocks.length) return { text: `没有匹配（搜索范围：${String(root)}）`, undo: null };
   return {
     text: `共 ${total} 处命中，涉及 ${perFileCounts.length} 个文件；下面最多列 ${MAX_SEARCH_HITS} 处：\n`
-      + blocks.join("\n\n"),
-    undo: null,
+      + blocks.join("\n\n"), undo: null,
   };
 }
-
 // ---------------------------------------------------------------- 语义检索 / 符号
-
-const SYMBOL_EXTS = new Set([
-  ".py", ".pyw", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
+const SYMBOL_EXTS = new Set([".py", ".pyw", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
   ".go", ".rs", ".java", ".kt", ".kts", ".c", ".h", ".cc", ".cpp", ".cxx",
   ".hpp", ".cs", ".rb", ".php", ".lua", ".swift", ".dart", ".scala", ".sh", ".ps1",
-  ".sql", ".html", ".css", ".scss", ".less",
-]);
+  ".sql", ".html", ".css", ".scss", ".less", ]);
 const SYMBOL_MAX_FILES = 800;
 const SYMBOL_MAX_BYTES = 512 * 1024;
 const SYMBOL_REF_LIMIT = 40;
@@ -519,11 +485,9 @@ const SYMBOL_PER_FILE_REFS = 3;
 const CODE_CONTEXT_CHARS = 9000;
 const CODE_CONTEXT_REFS = 12;
 const CODE_IDENT_RE = /^[A-Za-z_$][\w$.:]{2,80}$/;
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 /** 对齐 app/agent/base.py 的 _symbol_def_re。 */
 function symbolDefRegex(name: string): RegExp {
   const esc = escapeRegExp(name);
@@ -544,43 +508,34 @@ function symbolDefRegex(name: string): RegExp {
   ];
   return new RegExp(pats.join("|"), "m");
 }
-
 /** 语义检索（本地索引）：对齐 tools_files._t_search_code。 */
 export function searchCode(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
   const q = str(a["query"]).trim();
   if (!q) return { text: "请提供 query：用一句自然语言描述你要找的代码或逻辑。", undo: null };
   const limit = Math.max(1, Math.min(intArg(a["limit"] || 6, 6), 10));
-  return renderSearch(
-    searchItems(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,
-  );
+  return renderSearch(searchItems(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,);
 }
-
 /** 主聊天 / 异步链路用：向量模型可用时走语义 + 关键词混合检索。 */
 export async function searchCodeAsync(root: unknown, args: unknown): Promise<ToolResult> {
   const a = isDict(args) ? args : {};
   const q = str(a["query"]).trim();
   if (!q) return { text: "请提供 query：用一句自然语言描述你要找的代码或逻辑。", undo: null };
   const limit = Math.max(1, Math.min(intArg(a["limit"] || 6, 6), 10));
-  return renderSearch(
-    await searchItemsAsync(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,
-  );
+  return renderSearch(await searchItemsAsync(root, q, { limit, path: a["path"], pattern: a["pattern"] }), q,);
 }
-
 function renderSearch(res: Dict, q: string): ToolResult {
   const err = str(res["error"]).trim();
   if (err) return { text: `代码检索不可用：${err}`, undo: null };
   if (res["building"]) {
     return {
-      text: "代码库索引正在后台构建。完成后可重试，或先用 search_files 按关键字查找。",
-      undo: null,
+      text: "代码库索引正在后台构建。完成后可重试，或先用 search_files 按关键字查找。", undo: null,
     };
   }
   const items = Array.isArray(res["items"]) ? (res["items"] as Dict[]) : [];
   if (!items.length) {
     return {
-      text: "代码检索没有找到足够相关的内容。可以换一种说法，或改用 search_files 按关键字查找。",
-      undo: null,
+      text: "代码检索没有找到足够相关的内容。可以换一种说法，或改用 search_files 按关键字查找。", undo: null,
     };
   }
   const kind = res["semantic"] ? "向量 + 关键词" : "关键词索引";
@@ -594,17 +549,14 @@ function renderSearch(res: Dict, q: string): ToolResult {
   });
   return { text: [head, ...blocks].join("\n\n"), undo: null };
 }
-
 /** 仓库结构图：对齐 tools_files._t_repo_map。 */
 export function repoMap(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
   const maxFiles = intArg(a["max_files"] || REPO_MAP_MAX_FILES, REPO_MAP_MAX_FILES);
   return {
-    text: buildRepoMap(root, str(a["path"]).trim(), maxFiles),
-    undo: null,
+    text: buildRepoMap(root, str(a["path"]).trim(), maxFiles), undo: null,
   };
 }
-
 /** 按符号名找定义与引用（轻量 LSP）：对齐 _t_find_symbol。 */
 export function findSymbol(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
@@ -623,7 +575,6 @@ export function findSymbol(root: unknown, args: unknown): ToolResult {
   } catch {
     return { text: `❌ 路径不存在：${sub || "."}`, undo: null };
   }
-
   const defRe = symbolDefRegex(name);
   const refRe = new RegExp(`\\b${escapeRegExp(name)}\\b`);
   const targets: string[] = [];
@@ -666,12 +617,10 @@ export function findSymbol(root: unknown, args: unknown): ToolResult {
       }
     }
   }
-
   if (!defs.length && !refs.length) {
     return {
       text: `在 ${files} 个文件里没有找到符号「${name}」。可以换用 search_files 按正则搜，`
-        + "或先用 search_code 做语义检索。",
-      undo: null,
+        + "或先用 search_code 做语义检索。", undo: null,
     };
   }
   const lines = [
@@ -689,7 +638,6 @@ export function findSymbol(root: unknown, args: unknown): ToolResult {
   }
   return { text: lines.join("\n"), undo: null };
 }
-
 /** 一次给全上下文：定义 / 引用 / 测试 / 语义片段（对齐 _t_code_context）。 */
 export function codeContext(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
@@ -700,7 +648,6 @@ export function codeContext(root: unknown, args: unknown): ToolResult {
   if (!sym && CODE_IDENT_RE.test(q)) sym = q;
   const rootStr = str(root);
   const parts: string[] = [];
-
   if (sym) {
     const got = codesymLookup(rootStr, sym, sub);
     const rows = [
@@ -730,17 +677,14 @@ export function codeContext(root: unknown, args: unknown): ToolResult {
     }
     parts.push(rows.join("\n"));
   }
-
   if (q) {
     const frag = searchCode(root, { query: q, limit: 4 }).text;
     parts.push("【语义片段】\n" + frag);
   }
-
   if (sym || sub) {
     const tests = codesymTests(rootStr, sym || sub);
     if (tests.length) parts.push("【相关测试】\n  " + tests.join("\n  "));
   }
-
   let text = parts.join("\n\n");
   if (text.length > CODE_CONTEXT_CHARS) {
     text = text.slice(0, CODE_CONTEXT_CHARS)
@@ -748,7 +692,6 @@ export function codeContext(root: unknown, args: unknown): ToolResult {
   }
   return { text, undo: null };
 }
-
 /** 变更影响分析：对齐 _t_impact（非 py/js 支持文件降级为正则检索）。 */
 export function impactTool(root: unknown, args: unknown): ToolResult {
   const a = isDict(args) ? args : {};
@@ -768,22 +711,17 @@ export function impactTool(root: unknown, args: unknown): ToolResult {
   }
   return {
     text: "该语言暂无影响分析；可用 read(action=search, pattern=...) 搜符号名，"
-      + "或 code(action=find) 找定义。",
-    undo: null,
+      + "或 code(action=find) 找定义。", undo: null,
   };
 }
-
 /** 非主对话里 read_tool_result 的固定提示（对齐 _t_read_tool_result）。 */
 export function readToolResultNotice(): ToolResult {
   return {
     text: "❌ read_tool_result 只能在主对话里使用："
-      + "工具结果句柄按请求隔离，其他场景请直接重新读一次文件。",
-    undo: null,
+      + "工具结果句柄按请求隔离，其他场景请直接重新读一次文件。", undo: null,
   };
 }
-
 // ---------------------------------------------------------------- 写后快照恢复 / 步骤
-
 /** 快照路径 → 沙箱内相对路径；沙箱外返回 ""。 */
 function recoverRel(root: unknown, p: string): string {
   try {
@@ -795,14 +733,12 @@ function recoverRel(root: unknown, p: string): string {
     return "";
   }
 }
-
 function fmtLocalTime(tsSeconds: number): string {
   const d = new Date((Number(tsSeconds) || 0) * 1000);
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
     + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
-
 /** 从写后快照恢复丢失文件；只允许写回当前沙箱（对齐 _t_recover_file）。 */
 export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): ToolResult {
   const a = isDict(args) ? args : {};
@@ -813,7 +749,6 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
   const rel = str(a["path"]).trim();
   const force = Boolean(a["force"]);
   const dry = Boolean(a["dry_run"]);
-
   const items = listUndoItems(sid);
   const latest = new Map<string, { token: string; ts: number; label: string; data: Buffer }>();
   for (const item of items) {
@@ -829,11 +764,9 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
   if (!latest.size) {
     return {
       text: "没有找到写后快照。先用 list_steps 查看本次会话的写操作；"
-        + "如果步骤已被清除，无法从这里恢复。",
-      undo: null,
+        + "如果步骤已被清除，无法从这里恢复。", undo: null,
     };
   }
-
   let picked = latest;
   if (rel) {
     let want: string;
@@ -860,11 +793,9 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
       };
     }
   }
-
   if (!rel && !token) {
     const rows: string[] = [];
-    const sorted = [...picked.entries()]
-      .sort((x, y) => (y[1].ts || 0) - (x[1].ts || 0));
+    const sorted = [...picked.entries()].sort((x, y) => (y[1].ts || 0) - (x[1].ts || 0));
     for (const [p, info] of sorted) {
       const r = recoverRel(root, p);
       if (!r) continue;
@@ -877,11 +808,9 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
     if (!rows.length) return { text: "写后快照都在沙箱外，无法恢复。", undo: null };
     return {
       text: `可恢复的写后快照（${picked.size} 个文件，最多列 40 个）：\n${rows.join("\n")}\n\n`
-        + "用 recover_file(path=...) 恢复单个文件；token=... 恢复某一步全部文件。",
-      undo: null,
+        + "用 recover_file(path=...) 恢复单个文件；token=... 恢复某一步全部文件。", undo: null,
     };
   }
-
   const done: string[] = [];
   const skipped: string[] = [];
   const dryRows: string[] = [];
@@ -930,7 +859,6 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
       skipped.push(`${r}（写入失败：${(e as Error).message}）`);
     }
   }
-
   if (dry) {
     return { text: `将恢复 ${dryRows.length} 个文件：\n${dryRows.map((x) => "  " + x).join("\n")}`, undo: null };
   }
@@ -943,7 +871,6 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
   }
   return { text: lines.length ? lines.join("\n\n") : "没有可恢复的文件。", undo: null };
 }
-
 /** 列出本次会话的写操作步骤（对齐 _t_list_steps）。 */
 export function listStepsTool(root: unknown, args: unknown = {}, caps: unknown = {}): ToolResult {
   void args;
@@ -964,9 +891,7 @@ export function listStepsTool(root: unknown, args: unknown = {}, caps: unknown =
       } catch {
         /* ignore */
       }
-      if ("after_existed" in op && op.after_existed && !existsSync(op.path)) {
-        missing.push(relPath(root, op.path));
-      }
+      if ("after_existed" in op && op.after_existed && !existsSync(op.path)) missing.push(relPath(root, op.path));
     }
     const suffix = missing.length
       ? `  ⚠ 文件已丢失（用 recover_file 恢复）：${missing.slice(0, 3).join("、")}`
@@ -977,7 +902,6 @@ export function listStepsTool(root: unknown, args: unknown = {}, caps: unknown =
   lines.push("\n撤销：undo_step(token)；重做：redo_step(token)；文件丢失：recover_file(path=...)。");
   return { text: lines.join("\n"), undo: null };
 }
-
 /** 撤销一步写操作（对齐 _t_undo_step）。 */
 export function undoStep(root: unknown, args: unknown, caps: unknown = {}): ToolResult {
   const a = isDict(args) ? args : {};
@@ -990,22 +914,18 @@ export function undoStep(root: unknown, args: unknown, caps: unknown = {}): Tool
     const missing: string[] = [];
     for (const op of item.ops) {
       if (!("path" in op) || !op.path) continue;
-      if ("after_existed" in op && op.after_existed && !existsSync(op.path)) {
-        missing.push(relPath(root, op.path));
-      }
+      if ("after_existed" in op && op.after_existed && !existsSync(op.path)) missing.push(relPath(root, op.path));
     }
     if (missing.length) {
       return {
         text: `⚠ 这一步涉及的文件已经不在磁盘上：${missing.slice(0, 5).join("、")}。\n`
-          + "undo_step 只能撤销、不能恢复写后内容；请改用 recover_file(path=...) 从写后快照恢复。",
-        undo: null,
+          + "undo_step 只能撤销、不能恢复写后内容；请改用 recover_file(path=...) 从写后快照恢复。", undo: null,
       };
     }
   }
   if (undoToken(token)) return { text: `已撤销 ${token}。`, undo: null };
   return { text: `撤销失败：${token} 不存在、已经撤销过，或超出保留条数。`, undo: null };
 }
-
 /** 重做一步已撤销的写操作（对齐 _t_redo_step）。 */
 export function redoStep(root: unknown, args: unknown, caps: unknown = {}): ToolResult {
   void root;
@@ -1016,7 +936,6 @@ export function redoStep(root: unknown, args: unknown, caps: unknown = {}): Tool
   if (redoToken(token)) return { text: `已重做 ${token}。`, undo: null };
   return {
     text: `重做失败：${token} 不存在，或它没有被撤销过。`
-      + "（删除 / 移动类操作没有写后快照，无法重做）",
-    undo: null,
+      + "（删除 / 移动类操作没有写后快照，无法重做）", undo: null,
   };
 }

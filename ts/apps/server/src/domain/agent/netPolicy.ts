@@ -5,9 +5,7 @@
  * 只作用于 fetch_url / download_file 这类「Agent 主动联网取内容」的工具。
  */
 import { loadConfig } from "../config.ts";
-
 type Dict = Record<string, unknown>;
-
 function normHost(value: unknown): string {
   let s = String(value ?? "").trim().toLowerCase();
   if (!s) return "";
@@ -23,14 +21,11 @@ function normHost(value: unknown): string {
   if (s.startsWith("*.")) s = s.slice(2);
   return s.replace(/^\.+|\.+$/g, "");
 }
-
 /** 当前白名单（去重后的主机名列表）；空列表表示不限制。 */
 function allowlist(conf: Dict | null = null): string[] {
   const cfg = conf ?? (loadConfig() as Dict);
   let raw = cfg["agent_net_allow"] ?? [];
-  if (typeof raw === "string") {
-    raw = raw.replace(/,/g, "\n").split(/\r?\n/);
-  }
+  if (typeof raw === "string") raw = raw.replace(/,/g, "\n").split(/\r?\n/);
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const item of raw) {
@@ -39,7 +34,6 @@ function allowlist(conf: Dict | null = null): string[] {
   }
   return out;
 }
-
 /** 返回 "" 表示放行，否则是拒绝原因（给模型看的文案）。 */
 function checkHost(host: unknown, conf: Dict | null = null): string {
   const allow = allowlist(conf);
@@ -52,7 +46,6 @@ function checkHost(host: unknown, conf: Dict | null = null): string {
   return `域名不在白名单：${h}（可在「设置 → Agent → 网络域名白名单」添加，`
     + "留空 = 不限制）";
 }
-
 /** 对完整 URL 做白名单校验；返回 "" 表示放行。 */
 export function checkUrl(url: unknown, conf: Dict | null = null): string {
   let host = "";
@@ -64,4 +57,3 @@ export function checkUrl(url: unknown, conf: Dict | null = null): string {
   }
   return checkHost(host, conf);
 }
-

@@ -20,8 +20,7 @@ import {
   PreviewTargetError, previewRel, quoteRel, startDevPreview, startPreview, stopPreview,
 } from "../domain/preview.ts";
 import {
-  changedLines, diagnosticsItems, gotoItems, hoverText, lspAvailable,
-  renamePlan, symbolItems,
+  changedLines, diagnosticsItems, gotoItems, hoverText, lspAvailable, renamePlan, symbolItems,
 } from "../domain/lsp.ts";
 import {
   dropTerminal, getTerminal, startTerminal, TerminalError,
@@ -39,31 +38,22 @@ import {
 import { jsonResponse } from "../http.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import { route } from "../router.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 interface Guard {
   sid: string;
   sandbox: string;
 }
-
 function guard(body: Dict): Guard | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   const row = s as unknown as Dict;
   return { sid: String(row["id"] ?? ""), sandbox: cleanSandbox(row["sandbox"]) };
 }
-
 /** 解析 body.path 到沙箱内的绝对路径；失败返回响应。 */
-function resolveTarget(
-  h: { req: Request },
-  g: Guard,
-  body: Dict,
-): { abs: string; rel: string } | Response {
+function resolveTarget(h: { req: Request }, g: Guard, body: Dict,): { abs: string; rel: string } | Response {
   const rel = str(body["path"]).trim();
   if (!rel) {
     return jsonResponse({ ok: false, error: "缺少 path", items: [] }, 400, h.req);
@@ -86,7 +76,6 @@ function resolveTarget(
   }
   return { abs, rel: relPath(g.sandbox, abs) };
 }
-
 route("/api/ide/tools/status")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -94,7 +83,6 @@ route("/api/ide/tools/status")(async (h) => {
   if (body["force"]) clearToolCache();
   return jsonResponse({ ok: true, tools: toolchainStatus() }, 200, h.req);
 });
-
 route("/api/ide/py/lint")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -105,7 +93,6 @@ route("/api/ide/py/lint")(async (h) => {
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "ruff" }, 200, h.req);
 });
-
 route("/api/ide/c/check")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -116,7 +103,6 @@ route("/api/ide/c/check")(async (h) => {
   if (items === null) return jsonResponse({ ok: false, items: [], error: why }, 200, h.req);
   return jsonResponse({ ok: true, items, engine: "gcc" }, 200, h.req);
 });
-
 route("/api/ide/c/build")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -124,15 +110,12 @@ route("/api/ide/c/build")(async (h) => {
   const t = resolveTarget(h, g, body);
   if (t instanceof Response) return t;
   if (!C_EXTS.includes(extname(t.rel).toLowerCase())) {
-    return jsonResponse(
-      { ok: false, error: "只能构建 .c / .cpp 文件", errors: [] }, 400, h.req,
-    );
+    return jsonResponse({ ok: false, error: "只能构建 .c / .cpp 文件", errors: [] }, 400, h.req,);
   }
   const res = await buildC(t.rel, g.sandbox);
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
-
 route("/api/ide/format")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -155,7 +138,6 @@ route("/api/ide/format")(async (h) => {
   invalidateTree(g.sandbox);
   return jsonResponse({ ok: true, token, note }, 200, h.req);
 });
-
 route("/api/ide/replace")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -174,30 +156,17 @@ route("/api/ide/replace")(async (h) => {
   }
   try {
     const res = replaceInSandbox({
-      sid: g.sid,
-      sandbox: g.sandbox,
-      query,
-      regex: Boolean(body["regex"]),
-      caseSensitive,
-      replacement: str(body["replacement"]),
-      glob: str(body["glob"]),
-      dryRun: body["dry_run"] !== false,
+      sid: g.sid, sandbox: g.sandbox, query, regex: Boolean(body["regex"]), caseSensitive,
+      replacement: str(body["replacement"]), glob: str(body["glob"]), dryRun: body["dry_run"] !== false,
     });
     return jsonResponse(res, 200, h.req);
   } catch (e) {
     return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
   }
 });
-
 // ---------------------------------------------------------------- LSP（pyright）
-
 /** LSP 路由只做沙箱解析，文件是否存在交给 lsp 模块判断（与 Python 一致）。 */
-function lspTarget(
-  h: { req: Request },
-  g: Guard,
-  body: Dict,
-  extra: Dict = {},
-): { abs: string } | Response {
+function lspTarget(h: { req: Request }, g: Guard, body: Dict, extra: Dict = {},): { abs: string } | Response {
   const rel = str(body["path"]).trim();
   if (!rel) {
     return jsonResponse({ ok: false, error: "缺少 path", ...extra }, 400, h.req);
@@ -209,16 +178,12 @@ function lspTarget(
     return jsonResponse({ ok: false, error: msg, ...extra }, 400, h.req);
   }
 }
-
 route("/api/ide/lsp/status")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
-  return jsonResponse(
-    { ok: true, available: lspAvailable(), root: g.sandbox }, 200, h.req,
-  );
+  return jsonResponse({ ok: true, available: lspAvailable(), root: g.sandbox }, 200, h.req,);
 });
-
 route("/api/ide/lsp/diagnostics")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -228,7 +193,6 @@ route("/api/ide/lsp/diagnostics")(async (h) => {
   const [items, why] = await diagnosticsItems(g.sandbox, t.abs);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-
 route("/api/ide/lsp/symbols")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -238,32 +202,25 @@ route("/api/ide/lsp/symbols")(async (h) => {
   const [items, why] = await symbolItems(g.sandbox, t.abs);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-
 route("/api/ide/lsp/goto")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   const t = lspTarget(h, g, body, { items: [] });
   if (t instanceof Response) return t;
-  const [items, why] = await gotoItems(
-    g.sandbox, String(body["kind"] ?? "definition"), t.abs,
-    body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),
-  );
+  const [items, why] = await gotoItems(g.sandbox, String(body["kind"] ?? "definition"), t.abs,
+    body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),);
   return jsonResponse({ ok: !why, items, error: why }, 200, h.req);
 });
-
 route("/api/ide/lsp/hover")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   const t = lspTarget(h, g, body, { text: "" });
   if (t instanceof Response) return t;
-  const [text, why] = await hoverText(
-    g.sandbox, t.abs, body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),
-  );
+  const [text, why] = await hoverText(g.sandbox, t.abs, body["line"] ?? 1, body["col"] ?? 0, str(body["symbol"]),);
   return jsonResponse({ ok: Boolean(text), text, error: why }, 200, h.req);
 });
-
 route("/api/ide/lsp/rename")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -279,9 +236,7 @@ route("/api/ide/lsp/rename")(async (h) => {
     const msg = e instanceof SandboxError ? e.message : (e as Error).message;
     return jsonResponse({ ok: false, error: msg }, 400, h.req);
   }
-  const [files, note] = await renamePlan(
-    g.sandbox, abs, body["line"] ?? 1, str(body["symbol"]), newName,
-  );
+  const [files, note] = await renamePlan(g.sandbox, abs, body["line"] ?? 1, str(body["symbol"]), newName,);
   if (!files || !files.length) {
     return jsonResponse({ ok: false, error: note, files: [], count: 0 }, 200, h.req);
   }
@@ -313,23 +268,16 @@ route("/api/ide/lsp/rename")(async (h) => {
   }
   invalidateTree(g.sandbox);
   const token = registerUndo(g.sid, undoOps, "重命名为 " + newName, g.sandbox);
-  return jsonResponse(
-    { ok: true, files: written, count: written.length, token, note }, 200, h.req,
-  );
+  return jsonResponse({ ok: true, files: written, count: written.length, token, note }, 200, h.req,);
 });
-
 // ---------------------------------------------------------------- LaTeX
-
 route("/api/ide/tex/status")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   const [exe, kind] = findEngine(loadConfig());
-  return jsonResponse(
-    { ok: true, engine: exe, kind, available: Boolean(exe) }, 200, h.req,
-  );
+  return jsonResponse({ ok: true, engine: exe, kind, available: Boolean(exe) }, 200, h.req,);
 });
-
 route("/api/ide/tex/build")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -350,7 +298,6 @@ route("/api/ide/tex/build")(async (h) => {
   if (res["ok"]) invalidateTree(g.sandbox);
   return jsonResponse(res, 200, h.req);
 });
-
 route("/api/ide/tex/clean")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -368,7 +315,6 @@ route("/api/ide/tex/clean")(async (h) => {
   invalidateTree(g.sandbox);
   return jsonResponse({ ok: true, removed, count: removed.length }, 200, h.req);
 });
-
 route("/api/ide/tex/outline")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -384,13 +330,9 @@ route("/api/ide/tex/outline")(async (h) => {
     const msg = e instanceof SandboxError ? e.message : (e as Error).message;
     return jsonResponse({ ok: false, error: msg, items: [] }, 400, h.req);
   }
-  return jsonResponse(
-    { ok: true, items: outlineLatex(g.sandbox, relPath(g.sandbox, abs)) }, 200, h.req,
-  );
+  return jsonResponse({ ok: true, items: outlineLatex(g.sandbox, relPath(g.sandbox, abs)) }, 200, h.req,);
 });
-
 // ---------------------------------------------------------------- 终端
-
 function termSandbox(sid: string): { box: string } | Response {
   const s = findSession(loadSessions(false), sid);
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 400);
@@ -406,20 +348,17 @@ function termSandbox(sid: string): { box: string } | Response {
   }
   return { box };
 }
-
 function clampInt(v: unknown, fallback: number, lo: number, hi: number): number {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(lo, Math.min(hi, Math.trunc(n)));
 }
-
 /** 终端必须属于当前会话，避免拿 A 会话的 tid 操作 B 会话的终端。 */
 function termOwned(tid: unknown, sid: unknown) {
   const t = getTerminal(str(tid));
   if (!t || !str(sid) || t.sid !== str(sid)) return null;
   return t;
 }
-
 route("/api/ide/term/start")(async (h) => {
   const body = await h.body();
   const sid = str(body["session_id"]);
@@ -432,9 +371,7 @@ route("/api/ide/term/start")(async (h) => {
   if (oldTid) dropTerminal(oldTid);
   try {
     const t = startTerminal(sid, sb.box, {
-      cols: clampInt(body["cols"], 120, 20, 500),
-      rows: clampInt(body["rows"], 30, 5, 200),
-      force: Boolean(body["force"]),
+      cols: clampInt(body["cols"], 120, 20, 500), rows: clampInt(body["rows"], 30, 5, 200), force: Boolean(body["force"]),
       fresh: Boolean(body["new"]) || Boolean(oldTid),
     });
     return jsonResponse({ ok: true, ...t.snapshot(0) }, 200, h.req);
@@ -447,7 +384,6 @@ route("/api/ide/term/start")(async (h) => {
     );
   }
 });
-
 route("/api/ide/term/input")(async (h) => {
   const body = await h.body();
   const t = termOwned(body["tid"], body["session_id"]);
@@ -455,7 +391,6 @@ route("/api/ide/term/input")(async (h) => {
   const data = str(body["data"]);
   return jsonResponse({ ok: data ? t.write(data) : true }, 200, h.req);
 });
-
 route("/api/ide/term/resize")(async (h) => {
   const body = await h.body();
   const t = termOwned(body["tid"], body["session_id"]);
@@ -464,21 +399,18 @@ route("/api/ide/term/resize")(async (h) => {
     ok: t.resize(clampInt(body["cols"], 120, 20, 500), clampInt(body["rows"], 30, 5, 200)),
   }, 200, h.req);
 });
-
 route("/api/ide/term/interrupt")(async (h) => {
   const body = await h.body();
   const t = termOwned(body["tid"], body["session_id"]);
   if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   return jsonResponse({ ok: t.interrupt() }, 200, h.req);
 });
-
 route("/api/ide/term/clear")(async (h) => {
   const body = await h.body();
   const t = termOwned(body["tid"], body["session_id"]);
   if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
   return jsonResponse({ ok: t.clear() }, 200, h.req);
 });
-
 route("/api/ide/term/kill")(async (h) => {
   const body = await h.body();
   if (!termOwned(body["tid"], body["session_id"])) {
@@ -486,11 +418,8 @@ route("/api/ide/term/kill")(async (h) => {
   }
   return jsonResponse({ ok: dropTerminal(body["tid"]) }, 200, h.req);
 });
-
 function takeSub(sub: TerminalSub, timeoutMs: number): Promise<string | null | "timeout"> {
-  if (sub.items.length) {
-    return Promise.resolve(sub.items.shift() ?? null);
-  }
+  if (sub.items.length) return Promise.resolve(sub.items.shift() ?? null);
   return new Promise((resolve) => {
     const finish = (value: string | null | "timeout"): void => {
       clearTimeout(timer);
@@ -504,7 +433,6 @@ function takeSub(sub: TerminalSub, timeoutMs: number): Promise<string | null | "
     };
   });
 }
-
 route("/api/ide/term/stream", ["GET"])(async (h) => {
   const t = termOwned(h.url.searchParams.get("tid") ?? "", h.url.searchParams.get("session_id") ?? "");
   if (!t) return jsonResponse({ ok: false, error: "终端已关闭或不属于当前会话" }, 404, h.req);
@@ -522,8 +450,7 @@ route("/api/ide/term/stream", ["GET"])(async (h) => {
       try {
         let snap = t.snapshot(off);
         send({
-          type: "init", text: snap.text, off: snap.off,
-          alive: snap.alive, cwd: snap.cwd, reset: snap.truncated,
+          type: "init", text: snap.text, off: snap.off, alive: snap.alive, cwd: snap.cwd, reset: snap.truncated,
         });
         if (!snap.alive) {
           send({ type: "exit" });
@@ -545,8 +472,7 @@ route("/api/ide/term/stream", ["GET"])(async (h) => {
           }
           snap = t.snapshot(snap.off);
           send({
-            type: "out", text: snap.text, off: snap.off,
-            cwd: snap.cwd, reset: snap.truncated,
+            type: "out", text: snap.text, off: snap.off, cwd: snap.cwd, reset: snap.truncated,
           });
           if (!snap.alive) {
             send({ type: "exit" });
@@ -563,24 +489,20 @@ route("/api/ide/term/stream", ["GET"])(async (h) => {
           /* ignore */
         }
       }
-    },
-    cancel() {
+    }, cancel() {
       closed = true;
       t.unsubscribe(sub);
+      try { sub.wake?.(); } catch { /* 唤醒挂起的 takeSub，尽快退出循环 */ }
     },
   });
   return new Response(stream, {
     headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache",
-      "X-Accel-Buffering": "no",
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
       "Connection": "close",
     },
   });
 });
-
 // ---------------------------------------------------------------- 网页预览
-
 route("/api/ide/preview/start")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -589,9 +511,7 @@ route("/api/ide/preview/start")(async (h) => {
   if (target) {
     try {
       const base = await startDevPreview(target, g.sid);
-      return jsonResponse(
-        { ok: true, base, url: base, mode: "dev", target }, 200, h.req,
-      );
+      return jsonResponse({ ok: true, base, url: base, mode: "dev", target }, 200, h.req,);
     } catch (e) {
       if (e instanceof PreviewTargetError) {
         return jsonResponse({ ok: false, error: e.message }, 400, h.req);
@@ -619,25 +539,16 @@ route("/api/ide/preview/start")(async (h) => {
     );
   }
 });
-
 route("/api/ide/preview/stop")(async (h) => {
   const body = await h.body();
   stopPreview(str(body["session_id"]));
   return jsonResponse({ ok: true }, 200, h.req);
 });
-
 // ---------------------------------------------------------------- 内联编辑
-
-const INLINE_SYSTEM = [
-  "你是代码编辑器里的「内联改写」助手。用户会给你：文件路径、语言、",
-  "选中的代码、选区前后的上下文、以及一句修改要求。",
-  "硬性规则：",
-  "1. 只输出**替换选中内容后的代码**，不要解释、不要客套、不要 Markdown 代码围栏。",
-  "2. 不要重复选区之外的内容（上下文只用于理解，不要回写）。",
-  "3. 保持原有的缩进风格、命名风格与语言习惯；能少改就少改。",
+const INLINE_SYSTEM = ["你是代码编辑器里的「内联改写」助手。用户会给你：文件路径、语言、", "选中的代码、选区前后的上下文、以及一句修改要求。", "硬性规则：",
+  "1. 只输出**替换选中内容后的代码**，不要解释、不要客套、不要 Markdown 代码围栏。", "2. 不要重复选区之外的内容（上下文只用于理解，不要回写）。", "3. 保持原有的缩进风格、命名风格与语言习惯；能少改就少改。",
   "4. 如果要求无法完成或选区本身有语法错误，输出一行：// ERROR: 原因（不要输出半成品代码）。",
 ].join("\n");
-
 route("/api/ide/inline_edit")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -658,19 +569,13 @@ route("/api/ide/inline_edit")(async (h) => {
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel,
-      messages: [
-        { role: "system", content: INLINE_SYSTEM },
-        { role: "user", content: userText },
-      ],
-      maxTokens: 1500, source: "ide-inline", timeoutSec: 60,
-      tries: 1, useCache: false, temperature: 0.2,
+      apiKey, apiUrl, apiModel, messages: [{ role: "system", content: INLINE_SYSTEM }, { role: "user", content: userText },
+      ], maxTokens: 1500, source: "ide-inline", timeoutSec: 60, tries: 1, useCache: false, temperature: 0.2,
     });
   } catch (e) {
     return jsonResponse(
       { ok: false, error: `调用模型失败：${String((e as Error).message).slice(0, 200)}` },
-      502, h.req,
-    );
+      502, h.req,);
   }
   const text = stripFence(raw);
   if (text.startsWith("// ERROR:")) {
@@ -681,9 +586,7 @@ route("/api/ide/inline_edit")(async (h) => {
   if (!text.trim()) return jsonResponse({ ok: false, error: "模型没有返回内容" }, 200, h.req);
   return jsonResponse({ ok: true, text: text.slice(0, 20000) }, 200, h.req);
 });
-
 // ---------------------------------------------------------------- Markdown / HTML → PDF
-
 route("/api/ide/export_pdf")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -708,8 +611,7 @@ route("/api/ide/export_pdf")(async (h) => {
   const tmpHtml = join(tmp, "page.html");
   try {
     writeFileSync(tmpHtml, html, "utf8");
-    const r = await runProcess(exe, [
-      "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+    const r = await runProcess(exe, ["--headless=new", "--disable-gpu", "--no-pdf-header-footer",
       "--print-to-pdf=" + outAbs,
       "file:///" + tmpHtml.replace(/\\/g, "/"),
     ], { timeoutMs: 90_000, maxBytes: 4 * 1024 * 1024, killTree: true });

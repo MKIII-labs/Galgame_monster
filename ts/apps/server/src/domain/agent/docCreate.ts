@@ -18,36 +18,25 @@ import {
   loadPdfKit, pickCjkFonts, type PdfDoc,
 } from "../pdfKit.ts";
 import { isDict, isDir } from "@gm/shared/util";
-
 export { hasCjkFont as hasPdfCjkFont } from "../pdfKit.ts";
-
 type Dict = Record<string, unknown>;
-
 const MAX_BLOCKS = 4000;
 const MAX_CELL_CHARS = 20000;
 export const MAX_SHEETS = 50;
 const MAX_SLIDES = 60;
 const MAX_BULLETS = 30;
-
 const ILLEGAL_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f]/g;
-
 /** doc_create 的「预期失败」：调用方把 message 原样回灌给模型。 */
 class DocCreateError extends Error {}
-
 /** XML 文本转义：去掉非法控制字符，再转义 & < > "（与 Python 的 escape 对齐）。 */
 export function escapeXml(v: unknown): string {
-  return (v === null || v === undefined ? "" : String(v))
-    .replace(ILLEGAL_XML, "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return (v === null || v === undefined ? "" : String(v)).replace(ILLEGAL_XML, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-
 function asList(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
-
 /** 归一化 blocks：字符串当段落，对象原样保留，其余丢弃；超过上限报错。 */
 export function normalizeBlocks(blocks: unknown): Dict[] {
   const out: Dict[] = [];
@@ -60,19 +49,15 @@ export function normalizeBlocks(blocks: unknown): Dict[] {
   }
   return out;
 }
-
 function blockKind(b: Dict): string {
   return String(b["type"] ?? b["kind"] ?? "paragraph").trim().toLowerCase();
 }
-
 function blockText(b: Dict): string {
   return String(b["text"] ?? "");
 }
-
 // ============================================================
 // docx（WordprocessingML）
 // ============================================================
-
 const DOCX_CT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -80,51 +65,36 @@ const DOCX_CT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`;
-
 const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
-
 const DOC_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
-
 function headingStyle(level: number, size: number, before: number): string {
   return '<w:style w:type="paragraph" w:styleId="Heading' + level + '">'
-    + '<w:name w:val="heading ' + level + '"/><w:basedOn w:val="Normal"/>'
-    + '<w:next w:val="Normal"/><w:qFormat/>'
+    + '<w:name w:val="heading ' + level + '"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>'
     + `<w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="120"/>`
     + `<w:outlineLvl w:val="${level - 1}"/></w:pPr>`
     + `<w:rPr><w:b/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`
     + "</w:style>";
 }
-
-const DOCX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+const DOCX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
   + "<w:docDefaults><w:rPrDefault><w:rPr>"
-  + '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/>'
-  + '<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>'
+  + '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>'
   + '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="300" w:lineRule="auto"/>'
   + "</w:pPr></w:pPrDefault></w:docDefaults>"
-  + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">'
-  + '<w:name w:val="Normal"/><w:qFormat/></w:style>'
+  + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
   + headingStyle(1, 40, 240)
   + headingStyle(2, 32, 200)
   + headingStyle(3, 28, 160)
   + headingStyle(4, 26, 140)
-  + '<w:style w:type="table" w:styleId="TableGrid">'
-  + '<w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>'
-  + '<w:top w:val="single" w:sz="4" w:color="auto"/>'
-  + '<w:left w:val="single" w:sz="4" w:color="auto"/>'
-  + '<w:bottom w:val="single" w:sz="4" w:color="auto"/>'
-  + '<w:right w:val="single" w:sz="4" w:color="auto"/>'
-  + '<w:insideH w:val="single" w:sz="4" w:color="auto"/>'
-  + '<w:insideV w:val="single" w:sz="4" w:color="auto"/>'
+  + '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="auto"/><w:left w:val="single" w:sz="4" w:color="auto"/>'
+  + '<w:bottom w:val="single" w:sz="4" w:color="auto"/><w:right w:val="single" w:sz="4" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:color="auto"/>'
   + "</w:tblBorders></w:tblPr></w:style>"
   + "</w:styles>";
-
 /** 一段文本 -> 若干 <w:r>；\n 用 <w:br/> 表示。 */
 function wTextRuns(text: string, bold = false): string {
   const rpr = bold ? "<w:rPr><w:b/></w:rPr>" : "";
@@ -135,7 +105,6 @@ function wTextRuns(text: string, bold = false): string {
   });
   return parts.join("");
 }
-
 function wP(text: string, style?: string, indent = 0, bold = false): string {
   let ppr = "";
   if (style) ppr += `<w:pStyle w:val="${style}"/>`;
@@ -143,12 +112,10 @@ function wP(text: string, style?: string, indent = 0, bold = false): string {
   const head = ppr ? `<w:pPr>${ppr}</w:pPr>` : "";
   return `<w:p>${head}${wTextRuns(text, bold)}</w:p>`;
 }
-
 function wTable(rowsIn: unknown): string {
   const rows = asList(rowsIn).map((r) => asList(r)).filter((r) => r.length > 0);
   if (!rows.length) return "";
-  const out: string[] = ['<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>'
-    + '<w:tblW w:w="0" w:type="auto"/></w:tblPr>'];
+  const out: string[] = ['<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr>'];
   rows.forEach((row, ri) => {
     out.push("<w:tr>");
     for (const cell of row) {
@@ -163,7 +130,6 @@ function wTable(rowsIn: unknown): string {
   out.push("<w:p/>");
   return out.join("");
 }
-
 /** 生成 docx 字节。 */
 export function docxBytes(title: string, blocks: unknown): Uint8Array {
   const body: string[] = [];
@@ -198,31 +164,23 @@ export function docxBytes(title: string, blocks: unknown): Uint8Array {
       body.push(wP(text === null || text === undefined ? "" : String(text)));
     }
   }
-  const sect = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
-    + '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"'
-    + ' w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>';
-  const doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+  const sect = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>';
+  const doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
     + `<w:body>${body.join("")}${sect}</w:body></w:document>`;
   return zipSync({
-    "[Content_Types].xml": strToU8(DOCX_CT),
-    "_rels/.rels": strToU8(ROOT_RELS),
-    "word/_rels/document.xml.rels": strToU8(DOC_RELS),
-    "word/document.xml": strToU8(doc),
+    "[Content_Types].xml": strToU8(DOCX_CT), "_rels/.rels": strToU8(ROOT_RELS),
+    "word/_rels/document.xml.rels": strToU8(DOC_RELS), "word/document.xml": strToU8(doc),
     "word/styles.xml": strToU8(DOCX_STYLES),
   });
 }
-
 // ============================================================
 // xlsx（SpreadsheetML）
 // ============================================================
-
 const XLSX_CT_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`;
-
 /** 0 -> A, 25 -> Z, 26 -> AA */
 export function colName(idx: number): string {
   let s = "";
@@ -233,7 +191,6 @@ export function colName(idx: number): string {
     if (n < 0) return s;
   }
 }
-
 /** 单个单元格的 XML；空值不产出节点。 */
 export function cellXml(ref: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
@@ -244,7 +201,6 @@ export function cellXml(ref: string, value: unknown): string {
   const text = escapeXml(String(value).slice(0, MAX_CELL_CHARS));
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
 }
-
 /** 工作表名：去掉 Excel 禁用字符、截到 31 字、重名去重。 */
 function sheetNameOf(raw: unknown, index: number, used: Set<string>): string {
   const fallback = `Sheet${index + 1}`;
@@ -259,14 +215,12 @@ function sheetNameOf(raw: unknown, index: number, used: Set<string>): string {
   used.add(name.toLowerCase());
   return name;
 }
-
 /** 生成 xlsx 字节；sheets 为空时回退到 blocks 里的 table。 */
 export function xlsxBytes(_title: string, sheetsIn: unknown, blocks?: unknown): Uint8Array {
   let sheetList = asList(sheetsIn);
   if (!sheetList.length && blocks) {
     // 也接受 blocks 里的表格：每个 table 一张 sheet
-    const tables = normalizeBlocks(blocks)
-      .filter((b) => ["table", "grid"].includes(String(b["type"] ?? "").toLowerCase()));
+    const tables = normalizeBlocks(blocks).filter((b) => ["table", "grid"].includes(String(b["type"] ?? "").toLowerCase()));
     sheetList = tables.map((b, i) => ({ name: `Sheet${i + 1}`, rows: b["rows"] }));
   }
   const sheets = sheetList.filter(isDict);
@@ -274,7 +228,6 @@ export function xlsxBytes(_title: string, sheetsIn: unknown, blocks?: unknown): 
     throw new DocCreateError("xlsx 需要 sheets（[{name, rows:[[...]]}]）或 blocks 里的 table");
   }
   if (sheets.length > MAX_SHEETS) throw new DocCreateError(`sheet 太多（上限 ${MAX_SHEETS}）`);
-
   const names: string[] = [];
   const sheetXml: string[] = [];
   const rels: string[] = [];
@@ -290,8 +243,7 @@ export function xlsxBytes(_title: string, sheetsIn: unknown, blocks?: unknown): 
       });
       if (cells.length) body.push(`<row r="${ri + 1}">${cells.join("")}</row>`);
     });
-    sheetXml.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    sheetXml.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       + `<sheetData>${body.join("")}</sheetData></worksheet>`);
     rels.push(`<Relationship Id="rId${i + 1}" `
       + 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
@@ -299,19 +251,15 @@ export function xlsxBytes(_title: string, sheetsIn: unknown, blocks?: unknown): 
     ct.push(`<Override PartName="/xl/worksheets/sheet${i + 1}.xml" `
       + 'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
   });
-
-  const workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+  const workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
     + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
     + `<sheets>${names.map((n, i) => `<sheet name="${escapeXml(n)}" sheetId="${i + 1}" `
       + `r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`;
-  const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     + `${rels.join("")}</Relationships>`;
   const files: Record<string, Uint8Array> = {
     "[Content_Types].xml": strToU8(XLSX_CT_HEAD + ct.join("") + "</Types>"),
-    "_rels/.rels": strToU8(ROOT_RELS.replace("word/document.xml", "xl/workbook.xml")),
-    "xl/workbook.xml": strToU8(workbook),
+    "_rels/.rels": strToU8(ROOT_RELS.replace("word/document.xml", "xl/workbook.xml")), "xl/workbook.xml": strToU8(workbook),
     "xl/_rels/workbook.xml.rels": strToU8(wbRels),
   };
   sheetXml.forEach((xml, i) => {
@@ -319,15 +267,12 @@ export function xlsxBytes(_title: string, sheetsIn: unknown, blocks?: unknown): 
   });
   return zipSync(files);
 }
-
 // ============================================================
 // pptx（PresentationML）
 // ============================================================
-
 const PPTX_NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
   + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
   + 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
-
 const PPTX_CT_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -336,12 +281,10 @@ const PPTX_CT_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
 <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
 <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`;
-
 const PPTX_ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
 </Relationships>`;
-
 const PPTX_THEME = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">
 <a:themeElements>
@@ -365,7 +308,6 @@ const PPTX_THEME = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </a:fmtScheme>
 </a:themeElements>
 </a:theme>`;
-
 const PPTX_MASTER = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldMaster ${PPTX_NS}>
 <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
@@ -379,7 +321,6 @@ const PPTX_MASTER = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle>
 </p:txStyles>
 </p:sldMaster>`;
-
 const PPTX_LAYOUT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout ${PPTX_NS} type="blank" preserve="1">
 <p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
@@ -387,28 +328,23 @@ const PPTX_LAYOUT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </p:spTree></p:cSld>
 <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sldLayout>`;
-
 const PPTX_MASTER_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
 </Relationships>`;
-
 const PPTX_LAYOUT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
 </Relationships>`;
-
 const PPTX_SLIDE_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
 </Relationships>`;
-
 interface Slide {
   title: string;
   bullets: string[];
 }
-
 /** 把 blocks 变成 [{title, bullets}]：h1/heading/title 开新页，其余进当前页要点。 */
 export function pptxSlides(title: string, blocks: unknown): Slide[] {
   const slides: Slide[] = [];
@@ -417,8 +353,7 @@ export function pptxSlides(title: string, blocks: unknown): Slide[] {
     const kind = blockKind(b);
     if (kind === "slide") {
       slides.push({
-        title: String(b["title"] ?? ""),
-        bullets: asList(b["bullets"]).map((x) => String(x)),
+        title: String(b["title"] ?? ""), bullets: asList(b["bullets"]).map((x) => String(x)),
       });
     } else if (["title", "h1", "heading", "heading1", "h2", "heading2", "section"].includes(kind)) {
       slides.push({ title: blockText(b), bullets: [] });
@@ -433,19 +368,14 @@ export function pptxSlides(title: string, blocks: unknown): Slide[] {
     }
   }
   const kept = slides.filter((s) => s.title.trim() || s.bullets.length);
-  if (!kept.length) {
-    throw new DocCreateError("pptx 没有内容：给 title，或 blocks 里用 heading / slide 分页");
-  }
+  if (!kept.length) throw new DocCreateError("pptx 没有内容：给 title，或 blocks 里用 heading / slide 分页");
   if (kept.length > MAX_SLIDES) {
     throw new DocCreateError(`页数太多（${kept.length}，上限 ${MAX_SLIDES}）`);
   }
   return kept;
 }
-
-function pTextShape(
-  sid: number, name: string, x: number, y: number, cx: number, cy: number,
-  text: string, size: number, bold = false,
-): string {
+function pTextShape(sid: number, name: string, x: number, y: number, cx: number, cy: number,
+  text: string, size: number, bold = false,): string {
   let runs = "";
   String(text).split("\n").forEach((line, i) => {
     if (i) runs += "<a:br/>";
@@ -460,10 +390,7 @@ function pTextShape(
     + `<p:txBody><a:bodyPr${bold ? ' anchor="b"' : ""}/><a:lstStyle/><a:p>${runs}</a:p>`
     + "</p:txBody></p:sp>";
 }
-
-function pBulletsShape(
-  sid: number, bullets: string[], x: number, y: number, cx: number, cy: number,
-): string {
+function pBulletsShape(sid: number, bullets: string[], x: number, y: number, cx: number, cy: number,): string {
   const paras = bullets.slice(0, MAX_BULLETS).map((line) => "<a:p><a:pPr lvl=\"0\">"
     + '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
     + `</a:pPr><a:r><a:rPr lang="zh-CN" sz="2000"/><a:t>`
@@ -473,7 +400,6 @@ function pBulletsShape(
     + `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></p:spPr>`
     + `<p:txBody><a:bodyPr/><a:lstStyle/>${paras.join("")}</p:txBody></p:sp>`;
 }
-
 /** 生成 pptx 字节。 */
 export function pptxBytes(title: string, blocks: unknown): Uint8Array {
   const slides = pptxSlides(title, blocks);
@@ -484,18 +410,14 @@ export function pptxBytes(title: string, blocks: unknown): Uint8Array {
   slides.forEach((s, i) => {
     const n = i + 1;
     const shapes: string[] = [];
-    if (s.title.trim()) {
-      shapes.push(pTextShape(2, "Title", 838200, 365125, 10515600, 1325563, s.title, 3600, true));
-    }
+    if (s.title.trim()) shapes.push(pTextShape(2, "Title", 838200, 365125, 10515600, 1325563, s.title, 3600, true));
     if (s.bullets.length) {
       const top = s.title.trim() ? 1825625 : 838200;
       shapes.push(pBulletsShape(3, s.bullets, 838200, top, 10515600, 6858000 - top - 457200));
     }
     const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + `<p:sld ${PPTX_NS}><p:cSld><p:spTree>`
-      + '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-      + '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
-      + '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+      + '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
       + `${shapes.join("")}</p:spTree></p:cSld>`
       + "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>";
     files[`ppt/slides/slide${n}.xml`] = strToU8(xml);
@@ -513,8 +435,7 @@ export function pptxBytes(title: string, blocks: unknown): Uint8Array {
     + `<p:sldIdLst>${slideEntries.join("")}</p:sldIdLst>`
     + '<p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>'
     + "</p:presentation>";
-  const presRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  const presRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
     + '2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>'
     + `${rels.join("")}</Relationships>`;
@@ -529,52 +450,41 @@ export function pptxBytes(title: string, blocks: unknown): Uint8Array {
   files["ppt/theme/theme1.xml"] = strToU8(PPTX_THEME);
   return zipSync(files);
 }
-
 // ============================================================
 // pdf（pdfkit）
 // ============================================================
-
 const MM = 72 / 25.4;
 const PDF_MARGIN_X = 20 * MM;
 const PDF_MARGIN_Y = 18 * MM;
 const PDF_BODY_SIZE = 11;
 const PDF_BODY_LEADING = 17;
-
 /** 去掉非法控制字符（PDF 用原始文本，不做 XML 转义）。 */
 function pdfSafe(v: unknown): string {
   return String(v ?? "").replace(ILLEGAL_XML, "");
 }
-
 interface PdfStyle {
   font: "body" | "head";
   size: number;
   leading: number;
   before: number;
 }
-
 const PDF_STYLES: Record<string, PdfStyle> = {
   normal: { font: "body", size: PDF_BODY_SIZE, leading: PDF_BODY_LEADING, before: 0 },
-  h1: { font: "head", size: 20, leading: 28, before: 6 },
-  h2: { font: "head", size: 16, leading: 23, before: 10 },
-  h3: { font: "head", size: 13.5, leading: 20, before: 8 },
-  h4: { font: "head", size: 12, leading: 18, before: 6 },
+  h1: { font: "head", size: 20, leading: 28, before: 6 }, h2: { font: "head", size: 16, leading: 23, before: 10 },
+  h3: { font: "head", size: 13.5, leading: 20, before: 8 }, h4: { font: "head", size: 12, leading: 18, before: 6 },
 };
-
 class PdfWriter {
   d: PdfDoc;
   contentW: number;
   bottom: number;
-
   constructor(d: PdfDoc) {
     this.d = d;
     this.contentW = d.page.width - PDF_MARGIN_X * 2;
     this.bottom = d.page.height - PDF_MARGIN_Y;
   }
-
   private ensure(h: number): void {
     if (this.d.y + h > this.bottom) this.d.addPage();
   }
-
   /** 正文段落（含标题）。 */
   paragraph(text: string, style: PdfStyle): void {
     const d = this.d;
@@ -585,7 +495,6 @@ class PdfWriter {
     d.font(style.font).fontSize(style.size).fillColor("#101418");
     d.text(text, PDF_MARGIN_X, d.y, { width: this.contentW, lineGap: gap });
   }
-
   /** 列表项：prefix + 缩进。 */
   item(text: string, indent: number): void {
     const d = this.d;
@@ -596,7 +505,6 @@ class PdfWriter {
     d.font("body").fontSize(PDF_BODY_SIZE).fillColor("#101418");
     d.text(text, PDF_MARGIN_X + indent, d.y, { width, lineGap: gap });
   }
-
   /** 表格：等宽列 + 灰色网格，首行浅色底。 */
   table(rowsIn: unknown): void {
     const rows = asList(rowsIn).map((r) => asList(r)).filter((r) => r.length > 0);
@@ -607,9 +515,7 @@ class PdfWriter {
     const pad = 4;
     for (let ri = 0; ri < rows.length; ri += 1) {
       const cells = rows[ri].map((c) => pdfSafe(c).slice(0, MAX_CELL_CHARS));
-      const heights = cells.map(
-        (c) => d.heightOfString(c || " ", { width: colW - pad * 2 }) + pad * 2,
-      );
+      const heights = cells.map((c) => d.heightOfString(c || " ", { width: colW - pad * 2 }) + pad * 2,);
       const rowH = Math.max(14, ...heights);
       if (d.y + rowH > this.bottom) d.addPage();
       const x0 = PDF_MARGIN_X;
@@ -630,19 +536,13 @@ class PdfWriter {
     d.y += 8;
   }
 }
-
 /** 生成 PDF 字节（pdfkit 输出是流式的，因此 async）。 */
 export async function pdfBytes(title: string, blocks: unknown): Promise<Buffer> {
   const fonts = pickCjkFonts();
-  if (!fonts) {
-    throw new DocCreateError("找不到可用的中文字体（需要 DengXian / 黑体 / Noto CJK 之一）");
-  }
-  const Ctor = loadPdfKit(() => new DocCreateError(
-    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
-  ));
+  if (!fonts) throw new DocCreateError("找不到可用的中文字体（需要 DengXian / 黑体 / Noto CJK 之一）");
+  const Ctor = loadPdfKit(() => new DocCreateError("缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",));
   const d = new Ctor({
-    size: "A4",
-    margins: { top: PDF_MARGIN_Y, bottom: PDF_MARGIN_Y, left: PDF_MARGIN_X, right: PDF_MARGIN_X },
+    size: "A4", margins: { top: PDF_MARGIN_Y, bottom: PDF_MARGIN_Y, left: PDF_MARGIN_X, right: PDF_MARGIN_X },
     info: { Title: title || "document", Creator: "Galgame Monster" },
   });
   try {
@@ -702,7 +602,6 @@ export async function pdfBytes(title: string, blocks: unknown): Promise<Buffer> 
     }
   }
   if (!rendered) throw new DocCreateError("没有内容：请给 title 或 blocks");
-
   return await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     d.on("data", (c: unknown) => chunks.push(Buffer.from(c as Uint8Array)));
@@ -711,16 +610,13 @@ export async function pdfBytes(title: string, blocks: unknown): Promise<Buffer> 
     d.end();
   });
 }
-
 // ============================================================
 // 工具入口
 // ============================================================
-
 interface DocCreateResult {
   text: string;
   undo: UndoOp[] | null;
 }
-
 function exists(p: string): boolean {
   try {
     statSync(p);
@@ -729,7 +625,6 @@ function exists(p: string): boolean {
     return false;
   }
 }
-
 /**
  * doc_create 入口：生成并原子落盘（同目录 .part-* → rename）。
  * 失败返回「❌ …」文本，不抛异常；路径越界仍由 resolvePath 抛 SandboxError。
@@ -744,8 +639,7 @@ export async function docCreate(root: unknown, argsIn: unknown): Promise<DocCrea
   if (![".docx", ".xlsx", ".pdf", ".pptx"].includes(ext)) {
     return {
       text: `❌ 不支持的扩展名 ${ext || "（无）"}：doc_create 只写 .docx / .xlsx / .pdf / .pptx；`
-        + "纯文本 / Markdown 请用 write_file",
-      undo: null,
+        + "纯文本 / Markdown 请用 write_file", undo: null,
     };
   }
   const p = resolvePath(root, dest);
@@ -753,7 +647,6 @@ export async function docCreate(root: unknown, argsIn: unknown): Promise<DocCrea
   if (exists(p) && !Boolean(a["overwrite"])) {
     return { text: `❌ 目标已存在：${relPath(root, p)}。确认覆盖请传 overwrite=true`, undo: null };
   }
-
   const title = String(a["title"] ?? "").trim();
   const blocks = a["blocks"];
   let data: Uint8Array;
@@ -766,7 +659,6 @@ export async function docCreate(root: unknown, argsIn: unknown): Promise<DocCrea
     if (e instanceof DocCreateError) return { text: "❌ " + e.message, undo: null };
     return { text: "❌ 生成失败：" + ((e as Error).message ?? e), undo: null };
   }
-
   const parent = dirname(p);
   const undoOp = snap(p);
   if (parent) mkdirSync(parent, { recursive: true });
@@ -783,7 +675,6 @@ export async function docCreate(root: unknown, argsIn: unknown): Promise<DocCrea
     }
     return { text: "❌ 写入失败：" + ((e as Error).message ?? e), undo: null };
   }
-
   const kinds: Record<string, string> = {
     ".docx": "Word 文档", ".xlsx": "Excel 表格", ".pdf": "PDF", ".pptx": "PPT 演示文稿",
   };

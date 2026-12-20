@@ -12,23 +12,16 @@ import { Database } from "bun:sqlite";
 import { DATA_DIR } from "@gm/shared";
 import { getDb, initDb } from "./db.ts";
 import { tagList } from "./tags.ts";
-
 const DB_FILE = resolve(DATA_DIR, "assistant.db");
-
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif", ".ico"]);
-const CODE_EXT = new Set([
-  ".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp",
+const CODE_EXT = new Set([".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp",
   ".cs", ".go", ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua",
-  ".kt", ".swift", ".css", ".html", ".htm", ".xml", ".json", ".yaml", ".yml",
-  ".toml", ".ini", ".conf",
-]);
-
+  ".kt", ".swift", ".css", ".html", ".htm", ".xml", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ]);
 export function normKey(path: unknown): string {
   let p = String(path ?? "").trim().replace(/\\/g, "/");
   while (p.startsWith("./")) p = p.slice(2);
   return p.replace(/^\/+/, "").slice(0, 500);
 }
-
 function docTypeOf(docKey: unknown): string {
   const key = String(docKey ?? "");
   if (key.startsWith("notes:")) return "md";
@@ -43,12 +36,10 @@ function docTypeOf(docKey: unknown): string {
   if (CODE_EXT.has(ext)) return "code";
   return "text";
 }
-
 function noteKeyMatch(key: string, base: string, isDir: boolean): boolean {
   if (key === base) return true;
   return Boolean(isDir && key.startsWith(base + "/"));
 }
-
 function withDb<T>(fn: (db: Database) => T): T | null {
   if (!existsSync(DB_FILE)) return null;
   const db = new Database(DB_FILE, { readwrite: true });
@@ -58,7 +49,6 @@ function withDb<T>(fn: (db: Database) => T): T | null {
     db.close();
   }
 }
-
 /** 笔记改名 / 移动后迁移批注与文献条目：notes:<old> → notes:<new>。 */
 export function remapNoteKeys(oldRelIn: unknown, newRelIn: unknown, isDir = false): number {
   const oldRel = normKey(oldRelIn);
@@ -75,8 +65,7 @@ export function remapNoteKeys(oldRelIn: unknown, newRelIn: unknown, isDir = fals
         return "";
       };
       const tx = db.transaction(() => {
-        const rows = db.query(
-          "SELECT id, doc_key FROM annotations WHERE doc_key LIKE 'notes:%'",
+        const rows = db.query("SELECT id, doc_key FROM annotations WHERE doc_key LIKE 'notes:%'",
         ).all() as Array<{ id: string; doc_key: string }>;
         const upd = db.prepare("UPDATE annotations SET doc_key=?, doc_type=? WHERE id=?");
         for (const r of rows) {
@@ -85,8 +74,7 @@ export function remapNoteKeys(oldRelIn: unknown, newRelIn: unknown, isDir = fals
           upd.run(nk, docTypeOf(nk), r.id);
           n++;
         }
-        const docs = db.query(
-          "SELECT doc_key FROM documents WHERE doc_key LIKE 'notes:%'",
+        const docs = db.query("SELECT doc_key FROM documents WHERE doc_key LIKE 'notes:%'",
         ).all() as Array<{ doc_key: string }>;
         for (const r of docs) {
           const key = String(r.doc_key ?? "");
@@ -107,7 +95,6 @@ export function remapNoteKeys(oldRelIn: unknown, newRelIn: unknown, isDir = fals
     return 0;
   }
 }
-
 /** 删除笔记 / 文件夹：清掉 notes:<rel> 的批注与文献条目，避免留下孤儿。 */
 export function dropNoteKeys(relIn: unknown, isDir = false): number {
   const rel = normKey(relIn);
@@ -117,8 +104,7 @@ export function dropNoteKeys(relIn: unknown, isDir = false): number {
     const changed = withDb((db) => {
       let n = 0;
       const tx = db.transaction(() => {
-        const rows = db.query(
-          "SELECT id, doc_key FROM annotations WHERE doc_key LIKE 'notes:%'",
+        const rows = db.query("SELECT id, doc_key FROM annotations WHERE doc_key LIKE 'notes:%'",
         ).all() as Array<{ id: string; doc_key: string }>;
         const del = db.prepare("DELETE FROM annotations WHERE id=?");
         for (const r of rows) {
@@ -126,8 +112,7 @@ export function dropNoteKeys(relIn: unknown, isDir = false): number {
           del.run(r.id);
           n++;
         }
-        const docs = db.query(
-          "SELECT doc_key FROM documents WHERE doc_key LIKE 'notes:%'",
+        const docs = db.query("SELECT doc_key FROM documents WHERE doc_key LIKE 'notes:%'",
         ).all() as Array<{ doc_key: string }>;
         for (const r of docs) {
           const key = String(r.doc_key ?? "");
@@ -145,19 +130,11 @@ export function dropNoteKeys(relIn: unknown, isDir = false): number {
     return 0;
   }
 }
-
 // ---------------- 批注 / 文献条目 ----------------
-
 type Dict = Record<string, unknown>;
-
 const ANNO_COLORS = new Set(["yellow", "green", "blue", "pink", "purple"]);
 const ANNO_KINDS = new Set(["highlight", "note", "excerpt", "qa"]);
-
-const ANCHOR_KEYS = [
-  "block_id", "page", "side", "line_start", "line_end",
-  "col_start", "col_end", "nth", "rects",
-];
-
+const ANCHOR_KEYS = ["block_id", "page", "side", "line_start", "line_end", "col_start", "col_end", "nth", "rects", ];
 function parseJson<T>(raw: unknown, fallback: T): T {
   try {
     const v = JSON.parse(String(raw ?? ""));
@@ -170,7 +147,6 @@ function parseJson<T>(raw: unknown, fallback: T): T {
     return fallback;
   }
 }
-
 function annoRow(r: Dict): Dict {
   const d: Dict = { ...r };
   d["anchor"] = parseJson(d["anchor"], {});
@@ -182,17 +158,13 @@ function annoRow(r: Dict): Dict {
   }
   return d;
 }
-
 function dbHandle(): Database {
   initDb();
   return getDb();
 }
-
 /** 列批注（可按文档 / 关键词 / 类型 / 标签过滤）。 */
-export function listAnnotations(
-  docKey: unknown = null,
-  opts: { q?: unknown; kind?: unknown; tag?: unknown; limit?: unknown } = {},
-): Dict[] {
+export function listAnnotations(docKey: unknown = null,
+  opts: { q?: unknown; kind?: unknown; tag?: unknown; limit?: unknown } = {},): Dict[] {
   const db = dbHandle();
   const where: string[] = [];
   const params: unknown[] = [];
@@ -224,7 +196,6 @@ export function listAnnotations(
   const rows = db.query(sql).all(...(params as never[])) as Dict[];
   return rows.map(annoRow);
 }
-
 function parseAnnoTags(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map(String);
   try {
@@ -234,7 +205,6 @@ function parseAnnoTags(raw: unknown): string[] {
     return [];
   }
 }
-
 /** 文档批注（阅读器 / IDE 通用扁平结构）。 */
 export function docAnnoShape(row: Dict): Dict {
   let anchor: Dict = {};
@@ -245,31 +215,20 @@ export function docAnnoShape(row: Dict): Dict {
     anchor = {};
   }
   return {
-    id: row["id"],
-    block_id: row["block_id"] ?? anchor["block_id"] ?? "",
-    page: Number(row["page"] ?? anchor["page"] ?? 0) || 0,
-    side: row["side"] ?? anchor["side"] ?? "src",
-    quote: row["quote"] ?? "",
-    question: row["question"] ?? "",
-    answer: row["answer"] ?? "",
-    comment: row["comment"] ?? "",
-    kind: row["kind"] ?? "note",
-    color: row["color"] ?? "yellow",
-    tags: parseAnnoTags(row["tags"]),
-    created: row["created_at"],
-    updated: row["updated_at"],
+    id: row["id"], block_id: row["block_id"] ?? anchor["block_id"] ?? "",
+    page: Number(row["page"] ?? anchor["page"] ?? 0) || 0, side: row["side"] ?? anchor["side"] ?? "src",
+    quote: row["quote"] ?? "", question: row["question"] ?? "", answer: row["answer"] ?? "", comment: row["comment"] ?? "",
+    kind: row["kind"] ?? "note", color: row["color"] ?? "yellow", tags: parseAnnoTags(row["tags"]),
+    created: row["created_at"], updated: row["updated_at"],
   };
 }
-
 /** 文档批注列表（阅读器 / IDE 通用扁平结构）。 */
 export function listDocAnnotations(docKey: unknown): Dict[] {
   return listAnnotations(docKey).map(docAnnoShape);
 }
-
 /** 按类型统计某个文档的批注数。 */
 export function annoCounts(docKey: unknown): Dict {
-  const rows = dbHandle().query(
-    "SELECT kind, COUNT(*) AS n FROM annotations WHERE doc_key=? GROUP BY kind",
+  const rows = dbHandle().query("SELECT kind, COUNT(*) AS n FROM annotations WHERE doc_key=? GROUP BY kind",
   ).all(normKey(docKey)) as Dict[];
   const out: Dict = { total: 0, highlight: 0, note: 0, qa: 0, excerpt: 0 };
   for (const r of rows) {
@@ -280,7 +239,6 @@ export function annoCounts(docKey: unknown): Dict {
   }
   return out;
 }
-
 /** 新建或更新一条批注；返回 id，参数不合法返回 null。 */
 export function saveAnnotation(infoIn: unknown): string | null {
   const info = infoIn && typeof infoIn === "object" && !Array.isArray(infoIn)
@@ -313,43 +271,33 @@ export function saveAnnotation(infoIn: unknown): string | null {
     ? db.query("SELECT 1 FROM annotations WHERE id=?").get(aid)
     : null;
   if (aid && exists) {
-    db.query(
-      "UPDATE annotations SET kind=?, anchor=?, quote=?, prefix=?, suffix=?, "
+    db.query("UPDATE annotations SET kind=?, anchor=?, quote=?, prefix=?, suffix=?, "
       + "color=?, tags=?, comment=?, question=?, answer=?, source=?, citation=?, "
-      + "updated_at=? WHERE id=?",
-    ).run(
-      kind, JSON.stringify(anchor), quote,
+      + "updated_at=? WHERE id=?",).run(kind, JSON.stringify(anchor), quote,
       String(info["prefix"] ?? "").slice(0, 200), String(info["suffix"] ?? "").slice(0, 200),
       color, JSON.stringify(tags), comment, question, answer,
-      info["source"] === "ai" ? "ai" : "user", JSON.stringify(citation), now, aid,
-    );
+      info["source"] === "ai" ? "ai" : "user", JSON.stringify(citation), now, aid,);
     return aid;
   }
   const id = "a_" + randomBytes(6).toString("hex");
   let created = Number(info["created"] ?? 0) || now;
   if (!Number.isFinite(created)) created = now;
-  db.query(
-    "INSERT INTO annotations (id, doc_key, doc_type, kind, anchor, quote, prefix, "
+  db.query("INSERT INTO annotations (id, doc_key, doc_type, kind, anchor, quote, prefix, "
     + "suffix, color, tags, comment, question, answer, source, citation, created_at, "
-    + "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-  ).run(
+    + "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",).run(
     id, docKey, docTypeOf(docKey), kind, JSON.stringify(anchor), quote,
     String(info["prefix"] ?? "").slice(0, 200), String(info["suffix"] ?? "").slice(0, 200),
     color, JSON.stringify(tags), comment, question, answer,
-    info["source"] === "ai" ? "ai" : "user", JSON.stringify(citation), created, now,
-  );
+    info["source"] === "ai" ? "ai" : "user", JSON.stringify(citation), created, now,);
   return id;
 }
-
 export function deleteAnnotation(aid: unknown): boolean {
   dbHandle().query("DELETE FROM annotations WHERE id=?").run(String(aid ?? ""));
   return true;
 }
-
 /** 文献条目（标题 / 作者 / 年份 / 出处…）。 */
 export function getDocument(docKey: unknown): Dict | null {
-  const row = dbHandle().query("SELECT * FROM documents WHERE doc_key=?")
-    .get(normKey(docKey)) as Dict | null;
+  const row = dbHandle().query("SELECT * FROM documents WHERE doc_key=?").get(normKey(docKey)) as Dict | null;
   if (!row) return null;
   const d: Dict = { ...row };
   d["authors"] = parseJson(d["authors"], []);
@@ -357,7 +305,6 @@ export function getDocument(docKey: unknown): Dict | null {
   d["extra"] = parseJson(d["extra"], {});
   return d;
 }
-
 export function saveDocument(docKey: unknown, infoIn: unknown): Dict | null {
   const key = normKey(docKey);
   if (!key) return null;
@@ -373,24 +320,16 @@ export function saveDocument(docKey: unknown, infoIn: unknown): Dict | null {
   let year = Number.parseInt(String(info["year"] ?? old["year"] ?? 0), 10);
   if (!Number.isFinite(year)) year = 0;
   const extra = info["extra"] ?? old["extra"] ?? {};
-  dbHandle().query(
-    "INSERT INTO documents (doc_key, title, authors, year, venue, doi, abstract, "
+  dbHandle().query("INSERT INTO documents (doc_key, title, authors, year, venue, doi, abstract, "
     + "tags, status, extra, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
     + "ON CONFLICT(doc_key) DO UPDATE SET title=excluded.title, authors=excluded.authors, "
     + "year=excluded.year, venue=excluded.venue, doi=excluded.doi, "
     + "abstract=excluded.abstract, tags=excluded.tags, status=excluded.status, "
-    + "extra=excluded.extra, updated_at=excluded.updated_at",
-  ).run(
-    key,
-    String(info["title"] ?? old["title"] ?? "").slice(0, 400),
-    JSON.stringify(authors), year,
-    String(info["venue"] ?? old["venue"] ?? "").slice(0, 200),
-    String(info["doi"] ?? old["doi"] ?? "").slice(0, 200),
-    String(info["abstract"] ?? old["abstract"] ?? "").slice(0, 4000),
-    JSON.stringify(tags.slice(0, 20)),
-    String(info["status"] ?? old["status"] ?? "unread").slice(0, 20),
-    JSON.stringify(extra).slice(0, 8000),
-    Number(old["created_at"]) || now, now,
-  );
+    + "extra=excluded.extra, updated_at=excluded.updated_at",).run(key,
+    String(info["title"] ?? old["title"] ?? "").slice(0, 400), JSON.stringify(authors), year,
+    String(info["venue"] ?? old["venue"] ?? "").slice(0, 200), String(info["doi"] ?? old["doi"] ?? "").slice(0, 200),
+    String(info["abstract"] ?? old["abstract"] ?? "").slice(0, 4000), JSON.stringify(tags.slice(0, 20)),
+    String(info["status"] ?? old["status"] ?? "unread").slice(0, 20), JSON.stringify(extra).slice(0, 8000),
+    Number(old["created_at"]) || now, now,);
   return getDocument(key);
 }

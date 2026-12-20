@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    对话里的 Skill 卡片
    ------------------------------------------------------------
@@ -9,23 +8,18 @@
    历史消息由 buildBlocksView() 从落库的 blocks / tools 还原；
    没有 blocks 的旧消息仍由 appendSkillCards() 回显（保持旧排版）。
    ============================================================ */
-
 const SKILL_TOOL_NAMES = ['skill.read', 'skill_read'];
-
 function isSkillTool(name) {
   return SKILL_TOOL_NAMES.indexOf(String(name || '')) >= 0;
 }
-
 function skillArgName(args) {
   const a = args || {};
   return String(a.name || a.id || '').trim();
 }
-
 function skillArgFile(args) {
   const a = args || {};
   return String(a.file || a.path || a.filename || '').trim();
 }
-
 /** 去掉 SKILL.md 的 frontmatter，得到和设置编辑器「正文」一致的文本。 */
 function skillStripFrontmatter(text) {
   const raw = String(text || '').replace(/^\uFEFF/, '');
@@ -36,7 +30,6 @@ function skillStripFrontmatter(text) {
   }
   return raw.trim();
 }
-
 function skillResultParts(text) {
   const raw = String(text || '');
   // 旧结果可能带 ✅ / ❌ 前缀：状态交给卡片的 failed 样式，正文里不再显示 emoji
@@ -56,7 +49,6 @@ function skillResultParts(text) {
   }
   return { name, file, body, failed: failed && !ms };
 }
-
 function skillOpenSettings() {
   try {
     if (typeof openModal === 'function' && typeof setSettingsTab === 'function') {
@@ -65,7 +57,6 @@ function skillOpenSettings() {
     }
   } catch (e) { /* 设置未加载时忽略 */ }
 }
-
 /* 建卡：head 始终可见（名字 + 状态），正文默认收起，点一下展开步骤原文 */
 function buildSkillCard(toolName, args) {
   const card = document.createElement('div');
@@ -75,21 +66,11 @@ function buildSkillCard(toolName, args) {
   card._skillName = name;
   card._skillArgName = name;
   card._requestedFile = skillArgFile(args);
-  card.innerHTML =
-    '<div class="skcard-head" role="button" tabindex="0" aria-label="展开 Skill 内容">'
-      + '<span class="skcard-ico">' + icon('book') + '</span>'
-      + '<span class="skcard-badge">SKILL</span>'
-      + '<span class="skcard-name"></span>'
-      + '<span class="skcard-file"></span>'
-      + '<span class="skcard-state">读取中…</span>'
+  card.innerHTML = '<div class="skcard-head" role="button" tabindex="0" aria-label="展开 Skill 内容">'
+      + '<span class="skcard-ico">' + icon('book') + '</span><span class="skcard-badge">SKILL</span><span class="skcard-name"></span><span class="skcard-file"></span><span class="skcard-state">读取中…</span>'
       + '<span class="skcard-meta"></span>'
-      + '<span class="skcard-caret">' + icon('chevron') + '</span>'
-    + '</div>'
-    + '<div class="skcard-body">'
-      + '<div class="skcard-desc">AI 已加载这套流程，并按其中的步骤执行。</div>'
-      + '<pre class="skcard-text"></pre>'
-      + '<div class="skcard-actions"><button type="button" class="skcard-open">在设置中查看</button></div>'
-    + '</div>';
+      + '<span class="skcard-caret">' + icon('chevron') + '</span></div><div class="skcard-body"><div class="skcard-desc">AI 已加载这套流程，并按其中的步骤执行。</div><pre class="skcard-text"></pre>'
+      + '<div class="skcard-actions"><button type="button" class="skcard-open">在设置中查看</button></div></div>';
   card.querySelector('.skcard-name').textContent = name || '未知 Skill';
   const toggle = () => {
     if (!card.classList.contains('has-result')) return;
@@ -113,7 +94,6 @@ function buildSkillCard(toolName, args) {
   };
   return card;
 }
-
 function skillCardMeta(card, chars) {
   const meta = card.querySelector('.skcard-meta');
   if (!meta) return;
@@ -122,7 +102,6 @@ function skillCardMeta(card, chars) {
   if (chars > 0) bits.push(chars + ' 字');
   meta.textContent = bits.join(' · ');
 }
-
 /* 收尾：状态、耗时、字数；失败（Skill 不存在 / 已停用）保持红色提示 */
 function finishSkillCard(card, obj) {
   if (!card) return;
@@ -166,12 +145,10 @@ function finishSkillCard(card, obj) {
   }
   card._skillFile = parts.file || '';
   const fullChars = Number(obj.resultChars);
-  card._truncated = Number.isFinite(fullChars) && fullChars > rawResult.length
-    && !failed;
+  card._truncated = Number.isFinite(fullChars) && fullChars > rawResult.length && !failed;
   card.classList.add('has-result');
   if (failed) card.classList.add('open');
 }
-
 /** 旧历史消息里的 Skill 结果只存了 500 字预览：展开时从设置同源的 Skill 数据补全全文。 */
 async function loadSkillCardFull(card) {
   if (!card || card._fullLoading || card._fullLoaded) return;
@@ -207,7 +184,6 @@ async function loadSkillCardFull(card) {
     card._fullLoading = false;
   }
 }
-
 /* 历史回显（仅旧消息）：从落库的 tools 里挑出 Skill 调用，拼成常驻卡片。
    新消息的 Skill 卡由 buildBlocksView() 放进过程折叠。 */
 function appendSkillCards(wrap, tools) {

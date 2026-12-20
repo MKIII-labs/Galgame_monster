@@ -1,12 +1,10 @@
 'use strict';
-
 /* ============================================================
    自主推送：常驻通道（/api/events）+ 系统通知 + 定时提醒
    ------------------------------------------------------------
    与 /api/chat 的流式不同，这条连接**长期挂着**：服务端在没人提问时
    （定时提醒到点）也能把内容推过来。
    ============================================================ */
-
 const AUTO = {
   ctrl: null,      // AbortController：重连前先掐掉旧连接
   timer: 0,        // 重连计时器：退出 / 重连时清掉，避免页面销毁后还在连
@@ -18,13 +16,10 @@ const AUTO = {
   notifySeq: 0,
   askNotifyAt: {},           // sid -> 最近一次「等你回答」通知时间：流 / 待办 / 快照三路共用
 };
-
 /** Electron 壳是否可用（主进程通知点击可靠，且能还原最小化窗口） */
 function nativeNotify() {
-  return (typeof window !== 'undefined' && window.gmWin
-          && typeof window.gmWin.notify === 'function') ? window.gmWin : null;
+  return (typeof window !== 'undefined' && window.gmWin && typeof window.gmWin.notify === 'function') ? window.gmWin : null;
 }
-
 function rememberNotifyTarget(target) {
   AUTO.notifySeq += 1;
   const id = 'n' + AUTO.notifySeq + '_' + Date.now().toString(36);
@@ -33,11 +28,9 @@ function rememberNotifyTarget(target) {
   if (keys.length > 50) delete AUTO.notifyTargets[keys[0]];
   return id;
 }
-
 function notifySupported() {
   return typeof Notification !== 'undefined';
 }
-
 // 请求系统通知权限（要在用户交互里调用，浏览器才认）
 async function ensureNotifyPermission() {
   if (!notifySupported()) return 'unsupported';
@@ -51,7 +44,6 @@ async function ensureNotifyPermission() {
     return 'denied';
   }
 }
-
 // 设置页展示权限状态：Electron 壳里恒为 granted，浏览器模式下可能被拒绝。
 function notifyPermissionLabel() {
   if (!notifySupported()) return '当前环境不支持系统通知';
@@ -60,7 +52,6 @@ function notifyPermissionLabel() {
   if (p === 'denied') return '系统通知：已被浏览器 / 系统拒绝，请在站点权限里重新允许';
   return '系统通知：尚未授权，点「发送测试通知」时申请';
 }
-
 /** 设置页「发送测试通知」：借用户手势申请权限并预热音频。 */
 async function notifyTest() {
   const perm = await ensureNotifyPermission();
@@ -72,7 +63,6 @@ async function notifyTest() {
   if (!notifyCfg().banner) toast('横幅已在设置里关闭，测试只会播放提示音', 'error');
   showSystemNotify('测试通知', '如果你看到这条通知，说明系统通知正常。', 'done', null);
 }
-
 // 不同事件用不同音高区分：完成（高）/ 需要你（中）/ 需要留意（中低）/ 出错（低）/ 提醒（次高）
 const NOTIFY_TONES = {
   done: 880,      // A5：完成
@@ -82,21 +72,16 @@ const NOTIFY_TONES = {
   remind: 784,    // G5：提醒到点
 };
 let _notifyCtx = null;
-
 /* 通知配置（设置 → 语音与提醒 → 通知）：横幅 / 声音 / 按事件开关 / 音量 */
 function notifyCfg() {
   const c = (typeof state !== 'undefined' && state && state.config) || {};
   const vol = Number(c.notify_volume == null ? 60 : c.notify_volume);
   return {
-    banner: c.notify_banner !== false,
-    sound: c.notify_sound !== false,
-    volume: Math.max(0, Math.min(100, Number.isFinite(vol) ? vol : 60)) / 100,
-    done: c.notify_done !== false,
-    ask: c.notify_ask !== false,
-    error: c.notify_error !== false,
+    banner: c.notify_banner !== false, sound: c.notify_sound !== false,
+    volume: Math.max(0, Math.min(100, Number.isFinite(vol) ? vol : 60)) / 100, done: c.notify_done !== false,
+    ask: c.notify_ask !== false, error: c.notify_error !== false,
   };
 }
-
 /* 提示音：单音短提示（WebAudio 现场合成，不需要音频文件）。
    浏览器要求先有用户手势才让出声，所以发送 / 点按时先 warmNotifySound() 预热。 */
 function playNotifySound(kind) {
@@ -126,7 +111,6 @@ function playNotifySound(kind) {
     osc.stop(t + 0.24);
   } catch (e) { /* 没有音频设备不影响通知 */ }
 }
-
 // 在用户手势里预热音频上下文：后台标签页被浏览器挂起时也能正常出声
 function warmNotifySound() {
   try {
@@ -136,7 +120,6 @@ function warmNotifySound() {
     if (_notifyCtx.state === 'suspended') _notifyCtx.resume().catch(() => {});
   } catch (e) { /* ignore */ }
 }
-
 /* ------------------------------------------------------------
    通知文案：系统通知只吃纯文本
    ------------------------------------------------------------
@@ -185,7 +168,6 @@ function mdToPlain(text, max) {
   const keep = at >= Math.floor(limit * 0.6) ? head.slice(0, at) : head;
   return keep.replace(/[，。；、\s]+$/, '') + '…';
 }
-
 /* 通知标题统一成「对象 · 事件」：会话 / 任务 / 提醒的名字在前，事件在后。
    对象截到 14 字，保证事件词不被系统按标题宽度截掉；没有对象时只留事件。 */
 function notifyTitle(subject, event) {
@@ -194,7 +176,6 @@ function notifyTitle(subject, event) {
   if (!name) return act || 'Galgame_monster';
   return act ? name + ' · ' + act : name;
 }
-
 /* 会话标题：用侧栏里显示的名字；查不到时给中性称呼，避免标题以「 · 」开头。 */
 function sessionLabel(sid) {
   const rows = (typeof state !== 'undefined' && state.sessions && state.sessions.sessions) || [];
@@ -202,7 +183,6 @@ function sessionLabel(sid) {
   const title = row ? String(row.title || '').trim() : '';
   return title || '未命名会话';
 }
-
 // kind：done / ask / warn / error / remind —— 决定提示音音高（缺省按完成）
 // target：点击通知后跳到哪儿，{ sessionId } 开会话、{ taskId } 开任务详情；不传就只把窗口拉前台
 function showSystemNotify(title, text, kind, target) {
@@ -219,10 +199,7 @@ function showSystemNotify(title, text, kind, target) {
   if (gw) {
     try {
       gw.notify({
-        id: rememberNotifyTarget(target),
-        target: target || null,
-        title: head,
-        body,
+        id: rememberNotifyTarget(target), target: target || null, title: head, body,
       });
       return;
     } catch (e) { /* 主进程通知失败就退回浏览器通知 */ }
@@ -247,7 +224,6 @@ function showSystemNotify(title, text, kind, target) {
     };
   } catch (e) { /* 通知失败不影响会话消息 */ }
 }
-
 /* 点通知后的落点：任务 → 工作台任务详情；会话 → 切回 Solo 并定位到对应消息。
    跳转失败只吞掉异常，不能让用户点完通知什么反应都没有。 */
 async function notifyJump(target) {
@@ -309,7 +285,6 @@ async function notifyJump(target) {
   } catch (e) { /* 跳转失败不影响通知本身 */ }
   finally { setTimeout(() => { AUTO.jumping = false; }, 300); }
 }
-
 /* Electron 主进程的通知点击回调：主进程已经把窗口还原 / 聚焦，
    这里只需要按落点切会话或打开任务。target 随 IPC 一起回来，
    页面刷新过也能跳（不依赖内存里的 id 映射）。 */
@@ -332,7 +307,6 @@ function bindNativeNotifyClicks() {
   });
 }
 bindNativeNotifyClicks();
-
 // 同一件事只弹一次：任务确认、任务完成、提问卡等事件会重复推送
 function notifyOnce(key, title, text, kind, target) {
   if (!key) { showSystemNotify(title, text, kind, target); return; }
@@ -341,7 +315,6 @@ function notifyOnce(key, title, text, kind, target) {
   AUTO.notifiedKeys.add(key);
   showSystemNotify(title, text, kind, target);
 }
-
 /* 「等你回答」统一入口：同一个提问会同时从流式事件、会话待办、断线快照
    三个入口到达，各自的 key 不同，notifyOnce 拦不住。这里按会话做 5 秒
    滑动窗口，只保留最先到的那条（流式的文案带「N 个问题」，信息量最大）。 */
@@ -351,10 +324,8 @@ function notifyAskOnce(sid, title, text) {
   const now = Date.now();
   if (key && now - (AUTO.askNotifyAt[key] || 0) < ASK_NOTIFY_WINDOW) return;
   if (key) AUTO.askNotifyAt[key] = now;
-  notifyOnce('ask:' + (key || 'global') + ':' + now, title, text, 'ask',
-             key ? { sessionId: key } : null);
+  notifyOnce('ask:' + (key || 'global') + ':' + now, title, text, 'ask', key ? { sessionId: key } : null);
 }
-
 /* 轻量对账：只拉「待审批 / 待回答」快照（/api/state 会读整份会话，太重）。
    断线、休眠、切回前台时用它兜底，避免错过清理事件后一直留着假橙点。 */
 async function syncPendingState() {
@@ -367,7 +338,6 @@ async function syncPendingState() {
     if (typeof renderSessions === 'function') renderSessions();
   } catch (e) { /* 对账失败不影响主流程 */ }
 }
-
 function startEvents() {
   if (AUTO.ctrl) { try { AUTO.ctrl.abort(); } catch (e) { /* ignore */ } }
   if (AUTO.timer) { clearTimeout(AUTO.timer); AUTO.timer = 0; }
@@ -376,14 +346,12 @@ function startEvents() {
     let ok = false;
     try {
       const res = await fetch('/api/events', {
-        headers: authHeaders(),
-        signal: AUTO.ctrl.signal,
+        headers: authHeaders(), signal: AUTO.ctrl.signal,
       });
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
       ok = true;
       AUTO.retry = 0;
       await readSSE(res, handleAutoEvent);
-
     } catch (e) {
       if (e && e.name === 'AbortError') return;
     }
@@ -394,7 +362,6 @@ function startEvents() {
     AUTO.timer = setTimeout(startEvents, wait);
   })();
 }
-
 /* 提问卡 / 审批卡是否正摆在用户眼前：是就别弹系统通知。
    Solo 之外（IDE / 工作台）看不到聊天区，窗口隐藏或失焦也算看不到。 */
 function pendingCardVisible(sid) {
@@ -403,7 +370,6 @@ function pendingCardVisible(sid) {
   if (typeof document === 'undefined') return true;
   return !document.hidden && document.hasFocus();
 }
-
 /* 等待用户回答 / 批准：只在看不到那张卡时提醒，点通知跳回对应会话。
    at 是后端登记时间戳，拼进去重键：同一张卡重复推送只提醒一次。 */
 function notifySessionPending(sid, kind, text, at) {
@@ -417,7 +383,6 @@ function notifySessionPending(sid, kind, text, at) {
   const key = 'pending:' + sid + ':' + kind + ':' + (at || 0);
   notifyOnce(key, title, String(text || ''), 'ask', { sessionId: sid });
 }
-
 function handleAutoEvent(obj) {
   if (!obj || !obj.type) return;
   // 手机配对请求：桌面立刻弹确认（与手机上的 6 位校验码核对）
@@ -441,12 +406,10 @@ function handleAutoEvent(obj) {
         notifyAskOnce(sid, title, '有会话在等待你处理');
         return;
       }
-      notifyOnce('pending-snapshot:' + sid + ':' + kind, title,
-        '有会话在等待你处理', 'ask', { sessionId: sid });
+      notifyOnce('pending-snapshot:' + sid + ':' + kind, title, '有会话在等待你处理', 'ask', { sessionId: sid });
     });
     // 重连快照里仍有待回答 / 待审批：把卡片补回当前会话的消息流
-    if (state.pending[String(state.sessions.current || '')]
-        && typeof renderPendingCards === 'function') {
+    if (state.pending[String(state.sessions.current || '')] && typeof renderPendingCards === 'function') {
       renderPendingCards();
     }
     return;
@@ -461,8 +424,7 @@ function handleAutoEvent(obj) {
       if (typeof renderSessions === 'function') renderSessions();
       if (kind) notifySessionPending(sid, kind, obj.text, obj.at);
       // 当前会话的 ask / approval 事件：即使主聊天流断过，也补建卡片
-      if (kind && sid === String(state.sessions.current || '')
-          && typeof renderPendingCards === 'function') {
+      if (kind && sid === String(state.sessions.current || '') && typeof renderPendingCards === 'function') {
         renderPendingCards();
       }
     }
@@ -499,9 +461,7 @@ function handleAutoEvent(obj) {
   if (obj.type === 'context_update') {
     const cur = (state.sessions || {}).current;
     // 压缩结束：按事件里的 sid 清掉「正在压缩」标记（别的会话也不能留着）
-    if (typeof compressPendingClear === 'function') {
-      compressPendingClear(obj.session_id || cur);
-    }
+    if (typeof compressPendingClear === 'function') compressPendingClear(obj.session_id || cur);
     if (!obj.session_id || obj.session_id === cur) {
       if (obj.context && typeof renderContextBar === 'function') {
         renderContextBar(obj.context);   // 内部会同步压缩分隔线
@@ -512,9 +472,7 @@ function handleAutoEvent(obj) {
   // 后台预压缩开始：只提示，不阻塞发送
   if (obj.type === 'context_compressing') {
     const cur = (state.sessions || {}).current;
-    if (typeof compressPending === 'function') {
-      compressPending(obj.session_id || cur);
-    }
+    if (typeof compressPending === 'function') compressPending(obj.session_id || cur);
     return;
   }
   // 日程 / 产物变更：工作台里直接刷新（事件驱动，30 秒轮询只是兜底）
@@ -535,15 +493,13 @@ function handleAutoEvent(obj) {
     const nudge = away || state.uiMode !== 'work';
     const blocked = steps.find((s) => s.status === 'blocked');
     if (blocked && nudge) {
-      notifyOnce('task-blocked:' + t.id + ':' + blocked.id,
-        notifyTitle(t.title || '任务', '等待确认'),
+      notifyOnce('task-blocked:' + t.id + ':' + blocked.id, notifyTitle(t.title || '任务', '等待确认'),
         blocked.title || '下一步', 'ask', { taskId: t.id });
     }
     const manual = (t.status === 'paused')
       ? steps.find((s) => s.status === 'pending' && !s.tool) : null;
     if (manual && nudge) {
-      notifyOnce('task-manual:' + t.id + ':' + manual.id,
-        notifyTitle(t.title || '任务', '等待你完成'),
+      notifyOnce('task-manual:' + t.id + ':' + manual.id, notifyTitle(t.title || '任务', '等待你完成'),
         manual.title || '下一步', 'ask', { taskId: t.id });
     }
     if (nudge && (t.status === 'done' || t.status === 'failed')) {
@@ -560,7 +516,6 @@ function handleAutoEvent(obj) {
     }
   }
 }
-
 // 右键菜单 / 冷启动：把目录落成会话（同目录复用最近的一条），并切到 IDE
 async function openPathInApp(path) {
   if (!path) return;
@@ -577,7 +532,6 @@ async function openPathInApp(path) {
     toastErr('打开目录', e);
   }
 }
-
 // 把一条「不是用户触发」的消息插进当前视图（solo 加气泡）
 function appendAutoMessage(text, tag) {
   if (!text) return;
@@ -587,16 +541,12 @@ function appendAutoMessage(text, tag) {
     s.messages.push({ role: 'assistant', content: text, auto: true });
   }
   try {
-    appendAi(safeRenderMarkdown(text), text, undefined, undefined, undefined,
-             undefined, undefined, { keepScroll: true });
+    appendAi(safeRenderMarkdown(text), text, undefined, undefined, undefined, undefined, undefined, { keepScroll: true });
   } catch (e) {
-    appendAi(text, text, undefined, undefined, undefined,
-             undefined, undefined, { keepScroll: true });
+    appendAi(text, text, undefined, undefined, undefined, undefined, undefined, { keepScroll: true });
   }
 }
-
 /* ---------------- 提醒任务面板 ---------------- */
-
 function fmtTaskTime(ts) {
   const d = new Date((ts || 0) * 1000);
   if (!ts) return '—';
@@ -604,7 +554,6 @@ function fmtTaskTime(ts) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
     + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-
 async function loadTasks() {
   const box = $('#remind-list');
   if (!box) return;
@@ -618,15 +567,11 @@ async function loadTasks() {
       : '系统通知：不可用，将只在程序运行时提醒';
     const rt = items.filter((t) => t.kind === 'reminder');
     box.innerHTML = '';
-    if (!rt.length) {
-      box.innerHTML = '<div class="remind-empty">还没有提醒任务</div>';
-    }
+    if (!rt.length) box.innerHTML = '<div class="remind-empty">还没有提醒任务</div>';
     rt.forEach((t) => {
       const row = document.createElement('div');
       row.className = 'remind-row' + (t.enabled ? '' : ' off');
-      row.innerHTML =
-        '<span class="remind-when">' + fmtTaskTime(t.at) + '</span>'
-        + '<span class="remind-text"></span>'
+      row.innerHTML = '<span class="remind-when">' + fmtTaskTime(t.at) + '</span><span class="remind-text"></span>'
         + (t.repeat ? '<span class="remind-rep">' + t.repeat + '</span>' : '')
         + '<button class="remind-del" title="删除">✕</button>';
       row.querySelector('.remind-text').textContent = t.text || '（提醒）';
@@ -643,18 +588,11 @@ async function loadTasks() {
     toastErr('读取提醒任务', e);
   }
 }
-
 /* ---------------- 提醒开关（总开关 + 细分） ----------------
    总开关关闭时，细分项全部禁用；值写 config，后端会同步注销 / 恢复 Windows 计划任务。 */
-const REMINDER_SWITCHES = [
-  ['reminders-enabled', 'reminders_enabled'],
-  ['reminder-inapp-enabled', 'reminder_inapp_enabled'],
-  ['reminder-system-enabled', 'reminder_system_enabled'],
-  ['reminder-calendar-enabled', 'reminder_calendar_enabled'],
-];
-const REMINDER_SUB_IDS = ['#reminder-inapp-enabled', '#reminder-system-enabled',
-  '#reminder-calendar-enabled'];
-
+const REMINDER_SWITCHES = [['reminders-enabled', 'reminders_enabled'], ['reminder-inapp-enabled', 'reminder_inapp_enabled'],
+  ['reminder-system-enabled', 'reminder_system_enabled'], ['reminder-calendar-enabled', 'reminder_calendar_enabled'], ];
+const REMINDER_SUB_IDS = ['#reminder-inapp-enabled', '#reminder-system-enabled', '#reminder-calendar-enabled'];
 function syncReminderSwitches() {
   const cfg = state.config || {};
   REMINDER_SWITCHES.forEach(([id, key]) => {
@@ -667,7 +605,6 @@ function syncReminderSwitches() {
     if (el) el.disabled = !master;
   });
 }
-
 function bindReminderSwitches() {
   REMINDER_SWITCHES.forEach(([id, key]) => {
     const el = $('#' + id);
@@ -690,7 +627,6 @@ function bindReminderSwitches() {
   });
   syncReminderSwitches();
 }
-
 async function addReminder() {
   const atEl = $('#remind-at');
   const textEl = $('#remind-text');
@@ -703,11 +639,7 @@ async function addReminder() {
     const rep = repEl ? repEl.value : '';
     // 走 add_reminder：注册 Windows 计划任务（程序关着也能弹），同时并入工作台日程。
     const r = await api('/api/tasks', {
-      op: 'add_reminder',
-      at: at.replace('T', ' '),
-      text,
-      repeat: rep,
-      session_id: state.sessions.current,
+      op: 'add_reminder', at: at.replace('T', ' '), text, repeat: rep, session_id: state.sessions.current,
     });
     if (!r || !r.ok) { toast('添加失败：' + ((r && r.error) || ''), 'error'); return; }
     if (textEl) textEl.value = '';

@@ -13,9 +13,7 @@ import { join, resolve } from "node:path";
 import { ROOT } from "@gm/shared";
 import { Ledger } from "./research.ts";
 import { rankHits } from "./searchRank.ts";
-
 type Dict = Record<string, unknown>;
-
 interface EvalCase {
   id?: string;
   query?: string;
@@ -27,7 +25,6 @@ interface EvalCase {
   expect_bad?: number[];
   expect_unsupported?: boolean;
 }
-
 interface EvalRow {
   id: string;
   top_host: string;
@@ -38,7 +35,6 @@ interface EvalRow {
   bad_ok: boolean;
   unsupported_ok: boolean;
 }
-
 export interface EvalMetrics {
   cases: number;
   domain_hit: number;
@@ -46,12 +42,10 @@ export interface EvalMetrics {
   unsupported_ok: number;
   avg_diversity: number;
 }
-
 export interface EvalResult {
   cases: EvalRow[];
   metrics: EvalMetrics;
 }
-
 function hostOf(url: unknown): string {
   try {
     return (new URL(String(url ?? "")).hostname || "").toLowerCase();
@@ -59,7 +53,6 @@ function hostOf(url: unknown): string {
     return "";
   }
 }
-
 /** 读 JSONL 金标；空行与 # 注释跳过。 */
 export function loadCases(path: string): EvalCase[] {
   const out: EvalCase[] = [];
@@ -75,11 +68,9 @@ export function loadCases(path: string): EvalCase[] {
   }
   return out;
 }
-
 function round4(x: number): number {
   return Math.round(x * 10000) / 10000;
 }
-
 /** 返回 { cases, metrics }；dataDir 为空时用临时目录（跑完清理）。 */
 export function evaluate(cases: EvalCase[], dataDir?: string | null): EvalResult {
   const tmp = dataDir || mkdtempSync(join(tmpdir(), "gm_search_eval_"));
@@ -89,16 +80,13 @@ export function evaluate(cases: EvalCase[], dataDir?: string | null): EvalResult
       const query = String(c.query ?? "");
       const intent = String(c.intent ?? "general");
       const freshness = String(c.freshness ?? "");
-      const ranked = rankHits(
-        Array.isArray(c.results) ? c.results : [], [query], intent, freshness, null, false,
-      );
+      const ranked = rankHits(Array.isArray(c.results) ? c.results : [], [query], intent, freshness, null, false,);
       const topHost = ranked.length ? hostOf(ranked[0]["url"]) : "";
       const expectDomains = (c.expect_domains ?? []).map((x) => String(x).toLowerCase());
       const domainOk = Boolean(topHost) && expectDomains.some((d) => topHost.includes(d));
       const hosts = ranked.slice(0, 3).map((it) => hostOf(it["url"])).filter(Boolean);
       const diversity = hosts.length
         ? new Set(hosts).size / Math.min(3, hosts.length) : 0;
-
       const ledger = new Ledger(`eval_${String(c.id ?? rows.length)}`, tmp);
       for (const it of ranked.slice(0, 6)) {
         const row: Dict = { ...it };
@@ -116,14 +104,8 @@ export function evaluate(cases: EvalCase[], dataDir?: string | null): EvalResult
       const badOk = bad.length === expectBad.length && bad.every((n, k) => n === expectBad[k]);
       const unsupportedOk = Boolean(audit.unsupported?.length) === Boolean(c.expect_unsupported);
       rows.push({
-        id: String(c.id ?? ""),
-        top_host: topHost,
-        domain_ok: domainOk,
-        diversity: Math.round(diversity * 1000) / 1000,
-        bad: audit.bad ?? [],
-        unsupported: audit.unsupported?.length ?? 0,
-        bad_ok: badOk,
-        unsupported_ok: unsupportedOk,
+        id: String(c.id ?? ""), top_host: topHost, domain_ok: domainOk, diversity: Math.round(diversity * 1000) / 1000,
+        bad: audit.bad ?? [], unsupported: audit.unsupported?.length ?? 0, bad_ok: badOk, unsupported_ok: unsupportedOk,
       });
     });
   } finally {
@@ -137,15 +119,13 @@ export function evaluate(cases: EvalCase[], dataDir?: string | null): EvalResult
   }
   const n = Math.max(1, rows.length);
   const metrics: EvalMetrics = {
-    cases: rows.length,
-    domain_hit: round4(rows.filter((r) => r.domain_ok).length / n),
+    cases: rows.length, domain_hit: round4(rows.filter((r) => r.domain_ok).length / n),
     citation_ok: round4(rows.filter((r) => r.bad_ok).length / n),
     unsupported_ok: round4(rows.filter((r) => r.unsupported_ok).length / n),
     avg_diversity: round4(rows.reduce((s, r) => s + r.diversity, 0) / n),
   };
   return { cases: rows, metrics };
 }
-
 export function defaultGoldenPath(): string {
   const local = join(ROOT, "tests", "search_eval", "golden.jsonl");
   if (existsSync(local)) return local;

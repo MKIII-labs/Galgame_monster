@@ -17,34 +17,27 @@ import { quickChat } from "../domain/llm/quick.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import {
   cropPng, formulaAiAvailable, loadGlossary, loadUserGlossary, mergedGlossary, parseDocument,
-  recognizeFormula, ReaderError, resolveDoc, saveGlossary, saveUserGlossary,
-  searchBlocks, validateDocPath,
+  recognizeFormula, ReaderError, resolveDoc, saveGlossary, saveUserGlossary, searchBlocks, validateDocPath,
 } from "../domain/reader.ts";
 import { uploadPath } from "../domain/uploads.ts";
 import {
   cancelJob, ensureGlossary, jobSnapshot, loadTranslations, startTranslate,
 } from "../domain/reader_translate.ts";
 import { exportDoc, exportName, ExportError, readExport, saveExport } from "../domain/reader_export.ts";
-
 type Dict = Record<string, unknown>;
-
 const LANG_NAMES: Record<string, string> = {
   zh: "简体中文", "zh-TW": "繁體中文", en: "English", ja: "日本語",
 };
 const DOC_ID_RE = /^[0-9a-f]{16}$/;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function sessionSandbox(body: Dict): { sandbox: string } | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   return { sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]) };
 }
-
 const UPLOAD_PREFIX = "@upload/";
-
 /** 解析阅读器文档：普通路径走用户沙箱；@upload/文件名 走当前会话的聊天附件目录。 */
 function readerAbs(body: Dict, g: { sandbox: string }): string {
   const raw = str(body["path"]);
@@ -56,7 +49,6 @@ function readerAbs(body: Dict, g: { sandbox: string }): string {
   }
   return resolveDoc(g.sandbox, raw);
 }
-
 route("/api/reader/open")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -87,20 +79,15 @@ route("/api/reader/open")(async (h) => {
       }
       if (Object.keys(patch).length) doc = saveDocument(rel, patch);
     }
-    return jsonResponse({
-      ...meta,
-      translations: loadTranslations(abs, lang, meta["blocks"] as Dict[]),
-      formula_ai: formulaAiAvailable(),
-      annotations: listDocAnnotations(rel),
-      document: doc,
-      ok: true,
+    return jsonResponse({...meta,
+      translations: loadTranslations(abs, lang, meta["blocks"] as Dict[]), formula_ai: formulaAiAvailable(),
+      annotations: listDocAnnotations(rel), document: doc, ok: true,
     }, 200, h.req);
   } catch (e) {
     if (e instanceof ReaderError) return bad(h, e.message);
     return bad(h, `解析失败：${(e as Error).message}`, 500);
   }
 });
-
 route("/api/reader/file")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -108,11 +95,8 @@ route("/api/reader/file")(async (h) => {
   try {
     const data = readFileSync(readerAbs(body, g));
     return new Response(data, {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Cache-Control": "private, max-age=60",
-        ...SECURITY_HEADERS,
+      status: 200, headers: {
+        "Content-Type": "application/pdf", "Cache-Control": "private, max-age=60",...SECURITY_HEADERS,
       },
     });
   } catch (e) {
@@ -120,7 +104,6 @@ route("/api/reader/file")(async (h) => {
     return bad(h, `读取失败：${(e as Error).message}`, 500);
   }
 });
-
 route("/api/reader/search")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -139,9 +122,7 @@ route("/api/reader/search")(async (h) => {
     return bad(h, `解析失败：${(e as Error).message}`, 500);
   }
 });
-
 // ---------------------------------------------------------------- 选中片段翻译
-
 route("/api/reader/selection")(async (h) => {
   const body = await h.body();
   const text = str(body["text"]).trim().slice(0, 1200);
@@ -155,11 +136,7 @@ route("/api/reader/selection")(async (h) => {
   const need = Math.min(1200, Math.max(200, text.length * 2));
   try {
     const ans = (await quickChat({
-      apiKey, apiUrl, apiModel,
-      messages: [
-        { role: "system", content: sys },
-        { role: "user", content: user },
-      ],
+      apiKey, apiUrl, apiModel, messages: [{ role: "system", content: sys }, { role: "user", content: user }, ],
       maxTokens: need, source: "reader",
     })).trim();
     if (!ans) return bad(h, "模型没有返回内容", 500);
@@ -168,9 +145,7 @@ route("/api/reader/selection")(async (h) => {
     return bad(h, `模型调用失败：${(e as Error).message}`, 500);
   }
 });
-
 // ---------------------------------------------------------------- 术语表
-
 route("/api/reader/glossary")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -183,19 +158,13 @@ route("/api/reader/glossary")(async (h) => {
       const merged = mergedGlossary(abs, lang);
       const doc = loadGlossary(abs, lang);
       return {
-        ok: true,
-        terms: merged.terms,
-        title: String(doc["title"] ?? ""),
-        domain: merged.domain,
-        version: merged.version,
+        ok: true, terms: merged.terms, title: String(doc["title"] ?? ""), domain: merged.domain, version: merged.version,
         changed_terms: merged.changed_terms,
       };
     };
     if (action === "regenerate") {
       const meta = await parseDocument(abs, false, str(body["path"]));
-      await ensureGlossary(
-        abs, meta["blocks"] as Dict[], lang, LANG_NAMES[lang] ?? "简体中文", true,
-      );
+      await ensureGlossary(abs, meta["blocks"] as Dict[], lang, LANG_NAMES[lang] ?? "简体中文", true,);
       return jsonResponse(payload(), 200, h.req);
     }
     if (action === "save") {
@@ -216,8 +185,7 @@ route("/api/reader/glossary")(async (h) => {
       const src = str(body["src"]).trim();
       if (!src) return bad(h, "缺少术语");
       const merged = mergedGlossary(abs, lang);
-      const next = merged.terms.map((t) => (
-        t.src.toLowerCase() === src.toLowerCase()
+      const next = merged.terms.map((t) => (t.src.toLowerCase() === src.toLowerCase()
           ? { ...t, locked: Boolean(body["locked"]) } : t
       ));
       saveGlossary(abs, lang, next);
@@ -236,9 +204,7 @@ route("/api/reader/glossary")(async (h) => {
     return bad(h, str((e as Error).message).slice(0, 200), 500);
   }
 });
-
 // ---------------------------------------------------------------- 参考文献 / 关系
-
 route("/api/reader/references")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -247,8 +213,7 @@ route("/api/reader/references")(async (h) => {
     const abs = readerAbs(body, g);
     const meta = await parseDocument(abs, false, str(body["path"]));
     return jsonResponse({
-      ok: true,
-      references: meta["references"] ?? { entries: [], cited: [] },
+      ok: true, references: meta["references"] ?? { entries: [], cited: [] },
       relations: meta["relations"] ?? { figures: [], tables: [], equations: [], citations: [], links: [] },
       structure: meta["structure"] ?? { sections: [], groups: {} },
     }, 200, h.req);
@@ -257,9 +222,7 @@ route("/api/reader/references")(async (h) => {
     return bad(h, `解析失败：${(e as Error).message}`, 500);
   }
 });
-
 // ---------------------------------------------------------------- 批注
-
 route("/api/reader/anno/save")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -276,31 +239,18 @@ route("/api/reader/anno/save")(async (h) => {
   const quote = str(body["quote"]).trim().slice(0, 4000);
   if (!blockId && !answer && !comment) return bad(h, "批注内容不能为空");
   let kind = str(body["kind"]);
-  if (!["highlight", "note", "excerpt", "qa"].includes(kind)) {
-    kind = answer ? "qa" : "highlight";
-  }
+  if (!["highlight", "note", "excerpt", "qa"].includes(kind)) kind = answer ? "qa" : "highlight";
   const page = Number(body["page"] ?? 0) || 0;
   const aid = saveAnnotation({
-    id: body["id"],
-    doc_key: rel,
-    kind,
-    color: body["color"] || "yellow",
-    anchor: {
-      block_id: blockId, page,
-      side: body["side"] === "dst" ? "dst" : "src",
-    },
-    quote,
-    comment,
-    question: str(body["question"]).trim().slice(0, 1000),
-    answer,
-    tags: body["tags"],
+    id: body["id"], doc_key: rel, kind, color: body["color"] || "yellow", anchor: {
+      block_id: blockId, page, side: body["side"] === "dst" ? "dst" : "src",
+    }, quote, comment, question: str(body["question"]).trim().slice(0, 1000), answer, tags: body["tags"],
   });
   if (!aid) return bad(h, "批注内容不能为空");
   return jsonResponse({
     ok: true, id: aid, items: listDocAnnotations(rel),
   }, 200, h.req);
 });
-
 route("/api/reader/anno/delete")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -314,27 +264,20 @@ route("/api/reader/anno/delete")(async (h) => {
   deleteAnnotation(body["id"]);
   return jsonResponse({ ok: true, items: listDocAnnotations(rel) }, 200, h.req);
 });
-
 // ---------------------------------------------------------------- 裁图 / 公式
-
 route("/api/reader/crop")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   const page = Math.trunc(Number(body["page"]));
   const rect = Array.isArray(body["rect"]) ? body["rect"] : [];
-  if (!Number.isFinite(page) || page <= 0 || rect.length !== 4) {
-    return bad(h, "参数不对");
-  }
+  if (!Number.isFinite(page) || page <= 0 || rect.length !== 4) return bad(h, "参数不对");
   try {
     const abs = readerAbs(body, g);
     const png = await cropPng(abs, page, rect);
     return new Response(png, {
-      status: 200,
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control": "private, max-age=86400",
-        ...SECURITY_HEADERS,
+      status: 200, headers: {
+        "Content-Type": "image/png", "Cache-Control": "private, max-age=86400",...SECURITY_HEADERS,
       },
     });
   } catch (e) {
@@ -342,16 +285,13 @@ route("/api/reader/crop")(async (h) => {
     return bad(h, `裁图失败：${(e as Error).message}`, 500);
   }
 });
-
 route("/api/reader/formula")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   const page = Math.trunc(Number(body["page"]));
   const rect = Array.isArray(body["rect"]) ? body["rect"] : [];
-  if (!Number.isFinite(page) || page < 1 || rect.length !== 4) {
-    return bad(h, "参数不合法");
-  }
+  if (!Number.isFinite(page) || page < 1 || rect.length !== 4) return bad(h, "参数不合法");
   try {
     const abs = readerAbs(body, g);
     const latex = await recognizeFormula(abs, page, rect);
@@ -360,9 +300,7 @@ route("/api/reader/formula")(async (h) => {
     return bad(h, str((e as Error).message).slice(0, 200));
   }
 });
-
 // ---------------------------------------------------------------- 翻译任务
-
 route("/api/reader/translate")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -392,8 +330,7 @@ route("/api/reader/translate")(async (h) => {
   }
   try {
     const res = await startTranslate(abs, blocks, lang, LANG_NAMES[lang] ?? "简体中文", {
-      force: Boolean(body["force"]),
-      forceStale: Boolean(body["force_stale"] || body["forceStale"]),
+      force: Boolean(body["force"]), forceStale: Boolean(body["force_stale"] || body["forceStale"]),
       allBlocks: Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : undefined,
     });
     return jsonResponse({ ok: true, job_id: res.jobId, total: res.total }, 200, h.req);
@@ -401,7 +338,6 @@ route("/api/reader/translate")(async (h) => {
     return bad(h, `启动翻译失败：${(e as Error).message}`, 500);
   }
 });
-
 route("/api/reader/events")(async (h) => {
   const body = await h.body();
   const job = jobSnapshot(str(body["job_id"]));
@@ -445,31 +381,24 @@ route("/api/reader/events")(async (h) => {
       } catch {
         /* ignore */
       }
-    },
-    cancel() {
+    }, cancel() {
       cancelled = true;
     },
   });
   return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache",
-      "X-Accel-Buffering": "no",
+    status: 200, headers: {
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
       Connection: "close",
     },
   });
 });
-
 route("/api/reader/cancel")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
   if (g instanceof Response) return g;
   return jsonResponse({ ok: cancelJob(str(body["job_id"])) }, 200, h.req);
 });
-
 // ---------------------------------------------------------------- 导出
-
 route("/api/reader/export")(async (h) => {
   const body = await h.body();
   const g = sessionSandbox(body);
@@ -492,23 +421,18 @@ route("/api/reader/export")(async (h) => {
     const saved = saveExport(abs, res.raw, name);
     const url = `/api/reader/export/file?doc=${saved.docId}&name=${encodeURIComponent(saved.name)}`;
     return jsonResponse({
-      ok: true, url, name: saved.name, bytes: res.raw.length,
-      mime: res.mime, missing: res.missing, mode,
-      warnings: res.warnings ?? [],
-      warn: (res.warnings ?? []).join("；"),
+      ok: true, url, name: saved.name, bytes: res.raw.length, mime: res.mime, missing: res.missing, mode,
+      warnings: res.warnings ?? [], warn: (res.warnings ?? []).join("；"),
     }, 200, h.req);
   } catch (e) {
     if (e instanceof ExportError) return bad(h, e.message);
     return bad(h, `导出失败：${(e as Error).message}`, 500);
   }
 });
-
 route("/api/reader/export/file", ["GET"])(async (h) => {
   const doc = h.url.searchParams.get("doc") ?? "";
   const name = h.url.searchParams.get("name") ?? "";
-  if (!DOC_ID_RE.test(doc) || !name || basename(name) !== name) {
-    return bad(h, "参数不合法");
-  }
+  if (!DOC_ID_RE.test(doc) || !name || basename(name) !== name) return bad(h, "参数不合法");
   const raw = readExport(doc, name);
   if (!raw) return bad(h, "文件不存在或已过期，请重新导出", 404);
   const ext = extname(name).toLowerCase();

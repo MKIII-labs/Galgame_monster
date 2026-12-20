@@ -24,19 +24,13 @@ import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { clipText } from "./textclip.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const MAX_SOURCES = 200; // 来源「详情」保留条数（编号索引不设上限，旧 [n] 始终可解析）
 const MAX_GAPS = 80;
 export const MAX_CLAIMS = 80;
-
 /** 去重时忽略的跟踪参数：同一页带不同 utm / 广告参数只登记一次。 */
-const TRACKING_PARAMS = new Set([
-  "fbclid", "gclid", "dclid", "msclkid", "yclid", "spm", "scm", "mc_cid", "mc_eid",
-  "igshid", "ref", "ref_src", "zlfid", "_ga", "_gl", "ved", "ei", "usg",
-]);
-
+const TRACKING_PARAMS = new Set(["fbclid", "gclid", "dclid", "msclkid", "yclid", "spm", "scm", "mc_cid", "mc_eid",
+  "igshid", "ref", "ref_src", "zlfid", "_ga", "_gl", "ved", "ei", "usg", ]);
 /**
  * 来源去重用的规范化 URL：小写 host、去 fragment、去跟踪参数、参数排序、去尾部斜杠。
  * 解析失败时原样返回（宁可不去重，也不要丢掉来源）。
@@ -66,23 +60,19 @@ export function canonicalUrl(raw: unknown): string {
   if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
   return u.toString();
 }
-
 // 任务是不是「复刻 / 还原 / 从零实现」类：这类任务的知识缺口在外部，必须先研究。
 const RESEARCH_RE = /还原|复刻|复现|重制|重建|从零(?:实现|写|做|搭)|仿照|仿制|照搬|一模一样|复刻版|clone|replicate|reimplement/i;
-
 const CITE_RE = /\[(\d{1,3})\]/g;
 // 只审计「有辨识度」的数字：千分位 / 小数 / 3 位以上整数；
 // 单字数字太容易误报（序号、列表、年份片段），不纳入。
 const NUM_RE = /(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?:\s*(?:%|％))?/g;
 const CLAIM_SPLIT_RE = /(?<=[。！？!?；;])\s*|\n+/;
 const IDENT_RE = /`([^`]{2,40})`/g;
-
 interface Evidence {
   quote: string;
   line_start: number;
   line_end: number;
 }
-
 export interface Source {
   n: number;
   url: string;
@@ -93,53 +83,44 @@ export interface Source {
   evidence: Evidence[];
   query: string;
 }
-
 interface Gap {
   id: string;
   q: string;
   open: boolean;
 }
-
 interface Claim {
   id: string;
   text: string;
   sources: number[];
 }
-
 interface UnsupportedClaim {
   n: number;
   claim: string;
   missing: string[];
 }
-
 interface AuditResult {
   bad: number[];
   unsupported: UnsupportedClaim[];
 }
-
 interface ClaimEvidence {
   i: number;
   n: number;
   claim: string;
   evidence: string;
 }
-
 interface Stats {
   searches: number;
   sources: number;
   gaps: number;
   claims: number;
 }
-
 function str(v: unknown): string {
   return v === null || v === undefined ? "" : String(v);
 }
-
 function asList(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return v === null || v === undefined ? [] : [v];
 }
-
 /** 对齐 Python int()：数字截断、整数字符串可转，其余回落默认值。 */
 function toInt(v: unknown, fallback = 0): number {
   if (v === null || v === undefined || v === "") return fallback;
@@ -150,16 +131,13 @@ function toInt(v: unknown, fallback = 0): number {
   const n = Number(s);
   return Number.isFinite(n) ? n : fallback;
 }
-
 /** 用户这次要做的，是不是「照着某个已有系统重建」类任务。 */
 export function isResearchTask(text: unknown): boolean {
   return RESEARCH_RE.test(str(text));
 }
-
 function safeSid(sid: unknown): string {
   return str(sid).replace(/[^A-Za-z0-9_-]/g, "") || "default";
 }
-
 /** 单个会话的研究台账。所有写操作都会立刻落盘（文件很小）。 */
 export class Ledger {
   readonly sid: string;
@@ -177,29 +155,23 @@ export class Ledger {
   searches = 0; // web_search 调用次数
   /** 测试 / 多实例时覆盖数据目录；不传则用 @gm/shared 的 DATA_DIR。 */
   private readonly dataDir?: string;
-
   constructor(sid: unknown, dataDir?: string) {
     this.sid = safeSid(sid);
     this.dataDir = dataDir;
     this.load();
   }
-
   // ------------------------------------------------------------ 存储
-
   private path(): string {
     return join(this.dataDir ?? DATA_DIR, "research", this.sid + ".json");
   }
-
   private load(): void {
     const d = readJson<Dict>(this.path(), {});
     if (!isDict(d)) return;
-    const copy = (v: unknown): Dict[] =>
-      (Array.isArray(v) ? v.filter(isDict) : []).map((x) => ({ ...x }));
+    const copy = (v: unknown): Dict[] => (Array.isArray(v) ? v.filter(isDict) : []).map((x) => ({ ...x }));
     this.sources = copy(d["sources"]) as unknown as Source[];
     this.gaps = copy(d["gaps"]) as unknown as Gap[];
     this.claims = copy(d["claims"]) as unknown as Claim[];
     this.searches = Math.max(0, toInt(d["searches"]));
-
     this.index = {};
     const rawIndex = isDict(d["index"]) ? d["index"] : {};
     for (const [key, value] of Object.entries(rawIndex)) {
@@ -216,31 +188,23 @@ export class Ledger {
     }
     // 详情超过上限（旧文件 / 手工改过）只留最近的一批
     if (this.sources.length > MAX_SOURCES) this.sources = this.sources.slice(-MAX_SOURCES);
-
     this.nextN = Math.max(1, toInt(d["nextN"]));
     for (const s of this.sources) this.nextN = Math.max(this.nextN, toInt(s.n) + 1);
     for (const n of Object.values(this.index)) this.nextN = Math.max(this.nextN, n + 1);
   }
-
   private save(): void {
     try {
       const p = this.path();
       mkdirSync(dirname(p), { recursive: true });
       writeJson(p, {
-        sources: this.sources,
-        index: this.index,
-        nextN: this.nextN,
-        gaps: this.gaps,
-        claims: this.claims,
+        sources: this.sources, index: this.index, nextN: this.nextN, gaps: this.gaps, claims: this.claims,
         searches: this.searches,
       });
     } catch {
       /* 台账写失败不影响主流程 */
     }
   }
-
   // ------------------------------------------------------------ 写入
-
   /**
    * 登记一批检索结果，返回 [(编号, 结果)]；同一 URL 只登记一次。
    *
@@ -267,24 +231,14 @@ export class Ledger {
           const quote = str(x["quote"]).trim();
           if (!quote) continue;
           ev.push({
-            quote: quote.slice(0, 600),
-            line_start: toInt(x["line_start"]),
-            line_end: toInt(x["line_end"]),
+            quote: quote.slice(0, 600), line_start: toInt(x["line_start"]), line_end: toInt(x["line_end"]),
           });
         }
         this.sources.push({
-          n,
-          url: rawUrl,
-          title: str(it["title"]),
-          site: str(it["site"]),
-          snippet: str(it["snippet"]).slice(0, 300),
-          published_at: str(it["published_at"]).slice(0, 40),
-          evidence: ev,
-          query: str(query).slice(0, 120),
+          n, url: rawUrl, title: str(it["title"]), site: str(it["site"]), snippet: str(it["snippet"]).slice(0, 300),
+          published_at: str(it["published_at"]).slice(0, 40), evidence: ev, query: str(query).slice(0, 120),
         });
-        if (this.sources.length > MAX_SOURCES) {
-          this.sources = this.sources.slice(-MAX_SOURCES);
-        }
+        if (this.sources.length > MAX_SOURCES) this.sources = this.sources.slice(-MAX_SOURCES);
       }
       out.push([n, raw]);
     }
@@ -292,7 +246,6 @@ export class Ledger {
     this.save();
     return out;
   }
-
   addGaps(items: unknown): string[] {
     const added: string[] = [];
     for (const raw of asList(items)) {
@@ -306,7 +259,6 @@ export class Ledger {
     if (added.length) this.save();
     return added;
   }
-
   closeGaps(ids: unknown): string[] {
     const done: string[] = [];
     const want = new Set(asList(ids).map((x) => str(x).trim()).filter(Boolean));
@@ -319,7 +271,6 @@ export class Ledger {
     if (done.length) this.save();
     return done;
   }
-
   addClaims(items: unknown): string[] {
     const added: string[] = [];
     for (const c of asList(items)) {
@@ -345,7 +296,6 @@ export class Ledger {
     if (added.length) this.save();
     return added;
   }
-
   clear(): void {
     this.sources = [];
     this.index = {};
@@ -355,23 +305,17 @@ export class Ledger {
     this.searches = 0;
     this.save();
   }
-
   // ------------------------------------------------------------ 读取
-
   openGaps(): Gap[] {
     return this.gaps.filter((g) => g.open !== false);
   }
-
   stats(): Stats {
     return {
       searches: this.searches,
       // 来源总数按编号索引算：详情被淘汰的旧来源仍然算「已登记」
-      sources: Object.keys(this.index).length,
-      gaps: this.openGaps().length,
-      claims: this.claims.length,
+      sources: Object.keys(this.index).length, gaps: this.openGaps().length, claims: this.claims.length,
     };
   }
-
   /** 正文里引用了不存在的来源编号 → 返回这些编号（升序）。 */
   badCitations(text: unknown): number[] {
     if (!Object.keys(this.index).length) return [];
@@ -383,7 +327,6 @@ export class Ledger {
     }
     return [...bad].sort((a, b) => a - b);
   }
-
   private evidenceByN(): Map<number, string> {
     const out = new Map<number, string>();
     for (const s of this.sources) {
@@ -395,7 +338,6 @@ export class Ledger {
     }
     return out;
   }
-
   /**
    * 校验正文里的引用：编号是否存在 + 数字是否真的出现在被引来源原文里。
    *
@@ -435,15 +377,12 @@ export class Ledger {
       }
       if (missing.length) {
         unsupported.push({
-          n: cited[0],
-          claim: claim.slice(0, 200),
-          missing: [...new Set(missing)].slice(0, 4),
+          n: cited[0], claim: claim.slice(0, 200), missing: [...new Set(missing)].slice(0, 4),
         });
       }
     }
     return { bad, unsupported: unsupported.slice(0, 5) };
   }
-
   /** 给 NLI 校验用的 claim + 引用证据对；只取有引用且有逐字证据的句子。 */
   claimEvidence(text: unknown, limit: unknown = 5): ClaimEvidence[] {
     const evByN = this.evidenceByN();
@@ -452,8 +391,7 @@ export class Ledger {
     for (const raw of str(text).split(CLAIM_SPLIT_RE)) {
       const claim = raw.trim();
       if (!claim) continue;
-      const cited = [...claim.matchAll(CITE_RE)]
-        .map((m) => toInt(m[1]))
+      const cited = [...claim.matchAll(CITE_RE)].map((m) => toInt(m[1]))
         .filter((n) => evByN.has(n));
       if (!cited.length) continue;
       const ev = evByN.get(cited[0]) ?? "";
@@ -463,13 +401,11 @@ export class Ledger {
     }
     return out;
   }
-
   /** 给系统提示的短摘要；没有内容时返回空串（不污染上下文）。 */
   contextBlock(maxSources = 6, maxGaps = 6): string {
     if (!Object.keys(this.index).length && !this.gaps.length) return "";
     const st = this.stats();
-    const lines = [
-      "## 研究台账（跨轮保留，不随工具结果被裁掉）",
+    const lines = ["## 研究台账（跨轮保留，不随工具结果被裁掉）",
       `已检索 ${st.searches} 次 · 来源 ${st.sources} 条 · 未解决缺口 ${st.gaps} 条`,
     ];
     const gaps = this.openGaps().slice(0, maxGaps);
@@ -482,22 +418,18 @@ export class Ledger {
         const site = s.site ? " —— " + str(s.site) : "";
         lines.push(
           `[${toInt(s.n)}] ${str(s.title) || "(无标题)"}${site} —— ${str(s.url)}`
-          + (snip ? "\n    摘要：" + snip : ""),
-        );
+          + (snip ? "\n    摘要：" + snip : ""),);
       }
     }
     lines.push("缺口补上后用 research_note(action=\"gap_done\") 关掉；引用只能写台账里已有的编号。");
     return lines.join("\n");
   }
-
   summary(): string {
     const st = this.stats();
     return `研究台账：检索 ${st.searches} 次 · 来源 ${st.sources} 条 · 未解决缺口 ${st.gaps} 条 · 结论 ${st.claims} 条`;
   }
 }
-
 const CACHE = new Map<string, Ledger>();
-
 /** 取（或创建）某会话的台账；同一进程内复用同一个对象。 */
 export function get(sid: unknown): Ledger {
   const key = safeSid(sid);
@@ -508,7 +440,6 @@ export function get(sid: unknown): Ledger {
   }
   return obj;
 }
-
 /** 清空某个会话的研究台账：新任务 / 清空会话时调用，避免旧来源冒充本轮检索。 */
 export function clearLedger(sid: unknown): void {
   try {
@@ -517,18 +448,15 @@ export function clearLedger(sid: unknown): void {
     /* ignore */
   }
 }
-
 function pickList(a: unknown, b: unknown): unknown {
   if (Array.isArray(a) ? a.length > 0 : Boolean(a)) return a;
   if (Array.isArray(b) ? b.length > 0 : Boolean(b)) return b;
   return [];
 }
-
 function fmtIds(v: unknown): string {
   const list = asList(v);
   return list.length ? list.map((x) => str(x)).join("、") : "[]";
 }
-
 /** 处理 research_note 工具调用，返回 [ok, 给模型看的文本]。 */
 export function note(args: unknown, sid: unknown): [boolean, string] {
   const a = isDict(args) ? args : {};

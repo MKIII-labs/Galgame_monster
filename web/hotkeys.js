@@ -1,38 +1,27 @@
 'use strict';
-
 /* Node 单元测试环境（scripts/hotkeys_test.js）：把纯逻辑层拉进来。
    浏览器里不执行这段 —— 那边由 index.html 先加载 hk-core.js，顶层 const/function
    落在同一个全局作用域，直接可用。 */
 if (typeof module !== 'undefined' && module.exports && typeof hkHitIn === 'undefined') {
   Object.assign(globalThis, require('./hk-core.js'));
 }
-
 /* ============================================================
    统一快捷键：注册表 + 解析 + 分发 + 实时 HUD + 「?」清单
-
    - 所有快捷键都从 HK_DEFS 这一张表出发：界面显示与实际判定同源，改键后提示立刻跟着变
    - 判定用 e.code（物理键位），不受输入法 / 大小写 / 中英切换影响
    - 改键存在 localStorage['hotkeys_v1']，只记与默认不同的项
    ============================================================ */
-
 const HK_STORE_KEY = 'hotkeys_v1';
 /* 纯逻辑（HK_MOD_KEYS / HK_KEY_LABEL / hkKeyOf / hkLabel / hkSpecProblem /
    重键检测 / Monaco 键位换算）已拆到 web/hk-core.js —— 那一层不碰 DOM 与
    localStorage，可以被 scripts/hotkeys_test.js 直接 require 做单元测试。
    本文件在浏览器里先加载 hk-core.js，顶层 const/function 同域可用。 */
-
 // 「?」清单里的分组（顺序即展示顺序）。GAL 入口已下线，其快捷键分组一并移除。
-const HK_SCOPES = [
-  { id: 'ide', name: 'IDE 工作区' },
-  { id: 'editor', name: '编辑器（VS Code）' },
-  { id: 'composer', name: '输入框' },
-  { id: 'global', name: '全局' },
-];
-
+const HK_SCOPES = [{ id: 'ide', name: 'IDE 工作区' }, { id: 'editor', name: '编辑器（VS Code）' }, { id: 'composer', name: '输入框' },
+  { id: 'global', name: '全局' }, ];
 /* keys：默认按键（可给多个候选，任一命中即可）；fixed 不可改键；
    hold = 按住生效；dyn = 运行时动态判定；both 只做展示、不参与分发 */
-const HK_DEFS = [
-  { id: 'ide.save',    scope: 'ide', name: '保存当前文件', keys: ['Ctrl+KeyS', 'Meta+KeyS'] },
+const HK_DEFS = [{ id: 'ide.save',    scope: 'ide', name: '保存当前文件', keys: ['Ctrl+KeyS', 'Meta+KeyS'] },
   { id: 'ide.open',    scope: 'ide', name: '快速打开文件', keys: ['Ctrl+KeyP', 'Meta+KeyP'] },
   { id: 'ide.palette', scope: 'ide', name: '命令面板', keys: ['Ctrl+Shift+KeyP', 'Meta+Shift+KeyP', 'F1'] },
   { id: 'ide.sidebar', scope: 'ide', name: '收起 / 展开文件管理区', keys: ['Ctrl+KeyB', 'Meta+KeyB'] },
@@ -53,7 +42,6 @@ const HK_DEFS = [
   { id: 'ide.prevProblem',  scope: 'ide', name: '上一个问题', keys: ['Shift+F8'] },
   { id: 'ide.zen',          scope: 'ide', name: 'Zen 模式（专注编辑）', keys: ['Ctrl+Alt+KeyZ', 'Meta+Alt+KeyZ'] },
   { id: 'ide.split',        scope: 'ide', name: '拆分 / 取消拆分编辑器', keys: ['Ctrl+Backslash', 'Meta+Backslash'] },
-
   /* ---- 运行 / 调试 ----
      这些键由 IDE 调试面板（web/ide-core.js）实现（不是 Monaco 动作），所以放在 ide 作用域：
      只在 IDE 模式下、焦点不在输入框 / 编辑器里时生效。 */
@@ -62,7 +50,6 @@ const HK_DEFS = [
   { id: 'ide.debugIn',    scope: 'ide', name: '单步进入', keys: ['F11'] },
   { id: 'ide.debugOut',   scope: 'ide', name: '单步跳出', keys: ['Shift+F11'] },
   { id: 'ide.debugStop',  scope: 'ide', name: '停止调试', keys: ['Shift+F5'] },
-
   /* ---- 编辑器（VS Code 原生）----
      这些动作由**内置的 Monaco 自己实现**（Monaco 就是 VS Code 的编辑器本体），
      所以默认状态下我们**一行都不介入**，行为与 VS Code 完全一致（含多光标、
@@ -89,7 +76,6 @@ const HK_DEFS = [
   { id: 'ed.find',        scope: 'editor', name: '编辑器内查找', keys: ['Ctrl+KeyF', 'Meta+KeyF'], mono: 'actions.find' },
   { id: 'ed.replace',     scope: 'editor', name: '编辑器内替换', keys: ['Ctrl+KeyH', 'Meta+KeyH'], mono: 'editor.action.startFindReplaceAction' },
   { id: 'ed.gotoLine',    scope: 'editor', name: '跳转到行…', keys: ['Ctrl+KeyG', 'Meta+KeyG'], mono: 'editor.action.gotoLine' },
-
   /* ---- IDE 进阶（由 web/ide-core.js 通过 addAction 注册的 gm.* 动作）----
      默认键就是 VS Code / Trae 的习惯；只有改键时才会解绑默认键并绑回同一个动作
      （见 web/ide-core.js::ideApplyEditorKeybindings，按 mono 找到动作 id）。 */
@@ -105,7 +91,6 @@ const HK_DEFS = [
   { id: 'ed.runFile',     scope: 'editor', name: '运行 / 编译并运行', keys: ['Ctrl+Alt+KeyR'], mono: 'gm.runFile' },
   { id: 'ed.formatDoc',   scope: 'editor', name: '格式化文档', keys: ['Shift+Alt+KeyF'], mono: 'gm.formatDoc' },
   { id: 'ed.addAnno',     scope: 'editor', name: '为选中行添加批注', keys: ['Ctrl+Alt+KeyM'], mono: 'gm.addAnno' },
-
   { id: 'cmp.send',      scope: 'composer', name: '发送消息（Ctrl+Enter）', keys: ['Ctrl+Enter', 'Meta+Enter'] },
   { id: 'cmp.sendEnter', scope: 'composer', name: '发送消息（Enter）', keys: ['Enter'] },
   { id: 'cmp.polish',  scope: 'composer', name: 'AI 润色输入', keys: ['Ctrl+KeyI', 'Meta+KeyI'] },
@@ -113,17 +98,13 @@ const HK_DEFS = [
   { id: 'cmp.clear',   scope: 'composer', name: '清空输入框', keys: ['Escape'] },
   { id: 'cmp.history', scope: 'composer', name: '调出上一条历史', keys: ['ArrowUp'] },
   { id: 'cmp.historyNext', scope: 'composer', name: '调出下一条历史', keys: ['ArrowDown'] },
-
   { id: 'global.find', scope: 'global', name: '对话内查找', keys: ['Ctrl+KeyF', 'Meta+KeyF'] },
   { id: 'global.inspector', scope: 'global', name: '切换右侧检查器', keys: ['Ctrl+Shift+KeyU', 'Meta+Shift+KeyU'] },
   { id: 'global.render', scope: 'global', name: '切换渲染 / 源码（对话与笔记）', keys: ['Ctrl+Shift+KeyV', 'Meta+Shift+KeyV'] },
-  { id: 'global.help', scope: 'global', name: '快捷键清单', keys: ['Shift+Slash', 'Ctrl+Slash', 'Meta+Slash'] },
-];
-
+  { id: 'global.help', scope: 'global', name: '快捷键清单', keys: ['Shift+Slash', 'Ctrl+Slash', 'Meta+Slash'] }, ];
 function hkDef(id) {
   return HK_DEFS.find((d) => d.id === id) || null;
 }
-
 // 一条规则的全部按键 → 展示名数组
 function hkLabelList(id) {
   const d = hkDef(id);
@@ -138,10 +119,8 @@ function hkLabelList(id) {
   });
   return out;
 }
-
 /* ---------- 存储 ---------- */
 let _hkOverrides = null;
-
 function hkOverrides() {
   if (_hkOverrides) return _hkOverrides;
   let raw = {};
@@ -155,13 +134,11 @@ function hkOverrides() {
   _hkOverrides = out;
   return out;
 }
-
 function hkSaveOverrides(o) {
   _hkOverrides = o;
   try { localStorage.setItem(HK_STORE_KEY, JSON.stringify(o)); } catch (e) { /* 忽略 */ }
   hkSyncEditorKeybindings();
 }
-
 /* 改键后把「编辑器」作用域的覆盖同步到 Monaco（解绑原键 + 绑新键）。
    默认没有任何覆盖时**一条都不下发** —— 保证不改键就等于完全不介入 Monaco。 */
 function hkSyncEditorKeybindings() {
@@ -169,27 +146,22 @@ function hkSyncEditorKeybindings() {
     try { ideApplyEditorKeybindings(); } catch (e) { /* 忽略：编辑器不在时什么都不用做 */ }
   }
 }
-
 // 该规则当前生效的按键（改键后只保留新键）
 function hkKeysOf(id) {
   return hkKeysOfDef(hkDef(id), hkOverrides());
 }
-
 function hkIsCustom(id) {
   return Object.prototype.hasOwnProperty.call(hkOverrides(), id);
 }
-
 function hkScopeName(id) {
   const s = HK_SCOPES.find((x) => x.id === id);
   return s ? s.name : (id || '');
 }
-
 /* 找出本次按键命中的规则；判定逻辑在 hk-core.js 的 hkHitIn（含「用户自定义优先」），
    这里只负责把 localStorage 里的覆盖项喂进去。 */
 function hkHit(e, scopes) {
   return hkHitIn(HK_DEFS, hkKeyOf(e), scopes, hkOverrides());
 }
-
 /* ---------- 改键 ---------- */
 function hkResetOne(id) {
   const o = Object.assign({}, hkOverrides());
@@ -197,12 +169,10 @@ function hkResetOne(id) {
   hkSaveOverrides(o);
   hkRenderAll();
 }
-
 function hkResetAll() {
   hkSaveOverrides({});
   hkRenderAll();
 }
-
 /* 只清掉某个作用域的覆盖项（编辑器作用域会连带把 Monaco 侧恢复默认） */
 function hkResetScope(scope) {
   const o = Object.assign({}, hkOverrides());
@@ -216,7 +186,6 @@ function hkResetScope(scope) {
   hkRenderAll();
   toast('已恢复「' + hkScopeName(scope) + '」的 ' + n + ' 项默认键');
 }
-
 /* 解除绑定：存空串，命中判定会跳过这条动作（编辑器作用域同时解绑 Monaco 默认键） */
 function hkUnbind(id) {
   const d = hkDef(id);
@@ -227,9 +196,7 @@ function hkUnbind(id) {
   hkRenderAll();
   toast('「' + d.name + '」已解除绑定');
 }
-
 let _hkRecording = '';
-
 function hkRecordStart(id, btn) {
   if (_hkRecording) return;
   const d = hkDef(id);
@@ -272,20 +239,15 @@ function hkRecordStart(id, btn) {
   };
   document.addEventListener('keydown', onKey, true);
 }
-
 /* ---------- 改键清单：同一套渲染，多处挂载（「?」弹窗 + 设置面板的「快捷键」页） ---------- */
 /* 每个面板 = 容器选择器 + 搜索框选择器。改键 / 重置后要重渲染**所有**已挂载的面板，
    否则会出现「设置里改了、按 ? 打开还是旧键」的不一致。 */
-const HK_PANELS = [
-  { box: '#hk-groups', search: '#hk-search' },
-  { box: '#set-hk-groups', search: '#set-hk-search' },
-];
+const HK_PANELS = [{ box: '#hk-groups', search: '#hk-search' }, { box: '#set-hk-groups', search: '#set-hk-search' }, ];
 function hkRenderAll() {
   HK_PANELS.forEach((p) => hkRenderPanel(p.box, p.search));
   hkDocRefreshKeys();
   hkRenderHelpSummary();
 }
-
 function hkPanelOpen(force) {
   const p = $('#hk-panel');
   if (!p) return;
@@ -293,11 +255,9 @@ function hkPanelOpen(force) {
   if (show) { hkRenderAll(); showWithAnim(p); }
   else hideWithAnim(p);
 }
-
 /* ---------- 改键清单：同一套渲染，多处挂载（「?」弹窗 + 设置面板的「快捷键」页） ---------- */
 /* 每个面板 = 容器选择器 + 搜索框选择器。容器上记着两个筛选状态（dataset），
    重渲染时不会丢：scope = 作用域，only = 仅看已改。 */
-
 // 说明里的「生效条件」按 def id 反查，改键行直接显示，不用再翻下面的完整说明
 function hkDocCondOf(id) {
   const groups = hkDocGroups();
@@ -309,7 +269,6 @@ function hkDocCondOf(id) {
   }
   return '';
 }
-
 // 只在「用户改过这条」时检查冲突：默认键之间的跨作用域同键是有意的分流，不该报警
 function hkConflictsOf(d) {
   if (!hkIsCustom(d.id)) return [];
@@ -323,12 +282,9 @@ function hkConflictsOf(d) {
   });
   return out;
 }
-
 function hkRowHay(d) {
-  return [d.name, hkScopeName(d.scope), hkDocCondOf(d.id),
-          hkLabelList(d.id).join(' ')].join(' ').toLowerCase();
+  return [d.name, hkScopeName(d.scope), hkDocCondOf(d.id), hkLabelList(d.id).join(' ')].join(' ').toLowerCase();
 }
-
 function hkChipEl(boxSel, searchSel, id, label, active) {
   const b = document.createElement('button');
   b.type = 'button';
@@ -341,7 +297,6 @@ function hkChipEl(boxSel, searchSel, id, label, active) {
   };
   return b;
 }
-
 function hkToolsEl(boxSel, searchSel, scope, only) {
   const bar = document.createElement('div');
   bar.className = 'hk-tools';
@@ -352,7 +307,6 @@ function hkToolsEl(boxSel, searchSel, scope, only) {
     chips.appendChild(hkChipEl(boxSel, searchSel, sc.id, sc.name, scope === sc.id));
   });
   bar.appendChild(chips);
-
   const lab = document.createElement('label');
   lab.className = 'hk-only';
   const cb = document.createElement('input');
@@ -368,7 +322,6 @@ function hkToolsEl(boxSel, searchSel, scope, only) {
   bar.appendChild(lab);
   return bar;
 }
-
 function hkRenderPanel(boxSel, searchSel) {
   const box = $(boxSel);
   if (!box) return;
@@ -378,12 +331,10 @@ function hkRenderPanel(boxSel, searchSel) {
   const only = box.dataset.only === '1';
   box.innerHTML = '';
   box.appendChild(hkToolsEl(boxSel, searchSel, scope, only));
-
   let shown = 0;
   HK_SCOPES.forEach((sc) => {
     if (scope && sc.id !== scope) return;
-    const rows = HK_DEFS.filter((d) => d.scope === sc.id)
-      .filter((d) => !only || hkIsCustom(d.id))
+    const rows = HK_DEFS.filter((d) => d.scope === sc.id).filter((d) => !only || hkIsCustom(d.id))
       .filter((d) => !q || hkRowHay(d).includes(q));
     if (!rows.length) return;
     shown += rows.length;
@@ -421,11 +372,9 @@ function hkRenderPanel(boxSel, searchSel) {
   sum.textContent = '共 ' + total + ' 项可改键 · 已改 ' + changed + ' 项';
   box.appendChild(sum);
 }
-
 function hkRowEl(d, mode) {
   const row = document.createElement('div');
   row.className = 'hk-row' + (hkScopeActive(d, mode) ? '' : ' off');
-
   const main = document.createElement('div');
   main.className = 'hk-row-main';
   const nm = document.createElement('div');
@@ -446,7 +395,6 @@ function hkRowEl(d, mode) {
     nm.appendChild(badge);
   }
   main.appendChild(nm);
-
   const cond = hkDocCondOf(d.id);
   if (cond) {
     const cd = document.createElement('div');
@@ -456,7 +404,6 @@ function hkRowEl(d, mode) {
     main.appendChild(cd);
   }
   row.appendChild(main);
-
   const keys = document.createElement('div');
   keys.className = 'hk-row-keys';
   const list = hkLabelList(d.id);
@@ -473,7 +420,6 @@ function hkRowEl(d, mode) {
     });
   }
   row.appendChild(keys);
-
   const act = document.createElement('div');
   act.className = 'hk-row-act';
   if (d.fixed) {
@@ -506,14 +452,12 @@ function hkRowEl(d, mode) {
   row.appendChild(act);
   return row;
 }
-
 function hkScopeActive(d, mode) {
   if (d.scope === 'global') return true;
   if (d.scope === 'composer') return true;
   if (d.scope === 'editor') return mode === 'ide';   // 编辑器快捷键只在 IDE 模式下有意义
   return d.scope === mode;
 }
-
 /* ---------- 完整说明：数据在 hk-doc.js，按键从注册表现取 ---------- */
 /* 这些函数只负责渲染。可改键的条目引用 HK_DEFS 的 id，所以改键 / 重置后
    说明里的键位会跟着变，不会再出现「上面改了、下面还是旧键」。 */
@@ -521,12 +465,10 @@ function hkDocGroups() {
   return (typeof HK_DOC_GROUPS !== 'undefined' && Array.isArray(HK_DOC_GROUPS))
     ? HK_DOC_GROUPS : [];
 }
-
 function hkDocKeys(row) {
   if (row && row.def) return hkLabelList(row.def);
   return (row && row.keys) ? row.keys.slice() : [];
 }
-
 function hkDocName(row) {
   if (row && row.def) {
     const d = hkDef(row.def);
@@ -534,18 +476,15 @@ function hkDocName(row) {
   }
   return (row && row.name) || '';
 }
-
 function hkDocKeyEl(text, defId) {
   const k = document.createElement('kbd');
   k.textContent = text;
   if (defId) k.dataset.def = defId;
   return k;
 }
-
 function hkDocRowEl(row) {
   const tr = document.createElement('tr');
   const keys = hkDocKeys(row);
-
   const tdK = document.createElement('td');
   const kbox = document.createElement('span');
   kbox.className = 'hk-doc-keys';
@@ -557,7 +496,6 @@ function hkDocRowEl(row) {
   }
   if (!keys.length) kbox.textContent = '—';
   tdK.appendChild(kbox);
-
   const tdN = document.createElement('td');
   tdN.appendChild(document.createTextNode(hkDocName(row)));
   if (row.def && !(hkDef(row.def) || {}).fixed) {
@@ -566,7 +504,6 @@ function hkDocRowEl(row) {
     tag.textContent = '可改键';
     tdN.appendChild(tag);
   }
-
   const tdC = document.createElement('td');
   tdC.className = 'hk-doc-cond';
   tdC.textContent = row.cond || '—';
@@ -576,7 +513,6 @@ function hkDocRowEl(row) {
     n.textContent = row.note;
     tdC.appendChild(n);
   }
-
   tr.appendChild(tdK);
   tr.appendChild(tdN);
   tr.appendChild(tdC);
@@ -584,7 +520,6 @@ function hkDocRowEl(row) {
                        row.note || '', row.search || ''].join(' ').toLowerCase();
   return tr;
 }
-
 function hkRenderDoc(boxSel) {
   const box = $(boxSel);
   if (!box) return;
@@ -614,7 +549,6 @@ function hkRenderDoc(boxSel) {
   });
   hkFilterDoc(($('#set-hk-search') || {}).value || '');
 }
-
 // 改键 / 重置后只换 kbd 文本，不重建节点（重建会丢掉 set-card 装饰）
 function hkDocRefreshKeys() {
   $$('#set-hk-doc .hk-doc-keys[data-def]').forEach((box) => {
@@ -626,7 +560,6 @@ function hkDocRefreshKeys() {
   const f = $('#set-hk-search');
   if (f) hkFilterDoc(f.value);
 }
-
 function hkFilterDoc(q) {
   const box = $('#set-hk-doc');
   if (!box) return;
@@ -641,7 +574,6 @@ function hkFilterDoc(q) {
     sec.classList.toggle('hidden', !visible);
   });
 }
-
 /* 「功能说明 → 快捷键总览」的摘要：同一张表生成，改键后也跟着变 */
 function hkRenderHelpSummary() {
   const box = document.getElementById('help-key-summary');
@@ -661,10 +593,8 @@ function hkRenderHelpSummary() {
     const more = rows.length > 2 ? ' 等 ' + rows.length + ' 条' : '';
     return '<li><strong>' + escapeHtml(g.title) + '</strong>：' + head + more + '</li>';
   }).join('');
-  box.innerHTML = part + '<li class="hk-doc-sum">共 ' + total +
-    ' 条，完整清单与改键在左侧「<strong>快捷键</strong>」。</li>';
+  box.innerHTML = part + '<li class="hk-doc-sum">共 ' + total + ' 条，完整清单与改键在左侧「<strong>快捷键</strong>」。</li>';
 }
-
 /* ---------- 初始化 ---------- */
 function initHotkeys() {
   const tg = $('#hk-hud-toggle');
@@ -729,9 +659,7 @@ function initHotkeys() {
     hkPanelOpen(!isOpen($('#hk-panel')));
   }, true);
 }
-
 // Node 单元测试用（浏览器里 module 未定义，这段不执行）
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { HK_DEFS, HK_SCOPES, hkDef, hkKeysOf, hkHit };
 }
-

@@ -1,8 +1,6 @@
 'use strict';
-
 /* ============================================================
    IDE 内置终端：后端 ConPTY（pywinpty）+ 前端 xterm.js
-
    对齐 VS Code 的终端组：
    - 一个会话可以有多个终端，页签在 xterm 上方（26px），
      激活态是页签左侧 1px 竖条（terminal-tab-activeBorder）；
@@ -10,20 +8,16 @@
    - 字号 14、回滚 1000（terminal.integrated.fontSize / scrollback 的默认值）；
    - 关闭面板只是隐藏，进程保留；关闭页签才回收进程。
    ============================================================ */
-
 const IDE_TERM_H_KEY = 'ide_term_height_v1';
 const IDE_TERM_DEFAULT_H = 240;
 const IDE_TERM_FONT = 15;
 const IDE_TERM_SCROLLBACK = 1000;
-
 let ideTerms = [];             // 所有终端实例：{ k, term, fit, host, tid, ... }
 let ideTermState = null;       // 当前激活实例（ide-core.js 会直接读它）
 let ideTermInited = false;
 let ideTermSeq = 0;
-
 function ideTermHost() { return $('#ide-term-host'); }
 function ideTermTabsBox() { return $('#ide-term-tabs'); }
-
 function ideTermHint(msg) {
   const el = $('#ide-term-hint');
   if (!el) return;
@@ -31,7 +25,6 @@ function ideTermHint(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
 }
-
 /* 终端最近输出快照（供对话 #terminal 引用）；没有任何内容时返回空串。
    只读 xterm 缓冲区，不触发后端；最多取最后 160 行，再按字符数截断。 */
 function ideTermRecentText(maxChars) {
@@ -53,30 +46,22 @@ function ideTermRecentText(maxChars) {
   const cap = Math.max(200, Number(maxChars) || 8000);
   return out.length > cap ? out.slice(out.length - cap) : out;
 }
-
 function ideTermColors() {
   const panel = $('#ide-panel');
   const c = panel ? getComputedStyle(panel) : getComputedStyle(document.documentElement);
   const pick = (name, fallback) => (c.getPropertyValue(name) || '').trim() || fallback;
   return {
     // 终端底色跟编辑器一致（VS Code 的 terminal.background 默认就是编辑器底色）
-    background: pick('--ide-editor-bg', '#141517'),
-    foreground: pick('--text', '#d4d4d4'),
-    cursor: pick('--accent', '#4d6bfe'),
-    cursorAccent: pick('--ide-editor-bg', '#141517'),
-    selectionBackground: 'rgba(77, 107, 254, .35)',
-    black: '#0b0b0c', red: '#e06c75', green: '#98c379', yellow: '#e5c07b',
+    background: pick('--ide-editor-bg', '#141517'), foreground: pick('--text', '#d4d4d4'),
+    cursor: pick('--accent', '#4d6bfe'), cursorAccent: pick('--ide-editor-bg', '#141517'),
+    selectionBackground: 'rgba(77, 107, 254, .35)', black: '#0b0b0c', red: '#e06c75', green: '#98c379', yellow: '#e5c07b',
     blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#dcdfe4',
     brightBlack: '#5c6370', brightRed: '#ef7c86', brightGreen: '#a9d68a',
-    brightYellow: '#f0cd92', brightBlue: '#7cc0f7', brightMagenta: '#d79ae6',
-    brightCyan: '#72c7d2', brightWhite: '#f4f6f8',
+    brightYellow: '#f0cd92', brightBlue: '#7cc0f7', brightMagenta: '#d79ae6', brightCyan: '#72c7d2', brightWhite: '#f4f6f8',
   };
 }
-
 function ideTermIsLive(st) { return !!st && st.term && ideTerms.indexOf(st) >= 0; }
-
 /* ---------------- 实例创建 / 激活 / 页签 ---------------- */
-
 function ideTermCreate() {
   const host = ideTermHost();
   if (!host || typeof window.Terminal !== 'function') return null;
@@ -86,11 +71,8 @@ function ideTermCreate() {
   pane.className = 'ide-term-pane';
   host.appendChild(pane);
   const term = new window.Terminal({
-    fontSize: IDE_TERM_FONT,
-    fontFamily: '"Cascadia Mono", "Consolas", "Courier New", monospace',
-    cursorBlink: true,
-    scrollback: IDE_TERM_SCROLLBACK,
-    theme: ideTermColors(),
+    fontSize: IDE_TERM_FONT, fontFamily: '"Cascadia Mono", "Consolas", "Courier New", monospace', cursorBlink: true,
+    scrollback: IDE_TERM_SCROLLBACK, theme: ideTermColors(),
   });
   term.open(pane);
   let fit = null;
@@ -99,11 +81,8 @@ function ideTermCreate() {
     term.loadAddon(fit);
   }
   const st = {
-    k: 't' + (++ideTermSeq), name: 'PowerShell',
-    term, fit, host: pane,
-    tid: '', off: 0, alive: false, sid: '', ctrl: null,
-    started: false, opening: false, fresh: false,
-    inBuf: '', inTimer: 0, resizeTimer: 0, cwd: '',
+    k: 't' + (++ideTermSeq), name: 'PowerShell', term, fit, host: pane, tid: '', off: 0, alive: false, sid: '', ctrl: null,
+    started: false, opening: false, fresh: false, inBuf: '', inTimer: 0, resizeTimer: 0, cwd: '',
   };
   term.onData((d) => ideTermSendTo(st, d));
   term.onResize(({ cols, rows }) => {
@@ -120,12 +99,10 @@ function ideTermCreate() {
   ideTerms.push(st);
   return st;
 }
-
 function ideTermFit(st) {
   if (!st || !st.fit) return;
   try { st.fit.fit(); } catch (e) { /* 面板隐藏时尺寸为 0，忽略 */ }
 }
-
 function ideTermSetActive(st, focus) {
   if (!ideTermIsLive(st)) return;
   ideTermState = st;
@@ -139,7 +116,6 @@ function ideTermSetActive(st, focus) {
     if (focus !== false) { try { st.term.focus(); } catch (e) { /* 忽略 */ } }
   });
 }
-
 function ideTermRenderTabs() {
   const box = ideTermTabsBox();
   if (!box) return;
@@ -180,7 +156,6 @@ function ideTermRenderTabs() {
     try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ }
   }
 }
-
 /* 双击页签重命名（VS Code 的 terminal rename） */
 function ideTermRename(st, tab) {
   const nm = tab && tab.querySelector('.ide-term-tab-name');
@@ -207,22 +182,15 @@ function ideTermRename(st, tab) {
     else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
   };
 }
-
 function ideTermMenu(st, x, y) {
   const el = document.getElementById('ide-ctxmenu');
   if (!el || typeof ideMenuShow !== 'function') return;
-  ideMenuShow(el, x, y, [
-    { label: '重命名', run: () => {
+  ideMenuShow(el, x, y, [{ label: '重命名', run: () => {
       const tab = ideTermTabsBox() && ideTermTabsBox().querySelector('[data-k="' + st.k + '"]');
       if (tab) ideTermRename(st, tab);
-    } },
-    { label: '清屏', run: () => ideTermClear(st) },
-    { label: '重启终端', run: () => ideTermRestart(st) },
-    { sep: true },
-    { label: '关闭终端', run: () => ideTermClose(st) },
-  ]);
+    } }, { label: '清屏', run: () => ideTermClear(st) }, { label: '重启终端', run: () => ideTermRestart(st) }, { sep: true },
+    { label: '关闭终端', run: () => ideTermClose(st) }, ]);
 }
-
 function ideTermSyncActions() {
   const st = ideTermState;
   const intr = $('#ide-term-interrupt');
@@ -232,9 +200,7 @@ function ideTermSyncActions() {
   if (restart) restart.disabled = !st;
   if (clear) clear.disabled = !st;
 }
-
 /* ---------------- 显示 / 隐藏 / 新建 / 关闭 ---------------- */
-
 function ideTermShow(open) {
   const el = $('#ide-term');
   if (!el) return;
@@ -251,7 +217,6 @@ function ideTermShow(open) {
   if (open) ideTermApplyHeight();
   else if (ideTermState) { try { ideTermState.term.blur(); } catch (e) { /* 忽略 */ } }
 }
-
 function ideTermToggle(force) {
   const el = $('#ide-term');
   if (!el) return;
@@ -275,7 +240,6 @@ function ideTermToggle(force) {
     if (ideTermState) { ideTermFit(ideTermState); ideTermState.term.focus(); }
   }, 40);
 }
-
 function ideTermNew() {
   const doNew = () => {
     ideTermShow(true);                 // 先显示面板，xterm 才能量到正确尺寸
@@ -286,13 +250,11 @@ function ideTermNew() {
     ideTermStartInst(st, false);
   };
   if (typeof window.Terminal !== 'function' && typeof window.gmLoadGroup === 'function') {
-    window.gmLoadGroup('xterm').then(doNew)
-      .catch((e) => ideTermHint('xterm.js 加载失败：' + ((e && e.message) || e)));
+    window.gmLoadGroup('xterm').then(doNew).catch((e) => ideTermHint('xterm.js 加载失败：' + ((e && e.message) || e)));
     return;
   }
   doNew();
 }
-
 function ideTermClose(st) {
   st = st || ideTermState;
   if (!st || !ideTermIsLive(st)) return;
@@ -311,9 +273,7 @@ function ideTermClose(st) {
   ideTermRenderTabs();
   ideTermSyncActions();
 }
-
 /* ---------------- 启动 / 输入 / 输出 ---------------- */
-
 function ideTermEnsure() {
   const s = (typeof curSession === 'function') ? curSession() : null;
   let st = ideTermState;
@@ -326,7 +286,6 @@ function ideTermEnsure() {
   ideTermFit(st);
   if (st.alive && !st.ctrl) ideTermStream(st);
 }
-
 async function ideTermStartInst(st, force) {
   if (!st || st.opening) return;
   const s = (typeof curSession === 'function') ? curSession() : null;
@@ -362,27 +321,23 @@ async function ideTermStartInst(st, force) {
     st.opening = false;
   }
 }
-
 function ideTermRestart(st) {
   st = st || ideTermState;
   if (!st) return;
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
   ideTermStartInst(st, true);
 }
-
 function ideTermClear(st) {
   st = st || ideTermState;
   if (!st || !st.tid) return;
   api('/api/ide/term/clear', { tid: st.tid, session_id: st.sid }).catch(() => {});
   try { st.term.clear(); } catch (e) { /* 忽略 */ }
 }
-
 function ideTermInterrupt(st) {
   st = st || ideTermState;
   if (!st || !st.tid) return;
   api('/api/ide/term/interrupt', { tid: st.tid, session_id: st.sid }).catch(() => {});
 }
-
 function ideTermSendTo(st, data) {
   if (!st) return;
   if (!st.alive) {
@@ -399,10 +354,8 @@ function ideTermSendTo(st, data) {
     if (chunk) api('/api/ide/term/input', { tid: st.tid, session_id: st.sid, data: chunk }).catch(() => {});
   }, 25);
 }
-
 // 兼容旧调用：往当前激活的终端发输入
 function ideTermSend(data) { ideTermSendTo(ideTermState, data); }
-
 function ideTermParsePoint(st, obj) {
   if (!st) return;
   if (obj && obj.text) {
@@ -426,7 +379,6 @@ function ideTermParsePoint(st, obj) {
     ideTermSyncActions();
   }
 }
-
 function ideTermStream(st) {
   if (!st || !st.tid) return;
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } }
@@ -436,28 +388,21 @@ function ideTermStream(st) {
   const off = st.off || 0;
   const url = '/api/ide/term/stream?tid=' + encodeURIComponent(tid)
     + '&session_id=' + encodeURIComponent(st.sid || '') + '&off=' + off;
-  fetch(url, { headers: authHeaders(), signal: ctrl.signal })
-    .then(async (res) => {
+  fetch(url, { headers: authHeaders(), signal: ctrl.signal }).then(async (res) => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       await readSSE(res, (obj) => {
         if (!ideTermIsLive(st) || st.tid !== tid) return false;   // 已关闭 / 已重启
         ideTermParsePoint(st, obj);
         return undefined;
       }, { shouldStop: () => !ideTermIsLive(st) || st.tid !== tid });
-    })
-    .catch((e) => {
+    }).catch((e) => {
       if (e && e.name === 'AbortError') return;
-      if (ideTermIsLive(st) && st.tid === tid) {
-        ideTermHint('连接中断：' + (e && e.message ? e.message : e) + '（重新打开面板可恢复）');
-      }
-    })
-    .finally(() => {
+      if (ideTermIsLive(st) && st.tid === tid) ideTermHint('连接中断：' + (e && e.message ? e.message : e) + '（重新打开面板可恢复）');
+    }).finally(() => {
       if (st.ctrl === ctrl) st.ctrl = null;
     });
 }
-
 /* ---------------- 高度 / 会话切换 / 初始化 ---------------- */
-
 function ideTermApplyHeight() {
   const el = $('#ide-term');
   if (!el) return;
@@ -468,7 +413,6 @@ function ideTermApplyHeight() {
   } catch (e) { /* 忽略 */ }
   el.style.height = h + 'px';
 }
-
 function ideTermBindResizer() {
   const rz = $('#ide-term-resizer');
   const el = $('#ide-term');
@@ -500,7 +444,6 @@ function ideTermBindResizer() {
     document.addEventListener('mouseup', up);
   });
 }
-
 /* 切换会话：旧终端属于上一个沙箱，全部回收；面板开着就为新会话重新拉起一个 */
 function ideTermResetForSession() {
   ideTerms.slice().forEach((st) => {
@@ -520,7 +463,6 @@ function ideTermResetForSession() {
     if (st) { ideTermSetActive(st, false); ideTermStartInst(st, false); }
   }
 }
-
 function ideTermInitOnce() {
   if (ideTermInited) return;
   ideTermInited = true;

@@ -11,19 +11,13 @@ import { relPath } from "./agent/sandbox.ts";
 import { readTextFile } from "./agent/io.ts";
 import { runProcess } from "./processRunner.ts";
 import { isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const TIMEOUT = 180;
 const MAX_LOG = 20000;
 export const MAX_ERRORS = 40;
-const AUX_EXTS = [
-  ".aux", ".log", ".out", ".toc", ".lof", ".lot", ".fls", ".fdb_latexmk",
+const AUX_EXTS = [".aux", ".log", ".out", ".toc", ".lof", ".lot", ".fls", ".fdb_latexmk",
   ".synctex.gz", ".synctex", ".bbl", ".blg", ".nav", ".snm", ".vrb", ".xdv",
-  ".ilg", ".ind", ".idx", ".glo", ".gls", ".glg", ".run.xml", ".bcf",
-  ".pdf.bak",
-];
-
+  ".ilg", ".ind", ".idx", ".glo", ".gls", ".glg", ".run.xml", ".bcf", ".pdf.bak", ];
 function kindOf(path: string): string {
   const low = basename(path || "").toLowerCase();
   if (low.includes("latexmk")) return "latexmk";
@@ -32,7 +26,6 @@ function kindOf(path: string): string {
   if (low.includes("pdflatex")) return "pdflatex";
   return "";
 }
-
 function which(name: string): string {
   try {
     return Bun.which(name) ?? "";
@@ -40,7 +33,6 @@ function which(name: string): string {
     return "";
   }
 }
-
 /** 返回 [可执行文件路径, 类型]；找不到返回 ["", ""]。 */
 export function findEngine(cfgIn: unknown): [string, string] {
   const cfg = cfgIn && typeof cfgIn === "object" ? (cfgIn as Dict) : {};
@@ -60,7 +52,6 @@ export function findEngine(cfgIn: unknown): [string, string] {
   }
   return ["", ""];
 }
-
 /** 从日志里抽错误：-file-line-error 与传统 `! ...` + `l.N` 两种格式。 */
 function parseErrors(logIn: unknown): Dict[] {
   const out: Dict[] = [];
@@ -100,18 +91,14 @@ function parseErrors(logIn: unknown): Dict[] {
   }
   return out;
 }
-
 function parseWarnings(logIn: unknown): string[] {
   const out: string[] = [];
   for (const ln of String(logIn ?? "").split(/\r?\n/)) {
-    if (ln.startsWith("LaTeX Warning:") || /^Package \S+ Warning:/.test(ln)) {
-      out.push(ln.trim().slice(0, 300));
-    }
+    if (ln.startsWith("LaTeX Warning:") || /^Package \S+ Warning:/.test(ln)) out.push(ln.trim().slice(0, 300));
     if (out.length >= 10) break;
   }
   return out;
 }
-
 function readIfExists(path: string): string {
   try {
     // .tex / .log 也容忍 GB18030：中文 Windows 老项目常见
@@ -120,7 +107,6 @@ function readIfExists(path: string): string {
     return "";
   }
 }
-
 /** 编译一个 .tex 主文件。返回结构化结果（不抛异常）。 */
 export async function buildLatex(root: string, rel: string, cfgIn: unknown): Promise<Dict> {
   const absTex = resolve(root, rel);
@@ -128,15 +114,13 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
   const src = readIfExists(absTex);
   if (!src.includes("\\documentclass")) {
     return {
-      ok: false, errors: [],
-      error: "这个文件里没有 \\documentclass，请在主文件上编译（子文件不能单独编译）",
+      ok: false, errors: [], error: "这个文件里没有 \\documentclass，请在主文件上编译（子文件不能单独编译）",
     };
   }
   const [exe, kind] = findEngine(cfgIn);
   if (!exe) {
     return {
-      ok: false, errors: [],
-      error: "没找到 LaTeX 引擎（latexmk / xelatex / pdflatex）。"
+      ok: false, errors: [], error: "没找到 LaTeX 引擎（latexmk / xelatex / pdflatex）。"
         + "请先安装 TeX Live 或 MiKTeX，或在设置里填 latex_engine",
     };
   }
@@ -155,7 +139,6 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
   } catch {
     hadOld = false;
   }
-
   const base = [exe];
   if (kind === "latexmk") {
     base.push("-xelatex", "-interaction=nonstopmode", "-file-line-error", "-synctex=1");
@@ -164,7 +147,6 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
   }
   base.push(basename(absTex));
   const rounds = kind === "latexmk" ? [base] : [base, base];
-
   const t0 = Date.now();
   let rawOut = "";
   let failed = false;
@@ -180,14 +162,10 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
     }
     return res;
   };
-
   for (const cmd of rounds) {
     const [exe0, ...args] = cmd;
     const r = await runProcess(exe0, args, {
-      cwd: workdir,
-      timeoutMs: TIMEOUT * 1000,
-      maxBytes: 16 * 1024 * 1024,
-      killTree: true,
+      cwd: workdir, timeoutMs: TIMEOUT * 1000, maxBytes: 16 * 1024 * 1024, killTree: true,
     });
     if (r.timedOut) {
       return fail({
@@ -204,7 +182,6 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
       break;
     }
   }
-
   const ms = Date.now() - t0;
   const logPath = join(workdir, stem + ".log");
   const logText = readIfExists(logPath) || rawOut;
@@ -230,7 +207,6 @@ export async function buildLatex(root: string, rel: string, cfgIn: unknown): Pro
   }
   return res;
 }
-
 /** 删除辅助文件（保留 PDF 与源文件）。返回删掉的文件名列表。 */
 export function cleanLatex(root: string, rel: string): string[] {
   const absTex = resolve(root, rel);
@@ -249,12 +225,10 @@ export function cleanLatex(root: string, rel: string): string[] {
   }
   return removed;
 }
-
 const OUTLINE_RE = /\\(chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
 const OUTLINE_DEPTH: Record<string, number> = {
   chapter: 0, section: 0, subsection: 1, subsubsection: 2, paragraph: 3,
 };
-
 /** 用正则抽章节结构（不编译、不依赖语言服务）。 */
 export function outlineLatex(root: string, rel: string): Dict[] {
   const absTex = resolve(root, rel);
@@ -267,8 +241,7 @@ export function outlineLatex(root: string, rel: string): Dict[] {
       const name = String(m[2] ?? "").replace(/\s+/g, " ").trim();
       if (!name) continue;
       items.push({
-        name, detail: "\\" + m[1], line: i + 1,
-        depth: OUTLINE_DEPTH[m[1]] ?? 0,
+        name, detail: "\\" + m[1], line: i + 1, depth: OUTLINE_DEPTH[m[1]] ?? 0,
       });
       if (items.length >= 200) return items;
     }

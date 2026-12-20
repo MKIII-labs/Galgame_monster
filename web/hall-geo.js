@@ -4,18 +4,14 @@
    一局 = 一张真实照片（Panoramax 开放图库）+ 一次世界地图标注。
    所有参与者（你 + 若干 AI）看同一张照片，各自在地图上标位置，
    全部标完后由后端算「与真实拍摄点的大圆距离」，最近者赢。
-
    真值只存在于服务端：题面接口不下发坐标，只有结算接口才返回 ——
    否则打开开发者工具就能直接看到答案。
    ============================================================ */
 'use strict';
-
 /* 参与者配色（按参与者在本局名单里的顺序取），地图标记与名单小圆点共用 */
 const GEO_COLORS = ['#4d6bfe', '#e08a3c', '#2f9e6f', '#c0567a', '#7a5cd6'];
-
 /* 地图底图：都用 Web Mercator（WGS-84），点击得到的经纬度与真实经纬度同一坐标系。
    绝不能换成高德 / 腾讯瓦片 —— 那是 GCJ-02 火星坐标，会让距离测算系统性偏出几百米。
-
    顺序按**浏览器里实测**的结果排：osmfr 在 Chromium 下会被 ORB 拦掉（返回体被判定
    与图片类型不符），而 rrze.fau.de 正常出图。写反了每局都要先白扔几个失败请求再切换。 */
 const GEO_TILES = [
@@ -32,14 +28,10 @@ const LEAFLET_JS = [
   'https://cdn.staticfile.org/leaflet/1.9.4/leaflet.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
 ];
-
 const geo = {
   el: {},
   gen: 0,               // 挂载代次：异步回来的响应若属旧代次，一律丢弃
-  round: null,
-  result: null,
-  map: null,
-  mapPromise: null,
+  round: null, result: null, map: null, mapPromise: null,
   layer: null,          // 标点层
   lineLayer: null,      // 连线层（结算时只清这一层，标点 DOM 原地复用）
   markers: {},          // player_id -> marker
@@ -52,72 +44,38 @@ const geo = {
   aiCatalog: [],        // 完整 AI 名册（含风格介绍）
   aiOff: [],            // 本局关闭的 AI id
   aiPanelOpen: false,   // AI 选择面板是否展开
-  submitted: false,
-  revealed: false,
-  busy: false,
-  no: 0,
-  cssDone: false,
+  submitted: false, revealed: false, busy: false, no: 0, cssDone: false,
   zoom: null,           // 全屏大图浮层（首次点开时才有）
 };
-
 hallRegister({
-  id: 'geo',
-  name: '图寻游戏',
-  icon: 'i-globe',
-  tag: '对局',
-  desc: '一张真实照片，你和 AI 一起在世界地图上标出拍摄地点，谁标得近谁赢。',
-  meta: '1 张图 · 世界地图 · 最多 4 位 AI 同场',
-  mount: geoMount,
-  unmount: geoUnmount,
-  onShow: geoOnShow,
-  onHide: geoCloseZoom,
+  id: 'geo', name: '图寻游戏', icon: 'i-globe', tag: '对局', desc: '一张真实照片，你和 AI 一起在世界地图上标出拍摄地点，谁标得近谁赢。',
+  meta: '1 张图 · 世界地图 · 最多 4 位 AI 同场', mount: geoMount, unmount: geoUnmount, onShow: geoOnShow, onHide: geoCloseZoom,
 });
-
 /* ---------------- 挂载 / 卸载 ---------------- */
-
 function geoMount(root) {
   geo.gen += 1;
   // .geo-root 这一层必须有：它是「左右分栏」的容器（.hall-feature 本身是竖排的），
   // 少了它两列会退化成上下堆叠 —— 照片列抢走大部分高度、地图被挤到下面还被裁掉
-  root.innerHTML = [
-    '<div class="geo-root">',
-    '  <div class="geo-photo-col">',
-    '    <div class="geo-bar">',
-    '      <span class="geo-pill accent" id="geo-no">第 1 局</span>',
-    '      <span class="geo-pill geo-ai-pill">AI 对手',
+  root.innerHTML = ['<div class="geo-root">', '  <div class="geo-photo-col">', '    <div class="geo-bar">',
+    '      <span class="geo-pill accent" id="geo-no">第 1 局</span>', '      <span class="geo-pill geo-ai-pill">AI 对手',
     '        <span id="geo-ai-switch"></span>',
     '        <button type="button" id="geo-ai-pick" class="geo-ai-pick">选择 ▾</button></span>',
-    '      <span class="geo-bar-spacer"></span>',
-    '      <span class="geo-pill" id="geo-vision"></span>',
-    '      <div class="geo-ai-panel hidden" id="geo-ai-panel"></div>',
-    '    </div>',
-    '    <div class="geo-photo-box" id="geo-photo-box"></div>',
-    '    <div class="geo-credit" id="geo-credit"></div>',
-    '    <div class="geo-assist-bar">',
-    '      <button type="button" id="geo-assist" class="geo-btn">识图辅助</button>',
-    '      <span class="geo-assist-note">只描述特征，不判断地点</span>',
-    '    </div>',
+    '      <span class="geo-bar-spacer"></span>', '      <span class="geo-pill" id="geo-vision"></span>',
+    '      <div class="geo-ai-panel hidden" id="geo-ai-panel"></div>', '    </div>',
+    '    <div class="geo-photo-box" id="geo-photo-box"></div>', '    <div class="geo-credit" id="geo-credit"></div>',
+    '    <div class="geo-assist-bar">', '      <button type="button" id="geo-assist" class="geo-btn">识图辅助</button>',
+    '      <span class="geo-assist-note">只描述特征，不判断地点</span>', '    </div>',
     '    <div class="geo-assist-result hidden" id="geo-assist-result"></div>',
-    '    <div class="geo-result hidden" id="geo-result"></div>',
-    '    <div class="geo-players" id="geo-players"></div>',
-    '  </div>',
-    '  <div class="geo-side-col">',
-    '    <div class="geo-map" id="geo-map"></div>',
-    '    <div class="geo-msg" id="geo-msg"></div>',
-    '    <div class="geo-actions">',
+    '    <div class="geo-result hidden" id="geo-result"></div>', '    <div class="geo-players" id="geo-players"></div>',
+    '  </div>', '  <div class="geo-side-col">', '    <div class="geo-map" id="geo-map"></div>',
+    '    <div class="geo-msg" id="geo-msg"></div>', '    <div class="geo-actions">',
     '      <button id="geo-confirm" class="geo-btn primary" disabled>确认标注</button>',
     '      <button id="geo-reveal" class="geo-btn" disabled>直接结算</button>',
-    '      <button id="geo-next" class="geo-btn ghost">换一题</button>',
-    '    </div>',
-    '  </div>',
-    '</div>',
-  ].join('');
-
+    '      <button id="geo-next" class="geo-btn ghost">换一题</button>', '    </div>', '  </div>', '</div>', ].join('');
   ['no', 'aiPick', 'aiPanel', 'aiSwitch', 'vision', 'photoBox', 'credit', 'assist', 'assistResult',
     'result', 'players', 'map', 'msg', 'confirm', 'reveal', 'next'].forEach((k) => {
     geo.el[k] = root.querySelector('#geo-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
   });
-
   const savedOff = (state && state.config || {}).hall_geo_ai_off;
   geo.aiOff = Array.isArray(savedOff) ? savedOff.map(String) : [];
   geo.aiPanelOpen = false;
@@ -140,10 +98,8 @@ function geoMount(root) {
   geo.el.next.onclick = () => geoNewRound();
   geo.el.assist.onclick = geoAssist;
   geo.el.map.innerHTML = '<div class="geo-loading-map">正在加载世界地图…</div>';
-
   geoNewRound();
 }
-
 function geoUnmount() {
   geo.gen += 1;                       // 让在途的取题 / AI 请求全部作废
   geoTickStop();
@@ -171,22 +127,17 @@ function geoUnmount() {
   document.removeEventListener('click', geoAiOutside);
   geo.el = {};
 }
-
 /* ---------------- AI 选手开关 ----------------
    每个 AI 可以单独关闭；选择写入 config，换一题后生效。 */
-
 function geoAiOutside() {
   if (!geo.aiPanelOpen) return;
   geo.aiPanelOpen = false;
   geoRenderAiPanel();
 }
-
 function geoAiEnabledIds() {
-  return geo.aiCatalog
-    .filter((p) => !geo.aiOff.includes(p.id))
+  return geo.aiCatalog.filter((p) => !geo.aiOff.includes(p.id))
     .map((p) => p.id);
 }
-
 function geoRenderAiPanel() {
   const e = geo.el;
   if (!e.aiPick || !e.aiPanel) return;
@@ -197,17 +148,14 @@ function geoRenderAiPanel() {
   e.aiPick.textContent = !on ? '已关闭'
     : (total ? active + '/' + total + ' ▾' : '选择 ▾');
   e.aiPick.title = on ? '选择本局出战的 AI（取消勾选即关闭）' : 'AI 对手已关闭';
-
   const open = on && geo.aiPanelOpen && total > 0;
   e.aiPanel.classList.toggle('hidden', !open);
   e.aiPanel.innerHTML = '';
   if (!open) return;
-
   const head = document.createElement('div');
   head.className = 'geo-ai-head';
   head.textContent = '本局出战 · 取消勾选即关闭';
   e.aiPanel.appendChild(head);
-
   geo.aiCatalog.forEach((p) => {
     const row = document.createElement('label');
     row.className = 'geo-ai-row';
@@ -235,21 +183,17 @@ function geoRenderAiPanel() {
     row.appendChild(info);
     e.aiPanel.appendChild(row);
   });
-
   const foot = document.createElement('div');
   foot.className = 'geo-ai-foot';
   foot.textContent = '选择会保存，点「换一题」后生效';
   e.aiPanel.appendChild(foot);
 }
-
 function geoSetAiOn(id, on) {
   const off = new Set(geo.aiOff);
   if (on) off.delete(id); else off.add(id);
   geo.aiOff = Array.from(off);
   try {
-    if (typeof state !== 'undefined' && state.config) {
-      state.config.hall_geo_ai_off = geo.aiOff.slice();
-    }
+    if (typeof state !== 'undefined' && state.config) state.config.hall_geo_ai_off = geo.aiOff.slice();
     // /api/config 是增量合并：只提交这一个键，避免覆盖别处刚改过的设置
     if (typeof api === 'function') {
       api('/api/config', { hall_geo_ai_off: geo.aiOff }).catch(() => {});
@@ -258,15 +202,12 @@ function geoSetAiOn(id, on) {
   geoRenderAiPanel();
   toast('已保存，换一题后生效');
 }
-
 function geoOnShow() {
   if (geo.map && typeof geo.map.invalidateSize === 'function') {
     setTimeout(() => { try { geo.map.invalidateSize(); } catch (e) { /* 容器已销毁 */ } }, 0);
   }
 }
-
 /* ---------------- 地图 ---------------- */
-
 function geoLoadScript(urls) {
   return new Promise((resolve, reject) => {
     let i = 0;
@@ -282,7 +223,6 @@ function geoLoadScript(urls) {
     next();
   });
 }
-
 function geoLoadLeaflet() {
   if (window.L) return Promise.resolve();
   if (!geo.cssDone) {
@@ -303,7 +243,6 @@ function geoLoadLeaflet() {
     if (!window.L) throw new Error('地图库加载后仍不可用');
   });
 }
-
 function geoAddTiles(m, idx) {
   if (idx >= GEO_TILES.length) return;
   const layer = window.L.tileLayer(GEO_TILES[idx], { maxZoom: 19, attribution: GEO_TILE_ATTR });
@@ -316,7 +255,6 @@ function geoAddTiles(m, idx) {
   });
   layer.addTo(m);
 }
-
 function geoEnsureMap() {
   if (geo.map) return Promise.resolve(geo.map);
   if (geo.mapPromise) return geo.mapPromise;
@@ -345,13 +283,11 @@ function geoEnsureMap() {
   });
   return geo.mapPromise;
 }
-
 function geoColorOf(pid) {
   if (!geo.round) return GEO_COLORS[0];
   const i = geo.round.players.findIndex((p) => p.id === pid);
   return GEO_COLORS[(i < 0 ? 0 : i) % GEO_COLORS.length];
 }
-
 /* ---------------- 标点与上方标签 ----------------
    标签直接做成 divIcon 的子节点，而不是另起一层浮层：
    Leaflet 每帧只对图标根节点做一次 translate3d（合成层变换，不触发布局），
@@ -373,7 +309,6 @@ function geoPinIcon(o) {
     iconAnchor: [11, 11],
   });
 }
-
 function geoDrawPin(pid, lat, lng, opts) {
   const o = opts || {};
   if (geo.markers[pid]) geo.layer.removeLayer(geo.markers[pid]);
@@ -381,14 +316,9 @@ function geoDrawPin(pid, lat, lng, opts) {
   const clickable = !drag && o.clickable !== false;
   const mk = window.L.marker([lat, lng], {
     icon: geoPinIcon({ cls: o.cls, color: o.color || geoColorOf(pid),
-                       label: o.label, tip: o.tip, drag: drag, below: o.below,
-                       clickable: clickable }),
+                       label: o.label, tip: o.tip, drag: drag, below: o.below, clickable: clickable }),
     // 已落地的标点可点击定位；拖拽中的临时点保持原行为
-    interactive: drag || clickable,
-    draggable: drag,
-    keyboard: false,
-    bubblingMouseEvents: false,
-    zIndexOffset: o.z || 0,
+    interactive: drag || clickable, draggable: drag, keyboard: false, bubblingMouseEvents: false, zIndexOffset: o.z || 0,
   });
   if (drag && o.onDragEnd) mk.on('dragend', o.onDragEnd);
   if (clickable) {
@@ -401,7 +331,6 @@ function geoDrawPin(pid, lat, lng, opts) {
   geo.markers[pid] = mk;
   return mk;
 }
-
 /* 标签节点缓存：更新内容时不再走一次 querySelector */
 function geoLabelEl(mk) {
   if (!mk) return null;
@@ -410,13 +339,11 @@ function geoLabelEl(mk) {
   mk._geoLbl = el ? el.querySelector('.geo-pin-label') : null;
   return mk._geoLbl;
 }
-
 /* 就地改文字（不重建标点 DOM）：只有真变了才写，避免无谓的重绘 */
 function geoSetPinLabel(pid, text) {
   const el = geoLabelEl(geo.markers[pid]);
   if (el && el.textContent !== text) el.textContent = text;
 }
-
 /* 点「跟踪」只是把地图飞过去一次，不保持追踪状态 */
 function geoJumpToPin(pid) {
   const mk = geo.markers[pid];
@@ -428,28 +355,23 @@ function geoJumpToPin(pid) {
     geo.map.flyTo(mk.getLatLng(), Math.max(4, geo.map.getZoom()), { duration: 0.6 });
   } catch (e) { /* 地图已销毁 */ }
 }
-
 function geoLabelText(name, res) {
   return (res && res.rank != null) ? (name + ' · ' + res.distance_km.toFixed(2) + ' km') : name;
 }
-
 function geoHumanId() {
   const p = geo.round && geo.round.players.find((x) => x.kind === 'human');
   return p ? p.id : '';
 }
-
 function geoNameOf(pid) {
   const p = geo.round && geo.round.players.find((x) => x.id === pid);
   return p ? p.name : '';
 }
-
 function geoMapClick(e) {
   if (!geo.round || !geo.map || geo.revealed || geo.busy || geo.submitted) return;
   const ll = e.latlng;
   if (!geo.pending) {
     geo.pending = geoDrawPin('__pending__', ll.lat, ll.lng, {
-      cls: 'pending', color: geoColorOf(geoHumanId()),
-      label: geoNameOf(geoHumanId()) || '你',
+      cls: 'pending', color: geoColorOf(geoHumanId()), label: geoNameOf(geoHumanId()) || '你',
       drag: true, z: 500, onDragEnd: geoUpdatePending,
     });
   } else {
@@ -457,13 +379,11 @@ function geoMapClick(e) {
   }
   geoUpdatePending();
 }
-
 function geoRemovePending() {
   if (geo.markers.__pending__) geo.layer.removeLayer(geo.markers.__pending__);
   delete geo.markers.__pending__;
   geo.pending = null;
 }
-
 function geoUpdatePending() {
   if (!geo.pending) return;
   const ll = geo.pending.getLatLng();
@@ -471,9 +391,7 @@ function geoUpdatePending() {
     + '　—— 可拖动标记微调，确认后不能再改');
   geoSyncButtons();
 }
-
 /* ---------------- 对局流程 ---------------- */
-
 function geoMsg(text, kind) {
   const el = geo.el.msg;
   if (!el) return;
@@ -481,7 +399,6 @@ function geoMsg(text, kind) {
   el.classList.toggle('err', kind === 'err');
   el.classList.toggle('ok', kind === 'ok');
 }
-
 function geoTickStart() {
   geoTickStop();
   geo.tick = setInterval(() => {
@@ -489,11 +406,9 @@ function geoTickStart() {
     geoRenderPlayers();
   }, 1000);
 }
-
 function geoTickStop() {
   if (geo.tick) { clearInterval(geo.tick); geo.tick = null; }
 }
-
 function geoSyncButtons() {
   const e = geo.el;
   if (!e.confirm) return;
@@ -507,7 +422,6 @@ function geoSyncButtons() {
   e.assist.textContent = geo.assist.loading ? '分析中…'
     : (geo.assist.open && geo.assist.text ? '收起识图辅助' : '识图辅助');
 }
-
 function geoResetRoundView() {
   geo.round = null;
   geo.result = null;
@@ -535,7 +449,6 @@ function geoResetRoundView() {
   geo.el.photoBox.innerHTML = '<div class="geo-photo-msg">正在从开放图库取一张随机照片…</div>';
   geoSyncButtons();
 }
-
 async function geoNewRound() {
   if (geo.busy) return;
   const gen = geo.gen;
@@ -545,7 +458,6 @@ async function geoNewRound() {
   geo.el.no.textContent = '第 ' + geo.no + ' 局';
   geoMsg('正在取题…');
   geoSyncButtons();
-
   let data;
   try {
     // AI 关闭时沿用 ai_count=0；开启时用「关闭名单」按人组队，
@@ -564,7 +476,6 @@ async function geoNewRound() {
     return;
   }
   if (gen !== geo.gen) return;
-
   geo.round = data.round;
   geo.busy = false;
   if (Array.isArray(data.round.ai_roster)) geo.aiCatalog = data.round.ai_roster;
@@ -574,13 +485,11 @@ async function geoNewRound() {
   geoSetPhoto(data.round);
   geoMsg('照片已就绪 —— 在地图上点一下标出你判断的拍摄位置');
   geoSyncButtons();
-
   geoEnsureMap().then((m) => {
     if (!m || gen !== geo.gen || geo.result) return;
     m.setView([26, 8], 2);
   });
 }
-
 function geoSetPhoto(round) {
   const box = geo.el.photoBox;
   box.innerHTML = '';
@@ -593,8 +502,7 @@ function geoSetPhoto(round) {
   img.onerror = () => {
     box.classList.remove('can-zoom');
     box.onclick = null;
-    box.innerHTML = '<div class="geo-photo-msg">照片没能加载出来（图源可能暂时不可达）'
-      + '<br><button class="geo-retry" id="geo-retry-2">换一题</button></div>';
+    box.innerHTML = '<div class="geo-photo-msg">照片没能加载出来（图源可能暂时不可达）<br><button class="geo-retry" id="geo-retry-2">换一题</button></div>';
     const b = box.querySelector('#geo-retry-2');
     if (b) b.onclick = () => geoNewRound();
   };
@@ -609,45 +517,34 @@ function geoSetPhoto(round) {
   box.appendChild(zoom);
   box.classList.add('can-zoom');
   box.onclick = geoOpenZoom;
-
   const parts = [];
   if (round.taken_at) parts.push('拍摄于 ' + String(round.taken_at).slice(0, 10));
   if (round.credit) parts.push(round.credit);
   if (round.license) parts.push(round.license);
   geo.el.credit.textContent = parts.join(' · ');
 }
-
 /* ---------------- 题面放大（全屏大图） ----------------
    浮层挂在 <body> 上（而不是大厅里）：.hall-body 是滚动容器，
    放在里面会被它的裁剪与滚动位置带着跑。 */
 const GEO_ZOOM_MIN = 0.1;
 const GEO_ZOOM_MAX = 8;
-
 function geoBuildZoom() {
   const wrap = document.createElement('div');
   wrap.className = 'geo-zoom hidden';
-  wrap.innerHTML = [
-    '<div class="geo-zoom-bar">',
-    '  <span class="geo-zoom-pct">100%</span>',
+  wrap.innerHTML = ['<div class="geo-zoom-bar">', '  <span class="geo-zoom-pct">100%</span>',
     '  <button type="button" data-z="out" title="缩小">−</button>',
     '  <button type="button" data-z="in" title="放大">＋</button>',
     '  <button type="button" data-z="fit" title="缩放到刚好放得下整张图">适应窗口</button>',
-    '  <button type="button" data-z="one" title="一个图片像素对应一个屏幕像素">原始尺寸</button>',
-    '  <span class="geo-zoom-spacer"></span>',
-    '  <button type="button" data-z="close" title="关闭（Esc）">✕ 关闭</button>',
-    '</div>',
+    '  <button type="button" data-z="one" title="一个图片像素对应一个屏幕像素">原始尺寸</button>', '  <span class="geo-zoom-spacer"></span>',
+    '  <button type="button" data-z="close" title="关闭（Esc）">✕ 关闭</button>', '</div>',
     '<div class="geo-zoom-stage"><img alt="待定位的真实照片（放大查看）"></div>',
-    '<div class="geo-zoom-hint">滚轮缩放 · 按住拖动平移 · 双击切换「适应窗口 / 原始尺寸」 · 图片外轻点或 Esc 关闭</div>',
-  ].join('');
+    '<div class="geo-zoom-hint">滚轮缩放 · 按住拖动平移 · 双击切换「适应窗口 / 原始尺寸」 · 图片外轻点或 Esc 关闭</div>', ].join('');
   document.body.appendChild(wrap);
-
   const stage = wrap.querySelector('.geo-zoom-stage');
   const z = geo.zoom = {
-    overlay: wrap, img: wrap.querySelector('img'), stage: stage,
-    pct: wrap.querySelector('.geo-zoom-pct'),
+    overlay: wrap, img: wrap.querySelector('img'), stage: stage, pct: wrap.querySelector('.geo-zoom-pct'),
     open: false, scale: 1, x: 0, y: 0, drag: null, onKey: null,
   };
-
   wrap.querySelector('.geo-zoom-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-z]');
     if (!btn) return;
@@ -670,7 +567,6 @@ function geoBuildZoom() {
   };
   return z;
 }
-
 function geoOpenZoom() {
   const src = geo.el.photoBox && geo.el.photoBox.querySelector('img');
   if (!src || !src.src) return;
@@ -684,7 +580,6 @@ function geoOpenZoom() {
   if (z.img.complete && z.img.naturalWidth) requestAnimationFrame(geoZoomFit);
   else z.img.onload = () => requestAnimationFrame(geoZoomFit);
 }
-
 function geoCloseZoom() {
   const z = geo.zoom;
   if (!z || !z.open) return;
@@ -695,7 +590,6 @@ function geoCloseZoom() {
   window.removeEventListener('keydown', z.onKey, true);
   z.img.removeAttribute('src');          // 松掉这张大图，别一直占着解码后的内存
 }
-
 function geoDestroyZoom() {
   const z = geo.zoom;
   if (!z) return;
@@ -704,7 +598,6 @@ function geoDestroyZoom() {
   if (z.overlay.parentNode) z.overlay.parentNode.removeChild(z.overlay);
   geo.zoom = null;
 }
-
 /* 以舞台内某点（相对舞台中心的偏移）为锚点缩放到目标倍数：
    锚点对应的图像位置要保持不动 → x' = ax - (ax - x) · (s'/s) */
 function geoZoomTo(scale, ax, ay) {
@@ -718,7 +611,6 @@ function geoZoomTo(scale, ax, ay) {
   z.scale = next;
   geoZoomApply();
 }
-
 function geoZoomFit() {
   const z = geo.zoom;
   if (!z || !z.img.naturalWidth) return;
@@ -730,7 +622,6 @@ function geoZoomFit() {
   z.y = 0;
   geoZoomApply();
 }
-
 function geoZoomApply() {
   const z = geo.zoom;
   if (!z) return;
@@ -740,7 +631,6 @@ function geoZoomApply() {
     + ' scale(' + z.scale + ')';
   z.pct.textContent = Math.round(z.scale * 100) + '%';
 }
-
 function geoZoomWheel(e) {
   const z = geo.zoom;
   if (!z || !z.open) return;
@@ -749,26 +639,21 @@ function geoZoomWheel(e) {
   geoZoomTo(z.scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12),
     e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
 }
-
 function geoZoomDown(e) {
   const z = geo.zoom;
   if (!z || !z.open || e.button !== 0) return;
-  z.drag = { sx: e.clientX, sy: e.clientY, x: z.x, y: z.y,
-             moved: 0, onImg: e.target === z.img };
+  z.drag = { sx: e.clientX, sy: e.clientY, x: z.x, y: z.y, moved: 0, onImg: e.target === z.img };
   z.stage.classList.add('dragging');
   try { z.stage.setPointerCapture(e.pointerId); } catch (err) { /* 不支持捕获也能拖 */ }
 }
-
 function geoZoomMove(e) {
   const z = geo.zoom;
   if (!z || !z.drag) return;
   z.x = z.drag.x + (e.clientX - z.drag.sx);
   z.y = z.drag.y + (e.clientY - z.drag.sy);
-  z.drag.moved = Math.max(z.drag.moved,
-    Math.abs(e.clientX - z.drag.sx), Math.abs(e.clientY - z.drag.sy));
+  z.drag.moved = Math.max(z.drag.moved, Math.abs(e.clientX - z.drag.sx), Math.abs(e.clientY - z.drag.sy));
   geoZoomApply();
 }
-
 function geoZoomUp() {
   const z = geo.zoom;
   if (!z) return;
@@ -778,14 +663,12 @@ function geoZoomUp() {
   // 在图片外的空白处轻点即关（常见看图习惯）；点在图片上不关，免得放大看细节时误触
   if (d && !d.onImg && d.moved < 4) geoCloseZoom();
 }
-
 function geoZoomCancel() {
   const z = geo.zoom;
   if (!z) return;
   z.drag = null;
   z.stage.classList.remove('dragging');
 }
-
 function geoRenderVision(mode) {
   const el = geo.el.vision;
   if (!el) return;
@@ -800,7 +683,6 @@ function geoRenderVision(mode) {
     el.title = 'AI 使用已配置的视觉模型判断拍摄地点';
   }
 }
-
 /* 玩家识图辅助：只有点按钮才请求；只描述画面特征，不判断国家/城市 */
 async function geoAssist() {
   if (!geo.round || geo.assist.loading) return;
@@ -835,7 +717,6 @@ async function geoAssist() {
   geoRenderAssist();
   geoSyncButtons();
 }
-
 function geoRenderAssist() {
   const box = geo.el.assistResult;
   if (!box) return;
@@ -844,12 +725,10 @@ function geoRenderAssist() {
   box.classList.toggle('hidden', !show);
   box.innerHTML = '';
   if (!show) return;
-
   const title = document.createElement('div');
   title.className = 'geo-assist-title';
   title.textContent = '画面特征 · 只观察，不判断地点';
   box.appendChild(title);
-
   if (a.loading) {
     const l = document.createElement('div');
     l.className = 'geo-assist-loading';
@@ -875,7 +754,6 @@ function geoRenderAssist() {
   });
   box.appendChild(ul);
 }
-
 async function geoConfirm() {
   if (!geo.round || !geo.pending || geo.busy || geo.submitted) return;
   const gen = geo.gen;
@@ -902,11 +780,9 @@ async function geoConfirm() {
   geo.busy = false;
   geoRenderPlayers();
   geoSyncButtons();
-
   if (!geo.round.players.some((p) => p.kind === 'ai')) { geoReveal(); return; }
   geoRunAI();
 }
-
 async function geoRunAI() {
   if (!geo.round) return;
   const gen = geo.gen;
@@ -928,7 +804,6 @@ async function geoRunAI() {
   }
   geoMaybeReveal();
 }
-
 async function geoAskOne(p) {
   const gen = geo.gen;
   try {
@@ -942,13 +817,11 @@ async function geoAskOne(p) {
     if (gen === geo.gen) { geo.thinking[p.id] = false; geoRenderPlayers(); }
   }
 }
-
 function geoMaybeReveal() {
   if (!geo.round || geo.revealed) return;
   if (geo.round.players.some((p) => !geo.round.guesses[p.id])) return;
   geoReveal();
 }
-
 async function geoReveal() {
   if (!geo.round || geo.revealed || geo.busy) return;
   const gen = geo.gen;
@@ -970,7 +843,6 @@ async function geoReveal() {
     if (gen === geo.gen) { geo.busy = false; geoSyncButtons(); }
   }
 }
-
 /* 结算：只补「连线 + 真值点」，玩家标点**就地复用**（不重建 DOM、不重新 addTo），
    标签也只改文字 —— 于是结算这一帧没有节点增删引起的样式重算，
    只剩下新增的 1 个真值标点与 n 条连线需要绘制。 */
@@ -986,31 +858,26 @@ function geoDrawReveal() {
     if (mk) mk.setZIndexOffset(1000 - (x.rank || 99));
     geoSetPinLabel(x.player_id, geoLabelText(x.name, x));
     window.L.polyline([[x.lat, x.lng], [res.truth.lat, res.truth.lng]],
-      { color: geoColorOf(x.player_id), weight: 1.6, opacity: 0.8, dashArray: '5,5' })
-      .addTo(geo.lineLayer);
+      { color: geoColorOf(x.player_id), weight: 1.6, opacity: 0.8, dashArray: '5,5' }).addTo(geo.lineLayer);
     pts.push([x.lat, x.lng]);
   });
   geoDrawPin('__truth__', res.truth.lat, res.truth.lng, {
-    cls: 'truth', color: '#f14c4c', z: 5000, below: true,
-    label: geoTruthLabel(res.truth),
+    cls: 'truth', color: '#f14c4c', z: 5000, below: true, label: geoTruthLabel(res.truth),
     tip: '真实拍摄点：' + res.truth.lat.toFixed(4) + ', ' + res.truth.lng.toFixed(4)
          + (res.credit ? '（' + res.credit + '）' : '') + ' · 点击定位',
   });
   pts.push([res.truth.lat, res.truth.lng]);
   geoFitPoints(pts);
 }
-
 function geoTruthLabel() {
   return '真实位置';
 }
-
 /* 视野适配：直接用已知坐标算边界，不去遍历图层读元素 */
 function geoFitPoints(pts) {
   if (!geo.map || !pts || !pts.length) return;
   try { geo.map.invalidateSize({ pan: false }); } catch (e) { /* 地图已销毁 */ }
   geo.map.fitBounds(window.L.latLngBounds(pts).pad(0.25), { padding: [28, 28], maxZoom: 9 });
 }
-
 function geoRenderPlayers() {
   const box = geo.el.players;
   if (!box || !geo.round) return;
@@ -1026,18 +893,15 @@ function geoRenderPlayers() {
   }
   list.forEach((p) => box.appendChild(geoPlayerEl(p, rows)));
 }
-
 function geoPlayerEl(p, rows) {
   const res = rows ? rows.find((x) => x.player_id === p.id) : null;
   const guess = geo.round.guesses[p.id];
-
   const wrap = document.createElement('div');
   wrap.className = 'geo-pblock';
   const row = document.createElement('div');
   row.className = 'geo-player';
   if (res && res.rank === 1) row.classList.add('win');
   else if (guess) row.classList.add('done');
-
   const dot = document.createElement('span');
   dot.className = 'geo-dot';
   dot.style.setProperty('--c', geoColorOf(p.id));
@@ -1082,7 +946,6 @@ function geoPlayerEl(p, rows) {
   }
   row.appendChild(st);
   wrap.appendChild(row);
-
   const note = (res && res.note) || (guess && guess.note) || geo.failed[p.id] || '';
   if (note) {
     const n = document.createElement('div');
@@ -1114,7 +977,6 @@ function geoPlayerEl(p, rows) {
   }
   return wrap;
 }
-
 function geoRenderResult() {
   const res = geo.result;
   const box = geo.el.result;
@@ -1142,6 +1004,5 @@ function geoRenderResult() {
     box.appendChild(fb);
   }
   box.classList.remove('hidden');
-  geoMsg(win && win.kind === 'human' ? '你赢了这一局' : '本局结束，可以开下一局',
-    win && win.kind === 'human' ? 'ok' : '');
+  geoMsg(win && win.kind === 'human' ? '你赢了这一局' : '本局结束，可以开下一局', win && win.kind === 'human' ? 'ok' : '');
 }

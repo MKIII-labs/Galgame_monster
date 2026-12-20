@@ -16,9 +16,7 @@ import { loadConfig } from "../config.ts";
 import { build as buildDiff } from "../diffview.ts";
 import { logStorageFailure } from "../logger.ts";
 import { isDir as isDirSync } from "@gm/shared/util";
-
-export type UndoOp =
-  | {
+export type UndoOp = | {
     kind: "restore"; path: string; existed: boolean; data: Buffer;
     after?: Buffer; after_existed?: boolean;
     /** 写后快照超过 SNAP_AFTER_MAX、只存了前 1MB：此时禁止 redo（否则会把文件截断）。 */
@@ -28,7 +26,6 @@ export type UndoOp =
   | { kind: "rmdir"; path: string }
   | { kind: "mkdir"; path: string }
   | { kind: "move_back"; src: string; dst: string };
-
 export interface UndoItem {
   sid: string;
   ops: UndoOp[];
@@ -36,11 +33,9 @@ export interface UndoItem {
   ts: number;
   undone: boolean;
 }
-
 const UNDO = new Map<string, UndoItem>();
 const LOADED = new Set<string>();
 export const MAX_UNDO = 60;
-
 /** 每会话保留多少条往期撤销快照；0 = 不限（对齐 Python undo_limit）。 */
 export function undoLimit(): number {
   try {
@@ -59,28 +54,22 @@ const UNDO_DIR = resolve(DATA_DIR, "undo");
 const MAX_FILE = 4 * 1024 * 1024;
 const MAX_TOTAL = 8 * 1024 * 1024;
 const VERSION = 1;
-
 let treeInvalidator: (() => void) | null = null;
-
 /** 由 fsApi 注册目录树失效函数（避免模块循环依赖）。 */
 export function bindTreeInvalidator(fn: () => void): void {
   treeInvalidator = fn;
 }
-
 function sidKeyOf(sid: string): string {
   return createHash("sha1").update(String(sid ?? ""), "utf8").digest("hex").slice(0, 16);
 }
-
 function pathOf(sid: string): string {
   return resolve(UNDO_DIR, sidKeyOf(sid) + ".json");
 }
-
 // 超过 MAX_FILE 的写前快照走内容寻址落盘：JSON 里只留哈希，
 // 不再整条丢弃（NOTES.md 这类大文件的撤销因此能跨重启保留）。
 function blobPath(sidKey: string, hash: string): string {
   return resolve(UNDO_DIR, "blobs", sidKey, hash);
 }
-
 function putBlob(sidKey: string, buf: Buffer): string {
   const hash = createHash("sha1").update(buf).digest("hex");
   const path = blobPath(sidKey, hash);
@@ -90,7 +79,6 @@ function putBlob(sidKey: string, buf: Buffer): string {
   }
   return hash;
 }
-
 function getBlob(sidKey: string, hash: string): Buffer | null {
   try {
     return readFileSync(blobPath(sidKey, hash));
@@ -98,12 +86,10 @@ function getBlob(sidKey: string, hash: string): Buffer | null {
     return null;
   }
 }
-
 function isBlobRef(v: unknown): v is { $blob: string } {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v)
     && typeof (v as Record<string, unknown>)["$blob"] === "string";
 }
-
 export function encOp(op: UndoOp, sidKey = ""): Record<string, unknown> | null {
   const d: Record<string, unknown> = { ...op };
   for (const [key, flag] of [["data", "_b64"], ["after", "_after_b64"]] as const) {
@@ -119,7 +105,6 @@ export function encOp(op: UndoOp, sidKey = ""): Record<string, unknown> | null {
   }
   return d;
 }
-
 export function decOp(op: Record<string, unknown>, sidKey = ""): UndoOp {
   const d: Record<string, unknown> = { ...op };
   for (const [key, flag] of [["data", "_b64"], ["after", "_after_b64"]] as const) {
@@ -138,7 +123,6 @@ export function decOp(op: Record<string, unknown>, sidKey = ""): UndoOp {
   }
   return d as unknown as UndoOp;
 }
-
 /** 只保留本会话仍被引用的 blob；未被任何条目引用的文件删掉。 */
 function pruneBlobs(sidKey: string, keep: Set<string>): void {
   const dir = resolve(UNDO_DIR, "blobs", sidKey);
@@ -150,7 +134,6 @@ function pruneBlobs(sidKey: string, keep: Set<string>): void {
     /* 目录不存在 / 读取失败都不影响撤销 */
   }
 }
-
 function persist(sid: string): void {
   if (!sid) return;
   const sidKey = sidKeyOf(sid);
@@ -177,8 +160,7 @@ function persist(sid: string): void {
       }
       if (!ok) continue;
       const entry = {
-        label: item.label || "", ts: item.ts || 0,
-        undone: Boolean(item.undone), ops,
+        label: item.label || "", ts: item.ts || 0, undone: Boolean(item.undone), ops,
       };
       total += JSON.stringify(entry).length;
       if (total > MAX_TOTAL) break;
@@ -194,7 +176,6 @@ function persist(sid: string): void {
     logStorageFailure("undo", e, { sid });
   }
 }
-
 /** 第一次碰到某个会话时，把磁盘上的撤销栈并回内存。 */
 export function ensureUndoLoaded(sid: unknown): void {
   const key = String(sid ?? "");
@@ -214,17 +195,11 @@ export function ensureUndoLoaded(sid: unknown): void {
   for (const [token, item] of Object.entries(tokens)) {
     if (UNDO.has(token)) continue;
     UNDO.set(token, {
-      sid: key,
-      label: String(item["label"] ?? ""),
-      ts: Number(item["ts"] ?? 0) || 0,
-      undone: Boolean(item["undone"]),
-      ops: ((item["ops"] as unknown[]) ?? []).map(
-        (o) => decOp(o as Record<string, unknown>, sidKey),
-      ),
+      sid: key, label: String(item["label"] ?? ""), ts: Number(item["ts"] ?? 0) || 0, undone: Boolean(item["undone"]),
+      ops: ((item["ops"] as unknown[]) ?? []).map((o) => decOp(o as Record<string, unknown>, sidKey),),
     });
   }
 }
-
 function captureAfter(ops: UndoOp[]): void {
   for (const op of ops) {
     if (op.kind !== "restore" || !op.path) continue;
@@ -245,19 +220,14 @@ function captureAfter(ops: UndoOp[]): void {
     }
   }
 }
-
 // ---------------- 整轮检查点（回滚本轮） ----------------
-
 const MAX_TURNS = 5;
-
 interface TurnItem {
   tokens: string[];
   ts: number;
   id: string;
 }
-
 const TURNS = new Map<string, TurnItem>();
-
 /** 每轮对话开始时调用：清空该会话本轮已登记的 token。 */
 export function turnBegin(sid: unknown): void {
   const key = String(sid ?? "");
@@ -277,18 +247,15 @@ export function turnBegin(sid: unknown): void {
     if (oldest) TURNS.delete(oldest);
   }
 }
-
 /** 把一次写操作的 undo token 记到本轮（供「回滚本轮」反向重放）。 */
 function turnNote(sid: unknown, token: string | null): void {
   const key = String(sid ?? "");
   if (!key || !token) return;
   TURNS.get(key)?.tokens.push(token);
 }
-
 function turnTokens(sid: unknown): string[] {
   return [...(TURNS.get(String(sid ?? ""))?.tokens ?? [])];
 }
-
 function trimUndo(sid: string): void {
   // 本轮登记的 token 永不淘汰（前端「变更审阅」的 baseToken 依赖它们）
   const limit = undoLimit();
@@ -302,14 +269,8 @@ function trimUndo(sid: string): void {
     mine.splice(idx, 1);
   }
 }
-
 /** 把一次写操作的撤销信息登记进内存，返回 token。 */
-export function registerUndo(
-  sid: string,
-  ops: UndoOp[] | null,
-  label: string,
-  _root = "",
-): string | null {
+export function registerUndo(sid: string, ops: UndoOp[] | null, label: string, _root = "",): string | null {
   if (!ops || !ops.length) return null;
   ensureUndoLoaded(sid);
   captureAfter(ops);
@@ -320,7 +281,6 @@ export function registerUndo(
   persist(sid);
   return token;
 }
-
 /** 取某次写操作前的文件内容（供 IDE 的 diff 预览）；拿不到返回 null。 */
 export function undoOldContent(token: unknown, absPath: string): string | null {
   const item = UNDO.get(String(token ?? ""));
@@ -342,7 +302,6 @@ export function undoOldContent(token: unknown, absPath: string): string | null {
   }
   return null;
 }
-
 function atTarget(op: UndoOp): boolean {
   if (op.kind !== "restore" || !op.path) return false;
   if (!op.existed) return !existsSync(op.path);
@@ -352,7 +311,6 @@ function atTarget(op: UndoOp): boolean {
     return false;
   }
 }
-
 /** 撤回一次写操作：按相反顺序还原文件；已撤销返回 false。 */
 export function undoToken(token: string): boolean {
   const item = UNDO.get(token);
@@ -392,7 +350,6 @@ export function undoToken(token: string): boolean {
   persist(item.sid);
   return true;
 }
-
 function readdirEmpty(path: string): boolean {
   try {
     return readdirSync(path).length === 0;
@@ -400,45 +357,33 @@ function readdirEmpty(path: string): boolean {
     return false;
   }
 }
-
 /** 结构化步骤（供前端时间线），按时间正序。 */
 export function listSteps(sid: unknown): Array<Record<string, unknown>> {
   const key = String(sid ?? "");
   ensureUndoLoaded(key);
-  const items = [...UNDO.entries()]
-    .filter(([, v]) => key && v.sid === key)
+  const items = [...UNDO.entries()].filter(([, v]) => key && v.sid === key)
     .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0));
   return items.map(([token, item]) => ({
-    token,
-    label: item.label || "",
-    ts: item.ts || 0,
-    undone: Boolean(item.undone),
+    token, label: item.label || "", ts: item.ts || 0, undone: Boolean(item.undone),
     files: item.ops.map((op) => ("path" in op ? op.path : "")).filter(Boolean),
   }));
 }
-
 interface UndoEntry extends UndoItem {
   token: string;
 }
-
 /** 会话的撤销条目（按时间正序，含 ops 快照）；供 recover_file / list_steps 使用。 */
 export function listUndoItems(sid: unknown): UndoEntry[] {
   const key = String(sid ?? "");
   ensureUndoLoaded(key);
-  return [...UNDO.entries()]
-    .filter(([, v]) => key && v.sid === key)
-    .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0))
-    .map(([token, item]) => ({ ...item, token }));
+  return [...UNDO.entries()].filter(([, v]) => key && v.sid === key)
+    .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0)).map(([token, item]) => ({ ...item, token }));
 }
-
 export function resetUndo(): void {
   UNDO.clear();
   LOADED.clear();
   TURNS.clear();
 }
-
 // ---------------- 批量撤销 / 重做 / 接纳 ----------------
-
 /** 按相反顺序批量撤销；返回成功条数（过期 / 已接纳的记为失败）。 */
 export function undoTokens(tokens: unknown[]): number {
   let done = 0;
@@ -447,7 +392,6 @@ export function undoTokens(tokens: unknown[]): number {
   }
   return done;
 }
-
 /** 重做一次已撤销的写操作（需要写后快照）；返回是否真的改了文件。 */
 export function redoToken(token: string): boolean {
   const item = UNDO.get(token);
@@ -473,7 +417,6 @@ export function redoToken(token: string): boolean {
   persist(item.sid);
   return true;
 }
-
 /** 接纳一次写操作：丢弃撤销快照，之后不能再撤回。 */
 export function acceptToken(token: string): boolean {
   const item = UNDO.get(token);
@@ -490,7 +433,6 @@ export function acceptToken(token: string): boolean {
   }
   return true;
 }
-
 /** 批量接纳；返回到真正接纳的条数。 */
 export function acceptTokens(tokens: unknown[]): number {
   let done = 0;
@@ -499,7 +441,6 @@ export function acceptTokens(tokens: unknown[]): number {
   }
   return done;
 }
-
 /** 按相反顺序撤销本轮所有写操作，返回 [成功, 失败]。 */
 export function turnUndo(sid: unknown): [number, number] {
   const key = String(sid ?? "");
@@ -514,13 +455,9 @@ export function turnUndo(sid: unknown): [number, number] {
   }
   return [ok, fail];
 }
-
 // ---------------- 回滚预览（不落盘） ----------------
-
 type Dict = Record<string, unknown>;
-
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
-
 /** 读当前磁盘状态：file / missing / dir / error；超过 8MB 返回 file + null。 */
 function readDiskState(p: string): ["file" | "missing" | "dir" | "error", Buffer | null] {
   try {
@@ -533,7 +470,6 @@ function readDiskState(p: string): ["file" | "missing" | "dir" | "error", Buffer
     return ["error", null];
   }
 }
-
 /** bytes → 文本（尽量 UTF-8 / GBK）；二进制或过大返回 null。 */
 function previewText(data: Buffer | null): string | null {
   if (data === null || data.length > 4 * 1024 * 1024) return null;
@@ -547,7 +483,6 @@ function previewText(data: Buffer | null): string | null {
   }
   return null;
 }
-
 /** 回滚会带来的增删行数；非文本 / 读不到时返回 [0, 0]。 */
 function previewStat(oldB: Buffer | null, newB: Buffer | null): [number, number] {
   try {
@@ -560,7 +495,6 @@ function previewStat(oldB: Buffer | null, newB: Buffer | null): [number, number]
     return [0, 0];
   }
 }
-
 /** 展示路径：沙箱内给相对路径，沙箱外给绝对路径。 */
 function previewDisplay(p: string, root: string): string {
   if (!p) return "";
@@ -569,16 +503,13 @@ function previewDisplay(p: string, root: string): string {
     try {
       const base = resolve(root).replace(/[\\/]+$/, "");
       const full = resolve(p);
-      if (full.toLowerCase().startsWith((base + sep).toLowerCase())) {
-        out = relative(base, full);
-      }
+      if (full.toLowerCase().startsWith((base + sep).toLowerCase())) out = relative(base, full);
     } catch {
       out = p;
     }
   }
   return out.replace(/\\/g, "/");
 }
-
 /** 一条 undo op 实际会动到的文件：[path, action, kind]。 */
 function previewPaths(op: UndoOp): Array<[string, string, string]> {
   if (op.kind === "restore") {
@@ -591,21 +522,12 @@ function previewPaths(op: UndoOp): Array<[string, string, string]> {
     if (op.src) out.push([op.src, "create", "file"]);
     return out;
   }
-  if (op.kind === "mkdir" || op.kind === "restore_dir") {
-    return op.path ? [[op.path, "create", "dir"]] : [];
-  }
-  if (op.kind === "rmdir") {
-    return op.path ? [[op.path, "delete", "dir"]] : [];
-  }
+  if (op.kind === "mkdir" || op.kind === "restore_dir") return op.path ? [[op.path, "create", "dir"]] : [];
+  if (op.kind === "rmdir") return op.path ? [[op.path, "delete", "dir"]] : [];
   return [];
 }
-
 /** 单个 restore 快照的预览：目标状态 vs 当前磁盘。 */
-function previewRestore(
-  op: Extract<UndoOp, { kind: "restore" }>,
-  root: string,
-  token: string,
-): Dict | null {
+function previewRestore(op: Extract<UndoOp, { kind: "restore" }>, root: string, token: string,): Dict | null {
   const path = op.path || "";
   if (!path) return null;
   const targetExists = Boolean(op.existed);
@@ -614,14 +536,11 @@ function previewRestore(
   const afterPartial = Boolean(op.after_partial);
   const afterExists = afterKnown ? Boolean(op.after_existed) : true;
   const after = afterExists ? (op.after ?? null) : null;
-
   const [state, current] = readDiskState(path);
   if (state === "dir") return null;
   const curExists = state === "file";
-
   const info: Dict = {
-    path: previewDisplay(path, root), kind: "file", conflict: false, skipped: false,
-    reason: "", token, adds: 0, dels: 0,
+    path: previewDisplay(path, root), kind: "file", conflict: false, skipped: false, reason: "", token, adds: 0, dels: 0,
   };
   if (targetExists && curExists) {
     if (target !== null && current !== null && current.equals(target)) {
@@ -649,8 +568,7 @@ function previewRestore(
     info["action"] = "delete";
     const [, dels] = previewStat(current, null);
     info["dels"] = dels;
-    if (afterKnown && afterExists && !afterPartial && after !== null && current !== null
-      && !current.equals(after)) {
+    if (afterKnown && afterExists && !afterPartial && after !== null && current !== null && !current.equals(after)) {
       info["conflict"] = true;
       info["reason"] = "你手动改过这个文件，删除会丢掉这些改动";
     }
@@ -660,7 +578,6 @@ function previewRestore(
     info["reason"] = "文件已不存在";
     return info;
   }
-
   if (curExists && afterKnown && afterExists && after !== null) {
     if (afterPartial) {
       // 写后快照只存了前 1MB（大文件）：不做内容对比，也别误报「你手动改过」
@@ -677,14 +594,8 @@ function previewRestore(
   }
   return info;
 }
-
 /** 回滚前预览：这次回滚会修改 / 删除 / 新建哪些文件（不落盘）。 */
-export function previewUndo(
-  sid: unknown,
-  tokens: unknown[] | null = null,
-  scope = "",
-  root = "",
-): Dict {
+export function previewUndo(sid: unknown, tokens: unknown[] | null = null, scope = "", root = "",): Dict {
   const key = String(sid ?? "");
   ensureUndoLoaded(key);
   let picked: string[] = Array.isArray(tokens) ? tokens.map((t) => String(t)) : [];
@@ -725,14 +636,12 @@ export function previewUndo(
         if (kind === "file" && action === "modify" && !existsSync(p)) action = "create";
         else if (kind === "file" && action === "delete" && !existsSync(p)) continue;
         files.push({
-          path: previewDisplay(p, root), action, kind,
-          conflict: false, skipped: false, reason: "",
+          path: previewDisplay(p, root), action, kind, conflict: false, skipped: false, reason: "",
         });
       }
     }
   }
   return {
-    ok: true, files, skipped, total: picked.length,
-    conflicts, adds: addsTotal, dels: delsTotal,
+    ok: true, files, skipped, total: picked.length, conflicts, adds: addsTotal, dels: delsTotal,
   };
 }

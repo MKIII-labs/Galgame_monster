@@ -11,42 +11,32 @@
  */
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-
 export class CDPError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CDPError";
   }
 }
-
 /** 扩展模式下的命令转发器：method/params → result。 */
-export type CdpRpc = (
-  method: string, params: Dict, timeout: number,
-) => Promise<Dict>;
-
+export type CdpRpc = (method: string, params: Dict, timeout: number,) => Promise<Dict>;
 interface CdpOptions {
   wsUrl?: string;
   timeout?: number;
   rpc?: CdpRpc;
 }
-
 interface Pending {
   method: string;
   resolve: (result: Dict) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
-
 const MAX_EVENTS = 1200;
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
-
 /** 一个页面目标上的调试会话。 */
 export class CDP {
   private readonly rpc: CdpRpc | null;
@@ -56,7 +46,6 @@ export class CDP {
   private eventList: Dict[] = [];
   private closed = false;
   private nextId = 0;
-
   constructor(opts: CdpOptions = {}) {
     this.rpc = opts.rpc ?? null;
     if (this.rpc) return;
@@ -64,7 +53,6 @@ export class CDP {
     if (!url) throw new CDPError("缺少 ws:// 调试地址");
     this.open(url, Math.max(1000, Number(opts.timeout) || 20000));
   }
-
   private open(url: string, timeout: number): void {
     let ws: WebSocket;
     try {
@@ -97,7 +85,6 @@ export class CDP {
     ws.addEventListener("close", () => this.failAll("调试连接已断开"));
     ws.addEventListener("error", () => this.failAll("调试连接已断开"));
   }
-
   private onMessage(data: unknown): void {
     let raw = "";
     if (typeof data === "string") {
@@ -117,7 +104,6 @@ export class CDP {
     }
     this.handle(msg);
   }
-
   /** 一条 CDP 消息：带 id 的是命令回包，其余是事件。 */
   private handle(msg: Dict): void {
     const id = msg["id"];
@@ -137,14 +123,10 @@ export class CDP {
     const method = msg["method"];
     if (typeof method !== "string") return;
     this.eventList.push({
-      method,
-      params: isDict(msg["params"]) ? msg["params"] : {},
+      method, params: isDict(msg["params"]) ? msg["params"] : {},
     });
-    if (this.eventList.length > MAX_EVENTS) {
-      this.eventList.splice(0, this.eventList.length - MAX_EVENTS);
-    }
+    if (this.eventList.length > MAX_EVENTS) this.eventList.splice(0, this.eventList.length - MAX_EVENTS);
   }
-
   private failAll(reason: string): void {
     for (const item of this.pending.values()) {
       clearTimeout(item.timer);
@@ -152,12 +134,10 @@ export class CDP {
     }
     this.pending.clear();
   }
-
   /** 扩展桥把 chrome.debugger 的事件喂进来。 */
   feed(method: string, params?: Dict): void {
     this.handle({ method, params: params ?? {} });
   }
-
   async send(method: string, params: Dict = {}, timeout = 20): Promise<Dict> {
     if (this.closed) throw new CDPError("调试连接已断开");
     if (this.rpc) {
@@ -187,7 +167,6 @@ export class CDP {
       }
     });
   }
-
   /** 取一条指定事件（取走即删除）。timeout>0 时轮询等待。 */
   async takeEvent(method: string, timeout = 0): Promise<Dict | null> {
     const deadline = Date.now() + Math.max(0, Number(timeout) || 0) * 1000;
@@ -201,7 +180,6 @@ export class CDP {
       await sleep(50);
     }
   }
-
   /** 查看（不取走）最近的若干条事件。 */
   events(method: string, limit = 30): Dict[] {
     const out: Dict[] = [];
@@ -214,16 +192,13 @@ export class CDP {
     out.reverse();
     return out;
   }
-
   clearEvents(): void {
     this.eventList.length = 0;
   }
-
   /** 内置浏览器的事件长轮询靠它判断什么时候停。 */
   isClosed(): boolean {
     return this.closed;
   }
-
   close(): void {
     if (this.closed) return;
     this.closed = true;

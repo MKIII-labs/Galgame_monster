@@ -20,63 +20,44 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { parseJsAst } from "./jsast.ts";
-
 type Dict = Record<string, unknown>;
-
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
 export const INDEX_VERSION = 5;
 export const MAX_FILES = 1500;
 export const MAX_FILE_BYTES = 512 * 1024;
 export const MAX_REFS_PER_FILE = 600;
 const MAX_JS_TEXT = 256 * 1024;
-
 const PY_EXT = new Set([".py", ".pyw"]);
 const JS_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
-
-const BLOCKED_SEGMENTS = new Set([
-  ".git", ".venv", "venv", "node_modules", "__pycache__",
+const BLOCKED_SEGMENTS = new Set([".git", ".venv", "venv", "node_modules", "__pycache__",
   ".browser_profile", ".idea", ".vscode", "dist", "build",
   // 发布包自带的 Bun / CPython 运行时（数千个 .py），既不是用户代码，
   // 还会把 MAX_FILES 额度吃光、让首次 ast 解析白等几秒。
-  "runtime",
-]);
-
+  "runtime", ]);
 // JS 里这些词出现频率极高，当引用会淹没真实结果
-const JS_NOISE = new Set([
-  "if", "for", "while", "switch", "catch", "return", "function", "class", "const",
+const JS_NOISE = new Set(["if", "for", "while", "switch", "catch", "return", "function", "class", "const",
   "let", "var", "new", "typeof", "instanceof", "await", "async", "yield", "throw",
   "case", "else", "do", "try", "finally", "delete", "void", "in", "of", "this",
   "true", "false", "null", "undefined", "super", "import", "export", "default",
-  "from", "as", "extends", "static", "get", "set", "constructor", "require",
-]);
-
+  "from", "as", "extends", "static", "get", "set", "constructor", "require", ]);
 // Python 侧同样噪：关键字 / 字面量 / 常见内置名（近似 ast.Name 的加载引用）
-const PY_NOISE = new Set([
-  "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+const PY_NOISE = new Set(["False", "None", "True", "and", "as", "assert", "async", "await", "break",
   "class", "continue", "def", "del", "elif", "else", "except", "finally", "for",
   "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or",
   "pass", "raise", "return", "try", "while", "with", "yield", "self", "cls",
   "print", "len", "str", "int", "float", "bool", "list", "dict", "set", "tuple",
   "range", "enumerate", "zip", "isinstance", "getattr", "setattr", "hasattr",
-  "super", "object", "Exception", "ValueError", "TypeError", "KeyError",
-  "OSError", "RuntimeError", "open",
-]);
-
-const JS_DEFS = [
-  /^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm,
+  "super", "object", "Exception", "ValueError", "TypeError", "KeyError", "OSError", "RuntimeError", "open", ]);
+const JS_DEFS = [/^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm,
   /^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/gm,
-  /^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)/gm,
-];
+  /^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)/gm, ];
 const JS_REF = /\b([A-Za-z_$][\w$]*)\b/g;
 const JS_CALL = /\b([A-Za-z_$][\w$]*)\s*\(/g;
-
 const PY_DEF_RE = /^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/;
 const PY_CLASS_RE = /^class\s+([A-Za-z_]\w*)/;
 const PY_REF = /[A-Za-z_]\w*/g;
 const PY_CALL = /([A-Za-z_]\w*)\s*\(/g;
-
 type Confidence = "low" | "high";
-
 interface SymbolDef {
   name: string;
   qual: string;
@@ -88,19 +69,16 @@ interface SymbolDef {
   /** high = Python ast / TS AST；low = 正则 + 缩进近似。 */
   confidence: Confidence;
 }
-
 interface SymbolRef {
   name: string;
   qual: string;
   line: number;
   confidence: Confidence;
 }
-
 interface ImportItem {
   local: string;
   target: string;
 }
-
 interface FileData {
   lang: "py" | "js";
   defs: SymbolDef[];
@@ -109,26 +87,22 @@ interface FileData {
   imports: ImportItem[];
   confidence: Confidence;
 }
-
 interface SymbolNode {
   defs: Array<[string, SymbolDef]>;
   refs: Array<[string, SymbolRef]>;
   calls: Array<[string, SymbolRef]>;
   imports: Array<[string, ImportItem]>;
 }
-
 interface Hits {
   defs: Array<[string, SymbolDef]>;
   refs: Array<[string, SymbolRef]>;
   calls: Array<[string, SymbolRef]>;
 }
-
 interface LookupResult extends Hits {
   total: number;
   parsed: number;
   known: boolean;
 }
-
 interface IndexState {
   sig: string;
   files: Record<string, FileData>;
@@ -136,18 +110,14 @@ interface IndexState {
   total: number;
   parsed: number;
 }
-
 const CACHE = new Map<string, IndexState>();
-
 // ---------------------------------------------------------------- 文件收集
-
 function blocked(path: string): boolean {
   for (const seg of String(path).replace(/\\/g, "/").split("/")) {
     if (BLOCKED_SEGMENTS.has(seg)) return true;
   }
   return false;
 }
-
 /** 返回 [abs, rel, size, mtime]，只要 .py / .js 系（大小升序，同大小按路径）。 */
 function collect(root: string): Array<[string, string, number, number]> {
   const out: Array<[string, string, number, number]> = [];
@@ -184,7 +154,6 @@ function collect(root: string): Array<[string, string, number, number]> {
   out.sort((a, b) => a[2] - b[2] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
   return out.slice(0, MAX_FILES);
 }
-
 function signature(files: Array<[string, string, number, number]>): string {
   const h = createHash("sha1");
   h.update(`v${INDEX_VERSION}`);
@@ -193,9 +162,7 @@ function signature(files: Array<[string, string, number, number]>): string {
   }
   return h.digest("hex");
 }
-
 // ---------------------------------------------------------------- 解析（Python）
-
 function lineStarts(text: string): number[] {
   const out = [0];
   for (let i = 0; i < text.length; i += 1) {
@@ -203,7 +170,6 @@ function lineStarts(text: string): number[] {
   }
   return out;
 }
-
 function lineAt(starts: number[], pos: number): number {
   let lo = 0;
   let hi = starts.length - 1;
@@ -214,7 +180,6 @@ function lineAt(starts: number[], pos: number): number {
   }
   return lo + 1;
 }
-
 /** 从 `(` 之后收集到配对的 `)`，返回括号内文本（可跨行）。 */
 function collectParens(lines: string[], startLine: number, col: number): string {
   let buf = "";
@@ -240,7 +205,6 @@ function collectParens(lines: string[], startLine: number, col: number): string 
   }
   return buf;
 }
-
 /** 近似 ast 的参数签名：去 self / cls、去默认值与注解，保留 * / **。 */
 function pySig(raw: string): string {
   const parts: string[] = [];
@@ -268,7 +232,6 @@ function pySig(raw: string): string {
     cur += ch;
   }
   parts.push(cur);
-
   const names: string[] = [];
   for (const rawPart of parts) {
     let p = rawPart.trim();
@@ -295,7 +258,6 @@ function pySig(raw: string): string {
   }
   return "(" + names.join(", ") + ")";
 }
-
 /** 定义块结束行（1-based）：遇到下一个缩进 <= 当前的非空行即结束。 */
 function blockEnd(lines: string[], startLine: number, indent: number): number {
   let end = startLine;
@@ -308,7 +270,6 @@ function blockEnd(lines: string[], startLine: number, indent: number): number {
   }
   return end + 1;
 }
-
 /** 文档首行：定义块内第一个非空字符串字面量。 */
 function pyDoc(lines: string[], startLine: number, endLine: number): string {
   for (let i = startLine + 1; i < endLine && i < lines.length; i += 1) {
@@ -327,7 +288,6 @@ function pyDoc(lines: string[], startLine: number, endLine: number): string {
   }
   return "";
 }
-
 function stripPyLine(line: string): string {
   let out = "";
   let quote = "";
@@ -350,12 +310,10 @@ function stripPyLine(line: string): string {
   }
   return out;
 }
-
 function pushRef(list: SymbolRef[], name: string, qual: string, line: number): void {
   if (list.length >= MAX_REFS_PER_FILE) return;
   list.push({ name, qual, line, confidence: "low" });
 }
-
 const PY_AST_HELPER = String.raw`
 import ast, json, keyword, sys
 
@@ -480,7 +438,6 @@ def main():
 
 main()
 `;
-
 /** 一次 Python 进程批量解析 AST；解释器缺失 / 超时 / 坏输出时返回空表，由调用方回退正则。 */
 function parsePyBatch(items: Array<[string, string]>): Record<string, FileData> {
   if (!items.length) return {};
@@ -509,7 +466,6 @@ function parsePyBatch(items: Array<[string, string]>): Record<string, FileData> 
     try { rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
-
 function parsePy(text: string): FileData {
   const lines = text.split(/\r?\n/);
   const defs: SymbolDef[] = [];
@@ -517,12 +473,10 @@ function parsePy(text: string): FileData {
   const calls: SymbolRef[] = [];
   const imports: ImportItem[] = [];
   const scope: Array<{ name: string; indent: number }> = [];
-
   for (let i = 0; i < lines.length; i += 1) {
     const body = lines[i].trimStart();
     if (!body || body.startsWith("#")) continue;
     const indent = lines[i].length - body.length;
-
     const im = /^import\s+(.+)$/.exec(body);
     if (im) {
       for (const part of im[1].split(",")) {
@@ -549,10 +503,8 @@ function parsePy(text: string): FileData {
       }
       continue;
     }
-
     while (scope.length && indent <= scope[scope.length - 1].indent) scope.pop();
     const qual = scope.map((s) => s.name).join(".");
-
     const dm = PY_DEF_RE.exec(body);
     if (dm) {
       const name = dm[1];
@@ -572,13 +524,11 @@ function parsePy(text: string): FileData {
       const fullQual = [qual, name].filter(Boolean).join(".");
       const end = blockEnd(lines, i, indent);
       defs.push({
-        name, qual: fullQual, kind: "class", line: i + 1, end,
-        sig: "", doc: pyDoc(lines, i, end), confidence: "low",
+        name, qual: fullQual, kind: "class", line: i + 1, end, sig: "", doc: pyDoc(lines, i, end), confidence: "low",
       });
       scope.push({ name, indent });
       continue;
     }
-
     const code = stripPyLine(lines[i]);
     if (!code.trim()) continue;
     for (const m of code.matchAll(PY_REF)) {
@@ -594,9 +544,7 @@ function parsePy(text: string): FileData {
   }
   return { lang: "py", defs, refs, calls, imports, confidence: "low" };
 }
-
 // ---------------------------------------------------------------- 解析（JS / TS）
-
 function parseJs(text: string, fileName = ""): FileData {
   // .vue 是 SFC（<template> + <script>），整文件交给 TS 解析会把模板当语法错误，继续用正则
   const ast = fileName.toLowerCase().endsWith(".vue")
@@ -604,12 +552,9 @@ function parseJs(text: string, fileName = ""): FileData {
     : parseJsAst(text, fileName || "sample.js", JS_NOISE);
   if (ast) {
     return {
-      lang: "js",
-      defs: ast.defs.map((d) => ({ ...d, confidence: "low" as const })),
+      lang: "js", defs: ast.defs.map((d) => ({ ...d, confidence: "low" as const })),
       refs: ast.refs.map((r) => ({ ...r, confidence: "low" as const })),
-      calls: ast.calls.map((r) => ({ ...r, confidence: "low" as const })),
-      imports: ast.imports,
-      confidence: "low",
+      calls: ast.calls.map((r) => ({ ...r, confidence: "low" as const })), imports: ast.imports, confidence: "low",
     };
   }
   const starts = lineStarts(text);
@@ -618,7 +563,6 @@ function parseJs(text: string, fileName = ""): FileData {
   const calls: SymbolRef[] = [];
   const seen = new Set<string>();
   const defLines = new Set<number>();
-
   for (const rx of JS_DEFS) {
     for (const m of text.matchAll(rx)) {
       const name = m[1];
@@ -631,12 +575,10 @@ function parseJs(text: string, fileName = ""): FileData {
       const mm = /^\s*\(([^)]*)\)/.exec(text.slice(at, at + 200));
       if (mm) sig = "(" + mm[1].trim() + ")";
       defs.push({
-        name, qual: name, kind: "def", line, end: line, sig, doc: "",
-        confidence: "low",
+        name, qual: name, kind: "def", line, end: line, sig, doc: "", confidence: "low",
       });
     }
   }
-
   for (const m of text.matchAll(JS_REF)) {
     const name = m[1];
     if (JS_NOISE.has(name) || name.length < 3) continue;
@@ -653,7 +595,6 @@ function parseJs(text: string, fileName = ""): FileData {
   }
   return { lang: "js", defs, refs, calls, imports: [], confidence: "low" };
 }
-
 function parseFile(full: string): FileData | null {
   let text: string;
   try {
@@ -671,20 +612,16 @@ function parseFile(full: string): FileData | null {
   }
   return null;
 }
-
 // ---------------------------------------------------------------- 缓存
-
 function cachePath(root: string): string {
   const key = createHash("sha1").update(root.toLowerCase()).digest("hex").slice(0, 16);
   return join(INDEX_DIR, "sym_" + key + ".json");
 }
-
 function loadDisk(root: string): Record<string, { sig: string; data: FileData }> {
   const data = readJson<Dict>(cachePath(root), {});
   if (Number(data["version"] ?? 0) !== INDEX_VERSION) return {};
   return (data["files"] ?? {}) as Record<string, { sig: string; data: FileData }>;
 }
-
 function saveDisk(root: string, files: Record<string, { sig: string; data: FileData }>): void {
   try {
     mkdirSync(INDEX_DIR, { recursive: true });
@@ -693,7 +630,6 @@ function saveDisk(root: string, files: Record<string, { sig: string; data: FileD
     /* 缓存失败不影响本次结果 */
   }
 }
-
 /** 把「按文件」的数据翻成「按符号」的反向索引。 */
 function derive(files: Record<string, FileData>): Record<string, SymbolNode> {
   // 用无原型对象：源码里出现 `__proto__` / `constructor` 这类名字时，
@@ -714,19 +650,16 @@ function derive(files: Record<string, FileData>): Record<string, SymbolNode> {
   }
   return idx;
 }
-
 /** 取（必要时增量重建）索引。 */
 function ensure(root: string): IndexState {
   const filesNow = collect(root);
   const sig = signature(filesNow);
   const hit = CACHE.get(root);
   if (hit && hit.sig === sig) return hit;
-
   const old = loadDisk(root);
   const files: Record<string, FileData> = {};
   const sigs: Record<string, { sig: string; data: FileData }> = {};
   let parsed = 0;
-
   // Python 先批量走一次 ast（比逐文件正则准，也比逐文件起解释器快）。
   const pendingPy: Array<[string, string]> = [];
   for (const [full, rel, size, mtime] of filesNow) {
@@ -736,7 +669,6 @@ function ensure(root: string): IndexState {
     if (PY_EXT.has(extname(full).toLowerCase())) pendingPy.push([rel, full]);
   }
   const pyAst = parsePyBatch(pendingPy);
-
   for (const [full, rel, size, mtime] of filesNow) {
     const fsig = `${size}:${mtime}`;
     const prev = old[rel];
@@ -758,17 +690,12 @@ function ensure(root: string): IndexState {
   CACHE.set(root, out);
   return out;
 }
-
 // ---------------------------------------------------------------- 查询
-
 function emptyHits(): Hits {
   return { defs: [], refs: [], calls: [] };
 }
-
 /** 按符号名取定义 / 引用 / 调用（可选限定路径前缀）。 */
-function hits(
-  root: string, name: string, sub = "", st?: IndexState,
-): Hits {
+function hits(root: string, name: string, sub = "", st?: IndexState,): Hits {
   const state = st ?? ensure(root);
   const node = state.index[name];
   const got = emptyHits();
@@ -778,33 +705,24 @@ function hits(
   const pick = <T>(items: Array<[string, T]>): Array<[string, T]> =>
     prefix ? items.filter(([rel]) => keep(rel)) : [...items];
   return {
-    defs: pick(node.defs ?? []),
-    refs: pick(node.refs ?? []),
-    calls: pick(node.calls ?? []),
+    defs: pick(node.defs ?? []), refs: pick(node.refs ?? []), calls: pick(node.calls ?? []),
   };
 }
-
 /** 符号查询结果（结构化）。 */
 export function lookup(root: string, name: string, sub = ""): LookupResult {
   const st = ensure(root);
   const got = hits(root, name, sub, st);
-  return {
-    ...got,
-    total: st.total,
-    parsed: st.parsed,
-    known: Boolean(got.defs.length || got.refs.length || got.calls.length),
+  return {...got,
+    total: st.total, parsed: st.parsed, known: Boolean(got.defs.length || got.refs.length || got.calls.length),
   };
 }
-
 /**
  * 符号命中 → 文件加权，喂给 codeindex 的融合排序。
  *
  * Python 的跨模块使用是 `agent.run_tool(...)`，落在 calls 而不是 refs，
  * 所以两类都要算，否则「只给定义文件加权」会漏掉真正的使用方。
  */
-export function boostMap(
-  root: string, names: string[], defW = 0.1, refW = 0.03,
-): Record<string, number> {
+export function boostMap(root: string, names: string[], defW = 0.1, refW = 0.03,): Record<string, number> {
   const st = ensure(root);
   const out: Record<string, number> = {};
   for (const name of names ?? []) {
@@ -816,7 +734,6 @@ export function boostMap(
   }
   return out;
 }
-
 /** 给一个符号名或文件路径，返回可能覆盖它的测试文件。 */
 export function testsFor(root: string, target: string, limit = 8): string[] {
   const st = ensure(root);
@@ -825,11 +742,8 @@ export function testsFor(root: string, target: string, limit = 8): string[] {
   const add = (rel: string): void => {
     if (out.includes(rel)) return;
     const base = rel.split("/").pop() ?? rel;
-    if (rel.startsWith("tests/") || base.startsWith("test_") || base.endsWith("_test.py")) {
-      out.push(rel);
-    }
+    if (rel.startsWith("tests/") || base.startsWith("test_") || base.endsWith("_test.py")) out.push(rel);
   };
-
   if (target.includes("/") || target.includes("\\") || /\.(py|js|ts)$/.test(target)) {
     const rel = target.replace(/\\/g, "/").replace(/^[./]+/, "");
     const base = rel.split("/").pop() ?? rel;
@@ -847,9 +761,7 @@ export function testsFor(root: string, target: string, limit = 8): string[] {
       if (!node) continue;
       for (const [rel2] of [...(node.refs ?? []), ...(node.calls ?? [])]) {
         const b = rel2.split("/").pop() ?? rel2;
-        if (rel2 !== rel && (rel2.startsWith("tests/") || b.startsWith("test_"))) {
-          scored[rel2] = (scored[rel2] ?? 0) + 1;
-        }
+        if (rel2 !== rel && (rel2.startsWith("tests/") || b.startsWith("test_"))) scored[rel2] = (scored[rel2] ?? 0) + 1;
       }
     }
     for (const cand of Object.keys(scored).sort((a, b) => scored[b] - scored[a])) {
@@ -862,12 +774,10 @@ export function testsFor(root: string, target: string, limit = 8): string[] {
   }
   return out.slice(0, limit);
 }
-
 /** 改这个符号 / 文件会影响什么：定义、引用、调用者、相关测试。 */
 export function impact(root: string, target: string, sub = ""): string {
   const st = ensure(root);
-  const isPath = target.includes("/") || target.includes("\\")
-    || /\.(py|js|ts|tsx|vue)$/.test(target);
+  const isPath = target.includes("/") || target.includes("\\") || /\.(py|js|ts|tsx|vue)$/.test(target);
   const lines: string[] = [];
   if (isPath) {
     const rel = target.replace(/\\/g, "/").replace(/^[./]+/, "");
@@ -930,7 +840,6 @@ export function impact(root: string, target: string, sub = ""): string {
       }
     }
   }
-
   const tests = testsFor(root, target);
   if (tests.length) {
     lines.push("\n【相关测试】");

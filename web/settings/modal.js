@@ -1,22 +1,18 @@
 'use strict';
-
 /* 设置弹窗 · modal.js
    弹窗焦点栈 / 动态面板 / 全局规则 / 设置卡片
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* 弹窗焦点约束：挂在 document 上而不是逐个弹窗上。
    原因：焦点可能已经落到背景（浏览器自动化 / 鼠标点击某些元素不会转移焦点），
    只有监听 document 的捕获阶段才能把 Tab 与 focus 拉回弹窗内。
    多个弹窗可能叠加，用栈记录「当前最上层」的那个。 */
-const FOCUSABLE_SEL = 'a[href],button:not([disabled]),input:not([disabled]),'
-  + 'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE_SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const _modalStack = [];
 /* 焦点约束的豁免名单：划词问答 / 划词工具条 / 笔记批注 / 笔记快速搜索等浮层 append 在 body 上、
    DOM 位置在弹窗（#notes-modal 等）之外，但它们是从弹窗内容里「长出来」的子界面。
    不豁免的话：弹窗开着时点浮层里的输入框，focusin 会立刻把焦点拉回弹窗，
    表现为「看得见、点不出光标、打不了字」（与 selkit.js insideOwn 同一份名单）。 */
-const MODAL_FOCUS_EXEMPT = '.askkit, .selbar, .selbar-more-menu, .nt-anno-pop, .cf-mask,'
-  + ' #nt-quick, #nt-dock-pick, #nt-cap-pop';
+const MODAL_FOCUS_EXEMPT = '.askkit, .selbar, .selbar-more-menu, .nt-anno-pop, .cf-mask, #nt-quick, #nt-dock-pick, #nt-cap-pop';
 function _inExemptLayer(node) {
   return !!(node && node.closest && node.closest(MODAL_FOCUS_EXEMPT));
 }
@@ -78,7 +74,6 @@ document.addEventListener('click', (e) => {
     ? e.target.closest('button, a, [role="button"], .snav-btn') : null;
   if (t) { _lastDownTarget = t; _lastDownAt = Date.now(); }
 }, true);
-
 /* 浮层显隐：退场先播动画，animationend（或兜底超时）后再真正 display:none，
    避免关闭时「啪」地消失 */
 function hideWithAnim(el, done) {
@@ -144,11 +139,9 @@ function replayFadeIn(el) {
   void el.offsetWidth;
   el.classList.add('fade-in');
 }
-
 function deepCopy(obj) {
   return obj == null ? obj : JSON.parse(JSON.stringify(obj));
 }
-
 /* 动态面板（依赖配置的页）统一在这里重建，打开设置与「恢复默认」共用 */
 /* ============================================================
    按需挂载：只把当前页的 pane 留在 DOM 里。
@@ -159,26 +152,21 @@ function deepCopy(obj) {
 const SETTINGS_PANE_STORE = new Map();
 const SETTINGS_FIELD_INDEX = new Map();
 let settingsLazyReady = false;
-
 window.__gmDetachedEl = function (sel) {
   if (typeof sel !== 'string' || sel.charAt(0) !== '#' || sel.indexOf(' ') >= 0) return null;
   return SETTINGS_FIELD_INDEX.get(sel.slice(1)) || null;
 };
-
 function allSettingsPanes() {
   return $$('#modal .pane').concat(Array.from(SETTINGS_PANE_STORE.values()));
 }
-
 function settingsPaneEl(name) {
   return document.querySelector('#modal .pane[data-pane="' + name + '"]')
     || SETTINGS_PANE_STORE.get(name) || null;
 }
-
 function indexPaneFields(pane) {
   if (!pane) return;
   pane.querySelectorAll('[id]').forEach((el) => SETTINGS_FIELD_INDEX.set(el.id, el));
 }
-
 function forgetPane(name) {
   const pane = SETTINGS_PANE_STORE.get(name);
   if (!pane) return;
@@ -187,7 +175,6 @@ function forgetPane(name) {
   });
   SETTINGS_PANE_STORE.delete(name);
 }
-
 function attachPane(name) {
   const pane = SETTINGS_PANE_STORE.get(name);
   if (!pane) return null;
@@ -196,14 +183,12 @@ function attachPane(name) {
   if (content) content.appendChild(pane);
   return pane;
 }
-
 function detachPane(pane) {
   if (!pane || !pane.dataset.pane) return;
   indexPaneFields(pane);
   SETTINGS_PANE_STORE.set(pane.dataset.pane, pane);
   pane.remove();
 }
-
 /* 只保留 names 里的 pane；其余移入 detached 存储 */
 function keepOnlyPanes(names) {
   const keep = new Set(names || []);
@@ -211,7 +196,6 @@ function keepOnlyPanes(names) {
     if (!keep.has(pane.dataset.pane)) detachPane(pane);
   });
 }
-
 function settingsQuery(sel) {
   const hit = document.querySelector(sel);
   if (hit) return hit;
@@ -221,7 +205,6 @@ function settingsQuery(sel) {
   }
   return null;
 }
-
 function buildDynamicPanes() {
   const content = $('#modal .settings-content');
   if (!content) return [];
@@ -240,19 +223,16 @@ function buildDynamicPanes() {
   panes.forEach((p) => content.insertBefore(p, anchor));
   return panes;
 }
-
 /* ---- 全局规则：多条规则 + 单条开关 ----
    存储：user_profile.json 的 rules=[{id,text,enabled}]；旧字段 manual 载入时折算成一条，
    保存后只写 rules。注入文本由后端 profile.manual_block() 拼接（只取启用的）。 */
 let profileRuleSeq = 0;
-
 function profileRulesFrom(p) {
   const src = (p && Array.isArray(p.rules)) ? p.rules : [];
   if (src.length) return src.map(normalizeProfileRule);
   const legacy = String((p && p.manual) || '').trim();     // 老配置：单条文本
   return legacy ? [{ id: 'r_legacy', text: legacy, enabled: true }] : [];
 }
-
 function normalizeProfileRule(r) {
   if (typeof r === 'string') return { id: '', text: r, enabled: true };
   const o = r || {};
@@ -262,7 +242,6 @@ function normalizeProfileRule(r) {
     enabled: o.enabled !== false && String(o.enabled).toLowerCase() !== 'false',
   };
 }
-
 function renumberProfileRules() {
   const box = $('#profile-rules');
   if (!box) return;
@@ -272,7 +251,6 @@ function renumberProfileRules() {
     if (idx) idx.textContent = '规则 ' + (i + 1);
   });
 }
-
 function buildProfileRuleRow(rule) {
   profileRuleSeq += 1;
   const r = normalizeProfileRule(rule);
@@ -280,25 +258,17 @@ function buildProfileRuleRow(rule) {
   row.className = 'rule-item' + (r.enabled ? '' : ' off');
   row.dataset.id = r.id || ('r_' + Date.now().toString(36) + profileRuleSeq);
   row.innerHTML =
-    '<div class="rule-head">' +
-      '<label class="ui-switch" title="启用 / 停用这条规则">' +
+    '<div class="rule-head"><label class="ui-switch" title="启用 / 停用这条规则">' +
         '<input type="checkbox" data-act="rule-toggle"' + (r.enabled ? ' checked' : '') + '>' +
-        '<span class="ui-switch-track"></span>' +
-      '</label>' +
-      '<span class="rule-index"></span>' +
-      '<button type="button" class="rule-expand" data-act="rule-expand" ' +
-        'aria-expanded="false" title="展开 / 收起这条规则的编辑框">展开</button>' +
-      '<button type="button" class="rule-del" data-act="rule-del">删除</button>' +
-    '</div>' +
-    '<div class="rule-preview" data-act="rule-expand" title="点击展开编辑"></div>' +
-    '<textarea class="ta rule-text" rows="3" ' +
+        '<span class="ui-switch-track"></span></label><span class="rule-index"></span><button type="button" class="rule-expand" data-act="rule-expand" ' +
+        'aria-expanded="false" title="展开 / 收起这条规则的编辑框">展开</button><button type="button" class="rule-del" data-act="rule-del">删除</button></div>' +
+    '<div class="rule-preview" data-act="rule-expand" title="点击展开编辑"></div><textarea class="ta rule-text" rows="3" ' +
       'placeholder="例如：每次先指出我最核心的问题，再给证据和下一步。"></textarea>';
   row.querySelector('.rule-text').value = r.text || '';
   // 有内容先显示截断预览（窄窗少几行、宽窗多几行）；新加的空规则直接展开编辑。
   syncProfileRuleOpen(row, !r.text);
   return row;
 }
-
 /* 收起时只显示前几行截断文本，展开时换成完整编辑框。
    预览行数由 CSS 的 -webkit-line-clamp 按窗口宽度决定（见 polish.css）。 */
 function syncProfileRuleOpen(row, open) {
@@ -321,7 +291,6 @@ function syncProfileRuleOpen(row, open) {
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 }
-
 function renderProfileRules(rules) {
   const box = $('#profile-rules');
   if (!box) return;
@@ -337,7 +306,6 @@ function renderProfileRules(rules) {
   list.forEach((r) => box.appendChild(buildProfileRuleRow(r)));
   renumberProfileRules();
 }
-
 function collectProfileRules() {
   const box = $('#profile-rules');
   if (!box) return [];
@@ -351,7 +319,6 @@ function collectProfileRules() {
   });
   return out;
 }
-
 function addProfileRule() {
   const box = $('#profile-rules');
   if (!box) return;
@@ -363,7 +330,6 @@ function addProfileRule() {
   const ta = row.querySelector('.rule-text');
   if (ta) ta.focus();
 }
-
 /* 静态面板的值回填：打开设置与「恢复默认」共用 */
 function fillStaticSettings(cfg, profile) {
   const p = profile || {};
@@ -372,106 +338,65 @@ function fillStaticSettings(cfg, profile) {
   $('#profile-auto-learn').checked = p.auto_learn_enabled !== false;
   $('#learning-prompt').value = p.learning_prompt_custom || '';
   buildLearningPresetSelect(c);
-
   // 以当前实际界面为准（左下角按钮可能刚切过主题，尚未保存）
   const theme = normalizeTheme(document.documentElement.getAttribute('data-theme-choice')
     || document.documentElement.getAttribute('data-theme') || c.theme);
   const radio = settingsQuery('input[name="theme"][value="' + theme + '"]');
   if (radio) radio.checked = true;
   syncThemeCards(theme);
-
-  // GAL 演出设置面板已移除（模式入口不再暴露）；这里只保留通用外观项
-  if ($('#ide-whitespace')) $('#ide-whitespace').value = c.ide_whitespace || 'all';
-  if ($('#ide-autosave')) $('#ide-autosave').value = c.ide_autosave || 'off';
-  if ($('#ui-process-follow')) $('#ui-process-follow').checked = c.ui_process_follow !== false;
-  if ($('#auto-continue-mode')) {
-    $('#auto-continue-mode').value = parseInt(c.agent_auto_continue, 10) === 0 ? '0' : '-1';
-  }
-  if ($('#avatar-motion')) $('#avatar-motion').value = c.avatar_motion === 'lively' || c.avatar_motion === 'off'
-    || c.avatar_motion === 'focus' ? c.avatar_motion : 'calm';
-  if ($('#ui-font-scale')) $('#ui-font-scale').value = String(c.ui_font_scale || 1);
-  if ($('#ui-line-scale')) $('#ui-line-scale').value = String(c.ui_line_scale || 1);
-  if ($('#ui-density')) $('#ui-density').value = c.ui_density === 'compact' ? 'compact' : 'comfortable';
-  if ($('#eye-care')) $('#eye-care').value = c.eye_care === 'soft' || c.eye_care === 'strong'
-    ? c.eye_care : 'off';
-  if ($('#ui-contrast')) $('#ui-contrast').value = c.ui_contrast === 'high' ? 'high' : 'normal';
-  if ($('#reader-follow-global-font')) {
-    $('#reader-follow-global-font').checked = !!c.reader_follow_global_font;
-  }
-  if ($('#eye-care-night')) $('#eye-care-night').checked = !!c.eye_care_night_enabled;
-  if ($('#reader-auto-eye-care')) $('#reader-auto-eye-care').checked = !!c.reader_auto_eye_care;
-  if ($('#eye-break-reminder')) $('#eye-break-reminder').checked = !!c.eye_break_reminder;
-
-  const sp = $('#speech-polish');
-  if (sp) sp.checked = !!c.speech_polish;
+  // 通用外观 / 对话 / 通知 / 存储等静态控件回填（顺序与字段语义与原实现一致）
+  const setV = (id, v) => { const el = $('#' + id); if (el) el.value = String(v); };
+  const setC = (id, v) => { const el = $('#' + id); if (el) el.checked = !!v; };
+  const cfgVal = (k, d) => c[k] != null ? c[k] : d;
+  setV('ide-whitespace', c.ide_whitespace || 'all');
+  setV('ide-autosave', c.ide_autosave || 'off');
+  setC('ui-process-follow', c.ui_process_follow !== false);
+  setV('auto-continue-mode', parseInt(c.agent_auto_continue, 10) === 0 ? '0' : '-1');
+  setV('avatar-motion', ['lively', 'off', 'focus'].indexOf(c.avatar_motion) >= 0 ? c.avatar_motion : 'calm');
+  setV('ui-font-scale', c.ui_font_scale || 1);
+  setV('ui-line-scale', c.ui_line_scale || 1);
+  setV('ui-density', c.ui_density === 'compact' ? 'compact' : 'comfortable');
+  setV('eye-care', ['soft', 'strong'].indexOf(c.eye_care) >= 0 ? c.eye_care : 'off');
+  setV('ui-contrast', c.ui_contrast === 'high' ? 'high' : 'normal');
+  setC('reader-follow-global-font', c.reader_follow_global_font);
+  setC('eye-care-night', c.eye_care_night_enabled);
+  setC('reader-auto-eye-care', c.reader_auto_eye_care);
+  setC('eye-break-reminder', c.eye_break_reminder);
+  setC('speech-polish', c.speech_polish);
   const sd = $('#speech-denoise');
   if (sd) { sd.checked = !!c.speech_denoise; sd.onchange = () => toggleDenoise(sd.checked); }
-
-  // 通知设置（「语音与提醒」页）：与 Agent 无关，不再放在 Agent 设置里
-  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
-    const el = $('#' + id);
-    if (el) el.checked = c[id.replace(/-/g, '_')] !== false;
-  });
-  const nv = $('#notify-volume');
-  if (nv) nv.value = String(c.notify_volume == null ? 60 : c.notify_volume);
+  ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => setC(id, c[id.replace(/-/g, '_')] !== false));
+  setV('notify-volume', cfgVal('notify_volume', 60));
   const refreshNotifyHint = () => {
     const hint = $('#notify-perm-hint');
-    if (hint && typeof notifyPermissionLabel === 'function') {
-      hint.textContent = notifyPermissionLabel();
-    }
+    if (hint && typeof notifyPermissionLabel === 'function') hint.textContent = notifyPermissionLabel();
   };
   const nt = $('#notify-test');
-  if (nt) {
-    nt.onclick = async () => {
-      if (typeof notifyTest === 'function') await notifyTest();
-      refreshNotifyHint();
-    };
-  }
+  if (nt) nt.onclick = async () => { if (typeof notifyTest === 'function') await notifyTest(); refreshNotifyHint(); };
   refreshNotifyHint();
-
-  const te2 = $('#traj-enabled');
-  if (te2) te2.checked = c.trajectory_enabled !== false;
-  const sap2 = $('#storage-auto-prune');
-  if (sap2) sap2.checked = !!c.storage_auto_prune;
-  const mp = $('#mobile-port');
-  if (mp) mp.value = String(c.mobile_port != null ? c.mobile_port : 57890);
-  const md = $('#mobile-device-days');
-  if (md) md.value = String(c.mobile_device_days != null ? c.mobile_device_days : 180);
-  const tm2 = $('#traj-max-field');
-  if (tm2) tm2.value = String(c.trajectory_max_field != null ? c.trajectory_max_field : 200000);
-  const ci = $('#codeindex-enabled');
-  if (ci) ci.checked = c.codeindex_enabled !== false;
-  const cimf = $('#codeindex-max-files');
-  if (cimf) cimf.value = String(c.codeindex_max_files != null ? c.codeindex_max_files : 0);
-  const cimc = $('#codeindex-max-chunks');
-  if (cimc) cimc.value = String(c.codeindex_max_chunks != null ? c.codeindex_max_chunks : 0);
-  const cikb = $('#codeindex-max-file-kb');
-  if (cikb) cikb.value = String(c.codeindex_max_file_kb != null ? c.codeindex_max_file_kb : 512);
+  setC('traj-enabled', c.trajectory_enabled !== false);
+  setC('storage-auto-prune', c.storage_auto_prune);
+  setV('mobile-port', cfgVal('mobile_port', 57890));
+  setV('mobile-device-days', cfgVal('mobile_device_days', 180));
+  setV('traj-max-field', cfgVal('trajectory_max_field', 200000));
+  setC('codeindex-enabled', c.codeindex_enabled !== false);
+  setV('codeindex-max-files', cfgVal('codeindex_max_files', 0));
+  setV('codeindex-max-chunks', cfgVal('codeindex_max_chunks', 0));
+  setV('codeindex-max-file-kb', cfgVal('codeindex_max_file_kb', 512));
   // 自动派发（子代理页）
-  const ar = $('#agent-auto-route');
-  if (ar) ar.checked = c.agent_auto_route !== false;
-  const ap = $('#agent-auto-plan');
-  if (ap) ap.checked = c.agent_auto_plan !== false;
-  const av = $('#agent-auto-review');
-  if (av) av.checked = !!c.agent_auto_review;
-  const apr = $('#agent-plan-review');
-  if (apr) apr.checked = c.agent_plan_review !== false;
-  const asa = $('#agent-script-agents');
-  if (asa) asa.checked = c.agent_script_agents !== false;
-  const asn = $('#agent-script-agent-calls');
-  if (asn) asn.value = String(c.agent_script_agent_calls != null ? c.agent_script_agent_calls : 8);
-  const awi = $('#agent-write-isolation');
-  if (awi) awi.value = c.agent_write_isolation || 'serial';
-  const awt = $('#agent-worktree-isolation');
-  if (awt) awt.value = c.agent_worktree_isolation || 'auto';
-  const anv = $('#agent-native-vision');
-  if (anv) anv.checked = c.agent_native_vision !== false;
+  setC('agent-auto-route', c.agent_auto_route !== false);
+  setC('agent-auto-plan', c.agent_auto_plan !== false);
+  setC('agent-auto-review', c.agent_auto_review);
+  setC('agent-plan-review', c.agent_plan_review !== false);
+  setC('agent-script-agents', c.agent_script_agents !== false);
+  setV('agent-script-agent-calls', cfgVal('agent_script_agent_calls', 8));
+  setV('agent-write-isolation', c.agent_write_isolation || 'serial');
+  setV('agent-worktree-isolation', c.agent_worktree_isolation || 'auto');
+  setC('agent-native-vision', c.agent_native_vision !== false);
 }
-
 /* ============================================================
    设置页卡片：头部（标题 + 本节操作）/ 主体 / 折叠 / 页内锚点
    ============================================================ */
-
 const SETTINGS_CARD_STATE_KEY = 'settings_card_collapsed_v1';
 /* 专家向分区：第一次打开时默认收起（点标题或锚点展开）；其余卡片保持展开。
    级别来自 registry 的卡片规则，这里只维护「按标题额外收紧」的清单。 */
@@ -488,7 +413,6 @@ const SETTINGS_CARD_ADVANCED = {
     '生命周期钩子（Hooks）',
   ],
 };
-
 /* 页内任务分区：把一页里的卡片按任务归组，避免「一长列同等权重的卡片」。
    未列出的 pane 保持原样；match 用卡片标题匹配。 */
 const SETTINGS_PANE_SECTIONS = {
@@ -550,7 +474,6 @@ const SETTINGS_PANE_SECTIONS = {
     { id: 'danger', title: '配置历史与重置', match: /配置历史|重置/, danger: true },
   ],
 };
-
 /* 高级卡片：优先用 registry 的级别规则（expert），再叠加上面的标题清单。
    「默认折叠」只影响首次打开；用户手动展开/收起会记到 localStorage。 */
 function isAdvancedCard(card) {
@@ -561,7 +484,6 @@ function isAdvancedCard(card) {
   return typeof settingsCardMeta === 'function'
     && settingsCardMeta(card).level === 'expert';
 }
-
 function groupPaneSections(pane) {
   const name = pane.dataset.pane;
   const rules = SETTINGS_PANE_SECTIONS[name];
@@ -601,21 +523,17 @@ function groupPaneSections(pane) {
     list.forEach((card) => body.appendChild(card));
   });
 }
-
 function readCardCollapsed() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_CARD_STATE_KEY) || '{}') || {}; }
   catch (e) { return {}; }
 }
-
 function writeCardCollapsed(map) {
   try { localStorage.setItem(SETTINGS_CARD_STATE_KEY, JSON.stringify(map)); } catch (e) { /* 忽略 */ }
 }
-
 function cardStateId(card) {
   const pane = card.closest('.pane');
   return (pane ? pane.dataset.pane : '') + '|' + (card.dataset.card || '');
 }
-
 function setCardCollapsed(card, on, persist, animate) {
   if (!card) return;
   const body = card.querySelector('.set-card-body');
@@ -632,7 +550,6 @@ function setCardCollapsed(card, on, persist, animate) {
     writeCardCollapsed(map);
   }
 }
-
 function syncCardCollapse(pane) {
   const saved = readCardCollapsed();
   pane.querySelectorAll('.set-card').forEach((card) => {
@@ -642,7 +559,6 @@ function syncCardCollapse(pane) {
     setCardCollapsed(card, on, false, false);
   });
 }
-
 /* 一行设置：标签在左、控件在右；长文本类（url / 密钥 / 多行）保持标签在上 */
 function layoutSettingRows(pane) {
   pane.querySelectorAll('.set-card-body').forEach((body) => {
@@ -669,7 +585,6 @@ function layoutSettingRows(pane) {
     });
   });
 }
-
 /* 分组卡片：每个 h4.set-group 与其后内容包成一张卡（静态面板只包一次） */
 function decorateSettingsPanes() {
   allSettingsPanes().forEach((pane) => {
@@ -682,19 +597,16 @@ function decorateSettingsPanes() {
         card.className = 'set-card';
         card.dataset.card = node.textContent.trim();
         pane.insertBefore(card, node);
-
         const head = document.createElement('div');
         head.className = 'set-card-head';
         card.appendChild(head);
         head.appendChild(node);
-
         const acts = document.createElement('div');
         acts.className = 'set-card-acts';
         acts.innerHTML =
           '<button type="button" class="set-card-act caret" data-act="collapse-card" ' +
           'aria-expanded="true" title="收起本节"><svg class="ic"><use href="#i-chevron"/></svg></button>';
         head.appendChild(acts);
-
         body = document.createElement('div');
         body.className = 'set-card-body';
         card.appendChild(body);
@@ -708,10 +620,8 @@ function decorateSettingsPanes() {
     groupPaneSections(pane);
   });
 }
-
 /* ---- 页内锚点条：卡片多于一屏时给出分区跳转 ---- */
 function settingsAnchorsEl() { return $('#settings-anchors'); }
-
 /* 右侧目录的条目：优先按任务分区，没有分区的 pane 退回按卡片 */
 function settingsAnchorItems() {
   const items = [];
@@ -727,7 +637,6 @@ function settingsAnchorItems() {
   });
   return items;
 }
-
 function renderSettingsAnchors(name) {
   const bar = settingsAnchorsEl();
   if (!bar) return;
@@ -754,9 +663,7 @@ function renderSettingsAnchors(name) {
   });
   updateAnchorsActive();
 }
-
 let _anchorRaf = 0;
-
 function updateAnchorsActive() {
   const bar = settingsAnchorsEl();
   const content = $('#modal .settings-content');
@@ -768,7 +675,6 @@ function updateAnchorsActive() {
   items.forEach((it, i) => { if (it.el.getBoundingClientRect().top <= line) idx = i; });
   bar.querySelectorAll('.set-anchor').forEach((b, i) => b.classList.toggle('active', i === idx));
 }
-
 function bindAnchorsScroll() {
   const content = $('#modal .settings-content');
   if (!content || content.dataset.anchorsBound === '1') return;
@@ -778,8 +684,6 @@ function bindAnchorsScroll() {
     _anchorRaf = requestAnimationFrame(() => { _anchorRaf = 0; updateAnchorsActive(); });
   }, { passive: true });
 }
-
-
 /* 长说明默认折叠，首屏只留结论（有 id 的提示会被 JS 动态更新，不折叠） */
 function foldLongHints() {
   allSettingsPanes().forEach((pane) => pane.querySelectorAll('p.hint').forEach((p) => {

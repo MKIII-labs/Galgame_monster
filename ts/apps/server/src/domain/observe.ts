@@ -6,9 +6,7 @@ import { randomBytes } from "node:crypto";
 import { getDb, initDb } from "./db.ts";
 import { pyDumps } from "./llm/providers.ts";
 import { pyRound } from "./tokens.ts";
-
 type Dict = Record<string, unknown>;
-
 const MAX_SUBJECT = 40;
 const MAX_TOPIC = 60;
 const MAX_VALUE = 2000;
@@ -18,16 +16,13 @@ export const MAX_ROWS = 200;
 const PRUNE_DAYS = 180;
 const PRUNE_EVERY = 3600;
 let lastPrune = 0;
-
 function clip(value: unknown, limit: number): string {
   return String(value ?? "").trim().slice(0, limit);
 }
-
 function dumps(value: unknown): string {
   if (typeof value === "string") return value;
   return pyDumps(value ?? {});
 }
-
 function loads(raw: unknown): Dict {
   try {
     const data = JSON.parse(String(raw ?? "{}")) as unknown;
@@ -36,32 +31,20 @@ function loads(raw: unknown): Dict {
     return {};
   }
 }
-
 function pyInt(v: unknown, fallback: number): number {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return parseInt(v.trim(), 10);
   return fallback;
 }
-
 function rowOf(item: Dict, now: number): unknown[] {
-  return [
-    "o_" + randomBytes(6).toString("hex"),
-    clip(item["session_id"], 64),
-    clip(item["source"], 24) || "chat",
-    clip(item["subject"], MAX_SUBJECT),
-    clip(item["kind"], 24) || "attempt",
-    clip(item["topic"], MAX_TOPIC),
-    clip(dumps(item["value"]), MAX_VALUE) || "{}",
-    clip(item["evidence"], MAX_EVIDENCE),
-    now,
-  ];
+  return ["o_" + randomBytes(6).toString("hex"), clip(item["session_id"], 64), clip(item["source"], 24) || "chat",
+    clip(item["subject"], MAX_SUBJECT), clip(item["kind"], 24) || "attempt", clip(item["topic"], MAX_TOPIC),
+    clip(dumps(item["value"]), MAX_VALUE) || "{}", clip(item["evidence"], MAX_EVIDENCE), now, ];
 }
-
 /** 写一条观测；失败返回 false（不能影响主流程）。 */
 export function record(item: Dict): boolean {
   return recordMany([{ ...item }]);
 }
-
 /** 批量写入。 */
 export function recordMany(items: unknown): boolean {
   const rows = (Array.isArray(items) ? items : [])
@@ -71,11 +54,9 @@ export function recordMany(items: unknown): boolean {
   try {
     initDb();
     const db = getDb();
-    const stmt = db.prepare(
-      "INSERT INTO observations"
+    const stmt = db.prepare("INSERT INTO observations"
       + " (id, session_id, source, subject, kind, topic, value, evidence, created_at)"
-      + " VALUES (?,?,?,?,?,?,?,?,?)",
-    );
+      + " VALUES (?,?,?,?,?,?,?,?,?)",);
     const tx = db.transaction(() => {
       for (const r of rows) stmt.run(...(r as never[]));
     });
@@ -87,14 +68,9 @@ export function recordMany(items: unknown): boolean {
     return false;
   }
 }
-
 /** 按时间倒序取事件；subject / topic 是精确匹配。 */
-export function recent(
-  daysIn: unknown = DEFAULT_DAYS,
-  subjectIn: unknown = "",
-  topicIn: unknown = "",
-  limitIn: unknown = MAX_ROWS,
-): Dict[] {
+export function recent(daysIn: unknown = DEFAULT_DAYS, subjectIn: unknown = "", topicIn: unknown = "",
+  limitIn: unknown = MAX_ROWS,): Dict[] {
   let days = pyInt(daysIn, DEFAULT_DAYS);
   let limit = pyInt(limitIn, MAX_ROWS);
   days = Math.max(1, Math.min(days, 365));
@@ -122,19 +98,13 @@ export function recent(
     return [];
   }
 }
-
 export function query(days = DEFAULT_DAYS, subject = "", topic = "", limit = 50): Dict {
   const rows = recent(days, subject, topic, limit);
   return { days, count: rows.length, items: rows };
 }
-
 /** 按学科 / 主题聚合成结构化数据（学习观测面板用）。 */
-export function summary(
-  daysIn: unknown = DEFAULT_DAYS,
-  subject: unknown = "",
-  topic: unknown = "",
-  limit: unknown = MAX_ROWS,
-): Dict {
+export function summary(daysIn: unknown = DEFAULT_DAYS, subject: unknown = "", topic: unknown = "",
+  limit: unknown = MAX_ROWS,): Dict {
   const days = Math.max(1, Math.min(pyInt(daysIn, DEFAULT_DAYS), 365));
   const rows = recent(daysIn, subject, topic, limit);
   const groups = new Map<string, Dict>();
@@ -145,8 +115,7 @@ export function summary(
     let g = groups.get(key);
     if (!g) {
       g = {
-        subject: sub, topic: top, attempts: 0, graded: 0, correct: 0,
-        last: 0, sources: {} as Dict,
+        subject: sub, topic: top, attempts: 0, graded: 0, correct: 0, last: 0, sources: {} as Dict,
       };
       groups.set(key, g);
     }
@@ -173,29 +142,15 @@ export function summary(
   }
   const graded = ordered.reduce((s, g) => s + Number(g["graded"]), 0);
   const correct = ordered.reduce((s, g) => s + Number(g["correct"]), 0);
-  const subjects = new Set(
-    ordered.map((g) => String(g["subject"] ?? "")).filter(Boolean),
-  );
+  const subjects = new Set(ordered.map((g) => String(g["subject"] ?? "")).filter(Boolean),);
   return {
-    days,
-    count: rows.length,
-    subjects: subjects.size,
-    graded,
-    correct,
+    days, count: rows.length, subjects: subjects.size, graded, correct,
     accuracy: graded ? pyRound((100 * correct) / graded) : null,
-    last: ordered.length ? Math.max(...ordered.map((g) => Number(g["last"]))) : 0,
-    groups: ordered,
-    items: rows,
+    last: ordered.length ? Math.max(...ordered.map((g) => Number(g["last"]))) : 0, groups: ordered, items: rows,
   };
 }
-
 /** 压缩成给模型的几行摘要。 */
-export function brief(
-  queryText = "",
-  days = DEFAULT_DAYS,
-  maxTopics = 3,
-  maxChars = 320,
-): string {
+export function brief(queryText = "", days = DEFAULT_DAYS, maxTopics = 3, maxChars = 320,): string {
   const rows = recent(days, "", "", MAX_ROWS);
   if (!rows.length) return "";
   const groups = new Map<string, Dict>();
@@ -242,12 +197,9 @@ export function brief(
     }
   }
   let text = lines.join("\n");
-  if (items.reduce((s, g) => s + Number(g["graded"]), 0) < 3) {
-    text += "\n（样本少于 3 次，结论仅供参考）";
-  }
+  if (items.reduce((s, g) => s + Number(g["graded"]), 0) < 3) text += "\n（样本少于 3 次，结论仅供参考）";
   return text.slice(0, maxChars);
 }
-
 /** 清理过期观测。失败静默。 */
 export function prune(days = PRUNE_DAYS): boolean {
   try {
@@ -260,7 +212,6 @@ export function prune(days = PRUNE_DAYS): boolean {
     return false;
   }
 }
-
 /** 每小时最多清理一次，避免每次写入都扫表。 */
 function maybePrune(): void {
   const now = Date.now() / 1000;

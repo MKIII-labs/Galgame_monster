@@ -5,20 +5,13 @@
  * 「去重 + 截断 + 拒绝二进制」，不改消息顺序 / 正文 / 元信息。
  */
 import { isDict } from "@gm/shared/util";
-
-const AUDIO_EXT = new Set([
-  ".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
-  ".amr", ".opus", ".aiff", ".aif", ".ape",
-]);
-const VIDEO_EXT = new Set([
-  ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".flv", ".wmv",
-  ".mpeg", ".mpg", ".3gp", ".ogv", ".rmvb", ".rm",
-]);
+const AUDIO_EXT = new Set([".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
+  ".amr", ".opus", ".aiff", ".aif", ".ape", ]);
+const VIDEO_EXT = new Set([".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".flv", ".wmv",
+  ".mpeg", ".mpg", ".3gp", ".ogv", ".rmvb", ".rm", ]);
 const MEDIA_EXT = new Set([...AUDIO_EXT, ...VIDEO_EXT]);
-
 const MAX_INLINE = 2_000_000;
 const BINARY_HEAD = 16384;
-
 function binaryish(text: unknown): boolean {
   if (typeof text !== "string" || !text) return false;
   const head = text.slice(0, BINARY_HEAD);
@@ -29,13 +22,11 @@ function binaryish(text: unknown): boolean {
   }
   return head.includes("\x00") || bad / Math.max(1, head.length) > 0.05;
 }
-
 function extOf(raw: unknown): string {
   const p = String(raw ?? "");
   const dot = p.lastIndexOf(".");
   return dot > 0 ? p.slice(dot).toLowerCase() : "";
 }
-
 /** 压缩一条消息；返回 [changed, freedChars, notes]。 */
 function compactMessage(msg: unknown): [boolean, number, string[]] {
   if (!isDict(msg)) return [false, 0, []];
@@ -45,7 +36,6 @@ function compactMessage(msg: unknown): [boolean, number, string[]] {
   const docs = Array.isArray(msg["docs"]) ? (msg["docs"] as unknown[]) : [];
   const doc = isDict(msg["doc"]) ? msg["doc"] : null;
   const docText = msg["doc_text"];
-
   // 1) docs[] 里的正文：二进制直接去掉，超长截断
   for (const d of docs) {
     if (!isDict(d)) continue;
@@ -69,7 +59,6 @@ function compactMessage(msg: unknown): [boolean, number, string[]] {
       notes.push("截断超长附件正文");
     }
   }
-
   // 2) doc 与 docs[0] 是同一份内容：只留元信息，不再存正文
   if (doc) {
     const t = doc["text"];
@@ -80,7 +69,6 @@ function compactMessage(msg: unknown): [boolean, number, string[]] {
     }
     delete doc["text"];
   }
-
   // 3) doc_text：docs[0].text 已存在时纯属重复；旧消息只有 doc_text 时才保留（截断）
   if (typeof docText === "string" && docText) {
     const canonical = docs.length && isDict(docs[0]) ? docs[0]["text"] : null;
@@ -101,17 +89,14 @@ function compactMessage(msg: unknown): [boolean, number, string[]] {
       notes.push("截断超长 doc_text");
     }
   }
-
   return [changed, freed, notes];
 }
-
 interface CompactStats {
   sessions: number;
   messages: number;
   freed_chars: number;
   notes: string[];
 }
-
 /** 就地压缩整份 sessions 数据，返回统计。 */
 export function compactData(data: unknown): CompactStats {
   const stats: CompactStats = { sessions: 0, messages: 0, freed_chars: 0, notes: [] };

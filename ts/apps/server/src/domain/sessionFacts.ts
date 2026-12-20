@@ -6,27 +6,22 @@
  * 避免摘要 / 记忆 / 历史对话里同时存在两套说法。
  */
 type Dict = Record<string, unknown>;
-
 interface SessionFact {
   key: string;
   value: string;
 }
-
 interface FactConflict {
   key: string;
   before: string;
   after: string;
   at: number;
 }
-
 const MAX_FACTS = 200;
 const MAX_CONFLICTS = 8;
 const FACT_SECTION = /文件|命令/;
-
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
-
 function factParts(line: string): { key: string; value: string } {
   const body = line.replace(/^[-*]\s+/, "").trim();
   if (!body) return { key: "", value: "" };
@@ -43,7 +38,6 @@ function factParts(line: string): { key: string; value: string } {
   }
   return { key: oneLine(body).slice(0, 48), value: oneLine(body) };
 }
-
 /** 只从「文件与命令」类章节提取，避免把目标 / 偏好当成会冲突的事实。 */
 export function extractFacts(text: unknown): SessionFact[] {
   const out: SessionFact[] = [];
@@ -63,11 +57,8 @@ export function extractFacts(text: unknown): SessionFact[] {
   }
   return out;
 }
-
 /** 找出同一个 key 被改写的条目（只报值真的变了）。 */
-export function diffFacts(
-  before: SessionFact[], after: SessionFact[], at = Date.now() / 1000,
-): FactConflict[] {
+export function diffFacts(before: SessionFact[], after: SessionFact[], at = Date.now() / 1000,): FactConflict[] {
   const old = new Map(before.map((f) => [f.key, f.value]));
   const out: FactConflict[] = [];
   for (const f of after) {
@@ -78,7 +69,6 @@ export function diffFacts(
   }
   return out;
 }
-
 function asFacts(v: unknown): SessionFact[] {
   if (!Array.isArray(v)) return [];
   const out: SessionFact[] = [];
@@ -91,19 +81,15 @@ function asFacts(v: unknown): SessionFact[] {
   }
   return out;
 }
-
 /** 下一轮提示：最近 24 小时内被改写的事实，最多 5 条。 */
 export function conflictBlock(s: Dict | null, nowSec = Date.now() / 1000): string {
   const v = (s ?? {})["session_memory_conflicts"];
   if (!Array.isArray(v) || !v.length) return "";
-  const rows = v
-    .filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
-    .filter((x) => nowSec - Number(x["at"] ?? 0) <= 86400)
-    .slice(0, 5);
+  const rows = v.filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
+    .filter((x) => nowSec - Number(x["at"] ?? 0) <= 86400).slice(0, 5);
   if (!rows.length) return "";
   const lines = rows.map((x) =>
     `- ${String(x["key"] ?? "")}：${String(x["before"] ?? "")} → ${String(x["after"] ?? "")}`);
   return "【记忆更新（同一事实以最新为准）】\n" + lines.join("\n");
 }
-
 export { asFacts };

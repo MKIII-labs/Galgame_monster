@@ -6,9 +6,7 @@
  */
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-
 const MAX_ENTRIES = 200;
-
 interface TraceEntry {
   ts: number;
   tool: string;
@@ -17,34 +15,22 @@ interface TraceEntry {
   url_before: string;
   url_after: string;
 }
-
 const entries: TraceEntry[] = [];
-
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
-
 function localClock(ts: number): string {
   const d = new Date(ts * 1000);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
-
 /** 记一条轨迹。 */
-export function add(
-  tool: unknown, args: unknown, result: unknown,
-  urlBefore = "", urlAfter = "",
-): void {
+export function add(tool: unknown, args: unknown, result: unknown, urlBefore = "", urlAfter = "",): void {
   entries.push({
-    ts: Math.round(Date.now() / 1000 * 1000) / 1000,
-    tool: String(tool ?? ""),
-    args: isDict(args) ? args : {},
-    result: String(result ?? "").slice(0, 300),
-    url_before: String(urlBefore ?? ""),
-    url_after: String(urlAfter ?? ""),
+    ts: Math.round(Date.now() / 1000 * 1000) / 1000, tool: String(tool ?? ""), args: isDict(args) ? args : {},
+    result: String(result ?? "").slice(0, 300), url_before: String(urlBefore ?? ""), url_after: String(urlAfter ?? ""),
   });
   if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
 }
-
 /** 动作参数摘要：只保留模型真正关心的字段。 */
 function argsBrief(args: Dict): string {
   const bits: string[] = [];
@@ -55,7 +41,6 @@ function argsBrief(args: Dict): string {
   }
   return bits.join(" ");
 }
-
 /** 最近 n 条动作的人话摘要。 */
 export function recent(n = 12): string {
   const count = Math.max(1, Math.trunc(Number(n) || 12));
@@ -66,7 +51,6 @@ export function recent(n = 12): string {
     + `${(it.url_after || it.url_before || "").slice(0, 80)}`
   )).join("\n");
 }
-
 /** 测试用：清空轨迹。 */
 export function reset(): void {
   entries.length = 0;

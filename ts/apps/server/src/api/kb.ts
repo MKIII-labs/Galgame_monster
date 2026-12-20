@@ -12,13 +12,10 @@ import {
   ensureSessionKbFields, findSession, loadSessions, saveSessions, slimSessions,
 } from "../domain/sessions.ts";
 import { currentContext } from "../domain/context.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 节点入库前统一标签结构；旧数据是字符串时也拆成数组。 */
 function cleanNode(v: unknown): unknown {
   if (!v || typeof v !== "object" || Array.isArray(v)) return v;
@@ -26,11 +23,9 @@ function cleanNode(v: unknown): unknown {
   n["tags"] = tagList(n["tags"]);
   return n;
 }
-
 route("/api/kb/list")((h) => {
   return jsonResponse({ ok: true, kbs: loadKbIndex().kbs }, 200, h.req);
 });
-
 route("/api/kb/nodes")(async (h) => {
   const body = await h.body();
   const q = String(body["q"] ?? "").trim();
@@ -40,20 +35,17 @@ route("/api/kb/nodes")(async (h) => {
   }));
   return jsonResponse({ ok: true, items }, 200, h.req);
 });
-
 route("/api/kb/get")(async (h) => {
   const body = await h.body();
   const kb = loadKb(body["id"]);
   if (!kb) return jsonResponse({ ok: false, error: "not found" }, 404, h.req);
   return jsonResponse({ ok: true, kb }, 200, h.req);
 });
-
 route("/api/kb/create")(async (h) => {
   const body = await h.body();
   const kb = newKb(body["name"]);
   return jsonResponse({ ok: true, kb, kbs: loadKbIndex().kbs }, 200, h.req);
 });
-
 route("/api/kb/delete")(async (h) => {
   const body = await h.body();
   const ok = deleteKb(body["id"]);
@@ -61,7 +53,6 @@ route("/api/kb/delete")(async (h) => {
     ok, error: ok ? "" : "系统库不可删除", kbs: loadKbIndex().kbs,
   }, 200, h.req);
 });
-
 route("/api/kb/save")(async (h) => {
   const body = await h.body();
   const kb = loadKb(body["id"]);
@@ -76,30 +67,20 @@ route("/api/kb/save")(async (h) => {
   }
   if (Array.isArray(body["nodes"])) row["nodes"] = (body["nodes"] as unknown[]).map(cleanNode);
   if (Array.isArray(body["edges"])) row["edges"] = body["edges"];
-  if (body["graph"] && typeof body["graph"] === "object" && !Array.isArray(body["graph"])) {
-    row["graph"] = body["graph"];
-  }
-  if (typeof body["prompt"] === "string") {
-    row["prompt"] = body["prompt"].trim().slice(0, MAX_KB_PROMPT);
-  }
+  if (body["graph"] && typeof body["graph"] === "object" && !Array.isArray(body["graph"])) row["graph"] = body["graph"];
+  if (typeof body["prompt"] === "string") row["prompt"] = body["prompt"].trim().slice(0, MAX_KB_PROMPT);
   if (Array.isArray(body["families"])) row["families"] = body["families"];
-  if (["stable", "physics"].includes(str(body["layout_mode"]))) {
-    row["layout_mode"] = body["layout_mode"];
-  }
+  if (["stable", "physics"].includes(str(body["layout_mode"]))) row["layout_mode"] = body["layout_mode"];
   const lv = body["layout_version"];
-  if (typeof lv === "number" && Number.isInteger(lv)) {
-    row["layout_version"] = Math.max(1, Math.min(lv, 99));
-  }
+  if (typeof lv === "number" && Number.isInteger(lv)) row["layout_version"] = Math.max(1, Math.min(lv, 99));
   saveKb(kb as unknown as Dict);
   return jsonResponse({ ok: true, kb, kbs: loadKbIndex().kbs }, 200, h.req);
 });
-
 route("/api/kb/write")(async (h) => {
   const body = await h.body();
   const idx = setKbWrite(body["id"], body["ai_write"]);
   return jsonResponse({ ok: true, kbs: idx["kbs"] }, 200, h.req);
 });
-
 /** 导出当前库（或本会话记忆）为 Markdown / JSON，前端用 Blob 下载。 */
 route("/api/kb/export")(async (h) => {
   const body = await h.body();
@@ -112,8 +93,7 @@ route("/api/kb/export")(async (h) => {
     if (!s) return jsonResponse({ ok: false, error: "no session" }, 404, h.req);
     const mem = (s["memory"] ?? {}) as Dict;
     kb = {
-      name: "会话记忆", nodes: mem["nodes"] ?? [], edges: mem["edges"] ?? [],
-      id: "", prompt: "", graph: {}, families: [],
+      name: "会话记忆", nodes: mem["nodes"] ?? [], edges: mem["edges"] ?? [], id: "", prompt: "", graph: {}, families: [],
     };
   } else {
     kb = loadKb(kbId) as unknown as Dict | null;
@@ -122,16 +102,13 @@ route("/api/kb/export")(async (h) => {
   const safe = str(kb["name"] || "知识库").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 40);
   if (fmt === "json") {
     return jsonResponse({
-      ok: true, filename: safe + ".json",
-      content: JSON.stringify(kb, null, 2), mime: "application/json",
+      ok: true, filename: safe + ".json", content: JSON.stringify(kb, null, 2), mime: "application/json",
     }, 200, h.req);
   }
   return jsonResponse({
-    ok: true, filename: safe + ".md",
-    content: kbMarkdown(kb), mime: "text/markdown",
+    ok: true, filename: safe + ".md", content: kbMarkdown(kb), mime: "text/markdown",
   }, 200, h.req);
 });
-
 /** 知识库的「AI 读取成本」预估。 */
 route("/api/kb/stats")(async (h) => {
   const body = await h.body();
@@ -144,7 +121,6 @@ route("/api/kb/stats")(async (h) => {
     ok: true, ...kbStats((ids as unknown[]).filter((x) => str(x).trim())),
   }, 200, h.req);
 });
-
 /** 会话绑定的知识库 / AI 写开关 / 是否读取画像与记忆。 */
 route("/api/session/bind")(async (h) => {
   const body = await h.body();
@@ -152,9 +128,7 @@ route("/api/session/bind")(async (h) => {
   const s = findSession(data, body["id"]) as unknown as Dict | null;
   if (!s) return jsonResponse({ ok: false, error: "no session" }, 404, h.req);
   ensureSessionKbFields(s);
-  if (Array.isArray(body["kb_ids"])) {
-    s["kb_ids"] = (body["kb_ids"] as unknown[]).filter((k) => typeof k === "string");
-  }
+  if (Array.isArray(body["kb_ids"])) s["kb_ids"] = (body["kb_ids"] as unknown[]).filter((k) => typeof k === "string");
   if ("ai_write" in body) s["ai_write"] = Boolean(body["ai_write"]);
   if ("use_profile" in body) s["use_profile"] = Boolean(body["use_profile"]);
   if ("use_memory" in body) s["use_memory"] = Boolean(body["use_memory"]);

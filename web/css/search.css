@@ -2,222 +2,92 @@
    会话搜索 / 对话内查找 / 文档附件
    ============================================================ */
 /* 会话搜索浮层：居中胶囊 + 结果列表，背后整页变暗 */
-.ss-modal {
-  position: fixed; inset: 0; z-index: var(--z-pop);
-  display: flex; flex-direction: column; align-items: center;
-  padding: 10vh 20px 20px;
-  background: var(--scrim-soft);
-  -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px);
-  animation: fade .12s ease-out;
-}
+.ss-modal { position: fixed; inset: 0; z-index: var(--z-pop); display: flex; flex-direction: column; align-items: center; padding: 10vh 20px 20px; background: var(--scrim-soft); -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); animation: fade .12s ease-out; }
 .ss-panel { width: min(560px, 100%); }
-.ss-bar {
-  display: flex; align-items: center; gap: 10px;
-  height: 46px; padding: 0 14px;
-  background: var(--bg-input); border: 1px solid var(--border);
-  border-radius: 999px; box-shadow: var(--shadow-lg);
-}
+.ss-bar { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow-lg); }
 .ss-bar .ic { flex: none; width: 17px; height: 17px; color: var(--text-dim); }
-.ss-input {
-  flex: 1; min-width: 0;
-  border: 0; outline: none; background: transparent;
-  font-size: 14.5px; color: var(--text);
-}
+.ss-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 14.5px; color: var(--text); }
 .ss-input::placeholder { color: var(--text-dim); }
-.ss-close {
-  flex: none; width: 24px; height: 24px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  border: 0; background: transparent;
-  font-size: var(--fs-sm); line-height: 1; color: var(--text-dim);
-}
+.ss-close { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; font-size: var(--fs-sm); line-height: 1; color: var(--text-dim); }
 .ss-close:hover { background: var(--bg-hover); color: var(--text); }
-.ss-results {
-  margin-top: 10px; max-height: 46vh; overflow-y: auto;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-}
+.ss-results { margin-top: 10px; max-height: 46vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
 .ss-results:empty { display: none; }
-.ss-row {
-  padding: 10px 14px; cursor: pointer;
-  border-bottom: 1px solid var(--border);
-}
+.ss-row { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border); }
 .ss-row:last-child { border-bottom: 0; }
 .ss-row:hover, .ss-row.sel { background: var(--bg-hover); }
 .ss-row-head { display: flex; align-items: center; gap: 8px; }
-.ss-title {
-  flex: 1; min-width: 0;
-  font-size: var(--fs-md); color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ss-title { flex: 1; min-width: 0; font-size: var(--fs-md); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-meta { flex: none; font-size: var(--fs-xs); color: var(--text-dim); }
-.ss-hit {
-  margin-top: 4px; font-size: var(--fs-xs); color: var(--text-dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  cursor: pointer;
-}
+.ss-hit { margin-top: 4px; font-size: var(--fs-xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .ss-hit:hover { color: var(--text); text-decoration: underline; }
 .ss-empty { padding: 16px; text-align: center; font-size: var(--fs-sm); color: var(--text-dim); }
-
 /* 会话搜索跳到命中消息后，在那条消息上闪一下，避免用户找不到落点 */
 @keyframes ssMsgFlash {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
   25% { box-shadow: 0 0 0 3px var(--accent-soft); }
 }
 .ss-msg-flash { animation: ssMsgFlash 1.6s var(--ease); border-radius: var(--radius-md); }
-
 /* 命中词的浮层高亮：整条消息可能有上万像素，只框外框看不见 */
-.ss-text-flash {
-  position: fixed; z-index: var(--z-tip); pointer-events: none;
-  border-radius: var(--radius-xs);
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 2px var(--accent), 0 0 12px 2px var(--accent-soft);
-  animation: ssTextFlash 1.8s var(--ease) forwards;
-}
+.ss-text-flash { position: fixed; z-index: var(--z-tip); pointer-events: none; border-radius: var(--radius-xs); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent), 0 0 12px 2px var(--accent-soft); animation: ssTextFlash 1.8s var(--ease) forwards; }
 @keyframes ssTextFlash {
   0% { opacity: 0; }
   15%, 60% { opacity: 1; }
   100% { opacity: 0; }
 }
-
 /* ---------- 文档附件预览 ---------- */
-.doc-pv {
-  position: fixed; inset: 0; z-index: var(--z-lightbox);
-  display: flex; flex-direction: column;
-  background: var(--bg);
-  animation: overlayIn var(--t) var(--ease);
-}
-.doc-pv-bar {
-  flex: none; display: flex; align-items: center; gap: 10px;
-  padding: 10px 16px; border-bottom: 1px solid var(--border);
-}
-.doc-pv-name {
-  flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.doc-pv-dl, .doc-pv-reader {
-  flex: none; padding: 4px 10px; font-size: var(--fs-sm); color: var(--accent);
-  border: 1px solid var(--border); border-radius: 999px; text-decoration: none;
-  background: transparent; cursor: pointer;
-}
+.doc-pv { position: fixed; inset: 0; z-index: var(--z-lightbox); display: flex; flex-direction: column; background: var(--bg); animation: overlayIn var(--t) var(--ease); }
+.doc-pv-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.doc-pv-name { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-pv-dl, .doc-pv-reader { flex: none; padding: 4px 10px; font-size: var(--fs-sm); color: var(--accent); border: 1px solid var(--border); border-radius: 999px; text-decoration: none; background: transparent; cursor: pointer; }
 .doc-pv-dl:hover, .doc-pv-reader:hover { border-color: var(--accent); background: var(--accent-soft); }
-.doc-pv-close {
-  flex: none; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer;
-  color: var(--text-dim); background: transparent;
-  border: 1px solid var(--border); border-radius: 999px;
-}
+.doc-pv-close { flex: none; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer; color: var(--text-dim); background: transparent; border: 1px solid var(--border); border-radius: 999px; }
 .doc-pv-close:hover { color: var(--text); border-color: var(--text-dim); }
 .doc-pv-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; }
-.doc-pv-text {
-  margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--text);
-  white-space: pre-wrap; word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
+.doc-pv-text { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--text); white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .doc-pv-frame { width: 100%; height: 100%; border: 0; background: #fff; }
 .doc-pv-tip { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); }
-
 /* 会话项上的导出按钮 */
 .sexp { cursor: pointer; opacity: .55; font-size: var(--fs-xs); padding: 0 4px; }
 .sexp:hover { opacity: 1; }
-
 /* 输入区：待发送的文档附件 */
-.attach-doc {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 62%;
-  padding: 4px 10px; font-size: var(--fs-sm); color: var(--text);
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 999px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.attach-doc { display: inline-flex; align-items: center; gap: 6px; max-width: 62%; padding: 4px 10px; font-size: var(--fs-sm); color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-doc.hidden { display: none; }
 .attach-thumb.hidden { display: none; }
-
 /* 气泡里的文档附件标记：多个时横向换行排列，点标签可预览 */
 .msg-docs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg-docs .msg-doc { margin-top: 0; }
-.msg-doc {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px; font-size: var(--fs-sm); color: var(--text-dim);
-  background: var(--bg-input); border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
+.msg-doc { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: var(--fs-sm); color: var(--text-dim); background: var(--bg-input); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .msg-doc:hover { color: var(--text); border-color: var(--accent); }
 .msg-doc.warn { color: var(--warn); border-color: var(--warn-line); }
 .msg-doc.err { color: var(--danger); border-color: var(--danger-line); }
 /* 解析中：虚线上色 + 呼吸效果，避免看起来像卡死 */
-.msg-doc.parsing {
-  color: var(--accent); border-style: solid; border-color: var(--accent-line, var(--accent));
-  animation: docParsingPulse 1.2s ease-in-out infinite;
-}
+.msg-doc.parsing { color: var(--accent); border-style: solid; border-color: var(--accent-line, var(--accent)); animation: docParsingPulse 1.2s ease-in-out infinite; }
 @keyframes docParsingPulse {
   0%, 100% { opacity: 1; }
   50% { opacity: .55; }
 }
-
 /* 用户消息里的显式上下文引用（# 菜单）：常驻历史，和输入框上的 chip 同形 */
-.msg-refs {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin: 6px 0 4px;
-}
-.msg-ref {
-  display: inline-flex; align-items: center; gap: 6px;
-  max-width: 100%; padding: 4px 10px; font-size: var(--fs-xs);
-  color: var(--text-dim); background: var(--bg-input);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
+.msg-refs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.msg-ref { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; font-size: var(--fs-xs); color: var(--text-dim); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .msg-ref .ic { flex: none; width: 13px; height: 13px; }
-.msg-ref .msg-ref-label {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.msg-ref .msg-ref-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-ref.link { cursor: pointer; }
 .msg-ref.link:hover { color: var(--text); border-color: var(--accent); }
 .msg-ref.virtual { border-style: dashed; }
-
 /* 「添加到对话」的引用：随用户消息常驻历史 */
-.msg-quotes {
-  max-width: 100%; margin: 6px 0 4px;
-  padding: 6px 10px; font-size: var(--fs-xs);
-  color: var(--text-dim); background: var(--bg-input);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
-.msg-quotes > summary {
-  cursor: pointer; color: var(--text-dim); list-style: none;
-}
+.msg-quotes { max-width: 100%; margin: 6px 0 4px; padding: 6px 10px; font-size: var(--fs-xs); color: var(--text-dim); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.msg-quotes > summary { cursor: pointer; color: var(--text-dim); list-style: none; }
 .msg-quotes > summary::-webkit-details-marker { display: none; }
-.msg-quotes > summary::before {
-  content: '▸'; display: inline-block; margin-right: 6px;
-  transition: transform var(--t-fast) var(--ease);
-}
+.msg-quotes > summary::before { content: '▸'; display: inline-block; margin-right: 6px; transition: transform var(--t-fast) var(--ease); }
 .msg-quotes[open] > summary::before { transform: rotate(90deg); }
-.msg-quotes blockquote {
-  margin: 6px 0 0; padding: 2px 0 2px 8px;
-  border-left: 2px solid var(--border-strong);
-  color: var(--text); font-size: var(--fs-sm); line-height: var(--lh-snug);
-  max-height: 240px; overflow: auto;
-  white-space: pre-wrap; word-break: break-word;
-}
-.msg-quote-label {
-  display: block; margin-bottom: 2px;
-  color: var(--text-dim); font-size: var(--fs-2xs);
-}
-
+.msg-quotes blockquote { margin: 6px 0 0; padding: 2px 0 2px 8px; border-left: 2px solid var(--border-strong); color: var(--text); font-size: var(--fs-sm); line-height: var(--lh-snug); max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.msg-quote-label { display: block; margin-bottom: 2px; color: var(--text-dim); font-size: var(--fs-2xs); }
 /* 对话内查找条 */
-.find-bar {
-  position: absolute; top: 10px; right: 18px; z-index: 30;
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 6px; border-radius: 999px;
-  background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow);
-}
+.find-bar { position: absolute; top: 10px; right: 18px; z-index: 30; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
 .find-bar.hidden { display: none; }
-.find-input {
-  width: 180px; padding: 4px 10px; font-size: var(--fs-sm);
-  background: var(--bg-input); color: var(--text);
-  border: 1px solid var(--border); border-radius: 999px;
-}
+.find-input { width: 180px; padding: 4px 10px; font-size: var(--fs-sm); background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: 999px; }
 .find-count { font-size: var(--fs-xs); color: var(--text-dim); min-width: 48px; text-align: center; }
-.find-nav {
-  width: 24px; height: 24px; padding: 0; font-size: var(--fs-xs); line-height: 1;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: var(--text-dim); border: none; border-radius: 50%;
-}
+.find-nav { width: 24px; height: 24px; padding: 0; font-size: var(--fs-xs); line-height: 1; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--text-dim); border: none; border-radius: 50%; }
 .find-nav:hover { background: var(--bg-hover); color: var(--text); }
 mark.find-hit { background: var(--mark-bg); color: inherit; border-radius: var(--radius-xs); padding: 0 1px; }
 mark.find-hit.cur { background: var(--accent); color: var(--on-accent); }

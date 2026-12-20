@@ -10,14 +10,12 @@
   let _remoteImagesLeft = 0;  // 本轮预览里没能内联的外链图片数
   // 整段会话导出缓存：sid + 已拉到的最早位置，避免每切一次选项都重新拉全部历史
   let _histCache = { sid: '', total: 0, full: false, msgs: [] };
-
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text != null) n.textContent = text;
     return n;
   }
-
   function blobToDataUrl(blob) {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -26,7 +24,6 @@
       fr.readAsDataURL(blob);
     });
   }
-
   async function fetchAsDataUrl(url) {
     try {
       const headers = authHeaders();
@@ -37,7 +34,6 @@
       return await blobToDataUrl(blob);
     } catch (e) { return ''; }
   }
-
   /* 把正文里的图片全部换成 data URL：否则产物在别人机器上是裂图 */
   async function inlineImages(root, sid) {
     _remoteImagesLeft = 0;
@@ -63,8 +59,7 @@
       let data = '';
       try {
         const res = await fetch('/api/sandbox/raw', {
-          method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ session_id: sid, path: p.getAttribute('data-src') }),
         });
         if (res.ok) {
@@ -82,7 +77,6 @@
       }
     }
   }
-
   function stripChrome(root) {
     const kill = '.msg-actions,.usage-line,.live-bar,.end-note .end-act,.tool-undo,' +
       '.files-changed,.md-toc,.queue-ghost,.queue-ghosts,.typing,.live-text,.ctx-ring,#btn-bottom';
@@ -111,18 +105,15 @@
       n.replaceWith(t);
     });
   }
-
   function cloneSearchTrace(row) {
     const trace = row ? row.querySelector('.search-trace') : null;
     return trace ? trace.cloneNode(true) : null;
   }
-
   /* 整段会话导出：把还没渲染到 DOM 的旧消息也按需拉下来。
      full=false 时请求精简字段（正文 + 来源），分享默认只要这些。
      返回 false 表示中途失败，导出当前已加载部分。 */
   async function loadAllMessages(s, msgs, total, full) {
-    const reuse = _histCache.sid === s.id && _histCache.total <= total
-      && (_histCache.full || !full);
+    const reuse = _histCache.sid === s.id && _histCache.total <= total && (_histCache.full || !full);
     if (reuse) {
       for (let i = 0; i < total; i += 1) {
         if (!msgs[i] && _histCache.msgs[i]) msgs[i] = _histCache.msgs[i];
@@ -161,7 +152,6 @@
     }
     return true;
   }
-
   function appendAiExtras(sec, row, opts) {
     if (opts.reasoning || opts.tools) {
       const wrap = row.querySelector('.content-wrap');
@@ -176,7 +166,6 @@
     const trace = cloneSearchTrace(row);
     if (trace) sec.appendChild(trace);
   }
-
   function collectOne(index, opts) {
     const s = (typeof curSession === 'function') ? curSession() : null;
     const msgs = (s && s.messages) || [];
@@ -211,7 +200,6 @@
     stripChrome(holder);
     return { title: (msgs[index] && msgs[index].title) || '', question: question, html: holder.innerHTML };
   }
-
   async function collectSession(opts) {
     const s = (typeof curSession === 'function') ? curSession() : null;
     if (!s) return null;
@@ -227,7 +215,6 @@
       const sec = document.createElement('section');
       sec.className = 'share-msg ' + (isUser ? 'share-u' : 'share-a');
       sec.appendChild(el('div', 'share-role', isUser ? '我' : 'AI'));
-
       const row = document.querySelector('.msg[data-idx="' + idx + '"]');
       if (row) {
         if (isUser) {
@@ -273,7 +260,6 @@
     stripChrome(holder);
     return { title: '', question: '', html: holder.innerHTML, partial: !complete };
   }
-
   async function buildPayload() {
     const sid = (typeof state !== 'undefined' && state.sessions) ? state.sessions.current : '';
     const opts = { reasoning: _state.reasoning, tools: _state.tools };
@@ -284,19 +270,15 @@
     holder.innerHTML = got.html;
     await inlineImages(holder, sid);
     return {
-      title: got.title || '分享',
-      question: got.question || '',
-      answer_html: holder.innerHTML,
+      title: got.title || '分享', question: got.question || '', answer_html: holder.innerHTML,
       options: { reasoning: _state.reasoning, tools: _state.tools, scope: _state.scope,
                  partial: !!got.partial, remote_images: _remoteImagesLeft },
     };
   }
-
   function setStatus(t) {
     const s = _panel && _panel.querySelector('.share-status');
     if (s) s.textContent = t || '';
   }
-
   function renderReport(rep) {
     const box = _panel && _panel.querySelector('.share-report');
     if (!box) return;
@@ -314,7 +296,6 @@
       box.appendChild(row);
     });
   }
-
   async function doPreview() {
     const seq = ++_previewSeq;
     _payload = null;                 // 当前选项还没有可用产物，避免导出到旧内容
@@ -323,8 +304,7 @@
       try {
         const payload = await buildPayload();
         if (seq !== _previewSeq) return;
-        const r = await api('/api/share/preview',
-          Object.assign({}, payload, { redact: _state.redact }));
+        const r = await api('/api/share/preview', Object.assign({}, payload, { redact: _state.redact }));
         if (seq !== _previewSeq) return;
         if (!r || !r.ok) throw new Error((r && r.error) || '预览失败');
         _payload = payload;
@@ -345,7 +325,6 @@
     _previewing = run;
     try { await run; } finally { if (_previewing === run) _previewing = null; }
   }
-
   async function doExport() {
     if (_previewing) { try { await _previewing; } catch (e) { /* 预览失败由状态栏提示 */ } }
     if (!_payload) { await doPreview(); }
@@ -366,14 +345,12 @@
       if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
     }
   }
-
   function fmtSize(n) {
     n = Number(n) || 0;
     if (n < 1024) return n + ' B';
     if (n < 1048576) return Math.round(n / 1024) + ' KB';
     return (n / 1048576).toFixed(1) + ' MB';
   }
-
   function showResult(r) {
     const box = _panel.querySelector('.share-result');
     if (!box) return;
@@ -416,8 +393,7 @@
     reveal.type = 'button';
     reveal.onclick = async () => {
       try {
-        const res = await api('/api/share/reveal',
-          savedTo ? { path: savedTo } : { name: r.name });
+        const res = await api('/api/share/reveal', savedTo ? { path: savedTo } : { name: r.name });
         if (!res || !res.ok) throw new Error((res && res.error) || '打开失败');
       } catch (e) {
         toast(e && e.message ? e.message : '打开失败');
@@ -425,10 +401,8 @@
     };
     acts.appendChild(reveal);
     box.appendChild(acts);
-    box.appendChild(el('div', 'share-result-path',
-      savedTo ? '已保存到：' + savedTo : (r.path || '')));
+    box.appendChild(el('div', 'share-result-path', savedTo ? '已保存到：' + savedTo : (r.path || '')));
   }
-
   function close() {
     if (!_panel) return;
     const el = _panel;
@@ -440,7 +414,6 @@
     if (typeof hideWithAnim === 'function') hideWithAnim(el, () => el.remove());
     else el.remove();
   }
-
   function row(label, node) {
     const r = el('div', 'share-row');
     r.appendChild(el('div', 'share-label', label));
@@ -449,7 +422,6 @@
     r.appendChild(v);
     return r;
   }
-
   function checkbox(label, checked, onChange) {
     const wrap = el('label', 'share-check');
     const inp = document.createElement('input');
@@ -460,7 +432,6 @@
     wrap.appendChild(document.createTextNode(label));
     return wrap;
   }
-
   function radioGroup(name, items, value, onChange) {
     const box = el('div', 'share-radios');
     items.forEach((it) => {
@@ -477,7 +448,6 @@
     });
     return box;
   }
-
   function buildPanel() {
     const mask = el('div', 'modal hidden');
     mask.setAttribute('role', 'dialog');
@@ -486,7 +456,6 @@
     mask.onclick = (e) => { if (e.target === mask) close(); };
     const card = el('div', 'modal-card share-card');
     card.onclick = (e) => e.stopPropagation();
-
     const head = el('div', 'share-head');
     const titleWrap = el('div', 'share-head-left');
     titleWrap.appendChild(el('div', 'share-title', '分享'));
@@ -524,31 +493,24 @@
     x.onclick = close;
     head.appendChild(x);
     card.appendChild(head);
-
     const body = el('div', 'share-body');
     const left = el('div', 'share-left');
     const right = el('div', 'share-right');
-
     // 范围
-    left.appendChild(row('范围', radioGroup('sh-scope',
-      [{ v: 'one', t: '这条回答' }, { v: 'session', t: '整段会话' }],
+    left.appendChild(row('范围', radioGroup('sh-scope', [{ v: 'one', t: '这条回答' }, { v: 'session', t: '整段会话' }],
       _state.scope, (v) => { _state.scope = v; doPreview(); })));
-
     // 内容
     const content = el('div', 'share-checks');
     content.appendChild(checkbox('包含思考过程', _state.reasoning, (v) => { _state.reasoning = v; doPreview(); }));
     content.appendChild(checkbox('包含工具调用与结果', _state.tools, (v) => { _state.tools = v; doPreview(); }));
     content.appendChild(checkbox('自动脱敏（密钥 / 本机路径）', _state.redact, (v) => { _state.redact = v; doPreview(); }));
     left.appendChild(row('内容', content));
-
     // 格式
     left.appendChild(row('产物', radioGroup('sh-fmt',
       [{ v: 'html', t: '单文件 HTML' }, { v: 'png', t: '长图 PNG' }, { v: 'package', t: '可再导入的包' }],
       _state.format, (v) => { _state.format = v; })));
-
     const report = el('div', 'share-report hidden');
     left.appendChild(report);
-
     const acts = el('div', 'share-acts');
     const go = el('button', 'share-btn primary share-go', '生成文件');
     go.type = 'button';
@@ -572,20 +534,16 @@
     };
     acts.appendChild(copy);
     left.appendChild(acts);
-
     const status = el('div', 'share-status');
     left.appendChild(status);
-
     const result = el('div', 'share-result hidden');
     left.appendChild(result);
-
     // 预览
     const frame = document.createElement('iframe');
     frame.className = 'share-preview';
     frame.setAttribute('sandbox', '');          // 预览页无脚本，也不允许执行
     frame.setAttribute('title', '分享预览');
     right.appendChild(frame);
-
     body.appendChild(left);
     body.appendChild(right);
     card.appendChild(body);
@@ -596,7 +554,6 @@
     else mask.classList.remove('hidden');
     return mask;
   }
-
   async function openSharePanel(index) {
     close();
     _state.index = (typeof index === 'number') ? index : null;
@@ -604,7 +561,6 @@
     _panel = buildPanel();
     await doPreview();
   }
-
   // 分享是模态面板：Esc 优先关闭它，不再触发背后的笔记 / 搜索快捷键
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !_panel) return;
@@ -612,6 +568,5 @@
     e.stopPropagation();
     close();
   }, true);
-
   window.openSharePanel = openSharePanel;
 })();

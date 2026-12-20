@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    笔记工作区（全屏）
    ------------------------------------------------------------
@@ -15,20 +14,13 @@
     return VIEWS.indexOf(v) >= 0 ? v : 'edit';
   }
   const WS = {
-    tree: [], graph: { nodes: [], edges: [] }, current: '',
-    view: normalizeView(lsGet('gm.notes.view', 'edit')),
-    split: !!lsGet('gm.notes.split', false),
-    splitLeft: normalizeView(lsGet('gm.notes.splitLeft', 'edit')),
-    splitRight: normalizeView(lsGet('gm.notes.splitRight', 'reading')),
-    tab: 'outline', blocks: [],
-    annos: [], openDirs: new Set(), dirty: false,
-    sel: new Set(), lastSel: '', rows: [], info: {},
-    dragPaths: [], expandTimer: 0, sort: 'name',
-    saveTimer: 0, previewTimer: 0, srcTimer: 0, lintTimer: 0, searchTimer: 0,
-    statTimer: 0, srcSyncTimer: 0,
-    lastSavedAt: 0, graphNet: null, positions: {}, quickIndex: 0,
-    rev: 0, savePromise: null, openSeq: 0, hits: [], hitIndex: 0, focusPath: '',
-    loadTimer: 0, menuEl: null, outlineRaf: 0,
+    tree: [], graph: { nodes: [], edges: [] }, current: '', view: normalizeView(lsGet('gm.notes.view', 'edit')),
+    split: !!lsGet('gm.notes.split', false), splitLeft: normalizeView(lsGet('gm.notes.splitLeft', 'edit')),
+    splitRight: normalizeView(lsGet('gm.notes.splitRight', 'reading')), tab: 'outline', blocks: [],
+    annos: [], openDirs: new Set(), dirty: false, sel: new Set(), lastSel: '', rows: [], info: {},
+    dragPaths: [], expandTimer: 0, sort: 'name', saveTimer: 0, previewTimer: 0, srcTimer: 0, lintTimer: 0, searchTimer: 0,
+    statTimer: 0, srcSyncTimer: 0, lastSavedAt: 0, graphNet: null, positions: {}, quickIndex: 0,
+    rev: 0, savePromise: null, openSeq: 0, hits: [], hitIndex: 0, focusPath: '', loadTimer: 0, menuEl: null, outlineRaf: 0,
     md: '', baseRev: '', srcStale: false, conflict: null, bannerKind: '',
     verSel: '', verContent: '', tabId: 'nt_' + Math.random().toString(36).slice(2, 9),
   };
@@ -44,7 +36,6 @@
      只放内存：刷新页面或关闭应用自然清空，符合「只有关闭应用才重置」。 */
   let notesViewMem = null;
   let _notesViewSeq = 0;
-
   const PIN_KEY = 'gm.notes.pin';
   const RECENT_KEY = 'gm.notes.recent';
   const LINT_KEY = 'gm.notes_lint';
@@ -58,12 +49,10 @@
   WS.openDirs = loadOpenDirs();
   WS.sort = lsGet(SORT_KEY, 'name') === 'mtime' ? 'mtime' : 'name';
   WS.captures = {};
-
   function loadOpenDirs() {
     const v = lsGet(OPEN_KEY, []);
     return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
   }
-
   const $0 = (s, r) => (r || document).querySelector(s);
   const $$0 = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
   let editorEl = null;
@@ -100,7 +89,6 @@
     const ta = taNode();
     if (ta && ta.value !== v) ta.value = v;
   }
-
   /* ---------------- 小工具 ---------------- */
   function lsGet(key, fallback) {
     try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v == null ? fallback : v; }
@@ -109,7 +97,6 @@
   function lsSet(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* 隐私模式 */ }
   }
-
   /* 旧版浏览器本机草稿已废弃：笔记改为实时保存到本地服务器（data/notes）。
      启动时顺手清掉历史遗留的 gm.notes.draft.v1:* 键，避免旧草稿继续占空间。 */
   const LEGACY_DRAFT_PREFIX = 'gm.notes.draft.v1:';
@@ -159,8 +146,7 @@
     if (!path) { el.textContent = '未打开笔记'; el.title = ''; return; }
     const parts = String(path).split('/');
     const file = parts.pop() || '';
-    el.innerHTML = parts.map((p) =>
-      '<span class="nt-crumb">' + escapeHtml(p) + '</span>' +
+    el.innerHTML = parts.map((p) => '<span class="nt-crumb">' + escapeHtml(p) + '</span>' +
       '<span class="nt-crumb-sep">/</span>').join('') +
       '<b class="nt-crumb-file">' + escapeHtml(file.replace(/\.md$/i, '')) + '</b>';
     el.title = path;
@@ -192,7 +178,6 @@
     el.title = kind === 'offline' ? '保存失败，内容尚未写入本地；点击重试保存（Ctrl+S）'
       : '点击立即保存（Ctrl+S）';
   }
-
   /* 顶部提示条：保存冲突 / 其它窗口已更新，共用一条，避免堆叠。 */
   function showNoteBanner(kind, text, actions) {
     const bar = $0('#nt-banner');
@@ -218,7 +203,6 @@
     const bar = $0('#nt-banner');
     if (bar) bar.classList.add('hidden');
   }
-
   function setupNotesSync() {
     if (WS.syncBound) return;
     WS.syncBound = true;
@@ -244,21 +228,13 @@
     if (!msg || msg.type !== 'saved' || !WS.current) return;
     if (msg.path !== WS.current || msg.tab === WS.tabId) return;
     if (msg.rev && msg.rev === WS.baseRev) return;
-    const when = new Date(Number(msg.ts) || Date.now())
-      .toLocaleTimeString('zh-CN', { hour12: false });
+    const when = new Date(Number(msg.ts) || Date.now()).toLocaleTimeString('zh-CN', { hour12: false });
     const dirty = WS.dirty || !!WS.savePromise;
-    showNoteBanner('sync',
-      '另一个窗口在 ' + when + ' 保存了这篇笔记。' + (dirty ? '你这边还有未保存的修改。' : ''),
-      dirty
-        ? [
-          { label: '保留我的修改', onClick: () => hideNoteBanner('sync') },
-          { label: '重新载入（丢弃修改）', onClick: () => { hideNoteBanner('sync'); reloadCurrentNote(); } },
-        ]
-        : [
-          { label: '重新载入', onClick: () => { hideNoteBanner('sync'); reloadCurrentNote(); } },
-        ]);
+    showNoteBanner('sync', '另一个窗口在 ' + when + ' 保存了这篇笔记。' + (dirty ? '你这边还有未保存的修改。' : ''), dirty
+        ? [{ label: '保留我的修改', onClick: () => hideNoteBanner('sync') },
+          { label: '重新载入（丢弃修改）', onClick: () => { hideNoteBanner('sync'); reloadCurrentNote(); } }, ]
+        : [{ label: '重新载入', onClick: () => { hideNoteBanner('sync'); reloadCurrentNote(); } }, ]);
   }
-
   function readBoxes() {
     return $$0('#nt-edit-wrap .nt-read-box');
   }
@@ -362,14 +338,10 @@
     return String(md || '')
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/`[^`\n]*`/g, ' ')
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
-      .replace(/^#{1,6}\s+/gm, '')
-      .replace(/^\s*[-*+]\s+(\[[ xX]\]\s*)?/gm, '')
-      .replace(/^\s*\d+[.)]\s+/gm, '')
-      .replace(/[*_~>]/g, '')
-      .replace(/\s/g, '');
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1').replace(/^#{1,6}\s+/gm, '')
+      .replace(/^\s*[-*+]\s+(\[[ xX]\]\s*)?/gm, '').replace(/^\s*\d+[.)]\s+/gm, '')
+      .replace(/[*_~>]/g, '').replace(/\s/g, '');
   }
   function selectionInsideEditor() {
     try {
@@ -397,7 +369,6 @@
       ? '约 ' + minutes + ' 分钟阅读 · 字数为不含空白的统计'
       : '字数为不含空白的统计';
   }
-
   function updateHistoryButtons() {
     const tool = $0('#nb-toolbar');
     if (!tool || !editor) return;
@@ -415,7 +386,6 @@
       redoBtn.title = '重做（Ctrl+Shift+Z）' + (info.redo ? ' · 可重做 ' + info.redo + ' 步' : '');
     }
   }
-
   /* ---------------- 树 / 搜索 / 最近 / 置顶 ---------------- */
   async function loadNotes() {
     const r = await api('/api/notes/tree', {});
@@ -424,7 +394,6 @@
     WS.graph = r.graph || { nodes: [], edges: [] };
     renderTree();
   }
-
   function fileRow(f, extraClass, depth) {
     const active = f.path === WS.current ? ' active' : '';
     const pin = pins().indexOf(f.path) >= 0;
@@ -433,13 +402,10 @@
     return '<div class="nt-row nt-file' + active + sel + (extraClass ? ' ' + extraClass : '') +
       '" data-path="' + escapeHtml(f.path) + '" data-kind="file" draggable="true"' + deep +
       ' tabindex="-1" role="treeitem" aria-selected="' + (active ? 'true' : 'false') + '">' +
-      '<span class="nt-caret"></span>' +
-      '<span class="nt-ico">' + icon('note') + '</span>' +
-      '<span class="nt-name">' + escapeHtml(f.name) + '</span>' +
-      (pin ? '<span class="nt-pin" title="已置顶">★</span>' : '') +
+      '<span class="nt-caret"></span>' + '<span class="nt-ico">' + icon('note') + '</span>' +
+      '<span class="nt-name">' + escapeHtml(f.name) + '</span>' + (pin ? '<span class="nt-pin" title="已置顶">★</span>' : '') +
       '</div>';
   }
-
   function dirRow(n, depth) {
     const open = WS.openDirs.has(n.path);
     const count = flatten(n.children || []).length;
@@ -447,20 +413,16 @@
     return '<div class="nt-row nt-dir' + sel + '" data-path="' + escapeHtml(n.path) +
       '" data-kind="dir" draggable="true" style="--depth:' + depth + '" tabindex="-1"' +
       ' role="treeitem" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-      '<span class="nt-caret">' + (open ? '▾' : '▸') + '</span>' +
-      '<span class="nt-ico">' + icon('folder') + '</span>' +
-      '<span class="nt-name">' + escapeHtml(n.name) + '</span>' +
-      '<span class="nt-num">' + count + '</span>' +
+      '<span class="nt-caret">' + (open ? '▾' : '▸') + '</span>' + '<span class="nt-ico">' + icon('folder') + '</span>' +
+      '<span class="nt-name">' + escapeHtml(n.name) + '</span>' + '<span class="nt-num">' + count + '</span>' +
       '<button type="button" class="nt-add" title="在此文件夹新建笔记">＋</button></div>';
   }
-
   function renderVaultMeta() {
     const el = $0('#nt-vault-meta');
     if (!el) return;
     const n = flatten(WS.tree).length;
     el.textContent = n ? n + ' 篇' : '';
   }
-
   function syncRovingRow(prefer) {
     const rows = $$0('#nt-tree .nt-row[data-path]');
     if (!rows.length) return null;
@@ -478,7 +440,6 @@
     try { row.focus({ preventScroll: true }); } catch (e) { row.focus(); }
     try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
   }
-
   function renderTree() {
     const box = $0('#nt-tree');
     if (!box) return;
@@ -489,9 +450,7 @@
     const byPath = {};
     files.forEach((f) => { byPath[f.path] = f; });
     const pinList = pins().filter((p) => byPath[p]).map((p) => byPath[p]);
-    const recentList = recents().filter((p) => byPath[p] && pins().indexOf(p) < 0)
-      .map((p) => byPath[p]).slice(0, 5);
-
+    const recentList = recents().filter((p) => byPath[p] && pins().indexOf(p) < 0).map((p) => byPath[p]).slice(0, 5);
     WS.rows = [];
     WS.info = {};
     let html = '';
@@ -514,7 +473,6 @@
       });
     }
     html += '<div class="nt-group nt-root">全部笔记</div>';
-
     const walk = (nodes, depth, parent) => {
       sortNodes(nodes).forEach((n) => {
         const kind = n.type === 'dir' ? 'dir' : 'file';
@@ -542,7 +500,6 @@
       }
     }
   }
-
   function findRows(path) {
     return $$0('#nt-tree .nt-row[data-path]').filter((r) => r.dataset.path === path);
   }
@@ -590,7 +547,6 @@
     }
     saveOpenDirs();
   }
-
   /* 右键菜单：定位在鼠标附近 */
   function ensureCtx() {
     let box = $0('#nt-ctx');
@@ -602,7 +558,6 @@
     return box;
   }
   function closeCtx() { const b = $0('#nt-ctx'); if (b) b.classList.add('hidden'); }
-
   function allDirPaths(nodes, out) {
     const acc = out || [];
     (nodes || []).forEach((n) => {
@@ -610,7 +565,6 @@
     });
     return acc;
   }
-
   function showTreeMenu(e, target) {
     const box = ensureCtx();
     const paths = (target && target.paths) ? target.paths.slice()
@@ -618,43 +572,23 @@
         : target && target.note ? [target.note] : [];
     let items = [];
     if (paths.length > 1) {
-      items = [
-        { k: 'move', label: '移动 ' + paths.length + ' 项到…' },
-        { k: 'delete', label: '删除 ' + paths.length + ' 项', danger: true },
-        { k: 'clear', label: '取消选择' },
-      ];
+      items = [{ k: 'move', label: '移动 ' + paths.length + ' 项到…' },
+        { k: 'delete', label: '删除 ' + paths.length + ' 项', danger: true }, { k: 'clear', label: '取消选择' }, ];
     } else if (paths.length === 1) {
       const path = paths[0];
       if (kindOfPath(path) === 'dir') {
-        items = [
-          { k: 'new-note', label: '新建笔记' },
-          { k: 'new-dir', label: '新建子文件夹' },
-          { k: 'rename', label: '重命名' },
-          { k: 'move', label: '移动到…' },
-          { k: 'delete', label: '删除文件夹', danger: true },
-        ];
+        items = [{ k: 'new-note', label: '新建笔记' }, { k: 'new-dir', label: '新建子文件夹' }, { k: 'rename', label: '重命名' },
+          { k: 'move', label: '移动到…' }, { k: 'delete', label: '删除文件夹', danger: true }, ];
       } else {
-        items = [
-          { k: 'open', label: '打开' },
-          { k: 'pin', label: pins().indexOf(path) >= 0 ? '取消置顶' : '置顶' },
-          { k: 'rename', label: '重命名' },
-          { k: 'move', label: '移动到…' },
-          { k: 'copy-link', label: '复制双链' },
-          { k: 'delete', label: '删除', danger: true },
-        ];
+        items = [{ k: 'open', label: '打开' }, { k: 'pin', label: pins().indexOf(path) >= 0 ? '取消置顶' : '置顶' },
+          { k: 'rename', label: '重命名' }, { k: 'move', label: '移动到…' }, { k: 'copy-link', label: '复制双链' },
+          { k: 'delete', label: '删除', danger: true }, ];
       }
     } else {
-      items = [
-        { k: 'new-note', label: '新建笔记' },
-        { k: 'new-dir', label: '新建文件夹' },
-        { k: 'expand-all', label: '展开全部' },
-        { k: 'collapse-all', label: '全部折叠' },
-        { k: 'sort-name', label: '按名称排序' },
-        { k: 'sort-mtime', label: '按修改时间排序' },
-      ];
+      items = [{ k: 'new-note', label: '新建笔记' }, { k: 'new-dir', label: '新建文件夹' }, { k: 'expand-all', label: '展开全部' },
+        { k: 'collapse-all', label: '全部折叠' }, { k: 'sort-name', label: '按名称排序' }, { k: 'sort-mtime', label: '按修改时间排序' }, ];
     }
-    box.innerHTML = items.map((it) =>
-      '<button type="button" class="nt-ctx-item' + (it.danger ? ' danger' : '') +
+    box.innerHTML = items.map((it) => '<button type="button" class="nt-ctx-item' + (it.danger ? ' danger' : '') +
       '" data-k="' + it.k + '">' + escapeHtml(it.label) + '</button>').join('');
     box.style.left = Math.min(e.clientX, window.innerWidth - 210) + 'px';
     box.style.top = Math.min(e.clientY, window.innerHeight - 10 - items.length * 32) + 'px';
@@ -699,9 +633,7 @@
   document.addEventListener('mousedown', (e) => {
     if (!e.target.closest('#nt-ctx')) closeCtx();
   }, true);
-
   /* ---------------- 文件树：多选 / 拖拽 / 内联重命名 ---------------- */
-
   function clearDropMarks() {
     $$0('#nt-tree .nt-row.drop-on').forEach((r) => r.classList.remove('drop-on'));
     const box = $0('#nt-tree');
@@ -719,12 +651,10 @@
     const list = paths || WS.dragPaths;
     return !list.some((p) => target === p || target.indexOf(p + '/') === 0);
   }
-
   function wireTreeEvents() {
     const tree = $0('#nt-tree');
     if (!tree || tree._wired) return;
     tree._wired = true;
-
     tree.addEventListener('click', (e) => {
       if (e.target.closest('.nt-rename-input')) return;
       const add = e.target.closest('.nt-add');
@@ -744,13 +674,11 @@
       if (row.dataset.kind === 'dir') toggleDir(path);
       else openNote(path);
     });
-
     tree.addEventListener('dblclick', (e) => {
       const name = e.target.closest('.nt-name');
       const row = name && name.closest('.nt-row[data-path]');
       if (row) { e.preventDefault(); beginRename(row.dataset.path, row); }
     });
-
     tree.addEventListener('contextmenu', (e) => {
       const row = e.target.closest('.nt-row[data-path]');
       e.preventDefault();
@@ -758,7 +686,6 @@
       if (!WS.sel.has(row.dataset.path)) selectOnly(row.dataset.path);
       showTreeMenu(e, { paths: Array.from(WS.sel) });
     });
-
     tree.addEventListener('keydown', (e) => {
       if (e.target.closest('.nt-rename-input')) return;
       const row = e.target.closest('.nt-row[data-path]');
@@ -787,8 +714,7 @@
           e.preventDefault();
           if (!WS.openDirs.has(path)) toggleDir(path);
           else {
-            const child = $$0('#nt-tree .nt-row[data-path]')
-              .filter((r) => parentOf(r.dataset.path) === path)[0];
+            const child = $$0('#nt-tree .nt-row[data-path]').filter((r) => parentOf(r.dataset.path) === path)[0];
             if (child) focusTreePath(child.dataset.path);
           }
         }
@@ -803,7 +729,6 @@
         clearSelection();
       }
     });
-
     tree.addEventListener('dragstart', (e) => {
       const row = e.target.closest('.nt-row[data-path]');
       if (!row) return;
@@ -815,14 +740,12 @@
       } catch (err) { /* 忽略 */ }
       tree.classList.add('dragging');
     });
-
     tree.addEventListener('dragend', () => {
       WS.dragPaths = [];
       clearTimeout(WS.expandTimer);
       clearDropMarks();
       tree.classList.remove('dragging');
     });
-
     tree.addEventListener('dragover', (e) => {
       if (!WS.dragPaths.length) return;
       const row = e.target.closest('.nt-row[data-path]');
@@ -843,11 +766,9 @@
         }, 650);
       }
     });
-
     tree.addEventListener('dragleave', (e) => {
       if (!tree.contains(e.relatedTarget)) clearDropMarks();
     });
-
     tree.addEventListener('drop', (e) => {
       if (!WS.dragPaths.length) return;
       const row = e.target.closest('.nt-row[data-path]');
@@ -864,7 +785,6 @@
       movePathsTo(paths, target);
     });
   }
-
   let pickResolve = null;
   function ensurePicker() {
     let box = $0('#nt-pick');
@@ -873,8 +793,7 @@
     box.id = 'nt-pick';
     box.className = 'nt-pick hidden';
     box.innerHTML = '<div class="nt-pick-card">' +
-      '<div class="nt-pick-head"><b></b><button type="button" class="nt-pick-x" title="关闭">✕</button></div>' +
-      '<input id="nt-pick-q" class="field-input" placeholder="筛选文件夹…">' +
+      '<div class="nt-pick-head"><b></b><button type="button" class="nt-pick-x" title="关闭">✕</button></div><input id="nt-pick-q" class="field-input" placeholder="筛选文件夹…">' +
       '<div id="nt-pick-list" class="nt-pick-list"></div></div>';
     ($0('#notes-modal') || document.body).appendChild(box);
     box.addEventListener('mousedown', (e) => { if (e.target === box) closePicker(null); });
@@ -901,8 +820,7 @@
     const items = folderList().filter((it) => !low ||
       it.name.toLowerCase().indexOf(low) >= 0 || it.path.toLowerCase().indexOf(low) >= 0);
     box.innerHTML = items.length ? items.map((it) =>
-      '<button type="button" class="nt-pick-row" data-dir="' + escapeHtml(it.path) +
-      '" style="--depth:' + it.depth + '">' +
+      '<button type="button" class="nt-pick-row" data-dir="' + escapeHtml(it.path) + '" style="--depth:' + it.depth + '">' +
       '<span class="nt-pick-ico">' + icon('folder') + '</span>' +
       '<span class="nt-pick-name">' + escapeHtml(it.name) + '</span>' +
       (it.path ? '<span class="nt-pick-path">' + escapeHtml(it.path) + '</span>' : '') +
@@ -928,7 +846,6 @@
     pickResolve = null;
     if (r) r(value);
   }
-
   function beginRename(path, row) {
     const r = row || findRow(path);
     if (!r) return;
@@ -966,7 +883,6 @@
     });
     input.addEventListener('blur', () => { if (!done) commit(); });
   }
-
   async function applyRename(path, name) {
     if (path === WS.current) await flushSave();
     const r = await api('/api/notes/rename', { path: path, name: name });
@@ -981,7 +897,6 @@
     renderTree();
     toast('已重命名');
   }
-
   function movePaths(paths) {
     const list = (paths || []).filter(Boolean);
     if (!list.length) return;
@@ -993,7 +908,6 @@
       movePathsTo(list, to);
     });
   }
-
   async function movePathsTo(paths, to) {
     const list = (paths || []).filter(Boolean);
     if (!list.length) return;
@@ -1005,8 +919,7 @@
     if (r.graph) WS.graph = r.graph;
     const failed = (r.errors || []).length;
     if (failed) {
-      toast((r.moved || []).length + ' 项已移动，' + failed + ' 项失败：' +
-        ((r.errors[0] || {}).error || ''), 'error');
+      toast((r.moved || []).length + ' 项已移动，' + failed + ' 项失败：' + ((r.errors[0] || {}).error || ''), 'error');
     } else {
       toast('已移动 ' + (r.moved || []).length + ' 项');
     }
@@ -1017,13 +930,11 @@
     if (r.tree) renderTree();
     clearSelection();
   }
-
   async function deletePaths(paths) {
     let list = (paths || []).filter(Boolean);
     if (!list.length) return;
     list = list.filter((p) => !list.some((q) => q !== p && p.indexOf(q + '/') === 0));
-    const isCurrent = !!WS.current && list.some((p) =>
-      p === WS.current || WS.current.indexOf(p + '/') === 0);
+    const isCurrent = !!WS.current && list.some((p) => p === WS.current || WS.current.indexOf(p + '/') === 0);
     const msg = list.length > 1
       ? '删除选中的 ' + list.length + ' 项？文件夹及其中笔记不可恢复'
       : (kindOfPath(list[0]) === 'dir'
@@ -1051,15 +962,12 @@
     }
     WS.tree = tree;
     WS.graph = graph;
-    WS.sel = new Set(Array.from(WS.sel).filter((p) =>
-      !list.some((q) => p === q || p.indexOf(q + '/') === 0)));
+    WS.sel = new Set(Array.from(WS.sel).filter((p) => !list.some((q) => p === q || p.indexOf(q + '/') === 0)));
     renderTree();
     if (isCurrent) showNoNote();
-    toast(done ? ('已删除 ' + done + ' 项' +
-      (list.length > done ? '，' + (list.length - done) + ' 项失败' : ''))
+    toast(done ? ('已删除 ' + done + ' 项' + (list.length > done ? '，' + (list.length - done) + ' 项失败' : ''))
       : ('删除失败：' + lastErr));
   }
-
   function paintHitActive() {
     const box = $0('#nt-hits');
     if (!box) return;
@@ -1078,8 +986,7 @@
     WS.hitIndex = 0;
     box.classList.remove('hidden');
     box.innerHTML = hits.length
-      ? hits.map((h) => '<div class="hit" data-note="' + escapeHtml(h.path) + '">' +
-          '<b>' + escapeHtml(h.name) + '</b>' +
+      ? hits.map((h) => '<div class="hit" data-note="' + escapeHtml(h.path) + '">' + '<b>' + escapeHtml(h.name) + '</b>' +
           (h.snippet ? '<span>' + escapeHtml(h.snippet) + '</span>' : '') + '</div>').join('')
       : '<div class="hint">没有匹配的笔记。</div>';
     box.querySelectorAll('.hit').forEach((el, i) => {
@@ -1087,7 +994,6 @@
       el.classList.toggle('on', i === 0);
     });
   }
-
   /* ---------------- 打开 / 保存 ---------------- */
   function beginLoading() {
     clearTimeout(WS.loadTimer);
@@ -1101,7 +1007,6 @@
     const el = $0('#nt-loading');
     if (el) el.classList.add('hidden');
   }
-
   async function openNote(path) {
     if (!path) return;
     const seq = ++WS.openSeq;
@@ -1110,8 +1015,7 @@
       const saved = await flushSave();
       if (!saved) {
         const leave = typeof appConfirm === 'function'
-          ? await appConfirm('当前笔记保存失败，切换会丢失未保存的修改。仍要切换吗？',
-            { okText: '丢弃并切换', danger: true })
+          ? await appConfirm('当前笔记保存失败，切换会丢失未保存的修改。仍要切换吗？', { okText: '丢弃并切换', danger: true })
           : false;
         if (!leave) return;
       }
@@ -1121,10 +1025,7 @@
     let r = null;
     let ar = null;
     try {
-      [r, ar] = await Promise.all([
-        api('/api/notes/get', { path: path }),
-        AnnoKit.list('note', { path: path }),
-      ]);
+      [r, ar] = await Promise.all([api('/api/notes/get', { path: path }), AnnoKit.list('note', { path: path }), ]);
     } catch (e) {
       // 网络 / 服务端异常也要收掉骨架，否则会一直停在加载态，且无法重试
       if (seq === WS.openSeq) {
@@ -1160,7 +1061,6 @@
     updateRefNoteBtn();
     if (WS.graphNet) highlightGraphNode(path);
   }
-
   function applyContent(md) {
     WS.md = String(md == null ? '' : md);
     srcSetValue(WS.md);
@@ -1169,7 +1069,6 @@
     WS.blocks = editor ? editor.getBlocks() : NoteBlocks.parse(WS.md);
     updateStats();
   }
-
   function scheduleSave() {
     WS.dirty = true;
     setSaveState('dirty');
@@ -1177,12 +1076,9 @@
     // 实时保存到本地服务器（data/notes）：250ms 防抖，不再依赖浏览器本机草稿
     WS.saveTimer = setTimeout(saveNoteNow, 250);
   }
-
   async function postNoteSave(path, content, force) {
     const res = await fetch('/api/notes/save', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({
         path: path, content: content, base_rev: WS.baseRev, force: !!force,
       }),
     });
@@ -1190,16 +1086,12 @@
     try { data = await res.json(); } catch (e) { data = null; }
     return { status: res.status, data: data || {} };
   }
-
   function showConflictBanner() {
     const when = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-    showNoteBanner('conflict',
-      '这篇笔记已在别处修改（' + when + ' 检测到）。你的修改还没有保存。', [
+    showNoteBanner('conflict', '这篇笔记已在别处修改（' + when + ' 检测到）。你的修改还没有保存。', [
         { label: '重新载入', onClick: () => { reloadCurrentNote(); } },
-        { label: '覆盖保存', onClick: () => { hideNoteBanner('conflict'); saveNoteNow(true); } },
-      ]);
+        { label: '覆盖保存', onClick: () => { hideNoteBanner('conflict'); saveNoteNow(true); } }, ]);
   }
-
   async function reloadCurrentNote() {
     if (!WS.current) return;
     const path = WS.current;
@@ -1218,7 +1110,6 @@
       toast('重新载入失败：' + (e && e.message ? e.message : e));
     }
   }
-
   function scheduleSrcSync() {
     clearTimeout(WS.srcSyncTimer);
     WS.srcSyncTimer = setTimeout(() => {
@@ -1227,7 +1118,6 @@
       WS.srcStale = false;
     }, 180);
   }
-
   function saveNoteNow(force) {
     clearTimeout(WS.saveTimer);
     if (!WS.current) return Promise.resolve(true);
@@ -1290,7 +1180,6 @@
     });
     return WS.savePromise;
   }
-
   async function flushSave() {
     for (let i = 0; i < 4; i += 1) {
       if (WS.savePromise) { await WS.savePromise; continue; }
@@ -1303,7 +1192,6 @@
     }
     return !WS.dirty && !WS.savePromise;
   }
-
   function onEditorChange(md, blocks) {
     WS.rev += 1;
     if (typeof md === 'string') WS.md = md;
@@ -1324,7 +1212,6 @@
       lintSchedule();
     }, 240);
   }
-
   /* 源码模式的输入处理：textarea 与 Monaco 共用同一套（自动保存 / 同步块编辑器 / 预览 / 纠错） */
   function onSourceInput() {
     WS.rev += 1;
@@ -1353,17 +1240,13 @@
       lintSchedule();
     }, 300);
   }
-
   /* ---------------- 视图切换 / 分栏 ---------------- */
-
   function paneEls() { return [$0('#nt-pane-left'), $0('#nt-pane-right')]; }
-
   function makeReadBox() {
     const box = document.createElement('div');
     box.className = 'notes-preview content nt-read-box';
     return box;
   }
-
   /* 源码模式用本地 Monaco（与 IDE 同一份）：懒加载，加载失败退回 <textarea>。
      宿主节点在 pane 之间移动即可，编辑器实例不销毁，避免每次切视图重建。 */
   function ensureSrcEditor() {
@@ -1379,22 +1262,10 @@
       srcMonacoLib = M;
       try {
         srcEditor = M.editor.create(host, {
-          value: '',
-          language: 'markdown',
-          theme: theme,
-          ariaLabel: 'Markdown 源码',
-          automaticLayout: true,
-          minimap: { enabled: false },
-          lineNumbers: 'on',
-          glyphMargin: false,
-          folding: true,
-          wordWrap: 'on',
-          fontSize: 14,
-          tabSize: 2,
-          renderLineHighlight: 'line',
-          scrollBeyondLastLine: false,
-          scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
-          padding: { top: 10, bottom: 60 },
+          value: '', language: 'markdown', theme: theme, ariaLabel: 'Markdown 源码', automaticLayout: true,
+          minimap: { enabled: false }, lineNumbers: 'on', glyphMargin: false, folding: true, wordWrap: 'on', fontSize: 14,
+          tabSize: 2, renderLineHighlight: 'line', scrollBeyondLastLine: false,
+          scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 }, padding: { top: 10, bottom: 60 },
           fixedOverflowWidgets: true,
         });
       } catch (e) {
@@ -1430,14 +1301,12 @@
     });
     return srcLoading;
   }
-
   // 主题切换时由 settings/theme.js → ideSyncMonacoTheme → 这里同步
   window.notesSourceSyncTheme = function () {
     if (!srcEditor || !srcMonacoLib) return;
     const theme = (typeof ideMonacoThemeName === 'function') ? ideMonacoThemeName() : 'vs';
     try { srcMonacoLib.editor.setTheme(theme); } catch (e) { /* 忽略 */ }
   };
-
   function mountPanes() {
     closeSourceSelection();       // 换视图 / 换笔记：旧的源码划词浮层不能留着
     const panes = paneEls();
@@ -1481,7 +1350,6 @@
     updateStats();
     lintSchedule();
   }
-
   function applyViewChrome() {
     const modes = paneModes();
     $$0('.nt-view-switch button').forEach((b) => {
@@ -1499,7 +1367,6 @@
     $0('#nt-edit-wrap').classList.toggle('split', !!WS.split);
     state.noteMode = (!WS.split && modes[0] === 'reading') ? 'preview' : 'edit';
   }
-
   function setView(mode) {
     const next = normalizeView(mode);
     syncSourceIfVisible();
@@ -1522,7 +1389,6 @@
       }, 30);
     }
   }
-
   function toggleSplit() {
     syncSourceIfVisible();
     WS.split = !WS.split;
@@ -1543,21 +1409,18 @@
       }
     }
   }
-
   function setSplitSide(side, mode) {
     syncSourceIfVisible();
     const next = normalizeView(mode);
     if (side === 'left') WS.splitLeft = next;
     else WS.splitRight = next;
-    if (WS.splitLeft === WS.splitRight &&
-        (WS.splitLeft === 'edit' || WS.splitLeft === 'source')) {
+    if (WS.splitLeft === WS.splitRight && (WS.splitLeft === 'edit' || WS.splitLeft === 'source')) {
       if (side === 'left') WS.splitRight = 'reading';
       else WS.splitLeft = 'reading';
     }
     saveViewPrefs();
     mountPanes();
   }
-
   function renderPreview() {
     const boxes = readBoxes();
     if (!boxes.length) return;
@@ -1575,7 +1438,6 @@
     });
     scheduleOutlineActive();
   }
-
   /* ---------------- 版本历史与对比 ---------------- */
   function fmtVerSize(n) {
     const size = Number(n) || 0;
@@ -1767,8 +1629,7 @@
         const len = model ? model.getLineContent(line).length : 0;
         srcEditor.revealLineInCenter(line);
         srcEditor.setSelection({
-          startLineNumber: line, startColumn: 1,
-          endLineNumber: line, endColumn: Math.max(2, len + 1),
+          startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: Math.max(2, len + 1),
         });
         srcEditor.focus();
         return;
@@ -1785,8 +1646,7 @@
       return;
     }
     if (primary === 'edit' && editor) {
-      const idx = editor.getBlocks().findIndex((b) =>
-        /^h[1-3]$/.test(b.type) && String(b.text || '').trim() === h.text);
+      const idx = editor.getBlocks().findIndex((b) => /^h[1-3]$/.test(b.type) && String(b.text || '').trim() === h.text);
       if (idx >= 0) { editor.scrollToBlock(idx); return; }
     }
     const box = readBoxes()[0];
@@ -1794,7 +1654,6 @@
     const target = $$0('h1,h2,h3', box).find((el) => (el.textContent || '').trim() === h.text);
     if (target) target.scrollIntoView({ block: 'center', behavior: GM_SMOOTH });
   }
-
   /* ---------------- 右栏 ---------------- */
   function switchTab(name) {
     WS.tab = name;
@@ -1807,20 +1666,17 @@
     if (name === 'annos') renderAnnos();
     if (name === 'graph') drawGraph();
   }
-
   function renderBacklinks(list) {
     const box = $0('#nt-backlinks');
     if (!box) return;
     const items = list || [];
     box.innerHTML = items.length
-      ? items.map((b) => '<div class="bl" data-note="' + escapeHtml(b.path) + '">' +
-          '<b>' + escapeHtml(b.name) + '</b>' +
+      ? items.map((b) => '<div class="bl" data-note="' + escapeHtml(b.path) + '">' + '<b>' + escapeHtml(b.name) + '</b>' +
           (b.snippet ? '<div>' + escapeHtml(b.snippet) + '</div>' : '') + '</div>').join('')
       : '<div class="hint nt-pane-hint">还没有其它笔记链接到这一篇。在别的笔记里写 <code>[[' +
         escapeHtml(noteTitle()) + ']]</code> 就会出现在这里。</div>';
     box.querySelectorAll('.bl').forEach((el) => { el.onclick = () => openNote(el.dataset.note); });
   }
-
   /* ---------------- 批注 ---------------- */
   function textIndex(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
@@ -1833,7 +1689,6 @@
     }
     return { nodes, text };
   }
-
   /* 只在文本节点内部切分，跨块时逐块高亮，避免拆坏列表 / 表格结构 */
   function applyAnnotations(root) {
     (WS.annos || []).forEach((a) => {
@@ -1858,8 +1713,7 @@
         const s = it.start;
         const e = s + v.length;
         if (e <= idx || s >= end) return;
-        if (node.parentElement
-            && node.parentElement.closest('.katex, .rich-media-src, script, style')) return;
+        if (node.parentElement && node.parentElement.closest('.katex, .rich-media-src, script, style')) return;
         const a0 = Math.max(0, idx - s);
         const b0 = Math.min(v.length, end - s);
         let target = node;
@@ -1873,7 +1727,6 @@
       });
     });
   }
-
   function renderAnnos() {
     const box = $0('#nt-annos');
     const cnt = $0('#nt-anno-count');
@@ -1905,7 +1758,6 @@
       };
     });
   }
-
   function draftFromRange(range, pv) {
     pv = pv || readBoxOf(range.commonAncestorContainer) || readBoxes()[0];
     if (!pv) return null;
@@ -1923,17 +1775,14 @@
     const copyText = (window.SelKit && typeof window.SelKit.plainText === 'function')
       ? window.SelKit.plainText(range) : quote;
     return {
-      quote: quote.slice(0, 500), copy_text: copyText,
-      prefix: text.slice(Math.max(0, start - 30), start),
+      quote: quote.slice(0, 500), copy_text: copyText, prefix: text.slice(Math.max(0, start - 30), start),
       suffix: text.slice(start + quote.length, start + quote.length + 30),
       nth: nth, comment: '', rect: range.getBoundingClientRect(),
     };
   }
-
   /* ---------------- 编辑态 / 源码态的划词 ----------------
      编辑态是 contenteditable 块，选区在 DOM 里，按 DOM 取文本；
      源码态是 Monaco，选区不在 DOM 里，按编辑器 API 换算文字与矩形。 */
-
   function editDocText(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
@@ -1953,7 +1802,6 @@
     }
     return { nodes, text };
   }
-
   function editTextOffset(root, container, offset) {
     const { nodes } = editDocText(root);
     if (container && container.nodeType === 3) {
@@ -1967,7 +1815,6 @@
       return pre.toString().length;
     } catch (e) { return 0; }
   }
-
   /* 批注在阅读态按 quote + nth 定位；编辑态的可见文字与渲染文字基本一致 */
   function draftFromEditRange(range, root, text) {
     const quote = String(text || '').slice(0, 500);
@@ -1981,13 +1828,11 @@
     const copyText = (window.SelKit && typeof window.SelKit.plainText === 'function')
       ? window.SelKit.plainText(range) : quote;
     return {
-      quote: quote, copy_text: copyText,
-      prefix: doc.slice(Math.max(0, start - 30), start),
+      quote: quote, copy_text: copyText, prefix: doc.slice(Math.max(0, start - 30), start),
       suffix: doc.slice(start + quote.length, start + quote.length + 30),
       nth: nth, comment: '', rect: range.getBoundingClientRect(),
     };
   }
-
   function srcSelRect(ed, sel) {
     try {
       const dom = ed.getDomNode && ed.getDomNode();
@@ -2005,13 +1850,11 @@
       return { left: left, top: top, width: right - left, height: bottom - top };
     } catch (e) { return null; }
   }
-
   function closeSourceSelection() {
     clearTimeout(srcSelTimer);
     const cur = window.SelKit && window.SelKit.current;
     if (cur && cur.adapter && cur.adapter.id === 'notes-source') window.SelKit.close();
   }
-
   function sourceDraft(full, start, text, rect) {
     const quote = String(text || '').slice(0, 1200);
     let nth = 0;
@@ -2019,13 +1862,10 @@
     let hit;
     while ((hit = full.indexOf(quote, from)) >= 0 && hit < start) { nth++; from = hit + 1; }
     return {
-      quote: quote, copy_text: text,
-      prefix: full.slice(Math.max(0, start - 30), start),
-      suffix: full.slice(start + quote.length, start + quote.length + 30),
-      nth: nth, comment: '', rect: rect,
+      quote: quote, copy_text: text, prefix: full.slice(Math.max(0, start - 30), start),
+      suffix: full.slice(start + quote.length, start + quote.length + 30), nth: nth, comment: '', rect: rect,
     };
   }
-
   function showSourceSelection(ed) {
     if (!window.SelKit || !sourceVisible() || !WS.current) return;
     const model = ed.getModel && ed.getModel();
@@ -2041,17 +1881,13 @@
       : { lineNumber: sel.startLineNumber, column: sel.startColumn };
     const draft = sourceDraft(full, model.getOffsetAt(startPos), raw, rect);
     window.SelKit.show('notes-source', {
-      text: text, rect: rect,
-      label: '笔记源码《' + noteTitle() + '》',
-      raw: draft,
+      text: text, rect: rect, label: '笔记源码《' + noteTitle() + '》', raw: draft,
     });
   }
-
   function scheduleSourceSelection(ed) {
     clearTimeout(srcSelTimer);
     srcSelTimer = setTimeout(() => showSourceSelection(ed), 90);
   }
-
   /* Monaco 没加载出来时的 textarea 兜底：锚在编辑区上部，动作一致 */
   function showTextareaSelection(ta) {
     if (!window.SelKit || !sourceVisible() || !WS.current) return;
@@ -2064,20 +1900,14 @@
     const r = ta.getBoundingClientRect();
     const rect = { left: r.left + Math.min(240, r.width / 2), top: r.top + 48, width: 2, height: 18 };
     window.SelKit.show('notes-source', {
-      text: text, rect: rect,
-      label: '笔记源码《' + noteTitle() + '》',
-      raw: sourceDraft(String(ta.value || ''), s, raw, rect),
+      text: text, rect: rect, label: '笔记源码《' + noteTitle() + '》', raw: sourceDraft(String(ta.value || ''), s, raw, rect),
     });
   }
-
   function registerNoteSelection() {
     if (noteSelRegistered || !window.SelKit) return;
     noteSelRegistered = true;
     window.SelKit.register({
-      id: 'notes',
-      roots: () => readBoxes(),
-      maxText: 500,
-      capture: (range) => {
+      id: 'notes', roots: () => readBoxes(), maxText: 500, capture: (range) => {
         const pv = readBoxOf(range.commonAncestorContainer);
         if (!pv || !WS.current || !pv.contains(range.commonAncestorContainer)) return null;
         const raw = String(range.toString() || '').trim();
@@ -2086,25 +1916,17 @@
         if (!draft || !String(draft.quote || '').trim()) return null;
         return { text: draft.quote, rect: draft.rect || range.getBoundingClientRect(),
                  label: '笔记《' + noteTitle() + '》', raw: draft };
-      },
-      actions: [
-        { id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
+      }, actions: [{ id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
         { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
-        { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) },
-        { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
-      ],
+        { id: 'copy', label: '复制', icon: 'copy', primary: true, run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
+        { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) }, ],
     });
-
     // 编辑态：块编辑器是 contenteditable，SelKit 需要 allowEditable 才接管
     window.SelKit.register({
-      id: 'notes-edit',
-      allowEditable: true,
-      roots: () => {
+      id: 'notes-edit', allowEditable: true, roots: () => {
         const root = edNode();
         return (root && WS.current && !root.classList.contains('hidden')) ? [root] : [];
-      },
-      maxText: 500,
-      capture: (range) => {
+      }, maxText: 500, capture: (range) => {
         const root = edNode();
         if (!root || !WS.current || !root.contains(range.commonAncestorContainer)) return null;
         if (root.classList.contains('hidden')) return null;
@@ -2114,36 +1936,26 @@
         if (!draft || !draft.quote) return null;
         return { text: draft.quote, rect: draft.rect || range.getBoundingClientRect(),
                  label: '笔记《' + noteTitle() + '》（编辑）', raw: draft };
-      },
-      actions: [
-        { id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
+      }, actions: [{ id: 'ask', label: '提问', icon: 'chat', primary: true, run: (ctx) => noteAskOpen(ctx.raw, ctx.rect) },
         { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
-        { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) },
-        { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
-      ],
+        { id: 'copy', label: '复制', icon: 'copy', primary: true, run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
+        { id: 'anno', label: '批注', icon: 'pencil', run: (ctx) => showAnnoPop(ctx.raw, ctx.rect) }, ],
     });
-
     // 源码态：由 Monaco / textarea 主动调用 SelKit.show，不参与 DOM 选区匹配
     window.SelKit.register({
-      id: 'notes-source',
-      roots: () => [],
-      maxText: 1200,
-      capture: () => null,
-      actions: [
+      id: 'notes-source', roots: () => [], maxText: 1200, capture: () => null, actions: [
         { id: 'ask', label: '提问', icon: 'chat', primary: true,
           run: (ctx) => noteAskOpen(ctx.raw, ctx.rect, { persist: false }) },
         { id: 'quote', label: '引用', icon: 'note', primary: true, run: (ctx) => quoteNoteDraft(ctx.raw) },
-        { id: 'copy', label: '复制', icon: 'copy', run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
+        { id: 'copy', label: '复制', icon: 'copy', primary: true, run: (ctx) => copyPlainText(ctx.raw.copy_text || ctx.raw.quote) },
       ],
     });
   }
-
   function copyPlainText(text) {
     const t = String(text || '');
     if (!t) return;
     copyText(t).then((ok) => toast(ok ? '已复制' : '复制失败', ok ? undefined : 'error'));
   }
-
   async function quoteNoteDraft(draft) {
     if (!draft || !draft.quote) return;
     noteAnnoDraft = draft;
@@ -2156,7 +1968,6 @@
     if (input) input.focus();
     toast(isDockedOpen() ? '已引用到对话（笔记保持打开）' : '已引用到对话，直接提问即可');
   }
-
   function noteAskOpen(draft, rect, opts) {
     if (!draft || !String(draft.quote || '').trim()) return;
     if (!window.AskKit) { toast('问答面板未加载，请刷新页面', 'error'); return; }
@@ -2168,9 +1979,7 @@
       selection: { kind: 'note', text: draft.quote, prefix: draft.prefix, suffix: draft.suffix,
                    nth: draft.nth, title: noteTitle(), path: path },
       anchor: 'note:' + path + ':' + draft.nth + '|' + String(draft.quote || '').slice(0, 40),
-      label: '笔记《' + noteTitle() + '》', quote: draft.quote, title: '笔记问答',
-      rect: rect || draft.rect,
-      onQuote: (text) => {
+      label: '笔记《' + noteTitle() + '》', quote: draft.quote, title: '划词问答', rect: rect || draft.rect, onQuote: (text) => {
         if (typeof addQuote !== 'function') { toast('当前界面不支持引用', 'error'); return; }
         addQuote(text, '笔记问答《' + noteTitle() + '》');
         window.AskKit.close();
@@ -2187,7 +1996,6 @@
     if (o.persist !== false) ask.persist = (qa) => saveAskAsAnno(draft, path, qa);
     window.AskKit.open(ask);
   }
-
   function saveAskAsAnno(draft, path, qa) {
     return AnnoKit.save('note', {
       path: path, id: '', quote: draft.quote, prefix: draft.prefix, suffix: draft.suffix,
@@ -2200,20 +2008,14 @@
       return true;
     });
   }
-
   function ensureAnnoPop() {
     if (noteAnnoPop) return noteAnnoPop;
     const el = document.createElement('div');
     el.id = 'nt-anno-pop';
     el.className = 'nt-anno-pop hidden';
     el.innerHTML = '<div class="nt-anno-quote"></div>' +
-      '<textarea class="nt-anno-text" placeholder="写下你的批注…"></textarea>' +
-      '<div class="nt-anno-acts">' +
-        '<button class="ghost nt-anno-del hidden">删除</button>' +
-        '<span class="nt-anno-gap"></span>' +
-        '<button class="ghost nt-anno-cancel">取消</button>' +
-        '<button class="primary nt-anno-save">保存</button>' +
-      '</div>';
+      '<textarea class="nt-anno-text" placeholder="写下你的批注…"></textarea><div class="nt-anno-acts"><button class="ghost nt-anno-del hidden">删除</button><span class="nt-anno-gap"></span>' +
+        '<button class="ghost nt-anno-cancel">取消</button><button class="primary nt-anno-save">保存</button>' + '</div>';
     el.addEventListener('mousedown', (e) => e.stopPropagation());
     el.querySelector('.nt-anno-cancel').onclick = hideAnnoPop;
     el.querySelector('.nt-anno-save').onclick = saveAnnoPop;
@@ -2222,12 +2024,10 @@
     noteAnnoPop = el;
     return el;
   }
-
   function hideAnnoPop() {
     if (noteAnnoPop) noteAnnoPop.classList.add('hidden');
     noteAnnoDraft = null;
   }
-
   /* 批注悬停提示：按 Markdown 渲染，公式不再露出 $...$ 源码。
      原生 title 只能纯文本，所以换成自绘浮层（pointer-events: none，不挡点击）。 */
   function ensureAnnoTip() {
@@ -2241,18 +2041,14 @@
     document.addEventListener('scroll', hideAnnoTip, true);
     return noteAnnoTip;
   }
-
   function hideAnnoTip() {
     if (noteAnnoTip) noteAnnoTip.classList.add('hidden');
   }
-
   function showAnnoTip(a, anchor) {
     const tip = ensureAnnoTip();
     const src = String((a && a.comment) || '');
-    tip.innerHTML = '<div class="nt-anno-tip-head">批注</div>' +
-      '<div class="nt-anno-tip-body">' +
-      ((typeof safeRenderMarkdown === 'function') ? safeRenderMarkdown(src) : escapeHtml(src)) +
-      '</div>';
+    tip.innerHTML = '<div class="nt-anno-tip-head">批注</div>' + '<div class="nt-anno-tip-body">' +
+      ((typeof safeRenderMarkdown === 'function') ? safeRenderMarkdown(src) : escapeHtml(src)) + '</div>';
     tip.classList.remove('hidden');
     const w = tip.offsetWidth;
     const h = tip.offsetHeight;
@@ -2263,14 +2059,12 @@
     tip.style.left = left + 'px';
     tip.style.top = Math.max(8, top) + 'px';
   }
-
   function showAnnoPop(info, rect) {
     if (!info) return;
     hideAnnoTip();                       // 打开编辑弹层就收起悬停提示
     noteAnnoDraft = Object.assign({}, info);
     const pop = ensureAnnoPop();
-    pop.querySelector('.nt-anno-quote').textContent =
-      info.quote.length > 80 ? info.quote.slice(0, 80) + '…' : info.quote;
+    pop.querySelector('.nt-anno-quote').textContent = info.quote.length > 80 ? info.quote.slice(0, 80) + '…' : info.quote;
     pop.querySelector('.nt-anno-text').value = info.comment || '';
     pop.querySelector('.nt-anno-del').classList.toggle('hidden', !info.id);
     pop.classList.remove('hidden');
@@ -2284,15 +2078,13 @@
     pop.style.top = top + 'px';
     setTimeout(() => pop.querySelector('.nt-anno-text').focus(), 0);
   }
-
   async function saveAnnoPop() {
     const pop = noteAnnoPop;
     if (!pop || !noteAnnoDraft || !WS.current) return;
     const comment = pop.querySelector('.nt-anno-text').value.trim();
     if (!comment) { toast('批注内容不能为空'); return; }
     const r = await AnnoKit.save('note', {
-      path: WS.current, id: noteAnnoDraft.id || '',
-      quote: noteAnnoDraft.quote, prefix: noteAnnoDraft.prefix,
+      path: WS.current, id: noteAnnoDraft.id || '', quote: noteAnnoDraft.quote, prefix: noteAnnoDraft.prefix,
       suffix: noteAnnoDraft.suffix, nth: noteAnnoDraft.nth, comment: comment,
     });
     if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '')); return; }
@@ -2302,7 +2094,6 @@
     renderAnnos();
     toast('批注已保存');
   }
-
   async function deleteAnnoPop() {
     if (!noteAnnoDraft || !noteAnnoDraft.id || !WS.current) return;
     if (!(await AnnoKit.confirmDelete())) return;
@@ -2314,7 +2105,6 @@
     renderAnnos();
     toast('批注已删除');
   }
-
   function wireAnnotations() {
     const wrap = $0('#nt-edit-wrap');
     if (!wrap) return;
@@ -2347,7 +2137,6 @@
       if (noteAnnoPop) noteAnnoPop.classList.add('hidden');
     });
   }
-
   /* ---------------- 图谱 ---------------- */
   function drawGraph() {
     const el = $0('#nt-graph');
@@ -2378,8 +2167,7 @@
       const o = {
         id: n.id, label: missing ? (n.label + ' ?') : n.label, shape: 'dot',
         size: active ? 22 : (missing ? 12 : 16), borderWidth: 2,
-        font: { color: th.font, size: 13, strokeWidth: 3, strokeColor: th.labelBg },
-        color: missing
+        font: { color: th.font, size: 13, strokeWidth: 3, strokeColor: th.labelBg }, color: missing
           ? { background: th.warnSoft, border: th.warn, highlight: { background: th.warnSoft, border: th.warn },
               hover: { background: th.warnSoft, border: th.warn } }
           : (active ? activeColor : graphNodeColor(null, th)),
@@ -2390,8 +2178,7 @@
       return o;
     });
     const edges = g.edges.map((e) => ({
-      id: e.id, from: e.from, to: e.to,
-      color: { color: th.edge, highlight: th.edge, hover: th.edge },
+      id: e.id, from: e.from, to: e.to, color: { color: th.edge, highlight: th.edge, hover: th.edge },
       arrows: { to: { enabled: true, scaleFactor: 0.6 } }, width: 1.5,
     }));
     try {
@@ -2435,13 +2222,11 @@
       if (n.missing) return;
       try {
         WS.graphNet._ds.nodes.update({
-          id: n.id, size: n.id === path ? 22 : 16,
-          color: n.id === path ? activeColor : graphNodeColor(null, th),
+          id: n.id, size: n.id === path ? 22 : 16, color: n.id === path ? activeColor : graphNodeColor(null, th),
         });
       } catch (e) { /* 忽略 */ }
     });
   }
-
   /* ---------------- Markdown 纠错（复用 mdlint） ---------------- */
   function lintEnabled() {
     try { return localStorage.getItem(LINT_KEY) !== '0'; } catch (e) { return true; }
@@ -2482,12 +2267,8 @@
       const col = Math.max(1, it.col || 1);
       return {
         severity: it.severity === 'error' ? 8 : (it.severity === 'info' ? 1 : 4),
-        message: it.message + (it.rule ? '  [' + it.rule + ']' : ''),
-        source: 'markdown',
-        code: it.rule || '',
-        startLineNumber: it.line + 1,
-        startColumn: col,
-        endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
+        message: it.message + (it.rule ? '  [' + it.rule + ']' : ''), source: 'markdown', code: it.rule || '',
+        startLineNumber: it.line + 1, startColumn: col, endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
         endColumn: Math.max(col + 1, it.endCol || (col + 1)),
       };
     });
@@ -2513,17 +2294,14 @@
     const fixable = lintItems.filter((x) => x.fix).length;
     const head = '<div class="nt-lint-head"><b>⚠ ' + lintItems.length + '</b> 处问题' +
       (fixable ? '<button class="nt-lint-fix" data-lint-fix-all>全部修正（' + fixable + '）</button>' : '') +
-      '<button class="nt-lint-collapse" data-lint-collapse>' +
-      (lintCollapsed ? '展开' : '收起') + '</button></div>';
+      '<button class="nt-lint-collapse" data-lint-collapse>' + (lintCollapsed ? '展开' : '收起') + '</button></div>';
     if (lintCollapsed) { box.innerHTML = head; return; }
     box.innerHTML = head + '<div class="nt-lint-list">' + lintItems.map((it, i) => {
       const ico = it.severity === 'error' ? '✖' : (it.severity === 'warning' ? '⚠' : 'ⓘ');
       return '<div class="nt-lint-row ' + it.severity + '" data-lint-row="' + i + '">' +
-        '<span class="nt-lint-ico">' + ico + '</span>' +
-        '<span class="nt-lint-msg">' + escapeHtml(it.message) + '</span>' +
+        '<span class="nt-lint-ico">' + ico + '</span>' + '<span class="nt-lint-msg">' + escapeHtml(it.message) + '</span>' +
         '<span class="nt-lint-line">L' + (it.line + 1) + '</span>' +
-        (it.fix ? '<button class="nt-lint-fix-one" data-lint-fix="' + i + '" title="只修正这一条">修复</button>' : '') +
-        '</div>';
+        (it.fix ? '<button class="nt-lint-fix-one" data-lint-fix="' + i + '" title="只修正这一条">修复</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
   function lintGoto(it) {
@@ -2535,8 +2313,7 @@
       const endCol = Math.max(col + 1, it.endCol || (col + 1));
       srcEditor.revealLineInCenter(line);
       srcEditor.setSelection({
-        startLineNumber: line, startColumn: col,
-        endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
+        startLineNumber: line, startColumn: col, endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
         endColumn: endCol,
       });
       srcEditor.focus();
@@ -2566,7 +2343,6 @@
     updateStats();
     toast('已修正 ' + r.fixed + ' 处');
   }
-
   /* ---------------- 新建 / 重命名 / 移动 / 删除 ---------------- */
   async function newNote(pathArg, dir) {
     let path = pathArg;
@@ -2595,7 +2371,6 @@
     if (paneModes().indexOf('edit') < 0) setView('edit');
     if (editor) editor.focusBlock(0, false);
   }
-
   async function newFolder(parent) {
     const name = await appPrompt('新文件夹名称（可写 一级/二级）');
     if (!name || !name.trim()) return;
@@ -2611,7 +2386,6 @@
     renderTree();
     toast('已创建文件夹');
   }
-
   async function renamePath(path) {
     if (!path) return;
     if (findRow(path)) { beginRename(path); return; }
@@ -2620,26 +2394,21 @@
     if (!name || !name.trim() || name.trim() === cur) return;
     await applyRename(path, name.trim());
   }
-
   function moveNote(path) {
     movePaths([path]);
   }
-
   function deleteNote(path) {
     deletePaths([path]);
   }
-
   function deleteFolder(path) {
     deletePaths([path]);
   }
-
   function exportNote() {
     if (!WS.current) { toast('先打开一篇笔记'); return; }
     const name = noteTitle() + '.md';
     downloadText(currentMarkdown(), name, 'text/markdown;charset=utf-8');
     toast('已导出 ' + name);
   }
-
   /* ---------------- 快速打开 ---------------- */
   function quickOpen() {
     const pop = $0('#nt-quick');
@@ -2658,8 +2427,7 @@
   function quickActions() {
     const has = !!WS.current;
     const pinned = has && pins().indexOf(WS.current) >= 0;
-    return [
-      { kind: 'act', key: 'new', label: '新建笔记', hint: 'Ctrl+N' },
+    return [{ kind: 'act', key: 'new', label: '新建笔记', hint: 'Ctrl+N' },
       { kind: 'act', key: 'new-folder', label: '新建文件夹', hint: '' },
       { kind: 'act', key: 'save', label: '立即保存', hint: 'Ctrl+S' },
       { kind: 'act', key: 'rename', label: '重命名当前笔记', hint: 'F2', disabled: !has },
@@ -2670,8 +2438,7 @@
       { kind: 'act', key: 'split', label: '切换分栏', hint: '', disabled: !has },
       { kind: 'act', key: 'side', label: '显示 / 隐藏侧栏', hint: '', disabled: !has },
       { kind: 'act', key: 'export', label: '导出当前笔记', hint: '', disabled: !has },
-      { kind: 'act', key: 'delete', label: '删除当前笔记', hint: 'Delete', disabled: !has, danger: true },
-    ];
+      { kind: 'act', key: 'delete', label: '删除当前笔记', hint: 'Delete', disabled: !has, danger: true }, ];
   }
   function quickMatches(q) {
     const low = String(q || '').toLowerCase();
@@ -2737,14 +2504,12 @@
           escapeHtml(it.f.name) + '</b><span>' + escapeHtml(it.f.path) + '</span></div>';
       }
       return '<div class="nt-quick-row nt-quick-act' + on + (it.danger ? ' danger' : '') +
-        '" data-i="' + i + '"><b>' + escapeHtml(it.label) + '</b><span>' +
-        escapeHtml(it.hint || '操作') + '</span></div>';
+        '" data-i="' + i + '"><b>' + escapeHtml(it.label) + '</b><span>' + escapeHtml(it.hint || '操作') + '</span></div>';
     }).join('');
     box.querySelectorAll('.nt-quick-row').forEach((row) => {
       row.onclick = () => runQuickItem(list[Number(row.dataset.i)]);
     });
   }
-
   /* ---------------- 分栏拖拽 ---------------- */
   function wireSplitter(id, side) {
     const el = $0('#' + id);
@@ -2813,7 +2578,6 @@
       if (rw) shell.style.setProperty('--nt-right-w', rw + 'px');
     } catch (e) { /* 忽略 */ }
   }
-
   /* ---------------- 打开 / 关闭工作区 ---------------- */
   function showNoNote() {
     WS.openSeq += 1;
@@ -2844,7 +2608,6 @@
     renderDockFiles();
     updateRefNoteBtn();
   }
-
   /* ---------------- 停靠 / 全屏 ----------------
      默认停靠右侧：对话留在左边，笔记不挡路；全屏只作为「专注」。
      窄屏直接回退全屏，保证编辑区可用。 */
@@ -2852,37 +2615,30 @@
     const m = $0('#notes-modal');
     return !!m && !m.classList.contains('hidden');
   }
-
   function isDockedOpen() {
     const m = $0('#notes-modal');
     return !!m && !m.classList.contains('hidden') && m.classList.contains('notes-dock');
   }
-
   function dockCapable() {
     return !(window.matchMedia && window.matchMedia('(max-width: 900px)').matches);
   }
-
   function wantDock() {
     return dockCapable() && lsGet(DOCK_KEY, true) !== false;
   }
-
   function clampDockW(w) {
     const max = Math.max(DOCK_MIN, Math.min(760, window.innerWidth - 360));
     return Math.round(Math.max(DOCK_MIN, Math.min(Number(w) || 420, max)));
   }
-
   function applyDockWidth() {
     const w = clampDockW(lsGet(DOCKW_KEY, 420));
     document.documentElement.style.setProperty('--note-dock-w', w + 'px');
     return w;
   }
-
   function syncDockRoot() {
     const m = $0('#notes-modal');
     const on = !!m && !m.classList.contains('hidden') && m.classList.contains('notes-dock');
     document.documentElement.classList.toggle('notes-docked', on);
   }
-
   /* ---------------- 侧栏抽屉 / 格式菜单 ---------------- */
   function closeDrawers() {
     const body = $0('#notes-modal .notes-body');
@@ -2908,25 +2664,13 @@
     const lb = $0('#nt-left-toggle');
     if (lb) lb.setAttribute('aria-expanded', left ? 'true' : 'false');
   }
-
   const NB_MENUS = {
-    heading: [
-      { type: 'h1', label: '标题 1', hint: '# ' },
-      { type: 'h2', label: '标题 2', hint: '## ' },
-      { type: 'h3', label: '标题 3', hint: '### ' },
-      { type: 'p', label: '正文', hint: '无格式' },
-    ],
-    list: [
-      { type: 'ul', label: '无序列表', hint: '- ' },
-      { type: 'ol', label: '有序列表', hint: '1. ' },
-      { type: 'task', label: '待办', hint: '- [ ] ' },
-    ],
-    more: [
-      { type: 'quote', label: '引用', hint: '> ' },
+    heading: [{ type: 'h1', label: '标题 1', hint: '# ' }, { type: 'h2', label: '标题 2', hint: '## ' },
+      { type: 'h3', label: '标题 3', hint: '### ' }, { type: 'p', label: '正文', hint: '无格式' }, ], list: [
+      { type: 'ul', label: '无序列表', hint: '- ' }, { type: 'ol', label: '有序列表', hint: '1. ' },
+      { type: 'task', label: '待办', hint: '- [ ] ' }, ], more: [{ type: 'quote', label: '引用', hint: '> ' },
       { type: 'code', label: '代码块', hint: '```' },
-      { type: 'hr', label: '分割线', hint: '---' },
-      { cmd: 'wikilink', label: '插入双链', hint: '[[ ]]' },
-    ],
+      { type: 'hr', label: '分割线', hint: '---' }, { cmd: 'wikilink', label: '插入双链', hint: '[[ ]]' }, ],
   };
   function closeNbMenu() {
     const el = WS.menuEl;
@@ -2965,7 +2709,6 @@
     el._outside = (ev) => { if (!el.contains(ev.target) && ev.target !== anchor) closeNbMenu(); };
     document.addEventListener('pointerdown', el._outside, true);
   }
-
   function renderDockFiles() {
     const btn = $0('#nt-dock-file-btn');
     const name = $0('#nt-dock-file-name');
@@ -2973,10 +2716,8 @@
     name.textContent = WS.current ? noteTitleOf(WS.current) : '选择笔记';
     btn.title = WS.current || '切换笔记';
   }
-
   /* ---------------- 停靠态的紧凑切换菜单（置顶 / 最近 / 搜索全部 / 新建） ---------------- */
   let dockPickOutside = null;
-
   function closeDockPick() {
     const el = $0('#nt-dock-pick');
     if (el) el.classList.add('hidden');
@@ -2985,13 +2726,11 @@
       dockPickOutside = null;
     }
   }
-
   function dockPickRow(f) {
     const on = f.path === WS.current ? ' on' : '';
     return '<button type="button" class="nt-dock-row' + on + '" role="menuitem" data-path="'
       + escapeHtml(f.path) + '">' + icon('note') + '<span>' + escapeHtml(f.name) + '</span></button>';
   }
-
   function openDockPick() {
     const el = $0('#nt-dock-pick');
     const btn = $0('#nt-dock-file-btn');
@@ -3001,8 +2740,7 @@
     const byPath = {};
     files.forEach((f) => { byPath[f.path] = f; });
     const pinList = pins().filter((p) => byPath[p]).map((p) => byPath[p]);
-    const recentList = recents()
-      .filter((p) => byPath[p] && pins().indexOf(p) < 0)
+    const recentList = recents().filter((p) => byPath[p] && pins().indexOf(p) < 0)
       .map((p) => byPath[p]).slice(0, 6);
     const rows = [];
     if (pinList.length) {
@@ -3013,9 +2751,7 @@
       rows.push('<div class="nt-dock-group">最近</div>');
       recentList.forEach((f) => rows.push(dockPickRow(f)));
     }
-    if (!pinList.length && !recentList.length) {
-      files.slice(0, 6).forEach((f) => rows.push(dockPickRow(f)));
-    }
+    if (!pinList.length && !recentList.length) files.slice(0, 6).forEach((f) => rows.push(dockPickRow(f)));
     if (files.length) rows.push('<div class="nt-dock-sep"></div>');
     rows.push('<button type="button" class="nt-dock-row" role="menuitem" data-act="all">'
       + icon('search') + '<span>搜索全部…</span></button>');
@@ -3040,7 +2776,6 @@
     };
     document.addEventListener('pointerdown', dockPickOutside, true);
   }
-
   function applyDock(docked) {
     const m = $0('#notes-modal');
     if (!m) return;
@@ -3061,16 +2796,13 @@
     if (on) {
       // 右侧只留一个主面板：笔记停靠会盖住搜索侧栏 / 检查器，先收起来
       if (typeof closeSearchPanel === 'function') closeSearchPanel();
-      if (window.uiShell && typeof window.uiShell.closeInspector === 'function') {
-        window.uiShell.closeInspector();
-      }
+      if (window.uiShell && typeof window.uiShell.closeInspector === 'function') window.uiShell.closeInspector();
     }
     if (on) applyDockWidth();
     else document.documentElement.style.removeProperty('--note-dock-w');
     renderDockFiles();
     syncDockRoot();
   }
-
   function wireDockResize() {
     const h = $0('#nt-dock-resize');
     if (!h || h._wired) return;
@@ -3085,8 +2817,7 @@
       const up = () => {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
-        const cur = parseInt(getComputedStyle(document.documentElement)
-          .getPropertyValue('--note-dock-w'), 10);
+        const cur = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--note-dock-w'), 10);
         if (cur) lsSet(DOCKW_KEY, cur);
       };
       document.addEventListener('pointermove', move);
@@ -3097,7 +2828,6 @@
       applyDockWidth();
     });
   }
-
   /** 记录笔记面板的阅读位置（关面板时调用）。 */
   function captureNotesView() {
     const top = (sel) => {
@@ -3113,19 +2843,11 @@
     }
     const ed = edNode();
     return {
-      current: WS.current,
-      tab: WS.tab,
-      tree: top('#nt-tree'),
-      hits: top('#nt-hits'),
-      outline: top('#nt-outline'),
-      backlinks: top('#nt-backlinks'),
-      annos: top('#nt-annos'),
-      edit: ed ? ed.scrollTop : 0,
-      read: readBoxes().map((b) => b.scrollTop),
-      src: src,
+      current: WS.current, tab: WS.tab, tree: top('#nt-tree'), hits: top('#nt-hits'), outline: top('#nt-outline'),
+      backlinks: top('#nt-backlinks'), annos: top('#nt-annos'), edit: ed ? ed.scrollTop : 0,
+      read: readBoxes().map((b) => b.scrollTop), src: src,
     };
   }
-
   /** 恢复笔记面板的阅读位置；当前笔记已变（用户主动打开别的笔记）时不恢复。 */
   function applyNotesView(mem) {
     if (!mem || !notesVisible() || mem.current !== WS.current) return false;
@@ -3150,7 +2872,6 @@
     }
     return true;
   }
-
   /** 打开后分几拍恢复：字体 / 图片 / Monaco 迟到会改变可滚动高度。 */
   function restoreNotesView(mem) {
     if (!mem) return;
@@ -3162,27 +2883,26 @@
     run();
     [80, 240, 600].forEach((d) => setTimeout(run, d));
   }
-
   async function openNotesModal() {
+    // 笔记样式按需加载（首屏不解析 notes.css）；失败不阻塞打开
+    if (typeof window.gmLoadGroup === 'function') {
+      try { await window.gmLoadGroup('notes-css'); } catch (e) { /* 忽略 */ }
+    }
     if (!editor) {
       editor = window.NoteBlocks.mount(edNode(), {
-        onChange: onEditorChange,
-        onWikiLink: (name) => {
+        onChange: onEditorChange, onWikiLink: (name) => {
           const p = resolveNotePath(name);
           if (p) openNote(p);
           else {
             const clean = String(name || '').replace(/[\\/:*?"<>|]/g, '').trim();
             if (clean) newNote(clean + '.md');
           }
-        },
-        onSaveNow: () => saveNoteNow(),
-        askWikiLink: () => appPrompt('双链到哪篇笔记？（输入标题）'),
+        }, onSaveNow: () => saveNoteNow(), askWikiLink: () => appPrompt('双链到哪篇笔记？（输入标题）'),
         askLink: () => appPrompt('链接地址（https://…）'),
         wikiSearch: (q) => {
           const low = String(q || '').toLowerCase();
           return flatten(WS.tree).map((f) => ({ name: noteTitleOf(f.path), path: f.path }))
-            .filter((it) => !low || it.name.toLowerCase().indexOf(low) >= 0)
-            .slice(0, 8);
+            .filter((it) => !low || it.name.toLowerCase().indexOf(low) >= 0).slice(0, 8);
         },
       });
       window.notesBlockEditor = editor;
@@ -3221,18 +2941,14 @@
       if (notesViewMem.current === WS.current) restoreNotesView(notesViewMem);
       else notesViewMem = null;           // 主动打开了别的笔记：旧位置不再适用
     }
-    if (!docked && paneModes().indexOf('edit') >= 0 && editor) {
-      setTimeout(() => editor.focusBlock(0, true), 60);
-    }
+    if (!docked && paneModes().indexOf('edit') >= 0 && editor) setTimeout(() => editor.focusBlock(0, true), 60);
   }
-
   async function closeNotesModal() {
     // 先确认能落盘：保存失败时给一次明确选择，避免静默丢掉未保存的修改
     const saved = await flushSave();
     if (!saved) {
       const leave = typeof appConfirm === 'function'
-        ? await appConfirm('当前笔记保存失败，关闭会丢失未保存的修改。仍要关闭吗？',
-          { okText: '丢弃并关闭', danger: true })
+        ? await appConfirm('当前笔记保存失败，关闭会丢失未保存的修改。仍要关闭吗？', { okText: '丢弃并关闭', danger: true })
         : false;
       if (!leave) return;
     }
@@ -3259,19 +2975,16 @@
       if (WS.graphNet) { try { WS.graphNet.destroy(); } catch (e) { /* 忽略 */ } WS.graphNet = null; }
     });
   }
-
   /* 兼容旧调用：edit → 编辑，其它 → 阅读 */
   function setNoteMode(mode) {
     setView(mode === 'edit' ? 'edit' : 'reading');
   }
-
   /* ---------------- 对话 ⇄ 笔记：显式捕获 / 来源回链 ----------------
      只有用户点「记入笔记 / 参考整篇」才发生数据流动：
      对话内容被显式追加到笔记；笔记内容被显式加入本轮引用。
      两边都不是实时同步，删除任何一边也不会级联删除另一边。 */
   let capOutside = null;
   let capSyncTimer = 0;
-
   function closeCapturePop() {
     const el = document.getElementById('nt-cap-pop');
     if (el) el.remove();
@@ -3280,9 +2993,7 @@
       capOutside = null;
     }
   }
-
   const CAPTURE_MAX = 30000;
-
   function capturePop(text, meta) {
     text = String(text || '').trim();
     if (!text) return toast('先选中一段内容', 'error');
@@ -3294,34 +3005,22 @@
     }
     const question = String(meta.question || '').trim();
     closeCapturePop();
-
     const el = document.createElement('div');
     el.id = 'nt-cap-pop';
     el.className = 'nt-cap';
     const current = WS.current;
-    el.innerHTML =
-      '<div class="nt-cap-head">' + icon('note') + '记入笔记</div>' +
+    el.innerHTML = '<div class="nt-cap-head">' + icon('note') + '记入笔记</div>' +
       (question ? '<label class="nt-cap-pair"><input type="checkbox" class="nt-cap-with-q" checked>' +
         ' 连同上一条提问</label>' : '') +
-      '<textarea class="nt-cap-thought" placeholder="我的想法（可选）"></textarea>' +
-      '<div class="nt-cap-acts">' +
+      '<textarea class="nt-cap-thought" placeholder="我的想法（可选）"></textarea><div class="nt-cap-acts">' +
         (current ? '<button type="button" data-t="current">' + icon('note') +
           '当前笔记《' + escapeHtml(noteTitle()) + '》</button>' : '') +
         '<button type="button" data-t="inbox">' + icon('folder') + '今日学习收件箱</button>' +
         '<button type="button" data-t="new">' + icon('file-plus') + '新建笔记…</button>' +
-      '</div>' +
-      '<div class="nt-cap-new hidden">' +
-        '<input type="text" class="nt-cap-new-title" placeholder="新笔记标题">' +
-        '<select class="nt-cap-new-dir" aria-label="选择保存文件夹"></select>' +
-        '<div class="nt-cap-new-acts">' +
-          '<button type="button" class="nt-cap-new-ok">创建并记入</button>' +
-          '<button type="button" class="nt-cap-new-cancel">返回</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="nt-cap-hint">只在你点选后写入一次；笔记与对话各自独立。' +
+      '</div><div class="nt-cap-new hidden"><input type="text" class="nt-cap-new-title" placeholder="新笔记标题"><select class="nt-cap-new-dir" aria-label="选择保存文件夹"></select><div class="nt-cap-new-acts">' +
+          '<button type="button" class="nt-cap-new-ok">创建并记入</button><button type="button" class="nt-cap-new-cancel">返回</button></div></div><div class="nt-cap-hint">只在你点选后写入一次；笔记与对话各自独立。' +
         (clipped ? ' 内容较长，已截断到 3 万字。' : '') + '</div>';
     document.body.appendChild(el);
-
     const place = () => {
       const r = meta.rect;
       const w = el.offsetWidth || 300;
@@ -3334,7 +3033,6 @@
       el.style.top = top + 'px';
     };
     place();
-
     // 默认落点：优先上次用过的；没有记录时停靠模式默认「当前笔记」，否则「今日收件箱」。
     // 按钮加「默认」标记并聚焦，回车即可写入，连续整理时不用每次重新选。
     const lastTarget = String(lsGet(CAP_TARGET_KEY, '') || '');
@@ -3347,14 +3045,12 @@
         try { defBtn.focus(); } catch (e) { /* 忽略 */ }
       }, 0);
     }
-
     el.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
       closeCapturePop();
     });
-
     capOutside = (ev) => {
       if (el.contains(ev.target)) return;
       // 从旁注卡片点「记入笔记」打开的浮层：回到卡片里看回答时不要顺手关掉它
@@ -3362,7 +3058,6 @@
       closeCapturePop();
     };
     document.addEventListener('pointerdown', capOutside, true);
-
     const collectBody = () => {
       const thought = el.querySelector('.nt-cap-thought').value.trim();
       // 「连同上一条提问」：把问答拼成一段再写入；超长只截尾部，弹层里已提示
@@ -3372,7 +3067,6 @@
       if (body.length > CAPTURE_MAX) body = body.slice(0, CAPTURE_MAX);
       return { body, thought, nextMeta: Object.assign({}, meta, { with_question: withQ }) };
     };
-
     const showNewForm = async () => {
       const actsEl = el.querySelector('.nt-cap-acts');
       const formEl = el.querySelector('.nt-cap-new');
@@ -3393,8 +3087,7 @@
           WS.tree = r.tree;
         }
       } catch (e) { /* 失败就用现有树 */ }
-      const dirs = allDirPaths(tree)
-        .sort((a, b) => String(a).localeCompare(String(b), 'zh-Hans-CN',
+      const dirs = allDirPaths(tree).sort((a, b) => String(a).localeCompare(String(b), 'zh-Hans-CN',
           { numeric: true, sensitivity: 'base' }));
       dirEl.innerHTML = '<option value="">根目录（不分类）</option>'
         + dirs.map((d) => '<option value="' + escapeHtml(d) + '">' + escapeHtml(d)
@@ -3436,7 +3129,6 @@
       };
       setTimeout(() => { try { titleEl.focus(); } catch (e) { /* 忽略 */ } }, 0);
     };
-
     el.querySelectorAll('[data-t]').forEach((b) => {
       b.onclick = () => {
         const target = b.dataset.t;
@@ -3446,23 +3138,19 @@
         }
         const picked = collectBody();
         if (target === 'current' || target === 'inbox') lsSet(CAP_TARGET_KEY, target);
-        doCapture(picked.body, picked.nextMeta, target, target === 'current' ? current : '',
-          '', picked.thought, '');
+        doCapture(picked.body, picked.nextMeta, target, target === 'current' ? current : '', '', picked.thought, '');
       };
     });
   }
-
   async function doCapture(text, meta, target, path, title, thought, dir) {
     if (target === 'current' && WS.current) {
       const saved = await flushSave();
       if (!saved) return false;          // 保存失败就别再往文件里追加，免得覆盖未保存内容
     }
     const r = await api('/api/notes/capture', {
-      target: target, path: path || '', title: title || '', dir: dir || '',
-      text: text, note: thought || '',
+      target: target, path: path || '', title: title || '', dir: dir || '', text: text, note: thought || '',
       session_id: meta.session_id || '', session_title: meta.session_title || '',
-      msg_index: meta.msg_index, role: meta.role || '', whole: !!meta.whole,
-      with_question: !!meta.with_question,
+      msg_index: meta.msg_index, role: meta.role || '', whole: !!meta.whole, with_question: !!meta.with_question,
     });
     if (!r || !r.ok) {
       toast('写入失败：' + ((r && r.error) || ''), 'error');
@@ -3479,7 +3167,6 @@
       : (r.updated ? '已更新笔记里的这条摘录' : '已记入《' + (r.title || '笔记') + '》'));
     return true;
   }
-
   function paintCaptures(sid, items) {
     const chat = document.getElementById('chat');
     if (!chat) return;
@@ -3498,8 +3185,7 @@
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'msg-note-chip';
-      chip.innerHTML = icon('note') + '<span>已记入笔记' +
-        (list.length > 1 ? ' · ' + list.length : '') + '</span>';
+      chip.innerHTML = icon('note') + '<span>已记入笔记' + (list.length > 1 ? ' · ' + list.length : '') + '</span>';
       chip.title = list.map((x) => '《' + (x.note_title || x.note_path) + '》').join('\n');
       chip.onclick = () => {
         if (list[0] && window.notesOpen) window.notesOpen(list[0].note_path);
@@ -3507,7 +3193,6 @@
       acts.insertBefore(chip, acts.firstChild);
     });
   }
-
   async function syncCaptures(sid, force) {
     sid = String(sid || '');
     if (!sid) return;
@@ -3522,7 +3207,6 @@
     const now = String((state.sessions && state.sessions.current) || '');
     if (now === sid) paintCaptures(sid, r.items || []);
   }
-
   function scheduleCaptureSync() {
     clearTimeout(capSyncTimer);
     capSyncTimer = setTimeout(() => {
@@ -3530,7 +3214,6 @@
       if (sid) syncCaptures(sid);
     }, 300);
   }
-
   function updateRefNoteBtn() {
     const btn = $0('#btn-ref-note');
     if (!btn) return;
@@ -3538,7 +3221,6 @@
     btn.classList.toggle('hidden', !show);
     if (show) btn.title = '把《' + noteTitle() + '》整篇作为参考，随下一条消息一起发送';
   }
-
   function quoteWholeNote() {
     if (!WS.current) return toast('还没有打开笔记', 'error');
     if (typeof addQuote !== 'function') return toast('当前界面不支持引用', 'error');
@@ -3547,13 +3229,11 @@
     addQuote(md, '笔记《' + noteTitle() + '》');
     toast(md.length > 4000 ? '已加入整篇笔记（超出 4000 字的部分已截断）' : '已加入整篇笔记');
   }
-
   /* ---------------- 事件绑定 ---------------- */
   function bindNotesEvents() {
     if (bindNotesEvents._done) return;
     bindNotesEvents._done = true;
     cleanupLegacyDrafts();
-
     $0('#btn-notes').onclick = () => openNotesModal();
     $0('#btn-close-notes').onclick = () => closeNotesModal();
     // 用户主动滚动 / 点按 / 按键后，立即停止「恢复位置」的延迟校准
@@ -3611,12 +3291,10 @@
       e.preventDefault();
       e.stopPropagation();
       const u = new URL(a.getAttribute('href'), location.origin);
-      window.openChatAtMessage(u.searchParams.get('session') || '',
-        Number(u.searchParams.get('msg')));
+      window.openChatAtMessage(u.searchParams.get('session') || '', Number(u.searchParams.get('msg')));
     });
     const refBtn = $0('#btn-ref-note');
     if (refBtn) refBtn.onclick = () => quoteWholeNote();
-
     $$0('.nt-view-switch button').forEach((btn) => {
       btn.onclick = () => {
         const mode = btn.id.replace('nt-view-', '');
@@ -3638,9 +3316,7 @@
       renderTree();
     };
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('#nt-sort') && !e.target.closest('#nt-sort-pop')) {
-        $0('#nt-sort-pop').classList.add('hidden');
-      }
+      if (!e.target.closest('#nt-sort') && !e.target.closest('#nt-sort-pop')) $0('#nt-sort-pop').classList.add('hidden');
     });
     $0('#nt-collapse-all').onclick = () => {
       WS.openDirs.clear();
@@ -3652,7 +3328,6 @@
     if (sl) sl.onchange = () => setSplitSide('left', sl.value);
     if (sr) sr.onchange = () => setSplitSide('right', sr.value);
     $$0('#notes-modal .ntab').forEach((t) => { t.onclick = () => switchTab(t.dataset.ntab); });
-
     $0('#nt-lint').onclick = () => {
       const next = !lintEnabled();
       try { localStorage.setItem(LINT_KEY, next ? '1' : '0'); } catch (e) { /* 忽略 */ }
@@ -3681,7 +3356,6 @@
       const row = e.target.closest('[data-lint-row]');
       if (row) lintGoto(lintItems[Number(row.dataset.lintRow)]);
     });
-
     $0('#nt-search').addEventListener('input', (e) => {
       clearTimeout(WS.searchTimer);
       const q = e.target.value.trim();
@@ -3695,7 +3369,6 @@
         row.classList.toggle('filtered', !hit);
       });
     });
-
     $0('#nt-search').addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -3711,8 +3384,7 @@
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        WS.hitIndex = Math.max(0, Math.min(hits.length - 1,
-          WS.hitIndex + (e.key === 'ArrowDown' ? 1 : -1)));
+        WS.hitIndex = Math.max(0, Math.min(hits.length - 1, WS.hitIndex + (e.key === 'ArrowDown' ? 1 : -1)));
         paintHitActive();
       } else if (e.key === 'Enter') {
         e.preventDefault();
@@ -3721,7 +3393,6 @@
         if (hit) { openNote(hit.dataset.note); $0('#nt-hits').classList.add('hidden'); }
       }
     });
-
     const ta = taNode();
     if (ta) {
       ta.addEventListener('input', onSourceInput);
@@ -3733,12 +3404,9 @@
       ta.addEventListener('select', () => showTextareaSelection(ta));
       ta.addEventListener('mouseup', () => setTimeout(() => showTextareaSelection(ta), 0));
       ta.addEventListener('keyup', (e) => {
-        if (e.shiftKey || ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A'))) {
-          showTextareaSelection(ta);
-        }
+        if (e.shiftKey || ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A'))) showTextareaSelection(ta);
       });
     }
-
     const tool = $0('#nb-toolbar');
     if (tool) {
       tool.addEventListener('mousedown', (e) => e.preventDefault());  // 不抢编辑器焦点
@@ -3779,12 +3447,9 @@
     });
     $0('#nb-toolbar').addEventListener('focusin', syncToolbarState);
     $0('#nb-toolbar').addEventListener('click', syncToolbarState);
-
     // 大纲跟随滚动高亮
     $0('#nt-edit-wrap').addEventListener('scroll', scheduleOutlineActive, true);
-
     // 预览里的双链由 wireAnnotations 在 #nt-edit-wrap 上统一代理
-
     // 快速打开：输入 / 方向键 / 回车
     const qi = $0('#nt-quick-input');
     if (qi) {
@@ -3812,11 +3477,9 @@
     $0('#nt-quick').addEventListener('mousedown', (e) => {
       if (e.target === $0('#nt-quick')) closeQuick();
     });
-
     wireSplitter('nt-splitter-left', 'left');
     wireSplitter('nt-splitter-right', 'right');
     wireAnnotations();
-
     // 版本历史弹窗
     const verBtn = $0('#nt-versions');
     if (verBtn) verBtn.addEventListener('click', openVersions);
@@ -3832,7 +3495,6 @@
     }
     const saveStateEl = $0('#nt-save');
     if (saveStateEl) saveStateEl.addEventListener('click', () => { if (WS.current) saveNoteNow(); });
-
     // 多标签 / 多窗口保存通知；断网重试与切走前的即时落盘
     setupNotesSync();
     window.addEventListener('online', () => {
@@ -3841,7 +3503,6 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && WS.current && WS.dirty) saveNoteNow();
     });
-
     // 快捷键：全屏时全局生效；停靠时只有焦点在笔记内（或笔记浮层内）才生效
     document.addEventListener('keydown', (e) => {
       const modal = $0('#notes-modal');
@@ -3855,15 +3516,9 @@
         || ($0('#nt-dock-pick') && !$0('#nt-dock-pick').classList.contains('hidden')));
       if (docked && !inNotes && !inOverlay && !(e.key === 'Escape' && overlayOpen)) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault(); quickOpen(); return;
-      }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
-        e.preventDefault(); saveNoteNow(); return;
-      }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') {
-        e.preventDefault(); newNote(); return;
-      }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quickOpen(); return; }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveNoteNow(); return; }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newNote(); return; }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setView(paneModes().indexOf('source') >= 0 ? 'edit' : 'source');
@@ -3876,9 +3531,7 @@
         if (document.getElementById('nt-cap-pop')) { e.preventDefault(); closeCapturePop(); return; }
         if (WS.menuEl) { e.preventDefault(); closeNbMenu(); return; }
         const dockPick = $0('#nt-dock-pick');
-        if (dockPick && !dockPick.classList.contains('hidden')) {
-          e.preventDefault(); closeDockPick(); return;
-        }
+        if (dockPick && !dockPick.classList.contains('hidden')) { e.preventDefault(); closeDockPick(); return; }
         const pick = $0('#nt-pick');
         if (pick && !pick.classList.contains('hidden')) { closePicker(null); return; }
         const sortPop = $0('#nt-sort-pop');
@@ -3898,23 +3551,15 @@
       }
     });
   }
-
   function showMoreMenu(anchor) {
     const box = ensureCtx();
     const has = !!WS.current;
-    const items = [
-      { k: 'new-note', label: '新建笔记' },
-      { k: 'new-folder', label: '新建文件夹' },
-      { k: 'rename', label: '重命名当前笔记', disabled: !has },
-      { k: 'move', label: '移动当前笔记…', disabled: !has },
-      { k: 'versions', label: '版本历史与对比', disabled: !has },
-      { k: 'export', label: '导出 Markdown', disabled: !has },
-      { k: 'delete', label: '删除当前笔记', danger: true, disabled: !has },
-    ];
-    box.innerHTML = items.map((it) =>
-      '<button type="button" class="nt-ctx-item' + (it.danger ? ' danger' : '') +
-      (it.disabled ? ' disabled' : '') + '" data-k="' + it.k + '">' +
-      escapeHtml(it.label) + '</button>').join('');
+    const items = [{ k: 'new-note', label: '新建笔记' }, { k: 'new-folder', label: '新建文件夹' },
+      { k: 'rename', label: '重命名当前笔记', disabled: !has }, { k: 'move', label: '移动当前笔记…', disabled: !has },
+      { k: 'versions', label: '版本历史与对比', disabled: !has }, { k: 'export', label: '导出 Markdown', disabled: !has },
+      { k: 'delete', label: '删除当前笔记', danger: true, disabled: !has }, ];
+    box.innerHTML = items.map((it) => '<button type="button" class="nt-ctx-item' + (it.danger ? ' danger' : '') +
+      (it.disabled ? ' disabled' : '') + '" data-k="' + it.k + '">' + escapeHtml(it.label) + '</button>').join('');
     const r = anchor.getBoundingClientRect();
     box.style.left = Math.min(r.right - 190, window.innerWidth - 200) + 'px';
     box.style.top = Math.round(r.bottom + 6) + 'px';
@@ -3933,7 +3578,6 @@
       };
     });
   }
-
   /* ---------------- 对外接口（保持旧名字） ---------------- */
   window.notesOpen = async function (rel) {
     await openNotesModal();
@@ -3957,7 +3601,6 @@
   window.notesCapture = capturePop;
   window.notesSyncCaptures = syncCaptures;
   window.notesScheduleCaptures = scheduleCaptureSync;
-
   /* 来源块回链：停靠时留在笔记里，全屏时先收起笔记再定位消息。 */
   window.openChatAtMessage = async function (sid, msgIndex) {
     if (!sid) return;
@@ -3966,9 +3609,7 @@
     }
     if (typeof window.selectSession === 'function') await window.selectSession(sid);
     const n = Number(msgIndex);
-    if (Number.isFinite(n) && typeof window.ssFocusMessage === 'function') {
-      await window.ssFocusMessage(n, '');
-    }
+    if (Number.isFinite(n) && typeof window.ssFocusMessage === 'function') await window.ssFocusMessage(n, '');
   };
   window.notesToggleView = () => {
     const hasSource = paneModes().indexOf('source') >= 0;

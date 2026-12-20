@@ -1,9 +1,7 @@
 /**
  * 共享类型：只描述当前已迁移的数据结构，随迁移推进逐步补齐。
  */
-
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
-
 interface MessageDoc {
   name?: string;
   size?: number;
@@ -12,7 +10,6 @@ interface MessageDoc {
   text?: string;
   [k: string]: unknown;
 }
-
 export interface Message {
   role?: string;
   content?: unknown;
@@ -25,7 +22,6 @@ export interface Message {
   qmarks?: unknown;
   [k: string]: unknown;
 }
-
 export interface Session {
   id: string;
   title?: string;
@@ -52,14 +48,12 @@ export interface Session {
   summary_at?: number;
   [k: string]: unknown;
 }
-
 export interface SessionsIndex {
   current?: string;
   order?: string[];
   deleted?: string[];
   saved_at?: number;
 }
-
 export interface NoteNode {
   type: "dir" | "file";
   name: string;
@@ -68,13 +62,11 @@ export interface NoteNode {
   size?: number;
   mtime?: number;
 }
-
 export interface KbListItem {
   id: string;
   name?: string;
   [k: string]: unknown;
 }
-
 export interface KbFile {
   id: string;
   name?: string;

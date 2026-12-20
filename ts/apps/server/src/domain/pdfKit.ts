@@ -6,9 +6,7 @@
  */
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-
 type Dict = Record<string, unknown>;
-
 /** pdfkit 的最小类型（@types/pdfkit 的模块导出是实例，不能直接 new）。 */
 export interface PdfDoc {
   page: { width: number; height: number };
@@ -34,48 +32,32 @@ export interface PdfDoc {
   bufferedPageRange(): { start: number; count: number };
   switchToPage(n: number): unknown;
 }
-
 export type PdfCtor = new (opts?: Dict) => PdfDoc;
-
 export interface PdfFonts {
   body: string;
   head: string;
 }
-
-export const CJK_BODY_FONT_CANDIDATES = [
-  "C:/Windows/Fonts/Deng.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-  "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-  "/System/Library/Fonts/Supplemental/Songti.ttc",
-  "/System/Library/Fonts/PingFang.ttc",
-];
-export const CJK_HEAD_FONT_CANDIDATES = [
-  "C:/Windows/Fonts/Dengb.ttf",
-  "C:/Windows/Fonts/simhei.ttf",
-  ...CJK_BODY_FONT_CANDIDATES,
-];
-
+export const CJK_BODY_FONT_CANDIDATES = ["C:/Windows/Fonts/Deng.ttf", "C:/Windows/Fonts/simhei.ttf",
+  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+  "/System/Library/Fonts/Supplemental/Songti.ttc", "/System/Library/Fonts/PingFang.ttc", ];
+export const CJK_HEAD_FONT_CANDIDATES = ["C:/Windows/Fonts/Dengb.ttf", "C:/Windows/Fonts/simhei.ttf",
+  ...CJK_BODY_FONT_CANDIDATES, ];
 export function firstExisting(paths: string[]): string {
   for (const p of paths) if (existsSync(p)) return p;
   return "";
 }
-
 /** 当前机器是否有可用的中文字体（CI 的精简镜像可能没有）。 */
 export function hasCjkFont(): boolean {
   return !!firstExisting(CJK_BODY_FONT_CANDIDATES);
 }
-
 /** 选择正文 / 标题中文字体；缺正文字体时返回 null，由调用方抛各自领域的错误。 */
 export function pickCjkFonts(): PdfFonts | null {
   const body = firstExisting(CJK_BODY_FONT_CANDIDATES);
   if (!body) return null;
   return { body, head: firstExisting(CJK_HEAD_FONT_CANDIDATES) || body };
 }
-
 const nodeRequire = createRequire(import.meta.url);
 let pdfCtorCache: PdfCtor | null = null;
-
 /** 运行时加载 pdfkit；没装依赖时抛调用方给出的错误，而不是崩在 import 阶段。 */
 export function loadPdfKit(missingError: () => Error): PdfCtor {
   if (pdfCtorCache) return pdfCtorCache;

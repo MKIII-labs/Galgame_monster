@@ -1,15 +1,11 @@
 'use strict';
-
 /* 笔记版本对比：逐行差异（LCS）。纯函数，不依赖 DOM，便于单独测试。
    大文件（超过 maxLines）退化为逐行配对，避免 DP 占用过多内存。 */
-
 (function () {
   if (window.NoteDiff) return;
-
   function splitLines(text) {
     return String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
   }
-
   function naiveDiff(a, b) {
     const rows = [];
     const n = Math.max(a.length, b.length);
@@ -23,7 +19,6 @@
     }
     return rows;
   }
-
   /**
    * @param {string} oldText 旧版本
    * @param {string} newText 当前版本
@@ -68,6 +63,5 @@
     while (j < m) { rows.push({ type: 'add', text: b[j] }); j += 1; }
     return { rows, truncated: false };
   }
-
   window.NoteDiff = { diffLines };
 })();

@@ -12,14 +12,11 @@ import { stripFence } from "./llm/json.ts";
 import { build as buildDiff } from "./diffview.ts";
 import { resolvePath, SandboxError } from "./agent/sandbox.ts";
 import { ensureUndoLoaded, undoOldContent } from "./agent/undoStore.ts";
-
 type Dict = Record<string, unknown>;
-
 const MAX_DIFF_CHARS = 60000;
 const MAX_FILE_DIFF = 12000;
 const REVIEW_MAX_TOKENS = 1600;
 const MESSAGE_MAX_TOKENS = 240;
-
 function readText(p: string): string {
   try {
     return readFileSync(p).toString("utf8");
@@ -27,7 +24,6 @@ function readText(p: string): string {
     return "";
   }
 }
-
 /** 把 hunk 结构转成紧凑的 unified 文本（只保留真正增删的行）。 */
 export function hunksText(d: Dict, limit = MAX_FILE_DIFF): string {
   const out: string[] = [];
@@ -47,7 +43,6 @@ export function hunksText(d: Dict, limit = MAX_FILE_DIFF): string {
   }
   return out.join("\n").slice(0, limit);
 }
-
 /** 按审阅队列收集 AI 改动，返回 {ok,label,text,files,skipped}。 */
 export function aiDiff(sandbox: unknown, sid: unknown, itemsIn: unknown): Dict {
   ensureUndoLoaded(String(sid ?? ""));
@@ -84,8 +79,7 @@ export function aiDiff(sandbox: unknown, sid: unknown, itemsIn: unknown): Dict {
   }
   if (!files.length) {
     return {
-      ok: false, error: "没有可审查的改动（快照可能已过期）",
-      label: "", text: "", files: [], skipped,
+      ok: false, error: "没有可审查的改动（快照可能已过期）", label: "", text: "", files: [], skipped,
     };
   }
   const label = `AI 改动 · ${files.length} 个文件`;
@@ -96,7 +90,6 @@ export function aiDiff(sandbox: unknown, sid: unknown, itemsIn: unknown): Dict {
     ok: true, error: "", label, text: text.slice(0, MAX_DIFF_CHARS), files, skipped,
   };
 }
-
 /** 从模型输出里抠出 JSON 对象；失败返回 null。 */
 function jsonObject(text: unknown): Dict | null {
   const t = stripFence(text);
@@ -110,14 +103,12 @@ function jsonObject(text: unknown): Dict | null {
     return null;
   }
 }
-
 /** mermaid 源码：去掉围栏和常见的前后噪声。 */
 function cleanFlow(flow: unknown): string {
   let t = stripFence(flow);
   t = t.replace(/^\s*(?:```)?mermaid\s*/i, "");
   return t.trim();
 }
-
 /** 把模型输出解析成 {summary, risks, flow}；格式坏了也不报错。 */
 export function parseReview(raw: unknown): Dict {
   const obj = jsonObject(raw);
@@ -128,16 +119,12 @@ export function parseReview(raw: unknown): Dict {
   let rawRisks: unknown = obj["risks"] ?? [];
   if (typeof rawRisks === "string") rawRisks = [rawRisks];
   const arr = Array.isArray(rawRisks) ? (rawRisks as unknown[]) : [];
-  const list = arr
-    .map((x: unknown) => String(x ?? "").trim())
+  const list = arr.map((x: unknown) => String(x ?? "").trim())
     .filter((x: string) => x);
   return {
-    summary: summary || "（模型没有返回摘要）",
-    risks: list.slice(0, 8),
-    flow: cleanFlow(obj["flow"] ?? ""),
+    summary: summary || "（模型没有返回摘要）", risks: list.slice(0, 8), flow: cleanFlow(obj["flow"] ?? ""),
   };
 }
-
 function reviewPrompt(label: unknown, diffText: string): Dict[] {
   const sys = "你是代码审阅助手。下面是一组改动（- 是删除行，+ 是新增行）。"
     + "请用中文给出：\n"
@@ -149,12 +136,8 @@ function reviewPrompt(label: unknown, diffText: string): Dict[] {
     + "严格只输出 JSON，不要 Markdown 围栏："
     + '{"summary": "...", "risks": ["..."], "flow": "flowchart TD\\n  A[入口] --> B[处理]"}';
   const user = `范围：${String(label || "改动")}\n\n${diffText}`;
-  return [
-    { role: "system", content: sys },
-    { role: "user", content: user },
-  ];
+  return [{ role: "system", content: sys }, { role: "user", content: user }, ];
 }
-
 /** 请求一次审阅，返回 {ok, summary, risks, flow, error}。 */
 export async function review(label: unknown, diffIn: unknown): Promise<Dict> {
   const text = String(diffIn ?? "").trim();
@@ -172,15 +155,13 @@ export async function review(label: unknown, diffIn: unknown): Promise<Dict> {
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel,
-      messages: reviewPrompt(label, text.slice(0, MAX_DIFF_CHARS)),
+      apiKey, apiUrl, apiModel, messages: reviewPrompt(label, text.slice(0, MAX_DIFF_CHARS)),
       maxTokens: REVIEW_MAX_TOKENS, source: "ide-review",
       timeoutSec: 120, tries: 1, useCache: false, temperature: 0.2, useLight: false,
     });
   } catch (e) {
     return {
-      ok: false, summary: "", risks: [], flow: "",
-      error: String((e as Error).message).slice(0, 200),
+      ok: false, summary: "", risks: [], flow: "", error: String((e as Error).message).slice(0, 200),
     };
   }
   const out = parseReview(raw);
@@ -188,12 +169,8 @@ export async function review(label: unknown, diffIn: unknown): Promise<Dict> {
   out["error"] = "";
   return out;
 }
-
 /** 根据 diff 生成一条 Git 提交信息（返回 [message, error]）。 */
-export async function commitMessage(
-  diffIn: unknown,
-  history: unknown = "",
-): Promise<[string, string]> {
+export async function commitMessage(diffIn: unknown, history: unknown = "",): Promise<[string, string]> {
   const text = String(diffIn ?? "").trim();
   if (!text) return ["", "没有可提交的改动"];
   const [apiKey, apiUrl, apiModel] = getApiConf("chat");
@@ -206,11 +183,7 @@ export async function commitMessage(
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel,
-      messages: [
-        { role: "system", content: sys },
-        { role: "user", content: user },
-      ],
+      apiKey, apiUrl, apiModel, messages: [{ role: "system", content: sys }, { role: "user", content: user }, ],
       maxTokens: MESSAGE_MAX_TOKENS, source: "git-message",
       timeoutSec: 60, tries: 1, useCache: false, temperature: 0.2, useLight: false,
     });

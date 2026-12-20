@@ -3,34 +3,21 @@
  * 本阶段只做「读 + 重建」，写入留给落到 TS 的聊天链路。
  */
 import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  renameSync,
-  statSync,
+  appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT, cloneContainers } from "@gm/shared";
 import { isDict } from "@gm/shared/util";
-
+import { logStorageFailure } from "./logger.ts";
 const SID_RE = /[^A-Za-z0-9_-]/g;
 const MAX_BYTES = 64 * 1024 * 1024;
 const LAST_CAP = 64;
-const MSG_FIELDS = ["blocks", "timing", "usage", "end_reason", "interrupted",
-  "plan", "sources", "memory", "ctx_cut", "_progress", "run_meta"];
-
 export function safeSid(sid: unknown): string {
   return String(sid ?? "").trim().replace(SID_RE, "_").slice(0, 80);
 }
-
 export function eventPathOf(sid: string): string {
   return resolve(SESSIONS_ROOT, safeSid(sid), "events.jsonl");
 }
-
 function tailTs(path: string): number {
   let size: number;
   try {
@@ -64,7 +51,6 @@ function tailTs(path: string): number {
   }
   return 0;
 }
-
 /** 事件流最后一条的时间戳；没有事件文件返回 0。 */
 export function latestTs(sid: string): number {
   const path = eventPathOf(sid);
@@ -75,12 +61,10 @@ export function latestTs(sid: string): number {
   }
   return 0;
 }
-
 interface Event {
   type?: string;
   [k: string]: unknown;
 }
-
 function apply(evt: Event, s: Record<string, unknown>, messages: Array<Record<string, unknown>>): void {
   const typ = evt["type"];
   const asInt = (v: unknown, fallback = 0): number => {
@@ -98,8 +82,7 @@ function apply(evt: Event, s: Record<string, unknown>, messages: Array<Record<st
       }
       break;
     }
-    case "session/created":
-    case "session/meta": {
+    case "session/created": case "session/meta": {
       const fields = (typ === "session/created" ? evt["session"] : evt["fields"]) as
         | Record<string, unknown>
         | undefined;
@@ -169,11 +152,9 @@ function apply(evt: Event, s: Record<string, unknown>, messages: Array<Record<st
       messages.splice(keep);
       break;
     }
-    default:
-      break;
+    default: break;
   }
 }
-
 /** 从事件流重建会话快照；没有事件文件返回 null。 */
 export function rebuild(sid: string): Record<string, unknown> | null {
   const path = eventPathOf(sid);
@@ -198,40 +179,31 @@ export function rebuild(sid: string): Record<string, unknown> | null {
       } catch {
         continue;
       }
-      if (evt && typeof evt === "object" && !Array.isArray(evt)) {
-        apply(evt as Event, s, messages);
-      }
+      if (evt && typeof evt === "object" && !Array.isArray(evt)) apply(evt as Event, s, messages);
     }
   }
   s["messages"] = messages;
   return s;
 }
-
 /** 按 session_events 的规则在内存里重放一组事件（事件压缩的自检用）。 */
 export function replayEvents(events: unknown[]): Record<string, unknown> {
   const s: Record<string, unknown> = {};
   const messages: Array<Record<string, unknown>> = [];
   for (const evt of events ?? []) {
-    if (evt && typeof evt === "object" && !Array.isArray(evt)) {
-      apply(evt as Event, s, messages);
-    }
+    if (evt && typeof evt === "object" && !Array.isArray(evt)) apply(evt as Event, s, messages);
   }
   s["messages"] = messages;
   return s;
 }
-
 // ============================================================
 // 写入：diff + append（对齐 session_events.py 的 record / diff）
 // ============================================================
-
 type Dict = Record<string, unknown>;
-
 /** 每个会话「上一次落库时的快照」（LRU 上限 64） */
 const LAST = new Map<string, Dict>();
 /** 事件序号：微秒时间戳（< 2^53，可与 Python 的纳秒序号共存并保持单调） */
 const SEQ = new Map<string, number>();
 let seqCounter = 0;
-
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -246,11 +218,9 @@ function jsonEqual(a: unknown, b: unknown): boolean {
   }
   return false;
 }
-
 function sameField(oldObj: Dict, newObj: Dict, key: string): boolean {
   return jsonEqual(oldObj[key] ?? null, newObj[key] ?? null);
 }
-
 function nextSeq(sid: string): number {
   const base = Date.now() * 1000 + (seqCounter++ % 1000);
   const last = SEQ.get(sid) ?? 0;
@@ -258,25 +228,6 @@ function nextSeq(sid: string): number {
   SEQ.set(sid, n);
   return n;
 }
-
-function sig(s: Dict): unknown[] {
-  const msgs = (s["messages"] as unknown[]) ?? [];
-  const last = isDict(msgs[msgs.length - 1]) ? (msgs[msgs.length - 1] as Dict) : {};
-  const blocks = (last["blocks"] as unknown[]) ?? [];
-  const lastBlock = isDict(blocks[blocks.length - 1]) ? (blocks[blocks.length - 1] as Dict) : {};
-  return [
-    s["title"] ?? null,
-    s["summary_upto"] ?? null,
-    String(s["summary"] ?? "").length,
-    s["updated_at"] ?? null,
-    msgs.length,
-    String(last["content"] ?? "").length,
-    ((last["tools"] as unknown[]) ?? []).length,
-    blocks.length,
-    String(lastBlock["text"] ?? "").length,
-  ];
-}
-
 function setLast(sid: string, snap: Dict): void {
   LAST.delete(sid);
   LAST.set(sid, snap);
@@ -286,22 +237,18 @@ function setLast(sid: string, snap: Dict): void {
     LAST.delete(first.value);
   }
 }
-
 /** 登记当前内存快照：进程启动加载后调用，第一次落库才能算出正确增量。 */
 export function seedLast(s: unknown): void {
   if (!isDict(s) || !s["id"]) return;
   setLast(String(s["id"]), cloneContainers(s) as Dict);
 }
-
 export function dropLast(sid: unknown): void {
   const key = String(sid ?? "").trim();
   if (!key) return;
   LAST.delete(key);
   SEQ.delete(key);
 }
-
-function blocksEvents(i: number, oldBlocks: unknown, newBlocks: unknown):
-  Array<[string, Dict]> | null {
+function blocksEvents(i: number, oldBlocks: unknown, newBlocks: unknown): Array<[string, Dict]> | null {
   const ob = (oldBlocks as unknown[]) ?? [];
   const nb = (newBlocks as unknown[]) ?? [];
   const n = Math.min(ob.length, nb.length);
@@ -312,14 +259,11 @@ function blocksEvents(i: number, oldBlocks: unknown, newBlocks: unknown):
     }
     return nb.length === ob.length ? [] : null;
   }
-  if (nb.length === ob.length && n >= 1
-      && [...Array(n - 1).keys()].every((k) => jsonEqual(ob[k], nb[k]))) {
+  if (nb.length === ob.length && n >= 1 && [...Array(n - 1).keys()].every((k) => jsonEqual(ob[k], nb[k]))) {
     const a = ob[n - 1];
     const b = nb[n - 1];
-    if (isDict(a) && isDict(b)
-        && Object.keys(a).length === Object.keys(b).length
-        && Object.keys(a).every((k) => k in b)
-        && a["kind"] === b["kind"]) {
+    if (isDict(a) && isDict(b) && Object.keys(a).length === Object.keys(b).length
+        && Object.keys(a).every((k) => k in b) && a["kind"] === b["kind"]) {
       const at = String(a["text"] ?? "");
       const bt = String(b["text"] ?? "");
       if (bt.startsWith(at) && bt.length > at.length) {
@@ -329,7 +273,6 @@ function blocksEvents(i: number, oldBlocks: unknown, newBlocks: unknown):
   }
   return null;
 }
-
 function msgEvents(i: number, oldMsg: Dict, newMsg: Dict): Array<[string, Dict]> {
   const out: Array<[string, Dict]> = [];
   const oc = String(oldMsg["content"] ?? "");
@@ -340,7 +283,6 @@ function msgEvents(i: number, oldMsg: Dict, newMsg: Dict): Array<[string, Dict]>
     out.push(["message/replace", { index: i, message: newMsg }]);
     return out;
   }
-
   const ot = (oldMsg["tools"] as unknown[]) ?? [];
   const nt = (newMsg["tools"] as unknown[]) ?? [];
   if (nt.length > ot.length && ot.every((v, k) => jsonEqual(v, nt[k]))) {
@@ -348,11 +290,13 @@ function msgEvents(i: number, oldMsg: Dict, newMsg: Dict): Array<[string, Dict]>
   } else if (!jsonEqual(ot, nt)) {
     out.push(["message/patch", { index: i, fields: { tools: nt } }]);
   }
-
+  // 消息上的其它字段全部参与 diff（旧白名单会漏掉 images/docs/refs/quotes/versions/traj_turn 等）
   const fields: Dict = {};
-  for (const k of MSG_FIELDS) {
-    if (k === "blocks") continue;
-    if (!sameField(oldMsg, newMsg, k)) fields[k] = newMsg[k] ?? null;
+  const skip = new Set(["content", "tools", "blocks"]);
+  const keys = new Set([...Object.keys(oldMsg), ...Object.keys(newMsg)]);
+  for (const k of keys) {
+    if (skip.has(k)) continue;
+    if (!sameField(oldMsg, newMsg, k)) fields[k] = k in newMsg ? newMsg[k] : null;
   }
   if (Object.keys(fields).length) out.push(["message/patch", { index: i, fields }]);
   if (!jsonEqual(oldMsg["blocks"] ?? null, newMsg["blocks"] ?? null)) {
@@ -362,7 +306,6 @@ function msgEvents(i: number, oldMsg: Dict, newMsg: Dict): Array<[string, Dict]>
   }
   return out;
 }
-
 /** 算出把 old 会话变成 new 需要的事件列表（old 为 null 表示新建）。 */
 export function diff(oldSess: Dict | null, newSess: Dict): Array<[string, Dict]> {
   if (!isDict(newSess) || !newSess["id"]) return [];
@@ -372,9 +315,7 @@ export function diff(oldSess: Dict | null, newSess: Dict): Array<[string, Dict]>
   if (!old) {
     evs.push(["session/created", {
       session: {
-        id: newSess["id"] ?? null,
-        title: newSess["title"] ?? null,
-        created_at: newSess["created_at"] ?? null,
+        id: newSess["id"] ?? null, title: newSess["title"] ?? null, created_at: newSess["created_at"] ?? null,
         updated_at: newSess["updated_at"] ?? null,
       },
     }]);
@@ -389,7 +330,6 @@ export function diff(oldSess: Dict | null, newSess: Dict): Array<[string, Dict]>
     if (Object.keys(fields).length) evs.push(["session/meta", { fields }]);
     oldMsgs = (old["messages"] as unknown[]) ?? [];
   }
-
   const newMsgs = (newSess["messages"] as unknown[]) ?? [];
   if (newMsgs.length < oldMsgs.length) {
     evs.push(["message/truncate", { keep: newMsgs.length }]);
@@ -403,8 +343,7 @@ export function diff(oldSess: Dict | null, newSess: Dict): Array<[string, Dict]>
   });
   return evs;
 }
-
-function rotate(path: string): void {
+function rotate(path: string, sid = ""): void {
   try {
     if (statSync(path).size < MAX_BYTES) return;
   } catch {
@@ -413,10 +352,9 @@ function rotate(path: string): void {
   try {
     renameSync(path, path.replace(/\.jsonl$/, ".1.jsonl"));
   } catch (err) {
-    console.log(`[事件] 滚动失败（继续追加原文件）：${(err as Error).message}`);
+    logStorageFailure("events_rotate", err, sid ? { sid } : {});
   }
 }
-
 function appendEvents(sid: string, evs: Array<[string, Dict]>, ts: number): void {
   const path = eventPathOf(sid);
   mkdirSync(dirname(path), { recursive: true });
@@ -424,55 +362,52 @@ function appendEvents(sid: string, evs: Array<[string, Dict]>, ts: number): void
     const item: Dict = { ts, seq: nextSeq(sid), type, ...data };
     return JSON.stringify(item) + "\n";
   }).join("");
-  rotate(path);
+  rotate(path, sid);
   appendFileSync(path, lines, "utf8");
 }
-
 /** 无条件追加一条完整基线（迁移 / 缓存丢失后对账用）；返回事件 ts。 */
 function appendBaseline(s: Dict): number {
   if (!isDict(s) || !s["id"]) return 0;
   const sid = String(s["id"]);
   const snap = cloneContainers(s) as Dict;
-  setLast(sid, cloneContainers(s) as Dict);
   const ts = Date.now() / 1000;
   try {
     const path = eventPathOf(sid);
     mkdirSync(dirname(path), { recursive: true });
-    rotate(path);
+    rotate(path, sid);
     appendFileSync(path, JSON.stringify({ ts, seq: nextSeq(sid), type: "session/baseline", session: snap }) + "\n", "utf8");
+    setLast(sid, snap);
     return ts;
   } catch (err) {
-    console.log(`[事件] 基线写入失败：${(err as Error).message}`);
+    logStorageFailure("events_baseline", err, { sid });
     return 0;
   }
 }
-
 /** 把一次落库的变化追加到事件日志；返回最后一条事件的 ts（没写返回 0）。 */
 export function record(s: unknown): number {
+  let sid = "";
   try {
     if (!isDict(s) || !s["id"]) return 0;
-    const sid = String(s["id"]);
+    sid = String(s["id"]);
     const old = LAST.get(sid);
-    if (old && jsonEqual(sig(old), sig(s))) return 0;
     const snap = cloneContainers(s) as Dict;
-    setLast(sid, snap);
     if (!old) {
-      const path = eventPathOf(sid);
-      if (existsSync(path) || existsSync(path.replace(/\.jsonl$/, ".1.jsonl"))) return 0;
+      // LRU 淘汰或重启后首次写入：追加一条完整基线，不能因为磁盘已有旧事件就静默跳过
       return appendBaseline(snap);
     }
+    // diff 已经逐字段 / 逐消息比较（全量深比较）；不再先额外做一遍 jsonEqual 判等，
+    // 大会话一次落库省掉一整次几十 MB 的重复扫描。
     const evs = diff(old, snap);
     if (!evs.length) return 0;
+    setLast(sid, snap);
     const now = Date.now() / 1000;
     appendEvents(sid, evs, now);
     return now;
   } catch (err) {
-    console.log(`[事件] 写入失败（不影响主流程）：${(err as Error).message}`);
+    logStorageFailure("events", err, sid ? { sid } : {});
     return 0;
   }
 }
-
 export function recordAll(rows: unknown[]): void {
   for (const s of rows ?? []) record(s);
 }
-

@@ -16,49 +16,31 @@
  * 语义排序：本地向量模型就绪时（domain/embed.ts，Python 辅助进程）追加
  * query ↔ title+snippet 余弦；模型缺失 / 关闭配置时回退纯词法。
  */
-
 import * as embed from "./embed.ts";
 import { loadConfig } from "./config.ts";
 import { asStr } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
-const TRACK_PARAMS = new Set([
-  "fbclid", "gclid", "yclid", "msclkid", "igshid", "mc_cid", "mc_eid",
-  "ref_src", "ref_url", "spm", "scm", "from_source", "share_token",
-]);
-
+const TRACK_PARAMS = new Set(["fbclid", "gclid", "yclid", "msclkid", "igshid", "mc_cid", "mc_eid",
+  "ref_src", "ref_url", "spm", "scm", "from_source", "share_token", ]);
 /** 命中即给较高权威分（官方文档 / 规范 / 代码站） */
-const AUTH_HIGH = [
-  "docs.python.org", "developer.mozilla.org", "nodejs.org", "react.dev",
+const AUTH_HIGH = ["docs.python.org", "developer.mozilla.org", "nodejs.org", "react.dev",
   "vuejs.org", "rust-lang.org", "go.dev", "learn.microsoft.com",
   "docs.github.com", "kubernetes.io", "postgresql.org", "sqlite.org",
   "w3.org", "ietf.org", "rfc-editor.org", "docs.oracle.com", "dev.mysql.com",
-  "help.aliyun.com", "docs.pingcap.com", "support.huaweicloud.com",
-  "docs.aws.amazon.com",
-];
-const AUTH_MED = [
-  "github.com", "stackoverflow.com", "arxiv.org", "wikipedia.org",
+  "help.aliyun.com", "docs.pingcap.com", "support.huaweicloud.com", "docs.aws.amazon.com", ];
+const AUTH_MED = ["github.com", "stackoverflow.com", "arxiv.org", "wikipedia.org",
   "python.org", "mozilla.org", "openai.com", "anthropic.com", "deepseek.com",
-  "readthedocs.io", "npmjs.com", "pypi.org", "crates.io",
-  "cloud.tencent.com", "developer.aliyun.com", "segmentfault.com",
+  "readthedocs.io", "npmjs.com", "pypi.org", "crates.io", "cloud.tencent.com", "developer.aliyun.com", "segmentfault.com",
 ];
-const AUTH_LOW = [
-  "baijiahao.baidu.com", "hao123.com", "zhidao.baidu.com", "51cto.com",
-];
-const NEWS_HOSTS = [
-  "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "nytimes.com",
+const AUTH_LOW = ["baijiahao.baidu.com", "hao123.com", "zhidao.baidu.com", "51cto.com", ];
+const NEWS_HOSTS = ["reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "nytimes.com",
   "theguardian.com", "wsj.com", "bloomberg.com", "cnbc.com", "finance.sina.com.cn",
-  "caixin.com", "thepaper.cn", "36kr.com", "jiemian.com", "ithome.com",
-];
-
+  "caixin.com", "thepaper.cn", "36kr.com", "jiemian.com", "ithome.com", ];
 const CJK_RE = /[\u4e00-\u9fff]{2,}/g;
 const LATIN_RE = /[a-z0-9][a-z0-9_+.#-]{1,}/g;
-
 function round4(v: number): number {
   return Math.round(v * 10000) / 10000;
 }
-
 /** URL 的主机名（小写）；解析失败返回空串。 */
 export function hostOf(url: unknown): string {
   try {
@@ -67,7 +49,6 @@ export function hostOf(url: unknown): string {
     return "";
   }
 }
-
 /** 去掉 tracking 参数 / 片段 / www / 末尾斜杠 / AMP 后缀，做去重键。 */
 export function canonicalUrl(url: unknown): string {
   const s = asStr(url).trim();
@@ -80,8 +61,7 @@ export function canonicalUrl(url: unknown): string {
   }
   let host = u.hostname.toLowerCase();
   if (host.startsWith("www.")) host = host.slice(4);
-  if (u.port && !((u.protocol === "http:" && u.port === "80")
-    || (u.protocol === "https:" && u.port === "443"))) {
+  if (u.port && !((u.protocol === "http:" && u.port === "80") || (u.protocol === "https:" && u.port === "443"))) {
     host += ":" + u.port;
   }
   let path = u.pathname.replace(/\/+$/, "") || "/";
@@ -98,14 +78,12 @@ export function canonicalUrl(url: unknown): string {
   const scheme = u.protocol.replace(/:$/, "") || "https";
   return `${scheme}://${host}${path}${qs ? "?" + qs : ""}`;
 }
-
 function dedupeKey(url: unknown, title: unknown = ""): string {
   const c = canonicalUrl(url);
   if (c) return c.replace(/^https?:\/\//i, "");
   const t = asStr(title).trim().toLowerCase().replace(/\s+/g, " ");
   return t ? "title:" + t.slice(0, 120) : "";
 }
-
 /** 查询词集合：拉丁词 + 中文二字片段（不依赖分词器）。 */
 export function queryTerms(query: unknown): Set<string> {
   const s = asStr(query).toLowerCase();
@@ -117,7 +95,6 @@ export function queryTerms(query: unknown): Set<string> {
   }
   return terms;
 }
-
 function authority(url: unknown, intent = ""): number {
   const h = hostOf(url);
   if (!h) return 0;
@@ -129,7 +106,6 @@ function authority(url: unknown, intent = ""): number {
   if (h.endsWith(".org")) return 0.15;
   return 0;
 }
-
 /** 标题命中权重最高，摘要次之，域名再次；返回 0–1。 */
 function coverage(item: Dict, terms: Set<string>): number {
   if (!terms.size) return 0.5;
@@ -145,7 +121,6 @@ function coverage(item: Dict, terms: Set<string>): number {
   const denom = Math.max(1, Math.min(terms.size, 12));
   return Math.min(1, hit / denom);
 }
-
 function parseDate(value: unknown): Date | null {
   const s = asStr(value).trim();
   if (!s) return null;
@@ -158,16 +133,13 @@ function parseDate(value: unknown): Date | null {
     const n = Number.parseInt(m[1], 10);
     const unit = m[2].toLowerCase();
     const days: Record<string, number> = {
-      hour: 1 / 24, hours: 1 / 24, day: 1, days: 1,
-      week: 7, weeks: 7, month: 30, months: 30,
-      year: 365, years: 365,
+      hour: 1 / 24, hours: 1 / 24, day: 1, days: 1, week: 7, weeks: 7, month: 30, months: 30, year: 365, years: 365,
     };
     return new Date(now - n * (days[unit] ?? 0) * 86400000);
   }
   const dt = new Date(s.replace("Z", "+00:00"));
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
-
 function freshnessScore(item: Dict, intent: string, freshness: string): number {
   const dt = parseDate(item["published_at"] ?? item["last_updated"]);
   if (dt === null) return intent === "fresh" || intent === "news" ? 0.45 : 0.5;
@@ -184,7 +156,6 @@ function freshnessScore(item: Dict, intent: string, freshness: string): number {
   if (age <= 365) return 0.7;
   return 0.4;
 }
-
 function structureScore(item: Dict, terms: Set<string>): number {
   const title = asStr(item["title"]);
   const snippet = asStr(item["snippet"]);
@@ -196,7 +167,6 @@ function structureScore(item: Dict, terms: Set<string>): number {
   if (terms.size && [...terms].some((t) => head.includes(t))) score += 0.2; // BLUF
   return Math.min(1, score);
 }
-
 function sourceType(item: Dict, intent: string): number {
   const h = hostOf(item["url"]);
   if (!h) return 0;
@@ -205,15 +175,10 @@ function sourceType(item: Dict, intent: string): number {
     if (all.some((x) => h === x || h.endsWith("." + x))) return 1;
     return h.endsWith(".io") || h.endsWith(".dev") || h.endsWith(".org") ? 0.3 : 0;
   }
-  if (intent === "fresh" || intent === "news") {
-    return NEWS_HOSTS.some((x) => h === x || h.endsWith("." + x)) ? 0.8 : 0;
-  }
-  if (intent === "academic") {
-    return h.endsWith(".edu") || h.endsWith(".org") || h === "arxiv.org" ? 1 : 0.2;
-  }
+  if (intent === "fresh" || intent === "news") return NEWS_HOSTS.some((x) => h === x || h.endsWith("." + x)) ? 0.8 : 0;
+  if (intent === "academic") return h.endsWith(".edu") || h.endsWith(".org") || h === "arxiv.org" ? 1 : 0.2;
   return 0;
 }
-
 /** 按 canonical URL（没有 URL 时按标题）去重，保留先出现的一条。 */
 export function dedupe(items: unknown[]): Dict[] {
   const out: Dict[] = [];
@@ -235,21 +200,17 @@ export function dedupe(items: unknown[]): Dict[] {
   }
   return out;
 }
-
 /**
  * 本地向量相似度（对齐 Python 的 _semantic_scores）：
  * query 全文（≤600 字）与 title+snippet（≤800 字）的余弦。
  * 模型未就绪 / 关闭配置 / 调用失败时返回 null，排序回退纯词法。
  */
-export async function semanticScoresAsync(
-  queries: unknown[], rows: Dict[],
-): Promise<number[] | null> {
+export async function semanticScoresAsync(queries: unknown[], rows: Dict[],): Promise<number[] | null> {
   try {
     if (loadConfig()["search_semantic_rank"] === false) return null;
     if (!embed.modelReady()) return null;
     const qtext = (queries ?? []).map((q) => String(q ?? "")).join(" ").slice(0, 600).trim();
-    const texts = rows.map((it) => (
-      String(it["title"] ?? "") + " " + String(it["snippet"] ?? "")
+    const texts = rows.map((it) => (String(it["title"] ?? "") + " " + String(it["snippet"] ?? "")
     ).slice(0, 800));
     if (!qtext || !texts.length) return null;
     const vecs = await embed.embedTexts([qtext, ...texts]);
@@ -260,20 +221,13 @@ export async function semanticScoresAsync(
     return null;
   }
 }
-
 /**
  * 按相关性 / 权威 / 时效 / 结构 / 多样性排序；不丢结果。
  *
  * semantic=false 强制纯词法；传 number[] 可注入外部相似度（对齐 Python 可选参数）。
  */
-export function rankHits(
-  items: unknown[],
-  queries: unknown[],
-  intent = "general",
-  freshness = "",
-  maxItems: number | null = null,
-  semantic: number[] | false | null = null,
-): Dict[] {
+export function rankHits(items: unknown[], queries: unknown[], intent = "general", freshness = "",
+  maxItems: number | null = null, semantic: number[] | false | null = null,): Dict[] {
   const terms = new Set<string>();
   for (const q of queries ?? []) {
     for (const t of queryTerms(q)) terms.add(t);
@@ -338,7 +292,6 @@ export function rankHits(
   }
   return maxItems ? picked.slice(0, maxItems) : picked;
 }
-
 /**
  * 给「引擎链换源」用的廉价质量分：0 = 明显跑题，1 = 高度相关。
  * 查询词太少（如单字 / 纯符号）时无法判断，直接给 1，避免误换源。

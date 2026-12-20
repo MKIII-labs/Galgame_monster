@@ -23,58 +23,40 @@ import * as trace from "../computer/trace.ts";
 import { cleanSandbox } from "../agent.ts";
 import { isDict } from "@gm/shared/util";
 import { intOf as intOr } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 /** 工具结果：桌面路径返回 Promise，外部命令桥同步返回。 */
 type ComputerText = string | Promise<string>;
-
 export interface CommandResult {
   status: number | null;
   stdout: string;
   stderr: string;
   error?: Error;
 }
-
 export type CommandRunner = (cmd: string, args: string[], input: string) => CommandResult;
-
 /** 异步命令执行器：审批预判用，不阻塞事件循环。 */
-type AsyncCommandRunner = (
-  cmd: string, args: string[], input: string,
-) => Promise<CommandResult>;
-
+type AsyncCommandRunner = (cmd: string, args: string[], input: string,) => Promise<CommandResult>;
 export interface ComputerDeps {
   /** 外部控制命令；缺省读环境变量 GM_COMPUTER_CMD。 */
   command?: string;
   /** 可替换的命令执行器（测试注入）。 */
   runner?: CommandRunner;
 }
-
 interface AsyncComputerDeps extends ComputerDeps {
   /** 可替换的异步命令执行器（测试注入）。 */
   asyncRunner?: AsyncCommandRunner;
 }
-
 const COMPUTER_CMD_ENV = "GM_COMPUTER_CMD";
-
 export const spawnCommandRunner: CommandRunner = (cmd, args, input) => {
   const res = spawnSync(cmd, args, {
-    input,
-    encoding: "utf8",
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024,
+    input, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024,
   });
   return {
-    status: res.status,
-    stdout: String(res.stdout ?? ""),
-    stderr: String(res.stderr ?? ""),
+    status: res.status, stdout: String(res.stdout ?? ""), stderr: String(res.stderr ?? ""),
     error: res.error as Error | undefined,
   };
 };
-
 /** 异步执行器：stdin 写一行 JSON，采集一行 JSON；超时按失败处理。 */
-export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) =>
-  new Promise((resolve) => {
+export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) => new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -86,8 +68,7 @@ export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) =>
     let child: ChildProcess;
     try {
       child = spawn(cmd, args, {
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (e) {
       finish({ status: null, stdout: "", stderr: "", error: e as Error });
@@ -100,8 +81,7 @@ export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) =>
         /* 进程已退出 */
       }
       finish({
-        status: -1, stdout, stderr,
-        error: new Error("judge 命令超时"),
+        status: -1, stdout, stderr, error: new Error("judge 命令超时"),
       });
     }, 60000);
     child.stdout?.setEncoding("utf8");
@@ -122,15 +102,11 @@ export const spawnCommandRunnerAsync: AsyncCommandRunner = (cmd, args, input) =>
       /* 管道已关闭 */
     }
   });
-
 /** 外部控制命令的参数（工具名；负载走 stdin）。 */
 function computerArgs(name: string): string[] {
   return [name];
 }
-
-function invokeComputer(
-  name: string, payload: Dict, deps: ComputerDeps,
-): Dict {
+function invokeComputer(name: string, payload: Dict, deps: ComputerDeps,): Dict {
   const cmd = String(deps.command || process.env[COMPUTER_CMD_ENV] || "").trim();
   if (!cmd) {
     throw new Error(`TS 版浏览器 Computer Use 尚未迁移；请设置 ${COMPUTER_CMD_ENV}`);
@@ -151,43 +127,30 @@ function invokeComputer(
     throw new Error("控制命令没有返回合法 JSON");
   }
 }
-
 function failText(e: unknown): string {
   return "❌ Computer Use 出错：" + ((e as Error)?.message ?? String(e));
 }
-
 /** 桌面后端返回 Promise；异常统一转成可读文本，不向上抛。 */
 function guardText(p: Promise<string>): Promise<string> {
   return p.catch(failText);
 }
-
 /** 桌面窗口编号：只有 w1 / w2 … 这种 target 才走桌面后端。 */
 function isDesktopTarget(name: string, args: Dict): boolean {
   if (name === "computer_windows") return true;
   return String(args["target"] ?? "").trim().startsWith("w");
 }
-
 /** 桌面后端分发（UIA）：listWindows / snapshot / act / readWindow / readValue / shot。 */
 function dispatchDesktop(name: string, root: unknown, a: Dict): ComputerText {
   const target = String(a["target"] ?? "").trim();
   switch (name) {
-    case "computer_windows":
-      return guardText(desktop.listWindows());
+    case "computer_windows": return guardText(desktop.listWindows());
     case "computer_see": {
       const start = a["start"] === undefined || a["start"] === null ? 0 : intOr(a["start"], 0);
       const limit = a["limit"] === undefined || a["limit"] === null ? 30 : intOr(a["limit"], 30);
       return guardText(desktop.snapshot(target, start, limit));
     }
-    case "computer_act":
-      return guardText(desktop.act(
-        target,
-        a["action"],
-        a["ref"] ?? null,
-        String(a["value"] ?? ""),
-        Boolean(a["clear"]),
-        a["x"] ?? null,
-        a["y"] ?? null,
-      ));
+    case "computer_act": return guardText(desktop.act(target, a["action"], a["ref"] ?? null, String(a["value"] ?? ""),
+        Boolean(a["clear"]), a["x"] ?? null, a["y"] ?? null,));
     case "computer_read": {
       const kind = String(a["kind"] ?? "console").trim().toLowerCase();
       if (kind === "window") return guardText(desktop.readWindow(target));
@@ -195,18 +158,15 @@ function dispatchDesktop(name: string, root: unknown, a: Dict): ComputerText {
       if (kind === "trace") return trace.recent(12);
       return `❌ 桌面窗口只支持 kind=window / value / trace（当前：${kind}）`;
     }
-    case "computer_shot":
-      return guardText(desktop.shot(target, String(root ?? "")));
+    case "computer_shot": return guardText(desktop.shot(target, String(root ?? "")));
     default:
       return `❌ 桌面窗口不支持这个工具：${name}`;
   }
 }
-
 /** 外部控制命令是否配置（配置后优先走旧桥，保持兼容）。 */
 function externalCommand(deps: ComputerDeps): string {
   return String(deps.command || process.env[COMPUTER_CMD_ENV] || "").trim();
 }
-
 /**
  * 浏览器路径：默认走 TS 模块 `domain/computer`；
  * 配置了 GM_COMPUTER_CMD 时仍用外部命令桥（同步，保留旧兜底）。
@@ -221,65 +181,38 @@ function dispatchBridge(name: string, root: unknown, a: Dict, deps: ComputerDeps
     return failText(e);
   }
 }
-
-function dispatchComputer(
-  name: string, root: unknown, args: unknown, deps: ComputerDeps,
-): ComputerText {
+function dispatchComputer(name: string, root: unknown, args: unknown, deps: ComputerDeps,): ComputerText {
   const a = isDict(args) ? args : {};
   if (isDesktopTarget(name, a)) return dispatchDesktop(name, root, a);
   return dispatchBridge(name, root, a, deps);
 }
-
 // ---------------------------------------------------------------- 六个工具
-
-export function tComputerOpen(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerOpen(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_open", root, args, deps);
 }
-
-export function tComputerSee(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerSee(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_see", root, args, deps);
 }
-
-export function tComputerAct(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerAct(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_act", root, args, deps);
 }
-
-export function tComputerRead(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerRead(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_read", root, args, deps);
 }
-
-export function tComputerShot(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerShot(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_shot", root, args, deps);
 }
-
-export function tComputerWindows(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
+export function tComputerWindows(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
 ): ComputerText {
   return dispatchComputer("computer_windows", root, args, deps);
 }
-
-export function tComputerResize(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
+export function tComputerResize(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
 ): ComputerText {
   return dispatchComputer("computer_resize", root, args, deps);
 }
-
-export function tComputerTabs(
-  root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},
-): ComputerText {
+export function tComputerTabs(root: unknown, args: unknown, _allowOutside = false, deps: ComputerDeps = {},): ComputerText {
   return dispatchComputer("computer_tabs", root, args, deps);
 }
-
 /** Computer Use 的动作摘要（审批卡与工具卡共用）。 */
 export function computerToolText(name: string, args: unknown): string {
   const a = isDict(args) ? args : {};
@@ -290,8 +223,7 @@ export function computerToolText(name: string, args: unknown): string {
     const ref = a["ref"];
     const val = a["value"];
     let pos = "";
-    if (a["x"] !== null && a["x"] !== undefined
-      && a["y"] !== null && a["y"] !== undefined) {
+    if (a["x"] !== null && a["x"] !== undefined && a["y"] !== null && a["y"] !== undefined) {
       pos = ` (${a["x"]},${a["y"]})`;
     }
     let tail = "";
@@ -310,7 +242,6 @@ export function computerToolText(name: string, args: unknown): string {
   if (name === "computer_tabs") return "浏览器标签页：" + (a["action"] || "list");
   return name;
 }
-
 /**
  * Computer Use 的审批预判：站点授权 / 危险动作。
  *
@@ -318,13 +249,8 @@ export function computerToolText(name: string, args: unknown): string {
  * 桌面窗口（computer_windows / target=w*）直接复用 desktop.judge；
  * 浏览器路径仍走外部命令桥；没有配置桥时按「问一下」处理。
  */
-export function judgeComputer(
-  name: string,
-  args: unknown,
-  sandbox: unknown = "",
-  unrestricted = false,
-  deps: ComputerDeps = {},
-): [string, string, string] {
+export function judgeComputer(name: string, args: unknown, sandbox: unknown = "", unrestricted = false,
+  deps: ComputerDeps = {},): [string, string, string] {
   const a = isDict(args) ? args : {};
   if (isDesktopTarget(name, a)) {
     const [decision, why] = desktop.judge(name, a, unrestricted);
@@ -334,13 +260,9 @@ export function judgeComputer(
   // api/chat.ts 的调用点要求同步返回，这里不引入异步快照查询。
   if (!externalCommand(deps)) {
     try {
-      const [decision, why, host] = computer.judge(
-        name, a, cleanSandbox(sandbox), Boolean(unrestricted),
-      );
+      const [decision, why, host] = computer.judge(name, a, cleanSandbox(sandbox), Boolean(unrestricted),);
       // 硬拒绝（内置禁区 / 本项目界面 / 禁止站点）直接拦下，其余按「问一下」。
-      if (decision === "deny" && why !== "Computer Use 未开启") {
-        return ["deny", why, host];
-      }
+      if (decision === "deny" && why !== "Computer Use 未开启") return ["deny", why, host];
       return ["ask", `无法判定这次页面操作的风险：${why || "请先确认站点授权"}`, host];
     } catch (e) {
       return ["ask", `无法判定这次页面操作的风险：${(e as Error).message ?? e}`, ""];
@@ -348,21 +270,13 @@ export function judgeComputer(
   }
   try {
     const data = invokeComputer("judge", {
-      name,
-      args: a,
-      sandbox: cleanSandbox(sandbox),
-      unrestricted: Boolean(unrestricted),
+      name, args: a, sandbox: cleanSandbox(sandbox), unrestricted: Boolean(unrestricted),
     }, deps);
-    return [
-      String(data["decision"] ?? "ask"),
-      String(data["reason"] ?? ""),
-      String(data["host"] ?? ""),
-    ];
+    return [String(data["decision"] ?? "ask"), String(data["reason"] ?? ""), String(data["host"] ?? ""), ];
   } catch (e) {
     return ["ask", `无法判定这次页面操作的风险：${(e as Error).message ?? e}`, ""];
   }
 }
-
 /**
  * 可 await 的 Computer Use 审批预判（与 `judgeComputer` 同口径）。
  *
@@ -372,13 +286,8 @@ export function judgeComputer(
  * - 配置了外部命令时用异步 spawn 调 `<cmd> judge`，不阻塞事件循环；
  * - 任何异常 / 超时 / 输出不合规都保持「问一下」，不放行。
  */
-export async function judgeComputerAsync(
-  name: string,
-  args: unknown,
-  sandbox: unknown = "",
-  unrestricted = false,
-  deps: AsyncComputerDeps = {},
-): Promise<[string, string, string]> {
+export async function judgeComputerAsync(name: string, args: unknown, sandbox: unknown = "", unrestricted = false,
+  deps: AsyncComputerDeps = {},): Promise<[string, string, string]> {
   const a = isDict(args) ? args : {};
   if (isDesktopTarget(name, a)) {
     const [decision, why] = desktop.judge(name, a, unrestricted);
@@ -394,10 +303,7 @@ export async function judgeComputerAsync(
   try {
     const runner = deps.asyncRunner ?? spawnCommandRunnerAsync;
     const res = await runner(externalCommand(deps), computerArgs("judge"), JSON.stringify({
-      name,
-      args: a,
-      sandbox: cleanSandbox(sandbox),
-      unrestricted: Boolean(unrestricted),
+      name, args: a, sandbox: cleanSandbox(sandbox), unrestricted: Boolean(unrestricted),
     }));
     if (res.error) throw res.error;
     if (res.status !== 0) {
@@ -407,9 +313,7 @@ export async function judgeComputerAsync(
     const text = (res.stdout || "").trim();
     if (!text) return ["ask", "无法判定这次页面操作的风险：judge 没有返回内容", ""];
     const data: unknown = JSON.parse(text);
-    if (!isDict(data)) {
-      return ["ask", "无法判定这次页面操作的风险：judge 返回的不是对象", ""];
-    }
+    if (!isDict(data)) return ["ask", "无法判定这次页面操作的风险：judge 返回的不是对象", ""];
     const decision = String(data["decision"] ?? "ask");
     if (decision !== "allow" && decision !== "deny" && decision !== "ask") {
       return ["ask", "无法判定这次页面操作的风险：judge 返回了未知决策", ""];

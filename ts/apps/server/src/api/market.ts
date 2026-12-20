@@ -2,7 +2,6 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { dshPage, pluginIndex } from "../domain/market.ts";
-
 route("/api/market")(async (h) => {
   const body = await h.body();
   const op = String(body["op"] ?? "dsh").trim();
@@ -19,10 +18,7 @@ route("/api/market")(async (h) => {
   }
   try {
     const out = await dshPage({
-      q: body["q"] ?? "",
-      category: body["category"] ?? "",
-      page: body["page"] ?? 1,
-      size: body["size"] ?? 24,
+      q: body["q"] ?? "", category: body["category"] ?? "", page: body["page"] ?? 1, size: body["size"] ?? 24,
       force: Boolean(body["refresh"]),
     });
     return jsonResponse({ ok: true, ...out }, 200, h.req);

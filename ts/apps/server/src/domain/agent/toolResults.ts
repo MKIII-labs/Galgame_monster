@@ -6,29 +6,20 @@
  */
 import { createHash } from "node:crypto";
 import * as spill from "./spill.ts";
-
 export const TOOL_RESULT_MAX = 30000;
 export const TOOL_RESULT_HEAD = 4000;
 export const TOOL_RESULT_TAIL = 1000;
 const TOOL_STORE_MAX = 6;
 const TOOL_READ_CHUNK = 12000;
-
 export type SeenMap = Map<string, [number, string]>;
 interface ToolStore {
   handles: Map<string, { name: string; text: string }>;
 }
-
 function sha1(text: string): string {
   return createHash("sha1").update(Buffer.from(text, "utf8")).digest("hex");
 }
-
 /** 相同内容的工具结果只回灌一份。 */
-export function dedupeToolResult(
-  seen: SeenMap,
-  seq: number,
-  name: string,
-  text: string,
-): [string, boolean] {
+export function dedupeToolResult(seen: SeenMap, seq: number, name: string, text: string,): [string, boolean] {
   if (!text || text.length < 200) return [text, false];
   const key = sha1(text);
   const prev = seen.get(key);
@@ -38,17 +29,9 @@ export function dedupeToolResult(
   seen.set(key, [seq, name]);
   return [text, false];
 }
-
 /** 超过内联阈值时保头 + 保尾，并在中间留一个可精读的句柄。 */
-export function truncateToolResult(
-  store: ToolStore,
-  text: string,
-  dup: boolean,
-  name = "",
-  max = TOOL_RESULT_MAX,
-  head = TOOL_RESULT_HEAD,
-  tail = TOOL_RESULT_TAIL,
-): string {
+export function truncateToolResult(store: ToolStore, text: string, dup: boolean, name = "", max = TOOL_RESULT_MAX,
+  head = TOOL_RESULT_HEAD, tail = TOOL_RESULT_TAIL,): string {
   if (!(max > 0) || text.length <= max) return text;
   let stub = "";
   if (!dup) {
@@ -69,11 +52,9 @@ export function truncateToolResult(
     + `\n…（中间省略 ${mid} 字，共 ${text.length} 字；开头 ${head} 字与结尾 ${tailText.length} 字已回灌${hint}）\n`
     + tailText;
 }
-
 export function newToolStore(): ToolStore {
   return { handles: new Map() };
 }
-
 interface ReadArgs {
   handle?: unknown;
   start?: unknown;
@@ -84,18 +65,13 @@ interface ReadArgs {
   context?: unknown;
   max_hits?: unknown;
 }
-
 interface ReadResult {
   text: string;
   brief: string;
   ok: boolean;
 }
-
 /** read_tool_result 的结果文本（不含外层 【工具名】前缀）。 */
-export function readToolResult(
-  store: ToolStore,
-  args: ReadArgs,
-  fallback: { name: string; text: string } | null = null,
+export function readToolResult(store: ToolStore, args: ReadArgs, fallback: { name: string; text: string } | null = null,
 ): ReadResult {
   const handle = String(args.handle ?? "").trim();
   let item: { name: string; text: string } | undefined = store.handles.get(handle) ?? fallback ?? undefined;
@@ -110,9 +86,7 @@ export function readToolResult(
   if (!item) {
     return {
       text: `【read_tool_result】句柄 ${handle || "（空）"} 不存在或已失效`
-        + "（r1/r2 只在同一次请求内有效；落盘句柄 sp_xxx 跨轮有效）。",
-      brief: "句柄不存在",
-      ok: false,
+        + "（r1/r2 只在同一次请求内有效；落盘句柄 sp_xxx 跨轮有效）。", brief: "句柄不存在", ok: false,
     };
   }
   const q = String(args.query ?? "").trim();
@@ -142,19 +116,14 @@ export function readToolResult(
       const lo = Math.max(0, i - context);
       const hi = Math.min(lines.length - 1, i + context);
       hits.push({
-        line: i + 1,
-        offset: offsets[i],
-        text: lines[i],
-        before: lines.slice(lo, i),
-        after: lines.slice(i + 1, hi + 1),
+        line: i + 1, offset: offsets[i], text: lines[i], before: lines.slice(lo, i), after: lines.slice(i + 1, hi + 1),
       });
     }
     if (!hits.length) {
       return {
         text: `【read_tool_result】在 ${item.name || "工具结果"} 里没找到 ${JSON.stringify(q)}`
           + `（共 ${total} 字）。换关键词，或改用 start/end 分页读。`,
-        brief: "没有命中",
-        ok: true,
+        brief: "没有命中", ok: true,
       };
     }
     const outLines = [
@@ -184,7 +153,6 @@ export function readToolResult(
     ok: true,
   };
 }
-
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

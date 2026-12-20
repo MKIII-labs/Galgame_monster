@@ -3,24 +3,19 @@
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import type { Dict } from "./mobile/types.ts";
-
 const DEEPSEEK_BALANCE_PATH = "/user/balance";
-
 // 搜索服务商的内置余额接口（能用搜索 Key 直接查的）
 const SEARCH_BALANCE: Record<string, string> = {
   bocha: "https://api.bochaai.com/v1/fund/remaining",
   tavily: "https://api.tavily.com/usage",
 };
-
 function searchConf(): [string, string, string] {
   const cfg = loadConfig();
   const provider = String(cfg["search_provider"] ?? "auto").trim() || "auto";
   const key = String(cfg["search_api_key"] ?? "").trim();
-  const url = String(cfg["search_balance_url"] ?? "").trim()
-    || SEARCH_BALANCE[provider] || "";
+  const url = String(cfg["search_balance_url"] ?? "").trim() || SEARCH_BALANCE[provider] || "";
   return [provider, key, url];
 }
-
 /** 余额接口地址：优先自定义，其次按 API 地址自动识别 DeepSeek。 */
 function balanceEndpoint(provider: string): string {
   if (provider === "search") {
@@ -43,7 +38,6 @@ function balanceEndpoint(provider: string): string {
   }
   return "";
 }
-
 function searchItems(provider: string, data: unknown): [Dict[], boolean | null] {
   const items: Dict[] = [];
   let isAvailable: boolean | null = null;
@@ -80,49 +74,41 @@ function searchItems(provider: string, data: unknown): [Dict[], boolean | null] 
         label: "账户",
         total: `${a["plan_usage"] ?? "?"} / ${a["plan_limit"] ?? "?"} 次`
           + (plan ? `（${plan}）` : ""),
-        granted: "",
-        topped: "",
+        granted: "", topped: "",
       });
     }
     return [items, isAvailable];
   }
   return [items, isAvailable];
 }
-
 function unsupported(provider: string): Dict {
   if (provider === "search") {
     const [sp] = searchConf();
     if (sp === "auto") {
       return {
-        ok: false, supported: false,
-        error: "自动模式走各引擎的免注册额度，没有统一余额；"
+        ok: false, supported: false, error: "自动模式走各引擎的免注册额度，没有统一余额；"
           + "填了 Key 的引擎请到各自控制台查看用量",
       };
     }
     if (sp === "volc") {
       return {
-        ok: false, supported: false,
-        error: "豆包搜索没有搜索 Key 级别的余额接口；"
+        ok: false, supported: false, error: "豆包搜索没有搜索 Key 级别的余额接口；"
           + "请在火山引擎控制台 → 费用中心查看（每月免费 500 次）",
       };
     }
     return {
-      ok: false, supported: false,
-      error: "该搜索服务商未内置余额查询；如厂商提供，请填写「余额查询地址」",
+      ok: false, supported: false, error: "该搜索服务商未内置余额查询；如厂商提供，请填写「余额查询地址」",
     };
   }
   return {
-    ok: false, supported: false,
-    error: "该接口未内置余额查询；如厂商提供，请在下方填写「余额查询地址」",
+    ok: false, supported: false, error: "该接口未内置余额查询；如厂商提供，请在下方填写「余额查询地址」",
   };
 }
-
 /** 查询余额；返回 {ok, supported, items, is_available, raw, error}。 */
 export async function queryBalance(providerInput: unknown): Promise<Dict> {
   const provider = String(providerInput || "chat");
   const url = balanceEndpoint(provider);
   if (!url) return unsupported(provider);
-
   let apiKey: string;
   if (provider === "search") {
     apiKey = searchConf()[1];
@@ -130,7 +116,6 @@ export async function queryBalance(providerInput: unknown): Promise<Dict> {
     apiKey = getApiConf(provider)[0];
   }
   if (!apiKey) return { ok: false, supported: true, error: "尚未配置 API 密钥" };
-
   let data: unknown;
   try {
     const resp = await fetch(url, {
@@ -142,7 +127,6 @@ export async function queryBalance(providerInput: unknown): Promise<Dict> {
   } catch (e) {
     return { ok: false, supported: true, error: `查询失败：${(e as Error).message}` };
   }
-
   const items: Dict[] = [];
   let isAvailable: boolean | null = null;
   if (provider === "search") {
@@ -159,9 +143,7 @@ export async function queryBalance(providerInput: unknown): Promise<Dict> {
         if (b && typeof b === "object" && !Array.isArray(b)) {
           const item = b as Dict;
           items.push({
-            label: item["currency"] ?? "",
-            total: item["total_balance"] ?? "",
-            granted: item["granted_balance"] ?? "",
+            label: item["currency"] ?? "", total: item["total_balance"] ?? "", granted: item["granted_balance"] ?? "",
             topped: item["topped_up_balance"] ?? "",
           });
         }
@@ -169,11 +151,9 @@ export async function queryBalance(providerInput: unknown): Promise<Dict> {
     }
     if (!items.length) {
       // 通用兜底：尝试搬出常见数值字段
-      for (const k of ["total_balance", "balance", "available", "remaining",
-        "credit", "quota", "credits"]) {
+      for (const k of ["total_balance", "balance", "available", "remaining", "credit", "quota", "credits"]) {
         const v = row[k];
-        if (k in row && v !== null && v !== undefined
-          && typeof v !== "object") {
+        if (k in row && v !== null && v !== undefined && typeof v !== "object") {
           items.push({ label: k, total: v, granted: "", topped: "" });
         }
       }

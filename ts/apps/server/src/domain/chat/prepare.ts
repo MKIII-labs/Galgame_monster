@@ -7,11 +7,8 @@ import type { Session } from "@gm/shared";
 import { loadSession } from "../sessions.ts";
 import { compressBusy } from "../compress.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 type Reject = (payload: Dict, code?: number) => void;
-
 interface ChatRequest {
   content: string;
   questionPolicy: string;
@@ -33,28 +30,19 @@ interface ChatRequest {
   parseAt: number;
   sessLoadMs: number;
 }
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 export function questionPolicyOf(cfg: Dict): string {
   const raw = str(cfg["autonomy_question_policy"] || "ask").trim().toLowerCase();
   return ["auto", "smart", "ask"].includes(raw) ? raw : "ask";
 }
-
-export function parseChatRequest(
-  body: Dict,
-  sid: string,
-  reject: Reject,
-  questionPolicy = "ask",
-): ChatRequest | null {
+export function parseChatRequest(body: Dict, sid: string, reject: Reject, questionPolicy = "ask",): ChatRequest | null {
   const parseAt = Date.now() / 1000;
   // 压缩期间不接受新请求：压缩用的是开始时的消息快照，期间编辑/追加会让摘要与现状错位。
   if (compressBusy(sid)) {
     reject({
-      ok: false, error: "busy", reason: "compressing",
-      message: "该会话正在压缩较早的历史，消息会稍后自动发出。",
+      ok: false, error: "busy", reason: "compressing", message: "该会话正在压缩较早的历史，消息会稍后自动发出。",
     }, 409);
     return null;
   }
@@ -63,15 +51,13 @@ export function parseChatRequest(
   const resend = isDict(body["resend"]) ? (body["resend"] as Dict) : null;
   const resumeReq = Boolean(body["resume"]);
   const contReq = Boolean(body["continue"]) || resumeReq;
-
   let imgs: Array<{ mime: string; data: string }> = [];
   const rawImgs = body["images"];
   if (Array.isArray(rawImgs)) {
     for (const it of rawImgs) {
       if (isDict(it) && it["data"]) {
         imgs.push({
-          mime: str(it["mime"]) || "image/png",
-          data: str(it["data"]),
+          mime: str(it["mime"]) || "image/png", data: str(it["data"]),
         });
       }
     }
@@ -83,7 +69,6 @@ export function parseChatRequest(
   const imgB64 = imgs.length ? imgs[0].data : "";
   const imgMime = imgs.length ? imgs[0].mime : "image/png";
   const hasImg = imgs.length > 0;
-
   const docs: Array<{ name: string; mime: string; data: string }> = [];
   const rawDocs = body["docs"];
   if (Array.isArray(rawDocs)) {
@@ -102,26 +87,19 @@ export function parseChatRequest(
   }
   if (resend && resend["mode"] !== "edit") docs.length = 0;
   const hasDoc = docs.length > 0;
-
   const rawReuseImgs = body["reuse_images"];
   const rawReuseDocs = body["reuse_docs"];
   const reuseImgs = !Array.isArray(rawReuseImgs)
     ? null
-    : new Set(
-      rawReuseImgs.map((x) => str(x)).filter((x) => x.trim()),
-    );
+    : new Set(rawReuseImgs.map((x) => str(x)).filter((x) => x.trim()),);
   const reuseDocs = !Array.isArray(rawReuseDocs)
     ? null
-    : new Set(
-      rawReuseDocs.map((x) => str(x)).filter((x) => x.trim()),
-    );
+    : new Set(rawReuseDocs.map((x) => str(x)).filter((x) => x.trim()),);
   const clientImgs = [...imgs];
-
   if (!content && !resend && !hasImg && !hasDoc && !contReq) {
     reject({ ok: false, error: "empty" }, 400);
     return null;
   }
-
   const loadT0 = Date.now() / 1000;
   const s = loadSession(sid);
   const loadAt = Date.now() / 1000;
@@ -130,24 +108,7 @@ export function parseChatRequest(
     return null;
   }
   return {
-    content,
-    questionPolicy,
-    askTimeout,
-    resend,
-    resumeReq,
-    contReq,
-    imgs,
-    imgB64,
-    imgMime,
-    hasImg,
-    docs,
-    hasDoc,
-    reuseImgs,
-    reuseDocs,
-    clientImgs,
-    s,
-    loadAt,
-    parseAt,
-    sessLoadMs: Math.trunc((loadAt - loadT0) * 1000),
+    content, questionPolicy, askTimeout, resend, resumeReq, contReq, imgs, imgB64, imgMime, hasImg, docs, hasDoc, reuseImgs,
+    reuseDocs, clientImgs, s, loadAt, parseAt, sessLoadMs: Math.trunc((loadAt - loadT0) * 1000),
   };
 }

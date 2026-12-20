@@ -4,7 +4,6 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { applyWindowTheme } from "../domain/winframe.ts";
-
 route("/api/window/theme")(async (h) => {
   const body = await h.body();
   const dark = String(body["theme"] ?? "") === "dark";

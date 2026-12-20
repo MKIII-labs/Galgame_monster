@@ -7,24 +7,20 @@
  */
 import { queryTerms } from "./searchRank.ts";
 import { asStr } from "@gm/shared/util";
-
 const HEAD_RE = /^\s{0,3}#{1,6}\s+\S/;
 const SENT_RE = /(?<=[。！？!?；;])/;
 const MAX_BLOCK = 700;
-
 interface EvidenceBlock {
   text: string;
   line_start: number;
   line_end: number;
 }
-
 export interface EvidenceItem {
   quote: string;
   line_start: number;
   line_end: number;
   score: number;
 }
-
 /** 超长段落按句子切成 ~500 字的小块；行号沿用原行（页面通常一个段落一行）。 */
 function splitOversize(text: string, lineNo: number): EvidenceBlock[] {
   const parts = text.split(SENT_RE).map((p) => p.trim()).filter(Boolean);
@@ -41,14 +37,12 @@ function splitOversize(text: string, lineNo: number): EvidenceBlock[] {
   if (buf) out.push(buf);
   return out.map((x) => ({ text: x, line_start: lineNo, line_end: lineNo }));
 }
-
 /** 按标题 / 空行切块，返回 [{text, line_start, line_end}]。 */
 function blocks(text: unknown): EvidenceBlock[] {
   const lines = asStr(text).split(/\r?\n/);
   const out: EvidenceBlock[] = [];
   let cur: string[] = [];
   let start = 0;
-
   const flush = (): void => {
     if (!cur.length) return;
     const body = cur.join("\n").trim();
@@ -59,7 +53,6 @@ function blocks(text: unknown): EvidenceBlock[] {
     cur = [];
     start = 0;
   };
-
   lines.forEach((line, idx) => {
     const i = idx + 1;
     if (!line.trim()) {
@@ -75,7 +68,6 @@ function blocks(text: unknown): EvidenceBlock[] {
   // 合并反而会把「标题 + 正文」的行号糊在一起。
   return out;
 }
-
 function scoreBlock(block: EvidenceBlock, terms: Set<string>): number {
   const text = block.text.toLowerCase();
   if (!terms.size) return 1;
@@ -84,13 +76,8 @@ function scoreBlock(block: EvidenceBlock, terms: Set<string>): number {
   // 命中数为主，块长度做轻微加权（太短的块信息量不足）
   return hit * 10 + Math.min(text.length, 900) / 900;
 }
-
 /** 返回 [content, evidence]；content 供提示词用，evidence 带逐字引句与行号。 */
-export function extractEvidence(
-  text: unknown,
-  query: unknown,
-  maxChars: unknown = 2500,
-  maxPassages: unknown = 3,
+export function extractEvidence(text: unknown, query: unknown, maxChars: unknown = 2500, maxPassages: unknown = 3,
 ): [string, EvidenceItem[]] {
   const raw = asStr(text);
   if (!raw.trim()) return ["", []];
@@ -100,7 +87,6 @@ export function extractEvidence(
   let passages = Math.trunc(Number(maxPassages ?? 3));
   if (!Number.isFinite(passages)) passages = 3;
   passages = Math.max(1, Math.min(passages, 6));
-
   const terms = queryTerms(query);
   const list = blocks(raw);
   const scored = [...list].sort((a, b) => scoreBlock(b, terms) - scoreBlock(a, terms) || a.line_start - b.line_start);
@@ -119,9 +105,7 @@ export function extractEvidence(
   picked.sort((a, b) => a.line_start - b.line_start);
   const content = picked.map((b) => b.text).join("\n\n").slice(0, chars);
   const evidence = picked.slice(0, 4).map((b) => ({
-    quote: b.text.slice(0, 600),
-    line_start: b.line_start,
-    line_end: b.line_end,
+    quote: b.text.slice(0, 600), line_start: b.line_start, line_end: b.line_end,
     score: Math.round(scoreBlock(b, terms) * 100) / 100,
   }));
   return [content, evidence];

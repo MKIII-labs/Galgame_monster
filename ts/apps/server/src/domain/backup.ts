@@ -6,19 +6,8 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
-  cpSync,
-  createReadStream,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
+  cpSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync,
+  rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -31,24 +20,18 @@ import { loadSessions, resetCache, saveSessions } from "./sessions.ts";
 import { clearMemoryIndexCache } from "./knowledge.ts";
 import { isDir, isFile } from "@gm/shared/util";
 import { compactStamp } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const APP_NAME = "Galgame_monster";
 const FORMAT_VERSION = 1;
 const MAX_BACKUP_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_BACKUP_RATIO = 200;
 const MAX_BACKUP_RATIO_MIN = 512 * 1024 * 1024;
 const MAX_BACKUP_ENTRIES = 20000;
-
-const FILE_NAMES = ["sessions.json", "tasks.json", "user_profile.json",
-  "chat_history.txt", "token_usage.jsonl"];
+const FILE_NAMES = ["sessions.json", "tasks.json", "user_profile.json", "chat_history.txt", "token_usage.jsonl"];
 const DIR_NAMES = ["knowledge", "notes", "uploads", "saves", "session_store", "sessions"];
-
 function sha256(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
-
 function readBytes(path: string): Uint8Array | null {
   try {
     return new Uint8Array(readFileSync(path));
@@ -56,7 +39,6 @@ function readBytes(path: string): Uint8Array | null {
     return null;
   }
 }
-
 function jsonCount(path: string, key: string): number {
   try {
     const data = JSON.parse(readFileSync(path, "utf8")) as Dict;
@@ -66,7 +48,6 @@ function jsonCount(path: string, key: string): number {
     return 0;
   }
 }
-
 function kbCount(root: string): number {
   const index = join(root, "knowledge", "index.json");
   try {
@@ -76,13 +57,11 @@ function kbCount(root: string): number {
     /* 回退到数文件 */
   }
   try {
-    return readdirSync(join(root, "knowledge"))
-      .filter((n) => n.endsWith(".json") && n !== "index.json").length;
+    return readdirSync(join(root, "knowledge")).filter((n) => n.endsWith(".json") && n !== "index.json").length;
   } catch {
     return 0;
   }
 }
-
 function sessionCount(root: string): number {
   const legacy = join(root, "sessions.json");
   if (isFile(legacy)) return jsonCount(legacy, "sessions");
@@ -98,7 +77,6 @@ function sessionCount(root: string): number {
     return 0;
   }
 }
-
 function walkCount(dir: string, pred: (rel: string, full: string) => boolean): number {
   let n = 0;
   const walk = (cur: string, base: string): void => {
@@ -118,7 +96,6 @@ function walkCount(dir: string, pred: (rel: string, full: string) => boolean): n
   walk(dir, "");
   return n;
 }
-
 /** 与 app/backup.py 的 _counts 一致：只统计用户数据。 */
 function backupCounts(root: string): Dict {
   let saves = 0;
@@ -132,15 +109,11 @@ function backupCounts(root: string): Dict {
     /* ignore */
   }
   return {
-    sessions: sessionCount(root),
-    tasks: jsonCount(join(root, "tasks.json"), "items"),
-    knowledge: kbCount(root),
+    sessions: sessionCount(root), tasks: jsonCount(join(root, "tasks.json"), "items"), knowledge: kbCount(root),
     notes: walkCount(join(root, "notes"), (rel) => rel.toLowerCase().endsWith(".md")),
-    uploads: walkCount(join(root, "uploads"), () => true),
-    saves,
+    uploads: walkCount(join(root, "uploads"), () => true), saves,
   };
 }
-
 /** SQLite 一致性快照；数据库不存在时返回 null。 */
 function sqliteSnapshot(dbFile: string): Uint8Array | null {
   if (!isFile(dbFile)) return null;
@@ -161,12 +134,10 @@ function sqliteSnapshot(dbFile: string): Uint8Array | null {
     }
   }
 }
-
 interface Entry {
   name: string;
   data: Uint8Array;
 }
-
 function collectEntries(root: string, dbf: string): Entry[] {
   const out: Entry[] = [];
   for (const name of FILE_NAMES) {
@@ -209,27 +180,21 @@ function collectEntries(root: string, dbf: string): Entry[] {
   if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });
   return out;
 }
-
 function stamp(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
     + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-
 export function backupName(): string {
   return `galgame-backup-${compactStamp()}.zip`;
 }
-
 /** 本地备份目录：默认 data/backups；一键备份与恢复前安全备份共用。 */
 export function localBackupDir(dataDir?: string): string {
   return resolve(dataDir || DATA_DIR, "backups");
 }
-
 /** 一键备份到本地目录；先写 .tmp 再改名，避免失败时留下半截 ZIP。 */
-export async function createLocalBackup(
-  dataDir?: string,
-  dbFile?: string,
+export async function createLocalBackup(dataDir?: string, dbFile?: string,
 ): Promise<{ name: string; path: string; dir: string; bytes: number; files: number }> {
   const root = resolve(dataDir || DATA_DIR);
   const dir = localBackupDir(root);
@@ -254,7 +219,6 @@ export async function createLocalBackup(
     throw err;
   }
 }
-
 /** 打包整份备份；返回 { bytes, files }。 */
 function buildBackup(dataDir?: string, dbFile?: string): {
   bytes: Uint8Array;
@@ -270,16 +234,10 @@ function buildBackup(dataDir?: string, dbFile?: string): {
   }
   const entries = collectEntries(root, dbf);
   const files = entries.map((e) => ({
-    path: e.name,
-    size: e.data.length,
-    sha256: sha256(e.data),
+    path: e.name, size: e.data.length, sha256: sha256(e.data),
   }));
   const manifest = {
-    app: APP_NAME,
-    format: FORMAT_VERSION,
-    created_at: stamp(),
-    counts: backupCounts(root),
-    files,
+    app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), counts: backupCounts(root), files,
   };
   const zipInput: Record<string, Uint8Array> = {};
   for (const e of entries) zipInput[e.name] = e.data;
@@ -287,14 +245,12 @@ function buildBackup(dataDir?: string, dbFile?: string): {
   const bytes = zipSync(zipInput, { level: 6 });
   return { bytes, files };
 }
-
 /** 备份条目的来源：磁盘文件走流式读取，SQLite 快照 / 目录条目直接在内存里。 */
 interface EntrySource {
   name: string;
   path?: string;
   data?: Uint8Array;
 }
-
 /** 收集要打包的条目（不读文件内容，交给流式压缩逐个读）。 */
 function collectSources(root: string, dbf: string): EntrySource[] {
   const out: EntrySource[] = [];
@@ -336,15 +292,13 @@ function collectSources(root: string, dbf: string): EntrySource[] {
   if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });
   return out;
 }
-
 /**
  * 流式导出备份到指定文件：逐文件读取 → 压缩 → 写出，内存只保留当前块。
  *
  * 与 buildBackup 的产物结构一致（manifest.json 放在 ZIP 末尾，读取方按名字取，
  * 不依赖顺序），但不再把全部文件与压缩结果同时堆在内存里。
  */
-export async function buildBackupToFile(
-  outPath: string, dataDir?: string, dbFile?: string,
+export async function buildBackupToFile(outPath: string, dataDir?: string, dbFile?: string,
 ): Promise<{ name: string; files: Array<{ path: string; size: number; sha256: string }> }> {
   const root = resolve(dataDir || DATA_DIR);
   const dbf = resolve(dbFile || databaseFile());
@@ -370,13 +324,10 @@ export async function buildBackupToFile(
     if (writeErr) throw writeErr;
     if (!needDrain) return;
     needDrain = false;
-    const ok = await Promise.race([
-      once(out, "drain").then(() => true),
-      once(out, "error").then(([e]) => {
+    const ok = await Promise.race([once(out, "drain").then(() => true), once(out, "error").then(([e]) => {
         writeErr = e as Error;
         return false;
-      }),
-    ]);
+      }), ]);
     if (!ok) throw writeErr ?? new Error("备份写入失败");
     if (writeErr) throw writeErr;
   };
@@ -387,8 +338,7 @@ export async function buildBackupToFile(
       zip.add(entry);
       if (src.data !== undefined) {
         files.push({
-          path: src.name, size: src.data.length,
-          sha256: createHash("sha256").update(src.data).digest("hex"),
+          path: src.name, size: src.data.length, sha256: createHash("sha256").update(src.data).digest("hex"),
         });
         entry.push(src.data, true);
         await drain();
@@ -409,11 +359,7 @@ export async function buildBackupToFile(
       files.push({ path: src.name, size, sha256: hash.digest("hex") });
     }
     const manifest = {
-      app: APP_NAME,
-      format: FORMAT_VERSION,
-      created_at: stamp(),
-      counts: backupCounts(root),
-      files,
+      app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), counts: backupCounts(root), files,
     };
     const mEntry = new ZipDeflate("manifest.json", { level: 6 });
     zip.add(mEntry);
@@ -422,13 +368,10 @@ export async function buildBackupToFile(
     zip.end();
     await drain();
     out.end();
-    const finished = await Promise.race([
-      once(out, "finish").then(() => true),
-      once(out, "error").then(([e]) => {
+    const finished = await Promise.race([once(out, "finish").then(() => true), once(out, "error").then(([e]) => {
         writeErr = e as Error;
         return false;
-      }),
-    ]);
+      }), ]);
     if (!finished) throw writeErr ?? new Error("备份写入失败");
     if (writeErr) throw writeErr;
     return { name: backupName(), files };
@@ -441,11 +384,8 @@ export async function buildBackupToFile(
     throw err;
   }
 }
-
 /** 只读预检；校验失败抛 Error（消息可直接展示）。 */
-export function inspectBackup(
-  src: Uint8Array | string,
-  progress?: (done: number, total: number) => void,
+export function inspectBackup(src: Uint8Array | string, progress?: (done: number, total: number) => void,
 ): { manifest: Dict; summary: Dict; files: number } {
   const bytes = typeof src === "string" ? new Uint8Array(readFileSync(src)) : src;
   const sizeIn = typeof src === "string" ? statSync(src).size : bytes.length;
@@ -455,9 +395,7 @@ export function inspectBackup(
     unzipped = unzipSync(bytes, {
       filter: (f) => {
         declared += f.size;
-        if (declared > MAX_BACKUP_BYTES) {
-          throw new Error("备份解压后超过上限，已拒绝");
-        }
+        if (declared > MAX_BACKUP_BYTES) throw new Error("备份解压后超过上限，已拒绝");
         return true;
       },
     }) as Record<string, Uint8Array>;
@@ -470,12 +408,8 @@ export function inspectBackup(
   } catch (err) {
     throw new Error(`备份缺少 manifest.json：${(err as Error).message}`);
   }
-  if (!manifest || typeof manifest !== "object" || manifest["app"] !== APP_NAME) {
-    throw new Error("不是本程序的备份文件");
-  }
-  if (Number(manifest["format"] || 0) !== FORMAT_VERSION) {
-    throw new Error("备份格式版本不支持");
-  }
+  if (!manifest || typeof manifest !== "object" || manifest["app"] !== APP_NAME) throw new Error("不是本程序的备份文件");
+  if (Number(manifest["format"] || 0) !== FORMAT_VERSION) throw new Error("备份格式版本不支持");
   const infos = Object.entries(unzipped);
   if (infos.length > MAX_BACKUP_ENTRIES) {
     throw new Error(`备份文件条目过多（${infos.length}），已拒绝`);
@@ -497,9 +431,7 @@ export function inspectBackup(
   if (!Array.isArray(files)) throw new Error("manifest.files 格式错误");
   progress?.(0, total);
   for (const item of files) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw new Error("manifest.files 条目格式错误");
-    }
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("manifest.files 条目格式错误");
     const row = item as Dict;
     const path = String(row["path"] ?? "");
     if (!path.startsWith("payload/") || path.split("/").includes("..")) {
@@ -513,14 +445,10 @@ export function inspectBackup(
   }
   progress?.(total, total);
   return {
-    manifest,
-    summary: (manifest["counts"] as Dict) ?? {},
-    files: files.length,
+    manifest, summary: (manifest["counts"] as Dict) ?? {}, files: files.length,
   };
 }
-
 // ---------------------------------------------------------------- 预检任务
-
 interface PreflightJob {
   state: "running" | "done" | "error";
   done: number;
@@ -530,10 +458,8 @@ interface PreflightJob {
   result: unknown;
   error: string;
 }
-
 const PREFLIGHT_JOBS = new Map<string, PreflightJob>();
 const PREFLIGHT_TTL = 600;
-
 function removeQuiet(path: string): void {
   try {
     if (path && existsSync(path)) unlinkSync(path);
@@ -541,7 +467,6 @@ function removeQuiet(path: string): void {
     /* ignore */
   }
 }
-
 function gcPreflight(now = Date.now() / 1000): void {
   for (const [jid, job] of [...PREFLIGHT_JOBS.entries()]) {
     if (now - job.created > PREFLIGHT_TTL) {
@@ -550,14 +475,12 @@ function gcPreflight(now = Date.now() / 1000): void {
     }
   }
 }
-
 /** 对已落盘的备份文件启动后台预检；返回任务 id。 */
 export function startPreflightJob(path: string): string {
   gcPreflight();
   const jid = randomBytes(12).toString("base64url");
   const job: PreflightJob = {
-    state: "running", done: 0, total: 0, created: Date.now() / 1000,
-    path, result: null, error: "",
+    state: "running", done: 0, total: 0, created: Date.now() / 1000, path, result: null, error: "",
   };
   PREFLIGHT_JOBS.set(jid, job);
   try {
@@ -576,7 +499,6 @@ export function startPreflightJob(path: string): string {
   }
   return jid;
 }
-
 /** 返回任务进度；done / error 状态取一次后就从表里删掉。 */
 export function preflightJobStatus(jid: string): Dict | null {
   const job = PREFLIGHT_JOBS.get(jid);
@@ -584,10 +506,7 @@ export function preflightJobStatus(jid: string): Dict | null {
   const total = Math.trunc(job.total || 0);
   const done = Math.trunc(job.done || 0);
   const out: Dict = {
-    state: job.state,
-    done,
-    total,
-    pct: total ? Math.trunc(Math.min(100, (done * 100) / total)) : 0,
+    state: job.state, done, total, pct: total ? Math.trunc(Math.min(100, (done * 100) / total)) : 0,
   };
   if (job.state === "done") {
     out["result"] = job.result;
@@ -598,13 +517,10 @@ export function preflightJobStatus(jid: string): Dict | null {
   }
   return out;
 }
-
 // ---------------------------------------------------------------- 恢复
-
 function safeParts(rel: string): string[] {
   return rel.split("/").filter((p) => p !== "" && p !== ".");
 }
-
 function replaceFile(src: string, dst: string): void {
   mkdirSync(dirname(dst), { recursive: true });
   const tmp = dst + ".restore.tmp";
@@ -629,7 +545,6 @@ function replaceFile(src: string, dst: string): void {
     throw last;
   }
 }
-
 function replaceDir(src: string, dst: string): void {
   if (!isDir(src)) return;
   const old = dst + ".old-restore";
@@ -674,7 +589,6 @@ function replaceDir(src: string, dst: string): void {
     }
   }
 }
-
 function clearCaches(root: string): void {
   for (const name of ["sessions.json", "tasks.json", "user_profile.json"]) {
     dropCache(join(root, name));
@@ -694,14 +608,8 @@ function clearCaches(root: string): void {
     rmSync(join(root, "sessions"), { recursive: true, force: true });
   }
 }
-
 /** 预检后覆盖恢复；返回预检摘要与安全备份路径。 */
-export function restoreBackup(
-  data: Uint8Array | string,
-  dataDir?: string,
-  dbFile?: string,
-  makeSafety = true,
-): Dict {
+export function restoreBackup(data: Uint8Array | string, dataDir?: string, dbFile?: string, makeSafety = true,): Dict {
   const info = inspectBackup(data);
   const root = resolve(dataDir || DATA_DIR);
   const dbf = resolve(dbFile || databaseFile());

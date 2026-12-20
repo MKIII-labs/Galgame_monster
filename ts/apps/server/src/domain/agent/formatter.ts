@@ -7,13 +7,10 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname } from "node:path";
 import { withCommandSlot } from "./commandGate.ts";
-
 export const MAX_BYTES = 512 * 1024;
 export const TIMEOUT_MS = 20_000;
-
 const PY_EXTS = new Set([".py", ".pyw"]);
 const JS_EXTS = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
-
 function whichTool(name: string): string {
   try {
     return Bun.which(name) || Bun.which(name + ".cmd") || "";
@@ -21,33 +18,18 @@ function whichTool(name: string): string {
     return "";
   }
 }
-
 interface CaptureResult {
   code: number | null;
   stdout: string;
 }
-
-async function runCapture(
-  cmd: string[],
-  input: string,
-  cwd: string,
-): Promise<CaptureResult | null> {
+async function runCapture(cmd: string[], input: string, cwd: string,): Promise<CaptureResult | null> {
   return withCommandSlot(null, () => runCaptureInner(cmd, input, cwd));
 }
-
-async function runCaptureInner(
-  cmd: string[],
-  input: string,
-  cwd: string,
-): Promise<CaptureResult | null> {
+async function runCaptureInner(cmd: string[], input: string, cwd: string,): Promise<CaptureResult | null> {
   let proc;
   try {
     proc = Bun.spawn({
-      cmd,
-      cwd: cwd || undefined,
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "ignore",
+      cmd, cwd: cwd || undefined, stdin: "pipe", stdout: "pipe", stderr: "ignore",
     });
   } catch {
     return null;
@@ -73,7 +55,6 @@ async function runCaptureInner(
     clearTimeout(timer);
   }
 }
-
 /**
  * 格式化一个文件，返回 [是否改动, 说明]；说明只在出错时非空。
  * 正常格式化不产生额外 token。
@@ -90,7 +71,6 @@ export async function formatFile(path: string, mode = "auto"): Promise<[boolean,
     return [false, ""];
   }
   if (!text.trim()) return [false, ""];
-
   const name = basename(path);
   const ext = extname(name).toLowerCase();
   const cwd = dirname(path);
@@ -106,7 +86,6 @@ export async function formatFile(path: string, mode = "auto"): Promise<[boolean,
   } else {
     return [false, ""];
   }
-
   const r = await runCapture(cmd, text, cwd);
   if (!r || r.code !== 0) return [false, ""];
   const out = r.stdout;

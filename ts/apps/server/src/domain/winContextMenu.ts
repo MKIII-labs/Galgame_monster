@@ -8,28 +8,20 @@
 import { existsSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "@gm/shared";
-
 const VERB = "GalgameMonster";
 const LABEL = "用 Galgame Monster 打开";
 const CLASSES = "Software\\Classes";
-const TARGETS: Array<[string, string]> = [
-  ["Directory\\shell", "%1"],
-  ["Directory\\Background\\shell", "%V"],
-];
+const TARGETS: Array<[string, string]> = [["Directory\\shell", "%1"], ["Directory\\Background\\shell", "%V"], ];
 const CACHE_MS = 30_000;
-
 interface ContextMenuStatus {
   installed: boolean;
   command: string;
   supported: boolean;
 }
-
 let cached = new Map<string, { at: number; value: ContextMenuStatus }>();
-
 function keys(root: string = CLASSES): Array<[string, string]> {
   return TARGETS.map(([sub, arg]) => [`HKCU\\${root}\\${sub}\\${VERB}`, arg]);
 }
-
 function queryDefault(key: string): string {
   const res = spawnSync("reg", ["query", key, "/ve"], { encoding: "utf8" });
   if (res.status !== 0 || !res.stdout) return "";
@@ -37,7 +29,6 @@ function queryDefault(key: string): string {
   const m = /REG_SZ\s+(.+)\r?$/im.exec(res.stdout);
   return m ? m[1].trim() : "";
 }
-
 export function winContextMenuStatus(root: string = CLASSES): ContextMenuStatus {
   const now = Date.now();
   const hit = cached.get(root);
@@ -51,11 +42,9 @@ export function winContextMenuStatus(root: string = CLASSES): ContextMenuStatus 
   cached.set(root, { at: now, value: out });
   return out;
 }
-
 function commandFor(python: string, mainPy: string, arg: string): string {
   return `"${python}" "${mainPy}" --open "${arg}"`;
 }
-
 /** 找解释器：环境变量 → 项目 .venv → PATH（优先 pythonw，不弹黑框）。 */
 function defaultPython(): string {
   const env = String(process.env.GM_PYTHON ?? "").trim();
@@ -72,7 +61,6 @@ function defaultPython(): string {
   }
   return "";
 }
-
 function regAdd(key: string, valueName: string, value: string): boolean {
   const args = ["add", key];
   if (valueName) args.push("/v", valueName);
@@ -81,7 +69,6 @@ function regAdd(key: string, valueName: string, value: string): boolean {
   const res = spawnSync("reg", args, { encoding: "utf8", windowsHide: true });
   return res.status === 0;
 }
-
 /** 写入（或覆盖）右键菜单；返回 [ok, 说明]。 */
 export function installContextMenu(icon = "", root: string = CLASSES): [boolean, string] {
   if (process.platform !== "win32") return [false, "仅支持 Windows"];
@@ -95,9 +82,7 @@ export function installContextMenu(icon = "", root: string = CLASSES): [boolean,
     for (const [key, arg] of keys(root)) {
       if (!regAdd(key, "MUIVerb", LABEL)) return [false, "写入注册表失败"];
       if (icon && !regAdd(key, "Icon", icon)) return [false, "写入注册表失败"];
-      if (!regAdd(key + "\\command", "", commandFor(python, mainPy, arg))) {
-        return [false, "写入注册表失败"];
-      }
+      if (!regAdd(key + "\\command", "", commandFor(python, mainPy, arg))) return [false, "写入注册表失败"];
     }
     cached.delete(root);
     return [true, "已注册"];
@@ -105,7 +90,6 @@ export function installContextMenu(icon = "", root: string = CLASSES): [boolean,
     return [false, `写入注册表失败：${(e as Error).message}`];
   }
 }
-
 /** 删掉两个挂载点的子键；返回 [ok, 说明]。 */
 export function uninstallContextMenu(root: string = CLASSES): [boolean, string] {
   if (process.platform !== "win32") return [false, "仅支持 Windows"];

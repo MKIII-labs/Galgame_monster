@@ -13,22 +13,17 @@ import {
 } from "./providers.ts";
 import { auxTargets } from "./modelRouter.ts";
 import { recordLlmUsage } from "../usage.ts";
-
 type Dict = Record<string, unknown>;
-
 const QUICK_CONCURRENCY = 5;
 const QUICK_CACHE_TTL = 600;
 const QUICK_CACHE_MAX = 128;
-
 interface CacheItem {
   ts: number;
   text: string;
 }
-
 const CACHE = new Map<string, CacheItem>();
 let ACTIVE = 0;
 const WAITERS: Array<() => void> = [];
-
 async function withSemaphore<T>(fn: () => Promise<T>): Promise<T> {
   while (ACTIVE >= QUICK_CONCURRENCY) {
     await new Promise<void>((resolve) => WAITERS.push(resolve));
@@ -42,26 +37,21 @@ async function withSemaphore<T>(fn: () => Promise<T>): Promise<T> {
     if (next) next();
   }
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 /** Python json.dumps(sort_keys=True) 的稳定序列化（缓存键用）。 */
 function stableKey(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(stableKey).join(",") + "]";
   if (v && typeof v === "object") {
     const row = v as Dict;
-    return "{" + Object.keys(row).sort()
-      .map((k) => JSON.stringify(k) + ":" + stableKey(row[k])).join(",") + "}";
+    return "{" + Object.keys(row).sort().map((k) => JSON.stringify(k) + ":" + stableKey(row[k])).join(",") + "}";
   }
   return JSON.stringify(v) ?? "null";
 }
-
 function cacheKeyOf(apiUrl: string, apiModel: string, messages: unknown, maxTokens: number): string {
   return stableKey({ u: apiUrl, m: apiModel, msgs: messages, mt: Math.trunc(maxTokens || 0) });
 }
-
 function cacheGet(key: string): string | null {
   const item = CACHE.get(key);
   if (!item) return null;
@@ -74,7 +64,6 @@ function cacheGet(key: string): string | null {
   CACHE.set(key, item);
   return item.text;
 }
-
 function cachePut(key: string, text: string): void {
   if (!String(text ?? "").trim()) return;
   CACHE.delete(key);
@@ -85,11 +74,9 @@ function cachePut(key: string, text: string): void {
     CACHE.delete(first.value);
   }
 }
-
 export class QuickChatError extends Error {
   status: number;
   response: { text: string };
-
   constructor(status: number, body: string) {
     super(`HTTP ${status}: ${body}`);
     this.name = "QuickChatError";
@@ -97,7 +84,6 @@ export class QuickChatError extends Error {
     this.response = { text: body };
   }
 }
-
 interface QuickChatOptions {
   apiKey: string;
   apiUrl: string;
@@ -116,20 +102,13 @@ interface QuickChatOptions {
   stop?: { isSet(): boolean } | null;
   cfg?: Dict;
 }
-
 interface FetchOutcome {
   status: number;
   body: string;
 }
-
 /** 一次 HTTP POST（带停止 / 超时中断）。 */
-async function postOnce(
-  url: string,
-  headers: Record<string, string>,
-  payload: Dict,
-  timeoutSec: number,
-  stop: { isSet(): boolean } | null,
-): Promise<FetchOutcome> {
+async function postOnce(url: string, headers: Record<string, string>, payload: Dict, timeoutSec: number,
+  stop: { isSet(): boolean } | null,): Promise<FetchOutcome> {
   if (stop?.isSet()) throw new Error("stopped");
   const ac = new AbortController();
   let stopped = false;
@@ -142,10 +121,7 @@ async function postOnce(
   }, 100) : null;
   try {
     const resp = await fetch(url, {
-      method: "POST",
-      headers,
-      body: upstreamJson(payload),
-      signal: ac.signal,
+      method: "POST", headers, body: upstreamJson(payload), signal: ac.signal,
     });
     const body = await resp.text();
     return { status: resp.status, body };
@@ -155,7 +131,6 @@ async function postOnce(
     if (stopped) throw new Error("stopped");
   }
 }
-
 /** 一次非流式聊天调用；失败抛 QuickChatError（用户点停止时返回空串）。 */
 export async function quickChat(opts: QuickChatOptions): Promise<string> {
   const cfg = opts.cfg ?? loadConfig();
@@ -165,36 +140,26 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
   const useCache = opts.useCache !== false;
   const temperature = opts.temperature ?? 0.2;
   if (opts.stop?.isSet()) return "";
-
   const targets = auxTargets(cfg, {
     apiKey: opts.apiKey, apiUrl: opts.apiUrl, apiModel: opts.apiModel,
   }, { useLight: opts.useLight, source });
-
   let lastErr: unknown = null;
   let lastOutcome: FetchOutcome | null = null;
   for (const target of targets) {
     if (opts.stop?.isSet()) return "";
     const { kind, key, url, model, name } = target;
     const body: Dict = {
-      model,
-      messages: opts.messages,
-      stream: false,
-      max_tokens: maxTokens,
-      temperature,
+      model, messages: opts.messages, stream: false, max_tokens: maxTokens, temperature,
     };
-    Object.assign(body, thinkingPayload(
-      effectiveThinkMode(url, cfg), false, cfg["chat_think_level"] || "high",
-    ));
+    Object.assign(body, thinkingPayload(effectiveThinkMode(url, cfg), false, cfg["chat_think_level"] || "high",));
     if (opts.json && kind !== "anthropic") {
       body["response_format"] = { type: "json_object" };
     }
-
     const cacheKey = cacheKeyOf(url, model, opts.messages, maxTokens);
     if (useCache) {
       const cached = cacheGet(cacheKey);
       if (cached !== null) return cached;
     }
-
     const endpoint = kind === "anthropic" ? anthropicUrl(url) : url;
     const headers = kind === "anthropic"
       ? anthropicHeaders(key)
@@ -202,18 +167,11 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json; charset=utf-8",
       };
-    const send = () => postOnce(
-      endpoint,
-      headers,
-      kind === "anthropic"
+    const send = () => postOnce(endpoint, headers, kind === "anthropic"
         ? anthropicBody(model, opts.messages, {
           max_tokens: maxTokens, temperature: null, stream: false,
         })
-        : body,
-      opts.timeoutSec ?? 60,
-      opts.stop ?? null,
-    );
-
+        : body, opts.timeoutSec ?? 60, opts.stop ?? null,);
     let outcome: FetchOutcome | null = null;
     for (let i = 0; i < tries; i += 1) {
       try {
@@ -239,7 +197,6 @@ export async function quickChat(opts: QuickChatOptions): Promise<string> {
     lastOutcome = outcome;
     if (outcome.status >= 500) continue;  // 5xx：换下一个候选模型
     if (outcome.status >= 400) throw new QuickChatError(outcome.status, outcome.body);
-
     let data: Dict;
     try {
       data = JSON.parse(outcome.body) as Dict;

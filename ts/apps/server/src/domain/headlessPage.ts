@@ -13,9 +13,7 @@ import { join } from "node:path";
 import { CDP } from "./computer/cdp.ts";
 import { edgePath } from "./webprobe.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface HeadlessRenderOptions {
   url: string;
   width: number;
@@ -34,18 +32,15 @@ interface HeadlessRenderOptions {
   /** 整体等待/导航超时（秒）。 */
   timeoutSec?: number;
 }
-
 interface HeadlessRenderResult {
   dataText: string;
   innerWidth: number;
   innerHeight: number;
   screenshotB64: string;
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = createServer();
@@ -57,7 +52,6 @@ function freePort(): Promise<number> {
     });
   });
 }
-
 async function jsonAt(url: string, timeoutMs = 1500): Promise<unknown> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -71,7 +65,6 @@ async function jsonAt(url: string, timeoutMs = 1500): Promise<unknown> {
     clearTimeout(timer);
   }
 }
-
 async function evalValue(cdp: CDP, expression: string, timeout = 10): Promise<unknown> {
   const r = await cdp.send("Runtime.evaluate", {
     expression, returnByValue: true, awaitPromise: true,
@@ -80,7 +73,6 @@ async function evalValue(cdp: CDP, expression: string, timeout = 10): Promise<un
   const inner = isDict(r["result"]) ? r["result"] : {};
   return inner["value"];
 }
-
 /** 用 CDP 精确视口打开页面，读探针文本并可截图。调用方负责在 finally 中无残留。 */
 export async function renderHeadless(opts: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
   const edge = edgePath();
@@ -91,12 +83,10 @@ export async function renderHeadless(opts: HeadlessRenderOptions): Promise<Headl
   const port = await freePort();
   const profile = join(tmpdir(), `gm-headless-${process.pid}-${Date.now()}-${port}`);
   mkdirSync(profile, { recursive: true });
-  const proc = spawn(edge, [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+  const proc = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--hide-scrollbars",
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    "--window-size=1280,900", "about:blank",
-  ], { windowsHide: true, stdio: "ignore" });
+    "--window-size=1280,900", "about:blank", ], { windowsHide: true, stdio: "ignore" });
   let cdp: CDP | null = null;
   try {
     const deadline = Date.now() + timeoutSec * 1000;
@@ -120,12 +110,7 @@ export async function renderHeadless(opts: HeadlessRenderOptions): Promise<Headl
     await cdp.send("Page.enable", {}, 10);
     await cdp.send("Runtime.enable", {}, 10);
     await cdp.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: Boolean(opts.mobile),
-      screenWidth: width,
-      screenHeight: height,
+      width, height, deviceScaleFactor: 1, mobile: Boolean(opts.mobile), screenWidth: width, screenHeight: height,
     }, 10);
     await cdp.send("Page.navigate", { url: opts.url }, timeoutSec);
     await cdp.takeEvent("Page.loadEventFired", timeoutSec);
@@ -144,11 +129,9 @@ export async function renderHeadless(opts: HeadlessRenderOptions): Promise<Headl
     const readSel = String(opts.readSelector ?? selector).trim();
     let dataText = "";
     if (readSel) {
-      const raw = await evalValue(
-        cdp,
+      const raw = await evalValue(cdp,
         `(function(){var el=document.querySelector(${JSON.stringify(readSel)});return el?el.textContent||"":"";})()`,
-        10,
-      );
+        10,);
       dataText = String(raw ?? "");
     }
     const innerWidth = Number(await evalValue(cdp, "window.innerWidth", 5)) || width;
@@ -180,11 +163,8 @@ export async function renderHeadless(opts: HeadlessRenderOptions): Promise<Headl
     }
   }
 }
-
 /** HTML 转义，用于把探针 textContent 包装成可被 htmlUnescape 还原的 DOM 片段。 */
 export function escapeHtml(text: unknown): string {
-  return String(text ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return String(text ?? "").replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

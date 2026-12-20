@@ -17,9 +17,7 @@ import { realPath } from "./agent/sandbox.ts";
 import { loadConfig } from "./config.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const INDEX_VERSION = 3;
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
 const CHUNK_LINES = 80;
@@ -31,30 +29,19 @@ const MIN_SCORE = 0.34;
 const EMBED_BATCH = 32;
 /** 向量只覆盖前 N 段：再大的仓库用 BM25 兜底，避免索引文件无限膨胀。 */
 const EMBED_MAX_CHUNKS = 8000;
-
-const IGNORE_DIRS = new Set([
-  ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+const IGNORE_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
   ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build",
-  "target", "out", ".next", ".nuxt", ".cache", ".idea", ".vs",
-]);
-
-const CODE_EXT = new Set([
-  ".py", ".pyw", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
+  "target", "out", ".next", ".nuxt", ".cache", ".idea", ".vs", ]);
+const CODE_EXT = new Set([".py", ".pyw", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
   ".css", ".scss", ".sass", ".less", ".html", ".htm", ".json", ".md", ".txt",
   ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".sh", ".ps1", ".bat",
-  ".sql", ".java", ".kt", ".c", ".h", ".cc", ".cpp", ".hpp", ".go", ".rs",
-  ".php", ".rb", ".lua", ".xml", ".csv", ".env",
+  ".sql", ".java", ".kt", ".c", ".h", ".cc", ".cpp", ".hpp", ".go", ".rs", ".php", ".rb", ".lua", ".xml", ".csv", ".env",
 ]);
-const ALLOW_NO_EXT = new Set([
-  "Makefile", "makefile", "Dockerfile", "Rakefile", "Gemfile",
-  "Procfile", "LICENSE", "README",
+const ALLOW_NO_EXT = new Set(["Makefile", "makefile", "Dockerfile", "Rakefile", "Gemfile", "Procfile", "LICENSE", "README",
 ]);
-
 const WORD_RE = /[A-Za-z_][A-Za-z0-9_]*|\d+|[\u4e00-\u9fff]+/g;
 const CAMEL_RE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g;
-
 const SYMBOL_RE = /^\s*(?:export\s+)?(?:async\s+)?(?:def|class|function|fn|func|struct|interface|trait|enum|type)\s+([A-Za-z_$][\w$]*)|^\s*(?:(?:public|private|protected|internal|static|final|abstract|synchronized|native|virtual|override|async|const|extern|inline)\s+)+[A-Za-z_][\w:<>[\],.?*&]*\s+([A-Za-z_$][\w$]*)\s*\(|^\s*(?:public|private|protected|internal)\s+(?:class|interface|enum|struct)\s+([A-Za-z_$][\w$]*)/;
-
 interface ChunkMeta extends Dict {
   path: string;
   start: number;
@@ -62,7 +49,6 @@ interface ChunkMeta extends Dict {
   text: string;
   symbol: string;
 }
-
 interface IndexData {
   sig: string;
   meta: ChunkMeta[];
@@ -71,7 +57,6 @@ interface IndexData {
   /** 与 meta 一一对应的 512 维向量；模型不可用时缺省。 */
   emb?: number[][];
 }
-
 interface JobState extends Dict {
   state: "running" | "ready" | "error";
   files: number;
@@ -81,13 +66,10 @@ interface JobState extends Dict {
   done: number;
   total: number;
 }
-
 const CACHE = new Map<string, IndexData>();
 const JOBS = new Map<string, JobState>();
 const WALK_CACHE = new Map<string, { at: number; stamp: string; files: Array<[string, string]> }>();
-
 // ---------------------------------------------------------------- 分词 / BM25
-
 function tokens(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(WORD_RE)) {
@@ -104,14 +86,12 @@ function tokens(text: string): string[] {
   }
   return out.filter(Boolean).map((t) => t.toLowerCase());
 }
-
 interface Bm25 {
   docs: Array<[Map<string, number>, number]>;
   df: Map<string, number>;
   n: number;
   avg: number;
 }
-
 function bm25Index(meta: ChunkMeta[]): Bm25 {
   const docs: Array<[Map<string, number>, number]> = [];
   const df = new Map<string, number>();
@@ -126,7 +106,6 @@ function bm25Index(meta: ChunkMeta[]): Bm25 {
   const avg = n ? docs.reduce((sum, [, len]) => sum + len, 0) / n : 0;
   return { docs, df, n, avg: avg || 1 };
 }
-
 function bm25Scores(bm: Bm25, query: string): number[] {
   const qs = new Set(tokens(query));
   const out = new Array<number>(bm.n).fill(0);
@@ -146,9 +125,7 @@ function bm25Scores(bm: Bm25, query: string): number[] {
   });
   return out;
 }
-
 // ---------------------------------------------------------------- 扫描 / 分块
-
 function limits(): Dict {
   let c: Dict = {};
   try {
@@ -158,13 +135,10 @@ function limits(): Dict {
   }
   const num = (key: string, fb: number): number => intOf(c[key] ?? fb, fb);
   return {
-    enabled: c["codeindex_enabled"] !== false,
-    max_files: num("codeindex_max_files", MAX_FILES),
-    max_chunks: num("codeindex_max_chunks", 0),
-    max_file_bytes: num("codeindex_max_file_kb", MAX_FILE_BYTES / 1024) * 1024,
+    enabled: c["codeindex_enabled"] !== false, max_files: num("codeindex_max_files", MAX_FILES),
+    max_chunks: num("codeindex_max_chunks", 0), max_file_bytes: num("codeindex_max_file_kb", MAX_FILE_BYTES / 1024) * 1024,
   };
 }
-
 function fnmatch(name: string, pat: string): boolean {
   let re = "";
   for (const ch of pat) {
@@ -180,7 +154,6 @@ function fnmatch(name: string, pat: string): boolean {
     return false;
   }
 }
-
 function gitignorePatterns(root: string): string[] {
   const out: string[] = [];
   try {
@@ -194,7 +167,6 @@ function gitignorePatterns(root: string): string[] {
   }
   return out;
 }
-
 function ignored(rel: string, patterns: string[]): boolean {
   if (!patterns.length) return false;
   const base = rel.split("/").pop() ?? rel;
@@ -206,7 +178,6 @@ function ignored(rel: string, patterns: string[]): boolean {
   }
   return false;
 }
-
 function walkFiles(root: string, force = false): Array<[string, string]> {
   const now = Date.now() / 1000;
   let stamp = "";
@@ -247,7 +218,6 @@ function walkFiles(root: string, force = false): Array<[string, string]> {
   WALK_CACHE.set(root, { at: now, stamp, files: out });
   return out;
 }
-
 function scan(root: string, force = false): Array<[string, string, number, number]> {
   const lim = limits();
   if (!lim["enabled"]) return [];
@@ -266,13 +236,11 @@ function scan(root: string, force = false): Array<[string, string, number, numbe
   const maxFiles = intOf(lim["max_files"]);
   return maxFiles > 0 ? out.slice(0, maxFiles) : out;
 }
-
 function symbolOf(line: string): string {
   const m = SYMBOL_RE.exec(line || "");
   if (!m) return "";
   return m[1] || m[2] || m[3] || "";
 }
-
 function looksBinary(full: string): boolean {
   try {
     const buf = readFileSync(full);
@@ -281,7 +249,6 @@ function looksBinary(full: string): boolean {
     return true;
   }
 }
-
 function chunkFile(full: string, rel: string): ChunkMeta[] {
   if (looksBinary(full)) return [];
   let lines: string[];
@@ -299,7 +266,6 @@ function chunkFile(full: string, rel: string): ChunkMeta[] {
     }
   }
   if (start < lines.length) bounds.push([start, lines.length]);
-
   const out: ChunkMeta[] = [];
   const step = Math.max(1, CHUNK_LINES - CHUNK_OVERLAP);
   for (const [s, e] of bounds) {
@@ -314,7 +280,6 @@ function chunkFile(full: string, rel: string): ChunkMeta[] {
   }
   return out;
 }
-
 function signature(files: Array<[string, string, number, number]>): string {
   const h = createHash("sha1");
   h.update(`${INDEX_VERSION}|${CHUNK_LINES}|${CHUNK_OVERLAP}|${intOf(limits()["max_file_bytes"])}`, "utf8");
@@ -323,14 +288,11 @@ function signature(files: Array<[string, string, number, number]>): string {
   }
   return h.digest("hex");
 }
-
 // ---------------------------------------------------------------- 索引持久化
-
 function cachePath(root: string): string {
   const key = createHash("sha1").update(root.toLowerCase(), "utf8").digest("hex").slice(0, 16);
   return join(INDEX_DIR, key + ".json");
 }
-
 function loadDisk(root: string): IndexData | null {
   try {
     const data = JSON.parse(readFileSync(cachePath(root), "utf8")) as Dict;
@@ -338,25 +300,21 @@ function loadDisk(root: string): IndexData | null {
     if (!Array.isArray(data["meta"])) return null;
     const emb = Array.isArray(data["emb"]) ? (data["emb"] as number[][]) : undefined;
     return {
-      sig: String(data["sig"] ?? ""),
-      meta: data["meta"] as ChunkMeta[],
-      files: (data["files"] ?? {}) as Record<string, [number, number]>,
-      indexed: intOf(data["indexed"]),
+      sig: String(data["sig"] ?? ""), meta: data["meta"] as ChunkMeta[],
+      files: (data["files"] ?? {}) as Record<string, [number, number]>, indexed: intOf(data["indexed"]),
       ...(emb && emb.length && emb.length <= (data["meta"] as unknown[]).length ? { emb } : {}),
     };
   } catch {
     return null;
   }
 }
-
 function saveDisk(root: string, idx: IndexData): void {
   try {
     mkdirSync(INDEX_DIR, { recursive: true });
     const fp = cachePath(root);
     const tmp = `${fp}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({
-      version: INDEX_VERSION, sig: idx.sig, meta: idx.meta,
-      files: idx.files, indexed: idx.indexed,
+      version: INDEX_VERSION, sig: idx.sig, meta: idx.meta, files: idx.files, indexed: idx.indexed,
       ...(idx.emb ? { emb: idx.emb } : {}),
     }), "utf8");
     renameSync(tmp, fp);
@@ -364,13 +322,10 @@ function saveDisk(root: string, idx: IndexData): void {
     /* 缓存写失败不影响检索 */
   }
 }
-
 const EMBED_JOBS = new Set<string>();
-
 function metaText(m: ChunkMeta): string {
   return `${m.path}\n${m.text}`;
 }
-
 /** 后台给索引补向量；失败保持 BM25 可用，不抛异常。 */
 function scheduleEmbeddings(root: string, idx: IndexData): void {
   if (!modelReady() || EMBED_JOBS.has(root)) return;
@@ -397,7 +352,6 @@ function scheduleEmbeddings(root: string, idx: IndexData): void {
     }
   })();
 }
-
 function build(files: Array<[string, string, number, number]>, sig: string): IndexData {
   const maxChunks = intOf(limits()["max_chunks"]);
   const meta: ChunkMeta[] = [];
@@ -417,7 +371,6 @@ function build(files: Array<[string, string, number, number]>, sig: string): Ind
   }
   return { sig, meta: meta.slice(0, maxChunks || meta.length), files: manifest, indexed };
 }
-
 function getIndex(root: string, force = false): { idx: IndexData; total: number; indexed: number } {
   const files = scan(root, force);
   const sig = signature(files);
@@ -432,38 +385,31 @@ function getIndex(root: string, force = false): { idx: IndexData; total: number;
   scheduleEmbeddings(root, idx);
   return { idx, total: files.length, indexed: idx.indexed };
 }
-
 // ---------------------------------------------------------------- 状态 / 重建
-
 function status(root: string): JobState | Dict {
   const job = JOBS.get(root);
   if (job && job.state === "running") return { ...job };
   const idx = CACHE.get(root);
   if (idx) {
     return {
-      state: "ready", files: Object.keys(idx.files).length,
-      chunks: idx.meta.length, indexed: idx.indexed, error: "",
+      state: "ready", files: Object.keys(idx.files).length, chunks: idx.meta.length, indexed: idx.indexed, error: "",
     };
   }
   if (job && job.state === "error") return { ...job };
   return { state: "idle", files: 0, chunks: 0, indexed: 0, error: "" };
 }
-
 function runJob(root: string): void {
   try {
     const { idx, total, indexed } = getIndex(root, true);
     JOBS.set(root, {
-      state: "ready", files: total, chunks: idx.meta.length,
-      indexed, error: "", done: total, total,
+      state: "ready", files: total, chunks: idx.meta.length, indexed, error: "", done: total, total,
     });
   } catch (e) {
     JOBS.set(root, {
-      state: "error", files: 0, chunks: 0, indexed: 0,
-      error: (e as Error).message, done: 0, total: 0,
+      state: "error", files: 0, chunks: 0, indexed: 0, error: (e as Error).message, done: 0, total: 0,
     });
   }
 }
-
 export function reindex(root: string, background = true): Dict {
   const cur = JOBS.get(root);
   if (cur && cur.state === "running") return { ...cur };
@@ -480,7 +426,6 @@ export function reindex(root: string, background = true): Dict {
   })();
   return status(root) as Dict;
 }
-
 export function sandboxRoot(sandbox: unknown): string {
   const raw = cleanSandbox(sandbox);
   const root = realPath(raw);
@@ -493,27 +438,20 @@ export function sandboxRoot(sandbox: unknown): string {
   if (!isDir) throw new Error(`沙箱目录不存在或未设置：${raw || "（空）"}`);
   return root;
 }
-
 export function statusFor(root: string): Dict {
   return status(root) as Dict;
 }
-
 export function limitsInfo(): Dict {
   return limits();
 }
-
 // ---------------------------------------------------------------- 检索
-
 export interface SearchOptions {
   limit?: unknown;
   path?: unknown;
   pattern?: unknown;
 }
-
 /** search_code 的结果过滤：path 限定目录/文件，pattern 按正则匹配路径或正文。 */
-export function searchFilter(
-  opts: SearchOptions = {},
-): (meta: { path?: unknown; text?: unknown }) => boolean {
+export function searchFilter(opts: SearchOptions = {},): (meta: { path?: unknown; text?: unknown }) => boolean {
   const rawPath = String(opts.path ?? "").trim()
     .replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "").toLowerCase();
   let rx: RegExp | null = null;
@@ -538,7 +476,6 @@ export function searchFilter(
     return true;
   };
 }
-
 /** 结构化检索结果（IDE 语义搜索用）：[{path,start,end,symbol,score,keyword,snippet}]。 */
 export function searchItems(sandbox: unknown, query: unknown, opts: SearchOptions = {}): Dict {
   const q = String(query ?? "").trim();
@@ -551,7 +488,6 @@ export function searchItems(sandbox: unknown, query: unknown, opts: SearchOption
   }
   let limit = intOf(opts.limit, 20);
   limit = Math.max(1, Math.min(limit, 50));
-
   const job = status(root);
   if (job["state"] === "running" && !CACHE.get(root)) {
     return { items: [], building: true, status: job };
@@ -564,13 +500,11 @@ export function searchItems(sandbox: unknown, query: unknown, opts: SearchOption
   const sparse = bm25Scores(bm, q);
   const n = idx.meta.length;
   const match = searchFilter(opts);
-  const matched = Array.from({ length: n }, (_v, i) => i)
-    .filter((i) => match(idx.meta[i]));
+  const matched = Array.from({ length: n }, (_v, i) => i).filter((i) => match(idx.meta[i]));
   const cand = Math.min(matched.length, Math.max(limit * 10, 60));
   const picked: Dict[] = [];
   const seen = new Map<string, number>();
-  const order = matched
-    .sort((a, b) => sparse[b] - sparse[a] || a - b)
+  const order = matched.sort((a, b) => sparse[b] - sparse[a] || a - b)
     .slice(0, cand);
   for (const i of order) {
     const meta = idx.meta[i];
@@ -580,33 +514,25 @@ export function searchItems(sandbox: unknown, query: unknown, opts: SearchOption
     seen.set(meta.path, (seen.get(meta.path) ?? 0) + 1);
     const snippet = meta.text.split("\n").slice(0, 12).join("\n");
     picked.push({
-      path: meta.path, start: meta.start, end: meta.end,
-      symbol: meta.symbol || "",
-      score: Math.round(sparse[i] * 1000) / 1000,
-      keyword: true, snippet,
+      path: meta.path, start: meta.start, end: meta.end, symbol: meta.symbol || "",
+      score: Math.round(sparse[i] * 1000) / 1000, keyword: true, snippet,
     });
     if (picked.length >= limit) break;
   }
   return { items: picked, total, indexed, chunks: n, fallback: true };
 }
-
 function identifierQuery(q: string): boolean {
   return /^[\sA-Za-z0-9_.$/\\-]+$/.test(q);
 }
-
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
-
 /** 语义 + 关键词混合检索（IDE / 主聊天用）；向量不可用时自动回退 BM25。 */
-export async function searchItemsAsync(
-  sandbox: unknown, query: unknown, opts: SearchOptions = {},
-): Promise<Dict> {
+export async function searchItemsAsync(sandbox: unknown, query: unknown, opts: SearchOptions = {},): Promise<Dict> {
   const q = String(query ?? "").trim();
   if (!q) return { items: [], error: "请提供 query" };
   const base = searchItems(sandbox, q, opts);
   if (base["error"] || base["building"] || !base["chunks"]) return base;
-
   let root: string;
   try {
     root = sandboxRoot(sandbox);
@@ -618,7 +544,6 @@ export async function searchItemsAsync(
   if (!n) return base;
   const qv = idx.emb && idx.emb.length ? await embedQuery(q) : null;
   if (!qv) return { ...base, fallback: true };
-
   let limit = intOf(opts.limit, 20);
   limit = Math.max(1, Math.min(limit, 50));
   const bm = bm25Index(idx.meta);
@@ -626,22 +551,17 @@ export async function searchItemsAsync(
   const emb = idx.emb!;
   const dense = idx.meta.map((_m, i) => (i < emb.length ? cosine(emb[i], qv) : 0));
   const match = searchFilter(opts);
-  const matched = Array.from({ length: n }, (_v, i) => i)
-    .filter((i) => match(idx.meta[i]));
+  const matched = Array.from({ length: n }, (_v, i) => i).filter((i) => match(idx.meta[i]));
   const cand = Math.min(matched.length, Math.max(limit * 10, 60));
-  const byDense = matched.slice()
-    .sort((a, b) => dense[b] - dense[a] || a - b)
+  const byDense = matched.slice().sort((a, b) => dense[b] - dense[a] || a - b)
     .slice(0, cand);
-  const bySparse = matched.slice()
-    .sort((a, b) => sparse[b] - sparse[a] || a - b)
+  const bySparse = matched.slice().sort((a, b) => sparse[b] - sparse[a] || a - b)
     .slice(0, cand);
-
   // RRF 融合：稠密管概念，BM25 管标识符 / 字面量；纯标识符查询给 BM25 更高权重
   const wSparse = identifierQuery(q) ? 1.6 : 1.0;
   const fused = new Map<number, number>();
   byDense.forEach((i, r) => fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + r + 1)));
   bySparse.forEach((i, r) => fused.set(i, (fused.get(i) ?? 0) + wSparse / (60 + r + 1)));
-
   const qTokens = new Set(tokens(q));
   const pathHits = new Map<number, number>();
   for (const i of [...fused.keys()]) {
@@ -653,7 +573,6 @@ export async function searchItemsAsync(
     const sym = String(idx.meta[i].symbol || "").toLowerCase();
     if (sym && qTokens.has(sym)) fused.set(i, (fused.get(i) ?? 0) + 0.08);
   }
-
   const ordered = [...fused.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   const picked: Dict[] = [];
   const seen = new Map<string, number>();
@@ -664,11 +583,8 @@ export async function searchItemsAsync(
     if (!(dense[i] >= MIN_SCORE || sparse[i] > 0 || (pathHits.get(i) ?? 0))) continue;
     seen.set(meta.path, (seen.get(meta.path) ?? 0) + 1);
     picked.push({
-      path: meta.path, start: meta.start, end: meta.end,
-      symbol: meta.symbol || "",
-      score: round3(dense[i]),
-      keyword: sparse[i] > 0,
-      snippet: meta.text.split("\n").slice(0, 12).join("\n"),
+      path: meta.path, start: meta.start, end: meta.end, symbol: meta.symbol || "", score: round3(dense[i]),
+      keyword: sparse[i] > 0, snippet: meta.text.split("\n").slice(0, 12).join("\n"),
     });
     if (picked.length >= limit) break;
   }

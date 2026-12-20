@@ -5,27 +5,19 @@
    原有按钮与 ID 不变，事件绑定不受影响。只做展示层的开合与状态提示。
    ============================================================ */
 'use strict';
-
 (function () {
   const $ = (sel) => document.querySelector(sel);
   const btn = $('#btn-cap');
   const tray = $('#cap-tray');
   const dot = $('#cap-dot');
   if (!btn || !tray) return;
-
-  const ITEMS = [
-    ['#btn-think', '深度思考'],
-    ['#btn-search', '联网'],
-    ['#btn-agent', 'Agent'],
-  ];
-
+  const ITEMS = [['#btn-think', '深度思考'], ['#btn-search', '联网'], ['#btn-agent', 'Agent'], ];
   function activeNames() {
     return ITEMS.filter(([sel]) => {
       const el = $(sel);
       return el && el.classList.contains('active');
     }).map(([, name]) => name);
   }
-
   function sync() {
     const names = activeNames();
     if (dot) dot.classList.toggle('hidden', !names.length);
@@ -40,7 +32,6 @@
       : '能力：深度思考 / 联网搜索 / Agent / AI 优化';
     btn.setAttribute('aria-label', btn.title);
   }
-
   const hint = document.querySelector('#cap-hint');
   const DEFAULT_HINT = hint ? hint.textContent : '';
   function setHint(text) {
@@ -55,7 +46,6 @@
     el.addEventListener('mouseleave', hide);
     el.addEventListener('blur', hide);
   });
-
   let summaryTimer = 0;
   /** 开关结果不再弹底部黑色 toast，改在浮层标题右侧就地反馈。 */
   function flash(msg, kind) {
@@ -70,7 +60,6 @@
       sync();
     }, 2000);
   }
-
   function setOpen(open) {
     tray.classList.toggle('hidden', !open);
     btn.classList.toggle('is-open', open);
@@ -86,23 +75,19 @@
       if (first) setTimeout(() => first.focus(), 0);
     }
   }
-
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     setOpen(tray.classList.contains('hidden'));
   });
-
   document.addEventListener('click', (e) => {
     if (tray.classList.contains('hidden')) return;
     const t = e.target;
     if (t && t.closest && (t.closest('#cap-tray') || t.closest('#btn-cap'))) return;
     setOpen(false);
   });
-
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !tray.classList.contains('hidden')) setOpen(false);
   });
-
   const left = $('.toolbar-left');
   if (left) {
     new MutationObserver(sync).observe(left, {
@@ -110,6 +95,5 @@
     });
   }
   sync();
-
   window.uiCap = { close: () => setOpen(false), sync, flash };
 })();

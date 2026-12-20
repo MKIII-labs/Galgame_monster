@@ -13,9 +13,7 @@ import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import * as searchStats from "./searchStats.ts";
 import { get as researchGet } from "./research.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface SearchFlowCtx {
   sid?: string;
   cfg?: Dict;
@@ -28,7 +26,6 @@ interface SearchFlowCtx {
   /** 研究闸门任务用 agent_research_fetch_count；缺省用 search_fetch_count。 */
   fetchLimit?: number | null;
 }
-
 interface SearchFlowResult {
   ok: boolean;
   /** 给模型的参考资料；失败/空结果时是明确说明。 */
@@ -42,21 +39,16 @@ interface SearchFlowResult {
   /** 真正抓过正文的页面，用于落库 search.pages。 */
   pages: Array<{ title: string; url: string }>;
 }
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 首轮结果很弱：无结果，或前 8 条最高分 < 0.32 且总数 < 6（对齐 _hits_weak）。 */
 function hitsWeak(hits: Dict[]): boolean {
   if (!hits.length) return true;
   const top = hits.slice(0, 8).map((it) => Number(it["rank_score"]) || 0);
   return Math.max(...top) < 0.32 && hits.length < 6;
 }
-
-export async function runSearchFlow(
-  queries: unknown[], ctx: SearchFlowCtx,
-): Promise<SearchFlowResult> {
+export async function runSearchFlow(queries: unknown[], ctx: SearchFlowCtx,): Promise<SearchFlowResult> {
   const emit = (ev: Dict): void => {
     try {
       ctx.emit?.(ev);
@@ -70,7 +62,6 @@ export async function runSearchFlow(
     ?? (cfg["search_research_enabled"] === undefined ? true : Boolean(cfg["search_research_enabled"]));
   const conf = getSearchConf(cfg);
   const t0 = Date.now();
-
   // 1) Query Planner：用规划后的检索式替换模型原始输入（可扩到 5 条）
   const plan = planQueries(ctx.userText ?? "", queries, cfg);
   let qs = plan.queries.length ? plan.queries : queries.map((q) => strOf(q)).filter(Boolean);
@@ -80,17 +71,13 @@ export async function runSearchFlow(
   const mergedMax = research
     ? intOf(cfg["search_research_merged_max"], 20)
     : intOf(cfg["search_merged_max"], 12);
-
   emit({ type: "searching" });
   emit({ type: "search_queries", queries: qs });
-
   // 2) 检索
   let hits: Dict[] = [];
   try {
-    hits = await searchMulti(
-      qs, conf.provider, conf.url, conf.key, conf.count,
-      stopped, mergedMax, plan.intent, plan.freshness,
-    );
+    hits = await searchMulti(qs, conf.provider, conf.url, conf.key, conf.count,
+      stopped, mergedMax, plan.intent, plan.freshness,);
   } catch (e) {
     const msg = strOf((e as Error)?.message ?? e) || "联网搜索失败";
     if (!stopped()) emit({ type: "search_error", message: "联网搜索失败：" + msg });
@@ -99,23 +86,18 @@ export async function runSearchFlow(
   if (stopped()) {
     return { ok: false, text: "已停止本轮搜索。", items: [], hits: [], queries: qs, pages: [] };
   }
-
   // 3) 深度检索档：首轮结果偏弱时用 Planner 给一个定向补搜式再试一次
   if (research && hitsWeak(hits)) {
     const fq = fallbackQuery(plan, ctx.userText ?? "");
     if (fq) {
       emit({ type: "search_queries", queries: [fq] });
       try {
-        const extra = await searchMulti(
-          [fq], conf.provider, conf.url, conf.key, conf.count,
-          stopped, mergedMax, plan.intent, plan.freshness,
-        );
+        const extra = await searchMulti([fq], conf.provider, conf.url, conf.key, conf.count,
+          stopped, mergedMax, plan.intent, plan.freshness,);
         if (extra.length) {
           const merged = [...hits, ...extra];
           const sem = await semanticScoresAsync([...qs, fq], merged);
-          hits = rankHits(
-            merged, [...qs, fq], plan.intent, plan.freshness, mergedMax, sem,
-          );
+          hits = rankHits(merged, [...qs, fq], plan.intent, plan.freshness, mergedMax, sem,);
           qs = [...qs, fq];
         }
       } catch {
@@ -123,20 +105,16 @@ export async function runSearchFlow(
       }
     }
   }
-
   emit({ type: "search_hits", count: hits.length });
   if (!hits.length) {
     emit({ type: "search_error", message: "未搜索到相关结果。" });
     searchStats.record({
-      provider: conf.provider, queries: qs.length, hits: 0, fetched: 0,
-      research, ms: Date.now() - t0,
+      provider: conf.provider, queries: qs.length, hits: 0, fetched: 0, research, ms: Date.now() - t0,
     });
     return {
-      ok: false, text: "没有搜到相关结果；请如实说明没查到，不要凭记忆编造。",
-      items: [], hits: [], queries: qs, pages: [],
+      ok: false, text: "没有搜到相关结果；请如实说明没查到，不要凭记忆编造。", items: [], hits: [], queries: qs, pages: [],
     };
   }
-
   // 4) 抓正文（只用于本轮注入提示；逐页推进度）
   let nfetch = 0;
   if (cfg["search_fetch"] !== false) {
@@ -152,22 +130,14 @@ export async function runSearchFlow(
       ? cfg["search_research_fetch_chars"] ?? 4000
       : cfg["search_fetch_chars"] ?? 2500;
     try {
-      hits = await fetchPages(
-        hits, nfetch, strOf(cfg["search_fetch_reader"]) || "jina",
-        (it, text) => {
+      hits = await fetchPages(hits, nfetch, strOf(cfg["search_fetch_reader"]) || "jina", (it, text) => {
           if (stopped()) return;
           done += 1;
           emit({
-            type: "search_read",
-            title: strOf(it["title"]) || strOf(it["url"]),
-            url: strOf(it["url"]),
-            ok: Boolean(text),
-            done,
-            total: nfetch,
+            type: "search_read", title: strOf(it["title"]) || strOf(it["url"]), url: strOf(it["url"]), ok: Boolean(text),
+            done, total: nfetch,
           });
-        },
-        stopped, qs.join(" "), chars,
-      );
+        }, stopped, qs.join(" "), chars,);
     } catch (e) {
       console.log(`[搜索] 抓正文失败：${(e as Error).message}`);
     }
@@ -181,31 +151,22 @@ export async function runSearchFlow(
     const url = strOf(it["url"]);
     if (title || url) pages.push({ title, url });
   }
-
   searchStats.record({
-    provider: conf.provider, queries: qs.length, hits: hits.length,
-    fetched: nfetch, research, ms: Date.now() - t0,
+    provider: conf.provider, queries: qs.length, hits: hits.length, fetched: nfetch, research, ms: Date.now() - t0,
   });
-
   // 5) 研究台账编号 + sources 事件
   const numbered = researchGet(ctx.sid).addSources(hits, qs.join(" "));
-  const items = numbered.map(([n, it]) => ({
-    ...(it && typeof it === "object" && !Array.isArray(it) ? (it as Dict) : {}), n,
+  const items = numbered.map(([n, it]) => ({...(it && typeof it === "object" && !Array.isArray(it) ? (it as Dict) : {}), n,
   }));
   if (!items.length) {
     // 有命中却没有可编号的来源（URL 缺失 / 非法）：明确失败，不给"看起来搜到了"的空壳
     emit({ type: "search_error", message: "检索到结果，但来源缺少可引用的 URL。" });
     return {
-      ok: false,
-      text: "检索到结果，但来源缺少可引用的 URL，无法给出引用编号；请如实说明未核实，不要编造来源。",
-      items: [], hits, queries: qs, pages,
+      ok: false, text: "检索到结果，但来源缺少可引用的 URL，无法给出引用编号；请如实说明未核实，不要编造来源。", items: [], hits, queries: qs, pages,
     };
   }
   emit({ type: "sources", items: slimItems(items) });
-
   return {
-    ok: true,
-    text: buildSearchContext(qs[0], items),
-    items, hits, queries: qs, pages,
+    ok: true, text: buildSearchContext(qs[0], items), items, hits, queries: qs, pages,
   };
 }

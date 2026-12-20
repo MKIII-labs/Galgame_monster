@@ -10,22 +10,26 @@ import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "n
 import {
   rename as renameAsync, stat as statAsync, unlink as unlinkAsync, writeFile as writeFileAsync,
 } from "node:fs/promises";
-
 const CACHE_MAX = 64;
 /** path -> { mtimeMs, data }（Map 的插入顺序即 LRU 顺序） */
 const cache = new Map<string, { mtimeMs: number; data: unknown }>();
-
+const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+/** 同步等待重试窗口：优先让出 CPU，极少数运行时不支持 Atomics.wait 时再退回自旋。 */
 function block(ms: number): void {
+  try {
+    Atomics.wait(sleepBuf, 0, 0, ms);
+    return;
+  } catch {
+    /* 运行时不支持时退回自旋 */
+  }
   const end = Date.now() + ms;
   while (Date.now() < end) {
     /* 写入重试窗口很短，自旋比引入异步更简单 */
   }
 }
-
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 function remember(path: string, mtimeMs: number, data: unknown): void {
   cache.delete(path);
   cache.set(path, { mtimeMs, data });
@@ -35,7 +39,6 @@ function remember(path: string, mtimeMs: number, data: unknown): void {
     cache.delete(victim);
   }
 }
-
 export function readJson<T = unknown>(path: string, fallback: T): T {
   let mtimeMs: number;
   try {
@@ -60,18 +63,11 @@ export function readJson<T = unknown>(path: string, fallback: T): T {
   remember(path, mtimeMs, data);
   return data;
 }
-
 /** 读一份可安全修改的副本（容器重建、标量共享），避免污染读缓存。 */
 export function readJsonCopy<T>(path: string, fallback: T): T {
   return cloneContainers(readJson<T>(path, fallback));
 }
-
-export function writeJson(
-  path: string,
-  obj: unknown,
-  indent: number | null = 2,
-  rememberAfterWrite = true,
-): boolean {
+export function writeJson(path: string, obj: unknown, indent: number | null = 2, rememberAfterWrite = true,): boolean {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(obj, null, indent ?? undefined), "utf8");
@@ -107,16 +103,11 @@ export function writeJson(
   }
   return true;
 }
-
 /**
  * 异步版 writeJson：重试等待不阻塞事件循环。
  * 配置保存等会被用户高频触发的路径优先用它。
  */
-export async function writeJsonAsync(
-  path: string,
-  obj: unknown,
-  indent: number | null = 2,
-  rememberAfterWrite = true,
+export async function writeJsonAsync(path: string, obj: unknown, indent: number | null = 2, rememberAfterWrite = true,
 ): Promise<boolean> {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
@@ -153,7 +144,6 @@ export async function writeJsonAsync(
   }
   return true;
 }
-
 export function dropCache(path: string): void {
   cache.delete(path);
 }
@@ -169,7 +159,6 @@ export function cloneContainers<T>(obj: T): T {
   }
   return obj;
 }
-
 export function newId(): string {
   return "s_" + randomUUID().replace(/-/g, "").slice(0, 12);
 }

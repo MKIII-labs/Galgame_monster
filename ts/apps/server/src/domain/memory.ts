@@ -13,8 +13,7 @@ import {
 import { clipText } from "./textclip.ts";
 import { getDb, initDb } from "./db.ts";
 import {
-  applyMemoryOps, getProfileKb, profileKbId, PROFILE_INJECT_LIMIT,
-  injectBudget,
+  applyMemoryOps, getProfileKb, profileKbId, PROFILE_INJECT_LIMIT, injectBudget,
 } from "./knowledge.ts";
 import { loadKb, loadKbIndex } from "./kb.ts";
 import { allNotes, noteTitle } from "./notes.ts";
@@ -22,21 +21,16 @@ import { findSession, loadSessions } from "./sessions.ts";
 import { normalizeTags, tagList } from "./tags.ts";
 import { tokens as textmatchTokens } from "./textmatch.ts";
 import { estimateTokens } from "./tokens.ts";
-
 type Dict = Record<string, unknown>;
-
 export const MAX_TEXT = 4000;
 export const MAX_ITEMS = 3000;
 export const MIRROR_SOURCES = ["kb", "session", "note"];
-
 /** signature() 的短 TTL 缓存：避免每次检索都 stat 一遍所有 KB / 笔记 / 会话文件。 */
 const SIG_TTL_MS = 2000;
 let sigCache: { at: number; value: string } | null = null;
-
 function invalidateSignature(): void {
   sigCache = null;
 }
-
 /**
  * 倒排索引：字符二元组 → 条目 id。
  *
@@ -51,16 +45,13 @@ interface MemoryIndex {
   /** 条目 id → 它写入过的二元组（增量删除用）。 */
   keys: Map<string, string[]>;
 }
-
 let memIndex: MemoryIndex | null = null;
-
 function indexKeysOf(row: Dict): string[] {
   const text = (String(row["text"] ?? "") + "\n" + String(row["tags"] ?? "")).toLowerCase();
   const out = new Set<string>();
   for (let i = 0; i + 1 < text.length; i += 1) out.add(text.slice(i, i + 2));
   return [...out];
 }
-
 function indexAdd(idx: MemoryIndex, id: string, keys: string[]): void {
   idx.keys.set(id, keys);
   for (const key of keys) {
@@ -72,7 +63,6 @@ function indexAdd(idx: MemoryIndex, id: string, keys: string[]): void {
     ids.add(id);
   }
 }
-
 function indexRemove(idx: MemoryIndex, id: string): void {
   const keys = idx.keys.get(id);
   if (!keys) return;
@@ -84,7 +74,6 @@ function indexRemove(idx: MemoryIndex, id: string): void {
   }
   idx.keys.delete(id);
 }
-
 export function rebuildSearchIndex(): void {
   const idx: MemoryIndex = { postings: new Map(), keys: new Map() };
   const rows = getDb().query(
@@ -93,19 +82,15 @@ export function rebuildSearchIndex(): void {
   for (const row of rows) indexAdd(idx, String(row["id"] ?? ""), indexKeysOf(row));
   memIndex = idx;
 }
-
 function ensureIndex(): void {
   if (!memIndex) rebuildSearchIndex();
 }
-
 function nowSec(): number {
   return Date.now() / 1000;
 }
-
 function clip(text: unknown, n = MAX_TEXT): string {
   return clipText(String(text ?? "").trim(), n);
 }
-
 function firstLine(text: unknown, n = 60): string {
   for (const line of String(text ?? "").split(/\r?\n/)) {
     const t = line.trim();
@@ -113,16 +98,13 @@ function firstLine(text: unknown, n = 60): string {
   }
   return clipText(String(text ?? "").trim(), n);
 }
-
 function intOr(v: unknown, fallback = 0): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 // ------------------------------------------------------------
 // 索引保鲜
 // ------------------------------------------------------------
-
 function walkMd(dir: string, out: string[]): void {
   let names: string[] = [];
   try {
@@ -141,7 +123,6 @@ function walkMd(dir: string, out: string[]): void {
     }
   }
 }
-
 function signature(): string {
   const cachedAt = Date.now();
   if (sigCache && cachedAt - sigCache.at < SIG_TTL_MS) return sigCache.value;
@@ -180,21 +161,14 @@ function signature(): string {
   sigCache = { at: cachedAt, value };
   return value;
 }
-
 function loadSig(): string {
-  const row = getDb().query(
-    "SELECT value FROM memory_meta WHERE key='index_sig'",
-  ).get() as Dict | null;
+  const row = getDb().query("SELECT value FROM memory_meta WHERE key='index_sig'",).get() as Dict | null;
   return row ? String(row["value"] ?? "") : "";
 }
-
 function saveSig(sig: string): void {
-  getDb().query(
-    "INSERT INTO memory_meta (key,value) VALUES ('index_sig',?) "
-    + "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-  ).run(sig);
+  getDb().query("INSERT INTO memory_meta (key,value) VALUES ('index_sig',?) "
+    + "ON CONFLICT(key) DO UPDATE SET value=excluded.value",).run(sig);
 }
-
 export function ensureFresh(force = false): boolean {
   initDb();
   const sig = signature();
@@ -202,11 +176,9 @@ export function ensureFresh(force = false): boolean {
   reindex();
   return true;
 }
-
 // ------------------------------------------------------------
 // 写入
 // ------------------------------------------------------------
-
 interface RememberOptions {
   type?: string;
   importance?: number;
@@ -215,7 +187,6 @@ interface RememberOptions {
   sourceId?: string;
   tags?: string;
 }
-
 /** 写一条「索引级」记忆（不进入知识图谱）。 */
 export function remember(text: unknown, opts: RememberOptions = {}): Dict | null {
   initDb();
@@ -228,20 +199,15 @@ export function remember(text: unknown, opts: RememberOptions = {}): Dict | null
   const now = nowSec();
   const importance = Math.max(0.0, Math.min(1.0, Number(opts.importance ?? 0.5) || 0.5));
   const db = getDb();
-  db.query(
-    "INSERT INTO memory_items (id,scope,source,source_id,type,title,text,tags,"
+  db.query("INSERT INTO memory_items (id,scope,source,source_id,type,title,text,tags,"
     + "importance,created_at,updated_at,last_used_at,use_count) "
     + "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0) "
     + "ON CONFLICT(source,source_id,text) DO UPDATE SET "
     + "title=excluded.title, importance=excluded.importance, "
-    + "tags=excluded.tags, updated_at=excluded.updated_at",
-  ).run(
+    + "tags=excluded.tags, updated_at=excluded.updated_at",).run(
     "m_" + randHex(12), String(opts.scope || "global"), source, sourceId,
-    String(opts.type || "fact"), title, body, normalizeTags(opts.tags),
-    importance, now, now,
-  );
-  const row = db.query(
-    "SELECT * FROM memory_items WHERE source=? AND source_id=? AND text=?",
+    String(opts.type || "fact"), title, body, normalizeTags(opts.tags), importance, now, now,);
+  const row = db.query("SELECT * FROM memory_items WHERE source=? AND source_id=? AND text=?",
   ).get(source, sourceId, body) as Dict | null;
   invalidateSignature();
   if (row && memIndex) {
@@ -255,11 +221,9 @@ export function remember(text: unknown, opts: RememberOptions = {}): Dict | null
   }
   return row ? { ...row } : null;
 }
-
 function randHex(n: number): string {
   return randomBytes(Math.ceil(n / 2)).toString("hex").slice(0, n);
 }
-
 function resolveTarget(target: unknown, type: unknown, kbId: unknown): string {
   const t = String(target ?? "auto").trim() || "auto";
   if (t !== "auto") return t;
@@ -267,14 +231,11 @@ function resolveTarget(target: unknown, type: unknown, kbId: unknown): string {
   if (type === "note") return kbId ? "kb:" + String(kbId) : "session";
   return "session";
 }
-
 function categoryOf(type: unknown, target: string): string {
   if (type === "preference") return target === "profile" ? "喜好" : "偏好";
-  return ({ fact: "其他", event: "事件", note: "笔记", task: "任务" } as Record<string, string>)[
-    String(type || "fact")
+  return ({ fact: "其他", event: "事件", note: "笔记", task: "任务" } as Record<string, string>)[String(type || "fact")
   ] ?? "其他";
 }
-
 interface AddMemoryOptions {
   type?: string;
   target?: string;
@@ -284,7 +245,6 @@ interface AddMemoryOptions {
   tags?: string;
   limit?: number | string;
 }
-
 /** 把一条记忆写回图谱（画像 / 本会话 / 指定知识库），并同步索引。 */
 export function addMemory(text: unknown, opts: AddMemoryOptions = {}): Dict {
   initDb();
@@ -298,26 +258,21 @@ export function addMemory(text: unknown, opts: AddMemoryOptions = {}): Dict {
   const category = categoryOf(type, t);
   const tags = tagList(opts.tags);
   const sid = String(opts.sessionId ?? "");
-
   if (t === "global") {
     const it = remember(body, { type, importance: opts.importance, tags: opts.tags });
     return {
-      target: "global", source_name: "全局记忆", item: it,
-      node_id: "", kb_id: "", problems: [],
+      target: "global", source_name: "全局记忆", item: it, node_id: "", kb_id: "", problems: [],
     };
   }
-
   let s: Dict | null = null;
   if (sid) s = findSession(loadSessions(false), sid) as unknown as Dict | null;
   if (t === "session" && !s) {
     t = "global";
     const it = remember(body, { type, importance: opts.importance, tags: opts.tags });
     return {
-      target: "global", source_name: "全局记忆", item: it,
-      node_id: "", kb_id: "", problems: ["没有当前会话，已写入全局记忆"],
+      target: "global", source_name: "全局记忆", item: it, node_id: "", kb_id: "", problems: ["没有当前会话，已写入全局记忆"],
     };
   }
-
   let scopeKey: string;
   let allowed: string[];
   let sourceName: string;
@@ -336,17 +291,13 @@ export function addMemory(text: unknown, opts: AddMemoryOptions = {}): Dict {
     kbId = scopeKey;
   } else {
     scopeKey = "session";
-    allowed = (Array.isArray(s?.["kb_ids"]) ? (s!["kb_ids"] as unknown[]) : [])
-      .map(String).filter((k) => k !== scopeKey);
+    allowed = (Array.isArray(s?.["kb_ids"]) ? (s!["kb_ids"] as unknown[]) : []).map(String).filter((k) => k !== scopeKey);
     sourceName = "本会话记忆";
   }
-
   const res = applyMemoryOps(sid, allowed, [{
     scope: scopeKey, op: "add", title, content, category, tags,
   }]);
-  if (!res.counts["add"] && !res.counts["update"]) {
-    throw new Error("写入失败：" + ((res.problems ?? []).join("；") || "未知原因"));
-  }
+  if (!res.counts["add"] && !res.counts["update"]) throw new Error("写入失败：" + ((res.problems ?? []).join("；") || "未知原因"));
   let nodeId = "";
   const part = (res.changed ?? {})[scopeKey] ?? {};
   for (const kind of ["node_add", "node_update"]) {
@@ -360,16 +311,13 @@ export function addMemory(text: unknown, opts: AddMemoryOptions = {}): Dict {
   invalidateSignature();
   const it = search(title, {
     scope: scopeKey === "session" && sid ? "session:" + sid
-      : (scopeKey !== "session" ? "kb:" + scopeKey : ""),
-    sources: ["kb", "session"],
-    limit: 1,
+      : (scopeKey !== "session" ? "kb:" + scopeKey : ""), sources: ["kb", "session"], limit: 1,
   });
   return {
     target: scopeKey, source_name: sourceName, node_id: nodeId,
     kb_id: kbId, item: it[0] ?? null, problems: res.problems ?? [],
   };
 }
-
 /** 找目标范围内已有的相似条目，供「是否仍然添加」提示。 */
 export function similar(text: unknown, opts: AddMemoryOptions = {}): Dict[] {
   const t = resolveTarget(opts.target, opts.type ?? "fact", opts.kbId);
@@ -378,8 +326,7 @@ export function similar(text: unknown, opts: AddMemoryOptions = {}): Dict[] {
   const limit = Math.max(1, intOr(opts.limit ?? 3, 3));
   if (t === "global") {
     return search(text, { sources: ["manual", "task"], limit }).map((x) => ({
-      id: x["id"], title: x["title"] || firstLine(x["text"]), scope: x["scope"],
-      source_name: "全局记忆",
+      id: x["id"], title: x["title"] || firstLine(x["text"]), scope: x["scope"], source_name: "全局记忆",
     }));
   }
   let scopeKey: string;
@@ -408,15 +355,13 @@ export function similar(text: unknown, opts: AddMemoryOptions = {}): Dict[] {
     const overlap = [...toks].filter((x) => body.includes(x)).length;
     if (overlap / Math.max(1, toks.size) >= 0.5) {
       hits.push({
-        id: n["id"], title: String(n["title"] ?? ""),
-        scope: scopeKey, source_name: name,
+        id: n["id"], title: String(n["title"] ?? ""), scope: scopeKey, source_name: name,
       });
       if (hits.length >= limit) break;
     }
   }
   return hits;
 }
-
 /** 只允许删除手动/任务来源；镜像条目请回原入口。 */
 export function forget(mid: unknown): boolean {
   initDb();
@@ -432,11 +377,9 @@ export function forget(mid: unknown): boolean {
   }
   return removed;
 }
-
 // ------------------------------------------------------------
 // 检索
 // ------------------------------------------------------------
-
 function countOccurrences(haystack: string, needle: string): number {
   if (!needle) return 0;
   let n = 0;
@@ -447,7 +390,6 @@ function countOccurrences(haystack: string, needle: string): number {
   }
   return n;
 }
-
 function scoreRow(row: Dict, toks: string[], now: number, scope: string): number {
   const text = String(row["text"] ?? "").toLowerCase();
   const tags = String(row["tags"] ?? "").toLowerCase();
@@ -462,7 +404,6 @@ function scoreRow(row: Dict, toks: string[], now: number, scope: string): number
   score += Math.min(intOr(row["use_count"]), 5) * 0.1;
   return score;
 }
-
 function sourceNames(): [Record<string, string>, Record<string, string>] {
   const kbs: Record<string, string> = {};
   for (const k of loadKbIndex().kbs) {
@@ -474,15 +415,12 @@ function sourceNames(): [Record<string, string>, Record<string, string>] {
   }
   return [kbs, sessions];
 }
-
 export interface SearchOptions {
   scope?: string;
   sources?: unknown[] | null;
   limit?: number | string;
 }
-
 type Db = ReturnType<typeof getDb>;
-
 /** 检索窗口（与原来一致：最新 MAX_ITEMS 条），保持 SQL 返回顺序。 */
 function windowIds(db: Db): string[] {
   const rows = db.query(
@@ -490,7 +428,6 @@ function windowIds(db: Db): string[] {
   ).all() as Dict[];
   return rows.map((r) => String(r["id"] ?? ""));
 }
-
 function fetchRows(db: Db, ids: string[]): Dict[] {
   const byId = new Map<string, Dict>();
   const CHUNK = 500;
@@ -506,7 +443,6 @@ function fetchRows(db: Db, ids: string[]): Dict[] {
   // IN 查询不保证顺序：按窗口顺序回填，保持与全量扫描一致的稳定排序
   return ids.map((id) => byId.get(id)).filter((x): x is Dict => Boolean(x));
 }
-
 /**
  * 用倒排索引求候选 id（按窗口顺序）。返回 null 表示索引无法安全缩小候选集，
  * 调用方退回全量逻辑；空集合时同样退回全量，保证结果语义不变。
@@ -523,7 +459,6 @@ function candidateIds(toks: string[]): Set<string> | null {
   }
   return out;
 }
-
 export function search(query: unknown, opts: SearchOptions = {}): Dict[] {
   ensureFresh();
   const toks = textmatchTokens(query);
@@ -549,8 +484,7 @@ export function search(query: unknown, opts: SearchOptions = {}): Dict[] {
     items = items.filter((x) => {
       const text = String(x["text"] ?? "").toLowerCase();
       const tags = String(x["tags"] ?? "").toLowerCase();
-      return toks.some((t) => text.includes(t) || tags.includes(t))
-        || text.includes(ql) || tags.includes(ql);
+      return toks.some((t) => text.includes(t) || tags.includes(t)) || text.includes(ql) || tags.includes(ql);
     });
   }
   const scope = String(opts.scope ?? "");
@@ -558,12 +492,9 @@ export function search(query: unknown, opts: SearchOptions = {}): Dict[] {
   const limit = Math.max(1, intOr(opts.limit ?? 20, 20));
   const top = items.slice(0, limit);
   if (top.length) {
-    const stmt = db.query(
-      "UPDATE memory_items SET last_used_at=?, use_count=use_count+1 WHERE id=?",
-    );
+    const stmt = db.query("UPDATE memory_items SET last_used_at=?, use_count=use_count+1 WHERE id=?",);
     for (const x of top.slice(0, 5)) stmt.run(now, String(x["id"] ?? ""));
   }
-
   const [kbs, sessions] = sourceNames();
   for (const x of top) {
     x["title"] = x["title"] || firstLine(x["text"]);
@@ -587,14 +518,11 @@ export function search(query: unknown, opts: SearchOptions = {}): Dict[] {
   }
   return top;
 }
-
 /** 给系统提示用的「长期记忆」：只取手动/任务来源，避免与知识库检索重复。 */
 export function contextBlock(s: Dict | null, query: unknown): string {
   const sid = String((s ?? {})["id"] ?? "");
   const items = search(query, {
-    scope: sid ? "session:" + sid : "",
-    sources: ["manual", "task"],
-    limit: 3,
+    scope: sid ? "session:" + sid : "", sources: ["manual", "task"], limit: 3,
   });
   if (!items.length) return "";
   const lines = ["【长期记忆】（来自你之前的记录，供参考，不必刻意复述）"];
@@ -603,11 +531,9 @@ export function contextBlock(s: Dict | null, query: unknown): string {
   }
   return lines.join("\n");
 }
-
 // ------------------------------------------------------------
 // 重建索引
 // ------------------------------------------------------------
-
 /** 把知识库节点、笔记与会话记忆镜像进 memory_items。返回统计。 */
 export function reindex(): Dict {
   invalidateSignature();
@@ -615,12 +541,9 @@ export function reindex(): Dict {
   db.query("DELETE FROM memory_items WHERE source IN ('kb','session','note')").run();
   let count = 0;
   const now = nowSec();
-  const stmt = db.query(
-    "INSERT OR IGNORE INTO memory_items (id,scope,source,source_id,type,"
+  const stmt = db.query("INSERT OR IGNORE INTO memory_items (id,scope,source,source_id,type,"
     + "title,text,tags,importance,created_at,updated_at,last_used_at,use_count) "
-    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0)",
-  );
-
+    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0)",);
   for (const meta of loadKbIndex().kbs) {
     const kb = loadKb(meta["id"]) as Dict | null;
     if (!kb) continue;
@@ -631,31 +554,23 @@ export function reindex(): Dict {
       const content = String(node["content"] ?? "").trim();
       const text = clip((title + "\n" + content).trim());
       if (!text) continue;
-      const tags = [String(node["category"] ?? "")]
-        .concat(((node["tags"] ?? []) as unknown[]).map(String)).join(" ");
+      const tags = [String(node["category"] ?? "")].concat(((node["tags"] ?? []) as unknown[]).map(String)).join(" ");
       const cat = String(node["category"] ?? "");
       const ntype = (cat === "喜好" || cat === "偏好") ? "preference"
         : (cat === "事件" ? "event" : "note");
-      stmt.run(
-        "m_" + randHex(12), scope, "kb", String(node["id"] ?? ""), ntype,
-        title, text, tags, 0.45, Number(node["created_at"] ?? now) || now, now,
-      );
+      stmt.run("m_" + randHex(12), scope, "kb", String(node["id"] ?? ""), ntype,
+        title, text, tags, 0.45, Number(node["created_at"] ?? now) || now, now,);
       count += 1;
     }
   }
-
   for (const [rel, content] of Object.entries(allNotes())) {
     if (count >= MAX_ITEMS) break;
     const title = noteTitle(rel);
     const text = clip((title + "\n" + (content || "")).trim());
     if (!text) continue;
-    stmt.run(
-      "m_" + randHex(12), "note", "note", rel, "note",
-      title, text, "笔记", 0.4, now, now,
-    );
+    stmt.run("m_" + randHex(12), "note", "note", rel, "note", title, text, "笔记", 0.4, now, now,);
     count += 1;
   }
-
   for (const s of loadSessions().sessions) {
     if (count >= MAX_ITEMS) break;
     const sid = String(s.id ?? "");
@@ -668,10 +583,8 @@ export function reindex(): Dict {
       const cat = String(node["category"] ?? "");
       const ntype = (cat === "喜好" || cat === "偏好") ? "preference"
         : (cat === "事件" ? "event" : "fact");
-      stmt.run(
-        "m_" + randHex(12), "session:" + sid, "session", String(node["id"] ?? ""),
-        ntype, title, text, cat, 0.5, Number(node["created_at"] ?? now) || now, now,
-      );
+      stmt.run("m_" + randHex(12), "session:" + sid, "session", String(node["id"] ?? ""),
+        ntype, title, text, cat, 0.5, Number(node["created_at"] ?? now) || now, now,);
       count += 1;
     }
   }
@@ -679,30 +592,23 @@ export function reindex(): Dict {
   rebuildSearchIndex();
   return { mirrored: count, total: Number((stats()["total"] as number) || 0) };
 }
-
 export function stats(): Dict {
   initDb();
   const db = getDb();
   const totalRow = db.query("SELECT COUNT(*) AS n FROM memory_items").get() as Dict;
-  const rows = db.query(
-    "SELECT source, COUNT(*) AS n FROM memory_items GROUP BY source",
-  ).all() as Dict[];
+  const rows = db.query("SELECT source, COUNT(*) AS n FROM memory_items GROUP BY source",).all() as Dict[];
   const bySource: Record<string, number> = {};
   for (const r of rows) bySource[String(r["source"] ?? "")] = intOr(r["n"]);
   return { total: intOr(totalRow["n"]), by_source: bySource };
 }
-
 /** 估算「会话记忆 / 用户画像」注入时的 token 负担（只读索引，不触发重建）。 */
 export function estimate(sessionId = ""): Dict {
   initDb();
-  const rows = getDb().query(
-    "SELECT scope, text FROM memory_items WHERE source='session'",
-  ).all() as Dict[];
+  const rows = getDb().query("SELECT scope, text FROM memory_items WHERE source='session'",).all() as Dict[];
   const sid = String(sessionId ?? "").trim();
   const wantScope = sid ? "session:" + sid : "";
   const out: Dict = {
-    session: { items: 0, chars: 0, tokens: 0 },
-    profile: { items: 0, chars: 0, tokens: 0 },
+    session: { items: 0, chars: 0, tokens: 0 }, profile: { items: 0, chars: 0, tokens: 0 },
   };
   for (const r of rows) {
     if (wantScope && String(r["scope"] ?? "") !== wantScope) continue;

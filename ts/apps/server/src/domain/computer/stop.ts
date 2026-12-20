@@ -5,14 +5,11 @@
  * 冻结期间所有动作直接返回，不再碰鼠标键盘。
  */
 type Listener = (stopped: boolean, reason: string) => void;
-
 let stopped = false;
 const listeners: Listener[] = [];
-
 export function isStopped(): boolean {
   return stopped;
 }
-
 /** 切换急停状态，并通知监听者。返回切换后的状态。 */
 export function toggle(reason = ""): boolean {
   stopped = !stopped;
@@ -26,16 +23,13 @@ export function toggle(reason = ""): boolean {
   }
   return now;
 }
-
 export function clear(): void {
   stopped = false;
 }
-
 /** 注册状态变化回调。 */
 export function onChange(fn: Listener): void {
   listeners.push(fn);
 }
-
 export function stateText(): string {
   return isStopped() ? "已急停（再按 Ctrl+Alt+Shift+Esc 恢复）" : "运行中";
 }

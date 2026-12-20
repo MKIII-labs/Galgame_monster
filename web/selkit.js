@@ -3,7 +3,6 @@
    ------------------------------------------------------------
    对话 / 笔记 / PDF 三处原来各写一套：触发、定位、关闭、选区清洗、
    工具条 DOM 全都不一样。这里只留一套，各页面注册一个适配器：
-
      SelKit.register({
        id: 'reader',
        roots: () => [document.querySelector('.rd-flow')],
@@ -16,53 +15,40 @@
          { id: 'copy', label: '复制', icon: 'copy', run: fn },
        ],
      });
-
    内核负责：选区校验、清洗与截断、浮层渲染、定位、Esc / 滚动 / 外部点击关闭、
    快捷键（Ctrl+Enter 提问、Ctrl+Shift+Enter 翻译）、保住选区。
    适配器只负责：这段选区属于谁、带什么上下文、点了之后做什么。
    ============================================================ */
 'use strict';
-
 (function () {
   const ADAPTERS = [];
   const EDGE = 8;
   const HARD_MAX = 4000;
   const S = {
-    adapter: null,
-    ctx: null,
-    bar: null,
-    more: null,
-    timer: 0,
-    shownAt: 0,
+    adapter: null, ctx: null, bar: null, more: null, timer: 0, shownAt: 0,
     external: false,       // 由编辑器主动弹（Monaco 没有 DOM 选区），别被 selectionchange 关掉
   };
-
   function ic(name) {
     return (typeof window.icon === 'function' && name) ? window.icon(name) : '';
   }
-
   function elementOf(node) {
     if (!node) return null;
     return node.nodeType === 1 ? node : node.parentElement;
   }
-
   function isEditable(node) {
     const el = elementOf(node);
     if (!el || !el.closest) return false;
     return !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
   }
-
   function insideOwn(node) {
     const el = elementOf(node);
     if (!el || !el.closest) return false;
     // 浮层本身 + 划词问答面板 / 笔记批注弹层：点它们时不要再弹一次
     return !!el.closest('.selbar, .selbar-more-menu, .nt-anno-pop, .askkit');
   }
-
   function shown(el) {
     return !!(el && el.offsetParent !== null);
   }
-
   function findAdapter(range) {
     for (let i = 0; i < ADAPTERS.length; i++) {
       const a = ADAPTERS[i];
@@ -75,13 +61,11 @@
     }
     return null;
   }
-
   function clean(text, adapter) {
     let t = String(text || '').replace(/\r\n?/g, '\n');
     if (adapter && adapter.clean) t = adapter.clean(t);
     return String(t == null ? '' : t).replace(/[ \t]+\n/g, '\n').trim();
   }
-
   /* 复制专用：保留换行与连续空格（`.replace(/\s+/g,' ')` 只适合给模型看的提问文本）。
      不能直接把选区 clone 到 innerText：容器一旦设 pre-wrap，HTML 缩进产生的空白文本
      也会被当成内容（复制出来一堆空行）。这里按节点类型自己拼：
@@ -91,14 +75,12 @@
   function isBlockEl(el) {
     try {
       const d = getComputedStyle(el).display;
-      return d === 'block' || d === 'list-item' || d === 'table'
-        || d === 'table-row' || d === 'table-cell' || d === 'flex'
+      return d === 'block' || d === 'list-item' || d === 'table' || d === 'table-row' || d === 'table-cell' || d === 'flex'
         || d === 'grid' || d === 'flow-root';
     } catch (e) {
       return false;
     }
   }
-
   function keepsWhitespace(el) {
     try {
       const w = getComputedStyle(el).whiteSpace || '';
@@ -107,7 +89,6 @@
       return false;
     }
   }
-
   function plainText(range) {
     if (!range) return '';
     let out = '';
@@ -131,8 +112,7 @@
     if (root && root.nodeType === 3) root = root.parentElement;
     if (!root) return String(range.toString() || '');
     try {
-      const walker = document.createTreeWalker(
-        root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
           acceptNode(n) {
             if (n.nodeType === 3) {
               try {
@@ -144,9 +124,7 @@
             }
             try {
               const cs = getComputedStyle(n);
-              if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) {
-                return NodeFilter.FILTER_REJECT;
-              }
+              if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return NodeFilter.FILTER_REJECT;
             } catch (e) { /* 拿不到样式就按可见处理 */ }
             try {
               return range.intersectsNode(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -176,12 +154,10 @@
     // 去掉选区首尾的空行/行尾空白，但不要 trim()：代码块的缩进也是内容
     return out.replace(/^(?:[ \t]*\n)+/, '').replace(/[ \t]+$/, '').replace(/\n+$/, '');
   }
-
   function schedule() {
     clearTimeout(S.timer);
     S.timer = setTimeout(pick, 0);
   }
-
   function pick() {
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) return close();
@@ -216,7 +192,6 @@
     S.external = false;
     render(ctx);
   }
-
   /* ---------------- 浮层 ---------------- */
   function ensureBar() {
     if (S.bar) return S.bar;
@@ -229,13 +204,11 @@
     S.bar = bar;
     return bar;
   }
-
   function sep() {
     const s = document.createElement('span');
     s.className = 'selbar-sep';
     return s;
   }
-
   function button(action, ctx, onClick) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -255,7 +228,6 @@
     b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     return b;
   }
-
   function render(ctx) {
     const bar = ensureBar();
     bar.innerHTML = '';
@@ -287,7 +259,11 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'selbar-btn selbar-more';
-      b.innerHTML = '<span>更多</span><span class="selbar-caret">▾</span>';
+      b.title = '更多操作';
+      b.setAttribute('aria-label', '更多操作');
+      b.setAttribute('aria-haspopup', 'true');
+      b.setAttribute('aria-expanded', 'false');
+      b.innerHTML = ic('more') || '⋯';
       b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -300,14 +276,12 @@
     S.shownAt = Date.now();
     place(bar, ctx.rect);
   }
-
   /* 刚弹出时的滚动多半是适配器自己的「联动」滚动（选中左边 → 右边自动定位），
      不能把它当成用户翻页而关掉浮层；稍后用户自己滚动仍然关闭。 */
   function onScroll() {
     if (Date.now() - S.shownAt < 800) return;
     close();
   }
-
   function place(el, rect) {
     el.style.visibility = 'hidden';
     el.classList.remove('hidden');
@@ -322,7 +296,6 @@
     el.style.top = top + 'px';
     el.style.visibility = '';
   }
-
   function ensureMore() {
     if (S.more) return S.more;
     const menu = document.createElement('div');
@@ -332,7 +305,6 @@
     S.more = menu;
     return menu;
   }
-
   function showMore(actions, ctx, bar) {
     const menu = ensureMore();
     menu.innerHTML = '';
@@ -342,6 +314,10 @@
       menu.appendChild(b);
     });
     menu.classList.remove('hidden');
+    if (bar) {
+      const btn = bar.querySelector('.selbar-more');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+    }
     menu.style.visibility = 'hidden';
     const r = bar.getBoundingClientRect();
     const w = menu.offsetWidth || 140;
@@ -353,16 +329,17 @@
     menu.style.top = top + 'px';
     menu.style.visibility = '';
   }
-
   function hideMore() {
     if (S.more) S.more.classList.add('hidden');
+    if (S.bar) {
+      const btn = S.bar.querySelector('.selbar-more');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
   }
-
   function run(action, ctx) {
     close();
     try { action.run(ctx); } catch (e) { console.error('[SelKit]', action.id, e); }
   }
-
   function close() {
     clearTimeout(S.timer);
     if (S.bar) S.bar.classList.add('hidden');
@@ -371,7 +348,6 @@
     S.ctx = null;
     S.external = false;
   }
-
   /* 由没有 DOM 选区的编辑器（Monaco / textarea）主动调用：
      自己算好文字与矩形，SelKit 只负责外观、定位与动作分发。 */
   function showExternal(adapterId, ctx) {
@@ -389,13 +365,11 @@
     S.external = true;
     render(ctx);
   }
-
   /* ---------------- 事件 ---------------- */
   function onPointerUp(e) {
     if (e.button !== 0 || insideOwn(e.target)) return;
     schedule();
   }
-
   function onMouseDown(e) {
     if (insideOwn(e.target)) return;
     if (S.more && !S.more.classList.contains('hidden')) {
@@ -404,7 +378,6 @@
     }
     if (S.bar && !S.bar.classList.contains('hidden')) close();
   }
-
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (S.bar && !S.bar.classList.contains('hidden')) {
@@ -418,13 +391,11 @@
     // 抢过来会在源码里多插一行，代价比少一个快捷键大。
     if (S.external) return;
     const id = e.shiftKey ? 'translate' : 'ask';
-    const action = (S.adapter.actions || []).find(
-      (a) => a.id === id && (!a.when || a.when(S.ctx)));
+    const action = (S.adapter.actions || []).find((a) => a.id === id && (!a.when || a.when(S.ctx)));
     if (!action) return;
     e.preventDefault();
     run(action, S.ctx);
   }
-
   function init() {
     if (init.done) return;
     init.done = true;
@@ -442,19 +413,13 @@
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
   }
-
   window.SelKit = {
     register(adapter) {
       if (!adapter || !adapter.id || !adapter.capture) return;
       ADAPTERS.push(adapter);
       init();
-    },
-    show: showExternal,
-    close,
-    plainText,
-    get current() { return S.ctx; },
+    }, show: showExternal, close, plainText, get current() { return S.ctx; },
   };
-
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init, { once: true });
   } else {

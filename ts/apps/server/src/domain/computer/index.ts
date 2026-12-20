@@ -22,30 +22,21 @@ import * as shots from "./shots.ts";
 import * as snapshot from "./snapshot.ts";
 import * as trace from "./trace.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
-export const TOOLS = [
-  "computer_open", "computer_see", "computer_act", "computer_read", "computer_shot",
-  "computer_windows", "computer_resize", "computer_tabs",
-];
-
+export const TOOLS = ["computer_open", "computer_see", "computer_act", "computer_read", "computer_shot",
+  "computer_windows", "computer_resize", "computer_tabs", ];
 /** 目标 → 上次自动截图时间（防抖，避免每一步都花 1600 token）。 */
 const lastShot = new Map<string, number>();
 const AUTO_SHOT_GAP = 30.0;
-
 let configProvider: (() => Dict) | null = null;
-
 /** 测试可注入配置读取。 */
 export function setConfigProvider(fn: (() => Dict) | null): void {
   configProvider = fn;
 }
-
 /** 清空自动截图防抖（测试用）。 */
 export function resetAutoShot(): void {
   lastShot.clear();
 }
-
 function cfg(): Dict {
   try {
     return (configProvider ?? loadConfig)() ?? {};
@@ -53,11 +44,9 @@ function cfg(): Dict {
     return {};
   }
 }
-
 function autoShotEnabled(): boolean {
   return Boolean(cfg()["computer_auto_shot"] ?? true);
 }
-
 /** 结构化信息是否不够用：没有可交互元素，或画布占了小半屏。纯函数，便于测试。 */
 export function poorBrowserStructure(data: unknown): boolean {
   const d = isDict(data) ? data : {};
@@ -72,16 +61,12 @@ export function poorBrowserStructure(data: unknown): boolean {
   }
   return Boolean(vw && vh && area / (vw * vh) > 0.4);
 }
-
 export function poorDesktopStructure(data: unknown): boolean {
   const d = isDict(data) ? data : {};
   return !Math.trunc(Number(d["count"]) || 0);
 }
-
 /** 结构不足时补一张截图（带冷却）。返回要追加的文本或空串。 */
-export async function maybeAutoShot(
-  key: string, poor: boolean, shooter: () => string | Promise<string>,
-): Promise<string> {
+export async function maybeAutoShot(key: string, poor: boolean, shooter: () => string | Promise<string>,): Promise<string> {
   if (!poor || !autoShotEnabled()) return "";
   const now = Date.now() / 1000;
   if (now - Number(lastShot.get(key) ?? 0) < AUTO_SHOT_GAP) return "";
@@ -95,18 +80,14 @@ export async function maybeAutoShot(
   if (!desc) return "";
   return "\n\n【结构化信息不足，已自动截图】\n" + desc;
 }
-
 export function enabled(): boolean {
   return Boolean(cfg()["computer_enabled"]);
 }
-
 /** 动作后如果跳到了未授权站点，立刻停止并说明该怎么申请。 */
 async function guardAfter(_urlBefore: string): Promise<string> {
   const url = await browser.currentUrl();
   if (!url) return "";
-  const [decision, why] = policy.check(
-    url, null, Boolean(cfg()["computer_browser_unrestricted"]),
-  );
+  const [decision, why] = policy.check(url, null, Boolean(cfg()["computer_browser_unrestricted"]),);
   if (decision === "allow") return "";
   if (decision === "deny") {
     return `\n\n🛑 当前页被安全策略拒绝：${why}。不要再尝试操作这个页面。`;
@@ -114,11 +95,9 @@ async function guardAfter(_urlBefore: string): Promise<string> {
   return `\n\n⚠️ 当前页 ${url.slice(0, 120)} 未授权：${why}。`
     + "要操作它，请调用 computer_open 让用户确认。";
 }
-
 // ============================================================
 // 工具实现
 // ============================================================
-
 async function openUrl(url: string, sandbox: string | null = null): Promise<string> {
   // 「无限制」开关：不再要求站点白名单；内置禁区 / 设置里的禁止站点 / 自身界面仍拒绝
   const skip = Boolean(cfg()["computer_browser_unrestricted"]);
@@ -145,18 +124,14 @@ async function openUrl(url: string, sandbox: string | null = null): Promise<stri
   } catch (e) {
     text = `（快照获取失败：${e instanceof Error ? e.message : String(e)}）`;
   }
-  const tail = await maybeAutoShot(
-    "browser", poorBrowserStructure(data), () => shot(sandbox),
-  );
+  const tail = await maybeAutoShot("browser", poorBrowserStructure(data), () => shot(sandbox),);
   return `已打开：${title || "(无标题)"}（${final}）\n\n${text}${tail}`;
 }
-
 interface SeeOptions {
   start?: unknown;
   limit?: unknown;
   sandbox?: string | null;
 }
-
 export async function see(opts: SeeOptions = {}): Promise<string> {
   const start = Math.trunc(Number(opts.start) || 0);
   const limit = Math.trunc(Number(opts.limit) || 30);
@@ -168,14 +143,9 @@ export async function see(opts: SeeOptions = {}): Promise<string> {
     return `❌ 获取快照失败：${e instanceof Error ? e.message : String(e)}`;
   }
   const text = snapshot.render(data, Number(cfg()["computer_snapshot_chars"]) || 4000);
-  return text + await maybeAutoShot(
-    "browser", poorBrowserStructure(data), () => shot(opts.sandbox ?? null),
-  );
+  return text + await maybeAutoShot("browser", poorBrowserStructure(data), () => shot(opts.sandbox ?? null),);
 }
-
-export async function act(
-  action: unknown, ref: unknown = null, value: unknown = "", clear = false,
-): Promise<string> {
+export async function act(action: unknown, ref: unknown = null, value: unknown = "", clear = false,): Promise<string> {
   try {
     await browser.ensure();
   } catch (e) {
@@ -183,12 +153,9 @@ export async function act(
   }
   const before = await browser.currentUrl();
   const text = await actions.act(action, ref, value, clear);
-  trace.add(
-    "computer_act", { action, ref, value }, text, before, await browser.currentUrl(),
-  );
+  trace.add("computer_act", { action, ref, value }, text, before, await browser.currentUrl(),);
   return text + await guardAfter(before);
 }
-
 export async function read(kind: unknown = "console", ref: unknown = null): Promise<string> {
   const name = String(kind || "console").toLowerCase();
   if (name === "trace") return trace.recent(12);
@@ -197,13 +164,9 @@ export async function read(kind: unknown = "console", ref: unknown = null): Prom
   } catch (e) {
     return `❌ 浏览器不可用：${e instanceof Error ? e.message : String(e)}`;
   }
-  if (name === "url") {
-    return (await browser.currentUrl()) || "（当前没有页面）";
-  }
+  if (name === "url") return (await browser.currentUrl()) || "（当前没有页面）";
   if (name === "value") {
-    if (ref === null || ref === undefined || ref === "") {
-      return "❌ value 需要 ref（元素编号）";
-    }
+    if (ref === null || ref === undefined || ref === "") return "❌ value 需要 ref（元素编号）";
     try {
       const expr = `(function(){var el=window.__gm&&window.__gm.els[${Math.trunc(Number(ref))}];`
         + "return el?String(el.value===undefined?'':el.value):null;})()";
@@ -218,7 +181,6 @@ export async function read(kind: unknown = "console", ref: unknown = null): Prom
   if (name === "network") return await networkText();
   return `❌ 不支持的 kind：${name}（可选 console / network / url / value / trace）`;
 }
-
 async function consoleText(): Promise<string> {
   const c = await browser.conn();
   const lines: string[] = [];
@@ -258,7 +220,6 @@ async function consoleText(): Promise<string> {
   if (!lines.length) return "控制台没有错误或警告。";
   return "最近的控制台输出（最多 20 条）：\n" + lines.slice(-20).join("\n");
 }
-
 async function networkText(): Promise<string> {
   const c = await browser.conn();
   const reqs = c.events("Network.requestWillBeSent", 40);
@@ -277,12 +238,9 @@ async function networkText(): Promise<string> {
       + ` → ${status.get(rid) ?? "（无响应）"}`,
     );
   }
-  if (!lines.length) {
-    return "没有捕获到网络请求（Network 域在页面加载后才开启，可刷新页面试试）。";
-  }
+  if (!lines.length) return "没有捕获到网络请求（Network 域在页面加载后才开启，可刷新页面试试）。";
   return "最近的请求（最多 25 条）：\n" + lines.join("\n");
 }
-
 export async function shot(sandbox: string | null = null): Promise<string> {
   let b64 = "";
   try {
@@ -302,14 +260,10 @@ export async function shot(sandbox: string | null = null): Promise<string> {
   const pic = rel ? `\n![实机截图](${rel})` : "";
   return `【截图（${Math.floor(b64.length / 1024)} KB）】${pic}\n${desc}`;
 }
-
 // ============================================================
 // 统一分发
 // ============================================================
-
-async function desktopDispatch(
-  name: string, target: string, args: Dict, sandbox: string | null,
-): Promise<string> {
+async function desktopDispatch(name: string, target: string, args: Dict, sandbox: string | null,): Promise<string> {
   if (name === "computer_windows") {
     try {
       return await desktop.listWindows();
@@ -322,29 +276,16 @@ async function desktopDispatch(
     const data = desktop.lastSnapshot(target);
     // 快照本身失败（窗口不存在 / 缺依赖）时不再补截图，否则同一句错误会重复两遍
     if (!data || text.startsWith("❌") || text.startsWith("⚠️")) return text;
-    return text + await maybeAutoShot(
-      target, poorDesktopStructure(data), () => desktop.shot(target, String(sandbox ?? "")),
+    return text + await maybeAutoShot(target, poorDesktopStructure(data), () => desktop.shot(target, String(sandbox ?? "")),
     );
   }
   if (name === "computer_act") {
     const before = desktop.windowTitle(target);
-    const text = await desktop.act(
-      target,
-      args["action"],
-      args["ref"],
-      String(args["value"] ?? ""),
-      Boolean(args["clear"]),
-      args["x"],
-      args["y"],
-    );
-    trace.add(
-      "computer_act",
-      {
-        target, action: args["action"], ref: args["ref"],
-        x: args["x"], y: args["y"], value: args["value"],
-      },
-      text, before, desktop.windowTitle(target),
-    );
+    const text = await desktop.act(target, args["action"], args["ref"], String(args["value"] ?? ""), Boolean(args["clear"]),
+      args["x"], args["y"],);
+    trace.add("computer_act", {
+        target, action: args["action"], ref: args["ref"], x: args["x"], y: args["y"], value: args["value"],
+      }, text, before, desktop.windowTitle(target),);
     return text;
   }
   if (name === "computer_read") {
@@ -357,7 +298,6 @@ async function desktopDispatch(
   if (name === "computer_shot") return await desktop.shot(target, String(sandbox ?? ""));
   return `❌ 桌面窗口不支持这个工具：${name}`;
 }
-
 /** 设置 / 清除视口（响应式、桌面布局验证前先调用）。 */
 export async function resize(args: unknown = null): Promise<string> {
   const a = isDict(args) ? args : {};
@@ -366,8 +306,7 @@ export async function resize(args: unknown = null): Promise<string> {
       await browser.clearViewport();
       return "已恢复视口：跟随受控窗口实际尺寸。";
     }
-    if (a["width"] === undefined || a["width"] === null
-        || a["height"] === undefined || a["height"] === null) {
+    if (a["width"] === undefined || a["width"] === null || a["height"] === undefined || a["height"] === null) {
       return "❌ 需要 width 和 height（或 reset=true 恢复实际尺寸）";
     }
     const v = await browser.setViewport({
@@ -379,7 +318,6 @@ export async function resize(args: unknown = null): Promise<string> {
     return `❌ 设置视口失败：${e instanceof Error ? e.message : String(e)}`;
   }
 }
-
 /** 标签页管理（list / new / select / close）。 */
 async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
   const a = isDict(args) ? args : {};
@@ -408,32 +346,19 @@ async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
     return `❌ 标签页操作失败：${e instanceof Error ? e.message : String(e)}`;
   }
 }
-
-export async function dispatch(
-  name: string, args: unknown = null, sandbox: string | null = null,
-): Promise<string> {
+export async function dispatch(name: string, args: unknown = null, sandbox: string | null = null,): Promise<string> {
   const a = isDict(args) ? args : {};
   const target = String(a["target"] ?? "").trim();
   const win = target.startsWith("w");          // w1 / w2 …：桌面窗口编号
-  if (name === "computer_windows" || win) {
-    return await desktopDispatch(name, target, a, sandbox);
-  }
-  if (!enabled()) {
-    return "⚠️ Computer Use 未开启。请在「设置 → Agent → Computer Use」打开后再试。";
-  }
+  if (name === "computer_windows" || win) return await desktopDispatch(name, target, a, sandbox);
+  if (!enabled()) return "⚠️ Computer Use 未开启。请在「设置 → Agent → Computer Use」打开后再试。";
   try {
-    if (name === "computer_open") {
-      return await openUrl(String(a["url"] ?? "").trim(), sandbox);
-    }
+    if (name === "computer_open") return await openUrl(String(a["url"] ?? "").trim(), sandbox);
     if (name === "computer_see") {
       return await see({ start: a["start"], limit: a["limit"], sandbox });
     }
-    if (name === "computer_act") {
-      return await act(a["action"], a["ref"], a["value"] ?? "", Boolean(a["clear"]));
-    }
-    if (name === "computer_read") {
-      return await read(a["kind"] ?? "console", a["ref"]);
-    }
+    if (name === "computer_act") return await act(a["action"], a["ref"], a["value"] ?? "", Boolean(a["clear"]));
+    if (name === "computer_read") return await read(a["kind"] ?? "console", a["ref"]);
     if (name === "computer_shot") return await shot(sandbox);
     if (name === "computer_resize") return await resize(a);
     if (name === "computer_tabs") return await tabsOp(a["action"], a);
@@ -442,15 +367,13 @@ export async function dispatch(
   }
   return `❌ 未知的 Computer 工具：${name}`;
 }
-
 /**
  * 审批前的预判：返回 [decision, reason, host]。
  *
  * unrestricted（完全放权）：站点白名单 / 高危动作不再询问，但内置金融禁区、
  * 设置里的禁止站点、本项目界面仍然拒绝（见 policy.check）。
  */
-export function judge(
-  name: string, args: unknown = null, sandbox: unknown = null, unrestricted = false,
+export function judge(name: string, args: unknown = null, sandbox: unknown = null, unrestricted = false,
 ): [string, string, string] {
   const a = isDict(args) ? args : {};
   const target = String(a["target"] ?? "").trim();

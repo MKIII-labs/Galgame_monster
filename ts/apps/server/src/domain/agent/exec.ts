@@ -24,108 +24,70 @@ import { runWriteTool } from "./writeTools.ts";
 import { realPath, relPath, resolvePath, SandboxError } from "./sandbox.ts";
 import * as sandboxWin from "../sandboxWin.ts";
 import type { CodeDeps, CodeProcEvent, CodeProcess } from "../codeMode.ts";
-
 type Dict = Record<string, unknown>;
-
 export const CMD_DEFAULT_TIMEOUT = 60;
 const CMD_MAX_TIMEOUT = 600;
 const CMD_MAX_OUTPUT = 20000;
-
 /** 可执行白名单（不在名单里的一律拒绝） */
-const CMD_ALLOW_EXES = new Set([
-  "python", "python3", "py", "node", "nodejs", "npm", "npx",
-  "pnpm", "yarn", "bun", "deno", "pip", "pip3", "git", "pytest", "ruff",
-  "go", "gofmt", "cargo", "rustc", "rustfmt",
-  "java", "javac", "mvn", "mvnw", "gradle", "gradlew", "dotnet",
-  "make", "cmake", "ninja", "meson",
-  "gcc", "g++", "clang", "clang++", "cc", "c++",
-  "tsc", "eslint", "prettier", "vite", "webpack", "rollup",
-  "php", "composer", "ruby", "bundle", "swift", "dart", "flutter",
-  "kotlinc", "scala", "sbt",
-]);
+const CMD_ALLOW_EXES = new Set(["python", "python3", "py", "node", "nodejs", "npm", "npx",
+  "pnpm", "yarn", "bun", "deno", "pip", "pip3", "git", "pytest", "ruff", "go", "gofmt", "cargo", "rustc", "rustfmt",
+  "java", "javac", "mvn", "mvnw", "gradle", "gradlew", "dotnet", "make", "cmake", "ninja", "meson",
+  "gcc", "g++", "clang", "clang++", "cc", "c++", "tsc", "eslint", "prettier", "vite", "webpack", "rollup",
+  "php", "composer", "ruby", "bundle", "swift", "dart", "flutter", "kotlinc", "scala", "sbt", ]);
 const ALLOW_EXES_SORTED = [...CMD_ALLOW_EXES].sort();
-
 /** 即使进了白名单也永远拒绝：换壳执行 / 删除 / 联网下载 / 计划任务 */
-const CMD_DENY_EXES = new Set([
-  "cmd", "powershell", "pwsh", "bash", "sh", "rm", "del", "erase",
-  "format", "reg", "curl", "wget", "certutil", "mshta",
-  "bitsadmin", "schtasks", "shutdown", "taskkill",
-]);
-
+const CMD_DENY_EXES = new Set(["cmd", "powershell", "pwsh", "bash", "sh", "rm", "del", "erase",
+  "format", "reg", "curl", "wget", "certutil", "mshta", "bitsadmin", "schtasks", "shutdown", "taskkill", ]);
 /** 只对字符串形式的 cmd 拒绝串联 / 重定向 / 变量展开 */
 const CMD_META_CHARS = ["|", "&", ";", ">", "<", "`", "$(", "%COMSPEC%"];
-
 const CMD_ENV_DROP = /(key|token|secret|password|passwd|cookie|credential|auth)/i;
-
-const CMD_GIT_READONLY = new Set([
-  "status", "log", "diff", "show", "rev-parse", "ls-files",
-  "describe", "blame", "shortlog", "whatchanged",
-]);
+const CMD_GIT_READONLY = new Set(["status", "log", "diff", "show", "rev-parse", "ls-files",
+  "describe", "blame", "shortlog", "whatchanged", ]);
 const CMD_GIT_MEDIUM = new Set(["add", "commit", "stash", "branch"]);
-const CMD_NPM_HIGH = new Set([
-  "install", "i", "ci", "add", "update", "publish", "link",
-  "uninstall", "remove", "rm", "exec", "x", "dlx",
-]);
-
+const CMD_NPM_HIGH = new Set(["install", "i", "ci", "add", "update", "publish", "link",
+  "uninstall", "remove", "rm", "exec", "x", "dlx", ]);
 /** 内联执行：不落盘就能跑任意代码，等于绕过可执行白名单 */
 const CMD_INLINE_FLAGS: Record<string, string[]> = {
-  python: ["-c", "-"], python3: ["-c", "-"], py: ["-c", "-"],
-  node: ["-e", "-p", "-"], nodejs: ["-e", "-p", "-"],
+  python: ["-c", "-"], python3: ["-c", "-"], py: ["-c", "-"], node: ["-e", "-p", "-"], nodejs: ["-e", "-p", "-"],
 };
 const CMD_INLINE_PREFIX = ["--eval=", "--print="];
-
 /** -m 只放行这些模块（对齐 Python sorted(CMD_ALLOW_MODULES)） */
 const CMD_ALLOW_MODULES = ["compileall", "json.tool", "pip", "pytest", "unittest"];
-
 /** 解释器要执行的脚本必须落在沙箱内，且扩展名合法 */
 const CMD_SCRIPT_EXTS: Record<string, string[]> = {
-  python: [".py"], python3: [".py"], py: [".py"],
-  node: [".js", ".mjs", ".cjs"], nodejs: [".js", ".mjs", ".cjs"],
+  python: [".py"], python3: [".py"], py: [".py"], node: [".js", ".mjs", ".cjs"], nodejs: [".js", ".mjs", ".cjs"],
 };
-
 const CMD_VERSION_FLAGS = new Set(["--version", "-version", "-v", "-V", "-h", "--help"]);
-
 /** 退出码 0 时也出现的「假报错」 */
-const CMD_NOISE_PREFIXES = [
-  "exception in module register():",
-  "warning: ignoring invalid distribution",
-];
-
+const CMD_NOISE_PREFIXES = ["exception in module register():", "warning: ignoring invalid distribution", ];
 const SHELL_MODES = ["strict", "standard", "trusted"] as const;
 export const SHELL_DEFAULT = "strict";
-
 /** 持久 shell 的默认 / 最大等待秒数（对齐 tools_exec.SHELL_WAIT_*）。 */
 export const SHELL_WAIT_DEFAULT = 8;
 export const SHELL_WAIT_MAX = 60;
-
 interface CmdSegment {
   argv: string[];
   redirect: string;
   target: string;
 }
-
 export interface CmdPlan {
   shell: boolean;
   argv: string[] | null;
   cmd: string;
   segments: CmdSegment[];
 }
-
 function stripQuotes(s: string): string {
   return s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "");
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 /** Python int() 的近似：无法解析时回落默认值。 */
 function toInt(v: unknown, fallback: number): number {
   if (v === null || v === undefined || v === "") return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 /** shlex.split(cmd, posix=False) 的近似：引号保留在 token 里。 */
 function shlexSplit(cmd: string): string[] {
   const out: string[] = [];
@@ -155,25 +117,21 @@ function shlexSplit(cmd: string): string[] {
   if (cur) out.push(cur);
   return out;
 }
-
 /** 可执行文件名：去目录、转小写、去 .exe。 */
 export function exeName(raw: unknown): string {
   const name = basename(String(raw ?? "")).toLowerCase();
   return name.endsWith(".exe") ? name.slice(0, -4) : name;
 }
-
 export function normalizeShellMode(raw: unknown): string {
   const m = String(raw ?? "").trim().toLowerCase();
   return (SHELL_MODES as readonly string[]).includes(m) ? m : SHELL_DEFAULT;
 }
-
 /** 命令参数：argv 数组优先，否则取 cmd / command 字符串。 */
 function argText(args: Dict): string {
   const raw = args["argv"];
   const v = typeof raw === "string" ? raw : (args["cmd"] || args["command"] || "");
   return String(v ?? "").trim();
 }
-
 function cmdInlineError(exe: string, rest: string[]): string {
   const bad = CMD_INLINE_FLAGS[exe];
   if (!bad) return "";
@@ -186,15 +144,12 @@ function cmdInlineError(exe: string, rest: string[]): string {
   }
   return "";
 }
-
 function cmdScriptError(exe: string, rest: string[], root: unknown): string {
   const exts = CMD_SCRIPT_EXTS[exe];
   if (root === null || root === undefined || !root || !exts) return "";
   const strs = rest.map((t) => String(t));
   // 纯版本 / 帮助查询（python --version、py -3 --version）不需要脚本
-  if (strs.length && strs.every((t) => t.startsWith("-")) && strs.some((t) => CMD_VERSION_FLAGS.has(t))) {
-    return "";
-  }
+  if (strs.length && strs.every((t) => t.startsWith("-")) && strs.some((t) => CMD_VERSION_FLAGS.has(t))) return "";
   if (strs.includes("-m")) {
     const i = strs.indexOf("-m");
     const mod = i + 1 < strs.length ? strs[i + 1] : "";
@@ -216,7 +171,6 @@ function cmdScriptError(exe: string, rest: string[], root: unknown): string {
   try {
     p = resolvePath(root, script);
   } catch (e) {
-    if (e instanceof SandboxError && String(e.message).includes("越出沙箱")) return "";
     return "只能执行沙箱内的脚本：" + script;
   }
   if (!isFile(p)) return "脚本不存在：" + script;
@@ -225,7 +179,6 @@ function cmdScriptError(exe: string, rest: string[], root: unknown): string {
   }
   return "";
 }
-
 /** 把参数收敛成 argv；不合法时返回 [null, 原因]。 */
 export function cmdArgv(argsIn: unknown, root: unknown = null): [string[] | null, string] {
   const args = isDict(argsIn) ? argsIn : {};
@@ -237,6 +190,7 @@ export function cmdArgv(argsIn: unknown, root: unknown = null): [string[] | null
   } else {
     const cmd = argText(args);
     if (!cmd) return [null, "缺少 argv（命令与参数数组）"];
+    if (/[\r\n\u0000]/.test(cmd)) return [null, "不支持换行 / 控制字符串联命令"];
     fromString = true;
     try {
       argv = shlexSplit(cmd).map(stripQuotes);
@@ -247,9 +201,7 @@ export function cmdArgv(argsIn: unknown, root: unknown = null): [string[] | null
   if (!argv.length) return [null, "命令为空"];
   if (fromString) {
     for (const tok of argv) {
-      if (CMD_META_CHARS.some((m) => tok.includes(m))) {
-        return [null, "不支持管道 / 重定向 / 命令串联：" + tok];
-      }
+      if (CMD_META_CHARS.some((m) => tok.includes(m))) return [null, "不支持管道 / 重定向 / 命令串联：" + tok];
     }
   }
   const exe = exeName(argv[0]);
@@ -260,7 +212,6 @@ export function cmdArgv(argsIn: unknown, root: unknown = null): [string[] | null
   if (problem) return [null, problem];
   return [argv, ""];
 }
-
 /** strict 启动前补全可执行文件路径（Windows 的 npm.cmd 需要）。 */
 function resolveArgv(argv: string[]): string[] {
   if (!argv.length) return argv;
@@ -276,7 +227,6 @@ function resolveArgv(argv: string[]): string[] {
   }
   return found ? [found, ...argv.slice(1).map(String)] : argv.slice();
 }
-
 /** 拆 `|` 与每段末尾的重定向，逐段过白名单。 */
 function pipePlan(cmd: string, root: unknown): [CmdSegment[] | null, string] {
   const segments: CmdSegment[] = [];
@@ -296,30 +246,25 @@ function pipePlan(cmd: string, root: unknown): [CmdSegment[] | null, string] {
         return [null, "重定向目标必须在沙箱内：" + (e as Error).message];
       }
     }
-    if (seg.includes(">") || seg.includes("|")) {
-      return [null, "重定向只能出现在每一段的末尾：" + seg.slice(0, 80)];
-    }
+    if (seg.includes(">") || seg.includes("|")) return [null, "重定向只能出现在每一段的末尾：" + seg.slice(0, 80)];
     if (!seg) return [null, "重定向前面缺少命令"];
-    if (/["'][^"']*[|>][^"']*["']/.test(seg)) {
-      return [null, "引号内不允许管道或重定向：" + seg.slice(0, 80)];
-    }
+    if (/["'][^"']*[|>][^"']*["']/.test(seg)) return [null, "引号内不允许管道或重定向：" + seg.slice(0, 80)];
     const [argv, err] = cmdArgv({ argv: seg }, root);
     if (err) return [null, `第 ${segments.length + 1} 段：${err}`];
     segments.push({ argv: argv as string[], redirect, target });
   }
   return [segments, ""];
 }
-
 /** 把一条含管道 / 重定向的命令拆成可逐段校验的计划。 */
 function shellPlan(cmd: string, root: unknown, shellMode: string): [CmdPlan | null, string] {
+  // 换行在 shlexSplit 里只是空白、在真正 shell 里却是命令分隔符：先拒绝，避免校验与执行解析不一致
+  if (/[\r\n\u0000]/.test(cmd)) return [null, "命令里不允许换行 / 控制字符：" + cmd.slice(0, 120)];
   for (const tok of ["`", "$(", "<", "%COMSPEC%"]) {
     if (cmd.includes(tok)) {
       return [null, `该模式不允许 '${tok}'：${cmd.slice(0, 120)}`];
     }
   }
-  if (cmd.replace(/&&/g, "").includes("&")) {
-    return [null, "不支持后台执行符 &：" + cmd.slice(0, 120)];
-  }
+  if (cmd.replace(/&&/g, "").includes("&")) return [null, "不支持后台执行符 &：" + cmd.slice(0, 120)];
   if (shellMode !== "trusted" && cmd.includes(";")) {
     return [null, "该模式不允许 ; 串联命令：" + cmd.slice(0, 120)];
   }
@@ -336,13 +281,8 @@ function shellPlan(cmd: string, root: unknown, shellMode: string): [CmdPlan | nu
   }
   return [{ shell: true, cmd, segments, argv: null }, ""];
 }
-
 /** 把工具参数收敛成可执行计划（argv 直跑 / 交给 shell 解释）。 */
-export function cmdPlan(
-  argsIn: unknown,
-  root: unknown = null,
-  shellMode = "strict",
-): [CmdPlan | null, string] {
+export function cmdPlan(argsIn: unknown, root: unknown = null, shellMode = "strict",): [CmdPlan | null, string] {
   const mode = normalizeShellMode(shellMode);
   const args = isDict(argsIn) ? argsIn : {};
   const raw = args["argv"];
@@ -358,7 +298,6 @@ export function cmdPlan(
   }
   return shellPlan(cmd, root, mode);
 }
-
 /** 完全放权：命令原样执行，不做白名单 / 内联 / 管道校验。 */
 export function cmdPlanUnrestricted(argsIn: unknown): [CmdPlan | null, string] {
   const args = isDict(argsIn) ? argsIn : {};
@@ -372,7 +311,6 @@ export function cmdPlanUnrestricted(argsIn: unknown): [CmdPlan | null, string] {
   if (!cmd) return [null, "缺少 argv（命令与参数数组）"];
   return [{ shell: true, cmd, segments: [], argv: null }, ""];
 }
-
 /** 命令风险分级：readonly（只读）/ normal（跑代码）/ high（安装、联网、改历史）。 */
 export function cmdKind(argv: string[]): "readonly" | "normal" | "high" {
   const exe = exeName(argv[0] ?? "");
@@ -402,12 +340,8 @@ export function cmdKind(argv: string[]): "readonly" | "normal" | "high" {
     }
     return "normal";
   }
-  if (exe === "pytest") {
-    return rest.includes("--collect-only") || rest.includes("--version") ? "readonly" : "normal";
-  }
-  if (exe === "ruff") {
-    return rest.length && ["check", "--version"].includes(rest[0]) ? "readonly" : "normal";
-  }
+  if (exe === "pytest") return rest.includes("--collect-only") || rest.includes("--version") ? "readonly" : "normal";
+  if (exe === "ruff") return rest.length && ["check", "--version"].includes(rest[0]) ? "readonly" : "normal";
   if (["pnpm", "yarn", "bun"].includes(exe)) {
     if (["install", "i", "add", "update", "upgrade", "publish", "link"].includes(sub)) return "high";
     return "normal";
@@ -420,16 +354,13 @@ export function cmdKind(argv: string[]): "readonly" | "normal" | "high" {
     if (["add", "install", "publish", "yank"].includes(sub)) return "high";
     return "normal";
   }
-  if (["mvn", "mvnw", "gradle", "gradlew"].includes(exe)) {
-    return ["deploy", "publish"].includes(sub) ? "high" : "normal";
-  }
+  if (["mvn", "mvnw", "gradle", "gradlew"].includes(exe)) return ["deploy", "publish"].includes(sub) ? "high" : "normal";
   if (exe === "dotnet") {
     if (["add", "restore", "nuget", "tool"].includes(sub)) return "high";
     return "normal";
   }
   return "normal";
 }
-
 /** 完全放权时仍需确认的高危 git 命令（覆盖工作区 / 改写历史）。 */
 export function dangerousGit(plan: CmdPlan | null): boolean {
   if (!plan) return false;
@@ -437,7 +368,7 @@ export function dangerousGit(plan: CmdPlan | null): boolean {
   if (plan.argv) argvs.push(plan.argv.map(String));
   const cmd = String(plan.cmd ?? "");
   if (cmd) {
-    for (const seg of cmd.split(/(?:&&|\|\||;|\|)/)) {
+    for (const seg of cmd.split(/(?:&&|\|\||;|\||\r?\n)/)) {
       const toks = seg.trim().split(/\s+/).filter(Boolean);
       if (toks.length) argvs.push(toks);
     }
@@ -447,7 +378,6 @@ export function dangerousGit(plan: CmdPlan | null): boolean {
   }
   return false;
 }
-
 /** 透传给子进程的环境变量：名字里带 key/token/secret… 的一律不传。 */
 export function cmdEnv(): Record<string, string> {
   const env: Record<string, string> = {};
@@ -462,7 +392,48 @@ export function cmdEnv(): Record<string, string> {
   delete env["NODE_OPTIONS"];
   return env;
 }
-
+/**
+ * 子进程输出收集器：只保留头尾固定额度，避免长命令把整份输出堆进内存。
+ * 未超限时 text() 与原文完全一致；超限时格式与 cleanOutput 的省略提示一致。
+ */
+export class OutputCollector {
+  static readonly HEAD_MAX = 11800;
+  static readonly TAIL_MAX = 7800;
+  private head = "";
+  private tail = "";
+  private total = 0;
+  push(text: string): void {
+    const s = String(text ?? "");
+    if (!s) return;
+    this.total += s.length;
+    let rest = s;
+    if (this.head.length < OutputCollector.HEAD_MAX) {
+      const take = OutputCollector.HEAD_MAX - this.head.length;
+      if (rest.length <= take) {
+        this.head += rest;
+        return;
+      }
+      this.head += rest.slice(0, take);
+      rest = rest.slice(take);
+    }
+    if (rest.length >= OutputCollector.TAIL_MAX) {
+      this.tail = rest.slice(-OutputCollector.TAIL_MAX);
+    } else {
+      this.tail += rest;
+      if (this.tail.length > OutputCollector.TAIL_MAX) this.tail = this.tail.slice(-OutputCollector.TAIL_MAX);
+    }
+  }
+  get length(): number {
+    return this.total;
+  }
+  text(): string {
+    if (this.total <= this.head.length + this.tail.length) return this.head + this.tail;
+    const omitted = this.total - this.head.length - this.tail.length;
+    return this.head
+      + `\n…（输出过长，中间省略 ${omitted} 字）…\n`
+      + this.tail;
+  }
+}
 /** 去 ANSI / 统一换行 / 头 12k + 尾 8k 截断。 */
 export function cleanOutput(raw: string): string {
   if (!raw) return "";
@@ -476,7 +447,6 @@ export function cleanOutput(raw: string): string {
   }
   return text;
 }
-
 /** 退出码 0 时过滤掉「假报错」行（失败时保留全部输出）。 */
 function stripCmdNoise(text: string, returncode: number | null): string {
   if (returncode !== 0 || !text) return text;
@@ -487,7 +457,6 @@ function stripCmdNoise(text: string, returncode: number | null): string {
   });
   return kept.length === lines.length ? text : kept.join("\n").trim();
 }
-
 /** 超时后连同子进程一起杀掉（否则 pytest / node 的子进程会残留）。 */
 function killTree(pid: number | undefined): void {
   if (!pid) return;
@@ -511,7 +480,6 @@ function killTree(pid: number | undefined): void {
     }
   }
 }
-
 /** 清洗模型给的 cwd 伪影（多余引号 / 尾随 ] } , ;）。 */
 export function cleanCwd(raw: unknown): string {
   let s = String(raw ?? ".").trim();
@@ -520,7 +488,6 @@ export function cleanCwd(raw: unknown): string {
   }
   return s || ".";
 }
-
 /** 命令参数里直接点名了密钥文件 → 返回相对路径（否则空串）。 */
 function cmdSecretHit(root: unknown, argsIn: unknown): string {
   const args = isDict(argsIn) ? argsIn : {};
@@ -548,13 +515,11 @@ function cmdSecretHit(root: unknown, argsIn: unknown): string {
   }
   return "";
 }
-
 /** 从单个参数里取出「可能是路径」的值（支持 --out=path 形式）。 */
 function pathToken(tok: unknown): string {
   let s = String(tok ?? "").trim().replace(/^["']+|["']+$/g, "");
   if (!s) return "";
-  if (s.includes("=") && !s.startsWith("\\\\") && !s.startsWith("/")
-    && !/^[A-Za-z]:[\\/]/.test(s)) {
+  if (s.includes("=") && !s.startsWith("\\\\") && !s.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(s)) {
     s = s.split("=").slice(1).join("=").trim().replace(/^["']+|["']+$/g, "");
   }
   if (!s || s.length > 400) return "";
@@ -562,15 +527,9 @@ function pathToken(tok: unknown): string {
   if (s.startsWith("..") || s.includes("/..") || s.includes("\\..")) return s;
   return "";
 }
-
 /** 命令参数里指向沙箱外的路径（供「越界需要授权」使用）。 */
-export function outsidePaths(
-  sandbox: unknown,
-  argsIn: unknown,
-  plan: CmdPlan | null = null,
-  shellMode = "standard",
-  text: string | null = null,
-): string[] {
+export function outsidePaths(sandbox: unknown, argsIn: unknown, plan: CmdPlan | null = null, shellMode = "standard",
+  text: string | null = null,): string[] {
   const a = isDict(argsIn) ? argsIn : {};
   let tokens: string[] = [];
   if (text !== null && text !== undefined) {
@@ -616,7 +575,6 @@ export function outsidePaths(
   }
   return out;
 }
-
 interface RunCommandOptions {
   shellMode?: string;
   unrestricted?: boolean;
@@ -627,9 +585,7 @@ interface RunCommandOptions {
   /** OS 沙箱回落普通执行时的提示（每条进程只提示一次）。 */
   warn?: ((message: string) => void) | null;
 }
-
 let osSandboxWarned = false;
-
 function warnUnisolated(warn?: ((message: string) => void) | null): void {
   if (osSandboxWarned || !warn) return;
   osSandboxWarned = true;
@@ -639,28 +595,16 @@ function warnUnisolated(warn?: ((message: string) => void) | null): void {
     /* 提示失败不能影响命令 */
   }
 }
-
 /** 在沙箱内执行一条前台命令，返回结果文本（对齐 _t_run_command）。 */
-export async function runCommand(
-  sandbox: unknown,
-  argsIn: unknown,
-  opts: RunCommandOptions = {},
-): Promise<string> {
+export async function runCommand(sandbox: unknown, argsIn: unknown, opts: RunCommandOptions = {},): Promise<string> {
   try {
     return await withCommandSlot(opts.stop, () => runCommandInner(sandbox, argsIn, opts));
   } catch (e) {
-    if (e instanceof CommandGateAbort) {
-      return "⏹ 已按你的要求终止命令（排队中已取消）。";
-    }
+    if (e instanceof CommandGateAbort) return "⏹ 已按你的要求终止命令（排队中已取消）。";
     throw e;
   }
 }
-
-async function runCommandInner(
-  sandbox: unknown,
-  argsIn: unknown,
-  opts: RunCommandOptions = {},
-): Promise<string> {
+async function runCommandInner(sandbox: unknown, argsIn: unknown, opts: RunCommandOptions = {},): Promise<string> {
   const args = isDict(argsIn) ? argsIn : {};
   const root = cleanSandbox(sandbox);
   const [plan, err] = opts.unrestricted
@@ -683,7 +627,6 @@ async function runCommandInner(
   else if (timeout === 0) timeout = CMD_DEFAULT_TIMEOUT;
   else timeout = Math.min(timeout, CMD_MAX_TIMEOUT);
   const t0 = Date.now();
-
   // OS 级沙箱（agent_os_sandbox）：Windows 上把命令关进 AppContainer。
   // 容器 / 授权不可用时由 sandboxWin 明确回落普通子进程，不假装隔离成功。
   if (process.platform === "win32") {
@@ -695,17 +638,10 @@ async function runCommandInner(
     }
     if (osSandbox && sandboxWin.available()) {
       try {
-        const res = await sandboxWin.runRestricted(
-          plan.shell ? [] : (plan.argv ?? []),
-          workdir,
-          {
-            env: cmdEnv(),
-            timeout,
-            stop: opts.stop ?? null,
-            onLine: opts.onOutput ?? null,
+        const res = await sandboxWin.runRestricted(plan.shell ? [] : (plan.argv ?? []), workdir, {
+            env: cmdEnv(), timeout, stop: opts.stop ?? null, onLine: opts.onOutput ?? null,
             shellCmd: plan.shell ? display : null,
-          },
-        );
+          },);
         if (!res.isolated) warnUnisolated(opts.warn);
         const body = cleanOutput(res.output);
         // sandboxWin.run 里停止只回 -1（不带 stopped 标记），这里按 stop 标志还原语义
@@ -726,20 +662,18 @@ async function runCommandInner(
       }
     }
   }
-
   const exe = plan.shell
     ? (process.env.ComSpec || (process.platform === "win32" ? "cmd.exe" : "/bin/sh"))
     : resolveArgv(plan.argv ?? [])[0];
   const argv = plan.shell
     ? (process.platform === "win32" ? ["/d", "/c", display] : ["-c", display])
     : resolveArgv(plan.argv ?? []).slice(1);
-
-  const chunks: string[] = [];
+  const output = new OutputCollector();
   const decoder = new TextDecoder("utf-8");
   const onData = (buf: Buffer): void => {
     const text = decoder.decode(buf, { stream: true });
     if (!text) return;
-    chunks.push(text);
+    output.push(text);
     try {
       opts.onOutput?.(text);
     } catch {
@@ -750,7 +684,8 @@ async function runCommandInner(
   try {
     child = cpSpawn(exe, argv, {
       cwd: workdir, env: cmdEnv(), windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      // POSIX 下自成进程组，超时/停止时 process.kill(-pid) 才能真正杀掉孙进程
+      detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (e) {
     return "❌ 无法启动命令：" + (e as Error).message;
@@ -780,7 +715,6 @@ async function runCommandInner(
     }
     return "❌ 无法启动命令：" + spawnErr.message;
   }
-
   // 外联审计（只观察，不拦截）：采集失败静默，绝不影响命令本身
   let audit: NetWatcher | null = null;
   try {
@@ -796,7 +730,6 @@ async function runCommandInner(
     audit = null;
     return note ? "\n\n【外联审计】" + note : "";
   };
-
   const deadline = timeout ? t0 + timeout * 1000 : null;
   let killReason = "";
   let code: number | null = null;
@@ -816,8 +749,8 @@ async function runCommandInner(
     }
     await sleep(100);
   }
-  chunks.push(decoder.decode());
-  let body = cleanOutput(chunks.join(""));
+  output.push(decoder.decode());
+  let body = cleanOutput(output.text());
   if (killReason === "stop") {
     return `⏹ 已按你的要求终止命令。\n命令：${display}\n${body}${auditTail()}`;
   }
@@ -831,14 +764,11 @@ async function runCommandInner(
     + `\n结论：${verdict}（退出码：${code ?? -1}，用时 ${used.toFixed(1)}s）`;
   return head + (body ? "\n输出：\n" + body : "\n输出：（空）") + auditTail();
 }
-
 /** 展示用相对路径：沙箱根返回 "."（对齐 os.path.relpath）。 */
 function relDisplay(root: unknown, p: string): string {
   return relPath(root, p) || ".";
 }
-
 // ------------------------------------------------------------ run_script
-
 export interface ScriptStats {
   calls: number;
   seconds: number;
@@ -846,7 +776,6 @@ export interface ScriptStats {
   exit_code: number;
   ok: boolean;
 }
-
 export interface RunScriptOptions {
   /** 用户点停止 / 超时中断。 */
   stop?: { isSet(): boolean } | null;
@@ -867,29 +796,22 @@ export interface RunScriptOptions {
   /** 可注入的 Python 进程创建 / 工具执行器（单测用）。 */
   deps?: CodeDeps;
 }
-
 function emptyScriptStats(): ScriptStats {
   return { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false };
 }
-
 /** run_script 入口：统一经过脚本并发闸（内部命令走命令池）。 */
-export async function runScript(
-  sandboxIn: unknown,
-  argsIn: unknown,
-  opts: RunScriptOptions = {},
+export async function runScript(sandboxIn: unknown, argsIn: unknown, opts: RunScriptOptions = {},
 ): Promise<[string, ScriptStats]> {
   try {
     return await withScriptSlot(opts.stop, () => runScriptInner(sandboxIn, argsIn, opts));
   } catch (e) {
     if (e instanceof CommandGateAbort) {
-      return ["⏹ 已按你的要求终止脚本（排队中已取消）。", {
-        ...emptyScriptStats(), aborted: true,
+      return ["⏹ 已按你的要求终止脚本（排队中已取消）。", {...emptyScriptStats(), aborted: true,
       }];
     }
     throw e;
   }
 }
-
 /**
  * run_script：模型写一段 Python 脚本批量编排工具调用（对齐 code_mode.run）。
  *
@@ -897,17 +819,13 @@ export async function runScript(
  * 缺省由 codeMode 起 `python -u script.py`；单测可通过 deps.spawn 注入假进程。
  * 写文件 / 执行命令仍受设置开关与审批回调双重约束。
  */
-async function runScriptInner(
-  sandboxIn: unknown,
-  argsIn: unknown,
-  opts: RunScriptOptions = {},
+async function runScriptInner(sandboxIn: unknown, argsIn: unknown, opts: RunScriptOptions = {},
 ): Promise<[string, ScriptStats]> {
   const args = isDict(argsIn) ? argsIn : {};
   const code = String(args["code"] ?? "");
   if (!code.trim()) return ["❌ run_script：code 为空", emptyScriptStats()];
   const sandbox = cleanSandbox(sandboxIn);
   if (!sandbox) return ["❌ run_script：需要先设置 Agent 沙箱目录", emptyScriptStats()];
-
   let allowWrite = opts.unrestricted === true;
   let allowCmd = opts.unrestricted === true;
   try {
@@ -919,23 +837,14 @@ async function runScriptInner(
   }
   if (opts.allowWrite !== undefined) allowWrite = Boolean(opts.allowWrite);
   if (opts.allowCmd !== undefined) allowCmd = Boolean(opts.allowCmd);
-
   // 动态导入：codeMode 静态依赖 exec.runCommand，避免模块初始化时的循环引用。
   const cm = await import("../codeMode.ts");
   return cm.run(sandbox, code, {
-    caps: { sid: opts.sid, approveTool: opts.approveTool, allowOutside: true },
-    stop: opts.stop ?? null,
-    emit: opts.emit,
-    timeout: opts.timeout ?? args["timeout"] ?? 0,
-    allowWrite,
-    allowCmd,
-    allowOutside: true,
-    deps: opts.deps,
+    caps: { sid: opts.sid, approveTool: opts.approveTool, allowOutside: true }, stop: opts.stop ?? null, emit: opts.emit,
+    timeout: opts.timeout ?? args["timeout"] ?? 0, allowWrite, allowCmd, allowOutside: true, deps: opts.deps,
   });
 }
-
 // -------------------------------------------------- run_workflow_script
-
 /**
  * wf 桥接模块（对齐 app/workflow_script.py 的 _WF_BRIDGE_SRC）。
  * 脚本里 import wf 后可用 call / parallel / workflow / agent / agents / pipeline / log。
@@ -1063,17 +972,14 @@ def pipeline(names, task, goal=""):
                     "task": str(task), "goal": str(goal or "")})
 `;
 import { isDict, isDir, isFile } from "@gm/shared/util";
-
 const WF_DEFAULT_TIMEOUT = 300;
 const WF_MAX_TIMEOUT = 600;
 const WF_MAX_WORKFLOWS = 16;
 const WF_MAX_AGENT_CALLS = 8;
-
 export interface WorkflowScriptStats extends ScriptStats {
   workflows: number;
   agents: number;
 }
-
 export interface RunWorkflowScriptOptions extends RunScriptOptions {
   /** 预算：code_max_calls / workflow_script_max / agent_script_agent_calls。 */
   caps?: Dict;
@@ -1082,14 +988,11 @@ export interface RunWorkflowScriptOptions extends RunScriptOptions {
   /** 脚本内 wf.agent / wf.agents / wf.pipeline：未接线时明确回 AGENT_UNAVAILABLE。 */
   runAgents?: ((payload: Dict) => Dict | Promise<Dict>) | null;
 }
-
 function emptyWorkflowStats(): WorkflowScriptStats {
   return {
-    calls: 0, workflows: 0, agents: 0, seconds: 0,
-    aborted: false, exit_code: 0, ok: false,
+    calls: 0, workflows: 0, agents: 0, seconds: 0, aborted: false, exit_code: 0, ok: false,
   };
 }
-
 /** wf 桥接目录：写 wf.py（内容变化时）与 tools.json。 */
 function ensureWfBridge(catalog: Dict[] | null, dir?: string): string {
   const d = dir || join(tmpdir(), "gm_wf_bridge");
@@ -1115,7 +1018,6 @@ function ensureWfBridge(catalog: Dict[] | null, dir?: string): string {
   }
   return d;
 }
-
 /** 工作流结果 → 人话摘要（对齐 workflow_script._wf_text）。 */
 function wfText(resIn: unknown): string {
   const res = isDict(resIn) ? resIn : {};
@@ -1129,20 +1031,16 @@ function wfText(resIn: unknown): string {
   if (res["error"]) lines.push("错误：" + String(res["error"]).slice(0, 300));
   return lines.join("\n");
 }
-
 const WF_QUEUE_TIMEOUT = Symbol("wf_timeout");
-
 /** 极简异步队列：对齐 Python queue.Queue.get(timeout)。 */
 class WfQueue<T> {
   private items: T[] = [];
   private waiters: Array<(v: T | typeof WF_QUEUE_TIMEOUT) => void> = [];
-
   push(value: T): void {
     const waiter = this.waiters.shift();
     if (waiter) waiter(value);
     else this.items.push(value);
   }
-
   get(timeoutMs: number): Promise<T | typeof WF_QUEUE_TIMEOUT> {
     if (this.items.length) return Promise.resolve(this.items.shift() as T);
     return new Promise((resolve) => {
@@ -1165,7 +1063,6 @@ class WfQueue<T> {
     });
   }
 }
-
 /**
  * run_workflow_script：脚本里编排工具调用（对齐 workflow_script.run）。
  *
@@ -1173,22 +1070,14 @@ class WfQueue<T> {
  * 只把 gm 桥接换成 wf 桥接；wf 协议里的 workflow / agents 由调用方注入，
  * 未接线时像 Python 一样明确回 *_UNAVAILABLE，而不是假装成功。
  */
-export async function runWorkflowScript(
-  sandboxIn: unknown,
-  argsIn: unknown,
-  opts: RunWorkflowScriptOptions = {},
+export async function runWorkflowScript(sandboxIn: unknown, argsIn: unknown, opts: RunWorkflowScriptOptions = {},
 ): Promise<[string, WorkflowScriptStats]> {
   const args = isDict(argsIn) ? argsIn : {};
   let code = String(args["code"] ?? "");
   if (!code.trim()) return ["❌ run_workflow_script：code 为空", emptyWorkflowStats()];
-  if (!/^\s*(?:import\s+wf\b|from\s+wf\s+import\b)/m.test(code)) {
-    code = "import wf  # run_workflow_script 自动注入\n" + code;
-  }
+  if (!/^\s*(?:import\s+wf\b|from\s+wf\s+import\b)/m.test(code)) code = "import wf  # run_workflow_script 自动注入\n" + code;
   const sandbox = cleanSandbox(sandboxIn);
-  if (!sandbox) {
-    return ["❌ run_workflow_script：需要先设置 Agent 沙箱目录", emptyWorkflowStats()];
-  }
-
+  if (!sandbox) return ["❌ run_workflow_script：需要先设置 Agent 沙箱目录", emptyWorkflowStats()];
   let allowWrite = opts.unrestricted === true;
   let allowCmd = opts.unrestricted === true;
   try {
@@ -1200,30 +1089,24 @@ export async function runWorkflowScript(
   }
   if (opts.allowWrite !== undefined) allowWrite = Boolean(opts.allowWrite);
   if (opts.allowCmd !== undefined) allowCmd = Boolean(opts.allowCmd);
-
   // 动态导入：codeMode 静态依赖 exec.runCommand，避免模块初始化时的循环引用。
   const cm = await import("../codeMode.ts");
   const rt = await import("./runTool.ts");
   const deps: CodeDeps = opts.deps ?? {};
   const caps = opts.caps ?? {};
-
   let timeout = toInt(opts.timeout ?? args["timeout"], 0) || WF_DEFAULT_TIMEOUT;
   timeout = Math.max(1, Math.min(timeout, WF_MAX_TIMEOUT));
-
   const allowed = new Set<string>(cm.ALLOWED_TOOLS);
   if (allowWrite) for (const t of WRITE_TOOLS) allowed.add(t);
   if (allowCmd) for (const t of cm.RUN_TOOLS) allowed.add(t);
-
   let maxCalls = toInt(caps["code_max_calls"], 0) || cm.MAX_CALLS;
   if (maxCalls < 0) maxCalls = cm.MAX_CALLS;
   let maxWf = toInt(caps["workflow_script_max"], 0) || WF_MAX_WORKFLOWS;
   maxWf = Math.max(1, maxWf);
-  let maxAgents = caps["agent_script_agent_calls"] === undefined
-    || caps["agent_script_agent_calls"] === null
+  let maxAgents = caps["agent_script_agent_calls"] === undefined || caps["agent_script_agent_calls"] === null
     ? WF_MAX_AGENT_CALLS
     : toInt(caps["agent_script_agent_calls"], WF_MAX_AGENT_CALLS);
   if (maxAgents < 0) maxAgents = WF_MAX_AGENT_CALLS;
-
   const catalog = deps.catalog !== undefined ? deps.catalog : cm.toolCatalog(allowed);
   const bridge = ensureWfBridge(catalog, deps.bridgeDir);
   let work = "";
@@ -1243,7 +1126,6 @@ export async function runWorkflowScript(
     return [`❌ run_workflow_script：写入脚本失败：${(e as Error).message}`,
       emptyWorkflowStats()];
   }
-
   const python = deps.python || process.env["GM_PYTHON"] || "python";
   const env = cm.cleanEnv(bridge, sandbox, allowWrite, allowCmd, true, [work]);
   const spawnFn = deps.spawn ?? cm.spawnPythonProcess;
@@ -1255,7 +1137,6 @@ export async function runWorkflowScript(
     return [`❌ run_workflow_script：启动失败：${(e as Error).message}`,
       emptyWorkflowStats()];
   }
-
   const queue = new WfQueue<CodeProcEvent>();
   const outputs: string[] = [];
   const errors: string[] = [];
@@ -1266,7 +1147,6 @@ export async function runWorkflowScript(
   let aborted = false;
   let doneStreams = 0;
   proc.onEvent((ev) => queue.push(ev));
-
   const reply = (obj: Dict): void => {
     try {
       proc.write(JSON.stringify(obj) + "\n");
@@ -1274,7 +1154,6 @@ export async function runWorkflowScript(
       /* 进程已退出 */
     }
   };
-
   const execTool = async (tool: string, a: Dict): Promise<[boolean, string, string]> => {
     if (!allowed.has(tool)) {
       return [false,
@@ -1319,15 +1198,11 @@ export async function runWorkflowScript(
       return [false, `❌ ${tool} 执行失败：${(e as Error).message ?? e}`, "TOOL_ERROR"];
     }
   };
-
   const runOne = async (tool: string, a: Dict): Promise<Dict> => {
     const [ok, text, code] = await execTool(tool, a);
     return { tool, ok, text, result: text, code, error: ok ? "" : text };
   };
-
-  const execParallel = async (
-    items: Array<{ tool: string; args: Dict }>, workers: number,
-  ): Promise<Dict[]> => {
+  const execParallel = async (items: Array<{ tool: string; args: Dict }>, workers: number,): Promise<Dict[]> => {
     if (!items.length) return [];
     if (items.some((it) => !cm.ALLOWED_TOOLS.has(it.tool))) {
       const out: Dict[] = [];
@@ -1348,7 +1223,6 @@ export async function runWorkflowScript(
     await Promise.all(Array.from({ length: limit }, () => worker()));
     return out;
   };
-
   while (doneStreams < 2) {
     if (opts.stop?.isSet()) {
       aborted = true;
@@ -1404,18 +1278,26 @@ export async function runWorkflowScript(
       for (const it of rawItems) {
         if (!isDict(it)) continue;
         items.push({
-          tool: String(it["tool"] ?? ""),
-          args: isDict(it["args"]) ? it["args"] : {},
+          tool: String(it["tool"] ?? ""), args: isDict(it["args"]) ? it["args"] : {},
         });
       }
       const workers = Math.max(1, Math.min(toInt(obj["workers"], 4), cm.MAX_PARALLEL));
-      const rows = await execParallel(items, workers);
+      // 批量调用同样受 maxCalls 预算约束：超出的部分直接回 TOOL_BUDGET，不执行
+      const remaining = maxCalls > 0 ? Math.max(0, maxCalls - calls.length) : items.length;
+      const rows = await execParallel(items.slice(0, remaining), workers);
       for (const it of rows) {
         calls.push({
-          tool: String(it["tool"] ?? ""),
-          ok: Boolean(it["ok"]),
+          tool: String(it["tool"] ?? ""), ok: Boolean(it["ok"]),
           brief: cm.clipText(String(it["text"] ?? "").split(/\s+/).filter(Boolean).join(" "), 80),
         });
+      }
+      if (items.length > remaining) {
+        const over = `工具调用超过上限 ${maxCalls} 次`;
+        for (let k = remaining; k < items.length; k += 1) {
+          rows.push({
+            tool: items[k].tool, ok: false, text: over, result: over, code: "TOOL_BUDGET", error: over,
+          });
+        }
       }
       reply({ type: "results", id: obj["id"], items: rows });
       continue;
@@ -1432,8 +1314,7 @@ export async function runWorkflowScript(
       const fn = opts.runWorkflow;
       if (typeof fn !== "function") {
         reply({
-          type: "workflow_result", id: obj["id"], ok: false,
-          code: "WORKFLOW_UNAVAILABLE", error: "当前环境不支持在脚本里运行工作流",
+          type: "workflow_result", id: obj["id"], ok: false, code: "WORKFLOW_UNAVAILABLE", error: "当前环境不支持在脚本里运行工作流",
         });
         continue;
       }
@@ -1443,15 +1324,11 @@ export async function runWorkflowScript(
       } catch (e) {
         res = { ok: false, status: "failed", error: (e as Error).message };
       }
-      workflows.push([
-        String(res["id"] ?? "?"), String(res["status"] ?? "?"),
-        Array.isArray(res["steps"]) ? (res["steps"] as unknown[]).length : 0,
-      ]);
+      workflows.push([String(res["id"] ?? "?"), String(res["status"] ?? "?"),
+        Array.isArray(res["steps"]) ? (res["steps"] as unknown[]).length : 0, ]);
       const ok = Boolean(res["ok"]);
       reply({
-        type: "workflow_result", id: obj["id"], ok,
-        text: wfText(res), data: res,
-        code: ok ? "" : "WORKFLOW_FAILED",
+        type: "workflow_result", id: obj["id"], ok, text: wfText(res), data: res, code: ok ? "" : "WORKFLOW_FAILED",
         error: ok ? "" : String(res["error"] ?? ""),
       });
       continue;
@@ -1468,8 +1345,7 @@ export async function runWorkflowScript(
       const fn = opts.runAgents;
       if (typeof fn !== "function") {
         reply({
-          type: "agents_result", id: obj["id"], ok: false,
-          code: "AGENT_UNAVAILABLE",
+          type: "agents_result", id: obj["id"], ok: false, code: "AGENT_UNAVAILABLE",
           error: "当前环境不支持在脚本里调用子代理（检查设置 → 子代理 → 脚本编排）",
         });
         continue;
@@ -1491,9 +1367,7 @@ export async function runWorkflowScript(
       }
       agentCalls.push([names, ok]);
       reply({
-        type: "agents_result", id: obj["id"], ok, text,
-        code: ok ? "" : "AGENTS_FAILED",
-        error: ok ? "" : text,
+        type: "agents_result", id: obj["id"], ok, text, code: ok ? "" : "AGENTS_FAILED", error: ok ? "" : text,
       });
       continue;
     }
@@ -1503,14 +1377,12 @@ export async function runWorkflowScript(
     }
     outputs.push(line);
   }
-
   for (let i = 0; i < 10 && proc.poll() === null; i += 1) await sleep(100);
   if (proc.poll() === null) proc.kill();
   proc.close?.();
   const rc = proc.poll() ?? -1;
   const cost = Date.now() / 1000 - t0;
   rmSync(work, { recursive: true, force: true });
-
   const out = cm.clipText(outputs.join("\n").trim(), cm.MAX_OUTPUT);
   const err = cm.clipText(cm.trimGuardTrace(errors.join("\n").trim()), 2000);
   const failed = aborted || rc !== 0;
@@ -1538,25 +1410,17 @@ export async function runWorkflowScript(
     lines.push(opts.stop?.isSet() ? "（用户已停止）" : `（超过 ${timeout} 秒超时）`);
   }
   return [lines.join("\n\n"), {
-    calls: calls.length,
-    workflows: workflows.length,
-    agents: agentCalls.length,
-    seconds: cost,
-    aborted,
-    exit_code: rc,
+    calls: calls.length, workflows: workflows.length, agents: agentCalls.length, seconds: cost, aborted, exit_code: rc,
     ok: !failed,
   }];
 }
-
 /** 输出末尾是否已回到 PowerShell 提示符（对齐 tools_exec._shell_idle）。 */
 export function shellIdle(text: unknown): boolean {
   const raw = String(text ?? "");
-  const tail = raw.slice(-1200)
-    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+  const tail = raw.slice(-1200).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
     .slice(-400);
   return /(?:^|\n)PS [A-Za-z]:\\[^>\r\n]*>\s*$/m.test(tail);
 }
-
 /** run_command 里引用的脚本文件（mtime+size 指纹，对齐 _script_stamp）。 */
 export function scriptStamp(root: unknown, args: unknown): string {
   const a = isDict(args) ? args : {};
@@ -1578,7 +1442,6 @@ export function scriptStamp(root: unknown, args: unknown): string {
   }
   return out.join(",");
 }
-
 /**
  * 工具调用指纹（对齐 tools_exec.call_signature）：run_command 额外带上脚本指纹，
  * 改了脚本再跑算一次新调用。chat.ts 目前只调 guard.callSignature，未接线。

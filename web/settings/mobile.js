@@ -1,23 +1,18 @@
 'use strict';
-
 /* 设置 · 手机访问：局域网网关开关 / 二维码配对 / 待确认设备 / 设备表 / 审计
    网关与配对都在本机后端完成；这里只调用 /api/mobile/*（同一套 X-Auth-Token）。 */
-
 let mobilePollTimer = 0;
 let mobileLastStatus = {};
-
 function mobilePaneVisible() {
   const pane = document.querySelector('#modal .pane[data-pane="mobile"]');
   return !!pane && !pane.classList.contains('hidden');
 }
-
 function mobileLine(text, cls) {
   const div = document.createElement('div');
   if (cls) div.className = cls;
   div.textContent = text;
   return div;
 }
-
 function mobileBtn(label, danger, onClick) {
   const b = document.createElement('button');
   b.type = 'button';
@@ -26,7 +21,6 @@ function mobileBtn(label, danger, onClick) {
   b.addEventListener('click', onClick);
   return b;
 }
-
 function mobileRenderStatus(st) {
   const box = $('#mobile-status');
   if (!box) return;
@@ -52,15 +46,12 @@ function mobileRenderStatus(st) {
   }
   if (gw.error) lines.push('错误：' + gw.error);
   lines.forEach((t) => box.appendChild(mobileLine(t)));
-
   const toggle = $('#mobile-toggle');
   if (toggle) toggle.textContent = running ? '关闭手机访问' : '开启手机访问';
   const pairBtn = $('#mobile-pair-start');
   if (pairBtn) pairBtn.disabled = !running;
-
   mobileRenderDevices(st.devices || []);
 }
-
 function mobileRenderDevices(items) {
   const box = $('#mobile-devices');
   if (!box) return;
@@ -87,7 +78,6 @@ function mobileRenderDevices(items) {
     box.appendChild(row);
   });
 }
-
 function mobileRenderPending(items) {
   const box = $('#mobile-pending');
   if (!box) return;
@@ -106,7 +96,6 @@ function mobileRenderPending(items) {
     box.appendChild(card);
   });
 }
-
 async function loadMobileStatus() {
   try {
     const st = await api('/api/mobile/status', {});
@@ -117,7 +106,6 @@ async function loadMobileStatus() {
     if (box) box.textContent = '读取状态失败：' + e.message;
   }
 }
-
 async function mobileToggle() {
   const running = !!(mobileLastStatus.gateway || {}).running;
   try {
@@ -138,7 +126,6 @@ async function mobileToggle() {
     toast(e.message);
   }
 }
-
 async function mobilePairStart() {
   const box = $('#mobile-pair-box');
   try {
@@ -166,7 +153,6 @@ async function mobilePairStart() {
     toast(e.message);
   }
 }
-
 async function mobileConfirm(pairId, ok) {
   try {
     await api('/api/mobile/pair/confirm', { pair_id: pairId, ok: !!ok });
@@ -175,7 +161,6 @@ async function mobileConfirm(pairId, ok) {
     toast(e.message);
   }
 }
-
 async function mobileRevoke(deviceId) {
   if (!confirm('吊销后这台手机需要重新配对，继续？')) return;
   try {
@@ -185,7 +170,6 @@ async function mobileRevoke(deviceId) {
     toast(e.message);
   }
 }
-
 async function mobileRevokeAll() {
   if (!confirm('吊销全部手机设备？已连接的手机将立即断开。')) return;
   try {
@@ -195,7 +179,6 @@ async function mobileRevokeAll() {
     toast(e.message);
   }
 }
-
 async function mobileResetIdentity() {
   if (!confirm('重置桌面身份会同时吊销全部设备，并关闭手机访问。继续？')) return;
   try {
@@ -206,7 +189,6 @@ async function mobileResetIdentity() {
     toast(e.message);
   }
 }
-
 async function mobileAudit() {
   const out = $('#mobile-audit-out');
   try {
@@ -221,7 +203,6 @@ async function mobileAudit() {
     if (out) out.textContent = e.message;
   }
 }
-
 async function mobileFirewall() {
   try {
     const r = await api('/api/mobile/firewall', {});
@@ -230,18 +211,15 @@ async function mobileFirewall() {
     toast(e.message);
   }
 }
-
 /* 由 auto.js 的常驻事件通道调用：手机上发起配对时，桌面直接弹确认。 */
 function showMobilePairPrompt(obj) {
   if (!obj || !obj.pair_id) return;
   const ok = confirm('手机「' + (obj.name || '手机') + '」请求配对\n\n'
-    + '校验码：' + (obj.sas || '------') + '\n\n'
-    + '与手机屏幕上显示的一致就点「确定」允许；否则点「取消」。');
+    + '校验码：' + (obj.sas || '------') + '\n\n与手机屏幕上显示的一致就点「确定」允许；否则点「取消」。');
   api('/api/mobile/pair/confirm', { pair_id: obj.pair_id, ok: !!ok })
     .then(() => loadMobileStatus())
     .catch((e) => toast(e.message));
 }
-
 function initMobilePane() {
   const on = (id, fn) => {
     const el = document.getElementById(id);
@@ -262,5 +240,4 @@ function initMobilePane() {
   }
   loadMobileStatus();
 }
-
 document.addEventListener('DOMContentLoaded', initMobilePane);

@@ -13,28 +13,22 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
 import { intOf, isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 class DebugError extends Error {}
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** CDP / DAP 的变量值 → 展示字符串。 */
 function valueText(v: unknown): string {
   if (!isDict(v)) return str(v);
   if ("value" in v) return str(v["value"]);
   return str(v["description"] ?? v["type"] ?? "");
 }
-
 function relOf(root: string, abs: string): string {
   const r = relative(root, abs);
   if (!r || r.startsWith("..")) return "";
   return r.split(sep).join("/");
 }
-
 function freePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const srv = createServer();
@@ -46,7 +40,6 @@ function freePort(): Promise<number> {
     });
   });
 }
-
 function killTree(proc: { pid?: number; kill(): void }): void {
   const pid = proc.pid;
   try {
@@ -65,7 +58,6 @@ function killTree(proc: { pid?: number; kill(): void }): void {
     /* ignore */
   }
 }
-
 interface Session {
   language: string;
   breakpoints: Dict;
@@ -76,13 +68,10 @@ interface Session {
   setBreakpoints(mapping: Dict): Promise<void>;
   stop(): void;
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 // ---------------------------------------------------------------- Node / CDP
-
 class NodeSession implements Session {
   language = "node";
   root: string;
@@ -102,7 +91,6 @@ class NodeSession implements Session {
   private paused: Dict | null = null;
   private stdout: string[] = [];
   private stderr: string[] = [];
-
   constructor(root: string, program: string, args: string[], breakpoints: Dict, stopOnEntry: boolean) {
     this.root = root;
     this.program = program;
@@ -110,7 +98,6 @@ class NodeSession implements Session {
     this.breakpoints = breakpoints;
     this.stopOnEntry = stopOnEntry;
   }
-
   async start(): Promise<void> {
     const node = Bun.which("node") ?? "node";
     const port = await freePort();
@@ -147,7 +134,6 @@ class NodeSession implements Session {
     await this.waitPaused(3000);
     if (!this.stopOnEntry) await this.request("Debugger.resume");
   }
-
   private async waitWsUrl(proc: ReturnType<typeof Bun.spawn>): Promise<string> {
     const stream = proc.stderr as ReadableStream<Uint8Array>;
     const reader = stream.getReader();
@@ -192,12 +178,10 @@ class NodeSession implements Session {
     })();
     return url;
   }
-
   private pushStderr(line: string): void {
     this.stderr.push(line);
     if (this.stderr.length > 100) this.stderr.splice(0, this.stderr.length - 100);
   }
-
   private readStdout(): void {
     const proc = this.proc;
     if (!proc) return;
@@ -224,7 +208,6 @@ class NodeSession implements Session {
       }
     })();
   }
-
   private failAll(message: string): void {
     for (const [id, slot] of Array.from(this.pending.entries())) {
       clearTimeout(slot.timer);
@@ -232,7 +215,6 @@ class NodeSession implements Session {
       slot.reject(new DebugError(message));
     }
   }
-
   private onMessage(data: unknown): void {
     let msg: Dict;
     try {
@@ -266,7 +248,6 @@ class NodeSession implements Session {
       this.paused = null;
     }
   }
-
   private request(method: string, params: Dict = {}, timeout = 15): Promise<Dict> {
     if (!this.ws) return Promise.reject(new DebugError("调试连接未建立"));
     this.seq += 1;
@@ -286,13 +267,11 @@ class NodeSession implements Session {
       }
     });
   }
-
   private async waitPaused(timeout: number): Promise<boolean> {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline && !this.paused) await sleep(50);
     return Boolean(this.paused);
   }
-
   private frames(): Dict[] {
     const out: Dict[] = [];
     const callFrames = Array.isArray(this.paused?.["callFrames"])
@@ -309,16 +288,12 @@ class NodeSession implements Session {
         }
       }
       out.push({
-        id: f["callFrameId"],
-        name: str(f["functionName"]) || "(anonymous)",
-        path: rel,
-        line: intOf(loc["lineNumber"], 0) + 1,
-        _scopes: Array.isArray(f["scopeChain"]) ? f["scopeChain"] as Dict[] : [],
+        id: f["callFrameId"], name: str(f["functionName"]) || "(anonymous)", path: rel,
+        line: intOf(loc["lineNumber"], 0) + 1, _scopes: Array.isArray(f["scopeChain"]) ? f["scopeChain"] as Dict[] : [],
       });
     }
     return out;
   }
-
   private async scopes(frame: Dict | undefined): Promise<Dict[]> {
     const out: Dict[] = [];
     if (!frame) return out;
@@ -344,22 +319,15 @@ class NodeSession implements Session {
     }
     return out;
   }
-
   async state(): Promise<Dict> {
     const frames = this.frames();
     return {
-      ok: true,
-      running: Boolean(this.proc && this.proc.exitCode === null),
-      paused: Boolean(this.paused),
-      language: "node",
+      ok: true, running: Boolean(this.proc && this.proc.exitCode === null), paused: Boolean(this.paused), language: "node",
       frames: frames.map((f) => ({
         id: f["id"], name: f["name"], path: f["path"], line: f["line"],
-      })),
-      scopes: await this.scopes(frames[0]),
-      output: (this.stdout.concat(this.stderr)).slice(-40),
+      })), scopes: await this.scopes(frames[0]), output: (this.stdout.concat(this.stderr)).slice(-40),
     };
   }
-
   async action(act: string): Promise<void> {
     if (act === "pause") {
       await this.request("Debugger.pause");
@@ -367,8 +335,7 @@ class NodeSession implements Session {
       return;
     }
     const method = ({
-      continue: "Debugger.resume", next: "Debugger.stepOver",
-      step_in: "Debugger.stepInto", step_out: "Debugger.stepOut",
+      continue: "Debugger.resume", next: "Debugger.stepOver", step_in: "Debugger.stepInto", step_out: "Debugger.stepOut",
     } as Record<string, string>)[act];
     if (!method) throw new DebugError(`未知调试动作：${act}`);
     if (act === "continue") {
@@ -381,7 +348,6 @@ class NodeSession implements Session {
     await this.request(method);
     await this.waitPaused(4000);
   }
-
   async evaluate(expression: string, frameId = ""): Promise<Dict> {
     const frames = this.frames();
     if (!frames.length) throw new DebugError("当前没有暂停的栈帧");
@@ -391,7 +357,6 @@ class NodeSession implements Session {
     });
     return { ok: true, value: valueText(res["result"]) };
   }
-
   async setBreakpoints(mapping: Dict): Promise<void> {
     for (const [rel, rawLines] of Object.entries(mapping ?? {})) {
       const path = join(this.root, rel);
@@ -408,7 +373,6 @@ class NodeSession implements Session {
       }
     }
   }
-
   stop(): void {
     try {
       this.ws?.close();
@@ -422,7 +386,6 @@ class NodeSession implements Session {
     if (proc && proc.exitCode === null) killTree(proc);
   }
 }
-
 function connectWs(url: string, timeoutMs = 20_000): Promise<WebSocket> {
   return new Promise<WebSocket>((resolveWs, rejectWs) => {
     let ws: WebSocket;
@@ -450,26 +413,20 @@ function connectWs(url: string, timeoutMs = 20_000): Promise<WebSocket> {
     });
   });
 }
-
 // ---------------------------------------------------------------- Python / DAP
-
 function pythonExe(): string {
   return String(process.env.GM_PYTHON ?? "").trim() || "python";
 }
-
 function debugpyAvailable(): boolean {
   try {
-    const res = spawnSync(
-      pythonExe(),
+    const res = spawnSync(pythonExe(),
       ["-c", "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('debugpy') else 1)"],
-      { timeout: 5000, windowsHide: true, stdio: "ignore" },
-    );
+      { timeout: 5000, windowsHide: true, stdio: "ignore" },);
     return res.status === 0;
   } catch {
     return false;
   }
 }
-
 class PySession implements Session {
   language = "python";
   root: string;
@@ -490,7 +447,6 @@ class PySession implements Session {
   private output: string[] = [];
   private stderr: string[] = [];
   private dead = "";
-
   constructor(root: string, program: string, args: string[], breakpoints: Dict, stopOnEntry: boolean) {
     this.root = root;
     this.program = program;
@@ -498,7 +454,6 @@ class PySession implements Session {
     this.breakpoints = breakpoints;
     this.stopOnEntry = stopOnEntry;
   }
-
   async start(): Promise<void> {
     if (!debugpyAvailable()) {
       throw new DebugError("未安装 debugpy：请先运行 `python -m pip install debugpy`");
@@ -509,9 +464,7 @@ class PySession implements Session {
       proc = Bun.spawn({
         cmd: [
           pythonExe(), "-m", "debugpy", "--listen", `127.0.0.1:${port}`,
-          "--wait-for-client", this.program, ...this.args,
-        ],
-        cwd: this.root, stdout: "pipe", stderr: "pipe",
+          "--wait-for-client", this.program, ...this.args, ], cwd: this.root, stdout: "pipe", stderr: "pipe",
       });
     } catch (e) {
       throw new DebugError(`启动 debugpy 失败：${(e as Error).message}`);
@@ -527,22 +480,17 @@ class PySession implements Session {
     this.sock = sock;
     this.readSocket(sock);
     await this.request("initialize", {
-      clientID: "galgame-monster", adapterID: "python",
-      pathFormat: "path", linesStartAt1: true, columnsStartAt1: true,
+      clientID: "galgame-monster", adapterID: "python", pathFormat: "path", linesStartAt1: true, columnsStartAt1: true,
       supportsRunInTerminalRequest: false,
     });
     await this.request("launch", {
-      program: this.program, cwd: this.root, args: this.args,
-      justMyCode: false, console: "internalConsole",
+      program: this.program, cwd: this.root, args: this.args, justMyCode: false, console: "internalConsole",
     });
     await this.setBreakpoints(this.breakpoints);
     await this.request("configurationDone");
     if (!this.stopOnEntry) await this.action("continue");
   }
-
-  private async connectWithRetry(
-    proc: ReturnType<typeof Bun.spawn>, port: number,
-  ): Promise<Socket | null> {
+  private async connectWithRetry(proc: ReturnType<typeof Bun.spawn>, port: number,): Promise<Socket | null> {
     const deadline = Date.now() + 12_000;
     while (Date.now() < deadline) {
       const got = await new Promise<Socket | null>((resolveSock) => {
@@ -567,7 +515,6 @@ class PySession implements Session {
     }
     return null;
   }
-
   private readOutput(): void {
     const proc = this.proc;
     if (!proc) return;
@@ -594,7 +541,6 @@ class PySession implements Session {
       }
     })();
   }
-
   private readStderr(): void {
     const proc = this.proc;
     if (!proc) return;
@@ -621,7 +567,6 @@ class PySession implements Session {
       }
     })();
   }
-
   /** DAP：Content-Length 头 + JSON 体。 */
   private readSocket(sock: Socket): void {
     let buf = Buffer.alloc(0);
@@ -657,7 +602,6 @@ class PySession implements Session {
       this.failAll(this.dead);
     });
   }
-
   private failAll(message: string): void {
     for (const [seq, slot] of Array.from(this.pending.entries())) {
       clearTimeout(slot.timer);
@@ -665,7 +609,6 @@ class PySession implements Session {
       slot.reject(new DebugError(message));
     }
   }
-
   private onMessage(msg: Dict): void {
     if (msg["type"] === "response") {
       const slot = this.pending.get(Number(msg["request_seq"]));
@@ -691,7 +634,6 @@ class PySession implements Session {
       }
     }
   }
-
   private request(command: string, args: Dict = {}, timeout = 15): Promise<Dict> {
     if (!this.sock) return Promise.reject(new DebugError("调试连接未建立"));
     this.seq += 1;
@@ -722,24 +664,20 @@ class PySession implements Session {
       return isDict(res["body"]) ? res["body"] as Dict : {};
     });
   }
-
   private async waitStopped(timeout: number): Promise<boolean> {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline && !this.stopped) await sleep(50);
     return Boolean(this.stopped);
   }
-
   async setBreakpoints(mapping: Dict): Promise<void> {
     for (const [rel, rawLines] of Object.entries(mapping ?? {})) {
       const path = join(this.root, rel);
       const lines = Array.isArray(rawLines) ? rawLines.map((v) => intOf(v)) : [];
       await this.request("setBreakpoints", {
-        source: { path },
-        breakpoints: lines.map((line) => ({ line })),
+        source: { path }, breakpoints: lines.map((line) => ({ line })),
       });
     }
   }
-
   async action(act: string): Promise<void> {
     if (act === "pause") {
       await this.request("pause", { threadId: this.threadId ?? 1 });
@@ -761,7 +699,6 @@ class PySession implements Session {
     await this.request(cmd, { threadId: tid });
     await this.waitStopped(4000);
   }
-
   private async frames(): Promise<Dict[]> {
     if (!this.stopped) return [];
     const body = await this.request("stackTrace", {
@@ -778,7 +715,6 @@ class PySession implements Session {
     }
     return out;
   }
-
   private async scopes(frame: Dict | undefined): Promise<Dict[]> {
     if (!frame) return [];
     const body = await this.request("scopes", { frameId: frame["id"] });
@@ -801,20 +737,14 @@ class PySession implements Session {
     }
     return out;
   }
-
   async state(): Promise<Dict> {
     const frames = await this.frames();
     return {
-      ok: true,
-      running: Boolean(this.proc && this.proc.exitCode === null),
-      paused: Boolean(this.stopped),
-      language: "python",
-      frames,
-      scopes: await this.scopes(frames[0]),
+      ok: true, running: Boolean(this.proc && this.proc.exitCode === null), paused: Boolean(this.stopped),
+      language: "python", frames, scopes: await this.scopes(frames[0]),
       output: (this.output.concat(this.stderr)).slice(-40),
     };
   }
-
   async evaluate(expression: string, frameId = ""): Promise<Dict> {
     const frames = await this.frames();
     const args: Dict = { expression, context: "watch" };
@@ -823,7 +753,6 @@ class PySession implements Session {
     const body = await this.request("evaluate", args);
     return { ok: true, value: str(body["result"]) };
   }
-
   stop(): void {
     if (this.sock) {
       try {
@@ -844,23 +773,14 @@ class PySession implements Session {
     if (proc && proc.exitCode === null) killTree(proc);
   }
 }
-
 // ---------------------------------------------------------------- 会话注册表
-
 const SESSIONS = new Map<string, Session>();
-
 export interface StartOptions {
   language?: string;
   breakpoints?: Dict;
   stopOnEntry?: boolean;
 }
-
-export async function start(
-  sid: string,
-  sandbox: unknown,
-  program: unknown,
-  args: unknown = [],
-  opts: StartOptions = {},
+export async function start(sid: string, sandbox: unknown, program: unknown, args: unknown = [], opts: StartOptions = {},
 ): Promise<Dict> {
   const root = realPath(str(sandbox));
   let isDir = false;
@@ -872,8 +792,7 @@ export async function start(
   if (!root || !isDir) throw new DebugError("沙箱目录不可用");
   const programText = str(program).trim();
   const full = realPath(isAbsolute(programText) ? programText : join(root, programText));
-  if (!(full === root || full.startsWith(root + sep)) || !existsSync(full)
-    || !statSync(full).isFile()) {
+  if (!(full === root || full.startsWith(root + sep)) || !existsSync(full) || !statSync(full).isFile()) {
     throw new DebugError(`程序必须位于沙箱内：${programText}`);
   }
   let lang = str(opts.language).toLowerCase();
@@ -888,22 +807,18 @@ export async function start(
   SESSIONS.set(sid, sess);
   return { ok: true, language: lang, program: relOf(root, full) };
 }
-
 export function get(sid: string): Session | undefined {
   return SESSIONS.get(sid);
 }
-
 export async function state(sid: string): Promise<Dict> {
   const sess = get(sid);
   if (!sess) {
     return {
-      ok: true, running: false, paused: false, frames: [], scopes: [],
-      language: "", output: [],
+      ok: true, running: false, paused: false, frames: [], scopes: [], language: "", output: [],
     };
   }
   return sess.state();
 }
-
 export async function setBreakpoints(sid: string, mapping: Dict): Promise<Dict> {
   const sess = get(sid);
   if (!sess) return { ok: false, error: "没有进行中的调试会话" };
@@ -911,20 +826,17 @@ export async function setBreakpoints(sid: string, mapping: Dict): Promise<Dict> 
   await sess.setBreakpoints(sess.breakpoints);
   return { ok: true };
 }
-
 export async function action(sid: string, act: string): Promise<Dict> {
   const sess = get(sid);
   if (!sess) return { ok: false, error: "没有进行中的调试会话" };
   await sess.action(act);
   return { ok: true };
 }
-
 export async function evaluate(sid: string, expression: string, frameId = ""): Promise<Dict> {
   const sess = get(sid);
   if (!sess) return { ok: false, error: "没有进行中的调试会话" };
   return sess.evaluate(expression, frameId);
 }
-
 export function stop(sid: string): Dict {
   const sess = SESSIONS.get(sid);
   SESSIONS.delete(sid);

@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · search.js
    设置内搜索 / 键盘操作 / 数值滑块联动
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* 范围型数值：滑块 + 数字输入联动 */
 function addRangeCompanions() {
   RANGE_FIELDS.forEach(([id, min, max, step]) => {
@@ -32,10 +30,8 @@ function addRangeCompanions() {
     };
   });
 }
-
 /* 数值输入就地校验：超出 min/max 时在字段下方给出提示，不再等保存时静默钳掉 */
 const _fieldHints = new WeakMap();
-
 function settingsFieldHint(input) {
   let hint = _fieldHints.get(input);
   if (hint && hint.isConnected) return hint;
@@ -47,7 +43,6 @@ function settingsFieldHint(input) {
   _fieldHints.set(input, hint);
   return hint;
 }
-
 function validateSettingsNumber(input) {
   if (!input || !input.matches
       || !input.matches('input[type="number"], input[type="range"]')) return true;
@@ -69,7 +64,6 @@ function validateSettingsNumber(input) {
   else input.removeAttribute('aria-invalid');
   return !msg;
 }
-
 /* 保存前统一检查：有非法值就切到对应页并聚焦，不再静默纠正 */
 function validateSettingsInputs(focus) {
   const bad = [];
@@ -91,7 +85,6 @@ function validateSettingsInputs(focus) {
   }
   return false;
 }
-
 (function bindSettingsFieldValidation() {
   const modal = document.querySelector('#modal');
   if (!modal) return;
@@ -104,12 +97,10 @@ function validateSettingsInputs(focus) {
   modal.addEventListener('input', check);
   modal.addEventListener('change', check);
 })();
-
 /* 页签顺序以 DOM 为准，避免再维护一份数组 */
 function settingsTabs() {
   return $$('#modal .settings-nav .snav-btn').map((b) => b.dataset.tab);
 }
-
 function settingsLastTab() {
   try {
     const t = settingsNormalizeTab(localStorage.getItem(SETTINGS_LAST_TAB_KEY));
@@ -117,17 +108,14 @@ function settingsLastTab() {
   } catch (e) { /* 忽略 */ }
   return 'chat';
 }
-
 /* 一页 = 一个主题：页面里的 pane 全部展示，不再有二级分段 */
 function settingsVisiblePanes(page) {
   return settingsPagePanes(page);
 }
-
 function readSettingsScroll() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_SCROLL_KEY) || '{}') || {}; }
   catch (e) { return {}; }
 }
-
 function saveSettingsScroll(tab) {
   const content = $('#modal .settings-content');
   if (!content || !tab) return;
@@ -135,14 +123,12 @@ function saveSettingsScroll(tab) {
   map[tab] = content.scrollTop;
   try { localStorage.setItem(SETTINGS_SCROLL_KEY, JSON.stringify(map)); } catch (e) { /* 忽略 */ }
 }
-
 function restoreSettingsScroll(tab) {
   const content = $('#modal .settings-content');
   if (!content) return;
   const map = readSettingsScroll();
   content.scrollTop = Number(map[tab] || 0) || 0;
 }
-
 function updateSettingsPageHead(name) {
   const meta = SETTINGS_PAGE_META[name] || [name || '', ''];
   const title = $('#settings-page-title');
@@ -160,12 +146,20 @@ function updateSettingsPageHead(name) {
   if (name === 'observe' && typeof loadObservePanel === 'function') loadObservePanel();
   if (name === 'mobile' && typeof loadMobileStatus === 'function') loadMobileStatus();
 }
-
 function openModal(opts) {
   opts = opts || {};
   const modal = $('#modal');
   if (isOpen(modal)) { if (opts.tab) setSettingsTab(opts.tab); return; }
-
+  // 模型 / Agent 两个动态面板的构建器按需加载：首屏不解析约 93 KB 的设置面板脚本。
+  // 首次打开先拉组再继续；已加载 / 加载失败都直接放行（失败时保持原有报错路径）。
+  if ((typeof buildApiPane !== 'function' || typeof buildAgentPane !== 'function')
+      && !openModal._groupTried && typeof window.gmLoadGroup === 'function') {
+    openModal._groupTried = true;
+    window.gmLoadGroup('settings-panes').catch(() => { /* 忽略：加载失败仍继续打开 */ }).then(() => {
+      openModal(opts);
+    });
+    return;
+  }
   // 窄屏：设置是整窗页面，先把侧栏抽屉收起，避免抽屉压在设置上方
   try {
     if (window.matchMedia('(max-width: 900px)').matches) {
@@ -176,24 +170,19 @@ function openModal(opts) {
       }
     }
   } catch (e) { /* 忽略 */ }
-
   draftCfg = deepCopy(state.config || {});
   draftProfile = deepCopy(state.profile || {});
   settingsDefaults = null;
   settingsCurrentTab = '';
-
   const panes = buildDynamicPanes();
   fillStaticSettings(draftCfg, draftProfile);
-
   // 打开设置时自动查一次余额（不阻塞界面）
   refreshBalance('chat', panes[0]);
   refreshBalance('vision', panes[0]);
-
   if (typeof loadSkills === 'function') loadSkills();    // Skill 列表（静态面板，只刷数据）
   if (typeof loadAgents === 'function') loadAgents();    // 子代理定义（静态面板，只刷数据）
   if (typeof loadTasks === 'function') loadTasks();      // 提醒面板
   if (typeof syncReminderSwitches === 'function') syncReminderSwitches();
-
   const mobileOpen = window.matchMedia('(max-width: 900px)').matches;
   setSettingsTab(opts.tab || settingsLastTab());
   // 手机端从「设置」入口进来先看分类列表；深链指定页签才直接进详情
@@ -229,7 +218,6 @@ function openModal(opts) {
     updateSettingsDirty();
   });
 }
-
 // 设置弹窗：切换左侧导航对应的面板（一页可含多个 pane）
 function setSettingsTab(name) {
   // 兼容旧入口传 pane id（keys / data / mobile / chat …）：
@@ -303,12 +291,10 @@ function setSettingsTab(name) {
     updateAnchorsActive();
   });
 }
-
 /* ---- 设置面板：搜索 + 键盘操作（与「快捷键」面板的说明一一对应）---- */
 let settingsSearchIndex = [];
 let settingsSearchHits = [];
 let settingsSearchSel = 0;
-
 /* 搜索时把没有命中的分类按钮藏起来，清空后恢复（pane → page 映射） */
 function filterSettingsNav(paneSet) {
   const pages = paneSet ? new Set(Array.from(paneSet).map(settingsPageOfPane)) : null;
@@ -321,7 +307,6 @@ function filterSettingsNav(paneSet) {
     g.classList.toggle('hidden', !any);
   });
 }
-
 function markSearchText(text, kws) {
   let html = escapeHtml(text || '');
   kws.forEach((k) => {
@@ -331,7 +316,6 @@ function markSearchText(text, kws) {
   });
   return html;
 }
-
 function buildSettingsSearchIndex() {
   settingsSearchIndex = [];
   $$('#modal .settings-nav .snav-btn').forEach((b) => {
@@ -346,13 +330,11 @@ function buildSettingsSearchIndex() {
     });
   });
 }
-
 function settingsPaneName(pane) {
   const pageId = settingsPageOfPane(pane);
   const b = $('#modal .settings-nav .snav-btn[data-tab="' + pageId + '"]');
   return b ? b.textContent.trim() : (pane || '');
 }
-
 function resetSettingsSearch() {
   const inp = $('#settings-search-input');
   const box = $('#settings-search-list');
@@ -362,7 +344,6 @@ function resetSettingsSearch() {
   settingsSearchSel = 0;
   filterSettingsNav(null);
 }
-
 function runSettingsSearch(q) {
   const box = $('#settings-search-list');
   if (!box) return;
@@ -401,20 +382,17 @@ function runSettingsSearch(q) {
       '<span class="settings-search-text">' + markSearchText(it.text || '', kws) + '</span></div>').join('');
   box.classList.remove('hidden');
 }
-
 function settingsSearchMove(delta) {
   if (!settingsSearchHits.length) return;
   settingsSearchSel = Math.max(0, Math.min(settingsSearchHits.length - 1, settingsSearchSel + delta));
   $$('#settings-search-list .settings-search-item').forEach((el, i) => el.classList.toggle('sel', i === settingsSearchSel));
 }
-
 function flashSettingsTarget(el) {
   if (!el) return;
   const t = el.closest('.check-row, .field-label, .set-group, .snav-btn') || el;
   t.classList.add('settings-flash');
   setTimeout(() => t.classList.remove('settings-flash'), 900);
 }
-
 function settingsJumpTo(pane, el) {
   if (!pane) return;
   setSettingsTab(pane);   // 传 pane 而不是页：由 pane 反查出它所在的页面
@@ -429,7 +407,6 @@ function settingsJumpTo(pane, el) {
     updateAnchorsActive();
   });
 }
-
 // 设置内的键盘操作：Esc 关闭 / Ctrl+S 保存 / ←→ 切分类 / 搜索框内 ↑↓·Enter·Esc
 // 用捕获相（true），先于 document 冒泡相上的 GAL、IDE 监听执行，避免互相打架。
 function onSettingsKeydown(e) {
@@ -495,12 +472,10 @@ function onSettingsKeydown(e) {
     }
   }
 }
-
 function setupSettingsSearch() {
   const inp = $('#settings-search-input');
   const box = $('#settings-search-list');
   if (!inp || !box) return;
-
   // 手机端：详情页返回分类列表；回到桌面宽度时清掉移动态
   const back = $('#settings-back');
   if (back && !back.dataset.bound) {
@@ -518,7 +493,6 @@ function setupSettingsSearch() {
       if (modal) modal.classList.remove('mobile-page');
     }
   }, { passive: true });
-
   inp.addEventListener('input', () => runSettingsSearch(inp.value));
   inp.addEventListener('focus', () => { if (inp.value) runSettingsSearch(inp.value); });
   box.addEventListener('click', (e) => {
@@ -527,7 +501,6 @@ function setupSettingsSearch() {
     const it = settingsSearchHits[Number(item.dataset.i)];
     if (it) settingsJumpTo(it.pane, it.el);
   });
-
   // 「数据与高级」页
   const openData = $('#app-open-data');
   if (openData) openData.onclick = openDataDir;
@@ -570,9 +543,7 @@ function setupSettingsSearch() {
       }
       const ok = window.confirm(
         '可压缩 ' + stats.messages + ' 条消息：' + mb(dry.before)
-        + ' → ' + mb(dry.after) + '。\n\n'
-        + '只会移除附件正文的重复副本 / 二进制乱码，不删消息；'
-        + '写回前会自动备份会话缓存目录。确定继续？');
+        + ' → ' + mb(dry.after) + '。\n\n只会移除附件正文的重复副本 / 二进制乱码，不删消息；写回前会自动备份会话缓存目录。确定继续？');
       if (!ok) { setStatus('已取消。'); return; }
       setStatus('正在压缩并写回…');
       const r = await api('/api/storage/compact', { apply: true });
@@ -614,7 +585,6 @@ function setupSettingsSearch() {
       diskScan.disabled = false;
     }
   };
-
   // ---- 事件日志压缩 / 孤儿目录清理 ----
   const pruneCheck = $('#prune-check');
   const pruneApply = $('#prune-apply');
@@ -666,14 +636,12 @@ function setupSettingsSearch() {
       toastErr('清理事件日志失败', e);
     }
   };
-
   const resetAll = $('#app-reset-all');
   if (resetAll) resetAll.onclick = resetAllSettings;
   const ctxMenu = $('#app-context-menu');
   if (ctxMenu) ctxMenu.onclick = toggleContextMenu;
   const resetPage = $('#settings-page-reset');
   if (resetPage) resetPage.onclick = resetCurrentSettingsPage;
-
   // 任何输入 / 选择都重算「未保存的改动」（弹窗内的搜索框不算）
   const modal = $('#modal');
   if (modal) {
@@ -698,7 +666,6 @@ function setupSettingsSearch() {
       }
     });
   }
-
   // 全局规则：展开 / 删除按钮走事件委托（规则行是动态生成的）
   const rulesBox = $('#profile-rules');
   if (rulesBox) {

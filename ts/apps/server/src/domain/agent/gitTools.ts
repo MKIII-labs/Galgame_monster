@@ -4,13 +4,10 @@
 import {
   diffFileAsync, GitError, logAsync, statusAsync,
 } from "../git.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 async function gitStatusText(root: string): Promise<string> {
   const st = await statusAsync(root);
   if (!st["ok"]) return "❌ " + str(st["reason"]);
@@ -31,7 +28,6 @@ async function gitStatusText(root: string): Promise<string> {
   }
   return lines.join("\n");
 }
-
 async function gitDiffText(root: string, args: Dict): Promise<string> {
   const rel = str(args["path"]).trim();
   if (!rel) return "请提供 path：要看哪个文件（沙箱内相对路径）";
@@ -63,7 +59,6 @@ async function gitDiffText(root: string, args: Dict): Promise<string> {
   }
   return out.join("\n");
 }
-
 async function gitLogText(root: string, args: Dict): Promise<string> {
   const r = await logAsync(root, args["limit"]);
   if (!r["ok"]) return "❌ " + str(r["error"]);
@@ -73,11 +68,8 @@ async function gitLogText(root: string, args: Dict): Promise<string> {
     (x) => `${str(x["hash"])}  ${str(x["date"])}  ${str(x["author"])}  ${str(x["subject"])}`,
   ).join("\n");
 }
-
 /** 执行一个只读 git 工具；GitError 转成 ❌ 文本，其余异常交给调用方。 */
-export async function runGitTool(
-  root: string, name: string, argsIn: unknown,
-): Promise<string> {
+export async function runGitTool(root: string, name: string, argsIn: unknown,): Promise<string> {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
     ? (argsIn as Dict) : {};
   try {

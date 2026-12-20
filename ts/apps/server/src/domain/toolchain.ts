@@ -9,22 +9,17 @@ import { existsSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { runProcess } from "./processRunner.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const TIMEOUT_CHECK = 60;
 const TIMEOUT_BUILD = 120;
 export const MAX_ITEMS = 80;
 export const C_EXTS = [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx"];
 export const PY_EXTS = [".py", ".pyi"];
-
 const GCC_DIAG = /^(.+?):(\d+):(\d+):\s*(fatal error|error|warning|note):\s*(.+)$/;
-
 // 工具探测有成本（Bun.which 会扫 PATH）；IDE 的 lint/build/format/status 会反复调用。
 // 30 秒 TTL 足够避开连点，也不会让「刚装好工具」等太久。
 const TOOL_TTL_MS = 30_000;
 const toolCache = new Map<string, { at: number; path: string }>();
-
 function findTool(name: string): string {
   const now = Date.now();
   const hit = toolCache.get(name);
@@ -38,47 +33,34 @@ function findTool(name: string): string {
   toolCache.set(name, { at: now, path });
   return path;
 }
-
 /** 设置里重新检测工具时调用；也让测试能清掉跨用例缓存。 */
 export function clearToolCache(): void {
   toolCache.clear();
 }
-
 /** 前端用它决定显示哪些按钮 / 给什么提示。 */
 export function toolchainStatus(): Dict {
   return {
-    python: findTool("python"),
-    ruff: findTool("ruff"),
-    gcc: findTool("gcc") || findTool("clang"),
-    cxx: findTool("g++") || findTool("clang++"),
-    gdb: findTool("gdb") || findTool("lldb"),
-    clangd: findTool("clangd"),
+    python: findTool("python"), ruff: findTool("ruff"), gcc: findTool("gcc") || findTool("clang"),
+    cxx: findTool("g++") || findTool("clang++"), gdb: findTool("gdb") || findTool("lldb"), clangd: findTool("clangd"),
     clang_format: findTool("clang-format"),
   };
 }
-
 async function run(cmd: string[], cwd: string, timeoutSec: number): Promise<[number, string, string]> {
   const [exe, ...args] = cmd;
   const res = await runProcess(exe, args, {
-    cwd,
-    timeoutMs: timeoutSec * 1000,
-    maxBytes: 16 * 1024 * 1024,
+    cwd, timeoutMs: timeoutSec * 1000, maxBytes: 16 * 1024 * 1024,
   });
   if (res.error === "ENOENT") return [127, "", `找不到命令：${exe}`];
   if (res.timedOut) return [124, "", `执行超时（${timeoutSec} 秒）`];
   if (res.error) return [1, "", res.error];
   return [res.code ?? 1, res.stdout.toString("utf8"), res.stderr.toString("utf8")];
 }
-
 // ---------------------------------------------------------------- Python
-
 /** ruff check → [items, error]。items 口径与 LSP 诊断一致（0 基行列 + Monaco severity）。 */
 export async function ruffCheck(path: string, cwd: string): Promise<[Dict[] | null, string]> {
   const exe = findTool("ruff");
   if (!exe) return [null, "未安装 ruff"];
-  const [code, out, err] = await run(
-    [exe, "check", "--output-format=json", "--no-cache", path], cwd, TIMEOUT_CHECK,
-  );
+  const [code, out, err] = await run([exe, "check", "--output-format=json", "--no-cache", path], cwd, TIMEOUT_CHECK,);
   if (code === 127) return [null, err];
   let data: unknown;
   try {
@@ -96,26 +78,20 @@ export async function ruffCheck(path: string, cwd: string): Promise<[Dict[] | nu
     const line = Math.max(0, intOf(loc["row"], 1) - 1);
     const col = Math.max(0, intOf(loc["column"], 1) - 1);
     items.push({
-      line, col, endLine: line, endCol: col + 1,
-      severity: sev,
-      message: String(row["message"] ?? "").slice(0, 300),
+      line, col, endLine: line, endCol: col + 1, severity: sev, message: String(row["message"] ?? "").slice(0, 300),
       code: codeS,
     });
     if (items.length >= MAX_ITEMS) break;
   }
   return [items, ""];
 }
-
 // ---------------------------------------------------------------- C / C++
-
 /** `gcc -fsyntax-only` 当轻量诊断（没有 clangd 时的兜底）。 */
 export async function gccCheck(path: string, cwd: string): Promise<[Dict[] | null, string]> {
   const exe = findTool("gcc") || findTool("clang");
   if (!exe) return [null, "未安装 gcc / clang"];
-  const [code, out, err] = await run(
-    [exe, "-fsyntax-only", "-Wall", "-Wextra", "-fdiagnostics-color=never", path],
-    cwd, TIMEOUT_CHECK,
-  );
+  const [code, out, err] = await run([exe, "-fsyntax-only", "-Wall", "-Wextra", "-fdiagnostics-color=never", path],
+    cwd, TIMEOUT_CHECK,);
   const text = err + (out ? "\n" + out : "");
   const items: Dict[] = [];
   for (const ln of text.split(/\r?\n/)) {
@@ -126,29 +102,22 @@ export async function gccCheck(path: string, cwd: string): Promise<[Dict[] | nul
     const line = Math.max(0, intOf(m[2], 1) - 1);
     const col = Math.max(0, intOf(m[3], 1) - 1);
     items.push({
-      line, col, endLine: line, endCol: col + 1,
-      severity: ["error", "fatal error"].includes(kind) ? 8 : 4,
-      message: m[5].trim().slice(0, 300),
-      code: kind,
-      file: m[1].replace(/\\/g, "/"),
+      line, col, endLine: line, endCol: col + 1, severity: ["error", "fatal error"].includes(kind) ? 8 : 4,
+      message: m[5].trim().slice(0, 300), code: kind, file: m[1].replace(/\\/g, "/"),
     });
     if (items.length >= MAX_ITEMS) break;
   }
   if (code === 127) return [null, err];
   return [items, ""];
 }
-
 /** 编译成可执行文件（放在同目录）。返回 {ok, exe, errors, log}。 */
 export async function buildC(relPath: string, cwd: string): Promise<Dict> {
   const exe = findTool("gcc") || findTool("clang");
   if (!exe) return { ok: false, error: "未安装 gcc / clang", errors: [] };
   const stem = basename(relPath, extname(relPath));
   const outName = stem + (process.platform === "win32" ? ".exe" : "");
-  const [code, out, err] = await run(
-    [exe, "-g", "-O0", "-Wall", "-Wextra", "-fdiagnostics-color=never",
-      "-o", outName, relPath],
-    cwd, TIMEOUT_BUILD,
-  );
+  const [code, out, err] = await run([exe, "-g", "-O0", "-Wall", "-Wextra", "-fdiagnostics-color=never",
+      "-o", outName, relPath], cwd, TIMEOUT_BUILD,);
   let items: Dict[] = [];
   if (code !== 0) items = (await gccCheck(relPath, cwd))[0] ?? [];
   const exePath = join(cwd, outName);
@@ -159,8 +128,7 @@ export async function buildC(relPath: string, cwd: string): Promise<Dict> {
     ok = false;
   }
   const res: Dict = {
-    ok, exe: ok ? outName : "", errors: items,
-    log: (out + err).slice(-8000),
+    ok, exe: ok ? outName : "", errors: items, log: (out + err).slice(-8000),
   };
   if (!ok) {
     const first = items[0]?.["message"];
@@ -169,14 +137,9 @@ export async function buildC(relPath: string, cwd: string): Promise<Dict> {
   }
   return res;
 }
-
 // ---------------------------------------------------------------- 格式化
-
 /** 就地格式化。返回 [是否成功 / null 表示不支持, 说明]。 */
-export async function formatWithToolchain(
-  path: string,
-  cwd: string,
-): Promise<[boolean | null, string]> {
+export async function formatWithToolchain(path: string, cwd: string,): Promise<[boolean | null, string]> {
   const ext = extname(path).toLowerCase();
   if (PY_EXTS.includes(ext)) {
     const exe = findTool("ruff");

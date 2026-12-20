@@ -7,26 +7,21 @@
  */
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-
 interface ArgCheckOk {
   ok: true;
   args: Dict;
 }
-
 interface ArgCheckFail {
   ok: false;
   message: string;
   errors: string[];
 }
-
 type ArgCheck = ArgCheckOk | ArgCheckFail;
-
 function fnName(schema: unknown): string {
   if (!isDict(schema)) return "";
   const fn = schema["function"];
   return isDict(fn) ? String(fn["name"] ?? "") : "";
 }
-
 function fnParams(schema: unknown): Dict | null {
   if (!isDict(schema)) return null;
   const fn = schema["function"];
@@ -34,7 +29,6 @@ function fnParams(schema: unknown): Dict | null {
   const params = fn["parameters"];
   return isDict(params) ? params : null;
 }
-
 /** 从下发的 schema 列表构建 name → parameters。 */
 export function buildToolSchemaMap(schemas: unknown[]): Map<string, Dict> {
   const out = new Map<string, Dict>();
@@ -45,20 +39,17 @@ export function buildToolSchemaMap(schemas: unknown[]): Map<string, Dict> {
   }
   return out;
 }
-
 function typeOfSchema(prop: Dict): string {
   const t = prop["type"];
   if (Array.isArray(t)) return String(t.find((x) => x !== "null") ?? "");
   return String(t ?? "");
 }
-
 function expectedText(prop: Dict): string {
   const t = typeOfSchema(prop);
   const en = Array.isArray(prop["enum"]) ? (prop["enum"] as unknown[]) : [];
   if (en.length) return `${t || "value"}（可选：${en.map((x) => String(x)).join(" / ")}）`;
   return t || "value";
 }
-
 function coerce(value: unknown, prop: Dict): { ok: boolean; value: unknown } {
   const t = typeOfSchema(prop);
   if (!t) return { ok: true, value };
@@ -91,41 +82,27 @@ function coerce(value: unknown, prop: Dict): { ok: boolean; value: unknown } {
   if (t === "object") return { ok: isDict(value), value };
   return { ok: true, value };
 }
-
 function looksMissing(value: unknown): boolean {
   return value === undefined || value === null || value === "";
 }
-
 /** 工具自身带默认值的必填项（schema 写 required，但 handler 允许省略）。 */
 const DEFAULTED_REQUIRED: Record<string, Set<string>> = {
-  shell: new Set(["action"]),
-  archify: new Set(["action"]),
-  research_note: new Set(["action"]),
-  sleep: new Set(["seconds"]),
+  shell: new Set(["action"]), archify: new Set(["action"]), research_note: new Set(["action"]), sleep: new Set(["seconds"]),
 };
-
 /** 工具自身接受的等价参数名：有别名就不算缺参。 */
 const REQUIRED_ALIASES: Record<string, Record<string, string[]>> = {
   run_command: { argv: ["cmd", "command"] },
 };
-
 /** 允许把单个字符串当数组用的字段（handler 已做同样兼容）。 */
 const SCALAR_AS_ARRAY: Record<string, Set<string>> = {
-  read_files: new Set(["paths"]),
-  geometry_compare: new Set(["reference", "candidate", "names"]),
-  asset_atlas: new Set(["images"]),
-  asset_inline: new Set(["images"]),
+  read_files: new Set(["paths"]), geometry_compare: new Set(["reference", "candidate", "names"]),
+  asset_atlas: new Set(["images"]), asset_inline: new Set(["images"]),
 };
-
 /**
  * 校验一次调用；通过时返回可能做过温和类型收敛的参数副本。
  * 失败消息直接回灌给模型，包含缺什么、期望什么。
  */
-export function validateToolArgs(
-  name: string,
-  args: Dict,
-  schemas: Map<string, Dict>,
-): ArgCheck {
+export function validateToolArgs(name: string, args: Dict, schemas: Map<string, Dict>,): ArgCheck {
   // 能力工具的 schema 名把点号换成了下划线（memory.search → memory_search）
   const params = schemas.get(name) ?? schemas.get(name.replace(/\./g, "_"));
   if (!params) return { ok: true, args };
@@ -134,7 +111,6 @@ export function validateToolArgs(
     ? (params["required"] as unknown[]).map((x) => String(x)) : [];
   const out: Dict = { ...args };
   const errors: string[] = [];
-
   for (const key of required) {
     const prop = isDict(props[key]) ? (props[key] as Dict) : {};
     const en = Array.isArray(prop["enum"]) ? (prop["enum"] as unknown[]) : [];
@@ -146,7 +122,6 @@ export function validateToolArgs(
     if (alias.some((k) => !looksMissing(out[k]))) continue;
     errors.push(`缺少必填参数：${key}（${expectedText(prop)}）`);
   }
-
   for (const [key, raw] of Object.entries(args)) {
     const prop = isDict(props[key]) ? (props[key] as Dict) : null;
     if (!prop || looksMissing(raw)) continue;
@@ -165,13 +140,10 @@ export function validateToolArgs(
     }
     if (errors.length >= 4) break;
   }
-
   if (!errors.length) return { ok: true, args: out };
-  const message = [
-    "❌ 【工具参数错误】INVALID_ARGS",
+  const message = ["❌ 【工具参数错误】INVALID_ARGS",
     `工具：${name}`,
     ...errors.map((e) => `- ${e}`),
-    "请按工具 schema 重新调用；不要省略必填参数，也不要把数字/布尔写成无法识别的文本。",
-  ].join("\n");
+    "请按工具 schema 重新调用；不要省略必填参数，也不要把数字/布尔写成无法识别的文本。", ].join("\n");
   return { ok: false, message, errors };
 }

@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · misc.js
    输入框自适应 / 语音输入 / Agent 菜单 / 入口绑定
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    输入框自适应
    ============================================================ */
@@ -13,7 +11,6 @@ const INPUT_LINE_H = 26;
 const INPUT_PAD_V = 8;
 const INPUT_MIN_LINES = 1;
 const INPUT_MAX_LINES = 12;
-
 let _autoGrowRaf = 0;
 function autoGrow() {
   // 同一帧内的多次 input（粘贴 / 程序化设值 / 输入法）合并成一次测量，
@@ -36,14 +33,12 @@ function autoGrow() {
     syncSendBtn();
   });
 }
-
 /* ============================================================
    语音输入（本地实时流式识别：边说边出字 → 可选 AI 矫正 → 填输入框）
    默认目标是 Solo 主输入框；其它输入框（如大厅弹窗）调用 toggleMic 时
    传入自己的 inputId / btnId / onUI 即可复用同一套录音与识别。
    ============================================================ */
 const STT_CHUNK_MS = 500;      // 每 0.5 秒把新录音发给后端做一次流式识别
-
 const mic = {
   active: false, busy: false, gen: 0,
   stream: null, ctx: null, source: null, node: null, sink: null,
@@ -51,17 +46,14 @@ const mic = {
   sid: '', prefix: '', text: '', sending: false,
   inputId: '', btnId: '', onUI: null,   // 为空 = Solo 主输入框 / 主麦克风按钮
 };
-
 // 当前录音要写回的输入框与要改状态的按钮。
 // 指定了 id 但元素已经不在了（弹窗关掉）就返回 null，绝不回落到 Solo 主输入框。
 function micEl() {
   return mic.inputId ? document.getElementById(mic.inputId) : $('#input');
 }
-
 function micBtnEl() {
   return mic.btnId ? document.getElementById(mic.btnId) : $('#btn-mic');
 }
-
 // 不是 Solo 主输入框时，用宿主自己的按钮绘制逻辑
 function micSetUI(on, secs) {
   if (mic.onUI) {
@@ -80,7 +72,6 @@ function micSetUI(on, secs) {
   btn.title = on ? ('录音中 ' + (secs || 0) + 's（点一下停止，随后自动矫正）')
     : '语音输入：点一下开始，边说边出字；再点一下停止';
 }
-
 function toggleMic(inputId, btnId, onUI) {
   if (mic.busy) return;                 // 启动/停止进行中，忽略连点
   if (mic.active) {
@@ -90,20 +81,17 @@ function toggleMic(inputId, btnId, onUI) {
   }
   return micStart({ inputId: inputId || '', btnId: btnId || '', onUI: onUI || null });
 }
-
 // 关掉指定输入框上的录音（弹窗关闭 / 切换模式时用）
 function micStopIf(inputId) {
   if (!mic.active) return null;
   if ((mic.inputId || 'input') !== (inputId || 'input')) return null;
   return micStop();
 }
-
 // 语音降噪开关（在「设置 → 语音与提醒」）
 function syncDenoisePill() {
   const c = $('#speech-denoise');
   if (c) c.checked = !!state.denoise;
 }
-
 function toggleDenoise(on) {
   state.denoise = (typeof on === 'boolean') ? on : !state.denoise;
   syncDenoisePill();
@@ -121,7 +109,6 @@ function toggleDenoise(on) {
   api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
   toast(state.denoise ? '已开启语音降噪（嘈杂环境更准）' : '已关闭语音降噪');
 }
-
 // 把当前识别文本 + 录音前已有文字写回输入框
 function setMicInput() {
   const input = micEl();
@@ -129,7 +116,6 @@ function setMicInput() {
   input.value = (mic.prefix ? mic.prefix + ' ' : '') + (mic.text || '');
   micAfterWrite(input);
 }
-
 // 写回后：Solo 主输入框要自适应高度；其它输入框派发 input 事件，
 // 让宿主（如引导制作弹窗）把自己的草稿状态同步过去
 function micAfterWrite(input) {
@@ -141,13 +127,11 @@ function micAfterWrite(input) {
     input.setSelectionRange(input.value.length, input.value.length);
   } catch (e) { /* 忽略 */ }
 }
-
 async function sttStart(denoise) {
   const r = await api('/api/stt/start', { denoise: !!denoise });
   if (!r || !r.ok) throw new Error((r && r.error) || '无法开始识别');
   return r.sid;
 }
-
 async function sttChunk(sid, buf) {
   const res = await fetch('/api/stt/chunk', {
     method: 'POST',
@@ -158,12 +142,10 @@ async function sttChunk(sid, buf) {
   if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
   return data.text || '';
 }
-
 async function sttFinish(sid) {
   const r = await api('/api/stt/finish', { sid: sid });
   return (r && r.ok) ? (r.text || '') : '';
 }
-
 // 定时把累积的新录音送去识别
 async function micPush() {
   if (!mic.active || !mic.sid || mic.sending) return;   // sid 未就绪时先攒着，不丢录音
@@ -182,7 +164,6 @@ async function micPush() {
     mic.sending = false;
   }
 }
-
 async function micStart(opts) {
   if (mic.busy) return;
   const o = opts || {};
@@ -254,7 +235,6 @@ async function micStart(opts) {
     syncSendBtn();
   }
 }
-
 async function micStop() {
   if (!mic.active || mic.busy) return;
   mic.busy = true;                       // 覆盖「识别 + 矫正」全程：期间禁用发送、不可重录
@@ -319,7 +299,6 @@ async function micStop() {
     syncSendBtn();                       // 一切都结束了，按输入内容恢复发送键
   }
 }
-
 // 「AI 已矫正 · 撤回原文」提示条
 function showSttChip(rawText, prefix) {
   const chip = $('#stt-chip');
@@ -328,12 +307,10 @@ function showSttChip(rawText, prefix) {
   chip._prefix = prefix || '';
   chip.classList.remove('hidden');
 }
-
 function hideSttChip() {
   const chip = $('#stt-chip');
   if (chip) { chip.classList.add('hidden'); chip._raw = ''; chip._prefix = ''; }
 }
-
 function revertSttChip() {
   const chip = $('#stt-chip');
   if (!chip || chip._raw == null) return;
@@ -344,7 +321,6 @@ function revertSttChip() {
   hideSttChip();
   toast('已恢复原始转写');
 }
-
 /* ============================================================
    Agent：会话开关与沙箱目录
    ============================================================ */
@@ -356,7 +332,6 @@ function closeAgentMenu() {
   if (menu) menu.classList.add('hidden');
   if (more) more.setAttribute('aria-expanded', 'false');
 }
-
 function toggleAgentMenu(force) {
   const menu = $('#agent-menu');
   const more = $('#btn-agent-more');
@@ -365,14 +340,12 @@ function toggleAgentMenu(force) {
   menu.classList.toggle('hidden', !open);
   more.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-
 /* 草案 / 首页还没有真实会话：Agent 开关先记在本地。
    发出第一条消息时 materializeDraft() 会把这份设置一起带进新会话。 */
 function draftAgent() {
   if (!state.draftAgent) state.draftAgent = { enabled: false, sandbox: '' };
   return state.draftAgent;
 }
-
 function syncAgentUI() {
   const s = curSession();
   const on = s ? !!s.agent_enabled : !!draftAgent().enabled;
@@ -443,7 +416,6 @@ function syncAgentUI() {
   const acceptSub = $('#cap-accept-sub');
   if (acceptSub) acceptSub.textContent = acceptOn ? '验收项 · 复核子代理' : '已关闭';
 }
-
 /* 自动续跑：模型想收尾但任务没做完时，由后端自动推它继续。
    只保留两档：0 = 关闭，-1 = 无上限。 */
 async function setAutoContinue(n) {
@@ -457,7 +429,6 @@ async function setAutoContinue(n) {
   syncAgentUI();
   capFlash(v === 0 ? '已关闭自动续跑' : '自动续跑：无上限');
 }
-
 /* Agent 计划 / 验收总开关：全局配置，立即写盘，下一轮对话生效。 */
 async function setAgentFlowToggle(key, on) {
   const patch = { [key]: !!on };
@@ -469,7 +440,6 @@ async function setAgentFlowToggle(key, on) {
   if (key === 'agent_plan_enabled') capFlash(on ? 'Agent 计划已开启' : 'Agent 计划已关闭');
   else capFlash(on ? 'Agent 验收已开启' : 'Agent 验收已关闭');
 }
-
 /* 能力开关的结果显示在「能力」浮层标题右侧，不再弹底部黑色 toast。 */
 function capFlash(msg, kind) {
   if (window.uiCap && typeof window.uiCap.flash === 'function') {
@@ -478,7 +448,6 @@ function capFlash(msg, kind) {
   }
   toast(msg, kind === 'error' ? 'error' : 'ok');
 }
-
 /* 写入审批档位：ask 手动 / ai 自动 / full 完全访问 / custom 自定义。
    默认 ai：只读与普通命令放行，安装 / 联网 / 改历史类才问。
    旧值 auto / always 语义就是自动审批；once 按手动处理。 */
@@ -489,7 +458,6 @@ function normApproval(mode) {
   const v = APPROVAL_ALIASES[k] || k;
   return APPROVAL_MODES.indexOf(v) >= 0 ? v : 'ai';
 }
-
 async function setApprovalMode(mode) {
   const s = curSession();
   if (!s) return;
@@ -512,7 +480,6 @@ async function setApprovalMode(mode) {
     } catch (e) { /* 提示失败不影响已切换的模式 */ }
   }
 }
-
 async function toggleAgent() {
   const s = curSession();
   if (!s) {
@@ -544,10 +511,8 @@ async function toggleAgent() {
   }
   syncAgentUI();
 }
-
 // 正在等系统目录选择框返回（防重复触发，见下方注释）
 let _pickerBusy = false;
-
 async function pickSandbox() {
   // 同一次选择过程只允许一个请求在飞：服务端虽已加互斥，但前端不挡的话
   // 用户连点会连发几个请求，每个都会多一次 toast、也让"到底哪个窗口是新的"更混乱。
@@ -587,7 +552,6 @@ async function pickSandbox() {
     if (btn) btn.classList.remove('busy');
   }
 }
-
 /* 在文件管理器里打开当前会话的沙箱目录（与分组头的小按钮共用同一个接口） */
 async function openSandboxFolder() {
   const s = curSession();
@@ -599,7 +563,6 @@ async function openSandboxFolder() {
     toastErr('打开文件夹', e);
   }
 }
-
 // 手动输入 / 粘贴沙箱路径：不想在旧版系统目录框里一层层点时用
 async function pickSandboxPath() {
   const s = curSession();
@@ -626,7 +589,6 @@ async function pickSandboxPath() {
     toast('沙箱已设为：' + chk.path);
   } catch (e) { toastErr('设置沙箱失败', e); }
 }
-
 /* 清空沙箱目录：回到「新对话未选目录」的状态。
    未选目录时仍可用绝对路径读取文件 / 看图；写入、删除、执行命令前要重新选目录。 */
 async function clearSandbox() {
@@ -646,11 +608,9 @@ async function clearSandbox() {
   syncAgentUI();
   toast('已清空沙箱目录：现在只能用绝对路径读取文件；写入 / 执行命令前请重新选择');
 }
-
 /* ============================================================
    IDE / Solo 模式：以「当前会话沙箱」为根的工作区
    ============================================================ */
-
 /* ============================================================
    设置入口绑定（原在 init.js 中）
    ------------------------------------------------------------

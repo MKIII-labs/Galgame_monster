@@ -9,14 +9,11 @@ import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { activeSids } from "./chat/runtime.ts";
-
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const UNCAUGHT_LIMIT = 5;
 const UNCAUGHT_WINDOW_MS = 60_000;
-
 const uncaughtAt: number[] = [];
 let installed = false;
-
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.stack || err.message || String(err);
   if (err && typeof err === "object") {
@@ -28,7 +25,6 @@ function errorText(err: unknown): string {
   }
   return String(err);
 }
-
 function appendLog(line: string): void {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
@@ -43,7 +39,6 @@ function appendLog(line: string): void {
     /* 日志失败不能反过来影响主流程 */
   }
 }
-
 /** 记录一次进程级异常；返回写入的文本（便于测试）。 */
 function reportRuntimeError(kind: string, err: unknown): string {
   const sids = activeSids();
@@ -54,7 +49,6 @@ function reportRuntimeError(kind: string, err: unknown): string {
   appendLog(line);
   return line;
 }
-
 /**
  * 安装全局兜底。重复调用只生效一次。
  * `exit` 仅供测试注入，默认直接结束进程。
@@ -71,8 +65,7 @@ export function installProcessGuards(opts: { exit?: (code: number) => void } = {
     uncaughtAt.push(now);
     while (uncaughtAt.length && now - uncaughtAt[0] > UNCAUGHT_WINDOW_MS) uncaughtAt.shift();
     if (uncaughtAt.length > UNCAUGHT_LIMIT) {
-      reportRuntimeError(
-        "uncaughtException.fatal",
+      reportRuntimeError("uncaughtException.fatal",
         new Error(`短时间连续 ${uncaughtAt.length} 次未捕获异常，进程退出`),
       );
       (opts.exit ?? ((code: number) => process.exit(code)))(1);

@@ -6,34 +6,28 @@
  */
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
-
 export interface SpeechModelFiles {
   model: string;
   tokens: string;
 }
-
 export interface StreamModelFiles {
   encoder: string;
   decoder: string;
   joiner: string;
   tokens: string;
 }
-
 interface Pending {
   resolve(value: unknown): void;
   reject(err: Error): void;
 }
-
 let worker: Worker | null = null;
 let seq = 0;
 const pending = new Map<number, Pending>();
-
 function failAll(err: Error): void {
   for (const p of pending.values()) p.reject(err);
   pending.clear();
   worker = null;
 }
-
 function ensureWorker(): Worker {
   if (worker) return worker;
   const w = new Worker(fileURLToPath(new URL("./sttWorker.ts", import.meta.url)));
@@ -50,7 +44,6 @@ function ensureWorker(): Worker {
   worker = w;
   return w;
 }
-
 function call<T>(payload: Record<string, unknown>, transfer: ArrayBuffer[] = []): Promise<T> {
   const w = ensureWorker();
   const id = ++seq;
@@ -59,35 +52,22 @@ function call<T>(payload: Record<string, unknown>, transfer: ArrayBuffer[] = [])
     w.postMessage({ id, ...payload }, transfer);
   });
 }
-
 function transferOf(pcm: Float32Array): ArrayBuffer[] {
   return [pcm.buffer as ArrayBuffer];
 }
-
 /** 离线识别一整段音频（float32，取值 -1..1）。 */
-export function sttTranscribe(
-  pcm: Float32Array, sampleRate: number, files: SpeechModelFiles,
-): Promise<string> {
+export function sttTranscribe(pcm: Float32Array, sampleRate: number, files: SpeechModelFiles,): Promise<string> {
   return call<string>({ op: "offline", pcm, sampleRate, files }, transferOf(pcm));
 }
-
 /** 开一条流式识别会话，返回 sid。 */
-export function sttStreamStart(
-  files: StreamModelFiles, denoise: boolean, denoiseModel: string | null,
-): Promise<string> {
+export function sttStreamStart(files: StreamModelFiles, denoise: boolean, denoiseModel: string | null,): Promise<string> {
   return call<string>({ op: "start", files, denoise, denoiseModel });
 }
-
 /** 喂一段音频，返回当前完整识别文本。 */
-export function sttStreamFeed(
-  sid: string, pcm: Float32Array, sampleRate: number,
-): Promise<string> {
+export function sttStreamFeed(sid: string, pcm: Float32Array, sampleRate: number,): Promise<string> {
   return call<string>({ op: "feed", sid, pcm, sampleRate }, transferOf(pcm));
 }
-
 /** 结束会话并返回最终文本（twoPass 时用离线精修模型重解）。 */
-export function sttStreamFinish(
-  sid: string, twoPass: boolean, finalFiles: SpeechModelFiles | null,
-): Promise<string> {
+export function sttStreamFinish(sid: string, twoPass: boolean, finalFiles: SpeechModelFiles | null,): Promise<string> {
   return call<string>({ op: "finish", sid, twoPass, finalFiles });
 }

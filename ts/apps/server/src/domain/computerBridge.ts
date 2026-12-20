@@ -13,15 +13,12 @@ import { loadConfig, saveConfig } from "./config.ts";
 import { mainPort } from "./runtime.ts";
 import type { Dict } from "./mobile/types.ts";
 import * as queue from "./bridgeQueue.ts";
-
 export {
   BridgeError, available, call, heartbeat, lastSeenMs, poll, postResult, reset,
 } from "./bridgeQueue.ts";
-
 const KEY_CACHE_TTL = 1.0;
 const keyCache = { value: "", at: 0 };
 let eventSink: ((method: string, params: Dict) => void) | null = null;
-
 /** 持久配对密钥：第一次取用时生成并写回配置。 */
 export function key(): string {
   const now = Date.now() / 1000;
@@ -41,17 +38,13 @@ export function key(): string {
     return "";
   }
 }
-
 /** 扩展用 ?k= 传密钥（避免自定义头触发 CORS 预检）。 */
-export function checkKey(
-  headers: { get(n: string): string | null } | null, queryKey = "",
-): boolean {
+export function checkKey(headers: { get(n: string): string | null } | null, queryKey = "",): boolean {
   const want = key();
   if (!want) return false;
   const got = (headers?.get("X-Bridge-Key") ?? "") || queryKey || "";
   return got === want;
 }
-
 /** 控制端地址：优先 data/app_port.txt，其次当前进程实际端口。 */
 export function baseUrl(): string {
   try {
@@ -64,21 +57,17 @@ export function baseUrl(): string {
   const port = mainPort();
   return port ? `http://127.0.0.1:${port}` : "";
 }
-
 /** 给用户复制到扩展设置里的一行：地址 + 密钥。 */
 export function pairingString(): string {
   return `${baseUrl()}#${key()}`;
 }
-
 /** 连接状态 + 控制端地址。 */
 export function status(): Dict {
   return { ...queue.statusCore(), base: baseUrl() };
 }
-
 export function setEventSink(fn: ((method: string, params: Dict) => void) | null): void {
   eventSink = fn;
 }
-
 export function pushEvent(method: string, params: Dict): void {
   const sink = eventSink;
   if (!sink) return;

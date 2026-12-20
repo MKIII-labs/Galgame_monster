@@ -1,23 +1,19 @@
 'use strict';
-
 /* 设置弹窗 · observe.js
    运行观测：按回合看重试 / 回滚 / 续跑 / 逐轮 completion·reasoning。
    数据来源：
    - 已落库的 msg.timing（rounds_detail / retries / rewinds / auto_continues）
    - 浏览器内存里的 window.__gmStreamObs（最近 200 条流事件） */
-
 function obsClock(sec) {
   const n = Number(sec) || 0;
   if (!n) return '';
   return new Date(n * 1000).toLocaleTimeString();
 }
-
 function obsNum(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return '0';
   return n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(Math.round(n));
 }
-
 function observeTurnRows() {
   const s = (typeof curSession === 'function') ? curSession() : null;
   const msgs = (s && s.messages) || [];
@@ -37,7 +33,6 @@ function observeTurnRows() {
   });
   return out;
 }
-
 function renderObserveTurns() {
   const box = document.getElementById('observe-turns');
   if (!box) return;
@@ -61,13 +56,11 @@ function renderObserveTurns() {
         + '<td>' + obsNum(r.reasoning) + '</td>'
         + '<td>' + escapeHtml(state) + '</td>'
         + '<td>' + (attempts > 1 ? attempts + ' 次' : '') + '</td>'
-        + '<td>' + escapeHtml(ttft) + '</td>'
-        + '</tr>';
+        + '<td>' + escapeHtml(ttft) + '</td></tr>';
     }).join('');
     const outTokens = t.detail.reduce((n, r) => n + (Number(r.completion) || 0), 0);
     const reasonTokens = t.detail.reduce((n, r) => n + (Number(r.reasoning) || 0), 0);
-    return '<div class="obs-turn">'
-      + '<div class="obs-turn-head">'
+    return '<div class="obs-turn"><div class="obs-turn-head">'
       + '<b>回合 ' + (i + 1) + '</b>'
       + '<span>' + escapeHtml(obsClock(t.at)) + '</span>'
       + '<span>' + t.rounds + ' 轮</span>'
@@ -76,15 +69,11 @@ function renderObserveTurns() {
       + '<span class="' + (t.retries ? 'obs-warn' : '') + '">重试 ' + t.retries + '</span>'
       + '<span class="' + (t.rewinds ? 'obs-warn' : '') + '">回滚 ' + t.rewinds + '</span>'
       + '<span>' + '续跑 ' + t.auto + '</span>'
-      + '<span>输出 ' + obsNum(outTokens) + ' · 思考 ' + obsNum(reasonTokens) + '</span>'
-      + '</div>'
-      + '<table class="act-table"><thead><tr><th>#</th><th>轮</th><th>输入</th><th>输出</th>'
+      + '<span>输出 ' + obsNum(outTokens) + ' · 思考 ' + obsNum(reasonTokens) + '</span></div><table class="act-table"><thead><tr><th>#</th><th>轮</th><th>输入</th><th>输出</th>'
       + '<th>思考</th><th>状态</th><th>尝试</th><th>首包</th></tr></thead><tbody>'
-      + rows + '</tbody></table>'
-      + '</div>';
+      + rows + '</tbody></table></div>';
   }).join('');
 }
-
 function renderObserveEvents() {
   const box = document.getElementById('observe-events');
   if (!box) return;
@@ -100,7 +89,6 @@ function renderObserveEvents() {
     return t + '  ' + (e.tag || '') + (data ? '  ' + data : '');
   }).join('\n');
 }
-
 function observeExport() {
   const payload = {
     exported_at: new Date().toISOString(),
@@ -116,7 +104,6 @@ function observeExport() {
     toastErr('导出观测数据', e);
   }
 }
-
 /** 存储与运行状态：直接复用 /api/health 的聚合指标。 */
 async function renderObserveStorage() {
   const box = document.getElementById('observe-storage');
@@ -138,15 +125,13 @@ async function renderObserveStorage() {
     html += row('孤儿事件目录', st.orphan_dirs || 0, Number(st.orphan_dirs) > 0);
     html += row('活跃流', rt.active_streams || 0);
     if (st.event_warn) {
-      html += '<p class="hint">最大会话事件已超过 64MB：可归档旧事件备份，'
-        + '或到「系统维护」做事件压缩。</p>';
+      html += '<p class="hint">最大会话事件已超过 64MB：可归档旧事件备份，或到「系统维护」做事件压缩。</p>';
     }
     box.innerHTML = html;
   } catch (e) {
     box.textContent = '读取失败：' + (e && e.message ? e.message : e);
   }
 }
-
 /** 事件压缩 / 孤儿目录清理：先预览再确认，复用 /api/storage/maintenance。 */
 async function observeMaintenance() {
   try {
@@ -166,7 +151,6 @@ async function observeMaintenance() {
     toastErr('存储清理', e);
   }
 }
-
 async function observeArchiveBackups() {  try {
     const preview = await api('/api/storage/archive-event-backups', { apply: false });
     if (!preview || !preview.ok) throw new Error((preview && preview.error) || '预览失败');
@@ -182,10 +166,8 @@ async function observeArchiveBackups() {  try {
     toastErr('归档旧事件备份', e);
   }
 }
-
 let _observeLoadedAt = 0;
 let _observeLoadedSid = '';
-
 function loadObservePanel(force) {
   const sid = (state.sessions && state.sessions.current) || '';
   const now = Date.now();

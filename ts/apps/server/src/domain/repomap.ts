@@ -13,27 +13,18 @@ import { extname, join, relative, sep } from "node:path";
 import { sandboxRoot } from "./codeindex.ts";
 import { resolvePath } from "./agent/sandbox.ts";
 import { parseJsAst } from "./jsast.ts";
-
 export const MAX_FILES = 60;
 const MAX_SYMBOLS_PER_FILE = 25;
 export const MAX_CHARS = 6000;
-
 const PY_EXT = new Set([".py", ".pyw"]);
 const JS_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
-
-const IGNORE_DIRS = new Set([
-  ".git", ".venv", "venv", "node_modules", "__pycache__",
+const IGNORE_DIRS = new Set([".git", ".venv", "venv", "node_modules", "__pycache__",
   ".browser_profile", ".idea", ".vscode", "vendor",
   // 发布包自带的 Bun / CPython 运行时，不是用户代码（否则会遍历数千个标准库文件）
-  "runtime",
-]);
-
-const JS_PATTERNS = [
-  /^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm,
+  "runtime", ]);
+const JS_PATTERNS = [/^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm,
   /^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/gm,
-  /^[ \t]*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/gm,
-];
-
+  /^[ \t]*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/gm, ];
 interface RepoSymbol {
   line: number;
   kind: string;
@@ -41,18 +32,14 @@ interface RepoSymbol {
   /** low = 正则近似；high = AST 解析。 */
   confidence?: "low" | "high";
 }
-
 interface RawSymbol {
   line: number;
   kind: string;
   name: string;
 }
-
 type FileEntry = [string, string, number];
-
 const PY_DEF_RE = /^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/;
 const PY_CLASS_RE = /^class\s+([A-Za-z_]\w*)/;
-
 /** 从 def 行的 "(...)" 起收集参数文本（可能跨行）。 */
 function collectParams(lines: string[], start: number, openOffset: number): string {
   let buf = "";
@@ -81,7 +68,6 @@ function collectParams(lines: string[], start: number, openOffset: number): stri
   }
   return buf;
 }
-
 /** 近似 ast 的 _py_args：去掉 self / cls，保留 *args / **kw / 仅关键字参数。 */
 function pyParams(sig: string): string {
   const parts: string[] = [];
@@ -109,7 +95,6 @@ function pyParams(sig: string): string {
     cur += ch;
   }
   parts.push(cur);
-
   const names: string[] = [];
   for (const raw of parts) {
     let p = raw.trim();
@@ -136,7 +121,6 @@ function pyParams(sig: string): string {
   }
   return "(" + names.join(", ") + ")";
 }
-
 /** Python 顶层 def / class（含类体第一层方法）——正则 + 缩进，未迁移 ast。 */
 function pySymbols(text: string): RawSymbol[] {
   const lines = text.split(/\r?\n/);
@@ -175,7 +159,6 @@ function pySymbols(text: string): RawSymbol[] {
   }
   return out;
 }
-
 function jsSymbols(text: string, path = ""): RawSymbol[] {
   // .vue（SFC）整文件交给 TS 解析会把模板当语法错误，继续用正则
   const ast = path.toLowerCase().endsWith(".vue")
@@ -206,7 +189,6 @@ function jsSymbols(text: string, path = ""): RawSymbol[] {
   });
   return out;
 }
-
 function readHead(path: string): string | null {
   try {
     return readFileSync(path).subarray(0, 256 * 1024).toString("utf8");
@@ -214,7 +196,6 @@ function readHead(path: string): string | null {
     return null;
   }
 }
-
 /**
  * 单文件的符号列表（含行号与类型）。
  * Python 文件因「未迁移 ast，精度下降」而标注 confidence: "low"。
@@ -230,7 +211,6 @@ export function symbolsOf(path: string): RepoSymbol[] {
   if (isPy) return syms.map((s) => ({ ...s, confidence: "low" as const }));
   return syms;
 }
-
 /**
  * 单文件的符号大纲：行号 + 类型 + 名字。非代码 / 解析失败返回空串。
  *
@@ -252,7 +232,6 @@ export function outline(path: string, maxItems = 80): string {
   }
   return rows.join("\n");
 }
-
 /** 收集代码文件（相对路径）。sub 为空时遍历全仓。 */
 function collect(root: string, sub = ""): FileEntry[] {
   const files: FileEntry[] = [];
@@ -287,24 +266,19 @@ function collect(root: string, sub = ""): FileEntry[] {
   };
   visit(base);
   // 入口 / 根目录文件优先，然后是浅层文件
-  files.sort((a, b) => a[0].split("/").length - b[0].split("/").length
-    || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  files.sort((a, b) => a[0].split("/").length - b[0].split("/").length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return files;
 }
-
 function dirOverview(files: FileEntry[], limit = 10): string {
   const counts = new Map<string, number>();
   for (const [rel] of files) {
     const top = rel.includes("/") ? rel.split("/")[0] : "(根目录)";
     counts.set(top, (counts.get(top) ?? 0) + 1);
   }
-  const items = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .filter(([k]) => k !== "(根目录)");
+  const items = [...counts.entries()].sort((a, b) => b[1] - a[1])
+    .slice(0, limit).filter(([k]) => k !== "(根目录)");
   return items.map(([k, v]) => `${k}/ (${v})`).join(" · ");
 }
-
 function countLines(path: string): number {
   try {
     const text = readFileSync(path, "utf8");
@@ -315,7 +289,6 @@ function countLines(path: string): number {
     return 0;
   }
 }
-
 /** 生成仓库结构文本。path 可限定到某个目录 / 文件。 */
 export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string {
   let root: string;
@@ -324,7 +297,6 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
   } catch (e) {
     return `沙箱不可用：${(e as Error).message}`;
   }
-
   let sub = "";
   let singleFile = false;
   let files: FileEntry[] = [];
@@ -364,11 +336,9 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
   } else {
     files = collect(root);
   }
-
   if (!files.length) {
     return "没有可分析的 Python / JS 文件" + (sub ? `（目录：${sub}）` : "");
   }
-
   const lines: string[] = [];
   if (!singleFile) {
     let head = `仓库结构（${files.length} 个代码文件）`;
@@ -376,7 +346,6 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
     if (ov) head += "\n目录：" + ov;
     lines.push(head);
   }
-
   const maxShown = Math.max(1, Math.min(Number(maxFiles) || MAX_FILES, 200));
   let used = 0;
   let shown = 0;

@@ -18,9 +18,7 @@ import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { isDict, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const DEFAULT_TIMEOUT = 60;
 const TOOLS_TTL = 300; // 工具清单缓存多久（秒）；收到 list_changed 会立刻失效
 const MAX_FAILS = 3; // 连续失败几次后熔断
@@ -28,9 +26,7 @@ const STDERR_TAIL = 4096;
 const PROTOCOL_VERSION = "2025-06-18";
 const CFG_TTL = 2.0; // 一轮里会频繁读配置，缓存 2 秒
 const PAGE_LIMIT = 20; // tools/list / resources/list 最多翻多少页
-
 const SAFE_RE = /[^A-Za-z0-9_-]/g;
-
 /** 连接池：name -> Server */
 const SERVERS = new Map<string, Server>();
 /** 已解锁（懒注入）的 server 名 */
@@ -41,15 +37,11 @@ let indexAt = 0;
 /** 配置缓存 */
 let cfgAt = 0;
 let cfgVal: Dict | null = null;
-
 export class McpError extends Error {}
-
 class McpTimeout extends McpError {}
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 读配置（带短 TTL 缓存，避免一轮对话里反复解析 config.json）。 */
 function cfg(): Dict {
   const now = Date.now();
@@ -64,13 +56,11 @@ function cfg(): Dict {
   cfgVal = val;
   return val;
 }
-
 /** 把名字收敛成 function name 允许的字符集，空值兜底为 x。 */
 function safe(raw: unknown, limit: number): string {
   const s = str(raw).trim().replace(SAFE_RE, "_");
   return (s || "x").slice(0, limit);
 }
-
 /**
  * 暴露给模型的工具名：`mcp__<server>__<tool>`。
  * OpenAI / Anthropic 的 function name 只允许 [A-Za-z0-9_-] 且不超 64 字符，
@@ -79,12 +69,10 @@ function safe(raw: unknown, limit: number): string {
 export function exposedName(server: unknown, tool: unknown): string {
   return serverPrefix(server) + safe(tool, 25);
 }
-
 /** 某个 server 的工具名前缀：`mcp__<server>__`。 */
 export function serverPrefix(server: unknown): string {
   return `mcp__${safe(server, 32)}__`;
 }
-
 /** 当前配置里可用（已启用、字段完整）的 server 列表。 */
 export function servers(): Dict[] {
   const c = cfg();
@@ -103,7 +91,6 @@ export function servers(): Dict[] {
   }
   return out;
 }
-
 /** 按名字找 server 配置；找不到返回 null。 */
 export function spec(name: string): Dict | null {
   for (const s of servers()) {
@@ -111,12 +98,10 @@ export function spec(name: string): Dict | null {
   }
   return null;
 }
-
 export function toolMode(): string {
   const mode = str(cfg()["mcp_tool_mode"] || "lazy").trim().toLowerCase();
   return mode === "lazy" || mode === "always" ? mode : "lazy";
 }
-
 /** 解锁一个 server 的工具（懒注入模式下由 mcp_list_tools 触发）。 */
 export function activate(name: unknown): boolean {
   const sname = str(name).trim();
@@ -125,11 +110,9 @@ export function activate(name: unknown): boolean {
   indexMap = new Map();
   return true;
 }
-
 export function active(): Set<string> {
   return new Set(ACTIVE);
 }
-
 /** 断开全部连接、清空缓存（改配置后调用）。 */
 export async function reset(): Promise<void> {
   const all = [...SERVERS.values()];
@@ -141,9 +124,7 @@ export async function reset(): Promise<void> {
   cfgVal = null;
   await Promise.all(all.map((srv) => srv.close().catch(() => undefined)));
 }
-
 // ---------------------------------------------------------------- 传输层
-
 /** 近似 shutil.which：按 PATH / PATHEXT 找可执行文件。 */
 function which(cmd: string): string {
   if (!cmd) return "";
@@ -162,7 +143,6 @@ function which(cmd: string): string {
   }
   return "";
 }
-
 /** 解析可执行文件；Windows 的 .cmd / .bat 必须经过 cmd.exe 才能起。 */
 function resolveCmd(command: unknown): string[] {
   const cmd = str(command).trim();
@@ -173,7 +153,6 @@ function resolveCmd(command: unknown): string[] {
   }
   return [path];
 }
-
 interface Link {
   readonly closed: boolean;
   /** 底层连接是否还活着（进程已退出 / 已关闭都算不可用） */
@@ -182,13 +161,11 @@ interface Link {
   notify(method: string, params?: Dict): void | Promise<void>;
   close(): void | Promise<void>;
 }
-
 interface Pending {
   resolve(v: Dict): void;
   reject(e: Error): void;
   timer: ReturnType<typeof setTimeout>;
 }
-
 class StdioLink implements Link {
   closed = false;
   private proc: ChildProcess | null = null;
@@ -196,24 +173,17 @@ class StdioLink implements Link {
   private nextId = 0;
   private stderr = "";
   private spawnError = "";
-
   constructor(private srv: Server) {}
-
   alive(): boolean {
-    return !this.closed && !!this.proc
-      && this.proc.exitCode === null && this.proc.signalCode === null;
+    return !this.closed && !!this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
   }
-
   // ---- 进程
-
   private spawnProc(): void {
     const s = this.srv.spec;
     const cmd = resolveCmd(s["command"]);
     const args = Array.isArray(s["args"]) ? (s["args"] as unknown[]).map((x) => str(x)) : [];
     const env: NodeJS.ProcessEnv = { ...process.env };
-    if (isDict(s["env"])) {
-      for (const [k, v] of Object.entries(s["env"])) env[k] = str(v);
-    }
+    if (isDict(s["env"])) for (const [k, v] of Object.entries(s["env"])) env[k] = str(v);
     const cwd = str(s["cwd"]) || undefined;
     this.spawnError = "";
     try {
@@ -238,7 +208,6 @@ class StdioLink implements Link {
     this.readStdout(proc);
     this.readStderr(proc);
   }
-
   private readStdout(proc: ChildProcess): void {
     const stdout = proc.stdout;
     if (!stdout) return;
@@ -269,7 +238,6 @@ class StdioLink implements Link {
     });
     proc.on("exit", () => this.failAll("MCP server 已退出"));
   }
-
   private readStderr(proc: ChildProcess): void {
     const stderr = proc.stderr;
     if (!stderr) return;
@@ -278,7 +246,6 @@ class StdioLink implements Link {
       this.stderr = (this.stderr + chunk).slice(-STDERR_TAIL);
     });
   }
-
   /** server → client：只认 ping 与 list_changed，其余请求回「不支持」。 */
   private onMessage(msg: Dict): void {
     const rid = msg["id"];
@@ -309,7 +276,6 @@ class StdioLink implements Link {
       /* 回写失败不把读循环带走 */
     }
   }
-
   private failAll(message: string): void {
     for (const [id, slot] of [...this.pending]) {
       clearTimeout(slot.timer);
@@ -317,14 +283,11 @@ class StdioLink implements Link {
       slot.reject(new McpError(message));
     }
   }
-
   // ---- 消息
-
   private write(msg: Dict): void {
     const proc = this.proc;
     const stdin = proc?.stdin;
-    if (!proc || !stdin || stdin.destroyed
-      || proc.exitCode !== null || proc.signalCode !== null) {
+    if (!proc || !stdin || stdin.destroyed || proc.exitCode !== null || proc.signalCode !== null) {
       throw new McpError(`MCP server「${this.srv.name}」未运行`);
     }
     try {
@@ -333,7 +296,6 @@ class StdioLink implements Link {
       throw new McpError(`写入 MCP server 失败：${(e as Error).message}`);
     }
   }
-
   async request(method: string, params: Dict = {}, timeoutSec?: number): Promise<Dict> {
     if (this.spawnError) throw new McpError(this.spawnError);
     if (!this.proc || this.proc.exitCode !== null || this.proc.signalCode !== null) {
@@ -366,11 +328,9 @@ class StdioLink implements Link {
       this.pending.delete(rid);
     }
   }
-
   notify(method: string, params: Dict = {}): void {
     this.write({ jsonrpc: "2.0", method, params: params || {} });
   }
-
   private waitExit(proc: ChildProcess, ms: number): Promise<boolean> {
     if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
@@ -385,7 +345,6 @@ class StdioLink implements Link {
       timer = setTimeout(() => done(false), ms);
     });
   }
-
   async close(): Promise<void> {
     this.closed = true;
     this.failAll("MCP server 已退出");
@@ -412,31 +371,23 @@ class StdioLink implements Link {
     }
   }
 }
-
 class HttpLink implements Link {
   closed = false;
   private seq = 0;
   private sessionId = "";
-
   constructor(private srv: Server) {}
-
   alive(): boolean {
     return !this.closed;
   }
-
   private headers(): Record<string, string> {
     const s = this.srv.spec;
     const out: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
+      "Content-Type": "application/json", Accept: "application/json, text/event-stream",
     };
-    if (isDict(s["headers"])) {
-      for (const [k, v] of Object.entries(s["headers"])) out[k] = str(v);
-    }
+    if (isDict(s["headers"])) for (const [k, v] of Object.entries(s["headers"])) out[k] = str(v);
     if (this.sessionId) out["Mcp-Session-Id"] = this.sessionId;
     return out;
   }
-
   async request(method: string, params: Dict = {}, timeoutSec?: number): Promise<Dict> {
     const s = this.srv.spec;
     this.seq += 1;
@@ -445,9 +396,7 @@ class HttpLink implements Link {
     let resp: Response;
     try {
       resp = await fetch(str(s["url"]), {
-        method: "POST",
-        headers: this.headers(),
-        body: payload,
+        method: "POST", headers: this.headers(), body: payload,
         signal: AbortSignal.timeout((timeoutSec || DEFAULT_TIMEOUT) * 1000),
       });
     } catch (e) {
@@ -464,7 +413,6 @@ class HttpLink implements Link {
     if ("error" in msg) throw new McpError(errText(msg["error"]));
     return isDict(msg["result"]) ? msg["result"] : {};
   }
-
   async notify(method: string, params: Dict = {}): Promise<void> {
     try {
       await this.request(method, params, 10);
@@ -472,12 +420,10 @@ class HttpLink implements Link {
       /* 通知失败不阻断 */
     }
   }
-
   close(): void {
     this.closed = true;
   }
 }
-
 /** 从 application/json 或 text/event-stream 响应里取出对应 id 的消息。 */
 function pickJson(resp: Response, body: string, rid: number): Dict | null {
   const ctype = str(resp.headers.get("Content-Type")).toLowerCase();
@@ -512,16 +458,13 @@ function pickJson(resp: Response, body: string, rid: number): Dict | null {
   }
   return isDict(data) ? data : null;
 }
-
 function errText(err: unknown): string {
   if (isDict(err)) {
     return `MCP 错误 ${str(err["code"])}：${str(err["message"]) || JSON.stringify(err)}`;
   }
   return `MCP 错误：${str(err)}`;
 }
-
 // ---------------------------------------------------------------- server
-
 export class Server {
   spec: Dict;
   name: string;
@@ -532,25 +475,20 @@ export class Server {
   fails = 0;
   broken = "";
   caps: Dict = {};
-
   constructor(sp: Dict) {
     this.spec = sp;
     this.name = str(sp["name"]);
   }
-
   markDirty(): void {
     this.dirty = true;
   }
-
   /** 懒连接 + initialize 握手；进程挂了会重建连接并重新握手。 */
   async ensure(): Promise<Link> {
     if (this.broken) throw new McpError(this.broken);
     if (!this.link || this.link.closed || !this.link.alive()) {
       this.link = this.spec["transport"] === "http" ? new HttpLink(this) : new StdioLink(this);
       const res = await this.link.request("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: "galgame-monster", version: "1.0" },
+        protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "galgame-monster", version: "1.0" },
       }, this.timeout());
       this.caps = isDict(res["capabilities"]) ? res["capabilities"] : {};
       await this.link.notify("initialized", {});
@@ -558,19 +496,15 @@ export class Server {
     }
     return this.link;
   }
-
   timeout(): number {
     const raw = this.spec["timeout"] || cfg()["mcp_timeout"] || DEFAULT_TIMEOUT;
     const n = Math.trunc(Number(raw));
     if (!Number.isFinite(n)) return DEFAULT_TIMEOUT;
     return Math.max(5, Math.min(600, n));
   }
-
   async listTools(): Promise<Dict[]> {
     const link = await this.ensure();
-    if (!this.dirty && this.toolsAt && Date.now() - this.toolsAt < TOOLS_TTL * 1000) {
-      return this.tools;
-    }
+    if (!this.dirty && this.toolsAt && Date.now() - this.toolsAt < TOOLS_TTL * 1000) return this.tools;
     const out: Dict[] = [];
     let cursor: string | undefined;
     for (let i = 0; i < PAGE_LIMIT; i += 1) {
@@ -586,15 +520,12 @@ export class Server {
     this.dirty = false;
     return out;
   }
-
   async call(tool: string, args: unknown): Promise<Dict> {
     const link = await this.ensure();
     return link.request("tools/call", {
-      name: tool,
-      arguments: isDict(args) ? args : {},
+      name: tool, arguments: isDict(args) ? args : {},
     }, this.timeout());
   }
-
   /** 列出 MCP 资源（resources/list，支持 cursor 分页）。 */
   async listResources(): Promise<Dict[]> {
     const link = await this.ensure();
@@ -610,13 +541,11 @@ export class Server {
     }
     return out;
   }
-
   /** 读取一个 MCP 资源（resources/read）。 */
   async readResource(uri: string): Promise<Dict> {
     const link = await this.ensure();
     return link.request("resources/read", { uri }, this.timeout());
   }
-
   /** 成功清零、失败累加；连续失败到阈值就熔断，避免每轮都卡超时。 */
   note(ok: boolean): void {
     if (ok) {
@@ -630,7 +559,6 @@ export class Server {
         + "检查配置后点「测试连接」或重启应用";
     }
   }
-
   async close(): Promise<void> {
     const link = this.link;
     this.link = null;
@@ -643,7 +571,6 @@ export class Server {
     }
   }
 }
-
 function serverOf(name: string): Server {
   let srv = SERVERS.get(name);
   if (!srv) {
@@ -654,7 +581,6 @@ function serverOf(name: string): Server {
   }
   return srv;
 }
-
 /**
  * 重建「暴露名 → [server, 真工具名]」索引；同名冲突时加后缀。
  * 拉工具清单会启动进程 / 发 HTTP，所以不能持锁做；
@@ -699,7 +625,6 @@ async function buildIndex(): Promise<Map<string, [string, string]>> {
   indexAt = Date.now();
   return new Map(indexMap);
 }
-
 /**
  * 给 native_tool_schemas 追加的工具清单。
  * 懒注入（默认）：只挂四个元工具，模型要用哪个 server 先列工具再调；
@@ -707,47 +632,28 @@ async function buildIndex(): Promise<Map<string, [string, string]>> {
  */
 export async function toolSchemas(): Promise<Dict[]> {
   if (!cfg()["mcp_enabled"]) return [];
-  const out: Dict[] = [
-    { type: "function", function: {
-      name: "mcp_list_servers",
-      description: "列出已配置的 MCP server 及其连接状态（外部工具服务）",
+  const out: Dict[] = [{ type: "function", function: {
+      name: "mcp_list_servers", description: "列出已配置的 MCP server 及其连接状态（外部工具服务）",
       parameters: { type: "object", properties: {}, additionalProperties: false },
-    } },
-    { type: "function", function: {
-      name: "mcp_list_tools",
-      description: "列出某个 MCP server 提供的工具，并把它解锁到本轮；"
-        + "之后就能直接调用 mcp__<server>__<tool>",
-      parameters: {
-        type: "object",
-        properties: { server: { type: "string", description: "server 名称" } },
-        required: ["server"],
+    } }, { type: "function", function: {
+      name: "mcp_list_tools", description: "列出某个 MCP server 提供的工具，并把它解锁到本轮；"
+        + "之后就能直接调用 mcp__<server>__<tool>", parameters: {
+        type: "object", properties: { server: { type: "string", description: "server 名称" } }, required: ["server"],
         additionalProperties: false,
       },
-    } },
-    { type: "function", function: {
-      name: "mcp_list_resources",
-      description: "列出 MCP server 提供的资源（resources/list）。"
-        + "不传 server 时列出所有可用 server 的资源",
-      parameters: {
-        type: "object",
-        properties: { server: { type: "string", description: "可选：server 名称" } },
+    } }, { type: "function", function: {
+      name: "mcp_list_resources", description: "列出 MCP server 提供的资源（resources/list）。"
+        + "不传 server 时列出所有可用 server 的资源", parameters: {
+        type: "object", properties: { server: { type: "string", description: "可选：server 名称" } },
         additionalProperties: false,
       },
-    } },
-    { type: "function", function: {
-      name: "mcp_read_resource",
-      description: "读取一个 MCP 资源（resources/read），返回文本内容",
-      parameters: {
-        type: "object",
-        properties: {
-          server: { type: "string", description: "server 名称" },
-          uri: { type: "string", description: "资源 URI" },
-        },
-        required: ["server", "uri"],
-        additionalProperties: false,
+    } }, { type: "function", function: {
+      name: "mcp_read_resource", description: "读取一个 MCP 资源（resources/read），返回文本内容", parameters: {
+        type: "object", properties: {
+          server: { type: "string", description: "server 名称" }, uri: { type: "string", description: "资源 URI" },
+        }, required: ["server", "uri"], additionalProperties: false,
       },
-    } },
-  ];
+    } }, ];
   const mode = toolMode();
   const idx = await buildIndex();
   for (const [nm, [sname, real]] of idx) {
@@ -755,9 +661,7 @@ export async function toolSchemas(): Promise<Dict[]> {
     try {
       const sp = spec(sname) ?? {};
       out.push({ type: "function", function: {
-        name: nm,
-        description: toolDesc(sname, real),
-        parameters: toolParams(sp, sname, real),
+        name: nm, description: toolDesc(sname, real), parameters: toolParams(sp, sname, real),
       } });
     } catch {
       continue; // 单个工具坏掉不影响其他
@@ -765,7 +669,6 @@ export async function toolSchemas(): Promise<Dict[]> {
   }
   return out;
 }
-
 /** 工具描述：外部内容不可信，提示词注入的第一道门槛是标注来源。 */
 function toolDesc(sname: string, real: string): string {
   for (const t of serverOf(sname).tools) {
@@ -776,7 +679,6 @@ function toolDesc(sname: string, real: string): string {
   }
   return `[MCP:${sname}] ${real}`;
 }
-
 /** 直接复用 server 给的 inputSchema，不做二次翻译。 */
 function toolParams(_sp: Dict, sname: string, real: string): Dict {
   let picked: unknown = null;
@@ -794,7 +696,6 @@ function toolParams(_sp: Dict, sname: string, real: string): Dict {
   if (!("additionalProperties" in out)) out["additionalProperties"] = false;
   return out;
 }
-
 /** 近似 Python fnmatch：支持 * ? [seq]（Windows 上不区分大小写）。 */
 function fnmatch(name: string, pattern: string): boolean {
   const fold = process.platform === "win32";
@@ -828,7 +729,6 @@ function fnmatch(name: string, pattern: string): boolean {
     return false;
   }
 }
-
 /** 配置里 readonly_tools（glob）命中的 MCP 工具免审批。 */
 export async function isReadonlyTool(name: unknown): Promise<boolean> {
   const nm = str(name);
@@ -845,7 +745,6 @@ export async function isReadonlyTool(name: unknown): Promise<boolean> {
   if (!Array.isArray(pats)) return false;
   return pats.some((p) => !!str(p).trim() && fnmatch(ent[1], str(p).trim()));
 }
-
 /** 把 tools/call 的 content 数组拍平成文本；非文本块保留占位说明。 */
 function contentText(result: unknown): string {
   const res = isDict(result) ? result : {};
@@ -869,13 +768,10 @@ function contentText(result: unknown): string {
   }
   let text = parts.filter(Boolean).join("\n").trim();
   const structured = res["structuredContent"];
-  if (!text && structured !== null && structured !== undefined) {
-    text = JSON.stringify(structured).slice(0, 4000);
-  }
+  if (!text && structured !== null && structured !== undefined) text = JSON.stringify(structured).slice(0, 4000);
   if (res["isError"]) return "❌ " + (text || "MCP 工具返回错误");
   return text || "（MCP 工具没有返回内容）";
 }
-
 /** 执行一个 MCP 工具；返回结果文本（失败以 ❌ 开头，与 run_tool 约定一致）。 */
 export async function call(name: unknown, args: unknown, timeoutSec?: number): Promise<string> {
   const nm = str(name).trim();
@@ -899,9 +795,7 @@ export async function call(name: unknown, args: unknown, timeoutSec?: number): P
     return `❌ MCP 调用失败（${sname}）：${(e as Error).message}`;
   }
 }
-
 // ---------------------------------------------------------------- 元工具
-
 export function listServersText(): string {
   const c = cfg();
   if (!c["mcp_enabled"]) return "MCP 未启用（设置 → MCP 里打开开关并添加 server）";
@@ -919,7 +813,6 @@ export function listServersText(): string {
   }
   return "MCP server：\n" + lines.join("\n");
 }
-
 export async function listToolsText(server: unknown): Promise<string> {
   const sname = str(server).trim();
   if (!sname) return "❌ 需要 server 名称";
@@ -943,7 +836,6 @@ export async function listToolsText(server: unknown): Promise<string> {
   });
   return `MCP server「${sname}」的工具（已解锁，下一轮可直接调用）：\n${lines.join("\n")}`;
 }
-
 /** 列出 MCP 资源；server 为空时遍历所有可用 server。 */
 export async function listResourcesText(server?: unknown): Promise<string> {
   const sname = str(server).trim();
@@ -984,7 +876,6 @@ export async function listResourcesText(server?: unknown): Promise<string> {
   }
   return "MCP 资源：\n" + lines.join("\n\n");
 }
-
 /** 读取一个 MCP 资源，返回纯文本（二进制给占位说明）。 */
 export async function readResourceText(server: unknown, uri: unknown): Promise<string> {
   const sname = str(server).trim();
@@ -1020,7 +911,6 @@ export async function readResourceText(server: unknown, uri: unknown): Promise<s
   }
   return parts.length ? parts.join("\n\n") : "（该资源没有返回内容）";
 }
-
 /** 设置页「测试连接」：返回 [ok, 文本]。用临时连接，不影响运行中的会话。 */
 export async function testServer(sp: unknown): Promise<[boolean, string]> {
   const raw: Dict = isDict(sp) ? { ...sp } : {};

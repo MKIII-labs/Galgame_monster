@@ -7,17 +7,13 @@
  */
 import * as taskState from "../taskState.ts";
 import { arrOf, isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const MAX_RANGES = 12;
 const MAX_ANCHORS = 20;
 const MAX_MISSING = 6;
-
 function str(v: unknown): string {
   return typeof v === "string" ? v : String(v ?? "");
 }
-
 /** 取（必要时创建）会话上的检索台账。 */
 export function get(s: unknown): Dict {
   const led = taskState.ledgerOf(s);
@@ -28,7 +24,6 @@ export function get(s: unknown): Dict {
   }
   return sl as Dict;
 }
-
 /** 记录正在定位的文档 / 目标页码。 */
 export function noteTarget(s: unknown, doc: unknown, page: unknown = null): void {
   const d = str(doc).trim();
@@ -39,7 +34,6 @@ export function noteTarget(s: unknown, doc: unknown, page: unknown = null): void
   if (p > 0) sl["page"] = p;
   sl["updated_at"] = Date.now() / 1000;
 }
-
 /** 记录「第 page 页从第 line 行开始」这种锚点。 */
 export function noteAnchor(s: unknown, page: unknown, line: unknown): void {
   const p = Math.trunc(Number(page) || 0);
@@ -49,13 +43,10 @@ export function noteAnchor(s: unknown, page: unknown, line: unknown): void {
   const anchors = isDict(sl["anchors"]) ? sl["anchors"] as Dict : {};
   anchors["P" + p] = ln;
   const keys = Object.keys(anchors);
-  if (keys.length > MAX_ANCHORS) {
-    for (const k of keys.slice(0, keys.length - MAX_ANCHORS)) delete anchors[k];
-  }
+  if (keys.length > MAX_ANCHORS) for (const k of keys.slice(0, keys.length - MAX_ANCHORS)) delete anchors[k];
   sl["anchors"] = anchors;
   sl["updated_at"] = Date.now() / 1000;
 }
-
 /** 记录已读行区间，合并重叠 / 相邻段。 */
 export function noteRange(s: unknown, start: unknown, end: unknown): void {
   const a = Math.max(1, Math.trunc(Number(start) || 1));
@@ -80,7 +71,6 @@ export function noteRange(s: unknown, start: unknown, end: unknown): void {
   sl["ranges"] = merged.slice(-MAX_RANGES);
   sl["updated_at"] = Date.now() / 1000;
 }
-
 /** 记录还没找到的东西（题面原文、某页内容等）。 */
 export function noteMissing(s: unknown, text: unknown): void {
   const t = str(text).trim();
@@ -91,7 +81,6 @@ export function noteMissing(s: unknown, text: unknown): void {
   sl["missing"] = missing.slice(-MAX_MISSING);
   sl["updated_at"] = Date.now() / 1000;
 }
-
 /** 给模型看的紧凑台账；没有内容时返回空串（不污染上下文）。 */
 export function text(s: unknown, maxChars = 700): string {
   const sl = get(s);
@@ -102,9 +91,7 @@ export function text(s: unknown, maxChars = 700): string {
   const anchorKeys = Object.keys(anchors);
   const ranges = arrOf(sl["ranges"]).filter(Array.isArray) as number[][];
   const missing = arrOf(sl["missing"]).map(str).filter(Boolean);
-  if (!doc && !anchorKeys.length && !ranges.length && !missing.length) {
-    return "";
-  }
+  if (!doc && !anchorKeys.length && !ranges.length && !missing.length) return "";
   const lines: string[] = ["## 检索台账（跨轮保留）"];
   const goal = str(led["goal"]).trim();
   if (goal) lines.push("目标：" + goal.slice(0, 160));

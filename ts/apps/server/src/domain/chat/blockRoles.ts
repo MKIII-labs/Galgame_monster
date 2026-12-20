@@ -10,28 +10,20 @@
  * 旧消息自动回退到前端重算。
  */
 type Dict = Record<string, unknown>;
-
 export const ROLE_RULE_VERSION = 6;
-
-const FINISH_TOOL_NAMES = new Set([
-  "finish", "done", "complete", "finished",
-  "task_done", "task_complete", "finish_task", "agent_finish",
-]);
-
+const FINISH_TOOL_NAMES = new Set(["finish", "done", "complete", "finished",
+  "task_done", "task_complete", "finish_task", "agent_finish", ]);
 // 验收 / 复核发生在交付之后，不算「又继续干活」。
 const REVIEW_TOOL_NAMES = new Set(["acceptance"]);
-
 function toolNameAt(blocks: Dict[], tools: Dict[], index: number): string {
   const b = blocks[index];
   if (!b || b["kind"] !== "tool") return "";
   const t = tools[Number(b["i"])];
   return t ? String(t["tool"] ?? "") : "";
 }
-
 function isFinishName(name: string): boolean {
   return FINISH_TOOL_NAMES.has(name);
 }
-
 /**
  * 终态 finish 的下标：最后一次 finish 之后不再有生产类工具。
  * 验收 / 复核工具允许排在后面（交付后的核对阶段）。
@@ -51,20 +43,15 @@ function terminalFinishIndex(blocks: Dict[], tools: Dict[]): number {
   }
   return last;
 }
-
 /** 收尾 / 复核 / 元描述开场：这类短文本即使落在 finish 边界，也不该当成第二份正文。 */
-const META_TAIL_RE = new RegExp(
-  "^(?:#{1,3}\\s*(?:完成|已完成|交付完成|收尾)\\s*\\n+)?"
+const META_TAIL_RE = new RegExp("^(?:#{1,3}\\s*(?:完成|已完成|交付完成|收尾)\\s*\\n+)?"
   + "(?:任务已(?:经)?(?:收尾|完成)|计划已(?:完整)?交付|决策建议已完整给出|"
   + "报告已交付|交付完成|验收项已全部通过|本轮已完成并交付|所有交付都已完成|"
-  + "复核(?:结论(?:是|[:：])?|通过|未通过)|已(?:经)?在(?:回复)?正文(?:中)?(?:直接)?交付|已直接(?:在回复)?(?:正文)?交付)",
-);
-
+  + "复核(?:结论(?:是|[:：])?|通过|未通过)|已(?:经)?在(?:回复)?正文(?:中)?(?:直接)?交付|已直接(?:在回复)?(?:正文)?交付)",);
 function isMetaTail(text: unknown): boolean {
   const s = String(text ?? "").trim();
   return Boolean(s) && META_TAIL_RE.test(s);
 }
-
 /** 真正承载交付的结构：≥2 个标题 / 表格 / 代码围栏。 */
 function isStructuredAnswer(text: unknown): boolean {
   const s = String(text ?? "").trim();
@@ -74,7 +61,6 @@ function isStructuredAnswer(text: unknown): boolean {
   if (/(^|\n)\s*\|.*\|\s*(\n|$)/.test(s)) return true;
   return /(^|\n)\s*```/.test(s);
 }
-
 /**
  * 结构化长正文：模型常先写完整答案，再补一段 reasoning / 收尾，最后才 finish。
  * 这类正文离 finish 不近，但明显不是过程旁白；只看 finish 邻接会把整张表 / 整节方案
@@ -93,11 +79,9 @@ function isSubstantiveText(text: unknown): boolean {
   if (hasFence && s.length >= 500) return true;
   return s.length >= 600;
 }
-
 function textLen(text: unknown): number {
   return String(text ?? "").trim().length;
 }
-
 /**
  * 在一组相似草稿里挑最完整的一版做代表
  * （长度最大；长度相近时取更靠后的一版，通常是定稿）。
@@ -117,10 +101,8 @@ function pickRichestSubstantive(blocks: Dict[], indices: number[]): number {
   }
   return best;
 }
-
 // 同一轮多版草稿的合并阈值：实测同一份报告的反复重写相似度 ≥0.45，不同答案通常 <0.40。
 const SUBSTANTIVE_DUP_THRESHOLD = 0.45;
-
 function charBigrams(text: unknown): Map<string, number> {
   const t = String(text ?? "").replace(/\s+/g, "");
   const m = new Map<string, number>();
@@ -130,7 +112,6 @@ function charBigrams(text: unknown): Map<string, number> {
   }
   return m;
 }
-
 /** a 有多大比例被 b 覆盖（字符 bigram 包含度）。 */
 function coverage(a: Map<string, number>, b: Map<string, number>): number {
   let sizeA = 0;
@@ -142,7 +123,6 @@ function coverage(a: Map<string, number>, b: Map<string, number>): number {
   }
   return sizeA ? inter / sizeA : 0;
 }
-
 /**
  * 同一轮里最完整的一份交付：多个结构化长正文通常只是同一份报告的反复重写。
  * 先按相似度聚成同一份报告（草稿链），每组只保留最完整的一版
@@ -152,9 +132,7 @@ function coverage(a: Map<string, number>, b: Map<string, number>): number {
  * 例外：finish 边界上的正文（finish 前紧邻同一步骤 + finish 之后收尾）
  * 才是本轮真正的交付，即使更早的旧稿更长也必须让位给边界正文。
  */
-function pickSubstantiveAnswers(
-  blocks: Dict[], indices: number[], boundary: Set<number>,
-): number[] {
+function pickSubstantiveAnswers(blocks: Dict[], indices: number[], boundary: Set<number>,): number[] {
   const grams = new Map<number, Map<string, number>>();
   for (const i of indices) grams.set(i, charBigrams(blocks[i] ? blocks[i]["text"] : ""));
   const parent = new Map<number, number>();
@@ -200,7 +178,6 @@ function pickSubstantiveAnswers(
   }
   return keep;
 }
-
 /** 没有终态 finish 时的旧位置规则：后面还有过程块就算旁白。 */
 function positionalNarration(blocks: Dict[], tools: Dict[], index: number): boolean {
   const step = blocks[index] ? blocks[index]["step"] : undefined;
@@ -210,9 +187,7 @@ function positionalNarration(blocks: Dict[], tools: Dict[], index: number): bool
     if (n["kind"] === "reasoning") return true;
     if (n["kind"] === "text") {
       // 同一轮内的多段文本仍视为答案；跨步骤说明是继续执行的旁白。
-      if (step != null && n["step"] != null && String(n["step"]) !== String(step)) {
-        return true;
-      }
+      if (step != null && n["step"] != null && String(n["step"]) !== String(step)) return true;
       continue;
     }
     if (n["kind"] !== "tool") continue;
@@ -225,7 +200,6 @@ function positionalNarration(blocks: Dict[], tools: Dict[], index: number): bool
   }
   return false;
 }
-
 export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
   if (!Array.isArray(blocks) || !blocks.length) return;
   const finish = terminalFinishIndex(blocks, tools);
@@ -244,8 +218,7 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
     for (let i = finish - 1; i >= 0; i -= 1) {
       const b = blocks[i];
       if (!b || b["kind"] !== "text") break;
-      if (finishStep != null && b["step"] != null
-          && String(b["step"]) !== String(finishStep)) break;
+      if (finishStep != null && b["step"] != null && String(b["step"]) !== String(finishStep)) break;
       answer.add(i);
       boundary.add(i);
     }

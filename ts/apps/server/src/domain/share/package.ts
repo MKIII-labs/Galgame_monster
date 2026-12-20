@@ -5,50 +5,32 @@
 import { createHash } from "node:crypto";
 import { unzipSync, zipSync } from "fflate";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const FORMAT = "gmshare";
 export const VERSION = 1;
 const MAX_ZIP = 40 * 1024 * 1024;
 const MAX_UNZIP = 120 * 1024 * 1024;
 export const MAX_FILES = 200;
 const NAME_RE = /^(?:manifest|messages)\.json$|^preview\.html$|^assets\/[A-Za-z0-9_.\-]+$/;
-
 function sha(buf: Uint8Array): string {
   return "sha256:" + createHash("sha256").update(buf).digest("hex");
 }
-
 /** 返回 zip 字节。messages 是 dict（会被 JSON 序列化）。 */
-export function build(
-  messages: unknown,
-  previewHtml: unknown,
-  title = "",
-  appVersion = "",
-  redacted: Dict | null = null,
-  options: Dict | null = null,
-): Uint8Array {
+export function build(messages: unknown, previewHtml: unknown, title = "", appVersion = "", redacted: Dict | null = null,
+  options: Dict | null = null,): Uint8Array {
   const enc = new TextEncoder();
   const body = enc.encode(JSON.stringify(messages, null, 1));
   const preview = enc.encode(String(previewHtml ?? ""));
   const manifest = {
-    format: FORMAT,
-    version: VERSION,
-    created_at: Math.trunc(Date.now() / 1000),
-    app: appVersion,
-    title: String(title ?? "").slice(0, 120),
-    options: options ?? {},
-    redacted: redacted ?? {},
+    format: FORMAT, version: VERSION, created_at: Math.trunc(Date.now() / 1000), app: appVersion,
+    title: String(title ?? "").slice(0, 120), options: options ?? {}, redacted: redacted ?? {},
     checksums: { "messages.json": sha(body), "preview.html": sha(preview) },
   };
   const man = enc.encode(JSON.stringify(manifest, null, 1));
   return zipSync({
-    "manifest.json": man,
-    "messages.json": body,
-    "preview.html": preview,
+    "manifest.json": man, "messages.json": body, "preview.html": preview,
   }, { level: 6 });
 }
-
 /** 解析并校验；失败抛 Error（消息可直接给用户）。 */
 export function read(data: Uint8Array): { manifest: Dict; messages: unknown; preview: string } {
   if (!data || !data.length) throw new Error("包是空的");
@@ -84,12 +66,8 @@ export function read(data: Uint8Array): { manifest: Dict; messages: unknown; pre
   } catch {
     throw new Error("包内 JSON 损坏");
   }
-  if (!isDict(manifest) || manifest["format"] !== FORMAT) {
-    throw new Error("不是 gmshare 格式");
-  }
-  if (Number(manifest["version"] || 0) > VERSION) {
-    throw new Error("包版本比当前应用新，请升级后再导入");
-  }
+  if (!isDict(manifest) || manifest["format"] !== FORMAT) throw new Error("不是 gmshare 格式");
+  if (Number(manifest["version"] || 0) > VERSION) throw new Error("包版本比当前应用新，请升级后再导入");
   const sums = isDict(manifest["checksums"]) ? manifest["checksums"] : {};
   for (const [name, raw] of [["messages.json", rawM], ["preview.html", rawP]] as const) {
     const want = sums[name];

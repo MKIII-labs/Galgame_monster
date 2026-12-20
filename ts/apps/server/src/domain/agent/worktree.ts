@@ -13,23 +13,18 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync,
-  rmSync, statSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-
 type Dict = Record<string, unknown>;
-
 export const GIT_TIMEOUT = 60;
 const PATCH_MAX = 8 * 1024 * 1024;
 const UNTRACKED_FILE_MAX = 2 * 1024 * 1024;
 const UNTRACKED_TOTAL_MAX = 32 * 1024 * 1024;
 const KEEP_DAYS = 1.0;
 const NAME_MAX = 40;
-
 class WorktreeError extends Error {}
-
 export interface WorktreeState {
   ok: boolean;
   error: string;
@@ -46,7 +41,6 @@ export interface WorktreeState {
   batch: string;
   name: string;
 }
-
 export interface WorktreeFile {
   path: string;
   repo_path: string;
@@ -56,59 +50,41 @@ export interface WorktreeFile {
   binary: boolean;
   outside: boolean;
 }
-
 function emptyState(): WorktreeState {
   return {
-    ok: false, error: "", repo: "", rel: "", path: "", sandbox: "",
-    base: "", patchPath: "", batch: "", name: "",
+    ok: false, error: "", repo: "", rel: "", path: "", sandbox: "", base: "", patchPath: "", batch: "", name: "",
   };
 }
-
 /** 目录名：只留安全字符；非 ASCII（如中文 id）会撞名，所以尾部带内容哈希。 */
 function safeName(name: unknown): string {
   const raw = String(name ?? "");
-  const s = raw.replace(/[^0-9A-Za-z_.-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "")
-    .slice(0, NAME_MAX) || "agent";
+  const s = raw.replace(/[^0-9A-Za-z_.-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "").slice(0, NAME_MAX) || "agent";
   const hash = createHash("sha1").update(raw, "utf8").digest("hex").slice(0, 6);
   return `${s}-${hash}`;
 }
-
 interface GitResult { code: number; stdout: Buffer; stderr: Buffer }
-
 function git(repo: string, args: string[], data?: Buffer, envExtra?: Dict): GitResult {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "echo",
-    GIT_OPTIONAL_LOCKS: "0",
+  const env: NodeJS.ProcessEnv = {...process.env,
+    GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", GIT_OPTIONAL_LOCKS: "0",
   };
   for (const [k, v] of Object.entries(envExtra ?? {})) env[k] = String(v);
   const r = spawnSync("git", ["-C", repo, ...args], {
-    input: data,
-    timeout: GIT_TIMEOUT * 1000,
-    env,
-    windowsHide: true,
-    maxBuffer: 64 * 1024 * 1024,
+    input: data, timeout: GIT_TIMEOUT * 1000, env, windowsHide: true, maxBuffer: 64 * 1024 * 1024,
   });
   if (r.error) throw new WorktreeError(String(r.error.message || r.error));
   return {
-    code: r.status === null ? -1 : r.status,
-    stdout: Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.from(r.stdout ?? ""),
+    code: r.status === null ? -1 : r.status, stdout: Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.from(r.stdout ?? ""),
     stderr: Buffer.isBuffer(r.stderr) ? r.stderr : Buffer.from(r.stderr ?? ""),
   };
 }
-
 function errText(r: GitResult): string {
   const raw = (r.stderr.length ? r.stderr : r.stdout).toString("utf8").trim();
   return raw.replace(/\s+/g, " ").slice(0, 300) || `git 退出码 ${r.code}`;
 }
-
 /** 沙箱所在的 git 仓库信息；返回 [info, 错误]。 */
 export function repoInfo(sandbox: unknown): [{ repo: string; rel: string } | null, string] {
   const root = resolve(String(sandbox ?? ""));
-  if (!root || !existsSync(root) || !statSync(root).isDirectory()) {
-    return [null, "沙箱目录不存在"];
-  }
+  if (!root || !existsSync(root) || !statSync(root).isDirectory()) return [null, "沙箱目录不存在"];
   let proc: GitResult;
   try {
     proc = git(root, ["rev-parse", "--show-toplevel"]);
@@ -117,9 +93,7 @@ export function repoInfo(sandbox: unknown): [{ repo: string; rel: string } | nul
   }
   if (proc.code !== 0) return [null, "沙箱不是 git 仓库"];
   const repo = proc.stdout.toString("utf8").trim();
-  if (!repo || !existsSync(repo) || !statSync(repo).isDirectory()) {
-    return [null, "无法定位 git 仓库根目录"];
-  }
+  if (!repo || !existsSync(repo) || !statSync(repo).isDirectory()) return [null, "无法定位 git 仓库根目录"];
   const head = git(repo, ["rev-parse", "--verify", "HEAD"]);
   if (head.code !== 0) return [null, "仓库还没有任何提交，无法建 worktree"];
   // 用 git 自己算相对前缀：Windows 上临时目录常是 8.3 短路径（RUNNER~1），
@@ -128,12 +102,9 @@ export function repoInfo(sandbox: unknown): [{ repo: string; rel: string } | nul
   if (prefix.code !== 0) return [null, "沙箱不在这个 git 仓库里"];
   let rel = prefix.stdout.toString("utf8").trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (rel === ".") rel = "";
-  if (rel.startsWith("../") || rel === ".." || isAbsolute(rel)) {
-    return [null, "沙箱不在这个 git 仓库里"];
-  }
+  if (rel.startsWith("../") || rel === ".." || isAbsolute(rel)) return [null, "沙箱不在这个 git 仓库里"];
   return [{ repo, rel }, ""];
 }
-
 /** 清掉同名残留（上次崩溃 / 复用批次号的情形）。 */
 function purge(repo: string, path: string): void {
   try {
@@ -148,7 +119,6 @@ function purge(repo: string, path: string): void {
     /* ignore */
   }
 }
-
 /** 清理 data/worktrees 下超期的残留目录（进程崩溃时来不及 remove）。 */
 function pruneOld(keepDays = KEEP_DAYS): void {
   const base = join(DATA_DIR, "worktrees");
@@ -169,7 +139,6 @@ function pruneOld(keepDays = KEEP_DAYS): void {
     /* ignore */
   }
 }
-
 /** 补拷未跟踪文件：stash create 带不上它们，但子代理常常要读。 */
 function copyUntracked(wt: WorktreeState): void {
   let proc: GitResult;
@@ -202,7 +171,6 @@ function copyUntracked(wt: WorktreeState): void {
     }
   }
 }
-
 /** 基线提交：write-tree + commit-tree + reset --soft，不跑 hook、不动分支。 */
 function commitBaseline(wt: WorktreeState, rev: string): string {
   let proc = git(wt.path, ["add", "-A"]);
@@ -221,7 +189,6 @@ function commitBaseline(wt: WorktreeState, rev: string): string {
   if (proc.code !== 0) return `基线登记失败：${errText(proc)}`;
   return "";
 }
-
 export function create(sandbox: unknown, name: unknown, batch = ""): WorktreeState {
   const wt = emptyState();
   wt.name = safeName(name);
@@ -280,7 +247,6 @@ export function create(sandbox: unknown, name: unknown, batch = ""): WorktreeSta
     return wt;
   }
 }
-
 function relToSandbox(wt: WorktreeState, repoPath: string): string | null {
   let p = String(repoPath ?? "").replace(/\\/g, "/");
   if (p.startsWith("./")) p = p.slice(2);
@@ -289,11 +255,9 @@ function relToSandbox(wt: WorktreeState, repoPath: string): string | null {
   if (p.startsWith(wt.rel + "/")) return p.slice(wt.rel.length + 1);
   return null;
 }
-
 const STATUS: Record<string, string> = {
   A: "added", M: "modified", D: "deleted", T: "modified", C: "added", R: "modified",
 };
-
 /** 子代理在 worktree 里改了什么：按文件列出（含沙箱外的改动）。 */
 export function changes(wt: WorktreeState): WorktreeFile[] {
   if (!wt || !wt.ok) return [];
@@ -319,19 +283,14 @@ export function changes(wt: WorktreeState): WorktreeFile[] {
     const delN = Number.parseInt(delS, 10);
     const rel = relToSandbox(wt, path);
     out.push({
-      path: rel === null ? path : rel,
-      repo_path: path,
-      status: STATUS[status.get(path) ?? ""] ?? "modified",
-      add: Number.isFinite(addN) ? addN : 0,
-      del: Number.isFinite(delN) ? delN : 0,
-      binary: addS === "-",
+      path: rel === null ? path : rel, repo_path: path, status: STATUS[status.get(path) ?? ""] ?? "modified",
+      add: Number.isFinite(addN) ? addN : 0, del: Number.isFinite(delN) ? delN : 0, binary: addS === "-",
       outside: rel === null,
     });
   }
   out.sort((a, b) => (a.repo_path < b.repo_path ? -1 : a.repo_path > b.repo_path ? 1 : 0));
   return out;
 }
-
 /** 生成统一补丁（含二进制）；同时落盘一份，冲突时给人看。 */
 export function patch(wt: WorktreeState): { data: Buffer; error: string } {
   if (!wt || !wt.ok) return { data: Buffer.alloc(0), error: "隔离工作区不存在" };
@@ -355,7 +314,6 @@ export function patch(wt: WorktreeState): { data: Buffer; error: string } {
   }
   return { data, error: "" };
 }
-
 function applyInternal(sandbox: unknown, data: Buffer, check: boolean): [boolean, string] {
   const [info, err] = repoInfo(sandbox);
   if (!info) return [false, err];
@@ -366,19 +324,16 @@ function applyInternal(sandbox: unknown, data: Buffer, check: boolean): [boolean
   if (proc.code !== 0) return [false, errText(proc)];
   return [true, ""];
 }
-
 /** 补丁能否干净落到主沙箱（不改文件）。 */
 export function applyCheck(sandbox: unknown, data: Buffer): [boolean, string] {
   if (!data?.length) return [true, ""];
   return applyInternal(sandbox, data, true);
 }
-
 /** 把补丁应用到主沙箱。调用方负责审批、写锁与撤销快照。 */
 export function applyPatch(sandbox: unknown, data: Buffer): [boolean, string] {
   if (!data?.length) return [true, ""];
   return applyInternal(sandbox, data, false);
 }
-
 /** 删掉 worktree（补丁文件保留，供之后人工处理）。 */
 export function remove(wt: WorktreeState | null): void {
   if (!wt || !wt.path) return;
@@ -395,7 +350,6 @@ export function remove(wt: WorktreeState | null): void {
   }
   wt.ok = false;
 }
-
 /** 供日志 / 事件展示。 */
 export function display(wt: WorktreeState): string {
   return `worktree:${wt.name || "agent"}`;

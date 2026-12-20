@@ -1,7 +1,6 @@
 /* 工作台 · core
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 /* ============================================================
    工作台（Work）—— 个人日程 / 任务执行 / 产物
    ------------------------------------------------------------
@@ -14,22 +13,11 @@
    任务进度通过 /api/events 的 task_update 事件实时刷新（auto.js 转发进来）。
    ============================================================ */
 'use strict';
-
 const WORK = {
-  events: [],
-  agenda: [],
-  tasks: [],
-  artifacts: [],
-  timer: null,
-  bound: false,
-  onOk: null,
-  currentTask: null,
-  sig: { events: '', agenda: '', tasks: '', artifacts: '' },
-  scene: 'general',
-  scenes: [],
+  events: [], agenda: [], tasks: [], artifacts: [], timer: null, bound: false, onOk: null, currentTask: null,
+  sig: { events: '', agenda: '', tasks: '', artifacts: '' }, scene: 'general', scenes: [],
   range: 'today',          // today | week（「今天」三栏里的日程范围）
-  taskFilter: '',
-  taskQuery: '',
+  taskFilter: '', taskQuery: '',
   taskTotal: 0,            // 当前列表的总数（搜索时是搜索结果总数）
   taskBaseTotal: 0,        // 未搜索时的任务总数（决定「加载更多」）
   taskResults: null,       // 走服务端搜索时的结果；null = 用本地已加载列表
@@ -51,21 +39,17 @@ const WORK = {
   monthLoadedFor: '',      // 月视图已加载的月份 key（空 = 还没加载）
   batch: new Set(),        // 看板批量选择的 task id
   // ---- 专注计时 ----
-  focus: { running: false, remain: 25 * 60, total: 25 * 60,
-           taskId: '', title: '', startedAt: 0, endAt: 0, timer: null,
+  focus: { running: false, remain: 25 * 60, total: 25 * 60, taskId: '', title: '', startedAt: 0, endAt: 0, timer: null,
            mode: 'focus', breakMin: 5 },
   focusRestored: false,     // 进工作台时只恢复一次（刷新后接着计时）
 };
-
 function workEl(id) { return document.getElementById(id); }
-
 function workElNew(tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
   if (text != null) el.textContent = text;
   return el;
 }
-
 function workFmt(ts, withDate) {
   const d = new Date(Number(ts) * 1000);
   if (isNaN(d.getTime())) return '?';
@@ -74,37 +58,30 @@ function workFmt(ts, withDate) {
   if (!withDate) return hh + ':' + mm;
   return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + hh + ':' + mm;
 }
-
 function workDayStart(ts) {
   const d = new Date(Number(ts) * 1000);
   d.setHours(0, 0, 0, 0);
   return d.getTime() / 1000;
 }
-
 function workLocalInput(ts) {
   const d = new Date(Number(ts) * 1000);
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
     + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-
 /* ---------------- 时间选择器 ----------------
    原生 datetime-local 的时/分要靠键盘和小箭头微调，点选很别扭。
    这里拆成「日期快捷 chips + 日期输入 + 时/分下拉 + 常用时间」，全部点选完成。
    simple: true 时只保留日期 + 时分（用于「自定义结束时间」这类次要场景）。 */
-
 function workPad2(n) { return String(n).padStart(2, '0'); }
-
 function workDateValue(d) {
   return d.getFullYear() + '-' + workPad2(d.getMonth() + 1) + '-' + workPad2(d.getDate());
 }
-
 function workDateTimePicker(initTs, opts) {
   const o = opts || {};
   const base = new Date(Number(initTs) * 1000);
   const cur = isNaN(base.getTime()) ? new Date() : base;
   cur.setSeconds(0, 0);
-
   const wrap = workElNew('div', 'work-dt');
   const dayRow = workElNew('div', 'work-dt-days');
   const dateIn = document.createElement('input');
@@ -128,7 +105,6 @@ function workDateTimePicker(initTs, opts) {
   }
   dayRow.appendChild(dateIn);
   wrap.appendChild(dayRow);
-
   const timeRow = workElNew('div', 'work-dt-time');
   const hourSel = document.createElement('select');
   hourSel.className = 'work-dt-sel';
@@ -165,12 +141,10 @@ function workDateTimePicker(initTs, opts) {
   timeRow.appendChild(minSel);
   timeRow.appendChild(workElNew('span', 'work-dt-unit', '分'));
   wrap.appendChild(timeRow);
-
   const quickChips = [];
   if (!o.simple) {
     const quickRow = workElNew('div', 'work-dt-quick');
-    [['09:00', 9, 0], ['12:00', 12, 0], ['14:00', 14, 0], ['19:00', 19, 0]]
-      .forEach(([label, h, m]) => {
+    [['09:00', 9, 0], ['12:00', 12, 0], ['14:00', 14, 0], ['19:00', 19, 0]].forEach(([label, h, m]) => {
         const b = workElNew('button', 'work-dt-chip', label);
         b.type = 'button';
         b.onclick = () => {
@@ -184,16 +158,12 @@ function workDateTimePicker(initTs, opts) {
       });
     wrap.appendChild(quickRow);
   }
-
   let lastTs = cur.getTime() / 1000;
-
   function readTs() {
     const p = String(dateIn.value || '').split('-').map(Number);
     if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return NaN;
-    return new Date(p[0], p[1] - 1, p[2],
-      Number(hourSel.value), Number(minSel.value), 0, 0).getTime() / 1000;
+    return new Date(p[0], p[1] - 1, p[2], Number(hourSel.value), Number(minSel.value), 0, 0).getTime() / 1000;
   }
-
   function sync(notify) {
     const ts = readTs();
     if (isFinite(ts)) lastTs = ts;
@@ -211,20 +181,16 @@ function workDateTimePicker(initTs, opts) {
     });
     if (notify && o.onChange) o.onChange(lastTs);
   }
-
   dateIn.onchange = () => sync(true);
   hourSel.onchange = () => sync(true);
   minSel.onchange = () => sync(true);
   sync(false);
-
   return {
-    el: wrap,
-    get() {
+    el: wrap, get() {
       const ts = readTs();
       if (isFinite(ts)) lastTs = ts;
       return lastTs;
-    },
-    set(ts) {
+    }, set(ts) {
       const d = new Date(Number(ts) * 1000);
       if (isNaN(d.getTime())) return;
       d.setSeconds(0, 0);
@@ -236,9 +202,7 @@ function workDateTimePicker(initTs, opts) {
     },
   };
 }
-
 /* ---------------- 生命周期 ---------------- */
-
 function workEnterMode() {
   if (typeof ensurePanelMounted === 'function') ensurePanelMounted('work-panel');
   if (!WORK.bound) workBind();
@@ -259,19 +223,16 @@ function workEnterMode() {
   // 日程 / 产物变更走 SSE 推送，30 秒只做一次兜底轮询（断线时也不会停更）
   WORK.timer = setInterval(() => workLoad(false), 30000);
 }
-
 function workLeaveMode() {
   if (WORK.timer) { clearInterval(WORK.timer); WORK.timer = null; }
   workCloseDialog();
 }
-
 /* 是否有可自动执行的步骤：只有带 tool 且仍待执行的步骤才适合「开始 / 继续 / 重试」。
    纯手动步骤（无 tool）或等待用户确认的 blocked 步骤必须进任务详情里人工处理。 */
 function workTaskHasAutoStep(t) {
   return ((t && t.steps) || []).some((s) =>
     s && String(s.tool || '').trim() && (s.status === 'pending' || s.status === 'failed'));
 }
-
 function workOnTaskEvent(task) {
   if (!task || !task.id) return;
   const i = WORK.tasks.findIndex((t) => t.id === task.id);
@@ -280,25 +241,19 @@ function workOnTaskEvent(task) {
   WORK.sig.tasks = JSON.stringify(WORK.tasks);
   if (state.uiMode === 'work') workRenderTasks();
 }
-
 /* ---------------- 数据 ---------------- */
-
 async function workLoad(showError) {
   const now = Date.now() / 1000;
   // 产物列表要扫目录，通常比日程/任务慢；先并行发出，但不让首屏等它。
-  const artsP = api('/api/work/artifacts', { op: 'list', include_working: WORK.showWorking })
-    .catch((e) => ({ __err: e }));
+  const artsP = api('/api/work/artifacts', { op: 'list', include_working: WORK.showWorking }).catch((e) => ({ __err: e }));
   try {
     const rangeStart = workDayStart(now) - 31 * 86400;
     const rangeEnd = workDayStart(now) + 90 * 86400;
     // 统一议程一次取出：items 供今日/本周列表，events 供周/月视图与编辑，
     // 避免同一轮轮询里再请求一次 /api/calendar/events。
-    const [tasks, agenda] = await Promise.all([
-      api('/api/work/tasks', { op: 'list', limit: 200 }),
-      api('/api/agenda', {
+    const [tasks, agenda] = await Promise.all([api('/api/work/tasks', { op: 'list', limit: 200 }), api('/api/agenda', {
         start_at: rangeStart, end_at: rangeEnd, include_events: true,
-      }).catch(() => null),
-    ]);
+      }).catch(() => null), ]);
     WORK.tasks = tasks.tasks || [];
     if (agenda && agenda.ok) {
       WORK.events = Array.isArray(agenda.events) ? agenda.events : [];
@@ -339,7 +294,6 @@ async function workLoad(showError) {
     }
   }
 }
-
 /* 首屏 / 刷新失败：列上方给一张可重试的内联错误卡（toast 会消失，不能当唯一反馈） */
 function workShowLoadError(e) {
   const cols = document.querySelector('#work-panel .work-cols');
@@ -352,8 +306,7 @@ function workShowLoadError(e) {
     cols.parentElement.insertBefore(box, cols);
   }
   box.innerHTML = '';
-  box.appendChild(workElNew('div', 'work-load-error-text',
-    '工作台数据加载失败：' + ((e && e.message) || e || '网络异常')));
+  box.appendChild(workElNew('div', 'work-load-error-text', '工作台数据加载失败：' + ((e && e.message) || e || '网络异常')));
   const retry = workElNew('button', 'work-btn small', '重试');
   retry.type = 'button';
   retry.onclick = async () => {
@@ -367,14 +320,11 @@ function workShowLoadError(e) {
   };
   box.appendChild(retry);
 }
-
 function workClearLoadError() {
   const box = workEl('work-load-error');
   if (box) box.remove();
 }
-
 /* ---------------- 渲染 ---------------- */
-
 function workRenderAll(force) {
   // 只有数据真的变了才重绘：4 秒轮询如果每次都重建 DOM，
   // 会让正在看的卡片闪一下，也会让浏览器的元素引用失效（自动化测试踩过）。
@@ -407,16 +357,13 @@ function workRenderAll(force) {
       + ' 个任务进行中';
   }
 }
-
 function workEmpty(title, sub) {
   const box = workElNew('div', 'work-empty');
   box.appendChild(workElNew('div', 'work-empty-title', title));
   if (sub) box.appendChild(workElNew('div', 'work-empty-sub', sub));
   return box;
 }
-
 /* ---------------- 弹窗 ---------------- */
-
 function workOpenDialog(title, build, onOk, opts) {
   // 面板是惰性挂载的：从设置里直接打开备份弹窗时，先确保 DOM 已存在
   if (typeof ensurePanelMounted === 'function') ensurePanelMounted('work-panel');
@@ -441,14 +388,12 @@ function workOpenDialog(title, build, onOk, opts) {
   const first = body.querySelector('input, textarea, select');
   if (first) setTimeout(() => first.focus(), 30);
 }
-
 function workCloseDialog() {
   const m = workEl('work-modal');
   if (m) m.classList.add('hidden');
   WORK.onOk = null;
   WORK.currentTask = null;
 }
-
 function workField(box, label, input) {
   const wrap = workElNew('label', 'work-field');
   wrap.appendChild(workElNew('span', 'work-field-label', label));
@@ -456,9 +401,7 @@ function workField(box, label, input) {
   box.appendChild(wrap);
   return input;
 }
-
 // 时间选择器包含多个控件，用 div 包一层：label 会把点击转发给第一个控件
-
 function workFieldBox(box, label, el) {
   const wrap = workElNew('div', 'work-field');
   wrap.appendChild(workElNew('span', 'work-field-label', label));
@@ -466,27 +409,18 @@ function workFieldBox(box, label, el) {
   box.appendChild(wrap);
   return wrap;
 }
-
-function workSelect(items, cls) {
-  const sel = document.createElement('select');
-  sel.className = 'work-input' + (cls ? ' ' + cls : '');
-  items.forEach(([v, t]) => {
+function workFillSelect(sel, items) {
+  (items || []).forEach(([v, t]) => {
     const o = document.createElement('option');
-    o.value = v;
-    o.textContent = t;
-    sel.appendChild(o);
+    o.value = v; o.textContent = t; sel.appendChild(o);
   });
   return sel;
 }
-
-function workFieldWrap(body, label, input) {
-  const wrap = workElNew('label', 'work-field');
-  wrap.appendChild(workElNew('span', 'work-field-label', label));
-  wrap.appendChild(input);
-  body.appendChild(wrap);
-  return wrap;
+function workSelect(items, cls) {
+  const sel = document.createElement('select');
+  sel.className = 'work-input' + (cls ? ' ' + cls : '');
+  return workFillSelect(sel, items);
 }
-
 function workBind() {
   WORK.bound = true;
   const bind = (id, fn) => { const el = workEl(id); if (el) el.onclick = fn; };
@@ -590,8 +524,6 @@ function workBind() {
   });
   if (typeof workAiBind === 'function') workAiBind();
 }
-
 /* ============================================================
    场景 / 产物预览 / 工作流 / 记忆
    ============================================================ */
-

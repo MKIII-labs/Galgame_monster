@@ -24,15 +24,12 @@ import {
 import type { GlossaryTerm } from "./reader_glossary.ts";
 import { repairPrompt, validateBlock } from "./reader_validate.ts";
 import type { ValidateIssue } from "./reader_validate.ts";
-
 type Dict = Record<string, unknown>;
-
 const PROMPT_VERSION = "rd5";
 export const GLOSSARY_VERSION = 2;
 const JOB_TTL = 1800;
 const JOB_MAX_EVENTS = 4000;
 const SKIP_KINDS = new Set(["figure", "formula", "ref", "meta", "table", "hidden"]);
-
 /** 批译与单段共用的硬规则；第一条（输出格式）由两个 system 分别给出。 */
 const TRANSLATE_RULES = `2. 原样保留 ⟦F1⟧ 这类占位符（数量和位置都要对应），不要翻译或展开它们。
 3. 数字、公式编号、引用编号（[12]、(3.2)、(Smith et al., 2020)）、图表编号保持原样。
@@ -44,24 +41,20 @@ const TRANSLATE_RULES = `2. 原样保留 ⟦F1⟧ 这类占位符（数量和位
 8. 作者名、单位、基金编号、致谢中的人名保持原文，不要音译。
 9. 章节标题保留原有编号（如 3.2）；译文要短，不要改写成句子。
 10. 如果原文已经是中文，原样返回。`;
-
 const TRANSLATE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
 
 硬性要求：
 1. 只输出 JSON 数组，形如 [{"i":1,"t":"译文"}]，不要解释、不要 markdown 代码块。
 ${TRANSLATE_RULES}`;
-
 /** 单段 / 兜底共用：同一套规则，只是不要求 JSON。 */
 const TRANSLATE_ONE_SYS = `你是学术论文的专业翻译引擎。把用户给的英文段落翻译成简体中文。
 
 硬性要求：
 1. 只输出译文，不要解释、不要 markdown 代码块。
 ${TRANSLATE_RULES}`;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function readJsonDict(path: string): Dict {
   try {
     const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -70,7 +63,6 @@ function readJsonDict(path: string): Dict {
     return {};
   }
 }
-
 function writeJsonDict(path: string, data: Dict): void {
   try {
     mkdirSync(dirname(path), { recursive: true });
@@ -79,11 +71,9 @@ function writeJsonDict(path: string, data: Dict): void {
     /* 缓存写失败不影响任务 */
   }
 }
-
 function modelOf(cfg: Dict): string {
   return str(cfg["chat_model"]).trim() || "chat";
 }
-
 /** 与 Python 完全一致的译文缓存路径。 */
 export function translationPath(absPath: string, lang: string): string {
   const model = modelOf(loadConfig());
@@ -91,9 +81,7 @@ export function translationPath(absPath: string, lang: string): string {
     .replace(/[^0-9A-Za-z._-]+/g, "_").slice(0, 80);
   return join(DATA_DIR, "reader", docKey(absPath), `t_${safe}.json`);
 }
-
 // ---------------------------------------------------------------- 任务注册表
-
 interface ReaderJob {
   id: string;
   doc: string;
@@ -105,43 +93,33 @@ interface ReaderJob {
   total: number;
   cachePath: string;
 }
-
 const JOBS = new Map<string, ReaderJob>();
 const ACTIVE = new Map<string, string>();
-
 function gcJobs(): void {
   const now = Date.now() / 1000;
   for (const [k, j] of Array.from(JOBS.entries())) {
     if (j.done && now - j.ts > JOB_TTL) JOBS.delete(k);
   }
 }
-
 function emit(job: ReaderJob, obj: Dict): void {
   job.seq += 1;
   job.events.push({ ...obj, _seq: job.seq });
-  if (job.events.length > JOB_MAX_EVENTS) {
-    job.events.splice(0, job.events.length - JOB_MAX_EVENTS);
-  }
+  if (job.events.length > JOB_MAX_EVENTS) job.events.splice(0, job.events.length - JOB_MAX_EVENTS);
   job.ts = Date.now() / 1000;
   if (obj["type"] === "done") job.done = true;
 }
-
 export function jobSnapshot(jobId: string): ReaderJob | undefined {
   return JOBS.get(jobId);
 }
-
 export function cancelJob(jobId: string): boolean {
   const job = JOBS.get(jobId);
   if (!job) return false;
   job.cancel = true;
   return true;
 }
-
 // ---------------------------------------------------------------- 译文规范化
-
 const PLACEHOLDER_RE = /⟦(F\d+)⟧/g;
 const NUM_HEAD_RE = /^(\d+(?:\.\d+)*\.?)\s+/;
-
 /** 修旧缓存 / 模型输出里的脏数据；没有 math 表时占位符一律删掉。 */
 export function normalizeTranslation(b: Dict | undefined, text: unknown): string {
   let s = str(text);
@@ -153,9 +131,7 @@ export function normalizeTranslation(b: Dict | undefined, text: unknown): string
     if (!s) return "";
   }
   const src = str(b?.["text"]).trim();
-  if (Array.from(src).length <= 8 && Array.from(s).length > Math.max(8, 3 * Array.from(src).length)) {
-    return "";
-  }
+  if (Array.from(src).length <= 8 && Array.from(s).length > Math.max(8, 3 * Array.from(src).length)) return "";
   if (b?.["kind"] === "heading") {
     const m = NUM_HEAD_RE.exec(str(b["text"]));
     if (m && !new RegExp(`^${m[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`).test(s)) {
@@ -164,12 +140,10 @@ export function normalizeTranslation(b: Dict | undefined, text: unknown): string
   }
   return s;
 }
-
 /** 译文缓存键：修正过公式的块用 tkey（id + 全文哈希），其余用 id。 */
 export function transKey(b: Dict | undefined): string {
   return str(b?.["tkey"]) || str(b?.["id"]);
 }
-
 function normalizeTranslations(data: Dict, blocks: Dict[]): Dict {
   const out: Dict = {};
   const known = new Set<string>();
@@ -190,14 +164,11 @@ function normalizeTranslations(data: Dict, blocks: Dict[]): Dict {
   }
   return out;
 }
-
 export function loadTranslations(absPath: string, lang: string, blocks: Dict[] = []): Dict {
   const raw = readJsonDict(translationPath(absPath, lang));
   return normalizeTranslations(raw, blocks);
 }
-
 // ---------------------------------------------------------------- 模型输出解析
-
 /** 从模型输出里抠出 [{i,t}]：容忍代码块与前后废话。 */
 export function parseTranslations(raw: unknown, n: number): Record<number, string> {
   let text = str(raw).trim();
@@ -232,7 +203,6 @@ export function parseTranslations(raw: unknown, n: number): Record<number, strin
   }
   return out;
 }
-
 function rawMatches(text: string, re: RegExp): RegExpExecArray[] {
   const out: RegExpExecArray[] = [];
   let m: RegExpExecArray | null;
@@ -242,15 +212,12 @@ function rawMatches(text: string, re: RegExp): RegExpExecArray[] {
   }
   return out;
 }
-
 export function placeholderList(text: unknown): string[] {
   return Array.from(str(text).matchAll(/⟦F\d+⟧/g)).map((m) => m[0]).sort();
 }
-
 const CJK_RE = /[\u3400-\u9fff]/;
 const META_DST_RE = /根据原文|这句话|本段译文|译文[:：]\s*$/;
 const CITE_RE = /\[\d+(?:\s*[-,–]\s*\d+)*\]|\(\d+(?:\.\d+)+\)|(?:Theorem|Lemma|Corollary|Remark|Proposition)\s+\d+(?:\.\d+)*/i;
-
 /** 硬校验：空译文 / 占位符不一致 / 回显英文 / 解释性废话 / 长度异常。 */
 export function validateTranslation(src: unknown, dst: unknown, lang: string): string {
   const s = str(src);
@@ -269,7 +236,6 @@ export function validateTranslation(src: unknown, dst: unknown, lang: string): s
   if (Array.from(s).length >= 40 && (ratio < 0.22 || ratio > 3.5)) return "length";
   return "";
 }
-
 /** 软校验：数字 / 引用编号丢失。只记录，不重试。 */
 function softIssues(src: unknown, dst: unknown): string[] {
   const s = str(src);
@@ -283,7 +249,6 @@ function softIssues(src: unknown, dst: unknown): string[] {
   }
   return bad.slice(0, 4);
 }
-
 /**
  * 公式 / 符号块：几乎全是变量与运算符、没有可翻译的英文词。
  * 这类块保留原页，不送翻译，否则会被“未翻译”校验反复重试。
@@ -300,7 +265,6 @@ export function isMathOnlyText(text: unknown): boolean {
   const words = s.match(/[A-Za-z]{3,}/g) ?? [];
   return words.length <= 1 && ratio < 0.8;
 }
-
 function alreadyTarget(text: unknown, lang: string): boolean {
   const t = str(text);
   if (!t.trim()) return true;
@@ -310,19 +274,15 @@ function alreadyTarget(text: unknown, lang: string): boolean {
   }
   return false;
 }
-
 // ---------------------------------------------------------------- 章节 / 术语
-
 function srcOf(b: Dict): string {
   return str(b["ttext"] ?? b["text"]);
 }
-
 function isTextKind(kind: unknown): boolean {
   const k = str(kind);
   // TS 解析器只产出 paragraph；对齐 Python 的 text / list 口径
   return k === "text" || k === "paragraph" || k === "list";
 }
-
 /** 块 → 所属章节标题；返回章节列表与 block_id → 章节标题。 */
 function sectionMap(blocks: Dict[]): { sections: Dict[]; mapping: Map<string, string> } {
   const sections: Dict[] = [];
@@ -340,16 +300,13 @@ function sectionMap(blocks: Dict[]): { sections: Dict[]; mapping: Map<string, st
   }
   return { sections, mapping };
 }
-
 function docTitle(blocks: Dict[]): string {
   for (const b of blocks) {
     if (b["kind"] === "heading" && str(b["text"]).trim()) return str(b["text"]).trim();
   }
   return "";
 }
-
 const ABSTRACT_RE = /^(?:abstract|摘要)\b/i;
-
 /** 摘要正文（最多 limit 字），给每批翻译提供术语与语气参考。 */
 function abstractText(blocks: Dict[], limit = 700): string {
   const out: string[] = [];
@@ -362,10 +319,7 @@ function abstractText(blocks: Dict[], limit = 700): string {
       continue;
     }
     if (b["kind"] === "heading") break;
-    if (out.length && Array.from(text).length < 60
-      && /^\d+(?:\.\d+)*\.?\s+[A-Z]/.test(text)) {
-      break;
-    }
+    if (out.length && Array.from(text).length < 60 && /^\d+(?:\.\d+)*\.?\s+[A-Z]/.test(text)) break;
     if (isTextKind(b["kind"]) && text) {
       out.push(text);
       if (Array.from(out.join(" ")).length >= limit) break;
@@ -373,7 +327,6 @@ function abstractText(blocks: Dict[], limit = 700): string {
   }
   return out.join(" ").replace(/\s+/g, " ").slice(0, limit);
 }
-
 const STOPWORDS = new Set(`
 a an the and or but if then else for while of in on at to from by with without into over under
 is are was were be been being do does did done have has had having can could may might must shall
@@ -383,7 +336,6 @@ other another any all some many few several much own same different using used u
 give gives given show shows shown see sees seen let lets get gets got take takes taken
 we our you your they them he she his her i me my
 `.trim().split(/\s+/));
-
 /** 从全文抽取候选术语：频次 × 词数加权，过滤常见虚词。 */
 function termCandidates(blocks: Dict[], limit = 40): string[] {
   const cnt = new Map<string, number>();
@@ -397,8 +349,7 @@ function termCandidates(blocks: Dict[], limit = 40): string[] {
       cnt.set(word, (cnt.get(word) ?? 0) + 1);
     }
   }
-  const ranked = Array.from(cnt.entries())
-    .sort((a, b) => {
+  const ranked = Array.from(cnt.entries()).sort((a, b) => {
       const scoreA = -(a[1] * (1 + 0.6 * (a[0].split(/\s+/).length - 1)));
       const scoreB = -(b[1] * (1 + 0.6 * (b[0].split(/\s+/).length - 1)));
       return scoreA - scoreB || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
@@ -415,7 +366,6 @@ function termCandidates(blocks: Dict[], limit = 40): string[] {
   }
   return out;
 }
-
 function parseGlossary(raw: unknown): Dict[] {
   let text = str(raw).trim();
   text = text.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "");
@@ -455,34 +405,21 @@ function parseGlossary(raw: unknown): Dict[] {
   }
   return out;
 }
-
 /** 术语表对外载荷：三层合并后的术语 + 版本 + 领域。 */
 function glossaryPayload(absPath: string, lang: string, title = ""): Dict {
   const merged = mergedGlossary(absPath, lang);
   const doc = loadGlossary(absPath, lang);
   return {
-    version: GLOSSARY_VERSION,
-    lang,
-    model: modelOf(loadConfig()),
-    title: String(doc["title"] ?? "") || title,
-    domain: merged.domain,
-    terms: merged.terms,
-    glossary_version: merged.version,
-    changed_terms: merged.changed_terms,
+    version: GLOSSARY_VERSION, lang, model: modelOf(loadConfig()), title: String(doc["title"] ?? "") || title,
+    domain: merged.domain, terms: merged.terms, glossary_version: merged.version, changed_terms: merged.changed_terms,
     at: Date.now() / 1000,
   };
 }
-
 /**
  * 文档级术语表：抽取候选 → 一次模型调用生成统一译名 → 与用户 / 领域层合并。
  * 没有密钥 / 调用失败时保留已有术语，不拖垮翻译。
  */
-export async function ensureGlossary(
-  absPath: string,
-  blocks: Dict[],
-  lang: string,
-  langName = "简体中文",
-  force = false,
+export async function ensureGlossary(absPath: string, blocks: Dict[], lang: string, langName = "简体中文", force = false,
 ): Promise<Dict> {
   const cfg = loadConfig();
   const cur = loadGlossary(absPath, lang);
@@ -495,7 +432,6 @@ export async function ensureGlossary(
     }
     return glossaryPayload(absPath, lang, String(cur["title"] ?? ""));
   }
-
   const candidates = termCandidates(blocks);
   const { sections } = sectionMap(blocks);
   const domain = String(cur["domain"] ?? "").trim() || domainGuess;
@@ -514,12 +450,8 @@ export async function ensureGlossary(
         + `\n候选：${JSON.stringify(candidates.slice(0, 60))}`;
       try {
         const raw = await quickChat({
-          apiKey, apiUrl, apiModel, source: "reader", maxTokens: 2400,
-          useLight: false, timeoutSec: 90,
-          messages: [
-            { role: "system", content: sysp },
-            { role: "user", content: user },
-          ],
+          apiKey, apiUrl, apiModel, source: "reader", maxTokens: 2400, useLight: false, timeoutSec: 90, messages: [
+            { role: "system", content: sysp }, { role: "user", content: user }, ],
         });
         auto = parseGlossary(raw).map((t) => ({
           src: str(t["src"]), dst: str(t["dst"]), layer: "auto" as const,
@@ -530,15 +462,12 @@ export async function ensureGlossary(
     }
   }
   // 用户手工维护的术语优先保留；新抽取的自动术语补在下面。
-  const existingUser = (cur["terms"] as GlossaryTerm[])
-    .filter((t) => t.layer === "user" || t.locked);
+  const existingUser = (cur["terms"] as GlossaryTerm[]).filter((t) => t.layer === "user" || t.locked);
   const docTerms = mergeGlossary({ user: existingUser, auto });
   saveGlossary(absPath, lang, docTerms, { domain, title: docTitle(blocks) });
   return glossaryPayload(absPath, lang, docTitle(blocks));
 }
-
 // ---------------------------------------------------------------- 批次翻译
-
 interface TranslateCtx {
   section: string;
   sectionPath: string;
@@ -551,50 +480,37 @@ interface TranslateCtx {
   title: string;
   abstract: string;
 }
-
 /** 术语注入文本：长术语优先（mergeGlossary 已排序）。 */
 function termLines(terms: GlossaryTerm[]): string {
   return terms.map((t) => `- ${t.src} → ${t.dst}`).join("\n");
 }
-
 /** 锁定 / 用户 / 领域术语都是硬约束；自动抽取术语只做提示与软告警。 */
 function hardTerms(ctx: TranslateCtx): GlossaryTerm[] {
-  return ctx.allTerms.filter(
-    (t) => t.locked || t.layer === "user" || t.layer === "domain",
-  );
+  return ctx.allTerms.filter((t) => t.locked || t.layer === "user" || t.layer === "domain",);
 }
-
 function hardIssues(b: Dict, dstText: string, ctx: TranslateCtx): ValidateIssue[] {
   return validateBlock({
     src: srcOf(b), dst: dstText, lang: ctx.lang, block: b, terms: hardTerms(ctx),
   }).filter((it) => it.hard);
 }
-
-async function translateOne(
-  b: Dict, langName: string, cfg: Dict, ctx: TranslateCtx, issues: ValidateIssue[] = [],
+async function translateOne(b: Dict, langName: string, cfg: Dict, ctx: TranslateCtx, issues: ValidateIssue[] = [],
 ): Promise<string> {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   let sysp = TRANSLATE_ONE_SYS;
-  if (ctx.glossary.length) {
-    sysp += "\n术语表（必须遵守）：\n" + termLines(ctx.glossary);
-  }
+  if (ctx.glossary.length) sysp += "\n术语表（必须遵守）：\n" + termLines(ctx.glossary);
   if (ctx.title) sysp += `\n论文标题：${ctx.title.slice(0, 200)}`;
   if (ctx.abstract) sysp += `\n摘要参考（不要翻译）：${ctx.abstract.slice(0, 400)}`;
   if (ctx.sectionPath) sysp += `\n章节路径：${ctx.sectionPath}`;
   if (ctx.relations) sysp += `\n关联对象：\n${ctx.relations.slice(0, 700)}`;
   if (issues.length) {
     sysp += "\n\n" + repairPrompt(issues);
-    const missing = issues.filter((it) => it.code === "term_miss")
-      .map((it) => String(it.detail ?? "")).filter(Boolean);
+    const missing = issues.filter((it) => it.code === "term_miss").map((it) => String(it.detail ?? "")).filter(Boolean);
     if (missing.length) sysp += "\n术语必须使用：\n- " + missing.join("\n- ");
   }
   const src = srcOf(b);
   const raw = await quickChat({
-    apiKey, apiUrl, apiModel, source: "reader",
-    maxTokens: Math.min(3000, Math.max(400, Array.from(src).length * 2)),
-    useLight: false, timeoutSec: 90,
-    messages: [
-      { role: "system", content: sysp },
+    apiKey, apiUrl, apiModel, source: "reader", maxTokens: Math.min(3000, Math.max(400, Array.from(src).length * 2)),
+    useLight: false, timeoutSec: 90, messages: [{ role: "system", content: sysp },
       { role: "user", content: `翻译成${langName}（保留 ⟦F1⟧ 占位符）：\n${src}` },
     ],
   });
@@ -602,17 +518,12 @@ async function translateOne(
   if (!t || t.startsWith('{"') || t.startsWith('[{"')) return "";
   return t;
 }
-
 /** 翻译一批段落，返回 {block_id: 译文}；失败走三级回退。 */
-async function translateBatch(
-  blocks: Dict[], langName: string, cfg: Dict, ctx: TranslateCtx,
-): Promise<Dict> {
+async function translateBatch(blocks: Dict[], langName: string, cfg: Dict, ctx: TranslateCtx,): Promise<Dict> {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   const items = blocks.map((b, i) => ({ i: i + 1, t: srcOf(b) }));
   let sysp = TRANSLATE_SYS;
-  if (ctx.glossary.length) {
-    sysp += "\n\n术语表（必须逐条遵守，译名要一致）：\n" + termLines(ctx.glossary);
-  }
+  if (ctx.glossary.length) sysp += "\n\n术语表（必须逐条遵守，译名要一致）：\n" + termLines(ctx.glossary);
   if (ctx.title) sysp += `\n\n论文标题：${ctx.title.slice(0, 200)}`;
   if (ctx.abstract) sysp += `\n\n摘要（只用于统一术语与语气，不要翻译）：\n${ctx.abstract.slice(0, 600)}`;
   if (ctx.sectionPath) sysp += `\n\n章节路径：${ctx.sectionPath}`;
@@ -625,12 +536,8 @@ async function translateBatch(
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel, source: "reader", maxTokens: need,
-      useLight: false, timeoutSec: 120,
-      messages: [
-        { role: "system", content: sysp },
-        { role: "user", content: prompt },
-      ],
+      apiKey, apiUrl, apiModel, source: "reader", maxTokens: need, useLight: false, timeoutSec: 120, messages: [
+        { role: "system", content: sysp }, { role: "user", content: prompt }, ],
     });
   } catch (e) {
     console.log(`[阅读器] 批翻译失败，转逐段重试：${(e as Error).message}`);
@@ -666,11 +573,8 @@ async function translateBatch(
     if (ctx.sectionPath) syspOne += `\n章节路径：${ctx.sectionPath}`;
     try {
       const rawOne = await quickChat({
-        apiKey, apiUrl, apiModel, source: "reader",
-        maxTokens: Math.min(3000, Math.max(400, Array.from(src).length * 2)),
-        useLight: false, timeoutSec: 90,
-        messages: [
-          { role: "system", content: syspOne },
+        apiKey, apiUrl, apiModel, source: "reader", maxTokens: Math.min(3000, Math.max(400, Array.from(src).length * 2)),
+        useLight: false, timeoutSec: 90, messages: [{ role: "system", content: syspOne },
           { role: "user", content: `翻译成${langName}：\n${src}` },
         ],
       });
@@ -682,12 +586,8 @@ async function translateBatch(
   }
   return out;
 }
-
-function batchCtx(
-  batch: Dict[], corpus: Dict[], pos: Map<string, number>,
-  sec: Map<string, string>, terms: GlossaryTerm[], lang: string,
-  byId: Map<string, Dict>,
-): TranslateCtx {
+function batchCtx(batch: Dict[], corpus: Dict[], pos: Map<string, number>,
+  sec: Map<string, string>, terms: GlossaryTerm[], lang: string, byId: Map<string, Dict>,): TranslateCtx {
   const i0 = pos.get(str(batch[0]?.["id"])) ?? -1;
   let prev = "";
   for (let j = i0 - 1; j >= 0; j -= 1) {
@@ -728,22 +628,13 @@ function batchCtx(
   }
   const batchText = batch.map((b) => srcOf(b)).join("\n");
   return {
-    section,
-    sectionPath: path.join(" > ") || section,
-    neighbor: prev,
-    next,
-    relations: rel.join("\n"),
-    glossary: selectTerms(terms, batchText, 1600),
-    allTerms: terms,
-    lang,
-    title: docTitle(corpus),
+    section, sectionPath: path.join(" > ") || section, neighbor: prev, next, relations: rel.join("\n"),
+    glossary: selectTerms(terms, batchText, 1600), allTerms: terms, lang, title: docTitle(corpus),
     abstract: abstractText(corpus),
   };
 }
-
 /** 简易并发池：默认并发数由配置控制，任务取消后不再领新批。 */
-async function runPool<T>(
-  items: T[], workers: number, fn: (item: T) => Promise<void>, cancelled: () => boolean,
+async function runPool<T>(items: T[], workers: number, fn: (item: T) => Promise<void>, cancelled: () => boolean,
 ): Promise<void> {
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -758,23 +649,16 @@ async function runPool<T>(
   const n = Math.max(1, Math.min(workers, items.length));
   await Promise.all(Array.from({ length: n }, () => worker()));
 }
-
 interface StartTranslateResult {
   jobId: string;
   total: number;
 }
-
 /**
  * 启动（或复用）翻译任务。
  * blocks = 本次范围（可按页过滤）；allBlocks = 全文，用于章节结构与术语表。
  */
-export async function startTranslate(
-  absPath: string,
-  blocks: Dict[],
-  lang: string,
-  langName: string,
-  opts: { force?: boolean; forceStale?: boolean; allBlocks?: Dict[] } = {},
-): Promise<StartTranslateResult> {
+export async function startTranslate(absPath: string, blocks: Dict[], lang: string, langName: string,
+  opts: { force?: boolean; forceStale?: boolean; allBlocks?: Dict[] } = {},): Promise<StartTranslateResult> {
   gcJobs();
   const docId = docKey(absPath);
   const runningId = ACTIVE.get(docId);
@@ -802,7 +686,6 @@ export async function startTranslate(
   const merged = mergedGlossary(absPath, lang);
   terms = merged.terms;
   const stamp = merged.version;
-
   // 术语版本变化时只重译受影响的块：优先用 saveGlossary 记录的 changed_terms；
   // 没有记录（领域包 / 用户全局术语变化）时退回「包含任一术语的块」。
   const stale = new Set<string>();
@@ -821,14 +704,10 @@ export async function startTranslate(
       }
     }
   }
-
-  const todo = blocks.filter((b) => srcOf(b).trim()
-    && !SKIP_KINDS.has(str(b["kind"]))
-    && !isMathOnlyText(srcOf(b))
-    && !alreadyTarget(srcOf(b), lang)
+  const todo = blocks.filter((b) => srcOf(b).trim() && !SKIP_KINDS.has(str(b["kind"]))
+    && !isMathOnlyText(srcOf(b)) && !alreadyTarget(srcOf(b), lang)
     && (opts.force || stale.has(str(b["id"])) || !str(cache[transKey(b)]).trim()));
-  const skipped = blocks.filter((b) => SKIP_KINDS.has(str(b["kind"]))
-    || isMathOnlyText(srcOf(b))).length;
+  const skipped = blocks.filter((b) => SKIP_KINDS.has(str(b["kind"])) || isMathOnlyText(srcOf(b))).length;
   const jid = `rd_${Date.now()}_${randomBytes(3).toString("hex")}`;
   const job: ReaderJob = {
     id: jid, doc: docId, done: false, cancel: false, ts: Date.now() / 1000,
@@ -844,7 +723,6 @@ export async function startTranslate(
     return { jobId: jid, total: 0 };
   }
   emit(job, { type: "queued", total: todo.length, skipped });
-
   // 同章节连续段落成一批；跨章节一律切开，保证模型知道自己在翻哪一节
   const batches: Dict[][] = [];
   let cur: Dict[] = [];
@@ -866,7 +744,6 @@ export async function startTranslate(
     curSec = sec;
   }
   if (cur.length) batches.push(cur);
-
   const workers = (() => {
     const n = Math.trunc(Number(cfg["reader_translate_parallel"] ?? 3));
     return Number.isFinite(n) ? Math.max(1, Math.min(4, n)) : 3;
@@ -875,14 +752,12 @@ export async function startTranslate(
   corpus.forEach((b, i) => { if (b["id"]) pos.set(str(b["id"]), i); });
   const byId = new Map<string, Dict>();
   corpus.forEach((b) => { if (b["id"]) byId.set(str(b["id"]), b); });
-
   void (async () => {
     let ok = 0;
     let failed = 0;
     const store: Dict = { ...cache };
     const writeCache = (): void => {
-      writeJsonDict(cachePath, {
-        ...store,
+      writeJsonDict(cachePath, {...store,
         __meta: { __glossary: stamp, domain: merged.domain, at: Date.now() / 1000 },
       });
     };
@@ -895,8 +770,7 @@ export async function startTranslate(
         } catch (e) {
           failed += batch.length;
           emit(job, {
-            type: "error", message: str((e as Error).message).slice(0, 300),
-            ids: batch.map((b) => b["id"]),
+            type: "error", message: str((e as Error).message).slice(0, 300), ids: batch.map((b) => b["id"]),
           });
           return;
         }
@@ -932,6 +806,5 @@ export async function startTranslate(
       if (ACTIVE.get(docId) === jid) ACTIVE.delete(docId);
     }
   })();
-
   return { jobId: jid, total: todo.length };
 }

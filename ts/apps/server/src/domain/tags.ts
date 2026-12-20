@@ -11,7 +11,6 @@
  */
 const MAX_TAGS = 20;
 const MAX_TAG_LEN = 40;
-
 export function tagList(input: unknown, maxTags = MAX_TAGS, maxLen = MAX_TAG_LEN): string[] {
   let raw: string[];
   if (Array.isArray(input)) {
@@ -30,17 +29,14 @@ export function tagList(input: unknown, maxTags = MAX_TAGS, maxLen = MAX_TAG_LEN
   }
   return out;
 }
-
 /** 任务 / 模板的存储格式：逗号分隔。 */
 export function normalizeTags(input: unknown, maxTags = MAX_TAGS, maxLen = MAX_TAG_LEN): string {
   return tagList(input, maxTags, maxLen).join(",");
 }
-
 /** LIKE 模式转义（配合 SQL 的 ESCAPE '\'）。 */
 function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (m) => "\\" + m);
 }
-
 /** 精确标签匹配的 LIKE 参数：',a,b,' LIKE '%,tag,%'。 */
 export function exactTagPattern(input: unknown): string {
   const tag = String(input ?? "").trim();

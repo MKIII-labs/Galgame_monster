@@ -20,9 +20,9 @@ mkdirSync(dataDir, { recursive: true });
 
 const PRESETS = ["asset-pipeline", "code-review", "coding-discipline", "commit-pr",
   "computer-use", "data-analysis", "de-ai-flavor", "debug-helper", "decision-compare", "doc-digest",
-  "html-report", "note-for-learning", "read-before-write", "repo-onboarding", "safe-refactor",
-  "security-review", "spec-clarify", "study-coach", "translate", "verify-first", "visual-restore",
-  "workflow-orchestrator", "writing-polish"];
+  "html-report", "in-your-own-words", "note-for-learning", "read-before-write", "reframe",
+  "repo-onboarding", "safe-refactor", "security-review", "study-coach", "translate", "verify-first",
+  "visual-restore", "workflow-orchestrator"];
 
 writeFileSync(resolve(dataDir, "config.json"), JSON.stringify({
   chat_context_limit: 128000,

@@ -6,40 +6,32 @@
          markdown.js（safeRenderMarkdown）、全局 api / toast。
    ============================================================ */
 'use strict';
-
 const WORK_AI = {
-  tab: 'plan',
-  bound: false,
+  tab: 'plan', bound: false,
   plan: null,            // { ok, ai, plan:{focus,blocks,note}, message }
-  planBusy: false,
-  planApplied: new Set(),
+  planBusy: false, planApplied: new Set(),
   breakdown: null,       // { taskId, title, ai, steps, note, message }
   breakdownBusy: false,
   review: null,          // { ai, markdown, message }
   reviewBusy: false,
 };
-
 function workAiEl(id) { return document.getElementById(id); }
-
 function workAiEsc(s) {
   if (typeof escapeHtml === 'function') return escapeHtml(String(s == null ? '' : s));
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-
 function workAiToday() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
-
 function workAiSetStatus(text, tone) {
   const el = workAiEl('work-ai-status');
   if (!el) return;
   el.textContent = text;
   el.className = tone || '';
 }
-
 function workAiBtn(text, cls, fn) {
   const b = document.createElement('button');
   b.type = 'button';
@@ -48,28 +40,23 @@ function workAiBtn(text, cls, fn) {
   b.onclick = fn;
   return b;
 }
-
 function workAiSkeleton(text) {
   const d = document.createElement('div');
   d.innerHTML = gmLoadingHtml(text, 'work-ai-loading');
   return d.firstChild;
 }
-
 function workAiSection(title, extra) {
   const box = document.createElement('div');
   box.className = 'work-ai-sect';
   if (title) {
     const head = document.createElement('div');
     head.className = 'work-ai-sect-head';
-    head.innerHTML = '<b>' + workAiEsc(title) + '</b>' +
-      (extra ? '<span>' + workAiEsc(extra) + '</span>' : '');
+    head.innerHTML = '<b>' + workAiEsc(title) + '</b>' + (extra ? '<span>' + workAiEsc(extra) + '</span>' : '');
     box.appendChild(head);
   }
   return box;
 }
-
 /* ---------------- 概览 / 下一步 ---------------- */
-
 function workAiRenderOverview() {
   const set = (id, v) => { const el = workAiEl(id); if (el) el.textContent = String(v); };
   const now = Date.now() / 1000;
@@ -78,8 +65,7 @@ function workAiRenderOverview() {
     const t = Number(e.occurrence_at || 0);
     return t >= start && t < start + 86400;
   });
-  const open = (WORK.tasks || []).filter((t) =>
-    ['pending', 'running', 'paused', 'failed'].includes(t.status));
+  const open = (WORK.tasks || []).filter((t) => ['pending', 'running', 'paused', 'failed'].includes(t.status));
   const running = open.filter((t) => t.status === 'running');
   const overdue = open.filter((t) => Number(t.due_at || 0) > 0 && Number(t.due_at || 0) < now);
   set('work-m-today', todayEvents.length);
@@ -94,14 +80,12 @@ function workAiRenderOverview() {
   else if (running.length) note.textContent = '正在推进 ' + running.length + ' 个任务。';
   else note.textContent = '让 AI 帮你安排今天';
 }
-
 function workAiRenderFocus() {
   const box = workAiEl('work-focus-list');
   const sub = workAiEl('work-focus-sub');
   if (!box) return;
   const now = Date.now() / 1000;
-  const open = (WORK.tasks || []).filter((t) =>
-    ['pending', 'running', 'paused', 'failed'].includes(t.status));
+  const open = (WORK.tasks || []).filter((t) => ['pending', 'running', 'paused', 'failed'].includes(t.status));
   let items = [];
   const plan = WORK_AI.plan && WORK_AI.plan.plan;
   let label = '';
@@ -137,18 +121,14 @@ function workAiRenderFocus() {
     row.className = 'work-focus-row';
     const main = document.createElement('div');
     main.className = 'work-focus-main';
-    main.innerHTML = '<b>' + workAiEsc(t.title) + '</b>' +
-      (why ? '<span>' + workAiEsc(why) + '</span>' : '') +
+    main.innerHTML = '<b>' + workAiEsc(t.title) + '</b>' + (why ? '<span>' + workAiEsc(why) + '</span>' : '') +
       (Number(t.due_at || 0) > 0 && Number(t.due_at) < now
         ? '<em>已逾期</em>' : '');
     const hasAuto = workTaskHasAutoStep(t);
     const goLabel = t.status === 'running' ? '继续'
       : (!hasAuto ? '处理'
         : (t.status === 'paused' ? '继续' : (t.status === 'failed' ? '重试' : '开始')));
-    const go = workAiBtn(
-      goLabel,
-      hasAuto && t.status !== 'running' ? 'small primary' : 'small',
-      async (e) => {
+    const go = workAiBtn(goLabel, hasAuto && t.status !== 'running' ? 'small primary' : 'small', async (e) => {
         e.stopPropagation();
         // 手动步骤 / 等待确认的步骤不能靠 resume 自动推进：直接打开任务详情让用户处理
         if (t.status === 'running' || !hasAuto) { workOpenTask(t.id); return; }
@@ -172,9 +152,7 @@ function workAiRenderFocus() {
     box.appendChild(row);
   });
 }
-
 /* ---------------- 计划 ---------------- */
-
 async function workAiLoadPlan() {
   if (WORK_AI.planBusy) return;
   WORK_AI.planBusy = true;
@@ -198,7 +176,6 @@ async function workAiLoadPlan() {
   workAiRenderFocus();
   workAiRenderOverview();
 }
-
 function workAiRenderPlan() {
   const body = workAiEl('work-ai-body');
   const foot = workAiEl('work-ai-foot');
@@ -211,9 +188,7 @@ function workAiRenderPlan() {
   if (!WORK_AI.plan) {
     const intro = document.createElement('div');
     intro.className = 'work-ai-intro';
-    intro.innerHTML = '<b>把今天交给 AI 安排</b>'
-      + '<p>它会读今天的日程和未完成任务，给出 1–3 个优先项和可选时间块；'
-      + '你勾选后才写入日程。</p>';
+    intro.innerHTML = '<b>把今天交给 AI 安排</b><p>它会读今天的日程和未完成任务，给出 1–3 个优先项和可选时间块；你勾选后才写入日程。</p>';
     body.appendChild(intro);
     foot.appendChild(workAiBtn('生成今日计划', 'primary', workAiLoadPlan));
     return;
@@ -223,7 +198,6 @@ function workAiRenderPlan() {
   badge.className = 'work-ai-badge ' + (WORK_AI.plan.ai ? 'ai' : 'local');
   badge.textContent = WORK_AI.plan.ai ? 'AI 建议' : '本地建议';
   body.appendChild(badge);
-
   if (Array.isArray(p.focus) && p.focus.length) {
     const sec = workAiSection('优先推进');
     p.focus.forEach((f) => {
@@ -239,7 +213,6 @@ function workAiRenderPlan() {
     });
     body.appendChild(sec);
   }
-
   const blocks = Array.isArray(p.blocks) ? p.blocks : [];
   if (blocks.length) {
     const sec = workAiSection('建议时间块', '勾选后加入今日日程');
@@ -261,7 +234,6 @@ function workAiRenderPlan() {
     });
     body.appendChild(sec);
   }
-
   if (p.note) {
     const note = document.createElement('div');
     note.className = 'work-ai-note';
@@ -274,7 +246,6 @@ function workAiRenderPlan() {
     msg.textContent = WORK_AI.plan.message;
     body.appendChild(msg);
   }
-
   const pending = blocks.filter((b, i) => !WORK_AI.planApplied.has(i)).length;
   if (pending) {
     foot.appendChild(workAiBtn('加入今日日程（' + pending + '）', 'primary', workAiApplyPlan));
@@ -286,10 +257,8 @@ function workAiRenderPlan() {
   }
   foot.appendChild(workAiBtn('重新生成', 'ghost', workAiLoadPlan));
 }
-
 async function workAiApplyPlan() {
-  const boxes = Array.prototype.slice.call(
-    document.querySelectorAll('#work-ai-body [data-block]:checked'));
+  const boxes = Array.prototype.slice.call(document.querySelectorAll('#work-ai-body [data-block]:checked'));
   if (!boxes.length) { toast('先勾选要加入日程的时间块'); return; }
   const blocks = (WORK_AI.plan && WORK_AI.plan.plan && WORK_AI.plan.plan.blocks) || [];
   const date = workAiToday();
@@ -300,16 +269,12 @@ async function workAiApplyPlan() {
     if (!b) continue;
     // 同一天同一时间已经有同名日程：不重复创建
     const startTs = new Date(date + 'T' + b.start).getTime() / 1000;
-    const dup = (WORK.events || []).some((e) =>
-      Math.abs(Number(e.occurrence_at || 0) - startTs) < 60
+    const dup = (WORK.events || []).some((e) => Math.abs(Number(e.occurrence_at || 0) - startTs) < 60
       && String(e.title || '') === b.title);
     if (dup) { skipped++; continue; }
     try {
       const r = await api('/api/calendar/events', {
-        op: 'create', title: b.title,
-        start_at: date + ' ' + b.start,
-        end_at: date + ' ' + b.end,
-        remind_before: 5,
+        op: 'create', title: b.title, start_at: date + ' ' + b.start, end_at: date + ' ' + b.end, remind_before: 5,
         notes: b.task_id ? '来自 AI 今日计划' : '',
       });
       if (r && r.ok) {
@@ -331,9 +296,7 @@ async function workAiApplyPlan() {
     toast('没有加入任何时间块，请检查时间是否冲突', 'error');
   }
 }
-
 /* ---------------- 任务拆解 ---------------- */
-
 function workAiBreakdown(taskId) {
   const t = (WORK.tasks || []).find((x) => x.id === taskId);
   WORK_AI.tab = 'breakdown';
@@ -343,7 +306,6 @@ function workAiBreakdown(taskId) {
     workAiLoadBreakdown({ task_id: t.id, title: t.title, intent: t.intent || '' });
   }
 }
-
 async function workAiLoadBreakdown(payload) {
   if (WORK_AI.breakdownBusy) return;
   WORK_AI.breakdownBusy = true;
@@ -365,7 +327,6 @@ async function workAiLoadBreakdown(payload) {
   workAiSetStatus(r.ai ? 'AI 建议 · 由你确认后写入' : '本地建议 · 模型不可用', r.ai ? 'ok' : 'warn');
   workAiRender();
 }
-
 function workAiRenderBreakdown() {
   const body = workAiEl('work-ai-body');
   const foot = workAiEl('work-ai-foot');
@@ -383,8 +344,7 @@ function workAiRenderBreakdown() {
     sel.className = 'work-input';
     sel.id = 'work-ai-task';
     sel.innerHTML = '<option value="">选择任务…</option>' + (WORK.tasks || [])
-      .filter((t) => !['done', 'canceled'].includes(t.status))
-      .slice(0, 60)
+      .filter((t) => !['done', 'canceled'].includes(t.status)).slice(0, 60)
       .map((t) => '<option value="' + workAiEsc(t.id) + '">'
         + workAiEsc(t.title) + '</option>').join('');
     sec.appendChild(sel);
@@ -395,7 +355,6 @@ function workAiRenderBreakdown() {
       workAiLoadBreakdown({ task_id: t.id, title: t.title, intent: t.intent || '' });
     }));
     body.appendChild(sec);
-
     const sec2 = workAiSection('拆一个新任务');
     const title = document.createElement('input');
     title.className = 'work-input';
@@ -416,12 +375,10 @@ function workAiRenderBreakdown() {
     body.appendChild(sec2);
     return;
   }
-
   const badge = document.createElement('div');
   badge.className = 'work-ai-badge ' + (bd.ai ? 'ai' : 'local');
   badge.textContent = (bd.ai ? 'AI 拆解' : '本地拆解') + ' · ' + bd.title;
   body.appendChild(badge);
-
   const sec = workAiSection('可执行步骤', '勾选后追加');
   bd.steps.forEach((s, i) => {
     const row = document.createElement('label');
@@ -443,12 +400,9 @@ function workAiRenderBreakdown() {
     note.textContent = bd.note;
     body.appendChild(note);
   }
-
   const apply = () => {
-    const picked = Array.prototype.slice.call(
-      document.querySelectorAll('#work-ai-body [data-step]:checked'))
-      .map((cb) => bd.steps[Number(cb.dataset.step)])
-      .filter(Boolean);
+    const picked = Array.prototype.slice.call(document.querySelectorAll('#work-ai-body [data-step]:checked'))
+      .map((cb) => bd.steps[Number(cb.dataset.step)]).filter(Boolean);
     if (!picked.length) { toast('至少勾选一个步骤'); return; }
     if (bd.taskId) workAiAppendSteps(bd.taskId, picked);
     else workOpenTaskDialog({ name: 'AI 拆解', title: bd.title, steps: picked });
@@ -459,7 +413,6 @@ function workAiRenderBreakdown() {
     workAiRender();
   }));
 }
-
 async function workAiAppendSteps(taskId, steps) {
   let ok = 0;
   for (const title of steps) {
@@ -477,9 +430,7 @@ async function workAiAppendSteps(taskId, steps) {
     toast('步骤没有追加成功', 'error');
   }
 }
-
 /* ---------------- 复盘 ---------------- */
-
 async function workAiLoadReview(days) {
   if (WORK_AI.reviewBusy) return;
   WORK_AI.reviewBusy = true;
@@ -499,7 +450,6 @@ async function workAiLoadReview(days) {
   workAiSetStatus(r.ai ? 'AI 复盘 · 只读' : '本地复盘 · 模型不可用', r.ai ? 'ok' : 'warn');
   workAiRender();
 }
-
 function workAiRenderReview() {
   const body = workAiEl('work-ai-body');
   const foot = workAiEl('work-ai-foot');
@@ -512,8 +462,7 @@ function workAiRenderReview() {
   if (!WORK_AI.review) {
     const intro = document.createElement('div');
     intro.className = 'work-ai-intro';
-    intro.innerHTML = '<b>近 7 天工作复盘</b>'
-      + '<p>AI 会读任务完成数、专注时长、逾期与标签分布，写一份「进展 / 卡点 / 下一步」。</p>';
+    intro.innerHTML = '<b>近 7 天工作复盘</b><p>AI 会读任务完成数、专注时长、逾期与标签分布，写一份「进展 / 卡点 / 下一步」。</p>';
     body.appendChild(intro);
     foot.appendChild(workAiBtn('生成复盘', 'primary', () => workAiLoadReview(7)));
     foot.appendChild(workAiBtn('近 14 天', 'ghost', () => workAiLoadReview(14)));
@@ -524,7 +473,6 @@ function workAiRenderReview() {
   badge.textContent = (WORK_AI.review.ai ? 'AI 复盘' : '本地复盘')
     + ' · 近 ' + (WORK_AI.review.days || 7) + ' 天';
   body.appendChild(badge);
-
   const md = document.createElement('div');
   md.className = 'work-ai-markdown';
   if (typeof safeRenderMarkdown === 'function') {
@@ -533,7 +481,6 @@ function workAiRenderReview() {
     md.innerHTML = workAiEsc(WORK_AI.review.markdown || '').replace(/\n/g, '<br>');
   }
   body.appendChild(md);
-
   if (WORK_AI.review.message) {
     const note = document.createElement('div');
     note.className = 'work-ai-note warn';
@@ -547,9 +494,7 @@ function workAiRenderReview() {
   }));
   foot.appendChild(workAiBtn('重新生成', 'ghost', () => workAiLoadReview(WORK_AI.review.days || 7)));
 }
-
 /* ---------------- 渲染入口 / 绑定 ---------------- */
-
 function workAiSetTab(tab) {
   if (['plan', 'breakdown', 'review'].indexOf(tab) < 0) tab = 'plan';
   WORK_AI.tab = tab;
@@ -558,7 +503,6 @@ function workAiSetTab(tab) {
   });
   workAiRender();
 }
-
 function workAiRender() {
   const panel = workAiEl('work-ai-panel');
   if (!panel) return;
@@ -566,7 +510,6 @@ function workAiRender() {
   else if (WORK_AI.tab === 'review') workAiRenderReview();
   else workAiRenderPlan();
 }
-
 function workAiBind() {
   if (WORK_AI.bound) return;
   WORK_AI.bound = true;
@@ -604,12 +547,10 @@ function workAiBind() {
   const panel = workAiEl('work-ai-panel');
   if (panel && toggle && !panel.classList.contains('hidden')) toggle.classList.add('on');
 }
-
 function workAiEnter() {
   workAiBind();
   // 窄窗且用户没主动打开过：默认收起，避免三列挤爆
-  if (window.matchMedia && window.matchMedia('(max-width: 1200px)').matches
-      && !WORK_AI.keepOpen) {
+  if (window.matchMedia && window.matchMedia('(max-width: 1200px)').matches && !WORK_AI.keepOpen) {
     const panel = workAiEl('work-ai-panel');
     const t = workAiEl('work-ai-toggle');
     if (panel) panel.classList.add('hidden');
@@ -619,5 +560,4 @@ function workAiEnter() {
   workAiRenderOverview();
   workAiRenderFocus();
 }
-
 window.workAiBreakdown = workAiBreakdown;

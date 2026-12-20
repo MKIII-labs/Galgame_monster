@@ -7,15 +7,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isDir, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 /** VS Code 用户配置目录候选（含 Insiders）。 */
 function userDirs(): string[] {
   const ap = process.env.APPDATA ?? "";
   return ["Code", "Code - Insiders"].map((n) => join(ap, n, "User"));
 }
-
 /** 去掉 JSONC 的 // 与块注释和尾逗号，好让 JSON.parse 能吃。 */
 function stripJsonc(text: string): string {
   const out: string[] = [];
@@ -56,7 +53,6 @@ function stripJsonc(text: string): string {
   }
   return out.join("").replace(/,(\s*[}\]])/g, "$1");
 }
-
 /** 只读读取本机 VS Code 的设置 / 快捷键路径 / 扩展清单（不修改任何文件）。 */
 export function vscodeImportPayload(): Dict {
   let settingsPath = "";
@@ -83,7 +79,6 @@ export function vscodeImportPayload(): Dict {
     const kb = join(userDir, "keybindings.json");
     if (isFile(kb)) keybindingsPath = kb;
   }
-
   let raw: unknown = {};
   if (settingsPath && isFile(settingsPath)) {
     try {
@@ -92,13 +87,9 @@ export function vscodeImportPayload(): Dict {
       raw = {};
     }
   }
-
   // VS Code 的 settings.json 用「扁平点号键」；优先按字面键取，再按嵌套对象兜底
   const pick = (dotted: string): unknown => {
-    if (raw && typeof raw === "object" && !Array.isArray(raw)
-      && dotted in (raw as Dict)) {
-      return (raw as Dict)[dotted];
-    }
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && dotted in (raw as Dict)) return (raw as Dict)[dotted];
     let cur: unknown = raw;
     for (const part of dotted.split(".")) {
       if (!cur || typeof cur !== "object" || Array.isArray(cur)) return null;
@@ -107,7 +98,6 @@ export function vscodeImportPayload(): Dict {
     }
     return cur;
   };
-
   const settings: Dict = {};
   const fsVal = pick("editor.fontSize");
   const tsVal = pick("editor.tabSize");
@@ -127,7 +117,6 @@ export function vscodeImportPayload(): Dict {
       ? Object.keys(raw as Dict).length
       : 0;
   settings["_count"] = count;
-
   const extDir = join(homedir(), ".vscode", "extensions");
   const exts: string[] = [];
   if (isDir(extDir)) {
@@ -142,15 +131,9 @@ export function vscodeImportPayload(): Dict {
       exts.length = 0;
     }
   }
-
   return {
-    ok: true,
-    settings,
-    extensions: exts,
-    paths: {
-      settings: settingsPath || "",
-      keybindings: keybindingsPath || "",
-      extensions: isDir(extDir) ? extDir : "",
+    ok: true, settings, extensions: exts, paths: {
+      settings: settingsPath || "", keybindings: keybindingsPath || "", extensions: isDir(extDir) ? extDir : "",
     },
   };
 }

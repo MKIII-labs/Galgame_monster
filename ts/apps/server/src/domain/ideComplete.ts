@@ -6,9 +6,7 @@
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
-
 type Dict = Record<string, unknown>;
-
 const PREFIX_MAX = 6000;
 const SUFFIX_MAX = 2000;
 export const MAX_LINES = 8;
@@ -20,15 +18,12 @@ const CAND_RE = new RegExp("^[ \\t]*---CANDIDATE---[ \\t]*$", "m");
 const MIN_INTERVAL = 0.8;
 const FAIL_LIMIT = 5;
 const COOLDOWN = 60.0;
-
 const LAST = new Map<string, number>();
 const FAILS = new Map<string, number>();
 const COOLDOWN_UNTIL = new Map<string, number>();
-
 function nowSec(now?: number): number {
   return now === undefined ? Date.now() / 1000 : now;
 }
-
 /** 兼容 Python `int(x)`：数字截断、整数字符串、布尔；失败回退。 */
 function intOr(v: unknown, fallback: number): number {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
@@ -36,26 +31,17 @@ function intOr(v: unknown, fallback: number): number {
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number(v.trim());
   return fallback;
 }
-
 function trimPrefix(text: unknown, limit = PREFIX_MAX): string {
   const s = String(text ?? "");
   return limit && s.length > limit ? s.slice(-limit) : s;
 }
-
 function trimSuffix(text: unknown, limit = SUFFIX_MAX): string {
   const s = String(text ?? "");
   return limit && s.length > limit ? s.slice(0, limit) : s;
 }
-
 /** 构造 FIM 提示：光标前文 + 后文，让模型只补中间那段。 */
-export function buildMessages(
-  path: unknown,
-  language: unknown,
-  prefix: unknown,
-  suffix: unknown,
-  maxLines: unknown = MAX_LINES,
-  maxCandidates: unknown = MAX_CANDIDATES,
-): Dict[] {
+export function buildMessages(path: unknown, language: unknown, prefix: unknown, suffix: unknown,
+  maxLines: unknown = MAX_LINES, maxCandidates: unknown = MAX_CANDIDATES,): Dict[] {
   const pre = trimPrefix(prefix);
   const post = trimSuffix(suffix);
   const lines = intOr(maxLines || MAX_LINES, MAX_LINES);
@@ -68,19 +54,11 @@ export function buildMessages(
   }
   const user = `文件：${String(path ?? "")}（${String(language || "plaintext")}）`
     + `\n\n--- 光标前 ---\n${pre}\n--- 光标后 ---\n${post}`;
-  return [
-    { role: "system", content: sys },
-    { role: "user", content: user },
-  ];
+  return [{ role: "system", content: sys }, { role: "user", content: user }, ];
 }
-
 /** 把模型输出收拾成「能直接插进光标处」的一段文本。 */
-export function cleanCompletion(
-  text: unknown,
-  suffix: unknown = "",
-  maxLines: unknown = MAX_LINES,
-  maxChars: unknown = MAX_CHARS,
-): string {
+export function cleanCompletion(text: unknown, suffix: unknown = "", maxLines: unknown = MAX_LINES,
+  maxChars: unknown = MAX_CHARS,): string {
   let t = String(text ?? "").replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "");
   if (!t.trim()) return "";
   const head = t.replace(/^\s+/, "");
@@ -121,7 +99,6 @@ export function cleanCompletion(
   }
   return t.replace(/\s+$/, "");
 }
-
 /** 该会话现在能不能再发一次补全请求（间隔 + 冷却）。 */
 export function allow(sid: unknown, now?: number): boolean {
   const t = nowSec(now);
@@ -131,7 +108,6 @@ export function allow(sid: unknown, now?: number): boolean {
   LAST.set(key, t);
   return true;
 }
-
 /** 记录结果：连续失败到阈值就冷却一段时间。 */
 export function noteResult(sid: unknown, ok: boolean, now?: number): void {
   const t = nowSec(now);
@@ -148,15 +124,9 @@ export function noteResult(sid: unknown, ok: boolean, now?: number): void {
     FAILS.set(key, n);
   }
 }
-
 /** 把模型输出拆成候选列表（去空、去重、保持顺序）。 */
-export function parseCandidates(
-  raw: unknown,
-  suffix: unknown = "",
-  maxLines: unknown = MAX_LINES,
-  maxChars: unknown = MAX_CHARS,
-  limit: unknown = MAX_CANDIDATES,
-): string[] {
+export function parseCandidates(raw: unknown, suffix: unknown = "", maxLines: unknown = MAX_LINES,
+  maxChars: unknown = MAX_CHARS, limit: unknown = MAX_CANDIDATES,): string[] {
   const parts = String(raw ?? "").split(CAND_RE);
   const out: string[] = [];
   const want = Math.max(1, intOr(limit || 1, 1));
@@ -167,30 +137,20 @@ export function parseCandidates(
   }
   return out;
 }
-
 /** 清空限流状态（测试用）。 */
 export function resetThrottle(): void {
   LAST.clear();
   FAILS.clear();
   COOLDOWN_UNTIL.clear();
 }
-
 /** 请求一次补全，返回 [候选文本, 错误说明]。 */
-export async function completeCandidates(
-  path: unknown,
-  language: unknown,
-  prefix: unknown,
-  suffix: unknown,
-  maxLines: unknown = null,
-  maxCandidates: unknown = MAX_CANDIDATES,
-): Promise<[string[], string]> {
+export async function completeCandidates(path: unknown, language: unknown, prefix: unknown, suffix: unknown,
+  maxLines: unknown = null, maxCandidates: unknown = MAX_CANDIDATES,): Promise<[string[], string]> {
   const cfg = loadConfig() || {};
   if (cfg["ide_ai_complete"] === false) return [[], "已关闭 AI 补全"];
   if (!String(cfg["light_model"] ?? "").trim()) return [[], "未配置轻量模型"];
   let lines = maxLines;
-  if (lines === null || lines === undefined) {
-    lines = intOr(cfg["ide_ai_complete_max_lines"] || MAX_LINES, MAX_LINES);
-  }
+  if (lines === null || lines === undefined) lines = intOr(cfg["ide_ai_complete_max_lines"] || MAX_LINES, MAX_LINES);
   const lineLimit = Math.max(1, Math.min(40, intOr(lines || MAX_LINES, MAX_LINES)));
   let want = intOr(maxCandidates || 1, 1);
   want = Math.max(1, Math.min(MAX_CANDIDATES, want));
@@ -206,8 +166,7 @@ export async function completeCandidates(
   let raw = "";
   try {
     raw = await quickChat({
-      apiKey, apiUrl, apiModel, messages: msgs,
-      maxTokens: tok, source: "ide-complete", timeoutSec: 5,
+      apiKey, apiUrl, apiModel, messages: msgs, maxTokens: tok, source: "ide-complete", timeoutSec: 5,
       tries: 1, useCache: false, temperature: 0,
     });
   } catch (e) {

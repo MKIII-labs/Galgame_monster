@@ -9,19 +9,13 @@ import { basename, join } from "node:path";
 import { toolError, READ_REQUIRED, STALE_VERSION } from "./protocol.ts";
 import { SandboxError, realPath, relPath, resolvePath } from "./sandbox.ts";
 import { isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
 type Ver = string;
-
 const READ_STATE = new Map<string, Ver>();
 const READ_STATE_MAX = 4096;
-
-const READ_BEFORE_WRITE = new Set([
-  "write_file", "edit_file", "multi_edit", "apply_patch", "notebook_edit",
+const READ_BEFORE_WRITE = new Set(["write_file", "edit_file", "multi_edit", "apply_patch", "notebook_edit",
   // 这三个也会覆盖已有文件：复制 / 下载 / 恢复历史版本
-  "copy_file", "download_file", "recover_file",
-]);
-
+  "copy_file", "download_file", "recover_file", ]);
 /** 写入工具最终落在哪个路径（copy_file 的目标是 to，且可能是目录）。 */
 function targetPath(sandbox: unknown, name: string, args: Dict): string {
   let p: string;
@@ -43,7 +37,6 @@ function targetPath(sandbox: unknown, name: string, args: Dict): string {
   }
   return p;
 }
-
 function fileVer(p: string): Ver | null {
   try {
     const st = statSync(p);
@@ -52,11 +45,9 @@ function fileVer(p: string): Ver | null {
     return null;
   }
 }
-
 function stateKey(sandbox: unknown, p: string): string {
   return `${realPath(String(sandbox ?? ""))}\u0000${p}`;
 }
-
 export function rememberRead(sandbox: unknown, p: string): void {
   // 与 checkReadBeforeWrite 的 resolvePath 保持同一路径形态：
   // CI 的临时目录可能是 8.3 短路径（RUNNER~1），不归一化会导致读过的文件仍被判为未读。
@@ -72,13 +63,8 @@ export function rememberRead(sandbox: unknown, p: string): void {
     READ_STATE.delete(first);
   }
 }
-
 /** 覆盖已有文件前必须读过；读过但文件变了则要求重读。返回错误文本或空串。 */
-export function checkReadBeforeWrite(
-  sandbox: unknown,
-  name: string,
-  args: Dict,
-): string {
+export function checkReadBeforeWrite(sandbox: unknown, name: string, args: Dict,): string {
   if (!READ_BEFORE_WRITE.has(name)) return "";
   const p = targetPath(sandbox, name, args);
   if (!p || !isFile(p)) return "";

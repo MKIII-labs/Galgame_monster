@@ -1,12 +1,10 @@
 /* 工作台 · misc
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 function workSceneName(id) {
   const hit = (WORK.scenes || []).find((s) => s.id === id);
   return hit ? hit.name : (id || '通用');
 }
-
 async function workLoadScene() {
   const sid = (state.sessions && state.sessions.current) || '';
   try {
@@ -27,7 +25,6 @@ async function workLoadScene() {
     sel.value = WORK.scene;
   } catch (e) { /* 场景不是关键路径，失败不影响工作台 */ }
 }
-
 async function workSetScene(scene) {
   const sid = (state.sessions && state.sessions.current) || '';
   try {
@@ -39,7 +36,6 @@ async function workSetScene(scene) {
     toastErr('切换场景失败', e);
   }
 }
-
 async function workOpenMemory(query, includeMirror) {
   const q = typeof query === 'string' ? query : '';
   const withMirror = !!includeMirror;
@@ -54,14 +50,10 @@ async function workOpenMemory(query, includeMirror) {
   }
   if (!r.ok) { toast(r.error || '加载失败', 'error'); return; }
   const stats = r.stats || {};
-
   workOpenDialog('记忆', (body) => {
-    const by = Object.entries(stats.by_source || {})
-      .map(([k, v]) => k + ' ' + v).join(' / ');
-    body.appendChild(workElNew('div', 'work-hint',
-      '共 ' + (stats.total || 0) + ' 条' + (by ? ' · ' + by : '')));
-    body.appendChild(workElNew('div', 'work-hint',
-      '这里只做全局搜索；编辑画像 / 知识库 / 笔记请走侧栏对应入口。'));
+    const by = Object.entries(stats.by_source || {}).map(([k, v]) => k + ' ' + v).join(' / ');
+    body.appendChild(workElNew('div', 'work-hint', '共 ' + (stats.total || 0) + ' 条' + (by ? ' · ' + by : '')));
+    body.appendChild(workElNew('div', 'work-hint', '这里只做全局搜索；编辑画像 / 知识库 / 笔记请走侧栏对应入口。'));
     const openWs = workElNew('button', 'work-btn ghost', '打开知识库工作区');
     openWs.title = '在本会话记忆 / 用户画像 / 通用知识库里查看与编辑';
     openWs.onclick = () => {
@@ -69,7 +61,6 @@ async function workOpenMemory(query, includeMirror) {
       if (typeof openKbModal === 'function') openKbModal('session');
     };
     body.appendChild(openWs);
-
     const mirror = document.createElement('input');
     mirror.type = 'checkbox';
     mirror.checked = withMirror;
@@ -78,7 +69,6 @@ async function workOpenMemory(query, includeMirror) {
     mLabel.appendChild(document.createTextNode(' 包含知识库 / 画像 / 笔记（只读）'));
     mirror.onchange = () => workOpenMemory(q, mirror.checked);
     body.appendChild(mLabel);
-
     const search = workElNew('div', 'work-memory-search');
     const input = workElNew('input', 'work-input');
     input.placeholder = '搜索记忆…';
@@ -88,25 +78,19 @@ async function workOpenMemory(query, includeMirror) {
     search.appendChild(input);
     search.appendChild(btn);
     body.appendChild(search);
-
     if (!(r.items || []).length) {
-      body.appendChild(workEmpty('没有匹配的记忆',
-        withMirror ? '换个关键词，或点「重建索引」' : '在下面添加一条，或勾选上方查看知识库 / 笔记'));
+      body.appendChild(workEmpty('没有匹配的记忆', withMirror ? '换个关键词，或点「重建索引」' : '在下面添加一条，或勾选上方查看知识库 / 笔记'));
     }
     (r.items || []).forEach((it) => {
-      const isMirror = it.source === 'kb' || it.source === 'session'
-        || it.source === 'note';
+      const isMirror = it.source === 'kb' || it.source === 'session' || it.source === 'note';
       const row = workElNew('div', 'work-memory-item');
       const main = workElNew('div', 'work-memory-main');
       const title = it.title || '';
       let bodyText = it.text || '';
-      if (title && bodyText.startsWith(title)) {
-        bodyText = bodyText.slice(title.length).trim();
-      }
+      if (title && bodyText.startsWith(title)) bodyText = bodyText.slice(title.length).trim();
       if (title) main.appendChild(workElNew('div', 'work-memory-title', title));
       if (bodyText) main.appendChild(workElNew('div', 'work-memory-text', bodyText));
-      main.appendChild(workElNew('div', 'work-memory-meta',
-        (it.type || 'fact') + ' · '
+      main.appendChild(workElNew('div', 'work-memory-meta', (it.type || 'fact') + ' · '
         + (it.source_name || (isMirror ? '知识库镜像 · 只读' : (it.source || 'manual')))
         + ' · 重要度 ' + Number(it.importance || 0).toFixed(1)));
       row.appendChild(main);
@@ -120,8 +104,7 @@ async function workOpenMemory(query, includeMirror) {
             return;
           }
           if (typeof kbOpenNode === 'function') {
-            kbOpenNode(it.source === 'session' ? 'session' : it.kb_id,
-                       it.source_id || '');
+            kbOpenNode(it.source === 'session' ? 'session' : it.kb_id, it.source_id || '');
           }
         };
         row.appendChild(open);
@@ -138,25 +121,18 @@ async function workOpenMemory(query, includeMirror) {
       }
       body.appendChild(row);
     });
-
     body.appendChild(workElNew('div', 'work-field-label', '添加记忆'));
     const ta = workElNew('textarea', 'work-input work-textarea');
     ta.rows = 3;
     ta.placeholder = '例如：我对花生过敏 / 我习惯用简洁的回答';
     body.appendChild(ta);
-    const typeSel = workSelect([['fact', '事实'], ['preference', '偏好'],
-      ['event', '事件'], ['note', '笔记']]);
+    const typeSel = workSelect([['fact', '事实'], ['preference', '偏好'], ['event', '事件'], ['note', '笔记']]);
     body.appendChild(typeSel);
     const kbs = (r.kbs || []).filter((k) => k.name !== '用户画像');
-    const targetSel = workSelect([
-      ['auto', '自动（按类型）'],
-      ['session', '本会话记忆'],
-      ['profile', '用户画像'],
-    ].concat(kbs.map((k) => ['kb:' + k.id, '知识库：' + k.name]))
-      .concat([['global', '仅全局快速记忆']]));
+    const targetSel = workSelect([['auto', '自动（按类型）'], ['session', '本会话记忆'], ['profile', '用户画像'],
+    ].concat(kbs.map((k) => ['kb:' + k.id, '知识库：' + k.name])).concat([['global', '仅全局快速记忆']]));
     body.appendChild(targetSel);
-    body.appendChild(workElNew('div', 'work-hint',
-      '自动：偏好 → 用户画像；事实/事件 → 本会话；笔记 → 当前知识库（未选则本会话）。'));
+    body.appendChild(workElNew('div', 'work-hint', '自动：偏好 → 用户画像；事实/事件 → 本会话；笔记 → 当前知识库（未选则本会话）。'));
     const add = workElNew('button', 'work-btn primary', '记住');
     add.onclick = async () => {
       if (!ta.value.trim()) { toast('写点什么再记住', 'error'); return; }
@@ -164,8 +140,7 @@ async function workOpenMemory(query, includeMirror) {
       const kbId = target.startsWith('kb:') ? target.slice(3) : '';
       const payload = {
         text: ta.value, type: typeSel.value, target, kb_id: kbId,
-        session_id: (state.sessions && state.sessions.current) || '',
-        importance: 0.7,
+        session_id: (state.sessions && state.sessions.current) || '', importance: 0.7,
       };
       try {
         const sim = await api('/api/memory', Object.assign({ op: 'similar' }, payload));
@@ -183,7 +158,6 @@ async function workOpenMemory(query, includeMirror) {
       } catch (e) { toastErr('添加失败', e); }
     };
     body.appendChild(add);
-
     const re = workElNew('button', 'work-btn ghost', '重建索引');
     re.title = '把知识库与会话记忆重新镜像进统一索引';
     re.onclick = async () => {
@@ -197,4 +171,3 @@ async function workOpenMemory(query, includeMirror) {
     body.appendChild(re);
   }, async () => true, { okText: '关闭', hideCancel: true });
 }
-

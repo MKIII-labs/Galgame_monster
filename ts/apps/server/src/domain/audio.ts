@@ -13,7 +13,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
-
 const MAX_SECONDS = 120.0; // 只分析前 120 秒：一个音效 / 一小段 BGM 足够
 export const MAX_BYTES = 80 * 1024 * 1024; // 再大就不是「听一下」的场景了
 const ENV_WIN = 0.02; // 包络帧长 20ms：能看清起音，又不会被噪声抖动带偏
@@ -24,21 +23,15 @@ const CURVE_WIN = 0.5; // 压力曲线的时间分辨率（秒）
 const BARS = "▁▂▃▄▅▆▇█";
 const TONAL_MIN = 0.35; // 自相关峰低于它就不算「有明确音高」
 export const EPS = 1e-12;
-
 /** 交给 ffmpeg 解码的压缩格式（WAV 走内置解析，不依赖外部程序）。 */
-const FFMPEG_EXTS = new Set([
-  ".flac", ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".aac", ".wma",
-]);
+const FFMPEG_EXTS = new Set([".flac", ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".aac", ".wma", ]);
 const FFMPEG_SAMPLE_RATE = 16000; // ffmpeg 统一解到 16kHz 单声道
-
 const PROXY_FORMULAS = `代理公式（0–1，只用于同族音效之间的比较，不代表听感）：
   冲击 = 0.45·低频占比 + 0.35·起音陡度 + 0.20·峰值因数
   压迫 = 0.40·事件密度 + 0.35·(1−动态范围) + 0.25·低频占比
   空间 = 0.50·RT60 + 0.30·250ms 后能量占比 + 0.20·立体声宽度
   清晰 = 0.55·频谱质心 + 0.45·(1−频谱平坦度)`;
-
 export type Dict = Record<string, unknown>;
-
 interface AudioMeta {
   path: string;
   name: string;
@@ -49,17 +42,14 @@ interface AudioMeta {
   seconds: number;
   truncated: boolean;
 }
-
 interface StereoMetric {
   corr: number;
   width: number;
 }
-
 interface TonalMetric {
   f0: number;
   strength: number;
 }
-
 interface SpectrumResult {
   centroid: number;
   rolloff: number;
@@ -68,7 +58,6 @@ interface SpectrumResult {
   bands: number[];
   totalPower: number;
 }
-
 export interface Features {
   meta: AudioMeta;
   seconds: number;
@@ -105,7 +94,6 @@ export interface Features {
   proxies: Record<string, number>;
   curve: string;
 }
-
 export interface WavHeader {
   format: string;
   subtype: string;
@@ -115,20 +103,16 @@ export interface WavHeader {
   frames: number;
   duration: number;
 }
-
 function roundTo(v: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(v * f) / f;
 }
-
 function clamp01(v: number): number {
   return Math.min(1, Math.max(0, v));
 }
-
 // ============================================================
 // 1. WAV 解码 / 读取
 // ============================================================
-
 interface ParsedWav {
   audioFormat: number;
   channels: number;
@@ -141,11 +125,9 @@ interface ParsedWav {
   bytesPerSample: number;
   subtype: string;
 }
-
 /** 解析 RIFF/WAVE 头（只读内存，不碰文件系统）。失败抛 Error。 */
 function parseWavBuffer(buf: Buffer): ParsedWav {
-  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF"
-    || buf.toString("ascii", 8, 12) !== "WAVE") {
+  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
     throw new Error("不是合法的 WAV（缺少 RIFF/WAVE）");
   }
   let off = 12;
@@ -168,9 +150,7 @@ function parseWavBuffer(buf: Buffer): ParsedWav {
       blockAlign = buf.readUInt16LE(body + 12);
       bits = buf.readUInt16LE(body + 14);
       // WAVE_FORMAT_EXTENSIBLE：子格式 GUID 的前两字节才是真实编码
-      if (audioFormat === 0xfffe && len >= 26 && body + 26 <= buf.length) {
-        audioFormat = buf.readUInt16LE(body + 24);
-      }
+      if (audioFormat === 0xfffe && len >= 26 && body + 26 <= buf.length) audioFormat = buf.readUInt16LE(body + 24);
     } else if (id === "data") {
       dataOff = body;
       dataSize = Math.min(len, Math.max(0, buf.length - body));
@@ -196,18 +176,14 @@ function parseWavBuffer(buf: Buffer): ParsedWav {
     ? (bits === 64 ? "DOUBLE" : "FLOAT")
     : `PCM_${bits}`;
   return {
-    audioFormat, channels, sampleRate, blockAlign, bits,
-    dataOff, dataSize, totalFrames, bytesPerSample, subtype,
+    audioFormat, channels, sampleRate, blockAlign, bits, dataOff, dataSize, totalFrames, bytesPerSample, subtype,
   };
 }
-
 /** 扩展名 → 给用户看的格式名（.flac → FLAC）。 */
 function formatName(ext: string): string {
   return ext.replace(/^\./, "").toUpperCase() || "未知";
 }
-
 let ffmpegCache: string | null | undefined;
-
 function canRunFfmpeg(cmd: string): boolean {
   try {
     const r = spawnSync(cmd, ["-version"], {
@@ -218,7 +194,6 @@ function canRunFfmpeg(cmd: string): boolean {
     return false;
   }
 }
-
 /**
  * 找可用的 ffmpeg：GAL_FFMPEG 优先；显式指定但不可用时不再回退 PATH
  * （这样测试 / 用户能确定地模拟「没装 ffmpeg」）。
@@ -230,26 +205,17 @@ export function resolveFfmpeg(): string | null {
   ffmpegCache = canRunFfmpeg("ffmpeg") ? "ffmpeg" : null;
   return ffmpegCache;
 }
-
 /** ffmpeg 解码参数（纯函数，便于单测）：输入 → 16kHz 单声道 f32le stdout。 */
-export function ffmpegDecodeArgs(
-  input: string, sampleRate = FFMPEG_SAMPLE_RATE, maxSeconds = MAX_SECONDS,
-): string[] {
-  return [
-    "-nostdin", "-v", "error",
-    "-t", String(maxSeconds),
-    "-i", input,
-    "-f", "f32le", "-ac", "1", "-ar", String(sampleRate), "-",
-  ];
+export function ffmpegDecodeArgs(input: string, sampleRate = FFMPEG_SAMPLE_RATE, maxSeconds = MAX_SECONDS,): string[] {
+  return ["-nostdin", "-v", "error", "-t", String(maxSeconds), "-i", input,
+    "-f", "f32le", "-ac", "1", "-ar", String(sampleRate), "-", ];
 }
-
 interface DecodedAudio {
   data: Float32Array | null;
   seconds: number;
   truncated: boolean;
   err: string;
 }
-
 /** 用 ffmpeg 把压缩格式解成单声道 Float32；失败返回可读中文错误。 */
 function decodeWithFfmpeg(path: string, ext: string): DecodedAudio {
   const label = formatName(ext);
@@ -279,13 +245,9 @@ function decodeWithFfmpeg(path: string, ext: string): DecodedAudio {
   for (let i = 0; i < frames; i += 1) samples[i] = out.readFloatLE(i * 4);
   const seconds = frames / FFMPEG_SAMPLE_RATE;
   return {
-    data: samples,
-    seconds,
-    truncated: seconds >= MAX_SECONDS - 1e-3,
-    err: "",
+    data: samples, seconds, truncated: seconds >= MAX_SECONDS - 1e-3, err: "",
   };
 }
-
 /** 读 WAV 头（采样率 / 声道 / 位深 / 时长）；失败返回 { error }。 */
 export function wavHeader(path: string): WavHeader | { error: string } {
   try {
@@ -303,26 +265,19 @@ export function wavHeader(path: string): WavHeader | { error: string } {
     }
     const p = parseWavBuffer(readFileSync(path));
     return {
-      format: "WAV",
-      subtype: p.subtype,
-      channels: p.channels,
-      sample_rate: p.sampleRate,
-      bits: p.bits,
-      frames: p.totalFrames,
-      duration: roundTo(p.totalFrames / p.sampleRate, 3),
+      format: "WAV", subtype: p.subtype, channels: p.channels, sample_rate: p.sampleRate, bits: p.bits,
+      frames: p.totalFrames, duration: roundTo(p.totalFrames / p.sampleRate, 3),
     };
   } catch (e) {
     return { error: String((e as Error).message).slice(0, 200) };
   }
 }
-
 interface LoadResult {
   data: Float32Array[] | null;
   sr: number;
   meta: AudioMeta | null;
   err: string;
 }
-
 /** 读音频 → (每声道样本, 采样率, meta, 错误文本)。WAV 内置解析，其余交给 ffmpeg。 */
 export function loadAudio(path: string): LoadResult {
   const none = (err: string): LoadResult => ({ data: null, sr: 0, meta: null, err });
@@ -346,14 +301,8 @@ export function loadAudio(path: string): LoadResult {
     const decoded = decodeWithFfmpeg(path, ext);
     if (!decoded.data) return none(decoded.err);
     const meta: AudioMeta = {
-      path,
-      name: basename(path),
-      format: formatName(ext),
-      subtype: "F32LE",
-      sr: FFMPEG_SAMPLE_RATE,
-      channels: 1,
-      seconds: roundTo(decoded.seconds, 3),
-      truncated: decoded.truncated,
+      path, name: basename(path), format: formatName(ext), subtype: "F32LE", sr: FFMPEG_SAMPLE_RATE, channels: 1,
+      seconds: roundTo(decoded.seconds, 3), truncated: decoded.truncated,
     };
     return { data: [decoded.data], sr: FFMPEG_SAMPLE_RATE, meta, err: "" };
   }
@@ -396,18 +345,11 @@ export function loadAudio(path: string): LoadResult {
     }
   }
   const meta: AudioMeta = {
-    path,
-    name: basename(path),
-    format: "WAV",
-    subtype: p.subtype,
-    sr: p.sampleRate,
-    channels: p.channels,
-    seconds: roundTo(frames / p.sampleRate, 3),
-    truncated: p.totalFrames > frames,
+    path, name: basename(path), format: "WAV", subtype: p.subtype, sr: p.sampleRate, channels: p.channels,
+    seconds: roundTo(frames / p.sampleRate, 3), truncated: p.totalFrames > frames,
   };
   return { data, sr: p.sampleRate, meta, err: "" };
 }
-
 /** 多声道下混成单声道（取平均，避免左右相消时把能量算丢）。 */
 function monoDownmix(data: Float32Array[]): Float64Array {
   const ch = data.length;
@@ -425,22 +367,18 @@ function monoDownmix(data: Float32Array[]): Float64Array {
   }
   return out;
 }
-
 // ============================================================
 // 2. 基础测量
 // ============================================================
-
 /** 线性幅度 → dBFS；0 给 -180（不返回 -Infinity，后面还要算差值）。 */
 export function db(v: number): number {
   return 20 * Math.log10(Math.max(v, 1e-9));
 }
-
 interface Envelope {
   env: Float64Array;
   times: Float64Array;
   hop: number;
 }
-
 /** 20ms 短时 RMS 包络 + 每帧中心时间。 */
 function envelope(x: Float64Array, sr: number): Envelope {
   const win = Math.max(8, Math.trunc(sr * ENV_WIN));
@@ -461,20 +399,17 @@ function envelope(x: Float64Array, sr: number): Envelope {
   }
   return { env, times, hop };
 }
-
 /** 第一个 <= thr 的下标；没有就返回 -1。 */
 function firstBelow(arr: Float64Array, thr: number): number {
   for (let i = 0; i < arr.length; i += 1) if (arr[i] <= thr) return i;
   return -1;
 }
-
 /** 第一个 >= thr 的下标；没有就返回 -1。 */
 function firstAbove(arr: Float64Array, thr: number, len = arr.length): number {
   const n = Math.min(len, arr.length);
   for (let i = 0; i < n; i += 1) if (arr[i] >= thr) return i;
   return -1;
 }
-
 /** Schroeder 反向积分估 RT60（秒）；不满足条件返回 null。 */
 function rt60(x: Float64Array, sr: number, peakIdx: number): number | null {
   const seg = x.subarray(Math.max(0, peakIdx));
@@ -499,7 +434,6 @@ function rt60(x: Float64Array, sr: number, peakIdx: number): number | null {
   const val = -60.0 / slope;
   return val >= 0.01 && val <= 20.0 ? val : null;
 }
-
 /** 原地 radix-2 Cooley–Tukey FFT（长度必须是 2 的幂）。 */
 function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length;
@@ -536,7 +470,6 @@ function fft(re: Float64Array, im: Float64Array): void {
     }
   }
 }
-
 /** 实数序列的逆 FFT（输入是实功率谱），只返回实部。 */
 function ifftReal(power: Float64Array): Float64Array {
   const n = power.length;
@@ -546,7 +479,6 @@ function ifftReal(power: Float64Array): Float64Array {
   for (let i = 0; i < n; i += 1) re[i] /= n;
   return re;
 }
-
 /** 频谱形状：质心、85% 滚降、平坦度、通量、四段频带能量占比。 */
 function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
   let nfft = NFFT;
@@ -563,11 +495,9 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
   } else {
     for (let i = 0; i < take; i += 1) picks[i] = i;
   }
-
   const win = new Float64Array(nfft);
   const denom = nfft - 1;
   for (let i = 0; i < nfft; i += 1) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / denom);
-
   const bins = Math.trunc(nfft / 2) + 1;
   const freqs = new Float64Array(bins);
   for (let k = 0; k < bins; k += 1) freqs[k] = (k * sr) / nfft;
@@ -581,14 +511,12 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
       }
     }
   }
-
   const re = new Float64Array(nfft);
   const im = new Float64Array(nfft);
   const power = new Float64Array(bins);
   const mag = new Float64Array(bins);
   let prevNorm: Float64Array | null = null;
   let norm = new Float64Array(bins);
-
   let centroidSum = 0;
   let totalP0 = 0;
   let rollSum = 0;
@@ -597,7 +525,6 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
   let fluxPairs = 0;
   let bandTotal = 0;
   const bandSums = new Float64Array(4);
-
   for (let fi = 0; fi < take; fi += 1) {
     const start = picks[fi] * hop;
     for (let j = 0; j < nfft; j += 1) {
@@ -606,7 +533,6 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
       im[j] = 0;
     }
     fft(re, im);
-
     let framePower = 0;
     let magSum = 0;
     for (let k = 0; k < bins; k += 1) {
@@ -620,7 +546,6 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
     }
     totalP0 += framePower;
     bandTotal += framePower;
-
     // 85% 滚降：逐帧累积能量
     const last = Math.max(framePower, EPS);
     let cum = 0;
@@ -633,11 +558,9 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
       }
     }
     rollSum += freqs[rollIdx];
-
     let logSum = 0;
     for (let k = 0; k < bins; k += 1) logSum += Math.log(power[k] + 1e-20);
     flatSum += Math.exp(logSum / bins) / Math.max(framePower / bins, 1e-20);
-
     const normDen = Math.max(magSum, EPS);
     for (let k = 0; k < bins; k += 1) norm[k] = mag[k] / normDen;
     if (prevNorm) {
@@ -654,19 +577,14 @@ function spectrum(x: Float64Array, sr: number): SpectrumResult | null {
     prevNorm = tmp;
     norm = new Float64Array(bins);
   }
-
   const ratios: number[] = [];
   for (let b = 0; b < 4; b += 1) ratios.push(totalP0 > 0 ? bandSums[b] / totalP0 : 0);
   return {
-    centroid: totalP0 > 0 ? centroidSum / totalP0 : 0,
-    rolloff: take > 0 ? rollSum / take : 0,
-    flatness: take > 0 ? flatSum / take : 0,
-    flux: fluxPairs > 0 ? fluxSum / fluxPairs : 0,
-    bands: ratios,
+    centroid: totalP0 > 0 ? centroidSum / totalP0 : 0, rolloff: take > 0 ? rollSum / take : 0,
+    flatness: take > 0 ? flatSum / take : 0, flux: fluxPairs > 0 ? fluxSum / fluxPairs : 0, bands: ratios,
     totalPower: bandTotal,
   };
 }
-
 /** 自相关找基频：判断「音调性」还是「噪声性」。 */
 export function tonal(x: Float64Array, sr: number): TonalMetric | null {
   const n = Math.min(x.length, Math.trunc(sr * 1.0));
@@ -699,7 +617,6 @@ export function tonal(x: Float64Array, sr: number): TonalMetric | null {
     ms += seg[i] * seg[i];
   }
   if (ms / seg.length <= 0) return null;
-
   let size = 1;
   while (size < 2 * seg.length - 1) size <<= 1;
   const re = new Float64Array(size);
@@ -727,7 +644,6 @@ export function tonal(x: Float64Array, sr: number): TonalMetric | null {
   if (strength < TONAL_MIN) return { f0: 0, strength };
   return { f0: sr / bestLag, strength };
 }
-
 /** 过阈值上升沿计数；30ms 内的抖动算同一个事件。 */
 function eventCount(envDb: Float64Array, hop: number, sr: number, peakDb: number): number {
   if (envDb.length < 3) return 0;
@@ -748,7 +664,6 @@ function eventCount(envDb: Float64Array, hop: number, sr: number, peakDb: number
   }
   return rises;
 }
-
 /** 峰值之后 250ms 起的能量占整段尾部的比例。 */
 function lateRatio(x: Float64Array, sr: number, peakIdx: number, start = 0.25): number {
   const seg = x.subarray(Math.max(0, peakIdx));
@@ -760,7 +675,6 @@ function lateRatio(x: Float64Array, sr: number, peakIdx: number, start = 0.25): 
   for (let i = n0; i < seg.length; i += 1) late += seg[i] * seg[i];
   return late / total;
 }
-
 /** 左右声道相关度与宽度；单声道返回 null。 */
 export function stereo(data: Float32Array[]): StereoMetric | null {
   if (data.length < 2) return null;
@@ -800,7 +714,6 @@ export function stereo(data: Float32Array[]): StereoMetric | null {
   const denom = Math.sqrt(eL / n) + Math.sqrt(eR / n) + EPS;
   return { corr, width: Math.sqrt(diffSq / n) / denom };
 }
-
 /** 过零率：相邻样本符号翻转的比例。 */
 function zeroCrossingRate(x: Float64Array): number {
   if (x.length < 2) return 0;
@@ -810,7 +723,6 @@ function zeroCrossingRate(x: Float64Array): number {
   }
   return hits / (x.length - 1);
 }
-
 /** 线性插值分位数（对齐 numpy percentile 默认 linear）。 */
 function percentileValue(arr: Float64Array, q: number): number {
   const n = arr.length;
@@ -821,23 +733,19 @@ function percentileValue(arr: Float64Array, q: number): number {
   const hi = Math.min(n - 1, Math.ceil(rank));
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
 }
-
 function argMax(arr: Float64Array): number {
   let best = 0;
   for (let i = 1; i < arr.length; i += 1) if (arr[i] > arr[best]) best = i;
   return best;
 }
-
 // ============================================================
 // 3. 汇总
 // ============================================================
-
 /** 线性映射到 0–1 并夹住（代理分数用的唯一缩放方式）。 */
 export function norm(v: number, lo: number, hi: number): number {
   if (hi === lo) return 0;
   return clamp01((v - lo) / (hi - lo));
 }
-
 /** 四类感受的代理分数。公式见 PROXY_FORMULAS，改动必须同步改文案。 */
 export function proxies(f: Features): Record<string, number> {
   const bands = f.bands.length ? f.bands : [0, 0, 0, 0];
@@ -845,19 +753,15 @@ export function proxies(f: Features): Record<string, number> {
   const attack = norm(f.attackMs, 120.0, 5.0); // 越短越陡
   const crest = norm(f.crestDb, 3.0, 18.0);
   const impact = 0.45 * norm(low, 0.05, 0.6) + 0.35 * attack + 0.2 * crest;
-
   const density = norm(f.eventsPerSec, 0.5, 8.0);
   const tight = 1.0 - norm(f.dynRangeDb, 3.0, 30.0);
   const pressure = 0.4 * density + 0.35 * tight + 0.25 * norm(low, 0.05, 0.5);
-
   const tailRatio = norm(f.lateRatio, 0.02, 0.6);
   const width = norm(f.stereo ? f.stereo.width : 0.0, 0.0, 0.6);
   const space = 0.5 * norm(f.rt60 ?? 0.0, 0.05, 1.5) + 0.3 * tailRatio + 0.2 * width;
-
   const clarity = 0.55 * norm(f.centroid, 500.0, 6000.0) + 0.45 * (1.0 - norm(f.flatness, 0.0, 0.5));
   return { 冲击: impact, 压迫: pressure, 空间: space, 清晰: clarity };
 }
-
 /** 每 0.5 秒一个「压力」值 → 字符条。 */
 function pressureCurve(env: Float64Array, sr: number, hop: number, lowRatio: number): string {
   if (env.length === 0) return "";
@@ -884,7 +788,6 @@ function pressureCurve(env: Float64Array, sr: number, hop: number, lowRatio: num
   }
   return out.join("");
 }
-
 /** 完整分析。返回 (features, 错误文本)。 */
 export function features(path: string): { features: Features | null; err: string } {
   const loaded = loadAudio(path);
@@ -907,15 +810,12 @@ export function features(path: string): { features: Features | null; err: string
   const peakDb = db(peak);
   const rms = Math.sqrt(sumSq / Math.max(1, x.length));
   const rmsDb = db(rms);
-
   const silent = peak < 1e-6;
   if (silent) envDb.fill(-180.0);
-
   const p95 = percentileValue(envDb, 95);
   const p50 = percentileValue(envDb, 50);
   const p10 = percentileValue(envDb, 10);
   const crestDb = peakDb - rmsDb;
-
   const idxPeak = env.length ? argMax(env) : 0;
   const peakTime = times.length ? times[idxPeak] : 0.0;
   const pkEnv = env.length ? env[idxPeak] : 0.0;
@@ -925,7 +825,6 @@ export function features(path: string): { features: Features | null; err: string
     const i90 = firstAbove(env, 0.9 * pkEnv, idxPeak + 1);
     attackMs = i10 >= 0 && i10 <= i90 ? Math.max(0, ((i90 - i10) * hop * 1000) / sr) : 0.0;
   }
-
   let tailS = 0.0;
   let tailTruncated = false;
   if (pkEnv > 0) {
@@ -937,7 +836,6 @@ export function features(path: string): { features: Features | null; err: string
       tailTruncated = lastAbove >= envDb.length - 1;
     }
   }
-
   const peakIdx = Math.trunc(peakTime * sr);
   const segIdx = Math.min(Math.max(0, peakIdx), Math.max(0, x.length - 1));
   const rt = pkEnv > 0 ? rt60(x, sr, segIdx) : null;
@@ -945,72 +843,37 @@ export function features(path: string): { features: Features | null; err: string
   const spec = spectrum(x, sr);
   const ton = tonal(x, sr);
   const events = silent ? 0 : eventCount(envDb, hop, sr, peakDb);
-
   let clipHits = 0;
   for (let i = 0; i < x.length; i += 1) if (Math.abs(x[i]) >= 0.999) clipHits += 1;
   const clipRatio = clipHits / Math.max(1, x.length);
-
   let dc = 0;
   for (let i = 0; i < x.length; i += 1) dc += x[i];
   dc /= Math.max(1, x.length);
-
   let silentFrames = 0;
   for (let i = 0; i < envDb.length; i += 1) if (envDb[i] < -50.0) silentFrames += 1;
   const silenceRatio = silent ? 1.0 : silentFrames / Math.max(1, envDb.length);
-
   const f: Features = {
-    meta,
-    seconds: roundTo(seconds, 3),
-    peakDb,
-    rmsDb,
-    crestDb,
-    clipRatio,
-    dc,
-    p95,
-    p50,
-    p10,
-    dynRangeDb: p95 - p10,
-    attackMs,
-    peakTime,
-    tailS,
-    tailTruncated,
-    rt60: rt,
-    lateRatio: late,
-    centroid: spec ? spec.centroid : 0.0,
-    rolloff: spec ? spec.rolloff : 0.0,
-    flatness: spec ? spec.flatness : 0.0,
-    flux: spec ? spec.flux : 0.0,
-    bands: spec ? spec.bands : [0.0, 0.0, 0.0, 0.0],
-    eventsPerSec: seconds > 0 ? events / seconds : 0.0,
-    silenceRatio,
-    zcr: zeroCrossingRate(x),
-    tonal: ton ?? {},
-    stereo: stereo(data),
-    silent,
-    envDb,
-    hop,
-    sr,
-    proxies: { 冲击: 0, 压迫: 0, 空间: 0, 清晰: 0 },
-    curve: "",
+    meta, seconds: roundTo(seconds, 3), peakDb, rmsDb, crestDb, clipRatio, dc, p95, p50, p10, dynRangeDb: p95 - p10,
+    attackMs, peakTime, tailS, tailTruncated, rt60: rt, lateRatio: late, centroid: spec ? spec.centroid : 0.0,
+    rolloff: spec ? spec.rolloff : 0.0, flatness: spec ? spec.flatness : 0.0, flux: spec ? spec.flux : 0.0,
+    bands: spec ? spec.bands : [0.0, 0.0, 0.0, 0.0], eventsPerSec: seconds > 0 ? events / seconds : 0.0, silenceRatio,
+    zcr: zeroCrossingRate(x), tonal: ton ?? {}, stereo: stereo(data), silent, envDb, hop, sr,
+    proxies: { 冲击: 0, 压迫: 0, 空间: 0, 清晰: 0 }, curve: "",
   };
   f.proxies = proxies(f);
   f.curve = pressureCurve(env, sr, hop, f.bands.length ? f.bands[0] : 0.0);
   return { features: f, err: "" };
 }
-
 // ============================================================
 // 4. 文本报告
 // ============================================================
-
 function fmt(v: number | null, unit = "", nd = 2): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "不适用";
   return v.toFixed(nd) + unit;
 }
-
 function signed(v: number, nd: number, unit = ""): string {
   return (v >= 0 ? "+" : "") + v.toFixed(nd) + unit;
 }
-
 /** 单个文件的体检报告文本。 */
 export function render(f: Features): string {
   const m = f.meta;
@@ -1022,11 +885,9 @@ export function render(f: Features): string {
   ];
   if (f.silent) {
     lines.push("电平：全程静音（峰值低于 −120dBFS）——没有任何可分析的内容");
-    lines.push("", PROXY_FORMULAS, "",
-      "结论：这是静音文件。以上为确定性测量；听感仍需人耳确认。");
+    lines.push("", PROXY_FORMULAS, "", "结论：这是静音文件。以上为确定性测量；听感仍需人耳确认。");
     return lines.join("\n");
   }
-
   lines.push(
     `电平：峰值 ${f.peakDb.toFixed(1)} dBFS | RMS ${f.rmsDb.toFixed(1)} dBFS | 峰值因数 ${f.crestDb.toFixed(1)} dB | 削波 ${(f.clipRatio * 100).toFixed(3)}% | 直流 ${signed(f.dc, 4)}`,
     `响度：p95 ${f.p95.toFixed(1)} / p50 ${f.p50.toFixed(1)} / p10 ${f.p10.toFixed(1)} dBFS | 动态范围 ${f.dynRangeDb.toFixed(1)} dB`,
@@ -1050,24 +911,17 @@ export function render(f: Features): string {
   lines.push(
     "代理分数：" + Object.entries(f.proxies).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(" | "),
     `压力曲线（每 ${CURVE_WIN.toFixed(1)}s）：${f.curve || "—"}`,
-    "",
-    PROXY_FORMULAS,
-    "",
-    "结论：以上是确定性测量；「好不好听 / 紧不紧张」需人耳确认，不要把代理分数当结论。",
-  );
+    "", PROXY_FORMULAS, "", "结论：以上是确定性测量；「好不好听 / 紧不紧张」需人耳确认，不要把代理分数当结论。",);
   return lines.join("\n");
 }
-
 /** 单文件体检，返回可直接回灌模型的文本。 */
 export function probe(path: string): string {
   const { features: f, err } = features(path);
   return err ? err : render(f as Features);
 }
-
 // ============================================================
 // 5. A/B 对比
 // ============================================================
-
 function interpAt(fraction: number, arr: Float64Array): number {
   const n = arr.length;
   if (!n) return 0;
@@ -1078,7 +932,6 @@ function interpAt(fraction: number, arr: Float64Array): number {
   const w = pos - i0;
   return arr[i0] * (1 - w) + arr[i1] * w;
 }
-
 /** 两条包络的相关系数（各自先减均值，抵消整体响度差）。 */
 function shapeCorr(a: Float64Array, b: Float64Array): number {
   const n = 480;
@@ -1108,18 +961,14 @@ function shapeCorr(a: Float64Array, b: Float64Array): number {
   const den = Math.sqrt(na) * Math.sqrt(nb);
   return den > 0 ? dot / den : 0;
 }
-
 /** 一行差值；(文本, 归一化后的变化幅度)；任一侧缺失时返回 [null, 0]。 */
-export function delta(
-  label: string, va: number | null, vb: number | null,
-  unit = "", nd = 2, typical = 1.0,
+export function delta(label: string, va: number | null, vb: number | null, unit = "", nd = 2, typical = 1.0,
 ): [string | null, number] {
   if (va === null || vb === null || !Number.isFinite(va) || !Number.isFinite(vb)) return [null, 0];
   const d = vb - va;
   const txt = `${label}：${fmt(va, unit, nd)} → ${fmt(vb, unit, nd)}（${signed(d, 2)}${unit}）`;
   return [txt, Math.abs(d) / typical];
 }
-
 /** A/B 对比：先剔除整体响度差，再比形状与结构。 */
 export function compare(pathA: string, pathB: string): string {
   const ra = features(pathA);
@@ -1131,29 +980,19 @@ export function compare(pathA: string, pathB: string): string {
   if (fa.silent || fb.silent) {
     return `⚠️ 其中一个是静音文件，无法比较：${fa.silent ? "A 静音" : "A 正常"} / ${fb.silent ? "B 静音" : "B 正常"}`;
   }
-
   const dRms = fb.rmsDb - fa.rmsDb;
   const corr = shapeCorr(fa.envDb, fb.envDb);
-
   // 每项的 typical 是「同类音效里算明显的改变量」，只用来挑出变化最大的几项
-  const candidates: Array<[string | null, number]> = [
-    delta("时长", fa.seconds, fb.seconds, "s", 2, 1.0),
-    delta("起音", fa.attackMs, fb.attackMs, "ms", 1, 50.0),
-    delta("动态范围", fa.dynRangeDb, fb.dynRangeDb, "dB", 1, 10.0),
-    delta("RT60", fa.rt60, fb.rt60, "s", 2, 0.3),
-    delta("尾能量占比", fa.lateRatio, fb.lateRatio, "", 2, 0.2),
-    delta("尾部", fa.tailS, fb.tailS, "s", 2, 0.3),
-    delta("频谱质心", fa.centroid, fb.centroid, "Hz", 0, 1000.0),
-    delta("低频占比", fa.bands[0], fb.bands[0], "", 3, 0.2),
-    delta("事件密度", fa.eventsPerSec, fb.eventsPerSec, "/s", 1, 2.0),
-    delta("峰值因数", fa.crestDb, fb.crestDb, "dB", 1, 4.0),
-  ];
+  const candidates: Array<[string | null, number]> = [delta("时长", fa.seconds, fb.seconds, "s", 2, 1.0),
+    delta("起音", fa.attackMs, fb.attackMs, "ms", 1, 50.0), delta("动态范围", fa.dynRangeDb, fb.dynRangeDb, "dB", 1, 10.0),
+    delta("RT60", fa.rt60, fb.rt60, "s", 2, 0.3), delta("尾能量占比", fa.lateRatio, fb.lateRatio, "", 2, 0.2),
+    delta("尾部", fa.tailS, fb.tailS, "s", 2, 0.3), delta("频谱质心", fa.centroid, fb.centroid, "Hz", 0, 1000.0),
+    delta("低频占比", fa.bands[0], fb.bands[0], "", 3, 0.2), delta("事件密度", fa.eventsPerSec, fb.eventsPerSec, "/s", 1, 2.0),
+    delta("峰值因数", fa.crestDb, fb.crestDb, "dB", 1, 4.0), ];
   const rows = candidates.filter((r): r is [string, number] => r[0] !== null);
-
   const ranked = rows.slice().sort((a, b) => b[1] - a[1]);
   // 阈值 0.02：浮点误差级别的差异不算「结构性变化」，否则纯变响也会被说成改了频谱
   const top = ranked.slice(0, 2).filter((r) => r[1] >= 0.02).map((r) => r[0].split("：")[0]);
-
   const px = Object.keys(fa.proxies)
     .map((k) => `${k} ${signed(fb.proxies[k] - fa.proxies[k], 2)}`)
     .join(" | ");
@@ -1163,22 +1002,12 @@ export function compare(pathA: string, pathB: string): string {
   } else {
     concl = `结论：除整体响度外没有可测的结构性变化（形状相关 ${corr.toFixed(2)}）。以上是确定性测量；是否更好听仍需人耳确认。`;
   }
-  const out: string[] = [
-    "A/B 对比（B 相对 A；形状比较前已抵消整体响度差）",
+  const out: string[] = ["A/B 对比（B 相对 A；形状比较前已抵消整体响度差）",
     `A：${fa.meta.name}  ${fa.seconds.toFixed(2)}s / ${fa.meta.sr}Hz`,
     `B：${fb.meta.name}  ${fb.seconds.toFixed(2)}s / ${fb.meta.sr}Hz`,
     "",
     `响度：A ${fa.rmsDb.toFixed(1)} dBFS / B ${fb.rmsDb.toFixed(1)} dBFS（B 响 ${signed(dRms, 1)} dB，已从形状比较中剔除）`,
     `包络形状相关：${corr.toFixed(2)}（1 = 完全一致；低于 0.8 说明节奏/包络本身变了）`,
-    "",
-    "逐项差异：",
-    ...rows.map((r) => "- " + r[0]),
-    "",
-    "代理差值：" + px,
-    "",
-    PROXY_FORMULAS,
-    "",
-    concl,
-  ];
+    "", "逐项差异：",...rows.map((r) => "- " + r[0]), "", "代理差值：" + px, "", PROXY_FORMULAS, "", concl, ];
   return out.join("\n");
 }

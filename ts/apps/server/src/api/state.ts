@@ -3,7 +3,6 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { loadConfig } from "../domain/config.ts";
 import { buildState } from "../domain/state.ts";
-
 route("/api/state", ["GET"])((h) => {
   return jsonResponse(buildState(loadConfig()), 200, h.req);
 });

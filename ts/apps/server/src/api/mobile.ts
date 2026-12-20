@@ -17,17 +17,14 @@ import * as gateway from "../domain/mobile/gateway.ts";
 import * as identity from "../domain/mobile/identity.ts";
 import * as lan from "../domain/mobile/lan.ts";
 import * as pairing from "../domain/mobile/pairing.ts";
-
 function cfg(): Dict {
   return loadConfig();
 }
-
 function savePatch(patch: Dict): void {
   const next = loadConfig();
   Object.assign(next, patch);
   saveConfig(next);
 }
-
 function portCfg(): number {
   const raw = cfg()["mobile_port"];
   if (raw === null || raw === undefined) return DEFAULT_PORT;
@@ -35,51 +32,34 @@ function portCfg(): number {
   if (!Number.isFinite(port) || port < 0 || port > 65535) return DEFAULT_PORT;
   return port;
 }
-
 function statusPayload(): Dict {
   const st = gateway.status();
   const fw = lan.firewallStatus();
   return {
-    ok: true,
-    enabled: Boolean(cfg()["mobile_enabled"]),
-    port: portCfg(),
-    gateway: st,
-    lan_ip: lan.lanIp(),
-    candidates: lan.candidateIps(),
-    firewall: fw,
-    admin: lan.isAdmin(),
-    fingerprint: identity.getIdentity().fingerprint,
-    ca_fingerprint: ca.existingFingerprint(),
-    devices: devices.listAll(),
-    pending: pairing.listPending(),
+    ok: true, enabled: Boolean(cfg()["mobile_enabled"]), port: portCfg(), gateway: st, lan_ip: lan.lanIp(),
+    candidates: lan.candidateIps(), firewall: fw, admin: lan.isAdmin(), fingerprint: identity.getIdentity().fingerprint,
+    ca_fingerprint: ca.existingFingerprint(), devices: devices.listAll(), pending: pairing.listPending(),
     accepts_https: Boolean(st["running"]),
   };
 }
-
 route("/api/mobile/status", ["GET", "POST"])(async (h) => {
   return jsonResponse(statusPayload(), 200, h.req);
 });
-
 route("/api/mobile/enable")(async (h) => {
   const port = portCfg();
   const st = await gateway.start(port, mainPort(), serverToken());
   if (!st["running"]) {
     return jsonResponse({
-      ok: false,
-      error: st["error"] || "网关启动失败",
-      gateway: st,
-      firewall: {},
+      ok: false, error: st["error"] || "网关启动失败", gateway: st, firewall: {},
     }, 500, h.req);
   }
   savePatch({ mobile_enabled: true });
   const fw = lan.ensureFirewall(Number(st["port"]) || port);
   audit.record("gateway_start", { port: st["port"], lan_ip: lan.lanIp() });
-  return jsonResponse({
-    ...statusPayload(),
+  return jsonResponse({...statusPayload(),
     firewall: { ...lan.firewallStatus(), message: fw["message"] ?? "" },
   }, 200, h.req);
 });
-
 route("/api/mobile/disable")(async (h) => {
   const st = await gateway.stop();
   pairing.clearPending();
@@ -87,7 +67,6 @@ route("/api/mobile/disable")(async (h) => {
   audit.record("gateway_stop");
   return jsonResponse({ ...statusPayload(), gateway: st }, 200, h.req);
 });
-
 route("/api/mobile/firewall")(async (h) => {
   const st = gateway.status();
   if (!st["running"]) {
@@ -95,12 +74,9 @@ route("/api/mobile/firewall")(async (h) => {
   }
   const res = lan.ensureFirewall(Number(st["port"]) || portCfg());
   return jsonResponse({
-    ok: Boolean(res["ok"]),
-    result: res,
-    firewall: lan.firewallStatus(),
+    ok: Boolean(res["ok"]), result: res, firewall: lan.firewallStatus(),
   }, 200, h.req);
 });
-
 route("/api/mobile/pair/start")(async (h) => {
   const st = gateway.status();
   if (!st["running"]) {
@@ -128,21 +104,14 @@ route("/api/mobile/pair/start")(async (h) => {
   }
   audit.record("pair_ticket", { pair_id: ticket["pair_id"] });
   return jsonResponse({
-    ok: true,
-    payload,
-    qr_svg: svg,
-    expires: ticket["expires"],
-    ttl: Math.trunc(Number(ticket["expires"]) - Date.now() / 1000),
-    fingerprint: ident.fingerprint,
-    url: base,
+    ok: true, payload, qr_svg: svg, expires: ticket["expires"],
+    ttl: Math.trunc(Number(ticket["expires"]) - Date.now() / 1000), fingerprint: ident.fingerprint, url: base,
     ca_fingerprint: ca.caFingerprint(),
   }, 200, h.req);
 });
-
 route("/api/mobile/pair/pending")(async (h) => {
   return jsonResponse({ ok: true, pending: pairing.listPending() }, 200, h.req);
 });
-
 route("/api/mobile/pair/confirm")(async (h) => {
   const body = await h.body();
   const pairId = String(body["pair_id"] ?? "");
@@ -150,11 +119,9 @@ route("/api/mobile/pair/confirm")(async (h) => {
   audit.record("pair_confirm", { pair_id: pairId, allow: Boolean(body["ok"]) });
   return jsonResponse({ ok }, 200, h.req);
 });
-
 route("/api/mobile/devices")(async (h) => {
   return jsonResponse({ ok: true, devices: devices.listAll() }, 200, h.req);
 });
-
 route("/api/mobile/revoke")(async (h) => {
   const body = await h.body();
   const did = String(body["device_id"] ?? "");
@@ -162,13 +129,11 @@ route("/api/mobile/revoke")(async (h) => {
   if (ok) audit.record("device_revoked", { device: did });
   return jsonResponse({ ok, devices: devices.listAll() }, 200, h.req);
 });
-
 route("/api/mobile/revoke-all")(async (h) => {
   devices.revokeAll();
   audit.record("device_revoked_all");
   return jsonResponse({ ok: true, devices: devices.listAll() }, 200, h.req);
 });
-
 route("/api/mobile/audit")(async (h) => {
   const body = await h.body();
   const raw = body["limit"];
@@ -181,7 +146,6 @@ route("/api/mobile/audit")(async (h) => {
     ok: true, items: audit.tail(Math.max(1, Math.min(1000, limit))),
   }, 200, h.req);
 });
-
 route("/api/mobile/reset")(async (h) => {
   // 重置桌面身份并吊销全部设备（所有手机都要重新配对）
   await gateway.stop();
@@ -192,19 +156,13 @@ route("/api/mobile/reset")(async (h) => {
   audit.record("identity_reset");
   return jsonResponse(statusPayload(), 200, h.req);
 });
-
 route("/api/mobile/state")(async (h) => {
   // 给网关用的脱敏状态：不含 config / API Key / 用户画像
   const data = loadSessions();
   return jsonResponse({
-    ok: true,
-    sessions: slimSessions(data),
-    context: currentContext(data),
-    streaming: [],
-    pending: sessionSnapshot(),
+    ok: true, sessions: slimSessions(data), context: currentContext(data), streaming: [], pending: sessionSnapshot(),
     mobile: {
-      fingerprint: identity.getIdentity().fingerprint,
-      lan_ip: lan.lanIp(),
+      fingerprint: identity.getIdentity().fingerprint, lan_ip: lan.lanIp(),
     },
   }, 200, h.req);
 });

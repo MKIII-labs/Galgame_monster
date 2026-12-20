@@ -11,12 +11,9 @@
  * - 对比类只给一条时，补 A / B 两个实体；
  * - 保留模型给的原始检索式，不替换。
  */
-
 import { asStr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-
 export const MAX_QUERIES = 5;
-
 const STOP_ZH = /(请问|帮我|麻烦|一下|怎么样|怎么|如何|为什么|是什么|有哪些|能不能|可不可以|可以|需要|想要|我想|的|了|吗|呢|吧|啊|呀|和|与|及|或)/g;
 const SPLIT_RE = /[\s,，。;；、/|()（）[\]【】]+/g;
 const FRESH_RE = /(最新|今天|今日|昨天|本周|这周|最近|目前|现在|实时|新闻|股价|汇率|价格|天气|比分|赛况|版本|发布|更新|release|changelog|latest|today|news|price|weather)/i;
@@ -28,20 +25,17 @@ const CMP_SPLIT_RE = /\s*(?:vs\.?|versus|对比|和|与)\s*/i;
 const YEAR_RE = /(19|20)\d{2}/;
 const CJK_RE = /[\u4e00-\u9fff]/;
 const LATIN_RE = /[a-z0-9][a-z0-9_+.#-]{1,}/g;
-
 function clean(q: unknown): string {
   let s = asStr(q).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
   s = s.replace(/\s+/g, " ");
   return s.replace(/^[ ，。；;、/|]+|[ ，。；;、/|]+$/g, "").slice(0, 120);
 }
-
 /** 去掉口语 / 疑问词，留下关键词式。 */
 function compact(q: unknown): string {
   let s = asStr(q).replace(STOP_ZH, " ");
   s = s.replace(SPLIT_RE, " ").trim();
   return s || asStr(q).trim();
 }
-
 /** 去重用的轻量 token：拉丁词 + 中文二字片段。 */
 function tokens(q: unknown): Set<string> {
   const s = asStr(q).toLowerCase();
@@ -53,7 +47,6 @@ function tokens(q: unknown): Set<string> {
   }
   return out;
 }
-
 function similar(a: unknown, b: unknown): boolean {
   const ta = tokens(a);
   const tb = tokens(b);
@@ -62,7 +55,6 @@ function similar(a: unknown, b: unknown): boolean {
   for (const t of ta) if (tb.has(t)) inter += 1;
   return inter / Math.max(1, ta.size + tb.size - inter) >= 0.8;
 }
-
 export function detectIntent(text: unknown, queries: unknown[]): string {
   const s = [asStr(text), ...(queries ?? []).map((q) => asStr(q))].join(" ");
   if (CMP_RE.test(s)) return "compare";
@@ -72,7 +64,6 @@ export function detectIntent(text: unknown, queries: unknown[]): string {
   if (HOWTO_RE.test(s)) return "howto";
   return "general";
 }
-
 export function freshnessOf(intent: string, text: unknown): string {
   if (intent !== "fresh" && intent !== "news") return "";
   const s = asStr(text);
@@ -81,7 +72,6 @@ export function freshnessOf(intent: string, text: unknown): string {
   if (/(本月|这个月|month)/i.test(s)) return "month";
   return "year";
 }
-
 function language(text: unknown): string {
   const s = asStr(text);
   if (CJK_RE.test(s)) return "zh";
@@ -91,20 +81,14 @@ function language(text: unknown): string {
   }
   return "";
 }
-
 interface SearchPlan {
   intent: string;
   freshness: string;
   language: string;
   queries: string[];
 }
-
 /** 整理检索式；cfg 预留给后续接「检索偏好」，P0 不读取。 */
-export function plan(
-  userText: unknown,
-  modelQueries: unknown,
-  _cfg: Dict | null = null,
-  now: Date | null = null,
+export function plan(userText: unknown, modelQueries: unknown, _cfg: Dict | null = null, now: Date | null = null,
 ): SearchPlan {
   const raw = Array.isArray(modelQueries) ? modelQueries : [modelQueries];
   const qs: string[] = [];
@@ -115,17 +99,14 @@ export function plan(
     qs.push(q);
     if (qs.length >= MAX_QUERIES) break;
   }
-
   const text = asStr(userText);
   const intent = detectIntent(text, qs);
   const fresh = freshnessOf(intent, text + " " + qs.join(" "));
-
   // 只有一条：补一条关键词式（不动原检索式）
   if (qs.length > 0 && qs.length < 2) {
     const cmp = compact(qs[0]);
     if (cmp && cmp !== qs[0] && cmp.length >= 2 && !similar(cmp, qs[0])) qs.push(cmp);
   }
-
   // 时效类：补当前年份，避免模型给「最新价格」却不带时间锚点。
   // 最多补前两条，控制检索次数与额度消耗。
   if (fresh) {
@@ -137,7 +118,6 @@ export function plan(
       if (!qs.includes(cand)) qs.push(cand);
     }
   }
-
   // 对比类只有一条：补 A / B 两个实体
   if (intent === "compare" && qs.length === 1) {
     const parts = qs[0].split(CMP_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
@@ -148,16 +128,11 @@ export function plan(
       }
     }
   }
-
   if (!qs.length && text.trim()) qs.push(clean(text).slice(0, 80));
   return {
-    intent,
-    freshness: fresh,
-    language: language(text || qs.join(" ")),
-    queries: qs.slice(0, MAX_QUERIES),
+    intent, freshness: fresh, language: language(text || qs.join(" ")), queries: qs.slice(0, MAX_QUERIES),
   };
 }
-
 /** 首轮结果很弱时的补搜式：只加一个定向查询，返回空串表示不补。 */
 export function fallbackQuery(planData: unknown, userText = ""): string {
   const p = planData && typeof planData === "object" && !Array.isArray(planData)

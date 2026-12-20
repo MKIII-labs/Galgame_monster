@@ -6,14 +6,10 @@ import { isKnownTool } from "../agent/registry.ts";
 import { normalizeCall, parseCalls, type ToolCall } from "../agent/calls.ts";
 import { pyDumps } from "./providers.ts";
 import {
-  DSML_CLOSE,
-  DSML_OPEN,
-  TOOL_FENCE,
+  DSML_CLOSE, DSML_OPEN, TOOL_FENCE,
 } from "../agent/memoryExtractor.ts";
 import { isDict } from "@gm/shared/util";
-
 // ---- 正则（逐字对应 Python）----
-
 const CALL_TAG_SRC =
   "<\\s*/?\\s*(?:tool|tool_calls?|tool\\s+calls|tool调用|parameter|invoke|function_calls)(?:\\s[^<>]{0,60})?\\s*/?>";
 const PROTO_NAME_RE = /tool|parameter|invoke|function_calls|thinking|antml/i;
@@ -25,22 +21,17 @@ const FENCE_BLOCK_RE = /```[\s\S]*?```/g;
 const FENCE_SRC = "^[ \\t]*(```|~~~)[ \\t]*([\\p{L}\\p{N}_+-]*)[ \\t]*$";
 const FENCE_FLAGS = "gmu";
 const FENCED_CALLS_RE = /```(?:json|tool)?\s*(\{[\s\S]*?\"calls\"[\s\S]*?\})\s*```\s*$/i;
-
 const PROTO_PAIR_MAX = 2000;
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 /** 正文里是否出现「看起来像工具调用、但运行时不会执行」的写法。 */
 export function pseudoCallTagged(text: unknown): boolean {
   const s = String(text ?? "").replace(FENCE_BLOCK_RE, "");
   if (!s) return false;
-  return new RegExp(CALL_TAG_SRC, "i").test(s)
-    || ACTION_TAG_RE.test(s)
+  return new RegExp(CALL_TAG_SRC, "i").test(s) || ACTION_TAG_RE.test(s)
     || DSML_RE.test(s);
 }
-
 /** 删掉伪工具标签（含模型自演的工具结果）；短配对内容一并删掉。 */
 export function stripUnknownTags(text: unknown): string {
   const s = String(text ?? "");
@@ -65,7 +56,6 @@ export function stripUnknownTags(text: unknown): string {
   out.push(s.slice(pos));
   return out.join("");
 }
-
 interface FenceSpan {
   start: number;
   bodyStart: number;
@@ -73,7 +63,6 @@ interface FenceSpan {
   end: number;
   lang: string;
 }
-
 function fenceSearch(s: string, pos: number): {
   start: number; end: number; mark: string; lang: string;
 } | null {
@@ -83,7 +72,6 @@ function fenceSearch(s: string, pos: number): {
   if (!m) return null;
   return { start: m.index, end: m.index + m[0].length, mark: m[1], lang: m[2] ?? "" };
 }
-
 /** 切出代码围栏（未闭合的围栏延伸到文本末尾）。 */
 export function fenceSpans(s: string): FenceSpan[] {
   const spans: FenceSpan[] = [];
@@ -95,27 +83,18 @@ export function fenceSpans(s: string): FenceSpan[] {
     while (close && close.mark !== m.mark) close = fenceSearch(s, close.end);
     if (close) {
       spans.push({
-        start: m.start,
-        bodyStart: m.end,
-        bodyEnd: close.start,
-        end: close.end,
-        lang: m.lang.toLowerCase(),
+        start: m.start, bodyStart: m.end, bodyEnd: close.start, end: close.end, lang: m.lang.toLowerCase(),
       });
       pos = close.end;
     } else {
       spans.push({
-        start: m.start,
-        bodyStart: m.end,
-        bodyEnd: s.length,
-        end: s.length,
-        lang: m.lang.toLowerCase(),
+        start: m.start, bodyStart: m.end, bodyEnd: s.length, end: s.length, lang: m.lang.toLowerCase(),
       });
       break;
     }
   }
   return spans;
 }
-
 /** 从 start 处的 { 或 [ 做括号配平，返回闭合符号之后的位置；失败返回 -1。 */
 function jsonEnd(s: string, start: number): number {
   if (start >= s.length || !"[{".includes(s[start])) return -1;
@@ -140,41 +119,33 @@ function jsonEnd(s: string, start: number): number {
   }
   return -1;
 }
-
 function callsOf(s: string, start: number): [ToolCall[] | null, number] {
   const end = jsonEnd(s, start);
   if (end < 0) return [null, -1];
   const calls = parseCalls(s.slice(start, end));
   return [calls.length ? calls : null, end];
 }
-
 function allKnown(calls: ToolCall[] | null): boolean {
   return Boolean(calls && calls.length) && (calls as ToolCall[]).every((c) => isKnownTool(c.tool));
 }
-
 interface Picked {
   start: number;
   end: number;
   calls: ToolCall[] | null;
 }
-
 // ---- DeepSeek DSML（invoke / parameter 形式）----
 // 新版写法：
 //   <｜｜DSML｜｜ invoke name="list_dir">
 //   <｜｜DSML｜｜ parameter name="path" string="true">.</｜｜DSML｜｜ parameter>
 //   </｜｜DSML｜｜ invoke>
 // 旧版 `<｜｜DSML｜｜ calls>{JSON}</｜｜DSML｜｜>` 仍由 JSON 分支处理。
-const DSML_BLOCK_SRC =
-  "<\uff5c\uff5cDSML\uff5c\uff5c\\s*calls>([\\s\\S]*?)"
+const DSML_BLOCK_SRC = "<\uff5c\uff5cDSML\uff5c\uff5c\\s*calls>([\\s\\S]*?)"
   + "(?:</\uff5c\uff5cDSML\uff5c\uff5c\\s*calls>|$)";
-const DSML_INVOKE_SRC =
-  "<\uff5c\uff5cDSML\uff5c\uff5c\\s*invoke\\s+name=\"([^\"]+)\"[^>]*>"
+const DSML_INVOKE_SRC = "<\uff5c\uff5cDSML\uff5c\uff5c\\s*invoke\\s+name=\"([^\"]+)\"[^>]*>"
   + "([\\s\\S]*?)</\uff5c\uff5cDSML\uff5c\uff5c\\s*invoke>";
-const DSML_PARAM_SRC =
-  "<\uff5c\uff5cDSML\uff5c\uff5c\\s*parameter\\s+name=\"([^\"]+)\"([^>]*)>"
+const DSML_PARAM_SRC = "<\uff5c\uff5cDSML\uff5c\uff5c\\s*parameter\\s+name=\"([^\"]+)\"([^>]*)>"
   + "([\\s\\S]*?)</\uff5c\uff5cDSML\uff5c\uff5c\\s*parameter>";
 const DSML_TAG_RE = /<\/?\uff5c\uff5cDSML\uff5c\uff5c[^>]*>/g;
-
 /** DSML parameter 的值：string="true" 原样取文本，其余先按 JSON 解析。 */
 function dsmlValue(attrs: string, raw: string): unknown {
   if (/string\s*=\s*"true"/i.test(attrs)) return raw;
@@ -186,7 +157,6 @@ function dsmlValue(attrs: string, raw: string): unknown {
     return raw;
   }
 }
-
 /** 从 DSML 正文（一串 invoke）里还原调用；未知工具由调用方丢弃。 */
 function dsmlCalls(body: string): ToolCall[] {
   const out: ToolCall[] = [];
@@ -204,7 +174,6 @@ function dsmlCalls(body: string): ToolCall[] {
   }
   return out;
 }
-
 /** 摘掉正文里的工具调用，返回 [正文, 合并后的调用 JSON]。 */
 export function extractTextCalls(text: unknown): [string, string] {
   const s = String(text ?? "");
@@ -214,9 +183,7 @@ export function extractTextCalls(text: unknown): [string, string] {
   for (const sp of spans) {
     for (let i = sp.start; i < Math.min(sp.end, s.length); i++) inFence[i] = 1;
   }
-
   const picked: Picked[] = [];
-
   // ① 代码围栏里的调用
   for (const sp of spans) {
     if (!["", "tool", "json"].includes(sp.lang)) continue;
@@ -225,7 +192,6 @@ export function extractTextCalls(text: unknown): [string, string] {
     const calls = parseCalls(cand);
     if (calls.length && allKnown(calls)) picked.push({ start: sp.start, end: sp.end, calls });
   }
-
   // ①.b DeepSeek DSML（invoke / parameter）：整块从正文摘掉；
   // 工具名都认识时作为可执行调用，否则只清理标记（由上层提醒模型改用原生调用）。
   const dsmlSpans: Array<[number, number]> = [];
@@ -252,7 +218,6 @@ export function extractTextCalls(text: unknown): [string, string] {
     const calls = dsmlCalls(im[0]);
     picked.push({ start: at, end: endPos, calls: allKnown(calls) ? calls : null });
   }
-
   // ② 标签块
   const tagRe = new RegExp(CALL_TAG_SRC, "gi");
   let tm: RegExpExecArray | null;
@@ -266,14 +231,11 @@ export function extractTextCalls(text: unknown): [string, string] {
     }
     let calls: ToolCall[] | null = null;
     let end = -1;
-    if (p < s.length && "[{".includes(s[p])) {
-      [calls, end] = callsOf(s, p);
-    }
+    if (p < s.length && "[{".includes(s[p])) [calls, end] = callsOf(s, p);
     if (calls) picked.push({ start: tm.index, end, calls });
     else if (end > 0) picked.push({ start: tm.index, end, calls: null });
     else picked.push({ start: tm.index, end: tm.index + tm[0].length, calls: null });
   }
-
   // ③ 行首裸 JSON（工具名必须真实存在）
   const bareRe = /^[ \t]*([\{\[])/gm;
   let bm: RegExpExecArray | null;
@@ -284,10 +246,8 @@ export function extractTextCalls(text: unknown): [string, string] {
     if (!calls || !allKnown(calls)) continue;
     picked.push({ start: p, end, calls });
   }
-
   if (!picked.length) return [s, ""];
   picked.sort((a, b) => (a.start - b.start) || ((b.end || 0) - (a.end || 0)));
-
   const out: string[] = [];
   let pos = 0;
   const merged: ToolCall[] = [];
@@ -315,14 +275,12 @@ export function extractTextCalls(text: unknown): [string, string] {
   const block = merged.length ? pyDumps({ calls: merged }) : "";
   return [cleaned, block];
 }
-
 /** 把正文里的工具调用摘出来，返回 [正文, 控制块]。 */
 export function extractBareCalls(text: unknown): [string, string] {
   const s0 = String(text ?? "");
   let [cleaned, block] = extractTextCalls(s0);
   cleaned = stripUnknownTags(cleaned);
   if (block) return [cleaned.trim(), block];
-
   let s = cleaned;
   const m = FENCED_CALLS_RE.exec(s);
   if (m) {
@@ -346,7 +304,6 @@ export function extractBareCalls(text: unknown): [string, string] {
   }
   return [s, ""];
 }
-
 /** 兜底清理：去掉不该给用户看的控制标记。 */
 export function stripControlMarkers(text: unknown): string {
   let s = String(text ?? "");
@@ -357,40 +314,31 @@ export function stripControlMarkers(text: unknown): string {
   s = s.replace(DSML_TAG_RE, "");
   return stripUnknownTags(s);
 }
-
 // ---- 上游错误分类 ----
-
 const CONTEXT_OVERFLOW_HINTS = ["context length", "context_length", "maximum context",
   "too many tokens", "exceeds the maximum", "context window"];
 const BILLING_HINTS = ["insufficient balance", "insufficient_quota", "quota exceeded",
-  "exceeded your current quota", "payment required", "billing",
-  "余额不足", "欠费", "额度不足", "账户余额", "请充值"];
+  "exceeded your current quota", "payment required", "billing", "余额不足", "欠费", "额度不足", "账户余额", "请充值"];
 const RATE_HINTS = ["rate limit", "rate_limit", "too many requests", "overloaded",
   "overloaded_error", "限流", "请求过于频繁", "并发"];
-
 const hasAny = (text: unknown, hints: string[]): boolean => {
   const t = String(text ?? "").toLowerCase();
   return hints.some((k) => t.includes(k));
 };
-
 export function looksLikeContextOverflow(text: unknown): boolean {
   return hasAny(text, CONTEXT_OVERFLOW_HINTS);
 }
-
 export function looksLikeBilling(text: unknown): boolean {
   return hasAny(text, BILLING_HINTS);
 }
-
 export function looksLikeRateLimit(text: unknown): boolean {
   return hasAny(text, RATE_HINTS);
 }
-
 /** 把上游错误压成一行。 */
 export function shortError(text: unknown, n = 200): string {
   const t = String(text ?? "").split(/\s+/).filter(Boolean).join(" ");
   return t.slice(0, n) + (t.length > n ? "…" : "");
 }
-
 /** Python repr 的近似（只用于错误体是对象时的兜底文案）。 */
 function pyRepr(v: unknown): string {
   if (v === null || v === undefined) return "None";
@@ -408,7 +356,6 @@ function pyRepr(v: unknown): string {
   }
   return String(v);
 }
-
 export function errorMessage(err: unknown): string {
   if (isDict(err)) {
     const inner = err["message"] || err["code"];
@@ -417,21 +364,17 @@ export function errorMessage(err: unknown): string {
   }
   return String(err ?? "");
 }
-
 /** 错误体优先取 JSON 里的 message，取不到再用原文。 */
 export function detailMessage(text: unknown): string {
   const raw = String(text ?? "").trim();
   try {
     const obj = JSON.parse(raw);
-    if (isDict(obj)) {
-      return errorMessage(obj["error"] ?? obj);
-    }
+    if (isDict(obj)) return errorMessage(obj["error"] ?? obj);
   } catch {
     /* fallthrough */
   }
   return raw;
 }
-
 /** 解析 Retry-After（秒数；HTTP 日期按当前时间换算）。 */
 export function parseRetryAfter(raw: unknown): number {
   const txt = String(raw ?? "").trim();
@@ -442,7 +385,6 @@ export function parseRetryAfter(raw: unknown): number {
   if (Number.isFinite(t)) return Math.max(0, Math.trunc((t - Date.now()) / 1000));
   return 0;
 }
-
 /** HTTP 非 2xx → [state, 用户能看懂的一句话]。 */
 export function httpFailure(status: number, detailRaw: unknown): [string, string] {
   const detail = shortError(detailMessage(detailRaw));

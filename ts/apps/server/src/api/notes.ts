@@ -3,15 +3,12 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import * as notes from "../domain/notes.ts";
 import { searchKnowledge } from "../domain/knowledgeSearch.ts";
-
 function notesState() {
   return { ok: true, tree: notes.listTree(), graph: notes.graph() };
 }
-
 route("/api/notes/tree")((h) => {
   return jsonResponse(notesState(), 200, h.req);
 });
-
 route("/api/notes/get")(async (h) => {
   const body = await h.body();
   const rel = body["path"];
@@ -19,65 +16,33 @@ route("/api/notes/get")(async (h) => {
   if (content === null) {
     return jsonResponse({ ok: false, error: "笔记不存在" }, 404, h.req);
   }
-  return jsonResponse(
-    {
-      ok: true,
-      path: rel,
-      content,
-      rev: notes.contentRev(content),
-      backlinks: notes.backlinks(rel),
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, path: rel, content, rev: notes.contentRev(content), backlinks: notes.backlinks(rel),
+    }, 200, h.req,);
 });
-
 route("/api/notes/save")(async (h) => {
   const body = await h.body();
   const rel = body["path"];
   const result = notes.saveNote(rel, body["content"], {
-    baseRev: body["base_rev"],
-    force: body["force"] === true,
+    baseRev: body["base_rev"], force: body["force"] === true,
   });
   if (result.conflict) {
-    return jsonResponse(
-      {
-        ok: false,
-        error: "conflict",
-        message: "笔记已在别处修改",
-        rev: result.rev,
-        content: result.content ?? "",
-      },
-      409,
-      h.req,
-    );
+    return jsonResponse({
+        ok: false, error: "conflict", message: "笔记已在别处修改", rev: result.rev, content: result.content ?? "",
+      }, 409, h.req,);
   }
   if (!result.ok) {
     return jsonResponse({ ok: false, error: "保存失败（路径非法）" }, 400, h.req);
   }
-  return jsonResponse(
-    {
-      ok: true,
-      rev: result.rev,
-      saved_at: Date.now() / 1000,
-      versioned: !!result.versioned,
-      backlinks: notes.backlinks(rel),
-      graph: notes.graph(),
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, rev: result.rev, saved_at: Date.now() / 1000, versioned: !!result.versioned,
+      backlinks: notes.backlinks(rel), graph: notes.graph(),
+    }, 200, h.req,);
 });
-
 route("/api/notes/versions")(async (h) => {
   const body = await h.body();
-  return jsonResponse(
-    { ok: true, versions: notes.listVersions(body["path"]) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, versions: notes.listVersions(body["path"]) }, 200, h.req,);
 });
-
 route("/api/notes/version")(async (h) => {
   const body = await h.body();
   const content = notes.readVersion(body["path"], body["id"]);
@@ -86,29 +51,20 @@ route("/api/notes/version")(async (h) => {
   }
   return jsonResponse({ ok: true, id: body["id"], content }, 200, h.req);
 });
-
 route("/api/notes/version/create")(async (h) => {
   const body = await h.body();
   const id = notes.createVersion(body["path"]);
   if (!id) return jsonResponse({ ok: false, error: "无法创建版本" }, 400, h.req);
-  return jsonResponse(
-    { ok: true, version: { id, ts: Number(id) }, versions: notes.listVersions(body["path"]) },
-    200,
-    h.req,
+  return jsonResponse({ ok: true, version: { id, ts: Number(id) }, versions: notes.listVersions(body["path"]) }, 200, h.req,
   );
 });
-
 route("/api/notes/new")(async (h) => {
   const body = await h.body();
   const [ok, info] = notes.createNote(body["path"]);
   if (!ok) return jsonResponse({ ok: false, error: "已存在", path: info }, 400, h.req);
-  return jsonResponse(
-    { ok: true, path: info, content: "", backlinks: [], tree: notes.listTree(), graph: notes.graph() },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, path: info, content: "", backlinks: [], tree: notes.listTree(), graph: notes.graph() },
+    200, h.req,);
 });
-
 route("/api/notes/delete")(async (h) => {
   const body = await h.body();
   if (!notes.deleteNote(body["path"])) {
@@ -116,18 +72,12 @@ route("/api/notes/delete")(async (h) => {
   }
   return jsonResponse(notesState(), 200, h.req);
 });
-
 route("/api/notes/rename")(async (h) => {
   const body = await h.body();
   const [ok, info] = notes.renamePath(body["path"], body["name"]);
   if (!ok) return jsonResponse({ ok: false, error: info }, 400, h.req);
-  return jsonResponse(
-    { ok: true, path: info, tree: notes.listTree(), graph: notes.graph() },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, path: info, tree: notes.listTree(), graph: notes.graph() }, 200, h.req,);
 });
-
 route("/api/notes/move")(async (h) => {
   const body = await h.body();
   const to = body["to"] ?? "";
@@ -140,28 +90,18 @@ route("/api/notes/move")(async (h) => {
       if (ok) moved.push({ from: rel, to: info });
       else errors.push({ path: rel, error: info });
     }
-    return jsonResponse(
-      { ok: true, moved, errors, tree: notes.listTree(), graph: notes.graph() },
-      200,
-      h.req,
-    );
+    return jsonResponse({ ok: true, moved, errors, tree: notes.listTree(), graph: notes.graph() }, 200, h.req,);
   }
   const [ok, info] = notes.movePath(body["path"], to);
   if (!ok) return jsonResponse({ ok: false, error: info }, 400, h.req);
-  return jsonResponse(
-    { ok: true, path: info, tree: notes.listTree(), graph: notes.graph() },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, path: info, tree: notes.listTree(), graph: notes.graph() }, 200, h.req,);
 });
-
 route("/api/notes/folder/new")(async (h) => {
   const body = await h.body();
   const [ok, info] = notes.createFolder(body["path"]);
   if (!ok) return jsonResponse({ ok: false, error: info }, 400, h.req);
   return jsonResponse(notesState(), 200, h.req);
 });
-
 route("/api/notes/folder/delete")(async (h) => {
   const body = await h.body();
   if (!notes.deleteFolder(body["path"])) {
@@ -169,78 +109,48 @@ route("/api/notes/folder/delete")(async (h) => {
   }
   return jsonResponse(notesState(), 200, h.req);
 });
-
 route("/api/notes/graph")((h) => {
   return jsonResponse({ ok: true, graph: notes.graph() }, 200, h.req);
 });
-
 route("/api/notes/backlinks")(async (h) => {
   const body = await h.body();
   return jsonResponse({ ok: true, backlinks: notes.backlinks(body["path"]) }, 200, h.req);
 });
-
 route("/api/notes/search")(async (h) => {
   const body = await h.body();
   const out = searchKnowledge(body["q"], { types: ["note"], limit: 60 });
   const hits = out.items.map((hit) => ({
-    path: hit.path || "",
-    name: hit.title,
-    line: hit.line ?? 0,
-    snippet: hit.snippet,
+    path: hit.path || "", name: hit.title, line: hit.line ?? 0, snippet: hit.snippet,
   }));
   return jsonResponse({ ok: true, hits }, 200, h.req);
 });
-
 route("/api/notes/anno/list")(async (h) => {
   const body = await h.body();
-  return jsonResponse(
-    { ok: true, items: notes.listNoteAnnotations(body["path"]) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, items: notes.listNoteAnnotations(body["path"]) }, 200, h.req,);
 });
-
 route("/api/notes/anno/save")(async (h) => {
   const body = await h.body();
   const aid = notes.saveNoteAnnotation(body["path"], body);
   if (!aid) {
     return jsonResponse({ ok: false, error: "批注内容不能为空" }, 400, h.req);
   }
-  return jsonResponse(
-    { ok: true, id: aid, items: notes.listNoteAnnotations(body["path"]) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, id: aid, items: notes.listNoteAnnotations(body["path"]) }, 200, h.req,);
 });
-
 route("/api/notes/anno/delete")(async (h) => {
   const body = await h.body();
   notes.deleteNoteAnnotation(body["path"], String(body["id"] ?? ""));
-  return jsonResponse(
-    { ok: true, items: notes.listNoteAnnotations(body["path"]) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, items: notes.listNoteAnnotations(body["path"]) }, 200, h.req,);
 });
-
 route("/api/notes/capture")(async (h) => {
   const body = await h.body();
   const [ok, info] = notes.captureFromChat(body);
   if (!ok) {
     return jsonResponse({ ok: false, error: info }, 400, h.req);
   }
-  return jsonResponse(
-    { ...(info as Record<string, unknown>), ok: true, tree: notes.listTree(), graph: notes.graph() },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ...(info as Record<string, unknown>), ok: true, tree: notes.listTree(), graph: notes.graph() }, 200,
+    h.req,);
 });
-
 route("/api/notes/captures")(async (h) => {
   const body = await h.body();
-  return jsonResponse(
-    { ok: true, items: notes.listChatCaptures(body["session_id"]) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, items: notes.listChatCaptures(body["session_id"]) }, 200, h.req,);
 });

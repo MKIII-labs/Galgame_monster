@@ -3,15 +3,9 @@
  * 只做「文本协议 → 统一调用结构」的转换，不执行任何工具。
  */
 import {
-  MAX_CALLS_PER_ROUND,
-  firstArg,
-  loadsLoose,
-  metaNormalize,
-  normalizeArgs,
-  normalizeToolName,
+  MAX_CALLS_PER_ROUND, firstArg, loadsLoose, metaNormalize, normalizeArgs, normalizeToolName,
 } from "./registry.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
 export interface ToolCall {
   tool: string;
@@ -19,7 +13,6 @@ export interface ToolCall {
   /** 原生 function calling 的调用 id（文本协议没有） */
   id?: string;
 }
-
 function stable(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(stable).join(", ") + "]";
   if (isDict(v)) {
@@ -28,7 +21,6 @@ function stable(v: unknown): string {
   }
   return JSON.stringify(v) ?? "null";
 }
-
 /** 把一条调用统一成 {tool, args}；兼容本项目 / OpenAI 风格。 */
 export function normalizeCall(item: unknown, defaultTool = ""): ToolCall | null {
   if (!isDict(item)) return null;
@@ -42,18 +34,15 @@ export function normalizeCall(item: unknown, defaultTool = ""): ToolCall | null 
   if (!tool) return null;
   const argsObj: Dict = isDict(args) ? args : (typeof args === "string" ? (loadsLoose(args) as Dict) : {});
   const safeArgs = isDict(argsObj) ? argsObj : {};
-
   const meta = metaNormalize(tool, safeArgs);
   if (meta) {
     const [legacy, mapped] = meta;
     return { tool: legacy, args: normalizeArgs(legacy, mapped) };
   }
-
   let name = String(tool);
   const lowTool = name.trim().toLowerCase();
   if (lowTool === "search") {
-    if ("queries" in safeArgs
-        || ("query" in safeArgs && !("pattern" in safeArgs) && !("glob" in safeArgs))) {
+    if ("queries" in safeArgs || ("query" in safeArgs && !("pattern" in safeArgs) && !("glob" in safeArgs))) {
       name = "web_search";
     } else {
       name = "search_files";
@@ -72,7 +61,6 @@ export function normalizeCall(item: unknown, defaultTool = ""): ToolCall | null 
   name = normalizeToolName(name);
   return { tool: name, args: normalizeArgs(name, args) };
 }
-
 function ndjsonObjects(text: unknown): Dict[] {
   const out: Dict[] = [];
   for (const raw of String(text ?? "").split(/\r\n|\r|\n/)) {
@@ -87,7 +75,6 @@ function ndjsonObjects(text: unknown): Dict[] {
   }
   return out;
 }
-
 /** 把控制块内容解析成调用列表（去重、只取前 N 条）。 */
 export function parseCalls(blockText: unknown): ToolCall[] {
   let raw = String(blockText ?? "").trim().replace(/^\s*(?:json|tool)\s*/i, "").trim();

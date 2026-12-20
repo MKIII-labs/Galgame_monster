@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    页面切换过渡（顶层工作区 / 大厅 / 工作台 / 设置页签 / 大面板）
    ------------------------------------------------------------
@@ -13,7 +12,6 @@
   function reducedMotion() {
     return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
-
   /* 单块内容的入场：淡入 + 轻微上移（可重复触发） */
   function gmPageIn(el) {
     if (!el || reducedMotion()) return;
@@ -22,7 +20,6 @@
     void el.offsetWidth;
     el.classList.add('page-in');
   }
-
   /* 顶层切换：优先 View Transitions；否则执行 run 并给 fallbackEl 补一次入场。
      onFallback：没有快照能力时，需要额外给新内容加入场的回调。 */
   function gmPageTransition(run, fallbackEl, onFallback) {
@@ -51,13 +48,11 @@
     if (tx && tx.finished && tx.finished.then) tx.finished.then(done, done);
     else done();
   }
-
   /* 入口悬停预热：只加载一次，失败不影响点击后的正常加载 */
   function gmPrefetchGroup(kind) {
     if (!kind || typeof window.gmLoadGroup !== 'function') return;
     try { window.gmLoadGroup(kind).catch(() => {}); } catch (e) { /* 忽略 */ }
   }
-
   /* 骨架 markup：settings 等用 innerHTML 的地方也复用这一套（行宽递减 + 读屏旁白） */
   function gmSkeletonHtml(rows) {
     const n = Number(rows) || 4;
@@ -69,30 +64,25 @@
     s += '<span class="gm-sr-only" role="status" aria-live="polite">正在加载…</span></div>';
     return s;
   }
-
   function gmSkeleton(el, rows) {
     if (!el) return;
     gmSkeletonClear(el);
     el.insertAdjacentHTML('beforeend', gmSkeletonHtml(rows));
   }
-
   function gmSkeletonClear(el) {
     if (!el) return;
     const box = el.querySelector(':scope > .page-skeleton');
     if (box) box.remove();
   }
-
   /* 统一的行内加载旁白（转圈 + 一句状态）。extraClass 用于沿用各模块的定位容器，
      例如知识库图谱的绝对定位骨架、工作台 AI 面板的行内占位。 */
   function gmLoadingHtml(text, extraClass) {
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const cls = 'gm-loading' + (extraClass ? ' ' + extraClass : '');
-    return '<div class="' + cls + '" role="status" aria-live="polite">'
-      + '<span class="gm-spin" aria-hidden="true"></span>'
+    return '<div class="' + cls + '" role="status" aria-live="polite"><span class="gm-spin" aria-hidden="true"></span>'
       + '<span>' + esc(text || '正在加载…') + '</span></div>';
   }
-
   window.gmPageIn = gmPageIn;
   window.gmPageTransition = gmPageTransition;
   window.gmPrefetchGroup = gmPrefetchGroup;

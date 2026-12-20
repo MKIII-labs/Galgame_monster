@@ -1,14 +1,11 @@
 'use strict';
-
 /* 设置弹窗 · panes-infra.js
    MCP / Hooks / 余额 / 视觉开关 / 搜索页
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ---------------- MCP / Hooks：设置页辅助 ---------------- */
 function mcpServerRow(sp) {
   const row = document.createElement('div');
   row.className = 'mcp-row';
-
   const mkInput = (cls, ph, value, type) => {
     const el = document.createElement('input');
     el.className = 'field-input ' + cls;
@@ -37,12 +34,10 @@ function mcpServerRow(sp) {
     d.appendChild(el);
     return d;
   };
-
   const sel = document.createElement('select');
   sel.className = 'field-input mcp-transport';
   sel.innerHTML = '<option value="stdio">stdio</option><option value="http">HTTP</option>';
   sel.value = sp.transport === 'http' ? 'http' : 'stdio';
-
   row.appendChild(cell('名称', mkInput('mcp-name', 'fs', sp.name)));
   row.appendChild(cell('传输', sel));
   row.appendChild(cell('命令（stdio）', mkInput('mcp-command', 'npx', sp.command), true));
@@ -55,7 +50,6 @@ function mcpServerRow(sp) {
       Array.isArray(sp.readonly_tools) ? sp.readonly_tools.join(' ')
         : String(sp.readonly_tools || '')), true));
   row.appendChild(cell('超时（秒）', mkInput('mcp-timeout-row', '60', sp.timeout, 'number')));
-
   const ops = document.createElement('div');
   ops.className = 'mcp-cell mcp-ops';
   const test = document.createElement('button');
@@ -73,7 +67,6 @@ function mcpServerRow(sp) {
   row.appendChild(ops);
   return row;
 }
-
 function mcpRowToSpec(row) {
   if (!row) return null;
   const val = (cls) => {
@@ -95,7 +88,6 @@ function mcpRowToSpec(row) {
   if (Number.isFinite(to) && to > 0) sp.timeout = to;
   return sp;
 }
-
 function mcpCollectRows(pane) {
   const list = qIn(pane, 'mcp-list');
   if (!list) return [];
@@ -106,7 +98,6 @@ function mcpCollectRows(pane) {
   });
   return out;
 }
-
 async function runMcpTest(pane, row) {
   const out = qIn(pane, 'mcp-test-out');
   const sp = mcpRowToSpec(row);
@@ -122,7 +113,6 @@ async function runMcpTest(pane, row) {
     if (out) out.textContent = '✗ ' + (e && e.message ? e.message : '请求失败');
   }
 }
-
 function parseHooksJson(el) {
   const raw = String((el || {}).value || '').trim();
   if (!raw) return {};
@@ -134,7 +124,6 @@ function parseHooksJson(el) {
     return undefined;          // 解析失败：不提交该键，保存时保留原配置
   }
 }
-
 function syncHooksError(pane) {
   const el = qIn(pane, 'hooks-json');
   const err = qIn(pane, 'hooks-err');
@@ -149,7 +138,6 @@ function syncHooksError(pane) {
     err.textContent = 'JSON 解析失败：' + e.message;
   }
 }
-
 /* ---------------- 余额 / 视觉开关辅助 ---------------- */
 async function refreshBalance(provider, pane) {
   const el = pane.querySelector('#' + provider + '-balance');
@@ -162,7 +150,6 @@ async function refreshBalance(provider, pane) {
     el.textContent = '查询失败';
   }
 }
-
 function formatBalance(r) {
   if (!r.items || !r.items.length) {
     return '已返回数据（未识别字段）：' + JSON.stringify(r.raw || {}).slice(0, 120);
@@ -177,7 +164,6 @@ function formatBalance(r) {
   if (r.is_available === false) txt += ' · 余额不足';
   return txt;
 }
-
 function setVisionFieldsDisabled(pane, disabled) {
   ['vision-preset', 'vision-preset-save', 'vision-preset-del', 'vision-url',
    'vision-model', 'vision-key', 'vision-show-key'].forEach((id) => {
@@ -186,17 +172,14 @@ function setVisionFieldsDisabled(pane, disabled) {
   });
   pane.querySelectorAll('input[name="vision-proto"]').forEach((el) => { el.disabled = disabled; });
 }
-
 function buildSearchPane() {
   const cfg = settingsDraft();
   const providers = state.searchProviders || {};
   const pane = mkPane('search');
-
   let opts = '';
   Object.keys(providers).forEach((k) => {
     opts += '<option value="' + k + '">' + providers[k].name + '</option>';
   });
-
   pane.innerHTML =
     setGroupHtml('联网搜索', '联网 搜索 检索 provider 密钥') +
     hintHtml('开启输入框里的「联网搜索」后，会先把问题改写成多个检索式并行搜索，必要时抓取网页正文，再把结果作为参考资料交给模型，并展示引用来源。完整说明见「功能说明 → 联网搜索」。', '联网 搜索 检索 引用 来源') +
@@ -205,11 +188,9 @@ function buildSearchPane() {
       + '已保存的「自动」会回落到聊天自带搜索 / 博查。', 'modsearch 关闭 开关') +
     setGroupHtml('服务商', '服务商 搜索 provider') +
     '<select id="search-provider" class="field-input">' + opts + '</select>' +
-    '<p class="hint" id="search-provider-hint"></p>' +
-    '<div id="search-auto-box">' +
+    '<p class="hint" id="search-provider-hint"></p><div id="search-auto-box">' +
       setGroupHtml('免注册引擎', '免注册 keyless firecrawl keenable youcom 引擎链') +
-      hintHtml('三个引擎都不填 Key 也能用：Firecrawl 每月 1000 credits（搜索 + 云端抓页）、'
-        + 'Keenable 每小时 1000 次 / IP、You.com 每天 100 次 / IP，都是共享额度。'
+      hintHtml('三个引擎都不填 Key 也能用：Firecrawl 每月 1000 credits（搜索 + 云端抓页）、Keenable 每小时 1000 次 / IP、You.com 每天 100 次 / IP，都是共享额度。'
         + '填 Key 换自己的额度；取消勾选可把该引擎移出链。', '免注册 额度 keyless 引擎链') +
       labelHtml('Firecrawl Key（可空）', 'firecrawl key 密钥') +
       '<input id="search-ek-firecrawl" class="field-input" type="password" autocomplete="off">' +
@@ -224,15 +205,13 @@ function buildSearchPane() {
     hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。', '密钥 *** 脱敏') +
     '<div id="search-manual-box">' +
     checkRowHtml('search-prefer-api', '优先使用独立搜索 API（即使聊天模型自带搜索）', '优先 搜索 api 聊天模型 自带') +
-    hintHtml('默认：聊天模型自带搜索时优先用它；'
-      + '勾选上面的选项后，始终使用这里配置的服务商（博查 / 豆包 / Tavily）。',
+    hintHtml('默认：聊天模型自带搜索时优先用它；勾选上面的选项后，始终使用这里配置的服务商（博查 / 豆包 / Tavily）。',
       '优先 搜索 api 聊天模型') +
     setGroupHtml('接入', '接口 地址 密钥 api') +
     labelHtml('接口地址', '接口 地址 url endpoint baseurl') +
     '<input id="search-url" class="field-input" type="text">' +
     labelHtml('API 密钥', '密钥 key api token 认证') +
-    '<input id="search-key" class="field-input" type="password">' +
-    '<label class="check-row"><input type="checkbox" id="search-show-key"> 显示密钥</label>' +
+    '<input id="search-key" class="field-input" type="password"><label class="check-row"><input type="checkbox" id="search-show-key"> 显示密钥</label>' +
     hintHtml('密钥显示 *** 表示已配置；保持 *** 保存不会覆盖，清空即删除。', '密钥 *** 脱敏') +
     '</div>' +
     setGroupHtml('检索行为', '检索 条数 抓取') +
@@ -244,10 +223,7 @@ function buildSearchPane() {
     labelHtml('抓取正文条数（1–10）', '抓取 条数 count') +
     '<input id="search-fetch-count" class="field-input" type="number" min="1" max="10">' +
     labelHtml('抓正文方式', '抓取 正文 jina 直连 reader') +
-    '<select id="search-fetch-reader" class="field-input">' +
-    '<option value="jina">Jina（正文干净；失败自动回落直连）</option>' +
-    '<option value="direct">直连（更快，部分 JS 页面可能抓不全）</option>' +
-    '</select>' +
+    '<select id="search-fetch-reader" class="field-input"><option value="jina">Jina（正文干净；失败自动回落直连）</option><option value="direct">直连（更快，部分 JS 页面可能抓不全）</option></select>' +
     labelHtml('一次搜索抓正文的整体等待上限（秒）', '抓取 超时 等待 上限 timeout') +
     '<input id="search-fetch-total" class="field-input" type="number" min="1" max="120">' +
     setGroupHtml('信息量上限', '合并 条数 字数 上限') +
@@ -265,12 +241,10 @@ function buildSearchPane() {
     labelHtml('研究类每条正文字数（500–20000，0 = 用上面的值）', '研究 正文 字数') +
     '<input id="search-research-chars" class="field-input" type="number" min="0" max="20000">' +
     setGroupHtml('账户余额', '余额 用量 额度 充值') +
-    '<div class="balance-row"><span class="balance-text" id="search-balance">未查询</span>' +
-    '<button type="button" class="ghost" id="search-balance-refresh">刷新</button></div>' +
+    '<div class="balance-row"><span class="balance-text" id="search-balance">未查询</span><button type="button" class="ghost" id="search-balance-refresh">刷新</button></div>' +
     labelHtml('余额查询地址（可选；留空时按服务商自动识别 bocha / tavily）', '余额 地址') +
     '<input id="search-balance-url" class="field-input" type="text" ' +
     'placeholder="https://api.bochaai.com/v1/fund/remaining">';
-
   const q = (s) => qIn(pane, 'search-' + s);
   q('modsearch').checked = cfg.search_modsearch_enabled !== false;
   q('provider').value = cfg.search_provider || 'auto';
@@ -299,7 +273,6 @@ function buildSearchPane() {
   q('balance-url').value = cfg.search_balance_url || '';
   q('balance-refresh').onclick = () => refreshBalance('search', pane);
   refreshBalance('search', pane);        // 打开设置时查一次；volc 会显示「去控制台查看」
-
   const syncHint = () => {
     const p = providers[q('provider').value];
     q('provider-hint').textContent = p ? p.hint : '';
@@ -322,7 +295,6 @@ function buildSearchPane() {
   q('provider').onchange = syncHint;
   q('modsearch').onchange = syncModsearch;
   q('show-key').onchange = (e) => { q('key').type = e.target.checked ? 'text' : 'password'; };
-
   const syncFetch = () => {
     const off = !q('fetch').checked;
     q('fetch-count').disabled = off;
@@ -331,7 +303,6 @@ function buildSearchPane() {
   };
   q('fetch').onchange = syncFetch;
   syncFetch();
-
   const num = (v, d) => {
     const n = parseInt(v, 10);
     return Number.isNaN(n) ? d : n;

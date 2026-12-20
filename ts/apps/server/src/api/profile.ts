@@ -2,7 +2,6 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanRules, loadProfile, saveProfile, PROFILE_COPY_KEYS } from "../domain/profile.ts";
-
 route("/api/profile")(async (h) => {
   const incoming = await h.body();
   const profile = loadProfile();

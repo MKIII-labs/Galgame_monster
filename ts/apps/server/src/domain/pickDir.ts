@@ -10,10 +10,8 @@
  */
 import { homedir } from "node:os";
 import { isDirectory } from "./agent/sandbox.ts";
-
 const PICK_MARK = "__GM_PICK__";
 let picking = false;
-
 /** 只认带 __GM_PICK__ 标记的最后一行，避免其它软件往 stdout 打日志。 */
 export function parsePickOutput(stdout: string): string {
   const lines = String(stdout ?? "").split(/\r?\n/);
@@ -25,7 +23,6 @@ export function parsePickOutput(stdout: string): string {
   }
   return "";
 }
-
 const CS = String.raw`
 using System;
 using System.Runtime.InteropServices;
@@ -118,18 +115,14 @@ public static class GmFolderPicker {
   }
 }
 `;
-
 /** PowerShell 脚本（导出给编译自检用）。 */
 function pickerScript(): string {
-  return [
-    "$ErrorActionPreference='Stop';",
-    "Add-Type -TypeDefinition @'\n", CS, "\n'@;",
+  return ["$ErrorActionPreference='Stop';", "Add-Type -TypeDefinition @'\n", CS, "\n'@;",
     "if ($env:GM_PICK_SELFTEST -eq '1') { Write-Output '__GM_PICK_COMPILE_OK__'; exit 0 };",
     "$p=[GmFolderPicker]::Pick('选择 Agent 沙箱目录', $env:GM_PICK_INITIAL);",
     `if ($p) { Write-Output ('${PICK_MARK}' + $p) }`,
   ].join("");
 }
-
 /**
  * 弹出文件夹选择框；返回 [path, busy]。
  * busy=true 表示已有一个窗口开着，本次不再弹第二个。
@@ -146,13 +139,9 @@ export async function pickDirectory(initial = ""): Promise<[string, boolean]> {
     }
     if (process.platform !== "win32") return ["", false];
     const start = initial && isDirectory(initial) ? initial : homedir();
-    const proc = Bun.spawn([
-      "powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", pickerScript(),
+    const proc = Bun.spawn(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", pickerScript(),
     ], {
-      env: { ...process.env, GM_PICK_INITIAL: start },
-      stdout: "pipe",
-      stderr: "pipe",
-      windowsHide: true,
+      env: { ...process.env, GM_PICK_INITIAL: start }, stdout: "pipe", stderr: "pipe", windowsHide: true,
     });
     const outPromise = new Response(proc.stdout).text();
     const errPromise = new Response(proc.stderr).text();

@@ -36,36 +36,20 @@ import { listGames } from "./stock/db.ts";
 import { barsFor, gameState } from "./stock/index.ts";
 import { analysisBundle, tradeScoreboard } from "./stock/analysis.ts";
 import { intOr } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 function timeOr(v: unknown, fallback: number): number {
   if (v === null || v === undefined || v === "") return fallback;
   return parseTime(v) ?? fallback;
 }
-
 // ---------------------------------------------------------------- 日程
-
-capability(
-  "calendar.create",
-  "新建日程；时间用 YYYY-MM-DD HH:MM 或 epoch 秒",
-  {
+capability("calendar.create", "新建日程；时间用 YYYY-MM-DD HH:MM 或 epoch 秒", {
     title: "str", start_at: "time", end_at: "time?", all_day: "bool?",
-    location: "str?", notes: "str?", rrule: "str?", remind_before: "秒?",
-    skip_conflict_check: "bool?",
-  },
-  { permission: "write" },
-)((args, ctx) => {
+    location: "str?", notes: "str?", rrule: "str?", remind_before: "秒?", skip_conflict_check: "bool?",
+  }, { permission: "write" },)((args, ctx) => {
   const ev = createEvent({
-    title: args["title"],
-    start_at: args["start_at"],
-    end_at: args["end_at"],
-    all_day: Boolean(args["all_day"]),
-    location: args["location"] ?? "",
-    notes: args["notes"] ?? "",
-    rrule: args["rrule"] ?? "",
-    remind_before: args["remind_before"] ?? 0,
-    session_id: ctx["session_id"] ?? "",
+    title: args["title"], start_at: args["start_at"], end_at: args["end_at"], all_day: Boolean(args["all_day"]),
+    location: args["location"] ?? "", notes: args["notes"] ?? "", rrule: args["rrule"] ?? "",
+    remind_before: args["remind_before"] ?? 0, session_id: ctx["session_id"] ?? "",
     check_conflict: !Boolean(args["skip_conflict_check"]),
   });
   let text = `已创建日程 ${ev["id"]}：${ev["title"]}`
@@ -78,12 +62,7 @@ capability(
   if (ev["rrule"]) text += `\n重复规则：${ev["rrule"]}`;
   return text;
 });
-
-capability(
-  "calendar.list",
-  "查询一段时间的日程（默认今天起 7 天）",
-  { start_at: "time?", end_at: "time?" },
-)((args) => {
+capability("calendar.list", "查询一段时间的日程（默认今天起 7 天）", { start_at: "time?", end_at: "time?" },)((args) => {
   const now = Date.now() / 1000;
   const start = timeOr(args["start_at"], dayStart(now));
   const end = timeOr(args["end_at"], start + 7 * 86400);
@@ -98,16 +77,10 @@ capability(
   }
   return lines.join("\n");
 });
-
-capability(
-  "calendar.update",
-  "修改日程，需要 id",
-  {
+capability("calendar.update", "修改日程，需要 id", {
     id: "str", title: "str?", start_at: "time?", end_at: "time?",
     location: "str?", notes: "str?", rrule: "str?", remind_before: "秒?",
-  },
-  { permission: "write" },
-)((args) => {
+  }, { permission: "write" },)((args) => {
   const eid = String(args["id"] ?? "");
   const fields: Dict = {};
   for (const [k, v] of Object.entries(args)) {
@@ -117,45 +90,26 @@ capability(
   if (!ev) return `❌ 找不到日程：${eid}`;
   return `已更新日程 ${ev["id"]}：${ev["title"]}（${fmtTime(ev["start_at"])}）`;
 });
-
-capability(
-  "calendar.delete",
-  "删除日程，需要 id",
-  { id: "str" },
-  { permission: "write" },
-)((args) => {
+capability("calendar.delete", "删除日程，需要 id", { id: "str" }, { permission: "write" },)((args) => {
   const eid = String(args["id"] ?? "");
   return deleteEvent(eid) ? `已删除日程 ${eid}` : `❌ 找不到日程：${eid}`;
 });
-
 // ---------------------------------------------------------------- 记忆
-
-capability(
-  "memory.search",
-  "检索长期记忆（手动记录与任务结果）",
-  { query: "str", scope: "str?", limit: "int?" },
-)((args) => {
+capability("memory.search", "检索长期记忆（手动记录与任务结果）", { query: "str", scope: "str?", limit: "int?" },)((args) => {
   const items = searchMemory(args["query"] ?? "", {
-    scope: String(args["scope"] ?? ""),
-    limit: intOr(args["limit"], 10),
+    scope: String(args["scope"] ?? ""), limit: intOr(args["limit"], 10),
   });
   if (!items.length) return "没有找到相关记忆。";
   return items.map((it) => `- [${it["source_name"] || it["type"]}] `
     + String(it["text"] ?? "").slice(0, 300)).join("\n");
 });
-
-capability(
-  "memory.remember",
-  "记住一条信息，写回本会话记忆并同步索引",
-  { text: "str", type: "str?", target: "str?", importance: "0-1?", tags: "str?" },
-  { permission: "write" },
+capability("memory.remember", "记住一条信息，写回本会话记忆并同步索引",
+  { text: "str", type: "str?", target: "str?", importance: "0-1?", tags: "str?" }, { permission: "write" },
 )((args, ctx) => {
   try {
     const r = addMemory(args["text"] ?? "", {
-      type: String(args["type"] ?? "fact") || "fact",
-      target: String(args["target"] ?? "session") || "session",
-      sessionId: String(ctx["session_id"] ?? ""),
-      importance: Number(args["importance"] ?? 0.6) || 0.6,
+      type: String(args["type"] ?? "fact") || "fact", target: String(args["target"] ?? "session") || "session",
+      sessionId: String(ctx["session_id"] ?? ""), importance: Number(args["importance"] ?? 0.6) || 0.6,
       tags: String(args["tags"] ?? ""),
     });
     return `已记住（${r["source_name"] || r["target"]}）：`
@@ -164,30 +118,16 @@ capability(
     return `❌ 记忆写入失败：${(e as Error).message}`;
   }
 });
-
-capability(
-  "memory.forget",
-  "删除一条手动记忆，需要 id",
-  { id: "str" },
-  { permission: "write" },
-)((args) => {
+capability("memory.forget", "删除一条手动记忆，需要 id", { id: "str" }, { permission: "write" },)((args) => {
   const mid = String(args["id"] ?? "");
   initDb();
-  const row = getDb().query("SELECT source FROM memory_items WHERE id=?")
-    .get(mid) as Dict | null;
-  if (row && MIRROR_SOURCES.includes(String(row["source"] ?? ""))) {
-    return "❌ 知识库/会话镜像是只读的，请到原入口删除。";
-  }
+  const row = getDb().query("SELECT source FROM memory_items WHERE id=?").get(mid) as Dict | null;
+  if (row && MIRROR_SOURCES.includes(String(row["source"] ?? ""))) return "❌ 知识库/会话镜像是只读的，请到原入口删除。";
   return forgetMemory(mid) ? `已删除记忆 ${mid}` : `❌ 找不到记忆：${mid}`;
 });
-
-capability(
-  "memory.apply",
-  "增删改记忆条目（本会话记忆 / 知识库 / 用户画像）。参数 ops 是操作数组，按顺序执行，"
-  + "一次最多 20 条；已有条目 id 与可写作用域见系统提示。",
-  { ops: { type: "array", items: MEMORY_OP_ITEM_SCHEMA, description: "操作数组" } },
-  { permission: "write", required: ["ops"] },
-)((args, ctx) => {
+capability("memory.apply", "增删改记忆条目（本会话记忆 / 知识库 / 用户画像）。参数 ops 是操作数组，按顺序执行，"
+  + "一次最多 20 条；已有条目 id 与可写作用域见系统提示。", { ops: { type: "array", items: MEMORY_OP_ITEM_SCHEMA, description: "操作数组" } },
+  { permission: "write", required: ["ops"] },)((args, ctx) => {
   const sid = String(ctx["session_id"] ?? "");
   if (!sid) return "❌ 没有会话上下文，无法写入记忆。";
   let ops = args["ops"];
@@ -198,9 +138,7 @@ capability(
       return "❌ ops 必须是操作数组。";
     }
   }
-  if (ops && typeof ops === "object" && !Array.isArray(ops)) {
-    ops = (ops as Dict)["ops"];
-  }
+  if (ops && typeof ops === "object" && !Array.isArray(ops)) ops = (ops as Dict)["ops"];
   if (!Array.isArray(ops) || !ops.length) return "❌ ops 必须是非空数组。";
   const rows = ops.filter((o) => o && typeof o === "object" && !Array.isArray(o)) as Dict[];
   if (!rows.length) return "❌ ops 里没有可执行的操作。";
@@ -210,29 +148,20 @@ capability(
   } catch (e) {
     return `❌ 记忆写入失败：${(e as Error).message}`;
   }
-  if (!note) {
-    return "没有产生变更：作用域不可写、目标条目不存在或内容与现有条目一致。";
-  }
+  if (!note) return "没有产生变更：作用域不可写、目标条目不存在或内容与现有条目一致。";
   ctx["mem_note"] = note;
   let text = `已执行：${note.summary || "无变更"}`;
   if (note.problems.length) text += "\n未生效：" + note.problems.join("；");
   return text;
 });
-
 // ---------------------------------------------------------------- 笔记
-
 function normNotePath(raw: unknown): string {
   let rel = String(raw ?? "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (rel && !rel.toLowerCase().endsWith(".md")) rel += ".md";
   return rel;
 }
-
-capability(
-  "note.search",
-  "搜索用户的个人笔记库（标题 / 正文 / 路径），返回笔记路径与命中摘要；"
-  + "用户提到「我的笔记 / 之前记过」或回答需要其长期资料时先搜",
-  { query: "str", limit: "int?" },
-)((args) => {
+capability("note.search", "搜索用户的个人笔记库（标题 / 正文 / 路径），返回笔记路径与命中摘要；"
+  + "用户提到「我的笔记 / 之前记过」或回答需要其长期资料时先搜", { query: "str", limit: "int?" },)((args) => {
   const q = String(args["query"] ?? "").trim();
   if (!q) return "❌ 缺少 query（用 1–3 个关键词，不要整句）。";
   const limit = Math.max(1, Math.min(intOr(args["limit"], 8), 30));
@@ -263,11 +192,7 @@ capability(
   }
   return `找到 ${rows.length} 篇：\n${rows.join("\n")}\n\n需要正文时用 note.read(path=…)。`;
 });
-
-capability(
-  "note.read",
-  "读取一篇笔记的 Markdown 正文（可分段续读）；先用 note.search 拿到准确路径",
-  { path: "str", limit: "int?", offset: "int?" },
+capability("note.read", "读取一篇笔记的 Markdown 正文（可分段续读）；先用 note.search 拿到准确路径", { path: "str", limit: "int?", offset: "int?" },
 )((args) => {
   const rel = normNotePath(args["path"]);
   if (!rel) return "❌ 缺少 path。";
@@ -306,24 +231,14 @@ capability(
   }
   return head + chunk + tail;
 });
-
-capability(
-  "note.create",
-  "新建一篇笔记（任务专用）",
-  { path: "str", content: "str?" },
-  { permission: "write", chat: false },
+capability("note.create", "新建一篇笔记（任务专用）", { path: "str", content: "str?" }, { permission: "write", chat: false },
 )((args) => {
   const rel = normNotePath(args["path"] ?? args["title"]);
   if (!rel) return "❌ 缺少 path。";
   const [ok, info] = createNote(rel, String(args["content"] ?? ""));
   return ok ? `已创建笔记：${info}` : `❌ 创建笔记失败：${info}`;
 });
-
-capability(
-  "note.append",
-  "向已有笔记追加内容；不存在则新建（任务专用）",
-  { path: "str", content: "str" },
-  { permission: "write", chat: false },
+capability("note.append", "向已有笔记追加内容；不存在则新建（任务专用）", { path: "str", content: "str" }, { permission: "write", chat: false },
 )((args) => {
   const rel = normNotePath(args["path"] ?? args["title"]);
   if (!rel) return "❌ 缺少 path。";
@@ -337,9 +252,7 @@ capability(
   const merged = old.replace(/\s+$/, "") + "\n\n" + text + "\n";
   return writeNote(rel, merged) ? `已追加到笔记：${rel}` : `❌ 追加失败：${rel}`;
 });
-
 // ---------------------------------------------------------------- 观测
-
 function parseObserveValue(value: unknown): unknown {
   if (typeof value === "string") {
     try {
@@ -350,42 +263,24 @@ function parseObserveValue(value: unknown): unknown {
   }
   return value ?? {};
 }
-
-capability(
-  "observe.record",
-  "记录一条观测：做过什么、结果如何；供之后回顾与归因",
-  { subject: "str", topic: "str", value: "str?", evidence: "str?", kind: "str?" },
-  { permission: "write" },
+capability("observe.record", "记录一条观测：做过什么、结果如何；供之后回顾与归因",
+  { subject: "str", topic: "str", value: "str?", evidence: "str?", kind: "str?" }, { permission: "write" },
 )((args, ctx) => {
   const subject = String(args["subject"] ?? "").trim();
   const topic = String(args["topic"] ?? "").trim();
   if (!subject && !topic) return "❌ 至少需要 subject 或 topic。";
   const ok = recordObserve({
-    subject,
-    topic,
-    value: parseObserveValue(args["value"]),
-    evidence: String(args["evidence"] ?? ""),
-    kind: String(args["kind"] ?? "note") || "note",
-    source: "chat",
-    session_id: String(ctx["session_id"] ?? ""),
+    subject, topic, value: parseObserveValue(args["value"]), evidence: String(args["evidence"] ?? ""),
+    kind: String(args["kind"] ?? "note") || "note", source: "chat", session_id: String(ctx["session_id"] ?? ""),
   });
   if (!ok) return "❌ 记录失败。";
   return `已记录：${subject || "未分类"} / ${topic || "未分类"}`;
 });
-
-capability(
-  "observe.query",
-  "查询近期观测记录，可按学科 / 主题过滤",
-  { subject: "str?", topic: "str?", days: "int?", limit: "int?" },
+capability("observe.query", "查询近期观测记录，可按学科 / 主题过滤", { subject: "str?", topic: "str?", days: "int?", limit: "int?" },
 )((args) => {
   const days = intOr(args["days"], DEFAULT_DAYS);
   const limit = intOr(args["limit"], 20);
-  const out = queryObserve(
-    days,
-    String(args["subject"] ?? "").trim(),
-    String(args["topic"] ?? "").trim(),
-    limit,
-  );
+  const out = queryObserve(days, String(args["subject"] ?? "").trim(), String(args["topic"] ?? "").trim(), limit,);
   const count = Number(out["count"] ?? 0);
   if (!count) return `近 ${out["days"]} 天没有观测记录。`;
   const lines = [`近 ${out["days"]} 天共 ${count} 条：`];
@@ -395,9 +290,7 @@ capability(
     const name = [r["subject"], r["topic"]].filter(Boolean).join(" / ") || "未分类";
     const data = parseObserveValue(r["value"]);
     let mark = "";
-    if (typeof (data as Dict)["correct"] === "boolean") {
-      mark = (data as Dict)["correct"] ? " ✓" : " ✗";
-    }
+    if (typeof (data as Dict)["correct"] === "boolean") mark = (data as Dict)["correct"] ? " ✓" : " ✗";
     let line = `- [${day}] ${name}${mark}`;
     const evidence = String(r["evidence"] ?? "").replace(/\n/g, " ").trim();
     if (evidence) line += "：" + evidence.slice(0, 240);
@@ -405,20 +298,10 @@ capability(
   }
   return lines.join("\n");
 });
-
 // ---------------------------------------------------------------- Skill / LLM
-
-capability(
-  "skill.read",
-  "读取一个 Skill 的完整步骤；带 file 参数时读取 references/ 下的参考文件",
-  { name: "str", file: "str?" },
+capability("skill.read", "读取一个 Skill 的完整步骤；带 file 参数时读取 references/ 下的参考文件", { name: "str", file: "str?" },
 )((args) => runSkillRead(args));
-
-capability(
-  "llm.generate",
-  "用聊天模型生成一段文本（任务专用）",
-  { prompt: "str", system: "str?", max_tokens: "int?" },
-  { chat: false },
+capability("llm.generate", "用聊天模型生成一段文本（任务专用）", { prompt: "str", system: "str?", max_tokens: "int?" }, { chat: false },
 )(async (args) => {
   const [apiKey, apiUrl, apiModel] = getApiConf("chat");
   if (!apiKey) return "❌ 未配置聊天 API，无法执行 LLM 步骤。";
@@ -430,43 +313,30 @@ capability(
   messages.push({ role: "user", content: prompt });
   try {
     const text = await quickChat({
-      apiKey,
-      apiUrl,
-      apiModel,
-      messages,
-      maxTokens: intOr(args["max_tokens"], 1200) || 1200,
-      source: "task_llm",
+      apiKey, apiUrl, apiModel, messages, maxTokens: intOr(args["max_tokens"], 1200) || 1200, source: "task_llm",
     });
     return text.trim() || "❌ 模型没有返回内容。";
   } catch (e) {
     return `❌ LLM 步骤失败：${(e as Error).message}`;
   }
 });
-
 // ---------------------------------------------------------------- 文件工具
-
-const FILE_TOOLS: Array<[string, string, Dict, "read" | "write"]> = [
-  ["list_dir", "列出目录内容", { path: "str" }, "read"],
-  ["read_file", "读取文本文件（带行号；PDF 可按页读）",
-    { path: "str", start: "int?", limit: "int?", page: "int?" }, "read"],
+const FILE_TOOLS: Array<[string, string, Dict, "read" | "write"]> = [["list_dir", "列出目录内容", { path: "str" }, "read"],
+  ["read_file", "读取文本文件（带行号；PDF 可按页读）", { path: "str", start: "int?", limit: "int?", page: "int?" }, "read"],
   ["search_files", "按内容或文件名搜索", { pattern: "str", glob: "str?" }, "read"],
   ["write_file", "覆盖或创建文件", { path: "str", content: "str" }, "write"],
   ["download_file", "把 URL 下载到沙箱", { url: "str", path: "str", overwrite: "bool?" }, "write"],
   ["doc_create", "生成 docx / xlsx / pdf 文档",
     { path: "str", title: "str?", blocks: "list?", sheets: "list?", overwrite: "bool?" }, "write"],
   ["edit_file", "精确替换文件内容", { path: "str", old: "str", new: "str" }, "write"],
-  ["make_dir", "创建目录", { path: "str" }, "write"],
-  ["move_file", "移动 / 重命名", { from: "str", to: "str" }, "write"],
-  ["delete_file", "删除文件或空目录", { path: "str" }, "write"],
-];
-
+  ["make_dir", "创建目录", { path: "str" }, "write"], ["move_file", "移动 / 重命名", { from: "str", to: "str" }, "write"],
+  ["delete_file", "删除文件或空目录", { path: "str" }, "write"], ];
 function sandboxOf(ctx: Dict): string {
   const sid = String(ctx["session_id"] ?? "");
   if (!sid) return "";
   const s = findSession(loadSessions(false), sid) as Dict | null;
   return cleanSandbox(s?.["sandbox"]);
 }
-
 for (const [name, desc, schema, perm] of FILE_TOOLS) {
   capability(name, desc, schema, { permission: perm, chat: false })(async (args, ctx) => {
     const sandbox = sandboxOf(ctx);
@@ -487,21 +357,12 @@ for (const [name, desc, schema, perm] of FILE_TOOLS) {
     return runReadTool(sandbox, name, args);
   });
 }
-
 // ---------------------------------------------------------------- 任务专用能力
-
-capability(
-  "search.web",
-  "联网搜索，返回标题 / 链接 / 摘要（任务专用）",
-  { query: "str", count: "int?" },
-  { chat: false },
-)(async (args) => {
+capability("search.web", "联网搜索，返回标题 / 链接 / 摘要（任务专用）", { query: "str", count: "int?" }, { chat: false },)(async (args) => {
   const q = String(args["query"] ?? "").trim();
   if (!q) return "❌ 缺少 query。";
   const conf = getSearchConf();
-  if (conf.provider !== "auto" && !conf.key) {
-    return "❌ 未配置联网搜索密钥（设置 → 联网搜索）。";
-  }
+  if (conf.provider !== "auto" && !conf.key) return "❌ 未配置联网搜索密钥（设置 → 联网搜索）。";
   const rawCount = Math.trunc(Number(args["count"] ?? conf.count));
   const count = Math.max(1, Math.min(Number.isFinite(rawCount) && rawCount ? rawCount : conf.count, 10));
   try {
@@ -509,10 +370,7 @@ capability(
     const planned = Array.isArray(p["queries"]) ? (p["queries"] as unknown[]) : [];
     const queries = planned.length ? planned.map((x) => String(x)) : [q];
     const hits = await searchWeb(queries[0], conf.provider, conf.url, conf.key, count);
-    const items = rankHits(
-      hits, queries, String(p["intent"] ?? "general"),
-      String(p["freshness"] ?? ""), count,
-    );
+    const items = rankHits(hits, queries, String(p["intent"] ?? "general"), String(p["freshness"] ?? ""), count,);
     if (!items.length) return "没有找到结果。";
     return items.map((it, i) => `${i + 1}. ${String(it["title"] || "(无标题)")}\n`
       + `   ${String(it["url"] || "")}\n   ${String(it["snippet"] ?? "").slice(0, 300)}`).join("\n");
@@ -520,13 +378,9 @@ capability(
     return `❌ 搜索失败：${(e as Error).message}`;
   }
 });
-
-capability(
-  "doc.read",
-  "解析工作区内的文档（txt / md / docx / xlsx / pptx / pdf）。普通文档先用 read_file 读，"
+capability("doc.read", "解析工作区内的文档（txt / md / docx / xlsx / pptx / pdf）。普通文档先用 read_file 读，"
     + "只有 read_file 提示没有文本层（扫描件）时才用本工具；扫描件会逐页 OCR，"
-    + "用 pages 指定页码（如 \"289-292\"），每次最多识别 20 页，不传则从第 1 页开始",
-  { path: "str", limit: "int?", ocr: "str?", pages: "str?" },
+    + "用 pages 指定页码（如 \"289-292\"），每次最多识别 20 页，不传则从第 1 页开始", { path: "str", limit: "int?", ocr: "str?", pages: "str?" },
 )(async (args, ctx) => {
   const sandbox = sandboxOf(ctx);
   if (!sandbox) return "❌ 该会话还没有设置工作区，文档解析不可用。";
@@ -542,32 +396,25 @@ capability(
   // 聊天里由模型自主决定 OCR 范围：单次最多 20 页，避免一次把整本扫描件都送进视觉模型
   const range = parsePageRange(args["pages"]);
   const res = await readDocument(abs, {
-    ocr, limit,
-    ocrPages: range ?? undefined,
-    ocrMaxPages: 20,
+    ocr, limit, ocrPages: range ?? undefined, ocrMaxPages: 20,
   });
   if (!res.text) return `❌ 解析失败：${res.warn || "未知原因"}`;
   return res.warn ? `${res.text}\n\n（提示：${res.warn}）` : res.text;
 });
-
 // ---------------------------------------------------------------- 模拟股市（只读）
-
 const MAX_POSITIONS = 6;
 const MAX_BARS = 40;
 const MAX_TRADES = 10;
 const MAX_WATCH = 6;
 const NO_GAME = "还没有模拟盘对局。请先在「功能大厅 → 模拟股市」开局。";
-
 function stockNum(v: unknown, n = 2): string {
   const x = Number(v);
   return Number.isFinite(x) ? x.toFixed(n) : "0";
 }
-
 function stockPct(v: unknown): string {
   const x = Number(v);
   return Number.isFinite(x) ? `${x >= 0 ? "+" : ""}${x.toFixed(2)}%` : "0.00%";
 }
-
 function pickGame(raw: unknown): string {
   const gid = String(raw ?? "").trim();
   if (gid) return gid;
@@ -575,7 +422,6 @@ function pickGame(raw: unknown): string {
   const running = games.find((g) => g["status"] === "running");
   return String((running ?? games[0])?.["id"] ?? "");
 }
-
 function namesOf(st: Dict): Record<string, string> {
   const out: Record<string, string> = {};
   for (const s of (Array.isArray(st["symbols"]) ? st["symbols"] as Dict[] : [])) {
@@ -583,7 +429,6 @@ function namesOf(st: Dict): Record<string, string> {
   }
   return out;
 }
-
 function stateText(st: Dict, detail = false): string {
   const names = namesOf(st);
   const players = Array.isArray(st["players"]) ? st["players"] as Dict[] : [];
@@ -626,7 +471,6 @@ function stateText(st: Dict, detail = false): string {
   }
   return lines.join("\n");
 }
-
 function analysisText(bundle: Dict): string {
   const sc = ((bundle["scoreboard"] as Dict)?.["stats"] as Dict) ?? {};
   const ref = (bundle["reference"] as Dict) ?? {};
@@ -649,7 +493,6 @@ function analysisText(bundle: Dict): string {
   }
   return lines.join("\n");
 }
-
 function tradesText(gameId: string, limit = MAX_TRADES): string {
   const sc = tradeScoreboard(gameId, "you", limit);
   const rows = Array.isArray(sc["trades"]) ? sc["trades"] as Dict[] : [];
@@ -676,12 +519,7 @@ function tradesText(gameId: string, limit = MAX_TRADES): string {
   }
   return lines.join("\n");
 }
-
-capability(
-  "stock.list",
-  "列出模拟股市的对局（模式 / 模拟日 / 状态 / 收益 / id）",
-  {},
-)(() => {
+capability("stock.list", "列出模拟股市的对局（模式 / 模拟日 / 状态 / 收益 / id）", {},)(() => {
   try {
     const games = listGames(30);
     if (!games.length) return NO_GAME;
@@ -696,12 +534,7 @@ capability(
     return `❌ ${(e as Error).message ?? e}`;
   }
 });
-
-capability(
-  "stock.state",
-  "当前对局状态：模拟日、行情状态、观察池、我的资产与持仓、待成交、AI 决策情况",
-  { game_id: "str?", detail: "bool?" },
-)((args) => {
+capability("stock.state", "当前对局状态：模拟日、行情状态、观察池、我的资产与持仓、待成交、AI 决策情况", { game_id: "str?", detail: "bool?" },)((args) => {
   try {
     const gid = pickGame(args["game_id"]);
     if (!gid) return NO_GAME;
@@ -710,12 +543,7 @@ capability(
     return `❌ ${(e as Error).message ?? e}`;
   }
 });
-
-capability(
-  "stock.bars",
-  "某只标的的近 N 日日 K 与买卖标注（含是谁下的单）",
-  { game_id: "str?", symbol: "str?", days: "int?" },
-)((args) => {
+capability("stock.bars", "某只标的的近 N 日日 K 与买卖标注（含是谁下的单）", { game_id: "str?", symbol: "str?", days: "int?" },)((args) => {
   try {
     const gid = pickGame(args["game_id"]);
     if (!gid) return NO_GAME;
@@ -751,12 +579,7 @@ capability(
     return `❌ ${(e as Error).message ?? e}`;
   }
 });
-
-capability(
-  "stock.analysis",
-  "市场状态、决策计分板、参考散户对照、组合风险指标",
-  { game_id: "str?" },
-)((args) => {
+capability("stock.analysis", "市场状态、决策计分板、参考散户对照、组合风险指标", { game_id: "str?" },)((args) => {
   try {
     const gid = pickGame(args["game_id"]);
     if (!gid) return NO_GAME;
@@ -765,12 +588,7 @@ capability(
     return `❌ ${(e as Error).message ?? e}`;
   }
 });
-
-capability(
-  "stock.trades",
-  "我的成交记录与 T+5 前向收益、超额，以及买入/卖出判断统计",
-  { game_id: "str?", limit: "int?" },
-)((args) => {
+capability("stock.trades", "我的成交记录与 T+5 前向收益、超额，以及买入/卖出判断统计", { game_id: "str?", limit: "int?" },)((args) => {
   try {
     const gid = pickGame(args["game_id"]);
     if (!gid) return NO_GAME;
@@ -780,19 +598,13 @@ capability(
     return `❌ ${(e as Error).message ?? e}`;
   }
 });
-
-capability(
-  "stock.brief",
-  "模拟股市一页纸摘要：当前对局 + 资产持仓 + 行情状态 + 计分板 + 参考散户",
-  { game_id: "str?" },
-)((args) => {
+capability("stock.brief", "模拟股市一页纸摘要：当前对局 + 资产持仓 + 行情状态 + 计分板 + 参考散户", { game_id: "str?" },)((args) => {
   try {
     const gid = pickGame(args["game_id"]);
     if (!gid) return NO_GAME;
     const st = gameState(gid);
     const bundle = analysisBundle(gid, "you");
-    const text = [stateText(st), analysisText(bundle), tradesText(gid, 5)]
-      .filter(Boolean).join("\n\n");
+    const text = [stateText(st), analysisText(bundle), tradesText(gid, 5)].filter(Boolean).join("\n\n");
     return text.length > 2200 ? text.slice(0, 2200) + "\n…（已截断）" : text;
   } catch (e) {
     return `❌ ${(e as Error).message ?? e}`;

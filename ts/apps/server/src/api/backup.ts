@@ -6,20 +6,12 @@ import { join } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import {
-  backupName,
-  buildBackupToFile,
-  createLocalBackup,
-  inspectBackup,
-  localBackupDir,
-  preflightJobStatus,
-  restoreBackup,
+  backupName, buildBackupToFile, createLocalBackup, inspectBackup, localBackupDir, preflightJobStatus, restoreBackup,
   startPreflightJob,
 } from "../domain/backup.ts";
-
 function tmpPath(): string {
   return join(tmpdir(), `gm-bk-${randomBytes(8).toString("hex")}.zip`);
 }
-
 function drop(path: string): void {
   try {
     unlinkSync(path);
@@ -27,9 +19,7 @@ function drop(path: string): void {
     /* ignore */
   }
 }
-
 let localBackupRunning = false;
-
 route("/api/backup/local/info")(async (h) => {
   const dir = localBackupDir();
   try {
@@ -39,7 +29,6 @@ route("/api/backup/local/info")(async (h) => {
   }
   return jsonResponse({ ok: true, dir }, 200, h.req);
 });
-
 route("/api/backup/local")(async (h) => {
   if (localBackupRunning) {
     return jsonResponse({ ok: false, error: "正在备份中，请稍候…" }, 409, h.req);
@@ -51,14 +40,11 @@ route("/api/backup/local")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `本地备份失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   } finally {
     localBackupRunning = false;
   }
 });
-
 route("/api/backup/open-dir")(async (h) => {
   const dir = localBackupDir();
   try {
@@ -66,9 +52,7 @@ route("/api/backup/open-dir")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `创建备份目录失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
   if (process.platform !== "win32") {
     return jsonResponse({ ok: false, error: "当前系统不支持打开文件夹" }, 500, h.req);
@@ -78,13 +62,10 @@ route("/api/backup/open-dir")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `打开文件夹失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
   return jsonResponse({ ok: true, path: dir }, 200, h.req);
 });
-
 route("/api/backup/export")(async () => {
   const path = tmpPath();
   try {
@@ -109,14 +90,12 @@ route("/api/backup/export")(async () => {
           }
           drop(path);
         }
-      },
-      cancel() {
+      }, cancel() {
         drop(path);
       },
     });
     return new Response(body, {
-      status: 200,
-      headers: {
+      status: 200, headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${name}"`,
         ...SECURITY_HEADERS,
@@ -126,8 +105,7 @@ route("/api/backup/export")(async () => {
     drop(path);
     console.log(`[备份] 导出失败：${(err as Error).message}`);
     return new Response(new Uint8Array(0), {
-      status: 200,
-      headers: {
+      status: 200, headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${backupName()}"`,
         ...SECURITY_HEADERS,
@@ -135,7 +113,6 @@ route("/api/backup/export")(async () => {
     });
   }
 });
-
 route("/api/backup/preflight")(async (h) => {
   const raw = await h.bodyBytes();
   try {
@@ -145,7 +122,6 @@ route("/api/backup/preflight")(async (h) => {
     return jsonResponse({ ok: false, error: (err as Error).message }, 400, h.req);
   }
 });
-
 route("/api/backup/preflight/job")(async (h) => {
   const raw = await h.bodyBytes();
   const path = tmpPath();
@@ -162,7 +138,6 @@ route("/api/backup/preflight/job")(async (h) => {
   const jid = startPreflightJob(path);
   return jsonResponse({ ok: true, id: jid, bytes: raw.length }, 200, h.req);
 });
-
 route("/api/backup/preflight/status")(async (h) => {
   const body = await h.body();
   const st = preflightJobStatus(String(body["id"] ?? ""));
@@ -172,7 +147,6 @@ route("/api/backup/preflight/status")(async (h) => {
   st["ok"] = true;
   return jsonResponse(st, 200, h.req);
 });
-
 route("/api/backup/restore")(async (h) => {
   if (h.header("X-Backup-Confirm").toLowerCase() !== "yes") {
     return jsonResponse({ ok: false, error: "缺少确认标记" }, 400, h.req);

@@ -11,46 +11,18 @@ import { loadConfig, saveConfig } from "../domain/config.ts";
 import { sessionStart } from "../domain/hooks.ts";
 import { stopPreview } from "../domain/preview.ts";
 import {
-  deleteSessionUploads,
-  dropUploadFiles,
-  mimeByExt,
-  uploadPath,
+  deleteSessionUploads, dropUploadFiles, mimeByExt, uploadPath,
 } from "../domain/uploads.ts";
 import {
-  branchAt,
-  cacheSessions,
-  dropSessionFiles,
-  ensureSessionKbFields,
-  findSession,
-  invalidateCompression,
-  loadSessions,
-  mdName,
-  mutateSession,
-  mutateSessions,
-  reorderSessions,
-  sandboxGroup,
-  saveIndex,
-  saveSession,
-  saveSessions,
-  sessionMarkdown,
-  setCurrent,
-  slimMessageForClient,
-  slimSessions,
-  trimCompressMarks,
-  trimQmarks,
+  branchAt, cacheSessions, dropSessionFiles, ensureSessionKbFields, findSession, invalidateCompression, loadSessions,
+  mdName, mutateSession, mutateSessions, reorderSessions, sandboxGroup, saveIndex, saveSession, saveSessions,
+  sessionMarkdown, setCurrent, slimMessageForClient, slimSessions, trimCompressMarks, trimQmarks,
 } from "../domain/sessions.ts";
 import { isDir as isDirectory } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 function okSessions(h: { req: Request }, data: { current: string; sessions: Session[] }) {
-  return jsonResponse(
-    { ok: true, sessions: slimSessions(data), context: currentContext(data) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, sessions: slimSessions(data), context: currentContext(data) }, 200, h.req,);
 }
-
 route("/api/session/rename")(async (h) => {
   const body = await h.body();
   const title = String(body["title"] ?? "").trim();
@@ -63,14 +35,11 @@ route("/api/session/rename")(async (h) => {
   }
   return okSessions(h, loadSessions(false));
 });
-
 route("/api/session/pin")(async (h) => {
   const body = await h.body();
   const pinned = Boolean(body["pinned"]);
   if (Array.isArray(body["ids"])) {
-    const ids = [...new Set(
-      (body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),
-    )];
+    const ids = [...new Set((body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),)];
     if (!ids.length) return jsonResponse({ ok: false, error: "缺少会话 id" }, 400, h.req);
     let hit = 0;
     for (const id of ids) {
@@ -89,7 +58,6 @@ route("/api/session/pin")(async (h) => {
   });
   return okSessions(h, loadSessions(false));
 });
-
 route("/api/session/reorder")(async (h) => {
   const body = await h.body();
   const ids = body["ids"];
@@ -101,7 +69,6 @@ route("/api/session/reorder")(async (h) => {
   saveIndex();
   return okSessions(h, data);
 });
-
 route("/api/session/select")(async (h) => {
   const body = await h.body();
   // 只读视图：不要 loadSessions() 的整份深拷贝（大会话可达几十 MB）
@@ -113,14 +80,10 @@ route("/api/session/select")(async (h) => {
   }
   return okSessions(h, data);
 });
-
 route("/api/session/new")(async (h) => {
   const body = await h.body();
   const s: Dict = {
-    id: newId(),
-    title: (String(body["title"] || "新对话")).trim().slice(0, 60),
-    updated_at: Date.now() / 1000,
-    messages: [],
+    id: newId(), title: (String(body["title"] || "新对话")).trim().slice(0, 60), updated_at: Date.now() / 1000, messages: [],
   };
   ensureSessionKbFields(s);
   if (body["agent_enabled"]) s["agent_enabled"] = true;
@@ -149,7 +112,6 @@ route("/api/session/new")(async (h) => {
   setCurrent(String(s["id"]));
   return okSessions(h, data);
 });
-
 /** 把上一个会话压成交接摘要（对齐 _handoff_text：确定性、不调模型）。 */
 function handoffText(src: Session, note: unknown): string {
   const row = src as Dict;
@@ -157,15 +119,12 @@ function handoffText(src: Session, note: unknown): string {
     const msg = m && typeof m === "object" && !Array.isArray(m) ? (m as Dict) : {};
     let c = msg["content"];
     if (Array.isArray(c)) {
-      c = c
-        .filter((x) => x && typeof x === "object" && !Array.isArray(x))
-        .map((x) => String((x as Dict)["text"] ?? ""))
-        .join(" ");
+      c = c.filter((x) => x && typeof x === "object" && !Array.isArray(x))
+        .map((x) => String((x as Dict)["text"] ?? "")).join(" ");
     }
     return String(c ?? "").trim();
   };
-  const msgs = ((row["messages"] as unknown[]) ?? []).filter(
-    (m) => m && typeof m === "object" && !Array.isArray(m),
+  const msgs = ((row["messages"] as unknown[]) ?? []).filter((m) => m && typeof m === "object" && !Array.isArray(m),
   ) as Dict[];
   const led = row["task_ledger"] && typeof row["task_ledger"] === "object"
     ? (row["task_ledger"] as Dict) : {};
@@ -173,8 +132,7 @@ function handoffText(src: Session, note: unknown): string {
   const lines: string[] = [];
   const goal = String(led["goal"] || plan["goal"] || "").trim();
   if (goal) lines.push("目标：" + goal.slice(0, 600));
-  const steps = ((led["steps"] as unknown[]) ?? []).filter(
-    (x) => x && typeof x === "object" && !Array.isArray(x),
+  const steps = ((led["steps"] as unknown[]) ?? []).filter((x) => x && typeof x === "object" && !Array.isArray(x),
   ) as Dict[];
   if (steps.length) {
     const done = steps.filter((x) => ["done", "skipped"].includes(String(x["status"] ?? "")));
@@ -196,7 +154,6 @@ function handoffText(src: Session, note: unknown): string {
   const tail = "直接接着做，不要重问已经确认过的事；缺信息再用 read / search 查。";
   return lines.length ? [head, ...lines, tail].join("\n") : head + "\n" + tail;
 }
-
 route("/api/session/handoff")(async (h) => {
   const body = await h.body();
   const sid = String(body["session_id"] ?? "").trim();
@@ -205,9 +162,7 @@ route("/api/session/handoff")(async (h) => {
   if (!src) return jsonResponse({ ok: false, error: "找不到要交接的会话" }, 404, h.req);
   const title = String((src as Dict)["title"] || "新对话").trim().slice(0, 24);
   const s: Dict = {
-    id: newId(),
-    title: (title + " · 续").slice(0, 60),
-    updated_at: Date.now() / 1000,
+    id: newId(), title: (title + " · 续").slice(0, 60), updated_at: Date.now() / 1000,
     messages: [{ role: "user", content: handoffText(src, body["note"]) }],
   };
   for (const key of ["sandbox", "agent_enabled", "approval_mode", "ai_write", "scene"]) {
@@ -225,7 +180,6 @@ route("/api/session/handoff")(async (h) => {
   saveIndex();
   return okSessions(h, data2);
 });
-
 route("/api/session/qmark")(async (h) => {
   const body = await h.body();
   const idx = Number.parseInt(String(body["idx"] ?? ""), 10);
@@ -239,8 +193,7 @@ route("/api/session/qmark")(async (h) => {
     if (!(idx >= 0 && idx < msgs.length)) return "这条消息已不存在";
     if (!msgs[idx] || msgs[idx]["role"] !== "user") return "只能标记用户提问";
     let marks = ((row["qmarks"] as unknown[]) ?? []).filter(
-      (m): m is Dict => !!m && typeof m === "object" && !Array.isArray(m),
-    );
+      (m): m is Dict => !!m && typeof m === "object" && !Array.isArray(m),);
     marks = marks.filter((m) => {
       const mi = Number.parseInt(String(m["idx"] ?? ""), 10);
       if (!Number.isFinite(mi)) return false;
@@ -248,10 +201,7 @@ route("/api/session/qmark")(async (h) => {
     });
     if (label) {
       marks.push({
-        idx,
-        label,
-        text: String(body["text"] ?? "").slice(0, 120),
-        at: Date.now() / 1000,
+        idx, label, text: String(body["text"] ?? "").slice(0, 120), at: Date.now() / 1000,
       });
       marks.sort((a, b) => (Number(a["idx"] ?? 0) || 0) - (Number(b["idx"] ?? 0) || 0));
       marks = marks.slice(-20);
@@ -263,7 +213,6 @@ route("/api/session/qmark")(async (h) => {
   if (err) return jsonResponse({ ok: false, error: err }, 400, h.req);
   return okSessions(h, loadSessions(false));
 });
-
 route("/api/session/clear")(async (h) => {
   const body = await h.body();
   const data = loadSessions();
@@ -285,13 +234,10 @@ route("/api/session/clear")(async (h) => {
   }
   return okSessions(h, data);
 });
-
 route("/api/session/delete")(async (h) => {
   const body = await h.body();
   if (Array.isArray(body["ids"])) {
-    const ids = [...new Set(
-      (body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),
-    )];
+    const ids = [...new Set((body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),)];
     if (!ids.length) return jsonResponse({ ok: false, error: "缺少要删除的会话" }, 400, h.req);
     const data = loadSessions();
     const drop = new Set(ids);
@@ -315,9 +261,7 @@ route("/api/session/delete")(async (h) => {
   const data = loadSessions();
   const dropId = String(body["id"] ?? "");
   // 重复删除 / 已不存在的 id：保持现状，不重置用户当前会话
-  if (!data.sessions.some((s) => String(s.id) === dropId)) {
-    return okSessions(h, data);
-  }
+  if (!data.sessions.some((s) => String(s.id) === dropId)) return okSessions(h, data);
   if (data.sessions.length <= 1) {
     return jsonResponse({ ok: false, sessions: data }, 200, h.req);
   }
@@ -332,13 +276,11 @@ route("/api/session/delete")(async (h) => {
   setCurrent(data.current);
   return okSessions(h, data);
 });
-
 route("/api/session/group")(async (h) => {
   const body = await h.body();
   const op = String(body["op"] ?? "").trim();
   const key = String(body["key"] ?? "").trim().slice(0, 500);
   const cfg = loadConfig();
-
   if (op === "pin") {
     if (!key) return jsonResponse({ ok: false, error: "缺少分组 key" }, 400, h.req);
     const pins = ((cfg["session_group_pins"] as unknown[]) ?? []).filter((x) => x !== key);
@@ -347,7 +289,6 @@ route("/api/session/group")(async (h) => {
     saveConfig(cfg);
     return jsonResponse({ ok: true, group_pins: pins }, 200, h.req);
   }
-
   if (op === "rename") {
     if (!key) return jsonResponse({ ok: false, error: "缺少分组 key" }, 400, h.req);
     const names: Dict = { ...((cfg["session_group_names"] as Dict) ?? {}) };
@@ -358,10 +299,8 @@ route("/api/session/group")(async (h) => {
     saveConfig(cfg);
     return jsonResponse({ ok: true, group_names: names }, 200, h.req);
   }
-
   if (op === "delete") {
-    const ids = ((body["ids"] as unknown[]) ?? [])
-      .map((x) => String(x ?? "").trim())
+    const ids = ((body["ids"] as unknown[]) ?? []).map((x) => String(x ?? "").trim())
       .filter(Boolean);
     if (!ids.length) return jsonResponse({ ok: false, error: "缺少要删除的会话" }, 400, h.req);
     const data = loadSessions();
@@ -393,10 +332,8 @@ route("/api/session/group")(async (h) => {
     }
     return okSessions(h, data);
   }
-
   return jsonResponse({ ok: false, error: `未知操作：${op}` }, 400, h.req);
 });
-
 route("/api/session/messages")(async (h) => {
   const body = await h.body();
   const data = loadSessions(false);
@@ -412,42 +349,25 @@ route("/api/session/messages")(async (h) => {
   limit = Math.max(1, Math.min(limit, 200));
   const start = Math.max(0, before - limit);
   const slim = Boolean(body["slim"]);
-  return jsonResponse(
-    {
-      ok: true,
-      messages: msgs.slice(start, before).map((m) => slimMessageForClient(m, slim)),
-      from: start,
-      before,
-      total,
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, messages: msgs.slice(start, before).map((m) => slimMessageForClient(m, slim)), from: start, before, total,
+    }, 200, h.req,);
 });
-
 // ---- 会话搜索（对齐 _api_session_search 与其进程内索引） ----
-
 interface SearchRow {
   index: number;
   role: string;
   text: string;
   low: string;
 }
-
 const SEARCH_INDEX = new Map<string, { sig: string; rows: SearchRow[] }>();
 const SEARCH_INDEX_MAX = 32;
-
 function searchSig(s: Dict): string {
   const msgs = ((s["messages"] as unknown[]) ?? []) as unknown[];
   const last = msgs.length ? (msgs[msgs.length - 1] as Dict) : {};
-  return JSON.stringify([
-    s["updated_at"] ?? null,
-    msgs.length,
-    String(last?.["content"] ?? "").length,
-    String(last?.["blocks"] ?? "").length,
-  ]);
+  return JSON.stringify([s["updated_at"] ?? null, msgs.length, String(last?.["content"] ?? "").length,
+    String(last?.["blocks"] ?? "").length, ]);
 }
-
 function searchRows(s: Dict): SearchRow[] {
   const sid = String(s["id"] ?? "");
   const sig = searchSig(s);
@@ -472,7 +392,6 @@ function searchRows(s: Dict): SearchRow[] {
   }
   return rows;
 }
-
 route("/api/session/search")(async (h) => {
   const body = await h.body();
   const q = String(body["q"] ?? "").trim().toLowerCase();
@@ -496,22 +415,15 @@ route("/api/session/search")(async (h) => {
         const end = Math.min(row.text.length, pos + q.length + 40);
         const snippet = row.text.slice(start, end).split(/\s+/).filter(Boolean).join(" ");
         hits.push({
-          index: row.index,
-          role: row.role,
-          snippet: (start ? "…" : "") + snippet + (end < row.text.length ? "…" : ""),
+          index: row.index, role: row.role, snippet: (start ? "…" : "") + snippet + (end < row.text.length ? "…" : ""),
         });
         if (hits.length >= 3) break;
       }
     }
     if (!q || titleHit || hits.length) {
       items.push({
-        id: s["id"],
-        title,
-        updated_at: s["updated_at"] || 0,
-        pinned: Boolean(s["pinned"]),
-        msg_count: (((s["messages"] as unknown[]) ?? []) as unknown[]).length,
-        title_hit: titleHit,
-        hits,
+        id: s["id"], title, updated_at: s["updated_at"] || 0, pinned: Boolean(s["pinned"]),
+        msg_count: (((s["messages"] as unknown[]) ?? []) as unknown[]).length, title_hit: titleHit, hits,
       });
     }
   }
@@ -523,23 +435,15 @@ route("/api/session/search")(async (h) => {
   });
   return jsonResponse({ ok: true, q, items: items.slice(0, 30) }, 200, h.req);
 });
-
 route("/api/session/export")(async (h) => {
   const body = await h.body();
   const data = loadSessions();
   const s = findSession(data, body["session_id"]);
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
-  return jsonResponse(
-    {
-      ok: true,
-      filename: mdName((s as Dict)["title"], "conversation") + ".md",
-      markdown: sessionMarkdown(s),
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, filename: mdName((s as Dict)["title"], "conversation") + ".md", markdown: sessionMarkdown(s),
+    }, 200, h.req,);
 });
-
 route("/api/message/withdraw")(async (h) => {
   const body = await h.body();
   const data = loadSessions();
@@ -567,10 +471,8 @@ route("/api/message/withdraw")(async (h) => {
       if (onlyThis) {
         trimCompressMarks(row, { shiftAfter: idx }); // 后面的标记整体前移
         // 被删掉的这条如果是提问标记，先移除；后面的标记整体前移
-        row["qmarks"] = ((row["qmarks"] as unknown[]) ?? []).filter(
-          (m) => !(m && typeof m === "object" && !Array.isArray(m)
-            && String((m as Dict)["idx"]) === String(idx)),
-        );
+        row["qmarks"] = ((row["qmarks"] as unknown[]) ?? []).filter((m) => !(m && typeof m === "object" && !Array.isArray(m)
+            && String((m as Dict)["idx"]) === String(idx)),);
         trimQmarks(row, { shiftAfter: idx });
       } else {
         trimCompressMarks(row, { dropAfter: idx }); // 删除点之后的标记丢弃
@@ -582,7 +484,6 @@ route("/api/message/withdraw")(async (h) => {
   }
   return okSessions(h, data);
 });
-
 route("/api/attach/get")(async (h) => {
   const body = await h.body();
   const p = uploadPath(body["session_id"], body["name"]);
@@ -594,14 +495,11 @@ route("/api/attach/get")(async (h) => {
     return jsonResponse({ ok: false, error: "read failed" }, 500, h.req);
   }
   return new Response(new Uint8Array(data), {
-    status: 200,
-    headers: {
-      "Content-Type": mimeByExt(extname(p)),
-      ...SECURITY_HEADERS,
+    status: 200, headers: {
+      "Content-Type": mimeByExt(extname(p)),...SECURITY_HEADERS,
     },
   });
 });
-
 route("/api/save/branch")(async (h) => {
   const body = await h.body();
   const data = loadSessions();
@@ -610,15 +508,7 @@ route("/api/save/branch")(async (h) => {
   const [newSid, err] = branchAt(data, s, body["upto"]);
   if (err) return jsonResponse({ ok: false, error: err }, 400, h.req);
   saveSessions(data);
-  return jsonResponse(
-    {
-      ok: true,
-      mode: "branch",
-      new_session_id: newSid,
-      sessions: slimSessions(data),
-      context: currentContext(data),
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, mode: "branch", new_session_id: newSid, sessions: slimSessions(data), context: currentContext(data),
+    }, 200, h.req,);
 });

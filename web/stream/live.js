@@ -1,9 +1,7 @@
 'use strict';
-
 /* 流式对话 · live.js
    实时消息数据层：文本 / 思考 / 工具 / 计划
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ---------- 实时消息的数据层（单一数据源） ----------
    一次回答的内容只存在这里：文本段 / 思考段 / 工具 / 计划。
    DOM 只是它的一份投影，不是状态本身。
@@ -20,12 +18,10 @@ function liveOf(sid, peek) {
   }
   return L || null;
 }
-
 function liveDrop(sid) {
   const key = String(sid || '');
   if (state.live && key) delete state.live[key];
 }
-
 /* 正文：连续的 delta 归到同一个 text 段；工具 / 提问 / 思考会切断它，
    与后端 turn_blocks 的分段口径一致。 */
 function liveText(L, t) {
@@ -36,7 +32,6 @@ function liveText(L, t) {
   if (last && last.kind === 'text') last.text += s;
   else L.blocks.push({ kind: 'text', text: s });
 }
-
 function liveReasoning(L, t, retry) {
   const s = String(t || '');
   if (!L || !s) return;
@@ -48,7 +43,6 @@ function liveReasoning(L, t, retry) {
     L.blocks.push(b);
   }
 }
-
 /* 工具：先占一个下标，结束再回填结果。
    下标与 tools 数组一致，投影时 buildBlocksView 直接按 i 取。 */
 function liveTool(L, name, args) {
@@ -57,7 +51,6 @@ function liveTool(L, name, args) {
   L.tools.push({ tool: String(name || ''), args: args || {}, ok: null });
   return L.tools.length - 1;
 }
-
 function liveToolDone(L, i, obj) {
   if (!L || i < 0 || !L.tools[i]) return;
   const t = L.tools[i];
@@ -68,19 +61,16 @@ function liveToolDone(L, i, obj) {
   if (obj.write) t.write = true;
   if (obj.lines != null) t.lines = obj.lines;
 }
-
 function liveAsk(L, i, questions, qid) {
   if (!L || i < 0 || !L.tools[i]) return;
   L.tools[i].asks = questions || [];
   // qid 必须跟着走：投影重建的提问卡要靠它把答案送回后端
   if (qid) L.tools[i].qid = qid;
 }
-
 function livePlan(L, plan) {
   if (!L || !plan) return;
   L.plan = plan;
 }
-
 /* 整步重试回滚：从尾部砍掉 n 个字符（只动正文，已发生的工具块保持不变） */
 function liveTrim(L, n) {
   if (!L || !n) return;
@@ -93,7 +83,6 @@ function liveTrim(L, n) {
     else { b.text = b.text.slice(0, b.text.length - left); left = 0; }
   }
 }
-
 /* ---------- 多会话流：注册表 ----------
    每个生成中的会话一条流，DOM 包在 .stream-host 里：
    切走时 #chat 被重建，host 只是离开文档（节点与事件还在，继续收流）；
@@ -102,14 +91,12 @@ function streamOf(sid) {
   const key = String(sid || state.sessions.current || '');
   return state.streams[key] || null;
 }
-
 function isStreaming(sid) {
   const key = String(sid || state.sessions.current || '');
   if (streamOf(key)) return true;
   // 刷新 / 重开窗口后本地没有流对象，但后端还在跑：/api/state 的 streaming 已经记进来了。
   return !!(state.streamingSids && state.streamingSids[key]);
 }
-
 /* 该会话是否正在压缩较早历史：期间发送 / 修改一律排队（chat.js 负责判定） */
 function compressBusyNow() {
   try {
@@ -118,7 +105,6 @@ function compressBusyNow() {
     return false;
   }
 }
-
 function refreshStreamingUI() {
   const sid = String(state.sessions.current || '');
   const on = isStreaming();
@@ -159,11 +145,9 @@ function refreshStreamingUI() {
     _queueFlushTimer = setTimeout(flushSendQueue, 150);
   }
 }
-
 function registerStream(sid, host, row, turnId) {
   const key = String(sid);
-  state.streams[key] = { sid: key, host, row, turnId: String(turnId || ''),
-                         stopping: false, lastEvent: Date.now(),
+  state.streams[key] = { sid: key, host, row, turnId: String(turnId || ''), stopping: false, lastEvent: Date.now(),
                          abort: null, hardStop: false };
   if (!state.streamingSids) state.streamingSids = {};
   state.streamingSids[key] = true;
@@ -172,7 +156,6 @@ function registerStream(sid, host, row, turnId) {
   renderSessions();
   refreshStreamingUI();
 }
-
 function unregisterStream(sid, keepHost) {
   const key = String(sid);
   const st = state.streams[key];
@@ -197,7 +180,6 @@ function unregisterStream(sid, keepHost) {
   renderSessions();
   refreshStreamingUI();
 }
-
 function attachStreamHost(sid) {
   const st = streamOf(sid);
   if (!st || !st.host) return;
@@ -207,7 +189,6 @@ function attachStreamHost(sid) {
   if (typeof window.gmAvatarSync === 'function') window.gmAvatarSync();
   scrollToBottom(true);
 }
-
 // 停止按钮回到默认态（可再次点击）
 function resetStopBtn() {
   const b = $('#btn-stop');
@@ -217,17 +198,14 @@ function resetStopBtn() {
   b.title = '停止生成';
   b.removeAttribute('aria-busy');
 }
-
 // 输入为空且没有待发图片时，发送按钮置灰；流式期间、录音 / 识别 / 矫正期间同样禁用
 function syncSendBtn() {
   const btn = $('#btn-send');
   if (!btn) return;
   const docs = state.pendingDocs || [];
   const docLoading = docs.some((d) => d.loading);
-  const empty = !$('#input').value.trim() && !state.pendingImage
-    && !(state.pendingImages && state.pendingImages.length)
-    && !docs.length
-    && !(state.pendingPastes && state.pendingPastes.length);
+  const empty = !$('#input').value.trim() && !state.pendingImage && !(state.pendingImages && state.pendingImages.length)
+    && !docs.length && !(state.pendingPastes && state.pendingPastes.length);
   // 生成中不禁用发送：点发送 / Enter 都进队列，本轮结束后自动发出（不打断当前回复）
   btn.disabled = !!mic.active || !!mic.busy || empty || docLoading;
   // 说清楚「点下去会发生什么」：原来 title 恒为「发送」，用户只能猜

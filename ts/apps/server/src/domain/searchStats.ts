@@ -9,12 +9,9 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-
 type Dict = Record<string, unknown>;
-
 export const FILE = join(DATA_DIR, "cache", "search_stats.jsonl");
 export const MAX_BYTES = 2 * 1024 * 1024;
-
 /** Python 的 round：.5 时取偶数，保证百分位索引和 Python 一致。 */
 function pyRound(x: number): number {
   const floor = Math.floor(x);
@@ -22,12 +19,10 @@ function pyRound(x: number): number {
   if (Math.abs(diff - 0.5) < 1e-12) return floor % 2 === 0 ? floor : floor + 1;
   return Math.round(x);
 }
-
 function roundTo(x: number, digits: number): number {
   const p = 10 ** digits;
   return pyRound(x * p) / p;
 }
-
 /** 追加一条指标；写失败不能影响搜索。 */
 export function record(entry: unknown): void {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
@@ -42,7 +37,6 @@ export function record(entry: unknown): void {
     /* 指标失败不能影响搜索 */
   }
 }
-
 /** 文件过大时只留最近 3000 条。 */
 export function prune(): void {
   try {
@@ -55,7 +49,6 @@ export function prune(): void {
     /* ignore */
   }
 }
-
 export function load(): Dict[] {
   try {
     const rows: Dict[] = [];
@@ -74,19 +67,16 @@ export function load(): Dict[] {
     return [];
   }
 }
-
 function pct(values: number[], p: number): number {
   if (!values.length) return 0;
   const vals = [...values].sort((a, b) => a - b);
   const idx = Math.min(vals.length - 1, Math.max(0, Math.trunc(pyRound((p / 100) * (vals.length - 1)))));
   return vals[idx];
 }
-
 function intOf(value: unknown): number | null {
   const n = Number(value ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
-
 interface StatsSummary {
   count: number;
   p50_ms: number;
@@ -96,14 +86,12 @@ interface StatsSummary {
   research_ratio: number;
   empty_rate: number;
 }
-
 export function summary(entries: unknown[] | null = null): StatsSummary {
   const rows = (entries === null || entries === undefined ? load() : entries)
     .filter((r): r is Dict => Boolean(r) && typeof r === "object" && !Array.isArray(r));
   if (!rows.length) {
     return {
-      count: 0, p50_ms: 0, p95_ms: 0, avg_hits: 0,
-      avg_fetched: 0, research_ratio: 0, empty_rate: 0,
+      count: 0, p50_ms: 0, p95_ms: 0, avg_hits: 0, avg_fetched: 0, research_ratio: 0, empty_rate: 0,
     };
   }
   const ms: number[] = [];
@@ -122,12 +110,8 @@ export function summary(entries: unknown[] | null = null): StatsSummary {
   }
   const n = rows.length;
   return {
-    count: n,
-    p50_ms: pct(ms, 50),
-    p95_ms: pct(ms, 95),
-    avg_hits: roundTo(hits.reduce((a, b) => a + b, 0) / n, 2),
-    avg_fetched: roundTo(fetched.reduce((a, b) => a + b, 0) / n, 2),
-    research_ratio: roundTo(research / n, 3),
+    count: n, p50_ms: pct(ms, 50), p95_ms: pct(ms, 95), avg_hits: roundTo(hits.reduce((a, b) => a + b, 0) / n, 2),
+    avg_fetched: roundTo(fetched.reduce((a, b) => a + b, 0) / n, 2), research_ratio: roundTo(research / n, 3),
     empty_rate: roundTo(empty / n, 3),
   };
 }

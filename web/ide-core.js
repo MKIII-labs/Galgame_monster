@@ -14,7 +14,6 @@ function ensurePanelMounted(id) {
   } catch (e) { /* 老浏览器忽略 */ }
   return true;
 }
-
 /* ============================================================
    分屏编辑分组（对齐 VS Code 的 editor group）
    ------------------------------------------------------------
@@ -28,16 +27,13 @@ function ideGroupsInit() {
   if (state.ideGroups) return state.ideGroups;
   const mk = (id, sels) => ({
     id: id, tabs: [], open: '', preview: '', editor: null,
-    view: 'editor', md: false, mdActive: false, mdRel: '', debugDecorations: [],
-    loadingRel: '', viewStates: {},
+    view: 'editor', md: false, mdActive: false, mdRel: '', debugDecorations: [], loadingRel: '', viewStates: {},
     tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
   });
   state.ideGroups = {
     left: mk('left', {
-      tabs: '#ide-tabs', crumbs: '#ide-crumbs',
-      wrap: '.ide-pane[data-pane="left"] .ide-editor-wrap', host: '#ide-editor',
-    }),
-    right: mk('right', {
+      tabs: '#ide-tabs', crumbs: '#ide-crumbs', wrap: '.ide-pane[data-pane="left"] .ide-editor-wrap', host: '#ide-editor',
+    }), right: mk('right', {
       tabs: '#ide-tabs-right', crumbs: '#ide-crumbs-right',
       wrap: '.ide-pane[data-pane="right"] .ide-editor-wrap', host: '#ide-editor-right',
     }),
@@ -57,7 +53,6 @@ function ideGroupsInit() {
   return state.ideGroups;
 }
 ideGroupsInit();
-
 function ideGroup(gid) {
   const groups = ideGroupsInit();
   return groups[gid || state.ideActiveGroup] || groups.left;
@@ -81,15 +76,13 @@ function ideGroupOfEditor(ed) {
 function ideEditorForModel(model) {
   if (!model) return null;
   const groups = ideGroupsInit();
-  const g = Object.keys(groups).map((k) => groups[k])
-    .find((x) => x.editor && x.editor.getModel() === model);
+  const g = Object.keys(groups).map((k) => groups[k]).find((x) => x.editor && x.editor.getModel() === model);
   return g ? g.editor : null;
 }
 function ideAnyGroupOpen(rel) {
   if (!rel) return false;
   const groups = ideGroupsInit();
-  return Object.keys(groups).some((k) => (groups[k].tabs || []).includes(rel)
-    || (groups[k].md && groups[k].mdRel === rel));
+  return Object.keys(groups).some((k) => (groups[k].tabs || []).includes(rel) || (groups[k].md && groups[k].mdRel === rel));
 }
 /* 切换当前分组：只做焦点/视觉同步，不重新打开文件，也不抢输入焦点 */
 function ideSetActiveGroup(gid) {
@@ -110,7 +103,6 @@ function ideSetActiveGroup(gid) {
   ideWelcomeVisible(g.view === 'editor' && !g.open);
   if (changed && g.open) ideIntelOnOpen(g.open);
 }
-
 /* 运行 / Markdown 预览按钮只跟「当前分组」的文件走 */
 function ideUpdateActiveButtons(rel) {
   const runBtn = $('#ide-run-btn');
@@ -131,12 +123,10 @@ function ideUpdateActiveButtons(rel) {
   }
   idePreviewSyncBtn(rel);
 }
-
 /** HTML / HTM 文件才显示「网页预览」按钮，避免普通代码文件出现无效入口。 */
 function idePreviewEligible(rel) {
   return /\.html?$/i.test(String(rel || ''));
 }
-
 function idePreviewSyncBtn(relIn) {
   const btn = $('#ide-preview-btn');
   if (!btn) return;
@@ -146,7 +136,6 @@ function idePreviewSyncBtn(relIn) {
   btn.classList.toggle('active', can && !!box && !box.classList.contains('hidden'));
   btn.title = can ? 'HTML 预览（会先保存当前文件）' : '网页预览';
 }
-
 /* 开合分屏：开时把当前文件复制到右栏（VS Code 的 Split Editor），关时把右栏标签并回左栏 */
 function ideSplitToggle(force) {
   const groups = ideGroupsInit();
@@ -180,8 +169,7 @@ function ideSplitToggle(force) {
     const gL = groups.left;
     // 右栏里的 PDF 阅读器会随分屏一起隐藏：先关掉，避免留下看不见的打开状态
     const rd = document.querySelector('.rd-root.rd-in-editor');
-    if (rd && rd.closest('.ide-pane[data-pane="right"]')
-        && window.Reader && typeof window.Reader.close === 'function') {
+    if (rd && rd.closest('.ide-pane[data-pane="right"]') && window.Reader && typeof window.Reader.close === 'function') {
       try { window.Reader.close(); } catch (e) { /* 忽略 */ }
     }
     (gR.tabs || []).forEach((rel) => { if (!gL.tabs.includes(rel)) gL.tabs.push(rel); });
@@ -207,7 +195,6 @@ function ideSplitToggle(force) {
   }
   return state.ideSplit;
 }
-
 /* 在另一侧分组打开文件：左栏发起→右栏，右栏发起→左栏；未分屏时先分屏 */
 async function ideOpenToSide(rel, fromGid) {
   const target = rel || state.ideOpen;
@@ -219,7 +206,6 @@ async function ideOpenToSide(rel, fromGid) {
   ideSetActiveGroup(gid);
   await openIdeFile(target, { pin: true });
 }
-
 function ideLayoutEditors() {
   const groups = ideGroupsInit();
   ['left', 'right'].forEach((k) => {
@@ -227,7 +213,6 @@ function ideLayoutEditors() {
     if (ed) { try { ed.layout(); } catch (e) { /* 忽略 */ } }
   });
 }
-
 /* 分屏拖拽条：4px 命中区，双击恢复 50% */
 function ideSplitBind() {
   const close = $('#ide-split-close');
@@ -272,10 +257,8 @@ function ideSplitBind() {
     document.addEventListener('mouseup', up);
   });
 }
-
 function applyUiMode(mode) {
-  const m = (mode === 'ide' || mode === 'hall' || mode === 'work'
-    || mode === 'plugins') ? mode : 'solo';
+  const m = (mode === 'ide' || mode === 'hall' || mode === 'work' || mode === 'plugins') ? mode : 'solo';
   const prev = state.uiMode || '';
   const fb = m === 'ide' ? $('#ide-panel')
     : m === 'hall' ? $('#hall-panel')
@@ -295,7 +278,6 @@ function applyUiMode(mode) {
     if (ed) gmSkeleton(ed, 6);
   }
 }
-
 function applyUiModeNow(m) {
   // IDE / 工作台面板是惰性挂载的：先 clone 再查节点 / 切换显隐
   if (m === 'ide') ensurePanelMounted('ide-panel');
@@ -312,8 +294,7 @@ function applyUiModeNow(m) {
     try { window.__gmChatScrollY = chatEl.scrollTop; } catch (e) { /* 忽略 */ }
   }
   // 从工作台/大厅切回对话页时刷新今日概览；启动时同一模式不重复拉。
-  if (prevMode && prevMode !== m && (m === 'solo' || m === 'ide')
-      && typeof window.gmTodayRefresh === 'function') {
+  if (prevMode && prevMode !== m && (m === 'solo' || m === 'ide') && typeof window.gmTodayRefresh === 'function') {
     window.gmTodayRefresh(120);
   }
   // 首帧占位 / IDE 专属布局都按 html[data-ui-mode] 取样式；boot 时由内联脚本写入，
@@ -404,23 +385,18 @@ function applyUiModeNow(m) {
     }
   }
   // 会话列表按模式过滤：进/出剧场时立刻换一份列表
-  if (typeof renderSessions === 'function' && state.sessions && state.sessions.sessions) {
-    renderSessions();
-  }
+  if (typeof renderSessions === 'function' && state.sessions && state.sessions.sessions) renderSessions();
   // 模式切换会显示 / 隐藏输入区：同步「回到底部」与 Toast 的避让高度
   if (typeof positionToBottomBtn === 'function') positionToBottomBtn();
 }
-
 /* ---------- 编辑器优先：折叠 / 展开右侧 AI 对话 ----------
    实测 1410px 视口下编辑器只有 538px（38%），对话列 518px。折叠后对话列只留
    44px 展开按钮，编辑器拿回一半以上宽度；状态记在 localStorage，切模式不丢。 */
 const IDE_CHAT_FOLD_KEY = 'gm.ide.chatFold';
-
 function ideChatFolded() {
   const main = $('#main');
   return !!(main && main.classList.contains('chat-folded'));
 }
-
 function ideChatSetFold(on, persist) {
   const main = $('#main');
   if (!main) return;
@@ -437,18 +413,15 @@ function ideChatSetFold(on, persist) {
   if (typeof ideLayoutEditors === 'function') ideLayoutEditors();
   if (typeof positionToBottomBtn === 'function') positionToBottomBtn();
 }
-
 function ideChatToggleFold() {
   ideChatSetFold(!ideChatFolded());
 }
-
 function ideChatRestoreFold() {
   let v = null;
   try { v = localStorage.getItem(IDE_CHAT_FOLD_KEY); } catch (e) { v = null; }
   // 首次进入：窄窗默认收起，宽窗默认展开；之后记住用户的选择
   ideChatSetFold(v === null ? window.innerWidth < 1300 : v === '1', false);
 }
-
 // IDE 首次进入时初始化：装载本地 Monaco，并做一次性绑定
 let ideInited = false;
 // 主题在 light / dark 间切换时，Seti 图标要换成对应的一套颜色（VS Code 也是两套）。
@@ -471,10 +444,8 @@ function ideWatchThemeIcons() {
   ideThemeIconObs = new MutationObserver(() => {
     try { ideRefreshThemeIcons(); } catch (e) { /* 忽略 */ }
   });
-  ideThemeIconObs.observe(document.documentElement,
-                          { attributes: true, attributeFilter: ['data-theme-mode'] });
+  ideThemeIconObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
 }
-
 /* 顶部提示条：只在第一次进 IDE 时出现，点 ✕ 后记住，不再打扰。
    常驻说明条是"网页横幅"而不是 IDE 的观感来源，所以默认不再一直挂在那儿。 */
 const IDE_NOTICE_KEY = 'ide_notice_seen_v1';
@@ -493,7 +464,6 @@ function ideInitNotice() {
   }
   ideRenderWelcome();
 }
-
 /* 工作区行：折叠 / 展开整棵文件树，状态记在 localStorage */
 const IDE_WS_KEY = 'ide_ws_collapsed_v1';
 function ideBindWorkspace() {
@@ -534,7 +504,6 @@ function ideBindWorkspace() {
     if (from) ideMoveEntry(from, '');
   });
 }
-
 function ideInitOnce() {
   if (ideInited) return;
   ideInited = true;
@@ -622,7 +591,6 @@ function ideInitOnce() {
     ideUpdateStatus();
   });
 }
-
 let monacoLoading = null;
 // 本地内置的 Monaco（离线可用）。注入时机放在 window.onload 之后，
 // 避免它的 AMD loader 抢先定义 define，导致 echarts / vis-network 等 UMD 库注册成 AMD 模块而不挂全局变量。
@@ -654,15 +622,13 @@ function loadMonaco() {
   });
   return monacoLoading;
 }
-
 // 按扩展名推断 Monaco 语言
 const IDE_LANGS = {
   py: 'python', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
   ts: 'typescript', tsx: 'typescript', json: 'json', html: 'html', htm: 'html', vue: 'html',
   css: 'css', scss: 'scss', less: 'less', md: 'markdown', markdown: 'markdown',
   sh: 'shell', bash: 'shell', zsh: 'shell', ps1: 'powershell', bat: 'bat', cmd: 'bat',
-  yml: 'yaml', yaml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini', conf: 'ini',
-  xml: 'xml', java: 'java',
+  yml: 'yaml', yaml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini', conf: 'ini', xml: 'xml', java: 'java',
   // C / C++ 共用 Monaco 的 cpp 语言（它的注册扩展名就包含 .c / .h）
   c: 'cpp', h: 'cpp', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', hpp: 'cpp', hxx: 'cpp',
   cs: 'csharp', go: 'go', rs: 'rust', php: 'php', rb: 'ruby', sql: 'sql', lua: 'lua', txt: 'plaintext',
@@ -674,7 +640,6 @@ function ideLangOf(rel) {
   const ext = name.indexOf('.') >= 0 ? name.split('.').pop().toLowerCase() : '';
   return IDE_LANGS[ext] || 'plaintext';
 }
-
 /* LaTeX 语法高亮：内置 Monaco 没打包 latex，这里注册一份够用的（命令 / 环境 / 注释 / 数学）。
    和 VS Code 内置 latex 扩展同级——只负责着色与括号配对，编译另走 /api/ide/tex/build。 */
 function ideRegisterLatexLanguage(M) {
@@ -682,52 +647,25 @@ function ideRegisterLatexLanguage(M) {
   M.__gmLatexRegistered = true;
   M.languages.register({ id: 'latex', extensions: ['.tex', '.sty', '.cls', '.bib'] });
   M.languages.setLanguageConfiguration('latex', {
-    comments: { lineComment: '%' },
-    brackets: [['{', '}'], ['[', ']'], ['(', ')']],
-    autoClosingPairs: [
-      { open: '{', close: '}' }, { open: '[', close: ']' },
-      { open: '(', close: ')' }, { open: '$', close: '$' },
-    ],
+    comments: { lineComment: '%' }, brackets: [['{', '}'], ['[', ']'], ['(', ')']], autoClosingPairs: [
+      { open: '{', close: '}' }, { open: '[', close: ']' }, { open: '(', close: ')' }, { open: '$', close: '$' }, ],
     surroundingPairs: [{ open: '{', close: '}' }, { open: '[', close: ']' }],
   });
   M.languages.setMonarchTokensProvider('latex', {
-    defaultToken: '',
-    tokenPostfix: '.tex',
-    tokenizer: {
-      root: [
-        [/%.*$/, 'comment'],
-        [/\\(?:begin|end)\s*\{[^}]*\}/, 'keyword.control'],
+    defaultToken: '', tokenPostfix: '.tex', tokenizer: {
+      root: [[/%.*$/, 'comment'], [/\\(?:begin|end)\s*\{[^}]*\}/, 'keyword.control'],
         [/\\(?:documentclass|usepackage|input|include|bibliography|bibliographystyle|label|ref|eqref|cite|item|chapter|section|subsection|subsubsection|paragraph|textbf|textit|emph)\b/, 'keyword'],
-        [/\\[a-zA-Z@]+\*?/, 'type'],
-        [/\$\$/, { token: 'string', next: '@displaymath' }],
-        [/\$/, { token: 'string', next: '@inlinemath' }],
-        [/\\\[/, { token: 'string', next: '@bracketmath' }],
-        [/\\\(/, { token: 'string', next: '@parenmath' }],
-        [/[{}]/, '@brackets'],
-        [/[\[\]()]/, '@brackets'],
-        [/\d+(?:\.\d+)?/, 'number'],
-        [/[&~^_]/, 'operator'],
-      ],
-      inlinemath: [
-        [/[^$]+/, 'string'],
-        [/\$/, { token: 'string', next: '@pop' }],
-      ],
-      displaymath: [
-        [/[^$]+/, 'string'],
-        [/\$\$/, { token: 'string', next: '@pop' }],
-      ],
-      bracketmath: [
-        [/[^\]]+/, 'string'],
-        [/\\\]/, { token: 'string', next: '@pop' }],
-      ],
-      parenmath: [
-        [/[^)]+/, 'string'],
-        [/\\\)/, { token: 'string', next: '@pop' }],
-      ],
+        [/\\[a-zA-Z@]+\*?/, 'type'], [/\$\$/, { token: 'string', next: '@displaymath' }],
+        [/\$/, { token: 'string', next: '@inlinemath' }], [/\\\[/, { token: 'string', next: '@bracketmath' }],
+        [/\\\(/, { token: 'string', next: '@parenmath' }], [/[{}]/, '@brackets'], [/[\[\]()]/, '@brackets'],
+        [/\d+(?:\.\d+)?/, 'number'], [/[&~^_]/, 'operator'], ], inlinemath: [[/[^$]+/, 'string'],
+        [/\$/, { token: 'string', next: '@pop' }], ], displaymath: [[/[^$]+/, 'string'],
+        [/\$\$/, { token: 'string', next: '@pop' }], ], bracketmath: [[/[^\]]+/, 'string'],
+        [/\\\]/, { token: 'string', next: '@pop' }], ], parenmath: [[/[^)]+/, 'string'],
+        [/\\\)/, { token: 'string', next: '@pop' }], ],
     },
   });
 }
-
 // 可在 IDE 里预览的图片类型（SVG 仍按文本编辑）
 const IDE_IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif'];
 function ideIsImage(rel) {
@@ -741,17 +679,11 @@ function ideIsPdf(rel) {
   const ext = name.indexOf('.') >= 0 ? name.split('.').pop().toLowerCase() : '';
   return ext === 'pdf' || ext === 'docx' || ext === 'pptx';
 }
-
 // 编辑区视图切换：Monaco / 纯文本兜底 / 图片预览 / diff / Git diff（每个分组各自一套状态）
 const IDE_VIEW_NODES = {
-  fallback: '#ide-fallback',
-  image: '#ide-image',
-  preview: '#ide-preview',
-  diff: '#ide-diff',
-  gitdiff: '#ide-git-diff',
+  fallback: '#ide-fallback', image: '#ide-image', preview: '#ide-preview', diff: '#ide-diff', gitdiff: '#ide-git-diff',
   gitreview: '#ide-git-review',
 };
-
 /* 把单例富视图搬到当前分组：原分组若正在显示同一视图，回退到编辑器 */
 function ideAdoptRichNode(kind) {
   const g = ideGroup();
@@ -769,7 +701,6 @@ function ideAdoptRichNode(kind) {
   if (el.parentElement !== wrap) wrap.appendChild(el);
   return el;
 }
-
 /* 按分组自身的 view 状态恢复容器里的显隐（不碰其它分组） */
 function ideApplyGroupView(gid) {
   const g = ideGroup(gid);
@@ -784,7 +715,6 @@ function ideApplyGroupView(gid) {
   const host = wrap.querySelector('.ide-editor-area');
   if (host) host.classList.toggle('hidden', kind !== 'editor');
 }
-
 function ideShowView(kind) {
   const g = ideGroup();
   g.view = kind;
@@ -797,15 +727,13 @@ function ideShowView(kind) {
     const inp = $('#ide-preview-url');
     const devUrl = !!(inp && /^https?:\/\//i.test(inp.value || ''));
     // 同一个 HTML / dev server 预览保留；切到另一个 HTML 时先收起，避免预览停留在旧文件。
-    const keep = kind === 'editor' && idePreviewEligible(g.open || '')
-      && (idePreviewRel === g.open || devUrl);
+    const keep = kind === 'editor' && idePreviewEligible(g.open || '') && (idePreviewRel === g.open || devUrl);
     if (!keep) { try { idePreviewToggle(false); } catch (e) { /* 忽略 */ } }
   }
   if (kind !== 'editor') ideAdoptRichNode(kind);
   ideApplyGroupView(g.id);
   ideWelcomeVisible(kind === 'editor' && !g.open);
 }
-
 /* ---------- 打开文件的即时反馈 ----------
    点击后先出加载标签 + 编辑区遮罩，不等磁盘 / 接口返回；请求序号变化时由新请求接管。 */
 function ideLoadingShow(gid, rel) {
@@ -820,7 +748,6 @@ function ideLoadingShow(gid, rel) {
   box.classList.remove('hidden');
   renderIdeTabs();
 }
-
 function ideLoadingHide(gid, rel) {
   const g = ideGroup(gid);
   if (!g) return;
@@ -832,7 +759,6 @@ function ideLoadingHide(gid, rel) {
   if (box && wrap && box.parentElement === wrap) box.classList.add('hidden');
   renderIdeTabs();
 }
-
 /* ---------- 欢迎页 / 最近打开 ---------- */
 const IDE_RECENT_KEY = 'ide_recent_v1';
 function ideRecentList() {
@@ -875,7 +801,6 @@ function idePushRecent(rel) {
   try { localStorage.setItem(IDE_RECENT_KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { /* 忽略 */ }
   ideRenderWelcome();
 }
-
 /* ---------------- 颜色装饰（CSS / HTML 里的色块 + 取色器） ----------------
    Monaco 的 defaultColorDecorators 走的是语言 worker 的正则扫描，只对「没有专属 worker」的
    语言生效；html / css / scss / less 都被各自的语言 worker 接管，而这份构建的 worker 没有
@@ -883,7 +808,6 @@ function idePushRecent(rel) {
    这里补一个正则版 provider：hex / rgb(a) / hsl(a) 都识别，点色块可打开 Monaco 取色器。 */
 const IDE_COLOR_LANGS = ['html', 'css', 'scss', 'less'];
 const IDE_COLOR_RE = /#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]*\)|\bhsla?\([^)]*\)/g;
-
 function ideHslToRgb(h, s, l) {
   if (!s) return { red: l, green: l, blue: l };
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
@@ -899,7 +823,6 @@ function ideHslToRgb(h, s, l) {
   };
   return { red: hue(h + 1 / 3), green: hue(h), blue: hue(h - 1 / 3) };
 }
-
 // 把 #rgb / #rgba / #rrggbb / #rrggbbaa / rgb(a)() / hsl(a)() 解析成 Monaco 的 Color 数值
 //（red/green/blue/alpha 都是 0–1）。解析不了返回 null，交给调用方跳过。
 function ideParseColorToken(raw) {
@@ -911,10 +834,8 @@ function ideParseColorToken(raw) {
     if (h.length === 6) h += 'ff';
     if (h.length !== 8) return null;
     return {
-      red: parseInt(h.slice(0, 2), 16) / 255,
-      green: parseInt(h.slice(2, 4), 16) / 255,
-      blue: parseInt(h.slice(4, 6), 16) / 255,
-      alpha: parseInt(h.slice(6, 8), 16) / 255,
+      red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255,
+      blue: parseInt(h.slice(4, 6), 16) / 255, alpha: parseInt(h.slice(6, 8), 16) / 255,
     };
   }
   const parts = (m2) => m2[1].split(/[,\s/]+/).filter(Boolean);
@@ -942,16 +863,12 @@ function ideParseColorToken(raw) {
   }
   return null;
 }
-
 function ideColorHex(c) {
-  const h = (v) => Math.max(0, Math.min(255, Math.round((Number(v) || 0) * 255)))
-    .toString(16).padStart(2, '0');
+  const h = (v) => Math.max(0, Math.min(255, Math.round((Number(v) || 0) * 255))).toString(16).padStart(2, '0');
   const alpha = Number(c.alpha);
   return '#' + h(c.red) + h(c.green) + h(c.blue) + (alpha < 1 ? h(alpha) : '');
 }
-
 let _ideColorRegistered = false;
-
 function ideRegisterColorProviders(monaco) {
   if (_ideColorRegistered || !monaco || !monaco.languages) return;
   _ideColorRegistered = true;
@@ -966,12 +883,10 @@ function ideRegisterColorProviders(monaco) {
         if (!color) continue;
         const a = model.getPositionAt(m.index);
         const b = model.getPositionAt(m.index + m[0].length);
-        out.push({ color: color,
-                   range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column) });
+        out.push({ color: color, range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column) });
       }
       return out;
-    },
-    provideColorPresentations(model, info) {
+    }, provideColorPresentations(model, info) {
       const hex = ideColorHex(info.color || {});
       return [{ label: hex, textEdit: { range: info.range, text: hex } }];
     },
@@ -980,7 +895,6 @@ function ideRegisterColorProviders(monaco) {
     try { monaco.languages.registerColorProvider(lang, provider); } catch (e) { /* 忽略 */ }
   });
 }
-
 function ideEnsureEditor(monaco, gid) {
   const g = ideGroup(gid || 'left');
   if (!monaco) return null;
@@ -999,9 +913,7 @@ function ideEnsureEditor(monaco, gid) {
      都属于「自定义偏离」，已按 VS Code 官方默认移除。
      只有用户主动「从 VS Code 导入设置」时才用导入值覆盖（见 ideImportVsCode）。 */
   const opt = {
-    value: '', language: 'plaintext',
-    theme: ideMonacoThemeName(),
-    automaticLayout: true,
+    value: '', language: 'plaintext', theme: ideMonacoThemeName(), automaticLayout: true,
     renderWhitespace: ideWhitespaceMode(),   // 由「设置 → 主题与外观 → 空白字符可视化」控制
     breadcrumbs: { enabled: true },          // 编辑器顶部的路径层级（VS Code 默认开启）
     // AI 补全用 Monaco 原生的灰色 ghost text；不要悬浮工具条（Tab 接受 / Esc 关闭）
@@ -1060,7 +972,6 @@ function ideEnsureEditor(monaco, gid) {
   debugApplyDecorations();
   return ed;
 }
-
 /* ============================================================
    AI 内联补全（Tab 补全）
    ------------------------------------------------------------
@@ -1076,18 +987,15 @@ const IDE_AI_LANGS = ['javascript', 'typescript', 'python', 'html', 'css', 'scss
 // 内容 / 光标一变就失效，不会出现「按 Tab 却没东西可接受」的死键位。
 // texts 是本次请求的全部候选，Alt+] / Alt+[ 在它们之间切换。
 const IDE_AI = { key: '', texts: [], text: '', ver: -1, line: -1, col: -1 };
-
 function ideAiReady() {
   const c = state.config || {};
   if (c.ide_ai_complete === false) return false;
   return !!String(c.light_model || '').trim();
 }
-
 function ideAiDelay() {
   const n = Number((state.config || {}).ide_ai_complete_delay_ms);
   return Number.isFinite(n) && n >= 0 ? n : 350;
 }
-
 function ideAiSleep(ms, token) {
   return new Promise((resolve) => {
     let done = false;
@@ -1098,7 +1006,6 @@ function ideAiSleep(ms, token) {
     }
   });
 }
-
 async function ideAiFetch(rel, model, position, token) {
   const full = model.getValue();
   const offset = model.getOffsetAt(position);
@@ -1111,14 +1018,10 @@ async function ideAiFetch(rel, model, position, token) {
   let data = null;
   try {
     const res = await fetch('/api/ide/complete', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        session_id: state.sessions.current, path: rel,
-        language: model.getLanguageId(), prefix: prefix, suffix: suffix,
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({
+        session_id: state.sessions.current, path: rel, language: model.getLanguageId(), prefix: prefix, suffix: suffix,
         candidates: 2,
-      }),
-      signal: ctrl.signal,
+      }), signal: ctrl.signal,
     });
     if (res.ok) data = await res.json();
   } catch (e) {
@@ -1133,7 +1036,6 @@ async function ideAiFetch(rel, model, position, token) {
   IDE_AI.texts = list;
   return list;
 }
-
 async function ideAiProvide(model, position, token) {
   if (!ideAiReady()) return { items: [] };
   // 只服务当前编辑分组里正在编辑的模型：diff / git-diff 那些编辑器也会命中同一个 provider
@@ -1168,14 +1070,12 @@ async function ideAiProvide(model, position, token) {
   IDE_AI.text = texts[0];
   return { items: texts.map((t) => ({ insertText: t })) };
 }
-
 let ideAiProviderBound = false;
 function ideAiInit(editor, monaco) {
   // provider 是 Monaco 全局的：两个分屏共用一个，只注册一次
   if (!ideAiProviderBound) {
     const provider = {
-      provideInlineCompletions: (model, position, ctx, token) =>
-        ideAiProvide(model, position, token),
+      provideInlineCompletions: (model, position, ctx, token) => ideAiProvide(model, position, token),
       freeInlineCompletions: () => {},
     };
     IDE_AI_LANGS.forEach((lang) => {
@@ -1206,29 +1106,23 @@ function ideAiInit(editor, monaco) {
   // Alt+] / Alt+[ 在多个候选之间切换（对齐 Trae / Copilot）
   try {
     editor.addAction({
-      id: 'ide-ai-next',
-      label: '下一个 AI 补全候选',
-      keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.BracketRight],
+      id: 'ide-ai-next', label: '下一个 AI 补全候选', keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.BracketRight],
       run: (ed) => { ed.trigger('ide-ai', 'editor.action.inlineSuggest.showNext', null); },
     });
     editor.addAction({
-      id: 'ide-ai-prev',
-      label: '上一个 AI 补全候选',
-      keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.BracketLeft],
+      id: 'ide-ai-prev', label: '上一个 AI 补全候选', keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.BracketLeft],
       run: (ed) => { ed.trigger('ide-ai', 'editor.action.inlineSuggest.showPrevious', null); },
     });
   } catch (e) { /* 忽略：旧版本 Monaco 没有多候选切换 */ }
   // Alt+\ 手动触发一次（自动模式下用来「催」一下）
   try {
     editor.addAction({
-      id: 'ide-ai-trigger',
-      label: '触发 AI 补全',
+      id: 'ide-ai-trigger', label: '触发 AI 补全',
       keybindings: [monaco.KeyMod.Alt | 92],      // 92 = KeyCode.Backslash
       run: (ed) => { ed.trigger('ide-ai', 'editor.action.inlineSuggest.trigger', null); },
     });
   } catch (e) { /* 忽略：快捷键注册失败不影响自动补全 */ }
 }
-
 // 编辑器主题跟随 IDE 主题（与 Solo 界面主题解耦；配置为空时才回落到界面的明暗）
 function ideSyncMonacoTheme() {
   const m = state.ideMonaco;
@@ -1238,7 +1132,6 @@ function ideSyncMonacoTheme() {
     try { window.notesSourceSyncTheme(); } catch (e) { /* 忽略 */ }
   }
 }
-
 /* ============================================================
    IDE 主题：Monaco 侧的色板（CSS 侧的界面配色见 web/css/ide.css）
    ------------------------------------------------------------
@@ -1252,12 +1145,10 @@ function ideSyncMonacoTheme() {
      与原生一致的浅灰中点「·」、制表符渲染成「→」。
    ============================================================ */
 const IDE_WS_MODES = ['none', 'selection', 'trailing', 'boundary', 'all'];
-
 // Monaco 主题跟随界面明暗（IDE 不再有独立主题）
 function ideMonacoThemeName() {
   return isDarkTheme() ? 'vs-dark' : 'vs';
 }
-
 // 空白字符可视化档位（默认「全部」＝能看见每一个空格）
 function ideWhitespaceMode() {
   const v = String((state.config && state.config.ide_whitespace) || 'all');
@@ -1270,7 +1161,6 @@ function ideApplyWhitespace() {
     if (ed) { try { ed.updateOptions({ renderWhitespace: ideWhitespaceMode() }); } catch (e) { /* 忽略 */ } }
   });
 }
-
 /* ============================================================
    编辑器快捷键（VS Code 原生）的「改键」同步
    ------------------------------------------------------------
@@ -1287,13 +1177,11 @@ function ideApplyWhitespace() {
    · 「重置为默认」会重新调用本函数：先 dispose 上一次的动态绑定，再（可能）下发新的，
      于是回到"零介入"。 */
 let _editorKb = null;
-
 // 编辑器是否拥有键盘焦点（Monaco 的输入区是它自己的隐藏 textarea）
 function ideEditorFocused() {
   const ed = state.ideEditor;
   return !!(ed && typeof ed.hasTextFocus === 'function' && ed.hasTextFocus());
 }
-
 // 'Alt+Shift+ArrowUp' → Monaco 的 keybinding 数字；名字解析不出来返回 null（**不猜**）
 function ideMonacoKeybinding(spec) {
   const m = state.ideMonaco;
@@ -1307,7 +1195,6 @@ function ideMonacoKeybinding(spec) {
   });
   return n;
 }
-
 function ideApplyEditorKeybindings() {
   const m = state.ideMonaco;
   if (!m || !m.editor || typeof m.editor.addKeybindingRules !== 'function') return;
@@ -1319,8 +1206,7 @@ function ideApplyEditorKeybindings() {
   const rules = [];
   HK_DEFS.forEach((d) => {
     // 没改过键 = 一个字都不动；改了（含解除绑定 = 空串）才需要介入 Monaco
-    if (d.scope !== 'editor' || !d.mono ||
-        !Object.prototype.hasOwnProperty.call(ov, d.id)) return;
+    if (d.scope !== 'editor' || !d.mono || !Object.prototype.hasOwnProperty.call(ov, d.id)) return;
     (d.keys || []).forEach((k) => {
       const n = ideMonacoKeybinding(k);
       if (n != null) rules.push({ keybinding: n, command: null });
@@ -1334,14 +1220,11 @@ function ideApplyEditorKeybindings() {
   try { _editorKb = m.editor.addKeybindingRules(rules); }
   catch (e) { console.warn('[IDE] 应用编辑器自定义快捷键失败', e); }
 }
-
-
 function syncIdeRoot() {
   const s = curSession();
   const el = $('#ide-root');
   if (el) el.textContent = (s && s.sandbox) ? s.sandbox : '（未设置沙箱）';
 }
-
 // 切会话时重置工作区（沙箱可能不同），并在 IDE 模式下重新加载目录树
 function resetIdeForSession() {
   Object.keys(state.ideModels || {}).forEach((k) => {
@@ -1390,7 +1273,6 @@ function resetIdeForSession() {
   if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh();
   if (typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
 }
-
 async function loadIdeTree() {
   const box = $('#ide-tree');
   if (!box) return;
@@ -1405,9 +1287,7 @@ async function loadIdeTree() {
   }
   const sid = state.sessions.current;
   // 换了会话：旧树先撤掉，避免在新结果回来前显示上一个会话的结构
-  if (state.ideTreeSid && state.ideTreeSid !== sid) {
-    box.innerHTML = '<div class="ide-empty">正在读取目录…</div>';
-  }
+  if (state.ideTreeSid && state.ideTreeSid !== sid) box.innerHTML = '<div class="ide-empty">正在读取目录…</div>';
   let r;
   try { r = await api('/api/sandbox/tree', { session_id: state.sessions.current }); }
   catch (e) { box.innerHTML = '<div class="ide-empty">读取目录失败：' + escapeHtml(String(e)) + '</div>'; return; }
@@ -1427,43 +1307,32 @@ async function loadIdeTree() {
   ideWatchSig = sig;                         // 监听基线：下一次不一致才重绘
   ideRefreshGitMarks();                      // git 装饰与目录树并行拉取，不阻塞首屏
 }
-
 // 文件树图标：内联 SVG + 按扩展名着色（VS Code / Seti 风格近似，离线可用）
 const IDE_SVG_FILE = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9.6 1.5H4.2A1.2 1.2 0 0 0 3 2.7v10.6a1.2 1.2 0 0 0 1.2 1.2h7.6a1.2 1.2 0 0 0 1.2-1.2V5.1L9.6 1.5Zm-.1 1.9 2.3 2.3H9.5V3.4Z"/></svg>';
 const IDE_SVG_FOLDER = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M1.6 3.2h4l1.3 1.5H14a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1Z"/></svg>';
-
 const IDE_ICON_TYPES = {
   py: 'py', pyw: 'py', js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx',
   ts: 'ts', tsx: 'ts', json: 'json', html: 'html', htm: 'html', vue: 'vue',
-  css: 'css', scss: 'scss', sass: 'scss', less: 'scss',
-  md: 'md', markdown: 'md', xml: 'xml', yml: 'yml', yaml: 'yml',
-  toml: 'toml', ini: 'toml', cfg: 'toml', conf: 'toml',
-  sh: 'sh', bash: 'sh', zsh: 'sh', ps1: 'sh', bat: 'sh', cmd: 'sh',
+  css: 'css', scss: 'scss', sass: 'scss', less: 'scss', md: 'md', markdown: 'md', xml: 'xml', yml: 'yml', yaml: 'yml',
+  toml: 'toml', ini: 'toml', cfg: 'toml', conf: 'toml', sh: 'sh', bash: 'sh', zsh: 'sh', ps1: 'sh', bat: 'sh', cmd: 'sh',
   c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'cs',
-  java: 'java', go: 'go', rs: 'rs', php: 'php', rb: 'rb', sql: 'sql', lua: 'lua',
-  txt: 'txt', log: 'txt', lock: 'lock',
+  java: 'java', go: 'go', rs: 'rs', php: 'php', rb: 'rb', sql: 'sql', lua: 'lua', txt: 'txt', log: 'txt', lock: 'lock',
   png: 'img', jpg: 'img', jpeg: 'img', gif: 'img', webp: 'img', bmp: 'img', svg: 'img', ico: 'img',
 };
-
 // Seti 主题里 js / py / md / json 这些不在 fileExtensions，而是在 languageIds；
 // 这里补一份「扩展名 → VS Code languageId」的常用映射（与 VS Code 的语言注册表一致）。
 const IDE_LANG_BY_EXT = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascriptreact',
   ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'typescriptreact',
-  py: 'python', pyw: 'python', pyi: 'python',
-  md: 'markdown', markdown: 'markdown', mdx: 'markdown',
-  json: 'json', jsonc: 'json', jsonl: 'jsonl',
-  html: 'html', htm: 'html', xhtml: 'html',
-  css: 'css', scss: 'scss', sass: 'sass', less: 'less',
-  vue: 'vue', yml: 'yaml', yaml: 'yaml',
-  sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript', ps1: 'powershell',
-  bat: 'bat', cmd: 'bat',
+  py: 'python', pyw: 'python', pyi: 'python', md: 'markdown', markdown: 'markdown', mdx: 'markdown',
+  json: 'json', jsonc: 'json', jsonl: 'jsonl', html: 'html', htm: 'html', xhtml: 'html',
+  css: 'css', scss: 'scss', sass: 'sass', less: 'less', vue: 'vue', yml: 'yaml', yaml: 'yaml',
+  sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript', ps1: 'powershell', bat: 'bat', cmd: 'bat',
   c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp',
   cs: 'csharp', java: 'java', go: 'go', rs: 'rust', php: 'php', rb: 'ruby',
   sql: 'sql', lua: 'lua', r: 'r', swift: 'swift', kt: 'kotlin', dart: 'dart',
   tex: 'latex', latex: 'latex', xml: 'xml', gradle: 'gradle',
-  tf: 'terraform', tfvars: 'terraform', ex: 'elixir', exs: 'elixir',
-  hs: 'haskell', clj: 'clojure', coffee: 'coffeescript',
+  tf: 'terraform', tfvars: 'terraform', ex: 'elixir', exs: 'elixir', hs: 'haskell', clj: 'clojure', coffee: 'coffeescript',
   gitignore: 'ignore', gitattributes: 'ignore', env: 'dotenv',
 };
 function ideIconClass(name) {
@@ -1475,7 +1344,6 @@ function ideIconClass(name) {
   const t = IDE_ICON_TYPES[ext];
   return t ? ('ico-' + t) : 'ico-file';
 }
-
 // VS Code Seti 图标字体：优先按文件名 / 最长扩展名匹配；找不到就用主题的默认文件图标。
 // 返回 {ch, color}；字体映射还没加载 / 类型缺失时返回 null，调用方回退内联 SVG。
 function ideSetiIcon(name, isDir) {
@@ -1510,7 +1378,6 @@ function ideSetiIcon(name, isDir) {
   if (!def || !def[0]) return null;
   return { ch: def[0], color: def[1] || '' };
 }
-
 // 构建一个可复用的图标元素
 function ideIcoEl(name, isDir) {
   const ico = document.createElement('span');
@@ -1526,9 +1393,7 @@ function ideIcoEl(name, isDir) {
   ico.innerHTML = isDir ? IDE_SVG_FOLDER : IDE_SVG_FILE;
   return ico;
 }
-
 /* ---------------- 文件树：多选 / 拖拽移动 / 外部改动监听 ---------------- */
-
 function ideToggleSel(rel) {
   if (!state.ideSel) state.ideSel = [];
   state.ideSelAnchor = rel;
@@ -1537,7 +1402,6 @@ function ideToggleSel(rel) {
   else state.ideSel.push(rel);
   ideSyncSel();
 }
-
 /* Shift+点击 / Shift+方向键：从锚点到目标，按可见行做范围选择（VS Code 语义）。 */
 function ideSelectRange(rel) {
   const rows = ideVisibleRows();
@@ -1556,20 +1420,17 @@ function ideSelectRange(rel) {
   ideSyncSel();
   ideRowFocus(rows[b]);
 }
-
 function ideClearSel() {
   if (!(state.ideSel || []).length) return;
   state.ideSel = [];
   ideSyncSel();
 }
-
 function ideSyncSel() {
   const sel = state.ideSel || [];
   $$('#ide-tree .ide-row').forEach((r) => {
     r.classList.toggle('multi', sel.indexOf(r.dataset.path) >= 0);
   });
 }
-
 /* 文件 / 目录改名或移动后，把所有以旧路径为前缀的运行时状态一起换到新路径。
    包括标签、Monaco model（URI 也要重建，否则面包屑还指向旧文件）、缓存、
    未保存标记、多选、AI 改动标记与断点。 */
@@ -1657,7 +1518,6 @@ function ideRemapPrefix(oldP, newP) {
     if (ag.md) ideMdShowContent(ag.id);
   }
 }
-
 /* 拖拽移动：后端只做「同一沙箱内的移动」，目标已存在会拒绝。
    打开着的标签 / 缓存 / 未保存标记都要跟着换路径，否则会指向不存在的文件。 */
 async function ideMoveEntry(from, toDir) {
@@ -1678,14 +1538,12 @@ async function ideMoveEntry(from, toDir) {
   if (state.ideOpen === dest && state.ideMonaco) ideActivate(dest);
   toast('已移动到 ' + (toDir || '根目录'));
 }
-
 /* ---------------- 文件树：右键菜单 / 剪贴板 ----------------
    对齐 VS Code：右键任意文件或目录都能重命名 / 复制 / 剪切 / 粘贴 / 删除，
    并支持 F2 / Delete / Ctrl+C / Ctrl+X / Ctrl+V。 */
 function ideParentOf(rel) {
   return rel.indexOf('/') >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : '';
 }
-
 /** 右键 / 快捷键作用的对象：右键点在已多选的行上就用整个多选，否则只用这一行。 */
 function ideTargetsOf(row) {
   const sel = (state.ideSel || []).slice();
@@ -1695,13 +1553,11 @@ function ideTargetsOf(row) {
   }
   return sel.length ? sel : (state.ideOpen ? [state.ideOpen] : []);
 }
-
 /** 粘贴目标目录：右键目录 = 它本身；右键文件 = 它的父目录；空白 = 根目录。 */
 function ideCtxDirOf(row) {
   if (!row || !row.dataset || !row.dataset.path) return '';
   return row.dataset.dir === '1' ? row.dataset.path : ideParentOf(row.dataset.path);
 }
-
 function ideClipSet(mode, paths) {
   const list = (paths || []).filter(Boolean);
   if (!list.length) return;
@@ -1709,7 +1565,6 @@ function ideClipSet(mode, paths) {
   toast((mode === 'cut' ? '已剪切 ' : '已复制 ') + list.length + ' 项');
   ideCtxClose();
 }
-
 async function idePaste(destDir) {
   const clip = state.ideClip;
   if (!clip || !clip.paths.length) return toast('剪贴板是空的');
@@ -1750,7 +1605,6 @@ async function idePaste(destDir) {
     ? ('已粘贴 ' + done + ' 项，' + failed.length + ' 项失败')
     : ('已粘贴 ' + done + ' 项' + (renamed ? '（重名已自动改名）' : '')));
 }
-
 async function ideDuplicate(paths) {
   const list = (paths || []).filter(Boolean);
   if (!list.length) return;
@@ -1771,7 +1625,6 @@ async function ideDuplicate(paths) {
     ? ('已创建 ' + done + ' 个副本，' + failed.length + ' 项失败')
     : ('已创建 ' + done + ' 个副本'));
 }
-
 function ideCopyPath(paths) {
   const text = (paths || []).join('\n');
   if (!text) return;
@@ -1780,14 +1633,12 @@ function ideCopyPath(paths) {
     else window.prompt('复制路径：', text);
   });
 }
-
 async function ideRevealPath(rel) {
   try {
     const r = await api('/api/sandbox/reveal', { session_id: state.sessions.current, path: rel || '' });
     if (!r || !r.ok) toast((r && r.error) || '打开资源管理器失败');
   } catch (e) { toast('打开资源管理器失败：' + e); }
 }
-
 async function ideOpenPathInVsCode(rel) {
   try {
     const r = await api('/api/sandbox/open_vscode', { session_id: state.sessions.current, path: rel || '' });
@@ -1795,12 +1646,10 @@ async function ideOpenPathInVsCode(rel) {
     else toast('已在 VS Code 中打开');
   } catch (e) { toast('打开失败：' + e); }
 }
-
 function ideCtxClose() {
   const el = document.getElementById('ide-ctxmenu');
   if (el) el.classList.add('hidden');
 }
-
 function ideCtxOpen(x, y, row) {
   const el = document.getElementById('ide-ctxmenu');
   if (!el) return;
@@ -1813,28 +1662,20 @@ function ideCtxOpen(x, y, row) {
   const has = paths.length > 0;
   const hasClip = !!(state.ideClip && state.ideClip.paths.length);
   const dir = ideCtxDirOf(row);
-  const items = [
-    { label: '新建文件', run: () => ideNew(false, dir) },
-    { label: '新建文件夹', run: () => ideNew(true, dir) },
-    { sep: true },
-    { label: '重命名', key: 'F2', disabled: !has, run: () => ideRenameTarget(paths[0]) },
-    { label: '删除', key: 'Delete', disabled: !has, danger: true, run: () => ideDeleteTargets(paths) },
-    { sep: true },
+  const items = [{ label: '新建文件', run: () => ideNew(false, dir) }, { label: '新建文件夹', run: () => ideNew(true, dir) },
+    { sep: true }, { label: '重命名', key: 'F2', disabled: !has, run: () => ideRenameTarget(paths[0]) },
+    { label: '删除', key: 'Delete', disabled: !has, danger: true, run: () => ideDeleteTargets(paths) }, { sep: true },
     { label: '复制', key: 'Ctrl+C', disabled: !has, run: () => ideClipSet('copy', paths) },
     { label: '剪切', key: 'Ctrl+X', disabled: !has, run: () => ideClipSet('cut', paths) },
     { label: '粘贴', key: 'Ctrl+V', disabled: !hasClip, run: () => idePaste(dir) },
-    { label: '创建副本', disabled: !has, run: () => ideDuplicate(paths) },
-    { sep: true },
+    { label: '创建副本', disabled: !has, run: () => ideDuplicate(paths) }, { sep: true },
     { label: '复制路径', disabled: !has, run: () => ideCopyPath(paths) },
     { label: '在侧边打开', disabled: !has || paths.length !== 1 || !row || row.dataset.dir === '1', run: () => ideOpenToSide(paths[0]) },
     { label: '在资源管理器中显示', disabled: !has, run: () => ideRevealPath(paths[0]) },
-    { label: '在 VS Code 中打开', disabled: !has, run: () => ideOpenPathInVsCode(paths[0]) },
-    { sep: true },
-    { label: '刷新', run: () => loadIdeTree() },
-  ];
+    { label: '在 VS Code 中打开', disabled: !has, run: () => ideOpenPathInVsCode(paths[0]) }, { sep: true },
+    { label: '刷新', run: () => loadIdeTree() }, ];
   ideMenuShow(el, x, y, items);
 }
-
 /* 通用右键菜单渲染：文件树与标签页共用同一个 #ide-ctxmenu 容器。 */
 function ideMenuShow(el, x, y, items) {
   el.innerHTML = items.map((it, i) => {
@@ -1882,7 +1723,6 @@ function ideMenuShow(el, x, y, items) {
   if (enabled[0]) enabled[0].focus();
   else el.focus();
 }
-
 function ideCtxBind() {
   const box = $('#ide-tree');
   if (!box) return;
@@ -1911,7 +1751,6 @@ function ideCtxBind() {
   box.addEventListener('scroll', ideCtxClose);
   window.addEventListener('blur', ideCtxClose);
 }
-
 /* 外部改动监听：每 5 秒比一次目录树；当前打开的文件没改过且内容变了就重新载入。
    Electron 里没有文件系统 watch，轮询是最省事又不会漏的做法（开销：一次 tree + 一次 file）。 */
 const IDE_WATCH_MS = 5000;
@@ -1919,13 +1758,11 @@ let ideWatchTimer = 0;
 let ideWatchSig = '';
 let ideSuppressDirty = false;      // 程序化 setValue 期间不把文件标成「未保存」
 const ideAutoTimers = new Map();   // rel -> 自动保存防抖计时器（按文件分开，切标签不互相踩）
-
 /** 自动保存档位：off / afterDelay / onFocusChange（设置页写入 config）。 */
 function ideAutosaveMode() {
   const c = state.config || {};
   return String(c.ide_autosave || 'off');
 }
-
 function ideAutosaveSchedule(relIn) {
   if (ideAutosaveMode() !== 'afterDelay') return;
   const rel = relIn || state.ideOpen;
@@ -1938,7 +1775,6 @@ function ideAutosaveSchedule(relIn) {
   }, 1200);
   ideAutoTimers.set(rel, timer);
 }
-
 function ideAutosaveClear(rel) {
   if (rel) {
     const t = ideAutoTimers.get(rel);
@@ -1949,16 +1785,13 @@ function ideAutosaveClear(rel) {
   ideAutoTimers.forEach((t) => clearTimeout(t));
   ideAutoTimers.clear();
 }
-
 function ideWatchStart() {
   ideWatchStop();
   ideWatchTimer = setInterval(ideWatchTick, IDE_WATCH_MS);
 }
-
 function ideWatchStop() {
   if (ideWatchTimer) { clearInterval(ideWatchTimer); ideWatchTimer = 0; }
 }
-
 async function ideWatchTick() {
   if (state.uiMode !== 'ide' || !state.sessions.current) return;
   // 窗口不可见（最小化 / 切到别的应用）时暂停轮询：既省整树序列化，也避免后台无谓唤醒
@@ -2006,11 +1839,9 @@ async function ideWatchTick() {
   toast('「' + rel + '」已在外部修改，已重新载入');
   if (ideLspEligible(rel)) ideIntelSchedule(rel);
 }
-
 /* ---------------- 文件树：拖出真实文件 ----------------
    Electron 壳里用系统级拖拽（webContents.startDrag），拖到桌面 / 资源管理器 / 其他应用
    拿到的是磁盘上的文件本体；纯浏览器受安全限制，只能给路径文本（保持原行为）。 */
-
 /** 能不能拖出真实文件：需要 Electron 壳的 startDrag + 已设置的沙箱目录
     （树上只有相对路径，绝对路径由 ideAbsPath 拼出来）。 */
 function ideCanDragOut() {
@@ -2018,7 +1849,6 @@ function ideCanDragOut() {
   const s = (typeof curSession === 'function') ? curSession() : null;
   return !!(s && s.sandbox);
 }
-
 /* drop 事件里还原「被拖进目录的那一项」的沙箱相对路径。
    Electron 里拖拽已换成系统级真实文件：dragstart 被 preventDefault 取消，dataTransfer
    里不再有 text/plain，只剩 Files —— 用 webUtils（preload 的 pathForFile）取绝对路径，
@@ -2026,8 +1856,7 @@ function ideCanDragOut() {
 function ideDropSource(e) {
   const dt = e && e.dataTransfer;
   if (!dt) return '';
-  if (dt.files && dt.files.length
-      && window.gmWin && typeof window.gmWin.pathForFile === 'function') {
+  if (dt.files && dt.files.length && window.gmWin && typeof window.gmWin.pathForFile === 'function') {
     const abs = String(window.gmWin.pathForFile(dt.files[0]) || '');
     const s = (typeof curSession === 'function') ? curSession() : null;
     const root = String((s && s.sandbox) || '');
@@ -2040,13 +1869,11 @@ function ideDropSource(e) {
   }
   try { return dt.getData('text/plain') || ''; } catch (err) { return ''; }
 }
-
 /** 拖拽源是否指向某个目录行（原生拖拽没有 text/plain，只能靠 state.ideDrag / Files）。 */
 function ideDragHasSource(e) {
   if (state.ideDrag) return true;
   return !!(e && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length);
 }
-
 /* 原生拖拽不会再有 dragend（dragstart 已被 preventDefault 取消），
    用鼠标移动 / 窗口重新聚焦 / 任意 drop 兜底清掉拖拽源：
    残留会让「从资源管理器拖文件到输入框」被误判成内部 # 引用。 */
@@ -2063,17 +1890,13 @@ function ideDragBindGlobal() {
   window.addEventListener('focus', clear);
   document.addEventListener('drop', clear);
 }
-
 /* ---------------- 文件树的 Git 装饰（VS Code explorer 风格） ----------------
    文件名按 git 状态着色，行尾给 M / U / A / D / R 字母，文件夹行给一个小圆点。
    数据来自 /api/git/status（路径已经换算成「沙箱相对」，与树里的 rel 一致）。 */
-
 const IDE_GIT_CH = { m: 'M', a: 'A', d: 'D', r: 'R', u: 'U', c: 'U' };
 const IDE_GIT_TIP = {
-  m: '已修改（未暂存/未提交）', a: '新增', d: '已删除', r: '重命名',
-  u: '未跟踪', c: '冲突',
+  m: '已修改（未暂存/未提交）', a: '新增', d: '已删除', r: '重命名', u: '未跟踪', c: '冲突',
 };
-
 function ideGitMarkOf(f) {
   if (f && f.untracked) return { ch: 'U', cls: 'u' };
   const s = String((f && f.status) || 'M');
@@ -2083,11 +1906,9 @@ function ideGitMarkOf(f) {
   if (s === 'U' || s === 'T') return { ch: 'U', cls: 'c' };
   return { ch: 'M', cls: 'm' };
 }
-
 /* 目录圆点的颜色取「子文件里最重的那一种状态」：冲突 > 删除 > 修改 > 新增 > 未跟踪 > 重命名。
    VS Code 也是用这个思路给文件夹装饰上色的。 */
 const IDE_GIT_PRIORITY = ['c', 'd', 'm', 'a', 'u', 'r'];
-
 function ideGitDirsOf(marks) {
   const dirs = {};
   Object.keys(marks || {}).forEach((p) => {
@@ -2102,7 +1923,6 @@ function ideGitDirsOf(marks) {
   });
   return dirs;
 }
-
 /* 给单行套上装饰。新建行与增量刷新共用，先清掉旧的再按当前数据重建。 */
 function ideApplyGitMark(row, rel, isDir) {
   if (!row) return;
@@ -2127,16 +1947,13 @@ function ideApplyGitMark(row, rel, isDir) {
   b.title = IDE_GIT_TIP[mk.cls] || '';
   row.appendChild(b);
 }
-
 function ideApplyGitMarks() {
   $$('#ide-tree .ide-row').forEach((row) => {
     ideApplyGitMark(row, row.dataset.path || '', row.dataset.dir === '1');
   });
 }
-
 let _ideGitSeq = 0;
 let _ideGitAt = 0;
-
 /* 拉一次 git 状态。失败（非 git 仓库 / 未设置沙箱）就当没有装饰，不影响文件树。 */
 async function ideRefreshGitMarks() {
   if (state.uiMode !== 'ide' || !state.sessions.current) return;
@@ -2155,7 +1972,6 @@ async function ideRefreshGitMarks() {
   state.ideGitDirs = ideGitDirsOf(marks);
   ideApplyGitMarks();
 }
-
 /* 窗口重新获得焦点时补拉一次（外部改了文件 / 切回窗口时状态可能已变）。
    1.5 秒内只拉一次，避免频繁切窗口打爆接口。 */
 function ideWatchGitFocus() {
@@ -2167,10 +1983,8 @@ function ideWatchGitFocus() {
     ideRefreshGitMarks();
   });
 }
-
 /* 目录展开状态按相对路径记住：5 秒轮询重绘后恢复，避免外部产物一生成树就跳回顶部。 */
 const ideExpanded = new Set();
-
 function buildIdeNodes(items, prefix, depth) {
   const d = depth || 0;
   const wrap = document.createElement('div');
@@ -2273,7 +2087,6 @@ function buildIdeNodes(items, prefix, depth) {
   });
   return wrap;
 }
-
 // 展开 / 收起一个目录（点击与键盘共用）；箭头方向由 CSS 按 aria-expanded 旋转
 function ideToggleDir(row, kids) {
   if (!row || !kids) return;
@@ -2292,7 +2105,6 @@ function ideToggleDir(row, kids) {
   }
   row.setAttribute('aria-expanded', nowHidden ? 'false' : 'true');
 }
-
 function renderIdeTree(tree) {
   const box = $('#ide-tree');
   if (!box) return;
@@ -2303,20 +2115,17 @@ function renderIdeTree(tree) {
   ideResetRoving();
   if (state.ideOpen) ideRevealInTree(state.ideOpen);
 }
-
 /* ---------- 文件树键盘导航（VS Code 的手感核心：手不离键盘） ----------
    可见行 = 没有被收起目录藏住的行；roving tabindex 只让其中一行进入 Tab 序。 */
 function ideVisibleRows() {
   return $$('#ide-tree .ide-row').filter((el) => el.offsetParent !== null);
 }
-
 function ideResetRoving() {
   const rows = ideVisibleRows();
   rows.forEach((el) => { el.tabIndex = -1; });
   const target = rows.find((r) => r.classList.contains('active')) || rows[0];
   if (target) target.tabIndex = 0;
 }
-
 function ideRowFocus(row) {
   if (!row) return;
   ideVisibleRows().forEach((el) => { el.tabIndex = -1; });
@@ -2324,7 +2133,6 @@ function ideRowFocus(row) {
   row.focus();
   row.scrollIntoView({ block: 'nearest' });
 }
-
 function ideTreeKeydown(e) {
   const rows = ideVisibleRows();
   if (!rows.length) return;
@@ -2367,8 +2175,7 @@ function ideTreeKeydown(e) {
       else if (prev) state.ideSelAnchor = prev.dataset.path;
       break;
     }
-    case 'ArrowRight':
-      e.preventDefault();
+    case 'ArrowRight': e.preventDefault();
       if (!isDir) break;
       if (kids && kids.classList.contains('hidden')) ideToggleDir(row, kids);
       else {
@@ -2376,8 +2183,7 @@ function ideTreeKeydown(e) {
         if (next && next.dataset.path.indexOf(row.dataset.path + '/') === 0) ideRowFocus(next);
       }
       break;
-    case 'ArrowLeft':
-      e.preventDefault();
+    case 'ArrowLeft': e.preventDefault();
       if (isDir && kids && !kids.classList.contains('hidden')) ideToggleDir(row, kids);
       else {
         const parentKids = row.closest('.ide-children');
@@ -2386,10 +2192,8 @@ function ideTreeKeydown(e) {
         if (prow) ideRowFocus(prow);
       }
       break;
-    case 'Enter':
-      e.preventDefault(); row.click(); break;
-    case 'F2':
-      e.preventDefault();
+    case 'Enter': e.preventDefault(); row.click(); break;
+    case 'F2': e.preventDefault();
       if (row.dataset.path) ideRenameTarget(row.dataset.path);
       break;
     case 'Delete': {
@@ -2399,14 +2203,11 @@ function ideTreeKeydown(e) {
       ideDeleteTargets(list);
       break;
     }
-    case 'Home':
-      e.preventDefault(); ideRowFocus(rows[0]); break;
-    case 'End':
-      e.preventDefault(); ideRowFocus(rows[rows.length - 1]); break;
+    case 'Home': e.preventDefault(); ideRowFocus(rows[0]); break;
+    case 'End': e.preventDefault(); ideRowFocus(rows[rows.length - 1]); break;
     default: break;
   }
 }
-
 /* 在树里定位当前文件：逐级展开父目录并滚动到可见。
    没有这一步，AI 改完文件后用户常常"知道它改了，但找不到在哪"。 */
 function ideRevealInTree(rel) {
@@ -2439,10 +2240,8 @@ function ideRevealInTree(rel) {
   }
   row.scrollIntoView({ block: 'nearest' });
 }
-
 async function setUiMode(mode) {
-  const target = (mode === 'ide' || mode === 'hall' || mode === 'work'
-    || mode === 'plugins') ? mode : 'solo';
+  const target = (mode === 'ide' || mode === 'hall' || mode === 'work' || mode === 'plugins') ? mode : 'solo';
   applyUiMode(target);
   // /api/config 是增量合并：只提交 ui_mode，避免整份配置里某个无关字段校验失败
   // 把这次切换一起打回（那样就只剩 localStorage，服务端首帧注入会读到旧模式）。
@@ -2451,7 +2250,6 @@ async function setUiMode(mode) {
     state.config = Object.assign({}, state.config || {}, patch);
   }).catch(() => {});
 }
-
 /* ---------- 标签页 / 状态栏 / 侧边栏切换 ---------- */
 /* 某文件的待审变更统计：直接从审阅队列聚合，
    处理掉就自动变空 —— 不需要另存一张表，也不会残留旧数字。 */
@@ -2467,7 +2265,6 @@ function ideChangeStatOf(rel) {
   });
   return n ? { adds: adds, dels: dels } : null;
 }
-
 /* ---------------- 顶部标签页（对齐 VS Code 的行为） ----------------
    · 预览标签：资源树单击 = 斜体预览，再单击别的文件时原地替换；双击 / 开始编辑 /
      点击标签本身即固定。VS Code 的 tabs 默认就是这个模型。
@@ -2491,7 +2288,6 @@ function ideDropTab(rel) {
     if (groups[k].preview === rel) groups[k].preview = '';
   });
 }
-
 function ideMarkTabKind(rel, preview) {
   if (preview) {
     const old = state.idePreviewTab;
@@ -2505,13 +2301,11 @@ function ideMarkTabKind(rel, preview) {
     state.idePreviewTab = '';
   }
 }
-
 function idePinTab(rel) {
   if (!rel || state.idePreviewTab !== rel) return;
   state.idePreviewTab = '';
   renderIdeTabs();
 }
-
 function ideTabLabel(rel, list) {
   const base = rel.split('/').pop();
   const dup = (list || state.ideTabList || []).filter((p) => p.split('/').pop() === base);
@@ -2523,14 +2317,12 @@ function ideTabLabel(rel, list) {
   }
   return rel;
 }
-
 function ideCycleTab(dir) {
   const list = state.ideTabList || [];
   if (list.length < 2) return;
   const i = Math.max(0, list.indexOf(state.ideOpen));
   ideActivate(list[(i + dir + list.length) % list.length]);
 }
-
 function renderIdeTabs() {
   const groups = ideGroupsInit();
   renderIdeTabsGroup(groups.left);
@@ -2540,7 +2332,6 @@ function renderIdeTabs() {
     if (rightBox) rightBox.innerHTML = '';
   }
 }
-
 function renderIdeTabsGroup(g) {
   const box = $(g.tabsSel);
   if (!box) return;
@@ -2673,7 +2464,6 @@ function renderIdeTabsGroup(g) {
     try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ }
   }
 }
-
 /* 关闭一批标签；有未保存改动时只弹一次确认。 */
 function ideCloseTabs(pred, title) {
   const targets = (state.ideTabList || []).filter(pred);
@@ -2695,13 +2485,11 @@ function ideCloseTabs(pred, title) {
   };
   const dirty = targets.filter((p) => state.ideDirtyMap[p]);
   if (dirty.length) {
-    ideConfirm('未保存的修改', '有 ' + dirty.length + ' 个文件未保存，仍要' + title + '吗？',
-      title, closeAll);
+    ideConfirm('未保存的修改', '有 ' + dirty.length + ' 个文件未保存，仍要' + title + '吗？', title, closeAll);
     return;
   }
   closeAll();
 }
-
 function ideClearEditor() {
   const g = ideGroup();
   if (g.mdActive) ideMdHideContent(g.id);
@@ -2717,13 +2505,11 @@ function ideClearEditor() {
   // 右栏最后一个标签关掉后自动合回单栏
   if (g.id === 'right' && !(g.tabs || []).length) ideSplitToggle(false);
 }
-
 /* ---------------- 导航历史 / 重开关闭窗口 ---------------- */
 function ideNavStack() {
   if (!state.ideNavHist) { state.ideNavHist = []; state.ideNavIdx = -1; }
   return state.ideNavHist;
 }
-
 function ideNavPush(rel) {
   if (!rel || state.ideNavSkip) return;
   const hist = ideNavStack();
@@ -2733,7 +2519,6 @@ function ideNavPush(rel) {
   if (hist.length > 60) hist.shift();
   state.ideNavIdx = hist.length - 1;
 }
-
 async function ideNavGo(dir) {
   const hist = ideNavStack();
   const next = (state.ideNavIdx < 0 ? hist.length - 1 : state.ideNavIdx) + dir;
@@ -2743,7 +2528,6 @@ async function ideNavGo(dir) {
   try { await openIdeFile(hist[next], { pin: true }); }
   finally { state.ideNavSkip = false; }
 }
-
 function ideRememberClosed(list) {
   if (!Array.isArray(state.ideClosed)) state.ideClosed = [];
   (list || []).forEach((rel) => {
@@ -2752,22 +2536,19 @@ function ideRememberClosed(list) {
     if (state.ideClosed.length > 20) state.ideClosed.shift();
   });
 }
-
 async function ideReopenClosed() {
   const stack = state.ideClosed || [];
   const item = stack.pop();
   if (!item) return toast('没有可重新打开的编辑器');
   await openIdeFile(item.rel, item.preview ? { preview: true } : { pin: true });
 }
-
 /* F8 / Shift+F8：按 Monaco markers 在问题之间跳。 */
 function ideProblemJump(dir) {
   const ed = state.ideEditor;
   const m = state.ideMonaco;
   const model = ed && ed.getModel();
   if (!ed || !m || !model) return;
-  const all = m.editor.getModelMarkers({ resource: model.uri })
-    .filter((x) => (Number(x.severity) || 0) > 0);
+  const all = m.editor.getModelMarkers({ resource: model.uri }).filter((x) => (Number(x.severity) || 0) > 0);
   let markers = all
     .filter((x) => (Number(x.severity) || 0) >= 4)     // 优先 warning / error
     .sort((a, b) => (a.startLineNumber - b.startLineNumber) || (a.startColumn - b.startColumn));
@@ -2790,7 +2571,6 @@ function ideProblemJump(dir) {
   ed.focus();
   toast((Number(target.severity) === 8 ? '错误：' : '警告：') + (target.message || ''));
 }
-
 /* Zen：隐藏活动栏 / 侧栏 / 对话 / 状态栏 / 底部面板，编辑区占满。 */
 function ideZenToggle(force) {
   const on = (typeof force === 'boolean') ? force : !document.body.classList.contains('ide-zen');
@@ -2798,34 +2578,27 @@ function ideZenToggle(force) {
   ideLayoutEditors();
   toast(on ? '已进入 Zen 模式：Ctrl+Alt+Z / Esc 退出' : '已退出 Zen 模式');
 }
-
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !document.body.classList.contains('ide-zen')) return;
   if (document.querySelector('.modal:not(.hidden)')) return;
   e.preventDefault();
   ideZenToggle(false);
 }, true);
-
 function ideTabCtxOpen(x, y, rel, gid) {
   const el = document.getElementById('ide-ctxmenu');
   if (!el) return;
   const g = ideGroup(gid);
   const list = g.tabs || [];
   const i = list.indexOf(rel);
-  const items = [
-    { label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
+  const items = [{ label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
     { label: '关闭其他', disabled: list.length < 2, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => p !== rel, '关闭其他'); } },
     { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
     { label: '全部关闭', disabled: !list.length, run: () => { ideSetActiveGroup(g.id); ideCloseTabs(() => true, '全部关闭'); } },
-    { sep: true },
-    { label: '在侧边打开', disabled: !state.ideMonaco || ideIsPdf(rel), run: () => ideOpenToSide(rel, g.id) },
-    { label: '复制路径', run: () => ideCopyPath([rel]) },
-    { label: '在资源管理器中显示', run: () => ideRevealPath(rel) },
-    { label: '在 VS Code 中打开', run: () => ideOpenPathInVsCode(rel) },
-  ];
+    { sep: true }, { label: '在侧边打开', disabled: !state.ideMonaco || ideIsPdf(rel), run: () => ideOpenToSide(rel, g.id) },
+    { label: '复制路径', run: () => ideCopyPath([rel]) }, { label: '在资源管理器中显示', run: () => ideRevealPath(rel) },
+    { label: '在 VS Code 中打开', run: () => ideOpenPathInVsCode(rel) }, ];
   ideMenuShow(el, x, y, items);
 }
-
 function ideTabsBind() {
   const groups = ideGroupsInit();
   Object.keys(groups).forEach((k) => {
@@ -2871,13 +2644,11 @@ function ideTabsBind() {
     }
   }, true);
 }
-
 /* 只更新标签上的未保存圆点：打字时不再重建整条标签栏。
    同一文件可能同时开在左右两个分组里，两个标签都要更新。 */
 function ideTabEls(rel) {
   return $$('.ide-tabs .ide-tab').filter((el) => el.dataset.path === rel);
 }
-
 function ideSetDirty(rel, on) {
   if (!rel) return;
   state.ideDirtyMap[rel] = !!on;
@@ -2895,7 +2666,6 @@ function ideSetDirty(rel, on) {
   });
   ideUpdateStatus();
 }
-
 function ideUpdateStatus() {
   const rel = state.ideOpen;
   const c = (rel && state.ideCache[rel]) || {};
@@ -2915,7 +2685,6 @@ function ideUpdateStatus() {
   const pos = $('#ide-status-pos'); if (pos && c.image) pos.textContent = '';
   const d = $('#ide-status-dirty'); if (d) d.classList.toggle('hidden', !(rel && state.ideDirtyMap[rel]));
 }
-
 /* 保存成功的反馈走状态栏（VS Code 也是在状态栏而不弹窗）：
    临时占用编码那一格，2 秒后恢复。Ctrl+S 连着按也不会叠一堆 toast。 */
 let _ideFlashTimer = null;
@@ -2930,7 +2699,6 @@ function ideFlashStatus(text) {
     ideUpdateStatus();
   }, 2000);
 }
-
 /* ---------------- 语言服务前台化（pyright） ----------------
    后端 app/api/ide_intel.py 把 lsp.py 的结构化接口暴露出来；这里做四件事：
      1. 打开 / 保存 Python 文件后拉诊断 → Monaco 波浪线 + 问题面板
@@ -2940,26 +2708,18 @@ function ideFlashStatus(text) {
    只接 Python；其它语言一次请求都不发，避免在没装 pyright 的机器上反复报错。 */
 const IDE_INTEL = {
   tab: 'problems',      // problems | outline | results
-  open: false,
-  file: '',
-  items: [],
-  symbols: [],
-  results: [],
+  open: false, file: '', items: [], symbols: [], results: [],
   avail: null,          // null 未知 / true 可用 / false 不可用
-  error: '',
-  timer: 0,
+  error: '', timer: 0,
 };
-
 function ideLspEnabled() {
   const c = state.config || {};
   return c.lsp_enabled !== false;      // 设置页默认开启
 }
-
 function ideLspEligible(rel) {
   if (!ideLspEnabled()) return false;
   return /\.pyi?$/i.test(String(rel || ''));
 }
-
 function ideIntelUpdateBadge() {
   const el = $('#ide-status-problems');
   if (!el) return;
@@ -2969,7 +2729,6 @@ function ideIntelUpdateBadge() {
   el.textContent = '✖ ' + errs + '  ⚠ ' + warns;
   el.classList.toggle('has-err', errs > 0);
 }
-
 function ideIntelClear(rel) {
   const M = state.ideMonaco;
   const model = state.ideModels[rel];
@@ -2980,7 +2739,6 @@ function ideIntelClear(rel) {
     ideIntelUpdateBadge();
   }
 }
-
 async function ideIntelDiagnose(rel) {
   if (!rel || !ideLspEligible(rel) || !state.ideEditor) return;
   let r = null;
@@ -3006,11 +2764,8 @@ async function ideIntelDiagnose(rel) {
   if (M && model) {
     const markers = IDE_INTEL.items.map((it) => ({
       severity: it.severity,                       // 8 错误 / 4 警告（Monaco 自己的枚举值）
-      message: it.message + (it.code ? '  [' + it.code + ']' : ''),
-      source: 'pyright',
-      startLineNumber: it.line + 1,
-      startColumn: it.col + 1,
-      endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
+      message: it.message + (it.code ? '  [' + it.code + ']' : ''), source: 'pyright', startLineNumber: it.line + 1,
+      startColumn: it.col + 1, endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
       endColumn: Math.max(it.endCol || 0, it.col + 1) + 1,
     }));
     try { M.editor.setModelMarkers(model, 'gm-lsp', markers); } catch (e) { /* 忽略 */ }
@@ -3018,12 +2773,10 @@ async function ideIntelDiagnose(rel) {
   ideIntelUpdateBadge();
   if (IDE_INTEL.open) ideIntelRender();
 }
-
 function ideIntelSchedule(rel) {
   clearTimeout(IDE_INTEL.timer);
   IDE_INTEL.timer = setTimeout(() => ideIntelDiagnose(rel), 260);
 }
-
 /* 切文件：面板里的数据换成本文件的；Python 才排一次诊断 */
 function ideIntelOnOpen(rel) {
   IDE_INTEL.file = rel || '';
@@ -3038,7 +2791,6 @@ function ideIntelOnOpen(rel) {
   if (ideLspEligible(rel)) ideIntelSchedule(rel);
   else if (ideMdEligible(rel)) ideMdLintSchedule(rel);
 }
-
 async function ideIntelLoadSymbols(rel) {
   // LaTeX 用正则抽章节（不编译、不依赖语言服务）
   if (rel && /\.tex$/i.test(rel)) {
@@ -3060,7 +2812,6 @@ async function ideIntelLoadSymbols(rel) {
   IDE_INTEL.symbols = (r && r.ok && r.items) || [];
   ideIntelRender();
 }
-
 function ideIntelToggle(tab, force) {
   const box = $('#ide-intel');
   if (!box) return;
@@ -3079,7 +2830,6 @@ function ideIntelToggle(tab, force) {
   }
   ideIntelUpdateBadge();
 }
-
 function ideIntelRender() {
   const body = $('#ide-intel-body');
   if (!body) return;
@@ -3092,7 +2842,6 @@ function ideIntelRender() {
   const oc = $('#ide-intel-ocount');
   if (oc) oc.textContent = IDE_INTEL.symbols.length ? String(IDE_INTEL.symbols.length) : '';
   body.innerHTML = '';
-
   if (IDE_INTEL.tab === 'problems') {
     if (!IDE_INTEL.items.length) {
       body.innerHTML = '<div class="ide-empty">' + (IDE_INTEL.avail === false
@@ -3108,13 +2857,11 @@ function ideIntelRender() {
         + '<span class="ide-intel-text">' + escapeHtml(it.message) + '</span>'
         + '<span class="ide-intel-meta">' + (it.code ? escapeHtml(it.code) + ' · ' : '')
         + escapeHtml(where) + 'L' + (it.line + 1) + '</span>';
-      row.onclick = () => ideIntelOpenLocation(it.file || IDE_INTEL.file || state.ideOpen,
-        it.line + 1, (it.col || 0) + 1);
+      row.onclick = () => ideIntelOpenLocation(it.file || IDE_INTEL.file || state.ideOpen, it.line + 1, (it.col || 0) + 1);
       body.appendChild(row);
     });
     return;
   }
-
   if (IDE_INTEL.tab === 'outline') {
     if (!IDE_INTEL.symbols.length) {
       body.innerHTML = '<div class="ide-empty">' + (ideLspEligible(state.ideOpen)
@@ -3134,7 +2881,6 @@ function ideIntelRender() {
     });
     return;
   }
-
   // results：定义 / 引用
   if (!IDE_INTEL.results.length) {
     body.innerHTML = '<div class="ide-empty">没有结果</div>';
@@ -3149,7 +2895,6 @@ function ideIntelRender() {
     body.appendChild(row);
   });
 }
-
 async function ideIntelOpenLocation(rel, line, col) {
   if (!rel) return;
   if (state.ideOpen !== rel || !state.ideModels[rel]) await openIdeFile(rel);
@@ -3162,7 +2907,6 @@ async function ideIntelOpenLocation(rel, line, col) {
   ed.revealLineInCenter(n);
   ed.focus();
 }
-
 async function ideIntelGoto(kind) {
   const rel = state.ideOpen;
   if (!rel) return;
@@ -3172,24 +2916,19 @@ async function ideIntelGoto(kind) {
   let r = null;
   try {
     r = await api('/api/ide/lsp/goto', {
-      session_id: state.sessions.current, path: rel, kind: kind,
-      line: pos.lineNumber, col: pos.column,
+      session_id: state.sessions.current, path: rel, kind: kind, line: pos.lineNumber, col: pos.column,
     });
   } catch (e) { return toast('跳转失败：' + e); }
   if (!r) return;
   if (!r.ok) return toast(r.error || '语言服务不可用');
   const items = r.items || [];
   if (!items.length) return toast(kind === 'references' ? '没有找到引用' : '没有找到定义');
-  if (kind !== 'references' && items.length === 1) {
-    return ideIntelOpenLocation(items[0].path, items[0].line, items[0].col);
-  }
+  if (kind !== 'references' && items.length === 1) return ideIntelOpenLocation(items[0].path, items[0].line, items[0].col);
   IDE_INTEL.results = items.map((x) => ({
-    label: String(x.path || '').split('/').pop() + ':' + x.line,
-    meta: x.path, path: x.path, line: x.line, col: x.col,
+    label: String(x.path || '').split('/').pop() + ':' + x.line, meta: x.path, path: x.path, line: x.line, col: x.col,
   }));
   ideIntelToggle('results', true);
 }
-
 async function ideRenameSymbol() {
   const rel = state.ideOpen;
   if (!rel) return;
@@ -3202,19 +2941,16 @@ async function ideRenameSymbol() {
   if (!word) return toast('把光标放到要重命名的符号上');
   const name = await appPrompt('把「' + word.word + '」重命名为：', word.word);
   if (!name || name === word.word) return;
-  const base = { session_id: state.sessions.current, path: rel,
-                 line: pos.lineNumber, col: pos.column, new_name: name };
+  const base = { session_id: state.sessions.current, path: rel, line: pos.lineNumber, col: pos.column, new_name: name };
   let plan = null;
   try { plan = await api('/api/ide/lsp/rename', base); }
   catch (e) { return toast('重命名失败：' + e); }
   if (!plan || !plan.ok) return toast((plan && plan.error) || '没有拿到重命名方案');
   const files = (plan.files || []).map((f) => f.path);
   const dirty = files.filter((p) => state.ideDirtyMap[p]);
-  ideConfirm('重命名符号',
-    '将修改 ' + files.length + ' 个文件：\n' + files.slice(0, 12).join('\n')
+  ideConfirm('重命名符号', '将修改 ' + files.length + ' 个文件：\n' + files.slice(0, 12).join('\n')
       + (files.length > 12 ? '\n…' : '')
-      + (dirty.length ? '\n（其中 ' + dirty.length + ' 个已打开文件有未保存修改，不会自动重载）' : ''),
-    '应用', async () => {
+      + (dirty.length ? '\n（其中 ' + dirty.length + ' 个已打开文件有未保存修改，不会自动重载）' : ''), '应用', async () => {
       let done = null;
       try { done = await api('/api/ide/lsp/rename', Object.assign({ apply: true }, base)); }
       catch (e) { return toast('写入失败：' + e); }
@@ -3224,7 +2960,6 @@ async function ideRenameSymbol() {
       ideIntelSchedule(state.ideOpen);
     });
 }
-
 /* 重命名会改多个文件：把已打开的那些模型作废再重新载入，避免编辑器里还是旧内容。
    有未保存改动的文件默认跳过（保留用户的编辑），需要强制重载时传 { force: true }。 */
 async function ideReloadFiles(list, opts) {
@@ -3247,9 +2982,7 @@ async function ideReloadFiles(list, opts) {
     delete state.ideCache[rel];
     state.ideDirtyMap[rel] = false;
   });
-  if (kept.length) {
-    toast('已保留 ' + kept.length + ' 个有未保存修改的文件，未重新载入', 'error');
-  }
+  if (kept.length) toast('已保留 ' + kept.length + ' 个有未保存修改的文件，未重新载入', 'error');
   const prevActive = state.ideActiveGroup;
   const prevEd = groups[prevActive] && groups[prevActive].editor;
   const hadFocus = !!(prevEd && typeof prevEd.hasTextFocus === 'function' && prevEd.hasTextFocus());
@@ -3265,7 +2998,6 @@ async function ideReloadFiles(list, opts) {
   if (hadFocus && prevEd) { try { prevEd.focus(); } catch (e) { /* 忽略 */ } }
   loadIdeTree();
 }
-
 /* 磁盘被外部改了（时间线回滚 / git 切换分支）：把打开的文件重新读一遍。
    有未保存改动的标签跳过，避免把用户正在写的丢掉。 */
 async function ideReloadAll() {
@@ -3306,7 +3038,6 @@ async function ideReloadAll() {
   loadIdeTree();
   if (cur && reload.indexOf(cur) >= 0) ideIntelSchedule(cur);
 }
-
 /* 当前编辑器选区 → 一条 `#code` 上下文（供对话输入框的 # 菜单使用） */
 function ideCurrentCodeRef() {
   if (state.uiMode !== 'ide' || !state.ideOpen || !state.ideEditor) return null;
@@ -3317,13 +3048,9 @@ function ideCurrentCodeRef() {
   const text = model.getValueInRange(sel);
   if (!text || !text.trim()) return null;
   return {
-    path: state.ideOpen,
-    start: sel.startLineNumber,
-    end: sel.endLineNumber,
-    text: text,
+    path: state.ideOpen, start: sel.startLineNumber, end: sel.endLineNumber, text: text,
   };
 }
-
 /* ---------------- 内联编辑（Ctrl+I） ----------------
    选中一段代码 → 一句要求 → 模型只返回替换后的片段 → 直接写进缓冲区。
    不落盘：满意就 Ctrl+S；不满意 Ctrl+Z 一下回到原样。 */
@@ -3345,10 +3072,8 @@ async function ideInlineEditAI() {
   let r = null;
   try {
     r = await api('/api/ide/inline_edit', {
-      session_id: state.sessions.current, path: rel,
-      language: model.getLanguageId(), selection: chosen,
-      before: full.slice(Math.max(0, startOff - 4000), startOff),
-      after: full.slice(endOff, endOff + 2000),
+      session_id: state.sessions.current, path: rel, language: model.getLanguageId(), selection: chosen,
+      before: full.slice(Math.max(0, startOff - 4000), startOff), after: full.slice(endOff, endOff + 2000),
       instruction: instruction.trim(),
     });
   } catch (e) { return toast('内联编辑失败：' + e); }
@@ -3360,7 +3085,6 @@ async function ideInlineEditAI() {
   ideSetDirty(rel, true);
   toast('已替换选区（Ctrl+Z 撤销，Ctrl+S 保存）');
 }
-
 /* 选中代码 → 旁注卡片里多轮追问（只读，不改代码；要改写仍按 Ctrl+I）。
    卡片本身在 aside.js 里，这里只负责冻结选区并把位置传过去。 */
 function ideInlineAsk() {
@@ -3382,30 +3106,21 @@ function ideInlineAsk() {
   if (dom && pos) {
     const box = dom.getBoundingClientRect();
     rect = {
-      left: box.left + pos.left,
-      top: box.top + pos.top,
-      bottom: box.top + pos.top + (pos.height || 20),
+      left: box.left + pos.left, top: box.top + pos.top, bottom: box.top + pos.top + (pos.height || 20),
       right: box.left + pos.left + 260,
     };
   }
   window.asideOpenCode({
-    path: rel,
-    language: model.getLanguageId(),
-    text: chosen,
-    before: full.slice(Math.max(0, startOff - 4000), startOff),
-    after: full.slice(endOff, endOff + 2000),
-    startLine: sel.startLineNumber,
-    endLine: sel.endLineNumber,
+    path: rel, language: model.getLanguageId(), text: chosen, before: full.slice(Math.max(0, startOff - 4000), startOff),
+    after: full.slice(endOff, endOff + 2000), startLine: sel.startLineNumber, endLine: sel.endLineNumber,
   }, rect);
 }
-
 /* ---------------- 网页预览 ----------------
    沙箱目录由后端临时挂到 127.0.0.1:<随机端口>（只读、只监听本机），
    也可以直接填自己的 dev server 地址。关掉面板就把临时服务停掉。 */
 let idePreviewBase = '';
 // 当前静态预览的文件（dev server / PDF 预览时为空）；用于切 HTML 文件时判断是否要换预览。
 let idePreviewRel = '';
-
 /* 预览桥：app/preview.py 会往沙箱 HTML 和本机 dev server 代理的 HTML 注入脚本，负责
    ① 元素选择（悬停高亮 + 点击回传选择器 / 样式 / HTML）
    ② console.error / warn / onerror / 未处理 Promise 的收集
@@ -3413,15 +3128,12 @@ let idePreviewRel = '';
 let idePreviewBridge = false;
 let idePreviewPicking = false;
 let idePreviewLogs = [];
-
 function idePreviewFrameEl() { return $('#ide-preview-frame'); }
-
 function idePreviewPost(msg) {
   const f = idePreviewFrameEl();
   if (!f || !f.getAttribute('src')) return;
   try { if (f.contentWindow) f.contentWindow.postMessage(msg, '*'); } catch (e) { /* 页面已卸载 */ }
 }
-
 function idePreviewResetBridge() {
   idePreviewBridge = false;
   idePreviewPicking = false;
@@ -3429,7 +3141,6 @@ function idePreviewResetBridge() {
   idePreviewSyncControls();
   idePreviewRenderLogs();
 }
-
 function idePreviewSyncControls() {
   const pick = $('#ide-preview-pick');
   if (pick) {
@@ -3455,7 +3166,6 @@ function idePreviewSyncControls() {
   const count = $('#ide-preview-console-count');
   if (count) count.textContent = idePreviewLogs.length + ' 条';
 }
-
 function idePreviewRenderLogs() {
   idePreviewSyncControls();
   const box = $('#ide-preview-console-list');
@@ -3490,7 +3200,6 @@ function idePreviewRenderLogs() {
   });
   box.scrollTop = box.scrollHeight;
 }
-
 function idePreviewLogText(item) {
   const kind = item.kind === 'warn' ? 'warn' : 'error';
   let when = '';
@@ -3500,14 +3209,12 @@ function idePreviewLogText(item) {
   return '【预览控制台 · ' + kind + (when ? ' · ' + when : '') + '】\n'
     + (item.url ? '页面：' + item.url + '\n' : '') + String(item.text || '');
 }
-
 function idePreviewSendLog(item) {
   if (!addQuote(idePreviewLogText(item), '控制台 ' + (item.kind === 'warn' ? '警告' : '错误'))) return;
   toast('已把控制台信息加入对话引用', 'success');
   const inp = $('#input');
   if (inp) inp.focus();
 }
-
 function idePreviewSendLogs() {
   if (!idePreviewLogs.length) return toast('控制台没有可发送的内容');
   const parts = [];
@@ -3523,13 +3230,11 @@ function idePreviewSendLogs() {
   const inp = $('#input');
   if (inp) inp.focus();
 }
-
 function idePreviewClearLogs() {
   idePreviewLogs = [];
   idePreviewPost({ __gmPreviewCmd: 'clear' });
   idePreviewRenderLogs();
 }
-
 function idePreviewTogglePick(force) {
   if (!idePreviewBridge) return toast('当前页面不支持元素选择：只有沙箱 HTML 和本机 dev server 代理会注入预览桥');
   const on = (typeof force === 'boolean') ? force : !idePreviewPicking;
@@ -3537,7 +3242,6 @@ function idePreviewTogglePick(force) {
   idePreviewSyncControls();
   idePreviewPost({ __gmPreviewCmd: 'pick', on: on });
 }
-
 function idePreviewConsoleToggle(force) {
   const box = $('#ide-preview-console');
   if (!box) return;
@@ -3547,7 +3251,6 @@ function idePreviewConsoleToggle(force) {
   idePreviewPost({ __gmPreviewCmd: 'state' });
   idePreviewRenderLogs();
 }
-
 function idePreviewElementToChat(d) {
   const lines = ['【预览元素】'];
   if (d.page) lines.push('页面：' + d.page);
@@ -3565,7 +3268,6 @@ function idePreviewElementToChat(d) {
   const inp = $('#input');
   if (inp) inp.focus();
 }
-
 function idePreviewBindBridge() {
   window.addEventListener('message', (e) => {
     const f = idePreviewFrameEl();
@@ -3592,7 +3294,6 @@ function idePreviewBindBridge() {
     }
   });
 }
-
 async function idePreviewToggle(force) {
   const box = $('#ide-preview');
   if (!box) return;
@@ -3626,7 +3327,6 @@ async function idePreviewToggle(force) {
   if (inp) inp.focus();
   idePreviewSyncBtn();
 }
-
 async function idePreviewOpen() {
   const inp = $('#ide-preview-url');
   const frame = $('#ide-preview-frame');
@@ -3679,7 +3379,6 @@ async function idePreviewOpen() {
   frame.src = r.url;
   idePreviewSyncBtn();
 }
-
 /* 智能体 open_preview 工具返回代理地址后，由对话流直接打开预览面板。 */
 function idePreviewOpenProxy(url) {
   const box = $('#ide-preview');
@@ -3694,7 +3393,6 @@ function idePreviewOpenProxy(url) {
   frame.src = url;
   idePreviewSyncBtn();
 }
-
 function idePreviewReload() {
   const frame = $('#ide-preview-frame');
   if (!frame || !frame.src) return;
@@ -3705,7 +3403,6 @@ function idePreviewReload() {
     frame.src = u.toString();
   } catch (e) { frame.src = frame.src; }
 }
-
 async function idePreviewClose() {
   const box = $('#ide-preview');
   if (box) box.classList.add('hidden');
@@ -3721,12 +3418,10 @@ async function idePreviewClose() {
   }
   idePreviewSyncBtn();
 }
-
 /* ---------------- Markdown 预览（右半屏） ----------------
    渲染复用聊天那套 renderMarkdown（含 KaTeX 公式），不另写解析器；
    PDF 导出 = 把渲染结果包成完整 HTML，交给后端用 headless Edge 打印。 */
 const IDE_MD_RE = /\.(md|markdown)$/i;
-
 /* 导出用样式：独立于应用主题（PDF / 单文件 HTML 都按浅色排版），
    代码高亮 token 配色对齐 GitHub light。 */
 const IDE_MD_PRINT_CSS = `
@@ -3804,11 +3499,8 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
 .hljs-addition { color: #116329; background: #dafbe1; }
 .hljs-deletion { color: #82071e; background: #ffebe9; }
 `;
-
 function ideMdEligible(rel) { return IDE_MD_RE.test(String(rel || '')); }
-
 let ideMdTimer = 0;
-
 /* Markdown 预览：对齐 VS Code 的「预览标签页」
    - 预览是一个独立标签，和源文件标签并列；选中它时整块编辑区显示渲染结果；
    - 切回源文件标签即回到编辑器，预览标签仍留在标签栏；
@@ -3816,7 +3508,6 @@ let ideMdTimer = 0;
 function ideMdTabLabel(rel) {
   return '预览 ' + String(rel || '').split('/').pop();
 }
-
 function ideMdShowContent(gid) {
   const g = ideGroup(gid);
   const wrap = ideGroupWrap(g.id);
@@ -3842,7 +3533,6 @@ function ideMdShowContent(gid) {
   const body = document.getElementById('ide-md-body');
   if (body) { try { body.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
 }
-
 function ideMdHideContent(gid) {
   const g = ideGroup(gid);
   if (!g || !g.mdActive) return;
@@ -3855,7 +3545,6 @@ function ideMdHideContent(gid) {
   renderIdeTabs();
   if (g.id === state.ideActiveGroup) ideUpdateActiveButtons(g.open);
 }
-
 /* 彻底丢弃预览标签（取消分屏 / 换会话）：不激活任何文件 */
 function ideMdDiscard(gid) {
   const g = ideGroup(gid);
@@ -3881,7 +3570,6 @@ function ideMdDiscard(gid) {
     ideDropTab(rel);
   }
 }
-
 async function ideMdCloseTab(gid) {
   const g = ideGroup(gid);
   if (!g || !g.md) return;
@@ -3911,7 +3599,6 @@ async function ideMdCloseTab(gid) {
     }
   }
 }
-
 async function ideMdOpenTab(gid, relIn) {
   const g = ideGroup(gid);
   if (!g) return;
@@ -3927,11 +3614,9 @@ async function ideMdOpenTab(gid, relIn) {
   g.mdRel = rel;
   ideMdShowContent(g.id);
 }
-
 function ideMdToggle(force) {
   return ideMdToggleForGroup(state.ideActiveGroup, force);
 }
-
 function ideMdToggleForGroup(gid, force) {
   const g = ideGroup(gid);
   if (!g) return;
@@ -3949,7 +3634,6 @@ function ideMdToggleForGroup(gid, force) {
   if (g.md && g.mdRel === rel) { ideMdShowContent(g.id); return; }
   return ideMdOpenTab(g.id, rel);
 }
-
 /* VS Code 的 Open Preview to the Side：把预览标签开到另一个分组（必要时自动分屏） */
 function ideMdOpenToSide() {
   const g = ideGroup();
@@ -3961,7 +3645,6 @@ function ideMdOpenToSide() {
   ideSetActiveGroup(target);
   ideMdOpenTab(target, rel);
 }
-
 function ideMdSchedule() {
   const g = ideGroup();
   if (!g.md || !g.mdActive || !g.mdRel) return;
@@ -3972,11 +3655,9 @@ function ideMdSchedule() {
   clearTimeout(ideMdTimer);
   ideMdTimer = setTimeout(() => ideMdRender(g.id), 180);      // 打字时别每个字符都重排
 }
-
 /* 预览增强：标题锚点 + 目录 + 本地图片按 md 所在目录解析，再交给聊天那套
    富媒体增强器（代码高亮 / Mermaid / 图表 / 沙箱图片）。 */
 let ideMdBoundOnce = false;
-
 function ideMdJoinPath(dir, src) {
   const parts = String(dir || '').split('/').filter(Boolean);
   String(src || '').split('/').forEach((seg) => {
@@ -3986,7 +3667,6 @@ function ideMdJoinPath(dir, src) {
   });
   return parts.join('/');
 }
-
 function ideMdSlug(text, used) {
   const base = String(text || '').toLowerCase()
     .replace(/[\u2000-\u206f\u2e00-\u2e7f"'!$%&()*+,.\/:;<=>?@[\]^`{|}~\\]/g, '')
@@ -3997,7 +3677,6 @@ function ideMdSlug(text, used) {
   used.add(id);
   return id;
 }
-
 function ideMdDecorate(body, rel) {
   const used = new Set();
   const heads = Array.from(body.querySelectorAll('h1, h2, h3, h4, h5, h6'));
@@ -4011,7 +3690,6 @@ function ideMdDecorate(body, rel) {
   });
   return heads;
 }
-
 function ideMdTocRender(heads) {
   const panel = document.getElementById('ide-md-toc');
   if (!panel) return;
@@ -4025,7 +3703,6 @@ function ideMdTocRender(heads) {
       + escapeHtml(h.id) + '">' + escapeHtml(h.textContent) + '</button>';
   }).join('');
 }
-
 function ideMdTocToggle(force) {
   const panel = document.getElementById('ide-md-toc');
   const btn = document.getElementById('ide-md-toc-btn');
@@ -4034,7 +3711,6 @@ function ideMdTocToggle(force) {
   panel.classList.toggle('hidden', !show);
   if (btn) btn.classList.toggle('active', show);
 }
-
 function ideMdBindOnce() {
   if (ideMdBoundOnce) return;
   ideMdBoundOnce = true;
@@ -4068,7 +3744,6 @@ function ideMdBindOnce() {
     ideMdTocToggle(false);
   });
 }
-
 function ideMdDisposeCharts(body) {
   if (!window.echarts) return;
   body.querySelectorAll('.rich-media[data-rich="chart"] .rich-media-body').forEach((el) => {
@@ -4078,7 +3753,6 @@ function ideMdDisposeCharts(body) {
     } catch (e) { /* 忽略 */ }
   });
 }
-
 function ideMdRender(gid) {
   const box = document.getElementById('ide-md');
   const g = gid ? ideGroup(gid) : ((box && ideGroupOfWrap(box.parentElement)) || ideGroup());
@@ -4100,7 +3774,6 @@ function ideMdRender(gid) {
   // 不会一次把整篇长文档都渲染掉。
   if (window.enhanceRichMedia) window.enhanceRichMedia(body);
 }
-
 /* ---------------- Markdown 语法纠错（IDE 侧） ----------------
    规则引擎和笔记共用 web/mdlint.js；这里只做三件事：
      1. 打字 / 打开 / 保存后节流跑检查
@@ -4108,14 +3781,12 @@ function ideMdRender(gid) {
      3. 同一份结果喂给「问题」面板（与 pyright 分流，互不覆盖）
    不受笔记的纠错开关影响：只要打开的是 .md 就一直检查。 */
 const IDE_MD_LINT = { timer: 0 };
-
 function ideMdLintSchedule(rel) {
   clearTimeout(IDE_MD_LINT.timer);
   const target = rel || state.ideOpen;
   if (!target || !ideMdEligible(target)) return;
   IDE_MD_LINT.timer = setTimeout(() => ideMdLint(target), 300);
 }
-
 function ideMdLint(rel) {
   const M = state.ideMonaco;
   const model = rel && state.ideModels[rel];
@@ -4126,33 +3797,22 @@ function ideMdLint(rel) {
     const col = Math.max(1, it.col || 1);
     return {
       severity: it.severity === 'error' ? 8 : (it.severity === 'info' ? 1 : 4),
-      message: it.message + (it.rule ? '  [' + it.rule + ']' : ''),
-      source: 'markdown',
-      code: it.rule || '',
-      startLineNumber: it.line + 1,
-      startColumn: col,
-      endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
+      message: it.message + (it.rule ? '  [' + it.rule + ']' : ''), source: 'markdown', code: it.rule || '',
+      startLineNumber: it.line + 1, startColumn: col, endLineNumber: (it.endLine != null ? it.endLine : it.line) + 1,
       endColumn: Math.max(col + 1, it.endCol || (col + 1)),
     };
   });
   try { M.editor.setModelMarkers(model, 'markdown', markers); } catch (e) { /* 忽略 */ }
-
   IDE_INTEL.file = rel;
   IDE_INTEL.avail = true;
   IDE_INTEL.error = '';
   IDE_INTEL.items = items.map((it) => ({
-    severity: it.severity === 'error' ? 8 : 4,
-    message: it.message,
-    code: it.rule,
-    file: rel,
-    line: it.line,
-    col: Math.max(0, (it.col || 1) - 1),
-    fixable: !!it.fix,
+    severity: it.severity === 'error' ? 8 : 4, message: it.message, code: it.rule, file: rel, line: it.line,
+    col: Math.max(0, (it.col || 1) - 1), fixable: !!it.fix,
   }));
   ideIntelUpdateBadge();
   if (IDE_INTEL.open) ideIntelRender();
 }
-
 function ideMdFixAll() {
   const rel = state.ideOpen;
   const ed = state.ideEditor;
@@ -4175,11 +3835,9 @@ function ideMdFixAll() {
   ideMdLintSchedule(rel);
   toast('已修正 ' + r.fixed + ' 处');
 }
-
 /* ---------------- Markdown 导出（PDF / 单文件 HTML） ----------------
    用预览 DOM（已做代码高亮 / Mermaid / 图片增强）做导出，避免 PDF 里出现
    「渲染中…」或相对图片失效；图片统一转 data URL，导出的 HTML 可以单独带走。 */
-
 function ideMdBlobToDataUrl(blob) {
   return new Promise((res) => {
     const fr = new FileReader();
@@ -4188,12 +3846,10 @@ function ideMdBlobToDataUrl(blob) {
     fr.readAsDataURL(blob);
   });
 }
-
 async function ideMdFetchImageData(sid, path) {
   try {
     const res = await fetch('/api/sandbox/raw', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, path: path }),
     });
     if (!res.ok) return '';
@@ -4202,7 +3858,6 @@ async function ideMdFetchImageData(sid, path) {
     return '';
   }
 }
-
 /** 等 Mermaid 库（懒加载）最多 ms 毫秒。 */
 async function ideMdWaitMermaid(ms) {
   if (window.mermaid) return true;
@@ -4214,14 +3869,12 @@ async function ideMdWaitMermaid(ms) {
   }
   return false;
 }
-
 /** 把预览 DOM 处理成可独立分发的 HTML 片段。 */
 async function ideMdExportInner() {
   const body = document.getElementById('ide-md-body');
   if (!body) return '';
   const clone = body.cloneNode(true);
   const sid = state.sessions.current || '';
-
   // 1) 代码块：离屏的还没高亮，这里同步补齐
   if (window.hljs) {
     clone.querySelectorAll('code.hljs[data-hl="pending"]').forEach((el) => {
@@ -4235,7 +3888,6 @@ async function ideMdExportInner() {
       } catch (e) { /* 保持纯文本 */ }
     });
   }
-
   // 2) Mermaid：没渲染到的补渲染；失败就退回源码
   const mmds = Array.from(clone.querySelectorAll('.rich-media[data-rich="mermaid"]:not([data-rich-done])'));
   if (mmds.length && await ideMdWaitMermaid(2500)) {
@@ -4253,7 +3905,6 @@ async function ideMdExportInner() {
       } catch (e) { /* 交给下面的源码兜底 */ }
     }
   }
-
   // 3) 仍未渲染的富媒体：退回源码，别把「渲染中…」印进 PDF
   clone.querySelectorAll('.rich-media[data-rich]:not([data-rich-done])').forEach((box) => {
     const target = box.querySelector('.rich-media-body');
@@ -4261,7 +3912,6 @@ async function ideMdExportInner() {
     const code = (srcEl ? srcEl.textContent : '').trim();
     if (target) target.innerHTML = '<pre class="rich-media-fallback">' + escapeHtml(code) + '</pre>';
   });
-
   // 4) 沙箱相对图片（离屏的还没换成 blob）：按沙箱路径取原图转 data URL
   const pendingImgs = Array.from(clone.querySelectorAll('.md-img-sandbox[data-src]'));
   await Promise.all(pendingImgs.map(async (el) => {
@@ -4273,7 +3923,6 @@ async function ideMdExportInner() {
     img.src = data;
     el.replaceWith(img);
   }));
-
   // 5) 已经换成 blob 的图片：转 data URL，导出的文件才能离开当前页面
   const blobImgs = Array.from(clone.querySelectorAll('img[src^="blob:"]'));
   await Promise.all(blobImgs.map(async (img) => {
@@ -4283,7 +3932,6 @@ async function ideMdExportInner() {
       if (data) img.setAttribute('src', data);
     } catch (e) { /* 忽略 */ }
   }));
-
   // 6) 图表 canvas → 图片
   clone.querySelectorAll('canvas').forEach((cv) => {
     try {
@@ -4294,13 +3942,11 @@ async function ideMdExportInner() {
       cv.replaceWith(img);
     } catch (e) { /* 忽略 */ }
   });
-
   // 7) 去掉只对交互有意义的按钮 / 源码块
   clone.querySelectorAll('.code-tools, .rich-media-head, .rich-media-src, [data-copy], [data-fold], [data-rich-source], [data-rich-download]')
     .forEach((el) => el.remove());
   return clone.innerHTML;
 }
-
 async function ideMdInlineCss(paths) {
   const out = [];
   for (const p of paths) {
@@ -4318,23 +3964,17 @@ async function ideMdInlineCss(paths) {
   }
   return out.join('\n');
 }
-
 async function ideMdExportDoc() {
   if (document.getElementById('ide-md').classList.contains('hidden')) ideMdRender();
   const inner = await ideMdExportInner();
   const rel = String(state.ideOpen || '');
   const title = (rel.split('/').pop() || 'Markdown').replace(/\.(md|markdown)$/i, '');
-  const css = await ideMdInlineCss([
-    '/static/vendor/katex/katex.min.css',
-    '/static/vendor/highlight/github.min.css',
-  ]);
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+  const css = await ideMdInlineCss(['/static/vendor/katex/katex.min.css', '/static/vendor/highlight/github.min.css', ]);
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + '<title>' + escapeHtml(title) + '</title>'
     + '<style>' + css + '\n' + IDE_MD_PRINT_CSS + '</style>'
     + '</head><body><article class="markdown-body">' + inner + '</article></body></html>';
 }
-
 async function ideMdExportPdf() {
   const rel = state.ideOpen;
   const model = rel && state.ideModels[rel];
@@ -4352,7 +3992,6 @@ async function ideMdExportPdf() {
   toast('已生成 ' + r.path + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）');
   loadIdeTree();
 }
-
 async function ideMdExportHtml() {
   const rel = state.ideOpen;
   const model = rel && state.ideModels[rel];
@@ -4372,25 +4011,21 @@ async function ideMdExportHtml() {
   toast('已生成 ' + outRel + '（' + Math.max(1, Math.round(doc.length / 1024)) + ' KB）');
   loadIdeTree();
 }
-
 /* ---------------- LaTeX 编译 ----------------
    和 VS Code 的 LaTeX Workshop 同一个模型：只调用本机已有的 latexmk / xelatex，
    我们只负责「探测 → 调起 → 解析日志 → 回填问题面板」。
    编译前自动保存（编译器读的是磁盘）；成功后用临时静态服务把 PDF 嵌进预览面板。 */
 function ideTexEligible(rel) { return /\.tex$/i.test(String(rel || '')); }
-
 function ideTexShowProblems(rel, errors) {
   const items = (errors || []).map((e) => {
     const ln = Math.max(1, Number(e.line) || 1);
     return {
-      line: ln - 1, col: 0, endLine: ln - 1, endCol: 1,
-      severity: 8, message: e.message || '编译错误',
+      line: ln - 1, col: 0, endLine: ln - 1, endCol: 1, severity: 8, message: e.message || '编译错误',
       code: e.context || '', file: e.file || rel,
     };
   });
   ideToolProblems(rel, items, 'latex');
 }
-
 async function ideTexShowPdf(pdfRel) {
   if (!pdfRel) return;
   const box = $('#ide-preview');
@@ -4411,7 +4046,6 @@ async function ideTexShowPdf(pdfRel) {
   frame.src = r.url;
   idePreviewSyncBtn();
 }
-
 async function ideTexBuild() {
   const rel = state.ideOpen;
   if (!ideTexEligible(rel)) return toast('先打开一个 .tex 文件');
@@ -4444,7 +4078,6 @@ async function ideTexBuild() {
   loadIdeTree();
   await ideTexShowPdf(r.pdf);
 }
-
 async function ideTexClean() {
   const rel = state.ideOpen;
   if (!ideTexEligible(rel)) return toast('先打开一个 .tex 文件');
@@ -4456,7 +4089,6 @@ async function ideTexClean() {
   toast(r.count ? ('已清理 ' + r.count + ' 个辅助文件') : '没有需要清理的辅助文件');
   loadIdeTree();
 }
-
 /* 重新打开上一次编译出的 PDF（切走文件后想再看一眼） */
 async function ideTexOpenPdf() {
   const rel = state.ideOpen;
@@ -4464,15 +4096,12 @@ async function ideTexOpenPdf() {
   const pdf = String(rel).replace(/\.tex$/i, '.pdf');
   await ideTexShowPdf(pdf);
 }
-
 /* ---------------- Python / C：运行、构建、格式化 ----------------
    同样是「调本机工具」：python 直接跑；C 用 gcc 编译成同名 exe 再跑。
    跑在集成终端里（stdin 可用、能交互），不是在后台偷偷执行。 */
 function idePyEligible(rel) { return /\.py$/i.test(String(rel || '')); }
 function ideCEligible(rel) { return /\.(c|cc|cpp|cxx)$/i.test(String(rel || '')); }
-
 function ideQuote(rel) { return '"' + String(rel).replace(/"/g, '\\"') + '"'; }
-
 /* 拼沙箱内的绝对路径：终端是持久 shell，用户可能 cd 过，
    用相对路径跑程序会在别的目录下找不到文件。 */
 function ideAbsPath(rel) {
@@ -4482,7 +4111,6 @@ function ideAbsPath(rel) {
   const sep = root.indexOf('\\') >= 0 ? '\\' : '/';
   return root.replace(/[\\/]+$/, '') + sep + String(rel).replace(/[\\/]+/g, sep);
 }
-
 async function ideRunInTerminal(cmd) {
   ideTermToggle(true);
   for (let i = 0; i < 40; i++) {               // 等 PTY 就绪（最多 6 秒）
@@ -4491,7 +4119,6 @@ async function ideRunInTerminal(cmd) {
   }
   ideTermSend(cmd + '\r');
 }
-
 /* 工具输出 → 问题面板 + 波浪线（ruff / gcc / latex 共用） */
 function ideToolProblems(rel, items, engine) {
   IDE_INTEL.file = rel;
@@ -4501,11 +4128,8 @@ function ideToolProblems(rel, items, engine) {
   const model = state.ideModels[rel];
   if (M && model) {
     const markers = IDE_INTEL.items.filter((it) => !it.file || it.file === rel).map((it) => ({
-      severity: it.severity || 8,
-      message: (it.message || '') + (it.code ? '  ' + it.code : ''),
-      source: engine || 'tool',
-      startLineNumber: (it.line || 0) + 1,
-      startColumn: (it.col || 0) + 1,
+      severity: it.severity || 8, message: (it.message || '') + (it.code ? '  ' + it.code : ''), source: engine || 'tool',
+      startLineNumber: (it.line || 0) + 1, startColumn: (it.col || 0) + 1,
       endLineNumber: ((it.endLine != null ? it.endLine : it.line) || 0) + 1,
       endColumn: Math.max(it.endCol || 0, (it.col || 0) + 1) + 1,
     }));
@@ -4513,7 +4137,6 @@ function ideToolProblems(rel, items, engine) {
   }
   ideIntelToggle('problems', true);
 }
-
 async function ideRunPython() {
   const rel = state.ideOpen;
   if (!idePyEligible(rel)) return toast('先打开一个 .py 文件');
@@ -4521,7 +4144,6 @@ async function ideRunPython() {
   if (state.ideDirtyMap[rel]) return;          // 保存失败就别跑
   await ideRunInTerminal('python ' + ideQuote(ideAbsPath(rel)));
 }
-
 async function ideCCheck(rel) {
   if (!ideCEligible(rel)) return;
   let r = null;
@@ -4532,7 +4154,6 @@ async function ideCCheck(rel) {
   if (!r || !r.ok) return;                     // 没装 gcc 时静默，不打扰编辑
   ideToolProblems(rel, r.items || [], 'gcc');
 }
-
 async function ideBuildC() {
   const rel = state.ideOpen;
   if (!ideCEligible(rel)) return toast('先打开一个 .c / .cpp 文件');
@@ -4556,7 +4177,6 @@ async function ideBuildC() {
   loadIdeTree();
   await ideRunInTerminal(ideQuote(ideAbsPath(r.exe)));
 }
-
 async function ideRuffCheck() {
   const rel = state.ideOpen;
   if (!idePyEligible(rel)) return toast('先打开一个 .py 文件');
@@ -4569,7 +4189,6 @@ async function ideRuffCheck() {
   toast(r.items && r.items.length
     ? ('ruff 发现 ' + r.items.length + ' 个问题') : 'ruff 没有发现问题');
 }
-
 async function ideFormatDoc() {
   const rel = state.ideOpen;
   if (!rel) return;
@@ -4582,7 +4201,6 @@ async function ideFormatDoc() {
   await ideReloadFiles([rel]);                 // 磁盘已变，重读
   toast(r.note || '已格式化');
 }
-
 function ideRunCurrent() {
   const rel = state.ideOpen;
   if (ideTexEligible(rel)) return ideTexBuild();
@@ -4590,7 +4208,6 @@ function ideRunCurrent() {
   if (ideCEligible(rel)) return ideBuildC();
   toast('这个文件类型不支持运行');
 }
-
 function ideIntelBindUI() {
   $$('#ide-intel .ide-intel-tab').forEach((b) => {
     b.onclick = () => {
@@ -4605,7 +4222,6 @@ function ideIntelBindUI() {
   const chip = $('#ide-status-problems');
   if (chip) chip.onclick = () => ideIntelToggle('problems', true);
 }
-
 /* Monaco 快捷键 / 右键菜单：定义 F12、引用 Shift+F12、重命名 F2、大纲 Ctrl+Shift+O、问题 Ctrl+Shift+M */
 /* 悬停文档：后端一直有 /api/ide/lsp/hover，前端此前没有接入。
    只对 Python 注册，避免其它语言每次悬停都发一次注定失败的请求。 */
@@ -4620,10 +4236,7 @@ function ideIntelBindHover(M) {
       const word = model.getWordAtPosition(position);
       try {
         const r = await api('/api/ide/lsp/hover', {
-          session_id: state.sessions.current,
-          path: rel,
-          line: position.lineNumber,
-          col: position.column,
+          session_id: state.sessions.current, path: rel, line: position.lineNumber, col: position.column,
           symbol: word ? word.word : '',
         });
         const text = String((r && r.text) || '').trim();
@@ -4635,13 +4248,11 @@ function ideIntelBindHover(M) {
     },
   });
 }
-
 function ideIntelBindKeys(ed, M) {
   if (!ed || !M || ed._gmIntelBound) return;
   ed._gmIntelBound = true;
   const add = (id, label, keys, run, order) => ed.addAction({
-    id: id, label: label, keybindings: keys,
-    contextMenuGroupId: 'navigation', contextMenuOrder: order || 1.5, run: run,
+    id: id, label: label, keybindings: keys, contextMenuGroupId: 'navigation', contextMenuOrder: order || 1.5, run: run,
   });
   add('gm.gotoDef', '转到定义', [M.KeyCode.F12], () => { ideIntelGoto('definition'); }, 1);
   add('gm.gotoRefs', '查找引用', [M.KeyMod.Shift | M.KeyCode.F12], () => { ideIntelGoto('references'); }, 2);
@@ -4650,41 +4261,24 @@ function ideIntelBindKeys(ed, M) {
       () => { ideIntelToggle('outline', true); }, 4);
   add('gm.problems', '问题面板', [M.KeyMod.CtrlCmd | M.KeyMod.Shift | M.KeyCode.KeyM],
       () => { ideIntelToggle('problems'); }, 5);
-  add('gm.inlineEdit', 'AI 改写选中代码', [M.KeyMod.CtrlCmd | M.KeyCode.KeyI],
-      () => { ideInlineEditAI(); }, 0);
-  add('gm.inlineAsk', 'AI 问问选中代码',
-      [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyI],
-      () => { ideInlineAsk(); }, 0.5);
-  add('gm.mdPreview', 'Markdown 预览',
-      [M.KeyMod.CtrlCmd | M.KeyMod.Shift | M.KeyCode.KeyV],
-      () => { ideMdToggle(); }, 6);
-  add('gm.texBuild', '编译 LaTeX',
-      [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyB],
-      () => { ideTexBuild(); }, 7);
-  add('gm.runFile', '运行 / 编译并运行',
-      [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyR],
-      () => { ideRunCurrent(); }, 8);
-  add('gm.formatDoc', '格式化文档',
-      [M.KeyMod.Shift | M.KeyMod.Alt | M.KeyCode.KeyF],
-      () => { ideFormatDoc(); }, 9);
-  add('gm.addAnno', '添加批注',
-      [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyM],
-      () => { ideAnnoAdd(); }, 10);
+  add('gm.inlineEdit', 'AI 改写选中代码', [M.KeyMod.CtrlCmd | M.KeyCode.KeyI], () => { ideInlineEditAI(); }, 0);
+  add('gm.inlineAsk', 'AI 问问选中代码', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyI], () => { ideInlineAsk(); }, 0.5);
+  add('gm.mdPreview', 'Markdown 预览', [M.KeyMod.CtrlCmd | M.KeyMod.Shift | M.KeyCode.KeyV], () => { ideMdToggle(); }, 6);
+  add('gm.texBuild', '编译 LaTeX', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyB], () => { ideTexBuild(); }, 7);
+  add('gm.runFile', '运行 / 编译并运行', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyR], () => { ideRunCurrent(); }, 8);
+  add('gm.formatDoc', '格式化文档', [M.KeyMod.Shift | M.KeyMod.Alt | M.KeyCode.KeyF], () => { ideFormatDoc(); }, 9);
+  add('gm.addAnno', '添加批注', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyM], () => { ideAnnoAdd(); }, 10);
 }
-
 /* ---------- AI 变更审阅（Trae 式） ----------
    后端在写文件前用 agent._snap 留了原文；token 由 tool_done 事件带过来。
    同一轮里对同一文件的多次写入合并成一条，diff 取**第一次写入前**的快照，
    因此看到的是整轮累计改动；撤销 / 保留作用于这一条里的全部 token。 */
-
 function ideReviewItemOf(token) {
   const all = (state.ideReview || []).concat(state.ideReviewPending || []);
   return all.find((it) => (it.tokens || []).indexOf(token) >= 0) || null;
 }
-
 let ideReviewBusy = false;      // 防止「保留 / 撤销」被连点触发两次
 let ideReviewSeq = 0;           // 每次渲染换一组唯一 URI，避免 Monaco 模型重名
-
 function ideReviewCounts(name, args) {
   const lines = (s) => String(s == null ? '' : s).replace(/\r\n/g, '\n').split('\n').length;
   if (!args) return { adds: 0, dels: 0 };
@@ -4700,13 +4294,11 @@ function ideReviewCounts(name, args) {
   if (name === 'multi_edit') {         // 批量替换：逐条累计新旧文本行数
     const edits = Array.isArray(args.edits) ? args.edits : [];
     return edits.reduce((acc, e) => ({
-      adds: acc.adds + lines(e && e.new),
-      dels: acc.dels + lines(e && e.old),
+      adds: acc.adds + lines(e && e.new), dels: acc.dels + lines(e && e.old),
     }), { adds: 0, dels: 0 });
   }
   return { adds: 0, dels: 0 };
 }
-
 function ideReviewAdd(rel, token, name, args, row, sid) {
   if (!rel || !token) return;
   rel = String(rel).replace(/\\/g, '/');
@@ -4718,8 +4310,7 @@ function ideReviewAdd(rel, token, name, args, row, sid) {
   // 合并键带会话：多个会话同时生成时，同路径的写入不能串成一条
   let it = pending.find((x) => x.path === rel && (x.sid || owner) === owner);
   if (!it) {
-    it = { path: rel, tokens: [], baseToken: token, name: name || 'edit_file',
-           sid: owner, adds: 0, dels: 0 };
+    it = { path: rel, tokens: [], baseToken: token, name: name || 'edit_file', sid: owner, adds: 0, dels: 0 };
     pending.push(it);
   }
   if (it.tokens.indexOf(token) < 0) it.tokens.push(token);
@@ -4734,7 +4325,6 @@ function ideReviewAdd(rel, token, name, args, row, sid) {
   // 模型每改完一个文件就把改动声明挂到当前回复末尾，本轮还没结束也能看到
   ideReviewLiveCard(row, owner);
 }
-
 /* 流式过程中边改边更新：卡片保存一份快照，后续写入会同步反映到同一张卡上；
    用户中途结算后，已结算的文件仍留在卡片里（状态变成「已保留 / 已撤销」）。 */
 function ideReviewLiveCard(row, sid) {
@@ -4757,7 +4347,6 @@ function ideReviewLiveCard(row, sid) {
   ideReviewLiveTip = true;             // 提示栏同步提前出现（标签改成「文件已修改」）
   ideReviewTipShow();
 }
-
 function ideReviewEndTurn(row, quiet, sid) {
   // 只结算本次流所属会话的条目：后台会话同时生成时不能互相吞掉
   const owner = sid || state.sessions.current;
@@ -4792,19 +4381,15 @@ function ideReviewEndTurn(row, quiet, sid) {
   ideReviewPrefetchStats(pending);
   // 只在能展示 diff 的模式里自动打开；大厅 / GAL 里只入队，等用户点「查看变更」。
   // 中途停止（quiet）不抢视图；后台会话的改动也不在别的会话里弹 diff。
-  if (!quiet && isCurSid && (state.uiMode === 'ide' || state.uiMode === 'solo')) {
-    ideReviewShow(start);
-  }
+  if (!quiet && isCurSid && (state.uiMode === 'ide' || state.uiMode === 'solo')) ideReviewShow(start);
 }
-
 /* 用后端算的真实增删数覆盖掉前面的行数估算，保证标签页 / 提示栏 / 聊天记录一致 */
 async function ideReviewPrefetchStats(items) {
   await Promise.all((items || []).map(async (it) => {
     if (!it || !it.baseToken) return;
     try {
       const r = await api('/api/sandbox/diff', {
-        session_id: it.sid || state.sessions.current,
-        undo: it.baseToken, path: it.path, stat: 1,
+        session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, stat: 1,
       });
       if (!r || !r.ok) return;
       it.adds = Number(r.adds) || 0;
@@ -4815,7 +4400,6 @@ async function ideReviewPrefetchStats(items) {
   ideReviewCardRefresh();
   ideReviewTipRefresh();
 }
-
 function ideUpdateDiffBtn() {
   const b = $('#ide-diff-btn');
   const has = (state.ideReview || []).length || (state.ideReviewPending || []).length;
@@ -4823,19 +4407,15 @@ function ideUpdateDiffBtn() {
   // 标签页上的 +N −M 跟着队列走：入队 / 处理完都在这里统一刷新，不另存一张统计表
   renderIdeTabs();
 }
-
 function ideReviewRoot(surface) {
   return surface === 'ide' ? $('#ide-diff') : $('#review-modal');
 }
-
 function ideReviewEl(surface, id) {
   return $(surface === 'ide' ? '#ide-review-' + id : '#review-' + id);
 }
-
 function ideReviewSurfaceForShow() {
   return state.uiMode === 'ide' ? 'ide' : 'modal';
 }
-
 function ideReviewDisposeModels(surface) {
   // 先把编辑器与旧模型解绑，再 dispose：否则 Monaco 会报
   // 「TextModel got disposed before DiffEditorWidget model got reset」，
@@ -4849,24 +4429,14 @@ function ideReviewDisposeModels(surface) {
   if (surface === 'ide') state.ideDiffModels = null;
   else state.ideReviewModels = null;
 }
-
 /* 审阅视图是一个普通只读编辑器，不是 DiffEditor。
    DiffEditor 的 inline 模式只能给「改动行」上色，做不到
    「变更前整块浅红 / 变更后整块浅绿」，所以改成合成文档 + 整行装饰。 */
 function ideReviewEditor(surface, M) {
   const opt = {
-    automaticLayout: true,
-    readOnly: true,
-    renderLineHighlight: 'none',
-    lineNumbersMinChars: 5,
-    glyphMargin: false,
-    folding: false,
-    minimap: { enabled: false },
-    scrollBeyondLastLine: false,
-    renderOverviewRuler: false,
-    wordWrap: 'off',
-    lineNumbers: () => '',
-    theme: ideMonacoThemeName(),
+    automaticLayout: true, readOnly: true, renderLineHighlight: 'none', lineNumbersMinChars: 5, glyphMargin: false,
+    folding: false, minimap: { enabled: false }, scrollBeyondLastLine: false, renderOverviewRuler: false, wordWrap: 'off',
+    lineNumbers: () => '', theme: ideMonacoThemeName(),
   };
   if (surface === 'ide') {
     if (!state.ideDiffEditor) {
@@ -4885,7 +4455,6 @@ function ideReviewEditor(surface, M) {
   }
   return state.ideReviewEditor;
 }
-
 /* 折叠条：点一下多展开 20 行上下文，重渲染后回到那条改动的位置 */
 let ideDiffCtx = 3;
 function ideReviewBindGap(ed, surface) {
@@ -4899,7 +4468,6 @@ function ideReviewBindGap(ed, surface) {
     ideReviewRender(state.ideReview[state.ideReviewIdx], surface, row.hunk);
   });
 }
-
 /* 把 hunks 拼成一段合成文档：
    每个 hunk 依次是「旧块行」「新块行」，块之间用一行灰字表示折叠了多少行。
    行号按真实文件行号映射：删除行给旧行号，新增行给新行号。 */
@@ -4913,14 +4481,10 @@ function ideDiffDoc(r) {
     const o = h.old || [], n = h.new || [];
     const ok = h.old_kinds || [], nk = h.new_kinds || [];
     o.forEach((line, i) => rows.push({
-      text: line,
-      cls: ok[i] === 'del' ? 'dv-del' : 'dv-ctx-old',
-      no: String((Number(h.old_start) || 1) + i),
+      text: line, cls: ok[i] === 'del' ? 'dv-del' : 'dv-ctx-old', no: String((Number(h.old_start) || 1) + i),
     }));
     n.forEach((line, i) => rows.push({
-      text: line,
-      cls: nk[i] === 'ins' ? 'dv-ins' : 'dv-ctx-new',
-      no: String((Number(h.new_start) || 1) + i),
+      text: line, cls: nk[i] === 'ins' ? 'dv-ins' : 'dv-ctx-new', no: String((Number(h.new_start) || 1) + i),
     }));
   });
   const tail = Number(r.gap_after) || 0;
@@ -4928,7 +4492,6 @@ function ideDiffDoc(r) {
   if (!rows.length) rows.push({ text: '这次改动没有可显示的内容', cls: 'dv-gap', no: '', hunk: -1 });
   return { rows: rows, text: rows.map((x) => x.text).join('\n'), hunkAt: hunkAt };
 }
-
 /* 快照过期：把面板换成说明文字，只留「保留」（文件本身仍是改完后的内容）。
    以前这里直接把条目从队列删掉，用户只看到一句 toast，以为功能坏了。 */
 async function ideReviewMarkExpired(it, surface, why) {
@@ -4937,12 +4500,10 @@ async function ideReviewMarkExpired(it, surface, why) {
   const ed = ideReviewEditor(surface, M);
   if (!ed) return;
   ideReviewDisposeModels(surface);
-  let text = '这条改动的「改动前快照」已经过期，无法再显示 diff，也无法撤销。\n'
-           + '文件本身没有被回滚，磁盘上仍是改完后的内容。';
+  let text = '这条改动的「改动前快照」已经过期，无法再显示 diff，也无法撤销。\n文件本身没有被回滚，磁盘上仍是改完后的内容。';
   if (why) text += '\n\n原因：' + why;
   text += '\n\n点「保留」把它从审阅队列里移除即可（不会改动文件）。';
-  const model = M.editor.createModel(text, 'plaintext',
-    M.Uri.from({ scheme: 'review', path: '/' + it.path,
+  const model = M.editor.createModel(text, 'plaintext', M.Uri.from({ scheme: 'review', path: '/' + it.path,
                  query: 'expired-' + (++ideReviewSeq) }));
   if (surface === 'ide') state.ideDiffModels = [model];
   else state.ideReviewModels = [model];
@@ -4962,7 +4523,6 @@ async function ideReviewMarkExpired(it, surface, why) {
   });
   toast('快照已过期：只能保留，无法查看 diff / 撤销');
 }
-
 async function ideReviewRender(it, surface, focusHunk) {
   const list = state.ideReview || [];
   if (!it) return;
@@ -4970,14 +4530,12 @@ async function ideReviewRender(it, surface, focusHunk) {
   const fileEl = ideReviewEl(surface, 'file');
   if (fileEl) fileEl.textContent = it.path;
   if (idxEl) idxEl.textContent = (state.ideReviewIdx + 1) + ' / ' + list.length;
-
   let r;
   try {
     r = await api('/api/sandbox/diff', {
       // 用条目自己的会话：审阅队列可能留着上一个会话的文件，
       // 用「当前会话」会把路径解析到另一个沙箱里（表现就是一直读不到）。
-      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path,
-      context: ideDiffCtx,
+      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, context: ideDiffCtx,
     });
   } catch (e) {
     return toast('读取改动失败：' + e);
@@ -4996,7 +4554,6 @@ async function ideReviewRender(it, surface, focusHunk) {
     const b = $('#' + id);
     if (b) b.disabled = false;
   });
-
   const M = state.ideMonaco || await loadMonaco();
   if (!M) return toast('编辑器未加载，无法显示 diff');
   const ed = ideReviewEditor(surface, M);
@@ -5004,7 +4561,6 @@ async function ideReviewRender(it, surface, focusHunk) {
   const doc = ideDiffDoc(r);
   if (surface === 'ide') state.ideDiffDoc = doc;
   else state.ideReviewDoc = doc;
-
   ideReviewDisposeModels(surface);
   const lang = ideLangOf(it.path);
   const tag = (++ideReviewSeq) + '-' + String(it.baseToken || '').slice(-6);
@@ -5014,7 +4570,6 @@ async function ideReviewRender(it, surface, focusHunk) {
   else state.ideReviewModels = [model];
   M.editor.setTheme(ideMonacoThemeName());
   ed.setModel(model);
-
   // 行号列只放真实文件行号；折叠条那一行留空
   ed.updateOptions({ lineNumbers: (n) => (doc.rows[n - 1] || {}).no || '' });
   const decos = [];
@@ -5026,22 +4581,17 @@ async function ideReviewRender(it, surface, focusHunk) {
     });
   });
   ed.deltaDecorations([], decos);
-
   // 真实增删数写回条目：标签页、提示栏、聊天记录都从这里取，不再用行数估算
   it.adds = Number(r.adds) || 0;
   it.dels = Number(r.dels) || 0;
   renderIdeTabs();
   ideReviewCardRefresh();
   ideReviewTipRefresh();
-
   ed.setScrollTop(0);
-  if (focusHunk != null && doc.hunkAt[focusHunk]) {
-    ed.revealLineInCenter(doc.hunkAt[focusHunk]);
-  }
+  if (focusHunk != null && doc.hunkAt[focusHunk]) ed.revealLineInCenter(doc.hunkAt[focusHunk]);
   ideReviewHunkBar(it, surface, doc);
   try { ed.focus(); } catch (e) { /* 忽略 */ }
 }
-
 /* ---- 逐段审阅（hunk 级） ----
    工具条放在编辑器上方的独立一行，不用 Monaco contentWidget：
    widget 是浮层、不占位，两个改动段相距两三行时按钮会互相盖住（实测重叠 12px）。
@@ -5097,14 +4647,12 @@ function ideReviewHunkBar(it, surface, doc) {
     bar.appendChild(chip);
   });
 }
-
 function ideReviewHideHunkBar() {
   ['#ide-hunk-bar', '#review-hunk-bar'].forEach((sel) => {
     const el = $(sel);
     if (el) { el.innerHTML = ''; el.classList.add('hidden'); }
   });
 }
-
 /* 撤销单独一段：后端按「同一份 old 快照 + 同样 context」重算 hunk，
    只把选中的那段恢复成旧内容；文件被外部改过时后端会拒绝并给原因。 */
 async function ideRevertHunk(it, surface, hi) {
@@ -5112,8 +4660,7 @@ async function ideRevertHunk(it, surface, hi) {
   ideReviewBusy = true;
   try {
     const r = await api('/api/sandbox/revert_hunks', {
-      session_id: it.sid || state.sessions.current,
-      undo: it.baseToken, path: it.path, hunks: [hi], context: ideDiffCtx,
+      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, hunks: [hi], context: ideDiffCtx,
       sha: it.newSha || '',
     });
     if (!r || !r.ok) return toast((r && r.error) || '撤销这一段失败');
@@ -5130,7 +4677,6 @@ async function ideRevertHunk(it, surface, hi) {
     ideReviewBusy = false;
   }
 }
-
 /* 某条审阅已经没有任何改动：从队列里移除，并显示下一条 */
 function ideReviewDrop(it) {
   const list = state.ideReview || [];
@@ -5147,7 +4693,6 @@ function ideReviewDrop(it) {
   state.ideReviewIdx = Math.min(state.ideReviewIdx, list.length - 1);
   ideReviewRender(list[state.ideReviewIdx], state.ideReviewSurface || 'ide');
 }
-
 async function ideReviewShow(idx) {
   const list = state.ideReview || [];
   if (!list.length) return ideReviewClose();
@@ -5155,7 +4700,6 @@ async function ideReviewShow(idx) {
   const it = list[state.ideReviewIdx];
   const surface = ideReviewSurfaceForShow();
   state.ideReviewSurface = surface;
-
   if (surface === 'ide') {
     ideShowView('diff');
   } else {
@@ -5174,7 +4718,6 @@ async function ideReviewShow(idx) {
   ideDiffCtx = 3;                    // 换文件回到默认上下文，避免上次展开过的一直带着
   await ideReviewRender(it, surface);
 }
-
 function ideReviewClose(opts) {
   const surface = state.ideReviewSurface;
   state.ideReviewSurface = '';
@@ -5192,12 +4735,10 @@ function ideReviewClose(opts) {
     ideShowView('editor');
   }
 }
-
 /* ---------- AI 摘要（审阅队列 / Git 审查共用同一套渲染） ----------
    后端只返回 {summary, risks, flow}；这里拼成 Markdown，交给聊天那套
    safeRenderMarkdown + enhanceRichMedia 渲染（```mermaid 会自动变成流程图）。 */
 let ideReviewAiBusy = false;
-
 function ideReviewAiMarkdown(r) {
   const md = ['**摘要**：' + ((r && r.summary) || '（模型没有返回摘要）')];
   const risks = (r && r.risks) || [];
@@ -5216,23 +4757,18 @@ function ideReviewAiMarkdown(r) {
   if (r && r.truncated) meta.push('diff 已截断');
   return { html: html, meta: meta.join(' · ') };
 }
-
 /* box 是摘要容器；bodyHtml 已经转义 / 渲染过，这里只负责外壳与收起 */
 function ideReviewAiDraw(box, bodyHtml, metaText, cls) {
   if (!box) return;
-  box.innerHTML =
-    '<div class="ide-review-ai-head"><span class="ide-review-ai-title">AI 摘要</span>' +
+  box.innerHTML = '<div class="ide-review-ai-head"><span class="ide-review-ai-title">AI 摘要</span>' +
     '<span class="ide-review-ai-meta">' + escapeHtml(metaText || '') + '</span>' +
     '<button type="button" class="ico-btn" data-ai-close title="收起">✕</button></div>' +
     '<div class="' + (cls || 'ide-review-ai-load') + '">' + bodyHtml + '</div>';
   box.classList.remove('hidden');
   const x = box.querySelector('[data-ai-close]');
   if (x) x.onclick = () => { box.classList.add('hidden'); box.innerHTML = ''; };
-  if (cls && cls.indexOf('work-preview-md') >= 0 && window.enhanceRichMedia) {
-    window.enhanceRichMedia(box);
-  }
+  if (cls && cls.indexOf('work-preview-md') >= 0 && window.enhanceRichMedia) window.enhanceRichMedia(box);
 }
-
 /* 把整个审阅队列一起交给模型：比只看当前文件更容易看出跨文件的相互影响。
    其它会话的文件不在当前沙箱里，直接跳过并计入「跳过 N 个」。 */
 async function ideReviewAiSummary(surface) {
@@ -5241,30 +4777,26 @@ async function ideReviewAiSummary(surface) {
   const btn = $(surface === 'ide' ? '#ide-review-ai-btn' : '#review-ai-btn');
   const list = state.ideReview || [];
   const cur = state.sessions.current;
-  const items = list.filter((it) => !it.expired && it.baseToken &&
-    (!it.sid || it.sid === cur));
+  const items = list.filter((it) => !it.expired && it.baseToken && (!it.sid || it.sid === cur));
   if (!items.length) return toast('没有可审查的改动（快照可能已过期）');
   ideReviewAiBusy = true;
   if (btn) btn.disabled = true;
   ideReviewAiDraw(box, '正在生成 AI 摘要…', '', 'ide-review-ai-load');
   try {
     const r = await api('/api/ide/review', {
-      session_id: cur, scope: 'ai',
-      items: items.map((it) => ({ path: it.path, undo: it.baseToken })),
+      session_id: cur, scope: 'ai', items: items.map((it) => ({ path: it.path, undo: it.baseToken })),
     });
     if (!r || !r.ok) throw new Error((r && r.error) || '生成失败');
     r.skipped = (list.length - items.length) + (Number(r.skipped) || 0);
     const m = ideReviewAiMarkdown(r);
     ideReviewAiDraw(box, m.html, m.meta, 'ide-review-ai-body work-preview-md');
   } catch (e) {
-    ideReviewAiDraw(box, escapeHtml(e.message || String(e)), '',
-                    'ide-review-ai-err');
+    ideReviewAiDraw(box, escapeHtml(e.message || String(e)), '', 'ide-review-ai-err');
   } finally {
     ideReviewAiBusy = false;
     if (btn) btn.disabled = false;
   }
 }
-
 function ideReviewSyncCards(tokens, label) {
   const map = state.reviewCardBtns || {};
   (tokens || []).forEach((t) => {
@@ -5274,7 +4806,6 @@ function ideReviewSyncCards(tokens, label) {
     });
   });
 }
-
 async function ideReviewSettle(action) {
   if (ideReviewBusy) return;
   const list = state.ideReview || [];
@@ -5306,10 +4837,7 @@ async function ideReviewSettle(action) {
     } catch (e) {
       return toast((accept ? '保留' : '撤销') + '失败：' + e);
     }
-    if (!r || !r.ok) {
-      return toast((r && r.error)
-        || (accept ? '保留失败：快照可能已过期' : '撤销失败：快照可能已过期'));
-    }
+    if (!r || !r.ok) return toast((r && r.error) || (accept ? '保留失败：快照可能已过期' : '撤销失败：快照可能已过期'));
     tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     ideReviewSyncCards(tokens, accept ? '已保留' : '已撤回');
     ideReviewCardRefresh();
@@ -5327,16 +4855,13 @@ async function ideReviewSettle(action) {
     ideReviewBusy = false;
   }
 }
-
 function ideReviewStep(delta) {
   const list = state.ideReview || [];
   if (list.length < 2) return;
   const next = Math.max(0, Math.min(state.ideReviewIdx + delta, list.length - 1));
   if (next !== state.ideReviewIdx) ideReviewShow(next);
 }
-
 /* ---------- 聊天流里的「文件改动声明」（对齐 Trae 的 files changed bar） ---------- */
-
 function ideReviewItemStatus(it) {
   const tokens = it.tokens || [];
   // 没有 token = 这些写入已经被逐条撤回（reviewForgetToken 会摘掉条目）
@@ -5346,44 +4871,33 @@ function ideReviewItemStatus(it) {
   if (states.every((s) => s === 'undone')) return 'undone';
   return 'pending';
 }
-
 const FC_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" ' +
   'stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">' +
   '<path d="M4 1.9h4.6L12.1 5.4v8.7H4z"/><path d="M8.6 1.9v3.5h3.5"/></svg>';
-
 function ideChangedBase(p) {
   const s = String(p || '').replace(/\\/g, '/');
   const i = s.lastIndexOf('/');
   return i < 0 ? s : s.slice(i + 1);
 }
-
 /* 点文件名跳到 IDE 里对应的文件内容（不是 diff）。
    条目属于别的会话时，当前沙箱里没有这个文件，先提示切回原会话。 */
 function ideChangedOpen(it) {
   if (!it || !it.path) return;
-  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) {
-    return toast('这个文件属于之前的会话，切回该会话后才能打开');
-  }
+  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return toast('这个文件属于之前的会话，切回该会话后才能打开');
   if (typeof openReference === 'function') return openReference({ path: it.path });
-  if (typeof setUiMode !== 'function' || typeof openIdeFile !== 'function') {
-    return toast('IDE 还没有准备好');
-  }
+  if (typeof setUiMode !== 'function' || typeof openIdeFile !== 'function') return toast('IDE 还没有准备好');
   setUiMode('ide').then(() => openIdeFile(it.path))
     .catch((e) => toast('打开失败：' + (e && e.message ? e.message : e), 'error'));
 }
-
 /* 审阅界面顶部的「在 IDE 查看」：收起 diff，切到 IDE 打开当前这个文件的正文。
    只收起界面，不动审阅队列（撤销 / 保留仍然可用）。 */
 function ideReviewOpenInIde() {
   const it = (state.ideReview || [])[state.ideReviewIdx];
   if (!it || !it.path) return;
-  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) {
-    return toast('这个文件属于之前的会话，切回该会话后才能打开');
-  }
+  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return toast('这个文件属于之前的会话，切回该会话后才能打开');
   ideReviewClose();
   ideChangedOpen(it);
 }
-
 /* 产物卡归入答案尾部的 L3 证据区：复核汇总之后、来源 / 记忆之前。 */
 function placeArtifactInEvidence(box, el) {
   if (!box || !el) return;
@@ -5392,7 +4906,6 @@ function placeArtifactInEvidence(box, el) {
   if (anchor) box.insertBefore(el, anchor);
   else box.insertBefore(el, box.firstChild);
 }
-
 /* 卡片挂在「正文之后、操作条/等待提示之前」：回合结束时正文 / 过程折叠会重排一次，
    每次刷新都重新定位，避免卡片被排到过程区上面或落到「正在生成」提示下面。 */
 function ideChangedPlace(c) {
@@ -5416,7 +4929,6 @@ function ideChangedPlace(c) {
   if (anchor) wrap.insertBefore(c.el, anchor);
   else wrap.appendChild(c.el);
 }
-
 /* 单行文件（live 审阅卡与历史回显卡共用同一套排版 / 点击行为）。 */
 function ideChangedRowEl(g) {
   const row = document.createElement('div');
@@ -5425,10 +4937,8 @@ function ideChangedRowEl(g) {
   file.type = 'button';
   file.className = 'fc-file';
   file.title = g.path;
-  file.innerHTML =
-    '<span class="fc-ico">' + FC_ICON + '</span>' +
-    '<span class="fc-name"></span>' +
-    '<span class="fc-path"></span>' +
+  file.innerHTML = '<span class="fc-ico">' + FC_ICON + '</span>' +
+    '<span class="fc-name"></span><span class="fc-path"></span>' +
     '<span class="fc-file-stat"><b class="add"></b> <b class="del"></b></span>';
   file.querySelector('.fc-name').textContent = ideChangedBase(g.path);
   file.querySelector('.fc-path').textContent = '.\\' + String(g.path).replace(/\//g, '\\');
@@ -5436,14 +4946,12 @@ function ideChangedRowEl(g) {
   file.querySelector('.fc-file-stat .del').textContent = '−' + g.dels;
   file.onclick = () => ideChangedOpen(g);
   row.appendChild(file);
-
   const tokens = Array.isArray(g.tokens) ? g.tokens.filter(Boolean) : [];
   if (!tokens.length) return row;
   const settled = state.ideSettledTokens || {};
   const pending = tokens.filter((t) => !settled[t]);
   const acts = document.createElement('span');
   acts.className = 'fc-acts';
-
   const view = document.createElement('button');
   view.type = 'button';
   view.className = 'fc-act';
@@ -5455,7 +4963,6 @@ function ideChangedRowEl(g) {
     e.stopPropagation();
     if (pending.length) reviewOpenFor(g.path, pending[0]);
   };
-
   const undo = document.createElement('button');
   undo.type = 'button';
   undo.className = 'fc-act';
@@ -5463,9 +4970,7 @@ function ideChangedRowEl(g) {
   undo.textContent = '撤回';
   undo.title = '撤回这次改动';
   undo.disabled = !pending.length;
-  if (!pending.length) {
-    undo.textContent = tokens.every((t) => settled[t] === 'accepted') ? '已保留' : '已撤回';
-  }
+  if (!pending.length) undo.textContent = tokens.every((t) => settled[t] === 'accepted') ? '已保留' : '已撤回';
   undo.onclick = async (e) => {
     e.stopPropagation();
     if (!pending.length || undo.disabled) return;
@@ -5474,8 +4979,7 @@ function ideChangedRowEl(g) {
       let r;
       try {
         r = await api('/api/agent/undo', {
-          session_id: g.sid || state.sessions.current,
-          tokens: pending,
+          session_id: g.sid || state.sessions.current, tokens: pending,
         });
       } catch (err) {
         undo.disabled = false;
@@ -5503,21 +5007,18 @@ function ideChangedRowEl(g) {
       toast('撤回失败：' + (err && err.message ? err.message : err));
     }
   };
-
   acts.appendChild(view);
   acts.appendChild(undo);
   row.appendChild(acts);
   return row;
 }
-
 /* 从落库的 tools 还原改动列表：只有成功的写入才有 undo 令牌，失败的编辑不算。 */
 function ideChangedGroupsFromTools(tools) {
   const groups = [];
   (tools || []).forEach((t) => {
     if (!t || !t.write || !t.undo) return;
     const name = String(t.tool || '');
-    if (name !== 'write_file' && name !== 'edit_file' && name !== 'multi_edit'
-        && name !== 'apply_worktree') return;
+    if (name !== 'write_file' && name !== 'edit_file' && name !== 'multi_edit' && name !== 'apply_worktree') return;
     const a = t.args || {};
     const path = String(a.path || '').replace(/\\/g, '/');
     if (!path) return;
@@ -5533,7 +5034,6 @@ function ideChangedGroupsFromTools(tools) {
   });
   return groups;
 }
-
 /* 历史消息末尾的「N 个文件已更改」：卡片以前只在流式 tool_done 时建在内存里，
    刷新 / 切会话 / 重启后整条就没了；这里用落库的 tools 重建一份（默认收起）。 */
 function ideChangedHistoryCard(tools) {
@@ -5547,12 +5047,8 @@ function ideChangedHistoryCard(tools) {
   head.setAttribute('role', 'button');
   head.setAttribute('aria-expanded', 'false');
   head.tabIndex = 0;
-  head.innerHTML =
-    '<span class="fc-ico fc-ico-head">' + FC_ICON + '</span>' +
-    '<span class="fc-title"></span>' +
-    '<span class="fc-caret">⌄</span>' +
-    '<span class="fc-status"></span>' +
-    '<span class="fc-stat"><b class="add"></b> <b class="del"></b></span>' +
+  head.innerHTML = '<span class="fc-ico fc-ico-head">' + FC_ICON + '</span>' +
+    '<span class="fc-title"></span><span class="fc-caret">⌄</span><span class="fc-status"></span><span class="fc-stat"><b class="add"></b> <b class="del"></b></span>' +
     '<button type="button" class="fc-open" title="在 IDE 中打开">↗</button>';
   head.querySelector('.fc-title').textContent = groups.length + ' 个文件已更改';
   const adds = groups.reduce((n, g) => n + g.adds, 0);
@@ -5584,7 +5080,6 @@ function ideChangedHistoryCard(tools) {
   };
   return el;
 }
-
 /* 挂到一条历史 AI 消息的末尾（答案尾部 L3 证据区）。 */
 function ideChangedHistoryAttach(wrap, tools) {
   if (!wrap || !wrap.querySelector) return;
@@ -5609,7 +5104,6 @@ function ideChangedHistoryAttach(wrap, tools) {
   if (anchor) wrap.insertBefore(el, anchor);
   else wrap.appendChild(el);
 }
-
 function ideReviewCardBuild(row, items, sid) {
   if (!row || !items || !items.length) return;
   // 流式期间已经挂过同一张卡：合并条目，保留折叠状态和 DOM，避免闪一下
@@ -5621,15 +5115,12 @@ function ideReviewCardBuild(row, items, sid) {
     return;
   }
   // 续写：这一行可能已有历史回显卡，先摘掉，避免同一条消息出现两张
-  const stale = row._wrap && row._wrap.querySelector
-    && row._wrap.querySelector('.files-changed');
+  const stale = row._wrap && row._wrap.querySelector && row._wrap.querySelector('.files-changed');
   if (stale) stale.remove();
   state.changeCards.push({
-    row: row, items: items.slice(), el: null, open: true,
-    sid: sid || state.sessions.current,
+    row: row, items: items.slice(), el: null, open: true, sid: sid || state.sessions.current,
   });
 }
-
 /* 一轮结束时把「文件改动声明」挂到回复末尾：不区分审批模式，也不等审阅结果。
    待处理时也能展开看每个文件、点进去定位；处理完之后补一个状态标记。 */
 function ideReviewCardRefresh() {
@@ -5676,7 +5167,6 @@ function ideReviewCardRefresh() {
     const status = !done ? ''
       : states.every((s) => s === 'accepted') ? '已保留'
       : states.every((s) => s === 'undone') ? '已撤销' : '已处理';
-
     // 重绘前停掉可能还在跑的高度动画：它持有的是旧的 list 节点
     if (c.el._foldAnim) {
       try { c.el._foldAnim.cancel(); } catch (e) { /* 忽略 */ }
@@ -5688,12 +5178,9 @@ function ideReviewCardRefresh() {
     head.setAttribute('role', 'button');
     head.setAttribute('aria-expanded', open ? 'true' : 'false');
     head.tabIndex = 0;
-    head.innerHTML =
-      '<span class="fc-ico fc-ico-head">' + FC_ICON + '</span>' +
-      '<span class="fc-title"></span>' +
+    head.innerHTML = '<span class="fc-ico fc-ico-head">' + FC_ICON + '</span>' + '<span class="fc-title"></span>' +
       '<span class="fc-caret">' + (open ? '⌃' : '⌄') + '</span>' +
-      '<span class="fc-status"></span>' +
-      '<span class="fc-stat"><b class="add"></b> <b class="del"></b></span>' +
+      '<span class="fc-status"></span><span class="fc-stat"><b class="add"></b> <b class="del"></b></span>' +
       '<button type="button" class="fc-open" title="在 IDE 中打开">↗</button>';
     head.querySelector('.fc-title').textContent = groups.length + ' 个文件已更改';
     const st = head.querySelector('.fc-status');
@@ -5703,7 +5190,6 @@ function ideReviewCardRefresh() {
     head.querySelector('.fc-stat .del').textContent = '−' + dels;
     const jump = head.querySelector('.fc-open');
     jump.onclick = (e) => { e.stopPropagation(); ideChangedOpen(groups[0]); };
-
     const list = document.createElement('div');
     list.className = 'fc-list';
     const setOpen = (next) => {
@@ -5722,7 +5208,6 @@ function ideReviewCardRefresh() {
       setOpen(!foldIsOpen(c.el, 'collapsed'));
     };
     groups.forEach((g) => list.appendChild(ideChangedRowEl(g)));
-
     c.el.appendChild(head);
     c.el.appendChild(list);
     c.el.classList.toggle('collapsed', !open);   // 折叠态由根节点统一表达
@@ -5730,7 +5215,6 @@ function ideReviewCardRefresh() {
   });
   state.changeCards = alive;
 }
-
 /* ---------- 输入框上方的审阅提示栏 ----------
    一旦有改完的文件就出现（不再等整轮结束）；处理完或者点 ✕ 就收起。
    左侧两个图标分别展开「任务项」和「待审查文件」，右侧是本轮的批量操作。 */
@@ -5739,7 +5223,6 @@ let ideTipSid = '';
 let ideTipPanel = '';
 let ideReviewLiveTip = false;      // true：本轮还在生成，提示栏文案用「文件已修改」
 let ideTipClosed = false;          // 用户点过「稍后处理」：本轮内不再自动弹出
-
 function ideReviewTipItems() {
   // pending 里的条目可能已经提前进 ideReview，按对象去重；
   // 别的会话的文件不在当前输入框上方提示（切会话后由刷新统一收起）。
@@ -5752,14 +5235,12 @@ function ideReviewTipItems() {
   });
   return out;
 }
-
 function ideReviewTipShow() {
   if (ideTipClosed) return;            // 用户点了「稍后处理」
   if (!ideReviewTipItems().length) return ideReviewTipHide();
   ideTipSid = state.sessions.current;
   ideReviewTipRefresh();
 }
-
 function ideReviewTipHide() {
   const bar = $('#review-tip');
   if (bar) bar.classList.add('hidden');
@@ -5767,7 +5248,6 @@ function ideReviewTipHide() {
   // 右侧检查器的「变更」页独立于这条临时提示栏：收起时也要跟着更新
   if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
 }
-
 function ideReviewTipRefresh() {
   if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
   const bar = $('#review-tip');
@@ -5786,11 +5266,9 @@ function ideReviewTipRefresh() {
   if (n) n.textContent = String(items.length);
   if (ideTipPanel) ideReviewTipFill(ideTipPanel);
 }
-
 function ideReviewTipPanel(which) {
   ideReviewTipFill(ideTipPanel === which ? '' : which);
 }
-
 function ideReviewTipFill(which) {
   const box = $('#rt-panel');
   if (!box) return;
@@ -5813,8 +5291,7 @@ function ideReviewTipFill(which) {
       steps.forEach((s) => {
         const row = document.createElement('div');
         row.className = 'rt-step ' + (s.status || 'pending');
-        row.innerHTML = '<span class="rt-mark">' +
-          (IDE_PLAN_MARK[s.status] || IDE_PLAN_MARK.pending) + '</span>' +
+        row.innerHTML = '<span class="rt-mark">' + (IDE_PLAN_MARK[s.status] || IDE_PLAN_MARK.pending) + '</span>' +
           '<span class="rt-step-text"></span>';
         row.querySelector('.rt-step-text').textContent = s.text || '';
         box.appendChild(row);
@@ -5830,8 +5307,7 @@ function ideReviewTipFill(which) {
         row.type = 'button';
         row.className = 'rt-file';
         row.title = it.path || '';
-        row.innerHTML = '<span class="rt-file-ico">▤</span>' +
-          '<span class="rt-file-name"></span>' +
+        row.innerHTML = '<span class="rt-file-ico">▤</span>' + '<span class="rt-file-name"></span>' +
           '<span class="rt-file-stat"></span>';
         row.querySelector('.rt-file-name').textContent = (it.path || '').split('/').pop();
         row.querySelector('.rt-file-stat').innerHTML =
@@ -5843,7 +5319,6 @@ function ideReviewTipFill(which) {
   }
   box.classList.remove('hidden');
 }
-
 function ideReviewTipBind() {
   const bar = $('#review-tip');
   if (!bar) return;
@@ -5870,7 +5345,6 @@ function ideReviewTipBind() {
     if (e.key === 'Escape' && ideTipPanel) ideReviewTipFill('');
   });
 }
-
 async function ideReviewSettleAll(action, items) {
   if (ideReviewBusy) return;
   const tokens = [];
@@ -5887,9 +5361,7 @@ async function ideReviewSettleAll(action, items) {
     } catch (e) {
       return toast((accept ? '保留' : '撤销') + '失败：' + e);
     }
-    if (!r || !r.ok) {
-      return toast((r && r.error) || (accept ? '保留失败' : '撤销失败'));
-    }
+    if (!r || !r.ok) return toast((r && r.error) || (accept ? '保留失败' : '撤销失败'));
     tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     ideReviewSyncCards(tokens, accept ? '已保留' : '已撤回');
     (items || []).forEach((it) => {
@@ -5911,7 +5383,6 @@ async function ideReviewSettleAll(action, items) {
     ideReviewBusy = false;
   }
 }
-
 // 聊天卡片单独撤回了一条写入：把它从审阅队列里摘掉（整条没有 token 了就删条目）
 function reviewForgetToken(token) {
   const lists = [state.ideReviewPending || [], state.ideReview || []];
@@ -5923,9 +5394,7 @@ function reviewForgetToken(token) {
       if (at < 0) continue;
       it.tokens.splice(at, 1);
       if (it.tokens.length) continue;
-      if (arr === state.ideReview && i === state.ideReviewIdx && state.ideReviewSurface) {
-        currentGone = true;
-      }
+      if (arr === state.ideReview && i === state.ideReviewIdx && state.ideReviewSurface) currentGone = true;
       arr.splice(i, 1);
     }
   });
@@ -5939,13 +5408,10 @@ function reviewForgetToken(token) {
     ideReviewClose();
   }
 }
-
 // 聊天卡片上的「查看变更」：优先打开它所属的整组（同一轮同一文件）
 function reviewOpenFor(path, token) {
   if (!token) return;
-  if (state.ideSettledTokens && state.ideSettledTokens[token]) {
-    return toast('这次改动已经处理过了');
-  }
+  if (state.ideSettledTokens && state.ideSettledTokens[token]) return toast('这次改动已经处理过了');
   let it = ideReviewItemOf(token);
   if (!it) {
     it = { path: String(path || '').replace(/\\/g, '/'), tokens: [token],
@@ -5958,19 +5424,16 @@ function reviewOpenFor(path, token) {
   ideUpdateDiffBtn();
   ideReviewShow(state.ideReview.indexOf(it));
 }
-
 async function ideShowDiff(rel) {
   if (!(state.ideReview || []).length) {
     const token = rel && state.ideDiffs && state.ideDiffs[rel];
     if (!token) return toast('没有可对比的改动');
-    state.ideReview = [{ path: rel, tokens: [token], baseToken: token,
-                         name: 'edit_file', sid: state.sessions.current }];
+    state.ideReview = [{ path: rel, tokens: [token], baseToken: token, name: 'edit_file', sid: state.sessions.current }];
   }
   let idx = rel ? state.ideReview.findIndex((x) => x.path === rel) : state.ideReviewIdx;
   if (idx < 0) idx = 0;
   await ideReviewShow(idx);
 }
-
 function ideReviewKeydown(e) {
   if (!state.ideReviewSurface) return;
   const root = ideReviewRoot(state.ideReviewSurface);
@@ -5991,7 +5454,6 @@ function ideReviewKeydown(e) {
     ideReviewSettle('undo');
   }
 }
-
 /* ---- 文件管理区（活动栏右侧那排视图：资源管理器 / 沙箱内搜索）的收起与展开 ----
    交互对齐 VS Code：点**当前已激活**的活动栏图标 = 收起，再点任意图标 = 展开；
    另配 Ctrl+B（同 VS Code 的 Toggle Primary Side Bar）。
@@ -5999,12 +5461,10 @@ function ideReviewKeydown(e) {
    收起 / 展开动的是 #ide-sides 的宽度（.collapsed），过渡期间冻结 Monaco 布局；
    各视图之间仍然用 .hidden 瞬间切换，不参与动画。 */
 const IDE_SIDE_LABEL = { explorer: '资源管理器', search: '沙箱内搜索', git: '源代码管理', debug: '运行和调试', annos: '批注', tools: '开发工具' };
-
 /* 侧栏做宽度过渡时冻结 Monaco 的 automaticLayout：
    否则过渡的每一帧都会触发一次全量 layout（收起/展开会明显卡一下）。
    过渡结束再恢复，并手动 layout 一次把编辑器对齐到最终宽度。 */
 let _ideLayoutTimer = 0;
-
 function ideFreezeEditorLayout(ms) {
   const ed = state.ideEditor;
   if (!ed || typeof ed.updateOptions !== 'function') return;
@@ -6017,7 +5477,6 @@ function ideFreezeEditorLayout(ms) {
     } catch (e) { /* 编辑器已销毁：忽略 */ }
   }, Math.max(120, Number(ms) || 240));
 }
-
 // 把 state 同步到界面（显隐 + 活动栏高亮 + 悬停提示）
 // animate=true 时给侧栏宽度做过渡；初始化那次传 false，避免进 IDE 就演一遍动画。
 function ideSyncSideUI(animate) {
@@ -6048,12 +5507,10 @@ function ideSyncSideUI(animate) {
       : (active ? ('收起' + nm + '（Ctrl+B）') : nm);
   });
 }
-
 function idePersistSideHidden() {
   const cfg = Object.assign({}, state.config || {}, { ide_side_collapsed: !!state.ideSideHidden });
   api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
 }
-
 // 只控制显隐（Ctrl+B / 收起按钮走这里）
 // persist=false 用于阅读器这类临时布局：收起文件树但不写进用户配置。
 function ideSetSideHidden(hidden, persist = true) {
@@ -6063,10 +5520,8 @@ function ideSetSideHidden(hidden, persist = true) {
   if (persist !== false) idePersistSideHidden();
 }
 window.ideSetSideHidden = ideSetSideHidden;
-
 // 收起 ↔ 展开
 function ideToggleSidebar() { ideSetSideHidden(!state.ideSideHidden); }
-
 // 切到某个视图（= 展开；命令面板里的「显示资源管理器 / 在沙箱内搜索」也走这里）
 function ideSwitchSide(which) {
   state.ideSide = which;
@@ -6080,14 +5535,12 @@ function ideSwitchSide(which) {
   if (which === 'tools') ideToolsRefresh();
   idePersistSideHidden();
 }
-
 /* 窄屏自动收起：窗口 <1200px 时进入 IDE 自动收起资源管理器，把宽度让给编辑区。
    手动展开 / 收起后不再自动覆盖；只有再次跨越 1200 阈值时才重新判断。 */
 const IDE_AUTO_COLLAPSE_W = 1200;
 let _ideAutoCollapsed = false;
 let _ideLastNarrow = false;
 let _ideResizeTimer = 0;
-
 function ideAutoCollapseOnEnter() {
   const narrow = window.innerWidth < IDE_AUTO_COLLAPSE_W;
   _ideLastNarrow = narrow;
@@ -6097,7 +5550,6 @@ function ideAutoCollapseOnEnter() {
     ideSyncSideUI(false);
   }
 }
-
 function ideAutoCollapseOnResize() {
   if (state.uiMode !== 'ide') return;
   const narrow = window.innerWidth < IDE_AUTO_COLLAPSE_W;
@@ -6113,7 +5565,6 @@ function ideAutoCollapseOnResize() {
     ideSyncSideUI(true);
   }
 }
-
 function ideBindAutoCollapse() {
   window.addEventListener('resize', () => {
     if (state.uiMode !== 'ide') return;
@@ -6121,13 +5572,11 @@ function ideBindAutoCollapse() {
     _ideResizeTimer = setTimeout(ideAutoCollapseOnResize, 120);
   });
 }
-
 // 点活动栏图标：点「当前已激活」的那个 = 收起
 function ideToggleSide(which) {
   if (which === state.ideSide && !state.ideSideHidden) { ideSetSideHidden(true); return; }
   ideSwitchSide(which);
 }
-
 // 高亮目录树中当前文件
 function ideSyncTreeActive() {
   $$('#ide-tree .ide-row').forEach((el) => {
@@ -6135,11 +5584,9 @@ function ideSyncTreeActive() {
     el.classList.toggle('changed', state.ideChanged.has(el.dataset.path));
   });
 }
-
 function ideFindRow(rel) {
   return Array.from($$('#ide-tree .ide-row')).find((el) => el.dataset.path === rel) || null;
 }
-
 /* 树内联重命名输入框（VS Code 是在树里直接改，不弹 prompt）。
    Enter 提交 / Esc 取消 / 失焦提交；输入法组合期间的 Enter 不算提交。 */
 function ideInlineEdit(row, value, onCommit, onCancel) {
@@ -6174,7 +5621,6 @@ function ideInlineEdit(row, value, onCommit, onCancel) {
   });
   input.addEventListener('blur', () => finish(true));
 }
-
 /* 轻量确认框：复用 IDE 信息浮层（#ide-info）的样式，替掉浏览器原生 confirm()。
    找不到浮层时回退原生 confirm，避免「点了删除没有任何反应」。 */
 function ideConfirm(title, text, okLabel, onOk) {
@@ -6191,8 +5637,7 @@ function ideConfirm(title, text, okLabel, onOk) {
   }
   const titleEl = $('#ide-info-title');
   if (titleEl) titleEl.textContent = title;
-  body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' +
-    '<div class="ide-confirm-actions">' +
+  body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' + '<div class="ide-confirm-actions">' +
     '<button type="button" class="ide-btn danger" id="ide-confirm-ok">' + escapeHtml(okLabel || '确定') + '</button>' +
     '<button type="button" class="ide-btn" id="ide-confirm-cancel">取消</button></div>';
   box.classList.remove('hidden');
@@ -6213,7 +5658,6 @@ function ideConfirm(title, text, okLabel, onOk) {
   document.addEventListener('keydown', onKey, true);
   if (ok) ok.focus();
 }
-
 /* 多选一确认框：actions = [{ label, cls, run }]，最后一项通常是「取消」（run 为空）。
    同样复用 #ide-info；浮层不存在时回退原生 confirm，只执行第一项。 */
 function ideChoose(title, text, actions) {
@@ -6223,9 +5667,7 @@ function ideChoose(title, text, actions) {
     if (!a || typeof a.run !== 'function') return;
     try {
       const p = a.run();
-      if (p && typeof p.catch === 'function') {
-        p.catch((e) => toast('操作失败：' + (e && e.message ? e.message : e)));
-      }
+      if (p && typeof p.catch === 'function') p.catch((e) => toast('操作失败：' + (e && e.message ? e.message : e)));
     } catch (e) {
       toast('操作失败：' + (e && e.message ? e.message : e));
     }
@@ -6238,12 +5680,9 @@ function ideChoose(title, text, actions) {
   }
   const titleEl = $('#ide-info-title');
   if (titleEl) titleEl.textContent = title;
-  body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' +
-    '<div class="ide-confirm-actions">' +
-    list.map((a, i) => '<button type="button" class="ide-btn' +
-      (a.cls ? ' ' + a.cls : '') + '" data-i="' + i + '">' +
-      escapeHtml(a.label) + '</button>').join('') +
-    '</div>';
+  body.innerHTML = '<p class="ide-confirm-text">' + escapeHtml(text) + '</p>' + '<div class="ide-confirm-actions">' +
+    list.map((a, i) => '<button type="button" class="ide-btn' + (a.cls ? ' ' + a.cls : '') + '" data-i="' + i + '">' +
+      escapeHtml(a.label) + '</button>').join('') + '</div>';
   box.classList.remove('hidden');
   const close = () => {
     document.removeEventListener('keydown', onKey, true);
@@ -6266,13 +5705,11 @@ function ideChoose(title, text, actions) {
   const first = body.querySelector('button[data-i]');
   if (first) first.focus();
 }
-
 /* ---------- 打开 / 激活 / 关闭标签 ---------- */
 function ideSetRowLoading(rel, on) {
   const row = Array.from($$('#ide-tree .ide-row')).find((el) => el.dataset.path === rel);
   if (row) row.classList.toggle('loading', !!on);
 }
-
 async function openIdeFile(rel, opts) {
   if (!rel) return;
   // 指定分组：需要时先分屏，并把当前分组切过去，后面的 push / activate 都落到这个分组
@@ -6324,8 +5761,7 @@ async function openIdeFile(rel, opts) {
       let blob;
       try {
         const res = await fetch('/api/sandbox/raw', {
-          method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ session_id: state.sessions.current, path: rel }),
         });
         if (!res.ok) {
@@ -6348,8 +5784,7 @@ async function openIdeFile(rel, opts) {
       if (seq !== state.ideOpenReq) return;
       if (!r || !r.ok) { toast((r && r.error) || '打开失败', 'error'); return; }
       state.ideCache[rel] = {
-        text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0,
-        truncated: !!r.truncated,
+        text: r.text || '', enc: r.encoding || '', mtime: Number(r.mtime) || 0, truncated: !!r.truncated,
       };
       state.ideDirtyMap[rel] = false;
       state.ideTabList.push(rel);
@@ -6365,7 +5800,6 @@ async function openIdeFile(rel, opts) {
   ideActivate(rel);
   idePushRecent(rel);
 }
-
 /* 面包屑：显示当前文件的路径层级。之前只有容器与 CSS，没有任何渲染代码（实测 0×0 隐藏）。
    点目录段 = 在资源管理器里逐级展开并定位；点文件名 = 定位当前文件。 */
 function ideRenderCrumbs(rel, gid) {
@@ -6436,7 +5870,6 @@ function ideRenderCrumbs(rel, gid) {
   box.appendChild(frag);
   box.classList.remove('hidden');
 }
-
 let ideCrumbTimer = 0;
 function ideSymbolCrumbSchedule() {
   clearTimeout(ideCrumbTimer);
@@ -6444,7 +5877,6 @@ function ideSymbolCrumbSchedule() {
     if (state.ideOpen) ideRenderCrumbs(state.ideOpen);
   }, 150);
 }
-
 function ideActivate(rel) {
   if (!rel) return;
   const g = ideGroup();
@@ -6511,16 +5943,13 @@ function ideActivate(rel) {
   ideUpdateActiveButtons(rel);
   if (ideCEligible(rel)) ideCCheck(rel);       // C：打开就做一次语法检查（gcc 很快）
 }
-
 function ideCloseTab(rel) {
   if (state.ideDirtyMap[rel]) {
-    ideConfirm('未保存的修改', '「' + rel + '」有未保存的修改，仍要关闭吗？', '仍然关闭',
-      () => ideCloseTabForce(rel));
+    ideConfirm('未保存的修改', '「' + rel + '」有未保存的修改，仍要关闭吗？', '仍然关闭', () => ideCloseTabForce(rel));
     return;
   }
   ideCloseTabForce(rel);
 }
-
 function ideCloseTabForce(rel) {
   const i = (state.ideTabList || []).indexOf(rel);
   if (i < 0) return;
@@ -6543,11 +5972,9 @@ function ideCloseTabForce(rel) {
     renderIdeTabs();
   }
 }
-
 async function saveIdeFile(opts) {
   return saveIdeFileAt(state.ideOpen, opts);
 }
-
 /** 保存指定文件；供当前文件与「保存全部」共用。成功返回 true。 */
 async function saveIdeFileAt(relIn, opts) {
   const rel = String(relIn || '');
@@ -6572,13 +5999,9 @@ async function saveIdeFileAt(relIn, opts) {
   try {
     const r = await api('/api/sandbox/save', payload);
     if (r && r.conflict) {
-      ideChoose('文件已被外部修改',
-        '「' + rel + '」在你打开后已被修改。\n'
-          + '重新载入会丢弃你未保存的编辑；仍然覆盖则以当前编辑器内容为准。', [
-          { label: '重新载入', run: () => ideReloadFiles([rel], { force: true }) },
-          { label: '仍然覆盖', cls: 'danger', run: () => saveIdeFileAt(rel, { force: true }) },
-          { label: '取消', run: null },
-        ]);
+      ideChoose('文件已被外部修改', '「' + rel + '」在你打开后已被修改。\n'
+          + '重新载入会丢弃你未保存的编辑；仍然覆盖则以当前编辑器内容为准。', [{ label: '重新载入', run: () => ideReloadFiles([rel], { force: true }) },
+          { label: '仍然覆盖', cls: 'danger', run: () => saveIdeFileAt(rel, { force: true }) }, { label: '取消', run: null }, ]);
       return false;
     }
     if (!r || !r.ok) { toast((r && r.error) || '保存失败'); return false; }
@@ -6603,7 +6026,6 @@ async function saveIdeFileAt(relIn, opts) {
     if (btn) btn.classList.remove('busy');
   }
 }
-
 /** 保存所有未保存的文件（命令面板「保存全部文件」）。 */
 async function ideSaveAll() {
   const groups = ideGroupsInit();
@@ -6625,7 +6047,6 @@ async function ideSaveAll() {
   ideFlashStatus('已保存 ' + ok + '/' + targets.length);
   if (ok < targets.length) toast('部分文件未能保存，请查看提示', 'error');
 }
-
 async function ideNew(isDir, baseOverride) {
   const box = $('#ide-tree');
   if (!box) return;
@@ -6666,14 +6087,12 @@ async function ideNew(isDir, baseOverride) {
     if (!isDir) openIdeFile(rel);
   }, () => { if (row.parentElement) row.remove(); });
 }
-
 // 顶部按钮：优先重命名唯一选中项，否则重命名当前打开的文件（保持旧行为）
 async function ideRename() {
   const sel = (state.ideSel || []).slice();
   const rel = sel.length === 1 ? sel[0] : (state.ideOpen || sel[0] || '');
   if (rel) ideRenameTarget(rel);
 }
-
 /* 重命名任意文件 / 目录（右键菜单与 F2）。目录改名会连所有子路径一起换。 */
 async function ideRenameTarget(rel) {
   if (!rel) return;
@@ -6698,14 +6117,12 @@ async function ideRenameTarget(rel) {
     else renderIdeTabs();
   });
 }
-
 async function ideDelete() {
   // 多选时批量删；没有多选就删当前文件（保持原来的单文件行为）
   const sel = (state.ideSel || []).slice();
   const list = sel.length ? sel : (state.ideOpen ? [state.ideOpen] : []);
   ideDeleteTargets(list);
 }
-
 /* 删除任意文件 / 目录（右键菜单、Delete 键与顶部按钮共用）。
    目录按 VS Code 的习惯连内容一起删，确认框里会明确列出要删的路径。 */
 async function ideDeleteTargets(paths) {
@@ -6769,24 +6186,19 @@ async function ideDeleteTargets(paths) {
       : ('已删除 ' + done + ' 项'));
   });
 }
-
 /* ---------- 沙箱内搜索 ---------- */
 /* 后端返回的是纯文本（`路径:行号: 内容`）。这里解析成可点击条目，
    点一下直接打开文件并定位到那一行 —— 只能"看"不能"跳"的搜索结果基本没用。 */
 const IDE_HIT_RE = /^(.+?):(\d+):\s?(.*)$/;
-
 function ideRevealLine(rel, line) {
   if (!state.ideOpen || state.ideOpen !== rel || !state.ideEditor) return;
   const n = Math.max(1, parseInt(line, 10) || 1);
   const model = state.ideEditor.getModel();
   const M = state.ideMonaco;
-  if (model && M && M.Selection) {
-    state.ideEditor.setSelection(new M.Selection(n, 1, n, model.getLineMaxColumn(n)));
-  }
+  if (model && M && M.Selection) state.ideEditor.setSelection(new M.Selection(n, 1, n, model.getLineMaxColumn(n)));
   state.ideEditor.revealLineInCenter(n);
   state.ideEditor.focus();
 }
-
 async function ideSemanticSearch(pat, box, seq) {
   const stale = () => seq != null && seq !== state.ideSearchSeq;
   box.innerHTML = '<div class="ide-empty">语义检索中…</div>';
@@ -6809,8 +6221,7 @@ async function ideSemanticSearch(pat, box, seq) {
     const items = r.items || [];
     if (!items.length) { box.innerHTML = '<div class="ide-empty">没有语义命中</div>'; return; }
     box.innerHTML = '<div class="ide-search-count">' + items.length + ' 个结果</div>'
-      + items.map((it, i) =>
-      '<div class="ide-hit" data-i="' + i + '" title="'
+      + items.map((it, i) => '<div class="ide-hit" data-i="' + i + '" title="'
       + escapeHtml(it.path + ':' + it.start) + '">'
       + '<span class="ide-hit-path">' + escapeHtml(it.path) + ':' + Number(it.start)
       + (it.symbol ? ' · ' + escapeHtml(it.symbol) : '') + '</span>'
@@ -6828,7 +6239,6 @@ async function ideSemanticSearch(pat, box, seq) {
     box.innerHTML = '<div class="ide-empty">语义检索失败：' + escapeHtml(String(e)) + '</div>';
   }
 }
-
 async function ideSearch() {
   const box = $('#ide-search-hits');
   const inp = $('#ide-search-input');
@@ -6871,10 +6281,8 @@ async function ideSearch() {
     box.innerHTML = '<div class="ide-empty">搜索失败：' + escapeHtml(String(e)) + '</div>';
   }
 }
-
 /* ---------------- 运行和调试 ---------------- */
 function debugRel() { return state.ideOpen || ''; }
-
 function debugApplyDecorations() {
   const M = state.ideMonaco;
   if (!M || !M.Range) return;
@@ -6886,8 +6294,7 @@ function debugApplyDecorations() {
     const rel = g.open || '';
     const deco = [];
     (state.ideBreakpoints[rel] || []).forEach((line) => {
-      deco.push({ range: new M.Range(line, 1, line, 1),
-        options: { glyphMarginClassName: 'ide-bp-glyph' } });
+      deco.push({ range: new M.Range(line, 1, line, 1), options: { glyphMarginClassName: 'ide-bp-glyph' } });
     });
     const ds = state.debugState;
     if (state.debugPaused && ds && (ds.frames || []).length) {
@@ -6900,13 +6307,11 @@ function debugApplyDecorations() {
     g.debugDecorations = ed.deltaDecorations(g.debugDecorations || [], deco);
   });
 }
-
 function debugBindEditor(ed, M, gid) {
   if (!ed || !M || !M.editor) return;
   ed.onMouseDown((e) => {
     const t = e.target && e.target.type;
-    if (t !== M.editor.MouseTargetType.GUTTER_GLYPH_MARGIN
-        && t !== M.editor.MouseTargetType.GUTTER_LINE_NUMBERS) return;
+    if (t !== M.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && t !== M.editor.MouseTargetType.GUTTER_LINE_NUMBERS) return;
     const g = ideGroup(gid);
     const rel = (g && g.open) || debugRel();
     const line = e.target.position && e.target.position.lineNumber;
@@ -6914,7 +6319,6 @@ function debugBindEditor(ed, M, gid) {
     debugToggleBreakpoint(rel, line);
   });
 }
-
 function debugToggleBreakpoint(rel, line) {
   const arr = (state.ideBreakpoints[rel] || []).slice();
   const i = arr.indexOf(line);
@@ -6925,7 +6329,6 @@ function debugToggleBreakpoint(rel, line) {
   debugRenderBreakpoints();
   debugSyncBreakpoints();
 }
-
 async function debugSyncBreakpoints() {
   if (!state.debugActive) return;
   const sid = (state.sessions && state.sessions.current) || '';
@@ -6936,7 +6339,6 @@ async function debugSyncBreakpoints() {
     });
   } catch (e) { /* 断点同步失败不打断编辑 */ }
 }
-
 function debugRenderBreakpoints() {
   const box = $('#debug-breakpoints');
   if (!box) return;
@@ -6948,8 +6350,7 @@ function debugRenderBreakpoints() {
     box.innerHTML = '<div class="ide-empty">在编辑器行号左侧点击添加</div>';
     return;
   }
-  box.innerHTML = items.map((it, i) =>
-    '<button type="button" class="ide-debug-bp" data-i="' + i + '">'
+  box.innerHTML = items.map((it, i) => '<button type="button" class="ide-debug-bp" data-i="' + i + '">'
     + '<span>●</span><span class="df-path">' + escapeHtml(it.rel) + ':' + it.line
     + '</span></button>').join('');
   $$('#debug-breakpoints .ide-debug-bp').forEach((el) => {
@@ -6959,7 +6360,6 @@ function debugRenderBreakpoints() {
     };
   });
 }
-
 function debugRenderState(ds) {
   state.debugState = ds || null;
   state.debugPaused = !!(ds && ds.paused);
@@ -6992,8 +6392,7 @@ function debugRenderState(ds) {
       vars._gmKey = key;
       vars.innerHTML = scopes.length ? scopes.map((sc) =>
         '<div class="ide-debug-scope"><b>' + escapeHtml(sc.name || 'scope') + '</b>'
-        + (sc.variables || []).map((v) =>
-          '<div class="ide-debug-var"><i>' + escapeHtml(v.name) + '</i><span>'
+        + (sc.variables || []).map((v) => '<div class="ide-debug-var"><i>' + escapeHtml(v.name) + '</i><span>'
           + escapeHtml(v.value) + '</span></div>').join('') + '</div>').join('')
         : '<div class="ide-empty">—</div>';
     }
@@ -7013,7 +6412,6 @@ function debugRenderState(ds) {
     }
   }
 }
-
 async function debugPoll(force) {
   if (!force && !state.debugActive) return;
   clearTimeout(state.debugTimer);
@@ -7028,7 +6426,6 @@ async function debugPoll(force) {
   } catch (e) { /* 调试进程退出时接口可能先失败 */ }
   if (state.debugActive) state.debugTimer = setTimeout(() => debugPoll(false), 600);
 }
-
 function debugParseArgs(text) {
   const s = String(text || '').trim();
   if (!s) return [];
@@ -7038,7 +6435,6 @@ function debugParseArgs(text) {
   while ((m = re.exec(s))) out.push(m[1] != null ? m[1] : (m[2] != null ? m[2] : m[3]));
   return out;
 }
-
 async function debugStart() {
   const sid = (state.sessions && state.sessions.current) || '';
   if (!sid) return toast('先打开一个会话');
@@ -7048,10 +6444,8 @@ async function debugStart() {
   if (btn) btn.disabled = true;
   try {
     const r = await api('/api/debug/start', {
-      session_id: sid, program: prog,
-      args: debugParseArgs($('#debug-args') && $('#debug-args').value),
-      breakpoints: state.ideBreakpoints,
-      stop_on_entry: !!($('#debug-stop-entry') && $('#debug-stop-entry').checked),
+      session_id: sid, program: prog, args: debugParseArgs($('#debug-args') && $('#debug-args').value),
+      breakpoints: state.ideBreakpoints, stop_on_entry: !!($('#debug-stop-entry') && $('#debug-stop-entry').checked),
     });
     if (!r || !r.ok) throw new Error((r && r.error) || '启动失败');
     state.debugActive = true;
@@ -7064,7 +6458,6 @@ async function debugStart() {
     if (btn) btn.disabled = false;
   }
 }
-
 async function debugStop() {
   const sid = (state.sessions && state.sessions.current) || '';
   if (!sid) return;
@@ -7074,7 +6467,6 @@ async function debugStop() {
   clearTimeout(state.debugTimer);
   debugRenderState(null);
 }
-
 async function debugAction(act) {
   const sid = (state.sessions && state.sessions.current) || '';
   if (!sid) return toast('先打开一个会话');
@@ -7086,7 +6478,6 @@ async function debugAction(act) {
     toastErr('调试操作', e);
   }
 }
-
 async function debugEvaluate() {
   const sid = (state.sessions && state.sessions.current) || '';
   const inp = $('#debug-eval-input');
@@ -7100,7 +6491,6 @@ async function debugEvaluate() {
     if (box) box.textContent = '求值失败：' + e;
   }
 }
-
 function debugBindControls() {
   const start = $('#debug-start');
   if (!start || start.dataset.bound === '1') return;   // 面板未挂载 / 已绑定
@@ -7129,7 +6519,6 @@ function debugBindControls() {
   // 调试快捷键由 init.js 的统一 ide 作用域分发调用（键位可在「?」清单里改）
   debugRenderBreakpoints();
 }
-
 /* 调试快捷键的具体动作。键位判定 / 焦点保护都在 init.js 的 ide 分发里，
    这里只做「这个 id 对应干什么」——避免两处各写一份 F5/F10/F11。 */
 function ideDebugShortcut(id) {
@@ -7145,7 +6534,6 @@ function ideDebugShortcut(id) {
     debugStop();
   }
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', debugBindControls);
 } else {
@@ -7155,8 +6543,6 @@ if (document.readyState === 'loading') {
 document.addEventListener('gm:panel-mounted', (e) => {
   if (e.detail && e.detail.id === 'ide-panel') debugBindControls();
 });
-
-
 /* 全局替换：先 dry_run 出方案（改几个文件、改哪几处），确认后才写盘。
    写盘由后端登记 undo，可在「AI 变更」里撤销。 */
 async function ideReplaceAll() {
@@ -7185,10 +6571,8 @@ async function ideReplaceAll() {
     const dirtyNote = dirty.length
       ? '\n（其中 ' + dirty.length + ' 个已打开文件有未保存修改，替换后不会覆盖你的编辑）'
       : '';
-    ideConfirm('全局替换',
-      '将在 ' + files.length + ' 个文件里替换 ' + plan.total + ' 处：\n'
-        + lines.join('\n') + more + skip + cut + dirtyNote,
-      '全部替换', async () => {
+    ideConfirm('全局替换', '将在 ' + files.length + ' 个文件里替换 ' + plan.total + ' 处：\n'
+        + lines.join('\n') + more + skip + cut + dirtyNote, '全部替换', async () => {
         let done = null;
         try {
           done = await api('/api/ide/replace', Object.assign({}, base, { dry_run: false }));
@@ -7204,23 +6588,15 @@ async function ideReplaceAll() {
     if (btn) btn.disabled = false;
   }
 }
-
 /* ---------- 开发工具状态（扩展管理的最小可用形态） ----------
    不安装任何东西，只调用后端已有的 /api/ide/tools/status 展示本机工具可用性。
    第三方扩展宿主暂不提供；VS Code 打开 / 导入入口保持不变。 */
-const IDE_TOOL_ROWS = [
-  ['python', 'Python 运行时', ''],
-  ['ruff', 'ruff', 'Python 检查与格式化'],
-  ['gcc', 'gcc / clang', 'C/C++ 语法检查与构建'],
-  ['cxx', 'g++ / clang++', 'C++ 编译'],
-  ['gdb', 'gdb / lldb', '调试器'],
-  ['clangd', 'clangd', 'C/C++ 语言服务'],
-  ['clang_format', 'clang-format', 'C/C++ 格式化'],
-];
+const IDE_TOOL_ROWS = [['python', 'Python 运行时', ''], ['ruff', 'ruff', 'Python 检查与格式化'],
+  ['gcc', 'gcc / clang', 'C/C++ 语法检查与构建'], ['cxx', 'g++ / clang++', 'C++ 编译'], ['gdb', 'gdb / lldb', '调试器'],
+  ['clangd', 'clangd', 'C/C++ 语言服务'], ['clang_format', 'clang-format', 'C/C++ 格式化'], ];
 let ideToolsData = null;
 let ideToolsAt = 0;
 let ideToolsBusy = false;
-
 async function ideToolsRefresh(force) {
   const list = $('#ide-tools-list');
   if (!force && ideToolsData && Date.now() - ideToolsAt < 30000) { ideToolsRender(); return; }
@@ -7244,7 +6620,6 @@ async function ideToolsRefresh(force) {
   }
   ideToolsRender();
 }
-
 function ideToolsRender() {
   const list = $('#ide-tools-list');
   if (!list || !ideToolsData) return;
@@ -7270,31 +6645,22 @@ function ideToolsRender() {
     list.appendChild(row);
   });
 }
-
 /* ---------- 命令面板 / 快速打开（Ctrl+Shift+P / Ctrl+P） ---------- */
-const IDE_COMMANDS = [
-  { title: '保存当前文件', key: 'Ctrl+S', run: () => saveIdeFile() },
-  { title: '保存全部文件', run: () => ideSaveAll() },
-  { title: '快速打开文件', key: 'Ctrl+P', run: () => idePaletteOpen('file') },
-  { title: '新建文件', run: () => ideNew(false) },
-  { title: '新建文件夹', run: () => ideNew(true) },
-  { title: '重命名当前文件', run: () => ideRename() },
-  { title: '删除当前文件', run: () => ideDelete() },
-  { title: '刷新目录树', run: () => loadIdeTree() },
-  { title: '在沙箱内搜索', run: () => ideSwitchSide('search') },
+const IDE_COMMANDS = [{ title: '保存当前文件', key: 'Ctrl+S', run: () => saveIdeFile() },
+  { title: '保存全部文件', run: () => ideSaveAll() }, { title: '快速打开文件', key: 'Ctrl+P', run: () => idePaletteOpen('file') },
+  { title: '新建文件', run: () => ideNew(false) }, { title: '新建文件夹', run: () => ideNew(true) },
+  { title: '重命名当前文件', run: () => ideRename() }, { title: '删除当前文件', run: () => ideDelete() },
+  { title: '刷新目录树', run: () => loadIdeTree() }, { title: '在沙箱内搜索', run: () => ideSwitchSide('search') },
   { title: '添加批注（选中行）', key: 'Ctrl+Alt+M', run: () => ideAnnoAdd() },
-  { title: '显示批注面板', run: () => ideSwitchSide('annos') },
-  { title: '全仓语义搜索', run: () => {
+  { title: '显示批注面板', run: () => ideSwitchSide('annos') }, { title: '全仓语义搜索', run: () => {
     ideSwitchSide('search');
     const c = $('#ide-search-semantic'); if (c) c.checked = true;
     const i = $('#ide-search-input'); if (i) i.focus();
-  } },
-  { title: '开始 / 继续调试', key: 'F5', run: () => {
+  } }, { title: '开始 / 继续调试', key: 'F5', run: () => {
     ideSwitchSide('debug');
     if (state.debugActive && state.debugPaused) debugAction('continue');
     else debugStart();
-  } },
-  { title: '单步跳过', key: 'F10', run: () => debugAction('next') },
+  } }, { title: '单步跳过', key: 'F10', run: () => debugAction('next') },
   { title: '单步进入', key: 'F11', run: () => debugAction('step_in') },
   { title: '单步跳出', key: 'Shift+F11', run: () => debugAction('step_out') },
   { title: '停止调试', key: 'Shift+F5', run: debugStop },
@@ -7308,33 +6674,25 @@ const IDE_COMMANDS = [
   { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', run: () => ideInlineAsk() },
   { title: '网页预览', run: () => idePreviewToggle(true) },
   { title: 'Markdown 预览', key: 'Ctrl+Shift+V', run: () => ideMdToggle() },
-  { title: 'Markdown 预览到侧边', run: () => ideMdOpenToSide() },
-  { title: 'Markdown：修正可自动修的问题', run: () => ideMdFixAll() },
+  { title: 'Markdown 预览到侧边', run: () => ideMdOpenToSide() }, { title: 'Markdown：修正可自动修的问题', run: () => ideMdFixAll() },
   { title: '导出当前 Markdown 为 PDF', run: () => ideMdExportPdf() },
   { title: '编译 LaTeX（生成 PDF）', key: 'Ctrl+Alt+B', run: () => ideTexBuild() },
-  { title: '打开当前 LaTeX 的 PDF', run: () => ideTexOpenPdf() },
-  { title: '清理 LaTeX 辅助文件', run: () => ideTexClean() },
+  { title: '打开当前 LaTeX 的 PDF', run: () => ideTexOpenPdf() }, { title: '清理 LaTeX 辅助文件', run: () => ideTexClean() },
   { title: '运行当前文件 / 编译并运行', key: 'Ctrl+Alt+R', run: () => ideRunCurrent() },
-  { title: '格式化文档', key: 'Shift+Alt+F', run: () => ideFormatDoc() },
-  { title: 'Python：ruff 检查', run: () => ideRuffCheck() },
-  { title: 'C：语法检查（gcc）', run: () => ideCCheck(state.ideOpen) },
-  { title: '显示资源管理器', run: () => ideSwitchSide('explorer') },
+  { title: '格式化文档', key: 'Shift+Alt+F', run: () => ideFormatDoc() }, { title: 'Python：ruff 检查', run: () => ideRuffCheck() },
+  { title: 'C：语法检查（gcc）', run: () => ideCCheck(state.ideOpen) }, { title: '显示资源管理器', run: () => ideSwitchSide('explorer') },
   { title: '收起 / 展开文件管理区', key: 'Ctrl+B', run: () => ideToggleSidebar() },
   { title: '打开 / 关闭底部面板', key: 'Ctrl+J', run: () => {
     if (window.ideBottom && window.ideBottom.toggle) window.ideBottom.toggle();
-  } },
-  { title: '最大化 / 还原底部面板', run: () => {
+  } }, { title: '最大化 / 还原底部面板', run: () => {
     if (window.ideBottom && window.ideBottom.maxToggle) window.ideBottom.maxToggle();
-  } },
-  { title: '重新打开关闭的编辑器', key: 'Ctrl+Shift+T', run: () => ideReopenClosed() },
+  } }, { title: '重新打开关闭的编辑器', key: 'Ctrl+Shift+T', run: () => ideReopenClosed() },
   { title: '后退（上一个文件）', key: 'Alt+←', run: () => ideNavGo(-1) },
-  { title: '前进（下一个文件）', key: 'Alt+→', run: () => ideNavGo(1) },
-  { title: '下一个问题', key: 'F8', run: () => ideProblemJump(1) },
+  { title: '前进（下一个文件）', key: 'Alt+→', run: () => ideNavGo(1) }, { title: '下一个问题', key: 'F8', run: () => ideProblemJump(1) },
   { title: '上一个问题', key: 'Shift+F8', run: () => ideProblemJump(-1) },
   { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', run: () => ideZenToggle() },
   { title: '拆分编辑器（左右）', key: 'Ctrl+\\', run: () => ideSplitToggle(true) },
-  { title: '取消拆分', run: () => ideSplitToggle(false) },
-  { title: '在侧边打开当前文件', run: () => ideOpenToSide(state.ideOpen) },
+  { title: '取消拆分', run: () => ideSplitToggle(false) }, { title: '在侧边打开当前文件', run: () => ideOpenToSide(state.ideOpen) },
   { title: '显示搜索', key: 'Ctrl+Shift+F', run: () => ideSwitchSide('search') },
   { title: '显示源代码管理', key: 'Ctrl+Shift+G', run: () => ideSwitchSide('git') },
   { title: '显示运行和调试', key: 'Ctrl+Shift+D', run: () => ideSwitchSide('debug') },
@@ -7346,9 +6704,7 @@ const IDE_COMMANDS = [
   { title: '在 VS Code 中打开当前沙箱', run: () => ideOpenInVsCode() },
   { title: '从 VS Code 导入设置与扩展清单', run: () => ideImportVsCode() },
   { title: '开发工具状态', run: () => { ideSwitchSide('tools'); ideToolsRefresh(true); } },
-  { title: '切换到 Solo 模式', run: () => setUiMode('solo') },
-];
-
+  { title: '切换到 Solo 模式', run: () => setUiMode('solo') }, ];
 /* 快速打开的文件索引：按目录树签名缓存，避免每次按键都递归整棵树。
    同时缓存小写路径，模糊匹配时不再逐文件 toLowerCase。 */
 function ideFileIndex() {
@@ -7367,7 +6723,6 @@ function ideFileIndex() {
   state.ideFileIndexCache = { sid: sid, sig: sig, list: list, lower: lower, set: new Set(list) };
   return state.ideFileIndexCache;
 }
-
 /* 轻量符号提取：给快速打开的 @、面包屑和 Ctrl+Shift+O 用，不依赖语言服务。
    Python / JS / TS / Go / Rust / C 系按常见声明正则；Markdown 取标题。 */
 function ideFileSymbolsNow(relIn) {
@@ -7397,7 +6752,6 @@ function ideFileSymbolsNow(relIn) {
   state.ideSymbolCache = { rel: rel, version: version, items: items };
   return items;
 }
-
 /* 子序列模糊匹配：返回分数；-1 = 不匹配。ideFuzzyScoreLower 假定入参已小写，
    快速打开用它避免每个文件每次按键都重复 toLowerCase。 */
 function ideFuzzyScoreLower(t, q) {
@@ -7421,7 +6775,6 @@ function ideFuzzyScoreLower(t, q) {
 function ideFuzzyScore(text, query) {
   return ideFuzzyScoreLower(String(text || '').toLowerCase(), String(query || '').toLowerCase());
 }
-
 /* 命令面板的最近使用：无查询时 MRU 排前面，有查询时只做加权，不压过强匹配 */
 const IDE_CMD_MRU_KEY = 'gm.ide.cmdMru';
 function ideCmdMru() {
@@ -7436,7 +6789,6 @@ function ideCmdMruPush(title) {
   list.unshift(title);
   try { localStorage.setItem(IDE_CMD_MRU_KEY, JSON.stringify(list.slice(0, 12))); } catch (e) { /* 忽略 */ }
 }
-
 function idePaletteOpen(mode) {
   state.idePaletteMode = mode;
   state.idePaletteSel = 0;
@@ -7450,12 +6802,10 @@ function idePaletteOpen(mode) {
   inp.focus();
   idePaletteRender('');
 }
-
 function idePaletteClose() {
   const b = $('#ide-cmd');
   if (b) b.classList.add('hidden');
 }
-
 function idePaletteRender(q) {
   const box = $('#ide-cmd-list');
   const inp = $('#ide-cmd-input');
@@ -7471,14 +6821,12 @@ function idePaletteRender(q) {
       : (mode === 'symbol' ? '输入符号名…'
         : (mode === 'line' ? '输入行号…' : '输入文件名快速打开…（@ 符号 / : 行号 / > 命令）'));
   }
-
   let items = [];
   if (mode === 'line') {
     const n = parseInt(query, 10);
     if (Number.isFinite(n) && n > 0) {
       items = [{
-        title: '跳转到第 ' + n + ' 行',
-        run: () => {
+        title: '跳转到第 ' + n + ' 行', run: () => {
           const ed = state.ideEditor;
           const model = ed && ed.getModel();
           if (!model) return;
@@ -7490,15 +6838,11 @@ function idePaletteRender(q) {
       }];
     }
   } else if (mode === 'symbol') {
-    const syms = ideFileSymbolsNow()
-      .map((s) => ({ s: s, score: ideFuzzyScore(s.name, query) }))
-      .filter((x) => x.score >= 0)
-      .sort((a, b) => b.score - a.score || a.s.line - b.s.line)
+    const syms = ideFileSymbolsNow().map((s) => ({ s: s, score: ideFuzzyScore(s.name, query) }))
+      .filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.s.line - b.s.line)
       .slice(0, 80);
     items = syms.map((x) => ({
-      title: x.s.name,
-      meta: 'L' + x.s.line,
-      run: () => {
+      title: x.s.name, meta: 'L' + x.s.line, run: () => {
         const ed = state.ideEditor;
         if (!ed) return;
         ed.revealLineInCenter(x.s.line);
@@ -7508,27 +6852,21 @@ function idePaletteRender(q) {
     }));
   } else if (mode === 'cmd') {
     const mru = ideCmdMru();
-    items = IDE_COMMANDS
-      .map((c) => {
+    items = IDE_COMMANDS.map((c) => {
         const score = ideFuzzyScore(c.title, query);
         if (score < 0) return null;
         const mi = mru.indexOf(c.title);
         return { c: c, score: score + (mi >= 0 ? Math.max(6, 24 - mi * 2) : 0) };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 80)
+      }).filter(Boolean)
+      .sort((a, b) => b.score - a.score).slice(0, 80)
       .map((x) => ({
-        title: x.c.title,
-        key: x.c.key,
-        run: () => { ideCmdMruPush(x.c.title); x.c.run(); },
+        title: x.c.title, key: x.c.key, run: () => { ideCmdMruPush(x.c.title); x.c.run(); },
       }));
   } else {
     const idx = ideFileIndex();
     const files = idx.list;
     if (!query) {
-      const recent = (typeof ideRecentList === 'function' ? ideRecentList() : [])
-        .filter((p) => idx.set.has(p));
+      const recent = (typeof ideRecentList === 'function' ? ideRecentList() : []).filter((p) => idx.set.has(p));
       const seen = new Set(recent);
       items = recent.slice(0, 60).map((p) => ({ title: p, run: () => openIdeFile(p) }));
       for (let i = 0; i < files.length && items.length < 60; i += 1) {
@@ -7538,15 +6876,11 @@ function idePaletteRender(q) {
       }
     } else {
       const ql = String(query).toLowerCase();
-      items = files
-        .map((p, i) => ({ p: p, score: ideFuzzyScoreLower(idx.lower[i], ql) }))
-        .filter((x) => x.score >= 0)
-        .sort((a, b) => b.score - a.score || a.p.length - b.p.length)
-        .slice(0, 60)
-        .map((x) => ({ title: x.p, run: () => openIdeFile(x.p) }));
+      items = files.map((p, i) => ({ p: p, score: ideFuzzyScoreLower(idx.lower[i], ql) }))
+        .filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.p.length - b.p.length)
+        .slice(0, 60).map((x) => ({ title: x.p, run: () => openIdeFile(x.p) }));
     }
   }
-
   state.idePaletteItems = items;
   if (state.idePaletteSel >= items.length) state.idePaletteSel = 0;
   box.innerHTML = items.map((c, i) =>
@@ -7560,14 +6894,12 @@ function idePaletteRender(q) {
   const act = box.querySelector('.ide-cmd-item.active');
   if (act) act.scrollIntoView({ block: 'nearest' });
 }
-
 function idePaletteRun(i) {
   const it = (state.idePaletteItems || [])[i];
   if (!it) return;
   idePaletteClose();
   try { it.run(); } catch (e) { /* 忽略 */ }
 }
-
 /* ---------- 阶段 3：VS Code 联动 ---------- */
 async function ideOpenInVsCode() {
   try {
@@ -7576,7 +6908,6 @@ async function ideOpenInVsCode() {
     toast('已在 VS Code 中打开');
   } catch (e) { toast('打开失败：' + e); }
 }
-
 function ideInfoShow(title, rows) {
   const box = $('#ide-info');
   if (!box) return;
@@ -7584,7 +6915,6 @@ function ideInfoShow(title, rows) {
   $('#ide-info-body').innerHTML = rows;
   box.classList.remove('hidden');
 }
-
 async function ideImportVsCode() {
   let r;
   try { r = await api('/api/vscode/import', {}); }
@@ -7593,11 +6923,8 @@ async function ideImportVsCode() {
   const st = r.settings || {};
   state.ideMonacoDefaults = st;
   const LABELS = {
-    fontSize: '字号 (editor.fontSize)',
-    tabSize: '缩进 (editor.tabSize)',
-    fontFamily: '字体 (editor.fontFamily)',
-    wordWrap: '自动换行 (editor.wordWrap)',
-    mouseWheelZoom: 'Ctrl+滚轮缩放 (editor.mouseWheelZoom)',
+    fontSize: '字号 (editor.fontSize)', tabSize: '缩进 (editor.tabSize)', fontFamily: '字体 (editor.fontFamily)',
+    wordWrap: '自动换行 (editor.wordWrap)', mouseWheelZoom: 'Ctrl+滚轮缩放 (editor.mouseWheelZoom)',
   };
   const applied = Object.keys(LABELS).filter((k) => st[k] !== undefined && st[k] !== '');
   if (state.ideEditor) {
@@ -7628,27 +6955,23 @@ async function ideImportVsCode() {
     ? '<ul>' + applied.map((k) => '<li>' + escapeHtml(LABELS[k]) + '：' + escapeHtml(String(st[k])) + '</li>').join('') + '</ul>'
     : '<p class="hint">你的 VS Code 没有设置这几项（字号 / 缩进 / 字体 / 换行 / 滚轮缩放）。</p>';
   // 「空白字符」不跟着导入值走：它由「设置 → 主题与外观」统一管，避免两个来源互相打架
-  html += '<p class="hint">空白字符显示（editor.renderWhitespace）不受此处影响，'
-        + '请到「设置 → 主题与外观 → 空白字符可视化」调整'
+  html += '<p class="hint">空白字符显示（editor.renderWhitespace）不受此处影响，请到「设置 → 主题与外观 → 空白字符可视化」调整'
         + (st.renderWhitespace ? '（你的 VS Code 当前是 ' + escapeHtml(String(st.renderWhitespace)) + '）。' : '。') + '</p>';
   html += '<h4>检测到的扩展（' + exts.length + '）</h4>';
   html += exts.length
     ? '<ul>' + exts.slice(0, 200).map((e) => '<li>' + escapeHtml(e) + '</li>').join('') + '</ul>'
     : '<p class="hint">未检测到扩展目录。</p>';
-  html += '<h4>配置来源</h4><ul>' +
-    '<li>设置：' + escapeHtml(paths.settings || '未找到') + '</li>' +
+  html += '<h4>配置来源</h4><ul>' + '<li>设置：' + escapeHtml(paths.settings || '未找到') + '</li>' +
     '<li>快捷键：' + escapeHtml(paths.keybindings || '未找到') + '</li>' +
     '<li>扩展目录：' + escapeHtml(paths.extensions || '未找到') + '</li></ul>';
   ideInfoShow('从 VS Code 导入', html);
 }
-
 // AI 改文件后：高亮 + 刷新；若改的正是当前打开的文件且未编辑，则自动重载
 let ideReloadTimer = null;
 function ideOnToolDone(obj, row, sid) {
   if (!obj || !obj.write) return;
   const a = obj.args || {};
-  const paths = [a.path, a.from, a.to]
-    .filter((p) => !!p)
+  const paths = [a.path, a.from, a.to].filter((p) => !!p)
     .map((p) => String(p).replace(/\\/g, '/'));
   paths.forEach((p) => { state.ideChanged.add(p); });
   // 记下这次写操作：同一轮同一文件合并成一条审阅记录
@@ -7680,7 +7003,6 @@ function ideOnToolDone(obj, row, sid) {
     }
   }, 250);
 }
-
 /* 审阅面板按钮绑定：脚本在 </body> 前加载，此处 DOM 已就绪 */
 (function ideReviewBindUI() {
   const bind = (id, fn) => {
@@ -7703,20 +7025,16 @@ function ideOnToolDone(obj, row, sid) {
   document.addEventListener('keydown', ideReviewKeydown);
   ideReviewTipBind();
 })();
-
 /* ---------------- 文件批注（统一 annotations 表） ----------------
    行区间锚定 + quote 兜底；左侧活动栏「批注」面板列出当前文件的批注。
    与 PDF 阅读器、笔记库共用 /api/anno/*，后续换存储不影响这里。 */
-
 state.ideAnnos = [];
 state.ideAnnoDecos = [];
-
 function ideAnnoLines(a) {
   const s = Math.max(1, Number(a.line_start || 1));
   const e = Math.max(s, Number(a.line_end || s));
   return [s, e];
 }
-
 async function ideAnnoLoad(rel) {
   const key = rel || state.ideOpen || '';
   state.ideAnnoFile = key;
@@ -7731,7 +7049,6 @@ async function ideAnnoLoad(rel) {
   ideAnnoRender();
   ideAnnoDecorate();
 }
-
 function ideAnnoRender() {
   const box = $('#ide-anno-list');
   const badge = $('#ide-anno-badge');
@@ -7751,8 +7068,7 @@ function ideAnnoRender() {
     const body = a.comment ? escapeHtml(a.comment)
       : (a.quote ? escapeHtml(a.quote.slice(0, 120)) : '高亮');
     return '<div class="ide-anno-item" data-id="' + escapeHtml(a.id) + '" data-line="' + s + '">'
-      + '<div class="ide-anno-head"><span>' + head + '</span>'
-      + '<button data-del title="删除">✕</button></div>'
+      + '<div class="ide-anno-head"><span>' + head + '</span><button data-del title="删除">✕</button></div>'
       + '<div class="ide-anno-body">' + body + '</div>'
       + (a.quote && a.comment
         ? '<div class="ide-anno-quote">' + escapeHtml(a.quote.slice(0, 120)) + '</div>' : '')
@@ -7774,7 +7090,6 @@ function ideAnnoRender() {
     };
   });
 }
-
 function ideAnnoDecorate() {
   const ed = state.ideEditor;
   const M = state.ideMonaco;
@@ -7783,17 +7098,13 @@ function ideAnnoDecorate() {
   (state.ideAnnos || []).forEach((a) => {
     const [s, e] = ideAnnoLines(a);
     deco.push({
-      range: new M.Range(s, 1, e, 1),
-      options: {
-        isWholeLine: true,
-        className: 'ide-anno-line',
-        hoverMessage: { value: a.comment || a.quote || '批注' },
+      range: new M.Range(s, 1, e, 1), options: {
+        isWholeLine: true, className: 'ide-anno-line', hoverMessage: { value: a.comment || a.quote || '批注' },
       },
     });
   });
   state.ideAnnoDecos = ed.deltaDecorations(state.ideAnnoDecos || [], deco);
 }
-
 function ideAnnoJump(line) {
   const ed = state.ideEditor;
   if (!ed || !line) return;
@@ -7801,7 +7112,6 @@ function ideAnnoJump(line) {
   ed.setPosition({ lineNumber: line, column: 1 });
   ed.focus();
 }
-
 async function ideAnnoAdd() {
   const ed = state.ideEditor;
   const rel = state.ideOpen;
@@ -7817,9 +7127,7 @@ async function ideAnnoAdd() {
   const txt = String(comment || '').trim();
   if (!txt && !quote) return toast('没有可批注的内容');
   const r = await AnnoKit.save('doc', {
-    session_id: state.sessions.current, path: rel,
-    kind: txt ? 'note' : 'highlight',
-    quote: quote, comment: txt,
+    session_id: state.sessions.current, path: rel, kind: txt ? 'note' : 'highlight', quote: quote, comment: txt,
     anchor: { line_start: s, line_end: e },
   });
   if (!r || !r.ok) return toast('保存失败：' + ((r && r.error) || ''));

@@ -1,49 +1,40 @@
 /* ============================================================
-   按需加载：大厅模块 / 工作台 / 插件市场
+   按需加载：大厅模块 / 工作台 / 插件市场 / 阅读器 / 轨道回放等
    ------------------------------------------------------------
-   这三组脚本只在首次进入对应工作区时才下载与执行，避免首屏
-   解析约 800 KB 的业务代码。分组内的加载顺序固定，且只加载一次。
+   这些组的脚本与样式只在首次进入对应工作区 / 打开对应面板时才下载与执行，
+   避免首屏解析约 2 MB 的业务代码与样式。分组内的脚本按顺序执行，且只加载一次；
+   `.css` 条目通过 <link> 并行加载（与组内脚本一起 resolve）。
    ============================================================ */
 'use strict';
-
 window.gmLoadGroup = (function () {
   const GROUPS = {
-    hall: [
-      '/static/hall-geo.js',
-      '/static/hall-stock.js',
-      '/static/hall-math.js',
-      '/static/hall-math-archive.js',
-      '/static/hall-math-exam.js',
-      '/static/hall-interview.js',
-    ],
-    work: [
-      '/static/work/core.js',
-      '/static/work/events.js',
-      '/static/work/tasks.js',
-      '/static/work/artifacts.js',
-      '/static/work/workflows.js',
-      '/static/work/backup.js',
-      '/static/work/views.js',
-      '/static/work/stats.js',
-      '/static/work/focus.js',
-      '/static/work/templates.js',
-      '/static/work/misc.js',
-      '/static/work/ai.js',
-    ],
-    plugins: ['/static/hall-plugins.js'],
-    xterm: [
-      '/static/vendor/xterm/xterm.js',
-      '/static/vendor/xterm/addon-fit.js',
-    ],
-    reader: [
-      '/static/transpage.js',
-      '/static/reader.js',
-    ],
+    hall: ['/static/css/hall.css', '/static/css/hall-stock.css', '/static/css/hall-math.css',
+      '/static/css/hall-interview.css', '/static/hall-geo.js', '/static/hall-stock.js', '/static/hall-math.js',
+      '/static/hall-math-archive.js', '/static/hall-math-exam.js', '/static/hall-interview.js', ], work: [
+      '/static/css/work.css', '/static/work/core.js', '/static/work/events.js', '/static/work/tasks.js',
+      '/static/work/artifacts.js', '/static/work/workflows.js', '/static/work/backup.js', '/static/work/views.js',
+      '/static/work/stats.js', '/static/work/focus.js', '/static/work/templates.js', '/static/work/misc.js',
+      '/static/work/ai.js', ], plugins: ['/static/css/hall-plugins.css', '/static/hall-plugins.js'], xterm: [
+      '/static/vendor/xterm/xterm.css', '/static/vendor/xterm/xterm.js', '/static/vendor/xterm/addon-fit.js', ], reader: [
+      '/static/css/reader.css', '/static/transpage.js', '/static/reader/state.js', '/static/reader/zoom.js',
+      '/static/reader/find.js', '/static/reader/thumbs.js', '/static/reader/glossary.js', '/static/reader/export.js',
+      '/static/reader.js', ], trajectory: ['/static/css/trajectory.css', '/static/trajectory.js'], 'notes-css': [
+      '/static/css/notes.css', '/static/notes-diff.js', '/static/notes-blocks.js', ], 'settings-panes': [
+      '/static/settings/panes-model.js', '/static/settings/panes-agent.js', '/static/settings/panes-infra.js',
+      '/static/skills.js', '/static/agents.js', '/static/observe.js', ], share: ['/static/share.js'],
   };
-
   const cache = {};
-
   function loadOne(src) {
+    if (/\.css(\?|$)/.test(src)) {
+      return new Promise((resolve, reject) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = src;
+        link.onload = () => resolve();
+        link.onerror = () => reject(new Error('样式加载失败：' + src));
+        document.head.appendChild(link);
+      });
+    }
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = src;
@@ -62,7 +53,6 @@ window.gmLoadGroup = (function () {
       document.body.appendChild(s);
     });
   }
-
   return function loadGroup(kind) {
     if (cache[kind]) return cache[kind];
     const list = GROUPS[kind] || [];

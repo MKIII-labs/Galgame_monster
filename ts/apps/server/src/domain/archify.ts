@@ -21,9 +21,7 @@ import { edgePath } from "./webprobe.ts";
 import { runProcess } from "./processRunner.ts";
 import { isDict, isFile } from "@gm/shared/util";
 import { compactStamp } from "@gm/shared/util";
-
 export type Dict = Record<string, unknown>;
-
 // ROOT 可能被 GM_ROOT 改到测试 / 打包目录；vendor 不在那里时回落到代码所在仓库根，
 // 与 Python 版按文件位置推导 ROOT 的行为一致。
 const MODULE_ROOT = resolve(import.meta.dir, "../../../../..");
@@ -33,24 +31,18 @@ const SKILL_DIR = isFile(resolve(PRIMARY_SKILL_DIR, "bin", "archify.mjs"))
   : resolve(MODULE_ROOT, "vendor", "archify");
 const BIN = resolve(SKILL_DIR, "bin", "archify.mjs");
 export const PACKAGE = resolve(SKILL_DIR, "package.json");
-
-export const DIAGRAM_TYPES = [
-  "architecture", "workflow", "sequence", "dataflow", "lifecycle",
-  "erd", "tree", "class", "timeline", "waterfall", "explainer",
-] as const;
+export const DIAGRAM_TYPES = ["architecture", "workflow", "sequence", "dataflow", "lifecycle",
+  "erd", "tree", "class", "timeline", "waterfall", "explainer", ] as const;
 const MARKDOWN_TYPES = new Set(["explainer"]); // 其余图型都用 JSON 候选
-
 const MAX_CANDIDATE = 4 * 1024 * 1024; // 候选文件上限
 const MAX_SCHEMA_CHARS = 26000; // schema + 示例回灌上限
 const MAX_EXAMPLE_CHARS = 12000;
 export const DEFAULT_TIMEOUT = 180;
 export const MAX_TIMEOUT = 600;
 const GATE_ORDER = ["validate", "deliver", "check", "browser-check"] as const;
-
 // Viewer 的按钮 / 图例 / 提示等界面文案由 meta.locale 决定（vendor/archify/locales）。
 // 上游默认 en；这里统一补 zh-CN，候选里显式写了 locale 的保持原样。
 const DEFAULT_LOCALE = "zh-CN";
-
 /** 读文本；cap>0 时截断并标注。 */
 export function readText(path: string, cap = 0): string {
   let text = "";
@@ -62,7 +54,6 @@ export function readText(path: string, cap = 0): string {
   if (cap && text.length > cap) text = text.slice(0, cap) + "\n…（已截断）";
   return text;
 }
-
 export function version(): string {
   try {
     const data = JSON.parse(readFileSync(PACKAGE, "utf8")) as Dict;
@@ -71,7 +62,6 @@ export function version(): string {
     return "";
   }
 }
-
 /** 近似 shutil.which：按 PATH / PATHEXT 找可执行文件。 */
 function which(cmd: string): string {
   const raw = process.env["PATH"] ?? "";
@@ -89,28 +79,20 @@ function which(cmd: string): string {
   }
   return "";
 }
-
 function nodePath(): string {
   return which("node");
 }
-
 /** 返回 [ok, 原因]。缺 Node / 缺 vendor 时给出能直接照做的提示。 */
 export function available(): [boolean, string] {
   if (!isFile(BIN)) {
     return [false, "没有找到 vendor/archify：把上游 skill 解压到 "
       + "vendor/archify（保留 bin/、schemas/、renderers/、LICENSE）。"];
   }
-  if (!nodePath()) {
-    return [false, "没有找到 Node.js（Archify 需要 node >= 18）；装好 Node 后重试。"];
-  }
+  if (!nodePath()) return [false, "没有找到 Node.js（Archify 需要 node >= 18）；装好 Node 后重试。"];
   return [true, ""];
 }
-
-const ENV_KEEP = [
-  "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
-  "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL",
-];
-
+const ENV_KEEP = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+  "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", ];
 /** 只带 Node 运行必需的环境变量，不把 API Key 等敏感项传给子进程。 */
 function childEnv(): Record<string, string> {
   const env: Record<string, string> = {};
@@ -127,41 +109,29 @@ function childEnv(): Record<string, string> {
   }
   return env;
 }
-
 export interface RunResult {
   code: number | null;
   stdout: string;
   stderr: string;
 }
-
 /** 跑一次 CLI（异步）：渲染可能持续几十秒，不能阻塞事件循环。 */
-export async function runAsync(
-  args: string[], cwd: string, timeout: number,
-): Promise<RunResult> {
+export async function runAsync(args: string[], cwd: string, timeout: number,): Promise<RunResult> {
   const node = nodePath();
   if (!node) return { code: null, stdout: "", stderr: "没有找到 Node.js（需要 >= 18）" };
   const res = await runProcess(node, [BIN, ...args], {
-    cwd,
-    env: childEnv(),
-    timeoutMs: Math.max(1, timeout) * 1000,
-    maxBytes: 32 * 1024 * 1024,
+    cwd, env: childEnv(), timeoutMs: Math.max(1, timeout) * 1000, maxBytes: 32 * 1024 * 1024,
   });
   if (res.error) {
     return {
-      code: null,
-      stdout: res.stdout.toString("utf8"),
-      stderr: res.error === "ENOENT"
+      code: null, stdout: res.stdout.toString("utf8"), stderr: res.error === "ENOENT"
         ? "无法启动 node：找不到 Node.js"
         : res.timedOut ? `Archify 超时（${timeout} 秒）` : `无法启动 node：${res.error}`,
     };
   }
   return {
-    code: res.code,
-    stdout: res.stdout.toString("utf8"),
-    stderr: res.stderr.toString("utf8"),
+    code: res.code, stdout: res.stdout.toString("utf8"), stderr: res.stderr.toString("utf8"),
   };
 }
-
 /** CLI 的 --json 会打印一行 JSON；失败时可能混有其它输出。 */
 export function jsonReceipt(text: unknown): Dict | null {
   const raw = String(text ?? "");
@@ -188,7 +158,6 @@ export function jsonReceipt(text: unknown): Dict | null {
   }
   return null;
 }
-
 /**
  * 给候选补上 `meta.locale`，让 Viewer 的按钮 / 图例 / 提示走中文目录。
  *
@@ -225,7 +194,6 @@ export function applyLocale(path: string, locale = DEFAULT_LOCALE): boolean {
     }
     return true;
   }
-
   // explainer 的 Markdown 候选：@meta 是「键=值」指令，可以和其他参数写在同一行
   const m = /^(@meta\b[^\n]*)$/m.exec(raw);
   let text: string;
@@ -248,7 +216,6 @@ export function applyLocale(path: string, locale = DEFAULT_LOCALE): boolean {
   }
   return true;
 }
-
 /** 返回某图型的 schema + 一份官方示例，供模型照形状写候选。 */
 export function schemaText(kind: unknown, withExample = true): string {
   const k = String(kind ?? "").trim().toLowerCase();
@@ -288,13 +255,11 @@ export function schemaText(kind: unknown, withExample = true): string {
   }
   return out.join("\n\n");
 }
-
 function fmtBytes(n: unknown): string {
   let v = Number(n ?? 0);
   if (!Number.isFinite(v)) v = 0;
   return v < 1024 ? `${v.toFixed(0)} B` : `${(v / 1024.0).toFixed(1)} KB`;
 }
-
 function diagnosticsText(rep: Dict): string {
   const rows: string[] = [];
   const diags = Array.isArray(rep["diagnostics"]) ? rep["diagnostics"] as unknown[] : [];
@@ -305,15 +270,13 @@ function diagnosticsText(rep: Dict): string {
     }
     const code = String(d["code"] ?? "").trim();
     const msg = String(d["message"] ?? "").trim();
-    const fixes = (Array.isArray(d["supportedFixes"]) ? d["supportedFixes"] as unknown[] : [])
-      .map(String).slice(0, 2);
+    const fixes = (Array.isArray(d["supportedFixes"]) ? d["supportedFixes"] as unknown[] : []).map(String).slice(0, 2);
     let line = (code ? code + "：" : "") + msg.slice(0, 400);
     if (fixes.length) line += "\n  修复：" + fixes.map((f) => f.slice(0, 200)).join("；");
     rows.push(line);
   }
   return rows.slice(0, 6).join("\n");
 }
-
 /** 把 finalize 回执压成模型能读的文本 + 验收指标。 */
 export function reportText(rep: unknown, outputPath: string, stderr = ""): string {
   const r = isDict(rep) ? rep : {};
@@ -335,9 +298,7 @@ export function reportText(rep: unknown, outputPath: string, stderr = ""): strin
     const diag = diagnosticsText(r);
     if (diag) lines.push("诊断：\n" + diag);
     const nxt = r["nextAction"];
-    if (isDict(nxt) && nxt["constraint"]) {
-      lines.push("修复约束：" + String(nxt["constraint"]).slice(0, 300));
-    }
+    if (isDict(nxt) && nxt["constraint"]) lines.push("修复约束：" + String(nxt["constraint"]).slice(0, 300));
     const tail = String(stderr ?? "").trim();
     if (tail && !diag) lines.push("stderr：\n" + tail.slice(-1200));
     else if (tail && diag.includes("internal/unclassified")) {
@@ -347,8 +308,7 @@ export function reportText(rep: unknown, outputPath: string, stderr = ""): strin
   }
   const rec = r["visualReviewRecommendation"];
   if (ok && isDict(rec) && rec["hints"]) {
-    const hints = (Array.isArray(rec["hints"]) ? rec["hints"] as unknown[] : [])
-      .map(String).slice(0, 2).join("；");
+    const hints = (Array.isArray(rec["hints"]) ? rec["hints"] as unknown[] : []).map(String).slice(0, 2).join("；");
     lines.push("布局提示：" + hints.slice(0, 400));
   }
   const upd = r["update"];
@@ -356,20 +316,15 @@ export function reportText(rep: unknown, outputPath: string, stderr = ""): strin
     lines.push("更新提示：" + String(upd["noticeText"]).slice(0, 300));
   }
   const metrics = {
-    ok: ok ? 1 : 0,
-    gates_passed: passed,
-    artifact_bytes: Math.trunc(Number(artifact["bytes"] ?? 0) || 0),
+    ok: ok ? 1 : 0, gates_passed: passed, artifact_bytes: Math.trunc(Number(artifact["bytes"] ?? 0) || 0),
     duration_ms: Math.trunc(Number(duration ?? 0) || 0),
   };
   lines.push("__ARCHIFY_METRICS__ " + JSON.stringify(metrics));
   return lines.join("\n");
 }
-
 /** 跑一次完整 finalize；返回 (给模型看的文本, 回执 dict)。 */
-export async function finalize(
-  kind: unknown, candidatePath: string, outputPath: string, sandbox: string,
-  quality = "showcase", repoRoot = "", timeout = DEFAULT_TIMEOUT,
-): Promise<[string, Dict]> {
+export async function finalize(kind: unknown, candidatePath: string, outputPath: string, sandbox: string,
+  quality = "showcase", repoRoot = "", timeout = DEFAULT_TIMEOUT,): Promise<[string, Dict]> {
   const [ok, why] = available();
   if (!ok) return ["❌ " + why, {}];
   const k = String(kind ?? "").trim().toLowerCase();
@@ -398,7 +353,6 @@ export async function finalize(
   t = Math.max(10, Math.min(MAX_TIMEOUT, t));
   const args = ["finalize", k, candidatePath, outputPath, "--json", "--quality", q];
   if (repoRoot) args.push("--repo-root", repoRoot);
-
   let rep: Dict | null = null;
   let lastErr = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -421,7 +375,6 @@ export async function finalize(
   }
   return [reportText(rep, outputPath, lastErr), rep ?? {}];
 }
-
 export async function doctor(): Promise<string> {
   const [ok, why] = available();
   if (!ok) return "❌ " + why;
@@ -429,18 +382,15 @@ export async function doctor(): Promise<string> {
   const body = (res.stdout || res.stderr || "").trim();
   return body ? body.slice(-3000) : `❌ doctor 没有输出（exit=${String(res.code)}）`;
 }
-
 /** 没给 output 时的默认位置：沙箱内 .archify/<type>-<时间>/<type>.html。 */
 export function defaultOutput(kind: unknown, sandbox: string): string {
   const stamp = compactStamp();
   const safe = String(kind || "diagram").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 30);
   return join(sandbox, ".archify", `${safe}-${stamp}`, `${safe}.html`);
 }
-
 function safeSid(sid: unknown): string {
   return String(sid || "anon").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 60) || "anon";
 }
-
 /**
  * 非 Agent 模式的落盘目录：data/archify/<sid>/。
  *
@@ -453,7 +403,6 @@ export function workspaceRoot(sid: unknown): string {
   mkdirSync(root, { recursive: true });
   return root;
 }
-
 // 产物在对话里用 iframe 内嵌：iframe 不能跨文档量高度，注入一段脚本
 // 把自身 scrollHeight postMessage 给父窗口，前端据此调高度。
 const HEIGHT_JS = Buffer.from(`<script>
@@ -474,7 +423,6 @@ const HEIGHT_JS = Buffer.from(`<script>
   }
 })();
 </script>`, "utf8");
-
 /** 读一份产物 HTML（只允许 data/archify/<sid>/ 内），并注入高度上报脚本。 */
 export function readForView(sid: unknown, rel: unknown): Buffer | null {
   const safe = safeSid(sid);
@@ -491,15 +439,12 @@ export function readForView(sid: unknown, rel: unknown): Buffer | null {
   if (idx >= 0) return Buffer.concat([raw.subarray(0, idx), HEIGHT_JS, raw.subarray(idx)]);
   return Buffer.concat([raw, HEIGHT_JS]);
 }
-
 /** 对话里内嵌用的地址（不带 X-Auth-Token，靠随机会话 id 当凭证，仅本机可访问）。 */
 export function viewUrl(sid: unknown, rel: unknown): string {
   const safe = safeSid(sid);
-  const slug = String(rel ?? "").replace(/\\/g, "/")
-    .split("/").map((s) => encodeURIComponent(s)).join("/");
+  const slug = String(rel ?? "").replace(/\\/g, "/").split("/").map((s) => encodeURIComponent(s)).join("/");
   return `/archify/${safe}/${slug}`;
 }
-
 /** 把模型内联给的候选写到沙箱内，返回候选文件绝对路径。 */
 export function prepareInline(kind: unknown, text: unknown, sandbox: string): string {
   const stamp = compactStamp();

@@ -21,41 +21,32 @@ import { rankHits, semanticScoresAsync } from "./searchRank.ts";
 import { extract as docExtract } from "./docparse.ts";
 import { publicGet as netPublicGet, publicUrlError } from "./agent/net.ts";
 import { arrOf, asStr } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 /** 联网搜索服务商（可在「设置 → 联网搜索」里改地址/密钥） */
 const SEARCH_PROVIDERS: Record<string, { name: string; url: string; hint: string }> = {
   auto: {
-    name: "自动（免注册引擎链）",
-    url: "",
-    hint: "Firecrawl → Keenable → You.com 依次尝试，都不需要注册或密钥，"
+    name: "自动（免注册引擎链）", url: "", hint: "Firecrawl → Keenable → You.com 依次尝试，都不需要注册或密钥，"
       + "失败自动换下一个；额度耗尽的引擎会冷却一段时间。"
       + "可在下方填各自的 Key 换用个人额度，或取消勾选把某个引擎移出链。",
-  },
-  deepseek: {
+  }, deepseek: {
     name: "DeepSeek 搜索（复用聊天密钥）",
     url: "https://api.deepseek.com/v1/tools/search",
     hint: "与聊天 API 同一个 Key，按次计费（5 元 / 1000 次成功请求）；"
       + "默认在聊天模型支持时自动启用",
-  },
-  bocha: {
+  }, bocha: {
     name: "博查 Bocha",
     url: "https://api.bocha.cn/v1/web-search",
     hint: "申请地址：open.bochaai.com（国内直连，中文结果较好）",
-  },
-  volc: {
+  }, volc: {
     name: "豆包搜索（火山）",
     url: "https://open.feedcoopapi.com/search_api/web_search",
     hint: "申请地址：console.volcengine.com/search-infinity（0.02元/次，每月免费 500 次）",
-  },
-  tavily: {
+  }, tavily: {
     name: "Tavily",
     url: "https://api.tavily.com/search",
     hint: "申请地址：app.tavily.com（面向 AI，每月 1000 次免费额度）",
   },
 };
-
 export const MAX_QUERIES = 5; // 单次最多几个检索式（Query Planner 会控制在 2–5）
 const MAX_MERGED = 12; // 合并去重后的结果上限
 const FETCH_CHARS = 2500; // 每条正文最多截取多少字
@@ -67,31 +58,21 @@ export const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
   + " (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 // 直连抓页尽量像浏览器：不少站点只按 UA + Accept 头拦人（P1 对齐 Pi 的 browser-like fetch）
 export const BROWSER_HEADERS: Record<string, string> = {
-  "User-Agent": UA,
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,"
+  "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,"
     + "image/avif,image/webp,*/*;q=0.8",
-  "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-  "Cache-Control": "no-cache",
-  Pragma: "no-cache",
-  "Sec-Fetch-Dest": "document",
-  "Sec-Fetch-Mode": "navigate",
-  "Sec-Fetch-Site": "none",
-  "Upgrade-Insecure-Requests": "1",
+  "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Cache-Control": "no-cache", Pragma: "no-cache",
+  "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Upgrade-Insecure-Requests": "1",
 };
 const FETCH_URL_FULL_CHARS = 40000; // 原文直读的上限：与 agent 侧 FETCH_URL_MAX_CHARS 对齐
-
 function dictOf(v: unknown): Dict {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Dict) : {};
 }
-
 function trimStr(v: unknown): string {
   return asStr(v).trim();
 }
-
 // ============================================================
 // 服务商配置
 // ============================================================
-
 /** 聊天模型/服务商是否自带可用搜索（目前只接入了 DeepSeek 的 Search API）。 */
 export function chatSearchAvailable(cfg: Dict = loadConfig()): boolean {
   let key = "";
@@ -105,7 +86,6 @@ export function chatSearchAvailable(cfg: Dict = loadConfig()): boolean {
   if (!key || !asStr(url).toLowerCase().includes("deepseek")) return false;
   return Boolean(capsFor(model, cfg)["web_search"]);
 }
-
 /** 从聊天接口地址推导 Search API：https://api.deepseek.com/v1/tools/search */
 function deepseekSearchUrl(chatUrl: unknown): string {
   try {
@@ -116,7 +96,6 @@ function deepseekSearchUrl(chatUrl: unknown): string {
   }
   return SEARCH_PROVIDERS["deepseek"].url;
 }
-
 /** 本轮实际使用的服务商（供设置页 / 诊断显示）。 */
 export function effectiveSearchProvider(cfg: Dict = loadConfig()): string {
   let provider = trimStr(cfg["search_provider"]) || "auto";
@@ -130,14 +109,12 @@ export function effectiveSearchProvider(cfg: Dict = loadConfig()): string {
   if (!Boolean(cfg["search_prefer_api"]) && chatSearchAvailable(cfg)) return "deepseek";
   return provider;
 }
-
 interface SearchConf {
   provider: string;
   url: string;
   key: string;
   count: number;
 }
-
 export function getSearchConf(cfg: Dict = loadConfig()): SearchConf {
   let provider = effectiveSearchProvider(cfg);
   let count = Number.parseInt(String(cfg["search_count"] || 5), 10);
@@ -159,10 +136,8 @@ export function getSearchConf(cfg: Dict = loadConfig()): SearchConf {
   const key = trimStr(cfg["search_api_key"]);
   return { provider, url, key, count };
 }
-
 /** 调用搜索服务，返回 [{title, url, site, snippet}]；失败时抛出异常。 */
-export async function searchWeb(
-  query: string, provider: string, url: string, key: string, count: number,
+export async function searchWeb(query: string, provider: string, url: string, key: string, count: number,
 ): Promise<Dict[]> {
   if (provider === "auto") return searchEngines.autoSearch(query, count); // 免注册引擎链：全失败才抛
   const headers: Record<string, string> = {
@@ -177,21 +152,14 @@ export async function searchWeb(
     payload = { query, search_depth: "basic", max_results: count, include_answer: false };
   } else if (provider === "volc") { // 豆包搜索（火山）：字段名首字母大写
     payload = {
-      Query: query,
-      SearchType: "web",
-      Count: count,
-      Filter: { NeedContent: false, NeedUrl: true },
+      Query: query, SearchType: "web", Count: count, Filter: { NeedContent: false, NeedUrl: true },
       QueryControl: { QueryRewrite: false }, // 改写由本程序自己做，避免重复
     };
   } else { // bocha
     payload = { query, freshness: "noLimit", summary: true, count };
   }
-
   const resp = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(25000),
+    method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(25000),
   });
   if (!resp.ok) {
     let body = "";
@@ -203,7 +171,6 @@ export async function searchWeb(
     throw new Error(`搜索服务 HTTP ${resp.status}：${body}`);
   }
   const d = dictOf((await resp.json()) as unknown);
-
   const items: Dict[] = [];
   const pushN = (rows: unknown[], mapper: (it: Dict) => Dict): void => {
     for (const raw of rows.slice(0, count)) {
@@ -213,28 +180,19 @@ export async function searchWeb(
   };
   if (provider === "deepseek") {
     pushN(arrOf(d["results"]), (it) => ({
-      title: asStr(it["title"]),
-      url: asStr(it["url"]),
-      site: asStr(it["site_name"]),
+      title: asStr(it["title"]), url: asStr(it["url"]), site: asStr(it["site_name"]),
       // summary 是为模型准备的长摘要（600–800 字），优先于 snippet
       snippet: trimStr(it["summary"] || it["snippet"]).slice(0, 600),
     }));
   } else if (provider === "tavily") {
     pushN(arrOf(d["results"]), (it) => ({
-      title: asStr(it["title"]),
-      url: asStr(it["url"]),
-      site: "",
-      snippet: trimStr(it["content"]).slice(0, 600),
+      title: asStr(it["title"]), url: asStr(it["url"]), site: "", snippet: trimStr(it["content"]).slice(0, 600),
     }));
   } else if (provider === "volc") {
     const err = dictOf(dictOf(d["ResponseMetadata"])["Error"]);
-    if (Object.keys(err).length) {
-      throw new Error(trimStr(err["Message"] || err["Code"]) || "豆包搜索返回错误");
-    }
+    if (Object.keys(err).length) throw new Error(trimStr(err["Message"] || err["Code"]) || "豆包搜索返回错误");
     pushN(arrOf(dictOf(d["Result"])["WebResults"]), (it) => ({
-      title: asStr(it["Title"]),
-      url: asStr(it["Url"]),
-      site: asStr(it["SiteName"]),
+      title: asStr(it["Title"]), url: asStr(it["Url"]), site: asStr(it["SiteName"]),
       // Snippet 只有约 200 字，官方不建议喂模型；优先用为 LLM 设计的 Summary
       snippet: trimStr(it["Summary"] || it["Content"] || it["Snippet"]).slice(0, 600),
     }));
@@ -244,29 +202,23 @@ export async function searchWeb(
       throw new Error(trimStr(d["msg"]) || `搜索服务返回 code=${asStr(code)}`);
     }
     pushN(arrOf(dictOf(dictOf(d["data"])["webPages"])["value"]), (it) => ({
-      title: asStr(it["name"]),
-      url: asStr(it["url"]),
-      site: asStr(it["siteName"]),
+      title: asStr(it["name"]), url: asStr(it["url"]), site: asStr(it["siteName"]),
       snippet: trimStr(it["summary"] || it["snippet"]).slice(0, 600),
     }));
   }
   return items;
 }
-
 // ============================================================
 // 多查询并行检索（合并 + 按 URL 去重）
 // ============================================================
-
 function delay(ms: number): Promise<null> {
   return new Promise((resolve) => setTimeout(() => resolve(null), ms));
 }
-
 interface TaskResult {
   q: string;
   items?: unknown[];
   error?: unknown;
 }
-
 /**
  * 并行执行多个检索式，按 URL 去重后返回；单个查询失败不影响其它。
  *
@@ -275,10 +227,8 @@ interface TaskResult {
  * mergedMax：合并后的条数上限；null = MAX_MERGED（研究类任务可放宽）。
  * intent / freshness：交给 searchRank 做权威 / 时效加权。
  */
-export async function searchMulti(
-  queries: unknown[], provider: string, url: string, key: string, count: unknown,
-  shouldStop: (() => boolean) | null = null, mergedMax: unknown = null,
-  intent = "general", freshness = "",
+export async function searchMulti(queries: unknown[], provider: string, url: string, key: string, count: unknown,
+  shouldStop: (() => boolean) | null = null, mergedMax: unknown = null, intent = "general", freshness = "",
 ): Promise<Dict[]> {
   const qs = (queries ?? []).map((q) => asStr(q)).filter((q) => q.trim()).slice(0, MAX_QUERIES);
   if (!qs.length || (shouldStop && shouldStop())) return [];
@@ -286,20 +236,17 @@ export async function searchMulti(
   let per = Math.trunc(Number(count ?? 1));
   if (!Number.isFinite(per)) per = 1;
   per = Math.max(1, per);
-
   let cacheOn = false;
   let cacheTtl = 3600;
   try {
     const cfg = loadConfig();
     cacheOn = cfg["search_cache_enabled"] === undefined
       ? true : Boolean(cfg["search_cache_enabled"]);
-    cacheTtl = searchCache.ttlFor(intent || "general", freshness || "",
-      cfg["search_cache_ttl"] || 3600);
+    cacheTtl = searchCache.ttlFor(intent || "general", freshness || "", cfg["search_cache_ttl"] || 3600);
   } catch {
     cacheOn = false; // 缓存配置异常不影响检索
     cacheTtl = 3600;
   }
-
   const fetchQuery = async (q: string): Promise<unknown[]> => {
     if (cacheOn) {
       try {
@@ -319,11 +266,8 @@ export async function searchMulti(
     }
     return items;
   };
-
-  const tasks: Array<Promise<TaskResult>> = qs.map((q) => fetchQuery(q)
-    .then((items) => ({ q, items }))
+  const tasks: Array<Promise<TaskResult>> = qs.map((q) => fetchQuery(q).then((items) => ({ q, items }))
     .catch((error) => ({ q, error })));
-
   const results: Dict[] = [];
   const seen = new Set<string>();
   const errors: string[] = [];
@@ -373,20 +317,15 @@ export async function searchMulti(
   const sem = await semanticScoresAsync(qs, results);
   return rankHits(results, qs, intent || "general", freshness || "", Math.max(1, cap), sem);
 }
-
 // ============================================================
 // 正文抓取（云端浏览器优先，失败回落 Jina Reader / 直连去标签）
 // ============================================================
-
 const SKIP_TAGS = new Set(["script", "style", "noscript", "svg", "head"]);
-const BLOCK_TAGS = new Set([
-  "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "section", "article",
-]);
+const BLOCK_TAGS = new Set(["p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "section", "article", ]);
 const TAG_RE = /<\/?([a-zA-Z][a-zA-Z0-9]*)[^>]*>/g;
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: "\u00a0",
 };
-
 function decodeEntities(s: string): string {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, body: string) => {
     if (body.startsWith("#")) {
@@ -404,7 +343,6 @@ function decodeEntities(s: string): string {
     return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
 }
-
 /** 极简 HTML 取文本：跳过 script/style 等，块级标签补换行（替代 html.parser）。 */
 export function stripHtml(html: unknown): string {
   const src = asStr(html);
@@ -435,23 +373,19 @@ export function stripHtml(html: unknown): string {
   if (!skip) pushText(src.slice(last));
   return parts.join("");
 }
-
 export function tidy(text: unknown): string {
   let s = asStr(text).replace(/[ \t]+/g, " ");
   s = s.replace(/\n\s*\n+/g, "\n\n");
   s = s.replace(/^[ \t]+/gm, "");
   return s.trim();
 }
-
 /**
  * 按检索词挑相关段落，而不是一律取前 N 字。
  *
  * 网页正文往往前 2500 字全是导航 / 版权声明；按段落命中数从高到低挑，
  * 再按原文顺序拼回去，同样的字数里信息密度高得多。
  */
-export function excerpt(
-  text: unknown, query: unknown, limit = FETCH_CHARS, force = false,
-): string {
+export function excerpt(text: unknown, query: unknown, limit = FETCH_CHARS, force = false,): string {
   const raw = asStr(text);
   if (!force && raw.length <= limit) return raw;
   const terms = asStr(query).split(/[\s,，。;；、/|]+/).filter((t) => t.length >= 2).slice(0, 8);
@@ -490,37 +424,30 @@ export function excerpt(
   }
   return out.join("\n");
 }
-
 // ---------------------------------------------------------------- SSRF 护栏
 export { publicUrlError };
-
 /**
  * 不自动跟随重定向的 GET：每一跳都重新做公网校验（对齐 _public_get）。
  *
  * 未迁移：stream 模式（Python 分享图片代理用）；本搜索链路没有流式调用。
  */
-export async function publicGet(
-  url: unknown, timeout = 20, headers: Record<string, string> = {}, maxRedirects = 3,
+export async function publicGet(url: unknown, timeout = 20, headers: Record<string, string> = {}, maxRedirects = 3,
 ): Promise<Response | null> {
   const got = await netPublicGet(url, { timeout, headers, maxRedirects });
   return got ? got.res : null;
 }
-
 // ---------------------------------------------------------------- 页面正文缓存
 const PAGE_CACHE_FILE = join(DATA_DIR, "cache", "page_cache.json");
 const PAGE_CACHE_MAX = 300;
 const PAGE_DEFAULT_TTL = 30 * 60;
 let PAGE_MEM: Dict | null = null;
-
 function pageLoad(): Dict {
   return dictOf(readJson<unknown>(PAGE_CACHE_FILE, {}));
 }
-
 function pageMem(): Dict {
   if (PAGE_MEM === null) PAGE_MEM = pageLoad();
   return PAGE_MEM;
 }
-
 function pageSave(data: Dict): void {
   try {
     mkdirSync(dirname(PAGE_CACHE_FILE), { recursive: true });
@@ -529,12 +456,10 @@ function pageSave(data: Dict): void {
     /* 缓存失败不能影响搜索 */
   }
 }
-
 function pageCacheKey(url: unknown, reader: unknown, query: unknown, chars: unknown): string {
   const raw = `${asStr(reader)}|${asStr(url)}|${asStr(query).split(/\s+/).join(" ").trim().toLowerCase()}|${chars || 0}`;
   return createHash("sha1").update(raw, "utf8").digest("hex");
 }
-
 function pageCacheGet(key: string): [string, EvidenceItem[]] | null {
   const now = Date.now() / 1000;
   const data = pageMem();
@@ -551,21 +476,16 @@ function pageCacheGet(key: string): [string, EvidenceItem[]] | null {
   const text = row["text"];
   if (typeof text !== "string" || !text.trim()) return null;
   const ev = Array.isArray(row["evidence"]) ? row["evidence"] : [];
-  const evidence = ev
-    .filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
+  const evidence = ev.filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
     .map((x) => ({ ...x }) as unknown as EvidenceItem);
   return [text, evidence];
 }
-
 function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl = PAGE_DEFAULT_TTL): void {
   if (!text) return;
   const now = Date.now() / 1000;
   const data = pageMem();
   data[key] = {
-    ts: now,
-    ttl: Math.max(60, Math.trunc(Number(ttl || PAGE_DEFAULT_TTL))),
-    text,
-    evidence: (evidence ?? []).slice(0, 8),
+    ts: now, ttl: Math.max(60, Math.trunc(Number(ttl || PAGE_DEFAULT_TTL))), text, evidence: (evidence ?? []).slice(0, 8),
   };
   for (const k of Object.keys(data)) {
     const rec = data[k];
@@ -579,8 +499,7 @@ function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl =
     if (!Number.isFinite(ts) || !Number.isFinite(t) || now - ts > t) delete data[k];
   }
   if (Object.keys(data).length > PAGE_CACHE_MAX) {
-    const keep = Object.entries(data)
-      .sort((a, b) => Number((b[1] as Dict)["ts"] ?? 0) - Number((a[1] as Dict)["ts"] ?? 0))
+    const keep = Object.entries(data).sort((a, b) => Number((b[1] as Dict)["ts"] ?? 0) - Number((a[1] as Dict)["ts"] ?? 0))
       .slice(0, PAGE_CACHE_MAX);
     PAGE_MEM = Object.fromEntries(keep);
     pageSave(PAGE_MEM);
@@ -588,7 +507,6 @@ function pageCachePut(key: string, text: string, evidence: EvidenceItem[], ttl =
   }
   pageSave(data);
 }
-
 // ---------------------------------------------------------------- 抓取实现
 function isPdfUrl(url: unknown): boolean {
   try {
@@ -597,7 +515,6 @@ function isPdfUrl(url: unknown): boolean {
     return false;
   }
 }
-
 /** github.com/{owner}/{repo}（可带末尾斜杠）才走仓库读取，不是普通网页。 */
 function githubRepo(url: unknown): [string, string] | null {
   let p: URL;
@@ -612,11 +529,8 @@ function githubRepo(url: unknown): [string, string] | null {
   if (parts.length !== 2) return null;
   return [parts[0], parts[1]];
 }
-
 /** PDF 直接取二进制，用 docparse 抽文本（扫描件没有 OCR 时返回空）。 */
-async function fetchPdf(
-  url: string, timeout: number, query: string, chars: number,
-): Promise<[string, EvidenceItem[]]> {
+async function fetchPdf(url: string, timeout: number, query: string, chars: number,): Promise<[string, EvidenceItem[]]> {
   const r = await publicGet(url, timeout, BROWSER_HEADERS);
   if (!r) return ["", []];
   let raw: Uint8Array;
@@ -634,10 +548,8 @@ async function fetchPdf(
     return ["", []];
   }
 }
-
 /** GitHub 仓库读取：仓库元数据 + README + 顶层文件列表（比抓 HTML 更接近真实内容）。 */
-async function fetchGithub(
-  owner: string, repo: string, timeout: number, query: string, chars: number,
+async function fetchGithub(owner: string, repo: string, timeout: number, query: string, chars: number,
 ): Promise<[string, EvidenceItem[]]> {
   const base = `https://api.github.com/repos/${owner}/${repo}`;
   const headers = { Accept: "application/vnd.github+json", "User-Agent": UA };
@@ -651,8 +563,7 @@ async function fetchGithub(
   }
   if (!Object.keys(d).length) return ["", []];
   let readme = "";
-  const rm = await publicGet(base + "/readme", timeout,
-    { Accept: "application/vnd.github.raw", "User-Agent": UA });
+  const rm = await publicGet(base + "/readme", timeout, { Accept: "application/vnd.github.raw", "User-Agent": UA });
   if (rm && rm.status === 200) {
     try {
       readme = (await rm.text()) || "";
@@ -670,8 +581,7 @@ async function fetchGithub(
       arr = [];
     }
     if (Array.isArray(arr)) {
-      names = arr.slice(0, 40)
-        .filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
+      names = arr.slice(0, 40).filter((x): x is Dict => Boolean(x) && typeof x === "object" && !Array.isArray(x))
         .map((x) => asStr(x["name"]));
     }
   }
@@ -688,22 +598,17 @@ async function fetchGithub(
   if (topics.length) bits.push("Topics: " + topics.slice(0, 10).map((x) => asStr(x)).join("、"));
   if (bits.length) lines.push(bits.join(" · "));
   if (names.length) lines.push("顶层文件: " + names.join("、"));
-  if (readme) {
-    lines.push("\n## README\n" + readme.slice(0, Math.max(1200, Math.trunc(Number(chars) || FETCH_CHARS))));
-  }
+  if (readme) lines.push("\n## README\n" + readme.slice(0, Math.max(1200, Math.trunc(Number(chars) || FETCH_CHARS))));
   return extractEvidence(tidy(lines.join("\n")), query, chars);
 }
-
 /**
  * 抓单个网页正文（带短 TTL 缓存），返回 [content, evidence]。
  *
  * 同一 URL + 检索式 + 抓取档位在缓存期内直接复用，避免跨轮搜索 /
  * 补搜 / 研究子代理重复抓同一页面。
  */
-export async function fetchDoc(
-  url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
-  cloud: boolean | null = null,
-): Promise<[string, EvidenceItem[]]> {
+export async function fetchDoc(url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
+  cloud: boolean | null = null,): Promise<[string, EvidenceItem[]]> {
   const target = trimStr(url);
   if (!target.toLowerCase().startsWith("http")) return ["", []];
   const ck = pageCacheKey(target, reader, query, chars);
@@ -713,22 +618,16 @@ export async function fetchDoc(
   if (got && got[0]) pageCachePut(ck, got[0], got[1]);
   return got;
 }
-
 function jinaAvailable(): boolean {
   return Date.now() / 1000 >= jinaDownUntil;
 }
-
 function jinaOk(): void {
   jinaDownUntil = 0;
 }
-
 function jinaFail(): void {
   jinaDownUntil = Date.now() / 1000 + JINA_COOLDOWN;
 }
-
-async function jinaCase(
-  url: string, timeout: number, query: string, chars: number,
-): Promise<[string, EvidenceItem[]]> {
+async function jinaCase(url: string, timeout: number, query: string, chars: number,): Promise<[string, EvidenceItem[]]> {
   const r = await publicGet("https://r.jina.ai/" + url, timeout,
     { Accept: "text/plain", "User-Agent": UA });
   if (r && r.status === 200) {
@@ -746,10 +645,7 @@ async function jinaCase(
   jinaFail();
   return ["", []];
 }
-
-async function directCase(
-  url: string, timeout: number, query: string, chars: number,
-): Promise<[string, EvidenceItem[]]> {
+async function directCase(url: string, timeout: number, query: string, chars: number,): Promise<[string, EvidenceItem[]]> {
   const r = await publicGet(url, timeout, BROWSER_HEADERS);
   if (!r) return ["", []];
   try {
@@ -759,10 +655,8 @@ async function directCase(
     return ["", []];
   }
 }
-
 /** jina 与直连并发，谁先返回非空正文用谁；jina 失败后冷却。 */
-async function fetchReaderRace(
-  url: string, timeout: number, query: string, chars: number,
+async function fetchReaderRace(url: string, timeout: number, query: string, chars: number,
 ): Promise<[string, EvidenceItem[]]> {
   if (!jinaAvailable()) return directCase(url, timeout, query, chars);
   const jt = Math.min(Math.max(1, Math.trunc(timeout || JINA_TIMEOUT)), JINA_TIMEOUT);
@@ -779,7 +673,6 @@ async function fetchReaderRace(
   const second = await (first.src === "jina" ? pd : pj);
   return second.got;
 }
-
 /**
  * 抓单个网页，返回 [content, evidence]。失败返回 ["", []]。
  *
@@ -787,10 +680,8 @@ async function fetchReaderRace(
  * → r.jina.ai → 直连（浏览器式请求头）去标签。
  * 云端那步会把 URL 发给 Firecrawl，所以私网目标直接跳过，只走本地。
  */
-async function fetchDocUncached(
-  url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
-  cloud: boolean | null = null,
-): Promise<[string, EvidenceItem[]]> {
+async function fetchDocUncached(url: unknown, reader = "jina", timeout = 20, query = "", chars = FETCH_CHARS,
+  cloud: boolean | null = null,): Promise<[string, EvidenceItem[]]> {
   const target = trimStr(url);
   if (!target.toLowerCase().startsWith("http")) return ["", []];
   if (isPdfUrl(target)) {
@@ -802,34 +693,24 @@ async function fetchDocUncached(
     const got = await fetchGithub(gh[0], gh[1], timeout, query, chars);
     if (got[0]) return got;
   }
-  if (cloud === null) {
-    cloud = Boolean(loadConfig()["search_fetch_cloud"] ?? true);
-  }
+  if (cloud === null) cloud = Boolean(loadConfig()["search_fetch_cloud"] ?? true);
   if (cloud && reader !== "direct" && !(await publicUrlError(target))) {
     const md = await searchEngines.cloudFetch(target, Math.max(SCRAPE_TIMEOUT, timeout));
     if (md) return extractEvidence(tidy(md), query, chars);
   }
-  if (reader !== "direct") {
-    return fetchReaderRace(target, timeout, query, chars);
-  }
+  if (reader !== "direct") return fetchReaderRace(target, timeout, query, chars);
   return directCase(target, timeout, query, chars);
 }
-
 // 原文直读：这些 URL 就是文件本体，不能再走「挑 3 段证据」的摘要逻辑
-const FULL_TEXT_EXTS = [
-  ".md", ".markdown", ".txt", ".json", ".jsonl", ".yml", ".yaml",
-  ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css",
-  ".html", ".htm", ".csv", ".tsv", ".xml", ".toml", ".ini",
-  ".sh", ".ps1", ".bat", ".c", ".h", ".cpp", ".java", ".go", ".rs",
-];
-
+const FULL_TEXT_EXTS = [".md", ".markdown", ".txt", ".json", ".jsonl", ".yml", ".yaml",
+  ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css", ".html", ".htm", ".csv", ".tsv", ".xml", ".toml", ".ini",
+  ".sh", ".ps1", ".bat", ".c", ".h", ".cpp", ".java", ".go", ".rs", ];
 /** 判断这个 URL 是否指向「文件原文」而不是需要抽正文的网页。 */
 function looksRawText(url: unknown): boolean {
   const u = asStr(url).toLowerCase().split("?")[0].split("#")[0];
   if (u.startsWith("https://raw.githubusercontent.com/") || u.includes("/raw/")) return true;
   return FULL_TEXT_EXTS.some((ext) => u.endsWith(ext));
 }
-
 /**
  * 抓单个 URL 的完整正文（供 fetch_url 工具用）。
  *
@@ -837,9 +718,7 @@ function looksRawText(url: unknown): boolean {
  * 但「把 GitHub 上的文件抓下来」需要原文，摘录会让 15KB 的文件只剩 1KB。
  * 文件类 URL 直连取原文；网页类退回 reader / 去标签。
  */
-export async function fetchTextFull(
-  url: unknown, timeout = 20, chars: unknown = FETCH_CHARS,
-): Promise<string> {
+export async function fetchTextFull(url: unknown, timeout = 20, chars: unknown = FETCH_CHARS,): Promise<string> {
   const target = trimStr(url);
   if (!target.toLowerCase().startsWith("http")) return "";
   let limit = Math.trunc(Number(chars || FETCH_CHARS));
@@ -852,11 +731,8 @@ export async function fetchTextFull(
   if (body) pageCachePut(ck, body, []);
   return (body || "").slice(0, limit);
 }
-
 /** 完整正文抓取（不截段）。失败返回空串。 */
-async function fetchFullUncached(
-  url: unknown, timeout = 20, cloud: boolean | null = null,
-): Promise<string> {
+async function fetchFullUncached(url: unknown, timeout = 20, cloud: boolean | null = null,): Promise<string> {
   const target = trimStr(url);
   if (!target.toLowerCase().startsWith("http")) return "";
   if (isPdfUrl(target)) {
@@ -873,9 +749,7 @@ async function fetchFullUncached(
     const got = await fetchRawText(target, timeout, cloud === true);
     if (got) return got;
   }
-  if (cloud === null) {
-    cloud = Boolean(loadConfig()["search_fetch_cloud"] ?? true);
-  }
+  if (cloud === null) cloud = Boolean(loadConfig()["search_fetch_cloud"] ?? true);
   if (cloud && !(await publicUrlError(target))) {
     const md = await searchEngines.cloudFetch(target, Math.max(SCRAPE_TIMEOUT, timeout));
     if (md) return tidy(md);
@@ -899,11 +773,8 @@ async function fetchFullUncached(
   }
   return (await fetchRawText(target, timeout, false)) || "";
 }
-
 /** 直连取正文：非 HTML 按原文返回，HTML 去标签。 */
-async function fetchRawText(
-  url: unknown, timeout = 20, _cloud = false,
-): Promise<string> {
+async function fetchRawText(url: unknown, timeout = 20, _cloud = false,): Promise<string> {
   const r = await publicGet(url, timeout, BROWSER_HEADERS);
   if (!r) return "";
   try {
@@ -921,7 +792,6 @@ async function fetchRawText(
   if (ctype && !ctype.includes("html") && !ctype.includes("xml")) return text;
   return tidy(stripHtml(text));
 }
-
 /**
  * 为前 limit 条结果并行抓正文，写入 it['content']；失败则保持原样（用 snippet）。
  *
@@ -932,26 +802,21 @@ async function fetchRawText(
  * query：用于挑选正文里的相关段落（passage 级）。
  * chars：每条正文最多保留多少字；研究类任务可放宽。
  */
-export async function fetchPages(
-  items: Dict[], limit = 4, reader = "jina",
-  onItem: ((it: Dict, text: string) => void) | null = null,
-  shouldStop: (() => boolean) | null = null,
-  query = "", chars: unknown = FETCH_CHARS,
-): Promise<Dict[]> {
+export async function fetchPages(items: Dict[], limit = 4, reader = "jina",
+  onItem: ((it: Dict, text: string) => void) | null = null, shouldStop: (() => boolean) | null = null,
+  query = "", chars: unknown = FETCH_CHARS,): Promise<Dict[]> {
   let n = Math.trunc(Number(limit ?? 0));
   if (!Number.isFinite(n)) n = 0;
   n = Math.max(0, Math.min(n, items.length));
   if (n <= 0) return items;
   let width = Math.trunc(Number(chars ?? 0));
   if (!Number.isFinite(width) || width <= 0) width = FETCH_CHARS;
-
   interface PageTask {
     it: Dict;
     p: Promise<[string, EvidenceItem[]]>;
   }
   const pending = new Set<PageTask>(items.slice(0, n).map((it) => ({
-    it,
-    p: fetchDoc(it["url"], reader, 20, query, width).catch((): [string, EvidenceItem[]] => ["", []]),
+    it, p: fetchDoc(it["url"], reader, 20, query, width).catch((): [string, EvidenceItem[]] => ["", []]),
   })));
   // 与 Python 一致：等所有页完成（单页 20s 上限已能兜底），只有用户停止才提前退出。
   // 以前按 search_fetch_total_timeout 到点直接 break，慢页正文 / 证据会被整批丢弃。
@@ -972,7 +837,6 @@ export async function fetchPages(
   }
   return items;
 }
-
 /** 只保留可入库/可展示的字段（正文体积大，不入库）。 */
 export function slimItems(items: unknown[]): Dict[] {
   const keys = ["title", "url", "site", "snippet", "published_at"];
@@ -993,7 +857,6 @@ export function slimItems(items: unknown[]): Dict[] {
   }
   return out;
 }
-
 /**
  * 把搜索结果拼成给模型看的参考资料（优先逐字引句 + 行号，否则正文 / 摘要）。
  *
@@ -1003,10 +866,7 @@ export function slimItems(items: unknown[]): Dict[] {
 export function buildSearchContext(query: unknown, items: Dict[], start = 1): string {
   const lines = [
     `以下是根据用户问题「${asStr(query)}」联网搜索到的参考资料。`,
-    "这些资料可能不完整或过时，请结合它们回答，并在引用处用 [1] [2] 标注来源编号。",
-    "引用数字 / 版本号 / 价格时，只写来源原文里出现过的值；找不到就注明「未核实」。",
-    "如果资料与问题无关，请忽略并如实说明。",
-    "",
+    "这些资料可能不完整或过时，请结合它们回答，并在引用处用 [1] [2] 标注来源编号。", "引用数字 / 版本号 / 价格时，只写来源原文里出现过的值；找不到就注明「未核实」。", "如果资料与问题无关，请忽略并如实说明。", "",
   ];
   items.forEach((it, i) => {
     let n = start + i;

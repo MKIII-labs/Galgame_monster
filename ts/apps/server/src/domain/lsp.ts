@@ -13,9 +13,7 @@ import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
 import { intOf } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const REQ_TIMEOUT = 25;
 const START_TIMEOUT = 120;
 const DIAG_WAIT = 10;
@@ -23,31 +21,19 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_DIAG_ITEMS = 80;
 export const MAX_SESSIONS = 2;
 export const MAX_SYMBOLS = 120;
-
-const NOISE_CODES = new Set([
-  "reportMissingImports", "reportMissingModuleSource", "reportMissingTypeStubs",
-]);
-
+const NOISE_CODES = new Set(["reportMissingImports", "reportMissingModuleSource", "reportMissingTypeStubs", ]);
 const EXCLUDE = [
   "**/node_modules/**", "**/.git/**", "**/__pycache__/**",
   "**/venv/**", "**/.venv/**", "**/dist/**", "**/build/**",
 ];
-
-const SKIP_DIRS = new Set([
-  ".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build",
-]);
-
+const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build", ]);
 class Unavailable extends Error {}
-
 let launcherOverride: string[] | null = null;
-
 /** 测试用：注入一个假的 LSP 启动命令（null 恢复默认）。 */
 export function setLauncherForTest(cmd: string[] | null): void {
   launcherOverride = cmd;
 }
-
 // ---------------------------------------------------------------- 路径与启动
-
 function which(name: string): string {
   try {
     return Bun.which(name) ?? "";
@@ -55,11 +41,9 @@ function which(name: string): string {
     return "";
   }
 }
-
 function uriOf(path: string): string {
   return pathToFileURL(resolve(path)).href;
 }
-
 export function pathOf(uri: unknown): string {
   try {
     const u = new URL(String(uri ?? ""));
@@ -69,13 +53,11 @@ export function pathOf(uri: unknown): string {
     return "";
   }
 }
-
 function diagKey(uri: unknown): string {
   const p = pathOf(uri);
   if (!p) return String(uri ?? "");
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
-
 /** 返回启动命令。优先本机 pyright-langserver，否则用 npx 临时拉取。 */
 function launcher(): string[] {
   if (launcherOverride) return [...launcherOverride];
@@ -87,25 +69,19 @@ function launcher(): string[] {
   if (!npx) return [];
   return [
     npx, "--yes", "--registry=https://registry.npmmirror.com",
-    "-p", "pyright", "pyright-langserver", "--stdio",
-  ];
+    "-p", "pyright", "pyright-langserver", "--stdio", ];
 }
-
 /** 有没有可用的启动方式（不代表能立刻起来：npx 首次要下载）。 */
 export function lspAvailable(): boolean {
   return launcher().length > 0;
 }
-
 function langOf(path: string): string {
   const ext = extname(path).toLowerCase();
   return ({
-    ".py": "python", ".pyi": "python",
-    ".ts": "typescript", ".tsx": "typescriptreact",
-    ".js": "javascript", ".jsx": "javascriptreact",
-    ".json": "json", ".md": "markdown",
+    ".py": "python", ".pyi": "python", ".ts": "typescript", ".tsx": "typescriptreact",
+    ".js": "javascript", ".jsx": "javascriptreact", ".json": "json", ".md": "markdown",
   } as Record<string, string>)[ext] ?? "plaintext";
 }
-
 /** 读源码文本：按 UTF-8 / GB18030 自动识别，避免中文 Windows 老项目乱码。 */
 export function readText(path: string): string {
   try {
@@ -114,7 +90,6 @@ export function readText(path: string): string {
     return "";
   }
 }
-
 /** 「第几行 + 符号名」换算成 LSP 需要的 character（0 基）。 */
 function symbolColumn(text: string, lineNo: number, symbol: string): [number, number] {
   const lines = text.split(/\r?\n/);
@@ -126,29 +101,24 @@ function symbolColumn(text: string, lineNo: number, symbol: string): [number, nu
   }
   return [idx, line.length - line.trimStart().length];
 }
-
 /** 光标位置 → [line0, char0]：前端给了列就用列，否则按符号名找一次。 */
 function caret(text: string, line: unknown, char: unknown, symbol: string): [number, number] {
   const c = intOf(char, 0);
   if (c > 0) return [intOf(line, 1) - 1, c - 1];
   return symbolColumn(text, intOf(line, 1), symbol);
 }
-
 // ---------------------------------------------------------------- 会话
-
 interface PendingSlot {
   method: string;
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
-
 interface DiagEntry {
   version: number;
   items: unknown[];
   at: number;
 }
-
 class LspSession {
   root: string;
   command: string[];
@@ -161,14 +131,11 @@ class LspSession {
   private stderr: string[] = [];
   private dead = "";
   lastUsed = Date.now() / 1000;
-
   constructor(root: string, command: string[] = []) {
     this.root = resolve(root);
     this.command = [...command];
   }
-
   // ---- 生命周期 ----
-
   /** 进程退出 / 会话关闭时立刻拒绝挂起请求，别让调用方干等 25s 超时。 */
   private rejectPending(reason: string): void {
     for (const [id, slot] of this.pending) {
@@ -177,7 +144,6 @@ class LspSession {
       this.pending.delete(id);
     }
   }
-
   async start(): Promise<void> {
     if (this.proc && this.proc.exitCode === null) return;
     const cmd = this.command.length ? this.command : launcher();
@@ -189,8 +155,7 @@ class LspSession {
     const env = { ...process.env, npm_config_registry: "https://registry.npmmirror.com" };
     try {
       this.proc = Bun.spawn({
-        cmd, cwd: this.root, env,
-        stdin: "pipe", stdout: "pipe", stderr: "pipe",
+        cmd, cwd: this.root, env, stdin: "pipe", stdout: "pipe", stderr: "pipe",
       });
     } catch (e) {
       throw new Unavailable(`启动 pyright 失败：${(e as Error).message}`);
@@ -204,7 +169,6 @@ class LspSession {
       throw e;
     }
   }
-
   stop(): void {
     const p = this.proc;
     this.proc = null;
@@ -227,13 +191,10 @@ class LspSession {
       }
     }
   }
-
   alive(): boolean {
     return Boolean(this.proc && this.proc.exitCode === null && !this.dead);
   }
-
   // ---- 收发 ----
-
   private send(payload: Dict): void {
     if (!this.proc || this.proc.exitCode !== null) {
       const tail = this.stderr.length ? `：${this.stderr[this.stderr.length - 1]}` : "";
@@ -252,7 +213,6 @@ class LspSession {
       throw new Unavailable(`写入 pyright 失败：${(e as Error).message}`);
     }
   }
-
   private async readLoop(gen: number): Promise<void> {
     const stream = this.proc?.stdout as ReadableStream<Uint8Array> | undefined;
     if (!stream) return;
@@ -295,7 +255,6 @@ class LspSession {
       }
     }
   }
-
   private async errLoop(gen: number): Promise<void> {
     const stream = this.proc?.stderr as ReadableStream<Uint8Array> | undefined;
     if (!stream) return;
@@ -321,7 +280,6 @@ class LspSession {
       }
     }
   }
-
   private dispatch(msg: Dict): void {
     // 服务端发来的请求：必须回应，否则 pyright 会一直等
     if (msg["method"] && msg["id"] !== undefined) {
@@ -343,8 +301,7 @@ class LspSession {
       const key = diagKey(p["uri"]);
       if (key) {
         this.diags.set(key, {
-          version: intOf(p["version"], 0),
-          items: Array.isArray(p["diagnostics"]) ? p["diagnostics"] as unknown[] : [],
+          version: intOf(p["version"], 0), items: Array.isArray(p["diagnostics"]) ? p["diagnostics"] as unknown[] : [],
           at: Date.now() / 1000,
         });
       }
@@ -365,7 +322,6 @@ class LspSession {
     }
     slot.resolve(msg["result"]);
   }
-
   request(method: string, params: unknown, timeout = REQ_TIMEOUT): Promise<unknown> {
     if (!this.alive()) {
       const tail = this.stderr.length ? `：${this.stderr[this.stderr.length - 1]}` : "";
@@ -397,46 +353,27 @@ class LspSession {
       return v;
     });
   }
-
   private notify(method: string, params: unknown): void {
     this.send({ jsonrpc: "2.0", method, params });
   }
-
   // ---- 初始化 ----
-
   private async initialize(): Promise<void> {
     const rootUri = uriOf(this.root);
     await this.request("initialize", {
-      processId: process.pid,
-      clientInfo: { name: "galgame-monster" },
-      rootPath: this.root,
-      rootUri,
-      capabilities: {
+      processId: process.pid, clientInfo: { name: "galgame-monster" }, rootPath: this.root, rootUri, capabilities: {
         textDocument: {
-          synchronization: { dynamicRegistration: false, didSave: false },
-          publishDiagnostics: { relatedInformation: true },
-          definition: { linkSupport: false },
-          references: {},
-          rename: { prepareSupport: false },
-        },
-        workspace: { workspaceFolders: true, applyEdit: false },
-      },
-      workspaceFolders: [{
-        uri: rootUri,
-        name: basename(this.root) || "workspace",
-      }],
-      initializationOptions: {
-        exclude: EXCLUDE,
-        typeCheckingMode: "basic",
-        autoSearchPaths: true,
-        useLibraryCodeForTypes: true,
+          synchronization: { dynamicRegistration: false, didSave: false }, publishDiagnostics: { relatedInformation: true },
+          definition: { linkSupport: false }, references: {}, rename: { prepareSupport: false },
+        }, workspace: { workspaceFolders: true, applyEdit: false },
+      }, workspaceFolders: [{
+        uri: rootUri, name: basename(this.root) || "workspace",
+      }], initializationOptions: {
+        exclude: EXCLUDE, typeCheckingMode: "basic", autoSearchPaths: true, useLibraryCodeForTypes: true,
       },
     }, START_TIMEOUT);
     this.notify("initialized", {});
   }
-
   // ---- 文档同步 ----
-
   async sync(absPathIn: string): Promise<[string, number]> {
     const absPath = resolve(absPathIn);
     let text: string;
@@ -458,14 +395,12 @@ class LspSession {
     if (old.text !== text) {
       version += 1;
       this.notify("textDocument/didChange", {
-        textDocument: { uri, version },
-        contentChanges: [{ text }],
+        textDocument: { uri, version }, contentChanges: [{ text }],
       });
       this.docs.set(absPath, { version, text });
     }
     return [uri, version];
   }
-
   async waitDiagnostics(uri: string, version: number, wait = DIAG_WAIT): Promise<DiagEntry> {
     const key = diagKey(uri);
     const deadline = Date.now() / 1000 + wait;
@@ -482,13 +417,10 @@ class LspSession {
     return this.diags.get(key) ?? { version: 0, items: [], at: 0 };
   }
 }
-
 // ---------------------------------------------------------------- 会话管理
-
 const SESSIONS = new Map<string, LspSession>();
 /** 同一沙箱并发创建会话时合并成一次启动，避免两个 pyright 抢同一个 key。 */
 const STARTING = new Map<string, Promise<LspSession>>();
-
 /** 取（必要时创建）某个沙箱的会话。 */
 export async function session(rootIn: string, restart = false): Promise<LspSession> {
   const root = resolve(rootIn || "");
@@ -531,7 +463,6 @@ export async function session(rootIn: string, restart = false): Promise<LspSessi
     if (STARTING.get(root) === task) STARTING.delete(root);
   }
 }
-
 /** 退出时清理（测试里也用它，避免留下 node 进程）。 */
 export function shutdown(): void {
   const items = [...SESSIONS.values()];
@@ -539,7 +470,6 @@ export function shutdown(): void {
   STARTING.clear();
   for (const s of items) s.stop();
 }
-
 // 进程正常退出时顺手收掉 pyright；SIGKILL / 崩溃无法执行到这里，
 // 由 stop() 里的 taskkill /T 在可控路径上兜底。
 process.once("exit", () => {
@@ -549,15 +479,12 @@ process.once("exit", () => {
     /* 退出阶段不再抛错 */
   }
 });
-
 // ---------------------------------------------------------------- 结果整理
-
 interface Loc {
   rel: string;
   line: number;
   col: number;
 }
-
 function relOf(root: string, absPath: string): string {
   const r = realPath(root);
   const p = realPath(absPath);
@@ -565,7 +492,6 @@ function relOf(root: string, absPath: string): string {
   if (p.startsWith(r + sep)) return p.slice(r.length + 1).replace(/\\/g, "/");
   return absPath.replace(/\\/g, "/");
 }
-
 /** definition / references 的返回值统一成 [{rel,line,col}]（0 基）。 */
 function collectLocations(root: string, result: unknown): Loc[] {
   if (!result) return [];
@@ -577,41 +503,33 @@ function collectLocations(root: string, result: unknown): Loc[] {
     let loc: Dict = row;
     if (row["targetUri"]) {
       loc = {
-        uri: row["targetUri"],
-        range: row["targetSelectionRange"] ?? row["targetRange"],
+        uri: row["targetUri"], range: row["targetSelectionRange"] ?? row["targetRange"],
       };
     }
     const abs = pathOf(loc["uri"]);
     if (!abs) continue;
     const start = (((loc["range"] as Dict | undefined) ?? {})["start"] as Dict | undefined) ?? {};
     out.push({
-      rel: relOf(root, abs),
-      line: intOf(start["line"], 0),
-      col: intOf(start["character"], 0),
+      rel: relOf(root, abs), line: intOf(start["line"], 0), col: intOf(start["character"], 0),
     });
   }
   return out;
 }
-
 function markupText(contents: unknown): string {
   if (typeof contents === "string") return contents;
   if (contents && typeof contents === "object" && !Array.isArray(contents)) {
     const row = contents as Dict;
     return String(row["value"] ?? row["text"] ?? "");
   }
-  if (Array.isArray(contents)) {
-    return contents.map(markupText).filter(Boolean).join("\n");
-  }
+  if (Array.isArray(contents)) return contents.map(markupText).filter(Boolean).join("\n");
   return "";
 }
-
 interface FlatSymbol {
   depth: number;
   name: string;
   detail: string;
   line: number;
 }
-
 function flatSymbols(items: unknown, depth = 0, out: FlatSymbol[] = []): FlatSymbol[] {
   if (!Array.isArray(items)) return out;
   for (const it of items) {
@@ -621,14 +539,12 @@ function flatSymbols(items: unknown, depth = 0, out: FlatSymbol[] = []): FlatSym
       ?? (((row["location"] as Dict | undefined) ?? {})["range"] as Dict | undefined) ?? {};
     const line = intOf(((rng["start"] as Dict | undefined) ?? {})["line"], 0) + 1;
     out.push({
-      depth, name: String(row["name"] ?? ""),
-      detail: String(row["detail"] ?? ""), line,
+      depth, name: String(row["name"] ?? ""), detail: String(row["detail"] ?? ""), line,
     });
     flatSymbols(row["children"], depth + 1, out);
   }
   return out;
 }
-
 function splitLinesKeepEnds(text: string): string[] {
   const out: string[] = [];
   let start = 0;
@@ -641,7 +557,6 @@ function splitLinesKeepEnds(text: string): string[] {
   if (start < text.length) out.push(text.slice(start));
   return out;
 }
-
 /** 把 WorkspaceEdit 落到「每个文件的新内容」。返回 [files, 改动处数]。 */
 function workspaceEdit(res: Dict, root: string): [Array<Dict>, number] {
   const editsByFile = new Map<string, Dict[]>();
@@ -660,7 +575,6 @@ function workspaceEdit(res: Dict, root: string): [Array<Dict>, number] {
     list.push(...(Array.isArray(ch["edits"]) ? ch["edits"] as Dict[] : []));
     editsByFile.set(uri, list);
   }
-
   const rootReal = realPath(root);
   const files: Dict[] = [];
   let total = 0;
@@ -705,7 +619,6 @@ function workspaceEdit(res: Dict, root: string): [Array<Dict>, number] {
   }
   return [files, total];
 }
-
 function nameUsedElsewhere(root: string, absPath: string, symbol: string): boolean {
   if (!symbol) return false;
   const pat = new RegExp(`\\b${symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
@@ -731,9 +644,7 @@ function nameUsedElsewhere(root: string, absPath: string, symbol: string): boole
       if (![".py", ".pyi"].includes(extname(ent.name).toLowerCase())) continue;
       try {
         const size = statSync(full).size;
-        if (size > 0 && size <= MAX_FILE_BYTES && pat.test(readText(full))) {
-          return true;
-        }
+        if (size > 0 && size <= MAX_FILE_BYTES && pat.test(readText(full))) return true;
       } catch {
         continue;
       }
@@ -743,15 +654,9 @@ function nameUsedElsewhere(root: string, absPath: string, symbol: string): boole
   }
   return false;
 }
-
 // ---------------------------------------------------------------- 结构化接口
-
 /** 单文件诊断 → [items, error]；items 带 Monaco severity（8 错误 / 4 警告）。 */
-export async function diagnosticsItems(
-  root: string,
-  path: string,
-  wait = DIAG_WAIT,
-  limit = MAX_DIAG_ITEMS,
+export async function diagnosticsItems(root: string, path: string, wait = DIAG_WAIT, limit = MAX_DIAG_ITEMS,
 ): Promise<[Dict[], string]> {
   const abs = resolve(path);
   if (!existsSync(abs) || !statSync(abs).isFile()) {
@@ -779,18 +684,13 @@ export async function diagnosticsItems(
     const line0 = intOf(st["line"], 0);
     const char0 = intOf(st["character"], 0);
     out.push({
-      line: line0, col: char0,
-      endLine: intOf(en["line"], line0),
-      endCol: intOf(en["character"], char0 + 1),
-      severity: sev === 1 ? 8 : 4,
-      message: String(row["message"] ?? "").replace(/\n/g, " "),
-      code,
+      line: line0, col: char0, endLine: intOf(en["line"], line0), endCol: intOf(en["character"], char0 + 1),
+      severity: sev === 1 ? 8 : 4, message: String(row["message"] ?? "").replace(/\n/g, " "), code,
     });
     if (out.length >= limit) break;
   }
   return [out, ""];
 }
-
 /** 文件内符号（大纲）→ [items, error]；items = {name, detail, line, depth}。 */
 export async function symbolItems(root: string, path: string): Promise<[Dict[], string]> {
   const abs = resolve(path);
@@ -809,19 +709,11 @@ export async function symbolItems(root: string, path: string): Promise<[Dict[], 
     name: x.name, detail: x.detail, line: x.line, depth: x.depth,
   })), ""];
 }
-
 /** 定义 / 引用 / 实现 → [items, error]；items = {path, line, col}（1 基）。 */
-export async function gotoItems(
-  root: string,
-  kind: string,
-  path: string,
-  line: unknown,
-  char: unknown = 0,
-  symbol = "",
+export async function gotoItems(root: string, kind: string, path: string, line: unknown, char: unknown = 0, symbol = "",
 ): Promise<[Dict[], string]> {
   const methods: Record<string, string> = {
-    definition: "textDocument/definition",
-    references: "textDocument/references",
+    definition: "textDocument/definition", references: "textDocument/references",
     implementation: "textDocument/implementation",
   };
   const method = methods[String(kind || "definition").trim().toLowerCase()];
@@ -836,8 +728,7 @@ export async function gotoItems(
     const s = await session(root);
     const [uri] = await s.sync(abs);
     const params: Dict = {
-      textDocument: { uri },
-      position: { line: line0, character: char0 },
+      textDocument: { uri }, position: { line: line0, character: char0 },
     };
     if (method.endsWith("/references")) params["context"] = { includeDeclaration: true };
     res = await s.request(method, params);
@@ -848,16 +739,9 @@ export async function gotoItems(
     path: l.rel, line: l.line + 1, col: l.col + 1,
   })), ""];
 }
-
 /** 调用链：incoming = 谁调用了它 / outgoing = 它调用了谁（对齐 Python call_hierarchy）。 */
-export async function callsText(
-  root: string,
-  path: string,
-  line: unknown,
-  char: unknown = 0,
-  symbol = "",
-  direction = "incoming",
-): Promise<[string, string]> {
+export async function callsText(root: string, path: string, line: unknown, char: unknown = 0, symbol = "",
+  direction = "incoming",): Promise<[string, string]> {
   const abs = resolve(path);
   if (!existsSync(abs) || !statSync(abs).isFile()) {
     return [`❌ 文件不存在：${relOf(root, abs)}`, ""];
@@ -870,18 +754,12 @@ export async function callsText(
     const s = await session(root);
     const [uri] = await s.sync(abs);
     const pre = await s.request("textDocument/prepareCallHierarchy", {
-      textDocument: { uri },
-      position: { line: line0, character: char0 },
+      textDocument: { uri }, position: { line: line0, character: char0 },
     });
     const arr = Array.isArray(pre) ? pre : [];
-    if (!arr.length || !arr[0] || typeof arr[0] !== "object") {
-      return ["该位置不是函数 / 方法，拿不到调用层级。", ""];
-    }
+    if (!arr.length || !arr[0] || typeof arr[0] !== "object") return ["该位置不是函数 / 方法，拿不到调用层级。", ""];
     item = arr[0] as Dict;
-    const res = await s.request(
-      outgoing ? "callHierarchy/outgoingCalls" : "callHierarchy/incomingCalls",
-      { item },
-    );
+    const res = await s.request(outgoing ? "callHierarchy/outgoingCalls" : "callHierarchy/incomingCalls", { item },);
     for (const raw of (Array.isArray(res) ? res : []).slice(0, MAX_SYMBOLS)) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const call = raw as Dict;
@@ -891,18 +769,14 @@ export async function callsText(
       const start = (range?.["start"] ?? {}) as Dict;
       const target = pathOf(node["uri"]);
       rows.push({
-        name: String(node["name"] ?? "?"),
-        rel: target ? relOf(root, target) : "?",
-        line: (Number(start["line"]) || 0) + 1,
+        name: String(node["name"] ?? "?"), rel: target ? relOf(root, target) : "?", line: (Number(start["line"]) || 0) + 1,
         hits: Array.isArray(call["fromRanges"]) ? (call["fromRanges"] as unknown[]).length : 0,
       });
     }
   } catch (e) {
     return [`❌ ${(e as Error).message}`, ""];
   }
-  if (!rows.length) {
-    return [outgoing ? "没有被调用的函数。" : "没有调用者。", ""];
-  }
+  if (!rows.length) return [outgoing ? "没有被调用的函数。" : "没有调用者。", ""];
   const title = outgoing ? "下游调用" : "调用者";
   const lines = [
     `${relOf(root, abs)}「${symbol || String(item["name"] ?? "?")}」的${title}（${rows.length} 个）：`,
@@ -912,14 +786,8 @@ export async function callsText(
   }
   return [lines.join("\n"), ""];
 }
-
 /** 悬停内容（纯文本）→ [text, error]。 */
-export async function hoverText(
-  root: string,
-  path: string,
-  line: unknown,
-  char: unknown = 0,
-  symbol = "",
+export async function hoverText(root: string, path: string, line: unknown, char: unknown = 0, symbol = "",
 ): Promise<[string, string]> {
   const abs = resolve(path);
   if (!existsSync(abs) || !statSync(abs).isFile()) {
@@ -931,22 +799,15 @@ export async function hoverText(
     const s = await session(root);
     const [uri] = await s.sync(abs);
     res = await s.request("textDocument/hover", {
-      textDocument: { uri },
-      position: { line: line0, character: char0 },
+      textDocument: { uri }, position: { line: line0, character: char0 },
     });
   } catch (e) {
     return ["", (e as Error).message];
   }
   return [markupText(((res as Dict | undefined) ?? {})["contents"]).trim().slice(0, 4000), ""];
 }
-
 /** 向 pyright 要一份 WorkspaceEdit，换成「每个文件的新内容」。 */
-export async function renamePlan(
-  root: string,
-  path: string,
-  line: unknown,
-  symbol: string,
-  newNameIn: unknown,
+export async function renamePlan(root: string, path: string, line: unknown, symbol: string, newNameIn: unknown,
 ): Promise<[Dict[] | null, string]> {
   const newName = String(newNameIn ?? "").trim();
   if (!newName) return [null, "❌ 缺少 new_name"];
@@ -961,16 +822,11 @@ export async function renamePlan(
     const s = await session(root);
     const [uri] = await s.sync(abs);
     const params = {
-      textDocument: { uri },
-      position: { line: line0, character: char0 },
-      newName,
+      textDocument: { uri }, position: { line: line0, character: char0 }, newName,
     };
     const res = await s.request("textDocument/rename", params);
-    if (!res) {
-      return [null, "pyright 没有给出重命名方案（符号可能无法重命名，或不是可重命名的标识符）"];
-    }
+    if (!res) return [null, "pyright 没有给出重命名方案（符号可能无法重命名，或不是可重命名的标识符）"];
     [files, total] = workspaceEdit(res as Dict, root);
-
     // 首次索引是后台跑的：只改到当前文件、别的文件又出现过这个名字时，等一次再要
     if (files.length <= 1 && nameUsedElsewhere(root, abs, symbol)) {
       await Bun.sleep(900);
@@ -994,7 +850,6 @@ export async function renamePlan(
   const lines = keyLinesNote(symbol, newName, files, total);
   return [files, lines];
 }
-
 function keyLinesNote(symbol: string, newName: string, files: Dict[], total: number): string {
   const out = [`重命名「${symbol || "?"}」→「${newName}」：${files.length} 个文件、${total} 处改动`];
   for (const f of files) {
@@ -1004,7 +859,6 @@ function keyLinesNote(symbol: string, newName: string, files: Dict[], total: num
   }
   return out.join("\n");
 }
-
 // 供 route 展示「每个文件改了几行」
 export function changedLines(file: Dict): number {
   const oldLines = String(file["old"] ?? "").split("\n");
@@ -1014,4 +868,3 @@ export function changedLines(file: Dict): number {
   for (let i = 0; i < n; i += 1) if (oldLines[i] !== newLines[i]) diff += 1;
   return diff + Math.abs(oldLines.length - newLines.length);
 }
-

@@ -5,9 +5,7 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { testServer } from "../domain/mcpTest.ts";
-
 type Dict = Record<string, unknown>;
-
 route("/api/mcp/test")(async (h) => {
   const body = await h.body();
   const raw = body["server"];

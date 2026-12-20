@@ -4,13 +4,10 @@
  */
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-
 const NAME_MAX = 60;
 const AUDIO_EXT = [".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac",
   ".wma", ".amr", ".opus", ".aiff", ".aif", ".ape"];
-
 type Dict = Record<string, unknown>;
-
 /** 附件 id：由落盘文件名派生（非 ASCII 名退回 sha1 前 12 位）。 */
 export function attId(name: unknown): string {
   const base = basename(String(name ?? ""));
@@ -20,25 +17,20 @@ export function attId(name: unknown): string {
   if (clean.length >= 6) return "att_" + clean.slice(0, 12);
   return "att_" + createHash("sha1").update(stem, "utf8").digest("hex").slice(0, 12);
 }
-
 export function isAudioAtt(name: unknown, mime: unknown = ""): boolean {
   if (String(mime ?? "").toLowerCase().startsWith("audio/")) return true;
   return AUDIO_EXT.some((ext) => String(name ?? "").toLowerCase().endsWith(ext));
 }
-
 interface AttItem {
   id: string;
   kind: "image" | "doc";
   name: string;
 }
-
 function fromMessage(msg: Dict): AttItem[] {
   if (msg["role"] !== "user") return [];
   const out: AttItem[] = [];
   let imgs = msg["images"];
-  if (!Array.isArray(imgs) || !imgs.length) {
-    imgs = msg["image"] && typeof msg["image"] === "object" ? [msg["image"]] : [];
-  }
+  if (!Array.isArray(imgs) || !imgs.length) imgs = msg["image"] && typeof msg["image"] === "object" ? [msg["image"]] : [];
   for (const im of imgs as unknown[]) {
     if (!im || typeof im !== "object" || Array.isArray(im)) continue;
     const row = im as Dict;
@@ -65,7 +57,6 @@ function fromMessage(msg: Dict): AttItem[] {
   }
   return out;
 }
-
 /** 历史消息里的一行紧凑附件引用；没有附件返回空串。 */
 export function refLine(msg: unknown): string {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return "";

@@ -15,16 +15,12 @@ import { basename, dirname, join, resolve } from "node:path";
 import { describeShot } from "./vision.ts";
 import { renderHeadless } from "./headlessPage.ts";
 import { isDict, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 // 常见安装位置；GAL_EDGE 环境变量可覆盖（自定义路径 / 换 Chrome）
-const EDGE_CANDIDATES = [
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+const EDGE_CANDIDATES = ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-];
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe", ];
 const DEFAULT_VIEWPORT: [number, number] = [1280, 800];
 const MIN_W = 320;
 const MIN_H = 240; // 比手机还窄的视口没有参考价值
@@ -34,7 +30,6 @@ const WAIT_MS = 400; // 页面 load 之后再等这么久，让首屏动画 / �
 const MAX_ELEMENTS = 3000; // 只扫前这么多节点，避免大页面把自检拖到几十秒
 const MAX_LOGS = 10;
 const PROBE_ID = "__probe";
-
 // ---------------------------------------------------------------- 探针脚本
 // 注入在 <head> 之后：尽早接管 console/error，才能抓到页面自己的报错。
 const PROBE_HEAD = String.raw`
@@ -62,7 +57,6 @@ const PROBE_HEAD = String.raw`
 })();
 </script>
 `;
-
 // 注入在 </body> 之前：load 之后统一采集，结果序列化进 DOM（--dump-dom 才读得到）。
 const PROBE_TAIL = String.raw`
 <script>
@@ -185,23 +179,18 @@ const PROBE_TAIL = String.raw`
 })();
 </script>
 `;
-
 // ---------------------------------------------------------------- 小工具
-
 function asList(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return v === null || v === undefined ? [] : [v];
 }
-
 function toInt(v: unknown): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
-
 // ============================================================
 // 1. 环境与参数
 // ============================================================
-
 /** 找一个可用的 Chromium 内核浏览器；找不到返回空串。 */
 export function edgePath(): string {
   const env = String(process.env.GAL_EDGE ?? "").trim();
@@ -211,7 +200,6 @@ export function edgePath(): string {
   }
   return "";
 }
-
 /** 把 "1280x800" / "1280,800" / null 收敛成 [w, h]，并夹到安全范围。 */
 export function parseViewport(spec: unknown): [number, number] {
   const m = /^\s*(\d{2,5})\s*[xX,，*]\s*(\d{2,5})\s*$/.exec(String(spec ?? ""));
@@ -220,11 +208,9 @@ export function parseViewport(spec: unknown): [number, number] {
   const h = Math.max(MIN_H, Math.min(MAX_H, Number(m[2])));
   return [w, h];
 }
-
 // ============================================================
 // 2. HTML 注入
 // ============================================================
-
 function decodeStrict(raw: Uint8Array, enc: "utf-8" | "gbk"): string | null {
   try {
     return new TextDecoder(enc, { fatal: true }).decode(raw);
@@ -232,7 +218,6 @@ function decodeStrict(raw: Uint8Array, enc: "utf-8" | "gbk"): string | null {
     return null;
   }
 }
-
 /** 读源码并统一成 UTF-8：dump-dom 的序列化结果按 UTF-8 解码。 */
 function readHtml(path: string): string {
   const raw = readFileSync(path);
@@ -242,7 +227,6 @@ function readHtml(path: string): string {
   }
   return new TextDecoder("utf-8").decode(raw);
 }
-
 /** 注入 <base>（副本在临时目录，相对资源要指回原目录）与探针脚本。 */
 export function injectProbe(text: unknown, baseDir: string): string {
   let out = String(text ?? "");
@@ -260,7 +244,6 @@ export function injectProbe(text: unknown, baseDir: string): string {
   else out += PROBE_TAIL;
   return out;
 }
-
 /** 目录 → file:/// URI（处理盘符、空格与非 ASCII）。 */
 export function dirUri(path: unknown): string {
   let p = resolve(String(path ?? "")).replace(/\\/g, "/");
@@ -277,11 +260,9 @@ export function dirUri(path: unknown): string {
   }
   return "file://" + out.join("");
 }
-
 // ============================================================
 // 3. 启动浏览器 / 读回结果
 // ============================================================
-
 export interface RunResult {
   stdout: Buffer;
   stderr: Buffer;
@@ -289,7 +270,6 @@ export interface RunResult {
   timedOut: boolean;
   error: string;
 }
-
 /** 跑一次浏览器；Windows 下不弹控制台窗口。 */
 export function runBrowser(edge: string, args: string[], timeoutSec: number): Promise<RunResult> {
   return new Promise((resolvePromise) => {
@@ -305,8 +285,7 @@ export function runBrowser(edge: string, args: string[], timeoutSec: number): Pr
       child = spawn(edge, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
       done({
-        stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
-        code: null, timedOut: false, error: (e as Error).message,
+        stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: null, timedOut: false, error: (e as Error).message,
       });
       return;
     }
@@ -325,31 +304,25 @@ export function runBrowser(edge: string, args: string[], timeoutSec: number): Pr
     child.on("error", (e: Error) => {
       clearTimeout(timer);
       done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err),
-        code: null, timedOut, error: e.message,
+        stdout: Buffer.concat(out), stderr: Buffer.concat(err), code: null, timedOut, error: e.message,
       });
     });
     child.on("close", (code: number | null) => {
       clearTimeout(timer);
       done({
-        stdout: Buffer.concat(out), stderr: Buffer.concat(err),
-        code, timedOut, error: "",
+        stdout: Buffer.concat(out), stderr: Buffer.concat(err), code, timedOut, error: "",
       });
     });
   });
 }
-
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
 };
-
 /** 近似 html.unescape：dump-dom 只会转义 & < > 等少数实体。 */
 export function htmlUnescape(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (m, ent: string) => {
     try {
-      if (ent.startsWith("#x") || ent.startsWith("#X")) {
-        return String.fromCodePoint(parseInt(ent.slice(2), 16));
-      }
+      if (ent.startsWith("#x") || ent.startsWith("#X")) return String.fromCodePoint(parseInt(ent.slice(2), 16));
       if (ent.startsWith("#")) return String.fromCodePoint(parseInt(ent.slice(1), 10));
     } catch {
       return m;
@@ -357,7 +330,6 @@ export function htmlUnescape(text: string): string {
     return NAMED_ENTITIES[ent.toLowerCase()] ?? m;
   });
 }
-
 /**
  * 从 dump-dom 结果里取出探针 JSON；没有就返回 null。
  *
@@ -376,24 +348,19 @@ export function extractProbe(dom: unknown): Dict | null {
     return null;
   }
 }
-
 interface DumpResult {
   dom: string;
   err: string;
   timedOut: boolean;
 }
-
 /** --dump-dom 取 DOM。NOTE 43.58 记录过它偶发空输出，所以失败重试一次（换 profile）。 */
-async function dumpDom(
-  edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+async function dumpDom(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<DumpResult> {
-  const args = [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,
     `--window-size=${vw},${vh}`,
     `--virtual-time-budget=${WAIT_MS + 2100}`,
-    "--dump-dom", url,
-  ];
+    "--dump-dom", url, ];
   let dom = "";
   let err = "";
   for (let i = 0; i < 2; i += 1) {
@@ -405,19 +372,14 @@ async function dumpDom(
   }
   return { dom, err, timedOut: false };
 }
-
 /** --screenshot 截一张图（对齐 Python webprobe._shot）；失败返回空串。 */
-async function captureShot(
-  edge: string, url: string, profile: string, vw: number, vh: number,
-  png: string, timeout: number,
+async function captureShot(edge: string, url: string, profile: string, vw: number, vh: number, png: string, timeout: number,
 ): Promise<string> {
-  const args = [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,
     `--window-size=${vw},${vh}`,
     `--virtual-time-budget=${WAIT_MS + 2100}`,
-    "--screenshot=" + png, url,
-  ];
+    "--screenshot=" + png, url, ];
   await runBrowser(edge, args, timeout);
   try {
     return statSync(png).size > 0 ? readFileSync(png).toString("base64") : "";
@@ -425,15 +387,11 @@ async function captureShot(
     return "";
   }
 }
-
 // ============================================================
 // 4. 报告
 // ============================================================
-
 /** 把探针 JSON 翻成人话。纯函数，便于测试。 */
-export function formatReport(
-  data: unknown, name: string, viewport: [number, number], extra = "",
-): string {
+export function formatReport(data: unknown, name: string, viewport: [number, number], extra = "",): string {
   const d = isDict(data) ? data : {};
   const [vw, vh] = viewport;
   const cnt = isDict(d["counts"]) ? d["counts"] : {};
@@ -466,25 +424,19 @@ export function formatReport(
   lines.push("提示：这是无头浏览器的确定性检查；配色是否好看、动效手感仍需人看。");
   return lines.join("\n");
 }
-
 // ============================================================
 // 5. 对外入口
 // ============================================================
-
 /**
  * 对沙箱里的一个 HTML 做渲染自检，返回给模型看的文本。
  *
  * screenshot=true：额外用 --screenshot 截图并交给视觉模型描述；
  * shotSink 传入时把截图落盘（返回相对路径），报告末尾附「截图：<路径>」。
  */
-export async function check(
-  absPath: unknown, viewport: unknown = null, screenshot = false, timeout = 90,
-  shotSink?: (b64: string) => string,
-): Promise<string> {
+export async function check(absPath: unknown, viewport: unknown = null, screenshot = false, timeout = 90,
+  shotSink?: (b64: string) => string,): Promise<string> {
   const edge = edgePath();
-  if (!edge) {
-    return "❌ 没找到 Edge / Chrome，无法做渲染自检。可以设环境变量 GAL_EDGE 指向浏览器可执行文件。";
-  }
+  if (!edge) return "❌ 没找到 Edge / Chrome，无法做渲染自检。可以设环境变量 GAL_EDGE 指向浏览器可执行文件。";
   const path = String(absPath ?? "");
   if (!isFile(path)) return `❌ 文件不存在：${path}`;
   if (!/\.(html|htm)$/i.test(path)) {
@@ -506,8 +458,7 @@ export async function check(
       const r = await renderHeadless({
         url, width: vw, height: vh, mobile: vw < 500,
         selector: `#${PROBE_ID}`, waitMs: WAIT_MS + 80,
-        waitTimeoutMs: Math.min(12000, timeout * 1000),
-        screenshot, timeoutSec: timeout,
+        waitTimeoutMs: Math.min(12000, timeout * 1000), screenshot, timeoutSec: timeout,
       });
       if (r.dataText.trim()) {
         try {
@@ -523,9 +474,7 @@ export async function check(
     }
     // 桌面视口 CDP 不可用时回退 CLI；窄视口不能用 CLI 的失真宽度冒充 390。
     if (data === null && vw >= 500) {
-      const { dom, err, timedOut } = await dumpDom(
-        edge, url, join(work, "prof"), vw, vh, timeout,
-      );
+      const { dom, err, timedOut } = await dumpDom(edge, url, join(work, "prof"), vw, vh, timeout,);
       if (timedOut) {
         return `❌ 渲染超时（${timeout} 秒）：页面可能有死循环或一直在等网络资源。`;
       }
@@ -537,8 +486,7 @@ export async function check(
           + `可先自己用浏览器打开 ${name} 看是否正常，或稍后重试。`;
       }
       if (screenshot) {
-        shotB64 = await captureShot(edge, url, join(work, "shotprof"), vw, vh,
-          join(work, "shot.png"), timeout);
+        shotB64 = await captureShot(edge, url, join(work, "shotprof"), vw, vh, join(work, "shot.png"), timeout);
       }
     }
     if (data === null) {

@@ -6,15 +6,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  statSync,
-  unlinkSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -25,13 +17,10 @@ import { redactHtml } from "./redact.ts";
 import * as pkg from "./package.ts";
 import { htmlToPng } from "./image.ts";
 import { compactStamp } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const SHARE_DIR = resolve(DATA_DIR, "shares");
 const IMPORT_DIR = join(SHARE_DIR, "imported");
 const LEGACY_EXPORT_DIR = join(SHARE_DIR, "exports");
-
 function downloadsDir(): string {
   const home = homedir();
   for (const name of ["Downloads", "下载"]) {
@@ -44,24 +33,19 @@ function downloadsDir(): string {
   }
   return home;
 }
-
 const DEFAULT_EXPORT_DIR = join(downloadsDir(), "Galgame Monster 分享");
 export const EXPORT_DIR = DEFAULT_EXPORT_DIR;
-
 const MAX_HTML = 8 * 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_\-]{6,40}$/;
 export const EXPORT_RE = /^sh_[a-f0-9]{8,16}\.(?:html|png|gmshare)$/;
 const TITLE_RE = /<title[^>]*>([\s\S]{0,200}?)<\/title>/i;
 const EXT_OF: Record<string, string> = { html: ".html", png: ".png", package: ".gmshare" };
-
 function stampDate(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
-
 // ---------------- 旧版：本机预览页 ----------------
-
 /** 写入一个本机预览页；内容不像 HTML 时返回 null。 */
 export function save(html: unknown, title = ""): Dict | null {
   const s = sanitize(String(html ?? ""));
@@ -74,7 +58,6 @@ export function save(html: unknown, title = ""): Dict | null {
   writeFileSync(path, s, "utf8");
   return { id: sid, path, title: String(title ?? "").slice(0, 80), created_at: Date.now() / 1000 };
 }
-
 /** 按 id（可带 .html）读回分享页字节；非法 id / 不存在返回 null。 */
 export function read(name: unknown): Uint8Array | null {
   let base = String(name ?? "");
@@ -86,9 +69,7 @@ export function read(name: unknown): Uint8Array | null {
     return null;
   }
 }
-
 // ---------------- 预览 / 导出 / 管理 ----------------
-
 function titleOf(payload: Dict): string {
   const t = String(payload["title"] ?? "").trim();
   if (t) return t.slice(0, 120);
@@ -96,12 +77,8 @@ function titleOf(payload: Dict): string {
   if (q) return q.split("\n")[0].slice(0, 80);
   return "分享";
 }
-
 /** 返回 {html, report, sections, title}；预览与导出共用同一份。 */
-function buildDocument(
-  payload: Dict,
-  redact = true,
-): { html: string; report: Dict; sections: number; title: string } {
+function buildDocument(payload: Dict, redact = true,): { html: string; report: Dict; sections: number; title: string } {
   const title = titleOf(payload);
   let answer = String(payload["answer_html"] ?? "");
   // sanitize 在 buildHtml 内做；脱敏只处理文本片段
@@ -115,14 +92,12 @@ function buildDocument(
   const [html, sections] = buildHtml(title, payload["question"] ?? "", answer, footer);
   return { html, report: rep, sections, title };
 }
-
 export function preview(payload: Dict): Dict {
   const { html, report, sections, title } = buildDocument(payload);
   return {
     html, report, sections, bytes: Buffer.byteLength(html, "utf8"), title,
   };
 }
-
 function migrateLegacyExports(): void {
   if (resolve(EXPORT_DIR) !== resolve(DEFAULT_EXPORT_DIR)) return;
   let names: string[] = [];
@@ -152,13 +127,11 @@ function migrateLegacyExports(): void {
     /* ignore */
   }
 }
-
 export function ensureExportDir(): string {
   mkdirSync(EXPORT_DIR, { recursive: true });
   migrateLegacyExports();
   return EXPORT_DIR;
 }
-
 /** 按导出名返回绝对路径；非法名 / 文件不存在返回空串。 */
 export function exportPath(name: unknown): string {
   const n = String(name ?? "");
@@ -170,16 +143,13 @@ export function exportPath(name: unknown): string {
     return "";
   }
 }
-
 export function defaultName(fmt = "html"): string {
   return `分享-${compactStamp()}${EXT_OF[fmt] ?? ".html"}`;
 }
-
 /** 系统「另存为」对话框：TS 迁移期不接 GUI，返回 null 让调用方走默认目录。 */
 export function askSavePath(_defaultFile: string, _fmt = "html"): string | null {
   return null;
 }
-
 function saveTarget(path: string, fmt: string): string {
   let target = resolve(String(path));
   const ext = EXT_OF[fmt] ?? ".html";
@@ -188,7 +158,6 @@ function saveTarget(path: string, fmt: string): string {
   if (parent) mkdirSync(parent, { recursive: true });
   return target;
 }
-
 /** 生成产物文件；返回 {ok, name, path, size, kind, report, saved_to?}。 */
 export function exportShare(payload: Dict, fmtIn = "html", savePath = ""): Dict {
   const fmt = String(fmtIn || "html").toLowerCase();
@@ -203,11 +172,8 @@ export function exportShare(payload: Dict, fmtIn = "html", savePath = ""): Dict 
   let size: number;
   if (fmt === "package") {
     const data = pkg.build({
-      title,
-      question: payload["question"] ?? "",
-      answer_html: payload["answer_html"] ?? "",
-      options: payload["options"] ?? {},
-      sections,
+      title, question: payload["question"] ?? "", answer_html: payload["answer_html"] ?? "",
+      options: payload["options"] ?? {}, sections,
     }, html, title, APP_VERSION, outReport, (payload["options"] as Dict) ?? {});
     name = sid + ".gmshare";
     writeFileSync(join(EXPORT_DIR, name), data);
@@ -247,13 +213,11 @@ export function exportShare(payload: Dict, fmtIn = "html", savePath = ""): Dict 
   }
   return result;
 }
-
 function kindOf(name: string): string {
   if (name.endsWith(".png")) return "png";
   if (name.endsWith(".gmshare")) return "package";
   return "html";
 }
-
 export function listExports(limit = 100): Dict[] {
   const out: Dict[] = [];
   let names: string[] = [];
@@ -285,7 +249,6 @@ export function listExports(limit = 100): Dict[] {
   out.sort((a, b) => Number(b["mtime"]) - Number(a["mtime"]));
   return out.slice(0, limit);
 }
-
 export function deleteExport(name: unknown): boolean {
   const n = String(name ?? "");
   if (!EXPORT_RE.test(n)) return false;
@@ -296,7 +259,6 @@ export function deleteExport(name: unknown): boolean {
     return false;
   }
 }
-
 /** 导入 .gmshare（只读预览）；错误抛 Error。 */
 export function importPackage(data: Uint8Array): Dict {
   const item = pkg.read(data);
@@ -305,10 +267,6 @@ export function importPackage(data: Uint8Array): Dict {
   const path = join(IMPORT_DIR, sid + ".html");
   writeFileSync(path, item.preview, "utf8");
   return {
-    ok: true,
-    html: item.preview,
-    manifest: item.manifest ?? {},
-    name: sid + ".html",
-    path,
+    ok: true, html: item.preview, manifest: item.manifest ?? {}, name: sid + ".html", path,
   };
 }

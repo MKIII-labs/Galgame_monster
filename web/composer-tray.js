@@ -6,24 +6,18 @@
    子节点与 ID 全部沿用原实现，这里只做显隐与计数。
    ============================================================ */
 'use strict';
-
 (function () {
   const $ = (sel) => document.querySelector(sel);
   const tray = $('#pending-tray');
   const countEl = $('#pending-count');
   if (!tray) return;
-
-  const GROUPS = [
-    ['附件', ['#attach-thumbs .attach-thumb-wrap', '#attach-docs .attach-doc', '#attach-pastes .attach-paste']],
-    ['引用', ['#ref-bar .quote-chip', '#quote-bar .quote-chip']],
-  ];
-
+  const GROUPS = [['附件', ['#attach-thumbs .attach-thumb-wrap', '#attach-docs .attach-doc', '#attach-pastes .attach-paste']],
+    ['引用', ['#ref-bar .quote-chip', '#quote-bar .quote-chip']], ];
   function countIn(selectors) {
     let n = 0;
     selectors.forEach((sel) => { n += document.querySelectorAll(sel).length; });
     return n;
   }
-
   // 排队消息只有一条时列表是收起的（DOM 里没有 .queue-item），
   // 所以队列条本身可见时按至少 1 条计。
   function queueCount() {
@@ -35,7 +29,6 @@
     const on = other && !other.classList.contains('hidden');
     return cur + (on ? (Number(other.dataset.count) || 1) : 0);
   }
-
   let raf = 0;
   function sync() {
     raf = 0;
@@ -55,20 +48,14 @@
       if (countEl) countEl.textContent = '';
     }
   }
-
   function schedule() {
     if (raf) return;
     raf = requestAnimationFrame(sync);
   }
-
   // 子条目的显隐与增删都由原逻辑直接改 DOM，这里统一观察后重算
   new MutationObserver(schedule).observe(tray, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ['class'],
+    subtree: true, childList: true, attributes: true, attributeFilter: ['class'],
   });
-
   sync();
   window.uiPendingTray = { sync };
 })();

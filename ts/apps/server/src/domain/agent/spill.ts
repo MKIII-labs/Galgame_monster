@@ -7,46 +7,31 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-
 const DEFAULT_KEEP = 400;
 const DEFAULT_MB = 256;
-
 const LOC_RE = /^sp_[0-9a-f]{10}$/;
-
 function spillDir(dataDir?: string): string {
   const d = join(dataDir || DATA_DIR, "spills");
   mkdirSync(d, { recursive: true });
   return d;
 }
-
 function paths(locator: string, dataDir?: string): [string, string] {
   const d = spillDir(dataDir);
   return [join(d, locator + ".txt"), join(d, locator + ".json")];
 }
-
 export function valid(locator: unknown): boolean {
   return LOC_RE.test(String(locator ?? "").trim());
 }
-
 /** 把一份工具结果落盘，返回 locator；失败返回空串。 */
-export function save(
-  sessionId: string,
-  tool: string,
-  text: string,
-  dataDir?: string,
-  keep = DEFAULT_KEEP,
-  maxMb = DEFAULT_MB,
-): string {
+export function save(sessionId: string, tool: string, text: string, dataDir?: string, keep = DEFAULT_KEEP,
+  maxMb = DEFAULT_MB,): string {
   try {
     const body = String(text ?? "");
     const loc = "sp_" + randomBytes(5).toString("hex");
     const [p, m] = paths(loc, dataDir);
     writeFileSync(p, body, { encoding: "utf8" });
     writeFileSync(m, JSON.stringify({
-      tool: String(tool ?? ""),
-      chars: body.length,
-      session: String(sessionId ?? ""),
-      ts: Date.now() / 1000,
+      tool: String(tool ?? ""), chars: body.length, session: String(sessionId ?? ""), ts: Date.now() / 1000,
     }), { encoding: "utf8" });
     gc(dataDir, keep, maxMb);
     return loc;
@@ -55,7 +40,6 @@ export function save(
     return "";
   }
 }
-
 /** 按 locator 取回全文；不存在 / 非法返回 null。 */
 export function load(locator: unknown, dataDir?: string): string | null {
   const loc = String(locator ?? "").trim();
@@ -66,7 +50,6 @@ export function load(locator: unknown, dataDir?: string): string | null {
     return null;
   }
 }
-
 export function meta(locator: unknown, dataDir?: string): Record<string, unknown> | null {
   const loc = String(locator ?? "").trim();
   if (!valid(loc)) return null;
@@ -76,7 +59,6 @@ export function meta(locator: unknown, dataDir?: string): Record<string, unknown
     return null;
   }
 }
-
 /** 挑出报错 / 失败 / 警告行（给落盘预览用）。 */
 export function keyLines(text: string, limit = 20, maxChars = 200): string[] {
   const cap = Math.max(1, Math.min(Math.trunc(limit || 20), 60));
@@ -94,7 +76,6 @@ export function keyLines(text: string, limit = 20, maxChars = 200): string[] {
   }
   return out;
 }
-
 interface SpillHit {
   line: number;
   offset: number;
@@ -102,15 +83,8 @@ interface SpillHit {
   before: string[];
   after: string[];
 }
-
 /** 在超长结果里按行搜索；返回 [命中总数, 命中块]。 */
-export function findOffsets(
-  text: string,
-  query: string,
-  regex = false,
-  ignoreCase = false,
-  context = 2,
-  maxHits = 20,
+export function findOffsets(text: string, query: string, regex = false, ignoreCase = false, context = 2, maxHits = 20,
 ): [number, SpillHit[]] {
   const body = String(text ?? "");
   let q = String(query ?? "");
@@ -150,18 +124,13 @@ export function findOffsets(
     total += 1;
     if (hits.length >= cap) return;
     hits.push({
-      line: i + 1,
-      offset: starts[i] + pos,
-      text: line.trim().slice(0, 300),
-      before: lines.slice(Math.max(0, i - ctx), i)
-        .map((x) => x.replace(/[\r\n]+$/, "").trim().slice(0, 200)),
-      after: lines.slice(i + 1, i + 1 + ctx)
+      line: i + 1, offset: starts[i] + pos, text: line.trim().slice(0, 300), before: lines.slice(Math.max(0, i - ctx), i)
+        .map((x) => x.replace(/[\r\n]+$/, "").trim().slice(0, 200)), after: lines.slice(i + 1, i + 1 + ctx)
         .map((x) => x.replace(/[\r\n]+$/, "").trim().slice(0, 200)),
     });
   });
   return [total, hits];
 }
-
 /** 按最旧优先清理：文件数超过 keep 或总量超过 maxMb。 */
 export function gc(dataDir?: string, keep = DEFAULT_KEEP, maxMb = DEFAULT_MB): void {
   if (keep <= 0 && maxMb <= 0) return;
@@ -185,8 +154,7 @@ export function gc(dataDir?: string, keep = DEFAULT_KEEP, maxMb = DEFAULT_MB): v
     }
   }
   entries.sort((a, b) => a[0] - b[0]);
-  while (entries.length
-    && ((keep > 0 && entries.length > keep)
+  while (entries.length && ((keep > 0 && entries.length > keep)
       || (maxMb > 0 && total > maxMb * 1024 * 1024))) {
     const [, size, p] = entries.shift()!;
     for (const x of [p, p.slice(0, -4) + ".json"]) {

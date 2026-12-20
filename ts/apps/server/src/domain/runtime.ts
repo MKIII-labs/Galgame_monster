@@ -4,16 +4,13 @@
  */
 let MAIN_PORT = 0;
 let SERVER_TOKEN = "";
-
 export function setServerRuntime(port: number, token: string): void {
   MAIN_PORT = Math.trunc(Number(port) || 0);
   SERVER_TOKEN = String(token ?? "");
 }
-
 export function mainPort(): number {
   return MAIN_PORT;
 }
-
 export function serverToken(): string {
   return SERVER_TOKEN;
 }

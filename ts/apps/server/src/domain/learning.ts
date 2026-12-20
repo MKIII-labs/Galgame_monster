@@ -6,9 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RESOURCES_DIR } from "@gm/shared";
-
 const PRESETS_FILE = resolve(RESOURCES_DIR, "learning_presets.json");
-
 const FALLBACK_LEARNING_PROMPT = `你是用户画像的维护者：从对话中持续构建并维护关于这位用户的长期画像。
 - 主动、不遗漏：偏好、禁忌、说话方式、身份背景、长期目标、常用工具与环境都值得记
 - 稳定优先：只记跨对话仍成立的信息；一次性内容不记
@@ -24,7 +22,6 @@ const FALLBACK_LEARNING_PROMPT = `你是用户画像的维护者：从对话中�
 用户说：{user_input}
 AI回复：{ai_reply}
 `;
-
 function loadBuiltinLearningPresets(): Record<string, string> {
   if (!existsSync(PRESETS_FILE)) return {};
   try {
@@ -41,19 +38,16 @@ function loadBuiltinLearningPresets(): Record<string, string> {
   }
   return {};
 }
-
 export function defaultLearningPrompt(): string {
   const presets = loadBuiltinLearningPresets();
   const vals = Object.values(presets);
   return vals.length ? vals[0] : FALLBACK_LEARNING_PROMPT;
 }
-
 interface TemplateVars {
   current_auto?: string;
   user_input?: string;
   ai_reply?: string;
 }
-
 /** 渲染带 {current_auto} {user_input} {ai_reply} 占位符的模板，失败时降级拼接。 */
 export function renderTemplate(tmpl: string, vars: TemplateVars = {}): string {
   const cur = vars.current_auto ?? "";
@@ -62,11 +56,8 @@ export function renderTemplate(tmpl: string, vars: TemplateVars = {}): string {
   const fallback = `${tmpl}\n\n当前已知自动画像：${cur}\n用户说：${user}\nAI回复：${ai}`;
   // Python str.format：先处理 {{ }} 转义，替换已知占位符后仍有孤立的 { } → 非法，走降级
   let t = tmpl.replace(/\{\{/g, "\u0000").replace(/\}\}/g, "\u0001");
-  t = t.split("{current_auto}").join(cur)
-    .split("{user_input}").join(user)
+  t = t.split("{current_auto}").join(cur).split("{user_input}").join(user)
     .split("{ai_reply}").join(ai);
   if (/[{}]/.test(t)) return fallback;
   return t.replace(/\u0000/g, "{").replace(/\u0001/g, "}");
 }
-
-

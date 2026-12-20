@@ -17,23 +17,18 @@ import { relPath, walk } from "./agent/sandbox.ts";
 import { registerUndo } from "./agent/undoStore.ts";
 import type { UndoOp } from "./agent/undoStore.ts";
 import { snap } from "./agent/writeTools.ts";
-
 type Dict = Record<string, unknown>;
-
 export const MAX_FILES = 200;
 const MAX_MATCHES = 2000;
 export const MAX_BYTES = 2 * 1024 * 1024;
 const PREVIEW_PER_FILE = 3;
-
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 /** 编译查找表达式；语法错误由调用方转成 400。 */
 export function buildFindRegex(query: string, regex: boolean, caseSensitive: boolean): RegExp {
   return new RegExp(regex ? query : escapeRegExp(query), caseSensitive ? "g" : "gi");
 }
-
 function preview(text: string, rx: RegExp, replacement: string): Dict[] {
   const out: Dict[] = [];
   const seen = new Set<number>();
@@ -50,15 +45,12 @@ function preview(text: string, rx: RegExp, replacement: string): Dict[] {
     const lineRx = new RegExp(rx.source, rx.flags.includes("i") ? "gi" : "g");
     const after = before.replace(lineRx, () => replacement);
     out.push({
-      line: lineNo,
-      before: before.trim().slice(0, 200),
-      after: after.trim().slice(0, 200),
+      line: lineNo, before: before.trim().slice(0, 200), after: after.trim().slice(0, 200),
     });
     if (out.length >= PREVIEW_PER_FILE) break;
   }
   return out;
 }
-
 function rollback(undoOps: UndoOp[]): void {
   for (const op of [...undoOps].reverse()) {
     if (op.kind !== "restore") continue;
@@ -70,7 +62,6 @@ function rollback(undoOps: UndoOp[]): void {
     }
   }
 }
-
 interface ReplaceOptions {
   sid: string;
   sandbox: string;
@@ -81,14 +72,12 @@ interface ReplaceOptions {
   glob: string;
   dryRun: boolean;
 }
-
 export function replaceInSandbox(opts: ReplaceOptions): Dict {
   const { sid, sandbox } = opts;
   const rx = buildFindRegex(opts.query, opts.regex, opts.caseSensitive);
   const globpat = opts.glob.trim();
   const globRx = globpat ? globToRegex(globpat) : null;
   const [rules, rerr] = loadEffectiveRules(sandbox);
-
   const hits: Array<{ full: string; rp: string; newText: string; n: number; preview: Dict[] }> = [];
   let skipped = 0;
   let total = 0;
@@ -100,9 +89,7 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
       const rp = relPath(sandbox, full);
       if (globRx && !(globRx.test(rp) || globRx.test(fn))) continue;
       // 密钥文件不参与：否则「搜索 + 替换」能把密钥摸出来
-      if (isSecretPath(rp) && !(rerr === "" && matchRules(rules, [rp])[0] === "allow")) {
-        continue;
-      }
+      if (isSecretPath(rp) && !(rerr === "" && matchRules(rules, [rp])[0] === "allow")) continue;
       let raw: Buffer;
       try {
         if (statSync(full).size > MAX_BYTES) {
@@ -134,7 +121,6 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
       hits.push({ full, rp, newText, n, preview: preview(text, rx, opts.replacement) });
     }
   }
-
   const plan = hits.map((h) => ({ path: h.rp, count: h.n, preview: h.preview }));
   const truncated = hits.length >= MAX_FILES || total >= MAX_MATCHES;
   if (opts.dryRun) {
@@ -142,7 +128,6 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
       ok: true, dry_run: true, total, files: plan, skipped, truncated,
     };
   }
-
   const undoOps: UndoOp[] = [];
   const written: Dict[] = [];
   try {

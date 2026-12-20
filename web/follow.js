@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    自动跟随（对话区）
    ------------------------------------------------------------
@@ -18,11 +17,9 @@
    3) 距离近时按时间常数缓动追平；超过一屏直接瞬移，避免跨区域跳转时
       长时间追赶；任何用户输入立即取消动画。
    ============================================================ */
-
 // ---- 兼容旧全局：其他脚本（stream-core / chat）直接读写 ----
 let _followBottom = true;
 const FOLLOW_SLOP = 40;          // 「贴着底」的容差（向上翻多少算离开）
-
 const FOLLOW_DEFAULTS = {
   atBottomSlop: 24,      // 判定「在底部」的像素容差
   resumeSlop: 12,        // 用户向下滚到离底多少像素内，重新吸附
@@ -31,7 +28,6 @@ const FOLLOW_DEFAULTS = {
   quietMs: 72,           // 尺寸变化后忽略 scroll 事件的窗口
   maxStep: 2200,         // 单帧最大位移，防止切回标签页时一步飞出去
 };
-
 /* ------------------------------------------------------------
    通用跟随核心：只负责「位置 / 意图 / 动画」，不认任何业务选择器。
    由 bind() 负责挂 ResizeObserver / MutationObserver。
@@ -39,26 +35,17 @@ const FOLLOW_DEFAULTS = {
 function gmFollowCreate(options) {
   const opt = Object.assign({}, FOLLOW_DEFAULTS, options || {});
   const state = {
-    pinned: opt.pinned !== false,
-    selecting: false,
-    lastTop: 0,
+    pinned: opt.pinned !== false, selecting: false, lastTop: 0,
     lastMaxTop: 0,         // 上一次看到的最大 scrollTop：用来识别「内容变矮导致的回弹」
     expected: [],          // 最近几次程序写入后的 scrollTop（scroll 事件异步回来时比对）
-    quietUntil: 0,
-    raf: 0,
-    lastTs: 0,
-    destroyed: false,
-    bound: false,
+    quietUntil: 0, raf: 0, lastTs: 0, destroyed: false, bound: false,
   };
-
   const box = () => (typeof opt.scrollEl === 'function' ? opt.scrollEl() : opt.scrollEl);
   const maxTop = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
-
   function notify(extra) {
     if (!opt.onChange) return;
     try { opt.onChange(Object.assign({ pinned: state.pinned, state }, extra)); } catch (e) { /* 忽略 */ }
   }
-
   /* 程序滚动统一出口：记账 expectedTop，并把 scroll-behavior 临时改成 auto。
      等 scroll 事件异步回来时，先与记账值比对，避免「自己滚的」被判成用户操作。 */
   function writeTop(top) {
@@ -76,14 +63,11 @@ function gmFollowCreate(options) {
     state.lastTop = el.scrollTop;
     state.lastMaxTop = max;
   }
-
   function stop() {
     if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
     state.lastTs = 0;
   }
-
   function cancel() { stop(); }
-
   function tick(ts) {
     state.raf = 0;
     const el = box();
@@ -115,7 +99,6 @@ function gmFollowCreate(options) {
       state.lastTs = 0;
     }
   }
-
   function follow() {
     if (state.destroyed || !state.pinned || state.selecting) return;
     // 过程目标正在展示（见 _procHold）：暂停自动贴底，避免被下方长正文立刻拽回。
@@ -125,7 +108,6 @@ function gmFollowCreate(options) {
     state.lastTs = 0;
     state.raf = requestAnimationFrame(tick);
   }
-
   function setPinned(on, reason) {
     const next = !!on;
     if (state.pinned === next) {
@@ -136,13 +118,11 @@ function gmFollowCreate(options) {
     if (next) follow(); else stop();
     notify({ reason: reason || '' });
   }
-
   /* 用户明确上翻：立即停动画，锁定跟随，不和用户抢滚动条 */
   function unpin(reason) {
     stop();
     setPinned(false, reason || 'user');
   }
-
   /* 尺寸变化：先记一个静默窗口（这段时间的 scroll 事件不算用户意图），
      再把已经越过底部的 scrollTop 拉回来；跟随中则重新对齐目标。 */
   function noteResize(opts) {
@@ -157,7 +137,6 @@ function gmFollowCreate(options) {
     state.lastTop = el.scrollTop;
     if (!opts || opts.follow !== false) follow();
   }
-
   function noteMutation() {
     // 结构 / 文本变化不设静默窗口：否则流式期间每个 token 都会刷新窗口，
     // 用户拖滚动条 / 键盘翻页产生的 scroll 事件会被一直忽略。
@@ -165,12 +144,10 @@ function gmFollowCreate(options) {
     if (state.selecting) { notify({ reason: 'selection' }); return; }   // 选区中：只刷新按钮状态
     follow();
   }
-
   function report(top) {
     if (!opt.onScroll) return;
     try { opt.onScroll(top, { pinned: state.pinned }); } catch (e) { /* 忽略 */ }
   }
-
   function onScroll() {
     const el = box();
     if (!el) return;
@@ -210,28 +187,23 @@ function gmFollowCreate(options) {
     if (clampLike && state.pinned) follow();
     report(top);
   }
-
   // 内层还有能滚的容器（过程折叠区）：这次滚动属于它，不影响主窗口跟随。
   function innerScroller(target, root) {
     let node = target;
     while (node && node !== root) {
       if (node.nodeType === 1) {
         const oy = getComputedStyle(node).overflowY;
-        if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
-          return node;
-        }
+        if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node;
       }
       node = node.parentElement;
     }
     return null;
   }
-
   function onWheel(e) {
     if (e.deltaY >= 0 || !state.pinned) return;
     if (innerScroller(e.target, box())) return;
     unpin('wheel-up');
   }
-
   let touchY = 0;
   function onTouchStart(e) {
     touchY = e.touches && e.touches[0] ? e.touches[0].clientY : 0;
@@ -242,7 +214,6 @@ function gmFollowCreate(options) {
     touchY = y;
     if (up && state.pinned && !innerScroller(e.target, box())) unpin('touch-up');
   }
-
   function selectionActive() {
     const sel = window.getSelection && window.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
@@ -250,7 +221,6 @@ function gmFollowCreate(options) {
     const node = sel.anchorNode;
     return !!(el && node && el.contains(node));
   }
-
   function onSelectionChange() {
     const active = selectionActive();
     if (active === state.selecting) return;
@@ -260,7 +230,6 @@ function gmFollowCreate(options) {
     // 选区期间位置可能离底很远：让业务侧刷新「回到底部」按钮，但不要把内层步骤拽回底部
     notify({ reason: 'selection' });
   }
-
   function bind() {
     if (state.bound) return;
     const el = box();
@@ -274,7 +243,6 @@ function gmFollowCreate(options) {
     el.addEventListener('touchmove', onTouchMove, { passive: true });
     document.addEventListener('selectionchange', onSelectionChange);
   }
-
   function destroy() {
     state.destroyed = true;
     stop();
@@ -287,16 +255,8 @@ function gmFollowCreate(options) {
     }
     document.removeEventListener('selectionchange', onSelectionChange);
   }
-
   return {
-    get state() { return state; },
-    bind,
-    destroy,
-    follow,
-    cancel,
-    pin() { setPinned(true, 'api'); },
-    unpin,
-    snap() {
+    get state() { return state; }, bind, destroy, follow, cancel, pin() { setPinned(true, 'api'); }, unpin, snap() {
       const el = box();
       if (!el) return;
       stop();
@@ -317,8 +277,7 @@ function gmFollowCreate(options) {
       const start = el.scrollTop;
       const end = maxTop(el);
       const dist = end - start;
-      const reduced = !!(window.matchMedia
-        && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       if (dist <= 1 || reduced) {
         writeTop(end);
         return;
@@ -338,28 +297,17 @@ function gmFollowCreate(options) {
         }
       };
       state.raf = requestAnimationFrame(step);
-    },
-    toBottom(force) { if (force) { this.snap(); } else follow(); },
-    isPinned() { return state.pinned; },
-    isAtBottom(px) {
+    }, toBottom(force) { if (force) { this.snap(); } else follow(); }, isPinned() { return state.pinned; }, isAtBottom(px) {
       const el = box();
       if (!el) return true;
       return maxTop(el) - el.scrollTop <= (px == null ? opt.atBottomSlop : px);
-    },
-    distance() {
+    }, distance() {
       const el = box();
       return el ? maxTop(el) - el.scrollTop : 0;
-    },
-    maxTop() { const el = box(); return el ? maxTop(el) : 0; },
-    writeTop,
-    noteResize,
-    noteMutation,
-    suspend(ms) { state.quietUntil = performance.now() + Math.max(0, ms || 0); },
-    setTop(top) { writeTop(top); },
-    setPinned,
+    }, maxTop() { const el = box(); return el ? maxTop(el) : 0; }, writeTop, noteResize, noteMutation,
+    suspend(ms) { state.quietUntil = performance.now() + Math.max(0, ms || 0); }, setTop(top) { writeTop(top); }, setPinned,
   };
 }
-
 /* ------------------------------------------------------------
    绑定 DOM：ResizeObserver（所有直接子节点）+ MutationObserver（结构 / 文本）
    两者只负责「发现变化」，是否跟随仍由核心的 pinned 状态决定。
@@ -372,7 +320,6 @@ function gmFollowBind(options) {
   let mo = null;
   let isBound = false;
   const observed = new Set();
-
   function syncChildren() {
     const el = box();
     if (!el || !ro) return;
@@ -391,7 +338,6 @@ function gmFollowBind(options) {
       if (!observed.has(node)) { ro.observe(node); observed.add(node); }
     });
   }
-
   function bind() {
     if (isBound) return true;
     const el = box();
@@ -430,7 +376,6 @@ function gmFollowBind(options) {
     }
     return true;
   }
-
   function destroy() {
     isBound = false;
     core.destroy();
@@ -438,33 +383,25 @@ function gmFollowBind(options) {
     if (mo) { mo.disconnect(); mo = null; }
     observed.clear();
   }
-
   const api = Object.assign({}, core, { bind, destroy, core, syncChildren });
   bind();                      // 创建即绑定，调用方不需要记得再调一次
   return api;
 }
-
 window.GmFollow = { create: gmFollowCreate, bind: gmFollowBind };
-
 /* ============================================================
    对话区接入
    ============================================================ */
 let CHAT_FOLLOW = null;
 let _restoreScrollUntil = 0;
-
 // 会话阅读位置：切走时记住每个会话滚到哪，切回来还原（只放内存）。
 const _chatScrollMem = new Map();
-
 function chatBox() { return $('#chat'); }
-
 function processFollowEnabled() {
   return !(state.config && state.config.ui_process_follow === false);
 }
-
 function followPinned() {
   return CHAT_FOLLOW ? CHAT_FOLLOW.isPinned() : !!_followBottom;
 }
-
 let _bottomBtnRaf = 0;
 /* 内容长高但没触发 scroll 事件时，按钮状态也要更新（流式中用户上翻后
    距离会被推远）。按帧合并，避免每个 token 都强制读一次 scrollHeight。 */
@@ -475,7 +412,6 @@ function scheduleBottomBtnSync() {
     syncBottomBtn();
   });
 }
-
 function syncBottomBtn() {
   const btn = $('#btn-bottom');
   if (!btn) return;
@@ -484,7 +420,6 @@ function syncBottomBtn() {
   // 「重新吸附」的按钮；跟随时才按「贴底」隐藏。
   btn.classList.toggle('off', empty || (followPinned() && nearBottom()));
 }
-
 /* 记「读到哪」而不是只记像素：
    - 在底部：只记 atBottom，切回直接贴底（内容变高/变矮都不会偏上）；
    - 在中间：记首条可见消息的 data-idx + 行内偏移，恢复时按 DOM 重新算像素，
@@ -502,7 +437,6 @@ function chatScrollAnchor(c) {
   }
   return null;
 }
-
 /* withAnchor=true 只在「切走会话」时调用：滚动中每帧都扫一遍消息行会很贵，
    平时只记轻量的 top / atBottom。 */
 function rememberChatScroll(withAnchor) {
@@ -520,16 +454,13 @@ function rememberChatScroll(withAnchor) {
   }
   _chatScrollMem.set(String(sid), mem);
 }
-
 function isAtBottom(px) {
   if (CHAT_FOLLOW) return CHAT_FOLLOW.isAtBottom(px);
   const c = chatBox();
   if (!c) return true;
   return c.scrollHeight - c.scrollTop - c.clientHeight < (px == null ? 24 : px);
 }
-
 function nearBottom() { return isAtBottom(120); }
-
 function setFollowBottom(on) {
   if (on) _procHold = false;          // 明确要求贴底：退出过程聚焦
   if (CHAT_FOLLOW) {
@@ -538,7 +469,6 @@ function setFollowBottom(on) {
     _followBottom = !!on;
   }
 }
-
 function scrollToBottom(force) {
   if ($('#empty')) return;                  // 空态固定从顶部开始，不参与贴底
   if (!CHAT_FOLLOW) {
@@ -555,11 +485,9 @@ function scrollToBottom(force) {
   if (_procHold) return;
   CHAT_FOLLOW.follow();
 }
-
 function followScroll() {
   if (CHAT_FOLLOW) CHAT_FOLLOW.follow();
 }
-
 function scrollToBottomSmooth() {
   _procHold = false;                        // 用户明确要求回到底部：退出过程聚焦
   resumeProcessFollow();                    // 点「回到底部」= 也想看到最新步骤
@@ -567,15 +495,13 @@ function scrollToBottomSmooth() {
   // 还没初始化跟随核心：优先用浏览器原生平滑滚动，不支持就退回瞬移
   const c = chatBox();
   if (!c) return;
-  const reduced = !!(window.matchMedia
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   if (!reduced && c.scrollTo) {
     try { c.scrollTo({ top: c.scrollHeight, behavior: 'smooth' }); return; }
     catch (e) { /* 老浏览器不支持对象参数 → 走瞬移 */ }
   }
   scrollToBottom(true);
 }
-
 /* 提醒等「非本轮内容」插入时短暂冻结收尾贴底：否则 settleChatBottom 的定时拍子
    会把刚渲染好的正文顶出视口（提醒本身已经通过系统通知 / 声音告知过）。 */
 let _scrollHoldUntil = 0;
@@ -583,7 +509,6 @@ function holdChatScroll(ms) {
   _scrollHoldUntil = Date.now() + Math.max(0, Number(ms) || 0);
 }
 window.holdChatScroll = holdChatScroll;
-
 /* 迟到的布局变化（5MB 字体、富媒体、收尾折叠动画）会把「已经到底」的视野留在半截。
    在仍然处于跟随状态时分几拍确认底部；用户一旦上翻 pinned=false，后续拍子自动跳过，
    不会把正在读历史的用户拽回底部。 */
@@ -596,10 +521,8 @@ function settleChatBottom(delays) {
   }, d));
 }
 window.settleChatBottom = settleChatBottom;
-
 /* 恢复序号：用户滚动 / 连续切会话会让旧的定时校准自动作废。 */
 let _restoreSeq = 0;
-
 /** 按锚点算目标 scrollTop：消息行可能被换窗口重建，找不到精确行时取最近的后一行。 */
 function anchorTarget(c, mem) {
   if (!mem || !Number.isFinite(mem.anchorIdx)) return null;
@@ -616,7 +539,6 @@ function anchorTarget(c, mem) {
   const off = Number.isFinite(mem.anchorOffset) ? mem.anchorOffset : 0;
   return c.scrollTop + (r.top - cr.top) - off;
 }
-
 function restoreChatScroll(sid) {
   const c = chatBox();
   if (!c) return;
@@ -680,13 +602,11 @@ function restoreChatScroll(sid) {
     });
   }
 }
-
 /* ---------------- 过程折叠区跟随 ---------------- */
 // 每个折叠区的内层滚动状态：用户在内层上翻只暂停内层跟随，不影响主窗口。
 const _procFollow = new WeakMap();
 const _procExpected = new WeakMap();
 let _procFollowRaf = 0;
-
 /* 过程目标聚焦：
    折叠体已不是内层滚动容器，新步骤 / 审批卡可能被下方长正文顶到视口上方。
    此时先把主窗口对齐到目标，并暂停自动贴底，避免下一次 Mutation/Resize
@@ -694,7 +614,6 @@ let _procFollowRaf = 0;
 let _procHold = false;
 function clearProcHold() { _procHold = false; }
 window.clearProcHold = clearProcHold;
-
 function procSetScroll(body, top) {
   if (!body) return;
   body.scrollTop = top;
@@ -704,12 +623,10 @@ function procSetScroll(body, top) {
   if (arr.length > 4) arr.shift();
   _procExpected.set(body, arr);
 }
-
 function processNearBottom(body) {
   if (!body) return true;
   return body.scrollHeight - body.scrollTop - body.clientHeight < 24;
 }
-
 /* 重新贴底时把内层过程区也放回「跟随」：
    用户点「回到底部」或自己滚回底部，期望看到的是最新步骤，而不是停在旧位置。 */
 function resumeProcessFollow() {
@@ -725,12 +642,10 @@ function resumeProcessFollow() {
     procSetScroll(body, body.scrollHeight);      // 立刻停到最新一步
   }
 }
-
 /* 内层「用户意图」判定：只有真的在过程折叠区上滚过（滚轮 / 触摸 / 拖滚动条 / 键盘），
    之后的滚动才允许暂停跟随。折叠动画、滚动锚定、内容增删也会改 scrollTop，
    以前一律当成「用户上翻」，一暂停就再也回不来（表现为步骤不再跟随）。 */
 const PROC_INPUT_MS = 600;
-
 function markProcInput(e) {
   const t = e.target;
   const body = t && t.closest ? t.closest('.process-fold-body') : null;
@@ -743,11 +658,8 @@ function markProcInput(e) {
       && body.scrollHeight > body.clientHeight + 1) {
     _procFollow.set(body, false);
   }
-  if (e.type === 'keydown' && /^(ArrowUp|PageUp|Home)$/.test(e.key || '')) {
-    _procFollow.set(body, false);
-  }
+  if (e.type === 'keydown' && /^(ArrowUp|PageUp|Home)$/.test(e.key || '')) _procFollow.set(body, false);
 }
-
 function watchProcessScroll() {
   const box = chatBox();
   if (!box || box._procScrollBound) return;
@@ -772,19 +684,15 @@ function watchProcessScroll() {
       else _procFollow.set(body, processNearBottom(body));
     }
   }, true);
-  ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'mousedown', 'keydown']
-    .forEach((type) => {
-      box.addEventListener(type, markProcInput,
-                           { capture: true, passive: type !== 'keydown' });
+  ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
+      box.addEventListener(type, markProcInput, { capture: true, passive: type !== 'keydown' });
     });
 }
-
 function isRunningFold(node) {
   return !!(node && node.nodeType === 1 && node.classList
     && node.classList.contains('process-fold') && node.classList.contains('running')
     && !node.classList.contains('collapsed'));
 }
-
 function lastProcessAnchor(fold) {
   const box = chatBox();
   if (!box) return null;
@@ -798,7 +706,6 @@ function lastProcessAnchor(fold) {
   const rows = fold.querySelectorAll('.chat-flow > *');
   return rows.length ? rows[rows.length - 1] : null;
 }
-
 function lastSubagentAnchor() {
   const box = chatBox();
   if (!box) return null;
@@ -808,7 +715,6 @@ function lastSubagentAnchor() {
   const rows = card.querySelectorAll('.subagent-row');
   return rows.length ? rows[rows.length - 1] : card;
 }
-
 // 主窗口只负责「折叠区底边被推出视口时补最小差值」，不强行贴底。
 function ensureFoldVisible(fold, box) {
   if (!fold || !box || !CHAT_FOLLOW) return;
@@ -818,7 +724,6 @@ function ensureFoldVisible(fold, box) {
   if (fr.bottom <= br.bottom - pad) return;
   CHAT_FOLLOW.writeTop(box.scrollTop + (fr.bottom - (br.bottom - pad)));
 }
-
 /* 把「具体的步骤 / 审批卡 / 子代理卡」带进主窗口视野。
    折叠体已不是内层滚动容器，不能再靠 body.scrollTop；这里直接量目标与 #chat
    的相对位置，返回 up / down / visible，由调用方决定是否进入过程聚焦。 */
@@ -837,7 +742,6 @@ function ensureProcessTargetVisible(el, box) {
   }
   return 'visible';
 }
-
 function followProcessStep(el) {
   if (!el) { _procHold = false; scrollToBottom(); return; }
   if (!processFollowEnabled()) {
@@ -893,13 +797,11 @@ function followProcessStep(el) {
     if (!_procHold) CHAT_FOLLOW.follow();
   });
 }
-
 // ResizeObserver 统一挂在 bindChatFollow 里（行 + 正在跑的折叠一起观察）；
 // 这里只负责在折叠刚插入时立刻补一次观察，避免第一帧的高度变化漏掉。
 function observeProcessFold() {
   if (CHAT_FOLLOW) CHAT_FOLLOW.syncChildren();
 }
-
 /* ---------------- 聊天区绑定 ---------------- */
 function chatFollowTargets(box) {
   const out = [box];
@@ -908,26 +810,20 @@ function chatFollowTargets(box) {
   box.querySelectorAll('.process-fold').forEach((n) => out.push(n));
   return out;
 }
-
 function bindChatFollow() {
   const box = chatBox();
   if (!box || CHAT_FOLLOW) return;
   const emptyHome = !!$('#empty');
   if (emptyHome) _followBottom = false;   // 空态从顶部开始，不参与贴底
-  CHAT_FOLLOW = gmFollowBind({    scrollEl: box,
-    pinned: _followBottom,
-    observeChildren: true,
-    targets: chatFollowTargets,
+  CHAT_FOLLOW = gmFollowBind({    scrollEl: box, pinned: _followBottom, observeChildren: true, targets: chatFollowTargets,
     // 过程聚焦期间暂停自动贴底；显式 snap / glide 不受影响。
-    canFollow: () => !_procHold,
-    onChange({ pinned, reason }) {
+    canFollow: () => !_procHold, onChange({ pinned, reason }) {
       _followBottom = pinned;
       if (!pinned) _procHold = false;          // 用户主动上翻：退出过程聚焦
       if (pinned && reason !== 'selection') resumeProcessFollow();   // 重新贴底：内层步骤也回到跟随
       box.classList.toggle('following', pinned);
       syncBottomBtn();
-    },
-    onScroll() {
+    }, onScroll() {
       if (Date.now() < _restoreScrollUntil) return;
       rememberChatScroll();
       syncBottomBtn();
@@ -968,8 +864,7 @@ function bindChatFollow() {
         if (fold) {
           if (processFollowEnabled() && fold.classList.contains('running')) procFold = fold;
         } else if ((host && host.closest && host.closest('.subagent-card'))
-                   || added.some((n) => n.nodeType === 1 && n.classList
-                     && n.classList.contains('subagent-card'))) {
+                   || added.some((n) => n.nodeType === 1 && n.classList && n.classList.contains('subagent-card'))) {
           sub = true;
         }
       }

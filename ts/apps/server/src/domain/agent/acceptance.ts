@@ -6,35 +6,23 @@
 import { pyDumps } from "../llm/providers.ts";
 import * as taskState from "../taskState.ts";
 import { arrOf, isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
-const ACCEPT_SAFE = new Set([
-  "check_code", "read_file", "search_files", "search_code", "git_diff",
+const ACCEPT_SAFE = new Set(["check_code", "read_file", "search_files", "search_code", "git_diff",
   "render_check", "visual_check", "see_image", "image_compare",
-  "image_analyze", "asset_scan", "asset_validate", "mesh_inspect",
-  "render_views", "geometry_compare", "scene_assert",
-]);
+  "image_analyze", "asset_scan", "asset_validate", "mesh_inspect", "render_views", "geometry_compare", "scene_assert", ]);
 const ACCEPT_TOOLS = new Set([...ACCEPT_SAFE, "run_command"]);
-
 const TOOL_ALIASES: Record<string, string> = {
-  read: "read_file", readfile: "read_file", cat: "read_file",
-  grep: "search_code", rg: "search_code",
+  read: "read_file", readfile: "read_file", cat: "read_file", grep: "search_code", rg: "search_code",
   glob: "search_files", find: "search_files", ls: "search_files", search: "search_files",
   bash: "run_command", shell: "run_command", exec: "run_command", run: "run_command",
 };
-
 function normTool(tool: unknown): string {
   const t = String(tool ?? "").trim();
   if (!t) return "";
   return TOOL_ALIASES[t.toLowerCase()] ?? t;
 }
-
-const METRIC_MARKERS = [
-  "__VISUAL_METRICS__", "__ASSET_METRICS__", "__IMAGE_METRICS__", "__MESH_METRICS__",
-  "__GEOMETRY_METRICS__", "__SCENE_METRICS__",
-];
-
+const METRIC_MARKERS = ["__VISUAL_METRICS__", "__ASSET_METRICS__", "__IMAGE_METRICS__", "__MESH_METRICS__",
+  "__GEOMETRY_METRICS__", "__SCENE_METRICS__", ];
 function acceptanceMetrics(text: unknown): Dict {
   for (const line of String(text ?? "").split(/\r?\n/)) {
     for (const marker of METRIC_MARKERS) {
@@ -49,7 +37,6 @@ function acceptanceMetrics(text: unknown): Dict {
   }
   return {};
 }
-
 /**
  * 从 render_check / visual_check 的报告里抽出仍未处理的真实问题。
  *
@@ -100,7 +87,6 @@ export function renderResidualIssues(text: unknown): string[] {
   }
   return [...new Set(out)];
 }
-
 const METRIC_CHECKS: Record<string, [string, ">=" | "<="]> = {
   fps_min: ["fps", ">="], fps_max: ["fps", "<="],
   console_errors_max: ["console_errors", "<="], resource_errors_max: ["resource_errors", "<="],
@@ -121,15 +107,12 @@ const METRIC_CHECKS: Record<string, [string, ">=" | "<="]> = {
   view_score_min: ["view_score_min", ">="], view_iou_min: ["view_iou", ">="],
   view_ssim_min: ["view_ssim", ">="], views_failed_max: ["views_failed", "<="],
   scene_failed_max: ["failed", "<="], scene_passed_min: ["passed", ">="],
-  scene_objects_min: ["objects", ">="], scene_lights_min: ["lights", ">="],
-  scene_triangles_max: ["triangles", "<="],
+  scene_objects_min: ["objects", ">="], scene_lights_min: ["lights", ">="], scene_triangles_max: ["triangles", "<="],
 };
-
 /** Python str() 的数值写法（整数原样，小数保留）。 */
 function pyNumStr(v: unknown): string {
   return String(v);
 }
-
 /** 执行 expect 断言，返回 [ok, 说明]。 */
 function acceptanceExpect(expIn: unknown, text: unknown): [boolean, string] {
   const exp = isDict(expIn) ? expIn : {};
@@ -184,7 +167,6 @@ function acceptanceExpect(expIn: unknown, text: unknown): [boolean, string] {
   }
   return [ok, notes.join("；")];
 }
-
 /** 会话里的验收项；给了 scope 就只返回当前任务作用域内的。 */
 export function acceptanceCriteria(s: Dict, scope: string | null = null): Dict[] {
   const contract = isDict(s["acceptance"]) ? s["acceptance"] : null;
@@ -195,13 +177,22 @@ export function acceptanceCriteria(s: Dict, scope: string | null = null): Dict[]
   }
   return arrOf(contract["criteria"]).filter(isDict);
 }
-
 /** 当前任务作用域：有计划的用计划目标，没有计划用空串（同会话内共享）。 */
 export function acceptanceScope(plan: unknown): string {
   const p = isDict(plan) ? plan : {};
   return String(p["goal"] ?? "").trim().slice(0, 400);
 }
-
+/** 计划目标变更后把已有验收契约绑定到新目标：保留已登记的验收项，避免按 scope 静默失效。 */
+export function syncAcceptanceScope(s: Dict, newScope: string): boolean {
+  const contract = isDict(s["acceptance"]) ? s["acceptance"] : null;
+  if (!contract) return false;
+  const criteria = arrOf(contract["criteria"]).filter(isDict);
+  if (!criteria.length) return false;
+  const scope = String(newScope ?? "").trim().slice(0, 400);
+  if (String(contract["scope"] ?? "") === scope) return false;
+  s["acceptance"] = { ...contract, scope, updated_at: Date.now() / 1000 };
+  return true;
+}
 function acceptanceStatusText(s: Dict): string {
   const criteria = acceptanceCriteria(s);
   if (!criteria.length) return "当前没有验收项。";
@@ -223,12 +214,8 @@ function acceptanceStatusText(s: Dict): string {
   lines.push("run 跑安全只读项；run_command 类在主循环执行后 record。");
   return lines.join("\n");
 }
-
 /** 把一条验收项收敛成内部结构；失败返回 [null, 原因]。 */
-function acceptanceNormCriterion(
-  c: unknown,
-  i = 1,
-): [Dict | null, string] {
+function acceptanceNormCriterion(c: unknown, i = 1,): [Dict | null, string] {
   if (!isDict(c)) return [null, `第 ${i} 条不是对象。`];
   const text = String(c["text"] ?? "").trim();
   const check = isDict(c["check"]) ? c["check"] : {};
@@ -252,12 +239,9 @@ function acceptanceNormCriterion(
   const cid = String(c["id"] ?? `a${i}`).trim();
   if (!cid) return [null, `第 ${i} 条的 id 为空。`];
   return [{
-    id: cid, text: text.slice(0, 400),
-    check: { tool, args: cargs },
-    expect: exp, status: "pending", evidence: "",
+    id: cid, text: text.slice(0, 400), check: { tool, args: cargs }, expect: exp, status: "pending", evidence: "",
   }, ""];
 }
-
 export function acceptanceSuggestMsg(): string {
   return "（系统·验收提醒）这是多步交付任务，但还没有机检验收项。"
     + "可以先用 acceptance(action=\"set\") 补 1–5 条：写清「验证什么」"
@@ -266,7 +250,6 @@ export function acceptanceSuggestMsg(): string {
     + "如果中途发现验收标准已经过时，用 acceptance(action=\"revise\") 改，"
     + "不要硬凑一个没意义的通过。";
 }
-
 export function acceptanceNudgeMsg(pending: Dict[]): string {
   const names = pending.slice(0, 5).map((c) => String(c["id"] ?? "?")).join("、");
   return `（系统·验收未完成）还有 ${pending.length} 条未通过/未记录：${names}。`
@@ -274,7 +257,6 @@ export function acceptanceNudgeMsg(pending: Dict[]): string {
     + "run_command 类在主循环跑完后用 acceptance(action=\"record\", id=..., passed=..., "
     + "evidence=...)。确实无法机检的项，请在最终回答里说明原因。";
 }
-
 interface AcceptanceCtx {
   sandbox: string;
   agentOn: boolean;
@@ -283,29 +265,20 @@ interface AcceptanceCtx {
   runTool?: (tool: string, args: Dict) => string | null | Promise<string | null>;
   resultOk?: (tool: string, text: string) => boolean;
 }
-
 /** acceptance 工具：定义 / 修订 / 执行 / 记录 / 查看 / 清空验收项。 */
-export async function acceptanceHandle(
-  s: Dict,
-  argsIn: unknown,
-  ctx: AcceptanceCtx,
-): Promise<[string, boolean]> {
+export async function acceptanceHandle(s: Dict, argsIn: unknown, ctx: AcceptanceCtx,): Promise<[string, boolean]> {
   const args = isDict(argsIn) ? argsIn : {};
   const act = String(args["action"] ?? "status").trim().toLowerCase();
   let contract = isDict(s["acceptance"]) ? (s["acceptance"] as Dict) : {};
   let criteria = arrOf(contract["criteria"]).filter(isDict);
-
   if (act === "clear") {
     delete s["acceptance"];
     taskState.setAcceptance(s, []);
     return ["已清空验收项。", true];
   }
-
   if (act === "set") {
     const raw = args["criteria"];
-    if (!Array.isArray(raw) || !raw.length) {
-      return ["❌ acceptance(set) 需要 criteria 数组（1–12 条）。", false];
-    }
+    if (!Array.isArray(raw) || !raw.length) return ["❌ acceptance(set) 需要 criteria 数组（1–12 条）。", false];
     if (raw.length > 12) return ["❌ 验收项最多 12 条，请合并。", false];
     const out: Dict[] = [];
     const seen = new Set<string>();
@@ -322,7 +295,6 @@ export async function acceptanceHandle(
     taskState.setAcceptance(s, out);
     return [`已登记 ${out.length} 条验收项。\n${acceptanceStatusText(s)}`, true];
   }
-
   if (act === "record") {
     const cid = String(args["id"] ?? "").trim();
     if (!cid) return ["❌ acceptance(record) 需要 id。", false];
@@ -340,7 +312,6 @@ export async function acceptanceHandle(
     }
     return [`❌ 没有这个验收项：${cid}`, false];
   }
-
   if (act === "revise") {
     const cid = String(args["id"] ?? "").trim();
     if (!cid) return ["❌ acceptance(revise) 需要 id。", false];
@@ -368,21 +339,15 @@ export async function acceptanceHandle(
     history.push({
       id: cid, action: actionTxt, reason: reason.slice(0, 200), at: Date.now() / 1000,
     });
-    contract = {
-      ...contract, criteria, history, updated_at: Date.now() / 1000,
+    contract = {...contract, criteria, history, updated_at: Date.now() / 1000,
     };
     s["acceptance"] = contract;
     taskState.setAcceptance(s, criteria);
     return [`${actionTxt}验收项 ${cid}：${reason.slice(0, 120)}。\n${acceptanceStatusText(s)}`, true];
   }
-
   if (act === "run") {
-    if (!criteria.length) {
-      return ["还没有验收项。先用 acceptance(action=\"set\") 定义。", false];
-    }
-    if (!ctx.agentOn || !ctx.sandbox) {
-      return ["❌ 自动验收需要先开启 Agent 并设置沙箱。", false];
-    }
+    if (!criteria.length) return ["还没有验收项。先用 acceptance(action=\"set\") 定义。", false];
+    if (!ctx.agentOn || !ctx.sandbox) return ["❌ 自动验收需要先开启 Agent 并设置沙箱。", false];
     let changed = false;
     for (const c of criteria) {
       if (c["status"] === "passed") continue;
@@ -423,22 +388,17 @@ export async function acceptanceHandle(
     s["acceptance"] = contract;
     return [acceptanceStatusText(s), changed];
   }
-
   return [acceptanceStatusText(s), false];
 }
-
 // ---------------- 计划投影 ----------------
-
 export function planFingerprint(plan: unknown): unknown[] {
   const p = isDict(plan) ? plan : {};
-  const mss = arrOf(p["milestones"]).filter(isDict)
-    .map((m) => [String(m["id"] ?? ""), String(m["title"] ?? "")]);
+  const mss = arrOf(p["milestones"]).filter(isDict).map((m) => [String(m["id"] ?? ""), String(m["title"] ?? "")]);
   const steps = arrOf(p["steps"]).filter(isDict)
     .map((s) => [String(s["status"] ?? ""), String(s["text"] ?? ""), String(s["verify"] ?? "")]);
   const rev = Math.trunc(Number(p["revision"] ?? 0) || 0);
   return [rev, mss, steps];
 }
-
 /** 最后一条 assistant 消息里的计划（跨轮继承用）。 */
 export function latestPlan(s: Dict): Dict | null {
   for (let i = arrOf(s["messages"]).length - 1; i >= 0; i -= 1) {
@@ -449,7 +409,6 @@ export function latestPlan(s: Dict): Dict | null {
   }
   return null;
 }
-
 export function planDoneMilestones(plan: unknown): Record<string, string> {
   const p = isDict(plan) ? plan : {};
   const steps = arrOf(p["steps"]).filter(isDict);
@@ -457,13 +416,10 @@ export function planDoneMilestones(plan: unknown): Record<string, string> {
   for (const m of arrOf(p["milestones"]).filter(isDict)) {
     const mid = String(m["id"] ?? "");
     const ss = steps.filter((s) => String(s["milestone"] ?? "") === mid);
-    if (ss.length && ss.every((s) => String(s["status"] ?? "") === "done")) {
-      out[mid] = String(m["title"] ?? mid);
-    }
+    if (ss.length && ss.every((s) => String(s["status"] ?? "") === "done")) out[mid] = String(m["title"] ?? mid);
   }
   return out;
 }
-
 export function planAcceptGaps(plan: unknown, criteria: Dict[]): Array<[string, string, string]> {
   const by = new Map<string, Dict>();
   for (const c of criteria ?? []) by.set(String(c["id"] ?? ""), c);
@@ -480,7 +436,6 @@ export function planAcceptGaps(plan: unknown, criteria: Dict[]): Array<[string, 
   }
   return gaps;
 }
-
 export function planAcceptHint(gaps: Array<[string, string, string]>): string {
   if (!gaps.length) return "";
   const mark: Record<string, string> = {

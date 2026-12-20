@@ -8,11 +8,9 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT } from "@gm/shared";
-
 const KATEX_DIR = resolve(ROOT, "web", "vendor", "katex");
 const KATEX_CSS_PATH = join(KATEX_DIR, "katex.min.css");
 const KATEX_FONTS = join(KATEX_DIR, "fonts");
-
 const FACE_RE = /@font-face\s*\{[^}]*\}/g;
 const WOFF2_RE = /url\(\s*(?:\.\.\/)?fonts\/([A-Za-z0-9_-]+\.woff2)\s*\)/;
 const FAMILY_RE = /font-family:\s*([^;}]+)/;
@@ -23,7 +21,6 @@ const SCRIPT_OPEN_RE = /<script\b[^>]*\/?>/gi;
 const JS_HREF_RE = /(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi;
 const ON_ATTR_RE = /\s+on[a-z]+\s*=\s*(["'])[\s\S]*?\1/gi;
 const TOC_RE = /<h([23])(\s[^>]*)?>([\s\S]*?)<\/h\1>/gi;
-
 const BASE_CSS = `
 :root{color-scheme:light dark;--fg:#1f2328;--dim:#6a737d;--bg:#fff;--line:#e6e8eb;
 --code:#f6f8fa;--accent:#3b82f6}
@@ -90,17 +87,12 @@ border-radius:8px;padding:8px 12px}
 .sh-a .msg-image img{max-width:200px;height:auto;border-radius:8px}
 .sh-a .msg-docs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font-size:12px;color:var(--dim)}
 `;
-
 /** 对齐 Python html.escape（quote=True）。 */
 export function escapeHtml(text: unknown): string {
-  return String(text ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;");
+  return String(text ?? "").replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 }
-
 /** 内联 KaTeX 样式；字体只保留 woff2 并转成 data URL。失败时返回空串。 */
 function katexCss(): string {
   let css: string;
@@ -128,7 +120,6 @@ function katexCss(): string {
       + ") format('woff2');font-display:block}";
   });
 }
-
 /** 分享页不允许有任何可执行内容。 */
 export function sanitize(html: unknown): string {
   let s = String(html ?? "").replace(SCRIPT_RE, "");
@@ -137,20 +128,16 @@ export function sanitize(html: unknown): string {
   s = s.replace(ON_ATTR_RE, "");
   return s;
 }
-
 /** h2/h3 ≥ 3 时在正文最上方插一个折叠目录，返回 [html, 节数]。 */
 function withToc(answerHtml: unknown): [string, number] {
   let count = 0;
-  const body = String(answerHtml ?? "").replace(
-    TOC_RE,
-    (_m, level: string, attrsIn: string | undefined, inner: string) => {
+  const body = String(answerHtml ?? "").replace(TOC_RE, (_m, level: string, attrsIn: string | undefined, inner: string) => {
       count += 1;
       let attrs = attrsIn ?? "";
       const am = /id\s*=\s*"([^"]+)"/.exec(attrs);
       if (!am) attrs = attrs + ` id="sh-h${count}"`;
       return `<h${level}${attrs}>${inner}</h${level}>`;
-    },
-  );
+    },);
   if (count < 3) return [body, count];
   const items: string[] = [];
   let i = 1;
@@ -168,15 +155,9 @@ function withToc(answerHtml: unknown): [string, number] {
     + `<div class="sh-toc-list">${items.join("")}</div></details>`;
   return [toc + body, count];
 }
-
 /** 返回 [完整自包含 HTML, 目录节数]。 */
-export function buildHtml(
-  titleIn: unknown,
-  question: unknown,
-  answerHtml: unknown,
-  footer: string | null = null,
-  inlineKatex = true,
-): [string, number] {
+export function buildHtml(titleIn: unknown, question: unknown, answerHtml: unknown, footer: string | null = null,
+  inlineKatex = true,): [string, number] {
   const title = String(titleIn ?? "") || "分享";
   const [body, sections] = withToc(sanitize(answerHtml));
   const css = BASE_CSS + (inlineKatex ? "\n" + katexCss() : "");

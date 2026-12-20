@@ -12,26 +12,21 @@ import { getApiConf, useChatForVision } from "./config.ts";
 import { recognizeWith } from "./vision.ts";
 import type { Dict } from "./mobile/types.ts";
 import { isDict } from "@gm/shared/util";
-
 const EARTH_R_KM = 6371.0088; // IUGG 平均地球半径
 const PANORAMAX_SEARCH = "https://api.panoramax.xyz/api/search";
 const USER_AGENT = "Galgame_monster/1.0 (local geo game)";
 const IMAGE_LIMIT = 12 * 1024 * 1024;
 const ROUND_TTL_SEC = 6 * 3600;
 const HUMAN_ID = "you";
-
 function searchUrl(): string {
   return process.env.GM_GEO_SEARCH_URL || PANORAMAX_SEARCH;
 }
-
 function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
 }
-
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-
 function shuffle<T>(rows: T[]): T[] {
   for (let i = rows.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -39,9 +34,7 @@ function shuffle<T>(rows: T[]): T[] {
   }
   return rows;
 }
-
 // ---------------------------------------------------------------- 1. 地理计算
-
 /** 两点大圆距离（公里）。跨洲标注必须用球面公式，平面近似会严重失真。 */
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const p1 = (lat1 * Math.PI) / 180;
@@ -51,7 +44,6 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
   return 2 * EARTH_R_KM * Math.asin(Math.min(1.0, Math.sqrt(a)));
 }
-
 /** 校验并归一化经纬度；任一非法返回 [null, null]。 */
 export function clampLatLng(lat: unknown, lng: unknown): [number | null, number | null] {
   const la = Number(lat);
@@ -62,18 +54,14 @@ export function clampLatLng(lat: unknown, lng: unknown): [number | null, number 
   if (fixed < -180 || fixed > 180) fixed = ((fixed + 180) % 360 + 360) % 360 - 180;
   return [la, fixed];
 }
-
 // ---------------------------------------------------------------- 2. 题面数据源
-
 interface Region {
   name: string;
   bbox: [number, number, number, number];
   continent: string;
 }
-
 /** 题面区域池：城市量级 bbox，已逐个实测有照片。 */
-const GEO_REGIONS: Region[] = [
-  { name: "巴黎", bbox: [2.25, 48.80, 2.45, 48.92], continent: "欧洲" },
+const GEO_REGIONS: Region[] = [{ name: "巴黎", bbox: [2.25, 48.80, 2.45, 48.92], continent: "欧洲" },
   { name: "里昂", bbox: [4.78, 45.70, 4.92, 45.80], continent: "欧洲" },
   { name: "马赛", bbox: [5.30, 43.25, 5.42, 43.33], continent: "欧洲" },
   { name: "图卢兹", bbox: [1.40, 43.56, 1.49, 43.64], continent: "欧洲" },
@@ -129,9 +117,7 @@ const GEO_REGIONS: Region[] = [
   { name: "纽约", bbox: [-74.02, 40.70, -73.95, 40.76], continent: "北美洲" },
   { name: "旧金山", bbox: [-122.45, 37.76, -122.39, 37.80], continent: "北美洲" },
   { name: "多伦多", bbox: [-79.40, 43.64, -79.34, 43.68], continent: "北美洲" },
-  { name: "温哥华", bbox: [-123.14, 49.26, -123.08, 49.30], continent: "北美洲" },
-];
-
+  { name: "温哥华", bbox: [-123.14, 49.26, -123.08, 49.30], continent: "北美洲" }, ];
 /** 默认抽题时约一半探测名额给非欧洲，避免总被法国 / 西欧刷屏。 */
 function sampleRegions(tries: number): Region[] {
   const europe = shuffle(GEO_REGIONS.filter((r) => r.continent === "欧洲"));
@@ -144,7 +130,6 @@ function sampleRegions(tries: number): Region[] {
   }
   return shuffle(picked);
 }
-
 function isEquirectangular(props: Dict): boolean {
   // 360° 全景：传感器阵列宽高比接近 2:1，按平面展示会严重变形
   const ori = isDict(props["pers:interior_orientation"])
@@ -156,7 +141,6 @@ function isEquirectangular(props: Dict): boolean {
   if (!Number.isFinite(w) || !Number.isFinite(h)) return false;
   return h > 0 && w / h > 1.9;
 }
-
 interface Photo {
   photo_id: string;
   image_url: string;
@@ -167,7 +151,6 @@ interface Photo {
   taken_at: string;
   credit: string;
 }
-
 /** 把一条 Panoramax GeoJSON feature 归一化成题面；不合格返回 null。 */
 export function normalizePhoto(feat: unknown): Photo | null {
   if (!isDict(feat)) return null;
@@ -188,32 +171,22 @@ export function normalizePhoto(feat: unknown): Photo | null {
   const producer = String(props["geovisio:producer"] ?? "开放街景");
   const license = props["license"];
   return {
-    photo_id: String(feat["id"] ?? ""),
-    image_url: img,
-    thumb_url: thumbUrl,
-    lat,
-    lng,
-    license: typeof license === "string" ? license : "",
-    taken_at: String(props["datetime"] ?? ""),
+    photo_id: String(feat["id"] ?? ""), image_url: img, thumb_url: thumbUrl, lat, lng,
+    license: typeof license === "string" ? license : "", taken_at: String(props["datetime"] ?? ""),
     credit: "Panoramax · " + producer,
   };
 }
-
 /** 随机取一道合格题面；全部落空才抛错，让上层给明确提示。 */
-async function fetchPhoto(
-  timeout = 15, tries = 6, regions?: Region[],
-): Promise<Photo> {
+async function fetchPhoto(timeout = 15, tries = 6, regions?: Region[],): Promise<Photo> {
   const pool = regions ? shuffle([...regions]) : sampleRegions(tries);
   let lastErr = "";
   for (const region of pool.slice(0, Math.max(1, tries))) {
     try {
       const params = new URLSearchParams({
-        bbox: region.bbox.map((v) => String(v)).join(","),
-        limit: "60",
+        bbox: region.bbox.map((v) => String(v)).join(","), limit: "60",
       });
       const resp = await fetch(`${searchUrl()}?${params.toString()}`, {
-        headers: { "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(timeout * 1000),
+        headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(timeout * 1000),
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json() as Dict;
@@ -226,9 +199,7 @@ async function fetchPhoto(
   }
   throw new Error("取题失败（" + (lastErr || "所选区域都没有可用照片") + "）");
 }
-
 // ---------------------------------------------------------------- 3. 参与者
-
 interface AiPlayer {
   id: string;
   name: string;
@@ -237,44 +208,28 @@ interface AiPlayer {
   tag?: string;
   prompt?: string;
 }
-
-export const AI_PLAYERS: AiPlayer[] = [
-  {
-    id: "ai_scout", name: "背包客阿岚",
-    desc: "从植被、土壤和地形切入，先判断气候带与纬度，再落到具体国家。",
-    style: "先看植被与地貌（植被带、土壤颜色、山形、水体），据此判断气候带与大致纬度",
-  },
-  {
-    id: "ai_arch", name: "建筑迷小柯",
-    desc: "盯建筑风格、招牌文字与道路标线，用人文细节锁定国家与城市。",
-    style: "先看建筑风格、路牌与招牌上的文字和字体、路面标线与交通设施，据此锁定国家与城市",
-  },
-  {
-    id: "ai_geo", name: "地理老师老周",
-    desc: "用太阳方位、影子、左右舵和市政设施做硬性排除，风格最像教科书。",
+export const AI_PLAYERS: AiPlayer[] = [{
+    id: "ai_scout", name: "背包客阿岚", desc: "从植被、土壤和地形切入，先判断气候带与纬度，再落到具体国家。", style: "先看植被与地貌（植被带、土壤颜色、山形、水体），据此判断气候带与大致纬度",
+  }, {
+    id: "ai_arch", name: "建筑迷小柯", desc: "盯建筑风格、招牌文字与道路标线，用人文细节锁定国家与城市。", style: "先看建筑风格、路牌与招牌上的文字和字体、路面标线与交通设施，据此锁定国家与城市",
+  }, {
+    id: "ai_geo", name: "地理老师老周", desc: "用太阳方位、影子、左右舵和市政设施做硬性排除，风格最像教科书。",
     style: "先看太阳高度与影子方向、车辆行驶方向（左舵还是右舵）、电线杆与市政设施规格，据此推断地区",
-  },
-  {
-    id: "ai_yuke", name: "宇科君", tag: "B站", prompt: "yuke",
-    desc: "按车牌→道路→太阳→植被→建筑→选点的固定顺序，先列候选国再逐个排除。",
+  }, {
+    id: "ai_yuke", name: "宇科君", tag: "B站", prompt: "yuke", desc: "按车牌→道路→太阳→植被→建筑→选点的固定顺序，先列候选国再逐个排除。",
     style: "按车牌、道路方向、太阳方位、植被、建筑设施、选点的固定顺序逐步排除",
-  },
-];
-
+  }, ];
 const MAX_AI_PLAYERS = AI_PLAYERS.length;
-
 export function aiRoster(count: unknown): Dict[] {
   const n = Math.trunc(Number(count) || 0);
   const c = Math.max(0, Math.min(n, MAX_AI_PLAYERS));
   return AI_PLAYERS.slice(0, c).map((p) => ({ ...p, kind: "ai" }));
 }
-
 /** 按「关闭名单」组建 AI：列表里的选手不参战，其余全部上场。 */
 export function aiRosterOff(offIds: unknown): Dict[] {
   const off = new Set((Array.isArray(offIds) ? offIds : []).map((x) => String(x)));
   return AI_PLAYERS.filter((p) => !off.has(p.id)).map((p) => ({ ...p, kind: "ai" }));
 }
-
 /** 给前端的完整 AI 名册（含风格介绍），不随本局开关变化。 */
 export function aiCatalog(): Dict[] {
   return AI_PLAYERS.map((p) => {
@@ -283,12 +238,10 @@ export function aiCatalog(): Dict[] {
     return item;
   });
 }
-
 function locateOrder(): Array<["chat" | "vision", string]> {
   return useChatForVision() ? [["chat", "chat"], ["vision", "vision"]]
     : [["vision", "vision"], ["chat", "chat"]];
 }
-
 /** AI 当前能不能看图：vision | chat | none。 */
 export function aiCapability(): string {
   for (const [provider, tag] of locateOrder()) {
@@ -296,21 +249,16 @@ export function aiCapability(): string {
   }
   return "none";
 }
-
 // ---------------------------------------------------------------- 4. 结算规则
-
 /** 按与真实拍摄点的距离排名；同距离并列同名次（下一名跳号）。 */
-export function scoreRound(
-  guesses: Dict[], truth: [number, number],
+export function scoreRound(guesses: Dict[], truth: [number, number],
 ): Array<{ player_id: unknown; distance_km: number; rank: number }> {
   const rows: Array<{ player_id: unknown; distance_km: number; rank: number }> = [];
   for (const g of guesses ?? []) {
     const [la, ln] = clampLatLng(g["lat"], g["lng"]);
     if (la === null || ln === null) continue;
     rows.push({
-      player_id: g["player_id"],
-      distance_km: round2(haversineKm(la, ln, truth[0], truth[1])),
-      rank: 0,
+      player_id: g["player_id"], distance_km: round2(haversineKm(la, ln, truth[0], truth[1])), rank: 0,
     });
   }
   rows.sort((a, b) => a.distance_km - b.distance_km);
@@ -320,51 +268,38 @@ export function scoreRound(
   });
   return rows;
 }
-
 // ---------------------------------------------------------------- 5. AI 定位
-
 const GEO_AI_ASK = "这是一张真实拍摄的户外照片，请你判断它的拍摄地点。\n"
   + "你的分析角度：{style}\n"
   + "请按这个顺序观察：文字与招牌（语言 / 字体）→ 建筑与道路 → 植被与地貌 → "
   + "车辆 / 车牌 → 日照与影子方向。\n"
   + "只输出一个 JSON 对象，不要任何多余文字："
-  + '{"lat": 纬度数字, "lng": 经度数字, "confidence": 0.0到1.0的小数, '
-  + '"clue": "一句话结论", "reason": ["依据1：画面里看到了什么，说明什么", '
-  + '"依据2：……", "依据3：为什么排除其他地区"]}\n'
+  + '{"lat": 纬度数字, "lng": 经度数字, "confidence": 0.0到1.0的小数, "clue": "一句话结论", "reason": ["依据1：画面里看到了什么，说明什么", "依据2：……", "依据3：为什么排除其他地区"]}\n'
   + "reason 写 2–4 条，每条一句话，必须具体到画面里真实看到的细节，"
   + "不要写「可能 / 大概」这类空话；看不到图或无法判断时写"
   + "「没有可用的画面线索」。";
-
 const GEO_AI_ASK_YUKE = "这是一张真实拍摄的户外照片，你要像图寻高手一样先缩小国家范围，再给坐标。\n"
   + "固定顺序：车牌（颜色 / 前后）→ 道路（中心线颜色、路标底色、左行 / 右行）→ "
   + "太阳方位 → 植被 → 建筑 / 设施 → 选点。\n"
   + "先列出 2–4 个候选国，再用能排除其他候选的硬特征逐个排除；"
   + "不要把草垛、沙漠化这类软特征当成排他证据。\n"
   + "只输出一个 JSON 对象，不要多余文字："
-  + '{"lat": 纬度数字, "lng": 经度数字, "confidence": 0.0到1.0的小数, '
-  + '"clue": "一句话结论", "candidates": ["候选国"], '
-  + '"decided_by": "起决定作用的硬特征", '
-  + '"reason": ["看到什么 → 排除/锁定谁", "……"]}\n'
+  + '{"lat": 纬度数字, "lng": 经度数字, "confidence": 0.0到1.0的小数, "clue": "一句话结论", "candidates": ["候选国"], "decided_by": "起决定作用的硬特征", "reason": ["看到什么 → 排除/锁定谁", "……"]}\n'
   + "reason 写 3–4 条，每条一句话，按「观察 → 排除/锁定」的顺序；"
   + "不要复述整段推理，不要写「可能 / 大概」这类空话。\n"
   + "看不到图或无法判断时写「没有可用的画面线索」。";
-
 const NO_KEY_MARKS = ["⚠️", "❌"];
 const DIR_AXIS: Record<string, ["lat" | "lng", number]> = {
   N: ["lat", 1], S: ["lat", -1], E: ["lng", 1], W: ["lng", -1],
 };
-
 // 后缀方位（数字在前）：48.85N / 48°51'30"N，要求数字与方位字母紧邻
 const SUFFIX_RE = /(\d{1,3}(?:\.\d+)?)(?:[°度](?:(\d{1,2}(?:\.\d+)?)['′分])?(?:(\d{1,2}(?:\.\d+)?)["″秒])?)?([NSEWnsew])(?![A-Za-z])/g;
 // 前缀方位（字母在前）：N48.85 / 东经 139.76
 const PREFIX_RE = /(?<![A-Za-z])([NSEWnsew])\s*(\d{1,3}(?:\.\d+)?)/g;
 const LAT_LABEL_RE = /(?:纬度|lat(?:itude)?)\D{0,6}(-?\d{1,3}(?:\.\d+)?)/i;
 const LNG_LABEL_RE = /(?:经度|lng|lon(?:gitude)?)\D{0,6}(-?\d{1,3}(?:\.\d+)?)/i;
-const PAIR_RE = [
-  /(-?\d{1,3}\.\d+)\s*[,，;；/\s]\s*(-?\d{1,3}\.\d+)/,
-  /(-?\d{1,3}(?:\.\d+)?)\s*[,，;；/]\s*(-?\d{1,3}(?:\.\d+)?)/,
-];
-
+const PAIR_RE = [/(-?\d{1,3}\.\d+)\s*[,，;；/\s]\s*(-?\d{1,3}\.\d+)/,
+  /(-?\d{1,3}(?:\.\d+)?)\s*[,，;；/]\s*(-?\d{1,3}(?:\.\d+)?)/, ];
 function normDirs(text: string): string {
   let out = text;
   for (const [zh, en] of [["北纬", " N"], ["南纬", " S"], ["东经", " E"], ["西经", " W"]]) {
@@ -372,7 +307,6 @@ function normDirs(text: string): string {
   }
   return out;
 }
-
 function fromJson(text: string): [number, number] | null {
   for (const m of text.matchAll(/\{[^{}]*\}/g)) {
     let obj: unknown;
@@ -391,7 +325,6 @@ function fromJson(text: string): [number, number] | null {
   }
   return null;
 }
-
 function fromDirection(text: string): [number, number] | null {
   const pre: Record<string, number> = {};
   for (const m of text.matchAll(PREFIX_RE)) {
@@ -400,7 +333,6 @@ function fromDirection(text: string): [number, number] | null {
   }
   let [lat, lng] = clampLatLng(pre["lat"], pre["lng"]);
   if (lat !== null && lng !== null) return [lat, lng];
-
   const suf: Record<string, number> = {};
   for (const m of text.matchAll(SUFFIX_RE)) {
     const [axis, sign] = DIR_AXIS[m[4].toUpperCase()];
@@ -412,7 +344,6 @@ function fromDirection(text: string): [number, number] | null {
   [lat, lng] = clampLatLng(suf["lat"], suf["lng"]);
   return lat !== null && lng !== null ? [lat, lng] : null;
 }
-
 function fromLabel(text: string): [number, number] | null {
   const a = LAT_LABEL_RE.exec(text);
   const b = LNG_LABEL_RE.exec(text);
@@ -420,7 +351,6 @@ function fromLabel(text: string): [number, number] | null {
   const [lat, lng] = clampLatLng(a[1], b[1]);
   return lat !== null && lng !== null ? [lat, lng] : null;
 }
-
 function fromPair(text: string): [number, number] | null {
   for (const rx of PAIR_RE) {
     const m = rx.exec(text);
@@ -432,21 +362,18 @@ function fromPair(text: string): [number, number] | null {
   }
   return null;
 }
-
 /** 从模型回复里解析 (lat, lng)：JSON → 方位 → 标签 → 裸数字对。 */
 export function parseLatLng(text: unknown): [number, number] | null {
   if (!text) return null;
   const s = normDirs(String(text));
   return fromJson(s) ?? fromDirection(s) ?? fromLabel(s) ?? fromPair(s);
 }
-
 function clueOf(text: string): string {
   if (!text) return "";
   const m = /"clue"\s*:\s*"([^"]{0,120})"/.exec(text);
   if (m) return m[1].trim();
   return text.replace(/\s+/g, " ").trim().slice(0, 60);
 }
-
 function reasonOf(text: string): string[] {
   if (!text) return [];
   const raw = String(text);
@@ -457,8 +384,7 @@ function reasonOf(text: string): string[] {
       let items = obj["reason"] ?? obj["reasons"] ?? [];
       if (typeof items === "string") items = [items];
       if (Array.isArray(items)) {
-        const out = items.map((x) => String(x).replace(/\s+/g, " ").trim().slice(0, 180))
-          .filter(Boolean);
+        const out = items.map((x) => String(x).replace(/\s+/g, " ").trim().slice(0, 180)).filter(Boolean);
         if (out.length) return out.slice(0, 4);
       }
     } catch {
@@ -472,13 +398,9 @@ function reasonOf(text: string): string[] {
   }
   return [];
 }
-
-async function readRemoteImage(
-  url: string, timeout = 25, limit = IMAGE_LIMIT,
-): Promise<{ mime: string; b64: string }> {
+async function readRemoteImage(url: string, timeout = 25, limit = IMAGE_LIMIT,): Promise<{ mime: string; b64: string }> {
   const resp = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(timeout * 1000),
+    headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(timeout * 1000),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const mime = (resp.headers.get("Content-Type") ?? "image/jpeg").split(";")[0].trim();
@@ -504,15 +426,11 @@ async function readRemoteImage(
   if (!size) throw new Error("图片为空");
   return { mime, b64: Buffer.concat(chunks).toString("base64") };
 }
-
-async function aiLocateBytes(
-  mime: string, b64: string, style = "", template = "",
-): Promise<Dict> {
+async function aiLocateBytes(mime: string, b64: string, style = "", template = "",): Promise<Dict> {
   let mode = "blind";
   let text = "";
   if (b64) {
-    const ask = (template === "yuke" ? GEO_AI_ASK_YUKE : GEO_AI_ASK)
-      .replace("{style}", style || "综合判断");
+    const ask = (template === "yuke" ? GEO_AI_ASK_YUKE : GEO_AI_ASK).replace("{style}", style || "综合判断");
     for (const [provider, tag] of locateOrder()) {
       if (!String(getApiConf(provider)[0] ?? "").trim()) continue;
       let out = "";
@@ -532,10 +450,7 @@ async function aiLocateBytes(
   if (!got) {
     // 盲猜也落在题库区域内，至少不会把 AI 扔到南太平洋
     const [w, s, e, n] = GEO_REGIONS[Math.floor(Math.random() * GEO_REGIONS.length)].bbox;
-    got = [
-      round4(s + Math.random() * (n - s)),
-      round4(w + Math.random() * (e - w)),
-    ];
+    got = [round4(s + Math.random() * (n - s)), round4(w + Math.random() * (e - w)), ];
     mode = "blind";
   }
   let note = clueOf(text);
@@ -544,9 +459,7 @@ async function aiLocateBytes(
   if (!reason.length && note) reason = [note];
   return { lat: got[0], lng: got[1], mode, note, reason };
 }
-
 // ---------------------------------------------------------------- 6. 对局仓库
-
 interface Guess {
   lat: number;
   lng: number;
@@ -555,7 +468,6 @@ interface Guess {
   reason: string[];
   at?: number;
 }
-
 interface Round {
   id: string;
   created: number;
@@ -568,21 +480,17 @@ interface Round {
   img?: { mime: string; b64: string };
   imgPromise?: Promise<[string, string]>;
 }
-
 const ROUNDS = new Map<string, Round>();
 const AI_BUSY = new Set<string>();
-
 function gc(): void {
   const now = Date.now() / 1000;
   for (const [rid, r] of ROUNDS) {
     if (now - r.created > ROUND_TTL_SEC) ROUNDS.delete(rid);
   }
 }
-
 function playerOf(round: Round, pid: unknown): Dict | undefined {
   return round.players.find((p) => p["id"] === pid);
 }
-
 /** 下发给前端的题面：不含真实坐标（真值只在 reveal 时给出）。 */
 export function publicRound(round: Round): Dict {
   const guesses: Dict = {};
@@ -592,46 +500,33 @@ export function publicRound(round: Round): Dict {
     };
   }
   return {
-    id: round.id,
-    image_url: round.photo.image_url,
-    thumb_url: round.photo.thumb_url,
-    credit: round.photo.credit,
-    license: round.photo.license,
-    taken_at: round.photo.taken_at,
-    players: round.players.map((p) => {
+    id: round.id, image_url: round.photo.image_url, thumb_url: round.photo.thumb_url, credit: round.photo.credit,
+    license: round.photo.license, taken_at: round.photo.taken_at, players: round.players.map((p) => {
       const item: Dict = { id: p["id"], name: p["name"], kind: p["kind"] };
       if (p["tag"]) item["tag"] = p["tag"];
       if (p["desc"]) item["desc"] = p["desc"];
       return item;
-    }),
-    guesses,
-    revealed: round.revealed,
+    }), guesses, revealed: round.revealed,
   };
 }
-
 /** 开一局：取一道题 + 建参与者名单。photo 可注入（测试用，跳过网络）。 */
-export async function newRound(
-  aiCount: unknown = 2, photo?: Photo | null, aiOff?: unknown[] | null,
-): Promise<Round> {
+export async function newRound(aiCount: unknown = 2, photo?: Photo | null, aiOff?: unknown[] | null,): Promise<Round> {
   const picked = photo ?? await fetchPhoto();
   const players: Dict[] = [{ id: HUMAN_ID, name: "你", kind: "human" }];
   players.push(...(aiOff === undefined || aiOff === null ? aiRoster(aiCount) : aiRosterOff(aiOff)));
   const rid = randomId();
   gc();
   const round: Round = {
-    id: rid, created: Date.now() / 1000, photo: picked,
-    players, guesses: {}, revealed: false,
+    id: rid, created: Date.now() / 1000, photo: picked, players, guesses: {}, revealed: false,
   };
   ROUNDS.set(rid, round);
   return round;
 }
-
 function randomId(): string {
   const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
 function liveRound(rid: unknown): [Round | null, string] {
   gc();
   const r = ROUNDS.get(String(rid ?? ""));
@@ -639,25 +534,20 @@ function liveRound(rid: unknown): [Round | null, string] {
   if (r.revealed) return [null, "这一局已经结算了"];
   return [r, ""];
 }
-
 /** 记录一次标注；同一人重复提交按最后一次算。 */
-export function putGuess(
-  rid: unknown, pid: unknown, lat: unknown, lng: unknown,
-  mode = "human", note = "", reason?: unknown[],
-): [Dict | null, string] {
+export function putGuess(rid: unknown, pid: unknown, lat: unknown, lng: unknown,
+  mode = "human", note = "", reason?: unknown[],): [Dict | null, string] {
   const [la, ln] = clampLatLng(lat, lng);
   if (la === null || ln === null) return [null, "坐标不合法"];
   const [r, err] = liveRound(rid);
   if (err || !r) return [null, err];
   if (!playerOf(r, pid)) return [null, "对局里没有这个参与者"];
   r.guesses[String(pid)] = {
-    lat: la, lng: ln, mode, note: note || "",
-    reason: (reason ?? []).map((x) => String(x).slice(0, 180)).slice(0, 4),
+    lat: la, lng: ln, mode, note: note || "", reason: (reason ?? []).map((x) => String(x).slice(0, 180)).slice(0, 4),
     at: Date.now() / 1000,
   };
   return [{ ...r.guesses[String(pid)] }, ""];
 }
-
 /** 校验参与者并占位；已有标注直接返回，避免重复调用模型。 */
 export function aiBegin(rid: unknown, pid: unknown): [Dict | null, string] {
   const [r, err] = liveRound(rid);
@@ -673,11 +563,9 @@ export function aiBegin(rid: unknown, pid: unknown): [Dict | null, string] {
   AI_BUSY.add(key);
   return [{ style: p["style"] ?? "", template: p["prompt"] ?? "", guess: null }, ""];
 }
-
 export function aiEnd(rid: unknown, pid: unknown): void {
   AI_BUSY.delete(`${String(rid)}:${String(pid)}`);
 }
-
 /** 每局只下载 / 编码一次图片，供多个 AI 共用；优先缩略图。 */
 async function aiImage(rid: unknown): Promise<[string, string]> {
   const r = ROUNDS.get(String(rid ?? ""));
@@ -709,17 +597,12 @@ async function aiImage(rid: unknown): Promise<[string, string]> {
     if (!r.img) r.imgPromise = undefined;
   }
 }
-
 /** 用该局缓存的图片做一次定位（取不到图时自动盲猜）。 */
-export async function aiLocateRound(
-  rid: unknown, style = "", template = "",
-): Promise<Dict> {
+export async function aiLocateRound(rid: unknown, style = "", template = "",): Promise<Dict> {
   const [mime, b64] = await aiImage(rid);
   return aiLocateBytes(mime, b64, style, template);
 }
-
 // ---------------------------------------------------------------- 玩家识图辅助
-
 const GEO_DESCRIBE_ASK = "只描述这张照片里能直接看到的特征，帮助玩家自己判断地点。"
   + "不要推断国家、城市、地区或坐标，不要给结论。\n"
   + "按下面 6 类各写 1 句，没有就写「不明显」：\n"
@@ -730,11 +613,9 @@ const GEO_DESCRIBE_ASK = "只描述这张照片里能直接看到的特征，帮
   + "5. 气候光线：干湿、日照方向、影子长短\n"
   + "6. 车辆设施：车牌颜色、电线杆、卫星锅、护栏\n"
   + "每句不超过 30 字，只写观察，不写推理；不要 Markdown。";
-
 const DESC_TTL = 3600;
 const DESC_MAX = 64;
 const DESC_CACHE = new Map<string, { ts: number; text: string }>();
-
 function descCacheGet(photoId: string): string {
   if (!photoId) return "";
   const item = DESC_CACHE.get(photoId);
@@ -745,7 +626,6 @@ function descCacheGet(photoId: string): string {
   }
   return item.text;
 }
-
 function descCachePut(photoId: string, text: string): void {
   if (!photoId || !text) return;
   DESC_CACHE.set(photoId, { ts: Date.now() / 1000, text });
@@ -755,7 +635,6 @@ function descCachePut(photoId: string, text: string): void {
     DESC_CACHE.delete(first.value);
   }
 }
-
 export function descLines(textInput: unknown): string[] {
   const lines: string[] = [];
   for (const raw of String(textInput ?? "").split(/[\r\n]+/)) {
@@ -765,7 +644,6 @@ export function descLines(textInput: unknown): string[] {
   }
   return lines.length ? lines : [String(textInput ?? "").slice(0, 300)];
 }
-
 /** 玩家点「识图辅助」时才调用：只描述画面特征，结果按照片缓存。 */
 export async function geoDescribe(rid: unknown): Promise<[Dict | null, string]> {
   const r = ROUNDS.get(String(rid ?? ""));
@@ -799,7 +677,6 @@ export async function geoDescribe(rid: unknown): Promise<[Dict | null, string]> 
   descCachePut(photoId, text);
   return [{ text, cached: false }, ""];
 }
-
 /** 结算：算距离、排名、找冠军；已结算则幂等返回同一份结果。 */
 export function reveal(rid: unknown): [Dict | null, string] {
   gc();
@@ -811,43 +688,30 @@ export function reveal(rid: unknown): [Dict | null, string] {
   }
   return [r.result ?? null, ""];
 }
-
 function settle(r: Round): Dict {
   const truth = { lat: r.photo.lat, lng: r.photo.lng };
-  const rows = scoreRound(
-    Object.entries(r.guesses).map(([pid, g]) => ({ ...g, player_id: pid })),
-    [truth.lat, truth.lng],
-  );
+  const rows = scoreRound(Object.entries(r.guesses).map(([pid, g]) => ({ ...g, player_id: pid })), [truth.lat, truth.lng],);
   const results: Dict[] = rows.map((row) => {
     const p = playerOf(r, row.player_id as string) ?? {};
     const g = r.guesses[String(row.player_id)];
     return {
-      player_id: row.player_id, name: p["name"] ?? "", kind: p["kind"] ?? "",
-      lat: g ? g.lat : null, lng: g ? g.lng : null,
-      mode: g ? g.mode : "", note: g ? g.note : "",
-      reason: g ? g.reason : [], distance_km: row.distance_km, rank: row.rank,
+      player_id: row.player_id, name: p["name"] ?? "", kind: p["kind"] ?? "", lat: g ? g.lat : null, lng: g ? g.lng : null,
+      mode: g ? g.mode : "", note: g ? g.note : "", reason: g ? g.reason : [], distance_km: row.distance_km, rank: row.rank,
     };
   });
   // 没标注的人单列（无距离、无名次）
   for (const p of r.players) {
     if (String(p["id"]) in r.guesses) continue;
     results.push({
-      player_id: p["id"], name: p["name"], kind: p["kind"],
-      lat: null, lng: null, mode: "", note: "", reason: [],
+      player_id: p["id"], name: p["name"], kind: p["kind"], lat: null, lng: null, mode: "", note: "", reason: [],
       distance_km: null, rank: null,
     });
   }
   return {
-    truth,
-    results,
-    winner: results.find((x) => x["rank"] === 1) ?? null,
-    image_url: r.photo.image_url,
-    credit: r.photo.credit,
-    license: r.photo.license,
-    taken_at: r.photo.taken_at,
+    truth, results, winner: results.find((x) => x["rank"] === 1) ?? null, image_url: r.photo.image_url,
+    credit: r.photo.credit, license: r.photo.license, taken_at: r.photo.taken_at,
   };
 }
-
 /** 清空所有对局（仅供测试与调试）。 */
 export function resetStore(): void {
   ROUNDS.clear();

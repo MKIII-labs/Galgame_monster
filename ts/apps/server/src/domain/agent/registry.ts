@@ -8,9 +8,7 @@
 import legacyJson from "../../../../../packages/shared/src/generated/legacy-static.json";
 import { getCapability } from "../capabilities.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface AgentStatic {
   tools: string[];
   file_tools: string[];
@@ -19,14 +17,11 @@ interface AgentStatic {
   cap_namespaces: string[];
   capability_ids: string[];
   meta: Record<
-    string,
-    { desc: string; actions: Record<string, [string, string[], string | null]>; params: Dict }
+    string, { desc: string; actions: Record<string, [string, string[], string | null]>; params: Dict }
   >;
   max_calls_per_round: number;
 }
-
 const A = (legacyJson as unknown as { agent: AgentStatic }).agent;
-
 const TOOLS = new Set(A.tools);
 const FILE_TOOLS = new Set(A.file_tools);
 const COMPUTER_TOOLS = new Set(A.computer_tools);
@@ -36,17 +31,11 @@ const CAP_IDS = new Set(A.capability_ids);
 const META = A.meta;
 /** 插件运行时注册的工具（TS 侧暂为空；插件迁移后再接） */
 const PLUGIN_TOOLS = new Set<string>();
-
 export const MAX_CALLS_PER_ROUND = A.max_calls_per_round || 10;
-
-const EXTRA_RAW_TOOLS = new Set([
-  "run_command", "render_check", "web_search", "audio_probe", "audio_compare",
+const EXTRA_RAW_TOOLS = new Set(["run_command", "render_check", "web_search", "audio_probe", "audio_compare",
   "see_image", "image_compare", "image_analyze", "read_tool_result",
-  "find_symbol", "check_code", "set_reminder", "ask_user",
-]);
-
+  "find_symbol", "check_code", "set_reminder", "ask_user", ]);
 const MCP_LIST = new Set(["mcp_list_servers", "mcp_list_tools", "mcp_list_resources", "mcp_read_resource"]);
-
 /** 把模型写的工具名收敛到注册表里的规范名；认不出就原样返回。 */
 export function normalizeToolName(name: unknown): string {
   const raw = String(name ?? "").trim();
@@ -76,7 +65,6 @@ export function normalizeToolName(name: unknown): string {
   }
   return raw;
 }
-
 /** 兼容常见参数别名与字符串形式的 arguments（OpenAI 风格）。 */
 export function normalizeArgs(tool: string, argsIn: unknown): Dict {
   let args: unknown = argsIn;
@@ -112,7 +100,6 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
     }
     out[k] = val;
   }
-
   if (tool === "web_search") {
     const q = out["queries"];
     if (typeof q === "string") out["queries"] = [q];
@@ -121,7 +108,6 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
   if (tool === "ask_user" && isDict(out["questions"])) out["questions"] = [out["questions"]];
   if (tool === "list_dir" && !out["path"]) out["path"] = ".";
   if (tool === "set_reminder" && !out["text"] && out["content"]) out["text"] = out["content"];
-
   for (const k of ["start", "limit", "page", "pages", "qty", "count", "remind_before"]) {
     if (!(k in out)) continue;
     const v = out[k];
@@ -131,7 +117,6 @@ export function normalizeArgs(tool: string, argsIn: unknown): Dict {
   }
   return out;
 }
-
 function _terminal(vals: Dict): Dict {
   const out: Dict = { ...vals };
   const op = out["op"];
@@ -139,7 +124,6 @@ function _terminal(vals: Dict): Dict {
   delete out["op"];
   return out;
 }
-
 function _note(vals: Dict): Dict {
   const out: Dict = { ...vals };
   const op = out["op"];
@@ -147,7 +131,6 @@ function _note(vals: Dict): Dict {
   delete out["op"];
   return out;
 }
-
 function _find(vals: Dict): Dict {
   const out: Dict = { ...vals };
   const sym = out["symbol"];
@@ -156,13 +139,9 @@ function _find(vals: Dict): Dict {
   delete out["symbol"];
   return out;
 }
-
 const MAPPERS: Record<string, (v: Dict) => Dict> = {
-  terminal: _terminal,
-  note: _note,
-  find: _find,
+  terminal: _terminal, note: _note, find: _find,
 };
-
 /** meta 调用 → [legacy_name, args]；不是 meta / action 不合法时返回 null。 */
 export function metaNormalize(name: unknown, args: unknown): [string, Dict] | null {
   const meta = META[String(name ?? "").trim().toLowerCase()];
@@ -175,7 +154,6 @@ export function metaNormalize(name: unknown, args: unknown): [string, Dict] | nu
   const fn = mapper ? MAPPERS[mapper] : undefined;
   return [legacy, fn ? fn(out) : out];
 }
-
 /** 这个工具名是不是真的存在（用于判断正文里的裸 JSON 是否算调用）。 */
 export function isKnownTool(name: unknown): boolean {
   const raw = String(name ?? "").trim();
@@ -193,7 +171,6 @@ export function isKnownTool(name: unknown): boolean {
   if (n.includes(".")) return CAP_NAMESPACES.has(n.split(".", 1)[0].toLowerCase());
   return CAP_IDS.has(n);
 }
-
 /** 对齐 app/mem_tool.py 的 _loads_loose：容忍前后杂质与尾逗号。 */
 export function loadsLoose(raw: unknown): unknown {
   const s = String(raw ?? "").trim();
@@ -217,12 +194,10 @@ export function loadsLoose(raw: unknown): unknown {
   }
   return null;
 }
-
 export function firstArg(d: Dict, keys: string[]): unknown {
   for (const k of keys) {
     if (k in d && d[k] !== null && d[k] !== "") return d[k];
   }
   return null;
 }
-
 export { TOOLS, FILE_TOOLS, COMPUTER_TOOLS, META };

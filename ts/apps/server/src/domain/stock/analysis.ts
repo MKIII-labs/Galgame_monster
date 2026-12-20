@@ -12,34 +12,25 @@ import {
 import { gameState, lastCloses, replayPositions, tradesFor } from "./index.ts";
 import { qnum } from "./quotes.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const STYLE_LABELS: Record<string, string> = {
   ai_value: "价值", ai_trend: "趋势", ai_contrarian: "逆势",
 };
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function num(v: unknown, def = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
 }
-
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;
 }
-
 function bmOf(g: Dict): string {
   return str(g["benchmark"] || BENCHMARK_SYMBOL);
 }
-
-function tradingDates(
-  conn: Database, gameId: string, after: string, until = "", limit = 0,
-): string[] {
+function tradingDates(conn: Database, gameId: string, after: string, until = "", limit = 0,): string[] {
   const g = game(conn, gameId);
   let sql = "SELECT date FROM bars WHERE game_id=? AND symbol=? AND date>?";
   const args: unknown[] = [gameId, bmOf(g), after];
@@ -54,14 +45,9 @@ function tradingDates(
   }
   return (conn.query(sql).all(...args as never[]) as Dict[]).map((r) => str(r["date"]));
 }
-
 /** 下注：某个标的 N 个交易日后的方向，到期自动结算。 */
-
 /** 命中率：总体 / 按期限 / 按标的 / 按市场状态 + 连胜连败。 */
-
-function fwdPct(
-  conn: Database, gameId: string, symbol: string, date: string, n: number, cursor: string,
-): number | null {
+function fwdPct(conn: Database, gameId: string, symbol: string, date: string, n: number, cursor: string,): number | null {
   const dates = tradingDates(conn, gameId, date, cursor, n);
   if (dates.length < n) return null;
   const due = dates[n - 1];
@@ -70,7 +56,6 @@ function fwdPct(
   if (c0 <= 0 || c1 <= 0) return null;
   return round((c1 / c0 - 1) * 100, 3);
 }
-
 /** 决策计分板：买入看后续是否上涨，卖出看后续是否下跌。 */
 export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100): Dict {
   initDb();
@@ -78,11 +63,9 @@ export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100):
   const gid = str(gameId);
   const g = game(conn, gid);
   const cursor = str(g["cursor_date"]);
-  let rows = conn.query(
-    "SELECT t.*, s.name FROM trades t LEFT JOIN symbols s "
+  let rows = conn.query("SELECT t.*, s.name FROM trades t LEFT JOIN symbols s "
     + "ON s.game_id=t.game_id AND s.symbol=t.symbol "
-    + "WHERE t.game_id=? AND t.player_id=? ORDER BY t.date ASC, t.created_at ASC",
-  ).all(gid, playerId) as Dict[];
+    + "WHERE t.game_id=? AND t.player_id=? ORDER BY t.date ASC, t.created_at ASC",).all(gid, playerId) as Dict[];
   rows = rows.slice(-Math.max(1, Math.min(Math.trunc(limit || 100), 500)));
   const out: Dict[] = [];
   for (const t of rows) {
@@ -95,8 +78,7 @@ export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100):
       ? round((fwd[5] as number) - bench5, 3) : null;
     out.push({
       id: t["id"], date: t["date"], symbol: t["symbol"],
-      name: t["name"] || t["symbol"], side: t["side"], qty: qnum(t["qty"]),
-      price: round(num(t["price"]), 3),
+      name: t["name"] || t["symbol"], side: t["side"], qty: qnum(t["qty"]), price: round(num(t["price"]), 3),
       fwd1: fwd[1], fwd3: fwd[3], fwd5: fwd[5], fwd10: fwd[10], excess5,
     });
   }
@@ -106,22 +88,16 @@ export function tradeScoreboard(gameId: unknown, playerId = "you", limit = 100):
   const buyEx = buys.filter((x) => x["excess5"] !== null).map((x) => num(x["excess5"]));
   const sellAvoid = sells.filter((x) => num(x["fwd5"]) < 0).length;
   return {
-    trades: out,
-    stats: {
-      buy_count: buys.length, buy_win5: buyWin,
-      buy_win5_pct: buys.length ? round(buyWin / buys.length * 100, 1) : 0,
+    trades: out, stats: {
+      buy_count: buys.length, buy_win5: buyWin, buy_win5_pct: buys.length ? round(buyWin / buys.length * 100, 1) : 0,
       buy_avg_fwd5: buys.length
-        ? round(buys.reduce((a, x) => a + num(x["fwd5"]), 0) / buys.length, 2) : 0,
-      buy_avg_excess5: buyEx.length
-        ? round(buyEx.reduce((a, b) => a + b, 0) / buyEx.length, 2) : 0,
-      sell_count: sells.length, sell_avoid5: sellAvoid,
-      sell_avoid5_pct: sells.length ? round(sellAvoid / sells.length * 100, 1) : 0,
-      sell_avg_fwd5: sells.length
+        ? round(buys.reduce((a, x) => a + num(x["fwd5"]), 0) / buys.length, 2) : 0, buy_avg_excess5: buyEx.length
+        ? round(buyEx.reduce((a, b) => a + b, 0) / buyEx.length, 2) : 0, sell_count: sells.length, sell_avoid5: sellAvoid,
+      sell_avoid5_pct: sells.length ? round(sellAvoid / sells.length * 100, 1) : 0, sell_avg_fwd5: sells.length
         ? round(sells.reduce((a, x) => a + num(x["fwd5"]), 0) / sells.length, 2) : 0,
     },
   };
 }
-
 /** 参考散户：净值曲线 + 仓位 / 换手 / 集中度 / 回撤 + 持仓明细 + 最近决策。 */
 function aiReference(gameId: unknown): Dict {
   initDb();
@@ -130,8 +106,7 @@ function aiReference(gameId: unknown): Dict {
   const g = game(conn, gid);
   const cursor = str(g["cursor_date"]);
   const list = players(conn, gid);
-  const snaps = conn.query(
-    "SELECT player_id,date,equity FROM snapshots WHERE game_id=? AND date<=? ORDER BY date",
+  const snaps = conn.query("SELECT player_id,date,equity FROM snapshots WHERE game_id=? AND date<=? ORDER BY date",
   ).all(gid, cursor) as Dict[];
   const dates = Array.from(new Set(snaps.map((r) => str(r["date"])))).sort();
   const series = new Map<string, Map<string, number>>();
@@ -141,23 +116,19 @@ function aiReference(gameId: unknown): Dict {
     (series.get(pid) as Map<string, number>).set(str(r["date"]), num(r["equity"]));
   }
   const turnover = new Map<string, number>();
-  for (const r of conn.query(
-    "SELECT player_id, SUM(amount) AS sum_amount FROM trades WHERE game_id=? GROUP BY player_id",
+  for (const r of conn.query("SELECT player_id, SUM(amount) AS sum_amount FROM trades WHERE game_id=? GROUP BY player_id",
   ).all(gid) as Dict[]) {
     turnover.set(str(r["player_id"]), num(r["sum_amount"]));
   }
   const views = new Map<string, Dict>();
   for (const v of playersView(conn, gid, cursor)) views.set(str(v["id"]), v);
   const names = new Map<string, string>();
-  for (const r of conn.query(
-    "SELECT symbol,name FROM symbols WHERE game_id=?",
-  ).all(gid) as Dict[]) {
+  for (const r of conn.query("SELECT symbol,name FROM symbols WHERE game_id=?",).all(gid) as Dict[]) {
     names.set(str(r["symbol"]), str(r["name"]));
   }
   // 每个对手最近的决策记录（作诗在 journals 里，按 player_id 归组）
   const decisions = new Map<string, Dict[]>();
-  for (const r of conn.query(
-    "SELECT player_id,date,text FROM journals WHERE game_id=? AND date<=? ORDER BY date DESC",
+  for (const r of conn.query("SELECT player_id,date,text FROM journals WHERE game_id=? AND date<=? ORDER BY date DESC",
   ).all(gid, cursor) as Dict[]) {
     const pid = str(r["player_id"]);
     let bucket = decisions.get(pid);
@@ -185,31 +156,22 @@ function aiReference(gameId: unknown): Dict {
     const view = views.get(str(p["id"])) ?? {};
     const posList = Array.isArray(view["positions"]) ? view["positions"] as Dict[] : [];
     const mv = posList.reduce((a, x) => a + num(x["market_value"]), 0);
-    const top3 = posList.map((x) => num(x["market_value"]))
-      .sort((a, b) => b - a).slice(0, 3)
+    const top3 = posList.map((x) => num(x["market_value"])).sort((a, b) => b - a).slice(0, 3)
       .reduce((a, b) => a + b, 0);
     const equity = num(view["equity"]);
     out.push({
-      id: p["id"], name: p["name"], kind: p["kind"],
-      style: STYLE_LABELS[str(p["persona"] || p["id"])]
-        ?? (p["kind"] === "human" ? "你" : "参考"),
-      nav,
-      total_return: nav.length ? round((nav[nav.length - 1] - 1) * 100, 2) : 0,
-      recent5,
+      id: p["id"], name: p["name"], kind: p["kind"], style: STYLE_LABELS[str(p["persona"] || p["id"])]
+        ?? (p["kind"] === "human" ? "你" : "参考"), nav,
+      total_return: nav.length ? round((nav[nav.length - 1] - 1) * 100, 2) : 0, recent5,
       position_pct: equity > 0 ? round(mv / equity * 100, 1) : 0,
       turnover: round((turnover.get(str(p["id"])) ?? 0) / initCash * 100, 1),
-      concentration: mv > 0 ? round(top3 / mv * 100, 1) : 0,
-      realized_pnl: round(num(view["realized_pnl"]), 2),
-      max_drawdown: round(maxDd, 2),
-      equity: round(equity, 2),
-      positions: posList.map((x) => ({
+      concentration: mv > 0 ? round(top3 / mv * 100, 1) : 0, realized_pnl: round(num(view["realized_pnl"]), 2),
+      max_drawdown: round(maxDd, 2), equity: round(equity, 2), positions: posList.map((x) => ({
         symbol: x["symbol"], name: names.get(str(x["symbol"])) ?? x["symbol"],
         qty: qnum(x["qty"]), available_qty: qnum(x["available_qty"]),
         avg_cost: round(num(x["avg_cost"]), 3), last: round(num(x["last"]), 3),
-        market_value: round(num(x["market_value"]), 2),
-        pnl_pct: round(num(x["pnl_pct"]), 2),
-      })),
-      decisions: decisions.get(str(p["id"])) ?? [],
+        market_value: round(num(x["market_value"]), 2), pnl_pct: round(num(x["pnl_pct"]), 2),
+      })), decisions: decisions.get(str(p["id"])) ?? [],
     });
   }
   let dateOut = dates;
@@ -219,24 +181,19 @@ function aiReference(gameId: unknown): Dict {
   }
   return { dates: dateOut, players: out };
 }
-
 /** 一次取齐分析面板数据（行情状态 / 决策计分板 / 参考散户）。 */
 export function analysisBundle(gameId: unknown, playerId = "you"): Dict {
   initDb();
   const conn = getDb();
   const g = game(conn, str(gameId));
   return {
-    regime: regime(conn, str(gameId), str(g["cursor_date"])),
-    scoreboard: tradeScoreboard(gameId, playerId),
+    regime: regime(conn, str(gameId), str(g["cursor_date"])), scoreboard: tradeScoreboard(gameId, playerId),
     reference: aiReference(gameId),
   };
 }
-
 // ---------------------------------------------------------------- 风险 / 审计
-
 const TRADING_DAYS = 252;
 const EPS = 1e-12;
-
 function dailyReturns(values: number[]): number[] {
   const out: number[] = [];
   let prev: number | null = null;
@@ -246,13 +203,11 @@ function dailyReturns(values: number[]): number[] {
   }
   return out;
 }
-
 function stdev(xs: number[]): number {
   if (xs.length < 2) return 0;
   const m = xs.reduce((a, b) => a + b, 0) / xs.length;
   return Math.sqrt(xs.reduce((a, r) => a + (r - m) ** 2, 0) / (xs.length - 1));
 }
-
 function maxDrawdown(values: number[]): number {
   let peak: number | null = null;
   let worst = 0;
@@ -265,7 +220,6 @@ function maxDrawdown(values: number[]): number {
   }
   return round(worst, 2);
 }
-
 /** 单个参与者的绩效指标。 */
 export function riskMetrics(gameId: unknown, playerId = "you"): Dict {
   initDb();
@@ -273,12 +227,9 @@ export function riskMetrics(gameId: unknown, playerId = "you"): Dict {
   const gid = str(gameId);
   const g = game(conn, gid);
   const cursor = str(g["cursor_date"]);
-  const p = conn.query(
-    "SELECT * FROM players WHERE game_id=? AND id=?",
-  ).get(gid, playerId) as Dict | null;
+  const p = conn.query("SELECT * FROM players WHERE game_id=? AND id=?",).get(gid, playerId) as Dict | null;
   if (!p) throw new StockError("对局里没有这个参与者");
-  const values = (conn.query(
-    "SELECT equity FROM snapshots WHERE game_id=? AND player_id=? ORDER BY date",
+  const values = (conn.query("SELECT equity FROM snapshots WHERE game_id=? AND player_id=? ORDER BY date",
   ).all(gid, playerId) as Dict[]).map((r) => num(r["equity"]));
   const trades = tradesFor(gid, playerId, undefined, undefined, undefined, 2000);
   const initial = num(p["initial_cash"]);
@@ -293,25 +244,17 @@ export function riskMetrics(gameId: unknown, playerId = "you"): Dict {
   const rets = dailyReturns(values);
   const sd = rets.length >= 2 ? stdev(rets) : 0;
   return {
-    days: values.length,
-    max_drawdown: maxDrawdown(values),
+    days: values.length, max_drawdown: maxDrawdown(values),
     annualized_volatility: rets.length >= 2 ? round(sd * Math.sqrt(TRADING_DAYS) * 100, 2) : 0,
     sharpe: rets.length >= 2 && sd > EPS
       ? round((rets.reduce((a, b) => a + b, 0) / rets.length) / sd * Math.sqrt(TRADING_DAYS), 2)
-      : 0,
-    win_rate: sells.length ? round(wins / sells.length * 100, 2) : 0,
-    profit_factor: loss <= EPS ? 0 : round(gain / loss, 2),
-    closed_trades: sells.length,
-    gross_profit: round(gain, 2),
-    gross_loss: round(loss, 2),
-    excess_return: round(totalPct - num(bmStats["return_pct"]), 2),
-    total_return: round(totalPct, 2),
-    benchmark_return: round(num(bmStats["return_pct"]), 2),
-    player_id: playerId,
+      : 0, win_rate: sells.length ? round(wins / sells.length * 100, 2) : 0,
+    profit_factor: loss <= EPS ? 0 : round(gain / loss, 2), closed_trades: sells.length, gross_profit: round(gain, 2),
+    gross_loss: round(loss, 2), excess_return: round(totalPct - num(bmStats["return_pct"]), 2),
+    total_return: round(totalPct, 2), benchmark_return: round(num(bmStats["return_pct"]), 2), player_id: playerId,
     equity: round(equity, 2),
   };
 }
-
 /** 一致性自检：库里的现金/持仓/快照 vs 按成交重放。 */
 export function auditGame(gameId: unknown, tol = 0.02): Dict[] {
   initDb();
@@ -326,8 +269,7 @@ export function auditGame(gameId: unknown, tol = 0.02): Dict[] {
     const st = replay[str(p["id"])] ?? { cash: 0, positions: {} };
     if (Math.abs(num(p["cash"]) - st.cash) > tol) {
       problems.push({
-        kind: "cash", player_id: p["id"],
-        db: round(num(p["cash"]), 2), replay: round(st.cash, 2),
+        kind: "cash", player_id: p["id"], db: round(num(p["cash"]), 2), replay: round(st.cash, 2),
       });
     }
     const dbPos: Record<string, number> = {};
@@ -337,30 +279,24 @@ export function auditGame(gameId: unknown, tol = 0.02): Dict[] {
     for (const sym of Array.from(new Set([...Object.keys(dbPos), ...Object.keys(rpPos)])).sort()) {
       if ((dbPos[sym] ?? 0) !== (rpPos[sym] ?? 0)) {
         problems.push({
-          kind: "qty", player_id: p["id"], symbol: sym,
-          db: dbPos[sym] ?? 0, replay: rpPos[sym] ?? 0,
+          kind: "qty", player_id: p["id"], symbol: sym, db: dbPos[sym] ?? 0, replay: rpPos[sym] ?? 0,
         });
       }
     }
-    const snap = conn.query(
-      "SELECT * FROM snapshots WHERE game_id=? AND player_id=? AND date=?",
+    const snap = conn.query("SELECT * FROM snapshots WHERE game_id=? AND player_id=? AND date=?",
     ).get(gid, str(p["id"]), cursor) as Dict | null;
     if (snap) {
-      const mv = Object.entries(st.positions)
-        .reduce((a, [sym, x]) => a + x.qty * (closeMap[sym] ?? 0), 0);
+      const mv = Object.entries(st.positions).reduce((a, [sym, x]) => a + x.qty * (closeMap[sym] ?? 0), 0);
       if (Math.abs(num(snap["market_value"]) - mv) > tol) {
         problems.push({
-          kind: "snapshot_market_value", player_id: p["id"],
-          db: round(num(snap["market_value"]), 2), replay: round(mv, 2),
+          kind: "snapshot_market_value", player_id: p["id"], db: round(num(snap["market_value"]), 2), replay: round(mv, 2),
         });
       }
     }
   }
   return problems;
 }
-
 // ---------------------------------------------------------------- 冷热归档
-
 function archiveTx(conn: Database, gameId: string, keepDays = 0): number {
   const rows = conn.query("SELECT * FROM analyses WHERE game_id=?").all(gameId) as Dict[];
   if (!rows.length) return 0;
@@ -374,15 +310,11 @@ function archiveTx(conn: Database, gameId: string, keepDays = 0): number {
   const move = rows.filter((r) => str(r["date"]) <= cut);
   const ids = move.map((r) => str(r["id"]));
   if (!ids.length) return 0;
-  const ins = conn.query(
-    "INSERT OR REPLACE INTO analyses_cold"
+  const ins = conn.query("INSERT OR REPLACE INTO analyses_cold"
     + "(id,game_id,player_id,date,kind,text,keywords,created_at) "
-    + "VALUES(?,?,?,?,?,?,?,?)",
-  );
+    + "VALUES(?,?,?,?,?,?,?,?)",);
   for (const r of move) {
-    ins.run(...[
-      str(r["id"]), r["game_id"], r["player_id"], r["date"], r["kind"],
-      r["text"], r["keywords"], r["created_at"],
+    ins.run(...[str(r["id"]), r["game_id"], r["player_id"], r["date"], r["kind"], r["text"], r["keywords"], r["created_at"],
     ] as never[]);
   }
   for (let i = 0; i < ids.length; i += 400) {
@@ -400,7 +332,6 @@ function archiveTx(conn: Database, gameId: string, keepDays = 0): number {
   conn.query("DELETE FROM analyses WHERE game_id=? AND date<=?").run(gameId, cut);
   return ids.length;
 }
-
 /** 冷热分离：把已结束对局的旧分析搬进冷表。 */
 export function archiveAnalyses(gameId: unknown, keepDays = 0): Dict {
   initDb();
@@ -411,22 +342,17 @@ export function archiveAnalyses(gameId: unknown, keepDays = 0): Dict {
   const moved = archiveTx(conn, gid, Math.trunc(keepDays));
   return { moved, game_id: gid };
 }
-
 // ---------------------------------------------------------------- 报告导出
-
 function fmtMoney(v: unknown, unit = "元"): string {
   return `${num(v).toFixed(2)} ${unit}`;
 }
-
 function fmtPct(v: unknown): string {
   const n = num(v);
   return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 }
-
 function unitOf(g: Dict): string {
   return str(g["market"]) === "crypto" ? "USDT" : "元";
 }
-
 function renderMarkdown(state: Dict): string {
   const g = isDict(state["game"]) ? state["game"] : {};
   const unit = unitOf(g);
@@ -443,7 +369,6 @@ function renderMarkdown(state: Dict): string {
   const ms = isDict(state["market_state"]) ? state["market_state"] : null;
   if (ms) lines.push(`- 行情状态：${str(ms["state"]) || "—"}（${str(ms["hint"])}）`);
   lines.push("");
-
   const players = Array.isArray(state["players"]) ? state["players"] as Dict[] : [];
   if (players.length) {
     lines.push("## 参与者", "");
@@ -457,16 +382,12 @@ function renderMarkdown(state: Dict): string {
     }
     lines.push("");
   }
-
   const holdings: Dict[] = [];
   for (const p of players) {
     for (const pos of (Array.isArray(p["positions"]) ? p["positions"] as Dict[] : [])) {
       holdings.push({
-        player: str(p["name"]) || str(p["id"]),
-        symbol: str(pos["symbol"]),
-        name: str(pos["name"]) || str(pos["symbol"]),
-        qty: num(pos["qty"]), available: num(pos["available_qty"]),
-        avg_cost: num(pos["avg_cost"]), last: num(pos["last"]),
+        player: str(p["name"]) || str(p["id"]), symbol: str(pos["symbol"]), name: str(pos["name"]) || str(pos["symbol"]),
+        qty: num(pos["qty"]), available: num(pos["available_qty"]), avg_cost: num(pos["avg_cost"]), last: num(pos["last"]),
         pnl: num(pos["pnl"]), pnl_pct: num(pos["pnl_pct"]),
       });
     }
@@ -482,7 +403,6 @@ function renderMarkdown(state: Dict): string {
     }
     lines.push("");
   }
-
   const trades = Array.isArray(state["trades"]) ? state["trades"] as Dict[] : [];
   if (trades.length) {
     lines.push(`## 成交记录（最近 ${trades.length} 笔）`, "");
@@ -496,7 +416,6 @@ function renderMarkdown(state: Dict): string {
     }
     lines.push("");
   }
-
   const risk = isDict(state["risk"]) ? state["risk"] : null;
   if (risk) {
     lines.push("## 风险指标", "");
@@ -508,21 +427,15 @@ function renderMarkdown(state: Dict): string {
     lines.push(`- 超额收益：${fmtPct(risk["excess_return"])}`);
     lines.push("");
   }
-  if (!players.length && !trades.length) {
-    lines.push("_这一局还没有参与者的成交记录。_", "");
-  }
+  if (!players.length && !trades.length) lines.push("_这一局还没有参与者的成交记录。_", "");
   return lines.join("\n").replace(/\s+$/, "") + "\n";
 }
-
 function csvCell(v: unknown): string {
   if (v == null) return "";
   const s = String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
-
-const CSV_COLUMNS = ["date", "player_id", "symbol", "side", "qty", "price",
-  "amount", "fee", "realized_pnl"];
-
+const CSV_COLUMNS = ["date", "player_id", "symbol", "side", "qty", "price", "amount", "fee", "realized_pnl"];
 function renderCsv(trades: unknown): string {
   const lines = [CSV_COLUMNS.join(",")];
   for (const t of (Array.isArray(trades) ? trades as Dict[] : [])) {
@@ -530,7 +443,6 @@ function renderCsv(trades: unknown): string {
   }
   return lines.join("\n") + "\n";
 }
-
 /** 把一局导出成报告文本。 */
 export function exportReport(gameId: unknown, fmtRaw = "markdown", playerId = "you"): Dict {
   initDb();

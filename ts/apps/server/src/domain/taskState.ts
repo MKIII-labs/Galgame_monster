@@ -6,10 +6,8 @@
  */
 import { arrOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-
 const MAX_FILES = 12;
 const MAX_ERRORS = 6;
-
 export function ledgerOf(s: unknown): Dict {
   if (!isDict(s)) return {};
   let led = s["task_ledger"];
@@ -19,7 +17,6 @@ export function ledgerOf(s: unknown): Dict {
   }
   return led as Dict;
 }
-
 export function setGoal(s: unknown, text: unknown): void {
   const led = ledgerOf(s);
   const txt = String(text ?? "").trim();
@@ -27,7 +24,6 @@ export function setGoal(s: unknown, text: unknown): void {
   led["goal"] = txt.slice(0, 2000);
   led["goal_at"] = Date.now() / 1000;
 }
-
 export function setAcceptance(s: unknown, criteria: unknown): void {
   const led = ledgerOf(s);
   const items: string[] = [];
@@ -42,7 +38,6 @@ export function setAcceptance(s: unknown, criteria: unknown): void {
   }
   led["acceptance"] = items.slice(0, 20);
 }
-
 export function setPlan(s: unknown, plan: unknown): void {
   const led = ledgerOf(s);
   if (isDict(plan) && Array.isArray(plan["steps"])) {
@@ -50,15 +45,13 @@ export function setPlan(s: unknown, plan: unknown): void {
     for (const it of (plan["steps"] as unknown[]).slice(0, 30)) {
       if (isDict(it)) {
         steps.push({
-          text: String(it["text"] ?? "").slice(0, 200),
-          status: String(it["status"] ?? ""),
+          text: String(it["text"] ?? "").slice(0, 200), status: String(it["status"] ?? ""),
         });
       }
     }
     led["plan"] = steps;
   }
 }
-
 export function noteWrite(s: unknown, path: unknown): void {
   const led = ledgerOf(s);
   const p = String(path ?? "").trim();
@@ -67,7 +60,6 @@ export function noteWrite(s: unknown, path: unknown): void {
   files.push(p);
   led["recent_files"] = files.slice(-MAX_FILES);
 }
-
 export function noteError(s: unknown, text: unknown): void {
   const led = ledgerOf(s);
   const t = String(text ?? "").trim();
@@ -76,7 +68,6 @@ export function noteError(s: unknown, text: unknown): void {
   errs.push(t.slice(0, 300));
   led["open_errors"] = errs.slice(-MAX_ERRORS);
 }
-
 /** 给模型看的紧凑任务状态；没有内容时返回空串。 */
 export function text(s: unknown, maxChars = 2000): string {
   const led = ledgerOf(s);
@@ -116,7 +107,6 @@ export function text(s: unknown, maxChars = 2000): string {
   const out = "【任务状态】\n" + lines.map((ln) => "- " + ln).join("\n");
   return out.slice(0, maxChars);
 }
-
 /** 清空台账（新目标 = 旧台账作废）。 */
 export function reset(s: unknown): void {
   if (!isDict(s)) return;

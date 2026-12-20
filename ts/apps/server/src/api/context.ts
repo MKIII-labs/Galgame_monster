@@ -13,46 +13,36 @@ import {
 } from "../domain/compress.ts";
 import { findSession, loadSessions, mutateSession, slimSessions } from "../domain/sessions.ts";
 import { streamAlive } from "../domain/chat/runtime.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function sessionOf(body: Dict): [Dict | null, { current: string; sessions: unknown[] }] {
   const data = loadSessions(false);
   const sid = str(body["session_id"]) || str(data.current);
   const s = findSession(data, sid) as unknown as Dict | null;
   return [s, { current: data.current, sessions: data.sessions }];
 }
-
 function statePayload(): Dict {
   const data = loadSessions(false);
   return {
-    sessions: slimSessions(data),
-    context: currentContext(data),
+    sessions: slimSessions(data), context: currentContext(data),
   };
 }
-
 route("/api/context/compress")(async (h) => {
   const body = await h.body();
   const [s] = sessionOf(body);
   if (!s) return jsonResponse({ ok: false, message: "会话不存在" }, 404, h.req);
   const sid = str(s["id"]);
-  const reply = (ok: boolean, message: string): Response =>
-    jsonResponse({ ok, message, ...statePayload() }, 200, h.req);
+  const reply = (ok: boolean, message: string): Response => jsonResponse({ ok, message, ...statePayload() }, 200, h.req);
   if (compressBusy(sid)) return reply(false, "正在后台压缩，请稍后再试");
   // 生成中的会话不压缩：压缩用开始时的快照，生成结束落库会把它覆盖掉
   if (streamAlive(sid)) return reply(false, "该会话正在生成回复，请等这一轮结束后再压缩");
-
   const msgs = (s["messages"] as Dict[]) ?? [];
   const cut = Math.trunc(Number(s["summary_upto"]) || 0);
   const inputWindow = manualKeepBudget(msgs, cut, "", loadConfig());
   const keepFrom = keepFromByTokens(msgs, cut, inputWindow);
-  if (keepFrom <= cut) {
-    return reply(false, "可压缩的历史太少（需要更多较早的消息才能生成摘要，当前保留最近的部分）");
-  }
+  if (keepFrom <= cut) return reply(false, "可压缩的历史太少（需要更多较早的消息才能生成摘要，当前保留最近的部分）");
   if (!getApiConf("chat")[0]) return reply(false, "尚未配置聊天 API 密钥，无法生成摘要");
   if (!beginCompress(sid)) return reply(false, "正在压缩，请稍后再试");
   try {
@@ -71,7 +61,6 @@ route("/api/context/compress")(async (h) => {
     endCompress(sid);
   }
 });
-
 route("/api/context/summary")(async (h) => {
   const body = await h.body();
   const [s] = sessionOf(body);
@@ -82,7 +71,6 @@ route("/api/context/summary")(async (h) => {
   info["input"] = lastInputDetail(s);
   return jsonResponse({ ok: true, ...info }, 200, h.req);
 });
-
 route("/api/context/restore")(async (h) => {
   const body = await h.body();
   const [s] = sessionOf(body);
@@ -97,8 +85,7 @@ route("/api/context/restore")(async (h) => {
     return "";
   });
   return jsonResponse({
-    ok: Boolean(restored),
-    restored,
+    ok: Boolean(restored), restored,
     message: restored ? `已恢复 ${restored} 条原文` : "当前没有可恢复的压缩记录",
     ...statePayload(),
   }, 200, h.req);

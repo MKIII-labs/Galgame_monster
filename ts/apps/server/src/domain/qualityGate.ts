@@ -16,8 +16,7 @@ import { loadConfig, effectiveThinkMode, providerChain, thinkingPayload } from "
 import { TOOL_MSG_PREFIX } from "./context.ts";
 import { streamChat } from "./llm/stream.ts";
 import {
-  approvalRemember, judgeCommand, judgeToolRule, judgeWrite, newApproval,
-  normalizeApproval, waitApproval, WRITE_TOOLS,
+  approvalRemember, judgeCommand, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, WRITE_TOOLS,
 } from "./agent/approvals.ts";
 import { normalizeShellMode, runCommand } from "./agent/exec.ts";
 import { finalizeToolText, runReadTool, toolResultOk } from "./agent/runTool.ts";
@@ -25,96 +24,57 @@ import { runWriteTool } from "./agent/writeTools.ts";
 import { renderResidualIssues } from "./agent/acceptance.ts";
 import * as media from "./agent/toolsMedia.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const MAX_ROUNDS = 12;              // 验收代理自己的工具轮次上限（0 = 不限）
 const RUN_TIMEOUT = 180;            // 单次验收最长多久（秒）
 const MAX_BRIEF_TOOLS = 40;         // 工具流水最多列多少条
 const MAX_CRITERIA = 12;            // 验收项最多几条
 const MAX_CHECKS = 8;               // 计划里自带的验收条件最多核对几条
 const MAX_CHALLENGES = 2;           // 每回合最多申诉几条
-
 // 验收项来源 / 强度：
 //   user     = 用户任务里明确要求的结果（锁定：不可删、不可降级、不可申诉）
 //   plan     = 计划里写明的验收条件（blocking，但主模型可以申诉）
 //   reviewer = 验收代理自行补充的检查（默认 advisory，只进建议，不否决交付）
 export const SOURCES = ["user", "plan", "reviewer"] as const;
 const SEVERITIES = ["blocking", "advisory"] as const;
-
 // 申诉类型：主模型必须说明「为什么这一项在实际环境下不该判不通过」。
-export const CHALLENGE_KINDS = [
-  "env_impossible", "not_in_user_scope", "plan_drift", "already_covered",
-] as const;
-
+export const CHALLENGE_KINDS = ["env_impossible", "not_in_user_scope", "plan_drift", "already_covered", ] as const;
 /** 验收文本归一化：只去掉空白与标点，保留中英文与数字。 */
 const TEXT_NOISE = /[\s，。；：、,.;:!?！？（）()\[\]【】"'“”‘’/\\|]+/g;
-
 /** 验收代理不拿这些工具：它们会改写任务状态 / 挂起主对话 / 再派子代理。 */
-export const DENY_TOOLS = new Set<string>([
-  "finish", "ask_user", "update_plan", "plan_patch", "acceptance",
+export const DENY_TOOLS = new Set<string>(["finish", "ask_user", "update_plan", "plan_patch", "acceptance",
   "explore", "explore_followup", "explore_status", "explore_result",
-  "explore_cancel", "delegate", "shell", "sleep", "set_reminder",
-  "todo_write", "read_tool_result",
+  "explore_cancel", "delegate", "shell", "sleep", "set_reminder", "todo_write", "read_tool_result",
   // 元工具名：status 由子命令决定，整组不给验收代理
-  "plan", "agent", "workflow", "utility",
-]);
-
-const REVIEW_SYSTEM = [
-  "你是独立的验收代理。你不是主代理：不要接着做任务，只负责判定交付是否真的达标。",
-  "你有和主代理相同的工具权限（读文件 / 写文件 / 跑命令），但原则上**不要改文件**；"
-  + "只有在验证必须时（例如跑测试、生成对比图）才执行命令，每次都会经过用户审批。",
-  "",
-  "判定要求：",
-  "1. 自己核对：把任务要求与磁盘上的真实产物对比。主代理的自述只能当线索，不能当证据。",
-  "2. 验收项只来自三处，并给每条标 source / severity：",
-  "   - source=user：用户任务里明确要求的结果。severity 必须是 blocking；"
-  + "用户要求不可删、不可降级、不可申诉。",
-  "   - source=plan：任务书「计划里写明的验收条件」，逐字照抄。severity 必须是 blocking，"
-  + "但主模型可以申诉。",
-  "   - source=reviewer：你自己根据任务书与上文理解，视情况补充的检查（有几条写几条，"
+  "plan", "agent", "workflow", "utility", ]);
+const REVIEW_SYSTEM = ["你是独立的验收代理。你不是主代理：不要接着做任务，只负责判定交付是否真的达标。", "你有和主代理相同的工具权限（读文件 / 写文件 / 跑命令），但原则上**不要改文件**；"
+  + "只有在验证必须时（例如跑测试、生成对比图）才执行命令，每次都会经过用户审批。", "", "判定要求：", "1. 自己核对：把任务要求与磁盘上的真实产物对比。主代理的自述只能当线索，不能当证据。",
+  "2. 验收项只来自三处，并给每条标 source / severity：", "   - source=user：用户任务里明确要求的结果。severity 必须是 blocking；"
+  + "用户要求不可删、不可降级、不可申诉。", "   - source=plan：任务书「计划里写明的验收条件」，逐字照抄。severity 必须是 blocking，"
+  + "但主模型可以申诉。", "   - source=reviewer：你自己根据任务书与上文理解，视情况补充的检查（有几条写几条，"
   + "不必凑数；没有补充就不写）。severity 默认 advisory —— "
-  + "它只作为改进建议，**不会**否决交付；只有确实属于交付缺陷时才标 blocking。",
-  "   计划步骤里的 verify 只是核对方式参考，不要把它逐条变成独立验收项。",
+  + "它只作为改进建议，**不会**否决交付；只有确实属于交付缺陷时才标 blocking。", "   计划步骤里的 verify 只是核对方式参考，不要把它逐条变成独立验收项。",
   "3. 逐条判 passed；**每条 passed 必须带证据**"
-  + "（文件:行号，或命令 + 关键输出片段），没有证据的一律按不通过计。",
-  "4. 不打分：判定只取决于 blocking 项是否全部 passed 且带证据；"
-  + "advisory 项未通过只写进 gaps 当建议，不能作为不通过的理由。",
-  "5. 环境本身不具备的条件（例如沙箱不是 git 仓库、本地文件不支持 http 打开、"
+  + "（文件:行号，或命令 + 关键输出片段），没有证据的一律按不通过计。", "4. 不打分：判定只取决于 blocking 项是否全部 passed 且带证据；"
+  + "advisory 项未通过只写进 gaps 当建议，不能作为不通过的理由。", "5. 环境本身不具备的条件（例如沙箱不是 git 仓库、本地文件不支持 http 打开、"
   + "缺少用户才能提供的参考物）不是交付缺陷：按等价方式核对，或整体判 blocked；"
-  + "**不要要求主代理反复重试注定失败的命令**。",
-  "6. 判 pass 时 gaps 必须是空数组：通过之后不再给「建议补做」的事项，"
-  + "否则主代理会为不存在的差距反复返工。",
-  "7. 无法验证时（缺参考物 / 需要人工审美 / 环境不可用）用 verdict=blocked，并写清原因。",
-  "8. 只输出一个 JSON 对象，前后不要写任何解释文字：",
-  '{"verdict":"pass|fail|blocked",'
-  + '"criteria":[{"criterion":"验收项","passed":true,"evidence":"文件:行号 或 命令输出",'
-  + '"source":"user|plan|reviewer","severity":"blocking|advisory"}],'
-  + '"gaps":["还差什么（可执行的一句话）"],"next_action":"给主代理的一条下一步指令",'
-  + '"challenge_results":[{"criterion":"被申诉的验收项","accepted":false,'
-  + '"reason":"为什么接受 / 不接受"}]}',
-  "",
-  "9. HTML / 报告 / 设计稿类交付必须核查真实截图与两个视口（1440×900、390×844）的渲染自检："
+  + "**不要要求主代理反复重试注定失败的命令**。", "6. 判 pass 时 gaps 必须是空数组：通过之后不再给「建议补做」的事项，"
+  + "否则主代理会为不存在的差距反复返工。", "7. 无法验证时（缺参考物 / 需要人工审美 / 环境不可用）用 verdict=blocked，并写清原因。", "8. 只输出一个 JSON 对象，前后不要写任何解释文字：",
+  '{"verdict":"pass|fail|blocked","criteria":[{"criterion":"验收项","passed":true,"evidence":"文件:行号 或 命令输出","source":"user|plan|reviewer","severity":"blocking|advisory"}],'
+  + '"gaps":["还差什么（可执行的一句话）"],"next_action":"给主代理的一条下一步指令","challenge_results":[{"criterion":"被申诉的验收项","accepted":false,"reason":"为什么接受 / 不接受"}]}',
+  "", "9. HTML / 报告 / 设计稿类交付必须核查真实截图与两个视口（1440×900、390×844）的渲染自检："
   + "未处理的 render_check 警告（字号 <12px、点击区 <24px、对比度不足、遮挡、横向溢出、运行时错误）、"
   + "缺少其中一个视口、screenshot 被关闭或截图失败，都按 blocking 缺陷判不通过；"
-  + "来源引用必须真实可核实，编造来源 / 编号 / 链接同样按不通过。",
-  "如果任务书给出了「计划里写明的验收条件」，必须为每一条单独列一个 criterion，"
+  + "来源引用必须真实可核实，编造来源 / 编号 / 链接同样按不通过。", "如果任务书给出了「计划里写明的验收条件」，必须为每一条单独列一个 criterion，"
   + "文本逐字照抄，source=plan，并独立核对；漏掉任何一条（已通过申诉降级的除外）"
-  + "都会按未通过计。",
-  "如果任务书给出了「主模型的申诉」，必须逐条裁决并写进 challenge_results："
+  + "都会按未通过计。", "如果任务书给出了「主模型的申诉」，必须逐条裁决并写进 challenge_results："
   + "接受 → 把对应 criterion 改成 source=reviewer / severity=advisory（或从清单删掉），"
   + "并写清理由；不接受 → 保留 blocking，并写清还缺什么证据。"
-  + "source=user 的项一律不接受申诉。",
-  "工具名必须和任务书【可用工具】完全一致；不要凭记忆写旧名，"
-  + "不确定就先看列表再调用。",
-  "禁止：不要说「看起来 / 应该 / 大概」；没查就写「未核实」。"
-  + "gaps 最多 5 条，按影响从大到小排。",
-].join("\n");
-
-const FACTS_ONLY_NOTE =
-  "本轮你没有可用的工具，只能依据下面列出的客观事实判定；"
+  + "source=user 的项一律不接受申诉。", "工具名必须和任务书【可用工具】完全一致；不要凭记忆写旧名，"
+  + "不确定就先看列表再调用。", "禁止：不要说「看起来 / 应该 / 大概」；没查就写「未核实」。"
+  + "gaps 最多 5 条，按影响从大到小排。", ].join("\n");
+const FACTS_ONLY_NOTE = "本轮你没有可用的工具，只能依据下面列出的客观事实判定；"
   + "事实里没有覆盖到的验收项一律写 passed=false（evidence 写「未核实」）。";
-
 /**
  * 元工具名 → 可兼容的旧工具名（对齐 app/tool_meta.py 的 legacy_map）。
  *
@@ -122,26 +82,15 @@ const FACTS_ONLY_NOTE =
  * 兼容判断使用；不参与执行（执行端仍只认实际下发的工具名）。
  */
 const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
-  read: [
-    "list_dir", "read_file", "read_files", "search_files", "search_code",
-    "repo_map", "mcp_list_resources", "mcp_read_resource", "open_preview",
-  ],
-  edit: [
+  read: ["list_dir", "read_file", "read_files", "search_files", "search_code",
+    "repo_map", "mcp_list_resources", "mcp_read_resource", "open_preview", ], edit: [
     "write_file", "edit_file", "multi_edit", "apply_patch", "notebook_edit",
-    "make_dir", "move_file", "copy_file", "delete_file", "doc_create", "download_file",
-  ],
-  run: ["run_command", "shell", "run_script"],
-  code: [
+    "make_dir", "move_file", "copy_file", "delete_file", "doc_create", "download_file", ],
+  run: ["run_command", "shell", "run_script"], code: [
     "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover", "lsp_symbols",
-    "lsp_implementation", "lsp_calls", "lsp_rename", "check_code", "find_symbol",
-    "impact", "code_context",
-  ],
-  git: ["git_status", "git_diff", "git_log", "git_commit", "split_commit"],
-  plan: ["update_plan", "plan_patch"],
-  agent: [
-    "delegate", "explore", "explore_followup", "explore_status",
-    "explore_result", "explore_cancel",
-  ],
+    "lsp_implementation", "lsp_calls", "lsp_rename", "check_code", "find_symbol", "impact", "code_context", ],
+  git: ["git_status", "git_diff", "git_log", "git_commit", "split_commit"], plan: ["update_plan", "plan_patch"], agent: [
+    "delegate", "explore", "explore_followup", "explore_status", "explore_result", "explore_cancel", ],
   web: ["web_search", "fetch_url", "research_note", "deploy_site"],
   history: ["list_steps", "undo_step", "redo_step", "recover_file"],
   visual: ["render_check", "visual_check", "render_views", "geometry_compare", "scene_assert"],
@@ -151,37 +100,27 @@ const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
   workflow: ["run_workflow", "run_workflow_script", "workflow_status", "workflow_resume", "workflow_cancel"],
   utility: ["sleep", "set_reminder"],
 };
-
 const PASS_CLAIM = /验收通过|无需返工|已通过|全部通过|\bpass\b/i;
-
 // 环境 / 前提不成立导致的失败：原样重试也不会成功，不能算「未修复的失败」。
-const NON_RETRYABLE = new RegExp(
-  "not a git repository|只支持 http|url 只接受 http|路径越出沙箱|"
+const NON_RETRYABLE = new RegExp("not a git repository|只支持 http|url 只接受 http|路径越出沙箱|"
   + "不存在|not found|no such file|command not found|不是可预览|"
-  + "禁止访问|密钥 / 凭据|需要管理员|没有权限|拒绝 1024",
-  "i",
-);
-
+  + "禁止访问|密钥 / 凭据|需要管理员|没有权限|拒绝 1024", "i",);
 function str(v: unknown): string {
   return v === null || v === undefined ? "" : String(v);
 }
-
 function clip(text: unknown, n: number): string {
   const t = str(text).trim();
   if (t.length <= n) return t;
   return t.slice(0, Math.max(0, n - 1)).trimEnd() + "…";
 }
-
 function claimsPass(text: unknown): boolean {
   const t = str(text).replace(/未通过/g, "").replace(/不通过/g, "");
   return PASS_CLAIM.test(t);
 }
-
 function sourceOf(value: unknown, fallback = "plan"): string {
   const s = str(value).trim().toLowerCase();
   return (SOURCES as readonly string[]).includes(s) ? s : fallback;
 }
-
 /** 用户要求必须是 blocking；其它项按模型给的值，缺省按来源推断。 */
 function severityOf(value: unknown, source: string): string {
   if (source === "user") return "blocking";
@@ -189,28 +128,17 @@ function severityOf(value: unknown, source: string): string {
   if ((SEVERITIES as readonly string[]).includes(s)) return s;
   return source === "plan" ? "blocking" : "advisory";
 }
-
-function makeCriterion(
-  item: unknown,
-  passed: boolean,
-  evidence: unknown = "",
-  source: unknown = "plan",
-  severity: unknown = "",
-  note = "",
-): Dict {
+function makeCriterion(item: unknown, passed: boolean, evidence: unknown = "", source: unknown = "plan",
+  severity: unknown = "", note = "",): Dict {
   const src = sourceOf(source);
   return {
-    criterion: clip(item, 160), passed: Boolean(passed),
-    evidence: clip(evidence, 300), note,
-    source: src, severity: severityOf(severity, src),
-    locked: src === "user",
+    criterion: clip(item, 160), passed: Boolean(passed), evidence: clip(evidence, 300), note,
+    source: src, severity: severityOf(severity, src), locked: src === "user",
   };
 }
-
 function norm(text: unknown): string {
   return str(text).replace(TEXT_NOISE, "").toLowerCase();
 }
-
 /** 按归一化文本找验收项（允许轻微改写）；找不到返回 null。 */
 function matchCriterion(text: unknown, criteria: unknown): Dict | null {
   const n = norm(text);
@@ -225,20 +153,16 @@ function matchCriterion(text: unknown, criteria: unknown): Dict | null {
   }
   return loose;
 }
-
 function matchesCheck(text: unknown, checks: unknown): boolean {
   const n = norm(text);
   if (!n) return false;
   for (const chk of Array.isArray(checks) ? checks : []) {
     const raw = isDict(chk) ? chk["criterion"] : chk;
     const cn = norm(raw);
-    if (cn && (n === cn || n.includes(cn) || (cn.length >= 4 && cn.includes(n)))) {
-      return true;
-    }
+    if (cn && (n === cn || n.includes(cn) || (cn.length >= 4 && cn.includes(n)))) return true;
   }
   return false;
 }
-
 /** Python json.dumps(sort_keys=True) 的近似，用于「同名同参」判断。 */
 function stable(v: unknown): string {
   if (v === null || v === undefined) return "null";
@@ -248,12 +172,10 @@ function stable(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(stable).join(", ") + "]";
   if (typeof v === "object") {
     const row = v as Dict;
-    return "{" + Object.keys(row).sort()
-      .map((k) => JSON.stringify(k) + ": " + stable(row[k])).join(", ") + "}";
+    return "{" + Object.keys(row).sort().map((k) => JSON.stringify(k) + ": " + stable(row[k])).join(", ") + "}";
   }
   return JSON.stringify(String(v));
 }
-
 function callSig(entry: Dict): string {
   try {
     return stable(entry["args"] ?? {});
@@ -261,16 +183,13 @@ function callSig(entry: Dict): string {
     return str(entry["args"]);
   }
 }
-
 function nonRetryable(result: unknown): boolean {
   return NON_RETRYABLE.test(str(result));
 }
-
 /** 对齐 Python `entry.get("ok", True)`：缺省为 true，值为 null / false 都算失败。 */
 function okOf(entry: Dict): boolean {
   return "ok" in entry ? Boolean(entry["ok"]) : true;
 }
-
 /**
  * 失败的调用之后没有「同名同参且成功」的重试 → 视为未解决的失败。
  *
@@ -284,13 +203,11 @@ export function unresolvedFailures(toolLog: unknown): Dict[] {
     if (okOf(e) || nonRetryable(e["result"])) return;
     const name = str(e["tool"]);
     const sig = callSig(e);
-    const fixed = entries.slice(i + 1).some((x) => okOf(x)
-      && str(x["tool"]) === name && callSig(x) === sig);
+    const fixed = entries.slice(i + 1).some((x) => okOf(x) && str(x["tool"]) === name && callSig(x) === sig);
     if (!fixed) out.push({ tool: name, result: clip(e["result"] ?? "", 200) });
   });
   return out;
 }
-
 /**
  * 计划里写明的验收条件：整体 done_when + 里程碑 done_when。
  *
@@ -313,7 +230,6 @@ export function planChecks(plan: unknown): Dict[] {
   }
   return out.slice(0, MAX_CHECKS);
 }
-
 /** 步骤里的 verify：给验收代理参考「怎么查」，不作为独立验收项。 */
 export function planHints(plan: unknown): string[] {
   const out: string[] = [];
@@ -329,7 +245,6 @@ export function planHints(plan: unknown): string[] {
   }
   return out.slice(0, MAX_CHECKS);
 }
-
 /**
  * 计划条件里没有被报告「逐条提到」的项（报告需照抄文本，允许轻微改写）。
  *
@@ -337,8 +252,7 @@ export function planHints(plan: unknown): string[] {
  * blocking 与 advisory：blocking 漏核对才算硬伤，advisory 漏核对只是建议。
  */
 export function uncoveredChecks(checks: unknown, criteria: unknown): Dict[] {
-  const got = (Array.isArray(criteria) ? criteria : [])
-    .filter(isDict).map((c) => norm(c["criterion"] ?? ""));
+  const got = (Array.isArray(criteria) ? criteria : []).filter(isDict).map((c) => norm(c["criterion"] ?? ""));
   const out: Dict[] = [];
   for (const chk of (Array.isArray(checks) ? checks : [])) {
     const item: Dict = isDict(chk)
@@ -346,13 +260,10 @@ export function uncoveredChecks(checks: unknown, criteria: unknown): Dict[] {
       : { criterion: str(chk), source: "plan", severity: "blocking" };
     const n = norm(item["criterion"]);
     if (!n) continue;
-    if (!got.some((g) => n.includes(g) || (g.length >= 4 && g.includes(n)))) {
-      out.push(item);
-    }
+    if (!got.some((g) => n.includes(g) || (g.length >= 4 && g.includes(n)))) out.push(item);
   }
   return out;
 }
-
 interface FactsOpts {
   toolLog?: unknown;
   plan?: unknown;
@@ -362,11 +273,9 @@ interface FactsOpts {
   written?: unknown;
   changedFiles?: unknown;
 }
-
 function normRel(p: unknown): string {
   return str(p).trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
 }
-
 function viewportWidthsIn(text: string): number[] {
   const out: number[] = [];
   for (const m of text.matchAll(/视口\s*(\d{2,5})\s*[x×]\s*(\d{2,5})/gi)) {
@@ -375,7 +284,6 @@ function viewportWidthsIn(text: string): number[] {
   }
   return out;
 }
-
 /**
  * HTML 交付物的视觉验收审计：只看磁盘动作留下的客观证据。
  *
@@ -429,12 +337,9 @@ export function designAudit(toolLog: unknown, changedFiles: unknown): string[] {
       if (!widths.length) widths.push(1280);
       const shotArg = a["screenshot"];
       const shotOn = !(shotArg === false || str(shotArg).trim().toLowerCase() === "false");
-      const shotEvidence = /截图：|【视觉模型看到的画面】|【视觉模型描述】|截图附到本轮上下文/
-        .test(result);
+      const shotEvidence = /截图：|【视觉模型看到的画面】|【视觉模型描述】|截图附到本轮上下文/.test(result);
       checks.push({
-        widths,
-        shot: shotOn && shotEvidence,
-        issues: renderResidualIssues(result),
+        widths, shot: shotOn && shotEvidence, issues: renderResidualIssues(result),
       });
     });
     if (!checks.length) {
@@ -458,40 +363,28 @@ export function designAudit(toolLog: unknown, changedFiles: unknown): string[] {
   }
   return out;
 }
-
 /** 把客观事实收敛成一份 dict（只陈述事实，不做评价）。 */
 export function buildFacts(opts: FactsOpts = {}): Dict {
   const plan = isDict(opts.plan) ? opts.plan : {};
   const steps = Array.isArray(plan["steps"]) ? plan["steps"] : [];
-  const planPending = steps.filter((s) => isDict(s) && str(s["status"]) !== "done")
-    .map((s) => str(s["id"]));
+  const planPending = steps.filter((s) => isDict(s) && str(s["status"]) !== "done").map((s) => str(s["id"]));
   const missingFiles = (Array.isArray(opts.missingFiles) ? opts.missingFiles : [])
     .map((x) => str(x)).filter((x) => x.trim()).slice(0, 20);
   const changedFiles = (Array.isArray(opts.changedFiles) ? opts.changedFiles : [])
     .map((x) => str(x)).filter((x) => x.trim()).slice(0, 20);
   const acceptPending = (Array.isArray(opts.pendingAccept) ? opts.pendingAccept : [])
-    .map((c) => str(isDict(c) ? (c["id"] ?? "") : ""))
-    .filter(Boolean).slice(0, 12);
-  const criteria = (Array.isArray(opts.criteria) ? opts.criteria : [])
-    .filter(isDict).slice(0, MAX_CRITERIA);
+    .map((c) => str(isDict(c) ? (c["id"] ?? "") : "")).filter(Boolean).slice(0, 12);
+  const criteria = (Array.isArray(opts.criteria) ? opts.criteria : []).filter(isDict).slice(0, MAX_CRITERIA);
   const written = Math.trunc(Number(opts.written ?? 0)) || 0;
   const revs = Array.isArray(plan["done_when_rev"]) ? plan["done_when_rev"] : [];
   return {
-    unresolved: unresolvedFailures(opts.toolLog),
-    missing_files: missingFiles,
-    plan_pending: planPending.slice(0, 12),
-    accept_pending: acceptPending,
-    written,
-    changed_files: changedFiles,
-    criteria,
-    plan_checks: planChecks(plan),
-    plan_hints: planHints(plan),
-    design_issues: designAudit(opts.toolLog, opts.changedFiles),
+    unresolved: unresolvedFailures(opts.toolLog), missing_files: missingFiles, plan_pending: planPending.slice(0, 12),
+    accept_pending: acceptPending, written, changed_files: changedFiles, criteria, plan_checks: planChecks(plan),
+    plan_hints: planHints(plan), design_issues: designAudit(opts.toolLog, opts.changedFiles),
     // 完成判据的修订记录：验收代理据此知道「标准中途变过」，不用旧标准卡人
     done_when_rev: revs.filter(isDict).slice(-5).map((x) => ({ ...(x as Dict) })),
   };
 }
-
 /** 从模型输出里取结构化报告；格式不合法返回 null。 */
 export function parseReport(text: unknown): Dict | null {
   const raw = str(text).trim();
@@ -528,11 +421,9 @@ export function parseReport(text: unknown): Dict | null {
       passed = false;
       note = "通过但未提供证据";
     }
-    criteria.push(makeCriterion(
-      name, passed, evidence,
+    criteria.push(makeCriterion(name, passed, evidence,
       c["source"] ?? "plan",      // 漏标按 plan：仍会卡，但可以申诉
-      c["severity"], note,
-    ));
+      c["severity"], note,));
   }
   const gaps = (Array.isArray(obj["gaps"]) ? obj["gaps"] : [])
     .filter((g) => str(g).trim()).map((g) => clip(g, 200)).slice(0, 5);
@@ -543,32 +434,21 @@ export function parseReport(text: unknown): Dict | null {
     const name = str(r["criterion"]).trim();
     if (!name) continue;
     challenges.push({
-      criterion: clip(name, 160),
-      accepted: Boolean(r["accepted"]),
-      reason: clip(r["reason"], 200),
+      criterion: clip(name, 160), accepted: Boolean(r["accepted"]), reason: clip(r["reason"], 200),
     });
   }
   return {
-    verdict,
-    criteria,
-    gaps,
-    challenge_results: challenges,
-    next_action: clip(obj["next_action"] ?? "", 300),
+    verdict, criteria, gaps, challenge_results: challenges, next_action: clip(obj["next_action"] ?? "", 300),
     valid: criteria.length > 0 || verdict === "blocked",
   };
 }
-
 /**
  * 校验主模型提交的申诉；返回 [可受理的申诉, 拒绝原因列表]。
  *
  * `used` 是「本回合每条验收项已申诉次数」：同一项每回合只允许一次。
  * 用户明确要求的项（source=user）不允许申诉；只能对准最近一次未通过的项。
  */
-export function normalizeChallenges(
-  raw: unknown,
-  criteria: unknown,
-  used?: unknown,
-): [Dict[], string[]] {
+export function normalizeChallenges(raw: unknown, criteria: unknown, used?: unknown,): [Dict[], string[]] {
   const usedMap: Dict = isDict(used) ? used : {};
   const crits = (Array.isArray(criteria) ? criteria : []).filter(isDict);
   const out: Dict[] = [];
@@ -619,13 +499,11 @@ export function normalizeChallenges(
     }
     seen.add(key);
     out.push({
-      criterion: str(target["criterion"]) || text,
-      type: kind, evidence: clip(ev, 300), key,
+      criterion: str(target["criterion"]) || text, type: kind, evidence: clip(ev, 300), key,
     });
   }
   return [out, errs];
 }
-
 /**
  * 逐项证据 + 客观硬伤 → 最终判定（不再有分数与及格线）。
  *
@@ -655,10 +533,8 @@ export function mergeReport(report: unknown, factsIn: unknown): Dict {
     }
   }
   rep["criteria"] = criteria;
-
   // 申诉裁决：接受 → 降级为 advisory（不再否决）；拒绝 → 记录「不许再返工」。
-  const chRes = (Array.isArray(rep["challenge_results"]) ? rep["challenge_results"] : [])
-    .filter(isDict);
+  const chRes = (Array.isArray(rep["challenge_results"]) ? rep["challenge_results"] : []).filter(isDict);
   for (const r of chRes) {
     const target = matchCriterion(r["criterion"], criteria);
     if (!target) continue;
@@ -687,48 +563,37 @@ export function mergeReport(report: unknown, factsIn: unknown): Dict {
       }
     }
   }
-
   const hard: string[] = [];
   const missingFiles = Array.isArray(facts["missing_files"]) ? facts["missing_files"] : [];
   const unresolved = Array.isArray(facts["unresolved"]) ? facts["unresolved"] : [];
   const planPending = Array.isArray(facts["plan_pending"]) ? facts["plan_pending"] : [];
   const acceptPending = Array.isArray(facts["accept_pending"]) ? facts["accept_pending"] : [];
-  if (missingFiles.length) {
-    hard.push("写过的文件在磁盘上找不到：" + missingFiles.slice(0, 4).map(str).join("、"));
-  }
+  if (missingFiles.length) hard.push("写过的文件在磁盘上找不到：" + missingFiles.slice(0, 4).map(str).join("、"));
   if (unresolved.length) hard.push(`${unresolved.length} 个工具调用失败后没有修复`);
   if (planPending.length) hard.push(`计划还有 ${planPending.length} 步没完成`);
-  if (acceptPending.length) {
-    hard.push("验收项未通过：" + acceptPending.slice(0, 4).map(str).join("、"));
-  }
-  const designIssues = (Array.isArray(facts["design_issues"]) ? facts["design_issues"] : [])
-    .map(str).filter(Boolean);
+  if (acceptPending.length) hard.push("验收项未通过：" + acceptPending.slice(0, 4).map(str).join("、"));
+  const designIssues = (Array.isArray(facts["design_issues"]) ? facts["design_issues"] : []).map(str).filter(Boolean);
   for (const d of designIssues) if (!hard.includes(d)) hard.push(d);
   // 计划里写明的 blocking 条件必须逐条被核对；漏项等于没验。
   // 已通过申诉的项不算漏核对（验收代理可能直接把它从清单里删掉了）。
   const missing = uncoveredChecks(planChecksList, criteria);
   const accepted = chRes.filter((r) => r["accepted"]);
-  const missingBlock = missing.filter((x) => x["severity"] === "blocking"
-    && !matchesCheck(x["criterion"], accepted));
-  const missingAdv = missing.filter((x) => x["severity"] !== "blocking"
-    && !matchesCheck(x["criterion"], accepted));
+  const missingBlock = missing.filter((x) => x["severity"] === "blocking" && !matchesCheck(x["criterion"], accepted));
+  const missingAdv = missing.filter((x) => x["severity"] !== "blocking" && !matchesCheck(x["criterion"], accepted));
   if (missingBlock.length) {
     hard.push("没有核对计划里的验收条件："
       + missingBlock.slice(0, 3).map((x) => str(x["criterion"])).join("、"));
   }
-
   let verdict = str(rep["verdict"] || "fail");
   const blockingFailed = criteria.filter((c) => !c["passed"] && c["severity"] === "blocking");
   const advisoryFailed = criteria.filter((c) => !c["passed"] && c["severity"] !== "blocking");
   // 空报告（没有 criteria）不能因为「没有 blocking 失败项」反而判过
   const valid = Boolean(rep["valid"] ?? true) && (criteria.length > 0 || verdict === "blocked");
-  const passed = valid && (verdict === "pass" || verdict === "fail")
-    && !blockingFailed.length && !hard.length;
+  const passed = valid && (verdict === "pass" || verdict === "fail") && !blockingFailed.length && !hard.length;
   if (passed) verdict = "pass";
   else if (verdict === "pass") verdict = "fail";
   // 申诉被驳回后不再对同一项返工：剩下的失败项全是「申诉未采纳」→ 交用户裁决
-  const arbitrate = blockingFailed.length > 0
-    && blockingFailed.every((c) => c["appeal_rejected"]);
+  const arbitrate = blockingFailed.length > 0 && blockingFailed.every((c) => c["appeal_rejected"]);
   let gaps: unknown[] = [];
   if (!passed) {
     gaps = Array.isArray(rep["gaps"]) ? [...rep["gaps"]] : [];
@@ -746,8 +611,7 @@ export function mergeReport(report: unknown, factsIn: unknown): Dict {
   }
   for (const x of missingAdv) suggestions.push(str(x["criterion"]));
   // 通过之后不再输出「建议补做」：模型会把它当成未完成的差距反复返工
-  if (passed) suggestions = [...(Array.isArray(rep["gaps"]) ? rep["gaps"] : []) as unknown[]]
-    .map(str).concat(suggestions);
+  if (passed) suggestions = [...(Array.isArray(rep["gaps"]) ? rep["gaps"] : []) as unknown[]].map(str).concat(suggestions);
   let nextAction = passed ? "" : str(rep["next_action"]).trim();
   if (!passed && claimsPass(nextAction)) {
     // 系统硬伤与模型自述冲突时统一采用系统判定。
@@ -766,7 +630,6 @@ export function mergeReport(report: unknown, factsIn: unknown): Dict {
   rep["passed"] = passed;
   return rep;
 }
-
 function logBrief(toolLog: unknown): string {
   const entries = Array.isArray(toolLog) ? toolLog : [];
   const lines: string[] = [];
@@ -777,7 +640,6 @@ function logBrief(toolLog: unknown): string {
   }
   return lines.join("\n") || "（本轮没有工具调用）";
 }
-
 /** schema → 「名字 + action」清单，写进任务书让验收代理照着调用。 */
 export function toolLines(schemas: unknown): string[] {
   const rows: string[] = [];
@@ -794,7 +656,6 @@ export function toolLines(schemas: unknown): string[] {
   }
   return rows;
 }
-
 /**
  * 可用工具名 + 能映射到它们的旧名。
  *
@@ -815,7 +676,6 @@ export function allowedNames(schemas: unknown): Set<string> {
   }
   return names;
 }
-
 interface BriefOpts {
   task?: unknown;
   planText?: unknown;
@@ -828,16 +688,11 @@ interface BriefOpts {
   tools?: unknown;
   challenges?: unknown;
 }
-
 /** 给验收代理的任务书。**不传主模型的自我评价**，只传事实与待核对的声明。 */
 export function buildBrief(opts: BriefOpts = {}): string {
   const facts: Dict = isDict(opts.facts) ? opts.facts : {};
-  const parts: string[] = [
-    "【用户的任务】\n" + clip(opts.task ?? "", 1200),
-    "【沙箱根目录】\n" + (str(opts.sandbox) || "（没有沙箱）"),
-    "【主代理的计划】\n" + (clip(opts.planText, 2000) || "（本轮没有计划）"),
-    "【本轮工具流水（按时间顺序，FAIL = 调用失败）】\n" + logBrief(opts.toolLog),
-  ];
+  const parts: string[] = ["【用户的任务】\n" + clip(opts.task ?? "", 1200), "【沙箱根目录】\n" + (str(opts.sandbox) || "（没有沙箱）"),
+    "【主代理的计划】\n" + (clip(opts.planText, 2000) || "（本轮没有计划）"), "【本轮工具流水（按时间顺序，FAIL = 调用失败）】\n" + logBrief(opts.toolLog), ];
   const rows = toolLines(opts.tools);
   if (rows.length) parts.push("【可用工具（只能调用这些名字）】\n" + rows.join("\n"));
   const planChecksList = Array.isArray(facts["plan_checks"]) ? facts["plan_checks"] : [];
@@ -870,17 +725,13 @@ export function buildBrief(opts: BriefOpts = {}): string {
       .join("；"));
   }
   const missingFiles = Array.isArray(facts["missing_files"]) ? facts["missing_files"] : [];
-  if (missingFiles.length) {
-    objective.push("写过后在磁盘上找不到：" + missingFiles.slice(0, 6).map(str).join("、"));
-  }
+  if (missingFiles.length) objective.push("写过后在磁盘上找不到：" + missingFiles.slice(0, 6).map(str).join("、"));
   const planPending = Array.isArray(facts["plan_pending"]) ? facts["plan_pending"] : [];
   if (planPending.length) objective.push("计划未完成步骤：" + planPending.map(str).join("、"));
   const acceptPending = Array.isArray(facts["accept_pending"]) ? facts["accept_pending"] : [];
   if (acceptPending.length) objective.push("未通过的验收项：" + acceptPending.map(str).join("、"));
   const designIssues = Array.isArray(facts["design_issues"]) ? facts["design_issues"] : [];
-  if (designIssues.length) {
-    objective.push("HTML 视觉验收缺口：" + designIssues.slice(0, 5).map(str).join("；"));
-  }
+  if (designIssues.length) objective.push("HTML 视觉验收缺口：" + designIssues.slice(0, 5).map(str).join("；"));
   parts.push("【系统核对的客观事实】\n" + (objective.join("\n") || "（没有发现硬伤）"));
   const challenges = Array.isArray(opts.challenges) ? opts.challenges : [];
   if (challenges.length) {
@@ -890,42 +741,25 @@ export function buildBrief(opts: BriefOpts = {}): string {
     });
     parts.push("【主模型的申诉（必须逐条裁决并写进 challenge_results）】\n" + chRows.join("\n"));
   }
-  if (str(opts.summary)) {
-    parts.push("【主代理的完成声明（仅供参考，不能当证据）】\n" + clip(opts.summary, 800));
-  }
-  if (str(opts.answer)) {
-    parts.push("【主代理给用户的回答（待核对）】\n" + clip(opts.answer, 2000));
-  }
+  if (str(opts.summary)) parts.push("【主代理的完成声明（仅供参考，不能当证据）】\n" + clip(opts.summary, 800));
+  if (str(opts.answer)) parts.push("【主代理给用户的回答（待核对）】\n" + clip(opts.answer, 2000));
   if (!opts.hasTools) parts.push("【限制】" + FACTS_ONLY_NOTE);
   parts.push("现在开始独立验收。只输出 JSON。");
   return parts.join("\n\n");
 }
-
 // ---------------------------------------------------------------- 模型 / 工具
-
 /** 与 Python stop_event 对齐：只需要 is_set()。 */
 interface ReviewStopEvent {
   isSet(): boolean;
 }
-
 interface ReviewChatResult {
   visible?: string;
   tool_calls?: Array<{ tool?: string; args?: Dict }>;
   usage?: Dict;
 }
-
-type ReviewChatFn = (
-  ctx: ReviewCtx,
-  messages: Dict[],
-  schemas: Dict[],
-  stop: ReviewStopEvent | null,
+type ReviewChatFn = (ctx: ReviewCtx, messages: Dict[], schemas: Dict[], stop: ReviewStopEvent | null,
 ) => ReviewChatResult | Promise<ReviewChatResult>;
-
-type ReviewToolFn = (
-  name: string,
-  args: Dict,
-) => [boolean, string] | Promise<[boolean, string]>;
-
+type ReviewToolFn = (name: string, args: Dict,) => [boolean, string] | Promise<[boolean, string]>;
 interface ReviewCtx {
   sandbox?: string;
   sessionId?: string;
@@ -945,7 +779,6 @@ interface ReviewCtx {
   maxRounds?: unknown;
   timeout?: unknown;
 }
-
 interface ReviewRunResult {
   ok: boolean;
   report: Dict | null;
@@ -956,13 +789,8 @@ interface ReviewRunResult {
   ms: number;
   tools: string[];
 }
-
 /** 默认模型调用：主服务商链依次尝试，thinking 关掉，省钱也更快。 */
-async function defaultChat(
-  ctx: ReviewCtx,
-  messages: Dict[],
-  schemas: Dict[],
-  stop: ReviewStopEvent | null,
+async function defaultChat(ctx: ReviewCtx, messages: Dict[], schemas: Dict[], stop: ReviewStopEvent | null,
 ): Promise<ReviewChatResult> {
   const cfg = loadConfig();
   const chain = providerChain(cfg);
@@ -978,26 +806,18 @@ async function defaultChat(
     if (stop?.isSet()) return { visible: "", tool_calls: [], usage: {} };
     const res = await streamChat(p.key, p.url, str(ctx.model) || p.model || "", messages, {
       think: thinkingPayload(effectiveThinkMode(p.url, cfg), false, ctx.thinkLevel || "high"),
-      shouldStop: stop ? () => stop.isSet() : undefined,
-      emit: ctx.emit,
-      allowTool: true,
-      tools: schemas,
+      shouldStop: stop ? () => stop.isSet() : undefined, emit: ctx.emit, allowTool: true, tools: schemas,
       // streamChat 只有 idle/stall 看门狗：质量闸显式不限，避免长思考被误杀
-      idleTimeout: 0,
-      stallTimeout: 0,
-      kind: p.kind,
+      idleTimeout: 0, stallTimeout: 0, kind: p.kind,
     });
     last = res.stream_state;
     if (res.failed) continue;
     return {
-      visible: res.visible,
-      tool_calls: res.tool_calls.map((c) => ({ tool: c.tool, args: c.args })),
-      usage: res.usage,
+      visible: res.visible, tool_calls: res.tool_calls.map((c) => ({ tool: c.tool, args: c.args })), usage: res.usage,
     };
   }
   throw new Error(`验收代理模型调用失败：${last || "没有可用的服务商"}`);
 }
-
 /**
  * 默认工具执行：与主循环同一套规则 / 审批 / 沙箱。
  *
@@ -1006,9 +826,7 @@ async function defaultChat(
  */
 async function defaultTool(ctx: ReviewCtx, name: string, args: Dict): Promise<[boolean, string]> {
   const sandbox = str(ctx.sandbox);
-  if (!sandbox) {
-    return [false, "验收代理没有工具执行器，只能依据任务书里的事实判定。"];
-  }
+  if (!sandbox) return [false, "验收代理没有工具执行器，只能依据任务书里的事实判定。"];
   if (name.startsWith("computer_")) {
     return [false, `未迁移：Computer Use 工具 ${name} 在验收代理里尚不可用。`];
   }
@@ -1049,8 +867,7 @@ async function defaultTool(ctx: ReviewCtx, name: string, args: Dict): Promise<[b
     const text = runReadTool(sandbox, name, args);
     return [toolResultOk(text, name), text];
   }
-  if (["render_check", "visual_check", "render_views", "see_image",
-    "image_compare", "image_analyze"].includes(name)) {
+  if (["render_check", "visual_check", "render_views", "see_image", "image_compare", "image_analyze"].includes(name)) {
     let text = "";
     try {
       if (name === "render_check") text = (await media.tRenderCheck(sandbox, args, true)).text;
@@ -1069,7 +886,6 @@ async function defaultTool(ctx: ReviewCtx, name: string, args: Dict): Promise<[b
   }
   return [false, `未迁移：工具 ${name} 在 TS 侧还没有统一执行器。`];
 }
-
 /**
  * 跑一次验收。ctx: chatFn / schemas / toolFn / emit / stopEvent / model。
  *
@@ -1083,10 +899,7 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
   const schemas = Array.isArray(ctx.schemas) ? [...ctx.schemas] : [];
   const toolFn = ctx.toolFn;
   const names = allowedNames(schemas);
-  const messages: Dict[] = [
-    { role: "system", content: REVIEW_SYSTEM },
-    { role: "user", content: brief },
-  ];
+  const messages: Dict[] = [{ role: "system", content: REVIEW_SYSTEM }, { role: "user", content: brief }, ];
   let maxRounds: number;
   const rawMax = ctx.maxRounds;
   if (rawMax === undefined || rawMax === null || rawMax === "") {
@@ -1106,7 +919,6 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
   const used: string[] = [];
   let text = "";
   let err = "";
-
   const think = (): string => {
     if (stop?.isSet()) return "用户已停止本轮";
     if ((performance.now() - t0) / 1000 > timeout) return "验收超时";
@@ -1117,7 +929,6 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
     const n = Math.trunc(Number(usage["total_tokens"] ?? 0));
     if (Number.isFinite(n)) tokens += n;
   };
-
   try {
     while (rounds < maxRounds) {
       const why = think();
@@ -1169,14 +980,12 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
   } catch (e) {
     err = "验收代理失败：" + ((e as Error)?.message ?? String(e));
   }
-
   let report = parseReport(text);
   // 格式 / 证据不合格：给它一次改正机会
   if (text && report === null && !err && think() === "" && rounds < maxRounds) {
     messages.push({ role: "assistant", content: text });
     messages.push({
-      role: "user",
-      content: "上面的输出不是合法 JSON。只重发一个 JSON 对象，不要解释。",
+      role: "user", content: "上面的输出不是合法 JSON。只重发一个 JSON 对象，不要解释。",
     });
     try {
       const rr = await chatFn(ctx, messages, schemas, stop);
@@ -1188,12 +997,10 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
       err = err || ("验收代理失败：" + ((e as Error)?.message ?? String(e)));
     }
   }
-
   const ms = Math.trunc(performance.now() - t0);
   const ok = Boolean(report && report["valid"]) && !err;
   return { ok, report, raw: text, error: err, rounds, tokens, ms, tools: used };
 }
-
 /** 把最终判定压成给主模型 / 用户看的一段话。 */
 export function reviewText(report: unknown, maxGaps = 4): string {
   const rep: Dict = isDict(report) ? report : {};
@@ -1201,8 +1008,7 @@ export function reviewText(report: unknown, maxGaps = 4): string {
   const failed = crit.filter((c) => !c["passed"] && c["severity"] === "blocking");
   const adv = crit.filter((c) => !c["passed"] && c["severity"] !== "blocking");
   const passedCount = crit.length - crit.filter((c) => !c["passed"]).length;
-  const verdictLabel = ({ pass: "通过", blocked: "无法验证" } as Record<string, string>)[
-    str(rep["verdict"])
+  const verdictLabel = ({ pass: "通过", blocked: "无法验证" } as Record<string, string>)[str(rep["verdict"])
   ] ?? "未通过";
   const title = `【验收子代理】${verdictLabel} · ${passedCount}/${crit.length} 项通过`;
   // 通过就只报结论：再附「差距 / 下一步」会让主代理为不存在的差距继续返工
@@ -1212,15 +1018,10 @@ export function reviewText(report: unknown, maxGaps = 4): string {
     const ev = c["evidence"] ? "  证据：" + str(c["evidence"]) : "";
     lines.push("  ✗ " + str(c["criterion"]) + ev);
   }
-  if (adv.length) {
-    lines.push("建议（不阻塞）：" + adv.slice(0, 3).map((c) => str(c["criterion"])).join("；"));
-  }
+  if (adv.length) lines.push("建议（不阻塞）：" + adv.slice(0, 3).map((c) => str(c["criterion"])).join("；"));
   const gaps = Array.isArray(rep["gaps"]) ? rep["gaps"] : [];
   if (gaps.length) lines.push("差距：" + gaps.slice(0, maxGaps).map(str).join("；"));
   if (rep["next_action"]) lines.push("下一步：" + str(rep["next_action"]));
-  if (rep["arbitrate"]) {
-    lines.push("申诉未被采纳：已停止对同一项返工，请你在验收卡上裁决。");
-  }
+  if (rep["arbitrate"]) lines.push("申诉未被采纳：已停止对同一项返工，请你在验收卡上裁决。");
   return lines.join("\n");
 }
-

@@ -12,52 +12,26 @@ import * as snapshot from "./snapshot.ts";
 import type { ElementInfo } from "./snapshot.ts";
 import { CDPError } from "./cdp.ts";
 import type { CDP } from "./cdp.ts";
-
 type Dict = Record<string, unknown>;
-
 /** 这些词出现在按钮/链接文字里 → 视为高风险动作，交给审批层每次询问。 */
-export const HIGH_RISK_WORDS = [
-  "支付", "付款", "购买", "下单", "转账", "汇款", "删除", "卸载",
-  "格式化", "重置", "注销", "解绑", "提交", "确认支付", "提交订单",
-  "pay", "purchase", "delete", "remove", "unsubscribe", "reset",
-];
-
+export const HIGH_RISK_WORDS = ["支付", "付款", "购买", "下单", "转账", "汇款", "删除", "卸载",
+  "格式化", "重置", "注销", "解绑", "提交", "确认支付", "提交订单", "pay", "purchase", "delete", "remove", "unsubscribe", "reset", ];
 /** 按键 → [Windows 虚拟键码, code, 文本]。 */
 export const KEYS: Record<string, [number, string, string]> = {
-  Enter: [13, "Enter", "\r"],
-  Tab: [9, "Tab", ""],
-  Escape: [27, "Escape", ""],
-  Backspace: [8, "Backspace", ""],
-  Delete: [46, "Delete", ""],
-  Space: [32, "Space", " "],
-  ArrowUp: [38, "ArrowUp", ""],
-  ArrowDown: [40, "ArrowDown", ""],
-  ArrowLeft: [37, "ArrowLeft", ""],
-  ArrowRight: [39, "ArrowRight", ""],
-  Home: [36, "Home", ""],
-  End: [35, "End", ""],
+  Enter: [13, "Enter", "\r"], Tab: [9, "Tab", ""], Escape: [27, "Escape", ""], Backspace: [8, "Backspace", ""],
+  Delete: [46, "Delete", ""], Space: [32, "Space", " "], ArrowUp: [38, "ArrowUp", ""], ArrowDown: [40, "ArrowDown", ""],
+  ArrowLeft: [37, "ArrowLeft", ""], ArrowRight: [39, "ArrowRight", ""], Home: [36, "Home", ""], End: [35, "End", ""],
 };
-
 const ACTIONS = new Set(["click", "type", "press", "scroll", "hover"]);
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
-
-function mouse(
-  cdp: CDP, kind: string, x: number, y: number, extra: Dict = {},
-): Promise<Dict> {
-  return cdp.send(
-    "Input.dispatchMouseEvent",
-    { type: kind, x: Math.trunc(x), y: Math.trunc(y), ...extra },
-    10,
-  );
+function mouse(cdp: CDP, kind: string, x: number, y: number, extra: Dict = {},): Promise<Dict> {
+  return cdp.send("Input.dispatchMouseEvent", { type: kind, x: Math.trunc(x), y: Math.trunc(y), ...extra }, 10,);
 }
-
 async function key(cdp: CDP, name: string): Promise<void> {
   const code = KEYS[name];
   if (!code) {
@@ -65,18 +39,15 @@ async function key(cdp: CDP, name: string): Promise<void> {
   }
   const [vk, c, text] = code;
   await cdp.send("Input.dispatchKeyEvent", {
-    type: "rawKeyDown", windowsVirtualKeyCode: vk,
-    nativeVirtualKeyCode: vk, code: c, key: name,
+    type: "rawKeyDown", windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, code: c, key: name,
   }, 10);
   if (text) {
     await cdp.send("Input.dispatchKeyEvent", { type: "char", text }, 10);
   }
   await cdp.send("Input.dispatchKeyEvent", {
-    type: "keyUp", windowsVirtualKeyCode: vk,
-    nativeVirtualKeyCode: vk, code: c, key: name,
+    type: "keyUp", windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, code: c, key: name,
   }, 10);
 }
-
 function focusJs(ref: number, clear = false): string {
   return String.raw`
     (function (ref, clear) {
@@ -95,16 +66,13 @@ function focusJs(ref: number, clear = false): string {
     })(${ref}, ${clear ? "true" : "false"})
     `;
 }
-
 /**
  * 动作风险：给审批层用。返回 [risk, 说明]，risk ∈ low / high / deny。
  *
  * 与 Python 版一致：拿不到元素信息时按 low 处理（不阻塞）。TS 侧不能同步
  * 调一次 CDP，所以优先读 snapshot 的最近一次缓存；没有缓存就放行。
  */
-export function classify(
-  action: unknown, ref: unknown, info?: ElementInfo | null,
-): [string, string] {
+export function classify(action: unknown, ref: unknown, info?: ElementInfo | null,): [string, string] {
   const act = String(action ?? "").toLowerCase();
   if (!ACTIONS.has(act)) return ["deny", `未知动作：${act}`];
   if (act === "scroll" || act === "hover") return ["low", ""];
@@ -119,13 +87,11 @@ export function classify(
   if (!target) return ["low", ""];
   if (target.pass && act === "type") return ["deny", "密码框禁止填写"];
   const text = String(target.name ?? "").toLowerCase();
-  if ((act === "click" || act === "press")
-    && HIGH_RISK_WORDS.some((w) => text.includes(w))) {
+  if ((act === "click" || act === "press") && HIGH_RISK_WORDS.some((w) => text.includes(w))) {
     return ["high", `目标「${String(target.name ?? "").slice(0, 24)}」看起来会提交订单 / 删除 / 支付`];
   }
   return ["low", ""];
 }
-
 /** 动作后的紧凑反馈：URL 变化 + 前几个元素（省掉一次 see 往返）。 */
 async function brief(urlBefore: string): Promise<string> {
   const urlAfter = await browser.currentUrl();
@@ -147,11 +113,8 @@ async function brief(urlBefore: string): Promise<string> {
     return `${head}\n\n（快照获取失败：${errText(e)}）`;
   }
 }
-
 /** 执行一个动作，返回给模型看的文本。 */
-export async function act(
-  action: unknown, ref: unknown = null, value: unknown = "", clear = false,
-): Promise<string> {
+export async function act(action: unknown, ref: unknown = null, value: unknown = "", clear = false,): Promise<string> {
   const actName = String(action ?? "").toLowerCase();
   if (!ACTIONS.has(actName)) {
     return `❌ 不支持的动作：${String(action)}（可选 click / type / press / scroll / hover）`;
@@ -183,7 +146,6 @@ export async function act(
       await mouse(cdp, "mouseReleased", info.x, info.y, { button: "left", clickCount: 1 });
       return `已点击 [${String(ref)}]「${info.name}」。\n\n${await brief(before)}`;
     }
-
     if (actName === "type") {
       if (ref === null || ref === undefined || ref === "") return "❌ type 需要 ref";
       const info = await snapshot.element(ref);
@@ -216,16 +178,12 @@ export async function act(
       await cdp.send("Input.insertText", { text }, 10);
       return `已在 [${String(ref)}]「${info.name}」输入 ${text.length} 个字符。\n\n${await brief(before)}`;
     }
-
     if (actName === "press") {
-      if (ref !== null && ref !== undefined && ref !== "") {
-        await browser.evaluate(focusJs(Math.trunc(Number(ref))));
-      }
+      if (ref !== null && ref !== undefined && ref !== "") await browser.evaluate(focusJs(Math.trunc(Number(ref))));
       const name = String(value || "Enter");
       await key(cdp, name);
       return `已按键 ${name}。\n\n${await brief(before)}`;
     }
-
     // scroll
     let dy = Math.trunc(Number(value) || 0);
     if (!dy) dy = 600;

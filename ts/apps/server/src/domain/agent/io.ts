@@ -4,16 +4,13 @@
  */
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { pyRoundTo } from "../tokens.ts";
-
 const MAX_READ_BYTES = 256 * 1024;
-
 interface TextFile {
   text: string;
   enc: string;
   size: number;
   truncated: boolean;
 }
-
 function tryDecode(bytes: Uint8Array, enc: string, fatal: boolean): string | null {
   try {
     const label = enc as unknown as ConstructorParameters<typeof TextDecoder>[0];
@@ -22,7 +19,6 @@ function tryDecode(bytes: Uint8Array, enc: string, fatal: boolean): string | nul
     return null;
   }
 }
-
 /** 读取文本文件，容忍 UTF-8 / GB18030；截断可能切在多字节字符中间。 */
 export function readTextFile(path: string, limit = MAX_READ_BYTES): TextFile {
   const size = statSync(path).size;
@@ -51,13 +47,9 @@ export function readTextFile(path: string, limit = MAX_READ_BYTES): TextFile {
     }
   }
   return {
-    text: tryDecode(raw, "utf-8", false) ?? raw.toString("utf8"),
-    enc: "utf-8(replace)",
-    size,
-    truncated,
+    text: tryDecode(raw, "utf-8", false) ?? raw.toString("utf8"), enc: "utf-8(replace)", size, truncated,
   };
 }
-
 /** 对齐 "%.0fB" / "%.1fKB" / "%.1fMB"（Python 的银行家舍入）。 */
 export function fmtSize(n: number): string {
   let v = n;
@@ -71,7 +63,6 @@ export function fmtSize(n: number): string {
   }
   return `${v.toFixed(1)}MB`;
 }
-
 export function looksBinary(path: string, probe = 4096): boolean {
   let fd: number;
   try {
@@ -92,7 +83,6 @@ export function looksBinary(path: string, probe = 4096): boolean {
     closeSync(fd);
   }
 }
-
 /** Python str.splitlines：不产生结尾空行，按 \n / \r\n / \r / \v / \f / \x1c-\x1e / \x85 / \u2028 / \u2029 切分。 */
 export function pySplitLines(text: string): string[] {
   if (!text) return [];
@@ -105,8 +95,7 @@ export function pySplitLines(text: string): string[] {
       if (text[i + 1] === "\n") i++;
       start = i + 1;
     } else if (ch === "\n" || ch === "\v" || ch === "\f" || ch === "\x1c"
-      || ch === "\x1d" || ch === "\x1e" || ch === "\x85" || ch === "\u2028"
-      || ch === "\u2029") {
+      || ch === "\x1d" || ch === "\x1e" || ch === "\x85" || ch === "\u2028" || ch === "\u2029") {
       out.push(text.slice(start, i));
       start = i + 1;
     }

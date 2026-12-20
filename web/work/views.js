@@ -1,25 +1,21 @@
 /* 工作台 · views
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 function workDayKey(ts) {
   return workDateValue(new Date(Number(ts) * 1000));
 }
-
 function workEventsOnDay(dayStart, events) {
   return (events || WORK.events).filter((e) => {
     const t = Number(e.occurrence_at || 0);
     return t >= dayStart && t < dayStart + 86400;
   }).sort((a, b) => a.occurrence_at - b.occurrence_at);
 }
-
 function workTasksOnDay(dayStart) {
   return WORK.tasks.filter((t) => {
     const due = Number(t.due_at || (t.meta && t.meta.due_at) || 0);
     return due >= dayStart && due < dayStart + 86400;
   }).sort((a, b) => Number(a.due_at || 0) - Number(b.due_at || 0));
 }
-
 function workSetView(view) {
   const ok = ['today', 'week', 'month', 'board', 'stats'];
   WORK.view = ok.includes(view) ? view : 'today';
@@ -35,16 +31,13 @@ function workSetView(view) {
     run();
   }
 }
-
 /* 当前视图对应的容器（骨架 / 入场动画的落点） */
 function workViewEl(view) {
   const v = view || WORK.view || 'today';
   if (v === 'today') return document.querySelector('#work-panel .work-cols');
-  const map = { week: 'work-view-week', month: 'work-view-month',
-                board: 'work-view-board', stats: 'work-view-stats' };
+  const map = { week: 'work-view-week', month: 'work-view-month', board: 'work-view-board', stats: 'work-view-stats' };
   return workEl(map[v] || '');
 }
-
 function workApplyView() {
   const view = WORK.view || 'today';
   const today = view === 'today';
@@ -57,8 +50,7 @@ function workApplyView() {
   if (dock) dock.classList.toggle('hidden', !today);
   const planSub = workEl('work-plan-sub');
   if (planSub) planSub.classList.toggle('hidden', !(view === 'week' || view === 'month'));
-  const map = { week: 'work-view-week', month: 'work-view-month',
-                board: 'work-view-board', stats: 'work-view-stats' };
+  const map = { week: 'work-view-week', month: 'work-view-month', board: 'work-view-board', stats: 'work-view-stats' };
   Object.keys(map).forEach((v) => {
     const el = workEl(map[v]);
     if (el) el.classList.toggle('hidden', view !== v);
@@ -85,16 +77,13 @@ function workApplyView() {
   } else if (view === 'board') workRenderBoard();
   else if (view === 'stats') workLoadStats();
 }
-
 /* ---------------- 周视图 ---------------- */
-
 function workWeekStart(ts) {
   const d = new Date(Number(ts) * 1000);
   const dow = (d.getDay() + 6) % 7;              // 周一 = 0
   d.setHours(0, 0, 0, 0);
   return d.getTime() / 1000 - dow * 86400;
 }
-
 function workRenderWeek() {
   const box = workEl('work-view-week');
   if (!box) return;
@@ -107,7 +96,6 @@ function workRenderWeek() {
   const focusMin = WORK.stats ? WORK.stats.focus_minutes : 0;
   if (focusMin) head.appendChild(workElNew('span', '', '近 7 天专注 ' + focusMin + ' 分钟'));
   box.appendChild(head);
-
   const grid = workElNew('div', 'wv-week');
   const todayKey = workDayKey(Date.now() / 1000);
   for (let i = 0; i < 7; i++) {
@@ -149,16 +137,13 @@ function workRenderWeek() {
   }
   box.appendChild(grid);
 }
-
 /* ---------------- 月视图 ---------------- */
-
 function workMonthKey(offset) {
   const d = new Date();
   d.setDate(1);
   d.setMonth(d.getMonth() + (offset || 0));
   return d.getFullYear() + '-' + (d.getMonth() + 1);
 }
-
 async function workLoadMonth() {
   const key = workMonthKey(WORK.monthOffset);
   const d = new Date();
@@ -188,7 +173,6 @@ async function workLoadMonth() {
   }
   workRenderMonth();
 }
-
 function workRenderMonth() {
   const box = workEl('work-view-month');
   if (!box) return;
@@ -206,7 +190,6 @@ function workRenderMonth() {
     selKey = workDateValue(new Date(y, m, 1));   // 翻月后默认选中当月 1 号
     WORK.selectedDay = selKey;
   }
-
   const loading = WORK.monthState === 'loading';
   box.setAttribute('aria-busy', loading ? 'true' : 'false');
   const head = workElNew('div', 'wv-month-head');
@@ -230,7 +213,6 @@ function workRenderMonth() {
   head.appendChild(next);
   head.appendChild(today);
   box.appendChild(head);
-
   if (WORK.monthState === 'loading') {
     box.appendChild(workEmpty('正在加载本月日程…'));
     return;
@@ -244,7 +226,6 @@ function workRenderMonth() {
     box.appendChild(err);
     return;
   }
-
   const grid = workElNew('div', 'wv-month-grid');
   ['一', '二', '三', '四', '五', '六', '日'].forEach((d) => {
     grid.appendChild(workElNew('div', 'wv-month-dow', '周' + d));
@@ -267,8 +248,7 @@ function workRenderMonth() {
     const evs = workEventsOnDay(dayStart, events);
     const tks = workTasksOnDay(dayStart);
     evs.slice(0, 2).forEach((e) => {
-      const item = workElNew('div', 'wv-mday-item',
-        workFmt(e.occurrence_at) + ' ' + e.title);
+      const item = workElNew('div', 'wv-mday-item', workFmt(e.occurrence_at) + ' ' + e.title);
       if (e.source !== 'task') {              // 任务截止日程跟着任务走，不拖
         item.draggable = true;
         item.title = '拖到别的日期改期';
@@ -276,8 +256,7 @@ function workRenderMonth() {
           de.stopPropagation();
           try {
             const payload = JSON.stringify({
-              id: e.id, occurrence_at: e.occurrence_at,
-              start: e.occurrence_at,
+              id: e.id, occurrence_at: e.occurrence_at, start: e.occurrence_at,
               end: e.occurrence_end || (e.occurrence_at + 3600),
             });
             de.dataTransfer.setData('text/x-gm-event', payload);
@@ -322,70 +301,54 @@ function workRenderMonth() {
     grid.appendChild(cell);
   }
   box.appendChild(grid);
-
   // 选中日期的明细
   const sel = new Date(selKey + 'T00:00:00');
   const selStart = sel.getTime() / 1000;
   const list = workElNew('div', 'wv-day-list');
-  list.appendChild(workElNew('div', 'wv-day-list-head',
-    (sel.getMonth() + 1) + ' 月 ' + sel.getDate() + ' 日 · '
+  list.appendChild(workElNew('div', 'wv-day-list-head', (sel.getMonth() + 1) + ' 月 ' + sel.getDate() + ' 日 · '
     + workWeekday(selStart)));
   const evs = workEventsOnDay(selStart, events);
   const tks = workTasksOnDay(selStart);
-  if (!evs.length && !tks.length) {
-    list.appendChild(workElNew('div', 'wv-empty', '这一天没有安排'));
-  }
+  if (!evs.length && !tks.length) list.appendChild(workElNew('div', 'wv-empty', '这一天没有安排'));
   evs.forEach((e) => list.appendChild(workAgendaRow(e, false)));
   tks.forEach((t) => list.appendChild(workTaskCard(t)));
   box.appendChild(list);
 }
-
 /* ---------------- 看板视图 ---------------- */
-
-const WORK_BOARD_COLS = [
-  ['pending', '待开始'], ['running', '进行中'], ['paused', '已暂停'],
-  ['failed', '失败'], ['done', '已完成'], ['canceled', '已取消'],
-];
-
+const WORK_BOARD_COLS = [['pending', '待开始'], ['running', '进行中'], ['paused', '已暂停'],
+  ['failed', '失败'], ['done', '已完成'], ['canceled', '已取消'], ];
 function workBoardMove(id, status) {
   const task = WORK.tasks.find((t) => t.id === id);
   if (!task || task.status === status) return;
-  const op = { pending: 'reopen', running: 'start', paused: 'pause',
-    done: 'complete', canceled: 'cancel' }[status];
+  const op = { pending: 'reopen', running: 'start', paused: 'pause', done: 'complete', canceled: 'cancel' }[status];
   if (!op) {
     toast('失败状态由执行产生，不能手动拖进去');
     return;
   }
   workTaskAct(id, op);
 }
-
 function workBoardReorder(srcId, targetId) {
   const ids = WORK.tasks.map((t) => t.id);
   const from = ids.indexOf(srcId);
   const to = ids.indexOf(targetId);
   if (from < 0 || to < 0 || from === to) return;
   ids.splice(to, 0, ids.splice(from, 1)[0]);
-  api('/api/work/tasks', { op: 'reorder', ids })
-    .then(() => workLoad(true))
+  api('/api/work/tasks', { op: 'reorder', ids }).then(() => workLoad(true))
     .catch((e) => toastErr('调整顺序失败', e));
 }
-
 function workBatchAct(action, value) {
   const ids = Array.from(WORK.batch);
   if (!ids.length) return;
   if (action === 'delete' && !window.confirm('删除选中的 ' + ids.length + ' 个任务？')) return;
   if (action === 'cancel' && !window.confirm('取消选中的 ' + ids.length + ' 个任务？\n取消后不会再继续执行。')) return;
-  api('/api/work/tasks', { op: 'batch', ids, action, value })
-    .then(async (r) => {
+  api('/api/work/tasks', { op: 'batch', ids, action, value }).then(async (r) => {
       if (!r || !r.ok) throw new Error((r && r.error) || '批量操作失败');
       WORK.batch.clear();
       WORK.stats = null;
       await workLoad(true);
       toast('已处理 ' + (r.done || []).length + ' 个任务', 'success');
-    })
-    .catch((e) => toastErr('批量操作失败', e));
+    }).catch((e) => toastErr('批量操作失败', e));
 }
-
 function workRenderBoard() {
   const box = workEl('work-view-board');
   if (!box) return;
@@ -414,7 +377,6 @@ function workRenderBoard() {
   tools.appendChild(batch);
   tools.appendChild(workElNew('span', '', '拖动卡片改状态；勾选后可批量处理'));
   box.appendChild(tools);
-
   const board = workElNew('div', 'wv-board');
   WORK_BOARD_COLS.forEach(([status, label]) => {
     const col = workElNew('div', 'wv-bcol');
@@ -440,7 +402,6 @@ function workRenderBoard() {
   });
   box.appendChild(board);
 }
-
 function workBoardCard(t) {
   const card = workElNew('div', 'wv-bcard' + (t.status === 'done' ? ' done' : ''));
   card.dataset.id = t.id;
@@ -468,7 +429,6 @@ function workBoardCard(t) {
   const pri = workPriorityChip(t.priority);
   if (pri) head.appendChild(pri);
   card.appendChild(head);
-
   const bits = [];
   const due = Number(t.due_at || (t.meta && t.meta.due_at) || 0);
   if (due) bits.push('截止 ' + workFmt(due, true));
@@ -484,10 +444,8 @@ function workBoardCard(t) {
   if (t.tags) bits.push(t.tags);
   if (t.progress) bits.push(t.progress.done + '/' + t.progress.total + ' 步');
   const meta = workElNew('div', 'wv-bcard-meta'
-    + (due && due < Date.now() / 1000 && !['done', 'canceled'].includes(t.status) ? ' overdue' : ''),
-    bits.join(' · '));
+    + (due && due < Date.now() / 1000 && !['done', 'canceled'].includes(t.status) ? ' overdue' : ''), bits.join(' · '));
   card.appendChild(meta);
-
   card.onclick = () => workOpenTask(t.id);
   card.ondragstart = (e) => {
     e.dataTransfer.setData('text/plain', t.id);
@@ -508,6 +466,4 @@ function workBoardCard(t) {
   };
   return card;
 }
-
 /* ---------------- 统计视图 ---------------- */
-

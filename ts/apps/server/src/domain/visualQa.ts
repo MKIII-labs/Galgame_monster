@@ -21,24 +21,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-
 import { DATA_DIR } from "@gm/shared";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-
 import { loadGray, ssim as ssimArrays } from "./imagecmp.ts";
 import { dirUri, edgePath, htmlUnescape, parseViewport, runBrowser } from "./webprobe.ts";
 import { escapeHtml, renderHeadless } from "./headlessPage.ts";
 import { describeShot } from "./vision.ts";
 import { isDict, isFile } from "@gm/shared/util";
 import { compactStamp } from "@gm/shared/util";
-
 export type Dict = Record<string, unknown>;
-
 // webprobe 的 WAIT_MS 未导出：load 之后再等这么久，让首屏动画 / 异步初始化跑一遍
 const WAIT_MS = 400;
-
 // ---------------------------------------------------------------- 探针脚本
-
 const VQA_HEAD = String.raw`
 <script>
 (function(){
@@ -121,7 +115,6 @@ const VQA_HEAD = String.raw`
 })();
 </script>
 `;
-
 const VQA_TAIL = String.raw`
 <script>
 (function(){
@@ -178,7 +171,6 @@ const VQA_TAIL = String.raw`
 })();
 </script>
 `;
-
 const SCENE_TAIL = String.raw`
 <script>
 (function(){
@@ -217,24 +209,19 @@ const SCENE_TAIL = String.raw`
 })();
 </script>
 `;
-
 // ---------------------------------------------------------------- 小工具
-
 function asList(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
   return v === null || v === undefined ? [] : [v];
 }
-
 function toInt(v: unknown): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
-
 function roundTo(v: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(v * f) / f;
 }
-
 function fnum(v: unknown, fallback: number | null = null): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : fallback;
   if (typeof v === "string" && v.trim()) {
@@ -243,7 +230,6 @@ function fnum(v: unknown, fallback: number | null = null): number | null {
   }
   return fallback;
 }
-
 /** 近似 html.unescape：dump-dom 只会转义 & < > 等少数实体。 */
 /**
  * 读源码并统一成 UTF-8：dump-dom 的序列化结果按 UTF-8 解码。
@@ -260,9 +246,7 @@ function readHtml(path: string): string {
   }
   return new TextDecoder("utf-8").decode(raw);
 }
-
 // ---------------------------------------------------------------- HTML 注入
-
 /** 注入 <base>（副本在临时目录，相对资源要指回原目录）与视觉探针。 */
 export function inject(text: unknown, baseDir: string): string {
   let out = String(text ?? "");
@@ -280,7 +264,6 @@ export function inject(text: unknown, baseDir: string): string {
   else out += VQA_TAIL;
   return out;
 }
-
 /** 只注入 <base>（相对资源能加载）与可选尾脚本，不跑 VQA 的帧率采样。 */
 function injectMin(text: unknown, baseDir: string, tail = ""): string {
   let out = String(text ?? "");
@@ -299,7 +282,6 @@ function injectMin(text: unknown, baseDir: string, tail = ""): string {
   }
   return out;
 }
-
 /** 从 --dump-dom 输出里取最后一个 `#vqa` JSON；没有返回 null。 */
 export function extract(dom: unknown): Dict | null {
   const re = /<pre id="vqa"[^>]*>([\s\S]*?)<\/pre>/g;
@@ -313,7 +295,6 @@ export function extract(dom: unknown): Dict | null {
     return null;
   }
 }
-
 /** 从 --dump-dom 输出里取最后一个 `#vqa-scene` JSON；没有返回 null。 */
 function extractScene(dom: unknown): Dict | null {
   const re = /<pre id="vqa-scene"[^>]*>([\s\S]*?)<\/pre>/g;
@@ -327,31 +308,25 @@ function extractScene(dom: unknown): Dict | null {
     return null;
   }
 }
-
 // ---------------------------------------------------------------- 启动浏览器
-
 /** 跑一次浏览器；Windows 下不弹控制台窗口（webprobe 的同类实现未导出）。 */
 /** --dump-dom 取视觉探针 DOM；没抓到结果时换 profile 重试一次。 */
-async function dumpVqa(
-  edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+async function dumpVqa(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<string> {
   try {
     const r = await renderHeadless({
-      url, width: vw, height: vh, mobile: vw < 500,
-      selector: "#vqa", waitTimeoutMs: 8000, waitMs: 120, timeoutSec: timeout,
+      url, width: vw, height: vh, mobile: vw < 500, selector: "#vqa", waitTimeoutMs: 8000, waitMs: 120, timeoutSec: timeout,
     });
     if (r.dataText) return `<pre id="vqa">${escapeHtml(r.dataText)}</pre>`;
   } catch {
     /* 桌面视口下面回退 CLI；窄视口不能用失真宽度 */
   }
   if (vw < 500) return "";
-  const args = [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,
     `--window-size=${vw},${vh}`,
     `--virtual-time-budget=${WAIT_MS + 3400}`,
-    "--dump-dom", url,
-  ];
+    "--dump-dom", url, ];
   let out = "";
   for (let i = 0; i < 2; i += 1) {
     const r = await runBrowser(edge, args, timeout);
@@ -361,11 +336,8 @@ async function dumpVqa(
   }
   return out;
 }
-
 /** --screenshot 截图，返回 base64；失败返回空串。 */
-async function browserShot(
-  edge: string, url: string, profile: string, vw: number, vh: number,
-  png: string, timeout: number,
+async function browserShot(edge: string, url: string, profile: string, vw: number, vh: number, png: string, timeout: number,
 ): Promise<string> {
   try {
     const r = await renderHeadless({
@@ -384,13 +356,10 @@ async function browserShot(
     /* 桌面视口下面回退 CLI */
   }
   if (vw < 500) return "";
-  const args = [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
-    "--user-data-dir=" + profile,
+  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--user-data-dir=" + profile,
     `--window-size=${vw},${vh}`,
     `--virtual-time-budget=${WAIT_MS + 2100}`,
-    "--screenshot=" + png, url,
-  ];
+    "--screenshot=" + png, url, ];
   await runBrowser(edge, args, timeout);
   try {
     if (isFile(png) && statSync(png).size > 0) return readFileSync(png).toString("base64");
@@ -399,10 +368,8 @@ async function browserShot(
   }
   return "";
 }
-
 /** --dump-dom 取场景探针 DOM。 */
-async function dumpScene(
-  edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
+async function dumpScene(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
 ): Promise<string> {
   try {
     const r = await renderHeadless({
@@ -414,13 +381,11 @@ async function dumpScene(
     /* 桌面视口下面回退 CLI */
   }
   if (vw < 500) return "";
-  const args = [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+  const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
     "--hide-scrollbars", "--user-data-dir=" + profile,
     `--window-size=${vw},${vh}`,
     `--virtual-time-budget=${WAIT_MS + 3400}`,
-    "--dump-dom", url,
-  ];
+    "--dump-dom", url, ];
   let out = "";
   for (let i = 0; i < 2; i += 1) {
     const r = await runBrowser(edge, args, timeout);
@@ -430,22 +395,13 @@ async function dumpScene(
   }
   return out;
 }
-
 /** 可注入的浏览器 runner：单测里用它跳过真实截图。 */
 export interface VqaRunner {
-  dumpDom(
-    edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,
-  ): Promise<string>;
-  shot(
-    edge: string, url: string, profile: string, vw: number, vh: number,
-    png: string, timeout: number,
-  ): Promise<string>;
+  dumpDom(edge: string, url: string, profile: string, vw: number, vh: number, timeout: number,): Promise<string>;
+  shot(edge: string, url: string, profile: string, vw: number, vh: number, png: string, timeout: number,): Promise<string>;
 }
-
 const defaultRunner: VqaRunner = { dumpDom: dumpVqa, shot: browserShot };
-
 // ---------------------------------------------------------------- 图片指标
-
 /** 截图的确定性指标（亮度 / 对比度 / 清晰度 / 边缘密度 / 空白倾向）。 */
 export async function imageMetrics(path: string): Promise<Dict> {
   let img;
@@ -505,16 +461,12 @@ export async function imageMetrics(path: string): Promise<Dict> {
   for (let i = 0; i < n; i += 1) if (edge[i] > 24) edgeCount += 1;
   const contrast = Math.sqrt(varGray);
   return {
-    brightness: roundTo(mean, 1),
-    contrast: roundTo(contrast, 1),
-    sharpness: roundTo(varEdge, 1),
-    edge_density: roundTo(edgeCount / n, 4),
-    unique_colors: colors.size,
+    brightness: roundTo(mean, 1), contrast: roundTo(contrast, 1), sharpness: roundTo(varEdge, 1),
+    edge_density: roundTo(edgeCount / n, 4), unique_colors: colors.size,
     // 越接近 1 越像空白/纯色；模型可以据此判断黑屏/白屏
     blank_score: roundTo(Math.max(0, 1 - contrast / 12), 3),
   };
 }
-
 /** 全局 SSIM（单窗口）；用于基线对比，不做局部结构分析。 */
 export async function ssim(pathA: string, pathB: string): Promise<number | null> {
   let a: Float32Array;
@@ -529,9 +481,7 @@ export async function ssim(pathA: string, pathB: string): Promise<number | null>
   const v = ssimArrays(a, b);
   return v === null ? null : roundTo(v, 4);
 }
-
 // ---------------------------------------------------------------- 输出目录
-
 /** DATA_DIR/visual/<session>/：截图与基线都放这里。 */
 function visualDir(sid: unknown): string {
   const name = String(sid || "unknown").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
@@ -539,36 +489,23 @@ function visualDir(sid: unknown): string {
   mkdirSync(d, { recursive: true });
   return d;
 }
-
 /** 基点名清洗：只留安全字符，空名回落 baseline。 */
 export function safeName(name: unknown): string {
   return String(name || "baseline").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 60) || "baseline";
 }
-
 // ---------------------------------------------------------------- 视觉自检
-
 interface CheckOptions {
   /** 注入的浏览器 runner：单测里用它跳过真实截图 */
   runner?: VqaRunner;
 }
-
 /**
  * 渲染 + 指标 + 截图 + 基线对比，返回给模型看的文本。
  *
  * 参数顺序对齐 Python 版；`options.runner` 只给测试用（传了就不再探测本机浏览器）。
  */
-export async function check(
-  absPath: unknown,
-  viewport: unknown = "",
-  sid: unknown = "",
-  screenshots = true,
-  describe = false,
-  baseline: unknown = "",
-  saveBaseline = false,
-  timeout = 90,
-  viewports: unknown = null,
-  options: CheckOptions = {},
-): Promise<string> {
+export async function check(absPath: unknown, viewport: unknown = "", sid: unknown = "", screenshots = true,
+  describe = false, baseline: unknown = "", saveBaseline = false, timeout = 90, viewports: unknown = null,
+  options: CheckOptions = {},): Promise<string> {
   const runner = options.runner ?? defaultRunner;
   const edge = options.runner ? "injected" : edgePath();
   if (!edge) {
@@ -619,22 +556,11 @@ export async function check(
       const met = b64 ? await imageMetrics(png) : {};
       const item: Dict = {
         viewport: `${vw}x${vh}`,
-        fps: data["fps"],
-        frames: data["frames"],
-        max_frame_gap_ms: data["max_frame_gap_ms"],
-        console_errors: data["console_errors"],
-        console_warns: data["console_warns"],
-        resource_errors: data["resource_errors"],
-        draw_calls: data["draw_calls"],
-        triangles: data["triangles"],
-        programs: data["programs"],
-        textures_bound: data["textures_bound"],
-        canvases: data["canvases"] ?? [],
-        gl: data["gl"],
-        samples: data["samples"] ?? {},
-        screenshot: shotPath,
-        baseline: "",
-        ssim: null,
+        fps: data["fps"], frames: data["frames"], max_frame_gap_ms: data["max_frame_gap_ms"],
+        console_errors: data["console_errors"], console_warns: data["console_warns"],
+        resource_errors: data["resource_errors"], draw_calls: data["draw_calls"], triangles: data["triangles"],
+        programs: data["programs"], textures_bound: data["textures_bound"], canvases: data["canvases"] ?? [],
+        gl: data["gl"], samples: data["samples"] ?? {}, screenshot: shotPath, baseline: "", ssim: null,
       };
       Object.assign(item, met);
       if (baseline) {
@@ -653,9 +579,7 @@ export async function check(
       }
       allMetrics.push(item);
       let report = formatOne(basename(abs), item);
-      if (describe && b64) {
-        report += "\n【视觉模型描述】\n" + await describeShot(b64);
-      }
+      if (describe && b64) report += "\n【视觉模型描述】\n" + await describeShot(b64);
       reports.push(report);
     }
   } catch (e) {
@@ -667,9 +591,7 @@ export async function check(
       /* ignore */
     }
   }
-  if (!reports.length) {
-    return "❌ 视觉 QA 没有拿到任何结果（页面可能拒绝加载或浏览器会话异常）。";
-  }
+  if (!reports.length) return "❌ 视觉 QA 没有拿到任何结果（页面可能拒绝加载或浏览器会话异常）。";
   const metrics = allMetrics[0] ?? {};
   const lines = [reports.join("\n\n")];
   if (allMetrics.length > 1) lines.push("__VISUAL_ALL__ " + JSON.stringify(allMetrics));
@@ -677,7 +599,6 @@ export async function check(
   lines.push("提示：指标是确定性测量；配色是否好看、手感如何仍需人看。");
   return lines.join("\n");
 }
-
 /** 单个视口的报告文本。纯函数，便于测试。 */
 function formatOne(name: string, item: Dict): string {
   const lines = [`【视觉 QA】${name} · 视口 ${String(item["viewport"] ?? "")}`];
@@ -724,24 +645,19 @@ function formatOne(name: string, item: Dict): string {
   if (item["screenshot"]) lines.push("截图：" + String(item["screenshot"]));
   return lines.join("\n");
 }
-
 // ============================================================
 // 多视图渲染（renderViews）：固定视角截图，供 geometry_compare 对照
 // ============================================================
-
 const DEFAULT_VIEWS = ["front", "side", "top", "iso"];
 const MAX_VIEWS = 8;
-
 interface ParsedView {
   name: string;
   query: string;
   file: string;
 }
-
 function quote(s: string): string {
   return encodeURIComponent(s).replace(/%2F/gi, "/");
 }
-
 /**
  * 把参数收敛成 [{name, query, file}]。
  *
@@ -775,12 +691,9 @@ export function parseViews(views: unknown): ParsedView[] {
   });
   return out;
 }
-
 /** 按多个视角截图，返回清单；页面不读 ?view= 时会提示「截图完全相同」。 */
-export async function renderViews(
-  absPath: unknown, views: unknown = null, viewport: unknown = "1280x720",
-  sid: unknown = "", timeout = 90,
-): Promise<string> {
+export async function renderViews(absPath: unknown, views: unknown = null, viewport: unknown = "1280x720",
+  sid: unknown = "", timeout = 90,): Promise<string> {
   const edge = edgePath();
   if (!edge) {
     return "⚠️ 没找到 Edge / Chrome，无法渲染多视图。"
@@ -829,17 +742,13 @@ export async function renderViews(
       /* ignore */
     }
   }
-
   const okRows = rows.filter((r) => r["ok"]);
-  if (!okRows.length) {
-    return "❌ 多视图渲染没有拿到任何截图（页面可能拒绝加载或浏览器会话异常）。";
-  }
+  if (!okRows.length) return "❌ 多视图渲染没有拿到任何截图（页面可能拒绝加载或浏览器会话异常）。";
   const shas = new Set(okRows.map((r) => String(r["sha1"])));
   const identical = okRows.length > 1 && shas.size === 1;
   const manifest = {
     created: stamp, viewport: `${vw}x${vh}`,
-    page: basename(abs),
-    views: okRows.map((r) => ({
+    page: basename(abs), views: okRows.map((r) => ({
       name: r["name"], query: r["query"], screenshot: r["screenshot"],
     })),
   };
@@ -865,11 +774,9 @@ export async function renderViews(
   lines.push("__RENDER_VIEWS__ " + JSON.stringify(manifest));
   return lines.join("\n");
 }
-
 // ============================================================
 // 场景断言（sceneAssert）：读页面暴露的场景事实，不靠截图猜
 // ============================================================
-
 /** 纯函数：按断言检查场景事实，返回 [{id, kind, ok, got, want, note}]。 */
 export function sceneChecks(data: unknown, assertions: unknown): Dict[] {
   const d = isDict(data) ? data : {};
@@ -892,9 +799,7 @@ export function sceneChecks(data: unknown, assertions: unknown): Dict[] {
     const b = isDict(o["bbox"]) ? o["bbox"] : {};
     const lo = b["min"];
     const hi = b["max"];
-    if (!(Array.isArray(lo) && lo.length >= 3 && Array.isArray(hi) && hi.length >= 3)) {
-      continue;
-    }
+    if (!(Array.isArray(lo) && lo.length >= 3 && Array.isArray(hi) && hi.length >= 3)) continue;
     for (let k = 0; k < 3; k += 1) {
       mn[k] = Math.min(mn[k], Number(lo[k]));
       mx[k] = Math.max(mx[k], Number(hi[k]));
@@ -902,7 +807,6 @@ export function sceneChecks(data: unknown, assertions: unknown): Dict[] {
     hasBox = true;
   }
   const size = [0, 1, 2].map((k) => (hasBox ? mx[k] - mn[k] : null));
-
   const out: Dict[] = [];
   const list = asList(assertions).slice(0, 20);
   list.forEach((a, idx) => {
@@ -951,12 +855,9 @@ export function sceneChecks(data: unknown, assertions: unknown): Dict[] {
   });
   return out;
 }
-
 /** 按页面暴露的场景事实做声明式断言（对象 / 相机 / 灯光 / 三角面 / 包围盒）。 */
-export async function sceneAssert(
-  absPath: unknown, assertions: unknown, viewport: unknown = "1280x720",
-  sid: unknown = "", timeout = 90,
-): Promise<string> {
+export async function sceneAssert(absPath: unknown, assertions: unknown, viewport: unknown = "1280x720",
+  sid: unknown = "", timeout = 90,): Promise<string> {
   void sid;
   const edge = edgePath();
   if (!edge) return "⚠️ 没找到 Edge / Chrome，无法做场景断言。";
@@ -965,9 +866,7 @@ export async function sceneAssert(
   if (!/\.(html|htm)$/i.test(abs)) {
     return `❌ scene_assert 只支持 .html / .htm（当前：${basename(abs)}）`;
   }
-  if (!Array.isArray(assertions) || !assertions.length) {
-    return "❌ scene_assert 需要 assertions 数组（1–20 条）。";
-  }
+  if (!Array.isArray(assertions) || !assertions.length) return "❌ scene_assert 需要 assertions 数组（1–20 条）。";
   const [vw, vh] = parseViewport(viewport);
   const work = mkdtempSync(join(tmpdir(), "gal_scene_"));
   let dom = "";
@@ -986,9 +885,7 @@ export async function sceneAssert(
     }
   }
   const payload = extractScene(dom);
-  if (payload === null) {
-    return "❌ 页面没有回传场景探针结果（可能加载失败或脚本报错）。";
-  }
+  if (payload === null) return "❌ 页面没有回传场景探针结果（可能加载失败或脚本报错）。";
   if (!payload["found"]) {
     return "❌ 页面没有暴露场景信息，无法断言。在页面脚本里加一段：\n"
       + "```js\nwindow.__VQA_SCENE_INFO__ = function(){\n"
@@ -1006,20 +903,14 @@ export async function sceneAssert(
   for (const c of checks) {
     const mark = c["ok"] ? "✓" : "✗";
     let detail = `期望 ${String(c["want"])}，实际 ${String(c["got"])}`;
-    if (c["kind"] === "exists") {
-      detail = "对象列表：" + asList(c["got"]).slice(0, 8).map(String).join("、");
-    }
+    if (c["kind"] === "exists") detail = "对象列表：" + asList(c["got"]).slice(0, 8).map(String).join("、");
     lines.push(`  ${mark} ${String(c["id"])} ${String(c["kind"])}（${String(c["note"]) || detail}）`);
   }
-  if (failed.length) {
-    lines.push("先修未通过的断言；确认是断言写错（场景本身没问题）时再改断言。");
-  }
+  if (failed.length) lines.push("先修未通过的断言；确认是断言写错（场景本身没问题）时再改断言。");
   lines.push("（只读页面暴露的场景事实；不渲染、不判断好不好看）");
   lines.push("__SCENE_METRICS__ " + JSON.stringify({
-    total: checks.length, passed: checks.length - failed.length,
-    failed: failed.length,
-    objects: asList(data["objects"]).length,
-    lights: asList(data["lights"]).length,
+    total: checks.length, passed: checks.length - failed.length, failed: failed.length,
+    objects: asList(data["objects"]).length, lights: asList(data["lights"]).length,
     triangles: fnum((isDict(data["renderer"]) ? data["renderer"] : {})["triangles"]),
   }));
   lines.push("__SCENE_CHECKS__ " + JSON.stringify(checks));

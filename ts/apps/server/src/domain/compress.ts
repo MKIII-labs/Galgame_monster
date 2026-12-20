@@ -9,17 +9,14 @@ import { createHash } from "node:crypto";
 import {
   COMPRESS_KEEP_RATIO, COMPRESS_MSG_CHARS, isToolMsg, localCompress, msgText,
   apiCompress, clampKeepFrom, historyTokens, keepFromByTokens, manualKeepBudget,
-  noteCompressResult, compressBlocked, sessionContext, splitSummary,
-  workingSetTokens, calibrateRatio,
+  noteCompressResult, compressBlocked, sessionContext, splitSummary, workingSetTokens, calibrateRatio,
 } from "./context.ts";
 import type { ApiCompressOptions } from "./context.ts";
 import {
-  getApiConf, hybridOn, isLocalUrl, lightChatIsLocal, lightChatMode, loadConfig,
-  requestBudget,
+  getApiConf, hybridOn, isLocalUrl, lightChatIsLocal, lightChatMode, loadConfig, requestBudget,
 } from "./config.ts";
 import {
-  compressMarksFor, findSession, invalidateCompression, loadSessions, mutateSession,
-  saveSession, trimCompressMarks,
+  compressMarksFor, findSession, invalidateCompression, loadSessions, mutateSession, saveSession, trimCompressMarks,
 } from "./sessions.ts";
 import type { Session } from "@gm/shared";
 import { estimateTokens } from "./tokens.ts";
@@ -28,13 +25,10 @@ import * as hooks from "./hooks.ts";
 import * as taskState from "./taskState.ts";
 import { applyMemoryOps } from "./knowledge.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const SUMMARY_MAX_TOKENS = 2048;
 const SESSION_MEMORY_MAX_AGE = 6 * 3600;
 const SESSION_MEMORY_MIN_CHARS = 200;
-
 /** Python int() 在非法值上抛错的语义 → 返回 NaN。 */
 function pyIntT(v: unknown): number {
   if (v === null || v === undefined || v === "") return NaN;
@@ -43,7 +37,6 @@ function pyIntT(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : NaN;
 }
-
 /** Python float() 在非法值上抛错的语义 → 返回 NaN。 */
 function pyFloatT(v: unknown): number {
   if (v === null || v === undefined || v === "") return NaN;
@@ -51,14 +44,12 @@ function pyFloatT(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : NaN;
 }
-
 /** Python `int(x or default)`。 */
 function intOrFallback(v: unknown, fallback: number): number {
   if (!v) return fallback;
   const n = pyIntT(v);
   return Number.isFinite(n) ? n : fallback;
 }
-
 /** 被压缩区间的内容指纹：期间编辑 / 删除过这段，摘要就必须作废。 */
 export function rangeFingerprint(msgs: unknown[], upto: unknown): string {
   const h = createHash("sha1");
@@ -76,13 +67,8 @@ export function rangeFingerprint(msgs: unknown[], upto: unknown): string {
   }
   return h.digest("hex");
 }
-
 /** 会话工作记忆能否直接当压缩摘要复用。 */
-export function sessionMemoryReady(
-  s: Dict,
-  keepFrom: number,
-  nowSec = Date.now() / 1000,
-): string {
+export function sessionMemoryReady(s: Dict, keepFrom: number, nowSec = Date.now() / 1000,): string {
   const text = String(s["session_memory"] ?? "").trim();
   if (text.length < SESSION_MEMORY_MIN_CHARS) return "";
   const upto = pyIntT(s["session_memory_upto"] ?? 0);
@@ -94,17 +80,9 @@ export function sessionMemoryReady(
   if (fp && fp !== rangeFingerprint((s["messages"] as unknown[]) ?? [], upto)) return "";
   return text;
 }
-
 /** 把一份摘要写入会话字段，并补上「历史对话已被压缩」分隔线。 */
-export function applySummary(
-  s: Dict,
-  summary: string,
-  keepFrom: number,
-  points: string[],
-  msgs: unknown[],
-  cut: number,
-  stage = "auto",
-): boolean {
+export function applySummary(s: Dict, summary: string, keepFrom: number, points: string[], msgs: unknown[], cut: number,
+  stage = "auto",): boolean {
   // 必须在写 summary_* 之前取旧标记（否则本次压缩会被当成旧摘要再补一条）
   let marks = s["compress_marks"];
   if (!Array.isArray(marks) || !marks.length) marks = compressMarksFor(s);
@@ -116,30 +94,22 @@ export function applySummary(
   s["summary_stage"] = String(stage || "auto");
   s["summary_mem"] = points;
   list.push({
-    at: Math.trunc(now * 1000),
-    index: msgs.length,
-    upto: keepFrom,
-    count: Math.max(0, keepFrom - cut),
+    at: Math.trunc(now * 1000), index: msgs.length, upto: keepFrom, count: Math.max(0, keepFrom - cut),
   });
   s["compress_marks"] = list;
   trimCompressMarks(s);
   return true;
 }
-
 // ---------------- 压缩登记（后台 / 同步 / 手动共用） ----------------
-
 interface CancelFlag {
   isSet(): boolean;
   set(): void;
 }
-
 const COMPRESSING = new Set<string>();
 const CANCEL = new Map<string, CancelFlag>();
-
 export function compressBusy(sid: unknown): boolean {
   return COMPRESSING.has(String(sid ?? ""));
 }
-
 export function beginCompress(sid: unknown): boolean {
   const id = String(sid ?? "");
   if (!id) return false;
@@ -149,24 +119,20 @@ export function beginCompress(sid: unknown): boolean {
   CANCEL.set(id, { isSet: () => flag, set: () => { flag = true; } });
   return true;
 }
-
 export function endCompress(sid: unknown): void {
   const id = String(sid ?? "");
   COMPRESSING.delete(id);
   CANCEL.delete(id);
 }
-
 export function cancelCompress(sid: unknown): boolean {
   const ev = CANCEL.get(String(sid ?? ""));
   if (!ev) return false;
   ev.set();
   return true;
 }
-
 export function compressStopEvent(sid: unknown): CancelFlag | null {
   return CANCEL.get(String(sid ?? "")) ?? null;
 }
-
 interface CompressHistoryOptions {
   systemPrompt?: string;
   stop?: { isSet(): boolean } | null;
@@ -177,15 +143,11 @@ interface CompressHistoryOptions {
   /** 测试用：注入「当前时间」 */
   nowSec?: number;
 }
-
 /**
  * 把较早的对话总结成摘要，写入 s.summary / s.summary_upto。
  * 成功返回 true；可压缩消息不足或调用失败返回 false。
  */
-export async function compressHistory(
-  s: Dict,
-  opts: CompressHistoryOptions = {},
-): Promise<boolean> {
+export async function compressHistory(s: Dict, opts: CompressHistoryOptions = {},): Promise<boolean> {
   const cfg = opts.cfg ?? loadConfig();
   const stop = opts.stop ?? null;
   const systemPrompt = opts.systemPrompt ?? "";
@@ -195,7 +157,6 @@ export async function compressHistory(
   const msgs = (s["messages"] as unknown[]) ?? [];
   const cut = Math.trunc(Number(s["summary_upto"]) || 0);
   const inputWindow = manualKeepBudget(msgs as Dict[], cut, systemPrompt, cfg);
-
   // 保留比例 / 摘要上限：主配置 → 本地 / 混合覆盖 → 工作集 → 显式参数
   let keepRatio = COMPRESS_KEEP_RATIO;
   let sumTokens = SUMMARY_MAX_TOKENS;
@@ -228,13 +189,9 @@ export async function compressHistory(
     const kr = pyFloatT(opts.keepRatio);
     if (Number.isFinite(kr)) keepRatio = kr;
   }
-
-  let keepFrom = keepFromByTokens(
-    msgs as Dict[], cut, inputWindow, keepRatio, calibrateRatio(s, systemPrompt),
-  );
+  let keepFrom = keepFromByTokens(msgs as Dict[], cut, inputWindow, keepRatio, calibrateRatio(s, systemPrompt),);
   keepFrom = clampKeepFrom(msgs as Dict[], cut, keepFrom);
   if (keepFrom <= cut) return false;
-
   // 会话工作记忆已覆盖这段且没过期：直接复用，省掉一次摘要调用
   const sm = sessionMemoryReady(s, keepFrom, nowSec);
   if (sm) {
@@ -242,10 +199,8 @@ export async function compressHistory(
     noteCompressResult(sid, ok, nowSec);
     return ok;
   }
-
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", cfg);
   if (!apiKey) return false;
-
   const lines: string[] = [];
   // PreCompact：钩子可以在压缩前追加「必须保住」的内容
   try {
@@ -260,25 +215,19 @@ export async function compressHistory(
   if (goalText) {
     lines.push("【当前任务目标（pin）】" + goalText.slice(0, 2000));
   } else if (cut > 0) {
-    const firstUser = (msgs as Dict[]).find(
-      (m) => isDict(m) && m["role"] === "user" && msgText(m).trim() && !isToolMsg(m),
+    const firstUser = (msgs as Dict[]).find((m) => isDict(m) && m["role"] === "user" && msgText(m).trim() && !isToolMsg(m),
     );
     if (firstUser) lines.push("【用户最初请求（pin）】" + msgText(firstUser).slice(0, 2000));
   }
   const acc = isDict(s["acceptance"]) ? (s["acceptance"] as Dict) : {};
   const crit = Array.isArray(acc["criteria"])
     ? (acc["criteria"] as unknown[]).filter(isDict) : [];
-  if (crit.length) {
-    lines.push("【验收项（pin）】" + crit.slice(0, 8).map(
-      (c) => String(c["text"] ?? "").slice(0, 80),
-    ).join("；"));
-  }
+  if (crit.length) lines.push("【验收项（pin）】" + crit.slice(0, 8).map((c) => String(c["text"] ?? "").slice(0, 80),).join("；"));
   // 计划卡的最新版本挂在最后一条带 plan 的 assistant 消息上（s.plan 是旧字段，兜底）
   let plan: Dict | null = null;
   for (let i = msgs.length - 1; i >= 0; i -= 1) {
     const m = msgs[i];
-    if (isDict(m) && m["role"] === "assistant" && isDict(m["plan"])
-      && Array.isArray((m["plan"] as Dict)["steps"])
+    if (isDict(m) && m["role"] === "assistant" && isDict(m["plan"]) && Array.isArray((m["plan"] as Dict)["steps"])
       && ((m["plan"] as Dict)["steps"] as unknown[]).length) {
       plan = m["plan"] as Dict;
       break;
@@ -295,7 +244,6 @@ export async function compressHistory(
   // 任务状态（最近改动 / 未解决错误 / 素材 / 视觉基线 / 决策）：原样 pin
   const led = taskState.text(s, 2000);
   if (led) lines.push(led);
-
   const replay: Dict[] = [];
   for (const raw of msgs.slice(cut, keepFrom)) {
     if (!isDict(raw)) continue;
@@ -306,21 +254,14 @@ export async function compressHistory(
         + `…（后略 ${text.length - COMPRESS_MSG_CHARS} 字）`;
     }
     replay.push({
-      role: raw["role"] === "assistant" ? "assistant" : "user",
-      content: text,
+      role: raw["role"] === "assistant" ? "assistant" : "user", content: text,
     });
   }
   if (!replay.length && !lines.length) return false;
-
-  const localLight = hybridOn(cfg) && isLocalUrl(cfg["light_url"])
-    && String(cfg["light_model"] ?? "").trim() !== "";
-  const rangeTokens = replay.reduce(
-    (n, m) => n + estimateTokens(String(m["content"] ?? "")), 0,
-  );
-  const localMax = intOrFallback(
-    cfg[lightChatIsLocal(cfg) ? "local_max_range_tokens" : "hybrid_local_max_range_tokens"],
-    12000,
-  );
+  const localLight = hybridOn(cfg) && isLocalUrl(cfg["light_url"]) && String(cfg["light_model"] ?? "").trim() !== "";
+  const rangeTokens = replay.reduce((n, m) => n + estimateTokens(String(m["content"] ?? "")), 0,);
+  const localMax = intOrFallback(cfg[lightChatIsLocal(cfg) ? "local_max_range_tokens" : "hybrid_local_max_range_tokens"],
+    12000,);
   const allowLocal = rangeTokens <= Math.max(2000, localMax) || lightChatMode(cfg);
   let raw: string | null = null;
   if (localLight && (opts.preferLocal ?? true) && allowLocal) {
@@ -339,8 +280,7 @@ export async function compressHistory(
   }
   if (raw === null) {
     const apiOpts: ApiCompressOptions = {
-      apiKey, apiUrl, apiModel, systemPrompt, lines, replay, sumTokens,
-      stop, useLight: !localLight, cfg,
+      apiKey, apiUrl, apiModel, systemPrompt, lines, replay, sumTokens, stop, useLight: !localLight, cfg,
     };
     raw = await apiCompress(apiOpts);
   }
@@ -359,23 +299,16 @@ export async function compressHistory(
     noteCompressResult(sid, false, nowSec);
     return false;
   }
-  const ok = applySummary(
-    s, summary, keepFrom, points, msgs, cut, opts.stage ?? "auto",
-  );
+  const ok = applySummary(s, summary, keepFrom, points, msgs, cut, opts.stage ?? "auto",);
   noteCompressResult(sid, ok, nowSec);
   return ok;
 }
-
 /** 撤销压缩：清空摘要与压缩点，让原文重新进入上下文。返回恢复的条数。 */
 export function restoreSummary(s: Dict): number {
   if (!s["summary"] && !Math.trunc(Number(s["summary_upto"]) || 0)) return 0;
   return invalidateCompression(s);
 }
-
-const SUMMARY_FIELDS = [
-  "summary", "summary_upto", "summary_at", "summary_stage", "summary_mem",
-];
-
+const SUMMARY_FIELDS = ["summary", "summary_upto", "summary_at", "summary_stage", "summary_mem", ];
 /** 把摘要字段合并到磁盘上的最新会话（只覆盖摘要相关字段）。 */
 export function saveSummary(sid: unknown, s: Dict): Dict | null {
   const key = String(sid ?? "");
@@ -401,9 +334,7 @@ export function saveSummary(sid: unknown, s: Dict): Dict | null {
       const curMarks = row["compress_marks"];
       if (Array.isArray(curMarks) && curMarks.length) {
         // 压缩期间可能又完成了一次压缩：按 at 去重，别覆盖磁盘上的新标记
-        const seen = new Set(
-          curMarks.filter(isDict).map((m) => String(m["at"] ?? "")),
-        );
+        const seen = new Set(curMarks.filter(isDict).map((m) => String(m["at"] ?? "")),);
         const merged = [...curMarks];
         for (const m of marks) {
           if (isDict(m) && !seen.has(String(m["at"] ?? ""))) {
@@ -425,7 +356,6 @@ export function saveSummary(sid: unknown, s: Dict): Dict | null {
   if (err) return null;
   return (cur as unknown as Dict | null) ?? null;
 }
-
 /**
  * 把压缩时产出的「记忆要点」写进本会话记忆。
  * 必须在 saveSummary 之后执行：applyMemoryOps 会重新读盘，早于保存会被旧数据覆盖。
@@ -446,13 +376,11 @@ export function flushSummaryMemory(sid: unknown): number {
   try {
     const mem = isDict(s["memory"]) ? (s["memory"] as Dict) : {};
     const old = ((mem["nodes"] as unknown[]) ?? []).filter(
-      (n): n is Dict => isDict(n) && String(n["category"] ?? "") === "历史摘要" && !!n["id"],
-    );
+      (n): n is Dict => isDict(n) && String(n["category"] ?? "") === "历史摘要" && !!n["id"],);
     const ops: Dict[] = old.map((n) => ({ scope: "session", op: "delete", id: n["id"] }));
     for (const p of points) {
       ops.push({
-        scope: "session", op: "add",
-        title: String(p).slice(0, 60), content: String(p), category: "历史摘要",
+        scope: "session", op: "add", title: String(p).slice(0, 60), content: String(p), category: "历史摘要",
       });
     }
     const { counts } = applyMemoryOps(key, [], ops);
@@ -462,7 +390,6 @@ export function flushSummaryMemory(sid: unknown): number {
     return 0;
   }
 }
-
 interface MaybePrecompressOptions {
   systemTokens?: number;
   extraTokens?: number;
@@ -470,15 +397,11 @@ interface MaybePrecompressOptions {
   background?: boolean;
   cfg?: Dict;
 }
-
 /**
  * 占用达到 `request_budget()` 时压缩：默认后台执行，本轮请求不等待。
  * 返回是否真的起了任务。
  */
-export async function maybePrecompress(
-  sid: unknown,
-  opts: MaybePrecompressOptions = {},
-): Promise<boolean> {
+export async function maybePrecompress(sid: unknown, opts: MaybePrecompressOptions = {},): Promise<boolean> {
   const key = String(sid ?? "");
   if (!key) return false;
   if (!beginCompress(key)) return false;
@@ -502,24 +425,14 @@ export async function maybePrecompress(
         if (!Number.isFinite(kr)) kr = 0.32;
         const last = pyFloatT(s["summary_at"] || 0);
         const lastAt = Number.isFinite(last) ? last : 0;
-        if (s["summary_stage"] === "collapse" && lastAt
-          && Date.now() / 1000 - lastAt < 600) {
-          return;
-        }
+        if (s["summary_stage"] === "collapse" && lastAt && Date.now() / 1000 - lastAt < 600) return;
         const ok = await compressHistory(s, {
-          systemPrompt: opts.systemPrompt ?? "",
-          stop,
-          keepRatio: kr,
-          stage: "collapse",
-          cfg,
+          systemPrompt: opts.systemPrompt ?? "", stop, keepRatio: kr, stage: "collapse", cfg,
         });
         if (!ok) return;
       } else {
         const ok = await compressHistory(s, {
-          systemPrompt: opts.systemPrompt ?? "",
-          stop,
-          stage: "auto",
-          cfg,
+          systemPrompt: opts.systemPrompt ?? "", stop, stage: "auto", cfg,
         });
         if (!ok) return;
       }
@@ -538,13 +451,11 @@ export async function maybePrecompress(
   void work();
   return true;
 }
-
 /**
  * 省费模式：历史原文超过「工作集」时后台压到工作集以内。
  * 返回是否真的起了任务。
  */
-export async function maybeCompactWorkingSet(
-  sid: unknown,
+export async function maybeCompactWorkingSet(sid: unknown,
   opts: { systemPrompt?: string; stop?: { isSet(): boolean } | null; background?: boolean; cfg?: Dict } = {},
 ): Promise<boolean> {
   const key = String(sid ?? "");
@@ -559,9 +470,7 @@ export async function maybeCompactWorkingSet(
       if (!s) return;
       if (compressBlocked(key)) return;
       if (historyTokens(s, cfg) <= workingSetTokens(cfg)) return;
-      if (!(await compressHistory(s, { systemPrompt: opts.systemPrompt ?? "", stop, cfg }))) {
-        return;
-      }
+      if (!(await compressHistory(s, { systemPrompt: opts.systemPrompt ?? "", stop, cfg }))) return;
       saveSummary(key, s);
       flushSummaryMemory(key);
     } catch (e) {

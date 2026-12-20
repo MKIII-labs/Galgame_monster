@@ -1,12 +1,9 @@
 'use strict';
-
 /* 设置弹窗 · history.js
    配置历史：列出最近的保存前快照，查看差异、回滚到任意版本。
    快照由后端在每次保存前生成（最近 50 个，密钥已脱敏）；回滚时密钥保持当前值。 */
-
 let _settingsHistory = [];
 let _settingsHistoryDiffId = '';
-
 function settingsHistoryTime(ts) {
   const d = new Date((Number(ts) || 0) * 1000);
   if (!Number(ts)) return '—';
@@ -14,7 +11,6 @@ function settingsHistoryTime(ts) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
     ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-
 function settingsHistoryValue(value) {
   if (value === undefined) return '（无）';
   if (value === null) return 'null';
@@ -28,7 +24,6 @@ function settingsHistoryValue(value) {
   }
   return String(value);
 }
-
 function renderSettingsHistory() {
   const box = $('#settings-history-list');
   if (!box) return;
@@ -46,15 +41,10 @@ function renderSettingsHistory() {
           ((it.changed || []).length
             ? ('保存前：' + escapeHtml(keys) + more)
             : '（无键名记录）') +
-        '</div>' +
-      '</div>' +
-      '<div class="settings-history-acts">' +
-        '<button type="button" class="link-btn" data-act="diff">差异</button>' +
-        '<button type="button" class="link-btn danger" data-act="rollback">还原</button>' +
+        '</div></div><div class="settings-history-acts"><button type="button" class="link-btn" data-act="diff">差异</button><button type="button" class="link-btn danger" data-act="rollback">还原</button>' +
       '</div></div>';
   }).join('');
 }
-
 async function loadSettingsHistory() {
   const box = $('#settings-history-list');
   if (!box) return;
@@ -67,7 +57,6 @@ async function loadSettingsHistory() {
     box.innerHTML = '<p class="hint">读取失败：' + escapeHtml(e.message) + '</p>';
   }
 }
-
 function hideSettingsHistoryDiff() {
   _settingsHistoryDiffId = '';
   const box = $('#settings-history-diff');
@@ -76,7 +65,6 @@ function hideSettingsHistoryDiff() {
     box.innerHTML = '';
   }
 }
-
 async function showSettingsHistoryDiff(id) {
   const box = $('#settings-history-diff');
   if (!box) return;
@@ -99,7 +87,6 @@ async function showSettingsHistoryDiff(id) {
     toastErr('读取差异', e);
   }
 }
-
 async function rollbackSettingsHistory(id) {
   if (!id) return;
   let msg = '回滚到这个历史版本？\n当前配置会先留一份快照，API 密钥不会被覆盖。';
@@ -132,7 +119,6 @@ async function rollbackSettingsHistory(id) {
     toastErr('回滚', e);
   }
 }
-
 function initSettingsHistory() {
   const btn = $('#settings-history-refresh');
   if (btn) btn.addEventListener('click', loadSettingsHistory);
@@ -148,7 +134,6 @@ function initSettingsHistory() {
     });
   }
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initSettingsHistory);
 } else {

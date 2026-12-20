@@ -8,21 +8,17 @@
 import { spawn } from "node:child_process";
 import { testsFor } from "../codesym.ts";
 import { cmdEnv } from "./exec.ts";
-
 const VERIFY_MAX_TESTS = 6;
 const VERIFY_TIMEOUT = 120;
-
 interface VerifyResult {
   ok: boolean;
   note: string;
 }
-
 interface RunOut {
   code: number | null;
   out: string;
   err: string;
 }
-
 function runTests(cmd: string, args: string[], cwd: string): Promise<RunOut> {
   return new Promise((resolve) => {
     let out = "";
@@ -58,20 +54,17 @@ function runTests(cmd: string, args: string[], cwd: string): Promise<RunOut> {
     }, VERIFY_TIMEOUT * 1000);
   });
 }
-
 function tail(text: string, lines = 25): string {
   const all = String(text ?? "").trim().split(/\r?\n/);
   return all.slice(-lines).join("\n");
 }
-
 /**
  * 跑一遍与这次提交相关的测试。
  *
  * ok=false 表示「验证没通过」，调用方应拦下提交；note 是给人看的说明。
  */
 export async function verifyBeforeCommit(root: string, relsIn: unknown): Promise<VerifyResult> {
-  const rels = (Array.isArray(relsIn) ? relsIn : [])
-    .map((x) => String(x ?? "")).filter(Boolean);
+  const rels = (Array.isArray(relsIn) ? relsIn : []).map((x) => String(x ?? "")).filter(Boolean);
   const tests: string[] = [];
   for (const rel of rels) {
     let found: string[] = [];
@@ -87,15 +80,12 @@ export async function verifyBeforeCommit(root: string, relsIn: unknown): Promise
   }
   const picked = tests.slice(0, VERIFY_MAX_TESTS);
   if (!picked.length) return { ok: true, note: "没有找到直接相关的测试（跳过验证）" };
-
   const pyFiles = picked.filter((t) => t.endsWith(".py"));
   const jsFiles = picked.filter((t) => /\.(?:[cm]?[jt]sx?)$/.test(t));
   const jobs: Array<{ label: string; cmd: string; args: string[]; files: string[] }> = [];
   if (pyFiles.length) {
     jobs.push({
-      label: "pytest",
-      cmd: process.env["GM_PYTHON"] || "python",
-      args: ["-m", "pytest", "-q", "--no-header", ...pyFiles],
+      label: "pytest", cmd: process.env["GM_PYTHON"] || "python", args: ["-m", "pytest", "-q", "--no-header", ...pyFiles],
       files: pyFiles,
     });
   }
@@ -105,16 +95,13 @@ export async function verifyBeforeCommit(root: string, relsIn: unknown): Promise
     const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
     const bun = (globalThis as { Bun?: { which?: (n: string) => string | null } }).Bun;
     jobs.push({
-      label: "bun test",
-      cmd: isBun ? process.execPath : (bun?.which?.("bun") || "bun"),
-      args: ["test", ...jsFiles],
+      label: "bun test", cmd: isBun ? process.execPath : (bun?.which?.("bun") || "bun"), args: ["test", ...jsFiles],
       files: jsFiles,
     });
   }
   if (!jobs.length) {
     return { ok: true, note: "相关测试不是 Python / JS（跳过验证）：" + picked.join("、") };
   }
-
   for (const job of jobs) {
     const res = await runTests(job.cmd, job.args, root);
     if (res.code === null) {

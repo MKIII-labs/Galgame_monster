@@ -9,17 +9,14 @@ import { listTasks } from "../domain/scheduler.ts";
 import {
   createAgendaItem, deleteAgendaItem, toggleAgendaItem,
 } from "../domain/agendaWrite.ts";
-
 route("/api/tasks")(async (h) => {
   const body = await h.body();
   const op = String(body["op"] ?? "list").trim();
-
   if (op === "list") {
     return jsonResponse({
       ok: true, tasks: listTasks(), system_notify: notify.available(),
     }, 200, h.req);
   }
-
   if (op === "add") {
     const kind = String(body["kind"] ?? "reminder").trim();
     if (kind !== "reminder") {
@@ -32,7 +29,6 @@ route("/api/tasks")(async (h) => {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   }
-
   // 设置页「添加提醒」：注册 Windows 计划任务，同时并入工作台日程。
   if (op === "add_reminder") {
     try {
@@ -45,7 +41,6 @@ route("/api/tasks")(async (h) => {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   }
-
   if (op === "delete") {
     const tid = String(body["id"] ?? "").trim();
     if (!tid) return jsonResponse({ ok: false }, 200, h.req);
@@ -56,7 +51,6 @@ route("/api/tasks")(async (h) => {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   }
-
   if (op === "toggle") {
     const tid = String(body["id"] ?? "").trim();
     if (!tid) return jsonResponse({ ok: false, task: null }, 200, h.req);
@@ -68,6 +62,5 @@ route("/api/tasks")(async (h) => {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   }
-
   return jsonResponse({ ok: false, error: "未知操作" }, 400, h.req);
 });

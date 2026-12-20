@@ -18,14 +18,11 @@ import {
   completeTask, createTask, deleteTask, startTask, updateTask,
 } from "./taskEngine.ts";
 import { getTemplate } from "./workExtras.ts";
-
 type Dict = Record<string, unknown>;
 export type AgendaKind = "event" | "task" | "reminder";
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 从显式 type/kind/source 或 id 前缀判断议程类型。 */
 export function agendaKindOf(body: Dict): AgendaKind {
   const raw = str(body["type"] ?? body["kind"] ?? body["source"]).trim().toLowerCase();
@@ -39,22 +36,14 @@ export function agendaKindOf(body: Dict): AgendaKind {
   if (raw) throw new Error(`未知议程类型：${raw}`);
   return "event";
 }
-
 function createEventItem(body: Dict): Dict {
   const ev = createEvent({
-    title: body["title"],
-    start_at: body["start_at"],
-    end_at: body["end_at"],
-    all_day: Boolean(body["all_day"]),
-    location: body["location"] ?? "",
-    notes: body["notes"] ?? "",
-    rrule: body["rrule"] ?? "",
-    remind_before: body["remind_before"] ?? 0,
-    session_id: body["session_id"] ?? "",
+    title: body["title"], start_at: body["start_at"], end_at: body["end_at"], all_day: Boolean(body["all_day"]),
+    location: body["location"] ?? "", notes: body["notes"] ?? "", rrule: body["rrule"] ?? "",
+    remind_before: body["remind_before"] ?? 0, session_id: body["session_id"] ?? "",
   });
   return { kind: "event", item: ev, event: ev };
 }
-
 function createTaskItem(body: Dict): Dict {
   const payload: Dict = { ...body };
   const tplId = str(payload["template_id"]).trim();
@@ -68,22 +57,14 @@ function createTaskItem(body: Dict): Dict {
     if (payload["estimate_min"] === undefined) payload["estimate_min"] = tpl["estimate_min"];
   }
   let task = createTask(payload["title"], payload["steps"] ?? [], {
-    session_id: payload["session_id"] ?? "",
-    scene: payload["scene"] ?? "general",
-    intent: payload["intent"] ?? "",
-    due_at: payload["due_at"],
-    remind_before: payload["remind_before"],
-    priority: payload["priority"] ?? 0,
-    tags: payload["tags"] ?? "",
-    parent_id: payload["parent_id"] ?? "",
-    depends_on: payload["depends_on"] ?? "",
-    repeat_rule: payload["repeat_rule"] ?? "",
-    estimate_min: payload["estimate_min"] ?? 0,
+    session_id: payload["session_id"] ?? "", scene: payload["scene"] ?? "general", intent: payload["intent"] ?? "",
+    due_at: payload["due_at"], remind_before: payload["remind_before"], priority: payload["priority"] ?? 0,
+    tags: payload["tags"] ?? "", parent_id: payload["parent_id"] ?? "", depends_on: payload["depends_on"] ?? "",
+    repeat_rule: payload["repeat_rule"] ?? "", estimate_min: payload["estimate_min"] ?? 0,
   });
   if (body["auto_start"]) task = startTask(task["id"]) as Dict;
   return { kind: "task", item: task, task };
 }
-
 function createReminderItem(body: Dict): Dict {
   const sid = str(body["session_id"]).trim();
   if (!sid) throw new Error("缺少 session_id");
@@ -105,7 +86,6 @@ function createReminderItem(body: Dict): Dict {
   const { task, event } = addLegacyReminder(sid, at, text, repeat, title);
   return { kind: "reminder", item: event ?? task, event, task, task_id: task["id"] };
 }
-
 /** 统一创建：按 type 创建日历事件 / 任务 / 提醒。 */
 export function createAgendaItem(body: Dict): Dict {
   const kind = agendaKindOf(body);
@@ -113,18 +93,13 @@ export function createAgendaItem(body: Dict): Dict {
   if (kind === "reminder") return createReminderItem(body);
   return createEventItem(body);
 }
-
-const TASK_UPDATE_FIELDS = [
-  "title", "priority", "tags", "due_at", "remind_before",
-  "parent_id", "depends_on", "repeat_rule", "estimate_min", "sort_order",
-];
-
+const TASK_UPDATE_FIELDS = ["title", "priority", "tags", "due_at", "remind_before",
+  "parent_id", "depends_on", "repeat_rule", "estimate_min", "sort_order", ];
 function updateEventItem(id: string, body: Dict, kind: AgendaKind): Dict | null {
   const ev = updateEvent(id, body);
   if (!ev) return null;
   return { kind, item: ev, event: ev };
 }
-
 /** 统一更新：事件 / 旧提醒镜像走日历更新，任务走 taskEngine 更新。 */
 export function updateAgendaItem(body: Dict): Dict | null {
   const kind = agendaKindOf(body);
@@ -146,7 +121,6 @@ export function updateAgendaItem(body: Dict): Dict | null {
   }
   return updateEventItem(id, body, "event");
 }
-
 /** 统一删除：事件支持删除单次 occurrence，任务级联删除截止日程，提醒注销系统任务。 */
 export function deleteAgendaItem(body: Dict): Dict {
   const id = str(body["id"]).trim();
@@ -164,7 +138,6 @@ export function deleteAgendaItem(body: Dict): Dict {
     : deleteEvent(id);
   return { kind, id, removed };
 }
-
 /** 统一完成：目前只有任务有完成态（重复任务会返回下一轮 next）。 */
 export function completeAgendaItem(body: Dict): Dict | null {
   const kind = agendaKindOf(body);
@@ -175,7 +148,6 @@ export function completeAgendaItem(body: Dict): Dict | null {
   if (!res) return null;
   return { kind: "task", item: res.task, task: res.task, next: res.next };
 }
-
 /** 统一启停：独立提醒走 scheduler，旧提醒镜像事件修改 status 并同步系统通知。 */
 export function toggleAgendaItem(body: Dict): Dict | null {
   const kind = agendaKindOf(body);

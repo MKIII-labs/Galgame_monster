@@ -8,38 +8,59 @@
 (function () {
   'use strict';
 
-  var RD = {
-    doc: null, rel: '', pdf: null, pdfjs: null,
-    pages: {},            // page -> {el, canvas, textEl, hlEl, rendered, rendering, task, page, tc, index, scale}
-    tpages: {},           // 版式译页：page -> {el, canvas, layer, rendered, rendering, page, ...}
-    blockEls: {},         // block.id -> 阅读流元素
-    blockById: {},        // block.id -> 块数据（译页划词/批注也用它取原文上下文）
-    tblockEls: {},        // pageNo -> {block.id -> 译页覆盖层元素}（批注/跳转用）
-    crops: {},            // crop key -> objectURL
-    cur: 1, zoom: 1, zoomMode: 'width', mode: 'pdf',
-    fileType: 'pdf',      // pdf | docx | pptx（后两者没有原页图像）
-    transOn: false,       // 是否处于译页 / 版式对照（只有这两种模式需要翻译覆盖层）
-    job: null, stream: null, streaming: false,
-    pending: new Set(),   // 还没翻译的页（任务跑完后再接着发）
-    requested: new Set(), // 本会话已经请求过的页
-    totalBlocks: 0, doneBlocks: 0, skipped: 0,
-    translations: {},      // block.id -> 译文（导出译文 PDF 用）
-    docMeta: null,         // 文献条目（标题 / 作者 / 年份 / DOI）
-    live: { on: false, page: 0, blockId: '', quote: '', rects: [] },   // 划词联动（临时）
-    thumbs: {}, thumbOrder: [], thumbsOn: false,
-    history: [],
-    leftRaf: 0,
-    opened: false,
-  };
+  /* 模块划分：state.js 持共享状态与偏好；zoom / find / thumbs / glossary / export
+     各自独立文件，加载顺序见 feature-loader.js 的 reader 组。这里只做别名绑定。 */
+  var RDR = window.RDReader;
+  var RDS = RDR.state;
+  var RD = RDS.rd;
+  var prefs = RDS.prefs;
+  var sel = RDS.sel;
+  var FIND = RDS.find;
+  var THUMB = RDS.thumb;
+  var RENDER = RDS.render;
+  var TRENDER = RDS.transRender;
+  var sessionId = RDR.sessionId;
+  var rdAuthHeaders = RDR.rdAuthHeaders;
+  var pageSize = RDR.pageSize;
+  var loadPrefs = RDR.loadPrefs;
+  var savePrefs = RDR.savePrefs;
+  var applyPrefs = RDR.applyPrefs;
+  var bumpText = RDR.bumpText;
+  var hideZoomMenu = RDR.hideZoomMenu;
+  var clampZoom = RDR.zoom.clampZoom;
+  var ACTUAL_SCALE = RDR.zoom.ACTUAL_SCALE;
+  var pageCssWidthOf = RDR.zoom.pageCssWidthOf;
+  var currentScale = RDR.zoom.currentScale;
+  var fitZoom = RDR.zoom.fitZoom;
+  var applyLayerScale = RDR.zoom.applyLayerScale;
+  var applyPageBoxes = RDR.zoom.applyPageBoxes;
+  var captureZoomAnchor = RDR.zoom.captureZoomAnchor;
+  var restoreAnchors = RDR.zoom.restoreAnchors;
+  var syncZoomToLayout = RDR.zoom.syncZoomToLayout;
+  var setZoom = RDR.zoom.setZoom;
+  var setZoomMode = RDR.zoom.setZoomMode;
+  var zoomStep = RDR.zoom.zoomStep;
+  var toggleFind = RDR.find.toggleFind;
+  var findSchedule = RDR.find.findSchedule;
+  var findStep = RDR.find.findStep;
+  var toggleThumbs = RDR.thumbs.toggleThumbs;
+  var buildThumbs = RDR.thumbs.buildThumbs;
+  var markThumbActive = RDR.thumbs.markThumbActive;
+  var loadGlossary = RDR.glossary.loadGlossary;
+  var saveGlossary = RDR.glossary.saveGlossary;
+  var regenGlossary = RDR.glossary.regenGlossary;
+  var exportDoc = RDR.export.exportDoc;
+
+  // 子模块回调核心渲染 / 导航函数（函数声明提升，加载完成即可用）
+  RDR.hooks.rerenderVisible = rerenderVisible;
+  RDR.hooks.rerenderTransVisible = rerenderTransVisible;
+  RDR.hooks.showNav = showNav;
+  RDR.hooks.clearLive = clearLive;
+  RDR.hooks.goPage = goPage;
+  RDR.hooks.liveFromBlock = liveFromBlock;
+  RDR.hooks.updateStat = updateStat;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
-  function sessionId() {
-    // state 是 core.js 里的顶层 const：直接按变量名读，不能写 window.state（那是 undefined）
-    try { return (state.sessions && state.sessions.current) || ''; } catch (e) { return ''; }
-  }
-  function rdAuthHeaders() {
-    return authHeaders({ 'Content-Type': 'application/json' });
-  }
 
   /* 文本归一化：去掉空白 / 零宽 / 软连字符并转小写。
      左右两栏、查找、联动全部用同一套规则，避免「连字符 / 换行」导致匹配失败。 */
@@ -60,145 +81,62 @@
     // 可聚焦：停靠到 IDE 编辑区后，只有焦点在阅读器里时才接管方向键 / 空格。
     root.tabIndex = -1;
     root.innerHTML =
-      '<div class="rd-bar">' +
-        '<button class="rd-icon" data-act="back" title="关闭阅读器（Esc）">←</button>' +
-        '<div class="rd-meta">' +
-          '<div class="rd-name"></div>' +
-          '<div class="rd-sub"><span class="rd-stat"></span></div>' +
-        '</div>' +
-        '<div class="rd-pagegroup" title="页码：输入后回车（Ctrl+G 聚焦）">' +
+      '<div class="rd-bar"><button class="rd-icon" data-act="back" title="关闭阅读器（Esc）">←</button><div class="rd-meta"><div class="rd-name"></div>' +
+          '<div class="rd-sub"><span class="rd-stat"></span></div></div><div class="rd-pagegroup" title="页码：输入后回车（Ctrl+G 聚焦）">' +
           '<button class="rd-pgbtn" data-act="prev" title="上一页（←）">‹</button>' +
           '<span class="rd-pagewrap"><input class="rd-pageinput" inputmode="numeric" value="1" title="页码：输入后回车（Ctrl+G 聚焦）"><span class="rd-pagetotal">/ 1</span></span>' +
-          '<button class="rd-pgbtn" data-act="next" title="下一页（→）">›</button>' +
-        '</div>' +
-        '<div class="rd-modes" title="阅读视图">' +
-          '<button data-mode="pdf" title="只看 PDF 原页（Alt+0）">原页</button>' +
-          '<button data-mode="page" title="按原页版式显示译文（Alt+2）">译页</button>' +
-        '</div>' +
-        '<div class="rd-actions">' +
-          '<button class="rd-btn rd-trans" data-act="page" title="翻译当前页">译本页</button>' +
-          '<span class="rd-div"></span>' +
-          '<button class="rd-icon" data-act="nav" title="收起目录 / 导航">☰</button>' +
-          '<button class="rd-icon" data-act="find" title="全文查找（Ctrl+F）">⌕</button>' +
-          '<button class="rd-icon" data-act="settings" title="阅读设置">Aa</button>' +
-          '<button class="rd-icon" data-act="more" title="更多">⋯</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="rd-more hidden">' +
-        '<button data-act="all"><span>翻译全文</span><em>整篇</em></button>' +
-        '<button data-act="notes"><span>笔记</span><em>停靠右侧</em></button>' +
-        '<button data-act="ocr" class="hidden"><span>识别扫描页</span><em>OCR</em></button>' +
-        '<div class="rd-more-sep"></div>' +
-        '<button data-act="full"><span>全屏阅读</span><em>⤢</em></button>' +
-        '<button data-act="meta"><span>文献信息</span><em>ⓘ</em></button>' +
-        '<button data-act="anno-export"><span>导出批注</span><em>↓</em></button>' +
-        '<button data-mode="orig"><span>纯原文视图</span><em>Alt+1</em></button>' +
-        '<button data-mode="page-dual"><span>版式对照</span><em>Alt+3</em></button>' +
-      '</div>' +
-      '<div class="rd-progress"><i></i></div>' +
-      '<div class="rd-body">' +
-        '<aside class="rd-nav">' +
-          '<div class="rd-nav-head">' +
-            '<button data-nav="toc" class="on">目录</button>' +
-            '<button data-nav="refs">文献<b class="rd-ref-n"></b></button>' +
-            '<button data-nav="thumbs">页面</button>' +
-            '<button data-nav="annos">批注<b class="rd-anno-n"></b></button>' +
-            '<button data-nav="find">搜索</button>' +
-          '</div>' +
-          '<div class="rd-nav-body">' +
-            '<div class="rd-nav-panel rd-toc-wrap" data-nav-panel="toc"><div class="rd-toc"></div></div>' +
+          '<button class="rd-pgbtn" data-act="next" title="下一页（→）">›</button></div><div class="rd-modes" title="阅读视图"><button data-mode="pdf" title="只看 PDF 原页（Alt+0）">原页</button>' +
+          '<button data-mode="page" title="按原页版式显示译文（Alt+2）">译页</button></div><div class="rd-zoomgroup" title="缩放"><button class="rd-zbtn" data-zoom="-1" title="缩小（-）">−</button>' +
+          '<button class="rd-zval" data-zoom="menu" title="缩放与适配"><span class="rd-zlabel">100%</span><i class="rd-zcaret">▾</i></button>' +
+          '<button class="rd-zbtn" data-zoom="1" title="放大（+）">+</button><div class="rd-zoommenu hidden"><button data-zm="width"><span>适合宽度</span><em>页宽</em></button>' +
+            '<button data-zm="page"><span>适合页面</span><em>页高</em></button><button data-zm="actual"><span>实际大小</span><em>100%</em></button><div class="rd-more-sep"></div>' +
+            '<div class="rd-zoom-presets"><button data-zset="0.5">50%</button><button data-zset="0.75">75%</button><button data-zset="1">100%</button>' +
+              '<button data-zset="1.25">125%</button><button data-zset="1.5">150%</button><button data-zset="2">200%</button><button data-zset="3">300%</button></div>' +
+            '<div class="rd-zoom-custom"><input class="rd-zoominput" type="text" inputmode="decimal" autocomplete="off" aria-label="自定义缩放百分比" title="输入缩放比例（%）后回车，25–500">' +
+              '<span class="rd-zoomunit">%</span><button class="rd-zoomapply" type="button">应用</button></div></div></div><div class="rd-actions">' +
+          '<button class="rd-btn rd-trans" data-act="page" title="翻译当前页">译本页</button><span class="rd-div"></span>' +
+          '<button class="rd-icon" data-act="nav" title="收起目录 / 导航">☰</button><button class="rd-icon" data-act="find" title="全文查找（Ctrl+F）">⌕</button>' +
+          '<button class="rd-icon" data-act="settings" title="阅读设置">Aa</button><button class="rd-icon" data-act="more" title="更多">⋯</button></div></div>' +
+      '<div class="rd-more hidden"><button data-act="all"><span>翻译全文</span><em>整篇</em></button><button data-act="notes"><span>笔记</span><em>停靠右侧</em></button>' +
+        '<button data-act="ocr" class="hidden"><span>识别扫描页</span><em>OCR</em></button><div class="rd-more-sep"></div><button data-act="full"><span>全屏阅读</span><em>⤢</em></button>' +
+        '<button data-act="meta"><span>文献信息</span><em>ⓘ</em></button><button data-act="anno-export"><span>导出批注</span><em>↓</em></button>' +
+        '<button data-mode="orig"><span>纯原文视图</span><em>Alt+1</em></button><button data-mode="page-dual"><span>版式对照</span><em>Alt+3</em></button></div>' +
+      '<div class="rd-progress"><i></i></div><div class="rd-body"><aside class="rd-nav"><div class="rd-nav-head"><button data-nav="toc" class="on">目录</button>' +
+            '<button data-nav="refs">文献<b class="rd-ref-n"></b></button><button data-nav="thumbs">页面</button><button data-nav="annos">批注<b class="rd-anno-n"></b></button>' +
+            '<button data-nav="find">搜索</button></div><div class="rd-nav-body"><div class="rd-nav-panel rd-toc-wrap" data-nav-panel="toc"><div class="rd-toc"></div></div>' +
             '<div class="rd-nav-panel rd-refs hidden" data-nav-panel="refs"><div class="rd-ref-list"></div></div>' +
-            '<div class="rd-nav-panel rd-thumbs hidden" data-nav-panel="thumbs">' +
-              '<div class="rd-thumbs-inner"></div></div>' +
-            '<div class="rd-nav-panel rd-anno-drawer hidden" data-nav-panel="annos">' +
-              '<div class="rd-anno-drawer-head"><span>本文批注</span>' +
-                '<span class="rd-anno-drawer-acts">' +
-                  '<button class="rd-anno-meta" title="文献信息（标题 / 作者 / 年份 / DOI）">文献</button>' +
-                  '<button class="rd-anno-export" title="导出批注（Markdown）">导出</button>' +
-                '</span></div>' +
-              '<div class="rd-anno-drawer-filters">' +
-                '<button data-f="all" class="on">全部</button>' +
-                '<button data-f="highlight">高亮</button>' +
-                '<button data-f="qa">问答</button>' +
-                '<button data-f="excerpt">摘录</button>' +
-                '<button data-f="note">批注</button>' +
-              '</div>' +
-              '<div class="rd-anno-list"></div>' +
-            '</div>' +
-            '<div class="rd-nav-panel rd-find hidden" data-nav-panel="find">' +
-              '<div class="rd-find-top">' +
-                '<input class="rd-find-input" placeholder="在全文里查找…">' +
-                '<span class="rd-find-stat"></span>' +
-                '<button class="rd-find-prev" title="上一个（Shift+Enter）">↑</button>' +
-                '<button class="rd-find-next" title="下一个（Enter）">↓</button>' +
-              '</div>' +
-              '<div class="rd-find-list"></div>' +
-            '</div>' +
-          '</div>' +
-        '</aside>' +
-        '<div class="rd-left"><div class="rd-pages"></div></div>' +
-        '<div class="rd-split" title="拖动调整原页宽度"></div>' +
-        '<div class="rd-right"><div class="rd-tpages hidden"></div><div class="rd-flow"></div>' +
-        '<div class="rd-loading" role="status" aria-live="polite">正在解析 PDF…</div></div>' +
-        '<aside class="rd-settings hidden">' +
-          '<div class="rd-set-head"><span>阅读设置</span><button class="rd-set-x" title="关闭">✕</button></div>' +
-          '<div class="rd-set-scroll">' +
-            '<div class="rd-set-group">阅读</div>' +
-            '<div class="rd-set-row"><span>正文字号</span>' +
-              '<button data-fs="-">A−</button><b class="rd-fs-val">16</b><button data-fs="+">A+</button></div>' +
-            '<div class="rd-set-row"><span>行距</span>' +
-              '<button data-lh="1.6">紧</button><button data-lh="1.85">中</button>' +
-              '<button data-lh="2.1">松</button></div>' +
-            '<div class="rd-set-row"><span>原页缩放</span>' +
-              '<button data-pz="-">−</button><b class="rd-pz-val">100%</b><button data-pz="+">+</button></div>' +
-            '<div class="rd-set-row"><span>缩放适配</span>' +
-              '<button data-zm="width" class="on">页宽</button>' +
-              '<button data-zm="page">页高</button>' +
-              '<button data-zm="actual">实际</button></div>' +
-            '<div class="rd-set-row"><span>原页对照</span>' +
-              '<button data-left="toggle" class="rd-left-toggle">隐藏</button></div>' +
-            '<div class="rd-set-row"><span>公式识别</span>' +
-              '<button class="rd-formula-toggle" title="用视觉模型把公式转成 LaTeX">开</button></div>' +
-            '<div class="rd-set-group">翻译</div>' +
-            '<div class="rd-set-row"><span>操作</span>' +
-              '<button class="rd-retry-page" title="忽略缓存，重新翻译当前页">重译本页</button>' +
-              '<button class="rd-retry-fail" title="只补译没有译文的段落，不动已译内容">重试失败段</button>' +
-              '<button class="rd-gloss-open" title="查看 / 编辑本文术语表">术语表</button></div>' +
-            '<div class="rd-gloss hidden">' +
-              '<div class="rd-gloss-head"><span>术语表</span><b class="rd-gloss-n"></b>' +
-                '<button class="rd-gloss-regen" title="从全文重新抽取">重新生成</button>' +
-                '<button class="rd-gloss-save">保存</button></div>' +
-              '<div class="rd-gloss-list"></div>' +
-            '</div>' +
-            '<div class="rd-set-group">导出</div>' +
-            '<div class="rd-set-row rd-exp-row"><span>重排导出</span>' +
-              '<button data-exp="mono" title="纯译文重排：字体嵌入、标题书签、页码">仅译文 PDF</button>' +
-              '<button data-exp="dual" title="原文 + 译文对照，适合精读">双语 PDF</button>' +
-              '<button data-exp="md" title="Markdown，公式与图表以图片内嵌">Markdown</button></div>' +
-            '<div class="rd-set-row rd-exp-row"><span>版式导出</span>' +
-              '<button data-exp="layout-mono" title="保留原页版式：图表 / 公式 / 表格不动，译文原位覆盖">版式译文 PDF</button>' +
-              '<button data-exp="layout-dual" title="同页左右并排：左原页 / 右译页">版式双语 PDF</button></div>' +
-          '</div>' +
-        '</aside>' +
-      '</div>' +
-      '<div class="rd-meta-modal hidden">' +
-        '<div class="rd-meta-card">' +
-          '<div class="rd-meta-head"><span>文献信息</span>' +
-            '<button class="rd-meta-x" title="关闭">✕</button></div>' +
-          '<label class="rd-meta-field">标题<input data-m="title"></label>' +
-          '<label class="rd-meta-field">作者<input data-m="authors" placeholder="多位作者用逗号分隔"></label>' +
-          '<div class="rd-meta-row">' +
-            '<label class="rd-meta-field">年份<input data-m="year" inputmode="numeric"></label>' +
-            '<label class="rd-meta-field">出处<input data-m="venue" placeholder="期刊 / 会议 / arXiv"></label>' +
-          '</div>' +
-          '<label class="rd-meta-field">DOI<input data-m="doi"></label>' +
+            '<div class="rd-nav-panel rd-thumbs hidden" data-nav-panel="thumbs"><div class="rd-thumbs-inner"></div></div>' +
+            '<div class="rd-nav-panel rd-anno-drawer hidden" data-nav-panel="annos"><div class="rd-anno-drawer-head"><span>本文批注</span><span class="rd-anno-drawer-acts">' +
+                  '<button class="rd-anno-meta" title="文献信息（标题 / 作者 / 年份 / DOI）">文献</button><button class="rd-anno-export" title="导出批注（Markdown）">导出</button></span></div>' +
+              '<div class="rd-anno-drawer-filters"><button data-f="all" class="on">全部</button><button data-f="highlight">高亮</button><button data-f="qa">问答</button>' +
+                '<button data-f="excerpt">摘录</button><button data-f="note">批注</button></div><div class="rd-anno-list"></div></div>' +
+            '<div class="rd-nav-panel rd-find hidden" data-nav-panel="find"><div class="rd-find-top"><input class="rd-find-input" placeholder="在全文里查找…">' +
+                '<span class="rd-find-stat"></span><button class="rd-find-prev" title="上一个（Shift+Enter）">↑</button><button class="rd-find-next" title="下一个（Enter）">↓</button></div>' +
+              '<div class="rd-find-list"></div></div></div></aside><div class="rd-left"><div class="rd-pages"></div></div><div class="rd-split" title="拖动调整原页宽度"></div>' +
+        '<div class="rd-right"><div class="rd-tpages hidden"></div><div class="rd-flow"></div><div class="rd-loading" role="status" aria-live="polite">正在解析 PDF…</div></div>' +
+        '<aside class="rd-settings hidden"><div class="rd-set-head"><span>阅读设置</span><button class="rd-set-x" title="关闭">✕</button></div><div class="rd-set-scroll">' +
+            '<div class="rd-set-group">阅读</div><div class="rd-set-row"><span>正文字号</span>' +
+              '<button data-fs="-">A−</button><b class="rd-fs-val">16</b><button data-fs="+">A+</button></div><div class="rd-set-row"><span>行距</span>' +
+              '<button data-lh="1.6">紧</button><button data-lh="1.85">中</button><button data-lh="2.1">松</button></div><div class="rd-set-row"><span>原页缩放</span>' +
+              '<button data-pz="-">−</button><b class="rd-pz-val">100%</b><button data-pz="+">+</button></div><div class="rd-set-row"><span>缩放适配</span>' +
+              '<button data-zm="width" class="on">页宽</button><button data-zm="page">页高</button><button data-zm="actual">实际</button></div><div class="rd-set-row"><span>原页对照</span>' +
+              '<button data-left="toggle" class="rd-left-toggle">隐藏</button></div><div class="rd-set-row"><span>公式识别</span>' +
+              '<button class="rd-formula-toggle" title="用视觉模型把公式转成 LaTeX">开</button></div><div class="rd-set-group">翻译</div><div class="rd-set-row"><span>操作</span>' +
+              '<button class="rd-retry-page" title="忽略缓存，重新翻译当前页">重译本页</button><button class="rd-retry-fail" title="只补译没有译文的段落，不动已译内容">重试失败段</button>' +
+              '<button class="rd-gloss-open" title="查看 / 编辑本文术语表">术语表</button></div><div class="rd-gloss hidden">' +
+              '<div class="rd-gloss-head"><span>术语表</span><b class="rd-gloss-n"></b><button class="rd-gloss-regen" title="从全文重新抽取">重新生成</button>' +
+                '<button class="rd-gloss-save">保存</button></div><div class="rd-gloss-list"></div></div><div class="rd-set-group">导出</div>' +
+            '<div class="rd-set-row rd-exp-row"><span>重排导出</span><button data-exp="mono" title="纯译文重排：字体嵌入、标题书签、页码">仅译文 PDF</button>' +
+              '<button data-exp="dual" title="原文 + 译文对照，适合精读">双语 PDF</button><button data-exp="md" title="Markdown，公式与图表以图片内嵌">Markdown</button></div>' +
+            '<div class="rd-set-row rd-exp-row"><span>版式导出</span><button data-exp="layout-mono" title="保留原页版式：图表 / 公式 / 表格不动，译文原位覆盖">版式译文 PDF</button>' +
+              '<button data-exp="layout-dual" title="同页左右并排：左原页 / 右译页">版式双语 PDF</button></div></div></aside><aside class="rd-dock hidden" aria-label="AI 陪伴栏"></aside></div>' +
+      '<div class="rd-meta-modal hidden"><div class="rd-meta-card"><div class="rd-meta-head"><span>文献信息</span><button class="rd-meta-x" title="关闭">✕</button></div>' +
+          '<label class="rd-meta-field">标题<input data-m="title"></label><label class="rd-meta-field">作者<input data-m="authors" placeholder="多位作者用逗号分隔"></label>' +
+          '<div class="rd-meta-row"><label class="rd-meta-field">年份<input data-m="year" inputmode="numeric"></label>' +
+            '<label class="rd-meta-field">出处<input data-m="venue" placeholder="期刊 / 会议 / arXiv"></label></div><label class="rd-meta-field">DOI<input data-m="doi"></label>' +
           '<label class="rd-meta-field">标签<input data-m="tags" placeholder="逗号分隔，如：方法, 极值组合"></label>' +
-          '<label class="rd-meta-field">摘要<textarea data-m="abstract" rows="3"></textarea></label>' +
-          '<div class="rd-meta-acts">' +
-            '<button data-meta-cancel>取消</button>' +
-            '<button data-meta-save class="primary">保存</button>' +
-          '</div>' +
-        '</div>' +
+          '<label class="rd-meta-field">摘要<textarea data-m="abstract" rows="3"></textarea></label><div class="rd-meta-acts"><button data-meta-cancel>取消</button>' +
+            '<button data-meta-save class="primary">保存</button></div></div>' +
       '</div>';
     bindFullscreenSync();
     try {
@@ -410,69 +348,10 @@
     root._rdChatW = null;
   }
 
-  /* 阅读偏好：字号 / 行距 / 是否显示原页，记在本机 */
-  var PREFS_KEY = 'rd_prefs_v2';
-  var prefs = { fs: 16, lh: 1.85, left: true, formula: true, zoomMode: 'width' };
-
-  function loadPrefs() {
-    try {
-      var v = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-      if (v && typeof v === 'object') {
-        if (v.fs) prefs.fs = Math.max(13, Math.min(24, Number(v.fs) || 16));
-        if (v.lh) prefs.lh = Math.max(1.4, Math.min(2.4, Number(v.lh) || 1.85));
-        prefs.left = v.left !== false;
-        prefs.formula = v.formula !== false;
-        if (v.zoomMode === 'width' || v.zoomMode === 'page' || v.zoomMode === 'actual') {
-          prefs.zoomMode = v.zoomMode;
-        }
-      }
-    } catch (e) { /* 忽略 */ }
-    applyPrefs();
-  }
-
-  function savePrefs() {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* 忽略 */ }
-  }
-
-  function applyPrefs() {
-    var root = document.getElementById('rd-root');
-    if (!root) return;
-    // 「跟随全局」只影响阅读器的正文显示，不改写用户自己的 Aa 偏好：
-    // 关掉跟随就能回到原来的 fs / lh。
-    var follow = !!(typeof state !== 'undefined' && state.config && state.config.reader_follow_global_font);
-    var fs = prefs.fs;
-    var lh = prefs.lh;
-    if (follow) {
-      var fsScale = Number(state.config.ui_font_scale) || 1;
-      var lhScale = Number(state.config.ui_line_scale) || 1;
-      fs = Math.max(13, Math.min(24, Math.round(16 * fsScale)));
-      lh = Math.max(1.4, Math.min(2.4, Math.round(1.85 * lhScale * 100) / 100));
-    }
-    root.style.setProperty('--rd-fs', fs + 'px');
-    root.style.setProperty('--rd-lh', String(lh));
-    root.classList.toggle('rd-no-left', !prefs.left);
-    var fsEl = $('.rd-fs-val', root);
-    if (fsEl) fsEl.textContent = follow ? (fs + '·跟') : String(prefs.fs);
-    var pzEl = $('.rd-pz-val', root);
-    if (pzEl) pzEl.textContent = Math.round(RD.zoom * 100) + '%';
-    var lbtn = $('.rd-left-toggle', root);
-    if (lbtn) lbtn.textContent = prefs.left ? '隐藏' : '显示';
-    var ft = $('.rd-formula-toggle', root);
-    if (ft) ft.textContent = prefs.formula ? '开' : '关';
-    Array.prototype.forEach.call(root.querySelectorAll('[data-zm]'), function (b) {
-      b.classList.toggle('on', b.dataset.zm === RD.zoomMode);
-    });
-  }
-
-  function bumpText(delta) {
-    prefs.fs = Math.max(13, Math.min(24, prefs.fs + delta));
-    applyPrefs();
-    savePrefs();
-  }
-
   function hideMore() {
     var m = document.querySelector('.rd-more');
     if (m) m.classList.add('hidden');
+    hideZoomMenu();
   }
 
   function toggleSettings(force) {
@@ -735,6 +614,64 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-zm]'), function (b) {
       b.onclick = function () { setZoomMode(b.dataset.zm); };
     });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-zoom]'), function (b) {
+      b.onclick = function () {
+        var z = b.dataset.zoom;
+        if (z === 'menu') {
+          var menu = $('.rd-zoommenu', root);
+          if (menu) {
+            var opening = menu.classList.contains('hidden');
+            menu.classList.toggle('hidden');
+            if (opening) {
+              var zi = $('.rd-zoominput', root);
+              if (zi) {
+                zi.value = String(Math.round(RD.zoom * 100));
+                setTimeout(function () { try { zi.focus(); zi.select(); } catch (err) { /* 忽略 */ } }, 0);
+              }
+            }
+          }
+          var more = $('.rd-more', root);
+          if (more) more.classList.add('hidden');
+          return;
+        }
+        zoomStep(Number(z) || 1);
+      };
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-zset]'), function (b) {
+      b.onclick = function () {
+        setZoom(Number(b.dataset.zset) || 1);
+        hideZoomMenu();
+      };
+    });
+    var zoomInput = $('.rd-zoominput', root);
+    var zoomApply = $('.rd-zoomapply', root);
+    var applyZoomInput = function () {
+      if (!zoomInput) return;
+      var pct = parseFloat(String(zoomInput.value || '').replace(/[%％\s]/g, ''));
+      if (!isFinite(pct)) {
+        zoomInput.value = String(Math.round(RD.zoom * 100));
+        return;
+      }
+      setZoom(pct / 100);
+      applyPrefs();
+      hideZoomMenu();
+    };
+    if (zoomInput) {
+      zoomInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          applyZoomInput();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomInput.value = String(Math.round(RD.zoom * 100));
+          hideZoomMenu();
+        }
+      });
+      zoomInput.addEventListener('focus', function () { zoomInput.select(); });
+    }
+    if (zoomApply) zoomApply.onclick = applyZoomInput;
     var pageInput = $('.rd-pageinput', root);
     if (pageInput) {
       pageInput.addEventListener('keydown', function (e) {
@@ -765,10 +702,7 @@
       });
     }
     Array.prototype.forEach.call(root.querySelectorAll('[data-pz]'), function (b) {
-      b.onclick = function () {
-        setZoom(RD.zoom * (b.dataset.pz === '+' ? 1.15 : 1 / 1.15));
-        applyPrefs();
-      };
+      b.onclick = function () { zoomStep(b.dataset.pz === '+' ? 1 : -1); };
     });
     var lt = $('.rd-left-toggle', root);
     if (lt) {
@@ -871,6 +805,10 @@
           && !e.target.closest('[data-act="more"]')) {
         more.classList.add('hidden');
       }
+      var zmenu = $('.rd-zoommenu', root);
+      if (zmenu && !zmenu.classList.contains('hidden') && !e.target.closest('.rd-zoomgroup')) {
+        zmenu.classList.add('hidden');
+      }
       var set = $('.rd-settings', root);
       if (set && !set.classList.contains('hidden') && !e.target.closest('.rd-settings')
           && !e.target.closest('[data-act="settings"]')) {
@@ -893,11 +831,25 @@
     // 用户手动滚左栏后 800ms 内不让右栏的页同步把它抢回去
     $('.rd-left', root).addEventListener('wheel', function () { RD.leftManualUntil = Date.now() + 800; }, { passive: true });
     $('.rd-left', root).addEventListener('touchmove', function () { RD.leftManualUntil = Date.now() + 800; }, { passive: true });
+    // Ctrl / Cmd + 滚轮（含触控板双指捏合）：以指针位置为锚点缩放页面
+    root.addEventListener('wheel', function (e) {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (RD.fileType !== 'pdf') return;
+      if (e.target && e.target.closest && e.target.closest('.rd-settings, .rd-more, .rd-zoommenu, .rd-meta-modal')) return;
+      e.preventDefault();
+      if (RD.mode === 'orig') return;      // 纯原文阅读流不缩放页面
+      var dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= 400;
+      dy = Math.max(-160, Math.min(160, dy));
+      var k = Math.exp(-dy * 0.0025);
+      if (!isFinite(k) || Math.abs(k - 1) < 0.0005) return;
+      setZoom(RD.zoom * k, { x: e.clientX, y: e.clientY });
+    }, { passive: false });
     document.addEventListener('keydown', onKey, true);
   }
 
   /* ---------- 选中片段：精准翻译 / 提问 ---------- */
-  var sel = { text: '', ctx: '', blockId: '', side: 'src', page: 0, question: '', answer: '' };
 
   /* KaTeX 会把一条公式拆成 MathML + HTML 两份：直接 toString 会把公式读两遍，
      还会夹带零宽字符和噪声字形。这里沿真实 DOM 走一遍选区，遇到公式就整体
@@ -1037,24 +989,26 @@
       actions: [
         { id: 'ask', label: '提问', icon: 'chat', primary: true,
           run: function (ctx) { openReaderAsk(ctx && ctx.rect); } },
-        { id: 'translate', label: '翻译', icon: 'book', primary: true,
-          run: function (ctx) { openReaderAsk(ctx && ctx.rect, 'translate'); } },
-        { id: 'capture', label: '记入笔记', icon: 'note', primary: true,
-          run: function (ctx) { captureReaderSelection(ctx && ctx.rect); } },
-        { id: 'quote', label: '引用', icon: 'note',
-          run: function () {
-            if (typeof addQuote !== 'function' || !sel.text) return;
-            addQuote(sel.text, readerSelLabel());
+        { id: 'quote', label: '引用', icon: 'note', primary: true,
+          run: function (ctx) {
+            if (typeof addQuote !== 'function') return;
+            var text = (ctx && ctx.text) || sel.text;
+            if (!text) return;
+            addQuote(text, (ctx && ctx.label) || readerSelLabel());
             toast('已引用到对话');
           } },
+        { id: 'copy', label: '复制', icon: 'copy', primary: true,
+          run: function (ctx) { copySelection(ctx && ctx.copy_text); } },
+        { id: 'translate', label: '翻译', icon: 'book',
+          run: function (ctx) { openReaderAsk(ctx && ctx.rect, 'translate'); } },
+        { id: 'hl', label: '高亮', icon: 'check-square',
+          run: function (ctx) { openReaderAsk(ctx && ctx.rect, 'hl'); } },
         { id: 'note', label: '批注', icon: 'pencil',
           run: function (ctx) { openReaderAsk(ctx && ctx.rect, 'note'); } },
         { id: 'excerpt', label: '摘录', icon: 'copy',
           run: function () { excerptSelection(); } },
-        { id: 'hl', label: '高亮', icon: 'check-square',
-          run: function (ctx) { openReaderAsk(ctx && ctx.rect, 'hl'); } },
-        { id: 'copy', label: '复制', icon: 'copy',
-          run: function (ctx) { copySelection(ctx && ctx.copy_text); } },
+        { id: 'capture', label: '记入笔记', icon: 'note',
+          run: function (ctx) { captureReaderSelection(ctx && ctx.rect); } },
       ],
     });
   }
@@ -1220,10 +1174,68 @@
       || (RD.doc && (RD.doc.title || RD.doc.name)) || RD.rel || 'PDF';
   }
 
+  /* AI 陪伴面：IDE 里复用右侧对话列；全屏 / 独立阅读用阅读器自带停靠栏。
+     两种情况都不会浮在 PDF 上，也不占用论文正文的排版宽度。 */
+  function readerAskDock() {
+    var root = document.getElementById('rd-root');
+    if (!root) return null;
+    var chatCol = document.querySelector('.chat-col');
+    var inEditor = root.classList.contains('rd-in-editor');
+    if (inEditor && chatCol && chatCol.offsetParent !== null) {
+      if (typeof ideChatFolded === 'function' && ideChatFolded()
+          && typeof ideChatSetFold === 'function') {
+        ideChatSetFold(false);
+      }
+      chatCol.classList.add('rd-ask-dock');
+      return { el: chatCol, kind: 'ide' };
+    }
+    var dock = root.querySelector('.rd-dock');
+    if (dock) {
+      dock.classList.remove('hidden');
+      root.classList.add('rd-dock-open');
+      return { el: dock, kind: 'reader' };
+    }
+    return null;
+  }
+
+  function closeReaderAskDock() {
+    var col = document.querySelector('.chat-col.rd-ask-dock');
+    if (col) col.classList.remove('rd-ask-dock');
+    var root = document.getElementById('rd-root');
+    if (root) {
+      root.classList.remove('rd-dock-open');
+      var dock = root.querySelector('.rd-dock');
+      if (dock) dock.classList.add('hidden');
+    }
+    setTimeout(function () { resizePages(); }, 40);
+  }
+
+  /* 全屏切换 / 退出全屏：AskKit 还开着就换到新的陪伴面（IDE 对话列 ↔ 阅读器停靠栏） */
+  function redockReaderAsk() {
+    if (!window.AskKit || typeof window.AskKit.redock !== 'function') return;
+    var cur = window.AskKit.current;
+    if (!cur || cur.source !== 'reader') return;
+    var panel = document.querySelector('.askkit');
+    if (!panel || panel.classList.contains('hidden')) return;
+    var oldCol = document.querySelector('.chat-col.rd-ask-dock');
+    if (oldCol) oldCol.classList.remove('rd-ask-dock');
+    var root = document.getElementById('rd-root');
+    if (root) {
+      root.classList.remove('rd-dock-open');
+      var oldDock = root.querySelector('.rd-dock');
+      if (oldDock) oldDock.classList.add('hidden');
+    }
+    var target = readerAskDock();
+    window.AskKit.redock(target ? target.el : null);
+    setTimeout(function () { resizePages(); }, 40);
+  }
+
   function openReaderAsk(rect, extraId) {
     if (!sel.text) return;
     if (!window.AskKit) { toast('问答面板未加载，请刷新页面', 'error'); return; }
     var label = readerSelLabel();
+    var wasOpen = !!(window.AskKit.current);
+    var dock = readerAskDock();
     var kit = window.AskKit.open({
       scope: 'doc:' + RD.rel,
       source: 'reader',
@@ -1236,8 +1248,10 @@
         + String(sel.text).slice(0, 40),
       label: label,
       quote: sel.text,
-      title: '文献问答',
-      rect: rect,
+      title: '划词问答',
+      dockRoot: dock ? dock.el : null,
+      onClose: closeReaderAskDock,
+      // 停靠为常驻陪读栏：点正文 / 滚页面不关闭，只能点 ✕ 或 Esc
       persist: saveReaderAskAsAnno,
       // 把「原文 + 本轮问答」交给笔记的捕获浮层：可选当前笔记 / 收件箱 / 新建，
       // 还能填「我的想法」，不用退出阅读器。
@@ -1253,6 +1267,7 @@
         { id: 'note', label: '批注', run: readerNote },
       ],
     });
+    if (!wasOpen) setTimeout(function () { resizePages(); }, 50);
     if (extraId && kit) kit.runExtra(extraId);
   }
 
@@ -1620,6 +1635,11 @@
     });
     // 译页覆盖层同步：保存 / 删除批注后立即生效（只重贴已渲染的页）
     Object.keys(RD.tblockEls || {}).forEach(function (p) { applyPageAnnos(Number(p)); });
+    // 原页同步：默认视图就是原页，高亮 / 角标要直接画在 PDF 上
+    Object.keys(RD.pages || {}).forEach(function (p) {
+      var pst = RD.pages[p];
+      if (pst && pst.rendered) paintPageAnnos(Number(p));
+    });
     updateAnnoCount();
     if (!onlyId) renderAnnoDrawer();
   }
@@ -1669,7 +1689,12 @@
   async function jumpToAnno(id) {
     var a = (RD.annos || []).find(function (x) { return x.id === id; });
     if (!a || !a.block_id) return;
-    // PDF 批注：当前在原页 / 纯原文时，先切到译页（译文批注）或版式对照（原文批注）
+    // 原页视图：高亮 / 角标直接画在 PDF 上，定位到所在页即可，不切走
+    if (RD.fileType === 'pdf' && RD.mode === 'pdf' && a.page) {
+      goPage(Number(a.page));
+      return;
+    }
+    // PDF 批注：当前在纯原文时，先切到译页（译文批注）或版式对照（原文批注）
     if (RD.fileType === 'pdf' && a.page && !RD.transOn) {
       setMode(a.side === 'dst' ? 'page' : 'page-dual');
     }
@@ -1739,8 +1764,7 @@
           'p.' + (a.page || '?') + ' · ' + kindLabel(a) + '</div>' +
           body +
           (a.quote ? '<div class="rd-anno-quote">' + AnnoKit.quoteHtml(a.quote, 120) + '</div>' : '') +
-          '<div class="rd-anno-acts">' +
-          '<button data-cite>复制引用</button>' +
+          '<div class="rd-anno-acts"><button data-cite>复制引用</button>' +
           (canCopy ? '<button data-copy>复制内容</button>' : '') +
           '<button data-del>删除</button></div></div>';
       }).join('');
@@ -1833,6 +1857,12 @@
         readerAnnoPop.classList.add('hidden');
         return;
       }
+      var zmenuEsc = document.querySelector('.rd-zoommenu');
+      if (zmenuEsc && !zmenuEsc.classList.contains('hidden')) {
+        e.preventDefault();
+        zmenuEsc.classList.add('hidden');
+        return;
+      }
       var more = document.querySelector('.rd-more');
       if (more && !more.classList.contains('hidden')) {
         e.preventDefault();
@@ -1916,9 +1946,21 @@
       if (k === ' ') { e.preventDefault(); goPage(RD.cur + (e.shiftKey ? -1 : 1)); return; }
       if (k === 'Home') { e.preventDefault(); goPage(1); return; }
       if (k === 'End') { e.preventDefault(); goPage(RD.doc ? RD.doc.parsed_pages : 1); return; }
-      if (k === '+' || k === '=') { e.preventDefault(); setZoom(RD.zoom * 1.15); return; }
-      if (k === '-') { e.preventDefault(); setZoom(RD.zoom / 1.15); return; }
-      if (k === '0') { e.preventDefault(); setZoomMode('width'); return; }
+      if (k === '+' || k === '=') {
+        e.preventDefault();
+        if (RD.fileType === 'pdf' && RD.mode !== 'orig') zoomStep(1);
+        return;
+      }
+      if (k === '-') {
+        e.preventDefault();
+        if (RD.fileType === 'pdf' && RD.mode !== 'orig') zoomStep(-1);
+        return;
+      }
+      if (k === '0') {
+        e.preventDefault();
+        if (RD.fileType === 'pdf' && RD.mode !== 'orig') setZoomMode('width');
+        return;
+      }
     }
     if (e.key === 'o' || e.key === 'O') {
       e.preventDefault();
@@ -2040,8 +2082,8 @@
     RD.allRequested = false;
     RD.streaming = false;
     RD.job = null;
-    RD.zoom = 1;
-    RD.zoomMode = prefs.zoomMode || 'width';
+    RD.zoomMode = ['width', 'page', 'actual', 'custom'].indexOf(prefs.zoomMode) >= 0 ? prefs.zoomMode : 'actual';
+    RD.zoom = RD.zoomMode === 'custom' ? clampZoom(prefs.zoom) : 1;
     RD.history = [];
     RD.flowBuilt = false;
     RD.flowBuilding = null;
@@ -2092,10 +2134,9 @@
       updateProgress();
       $('.rd-loading', root).classList.add('hidden');
       if (RD.fileType === 'pdf') {
-        setMode(savedSplitMode());      // 默认译页 / 版式对照（旧偏好自动迁移）
+        setMode('pdf');                 // 每次打开都落在原页；翻译只由用户显式触发
         applyReaderAnnos();
         restorePos();
-        rdEnsurePages([1]);
       } else {
         setMode('orig');                // Word / PPT：没有原页图像，直接看原文阅读流
         applyReaderAnnos();
@@ -2189,13 +2230,6 @@
    *   · PageIndex 只存 pt 坐标，缩放不需要重建，只在 paint 时乘 scale。
    */
 
-  function pageSize(n) {
-    var s = (RD.doc && RD.doc.sizes && RD.doc.sizes[n - 1]) || [595, 842];
-    return { w: s[0], h: s[1] };
-  }
-
-  var RENDER = { queue: [], active: 0, max: 2, gen: 0, timer: 0 };
-
   function buildPages() {
     var host = $('.rd-pages');
     var frag = document.createDocumentFragment();
@@ -2210,10 +2244,13 @@
       cv.className = 'rd-canvas';
       var hl = document.createElement('div');
       hl.className = 'rd-hl-layer';
+      var ano = document.createElement('div');
+      ano.className = 'rd-anno-layer';
       var tx = document.createElement('div');
       tx.className = 'rd-text-layer';
       el.appendChild(cv);
       el.appendChild(hl);
+      el.appendChild(ano);
       el.appendChild(tx);
       el.onclick = function () {
         // 拖选文字时 mouseup 之后浏览器还会补一个 click：别让它把左栏滚回页首
@@ -2223,7 +2260,7 @@
       };
       frag.appendChild(el);
       RD.pages[i] = {
-        el: el, canvas: cv, hlEl: hl, textEl: tx,
+        el: el, canvas: cv, hlEl: hl, anoEl: ano, textEl: tx,
         rendered: false, rendering: false, task: null,
         page: null, tc: null, index: null, scale: 0, fail: 0,
         baseW: size.w, baseH: size.h,
@@ -2236,7 +2273,6 @@
 
   /* ---------------- 版式译页（原页 + 按 block.rect 内嵌译文） ---------------- */
 
-  var TRENDER = { queue: [], running: 0, gen: 0, timers: {} };
   var tpageObserver = null;
 
   function buildTransPages() {
@@ -2262,7 +2298,8 @@
       el.appendChild(layer);
       frag.appendChild(el);
       RD.tpages[i] = { el: el, canvas: cv, layer: layer, rendered: false,
-                       rendering: false, page: null, task: null, fail: 0, scale: 0 };
+                       rendering: false, page: null, task: null, fail: 0, scale: 0,
+                       baseW: size.w, baseH: size.h };
     }
     host.appendChild(frag);
     RD.tpagesBuilt = RD.doc.key || RD.rel;
@@ -2289,13 +2326,22 @@
     if (RD.tpagesBuilt !== (RD.doc.key || RD.rel)) buildTransPages();
     var host = $('.rd-tpages');
     if (host) host.classList.remove('hidden');
+    applyPageBoxes();
     queueTransRender(RD.cur);
   }
 
-  function queueTransRender(no) {
+  function queueTransRender(no, force) {
     var st = RD.tpages[no];
-    if (!st || st.rendered || st.rendering) return;
-    if (TRENDER.queue.indexOf(no) < 0) TRENDER.queue.push(no);
+    if (!st || st.rendering) return;
+    if (st.rendered && !force) return;
+    for (var i = 0; i < TRENDER.queue.length; i++) {
+      var job = TRENDER.queue[i];
+      if (job && job.no === no) {
+        if (force) job.force = true;
+        return;
+      }
+    }
+    TRENDER.queue.push({ no: no, force: !!force });
     pumpTransQueue();
   }
 
@@ -2303,56 +2349,35 @@
     var right = $('.rd-right');
     if (!right || !right.clientWidth) return;       // 还在原页模式：等切换后再渲染
     while (TRENDER.running < 2 && TRENDER.queue.length) {
-      var no = TRENDER.queue.shift();
+      var job = TRENDER.queue.shift();
+      var no = job.no;
+      var force = !!job.force;
+      var st = RD.tpages[no];
+      if (!st || st.rendering || (st.rendered && !force)) continue;
       TRENDER.running++;
-      renderTransPage(no).then(function () {}, function () {}).then(function () {
+      renderTransPage(no, force).then(function () {}, function () {}).then(function () {
         TRENDER.running--;
         pumpTransQueue();
       });
     }
   }
 
-  /* 原页 / 译页共用的页面显示宽度（CSS px，未乘 zoom）。
-     单栏模式取当前栏的可用宽度；版式对照取两边较窄的那个，
-     这样左原页与右译页始终同宽同比例，切模式也不会忽大忽小。 */
-  function pageDisplayWidth() {
-    var root = document.getElementById('rd-root');
-    var max = 800;
-    var left = $('.rd-left');
-    var right = $('.rd-right');
-    var mode = RD.mode;
-    var leftW = 0;
-    if (left && left.clientWidth && !(root && root.classList.contains('rd-no-left'))) {
-      var host = $('.rd-pages');
-      leftW = Math.min(max, (host && host.clientWidth) || (left.clientWidth - 28));
-    }
-    var rightW = right && right.clientWidth ? Math.min(max, right.clientWidth - 48) : 0;
-    var avail;
-    if (mode === 'page-dual') {
-      var vals = [leftW, rightW].filter(function (v) { return v > 0; });
-      avail = vals.length ? Math.min.apply(null, vals) : max;
-    } else if (mode === 'page') {
-      avail = rightW || max;
-    } else {
-      avail = leftW || max;
-    }
-    return Math.max(240, Math.floor(avail));
-  }
+  /* 缩放几何与操作：见 reader/zoom.js（通过 RDR 别名调用） */
 
-  async function renderTransPage(no) {
+  async function renderTransPage(no, force) {
     var st = RD.tpages[no];
     var right = $('.rd-right');
-    if (!st || st.rendered || st.rendering || !RD.pdf || !right || !right.clientWidth) return;
+    if (!st || st.rendering || !RD.pdf || !right || !right.clientWidth) return;
+    if (st.rendered && !force) return;
     st.rendering = true;
     var gen = TRENDER.gen;
+    var ok = false;
     try {
       var page = st.page || await RD.pdf.getPage(no);
       if (gen !== TRENDER.gen || RD.tpages[no] !== st) return;
       st.page = page;
-      var base = page.getViewport({ scale: 1 });
-      // 与左栏原页共用同一显示宽度：译页 800 / 版式对照取两边较窄值
-      var availW = pageDisplayWidth();
-      var scale = availW / base.width * RD.zoom;
+      // 与原页共用同一个绝对 zoom：左右栏同宽同比例，切换视图不跳大小
+      var scale = ACTUAL_SCALE * RD.zoom;
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       var vp = page.getViewport({ scale: scale * dpr });
       var cap = 4096;
@@ -2360,20 +2385,31 @@
         dpr *= cap / Math.max(vp.width, vp.height);
         vp = page.getViewport({ scale: scale * dpr });
       }
-      st.canvas.width = Math.max(1, Math.floor(vp.width));
-      st.canvas.height = Math.max(1, Math.floor(vp.height));
-      st.canvas.style.width = Math.floor(vp.width / dpr) + 'px';
-      st.canvas.style.height = Math.floor(vp.height / dpr) + 'px';
-      st.el.style.aspectRatio = '';
-      st.el.style.width = Math.floor(vp.width / dpr) + 'px';
-      var task = page.render({ canvasContext: st.canvas.getContext('2d'), viewport: vp });
+      // 先画到新 canvas，成功后再替换：缩放重画期间旧画面保留，不闪白
+      var prev = st.canvas;
+      var cv = (st.rendered && prev && prev.parentNode) ? document.createElement('canvas') : prev;
+      if (cv !== prev) cv.className = 'rd-tcanvas';
+      cv.width = Math.max(1, Math.floor(vp.width));
+      cv.height = Math.max(1, Math.floor(vp.height));
+      // CSS 宽高交给 .rd-tpage canvas { width:100%; height:auto }，页面 div 宽度由 zoom 控制
+      var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
       st.task = task;
       await task.promise;
       st.task = null;
       if (gen !== TRENDER.gen || RD.tpages[no] !== st) return;
+      if (cv !== prev && prev.parentNode) {
+        prev.parentNode.replaceChild(cv, prev);
+        st.canvas = cv;
+      }
+      var cssW = pageCssWidthOf(st.baseW);
+      st.el.style.aspectRatio = '';
+      st.el.style.width = cssW + 'px';
       st.scale = scale;
       st.rendered = true;
+      st.fail = 0;
+      ok = true;
       st.el.classList.remove('loading');
+      applyLayerScale(st, 1);
       renderTransOverlay(no);
       releaseFarTransPages(no);
     } catch (e) {
@@ -2381,8 +2417,20 @@
       st.fail = (st.fail || 0) + 1;
     } finally {
       st.rendering = false;
-      if (!st.rendered && gen === TRENDER.gen && (st.fail || 0) < 4) {
-        setTimeout(function () { queueTransRender(no); }, 120 * (st.fail || 1));
+      var target = currentScale();
+      var staleScale = st.rendered && Math.abs((st.scale || 0) - target) > 0.001;
+      if (!ok) {
+        if (gen !== TRENDER.gen) {
+          if ((!st.rendered || staleScale) && visibleTransPages().indexOf(no) >= 0) {
+            queueTransRender(no, true);
+          }
+        } else if (!st.rendered && (st.fail || 0) < 4) {
+          setTimeout(function () { queueTransRender(no); }, 120 * (st.fail || 1));
+        } else if (st.rendered && staleScale && (st.fail || 0) < 4) {
+          setTimeout(function () { queueTransRender(no, true); }, 160 * (st.fail || 1));
+        }
+      } else if (st.rendered && staleScale) {
+        if (visibleTransPages().indexOf(no) >= 0) queueTransRender(no, true);
       }
     }
   }
@@ -2392,9 +2440,11 @@
       var st = RD.tpages[n];
       if (!st || !st.rendered || Math.abs(Number(n) - cur) <= 6) return;
       st.rendered = false;
+      st.scale = 0;
       st.canvas.width = 1;
       st.canvas.height = 1;
       st.layer.innerHTML = '';
+      applyLayerScale(st, 1);
       st.el.classList.add('loading');
     });
   }
@@ -2563,6 +2613,70 @@
     });
   }
 
+  /* 原页（PDF 左栏）批注：独立于联动高亮层，画高亮矩形 + 数字角标。
+     坐标与联动高亮一致：文本索引是 pt 坐标，乘 st.scale 得到页内 CSS px。 */
+  function pageAnnoDot(a, nums, list) {
+    var dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'rd-anno-dot rd-page-dot';
+    dot.textContent = String(nums[a.id] || '');
+    bindAnnoTip(dot, a);
+    dot.onclick = function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      showReaderAnno(list, dot);
+    };
+    return dot;
+  }
+
+  async function paintPageAnnos(no) {
+    var st = RD.pages[no];
+    if (!st || !st.anoEl) return;
+    var seq = st.anoSeq = (st.anoSeq || 0) + 1;
+    st.anoEl.innerHTML = '';
+    var list = (RD.annos || []).filter(function (a) {
+      return a && a.block_id && Number(a.page) === Number(no);
+    });
+    if (!list.length || !st.rendered || !st.scale) return;  // 渲染完成后再由 renderPage 调用
+    var idx = await ensureTextData(no);
+    if (st.anoSeq !== seq || RD.pages[no] !== st || !st.rendered || !st.scale) return;
+    st.anoEl.innerHTML = '';
+    var scale = st.scale;
+    var nums = annoNumbers();
+    var group = {};
+    list.forEach(function (a) { (group[a.block_id] = group[a.block_id] || []).push(a); });
+    Object.keys(group).forEach(function (id) {
+      var items = group[id];
+      var b = blockOf(id);
+      var br = (b && b.rect && b.rect.length === 4) ? b.rect : null;
+      items.forEach(function (a, i) {
+        var rects = (idx && a.quote) ? findRectsInIndex(idx, a.quote, id) : null;
+        var dot = pageAnnoDot(a, nums, items);
+        if (rects && rects.length) {
+          rects.forEach(function (r, k) {
+            var box = document.createElement('div');
+            box.className = 'rd-page-hl c-' + (a.color || 'yellow');
+            box.style.left = (r.x * scale) + 'px';
+            box.style.top = (r.y * scale) + 'px';
+            box.style.width = Math.max(1, r.w * scale) + 'px';
+            box.style.height = Math.max(1, r.h * scale) + 'px';
+            st.anoEl.appendChild(box);
+            if (k === rects.length - 1) {
+              dot.style.left = ((r.x + r.w) * scale - 6) + 'px';
+              dot.style.top = (r.y * scale - 8) + 'px';
+              st.anoEl.appendChild(dot);
+            }
+          });
+        } else {
+          // 对不上文本层（扫描页 / 旋转页 / 页眉）：退到段落右上角，没段落就靠页顶堆叠
+          dot.style.left = (br ? br[2] * scale - 14 : 6) + 'px';
+          dot.style.top = (br ? br[1] * scale : 6 + i * 20) + 'px';
+          st.anoEl.appendChild(dot);
+        }
+      });
+    });
+  }
+
   function scheduleTransOverlay(pageNo) {
     var st = RD.tpages[pageNo];
     if (!st || !st.rendered) return;
@@ -2586,16 +2700,19 @@
   function rerenderTransVisible() {
     TRENDER.gen++;
     TRENDER.queue.length = 0;
+    var target = currentScale();
     Object.keys(RD.tpages).forEach(function (n) {
       var st = RD.tpages[n];
-      if (!st || !st.rendered) return;
-      st.rendered = false;
-      st.canvas.width = 1;
-      st.canvas.height = 1;
-      st.layer.innerHTML = '';
-      st.el.classList.add('loading');
+      if (!st) return;
+      if (st.rendered && Math.abs((st.scale || 0) - target) < 0.001) return;
+      if (st.task) { try { st.task.cancel(); } catch (e) { /* 忽略 */ } }
     });
-    visibleTransPages().forEach(queueTransRender);
+    visibleTransPages().forEach(function (n) {
+      var st = RD.tpages[n];
+      if (!st) return;
+      if (st.rendered && Math.abs((st.scale || 0) - target) < 0.001) return;
+      if (!st.rendering) queueTransRender(n, true);
+    });
   }
 
   var pageObserver = null;
@@ -2613,23 +2730,32 @@
     Object.keys(RD.pages).forEach(function (n) { pageObserver.observe(RD.pages[n].el); });
   }
 
-  function queueRender(no) {
+  function queueRender(no, force) {
     var st = RD.pages[no];
-    if (!st || st.rendered || st.rendering) return;
-    if (RENDER.queue.indexOf(no) >= 0) return;
-    RENDER.queue.push(no);
+    if (!st || st.rendering) return;
+    if (st.rendered && !force) return;
+    for (var i = 0; i < RENDER.queue.length; i++) {
+      var job = RENDER.queue[i];
+      if (job && job.no === no) {
+        if (force) job.force = true;
+        return;
+      }
+    }
+    RENDER.queue.push({ no: no, force: !!force });
     pumpRender();
   }
 
   function pumpRender() {
     while (RENDER.active < RENDER.max && RENDER.queue.length) {
-      var no = RENDER.queue.shift();
+      var job = RENDER.queue.shift();
+      var no = job.no;
+      var force = !!job.force;
       var st = RD.pages[no];
-      if (!st || st.rendered || st.rendering) continue;
+      if (!st || st.rendering || (st.rendered && !force)) continue;
       RENDER.active++;
       // 两个分支都要回减：renderPage 万一意外 reject 时不回减，active 会永久卡在 max，
       // 之后所有页都停在骨架屏（只能关掉阅读器重开）。
-      renderPage(no).then(function () {
+      renderPage(no, force).then(function () {
         RENDER.active--;
         pumpRender();
       }, function () {
@@ -2734,9 +2860,11 @@
     try { st.canvas.width = 0; st.canvas.height = 0; } catch (e) { /* 忽略 */ }
     if (st.textEl) st.textEl.innerHTML = '';
     if (st.hlEl) st.hlEl.innerHTML = '';
+    if (st.anoEl) { st.anoSeq = (st.anoSeq || 0) + 1; st.anoEl.innerHTML = ''; }
+    applyLayerScale(st, 1);
     st.el.classList.add('loading');
     st.el.style.aspectRatio = (st.baseW || 595) + ' / ' + (st.baseH || 842);
-    st.el.style.width = '';       // 回到占位尺寸，等下次渲染按新宽度撑开
+    st.el.style.width = pageCssWidthOf(st.baseW) + 'px';   // 保持当前缩放下的占位宽度
     try { if (st.page) st.page.cleanup(); } catch (e) { /* 忽略 */ }
     st.page = null;               // 文本索引 / tc 由 releaseFarPages 按距离回收，回来时 ensureTextData 重建
   }
@@ -2754,28 +2882,21 @@
     });
   }
 
-  async function renderPage(no) {
+  async function renderPage(no, force) {
     var st = RD.pages[no];
-    if (!st || st.rendered || st.rendering || !RD.pdf) return;
+    if (!st || st.rendering || !RD.pdf) return;
+    if (st.rendered && !force) return;
     var left = $('.rd-left');
     if (!left || !left.clientWidth) return;
     st.rendering = true;
     var gen = RENDER.gen;
+    var ok = false;
     try {
       var page = st.page || await RD.pdf.getPage(no);
       if (gen !== RENDER.gen || RD.pages[no] !== st) return;
       st.page = page;
-      var base = page.getViewport({ scale: 1 });
-      // 与译页共用同一显示宽度；版式对照取两边较窄值，保证左右同宽同比例
-      var availW = Math.max(180, pageDisplayWidth());
-      var availH = Math.max(180, left.clientHeight - 28);
-      var fit;
-      // 版式对照必须同比例：忽略「整页适配 / 实际大小」，统一按宽度铺满
-      if (RD.mode === 'page-dual') fit = availW / base.width;
-      else if (RD.zoomMode === 'page') fit = Math.min(availW / base.width, availH / base.height);
-      else if (RD.zoomMode === 'actual') fit = 96 / 72;      // PDF pt → CSS px（96dpi）
-      else fit = availW / base.width;
-      var scale = fit * RD.zoom;
+      // 与译页共用同一个绝对 zoom（100% = 96dpi 实际大小）
+      var scale = ACTUAL_SCALE * RD.zoom;
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       var vp = page.getViewport({ scale: scale * dpr });
       // 单页像素上限：超大页别把显存吃穿
@@ -2785,28 +2906,34 @@
         dpr *= k;
         vp = page.getViewport({ scale: scale * dpr });
       }
-      st.canvas.width = Math.max(1, Math.floor(vp.width));
-      st.canvas.height = Math.max(1, Math.floor(vp.height));
-      st.canvas.style.width = Math.floor(vp.width / dpr) + 'px';
-      st.canvas.style.height = Math.floor(vp.height / dpr) + 'px';
-      st.el.style.aspectRatio = '';
-      st.el.style.width = Math.floor(vp.width / dpr) + 'px';
-      // 文本层只依赖文字内容与缩放，不依赖画布像素：先铺好，切换模式/缩放时选中不会中断
-      st.scale = scale;
-      if (st.tc) buildTextLayerDom(no);
-      var task = page.render({ canvasContext: st.canvas.getContext('2d'), viewport: vp });
+      // 先画到新 canvas，成功后再替换：缩放重画期间旧画面以 CSS 拉伸保留，不闪白
+      var prev = st.canvas;
+      var cv = (st.rendered && prev && prev.parentNode) ? document.createElement('canvas') : prev;
+      if (cv !== prev) cv.className = 'rd-canvas';
+      cv.width = Math.max(1, Math.floor(vp.width));
+      cv.height = Math.max(1, Math.floor(vp.height));
+      var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
       st.task = task;
       await task.promise;
       st.task = null;
       if (gen !== RENDER.gen || RD.pages[no] !== st) return;
+      if (cv !== prev && prev.parentNode) {
+        prev.parentNode.replaceChild(cv, prev);
+        st.canvas = cv;
+      }
+      st.el.style.aspectRatio = '';
+      st.el.style.width = pageCssWidthOf(st.baseW) + 'px';
       st.fail = 0;
       st.scale = scale;
       st.rendered = true;
+      ok = true;
+      applyLayerScale(st, 1);
       st.el.classList.remove('loading');
       await ensureTextData(no);
       if (gen !== RENDER.gen || !st.rendered) return;
-      if (Math.abs((st.scale || 0) - scale) < 0.0001 && !st.textEl.childElementCount) buildTextLayerDom(no);
+      buildTextLayerDom(no);
       paintLivePage(no);
+      paintPageAnnos(no);
       releaseFarPages(no);
     } catch (e) {
       // 上一轮被取消的渲染可能还占着同一块 canvas（pdf.js 会直接抛错）。
@@ -2815,9 +2942,22 @@
       st.fail = (st.fail || 0) + 1;
     } finally {
       st.rendering = false;
-      if (!st.rendered) {
-        if (gen !== RENDER.gen) queueRender(no);
-        else if ((st.fail || 0) < 4) setTimeout(function () { queueRender(no); }, 80 * (st.fail || 1));
+      var target = currentScale();
+      var staleScale = st.rendered && Math.abs((st.scale || 0) - target) > 0.001;
+      if (!ok) {
+        if (gen !== RENDER.gen) {
+          var lv = $('.rd-left');
+          if ((!st.rendered || staleScale) && lv && lv.clientWidth
+              && visiblePages().indexOf(no) >= 0) {
+            queueRender(no, true);
+          }
+        } else if (!st.rendered && (st.fail || 0) < 4) {
+          setTimeout(function () { queueRender(no); }, 80 * (st.fail || 1));
+        } else if (st.rendered && staleScale && (st.fail || 0) < 4) {
+          setTimeout(function () { queueRender(no, true); }, 160 * (st.fail || 1));
+        }
+      } else if (st.rendered && staleScale) {
+        if (visiblePages().indexOf(no) >= 0) queueRender(no, true);
       }
     }
   }
@@ -2825,7 +2965,7 @@
   function visiblePages() {
     var left = $('.rd-left');
     var out = [];
-    if (!left) return out;
+    if (!left || !left.clientWidth) return out;
     var top = left.scrollTop, bottom = top + left.clientHeight;
     Object.keys(RD.pages).forEach(function (n) {
       var st = RD.pages[n];
@@ -2838,17 +2978,32 @@
   function rerenderVisible() {
     RENDER.gen++;                    // 作废在途渲染
     RENDER.queue.length = 0;
+    var target = currentScale();
     visiblePages().forEach(function (n) {
       var st = RD.pages[n];
       if (!st) return;
-      if (st.rendered) releasePage(st);
-      queueRender(n);
+      // 位图比例已经是当前 zoom：不需要重画（切模式 / 拖分栏时页面尺寸不变）
+      if (st.rendered && Math.abs((st.scale || 0) - target) < 0.001) return;
+      if (st.task) { try { st.task.cancel(); } catch (e) { /* 忽略 */ } }
+      if (!st.rendering) queueRender(n, true);
     });
   }
 
-  /* 左栏宽度 / 缩放变了：120ms 防抖，只重排可视区 */
-  function resizePages() {
+  /* 栏宽变化（窗口 / 导航 / 停靠）：适配模式重算 zoom 并同步页面宽度，
+     锚点保持在视口中心；防抖后只重画比例不匹配的可视页。 */
+  function resizePages(opts) {
     clearTimeout(RENDER.timer);
+    if (RD.pdf && RD.fileType === 'pdf' && RD.doc) {
+      var anchors = captureZoomAnchor();
+      var changed = false;
+      if (RD.zoomMode === 'width' || RD.zoomMode === 'page') {
+        var next = fitZoom(RD.zoomMode);
+        if (Math.abs(next - RD.zoom) > 0.0005) { RD.zoom = next; changed = true; }
+      }
+      applyPrefs();
+      if (changed) applyPageBoxes();
+      restoreAnchors(anchors);
+    }
     RENDER.timer = setTimeout(function () {
       if (!RD.pdf || RD.fileType !== 'pdf') return;
       var left = $('.rd-left');
@@ -2858,23 +3013,7 @@
       }
       rerenderVisible();
       if (RD.mode === 'page' || RD.mode === 'page-dual') rerenderTransVisible();
-    }, 120);
-  }
-
-  function setZoom(v) {
-    RD.zoom = Math.max(0.5, Math.min(3, v));
-    applyPrefs();
-    resizePages();
-  }
-
-  function setZoomMode(mode) {
-    if (['width', 'page', 'actual'].indexOf(mode) < 0) mode = 'width';
-    RD.zoomMode = mode;
-    RD.zoom = 1;
-    prefs.zoomMode = mode;
-    savePrefs();
-    applyPrefs();
-    resizePages();
+    }, opts && opts.delay != null ? opts.delay : 120);
   }
 
   function onLeftScroll() {
@@ -3139,172 +3278,7 @@
     if (p) goPage(p);
   }
 
-  /* ---------------- 全文查找 ---------------- */
-  var FIND = { q: '', items: [], idx: -1, timer: 0 };
-
-  function toggleFind(force) {
-    var box = document.querySelector('.rd-find');
-    if (!box) return;
-    var show = typeof force === 'boolean' ? force : box.classList.contains('hidden');
-    if (show) {
-      showNav('find');
-    } else {
-      if (RD.nav === 'find') showNav('toc');
-      clearLive();
-    }
-  }
-
-  function findSchedule() {
-    clearTimeout(FIND.timer);
-    FIND.timer = setTimeout(findRun, 200);
-  }
-
-  async function findRun() {
-    var inp = document.querySelector('.rd-find-input');
-    if (!inp || !RD.doc) return;
-    var q = inp.value.trim();
-    FIND.q = q;
-    FIND.items = [];
-    FIND.idx = -1;
-    FIND.total = 0;
-    if (!q) { renderFindList(); return; }
-    var r = null;
-    try {
-      r = await api('/api/reader/search', { session_id: sessionId(), path: RD.rel, q: q });
-    } catch (e) { r = null; }
-    if (!r || !r.ok) { renderFindList('查找失败'); return; }
-    FIND.items = r.items || [];
-    FIND.total = r.total || FIND.items.length;
-    FIND.idx = FIND.items.length ? 0 : -1;
-    renderFindList();
-    if (FIND.items.length) findGoto(0);
-  }
-
-  function renderFindList(err) {
-    var box = document.querySelector('.rd-find');
-    if (!box) return;
-    var stat = $('.rd-find-stat', box);
-    if (stat) {
-      if (err) stat.textContent = err;
-      else if (!FIND.q) stat.textContent = '';
-      else if (!FIND.items.length) stat.textContent = '无结果';
-      else stat.textContent = (FIND.idx + 1) + '/' + FIND.items.length;
-    }
-    var list = $('.rd-find-list', box);
-    if (list) {
-      list.innerHTML = FIND.items.map(function (it, i) {
-        return '<div class="rd-find-row' + (i === FIND.idx ? ' on' : '') + '" data-find-i="' + i + '">' +
-          '<span class="rd-find-p">p.' + it.page + '</span>' +
-          '<span class="rd-find-s">' + escapeHtml(it.snippet || it.quote || '') + '</span></div>';
-      }).join('');
-    }
-    var full = $('.rd-find-more', box);
-    if (!full && list && FIND.total > FIND.items.length) {
-      var d = document.createElement('div');
-      d.className = 'rd-find-more';
-      d.textContent = '仅显示前 ' + FIND.items.length + ' 条（共 ' + FIND.total + ' 处）';
-      list.parentNode.insertBefore(d, list.nextSibling);
-    }
-  }
-
-  function findStep(dir) {
-    if (!FIND.items.length) { findSchedule(); return; }
-    var i = (FIND.idx + dir + FIND.items.length) % FIND.items.length;
-    findGoto(i);
-  }
-
-  function findGoto(i) {
-    var it = FIND.items[i];
-    if (!it) return;
-    FIND.idx = i;
-    renderFindList();
-    goPage(it.page);
-    liveFromBlock(it.page, it.block_id, it.quote);
-  }
-
-  /* ---------------- 缩略图（懒加载 + LRU 60） ---------------- */
-  var THUMB = { observer: null };
-
-  function toggleThumbs(force) {
-    var box = document.querySelector('.rd-thumbs');
-    if (!box) return;
-    var show = typeof force === 'boolean' ? force : box.classList.contains('hidden');
-    if (show) showNav('thumbs');
-    else if (RD.nav === 'thumbs') showNav('toc');
-  }
-
-  function buildThumbs() {
-    var inner = document.querySelector('.rd-thumbs-inner');
-    if (!inner || !RD.doc) return;
-    var n = RD.doc.parsed_pages || 0;
-    var key = (RD.doc.key || RD.rel) + ':' + n;
-    if (inner.dataset.doc === key) return;
-    inner.dataset.doc = key;
-    inner.innerHTML = '';
-    var frag = document.createDocumentFragment();
-    for (var i = 1; i <= n; i++) {
-      var size = pageSize(i);
-      var el = document.createElement('div');
-      el.className = 'rd-thumb';
-      el.dataset.page = String(i);
-      el.style.aspectRatio = size.w + ' / ' + size.h;
-      el.title = '第 ' + i + ' 页';
-      el.onclick = function () { goPage(Number(this.dataset.page)); };
-      frag.appendChild(el);
-    }
-    inner.appendChild(frag);
-    if (THUMB.observer) THUMB.observer.disconnect();
-    THUMB.observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (en.isIntersecting) renderThumb(Number(en.target.dataset.page));
-      });
-    }, { root: inner.parentElement, rootMargin: '300px 0px' });
-    Array.prototype.forEach.call(inner.children, function (el) { THUMB.observer.observe(el); });
-  }
-
-  async function renderThumb(no) {
-    if (!RD.pdf) return;
-    var el = document.querySelector('.rd-thumb[data-page="' + no + '"]');
-    if (!el || el.dataset.done === '1') return;
-    el.dataset.done = '1';
-    try {
-      var page = await RD.pdf.getPage(no);
-      var vp1 = page.getViewport({ scale: 1 });
-      var vp = page.getViewport({ scale: 104 / vp1.width });
-      var cv = document.createElement('canvas');
-      cv.width = Math.ceil(vp.width);
-      cv.height = Math.ceil(vp.height);
-      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-      el.innerHTML = '';
-      el.appendChild(cv);
-      RD.thumbs[no] = cv;
-      RD.thumbOrder.push(no);
-      while (RD.thumbOrder.length > 60) {
-        var old = RD.thumbOrder.shift();
-        var oc = RD.thumbs[old];
-        delete RD.thumbs[old];
-        if (oc) { try { oc.width = 0; oc.height = 0; } catch (e) { /* 忽略 */ } }
-        var oe = document.querySelector('.rd-thumb[data-page="' + old + '"]');
-        if (oe) { oe.innerHTML = ''; oe.dataset.done = ''; }
-      }
-    } catch (e) {
-      el.dataset.done = '';       // 失败允许重试
-    }
-  }
-
-  function markThumbActive(scroll) {
-    var inner = document.querySelector('.rd-thumbs-inner');
-    if (!inner) return;
-    var box = inner.parentElement;
-    if (!box || box.classList.contains('hidden')) return;
-    Array.prototype.forEach.call(inner.querySelectorAll('.rd-thumb'), function (el) {
-      el.classList.toggle('on', Number(el.dataset.page) === RD.cur);
-    });
-    if (scroll) {
-      var cur = inner.querySelector('.rd-thumb.on');
-      if (cur) cur.scrollIntoView({ block: 'nearest' });
-    }
-  }
+  /* 全文查找 / 缩略图：见 reader/find.js、reader/thumbs.js（通过 RDR 别名调用） */
 
   /* ------------------------------------------------------------ 右：阅读流 */
 
@@ -3640,23 +3614,22 @@
 
   /* ------------------------------------------------------------ 模式与字号 */
 
-  /* 上次用的阅读视图：原页 / 译页 / 版式对照 / 纯原文。
-     旧版本存过 dual / trans，迁移到对应的版式模式。 */
-  function savedSplitMode() {
+  /* 上次用的分栏译文视图（译页 / 版式对照）：只在用户从原页 / 纯原文点
+     「译本页 / 译全文」时用来恢复偏好；打开文档本身不再读它。 */
+  function lastSplitMode() {
     try {
       var m = localStorage.getItem('rd_mode');
-      if (m === 'dual') m = 'page-dual';
-      if (m === 'trans') m = 'page';
-      if (m === 'pdf' || m === 'orig' || m === 'page' || m === 'page-dual') return m;
+      if (m === 'page' || m === 'trans') return 'page';
+      if (m === 'page-dual' || m === 'dual') return 'page-dual';
     } catch (e) { /* 忽略 */ }
     return 'page-dual';
   }
 
-  /* 点「译本页 / 译全文」时要能看到译文：原页 / 纯原文切到版式对照 */
+  /* 点「译本页 / 译全文」时要能看到译文：已在译文视图就保持，否则回到上次的分栏视图 */
   function modeForTranslate() {
     var m = RD.mode;
     if (m === 'page' || m === 'page-dual') return m;
-    return 'page-dual';
+    return lastSplitMode();
   }
 
   function setMode(mode) {
@@ -3672,6 +3645,7 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-mode]'), function (b) {
       b.classList.toggle('on', b.dataset.mode === mode);
     });
+    syncZoomToLayout();                 // 新布局下适配模式按新栏宽重算 zoom
     var tHost = $('.rd-tpages');
     setTimeout(resizePages, 80);        // 等布局生效后按新宽度重画原页
     if (mode === 'pdf') {
@@ -3693,7 +3667,6 @@
     // 纯原文阅读流（Word / PPT 与「纯原文视图」）：不翻译，只建文本流
     if (tHost) tHost.classList.add('hidden');
     ensureFlow();
-    try { localStorage.setItem('rd_mode', mode); } catch (e) { /* 忽略 */ }
   }
 
   /* ------------------------------------------------------------ 停靠 / 全屏 */
@@ -3716,6 +3689,7 @@
     document.documentElement.classList.toggle('rd-immersive', !!on);
     try { localStorage.setItem('rd_fullscreen', on ? '1' : '0'); } catch (e) { /* 忽略 */ }
     syncFullBtn(root);
+    redockReaderAsk();                // AskKit 开着时换到新的陪伴面
     setTimeout(resizePages, 80);      // 宽度变了，原页要按新宽度重画
   }
 
@@ -3766,75 +3740,7 @@
   }
 
   /* ------------------------------------------------------------ 导出译文 */
-
-  /* 导出走服务端（app/reader_export.py），不再在前端把每页渲成 2x 图再盖白块：
-     PDF 页面高度固定，译文一长只能缩到 3.5pt，双栏页还会压到栏间空白。
-     现在输出的是重新排版的矢量 PDF：统一字号、图表/公式按原坐标裁回、
-     字体嵌入（可复制/可搜索）、标题书签与页码。 */
-  var EXPORT_LABEL = { mono: '仅译文 PDF', dual: '双语 PDF', md: 'Markdown',
-                       'layout-mono': '版式译文 PDF', 'layout-dual': '版式双语 PDF' };
-
-  function exportStat() {
-    var tr = RD.translations || {};
-    var total = 0, done = 0;
-    (RD.doc && RD.doc.blocks || []).forEach(function (b) {
-      if (b.kind === 'figure' || b.kind === 'formula' || b.kind === 'ref'
-          || b.kind === 'table' || b.kind === 'meta') return;
-      if (!String(b.text || '').trim()) return;
-      total++;
-      if (String(tr[b.id] || '').trim()) done++;
-    });
-    return { total: total, done: done, missing: total - done };
-  }
-
-  async function exportDoc(mode) {
-    if (!RD.doc) return;
-    var st = exportStat();
-    if (mode !== 'md') {
-      if (!st.done) { toast('还没有译文：先点「译全文」或「译本页」', 'error'); return; }
-      if (st.missing && !window.confirm('还有 ' + st.missing +
-          ' 段没有译文，导出时会保留原文。继续导出？')) return;
-    }
-    var btns = Array.prototype.slice.call(document.querySelectorAll('[data-exp]'));
-    btns.forEach(function (b) { b.disabled = true; });
-    var statEl = $('.rd-stat');
-    var oldStat = statEl ? statEl.textContent : '';
-    if (statEl) statEl.textContent = '正在生成' + (EXPORT_LABEL[mode] || '文件') + '…';
-    try {
-      var r = await api('/api/reader/export', {
-        session_id: sessionId(), path: RD.rel, lang: 'zh', mode: mode,
-      });
-      if (!r || !r.ok) throw new Error((r && r.error) || '导出失败');
-      if (statEl) statEl.textContent = '正在写入文件…';
-      var saved = await saveExport(r);
-      if (saved === 'canceled') return;
-      toast('已导出：' + saved + (r.missing ? '（' + r.missing + ' 段缺译，已保留原文）' : ''), 'ok');
-    } catch (e) {
-      toast('导出失败：' + (e.message || e), 'error');
-    } finally {
-      btns.forEach(function (b) { b.disabled = false; });
-      if (statEl) { statEl.textContent = oldStat; if (RD.totalBlocks) updateStat(); }
-    }
-  }
-
-  /* Electron：主进程弹保存框并流式写盘；浏览器：fetch 成 blob 再触发下载。 */
-  async function saveExport(info) {
-    var url = location.origin + info.url;
-    if (window.gmWin && typeof window.gmWin.saveUrl === 'function') {
-      var r = await window.gmWin.saveUrl({
-        url: url, name: info.name, method: 'GET',
-        headers: authHeaders(), title: '保存导出文件',
-      });
-      if (r && r.ok) return r.path;
-      if (r && r.canceled) return 'canceled';
-      throw new Error((r && r.error) || '保存失败');
-    }
-    var res = await fetch(url, { headers: authHeaders() });
-    if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
-    var blob = await res.blob();
-    downloadBlob(blob, info.name);
-    return info.name;
-  }
+  /* 导出实现见 reader/export.js（走服务端 app/reader_export.py） */
 
   /* ------------------------------------------------------------ 翻译 */
 
@@ -4015,123 +3921,7 @@
     translate(want);
   }
 
-  /* ---------------- 术语表（按文档缓存，可人工编辑） ---------------- */
-  function glossEls() {
-    var root = document.getElementById('rd-root');
-    return root ? {
-      box: $('.rd-gloss', root),
-      list: $('.rd-gloss-list', root),
-      n: $('.rd-gloss-n', root),
-    } : {};
-  }
-
-  function renderGlossary(terms) {
-    var els = glossEls();
-    if (!els.list) return;
-    els.list.innerHTML = '';
-    if (els.n) els.n.textContent = terms && terms.length ? terms.length + ' 条' : '';
-    if (!terms || !terms.length) {
-      els.list.innerHTML = '<div class="rd-gloss-empty">还没有术语表，点「重新生成」从全文抽取</div>';
-      return;
-    }
-    terms.forEach(function (t) {
-      var row = document.createElement('div');
-      row.className = 'rd-gloss-row';
-      row.dataset.layer = t.layer || 'auto';
-      row.dataset.locked = t.locked ? '1' : '';
-      row.dataset.orig = t.dst || '';
-      var tag = document.createElement('span');
-      tag.className = 'rd-gloss-tag ' + (t.layer || 'auto');
-      tag.textContent = ({ user: '用户', domain: '领域', auto: '自动' })[t.layer || 'auto'] || '自动';
-      var src = document.createElement('span');
-      src.className = 'rd-gloss-src';
-      src.textContent = t.src || '';
-      var dst = document.createElement('input');
-      dst.className = 'rd-gloss-dst';
-      dst.value = t.dst || '';
-      var lock = document.createElement('button');
-      lock.className = 'rd-gloss-lock';
-      var lockTitle = function (on) {
-        return on ? '已锁定：译文必须使用这个译名；点击解锁'
-                  : '未锁定：点击锁定后译文必须使用这个译名';
-      };
-      lock.title = lockTitle(!!t.locked);
-      lock.setAttribute('aria-label', lock.title);
-      lock.onclick = function () {
-        var on = row.dataset.locked !== '1';
-        row.dataset.locked = on ? '1' : '';
-        lock.title = lockTitle(on);
-        lock.setAttribute('aria-label', lock.title);
-      };
-      var x = document.createElement('button');
-      x.className = 'rd-gloss-x';
-      x.title = '删除这一条';
-      x.textContent = '✕';
-      x.onclick = function () { row.remove(); };
-      row.appendChild(tag);
-      row.appendChild(src);
-      row.appendChild(dst);
-      row.appendChild(lock);
-      row.appendChild(x);
-      els.list.appendChild(row);
-    });
-  }
-
-  async function loadGlossary() {
-    if (!RD.rel) return;
-    try {
-      var r = await api('/api/reader/glossary', {
-        session_id: sessionId(), path: RD.rel, lang: 'zh',
-      });
-      renderGlossary((r && r.terms) || []);
-    } catch (e) { renderGlossary([]); }
-  }
-
-  async function saveGlossary() {
-    var els = glossEls();
-    if (!els.list) return;
-    var terms = [];
-    Array.prototype.forEach.call(els.list.querySelectorAll('.rd-gloss-row'), function (row) {
-      var s = $('.rd-gloss-src', row);
-      var d = $('.rd-gloss-dst', row);
-      if (s && d && s.textContent.trim() && d.value.trim()) {
-        var edited = d.value.trim() !== (row.dataset.orig || '');
-        terms.push({
-          src: s.textContent.trim(),
-          dst: d.value.trim(),
-          layer: edited ? 'user' : (row.dataset.layer || 'auto'),
-          locked: row.dataset.locked === '1',
-        });
-      }
-    });
-    var r = await api('/api/reader/glossary', {
-      session_id: sessionId(), path: RD.rel, lang: 'zh', action: 'save', terms: terms,
-    });
-    if (r && r.ok) {
-      renderGlossary(r.terms || terms);
-      toast('术语表已保存（之后翻译/重译会生效）', 'ok');
-    } else {
-      toast('术语表保存失败：' + ((r && r.error) || '未知错误'), 'error');
-    }
-  }
-
-  async function regenGlossary(btn) {
-    if (!RD.rel) return;
-    var label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = '抽取中…'; }
-    try {
-      var r = await api('/api/reader/glossary', {
-        session_id: sessionId(), path: RD.rel, lang: 'zh', action: 'regenerate',
-      });
-      if (!r || !r.ok) throw new Error((r && r.error) || '抽取失败');
-      renderGlossary(r.terms || []);
-      toast('术语表已重新生成（' + (r.terms || []).length + ' 条）', 'ok');
-    } catch (e) {
-      toast('术语表生成失败：' + (e.message || e), 'error');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = label || '重新生成'; }
-    }
-  }
+  /* 术语表：见 reader/glossary.js（通过 RDR 别名调用） */
 
   async function translate(pages, force, retry) {
     try {
@@ -4222,7 +4012,21 @@
       if (!raw) return;
       var p = JSON.parse(raw);
       if (!p) return;
+      var total = (RD.doc && RD.doc.parsed_pages) || 1;
+      var savedPage = Math.max(1, Math.min(total, Number(p.page) || 1));
       setTimeout(function () {
+        // 原页模式：右栏是隐藏的，阅读位置就是左栏停在哪一页
+        if (RD.mode === 'pdf') {
+          var left = $('.rd-left');
+          var stp = RD.pages[savedPage];
+          RD.cur = savedPage;
+          markActivePage();
+          updatePageInd();
+          if (left && stp) {
+            left.scrollTo({ top: Math.max(0, stp.el.offsetTop - 12), behavior: 'instant' });
+          }
+          return;
+        }
         var flow = $('.rd-right');
         if (!flow) return;
         flow.scrollTop = Number(p.top) || 0;
@@ -4238,7 +4042,7 @@
         markActivePage();
         updatePageInd();
         var st = RD.pages[page];
-        if (st) $('.rd-left').scrollTo({ top: Math.max(0, st.el.offsetTop - 12) });
+        if (st) $('.rd-left').scrollTop = Math.max(0, st.el.offsetTop - 12);
       }, 120);
     } catch (e) { /* 忽略 */ }
   }
@@ -4253,3 +4057,4 @@
     },
   };
 })();
+

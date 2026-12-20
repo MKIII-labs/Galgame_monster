@@ -15,24 +15,18 @@ import { DATA_DIR } from "@gm/shared";
 import { build as buildDiff } from "../diffview.ts";
 import { cleanSandbox } from "../agent.ts";
 import { fmtSize, looksBinary, readTextFile } from "./io.ts";
-import { SandboxError, isDirectory, realPath, relPath, resolvePath } from "./sandbox.ts";
+import {
+  BLOCKED_SEGMENTS, SandboxError, isDirectory, realPath, relPath, resolvePath,
+} from "./sandbox.ts";
 import { bindTreeInvalidator } from "./undoStore.ts";
-
 type Dict = Record<string, unknown>;
-
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-  ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
-  ".ico": "image/x-icon", ".avif": "image/avif",
+  ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif",
   ".svg": "image/svg+xml",
 };
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const TREE_TTL = 12.0;
-const BLOCKED_SEGMENTS = new Set([
-  ".git", ".venv", "venv", "node_modules", "__pycache__",
-  ".browser_profile", ".idea", ".vscode",
-]);
-
 /** 按扩展名返回图片 MIME；非图片返回 null。 */
 export function imageMime(rel: unknown): string | null {
   const s = String(rel ?? "");
@@ -40,25 +34,16 @@ export function imageMime(rel: unknown): string | null {
   if (idx < 0) return null;
   return IMAGE_MIME[s.slice(idx).toLowerCase()] ?? null;
 }
-
 function sandboxRoot(sandbox: unknown): string {
   const root = realPath(cleanSandbox(sandbox));
-  if (!sandbox || !isDirectory(root)) {
-    throw new SandboxError("沙箱目录不存在或未设置：" + (cleanSandbox(sandbox) || "（空）"));
-  }
+  if (!sandbox || !isDirectory(root)) throw new SandboxError("沙箱目录不存在或未设置：" + (cleanSandbox(sandbox) || "（空）"));
   return root;
 }
-
 function normRel(rel: unknown): string {
   return String(rel ?? "").trim().replace(/\\/g, "/");
 }
-
 /** 读取图片等二进制文件的原始字节（用于预览），带沙箱校验与大小上限。 */
-export function readBytes(
-  sandbox: unknown,
-  rel: unknown,
-  limit = MAX_IMAGE_BYTES,
-): [Buffer, number] {
+export function readBytes(sandbox: unknown, rel: unknown, limit = MAX_IMAGE_BYTES,): [Buffer, number] {
   const p = resolvePath(sandbox, rel);
   if (isDirectory(p)) throw new SandboxError("这是目录，不是文件");
   if (!existsSync(p)) throw new SandboxError("文件不存在：" + String(rel ?? ""));
@@ -68,7 +53,6 @@ export function readBytes(
   }
   return [readFileSync(p), size];
 }
-
 interface EditorFile {
   text: string;
   encoding: string;
@@ -76,7 +60,6 @@ interface EditorFile {
   truncated: boolean;
   mtime: number;
 }
-
 /** 读一个文本文件（用于编辑器），容忍 UTF-8 / GBK 等编码。 */
 export function readText(sandbox: unknown, rel: unknown): EditorFile {
   const p = resolvePath(sandbox, rel);
@@ -91,11 +74,9 @@ export function readText(sandbox: unknown, rel: unknown): EditorFile {
     mtime = 0;
   }
   return {
-    text: info.text, encoding: info.enc, size: info.size,
-    truncated: info.truncated, mtime,
+    text: info.text, encoding: info.enc, size: info.size, truncated: info.truncated, mtime,
   };
 }
-
 function writeEnc(p: string): string {
   if (existsSync(p) && !isDirectory(p)) {
     try {
@@ -107,11 +88,8 @@ function writeEnc(p: string): string {
   }
   return "utf-8";
 }
-
 function encodeText(text: string, enc: string): Buffer {
-  if (enc === "utf-8-sig") {
-    return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")]);
-  }
+  if (enc === "utf-8-sig") return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")]);
   const label = enc === "utf-8(replace)" ? "utf-8" : enc;
   if (label === "utf-8") return Buffer.from(text, "utf8");
   try {
@@ -120,21 +98,14 @@ function encodeText(text: string, enc: string): Buffer {
     return Buffer.from(text, "utf8");
   }
 }
-
 interface WriteTextResult {
   encoding: string;
   path: string;
   mtime: number;
   conflict?: boolean;
 }
-
 /** 保存文本到文件（保持原编码；base_mtime 不一致时返回 conflict，不覆盖）。 */
-export function writeText(
-  sandbox: unknown,
-  rel: unknown,
-  content: unknown,
-  baseMtime: unknown = null,
-): WriteTextResult {
+export function writeText(sandbox: unknown, rel: unknown, content: unknown, baseMtime: unknown = null,): WriteTextResult {
   const p = resolvePath(sandbox, rel);
   if (isDirectory(p)) throw new SandboxError("目标是目录，不能写入");
   const enc = writeEnc(p);
@@ -148,8 +119,7 @@ export function writeText(
     const expect = Number(baseMtime);
     if (cur !== null && Number.isFinite(expect) && Math.abs(cur - expect) > 1e-6) {
       return {
-        encoding: enc, path: relPath(sandboxRoot(sandbox), p),
-        conflict: true, mtime: cur,
+        encoding: enc, path: relPath(sandboxRoot(sandbox), p), conflict: true, mtime: cur,
       };
     }
   }
@@ -163,21 +133,8 @@ export function writeText(
   }
   return { encoding: enc, path: relPath(sandboxRoot(sandbox), p), mtime };
 }
-
 // ---------------- 目录树 ----------------
-
-interface TreeKey {
-  root: string;
-  maxEntries: number;
-  maxDepth: number;
-}
-
 const TREE_CACHE = new Map<string, { at: number; data: Dict }>();
-
-function keyOf(k: TreeKey): string {
-  return `${k.root}\u0000${k.maxEntries}\u0000${k.maxDepth}`;
-}
-
 /** 写 / 删 / 移动之后清掉目录树缓存（root=null 时全清）。 */
 export function invalidateTree(root: unknown = null): void {
   if (!root) {
@@ -189,11 +146,20 @@ export function invalidateTree(root: unknown = null): void {
     if (k.startsWith(target + "\u0000")) TREE_CACHE.delete(k);
   }
 }
-
-function buildTree(root: string, maxEntries: number, maxDepth: number): Dict {
+/**
+ * 递归返回沙箱目录树。
+ *
+ * ⚠️ 设计红线（2026-12-20 用户明确要求，禁止再改回去）：
+ * - IDE 是文件管理器：沙箱里存在的文件 / 目录必须如实显示并允许查看、修改；
+ *   **禁止**为了性能、体积或“防爆”重新加入 maxEntries / PER_DIR_MAX / maxDepth 等
+ *   全局或单目录条数/深度上限，也不要用截断让兄弟目录变成空文件夹。
+ * - **禁止**把 `.gm-tmp` 等真实目录从 IDE 目录树里隐藏，或后台自动删除用户可见文件。
+ * - 目录过大时唯一允许的方向是懒加载 / 文件 watcher / 虚拟列表，不能靠藏文件解决。
+ * - 仅保留既有安全边界：BLOCKED_SEGMENTS、本项目 data/ 目录与符号链接跳过。
+ */
+function buildTree(root: string): Dict {
   const dataDir = realPath(DATA_DIR).toLowerCase();
-  const count = { n: 0 };
-  const walk = (dir: string, depth: number): Dict[] => {
+  const walk = (dir: string): Dict[] => {
     let names: string[] = [];
     try {
       names = readdirSync(dir).sort();
@@ -201,9 +167,9 @@ function buildTree(root: string, maxEntries: number, maxDepth: number): Dict {
       return [];
     }
     const dirs: string[] = [];
-    const files: string[] = [];
+    const files: Array<{ name: string; size: number }> = [];
     for (const name of names) {
-      if (BLOCKED_SEGMENTS.has(name) || count.n >= maxEntries) continue;
+      if (BLOCKED_SEGMENTS.has(name)) continue;
       const full = join(dir, name);
       let st;
       try {
@@ -213,39 +179,34 @@ function buildTree(root: string, maxEntries: number, maxDepth: number): Dict {
       }
       if (st.isSymbolicLink()) continue;
       if (resolve(full).toLowerCase() === dataDir) continue;
-      count.n += 1;
       if (st.isDirectory()) dirs.push(name);
-      else files.push(name);
+      else {
+        let size = 0;
+        try {
+          size = statSync(full).size;
+        } catch {
+          size = 0;
+        }
+        files.push({ name, size });
+      }
     }
     const out: Dict[] = [];
     for (const name of dirs) {
-      const node: Dict = { name, dir: true, children: [] };
-      if (depth < maxDepth) node["children"] = walk(join(dir, name), depth + 1);
-      out.push(node);
+      out.push({ name, dir: true, children: walk(join(dir, name)) });
     }
-    for (const name of files) {
-      let size = 0;
-      try {
-        size = statSync(join(dir, name)).size;
-      } catch {
-        size = 0;
-      }
-      out.push({ name, dir: false, size });
-    }
+    for (const f of files) out.push({ name: f.name, dir: false, size: f.size });
     return out;
   };
-  return { root, children: walk(root, 0), truncated: count.n >= maxEntries };
+  return { root, children: walk(root), truncated: false };
 }
-
-/** 沙箱目录树（嵌套结构），跳过禁止目录与本项目 data/。 */
-export function tree(sandbox: unknown, maxEntries = 2000, maxDepth = 6): Dict {
+/** 沙箱目录树（嵌套结构）。不做条数/深度上限：见 buildTree 的「设计红线」注释。 */
+export function tree(sandbox: unknown): Dict {
   const root = sandboxRoot(sandbox);
-  const key: TreeKey = { root, maxEntries: Math.trunc(maxEntries), maxDepth: Math.trunc(maxDepth) };
-  const k = keyOf(key);
+  const k = root + "\u0000";
   const now = Date.now() / 1000;
   const hit = TREE_CACHE.get(k);
   if (hit && now - hit.at < TREE_TTL) return hit.data;
-  const data = buildTree(root, key.maxEntries, key.maxDepth);
+  const data = buildTree(root);
   TREE_CACHE.set(k, { at: now, data });
   while (TREE_CACHE.size > 8) {
     const first = TREE_CACHE.keys().next();
@@ -254,9 +215,7 @@ export function tree(sandbox: unknown, maxEntries = 2000, maxDepth = 6): Dict {
   }
   return data;
 }
-
 // ---------------- 新建 / 重命名 / 删除 ----------------
-
 /** 新建空文件或空目录（已存在则报错）。 */
 export function ensureEntry(sandbox: unknown, rel: unknown, isDir = false): boolean {
   const p = resolvePath(sandbox, rel);
@@ -269,7 +228,6 @@ export function ensureEntry(sandbox: unknown, rel: unknown, isDir = false): bool
   }
   return true;
 }
-
 /** 删除文件或目录；recursive=true 时连同目录内容一起删。 */
 export function deleteEntry(sandbox: unknown, rel: unknown, recursive = false): boolean {
   const p = resolvePath(sandbox, rel);
@@ -293,13 +251,10 @@ export function deleteEntry(sandbox: unknown, rel: unknown, recursive = false): 
   unlinkSync(p);
   return true;
 }
-
 /** 在同一目录内重命名。 */
 export function renameEntry(sandbox: unknown, rel: unknown, newName: unknown): boolean {
   const name = String(newName ?? "").trim();
-  if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") {
-    throw new SandboxError("新名称不合法");
-  }
+  if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") throw new SandboxError("新名称不合法");
   const src = resolvePath(sandbox, rel);
   const parentRel = dirname(normRel(rel));
   const dstRel = parentRel && parentRel !== "." ? join(parentRel, name) : name;
@@ -308,21 +263,13 @@ export function renameEntry(sandbox: unknown, rel: unknown, newName: unknown): b
   renameSync(src, dst);
   return true;
 }
-
 export { fmtSize, sep };
-
 // ---------------- 移动 / 复制 / 资源管理器 / VS Code ----------------
-
 function normCase(p: string): string {
   return resolve(p).toLowerCase();
 }
-
 /** 把文件 / 目录移动到另一个目录（目标已存在则拒绝）。 */
-export function moveEntry(
-  sandbox: unknown,
-  from: unknown,
-  toDir: unknown,
-): { path: string; unchanged?: boolean } {
+export function moveEntry(sandbox: unknown, from: unknown, toDir: unknown,): { path: string; unchanged?: boolean } {
   const srcRel = String(from ?? "").trim();
   if (!srcRel) throw new SandboxError("缺少 from");
   const sAbs = resolvePath(sandbox, srcRel);
@@ -334,9 +281,7 @@ export function moveEntry(
   if (normCase(target) === normCase(sAbs)) {
     return { path: relPath(sandbox, sAbs), unchanged: true };
   }
-  if (isDirectory(sAbs) && normCase(dAbs).startsWith(normCase(sAbs) + sep)) {
-    throw new SandboxError("不能把目录移动到它自己的子目录里");
-  }
+  if (isDirectory(sAbs) && normCase(dAbs).startsWith(normCase(sAbs) + sep)) throw new SandboxError("不能把目录移动到它自己的子目录里");
   if (existsSync(target)) {
     const err = new SandboxError("目标位置已有同名文件");
     (err as Error & { status?: number }).status = 409;
@@ -354,11 +299,9 @@ export function moveEntry(
   }
   return { path: relPath(sandbox, target) };
 }
-
 /** 目标已存在时按 VS Code 的规则加后缀：a.txt → a copy.txt / a copy 2.txt。 */
 function uniqueCopyTarget(dAbs: string, name: string, srcAbs: string, isDir: boolean): string {
-  const taken = (p: string): boolean =>
-    existsSync(p) || normCase(p) === normCase(srcAbs);
+  const taken = (p: string): boolean => existsSync(p) || normCase(p) === normCase(srcAbs);
   const target = join(dAbs, name);
   if (!taken(target)) return target;
   const dot = name.lastIndexOf(".");
@@ -370,30 +313,20 @@ function uniqueCopyTarget(dAbs: string, name: string, srcAbs: string, isDir: boo
   }
   throw new SandboxError("同名副本过多");
 }
-
 /** 复制文件 / 目录到另一个目录；目标同名自动改名，绝不覆盖。 */
-export function copyEntry(
-  sandbox: unknown,
-  from: unknown,
-  toDir: unknown,
-  newName: unknown = "",
+export function copyEntry(sandbox: unknown, from: unknown, toDir: unknown, newName: unknown = "",
 ): { path: string; renamed: boolean } {
   const srcRel = String(from ?? "").trim();
   if (!srcRel) throw new SandboxError("缺少 from");
   const name = String(newName ?? "").trim();
-  if (name && (name.includes("/") || name.includes("\\") || name === "." || name === "..")) {
-    throw new SandboxError("名称不合法");
-  }
+  if (name && (name.includes("/") || name.includes("\\") || name === "." || name === "..")) throw new SandboxError("名称不合法");
   const sAbs = resolvePath(sandbox, srcRel);
   const dAbs = resolvePath(sandbox, String(toDir ?? "").trim() || ".");
   if (!existsSync(sAbs)) throw new SandboxError("源文件不存在");
-  if (normCase(sAbs) === normCase(sandboxRoot(sandbox))) {
-    throw new SandboxError("不能复制沙箱根目录");
-  }
+  if (normCase(sAbs) === normCase(sandboxRoot(sandbox))) throw new SandboxError("不能复制沙箱根目录");
   if (!isDirectory(dAbs)) throw new SandboxError("目标不是目录");
   const isDir = isDirectory(sAbs);
-  if (isDir && (normCase(dAbs) === normCase(sAbs)
-    || normCase(dAbs).startsWith(normCase(sAbs) + sep))) {
+  if (isDir && (normCase(dAbs) === normCase(sAbs) || normCase(dAbs).startsWith(normCase(sAbs) + sep))) {
     throw new SandboxError("不能把目录复制到它自己的子目录里");
   }
   const baseName = name || basename(sAbs.replace(/[\\/]+$/, ""));
@@ -406,7 +339,6 @@ export function copyEntry(
   }
   return { path: relPath(sandbox, target), renamed: basename(target) !== baseName };
 }
-
 /** 在系统文件管理器中定位文件 / 目录。 */
 export function revealEntry(sandbox: unknown, rel: unknown): void {
   const raw = String(rel ?? "").trim();
@@ -429,7 +361,6 @@ export function revealEntry(sandbox: unknown, rel: unknown): void {
     throw new SandboxError("打开资源管理器失败：" + (e as Error).message);
   }
 }
-
 /** 定位 VS Code 的 code 命令（PATH 优先，其次常见安装目录）。 */
 function findVscodeCli(): string {
   const cmd = process.platform === "win32" ? "where" : "which";
@@ -441,17 +372,13 @@ function findVscodeCli(): string {
   const la = process.env.LOCALAPPDATA ?? "";
   const pf = process.env.ProgramFiles ?? "";
   const pf86 = process.env["ProgramFiles(x86)"] ?? "";
-  for (const base of [
-    join(la, "Programs", "Microsoft VS Code"),
-    join(pf, "Microsoft VS Code"),
-    join(pf86, "Microsoft VS Code"),
-  ]) {
+  for (const base of [join(la, "Programs", "Microsoft VS Code"), join(pf, "Microsoft VS Code"),
+    join(pf86, "Microsoft VS Code"), ]) {
     const p = join(base, "bin", "code.cmd");
     if (existsSync(p)) return p;
   }
   return "";
 }
-
 /** 用 VS Code 打开沙箱或其中某个文件。 */
 export function openInVscode(sandbox: unknown, rel: unknown): void {
   const raw = String(rel ?? "").trim();
@@ -473,23 +400,15 @@ export function openInVscode(sandbox: unknown, rel: unknown): void {
     }
   }
 }
-
 // ---------------- 按 hunk 撤销 ----------------
-
 /** 按原文件的换行符切行：写回时不要把 CRLF 偷偷变成 LF。 */
 function splitKeep(text: string): [string[], string] {
   if (text.includes("\r\n")) return [text.split("\r\n"), "\r\n"];
   if (text.includes("\r")) return [text.split("\r"), "\r"];
   return [text.split("\n"), "\n"];
 }
-
 /** 把选中的 hunk 恢复成改动前的内容；返回 [新文本, 错误说明]。 */
-export function revertHunks(
-  oldText: string,
-  newText: string,
-  indices: number[],
-  context = 3,
-): [string, string] {
+export function revertHunks(oldText: string, newText: string, indices: number[], context = 3,): [string, string] {
   const d = buildDiff(oldText, newText, context, false);
   const hunks = d.hunks as unknown as Array<Record<string, unknown>>;
   const [lines, nl] = splitKeep(newText);
@@ -500,9 +419,7 @@ export function revertHunks(
     const start = Math.max(0, (Number(h["new_start"] ?? 1) || 1) - 1);
     const want = (h["new"] as string[]) ?? [];
     const cur = lines.slice(start, start + want.length);
-    if (JSON.stringify(cur) !== JSON.stringify(want)) {
-      return ["", "这一段内容已经变化，请刷新审阅视图后重试"];
-    }
+    if (JSON.stringify(cur) !== JSON.stringify(want)) return ["", "这一段内容已经变化，请刷新审阅视图后重试"];
     picked.push([start, want.length, (h["old"] as string[]) ?? []]);
   }
   if (!picked.length) return ["", "没有可撤销的改动段"];
@@ -511,6 +428,5 @@ export function revertHunks(
   }
   return [lines.join(nl), ""];
 }
-
 // 撤销后需要刷新目录树；用注册回调避免 undoStore ↔ fsApi 的模块循环依赖
 bindTreeInvalidator(() => invalidateTree());

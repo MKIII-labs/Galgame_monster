@@ -6,7 +6,6 @@ const OBSERVE_SOURCE_LABEL = {
 let observeDays = 7;
 let observeSubject = '';
 let observeTopic = '';
-
 function observeTime(sec) {
   const t = Number(sec || 0);
   if (!t) return '—';
@@ -14,11 +13,9 @@ function observeTime(sec) {
   const pad = (n) => String(n).padStart(2, '0');
   return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
-
 function observeSourceName(src) {
   return OBSERVE_SOURCE_LABEL[src] || src || '对话';
 }
-
 function observeValueText(raw) {
   let v = raw;
   if (typeof raw === 'string') {
@@ -32,13 +29,11 @@ function observeValueText(raw) {
   if (v.note) parts.push(String(v.note));
   return parts.join(' · ');
 }
-
 /* 面板现在挂在「功能大厅」里（见 web/hall-observe.js），不再有独立弹窗。 */
 async function observeSetDays(days) {
   if (days) observeDays = days;
   await loadObserve();
 }
-
 async function loadObserve() {
   const cardsBox = $('#observe-cards');
   if (!cardsBox) return;            // 已离开大厅卡片：没有可渲染的容器
@@ -59,18 +54,11 @@ async function loadObserve() {
     $('#observe-groups').innerHTML = '<p class="observe-empty">加载失败：' + escapeHtml(String(e)) + '</p>';
   }
 }
-
 function renderObserve(data) {
-  const cards = [
-    ['记录总数', fmtNum(data.count)],
-    ['已判正确率', data.accuracy == null ? '—' : data.accuracy + '%'],
-    ['覆盖主题', fmtNum((data.groups || []).length)],
-    ['最近记录', observeTime(data.last)],
-  ];
-  $('#observe-cards').innerHTML = cards.map(([l, v]) =>
-    '<div class="usage-card"><div class="uc-label">' + l + '</div>' +
+  const cards = [['记录总数', fmtNum(data.count)], ['已判正确率', data.accuracy == null ? '—' : data.accuracy + '%'],
+    ['覆盖主题', fmtNum((data.groups || []).length)], ['最近记录', observeTime(data.last)], ];
+  $('#observe-cards').innerHTML = cards.map(([l, v]) => '<div class="usage-card"><div class="uc-label">' + l + '</div>' +
     '<div class="uc-value">' + v + '</div></div>').join('');
-
   const groups = data.groups || [];
   $('#observe-groups').innerHTML = groups.length
     ? groups.map((g) => {
@@ -78,12 +66,10 @@ function renderObserve(data) {
       const rate = g.accuracy == null ? '未判定' : '正确率 ' + g.accuracy + '%';
       return '<button type="button" class="observe-group" data-subject="' +
         escapeHtml(g.subject || '') + '" data-topic="' + escapeHtml(g.topic || '') + '">' +
-        '<span class="og-name">' + escapeHtml(name) + '</span>' +
-        '<span class="og-meta">' + g.attempts + ' 次 · ' + rate +
+        '<span class="og-name">' + escapeHtml(name) + '</span>' + '<span class="og-meta">' + g.attempts + ' 次 · ' + rate +
         ' · ' + observeTime(g.last) + '</span></button>';
     }).join('')
     : '<p class="observe-empty">近 ' + data.days + ' 天没有观测记录</p>';
-
   const items = data.items || [];
   $('#observe-items').innerHTML = items.length
     ? items.map((r) => {
@@ -97,17 +83,14 @@ function renderObserve(data) {
       } catch (e) { /* value 不是 JSON 就不显示判定 */ }
       const meta = observeValueText(r.value);
       const evidence = String(r.evidence || '').replace(/\s+/g, ' ').trim();
-      return '<div class="observe-item">' +
-        '<div class="oi-head"><span class="oi-name">' + escapeHtml(name) + '</span>' +
+      return '<div class="observe-item">' + '<div class="oi-head"><span class="oi-name">' + escapeHtml(name) + '</span>' +
         '<span class="oi-time">' + observeTime(r.created_at) + '</span></div>' +
         '<div class="oi-meta"><span class="oi-tag">' + escapeHtml(observeSourceName(r.source)) + '</span>' +
         mark + (meta ? '<span class="oi-value">' + escapeHtml(meta) + '</span>' : '') + '</div>' +
-        (evidence ? '<div class="oi-evidence">' + escapeHtml(evidence.slice(0, 240)) + '</div>' : '') +
-        '</div>';
+        (evidence ? '<div class="oi-evidence">' + escapeHtml(evidence.slice(0, 240)) + '</div>' : '') + '</div>';
     }).join('')
     : '<p class="observe-empty">没有明细</p>';
 }
-
 document.addEventListener('click', (e) => {
   const g = e.target.closest ? e.target.closest('.observe-group') : null;
   if (!g) return;

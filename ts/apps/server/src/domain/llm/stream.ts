@@ -11,32 +11,15 @@ import type { ToolCall } from "../agent/calls.ts";
 import { normalizeCall, parseCalls } from "../agent/calls.ts";
 import { ToolExtractor } from "../agent/memoryExtractor.ts";
 import {
-  anthropicBody,
-  anthropicHeaders,
-  anthropicToolEvent,
-  anthropicUrl,
-  delta as anthropicDelta,
-  isDone as anthropicIsDone,
-  upstreamJson,
-  usageOf,
+  anthropicBody, anthropicHeaders, anthropicToolEvent, anthropicUrl, delta as anthropicDelta, isDone as anthropicIsDone,
+  upstreamJson, mergeUsageInfo,
 } from "./providers.ts";
 import {
-  detailMessage,
-  errorMessage,
-  extractBareCalls,
-  httpFailure,
-  looksLikeBilling,
-  looksLikeContextOverflow,
-  looksLikeRateLimit,
-  parseRetryAfter,
-  pseudoCallTagged,
-  shortError,
-  stripControlMarkers,
+  detailMessage, errorMessage, extractBareCalls, httpFailure, looksLikeBilling, looksLikeContextOverflow,
+  looksLikeRateLimit, parseRetryAfter, pseudoCallTagged, shortError, stripControlMarkers,
 } from "./text.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 class BillingError extends Error {}
 class UpstreamError extends Error {
   state: string;
@@ -47,7 +30,6 @@ class UpstreamError extends Error {
     this.retryAfter = Math.max(0, Math.trunc(retryAfter || 0));
   }
 }
-
 interface StreamOpts {
   think?: Dict | null;
   shouldStop?: () => boolean;
@@ -62,7 +44,6 @@ interface StreamOpts {
   temperature?: number | null;
   onToolReady?: (call: ToolCall) => void;
 }
-
 interface StreamResult {
   visible: string;
   tool_block: string;
@@ -82,37 +63,25 @@ interface StreamResult {
   diag: Dict;
   stopped: boolean;
 }
-
 interface NativeSlot {
   id: string;
   name: string;
   arguments: string;
 }
-
 const EARLY_READY_MAX = 200_000;
-
 function nowSec(): number {
   return performance.now() / 1000;
 }
-
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-export async function streamChat(
-  apiKey: string,
-  apiUrl: string,
-  apiModel: string,
-  messages: unknown,
-  opts: StreamOpts = {},
+export async function streamChat(apiKey: string, apiUrl: string, apiModel: string, messages: unknown, opts: StreamOpts = {},
 ): Promise<StreamResult> {
   const emit = opts.emit ?? (() => {});
   const onVisible = opts.onVisible ?? (() => {});
   const cfg = loadConfig();
-
   let idleTimeout = opts.idleTimeout ?? Number(cfg["chat_stream_idle_timeout"] || 0);
   if (!Number.isFinite(idleTimeout)) idleTimeout = 0;
   let stallTimeout = opts.stallTimeout ?? Number(cfg["chat_stream_stall_timeout"] || 0);
   if (!Number.isFinite(stallTimeout)) stallTimeout = 0;
-
   const tReq = nowSec();
   emit({ type: "model_wait", timeout: Math.trunc(idleTimeout || 0), model: apiModel });
   let tData = tReq;
@@ -121,12 +90,8 @@ export async function streamChat(
   let tHeaders: number | null = null;
   let tFirstData: number | null = null;
   let tLine: number | null = null;
-
   const req: Dict = {
-    model: apiModel,
-    messages,
-    stream: true,
-    stream_options: { include_usage: true },
+    model: apiModel, messages, stream: true, stream_options: { include_usage: true },
   };
   const mt = Math.trunc(Number(opts.maxTokens) || 0);
   if (mt > 0) req["max_tokens"] = mt;
@@ -135,7 +100,6 @@ export async function streamChat(
     if (Number.isFinite(t)) req["temperature"] = t;
   }
   if (opts.think) Object.assign(req, opts.think);
-
   const headers: Record<string, string> = {
     Authorization: `Bearer ${apiKey}`,
     "Content-Type": "application/json; charset=utf-8",
@@ -144,22 +108,16 @@ export async function streamChat(
   const cacheOn = cfg["anthropic_cache"] !== false;
   const allowTool = opts.allowTool ?? true;
   const tools = opts.tools ?? null;
-
   const controller = new AbortController();
   let abortReason: "stopped" | "idle" | "timeout" | null = null;
-
   async function post(withTools: boolean): Promise<Response> {
     let url: string;
     let body: Dict;
     let hdrs: Record<string, string>;
     if (kind === "anthropic") {
       body = anthropicBody(apiModel, messages, {
-        max_tokens: mt,
-        think: opts.think,
-        stream: true,
-        tools: withTools ? tools : null,
-        temperature: opts.temperature ?? null,
-        cache: cacheOn,
+        max_tokens: mt, think: opts.think, stream: true, tools: withTools ? tools : null,
+        temperature: opts.temperature ?? null, cache: cacheOn,
       });
       url = anthropicUrl(apiUrl);
       hdrs = anthropicHeaders(apiKey);
@@ -173,10 +131,7 @@ export async function streamChat(
       hdrs = headers;
     }
     const res = await fetch(url, {
-      method: "POST",
-      headers: hdrs,
-      body: upstreamJson(body),
-      signal: controller.signal,
+      method: "POST", headers: hdrs, body: upstreamJson(body), signal: controller.signal,
     });
     if (!res.ok) {
       const status = res.status;
@@ -202,18 +157,52 @@ export async function streamChat(
         throw err;
       }
       if (status === 400 && looksLikeContextOverflow(detail)) {
-        throw new UpstreamError(
-          "context",
-          "🧹 上下文超出模型窗口（上游 400）。请先压缩历史，"
-          + "或在「设置 → 上下文与压缩」里把上限调回真实窗口，让程序提前压缩。",
-        );
+        throw new UpstreamError("context", "🧹 上下文超出模型窗口（上游 400）。请先压缩历史，"
+          + "或在「设置 → 上下文与压缩」里把上限调回真实窗口，让程序提前压缩。",);
       }
       const [state, msg] = httpFailure(status, detailRaw);
       throw new UpstreamError(state, msg, retryAfter);
     }
     return res;
   }
-
+  const idleErrorText = (): string => `上游 ${Math.trunc(idleTimeout)} 秒没有任何响应数据，已中止本轮`
+    + "（设置 chat_stream_idle_timeout 可调，0 = 不限）";
+  /* 等响应头期间同样受 stop / idle 看门狗约束：
+     以前超时检查只在拿到响应头后的读循环里，上游挂起时既停不了也不会超时；
+     而且 tData 从请求发出前计，响应头慢于 idleTimeout 会在读到第一片前被误杀。 */
+  async function postWatched(withTools: boolean): Promise<Response> {
+    if (opts.shouldStop && opts.shouldStop()) {
+      abortReason = "stopped";
+      throw new Error("__stopped__");
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const startedAt = nowSec();
+    const guard = new Promise<never>((_, reject) => {
+      const tick = (): void => {
+        if (opts.shouldStop && opts.shouldStop()) {
+          abortReason = "stopped";
+          controller.abort();
+          reject(new Error("__stopped__"));
+          return;
+        }
+        if (idleTimeout > 0 && nowSec() - startedAt >= idleTimeout) {
+          abortReason = "idle";
+          streamEnd = "idle";
+          controller.abort();
+          emit({ type: "error", message: idleErrorText() });
+          reject(new Error("__idle__"));
+          return;
+        }
+        timer = setTimeout(tick, 200);
+      };
+      timer = setTimeout(tick, 200);
+    });
+    try {
+      return await Promise.race([post(withTools), guard]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   let reasoning: string[] = [];
   let usageInfo: Dict = {};
   let finishReason: string | null = null;
@@ -226,7 +215,6 @@ export async function streamChat(
   const toolMx = allowTool ? ToolExtractor() : null;
   let sent = 0;
   let statusCode = 0;
-
   const readySent = new Set<number>();
   const slotReady = (slot: NativeSlot | undefined): boolean => {
     const raw = String(slot?.arguments ?? "");
@@ -257,7 +245,6 @@ export async function streamChat(
       }
     }
   };
-
   let nData = 0;
   let nOther = 0;
   let nBytes = 0;
@@ -268,7 +255,6 @@ export async function streamChat(
   const emptySamples: string[] = [];
   let tToolEmit = -1e9;
   let lastToolBytes = 0;
-
   const emitToolStream = (): void => {
     const total = [...nativeCalls.values()].reduce((n, s) => n + s.arguments.length, 0);
     const now = nowSec();
@@ -279,7 +265,6 @@ export async function streamChat(
       lastToolBytes = total;
     }
   };
-
   const handleLine = (rawLine: string): void => {
     const line = rawLine.replace(/\r$/, "").trim();
     tLine = nowSec();
@@ -306,7 +291,6 @@ export async function streamChat(
       return;
     }
     if (!isDict(obj)) return;
-
     if (obj["error"] !== null && obj["error"] !== undefined) {
       const msg = errorMessage(obj["error"]);
       if (looksLikeBilling(msg)) {
@@ -324,11 +308,9 @@ export async function streamChat(
       }
       return;
     }
-
     let rPiece = "";
     let piece = "";
     let meaningful = false;
-
     if (kind === "anthropic") {
       if (anthropicIsDone(obj)) {
         sawDone = true;
@@ -341,9 +323,7 @@ export async function streamChat(
         const ti = Number(tev["index"] ?? 0) || 0;
         if (tk === "start") {
           nativeCalls.set(ti, {
-            id: String(tev["id"] ?? ""),
-            name: String(tev["name"] ?? ""),
-            arguments: "",
+            id: String(tev["id"] ?? ""), name: String(tev["name"] ?? ""), arguments: "",
           });
           meaningful = true;
         } else if (tk === "delta") {
@@ -351,9 +331,7 @@ export async function streamChat(
           nativeCalls.get(ti)!.arguments += String(tev["json"] ?? "");
           meaningful = true;
         }
-        if (tk === "start" || tk === "delta") {
-          emitToolStream();
-        }
+        if (tk === "start" || tk === "delta") emitToolStream();
         if (tk === "start" || tk === "delta" || tk === "stop") {
           if (meaningful) {
             nMeaningful++;
@@ -372,8 +350,8 @@ export async function streamChat(
       rPiece = d[1] || "";
       if (d[2]) finishReason = d[2];
       if (d[3]) {
-        const u = usageOf(d[3]);
-        if (Object.keys(u).length) usageInfo = u;
+        // message_start 带 input/cache，message_delta 只带 output_tokens：按字段合并而不是整体覆盖
+        usageInfo = mergeUsageInfo(usageInfo, d[3]);
       }
       meaningful = Boolean(d[2] || rPiece || piece);
     } else {
@@ -407,8 +385,7 @@ export async function streamChat(
         if (fn["name"]) slot.name = String(fn["name"]);
         if (fn["arguments"]) {
           slot.arguments += String(fn["arguments"]);
-          if (slot.arguments.length <= EARLY_READY_MAX
-              && String(fn["arguments"]).replace(/\s+$/, "").endsWith("}")
+          if (slot.arguments.length <= EARLY_READY_MAX && String(fn["arguments"]).replace(/\s+$/, "").endsWith("}")
               && slotReady(slot)) {
             flushReady();
           }
@@ -422,7 +399,6 @@ export async function streamChat(
       rPiece = typeof rp === "string" ? rp : "";
       piece = String(deltaObj["content"] ?? "");
     }
-
     if (meaningful) {
       nMeaningful++;
       tProgress = nowSec();
@@ -446,24 +422,24 @@ export async function streamChat(
       }
     }
   };
-
   try {
     let res: Response;
     try {
-      res = await post(Boolean(tools));
+      res = await postWatched(Boolean(tools));
     } catch (err) {
       if (err instanceof UpstreamError && err.state === "__tools_rejected__") {
         // 与 Python 一致：先标记降级，再发第二次（第二次失败也要保留这个标记）
         nativeFellBack = true;
-        res = await post(false);
+        res = await postWatched(false);
       } else {
         throw err;
       }
     }
     tHeaders = nowSec();
+    // 等响应头的时间单独计；首片数据从响应头到达后重新起表，避免头慢被误判 idle
+    tData = tHeaders;
     statusCode = res.status;
     emit({ type: "model_ready", status: statusCode });
-
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let buf = "";
@@ -483,11 +459,7 @@ export async function streamChat(
         abortReason = "idle";
         streamEnd = "idle";
         controller.abort();
-        emit({
-          type: "error",
-          message: `上游 ${Math.trunc(idleTimeout)} 秒没有任何响应数据，已中止本轮`
-            + "（设置 chat_stream_idle_timeout 可调，0 = 不限）",
-        });
+        emit({ type: "error", message: idleErrorText() });
         break;
       }
       let stallCap = stallTimeout;
@@ -508,14 +480,10 @@ export async function streamChat(
         emit({ type: "error", message: msg });
         break;
       }
-
       if (!pendingRead) {
         pendingRead = reader.read().catch(() => ({ done: true, value: undefined }));
       }
-      const raced = await Promise.race([
-        pendingRead,
-        sleep(200).then(() => null),
-      ]);
+      const raced = await Promise.race([pendingRead, sleep(200).then(() => null), ]);
       if (raced === null) continue;
       pendingRead = null;
       if (raced.done) {
@@ -548,8 +516,9 @@ export async function streamChat(
       streamEnd = err.state;
       retryAfter = Math.trunc(err.retryAfter || 0);
       emit({ type: "error", message: err.message });
-    } else if (controller.signal.aborted) {
+    } else if (controller.signal.aborted || abortReason) {
       if (abortReason === "stopped") streamEnd = "stopped";
+      else if (abortReason === "idle") streamEnd = "idle";
       else {
         streamEnd = "timeout";
         emit({ type: "error", message: "上游长时间没有返回数据，请求超时" });
@@ -568,7 +537,6 @@ export async function streamChat(
       }
     }
   }
-
   // ---- 收尾：原生调用收敛 + 文本协议块处理 ----
   const nativeParsed: ToolCall[] = [];
   for (const idx of [...nativeCalls.keys()].sort((a, b) => a - b)) {
@@ -580,7 +548,6 @@ export async function streamChat(
       nativeParsed.push(call);
     }
   }
-
   let toolBlock = "";
   let toolCalls: ToolCall[] = [];
   const textToolsOk = !tools || nativeFellBack;
@@ -621,8 +588,7 @@ export async function streamChat(
   if (nativeParsed.length) toolCalls = nativeParsed;
   const rawVisible = visibleParts.join("");
   const pseudoToolTag = new RegExp(
-    "<\\s*/?\\s*(?:tool|tool_calls?|tool\\s+calls|tool调用|parameter|invoke|function_calls)(?:\\s[^<>]{0,60})?\\s*/?>",
-    "i",
+    "<\\s*/?\\s*(?:tool|tool_calls?|tool\\s+calls|tool调用|parameter|invoke|function_calls)(?:\\s[^<>]{0,60})?\\s*/?>", "i",
   ).test(rawVisible) || droppedTextCalls;
   const visFinal = stripControlMarkers(rawVisible);
   if (visFinal !== rawVisible) {
@@ -635,51 +601,29 @@ export async function streamChat(
     toolCalls = [];
     nativeParsed.length = 0;
   }
-  if (streamEnd === "done"
-      && !visFinal.trim()
+  if (streamEnd === "done" && !visFinal.trim()
       && !toolCalls.length && !toolBlock && !reasonFinal.trim()) {
     streamEnd = "empty";
   }
-
   const diag: Dict = {
-    status: statusCode,
-    headers_ms: tHeaders ? Math.trunc((tHeaders - tReq) * 1000) : null,
-    first_data_ms: tFirstData ? Math.trunc((tFirstData - tReq) * 1000) : null,
-    data_lines: nData,
-    other_lines: nOther,
-    bytes: nBytes,
-    meaningful_lines: nMeaningful,
-    empty_lines: nEmpty,
-    reasoning_chars: nReasonChars,
-    content_chars: nContentChars,
-    tool_names: [...nativeCalls.values()].map((s) => s.name).filter(Boolean),
+    status: statusCode, headers_ms: tHeaders ? Math.trunc((tHeaders - tReq) * 1000) : null,
+    first_data_ms: tFirstData ? Math.trunc((tFirstData - tReq) * 1000) : null, data_lines: nData, other_lines: nOther,
+    bytes: nBytes, meaningful_lines: nMeaningful, empty_lines: nEmpty, reasoning_chars: nReasonChars,
+    content_chars: nContentChars, tool_names: [...nativeCalls.values()].map((s) => s.name).filter(Boolean),
     tool_arg_bytes: [...nativeCalls.values()].reduce((n, s) => n + s.arguments.length, 0),
     last_line_age_ms: tLine ? Math.trunc((nowSec() - tLine) * 1000) : null,
     last_progress_age_ms: Math.trunc((nowSec() - tProgress) * 1000),
     samples: nMeaningful === 0 || streamEnd === "idle" ? emptySamples.slice(0, 2) : [],
   };
-
   return {
-    visible: visFinal,
-    tool_block: toolBlock,
-    tool_calls: toolCalls,
-    tool_closed: toolMx ? Boolean(toolMx.closed) : true,
-    native_tools: Boolean(nativeParsed.length),
-    native_fallback: nativeFellBack,
-    pseudo_tool_tag: pseudoToolTag,
-    pseudo_call: pseudoCallTagged(rawVisible),
-    failed: failedStream,
-    reasoning: reasonFinal,
-    usage: usageInfo,
-    finish_reason: finishReason,
-    stream_state: streamEnd || "eof",
-    retry_after: retryAfter,
-    first_ms: tFirst ? Math.trunc((tFirst - tReq) * 1000) : null,
-    diag,
+    visible: visFinal, tool_block: toolBlock, tool_calls: toolCalls, tool_closed: toolMx ? Boolean(toolMx.closed) : true,
+    native_tools: Boolean(nativeParsed.length), native_fallback: nativeFellBack, pseudo_tool_tag: pseudoToolTag,
+    pseudo_call: pseudoCallTagged(rawVisible), failed: failedStream, reasoning: reasonFinal, usage: usageInfo,
+    finish_reason: finishReason, stream_state: streamEnd || "eof", retry_after: retryAfter,
+    first_ms: tFirst ? Math.trunc((tFirst - tReq) * 1000) : null, diag,
     stopped: Boolean(opts.shouldStop && opts.shouldStop()),
   };
 }
-
 /** 文本协议块 → 调用列表（与 Python 的 agent.parse_calls 一致）。 */
 function normalizeCallList(block: string): ToolCall[] {
   return parseCalls(block);

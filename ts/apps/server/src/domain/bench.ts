@@ -11,9 +11,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface BenchTask {
   id: string;
   kind: "bench" | "coding";
@@ -27,7 +25,6 @@ interface BenchTask {
   test?: string[];
   solution?: Record<string, string>;
 }
-
 function readJson(path: string): Dict {
   try {
     const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -36,7 +33,6 @@ function readJson(path: string): Dict {
     return {};
   }
 }
-
 /** 仓库根目录：从本模块往上 5 级（domain → src → server → apps → ts → 仓库根）。 */
 export function repoRoot(): string {
   const fromModule = resolve(import.meta.dir ?? process.cwd(), "../../../../..");
@@ -45,7 +41,6 @@ export function repoRoot(): string {
   if (existsSync(join(cwd, "resources", "eval", "bench_tasks.json"))) return cwd;
   return resolve(cwd, "..");
 }
-
 /** 加载 bench + coding 两类任务；夹具路径统一成绝对路径。 */
 export function loadTasks(root = repoRoot()): BenchTask[] {
   const out: BenchTask[] = [];
@@ -55,14 +50,9 @@ export function loadTasks(root = repoRoot()): BenchTask[] {
     if (!isDict(raw)) continue;
     const fixture = String(raw["fixture"] ?? "");
     out.push({
-      id: String(raw["id"] ?? ""),
-      kind: "bench",
-      title: String(raw["title"] ?? ""),
-      prompt: String(raw["prompt"] ?? ""),
-      fixture: join(root, "resources", "eval", "fixtures", fixture),
-      max_turns: Number(raw["max_turns"] ?? 12) || 12,
-      timeout: Number(raw["timeout"] ?? 300) || 300,
-      expect: isDict(raw["expect"]) ? raw["expect"] : {},
+      id: String(raw["id"] ?? ""), kind: "bench", title: String(raw["title"] ?? ""), prompt: String(raw["prompt"] ?? ""),
+      fixture: join(root, "resources", "eval", "fixtures", fixture), max_turns: Number(raw["max_turns"] ?? 12) || 12,
+      timeout: Number(raw["timeout"] ?? 300) || 300, expect: isDict(raw["expect"]) ? raw["expect"] : {},
     });
   }
   const codingDir = join(root, "evals", "coding", "tasks");
@@ -78,14 +68,9 @@ export function loadTasks(root = repoRoot()): BenchTask[] {
     const fixture = String(raw["fixture"] ?? "");
     const expect = isDict(raw["expect"]) ? raw["expect"] : {};
     out.push({
-      id: String(raw["name"]),
-      kind: "coding",
-      title: String(raw["name"]),
-      prompt: String(raw["prompt"] ?? ""),
-      fixture: resolve(join(codingDir, "..", fixture)),
-      max_turns: Number(raw["max_turns"] ?? 12) || 12,
-      timeout: Number(raw["timeout"] ?? 300) || 300,
-      expect,
+      id: String(raw["name"]), kind: "coding", title: String(raw["name"]), prompt: String(raw["prompt"] ?? ""),
+      fixture: resolve(join(codingDir, "..", fixture)), max_turns: Number(raw["max_turns"] ?? 12) || 12,
+      timeout: Number(raw["timeout"] ?? 300) || 300, expect,
       test: Array.isArray(raw["test"]) ? (raw["test"] as unknown[]).map(String) : undefined,
       solution: isDict(raw["solution_files"])
         ? raw["solution_files"] as Record<string, string> : undefined,
@@ -93,7 +78,6 @@ export function loadTasks(root = repoRoot()): BenchTask[] {
   }
   return out;
 }
-
 /** dry-run：任务字段与夹具是否齐全。返回错误列表。 */
 export function validateTasks(tasks: BenchTask[]): string[] {
   const errs: string[] = [];
@@ -114,7 +98,6 @@ export function validateTasks(tasks: BenchTask[]): string[] {
   }
   return errs;
 }
-
 function readText(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -122,7 +105,6 @@ function readText(path: string): string {
     return "";
   }
 }
-
 function fileCheck(base: string, spec: Dict): { name: string; ok: boolean; detail: string } {
   const rel = String(spec["path"] ?? "");
   const path = join(base, rel);
@@ -155,7 +137,6 @@ function fileCheck(base: string, spec: Dict): { name: string; ok: boolean; detai
   }
   return { name, ok: true, detail: "" };
 }
-
 function commandCheck(base: string, spec: Dict): { name: string; ok: boolean; detail: string } {
   const argv = Array.isArray(spec["argv"]) ? (spec["argv"] as unknown[]).map(String) : [];
   const name = "command:" + argv.join(" ");
@@ -170,7 +151,6 @@ function commandCheck(base: string, spec: Dict): { name: string; ok: boolean; de
   const tail = String(r.stdout || r.stderr || "").trim().slice(-400);
   return { name, ok, detail: ok ? "" : `退出码 ${code}（期望 ${want}）${tail ? "：" + tail : ""}` };
 }
-
 function toolCheck(spec: Dict, toolCalls: string[]): { name: string; ok: boolean; detail: string } {
   const min = Math.max(0, Number(spec["min"] ?? 1) || 0);
   const requireAll = Array.isArray(spec["require"]) ? (spec["require"] as unknown[]).map(String) : [];
@@ -185,7 +165,6 @@ function toolCheck(spec: Dict, toolCalls: string[]): { name: string; ok: boolean
   }
   return { name: "tools", ok: true, detail: "" };
 }
-
 /** 对比夹具与产物，得到新增 / 修改 / 删除的文件（相对路径）。 */
 function diffFiles(fixture: string, sandbox: string): { changed: string[]; removed: string[] } {
   const changed: string[] = [];
@@ -215,10 +194,8 @@ function diffFiles(fixture: string, sandbox: string): { changed: string[]; remov
   walk(fixture, "");
   return { changed, removed };
 }
-
 /** 检查一个已完成任务的沙箱产物。toolCalls 是本轮实际调用过的工具名。 */
-export function checkSandbox(
-  task: BenchTask, sandbox: string, toolCalls: string[],
+export function checkSandbox(task: BenchTask, sandbox: string, toolCalls: string[],
 ): { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string }> } {
   const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
   const files = Array.isArray(task.expect["files"]) ? task.expect["files"] : [];

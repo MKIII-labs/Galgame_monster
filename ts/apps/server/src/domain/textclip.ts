@@ -10,7 +10,6 @@
  * 放在服务端本地模块而不是 @gm/shared：providers.ts 会在单测里被直接 import，
  * 走 shared 的 index 会提前固定 DATA_DIR，破坏依赖临时数据目录的用例。
  */
-
 /** 按长度截断，但不把 UTF-16 代理对切开。 */
 export function clipText(text: unknown, max: number, suffix = ""): string {
   const s = String(text ?? "");
@@ -22,7 +21,6 @@ export function clipText(text: unknown, max: number, suffix = ""): string {
   if (c >= 0xd800 && c <= 0xdbff) end -= 1;
   return s.slice(0, end) + suffix;
 }
-
 /** 把落单的代理项替换成 U+FFFD；配对的代理项原样保留。 */
 export function stripLoneSurrogates(text: unknown): string {
   const s = String(text ?? "");

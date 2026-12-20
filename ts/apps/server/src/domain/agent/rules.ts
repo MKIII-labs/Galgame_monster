@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { cleanSandbox } from "../agent.ts";
 import { isFile } from "@gm/shared/util";
-
 export interface RuleSet {
   allow: string[];
   ask: string[];
@@ -15,31 +14,23 @@ export interface RuleSet {
   commands: { allow: string[]; ask: string[]; deny: string[] };
   tools: { allow: string[]; ask: string[]; deny: string[] };
 }
-
 type Dict = Record<string, unknown>;
-
 const RULES_REL = ".gm/agent-rules.json";
-
 export function rulesPath(sandbox: unknown): string {
   const root = cleanSandbox(sandbox);
   return root ? join(root, ...RULES_REL.split("/")) : "";
 }
-
 /** 全局规则文件：写在 data/ 下，对所有项目生效。 */
 export function globalRulesPath(): string {
   return join(DATA_DIR, "agent-rules.json");
 }
-
 function strList(v: unknown): string[] {
   const arr = typeof v === "string" ? [v] : Array.isArray(v) ? v : [];
   return arr.map((x) => String(x).trim()).filter(Boolean);
 }
-
 function readRulesFile(path: string): [RuleSet, string] {
   const empty = (): RuleSet => ({
-    allow: [], ask: [], deny: [],
-    commands: { allow: [], ask: [], deny: [] },
-    tools: { allow: [], ask: [], deny: [] },
+    allow: [], ask: [], deny: [], commands: { allow: [], ask: [], deny: [] }, tools: { allow: [], ask: [], deny: [] },
   });
   if (!path || !isFile(path)) return [empty(), ""];
   let raw: unknown;
@@ -48,9 +39,7 @@ function readRulesFile(path: string): [RuleSet, string] {
   } catch (err) {
     return [empty(), `规则文件无法解析：${(err as Error).message}`];
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return [empty(), "规则文件必须是 JSON 对象（allow / ask / deny 三个数组）"];
-  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [empty(), "规则文件必须是 JSON 对象（allow / ask / deny 三个数组）"];
   const row = raw as Dict;
   const out = empty();
   for (const key of ["allow", "ask", "deny"] as const) {
@@ -71,46 +60,34 @@ function readRulesFile(path: string): [RuleSet, string] {
   }
   return [out, ""];
 }
-
 /** 读项目级规则文件（.gm/agent-rules.json）。 */
 export function loadRules(sandbox: unknown): [RuleSet, string] {
   return readRulesFile(rulesPath(sandbox));
 }
-
 /** 读全局规则文件（data/agent-rules.json）。 */
 export function loadGlobalRules(): [RuleSet, string] {
   return readRulesFile(globalRulesPath());
 }
-
 /** 沙箱项目级规则 + data/ 全局规则合并（deny > ask > allow 由匹配方决定）。 */
 export function loadEffectiveRules(sandbox: unknown): [RuleSet, string] {
   const [proj, perr] = loadRules(sandbox);
   const [glob, gerr] = loadGlobalRules();
   if (perr || gerr) {
     return [{
-      allow: [], ask: [], deny: [],
-      commands: { allow: [], ask: [], deny: [] },
-      tools: { allow: [], ask: [], deny: [] },
+      allow: [], ask: [], deny: [], commands: { allow: [], ask: [], deny: [] }, tools: { allow: [], ask: [], deny: [] },
     }, perr || gerr];
   }
   const out: RuleSet = {
-    allow: [...glob.allow, ...proj.allow],
-    ask: [...glob.ask, ...proj.ask],
-    deny: [...glob.deny, ...proj.deny],
-    commands: {
-      allow: [...glob.commands.allow, ...proj.commands.allow],
-      ask: [...glob.commands.ask, ...proj.commands.ask],
+    allow: [...glob.allow, ...proj.allow], ask: [...glob.ask, ...proj.ask], deny: [...glob.deny, ...proj.deny], commands: {
+      allow: [...glob.commands.allow, ...proj.commands.allow], ask: [...glob.commands.ask, ...proj.commands.ask],
       deny: [...glob.commands.deny, ...proj.commands.deny],
-    },
-    tools: {
-      allow: [...glob.tools.allow, ...proj.tools.allow],
-      ask: [...glob.tools.ask, ...proj.tools.ask],
+    }, tools: {
+      allow: [...glob.tools.allow, ...proj.tools.allow], ask: [...glob.tools.ask, ...proj.tools.ask],
       deny: [...glob.tools.deny, ...proj.tools.deny],
     },
   };
   return [out, ""];
 }
-
 /** Python fnmatch.fnmatch 的等价实现（Windows 下两边都按小写比较）。 */
 export function fnmatch(name: string, pattern: string): boolean {
   let n = name;
@@ -145,7 +122,6 @@ export function fnmatch(name: string, pattern: string): boolean {
     return false;
   }
 }
-
 export function matchRules(rules: RuleSet, rels: string[]): [string, string] {
   for (const kind of ["deny", "ask", "allow"] as const) {
     for (const pat of rules[kind]) {

@@ -11,18 +11,14 @@ import { fnmatch, loadEffectiveRules, matchRules, rulesPath } from "./rules.ts";
 import { cleanSandbox } from "../agent.ts";
 import { realPath, resolvePath, SandboxError } from "./sandbox.ts";
 import {
-  cmdArgv, cmdKind, cmdPlan, cmdPlanUnrestricted, cleanCwd, dangerousGit, outsidePaths,
-  SHELL_DEFAULT,
+  cmdArgv, cmdKind, cmdPlan, cmdPlanUnrestricted, cleanCwd, dangerousGit, outsidePaths, SHELL_DEFAULT,
 } from "./exec.ts";
 import type { CmdPlan } from "./exec.ts";
 import { COMPUTER_TOOLS } from "./registry.ts";
 import { isSecretPath } from "./approval.ts";
 import { GIT_WRITE_TOOLS, WRITE_TOOLS } from "./toolMeta.ts";
-
 export { WRITE_TOOLS } from "./toolMeta.ts";
-
 type Dict = Record<string, unknown>;
-
 const APPROVAL_MODES = ["ask", "ai", "full", "custom"];
 const APPROVAL_DEFAULT = "ai";
 const APPROVAL_ALIASES: Record<string, string> = {
@@ -30,18 +26,15 @@ const APPROVAL_ALIASES: Record<string, string> = {
 };
 const APPROVAL_TIMEOUT = 600_000;
 // 写入 / Git 提交的分类统一由 toolMeta 维护（见 domain/agent/toolMeta.ts）
-
 export function normalizeApproval(mode: unknown): string {
   let m = String(mode ?? "").trim().toLowerCase();
   m = APPROVAL_ALIASES[m] ?? m;
   return APPROVAL_MODES.includes(m) ? m : APPROVAL_DEFAULT;
 }
-
 /** 覆盖类参数：1 / true / yes / on 都算开启。 */
 function truthyFlag(v: unknown): boolean {
   return ["1", "true", "yes", "on"].includes(String(v ?? "").trim().toLowerCase());
 }
-
 /** 写入工具最终覆盖的绝对路径（copy_file 的目标是 to，可能是目录）。 */
 function writeTargetAbs(sandbox: unknown, name: string, args: Dict): string {
   try {
@@ -50,7 +43,6 @@ function writeTargetAbs(sandbox: unknown, name: string, args: Dict): string {
     return "";
   }
 }
-
 /** 写入类工具在沙箱内的相对路径（给规则匹配用）。 */
 function writeRelPaths(sandbox: unknown, name: string, args: Dict): string[] {
   let keys: string[] = ["path"];
@@ -70,13 +62,8 @@ function writeRelPaths(sandbox: unknown, name: string, args: Dict): string[] {
   }
   return out;
 }
-
 /** 判断一次写入要不要先问用户：返回 [decision, reason]。 */export function judgeWrite(
-  sandbox: unknown,
-  name: string,
-  argsIn: unknown,
-  mode: unknown,
-): [string, string] {
+  sandbox: unknown, name: string, argsIn: unknown, mode: unknown,): [string, string] {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
     ? (argsIn as Dict) : {};
   const m = normalizeApproval(mode);
@@ -89,9 +76,7 @@ function writeRelPaths(sandbox: unknown, name: string, args: Dict): string[] {
   if (hit === "deny") return ["deny", "规则禁止：" + pat];
   if (hit === "ask") return ["ask", "规则要求确认：" + pat];
   if (hit === "allow") return ["allow", ""];
-  if (m === "custom") {
-    return ["ask", "自定义规则未覆盖：" + (rels[0] || name)];
-  }
+  if (m === "custom") return ["ask", "自定义规则未覆盖：" + (rels[0] || name)];
   // mode == "ai"：只拦高风险动作
   if (name === "delete_file") return ["ask", "删除不可撤销（回滚也可能因快照过期失效）"];
   if (name === "move_file") return ["ask", "移动 / 重命名会改变其他地方对它的引用"];
@@ -110,17 +95,12 @@ function writeRelPaths(sandbox: unknown, name: string, args: Dict): string[] {
   if (name === "copy_file" || name === "download_file") {
     if (truthyFlag(args["overwrite"])) {
       const p = writeTargetAbs(sandbox, name, args);
-      if (p && existsSync(p)) {
-        return ["ask", "会覆盖已有文件（overwrite=true），确认是否继续"];
-      }
+      if (p && existsSync(p)) return ["ask", "会覆盖已有文件（overwrite=true），确认是否继续"];
     }
   }
-  if (name === "recover_file" && !truthyFlag(args["dry_run"])) {
-    return ["ask", "恢复历史版本会覆盖当前文件，确认是否继续"];
-  }
+  if (name === "recover_file" && !truthyFlag(args["dry_run"])) return ["ask", "恢复历史版本会覆盖当前文件，确认是否继续"];
   return ["allow", ""];
 }
-
 /**
  * 命令规则：pattern 用 glob 匹配整条命令（如 "python -m pytest*"）。
  * 与 Python 一致，两边都先转小写。
@@ -134,20 +114,13 @@ function matchCommandRules(rules: { commands: { allow: string[]; ask: string[]; 
   }
   return ["", ""];
 }
-
 /**
  * 判断一条命令要不要先问用户：对齐 judge_command。
  * ai 档按风险判定：只读与普通命令直接放行，安装 / 联网 / 破坏性 Git 才问；
  * unrestricted（完全放权）跳过白名单 / 内联 / 管道限制，但高危 git 仍要问。
  */
-export function judgeCommand(
-  sandbox: unknown,
-  argsIn: unknown,
-  mode: unknown,
-  shellMode = SHELL_DEFAULT,
-  unrestricted = false,
-  interactive = true,
-): [string, string] {
+export function judgeCommand(sandbox: unknown, argsIn: unknown, mode: unknown, shellMode = SHELL_DEFAULT,
+  unrestricted = false, interactive = true,): [string, string] {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
     ? (argsIn as Dict) : {};
   const m = normalizeApproval(mode);
@@ -181,7 +154,6 @@ export function judgeCommand(
   if (kind === "high") return ["ask", "安装 / 联网 / 改仓库历史类命令，需人工确认"];
   return ["allow", ""];
 }
-
 /** 管道取「最危险那一段」：一段是 pip install，整条就该问。 */
 function worstKind(plan: CmdPlan): "readonly" | "normal" | "high" {
   let kind: "readonly" | "normal" | "high" = "readonly";
@@ -192,45 +164,31 @@ function worstKind(plan: CmdPlan): "readonly" | "normal" | "high" {
   }
   return kind;
 }
-
 // ---------------------------------------------------------------- 持久 shell
-
 /** 持久 shell 的自主度（对齐 Trae 的 AutoRunCommandsConfigV2 / command_policy）。 */
 const SHELL_AUTONOMY_MODES = ["ask", "whitelist", "auto"];
 const SHELL_AUTONOMY_DEFAULT = "whitelist";
-
 /** 内置只读白名单：glob 匹配「单段命令」（已按 ; | && 换行拆开）。 */
-const SHELL_ALLOW_DEFAULT = [
-  "dir", "dir *", "ls", "ls *", "gci", "gci *", "get-childitem*",
+const SHELL_ALLOW_DEFAULT = ["dir", "dir *", "ls", "ls *", "gci", "gci *", "get-childitem*",
   "cat", "cat *", "type", "type *", "gc *", "get-content*",
-  "get-item *", "get-itemproperty*", "test-path*", "resolve-path*",
-  "pwd", "get-location*", "where.exe*", "get-command*",
-  "get-psdrive*", "get-volume*", "get-disk*", "get-partition*",
-  "get-process*", "get-service*",
+  "get-item *", "get-itemproperty*", "test-path*", "resolve-path*", "pwd", "get-location*", "where.exe*", "get-command*",
+  "get-psdrive*", "get-volume*", "get-disk*", "get-partition*", "get-process*", "get-service*",
   "select-string*", "sls *", "findstr*", "rg", "rg *", "grep *",
-  "select-object*", "sort-object*", "where-object*", "group-object*",
-  "measure-object*", "format-table*", "format-list*",
+  "select-object*", "sort-object*", "where-object*", "group-object*", "measure-object*", "format-table*", "format-list*",
   "git status*", "git diff*", "git log*", "git show*", "git branch*",
   "git rev-parse*", "git ls-files*", "git remote*", "git config --get*",
-  "node --version*", "node -v*", "python --version*", "python -v*",
-  "py --version*", "npm ls*", "npm list*", "npm view*",
-  "pip list*", "pip show*", "pip freeze*",
-  "ruff check*", "ruff --version*", "pytest --collect-only*",
-];
-
+  "node --version*", "node -v*", "python --version*", "python -v*", "py --version*", "npm ls*", "npm list*", "npm view*",
+  "pip list*", "pip show*", "pip freeze*", "ruff check*", "ruff --version*", "pytest --collect-only*", ];
 const SHELL_BAD_RE = /[><$`{}()&]/;
-
 function normalizeShellAutonomy(raw: unknown): string {
   const m = String(raw ?? "").trim().toLowerCase();
   return SHELL_AUTONOMY_MODES.includes(m) ? m : SHELL_AUTONOMY_DEFAULT;
 }
-
 function shellPatterns(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map((x) => String(x)).filter(Boolean);
   const text = String(raw ?? "").trim();
   return text ? text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : [];
 }
-
 /** 把命令行拆成段（; | 换行，&&），引号内与括号 / 脚本块内的分隔符不拆。 */
 export function splitShellCommand(cmd: unknown): string[] {
   const segs: string[] = [];
@@ -283,14 +241,15 @@ export function splitShellCommand(cmd: unknown): string[] {
   segs.push(buf);
   return segs.map((x) => x.trim()).filter(Boolean);
 }
-
-/** 去掉引号里的内容，只留会被 shell 解释的部分（危险字符只看这里）。 */
+/** 去掉单引号（字面量）里的内容；双引号内仍会被 shell 展开（PowerShell/bash 的 $()、反引号），
+    所以双引号内容保留参与危险字符检查。 */
 function unquoted(text: unknown): string {
   let out = "";
   let quote = "";
   for (const ch of String(text ?? "")) {
     if (quote) {
-      if (ch === quote) quote = "";
+      if (ch === quote) { quote = ""; continue; }
+      if (quote === "\"") out += ch;
       continue;
     }
     if (ch === "'" || ch === "\"") {
@@ -301,7 +260,6 @@ function unquoted(text: unknown): string {
   }
   return out;
 }
-
 function shellTokens(seg: unknown): string[] {
   const out: string[] = [];
   for (const m of String(seg ?? "").matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
@@ -310,18 +268,13 @@ function shellTokens(seg: unknown): string[] {
   }
   return out;
 }
-
 /** 单段命令能否免审批。返回 [ok, reason]。 */
 function shellSegmentAllowed(seg: string, allow: string[], deny: string[]): [boolean, string] {
   const low = String(seg ?? "").toLowerCase();
   for (const pat of deny) {
-    if (pat && fnmatch(low, String(pat).toLowerCase())) {
-      return [false, "命中禁止清单：" + pat];
-    }
+    if (pat && fnmatch(low, String(pat).toLowerCase())) return [false, "命中禁止清单：" + pat];
   }
-  if (SHELL_BAD_RE.test(unquoted(seg))) {
-    return [false, "含重定向 / 子表达式 / 脚本块 / 命令串联"];
-  }
+  if (SHELL_BAD_RE.test(unquoted(seg))) return [false, "含重定向 / 子表达式 / 脚本块 / 命令串联"];
   for (const pat of (allow.length ? allow : SHELL_ALLOW_DEFAULT)) {
     if (pat && fnmatch(low, String(pat).toLowerCase())) {
       for (const t of shellTokens(seg)) {
@@ -333,7 +286,6 @@ function shellSegmentAllowed(seg: string, allow: string[], deny: string[]): [boo
   }
   return [false, "不在只读白名单：" + String(seg).slice(0, 80)];
 }
-
 interface ShellJudgeOptions {
   unrestricted?: boolean;
   interactive?: boolean;
@@ -343,7 +295,6 @@ interface ShellJudgeOptions {
   allow?: unknown;
   deny?: unknown;
 }
-
 /**
  * 持久 shell 的审批预判：对齐 judge_shell。
  *
@@ -362,9 +313,7 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
   if (opts.interactive === false) return ["deny", "无人值守模式下不自动执行持久 shell"];
   if (m === "ask") return ["ask", "手动审批：持久 shell 可执行任意命令，需你确认"];
   if (opts.args === undefined) return ["ask", "持久 shell 属于高危操作（任意命令），需要确认"];
-  if (m === "custom") {
-    return ["ask", "自定义规则未覆盖该命令：" + String(a["command"] || "")];
-  }
+  if (m === "custom") return ["ask", "自定义规则未覆盖该命令：" + String(a["command"] || "")];
   if (action === "input") return ["ask", "向运行中的进程写输入可能执行任意命令，需要确认"];
   const cmd = String(a["command"] || "").trim();
   const segs = splitShellCommand(cmd);
@@ -376,36 +325,15 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
   if (autoMode === "auto") {
     for (const seg of segs) {
       for (const pat of deny) {
-        if (pat && fnmatch(seg.toLowerCase(), String(pat).toLowerCase())) {
-          return ["ask", "命中禁止清单：" + pat + "（需要你确认）"];
-        }
+        if (pat && fnmatch(seg.toLowerCase(), String(pat).toLowerCase())) return ["ask", "命中禁止清单：" + pat + "（需要你确认）"];
       }
     }
     return ["allow", ""];
   }
-  // 用户自己写的白名单：必须每一段都命中才放行。
-  // 以前用整条命令匹配，`git *` 会把 `git show x && rm -rf y` 整串放过去。
-  if (allow.length) {
-    const cmdLow = cmd.toLowerCase();
-    for (const pat of deny) {
-      if (pat && fnmatch(cmdLow, String(pat).toLowerCase())) {
-        return ["ask", "命中禁止清单：" + pat];
-      }
-    }
-    const allowPats = allow.map((p) => String(p).toLowerCase()).filter(Boolean);
-    for (const seg of segs) {
-      const segLow = seg.toLowerCase();
-      for (const pat of deny) {
-        if (pat && fnmatch(segLow, String(pat).toLowerCase())) {
-          return ["ask", "命中禁止清单：" + pat + "（分段检查）"];
-        }
-      }
-    }
-    if (allowPats.length && segs.every((seg) => (
-      allowPats.some((pat) => fnmatch(seg.toLowerCase(), pat))
-    ))) {
-      return ["allow", ""];
-    }
+  // 用户自己写的白名单和默认白名单走同一套分段校验（危险字符 + 密钥路径 + 禁止清单），
+  // 不能为了「每段只做 fnmatch」跳过 shellSegmentAllowed 的护栏。
+  for (const pat of deny) {
+    if (pat && fnmatch(cmd.toLowerCase(), String(pat).toLowerCase())) return ["ask", "命中禁止清单：" + pat];
   }
   for (const seg of segs) {
     const [ok, why] = shellSegmentAllowed(seg, allow, deny);
@@ -413,7 +341,6 @@ export function judgeShell(mode: unknown, opts: ShellJudgeOptions = {}): [string
   }
   return ["allow", ""];
 }
-
 /** Python json.dumps(v, sort_keys=True, ensure_ascii=False) 的近似。 */
 function sortedPyDumps(v: unknown): string {
   if (v === null || v === undefined) return "null";
@@ -424,12 +351,10 @@ function sortedPyDumps(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(sortedPyDumps).join(", ") + "]";
   if (v && typeof v === "object") {
     const row = v as Dict;
-    return "{" + Object.keys(row).sort()
-      .map((k) => JSON.stringify(k) + ": " + sortedPyDumps(row[k])).join(", ") + "}";
+    return "{" + Object.keys(row).sort().map((k) => JSON.stringify(k) + ": " + sortedPyDumps(row[k])).join(", ") + "}";
   }
   return JSON.stringify(v);
 }
-
 /** 工具规则用的参数摘要：命令取整条，文件类取路径，其余取紧凑 JSON。 */
 function toolArgBrief(name: string, argsIn: unknown): string {
   const args = argsIn && typeof argsIn === "object" && !Array.isArray(argsIn)
@@ -448,15 +373,11 @@ function toolArgBrief(name: string, argsIn: unknown): string {
     return String(args);
   }
 }
-
 /**
  * 按 deny > ask > allow 匹配工具级规则，返回 [档位, 命中的 pattern]。
  * 语法：`mcp__fs__read_*`（只匹配工具名）/ `run_command:git push*`（工具名 + 参数摘要）。
  */
-function matchToolRules(
-  rules: { tools: { allow: string[]; ask: string[]; deny: string[] } },
-  name: string,
-  args: unknown,
+function matchToolRules(rules: { tools: { allow: string[]; ask: string[]; deny: string[] } }, name: string, args: unknown,
 ): [string, string] {
   const nm = String(name ?? "").trim().toLowerCase();
   const brief = toolArgBrief(name, args).trim().toLowerCase();
@@ -474,7 +395,6 @@ function matchToolRules(
   }
   return ["", ""];
 }
-
 /** 只查工具级规则；decision 为空表示未命中。deny 是硬拦截。 */
 export function judgeToolRule(sandbox: unknown, name: string, args: unknown): [string, string] {
   const [rules, err] = loadEffectiveRules(sandbox);
@@ -485,16 +405,11 @@ export function judgeToolRule(sandbox: unknown, name: string, args: unknown): [s
   if (kind === "allow") return ["allow", ""];
   return ["", ""];
 }
-
 /**
  * 「始终允许」：把这一条写成项目规则（`.gm/agent-rules.json`），返回 [ok, note]。
  * 只写最窄的匹配，绝不写成工具级通配。
  */
-export function rememberApprovalRule(
-  sandbox: unknown,
-  name: string,
-  argsIn: unknown,
-): [boolean, string] {
+export function rememberApprovalRule(sandbox: unknown, name: string, argsIn: unknown,): [boolean, string] {
   const root = cleanSandbox(sandbox);
   if (!root) return [false, "没有沙箱目录，无法写项目规则"];
   const path = rulesPath(root);
@@ -504,9 +419,7 @@ export function rememberApprovalRule(
   if (path && existsSync(path)) {
     try {
       const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return [false, "现有规则文件不是 JSON 对象，已跳过写入"];
-      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [false, "现有规则文件不是 JSON 对象，已跳过写入"];
       raw = parsed as Dict;
     } catch (e) {
       return [false, "现有规则文件读不出来，已跳过写入：" + (e as Error).message];
@@ -520,7 +433,11 @@ export function rememberApprovalRule(
   let rule: string;
   if (WRITE_TOOLS.has(nm) || GIT_WRITE_TOOLS.has(nm)) {
     const rels = writeRelPaths(root, nm, args);
-    const brief = String(rels[0] || toolArgBrief(nm, args)).trim();
+    // 规则匹配侧的 toolArgBrief 对 move/copy 取 "to"：这里必须记同一个目标路径，
+    // 否则记了 from 永远匹配不上原始调用，反而会误放行 to == 上次 from 的另一次调用。
+    const target = (nm === "move_file" || nm === "copy_file")
+      ? rels[rels.length - 1] : rels[0];
+    const brief = String(target || toolArgBrief(nm, args)).trim();
     section = "tools";
     rule = nm + (brief ? ":" + brief : "");
   } else if (nm === "run_command") {
@@ -544,9 +461,7 @@ export function rememberApprovalRule(
   raw[section] = sec;
   const list = Array.isArray(sec["allow"]) ? (sec["allow"] as unknown[]) : [];
   sec["allow"] = list;
-  if (list.map((x) => String(x)).includes(rule)) {
-    return [true, "这条规则已经存在：" + rule];
-  }
+  if (list.map((x) => String(x)).includes(rule)) return [true, "这条规则已经存在：" + rule];
   list.push(rule);
   try {
     const parent = dirname(path);
@@ -559,7 +474,6 @@ export function rememberApprovalRule(
   }
   return [true, "已写入规则：" + rule];
 }
-
 interface Pending {
   aid: string;
   sid: string;
@@ -572,19 +486,15 @@ interface Pending {
   /** 连接断开 / 主动停止：等待方应立即返回 null，而不是当成用户拒绝。 */
   cancelled?: boolean;
 }
-
 const PENDING = new Map<string, Pending>();
 const APPROVE_REMEMBER = new Set<string>();
-
 export function newApproval(sid: string, tool: string, args: Dict, reason = ""): string {
   const aid = "p_" + randomBytes(5).toString("hex");
   PENDING.set(aid, {
-    aid, sid, tool, args, reason: String(reason || ""),
-    ok: null, remember: false, ts: Date.now() / 1000,
+    aid, sid, tool, args, reason: String(reason || ""), ok: null, remember: false, ts: Date.now() / 1000,
   });
   return aid;
 }
-
 export function resolveApproval(aid: string, ok: boolean, remember = false): boolean {
   const item = PENDING.get(aid);
   if (!item) return false;
@@ -592,7 +502,6 @@ export function resolveApproval(aid: string, ok: boolean, remember = false): boo
   item.remember = Boolean(remember && ok);
   return true;
 }
-
 /** 取消某会话还在等待的审批（连接断开 / 停止时用）；返回被取消的 aid。 */
 export function cancelPendingApprovals(sid?: unknown): string[] {
   const want = String(sid ?? "").trim();
@@ -606,17 +515,11 @@ export function cancelPendingApprovals(sid?: unknown): string[] {
   }
   return out;
 }
-
 export function getApproval(aid: string): Pending | null {
   return PENDING.get(aid) ?? null;
 }
-
-const BRIEF_KEYS = [
-  "path", "src", "dst", "argv", "cmd", "command", "cwd", "action",
-  "query", "url", "server", "tool", "name", "symbol", "new_name",
-  "message", "summary", "agent",
-];
-
+const BRIEF_KEYS = ["path", "src", "dst", "argv", "cmd", "command", "cwd", "action",
+  "query", "url", "server", "tool", "name", "symbol", "new_name", "message", "summary", "agent", ];
 /** 快照用的参数摘要：只保留卡片上会展示的字段，不把整份文件内容塞给前端。 */
 export function briefArgs(args: unknown): Dict {
   if (!args || typeof args !== "object" || Array.isArray(args)) return {};
@@ -635,7 +538,6 @@ export function briefArgs(args: unknown): Dict {
   }
   return out;
 }
-
 /** 仍在等用户点「允许 / 拒绝」的审批（断线 / 刷新后重建审批卡用）。 */
 export function pendingApprovals(sid?: unknown): Dict[] {
   const want = String(sid ?? "").trim();
@@ -644,26 +546,16 @@ export function pendingApprovals(sid?: unknown): Dict[] {
     if (item.ok !== null) continue;
     if (want && item.sid !== want) continue;
     rows.push({
-      kind: "approval", sid: item.sid, aid, name: item.tool,
-      args: briefArgs(item.args), reason: item.reason, at: item.ts,
+      kind: "approval", sid: item.sid, aid, name: item.tool, args: briefArgs(item.args), reason: item.reason, at: item.ts,
     });
   }
   rows.sort((a, b) => Number(a["at"] ?? 0) - Number(b["at"] ?? 0));
   return rows;
 }
-
 const WRITE_LABEL: Record<string, string> = {
-  write_file: "新建或覆盖文件",
-  download_file: "下载文件到沙箱",
-  doc_create: "生成 Word / Excel / PDF 文档",
-  edit_file: "修改已有文件",
-  make_dir: "新建目录",
-  move_file: "移动或重命名",
-  delete_file: "删除文件",
-  lsp_rename: "语义重命名（可能改多个文件）",
-  recover_file: "从写后快照恢复文件",
+  write_file: "新建或覆盖文件", download_file: "下载文件到沙箱", doc_create: "生成 Word / Excel / PDF 文档", edit_file: "修改已有文件",
+  make_dir: "新建目录", move_file: "移动或重命名", delete_file: "删除文件", lsp_rename: "语义重命名（可能改多个文件）", recover_file: "从写后快照恢复文件",
 };
-
 /** Computer Use 的动作摘要（审批卡与工具卡共用）。 */
 function computerText(name: string, args: Dict): string {
   if (name === "computer_open") return "打开网页：" + (args["url"] || "（未指定）");
@@ -673,8 +565,7 @@ function computerText(name: string, args: Dict): string {
     const ref = args["ref"];
     const val = args["value"];
     let pos = "";
-    if (args["x"] !== null && args["x"] !== undefined
-      && args["y"] !== null && args["y"] !== undefined) {
+    if (args["x"] !== null && args["x"] !== undefined && args["y"] !== null && args["y"] !== undefined) {
       pos = ` (${args["x"]},${args["y"]})`;
     }
     let tail = "";
@@ -693,7 +584,6 @@ function computerText(name: string, args: Dict): string {
   if (name === "computer_tabs") return "浏览器标签页：" + (args["action"] || "list");
   return name;
 }
-
 /** 零成本的本地摘要：这次操作是什么、风险多高（供审批卡「先看一眼」）。 */
 export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
   const name = String(nameIn ?? "");
@@ -703,8 +593,7 @@ export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
     const [argv, err] = cmdArgv(args);
     if (err || !argv) {
       return {
-        kind: "command", risk: "高风险", argv: [],
-        text: "命令无法解析：" + (err || ""),
+        kind: "command", risk: "高风险", argv: [], text: "命令无法解析：" + (err || ""),
       };
     }
     const kind = cmdKind(argv);
@@ -719,17 +608,14 @@ export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
     const act = String(args["action"] || "run").trim().toLowerCase();
     if (act === "run") {
       return {
-        kind: "command", risk: "一般",
-        text: "持久 shell 执行：" + (args["command"] || "（未提供命令）"),
+        kind: "command", risk: "一般", text: "持久 shell 执行：" + (args["command"] || "（未提供命令）"),
       };
     }
     const labels: Record<string, string> = {
-      read: "继续取输出", status: "查看终端状态", close: "关闭 shell",
-      interrupt: "中断当前命令", input: "向终端写入输入",
+      read: "继续取输出", status: "查看终端状态", close: "关闭 shell", interrupt: "中断当前命令", input: "向终端写入输入",
     };
     return {
-      kind: "command", risk: ["read", "status"].includes(act) ? "只读" : "一般",
-      text: "持久 shell：" + (labels[act] ?? act),
+      kind: "command", risk: ["read", "status"].includes(act) ? "只读" : "一般", text: "持久 shell：" + (labels[act] ?? act),
     };
   }
   if (name === "render_check") {
@@ -774,8 +660,7 @@ export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
   }
   if (name === "lsp_references") {
     return {
-      kind: "read", risk: "只读",
-      text: "查找引用：" + (args["symbol"] || args["path"] || "？"),
+      kind: "read", risk: "只读", text: "查找引用：" + (args["symbol"] || args["path"] || "？"),
     };
   }
   if (name === "lsp_rename") {
@@ -799,19 +684,14 @@ export function describeCall(nameIn: unknown, argsIn: unknown): Dict {
   if (WRITE_TOOLS.has(name)) {
     const path = String(args["path"] || args["src"] || args["dst"] || "").trim();
     return {
-      kind: "write",
-      risk: name === "delete_file" ? "高风险" : "写入",
+      kind: "write", risk: name === "delete_file" ? "高风险" : "写入",
       text: `${WRITE_LABEL[name] ?? name}：${path || "（未指定路径）"}`,
     };
   }
   return { kind: "tool", risk: "其他", text: name };
 }
-
 /** 等待用户点「允许 / 拒绝」：True=允许 / False=拒绝 / null=超时或被停止。 */
-export async function waitApproval(
-  aid: string,
-  stop?: { isSet(): boolean } | null,
-  timeoutMs = APPROVAL_TIMEOUT,
+export async function waitApproval(aid: string, stop?: { isSet(): boolean } | null, timeoutMs = APPROVAL_TIMEOUT,
 ): Promise<boolean | null> {
   const item = PENDING.get(aid);
   if (!item) return null;
@@ -833,7 +713,6 @@ export async function waitApproval(
   }
   return item.ok;
 }
-
 /** 取出并清除「本轮都允许」标记（必须在 waitApproval 之后调用）。 */
 export function approvalRemember(aid: string): boolean {
   return APPROVE_REMEMBER.delete(aid);

@@ -13,10 +13,7 @@ import * as eventsBus from "../domain/eventsBus.ts";
 import * as sessionStatus from "../domain/sessionStatus.ts";
 import { currentContext } from "../domain/context.ts";
 import {
-  loadSessions,
-  normPathCase,
-  slimSessions,
-  storageStats,
+  loadSessions, normPathCase, slimSessions, storageStats,
 } from "../domain/sessions.ts";
 import { normDir, openDirSession } from "../domain/openSession.ts";
 import { DEFAULT_DAYS, MAX_ROWS, summary as observeSummary } from "../domain/observe.ts";
@@ -24,11 +21,8 @@ import { activeStreamCount } from "../domain/chat/runtime.ts";
 import {
   installContextMenu, uninstallContextMenu, winContextMenuStatus,
 } from "../domain/winContextMenu.ts";
-
 type Dict = Record<string, unknown>;
-
 const HEARTBEAT_SEC = 15;
-
 route("/api/usage", ["GET"])(async (h) => {
   const qs = h.url.searchParams;
   let mode = (qs.get("mode") ?? "day").trim();
@@ -38,11 +32,8 @@ route("/api/usage", ["GET"])(async (h) => {
   span = Math.max(1, Math.min(span, 366));
   return jsonResponse(aggregateUsage(mode, span), 200, h.req);
 });
-
-route("/api/pending", ["GET"])(async (h) => (
-  jsonResponse({ ok: true, pending: sessionStatus.snapshot() }, 200, h.req)
+route("/api/pending", ["GET"])(async (h) => (jsonResponse({ ok: true, pending: sessionStatus.snapshot() }, 200, h.req)
 ));
-
 /** 等一条推送或超时（超时返回 "ping"）。 */
 function nextEvent(sub: eventsBus.Subscriber, ms: number): Promise<Dict | "ping"> {
   if (sub.queue.length) return Promise.resolve(sub.queue.shift() as Dict);
@@ -59,60 +50,51 @@ function nextEvent(sub: eventsBus.Subscriber, ms: number): Promise<Dict | "ping"
     };
   });
 }
-
 route("/api/events", ["GET"])(() => {
   const sub = eventsBus.subscribe();
   const enc = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(ctl) {
       const send = (text: string): void => ctl.enqueue(enc.encode(text));
-      send(": connected\n\n");
       try {
-        send("data: " + JSON.stringify({
-          type: "session_pending_snapshot", pending: sessionStatus.snapshot(),
-        }) + "\n\n");
-      } catch (e) {
-        console.log(`[事件] 待办快照发送失败：${(e as Error).message}`);
-      }
-      try {
+        send(": connected\n\n");
+        try {
+          send("data: " + JSON.stringify({
+            type: "session_pending_snapshot", pending: sessionStatus.snapshot(),
+          }) + "\n\n");
+        } catch (e) {
+          console.log(`[事件] 待办快照发送失败：${(e as Error).message}`);
+        }
         for (;;) {
           const obj = await nextEvent(sub, HEARTBEAT_SEC * 1000);
           send(obj === "ping" ? ": ping\n\n" : "data: " + JSON.stringify(obj) + "\n\n");
         }
       } catch {
         /* 连接断开 */
+      } finally {
+        // enqueue 抛错 / 客户端断开时 cancel 不一定被调用：任何退出路径都必须退订
+        eventsBus.unsubscribe(sub);
       }
-    },
-    cancel() {
+    }, cancel() {
       eventsBus.unsubscribe(sub);
+      try { sub.wake?.(); } catch { /* 唤醒挂起的 nextEvent，让它尽快退出 */ }
     },
   });
   return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache",
-      "X-Accel-Buffering": "no",
+    status: 200, headers: {
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
       Connection: "close",
     },
   });
 });
-
 route("/api/app/info")((h) => {
   // 迁移期注：Python 版返回解释器版本；TS 版返回 Bun 版本，字段名保持不变
-  return jsonResponse(
-    {
-      ok: true,
-      version: APP_VERSION,
-      data_dir: DATA_DIR,
+  return jsonResponse({
+      ok: true, version: APP_VERSION, data_dir: DATA_DIR,
       python: `bun ${Bun.version}`,
       platform: `${process.platform} ${release()}`,
-    },
-    200,
-    h.req,
-  );
+    }, 200, h.req,);
 });
-
 route("/api/open/path")(async (h) => {
   const body = await h.body();
   const path = normDir(body["path"]);
@@ -124,24 +106,13 @@ route("/api/open/path")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `打开目录失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
-  return jsonResponse(
-    {
-      ok: true,
-      id: s.id,
-      created,
-      path,
-      sessions: slimSessions(loadSessions(false)),
+  return jsonResponse({
+      ok: true, id: s.id, created, path, sessions: slimSessions(loadSessions(false)),
       context: currentContext(loadSessions()),
-    },
-    200,
-    h.req,
-  );
+    }, 200, h.req,);
 });
-
 route("/api/observe", ["GET"])((h) => {
   const qs = h.url.searchParams;
   let days = Number.parseInt(qs.get("days") ?? String(DEFAULT_DAYS), 10);
@@ -152,13 +123,8 @@ route("/api/observe", ["GET"])((h) => {
   limit = Math.max(1, Math.min(limit, MAX_ROWS));
   const subject = (qs.get("subject") ?? "").trim();
   const topic = (qs.get("topic") ?? "").trim();
-  return jsonResponse(
-    { ok: true, ...observeSummary(days, subject, topic, limit) },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, ...observeSummary(days, subject, topic, limit) }, 200, h.req,);
 });
-
 route("/api/open/folder")(async (h) => {
   const body = await h.body();
   const raw = String(body["path"] ?? "").trim();
@@ -182,11 +148,7 @@ route("/api/open/folder")(async (h) => {
     if (sb) known.add(normPathCase(resolve(sb)));
   }
   if (!known.has(normPathCase(target))) {
-    return jsonResponse(
-      { ok: false, error: "只能打开当前会话用过的目录" },
-      403,
-      h.req,
-    );
+    return jsonResponse({ ok: false, error: "只能打开当前会话用过的目录" }, 403, h.req,);
   }
   if (process.platform !== "win32") {
     return jsonResponse({ ok: false, error: "当前系统不支持打开文件夹" }, 500, h.req);
@@ -196,13 +158,10 @@ route("/api/open/folder")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `打开失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
   return jsonResponse({ ok: true, path: target }, 200, h.req);
 });
-
 route("/api/app/open-data-dir")((h) => {  if (process.platform !== "win32") {
     return jsonResponse({ ok: false, error: "当前系统不支持打开文件夹" }, 500, h.req);
   }
@@ -211,13 +170,10 @@ route("/api/app/open-data-dir")((h) => {  if (process.platform !== "win32") {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `打开文件夹失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
   return jsonResponse({ ok: true, path: DATA_DIR }, 200, h.req);
 });
-
 route("/api/health", ["GET"])((h) => {
   let storage: Dict;
   try {
@@ -225,23 +181,12 @@ route("/api/health", ["GET"])((h) => {
   } catch (err) {
     storage = { error: (err as Error).message };
   }
-  return jsonResponse(
-    {
-      ok: true,
-      storage,
-      runtime: {
-        active_streams: activeStreamCount(),
-        sse_jobs: 0,
-        events_last: 0,
-        json_cache: 0,
-      },
-      timing: {},
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, storage, runtime: {
+        active_streams: activeStreamCount(), sse_jobs: 0, events_last: 0, json_cache: 0,
+      }, timing: {},
+    }, 200, h.req,);
 });
-
 route("/api/app/context-menu")(async (h) => {
   const body = await h.body();
   const action = String(body["action"] ?? "status").trim().toLowerCase();

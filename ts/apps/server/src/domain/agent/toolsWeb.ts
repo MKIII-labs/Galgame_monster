@@ -15,13 +15,11 @@ import { relPath, resolvePath } from "./sandbox.ts";
 import { snap } from "./writeTools.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { isDict } from "@gm/shared/util";
-
 const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
 interface DownloadResult {
   text: string;
   undo: UndoOp[] | null;
 }
-
 /** 把 URL 直接下载到沙箱，内容不经过模型上下文。 */
 export async function downloadFile(root: unknown, argsIn: unknown): Promise<DownloadResult> {
   const args = isDict(argsIn) ? argsIn : {};
@@ -52,7 +50,6 @@ export async function downloadFile(root: unknown, argsIn: unknown): Promise<Down
       undo: null,
     };
   }
-
   const got = await publicGet(url, {
     timeout: 30, headers: { "User-Agent": UA, Accept: "*/*" },
   });
@@ -101,7 +98,6 @@ export async function downloadFile(root: unknown, argsIn: unknown): Promise<Down
       undo: null,
     };
   }
-
   const undoOp = snap(p);
   mkdirSync(dirname(p), { recursive: true });
   const tmp = p + ".part-" + randomBytes(4).toString("hex");
@@ -144,7 +140,6 @@ export async function downloadFile(root: unknown, argsIn: unknown): Promise<Down
     }
     return { text: "❌ 下载中断：" + (e as Error).message, undo: null };
   }
-
   const existed = undoOp.kind === "restore" ? undoOp.existed : true;
   return {
     text: `已${existed ? "覆盖" : "下载"} ${relPath(root, p)}（${size} 字节，sha1=${h.digest("hex")}）\n`
@@ -152,6 +147,5 @@ export async function downloadFile(root: unknown, argsIn: unknown): Promise<Down
     undo: [undoOp],
   };
 }
-
 /** fetch_url 的 SSRF 护栏文案（下载工具之外，供未来 fetch_url 复用）。 */
 export { publicUrlError };

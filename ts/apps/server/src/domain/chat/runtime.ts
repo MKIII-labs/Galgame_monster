@@ -4,29 +4,24 @@
  *
  * 单进程内共享；网关还没切 /api/chat，因此不需要与 Python 进程协调。
  */
-
 export interface StopFlag {
   set(): void;
   isSet(): boolean;
 }
-
 export function makeStopFlag(): StopFlag {
   let flag = false;
   return {
     set(): void {
       flag = true;
-    },
-    isSet(): boolean {
+    }, isSet(): boolean {
       return flag;
     },
   };
 }
-
 const ACTIVE = new Map<string, StopFlag>();
 const ACTIVE_TURN = new Map<string, string>();
 const PENDING_STOPS = new Map<string, { at: number; turnId: string }>();
 const PENDING_STOP_TTL = 120_000;
-
 /** 已有流则返回 false（同一会话不允许并发生成）。 */
 export function claimActive(sid: string, flag: StopFlag, rawTurnId?: unknown): boolean {
   if (!sid) return false;
@@ -35,7 +30,6 @@ export function claimActive(sid: string, flag: StopFlag, rawTurnId?: unknown): b
   ACTIVE_TURN.set(sid, String(rawTurnId ?? "").trim());
   return true;
 }
-
 /** 只清理自己的登记，避免误删后来者。 */
 export function releaseActive(sid: string, flag: StopFlag): void {
   if (ACTIVE.get(sid) === flag) {
@@ -43,14 +37,20 @@ export function releaseActive(sid: string, flag: StopFlag): void {
     ACTIVE_TURN.delete(sid);
   }
 }
-
 interface StopInfo {
   found: boolean;
   pending: boolean;
   /** 仅当请求携带 turn_id 时回显，便于客户端确认停止作用到了哪一轮。 */
   turn_id?: string;
 }
-
+/**
+ * 这次 stop 是否作用于当前状态。
+ * 带 turn_id 的迟到 stop 属于已结束的旧轮次：不能顺手取消当前轮的审批 / 提问 / 压缩。
+ * 不带 turn_id 的旧客户端按会话停止，保持兼容。
+ */
+export function stopAffectsCurrent(info: StopInfo, rawTurnId?: unknown): boolean {
+  return info.found || info.pending || String(rawTurnId ?? "").trim() === "";
+}
 /**
  * 已有流就置位；还没登记时，只有携带 turn_id 才留 pending stop。
  *
@@ -82,7 +82,6 @@ export function requestStop(rawSid: unknown, rawTurnId?: unknown): StopInfo {
   PENDING_STOPS.set(sid, { at: now, turnId });
   return { found: false, pending: true, turn_id: turnId };
 }
-
 /** 消费一次 pending stop：必须带同一个 turn_id，且未过期。 */
 export function consumeStop(rawSid: unknown, rawTurnId?: unknown): boolean {
   const sid = String(rawSid ?? "").trim();
@@ -99,16 +98,13 @@ export function consumeStop(rawSid: unknown, rawTurnId?: unknown): boolean {
   PENDING_STOPS.delete(sid);
   return true;
 }
-
 export function activeStreamCount(): number {
   return ACTIVE.size;
 }
-
 /** 正在生成的会话 id（/api/state.streaming 用，刷新后前端据此自动 attach）。 */
 export function activeSids(): string[] {
   return [...ACTIVE.keys()];
 }
-
 /** 该会话是否正在生成（对齐 Python 的 stream_alive 的近似：有活跃流即算）。 */
 export function streamAlive(rawSid: unknown): boolean {
   const sid = String(rawSid ?? "").trim();

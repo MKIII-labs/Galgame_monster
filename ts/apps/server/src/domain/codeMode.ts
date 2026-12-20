@@ -27,29 +27,20 @@ import type { UndoOp } from "./agent/undoStore.ts";
 import { runReadTool } from "./agent/runTool.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
 import { runCommand } from "./agent/exec.ts";
-
 type Dict = Record<string, unknown>;
-
 /** 脚本里可以调用的工具：全部只读、无副作用。 */
-export const ALLOWED_TOOLS = new Set([
-  "list_dir", "read_file", "search_files", "search_code", "repo_map",
-  "code_context", "impact", "check_code", "find_symbol",
-  "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
-  "lsp_symbols", "lsp_implementation", "lsp_calls",
-  "git_status", "git_diff", "git_log", "list_steps",
-]);
-
+export const ALLOWED_TOOLS = new Set(["list_dir", "read_file", "search_files", "search_code", "repo_map",
+  "code_context", "impact", "check_code", "find_symbol", "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
+  "lsp_symbols", "lsp_implementation", "lsp_calls", "git_status", "git_diff", "git_log", "list_steps", ]);
 /** 执行类 / 脚本类工具：与 Python groups.RUN_TOOLS / SHELL_TOOLS 对齐。 */
 export const RUN_TOOLS = new Set(["run_command"]);
 export const SHELL_TOOLS = new Set(["shell"]);
-
 export const MAX_CALLS = 2000;
 export const MAX_PARALLEL = 16;
 export const MAX_OUTPUT = 12000;
 export const MAX_SUMMARY = 60;
 export const DEFAULT_TIMEOUT = 120;
 export const MAX_TIMEOUT = 600;
-
 const BRIDGE_SRC = `
 import itertools
 import json
@@ -159,7 +150,6 @@ def parallel_detail(calls, workers=4):
     """并发跑一批调用，返回 [{tool, ok, result, error, code}, ...]。"""
     return _parallel(calls, workers=workers, detail=True)
 `;
-
 /**
  * 安全护栏：装进子进程的 audit hook（原文对齐 app/code_mode.py 的 GUARD_SRC）。
  * 光限制 gm.call 的白名单不够：脚本是真实 Python 进程，open / os.remove /
@@ -273,18 +263,14 @@ _gm_sys.addaudithook(_gm_hook)
 # ===== 安全护栏结束 =====
 `;
 import { isDict, isDir } from "@gm/shared/util";
-
 // ============================================================
 // 进程抽象（可注入，测试不启动 python）
 // ============================================================
-
-export type CodeProcEvent =
-  | { type: "stdout"; line: string }
+export type CodeProcEvent = | { type: "stdout"; line: string }
   | { type: "stderr"; line: string }
   | { type: "stdout_end" }
   | { type: "stderr_end" }
   | { type: "error"; error: Error };
-
 export interface CodeProcess {
   write(text: string): void;
   kill(): void;
@@ -293,26 +279,20 @@ export interface CodeProcess {
   /** 关闭 stdin（可选）。 */
   close?(): void;
 }
-
 export interface CodeSpawnOptions {
   argv: string[];
   cwd: string;
   env: Record<string, string>;
   script: string;
 }
-
 type SpawnCodeProcess = (opts: CodeSpawnOptions) => CodeProcess | Promise<CodeProcess>;
-
 /** 默认执行器：spawn python -u script，并把 stdout/stderr 按行转成事件。 */
 export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
   const [exe, ...rest] = opts.argv;
   let child: ChildProcess;
   try {
     child = spawn(String(exe ?? "python"), rest, {
-      cwd: opts.cwd,
-      env: opts.env,
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
+      cwd: opts.cwd, env: opts.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (e) {
     throw new Error("启动 python 失败：" + (e as Error).message);
@@ -345,8 +325,7 @@ export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
       } catch {
         /* 桥接已关闭 */
       }
-    },
-    kill(): void {
+    }, kill(): void {
       try {
         if (process.platform === "win32") {
           spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
@@ -362,15 +341,12 @@ export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
           /* ignore */
         }
       }
-    },
-    poll(): number | null {
+    }, poll(): number | null {
       return child.exitCode ?? null;
-    },
-    onEvent(cb: (ev: CodeProcEvent) => void): void {
+    }, onEvent(cb: (ev: CodeProcEvent) => void): void {
       listener = cb;
       for (const ev of buffered.splice(0)) cb(ev);
-    },
-    close(): void {
+    }, close(): void {
       try {
         child.stdin?.end();
       } catch {
@@ -379,13 +355,10 @@ export const spawnPythonProcess: SpawnCodeProcess = (opts) => {
     },
   };
 };
-
 // ============================================================
 // 工具执行
 // ============================================================
-
 type ToolOutcome = string | { text?: unknown; undo?: unknown; isWrite?: boolean };
-
 interface CodeCaps {
   code_max_calls?: unknown;
   code_parallel?: unknown;
@@ -396,7 +369,6 @@ interface CodeCaps {
   /** 脚本内写 / 命令的审批回调（与主循环同一套判定）。 */
   approveTool?: (tool: string, args: Dict) => [boolean, string] | Promise<[boolean, string]>;
 }
-
 export interface CodeDeps {
   /** 可注入的 Python 进程创建器（测试用）。 */
   spawn?: SpawnCodeProcess;
@@ -410,7 +382,6 @@ export interface CodeDeps {
   /** 工具目录；缺省从 agentToolSchemas 过滤。 */
   catalog?: Dict[] | null;
 }
-
 interface CodeOptions {
   caps?: CodeCaps;
   stop?: { isSet(): boolean } | null;
@@ -423,7 +394,6 @@ interface CodeOptions {
   allowTools?: Iterable<string> | null;
   deps?: CodeDeps;
 }
-
 interface CodeStats {
   calls: number;
   seconds: number;
@@ -431,14 +401,12 @@ interface CodeStats {
   exit_code: number;
   ok: boolean;
 }
-
 interface CallRow {
   tool: string;
   ok: boolean;
   length: number;
   brief: string;
 }
-
 interface ExecItem {
   tool: string;
   ok: boolean;
@@ -447,24 +415,19 @@ interface ExecItem {
   code: string;
   error: string;
 }
-
 const TIMEOUT = Symbol("timeout");
-
 /** 极简异步队列：对齐 Python queue.Queue.get(timeout)。 */
 class AsyncQueue<T> {
   private items: T[] = [];
   private waiters: Array<(v: T | typeof TIMEOUT) => void> = [];
-
   get size(): number {
     return this.items.length;
   }
-
   push(value: T): void {
     const waiter = this.waiters.shift();
     if (waiter) waiter(value);
     else this.items.push(value);
   }
-
   get(timeoutMs: number): Promise<T | typeof TIMEOUT> {
     if (this.items.length) return Promise.resolve(this.items.shift() as T);
     return new Promise((resolve) => {
@@ -487,17 +450,14 @@ class AsyncQueue<T> {
     });
   }
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 function toInt(v: unknown, fallback: number): number {
   if (v === null || v === undefined || v === "") return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 function safeReal(p: string): string {
   try {
     return realpathSync.native(p);
@@ -509,7 +469,6 @@ function safeReal(p: string): string {
     }
   }
 }
-
 /** 截断：保留前面 75% 与后面 25%，中间标注省略字数。 */
 export function clipText(text: unknown, n: number): string {
   const t = String(text ?? "");
@@ -519,7 +478,6 @@ export function clipText(text: unknown, n: number): string {
     + `\n…（中间省略 ${t.length - limit} 字）…\n`
     + t.slice(-Math.trunc(limit * 0.25));
 }
-
 /** 去掉 traceback 里安全护栏自身的栈帧，只留用户代码位置与最终异常。 */
 export function trimGuardTrace(text: unknown): string {
   const lines = String(text ?? "").split(/\r?\n/);
@@ -545,7 +503,6 @@ export function trimGuardTrace(text: unknown): string {
   }
   return out.join("\n");
 }
-
 /** 把允许的工具整理成 gm.tools() 可读的目录。 */
 export function toolCatalog(allowed: Set<string>): Dict[] {
   const out: Dict[] = [];
@@ -560,9 +517,7 @@ export function toolCatalog(allowed: Set<string>): Dict[] {
     const name = String(fn?.["name"] ?? "");
     if (!name || !allowed.has(name)) continue;
     out.push({
-      name,
-      description: String(fn?.["description"] ?? ""),
-      parameters: fn?.["parameters"] ?? {},
+      name, description: String(fn?.["description"] ?? ""), parameters: fn?.["parameters"] ?? {},
     });
   }
   const have = new Set(out.map((x) => String(x["name"] ?? "")));
@@ -571,7 +526,6 @@ export function toolCatalog(allowed: Set<string>): Dict[] {
   }
   return out;
 }
-
 /** 桥接模块目录：写 gm.py（内容变化时）与 tools.json。 */
 function ensureBridgeDir(catalog: Dict[] | null, dir?: string): string {
   const d = dir || join(tmpdir(), "gm_code_bridge");
@@ -597,19 +551,10 @@ function ensureBridgeDir(catalog: Dict[] | null, dir?: string): string {
   }
   return d;
 }
-
 /** 只传最小环境变量：不把 API key / 配置带进模型生成的代码。 */
-export function cleanEnv(
-  bridge: string,
-  sandbox = "",
-  allowWrite = false,
-  allowCmd = false,
-  _allowOutside = false,
-  extraAllow: string[] = [],
-): Record<string, string> {
-  const keep = [
-    "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE",
-    "PYTHONIOENCODING", "LANG", "LC_ALL",
+export function cleanEnv(bridge: string, sandbox = "", allowWrite = false, allowCmd = false, _allowOutside = false,
+  extraAllow: string[] = [],): Record<string, string> {
+  const keep = ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "PYTHONIOENCODING", "LANG", "LC_ALL",
   ];
   const keepSet = new Set(keep);
   const env: Record<string, string> = {};
@@ -638,25 +583,20 @@ export function cleanEnv(
   env["GM_GUARD_DENY"] = deny.filter(Boolean).map(safeReal).join(delimiter);
   return env;
 }
-
 function normalizeOutcome(raw: ToolOutcome, tool: string): { text: string; undo: unknown; isWrite: boolean } {
   if (typeof raw === "string") {
     return { text: raw, undo: null, isWrite: WRITE_TOOLS.has(tool) };
   }
   if (raw && typeof raw === "object") {
     return {
-      text: String(raw.text ?? ""),
-      undo: raw.undo ?? null,
+      text: String(raw.text ?? ""), undo: raw.undo ?? null,
       isWrite: raw.isWrite === undefined ? WRITE_TOOLS.has(tool) : Boolean(raw.isWrite),
     };
   }
   return { text: "", undo: null, isWrite: false };
 }
-
 /** 默认工具执行：只读 / 写入 / 命令各自复用已迁移的执行器。 */
-async function defaultRunTool(
-  sandbox: string, tool: string, args: Dict,
-): Promise<ToolOutcome> {
+async function defaultRunTool(sandbox: string, tool: string, args: Dict,): Promise<ToolOutcome> {
   if (RUN_TOOLS.has(tool)) return { text: await runCommand(sandbox, args), isWrite: false };
   if (tool === "check_code") {
     const { runExtraTool } = await import("./agent/extraTools.ts");
@@ -672,17 +612,11 @@ async function defaultRunTool(
   }
   return { text: runReadTool(sandbox, tool, args), isWrite: false };
 }
-
 // ============================================================
 // 主流程
 // ============================================================
-
 /** 执行一段 Python 脚本。返回 [结果文本, 统计 dict]。 */
-export async function run(
-  sandbox: unknown,
-  codeIn: unknown,
-  options: CodeOptions = {},
-): Promise<[string, CodeStats]> {
+export async function run(sandbox: unknown, codeIn: unknown, options: CodeOptions = {},): Promise<[string, CodeStats]> {
   const deps = options.deps ?? {};
   const emit = options.emit ?? ((): void => {});
   const now = (): number => Date.now() / 1000;
@@ -691,9 +625,7 @@ export async function run(
   let code = String(codeIn ?? "");
   if (!code.trim()) return ["❌ run_script：code 为空", { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false }];
   // gm 桥接模块由运行环境提供，模型不必自己 import
-  if (!/^\s*(?:import\s+gm\b|from\s+gm\s+import\b)/m.test(code)) {
-    code = "import gm  # run_script 自动注入\n" + code;
-  }
+  if (!/^\s*(?:import\s+gm\b|from\s+gm\s+import\b)/m.test(code)) code = "import gm  # run_script 自动注入\n" + code;
   const root = String(sandbox ?? "").trim();
   if (!root || !isDir(root)) {
     return ["❌ run_script：需要先设置 Agent 沙箱目录", { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false }];
@@ -705,12 +637,10 @@ export async function run(
   const allowed = new Set<string>(options.allowTools ?? ALLOWED_TOOLS);
   if (options.allowWrite) for (const t of WRITE_TOOLS) allowed.add(t);
   if (options.allowCmd) for (const t of RUN_TOOLS) allowed.add(t);
-
   let maxCalls = toInt(caps.code_max_calls, 0) || MAX_CALLS;
   if (maxCalls < 0) maxCalls = MAX_CALLS;
   let maxParallel = toInt(caps.code_parallel, 0) || MAX_PARALLEL;
   maxParallel = Math.max(1, Math.min(maxParallel, MAX_PARALLEL));
-
   const catalog = deps.catalog !== undefined ? deps.catalog : toolCatalog(allowed);
   const bridge = ensureBridgeDir(catalog, deps.bridgeDir);
   let work = "";
@@ -727,7 +657,6 @@ export async function run(
     rmSync(work, { recursive: true, force: true });
     return [`❌ run_script：写入脚本失败：${(e as Error).message}`, { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false }];
   }
-
   const python = deps.python || process.env["GM_PYTHON"] || "python";
   const env = cleanEnv(bridge, root, Boolean(options.allowWrite), Boolean(options.allowCmd),
     Boolean(options.allowOutside), [work]);
@@ -739,7 +668,6 @@ export async function run(
     rmSync(work, { recursive: true, force: true });
     return [`❌ run_script：启动失败：${(e as Error).message}`, { calls: 0, seconds: 0, aborted: false, exit_code: 0, ok: false }];
   }
-
   const queue = new AsyncQueue<CodeProcEvent>();
   const outputs: string[] = [];
   const errors: string[] = [];
@@ -748,7 +676,6 @@ export async function run(
   let aborted = false;
   let doneStreams = 0;
   proc.onEvent((ev) => queue.push(ev));
-
   const reply = (obj: Dict): void => {
     try {
       proc.write(JSON.stringify(obj) + "\n");
@@ -756,7 +683,6 @@ export async function run(
       /* 进程已退出 */
     }
   };
-
   const execTool = async (tool: string, args: Dict): Promise<[boolean, string, string]> => {
     if (!allowed.has(tool)) {
       return [false,
@@ -788,12 +714,10 @@ export async function run(
       return [false, `❌ ${tool} 执行失败：${(e as Error).message ?? e}`, "TOOL_ERROR"];
     }
   };
-
   const runOne = async (tool: string, args: Dict): Promise<ExecItem> => {
     const [ok, text, code] = await execTool(tool, args);
     return { tool, ok, text, result: text, code, error: ok ? "" : text };
   };
-
   const execParallel = async (items: Array<{ tool: string; args: Dict }>, workers: number): Promise<ExecItem[]> => {
     if (!items.length) return [];
     // 只要有一个不是「只读白名单」里的工具，就串行执行（避免并发写同一棵树）
@@ -816,7 +740,6 @@ export async function run(
     await Promise.all(Array.from({ length: limit }, () => worker()));
     return out;
   };
-
   while (doneStreams < 2) {
     if (options.stop?.isSet()) {
       aborted = true;
@@ -873,15 +796,24 @@ export async function run(
       for (const it of rawItems) {
         if (!isDict(it)) continue;
         items.push({
-          tool: String(it["tool"] ?? ""),
-          args: isDict(it["args"]) ? it["args"] : {},
+          tool: String(it["tool"] ?? ""), args: isDict(it["args"]) ? it["args"] : {},
         });
       }
       const workers = Math.max(1, Math.min(toInt(obj["workers"], 4), maxParallel));
-      const results = await execParallel(items, workers);
+      // 批量调用同样受 maxCalls 预算约束：超出的部分直接回 TOOL_BUDGET，不执行
+      const remaining = maxCalls > 0 ? Math.max(0, maxCalls - calls.length) : items.length;
+      const results = await execParallel(items.slice(0, remaining), workers);
       for (const it of results) {
         const flat = it.text.split(/\s+/).filter(Boolean).join(" ");
         calls.push({ tool: it.tool, ok: it.ok, length: it.text.length, brief: clipText(flat, 80) });
+      }
+      if (items.length > remaining) {
+        const over = `工具调用超过上限 ${maxCalls} 次，请拆小一点`;
+        for (let k = remaining; k < items.length; k += 1) {
+          results.push({
+            tool: items[k].tool, ok: false, text: over, result: over, code: "TOOL_BUDGET", error: over,
+          });
+        }
       }
       reply({ type: "results", id: obj["id"], items: results });
       continue;
@@ -892,7 +824,6 @@ export async function run(
     }
     outputs.push(line);
   }
-
   // 收尾：先给进程一点时间自然退出，再强制
   for (let i = 0; i < 10 && proc.poll() === null; i += 1) await sleep(100);
   if (proc.poll() === null) proc.kill();
@@ -900,7 +831,6 @@ export async function run(
   const rc = proc.poll() ?? -1;
   const cost = now() - t0;
   rmSync(work, { recursive: true, force: true });
-
   const out = clipText(outputs.join("\n").trim(), MAX_OUTPUT);
   const err = clipText(trimGuardTrace(errors.join("\n").trim()), 2000);
   const failed = aborted || rc !== 0;
@@ -919,18 +849,12 @@ export async function run(
   }
   if (err) {
     lines.push("---- 错误输出 ----\n" + err);
-    if (err.includes("NameError: name 'gm' is not defined")) {
-      lines.push("提示：gm 已自动注入；如果脚本用了 exec / 自定义入口，请保留首行 import gm。");
-    }
+    if (err.includes("NameError: name 'gm' is not defined")) lines.push("提示：gm 已自动注入；如果脚本用了 exec / 自定义入口，请保留首行 import gm。");
   }
   if (aborted) {
     lines.push(`（${options.stop?.isSet() ? "用户已停止" : `超过 ${timeout} 秒超时`}）`);
   }
   return [lines.join("\n\n"), {
-    calls: calls.length,
-    seconds: cost,
-    aborted,
-    exit_code: rc,
-    ok: !failed,
+    calls: calls.length, seconds: cost, aborted, exit_code: rc, ok: !failed,
   }];
 }

@@ -322,3 +322,44 @@ test("anno: 改名迁移与删除清理 notes: 前缀", async () => {
   expect(db3.query("SELECT doc_key FROM documents").all()).toEqual([]);
   db3.close();
 });
+
+test("events: 非白名单消息字段（附件 / 引用）也会进入 patch 事件", async () => {
+  const ev = await import("../../apps/server/src/domain/events.ts");
+  const base = { id: "s1", title: "T", updated_at: 1, messages: [] as unknown[] };
+  const m = { role: "user", content: "看图" };
+  const withOne = { ...base, messages: [m] };
+  const changed = {
+    ...base,
+    messages: [{ ...m, images: [{ mime: "image/png", name: "a.png" }], refs: [{ path: "x" }] }],
+  };
+  expect(ev.diff(withOne, changed)).toEqual([
+    ["message/patch", {
+      index: 0,
+      fields: {
+        images: [{ mime: "image/png", name: "a.png" }],
+        refs: [{ path: "x" }],
+      },
+    }],
+  ]);
+});
+
+test("events: record 补齐基线（LAST 缺失但磁盘已有事件）且会话级字段改动不再被采样漏掉", async () => {
+  const ev = await import("../../apps/server/src/domain/events.ts");
+  // 1) 会话级字段（pinned）变化必须落事件（旧 sig 抽样会直接 return 0）
+  const s1 = { id: "s_rec_pin", title: "T", updated_at: 1, messages: [] as unknown[], pinned: false };
+  expect(ev.record(s1)).toBeGreaterThan(0);
+  expect(ev.record({ ...s1, pinned: true })).toBeGreaterThan(0);
+  expect((ev.rebuild("s_rec_pin") as Record<string, unknown>)["pinned"]).toBe(true);
+
+  // 2) LAST 里没有该会话、但磁盘已有旧事件：不能静默返回 0，要补一条完整基线
+  const sid = "s_rec_lost_last";
+  mkdirSync(join(dataDir, "sessions", sid), { recursive: true });
+  writeFileSync(join(ev.eventPathOf(sid)), JSON.stringify({
+    ts: 1, type: "session/baseline", session: { id: sid, title: "old", messages: [{ role: "user", content: "old" }] },
+  }) + "\n");
+  const snap = { id: sid, title: "new", updated_at: 2, messages: [{ role: "user", content: "new" }] };
+  expect(ev.record(snap)).toBeGreaterThan(0);
+  const rebuilt = ev.rebuild(sid) as Record<string, unknown>;
+  expect(rebuilt["title"]).toBe("new");
+  expect((rebuilt["messages"] as Array<Record<string, unknown>>)[0]["content"]).toBe("new");
+});

@@ -20,25 +20,18 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, ROOT } from "@gm/shared";
-
 type Dict = Record<string, unknown>;
-
 /** 插件目录：与 app/capabilities.py 的 PLUGIN_DIR 保持一致。 */
 export const PLUGIN_DIR = join(DATA_DIR, "plugins");
-
 /** 一次 list 的默认超时（秒级换算成毫秒）。 */
 const HOST_TIMEOUT_MS = 30_000;
 /** 一次工具调用的默认超时。 */
 const RUN_TIMEOUT_MS = 60_000;
-
 const PLUGIN_FILE_RE = /^[A-Za-z0-9_-]+\.py$/;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 // ------------------------------------------------------------ Python 解释器
-
 /**
  * 选择解释器：GM_PYTHON 优先；其次仓库根的 .venv/Scripts/python.exe；
  * 最后退回 PATH 里的 python / python3。
@@ -52,15 +45,12 @@ export function pythonPath(): string {
   if (existsSync(venv)) return venv;
   return process.platform === "win32" ? "python" : "python3";
 }
-
 // ------------------------------------------------------------ 插件清单
-
 interface PluginEntry {
   id: string;
   path: string;
   error: string;
 }
-
 /**
  * 列出可加载插件：`<id>.py` 单文件，或 `<id>/plugin.json` + entry。
  * 对齐 app/capabilities.py 的 plugin_entries()（跳过 `_` 前缀、校验 entry 不越界）。
@@ -111,16 +101,13 @@ export function pluginEntries(dir = PLUGIN_DIR): PluginEntry[] {
   }
   return out;
 }
-
 // ------------------------------------------------------------ 子进程协议
-
 interface HostRunResult {
   code: number | null;
   stdout: string;
   stderr: string;
   timedOut: boolean;
 }
-
 interface HostSpawnOptions {
   argv: string[];
   input: string;
@@ -128,10 +115,8 @@ interface HostSpawnOptions {
   cwd?: string;
   env?: Record<string, string>;
 }
-
 /** 可注入的进程执行器：单测用假 python / 假 runner，不真的加载插件。 */
 type HostRunner = (opts: HostSpawnOptions) => Promise<HostRunResult>;
-
 /** 超时后连同子进程一起杀掉（插件可能再起子进程）。 */
 function killTree(pid: number | undefined): void {
   if (!pid) return;
@@ -151,17 +136,13 @@ function killTree(pid: number | undefined): void {
     /* 进程可能已退出 */
   }
 }
-
 /** 默认执行器：spawn 子进程，stdin 写 JSON，按超时/退出码收敛结果。 */
 const defaultHostRunner: HostRunner = (opts) => {
   return new Promise((resolvePromise) => {
     let child: ChildProcess;
     try {
       child = spawn(opts.argv[0] as string, opts.argv.slice(1), {
-        cwd: opts.cwd,
-        env: { ...process.env, ...(opts.env ?? {}) },
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
+        cwd: opts.cwd, env: { ...process.env, ...(opts.env ?? {}) }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (e) {
       resolvePromise({
@@ -202,14 +183,11 @@ const defaultHostRunner: HostRunner = (opts) => {
     }
   });
 };
-
 let hostRunner: HostRunner | null = null;
-
 /** 注入执行器（单测用；传 null 恢复默认）。 */
 export function setHostRunner(r: HostRunner | null): void {
   hostRunner = r;
 }
-
 /**
  * Python bootstrap：把仓库根与插件目录加入 sys.path、import 入口模块、
  * 调 `register()`，再从 `app.capabilities._CAPS` 的增量里枚举工具；
@@ -425,28 +403,18 @@ finally:
     sys.stdout = _orig_stdout
 `;
 import { isDict, isDir, isFile } from "@gm/shared/util";
-
 interface PluginRef {
   id: string;
   path: string;
 }
-
 /** 调用一次宿主；返回解析后的 JSON 对象（失败也是对象，带 ok:false）。 */
-async function invokeHost(
-  req: Dict,
-  plugin: PluginRef,
-  root: string,
-  timeoutMs: number,
-): Promise<Dict> {
+async function invokeHost(req: Dict, plugin: PluginRef, root: string, timeoutMs: number,): Promise<Dict> {
   const payload = JSON.stringify({ ...req, root, plugin: { id: plugin.id, path: plugin.path } });
   const runner = hostRunner ?? defaultHostRunner;
   let result: HostRunResult;
   try {
     result = await runner({
-      argv: [pythonPath(), "-c", BOOTSTRAP],
-      input: payload,
-      timeoutMs,
-      cwd: root,
+      argv: [pythonPath(), "-c", BOOTSTRAP], input: payload, timeoutMs, cwd: root,
       env: { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
     });
   } catch (e) {
@@ -473,15 +441,12 @@ async function invokeHost(
     return { ok: false, error: `插件宿主返回了非 JSON 输出：${text.slice(-500)}` };
   }
 }
-
 // ------------------------------------------------------------ 状态 / 工具
-
 export interface PluginRuntimeState {
   ok: boolean;
   error?: string;
   path?: string;
 }
-
 interface PluginToolInfo {
   plugin: string;
   id: string;
@@ -490,24 +455,20 @@ interface PluginToolInfo {
   permission: string;
   chat: boolean;
 }
-
 let states: Record<string, PluginRuntimeState> = {};
 let toolsCache: Record<string, PluginToolInfo[]> = {};
-
 /** 同步读取本次进程的插件加载状态（pluginManager 的列表接口是同步的）。 */
 export function cachedPluginStates(): Record<string, PluginRuntimeState> {
   const out: Record<string, PluginRuntimeState> = {};
   for (const [k, v] of Object.entries(states)) out[k] = { ...v };
   return out;
 }
-
 /** 清空状态与缓存（测试用）。 */
 export function resetHostState(): void {
   states = {};
   toolsCache = {};
   availableCache = null;
 }
-
 function parseTools(pid: string, raw: unknown): PluginToolInfo[] {
   const out: PluginToolInfo[] = [];
   if (!Array.isArray(raw)) return out;
@@ -516,31 +477,23 @@ function parseTools(pid: string, raw: unknown): PluginToolInfo[] {
     const id = str(it["id"]).trim();
     if (!id) continue;
     out.push({
-      plugin: pid,
-      id,
-      description: str(it["description"]),
-      schema: isDict(it["schema"]) ? it["schema"] : {},
-      permission: str(it["permission"]) || "read",
-      chat: it["chat"] !== false,
+      plugin: pid, id, description: str(it["description"]), schema: isDict(it["schema"]) ? it["schema"] : {},
+      permission: str(it["permission"]) || "read", chat: it["chat"] !== false,
     });
   }
   return out;
 }
-
 interface LoadPluginsOptions {
   pluginDir?: string;
   root?: string;
   disabled?: Iterable<string>;
   timeoutMs?: number;
 }
-
 /**
  * 逐个插件起一次 Python 宿主，枚举它注册的工具，同时记录加载状态。
  * 单个插件失败只影响它自己（对齐 capabilities._ensure_plugins）。
  */
-export async function loadPlugins(
-  opts: LoadPluginsOptions = {},
-): Promise<Record<string, PluginRuntimeState>> {
+export async function loadPlugins(opts: LoadPluginsOptions = {},): Promise<Record<string, PluginRuntimeState>> {
   const dir = opts.pluginDir ?? PLUGIN_DIR;
   const root = opts.root ?? ROOT;
   const timeoutMs = opts.timeoutMs ?? HOST_TIMEOUT_MS;
@@ -568,19 +521,14 @@ export async function loadPlugins(
   toolsCache = nextTools;
   return cachedPluginStates();
 }
-
 function findEntry(pid: string, dir = PLUGIN_DIR): PluginEntry | null {
   return pluginEntries(dir).find((e) => e.id === pid) ?? null;
 }
-
 /**
  * 列出插件工具。不传 pid 时加载全部；传 pid 时优先用缓存，缺了再起一次宿主。
  * 失败返回空数组，错误可在 cachedPluginStates() 里看到。
  */
-export async function listPluginTools(
-  pid?: string,
-  opts: LoadPluginsOptions = {},
-): Promise<PluginToolInfo[]> {
+export async function listPluginTools(pid?: string, opts: LoadPluginsOptions = {},): Promise<PluginToolInfo[]> {
   const dir = opts.pluginDir ?? PLUGIN_DIR;
   const root = opts.root ?? ROOT;
   const timeoutMs = opts.timeoutMs ?? HOST_TIMEOUT_MS;
@@ -608,31 +556,21 @@ export async function listPluginTools(
   states[pid] = { ok: true, error: "", path: entry.path };
   return tools.map((t) => ({ ...t }));
 }
-
 /** 执行插件工具；失败返回以 ❌ 开头的可读文本（与 agent 工具约定一致）。 */
-export async function runPluginTool(
-  pid: string,
-  tool: string,
-  args: Dict = {},
-  opts: { pluginDir?: string; root?: string; timeoutMs?: number } = {},
-): Promise<string> {
+export async function runPluginTool(pid: string, tool: string, args: Dict = {},
+  opts: { pluginDir?: string; root?: string; timeoutMs?: number } = {},): Promise<string> {
   const dir = opts.pluginDir ?? PLUGIN_DIR;
   const root = opts.root ?? ROOT;
   const timeoutMs = opts.timeoutMs ?? RUN_TIMEOUT_MS;
   const entry = findEntry(pid, dir);
   if (!entry) return `❌ 插件不存在：${pid}`;
   if (entry.error || !entry.path) return `❌ 插件 ${pid} 入口不可用：${entry.error || "入口不可用"}`;
-  const res = await invokeHost(
-    { op: "run", tool: str(tool), args }, entry, root, timeoutMs,
-  );
+  const res = await invokeHost({ op: "run", tool: str(tool), args }, entry, root, timeoutMs,);
   if (res["ok"] === true) return str(res["result"]);
   return `❌ 插件 ${pid} 执行失败：${str(res["error"]) || "未知错误"}`;
 }
-
 // ------------------------------------------------------------ 可用性
-
 let availableCache: boolean | null = null;
-
 /** 探测宿主是否可用：能起解释器并输出 ok 即视为可用（结果缓存）。 */
 export async function available(timeoutMs = 5_000): Promise<boolean> {
   if (availableCache !== null) return availableCache;
@@ -640,10 +578,7 @@ export async function available(timeoutMs = 5_000): Promise<boolean> {
   let result: HostRunResult;
   try {
     result = await runner({
-      argv: [pythonPath(), "-c", "print('ok')"],
-      input: "",
-      timeoutMs,
-      cwd: ROOT,
+      argv: [pythonPath(), "-c", "print('ok')"], input: "", timeoutMs, cwd: ROOT,
       env: { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
     });
   } catch {
@@ -652,7 +587,6 @@ export async function available(timeoutMs = 5_000): Promise<boolean> {
   availableCache = !result.timedOut && result.code === 0 && result.stdout.includes("ok");
   return availableCache;
 }
-
 /** 测试 / 切换解释器后清掉可用性缓存。 */
 export function resetAvailable(): void {
   availableCache = null;

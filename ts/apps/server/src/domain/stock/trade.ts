@@ -11,8 +11,7 @@ import { StockError } from "./errors.ts";
 import {
   BENCHMARK_NAME, BENCHMARK_SYMBOL, CRYPTO_BENCHMARK, CRYPTO_BENCHMARK_NAME,
   CRYPTO_DEFAULT, CRYPTO_FEES, CRYPTO_QTY_DECIMALS, DEFAULT_FEES, MAX_AI, MAX_ORDERS_PER_DAY,
-  MAX_SINGLE_POSITION, MAX_SYMBOLS, MIN_SYMBOLS, calcFee, isCrypto, isEtf, limitPct,
-  lotSize, normalizeSymbol,
+  MAX_SINGLE_POSITION, MAX_SYMBOLS, MIN_SYMBOLS, calcFee, isCrypto, isEtf, limitPct, lotSize, normalizeSymbol,
 } from "./rules.ts";
 import {
   benchmarkStats, game, getDb, initDb, insertAnalysis, isTradable, journalsMap,
@@ -27,58 +26,40 @@ import { MAX_PENDING_DAYS, planFill } from "./matching.ts";
 import { applyToPosition, normalizeAction, RESUME, SUSPEND } from "./corporate.ts";
 import { gameState } from "./index.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
-const PERSONAS = [
-  {
-    id: "ai_value", name: "价值派老陈",
-    style: "偏好估值合理、盈利稳定、现金流好的公司；愿意长期持有，换手低，"
+const PERSONAS = [{
+    id: "ai_value", name: "价值派老陈", style: "偏好估值合理、盈利稳定、现金流好的公司；愿意长期持有，换手低，"
       + "对短期波动不敏感，但对基本面恶化会果断减仓。",
-  },
-  {
-    id: "ai_trend", name: "趋势派小夏",
-    style: "顺势而为；关注均线多头排列、放量突破和趋势延续，趋势破坏就止损，"
+  }, {
+    id: "ai_trend", name: "趋势派小夏", style: "顺势而为；关注均线多头排列、放量突破和趋势延续，趋势破坏就止损，"
       + "不抄底、不逆势加仓。",
-  },
-  {
-    id: "ai_contrarian", name: "逆势派阿远",
-    style: "寻找超跌和均值回归机会；分批买入、反弹卖出，严格控制单票仓位，"
+  }, {
+    id: "ai_contrarian", name: "逆势派阿远", style: "寻找超跌和均值回归机会；分批买入、反弹卖出，严格控制单票仓位，"
       + "宁可错过也不追高。",
-  },
-];
-
+  }, ];
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function num(v: unknown, def = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
 }
-
 function uid(prefix: string, bytes: number): string {
   return prefix + randomBytes(bytes).toString("hex");
 }
-
 function roundQty(symbol: string, qty: number): number {
   return isCrypto(symbol) ? round(qty, CRYPTO_QTY_DECIMALS) : qty;
 }
-
 function cleanBar(x: Dict): Bar {
   return {
-    date: str(x["date"]).slice(0, 10),
-    open: num(x["open"]), close: num(x["close"]), high: num(x["high"]),
+    date: str(x["date"]).slice(0, 10), open: num(x["open"]), close: num(x["close"]), high: num(x["high"]),
     low: num(x["low"]), volume: num(x["volume"]), amount: num(x["amount"]),
   };
 }
-
 function bmOf(gameRow: Dict): string {
   return str(gameRow["benchmark"] || BENCHMARK_SYMBOL);
 }
-
 // ---------------------------------------------------------------- 开局
-
 function normalizeSelected(symbolsRaw: unknown): string[] {
   const out: string[] = [];
   for (const item of Array.isArray(symbolsRaw) ? symbolsRaw : []) {
@@ -93,14 +74,10 @@ function normalizeSelected(symbolsRaw: unknown): string[] {
   }
   if (out.length < MIN_SYMBOLS) throw new StockError(`至少选择 ${MIN_SYMBOLS} 个标的`);
   if (out.length > MAX_SYMBOLS) throw new StockError(`最多选择 ${MAX_SYMBOLS} 个标的`);
-  if (new Set(out.map((s) => isCrypto(s))).size > 1) {
-    throw new StockError("同一局不能混选 A 股与币市");
-  }
+  if (new Set(out.map((s) => isCrypto(s))).size > 1) throw new StockError("同一局不能混选 A 股与币市");
   return out;
 }
-
-function calendarFrom(
-  benchmarkBars: Bar[], daysRaw: unknown, endDate = "", label = "沪深300",
+function calendarFrom(benchmarkBars: Bar[], daysRaw: unknown, endDate = "", label = "沪深300",
 ): { start: string; end: string; days: number } {
   const bars = benchmarkBars.filter((b) => !endDate || b.date <= endDate);
   const dates = Array.from(new Set(bars.map((b) => b.date))).sort();
@@ -114,9 +91,7 @@ function calendarFrom(
   const window = dates.slice(-need);
   return { start: window[0], end: window[window.length - 1], days };
 }
-
-function fetchAllBars(
-  syms: string[], count: number, barsBySymbol?: Record<string, unknown[]>,
+function fetchAllBars(syms: string[], count: number, barsBySymbol?: Record<string, unknown[]>,
 ): Promise<Record<string, Bar[]>> {
   return (async () => {
     const out: Record<string, Bar[]> = {};
@@ -124,8 +99,7 @@ function fetchAllBars(
       const arr = barsBySymbol
         ? (barsBySymbol[s] ?? [])
         : await fetchDaily(s, count);
-      const cleaned = (arr as unknown[])
-        .filter((x): x is Dict => isDict(x) && Boolean(x["date"]))
+      const cleaned = (arr as unknown[]).filter((x): x is Dict => isDict(x) && Boolean(x["date"]))
         .map(cleanBar);
       cleaned.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
       if (cleaned.length < 2) throw new StockError(`${s} 没有足够的日 K 数据`);
@@ -134,9 +108,7 @@ function fetchAllBars(
     return out;
   })();
 }
-
-async function symbolNames(
-  syms: string[], barsBySymbol?: Record<string, unknown[]>, names?: Record<string, string>,
+async function symbolNames(syms: string[], barsBySymbol?: Record<string, unknown[]>, names?: Record<string, string>,
 ): Promise<Record<string, string>> {
   if (names) {
     const out: Record<string, string> = {};
@@ -158,7 +130,6 @@ async function symbolNames(
   for (const s of syms) out[s] = quotes[s]?.name || s;
   return out;
 }
-
 interface CreateGameOptions {
   mode?: string;
   market?: string;
@@ -172,7 +143,6 @@ interface CreateGameOptions {
   benchmarkBars?: unknown[];
   names?: Record<string, string>;
 }
-
 /** 开一局；barsBySymbol / benchmarkBars / names 是测试注入口。 */
 export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
   initDb();
@@ -180,23 +150,16 @@ export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
   const marketRaw = str(opts.market).toLowerCase();
   const market = ["crypto", "coin", "币市", "币"].includes(marketRaw) ? "crypto" : "stock";
   let symbolsIn = opts.symbols;
-  if (market === "crypto" && (!Array.isArray(symbolsIn) || !symbolsIn.length)) {
-    symbolsIn = [...CRYPTO_DEFAULT];
-  }
+  if (market === "crypto" && (!Array.isArray(symbolsIn) || !symbolsIn.length)) symbolsIn = [...CRYPTO_DEFAULT];
   const syms = normalizeSelected(symbolsIn);
-  if (market === "crypto" && !syms.every(isCrypto)) {
-    throw new StockError("币市只能选择 BTC / ETH / SOL");
-  }
-  if (market === "stock" && syms.some(isCrypto)) {
-    throw new StockError("A 股盘不能加入币市标的");
-  }
+  if (market === "crypto" && !syms.every(isCrypto)) throw new StockError("币市只能选择 BTC / ETH / SOL");
+  if (market === "stock" && syms.some(isCrypto)) throw new StockError("A 股盘不能加入币市标的");
   const bmSymbol = market === "crypto" ? CRYPTO_BENCHMARK : BENCHMARK_SYMBOL;
   const bmName = market === "crypto" ? CRYPTO_BENCHMARK_NAME : BENCHMARK_NAME;
   const fees = market === "crypto" ? CRYPTO_FEES : DEFAULT_FEES;
   const aiCount = Math.max(0, Math.min(Math.trunc(num(opts.aiCount, 3)), MAX_AI));
   const cash0 = Math.max(100_000, Math.min(num(opts.initialCash, 1_000_000), 100_000_000));
   let days = Math.max(1, Math.min(Math.trunc(num(opts.days, 20)), 60));
-
   const namesMap = await symbolNames(syms, opts.barsBySymbol, opts.names);
   const count = mode === "replay" ? days + 140 : 160;
   let barsMap = await fetchAllBars(syms, count, opts.barsBySymbol);
@@ -207,21 +170,18 @@ export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
   if (opts.benchmarkBars === undefined) {
     bm = await fetchBenchmark(count, true, bmSymbol);
   } else {
-    bm = (opts.benchmarkBars as unknown[])
-      .filter((x): x is Dict => isDict(x) && Boolean(x["date"]))
+    bm = (opts.benchmarkBars as unknown[]).filter((x): x is Dict => isDict(x) && Boolean(x["date"]))
       .map(cleanBar);
   }
   bm.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (!isCrypto(bmSymbol)) bm = dropPartialToday(bm);
-
   let endDate = str(opts.endDate);
   let startDate: string;
   let cursor: string;
   if (mode === "live") {
     if (!bm.length) throw new StockError(`${bmName}没有可用行情`);
     cursor = bm[bm.length - 1].date;
-    barsMap = Object.fromEntries(Object.entries(barsMap)
-      .map(([s, arr]) => [s, arr.filter((b) => b.date <= cursor)]));
+    barsMap = Object.fromEntries(Object.entries(barsMap).map(([s, arr]) => [s, arr.filter((b) => b.date <= cursor)]));
     bm = bm.filter((b) => b.date <= cursor);
     startDate = cursor;
   } else {
@@ -231,14 +191,12 @@ export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
     days = cal.days;
     cursor = startDate;
     bm = bm.filter((b) => b.date <= endDate);
-    barsMap = Object.fromEntries(Object.entries(barsMap)
-      .map(([s, arr]) => [s, arr.filter((b) => b.date <= endDate)]));
+    barsMap = Object.fromEntries(Object.entries(barsMap).map(([s, arr]) => [s, arr.filter((b) => b.date <= endDate)]));
   }
   for (const [s, arr] of Object.entries(barsMap)) {
     if (!arr.length) throw new StockError(`${s} 在所选区间内没有行情`);
   }
   if (!bm.length) throw new StockError(`所选区间内没有${bmName}行情`);
-
   const gameId = uid("st_", 6);
   let name = str(opts.name);
   if (!name) {
@@ -250,44 +208,34 @@ export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
   const now = Date.now() / 1000;
   const conn = getDb();
   const tx = conn.transaction(() => {
-    conn.query(
-      "INSERT INTO games(id,name,mode,market,status,created_at,start_date,end_date,"
+    conn.query("INSERT INTO games(id,name,mode,market,status,created_at,start_date,end_date,"
       + "cursor_date,initial_cash,commission,min_commission,stamp_duty,transfer_fee,"
       + "slippage,benchmark) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).run(gameId, name.slice(0, 80), mode, market, "running", now, startDate, endDate,
-      cursor, cash0, fees.commission, fees.min_commission, fees.stamp_duty,
-      fees.transfer_fee, fees.slippage, bmSymbol);
+      cursor, cash0, fees.commission, fees.min_commission, fees.stamp_duty, fees.transfer_fee, fees.slippage, bmSymbol);
     for (const s of syms) {
       const kind = isCrypto(s) ? "crypto" : (isEtf(s) ? "etf" : "stock");
-      conn.query(
-        "INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,1)",
+      conn.query("INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,1)",
       ).run(gameId, s, namesMap[s] || s, kind);
     }
     if (!syms.includes(bmSymbol)) {
-      conn.query(
-        "INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,0)",
+      conn.query("INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,0)",
       ).run(gameId, bmSymbol, bmName, "benchmark");
     }
-    const insertBar = conn.query(
-      "INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
-      + "VALUES(?,?,?,?,?,?,?,?,?)",
-    );
+    const insertBar = conn.query("INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
+      + "VALUES(?,?,?,?,?,?,?,?,?)",);
     for (const s of [...syms, bmSymbol]) {
       const arr = s === bmSymbol ? bm : barsMap[s];
       for (const b of arr) {
         insertBar.run(gameId, s, b.date, b.open, b.high, b.low, b.close, b.volume, b.amount);
       }
     }
-    const rows: Array<[string, string, string, string, number]> = [
-      ["you", "你", "human", "", cash0],
-    ];
+    const rows: Array<[string, string, string, string, number]> = [["you", "你", "human", "", cash0], ];
     for (const p of PERSONAS.slice(0, aiCount)) {
       rows.push([p.id, p.name, "ai", p.id, cash0]);
     }
-    const insertPlayer = conn.query(
-      "INSERT INTO players(id,game_id,name,kind,persona,cash,initial_cash,realized_pnl) "
-      + "VALUES(?,?,?,?,?,?,?,0)",
-    );
+    const insertPlayer = conn.query("INSERT INTO players(id,game_id,name,kind,persona,cash,initial_cash,realized_pnl) "
+      + "VALUES(?,?,?,?,?,?,?,0)",);
     for (const [pid, pname, kind, persona, cash] of rows) {
       insertPlayer.run(pid, gameId, pname, kind, persona, cash, cash);
     }
@@ -296,12 +244,9 @@ export async function createGame(opts: CreateGameOptions = {}): Promise<Dict> {
   tx();
   return gameState(gameId);
 }
-
 /** 中途给已有对局加入一只标的。 */
-export async function addSymbol(
-  gameId: unknown, raw: unknown,
-  barsBySymbol?: Record<string, unknown[]>, names?: Record<string, string>,
-): Promise<Dict> {
+export async function addSymbol(gameId: unknown, raw: unknown,
+  barsBySymbol?: Record<string, unknown[]>, names?: Record<string, string>,): Promise<Dict> {
   initDb();
   const conn = getDb();
   const gid = str(gameId);
@@ -311,14 +256,9 @@ export async function addSymbol(
   const cryptoGame = str(g["market"] || "stock") === "crypto";
   if (cryptoGame && !isCrypto(s)) throw new StockError("币市对局只能加入 BTC / ETH / SOL");
   if (!cryptoGame && isCrypto(s)) throw new StockError("A 股对局不能加入币市标的");
-  if (conn.query("SELECT 1 FROM symbols WHERE game_id=? AND symbol=?").get(gid, s)) {
-    throw new StockError("这只标的已经在观察池里了");
-  }
-  const count = conn.query(
-    "SELECT COUNT(*) AS n FROM symbols WHERE game_id=? AND tradable=1",
-  ).get(gid) as Dict | null;
+  if (conn.query("SELECT 1 FROM symbols WHERE game_id=? AND symbol=?").get(gid, s)) throw new StockError("这只标的已经在观察池里了");
+  const count = conn.query("SELECT COUNT(*) AS n FROM symbols WHERE game_id=? AND tradable=1",).get(gid) as Dict | null;
   if (Number(count?.["n"]) >= MAX_SYMBOLS) throw new StockError(`最多 ${MAX_SYMBOLS} 只标的`);
-
   let arr: Bar[];
   try {
     arr = (await fetchAllBars([s], 400, barsBySymbol))[s];
@@ -333,7 +273,6 @@ export async function addSymbol(
     arr = arr.filter((b) => b.date >= start && b.date <= end);
   }
   if (arr.length < 2) throw new StockError(`${s} 在本局区间内没有足够行情`);
-
   let name = names?.[s] ?? "";
   if (!name && !barsBySymbol) {
     try {
@@ -345,13 +284,10 @@ export async function addSymbol(
   name = name || s;
   const kind = isCrypto(s) ? "crypto" : (isEtf(s) ? "etf" : "stock");
   const tx = conn.transaction(() => {
-    conn.query(
-      "INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,1)",
+    conn.query("INSERT OR REPLACE INTO symbols(game_id,symbol,name,kind,tradable) VALUES(?,?,?,?,1)",
     ).run(gid, s, name, kind);
-    const insertBar = conn.query(
-      "INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
-      + "VALUES(?,?,?,?,?,?,?,?,?)",
-    );
+    const insertBar = conn.query("INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
+      + "VALUES(?,?,?,?,?,?,?,?,?)",);
     for (const b of arr) {
       insertBar.run(gid, s, b.date, b.open, b.high, b.low, b.close, b.volume, b.amount);
     }
@@ -359,13 +295,9 @@ export async function addSymbol(
   tx();
   return { game: gameState(gid), symbol: s, name };
 }
-
 // ---------------------------------------------------------------- 下单 / 撤单
-
-export function placeOrder(
-  gameId: unknown, playerId = "you", symbolRaw: unknown = "", sideRaw = "buy",
-  qtyRaw: unknown = 0, reason = "", limitPriceRaw: unknown = 0,
-): Dict {
+export function placeOrder(gameId: unknown, playerId = "you", symbolRaw: unknown = "", sideRaw = "buy",
+  qtyRaw: unknown = 0, reason = "", limitPriceRaw: unknown = 0,): Dict {
   initDb();
   const conn = getDb();
   const gid = str(gameId);
@@ -398,9 +330,7 @@ export function placeOrder(
       ? (pos ? num(pos["qty"]) : 0)
       : (pos ? num(pos["available_qty"]) : 0);
     const pendingSell = pendingQty(conn, gid, playerId, s, "sell");
-    if (available - pendingSell < qty - 1e-9) {
-      throw new StockError(crypto ? "可卖数量不足" : "可卖数量不足（T+1：今天买入的份额明天才能卖）");
-    }
+    if (available - pendingSell < qty - 1e-9) throw new StockError(crypto ? "可卖数量不足" : "可卖数量不足（T+1：今天买入的份额明天才能卖）");
   } else {
     const px = lastClose(conn, gid, s, str(g["cursor_date"]));
     if (px <= 0) throw new StockError("没有可用行情，暂时不能买入");
@@ -414,8 +344,7 @@ export function placeOrder(
     if (!crypto) {
       let cur = 0;
       let equity = num(p["cash"]);
-      for (const pos of conn.query(
-        "SELECT p.symbol, p.qty, "
+      for (const pos of conn.query("SELECT p.symbol, p.qty, "
         + "(SELECT b.close FROM bars b WHERE b.game_id=p.game_id AND b.symbol=p.symbol "
         + " AND b.date<=? ORDER BY b.date DESC LIMIT 1) AS last "
         + "FROM positions p WHERE p.game_id=? AND p.player_id=? AND p.qty>0",
@@ -432,11 +361,8 @@ export function placeOrder(
   }
   const oid = uid("so_", 5);
   const now = Date.now() / 1000;
-  const nm = conn.query(
-    "SELECT name FROM symbols WHERE game_id=? AND symbol=?",
-  ).get(gid, s) as Dict | null;
-  conn.query(
-    "INSERT INTO orders(id,game_id,player_id,created_date,symbol,side,qty,status,"
+  const nm = conn.query("SELECT name FROM symbols WHERE game_id=? AND symbol=?",).get(gid, s) as Dict | null;
+  conn.query("INSERT INTO orders(id,game_id,player_id,created_date,symbol,side,qty,status,"
     + "reason,reject,fill_date,fill_price,fee,created_at,limit_price,"
     + "filled_qty,pending_days) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   ).run(oid, gid, playerId, str(g["cursor_date"]), s, side, qty, "pending",
@@ -444,55 +370,40 @@ export function placeOrder(
   const out = conn.query("SELECT * FROM orders WHERE id=?").get(oid) as Dict;
   return { ...out, name: nm ? str(nm["name"]) : s };
 }
-
 export function cancelOrder(gameId: unknown, orderId: unknown, playerId = "you"): Dict {
   initDb();
   const conn = getDb();
   const gid = str(gameId);
   game(conn, gid);
-  const o = conn.query(
-    "SELECT * FROM orders WHERE id=? AND game_id=?",
-  ).get(str(orderId), gid) as Dict | null;
+  const o = conn.query("SELECT * FROM orders WHERE id=? AND game_id=?",).get(str(orderId), gid) as Dict | null;
   if (!o || o["player_id"] !== playerId) throw new StockError("找不到这笔委托");
   if (o["status"] !== "pending") throw new StockError("这笔委托已经成交或已撤销");
   conn.query("DELETE FROM orders WHERE id=?").run(str(orderId));
   return { ok: true };
 }
-
 // ---------------------------------------------------------------- 推进 / 撮合
-
 function reject(conn: Database, order: Dict, reason: string): void {
-  conn.query("UPDATE orders SET status='rejected', reject=? WHERE id=?").run(
-    reason.slice(0, 160), String(order["id"]),
-  );
+  conn.query("UPDATE orders SET status='rejected', reject=? WHERE id=?").run(reason.slice(0, 160), String(order["id"]),);
 }
-
 function executePending(conn: Database, g: Dict, date: string): void {
   const gid = str(g["id"]);
   conn.query("UPDATE positions SET available_qty=qty WHERE game_id=?").run(gid);
-  const orders = conn.query(
-    "SELECT * FROM orders WHERE game_id=? AND status='pending' ORDER BY created_at",
+  const orders = conn.query("SELECT * FROM orders WHERE game_id=? AND status='pending' ORDER BY created_at",
   ).all(gid) as Dict[];
   if (orders.length) {
     const bars = new Map<string, Dict>();
-    for (const r of conn.query(
-      "SELECT * FROM bars WHERE game_id=? AND date=?",
-    ).all(gid, date) as Dict[]) {
+    for (const r of conn.query("SELECT * FROM bars WHERE game_id=? AND date=?",).all(gid, date) as Dict[]) {
       bars.set(str(r["symbol"]), r);
     }
     const prevs = new Map<string, number>();
-    for (const r of conn.query(
-      "SELECT b.symbol, b.close FROM bars b JOIN ("
+    for (const r of conn.query("SELECT b.symbol, b.close FROM bars b JOIN ("
       + " SELECT symbol, MAX(date) AS d FROM bars WHERE game_id=? AND date<? "
       + " GROUP BY symbol) m ON m.symbol=b.symbol AND m.d=b.date "
-      + "WHERE b.game_id=?",
-    ).all(gid, date, gid) as Dict[]) {
+      + "WHERE b.game_id=?",).all(gid, date, gid) as Dict[]) {
       prevs.set(str(r["symbol"]), num(r["close"]));
     }
     const names = new Map<string, string>();
-    for (const r of conn.query(
-      "SELECT symbol,name FROM symbols WHERE game_id=?",
-    ).all(gid) as Dict[]) {
+    for (const r of conn.query("SELECT symbol,name FROM symbols WHERE game_id=?",).all(gid) as Dict[]) {
       names.set(str(r["symbol"]), str(r["name"]));
     }
     const playerRows = new Map<string, Dict>();
@@ -519,10 +430,8 @@ function executePending(conn: Database, g: Dict, date: string): void {
         continue;
       }
       const plan = planFill({
-        side: str(o["side"]), qty: remain, bar: bars.get(sym),
-        prevClose: prevs.get(sym) ?? 0,
-        limit: limitPct(sym, names.get(sym) ?? ""),
-        limitPrice: num(o["limit_price"]), slippage,
+        side: str(o["side"]), qty: remain, bar: bars.get(sym), prevClose: prevs.get(sym) ?? 0,
+        limit: limitPct(sym, names.get(sym) ?? ""), limitPrice: num(o["limit_price"]), slippage,
         pendingDays: Math.trunc(num(o["pending_days"])), symbol: sym,
       });
       if (plan.reason) {
@@ -556,17 +465,13 @@ function executePending(conn: Database, g: Dict, date: string): void {
         const newQty = roundQty(sym, oldQty + qty);
         const newAvg = newQty ? (oldQty * oldAvg + amount + fee) / newQty : 0;
         p["cash"] = num(p["cash"]) - cost;
-        conn.query(
-          "UPDATE players SET cash=cash-? WHERE game_id=? AND id=?",
-        ).run(cost, gid, pid);
+        conn.query("UPDATE players SET cash=cash-? WHERE game_id=? AND id=?",).run(cost, gid, pid);
         const avail = isCrypto(sym) ? newQty : (pos ? num(pos["available_qty"]) : 0);
         posMap.set(`${pid}|${sym}`, {
           player_id: pid, symbol: sym, qty: newQty, available_qty: avail, avg_cost: newAvg,
         });
-        conn.query(
-          "INSERT OR REPLACE INTO positions(game_id,player_id,symbol,qty,"
-          + "available_qty,avg_cost) VALUES(?,?,?,?,?,?)",
-        ).run(gid, pid, sym, newQty, avail, newAvg);
+        conn.query("INSERT OR REPLACE INTO positions(game_id,player_id,symbol,qty,"
+          + "available_qty,avg_cost) VALUES(?,?,?,?,?,?)",).run(gid, pid, sym, newQty, avail, newAvg);
       } else {
         if (!pos || num(pos["available_qty"]) + 1e-9 < qty) {
           reject(conn, o, "可卖数量不足");
@@ -578,51 +483,36 @@ function executePending(conn: Database, g: Dict, date: string): void {
         const left = roundQty(sym, num(pos["qty"]) - qty);
         p["cash"] = num(p["cash"]) + proceeds;
         p["realized_pnl"] = num(p["realized_pnl"]) + realized;
-        conn.query(
-          "UPDATE players SET cash=cash+?, realized_pnl=realized_pnl+? "
-          + "WHERE game_id=? AND id=?",
-        ).run(proceeds, realized, gid, pid);
+        conn.query("UPDATE players SET cash=cash+?, realized_pnl=realized_pnl+? "
+          + "WHERE game_id=? AND id=?",).run(proceeds, realized, gid, pid);
         if (left > 0) {
           pos["qty"] = left;
           pos["available_qty"] = num(pos["available_qty"]) - qty;
-          conn.query(
-            "UPDATE positions SET qty=?, available_qty=available_qty-? "
-            + "WHERE game_id=? AND player_id=? AND symbol=?",
-          ).run(left, qty, gid, pid, sym);
+          conn.query("UPDATE positions SET qty=?, available_qty=available_qty-? "
+            + "WHERE game_id=? AND player_id=? AND symbol=?",).run(left, qty, gid, pid, sym);
         } else {
           posMap.delete(`${pid}|${sym}`);
-          conn.query(
-            "DELETE FROM positions WHERE game_id=? AND player_id=? AND symbol=?",
-          ).run(gid, pid, sym);
+          conn.query("DELETE FROM positions WHERE game_id=? AND player_id=? AND symbol=?",).run(gid, pid, sym);
         }
       }
       const doneNow = done + qty;
       const filled = doneNow >= total - 1e-9;
-      conn.query(
-        "UPDATE orders SET status=?, fill_date=?, fill_price=?, fee=?, "
-        + "filled_qty=? WHERE id=?",
-      ).run(filled ? "filled" : "pending", date, px, fee, doneNow, String(o["id"]));
-      conn.query(
-        "INSERT INTO trades(id,game_id,player_id,symbol,side,date,qty,price,fee,"
+      conn.query("UPDATE orders SET status=?, fill_date=?, fill_price=?, fee=?, "
+        + "filled_qty=? WHERE id=?",).run(filled ? "filled" : "pending", date, px, fee, doneNow, String(o["id"]));
+      conn.query("INSERT INTO trades(id,game_id,player_id,symbol,side,date,qty,price,fee,"
         + "amount,realized_pnl,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-      ).run(uid("tr_", 5), gid, pid, sym, str(o["side"]), date, qty, px, fee,
-        amount, realized, Date.now() / 1000);
+      ).run(uid("tr_", 5), gid, pid, sym, str(o["side"]), date, qty, px, fee, amount, realized, Date.now() / 1000);
     }
   }
   snapshotAll(conn, gid, date);
 }
-
-function updateBarsLive(
-  conn: Database, g: Dict, syms: Dict[], nextDateValue: string,
-  barsBySymbol: Record<string, unknown[]> | undefined, benchmarkBars: Bar[],
-): void {
+function updateBarsLive(conn: Database, g: Dict, syms: Dict[], nextDateValue: string,
+  barsBySymbol: Record<string, unknown[]> | undefined, benchmarkBars: Bar[],): void {
   const gid = str(g["id"]);
   const benchmark = bmOf(g);
   const bm = benchmarkBars.filter((b) => b["date"] && b.date <= nextDateValue);
-  const insertBar = conn.query(
-    "INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
-    + "VALUES(?,?,?,?,?,?,?,?,?)",
-  );
+  const insertBar = conn.query("INSERT OR REPLACE INTO bars(game_id,symbol,date,open,high,low,close,volume,amount) "
+    + "VALUES(?,?,?,?,?,?,?,?,?)",);
   for (const b of bm) {
     insertBar.run(gid, benchmark, b.date, b.open, b.high, b.low, b.close, b.volume, b.amount);
   }
@@ -636,10 +526,8 @@ function updateBarsLive(
     }
   }
 }
-
 /** 推进一个交易日：开盘撮合 → 收盘估值。 */
-export async function nextDayAsync(
-  gameId: unknown, barsBySymbol?: Record<string, unknown[]>, benchmarkBars?: unknown[],
+export async function nextDayAsync(gameId: unknown, barsBySymbol?: Record<string, unknown[]>, benchmarkBars?: unknown[],
 ): Promise<Dict> {
   initDb();
   const conn = getDb();
@@ -660,11 +548,9 @@ export async function nextDayAsync(
     const dates = Array.from(new Set(barsBm.map((b) => b.date).filter((d) => d > cursor))).sort();
     if (!dates.length) {
       return {
-        no_new_day: true,
-        message: isCrypto(bmOf(g))
+        no_new_day: true, message: isCrypto(bmOf(g))
           ? "还没有新的收盘数据；币市每天 08:00（北京时间）收一根日线。"
-          : "还没有新的收盘数据；A 股收盘后（约 15:05）再试。",
-        game: gameState(gid),
+          : "还没有新的收盘数据；A 股收盘后（约 15:05）再试。", game: gameState(gid),
       };
     }
     nxt = dates[0];
@@ -681,21 +567,15 @@ export async function nextDayAsync(
     conn.query("UPDATE games SET cursor_date=? WHERE id=?").run(nxt, gid);
     settlePredictions(conn, gid, nxt);
     if (g["mode"] === "replay") {
-      const rest = conn.query(
-        "SELECT MIN(date) AS d FROM bars WHERE game_id=? AND symbol=? "
-        + "AND date>? AND date<=?",
-      ).get(gid, bmOf(g), nxt, str(g["end_date"] || "9999-12-31")) as Dict | null;
-      if (!rest || !rest["d"]) {
-        conn.query("UPDATE games SET status='finished' WHERE id=?").run(gid);
-      }
+      const rest = conn.query("SELECT MIN(date) AS d FROM bars WHERE game_id=? AND symbol=? "
+        + "AND date>? AND date<=?",).get(gid, bmOf(g), nxt, str(g["end_date"] || "9999-12-31")) as Dict | null;
+      if (!rest || !rest["d"]) conn.query("UPDATE games SET status='finished' WHERE id=?").run(gid);
     }
   });
   tx();
   return { game: gameState(gid) };
 }
-
 // ---------------------------------------------------------------- 增量 patch
-
 export function changePatch(gameId: unknown, scopeRaw = "all", playerId = ""): Dict {
   initDb();
   const conn = getDb();
@@ -705,8 +585,7 @@ export function changePatch(gameId: unknown, scopeRaw = "all", playerId = ""): D
   const scope = str(scopeRaw || "all").toLowerCase();
   const patch: Dict = {
     id: gid, scope, cursor_date: cursor, status: g["status"],
-    next_date: nextDate(conn, g), remaining_days: remaining(conn, g),
-    regime: regime(conn, gid, cursor),
+    next_date: nextDate(conn, g), remaining_days: remaining(conn, g), regime: regime(conn, gid, cursor),
   };
   const needAll = scope !== "orders" && scope !== "ai";
   const pviews = playersView(conn, gid, cursor);
@@ -733,14 +612,11 @@ export function changePatch(gameId: unknown, scopeRaw = "all", playerId = ""): D
   }
   return patch;
 }
-
 /** 把一条公司行为落到某一局：调持仓、进现金、记录流水。
  *
  * `_playerId` 仅为兼容 Python 签名保留：公司行为作用于该标的所有持仓。
  */
-export function applyCorporateAction(
-  gameId: unknown, symbolRaw: unknown, actionRaw: unknown, _playerId = "you",
-): Dict {
+export function applyCorporateAction(gameId: unknown, symbolRaw: unknown, actionRaw: unknown, _playerId = "you",): Dict {
   initDb();
   const conn = getDb();
   const gid = str(gameId);
@@ -757,34 +633,26 @@ export function applyCorporateAction(
   let affected = 0;
   let cashTotal = 0;
   const tx = conn.transaction(() => {
-    for (const pos of conn.query(
-      "SELECT * FROM positions WHERE game_id=? AND symbol=? AND qty>0",
-    ).all(gid, s) as Dict[]) {
+    for (const pos of conn.query("SELECT * FROM positions WHERE game_id=? AND symbol=? AND qty>0",).all(gid, s) as Dict[]) {
       const res = applyToPosition(pos["qty"], pos["avg_cost"], act);
       if (res.qty <= 0) {
-        conn.query(
-          "DELETE FROM positions WHERE game_id=? AND player_id=? AND symbol=?",
+        conn.query("DELETE FROM positions WHERE game_id=? AND player_id=? AND symbol=?",
         ).run(gid, String(pos["player_id"]), s);
       } else {
         // 送转新增股份同样受 T+1 约束：可卖不超过原可卖
         const avail = Math.min(num(pos["available_qty"]), res.qty);
-        conn.query(
-          "UPDATE positions SET qty=?, available_qty=?, avg_cost=? "
+        conn.query("UPDATE positions SET qty=?, available_qty=?, avg_cost=? "
           + "WHERE game_id=? AND player_id=? AND symbol=?",
         ).run(res.qty, avail, res.avg_cost, gid, String(pos["player_id"]), s);
       }
       if (res.cash > 0) {
-        conn.query(
-          "UPDATE players SET cash=cash+? WHERE game_id=? AND id=?",
-        ).run(res.cash, gid, String(pos["player_id"]));
+        conn.query("UPDATE players SET cash=cash+? WHERE game_id=? AND id=?",).run(res.cash, gid, String(pos["player_id"]));
         cashTotal += res.cash;
       }
       affected += 1;
     }
-    conn.query(
-      "INSERT INTO corporate_actions(id,game_id,symbol,date,kind,per_share,ratio,"
-      + "created_at) VALUES(?,?,?,?,?,?,?,?)",
-    ).run(uid("ca_", 5), gid, s, str(act["ex_date"]), kind,
+    conn.query("INSERT INTO corporate_actions(id,game_id,symbol,date,kind,per_share,ratio,"
+      + "created_at) VALUES(?,?,?,?,?,?,?,?)",).run(uid("ca_", 5), gid, s, str(act["ex_date"]), kind,
       num(act["per_share"]), num(act["ratio"]) || 1, Date.now() / 1000);
   });
   tx();
@@ -792,22 +660,16 @@ export function applyCorporateAction(
     kind, symbol: s, players: affected, cash_total: round(cashTotal, 2),
   };
 }
-
 // ---------------------------------------------------------------- AI 决策
-
 function fmt(v: unknown, n = 2): string {
   const x = Number(v);
   return Number.isFinite(x) ? x.toFixed(n) : "0.00";
 }
-
 const IND_CACHE = new Map<string, { date: string; items: Map<string, string> }>();
 const IND_CACHE_MAX = 16;
-
 function indicatorText(conn: Database, g: Dict, symbol: string): string {
-  const rows = (conn.query(
-    "SELECT date,close,volume FROM bars WHERE game_id=? AND symbol=? AND date<=? "
-    + "ORDER BY date DESC LIMIT 60",
-  ).all(str(g["id"]), symbol, str(g["cursor_date"])) as Dict[]).reverse();
+  const rows = (conn.query("SELECT date,close,volume FROM bars WHERE game_id=? AND symbol=? AND date<=? "
+    + "ORDER BY date DESC LIMIT 60",).all(str(g["id"]), symbol, str(g["cursor_date"])) as Dict[]).reverse();
   const closes = rows.map((r) => num(r["close"]));
   const vols = rows.map((r) => num(r["volume"]));
   if (!closes.length) return "无行情";
@@ -833,7 +695,6 @@ function indicatorText(conn: Database, g: Dict, symbol: string): string {
   return `收盘 ${fmt(last, 3)}｜20日 ${sign}${ret20.toFixed(2)}%｜MA5 ${fmt(ma(5), 2)}`
     + `｜MA20 ${fmt(ma(20), 2)}｜20日波动 ${vol20.toFixed(2)}%｜量比 ${volRatio.toFixed(2)}`;
 }
-
 function indicatorCached(conn: Database, g: Dict, symbol: string): string {
   const gid = str(g["id"]);
   const date = str(g["cursor_date"]);
@@ -849,7 +710,6 @@ function indicatorCached(conn: Database, g: Dict, symbol: string): string {
   if (!ent.items.has(symbol)) ent.items.set(symbol, indicatorText(conn, g, symbol));
   return ent.items.get(symbol) as string;
 }
-
 function buildAiPrompt(conn: Database, g: Dict, p: Dict): string {
   const gid = str(g["id"]);
   const syms = symbols(conn, gid, true);
@@ -861,18 +721,15 @@ function buildAiPrompt(conn: Database, g: Dict, p: Dict): string {
     const last = lastClose(conn, gid, str(pos["symbol"]), cursor);
     const value = num(pos["qty"]) * last;
     mv += value;
-    const nm = conn.query(
-      "SELECT name FROM symbols WHERE game_id=? AND symbol=?",
+    const nm = conn.query("SELECT name FROM symbols WHERE game_id=? AND symbol=?",
     ).get(gid, String(pos["symbol"])) as Dict | null;
     posLines.push(`- ${str(pos["symbol"])} ${nm ? str(nm["name"]) : str(pos["symbol"])} `
       + `${num(pos["qty"])} ${isCrypto(str(pos["symbol"])) ? "枚" : "股"}`
       + `｜成本 ${fmt(pos["avg_cost"], 3)}｜现价 ${fmt(last, 3)}｜市值 ${fmt(value, 2)}`);
   }
   const equity = cash + mv;
-  const journalRows = conn.query(
-    "SELECT date,text FROM journals WHERE game_id=? AND player_id=? "
-    + "ORDER BY date DESC LIMIT 5",
-  ).all(gid, String(p["id"])) as Dict[];
+  const journalRows = conn.query("SELECT date,text FROM journals WHERE game_id=? AND player_id=? "
+    + "ORDER BY date DESC LIMIT 5",).all(gid, String(p["id"])) as Dict[];
   const journal = journalRows.map((r) => `- ${str(r["date"])}：${str(r["text"])}`).join("\n") || "（还没有）";
   const watch = syms.map((s) => `- ${str(s["symbol"])} ${str(s["name"])}：${indicatorCached(conn, g, str(s["symbol"]))}`);
   const persona = PERSONAS.find((x) => x.id === p["persona"]);
@@ -909,38 +766,24 @@ function buildAiPrompt(conn: Database, g: Dict, p: Dict): string {
     + "analysis.symbols 只能是观察池里的代码；keywords 给 2~4 个词。\n"
     + "不交易就把 orders 写成空数组。";
 }
-
 async function callAi(prompt: string): Promise<Dict> {
   const [apiKey] = getApiConf("chat");
-  if (!apiKey.trim()) {
-    throw new StockError("尚未配置聊天 API 密钥，AI 无法决策（设置 → 接入与密钥）");
-  }
+  if (!apiKey.trim()) throw new StockError("尚未配置聊天 API 密钥，AI 无法决策（设置 → 接入与密钥）");
   const got = await llmJson({
-    system: "你是模拟盘交易员。只输出合法 JSON，不输出解释。",
-    user: prompt,
-    maxTokens: 700,
-    source: "stock",
-    kind: "object",
-    retry: true,
-    throwOnError: true,
-    logTag: "模拟盘",
-    retryPrompt: "上面的内容不是合法 JSON。请只输出一个 JSON 对象，"
+    system: "你是模拟盘交易员。只输出合法 JSON，不输出解释。", user: prompt, maxTokens: 700, source: "stock", kind: "object", retry: true,
+    throwOnError: true, logTag: "模拟盘", retryPrompt: "上面的内容不是合法 JSON。请只输出一个 JSON 对象，"
       + "格式为 {\"orders\":[...],\"journal\":\"...\"}，不要任何其他文字。",
   });
   if (!isDict(got)) throw new StockError("AI 没有返回可解析的订单 JSON，请重试");
   return got;
 }
-
 function normalizeSide(v: unknown): string {
   const x = str(v).trim().toLowerCase();
   if (["sell", "s", "卖出", "卖"].includes(x)) return "sell";
   if (["buy", "b", "买入", "买"].includes(x)) return "buy";
   return "";
 }
-
-function validateAiOrders(
-  conn: Database, g: Dict, p: Dict, parsed: Dict,
-): { accepted: Dict[]; rejected: Dict[] } {
+function validateAiOrders(conn: Database, g: Dict, p: Dict, parsed: Dict,): { accepted: Dict[]; rejected: Dict[] } {
   const gid = str(g["id"]);
   const cursor = str(g["cursor_date"]);
   const accepted: Dict[] = [];
@@ -1009,8 +852,7 @@ function validateAiOrders(
     const amount = px * qty;
     const crypto = isCrypto(s);
     if (side === "buy") {
-      if (!crypto && equity > 0
-        && (posValue[s] ?? 0) + amount > equity * MAX_SINGLE_POSITION + 1e-6) {
+      if (!crypto && equity > 0 && (posValue[s] ?? 0) + amount > equity * MAX_SINGLE_POSITION + 1e-6) {
         rejected.push({ symbol: s, side, qty, reason: "超过单票 35% 仓位上限" });
         continue;
       }
@@ -1033,58 +875,42 @@ function validateAiOrders(
       pendingSell[s] = (pendingSell[s] ?? 0) + qty;
     }
     const oid = uid("so_", 5);
-    conn.query(
-      "INSERT INTO orders(id,game_id,player_id,created_date,symbol,side,qty,status,"
+    conn.query("INSERT INTO orders(id,game_id,player_id,created_date,symbol,side,qty,status,"
       + "reason,reject,fill_date,fill_price,fee,created_at) "
-      + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    ).run(oid, gid, str(p["id"]), cursor, s, side, qty, "pending", reason, "",
+      + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",).run(oid, gid, str(p["id"]), cursor, s, side, qty, "pending", reason, "",
       "", 0, 0, Date.now() / 1000);
     accepted.push({ id: oid, symbol: s, side, qty, reason });
   }
   return { accepted, rejected };
 }
-
 function aiResult(conn: Database, g: Dict, p: Dict): Dict {
   const cursor = str(g["cursor_date"]);
-  const rows = conn.query(
-    "SELECT o.*, s.name FROM orders o LEFT JOIN symbols s "
+  const rows = conn.query("SELECT o.*, s.name FROM orders o LEFT JOIN symbols s "
     + "ON s.game_id=o.game_id AND s.symbol=o.symbol "
     + "WHERE o.game_id=? AND o.player_id=? AND o.created_date=? AND o.status='pending'",
   ).all(str(g["id"]), String(p["id"]), cursor) as Dict[];
-  const journal = conn.query(
-    "SELECT text FROM journals WHERE game_id=? AND player_id=? AND date=?",
+  const journal = conn.query("SELECT text FROM journals WHERE game_id=? AND player_id=? AND date=?",
   ).get(str(g["id"]), String(p["id"]), cursor) as Dict | null;
-  const analysis = conn.query(
-    "SELECT id,player_id,date,kind,text,keywords,created_at FROM analyses "
+  const analysis = conn.query("SELECT id,player_id,date,kind,text,keywords,created_at FROM analyses "
     + "WHERE game_id=? AND player_id=? AND date=? ORDER BY created_at DESC LIMIT 1",
   ).get(str(g["id"]), String(p["id"]), cursor) as Dict | null;
   if (analysis) {
-    const syms = conn.query(
-      "SELECT symbol FROM analysis_symbols WHERE analysis_id=?",
+    const syms = conn.query("SELECT symbol FROM analysis_symbols WHERE analysis_id=?",
     ).all(String(analysis["id"])) as Dict[];
     analysis["symbols"] = syms.map((r) => r["symbol"]);
   }
   return {
-    accepted: rows, rejected: [],
-    journal: journal ? str(journal["text"]) : "",
-    analysis: analysis ?? null, reused: true,
+    accepted: rows, rejected: [], journal: journal ? str(journal["text"]) : "", analysis: analysis ?? null, reused: true,
   };
 }
-
 function journalExists(conn: Database, gid: string, playerId: string, date: string): boolean {
-  return Boolean(conn.query(
-    "SELECT 1 FROM journals WHERE game_id=? AND player_id=? AND date=?",
-  ).get(gid, playerId, date));
+  return Boolean(conn.query("SELECT 1 FROM journals WHERE game_id=? AND player_id=? AND date=?",).get(gid, playerId, date));
 }
-
 function ordersExist(conn: Database, gid: string, playerId: string, date: string): boolean {
-  return Boolean(conn.query(
-    "SELECT 1 FROM orders WHERE game_id=? AND player_id=? AND created_date=? LIMIT 1",
+  return Boolean(conn.query("SELECT 1 FROM orders WHERE game_id=? AND player_id=? AND created_date=? LIMIT 1",
   ).get(gid, playerId, date));
 }
-
 const AI_BUSY = new Set<string>();
-
 /** 让一个 AI 参与者对当前模拟日做决策；已决策则幂等返回。 */
 export async function aiDecide(gameId: unknown, playerId: unknown): Promise<Dict> {
   initDb();
@@ -1099,10 +925,8 @@ export async function aiDecide(gameId: unknown, playerId: unknown): Promise<Dict
   const cursor = str(g["cursor_date"]);
   if (journalExists(conn, gid, pid, cursor)) return aiResult(conn, g, p);
   if (ordersExist(conn, gid, pid, cursor)) {
-    conn.query(
-      "INSERT OR REPLACE INTO journals(game_id,player_id,date,text,created_at) "
-      + "VALUES(?,?,?,?,?)",
-    ).run(gid, pid, cursor, "（本轮已下单）", Date.now() / 1000);
+    conn.query("INSERT OR REPLACE INTO journals(game_id,player_id,date,text,created_at) "
+      + "VALUES(?,?,?,?,?)",).run(gid, pid, cursor, "（本轮已下单）", Date.now() / 1000);
     return aiResult(conn, g, p);
   }
   if (AI_BUSY.has(key)) throw new StockError("这个 AI 正在决策，请稍候");
@@ -1115,30 +939,21 @@ export async function aiDecide(gameId: unknown, playerId: unknown): Promise<Dict
     AI_BUSY.delete(key);
   }
   const g2 = game(conn, gid);
-  if (str(g2["cursor_date"]) !== cursor) {
-    throw new StockError("模拟日已经推进，本次 AI 决策作废，请重新决策");
-  }
-  if (journalExists(conn, gid, pid, cursor)) {
-    return aiResult(conn, g2, player(conn, gid, pid));
-  }
+  if (str(g2["cursor_date"]) !== cursor) throw new StockError("模拟日已经推进，本次 AI 决策作废，请重新决策");
+  if (journalExists(conn, gid, pid, cursor)) return aiResult(conn, g2, player(conn, gid, pid));
   const tx = conn.transaction(() => {
     const { accepted, rejected } = validateAiOrders(conn, g2, p, parsed);
     let journal = str(parsed["journal"]).trim().slice(0, 500);
     if (!journal) journal = accepted.length ? `已提交 ${accepted.length} 笔订单` : "观望";
-    conn.query(
-      "INSERT OR REPLACE INTO journals(game_id,player_id,date,text,created_at) "
-      + "VALUES(?,?,?,?,?)",
-    ).run(gid, pid, cursor, journal, Date.now() / 1000);
+    conn.query("INSERT OR REPLACE INTO journals(game_id,player_id,date,text,created_at) "
+      + "VALUES(?,?,?,?,?)",).run(gid, pid, cursor, journal, Date.now() / 1000);
     const rawAnalysis = parsed["analysis"];
     const parsedAnalysis = isDict(rawAnalysis) ? rawAnalysis : {};
     const analysisText = str(parsedAnalysis["text"] || journal).trim().slice(0, 2000);
     const analysisKind = parsedAnalysis["kind"] || (accepted.length ? "持仓" : "复盘");
-    const analysisSymbols = parsedAnalysis["symbols"]
-      || accepted.map((a) => a["symbol"]);
-    const analysis = insertAnalysis(
-      conn, gid, pid, cursor, analysisKind, analysisText,
-      parsedAnalysis["keywords"] || [], analysisSymbols,
-    );
+    const analysisSymbols = parsedAnalysis["symbols"] || accepted.map((a) => a["symbol"]);
+    const analysis = insertAnalysis(conn, gid, pid, cursor, analysisKind, analysisText,
+      parsedAnalysis["keywords"] || [], analysisSymbols,);
     return { accepted, rejected, journal, analysis };
   });
   const out = tx();

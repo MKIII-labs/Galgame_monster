@@ -11,9 +11,7 @@ import {
 } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { DEFAULT_CONFIG, loadConfig, saveConfig, saveConfigAsync } from "./config.ts";
-
 type Dict = Record<string, unknown>;
-
 const S = legacy.settings as {
   version: number;
   history_limit: number;
@@ -25,15 +23,12 @@ export const SETTINGS_VERSION = S.version;
 export const HISTORY_LIMIT = S.history_limit;
 const RULES = S.rules;
 const SECRET_RE = /(^|_)(api_key|sessdata)$/i;
-
 function isPlainObject(v: unknown): v is Dict {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
-
 function isSecret(key: unknown): boolean {
   return SECRET_RE.test(String(key ?? ""));
 }
-
 function redactValue(key: string, value: unknown): unknown {
   if (isSecret(key)) return "***";
   // 搜索引擎 key 是「按引擎名」的映射，键名不是 api_key，需要单独脱敏。
@@ -50,15 +45,12 @@ function redactValue(key: string, value: unknown): unknown {
   if (Array.isArray(value)) return value.map((v) => redactValue("", v));
   return cloneContainers(value);
 }
-
 export function redact(cfg: Dict | null | undefined): Dict {
   const out: Dict = {};
   for (const [k, v] of Object.entries(cfg ?? {})) out[k] = redactValue(k, v);
   return out;
 }
-
 // ---------------- 校验 ----------------
-
 function asNumber(value: unknown): number | null {
   if (typeof value === "boolean") return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -68,7 +60,6 @@ function asNumber(value: unknown): number | null {
   }
   return null;
 }
-
 function checkRule(value: unknown, rule: Dict): string {
   const kind = rule["type"];
   if (kind === "choice") {
@@ -84,14 +75,12 @@ function checkRule(value: unknown, rule: Dict): string {
   }
   return "";
 }
-
 function checkLikeDefault(value: unknown, def: unknown): string {
   if (def === null || def === undefined) return "";
   if (typeof def === "boolean") {
     if (typeof value === "boolean") return "";
     if (value === 0 || value === 1 || value === "0" || value === "1") return "";
-    if (typeof value === "string"
-        && ["true", "false", "yes", "no", "on", "off"].includes(value.trim().toLowerCase())) {
+    if (typeof value === "string" && ["true", "false", "yes", "no", "on", "off"].includes(value.trim().toLowerCase())) {
       return "";
     }
     return "必须是布尔值";
@@ -103,9 +92,7 @@ function checkLikeDefault(value: unknown, def: unknown): string {
     return "";
   }
   if (isPlainObject(def)) return isPlainObject(value) ? "" : "必须是对象";
-  if (Array.isArray(def)) {
-    return Array.isArray(value) || typeof value === "string" ? "" : "必须是数组";
-  }
+  if (Array.isArray(def)) return Array.isArray(value) || typeof value === "string" ? "" : "必须是数组";
   if (typeof def === "string") {
     return (typeof value === "string" || typeof value === "number") && typeof value !== "boolean"
       ? ""
@@ -113,7 +100,6 @@ function checkLikeDefault(value: unknown, def: unknown): string {
   }
   return "";
 }
-
 /** 校验一份增量配置；未知键不报错。 */
 export function validatePatch(patch: unknown): Array<{ key: string; message: string }> {
   if (!isPlainObject(patch)) return [{ key: "", message: "配置必须是一个对象" }];
@@ -127,20 +113,15 @@ export function validatePatch(patch: unknown): Array<{ key: string; message: str
   }
   return errors;
 }
-
 // ---------------- 历史快照 ----------------
-
 function historyFiles(): string[] {
   try {
-    return readdirSync(HISTORY_DIR)
-      .filter((n) => n.endsWith(".json"))
-      .sort()
-      .map((n) => resolve(HISTORY_DIR, n));
+    return readdirSync(HISTORY_DIR).filter((n) => n.endsWith(".json"))
+      .sort().map((n) => resolve(HISTORY_DIR, n));
   } catch {
     return [];
   }
 }
-
 function writeHistory(cfg: Dict, changed: string[]): string {
   try {
     mkdirSync(HISTORY_DIR, { recursive: true });
@@ -149,10 +130,7 @@ function writeHistory(cfg: Dict, changed: string[]): string {
   }
   const hid = `${Date.now()}-${randomBytes(3).toString("hex")}`;
   const payload = {
-    id: hid,
-    ts: Date.now() / 1000,
-    changed: [...changed].map(String).sort(),
-    config: redact(cfg),
+    id: hid, ts: Date.now() / 1000, changed: [...changed].map(String).sort(), config: redact(cfg),
   };
   if (!writeJson(resolve(HISTORY_DIR, hid + ".json"), payload, null, false)) {
     console.log("[设置] 历史快照写入失败");
@@ -168,9 +146,7 @@ function writeHistory(cfg: Dict, changed: string[]): string {
   }
   return hid;
 }
-
 // ---------------- 保存 ----------------
-
 function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -186,7 +162,6 @@ function jsonEqual(a: unknown, b: unknown): boolean {
   }
   return false;
 }
-
 interface SaveResult {
   ok: boolean;
   errors: Array<{ key: string; message: string }>;
@@ -194,7 +169,6 @@ interface SaveResult {
   changed: string[];
   source?: string;
 }
-
 /** 前端拿到的脱敏值 "***" 表示「保持不变」：不要把它写回 config。 */
 function mergeRedactedSecrets(patch: Dict, current: Dict): void {
   for (const key of Object.keys(patch)) {
@@ -226,20 +200,16 @@ function mergeRedactedSecrets(patch: Dict, current: Dict): void {
     patch["search_engine_keys"] = merged;
   }
 }
-
 /** 串行化配置的「读→合并→写」：并发保存不会互相覆盖，也不会阻塞事件循环。 */
 let configWriteQueue: Promise<unknown> = Promise.resolve();
-
 function enqueueConfigWrite<T>(fn: () => Promise<T>): Promise<T> {
   const run = configWriteQueue.then(fn, fn);
   configWriteQueue = run.then(() => undefined, () => undefined);
   return run;
 }
-
 export function savePatch(patch: unknown, source = "api"): Promise<SaveResult> {
   return enqueueConfigWrite(() => savePatchNow(patch, source));
 }
-
 async function savePatchNow(patch: unknown, source: string): Promise<SaveResult> {
   const body: Dict = isPlainObject(patch) ? patch : {};
   const current = loadConfig();
@@ -264,22 +234,18 @@ async function savePatchNow(patch: unknown, source: string): Promise<SaveResult>
     return {
       ok: false,
       errors: [{ key: "", message: `写入失败：${(err as Error).message}` }],
-      history_id: "",
-      changed: [],
+      history_id: "", changed: [],
     };
   }
   return { ok: true, errors: [], history_id: hid, changed, source };
 }
-
 // ---------------- 历史 / 差异 / 回滚 ----------------
-
 function readVersion(versionId: unknown): Dict | null {
   const safe = String(versionId ?? "").replace(/[^0-9A-Za-z_-]/g, "");
   if (!safe) return null;
   const data = readJson<unknown>(resolve(HISTORY_DIR, safe + ".json"), null);
   return isPlainObject(data) ? data : null;
 }
-
 /** 最近的保存前快照（新 → 旧），只含元信息，不含配置正文。 */
 export function historyList(limit: unknown = HISTORY_LIMIT): Dict[] {
   const out: Dict[] = [];
@@ -289,15 +255,12 @@ export function historyList(limit: unknown = HISTORY_LIMIT): Dict[] {
     const data = readJson<unknown>(path, null);
     if (!isPlainObject(data)) continue;
     out.push({
-      id: data["id"] || basename(path).replace(/\.json$/, ""),
-      ts: data["ts"] || 0,
-      changed: data["changed"] || [],
+      id: data["id"] || basename(path).replace(/\.json$/, ""), ts: data["ts"] || 0, changed: data["changed"] || [],
     });
     if (out.length >= lim) break;
   }
   return out;
 }
-
 /** 某个历史快照与当前配置的差异（值已脱敏）。 */
 export function diffVersion(versionId: unknown): Dict | null {
   const ver = readVersion(versionId);
@@ -311,7 +274,6 @@ export function diffVersion(versionId: unknown): Dict | null {
   }
   return { id: ver["id"], ts: ver["ts"], changed: rows };
 }
-
 /** 回滚时递归恢复密钥：历史里是 ***，必须用当前值覆盖（没有就清空）。 */
 function mergeSecretTree(target: unknown, current: unknown): void {
   if (isPlainObject(target) && isPlainObject(current)) {
@@ -331,7 +293,6 @@ function mergeSecretTree(target: unknown, current: unknown): void {
     });
   }
 }
-
 /** 恢复到一个历史快照；密钥沿用当前值。 */
 export function rollback(versionId: unknown): Promise<{
   ok: boolean;
@@ -368,9 +329,7 @@ export function rollback(versionId: unknown): Promise<{
     return { ok: true, config: loadConfig(), changed, errors: [] };
   });
 }
-
 // ---------------- 旧配置迁移 ----------------
-
 interface MigrateDeps {
   /** 默认 CONFIG_FILE；测试可注入临时文件 */
   configFile?: string;
@@ -378,7 +337,6 @@ interface MigrateDeps {
   save?: (cfg: Dict) => void;
   now?: Date;
 }
-
 interface MigrateResult {
   migrated: boolean;
   created?: boolean;
@@ -386,14 +344,12 @@ interface MigrateResult {
   to?: number;
   backup: string;
 }
-
 /** 备份文件名里的本地时间戳（对齐 time.strftime("%Y%m%d-%H%M%S")）。 */
 function backupStamp(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
     + `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
-
 /**
  * 启动时迁移一次：备份 config.json → 补默认 / 旧键改名 → 写 config_version。
  * 未知键原样保留；已经是当前版本时不做任何写入（幂等）。

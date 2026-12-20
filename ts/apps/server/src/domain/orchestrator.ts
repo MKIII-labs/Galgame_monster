@@ -21,71 +21,47 @@ import { join, resolve, sep } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { arrOf, isDict } from "@gm/shared/util";
 import { clip } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const MAX_STEPS = 24;
 export const MAX_PARALLEL = 8;
 export const MAX_TEXT = 200;
 /** 单节点落盘 / 回灌上限 */
 export const MAX_OUTPUT = 20000;
-const NODE_TYPES = [
-  "tool", "command", "script", "explore", "verify", "final",
-  "loop", "map", "condition",
-];
-
+const NODE_TYPES = ["tool", "command", "script", "explore", "verify", "final", "loop", "map", "condition", ];
 /** 复合节点里只允许出现的叶子类型，防止无限嵌套。 */
 const LEAF_TYPES = new Set(["tool", "command", "script", "explore", "verify", "final"]);
-
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const WF_RE = /^wf_[0-9a-f]{8}$/;
 const REF_RE = /\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}/g;
 const VAR_RE = /\{\{\s*(item|index)\s*\}\}/g;
-
 const MARK: Record<string, string> = {
   done: "✓", failed: "✗", skipped: "⏭", running: "…", pending: "○", blocked: "!",
 };
-
 /** 进行中的工作流：wf_id -> 暂停 / 取消标记（只对内存中的运行有效）。 */
 const _LIVE = new Map<string, { pause: boolean; cancel: boolean }>();
-
 /** 与 Python agent/groups.py 的工具分组一致：写 / 执行 / shell / Git / Computer 需要串行。 */
 const RUN_TOOLS = new Set(["run_command"]);
 const SHELL_TOOLS = new Set(["shell"]);
 const GIT_WRITE_TOOLS = new Set(["git_commit", "split_commit"]);
-const WRITE_TOOLS = new Set([
-  "write_file", "download_file", "doc_create", "edit_file", "multi_edit",
+const WRITE_TOOLS = new Set(["write_file", "download_file", "doc_create", "edit_file", "multi_edit",
   "apply_patch", "notebook_edit", "make_dir", "move_file", "copy_file",
-  "delete_file", "lsp_rename", "recover_file", "asset_convert", "asset_atlas",
-  "asset_inline",
-]);
-const COMPUTER_TOOLS = new Set([
-  "computer_act", "computer_open", "computer_read", "computer_see",
-  "computer_shot", "computer_windows",
-]);
-
+  "delete_file", "lsp_rename", "recover_file", "asset_convert", "asset_atlas", "asset_inline", ]);
+const COMPUTER_TOOLS = new Set(["computer_act", "computer_open", "computer_read", "computer_see",
+  "computer_shot", "computer_windows", ]);
 /** 注入的节点执行器（写文件 / 跑命令仍由调用方审批）。 */
-type ExecNode = (
-  node: Dict,
-  wf: Dict,
-) => Dict | null | undefined | Promise<Dict | null | undefined>;
+type ExecNode = (node: Dict, wf: Dict,) => Dict | null | undefined | Promise<Dict | null | undefined>;
 type EmitFn = (ev: Dict) => void;
 export type StopEvent = { isSet(): boolean } | null | undefined;
-
 // ---------------------------------------------------------------- 小工具
-
 function stepsOf(wf: Dict | null | undefined): Dict[] {
   return arrOf(wf?.["steps"]).filter(isDict);
 }
-
 function nowSec(): number {
   return Date.now() / 1000;
 }
-
 function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
-
 /** 对齐 Python int()：整数 / 整数字符串才转换，其余回退默认值。 */
 function intOr(v: unknown, fallback = 0): number {
   if (typeof v === "boolean") return v ? 1 : 0;
@@ -94,7 +70,6 @@ function intOr(v: unknown, fallback = 0): number {
   if (!/^[+-]?\d+$/.test(s)) return fallback;
   return Number.parseInt(s, 10);
 }
-
 function strList(v: unknown, limit = 12, textLimit = MAX_TEXT): string[] {
   const raw = typeof v === "string" ? [v] : arrOf(v);
   const out: string[] = [];
@@ -104,17 +79,14 @@ function strList(v: unknown, limit = 12, textLimit = MAX_TEXT): string[] {
   }
   return out;
 }
-
 /** Python 的 str.split()：按任意空白切分，空串得到空数组。 */
 function splitWs(v: unknown): string[] {
   const s = String(v ?? "").trim();
   return s ? s.split(/\s+/) : [];
 }
-
 function stripQuotes(s: string): string {
   return s.trim().replace(/^['"]+|['"]+$/g, "");
 }
-
 /** 对齐 Python 的 float()：空串 / 非数字返回 null。 */
 function toFloat(s: string): number | null {
   const t = s.trim();
@@ -122,33 +94,26 @@ function toFloat(s: string): number | null {
   const n = Number(t);
   return Number.isNaN(n) ? null : n;
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 // ---------------------------------------------------------------- 存储
-
 function dir(): string {
   const d = join(DATA_DIR, "workflows");
   mkdirSync(d, { recursive: true });
   return d;
 }
-
 function pathOf(wfId: unknown): string | null {
   const wid = String(wfId ?? "").trim();
   if (!WF_RE.test(wid)) return null;
   return join(dir(), wid + ".json");
 }
-
 export function newId(): string {
   return "wf_" + randomBytes(4).toString("hex");
 }
-
 export function valid(wfId: unknown): boolean {
   return WF_RE.test(String(wfId ?? "").trim());
 }
-
 export function save(wf: Dict | null | undefined): boolean {
   const p = pathOf(wf?.["id"]);
   if (!p || !wf) return false;
@@ -156,14 +121,12 @@ export function save(wf: Dict | null | undefined): boolean {
   // writeJson 内部就是「同目录临时文件 + rename」，与 Python 的原子写一致。
   return writeJson(p, wf);
 }
-
 export function load(wfId: unknown): Dict | null {
   const p = pathOf(wfId);
   if (!p || !existsSync(p)) return null;
   const wf = readJson<unknown>(p, null);
   return isDict(wf) ? wf : null;
 }
-
 /** 按最旧优先清理历史工作流文件；keep <= 0 不清理。 */
 function gc(keep: number): void {
   if (keep <= 0) return;
@@ -194,9 +157,7 @@ function gc(keep: number): void {
     }
   }
 }
-
 // ---------------------------------------------------------------- 定义校验
-
 /** 复合节点（loop / map / condition）里的子步骤：只支持叶子节点。 */
 function subSteps(rawIn: unknown, prefix: string, maxN = 8): Dict[] {
   const raw = isDict(rawIn) ? [rawIn] : rawIn;
@@ -209,12 +170,9 @@ function subSteps(rawIn: unknown, prefix: string, maxN = 8): Dict[] {
     let nid = String(it["id"] || `${prefix}${i + 1}`).trim();
     if (!ID_RE.test(nid)) nid = `${prefix}${i + 1}`;
     const node: Dict = {
-      id: nid, type: typ, status: "pending", ms: 0, tokens: 0,
-      output: "", error: "", exit_code: null, files: [],
-      retries_used: 0, attempts: 0,
-      retries: Math.max(0, intOr(it["retries"], 0)),
-      timeout: Math.max(0, intOr(it["timeout"], 0)),
-      always: true, needs: [],
+      id: nid, type: typ, status: "pending", ms: 0, tokens: 0, output: "", error: "", exit_code: null, files: [],
+      retries_used: 0, attempts: 0, retries: Math.max(0, intOr(it["retries"], 0)),
+      timeout: Math.max(0, intOr(it["timeout"], 0)), always: true, needs: [],
     };
     if (typ === "tool") {
       node["tool"] = String(it["tool"] || "").trim();
@@ -243,7 +201,6 @@ function subSteps(rawIn: unknown, prefix: string, maxN = 8): Dict[] {
   });
   return out;
 }
-
 /** 把模型给的工作流定义收敛成可执行结构；失败返回 [null, 原因]。 */
 export function normalize(specIn: unknown, maxSteps: unknown = MAX_STEPS): [Dict | null, string] {
   const spec: Dict = isDict(specIn) ? specIn : {};
@@ -268,12 +225,9 @@ export function normalize(specIn: unknown, maxSteps: unknown = MAX_STEPS): [Dict
       return [null, `节点 ${nid} 的 type 不支持：${typ}（可选 ${NODE_TYPES.join(" / ")}）`];
     }
     const node: Dict = {
-      id: nid, type: typ, status: "pending", ms: 0, tokens: 0,
-      output: "", error: "", exit_code: null, files: [],
-      retries_used: 0, attempts: 0,
-      retries: Math.max(0, intOr(it["retries"], 0)),
-      timeout: Math.max(0, intOr(it["timeout"], 0)),
-      always: Boolean(it["always"]),
+      id: nid, type: typ, status: "pending", ms: 0, tokens: 0, output: "", error: "", exit_code: null, files: [],
+      retries_used: 0, attempts: 0, retries: Math.max(0, intOr(it["retries"], 0)),
+      timeout: Math.max(0, intOr(it["timeout"], 0)), always: Boolean(it["always"]),
     };
     const needsRaw = it["needs"];
     if (needsRaw === undefined || needsRaw === null) {
@@ -283,7 +237,6 @@ export function normalize(specIn: unknown, maxSteps: unknown = MAX_STEPS): [Dict
       node["needs"] = strList(needsRaw, 12, 32);
     }
     node["when"] = String(it["when"] || "").trim().slice(0, MAX_TEXT);
-
     if (typ === "tool") {
       const tool = String(it["tool"] || "").trim();
       if (!tool) return [null, `节点 ${nid} 缺少 tool`];
@@ -332,9 +285,7 @@ export function normalize(specIn: unknown, maxSteps: unknown = MAX_STEPS): [Dict
     } else if (typ === "loop") {
       node["items"] = it["items"];
       node["steps"] = subSteps(it["steps"] || [], nid + "_l");
-      node["max_iterations"] = Math.max(1, Math.min(
-        intOr(it["max_iterations"], 20) || 20, 100,
-      ));
+      node["max_iterations"] = Math.max(1, Math.min(intOr(it["max_iterations"], 20) || 20, 100,));
       node["until"] = String(it["until"] || "").slice(0, MAX_TEXT);
       node["on_error"] = String(it["on_error"] || "stop").toLowerCase();
       if (!(node["steps"] as unknown[]).length) {
@@ -351,21 +302,15 @@ export function normalize(specIn: unknown, maxSteps: unknown = MAX_STEPS): [Dict
     }
     steps.push(node);
   }
-
   const err = checkGraph(steps);
   if (err) return [null, err];
   const budget = isDict(spec["budget"]) ? spec["budget"] : {};
   return [{
-    name: String(spec["name"] || "").trim().slice(0, 80) || "工作流",
-    steps,
-    budget: {
-      tokens: Math.max(0, intOr(budget["tokens"], 0)),
-      seconds: Math.max(0, intOr(budget["seconds"], 0)),
-    },
-    fail_fast: spec["fail_fast"] !== false,
+    name: String(spec["name"] || "").trim().slice(0, 80) || "工作流", steps, budget: {
+      tokens: Math.max(0, intOr(budget["tokens"], 0)), seconds: Math.max(0, intOr(budget["seconds"], 0)),
+    }, fail_fast: spec["fail_fast"] !== false,
   }, ""];
 }
-
 /** 依赖图校验：缺依赖 / 自依赖 / 成环。返回空串表示通过。 */
 export function checkGraph(steps: Dict[]): string {
   const ids = new Set<string>();
@@ -405,9 +350,7 @@ export function checkGraph(steps: Dict[]): string {
   if (seen !== steps.length) return "节点依赖成环，无法确定执行顺序";
   return "";
 }
-
 // ---------------------------------------------------------------- 模板与条件
-
 export function render(text: unknown, wf: Dict | null | undefined): unknown {
   if (typeof text !== "string" || !text.includes("{{")) return text;
   const vars = wf?.["__vars"];
@@ -423,20 +366,17 @@ export function render(text: unknown, wf: Dict | null | undefined): unknown {
     if (typeof id === "string") byId[id] = x;
   }
   if (isDict(wf?.["__sub"])) Object.assign(byId, wf?.["__sub"]);
-
   return src.replace(REF_RE, (m: string, id: string, key: string) => {
     const node = byId[id];
     if (!node) return m;
     if (key === "output") return String(node["output"] || "").slice(0, 8000);
-    if (key === "status" || key === "error" || key === "exit_code"
-      || key === "ms" || key === "tokens") {
+    if (key === "status" || key === "error" || key === "exit_code" || key === "ms" || key === "tokens") {
       const v = node[key];
       return v === null || v === undefined ? "" : String(v);
     }
     return m;
   });
 }
-
 function renderValue(v: unknown, wf: Dict, depth = 0): unknown {
   if (depth > 4) return v;
   if (typeof v === "string") return render(v, wf);
@@ -448,7 +388,6 @@ function renderValue(v: unknown, wf: Dict, depth = 0): unknown {
   }
   return v;
 }
-
 function renderNode(node: Dict, wf: Dict): Dict {
   const out: Dict = { ...node };
   for (const k of ["args", "argv", "cwd", "goal", "questions", "code", "checks", "template"]) {
@@ -456,7 +395,6 @@ function renderNode(node: Dict, wf: Dict): Dict {
   }
   return out;
 }
-
 export function whenOk(exprIn: unknown, wf: Dict): boolean {
   const expr = String(exprIn ?? "").trim();
   if (!expr) return true;
@@ -465,7 +403,6 @@ export function whenOk(exprIn: unknown, wf: Dict): boolean {
   if (e.includes("||")) return e.split("||").some((x) => whenOk(x, wf));
   if (e.includes("&&")) return e.split("&&").every((x) => whenOk(x, wf));
   if (e.startsWith("!")) return !whenOk(e.slice(1), wf);
-
   for (const op of [">=", "<=", "==", "!=", ">", "<"]) {
     if (!e.includes(op)) continue;
     const idx = e.indexOf(op);
@@ -485,27 +422,17 @@ export function whenOk(exprIn: unknown, wf: Dict): boolean {
     if (op === ">") return fa > fb;
     return fa < fb;
   }
-
   if (e.includes(" contains ")) {
     const idx = e.indexOf(" contains ");
     const a = stripQuotes(e.slice(0, idx));
     const b = stripQuotes(e.slice(idx + " contains ".length));
     return a.includes(b);
   }
-
   return !["false", "0", "no", "off", ""].includes(e.toLowerCase());
 }
-
 // ---------------------------------------------------------------- 执行
-
-export async function start(
-  sessionId: unknown,
-  spec: unknown,
-  execNode: ExecNode,
-  emit?: EmitFn | null,
-  stopEvent?: StopEvent,
-  cfg?: Dict | null,
-): Promise<Dict> {
+export async function start(sessionId: unknown, spec: unknown, execNode: ExecNode, emit?: EmitFn | null,
+  stopEvent?: StopEvent, cfg?: Dict | null,): Promise<Dict> {
   const conf: Dict = cfg || {};
   const [wf, err] = normalize(spec, intOr(conf["max_steps"], MAX_STEPS) || MAX_STEPS);
   if (err || !wf) {
@@ -523,15 +450,8 @@ export async function start(
   emitWf(wf, emit);
   return drive(wf, execNode, emit, stopEvent, conf);
 }
-
-export async function resume(
-  sessionId: unknown,
-  wfId: unknown,
-  execNode: ExecNode,
-  emit?: EmitFn | null,
-  stopEvent?: StopEvent,
-  cfg?: Dict | null,
-): Promise<Dict> {
+export async function resume(sessionId: unknown, wfId: unknown, execNode: ExecNode, emit?: EmitFn | null,
+  stopEvent?: StopEvent, cfg?: Dict | null,): Promise<Dict> {
   const wf = load(wfId);
   if (!wf) {
     return {
@@ -552,15 +472,12 @@ export async function resume(
   emitWf(wf, emit);
   return drive(wf, execNode, emit, stopEvent, cfg || {});
 }
-
 export function pause(wfId: unknown): boolean {
   return setFlag(wfId, "pause");
 }
-
 export function cancel(wfId: unknown): boolean {
   return setFlag(wfId, "cancel");
 }
-
 function setFlag(wfId: unknown, name: string): boolean {
   const wid = String(wfId ?? "").trim();
   if (!valid(wid) || (name !== "pause" && name !== "cancel")) return false;
@@ -576,22 +493,13 @@ function setFlag(wfId: unknown, name: string): boolean {
   save(wf);
   return true;
 }
-
 function emitWf(wf: Dict, emit?: EmitFn | null): void {
   if (!emit) return;
   try {
     emit({
-      type: "workflow",
-      id: wf["id"],
-      name: wf["name"],
-      status: wf["status"],
-      used: { ...(isDict(wf["used"]) ? wf["used"] : {}) },
-      steps: stepsOf(wf).map((s) => ({
-        id: s["id"],
-        type: s["type"],
-        status: s["status"],
-        ms: s["ms"] || 0,
-        tokens: s["tokens"] || 0,
+      type: "workflow", id: wf["id"], name: wf["name"], status: wf["status"],
+      used: { ...(isDict(wf["used"]) ? wf["used"] : {}) }, steps: stepsOf(wf).map((s) => ({
+        id: s["id"], type: s["type"], status: s["status"], ms: s["ms"] || 0, tokens: s["tokens"] || 0,
         error: String(s["error"] || "").slice(0, 120),
       })),
     });
@@ -599,7 +507,6 @@ function emitWf(wf: Dict, emit?: EmitFn | null): void {
     /* 事件回调失败不影响编排 */
   }
 }
-
 function overBudget(wf: Dict, t0: number): boolean {
   const b = isDict(wf["budget"]) ? wf["budget"] : {};
   const used = isDict(wf["used"]) ? wf["used"] : {};
@@ -607,7 +514,6 @@ function overBudget(wf: Dict, t0: number): boolean {
   if (b["seconds"] && (nowSec() - t0) >= intOr(b["seconds"])) return true;
   return false;
 }
-
 /** 写 / 命令 / 脚本 / 子代理：串行，避免并发改树或抢审批。 */
 function needsSerial(node: Dict): boolean {
   const typ = node["type"];
@@ -622,7 +528,6 @@ function needsSerial(node: Dict): boolean {
   }
   return false;
 }
-
 /** 返回下一批可执行节点；顺带把依赖失败 / 条件不满足的节点标成 skipped。 */
 export function ready(wf: Dict): Dict[] {
   const byId: Record<string, Dict> = {};
@@ -643,10 +548,7 @@ export function ready(wf: Dict): Dict[] {
       s["output"] = "（依赖失败，已跳过）";
       continue;
     }
-    if (deps.some((d) => d["status"] !== "done" && d["status"] !== "skipped"
-      && d["status"] !== "failed")) {
-      continue;
-    }
+    if (deps.some((d) => d["status"] !== "done" && d["status"] !== "skipped" && d["status"] !== "failed")) continue;
     if (!whenOk(s["when"], wf)) {
       s["status"] = "skipped";
       s["output"] = "（条件不满足，已跳过）";
@@ -656,7 +558,6 @@ export function ready(wf: Dict): Dict[] {
   }
   return out;
 }
-
 /** 全部跑完后收敛整体状态：completed / failed / blocked。 */
 export function settle(wf: Dict): string {
   const sts = stepsOf(wf).map((s) => s["status"]);
@@ -664,14 +565,8 @@ export function settle(wf: Dict): string {
   if (sts.some((x) => x === "failed")) return "failed";
   return "blocked";
 }
-
-async function drive(
-  wf: Dict,
-  execNode: ExecNode,
-  emit: EmitFn | null | undefined,
-  stopEvent: StopEvent,
-  cfg: Dict | null | undefined,
-): Promise<Dict> {
+async function drive(wf: Dict, execNode: ExecNode, emit: EmitFn | null | undefined, stopEvent: StopEvent,
+  cfg: Dict | null | undefined,): Promise<Dict> {
   const conf: Dict = cfg || {};
   const wid = String(wf["id"]);
   _LIVE.set(wid, { pause: false, cancel: false });
@@ -736,7 +631,6 @@ async function drive(
   wf["ok"] = wf["status"] === "completed";
   return wf;
 }
-
 /** 把 items 解析成数组：支持 JSON 字符串、模板引用、行文本。 */
 function resolveItems(v: unknown, wf: Dict): unknown[] {
   if (typeof v === "string") {
@@ -751,7 +645,6 @@ function resolveItems(v: unknown, wf: Dict): unknown[] {
   if (Array.isArray(v)) return renderValue(v, wf) as unknown[];
   return [];
 }
-
 function loopOutput(children: Dict[]): string {
   try {
     return JSON.stringify(children).slice(0, MAX_OUTPUT);
@@ -759,7 +652,6 @@ function loopOutput(children: Dict[]): string {
     return children.map((c) => String(c["output"] || "")).join("\n").slice(0, MAX_OUTPUT);
   }
 }
-
 /** 按顺序执行一组子步骤；子步骤之间可用 {{id.output}} 互相引用。 */
 async function execSubSteps(steps: Dict[], wf: Dict, execNode: ExecNode): Promise<Dict[]> {
   if (!steps.length) return [];
@@ -776,7 +668,6 @@ async function execSubSteps(steps: Dict[], wf: Dict, execNode: ExecNode): Promis
     else wf["__sub"] = old;
   }
 }
-
 async function execCondition(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> {
   const branch = whenOk(node["cond"] || "true", wf)
     ? arrOf(node["then"]).filter(isDict)
@@ -784,12 +675,9 @@ async function execCondition(node: Dict, wf: Dict, execNode: ExecNode): Promise<
   const steps = await execSubSteps(branch, wf, execNode);
   const ok = steps.every((s) => s["status"] === "done");
   return {
-    ok,
-    output: steps.length ? (steps[steps.length - 1]["output"] ?? "") : "",
-    error: ok ? "" : "分支执行失败",
+    ok, output: steps.length ? (steps[steps.length - 1]["output"] ?? "") : "", error: ok ? "" : "分支执行失败",
   };
 }
-
 /** 对 items 逐项执行 steps；max_iterations 上限，until 提前结束，children 支持 resume。 */
 async function execLoop(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> {
   const items = resolveItems(node["items"], wf);
@@ -807,9 +695,7 @@ async function execLoop(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict>
     const steps = await execSubSteps(arrOf(node["steps"]).filter(isDict), wf, execNode);
     const ok = steps.every((s) => s["status"] === "done");
     kids.push({
-      index: i,
-      item: items[i],
-      ok,
+      index: i, item: items[i], ok,
       output: (steps.length ? String(steps[steps.length - 1]["output"] || "") : "").slice(0, 2000),
     });
     if (!ok && node["on_error"] !== "continue") {
@@ -821,33 +707,25 @@ async function execLoop(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict>
   delete wf["__vars"];
   return { ok: true, output: loopOutput(kids) };
 }
-
 /** 对 items 扇出同一个子节点；parallel 控制并发，collect=list/join。 */
 async function execMap(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> {
   const items = resolveItems(node["items"], wf);
   const tpl = isDict(node["node"]) ? node["node"] : {};
   const par = Math.max(1, Math.min(intOr(node["parallel"], 4) || 4, 16));
-
   const one = async (i: number): Promise<Dict> => {
     const sub = subSteps([tpl], `m${i}_`, 1);
     if (!sub.length) {
       return {
-        index: i, item: items[i], ok: false, output: "",
-        error: "map.node 不是可执行节点",
+        index: i, item: items[i], ok: false, output: "", error: "map.node 不是可执行节点",
       };
     }
     const wf2: Dict = { ...wf, __vars: { item: items[i], index: i } };
     const s = sub[0];
     await execOne(s, wf2, execNode);
     return {
-      index: i,
-      item: items[i],
-      ok: s["status"] === "done",
-      output: s["output"] || "",
-      error: s["error"] || "",
+      index: i, item: items[i], ok: s["status"] === "done", output: s["output"] || "", error: s["error"] || "",
     };
   };
-
   const recs: Dict[] = new Array(items.length);
   if (par <= 1 || items.length <= 1) {
     for (let i = 0; i < items.length; i++) recs[i] = await one(i);
@@ -860,9 +738,7 @@ async function execMap(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> 
         recs[i] = await one(i);
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(par, items.length) }, () => worker()),
-    );
+    await Promise.all(Array.from({ length: Math.min(par, items.length) }, () => worker()),);
   }
   node["children"] = recs;
   const ok = recs.every((r) => r["ok"]);
@@ -871,7 +747,6 @@ async function execMap(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> 
     : JSON.stringify(recs);
   return { ok, output, error: ok ? "" : "部分 map 分支失败" };
 }
-
 async function execOne(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> {
   const started = nowSec();
   const tries = 1 + Math.max(0, intOr(node["retries"]));
@@ -916,14 +791,12 @@ async function execOne(node: Dict, wf: Dict, execNode: ExecNode): Promise<Dict> 
   node["files"] = arrOf(out["files"]).map((x) => String(x)).slice(0, 20);
   return node;
 }
-
 /** 节点状态已由 execOne 写回 node；这里只累计整批 token。 */
 function applyTokens(_node: Dict, out: Dict | undefined, wf: Dict): void {
   if (!isDict(wf["used"])) wf["used"] = {};
   const used = wf["used"] as Dict;
   used["tokens"] = intOr(used["tokens"]) + intOr(out?.["tokens"]);
 }
-
 function defaultFinal(wf: Dict): string {
   const lines: string[] = [];
   for (const s of stepsOf(wf)) {
@@ -933,12 +806,10 @@ function defaultFinal(wf: Dict): string {
   }
   return lines.join("\n\n") || "（没有产出）";
 }
-
 /** 对齐 Python os.path.normcase：Windows 下转小写并统一反斜杠。 */
 function normcase(p: string): string {
   return process.platform === "win32" ? p.toLowerCase().replace(/\//g, "\\") : p;
 }
-
 function safeJoin(sandbox: unknown, rel: unknown): string | null {
   const root = resolve(String(sandbox || "."));
   const full = resolve(root, String(rel || ""));
@@ -947,7 +818,6 @@ function safeJoin(sandbox: unknown, rel: unknown): string | null {
   if (fullN !== rootN && !fullN.startsWith(rootN + sep)) return null;
   return full;
 }
-
 function verify(node: Dict, wf: Dict): Dict {
   const sandbox = wf["_sandbox"] || "";
   const fails: string[] = [];
@@ -1007,9 +877,7 @@ function verify(node: Dict, wf: Dict): Dict {
   const body = [...lines, ...fails.map((x) => "✗ " + x)];
   return { ok, output: body.join("\n"), error: ok ? "" : fails.slice(0, 5).join("；") };
 }
-
 // ---------------------------------------------------------------- 给模型看
-
 /** 压成给主模型的一小段：状态 + 每节点一行 + 最终产出。 */
 export function summaryText(wfIn: Dict | null | undefined): string {
   const wf: Dict = wfIn || {};
@@ -1042,7 +910,6 @@ export function summaryText(wfIn: Dict | null | undefined): string {
   }
   return clip(lines.join("\n"), 4000);
 }
-
 /** 带节点输出的详细视图（每个节点最多 800 字）。 */
 export function statusText(wfIn: Dict | null | undefined): string {
   const wf: Dict = wfIn || {};
@@ -1051,9 +918,7 @@ export function statusText(wfIn: Dict | null | undefined): string {
   const body = [`【工作流详情】${String(wf["id"] || "")}`];
   for (const s of stepsOf(wf)) {
     body.push(`[${String(s["id"])}/${String(s["type"])}]${MARK[String(s["status"])] ?? "?"}`);
-    if (s["output"]) {
-      body.push("  " + clip(s["output"], 800).replace(/\n/g, "\n  "));
-    }
+    if (s["output"]) body.push("  " + clip(s["output"], 800).replace(/\n/g, "\n  "));
     if (s["error"]) body.push("  错误：" + String(s["error"]).slice(0, 300));
   }
   return clip([lines[0], ...body].join("\n"), 8000);

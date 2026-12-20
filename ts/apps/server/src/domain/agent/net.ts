@@ -6,16 +6,12 @@
  */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-
 export const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
   + " (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-
 export const BROWSER_HEADERS: Record<string, string> = {
-  "User-Agent": UA,
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,"
+  "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,"
     + "image/avif,image/webp,*/*;q=0.8",
 };
-
 function privateIPv4(ip: string): boolean {
   const parts = ip.split(".").map((x) => Number.parseInt(x, 10));
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return false;
@@ -30,7 +26,6 @@ function privateIPv4(ip: string): boolean {
   if (a >= 224) return true;
   return false;
 }
-
 function privateIPv6(raw: string): boolean {
   let ip = raw.toLowerCase();
   const zone = ip.indexOf("%");
@@ -44,14 +39,12 @@ function privateIPv6(raw: string): boolean {
   if (ip.startsWith("ff")) return true; // 组播
   return false;
 }
-
 function privateIP(ip: string): boolean {
   const kind = isIP(ip);
   if (kind === 4) return privateIPv4(ip);
   if (kind === 6) return privateIPv6(ip);
   return false;
 }
-
 /** 这个 URL 能不能安全抓取？返回 "" 表示通过，否则是拒绝原因。 */
 export async function publicUrlError(url: unknown): Promise<string> {
   let u: URL;
@@ -77,23 +70,17 @@ export async function publicUrlError(url: unknown): Promise<string> {
   }
   return "";
 }
-
 interface PublicGetOptions {
   timeout?: number;
   headers?: Record<string, string>;
   maxRedirects?: number;
 }
-
 interface PublicGetResult {
   res: Response;
   finalUrl: string;
 }
-
 /** 不自动跟随重定向的 GET：每一跳都重新做公网校验。 */
-export async function publicGet(
-  url: unknown,
-  opts: PublicGetOptions = {},
-): Promise<PublicGetResult | null> {
+export async function publicGet(url: unknown, opts: PublicGetOptions = {},): Promise<PublicGetResult | null> {
   let cur = String(url ?? "").trim();
   const timeout = opts.timeout ?? 20;
   const headers = opts.headers ?? {};
@@ -103,10 +90,7 @@ export async function publicGet(
     let res: Response;
     try {
       res = await fetch(cur, {
-        method: "GET",
-        redirect: "manual",
-        headers,
-        signal: AbortSignal.timeout(Math.max(1, timeout) * 1000),
+        method: "GET", redirect: "manual", headers, signal: AbortSignal.timeout(Math.max(1, timeout) * 1000),
       });
     } catch {
       return null;

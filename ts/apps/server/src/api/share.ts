@@ -5,23 +5,12 @@ import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { publicGet } from "../domain/agent/net.ts";
 import {
-  askSavePath,
-  defaultName,
-  deleteExport,
-  ensureExportDir,
-  exportPath,
-  exportShare,
-  importPackage,
-  listExports,
-  preview,
+  askSavePath, defaultName, deleteExport, ensureExportDir, exportPath, exportShare, importPackage, listExports, preview,
   save,
 } from "../domain/share/index.ts";
-
 type Dict = Record<string, unknown>;
-
 const MAX_IMPORT_B64 = 30 * 1024 * 1024;
 const MAX_SHARE_IMAGE = 3 * 1024 * 1024;
-
 route("/api/share/image")(async (h) => {
   const url = (h.url.searchParams.get("url") ?? "").trim();
   if (!url) return jsonResponse({ ok: false, error: "缺少图片地址" }, 400, h.req);
@@ -42,33 +31,24 @@ route("/api/share/image")(async (h) => {
     }
     if (!data.length) return jsonResponse({ ok: false, error: "图片为空" }, 400, h.req);
     return new Response(data, {
-      status: 200,
-      headers: {
-        "Content-Type": ctype,
-        "Cache-Control": "private, max-age=3600",
-        ...SECURITY_HEADERS,
+      status: 200, headers: {
+        "Content-Type": ctype, "Cache-Control": "private, max-age=3600",...SECURITY_HEADERS,
       },
     });
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `图片读取失败：${(err as Error).message}` },
-      502,
-      h.req,
-    );
+      502, h.req,);
   }
 });
-
 route("/api/share/save")(async (h) => {
   const body = await h.body();
   const item = save(body["html"], String(body["title"] ?? ""));
   if (!item) return jsonResponse({ ok: false, error: "分享内容为空或过大" }, 400, h.req);
   return jsonResponse(
     { ok: true, id: item["id"], url: `/share/${String(item["id"])}.html` },
-    200,
-    h.req,
-  );
+    200, h.req,);
 });
-
 route("/api/share/preview")(async (h) => {
   const body = await h.body();
   let out: Dict;
@@ -77,14 +57,11 @@ route("/api/share/preview")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `预览生成失败：${(err as Error).message}` },
-      400,
-      h.req,
-    );
+      400, h.req,);
   }
   out["ok"] = true;
   return jsonResponse(out, 200, h.req);
 });
-
 route("/api/share/export")(async (h) => {
   const body = await h.body();
   const fmt = String(body["format"] ?? "html").toLowerCase();
@@ -104,16 +81,12 @@ route("/api/share/export")(async (h) => {
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `导出失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
 });
-
 route("/api/share/list")(async (h) => {
   return jsonResponse({ ok: true, items: listExports(), dir: ensureExportDir() }, 200, h.req);
 });
-
 route("/api/share/reveal")(async (h) => {
   const body = await h.body();
   const raw = String(body["path"] ?? "").trim();
@@ -137,34 +110,25 @@ route("/api/share/reveal")(async (h) => {
     }
   }
   if (process.platform !== "win32") {
-    return jsonResponse(
-      { ok: false, error: "仅 Windows 支持在资源管理器中定位" },
-      501,
-      h.req,
-    );
+    return jsonResponse({ ok: false, error: "仅 Windows 支持在资源管理器中定位" }, 501, h.req,);
   }
   try {
     Bun.spawn({
       cmd: ["explorer.exe", `/select,${path}`],
-      stdout: "ignore",
-      stderr: "ignore",
+      stdout: "ignore", stderr: "ignore",
     });
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `打开资源管理器失败：${(err as Error).message}` },
-      500,
-      h.req,
-    );
+      500, h.req,);
   }
   return jsonResponse({ ok: true, path, dir: dirname(path) }, 200, h.req);
 });
-
 route("/api/share/delete")(async (h) => {
   const body = await h.body();
   const ok = deleteExport(body["name"]);
   return jsonResponse({ ok, error: ok ? "" : "文件不存在或名称非法" }, 200, h.req);
 });
-
 route("/api/share/import")(async (h) => {
   const body = await h.body();
   const raw = String(body["data"] ?? "");

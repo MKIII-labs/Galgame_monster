@@ -10,7 +10,6 @@ import { buildAgenda } from "../domain/agenda.ts";
 import {
   completeAgendaItem, createAgendaItem, deleteAgendaItem, toggleAgendaItem, updateAgendaItem,
 } from "../domain/agendaWrite.ts";
-
 route("/api/agenda")(async (h) => {
   const body = await h.body();
   const op = String(body["op"] ?? "").trim();

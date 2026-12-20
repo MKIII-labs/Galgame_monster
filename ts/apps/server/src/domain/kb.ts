@@ -4,13 +4,10 @@ import { resolve } from "node:path";
 import { KB_DIR, KB_INDEX, readJson } from "@gm/shared";
 import type { KbFile, KbListItem } from "@gm/shared";
 import { tagList } from "./tags.ts";
-
 type Dict = Record<string, unknown>;
-
 export function defaultGraph(): Dict {
   return { repel: 9000, center: 0.3, link: 0.04, distance: 130 };
 }
-
 export function loadKbIndex(): { kbs: KbListItem[] } {
   const data = readJson<unknown>(KB_INDEX, null);
   if (!data || typeof data !== "object" || Array.isArray(data)) return { kbs: [] };
@@ -18,11 +15,9 @@ export function loadKbIndex(): { kbs: KbListItem[] } {
   if (!Array.isArray(idx["kbs"])) idx["kbs"] = [];
   return idx as unknown as { kbs: KbListItem[] };
 }
-
 export function kbPath(id: string): string {
   return resolve(KB_DIR, String(id) + ".json");
 }
-
 export function loadKb(id: unknown): KbFile | null {
   const key = String(id ?? "");
   if (!key) return null;

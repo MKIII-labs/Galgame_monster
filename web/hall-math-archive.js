@@ -1,7 +1,5 @@
 /* 数学竞技场：错题本、对局记录、笔记（从 hall-math.js 拆出） */
-
 /* ---------------- 错题本 / 对局记录 / 笔记 ---------------- */
-
 function mathTimeText(ts) {
   const d = new Date(Number(ts) || 0);
   if (isNaN(d.getTime())) return '未知时间';
@@ -9,13 +7,11 @@ function mathTimeText(ts) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
     + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-
 function mathNoteStamp() {
   const d = new Date();
   const p = (n) => (n < 10 ? '0' + n : String(n));
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
-
 function mathOpenOverlay(title, sub) {
   mathCloseOverlay();
   const ov = document.createElement('div');
@@ -54,7 +50,6 @@ function mathOpenOverlay(title, sub) {
   math.overlay = { el: ov, card: card, body: body, foot: foot };
   return math.overlay;
 }
-
 function mathCloseOverlay() {
   if (math.exam && math.exam.timer) mathExamStopTimer();
   if (math.overlay && math.overlay.el && math.overlay.el.parentNode) {
@@ -62,14 +57,12 @@ function mathCloseOverlay() {
   }
   math.overlay = null;
 }
-
 function mathWrongStatus(w) {
   if (!w || w.legacy) return { id: 'legacy', label: '旧记录' };
   const now = Date.now();
   if (!w.due || w.due <= now) return { id: 'due', label: mathReviewLabel(w) };
   return { id: 'later', label: mathReviewLabel(w) };
 }
-
 function mathWrongCard(w) {
   const item = document.createElement('div');
   item.className = 'math-note-item';
@@ -96,12 +89,10 @@ function mathWrongCard(w) {
   };
   head.appendChild(del);
   item.appendChild(head);
-
   const prompt = document.createElement('div');
   prompt.className = 'math-note-prompt';
   mathRichText(prompt, w.prompt || '');
   item.appendChild(prompt);
-
   const ans = document.createElement('div');
   ans.className = 'math-note-answer';
   mathRichText(ans, '正确答案：' + (w.answer || '—'));
@@ -112,7 +103,6 @@ function mathWrongCard(w) {
     mathRichText(mine, '我的答案：' + w.my_answer);
     item.appendChild(mine);
   }
-
   const causeRow = document.createElement('label');
   causeRow.className = 'math-note-cause';
   const causeLabel = document.createElement('span');
@@ -134,7 +124,6 @@ function mathWrongCard(w) {
   };
   causeRow.appendChild(causeSel);
   item.appendChild(causeRow);
-
   const det = document.createElement('details');
   det.className = 'math-note-details';
   const sum = document.createElement('summary');
@@ -170,7 +159,6 @@ function mathWrongCard(w) {
     det.appendChild(p);
   }
   item.appendChild(det);
-
   if (!w.legacy) {
     const acts = document.createElement('div');
     acts.className = 'math-note-actions';
@@ -184,7 +172,6 @@ function mathWrongCard(w) {
   }
   return item;
 }
-
 function mathOpenWrongBook() {
   if (!math.store) return;
   mathClosePicker();
@@ -194,14 +181,11 @@ function mathOpenWrongBook() {
     + (due ? ' · 今日到期 ' + due + ' 道' : ''));
   const filters = document.createElement('div');
   filters.className = 'math-filters';
-
   const courseSel = document.createElement('select');
   courseSel.className = 'math-filter';
   const courseIds = [];
   list.forEach((w) => {
-    if (w.course && MATH_COURSES[w.course] && courseIds.indexOf(w.course) < 0) {
-      courseIds.push(w.course);
-    }
+    if (w.course && MATH_COURSES[w.course] && courseIds.indexOf(w.course) < 0) courseIds.push(w.course);
   });
   courseIds.sort((a, b) => MATH_COURSE_ORDER.indexOf(a) - MATH_COURSE_ORDER.indexOf(b));
   courseSel.appendChild(new Option('全部课程', 'all'));
@@ -214,7 +198,6 @@ function mathOpenWrongBook() {
     math.wrongFilter.course = courseSel.value;
     mathOpenWrongBook();
   };
-
   const statusSel = document.createElement('select');
   statusSel.className = 'math-filter';
   [['all', '全部状态'], ['due', '待复习'], ['later', '已排期'], ['legacy', '旧记录']]
@@ -224,22 +207,18 @@ function mathOpenWrongBook() {
     math.wrongFilter.status = statusSel.value;
     mathOpenWrongBook();
   };
-
   filters.appendChild(courseSel);
   filters.appendChild(statusSel);
   ov.body.appendChild(filters);
-
   const shown = list.filter((w) => {
     if (math.wrongFilter.course !== 'all' && w.course !== math.wrongFilter.course) return false;
-    if (math.wrongFilter.status !== 'all'
-      && mathWrongStatus(w).id !== math.wrongFilter.status) return false;
+    if (math.wrongFilter.status !== 'all' && mathWrongStatus(w).id !== math.wrongFilter.status) return false;
     return true;
   });
   const count = document.createElement('div');
   count.className = 'math-panel-note';
   count.textContent = '显示 ' + shown.length + ' / ' + list.length + ' 道';
   ov.body.appendChild(count);
-
   if (!shown.length) {
     const empty = document.createElement('div');
     empty.className = 'math-panel-note math-note-empty';
@@ -248,7 +227,6 @@ function mathOpenWrongBook() {
   } else {
     shown.forEach((w) => ov.body.appendChild(mathWrongCard(w)));
   }
-
   const review = document.createElement('button');
   review.type = 'button';
   review.className = 'math-btn primary';
@@ -282,7 +260,6 @@ function mathOpenWrongBook() {
   ov.foot.appendChild(spacer);
   ov.foot.appendChild(clear);
 }
-
 function mathBuildNotes() {
   const list = (math.store && math.store.wrong) ? math.store.wrong.slice() : [];
   if (!list.length) return '';
@@ -315,8 +292,7 @@ function mathBuildNotes() {
   lines.push('');
   keys.forEach((key) => {
     const items = groups[key];
-    const name = MATH_COURSES[key] || items[0].course_name
-      || items[0].subject_name || '未分类';
+    const name = MATH_COURSES[key] || items[0].course_name || items[0].subject_name || '未分类';
     lines.push('## ' + name);
     lines.push('');
     const skills = [];
@@ -332,9 +308,7 @@ function mathBuildNotes() {
         lines.push((i + 1) + '. **题目**：' + md(String(w.prompt || '').replace(/\n/g, ' ')));
         lines.push('   - **正确答案**：' + md(w.answer || '—'));
         if (w.my_answer) lines.push('   - **我的答案**：' + md(w.my_answer));
-        if (w.explain) {
-          lines.push('   - **解析**：' + md(String(w.explain).replace(/\n/g, ' ')));
-        }
+        if (w.explain) lines.push('   - **解析**：' + md(String(w.explain).replace(/\n/g, ' ')));
         const steps = Array.isArray(w.steps) ? w.steps : [];
         if (steps.length) {
           lines.push('   - **完整解**：');
@@ -351,7 +325,6 @@ function mathBuildNotes() {
   });
   return lines.join('\n').trim() + '\n';
 }
-
 function mathCopyText(text) {
   if (typeof window.copyText === 'function') {
     window.copyText(text).then((ok) => {
@@ -361,7 +334,6 @@ function mathCopyText(text) {
   }
   toast('复制失败，请手动选择预览内容', 'error');
 }
-
 function mathDownloadNotes(text, filename) {
   const name = filename || ('数学错题笔记-' + mathNoteStamp() + '.md');
   if (typeof window.downloadText === 'function') {
@@ -371,7 +343,6 @@ function mathDownloadNotes(text, filename) {
   }
   toast('下载失败：当前页面缺少下载组件', 'error');
 }
-
 function mathOpenNotes() {
   const text = mathBuildNotes();
   if (!text) { toast('还没有错题，先做几道题吧'); return; }
@@ -407,7 +378,6 @@ function mathOpenNotes() {
   }
   ov.body.appendChild(pre);
 }
-
 function mathHistoryCard(h) {
   const item = document.createElement('div');
   item.className = 'math-history-item';
@@ -430,14 +400,12 @@ function mathHistoryCard(h) {
   head.appendChild(score);
   head.appendChild(xp);
   item.appendChild(head);
-
   const meta = document.createElement('div');
   meta.className = 'math-history-meta';
   const names = (h.courses || []).map((c) => MATH_COURSES[c] || c);
   meta.textContent = names.length === MATH_COURSE_ORDER.length
     ? '课程：全部' : ('课程：' + (names.join('、') || '—'));
   item.appendChild(meta);
-
   if (h.players && h.players.length) {
     const players = document.createElement('div');
     players.className = 'math-history-players';
@@ -445,7 +413,6 @@ function mathHistoryCard(h) {
       + (p.kind === 'ai' ? ' · AI' : '') + ' ' + p.score + ' 分').join(' ｜ ');
     item.appendChild(players);
   }
-
   const det = document.createElement('details');
   det.className = 'math-note-details';
   const sum = document.createElement('summary');
@@ -468,7 +435,6 @@ function mathHistoryCard(h) {
   item.appendChild(det);
   return item;
 }
-
 function mathOpenHistory() {
   if (!math.store) return;
   mathClosePicker();
@@ -501,7 +467,6 @@ function mathOpenHistory() {
   ov.foot.appendChild(spacer);
   ov.foot.appendChild(clear);
 }
-
 function mathReviewLabel(w) {
   if (!w || w.legacy) return '旧记录';
   const box = Math.max(0, Math.min(MATH_REVIEW_DAYS.length - 1, Number(w.box) || 0));
@@ -510,4 +475,3 @@ function mathReviewLabel(w) {
   const days = Math.max(1, Math.ceil((w.due - now) / MATH_DAY_MS));
   return '第 ' + box + ' 盒 · ' + days + ' 天后';
 }
-

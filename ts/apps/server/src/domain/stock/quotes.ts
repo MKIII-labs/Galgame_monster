@@ -5,11 +5,9 @@
 import iconv from "iconv-lite";
 import { StockError } from "./errors.ts";
 import {
-  BENCHMARK_SYMBOL, CRYPTO_SYMBOLS, MARKET_CLOSE_MIN,
-  isCrypto, normalizeSymbol, symbolCode,
+  BENCHMARK_SYMBOL, CRYPTO_SYMBOLS, MARKET_CLOSE_MIN, isCrypto, normalizeSymbol, symbolCode,
 } from "./rules.ts";
 import { isDict } from "@gm/shared/util";
-
 const TENCENT_QUOTE = "https://qt.gtimg.cn/q=";
 const TENCENT_KLINE = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
 const TENCENT_SEARCH = "https://smartbox.gtimg.cn/s3/";
@@ -20,9 +18,7 @@ const HTTP_TIMEOUT_MS = 15_000;
 const USER_AGENT = "Galgame_monster/1.0 (local stock simulation)";
 const BARS_TTL = 300;
 const QUOTE_TTL = 5;
-
 type Dict = Record<string, unknown>;
-
 export interface Bar {
   date: string;
   open: number;
@@ -32,7 +28,6 @@ export interface Bar {
   volume: number;
   amount: number;
 }
-
 interface Quote {
   symbol: string;
   code: string;
@@ -47,15 +42,12 @@ interface Quote {
   high: number;
   low: number;
 }
-
 const BARS_CACHE = new Map<string, { at: number; bars: Bar[] }>();
 const QUOTE_CACHE = new Map<string, { at: number; quote: Quote }>();
-
 function fnum(v: unknown, def = 0): number {
   const x = Number(v);
   return Number.isFinite(x) ? x : def;
 }
-
 /** 数量输出：整数股保持整数，币市小数保留 6 位。 */
 export function qnum(v: unknown): number {
   const f = Number(v ?? 0);
@@ -63,19 +55,14 @@ export function qnum(v: unknown): number {
   if (Math.abs(f - Math.round(f)) < 1e-9) return Math.round(f);
   return Math.round(f * 1e6) / 1e6;
 }
-
 function barRow(date: unknown, open: unknown, close: unknown, high: unknown,
   low: unknown, volume: unknown, amount: unknown = 0): Bar {
   return {
-    date: String(date ?? "").slice(0, 10),
-    open: fnum(open), close: fnum(close), high: fnum(high), low: fnum(low),
+    date: String(date ?? "").slice(0, 10), open: fnum(open), close: fnum(close), high: fnum(high), low: fnum(low),
     volume: fnum(volume), amount: fnum(amount),
   };
 }
-
-async function httpGet(
-  url: string, params?: Dict, encoding?: string,
-): Promise<string> {
+async function httpGet(url: string, params?: Dict, encoding?: string,): Promise<string> {
   let full = url;
   if (params) {
     const qs = new URLSearchParams();
@@ -85,8 +72,7 @@ async function httpGet(
   let res: Response;
   try {
     res = await fetch(full, {
-      headers: { "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     });
   } catch (e) {
     throw new StockError(`行情请求失败（${(e as Error).name}）`);
@@ -96,7 +82,6 @@ async function httpGet(
   if (encoding) return iconv.decode(buf, encoding);
   return buf.toString("utf8");
 }
-
 async function httpJson(url: string, params?: Dict): Promise<unknown> {
   const text = await httpGet(url, params);
   try {
@@ -105,7 +90,6 @@ async function httpJson(url: string, params?: Dict): Promise<unknown> {
     throw new StockError("行情接口返回的不是合法 JSON");
   }
 }
-
 /** 交易时段内最后一根日 K 是未收盘的临时 bar，结算前必须丢掉。 */
 export function dropPartialToday(bars: Bar[], now = new Date()): Bar[] {
   if (!bars.length) return bars;
@@ -114,7 +98,6 @@ export function dropPartialToday(bars: Bar[], now = new Date()): Bar[] {
   if (now.getHours() * 60 + now.getMinutes() < MARKET_CLOSE_MIN) return bars.slice(0, -1);
   return bars;
 }
-
 async function fetchDailyTencent(symbol: string, count: number): Promise<Bar[]> {
   const code = symbolCode(symbol);
   const isIndex = symbol.startsWith("sh000") || code.startsWith("399");
@@ -128,19 +111,15 @@ async function fetchDailyTencent(symbol: string, count: number): Promise<Bar[]> 
   const out: Bar[] = [];
   for (const row of arr) {
     if (!Array.isArray(row) || row.length < 6) continue;
-    out.push(barRow(row[0], row[1], row[2], row[3], row[4], row[5],
-      row.length > 6 ? row[6] : 0));
+    out.push(barRow(row[0], row[1], row[2], row[3], row[4], row[5], row.length > 6 ? row[6] : 0));
   }
   return out;
 }
-
 async function fetchDailyEastmoney(symbol: string, count: number): Promise<Bar[]> {
   const market = symbol.startsWith("sh") ? 1 : 0;
   const data = await httpJson(EASTMONEY_KLINE, {
     secid: `${market}.${symbolCode(symbol)}`, klt: 101, fqt: 1,
-    beg: 19900101, end: 20500101,
-    fields1: "f1,f2,f3,f4,f5,f6",
-    fields2: "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
+    beg: 19900101, end: 20500101, fields1: "f1,f2,f3,f4,f5,f6", fields2: "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
   });
   const root = isDict(data) ? data : {};
   const node = isDict(root["data"]) ? root["data"] as Dict : {};
@@ -149,12 +128,10 @@ async function fetchDailyEastmoney(symbol: string, count: number): Promise<Bar[]
   for (const line of klines) {
     const parts = String(line).split(",");
     if (parts.length < 6) continue;
-    out.push(barRow(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5],
-      parts.length > 6 ? parts[6] : 0));
+    out.push(barRow(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts.length > 6 ? parts[6] : 0));
   }
   return out.slice(-count);
 }
-
 async function fetchDailyBinance(symbol: string, count: number): Promise<Bar[]> {
   const limit = Math.max(20, Math.min(Math.trunc(count || 320), 1000));
   const data = await httpJson(BINANCE_KLINES, { symbol, interval: "1d", limit });
@@ -172,11 +149,8 @@ async function fetchDailyBinance(symbol: string, count: number): Promise<Bar[]> 
   }
   return out.slice(-limit);
 }
-
 /** 取日 K（前复权），按日期升序；腾讯失败自动退到东财。 */
-export async function fetchDaily(
-  symbolRaw: unknown, count = 320, useCache = true,
-): Promise<Bar[]> {
+export async function fetchDaily(symbolRaw: unknown, count = 320, useCache = true,): Promise<Bar[]> {
   const symbol = normalizeSymbol(symbolRaw);
   const n = Math.max(20, Math.min(Math.trunc(count || 320), 1000));
   const key = `${symbol}|${n}`;
@@ -201,14 +175,10 @@ export async function fetchDaily(
   if (useCache) BARS_CACHE.set(key, { at: Date.now() / 1000, bars: bars.map((b) => ({ ...b })) });
   return bars;
 }
-
 /** 基准日 K：A 股用沪深300，币市用 BTC，同时充当交易日历。 */
-export function fetchBenchmark(
-  count = 320, useCache = true, symbol = BENCHMARK_SYMBOL,
-): Promise<Bar[]> {
+export function fetchBenchmark(count = 320, useCache = true, symbol = BENCHMARK_SYMBOL,): Promise<Bar[]> {
   return fetchDaily(symbol, count, useCache);
 }
-
 /** 批量取实时/延时报价；拿不到的标的不出现在结果里。 */
 export async function fetchQuotes(symbols: unknown[]): Promise<Record<string, Quote>> {
   const syms = (symbols ?? []).map(normalizeSymbol);
@@ -236,15 +206,10 @@ export async function fetchQuotes(symbols: unknown[]): Promise<Record<string, Qu
       const p = m[2].split("~");
       if (p.length < 6) continue;
       const item: Quote = {
-        symbol,
-        code: p.length > 2 ? p[2] : symbol.slice(2),
-        name: p.length > 1 ? p[1] : symbol,
-        price: fnum(p[3]), prev_close: fnum(p[4]), open: fnum(p[5]),
-        volume: p.length > 6 ? fnum(p[6]) : 0,
-        time: p.length > 30 ? p[30] : "",
-        change: p.length > 31 ? fnum(p[31]) : 0,
-        change_pct: p.length > 32 ? fnum(p[32]) : 0,
-        high: p.length > 33 ? fnum(p[33]) : 0,
+        symbol, code: p.length > 2 ? p[2] : symbol.slice(2), name: p.length > 1 ? p[1] : symbol,
+        price: fnum(p[3]), prev_close: fnum(p[4]), open: fnum(p[5]), volume: p.length > 6 ? fnum(p[6]) : 0,
+        time: p.length > 30 ? p[30] : "", change: p.length > 31 ? fnum(p[31]) : 0,
+        change_pct: p.length > 32 ? fnum(p[32]) : 0, high: p.length > 33 ? fnum(p[33]) : 0,
         low: p.length > 34 ? fnum(p[34]) : 0,
       };
       got[symbol] = item;
@@ -261,8 +226,7 @@ export async function fetchQuotes(symbols: unknown[]): Promise<Record<string, Qu
     }
     if (!d["lastPrice"]) continue;
     const item: Quote = {
-      symbol, code: symbolCode(symbol),
-      name: CRYPTO_SYMBOLS[symbol] ?? symbol,
+      symbol, code: symbolCode(symbol), name: CRYPTO_SYMBOLS[symbol] ?? symbol,
       price: fnum(d["lastPrice"]), prev_close: fnum(d["prevClosePrice"]),
       open: fnum(d["openPrice"]), volume: fnum(d["volume"]), time: "",
       change: fnum(d["priceChange"]), change_pct: fnum(d["priceChangePercent"]),
@@ -275,14 +239,12 @@ export async function fetchQuotes(symbols: unknown[]): Promise<Record<string, Qu
   for (const s of syms) if (got[s]) out[s] = got[s];
   return out;
 }
-
 export interface SearchItem {
   symbol: string;
   code: string;
   name: string;
   type: string;
 }
-
 /** 中文名 / 拼音 / 代码搜索；币市走固定名单，A 股走腾讯联想。 */
 export async function searchSymbols(keyword: unknown, limit = 8): Promise<SearchItem[]> {
   const q = String(keyword ?? "").trim();
@@ -314,8 +276,7 @@ export async function searchSymbols(keyword: unknown, limit = 8): Promise<Search
     if (market !== "sh" && market !== "sz") continue;
     if (typ !== "GP-A" && typ !== "ETF") continue;
     out.push({
-      symbol: market + code, code, name,
-      type: typ === "ETF" ? "ETF" : "股票",
+      symbol: market + code, code, name, type: typ === "ETF" ? "ETF" : "股票",
     });
     if (out.length >= max) break;
   }

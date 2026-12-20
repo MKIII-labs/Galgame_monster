@@ -13,7 +13,6 @@ import {
 } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-
 import { cleanSandbox } from "../agent.ts";
 import * as archifyLib from "../archify.ts";
 import * as assets from "../assets.ts";
@@ -29,17 +28,13 @@ import { relPath, resolvePath, walk } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { snap } from "./writeTools.ts";
 import { isDict, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface MediaResult {
   text: string;
   undo: UndoOp[] | null;
 }
-
 // 工具结果里的本机绝对图片路径（visual_check / render_views 返回 data/visual 下的绝对路径）
 const ABS_SHOT_RE = /[A-Za-z]:[\\/][^\s()（）"'`]+?\.(?:png|jpe?g|webp|bmp)/gi;
-
 const IMG_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"];
 const IMG_MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -52,20 +47,16 @@ const BLANK_STD_MIN = 2.0;
 const BLANK_RANGE_MIN = 8.0;
 const BLANK_SCAN_MAX = 3000;
 const SHOTS_KEEP = 100;
-
 function intOr(v: unknown, fallback = 0): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
-
 function strOf(v: unknown): string {
   return String(v ?? "").trim();
 }
-
 function truthy(v: unknown): boolean {
   return ["1", "true", "yes", "on"].includes(strOf(v).toLowerCase());
 }
-
 /** 截图落盘到沙箱 .gm/screenshots/，返回相对路径（对齐 computer_shots.save_png）。 */
 export function savePng(b64: string, sandbox: unknown, prefix = "shot"): string {
   const root = cleanSandbox(sandbox);
@@ -79,16 +70,14 @@ export function savePng(b64: string, sandbox: unknown, prefix = "shot"): string 
       + `_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
     const name = `${prefix}_${stamp}_${randomBytes(3).toString("hex")}.png`;
     writeFileSync(join(dir, name), Buffer.from(b64, "base64"));
-    const files = readdirSync(dir)
-      .filter((n) => n.toLowerCase().endsWith(".png"))
+    const files = readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".png"))
       .map((n) => {
         try {
           return { n, m: statSync(join(dir, n)).mtimeMs };
         } catch {
           return { n, m: 0 };
         }
-      })
-      .sort((a, b) => b.m - a.m);
+      }).sort((a, b) => b.m - a.m);
     for (const old of files.slice(SHOTS_KEEP)) {
       try {
         unlinkSync(join(dir, old.n));
@@ -101,7 +90,6 @@ export function savePng(b64: string, sandbox: unknown, prefix = "shot"): string 
     return "";
   }
 }
-
 /** 把工具结果里的截图复制到沙箱 .gm/screenshots/ 并改写成相对路径。 */
 export function mirrorShots(text: string, root: unknown): string {
   if (!text || !root) return text;
@@ -124,11 +112,8 @@ export function mirrorShots(text: string, root: unknown): string {
   if (rels.length && !/^截图：/m.test(out)) return out + "\n\n截图：" + rels[0];
   return out;
 }
-
 /** 在无头浏览器里真的打开沙箱内的 HTML，回传可判定的渲染问题。 */
-export async function tRenderCheck(
-  root: unknown, args: unknown, _allowOutside = false,
-): Promise<MediaResult> {
+export async function tRenderCheck(root: unknown, args: unknown, _allowOutside = false,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   let p: string;
   try {
@@ -142,11 +127,8 @@ export async function tRenderCheck(
     shot ? (b64) => shots.savePng(b64, root, "render") : undefined);
   return { text, undo: null };
 }
-
 /** 视觉 QA：错误 + WebGL 指标 + 帧率 + 截图 + 基线对比。 */
-export async function tVisualCheck(
-  root: unknown, args: unknown, caps: Dict | null = null,
-): Promise<MediaResult> {
+export async function tVisualCheck(root: unknown, args: unknown, caps: Dict | null = null,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   let p: string;
   try {
@@ -157,28 +139,16 @@ export async function tVisualCheck(
   const sid = String((caps ?? {})["sid"] ?? "");
   const vps = Array.isArray(a["viewports"]) ? a["viewports"] as unknown[] : null;
   const screenshots = a["screenshot"] === undefined ? true : Boolean(a["screenshot"]);
-  let text = await visualQa.check(
-    p,
-    strOf(a["viewport"]),
-    sid,
-    screenshots,
-    Boolean(a["describe"] ?? false),
-    strOf(a["baseline"]),
-    Boolean(a["save_baseline"] ?? false),
-    90,
-    vps,
-  );
+  let text = await visualQa.check(p, strOf(a["viewport"]), sid, screenshots, Boolean(a["describe"] ?? false),
+    strOf(a["baseline"]), Boolean(a["save_baseline"] ?? false), 90, vps,);
   if (!screenshots) {
     text += "\n\n⚠️ 本次 screenshot=false：没有截图，视觉问题无法被看到；"
       + "HTML / UI 设计交付必须用 screenshot=true（默认）复测。";
   }
   return { text: mirrorShots(text, root), undo: null };
 }
-
 /** 多视图截图：页面按 ?view= 设置相机。 */
-export async function tRenderViews(
-  root: unknown, args: unknown, caps: Dict | null = null,
-): Promise<MediaResult> {
+export async function tRenderViews(root: unknown, args: unknown, caps: Dict | null = null,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   let p: string;
   try {
@@ -186,20 +156,12 @@ export async function tRenderViews(
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
-  const text = await visualQa.renderViews(
-    p,
-    a["views"] ?? null,
-    strOf(a["viewport"]),
-    String((caps ?? {})["sid"] ?? ""),
-    intOr(a["timeout"], 90) || 90,
-  );
+  const text = await visualQa.renderViews(p, a["views"] ?? null, strOf(a["viewport"]), String((caps ?? {})["sid"] ?? ""),
+    intOr(a["timeout"], 90) || 90,);
   return { text: mirrorShots(text, root), undo: null };
 }
-
 /** 多视图几何对照：参考图与产物图按视角配对。 */
-export async function tGeometryCompare(
-  root: unknown, args: unknown, allowOutside = false,
-): Promise<MediaResult> {
+export async function tGeometryCompare(root: unknown, args: unknown, allowOutside = false,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   let refs = a["reference"] ?? a["refs"] ?? [];
   let cands = a["candidate"] ?? a["candidates"] ?? [];
@@ -229,22 +191,15 @@ export async function tGeometryCompare(
     return { text: "❌ " + (e as Error).message, undo: null };
   }
   try {
-    const res = await imagecmp.compareViews(
-      pairs,
-      a["region"] ?? null,
-      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE,
-      Number(a["min_score"] ?? 0) || 70,
-    );
+    const res = await imagecmp.compareViews(pairs, a["region"] ?? null,
+      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE, Number(a["min_score"] ?? 0) || 70,);
     return { text: res.text || "❌ 多视图对照失败", undo: null };
   } catch (e) {
     return { text: `❌ 对照参数不合法：${(e as Error).message}`, undo: null };
   }
 }
-
 /** 场景断言：读页面暴露的 __VQA_SCENE_INFO__。 */
-export async function tSceneAssert(
-  root: unknown, args: unknown, caps: Dict | null = null,
-): Promise<MediaResult> {
+export async function tSceneAssert(root: unknown, args: unknown, caps: Dict | null = null,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   let p: string;
   try {
@@ -252,20 +207,12 @@ export async function tSceneAssert(
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
-  const text = await visualQa.sceneAssert(
-    p,
-    a["assertions"] ?? [],
-    strOf(a["viewport"]),
-    String((caps ?? {})["sid"] ?? ""),
-    intOr(a["timeout"], 90) || 90,
-  );
+  const text = await visualQa.sceneAssert(p, a["assertions"] ?? [], strOf(a["viewport"]), String((caps ?? {})["sid"] ?? ""),
+    intOr(a["timeout"], 90) || 90,);
   return { text, undo: null };
 }
-
 /** Archify：schema / doctor / finalize（原版 CLI，vendor 在 vendor/archify）。 */
-export async function tArchify(
-  root: unknown, args: unknown, caps: Dict | null = null,
-): Promise<MediaResult> {
+export async function tArchify(root: unknown, args: unknown, caps: Dict | null = null,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   const sid = String((caps ?? {})["sid"] ?? "");
   let sandbox = String(root ?? "");
@@ -295,16 +242,14 @@ export async function tArchify(
       const raw = String(a["candidate"] ?? "");
       if (raw.length > 4 * 1024 * 1024) {
         return {
-          text: "❌ 内联候选超过 4 MB；请先 write_file 再传 candidate_path。",
-          undo: null,
+          text: "❌ 内联候选超过 4 MB；请先 write_file 再传 candidate_path。", undo: null,
         };
       }
       cand = archifyLib.prepareInline(kind, raw, sandbox);
     } else {
       return {
         text: "❌ 需要 candidate（内联内容）或 candidate_path（沙箱内候选文件）。"
-          + "大候选请先 write_file 再传 candidate_path。",
-        undo: null,
+          + "大候选请先 write_file 再传 candidate_path。", undo: null,
       };
     }
   } catch (e) {
@@ -321,12 +266,8 @@ export async function tArchify(
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
-  const [text0, rep] = await archifyLib.finalize(
-    kind, cand, output, sandbox,
-    strOf(a["quality"] || "showcase"),
-    repo,
-    intOr(a["timeout"], 0),
-  );
+  const [text0, rep] = await archifyLib.finalize(kind, cand, output, sandbox, strOf(a["quality"] || "showcase"), repo,
+    intOr(a["timeout"], 0),);
   let text = text0;
   if (rep["ok"]) {
     // 给前端一个可直接内嵌的地址（对话里渲染成 iframe 图卡）；
@@ -334,19 +275,13 @@ export async function tArchify(
     const rel = relPath(sandbox, output);
     const artifact = isDict(rep["artifact"]) ? rep["artifact"] : {};
     text += "\n__ARCHIFY_ARTIFACT__ " + JSON.stringify({
-      type: kind,
-      path: rel,
-      url: archifyLib.viewUrl(sid, rel),
-      bytes: intOr(artifact["bytes"], 0),
+      type: kind, path: rel, url: archifyLib.viewUrl(sid, rel), bytes: intOr(artifact["bytes"], 0),
     });
   }
   return { text, undo: null };
 }
-
 /** 素材扫描：索引尺寸 / 格式 / 哈希 / 重复。 */
-export async function tAssetScan(
-  root: unknown, args: unknown, _allowOutside = false,
-): Promise<MediaResult> {
+export async function tAssetScan(root: unknown, args: unknown, _allowOutside = false,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   const rel = strOf(a["path"] || ".");
   let out = "";
@@ -359,7 +294,6 @@ export async function tAssetScan(
   const [text] = await assets.scan(String(root ?? ""), rel, out);
   return { text, undo: null };
 }
-
 /** 图片转换 / 缩放。 */
 export async function tAssetConvert(root: unknown, args: unknown): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
@@ -373,11 +307,9 @@ export async function tAssetConvert(root: unknown, args: unknown): Promise<Media
   }
   const undo = [snap(dst)];
   const text = await assets.convert(
-    src, dst, strOf(a["format"]), intOr(a["width"]), intOr(a["height"]), intOr(a["quality"], 85) || 85,
-  );
+    src, dst, strOf(a["format"]), intOr(a["width"]), intOr(a["height"]), intOr(a["quality"], 85) || 85,);
   return { text, undo };
 }
-
 /** 图集打包（货架布局 + JSON 映射）。 */
 export async function tAssetAtlas(root: unknown, args: unknown): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
@@ -395,14 +327,9 @@ export async function tAssetAtlas(root: unknown, args: unknown): Promise<MediaRe
   }
   const undo = [snap(out)];
   if (mapOut) undo.push(snap(mapOut));
-  const [text] = await assets.atlas(
-    paths, out, mapOut,
-    intOr(a["max_size"], 2048) || 2048,
-    intOr(a["padding"], 2) || 2,
-  );
+  const [text] = await assets.atlas(paths, out, mapOut, intOr(a["max_size"], 2048) || 2048, intOr(a["padding"], 2) || 2,);
   return { text, undo };
 }
-
 /** data URI 内联（可写成 window.__ASSETS__）。 */
 export function tAssetInline(root: unknown, args: unknown): MediaResult {
   const a = isDict(args) ? args : {};
@@ -420,7 +347,6 @@ export function tAssetInline(root: unknown, args: unknown): MediaResult {
   const text = assets.inline(paths, out, intOr(a["max_kb"]), String(root ?? ""));
   return { text, undo };
 }
-
 /** 按清单校验素材是否存在、尺寸是否变化。 */
 export async function tAssetValidate(root: unknown, args: unknown): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
@@ -433,7 +359,6 @@ export async function tAssetValidate(root: unknown, args: unknown): Promise<Medi
   const [text] = await assets.validate(manifest, String(root ?? ""));
   return { text, undo: null };
 }
-
 /** 3D 模型体检：只读解析，不渲染、不改文件。 */
 export function tMeshInspect(root: unknown, args: unknown): MediaResult {
   const a = isDict(args) ? args : {};
@@ -446,7 +371,6 @@ export function tMeshInspect(root: unknown, args: unknown): MediaResult {
   const [text] = mesh.inspect(p, strOf(a["units"]));
   return { text, undo: null };
 }
-
 /** 音频体检：只读、不联网；返回确定性测量（见 domain/audio.ts）。 */
 export function tAudioProbe(root: unknown, args: unknown, _allowOutside = false): MediaResult {
   const a = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
@@ -458,7 +382,6 @@ export function tAudioProbe(root: unknown, args: unknown, _allowOutside = false)
   }
   return { text: audio.probe(p), undo: null };
 }
-
 /** 音频 A/B 对比：先抵消整体响度差，再比结构与包络形状。 */
 export function tAudioCompare(root: unknown, args: unknown, _allowOutside = false): MediaResult {
   const a = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
@@ -472,11 +395,8 @@ export function tAudioCompare(root: unknown, args: unknown, _allowOutside = fals
   }
   return { text: audio.compare(pa, pb), undo: null };
 }
-
 /** 读图并压到最长边 maxSide，转 JPEG 后 base64（附图用，控制 token）。 */
-async function b64ForVision(
-  path: string, maxSide = 1024,
-): Promise<[string, string]> {
+async function b64ForVision(path: string, maxSide = 1024,): Promise<[string, string]> {
   try {
     const img = await loadImage(path);
     let w = img.width;
@@ -496,21 +416,17 @@ async function b64ForVision(
     return [IMG_MIME[ext] ?? "image/png", readFileSync(path).toString("base64")];
   }
 }
-
 export interface VisionImage {
   path: string;
   mime: string;
   b64: string;
 }
-
 /** 把 see_image 的参数读成 [{path, mime, b64}]；返回 [imgs, 错误文本]。 */
-export async function readVisionImages(
-  root: unknown, args: unknown, allowOutside = false, maxSide = 0,
+export async function readVisionImages(root: unknown, args: unknown, allowOutside = false, maxSide = 0,
 ): Promise<[VisionImage[], string]> {
   const a = isDict(args) ? args : {};
   const raw = a["paths"];
-  const paths = (Array.isArray(raw) ? raw : [])
-    .map((x) => strOf(x)).filter(Boolean);
+  const paths = (Array.isArray(raw) ? raw : []).map((x) => strOf(x)).filter(Boolean);
   const single = strOf(a["path"]);
   if (single) paths.unshift(single);
   const uniq: string[] = [];
@@ -547,26 +463,19 @@ export async function readVisionImages(
       imgs.push({ path: relPath(root, p), mime, b64 });
     } else {
       imgs.push({
-        path: relPath(root, p),
-        mime: IMG_MIME[ext] ?? "image/png",
-        b64: readFileSync(p).toString("base64"),
+        path: relPath(root, p), mime: IMG_MIME[ext] ?? "image/png", b64: readFileSync(p).toString("base64"),
       });
     }
   }
   return [imgs, ""];
 }
-
 /** 原生视觉附图：读图并缩到 1024，供 chat 循环附到本轮上下文。 */
-export async function visionAttachments(
-  root: unknown, args: unknown, allowOutside = false,
+export async function visionAttachments(root: unknown, args: unknown, allowOutside = false,
 ): Promise<[VisionImage[], string]> {
   return readVisionImages(root, args, allowOutside, 1024);
 }
-
 /** 让模型真的看一眼沙箱里的图片（走视觉通道，返回文字描述）。 */
-export async function tSeeImage(
-  root: unknown, args: unknown, allowOutside = false,
-): Promise<MediaResult> {
+export async function tSeeImage(root: unknown, args: unknown, allowOutside = false,): Promise<MediaResult> {
   const [imgs, err] = await readVisionImages(root, args, allowOutside);
   if (err) return { text: err, undo: null };
   const a = isDict(args) ? args : {};
@@ -587,19 +496,14 @@ export async function tSeeImage(
     out = await recognizeWith("vision", first.mime, first.b64, q);
     fallback = true;
   }
-  if (fallback && !out.startsWith("❌") && !out.startsWith("⚠️")) {
-    out += "\n\n（识图通道：主聊天模型未接受图片，已回落到视觉 API）";
-  }
+  if (fallback && !out.startsWith("❌") && !out.startsWith("⚠️")) out += "\n\n（识图通道：主聊天模型未接受图片，已回落到视觉 API）";
   if (imgs.length > 1) {
     out += `\n\n（TS 版视觉通道一次只发送第一张；其余 ${imgs.length - 1} 张未发送）`;
   }
   return { text: out, undo: null };
 }
-
 /** 对比参考图与产物图的客观差异（纯像素 / 形状统计，领域无关）。 */
-export async function tImageCompare(
-  root: unknown, args: unknown, allowOutside = false,
-): Promise<MediaResult> {
+export async function tImageCompare(root: unknown, args: unknown, allowOutside = false,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   const rawRef = strOf(a["reference"] ?? a["ref"]);
   const rawCand = strOf(a["candidate"] ?? a["cand"]);
@@ -624,20 +528,15 @@ export async function tImageCompare(
     }
   }
   try {
-    const res = await imagecmp.compare(
-      ref, cand, a["region"] ?? null,
-      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE,
-    );
+    const res = await imagecmp.compare(ref, cand, a["region"] ?? null,
+      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE,);
     return { text: res.text || "❌ 图像对照失败", undo: null };
   } catch (e) {
     return { text: `❌ 图像对照失败：${(e as Error).message}`, undo: null };
   }
 }
-
 /** 测量单张图的背景 / 面板 / 比例（纯图像统计，领域无关）。 */
-export async function tImageAnalyze(
-  root: unknown, args: unknown, allowOutside = false,
-): Promise<MediaResult> {
+export async function tImageAnalyze(root: unknown, args: unknown, allowOutside = false,): Promise<MediaResult> {
   const a = isDict(args) ? args : {};
   const raw = strOf(a["path"]);
   if (!raw) return { text: "❌ 需要 path（沙箱内图片路径）", undo: null };
@@ -652,25 +551,20 @@ export async function tImageAnalyze(
     return { text: `❌ 只支持图片（${IMG_EXTS.join(" / ")}）：${relPath(root, p)}`, undo: null };
   }
   try {
-    const res = await imagecmp.analyze(
-      p, a["region"] ?? null, a["panels"] ?? "auto",
-      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE,
-    );
+    const res = await imagecmp.analyze(p, a["region"] ?? null, a["panels"] ?? "auto",
+      intOr(a["max_side"], imagecmp.MAX_SIDE) || imagecmp.MAX_SIDE,);
     return { text: res.text || "❌ 图像分析失败", undo: null };
   } catch (e) {
     return { text: `❌ 图像分析失败：${(e as Error).message}`, undo: null };
   }
 }
-
 /**
  * 命令结束后抽查新生成的图片：几乎全空白 / 纯色就追加一条提醒。
  *
  * 只覆盖「整张图异常」（渲染没加载场景、输出路径写错、脚本失败留下空图），
  * 不判断内容，也不阻塞。最多列 5 张，避免把工具结果撑大。
  */
-export async function appendBlankImageWarning(
-  root: unknown, t0: number, text: string,
-): Promise<string> {
+export async function appendBlankImageWarning(root: unknown, t0: number, text: string,): Promise<string> {
   const rootReal = cleanSandbox(root);
   if (!rootReal) return text;
   const found: Array<[string, number]> = [];
@@ -717,9 +611,7 @@ export async function appendBlankImageWarning(
           let v = 0;
           for (let i = 0; i < n; i += 1) v += (gray[i]! - mean) ** 2;
           const std = Math.sqrt(v / n);
-          if (std < BLANK_STD_MIN || hi - lo < BLANK_RANGE_MIN) {
-            found.push([relPath(root, p), std]);
-          }
+          if (std < BLANK_STD_MIN || hi - lo < BLANK_RANGE_MIN) found.push([relPath(root, p), std]);
         } catch {
           continue;
         }

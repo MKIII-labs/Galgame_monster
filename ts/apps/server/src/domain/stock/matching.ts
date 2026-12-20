@@ -3,15 +3,12 @@
  * 对齐 app/stockkit/matching.py。
  */
 import { lotSize } from "./rules.ts";
-
 const PARTICIPATION = 0.10;
 export const MAX_PENDING_DAYS = 5;
 const EPS = 1e-9;
 const BUY = "buy";
 const SELL = "sell";
-
 type Dict = Record<string, unknown>;
-
 interface Fill {
   price: number;
   qty: number;
@@ -19,22 +16,18 @@ interface Fill {
   feeBase: number;
   partial: boolean;
 }
-
 function num(v: unknown, def = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : def;
 }
-
 function fill(price = 0, qty = 0, reason = ""): Fill {
   return { price, qty, reason, feeBase: price * qty, partial: false };
 }
-
 /** 当日是否停牌（无行情 / 零成交 / 无开盘价）。 */
 function isSuspended(bar: Dict | null | undefined): boolean {
   if (!bar) return true;
   return num(bar["volume"]) <= 0 || num(bar["open"]) <= 0;
 }
-
 /** 按参与率限制成交量，并向下取整到交易单位。 */
 function capByVolume(qty: number, symbol: string, volume: unknown): number {
   const cap = num(volume) * PARTICIPATION;
@@ -45,18 +38,14 @@ function capByVolume(qty: number, symbol: string, volume: unknown): number {
   if (lot <= 0) return Math.floor(q * 1e6) / 1e6;
   return Math.floor(q / lot) * lot;
 }
-
 /** 返回 [涨停价, 跌停价]；limit<=0（币市）返回 [0,0]。 */
 function limitUpDown(prevClose: unknown, limit: unknown): [number, number] {
   const pc = num(prevClose);
   if (pc <= 0 || num(limit) <= 0) return [0, 0];
   return [pc * (1 + num(limit)), pc * (1 - num(limit))];
 }
-
 /** 开盘即涨跌停时能否成交；返回判废原因或空串。 */
-function blockedByLimit(
-  side: string, openPrice: unknown, prevClose: unknown, limit: unknown,
-): string {
+function blockedByLimit(side: string, openPrice: unknown, prevClose: unknown, limit: unknown,): string {
   const [up, down] = limitUpDown(prevClose, limit);
   if (up <= 0) return "";
   const px = num(openPrice);
@@ -64,14 +53,12 @@ function blockedByLimit(
   if (side === SELL && px <= down + 1e-6) return "开盘跌停，卖不出";
   return "";
 }
-
 function clamp(px: number, bar: Dict): number {
   let low = num(bar["low"]) || num(bar["open"]);
   let high = num(bar["high"]) || num(bar["open"]);
   if (low > high) [low, high] = [high, low];
   return Math.min(Math.max(px, low), high);
 }
-
 interface FillArgs {
   side: string;
   qty: number;
@@ -83,7 +70,6 @@ interface FillArgs {
   pendingDays?: number;
   symbol?: string;
 }
-
 /** 核心：给定一笔委托与一根日 K，算出成交计划。 */
 export function planFill(a: FillArgs): Fill {
   const qty = num(a.qty);

@@ -5,34 +5,12 @@
  * 配置、终端、IDE、插件、密钥等一律不在名单里（网关直接拒绝，不转发）。
  */
 const GET_PATHS = new Set(["/api/mobile/state"]);
-
-const POST_PATHS = new Set([
-  "/api/mobile/state",
-  "/api/chat",
-  "/api/chat/attach",
-  "/api/stop",
-  "/api/session/new",
-  "/api/session/messages",
-  "/api/session/search",
-  "/api/agent/approve",
-  "/api/agent/answer",
-  "/api/agent/ask/dismiss",
-  "/api/sandbox/raw",
-  "/api/attach/get",
-  "/api/stt",
-  "/api/stt/polish",
-]);
-
+const POST_PATHS = new Set(["/api/mobile/state", "/api/chat", "/api/chat/attach", "/api/stop", "/api/session/new",
+  "/api/session/messages", "/api/session/search", "/api/agent/approve", "/api/agent/answer", "/api/agent/ask/dismiss",
+  "/api/sandbox/raw", "/api/attach/get", "/api/stt", "/api/stt/polish", ]);
 /** 需要设备私钥签名（网关校验）+ 手机端生物识别的敏感动作 */
-const SENSITIVE_PATHS = new Set([
-  "/api/agent/approve",
-  "/api/agent/answer",
-  "/api/session/new",
-  "/api/chat",
-]);
-
+const SENSITIVE_PATHS = new Set(["/api/agent/approve", "/api/agent/answer", "/api/session/new", "/api/chat", ]);
 export const MAX_BODY = 8 * 1024 * 1024;
-
 export function allowed(method: unknown, path: unknown): boolean {
   const m = String(method ?? "").toUpperCase();
   const p = String(path ?? "");
@@ -40,8 +18,6 @@ export function allowed(method: unknown, path: unknown): boolean {
   if (m === "POST") return POST_PATHS.has(p);
   return false;
 }
-
 export function isSensitive(path: unknown): boolean {
   return SENSITIVE_PATHS.has(String(path ?? ""));
 }
-

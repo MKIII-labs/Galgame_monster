@@ -7,14 +7,8 @@
 import { jsonResponse, textResponse } from "../http.ts";
 import { route } from "../router.ts";
 import {
-  activityCsv,
-  activityExportRows,
-  activityStats,
-  normalizeCategory,
-  normalizeRange,
-  recordActivity,
+  activityCsv, activityExportRows, activityStats, normalizeCategory, normalizeRange, recordActivity,
 } from "../domain/activity.ts";
-
 route("/api/activity/ping", ["POST"])(async (h) => {
   const body = await h.body();
   const session = String(body["session"] ?? "").trim();
@@ -26,25 +20,15 @@ route("/api/activity/ping", ["POST"])(async (h) => {
     return jsonResponse({ ok: false, error: "bad_state" }, 400, h.req);
   }
   const result = recordActivity({
-    session,
-    state,
-    category: normalizeCategory(body["category"]),
-    ts: Number(body["ts"] ?? 0),
-    stop_at: Number(body["stop_at"] ?? 0),
-    seq: Number(body["seq"] ?? 0),
+    session, state, category: normalizeCategory(body["category"]), ts: Number(body["ts"] ?? 0),
+    stop_at: Number(body["stop_at"] ?? 0), seq: Number(body["seq"] ?? 0),
   });
-  return jsonResponse(
-    { ok: true, counted: Math.round(result.counted * 10) / 10 },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, counted: Math.round(result.counted * 10) / 10 }, 200, h.req,);
 });
-
 route("/api/activity/stats", ["GET"])((h) => {
   const range = normalizeRange(h.url.searchParams.get("range"));
   return jsonResponse({ ok: true, ...activityStats(range) }, 200, h.req);
 });
-
 route("/api/activity/export", ["GET"])((h) => {
   const range = normalizeRange(h.url.searchParams.get("range"));
   const format = h.url.searchParams.get("format") === "json" ? "json" : "csv";
@@ -53,17 +37,10 @@ route("/api/activity/export", ["GET"])((h) => {
   const filename = `activity-${range}-${stamp}.${format}`;
   const body = format === "json"
     ? JSON.stringify({
-      range: data.range,
-      from: data.from,
-      to: data.to,
-      generated_at: Date.now(),
-      rows: data.rows,
+      range: data.range, from: data.from, to: data.to, generated_at: Date.now(), rows: data.rows,
     }, null, 2)
     : activityCsv(data.rows);
-  return textResponse(
-    body,
-    200,
-    format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8",
+  return textResponse(body, 200, format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8",
     { "Content-Disposition": `attachment; filename="${filename}"` },
   );
 });

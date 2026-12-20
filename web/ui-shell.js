@@ -7,19 +7,12 @@
    - 不改任何业务数据与接口。
    ============================================================ */
 'use strict';
-
 (function () {
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-
   const MODE_META = {
-    solo: ['对话', 'Solo'],
-    ide: ['工作区', 'IDE'],
-    hall: ['功能大厅', '大厅'],
-    work: ['工作台', '看板'],
-    plugins: ['插件', '市场'],
+    solo: ['对话', 'Solo'], ide: ['工作区', 'IDE'], hall: ['功能大厅', '大厅'], work: ['工作台', '看板'], plugins: ['插件', '市场'],
   };
-
   function currentMode() {
     const main = $('#main');
     if (!main) return 'solo';
@@ -28,19 +21,16 @@
     }
     return 'solo';
   }
-
   function hallLabel() {
     const t = $('#hall-title');
     const txt = t ? (t.textContent || '').trim() : '';
     return (!txt || txt === '功能大厅') ? '互动玩法' : txt;
   }
-
   function workLabel() {
     const s = $('#work-sub');
     const txt = s ? (s.textContent || '').trim() : '';
     return txt || '看板';
   }
-
   function syncTopbar() {
     const mode = currentMode();
     const meta = MODE_META[mode] || MODE_META.solo;
@@ -54,7 +44,6 @@
     const pb = $('#btn-plugins');
     if (pb) pb.classList.toggle('active', mode === 'plugins');
   }
-
   const main = $('#main');
   if (main) {
     // 模式切换同时决定检查器是否可用（大厅 / 工作台 / 插件里不显示）
@@ -63,8 +52,7 @@
       // 阅读器挂在 IDE 编辑区时，离开 IDE 就收起，避免带着临时布局留在隐藏面板里。
       const mode = currentMode();
       const rd = document.getElementById('rd-root');
-      if (mode !== 'ide' && rd
-        && (rd.classList.contains('rd-in-editor') || rd.classList.contains('rd-fullscreen'))
+      if (mode !== 'ide' && rd && (rd.classList.contains('rd-in-editor') || rd.classList.contains('rd-fullscreen'))
         && window.Reader && typeof window.Reader.close === 'function') {
         window.Reader.close();
       }
@@ -79,9 +67,7 @@
     });
   });
   syncTopbar();
-
   /* ---------------- 检查器 ---------------- */
-
   const insp = $('#inspector');
   const inspBtn = $('#btn-inspector');
   const inspBackdrop = $('#insp-backdrop');
@@ -97,51 +83,42 @@
   let toolsWatch = null;
   let inspWanted = false;
   try { inspWanted = localStorage.getItem(INSP_OPEN_KEY) === '1'; } catch (e) { inspWanted = false; }
-
   const fmt = (n) => (typeof fmtNum === 'function' ? fmtNum(n) : String(Number(n) || 0));
   const toastSafe = (msg, kind) => {
     if (typeof toast === 'function') toast(msg, kind || 'error');
   };
-  const currentSid = () => String(
-    (typeof state !== 'undefined' && state.sessions && state.sessions.current) || '');
-
+  const currentSid = () => String((typeof state !== 'undefined' && state.sessions && state.sessions.current) || '');
   function inspAllowed() {
     return currentMode() === 'solo' || currentMode() === 'ide';
   }
-
   function clampInspWidth(w) {
     const vwMax = Math.max(INSP_W.min, Math.round(window.innerWidth * 0.5));
     const max = Math.min(INSP_W.max, vwMax);
     return Math.max(INSP_W.min, Math.min(max, Math.round(Number(w) || INSP_W.def)));
   }
-
   function applyInspWidth(w) {
     if (!insp) return INSP_W.def;
     const px = clampInspWidth(w);
     insp.style.setProperty('--insp-w', px + 'px');
     return px;
   }
-
   function saveInspWidth() {
     if (!insp) return;
     const w = parseInt(insp.style.getPropertyValue('--insp-w'), 10);
     if (!w) return;
     try { localStorage.setItem(INSP_WIDTH_KEY, String(w)); } catch (e) { /* 隐私模式 */ }
   }
-
   (function restoreInspWidth() {
     let w = 0;
     try { w = Number(localStorage.getItem(INSP_WIDTH_KEY)) || 0; } catch (e) { w = 0; }
     if (w) applyInspWidth(w);
   })();
-
   function setTabBadge(name, n) {
     const el = $('#insp-badge-' + name);
     if (!el) return;
     el.textContent = String(n || 0);
     el.classList.toggle('hidden', !n);
   }
-
   function selectTab(name) {
     activeTab = name;
     $$('.insp-tab').forEach((b) => {
@@ -164,7 +141,6 @@
       if (typeof window.uiInspectorSyncPlan === 'function') window.uiInspectorSyncPlan();
     }
   }
-
   function setContext(ctx) {
     const bar = $('#insp-ctx-bar');
     const text = $('#insp-ctx-text');
@@ -189,20 +165,13 @@
       + `剩余 ${fmt(ctx.remain)} tokens`;
   }
   window.uiInspectorSetContext = setContext;
-
   /* ---------- 概览：上下文分项 ---------- */
-
   function renderCtxParts(parts) {
     const box = $('#insp-ctx-parts');
     if (!box) return;
     if (!parts) { box.innerHTML = ''; return; }
-    const rows = [
-      ['系统提示', parts.system],
-      ['历史摘要', parts.summary],
-      ['对话正文', parts.dialog],
-      ['附件正文', parts.attachment],
-      ['图片', parts.image],
-    ];
+    const rows = [['系统提示', parts.system], ['历史摘要', parts.summary], ['对话正文', parts.dialog], ['附件正文', parts.attachment],
+      ['图片', parts.image], ];
     const total = Math.max(1, rows.reduce((s, r) => s + (Number(r[1]) || 0), 0));
     let html = '';
     rows.forEach(([name, v]) => {
@@ -215,7 +184,6 @@
     });
     box.innerHTML = html || '<p class="insp-text">本轮还没有可拆分的内容。</p>';
   }
-
   async function loadCtxParts() {
     const sid = currentSid();
     if (!sid) { renderCtxParts(null); return; }
@@ -229,14 +197,11 @@
       // 概览里的总量仍由 renderContextBar 提供，这里失败不打扰用户
     }
   }
-
   /* ---------- 工具：最近一条回复 + 实时刷新 ---------- */
-
   function lastAiMsg() {
     const rows = $$('#chat .msg.ai');
     return rows[rows.length - 1] || null;
   }
-
   function syncTools() {
     const el = $('#insp-tools');
     const list = $('#insp-tools-list');
@@ -274,7 +239,6 @@
       list.appendChild(chip);
     });
   }
-
   // 流式输出时工具卡会不断追加 / 改变状态：只在工具页且面板打开时刷新，
   // 250ms 防抖，避免每个 token 都重建一遍 DOM。
   function watchTools() {
@@ -290,16 +254,13 @@
       }, 250);
     });
     toolsWatch.observe(chat, {
-      childList: true, subtree: true,
-      attributes: true, attributeFilter: ['class'],
+      childList: true, subtree: true, attributes: true, attributeFilter: ['class'],
     });
   }
-
   function inspSearchBox() {
     const boxes = $$('#chat .msg.ai .search-trace');
     return boxes[boxes.length - 1] || null;
   }
-
   function syncSources() {
     const list = $('#insp-sources');
     if (!list) return;
@@ -349,9 +310,7 @@
       list.appendChild(p);
     }
   }
-
   /* ---------- 用量：每次打开刷新，30 秒节流 ---------- */
-
   async function loadUsage() {
     const el = $('#insp-usage');
     if (!el || usageLoading) return;
@@ -374,15 +333,12 @@
       usageLoading = false;
     }
   }
-
   function scrollToLastReply() {
     const last = lastAiMsg();
     if (!last) { toastSafe('还没有 AI 回复'); return; }
     last.scrollIntoView({ block: 'center', behavior: GM_SMOOTH });
   }
-
   /* ---------- 变更：待审查文件（复用 ide-core 的审阅状态） ---------- */
-
   function inspChangeItems() {
     const cur = currentSid();
     const out = [];
@@ -391,21 +347,17 @@
     pool.forEach((it) => {
       if (!it || out.indexOf(it) >= 0) return;
       if (it.sid && cur && it.sid !== cur) return;
-      if (typeof ideReviewItemStatus === 'function'
-          && ideReviewItemStatus(it) !== 'pending') return;
+      if (typeof ideReviewItemStatus === 'function' && ideReviewItemStatus(it) !== 'pending') return;
       out.push(it);
     });
     return out;
   }
-
   function syncChanges() {
     const items = inspChangeItems();
     setTabBadge('changes', items.length);
-    const sig = items.map((it) => [it.path, it.adds || 0, it.dels || 0,
-      (it.tokens || []).length].join(':')).join('|');
+    const sig = items.map((it) => [it.path, it.adds || 0, it.dels || 0, (it.tokens || []).length].join(':')).join('|');
     if (sig === changesSig) return;
     changesSig = sig;
-
     const list = $('#insp-changes-list');
     const hint = $('#insp-changes-hint');
     const foot = $('#insp-changes-foot');
@@ -417,7 +369,6 @@
         : '本轮还没有待审查的文件。';
     }
     if (foot) foot.classList.toggle('hidden', !items.length);
-
     items.forEach((it) => {
       const row = document.createElement('button');
       row.type = 'button';
@@ -452,7 +403,6 @@
       list.appendChild(row);
     });
   }
-
   async function settleChanges(action) {
     const items = inspChangeItems();
     if (!items.length) return;
@@ -463,12 +413,9 @@
     await ideReviewSettleAll(action, items);
     syncChanges();
   }
-
   // ide-core 在提示栏刷新 / 收起时通知这里，保证点过「稍后处理」后仍能回看
   window.uiInspectorRefreshChanges = syncChanges;
-
   /* ---------- 旁注（历史划词提问） ---------- */
-
   function fmtAsideTime(ts) {
     const n = Number(ts) || 0;
     if (!n) return '';
@@ -476,29 +423,19 @@
     const pad = (x) => String(x).padStart(2, '0');
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
-
   function openAsideThread(t, ev) {
     if (!window.AskKit) { toastSafe('问答面板未加载，请刷新页面'); return; }
     const sid = currentSid();
     const sel = (t && t.selection) || {};
     const rect = (ev && ev.currentTarget) ? ev.currentTarget.getBoundingClientRect() : null;
     window.AskKit.open({
-      scope: 'session:' + sid,
-      source: 'chat',
-      threadId: t.id,
-      selection: sel,
-      includeMessage: !!t.include_message,
-      messageText: t.message_text || '',
-      anchor: t.anchor || sel.text || '',
-      label: (sel.msg_index != null) ? ('对话 · #' + sel.msg_index) : '旁注',
-      quote: t.title || sel.text || '',
-      title: '旁注',
-      rect,
-      onQuote: (text) => {
+      scope: 'session:' + sid, source: 'chat', threadId: t.id, selection: sel, includeMessage: !!t.include_message,
+      messageText: t.message_text || '', anchor: t.anchor || sel.text || '',
+      label: (sel.msg_index != null) ? ('对话 · #' + sel.msg_index) : '旁注', quote: t.title || sel.text || '', title: '划词问答',
+      rect, onQuote: (text) => {
         if (typeof addQuote === 'function') addQuote(text, '旁注');
         else toastSafe('当前界面不支持引用');
-      },
-      onCapture: (qa, r) => {
+      }, onCapture: (qa, r) => {
         if (typeof window.asideCapture !== 'function') {
           toastSafe('笔记面板未加载，请刷新页面');
           return;
@@ -507,7 +444,6 @@
       },
     });
   }
-
   function renderAsides(threads) {
     const box = $('#insp-asides');
     const hint = $('#insp-asides-hint');
@@ -529,8 +465,7 @@
       const q = document.createElement('span');
       q.className = 'insp-aside-q';
       const hist = t.history || [];
-      const lastQ = (hist.length && hist[hist.length - 1].q)
-        || (t.selection && t.selection.text) || '';
+      const lastQ = (hist.length && hist[hist.length - 1].q) || (t.selection && t.selection.text) || '';
       q.textContent = String(lastQ).replace(/\s+/g, ' ').slice(0, 90);
       const meta = document.createElement('span');
       meta.className = 'insp-aside-meta';
@@ -542,7 +477,6 @@
       box.appendChild(b);
     });
   }
-
   async function loadAsides() {
     const box = $('#insp-asides');
     const hint = $('#insp-asides-hint');
@@ -556,13 +490,11 @@
     if (hint) hint.textContent = '读取中…';
     try {
       const res = await fetch('/api/ask/threads', {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ op: 'list', scope: 'session:' + sid, source: 'chat' }),
       });
       const data = await res.json();
-      const threads = ((data && data.threads) || [])
-        .filter((t) => (t.source || 'chat') === 'chat')
+      const threads = ((data && data.threads) || []).filter((t) => (t.source || 'chat') === 'chat')
         .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
       renderAsides(threads);
     } catch (e) {
@@ -570,20 +502,16 @@
       if (hint) hint.textContent = '读取失败：' + ((e && e.message) || e);
     }
   }
-
   // 切会话时由 aside.js 调用：旁注线程跟着会话走，列表要重新拉
   window.uiInspectorRefreshAsides = () => {
     if (activeTab === 'aside' && insp && !insp.classList.contains('hidden')) loadAsides();
   };
-
   /* ---------- 打开 / 收起 / 宽度 ---------- */
-
   /** 窄屏（检查器为底部抽屉）时显示遮罩；大屏保持原样。 */
   function syncInspBackdrop(open) {
     if (!inspBackdrop) return;
     inspBackdrop.classList.toggle('hidden', !(open && window.innerWidth <= 900));
   }
-
   function setInspOpen(open, tab) {
     if (!insp) return;
     const next = !!open && inspAllowed();
@@ -601,7 +529,6 @@
     loadCtxParts();
     loadUsage();
   }
-
   function openInspector(tab) {
     if (!insp) return;
     if (!inspAllowed()) {
@@ -613,24 +540,20 @@
     if (typeof closeSearchPanel === 'function') closeSearchPanel();
     // 笔记停靠和检查器抢同一块右侧空间：先收起笔记（全屏时同理）
     const nm = document.querySelector('#notes-modal');
-    if (nm && !nm.classList.contains('hidden')
-        && typeof closeNotesModal === 'function') {
+    if (nm && !nm.classList.contains('hidden') && typeof closeNotesModal === 'function') {
       try { closeNotesModal(); } catch (e) { /* 笔记是可选面板 */ }
     }
     setInspOpen(true, tab);
   }
-
   function closeInspector() {
     if (!insp) return;
     setInspOpen(false);
   }
-
   function toggleInspector() {
     if (!insp) return;
     if (insp.classList.contains('hidden')) openInspector();
     else closeInspector();
   }
-
   // 模式切换：检查器只在 Solo / IDE 出现；离开时只隐藏，不覆盖用户的开合记忆
   function syncInspectorMode() {
     if (!insp) return;
@@ -653,7 +576,6 @@
       }
     }
   }
-
   // 宽度拖拽：压在左边框上，向左拖变宽；双击恢复 320
   (function setupInspectorResizer() {
     const rz = $('#insp-resizer');
@@ -687,7 +609,6 @@
       syncInspBackdrop(!insp.classList.contains('hidden'));
     });
   })();
-
   if (inspBtn) inspBtn.onclick = toggleInspector;
   const closeBtn = $('#insp-close');
   if (closeBtn) closeBtn.onclick = closeInspector;
@@ -699,7 +620,6 @@
     if (typeof window.gmAnyDialogOpen === 'function' && window.gmAnyDialogOpen()) return;
     closeInspector();
   });
-
   // 页签：点击 + 左右方向键切换（tablist 键盘语义）
   const inspTabs = $$('.insp-tab');
   inspTabs.forEach((b, i) => {
@@ -729,7 +649,6 @@
   if (keepBtn) keepBtn.onclick = () => settleChanges('accept');
   const undoBtn = $('#insp-changes-undo');
   if (undoBtn) undoBtn.onclick = () => settleChanges('undo');
-
   // Ctrl/⌘ + Shift + U：切换检查器（只在 Solo / IDE 生效）
   document.addEventListener('keydown', (e) => {
     if (typeof hkHit !== 'function') return;
@@ -741,14 +660,11 @@
     e.preventDefault();
     toggleInspector();
   });
-
   // 首屏上下文数据由 chat.js 的 renderContextBar 缓存到 window.__lastContext
   if (window.__lastContext) setContext(window.__lastContext);
   syncChanges();
   syncInspectorMode();
-
   /* ---------------- 设置入口 ---------------- */
-
   window.gmOpenSettings = function (opts) {
     if (typeof openModal !== 'function') return;
     if (typeof opts === 'string') openModal({ tab: opts });
@@ -756,7 +672,6 @@
   };
   const settingsBtn = $('#btn-settings');
   if (settingsBtn) settingsBtn.onclick = () => window.gmOpenSettings();
-
   // 插件市场脚本按需加载，入口先在这里兜底绑定（hall-plugins.js 加载后会覆盖为同一行为）
   const pluginsBtn = $('#btn-plugins');
   if (pluginsBtn) {
@@ -765,7 +680,6 @@
       else if (typeof applyUiMode === 'function') applyUiMode('plugins');
     };
   }
-
   /* ---------------- 工作台「更多」浮层 ---------------- */
   (function workMore() {
     const btn = $('#work-more-btn');
@@ -794,25 +708,10 @@
       if (e.target && e.target.closest && e.target.closest('button')) setOpen(false);
     });
   })();
-
   /* ---------------- 无障碍：对话框语义 / 图标按钮名称 / 焦点陷阱 ---------------- */
-
-  const DIALOGS = [
-    ['#modal', '设置'],
-    ['#review-modal', '变更审阅'],
-    ['#usage-modal', '用量统计'],
-    ['#ctx-modal', '上下文与压缩'],
-    ['#kb-modal', '知识库'],
-    ['#notes-modal', '笔记'],
-    ['#input-modal', '输入'],
-    ['#rollback-modal', '回滚确认'],
-    ['#hk-panel', '快捷键'],
-    ['#work-modal', '工作台弹窗'],
-    ['#trajectory-modal', '轨迹'],
-    ['#session-search-modal', '搜索会话'],
-    ['#palette', '命令面板'],
-  ];
-
+  const DIALOGS = [['#modal', '设置'], ['#review-modal', '变更审阅'], ['#usage-modal', '用量统计'], ['#ctx-modal', '上下文与压缩'],
+    ['#kb-modal', '知识库'], ['#notes-modal', '笔记'], ['#input-modal', '输入'], ['#rollback-modal', '回滚确认'], ['#hk-panel', '快捷键'],
+    ['#work-modal', '工作台弹窗'], ['#trajectory-modal', '轨迹'], ['#session-search-modal', '搜索会话'], ['#palette', '命令面板'], ];
   DIALOGS.forEach(([sel, label]) => {
     const el = $(sel);
     if (!el) return;
@@ -823,7 +722,6 @@
     if (!el.getAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
     if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', label);
   });
-
   function openDialog() {
     for (const [sel] of DIALOGS) {
       const el = $(sel);
@@ -831,7 +729,6 @@
     }
     return null;
   }
-
   // 给全局单键快捷方式用：任一弹层 / 确认框 / 命令面板打开时都不应响应。
   function anyDialogOpen() {
     for (const [sel] of DIALOGS) {
@@ -843,15 +740,13 @@
     return !!(mask && mask.getClientRects().length);
   }
   window.gmAnyDialogOpen = anyDialogOpen;
-
   // Tab / Shift+Tab 在打开的弹窗内循环；不改变任何弹窗自己的关闭逻辑
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
     const dlg = openDialog();
     if (!dlg) return;
     const focusables = Array.from(dlg.querySelectorAll(
-      'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),'
-      + 'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+      'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
     )).filter((el) => el.getClientRects().length);
     if (!focusables.length) return;
     const first = focusables[0];
@@ -861,7 +756,6 @@
     if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
   }, true);
-
   // 纯图标按钮补可读名称：优先用 title 的第一段
   function nameIconButtons(root) {
     $$('button', root).forEach((b) => {
@@ -874,6 +768,5 @@
   nameIconButtons(document);
   if (window.requestIdleCallback) requestIdleCallback(() => nameIconButtons(document), { timeout: 2000 });
   else setTimeout(() => nameIconButtons(document), 800);
-
   window.uiShell = { openInspector, closeInspector, toggleInspector, syncTopbar, selectTab };
 })();

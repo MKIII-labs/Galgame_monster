@@ -13,19 +13,11 @@ import { activeStreamCount } from "../domain/chat/runtime.ts";
 import { logStats } from "../domain/logger.ts";
 import { gateStats } from "../domain/agent/commandGate.ts";
 import {
-  applyOrphan,
-  applyRow,
-  moveEventBackups,
-  plan as prunePlan,
-  scanEventBackups,
-  scanOrphans,
+  applyOrphan, applyRow, moveEventBackups, plan as prunePlan, scanEventBackups, scanOrphans,
 } from "../domain/eventPrune.ts";
 import { compactStamp } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const USAGE_MAX_ENTRIES = 400_000;
-
 function storeSize(): number {
   let total = 0;
   try {
@@ -43,7 +35,6 @@ function storeSize(): number {
   }
   return total;
 }
-
 route("/api/storage/compact")(async (h) => {
   const body = await h.body();
   const apply = Boolean(body["apply"]);
@@ -61,13 +52,8 @@ route("/api/storage/compact")(async (h) => {
     saveSessions(data);
     after = storeSize();
   }
-  return jsonResponse(
-    { ok: true, apply, before, after, stats, backup },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, apply, before, after, stats, backup }, 200, h.req,);
 });
-
 function dirSize(path: string, budget: number | null = null): [number, number, boolean] {
   let total = 0;
   let files = 0;
@@ -99,7 +85,6 @@ function dirSize(path: string, budget: number | null = null): [number, number, b
   }
   return [total, files, false];
 }
-
 route("/api/storage/usage")((h) => {
   const root = DATA_DIR;
   const rows: Dict[] = [];
@@ -126,18 +111,11 @@ route("/api/storage/usage")((h) => {
     rows.push({ name, bytes: size, files });
   }
   rows.sort((a, b) => Number(b["bytes"] ?? 0) - Number(a["bytes"] ?? 0));
-  return jsonResponse(
-    {
-      ok: true, total, dirs: rows, partial,
-      sessions: storageStats(), logs: logStats(), commands: gateStats(),
-    },
-    200,
-    h.req,
-  );
+  return jsonResponse({
+      ok: true, total, dirs: rows, partial, sessions: storageStats(), logs: logStats(), commands: gateStats(),
+    }, 200, h.req,);
 });
-
 // ---------------- 事件日志压缩 / 孤儿目录清理 ----------------
-
 function applyEventPrune(data: Dict, rows: Dict[], backupDir: string): number {
   let done = 0;
   for (const row of rows) {
@@ -166,7 +144,6 @@ function applyEventPrune(data: Dict, rows: Dict[], backupDir: string): number {
   }
   return done;
 }
-
 function applyOrphans(rows: Dict[], backupDir: string): number {
   let moved = 0;
   for (const row of rows) {
@@ -178,23 +155,15 @@ function applyOrphans(rows: Dict[], backupDir: string): number {
   }
   return moved;
 }
-
 /** 压缩事件日志 / 清理孤儿目录。apply=false 只预览。 */
 function maintenance(events: boolean, orphans: boolean, apply: boolean): Dict {
   const data = loadSessions(false) as unknown as Dict;
   const [todo, skipped, stats] = events ? prunePlan(data) : [[], [], {}];
   const [orph] = orphans ? scanOrphans(data) : [[], []];
   const out: Dict = {
-    events: stats,
-    event_skipped: skipped.length,
-    orphans: {
-      count: orph.length,
-      bytes: orph.reduce((sum, r) => sum + Number(r["before"] ?? 0), 0),
-    },
-    apply,
-    backup: "",
-    done: 0,
-    moved: 0,
+    events: stats, event_skipped: skipped.length, orphans: {
+      count: orph.length, bytes: orph.reduce((sum, r) => sum + Number(r["before"] ?? 0), 0),
+    }, apply, backup: "", done: 0, moved: 0,
   };
   if (!apply) return out;
   const backup = join(DATA_DIR, "event_prune_backup", compactStamp());
@@ -203,10 +172,8 @@ function maintenance(events: boolean, orphans: boolean, apply: boolean): Dict {
   out["backup"] = todo.length || orph.length ? backup : "";
   return out;
 }
-
 /** 启动时按需压缩事件日志（对齐 Python `storage.auto_prune_if_needed`）。 */
 const AUTO_PRUNE_MIN_BYTES = 256 * 1024 * 1024;
-
 export function autoMaintenance(cfg: Dict = {}): Dict | null {
   if (!Boolean(cfg["storage_auto_prune"])) return null;
   if (activeStreamCount() > 0) return null;
@@ -226,30 +193,22 @@ export function autoMaintenance(cfg: Dict = {}): Dict | null {
     return null;
   }
 }
-
 route("/api/storage/maintenance")(async (h) => {
   const body = await h.body();
   const apply = Boolean(body["apply"]);
   const events = body["events"] !== false;
   const orphans = body["orphans"] !== false;
   if (apply && activeStreamCount() > 0) {
-    return jsonResponse(
-      { ok: false, error: "有会话正在生成，等它结束后再清理" },
-      200,
-      h.req,
-    );
+    return jsonResponse({ ok: false, error: "有会话正在生成，等它结束后再清理" }, 200, h.req,);
   }
   try {
     return jsonResponse({ ok: true, ...maintenance(events, orphans, apply) }, 200, h.req);
   } catch (err) {
     return jsonResponse(
       { ok: false, error: `清理失败：${(err as Error).message}` },
-      200,
-      h.req,
-    );
+      200, h.req,);
   }
 });
-
 /**
  * 旧事件备份（events.1.jsonl）：统计 / 归档。
  *
@@ -265,17 +224,9 @@ route("/api/storage/archive-event-backups")(async (h) => {
     return jsonResponse({ ok: true, apply, count: rows.length, bytes }, 200, h.req);
   }
   if (activeStreamCount() > 0) {
-    return jsonResponse(
-      { ok: false, error: "有会话正在生成，等它结束后再归档" },
-      200,
-      h.req,
-    );
+    return jsonResponse({ ok: false, error: "有会话正在生成，等它结束后再归档" }, 200, h.req,);
   }
   const backup = join(DATA_DIR, "event_prune_backup", `events-old-${compactStamp()}`);
   const [moved, movedBytes] = moveEventBackups(rows, backup);
-  return jsonResponse(
-    { ok: true, apply, count: rows.length, bytes, moved, moved_bytes: movedBytes, backup },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, apply, count: rows.length, bytes, moved, moved_bytes: movedBytes, backup }, 200, h.req,);
 });

@@ -15,22 +15,17 @@ import {
 import { uploadPath } from "../domain/uploads.ts";
 import { recognizeWith } from "../domain/vision.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const DOC_TEXT_COMPAT_MAX = 200_000;
 const MAX_INLINE_DOC_CHARS = 2_000_000;
-
 function errOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
-
 function intOf(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number(v.trim());
   return null;
 }
-
 /** 取出某条消息里的第 doc_index 份附件元信息（兼容旧的单 doc 结构）。 */
 function attachMeta(msgs: Dict[], index: number, docIndex: number): Dict | null {
   if (!(index >= 0 && index < msgs.length)) return null;
@@ -43,7 +38,6 @@ function attachMeta(msgs: Dict[], index: number, docIndex: number): Dict | null 
   }
   return isDict(m["doc"]) ? m["doc"] as Dict : null;
 }
-
 route("/api/attach/reparse")(async (h) => {
   const body = await h.body();
   const sid = body["session_id"];
@@ -58,7 +52,6 @@ route("/api/attach/reparse")(async (h) => {
   const msgs = Array.isArray(s.messages) ? s.messages as Dict[] : [];
   const meta = attachMeta(msgs, index, docIndex);
   if (!meta) return jsonResponse({ ok: false, error: "找不到附件" }, 404, h.req);
-
   const file = uploadPath(sid, meta["file"] ?? meta["name"]);
   let text: string | null = null;
   let warn = "";
@@ -75,9 +68,7 @@ route("/api/attach/reparse")(async (h) => {
       warn = "附件是空文件";
     } else if (raw) {
       try {
-        const got = await extractDoc(
-          String(meta["name"] ?? basename(file)), new Uint8Array(raw), ocrPdf,
-        );
+        const got = await extractDoc(String(meta["name"] ?? basename(file)), new Uint8Array(raw), ocrPdf,);
         text = got.text;
         warn = got.warn;
       } catch (e) {
@@ -86,7 +77,6 @@ route("/api/attach/reparse")(async (h) => {
       }
     }
   }
-
   if (text && text.length > MAX_INLINE_DOC_CHARS) {
     text = text.slice(0, MAX_INLINE_DOC_CHARS);
     warn = (warn ? warn + "；" : "") + `正文过长，只保留前 ${MAX_INLINE_DOC_CHARS} 字`;
@@ -97,9 +87,7 @@ route("/api/attach/reparse")(async (h) => {
     delete meta["error"];
     if (warn) meta["warn"] = warn;
     // 小文档保留一份 doc_text 兼容旧逻辑；大文档只留 docs[0].text
-    if (docIndex === 0 && text.length <= DOC_TEXT_COMPAT_MAX) {
-      msgs[index]["doc_text"] = text;
-    }
+    if (docIndex === 0 && text.length <= DOC_TEXT_COMPAT_MAX) msgs[index]["doc_text"] = text;
     saveSessions(data);
     return jsonResponse({ ok: true, chars: text.length, warn }, 200, h.req);
   }
@@ -107,7 +95,6 @@ route("/api/attach/reparse")(async (h) => {
   saveSessions(data);
   return jsonResponse({ ok: false, error: warn || "未知原因" }, 200, h.req);
 });
-
 route("/api/attach/text")(async (h) => {
   const body = await h.body();
   const p = uploadPath(body["session_id"], body["name"]);
@@ -125,13 +112,9 @@ route("/api/attach/text")(async (h) => {
   }
   const limit = 300_000;
   return jsonResponse({
-    ok: true,
-    text: got.text.slice(0, limit),
-    warn: got.warn,
-    truncated: got.text.length > limit,
+    ok: true, text: got.text.slice(0, limit), warn: got.warn, truncated: got.text.length > limit,
   }, 200, h.req);
 });
-
 route("/api/recognize")(async (h) => {
   const body = await h.body();
   const b64 = String(body["data"] ?? "");
@@ -150,9 +133,6 @@ route("/api/recognize")(async (h) => {
     saveSessions(data);
   }
   return jsonResponse({
-    ok: true,
-    text,
-    sessions: slimSessions(data),
-    context: currentContext(data),
+    ok: true, text, sessions: slimSessions(data), context: currentContext(data),
   }, 200, h.req);
 });

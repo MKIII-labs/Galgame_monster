@@ -6,15 +6,12 @@
  * Python 用 ctypes，这里用 Bun 的 FFI 直接调 user32 / kernel32 / dwmapi。
  */
 import { dlopen, FFIType, JSCallback, ptr } from "bun:ffi";
-
 const TITLE_KEYWORD = "Galgame_monster";
 const BROWSER_EXES = new Set(["msedge.exe", "chrome.exe"]);
-
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 const DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19;
 const DWMWA_CAPTION_COLOR = 35;
 const DWMWA_TEXT_COLOR = 36;
-
 /** #rrggbb → Windows COLORREF（0x00BBGGRR）；非法返回 0。 */
 export function colorRef(hex: unknown): number {
   let s = String(hex ?? "").replace(/^#/, "");
@@ -26,7 +23,6 @@ export function colorRef(hex: unknown): number {
   if (![r, g, b].every((n) => Number.isFinite(n))) return 0;
   return ((b << 16) | (g << 8) | r) >>> 0;
 }
-
 interface Native {
   EnumWindows: (cb: unknown, lparam: number) => number;
   IsWindowVisible: (hwnd: number) => number;
@@ -38,9 +34,7 @@ interface Native {
   CloseHandle: (h: number) => number;
   DwmSetWindowAttribute: (hwnd: number, attr: number, value: unknown, size: number) => number;
 }
-
 let native: Native | null = null;
-
 function loadNative(): Native | null {
   if (process.platform !== "win32") return null;
   if (native) return native;
@@ -53,33 +47,24 @@ function loadNative(): Native | null {
       GetWindowThreadProcessId: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.u32 },
     });
     const kernel32 = dlopen("kernel32.dll", {
-      OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
-      QueryFullProcessImageNameW: {
-        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr],
-        returns: FFIType.i32,
-      },
-      CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+      OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr }, QueryFullProcessImageNameW: {
+        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32,
+      }, CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
     });
     const dwmapi = dlopen("dwmapi.dll", {
       DwmSetWindowAttribute: {
-        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32],
-        returns: FFIType.i32,
+        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.i32,
       },
     });
     native = {
       EnumWindows: user32.symbols.EnumWindows as unknown as Native["EnumWindows"],
-      IsWindowVisible: user32.symbols.IsWindowVisible as unknown as Native["IsWindowVisible"],
-      GetWindowTextLengthW:
+      IsWindowVisible: user32.symbols.IsWindowVisible as unknown as Native["IsWindowVisible"], GetWindowTextLengthW:
         user32.symbols.GetWindowTextLengthW as unknown as Native["GetWindowTextLengthW"],
-      GetWindowTextW: user32.symbols.GetWindowTextW as unknown as Native["GetWindowTextW"],
-      GetWindowThreadProcessId:
+      GetWindowTextW: user32.symbols.GetWindowTextW as unknown as Native["GetWindowTextW"], GetWindowThreadProcessId:
         user32.symbols.GetWindowThreadProcessId as unknown as Native["GetWindowThreadProcessId"],
-      OpenProcess: kernel32.symbols.OpenProcess as unknown as Native["OpenProcess"],
-      QueryFullProcessImageNameW:
-        kernel32.symbols.QueryFullProcessImageNameW as unknown as Native[
-          "QueryFullProcessImageNameW"],
-      CloseHandle: kernel32.symbols.CloseHandle as unknown as Native["CloseHandle"],
-      DwmSetWindowAttribute:
+      OpenProcess: kernel32.symbols.OpenProcess as unknown as Native["OpenProcess"], QueryFullProcessImageNameW:
+        kernel32.symbols.QueryFullProcessImageNameW as unknown as Native["QueryFullProcessImageNameW"],
+      CloseHandle: kernel32.symbols.CloseHandle as unknown as Native["CloseHandle"], DwmSetWindowAttribute:
         dwmapi.symbols.DwmSetWindowAttribute as unknown as Native["DwmSetWindowAttribute"],
     };
     return native;
@@ -88,12 +73,10 @@ function loadNative(): Native | null {
     return null;
   }
 }
-
 function wideText(buf: Uint16Array, chars: number): string {
   const safe = Math.max(0, Math.min(chars, buf.length));
   return Buffer.from(buf.buffer, buf.byteOffset, safe * 2).toString("utf16le");
 }
-
 function pidExeName(api: Native, pid: number): string {
   if (!pid) return "";
   const h = api.OpenProcess(0x1000, 0, pid);
@@ -114,7 +97,6 @@ function pidExeName(api: Native, pid: number): string {
     }
   }
 }
-
 /** 找应用窗口：标题必须完全等于 title，且所属进程是 msedge / chrome。 */
 function findHwnd(api: Native, title: string): number {
   let found = 0;
@@ -137,8 +119,7 @@ function findHwnd(api: Native, title: string): number {
       }
       return true;
     }, {
-      args: [FFIType.u64, FFIType.u64],
-      returns: FFIType.bool,
+      args: [FFIType.u64, FFIType.u64], returns: FFIType.bool,
     });
     try {
       api.EnumWindows(cb.ptr, 0);
@@ -150,11 +131,8 @@ function findHwnd(api: Native, title: string): number {
   }
   return found;
 }
-
 /** 给应用窗口设置标题栏颜色；成功返回 true。 */
-export function applyWindowTheme(
-  dark: boolean, bgHex = "", title = TITLE_KEYWORD,
-): boolean {
+export function applyWindowTheme(dark: boolean, bgHex = "", title = TITLE_KEYWORD,): boolean {
   const api = loadNative();
   if (!api) return false;
   const hwnd = findHwnd(api, title);
@@ -162,11 +140,7 @@ export function applyWindowTheme(
   try {
     const flag = new Int32Array([dark ? 1 : 0]);
     let ok = api.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ptr(flag), 4);
-    if (ok !== 0) {
-      ok = api.DwmSetWindowAttribute(
-        hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ptr(flag), 4,
-      );
-    }
+    if (ok !== 0) ok = api.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ptr(flag), 4,);
     if (bgHex) {
       const col = new Uint32Array([colorRef(bgHex)]);
       api.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ptr(col), 4);

@@ -16,8 +16,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync,
-  rmSync, statSync, unlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,36 +28,26 @@ import {
   hasCjkFont, loadPdfKit, pickCjkFonts, type PdfDoc, type PdfFonts,
 } from "./pdfKit.ts";
 import { dirUri, edgePath } from "./webprobe.ts";
-
 export { hasCjkFont };
-
 type Dict = Record<string, unknown>;
-
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MX = 62.0;
 const MT = 58.0;
 const MB = 60.0;
 const CONTENT_W = PAGE_W - MX * 2;
-
 export class ExportError extends Error {}
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 去掉控制字符 / 私用区字形并压平换行。 */
 function plain(text: unknown): string {
-  return str(text)
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200d\ufeff\ue000-\uf8ff]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return str(text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200d\ufeff\ue000-\uf8ff]/g, "")
+    .replace(/\s+/g, " ").trim();
 }
-
 /** 导出 PDF 时的常见 LaTeX → 可读 Unicode（Markdown 保留原 LaTeX）。 */
 const LATEX_SYMBOLS: Record<string, string> = {
-  ldots: "…", dots: "…", cdots: "⋯",
-  lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+  ldots: "…", dots: "…", cdots: "⋯", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
   leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈",
   in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩",
   setminus: "\\", times: "×", cdot: "·", pm: "±", infty: "∞",
@@ -69,7 +58,6 @@ const LATEX_SYMBOLS: Record<string, string> = {
 const MATHBB: Record<string, string> = {
   Z: "ℤ", N: "ℕ", R: "ℝ", Q: "ℚ", C: "ℂ", P: "ℙ",
 };
-
 function mathSegmentToText(raw: string): string {
   let t = raw;
   t = t.replace(/\\tag\{[^{}]*\}/g, "");
@@ -83,17 +71,13 @@ function mathSegmentToText(raw: string): string {
   t = t.replace(/[{}]/g, "");
   return t;
 }
-
 function latexToText(input: unknown): string {
-  return str(input)
-    .replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g, (_m, display?: string, inline?: string) => {
+  return str(input).replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g, (_m, display?: string, inline?: string) => {
       const body = mathSegmentToText(display ?? inline ?? "");
       return body ? ` ${body} ` : "";
-    })
-    .replace(/\s{2,}/g, " ")
+    }).replace(/\s{2,}/g, " ")
     .trim();
 }
-
 /**
  * 导出 PDF 的内嵌中文字体（DengXian / 黑体）缺这些数学字形：
  * ⊆ ∉ ⊂ ℤ ℕ ℝ ⌊ ⌋ ⌈ ⌉ ⇒。直接写会变成空白，按中英文语境换成可读文字。
@@ -102,38 +86,29 @@ function pdfSafeText(text: unknown): string {
   const t = str(text);
   const cjk = /[\u3400-\u9fff]/.test(t);
   const map: Record<string, string> = cjk ? {
-    "⊆": "包含于", "⊂": "真包含于", "∈": "属于", "∉": "不属于",
-    "ℤ": "Z", "ℕ": "N", "ℝ": "R",
+    "⊆": "包含于", "⊂": "真包含于", "∈": "属于", "∉": "不属于", "ℤ": "Z", "ℕ": "N", "ℝ": "R",
     "⌊": "取整(", "⌋": ")", "⌈": "取整(", "⌉": ")", "⇒": "推出",
   } : {
-    "⊆": "subset of", "⊂": "proper subset of", "∈": "in", "∉": "not in",
-    "ℤ": "Z", "ℕ": "N", "ℝ": "R",
+    "⊆": "subset of", "⊂": "proper subset of", "∈": "in", "∉": "not in", "ℤ": "Z", "ℕ": "N", "ℝ": "R",
     "⌊": "floor(", "⌋": ")", "⌈": "ceil(", "⌉": ")", "⇒": "implies",
   };
-  return t.replace(/[⊆⊂∈∉ℤℕℝ⌊⌋⌈⌉⇒]/g, (ch) => map[ch] ?? ch)
-    .replace(/\s{2,}/g, " ")
+  return t.replace(/[⊆⊂∈∉ℤℕℝ⌊⌋⌈⌉⇒]/g, (ch) => map[ch] ?? ch).replace(/\s{2,}/g, " ")
     .trim();
 }
-
 // ---------------------------------------------------------------- 行内公式占位
-
 const PLACEHOLDER_RE = /⟦(F\d+)⟧/g;
-
 function mathMap(math: unknown): Dict {
   return math && typeof math === "object" && !Array.isArray(math) ? math as Dict : {};
 }
-
 /** 译文里出现的行内公式占位符（排序后，便于校验数量 / 位置）。 */
 export function formulaPlaceholders(text: unknown): string[] {
   return Array.from(str(text).matchAll(/⟦F\d+⟧/g)).map((m) => m[0]).sort();
 }
-
 /** 占位保护：math 里没有映射的占位符删掉，避免导出后露出「⟦F1⟧」。 */
 export function protectInlinePlaceholders(text: unknown, math: unknown): string {
   const table = mathMap(math);
   return str(text).replace(PLACEHOLDER_RE, (whole, key: string) => (key in table ? whole : ""));
 }
-
 /** 行内公式还原：⟦F1⟧ → 原文公式；没有映射的直接删掉（对齐 Python restore_inline）。 */
 export function restoreInline(text: unknown, math: unknown): string {
   const table = mathMap(math);
@@ -142,7 +117,6 @@ export function restoreInline(text: unknown, math: unknown): string {
     return typeof v === "string" ? v : v == null ? "" : String(v);
   });
 }
-
 interface Style {
   font: "body" | "head";
   size: number;
@@ -151,7 +125,6 @@ interface Style {
   after: number;
   color: string;
 }
-
 const STYLES: Record<string, Style> = {
   h1: { font: "head", size: 19.0, leading: 28.0, before: 0, after: 16, color: "#101418" },
   h2: { font: "head", size: 13.5, leading: 21.0, before: 15, after: 8, color: "#15191d" },
@@ -160,19 +133,13 @@ const STYLES: Record<string, Style> = {
   ref: { font: "body", size: 9.2, leading: 13.8, before: 0, after: 3, color: "#3a4148" },
   note: { font: "body", size: 9.0, leading: 13.8, before: 0, after: 3, color: "#8a929b" },
 };
-
 // ---------------------------------------------------------------- 字体
-
 function pickFonts(): PdfFonts {
   const fonts = pickCjkFonts();
-  if (!fonts) {
-    throw new ExportError("系统里没有可用的中文字体（需要 DengXian / 黑体 / Noto CJK），无法生成 PDF");
-  }
+  if (!fonts) throw new ExportError("系统里没有可用的中文字体（需要 DengXian / 黑体 / Noto CJK），无法生成 PDF");
   return fonts;
 }
-
 // ---------------------------------------------------------------- 公式渲染
-
 /** 读 PNG 的宽高（IHDR，字节序大端）；不是 PNG 返回 null。 */
 function pngSize(png: Uint8Array): [number, number] | null {
   if (png.length < 24) return null;
@@ -181,33 +148,27 @@ function pngSize(png: Uint8Array): [number, number] | null {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   return [view.getUint32(16), view.getUint32(20)];
 }
-
 interface FormulaRender {
   png: Uint8Array | null;
   error: string;
 }
-
 /** 本地 KaTeX 资源目录：GAL_KATEX_DIR 优先，其次常见位置（前端自带的 web/vendor/katex 也复用）。 */
 function findKatexDist(): string {
   const env = String(process.env.GAL_KATEX_DIR ?? "").trim();
   const roots = [ROOT, process.cwd(), join(process.cwd(), ".."), join(process.cwd(), "..", "..")];
-  const candidates = [
-    env,
-    ...roots.flatMap((r) => [join(r, "web", "vendor", "katex"), join(r, "node_modules", "katex", "dist")]),
-  ];
+  const candidates = [env,
+    ...roots.flatMap((r) => [join(r, "web", "vendor", "katex"), join(r, "node_modules", "katex", "dist")]), ];
   for (const dir of candidates) {
     if (!dir) continue;
     if (existsSync(join(dir, "katex.min.js")) && existsSync(join(dir, "katex.min.css"))) return dir;
   }
   return "";
 }
-
 interface ProcResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
 }
-
 /** 跑一次无头浏览器；Windows 下不弹控制台窗口。 */
 function runProcess(cmd: string, args: string[], timeoutSec: number): Promise<ProcResult> {
   return new Promise<ProcResult>((resolvePromise) => {
@@ -244,14 +205,11 @@ function runProcess(cmd: string, args: string[], timeoutSec: number): Promise<Pr
     child.on("close", () => {
       clearTimeout(timer);
       done({
-        stdout: Buffer.concat(out).toString("utf8"),
-        stderr: Buffer.concat(err).toString("utf8"),
-        timedOut,
+        stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), timedOut,
       });
     });
   });
 }
-
 /** 裁掉截图四周的白边，只留公式本体；失败返回 null（原图照用）。 */
 async function trimPng(png: Buffer): Promise<Uint8Array | null> {
   try {
@@ -291,7 +249,6 @@ async function trimPng(png: Buffer): Promise<Uint8Array | null> {
     return null;
   }
 }
-
 /**
  * 把 LaTeX 渲染成透明底 PNG：无头浏览器打开一个本地 KaTeX 页面再截图。
  *
@@ -334,10 +291,8 @@ async function renderFormulaPng(latex: unknown, timeoutSec = 60): Promise<Formul
     const page = join(work, "formula.html");
     const shot = join(work, "formula.png");
     writeFileSync(page, html, "utf8");
-    const args = [
-      "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
-      "--hide-scrollbars", "--user-data-dir=" + join(work, "prof"),
-      "--window-size=2048,768", "--virtual-time-budget=4000",
+    const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+      "--hide-scrollbars", "--user-data-dir=" + join(work, "prof"), "--window-size=2048,768", "--virtual-time-budget=4000",
       "--dump-dom", "--screenshot=" + shot,
       "file:///" + page.replace(/\\/g, "/").replace(/^\/+/, ""),
     ];
@@ -367,7 +322,6 @@ async function renderFormulaPng(latex: unknown, timeoutSec = 60): Promise<Formul
     }
   }
 }
-
 /** 块里缓存好的 LaTeX（阅读器识别结果）；没有就返回空串。 */
 function formulaLatexOf(block: Dict, docPath = ""): string {
   for (const key of ["latex", "formula", "tex"]) {
@@ -393,7 +347,6 @@ function formulaLatexOf(block: Dict, docPath = ""): string {
     return "";
   }
 }
-
 /** 按原页坐标裁公式 / 图表；没有文档路径或裁图失败返回 null（不报错，退回文本）。 */
 async function cropBlock(docPath: string, block: Dict): Promise<Uint8Array | null> {
   if (!docPath) return null;
@@ -407,9 +360,7 @@ async function cropBlock(docPath: string, block: Dict): Promise<Uint8Array | nul
     return null;
   }
 }
-
 // ---------------------------------------------------------------- 极简排版器
-
 /** 把 pdfkit 文档收成 Buffer（排版器和版式导出共用）。 */
 function renderBuffer(d: PdfDoc): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
@@ -420,18 +371,15 @@ function renderBuffer(d: PdfDoc): Promise<Buffer> {
     d.end();
   });
 }
-
 class Doc {
   d: PdfDoc;
   headCount = 0;
   title: string;
-
   constructor(d: PdfDoc, title: string) {
     this.d = d;
     this.title = plain(title).slice(0, 48);
     d.on("pageAdded", () => this.header());
   }
-
   private header(): void {
     const d = this.d;
     const y0 = d.y;
@@ -439,15 +387,12 @@ class Doc {
     d.text(this.title, MX, 26, { lineBreak: false, width: CONTENT_W });
     d.y = y0;
   }
-
   private space(): number {
     return this.d.page.height - MB - this.d.y;
   }
-
   private lineGap(st: Style): number {
     return Math.max(0, st.leading - st.size * 1.18);
   }
-
   block(text: string, styleName: string, indent = 0): void {
     const st = STYLES[styleName] ?? STYLES["body"];
     const body = plain(text);
@@ -460,7 +405,6 @@ class Doc {
     d.text(body, MX + indent, d.y, { width, lineGap: this.lineGap(st) });
     d.y += st.after;
   }
-
   heading(text: string, level: number, original = "", dual = false): void {
     const body = plain(text) || plain(original);
     if (!body) return;
@@ -480,7 +424,6 @@ class Doc {
     d.y += st.after;
     if (dual && original) this.block(original, "src");
   }
-
   /** 插图（公式 PNG）：按原始像素尺寸换算点尺寸，超高时按比例缩，居中。 */
   image(png: Uint8Array, maxRatio = 0.32, pxPerPt = 96 / 72): boolean {
     const size = pngSize(png);
@@ -502,7 +445,6 @@ class Doc {
     d.y += h + 10;
     return true;
   }
-
   private footer(): void {
     const d = this.d;
     const range = d.bufferedPageRange();
@@ -513,26 +455,19 @@ class Doc {
       d.text(String(i + 1), MX, PAGE_H - 46, {
         width: CONTENT_W, align: "right", lineBreak: false,
       });
-      d.moveTo(MX, PAGE_H - 40).lineTo(PAGE_W - MX, PAGE_H - 40)
-        .lineWidth(0.5).strokeColor("#e3e7eb").stroke();
+      d.moveTo(MX, PAGE_H - 40).lineTo(PAGE_W - MX, PAGE_H - 40).lineWidth(0.5).strokeColor("#e3e7eb").stroke();
       d.y = y0;
     }
   }
-
   finish(): Promise<Buffer> {
     this.footer();
     return renderBuffer(this.d);
   }
 }
-
 function newDoc(title: string, fonts: PdfFonts): Doc {
-  const Ctor = loadPdfKit(() => new ExportError(
-    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
-  ));
+  const Ctor = loadPdfKit(() => new ExportError("缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",));
   const d = new Ctor({
-    size: "A4",
-    margins: { top: MT, bottom: MB, left: MX, right: MX },
-    bufferPages: true,
+    size: "A4", margins: { top: MT, bottom: MB, left: MX, right: MX }, bufferPages: true,
     info: { Title: title || "译文", Creator: "Galgame Monster · PDF 阅读器" },
   });
   try {
@@ -543,29 +478,20 @@ function newDoc(title: string, fonts: PdfFonts): Doc {
   }
   return new Doc(d, title);
 }
-
 // ---------------------------------------------------------------- 内容遍历
-
 function iterBlocks(meta: Dict): Dict[] {
-  return (Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : [])
-    .filter((b) => b && typeof b === "object");
+  return (Array.isArray(meta["blocks"]) ? meta["blocks"] as Dict[] : []).filter((b) => b && typeof b === "object");
 }
-
 function translationOf(block: Dict, translations: Dict): string {
   return restoreInline(str(translations[str(block["id"])]), block["math"]);
 }
-
 function titleOf(meta: Dict, translations: Dict): string {
   for (const b of iterBlocks(meta)) {
-    if (b["kind"] === "heading" && plain(b["text"])) {
-      return translationOf(b, translations) || plain(b["text"]);
-    }
+    if (b["kind"] === "heading" && plain(b["text"])) return translationOf(b, translations) || plain(b["text"]);
   }
   return str(meta["name"] || "译文").replace(/\.[^.]*$/, "");
 }
-
-async function exportPdfAsync(
-  meta: Dict, translations: Dict, mode: string, docPath = "",
+async function exportPdfAsync(meta: Dict, translations: Dict, mode: string, docPath = "",
 ): Promise<{ raw: Buffer; missing: number; warnings: string[] }> {
   const fonts = pickFonts();
   const dual = mode === "dual";
@@ -617,10 +543,7 @@ async function exportPdfAsync(
   }
   return { raw: await doc.finish(), missing, warnings };
 }
-
-async function exportMd(
-  meta: Dict, translations: Dict, docPath = "",
-): Promise<{ raw: Buffer; missing: number }> {
+async function exportMd(meta: Dict, translations: Dict, docPath = "",): Promise<{ raw: Buffer; missing: number }> {
   const title = plain(titleOf(meta, translations));
   const lines: string[] = ["# " + title, ""];
   let missing = 0;
@@ -678,11 +601,8 @@ async function exportMd(
   const text = lines.join("\n").replace(/\s+$/, "") + "\n";
   return { raw: Buffer.from(text, "utf8"), missing };
 }
-
 // ---------------------------------------------------------------- 版式还原（近似）
-
 type Rect = [number, number, number, number];
-
 function rectFrom(raw: unknown): Rect | null {
   if (!Array.isArray(raw) || raw.length !== 4) return null;
   const vals = raw.map(Number);
@@ -691,29 +611,23 @@ function rectFrom(raw: unknown): Rect | null {
   if (x1 - x0 < 2 || y1 - y0 < 2) return null;
   return [x0, y0, x1, y1];
 }
-
 function blockRect(block: Dict): Rect | null {
   return rectFrom(block["rect"]);
 }
-
 /** 遮盖 / 白块矩形：优先用解析侧给的 cover_rect（含字形 descent）。 */
 function coverRectOf(block: Dict): Rect | null {
   return rectFrom(block["cover_rect"]) ?? blockRect(block);
 }
-
 /** 白块向下扩展时不能压住图表 / 表格：遇到横向重叠的障碍物就截断。 */
 function clampCoverBottom(cover: Rect, layout: Rect, obstacles: Rect[]): Rect {
   let bottom = cover[3];
   for (const o of obstacles) {
     const w = Math.min(o[2], cover[2]) - Math.max(o[0], cover[0]);
     if (w <= 1) continue;
-    if (o[1] >= layout[3] - 0.5 && o[1] < bottom) {
-      bottom = Math.max(layout[3], o[1] - 0.5);
-    }
+    if (o[1] >= layout[3] - 0.5 && o[1] < bottom) bottom = Math.max(layout[3], o[1] - 0.5);
   }
   return [cover[0], cover[1], cover[2], bottom];
 }
-
 function layoutPages(meta: Dict): number {
   const n = Math.trunc(Number(meta["pages"]));
   if (Number.isFinite(n) && n > 0) return n;
@@ -723,13 +637,11 @@ function layoutPages(meta: Dict): number {
   }
   return maxPage;
 }
-
 function overlapArea(a: Rect, b: Rect): number {
   const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
   const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
   return w > 0 && h > 0 ? w * h : 0;
 }
-
 function pageSize(meta: Dict, page: number): [number, number] {
   const sizes = Array.isArray(meta["sizes"]) ? meta["sizes"] as unknown[] : [];
   const row = sizes[page - 1];
@@ -740,9 +652,7 @@ function pageSize(meta: Dict, page: number): [number, number] {
   }
   return [PAGE_W, PAGE_H];
 }
-
 const LAYOUT_KINDS = new Set(["text", "paragraph", "list", "heading"]);
-
 /** 按字符估算行数，用来判断译文会不会被原段落框裁掉。 */
 function estimateLines(text: string, size: number, width: number): number {
   let lines = 1;
@@ -764,7 +674,6 @@ function estimateLines(text: string, size: number, width: number): number {
   }
   return lines;
 }
-
 /** 字号沿用原文块的行距 / 墨迹高度；限定在可读区间内（对齐 3.5.2 的 _layout_overlay）。 */
 function layoutFontSize(block: Dict): number {
   const kind = str(block["kind"] || "text");
@@ -774,9 +683,7 @@ function layoutFontSize(block: Dict): number {
     const h = rect[3] - rect[1];
     let target = Math.max(1, Math.trunc(Number(block["lines"])) || 1);
     // 同一视觉行被切成多段时 lines 会偏大：行距不足墨迹高度的 1.6 倍就重估
-    if (target > 1 && size > 0 && h / target < size * 1.6) {
-      target = Math.max(1, Math.round(h / (size * 2.2)));
-    }
+    if (target > 1 && size > 0 && h / target < size * 1.6) target = Math.max(1, Math.round(h / (size * 2.2)));
     const lead = h / target;
     const mult = kind === "heading" ? 2.2 : 1.85;
     const base = Math.max(lead / 1.15, size * mult);
@@ -785,18 +692,12 @@ function layoutFontSize(block: Dict): number {
   }
   return Math.max(4.6, Math.min(18, size));
 }
-
 /** 版式导出要求块带原页坐标；Word / PPT 的段落流没有 rect。 */
 export function hasLayoutRects(meta: Dict): boolean {
-  return iterBlocks(meta).some(
-    (b) => LAYOUT_KINDS.has(str(b["kind"] || "text")) && Boolean(blockRect(b)),
-  );
+  return iterBlocks(meta).some((b) => LAYOUT_KINDS.has(str(b["kind"] || "text")) && Boolean(blockRect(b)),);
 }
-
 /** 在原始矩形里画一段文本；返回 true 表示估算会超出框高被裁。 */
-function drawLayoutText(
-  doc: PdfDoc, font: string, size: number, rect: Rect, dx: number, text: string,
-): boolean {
+function drawLayoutText(doc: PdfDoc, font: string, size: number, rect: Rect, dx: number, text: string,): boolean {
   const body = plain(text);
   if (!body) return false;
   const width = Math.max(8, rect[2] - rect[0]);
@@ -808,20 +709,16 @@ function drawLayoutText(
   });
   return overflow;
 }
-
 /**
  * 版式还原 PDF（pdfkit 近似实现）：
  * - 按原页尺寸逐页排版，块按原 rect 定位，译文直接覆盖在原文位置；
  * - dual 时页面加宽一倍，左半原文、右半译文；
  * - 文字超出原段落框会被裁断，此时通过 warnings 明确告知，不静默丢内容。
  */
-async function exportLayoutPdf(
-  meta: Dict, translations: Dict, dual: boolean, srcPath = "",
+async function exportLayoutPdf(meta: Dict, translations: Dict, dual: boolean, srcPath = "",
 ): Promise<{ raw: Buffer; missing: number; warnings: string[] }> {
   const fonts = pickFonts();
-  const Ctor = loadPdfKit(() => new ExportError(
-    "缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",
-  ));
+  const Ctor = loadPdfKit(() => new ExportError("缺少 pdfkit，无法生成 PDF：请先安装依赖（bun add pdfkit）",));
   const pages = layoutPages(meta);
   const byPage = new Map<number, Dict[]>();
   const obstacles = new Map<number, Rect[]>();
@@ -846,12 +743,8 @@ async function exportLayoutPdf(
     byPage.get(page)!.push(b);
   }
   const doc = new Ctor({
-    size: [PAGE_W, PAGE_H],
-    margins: { top: 0, bottom: 0, left: 0, right: 0 },
-    autoFirstPage: false,
-    info: {
-      Title: pdfSafeText(plain(latexToText(titleOf(meta, translations)))) || "译文",
-      Creator: "Galgame Monster · PDF 阅读器",
+    size: [PAGE_W, PAGE_H], margins: { top: 0, bottom: 0, left: 0, right: 0 }, autoFirstPage: false, info: {
+      Title: pdfSafeText(plain(latexToText(titleOf(meta, translations)))) || "译文", Creator: "Galgame Monster · PDF 阅读器",
     },
   });
   try {
@@ -866,8 +759,7 @@ async function exportLayoutPdf(
   for (let page = 1; page <= pages; page += 1) {
     const [pw, ph] = pageSize(meta, page);
     doc.addPage({
-      size: [dual ? pw * 2 : pw, ph],
-      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      size: [dual ? pw * 2 : pw, ph], margins: { top: 0, bottom: 0, left: 0, right: 0 },
     });
     // 版式还原优先用原页渲染图作底：图片 / 表格 / 公式原样保留，只覆盖译文
     let bg: Uint8Array | null = null;
@@ -913,9 +805,7 @@ async function exportLayoutPdf(
         const x = dual ? pw : 0;
         // 白块用 cover_rect（含 descent），避免原文的逗号 / 括号从基线下方露出黑点；
         // 向下扩展遇到图表 / 表格时截断。
-        const cover = clampCoverBottom(
-          coverRectOf(b) ?? rect, rect, obstacles.get(page) ?? [],
-        );
+        const cover = clampCoverBottom(coverRectOf(b) ?? rect, rect, obstacles.get(page) ?? [],);
         const [cx, cy, cx2, cy2] = cover;
         const cw = Math.max(1, cx2 - cx);
         const ch = Math.max(1, cy2 - cy);
@@ -939,7 +829,6 @@ async function exportLayoutPdf(
   if (renderFailed) warnings.push(`有 ${renderFailed} 页原页渲染失败，已退回纯文字版式`);
   return { raw: await renderBuffer(doc), missing, warnings };
 }
-
 interface ExportResult {
   raw: Buffer;
   ext: string;
@@ -948,28 +837,17 @@ interface ExportResult {
   /** 版式降级 / 内容截断等需要让用户知道的提示。 */
   warnings?: string[];
 }
-
 const MODES = new Set(["mono", "dual", "md", "layout-mono", "layout-dual"]);
-
-export async function exportDoc(
-  meta: Dict,
-  translations: Dict,
-  mode: string,
-  docPath = "",
-): Promise<ExportResult> {
+export async function exportDoc(meta: Dict, translations: Dict, mode: string, docPath = "",): Promise<ExportResult> {
   if (!MODES.has(mode)) throw new ExportError(`未知的导出格式：${mode}`);
   if (!meta || !iterBlocks(meta).length) throw new ExportError("这份文档还没有可导出的内容");
   if (mode === "layout-mono" || mode === "layout-dual") {
     if (!hasLayoutRects(meta)) {
-      throw new ExportError(
-        "这份文档没有原页坐标（Word / PPT 阅读流），无法版式还原导出；"
-        + "请使用「仅译文 PDF / 双语 PDF / Markdown」",
-      );
+      throw new ExportError("这份文档没有原页坐标（Word / PPT 阅读流），无法版式还原导出；"
+        + "请使用「仅译文 PDF / 双语 PDF / Markdown」",);
     }
     try {
-      const { raw, missing, warnings } = await exportLayoutPdf(
-        meta, translations, mode === "layout-dual", docPath,
-      );
+      const { raw, missing, warnings } = await exportLayoutPdf(meta, translations, mode === "layout-dual", docPath,);
       return { raw, ext: "pdf", mime: "application/pdf", missing, warnings };
     } catch (e) {
       if (e instanceof ExportError) throw e;
@@ -988,24 +866,19 @@ export async function exportDoc(
     throw new ExportError(`生成 PDF 失败：${(e as Error).message}`);
   }
 }
-
 const SUFFIX: Record<string, string> = {
-  mono: "译文", dual: "双语对照", md: "译文",
-  "layout-mono": "版式译文", "layout-dual": "版式双语",
+  mono: "译文", dual: "双语对照", md: "译文", "layout-mono": "版式译文", "layout-dual": "版式双语",
 };
-
 export function exportName(meta: Dict, mode: string, ext: string): string {
   const stem = str(meta["name"] || "document").replace(/\.[^.]*$/, "") || "document";
   return `${stem}-${SUFFIX[mode] ?? "译文"}.${ext}`;
 }
-
 /** 把导出文件落到 data/reader/<doc_id>/exports/，返回 (doc_id, 文件名)。 */
 export function saveExport(absPath: string, raw: Uint8Array, name: string): { docId: string; name: string } {
   const docId = docKey(absPath);
   const dir = join(DATA_DIR, "reader", docId, "exports");
   mkdirSync(dir, { recursive: true });
-  const clean = str(name || "export.bin")
-    .replace(/[\\/:*?"<>|\r\n\t]+/g, "_").trim().slice(0, 120) || "export.bin";
+  const clean = str(name || "export.bin").replace(/[\\/:*?"<>|\r\n\t]+/g, "_").trim().slice(0, 120) || "export.bin";
   const fp = join(dir, clean);
   const tmp = `${fp}.${process.pid}.tmp`;
   writeFileSync(tmp, raw);
@@ -1013,7 +886,6 @@ export function saveExport(absPath: string, raw: Uint8Array, name: string): { do
   purge(dir);
   return { docId, name: clean };
 }
-
 function purge(dir: string, keepSec = 7 * 86400): void {
   const now = Date.now();
   try {
@@ -1029,7 +901,6 @@ function purge(dir: string, keepSec = 7 * 86400): void {
     /* 目录不存在 */
   }
 }
-
 /** 读取导出文件（/api/reader/export/file 用）。 */
 export function readExport(docId: string, name: string): Buffer | null {
   const fp = join(DATA_DIR, "reader", docId, "exports", name);

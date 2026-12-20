@@ -1,9 +1,7 @@
 'use strict';
-
 /* 流式对话 · attach.js
    附件与引用：图片 / 文档 / 文本块 / 引文条
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    图片：先暂存为「待发送附件」，可继续输入文字后一起发送
    ============================================================ */
@@ -14,7 +12,6 @@ function docChipSuffix(dc) {
   if (dc.size) return '（' + Math.max(1, Math.round(dc.size / 1024)) + ' KB）';
   return '';
 }
-
 /* 把解析状态写回「最后一条用户消息」里的文档标签（多附件按 index 定位）。
    后端事件只带 index，不依赖 DOM 顺序重排；找不到对应标签时静默跳过。 */
 function docChipRender(obj, phase) {
@@ -49,7 +46,6 @@ function docChipRender(obj, phase) {
   }
   chip.innerHTML = icon('attach') + ' ' + escapeHtml(name) + suffix;
 }
-
 const DOC_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 单个附件宽松上限 2GB（防误拖超大文件；实际仍受浏览器内存约束）
 // 粘贴长文本：只在输入框上方生成一个轻量文本块（不生成文件、不上传、不走文档解析）。
 // 发送时按顺序并入消息正文；短文本仍走原生粘贴。
@@ -57,7 +53,6 @@ const PASTE_BLOCK_MIN = 800;                  // 超过这个字数才收成文�
 let pasteSeq = 0;                             // 文本块自增 id（删除 / 预览用）
 let attachSeq = 0;                            // 连续粘贴多张时保持顺序
 let attachEpoch = 0;                          // 清空 / 发送后作废还在读取的附件
-
 function attachImageBlob(blob) {
   if (!blob) return;
   const seq = ++attachSeq;
@@ -68,27 +63,21 @@ function attachImageBlob(blob) {
     const url = String(reader.result || '');
     const mime = (url.match(/^data:([^;]+);/) || [])[1] || 'image/png';
     const item = {
-      mime,
-      b64: url.split(',')[1] || '',
-      url,
-      seq,
+      mime, b64: url.split(',')[1] || '', url, seq,
     };
-    state.pendingImages = (state.pendingImages || []).concat(item)
-      .sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    state.pendingImages = (state.pendingImages || []).concat(item).sort((a, b) => (a.seq || 0) - (b.seq || 0));
     state.pendingImage = state.pendingImages[0];
     renderAttach();
   };
   reader.onerror = () => { toast('图片读取失败', 'error'); };
   reader.readAsDataURL(blob);
 }
-
 // 文档附件：读成 base64 暂存，正文由后端在发送时抽取（界面只显示文件名）
 // 允许多个：连续选择 / 拖拽 / 粘贴都追加到列表，不再互相覆盖。
 // 读取期间先放一个 loading 占位项，让用户立刻看到附件并看到读取百分比。
 function findPendingDoc(seq) {
   return (state.pendingDocs || []).find((d) => d.seq === seq) || null;
 }
-
 function attachDocBlob(file) {
   if (!file) return;
   if (file.size > DOC_MAX_BYTES) { toast('附件太大（上限 2GB）', 'error'); return; }
@@ -97,16 +86,9 @@ function attachDocBlob(file) {
   const seq = ++attachSeq;
   const epoch = attachEpoch;
   const item = {
-    name,
-    mime: file.type || '',
-    b64: '',
-    size: file.size || 0,
-    seq,
-    loading: true,
-    progress: 0,
+    name, mime: file.type || '', b64: '', size: file.size || 0, seq, loading: true, progress: 0,
   };
-  state.pendingDocs = (state.pendingDocs || []).concat(item)
-    .sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  state.pendingDocs = (state.pendingDocs || []).concat(item).sort((a, b) => (a.seq || 0) - (b.seq || 0));
   renderAttach();
   const reader = new FileReader();
   reader.onprogress = (ev) => {
@@ -138,42 +120,35 @@ function attachDocBlob(file) {
   };
   reader.readAsDataURL(file);
 }
-
 function removePendingDoc(seq) {
   state.pendingDocs = (state.pendingDocs || []).filter((d) => d.seq !== seq);
   renderAttach();
 }
-
 /* 粘贴长文本 → 轻量文本块：只存原文，发送时并入消息正文。
    不生成 File、不上传、不占附件通道，也不用「还原」。 */
 function shouldPasteAsBlock(text) {
   return String(text || '').length >= PASTE_BLOCK_MIN;
 }
-
 function attachPastedBlock(text) {
   const s = String(text || '');
   if (!s) return;
   state.pendingPastes = (state.pendingPastes || []).concat({ id: ++pasteSeq, text: s });
   renderAttach();
 }
-
 function removePendingPaste(id) {
   state.pendingPastes = (state.pendingPastes || []).filter((p) => p.id !== id);
   renderAttach();
 }
-
 function previewPendingPaste(p) {
   if (!p) return;
   const label = '粘贴文本 · ' + p.text.length + ' 字.txt';
   docPreviewOpen(new Blob([p.text], { type: 'text/plain;charset=utf-8' }), label, 'text/plain');
 }
-
 function removePendingImage(index) {
   state.pendingImages = (state.pendingImages || []).filter((_, i) => i !== index);
   state.pendingImage = state.pendingImages[0] || null;
   renderAttach();
 }
-
 function renderAttach() {
   const imgs = (state.pendingImages && state.pendingImages.length)
     ? state.pendingImages
@@ -289,7 +264,6 @@ function renderAttach() {
   }
   syncSendBtn();
 }
-
 function clearAttach() {
   attachEpoch++;
   state.pendingImage = null;
@@ -306,7 +280,6 @@ function clearAttach() {
   if (thumb) thumb.removeAttribute('src');   // 兼容旧 DOM
   renderAttach();
 }
-
 /* 修改历史消息：把原消息里的附件带回输入框。
    只引用已落盘的文件（不重新读取 / 上传 / 解析），发送时按 reuse 列表沿用；
    用户可以直接点 × 移除，也能再追加新附件。 */
@@ -318,8 +291,7 @@ function restoreEditAttachments(msg) {
   imgs.forEach((im) => {
     const file = String((im && (im.file || im.name)) || '');
     if (!file) return;
-    const item = { mime: im.mime || '', url: '', seq: ++attachSeq,
-                   reuse: file, name: im.name || file };
+    const item = { mime: im.mime || '', url: '', seq: ++attachSeq, reuse: file, name: im.name || file };
     state.pendingImages = (state.pendingImages || []).concat(item);
     if (typeof attachBlobUrl === 'function') {
       attachBlobUrl(sid, file).then((url) => {
@@ -344,23 +316,18 @@ function restoreEditAttachments(msg) {
     renderAttach();
   }
 }
-
 /* 退出「修改」：只清掉从原消息带回来的附件，用户自己新加的保留 */
 function dropReusedAttachments() {
   const before = (state.pendingImages || []).length + (state.pendingDocs || []).length;
   state.pendingImages = (state.pendingImages || []).filter((it) => !it.reuse);
   state.pendingDocs = (state.pendingDocs || []).filter((it) => !it.reuse);
   state.pendingImage = state.pendingImages[0] || null;
-  if ((state.pendingImages || []).length + (state.pendingDocs || []).length !== before) {
-    renderAttach();
-  }
+  if ((state.pendingImages || []).length + (state.pendingDocs || []).length !== before) renderAttach();
 }
-
 /* ---------- 引用块（「添加到对话」）----------
    只在输入框上方显示一个「选中文本 N」小块；发送时作为 quotes 随请求带走，
    由后端拼进本轮 prompt，不写入消息正文。 */
 const QUOTE_MAX_ONE = 4000;      // 与后端 _quotes_block 的上限保持一致
-
 function addQuote(text, label) {
   const t = String(text || '').trim();
   if (!t) return false;
@@ -370,18 +337,15 @@ function addQuote(text, label) {
   renderQuoteBar();
   return true;
 }
-
 function removeQuote(index) {
   state.pendingQuotes = (state.pendingQuotes || []).filter((_, i) => i !== index);
   renderQuoteBar();
 }
-
 function clearQuotes() {
   if (!(state.pendingQuotes || []).length) return;
   state.pendingQuotes = [];
   renderQuoteBar();
 }
-
 function renderQuoteBar() {
   const bar = $('#quote-bar');
   if (!bar) return;

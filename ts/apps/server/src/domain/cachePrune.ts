@@ -8,25 +8,20 @@
  */
 import { existsSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-
 type Dict = Record<string, unknown>;
-
 /** 阅读器缓存上限：总大小与最长闲置时间，任一超出即淘汰最久未用的文档缓存。 */
 const READER_MAX_BYTES = 200 * 1024 * 1024;
 const READER_MAX_AGE_MS = 90 * 86400_000;
 /** 会话备份保留份数（每个前缀各留 N 份）。 */
 const BACKUP_KEEP = 2;
-
 const CACHE_DIRS = ["crops", "formulas"];
 const CACHE_FILE = /^(ts-blocks-v1|glossary_.+|t_.+)\.json$/;
 const BACKUP_FILE = /^(sessions\.json|session_store)\.bak-/;
-
 interface DocCache {
   path: string;
   bytes: number;
   at: number;
 }
-
 /** 只统计可再生缓存条目，忽略 exports/ 与其他未知文件。 */
 function measure(dir: string): DocCache {
   let bytes = 0;
@@ -58,7 +53,6 @@ function measure(dir: string): DocCache {
   visit(dir, 0);
   return { path: dir, bytes, at };
 }
-
 function dropCache(doc: DocCache): void {
   for (const name of CACHE_DIRS) {
     try {
@@ -88,22 +82,16 @@ function dropCache(doc: DocCache): void {
     /* ignore */
   }
 }
-
 /**
  * 淘汰阅读器缓存：先删超过 `maxAgeMs` 未使用的，再按最久未用逐个删到 `maxBytes` 以下。
  * 返回删掉的文档数与释放字节数。
  */
-export function pruneReaderCache(
-  root: string,
-  maxBytes = READER_MAX_BYTES,
-  maxAgeMs = READER_MAX_AGE_MS,
-): Dict {
+export function pruneReaderCache(root: string, maxBytes = READER_MAX_BYTES, maxAgeMs = READER_MAX_AGE_MS,): Dict {
   const base = join(root, "reader");
   if (!existsSync(base)) return { removed: 0, freed: 0 };
   let names: string[] = [];
   try {
-    names = readdirSync(base, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
+    names = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory())
       .map((d) => d.name);
   } catch {
     return { removed: 0, freed: 0 };
@@ -125,7 +113,6 @@ export function pruneReaderCache(
   }
   return { removed: victims.length, freed };
 }
-
 /** 只保留每个前缀最近 `keep` 份会话备份，返回删除数与释放字节数。 */
 export function pruneSessionBackups(root: string, keep = BACKUP_KEEP): Dict {
   let names: string[] = [];

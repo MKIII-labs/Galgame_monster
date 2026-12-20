@@ -15,48 +15,35 @@ import { runProcess } from "../processRunner.ts";
 import { relPath, resolvePath, SandboxError } from "./sandbox.ts";
 import { isDict } from "@gm/shared/util";
 import { intOr } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export interface CommandResult {
   status: number | null;
   stdout: string;
   stderr: string;
   error?: Error;
 }
-
-export type CommandRunner = (
-  cmd: string, args: string[], input: string,
-) => CommandResult | Promise<CommandResult>;
-
+export type CommandRunner = (cmd: string, args: string[], input: string,) => CommandResult | Promise<CommandResult>;
 interface DeployDeps {
   /** 外部发布命令；缺省读环境变量 GM_DEPLOY_CMD。 */
   command?: string;
   /** 可替换的命令执行器（测试注入）。 */
   runner?: CommandRunner;
 }
-
 const DEPLOY_CMD_ENV = "GM_DEPLOY_CMD";
-
 export const spawnCommandRunnerAsync: CommandRunner = async (cmd, args, input) => {
   const res = await runProcess(cmd, args, {
     input, timeoutMs: 120_000, maxBytes: 16 * 1024 * 1024,
   });
   return {
-    status: res.code,
-    stdout: res.stdout.toString("utf8"),
-    stderr: res.stderr.toString("utf8"),
-    error: res.error
+    status: res.code, stdout: res.stdout.toString("utf8"), stderr: res.stderr.toString("utf8"), error: res.error
       ? new Error(res.timedOut ? `发布命令超时（120s）` : res.error)
       : undefined,
   };
 };
-
 /** 外部发布命令的参数（动作名；负载走 stdin）。 */
 function deployArgs(action: string): string[] {
   return [action];
 }
-
 async function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Promise<Dict> {
   const cmd = String(deps.command || process.env[DEPLOY_CMD_ENV] || "").trim();
   if (!cmd) {
@@ -64,10 +51,8 @@ async function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Pr
     if (action === "list") return { sites: listSites() };
     if (action === "stop") return stopSite(payload["site_id"]);
     return {
-      site: publishSite(
-        String(payload["path"] ?? ""), String(payload["name"] ?? ""),
-        Number(payload["port"] ?? 0) || 0, String(payload["source_label"] ?? ""),
-      ),
+      site: publishSite(String(payload["path"] ?? ""), String(payload["name"] ?? ""),
+        Number(payload["port"] ?? 0) || 0, String(payload["source_label"] ?? ""),),
     };
   }
   const runner = deps.runner ?? spawnCommandRunnerAsync;
@@ -86,14 +71,10 @@ async function invokeDeploy(action: string, payload: Dict, deps: DeployDeps): Pr
     throw new Error("发布命令没有返回合法 JSON");
   }
 }
-
 /** deploy_site 实现。返回给模型的文本（错误以 ❌ 开头）。 */
-export async function tDeploySite(
-  root: unknown, args: unknown, deps: DeployDeps = {},
-): Promise<string> {
+export async function tDeploySite(root: unknown, args: unknown, deps: DeployDeps = {},): Promise<string> {
   const a = isDict(args) ? args : {};
   const action = String(a["action"] ?? "publish").trim().toLowerCase();
-
   if (action === "list" || action === "ls" || action === "status") {
     let data: Dict;
     try {
@@ -102,9 +83,7 @@ export async function tDeploySite(
       return "❌ " + ((e as Error).message ?? e);
     }
     const rows = Array.isArray(data["sites"]) ? (data["sites"] as Dict[]) : [];
-    if (!rows.length) {
-      return "还没有发布过站点。用 deploy_site(path=...) 发布一个静态目录。";
-    }
+    if (!rows.length) return "还没有发布过站点。用 deploy_site(path=...) 发布一个静态目录。";
     const lines = ["已发布站点："];
     for (const s of rows) {
       const name = s["name"] || s["id"];
@@ -114,7 +93,6 @@ export async function tDeploySite(
     }
     return lines.join("\n");
   }
-
   if (action === "stop" || action === "close" || action === "cancel") {
     const sid = String(a["site_id"] ?? a["name"] ?? "").trim();
     if (!sid) return "❌ stop 需要 site_id（可先用 action=list 查看）。";
@@ -126,7 +104,6 @@ export async function tDeploySite(
     }
     return r["ok"] ? `已停止站点：${r["id"]}` : "❌ " + String(r["error"] || "停止失败");
   }
-
   const path = String(a["path"] ?? ".").trim() || ".";
   let src: string;
   try {
@@ -141,24 +118,17 @@ export async function tDeploySite(
   } catch {
     isDir = false;
   }
-  if (!isDir) {
-    return "❌ path 必须是目录（静态站点的根，里面要有 index.html）：" + path;
-  }
-
+  if (!isDir) return "❌ path 必须是目录（静态站点的根，里面要有 index.html）：" + path;
   let site: Dict;
   try {
     const rel = root ? (relPath(root, src) || ".") : src;
     const data = await invokeDeploy("publish", {
-      path: src,
-      name: String(a["name"] ?? ""),
-      port: intOr(a["port"], 0),
-      source_label: rel,
+      path: src, name: String(a["name"] ?? ""), port: intOr(a["port"], 0), source_label: rel,
     }, deps);
     site = isDict(data["site"]) ? data["site"] : {};
   } catch (e) {
     return "❌ 发布失败：" + ((e as Error).message ?? e);
   }
-
   const lines = [
     `已发布「${site["name"] || site["id"]}」到本机静态服务器`
       + "（只含发布文件，隐藏文件 / .git / node_modules 已跳过）：",
@@ -167,9 +137,7 @@ export async function tDeploySite(
   if (site["lan_url"]) {
     lines.push(`- 局域网（手机连同一个 Wi-Fi 可访问）：${site["lan_url"]}`);
   }
-  if (!site["has_index"]) {
-    lines.push("提示：目录里没有 index.html，根路径会 404，需要直接访问具体文件名。");
-  }
+  if (!site["has_index"]) lines.push("提示：目录里没有 index.html，根路径会 404，需要直接访问具体文件名。");
   lines.push(`站点 id：${site["id"]}；文件 ${intOr(site["files"], 0)} 个 / `
     + `${(intOr(site["bytes"], 0) / 1024).toFixed(1)} KB；重新发布会原地更新这个站点。`);
   lines.push("仅本机与局域网可见，没有上传到任何外部平台。");

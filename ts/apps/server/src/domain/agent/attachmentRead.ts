@@ -12,9 +12,7 @@ import { loadSession } from "../sessions.ts";
 import { mimeByExt, uploadDir, uploadPath } from "../uploads.ts";
 import { recognizeWith } from "../vision.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface AttItem {
   id: string;
   kind: "image" | "doc";
@@ -25,13 +23,10 @@ interface AttItem {
   error: string;
   pages: string[];
 }
-
 const IMG_MAX_BYTES = 20 * 1024 * 1024;
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function collect(sid: string): AttItem[] {
   const sess = loadSession(sid);
   const msgs = Array.isArray(sess?.messages) ? sess!.messages as Dict[] : [];
@@ -54,10 +49,8 @@ function collect(sid: string): AttItem[] {
       const name = strOf(raw["name"]) || file;
       if (!file && !name) continue;
       push({
-        id: strOf(raw["id"]) || attId(file || name),
-        kind: "image", name: name || file, file,
-        mime: strOf(raw["mime"]) || "image/png",
-        text: "", error: "", pages: [],
+        id: strOf(raw["id"]) || attId(file || name), kind: "image", name: name || file, file,
+        mime: strOf(raw["mime"]) || "image/png", text: "", error: "", pages: [],
       });
     }
     const docs = Array.isArray(m["docs"]) && m["docs"].length
@@ -71,16 +64,13 @@ function collect(sid: string): AttItem[] {
       const pages = Array.isArray(raw["pages"])
         ? (raw["pages"] as unknown[]).map(strOf) : [];
       push({
-        id: strOf(raw["id"]) || attId(file || name),
-        kind: "doc", name: name || file, file,
-        mime: strOf(raw["mime"]), text: strOf(raw["text"]),
-        error: strOf(raw["error"]) || strOf(raw["warn"]), pages,
+        id: strOf(raw["id"]) || attId(file || name), kind: "doc", name: name || file, file,
+        mime: strOf(raw["mime"]), text: strOf(raw["text"]), error: strOf(raw["error"]) || strOf(raw["warn"]), pages,
       });
     }
   }
   return out;
 }
-
 /** 图片 meta 只存了用户文件名，磁盘名要用 id 反查（id 由落盘文件名派生）。 */
 function diskNameOf(sid: string, item: AttItem): string {
   if (item.file) return item.file;
@@ -94,19 +84,15 @@ function diskNameOf(sid: string, item: AttItem): string {
   }
   return item.name;
 }
-
 /**
  * 把会话里的一张图片附件读成 base64，供原生视觉直接附图。
  * 不是图片 / 找不到 / 读不了时返回 null。
  */
-export function imageAttachment(
-  sid: string, key: string,
-): { id: string; name: string; mime: string; b64: string } | null {
+export function imageAttachment(sid: string, key: string,): { id: string; name: string; mime: string; b64: string } | null {
   if (!sid || !key) return null;
   const low = key.toLowerCase();
   const items = collect(sid);
-  const item = items.find((it) => it.id === key)
-    ?? items.find((it) => it.name.toLowerCase() === low)
+  const item = items.find((it) => it.id === key) ?? items.find((it) => it.name.toLowerCase() === low)
     ?? items.find((it) => basename(it.name).toLowerCase() === low);
   if (!item || item.kind !== "image") return null;
   const file = diskNameOf(sid, item);
@@ -120,13 +106,9 @@ export function imageAttachment(
   }
   if (!raw.length || raw.length > IMG_MAX_BYTES) return null;
   return {
-    id: item.id,
-    name: item.name,
-    mime: item.mime || mimeByExt(extname(file)),
-    b64: raw.toString("base64"),
+    id: item.id, name: item.name, mime: item.mime || mimeByExt(extname(file)), b64: raw.toString("base64"),
   };
 }
-
 function parsePages(spec: string, total: number, maxPages: number): number[] {
   const nums: number[] = [];
   for (const part of spec.split(",")) {
@@ -144,13 +126,11 @@ function parsePages(spec: string, total: number, maxPages: number): number[] {
   }
   return nums.slice(0, maxPages).sort((x, y) => x - y);
 }
-
 /** 执行 attachment_read；sid 为空时给出明确提示。 */
 export async function attachmentRead(sid: string, args: Dict): Promise<string> {
   if (!sid) return "❌ attachment_read 只能用在对话会话里（当前没有会话上下文）。";
   const items = collect(sid);
   const key = strOf(args["id"] || args["name"] || args["ref"]).trim();
-
   if (!key) {
     if (!items.length) return "本会话还没有可回看的附件（用户还没发过图片或文档）。";
     const lines = ["本会话已留存的附件（回看时把 id 传给我）："];
@@ -166,21 +146,16 @@ export async function attachmentRead(sid: string, args: Dict): Promise<string> {
     }
     return lines.join("\n");
   }
-
   const low = key.toLowerCase();
-  const item = items.find((it) => it.id === key)
-    ?? items.find((it) => it.name.toLowerCase() === low)
+  const item = items.find((it) => it.id === key) ?? items.find((it) => it.name.toLowerCase() === low)
     ?? items.find((it) => basename(it.name).toLowerCase() === low);
   if (!item) {
     return `❌ 本会话里没有这个附件：${key}。不带参数调用 attachment_read 可列出全部。`;
   }
-
   if (item.kind === "doc") {
     const pagesSpec = strOf(args["pages"]).trim();
     if (pagesSpec) {
-      if (!item.pages.length) {
-        return "该附件没有页级数据（不是 PDF，或旧会话没存页）。请改用 offset / limit 分段读。";
-      }
+      if (!item.pages.length) return "该附件没有页级数据（不是 PDF，或旧会话没存页）。请改用 offset / limit 分段读。";
       const nums = parsePages(pagesSpec, item.pages.length, 20);
       if (!nums.length) {
         return `页码范围无效：本附件共 ${item.pages.length} 页，示例 pages="1-5"（每次最多 20 页）。`;
@@ -210,7 +185,6 @@ export async function attachmentRead(sid: string, args: Dict): Promise<string> {
       : "";
     return head + "\n" + part + tail;
   }
-
   const file = diskNameOf(sid, item);
   const abs = uploadPath(sid, file);
   if (!abs) return `❌ 附件文件已不存在：${item.name}`;

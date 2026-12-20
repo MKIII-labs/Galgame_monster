@@ -12,17 +12,13 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
-
 type Dict = Record<string, unknown>;
-
 export const CACHE_FILE = join(DATA_DIR, "cache", "search_cache.json");
 export const MAX_ENTRIES = 600;
-
 function load(): Dict {
   const data = readJson<unknown>(CACHE_FILE, {});
   return data && typeof data === "object" && !Array.isArray(data) ? (data as Dict) : {};
 }
-
 function save(data: Dict): void {
   try {
     mkdirSync(dirname(CACHE_FILE), { recursive: true });
@@ -31,13 +27,11 @@ function save(data: Dict): void {
     /* 缓存失败不能影响搜索 */
   }
 }
-
 /** 缓存键：provider|url|小写检索式|条数 的 sha1。 */
 export function cacheKey(provider: unknown, url: unknown, query: unknown, count: unknown): string {
   const raw = `${String(provider ?? "")}|${String(url ?? "")}|${String(query ?? "").trim().toLowerCase()}|${String(count ?? "")}`;
   return createHash("sha1").update(raw, "utf8").digest("hex");
 }
-
 /** 时效类缩短，文档类放长；defaultTtl 来自设置里的 search_cache_ttl。 */
 export function ttlFor(intent = "general", freshness = "", defaultTtl: unknown = 3600): number {
   let base = Number.parseInt(String(defaultTtl || 3600), 10);
@@ -46,16 +40,11 @@ export function ttlFor(intent = "general", freshness = "", defaultTtl: unknown =
   if (freshness === "hour" || freshness === "day" || intent === "fresh" || intent === "news") {
     return Math.min(base, 15 * 60);
   }
-  if (intent === "docs" || intent === "academic" || intent === "howto") {
-    return Math.min(Math.max(base, 60 * 60), 12 * 3600);
-  }
+  if (intent === "docs" || intent === "academic" || intent === "howto") return Math.min(Math.max(base, 60 * 60), 12 * 3600);
   return Math.min(base, 6 * 3600);
 }
-
 /** 命中返回 items；未命中 / 过期 / 关闭返回 null。 */
-export function get(
-  provider: unknown, url: unknown, query: unknown, count: unknown, enabled = true,
-): unknown[] | null {
+export function get(provider: unknown, url: unknown, query: unknown, count: unknown, enabled = true,): unknown[] | null {
   if (!enabled) return null;
   const k = cacheKey(provider, url, query, count);
   const now = Date.now() / 1000;
@@ -75,10 +64,7 @@ export function get(
   const items = row["items"];
   return Array.isArray(items) ? items : null;
 }
-
-export function put(
-  provider: unknown, url: unknown, query: unknown, count: unknown,
-  items: unknown[], ttl: unknown = 3600,
+export function put(provider: unknown, url: unknown, query: unknown, count: unknown, items: unknown[], ttl: unknown = 3600,
 ): void {
   if (!items || !items.length) return;
   const k = cacheKey(provider, url, query, count);
@@ -100,18 +86,15 @@ export function put(
   if (!Number.isFinite(ttlNum)) ttlNum = 3600;
   data[k] = { ts: now, ttl: Math.max(60, ttlNum), items: items.slice(0, 30) };
   if (Object.keys(data).length > MAX_ENTRIES) {
-    const keep = Object.entries(data)
-      .sort((a, b) => {
+    const keep = Object.entries(data).sort((a, b) => {
         const ta = Number((a[1] as Dict)["ts"] ?? 0);
         const tb = Number((b[1] as Dict)["ts"] ?? 0);
         return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-      })
-      .slice(0, MAX_ENTRIES);
+      }).slice(0, MAX_ENTRIES);
     data = Object.fromEntries(keep);
   }
   save(data);
 }
-
 export function clear(): void {
   save({});
 }

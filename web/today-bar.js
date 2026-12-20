@@ -1,8 +1,6 @@
 'use strict';
-
 /* ============================================================
    今日概览（对话页折叠条）
-
    数据只读：复用工作台的日程 / 任务接口，不新增后端。
    - 折叠条：今天 N 项日程 / N 进行中 / N 待办 + 下一条日程
    - 展开面板：三栏（今日日程 / 进行中 / 待办）
@@ -12,20 +10,9 @@
   const OPEN_KEY = 'gm.todayBarOpen';
   const REFRESH_TTL = 30_000;      // 打开面板时超过 30s 才重新拉
   const S = {
-    inited: false,
-    open: false,
-    loading: false,
-    dirty: false,
-    events: [],
-    tasks: [],
-    at: 0,
-    error: '',
-    sig: '',
-    timer: 0,
+    inited: false, open: false, loading: false, dirty: false, events: [], tasks: [], at: 0, error: '', sig: '', timer: 0,
   };
-
   const $ = (id) => document.getElementById(id);
-
   function nowSec() { return Math.floor(Date.now() / 1000); }
   function toSec(v) {
     if (typeof v === 'string' && v && !/^\d+$/.test(v)) {
@@ -62,67 +49,52 @@
     const dt = new Date(d * 1000);
     return `${dt.getMonth() + 1}-${String(dt.getDate()).padStart(2, '0')} ${fmtClock(d)}`;
   }
-
   function eventStart(e) { return toSec(e.occurrence_at || e.start_at); }
   function eventEnd(e) { return toSec(e.occurrence_end || e.end_at) || eventStart(e); }
-
   /** 纯映射：过滤今天、排序、截断，供渲染与后续测试复用。 */
   function mapToday(events, tasks, now) {
     const d0 = dayStart(now);
     const d1 = d0 + 86400;
-    const evs = (events || [])
-      .filter((e) => {
+    const evs = (events || []).filter((e) => {
         if (!e || String(e.status || '').toLowerCase() === 'canceled') return false;
         const s = eventStart(e);
         const en = eventEnd(e);
         if (!s) return false;
         return s < d1 && en >= d0;
-      })
-      .sort((a, b) => {
+      }).sort((a, b) => {
         const aa = !!a.all_day;
         const bb = !!b.all_day;
         if (aa !== bb) return aa ? -1 : 1;
         return eventStart(a) - eventStart(b);
       });
-    const running = (tasks || []).filter((t) => t
-      && (t.status === 'running' || t.status === 'paused'));
-    const todos = (tasks || [])
-      .filter((t) => t && t.status === 'pending')
-      .map((t) => ({ t, due: toSec(t.due_at) }))
-      .sort((a, b) => {
+    const running = (tasks || []).filter((t) => t && (t.status === 'running' || t.status === 'paused'));
+    const todos = (tasks || []).filter((t) => t && t.status === 'pending')
+      .map((t) => ({ t, due: toSec(t.due_at) })).sort((a, b) => {
         const rank = (x) => (!x.due ? 3 : x.due < now ? 0 : x.due < d1 ? 1 : 2);
         const ra = rank(a);
         const rb = rank(b);
         if (ra !== rb) return ra - rb;
         return (a.due || 0) - (b.due || 0);
-      })
-      .map((x) => x.t);
+      }).map((x) => x.t);
     const overdue = todos.filter((t) => {
       const d = toSec(t.due_at);
       return d > 0 && d < now;
     }).length;
     return {
-      events: evs,
-      running,
-      todos,
-      next: evs.find((e) => eventEnd(e) >= now) || null,
-      overdue,
+      events: evs, running, todos, next: evs.find((e) => eventEnd(e) >= now) || null, overdue,
     };
   }
-
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text != null) n.textContent = String(text);
     return n;
   }
-
   function openWork() {
     try {
       if (typeof applyUiMode === 'function') applyUiMode('work');
     } catch (e) { /* 模式切换失败时不阻断对话 */ }
   }
-
   function rowButton(title, meta, extra) {
     const row = el('button', 'today-row');
     row.type = 'button';
@@ -135,7 +107,6 @@
     row.onclick = openWork;
     return row;
   }
-
   function renderEvents(box, events, now) {
     box.textContent = '';
     if (!events.length) {
@@ -160,7 +131,6 @@
       box.appendChild(el('div', 'today-empty', `还有 ${events.length - LIMIT} 项`));
     }
   }
-
   function renderRunning(box, tasks) {
     box.textContent = '';
     if (!tasks.length) {
@@ -186,7 +156,6 @@
       box.appendChild(el('div', 'today-empty', `还有 ${tasks.length - LIMIT} 个`));
     }
   }
-
   function renderTodos(box, todos, now) {
     box.textContent = '';
     if (!todos.length) {
@@ -208,7 +177,6 @@
       box.appendChild(el('div', 'today-empty', `还有 ${todos.length - LIMIT} 项`));
     }
   }
-
   function countNode(n, label, overdue) {
     const s = el('span', 'today-count' + (overdue ? ' is-overdue' : ''));
     s.title = `${label} ${n}`;
@@ -216,7 +184,6 @@
     s.appendChild(el('span', 'today-count-t', ' ' + label));
     return s;
   }
-
   function render() {
     const counts = $('today-counts');
     const next = $('today-next');
@@ -239,7 +206,6 @@
       counts.appendChild(countNode(m.running.length, '进行中'));
       counts.appendChild(countNode(m.todos.length, '待办', m.overdue > 0));
       counts.title = `日程 ${m.events.length} · 进行中 ${m.running.length} · 待办 ${m.todos.length}`;
-
       if (S.error && !S.events.length && !S.tasks.length) {
         next.textContent = '数据暂不可用';
       } else if (m.next) {
@@ -251,11 +217,8 @@
       }
       if (S.error && (S.events.length || S.tasks.length)) next.textContent += ' · 更新失败';
     }
-
     const date = $('today-date');
-    if (date) {
-      date.textContent = fmtDate(now) + (S.error ? ' · 更新失败' : '');
-    }
+    if (date) date.textContent = fmtDate(now) + (S.error ? ' · 更新失败' : '');
     const setN = (id, n) => {
       const n2 = $(id);
       if (n2) n2.textContent = n ? `· ${n}` : '';
@@ -272,25 +235,20 @@
     const refresh = $('today-refresh');
     if (refresh) refresh.disabled = S.loading;
   }
-
   function signature(events, tasks) {
     const e = (events || []).map((x) => [x.id, x.status, x.start_at, x.occurrence_at, x.end_at].join(':'));
-    const t = (tasks || []).map((x) => [
-      x.id, x.status, x.updated_at || '', (x.progress && x.progress.percent) || 0,
+    const t = (tasks || []).map((x) => [x.id, x.status, x.updated_at || '', (x.progress && x.progress.percent) || 0,
     ].join(':'));
     return e.join('|') + '#' + t.join('|');
   }
-
   async function load() {
     if (S.loading) { S.dirty = true; return; }
     if (typeof state !== 'undefined' && state.uiMode === 'work') return;  // 工作台自己刷新
     S.loading = true;
     render();
     try {
-      const [cal, tasks] = await Promise.all([
-        api('/api/calendar/events', { op: 'today' }),
-        api('/api/work/tasks', { op: 'list', limit: 200 }),
-      ]);
+      const [cal, tasks] = await Promise.all([api('/api/calendar/events', { op: 'today' }),
+        api('/api/work/tasks', { op: 'list', limit: 200 }), ]);
       if (cal && cal.ok === false) throw new Error(cal.message || cal.error || '日程加载失败');
       if (tasks && tasks.ok === false) throw new Error(tasks.message || tasks.error || '任务加载失败');
       const evs = Array.isArray(cal && cal.events) ? cal.events : [];
@@ -320,12 +278,10 @@
       if (S.dirty) { S.dirty = false; setTimeout(load, 60); }
     }
   }
-
   function scheduleRefresh(delay) {
     clearTimeout(S.timer);
     S.timer = setTimeout(load, Math.max(0, Number(delay) || 300));
   }
-
   function setOpen(open, persist) {
     const bar = $('today-bar');
     const toggle = $('today-toggle');
@@ -340,7 +296,6 @@
       try { localStorage.setItem(OPEN_KEY, S.open ? '1' : '0'); } catch (e) { /* 忽略 */ }
     }
   }
-
   function bind() {
     const toggle = $('today-toggle');
     const panel = $('today-panel');
@@ -368,7 +323,6 @@
     setOpen(saved, false);
     return true;
   }
-
   function init() {
     if (S.inited) return;
     if (!bind()) return;
@@ -379,13 +333,11 @@
       if (document.visibilityState === 'visible') scheduleRefresh(200);
     });
     setInterval(() => {
-      if (document.visibilityState === 'visible'
-          && (typeof state === 'undefined' || state.uiMode !== 'work')) {
+      if (document.visibilityState === 'visible' && (typeof state === 'undefined' || state.uiMode !== 'work')) {
         scheduleRefresh(0);
       }
     }, 60_000);
   }
-
   window.gmTodayInit = init;
   window.gmTodayRefresh = (delay) => { if (S.inited) scheduleRefresh(delay); };
   if (document.readyState === 'loading') {

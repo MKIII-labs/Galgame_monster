@@ -15,17 +15,13 @@ import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { CDP, CDPError } from "./cdp.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface BridgeInfo {
   baseUrl: string;
   token: string;
 }
-
 const INFO_FILE = join(DATA_DIR, ".builtin-browser.json");
 const MAX_POLL_WAIT = 15;          // 长轮询单次最多挂 15 秒
-
 function bridgeInfo(): BridgeInfo | null {
   try {
     const raw = JSON.parse(readFileSync(INFO_FILE, "utf8")) as Dict;
@@ -37,33 +33,23 @@ function bridgeInfo(): BridgeInfo | null {
     return null;
   }
 }
-
 function requireInfo(): BridgeInfo {
   const info = bridgeInfo();
   if (!info) {
-    throw new CDPError(
-      "内置浏览器未就绪：请通过桌面窗口（Electron）启动本程序，"
-      + "或在设置 → Computer Use 里改用「本地受控窗口」。",
-    );
+    throw new CDPError("内置浏览器未就绪：请通过桌面窗口（Electron）启动本程序，"
+      + "或在设置 → Computer Use 里改用「本地受控窗口」。",);
   }
   return info;
 }
-
-async function request(
-  route: string, opts: { method?: string; body?: unknown; timeout?: number } = {},
-): Promise<unknown> {
+async function request(route: string, opts: { method?: string; body?: unknown; timeout?: number } = {},): Promise<unknown> {
   const info = requireInfo();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, (opts.timeout ?? 8) * 1000));
   try {
     const res = await fetch(info.baseUrl + route, {
-      method: opts.method ?? "GET",
-      headers: {
-        "x-gm-bridge": info.token,
-        "Content-Type": "application/json",
-      },
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      signal: controller.signal,
+      method: opts.method ?? "GET", headers: {
+        "x-gm-bridge": info.token, "Content-Type": "application/json",
+      }, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), signal: controller.signal,
     });
     if (!res.ok) {
       const text = (await res.text()).slice(0, 200);
@@ -80,7 +66,6 @@ async function request(
     clearTimeout(timer);
   }
 }
-
 /** 桥是否可用（不抛错）。 */
 export async function probe(): Promise<boolean> {
   try {
@@ -90,17 +75,14 @@ export async function probe(): Promise<boolean> {
     return false;
   }
 }
-
 export async function state(): Promise<Dict> {
   const data = await request("/state");
   return isDict(data) ? data : {};
 }
-
 export async function list(): Promise<Dict[]> {
   const data = await request("/json/list");
   return Array.isArray(data) ? data.filter(isDict) : [];
 }
-
 export async function activeTabId(): Promise<string> {
   try {
     const data = await request("/state", { timeout: 2 });
@@ -109,21 +91,14 @@ export async function activeTabId(): Promise<string> {
     return "";
   }
 }
-
-async function action(
-  name: string, body: Dict = {},
-): Promise<Dict> {
+async function action(name: string, body: Dict = {},): Promise<Dict> {
   const data = await request("/action", { method: "POST", body: { action: name, ...body } });
-  if (isDict(data) && data["ok"] === false) {
-    throw new CDPError(String(data["error"] ?? "内置浏览器操作失败"));
-  }
+  if (isDict(data) && data["ok"] === false) throw new CDPError(String(data["error"] ?? "内置浏览器操作失败"));
   return isDict(data) && isDict(data["result"]) ? data["result"] : {};
 }
-
 export async function reveal(): Promise<void> {
   await action("reveal").catch(() => undefined);
 }
-
 export async function newTab(url = "about:blank"): Promise<Dict> {
   const res = await action("new", { url });
   const tab = isDict(res["tab"]) ? res["tab"] : {};
@@ -131,46 +106,32 @@ export async function newTab(url = "about:blank"): Promise<Dict> {
   if (!id) throw new CDPError("内置浏览器没有返回新标签页");
   return { id, url: String(tab["url"] ?? url), title: String(tab["title"] ?? "") };
 }
-
 export async function selectTab(id: unknown): Promise<Dict> {
   const res = await action("select", { id: String(id ?? "") });
   const tab = isDict(res["tab"]) ? res["tab"] : {};
   return {
-    id: String(tab["id"] ?? id ?? ""),
-    url: String(tab["url"] ?? ""),
-    title: String(tab["title"] ?? ""),
+    id: String(tab["id"] ?? id ?? ""), url: String(tab["url"] ?? ""), title: String(tab["title"] ?? ""),
   };
 }
-
 export async function closeTab(id: unknown): Promise<void> {
   await action("close", { id: String(id ?? "") });
 }
-
 /** 一条 CDP 命令：主进程用 webContents.debugger.sendCommand 执行。 */
-async function sendCdp(
-  tabId: string, method: string, params: Dict, timeout: number,
-): Promise<Dict> {
+async function sendCdp(tabId: string, method: string, params: Dict, timeout: number,): Promise<Dict> {
   const data = await request("/cdp", {
-    method: "POST",
-    body: { tab: tabId, method, params: params ?? {} },
-    timeout: Math.max(1, Number(timeout) || 20) + 2,
+    method: "POST", body: { tab: tabId, method, params: params ?? {} }, timeout: Math.max(1, Number(timeout) || 20) + 2,
   });
   if (isDict(data) && data["error"]) throw new CDPError(String(data["error"]));
   return isDict(data) && isDict(data["result"]) ? data["result"] : {};
 }
-
 interface PollResult {
   events: Array<{ method: string; params: Dict }>;
   next: number;
 }
-
-async function pollEvents(
-  tabId: string, since: number, waitMs: number,
-): Promise<PollResult> {
+async function pollEvents(tabId: string, since: number, waitMs: number,): Promise<PollResult> {
   const data = await request(
     `/events?tab=${encodeURIComponent(tabId)}&since=${since}&wait=${Math.round(waitMs / 1000)}`,
-    { timeout: Math.max(2, waitMs / 1000 + 3) },
-  );
+    { timeout: Math.max(2, waitMs / 1000 + 3) },);
   const events: Array<{ method: string; params: Dict }> = [];
   if (isDict(data) && Array.isArray(data["events"])) {
     for (const ev of data["events"]) {
@@ -182,7 +143,6 @@ async function pollEvents(
   }
   return { events, next: isDict(data) ? Math.trunc(Number(data["next"]) || since) : since };
 }
-
 /**
  * 给某个标签页开一条 CDP 会话：命令走 HTTP，事件由后台长轮询喂进 CDP。
  * 返回的实例关闭后，轮询会在下一轮自动退出。

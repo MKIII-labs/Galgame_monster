@@ -1,5 +1,4 @@
 'use strict';
-
 /* ============================================================
    新会话首屏交互（#empty.nh）
    ------------------------------------------------------------
@@ -14,14 +13,11 @@
    ============================================================ */
 (function () {
   const NH = {
-    root: null, hTimer: 0, greetTimer: 0,
-    recentAll: false, recentSig: '', projectSig: '',
+    root: null, hTimer: 0, greetTimer: 0, recentAll: false, recentSig: '', projectSig: '',
     resumeId: '', menu: null, menuCleanup: null,
   };
-
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
-
   function greeting() {
     const h = new Date().getHours();
     if (h < 5) return '夜深了';
@@ -31,7 +27,6 @@
     if (h < 23) return '晚上好';
     return '夜深了';
   }
-
   function relTime(sec) {
     const t = Number(sec) || 0;
     if (!t) return '';
@@ -43,20 +38,16 @@
     const d = new Date(t * 1000);
     return (d.getMonth() + 1) + '-' + d.getDate();
   }
-
   function basename(p) {
     const parts = String(p || '').split(/[\\/]/).filter(Boolean);
     return parts.length ? parts[parts.length - 1] : '';
   }
-
   function normPath(p) { return String(p || '').trim().toLowerCase(); }
-
   function currentSession() {
     return (state.sessions.sessions || []).find(function (s) {
       return s && s.id === state.sessions.current;
     }) || null;
   }
-
   /* 当前会话（真实会话 / 草案）的 Agent 设置：草案只在本地，首次发送时落库。 */
   function targetAgent() {
     const s = currentSession();
@@ -64,7 +55,6 @@
     if (!state.draftAgent) state.draftAgent = { enabled: false, sandbox: '' };
     return state.draftAgent;
   }
-
   function projectPath() { return String(targetAgent().sandbox || '').trim(); }
   function projectName() { return projectPath() ? basename(projectPath()) : ''; }
   function agentEnabled() {
@@ -75,12 +65,10 @@
   function isMac() {
     return /Mac|iPhone|iPad/.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
   }
-
   function statusOf(s) {
     if (typeof sessionStatusOf === 'function') return sessionStatusOf(s) || { kind: '' };
     return { kind: '' };
   }
-
   function statusLabel(st) {
     switch (st.kind) {
       case 'pending-approval': return '待批准';
@@ -90,14 +78,12 @@
       default: return '';
     }
   }
-
   function liveCount() {
     const list = state.sessions.sessions || [];
     return list.filter(function (s) {
       return typeof sessionLive === 'function' && sessionLive(s);
     }).length;
   }
-
   /* ---------------- 顶部状态 ---------------- */
   function renderMeta(root) {
     const box = q('#nh-meta', root);
@@ -109,26 +95,15 @@
     const unread = all.filter(function (s) {
       return typeof sessionUnread === 'function' && sessionUnread(s);
     }).length;
-    const items = [
-      {
-        role: 'model',
-        text: hasChatKey() ? (model || '未配置模型') : '未配置密钥',
-        cls: hasChatKey() ? (model ? 'is-accent' : '') : 'is-warn',
-        title: hasChatKey() ? '查看 / 切换模型' : '去填写聊天 API 密钥',
-      },
-      {
-        role: 'sessions',
-        text: all.length + ' 条会话' + (unread ? ' · ' + unread + ' 未读' : ''),
-        cls: '',
-        title: '查看全部会话',
-      },
-      {
-        role: 'project',
-        text: projectPath() ? '项目 · ' + projectName() : '未选项目',
-        cls: projectPath() ? 'is-strong' : 'is-muted',
-        title: projectPath() ? ('当前项目：' + projectPath()) : '选择项目目录',
-      },
-    ];
+    const items = [{
+        role: 'model', text: hasChatKey() ? (model || '未配置模型') : '未配置密钥',
+        cls: hasChatKey() ? (model ? 'is-accent' : '') : 'is-warn', title: hasChatKey() ? '查看 / 切换模型' : '去填写聊天 API 密钥',
+      }, {
+        role: 'sessions', text: all.length + ' 条会话' + (unread ? ' · ' + unread + ' 未读' : ''), cls: '', title: '查看全部会话',
+      }, {
+        role: 'project', text: projectPath() ? '项目 · ' + projectName() : '未选项目',
+        cls: projectPath() ? 'is-strong' : 'is-muted', title: projectPath() ? ('当前项目：' + projectPath()) : '选择项目目录',
+      }, ];
     items.forEach(function (it) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -142,7 +117,6 @@
       box.appendChild(b);
     });
   }
-
   function onChip(root, anchor, role) {
     if (role === 'model') {
       if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'chat' });
@@ -157,7 +131,6 @@
     }
     if (role === 'project') openProjectMenu(anchor);
   }
-
   function renderState(root) {
     const el = q('#nh-state', root);
     const kicker = q('.nh-kicker', root);
@@ -189,14 +162,12 @@
       window.gmAvatarState(ava, { av: av });
     }
   }
-
   /* ---------------- 继续 ---------------- */
   function otherSessions() {
     return (state.sessions.sessions || []).filter(function (s) {
       return s && s.id && s.id !== state.sessions.current;
     });
   }
-
   function recentSessions() {
     return otherSessions().sort(function (a, b) {
       const pa = a.pinned ? 1 : 0;
@@ -205,13 +176,11 @@
       return (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0);
     });
   }
-
   function lastSession() {
     return otherSessions().sort(function (a, b) {
       return (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0);
     })[0] || null;
   }
-
   function renderResume(root) {
     const btn = q('#nh-resume', root);
     if (!btn) return;
@@ -230,7 +199,6 @@
     if (s.sandbox_name) bits.push(String(s.sandbox_name));
     if (sub) sub.textContent = bits.join(' · ');
   }
-
   function renderRecent(root, force) {
     const box = q('#nh-recent', root);
     if (!box) return;
@@ -240,8 +208,7 @@
     const shown = NH.recentAll ? list : list.slice(0, 8);
     const sig = shown.map(function (s) {
       const st = statusOf(s);
-      return [s.id, s.title || '', s.updated_at || 0, s.pinned ? 1 : 0,
-        s.msg_total || 0, st.kind].join(':');
+      return [s.id, s.title || '', s.updated_at || 0, s.pinned ? 1 : 0, s.msg_total || 0, st.kind].join(':');
     }).join('|') + '|' + (state.sessions.current || '') + '|' + NH.recentAll;
     renderMore(more, list);
     if (!force && sig === NH.recentSig && box.childElementCount) return;
@@ -259,7 +226,6 @@
     }
     shown.forEach(function (s) { box.appendChild(recentItem(s)); });
   }
-
   function renderMore(more, list) {
     if (!more) return;
     if (list.length <= 8) { more.hidden = true; return; }
@@ -268,16 +234,13 @@
       ? '收起（共 ' + list.length + ' 条）'
       : '查看全部 ' + list.length + ' 条';
   }
-
   function recentItem(s) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'nh-recent-item';
-
     const st = statusOf(s);
     const dot = document.createElement('span');
     dot.className = 'nh-recent-dot' + (st.kind ? ' is-' + st.kind : '');
-
     const body = document.createElement('span');
     body.className = 'nh-recent-body';
     const title = document.createElement('span');
@@ -296,12 +259,10 @@
     sub.textContent = bits.join(' · ');
     body.appendChild(title);
     body.appendChild(sub);
-
     const go = document.createElement('span');
     go.className = 'nh-recent-go';
     go.textContent = '→';
     go.setAttribute('aria-hidden', 'true');
-
     b.appendChild(dot);
     b.appendChild(body);
     b.appendChild(go);
@@ -311,7 +272,6 @@
     spot(b);
     return b;
   }
-
   /* ---------------- 项目 ---------------- */
   function projectGroups() {
     const map = new Map();
@@ -343,7 +303,6 @@
       return b.last - a.last;
     });
   }
-
   function renderProjects(root, force) {
     const box = q('#nh-projects', root);
     if (!box) return;
@@ -362,20 +321,16 @@
     if (blank) blank.hidden = true;
     list.slice(0, 8).forEach(function (g) { box.appendChild(projectRow(g)); });
   }
-
   function projectRow(g) {
     const isCurrent = normPath(projectPath()) === g.key;
     const wrap = document.createElement('div');
     wrap.className = 'nh-project' + (isCurrent ? ' is-current' : '');
-
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'nh-project-main';
     main.title = g.path;
-
     const dot = document.createElement('span');
     dot.className = 'nh-recent-dot' + (g.live ? ' is-streaming' : '');
-
     const body = document.createElement('span');
     body.className = 'nh-project-body';
     const name = document.createElement('span');
@@ -395,24 +350,20 @@
     body.appendChild(name);
     body.appendChild(path);
     body.appendChild(sub);
-
     main.appendChild(dot);
     main.appendChild(body);
     main.addEventListener('click', function () { useProject(g.path, false); });
     spot(main);
-
     const ide = document.createElement('button');
     ide.type = 'button';
     ide.className = 'nh-project-ide';
     ide.title = '在 IDE 打开这个项目';
     ide.innerHTML = '<svg class="ic"><use href="#i-code"/></svg><span>IDE</span>';
     ide.addEventListener('click', function () { useProject(g.path, true); });
-
     wrap.appendChild(main);
     wrap.appendChild(ide);
     return wrap;
   }
-
   async function useProject(path, openIde) {
     try {
       await applyProject(path);
@@ -428,7 +379,6 @@
       return false;
     }
   }
-
   /* 把项目写进当前会话 / 草案，并确保 Agent 开启。 */
   async function applyProject(path) {
     const clean = String(path || '').trim();
@@ -449,7 +399,6 @@
     }
     if (typeof window.gmHomeRefresh === 'function') window.gmHomeRefresh();
   }
-
   async function pickProjectThen(after) {
     if (typeof pickSandbox !== 'function') {
       toast('目录选择器还没加载好，请稍后再试', 'error');
@@ -464,38 +413,30 @@
       toast('开启 Agent 失败：' + (e && e.message ? e.message : e), 'error');
     }
   }
-
   function openProjectMenu(anchor) {
     const groups = projectGroups().slice(0, 5);
     const items = groups.map(function (g) {
       return {
-        label: g.name || basename(g.path),
-        hint: g.path,
-        checked: normPath(projectPath()) === g.key,
+        label: g.name || basename(g.path), hint: g.path, checked: normPath(projectPath()) === g.key,
         run: function () { useProject(g.path, false); },
       };
     });
     items.push({ label: '浏览目录…', hint: '选择新的项目目录', run: function () { pickProjectThen(); } });
     if (projectPath()) {
       items.push({
-        label: '清除当前项目',
-        hint: 'Agent 仍保持开启',
-        run: function () {
-          applyProject('').then(function () { toast('已清除项目'); })
-            .catch(function (e) { toast('清除失败：' + e, 'error'); });
+        label: '清除当前项目', hint: 'Agent 仍保持开启', run: function () {
+          applyProject('').then(function () { toast('已清除项目'); }).catch(function (e) { toast('清除失败：' + e, 'error'); });
         },
       });
     }
     openMenu(anchor, items);
   }
-
   /* ---------------- 弹出菜单 ---------------- */
   function closeMenu() {
     if (NH.menuCleanup) { NH.menuCleanup(); NH.menuCleanup = null; }
     if (NH.menu && NH.menu.parentNode) NH.menu.parentNode.removeChild(NH.menu);
     NH.menu = null;
   }
-
   function openMenu(anchor, items) {
     closeMenu();
     if (!anchor || !items || !items.length) return;
@@ -524,7 +465,6 @@
       menu.appendChild(b);
     });
     document.body.appendChild(menu);
-
     const r = anchor.getBoundingClientRect();
     menu.style.left = '0px';
     menu.style.top = '0px';
@@ -535,7 +475,6 @@
     if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
-
     NH.menu = menu;
     const onDown = function (e) {
       if (!menu.contains(e.target) && e.target !== anchor) closeMenu();
@@ -560,7 +499,6 @@
     const first = menu.querySelector('button');
     if (first) first.focus();
   }
-
   /* ---------------- 灵感卡片 ---------------- */
   function spot(el) {
     el.addEventListener('pointermove', function (e) {
@@ -569,7 +507,6 @@
       el.style.setProperty('--my', (e.clientY - r.top) + 'px');
     });
   }
-
   function ensureComposerOpen() {
     const composer = document.querySelector('.composer');
     if (composer && composer.classList.contains('collapsed')) {
@@ -577,18 +514,15 @@
       if (handle) handle.click();
     }
   }
-
   function focusComposer() {
     ensureComposerOpen();
     const input = q('#input');
     if (input) input.focus();
   }
-
   function fillTemplate(tpl, anchor) {
     const input = q('#input');
     if (!input) return;
     const existing = String(input.value || '').trim();
-
     function apply(mode) {
       ensureComposerOpen();
       const m = /\{\{(.+?)\}\}/.exec(tpl);
@@ -617,47 +551,33 @@
       if (typeof autoGrow === 'function') autoGrow();
       if (typeof cmpUpdateClear === 'function') cmpUpdateClear();
     }
-
     if (!existing) { apply('replace'); return; }
-    openMenu(anchor || input, [
-      { label: '替换当前草稿', hint: '清空输入框里的现有内容', run: function () { apply('replace'); } },
+    openMenu(anchor || input, [{ label: '替换当前草稿', hint: '清空输入框里的现有内容', run: function () { apply('replace'); } },
       { label: '追加到草稿末尾', hint: '保留现有内容', run: function () { apply('append'); } },
       { label: '取消', hint: '', run: function () { /* 保持原样 */ } },
     ]);
   }
-
   function startReview(card) {
     ensureProject(card, function () {
       const path = projectPath();
-      openMenu(card, [
-        {
-          label: '未提交改动',
-          hint: '当前工作区相对 HEAD 的差异',
-          run: function () {
+      openMenu(card, [{
+          label: '未提交改动', hint: '当前工作区相对 HEAD 的差异', run: function () {
             fillTemplate('审查项目 ' + path + ' 的未提交改动：按风险排序，指出具体文件和可落地的改法。'
               + '重点看潜在 bug、边界条件与安全风险。', card);
           },
-        },
-        {
-          label: '最近一次提交',
-          hint: 'HEAD 这一提交的改动',
-          run: function () {
+        }, {
+          label: '最近一次提交', hint: 'HEAD 这一提交的改动', run: function () {
             fillTemplate('审查项目 ' + path + ' 最近一次提交（HEAD）的改动：按风险排序，'
               + '指出具体文件和可落地的改法。', card);
           },
-        },
-        {
-          label: '指定文件…',
-          hint: '填入文件路径后再发送',
-          run: function () {
+        }, {
+          label: '指定文件…', hint: '填入文件路径后再发送', run: function () {
             fillTemplate('审查项目 ' + path + ' 中这些文件的改动：{{文件路径}}。'
               + '按风险排序，指出具体文件和可落地的改法。', card);
           },
-        },
-      ]);
+        }, ]);
     });
   }
-
   /* 项目型卡片：没有项目时先让用户选一个（最近项目 / 浏览目录）；
      已有项目但 Agent 关着时，先开启再继续。 */
   function ensureProject(anchor, ready) {
@@ -672,22 +592,17 @@
     const groups = projectGroups().slice(0, 4);
     const items = groups.map(function (g) {
       return {
-        label: g.name || basename(g.path),
-        hint: g.path,
-        run: function () {
+        label: g.name || basename(g.path), hint: g.path, run: function () {
           useProject(g.path, false).then(function (ok) { if (ok) ready(); });
         },
       };
     });
     items.push({
-      label: '浏览目录…',
-      hint: '还没有项目记录时从这里选',
-      run: function () { pickProjectThen(function () { ready(); }); },
+      label: '浏览目录…', hint: '还没有项目记录时从这里选', run: function () { pickProjectThen(function () { ready(); }); },
     });
     items.push({ label: '取消', hint: '', run: function () { /* 什么都不做 */ } });
     openMenu(anchor, items);
   }
-
   /* ---------------- 底部快捷键 ---------------- */
   function bindFoot(root) {
     const mac = isMac();
@@ -725,7 +640,6 @@
       });
     });
   }
-
   /* ---------------- 分段切换 ---------------- */
   function setIndicator(root, btn) {
     const wrap = q('.nh-switch', root);
@@ -737,12 +651,10 @@
     ind.style.height = br.height + 'px';
     ind.style.transform = 'translate(' + (br.left - wr.left) + 'px,' + (br.top - wr.top) + 'px)';
   }
-
   function panelOn(root, name) {
     const p = q('#nh-panel-' + name, root);
     return !!(p && p.classList.contains('is-on'));
   }
-
   function activate(root, name) {
     const wrap = q('.nh-panels', root);
     const target = q('#nh-panel-' + name, root);
@@ -753,7 +665,6 @@
       if (name === 'project') { NH.projectSig = ''; renderProjects(root, true); }
       return;
     }
-
     // 先把容器高度锁在当前值，切完再过渡到新面板高度，避免整块跳变
     const h0 = wrap.getBoundingClientRect().height;
     wrap.style.height = h0 + 'px';
@@ -767,11 +678,9 @@
     wrap.style.height = h1 + 'px';
     clearTimeout(NH.hTimer);
     NH.hTimer = setTimeout(function () { wrap.style.height = ''; }, 380);
-
     target.classList.remove('nh-enter');
     void target.offsetWidth;
     target.classList.add('nh-enter');
-
     qa('.nh-switch-btn', root).forEach(function (t) {
       const on = t.dataset.tab === name;
       t.classList.toggle('is-on', on);
@@ -779,11 +688,9 @@
       t.tabIndex = on ? 0 : -1;
     });
     setIndicator(root, q('.nh-switch-btn.is-on', root));
-
     if (name === 'recent') { NH.recentSig = ''; renderResume(root); renderRecent(root, true); }
     if (name === 'project') { NH.projectSig = ''; renderProjects(root, true); }
   }
-
   function bind(root) {
     if (!root || root._nhBound) return;
     root._nhBound = true;
@@ -791,7 +698,6 @@
     NH.recentSig = '';
     NH.projectSig = '';
     closeMenu();
-
     const greet = q('#nh-greet', root);
     if (greet) greet.textContent = greeting();
     // 窗口常开时跨过时段边界也能自动更新（每分钟一次，开销可忽略）
@@ -802,13 +708,11 @@
         if (g && g.textContent !== t) g.textContent = t;
       }, 60000);
     }
-
     renderMeta(root);
     renderState(root);
     renderResume(root);
     if (panelOn(root, 'recent')) renderRecent(root, true);
     if (panelOn(root, 'project')) renderProjects(root, true);
-
     // 分段切换
     const tabs = qa('.nh-switch-btn', root);
     tabs.forEach(function (btn, i) {
@@ -822,7 +726,6 @@
         next.focus();
       });
     });
-
     // 灵感卡片：一律只填入草稿；审代码先补齐项目与 Agent，再选范围
     qa('.nh-card', root).forEach(function (card) {
       spot(card);
@@ -832,19 +735,15 @@
         if (tpl) fillTemplate(tpl, card);
       });
     });
-
     bindFoot(root);
-
     const pick = q('#nh-project-pick', root);
     if (pick) pick.addEventListener('click', function () { pickProjectThen(); });
-
     const resume = q('#nh-resume', root);
     if (resume) {
       resume.addEventListener('click', function () {
         if (NH.resumeId && typeof selectSession === 'function') selectSession(NH.resumeId);
       });
     }
-
     const more = q('#nh-recent-more', root);
     if (more) {
       more.addEventListener('click', function () {
@@ -852,15 +751,12 @@
         renderRecent(root, true);
       });
     }
-
     // 首次指示器位置（等布局稳定）
     requestAnimationFrame(function () {
       setIndicator(root, q('.nh-switch-btn.is-on', root));
     });
   }
-
   window.gmHomeBind = bind;
-
   /* 会话 / 配置变化时刷新首屏（只重建可见面板，签名未变时跳过）。 */
   window.gmHomeRefresh = function () {
     const root = NH.root;
@@ -871,7 +767,6 @@
     if (panelOn(root, 'recent')) renderRecent(root);
     if (panelOn(root, 'project')) renderProjects(root);
   };
-
   /* send.js 发送前调用：占位没替换 / 被删空时阻止发送。 */
   window.nhCheckTemplate = function (text) {
     const input = q('#input');
@@ -898,7 +793,6 @@
     delete input.dataset.nhEmpty;
     return true;
   };
-
   window.addEventListener('resize', function () {
     const root = NH.root;
     if (!root || !root.isConnected) return;
@@ -906,7 +800,6 @@
     if (wrap) wrap.style.height = '';
     setIndicator(root, q('.nh-switch-btn.is-on', root));
   });
-
   // 回到窗口 / 标签页时补一次：设置里改了模型、别的窗口新建会话都能反映到首屏
   function quietRefresh() {
     if (typeof window.gmHomeRefresh === 'function') window.gmHomeRefresh();

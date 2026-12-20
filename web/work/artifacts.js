@@ -1,7 +1,6 @@
 /* 工作台 · artifacts
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 function workSizeText(n) {
   const v = Number(n) || 0;
   if (v <= 0) return '';
@@ -9,7 +8,6 @@ function workSizeText(n) {
   if (v < 1024 * 1024) return (v / 1024).toFixed(1) + ' KB';
   return (v / 1024 / 1024).toFixed(1) + ' MB';
 }
-
 function workRenderArtifacts() {
   const box = workEl('work-artifact-body');
   if (!box) return;
@@ -17,8 +15,7 @@ function workRenderArtifacts() {
   const badge = workEl('work-artifact-count');
   if (badge) badge.textContent = String(WORK.artifacts.length);
   if (!WORK.artifacts.length) {
-    box.appendChild(workEmpty('还没有产物',
-      WORK.showWorking ? '任务写出的文件会出现在这里' : '点「显示临时文件」可查看工作区临时文件'));
+    box.appendChild(workEmpty('还没有产物', WORK.showWorking ? '任务写出的文件会出现在这里' : '点「显示临时文件」可查看工作区临时文件'));
     return;
   }
   // 按任务分组：同一个任务产出的文件放在一起，先看交付物再看是谁做的
@@ -27,8 +24,7 @@ function workRenderArtifacts() {
     const key = a.task_id || '';
     if (!groups.has(key)) {
       groups.set(key, {
-        title: a.task_title || (a.task_id ? '任务 ' + a.task_id : '未关联任务'),
-        items: [],
+        title: a.task_title || (a.task_id ? '任务 ' + a.task_id : '未关联任务'), items: [],
       });
     }
     groups.get(key).items.push(a);
@@ -38,7 +34,6 @@ function workRenderArtifacts() {
     g.items.forEach((a) => box.appendChild(workArtifactRow(a)));
   });
 }
-
 function workArtifactRow(a) {
   const row = workElNew('div', 'work-artifact');
   row.title = a.path || a.name;
@@ -53,7 +48,6 @@ function workArtifactRow(a) {
   if (a.kind === 'working') sub.push('临时');
   if (sub.length) main.appendChild(workElNew('div', 'work-artifact-path', sub.join(' · ')));
   row.appendChild(main);
-
   const acts = workElNew('div', 'work-artifact-acts');
   const locate = workElNew('button', 'work-btn small ghost', '定位');
   locate.title = '打开所在文件夹';
@@ -70,7 +64,6 @@ function workArtifactRow(a) {
   acts.appendChild(locate);
   acts.appendChild(del);
   row.appendChild(acts);
-
   const open = async () => {
     try {
       await workPreviewArtifact(a.id);
@@ -86,7 +79,6 @@ function workArtifactRow(a) {
   };
   return row;
 }
-
 async function workRevealArtifact(id) {
   try {
     const r = await api('/api/work/artifacts', { op: 'reveal', id });
@@ -95,7 +87,6 @@ async function workRevealArtifact(id) {
     toastErr('打开所在文件夹失败', e);
   }
 }
-
 async function workDeleteArtifact(id, name) {
   if (!window.confirm('从产物栏移除「' + name + '」？\n只会删掉记录，磁盘上的文件不会动。')) return;
   try {
@@ -107,18 +98,15 @@ async function workDeleteArtifact(id, name) {
     toastErr('移除产物失败', e);
   }
 }
-
 function workToggleWorking() {
   WORK.showWorking = !WORK.showWorking;
   const btn = workEl('work-artifact-toggle');
   if (btn) btn.textContent = WORK.showWorking ? '全部' : '交付物';
   workLoad(true);
 }
-
 /* ============================================================
    多视图：今天 / 周 / 月 / 看板 / 统计
    ============================================================ */
-
 function workCsvTable(text) {
   const rows = String(text || '').split(/\r?\n/).filter((x) => x.trim() !== '').slice(0, 200);
   const wrap = workElNew('div', 'work-csv-wrap');
@@ -136,9 +124,7 @@ function workCsvTable(text) {
   wrap.appendChild(table);
   return wrap;
 }
-
 /* ---------- 产物预览 ---------- */
-
 async function workPreviewArtifact(id) {
   const r = await api('/api/work/artifacts', { op: 'preview', id });
   if (!r.ok) throw new Error(r.error || '无法预览');
@@ -164,12 +150,9 @@ async function workPreviewArtifact(id) {
         pre.textContent = p.text || '';
         body.appendChild(pre);
       }
-      if (p.truncated) {
-        body.appendChild(workElNew('div', 'work-hint', '文件较大，只显示前 256KB。'));
-      }
+      if (p.truncated) body.appendChild(workElNew('div', 'work-hint', '文件较大，只显示前 256KB。'));
     } else {
-      body.appendChild(workElNew('div', 'work-hint',
-        '该类型暂不支持预览（' + Math.round((p.size || 0) / 1024) + ' KB）。'));
+      body.appendChild(workElNew('div', 'work-hint', '该类型暂不支持预览（' + Math.round((p.size || 0) / 1024) + ' KB）。'));
     }
     const reveal = workElNew('div', 'work-detail-actions');
     const locate = workElNew('button', 'work-btn small ghost', '打开所在文件夹');
@@ -178,6 +161,4 @@ async function workPreviewArtifact(id) {
     body.appendChild(reveal);
   }, async () => true, { okText: '关闭', hideCancel: true });
 }
-
 /* ---------- 工作流 ---------- */
-

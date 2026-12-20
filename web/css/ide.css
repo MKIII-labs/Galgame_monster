@@ -43,7 +43,6 @@
   --ide-git-r: light-dark(#007100, #73C991);
   --ide-git-c: #E4676B;
   --ide-git-c: light-dark(#AD0707, #E4676B);
-
   /* ===== VS Code 官方参数对齐（取证来源与置信度见 docs/IDE_VSCODE_PARITY.md）=====
      只写在 #ide-panel 作用域内：IDE 工作区对齐 VS Code，右侧对话区与 Solo / GAL 不受影响。 */
   /* 界面 UI 字体栈：VS Code 工作台内置 IDE_UI_FONT（Windows 分支）
@@ -67,34 +66,22 @@
 }
 #ide-panel.hidden { display: none; }
 html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
-
 /* 滚动条：VS Code 是自绘 overlay（不占布局宽度，悬停才显现）。浏览器原生滚动条无法做到，
    折中收窄到 10px，减少它对侧栏内容的挤占；滑块仍按 VS Code 的 4px 圆角。 */
 #ide-panel ::-webkit-scrollbar { width: 10px; height: 10px; }
-#ide-panel ::-webkit-scrollbar-thumb {
-  background: var(--scroll); border: 2px solid transparent;
-  border-radius: var(--radius-xs); background-clip: content-box;
-}
+#ide-panel ::-webkit-scrollbar-thumb { background: var(--scroll); border: 2px solid transparent; border-radius: var(--radius-xs); background-clip: content-box; }
 #ide-panel ::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); background-clip: content-box; }
 /* 键盘焦点：VS Code 全站是 1px focusBorder + outline-offset:-1（style.css）。
    全站默认的 2px 强调色外扩环在密集的 IDE 里过重，这里按 VS Code 的规格收回。 */
 #ide-panel button:focus-visible,
 #ide-panel input:focus-visible,
 #ide-panel textarea:focus-visible,
-#ide-panel [tabindex]:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
+#ide-panel [tabindex]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 /* 主体：活动栏 / 侧边栏 / 编辑区 */
 .ide-body { display: flex; flex: 1; min-height: 0; position: relative; }
-
 /* 活动栏（对齐 VS Code：48px 宽、48×48 命中区、24px 图标、直角）
    选中态不是整块底色，而是左侧 2px 竖条 + 图标高亮（activityBar.activeBorder）。 */
-.ide-activity {
-  display: flex; flex-direction: column; align-items: center; gap: 0;
-  width: 48px; flex: 0 0 48px; padding: 0;
-  background: var(--ide-activity-bg);
-}
+.ide-activity { display: flex; flex-direction: column; align-items: center; gap: 0; width: 48px; flex: 0 0 48px; padding: 0; background: var(--ide-activity-bg); }
 .act-spacer { flex: 1; }
 .act-btn {
   position: relative;                 /* 给右上角改动数角标定位 */
@@ -106,11 +93,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 #ide-panel .act-btn .ic { width: 24px; height: 24px; }
 .act-btn:hover { color: var(--ide-activity-fg); }
 .act-btn.active { color: var(--ide-activity-fg); }
-.act-btn.active::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0;
-  width: 2px; background: var(--accent);
-}
-
+.act-btn.active::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 /* 侧边栏容器：收起 / 展开只动这一层的宽度与透明度。
    各视图（资源管理器 / 搜索 / Git …）仍用 .hidden 瞬间切换，不参与宽度动画；
    过渡期间 JS 会冻结 Monaco 的 automaticLayout，避免每帧全量 layout。 */
@@ -125,38 +108,18 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-sides.collapsed { width: 0; flex: 0 0 0; opacity: 0; }
 /* 侧边栏（Trae 风：与活动栏同色、极淡分隔线、紧凑头部）
    宽度默认 245px：右侧还挂着对话栏，取中间的克制值；宽度由拖拽条控制（见 init.js）。 */
-.ide-side {
-  display: flex; flex-direction: column;
-  width: 100%; flex: 1 1 auto; min-width: 0;
-  background: var(--bg-side);
-  border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  overflow: hidden;
-}
+.ide-side { display: flex; flex-direction: column; width: 100%; flex: 1 1 auto; min-width: 0; background: var(--bg-side); border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent); overflow: hidden; }
 .ide-side.hidden { display: none; }
 /* 侧栏宽度拖拽条：负 margin 把它压在侧栏右边界上，不额外占布局宽度 */
-.ide-side-resizer {
-  flex: 0 0 4px; width: 4px; margin: 0 -2px;
-  cursor: col-resize; z-index: 2;
-  transition: background var(--t-press) var(--ease);
-}
+.ide-side-resizer { flex: 0 0 4px; width: 4px; margin: 0 -2px; cursor: col-resize; z-index: 2; transition: background var(--t-press) var(--ease); }
 .ide-side-resizer:hover, .ide-side-resizer.dragging { background: var(--accent); }
 .ide-side-resizer.hidden { display: none; }
 /* 侧栏标题：VS Code 的 .part>.title 高 38px，标题文字取
    `.part>.title>.title-label h2 { font-size:var(--fs-2xs); font-weight:var(--fw-normal) }`。 */
-.ide-side-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  height: 38px; padding: 0 8px 0 12px; flex: 0 0 auto;
-  font-size: var(--fs-2xs); color: var(--text);
-}
-.ide-side-title {
-  min-width: 0; font-weight: var(--fw-normal);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 38px; padding: 0 8px 0 12px; flex: 0 0 auto; font-size: var(--fs-2xs); color: var(--text); }
+.ide-side-title { min-width: 0; font-weight: var(--fw-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 操作按钮平时收着，鼠标进侧栏才浮现（Trae 的头部就是这么干净的） */
-.ide-side-actions {
-  flex: none; display: flex; gap: 1px;
-  opacity: 0; transition: opacity var(--t-fast) var(--ease);
-}
+.ide-side-actions { flex: none; display: flex; gap: 1px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .ide-side:hover .ide-side-actions,
 .ide-side:focus-within .ide-side-actions { opacity: 1; }
 .ico-btn {
@@ -169,12 +132,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ico-btn.busy { opacity: .55; }
 /* 工作区根行：在 VS Code 根目录行基础上紧凑一档（20px 单行、11px / 700、满宽、直角）。
    沙箱路径仍放在同一行（我们用 "工作区" 作名字，路径本身就是有效信息），窄了就省略。 */
-.ide-workspace {
-  display: flex; align-items: center; gap: 4px;
-  height: 20px; margin: 0; padding: 0 6px;
-  border-radius: 0; cursor: pointer; user-select: none;
-  color: var(--ide-side-fg);
-}
+.ide-workspace { display: flex; align-items: center; gap: 4px; height: 20px; margin: 0; padding: 0 6px; border-radius: 0; cursor: pointer; user-select: none; color: var(--ide-side-fg); }
 .ide-workspace:hover { background: var(--bg-hover); }
 .ide-workspace:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .ide-ws-caret { flex: none; display: inline-flex; align-items: center; height: 20px; color: var(--text-dim); }
@@ -182,19 +140,9 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-workspace.collapsed .ide-ws-caret .ic { transform: rotate(-90deg); }
 /* 折叠态由工作区行的类控制；动画期间 JS 会用内联 display 抵消它 */
 .ide-workspace.collapsed + .ide-tree { display: none; }
-.ide-ws-main {
-  min-width: 0; flex: 1 1 auto; display: flex; flex-direction: row;
-  align-items: baseline; gap: 6px; overflow: hidden;
-}
-.ide-ws-name {
-  flex: none; font-size: var(--fs-2xs); font-weight: var(--fw-bold); color: var(--text);
-  white-space: nowrap;
-}
-.ide-workspace .ide-root {
-  margin: 0; padding: 0; min-width: 0; flex: 0 1 auto;
-  font-size: var(--fs-2xs); color: var(--text-dim); font-family: var(--mono, monospace);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-ws-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: row; align-items: baseline; gap: 6px; overflow: hidden; }
+.ide-ws-name { flex: none; font-size: var(--fs-2xs); font-weight: var(--fw-bold); color: var(--text); white-space: nowrap; }
+.ide-workspace .ide-root { margin: 0; padding: 0; min-width: 0; flex: 0 1 auto; font-size: var(--fs-2xs); color: var(--text-dim); font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-tree {
   flex: 1 1 auto; overflow: auto; padding: 2px 0 10px;
   /* VS Code 工作台基准字号 13px（docs/IDE_VSCODE_PARITY.md §2.1） */
@@ -202,52 +150,26 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 }
 /* 树行尺寸：与 VS Code 的 22px 对齐（2026-11 升级：此前为 20px）。
    视口外的行跳过渲染，展开大目录时滚动更稳。 */
-#ide-panel .ide-row {
-  height: 22px; line-height: 22px;
-  padding: 0 6px 0 calc(6px + var(--ide-depth, 0) * 6px);
-  gap: 4px;
-  border-radius: 0;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 22px;
-}
+#ide-panel .ide-row { height: 22px; line-height: 22px; padding: 0 6px 0 calc(6px + var(--ide-depth, 0) * 6px); gap: 4px; border-radius: 0; content-visibility: auto; contain-intrinsic-size: auto 22px; }
 #ide-panel .ide-row .ide-ico,
 #ide-panel .ide-row .ide-ico svg { width: 15px; height: 15px; }
 /* 正在读盘的文件：立刻给点击反馈，不用等到内容返回 */
 .ide-row.loading { opacity: .55; cursor: progress; }
 /* 文件树拖拽 / 多选 */
-.ide-row.multi {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: -1px; border-radius: var(--radius-xs);
-}
+.ide-row.multi { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: -1px; border-radius: var(--radius-xs); }
 .ide-row.dragging { opacity: .5; }
 .ide-row.drop-target,
-.ide-workspace.drop-target {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  outline: 1px dashed var(--accent); outline-offset: -1px;
-}
-
+.ide-workspace.drop-target { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px dashed var(--accent); outline-offset: -1px; }
 /* 文件树右键菜单（VS Code 风格）：固定在视口坐标，按边缘自动翻转 */
-.ide-ctxmenu {
-  position: fixed; z-index: var(--z-menu-float); min-width: 200px; padding: 4px;
-  background: var(--bg-side); color: var(--text);
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-lg); font-size: var(--fs-sm); outline: none;
-  user-select: none;
-}
+.ide-ctxmenu { position: fixed; z-index: var(--z-menu-float); min-width: 200px; padding: 4px; background: var(--bg-side); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); font-size: var(--fs-sm); outline: none; user-select: none; }
 .ide-ctxmenu.hidden { display: none; }
-.ide-ctx-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
-  width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-xs);
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
+.ide-ctx-item { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ide-ctx-item:hover:not(.disabled) { background: var(--bg-hover); }
 .ide-ctx-item:focus, .ide-ctx-item:focus-visible { background: var(--bg-hover); outline: none; }
 .ide-ctx-item.disabled { opacity: .45; cursor: default; }
 .ide-ctx-item.danger { color: var(--danger); }
 .ide-ctx-key { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); font-family: var(--mono); }
 .ide-ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
-
 /* 编辑区 */
 .ide-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 /* 左右分屏：两个编辑分组并排；未分屏时右侧 .hidden，左侧独占 */
@@ -256,15 +178,10 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-pane.hidden { display: none; }
 .ide-pane[data-pane="right"] { border-left: 1px solid var(--border); }
 /* 失焦分组的活动标签压暗（VS Code 的 inactive group 也是这个观感） */
-.ide-pane:not(.active) .ide-tab.active {
-  background: var(--ide-tab-bg); color: var(--ide-tab-fg-dim); box-shadow: none;
-}
+.ide-pane:not(.active) .ide-tab.active { background: var(--ide-tab-bg); color: var(--ide-tab-fg-dim); box-shadow: none; }
 .ide-pane:not(.active) .ide-tab.active .ide-tab-x { opacity: 0; }
 /* 分屏拖拽条：4px 命中区，悬停/拖动时高亮 */
-.ide-split-resizer {
-  flex: 0 0 4px; width: 4px; cursor: col-resize; background: transparent;
-  transition: background var(--t-press) var(--ease);
-}
+.ide-split-resizer { flex: 0 0 4px; width: 4px; cursor: col-resize; background: transparent; transition: background var(--t-press) var(--ease); }
 .ide-split-resizer:hover, .ide-split-resizer.dragging { background: var(--accent); }
 .ide-split-resizer.hidden { display: none; }
 /* 网页预览：铺满编辑区（和图片预览同一层） */
@@ -274,91 +191,41 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
   display: flex; flex-direction: column; background: var(--bg);
 }
 .ide-preview.hidden { display: none; }
-.ide-preview-bar {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px; border-bottom: 1px solid var(--border);
-  background: var(--bg-side);
-}
+.ide-preview-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
 .ide-preview-bar .field-input { flex: 1; min-width: 0; }
 .ide-preview-bar .ico-btn { position: relative; }
-.ide-preview-bar .ico-btn.active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
+.ide-preview-bar .ico-btn.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .ide-preview-bar .ico-btn:disabled { opacity: .38; cursor: default; }
 .ide-preview-frame { flex: 1; width: 100%; border: 0; background: #fff; }
 /* 控制台：预览页底部抽屉，错误可单条 / 批量发送到对话 */
-.ide-preview-console {
-  flex: 0 0 180px; display: flex; flex-direction: column; min-height: 0;
-  border-top: 1px solid var(--border); background: var(--bg-side);
-}
+.ide-preview-console { flex: 0 0 180px; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--bg-side); }
 .ide-preview-console.hidden { display: none; }
-.ide-preview-console-head {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-  padding: 4px 8px; border-bottom: 1px solid var(--border);
-}
+.ide-preview-console-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .ide-preview-console-title { font-size: var(--fs-xs); font-weight: var(--fw-bold); }
 .ide-preview-console-count { margin-right: auto; color: var(--text-dim); font-size: var(--fs-2xs); }
-.ide-preview-console-list {
-  flex: 1; min-height: 0; overflow: auto;
-  font-family: var(--mono); font-size: var(--fs-xs);
-}
-.ide-preview-log {
-  display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-}
+.ide-preview-console-list { flex: 1; min-height: 0; overflow: auto; font-family: var(--mono); font-size: var(--fs-xs); }
+.ide-preview-log { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 .ide-preview-log:hover { background: var(--bg-hover); }
 .ide-preview-log-kind { flex: none; width: 38px; color: var(--text-dim); font-size: var(--fs-2xs); }
 .ide-preview-log.error .ide-preview-log-kind { color: var(--danger); }
 .ide-preview-log.warn .ide-preview-log-kind { color: var(--warn); }
-.ide-preview-log-text {
-  flex: 1; min-width: 0; max-height: 66px; overflow: hidden;
-  white-space: pre-wrap; word-break: break-word;
-}
+.ide-preview-log-text { flex: 1; min-width: 0; max-height: 66px; overflow: hidden; white-space: pre-wrap; word-break: break-word; }
 .ide-preview-log-send { flex: none; }
 .ide-preview-empty { padding: 14px 8px; text-align: center; color: var(--text-dim); font-size: var(--fs-xs); }
-.ide-preview-badge {
-  position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 4px;
-  border-radius: var(--radius-sm); background: var(--danger); color: var(--on-accent);
-  font-size: var(--fs-2xs); line-height: 13px; text-align: center;
-}
+.ide-preview-badge { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--danger); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 13px; text-align: center; }
 .ide-preview-badge.hidden { display: none; }
 /* Markdown 预览：独立标签页，选中时占满当前分组的编辑区 */
-.ide-md {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 100%; z-index: 3;
-  display: flex; flex-direction: column;
-  background: var(--bg);
-}
+.ide-md { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; z-index: 3; display: flex; flex-direction: column; background: var(--bg); }
 .ide-md.hidden { display: none; }
-.ide-md-head {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-  padding: 4px 8px; border-bottom: 1px solid var(--border);
-  background: var(--bg-side);
-}
+.ide-md-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
 .ide-md-title { flex: 1; font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-md-head .ide-btn { font-size: var(--fs-xs); padding: 2px 8px; }
 .ide-md-head .ide-btn.active { background: var(--bg-hover); color: var(--text); }
-.ide-md-body {
-  flex: 1; min-height: 0; overflow: auto;
-  padding: 20px 26px 48px; font-size: var(--fs-sm); line-height: 1.72;
-  overflow-wrap: break-word; word-break: normal;
-}
-
+.ide-md-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 26px 48px; font-size: var(--fs-sm); line-height: 1.72; overflow-wrap: break-word; word-break: normal; }
 /* 预览目录：标题下拉，绝对定位在头栏下方 */
-.ide-md-toc {
-  position: absolute; top: 32px; right: 10px; z-index: 6;
-  width: min(76%, 340px); max-height: 62%;
-  overflow: auto; padding: 6px;
-  background: var(--bg); border: 1px solid var(--border);
-  border-radius: var(--radius-md); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
-}
+.ide-md-toc { position: absolute; top: 32px; right: 10px; z-index: 6; width: min(76%, 340px); max-height: 62%; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
 .ide-md-toc.hidden { display: none; }
-.ide-md-toc-item {
-  display: block; width: 100%; text-align: left;
-  padding: 5px 8px; border: 0; background: transparent;
-  color: var(--text); font-size: var(--fs-sm); border-radius: var(--radius-sm);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-md-toc-item { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; background: transparent; color: var(--text); font-size: var(--fs-sm); border-radius: var(--radius-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-md-toc-item:hover { background: var(--bg-hover); }
 .ide-md-toc-item.lv1 { font-weight: var(--fw-bold); }
 .ide-md-toc-item.lv2 { padding-left: 20px; }
@@ -367,12 +234,9 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-toc-item.lv5,
 .ide-md-toc-item.lv6 { padding-left: 44px; color: var(--text-dim); }
 .ide-md-toc-empty { padding: 8px; color: var(--text-dim); font-size: var(--fs-xs); }
-
 /* 预览正文：GitHub 风格排版，颜色全部走设计令牌（明暗主题自动跟随） */
 .ide-md-body h1, .ide-md-body h2, .ide-md-body h3,
-.ide-md-body h4, .ide-md-body h5, .ide-md-body h6 {
-  margin: 26px 0 12px; line-height: 1.32; font-weight: var(--fw-bold);
-}
+.ide-md-body h4, .ide-md-body h5, .ide-md-body h6 { margin: 26px 0 12px; line-height: 1.32; font-weight: var(--fw-bold); }
 .ide-md-body > :first-child { margin-top: 0; }
 .ide-md-body h1 { font-size: 1.7em; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .ide-md-body h2 { font-size: 1.4em; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
@@ -388,29 +252,15 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-body a:hover { text-decoration: underline; }
 .ide-md-body strong { font-weight: var(--fw-bold); }
 .ide-md-body hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
-.ide-md-body blockquote {
-  margin: 14px 0; padding: 8px 14px;
-  border-left: 3px solid var(--accent);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: var(--bg-side); color: var(--text-dim);
-}
+.ide-md-body blockquote { margin: 14px 0; padding: 8px 14px; border-left: 3px solid var(--accent); border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--bg-side); color: var(--text-dim); }
 .ide-md-body blockquote p { margin: 4px 0; }
-.ide-md-body code.inline {
-  font-family: var(--mono); font-size: .88em;
-  background: var(--inline-bg); padding: 1.5px 6px;
-  border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
-}
+.ide-md-body code.inline { font-family: var(--mono); font-size: .88em; background: var(--inline-bg); padding: 1.5px 6px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); }
 .ide-md-body table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .95em; }
-.ide-md-body th, .ide-md-body td {
-  border: 1px solid var(--border); padding: 7px 11px; text-align: left; vertical-align: top;
-  word-break: normal; overflow-wrap: break-word;
-}
+.ide-md-body th, .ide-md-body td { border: 1px solid var(--border); padding: 7px 11px; text-align: left; vertical-align: top; word-break: normal; overflow-wrap: break-word; }
 .ide-md-body th { background: var(--bg-hover); font-weight: var(--fw-bold); }
 /* 纯数字 / 日期 / 区间单元格：整格不拆行，避免「100」变「10 / 0」 */
 .ide-md-body td.md-num, .ide-md-body th.md-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ide-md-body tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--bg-side) 55%, transparent);
-}
+.ide-md-body tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-side) 55%, transparent); }
 .ide-md-body img { max-width: 100%; height: auto; }
 .ide-md-body .code-block { margin: 14px 0; }
 .ide-md-body .code-block pre { padding: 12px 14px; }
@@ -418,27 +268,14 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-body .rich-media-body { min-height: 0; }
 .ide-md-body .katex-display { overflow-x: auto; }
 /* 原始 HTML 里的常见元素（GitHub 预览同款细节） */
-.ide-md-body details {
-  margin: 12px 0; padding: 8px 12px;
-  border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--bg-side);
-}
+.ide-md-body details { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-side); }
 .ide-md-body summary { cursor: pointer; font-weight: var(--fw-bold); }
 .ide-md-body details[open] > summary { margin-bottom: 8px; }
 .ide-md-body details > :not(summary) { margin-top: 8px; }
-.ide-md-body kbd {
-  font-family: var(--mono); font-size: .82em; line-height: 1.2;
-  padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px;
-  border-radius: 4px; background: var(--bg-hover); color: var(--text);
-}
-.ide-md-body mark {
-  background: var(--mark-bg); color: inherit;
-  padding: 0 2px; border-radius: 2px;
-}
+.ide-md-body kbd { font-family: var(--mono); font-size: .82em; line-height: 1.2; padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--bg-hover); color: var(--text); }
+.ide-md-body mark { background: var(--mark-bg); color: inherit; padding: 0 2px; border-radius: 2px; }
 .ide-md-body del { color: var(--text-dim); }
-.ide-md-body sub, .ide-md-body sup {
-  font-size: .75em; line-height: 0; position: relative; vertical-align: baseline;
-}
+.ide-md-body sub, .ide-md-body sup { font-size: .75em; line-height: 0; position: relative; vertical-align: baseline; }
 .ide-md-body sup { top: -.5em; }
 .ide-md-body sub { bottom: -.25em; }
 .ide-md-body dl { margin: 12px 0; }
@@ -446,11 +283,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-md-body dd { margin: 4px 0 0 1.5em; color: var(--text-dim); }
 .ide-md-body p > img { vertical-align: middle; }
 /* 标签栏：VS Code 的 editor-group 标签高 35px、直角、标签之间没有间隙 */
-.ide-tabsbar {
-  display: flex; align-items: center; flex: 0 0 auto;
-  height: 35px; padding: 0 6px 0 0;
-  background: var(--bg-side); border-bottom: 1px solid var(--border);
-}
+.ide-tabsbar { display: flex; align-items: center; flex: 0 0 auto; height: 35px; padding: 0 6px 0 0; background: var(--bg-side); border-bottom: 1px solid var(--border); }
 .ide-tabs {
   display: flex; align-items: flex-end; gap: 0;
   overflow-x: auto; flex: 1; min-width: 0; height: 35px;
@@ -458,20 +291,10 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
   scrollbar-width: none;
 }
 .ide-tabs::-webkit-scrollbar { display: none; }
-.ide-tab {
-  display: flex; align-items: center; gap: 6px;
-  height: 35px; max-width: 260px;
-  padding: 0 4px 0 12px;
-  border: 0; border-radius: 0;
-  background: transparent;
-  font-size: var(--fs-sm); color: var(--ide-tab-fg-dim); cursor: pointer; white-space: nowrap;
-}
+.ide-tab { display: flex; align-items: center; gap: 6px; height: 35px; max-width: 260px; padding: 0 4px 0 12px; border: 0; border-radius: 0; background: transparent; font-size: var(--fs-sm); color: var(--ide-tab-fg-dim); cursor: pointer; white-space: nowrap; }
 .ide-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 待审查的增删行数：只在该文件还有未处理改动时出现 */
-.ide-tab-stat {
-  flex: none; display: inline-flex; gap: 4px;
-  font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
-}
+.ide-tab-stat { flex: none; display: inline-flex; gap: 4px; font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 .ide-tab-stat .add { color: var(--ok); }
 .ide-tab-stat .del { color: var(--danger); }
 .ide-tab:hover { background: var(--bg-hover); color: var(--ide-tab-fg); }
@@ -489,33 +312,18 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-tab:hover .ide-tab-dot,
 .ide-tab:hover .ide-tab-stat { display: none; }
 /* 关闭按钮：VS Code 只在悬停 / 激活时显示，未激活的标签保持干净 */
-.ide-tab-x {
-  flex: none; width: 20px; height: 20px; margin-left: 2px; display: grid; place-items: center;
-  border-radius: var(--radius-xs); opacity: 0; font-size: var(--fs-xs);
-  transition: opacity var(--t-press) var(--ease), background var(--t-press) var(--ease);
-}
+.ide-tab-x { flex: none; width: 20px; height: 20px; margin-left: 2px; display: grid; place-items: center; border-radius: var(--radius-xs); opacity: 0; font-size: var(--fs-xs); transition: opacity var(--t-press) var(--ease), background var(--t-press) var(--ease); }
 .ide-tab:hover .ide-tab-x, .ide-tab.active .ide-tab-x { opacity: .65; }
 .ide-tab .ide-tab-x:hover { opacity: 1; background: var(--bg-hover); }
 /* 拖拽排序：拖动中的标签变淡，目标位置用左侧竖线标出 */
 .ide-tab.dragging { opacity: .45; }
 .ide-tab.drop-target { box-shadow: inset 2px 0 0 var(--accent); }
-
 /* 面包屑：VS Code 的 breadcrumbs-below-tabs 是 22px 高、12px 文字，
    与编辑器同底色、不额外画分隔线（标签栏那条下边框已经分开了）。 */
-.ide-crumbs {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 1px;
-  height: 22px; padding: 0 8px; overflow-x: auto; overflow-y: hidden;
-  background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-xs);
-  scrollbar-width: none;
-}
+.ide-crumbs { flex: 0 0 auto; display: flex; align-items: center; gap: 1px; height: 22px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-xs); scrollbar-width: none; }
 .ide-crumbs::-webkit-scrollbar { display: none; }
 .ide-crumbs.hidden { display: none; }
-.ide-crumb {
-  display: inline-flex; align-items: center; gap: 4px; height: 18px;
-  min-width: 0; max-width: 220px; padding: 0 4px;
-  border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: inherit; font: inherit; cursor: pointer;
-}
+.ide-crumb { display: inline-flex; align-items: center; gap: 4px; height: 18px; min-width: 0; max-width: 220px; padding: 0 4px; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .ide-crumb:hover { background: var(--bg-hover); color: var(--text); }
 .ide-crumb.file { flex: none; color: var(--text); }
 .ide-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -523,23 +331,14 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-crumb .ide-ico svg { width: 14px; height: 14px; }
 .ide-crumb .ide-ico.seti { font-size: var(--fs-md); line-height: 14px; }
 .ide-crumb-sep { flex: none; font-size: var(--fs-2xs); opacity: .7; }
-
 .ide-editor-wrap { flex: 1; min-height: 0; position: relative; }
 .ide-editor-area { position: absolute; inset: 0; }
 .ide-editor-area.hidden { display: none; }
 /* 打开文件的即时反馈：编辑区盖一层轻量 loading，避免点击后像没反应 */
-.ide-loading {
-  position: absolute; inset: 0; z-index: 4;
-  display: flex; align-items: center; justify-content: center; gap: 9px;
-  background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-sm);
-}
+.ide-loading { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 9px; background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-sm); }
 .ide-loading.hidden { display: none; }
 .ide-loading-spin,
-.ide-tab-spin {
-  width: 14px; height: 14px; flex: none; border-radius: 50%;
-  border: 2px solid var(--border); border-top-color: var(--accent);
-  animation: ideLoadingSpin .7s linear infinite;
-}
+.ide-tab-spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: ideLoadingSpin .7s linear infinite; }
 .ide-tab-spin { width: 12px; height: 12px; }
 @keyframes ideLoadingSpin { to { transform: rotate(360deg); } }
 .ide-tab.ide-tab-loading { opacity: .85; cursor: default; }
@@ -547,34 +346,12 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-fallback { position: absolute; inset: 0; }
 .ide-fallback.hidden { display: none; }
 /* 图片预览（透明区域用棋盘格衬底） */
-.ide-image {
-  position: absolute; inset: 0; overflow: auto;
-  display: grid; place-items: center; padding: 16px;
-  background: var(--bg);
-}
+.ide-image { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 16px; background: var(--bg); }
 .ide-image.hidden { display: none; }
-.ide-image img {
-  max-width: 100%; max-height: 100%;
-  box-shadow: 0 0 0 1px var(--border);
-  background-color: #2b2b2b;
-  background-image:
-    linear-gradient(45deg, #3a3a3a 25%, transparent 25%, transparent 75%, #3a3a3a 75%),
-    linear-gradient(45deg, #3a3a3a 25%, transparent 25%, transparent 75%, #3a3a3a 75%);
-  background-size: 18px 18px;
-  background-position: 0 0, 9px 9px;
-}
-.ide-text {
-  width: 100%; height: 100%; box-sizing: border-box; border: 0; resize: none;
-  background: var(--ide-editor-bg); color: var(--text); padding: 10px 12px;
-  font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); outline: none;
-}
-
+.ide-image img { max-width: 100%; max-height: 100%; box-shadow: 0 0 0 1px var(--border); background-color: #2b2b2b; background-image: linear-gradient(45deg, #3a3a3a 25%, transparent 25%, transparent 75%, #3a3a3a 75%), linear-gradient(45deg, #3a3a3a 25%, transparent 25%, transparent 75%, #3a3a3a 75%); background-size: 18px 18px; background-position: 0 0, 9px 9px; }
+.ide-text { width: 100%; height: 100%; box-sizing: border-box; border: 0; resize: none; background: var(--ide-editor-bg); color: var(--text); padding: 10px 12px; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); outline: none; }
 /* 欢迎页：没有打开文件时铺在编辑区上（VS Code 的 watermark 对应物） */
-.ide-welcome {
-  position: absolute; inset: 0; z-index: 3;
-  display: grid; place-items: center;
-  background: var(--ide-editor-bg); padding: 24px;
-}
+.ide-welcome { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--ide-editor-bg); padding: 24px; }
 .ide-welcome.hidden { display: none; }
 .ide-welcome-inner { width: min(520px, 100%); }
 /* 欢迎页排版对齐 VS Code watermark：标题 24px / 400，正文与快捷键 13px */
@@ -583,73 +360,27 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-welcome-keys { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .ide-welcome-key { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text-dim); }
 .ide-welcome-key > span:first-child { flex: 1; }
-.ide-welcome-hint {
-  margin: 0 0 20px; font-size: var(--fs-xs); line-height: var(--lh); color: var(--text-dim);
-}
-.ide-welcome-key kbd {
-  min-width: 20px; padding: 1px 6px; border: 1px solid var(--border);
-  border-bottom-width: 2px; border-radius: var(--radius-xs);
-  background: var(--bg-hover); color: var(--text);
-  font: inherit; font-size: var(--fs-2xs); text-align: center;
-}
+.ide-welcome-hint { margin: 0 0 20px; font-size: var(--fs-xs); line-height: var(--lh); color: var(--text-dim); }
+.ide-welcome-key kbd { min-width: 20px; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text); font: inherit; font-size: var(--fs-2xs); text-align: center; }
 .ide-welcome-recent { display: flex; flex-direction: column; gap: 2px; }
-.ide-welcome-h {
-  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .06em;
-  color: var(--text-dim); margin-bottom: 4px;
-}
-.ide-welcome-recent-item {
-  display: block; width: 100%; text-align: left; padding: 4px 6px;
-  border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text); font-size: var(--fs-sm); cursor: pointer;
-}
+.ide-welcome-h { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); margin-bottom: 4px; }
+.ide-welcome-recent-item { display: block; width: 100%; text-align: left; padding: 4px 6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font-size: var(--fs-sm); cursor: pointer; }
 .ide-welcome-recent-item:hover { background: var(--bg-hover); }
-
 /* AI 变更审阅（Trae 式）：单栏 inline diff + 撤销 / 保留 */
-.ide-diff {
-  position: absolute; inset: 0; z-index: 2;
-  background: var(--bg);
-  display: flex; flex-direction: column;
-}
+.ide-diff { position: absolute; inset: 0; z-index: 2; background: var(--bg); display: flex; flex-direction: column; }
 .ide-diff.hidden { display: none; }
-
-.review-bar {
-  flex: 0 0 auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 10px 14px;
-  background: var(--bg-side);
-  border-bottom: 1px solid var(--border);
-}
+.review-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; background: var(--bg-side); border-bottom: 1px solid var(--border); }
 .review-info { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
-.review-title {
-  font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.review-file {
-  font-size: var(--fs-xs); color: var(--text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.review-title { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review-file { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .review-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .review-idx { font-size: var(--fs-xs); color: var(--text-dim); margin-right: 2px; }
-.review-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 10px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg); color: var(--text);
-  font-size: var(--fs-xs); cursor: pointer;
-  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
-}
+.review-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: var(--fs-xs); cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 .review-btn:hover { background: var(--bg-hover); }
-.review-btn.primary {
-  background: var(--accent); border-color: var(--accent); color: var(--on-accent);
-}
+.review-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .review-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-.review-btn kbd {
-  font-family: inherit; font-size: var(--fs-2xs); line-height: 1;
-  padding: 2px 4px; border-radius: var(--radius-xs);
-  border: 1px solid currentColor; opacity: .7;
-}
+.review-btn kbd { font-family: inherit; font-size: var(--fs-2xs); line-height: 1; padding: 2px 4px; border-radius: var(--radius-xs); border: 1px solid currentColor; opacity: .7; }
 .review-editor { flex: 1; min-height: 0; }
-
 /* 块对渲染的两种底色：
    块级浅色盖住整段（含未改动的上下文行），改动行再压一层深色。
    这些 class 由 ide-core.js 以整行 decoration 的方式打在 Monaco 行上。 */
@@ -658,131 +389,56 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .review-editor .dv-ctx-new { background: color-mix(in srgb, var(--ok) 9%, transparent); }
 .review-editor .dv-ins { background: color-mix(in srgb, var(--ok) 24%, transparent); }
 .review-editor .dv-gap { background: var(--bg-side); }
-.review-editor .dv-gap span {
-  color: var(--text-dim) !important; font-style: italic;
-}
-
+.review-editor .dv-gap span { color: var(--text-dim) !important; font-style: italic; }
 /* AI 摘要（AI 变更审阅 / Git 审查共用）：标题行 + 可滚动的 Markdown 区。
    不占满整个面板，最多一半高度，下面的 diff 仍然可见。 */
-.ide-review-ai {
-  flex: 0 0 auto; max-height: 46%; overflow: auto;
-  border-bottom: 1px solid var(--border); background: var(--bg-side);
-}
+.ide-review-ai { flex: 0 0 auto; max-height: 46%; overflow: auto; border-bottom: 1px solid var(--border); background: var(--bg-side); }
 .ide-review-ai.hidden { display: none; }
-.ide-review-ai-head {
-  position: sticky; top: 0; z-index: 1;
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px; background: var(--bg-side);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  font-size: var(--fs-xs); color: var(--text-dim);
-}
+.ide-review-ai-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg-side); border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-review-ai-title { color: var(--text); font-weight: var(--fw-bold); }
-.ide-review-ai-meta {
-  margin-left: auto; opacity: .75; font-size: var(--fs-xs);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.ide-review-ai-meta { margin-left: auto; opacity: .75; font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-review-ai-body { padding: 8px 12px; font-size: var(--fs-sm); }
 .ide-review-ai-load { padding: 10px 12px; color: var(--text-dim); font-size: var(--fs-sm); }
 .ide-review-ai-err { padding: 10px 12px; color: var(--danger); font-size: var(--fs-sm); }
-
 /* Git AI 审查：整块独立滚动，不挤占编辑器 */
 .ide-git-review-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
 .ide-git-review-body .work-preview-md { font-size: var(--fs-sm); }
-
 /* 逐段审阅：编辑器上方的一行 chip（不做浮层，避免相邻改动段互相遮挡）。
    每段 = 定位 + 保留 + 撤销；空的就把整行藏起来。 */
-.hunk-bar {
-  flex: 0 0 auto;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  padding: 6px 12px;
-  background: var(--bg-side);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--fs-xs); color: var(--text-dim);
-}
+.hunk-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: var(--bg-side); border-bottom: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-dim); }
 .hunk-bar.hidden { display: none; }
 .hunk-bar-label { opacity: .8; }
-.hunk-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 1px 4px 1px 6px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--bg);
-}
-.hunk-chip button {
-  border: 0; background: transparent; cursor: pointer;
-  font-family: var(--font); font-size: var(--fs-xs); color: var(--text-dim);
-  padding: 1px 6px; border-radius: 999px;
-}
+.hunk-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); }
+.hunk-chip button { border: 0; background: transparent; cursor: pointer; font-family: var(--font); font-size: var(--fs-xs); color: var(--text-dim); padding: 1px 6px; border-radius: 999px; }
 .hunk-chip .hunk-chip-name { color: var(--text); }
 .hunk-chip button:hover { background: var(--bg-hover); color: var(--text); }
 .hunk-chip .hunk-keep:hover { color: var(--ok); }
 .hunk-chip .hunk-undo:hover { color: var(--danger); }
-
 /* 输入框上方的审阅提示栏（一轮改完、还有文件没处理时出现）
    宽度与输入框对齐：居中的 800px，不再铺满整个对话区 */
-.review-tip {
-  position: relative;
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; max-width: 800px; margin: 0 auto 8px;
-  min-width: 0; box-sizing: border-box;
-  padding: 6px 8px;
-  border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--bg-side);
-  font-size: var(--fs-sm); color: var(--text);
-}
+.review-tip { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; max-width: 800px; margin: 0 auto 8px; min-width: 0; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-side); font-size: var(--fs-sm); color: var(--text); }
 .review-tip.hidden { display: none; }
-.rt-ico {
-  position: relative; flex: none;
-  width: 26px; height: 26px; display: grid; place-items: center;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-dim); cursor: pointer;
-}
+.rt-ico { position: relative; flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer; }
 .rt-ico:hover { background: var(--bg-hover); color: var(--text); }
 .rt-ico .ic { width: 15px; height: 15px; }
-.rt-badge {
-  position: absolute; top: -1px; right: -1px;
-  min-width: 14px; height: 14px; padding: 0 4px;
-  border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent);
-  font-size: var(--fs-2xs); line-height: 14px; text-align: center;
-}
+.rt-badge { position: absolute; top: -1px; right: -1px; min-width: 14px; height: 14px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 14px; text-align: center; }
 .rt-badge:empty { display: none; }
 .rt-sep { flex: none; width: 1px; height: 16px; background: var(--border); }
-.rt-text {
-  display: flex; align-items: center; gap: 6px;
-  flex: 1 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.rt-text { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-text .ic { width: 14px; height: 14px; color: var(--ok); flex: none; }
 .rt-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-x {
-  flex: none; width: 20px; height: 20px; display: grid; place-items: center;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer;
-}
+.rt-x { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer; }
 .rt-x:hover { background: var(--bg-hover); color: var(--text); }
 .rt-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
-.rt-btn {
-  padding: 4px 10px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: var(--bg);
-  color: var(--text); font-size: var(--fs-xs); cursor: pointer;
-  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
-}
+.rt-btn { padding: 4px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: var(--fs-xs); cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 .rt-btn:hover { background: var(--bg-hover); }
 .rt-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .rt-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 /* 面板往上弹：条本身贴在输入框上方，往下会压住输入区 */
-.rt-panel {
-  position: absolute; left: 6px; bottom: calc(100% + 6px); z-index: 30;
-  width: min(320px, calc(100vw - 32px));
-  max-height: 240px; overflow-y: auto;
-  padding: 6px;
-  background: var(--bg-side); border: 1px solid var(--border); border-radius: var(--radius-md);
-  box-shadow: var(--shadow);
-}
+.rt-panel { position: absolute; left: 6px; bottom: calc(100% + 6px); z-index: 30; width: min(320px, calc(100vw - 32px)); max-height: 240px; overflow-y: auto; padding: 6px; background: var(--bg-side); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); }
 .rt-panel.hidden { display: none; }
 .rt-cap { padding: 4px 8px 6px; font-size: var(--fs-2xs); color: var(--text-dim); }
-.rt-step {
-  display: flex; gap: 8px; padding: 4px 8px;
-  font-size: var(--fs-sm); color: var(--text-dim);
-}
+.rt-step { display: flex; gap: 8px; padding: 4px 8px; font-size: var(--fs-sm); color: var(--text-dim); }
 .rt-step .rt-mark { flex: none; width: 12px; }
 .rt-step-text { min-width: 0; }
 .rt-step.done { color: var(--text); }
@@ -790,12 +446,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .rt-step.doing .rt-mark { color: var(--accent); }
 .rt-step.blocked { color: var(--danger); }
 .rt-step.blocked .rt-mark { color: var(--danger); }
-.rt-file {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; padding: 6px 8px;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer;
-}
+.rt-file { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .rt-file:hover { background: var(--bg-hover); }
 .rt-file-ico { flex: none; color: var(--text-dim); }
 .rt-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -803,99 +454,55 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .rt-file-stat .add { color: var(--ok); font-weight: var(--fw-bold); }
 .rt-file-stat .del { color: var(--danger); font-weight: var(--fw-bold); }
 .rt-empty { padding: 10px 8px; color: var(--text-dim); font-size: var(--fs-sm); text-align: center; }
-
 /* Solo 模式：同一个审阅条装进弹窗 */
 .review-modal-card { width: min(1100px, 94vw); height: min(820px, 90vh); }
 .review-head { cursor: default; }
 .review-head .review-actions { margin-left: auto; }
 /* 弹窗里的审阅区和 IDE 面板一致：hunk 条 / AI 摘要在上，diff 在下 */
 .review-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
-
 /* 状态栏（VS Code 是 22px / 12px；底色在 Dark Modern 与侧栏同色，靠 1px 上边框分隔） */
-.ide-status {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  flex: 0 0 auto; height: 22px; padding: 0; font-size: var(--fs-xs);
-  background: var(--ide-status-bg); color: var(--ide-status-fg);
-  border-top: 1px solid var(--border);
-}
+.ide-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; height: 22px; padding: 0; font-size: var(--fs-xs); background: var(--ide-status-bg); color: var(--ide-status-fg); border-top: 1px solid var(--border); }
 /* 状态栏 item：满高、左右 8px 内边距，悬停给一块底色（statusBarItem.hoverBackground） */
-.ide-status-path {
-  display: flex; align-items: center; height: 100%; padding: 0 8px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-status-path { display: flex; align-items: center; height: 100%; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-status-right { display: flex; gap: 0; flex: 0 0 auto; align-items: center; height: 100%; }
-.ide-status-right > span {
-  display: flex; align-items: center; height: 100%; padding: 0 8px;
-  white-space: nowrap;
-}
+.ide-status-right > span { display: flex; align-items: center; height: 100%; padding: 0 8px; white-space: nowrap; }
 .ide-status-path:hover,
 .ide-status-right > span:hover,
 .ide-status-chip:hover { background: var(--bg-hover); }
 .ide-status-flash { color: var(--ok); }   /* 保存成功的短暂提示（替代底部 toast） */
 /* 状态栏「问题」角标：有错误时变红；点击展开问题面板 */
-.ide-status-chip {
-  border: 0; background: transparent; color: var(--ide-status-fg, var(--text-dim));
-  font-family: var(--font); font-size: var(--fs-xs); cursor: pointer; padding: 0 8px;
-  height: 100%; opacity: .85;
-}
+.ide-status-chip { border: 0; background: transparent; color: var(--ide-status-fg, var(--text-dim)); font-family: var(--font); font-size: var(--fs-xs); cursor: pointer; padding: 0 8px; height: 100%; opacity: .85; }
 .ide-status-chip:hover { opacity: 1; }
 .ide-status-chip.has-err { color: var(--danger); opacity: 1; }
-
 /* ---------------- 问题 / 大纲 / 结果面板 ---------------- */
-.ide-intel {
-  flex: 0 0 auto; height: 180px; display: flex; flex-direction: column;
-  min-height: 0; background: var(--bg); border-top: 1px solid var(--border);
-}
+.ide-intel { flex: 0 0 auto; height: 180px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-top: 1px solid var(--border); }
 .ide-intel.hidden { display: none; }
-.ide-intel-head {
-  display: flex; align-items: center; gap: 4px; flex: none;
-  padding: 4px 8px; border-bottom: 1px solid var(--border);
-}
-.ide-intel-tab {
-  padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-dim); font-family: var(--font); font-size: var(--fs-xs); cursor: pointer;
-}
+.ide-intel-head { display: flex; align-items: center; gap: 4px; flex: none; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.ide-intel-tab { padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-family: var(--font); font-size: var(--fs-xs); cursor: pointer; }
 .ide-intel-tab:hover { color: var(--text); }
 .ide-intel-tab.active { color: var(--text); background: var(--bg-hover); }
 .ide-intel-count { opacity: .65; }
 .ide-intel-spacer { flex: 1; }
 .ide-intel-body { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
-.ide-intel-row {
-  display: flex; align-items: baseline; gap: 8px; padding: 4px 10px;
-  font-size: var(--fs-xs); color: var(--text); cursor: pointer;
-}
+.ide-intel-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 10px; font-size: var(--fs-xs); color: var(--text); cursor: pointer; }
 .ide-intel-row:hover { background: var(--bg-hover); }
 .ide-intel-ico { flex: none; width: 12px; text-align: center; }
 .ide-intel-row.err .ide-intel-ico { color: var(--danger); }
 .ide-intel-row.warn .ide-intel-ico { color: var(--warn, var(--warn)); }
-.ide-intel-text {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-intel-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-intel-meta { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); }
-
 /* 搜索面板 */
 .ide-search { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; flex: 1; min-height: 0; }
 /* 替换行：正则开关 + 全部替换按钮 */
-.ide-search-opts {
-  display: flex; align-items: center; gap: 10px;
-  font-size: var(--fs-xs); color: var(--text-dim);
-}
+.ide-search-opts { display: flex; align-items: center; gap: 10px; font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-search-opt { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ide-search-opts .ide-btn { margin-left: auto; padding: 4px 10px; font-size: var(--fs-xs); }
 .ide-search-hits { flex: 1; overflow: auto; font-size: var(--fs-xs); font-family: var(--mono); }
-.ide-search-count {
-  position: sticky; top: 0; z-index: 1;
-  padding: 4px 4px 3px; color: var(--text-dim); font-size: var(--fs-2xs);
-  background: var(--bg-side);
-}
-.ide-hit {
-  padding: 4px 4px; color: var(--text-dim); cursor: pointer; border-radius: var(--radius-xs);
-  overflow: hidden;
-}
+.ide-search-count { position: sticky; top: 0; z-index: 1; padding: 4px 4px 3px; color: var(--text-dim); font-size: var(--fs-2xs); background: var(--bg-side); }
+.ide-hit { padding: 4px 4px; color: var(--text-dim); cursor: pointer; border-radius: var(--radius-xs); overflow: hidden; }
 .ide-hit-path { display: block; font-size: var(--fs-2xs); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-hit-text { display: block; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-hit:hover { background: var(--bg-hover); color: var(--text); }
-
 /* 命令面板 / 快速打开 */
 .ide-cmd {
   position: absolute; left: 50%; top: 8%; transform: translateX(-50%);
@@ -906,114 +513,56 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
   border-radius: var(--radius-sm); box-shadow: var(--shadow);
 }
 .ide-cmd.hidden { display: none; }
-.ide-cmd-input {
-  width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: var(--fs-sm);
-  background: var(--bg-input); color: var(--text);
-  border: 0; border-bottom: 1px solid var(--border); outline: none;
-}
+.ide-cmd-input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: var(--fs-sm); background: var(--bg-input); color: var(--text); border: 0; border-bottom: 1px solid var(--border); outline: none; }
 .ide-cmd-list { max-height: 320px; overflow: auto; }
 /* VS Code 的 quick input 列表行高 22px（不是 30px 的网页列表） */
-.ide-cmd-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  height: 22px; padding: 0 12px; font-size: var(--fs-sm); color: var(--text); cursor: pointer;
-}
+.ide-cmd-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 22px; padding: 0 12px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; }
 .ide-cmd-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-cmd-key { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); font-family: var(--mono); }
 .ide-cmd-item.active, .ide-cmd-item:hover { background: var(--bg-active); }
-
 /* 信息浮层（从 VS Code 导入时展示） */
-.ide-info {
-  position: absolute; inset: 0; z-index: var(--z-modal); display: grid; place-items: center;
-  background: var(--scrim-soft);
-}
+.ide-info { position: absolute; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: var(--scrim-soft); }
 .ide-info.hidden { display: none; }
-.ide-info-card {
-  width: min(560px, 86%); max-height: 76%; display: flex; flex-direction: column;
-  background: var(--bg-side); border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md); box-shadow: var(--shadow);
-}
-.ide-info-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: var(--fw-bold);
-}
+.ide-info-card { width: min(560px, 86%); max-height: 76%; display: flex; flex-direction: column; background: var(--bg-side); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow); }
+.ide-info-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: var(--fw-bold); }
 .ide-info-body { padding: 12px 16px; overflow: auto; font-size: var(--fs-sm); }
 .ide-info-body h4 { margin: 12px 0 6px; font-size: var(--fs-sm); }
 .ide-info-body ul { margin: 0; padding-left: 18px; }
 .ide-info-body li { margin: 2px 0; color: var(--text-dim); }
 .ide-info-body .hint { color: var(--text-dim); font-size: var(--fs-sm); }
-
 /* 树内联输入框（重命名 / 新建）：VS Code 就在树里改，不弹系统 prompt */
-.ide-inline-input {
-  flex: 1; min-width: 0; height: 20px; padding: 0 4px;
-  background: var(--bg-input); color: var(--text);
-  border: 1px solid var(--accent); border-radius: var(--radius-xs);
-  font: inherit; outline: none;
-}
+.ide-inline-input { flex: 1; min-width: 0; height: 20px; padding: 0 4px; background: var(--bg-input); color: var(--text); border: 1px solid var(--accent); border-radius: var(--radius-xs); font: inherit; outline: none; }
 /* 确认浮层（替换原生 confirm） */
 .ide-confirm-text { margin: 0 0 14px; color: var(--text); font-size: var(--fs-sm); line-height: var(--lh); }
 .ide-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.ide-btn {
-  padding: 6px 14px; border: 1px solid var(--border); border-radius: var(--radius-xs);
-  background: var(--bg-hover); color: var(--text); font-size: var(--fs-sm);
-}
+.ide-btn { padding: 6px 14px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text); font-size: var(--fs-sm); }
 .ide-btn:hover { background: var(--bg-active); }
 .ide-btn.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
 .ide-btn.danger:hover { filter: brightness(1.08); }
-
 /* ============================================================
    内置终端（ConPTY + xterm.js）：编辑器下方的面板
    ============================================================ */
-.ide-term {
-  display: flex; flex-direction: column; flex: 0 0 auto;
-  height: 240px; min-height: 90px;
-  background: var(--ide-editor-bg); border-top: 1px solid var(--border);
-}
+.ide-term { display: flex; flex-direction: column; flex: 0 0 auto; height: 240px; min-height: 90px; background: var(--ide-editor-bg); border-top: 1px solid var(--border); }
 .ide-term.hidden { display: none; }
-.ide-term-resizer {
-  flex: 0 0 auto; height: 5px; cursor: row-resize;
-  background: transparent; transition: background var(--t-fast);
-}
+.ide-term-resizer { flex: 0 0 auto; height: 5px; cursor: row-resize; background: transparent; transition: background var(--t-fast); }
 .ide-term-resizer.hidden { display: none; }
 .ide-term-resizer:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 /* 终端页签栏：26px、方角、激活态左侧 1px 竖条（VS Code terminal-tab-activeBorder） */
-.ide-term-tabsbar {
-  flex: 0 0 auto; display: flex; align-items: center;
-  height: 26px;
-  background: var(--ide-tab-bg);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-.ide-term-tabs {
-  flex: 1; min-width: 0; display: flex; height: 26px;
-  overflow-x: auto; scrollbar-width: none;
-}
+.ide-term-tabsbar { flex: 0 0 auto; display: flex; align-items: center; height: 26px; background: var(--ide-tab-bg); border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.ide-term-tabs { flex: 1; min-width: 0; display: flex; height: 26px; overflow-x: auto; scrollbar-width: none; }
 .ide-term-tabs::-webkit-scrollbar { display: none; }
-.ide-term-tab {
-  position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px;
-  height: 26px; max-width: 220px; padding: 0 8px 0 10px;
-  color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; white-space: nowrap;
-}
+.ide-term-tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 220px; padding: 0 8px 0 10px; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
 .ide-term-tab:hover { background: var(--bg-hover); color: var(--text); }
 .ide-term-tab.active { color: var(--text); background: var(--bg); }
-.ide-term-tab.active::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0;
-  width: 1px; background: var(--accent);
-}
+.ide-term-tab.active::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--accent); }
 .ide-term-tab-ic { flex: none; display: inline-flex; }
 .ide-term-tab-ic .ic { width: 14px; height: 14px; }
 .ide-term-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ide-term-tab-x {
-  flex: none; width: 14px; height: 14px; display: grid; place-items: center;
-  border-radius: var(--radius-xs); font-size: var(--fs-2xs); opacity: 0;
-}
+.ide-term-tab-x { flex: none; width: 14px; height: 14px; display: grid; place-items: center; border-radius: var(--radius-xs); font-size: var(--fs-2xs); opacity: 0; }
 .ide-term-tab:hover .ide-term-tab-x,
 .ide-term-tab.active .ide-term-tab-x { opacity: .7; }
 .ide-term-tab-x:hover { opacity: 1; background: var(--bg-hover); }
-.ide-term-tab-input {
-  width: 110px; height: 18px; padding: 0 4px; box-sizing: border-box;
-  background: var(--bg-input); color: var(--text);
-  border: 1px solid var(--accent); border-radius: var(--radius-xs);
-  font: inherit; font-size: var(--fs-xs); outline: none;
-}
+.ide-term-tab-input { width: 110px; height: 18px; padding: 0 4px; box-sizing: border-box; background: var(--bg-input); color: var(--text); border: 1px solid var(--accent); border-radius: var(--radius-xs); font: inherit; font-size: var(--fs-xs); outline: none; }
 .ide-term-actions { flex: none; display: flex; gap: 2px; padding: 0 6px; }
 .ide-term-actions .ico-btn { width: 20px; height: 20px; font-size: var(--fs-xs); line-height: 1; }
 .ide-term-actions .ico-btn:disabled { opacity: .35; cursor: default; }
@@ -1022,44 +571,22 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-term-pane.hidden { display: none; }
 .ide-term-host .xterm { height: 100%; }
 .ide-term-host .xterm-viewport { background: transparent !important; }
-.ide-term-hint {
-  flex: 0 0 auto; padding: 6px 10px; font-size: var(--fs-xs); color: var(--text-dim);
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
+.ide-term-hint { flex: 0 0 auto; padding: 6px 10px; font-size: var(--fs-xs); color: var(--text-dim); border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .ide-term-hint.hidden { display: none; }
 /* 活动栏里的终端按钮：面板打开时保持高亮（复用 .act-btn.active 的左侧竖条，不铺底色） */
 #ide-term-act.active { color: var(--ide-activity-fg); }
-
 /* ============================================================
    源代码管理（Git 侧栏 + 只读 diff）
    ============================================================ */
 /* 活动栏角标：改动文件数 */
-.act-badge {
-  position: absolute; top: 2px; right: 2px;
-  min-width: 15px; height: 15px; padding: 0 4px;
-  border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent);
-  font-size: var(--fs-2xs); line-height: 15px; text-align: center;
-  pointer-events: none;
-}
+.act-badge { position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 15px; text-align: center; pointer-events: none; }
 .act-badge.hidden { display: none; }
-
 .ide-git { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ide-git-branch {
-  flex: 0 0 auto; padding: 0 10px 6px;
-  font-size: var(--fs-xs); color: var(--text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.ide-git-branch { flex: 0 0 auto; padding: 0 10px 6px; font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-git-files { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 6px; }
 .ide-git-empty { padding: 12px 10px; font-size: var(--fs-xs); color: var(--text-dim); }
-.ide-git-group {
-  padding: 8px 10px 4px; font-size: var(--fs-2xs); letter-spacing: .02em;
-  color: var(--text-dim);
-}
-.ide-git-row {
-  display: flex; align-items: center; gap: 6px;
-  padding: 4px 6px 4px 10px; cursor: pointer;
-  font-size: var(--fs-sm); color: var(--text);
-}
+.ide-git-group { padding: 8px 10px 4px; font-size: var(--fs-2xs); letter-spacing: .02em; color: var(--text-dim); }
+.ide-git-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; cursor: pointer; font-size: var(--fs-sm); color: var(--text); }
 .ide-git-row:hover { background: var(--bg-hover); }
 .ide-git-row .nm { flex: 1 1 auto; min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
@@ -1069,243 +596,108 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-git-row .st.a { color: var(--ok); }
 .ide-git-row .st.d { color: var(--danger); }
 .ide-git-row .st.u { color: var(--ok); }
-.ide-git-act {
-  flex: none; width: 18px; height: 18px; padding: 0;
-  border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text-dim); cursor: pointer; opacity: 0;
-  font-size: var(--fs-xs); line-height: 1;
-}
+.ide-git-act { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-dim); cursor: pointer; opacity: 0; font-size: var(--fs-xs); line-height: 1; }
 .ide-git-row:hover .ide-git-act { opacity: 1; }
 .ide-git-act:hover { background: var(--bg); color: var(--text); }
-.ide-git-commit {
-  flex: 0 0 auto; display: grid; gap: 6px; padding: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-.ide-git-msg {
-  width: 100%; min-height: 54px; padding: 6px 8px; resize: vertical;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg); color: var(--text);
-  font: inherit; font-size: var(--fs-sm);
-}
+.ide-git-commit { flex: 0 0 auto; display: grid; gap: 6px; padding: 8px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.ide-git-msg { width: 100%; min-height: 54px; padding: 6px 8px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-sm); }
 .ide-git-msg:focus { outline: none; border-color: var(--accent); }
 .ide-git-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 /* 「AI 审查 / AI 生成」这类次级动作：不抢「提交」主按钮的视觉权重 */
-.ide-git-link {
-  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px;
-  background: transparent; color: var(--text-dim);
-  font-size: var(--fs-xs); cursor: pointer;
-}
+.ide-git-link { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
 .ide-git-link:hover { background: var(--bg-hover); color: var(--text); }
 .ide-git-link:disabled { opacity: .5; cursor: default; }
-
 /* Git 批量操作 / 多选 / 历史撤回 / 分支菜单 */
-.ide-git-bulk {
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-  padding: 4px 8px 6px; font-size: var(--fs-xs); color: var(--text-dim);
-}
+.ide-git-bulk { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 8px 6px; font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-git-bulk label { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
-.ide-git-bulk button {
-  border: 0; border-radius: var(--radius-xs); padding: 2px 6px;
-  background: var(--bg); color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer;
-}
+.ide-git-bulk button { border: 0; border-radius: var(--radius-xs); padding: 2px 6px; background: var(--bg); color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
 .ide-git-bulk button:hover { background: var(--bg-hover); color: var(--text); }
 .ide-git-check, .ide-git-gcheck { flex: none; width: 13px; height: 13px; margin: 0 2px 0 0; }
 .ide-git-group label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ide-git-amend { font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-git-commit-row .acts { flex: none; display: inline-flex; gap: 2px; opacity: 0; }
 .ide-git-commit-row:hover .acts { opacity: 1; }
-.ide-git-hact {
-  border: 0; border-radius: var(--radius-xs); padding: 1px 6px;
-  background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer;
-}
+.ide-git-hact { border: 0; border-radius: var(--radius-xs); padding: 1px 6px; background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer; }
 .ide-git-hact:hover { background: var(--bg); color: var(--text); }
 .ide-git-branch { cursor: pointer; }
 .ide-git-branch:hover { color: var(--text); }
-.ide-git-branch-menu {
-  flex: 0 0 auto; max-height: 240px; overflow: auto; margin: 0 8px 6px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg);
-  box-shadow: 0 6px 20px var(--shadow-lg);
-}
+.ide-git-branch-menu { flex: 0 0 auto; max-height: 240px; overflow: auto; margin: 0 8px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); box-shadow: 0 6px 20px var(--shadow-lg); }
 .ide-git-branch-menu.hidden { display: none; }
-.ide-git-branch-row {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px; font-size: var(--fs-xs);
-}
+.ide-git-branch-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: var(--fs-xs); }
 .ide-git-branch-row:hover { background: var(--bg-hover); }
 .ide-git-branch-row.cur .n { color: var(--accent); }
-.ide-git-branch-row .n {
-  flex: 1 1 auto; min-width: 0; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-git-branch-row .n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-git-branch-row .acts { flex: none; display: inline-flex; gap: 2px; }
-.ide-git-branch-row button {
-  border: 0; border-radius: var(--radius-xs); padding: 1px 6px;
-  background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer;
-}
+.ide-git-branch-row button { border: 0; border-radius: var(--radius-xs); padding: 1px 6px; background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer; }
 .ide-git-branch-row button:hover { background: var(--bg-hover); color: var(--text); }
-
 /* Git 面板：更改 / 历史 / AI 操作 三个页签 */
 .ide-git-tabs { flex: 0 0 auto; display: flex; gap: 2px; padding: 0 8px 6px; }
-.ide-git-tab {
-  flex: 1; padding: 4px 6px; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--text-dim);
-  font: inherit; font-size: var(--fs-xs); cursor: pointer;
-}
+.ide-git-tab { flex: 1; padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .ide-git-tab:hover { background: var(--bg-hover); color: var(--text); }
 .ide-git-tab.active { background: var(--bg-hover); color: var(--text); font-weight: var(--fw-bold); }
 .ide-git-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ide-git-pane.hidden { display: none; }
-.ide-git-commit-row {
-  display: flex; align-items: baseline; gap: 8px; padding: 4px 10px;
-  font-size: var(--fs-xs); cursor: pointer; color: var(--text);
-}
+.ide-git-commit-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 10px; font-size: var(--fs-xs); cursor: pointer; color: var(--text); }
 .ide-git-commit-row:hover { background: var(--bg-hover); }
-.ide-git-commit-row .h {
-  flex: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  color: var(--accent);
-}
-.ide-git-commit-row .s {
-  flex: 1 1 auto; min-width: 0; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-git-commit-row .h { flex: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--accent); }
+.ide-git-commit-row .s { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-git-commit-row .d { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); }
-
 /* 历史面板工具条 + 分支图列。
    图是 git 自己输出的 ASCII，等宽 + pre 才能对齐。 */
-.ide-git-histbar {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-  padding: 4px 10px 6px; font-size: var(--fs-xs); color: var(--text-dim);
-}
+.ide-git-histbar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 4px 10px 6px; font-size: var(--fs-xs); color: var(--text-dim); }
 .ide-git-histbar label { display: inline-flex; align-items: center; gap: 4px; }
 .ide-git-histhint { margin-left: auto; opacity: .8; }
-.ide-git-graph {
-  flex: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  white-space: pre; color: var(--text-dim); opacity: .85; font-size: var(--fs-xs);
-}
+.ide-git-graph { flex: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; color: var(--text-dim); opacity: .85; font-size: var(--fs-xs); }
 .ide-git-files.graph .ide-git-commit-row .d { display: none; }
-.ide-git-refs {
-  display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis;
-  vertical-align: bottom; margin-right: 6px; padding: 0 6px;
-  border: 1px solid var(--border); border-radius: var(--radius-xs);
-  color: var(--text-dim); font-size: var(--fs-2xs);
-}
-.ide-git-branch-head {
-  padding: 6px 10px 2px; font-size: var(--fs-2xs); color: var(--text-dim); letter-spacing: .3px;
-}
+.ide-git-refs { display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; margin-right: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-xs); color: var(--text-dim); font-size: var(--fs-2xs); }
+.ide-git-branch-head { padding: 6px 10px 2px; font-size: var(--fs-2xs); color: var(--text-dim); letter-spacing: .3px; }
 .ide-git-branch-row.tag .n { max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
-.ide-git-op {
-  display: flex; align-items: center; gap: 6px; padding: 4px 10px;
-  font-size: var(--fs-xs); color: var(--text);
-}
+.ide-git-op { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: var(--fs-xs); color: var(--text); }
 .ide-git-op .sub { flex: none; font-weight: var(--fw-bold); }
-.ide-git-op .risk {
-  flex: none; padding: 0 6px; border-radius: var(--radius-xs); font-size: var(--fs-2xs);
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 15%, transparent);
-}
-.ide-git-op .res {
-  flex: 1 1 auto; min-width: 0; color: var(--text-dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-git-op .risk { flex: none; padding: 0 6px; border-radius: var(--radius-xs); font-size: var(--fs-2xs); color: var(--danger); background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.ide-git-op .res { flex: 1 1 auto; min-width: 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ide-git-diff .review-editor { overflow: hidden; }
-
 /* ---------------- 运行和调试 ---------------- */
-.ide-debug {
-  display: flex; flex-direction: column; gap: 8px;
-  height: calc(100% - 34px); overflow: auto; padding: 8px 10px 20px;
-}
+.ide-debug { display: flex; flex-direction: column; gap: 8px; height: calc(100% - 34px); overflow: auto; padding: 8px 10px 20px; }
 .ide-debug-start { display: flex; flex-direction: column; gap: 6px; }
 .ide-debug-start .field-input { height: 28px; font-size: var(--fs-xs); }
 .ide-debug-start .check-row { font-size: var(--fs-xs); }
-.ide-debug-toolbar {
-  display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border);
-  border-radius: var(--radius-sm); background: var(--bg-input);
-}
-.ide-debug-toolbar button {
-  flex: 1; height: 26px; border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text-dim); font-size: var(--fs-sm); cursor: pointer;
-}
+.ide-debug-toolbar { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); }
+.ide-debug-toolbar button { flex: 1; height: 26px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-dim); font-size: var(--fs-sm); cursor: pointer; }
 .ide-debug-toolbar button:hover { background: var(--bg-hover); color: var(--text); }
 .ide-debug-sec { border-top: 1px solid var(--border); padding-top: 6px; }
 .ide-debug-h { color: var(--text-dim); font-size: var(--fs-2xs); letter-spacing: .04em; margin-bottom: 4px; }
 .ide-debug-list { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); }
-.ide-debug-frame, .ide-debug-bp {
-  display: flex; gap: 6px; align-items: center; width: 100%;
-  padding: 4px 6px; border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text); text-align: left; font: inherit; font-size: var(--fs-xs); cursor: pointer;
-}
+.ide-debug-frame, .ide-debug-bp { display: flex; gap: 6px; align-items: center; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); text-align: left; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .ide-debug-frame:hover, .ide-debug-bp:hover { background: var(--bg-hover); }
 .ide-debug-frame.on { background: var(--accent-soft); color: var(--accent); }
-.ide-debug-frame .df-path, .ide-debug-bp .df-path {
-  color: var(--text-dim); font-size: var(--fs-2xs); overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
+.ide-debug-frame .df-path, .ide-debug-bp .df-path { color: var(--text-dim); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-debug-scope { margin: 2px 0 6px; }
 .ide-debug-scope b { display: block; color: var(--text-dim); font-size: var(--fs-2xs); font-weight: var(--fw-medium); margin-bottom: 2px; }
-.ide-debug-var {
-  display: grid; grid-template-columns: minmax(60px, 40%) minmax(0, 1fr);
-  gap: 6px; font-size: var(--fs-xs); padding: 1px 4px;
-}
+.ide-debug-var { display: grid; grid-template-columns: minmax(60px, 40%) minmax(0, 1fr); gap: 6px; font-size: var(--fs-xs); padding: 1px 4px; }
 .ide-debug-var i { font-style: normal; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
 .ide-debug-var span { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-debug-eval { margin-top: 4px; font-size: var(--fs-xs); color: var(--accent); word-break: break-word; }
-.ide-debug-out {
-  margin: 0; max-height: 180px; overflow: auto; padding: 6px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg); color: var(--text-dim);
-  font: var(--fs-2xs)/1.5 var(--font-mono, monospace); white-space: pre-wrap;
-}
-.ide-bp-glyph::before {
-  content: ""; display: block; width: 10px; height: 10px; margin: 4px 0 0 4px;
-  border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 1px var(--scrim-soft);
-}
+.ide-debug-out { margin: 0; max-height: 180px; overflow: auto; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-dim); font: var(--fs-2xs)/1.5 var(--font-mono, monospace); white-space: pre-wrap; }
+.ide-bp-glyph::before { content: ""; display: block; width: 10px; height: 10px; margin: 4px 0 0 4px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 1px var(--scrim-soft); }
 .ide-debug-line { background: rgba(255, 200, 0, .16); }
-
 /* ---------- 文件批注（IDE 侧栏） ---------- */
-.ide-anno-line {
-  background: rgba(255, 214, 0, .12);
-  border-left: 2px solid rgba(214, 168, 0, .85);
-}
-.ide-anno-file {
-  padding: 6px 10px;
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-  border-bottom: 1px dashed var(--border);
-  word-break: break-all;
-}
+.ide-anno-line { background: rgba(255, 214, 0, .12); border-left: 2px solid rgba(214, 168, 0, .85); }
+.ide-anno-file { padding: 6px 10px; font-size: var(--fs-xs); color: var(--text-dim); border-bottom: 1px dashed var(--border); word-break: break-all; }
 .ide-anno-list { flex: 1 1 auto; overflow: auto; padding: 4px 8px 12px; }
-.ide-anno-item {
-  padding: 8px;
-  border-bottom: 1px dashed var(--border);
-  cursor: pointer;
-}
+.ide-anno-item { padding: 8px; border-bottom: 1px dashed var(--border); cursor: pointer; }
 .ide-anno-item:hover { background: var(--bg-hover); }
-.ide-anno-head {
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: var(--fs-2xs); color: var(--text-dim);
-}
-.ide-anno-head button {
-  border: 0; background: transparent; color: var(--text-dim);
-  cursor: pointer; font-size: var(--fs-2xs); padding: 0 2px;
-}
+.ide-anno-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-2xs); color: var(--text-dim); }
+.ide-anno-head button { border: 0; background: transparent; color: var(--text-dim); cursor: pointer; font-size: var(--fs-2xs); padding: 0 2px; }
 .ide-anno-body { font-size: var(--fs-sm); line-height: var(--lh); margin-top: 4px; }
 .ide-anno-quote { margin-top: 4px; font-size: var(--fs-xs); color: var(--text-dim); line-height: var(--lh-snug); }
-
 /* ============================================================
    底部面板（终端 / 问题 / 大纲 / 结果统一页签）
    ------------------------------------------------------------
    #ide-term 与 #ide-intel 的 DOM 与内部逻辑保持原样，
    这里只负责外层页签栏、显隐与面板头的去重。
    ============================================================ */
-
-.ide-bottom {
-  flex: 0 0 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-}
+.ide-bottom { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); border-top: 1px solid var(--border); }
 .ide-bottom.hidden { display: none; }
 /* 双击面板标题栏最大化：编辑区让位，面板填满主区域 */
 .ide-main.max-panel .ide-editors,
@@ -1317,111 +709,43 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-bottom.max .ide-bottom-body { flex: 1 1 auto; min-height: 0; }
 .ide-bottom.max .ide-term,
 .ide-bottom.max .ide-intel { height: auto; flex: 1 1 auto; }
-
 /* 面板页签：VS Code 的 composite bar 是 35px 方角、11px 标签，
    激活态只加一条 1px 下边框（panelTitle.activeBorder），不用胶囊底色。 */
-.ide-bottom-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  height: 35px;
-  padding: 0 8px;
-  background: var(--ide-tab-bg);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-.ide-bottom-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 35px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-family: var(--font);
-  font-size: var(--fs-2xs);
-  cursor: pointer;
-}
+.ide-bottom-head { flex: 0 0 auto; display: flex; align-items: center; gap: 0; height: 35px; padding: 0 8px; background: var(--ide-tab-bg); border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.ide-bottom-tab { display: inline-flex; align-items: center; gap: 6px; height: 35px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--text-dim); font-family: var(--font); font-size: var(--fs-2xs); cursor: pointer; }
 .ide-bottom-tab:hover { color: var(--text); background: var(--bg-hover); }
-.ide-bottom-tab.active {
-  color: var(--text); background: transparent;
-  box-shadow: inset 0 -1px 0 var(--accent);
-}
+.ide-bottom-tab.active { color: var(--text); background: transparent; box-shadow: inset 0 -1px 0 var(--accent); }
 .ide-bottom-tab.hidden { display: none; }
 .ide-bottom-tab .ic { width: 16px; height: 16px; }
 .ide-bottom-count { opacity: .65; }
 .ide-bottom-spacer { flex: 1; }
-
 .ide-bottom-body { display: flex; flex-direction: column; min-height: 0; }
 /* 页签栏已经说明是哪个面板，内部标题不再重复 */
 #ide-bottom .ide-term { border-top: 0; }
-
 /* ---------------- 开发工具状态（扩展管理的最小形态） ---------------- */
-.ide-tools-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 6px 8px 10px;
-}
-.ide-tool-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 7px 6px;
-  border-radius: 5px;
-}
+.ide-tools-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 8px 10px; }
+.ide-tool-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 6px; border-radius: 5px; }
 .ide-tool-row:hover { background: var(--bg-hover); }
-.ide-tool-dot {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  margin-top: 5px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  opacity: .55;
-}
+.ide-tool-dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--text-dim); opacity: .55; }
 .ide-tool-dot.ok { background: var(--ok, #3fb950); opacity: 1; }
 .ide-tool-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ide-tool-name { color: var(--text); font-size: var(--fs-2xs); }
-.ide-tool-sub {
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.ide-tools-note {
-  flex: 0 0 auto;
-  padding: 9px 12px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  line-height: 1.6;
-}
+.ide-tool-sub { color: var(--text-dim); font-size: var(--fs-2xs); line-height: 1.45; overflow-wrap: anywhere; }
+.ide-tools-note { flex: 0 0 auto; padding: 9px 12px 12px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); color: var(--text-dim); font-size: var(--fs-2xs); line-height: 1.6; }
 #ide-bottom .ide-intel { border-top: 0; }
 #ide-bottom .ide-intel-head { display: none; }
-
 /* ============================================================
    2026-11 升级：编辑器优先布局 / 交互反馈 / 命中区
    ============================================================ */
-
 /* 折叠 AI 对话列：实测 1410px 视口下编辑器只有 538px，折叠后对话列只留 44px */
-#main.ide-mode.chat-folded .chat-col {
-  flex: 0 0 44px; width: 44px; max-width: 44px; min-width: 44px;
-}
+#main.ide-mode.chat-folded .chat-col { flex: 0 0 44px; width: 44px; max-width: 44px; min-width: 44px; }
 #main.ide-mode.chat-folded .chat-col > *:not(#ide-chat-open) { display: none !important; }
 #main.ide-mode.chat-folded #ide-resizer { display: none; }
-.ide-chat-open {
-  display: none; flex: none; width: 100%; height: 44px; padding: 0;
-  align-items: center; justify-content: center;
-  border: 0; background: transparent; color: var(--text-dim); cursor: pointer;
-}
+.ide-chat-open { display: none; flex: none; width: 100%; height: 44px; padding: 0; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--text-dim); cursor: pointer; }
 .ide-chat-open:hover { background: var(--bg-hover); color: var(--text); }
 .ide-chat-open:active { background: var(--bg-active); }
 .ide-chat-open .ic { width: 20px; height: 20px; }
 #main.ide-mode.chat-folded .ide-chat-open { display: flex; }
-
 /* Zen 模式：只留编辑区（对应 VS Code 的 Ctrl+K Z） */
 body.ide-zen .ide-activity,
 body.ide-zen .ide-sides,
@@ -1433,7 +757,6 @@ body.ide-zen #ide-bottom,
 body.ide-zen .ide-chat-open { display: none !important; }
 body.ide-zen .ide-main { flex: 1 1 auto; }
 body.ide-zen #main.ide-mode { padding-right: 0 !important; }
-
 /* 按下 / 键盘焦点：IDE 内高频控件统一反馈 */
 #ide-panel .act-btn:active,
 #ide-panel .ide-tab:active,
@@ -1442,13 +765,8 @@ body.ide-zen #main.ide-mode { padding-right: 0 !important; }
 #ide-panel .act-btn:focus-visible,
 #ide-panel .ico-btn:focus-visible,
 #ide-panel .ide-btn:focus-visible,
-#ide-panel .ide-crumb:focus-visible {
-  outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm);
-}
+#ide-panel .ide-crumb:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm); }
 #ide-panel .ide-tab:focus-visible,
-#ide-panel .ide-row:focus-visible {
-  box-shadow: none; outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 0;
-}
-
+#ide-panel .ide-row:focus-visible { box-shadow: none; outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 0; }
 /* 折叠按钮的开启态：与活动栏的 2px 竖条呼应，用强调色而不是整块实底 */
 #ide-panel .ico-btn.on { color: var(--accent); background: var(--accent-soft); }

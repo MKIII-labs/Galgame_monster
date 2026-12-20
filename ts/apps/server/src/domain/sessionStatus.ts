@@ -4,21 +4,16 @@
  * 只存内存（进程重启即清空）；变化时通过常驻推送总线发 session_pending。
  */
 import * as eventsBus from "./eventsBus.ts";
-
 type Dict = Record<string, unknown>;
-
 export const KINDS = ["approval", "ask"];
 export const TTL = 15 * 60;
-
 interface Pending {
   kind: string;
   n: number;
   at: number;
   text: string;
 }
-
 const PENDING = new Map<string, Pending>();
-
 function publish(sid: string, kind: string, n: number, text = "", at = 0): void {
   const obj: Dict = {
     type: "session_pending", sid, kind: n ? kind : "", count: n,
@@ -31,7 +26,6 @@ function publish(sid: string, kind: string, n: number, text = "", at = 0): void 
     /* 推送失败不影响主流程 */
   }
 }
-
 /** 登记一个待处理交互（同一会话同类会累加计数）。 */
 export function mark(sid: unknown, kind: string, text = ""): void {
   const s = String(sid ?? "").trim();
@@ -55,7 +49,6 @@ export function mark(sid: unknown, kind: string, text = ""): void {
   }
   publish(s, kind, n, summary, at);
 }
-
 /** 消掉一个待处理交互；kind 不匹配时不动（避免清错另一类）。 */
 export function clear(sid: unknown, kind: string | null = null): void {
   const s = String(sid ?? "").trim();
@@ -77,7 +70,6 @@ export function clear(sid: unknown, kind: string | null = null): void {
   }
   publish(s, outKind, n, text, at);
 }
-
 /** 一轮结束 / 中断：无论还剩几个，全部清掉。 */
 export function drop(sid: unknown): void {
   const s = String(sid ?? "").trim();
@@ -85,7 +77,6 @@ export function drop(sid: unknown): void {
   if (!PENDING.delete(s)) return;
   publish(s, "", 0);
 }
-
 /** 给等待中的交互续期（不改变计数）。 */
 export function refresh(sid: unknown, kind: string | null = null): void {
   const s = String(sid ?? "").trim();
@@ -94,7 +85,6 @@ export function refresh(sid: unknown, kind: string | null = null): void {
   if (!cur || (kind && cur.kind !== kind)) return;
   cur.at = Date.now() / 1000;
 }
-
 /** 当前所有待处理会话：{sid: kind}（顺便淘汰陈旧记录）。 */
 export function snapshot(): Record<string, string> {
   const now = Date.now() / 1000;
@@ -107,7 +97,6 @@ export function snapshot(): Record<string, string> {
   }
   return out;
 }
-
 export function reset(): void {
   PENDING.clear();
 }

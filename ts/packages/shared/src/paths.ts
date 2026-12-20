@@ -6,14 +6,11 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-
 const DEFAULT_ROOT = resolve(import.meta.dir, "../../../..");
-
 export const ROOT: string = resolve(process.env.GM_ROOT || DEFAULT_ROOT);
 export const WEB_DIR = resolve(ROOT, "web");
 export const DATA_DIR: string = resolve(process.env.GM_DATA_DIR || resolve(ROOT, "data"));
 export const RESOURCES_DIR = resolve(ROOT, "resources");
-
 export const CONFIG_FILE = resolve(DATA_DIR, "config.json");
 export const PROFILE_FILE = resolve(DATA_DIR, "user_profile.json");
 export const CURRENT_FILE = resolve(DATA_DIR, "current_session.json");
@@ -23,7 +20,6 @@ export const INDEX_FILE = resolve(SESSIONS_ROOT, "index.json");
 export const NOTES_DIR = resolve(DATA_DIR, "notes");
 export const KB_DIR = resolve(DATA_DIR, "knowledge");
 export const KB_INDEX = resolve(KB_DIR, "index.json");
-
 /** 版本唯一源：仓库根目录 version.json（读不到时用兜底值）。 */
 function readAppVersion(): string {
   // GM_ROOT 可能指向测试 / 打包数据目录；再回退到代码所在仓库根。
@@ -38,5 +34,4 @@ function readAppVersion(): string {
   }
   return "3.9.8";
 }
-
 export const APP_VERSION = readAppVersion();

@@ -1,22 +1,17 @@
 'use strict';
-
 /* ============================================================
    输入框增强（L1 交互 + L2 AI 按需）
-
    L1（纯本地，< 10ms，不调模型）：
      清空按钮 / 实时反馈（字符数·提示）/ 历史补全 /
      `/` 指令菜单 / `#` 上下文引用 / 快捷键 /
      焦点管理 / 粘贴优化 / 无障碍（role+aria+纯键盘可达）
-
    L2（按需触发，走模型，见 improveInput）：
      AI 优化输入：润色 / 精简 / 扩写 / 翻译 / 深度具体化 → POST /api/compose
    ============================================================ */
-
 const CMP_HISTORY_KEY = 'composer_history_v1';
 const CMP_HISTORY_MAX = 50;
 const CMP_POP_MAX = 6;
 const CMP_LONG_TEXT = 5000;        // 超过此字数提示「内容较长」
-
 // 触屏 / 无精确指针：手机、平板等「主输入是手指」的设备。
 // 只看媒体查询，不用 maxTouchPoints：带触屏的 Windows 笔电也会报触摸点，
 // 但它们有键盘，Enter 提示仍然有用。
@@ -27,10 +22,8 @@ function isTouchUI() {
     return false;
   }
 }
-
 // `/` 指令表：kind=local 本地立即执行；kind=ai 交给 AI 处理；group 只用于面板分组
-const CMP_COMMANDS = [
-  { cmd: '/clear',     desc: '清空输入框',              kind: 'local', group: '会话' },
+const CMP_COMMANDS = [{ cmd: '/clear',     desc: '清空输入框',              kind: 'local', group: '会话' },
   { cmd: '/new',       desc: '新建会话',                kind: 'local', group: '会话' },
   { cmd: '/compress',  desc: '压缩较早的历史对话',      kind: 'local', group: '会话' },
   { cmd: '/kb',        desc: '打开知识库 / 记忆图谱',   kind: 'local', group: '视图' },
@@ -41,9 +34,7 @@ const CMP_COMMANDS = [
   { cmd: '/spec',      desc: 'AI 改成规格（目标/范围/边界/验收）', kind: 'ai', action: 'spec', group: 'AI' },
   { cmd: '/shorten',   desc: 'AI 精简当前输入',         kind: 'ai', action: 'shorten', group: 'AI' },
   { cmd: '/expand',    desc: 'AI 扩写当前输入',         kind: 'ai', action: 'expand', group: 'AI' },
-  { cmd: '/translate', desc: 'AI 翻译当前输入（如 /translate 英文）', kind: 'ai', action: 'translate', group: 'AI' },
-];
-
+  { cmd: '/translate', desc: 'AI 翻译当前输入（如 /translate 英文）', kind: 'ai', action: 'translate', group: 'AI' }, ];
 let _popOpen = false;
 let _popItems = [];
 let _popIndex = -1;
@@ -55,15 +46,12 @@ let _refNotes = [];        // `#` 笔记库条目：{ path, title }
 let _refKnowledgeLoading = false;
 let _refKnowledgeKey = ''; // 会话 id：切会话要重新拉当前会话的记忆条目
 let _refKnowledgeAt = 0;   // 上次拉取时间：超过 30s 允许刷新，新建的知识条目不用重开页面
-
 function cmpInput() { return $('#input'); }
-
 /* ---------- 历史记录（localStorage） ---------- */
 function cmpHistory() {
   try { return JSON.parse(localStorage.getItem(CMP_HISTORY_KEY) || '[]') || []; }
   catch (e) { return []; }
 }
-
 function cmpRemember(text) {
   const t = (text || '').trim();
   if (!t || t.length < 2) return;
@@ -72,24 +60,20 @@ function cmpRemember(text) {
   if (h.length > CMP_HISTORY_MAX) h = h.slice(0, CMP_HISTORY_MAX);
   try { localStorage.setItem(CMP_HISTORY_KEY, JSON.stringify(h)); } catch (e) { /* 忽略 */ }
 }
-
 /* ---------- 输入历史导航 ----------
    ↑ 逐条往旧、↓ 逐条往新；翻过最新时恢复开始浏览前的草稿。
    只在「空框 / 光标在开头 / 正在浏览」时接管 ↑，避免抢走多行编辑的光标移动；
    ↓ 只在浏览状态下接管。输入法组词与补全菜单展开时由调用方先行拦截。 */
 let _cmpHistIdx = -1;        // -1 = 不在历史浏览中
 let _cmpHistDraft = '';      // 开始浏览前的草稿
-
 function cmpHistoryReset() {
   _cmpHistIdx = -1;
   _cmpHistDraft = '';
 }
-
 function cmpAfterHistory(inp) {
   autoGrow(); cmpUpdateHint(); cmpUpdateClear();
   try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { /* 忽略 */ }
 }
-
 function cmpHistoryNav(step) {          // step: -1 = 更旧，+1 = 更新
   const inp = cmpInput();
   if (!inp) return false;
@@ -116,7 +100,6 @@ function cmpHistoryNav(step) {          // step: -1 = 更旧，+1 = 更新
   cmpAfterHistory(inp);
   return true;
 }
-
 /* ---------- `#` 引用源（记忆条目 + 沙箱文件） ---------- */
 /* 知识类引用源统一走 /api/knowledge/search：一次拿回知识库条目 / 笔记 / 当前会话记忆节点 */
 function refreshRefKnowledge() {
@@ -125,8 +108,7 @@ function refreshRefKnowledge() {
   if (sid === _refKnowledgeKey && _refKnowledgeAt && Date.now() - _refKnowledgeAt < 30000) return;
   _refKnowledgeLoading = true;
   api('/api/knowledge/search', {
-    q: '', list: true, limit: 500, session_id: sid,
-    types: ['kb_node', 'note', 'session_node'],
+    q: '', list: true, limit: 500, session_id: sid, types: ['kb_node', 'note', 'session_node'],
   }).then((r) => {
     if (sid !== String(state.sessions.current || '')) return;   // 期间切了会话，丢弃旧结果
     const list = (r && r.ok && r.items) || [];
@@ -147,9 +129,7 @@ function refreshRefKnowledge() {
     _refNotes = notes;
     _refNodes = nodes;
   }).catch(() => {
-    if (sid === String(state.sessions.current || '')) {
-      _refDocs = []; _refNotes = []; _refNodes = [];
-    }
+    if (sid === String(state.sessions.current || '')) _refDocs = []; _refNotes = []; _refNodes = [];
   }).then(() => {
     _refKnowledgeLoading = false;
     _refKnowledgeKey = sid;
@@ -157,23 +137,19 @@ function refreshRefKnowledge() {
     if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
   });
 }
-
 // 沙箱树 → 扁平相对路径列表（目录不出现，只列文件；最多 4 层，与后端 tree 的 max_depth 对齐）
 function cmpFlattenTree(nodes, prefix, depth) {
   const out = [];
   (nodes || []).forEach((n) => {
     const p = prefix ? (prefix + '/' + n.name) : n.name;
     if (n.dir) {
-      if (depth < 4 && n.children && n.children.length) {
-        out.push.apply(out, cmpFlattenTree(n.children, p, depth + 1));
-      }
+      if (depth < 4 && n.children && n.children.length) out.push.apply(out, cmpFlattenTree(n.children, p, depth + 1));
     } else {
       out.push(p);
     }
   });
   return out;
 }
-
 async function refreshRefFiles(s, key) {
   if (!s || !s.sandbox) { _refFiles = []; return; }
   try {
@@ -183,29 +159,25 @@ async function refreshRefFiles(s, key) {
   } catch (e) { _refFiles = []; }
   if (_popOpen) cmpDetect();
 }
-
 function ensureRefSources() {
   const s = (typeof curSession === 'function') ? curSession() : null;
   const key = String(state.sessions.current || '') + '|' + String((s && s.sandbox) || '');
   if (key !== _refFilesKey) { _refFilesKey = key; refreshRefFiles(s, key); }
   refreshRefKnowledge();
 }
-
 /* ---------- `#` 引用 chip：输入框上方可单独移除 ---------- */
 const CMP_REF_ICONS = {
   file: 'note', folder: 'folder', code: 'code', terminal: 'terminal',
   git: 'branch', doc: 'book', memory: 'brain', chat: 'chat', note: 'notebook',
   problems: 'alert', rule: 'check-square', workspace: 'search',
 };
-
 function cmpRefLabel(r) {
   if (!r) return '';
   if (r.label) return r.label;
   switch (r.type) {
     case 'file': return String(r.path || '');
     case 'folder': return String(r.path || '') + '/';
-    case 'code':
-      return String(r.path || '选中代码') + (r.start ? ':' + r.start + '-' + r.end : '');
+    case 'code': return String(r.path || '选中代码') + (r.start ? ':' + r.start + '-' + r.end : '');
     case 'terminal': return '终端输出';
     case 'git': return '未提交改动';
     case 'doc': return String(r.title || '知识库条目');
@@ -218,15 +190,13 @@ function cmpRefLabel(r) {
     default: return String(r.type || '引用');
   }
 }
-
 function addCtxRef(ref) {
   if (!ref || !ref.type) return false;
   state.pendingRefs = state.pendingRefs || [];
   const key = [ref.type, ref.path || '', ref.start || '', ref.sid || '',
     ref.id || ref.node || '', ref.title || ''].join('|');
   // 终端 / Git 是「当前快照」，允许重复（内容可能已经变了）
-  if (ref.type !== 'terminal' && ref.type !== 'git'
-      && state.pendingRefs.some((x) => x.__key === key)) {
+  if (ref.type !== 'terminal' && ref.type !== 'git' && state.pendingRefs.some((x) => x.__key === key)) {
     toast('已经在引用里了');
     return false;
   }
@@ -235,18 +205,15 @@ function addCtxRef(ref) {
   renderRefBar();
   return true;
 }
-
 function removeCtxRef(index) {
   state.pendingRefs = (state.pendingRefs || []).filter((_, i) => i !== index);
   renderRefBar();
 }
-
 function clearCtxRefs() {
   if (!(state.pendingRefs || []).length) return;
   state.pendingRefs = [];
   renderRefBar();
 }
-
 function renderRefBar() {
   const bar = $('#ref-bar');
   if (!bar) return;
@@ -270,19 +237,16 @@ function renderRefBar() {
     bar.appendChild(chip);
   });
 }
-
 /* 发送时只带定位信息（终端 / 选区带一份快照文本），正文由服务端现取 */
 function cmpRefPayload() {
   return (state.pendingRefs || []).map((r) => {
     const out = {};
-    ['type', 'path', 'page', 'start', 'end', 'text', 'sid', 'id',
-      'kb', 'node', 'title'].forEach((k) => {
+    ['type', 'path', 'page', 'start', 'end', 'text', 'sid', 'id', 'kb', 'node', 'title'].forEach((k) => {
       if (r[k] != null && r[k] !== '') out[k] = r[k];
     });
     return out;
   });
 }
-
 /* 深改的最小上下文：当前沙箱 + 当前文件 / 选区 + 已挂 # 引用（只传定位与短节选，不传整段会话）。 */
 function cmpDeepContext() {
   const s = (typeof curSession === 'function' ? curSession() : null) || {};
@@ -302,48 +266,30 @@ function cmpDeepContext() {
   });
   ((typeof state !== 'undefined' && state.pendingDocs) || []).slice(0, 4).forEach((d) => {
     attachments.push({
-      kind: 'doc',
-      name: String((d && d.name) || '附件'),
-      mime: String((d && d.mime) || ''),
-      size: Number((d && d.size) || 0),
+      kind: 'doc', name: String((d && d.name) || '附件'), mime: String((d && d.mime) || ''), size: Number((d && d.size) || 0),
     });
   });
   return {
-    sandbox: String(s.sandbox || ''),
-    mode: String((typeof state !== 'undefined' && state.uiMode) || ''),
-    active_file: active,
-    selection,
-    attachments: attachments.slice(0, 6),
+    sandbox: String(s.sandbox || ''), mode: String((typeof state !== 'undefined' && state.uiMode) || ''),
+    active_file: active, selection, attachments: attachments.slice(0, 6),
     refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
-      type: String(r.type || ''),
-      path: String(r.path || ''),
-      start: Number(r.start) || 0,
-      end: Number(r.end) || 0,
-      title: String(r.title || ''),
-      label: cmpRefLabel(r),
-      text: String(r.text || '').slice(0, 400),
+      type: String(r.type || ''), path: String(r.path || ''), start: Number(r.start) || 0, end: Number(r.end) || 0,
+      title: String(r.title || ''), label: cmpRefLabel(r), text: String(r.text || '').slice(0, 400),
     })),
   };
 }
-
 /* 轻改的最小上下文：只在出现「这个 / 那个 / 它」时带当前文件与已挂引用，
    用来把指代落到具体对象；不带附件、选区正文与仓库信号，保持轻量。 */
 function cmpLightContext() {
   const active = (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideOpen)
     ? String(state.ideOpen) : '';
   return {
-    active_file: active,
-    refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
-      type: String(r.type || ''),
-      path: String(r.path || ''),
-      start: Number(r.start) || 0,
-      end: Number(r.end) || 0,
-      title: String(r.title || ''),
-      label: cmpRefLabel(r),
+    active_file: active, refs: (state.pendingRefs || []).slice(0, 8).map((r) => ({
+      type: String(r.type || ''), path: String(r.path || ''), start: Number(r.start) || 0, end: Number(r.end) || 0,
+      title: String(r.title || ''), label: cmpRefLabel(r),
     })),
   };
 }
-
 /* ---------- 发送前预检（非阻塞：只提示缺什么，不拦发送） ----------
    目标：让用户的输入更容易被 AI 一次听懂。只做两件事：
    ① 输入停顿时判断「AI 会不会理解错」（指代 / 上下文 / 期望产出 / 多任务 / 约束）；
@@ -363,7 +309,6 @@ const PRECHECK_IDLE = 900;        // 停止输入这么久就检查
 const PRECHECK_MAX_WAIT = 2200;   // 连续打字时最多憋这么久也要检查一次
 const PRECHECK_MIN_GAP = 2000;    // 两次真实请求的最小间隔
 const PRECHECK_SEEN_MAX = 30;
-
 function cmpClearPrecheck() {
   _precheckGaps = [];
   _precheckExample = '';
@@ -371,7 +316,6 @@ function cmpClearPrecheck() {
   _precheckFor = '';
   _precheckFirstAt = 0;
 }
-
 /* 建议是否还对得上当前文本：
    完全一致 → 用；检查完之后又接着打字（被检查的那段是当前文本前缀）→ 仍然用。
    以前只认完全一致，于是「预检跑完了但用户还在打字」= 结果被扔掉、永远看不到提示。 */
@@ -380,13 +324,11 @@ function cmpPrecheckMatches(cur) {
   if (cur === _precheckFor) return true;
   return cur.length > _precheckFor.length && cur.indexOf(_precheckFor) === 0;
 }
-
 function _precheckApply(r) {
   _precheckGaps = (r.gaps || []).slice(0, 3);
   _precheckExample = String(r.example || '');
   _precheckRewrite = String(r.rewrite || '');
 }
-
 async function _precheckRun(text) {
   const cached = _precheckSeen.get(text);
   if (cached) {
@@ -420,7 +362,6 @@ async function _precheckRun(text) {
     cmpUpdateHint();
   }
 }
-
 function cmpSchedulePrecheck() {
   clearTimeout(_precheckTimer);
   const inp = cmpInput();
@@ -443,17 +384,14 @@ function cmpSchedulePrecheck() {
     _precheckRun(cur);
   }, Math.max(0, due - now));
 }
-
 function cmpPrecheckWanted(text) {
   return !!text && text.length >= 12 && !text.startsWith('/') && _TASK_RE.test(text);
 }
-
 /* ---------- 实时反馈（字符数 / 状态提示） ---------- */
 /* 发送键提示跟快捷键注册表同源：用户改键后，提示文案不再写死 Enter。 */
 function cmpHintSendKey() {
   try {
-    if (typeof hkDef !== 'function' || typeof hkKeysOfDef !== 'function'
-        || typeof hkLabel !== 'function') return 'Enter';
+    if (typeof hkDef !== 'function' || typeof hkKeysOfDef !== 'function' || typeof hkLabel !== 'function') return 'Enter';
     const ov = JSON.parse(localStorage.getItem('hotkeys_v1') || '{}');
     for (const id of ['cmp.sendEnter', 'cmp.send']) {
       const keys = hkKeysOfDef(hkDef(id), ov);
@@ -462,7 +400,6 @@ function cmpHintSendKey() {
   } catch (e) { /* 注册表未加载 / 存储损坏时回退 */ }
   return 'Enter';
 }
-
 /* 生成中把计划进度带进输入区提示：长任务动辄十几分钟，用户不必上翻找计划卡 */
 function cmpPlanProgress() {
   try {
@@ -475,7 +412,6 @@ function cmpPlanProgress() {
     return '';
   }
 }
-
 function cmpUpdateHint() {
   const el = $('#composer-hint');
   const inp = cmpInput();
@@ -494,10 +430,8 @@ function cmpUpdateHint() {
   }
   // 预检建议优先显示：只在「还对得上当前内容」时有效，避免提示过期内容
   if (_precheckGaps.length && cmpPrecheckMatches(inp.value.trim())) {
-    el.innerHTML =
-      '<span class="cmp-line">建议补充：' + _precheckGaps.map(escapeHtml).join(' · ') +
-      ' <button type="button" class="cmp-fix" title="改成 AI 更容易一次做对的指令">改清楚</button></span>' +
-      (_precheckExample
+    el.innerHTML = '<span class="cmp-line">建议补充：' + _precheckGaps.map(escapeHtml).join(' · ') +
+      ' <button type="button" class="cmp-fix" title="改成 AI 更容易一次做对的指令">改清楚</button></span>' + (_precheckExample
         ? '<span class="cmp-line cmp-example">示例：' + escapeHtml(_precheckExample) + '</span>'
         : '');
     el.classList.add('warn');
@@ -525,14 +459,12 @@ function cmpUpdateHint() {
   if (el.textContent !== txt) el.textContent = txt;
   el.classList.toggle('warn', over);
 }
-
 function cmpUpdateClear() {
   const btn = $('#btn-clear-input');
   const inp = cmpInput();
   if (!btn || !inp) return;
   btn.classList.toggle('hidden', !inp.value);
 }
-
 /* ---------- 补全面板 ---------- */
 function cmpClosePop() {
   const pop = $('#composer-pop');
@@ -543,21 +475,17 @@ function cmpClosePop() {
   pop.innerHTML = '';
   if (inp) inp.setAttribute('aria-expanded', 'false');
 }
-
 function cmpRenderPop() {
   const pop = $('#composer-pop');
   const inp = cmpInput();
   if (!pop) return;
   if (!_popItems.length) { cmpClosePop(); return; }
   pop.innerHTML = _popItems.map((it, i) => {
-    if (it.kind === 'group') {
-      return '<div class="cmp-group">' + escapeHtml(it.label) + '</div>';
-    }
+    if (it.kind === 'group') return '<div class="cmp-group">' + escapeHtml(it.label) + '</div>';
     return '<div class="cmp-item' + (i === _popIndex ? ' on' : '') + '" role="option" id="cmp-opt-' + i +
       '" aria-selected="' + (i === _popIndex) + '" data-i="' + i + '">' +
       '<span class="cmp-main">' + escapeHtml(it.label) + '</span>' +
-      (it.hint ? '<span class="cmp-hint">' + escapeHtml(it.hint) + '</span>' : '') +
-    '</div>';
+      (it.hint ? '<span class="cmp-hint">' + escapeHtml(it.hint) + '</span>' : '') + '</div>';
   }).join('');
   pop.classList.remove('hidden');
   _popOpen = true;
@@ -566,7 +494,6 @@ function cmpRenderPop() {
     el.onmousedown = (e) => { e.preventDefault(); cmpAccept(Number(el.dataset.i)); };
   });
 }
-
 // 给条目列表插入分组标题（同一 group 连续出现时只插一次）
 function cmpWithGroups(items) {
   const out = [];
@@ -580,7 +507,6 @@ function cmpWithGroups(items) {
   });
   return out;
 }
-
 function cmpShow(items) {
   _popItems = items;
   _popIndex = -1;
@@ -589,7 +515,6 @@ function cmpShow(items) {
   }
   cmpRenderPop();
 }
-
 // 上下键：跳过分组标题，只在可选条目之间移动
 function cmpMove(dir) {
   const n = _popItems.length;
@@ -600,7 +525,6 @@ function cmpMove(dir) {
   }
   cmpRenderPop();
 }
-
 function cmpAccept(i) {
   if (i < 0 || i >= _popItems.length) return;
   const it = _popItems[i];
@@ -616,7 +540,6 @@ function cmpAccept(i) {
     inp.focus();
   }
 }
-
 /* `#` 菜单条目的统一构造：名称 / 说明 / 额外关键词都能命中 */
 function cmpCtxItem(ref, hint, group, extra) {
   const label = cmpRefLabel(ref);
@@ -625,18 +548,15 @@ function cmpCtxItem(ref, hint, group, extra) {
     search: [label, hint, extra || ''].join(' ').toLowerCase(),
   };
 }
-
 /* 统一上下文菜单（对齐 Trae 的 #）：不依赖文件树的排前面，文件类按需追加 */
 function cmpCtxItems(q) {
   const hit = (s) => !q || String(s || '').toLowerCase().indexOf(q) >= 0;
   const items = [];
-
   if (typeof ideCurrentCodeRef === 'function') {
     const sel = ideCurrentCodeRef();
     if (sel) {
       items.push(cmpCtxItem({ type: 'code', path: sel.path, start: sel.start,
-        end: sel.end, text: sel.text }, '当前编辑器选区', '上下文',
-      'code 代码 选区 selection'));
+        end: sel.end, text: sel.text }, '当前编辑器选区', '上下文', 'code 代码 选区 selection'));
     }
   }
   // 当前文件：Trae / VS Code 的 IDE 助手默认上下文；图片 / PDF 等二进制文件不作为文本上下文
@@ -644,26 +564,19 @@ function cmpCtxItems(q) {
     const bad = (typeof ideIsImage === 'function' && ideIsImage(state.ideOpen))
       || (typeof ideIsPdf === 'function' && ideIsPdf(state.ideOpen));
     if (!bad) {
-      items.push(cmpCtxItem({ type: 'file', path: state.ideOpen }, '当前打开的文件', '上下文',
-        'file 当前文件 current active'));
+      items.push(cmpCtxItem({ type: 'file', path: state.ideOpen }, '当前打开的文件', '上下文', 'file 当前文件 current active'));
     }
   }
   if (typeof ideTermRecentText === 'function' && ideTermRecentText(1)) {
-    items.push(cmpCtxItem({ type: 'terminal' }, '终端最近输出', '上下文',
-      'terminal 终端 输出 console'));
+    items.push(cmpCtxItem({ type: 'terminal' }, '终端最近输出', '上下文', 'terminal 终端 输出 console'));
   }
-  items.push(cmpCtxItem({ type: 'git' }, '当前未提交的 diff', '上下文',
-    'git diff 改动'));
+  items.push(cmpCtxItem({ type: 'git' }, '当前未提交的 diff', '上下文', 'git diff 改动'));
   const probs = (typeof IDE_INTEL !== 'undefined' && IDE_INTEL.items) || [];
   if (probs.length) {
-    items.push(cmpCtxItem({ type: 'problems' }, probs.length + ' 条诊断', '上下文',
-      'problems 问题 诊断'));
+    items.push(cmpCtxItem({ type: 'problems' }, probs.length + ' 条诊断', '上下文', 'problems 问题 诊断'));
   }
-  items.push(cmpCtxItem({ type: 'rule' }, 'AGENTS.md / CLAUDE.md', '上下文',
-    'rule 规则'));
-  items.push(cmpCtxItem({ type: 'workspace' }, '按问题自动召回代码', '上下文',
-    'workspace 全仓 检索'));
-
+  items.push(cmpCtxItem({ type: 'rule' }, 'AGENTS.md / CLAUDE.md', '上下文', 'rule 规则'));
+  items.push(cmpCtxItem({ type: 'workspace' }, '按问题自动召回代码', '上下文', 'workspace 全仓 检索'));
   if (_refFiles.length) {
     const seen = new Set();
     const dirs = [];
@@ -682,45 +595,30 @@ function cmpCtxItems(q) {
       items.push(cmpCtxItem({ type: 'file', path: f }, '文件', '沙箱文件', f));
     });
   }
-  _refDocs
-    .filter((d) => hit(String(d.title || '') + ' ' + String(d.category || '') + ' 知识库 doc'))
-    .slice(0, 12)
-    .forEach((d) => {
-      items.push(cmpCtxItem({ type: 'doc', kb: d.kb, node: d.node, title: d.title },
-        d.category || '知识库', '知识库', d.title));
+  _refDocs.filter((d) => hit(String(d.title || '') + ' ' + String(d.category || '') + ' 知识库 doc'))
+    .slice(0, 12).forEach((d) => {
+      items.push(cmpCtxItem({ type: 'doc', kb: d.kb, node: d.node, title: d.title }, d.category || '知识库', '知识库', d.title));
     });
-  _refNotes
-    .filter((n) => hit(n.title + ' 笔记 note'))
-    .slice(0, 10)
-    .forEach((n) => {
-      items.push(cmpCtxItem({ type: 'note', path: n.path, title: n.title },
-        '笔记', '笔记库', n.title + ' note'));
+  _refNotes.filter((n) => hit(n.title + ' 笔记 note'))
+    .slice(0, 10).forEach((n) => {
+      items.push(cmpCtxItem({ type: 'note', path: n.path, title: n.title }, '笔记', '笔记库', n.title + ' note'));
     });
-  _refNodes
-    .filter((n) => hit(String(n.title || '') + ' 记忆'))
-    .slice(0, 8)
-    .forEach((n) => {
+  _refNodes.filter((n) => hit(String(n.title || '') + ' 记忆'))
+    .slice(0, 8).forEach((n) => {
       items.push(cmpCtxItem({ type: 'memory', id: n.id, title: String(n.title || '') },
         String(n.category || '记忆'), '记忆条目', '记忆'));
     });
-  ((state.sessions && state.sessions.sessions) || [])
-    .filter((s) => s.id !== state.sessions.current && hit(s.title))
-    .slice(0, 6)
-    .forEach((s) => {
-      items.push(cmpCtxItem({ type: 'chat', sid: s.id, title: String(s.title || s.id) },
-        '历史对话', '历史对话', 'chat'));
+  ((state.sessions && state.sessions.sessions) || []).filter((s) => s.id !== state.sessions.current && hit(s.title))
+    .slice(0, 6).forEach((s) => {
+      items.push(cmpCtxItem({ type: 'chat', sid: s.id, title: String(s.title || s.id) }, '历史对话', '历史对话', 'chat'));
     });
-
   if (hit('web 联网 网页 url')) {
-    items.push({ kind: 'hash', label: '#web', insert: '#web ',
-      hint: '本轮强制联网；写成 #web <URL> 直接读该页', group: '联网',
+    items.push({ kind: 'hash', label: '#web', insert: '#web ', hint: '本轮强制联网；写成 #web <URL> 直接读该页', group: '联网',
       search: '#web web 联网 网页 url' });
   }
-
   const out = items.filter((it) => !q || (it.search || '').indexOf(q) >= 0);
   return cmpWithGroups(out.slice(0, 48));
 }
-
 /* 接受一条上下文引用：终端在这里取快照，然后清掉输入框里正在输入的 `#query` */
 function cmpInsertCtx(ref) {
   if (!ref) return;
@@ -732,7 +630,6 @@ function cmpInsertCtx(ref) {
   cmpDropHashQuery();
   addCtxRef(ref);
 }
-
 function cmpDropHashQuery() {
   const inp = cmpInput();
   if (!inp) return;
@@ -746,7 +643,6 @@ function cmpDropHashQuery() {
   autoGrow(); cmpUpdateHint(); cmpUpdateClear();
   inp.focus();
 }
-
 /* ---------- 触发检测 ---------- */
 function cmpDetect() {
   const inp = cmpInput();
@@ -755,17 +651,14 @@ function cmpDetect() {
   const before = inp.value.slice(0, pos);
   const lineStart = before.lastIndexOf('\n') + 1;
   const line = before.slice(lineStart);
-
   // `/` 指令：行首；命令名或说明都能命中
   if (line.startsWith('/')) {
     const q = line.slice(1).toLowerCase();
-    const items = CMP_COMMANDS
-      .filter((c) => !q || c.cmd.slice(1).startsWith(q) || c.desc.toLowerCase().indexOf(q) >= 0)
+    const items = CMP_COMMANDS.filter((c) => !q || c.cmd.slice(1).startsWith(q) || c.desc.toLowerCase().indexOf(q) >= 0)
       .map((c) => ({ kind: 'command', cmd: c.cmd, action: c.action, label: c.cmd, hint: c.desc, group: c.group }));
     cmpShow(cmpWithGroups(items));
     return;
   }
-
   // `#` 上下文菜单（对齐 Trae）：文件 / 文件夹 / 代码 / 文档 / 终端 / Git / 问题 / 网页
   const hash = line.lastIndexOf('#');
   if (hash >= 0 && (hash === 0 || /\s/.test(line[hash - 1]))) {
@@ -778,20 +671,16 @@ function cmpDetect() {
       if (items.length) { cmpShow(items); return; }
     }
   }
-
   // 历史补全：整框非空、单行、前缀匹配
   const v = inp.value.trim();
   if (v.length >= 2 && inp.value.indexOf('\n') < 0) {
     const low = v.toLowerCase();
-    const items = cmpHistory()
-      .filter((h) => h !== v && h.toLowerCase().startsWith(low))
-      .slice(0, CMP_POP_MAX)
-      .map((h) => ({ kind: 'history', label: h, hint: '历史' }));
+    const items = cmpHistory().filter((h) => h !== v && h.toLowerCase().startsWith(low))
+      .slice(0, CMP_POP_MAX).map((h) => ({ kind: 'history', label: h, hint: '历史' }));
     if (items.length) { cmpShow(items); return; }
   }
   cmpClosePop();
 }
-
 /* ---------- `#web` 插入 ---------- */
 function cmpInsertHash(text) {
   const inp = cmpInput();
@@ -807,7 +696,6 @@ function cmpInsertHash(text) {
   autoGrow(); cmpUpdateHint(); cmpUpdateClear();
   inp.focus();
 }
-
 /* ---------- 指令执行 ---------- */
 function cmpCommandArg(cmd) {
   const inp = cmpInput();
@@ -815,14 +703,12 @@ function cmpCommandArg(cmd) {
   const v = inp.value.trim();
   return v.indexOf(cmd) === 0 ? v.slice(cmd.length).trim() : '';
 }
-
 function cmpStripCommand(cmd) {
   const inp = cmpInput();
   if (!inp) return;
   const v = inp.value;
   if (v.trim().indexOf(cmd) === 0) inp.value = v.trim().slice(cmd.length).trim();
 }
-
 function cmpRunCommand(cmd, action) {
   const inp = cmpInput();
   switch (cmd) {
@@ -840,20 +726,17 @@ function cmpRunCommand(cmd, action) {
       improveInput('translate', lang || '英文');
       break;
     }
-    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep':
-      cmpStripCommand(cmd);
+    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep': cmpStripCommand(cmd);
       improveInput(action || cmd.slice(1));
       break;
     default: break;
   }
 }
-
 /* ---------- L2：AI 优化输入 ---------- */
 function cmpSetHint(html) {
   const el = $('#composer-hint');
   if (el) el.innerHTML = html;
 }
-
 /* 反馈埋点：只记事件与规模，不发送任何正文；失败静默，不影响输入。 */
 function cmpComposeFeedback(event, extra) {
   try {
@@ -861,7 +744,6 @@ function cmpComposeFeedback(event, extra) {
     Promise.resolve(api('/api/compose/feedback', payload)).catch(() => {});
   } catch (e) { /* 忽略 */ }
 }
-
 function cmpShowUndo(before, action) {
   const el = $('#composer-hint');
   if (!el) return;
@@ -875,7 +757,6 @@ function cmpShowUndo(before, action) {
     };
   }
 }
-
 /* AI 优化按钮的三态反馈：busy（改中）/ done（改完）/ 空闲。
    done 只在按钮上闪 1.2s，之后自动摘掉；连续点两次时强制重启动画。 */
 function cmpImproveFx(btn, state) {
@@ -893,11 +774,9 @@ function cmpImproveFx(btn, state) {
     btn.classList.remove('busy');
   }
 }
-
 /* 每次润色 / 改写都领一个序号：晚到的旧结果不允许覆盖新内容。
    （连点两次、或等结果时用户改了输入 / 已发送，都靠它丢弃过期结果。） */
 let _improveSeq = 0;
-
 /* 「改清楚」：优先直接用预检返回的 rewrite（不再多调一次模型）；
    没有 rewrite 时退回 polish，让模型按新规则补全。 */
 function cmpApplyPrecheckRewrite() {
@@ -924,14 +803,12 @@ function cmpApplyPrecheckRewrite() {
   }
   inp.focus();
 }
-
 function cmpCloseImproveMenu() {
   const menu = $('#improve-menu');
   const more = $('#btn-improve-more');
   if (menu) menu.classList.add('hidden');
   if (more) more.setAttribute('aria-expanded', 'false');
 }
-
 function cmpToggleImproveMenu(force) {
   const menu = $('#improve-menu');
   const more = $('#btn-improve-more');
@@ -944,15 +821,12 @@ function cmpToggleImproveMenu(force) {
     if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
   }
 }
-
 let _deepPreview = null;
-
 function cmpHideDeepPreview() {
   const box = $('#compose-preview');
   if (box) { box.classList.add('hidden'); box.textContent = ''; }
   _deepPreview = null;
 }
-
 /* 预览展示：把「目标：…；…」拆成小标题 + 要点，避免长句堆成一整段。
    只影响展示；应用时仍使用原始 seg，不改变生成文本。 */
 function cpSplitTop(text, seps) {
@@ -973,7 +847,6 @@ function cpSplitTop(text, seps) {
   if (cur.trim()) out.push(cur.trim());
   return out;
 }
-
 function cpSplitLines(body) {
   const raw = String(body || '').replace(/\r/g, '');
   const items = [];
@@ -993,7 +866,6 @@ function cpSplitLines(body) {
   });
   return out.filter(Boolean);
 }
-
 function cpAppendAnnotated(parent, text) {
   const re = /（(待确认|默认)[^）]*）/g;
   let last = 0;
@@ -1009,7 +881,6 @@ function cpAppendAnnotated(parent, text) {
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
-
 function cpRenderBlock(container, seg) {
   const text = String(seg || '').trim();
   // 「1. 我要完成什么：…」/「目标：…」：取出小标题
@@ -1049,7 +920,6 @@ function cpRenderBlock(container, seg) {
   }
   container.appendChild(wrap);
 }
-
 /* 深度具体化预览：不直接覆盖输入框，先展示检查项 / 依据 / 假设 / 待确认，再决定应用。 */
 function cmpShowDeepPreview(before, data, pass) {
   const box = $('#compose-preview');
@@ -1059,8 +929,7 @@ function cmpShowDeepPreview(before, data, pass) {
   const gaps = Array.isArray(d.gaps) ? d.gaps : [];
   const assumptions = Array.isArray(d.assumptions) ? d.assumptions : [];
   const rubric = (d.rubric && typeof d.rubric === 'object' && !Array.isArray(d.rubric)) ? d.rubric : null;
-  const rubricKeys = ['goal_preserved', 'factual_grounding', 'actionability',
-    'structure', 'voice', 'clarification_fit'];
+  const rubricKeys = ['goal_preserved', 'factual_grounding', 'actionability', 'structure', 'voice', 'clarification_fit'];
   const rubricVals = rubric ? rubricKeys.map((k) => Number(rubric[k]) || 0) : [];
   const warnings = Array.isArray(d.warnings) ? d.warnings : [];
   const facts = Array.isArray(d.facts_used) ? d.facts_used : [];
@@ -1068,7 +937,6 @@ function cmpShowDeepPreview(before, data, pass) {
   const isClarify = style === 'clarify';
   const styleLabel = style === 'trae' ? 'Trae 扩写' : (isClarify ? '需要补充' : '任务单');
   box.textContent = '';
-
   const head = document.createElement('div');
   head.className = 'cp-head';
   const title = document.createElement('span');
@@ -1095,7 +963,6 @@ function cmpShowDeepPreview(before, data, pass) {
     cmpHideDeepPreview(); cmpUpdateHint();
   };
   head.appendChild(title); head.appendChild(styleTag); head.appendChild(score); head.appendChild(close);
-
   const meta = document.createElement('div');
   meta.className = 'cp-meta';
   const bits = [isClarify ? '先补充具体内容与操作方向' : '风格：' + styleLabel];
@@ -1128,7 +995,6 @@ function cmpShowDeepPreview(before, data, pass) {
     chip.textContent = t;
     meta.appendChild(chip);
   });
-
   const text = document.createElement('div');
   text.className = 'cp-text';
   const blocks = [];
@@ -1177,7 +1043,6 @@ function cmpShowDeepPreview(before, data, pass) {
     answer.placeholder = '补充回答（可逐条或合并写），然后点「带补充继续」';
     answer.rows = 3;
   }
-
   const notes = document.createElement('div');
   notes.className = 'cp-notes';
   if (assumptions.length || gaps.length || warnings.length) {
@@ -1204,7 +1069,6 @@ function cmpShowDeepPreview(before, data, pass) {
     row.appendChild(b); row.appendChild(document.createTextNode(String(w)));
     notes.appendChild(row);
   });
-
   const acts = document.createElement('div');
   acts.className = 'cp-actions';
   const apply = document.createElement('button');
@@ -1225,17 +1089,10 @@ function cmpShowDeepPreview(before, data, pass) {
     inp.value = next;
     autoGrow(); cmpUpdateClear(); cmpUpdateHint(); cmpShowUndo(prev, 'deep');
     cmpComposeFeedback('apply', {
-      action: 'deep',
-      style: (_deepPreview.data || {}).style,
-      prompt_version: (_deepPreview.data || {}).prompt_version,
-      pipeline: (_deepPreview.data || {}).pipeline,
-      selected: picked.length,
-      total: blocks.length,
-      pass: _deepPreview.pass,
-      has_facts: Array.isArray((_deepPreview.data || {}).facts_used)
-        && _deepPreview.data.facts_used.length > 0,
-      input_chars: prev.length,
-      output_chars: next.length,
+      action: 'deep', style: (_deepPreview.data || {}).style, prompt_version: (_deepPreview.data || {}).prompt_version,
+      pipeline: (_deepPreview.data || {}).pipeline, selected: picked.length, total: blocks.length, pass: _deepPreview.pass,
+      has_facts: Array.isArray((_deepPreview.data || {}).facts_used) && _deepPreview.data.facts_used.length > 0,
+      input_chars: prev.length, output_chars: next.length,
     });
     cmpClearPrecheck();
     cmpHideDeepPreview();
@@ -1252,10 +1109,7 @@ function cmpShowDeepPreview(before, data, pass) {
       pass: (pass || 1) + 1, input_chars: String(_deepPreview.before || '').length,
     });
     improveInput('deep', '', {
-      refine: true,
-      style: style,
-      base: String((_deepPreview.data || {}).text || ''),
-      pass: (pass || 1) + 1,
+      refine: true, style: style, base: String((_deepPreview.data || {}).text || ''), pass: (pass || 1) + 1,
       before: _deepPreview.before,
     });
   };
@@ -1267,14 +1121,10 @@ function cmpShowDeepPreview(before, data, pass) {
     if (!_deepPreview) return;
     cmpComposeFeedback('switch_style', {
       action: 'deep', style: style, prompt_version: (_deepPreview.data || {}).prompt_version,
-      pipeline: (_deepPreview.data || {}).pipeline,
-      input_chars: String(_deepPreview.before || '').length,
+      pipeline: (_deepPreview.data || {}).pipeline, input_chars: String(_deepPreview.before || '').length,
     });
     improveInput('deep', '', {
-      style: style === 'trae' ? 'task' : 'trae',
-      base: _deepPreview.before,
-      before: _deepPreview.before,
-      pass: 1,
+      style: style === 'trae' ? 'task' : 'trae', base: _deepPreview.before, before: _deepPreview.before, pass: 1,
     });
   };
   const cancel = document.createElement('button');
@@ -1295,8 +1145,7 @@ function cmpShowDeepPreview(before, data, pass) {
       inp.value = String(_deepPreview.before || '') + '\n\n补充回答：\n' + extra;
       autoGrow(); cmpUpdateClear(); cmpUpdateHint();
       cmpComposeFeedback('clarify_answer', {
-        action: 'deep', style: style,
-        pipeline: (_deepPreview.data || {}).pipeline,
+        action: 'deep', style: style, pipeline: (_deepPreview.data || {}).pipeline,
       });
       cmpHideDeepPreview();
       improveInput('deep', '', { before: inp.value });
@@ -1310,8 +1159,7 @@ function cmpShowDeepPreview(before, data, pass) {
     };
     // 信息可能已经在上下文里：允许跳过澄清，直接按 Trae 分段扩写。
     const danger = String((d.decision && d.decision.reason) || '').indexOf('危险') >= 0;
-    const forceBlocked = danger
-      || (d.force_attempted && (d.force_failed || d.force_rewrite === false));
+    const forceBlocked = danger || (d.force_attempted && (d.force_failed || d.force_rewrite === false));
     const skip = document.createElement('button');
     skip.type = 'button';
     skip.className = 'cp-skip';
@@ -1331,17 +1179,11 @@ function cmpShowDeepPreview(before, data, pass) {
           return;
         }
         cmpComposeFeedback('skip_clarify', {
-          action: 'deep', style: style,
-          prompt_version: (_deepPreview.data || {}).prompt_version,
-          pipeline: (_deepPreview.data || {}).pipeline,
-          input_chars: String(_deepPreview.before || '').length,
+          action: 'deep', style: style, prompt_version: (_deepPreview.data || {}).prompt_version,
+          pipeline: (_deepPreview.data || {}).pipeline, input_chars: String(_deepPreview.before || '').length,
         });
         improveInput('deep', '', {
-          style: 'trae',
-          before: _deepPreview.before,
-          pass: 1,
-          forceRewrite: true,
-          keepPreview: true,
+          style: 'trae', before: _deepPreview.before, pass: 1, forceRewrite: true, keepPreview: true,
         });
       };
     }
@@ -1349,7 +1191,6 @@ function cmpShowDeepPreview(before, data, pass) {
   } else {
     acts.appendChild(apply); acts.appendChild(swap); acts.appendChild(refine); acts.appendChild(cancel);
   }
-
   box.appendChild(head); box.appendChild(meta);
   if (!(isClarify && qs.length)) box.appendChild(text);
   if (qbox) box.appendChild(qbox);
@@ -1358,7 +1199,6 @@ function cmpShowDeepPreview(before, data, pass) {
   box.appendChild(acts);
   box.classList.remove('hidden');
 }
-
 async function improveInput(action, targetLang, opts) {
   const o = opts || {};
   const inp = cmpInput();
@@ -1420,12 +1260,9 @@ async function improveInput(action, targetLang, opts) {
     cmpClearPrecheck();
     cmpShowUndo(before, action || 'polish');
     cmpComposeFeedback('apply', {
-      action: action || 'polish', prompt_version: r.prompt_version,
-      input_chars: before.length, output_chars: out.length,
+      action: action || 'polish', prompt_version: r.prompt_version, input_chars: before.length, output_chars: out.length,
     });
-    if (Array.isArray(r.warnings) && r.warnings.length) {
-      toast(r.warnings.slice(0, 2).map(String).join('；'));
-    }
+    if (Array.isArray(r.warnings) && r.warnings.length) toast(r.warnings.slice(0, 2).map(String).join('；'));
     const delta = out.length - before.length;
     const deltaText = delta === 0 ? '字数不变' : (delta > 0 ? '+' + delta + ' 字' : delta + ' 字');
     cmpImproveFx(btn, 'done');
@@ -1458,7 +1295,6 @@ async function improveInput(action, targetLang, opts) {
     }
   }
 }
-
 /* ---------- 键盘（capture：抢在「Enter 发送」之前处理） ---------- */
 function cmpKeydown(e) {
   // 输入法组词期间不抢 Enter / Tab / 方向键，让候选框先处理
@@ -1526,7 +1362,6 @@ function cmpKeydown(e) {
     return;
   }
 }
-
 /* ---------- 粘贴优化 ---------- */
 function cmpPaste(e) {
   const dt = e.clipboardData || window.clipboardData;
@@ -1542,15 +1377,13 @@ function cmpPaste(e) {
   const txt = dt.getData('text') || '';
   if (!txt) return;
   // 长文本：收成输入框上方的轻量文本块，发送时并入正文（不生成文件、不上传）
-  if (typeof shouldPasteAsBlock === 'function' && shouldPasteAsBlock(txt)
-      && typeof attachPastedBlock === 'function') {
+  if (typeof shouldPasteAsBlock === 'function' && shouldPasteAsBlock(txt) && typeof attachPastedBlock === 'function') {
     e.preventDefault();
     attachPastedBlock(txt);
     return;
   }
   if (txt.length > CMP_LONG_TEXT) toast('粘贴内容较长（' + txt.length + ' 字），可考虑精简');
 }
-
 /* ---------- 拖文件到输入框 ---------- */
 function bindComposerDrop(box, inp) {
   if (!box) return;
@@ -1597,8 +1430,7 @@ function bindComposerDrop(box, inp) {
       if (rel) {
         // 文件树在 4 层以内会出现在 _refFiles 里；更深的路径按扩展名判断，
         // 都没有扩展名就当文件夹（目录引用会展开成其中的文本文件）。
-        const isFile = (_refFiles || []).indexOf(rel) >= 0
-          || /\.[A-Za-z0-9]{1,10}$/.test(rel);
+        const isFile = (_refFiles || []).indexOf(rel) >= 0 || /\.[A-Za-z0-9]{1,10}$/.test(rel);
         addCtxRef(isFile ? { type: 'file', path: rel } : { type: 'folder', path: rel });
         toast(isFile ? '已引用文件：' + rel : '已引用文件夹：' + rel + '/', 'success');
       }
@@ -1615,12 +1447,10 @@ function bindComposerDrop(box, inp) {
   window.addEventListener('dragend', clear);
   window.addEventListener('drop', clear);      // 拖到别处也清掉高亮
 }
-
 /* ---------- 初始化 ---------- */
 function initComposer() {
   const inp = cmpInput();
   if (!inp) return;
-
   inp.addEventListener('input', () => {
     cmpHistoryReset();                 // 手动输入 / 删除：退出历史浏览
     cmpUpdateHint(); cmpUpdateClear(); cmpDetect(); cmpSchedulePrecheck();
@@ -1630,13 +1460,11 @@ function initComposer() {
   inp.addEventListener('paste', cmpPaste);
   inp.addEventListener('blur', () => setTimeout(cmpClosePop, 120));   // 稍延迟，让候选点击先生效
   bindComposerDrop(inp.closest('.composer-box'), inp);
-
   const clr = $('#btn-clear-input');
   if (clr) clr.onclick = () => {
     inp.value = ''; cmpClosePop();
     autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus();
   };
-
   const imp = $('#btn-improve');
   if (imp) imp.onclick = () => improveInput('polish');
   const impMore = $('#btn-improve-more');
@@ -1661,20 +1489,16 @@ function initComposer() {
     });
   }
   document.addEventListener('click', (e) => {
-    if (!e.target.closest || !e.target.closest('.improve-wrap, #improve-menu')) {
-      cmpCloseImproveMenu();
-    }
+    if (!e.target.closest || !e.target.closest('.improve-wrap, #improve-menu')) cmpCloseImproveMenu();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') cmpCloseImproveMenu();
   });
-
   cmpUpdateHint();
   cmpUpdateClear();
   ensureRefSources();             // 记忆条目 + 沙箱文件（沙箱变了会在下次敲 # 时刷新）
   try { inp.focus(); } catch (e) { /* 忽略 */ }
 }
-
 /* 记录发送过的内容，供「历史补全」使用（不改变原发送逻辑） */
 (function cmpHookSend() {
   const orig = window.sendMessage;

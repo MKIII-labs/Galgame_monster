@@ -10,14 +10,11 @@ import { pySplitLines, readTextFile } from "./io.ts";
 import { realPath, relPath, resolvePath } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { isDict, isDir, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 interface WriteResult {
   text: string;
   undo: UndoOp[] | null;
 }
-
 /** 记录文件原状，供撤销用（对齐 undo._snap）。 */
 export function snap(path: string): UndoOp {
   if (isDir(path)) return { kind: "restore_dir", path, existed: true };
@@ -26,7 +23,6 @@ export function snap(path: string): UndoOp {
   }
   return { kind: "restore", path, existed: false, data: Buffer.alloc(0) };
 }
-
 /** 覆盖或创建整个文件。 */
 export function writeFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -49,7 +45,6 @@ export function writeFile(root: unknown, args: unknown): WriteResult {
     + tail + (lines.length > 40 ? "\n…（略）" : "");
   return { text, undo: [undoOp] };
 }
-
 function countOccurrences(text: string, needle: string): number {
   if (!needle) return text.length + 1; // Python str.count("") 的语义
   let count = 0;
@@ -60,7 +55,6 @@ function countOccurrences(text: string, needle: string): number {
   }
   return count;
 }
-
 /** 替换唯一一处文本；不唯一 / 找不到时拒绝。 */
 function editFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -77,21 +71,20 @@ function editFile(root: unknown, args: unknown): WriteResult {
   const cnt = countOccurrences(text, oldText);
   if (cnt === 0) {
     return {
-      text: "未找到要替换的内容（注意 old 必须是原文，且不含行号前缀）：\n" + oldText.slice(0, 200),
-      undo: null,
+      text: "未找到要替换的内容（注意 old 必须是原文，且不含行号前缀）：\n" + oldText.slice(0, 200), undo: null,
     };
   }
   if (cnt > 1) {
     return { text: `old 在多处出现（${cnt} 处），请给出更长的唯一片段`, undo: null };
   }
   const undoOp = snap(p);
-  const body = text.replace(oldText, newText);
+  // 函数式替换：newText 按字面写入，不把 $& / $$ / $' 当特殊替换模式
+  const body = text.replace(oldText, () => newText);
   writeEncoded(p, body, enc);
   const add = pySplitLines(newText).length;
   const del = pySplitLines(oldText).length;
   return { text: `已修改 ${relPath(root, p)}（−${del} 行 / +${add} 行）`, undo: [undoOp] };
 }
-
 /** 建目录（已存在时报错）。 */
 function makeDir(root: unknown, args: unknown): WriteResult {  const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
@@ -104,7 +97,6 @@ function makeDir(root: unknown, args: unknown): WriteResult {  const a = isDict(
   }
   return { text: "已创建目录：" + relPath(root, p), undo: [{ kind: "rmdir", path: p }] };
 }
-
 /** 一次替换多处文本（原子：任一处失败都不写盘）。 */
 function multiEdit(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -139,15 +131,13 @@ function multiEdit(root: unknown, args: unknown): WriteResult {
     if (cnt === 0) {
       return {
         text: `❌ 第 ${label} 处未找到要替换的内容（old 必须是原文，且不含行号前缀）：\n`
-          + oldText.slice(0, 200),
-        undo: null,
+          + oldText.slice(0, 200), undo: null,
       };
     }
     if (cnt > 1 && !e["replace_all"]) {
       return {
         text: `❌ 第 ${label} 处 old 出现 ${cnt} 次；请给出更长的唯一片段，`
-          + "或显式传 replace_all=true",
-        undo: null,
+          + "或显式传 replace_all=true", undo: null,
       };
     }
     let n = 1;
@@ -155,7 +145,7 @@ function multiEdit(root: unknown, args: unknown): WriteResult {
       out = out.split(oldText).join(newText);
       n = cnt;
     } else {
-      out = out.replace(oldText, newText);
+      out = out.replace(oldText, () => newText);
     }
     rows.push(`第 ${label} 处：${n} 处替换，−${pySplitLines(oldText).length} 行 / `
       + `+${pySplitLines(newText).length} 行`);
@@ -168,11 +158,8 @@ function multiEdit(root: unknown, args: unknown): WriteResult {
     undo: [undoOp],
   };
 }
-
 const PATCH_HUNK_RE = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/;
-
 type Hunk = [number, number, string[], string[]];
-
 function parsePatchHunks(patch: unknown): Hunk[] {
   const lines = String(patch ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const hunks: Hunk[] = [];
@@ -211,7 +198,6 @@ function parsePatchHunks(patch: unknown): Hunk[] {
   if (!hunks.length) throw new Error("没有找到 @@ -a,b +c,d @@ 形式的 hunk");
   return hunks;
 }
-
 function findPatchBlock(lines: string[], block: string[], hint: number): number {
   const n = block.length;
   if (!n) return Math.max(0, Math.min(hint, lines.length));
@@ -242,7 +228,6 @@ function findPatchBlock(lines: string[], block: string[], hint: number): number 
   if (hits.length > 1) throw new Error(`补丁上下文匹配到 ${hits.length} 处，无法确定位置`);
   return -1;
 }
-
 /** 应用 unified diff（单文件，@@ hunk 形式）；任一 hunk 失败都不写盘。 */
 export function applyPatch(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -279,7 +264,6 @@ export function applyPatch(root: unknown, args: unknown): WriteResult {
   writeEncoded(p, out, enc);
   return { text: `已应用补丁：${relPath(root, p)}（${hunks.length} 个 hunk）`, undo: [undoOp] };
 }
-
 /** 移动 / 重命名（目标已存在时拒绝）。 */
 function moveFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -299,7 +283,6 @@ function moveFile(root: unknown, args: unknown): WriteResult {
     undo: [{ kind: "move_back", src, dst }],
   };
 }
-
 /** 复制文件（默认不覆盖）。 */
 function copyFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -322,7 +305,6 @@ function copyFile(root: unknown, args: unknown): WriteResult {
     undo: null,
   };
 }
-
 /** 删除文件 / 空目录。 */
 function deleteFile(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
@@ -352,7 +334,6 @@ function deleteFile(root: unknown, args: unknown): WriteResult {
   }
   return { text: "已删除文件：" + relPath(root, p), undo: [undoOp] };
 }
-
 /** 工具名 → 实现（未知返回 null）。 */
 /** 编辑 .ipynb 的单个单元格（replace / insert / delete）。 */
 function notebookEdit(root: unknown, args: unknown): WriteResult {
@@ -379,7 +360,6 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
   if (!Array.isArray(cells)) {
     return { text: "❌ 不是合法的 notebook：缺少 cells 数组", undo: null };
   }
-
   let idx = -1;
   const cellId = String(a["cell_id"] ?? "").trim();
   if (cellId) {
@@ -408,7 +388,6 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
       }
     }
   }
-
   if ((op === "replace" || op === "delete") && idx < 0) {
     return { text: `❌ ${op} 需要 cell_id 或 cell_index`, undo: null };
   }
@@ -450,7 +429,6 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
     cells.splice(pos, 0, cell);
     what = `第 ${pos} 个位置（${ctype}）`;
   }
-
   let out = JSON.stringify(nb, null, 1);
   if (rawText.endsWith("\n")) out += "\n";
   const undoOp = snap(p);
@@ -464,7 +442,6 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
     undo: [undoOp],
   };
 }
-
 export function runWriteTool(root: unknown, name: string, args: unknown): WriteResult | null {
   if (name === "write_file") return writeFile(root, args);
   if (name === "edit_file") return editFile(root, args);
@@ -477,7 +454,6 @@ export function runWriteTool(root: unknown, name: string, args: unknown): WriteR
   if (name === "notebook_edit") return notebookEdit(root, args);
   return null;
 }
-
 /** 统一写盘：保持原编码（utf-8 / utf-8-sig / gb18030）；无法识别时回退 utf-8。 */
 function writeEncoded(p: string, body: string, enc: string): void {
   if (enc === "utf-8-sig") {
@@ -495,7 +471,6 @@ function writeEncoded(p: string, body: string, enc: string): void {
     writeFileSync(p, body, { encoding: "utf8" });
   }
 }
-
 function existsSyncAny(p: string): boolean {
   try {
     statSync(p);
@@ -504,7 +479,6 @@ function existsSyncAny(p: string): boolean {
     return false;
   }
 }
-
 function realRoot(root: unknown): string {
   return realPath(String(root ?? ""));
 }

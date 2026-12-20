@@ -1,9 +1,7 @@
 'use strict';
-
 /* 流式对话 · message-ops.js
    消息操作：撤回 / 回滚 / 编辑 / 重发
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    撤回 / 修改 / 重新发言 / 源码视图
    ============================================================ */
@@ -12,15 +10,10 @@
    （先弹文件级 diff 预览，冲突 / 已跳过都会标出来）。 */
 async function withdrawUserMessage(index) {
   return rollbackMessage(index, {
-    title: '撤回这条消息？',
-    modalTitle: '撤回确认',
-    doneText: '已撤回',
-    plainText: '已撤回该消息及其后的回复',
+    title: '撤回这条消息？', modalTitle: '撤回确认', doneText: '已撤回', plainText: '已撤回该消息及其后的回复',
   });
 }
-
 /* ---------------- 回退 / 分享 ---------------- */
-
 /* 回滚前预览：后端把这次的 undo token 翻成「会改到哪些文件」。
    失败返回 null —— 预览不是关键路径，不能因为它拦住回滚。 */
 async function fetchRollbackPreview(payload) {
@@ -32,10 +25,8 @@ async function fetchRollbackPreview(payload) {
     return null;
   }
 }
-
 const RB_ICON = { modify: 'i-pencil', delete: 'i-trash', create: 'i-file-plus' };
 const RB_LABEL = { modify: '将被修改', delete: '将被删除', create: '将新建' };
-
 /* 回滚确认弹窗：文件清单 + 取消 / 确认。resolve(true) 才继续执行回滚。 */
 function rollbackConfirm(opts) {
   const o = opts || {};
@@ -68,8 +59,7 @@ function rollbackConfirm(opts) {
       li.dataset.action = act;
       li.title = (f.path || '') + (f.reason ? '\n' + f.reason : '');
       const ico = f.kind === 'dir' ? 'i-folder' : (RB_ICON[act] || 'i-pencil');
-      li.innerHTML = '<svg class="ic"><use href="#' + ico + '"/></svg>'
-        + '<span class="rb-path"></span><span class="rb-stat"></span><span class="rb-tag"></span>';
+      li.innerHTML = '<svg class="ic"><use href="#' + ico + '"/></svg><span class="rb-path"></span><span class="rb-stat"></span><span class="rb-tag"></span>';
       li.querySelector('.rb-path').textContent = f.path || '';
       const tags = [RB_LABEL[act] || '将被修改'];
       if (f.skipped) tags.push('已跳过');
@@ -112,7 +102,6 @@ function rollbackConfirm(opts) {
     btnOk.focus();
   });
 }
-
 /* 回退预览的副标题后缀：「…，并还原 N 个文件（+A −D）；其中 C 个你手动改过…」 */
 function revertSub(lead, pv) {
   let sub = lead;
@@ -124,7 +113,6 @@ function revertSub(lead, pv) {
   }
   return sub + '。';
 }
-
 /* 丢弃 index 起的回复之前，先把这些消息产生的文件改动还原。
    先弹文件级预览（冲突 / 跳过与「回退」一致），确认后再按 token 撤销。
    返回 {ok, tokens, pv, undone}；ok=false 表示用户取消（此时磁盘与消息都没动）。 */
@@ -147,10 +135,7 @@ async function revertDiscardedFiles(index, opts) {
     : null;
   const sub = typeof o.sub === 'function' ? o.sub(count, pv, tokens) : (o.sub || '');
   if (!(await rollbackConfirm({
-    title: o.title || '确定要回退到这条消息之前吗？',
-    modalTitle: o.modalTitle || '回滚确认',
-    sub: sub,
-    files: pv ? pv.files : [],
+    title: o.title || '确定要回退到这条消息之前吗？', modalTitle: o.modalTitle || '回滚确认', sub: sub, files: pv ? pv.files : [],
     empty: o.empty || '这段对话没有可还原的文件改动。',
   }))) {
     return { ok: false, tokens: tokens, pv: pv, undone: 0 };
@@ -161,8 +146,7 @@ async function revertDiscardedFiles(index, opts) {
       const u = await api('/api/agent/undo', { session_id: s.id, tokens: tokens });
       undone = (u && u.done) || 0;
     } catch (e) {
-      if (!(await appConfirm('文件改动还原失败（' + e.message + '），仍然继续？',
-        { danger: true, okText: '仍然继续' }))) {
+      if (!(await appConfirm('文件改动还原失败（' + e.message + '），仍然继续？', { danger: true, okText: '仍然继续' }))) {
         return { ok: false, tokens: tokens, pv: pv, undone: 0 };
       }
     }
@@ -171,7 +155,6 @@ async function revertDiscardedFiles(index, opts) {
   }
   return { ok: true, tokens: tokens, pv: pv, undone: undone };
 }
-
 /* 回退到某条消息之前：先按相反顺序还原这条及其后的文件写操作，再删掉这些消息。
    opts 可换标题 / 提示文案：「撤回」用户消息复用的就是这套流程。 */
 async function rollbackMessage(index, opts) {
@@ -185,10 +168,9 @@ async function rollbackMessage(index, opts) {
   const s = curSession();
   const msgs = (s && s.messages) || [];
   if (!s || index < 0 || index >= msgs.length) return;
+  const sid = String(s.id || '');
   const rb = await revertDiscardedFiles(index, {
-    title: o.title || '确定要回退到这条消息之前吗？',
-    modalTitle: o.modalTitle || '回滚确认',
-    empty: '这段对话没有可还原的文件改动。',
+    title: o.title || '确定要回退到这条消息之前吗？', modalTitle: o.modalTitle || '回滚确认', empty: '这段对话没有可还原的文件改动。',
     sub: (count, pv, tokens) => {
       let sub = '会移除它及其后的 ' + count + ' 条消息';
       if (pv) {
@@ -205,9 +187,14 @@ async function rollbackMessage(index, opts) {
     },
   });
   if (!rb.ok) return;
+  // 确认 / 还原文件期间可能切了会话：撤回必须作用在点击时的会话上，不能拿新会话的同下标消息开刀
+  if (String(state.sessions.current || '') !== sid) {
+    toast('会话已切换，这次回退未执行', 'error');
+    return;
+  }
   const tokens = rb.tokens;
   const pv = rb.pv;
-  const r = await api('/api/message/withdraw', { session_id: state.sessions.current, index: index });
+  const r = await api('/api/message/withdraw', { session_id: sid, index: index });
   if (r.sessions) applySessionsPayload(r.sessions);
   renderSessions();
   renderMessages();
@@ -216,17 +203,14 @@ async function rollbackMessage(index, opts) {
     ? ((o.doneText || '已回退') + '，还原 '
        + ((pv && (pv.files || []).filter((f) => !f.skipped).length) || rb.undone)
        + ' 个文件' + (pv && pv.conflicts ? '（覆盖了 ' + pv.conflicts + ' 个手改文件）' : ''))
-    : (o.plainText || '已回退到该消息之前'),
-  'success');
+    : (o.plainText || '已回退到该消息之前'), 'success');
 }
-
 /* 分享一条问答：交给 web/share.js 的面板（选范围 / 脱敏 / 生成自包含文件）。
    本地应用不做托管链接，产物是 HTML / 包 / 长图。 */
 function shareMessage(index) {
   if (typeof window.openSharePanel === 'function') return window.openSharePanel(index);
   toast('分享面板未加载，请刷新页面', 'error');
 }
-
 // 仅删除这一条消息（不影响前后其它消息）
 async function deleteMessage(index) {
   if (isStreaming() || typeof index !== 'number') return;
@@ -234,8 +218,7 @@ async function deleteMessage(index) {
   const m = s && s.messages[index];
   if (!m) return;
   const label = m.role === 'user' ? '用户消息' : 'AI 回复';
-  if (!(await appConfirm('删除这条' + label + '？此操作不可恢复。',
-    { danger: true, okText: '删除' }))) return;
+  if (!(await appConfirm('删除这条' + label + '？此操作不可恢复。', { danger: true, okText: '删除' }))) return;
   try {
     const r = await api('/api/message/withdraw', {
       session_id: state.sessions.current, index: index, only_this: true,
@@ -248,7 +231,6 @@ async function deleteMessage(index) {
     toast('已删除该条消息', 'success');
   } catch (e) { toastErr('删除', e); }
 }
-
 /* 修改已发送的用户消息：不开内嵌编辑框，把文本退回底部输入框。
    发送时仍走 resend(mode:'edit') —— 丢弃其后的回复并重新生成，保留版本链；
    发送前先弹文件预览，把那些回复写过的文件一起还原（见 send.js 的 edit 分支）。
@@ -267,7 +249,6 @@ function editUserMessage(index) {
   if (!m || m.role !== 'user') return;
   const input = $('#input');
   if (!input) return;
-
   editTarget = { sid: String(state.sessions.current || ''), index: index };
   const draft = input.value.trim();
   input.value = (draft ? draft + '\n\n' : '') + (m.content || '');
@@ -276,7 +257,6 @@ function editUserMessage(index) {
   if (typeof cmpUpdateClear === 'function') cmpUpdateClear();
   input.focus();
   try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
-
   const row = $('#chat').querySelector('.msg.user[data-idx="' + index + '"]');
   if (row) row.classList.add('editing-target');
   // 附件也随「修改」一起回到输入框（只沿用落盘文件，不重新上传）
@@ -285,7 +265,6 @@ function editUserMessage(index) {
     ? '已退回输入框（附件已带回，可增删）· Esc 取消修改'
     : '已退回输入框，改完直接发送 · Esc 取消修改');
 }
-
 /* 取消「修改历史消息」：清掉高亮与标记，输入框里的文字保留 */
 function cancelEditTarget(clearInput) {
   if (!editTarget) return;
@@ -300,7 +279,6 @@ function cancelEditTarget(clearInput) {
   if (typeof cmpUpdateHint === 'function') cmpUpdateHint();
   if (typeof cmpUpdateClear === 'function') cmpUpdateClear();
 }
-
 async function regenerateReply(index) {
   if (isStreaming() || typeof index !== 'number') return;
   if (!hasChatKey()) { toast('请先在「设置 → 模型接入」中填写密钥', 'error'); return; }
@@ -308,15 +286,17 @@ async function regenerateReply(index) {
   const s = curSession();
   const msgs = (s && s.messages) || [];
   const removed = msgs.length - index;
+  const sid = String(s.id || '');
   if (removed > 1) {
-    const ok = await appConfirm(
-      '重新发言会删除这条回复及其后共 ' + removed + ' 条消息，是否继续？',
-      { danger: true, okText: '重新发言' });
+    const ok = await appConfirm('重新发言会删除这条回复及其后共 ' + removed + ' 条消息，是否继续？', { danger: true, okText: '重新发言' });
     if (!ok) return;
   }
-  await resend({ mode: 'regenerate', index: index });
+  if (String(state.sessions.current || '') !== sid) {
+    toast('会话已切换，这次重新发言未执行', 'error');
+    return;
+  }
+  await resend({ mode: 'regenerate', index: index, sid: sid });
 }
-
 // 继续输出：复用最后一条被打断的 AI 气泡，从断点接着写（仅 Solo/IDE）
 // isResume = true 时是「进程重启后的断点续跑」：后端会附带已完成步骤摘要。
 async function continueReply(index, isResume) {
@@ -353,7 +333,6 @@ async function continueReply(index, isResume) {
   row.querySelectorAll('.end-note').forEach((n) => n.remove());
   await streamChat({ continue: true, resume: !!isResume }, { row: row, base: m.content || '' });
 }
-
 // 只重建这一条用户消息的 DOM（不整屏重排、不滚动），供版本预览用
 function refreshUserRow(index) {
   const s = curSession();
@@ -363,7 +342,6 @@ function refreshUserRow(index) {
   if (!old) return;
   old.replaceWith(buildUserRow(m.content, index, m));
 }
-
 function previewVersion(index, vidx) {
   if (isStreaming() || typeof index !== 'number') return;
   const s = curSession();
@@ -375,34 +353,33 @@ function previewVersion(index, vidx) {
   verPreview = vidx === committed ? null : { sid: state.sessions.current, index: index, vidx: vidx };
   refreshUserRow(index);
 }
-
 function cancelVersionPreview(index) {
   verPreview = null;
   refreshUserRow(index);
 }
-
 async function switchVersion(index, vidx) {
   if (isStreaming() || typeof index !== 'number') return;
   const s = curSession();
   const m = s && s.messages[index];
   if (!m || !Array.isArray(m.versions)) return;
   if (vidx < 0 || vidx >= m.versions.length || vidx === m.vidx) return;
+  const sid = String(s.id || '');
   // 换版本会丢弃其后的回复并重新生成：先把那些回复的文件改动还原（弹窗预览）
   const rb = await revertDiscardedFiles(index, {
-    title: '切换到第 ' + (vidx + 1) + ' 个版本并重新生成？',
-    modalTitle: '切换版本',
-    empty: '这条消息之后没有可还原的文件改动。',
-    sub: (count, pv) => revertSub(
-      Math.max(0, count - 1)
+    title: '切换到第 ' + (vidx + 1) + ' 个版本并重新生成？', modalTitle: '切换版本', empty: '这条消息之后没有可还原的文件改动。',
+    sub: (count, pv) => revertSub(Math.max(0, count - 1)
         ? ('会移除它之后的 ' + (count - 1) + ' 条回复并重新生成')
-        : '会用这个版本重新生成回复',
-      pv),
+        : '会用这个版本重新生成回复', pv),
   });
   if (!rb.ok) return;
+  // 确认期间切了会话：不能在别的会话上用同一个 index 换版本
+  if (String(state.sessions.current || '') !== sid) {
+    toast('会话已切换，这次切换版本未执行', 'error');
+    return;
+  }
   verPreview = null;
-  await resend({ mode: 'version', index: index, vidx: vidx });
+  await resend({ mode: 'version', index: index, vidx: vidx, sid: sid });
 }
-
 async function resend(opts) {
   // opts.sid：调用方在 await 之前定下的目标会话；不给就取当前会话
   const sid = String(opts.sid || state.sessions.current || '');
@@ -429,10 +406,19 @@ async function resend(opts) {
     s.messages.length = opts.index;
   }
   // 只有目标会话仍在前台时才需要立刻重画；后台会话等切回去由 renderMessages 重建
-  if (String(state.sessions.current || '') === sid) renderMessages();
+  if (String(state.sessions.current || '') === sid) {
+    // 截断后窗口上界要跟着收回并强制重画：否则窗口签名可能和上次整窗相同被跳过，
+    // 修改 / 切换版本时上一轮暂停留下的旧回复行会残留在新回复上方。
+    const chatEl = $('#chat');
+    if (chatEl) {
+      chatEl.dataset.end = String(s.messages.length);
+      chatEl._renderSig = '';
+      chatEl._rowKey = '';       // 跳过「只替换变化行」的定向路径，否则旧回复行不会被摘掉
+    }
+    renderMessages();
+  }
   const body = {
-    resend: { mode: opts.mode, index: opts.index, vidx: opts.vidx },
-    content: opts.content || '',
+    resend: { mode: opts.mode, index: opts.index, vidx: opts.vidx }, content: opts.content || '',
   };
   // 「修改」时附件也参与：新选的照常发；reuse_* 只是落盘文件名，服务端沿用原附件
   if (opts.imgs && opts.imgs.length) {
@@ -445,7 +431,6 @@ async function resend(opts) {
   if (opts.reuseDocs) body.reuse_docs = opts.reuseDocs;
   await streamChat(body, null, null, { sid: sid });
 }
-
 function toggleRawView(row) {
   if (typeof row._raw !== 'string' || !row._content) return;
   row._rawMode = !row._rawMode;
@@ -482,9 +467,7 @@ function toggleRawView(row) {
   } else {
     row._content.innerHTML = safeRenderMarkdown(row._raw);
     const trace = row.querySelector('.search-trace');
-    if (trace && typeof decorateCitations === 'function') {
-      decorateCitations(row._content, trace);
-    }
+    if (trace && typeof decorateCitations === 'function') decorateCitations(row._content, trace);
     if (window.enhanceRichMedia) window.enhanceRichMedia(row._content);
   }
   if (row._selBtn) {

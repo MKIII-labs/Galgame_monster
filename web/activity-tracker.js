@@ -1,30 +1,24 @@
 'use strict';
-
 /* 使用时长计时器
    只统计「窗口可见 + 窗口聚焦 + 2 分钟内有操作」的时段，每 10 秒向后端报一次心跳。
    切后台 / 失焦 / 长时间无操作会立即暂停；关窗前补发最后一次，最多丢 10 秒。
    不采集内容、按键、文件路径或窗口标题，只上报时长与所在界面分类。 */
-
 (function () {
   if (window.__gmActivityStarted) return;
   window.__gmActivityStarted = true;
-
   const HEARTBEAT_MS = 10000;
   const IDLE_MS = 120000;
   const session = 'act_' + Date.now().toString(36) + '_'
     + Math.random().toString(36).slice(2, 10);
-
   let seq = 0;
   let lastInputAt = Date.now();
   let lastState = '';
   let lastCategory = '';
   let closing = false;
-
   function visible(id) {
     const el = document.getElementById(id);
     return !!el && !el.classList.contains('hidden');
   }
-
   /* 分类只看「你现在在哪个界面」，不读内容：
        阅读器 / 知识库 / 笔记 → 阅读与知识；设置或其它弹窗 → 设置与维护；
        其余按顶部工作区模式归类。 */
@@ -41,34 +35,25 @@
     if (mode === 'plugins') return 'system';
     return 'chat';
   }
-
   function currentState() {
     if (document.visibilityState === 'hidden') return 'hidden';
     if (typeof document.hasFocus === 'function' && !document.hasFocus()) return 'blur';
     if (Date.now() - lastInputAt >= IDLE_MS) return 'idle';
     return 'active';
   }
-
   function ping(state, stopAt) {
     if (closing && state !== 'hidden') return;
     const body = {
-      session,
-      state,
-      category: currentCategory(),
-      ts: Date.now(),
-      seq: ++seq,
+      session, state, category: currentCategory(), ts: Date.now(), seq: ++seq,
     };
     if (stopAt) body.stop_at = stopAt;
     try {
       fetch('/api/activity/ping', {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(body),
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
         keepalive: state !== 'active',
       }).catch(function () { /* 计时失败不影响正常使用 */ });
     } catch (e) { /* 忽略 */ }
   }
-
   function sync() {
     const now = Date.now();
     const st = currentState();
@@ -91,7 +76,6 @@
       lastCategory = cat;
     }
   }
-
   function beat() {
     if (currentState() !== 'active') {
       sync();
@@ -101,12 +85,10 @@
     lastState = 'active';
     lastCategory = currentCategory();
   }
-
   function markInput() {
     lastInputAt = Date.now();
     if (lastState !== 'active') sync();
   }
-
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (name) {
     document.addEventListener(name, markInput, { passive: true, capture: true });
   });
@@ -127,7 +109,6 @@
     lastInputAt = Date.now();
     sync();
   });
-
   // 初始状态可能已经是 active（窗口已聚焦），先报一次建立基线。
   sync();
   setInterval(sync, 5000);

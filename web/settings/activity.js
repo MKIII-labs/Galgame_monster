@@ -1,20 +1,16 @@
 'use strict';
-
 /* 设置弹窗 · activity.js
    使用时长统计：今日 / 本周 / 本月 / 累计，趋势、场景分类与导出。
    数据来自 /api/activity/*；本文件只负责展示与筛选，不参与计时。 */
-
 const ACTIVITY_RANGES = [
   { key: 'day', label: '今日', hint: '从 0 点到现在' },
   { key: 'week', label: '本周', hint: '周一开始' },
   { key: 'month', label: '本月', hint: '本月 1 日至今' },
   { key: 'all', label: '累计', hint: '有记录以来' },
 ];
-
 let activityRange = 'day';
 let activityPane = null;
 let activityReq = 0;
-
 function actFmt(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
   const h = Math.floor(total / 3600);
@@ -24,18 +20,15 @@ function actFmt(seconds) {
   if (m > 0) return m + ' 分' + (s > 0 ? ' ' + s + ' 秒' : '');
   return s > 0 ? s + ' 秒' : '0 分';
 }
-
 function actEl(id) {
   const pane = activityPane || document.querySelector('#modal .pane[data-pane="activity"]');
   return pane ? pane.querySelector('#' + id) : null;
 }
-
 function actFindPane() {
   if (activityPane && activityPane.isConnected) return activityPane;
   activityPane = document.querySelector('#modal .pane[data-pane="activity"]');
   return activityPane;
 }
-
 function actSyncRangeButtons() {
   const pane = actFindPane();
   if (!pane) return;
@@ -45,11 +38,9 @@ function actSyncRangeButtons() {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
-
 function actEmpty(text) {
   return '<p class="act-empty">' + escapeHtml(text) + '</p>';
 }
-
 function renderActivityCards(data) {
   const box = actEl('activity-cards');
   if (!box) return;
@@ -61,11 +52,9 @@ function renderActivityCards(data) {
     return '<div class="act-card">'
       + '<span class="act-card-label">' + escapeHtml(item.label) + '</span>'
       + '<b class="act-card-value">' + escapeHtml(actFmt(value)) + '</b>'
-      + '<span class="act-card-sub">' + escapeHtml(item.hint) + '</span>'
-      + '</div>';
+      + '<span class="act-card-sub">' + escapeHtml(item.hint) + '</span></div>';
   }).join('');
 }
-
 function renderActivityTrend(data) {
   const box = actEl('activity-trend');
   if (!box) return;
@@ -85,14 +74,12 @@ function renderActivityTrend(data) {
     const label = (index % labelStep === 0) ? (p.short || p.label) : '';
     return '<div class="act-bar" title="' + escapeHtml(p.label + '：' + actFmt(seconds)) + '">'
       + '<span class="act-bar-track"><i style="height:' + height + '%"></i></span>'
-      + '<span class="act-bar-label">' + escapeHtml(label) + '</span>'
-      + '</div>';
+      + '<span class="act-bar-label">' + escapeHtml(label) + '</span></div>';
   }).join('');
   box.innerHTML = '<div class="act-bars' + (dense ? ' dense' : '') + '">' + bars + '</div>'
     + '<p class="act-trend-note">最高 ' + escapeHtml(actFmt(max)) + ' · 合计 '
     + escapeHtml(actFmt(total)) + '</p>';
 }
-
 function renderActivityCategories(data) {
   const box = actEl('activity-cats');
   if (!box) return;
@@ -109,12 +96,10 @@ function renderActivityCategories(data) {
       + '<span class="act-cat-track"><i class="cat-' + escapeHtml(row.key)
       + '" style="width:' + pct + '%"></i></span>'
       + '<span class="act-cat-val">' + escapeHtml(actFmt(row.seconds))
-      + ' · ' + pct + '%</span>'
-      + '</div>';
+      + ' · ' + pct + '%</span></div>';
   }).join('');
   box.innerHTML = html;
 }
-
 function renderActivityRows(data) {
   const box = actEl('activity-rows');
   if (!box) return;
@@ -130,12 +115,10 @@ function renderActivityRows(data) {
       + '<td>' + escapeHtml(actFmt(row.seconds)) + '</td>'
       + '<td>' + escapeHtml(row.top_label || '—') + '</td></tr>';
   }).join('');
-  box.innerHTML = '<div class="act-table-wrap"><table class="act-table">'
-    + '<thead><tr><th>时间</th><th>时长</th><th>主要场景</th></tr></thead>'
+  box.innerHTML = '<div class="act-table-wrap"><table class="act-table"><thead><tr><th>时间</th><th>时长</th><th>主要场景</th></tr></thead>'
     + '<tbody>' + body + '</tbody></table></div>'
     + (truncated ? '<p class="act-trend-note">只显示最近 31 条；完整数据请导出。</p>' : '');
 }
-
 function renderActivity(data) {
   renderActivityCards(data);
   renderActivityTrend(data);
@@ -148,7 +131,6 @@ function renderActivity(data) {
       + ' · 数据只存在本机';
   }
 }
-
 async function loadActivityStats(range) {
   if (range && ACTIVITY_RANGES.some(function (r) { return r.key === range; })) {
     activityRange = range;
@@ -175,7 +157,6 @@ async function loadActivityStats(range) {
     });
   }
 }
-
 async function exportActivity(format) {
   const pane = actFindPane();
   const status = actEl('activity-status');
@@ -196,7 +177,6 @@ async function exportActivity(format) {
     if (status) status.textContent = '导出失败：' + (e && e.message ? e.message : e);
   }
 }
-
 function bindActivityPane() {
   const pane = document.querySelector('#modal .pane[data-pane="activity"]');
   if (!pane || pane.dataset.activityBound === '1') return;
@@ -223,7 +203,6 @@ function bindActivityPane() {
     }
   });
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bindActivityPane);
 } else {

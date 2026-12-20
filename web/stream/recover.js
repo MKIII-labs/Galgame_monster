@@ -1,10 +1,7 @@
 'use strict';
-
 /* 流式对话 · recover.js
    断流恢复：attach 重试与任务回放
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
-
 /* 流异常结束（没收到 done）后一直盯到任务真正结束：
    单次 attach 失败或任务还在跑时，每 5 秒再试一次。
    tries 默认 120 次（约 10 分钟）；手动停止只给 24 次（约 2 分钟），
@@ -13,7 +10,6 @@
 /* 同一会话只跑一条恢复循环：init 自动恢复、断流收尾、手动停止可能同时触发，
    以前会各自挂一条 attach 并往同一个消息区写 DOM。 */
 const _recoverLoops = new Map();
-
 async function keepRecovering(sid, err, tries, stopped) {
   const key = String(sid || '');
   if (!key) return;
@@ -25,7 +21,6 @@ async function keepRecovering(sid, err, tries, stopped) {
   _recoverLoops.set(key, p);
   return p;
 }
-
 async function _keepRecovering(sid, err, tries, stopped) {
   const limit = Math.max(1, Number(tries) || 120);
   // 恢复期间继续显示「生成中 + 停止键」：任务可能真的还在后台跑，
@@ -64,19 +59,20 @@ async function _keepRecovering(sid, err, tries, stopped) {
         const kind = String((r.reason && r.reason.kind) || '');
         // 两条独立证据：attach 回放到了 done（本轮所有结束路径都会发 done），
         // 或落库末条是完整 assistant。任一成立就按「正常完成」提醒。
-        const finishedOk = r.done === true
-          || !!(last && last.role === 'assistant'
-                && !last.interrupted
-                && String(last.content || '').trim());
+        const finishedOk = r.done === true || !!(last && last.role === 'assistant'
+                && !last.interrupted && String(last.content || '').trim());
         const text = finishedOk ? String(last.content || '') : '';
         notifyChatDone({
-          text: text,
-          error: (finishedOk && !kind) ? null : (err || null),
-          stopped: false, reason: r.reason || null,
-          title: cur ? '' : ((s && s.title) || '新对话'),
-          sessionId: sid,
+          text: text, error: (finishedOk && !kind) ? null : (err || null), stopped: false, reason: r.reason || null,
+          title: cur ? '' : ((s && s.title) || '新对话'), sessionId: sid,
         });
       }
+      return;
+    }
+    // 已被完整接管（用户点了「回到实时输出」/ 新流已经接管 DOM）：恢复循环必须退出，
+    // 否则它每 5 秒 pullState + renderMessages 会把正在流式输出的实时行整块冲掉。
+    if (r && r.reason === 'taken-over') {
+      if (typeof gmObsLog === 'function') gmObsLog('recover_taken_over', { sid });
       return;
     }
     await new Promise((res) => setTimeout(res, 5000));
@@ -96,7 +92,6 @@ async function _keepRecovering(sid, err, tries, stopped) {
   showRecoverTimeoutNote(sid);
   toast('恢复等待已超时：后台可能仍在运行，可点「再次接管」继续，或刷新页面重试', 'error');
 }
-
 /** 超时后在最后一条 AI 消息下挂一个「再次接管」入口。 */
 function showRecoverTimeoutNote(sid) {
   if (String(state.sessions.current || '') !== String(sid)) return;
@@ -125,14 +120,15 @@ function showRecoverTimeoutNote(sid) {
   note.appendChild(span);
   note.appendChild(btn);
 }
-
 /* 「回到流式输出」：把仍在后台运行的任务重新接到前端。
    本地流还活着（同页切走过）→ 只切回会话，live DOM 由 attachStreamHost 自动挂回；
    否则用 /api/chat/attach 从 0 回放并继续跟随，渲染走与正常发送完全同一条管线。 */
 const _resumingOut = new Set();
+/* 返回是否真正发起了接管：调用方（断流自动重连）据此决定要不要退回 keepRecovering。
+   注意：本函数内部会 toast 并吞掉异常，不能只靠 .catch 判断失败。 */
 async function resumeLiveOutput(sid) {
   const key = String(sid || '');
-  if (!key || _resumingOut.has(key)) return;
+  if (!key || _resumingOut.has(key)) return false;
   if (typeof gmObsLog === 'function') gmObsLog('resume_live', { sid: key });
   const local = streamOf(key);
   // 恢复等待中的 attach 读取不算「本地流已接管」：点「回到实时输出」要换成完整 attach
@@ -140,7 +136,7 @@ async function resumeLiveOutput(sid) {
   const timedOut = !!(state.recoverTimedOut && state.recoverTimedOut[key]);
   if (!alreadyLocal && !(state.streamingSids && state.streamingSids[key]) && !timedOut) {
     toast('这个会话没有正在运行的任务');
-    return;
+    return false;
   }
   if (state.recoverTimedOut) delete state.recoverTimedOut[key];
   _resumingOut.add(key);
@@ -149,12 +145,12 @@ async function resumeLiveOutput(sid) {
     if (alreadyLocal) {
       // 本地流还活着：切过去即可，live DOM 由 attachStreamHost 挂回末尾
       if (!atCur()) {
-        if (typeof selectSession !== 'function') return;
+        if (typeof selectSession !== 'function') return false;
         await selectSession(key);
       } else if (typeof attachStreamHost === 'function') {
         attachStreamHost(key);
       }
-      return;
+      return true;
     }
     // 停掉正在进行的 attach 恢复读取，等它退出再接管：
     // 否则它会先渲染进度快照、再 pullState 整块重画，把新接管的实时行冲掉。
@@ -168,18 +164,19 @@ async function resumeLiveOutput(sid) {
     }
     toast('正在接管输出…');
     if (!atCur()) {
-      if (typeof selectSession !== 'function') return;
+      if (typeof selectSession !== 'function') return false;
       await selectSession(key);
     }
-    if (!atCur()) return;                  // 切会话失败：别把新行画进别的会话
+    if (!atCur()) return false;            // 切会话失败：别把新行画进别的会话
     await streamChat({}, null, { since: 0 });
+    return true;
   } catch (e) {
     toast('接管输出失败：' + ((e && e.message) || e), 'error');
+    return false;
   } finally {
     _resumingOut.delete(key);
   }
 }
-
 /* 断线重连：把 attach 回放的事件重新渲染到界面。
    以前只等 done，用户看到的是落库的进度快照 + 「后台运行中」，期间一个字都不动；
    这里先把快照行换成临时实时行，delta / 思考 / 工具 / 重试状态继续更新，
@@ -200,14 +197,12 @@ function startJobReplay(sid) {
   });
   return null;
 }
-
 /* 进行中的 attach 恢复（按 sid）：手动「回到实时输出」时用它把旧读取停掉，
    避免恢复读取与完整流式渲染两套逻辑同时写消息区。 */
 const _replays = new Map();
 // 同一会话只允许一条 attach 等待：stop / init / 断流收尾重复调用时复用同一个 Promise，
 // 否则多个 reader 会同时回放同一批事件、重复写 DOM。
 const _jobWaits = new Map();
-
 /* 断线后任务仍在后台跑：挂 attach 等待结束，期间用结构化进度快照刷新；结束后再拉一次状态对齐。
    返回 { ok, reason }：ok 只代表「任务确实结束了」；reason 是 attach 回放里的
    end_reason（断流期间服务端算好的结束原因，用于补一条带原因的通知）。 */
@@ -222,7 +217,6 @@ function waitJobThenRefresh(sid) {
   _jobWaits.set(key, p);
   return p;
 }
-
 async function _waitJobThenRefresh(key) {
   const sid = key;
   const h = { takenOver: false, stop: null };   // 被完整接管时会置 takenOver
@@ -261,10 +255,10 @@ async function _waitJobThenRefresh(key) {
   const poll = setInterval(() => {
     if (!h.takenOver) pullState(false).catch(() => {});
   }, 5000);
+  let idleTimer = 0;
   try {
     const res = await fetch('/api/chat/attach', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, since: 0 }),
     });
     if (!res.ok || !res.body) {
@@ -274,12 +268,24 @@ async function _waitJobThenRefresh(key) {
     }
     let stopReading = false;
     const readCtrl = new AbortController();
+    // 服务端每 5 秒发 tick；20 秒没有任何事件说明连接已死（半开 TCP 不会自己拒绝）
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (!stopReading && !h.takenOver) {
+          try { readCtrl.abort(); } catch (e) { /* 已关闭 */ }
+        }
+      }, 20000);
+    };
     // 手动「回到实时输出」时用它立刻掐断恢复读取，避免两套流同时写消息区
     h.stop = () => {
       stopReading = true;
+      clearTimeout(idleTimer);
       try { readCtrl.abort(); } catch (e) { /* 已关闭 */ }
     };
+    armIdle();
     await readSSE(res, (obj) => {
+      armIdle();
       if (obj.type === 'end_reason') reason = obj.reason || null;
       if (obj.type === 'done') { sawDone = true; stopReading = true; }
     }, { signal: readCtrl.signal, shouldStop: () => h.takenOver || stopReading });
@@ -294,6 +300,7 @@ async function _waitJobThenRefresh(key) {
     try { return { ok: (await pullState()) === true, reason: reason, done: sawDone }; }
     catch (e2) { return { ok: false, reason: reason, done: sawDone }; }
   } finally {
+    clearTimeout(idleTimer);
     clearInterval(poll);
     if (_replays.get(key) === h) _replays.delete(key);
   }

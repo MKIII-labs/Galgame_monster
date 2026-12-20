@@ -21,40 +21,28 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { isDir } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const PROFILE_NAME = "GalgameMonster.Agent";
 const PERM_READ = "RX";
 const PERM_WRITE = "M";
-
 const ERROR_ALREADY_EXISTS = 183;
 /** 内置组「所有应用程序包」：Chromium 要求 AppContainer 可访问的安装目录同时给它读权限 */
 const ALL_APP_PACKAGES = "S-1-15-2-1";
 const SHELL_BUFFER = 200_000;
-
 export class SandboxError extends Error {}
-
 export interface CommandResult {
   status: number | null;
   stdout: string;
   stderr: string;
   error?: Error;
 }
-
 interface CommandOptions {
   timeoutMs?: number;
   cwd?: string;
   env?: Record<string, string>;
 }
-
 /** 可注入的外部命令执行器（icacls / powershell 等）。 */
-export type CommandRunner = (
-  cmd: string,
-  args: string[],
-  opts?: CommandOptions,
-) => Promise<CommandResult>;
-
+export type CommandRunner = (cmd: string, args: string[], opts?: CommandOptions,) => Promise<CommandResult>;
 interface SandboxDeps {
   runner?: CommandRunner;
   /** 直接指定 AppContainer SID（测试用；正常由 PowerShell 解析）。 */
@@ -64,26 +52,21 @@ interface SandboxDeps {
   /** 覆盖工具链目录（测试用）。 */
   toolchain?: string[];
 }
-
 let sidCache = "";
 let aclState: { failed: boolean; reason: string; okRoots: Set<string> } = {
   failed: false, reason: "", okRoots: new Set<string>(),
 };
-
 /** 清空 SID / ACL 缓存（测试用）。 */
 export function resetSandboxState(): void {
   sidCache = "";
   aclState = { failed: false, reason: "", okRoots: new Set<string>() };
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 // ============================================================
 // 外部命令
 // ============================================================
-
 /** 超时后连同子进程一起杀掉（防止遗留后台进程）。 */
 function killTree(pid: number | undefined): void {
   if (!pid) return;
@@ -103,7 +86,6 @@ function killTree(pid: number | undefined): void {
     }
   }
 }
-
 /** 默认执行器：spawn 子进程并采集输出；失败也返回结果，不抛异常。 */
 export const spawnCommandRunner: CommandRunner = (cmd, args, opts = {}) => new Promise((resolve) => {
   let stdout = "";
@@ -117,10 +99,7 @@ export const spawnCommandRunner: CommandRunner = (cmd, args, opts = {}) => new P
   let child: ChildProcess;
   try {
     child = spawn(cmd, args, {
-      cwd: opts.cwd || undefined,
-      env: opts.env,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      cwd: opts.cwd || undefined, env: opts.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (e) {
     finish({ status: null, stdout: "", stderr: "", error: e as Error });
@@ -147,52 +126,36 @@ export const spawnCommandRunner: CommandRunner = (cmd, args, opts = {}) => new P
     finish({ status: code, stdout, stderr });
   });
 });
-
 // ============================================================
 // 可用性 / SID
 // ============================================================
-
 /** 当前机器能否使用 AppContainer（TS 侧只做平台判断，不触发任何系统调用）。 */
 export function available(): boolean {
   if (process.platform !== "win32") return false;
   if (process.env["GM_SANDBOX_DISABLE"] === "1") return false;
   return true;
 }
-
 /** PowerShell + Add-Type 解析 AppContainer SID（未迁移项：不再用 ctypes）。 */
-const SID_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "$src = @'",
-  "using System;",
-  "using System.Runtime.InteropServices;",
-  "public static class GmAppContainer {",
+const SID_SCRIPT = ["$ErrorActionPreference = 'Stop'", "$src = @'", "using System;",
+  "using System.Runtime.InteropServices;", "public static class GmAppContainer {",
   '  [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
   "  public static extern int CreateAppContainerProfile(string name, string displayName,",
   "    string description, IntPtr capabilities, int capabilityCount, out IntPtr sid);",
   '  [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
   "  public static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);",
   '  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
-  "  public static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr text);",
-  '  [DllImport("kernel32.dll")]',
-  "  public static extern IntPtr LocalFree(IntPtr memory);",
-  "}",
-  "'@",
-  "Add-Type -TypeDefinition $src -Language CSharp",
+  "  public static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr text);", '  [DllImport("kernel32.dll")]',
+  "  public static extern IntPtr LocalFree(IntPtr memory);", "}", "'@", "Add-Type -TypeDefinition $src -Language CSharp",
   "$sid = [IntPtr]::Zero",
   `$rc = [GmAppContainer]::CreateAppContainerProfile('${PROFILE_NAME}', '${PROFILE_NAME}', ` +
     "'Galgame Monster Agent', [IntPtr]::Zero, 0, [ref]$sid)",
   `if ($rc -ne 0 -and ($rc -band 0xFFFF) -ne ${ERROR_ALREADY_EXISTS}) { ` +
-    'throw "创建 AppContainer 失败（错误码 $rc）" }',
-  "if ($sid -eq [IntPtr]::Zero) {",
+    'throw "创建 AppContainer 失败（错误码 $rc）" }', "if ($sid -eq [IntPtr]::Zero) {",
   `  $rc = [GmAppContainer]::DeriveAppContainerSidFromAppContainerName('${PROFILE_NAME}', [ref]$sid)`,
-  '  if ($rc -ne 0) { throw "获取 AppContainer SID 失败（错误码 $rc）" }',
-  "}",
-  "$text = [IntPtr]::Zero",
+  '  if ($rc -ne 0) { throw "获取 AppContainer SID 失败（错误码 $rc）" }', "}", "$text = [IntPtr]::Zero",
   'if (-not [GmAppContainer]::ConvertSidToStringSid($sid, [ref]$text)) { throw "AppContainer SID 转换失败" }',
   "try { [Runtime.InteropServices.Marshal]::PtrToStringUni($text) }",
-  "finally { [GmAppContainer]::LocalFree($text) | Out-Null }",
-].join("\n");
-
+  "finally { [GmAppContainer]::LocalFree($text) | Out-Null }", ].join("\n");
 /** 返回 AppContainer SID 字符串；失败抛 SandboxError。 */
 export async function sidString(deps: SandboxDeps = {}): Promise<string> {
   const injected = String(deps.sid ?? "").trim();
@@ -200,28 +163,21 @@ export async function sidString(deps: SandboxDeps = {}): Promise<string> {
   if (sidCache) return sidCache;
   const runner = deps.runner ?? spawnCommandRunner;
   const res = await runner("powershell", [
-    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SID_SCRIPT,
-  ], { timeoutMs: 60000 });
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SID_SCRIPT, ], { timeoutMs: 60000 });
   if (res.error || res.status !== 0) {
     const why = (res.error?.message || res.stderr || "PowerShell 未返回结果").trim();
     throw new SandboxError("获取 AppContainer SID 失败：" + why.slice(0, 300));
   }
   const text = (res.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() ?? "";
-  if (!/^S-\d+-\d+-\d+/.test(text)) {
-    throw new SandboxError("获取 AppContainer SID 失败：返回内容不是合法 SID");
-  }
+  if (!/^S-\d+-\d+-\d+/.test(text)) throw new SandboxError("获取 AppContainer SID 失败：返回内容不是合法 SID");
   sidCache = text;
   return text;
 }
-
 // ============================================================
 // ACL 授权
 // ============================================================
-
 /** 这个路径的 ACL 里是否已有 AppContainer SID 的 ACE。 */
-export async function hasGrant(
-  path: string, sid: string, deps: SandboxDeps = {},
-): Promise<boolean> {
+export async function hasGrant(path: string, sid: string, deps: SandboxDeps = {},): Promise<boolean> {
   const runner = deps.runner ?? spawnCommandRunner;
   try {
     const res = await runner("icacls", [String(path)], { timeoutMs: 30000 });
@@ -231,10 +187,7 @@ export async function hasGrant(
     return false;
   }
 }
-
-async function grantNow(
-  paths: string[], perm: string, recursive = true, deps: SandboxDeps = {},
-): Promise<boolean> {
+async function grantNow(paths: string[], perm: string, recursive = true, deps: SandboxDeps = {},): Promise<boolean> {
   const sid = await sidString(deps);
   const runner = deps.runner ?? spawnCommandRunner;
   const todo: string[] = [];
@@ -255,11 +208,8 @@ async function grantNow(
   }
   return true;
 }
-
 /** 用一次 UAC 提权给多个路径授权；用户取消返回 false。 */
-async function grantElevated(
-  paths: string[], perm: string, recursive = true, deps: SandboxDeps = {},
-): Promise<boolean> {
+async function grantElevated(paths: string[], perm: string, recursive = true, deps: SandboxDeps = {},): Promise<boolean> {
   const sid = await sidString(deps);
   const lines = ["@echo off"];
   for (const p of paths) {
@@ -273,8 +223,7 @@ async function grantElevated(
     const ps = `Start-Process -FilePath '${bat.replace(/'/g, "''")}' `
       + "-Verb RunAs -Wait -WindowStyle Hidden";
     const runner = deps.runner ?? spawnCommandRunner;
-    const res = await runner("powershell", [
-      "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps,
+    const res = await runner("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps,
     ], { timeoutMs: 1800000 });
     if (res.error || res.status !== 0) return false;
   } catch {
@@ -292,11 +241,9 @@ async function grantElevated(
   }
   return true;
 }
-
 function normCase(path: string): string {
   return process.platform === "win32" ? path.toLowerCase() : path;
 }
-
 function realPath(path: string): string {
   try {
     return realpathSync.native(path);
@@ -308,7 +255,6 @@ function realPath(path: string): string {
     }
   }
 }
-
 /** 按 PATH / PATHEXT 找可执行文件（Bun.which 优先）。 */
 function which(name: string): string {
   try {
@@ -330,12 +276,9 @@ function which(name: string): string {
   }
   return "";
 }
-
 /** 需要读执行权限的工具链目录（Python / Node / venv / 包管理器）。 */
 export function toolchainPaths(deps: SandboxDeps = {}): string[] {
-  if (deps.toolchain) {
-    return uniqueDirs(deps.toolchain);
-  }
+  if (deps.toolchain) return uniqueDirs(deps.toolchain);
   const out: string[] = [];
   const push = (p: string): void => {
     if (p) out.push(p);
@@ -347,9 +290,7 @@ export function toolchainPaths(deps: SandboxDeps = {}): string[] {
     if (!found) continue;
     const p = realPath(found);
     push(dirname(p));
-    if (["scripts", "bin"].includes(basename(dirname(p)).toLowerCase())) {
-      push(dirname(dirname(p)));
-    }
+    if (["scripts", "bin"].includes(basename(dirname(p)).toLowerCase())) push(dirname(dirname(p)));
   }
   for (const key of ["CONDA_PREFIX", "VIRTUAL_ENV", "PYTHONHOME"]) {
     const val = process.env[key];
@@ -357,7 +298,6 @@ export function toolchainPaths(deps: SandboxDeps = {}): string[] {
   }
   return uniqueDirs(out);
 }
-
 function uniqueDirs(paths: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -370,7 +310,6 @@ function uniqueDirs(paths: string[]): string[] {
   }
   return out;
 }
-
 function elevateAllowed(deps: SandboxDeps): boolean {
   if (deps.elevate !== undefined) return Boolean(deps.elevate);
   try {
@@ -380,7 +319,6 @@ function elevateAllowed(deps: SandboxDeps): boolean {
     return false;                       // 配置读不到按不安全的方向处理
   }
 }
-
 /** 给项目内的 Electron 安装目录补 ALL APPLICATION PACKAGES 读权限（失败静默）。 */
 async function fixElectronInstall(root: string, deps: SandboxDeps): Promise<void> {
   const dist = join(root, "desktop", "node_modules", "electron", "dist");
@@ -389,9 +327,7 @@ async function fixElectronInstall(root: string, deps: SandboxDeps): Promise<void
     const runner = deps.runner ?? spawnCommandRunner;
     const probe = await runner("icacls", [dist], { timeoutMs: 30000 });
     const text = (probe.stdout || "").toLowerCase();
-    if (text.includes(ALL_APP_PACKAGES.toLowerCase()) || text.includes("all application packages")) {
-      return;
-    }
+    if (text.includes(ALL_APP_PACKAGES.toLowerCase()) || text.includes("all application packages")) return;
     await runner("icacls", [
       dist, "/grant", `*${ALL_APP_PACKAGES}:(OI)(CI)(${PERM_READ})`, "/T", "/C", "/Q",
     ], { timeoutMs: 900000 });
@@ -399,73 +335,53 @@ async function fixElectronInstall(root: string, deps: SandboxDeps): Promise<void
     /* 不能拖垮命令 */
   }
 }
-
 /**
  * 确保沙箱根（读写）与工具链（读执行）已授权。
  *
  * 返回 [ok, message]。缺少授权时先试当前权限；只有显式允许提权时才走 UAC，
  * 否则直接返回失败，由调用方退回普通执行。
  */
-export async function ensureAcls(
-  root: unknown, deps: SandboxDeps = {},
-): Promise<[boolean, string]> {
+export async function ensureAcls(root: unknown, deps: SandboxDeps = {},): Promise<[boolean, string]> {
   const elevate = deps.elevate === undefined ? elevateAllowed(deps) : Boolean(deps.elevate);
   if (aclState.failed) return [false, aclState.reason];
-
   const fail = (msg: string): [boolean, string] => {
     aclState.failed = true;
     aclState.reason = msg;
     return [false, msg];
   };
-
   try {
     await sidString(deps);
   } catch (e) {
     return fail((e as Error).message);
   }
   const real = root ? realPath(String(root)) : "";
-  if (!real || !isDir(real)) {
-    return fail("沙箱目录不存在：" + (real || "（空）"));
-  }
+  if (!real || !isDir(real)) return fail("沙箱目录不存在：" + (real || "（空）"));
   // 同一个沙箱根已经授权过就不再重查（首次递归授权可能耗时数分钟）
   if (aclState.okRoots.has(real)) return [true, ""];
   const readPaths = toolchainPaths(deps);
   if (!(await grantNow([real], PERM_WRITE, true, deps))) {
-    if (!elevate || !(await grantElevated([real], PERM_WRITE, true, deps))) {
-      return fail("没有权限给沙箱目录授权（未提权，避免 UAC 弹窗）");
-    }
+    if (!elevate || !(await grantElevated([real], PERM_WRITE, true, deps))) return fail("没有权限给沙箱目录授权（未提权，避免 UAC 弹窗）");
   }
   // 必须在授权沙箱根之后立刻补 Electron 的读权限
   await fixElectronInstall(real, deps);
   if (readPaths.length && !(await grantNow(readPaths, PERM_READ, true, deps))) {
-    if (!elevate || !(await grantElevated(readPaths, PERM_READ, true, deps))) {
-      return fail("没有权限给工具链目录授权（未提权，避免 UAC 弹窗）");
-    }
+    if (!elevate || !(await grantElevated(readPaths, PERM_READ, true, deps))) return fail("没有权限给工具链目录授权（未提权，避免 UAC 弹窗）");
   }
   aclState.okRoots.add(real);
   return [true, ""];
 }
-
 /** 给沙箱外路径追加授权（越界命令获准后调用）。默认不提权。 */
-export async function grantExtra(
-  paths: unknown[],
-  perm = PERM_READ,
-  deps: SandboxDeps = {},
-): Promise<boolean> {
+export async function grantExtra(paths: unknown[], perm = PERM_READ, deps: SandboxDeps = {},): Promise<boolean> {
   const elevate = deps.elevate === undefined ? elevateAllowed(deps) : Boolean(deps.elevate);
-  const todo = (paths || [])
-    .map((p) => String(p ?? ""))
-    .filter((p) => p && existsSync(p))
-    .map((p) => realPath(p));
+  const todo = (paths || []).map((p) => String(p ?? ""))
+    .filter((p) => p && existsSync(p)).map((p) => realPath(p));
   if (!todo.length) return true;
   if (await grantNow(todo, perm, true, deps)) return true;
   return elevate ? grantElevated(todo, perm, true, deps) : false;
 }
-
 // ============================================================
 // 启动与执行
 // ============================================================
-
 export interface ProcessResult {
   code: number;
   output: string;
@@ -474,7 +390,6 @@ export interface ProcessResult {
   /** 是否因用户停止被终止 */
   stopped?: boolean;
 }
-
 export interface ProcessOptions {
   cwd: string;
   env?: Record<string, string>;
@@ -482,10 +397,8 @@ export interface ProcessOptions {
   stop?: { isSet(): boolean } | null;
   onLine?: ((text: string) => void) | null;
 }
-
 /** 可注入的普通子进程执行器（AppContainer 未迁移时的回退路径）。 */
 type ProcessRunner = (argv: string[], opts: ProcessOptions) => Promise<ProcessResult>;
-
 /** 默认执行器：spawn + 采集输出 + 超时 / 停止杀进程树。 */
 const spawnProcessRunner: ProcessRunner = (argv, opts) => new Promise((resolve) => {
   const [exe, ...rest] = argv;
@@ -505,10 +418,7 @@ const spawnProcessRunner: ProcessRunner = (argv, opts) => new Promise((resolve) 
   let child: ChildProcess;
   try {
     child = spawn(String(exe ?? ""), rest, {
-      cwd: opts.cwd || undefined,
-      env: opts.env,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      cwd: opts.cwd || undefined, env: opts.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (e) {
     resolve({ code: -1, output: `启动失败：${(e as Error).message}` });
@@ -563,12 +473,10 @@ const spawnProcessRunner: ProcessRunner = (argv, opts) => new Promise((resolve) 
     }
   })();
 });
-
 function resolveExe(exe: string): string {
   if (isAbsolute(exe)) return exe;
   return which(exe) || exe;
 }
-
 interface RunOptions {
   env?: Record<string, string> | null;
   timeout?: number;
@@ -579,7 +487,6 @@ interface RunOptions {
   /** 普通子进程执行器（测试注入；默认 spawnProcessRunner）。 */
   processRunner?: ProcessRunner;
 }
-
 /**
  * 在沙箱里执行一条命令，返回 [exit_code, output]。
  *
@@ -587,13 +494,9 @@ interface RunOptions {
  * 停止逻辑；超时抛 SandboxError（与 Python 一致）。
  * 需要真正的 AppContainer 隔离时用 `runRestricted()`（失败会回落到本函数）。
  */
-export async function run(
-  argv: string[], cwd: string, opts: RunOptions = {},
-): Promise<[number, string]> {
+export async function run(argv: string[], cwd: string, opts: RunOptions = {},): Promise<[number, string]> {
   const workdir = cwd ? realPath(cwd) : "";
-  if (!workdir || !isDir(workdir)) {
-    throw new SandboxError("工作目录不存在：" + (workdir || cwd || "（空）"));
-  }
+  if (!workdir || !isDir(workdir)) throw new SandboxError("工作目录不存在：" + (workdir || cwd || "（空）"));
   let command: string[];
   if (opts.shellCmd !== null && opts.shellCmd !== undefined) {
     const comspec = join(process.env["SystemRoot"] || "C:\\Windows", "System32", "cmd.exe");
@@ -617,28 +520,19 @@ export async function run(
   const timeout = opts.timeout === undefined ? 60 : Math.max(0, Number(opts.timeout) || 0);
   const runner = opts.processRunner ?? spawnProcessRunner;
   const res = await runner(command, {
-    cwd: workdir,
-    env,
-    timeout,
-    stop: opts.stop ?? null,
-    onLine: opts.onLine ?? null,
+    cwd: workdir, env, timeout, stop: opts.stop ?? null, onLine: opts.onLine ?? null,
   });
   if (res.stopped) return [-1, res.output];
   if (res.timedOut) throw new SandboxError(`命令超时（${timeout} 秒）`);
   return [res.code, res.output];
 }
-
 // ============================================================
 // AppContainer 启动（PowerShell + Add-Type）
 // ============================================================
-
 /** 启动器输出的约定标记：成功时给退出码，失败时给原因。 */
 const AC_EXIT_MARK = "GM_AC_EXIT:";
 const AC_FAIL_MARK = "GM_AC_FAIL:";
-const AC_SCRIPT_FLAGS = [
-  "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-];
-
+const AC_SCRIPT_FLAGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ];
 /**
  * AppContainer 启动器：用 CreateProcess 的 PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
  * 把命令放进 AppContainer，stdout / stderr 句柄直接继承，输出回到本进程的管道。
@@ -774,7 +668,6 @@ try {
   [Console]::Out.WriteLine('GM_AC_FAIL:' + $_.Exception.Message)
 }
 `;
-
 /** Windows 命令行转义（CreateProcess 按 CommandLineToArgvW 解析参数）。 */
 function winQuoteArg(arg: string): string {
   if (arg !== "" && !/\s|"/.test(arg)) return arg;
@@ -794,7 +687,6 @@ function winQuoteArg(arg: string): string {
   }
   return out + "\\".repeat(slashes * 2) + '"';
 }
-
 /** argv / shellCmd → 一条 CreateProcess 命令行。 */
 function buildCommandLine(argv: string[], shellCmd?: string | null): string {
   if (shellCmd !== null && shellCmd !== undefined) {
@@ -802,26 +694,17 @@ function buildCommandLine(argv: string[], shellCmd?: string | null): string {
     return `${winQuoteArg(comspec)} /d /s /c "${String(shellCmd)}"`;
   }
   if (!argv || !argv.length) throw new SandboxError("没有可执行的命令");
-  return [resolveExe(String(argv[0])), ...argv.slice(1).map((a) => String(a))]
-    .map(winQuoteArg).join(" ");
+  return [resolveExe(String(argv[0])), ...argv.slice(1).map((a) => String(a))].map(winQuoteArg).join(" ");
 }
-
 /** 启动器环境：只带系统必需变量 + 调用方的最小环境，API key 等不会进入沙箱。 */
-function launcherEnv(
-  workdir: string,
-  extra: Record<string, string> | null | undefined,
-  inject: Record<string, string>,
+function launcherEnv(workdir: string, extra: Record<string, string> | null | undefined, inject: Record<string, string>,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   // LOCALAPPDATA 必须有：CreateProcess 创建 AppContainer 进程时缺它会报
   // ERROR_ENVVAR_NOT_FOUND(203)；其余是系统路径 / 用户目录，不含密钥。
-  for (const key of [
-    "SystemRoot", "windir", "PATH", "PATHEXT", "COMSPEC", "PSModulePath",
-    "LOCALAPPDATA", "USERPROFILE", "APPDATA", "PROGRAMDATA",
-    "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
-    "HOMEDRIVE", "HOMEPATH", "USERNAME",
-    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
-  ]) {
+  for (const key of ["SystemRoot", "windir", "PATH", "PATHEXT", "COMSPEC", "PSModulePath",
+    "LOCALAPPDATA", "USERPROFILE", "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+    "HOMEDRIVE", "HOMEPATH", "USERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", ]) {
     const val = process.env[key];
     if (val) env[key] = val;
   }
@@ -837,7 +720,6 @@ function launcherEnv(
   env["TMP"] = temp;
   return Object.assign(env, extra ?? {}, inject);
 }
-
 /** 从启动器输出里抠出退出码，并去掉约定标记。 */
 function parseLauncherOutput(stdout: string, stderr: string): {
   code: number | null; output: string; fail: string;
@@ -857,21 +739,18 @@ function parseLauncherOutput(stdout: string, stderr: string): {
   }
   return { code, output: kept.join("\n") + stderr, fail };
 }
-
 interface RestrictedRun extends ProcessResult {
   /** true 表示确实在 AppContainer 内执行；false 表示已回落普通子进程。 */
   isolated: boolean;
   /** 未隔离时的原因（固定前缀「AppContainer 未启用，回落普通子进程」）。 */
   reason: string;
 }
-
 interface RestrictedRunOptions extends RunOptions {
   /** SID / ACL / PowerShell 启动器使用的外部命令执行器（测试注入）。 */
   commandRunner?: CommandRunner;
   /** 直接指定 AppContainer SID（测试用）。 */
   sid?: string;
 }
-
 /**
  * 在 AppContainer 里执行命令，返回退出码与输出。
  *
@@ -880,23 +759,17 @@ interface RestrictedRunOptions extends RunOptions {
  * 普通子进程，并在 `reason` 里明确写出「AppContainer 未启用，回落普通子进程」，
  * 不会假装隔离成功。
  */
-export async function runRestricted(
-  argv: string[], cwd: string, opts: RestrictedRunOptions = {},
-): Promise<RestrictedRun> {
+export async function runRestricted(argv: string[], cwd: string, opts: RestrictedRunOptions = {},): Promise<RestrictedRun> {
   const workdir = cwd ? realPath(cwd) : "";
-  if (!workdir || !isDir(workdir)) {
-    throw new SandboxError("工作目录不存在：" + (workdir || cwd || "（空）"));
-  }
+  if (!workdir || !isDir(workdir)) throw new SandboxError("工作目录不存在：" + (workdir || cwd || "（空）"));
   const timeout = opts.timeout === undefined ? 60 : Math.max(0, Number(opts.timeout) || 0);
   const deps: SandboxDeps = { runner: opts.commandRunner, sid: opts.sid };
   const fallback = async (why: string): Promise<RestrictedRun> => {
     const [code, output] = await run(argv, cwd, opts);
     return {
-      code, output, isolated: false,
-      reason: "AppContainer 未启用，回落普通子进程：" + String(why || "未知原因").slice(0, 300),
+      code, output, isolated: false, reason: "AppContainer 未启用，回落普通子进程：" + String(why || "未知原因").slice(0, 300),
     };
   };
-
   if (!available()) {
     return fallback(process.platform !== "win32"
       ? "当前平台不是 Windows"
@@ -916,17 +789,12 @@ export async function runRestricted(
   }
   const [aclOk, aclMsg] = await ensureAcls(workdir, deps);
   if (!aclOk) return fallback(aclMsg || "目录授权失败");
-
   const env = launcherEnv(workdir, opts.env, {
-    GM_AC_SID: sid,
-    GM_AC_CMDLINE: commandLine,
-    GM_AC_CWD: workdir,
-    GM_AC_NET: opts.allowNetwork === false ? "0" : "1",
+    GM_AC_SID: sid, GM_AC_CMDLINE: commandLine, GM_AC_CWD: workdir, GM_AC_NET: opts.allowNetwork === false ? "0" : "1",
   });
   const runner = opts.commandRunner ?? spawnCommandRunner;
   const res = await runner("powershell", [...AC_SCRIPT_FLAGS, AC_LAUNCH_SCRIPT], {
-    timeoutMs: (timeout > 0 ? timeout : 3600) * 1000 + 60000,
-    env,
+    timeoutMs: (timeout > 0 ? timeout : 3600) * 1000 + 60000, env,
   });
   if (res.error && /超时/.test(res.error.message)) {
     throw new SandboxError(`命令超时（${timeout} 秒）`);
@@ -939,16 +807,11 @@ export async function runRestricted(
   }
   return { code: parsed.code, output: parsed.output, isolated: true, reason: "" };
 }
-
 // ============================================================
 // 持久 shell
 // ============================================================
-
-export const SHELL_AGENT = [
-  "powershell.exe", "-NoLogo", "-NoProfile", "-NoExit",
-  "-Command", "Remove-Module PSReadLine -ErrorAction SilentlyContinue",
-];
-
+export const SHELL_AGENT = ["powershell.exe", "-NoLogo", "-NoProfile", "-NoExit",
+  "-Command", "Remove-Module PSReadLine -ErrorAction SilentlyContinue", ];
 interface ShellSnapshot {
   text: string;
   off: number;
@@ -956,7 +819,6 @@ interface ShellSnapshot {
   cwd: string;
   truncated: boolean;
 }
-
 /**
  * 持久 shell（管道模式，接口对齐 terminal.Terminal 与 Python 的 ShellSession）。
  * 交互式会话没有接 AppContainer（控制台句柄重定向未迁移）：这里直接用普通
@@ -971,25 +833,17 @@ export class ShellSession {
   private buf = "";
   private base = 0;
   private proc: ChildProcess | null = null;
-
-  constructor(
-    sid: string, cwd: string, env?: Record<string, string> | null,
-    _cols = 120, _rows = 30,
-  ) {
+  constructor(sid: string, cwd: string, env?: Record<string, string> | null, _cols = 120, _rows = 30,) {
     this.sid = sid;
     this.tid = "ac_" + Math.random().toString(16).slice(2, 12);
     this.cwd = cwd;
     this.lastActive = Date.now();
     this.start(env ?? null);
   }
-
   private start(env: Record<string, string> | null): void {
     try {
       this.proc = spawn(SHELL_AGENT[0] ?? "powershell.exe", SHELL_AGENT.slice(1), {
-        cwd: realPath(this.cwd),
-        env: env ?? undefined,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
+        cwd: realPath(this.cwd), env: env ?? undefined, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch {
       this.alive = false;
@@ -1014,18 +868,13 @@ export class ShellSession {
       this.alive = false;
     });
   }
-
   snapshot(since = 0): ShellSnapshot {
     const start = Math.max(0, Math.trunc(Number(since) || 0) - this.base);
     return {
-      text: this.buf.slice(start),
-      off: this.base + this.buf.length,
-      alive: this.alive,
-      cwd: this.cwd,
+      text: this.buf.slice(start), off: this.base + this.buf.length, alive: this.alive, cwd: this.cwd,
       truncated: Math.trunc(Number(since) || 0) < this.base,
     };
   }
-
   write(text: unknown): boolean {
     if (!this.alive || !this.proc?.stdin) return false;
     try {
@@ -1036,16 +885,13 @@ export class ShellSession {
       return false;
     }
   }
-
   resize(_cols: number, _rows: number): boolean {
     return true;
   }
-
   interrupt(): boolean {
     this.kill();
     return true;
   }
-
   kill(): void {
     this.alive = false;
     const proc = this.proc;

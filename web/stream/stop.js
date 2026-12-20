@@ -1,13 +1,10 @@
 'use strict';
-
 /* 流式对话 · stop.js
    停止与中断：超时兜底
    原 web/stream.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 const STOP_ACK_TIMEOUT = 5000;      // /api/stop 请求本身的等待上限
 const STOP_HARD_TIMEOUT = 8000;     // 本地流：8 秒没收到 done 就主动断开
 const REMOTE_STOP_TIMEOUT = 30000;  // 远端任务：30 秒仍未收尾就先解除界面状态
-
 /* 给任意 Promise 加超时；超时/异常都回落到 fallback，不让「停止」把界面锁死。 */
 function withinTimeout(p, ms, fallback) {
   return new Promise((resolve) => {
@@ -30,7 +27,6 @@ function withinTimeout(p, ms, fallback) {
     });
   });
 }
-
 async function stopStreaming() {
   const st = streamOf();
   const sidKey = String(state.sessions.current || '');
@@ -59,9 +55,7 @@ async function stopStreaming() {
   // 手动停止只暂停发送：队列保留，等用户点「继续发送」再发，避免停止后自动又发出去
   let kept = 0;
   if (typeof pauseSendQueue === 'function') kept = pauseSendQueue();
-  if (kept) {
-    toast('已暂停发送；' + kept + ' 条排队消息已保留，可点「继续发送」恢复', 'error');
-  }
+  if (kept) toast('已暂停发送；' + kept + ' 条排队消息已保留，可点「继续发送」恢复', 'error');
   const ack = await withinTimeout(api('/api/stop', {
     session_id: sidToStop,
     // 只停当前这一轮；没有本地流时留空，服务端不会登记会误伤下一条消息的 pending stop。
@@ -102,11 +96,9 @@ async function stopStreaming() {
     }
   }
 }
-
 function hasChatKey() {
   return !!(state.config && String(state.config.chat_api_key || '').trim());
 }
-
 // 聊天模型自带搜索（目前是 DeepSeek：Search API 复用聊天密钥）也算「可联网」
 function chatSearchAvailableNow() {
   const c = state.config || {};
@@ -121,6 +113,5 @@ function hasSearchKey() {
     const ee = c.search_engine_enabled || {};
     return ee.firecrawl !== false || ee.keenable !== false || ee.youcom !== false;
   }
-  return !!(state.config && String(state.config.search_api_key || '').trim())
-    || chatSearchAvailableNow();
+  return !!(state.config && String(state.config.search_api_key || '').trim()) || chatSearchAvailableNow();
 }

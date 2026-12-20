@@ -1,38 +1,30 @@
 'use strict';
-
 /* 设置弹窗 · usage.js
    Token 用量统计图
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ============================================================
    Token 用量统计
    ============================================================ */
 let usageChart = null;
 let usageBars = null;
-
 const USAGE_RANGES = {
   day7: { mode: 'day', span: 7 },
   day30: { mode: 'day', span: 30 },
   month12: { mode: 'month', span: 12 },
 };
-
 // 接入通道：流水里的 api 字段（chat / light / vision）
 const USAGE_API_LABEL = { chat: '对话主模型', light: '轻量任务', vision: '图像识别' };
 // 用量来源标签
 const USAGE_SRC_LABEL = {
   chat: '对话', vision: '图像识别',
 };
-
 const fmtNum = (n) => (n || 0).toLocaleString('en-US');
-
 // 调用明细里的时间戳（秒）按本地时区展示
 const fmtTime = (ts) => {
   const d = new Date((Number(ts) || 0) * 1000);
   return isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN', { hour12: false });
 };
-
 // 通用加载骨架（占位文案统一观感）——统一由 page-transition.js 的 gmSkeletonHtml 生成
-
 async function openUsage(rangeKey) {
   const key = USAGE_RANGES[rangeKey] ? rangeKey : 'day7';
   const r = USAGE_RANGES[key];
@@ -61,7 +53,6 @@ async function openUsage(rangeKey) {
     $('#usage-tables').innerHTML = '<p class="usage-empty">加载失败：' + escapeHtml(String(e)) + '</p>';
   }
 }
-
 /* 用量弹窗顶部的账户余额：复用设置页那套 /api/balance + formatBalance。
    失败时给「去哪儿检查」的引导，而不是只丢一句技术错误。 */
 async function loadUsageBalance() {
@@ -79,14 +70,12 @@ async function loadUsageBalance() {
     el.classList.add('warn');
   }
 }
-
 function closeUsage() {
   hideWithAnim($('#usage-modal'), () => {
     if (usageChart) { usageChart.dispose(); usageChart = null; }
     if (usageBars) { usageBars.dispose(); usageBars = null; }
   });
 }
-
 function renderUsage(data) {
   const s = data.summary || {};
   const d = data.derived || {};
@@ -113,13 +102,11 @@ function renderUsage(data) {
     return '<span class="usage-share"><span class="us-track"><i class="us-fill" style="width:' +
       pct.toFixed(2) + '%"></i></span>' + (t > 0 ? Math.round(pct * 10) / 10 + '%' : '—') + '</span>';
   };
-
   const saTok = Number(os.subagent_tokens) || 0;
   const saJobs = Number(os.subagent_jobs) || 0;
   const rt = data.retry_stats || {};
   const retries = Number(rt.retries) || 0;
   const retryRounds = Number(rt.rounds) || 0;
-
   const cards = [
     ['总 tokens', fmtNum(s.total), '日均 ' + fmtNum(d.avg_active) + '（仅计有消耗的' + unit + '）'],
     ['输入', fmtNum(s.prompt), '占合计 ' + pctText(pctOf(s.prompt, s.total))],
@@ -155,7 +142,6 @@ function renderUsage(data) {
     '<div class="usage-card"><div class="uc-label">' + l + '</div>' +
     '<div class="uc-value">' + v + '</div>' +
     (sub ? '<div class="uc-sub">' + sub + '</div>' : '') + '</div>').join('');
-
   const byModel = data.by_model || [];
   const byEndpoint = data.by_endpoint || [];
   const byApi = data.by_api || [];
@@ -164,7 +150,6 @@ function renderUsage(data) {
     .sort((a, b) => b.total - a.total);
   const rows = data.rows || [];
   const MAX_ROWS = 200;
-
   const head = (cols) => '<tr>' + cols.map((c) => '<th>' + c + '</th>').join('') + '</tr>';
   const tr = (cells) => '<tr>' + cells.map((c) => '<td>' + c + '</td>').join('') + '</tr>';
   const numCols = ['占比', '输入', '输出', '合计', '缓存命中', '次数'];
@@ -175,28 +160,23 @@ function renderUsage(data) {
   const table = (cols, list, rowFn) => list.length
     ? '<table><thead>' + head(cols) + '</thead><tbody>' + list.map(rowFn).join('') + '</tbody></table>'
     : empty;
-
   let html = '<h3>按 API 端点（服务商）</h3>';
   html += table(['端点'].concat(numCols), byEndpoint, (r) => tr([
     escapeHtml(r.endpoint), shareOf(r.total, s.total), fmtNum(r.prompt), fmtNum(r.completion),
     fmtNum(r.total), fmtNum(r.cached), fmtNum(r.calls)]));
-
   // 接入通道：区分主对话、轻量任务（标题/摘要等）与图像识别，便于判断 token 花在哪一类请求
   html += '<h3>按接入通道</h3>';
   html += table(['通道'].concat(numCols), byApi, (r) => tr([
     escapeHtml(USAGE_API_LABEL[r.api] || r.api), shareOf(r.total, s.total), fmtNum(r.prompt),
     fmtNum(r.completion), fmtNum(r.total), fmtNum(r.cached), fmtNum(r.calls)]));
-
   html += '<h3>按模型汇总</h3>';
   html += table(modelCols, byModel, (r) => tr([
     escapeHtml(r.model), shareOf(r.total, s.total), fmtNum(r.prompt), fmtNum(r.completion),
     fmtNum(r.total), fmtNum(r.cached), fmtNum(r.calls)]));
-
   html += '<h3>按来源</h3>';
   html += table(['来源'].concat(numCols), bySource, (r) => tr([
     escapeHtml(USAGE_SRC_LABEL[r.source] || r.source), shareOf(r.total, s.total),
     fmtNum(r.prompt), fmtNum(r.completion), fmtNum(r.total), fmtNum(r.cached), fmtNum(r.calls)]));
-
   html += '<h3>按' + (data.mode === 'month' ? '月份' : '日期') + '明细</h3>';
   html += rows.length
     ? '<table><thead>' + head(rowCols) + '</thead><tbody>' +
@@ -206,7 +186,6 @@ function renderUsage(data) {
       (rows.length > MAX_ROWS
         ? '<p class="usage-empty">仅显示前 ' + MAX_ROWS + ' 行（共 ' + rows.length + ' 行）</p>' : '')
     : empty;
-
   // 逐次调用明细：用于定位「哪一次、哪个接口」花掉了 token
   const calls = data.calls || [];
   const callCols = ['时间', '通道', '端点', '模型', '来源', '输入', '输出', '合计', '缓存命中'];
@@ -220,29 +199,23 @@ function renderUsage(data) {
       ((data.calls_total || 0) > calls.length
         ? '<p class="usage-empty">仅显示最近 ' + calls.length + ' 条（共 ' + data.calls_total + ' 条）</p>' : '')
     : '<p class="usage-empty">该时间段暂无调用记录</p>';
-
   $('#usage-tables').innerHTML = html;
-
   const dayWord = data.mode === 'month' ? '每月' : '每日';
   const ct = $('#usage-chart-title');
   if (ct) ct.textContent = '趋势（按模型 · ' + dayWord + ' tokens）';
   const bt = $('#usage-bars-title');
   if (bt) bt.textContent = dayWord + '输入 / 输出与调用次数';
-
   // 图表放在最后渲染：表格插入后 .modal-body 才可能出现滚动条，
   // 滚动条会压缩容器宽度；若先画图，canvas 会比可视区宽，右侧标签被裁掉。
   drawUsageChart(data);
   drawUsageBars(data);
 }
-
 // 横轴标签：日模式只留「月-日」，月模式保留完整「年-月」（跨年时不能省）
 const usageAxisLabel = (mode, k) => (mode === 'month' ? String(k) : String(k).slice(5));
-
 function usageAxisColors() {
   const dark = isDarkTheme();
   return { axis: dark ? '#a3a3ad' : '#6b6b76', line: dark ? '#333336' : '#e6e6ea' };
 }
-
 function drawUsageChart(data) {
   const el = $('#usage-chart');
   const labels = data.labels || [];
@@ -281,7 +254,6 @@ function drawUsageChart(data) {
   // 再同步一次，避免 canvas 比容器宽导致右侧标签跑出可视区
   requestAnimationFrame(() => { if (usageChart) usageChart.resize(); });
 }
-
 // 柱状图：输入 / 输出堆叠（左轴 tokens）+ 调用次数折线（右轴）。
 // 折线看「哪天贵」，柱子看「贵在输入还是输出」。
 function drawUsageBars(data) {
@@ -330,7 +302,6 @@ function drawUsageBars(data) {
   });
   requestAnimationFrame(() => { if (usageBars) usageBars.resize(); });
 }
-
 function buildLearningPresetSelect(cfg) {
   cfg = cfg || settingsDraft();
   const builtin = state.builtinPresets || {};
@@ -338,7 +309,6 @@ function buildLearningPresetSelect(cfg) {
   const userPresets = cfg.learning_presets;
   const sel = $('#learning-preset');
   sel.innerHTML = '';
-
   const add = (value, label) => {
     const o = document.createElement('option');
     o.value = value;
@@ -349,7 +319,6 @@ function buildLearningPresetSelect(cfg) {
   add('', state.builtinPresetLabel || '默认（内置）');
   Object.keys(builtin).forEach((n) => add('builtin:' + n, '内置 · ' + n));
   Object.keys(userPresets).forEach((n) => add('user:' + n, n));
-
   // 自动识别当前文本对应哪个预设
   const cur = $('#learning-prompt').value.trim();
   let match = '';
@@ -362,7 +331,6 @@ function buildLearningPresetSelect(cfg) {
     }
   }
   sel.value = match;
-
   sel.onchange = () => {
     const v = sel.value;
     if (v === '__custom__') return;
@@ -371,7 +339,6 @@ function buildLearningPresetSelect(cfg) {
     const name = v.slice(kind.length + 1);
     $('#learning-prompt').value = (kind === 'builtin' ? builtin[name] : userPresets[name]) || '';
   };
-
   $('#learning-preset-save').onclick = async () => {
     const text = $('#learning-prompt').value.trim();
     if (!text) { toast('学习指令为空，无法保存为预设'); return; }
@@ -386,7 +353,6 @@ function buildLearningPresetSelect(cfg) {
     toast('预设「' + n + '」已加入，点「保存」生效');
     queueDirtyCheck();
   };
-
   $('#learning-preset-del').onclick = () => {
     const v = sel.value;
     if (!v || v.indexOf('user:') !== 0) { toast('内置预设不可删除'); return; }

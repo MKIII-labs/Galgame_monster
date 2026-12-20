@@ -8,21 +8,18 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import * as forge from "node-forge";
 import { TLS_DIR } from "./common.ts";
-
 const CA_CERT = join(TLS_DIR, "ca.pem");
 const CA_KEY = join(TLS_DIR, "ca.key");
 const SRV_CERT = join(TLS_DIR, "server.pem");
 const SRV_KEY = join(TLS_DIR, "server.key");
 const CA_NAME = "Galgame Monster Mobile CA";
 const DAY = 86400_000;
-
 function writeAtomic(path: string, data: string | Uint8Array): void {
   const tmp = path + ".tmp";
   if (typeof data === "string") writeFileSync(tmp, data, "utf8");
   else writeFileSync(tmp, data);
   renameSync(tmp, path);
 }
-
 function loadCert(path: string): forge.pki.Certificate | null {
   try {
     return forge.pki.certificateFromPem(readFileSync(path, "utf8"));
@@ -30,7 +27,6 @@ function loadCert(path: string): forge.pki.Certificate | null {
     return null;
   }
 }
-
 function loadKey(path: string): forge.pki.rsa.PrivateKey | null {
   try {
     return forge.pki.privateKeyFromPem(readFileSync(path, "utf8")) as forge.pki.rsa.PrivateKey;
@@ -38,7 +34,6 @@ function loadKey(path: string): forge.pki.rsa.PrivateKey | null {
     return null;
   }
 }
-
 function serial(): string {
   let hex = forge.random.getBytesSync(16);
   // 保证最高位为 0，序列号保持正数
@@ -46,23 +41,19 @@ function serial(): string {
   if (first & 0x80) hex = String.fromCharCode(first & 0x7f) + hex.slice(1);
   return forge.util.bytesToHex(hex);
 }
-
 function commonName(cert: forge.pki.Certificate): string {
   const field = cert.subject.getField("CN");
   return String(field ? field.value : "");
 }
-
 function newKey(): forge.pki.rsa.KeyPair {
   return forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
 }
-
 /** 返回 [caCert, caKey]；不存在则生成。 */
 function ensureCa(): [forge.pki.Certificate, forge.pki.rsa.PrivateKey] {
   mkdirSync(TLS_DIR, { recursive: true });
   const cert = loadCert(CA_CERT);
   const key = loadKey(CA_KEY);
   if (cert && key) return [cert, key];
-
   const keys = newKey();
   const now = Date.now();
   const certNew = forge.pki.createCertificate();
@@ -73,25 +64,16 @@ function ensureCa(): [forge.pki.Certificate, forge.pki.rsa.PrivateKey] {
   const attrs = [{ name: "commonName", value: CA_NAME }];
   certNew.setSubject(attrs);
   certNew.setIssuer(attrs);
-  certNew.setExtensions([
-    { name: "basicConstraints", cA: true, pathLenConstraint: 0, critical: true },
-    {
-      name: "keyUsage", digitalSignature: true, keyCertSign: true, cRLSign: true,
-      critical: true,
-    },
-    { name: "subjectKeyIdentifier" },
-  ]);
+  certNew.setExtensions([{ name: "basicConstraints", cA: true, pathLenConstraint: 0, critical: true }, {
+      name: "keyUsage", digitalSignature: true, keyCertSign: true, cRLSign: true, critical: true,
+    }, { name: "subjectKeyIdentifier" }, ]);
   certNew.sign(keys.privateKey, forge.md.sha256.create());
   writeAtomic(CA_KEY, forge.pki.privateKeyToPem(keys.privateKey));
   writeAtomic(CA_CERT, forge.pki.certificateToPem(certNew));
   return [certNew, keys.privateKey];
 }
-
 function sanValues(ips: unknown): Array<Record<string, unknown>> {
-  const values: Array<Record<string, unknown>> = [
-    { type: 2, value: "localhost" },
-    { type: 7, ip: "127.0.0.1" },
-  ];
+  const values: Array<Record<string, unknown>> = [{ type: 2, value: "localhost" }, { type: 7, ip: "127.0.0.1" }, ];
   const seen = new Set(["127.0.0.1"]);
   for (const raw of Array.isArray(ips) ? ips : []) {
     const ip = String(raw ?? "").trim();
@@ -102,7 +84,6 @@ function sanValues(ips: unknown): Array<Record<string, unknown>> {
   }
   return values;
 }
-
 function certCovers(cert: forge.pki.Certificate, ips: unknown): boolean {
   const ext = cert.getExtension("subjectAltName") as unknown as {
     altNames?: Array<{ type: number; ip?: string }>;
@@ -114,7 +95,6 @@ function certCovers(cert: forge.pki.Certificate, ips: unknown): boolean {
   }
   return true;
 }
-
 /** 确保站点证书覆盖给定 IP；返回 [certPath, keyPath]。 */
 function ensureServerCert(ips: unknown): [string, string] {
   const [caCert, caKey] = ensureCa();
@@ -137,53 +117,41 @@ function ensureServerCert(ips: unknown): [string, string] {
   certNew.validity.notAfter = new Date(now + 397 * DAY);
   certNew.setSubject([{ name: "commonName", value: "Galgame Monster" }]);
   certNew.setIssuer([{ name: "commonName", value: CA_NAME }]);
-  certNew.setExtensions([
-    { name: "subjectAltName", altNames: values },
-    { name: "basicConstraints", cA: false, critical: true },
-    {
+  certNew.setExtensions([{ name: "subjectAltName", altNames: values },
+    { name: "basicConstraints", cA: false, critical: true }, {
       name: "keyUsage", digitalSignature: true, keyEncipherment: true, critical: true,
-    },
-    { name: "extKeyUsage", serverAuth: true },
-  ]);
+    }, { name: "extKeyUsage", serverAuth: true }, ]);
   certNew.sign(caKey, forge.md.sha256.create());
   writeAtomic(SRV_KEY, forge.pki.privateKeyToPem(key));
   writeAtomic(SRV_CERT, forge.pki.certificateToPem(certNew));
   return [SRV_CERT, SRV_KEY];
 }
-
 function pemToDer(pem: string): Buffer {
   const body = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
   return Buffer.from(forge.util.decode64(body), "binary");
 }
-
 function fingerprintOf(cert: forge.pki.Certificate): string {
-  const digest = createHash("sha256").update(pemToDer(forge.pki.certificateToPem(cert)))
-    .digest("hex").toUpperCase();
+  const digest = createHash("sha256").update(pemToDer(forge.pki.certificateToPem(cert))).digest("hex").toUpperCase();
   return digest.match(/.{2}/g)?.join(":") ?? "";
 }
-
 /** 根证书指纹（SHA-256，冒号分隔大写十六进制）。 */
 export function caFingerprint(): string {
   const [cert] = ensureCa();
   return fingerprintOf(cert);
 }
-
 /** 已生成过根证书时返回指纹；没有就返回空串（不触发证书生成）。 */
 export function existingFingerprint(): string {
   const cert = existsSync(CA_CERT) ? loadCert(CA_CERT) : null;
   return cert ? fingerprintOf(cert) : "";
 }
-
 export function caPem(): string {
   const [cert] = ensureCa();
   return forge.pki.certificateToPem(cert);
 }
-
 /** Bun.serve 的 TLS 参数（证书 / 私钥 PEM）。 */
 export function tlsOptions(ips: unknown): { cert: string; key: string } {
   const [certPath, keyPath] = ensureServerCert(ips);
   return {
-    cert: readFileSync(certPath, "utf8"),
-    key: readFileSync(keyPath, "utf8"),
+    cert: readFileSync(certPath, "utf8"), key: readFileSync(keyPath, "utf8"),
   };
 }

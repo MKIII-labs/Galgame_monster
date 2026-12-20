@@ -9,8 +9,7 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  createHash, createPublicKey, diffieHellman, generateKeyPairSync, randomBytes,
-  type KeyObject,
+  createHash, createPublicKey, diffieHellman, generateKeyPairSync, randomBytes, type KeyObject,
 } from "node:crypto";
 import { connect } from "node:net";
 import type { ServerWebSocket } from "bun";
@@ -28,24 +27,14 @@ import * as lan from "./lan.ts";
 import * as pairing from "./pairing.ts";
 import * as policy from "./policy.ts";
 import { isDict } from "@gm/shared/util";
-
 const M_DIR = join(WEB_DIR, "m");
-
 /** 只允许这些文件经网关返回（避免把任意路径暴露给局域网） */
-const STATIC_FILES = new Set([
-  "", "index.html", "common.js", "markdown.js", "app.js", "style.css",
-  "manifest.webmanifest", "sw.js", "vendor/dompurify/purify.min.js",
-  "icons/icon-192.png", "icons/icon-512.png",
-]);
-
+const STATIC_FILES = new Set(["", "index.html", "common.js", "markdown.js", "app.js", "style.css",
+  "manifest.webmanifest", "sw.js", "vendor/dompurify/purify.min.js", "icons/icon-192.png", "icons/icon-512.png", ]);
 const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".png": "image/png",
+  ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8", ".png": "image/png",
 };
-
 interface Conn {
   state: "hello" | "challenge" | "ready";
   mainPort: number;
@@ -65,7 +54,6 @@ interface Conn {
   tasks: Map<string, AbortController>;
   closed: boolean;
 }
-
 interface State {
   server: ReturnType<typeof Bun.serve> | null;
   port: number;
@@ -75,11 +63,9 @@ interface State {
   started: number;
   conns: number;
 }
-
 const STATE: State = {
   server: null, port: 0, mainPort: 0, token: "", error: "", started: 0, conns: 0,
 };
-
 function safe<T>(fn: () => T, def: T): T {
   try {
     return fn();
@@ -87,7 +73,6 @@ function safe<T>(fn: () => T, def: T): T {
     return def;
   }
 }
-
 function deviceDays(): number {
   try {
     const raw = loadConfig()["mobile_device_days"];
@@ -97,42 +82,29 @@ function deviceDays(): number {
     return 180;
   }
 }
-
 export function status(): Dict {
   const running = Boolean(STATE.server);
   const port = running ? STATE.port : 0;
   return {
-    running,
-    port,
-    main_port: STATE.mainPort,
+    running, port, main_port: STATE.mainPort,
     url: running ? `https://${lan.lanIp() || "127.0.0.1"}:${port}` : "",
-    lan_ip: lan.lanIp(),
-    error: STATE.error,
-    connections: STATE.conns,
-    started: STATE.started,
+    lan_ip: lan.lanIp(), error: STATE.error, connections: STATE.conns, started: STATE.started,
   };
 }
-
 // ---------------- 静态壳 ----------------
-
 function securityHeaders(headers: Headers): void {
   if (!headers.has("X-Content-Type-Options")) headers.set("X-Content-Type-Options", "nosniff");
   if (!headers.has("X-Frame-Options")) headers.set("X-Frame-Options", "DENY");
   if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "no-referrer");
   if (!headers.has("Content-Security-Policy")) {
-    headers.set(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
       + "img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; "
-      + "font-src 'self'; base-uri 'none'; form-action 'none'",
-    );
+      + "font-src 'self'; base-uri 'none'; form-action 'none'",);
   }
   headers.set("Cache-Control", "no-store");
 }
-
 function file(name: string, cache = "no-store"): Response {
-  const shared = name === "common.js" || name === "markdown.js"
-    || name === "vendor/dompurify/purify.min.js";
+  const shared = name === "common.js" || name === "markdown.js" || name === "vendor/dompurify/purify.min.js";
   const full = shared ? join(WEB_DIR, name) : join(M_DIR, name);
   let body: Uint8Array;
   try {
@@ -147,13 +119,11 @@ function file(name: string, cache = "no-store"): Response {
   securityHeaders(headers);
   return new Response(body, { headers });
 }
-
 function json(obj: unknown, code = 200): Response {
   const headers = new Headers({ "Content-Type": "application/json; charset=utf-8" });
   securityHeaders(headers);
   return new Response(JSON.stringify(obj), { status: code, headers });
 }
-
 function handleHttp(req: Request): Response {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -163,8 +133,7 @@ function handleHttp(req: Request): Response {
   if (path === "/" || path === "/index.html") return file("index.html");
   if (path === "/ca.crt") {
     const headers = new Headers({
-      "Content-Type": "application/x-x509-ca-cert",
-      "Content-Disposition": 'attachment; filename="gm-mobile-ca.crt"',
+      "Content-Type": "application/x-x509-ca-cert", "Content-Disposition": 'attachment; filename="gm-mobile-ca.crt"',
     });
     securityHeaders(headers);
     return new Response(ca.caPem(), { headers });
@@ -172,10 +141,7 @@ function handleHttp(req: Request): Response {
   if (path === "/handshake.json") {
     const ident = identity.getIdentity();
     return json({
-      v: PROTOCOL_VERSION,
-      ...ident.publicInfo(),
-      ca_fingerprint: safe(() => ca.caFingerprint(), ""),
-      lan_ip: lan.lanIp(),
+      v: PROTOCOL_VERSION,...ident.publicInfo(), ca_fingerprint: safe(() => ca.caFingerprint(), ""), lan_ip: lan.lanIp(),
     });
   }
   const name = path.replace(/^\/+/, "");
@@ -183,9 +149,7 @@ function handleHttp(req: Request): Response {
   const cache = name === "sw.js" || name === "manifest.webmanifest" ? "no-cache" : "no-store";
   return file(name, cache);
 }
-
 // ---------------- WebSocket 会话 ----------------
-
 function sendJson(ws: ServerWebSocket<Conn>, obj: unknown): void {
   try {
     ws.send(JSON.stringify(obj));
@@ -193,7 +157,6 @@ function sendJson(ws: ServerWebSocket<Conn>, obj: unknown): void {
     /* 连接已断 */
   }
 }
-
 function sendFrame(ws: ServerWebSocket<Conn>, kind: number, obj: unknown): void {
   const cipher = ws.data.cipher;
   if (!cipher || ws.data.closed) return;
@@ -203,7 +166,6 @@ function sendFrame(ws: ServerWebSocket<Conn>, kind: number, obj: unknown): void 
     /* 连接已断 */
   }
 }
-
 function reject(ws: ServerWebSocket<Conn>, message: string): void {
   sendJson(ws, { t: "error", error: message });
   try {
@@ -212,11 +174,9 @@ function reject(ws: ServerWebSocket<Conn>, message: string): void {
     /* ignore */
   }
 }
-
 function b64(raw: Uint8Array): string {
   return Buffer.from(raw).toString("base64");
 }
-
 function parseJson(raw: string): Dict {
   try {
     const obj = JSON.parse(raw) as unknown;
@@ -225,7 +185,6 @@ function parseJson(raw: string): Dict {
     return {};
   }
 }
-
 function loadPub(text: string): KeyObject | null {
   try {
     const der = Buffer.from(String(text ?? ""), "base64");
@@ -234,7 +193,6 @@ function loadPub(text: string): KeyObject | null {
     return null;
   }
 }
-
 function startFrames(ws: ServerWebSocket<Conn>, shared: Uint8Array): void {
   const conn = ws.data;
   if (!conn.transcript || !conn.e2Private) return;
@@ -245,7 +203,6 @@ function startFrames(ws: ServerWebSocket<Conn>, shared: Uint8Array): void {
   conn.cipher = new crypto.FrameCipher(s2c, c2s, s2cPrefix, c2sPrefix);
   conn.state = "ready";
 }
-
 function reqSignatureOk(device: Dict | null | undefined, req: Dict, body: Buffer): boolean {
   if (!device) return false;
   try {
@@ -260,10 +217,7 @@ function reqSignatureOk(device: Dict | null | undefined, req: Dict, body: Buffer
     return false;
   }
 }
-
-async function proxy(
-  ws: ServerWebSocket<Conn>, req: Dict, controller: AbortController,
-): Promise<void> {
+async function proxy(ws: ServerWebSocket<Conn>, req: Dict, controller: AbortController,): Promise<void> {
   const conn = ws.data;
   const rid = String(req["id"] ?? "");
   const method = String(req["method"] ?? "POST").toUpperCase();
@@ -291,22 +245,16 @@ async function proxy(
     sendFrame(ws, crypto.T_ERROR, { id: rid, error: "敏感操作需要设备签名" });
     return;
   }
-
   const url = `http://127.0.0.1:${conn.mainPort}${path}`;
   const headers: Record<string, string> = { "X-Auth-Token": conn.token };
   // 只放行一个自定义头：语音识别需要采样率（其余头一律忽略）
   const extra = isDict(req["headers"]) ? req["headers"] : {};
   const sampleRate = String(extra["X-Sample-Rate"] ?? "").trim();
   if (/^\d+$/.test(sampleRate)) headers["X-Sample-Rate"] = sampleRate;
-  if (body.length) {
-    headers["Content-Type"] = path === "/api/stt" ? "application/octet-stream" : "application/json";
-  }
+  if (body.length) headers["Content-Type"] = path === "/api/stt" ? "application/octet-stream" : "application/json";
   try {
     const resp = await fetch(url, {
-      method,
-      headers,
-      body: body.length ? body : undefined,
-      signal: controller.signal,
+      method, headers, body: body.length ? body : undefined, signal: controller.signal,
     });
     sendFrame(ws, crypto.T_RES_HEAD, {
       id: rid, status: resp.status, ctype: resp.headers.get("Content-Type") ?? "",
@@ -330,7 +278,6 @@ async function proxy(
     sendFrame(ws, crypto.T_ERROR, { id: rid, error: `转发失败：${(e as Error).message}` });
   }
 }
-
 function handleBinary(ws: ServerWebSocket<Conn>, msg: Uint8Array): void {
   const conn = ws.data;
   if (!conn.cipher) return;
@@ -369,7 +316,6 @@ function handleBinary(ws: ServerWebSocket<Conn>, msg: Uint8Array): void {
   conn.tasks.set(rid, ctrl);
   void proxy(ws, req, ctrl).finally(() => conn.tasks.delete(rid));
 }
-
 async function handleAuth(ws: ServerWebSocket<Conn>, raw: string): Promise<void> {
   const conn = ws.data;
   const auth = parseJson(raw);
@@ -406,8 +352,7 @@ async function handleAuth(ws: ServerWebSocket<Conn>, raw: string): Promise<void>
     const sas = crypto.sasCode(conn.transcript);
     const ticketId = conn.ticketId ?? "";
     pairing.addPending({
-      pair_id: ticketId, name, sas, created: Date.now() / 1000,
-      sign_pub: signPub, platform,
+      pair_id: ticketId, name, sas, created: Date.now() / 1000, sign_pub: signPub, platform,
     });
     audit.record("pair_request", { ip: conn.peer, name, sas });
     try {
@@ -459,12 +404,10 @@ async function handleAuth(ws: ServerWebSocket<Conn>, raw: string): Promise<void>
     conn.device = device;
   }
   const shared = diffieHellman({
-    privateKey: conn.e2Private,
-    publicKey: e1Pub,
+    privateKey: conn.e2Private, publicKey: e1Pub,
   });
   startFrames(ws, shared);
 }
-
 function handleHello(ws: ServerWebSocket<Conn>, raw: string): void {
   const conn = ws.data;
   const hello = parseJson(raw);
@@ -502,24 +445,18 @@ function handleHello(ws: ServerWebSocket<Conn>, raw: string): void {
   conn.transcript = crypto.transcriptBytes(fields);
   conn.state = "challenge";
   sendJson(ws, {
-    t: "challenge", sid, e2: e2Pub,
-    sig: b64(conn.ident.sign(conn.transcript)),
-    fp: conn.ident.fingerprint,
+    t: "challenge", sid, e2: e2Pub, sig: b64(conn.ident.sign(conn.transcript)), fp: conn.ident.fingerprint,
   });
 }
-
 /** 生成 ECDH P-256 临时密钥对。 */
 function dlKeyPair(): { publicKey: KeyObject; privateKey: KeyObject } {
   const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   return { publicKey: pair.publicKey, privateKey: pair.privateKey };
 }
-
 // ---------------- 启停 ----------------
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
-
 function portInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const sock = connect({ host: "127.0.0.1", port });
@@ -536,7 +473,6 @@ function portInUse(port: number): Promise<boolean> {
     sock.once("error", () => finish(false));
   });
 }
-
 /** 启动网关；返回 status()。已在运行则直接返回。 */
 export async function start(port: number, mainPort: number, token: string): Promise<Dict> {
   if (STATE.server) return status();
@@ -554,39 +490,27 @@ export async function start(port: number, mainPort: number, token: string): Prom
   try {
     const server = Bun.serve<Conn>({
       // 绑局域网网卡 IP（docs/MOBILE_REMOTE_DESIGN.md：不是 0.0.0.0）；无局域网地址时回环兜底
-      hostname: lan.lanIp() || "127.0.0.1",
-      port,
-      tls,
-      idleTimeout: 120,
-      fetch(req, srv) {
+      hostname: lan.lanIp() || "127.0.0.1", port, tls, idleTimeout: 120, fetch(req, srv) {
         const url = new URL(req.url);
         if (url.pathname === "/ws") {
           const conn: Conn = {
-            state: "hello",
-            mainPort: Math.trunc(mainPort),
-            token: String(token),
-            peer: req.headers.get("x-forwarded-for") ?? "local",
-            ident: identity.getIdentity(),
-            snonce: randomBytes(32),
-            tasks: new Map(),
-            closed: false,
+            state: "hello", mainPort: Math.trunc(mainPort), token: String(token),
+            peer: req.headers.get("x-forwarded-for") ?? "local", ident: identity.getIdentity(), snonce: randomBytes(32),
+            tasks: new Map(), closed: false,
           };
           if (srv.upgrade(req, { data: conn })) return undefined;
           return new Response("upgrade failed", { status: 500 });
         }
         return handleHttp(req);
-      },
-      websocket: {
+      }, websocket: {
         open(ws: ServerWebSocket<Conn>) {
           STATE.conns += 1;
           const conn = ws.data;
           sendJson(ws, {
             t: "hello", v: PROTOCOL_VERSION, fp: conn.ident.fingerprint,
-            sign_pub: conn.ident.signPub, dh_pub: conn.ident.dhPub,
-            snonce: b64(conn.snonce),
+            sign_pub: conn.ident.signPub, dh_pub: conn.ident.dhPub, snonce: b64(conn.snonce),
           });
-        },
-        message(ws: ServerWebSocket<Conn>, msg) {
+        }, message(ws: ServerWebSocket<Conn>, msg) {
           const conn = ws.data;
           if (typeof msg === "string") {
             if (conn.state === "hello") handleHello(ws, msg);
@@ -596,8 +520,7 @@ export async function start(port: number, mainPort: number, token: string): Prom
           } else {
             handleBinary(ws, msg);
           }
-        },
-        close(ws: ServerWebSocket<Conn>) {
+        }, close(ws: ServerWebSocket<Conn>) {
           const conn = ws.data;
           conn.closed = true;
           for (const ctrl of conn.tasks.values()) ctrl.abort();
@@ -620,7 +543,6 @@ export async function start(port: number, mainPort: number, token: string): Prom
   await sleep(0);
   return status();
 }
-
 export async function stop(): Promise<Dict> {
   const server = STATE.server;
   STATE.server = null;

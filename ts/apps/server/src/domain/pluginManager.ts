@@ -30,9 +30,7 @@ import { loadConfig, saveConfig } from "./config.ts";
 import * as pluginHost from "./pluginHost.ts";
 import { capability, getCapability } from "./capabilities.ts";
 import { isDict, isDir, isFile } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 export const PLUGIN_DIR = join(DATA_DIR, "plugins");
 export const BUILTIN_DIR = join(RESOURCES_DIR, "plugins");
 const CATALOG_FILE = join(BUILTIN_DIR, "catalog.json");
@@ -41,25 +39,20 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const README_LIMIT = 8000;
 const GIT_TIMEOUT = 90_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-
 /** TS 侧没有 Python 插件运行时时的统一提示。 */
 export const RUNTIME_UNMIGRATED = "未迁移：Python 插件运行时（B 方案下插件仍由 Python 进程加载执行）";
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 相对仓库根展示；不在根内时保留绝对路径（对齐 Python 版 _rel 的兜底）。 */
 function relOf(path: string): string {
   const r = relative(ROOT, path);
   return r.startsWith("..") ? path.replace(/\\/g, "/") : r.split("\\").join("/");
 }
-
 function safeId(pid: unknown): string {
   const s = str(pid).trim();
   return ID_RE.test(s) ? s : "";
 }
-
 function realOrSelf(path: string): string {
   try {
     return realpathSync(path);
@@ -67,7 +60,6 @@ function realOrSelf(path: string): string {
     return path;
   }
 }
-
 /** 归一化后判断是否位于插件目录内（先解析软链，防止删除时被软链带出目录）。 */
 function insidePluginDir(path: string): boolean {
   const norm = (s: string): string => s.replace(/[\\/]+$/, "");
@@ -75,7 +67,6 @@ function insidePluginDir(path: string): boolean {
   const p = norm(realOrSelf(path));
   return p === root || p.startsWith(root + "\\") || p.startsWith(root + "/");
 }
-
 function readManifest(dir: string): Dict | null {
   const fp = join(dir, "plugin.json");
   if (!isFile(fp)) return null;
@@ -86,7 +77,6 @@ function readManifest(dir: string): Dict | null {
     return null;
   }
 }
-
 /** 单文件插件没有 manifest：用模块 docstring 第一行当描述，不执行代码。 */
 function docSummary(path: string): string {
   try {
@@ -98,27 +88,21 @@ function docSummary(path: string): string {
     return "";
   }
 }
-
 /** entry 必须是插件目录内的 .py 文件（对齐 Python 版 _entry_of）。 */
 function entryOf(dir: string, meta: Dict | null): string {
   const rel = str(meta?.["entry"] ?? "plugin.py").replace(/\\/g, "/").replace(/^\/+/, "");
   const root = resolve(dir);
   const target = resolve(dir, rel);
-  if (!(target === root || target.startsWith(root + sep) || target.startsWith(root + "/"))) {
-    return "";
-  }
+  if (!(target === root || target.startsWith(root + sep) || target.startsWith(root + "/"))) return "";
   if (!target.toLowerCase().endsWith(".py")) return "";
   return isFile(target) ? target : "";
 }
-
 // ------------------------------------------------------------ 运行时接口
-
 export interface PluginRuntimeState {
   ok: boolean;
   error?: string;
   path?: string;
 }
-
 /**
  * 可注入的插件运行时。B 方案里插件由 Python 进程加载，TS 只负责管理面；
  * 需要执行时由调用方注入一个「调外部进程」的实现即可。
@@ -131,7 +115,6 @@ interface PluginRunner {
   /** 执行插件工具；未实现时调用方拿到「未迁移」提示。 */
   run?(pid: string, tool: string, args: Dict): Promise<string>;
 }
-
 /**
  * 默认 runner：插件仍然由 Python 进程加载 / 执行，这里只做转发。
  * load() 是同步接口，所以把真正的加载放到后台；状态在下一次读取时可见。
@@ -146,28 +129,21 @@ const pythonPluginRunner: PluginRunner = {
     } catch {
       /* 后台加载失败只体现在 loaded() 的状态里 */
     }
-  },
-  loaded(): Record<string, PluginRuntimeState> {
+  }, loaded(): Record<string, PluginRuntimeState> {
     return pluginHost.cachedPluginStates();
-  },
-  run(pid: string, tool: string, args: Dict): Promise<string> {
+  }, run(pid: string, tool: string, args: Dict): Promise<string> {
     return pluginHost.runPluginTool(pid, tool, args);
   },
 };
-
-let runner: PluginRunner | null = process.env["NODE_ENV"] !== "test"
-  && process.env["GM_PLUGIN_HOST"] !== "0"
+let runner: PluginRunner | null = process.env["NODE_ENV"] !== "test" && process.env["GM_PLUGIN_HOST"] !== "0"
   ? pythonPluginRunner : null;
-
 /** 显式启用默认 Python 宿主 runner（等价于 setPluginRunner(pythonPluginRunner)）。 */
 export function usePythonPluginRunner(): void {
   runner = pythonPluginRunner;
 }
-
 export function setPluginRunner(r: PluginRunner | null): void {
   runner = r;
 }
-
 /**
  * 把已加载插件的工具注册成能力（与 Python 版 _ensure_plugins 一致）。
  *
@@ -186,8 +162,7 @@ export async function registerPluginCapabilities(): Promise<number> {
     if (!t.id || getCapability(t.id) || getCapability(t.id.replace(/\./g, "_"))) continue;
     try {
       capability(t.id, t.description || `插件工具：${t.id}`, t.schema || {}, {
-        permission: t.permission === "write" ? "write" : "read",
-        chat: t.chat !== false,
+        permission: t.permission === "write" ? "write" : "read", chat: t.chat !== false,
       })((args) => pluginHost.runPluginTool(t.plugin, t.id, args));
       n += 1;
     } catch {
@@ -196,7 +171,6 @@ export async function registerPluginCapabilities(): Promise<number> {
   }
   return n;
 }
-
 /** 本次进程的插件加载状态；没有 runner 时为空（全部 pending）。 */
 export function loadedPlugins(): Record<string, PluginRuntimeState> {
   if (!runner) return {};
@@ -208,7 +182,6 @@ export function loadedPlugins(): Record<string, PluginRuntimeState> {
     return {};
   }
 }
-
 /** 触发一次加载；失败不影响列表展示（与 Python 版 try/except 一致）。 */
 export function loadPlugins(): void {
   try {
@@ -217,7 +190,6 @@ export function loadPlugins(): void {
     /* 加载失败只影响状态展示 */
   }
 }
-
 /** 执行插件工具：没有 runner 时明确返回未迁移，而不是静默成功。 */
 export async function runPluginTool(pid: unknown, tool: unknown, args: Dict = {}): Promise<string> {
   if (!runner?.run) return RUNTIME_UNMIGRATED;
@@ -227,9 +199,7 @@ export async function runPluginTool(pid: unknown, tool: unknown, args: Dict = {}
     return `插件执行失败：${(e as Error).message ?? e}`;
   }
 }
-
 // ------------------------------------------------------------ 清单
-
 function item(pid: string, path: string, meta: Dict, disabled: Set<string>): Dict {
   const m = meta || {};
   const loaded = loadedPlugins();
@@ -252,28 +222,16 @@ function item(pid: string, path: string, meta: Dict, disabled: Set<string>): Dic
   const dir = isDir(path);
   const entry = dir ? entryOf(path, m) : path;
   return {
-    id: pid,
-    name: str(m["name"]) || pid,
-    description: str(m["description"]) || (dir ? "" : docSummary(path)),
-    version: str(m["version"]),
-    author: str(m["author"]),
-    homepage: str(m["homepage"]),
-    permissions: (Array.isArray(m["permissions"]) ? m["permissions"].map((x) => str(x)) : []).slice(0, 12),
-    enabled,
-    status,
-    status_text: note,
-    path: relOf(path),
-    entry: entry ? relOf(entry) : "",
-    kind: dir ? "package" : "file",
+    id: pid, name: str(m["name"]) || pid, description: str(m["description"]) || (dir ? "" : docSummary(path)),
+    version: str(m["version"]), author: str(m["author"]), homepage: str(m["homepage"]),
+    permissions: (Array.isArray(m["permissions"]) ? m["permissions"].map((x) => str(x)) : []).slice(0, 12), enabled, status,
+    status_text: note, path: relOf(path), entry: entry ? relOf(entry) : "", kind: dir ? "package" : "file",
   };
 }
-
 export function listInstalled(): Dict {
   const cfg = loadConfig();
   const master = cfg["plugins_enabled"] === true;
-  const disabled = new Set(
-    (Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),
-  );
+  const disabled = new Set((Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),);
   if (master) loadPlugins();
   const rows: Dict[] = [];
   if (!isDir(PLUGIN_DIR)) return { enabled: master, plugins: [], dir: PLUGIN_DIR };
@@ -299,7 +257,6 @@ export function listInstalled(): Dict {
   }
   return { enabled: master, plugins: rows, dir: PLUGIN_DIR };
 }
-
 export function detail(pid: unknown): Dict | null {
   const s = safeId(pid);
   if (!s) return null;
@@ -317,9 +274,7 @@ export function detail(pid: unknown): Dict | null {
     return null;
   }
   const cfg = loadConfig();
-  const disabled = new Set(
-    (Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),
-  );
+  const disabled = new Set((Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),);
   const row = item(s, base, meta, disabled);
   let readme = "";
   if (isDir(base)) {
@@ -342,32 +297,25 @@ export function detail(pid: unknown): Dict | null {
   row["readme"] = readme;
   return row;
 }
-
 // ------------------------------------------------------------ 启停
-
 export function setEnabled(pid: unknown, on: boolean): string {
   const s = safeId(pid);
   if (!s) return "插件 id 不合法";
   const cfg = loadConfig();
-  const off = new Set(
-    (Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),
-  );
+  const off = new Set((Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : []).map((x) => str(x)),);
   if (on) off.delete(s);
   else off.add(s);
   cfg["plugins_disabled"] = Array.from(off).sort();
   saveConfig(cfg);
   return "";
 }
-
 export function setMaster(on: boolean): string {
   const cfg = loadConfig();
   cfg["plugins_enabled"] = Boolean(on);
   saveConfig(cfg);
   return "";
 }
-
 // ------------------------------------------------------------ 安装
-
 /** 统计文件数 / 体积；顺带拒绝软链（不跟随，避免拷进来历不明的目标）。 */
 function scanTree(src: string): string {
   let files = 0;
@@ -402,28 +350,24 @@ function scanTree(src: string): string {
   };
   return visit(src);
 }
-
 /** 找到真正的插件根：允许 zip / 目录里多包一层。 */
 function packageRoot(src: string): string {
   if (isFile(join(src, "plugin.json"))) return src;
   let subs: string[];
   try {
-    subs = readdirSync(src)
-      .filter((d) => !d.startsWith(".") && isDir(join(src, d)) && isFile(join(src, d, "plugin.json")))
+    subs = readdirSync(src).filter((d) => !d.startsWith(".") && isDir(join(src, d)) && isFile(join(src, d, "plugin.json")))
       .map((d) => join(src, d));
   } catch {
     return "";
   }
   return subs.length === 1 ? subs[0] : "";
 }
-
 function enableAfterInstall(pid: string): void {
   const cfg = loadConfig();
   cfg["plugins_disabled"] = (Array.isArray(cfg["plugins_disabled"]) ? cfg["plugins_disabled"] : [])
     .map((x) => str(x)).filter((x) => x !== pid);
   saveConfig(cfg);
 }
-
 /** 从本地目录安装一个目录包。返回 [id, 错误]。 */
 export function installDir(src: unknown): [string | null, string] {
   const root = packageRoot(resolve(str(src)));
@@ -449,13 +393,10 @@ export function installDir(src: unknown): [string | null, string] {
   enableAfterInstall(pid);
   return [pid, ""];
 }
-
 /** 安装老式单文件插件 data/plugins/<id>.py。 */
 export function installFile(path: unknown): [string | null, string] {
   const src = resolve(str(path));
-  if (!isFile(src) || !src.toLowerCase().endsWith(".py")) {
-    return [null, "只支持 .py 单文件插件"];
-  }
+  if (!isFile(src) || !src.toLowerCase().endsWith(".py")) return [null, "只支持 .py 单文件插件"];
   const pid = safeId(basename(src).replace(/\.py$/i, ""));
   if (!pid) return [null, "插件文件名不合法（只能用字母 / 数字 / _ / -）"];
   const dst = join(PLUGIN_DIR, pid + ".py");
@@ -471,7 +412,6 @@ export function installFile(path: unknown): [string | null, string] {
   enableAfterInstall(pid);
   return [pid, ""];
 }
-
 /** zip 条目名是否越界：绝对路径 / 盘符 / `..` / 空名。 */
 function badZipName(raw: string): boolean {
   const name = raw.replace(/\\/g, "/");
@@ -479,12 +419,9 @@ function badZipName(raw: string): boolean {
   if (name.startsWith("/") || /^[A-Za-z]:/.test(name)) return true;
   return name.split("/").includes("..");
 }
-
 export function installZip(path: unknown): [string | null, string] {
   const src = resolve(str(path));
-  if (!isFile(src) || !src.toLowerCase().endsWith(".zip")) {
-    return [null, "只支持 .zip 插件包"];
-  }
+  if (!isFile(src) || !src.toLowerCase().endsWith(".zip")) return [null, "只支持 .zip 插件包"];
   let entries: Record<string, Uint8Array>;
   try {
     entries = unzipSync(new Uint8Array(readFileSync(src)));
@@ -519,7 +456,6 @@ export function installZip(path: unknown): [string | null, string] {
     rmSync(tmp, { recursive: true, force: true });
   }
 }
-
 /** 从市场索引里的 https 地址下载 zip 并安装（校验大小 / sha256 后再复用 installZip）。 */
 export async function installUrl(url: unknown, sha256 = "", size: unknown = 0): Promise<[string | null, string]> {
   const raw = str(url).trim();
@@ -565,7 +501,6 @@ export async function installUrl(url: unknown, sha256 = "", size: unknown = 0): 
     rmSync(tmp, { recursive: true, force: true });
   }
 }
-
 export async function installGit(url: unknown): Promise<[string | null, string]> {
   const raw = str(url).trim();
   // 只接受 https:// 的公开地址（正则已排除携带凭据的 user@host）。
@@ -575,9 +510,7 @@ export async function installGit(url: unknown): Promise<[string | null, string]>
   const tmp = mkdtempSync(join(tmpdir(), "gm-plugin-git-"));
   try {
     const proc = Bun.spawn({
-      cmd: ["git", "clone", "--depth", "1", "--", raw, tmp],
-      stdout: "pipe",
-      stderr: "pipe",
+      cmd: ["git", "clone", "--depth", "1", "--", raw, tmp], stdout: "pipe", stderr: "pipe",
     });
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -602,7 +535,6 @@ export async function installGit(url: unknown): Promise<[string | null, string]>
     rmSync(tmp, { recursive: true, force: true });
   }
 }
-
 export function installBuiltin(pid: unknown): [string | null, string] {
   const s = safeId(pid);
   if (!s) return [null, "插件 id 不合法"];
@@ -610,9 +542,7 @@ export function installBuiltin(pid: unknown): [string | null, string] {
   if (!isFile(join(src, "plugin.json"))) return [null, "内置源里没有这个插件"];
   return installDir(src);
 }
-
 // ------------------------------------------------------------ 卸载
-
 export function uninstall(pid: unknown): string {
   const s = safeId(pid);
   if (!s) return "插件 id 不合法";
@@ -633,9 +563,7 @@ export function uninstall(pid: unknown): string {
   saveConfig(cfg);
   return "";
 }
-
 // ------------------------------------------------------------ 内置目录
-
 export function catalog(): Dict[] {
   let data: Dict = {};
   if (isFile(CATALOG_FILE)) {
@@ -647,9 +575,7 @@ export function catalog(): Dict[] {
     }
   }
   const items = Array.isArray(data["items"]) ? data["items"] as unknown[] : [];
-  const installed = new Set(
-    ((listInstalled()["plugins"] as Dict[] | undefined) ?? []).map((p) => str(p["id"])),
-  );
+  const installed = new Set(((listInstalled()["plugins"] as Dict[] | undefined) ?? []).map((p) => str(p["id"])),);
   const out: Dict[] = [];
   for (const it of items) {
     if (!isDict(it)) continue;
@@ -657,10 +583,7 @@ export function catalog(): Dict[] {
     if (!pid) continue;
     if (!isFile(join(BUILTIN_DIR, pid, "plugin.json"))) continue;
     out.push({
-      id: pid,
-      name: str(it["name"]) || pid,
-      description: str(it["description"]),
-      version: str(it["version"]),
+      id: pid, name: str(it["name"]) || pid, description: str(it["description"]), version: str(it["version"]),
       author: str(it["author"]),
       permissions: (Array.isArray(it["permissions"]) ? it["permissions"].map((x) => str(x)) : []).slice(0, 12),
       installed: installed.has(pid),
@@ -668,36 +591,27 @@ export function catalog(): Dict[] {
   }
   return out;
 }
-
 // ------------------------------------------------------------ MCP（只读摘要 + 开关）
-
 export function mcpSummary(): Dict {
   const cfg = loadConfig();
   const servers: Dict[] = [];
   for (const s of (Array.isArray(cfg["mcp_servers"]) ? cfg["mcp_servers"] as unknown[] : [])) {
     if (!isDict(s)) continue;
     servers.push({
-      name: str(s["name"]),
-      transport: str(s["transport"]) || "stdio",
-      command: str(s["command"]),
-      url: str(s["url"]),
+      name: str(s["name"]), transport: str(s["transport"]) || "stdio", command: str(s["command"]), url: str(s["url"]),
       enabled: s["enabled"] !== false,
     });
   }
   return {
-    enabled: cfg["mcp_enabled"] === true,
-    tool_mode: str(cfg["mcp_tool_mode"]) || "lazy",
-    servers,
+    enabled: cfg["mcp_enabled"] === true, tool_mode: str(cfg["mcp_tool_mode"]) || "lazy", servers,
   };
 }
-
 export function mcpSetMaster(on: boolean): void {
   const cfg = loadConfig();
   cfg["mcp_enabled"] = Boolean(on);
   saveConfig(cfg);
   mcpReset();
 }
-
 export function mcpSetEnabled(name: string, on: boolean): string {
   const cfg = loadConfig();
   let hit = false;
@@ -712,7 +626,6 @@ export function mcpSetEnabled(name: string, on: boolean): string {
   mcpReset();
   return "";
 }
-
 /** 对齐 Python 版 _mcp_reset：TS 侧没有 MCP 连接池，留空。 */
 function mcpReset(): void {
   /* 未迁移：MCP 客户端在 Python 进程 */

@@ -8,38 +8,29 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, isAbsolute, join, relative } from "node:path";
-import { resolvePath } from "./agent/sandbox.ts";
+import { BLOCKED_SEGMENTS, resolvePath } from "./agent/sandbox.ts";
 import { diffText } from "./git.ts";
 import { loadKb } from "./kb.ts";
 import { extract as docExtract, pdfPageText } from "./docparse.ts";
 import { noteTitle, readNote } from "./notes.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const MAX_REF_CHARS = 12000;
 const MAX_REF_TOTAL = 30000;
 export const MAX_REF_FILES = 8;
 const MAX_REF_LINES = 400;
 const MAX_TERMINAL_CHARS = 8000;
-
 const MENTION_RE = /@([^\s@，。；、！？：（）()\[\]【】「」]+)/g;
 const PAGE_RE = /^(.*?)#(?:p)?(\d{1,4})$/;
-
-const TEXT_EXT = new Set([
-  ".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl",
+const TEXT_EXT = new Set([".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".jsonl",
   ".yaml", ".yml", ".log", ".ini", ".conf", ".html", ".htm", ".xml",
   ".css", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".java", ".c",
-  ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".rb", ".php", ".sh",
-  ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift",
-]);
-
+  ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift", ]);
 function readUtf8(path: string, limit = 0): string {
   const raw = readFileSync(path);
   const text = raw.toString("utf8");
   return limit > 0 ? text.slice(0, limit) : text;
 }
-
 /** 从文本里取出 [路径, 页码]；页码 0 表示整份。 */
 export function parseMentions(text: unknown): Array<[string, number]> {
   const out: Array<[string, number]> = [];
@@ -57,12 +48,9 @@ export function parseMentions(text: unknown): Array<[string, number]> {
   }
   return out;
 }
-
 async function readOne(path: string, page: number, sandbox: unknown): Promise<Dict | null> {
   // 没有沙箱根目录时只能引用绝对路径；相对路径保持原文不动
-  if (!sandbox && !(isAbsolute(path) || (path.length > 1 && path[1] === ":"))) {
-    return null;
-  }
+  if (!sandbox && !(isAbsolute(path) || (path.length > 1 && path[1] === ":"))) return null;
   let p: string;
   try {
     p = resolvePath(sandbox, path, false, true);
@@ -84,7 +72,6 @@ async function readOne(path: string, page: number, sandbox: unknown): Promise<Di
     }
     return null;
   }
-
   const ext = extname(p).toLowerCase();
   let raw: Buffer;
   try {
@@ -109,11 +96,9 @@ async function readOne(path: string, page: number, sandbox: unknown): Promise<Di
   const truncated = body.length > MAX_REF_CHARS;
   if (truncated) body = body.slice(0, MAX_REF_CHARS) + "\n…（已截断）";
   return {
-    path, page, text: body, warn: warn || "",
-    chars: body.length, truncated, ext,
+    path, page, text: body, warn: warn || "", chars: body.length, truncated, ext,
   };
 }
-
 /** 按 `@路径` 抽取正文；返回可直接挂到消息上的 refs 列表。 */
 export async function expand(text: unknown, sandbox: unknown): Promise<Dict[]> {
   const refs: Dict[] = [];
@@ -139,14 +124,8 @@ export async function expand(text: unknown, sandbox: unknown): Promise<Dict[]> {
   }
   return refs;
 }
-
 /** 把一个目录下的文本文件作为引用（最多 limit 个 / maxChars 字）。 */
-export function folderRefs(
-  sandbox: unknown,
-  rel: unknown,
-  limit = 12,
-  maxChars = 20000,
-): Dict[] {
+export function folderRefs(sandbox: unknown, rel: unknown, limit = 12, maxChars = 20000,): Dict[] {
   if (!sandbox) return [];
   let root: string;
   try {
@@ -161,7 +140,7 @@ export function folderRefs(
     isDir = false;
   }
   if (!isDir) return [];
-  const skip = new Set([".git", ".venv", "node_modules", "__pycache__", "data", "dist", "build"]);
+  const skip = new Set([...BLOCKED_SEGMENTS, "data", "dist", "build"]);
   const out: Dict[] = [];
   let total = 0;
   const walk = (dir: string): boolean => {
@@ -204,14 +183,8 @@ export function folderRefs(
   walk(root);
   return out;
 }
-
 /** `#code` 行区间：读文件后取 [start, end]（1 起，含两端）。 */
-export function codeRef(
-  sandbox: unknown,
-  path: unknown,
-  startIn: unknown = 0,
-  endIn: unknown = 0,
-  fallbackText = "",
+export function codeRef(sandbox: unknown, path: unknown, startIn: unknown = 0, endIn: unknown = 0, fallbackText = "",
 ): Dict | null {
   let s = 0;
   let e = 0;
@@ -251,7 +224,6 @@ export function codeRef(
   }
   return ref;
 }
-
 export function problemsRef(items: unknown): Dict {
   const rows: string[] = [];
   const list = Array.isArray(items) ? items.slice(0, 40) : [];
@@ -263,7 +235,6 @@ export function problemsRef(items: unknown): Dict {
   const text = rows.length ? rows.join("\n") : "（当前没有诊断问题）";
   return { path: "IDE 问题", virtual: true, text: text.slice(0, 12000) };
 }
-
 /** 知识库条目引用：按 id 精确取一条，取不到再按标题模糊匹配。 */
 function docRef(kbId: unknown, nodeId: unknown): Dict | null {
   const kid = String(kbId ?? "").trim();
@@ -272,9 +243,7 @@ function docRef(kbId: unknown, nodeId: unknown): Dict | null {
   if (!kb) return null;
   const nodes = (Array.isArray(kb.nodes) ? kb.nodes : []) as Dict[];
   let node = nodes.find((n) => String(n["id"] ?? "") === nid) ?? null;
-  if (!node && nid) {
-    node = nodes.find((n) => String(n["title"] ?? "").trim() === nid) ?? null;
-  }
+  if (!node && nid) node = nodes.find((n) => String(n["title"] ?? "").trim() === nid) ?? null;
   if (!node) return null;
   const title = String(node["title"] ?? nid ?? "知识库条目");
   let body = String(node["content"] ?? "").trim();
@@ -282,7 +251,6 @@ function docRef(kbId: unknown, nodeId: unknown): Dict | null {
   if (body.length > MAX_REF_CHARS) body = body.slice(0, MAX_REF_CHARS) + "\n…（已截断）";
   return { path: "知识库：" + title, virtual: true, text: body };
 }
-
 /** 会话记忆节点引用：按 id / 标题取一条。 */
 function memoryRef(nodes: unknown, key: unknown): Dict | null {
   const k = String(key ?? "").trim();
@@ -299,14 +267,12 @@ function memoryRef(nodes: unknown, key: unknown): Dict | null {
   }
   return null;
 }
-
 function virtualRef(title: string, text: unknown, limit = MAX_REF_CHARS): Dict | null {
   let body = String(text ?? "").trim();
   if (!body) return null;
   if (body.length > limit) body = body.slice(0, limit) + "\n…（已截断）";
   return { path: title, virtual: true, text: body };
 }
-
 /** 笔记库整篇引用：正文在发送时现取，路径越界 / 不存在时返回 null。 */
 function noteRef(rel: unknown): Dict | null {
   const path = String(rel ?? "").trim();
@@ -315,7 +281,6 @@ function noteRef(rel: unknown): Dict | null {
   if (text === null) return null;
   return virtualRef(`笔记《${noteTitle(path)}》`, text, 20000);
 }
-
 /** 项目规则：沙箱根目录的 AGENTS.md / CLAUDE.md。 */
 export function projectRules(sandbox: unknown): string {
   const root = String(sandbox ?? "").trim();
@@ -342,16 +307,11 @@ export function projectRules(sandbox: unknown): string {
   }
   return parts.join("\n\n");
 }
-
 /**
  * 把前端 `#` 菜单产生的 chip 描述展开成可注入的 refs。
  * 返回 [refs, forceWorkspace]；不认识的类型直接跳过。
  */
-export async function fromClient(
-  refs: unknown,
-  sandbox: unknown,
-  problems: unknown = null,
-  memoryNodes: unknown = null,
+export async function fromClient(refs: unknown, sandbox: unknown, problems: unknown = null, memoryNodes: unknown = null,
 ): Promise<[Dict[], boolean]> {
   const list = Array.isArray(refs) ? refs : [];
   const out: Dict[] = [];
@@ -378,8 +338,7 @@ export async function fromClient(
         continue;
       }
     } else if (kind === "code") {
-      one = codeRef(sandbox, String(raw["path"] ?? "").trim(),
-        raw["start"], raw["end"], String(raw["text"] ?? ""));
+      one = codeRef(sandbox, String(raw["path"] ?? "").trim(), raw["start"], raw["end"], String(raw["text"] ?? ""));
     } else if (kind === "terminal") {
       one = virtualRef("终端输出", raw["text"], MAX_TERMINAL_CHARS);
     } else if (kind === "git") {

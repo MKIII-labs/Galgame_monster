@@ -16,25 +16,19 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize } from "node:path";
 import { MODEL_EXTS } from "./assets.ts";
 import { isDict, isFile } from "@gm/shared/util";
-
 export type Dict = Record<string, unknown>;
-
 export const MAX_FILE = 64 * 1024 * 1024; // 单文件上限：再大就别塞进上下文了
 const MAX_LIST = 8; // 明细列表最多列几项
-
 const GLB_MAGIC = "glTF";
 const CHUNK_JSON = 0x4e4f534a;
-
 /** 解析类错误：文案与 Python 的 ValueError 分支一致。 */
 class ParseError extends Error {}
-
 function num(v: unknown): number {
   const f = Number(v);
   if (!Number.isFinite(f)) return 0;
   if (Math.abs(f - Math.round(f)) < 1e-9) return Math.round(f);
   return Math.round(f * 10000) / 10000;
 }
-
 function fmtSize(n: unknown): string {
   let v = Number(n ?? 0);
   for (const unit of ["B", "KB", "MB", "GB"]) {
@@ -45,11 +39,9 @@ function fmtSize(n: unknown): string {
   }
   return `${v.toFixed(1)}GB`;
 }
-
 function asList(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
-
 /** 把 glTF / OBJ 里的相对引用拼成绝对路径；data: / http: 不当作本地文件。 */
 function joinRef(path: string, uri: unknown): string {
   let u = String(uri ?? "").trim();
@@ -61,7 +53,6 @@ function joinRef(path: string, uri: unknown): string {
   const full = normalize(isAbsolute(u) ? u : join(dirname(path), u));
   return full;
 }
-
 function missingRefs(path: string, uris: unknown[]): string[] {
   const out: string[] = [];
   for (const u of uris) {
@@ -70,14 +61,10 @@ function missingRefs(path: string, uris: unknown[]): string[] {
   }
   return out.slice(0, MAX_LIST);
 }
-
 // ---------------------------------------------------------------- glTF / GLB
-
 function readGlb(path: string): Dict {
   const raw = readFileSync(path);
-  if (raw.length < 12 || raw.toString("ascii", 0, 4) !== GLB_MAGIC) {
-    throw new ParseError("不是合法的 GLB（magic 不匹配）");
-  }
+  if (raw.length < 12 || raw.toString("ascii", 0, 4) !== GLB_MAGIC) throw new ParseError("不是合法的 GLB（magic 不匹配）");
   const total = raw.readUInt32LE(8);
   let got = 12;
   while (got < total && got + 8 <= raw.length) {
@@ -93,13 +80,11 @@ function readGlb(path: string): Dict {
   }
   throw new ParseError("GLB 里没有 JSON chunk");
 }
-
 function readJson(path: string): Dict {
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
   if (!isDict(parsed)) throw new ParseError("glTF 根节点不是对象");
   return parsed;
 }
-
 /** 4×4 矩阵乘法（列主序，与 glTF 一致）。 */
 function matMul(a: number[], b: number[]): number[] {
   const out = new Array<number>(16).fill(0);
@@ -114,23 +99,18 @@ function matMul(a: number[], b: number[]): number[] {
   }
   return out;
 }
-
 function matApply(m: number[], p: [number, number, number]): [number, number, number] {
   const [x, y, z] = p;
-  return [
-    (m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z + (m[12] ?? 0),
+  return [(m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z + (m[12] ?? 0),
     (m[1] ?? 0) * x + (m[5] ?? 0) * y + (m[9] ?? 0) * z + (m[13] ?? 0),
-    (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z + (m[14] ?? 0),
-  ];
+    (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z + (m[14] ?? 0), ];
 }
-
 function padNums(v: unknown, defaults: number[]): number[] {
   const list = asList(v).map((x) => Number(x) || 0);
   const out = defaults.slice();
   for (let i = 0; i < defaults.length && i < list.length; i += 1) out[i] = list[i]!;
   return out;
 }
-
 function trsMatrix(node: Dict): number[] {
   const m = node["matrix"];
   if (Array.isArray(m) && m.length === 16) {
@@ -150,17 +130,12 @@ function trsMatrix(node: Dict): number[] {
   const wx = qw * qx;
   const wy = qw * qy;
   const wz = qw * qz;
-  const r = [
-    1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy), 0,
-    2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0,
-    2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy), 0,
-    0, 0, 0, 1,
-  ];
+  const r = [1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy), 0, 2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0,
+    2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy), 0, 0, 0, 0, 1, ];
   const s = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1];
   const t = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, tx, ty, tz, 1];
   return matMul(t, matMul(r, s));
 }
-
 /** 一个 primitive 的三角面数：优先用 indices，其次用 POSITION 数量。 */
 function primTriangles(prim: Dict, acc: unknown[]): number {
   const mode = prim["mode"] === null || prim["mode"] === undefined ? 4 : Number(prim["mode"]);
@@ -183,7 +158,6 @@ function primTriangles(prim: Dict, acc: unknown[]): number {
   if (mode === 5 || mode === 6) return Math.max(0, n - 2);
   return 0;
 }
-
 function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
   const nodes = asList(data["nodes"]);
   const meshes = asList(data["meshes"]);
@@ -201,7 +175,6 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
   const bboxMin = [Infinity, Infinity, Infinity];
   const bboxMax = [-Infinity, -Infinity, -Infinity];
   let hasBox = false;
-
   // 每个 mesh 的局部包围盒（POSITION accessor 的 min/max）
   const localBox = new Map<number, [number[], number[]]>();
   meshes.forEach((mesh, mi) => {
@@ -227,8 +200,7 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
       if (!("TEXCOORD_0" in attr)) uvMissing += 1;
       const amin = a["min"];
       const amax = a["max"];
-      if (Array.isArray(amin) && amin.length >= 3
-        && Array.isArray(amax) && amax.length >= 3) {
+      if (Array.isArray(amin) && amin.length >= 3 && Array.isArray(amax) && amax.length >= 3) {
         for (let k = 0; k < 3; k += 1) {
           mn[k] = Math.min(mn[k]!, Number(amin[k]));
           mx[k] = Math.max(mx[k]!, Number(amax[k]));
@@ -238,7 +210,6 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
     }
     if (ok) localBox.set(mi, [mn, mx]);
   });
-
   // 节点变换：把每个 mesh 的局部包围盒变换到世界空间
   const visited = new Set<number>();
   const walk = (ni: unknown, parent: number[]): void => {
@@ -265,7 +236,6 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
     }
     for (const child of asList(node["children"])) walk(child, world);
   };
-
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   let roots: unknown[] = [];
   for (const sc of asList(data["scenes"])) {
@@ -277,8 +247,7 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
       if (!isDict(n)) continue;
       if ("mesh" in n) referenced.add(n["mesh"]);
     }
-    roots = nodes
-      .map((n, i) => (isDict(n) && "mesh" in n && referenced.has(n["mesh"]) ? i : -1))
+    roots = nodes.map((n, i) => (isDict(n) && "mesh" in n && referenced.has(n["mesh"]) ? i : -1))
       .filter((i) => i >= 0);
     if (!roots.length) roots = Array.from({ length: Math.min(nodes.length, 64) }, (_, i) => i);
   }
@@ -293,7 +262,6 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
       hasBox = true;
     }
   }
-
   const uris: unknown[] = [];
   for (const img of images) if (isDict(img)) uris.push(img["uri"]);
   for (const b of asList(data["buffers"])) if (isDict(b)) uris.push(b["uri"]);
@@ -304,32 +272,19 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
   if (uvMissing) warnings.push(`${uvMissing} 个 primitive 没有 TEXCOORD_0（贴图无法定位）`);
   if (degenerate) warnings.push(`${degenerate} 个 primitive 没有可用的三角面`);
   const required = asList(data["extensionsRequired"]);
-  if (required.length) {
-    warnings.push("依赖扩展：" + required.slice(0, MAX_LIST).map(String).join("、"));
-  }
-
+  if (required.length) warnings.push("依赖扩展：" + required.slice(0, MAX_LIST).map(String).join("、"));
   let size: Dict = {};
   if (hasBox) {
     size = {
-      x: num(bboxMax[0]! - bboxMin[0]!),
-      y: num(bboxMax[1]! - bboxMin[1]!),
-      z: num(bboxMax[2]! - bboxMin[2]!),
+      x: num(bboxMax[0]! - bboxMin[0]!), y: num(bboxMax[1]! - bboxMin[1]!), z: num(bboxMax[2]! - bboxMin[2]!),
     };
   }
-
   const isGlb = path.toLowerCase().endsWith(".glb");
   const metrics: Dict = {
-    format: isGlb ? "glb" : "gltf",
-    bytes: statSync(path).size,
-    nodes: nodes.length, meshes: meshes.length, primitives,
-    vertices, triangles,
-    materials: mats.length, textures: textures.length, images: images.length,
-    animations: asList(data["animations"]).length,
-    skins: asList(data["skins"]).length,
-    degenerate,
-    missing_textures: missingTex.length,
-    missing_files: missing.length,
-    normals_missing: normalsMissing,
+    format: isGlb ? "glb" : "gltf", bytes: statSync(path).size, nodes: nodes.length, meshes: meshes.length, primitives,
+    vertices, triangles, materials: mats.length, textures: textures.length, images: images.length,
+    animations: asList(data["animations"]).length, skins: asList(data["skins"]).length, degenerate,
+    missing_textures: missingTex.length, missing_files: missing.length, normals_missing: normalsMissing,
     uv_missing: uvMissing,
   };
   if (hasBox) {
@@ -352,9 +307,7 @@ function inspectGltf(path: string, data: Dict, units = ""): [string, Dict] {
   lines.push("__MESH_METRICS__ " + JSON.stringify(metrics));
   return [lines.join("\n"), metrics];
 }
-
 // ---------------------------------------------------------------- OBJ
-
 /** OBJ 的面索引：正数从 1 开始，负数相对末尾；0 / 越界视为非法。 */
 function parseIndex(tok: string, total: number, kind: string): [number, string] {
   const i0 = Number.parseInt(tok, 10);
@@ -364,7 +317,6 @@ function parseIndex(tok: string, total: number, kind: string): [number, string] 
   if (i <= 0 || i > total) return [0, kind + "索引越界"];
   return [i, ""];
 }
-
 function inspectObj(path: string, units = ""): [string, Dict] {
   let vertices = 0;
   let texcoords = 0;
@@ -380,7 +332,6 @@ function inspectObj(path: string, units = ""): [string, Dict] {
   const mtllibs: string[] = [];
   const mn = [Infinity, Infinity, Infinity];
   const mx = [-Infinity, -Infinity, -Infinity];
-
   const text = readFileSync(path, "utf8");
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -441,7 +392,6 @@ function inspectObj(path: string, units = ""): [string, Dict] {
       mtllibs.push(parts.slice(1).join(" "));
     }
   }
-
   const missing = missingRefs(path, mtllibs);
   const warnings: string[] = [];
   if (badFaces) warnings.push(`${badFaces} 行面数据格式错误`);
@@ -449,25 +399,17 @@ function inspectObj(path: string, units = ""): [string, Dict] {
   if (degenerate) warnings.push(`${degenerate} 个面退化成一条线 / 一个点`);
   if (missing.length) warnings.push("mtllib 找不到：" + missing.slice(0, 3).join("、"));
   if (!texcoords) warnings.push("没有 UV（vt）");
-
   let size: Dict = {};
   if (vertices) {
     size = {
-      x: num(mx[0]! - mn[0]!),
-      y: num(mx[1]! - mn[1]!),
-      z: num(mx[2]! - mn[2]!),
+      x: num(mx[0]! - mn[0]!), y: num(mx[1]! - mn[1]!), z: num(mx[2]! - mn[2]!),
     };
   }
   const metrics: Dict = {
-    format: "obj", bytes: statSync(path).size,
-    vertices, triangles,
-    faces, objects: objects.length, groups: groups.length,
-    materials: new Set(materials).size, textures: 0, images: 0,
-    normals, uvs: texcoords,
-    degenerate: degenerate + badFaces + badRefs,
-    missing_textures: 0, missing_files: missing.length,
-    normals_missing: normals ? 0 : 1,
-    uv_missing: texcoords ? 0 : 1,
+    format: "obj", bytes: statSync(path).size, vertices, triangles, faces, objects: objects.length, groups: groups.length,
+    materials: new Set(materials).size, textures: 0, images: 0, normals, uvs: texcoords,
+    degenerate: degenerate + badFaces + badRefs, missing_textures: 0, missing_files: missing.length,
+    normals_missing: normals ? 0 : 1, uv_missing: texcoords ? 0 : 1,
   };
   if (vertices) {
     metrics["bbox_x"] = size["x"];
@@ -486,9 +428,7 @@ function inspectObj(path: string, units = ""): [string, Dict] {
   lines.push("__MESH_METRICS__ " + JSON.stringify(metrics));
   return [lines.join("\n"), metrics];
 }
-
 // ---------------------------------------------------------------- 入口
-
 /** 体检一个 3D 模型文件；返回 (给模型看的文本, 指标 dict)。 */
 export function inspect(path: unknown, units = ""): [string, Dict] {
   const rel = String(path ?? "");

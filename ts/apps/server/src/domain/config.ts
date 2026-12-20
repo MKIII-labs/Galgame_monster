@@ -7,29 +7,20 @@
 import { cloneContainers, readJsonCopy, writeJson, writeJsonAsync } from "@gm/shared";
 import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
-
 type Dict = Record<string, unknown>;
-
 export const DEFAULT_CONFIG = legacy.default_config as Dict;
 const API_PROVIDERS = legacy.api_providers as Record<
-  string,
-  { url_default: string; model_default: string; protocol_default: string }
+  string, { url_default: string; model_default: string; protocol_default: string }
 >;
 const LIST_KEYS = legacy.list_keys as string[];
 /** reserve 上限（对齐 app/config.py MAX_RESERVE） */
 const MAX_RESERVE = 32000;
-
 /** 旧版键名兼容：deepseek_* / dashscope_* → chat_* / vision_* */
-const LEGACY_PREFIXES: Array<[string, string]> = [
-  ["deepseek", "chat"],
-  ["dashscope", "vision"],
-];
+const LEGACY_PREFIXES: Array<[string, string]> = [["deepseek", "chat"], ["dashscope", "vision"], ];
 const LEGACY_SUFFIXES = ["api_key", "url", "model", "protocol", "presets"];
-
 export function defaultConfig(): Dict {
   return cloneContainers(DEFAULT_CONFIG);
 }
-
 export function loadConfig(): Dict {
   const raw = readJsonCopy<unknown>(CONFIG_FILE, null);
   const data: Dict = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Dict) : {};
@@ -45,7 +36,6 @@ export function loadConfig(): Dict {
   }
   return data;
 }
-
 /** 列表型配置统一成数组：兼容旧客户端的换行 / 逗号分隔字符串。 */
 function listValue(value: unknown): string[] {
   let parts: string[];
@@ -62,19 +52,16 @@ function listValue(value: unknown): string[] {
   }
   return parts.map((p) => p.trim()).filter(Boolean);
 }
-
 /** 落盘配置：规整列表型字段；写失败抛错（对齐 save_config）。 */
 export function saveConfig(cfg: Dict): void {
   const out = normalizedConfig(cfg);
   if (!writeJson(CONFIG_FILE, out)) throw new Error("写入配置失败");
 }
-
 /** 异步版保存：重试退避不阻塞事件循环；设置页热路径优先用它。 */
 export async function saveConfigAsync(cfg: Dict): Promise<void> {
   const out = normalizedConfig(cfg);
   if (!(await writeJsonAsync(CONFIG_FILE, out))) throw new Error("写入配置失败");
 }
-
 function normalizedConfig(cfg: Dict): Dict {
   const out: Dict = { ...cfg };
   for (const k of LIST_KEYS) {
@@ -82,23 +69,18 @@ function normalizedConfig(cfg: Dict): Dict {
   }
   return out;
 }
-
 export function isLocalUrl(url: unknown): boolean {  const u = String(url ?? "").toLowerCase();
   return Boolean(u) && (u.includes("11434") || u.includes("ollama"));
 }
-
 export function hybridOn(cfg: Dict = loadConfig()): boolean {
   return ["on", "light"].includes(String(cfg["hybrid_mode"] ?? "off").trim().toLowerCase());
 }
-
 export function lightChatMode(cfg: Dict = loadConfig()): boolean {
   return String(cfg["hybrid_mode"] ?? "off").trim().toLowerCase() === "light";
 }
-
 export function lightChatIsLocal(cfg: Dict = loadConfig()): boolean {
   return lightChatMode(cfg) && isLocalUrl(cfg["light_url"]);
 }
-
 /** 对齐 app/config.py resolve_endpoint */
 export function resolveEndpoint(url: unknown): string {
   let u = String(url ?? "").trim();
@@ -108,7 +90,6 @@ export function resolveEndpoint(url: unknown): string {
   if (base.endsWith("/v1")) return base + "/chat/completions";
   return base + "/v1/chat/completions";
 }
-
 /** 对齐 app/providers.py kind_of */
 export function apiKind(provider: string, cfg: Dict = loadConfig()): "openai" | "anthropic" {
   if (provider === "chat" && lightChatMode(cfg)) {
@@ -121,11 +102,9 @@ export function apiKind(provider: string, cfg: Dict = loadConfig()): "openai" | 
   const explicit = String(cfg[`${provider}_kind`] ?? "").trim().toLowerCase();
   if (explicit === "openai" || explicit === "anthropic") return explicit;
   const url = String(cfg[`${provider}_url`] ?? "").trim()
-    || API_PROVIDERS[provider]?.url_default
-    || "";
+    || API_PROVIDERS[provider]?.url_default || "";
   return url.toLowerCase().includes("anthropic") ? "anthropic" : "openai";
 }
-
 /** 对齐 app/config.py get_api_conf：返回 [key, url, model]。 */
 export function getApiConf(provider: string, cfg: Dict = loadConfig()): [string, string, string] {
   if (provider === "chat" && lightChatMode(cfg)) {
@@ -144,20 +123,17 @@ export function getApiConf(provider: string, cfg: Dict = loadConfig()): [string,
   if (apiKind(provider, cfg) === "openai") url = resolveEndpoint(url);
   return [key, url, model];
 }
-
 /** 对齐 app/config.py get_api_protocol：视觉接口的协议（openai / native）。 */
 export function getApiProtocol(provider: string, cfg: Dict = loadConfig()): string {
   const p = API_PROVIDERS[provider];
   return String(cfg[`${provider}_protocol`] ?? "").trim() || p?.protocol_default || "";
 }
-
 /** 对齐 app/config.py use_chat_for_vision：识图优先走聊天模型还是视觉 API。 */
 export function useChatForVision(cfg: Dict = loadConfig()): boolean {
   if (lightChatIsLocal(cfg)) return false;
   if (Boolean(cfg["vision_prefer_api"])) return false;
   return Boolean(getApiConf("chat", cfg)[0]);
 }
-
 interface ProviderEntry {
   name: string;
   kind: "openai" | "anthropic";
@@ -165,7 +141,6 @@ interface ProviderEntry {
   url: string;
   model: string;
 }
-
 /** 对齐 app/config.py provider_chain：主配置 + chat_fallback 预设（只含配置完整的项）。 */
 export function providerChain(cfg: Dict = loadConfig()): ProviderEntry[] {
   if (lightChatMode(cfg)) {
@@ -192,13 +167,11 @@ export function providerChain(cfg: Dict = loadConfig()): ProviderEntry[] {
   }
   return out;
 }
-
 function apiKindOfUrl(url: unknown, explicit: unknown): "openai" | "anthropic" {
   const k = String(explicit ?? "").trim().toLowerCase();
   if (k === "openai" || k === "anthropic") return k;
   return String(url ?? "").toLowerCase().includes("anthropic") ? "anthropic" : "openai";
 }
-
 /** 单次请求真正生效的输出上限（对齐 app/context.py effective_output_cap）。 */
 export function effectiveOutputCap(limit: number | null = null, cfg: Dict = loadConfig()): number {
   let lim = limit;
@@ -212,7 +185,6 @@ export function effectiveOutputCap(limit: number | null = null, cfg: Dict = load
   }
   return Math.max(0, cap);
 }
-
 /** 可用提示词预算：`min(窗口*压缩阈值, 窗口 - 输出上限 - headroom)`。 */
 export function requestBudget(cfg: Dict = loadConfig()): number {
   const { limit } = contextLimits(cfg);
@@ -233,17 +205,14 @@ export function requestBudget(cfg: Dict = loadConfig()): number {
   const floor = Math.max(512, Math.min(8000, Math.floor(limit / 2)));
   return Math.max(floor, Math.min(byRatio, byWindow));
 }
-
 /** 上下文窗口：只认用户填的 chat_context_limit（0 = 不限）。 */
 function modelContextLimit(cfg: Dict = loadConfig()): number {  const n = Number.parseInt(String(cfg["chat_context_limit"] ?? 0), 10);
   return Math.max(0, Number.isFinite(n) ? n : 0);
 }
-
 interface ContextLimits {
   limit: number;
   reserve: number;
 }
-
 /** 思考参数模式：off / openai / deepseek / ollama；配置为空时按接口地址自动判断。 */
 export function effectiveThinkMode(url: unknown, cfg: Dict = loadConfig()): string {
   const mode = String(cfg["chat_think_mode"] ?? "").trim();
@@ -251,7 +220,6 @@ export function effectiveThinkMode(url: unknown, cfg: Dict = loadConfig()): stri
   if (isLocalUrl(url)) return "ollama";
   return String(url ?? "").toLowerCase().includes("deepseek") ? "deepseek" : "openai";
 }
-
 /** 生成思考相关请求参数（对齐 app/config.py thinking_payload）。 */
 export function thinkingPayload(mode: string, enabled: boolean, level: unknown): Dict {
   const lv = String(level ?? "high").trim() || "high";
@@ -262,7 +230,6 @@ export function thinkingPayload(mode: string, enabled: boolean, level: unknown):
   if (enabled) out["reasoning_effort"] = lv;
   return out;
 }
-
 /** 对齐 app/config.py normalize_content：多模态数组只拼 text 片段。 */
 export function normalizeContent(content: unknown): string {
   if (Array.isArray(content)) {
@@ -279,7 +246,6 @@ export function normalizeContent(content: unknown): string {
   }
   return content === null || content === undefined ? "" : String(content);
 }
-
 /** 对齐 app/context.py context_limits（不传 model：取当前 chat 模型，但窗口不看模型名）。 */
 export function contextLimits(cfg: Dict = loadConfig()): ContextLimits {
   let limit = modelContextLimit(cfg);

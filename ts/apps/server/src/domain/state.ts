@@ -17,12 +17,9 @@ import { loadSessions, slimSessions } from "./sessions.ts";
 import { redact } from "./settings.ts";
 import { winContextMenuStatus } from "./winContextMenu.ts";
 import { activeSids } from "./chat/runtime.ts";
-
 type Dict = Record<string, unknown>;
-
 const OPEN_REQUEST_FILE = resolve(DATA_DIR, "open_request.json");
 const OPEN_REQUEST_TTL = 180;
-
 /** 对齐 app/open_request.py pending（只读；过期的直接当没有，不删文件）。 */
 function pendingOpen(): string {
   let obj: unknown;
@@ -38,7 +35,6 @@ function pendingOpen(): string {
   if (!Number.isFinite(age) || age > OPEN_REQUEST_TTL) return "";
   return String(row["path"] ?? "");
 }
-
 function chatSearchAvailable(cfg: Dict): boolean {
   try {
     const [key, url, model] = getApiConf("chat", cfg);
@@ -48,7 +44,6 @@ function chatSearchAvailable(cfg: Dict): boolean {
     return false;
   }
 }
-
 function chatVisionAvailable(cfg: Dict): boolean {
   try {
     return Boolean(getApiConf("chat", cfg)[0]);
@@ -56,7 +51,6 @@ function chatVisionAvailable(cfg: Dict): boolean {
     return false;
   }
 }
-
 function effectiveSearchProvider(cfg: Dict): string {
   let provider = String(cfg["search_provider"] ?? "auto").trim() || "auto";
   if (provider === "auto") {
@@ -66,26 +60,16 @@ function effectiveSearchProvider(cfg: Dict): string {
   if (!Boolean(cfg["search_prefer_api"]) && chatSearchAvailable(cfg)) return "deepseek";
   return provider;
 }
-
 export function buildState(cfg: Dict = loadConfig()): Dict {
-  const data = loadSessions();
+  // 只读装配：不克隆整个聚合（大会话几十 MB），slimSessions 自己产出客户端窗口。
+  const data = loadSessions(false);
   return {
     // 密钥只回 "***"：主页面只需要「是否已配置」，不要把明文送进前端内存。
-    config: redact(cfg),
-    profile: loadProfile(),
-    sessions: slimSessions(data),
-    context: currentContext(data),
-    kbs: loadKbIndex().kbs,
-    builtin_presets: legacy.builtin_learning_presets,
-    builtin_preset_label: legacy.builtin_preset_label,
-    search_providers: legacy.search_providers,
-    chat_search_available: chatSearchAvailable(cfg),
-    chat_vision_available: chatVisionAvailable(cfg),
-    search_effective: effectiveSearchProvider(cfg),
-    relations: legacy.relations,
-    streaming: activeSids(),
-    pending: {} as Record<string, string>,
-    pending_open: pendingOpen(),
-    context_menu: winContextMenuStatus(),
+    config: redact(cfg), profile: loadProfile(), sessions: slimSessions(data), context: currentContext(data),
+    kbs: loadKbIndex().kbs, builtin_presets: legacy.builtin_learning_presets,
+    builtin_preset_label: legacy.builtin_preset_label, search_providers: legacy.search_providers,
+    chat_search_available: chatSearchAvailable(cfg), chat_vision_available: chatVisionAvailable(cfg),
+    search_effective: effectiveSearchProvider(cfg), relations: legacy.relations, streaming: activeSids(),
+    pending: {} as Record<string, string>, pending_open: pendingOpen(), context_menu: winContextMenuStatus(),
   };
 }

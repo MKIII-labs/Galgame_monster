@@ -9,41 +9,34 @@ declare module "sherpa-onnx" {
     inputFinished(): void;
     free(): void;
   }
-
   export interface SttResult {
     text?: string;
   }
-
   export interface OfflineRecognizer {
     createStream(): SttStream;
     decode(stream: SttStream): void;
     getResult(stream: SttStream): SttResult;
   }
-
   export interface OnlineRecognizer {
     createStream(): SttStream;
     isReady(stream: SttStream): boolean;
     decode(stream: SttStream): void;
     getResult(stream: SttStream): SttResult;
   }
-
   export interface DenoisedAudio {
     samples: Float32Array;
     sampleRate: number;
   }
-
   export interface OnlineSpeechDenoiser {
     sampleRate: number;
     run(samples: Float32Array, sampleRate: number): DenoisedAudio;
     flush(): DenoisedAudio;
   }
-
   const sherpa: {
     version: string;
     createOfflineRecognizer(config: Record<string, unknown>): OfflineRecognizer;
     createOnlineRecognizer(config: Record<string, unknown>): OnlineRecognizer;
     createOnlineSpeechDenoiser(config: Record<string, unknown>): OnlineSpeechDenoiser;
   };
-
   export default sherpa;
 }

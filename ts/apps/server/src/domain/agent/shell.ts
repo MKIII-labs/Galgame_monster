@@ -6,7 +6,7 @@
  * 终端实现走 `domain/terminal.ts`：有 ConPTY 用真 PTY，没有则降级为管道模式。
  */
 import {
-  cleanOutput, cmdEnv, SHELL_WAIT_DEFAULT, SHELL_WAIT_MAX, shellIdle,
+  cleanOutput, cmdEnv, OutputCollector, SHELL_WAIT_DEFAULT, SHELL_WAIT_MAX, shellIdle,
 } from "./exec.ts";
 import {
   dropTerminalBySid, getTerminalBySid, SHELL_AGENT, startTerminal, TerminalError,
@@ -14,14 +14,11 @@ import {
 import { available as sandboxAvailable } from "../sandboxWin.ts";
 import { loadConfig } from "../config.ts";
 import { intOf, isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 /** 每个会话记住「上次读到的绝对偏移」；close 时丢弃。 */
 const SHELL_OFF = new Map<string, number>();
 /** 每个会话只提示一次「持久 shell 未沙箱化」。 */
 const SHELL_WARNED = new Set<string>();
-
 function isolationNote(key: string): string {
   if (SHELL_WARNED.has(key)) return "";
   let enabled = true;
@@ -37,31 +34,26 @@ function isolationNote(key: string): string {
 }
 /** 同一 key 的调用串行化（Python 用 _SHELL_LOCK，这里用 promise 链）。 */
 const CHAINS = new Map<string, Promise<unknown>>();
-
 interface ShellOptions {
   /** 会话 id；没有时直接报错（与 Python 的 caps.sid 一致）。 */
   sid?: unknown;
   /** 停止信号：轮询期间发现已停止就提前返回。 */
   stop?: { isSet(): boolean } | null;
 }
-
 function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = CHAINS.get(key) ?? Promise.resolve();
   const next = prev.then(fn, fn);
   CHAINS.set(key, next.then(() => undefined, () => undefined));
   return next;
 }
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
-
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 /** 持久 shell 的一个动作：run / read / interrupt / input / status / close。 */
 async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOptions["stop"]): Promise<string> {
   const action = strOf(args["action"] || "run").trim().toLowerCase();
@@ -107,9 +99,7 @@ async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOpti
     off = nowOff;
     SHELL_OFF.set(key, off);
   }
-  if (action === "interrupt") {
-    return t.interrupt() ? "已发送 Ctrl+C" : "❌ 发送 Ctrl+C 失败";
-  }
+  if (action === "interrupt") return t.interrupt() ? "已发送 Ctrl+C" : "❌ 发送 Ctrl+C 失败";
   if (action === "read") {
     const snap = t.snapshot(off);
     SHELL_OFF.set(key, snap.off);
@@ -118,9 +108,7 @@ async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOpti
   if (action === "input") {
     let text = strOf(args["text"]);
     if (!text) return "❌ input 需要 text（要写入终端的字符）";
-    if (args["enter"] !== false && !text.endsWith("\r") && !text.endsWith("\n")) {
-      text += "\r";
-    }
+    if (args["enter"] !== false && !text.endsWith("\r") && !text.endsWith("\n")) text += "\r";
     if (!t.write(text)) return "❌ 写入终端失败（进程可能已退出，请重新 run）";
     return "已向终端写入 " + text.length + " 个字符"
       + (text.endsWith("\r") ? "（含回车）" : "") + "。用 read 或 status 查看输出。";
@@ -131,37 +119,32 @@ async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOpti
   let wait = intOf(args["wait"] || SHELL_WAIT_DEFAULT, SHELL_WAIT_DEFAULT);
   wait = Math.max(1, Math.min(wait, SHELL_WAIT_MAX));
   const deadline = Date.now() + wait * 1000;
-  let got = "";
+  const output = new OutputCollector();
+  let probe = "";
   let snap = t.snapshot(off);
   while (Date.now() < deadline) {
     if (stop?.isSet()) break;
     snap = t.snapshot(off);
     if (snap.text) {
-      got += snap.text;
+      output.push(snap.text);
+      probe = (probe + snap.text).slice(-4000);
       off = snap.off;
     }
     // 回到提示符 = 命令跑完了；否则继续等到 wait 上限（慢命令先回显后输出）
-    if (got && shellIdle(got)) break;
+    if (probe && shellIdle(probe)) break;
     await sleep(250);
   }
   SHELL_OFF.set(key, off);
-  let body = cleanOutput(got);
+  let body = cleanOutput(output.text());
   if (!body) {
     return isolationNote(key) + "（命令已发送，" + wait + " 秒内没有输出；可能没被终端接收。"
       + "请重试一次，或用 action=read 继续取输出）";
   }
-  if (Date.now() >= deadline && got) {
-    body += "\n\n（命令可能仍在运行：用 read 继续取输出，interrupt 中断）";
-  }
+  if (Date.now() >= deadline && output.length) body += "\n\n（命令可能仍在运行：用 read 继续取输出，interrupt 中断）";
   return isolationNote(key) + body;
 }
-
 /** 执行一次持久 shell 调用；失败（缺少会话 id 等）返回以 ❌ 开头的文本。 */
-export async function runShell(
-  sandbox: unknown,
-  argsIn: unknown,
-  options: ShellOptions = {},
-): Promise<string> {
+export async function runShell(sandbox: unknown, argsIn: unknown, options: ShellOptions = {},): Promise<string> {
   const sid = strOf(options.sid).trim();
   if (!sid) return "❌ shell 需要会话 id（caps.sid）";
   const root = strOf(sandbox).trim();

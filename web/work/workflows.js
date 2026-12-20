@@ -1,18 +1,14 @@
 /* 工作台 · workflows
    由 work.js 按功能拆分；普通脚本共享全局作用域，加载顺序见 index.html。 */
 'use strict';
-
 function workTriggerDesc(wf) {
   if (wf.trigger_type === 'manual') return '手动';
-  if (wf.trigger_type === 'event') {
-    return wf.trigger_event === 'task.done' ? '任务完成时' : '日程到点时';
-  }
+  if (wf.trigger_type === 'event') return wf.trigger_event === 'task.done' ? '任务完成时' : '日程到点时';
   const names = ['一', '二', '三', '四', '五', '六', '日'];
   const days = String(wf.trigger_weekdays || '').split(',')
     .filter((x) => x !== '').map((x) => '周' + (names[Number(x)] || '?'));
   return (days.length ? days.join(' ') : '每天') + ' ' + (wf.trigger_at || '');
 }
-
 async function workOpenWorkflows() {
   let data;
   try {
@@ -23,23 +19,17 @@ async function workOpenWorkflows() {
   }
   if (!data.ok) { toast(data.error || '加载失败', 'error'); return; }
   WORK.wfTemplates = data.templates || [];
-
   workOpenDialog('工作流', (body) => {
     const head = workElNew('div', 'work-detail-actions');
     const add = workElNew('button', 'work-btn primary', '＋ 新建工作流');
     add.onclick = () => workWorkflowForm(WORK.wfTemplates, () => workOpenWorkflows());
     head.appendChild(add);
-    head.appendChild(workElNew('span', 'work-hint',
-      '工作流是多步动作；单次提醒请用「＋ 日程」。定时/事件触发需保持程序运行'));
+    head.appendChild(workElNew('span', 'work-hint', '工作流是多步动作；单次提醒请用「＋ 日程」。定时/事件触发需保持程序运行'));
     body.appendChild(head);
-
-    if (!(data.workflows || []).length) {
-      body.appendChild(workEmpty('还没有工作流', '从模板开始最快'));
-    }
+    if (!(data.workflows || []).length) body.appendChild(workEmpty('还没有工作流', '从模板开始最快'));
     (data.workflows || []).forEach((wf) => {
       body.appendChild(workWorkflowRow(wf, WORK.wfTemplates));
     });
-
     const runs = data.runs || [];
     if (runs.length) {
       body.appendChild(workElNew('div', 'work-field-label', '最近运行'));
@@ -71,17 +61,14 @@ async function workOpenWorkflows() {
     }
   }, async () => true, { okText: '关闭', hideCancel: true });
 }
-
 function workWorkflowRow(wf, templates) {
   const row = workElNew('div', 'work-wf');
   const main = workElNew('div', 'work-wf-main');
   main.appendChild(workElNew('div', 'work-wf-name', wf.name));
   const acts = (wf.actions || []).map((a) => workActionName(a.type)).join(' → ');
-  main.appendChild(workElNew('div', 'work-wf-meta',
-    workTriggerDesc(wf) + ' · ' + (wf.actions || []).length + ' 个动作'
+  main.appendChild(workElNew('div', 'work-wf-meta', workTriggerDesc(wf) + ' · ' + (wf.actions || []).length + ' 个动作'
     + (acts ? '：' + acts : '')));
   row.appendChild(main);
-
   const actions = workElNew('div', 'work-wf-actions');
   const run = workElNew('button', 'work-btn small', '运行');
   run.onclick = async () => {
@@ -116,15 +103,12 @@ function workWorkflowRow(wf, templates) {
   row.appendChild(actions);
   return row;
 }
-
 function workActionName(type) {
   return ({
-    'task.create': '创建任务', notify: '发通知', 'calendar.create': '创建日程',
-    'session.message': '发消息到会话',
+    'task.create': '创建任务', notify: '发通知', 'calendar.create': '创建日程', 'session.message': '发消息到会话',
     capability: '调用能力', 'agent.run': 'AI 只读巡检',
   })[type] || type;
 }
-
 function workWfBlankAction(type) {
   const a = { type: type || 'notify', args: {} };
   if (a.type === 'task.create') a.args = { title: '', steps: [], auto_start: false };
@@ -137,7 +121,6 @@ function workWfBlankAction(type) {
   }
   return a;
 }
-
 function workWfActionArgs(a) {
   const box = workElNew('div', 'work-wf-act-args');
   const args = a.args || (a.args = {});
@@ -154,8 +137,7 @@ function workWfActionArgs(a) {
     const ta = workElNew('textarea', 'work-input work-textarea');
     ta.rows = 3;
     ta.placeholder = '一行一个步骤';
-    ta.value = (args.steps || [])
-      .map((s) => (typeof s === 'string' ? s : (s && s.title) || '')).join('\n');
+    ta.value = (args.steps || []).map((s) => (typeof s === 'string' ? s : (s && s.title) || '')).join('\n');
     ta.oninput = () => {
       args.steps = ta.value.split('\n').map((s) => s.trim()).filter(Boolean);
     };
@@ -179,11 +161,10 @@ function workWfActionArgs(a) {
       el.className = 'work-input';
       el.value = String(args[k] || '').replace(' ', 'T').slice(0, 16);
       el.onchange = () => { args[k] = el.value; };
-      workFieldWrap(box, idx === 0 ? '开始' : '结束', el);
+      workField(box, idx === 0 ? '开始' : '结束', el);
     });
   } else if (a.type === 'session.message') {
-    const sel = workSelect([['', '当前会话（运行时）']].concat(
-      ((state.sessions && state.sessions.sessions) || [])
+    const sel = workSelect([['', '当前会话（运行时）']].concat(((state.sessions && state.sessions.sessions) || [])
         .map((s) => [s.id, s.title || s.id])));
     sel.value = args.session_id || '';
     sel.onchange = () => { args.session_id = sel.value; };
@@ -214,27 +195,21 @@ function workWfActionArgs(a) {
     rounds.className = 'work-input';
     rounds.value = String(args.max_rounds || 6);
     rounds.oninput = () => { args.max_rounds = Number(rounds.value) || 6; };
-    workFieldWrap(box, '最大轮数', rounds);
-    const rep = workSelect([['findings', '有发现才汇报（无发现静默）'],
-      ['always', '每轮都记录并提示']]);
+    workField(box, '最大轮数', rounds);
+    const rep = workSelect([['findings', '有发现才汇报（无发现静默）'], ['always', '每轮都记录并提示']]);
     rep.value = args.report || 'findings';
     rep.onchange = () => { args.report = rep.value; };
-    workFieldWrap(box, '汇报方式', rep);
-    box.appendChild(workElNew('div', 'work-hint',
-      '只读巡检：可以读文件、搜代码，不会改文件也不会执行命令。'));
+    workField(box, '汇报方式', rep);
+    box.appendChild(workElNew('div', 'work-hint', '只读巡检：可以读文件、搜代码，不会改文件也不会执行命令。'));
   }
   return box;
 }
-
 function workWfActionCard(a, i, render, body) {
   const card = workElNew('div', 'work-wf-act');
   const head = workElNew('div', 'work-wf-act-head');
   head.appendChild(workElNew('span', 'work-wf-act-idx', '动作 ' + (i + 1)));
-  const type = workSelect([
-    ['task.create', '创建任务'], ['notify', '发通知'], ['calendar.create', '创建日程'],
-    ['session.message', '发消息到会话'],
-    ['capability', '调用能力'], ['agent.run', 'AI 只读巡检'],
-  ]);
+  const type = workSelect([['task.create', '创建任务'], ['notify', '发通知'], ['calendar.create', '创建日程'],
+    ['session.message', '发消息到会话'], ['capability', '调用能力'], ['agent.run', 'AI 只读巡检'], ]);
   type.value = a.type;
   type.onchange = () => {
     const blank = workWfBlankAction(type.value);
@@ -274,29 +249,21 @@ function workWfActionCard(a, i, render, body) {
   card.appendChild(workWfActionArgs(a));
   return card;
 }
-
 function workWorkflowForm(templates, done, existing) {
   const draft = existing ? {
-    id: existing.id,
-    name: existing.name || '',
-    trigger_type: existing.trigger_type || 'manual',
-    trigger_at: existing.trigger_at || '',
-    trigger_weekdays: existing.trigger_weekdays || '',
-    trigger_event: existing.trigger_event || 'task.done',
-    actions: JSON.parse(JSON.stringify(existing.actions || [])),
+    id: existing.id, name: existing.name || '', trigger_type: existing.trigger_type || 'manual',
+    trigger_at: existing.trigger_at || '', trigger_weekdays: existing.trigger_weekdays || '',
+    trigger_event: existing.trigger_event || 'task.done', actions: JSON.parse(JSON.stringify(existing.actions || [])),
   } : {
-    id: '', name: '', trigger_type: 'manual', trigger_at: '',
-    trigger_weekdays: '', trigger_event: 'task.done', actions: [],
+    id: '', name: '', trigger_type: 'manual', trigger_at: '', trigger_weekdays: '', trigger_event: 'task.done', actions: [],
   };
   WORK.wfDraft = draft;
-
   const render = (body) => {
     body.innerHTML = '';
     if (!existing) {
       const tpls = (templates || []).slice().sort(
         (a, b) => (b.scene === WORK.scene ? 1 : 0) - (a.scene === WORK.scene ? 1 : 0));
-      const tpl = workSelect([['', '从模板开始…']].concat(
-        tpls.map((t) => [t.id, t.name + (t.scene === WORK.scene ? ' · 推荐' : '')
+      const tpl = workSelect([['', '从模板开始…']].concat(tpls.map((t) => [t.id, t.name + (t.scene === WORK.scene ? ' · 推荐' : '')
           + ' · ' + t.desc])), 'work-tpl');
       tpl.onchange = () => {
         const hit = (templates || []).find((x) => x.id === tpl.value);
@@ -309,40 +276,36 @@ function workWorkflowForm(templates, done, existing) {
         draft.actions = JSON.parse(JSON.stringify(hit.actions || []));
         render(body);
       };
-      workFieldWrap(body, '模板', tpl);
+      workField(body, '模板', tpl);
     }
-
     const name = workElNew('input', 'work-input');
     name.value = draft.name;
     name.placeholder = '例如：每日站会提醒';
     name.oninput = () => { draft.name = name.value; };
-    workFieldWrap(body, '名称', name);
-
+    workField(body, '名称', name);
     const trigger = workSelect([['manual', '手动'], ['time', '定时'], ['event', '事件']]);
     trigger.value = draft.trigger_type;
     trigger.onchange = () => { draft.trigger_type = trigger.value; render(body); };
-    workFieldWrap(body, '触发方式', trigger);
-
+    workField(body, '触发方式', trigger);
     if (draft.trigger_type === 'time') {
       const time = document.createElement('input');
       time.type = 'time';
       time.className = 'work-input';
       time.value = draft.trigger_at || '';
       time.onchange = () => { draft.trigger_at = time.value; };
-      workFieldWrap(body, '时间', time);
+      workField(body, '时间', time);
       const days = workElNew('input', 'work-input');
       days.value = draft.trigger_weekdays || '';
       days.placeholder = '0=周一 … 6=周日，逗号分隔；留空=每天';
       days.oninput = () => { draft.trigger_weekdays = days.value; };
-      workFieldWrap(body, '星期', days);
+      workField(body, '星期', days);
     }
     if (draft.trigger_type === 'event') {
       const ev = workSelect([['task.done', '任务完成'], ['calendar.due', '日程到点']]);
       ev.value = draft.trigger_event || 'task.done';
       ev.onchange = () => { draft.trigger_event = ev.value; };
-      workFieldWrap(body, '事件', ev);
+      workField(body, '事件', ev);
     }
-
     body.appendChild(workElNew('div', 'work-field-label', '动作（按顺序执行）'));
     draft.actions.forEach((a, i) => {
       body.appendChild(workWfActionCard(a, i, render, body));
@@ -353,10 +316,8 @@ function workWorkflowForm(templates, done, existing) {
       render(body);
     };
     body.appendChild(add);
-    body.appendChild(workElNew('div', 'work-hint',
-      '可用占位符：{{date}} / {{time}} / {{weekday}}；事件触发还可用 {{event.title}}。'));
+    body.appendChild(workElNew('div', 'work-hint', '可用占位符：{{date}} / {{time}} / {{weekday}}；事件触发还可用 {{event.title}}。'));
   };
-
   workOpenDialog(existing ? '编辑工作流' : '新建工作流', render, async () => {
     const d = WORK.wfDraft;
     if (!d.name.trim()) { toast('请填写工作流名称', 'error'); return false; }
@@ -407,8 +368,7 @@ function workWorkflowForm(templates, done, existing) {
         trigger_event: d.trigger_event || '', actions,
       };
       const r = existing
-        ? await api('/api/work/workflows',
-          Object.assign({ op: 'update', id: existing.id }, payload))
+        ? await api('/api/work/workflows', Object.assign({ op: 'update', id: existing.id }, payload))
         : await api('/api/work/workflows', Object.assign({ op: 'create' }, payload));
       if (!r.ok) throw new Error(r.error || '保存失败');
       toast(existing ? '工作流已更新' : '工作流已创建', 'success');
@@ -420,6 +380,4 @@ function workWorkflowForm(templates, done, existing) {
     }
   }, { okText: '保存' });
 }
-
 /* ---------- 记忆 ---------- */
-

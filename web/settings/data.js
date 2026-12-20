@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · data.js
    数据与高级：版本 / 数据目录 / 备份
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
 /* ---- 数据与高级 ---- */
 async function loadAppInfo() {
   const el = $('#appinfo-body');
@@ -21,7 +19,6 @@ async function loadAppInfo() {
     el.textContent = '读取失败：' + (e.message || e);
   }
 }
-
 /* 运行状态：/api/health 的只读视图（存储体积 / 孤儿目录 / 内存缓存 / 分段耗时） */
 function fmtBytes(n) {
   n = Number(n) || 0;
@@ -30,7 +27,6 @@ function fmtBytes(n) {
   if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
   return n + ' B';
 }
-
 async function loadHealth() {
   const box = $('#health-body');
   if (!box) return;
@@ -68,12 +64,10 @@ async function loadHealth() {
     html += msRow('最近 200 轮 · 首 token', 'first_token_ms', tm);
     html += msRow('最近 200 轮 · 总耗时', 'total_ms', tm);
     if (st.event_warn) {
-      html += '<p class="hint">有会话的事件日志超过 64MB：事件流只追加、不自动删除，'
-        + '建议定期运行 scripts/prune_session_events.py 归档。</p>';
+      html += '<p class="hint">有会话的事件日志超过 64MB：事件流只追加、不自动删除，建议定期运行 scripts/prune_session_events.py 归档。</p>';
     }
     if (Number(st.orphan_dirs) > 0) {
-      html += '<p class="hint">孤儿目录是索引里已不存在的会话事件目录；'
-        + '用 scripts/prune_session_events.py 校验后移入隔离区，不要直接删除。</p>';
+      html += '<p class="hint">孤儿目录是索引里已不存在的会话事件目录；用 scripts/prune_session_events.py 校验后移入隔离区，不要直接删除。</p>';
     }
     box.innerHTML = html;
     const at = $('#health-at');
@@ -82,8 +76,6 @@ async function loadHealth() {
     box.textContent = '读取失败：' + (e.message || e);
   }
 }
-
-
 async function openDataDir() {
   try {
     const r = await api('/api/app/open-data-dir');
@@ -92,7 +84,6 @@ async function openDataDir() {
     toastErr('打开数据目录', e);
   }
 }
-
 /* 诊断包：后端生成 zip（已脱敏），这里直接下载，不走 JSON 解析。 */
 async function exportDiagnostics() {
   const btn = $('#app-diagnostics');
@@ -118,7 +109,6 @@ async function exportDiagnostics() {
     if (btn) { btn.disabled = false; btn.textContent = label || '导出诊断包'; }
   }
 }
-
 /* 代码库语义索引：状态 / 重建（后台增量，轮询到就绪） */
 function codeindexStateText(r) {
   r = r || {};
@@ -135,7 +125,6 @@ function codeindexStateText(r) {
   }
   return '尚未建立索引';
 }
-
 async function codeindexRefresh() {
   const box = $('#codeindex-status');
   if (!box) return;
@@ -149,7 +138,6 @@ async function codeindexRefresh() {
     box.textContent = '读取索引状态失败：' + e;
   }
 }
-
 async function codeindexRebuild() {
   const sid = (state.sessions && state.sessions.current) || '';
   if (!sid) return toast('先打开一个会话');
@@ -165,7 +153,6 @@ async function codeindexRebuild() {
     if (btn) btn.disabled = false;
   }
 }
-
 /* 资源管理器右键菜单：按钮是开关，注册状态存在 dataset.installed 上 */
 async function toggleContextMenu() {
   const btn = $('#app-context-menu');
@@ -186,7 +173,6 @@ async function toggleContextMenu() {
     if (btn) btn.disabled = false;
   }
 }
-
 function closeModal(force) {
   if (!force && settingsChangedNow()) {
     if (!window.confirm('有未保存的改动，关闭后将丢弃。确定关闭？')) return false;
@@ -201,7 +187,6 @@ function closeModal(force) {
   hideWithAnim($('#modal'));
   return true;
 }
-
 async function saveModal() {
   if (!settingsChangedNow()) { toast('没有需要保存的改动'); return; }
   // 非法数值先就地标出并聚焦，不静默钳成边界值
@@ -218,7 +203,6 @@ async function saveModal() {
   const collected = collectSettings();
   const cfg = collected.config;
   const profile = collected.profile;
-
   try {
     // 一次请求写 config + profile：服务端失败时会回滚配置，避免半保存
     await api('/api/settings', { op: 'save_all', config: cfg, profile: profile });

@@ -8,24 +8,19 @@
  * 解码载荷并按最小环境执行命令；runDirect 可注入，测试不会真的起子进程。
  */
 import { spawn } from "node:child_process";
-
 type Dict = Record<string, unknown>;
-
 interface LauncherPayload {
   argv: string[];
   shell_cmd: string;
   cwd: string;
   network: boolean;
 }
-
 type RunDirect = (payload: LauncherPayload) => number | Promise<number>;
-
 interface LauncherDeps {
   runDirect?: RunDirect;
   /** 启动失败时的错误输出（默认 process.stderr.write）。 */
   stderr?: (text: string) => void;
 }
-
 /** 解码 base64(JSON) 载荷；非法载荷返回 null。 */
 export function decodePayload(raw: string | undefined): LauncherPayload | null {
   if (!raw) return null;
@@ -38,14 +33,11 @@ export function decodePayload(raw: string | undefined): LauncherPayload | null {
   if (!data || typeof data !== "object") return null;
   const argv = Array.isArray(data["argv"]) ? data["argv"].map((x) => String(x)) : [];
   return {
-    argv,
-    shell_cmd: String(data["shell_cmd"] ?? ""),
-    cwd: String(data["cwd"] ?? ""),
+    argv, shell_cmd: String(data["shell_cmd"] ?? ""), cwd: String(data["cwd"] ?? ""),
     // Python: bool(payload.get("network", True))——缺省为 true
     network: data["network"] === undefined ? true : Boolean(data["network"]),
   };
 }
-
 /** 默认执行器：用 spawn 直接跑命令，stdout/stderr 继承父进程。 */
 const defaultRunDirect: RunDirect = (payload) => new Promise<number>((resolve) => {
   const shellCmd = payload.shell_cmd;
@@ -57,15 +49,11 @@ const defaultRunDirect: RunDirect = (payload) => new Promise<number>((resolve) =
   }
   const args = shellCmd ? [] : argv.slice(1);
   const child = spawn(cmd, args, {
-    cwd: payload.cwd || undefined,
-    shell: Boolean(shellCmd),
-    stdio: "inherit",
-    windowsHide: true,
+    cwd: payload.cwd || undefined, shell: Boolean(shellCmd), stdio: "inherit", windowsHide: true,
   });
   child.on("error", () => resolve(1));
   child.on("close", (code) => resolve(code ?? 1));
 });
-
 /** 进程入口：没有参数返回 2；载荷非法 / 启动失败返回 3。 */
 export async function main(argv: string[], deps: LauncherDeps = {}): Promise<number> {
   if (argv.length < 2) return 2;

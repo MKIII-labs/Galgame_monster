@@ -6,16 +6,7 @@
  * 存储：data/skills/<id>/SKILL.md（frontmatter + 正文）+ references/。
  */
 import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
+  copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -24,9 +15,7 @@ import { DATA_DIR, RESOURCES_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig, saveConfig } from "./config.ts";
 import { tokens as textmatchTokens } from "./textmatch.ts";
 import { isDict } from "@gm/shared/util";
-
 type Dict = Record<string, unknown>;
-
 const SKILLS_DIR = resolve(DATA_DIR, "skills");
 const PRESETS_DIR = resolve(RESOURCES_DIR, "presets", "skills");
 const FILE_NAME = "SKILL.md";
@@ -40,15 +29,12 @@ const PRESET_VERSION = 3;
 const REF_SUFFIX = [".md", ".txt"];
 /** Skill 附带的离线资产目录（字体 / JS 库 / 图示脚本 / 脚手架），由 skill_asset 复制到沙箱。 */
 const ASSET_DIRS = ["assets", "canvas-fonts", "diagrams", "scripts"];
-const LEGACY_PRESETS = ["code-review", "debug-helper", "decision-compare",
-  "doc-digest", "study-coach", "writing-polish"];
+const LEGACY_PRESETS = ["code-review", "debug-helper", "decision-compare", "doc-digest", "study-coach"];
 const BAD_CHARS = new Set('\\/:*?"<>|');
-
 interface SkillFile {
   name: string;
   size: number;
 }
-
 interface SkillItem {
   id: string;
   name: string;
@@ -62,39 +48,30 @@ interface SkillItem {
   folder: string;
   files: SkillFile[];
 }
-
 export function skillsDir(): string {
   return SKILLS_DIR;
 }
-
 function statsPath(): string {
   return resolve(SKILLS_DIR, ".stats.json");
 }
-
 export function safeId(sid: unknown): string {
   const s = String(sid ?? "").trim();
-  if (!s || s.length > 40 || s === "." || s === ".." || s.endsWith(".") || s.endsWith(" ")) {
-    return "";
-  }
+  if (!s || s.length > 40 || s === "." || s === ".." || s.endsWith(".") || s.endsWith(" ")) return "";
   for (const ch of s) {
     if (BAD_CHARS.has(ch)) return "";
   }
   return s;
 }
-
 function safeRefName(name: unknown): string {
   let s = String(name ?? "").trim().replace(/\\/g, "/");
   if (s.toLowerCase().startsWith(REF_DIR + "/")) s = s.slice(REF_DIR.length + 1);
-  if (!s || s.length > 80 || s.includes("/") || s === "." || s === ".." || s.startsWith(".")) {
-    return "";
-  }
+  if (!s || s.length > 80 || s.includes("/") || s === "." || s === ".." || s.startsWith(".")) return "";
   for (const ch of s) {
     if (BAD_CHARS.has(ch)) return "";
   }
   if (!REF_SUFFIX.some((suf) => s.toLowerCase().endsWith(suf))) return "";
   return s;
 }
-
 export function parse(text: string): { meta: Dict; body: string } {
   const raw = String(text ?? "").replace(/^\uFEFF/, "");
   const lines = raw.split(/\r?\n/);
@@ -107,19 +84,14 @@ export function parse(text: string): { meta: Dict; body: string } {
       break;
     }
     const idx = lines[i].indexOf(":");
-    if (idx >= 0) {
-      meta[lines[i].slice(0, idx).trim().toLowerCase()] = lines[i].slice(idx + 1).trim();
-    }
+    if (idx >= 0) meta[lines[i].slice(0, idx).trim().toLowerCase()] = lines[i].slice(idx + 1).trim();
   }
   if (!end) return { meta: {}, body: raw.trim() };
   return { meta, body: lines.slice(end + 1).join("\n").trim() };
 }
-
 function asList(value: unknown): string[] {
-  return String(value ?? "").replace(/，/g, ",").split(",")
-    .map((x) => x.trim()).filter(Boolean);
+  return String(value ?? "").replace(/，/g, ",").split(",").map((x) => x.trim()).filter(Boolean);
 }
-
 function referenceFiles(folder: string): SkillFile[] {
   let names: string[] = [];
   try {
@@ -141,7 +113,6 @@ function referenceFiles(folder: string): SkillFile[] {
   }
   return out;
 }
-
 function readSkill(path: string, sid: string): SkillItem | null {
   let raw = "";
   try {
@@ -153,28 +124,18 @@ function readSkill(path: string, sid: string): SkillItem | null {
   const { meta, body } = parse(raw);
   const folder = resolve(path, "..");
   return {
-    id: sid,
-    name: String(meta["name"] || sid).trim(),
-    description: String(meta["description"] || "").trim(),
-    keywords: asList(meta["keywords"]),
-    when_not: asList(meta["when_not"]),
-    enabled: !["false", "0", "no"].includes(String(meta["enabled"] || "true").trim().toLowerCase()),
-    body,
-    text: raw,
-    path,
-    folder,
-    files: referenceFiles(folder),
+    id: sid, name: String(meta["name"] || sid).trim(), description: String(meta["description"] || "").trim(),
+    keywords: asList(meta["keywords"]), when_not: asList(meta["when_not"]),
+    enabled: !["false", "0", "no"].includes(String(meta["enabled"] || "true").trim().toLowerCase()), body, text: raw, path,
+    folder, files: referenceFiles(folder),
   };
 }
-
 interface Cache {
   sig: string;
   items: SkillItem[];
 }
-
 let CACHE: Cache = { sig: "", items: [] };
 let SEEDED = false;
-
 function dirSignature(folder: string): string {
   const parts: string[] = [];
   const rels = [FILE_NAME].concat(referenceFiles(folder).map((f) => join(REF_DIR, f.name)));
@@ -188,7 +149,6 @@ function dirSignature(folder: string): string {
   }
   return parts.join("|");
 }
-
 function signature(): string {
   if (!existsSync(SKILLS_DIR)) return "";
   const parts: string[] = [];
@@ -211,7 +171,6 @@ function signature(): string {
   }
   return parts.join("\n");
 }
-
 function copyPreset(srcDir: string, dstDir: string): void {
   mkdirSync(dstDir, { recursive: true });
   copyFileSync(join(srcDir, FILE_NAME), join(dstDir, FILE_NAME));
@@ -240,7 +199,6 @@ function copyPreset(srcDir: string, dstDir: string): void {
     }
   }
 }
-
 function upgradePresets(cfg: Dict): number {
   let done = 1;
   try {
@@ -277,13 +235,11 @@ function upgradePresets(cfg: Dict): number {
   }
   return copied;
 }
-
 function timestamp(): string {
   const d = new Date();
   const p = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
-
 /** 把 presets 里「还没播种过、也没被用户删除」的 Skill 复制到 data/skills。 */
 export function seedDefaults(): number {
   const cfg = loadConfig() as Dict;
@@ -291,9 +247,7 @@ export function seedDefaults(): number {
   if (!existsSync(PRESETS_DIR)) return 0;
   const done = new Set((Array.isArray(cfg["skills_seeded_ids"]) ? cfg["skills_seeded_ids"] : []).map(String));
   const removed = new Set((Array.isArray(cfg["skills_deleted"]) ? cfg["skills_deleted"] : []).map(String));
-  if (!done.size && cfg["skills_seeded"]) {
-    for (const x of LEGACY_PRESETS) done.add(x);
-  }
+  if (!done.size && cfg["skills_seeded"]) for (const x of LEGACY_PRESETS) done.add(x);
   let copied = 0;
   for (const sid of readdirSync(PRESETS_DIR).sort()) {
     if (!safeId(sid) || done.has(sid) || removed.has(sid)) continue;
@@ -321,7 +275,6 @@ export function seedDefaults(): number {
   }
   return copied;
 }
-
 function ensureSeeded(): void {
   if (SEEDED) return;
   SEEDED = true;
@@ -331,7 +284,6 @@ function ensureSeeded(): void {
     console.log(`[Skill] 播种失败：${(e as Error).message}`);
   }
 }
-
 /** 返回 Skill 元数据（默认过滤停用项）。 */
 export function allSkills(includeDisabled = false): SkillItem[] {
   ensureSeeded();
@@ -352,7 +304,6 @@ export function allSkills(includeDisabled = false): SkillItem[] {
     ? (loadConfig()["skills_disabled"] as unknown[]) : []).map(String));
   return items.filter((x) => x.enabled && !off.has(x.id));
 }
-
 export function getSkill(sid: unknown): SkillItem | null {
   const key = String(sid ?? "").trim();
   if (!key) return null;
@@ -361,7 +312,6 @@ export function getSkill(sid: unknown): SkillItem | null {
   }
   return null;
 }
-
 export function skillEnabled(sid: unknown): boolean {
   const it = getSkill(sid);
   if (!it || !it.enabled) return false;
@@ -369,23 +319,16 @@ export function skillEnabled(sid: unknown): boolean {
     ? (loadConfig()["skills_disabled"] as unknown[]) : []).map(String));
   return !off.has(it.id);
 }
-
 /** L1：名称 + 描述 + 参考文件清单。没有可用 Skill 时返回空串。 */
 export function indexBlock(): string {
   const items = allSkills();
   if (!items.length) return "";
-  const lines = [
-    "## 可用 Skill（专业流程包，按需展开）",
-    "任务开始前先扫一遍这里的条目：用户的要求与某个 Skill 的「何时用」对得上时，"
-    + "**先**调用 skill_read 读取完整步骤，再按步骤回答；不要凭描述猜内容。",
-    "- 多个命中时，流程 / 方法论类优先，具体实现类其次；开始前说一句「使用 <名称> 处理」。",
-    "- 涉及改代码 / 改文件时，优先看「先读后改」「验证先行」「安全重构」这几个 Skill。",
-    "- 每轮最多展开 1 个；无关话题不要调用。",
+  const lines = ["## 可用 Skill（专业流程包，按需展开）", "任务开始前先扫一遍这里的条目：用户的要求与某个 Skill 的「何时用」对得上时，"
+    + "**先**调用 skill_read 读取完整步骤，再按步骤回答；不要凭描述猜内容。", "- 多个命中时，流程 / 方法论类优先，具体实现类其次；开始前说一句「使用 <名称> 处理」。",
+    "- 涉及改代码 / 改文件时，优先看「先读后改」「验证先行」「安全重构」这几个 Skill。", "- 每轮最多展开 1 个；无关话题不要调用。",
     "- 正文里指到 references/ 下的文件时，用 skill_read(file=\"references/文件名\") 单独读取。",
     "- Skill 附带的字体 / JS 库 / 模板资产用 skill_asset(skill=\"<id>\", file=\"assets/...\", dest=\"沙箱内路径\") 复制；不要用外链 CDN。",
-    "- 正文建议包含：何时用 / 不适用 / 核心步骤 / 输出格式 / 失败处理 / 常见错误。",
-    "- 条目格式：名称（id）：何时用；有参考文件时附「参考：…」；有 when_not 时附「不适用：…」。",
-  ];
+    "- 正文建议包含：何时用 / 不适用 / 核心步骤 / 输出格式 / 失败处理 / 常见错误。", "- 条目格式：名称（id）：何时用；有参考文件时附「参考：…」；有 when_not 时附「不适用：…」。", ];
   for (const it of items) {
     let tail = "";
     if (it.files.length) tail = "；参考：" + it.files.slice(0, 4).map((f) => f.name).join("、");
@@ -394,7 +337,6 @@ export function indexBlock(): string {
   }
   return lines.join("\n");
 }
-
 /** L2：取正文。超长时截断并注明。 */
 export function body(sid: unknown, limit = BODY_LIMIT): string {
   const it = getSkill(sid);
@@ -405,7 +347,6 @@ export function body(sid: unknown, limit = BODY_LIMIT): string {
   }
   return text;
 }
-
 /** L3：读取一个参考文件；不存在 / 不合法返回空串。 */
 export function readReference(sid: unknown, name: unknown, limit = REF_LIMIT): string {
   const it = getSkill(sid);
@@ -426,7 +367,6 @@ export function readReference(sid: unknown, name: unknown, limit = REF_LIMIT): s
   }
   return text;
 }
-
 /** 本轮可能相关的 Skill（只提示，不改变工具目录）。 */
 export function triggerMatches(text: unknown, limit = 3): Array<[string, string, number]> {
   const low = String(text ?? "").toLowerCase();
@@ -448,7 +388,6 @@ export function triggerMatches(text: unknown, limit = 3): Array<[string, string,
   out.sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));
   return out.slice(0, limit).map(([score, sid, name]) => [sid, name, score]);
 }
-
 export function triggerHint(text: unknown, limit = 2): string {
   const hits = triggerMatches(text, limit);
   if (!hits.length) return "";
@@ -456,19 +395,15 @@ export function triggerHint(text: unknown, limit = 2): string {
   return `【本轮可能相关的 Skill】${names}。如果确实对口，先调用 skill_read 读取完整步骤再回答；`
     + "不相关就忽略这一行。";
 }
-
 // ---------------- 使用统计 ----------------
-
 function loadStats(): Dict {
   const data = readJson<unknown>(statsPath(), {});
   return isDict(data) ? { ...data } : {};
 }
-
 function saveStats(data: Dict): void {
   mkdirSync(skillsDir(), { recursive: true });
   writeJson(statsPath(), data, null, false);
 }
-
 function recordUse(sid: unknown): void {
   const key = safeId(sid);
   if (!key) return;
@@ -483,13 +418,10 @@ function recordUse(sid: unknown): void {
     console.log(`[Skill] 统计写入失败：${(e as Error).message}`);
   }
 }
-
 export function stats(): Dict {
   return loadStats();
 }
-
 // ---------------- 写入（设置面板用） ----------------
-
 export function saveSkill(sid: unknown, text: unknown): string {
   const s = safeId(sid);
   if (!s) return "❌ Skill id 不合法（不能为空，不能含 \\ / : * ? \" < > |）";
@@ -504,23 +436,19 @@ export function saveSkill(sid: unknown, text: unknown): string {
   }
   return "";
 }
-
 export function deleteSkill(sid: unknown): string {
   const s = safeId(sid);
   const it = s ? getSkill(s) : null;
   if (!it) return "❌ 没有这个 Skill";
   const folder = it.folder;
-  if (resolve(folder, "..") !== resolve(SKILLS_DIR)) {
-    return "❌ 拒绝删除：路径不在 skills 目录下";
-  }
+  if (resolve(folder, "..") !== resolve(SKILLS_DIR)) return "❌ 拒绝删除：路径不在 skills 目录下";
   try {
     rmSync(folder, { recursive: true, force: true });
   } catch (e) {
     return `❌ 删除失败：${(e as Error).message}`;
   }
   const cfg = loadConfig() as Dict;
-  const removed = (Array.isArray(cfg["skills_deleted"]) ? cfg["skills_deleted"] : [])
-    .map(String).filter((x) => x !== s);
+  const removed = (Array.isArray(cfg["skills_deleted"]) ? cfg["skills_deleted"] : []).map(String).filter((x) => x !== s);
   removed.push(s);
   cfg["skills_deleted"] = removed;
   try {
@@ -530,13 +458,11 @@ export function deleteSkill(sid: unknown): string {
   }
   return "";
 }
-
 export function setSkillEnabled(sid: unknown, on: unknown): string {
   const s = safeId(sid);
   if (!s) return "❌ Skill id 不合法";
   const cfg = loadConfig() as Dict;
-  const off = (Array.isArray(cfg["skills_disabled"]) ? cfg["skills_disabled"] : [])
-    .map(String).filter((x) => x !== s);
+  const off = (Array.isArray(cfg["skills_disabled"]) ? cfg["skills_disabled"] : []).map(String).filter((x) => x !== s);
   if (!on) off.push(s);
   cfg["skills_disabled"] = off;
   try {
@@ -546,7 +472,6 @@ export function setSkillEnabled(sid: unknown, on: unknown): string {
   }
   return "";
 }
-
 export function template(name = "新 Skill"): string {
   return "---\n"
     + `name: ${name}\n`
@@ -562,13 +487,11 @@ export function template(name = "新 Skill"): string {
     + "## 失败处理\n\n- 缺少什么信息 / 哪一步失败时，怎么退出或降级\n\n"
     + "## 常见错误\n\n- \n";
 }
-
 /** skill_read 的参考文件名参数：schema 里叫 file；模型偶尔按其它工具习惯传 path / filename，一并兼容。 */
 export function skillReadFileArg(args: Dict): string {
   const v = args["file"] ?? args["path"] ?? args["filename"];
   return String(v ?? "").trim();
 }
-
 function safeAssetRel(rel: unknown): string {
   const s = String(rel ?? "").trim().replace(/\\/g, "/").replace(/^\.\/+/, "");
   if (!s || s.length > 240 || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return "";
@@ -577,7 +500,6 @@ function safeAssetRel(rel: unknown): string {
   if (!ASSET_DIRS.includes(parts[0])) return "";
   return parts.join("/");
 }
-
 /** 列出 Skill 目录下可复制的离线资产（相对 Skill 目录的路径）。 */
 export function skillAssetFiles(sid: unknown): string[] {
   const it = getSkill(sid);
@@ -608,11 +530,8 @@ export function skillAssetFiles(sid: unknown): string[] {
   }
   return out;
 }
-
 /** 把 Skill 附带的字体 / JS 库 / 模板复制到沙箱内指定相对路径。 */
-export function copySkillAsset(
-  sidIn: unknown, fileIn: unknown, root: unknown, destIn: unknown,
-): string {
+export function copySkillAsset(sidIn: unknown, fileIn: unknown, root: unknown, destIn: unknown,): string {
   const it = getSkill(sidIn);
   if (!it) return `❌ 没有这个 Skill：${String(sidIn ?? "")}`;
   const rel = safeAssetRel(fileIn);
@@ -635,8 +554,7 @@ export function copySkillAsset(
   const rootStr = String(root ?? "").trim();
   if (!rootStr) return "❌ 需要沙箱根目录才能复制资产。";
   const dest = String(destIn ?? "").trim().replace(/\\/g, "/");
-  if (!dest || dest.startsWith("/") || /^[A-Za-z]:/.test(dest)
-    || dest.split("/").some((p) => p === "..")) {
+  if (!dest || dest.startsWith("/") || /^[A-Za-z]:/.test(dest) || dest.split("/").some((p) => p === "..")) {
     return "❌ dest 必须是沙箱内相对路径（不能是绝对路径，也不能包含 ..）。";
   }
   const rootAbs = resolve(rootStr);
@@ -652,7 +570,6 @@ export function copySkillAsset(
     return `❌ 复制失败：${(e as Error).message}`;
   }
 }
-
 /** skill.read 工具实现（对齐 app/skill_caps.py 的 _read）。 */
 export function runSkillRead(args: Dict): string {
   const name = String(args["name"] ?? args["id"] ?? "").trim();
@@ -678,17 +595,13 @@ export function runSkillRead(args: Dict): string {
   recordUse(it.id);
   return `【Skill：${it.name}】\n${body(it.id)}`;
 }
-
 // ---------------- 参考文件写入 / 删除 ----------------
-
 /** 写入（覆盖）一个参考文件；返回空串表示成功。 */
 export function saveReference(sid: unknown, name: unknown, text: unknown): string {
   const it = getSkill(sid);
   if (!it) return "❌ 没有这个 Skill";
   const fname = safeRefName(name);
-  if (!fname) {
-    return "❌ 参考文件名不合法（只能是 references/ 下的 .md / .txt）";
-  }
+  if (!fname) return "❌ 参考文件名不合法（只能是 references/ 下的 .md / .txt）";
   const content = String(text ?? "");
   if (Buffer.byteLength(content, "utf8") > MAX_REF_BYTES) {
     return `❌ 参考文件超过 ${Math.trunc(MAX_REF_BYTES / 1024)} KB`;
@@ -704,7 +617,6 @@ export function saveReference(sid: unknown, name: unknown, text: unknown): strin
   }
   return "";
 }
-
 /** 删除一个参考文件；返回空串表示成功。 */
 export function deleteReference(sid: unknown, name: unknown): string {
   const it = getSkill(sid);
@@ -719,16 +631,12 @@ export function deleteReference(sid: unknown, name: unknown): string {
   }
   return "";
 }
-
 // ---------------- 作者校验（lint） ----------------
-
 const WORKFLOW_RE = /步骤|流程|第一步|然后|最后|先.{0,12}再/;
 const TRIGGER_RE = /use when|当|如果|遇到|需要|要求|提到|涉及/i;
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 /** 检查一份 SKILL.md，返回 [{level, field, message}]；至少一条 ok。 */
 export function lintText(text: unknown, sid = ""): Array<Dict> {
   const out: Array<Dict> = [];
@@ -737,9 +645,7 @@ export function lintText(text: unknown, sid = ""): Array<Dict> {
   };
   const raw = String(text ?? "").replace(/^\uFEFF/, "");
   const { meta, body: bodyText } = parse(raw);
-  if (!Object.keys(meta).length) {
-    add("error", "frontmatter", "缺少 frontmatter：文件开头要用 --- 包住 name / description");
-  }
+  if (!Object.keys(meta).length) add("error", "frontmatter", "缺少 frontmatter：文件开头要用 --- 包住 name / description");
   const name = String(meta["name"] ?? "").trim();
   const desc = String(meta["description"] ?? "").trim();
   if (!name) {
@@ -754,13 +660,8 @@ export function lintText(text: unknown, sid = ""): Array<Dict> {
       add("warn", "description",
         `description 有 ${desc.length} 字，建议 ≤160 字（每个 Skill 每轮都占提示词）`);
     }
-    if (WORKFLOW_RE.test(desc)) {
-      add("warn", "description",
-        "description 只写「何时用」，不要总结流程：模型会照描述走捷径、不读正文");
-    }
-    if (!TRIGGER_RE.test(desc)) {
-      add("info", "description", "建议写成「当…时使用」，把触发条件写清楚");
-    }
+    if (WORKFLOW_RE.test(desc)) add("warn", "description", "description 只写「何时用」，不要总结流程：模型会照描述走捷径、不读正文");
+    if (!TRIGGER_RE.test(desc)) add("info", "description", "建议写成「当…时使用」，把触发条件写清楚");
   }
   if (!bodyText) {
     add("warn", "body", "正文为空");
@@ -771,54 +672,29 @@ export function lintText(text: unknown, sid = ""): Array<Dict> {
     }
     const hasSection = (title: string): boolean =>
       new RegExp(`^##\\s*${escapeRe(title)}\\s*$`, "m").test(bodyText);
-    if (!hasSection("何时用")) {
-      add("warn", "body", "建议保留「## 何时用」：写清触发条件与不触发条件");
-    }
-    if (!hasSection("核心步骤")) {
-      add("warn", "body", "建议保留「## 核心步骤」：写成可执行的分步指令");
-    }
-    if (!(hasSection("输出格式") || hasSection("规则"))) {
-      add("info", "body", "建议补「## 输出格式」或「## 规则」：写清交付形态");
-    }
-    if (!hasSection("不适用")) {
-      add("info", "body", "建议补「## 不适用」：写清什么时候不要用这个 Skill");
-    }
-    if (!hasSection("失败处理")) {
-      add("info", "body", "建议补「## 失败处理」：写清失败 / 缺信息时怎么退出");
-    }
-    if (!hasSection("常见错误")) {
-      add("info", "body", "建议补「## 常见错误」：写清最容易犯的错");
-    }
+    if (!hasSection("何时用")) add("warn", "body", "建议保留「## 何时用」：写清触发条件与不触发条件");
+    if (!hasSection("核心步骤")) add("warn", "body", "建议保留「## 核心步骤」：写成可执行的分步指令");
+    if (!(hasSection("输出格式") || hasSection("规则"))) add("info", "body", "建议补「## 输出格式」或「## 规则」：写清交付形态");
+    if (!hasSection("不适用")) add("info", "body", "建议补「## 不适用」：写清什么时候不要用这个 Skill");
+    if (!hasSection("失败处理")) add("info", "body", "建议补「## 失败处理」：写清失败 / 缺信息时怎么退出");
+    if (!hasSection("常见错误")) add("info", "body", "建议补「## 常见错误」：写清最容易犯的错");
   }
-  if (!asList(meta["when_not"]).length) {
-    add("info", "when_not", "建议补 when_not：用逗号列出不该触发这个 Skill 的场景");
-  }
-  if (!asList(meta["keywords"]).length) {
-    add("info", "keywords", "建议补 keywords：用于每轮触发提示与搜索");
-  }
-  if (sid && !safeId(sid)) {
-    add("error", "id", "id 不合法：不能含 \\ / : * ? \" < > |，长度不超过 40");
-  }
-  if (!out.some((x) => ["error", "warn", "info"].includes(String(x["level"])))) {
-    add("ok", "all", "检查通过");
-  }
+  if (!asList(meta["when_not"]).length) add("info", "when_not", "建议补 when_not：用逗号列出不该触发这个 Skill 的场景");
+  if (!asList(meta["keywords"]).length) add("info", "keywords", "建议补 keywords：用于每轮触发提示与搜索");
+  if (sid && !safeId(sid)) add("error", "id", "id 不合法：不能含 \\ / : * ? \" < > |，长度不超过 40");
+  if (!out.some((x) => ["error", "warn", "info"].includes(String(x["level"])))) add("ok", "all", "检查通过");
   return out;
 }
-
 export function lintSkill(sid: unknown): Array<Dict> {
   const it = getSkill(sid);
   if (!it) return [{ level: "error", field: "id", message: "没有这个 Skill" }];
   return lintText(it.text, it.id);
 }
-
 // ---------------- 导入 / 导出 ----------------
-
 function slug(name: unknown): string {
-  const s = String(name ?? "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "").slice(0, 40);
+  const s = String(name ?? "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   return s || "skill";
 }
-
 /** 给「新建」分配一个不撞车的 id：base、base-2、base-3… */
 export function uniqueId(base: unknown): string {
   const s = (safeId(base) || "skill").slice(0, 40);
@@ -830,7 +706,6 @@ export function uniqueId(base: unknown): string {
   }
   return s;
 }
-
 /** 把一个 Skill 打成 zip（SKILL.md + references/）。 */
 export function exportSkillZip(sid: unknown): Uint8Array {
   const it = getSkill(sid);
@@ -839,12 +714,10 @@ export function exportSkillZip(sid: unknown): Uint8Array {
   files[FILE_NAME] = new Uint8Array(readFileSync(it.path));
   for (const f of it.files) {
     files[`${REF_DIR}/${f.name}`] = new Uint8Array(
-      readFileSync(join(it.folder, REF_DIR, f.name)),
-    );
+      readFileSync(join(it.folder, REF_DIR, f.name)),);
   }
   return zipSync(files, { level: 6 });
 }
-
 function validateBundle(names: string[], sizes: number[]): string {
   let hasMain = false;
   let total = 0;
@@ -863,7 +736,6 @@ function validateBundle(names: string[], sizes: number[]): string {
   if (total > MAX_ZIP_BYTES) return `❌ 内容超过 ${Math.trunc(MAX_ZIP_BYTES / 1024)} KB`;
   return "";
 }
-
 function writeBundle(sid: string, mainText: string, refs: Record<string, string>): string {
   const err = saveSkill(sid, mainText);
   if (err) return err;
@@ -873,7 +745,6 @@ function writeBundle(sid: string, mainText: string, refs: Record<string, string>
   }
   return "";
 }
-
 function decodeUtf8(data: Uint8Array): string | null {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -881,7 +752,6 @@ function decodeUtf8(data: Uint8Array): string | null {
     return null;
   }
 }
-
 /** 导入一个 zip，返回 [新 id, 错误]；id 自动去重，不覆盖已有 Skill。 */
 export function importSkillZip(data: Uint8Array, idHint = ""): [string, string] {
   if (!data || !data.length) return ["", "❌ 没有收到文件内容"];
@@ -902,13 +772,10 @@ export function importSkillZip(data: Uint8Array, idHint = ""): [string, string] 
     infos.push({ rel, data: buf });
   }
   // 兼容「整个技能目录被打包」的 zip：所有条目共用同一个顶层目录时先剥掉它
-  const tops = new Set(
-    infos.filter((x) => x.rel.includes("/")).map((x) => x.rel.split("/", 1)[0]),
-  );
+  const tops = new Set(infos.filter((x) => x.rel.includes("/")).map((x) => x.rel.split("/", 1)[0]),);
   if (tops.size === 1) {
     const top = [...tops][0];
-    if (infos.every((x) => x.rel.startsWith(top + "/"))
-      && infos.some((x) => x.rel === top + "/" + FILE_NAME)) {
+    if (infos.every((x) => x.rel.startsWith(top + "/")) && infos.some((x) => x.rel === top + "/" + FILE_NAME)) {
       infos = infos.map((x) => ({ rel: x.rel.slice(top.length + 1), data: x.data }));
     }
   }
@@ -923,16 +790,13 @@ export function importSkillZip(data: Uint8Array, idHint = ""): [string, string] 
     else refs[info.rel.split("/").slice(1).join("/")] = text;
   }
   const { meta } = parse(mainText);
-  if (!meta["name"] || !meta["description"]) {
-    return ["", "❌ SKILL.md 缺少 name / description"];
-  }
+  if (!meta["name"] || !meta["description"]) return ["", "❌ SKILL.md 缺少 name / description"];
   const hint = String(idHint || "").replace(/\.zip$/i, "");
   const sid = uniqueId(slug(hint || String(meta["name"] || "")));
   const werr = writeBundle(sid, mainText, refs);
   if (werr) return ["", werr];
   return [sid, ""];
 }
-
 /** 从本地文件夹导入一个 Skill；只读 SKILL.md 与 references/。 */
 export function importSkillFolder(pathIn: unknown): [string, string] {
   let folder = "";
@@ -952,9 +816,7 @@ export function importSkillFolder(pathIn: unknown): [string, string] {
     return ["", `❌ 读取失败：${(e as Error).message}`];
   }
   const { meta } = parse(mainText);
-  if (!meta["name"] || !meta["description"]) {
-    return ["", "❌ SKILL.md 缺少 name / description"];
-  }
+  if (!meta["name"] || !meta["description"]) return ["", "❌ SKILL.md 缺少 name / description"];
   const refs: Record<string, string> = {};
   const refDir = join(folder, REF_DIR);
   if (existsSync(refDir)) {

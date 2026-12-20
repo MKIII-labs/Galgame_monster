@@ -18,9 +18,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, RESOURCES_DIR, ROOT } from "@gm/shared";
 import { loadConfig } from "./config.ts";
-
 type Dict = Record<string, unknown>;
-
 export const MODEL_NAME = "BAAI/bge-small-zh-v1.5";
 const MODEL_BUNDLED_CACHE = join(RESOURCES_DIR, "models", "fastembed");
 const MODEL_DATA_CACHE = join(DATA_DIR, "models", "fastembed");
@@ -29,9 +27,7 @@ const BATCH = 32;
 const TIMEOUT_MS = 180_000;
 const BROKEN_TTL = 60_000;
 const QUERY_CACHE_MAX = 128;
-
 const READY = { at: 0, ok: false };
-
 /** 语义检索是否启用：设置里的 semantic_search（默认关）；GM_EMBED=0/1 可强制覆盖。 */
 function semanticEnabled(): boolean {
   const env = String(process.env["GM_EMBED"] ?? "").trim();
@@ -43,12 +39,10 @@ function semanticEnabled(): boolean {
     return false;
   }
 }
-
 /** 模型目录：优先随包内置的 resources/models/fastembed，其次开发机的 data 缓存。 */
 function modelCacheDir(): string {
   return hasOnnx(MODEL_BUNDLED_CACHE, 0) ? MODEL_BUNDLED_CACHE : MODEL_DATA_CACHE;
 }
-
 /** 模型文件是否已存在（不触发下载）；结果缓存 60 秒。 */
 export function modelReady(): boolean {
   if (!semanticEnabled()) return false;
@@ -64,7 +58,6 @@ export function modelReady(): boolean {
   READY.ok = ok;
   return ok;
 }
-
 function hasOnnx(dir: string, depth: number): boolean {
   if (depth > 6) return false;
   let names: string[];
@@ -89,7 +82,6 @@ function hasOnnx(dir: string, depth: number): boolean {
   }
   return false;
 }
-
 function pythonPath(): string {
   const override = String(process.env["GM_PYTHON"] ?? "").trim();
   if (override) return override;
@@ -99,12 +91,10 @@ function pythonPath(): string {
   for (const p of cands) if (existsSync(p)) return p;
   return process.platform === "win32" ? "python" : "python3";
 }
-
 interface Pending {
   resolve(v: number[][] | null): void;
   timer: ReturnType<typeof setTimeout>;
 }
-
 let proc: ChildProcess | null = null;
 let seq = 0;
 let brokenUntil = 0;
@@ -113,7 +103,6 @@ let buf = "";
 /** 串行化请求：模型推理本身不是并发安全的，且批处理顺序不重要。 */
 let chain: Promise<unknown> = Promise.resolve();
 const queryCache = new Map<string, number[]>();
-
 function failAll(): void {
   for (const [id, slot] of [...pending]) {
     clearTimeout(slot.timer);
@@ -121,23 +110,17 @@ function failAll(): void {
     slot.resolve(null);
   }
 }
-
 function ensureHost(): ChildProcess | null {
   if (proc && proc.exitCode === null && proc.signalCode === null) return proc;
   buf = "";
   let next: ChildProcess;
   try {
     next = spawn(pythonPath(), ["-u", HOST_SCRIPT], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
+      cwd: ROOT, env: {...process.env,
         GM_EMBED_CACHE: modelCacheDir(),
         // 模型已随包内置：强制离线，避免依赖缺失时悄悄联网下载。
-        HF_HUB_OFFLINE: "1",
-        TRANSFORMERS_OFFLINE: "1",
-      },
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
+        HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1",
+      }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
     });
   } catch {
     brokenUntil = Date.now() + BROKEN_TTL;
@@ -170,7 +153,6 @@ function ensureHost(): ChildProcess | null {
   });
   return next;
 }
-
 function onLine(raw: string): void {
   const line = raw.trim();
   if (!line) return;
@@ -214,7 +196,6 @@ function onLine(raw: string): void {
   }
   slot.resolve(out);
 }
-
 function request(texts: string[]): Promise<number[][] | null> {
   const host = ensureHost();
   if (!host) return Promise.resolve(null);
@@ -239,7 +220,6 @@ function request(texts: string[]): Promise<number[][] | null> {
   }
   return promise;
 }
-
 /**
  * 批量 embedding；模型缺失 / 失败返回 null。
  * 单条短查询会走进程内缓存（记忆召回每轮都会问同一句话）。
@@ -260,7 +240,6 @@ export async function embedTexts(texts: unknown[]): Promise<number[][] | null> {
   }
   return out;
 }
-
 /** 单条查询 embedding（带缓存）；不可用返回 null。 */
 export async function embedQuery(text: string): Promise<number[] | null> {
   const q = String(text ?? "").trim();
@@ -282,7 +261,6 @@ export async function embedQuery(text: string): Promise<number[] | null> {
   }
   return vec;
 }
-
 /** 余弦相似度（向量已归一化时等价点积；这里仍做归一化兜底）。 */
 export function cosine(a: number[], b: number[]): number {
   const n = Math.min(a.length, b.length);
@@ -297,7 +275,6 @@ export function cosine(a: number[], b: number[]): number {
   if (!na || !nb) return 0;
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
-
 /** 退出时关闭辅助进程（测试 / 主动重置用）。 */
 export function shutdown(): void {
   const p = proc;

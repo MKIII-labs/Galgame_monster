@@ -17,29 +17,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  closeSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, statSync, writeFileSync,
+  closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync,
 } from "node:fs";
 import type { Dirent } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { isDir, isFile } from "@gm/shared/util";
-
 export type Dict = Record<string, unknown>;
-
 export const IMG_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
 const AUDIO_EXTS = new Set([".mp3", ".ogg", ".wav", ".flac", ".m4a"]);
 export const MODEL_EXTS = new Set([".obj", ".gltf", ".glb", ".fbx", ".mtl"]);
-
 export const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv", ".idea"]);
-
 const MIME_MAP: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
-  ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
-  ".flac": "audio/flac", ".m4a": "audio/mp4",
+  ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac", ".m4a": "audio/mp4",
 };
-
 /** 与 Python 版一致的体积格式化。 */
 export function human(n: unknown): string {
   let v = Number(n ?? 0);
@@ -51,7 +44,6 @@ export function human(n: unknown): string {
   }
   return `${v.toFixed(1)}GB`;
 }
-
 export function kindOf(ext: unknown): string {
   const e = String(ext ?? "").toLowerCase();
   if (IMG_EXTS.has(e)) return "image";
@@ -59,7 +51,6 @@ export function kindOf(ext: unknown): string {
   if (MODEL_EXTS.has(e)) return "model";
   return "other";
 }
-
 /** 文件指纹：大小 + 头尾 64KB，避免大素材全量读。 */
 function fileHash(path: string): string {
   try {
@@ -84,7 +75,6 @@ function fileHash(path: string): string {
     return "";
   }
 }
-
 /** 按文件头识别格式与色彩模式（近似 Pillow 的 im.format / im.mode）。 */
 function sniffFormat(buf: Buffer): { format: string; mode: string } {
   if (buf.length >= 26 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
@@ -101,8 +91,7 @@ function sniffFormat(buf: Buffer): { format: string; mode: string } {
     const head = buf.toString("ascii", 0, 6);
     if (head === "GIF87a" || head === "GIF89a") return { format: "GIF", mode: "P" };
   }
-  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF"
-    && buf.toString("ascii", 8, 12) === "WEBP") {
+  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
     return { format: "WEBP", mode: "RGBA" };
   }
   if (buf.length >= 2 && buf.toString("ascii", 0, 2) === "BM") {
@@ -110,7 +99,6 @@ function sniffFormat(buf: Buffer): { format: string; mode: string } {
   }
   return { format: "", mode: "" };
 }
-
 /** 图片尺寸 / 格式；读不了返回 {error}（对齐 _image_info）。 */
 async function imageInfo(path: string): Promise<Dict> {
   try {
@@ -126,16 +114,12 @@ async function imageInfo(path: string): Promise<Dict> {
     const sniff = sniffFormat(raw);
     const img = await loadImage(path);
     return {
-      w: Math.trunc(img.width),
-      h: Math.trunc(img.height),
-      mode: sniff.mode,
-      format: sniff.format,
+      w: Math.trunc(img.width), h: Math.trunc(img.height), mode: sniff.mode, format: sniff.format,
     };
   } catch (e) {
     return { error: String((e as Error).message).slice(0, 120) };
   }
 }
-
 /** 读 WAV（RIFF）头：channels / sample_rate / duration / codec。 */
 function wavInfo(path: string): Dict {
   const size = statSync(path).size;
@@ -143,9 +127,7 @@ function wavInfo(path: string): Dict {
   try {
     const head = Buffer.alloc(12);
     if (readSync(fd, head, 0, 12, 0) < 12) throw new Error("不是合法的 WAV");
-    if (head.toString("ascii", 0, 4) !== "RIFF" || head.toString("ascii", 8, 12) !== "WAVE") {
-      throw new Error("不是合法的 WAV");
-    }
+    if (head.toString("ascii", 0, 4) !== "RIFF" || head.toString("ascii", 8, 12) !== "WAVE") throw new Error("不是合法的 WAV");
     let off = 12;
     let channels = 0;
     let sampleRate = 0;
@@ -172,18 +154,14 @@ function wavInfo(path: string): Dict {
     const bytesPerFrame = channels * Math.max(1, Math.trunc(bits / 8));
     const frames = Math.trunc(dataSize / bytesPerFrame);
     return {
-      channels: Math.trunc(channels),
-      sample_rate: Math.trunc(sampleRate),
-      duration: Math.round((frames / sampleRate) * 1000) / 1000,
-      codec: "pcm",
+      channels: Math.trunc(channels), sample_rate: Math.trunc(sampleRate),
+      duration: Math.round((frames / sampleRate) * 1000) / 1000, codec: "pcm",
     };
   } finally {
     closeSync(fd);
   }
 }
-
 let ffprobeCache: string | null | undefined;
-
 function canRunFfprobe(cmd: string): boolean {
   try {
     const r = spawnSync(cmd, ["-version"], {
@@ -194,7 +172,6 @@ function canRunFfprobe(cmd: string): boolean {
     return false;
   }
 }
-
 /** 找可用的 ffprobe：GAL_FFPROBE 优先；显式指定但不可用时不再回退 PATH。 */
 function resolveFfprobe(): string | null {
   const env = String(process.env.GAL_FFPROBE ?? "").trim();
@@ -203,16 +180,11 @@ function resolveFfprobe(): string | null {
   ffprobeCache = canRunFfprobe("ffprobe") ? "ffprobe" : null;
   return ffprobeCache;
 }
-
 /** ffprobe 参数（纯函数）：只取第一条音频流的采样率 / 声道 / 编码与容器时长。 */
 function ffprobeArgs(path: string): string[] {
-  return [
-    "-v", "error", "-select_streams", "a:0",
-    "-show_entries", "stream=sample_rate,channels,codec_name:format=duration",
-    "-of", "json", path,
-  ];
+  return ["-v", "error", "-select_streams", "a:0",
+    "-show_entries", "stream=sample_rate,channels,codec_name:format=duration", "-of", "json", path, ];
 }
-
 /** 非 WAV 的音频元信息：有 ffprobe 就读取，没有就明确降级。 */
 function probeAudio(path: string, ext: string): Dict {
   const label = ext.replace(/^\./, "").toUpperCase();
@@ -248,13 +220,10 @@ function probeAudio(path: string, ext: string): Dict {
     ? doc["format"] as Dict : {};
   const duration = Number(fmt["duration"]);
   return {
-    channels,
-    sample_rate: sampleRate,
-    duration: Number.isFinite(duration) ? Math.round(duration * 1000) / 1000 : 0,
+    channels, sample_rate: sampleRate, duration: Number.isFinite(duration) ? Math.round(duration * 1000) / 1000 : 0,
     codec: String(stream["codec_name"] ?? label.toLowerCase()),
   };
 }
-
 /** 音频元信息：WAV 直接解析头，其余用 ffprobe；没有 ffprobe 时明确降级。 */
 export function audioInfo(path: string): Dict {
   const ext = extname(path).toLowerCase();
@@ -265,7 +234,6 @@ export function audioInfo(path: string): Dict {
     return { error: String((e as Error).message).slice(0, 120) };
   }
 }
-
 /** 递归列出文件（跳过 SKIP_DIRS，对齐 os.walk 的 dirnames 过滤）。 */
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
@@ -286,22 +254,17 @@ function walkFiles(dir: string): string[] {
   }
   return out;
 }
-
 function displayRel(base: string, target: string): string {
   return (relative(base, target) || ".").replace(/\\/g, "/");
 }
-
 /** 扫描目录，返回 (给模型看的文本, 机器可读摘要)。 */
-export async function scan(
-  root: unknown, rel = ".", out = "",
-): Promise<[string, Dict]> {
+export async function scan(root: unknown, rel = ".", out = "",): Promise<[string, Dict]> {
   const base = resolve(String(root ?? ""));
   const target = resolve(base, rel || ".");
   if (!(target === base || target.startsWith(base + (process.platform === "win32" ? "\\" : "/")))) {
     return [`❌ 路径越出沙箱：${rel}`, {}];
   }
   if (!isDir(target)) return [`❌ 不是目录：${rel || "."}`, {}];
-
   const images: Dict[] = [];
   const audio: Dict[] = [];
   const models: Dict[] = [];
@@ -333,7 +296,6 @@ export async function scan(
       others.push(item);
     }
   }
-
   const seen: Record<string, string> = {};
   const dup: string[][] = [];
   for (const it of images) {
@@ -342,15 +304,8 @@ export async function scan(
     if (key in seen) dup.push([seen[key]!, String(it["file"])]);
     else seen[key] = String(it["file"]);
   }
-
   const data: Dict = {
-    root: displayRel(base, target),
-    total_bytes: total,
-    images,
-    audio,
-    models,
-    other_count: others.length,
-    duplicates: dup,
+    root: displayRel(base, target), total_bytes: total, images, audio, models, other_count: others.length, duplicates: dup,
   };
   const lines: string[] = [
     `【素材扫描】${data["root"] || "."} · 合计 ${human(total)}`,
@@ -383,9 +338,7 @@ export async function scan(
     };
     lines.push("音频：" + audio.slice(0, 8).map(label).join("、"));
   }
-  if (models.length) {
-    lines.push("模型：" + models.slice(0, 8).map((x) => String(x["file"])).join("、"));
-  }
+  if (models.length) lines.push("模型：" + models.slice(0, 8).map((x) => String(x["file"])).join("、"));
   if (out) {
     try {
       const abs = resolve(out);
@@ -397,17 +350,13 @@ export async function scan(
     }
   }
   lines.push("__ASSET_METRICS__ " + JSON.stringify({
-    images: images.length, audio: audio.length, models: models.length,
-    duplicates: dup.length, total_bytes: total,
+    images: images.length, audio: audio.length, models: models.length, duplicates: dup.length, total_bytes: total,
     unreadable: bad.length,
   }));
   return [lines.join("\n"), data];
 }
-
 /** 图片转换 / 缩放；返回给模型看的文本。 */
-export async function convert(
-  src: string, dst: string, fmt = "", width = 0, height = 0, quality = 85,
-): Promise<string> {
+export async function convert(src: string, dst: string, fmt = "", width = 0, height = 0, quality = 85,): Promise<string> {
   if (!isFile(src)) return `❌ 源文件不存在：${src}`;
   let f = (fmt || extname(dst).replace(/^\./, "") || "png").toLowerCase();
   if (f === "jpg") f = "jpeg";
@@ -444,7 +393,6 @@ export async function convert(
     return `❌ 转换失败：${(e as Error).message}`;
   }
 }
-
 interface AtlasItem {
   path: string;
   name: string;
@@ -454,10 +402,8 @@ interface AtlasItem {
   x: number;
   y: number;
 }
-
 /** 简单货架打包；返回 (文本, 映射 dict)。 */
-export async function atlas(
-  paths: string[], out: string, mapOut = "", maxSize = 2048, padding = 2,
+export async function atlas(paths: string[], out: string, mapOut = "", maxSize = 2048, padding = 2,
 ): Promise<[string, Dict]> {
   const items: AtlasItem[] = [];
   for (const p of paths ?? []) {
@@ -465,8 +411,7 @@ export async function atlas(
     try {
       const img = await loadImage(p);
       items.push({
-        path: p, name: basename(p), img,
-        w: img.width, h: img.height, x: 0, y: 0,
+        path: p, name: basename(p), img, w: img.width, h: img.height, x: 0, y: 0,
       });
     } catch (e) {
       return [`❌ 无法读取图片 ${p}：${(e as Error).message}`, {}];
@@ -535,16 +480,12 @@ export async function atlas(
     + (mapOut ? ` · 映射 ${basename(mapOut)}` : "");
   return [text, data];
 }
-
 /** 扩展名 → MIME（对齐 _mime）。 */
 function mimeOf(ext: unknown): string {
   return MIME_MAP[String(ext ?? "").toLowerCase()] ?? "application/octet-stream";
 }
-
 /** 把素材转成 data URI；out 以 .js 结尾时写成 window.__ASSETS__。 */
-export function inline(
-  paths: string[], out: string, maxKb = 0, baseDir = "",
-): string {
+export function inline(paths: string[], out: string, maxKb = 0, baseDir = "",): string {
   const payload: Record<string, string> = {};
   let total = 0;
   for (const p of paths ?? []) {
@@ -581,16 +522,12 @@ export function inline(
     return `❌ 写入失败：${(e as Error).message}`;
   }
 }
-
 function intOf(v: unknown): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
-
 /** 按清单检查素材；返回 (文本, 指标)。 */
-export async function validate(
-  manifestPath: string, baseDir = "",
-): Promise<[string, Dict]> {
+export async function validate(manifestPath: string, baseDir = "",): Promise<[string, Dict]> {
   if (!isFile(manifestPath)) return [`❌ 清单不存在：${manifestPath}`, {}];
   let data: unknown;
   try {
@@ -619,9 +556,7 @@ export async function validate(
       }
     }
     const metrics = {
-      images: Object.keys(frames).length,
-      missing: issues.length ? 1 : 0,
-      changed: 0, unreadable: 0,
+      images: Object.keys(frames).length, missing: issues.length ? 1 : 0, changed: 0, unreadable: 0,
     };
     const lines = [
       `【素材校验】${basename(manifestPath)} · 图集帧 ${metrics.images}`,
@@ -630,13 +565,11 @@ export async function validate(
     if (issues.length) lines.push("问题：" + issues.slice(0, 12).join("；"));
     else lines.push("图集与帧映射正常");
     lines.push("__ASSET_METRICS__ " + JSON.stringify({
-      images: metrics.images, missing: metrics.missing,
-      unreadable: 0, duplicates: 0,
+      images: metrics.images, missing: metrics.missing, unreadable: 0, duplicates: 0,
     }));
     return [lines.join("\n"), metrics];
   }
   if (!Array.isArray(images)) return ["❌ 清单缺少 images 数组", {}];
-
   const missing: string[] = [];
   const changed: string[] = [];
   const bad: string[] = [];
@@ -668,8 +601,7 @@ export async function validate(
     if (ap && !isFile(resolve(join(root, ap)))) missing.push(ap);
   }
   const metrics = {
-    images: images.length, missing: missing.length,
-    changed: changed.length, unreadable: bad.length,
+    images: images.length, missing: missing.length, changed: changed.length, unreadable: bad.length,
   };
   const lines = [
     `【素材校验】${basename(manifestPath)} · 图片 ${images.length}`,

@@ -1,10 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · core.js
    基础常量 / 工作副本 / 脏状态 / 动态面板排版片段
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
-
-
 /* ============================================================
    设置弹窗
    ============================================================ */
@@ -12,10 +9,8 @@ const PROVIDER_META = {
   chat: { title: '聊天模型', desc: '用于智能聊天与记忆读写', hint: '填写任意 OpenAI 兼容接口（地址 + 模型名 + 密钥）', protocol: false },
   vision: { title: '视觉模型', desc: '用于图像识别', hint: '支持 DashScope 原生协议，或 OpenAI 兼容的视觉接口', protocol: true },
 };
-
 // 上下文输入已迁到独立面板，这里保留元素引用供聊天预设读写
 const chatCtx = { limitEl: null, reserveEl: null };
-
 /* ---- 设置页：工作副本、脏状态、页签记忆与默认值 ---- */
 let draftCfg = null;
 let draftProfile = null;
@@ -24,7 +19,6 @@ let settingsDirty = false;
 let settingsDefaults = null;
 let settingsCurrentTab = '';
 let _dirtyTimer = null;
-
 /* 列表型配置兼容：旧版本可能把数组存成了换行 / 逗号分隔的字符串 */
 function settingsList(value) {
   if (Array.isArray(value)) {
@@ -32,10 +26,8 @@ function settingsList(value) {
   }
   return String(value || '').split(/[\s,;，；]+/).map((x) => x.trim()).filter(Boolean);
 }
-
 const SETTINGS_LAST_TAB_KEY = 'settings_last_tab';
 const SETTINGS_SCROLL_KEY = 'settings_scroll_v1';
-
 /* 设置页结构：一页 = 一个主题（pane 仍是配置分组的物理单元，可能被多页复用）。
    导航只保留一层：左侧按「常用 / Agent / 体验 / 系统」分组，每页内部再按任务分区。 */
 const SETTINGS_PAGES = [
@@ -85,7 +77,6 @@ const SETTINGS_PAGES = [
     desc: '各项功能的实际作用与差异',
     panes: ['help'] },
 ];
-
 /* 旧入口 / 深链 / localStorage 里的页 id → 新页 id */
 const SETTINGS_TAB_ALIAS = {
   model: 'chat',                  // 原「模型与对话」拆成 模型接入 / 上下文与记忆
@@ -94,32 +85,25 @@ const SETTINGS_TAB_ALIAS = {
   system: 'data',
   agents: 'flow', skills: 'ext', remind: 'speech',
 };
-
 const SETTINGS_PAGE_META = {};
 SETTINGS_PAGES.forEach((p) => { SETTINGS_PAGE_META[p.id] = [p.title, p.desc]; });
-
 function settingsNormalizeTab(name) {
   const raw = String(name || '');
   return SETTINGS_TAB_ALIAS[raw] || raw;
 }
-
 function settingsPageConf(page) {
   return SETTINGS_PAGES.find((p) => p.id === page) || null;
 }
-
 function settingsPagePanes(page) {
   const hit = settingsPageConf(page);
   if (hit) return hit.panes.slice();
   // 不在导航里的孤立面板仍然按单 pane 处理（可能在 detached 存储里）
   return settingsPaneEl(page) ? [page] : [];
 }
-
 function settingsPageOfPane(pane) {
   const hit = SETTINGS_PAGES.find((p) => p.panes.indexOf(pane) >= 0);
   return hit ? hit.id : pane;
 }
-
-
 /* 静态页的「恢复本页默认」作用范围；动态页由 _collect() 的键推导。
    密钥与自定义预设不在重置范围内。 */
 const STATIC_RESET_KEYS = {
@@ -140,13 +124,10 @@ const STATIC_RESET_KEYS = {
     'agent_native_vision',
   ] },
 };
-
 const SECRET_SETTING_KEY = /(^|_)(api_key|sessdata)$/;
 const PRESET_SETTING_KEY = /(_presets|learning_presets)$/;
 const RANGE_FIELDS = [];
-
 function settingsDraft() { return draftCfg || state.config || {}; }
-
 /* ---- 设置面板：动态面板共用的排版片段（统一类名与搜索索引 data-search）---- */
 function mkPane(name) {
   const p = document.createElement('section');

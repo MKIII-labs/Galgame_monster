@@ -1,9 +1,7 @@
 'use strict';
-
 /* 设置弹窗 · preview.js
    保存前预览：外观类（主题）直接应用到界面，但不写 localStorage；
    其余设置只在底部摘要里说明「保存后生效」，避免误以为已经生效。 */
-
 /* 真正能「立即看到」的键；其余键只出现在摘要里 */
 const SETTINGS_PREVIEW_KEYS = /^theme$/;
 const SETTINGS_KEY_LABELS = {
@@ -18,14 +16,12 @@ const SETTINGS_KEY_LABELS = {
   chat_think_mode: '思考模式',
   search_provider: '搜索服务商',
 };
-
 function settingsKeyLabel(key) {
   const k = String(key || '');
   if (SETTINGS_KEY_LABELS[k]) return SETTINGS_KEY_LABELS[k];
   if (k.indexOf('profile.') === 0) return '画像：' + k.slice(8).replace(/_/g, ' ');
   return k.replace(/_/g, ' ');
 }
-
 /* 与打开设置时的快照对比，列出所有变更键（config 用原键名，profile 加前缀） */
 function settingsChangeKeys() {
   if (!settingsSnapshot) return [];
@@ -45,14 +41,12 @@ function settingsChangeKeys() {
   });
   return out;
 }
-
 function syncSettingsPreviewButton() {
   const btn = $('#settings-preview');
   if (!btn) return;
   const has = settingsChangeKeys().some((key) => SETTINGS_PREVIEW_KEYS.test(key));
   btn.classList.toggle('hidden', !has);
 }
-
 function renderSettingsChangeSummary() {
   const box = $('#settings-change-summary');
   if (!box) return;
@@ -73,7 +67,6 @@ function renderSettingsChangeSummary() {
   box.classList.remove('hidden');
   syncSettingsPreviewButton();
 }
-
 function settingsPreviewAppearance() {
   const cfg = collectSettings().config;
   // persist:false —— 只改界面，不写 gm.theme；取消设置会回到已保存主题
@@ -81,23 +74,19 @@ function settingsPreviewAppearance() {
   document.body.classList.add('settings-previewing');
   toast('已预览外观（未保存）；取消会恢复原主题');
 }
-
 function settingsPreviewReset() {
   const wasPreviewing = document.body.classList.contains('settings-previewing');
   document.body.classList.remove('settings-previewing');
   if (!wasPreviewing) return;              // 没预览过就别重复应用主题（会闪一下）
   applyTheme((state.config && state.config.theme) || 'light');
 }
-
 function settingsClearPreview() {
   document.body.classList.remove('settings-previewing');
 }
-
 function initSettingsPreview() {
   const btn = $('#settings-preview');
   if (btn) btn.addEventListener('click', settingsPreviewAppearance);
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initSettingsPreview);
 } else {

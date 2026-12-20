@@ -5,25 +5,20 @@
    现有复核卡 / 文件改动卡 / 记忆胶囊 / 来源继续复用，只被收进 C 的展开体；
    旧的 .run-evidence 作为内层堆栈保留，兼容已有写入方。
    ============================================================ */
-
-const _RF_ICON_FILE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">'
-  + '<path d="M4 2.5h5.2L12.5 5.8V13.5H4z"/><path d="M9 2.5v3.5h3.5"/></svg>';
+const _RF_ICON_FILE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M4 2.5h5.2L12.5 5.8V13.5H4z"/><path d="M9 2.5v3.5h3.5"/></svg>';
 const _RF_ICON_BRAIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">'
   + '<circle cx="8" cy="8" r="2.2"/><path d="M8 2v2.2M8 11.8V14M2 8h2.2M11.8 8H14M3.8 3.8l1.6 1.6M10.6 10.6l1.6 1.6M12.2 3.8l-1.6 1.6M5.4 10.6l-1.6 1.6"/></svg>';
 const _RF_ICON_LINK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">'
   + '<path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l1.6-1.6a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0L4.1 8.2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>';
-const _RF_ICON_CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
-  + '<path d="m3.5 8.4 2.9 2.9 6.1-6.6"/></svg>';
+const _RF_ICON_CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6"/></svg>';
 const _RF_ICON_WARN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">'
   + '<path d="M8 2.2 14 13H2L8 2.2Z"/><path d="M8 6.2v3.2"/><circle cx="8" cy="11.2" r=".7" fill="currentColor" stroke="none"/></svg>';
-
 function _rfWrap(rowOrWrap) {
   if (!rowOrWrap) return null;
   if (rowOrWrap._wrap) return rowOrWrap._wrap;
   if (rowOrWrap.classList && rowOrWrap.classList.contains('content-wrap')) return rowOrWrap;
   return null;
 }
-
 function _rfRow(rowOrWrap) {
   if (!rowOrWrap) return null;
   if (rowOrWrap._wrap) return rowOrWrap;
@@ -33,21 +28,18 @@ function _rfRow(rowOrWrap) {
   if (!wrap._row) wrap._row = { _wrap: wrap };
   return wrap._row;
 }
-
 function _rfEl(tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
   if (text !== undefined && text !== null) el.textContent = String(text);
   return el;
 }
-
 function _rfDuration(ms) {
   const n = Number(ms) || 0;
   if (n <= 0) return '';
   if (typeof workDuration === 'function') return workDuration(n);
   return (n / 1000).toFixed(1) + ' 秒';
 }
-
 function _rfClockShort(ts) {
   const n = Number(ts) || 0;
   if (n <= 0) return '';
@@ -55,24 +47,19 @@ function _rfClockShort(ts) {
   if (!Number.isFinite(d.getTime())) return '';
   const p = (v) => String(v).padStart(2, '0');
   const now = new Date();
-  const sameDay = d.getFullYear() === now.getFullYear()
-    && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   const t = p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   return sameDay ? t : (d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + t);
 }
-
 function _rfReportList(reports) {
   if (typeof reviewReportList === 'function') return reviewReportList(reports);
-  return (Array.isArray(reports) ? reports : (reports ? [reports] : []))
-    .filter((r) => r && typeof r === 'object');
+  return (Array.isArray(reports) ? reports : (reports ? [reports] : [])).filter((r) => r && typeof r === 'object');
 }
-
 function _rfUsageInfo(row) {
   const el = row && row._usageEl;
   if (el && el._usageInfo) return el._usageInfo;
   return null;
 }
-
 /* 是否具备 Agent 运行痕迹 / 收尾数据：有则走完整 A–D 分区，没有则走轻量纯聊天尾行。 */
 function _rfHasAgentData(row) {
   if (!row) return false;
@@ -82,8 +69,7 @@ function _rfHasAgentData(row) {
   if (Array.isArray(row._acceptanceReports) && row._acceptanceReports.length) return true;
   if (Array.isArray(row._tools) && row._tools.some((t) => t && !isFinishTool(t.tool))) return true;
   const meta = row._runMeta;
-  if (meta && (Number(meta.steps) > 0
-      || (Array.isArray(meta.phases) && meta.phases.length)
+  if (meta && (Number(meta.steps) > 0 || (Array.isArray(meta.phases) && meta.phases.length)
       || (meta.reviews && (Number(meta.reviews.count) > 0 || meta.reviews.passed !== null))
       || (Array.isArray(meta.artifacts) && meta.artifacts.length))) return true;
   const wrap = row._wrap;
@@ -94,42 +80,33 @@ function _rfHasAgentData(row) {
       + ':scope > .review-card, :scope > .mem-chip, :scope > .end-note')) return true;
   return false;
 }
-
 /* 所有 AI 回复都有收尾容器：纯聊天由 CSS 隐藏状态/证据区，只留轻量操作与用量行。 */
 function _rfNeeded(row) {
   return !!(row && row._wrap);
 }
-
 function _rfExtractFinish(reason, msg, row) {
   if (!reason || reason.kind !== 'done') return null;
-  const structured = reason.title || reason.summary
-    || (Array.isArray(reason.left) && reason.left.length) || reason.review;
+  const structured = reason.title || reason.summary || (Array.isArray(reason.left) && reason.left.length) || reason.review;
   const timing = (msg && msg.timing) || (row && row._timing) || {};
-  const toolCount = Number(reason.tool_calls)
-    || ((msg && Array.isArray(msg.tools)) ? msg.tools.length : 0)
+  const toolCount = Number(reason.tool_calls) || ((msg && Array.isArray(msg.tools)) ? msg.tools.length : 0)
     || ((row && Array.isArray(row._tools)) ? row._tools.length : 0);
   if (structured) {
     return {
-      title: (reason.title && reason.title !== '本轮完成') ? reason.title : '任务完成',
-      summary: reason.summary || '',
-      left: Array.isArray(reason.left) ? reason.left.filter(Boolean) : [],
-      review: reason.review || null,
-      details: String(reason.details || '').trim(),
-      duration: Number(reason.duration_ms) || Number(timing.total_ms) || 0,
+      title: (reason.title && reason.title !== '本轮完成') ? reason.title : '任务完成', summary: reason.summary || '',
+      left: Array.isArray(reason.left) ? reason.left.filter(Boolean) : [], review: reason.review || null,
+      details: String(reason.details || '').trim(), duration: Number(reason.duration_ms) || Number(timing.total_ms) || 0,
       tools: toolCount,
     };
   }
   if (typeof splitLegacyDone === 'function' && reason.text) {
     const legacy = splitLegacyDone(reason.text);
     return {
-      title: '任务完成', summary: legacy.summary || '', left: legacy.left || [],
-      review: legacy.review || null, details: '',
+      title: '任务完成', summary: legacy.summary || '', left: legacy.left || [], review: legacy.review || null, details: '',
       duration: Number(timing.total_ms) || 0, tools: toolCount,
     };
   }
   return null;
 }
-
 /* 由聊天主链路调用：把结束原因并入 Run Footer（不再追加独立 .end-note 完成卡）。 */
 function applyRunEndReason(rowOrWrap, reason, index, msg) {
   const row = _rfRow(rowOrWrap);
@@ -144,10 +121,16 @@ function applyRunEndReason(rowOrWrap, reason, index, msg) {
   // 旧路径（无 blocks 的历史消息 / 续写）折叠头可能没有结束原因：
   // 失败 / 停止时把头部状态同步成与收尾区一致，避免「已完成」和「未完成」同屏打架。
   const kind = String((reason && reason.kind) || '');
-  const hardFailed = ['network', 'server', 'error', 'billing'].includes(kind);
-  if ((hardFailed || ['stopped', 'paused', 'budget'].includes(kind)) && row._wrap) {
+  const hardFailed = typeof END_FAIL_KINDS !== 'undefined'
+    ? END_FAIL_KINDS.includes(kind)
+    : ['network', 'server', 'error', 'billing', 'length', 'max_rounds', 'empty'].includes(kind);
+  const stoppedKind = (typeof END_STOP_KINDS !== 'undefined'
+    ? END_STOP_KINDS : ['stopped', 'paused', 'budget']).includes(kind);
+  if ((hardFailed || stoppedKind) && row._wrap) {
     const fold = (row._flowWrap && row._flowWrap.isConnected)
-      ? row._flowWrap : row._wrap.querySelector('.process-fold');
+      ? row._flowWrap
+      : (Array.from(row._wrap.querySelectorAll(':scope > .process-fold:not(.plan-only)')).pop()
+        || row._wrap.querySelector('.process-fold'));
     if (fold) {
       const flow = fold.querySelector('.chat-flow');
       const st = (typeof processStats === 'function' && flow) ? processStats(flow) : { failed: 0, steps: 0 };
@@ -159,8 +142,9 @@ function applyRunEndReason(rowOrWrap, reason, index, msg) {
       if (status && typeof foldStatusText === 'function') {
         status.textContent = foldStatusText(kind, failed, false, recovered);
       } else if (status) {
-        status.textContent = kind === 'stopped' || kind === 'paused' || kind === 'budget'
-          ? '已停止' : (kind === 'billing' ? '余额不足' : '已中断');
+        status.textContent = stoppedKind ? '已停止'
+          : (kind === 'billing' ? '余额不足'
+            : (['length', 'max_rounds', 'empty'].includes(kind) ? '未完成' : '已中断'));
       }
       row._flowWrap = fold;
     }
@@ -168,7 +152,6 @@ function applyRunEndReason(rowOrWrap, reason, index, msg) {
   refreshRunFooter(row);
   return null;
 }
-
 function ensureRunFooter(rowOrWrap) {
   const row = _rfRow(rowOrWrap);
   const wrap = _rfWrap(rowOrWrap);
@@ -179,43 +162,15 @@ function ensureRunFooter(rowOrWrap) {
   footer.className = 'run-footer';
   footer.dataset.runFooter = '1';
   footer.innerHTML =
-    '<div class="rf-outcome">'
-    + '<div class="rf-state is-ok" data-rf-state role="status" aria-live="polite">'
-    + '<span class="rf-state-dot" data-rf-dot aria-hidden="true">✓</span>'
-    + '<span class="rf-state-text" data-rf-state-text>已完成</span>'
-    + '<span class="rf-state-sub" data-rf-state-sub></span>'
-    + '</div>'
-    + '<div class="rf-actions" data-rf-actions role="group" aria-label="回复操作"></div>'
-    + '<div class="rf-meta-row" data-rf-meta></div>'
-    + '</div>'
-    + '<section class="rf-attention" data-rf-attention hidden aria-label="需要确认的事项">'
-    + '<div class="rf-attn-head">'
-    + '<span class="rf-attn-title" data-rf-attn-title></span>'
-    + '<span class="rf-attn-meta" data-rf-attn-meta></span>'
-    + '<button type="button" class="rf-attn-link" data-rf-review-toggle aria-expanded="false"></button>'
-    + '</div>'
-    + '<ul class="rf-gaps" data-rf-gaps></ul>'
-    + '<div class="rf-left" data-rf-left hidden></div>'
-    + '<div class="rf-review-detail" data-rf-review-detail hidden></div>'
-    + '<div class="rf-attn-actions" data-rf-attn-actions hidden></div>'
-    + '</section>'
-    + '<details class="rf-evidence" data-rf-evidence hidden>'
-    + '<summary class="rf-ev-summary">'
-    + '<span class="rf-ev-label">产物与证据</span>'
-    + '<span class="rf-chips" data-rf-chips></span>'
-    + '<span class="rf-caret" aria-hidden="true">▾</span>'
-    + '</summary>'
-    + '<div class="rf-ev-body"><div class="run-evidence" data-rf-ev-stack></div></div>'
-    + '</details>'
-    + '<div class="rf-ops" data-rf-ops hidden>'
-    + '<span class="rf-ops-main" data-rf-ops-main></span>'
-    + '<span class="rf-ops-right">'
-    + '<button type="button" class="rf-ops-link" data-rf-usage-toggle aria-expanded="false">用量明细</button>'
-    + '<span class="rf-ops-done" data-rf-done-at></span>'
-    + '</span>'
-    + '</div>'
-    + '<div class="rf-usage-pop" data-rf-usage-pop hidden></div>';
-
+    '<div class="rf-outcome"><div class="rf-state is-ok" data-rf-state role="status" aria-live="polite"><span class="rf-state-dot" data-rf-dot aria-hidden="true">✓</span>'
+    + '<span class="rf-state-text" data-rf-state-text>已完成</span><span class="rf-state-sub" data-rf-state-sub></span></div><div class="rf-actions" data-rf-actions role="group" aria-label="回复操作"></div>'
+    + '<div class="rf-meta-row" data-rf-meta></div></div><section class="rf-attention" data-rf-attention hidden aria-label="需要确认的事项"><div class="rf-attn-head"><span class="rf-attn-title" data-rf-attn-title></span>'
+    + '<span class="rf-attn-meta" data-rf-attn-meta></span><button type="button" class="rf-attn-link" data-rf-review-toggle aria-expanded="false"></button></div><ul class="rf-gaps" data-rf-gaps></ul>'
+    + '<div class="rf-left" data-rf-left hidden></div><div class="rf-review-detail" data-rf-review-detail hidden></div><div class="rf-attn-actions" data-rf-attn-actions hidden></div></section>'
+    + '<details class="rf-evidence" data-rf-evidence hidden><summary class="rf-ev-summary"><span class="rf-ev-label">产物与证据</span><span class="rf-chips" data-rf-chips></span>'
+    + '<span class="rf-caret" aria-hidden="true">▾</span></summary><div class="rf-ev-body"><div class="run-evidence" data-rf-ev-stack></div></div></details><div class="rf-ops" data-rf-ops hidden>'
+    + '<span class="rf-ops-main" data-rf-ops-main></span><span class="rf-ops-right"><button type="button" class="rf-ops-link" data-rf-usage-toggle aria-expanded="false">用量明细</button>'
+    + '<span class="rf-ops-done" data-rf-done-at></span></span></div><div class="rf-usage-pop" data-rf-usage-pop hidden></div>';
   const toggleReview = footer.querySelector('[data-rf-review-toggle]');
   if (toggleReview) {
     toggleReview.onclick = (e) => {
@@ -235,7 +190,6 @@ function ensureRunFooter(rowOrWrap) {
   wrap.appendChild(footer);
   return footer;
 }
-
 /* 兼容旧调用：返回 C 区展开体里的证据堆栈。 */
 function ensureRunEvidence(rowOrWrap) {
   const row = _rfRow(rowOrWrap);
@@ -244,7 +198,6 @@ function ensureRunEvidence(rowOrWrap) {
   if (!footer) return null;
   return footer.querySelector('[data-rf-ev-stack]');
 }
-
 function ensureUsageEl(rowOrWrap) {
   const row = _rfRow(rowOrWrap);
   if (!row) return null;
@@ -263,7 +216,6 @@ function ensureUsageEl(rowOrWrap) {
   }
   return row._usageEl;
 }
-
 function _rfOutcomeInfo(row) {
   const list = _rfReportList(row._acceptanceReports);
   const latest = list.length ? list[list.length - 1] : null;
@@ -277,8 +229,7 @@ function _rfOutcomeInfo(row) {
   const reviewPassed = !!(latest && latest.passed === true);
   const metaReviews = row._runMeta && row._runMeta.reviews && typeof row._runMeta.reviews === 'object'
     ? row._runMeta.reviews : null;
-  const reviewFailed = !!(latest && latest.passed === false)
-    || (!latest && metaReviews && metaReviews.passed === false);
+  const reviewFailed = !!(latest && latest.passed === false) || (!latest && metaReviews && metaReviews.passed === false);
   const gapCount = latest
     ? (latest.passed === false ? Math.max(gaps.length, failedCrit.length, 1) : 0)
     : (reviewFailed ? 1 : 0);
@@ -286,9 +237,12 @@ function _rfOutcomeInfo(row) {
   const left = finish && Array.isArray(finish.left) ? finish.left.filter(Boolean) : [];
   const reason = row._endReason || null;
   const kind = String((reason && reason.kind) || '');
-  const stopped = ['stopped', 'paused', 'budget'].includes(kind);
-  const failed = !stopped && !!kind && !['done'].includes(kind)
-    && ['network', 'server', 'error', 'billing', 'length', 'max_rounds', 'empty'].includes(kind);
+  const stopKinds = typeof END_STOP_KINDS !== 'undefined'
+    ? END_STOP_KINDS : ['stopped', 'paused', 'budget'];
+  const failKinds = typeof END_FAIL_KINDS !== 'undefined'
+    ? END_FAIL_KINDS : ['network', 'server', 'error', 'billing', 'length', 'max_rounds', 'empty'];
+  const stopped = stopKinds.includes(kind);
+  const failed = !stopped && !!kind && !['done'].includes(kind) && failKinds.includes(kind);
   // 复核未通过时以待确认差距为主计数；遗留项仅在 B 区补充，不重复放大总数
   const attentionCount = reviewFailed ? gapCount : left.length;
   let tone = 'ok';
@@ -305,21 +259,16 @@ function _rfOutcomeInfo(row) {
   }
   const ui = _rfUsageInfo(row);
   const timing = (ui && ui.timing) || row._timing || null;
-  const duration = Number(finish && finish.duration)
-    || Number(reason && reason.duration_ms)
-    || Number(timing && timing.total_ms)
-    || Number(row._runMeta && row._runMeta.duration_ms)
+  const duration = Number(finish && finish.duration) || Number(reason && reason.duration_ms)
+    || Number(timing && timing.total_ms) || Number(row._runMeta && row._runMeta.duration_ms)
     || 0;
-  const calls = Number(ui && ui.calls)
-    || Number((timing && timing.rounds_detail && timing.rounds_detail.length)
+  const calls = Number(ui && ui.calls) || Number((timing && timing.rounds_detail && timing.rounds_detail.length)
       || (timing && timing.rounds) || 0);
   return {
     list, latest, crit, total, ok, gaps, gapCount, reviewPassed, reviewFailed,
-    left, reason, kind, failed, stopped, attentionCount,
-    tone, icon, text, sub, duration, calls, timing,
+    left, reason, kind, failed, stopped, attentionCount, tone, icon, text, sub, duration, calls, timing,
   };
 }
-
 function _rfEnsureReviewCard(footer, row, info) {
   const wrap = row._wrap;
   const stack = footer.querySelector('[data-rf-ev-stack]');
@@ -360,7 +309,6 @@ function _rfEnsureReviewCard(footer, row, info) {
   }
   return card;
 }
-
 function _rfChip(iconHtml, parts) {
   const chip = document.createElement('span');
   chip.className = 'rf-chip';
@@ -374,7 +322,6 @@ function _rfChip(iconHtml, parts) {
   });
   return chip;
 }
-
 function _rfRenderAttention(footer, row, info) {
   const attn = footer.querySelector('[data-rf-attention]');
   const titleEl = footer.querySelector('[data-rf-attn-title]');
@@ -498,7 +445,6 @@ function _rfRenderAttention(footer, row, info) {
     }
   }
 }
-
 function _rfRenderEvidence(footer, row, info) {
   const details = footer.querySelector('[data-rf-evidence]');
   const stack = footer.querySelector('[data-rf-ev-stack]');
@@ -560,13 +506,10 @@ function _rfRenderEvidence(footer, row, info) {
   chipsHost.textContent = '';
   chips.forEach((c) => chipsHost.appendChild(c));
   const hasStack = stack.children.length > 0;
-  if (!chips.length && hasStack) {
-    chipsHost.appendChild(_rfChip(null, [[null, '', '查看详情']]));
-  }
+  if (!chips.length && hasStack) chipsHost.appendChild(_rfChip(null, [[null, '', '查看详情']]));
   const visible = chipsHost.children.length > 0 || hasStack;
   details.hidden = !visible;
 }
-
 function _rfRenderOps(footer, row, info) {
   const ops = footer.querySelector('[data-rf-ops]');
   const mainEl = footer.querySelector('[data-rf-ops-main]');
@@ -604,7 +547,6 @@ function _rfRenderOps(footer, row, info) {
   pop.hidden = !open;
   toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-
 function _rfPositionFooter(wrap, footer) {
   if (!wrap || !footer) return;
   let anchor = null;
@@ -624,7 +566,6 @@ function _rfPositionFooter(wrap, footer) {
     wrap.appendChild(footer);
   }
 }
-
 function refreshRunFooter(rowOrWrap) {
   const row = _rfRow(rowOrWrap);
   if (!row) return;
@@ -666,7 +607,6 @@ function refreshRunFooter(rowOrWrap) {
   _rfRenderAttention(footer, row, info);
   _rfPositionFooter(wrap, footer);
 }
-
 function placeRunEvidence(rowOrWrap) {
   const row = _rfRow(rowOrWrap);
   if (!row) return null;
@@ -674,7 +614,6 @@ function placeRunEvidence(rowOrWrap) {
   refreshRunFooter(row);
   return (row._wrap && row._wrap.querySelector(':scope > .run-footer')) || footer;
 }
-
 /* 用量明细是轻量弹层：点外部或按 Esc 关闭，避免只能再点一次按钮才能收起 */
 function _rfCloseUsagePops() {
   document.querySelectorAll('.run-footer .rf-usage-pop:not([hidden])').forEach((pop) => {
@@ -686,8 +625,7 @@ function _rfCloseUsagePops() {
   });
 }
 document.addEventListener('click', (e) => {
-  if (e.target && e.target.closest
-      && e.target.closest('.rf-usage-pop, [data-rf-usage-toggle]')) return;
+  if (e.target && e.target.closest && e.target.closest('.rf-usage-pop, [data-rf-usage-toggle]')) return;
   _rfCloseUsagePops();
 });
 document.addEventListener('keydown', (e) => {

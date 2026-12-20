@@ -7,24 +7,19 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import {
-  annoCounts, deleteAnnotation, getDocument, listAnnotations, normKey, saveAnnotation,
-  saveDocument,
+  annoCounts, deleteAnnotation, getDocument, listAnnotations, normKey, saveAnnotation, saveDocument,
 } from "../domain/anno.ts";
 import { cleanName, createNote, readNote, writeNote } from "../domain/notes.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 function guard(body: Dict): Response | null {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   return null;
 }
-
 function citeLine(metaIn: unknown, page = 0): string {
   const meta = (metaIn && typeof metaIn === "object" ? metaIn : {}) as Dict;
   const authors = meta["authors"] ?? [];
@@ -47,11 +42,9 @@ function citeLine(metaIn: unknown, page = 0): string {
   if (page) line += `, p.${page}`;
   return line.trim() || "(未命名文献)";
 }
-
 function mdEscape(s: unknown): string {
   return str(s).replace(/\r\n/g, "\n").trim();
 }
-
 route("/api/anno/list")(async (h) => {
   const body = await h.body();
   const denied = guard(body);
@@ -63,7 +56,6 @@ route("/api/anno/list")(async (h) => {
   if (body["path"]) out["counts"] = annoCounts(body["path"]);
   return jsonResponse(out, 200, h.req);
 });
-
 route("/api/anno/save")(async (h) => {
   const body = await h.body();
   const denied = guard(body);
@@ -74,11 +66,9 @@ route("/api/anno/save")(async (h) => {
   if (!aid) return jsonResponse({ ok: false, error: "批注内容不能为空" }, 400, h.req);
   const docKey = info["doc_key"];
   return jsonResponse({
-    ok: true, id: aid,
-    items: listAnnotations(docKey), counts: annoCounts(docKey),
+    ok: true, id: aid, items: listAnnotations(docKey), counts: annoCounts(docKey),
   }, 200, h.req);
 });
-
 route("/api/anno/delete")(async (h) => {
   const body = await h.body();
   const denied = guard(body);
@@ -91,7 +81,6 @@ route("/api/anno/delete")(async (h) => {
   }
   return jsonResponse(out, 200, h.req);
 });
-
 route("/api/anno/export")(async (h) => {
   const body = await h.body();
   const denied = guard(body);
@@ -121,8 +110,7 @@ route("/api/anno/export")(async (h) => {
       ok: true, format: "bibtex", text: lines.join("\n"), name: key + ".bib",
     }, 200, h.req);
   }
-  const title = (doc ?? {})["title"]
-    || (str(path || "批注").replace(/\\/g, "/").split("/").pop() || "批注");
+  const title = (doc ?? {})["title"] || (str(path || "批注").replace(/\\/g, "/").split("/").pop() || "批注");
   const out = [`# ${String(title)}`, ""];
   if (doc) {
     out.push("> " + citeLine(doc));
@@ -135,21 +123,15 @@ route("/api/anno/export")(async (h) => {
       head += " · " + (it["tags"] as unknown[]).map((t) => "#" + String(t)).join(", ");
     }
     out.push(head);
-    if (it["quote"]) {
-      out.push("  > " + mdEscape(it["quote"]).replace(/\n/g, "\n  > "));
-    }
+    if (it["quote"]) out.push("  > " + mdEscape(it["quote"]).replace(/\n/g, "\n  > "));
     if (it["comment"]) out.push("  " + mdEscape(it["comment"]).replace(/\n/g, "\n  "));
     if (it["question"]) out.push("  **Q：** " + mdEscape(it["question"]));
-    if (it["answer"]) {
-      out.push("  **A：** " + mdEscape(it["answer"]).replace(/\n/g, "\n  "));
-    }
+    if (it["answer"]) out.push("  **A：** " + mdEscape(it["answer"]).replace(/\n/g, "\n  "));
     out.push("");
   }
-  const name = String(title).split("").filter((c) => !'\\/:*?"<>|'.includes(c))
-    .join("").slice(0, 60) + "-批注.md";
+  const name = String(title).split("").filter((c) => !'\\/:*?"<>|'.includes(c)).join("").slice(0, 60) + "-批注.md";
   return jsonResponse({ ok: true, format: "md", text: out.join("\n"), name }, 200, h.req);
 });
-
 /** 把选中段落摘录进笔记库，并留一条 excerpt 批注（带页码与引用）。 */
 route("/api/anno/excerpt")(async (h) => {
   const body = await h.body();
@@ -164,8 +146,7 @@ route("/api/anno/excerpt")(async (h) => {
   let page = Number.parseInt(str(body["page"] || "0"), 10);
   if (!Number.isFinite(page)) page = 0;
   const doc = getDocument(docKey) ?? {};
-  const base = str(doc["title"] || str(docKey).replace(/\\/g, "/").split("/").pop() || "")
-    .split(".")[0].slice(0, 80);
+  const base = str(doc["title"] || str(docKey).replace(/\\/g, "/").split("/").pop() || "").split(".")[0].slice(0, 80);
   let noteRel = "文献摘录/" + (cleanName(base) || "未命名") + ".md";
   let content = readNote(noteRel);
   if (content === null) {
@@ -185,30 +166,22 @@ route("/api/anno/excerpt")(async (h) => {
     return jsonResponse({ ok: false, error: "写入笔记失败" }, 400, h.req);
   }
   const aid = saveAnnotation({
-    doc_key: docKey, kind: "excerpt",
-    anchor: {
-      page, block_id: str(body["block_id"]),
-      side: body["side"] === "dst" ? "dst" : "src",
-    },
-    quote, comment,
-    citation: {
-      page, title: str(doc["title"]), authors: doc["authors"] ?? [],
-      year: doc["year"] || 0,
+    doc_key: docKey, kind: "excerpt", anchor: {
+      page, block_id: str(body["block_id"]), side: body["side"] === "dst" ? "dst" : "src",
+    }, quote, comment, citation: {
+      page, title: str(doc["title"]), authors: doc["authors"] ?? [], year: doc["year"] || 0,
     },
   });
   return jsonResponse({
-    ok: true, id: aid, note: noteRel,
-    items: listAnnotations(docKey), counts: annoCounts(docKey),
+    ok: true, id: aid, note: noteRel, items: listAnnotations(docKey), counts: annoCounts(docKey),
   }, 200, h.req);
 });
-
 route("/api/doc/get")(async (h) => {
   const body = await h.body();
   const denied = guard(body);
   if (denied) return denied;
   return jsonResponse({ ok: true, doc: getDocument(body["path"]) }, 200, h.req);
 });
-
 route("/api/doc/save")(async (h) => {
   const body = await h.body();
   const denied = guard(body);

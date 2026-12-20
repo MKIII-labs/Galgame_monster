@@ -1,8 +1,6 @@
 'use strict';
-
 /* ============================================================
    AI 可视内容渲染器：SVG / ECharts / Mermaid / 沙箱图片
-
    - markdown.js 只产出占位块（.rich-media[data-rich] / .md-img-sandbox）
    - 这里负责把占位块变成真的图；渲染失败退回源码，不吞内容
    - SVG 一律用 <img src="data:..."> 渲染：SVG 里的脚本不会执行（隔离）
@@ -10,11 +8,9 @@
    ============================================================ */
 (function () {
   if (window.enhanceRichMedia) return;
-
   const charts = new Set();          // { chart, ro }
   const imgCache = new Map();        // "sid|path" -> objectURL
   const IMG_CACHE_MAX = 24;          // 只缓存最近查看的图片，避免 objectURL 常驻
-
   function rememberImgUrl(key, url) {
     const old = imgCache.get(key);
     if (old) {
@@ -32,7 +28,6 @@
   const imgBusy = new Map();         // "sid|path" -> Promise<url>
   const libLoading = new Set();
   let theming = false;
-
   /* 图表 / 流程图跟应用主题走：直接从 tokens.css 的语义变量取值，
      这样明暗切换后不用再维护第二份配色。 */
   function cssVar(name, fallback) {
@@ -41,63 +36,40 @@
       return v || fallback;
     } catch (e) { return fallback; }
   }
-
   function themedAxis() {
     const line = cssVar('--border', '#e1e4e9');
     const dim = cssVar('--text-dim', '#5b6169');
     return {
-      axisLine: { lineStyle: { color: line } },
-      axisTick: { lineStyle: { color: line } },
-      axisLabel: { color: dim },
-      splitLine: { lineStyle: { color: cssVar('--border-subtle', '#eff1f4') } },
-      nameTextStyle: { color: dim },
+      axisLine: { lineStyle: { color: line } }, axisTick: { lineStyle: { color: line } }, axisLabel: { color: dim },
+      splitLine: { lineStyle: { color: cssVar('--border-subtle', '#eff1f4') } }, nameTextStyle: { color: dim },
     };
   }
-
   function chartTheme() {
     return {
-      color: [
-        cssVar('--cat-1', '#6b8afd'), cssVar('--cat-4', '#14b8a6'),
-        cssVar('--cat-2', '#8b5cf6'), cssVar('--cat-6', '#0ea5e9'),
-      ],
-      backgroundColor: 'transparent',
-      textStyle: { color: cssVar('--text', '#1b1e23'),
-                   fontFamily: cssVar('--font', 'system-ui') },
+      color: [cssVar('--cat-1', '#6b8afd'), cssVar('--cat-4', '#14b8a6'),
+        cssVar('--cat-2', '#8b5cf6'), cssVar('--cat-6', '#0ea5e9'), ], backgroundColor: 'transparent',
+      textStyle: { color: cssVar('--text', '#1b1e23'), fontFamily: cssVar('--font', 'system-ui') },
       title: { textStyle: { color: cssVar('--text', '#1b1e23') },
                subtextStyle: { color: cssVar('--text-dim', '#5b6169') } },
-      legend: { textStyle: { color: cssVar('--text-dim', '#5b6169') } },
-      categoryAxis: themedAxis(),
-      valueAxis: themedAxis(),
-      tooltip: {
-        backgroundColor: cssVar('--bg-elevated', '#ffffff'),
-        borderColor: cssVar('--border', '#e1e4e9'),
+      legend: { textStyle: { color: cssVar('--text-dim', '#5b6169') } }, categoryAxis: themedAxis(),
+      valueAxis: themedAxis(), tooltip: {
+        backgroundColor: cssVar('--bg-elevated', '#ffffff'), borderColor: cssVar('--border', '#e1e4e9'),
         textStyle: { color: cssVar('--text', '#1b1e23') },
       },
     };
   }
-
   function mermaidVars() {
     const text = cssVar('--text', '#1b1e23');
     return {
-      fontFamily: cssVar('--font', 'system-ui'),
-      fontSize: '13px',
-      background: cssVar('--bg-elevated', '#ffffff'),
-      mainBkg: cssVar('--bg-elevated', '#ffffff'),
-      primaryColor: cssVar('--accent-soft', 'rgba(77, 107, 254, .12)'),
-      primaryTextColor: text,
-      primaryBorderColor: cssVar('--accent', '#4d6bfe'),
-      secondaryColor: cssVar('--bg-hover', '#eef0f3'),
-      tertiaryColor: cssVar('--bg-input', '#f7f8fa'),
-      lineColor: cssVar('--border-strong', '#c3c8cf'),
-      textColor: text,
-      nodeTextColor: text,
-      clusterBkg: cssVar('--bg-side', '#f6f7f9'),
-      clusterBorder: cssVar('--border', '#e1e4e9'),
-      edgeLabelBackground: cssVar('--bg-elevated', '#ffffff'),
-      titleColor: text,
+      fontFamily: cssVar('--font', 'system-ui'), fontSize: '13px', background: cssVar('--bg-elevated', '#ffffff'),
+      mainBkg: cssVar('--bg-elevated', '#ffffff'), primaryColor: cssVar('--accent-soft', 'rgba(77, 107, 254, .12)'),
+      primaryTextColor: text, primaryBorderColor: cssVar('--accent', '#4d6bfe'),
+      secondaryColor: cssVar('--bg-hover', '#eef0f3'), tertiaryColor: cssVar('--bg-input', '#f7f8fa'),
+      lineColor: cssVar('--border-strong', '#c3c8cf'), textColor: text, nodeTextColor: text,
+      clusterBkg: cssVar('--bg-side', '#f6f7f9'), clusterBorder: cssVar('--border', '#e1e4e9'),
+      edgeLabelBackground: cssVar('--bg-elevated', '#ffffff'), titleColor: text,
     };
   }
-
   function whenLib(name, cb, tries) {
     const n = tries || 0;
     if (window[name]) { cb(true); return; }
@@ -108,19 +80,16 @@
     }
     setTimeout(() => whenLib(name, cb, n + 1), 100);
   }
-
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
-
   function fallback(body, msg, code) {
     body.className = 'rich-media-body';
     body.style.height = '';
     body.innerHTML = '<div class="rich-media-error">' + esc(msg) + '</div>' +
       (code ? '<pre class="rich-media-fallback">' + esc(code) + '</pre>' : '');
   }
-
   function downloadHref(href, name) {
     const a = document.createElement('a');
     a.href = href;
@@ -129,7 +98,6 @@
     a.click();
     a.remove();
   }
-
   // ---------------- SVG ----------------
   function renderSvg(box, body, code) {
     const raw = String(code || '').trim();
@@ -152,7 +120,6 @@
     const dl = box.querySelector('[data-rich-download]');
     if (dl) dl.onclick = () => downloadHref(url, 'figure.svg');
   }
-
   // ---------------- ECharts ----------------
   function renderChart(box, body, code) {
     let opt;
@@ -196,9 +163,7 @@
       }
       charts.add({ chart, ro });
       // 图表从 90px 占位撑到 340px：若仍贴底，补一次对齐，别停在对话中间
-      if (box.closest('#chat') && typeof window.settleChatBottom === 'function') {
-        window.settleChatBottom([0, 160, 500]);
-      }
+      if (box.closest('#chat') && typeof window.settleChatBottom === 'function') window.settleChatBottom([0, 160, 500]);
       const dl = box.querySelector('[data-rich-download]');
       if (dl) {
         dl.onclick = () => {
@@ -208,7 +173,6 @@
       }
     });
   }
-
   // ---------------- Mermaid ----------------
   function renderMermaid(box, body, code) {
     whenLib('mermaid', (ok) => {
@@ -219,38 +183,30 @@
       const m = window.mermaid;
       try {
         m.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
+          startOnLoad: false, securityLevel: 'strict',
           // base 主题 + 应用设计令牌：明暗切换后重画就是同一套配色
-          theme: 'base',
-          themeVariables: mermaidVars(),
+          theme: 'base', themeVariables: mermaidVars(),
         });
       } catch (e) { /* 重复 initialize 不影响渲染 */ }
       const id = 'gm-mmd-' + Math.random().toString(36).slice(2);
-      Promise.resolve()
-        .then(() => m.render(id, code))
+      Promise.resolve().then(() => m.render(id, code))
         .then((out) => {
           const svg = (out && out.svg) || '';
           if (!svg) throw new Error('没有生成 SVG');
           body.innerHTML = svg;
           // SVG 高度和 90px 占位不一致：仍贴底时补一次对齐
-          if (box.closest('#chat') && typeof window.settleChatBottom === 'function') {
-            window.settleChatBottom([0, 160, 500]);
-          }
+          if (box.closest('#chat') && typeof window.settleChatBottom === 'function') window.settleChatBottom([0, 160, 500]);
           const dl = box.querySelector('[data-rich-download]');
           if (dl) dl.onclick = () => downloadText(svg, 'diagram.svg', 'image/svg+xml');
-        })
-        .catch((e) => fallback(body, '流程图渲染失败：' + (e && e.message ? e.message : e), code));
+        }).catch((e) => fallback(body, '流程图渲染失败：' + (e && e.message ? e.message : e), code));
     });
   }
-
   // ---------------- 交互页面（html 围栏） ----------------
   /* 对齐 Trae 的交互可视化：把一段完整 HTML 放进沙箱 iframe 真跑起来。
      sandbox 只给 allow-scripts、不给 allow-same-origin —— 页面是独立不透明源，
      读不到本应用的同源存储 / Cookie / 父窗口 DOM，脚本再怎么写也越不出去。
      高度由页面自己 postMessage 上报，随内容自适应。 */
   const htmlFrames = new Map();      // id -> iframe
-
   function installHtmlHeightListener() {
     if (window.__gmRichHtmlBound) return;
     window.__gmRichHtmlBound = true;
@@ -264,19 +220,16 @@
       if (h > 0) frame.style.height = Math.max(120, Math.min(1600, Math.round(h))) + 'px';
     });
   }
-
   function renderHtml(box, body, code) {
     const raw = String(code || '').trim();
     if (!raw) { fallback(body, '这段 html 是空的', code); return; }
     installHtmlHeightListener();
     const id = 'gmh-' + Math.random().toString(36).slice(2);
     const probe = '<scr' + 'ipt>(function(){' +
-      'function r(){try{var d=document.documentElement,b=document.body;' +
-      'var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);' +
+      'function r(){try{var d=document.documentElement,b=document.body;var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);' +
       "parent.postMessage({__gmRichHtml:'" + id + "',h:h},'*');}catch(e){}}" +
       "window.addEventListener('load',r);document.addEventListener('click',r);" +
-      "document.addEventListener('input',r);setTimeout(r,120);setInterval(r,1000);" +
-      '})();</scr' + 'ipt>';
+      "document.addEventListener('input',r);setTimeout(r,120);setInterval(r,1000);" + '})();</scr' + 'ipt>';
     const frame = document.createElement('iframe');
     frame.className = 'rich-html-frame';
     frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-modals');
@@ -288,27 +241,22 @@
     body.style.height = '';
     body.innerHTML = '';
     body.appendChild(frame);
-    if (box.closest('#chat') && typeof window.settleChatBottom === 'function') {
-      window.settleChatBottom([0, 200, 600]);
-    }
+    if (box.closest('#chat') && typeof window.settleChatBottom === 'function') window.settleChatBottom([0, 200, 600]);
     const dl = box.querySelector('[data-rich-download]');
     if (dl) dl.onclick = () => downloadText(raw, 'page.html', 'text/html;charset=utf-8');
   }
-
   // ---------------- 沙箱图片 ----------------
   function currentSid() {
     if (typeof curSession !== 'function') return '';
     const s = curSession();
     return s && s.id ? s.id : '';
   }
-
   async function sandboxImageUrl(sid, path) {
     const key = sid + '|' + path;
     if (imgCache.has(key)) return imgCache.get(key);
     if (imgBusy.has(key)) return imgBusy.get(key);
     const p = fetch('/api/sandbox/raw', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ session_id: sid, path }),
     }).then(async (res) => {
       if (!res.ok) {
@@ -327,7 +275,6 @@
     imgBusy.set(key, p);
     return p;
   }
-
   function fillSandboxImages(root) {
     const scope = root || document;
     scope.querySelectorAll('.md-img-sandbox[data-src]:not([data-img-done])').forEach((el) => {
@@ -346,7 +293,6 @@
       });
     });
   }
-
   // ---------------- 入口 ----------------
   /* 视口增强：只处理真正会看到的节点。
      - 代码块同步高亮十几个会产生上万 span，首屏 Layout 与切会话都被它拖慢；
@@ -358,7 +304,6 @@
   const hlPending = new Set();
   let hlTimer = 0;
   let hlGiveUp = 0;
-
   const HL_MAX = 12000;            // 超长代码跳过高亮：保留可读纯文本，避免滚动到此处卡 100ms+
   function hlRender(el) {
     if (!el.isConnected || el.dataset.hl !== 'pending') return;
@@ -379,7 +324,6 @@
     el.innerHTML = html;
     el.dataset.hl = 'done';
   }
-
   function hlPump() {
     hlTimer = 0;
     if (!window.hljs) {
@@ -399,7 +343,6 @@
     };
     if (list.length) requestAnimationFrame(step);
   }
-
   function hlQueue(el) {
     if (!el.isConnected || el.dataset.hl !== 'pending') return;
     if (window.hljs) { hlRender(el); return; }
@@ -407,7 +350,6 @@
     hlPending.add(el);
     if (!hlTimer) hlTimer = setTimeout(hlPump, 200);
   }
-
   function hlObserve(list) {
     if (!list.length) return;
     if (!window.IntersectionObserver) { list.forEach(hlQueue); return; }
@@ -422,7 +364,6 @@
     }
     list.forEach((el) => codeOb.observe(el));
   }
-
   function renderRichBox(box) {
     if (!box || box.getAttribute('data-rich-done')) return;
     box.setAttribute('data-rich-done', '1');
@@ -436,7 +377,6 @@
     else if (kind === 'mermaid') renderMermaid(box, body, code);
     else if (kind === 'html') renderHtml(box, body, code);
   }
-
   function richObserve(list, immediate) {
     if (!list.length) return;
     if (immediate || !window.IntersectionObserver) { list.forEach(renderRichBox); return; }
@@ -451,7 +391,6 @@
     }
     list.forEach((box) => richOb.observe(box));
   }
-
   function enhance(root, immediate) {
     const scope = root || document;
     fillSandboxImages(scope);
@@ -472,7 +411,6 @@
       };
     });
   }
-
   function dispose() {
     charts.forEach((it) => {
       if (it.ro) { try { it.ro.disconnect(); } catch (e) { /* 忽略 */ } }
@@ -481,14 +419,12 @@
     charts.clear();
     htmlFrames.clear();                 // iframe 已随 DOM 移除，别再抓着引用
   }
-
   /* 主题切换：图表 / 流程图要按新配色重画（SVG 与图片不需要） */
   function reTheme() {
     if (theming) return;
     theming = true;
     dispose();
-    document.querySelectorAll('.rich-media[data-rich="chart"], .rich-media[data-rich="mermaid"]')
-      .forEach((box) => {
+    document.querySelectorAll('.rich-media[data-rich="chart"], .rich-media[data-rich="mermaid"]').forEach((box) => {
         box.removeAttribute('data-rich-done');
         const body = box.querySelector('.rich-media-body');
         if (body) {
@@ -507,10 +443,8 @@
       enhance(document);
     }, 80);
   }
-
   window.enhanceRichMedia = enhance;
   window.disposeRichMedia = dispose;
-
   try {
     new MutationObserver(reTheme).observe(document.documentElement, {
       attributes: true, attributeFilter: ['data-theme'],

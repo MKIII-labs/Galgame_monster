@@ -37,37 +37,29 @@ import { currentContext } from "../domain/context.ts";
 import {
   findSession, loadSessions, mutateSession, slimSessions,
 } from "../domain/sessions.ts";
-
 type Dict = Record<string, unknown>;
-
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
-
 interface Guard {
   session: Dict;
   sandbox: string;
 }
-
 /** 返回 guard 或 404 响应。 */
 function guard(body: Dict): Guard | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);
   return {
-    session: s as unknown as Dict,
-    sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]),
+    session: s as unknown as Dict, sandbox: cleanSandbox((s as unknown as Dict)["sandbox"]),
   };
 }
-
 function bad(e: unknown): Response {
   const status = Number((e as Error & { status?: number }).status ?? 400) || 400;
   return jsonResponse({ ok: false, error: (e as Error).message }, status);
 }
-
 function sha1(text: string): string {
   return createHash("sha1").update(text, "utf8").digest("hex");
 }
-
 route("/api/sandbox/check")(async (h) => {
   const body = await h.body();
   const p = cleanSandbox(body["path"]);
@@ -76,13 +68,11 @@ route("/api/sandbox/check")(async (h) => {
   }
   return jsonResponse({ ok: true, path: p }, 200, h.req);
 });
-
 route("/api/sandbox/pick")(async (h) => {
   const body = await h.body();
   const [path, busy] = await pickDirectory(String(body["initial"] ?? "").trim());
   return jsonResponse({ ok: Boolean(path), path, busy }, 200, h.req);
 });
-
 route("/api/sandbox/tree")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -93,7 +83,6 @@ route("/api/sandbox/tree")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/file")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -106,7 +95,6 @@ route("/api/sandbox/file")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/raw")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -117,18 +105,14 @@ route("/api/sandbox/raw")(async (h) => {
   try {
     const [buf] = readBytes(g.sandbox, rel);
     return new Response(new Uint8Array(buf), {
-      status: 200,
-      headers: {
-        "Content-Type": mime,
-        "Cache-Control": "no-store",
-        ...SECURITY_HEADERS,
+      status: 200, headers: {
+        "Content-Type": mime, "Cache-Control": "no-store",...SECURITY_HEADERS,
       },
     });
   } catch (e) {
     return bad(e);
   }
 });
-
 route("/api/sandbox/save")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -146,7 +130,6 @@ route("/api/sandbox/save")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/new")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -158,7 +141,6 @@ route("/api/sandbox/new")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/rename")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -170,7 +152,6 @@ route("/api/sandbox/rename")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/delete")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -182,7 +163,6 @@ route("/api/sandbox/delete")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/search")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -199,7 +179,6 @@ route("/api/sandbox/search")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/diff")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -233,12 +212,10 @@ route("/api/sandbox/diff")(async (h) => {
     return jsonResponse({ ok: true, path: rel, adds: d.adds, dels: d.dels }, 200, h.req);
   }
   return jsonResponse({
-    ok: true, path: rel, old, new: cur, new_sha: sha1(cur),
-    hunks: d.hunks, adds: d.adds, dels: d.dels,
+    ok: true, path: rel, old, new: cur, new_sha: sha1(cur), hunks: d.hunks, adds: d.adds, dels: d.dels,
     old_total: d.old_total, new_total: d.new_total, gap_after: d.gap_after,
   }, 200, h.req);
 });
-
 route("/api/sandbox/revert_hunks")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -305,7 +282,6 @@ route("/api/sandbox/revert_hunks")(async (h) => {
     ok: true, changed: indices.length, token: ntoken, adds: d.adds, dels: d.dels,
   }, 200, h.req);
 });
-
 route("/api/sandbox/move")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -318,7 +294,6 @@ route("/api/sandbox/move")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/copy")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -331,7 +306,6 @@ route("/api/sandbox/copy")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/reveal")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -343,7 +317,6 @@ route("/api/sandbox/reveal")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/sandbox/open_vscode")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -355,7 +328,6 @@ route("/api/sandbox/open_vscode")(async (h) => {
     return bad(e);
   }
 });
-
 route("/api/vscode/import")(async (h) => {
   try {
     return jsonResponse(vscodeImportPayload(), 200, h.req);
@@ -363,7 +335,6 @@ route("/api/vscode/import")(async (h) => {
     return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
   }
 });
-
 route("/api/ide/complete")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -386,8 +357,7 @@ route("/api/ide/complete")(async (h) => {
   }
   try {
     const [texts, why] = await ideCompleteCandidates(
-      str(body["path"]), str(body["language"]) || "plaintext", prefix, suffix, null, want,
-    );
+      str(body["path"]), str(body["language"]) || "plaintext", prefix, suffix, null, want,);
     ideNoteResult(sid, !why);
     return jsonResponse({
       ok: !why, text: texts[0] ?? "", texts, error: why,
@@ -399,7 +369,6 @@ route("/api/ide/complete")(async (h) => {
     }, 200, h.req);
   }
 });
-
 route("/api/ide/review")(async (h) => {
   const body = await h.body();
   const g = guard(body);
@@ -408,16 +377,13 @@ route("/api/ide/review")(async (h) => {
   let d: Dict;
   if (scope === "git") {
     try {
-      d = diffText(
-        g.sandbox, str(body["mode"] || "work").toLowerCase(),
-        str(body["rev"]), str(body["base"]), str(body["head"] || "HEAD"),
-      );
+      d = diffText(g.sandbox, str(body["mode"] || "work").toLowerCase(),
+        str(body["rev"]), str(body["base"]), str(body["head"] || "HEAD"),);
     } catch (e) {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   } else {
-    d = ideAiDiff(g.sandbox, str(g.session["id"]),
-      Array.isArray(body["items"]) ? body["items"] : []);
+    d = ideAiDiff(g.sandbox, str(g.session["id"]), Array.isArray(body["items"]) ? body["items"] : []);
   }
   if (!d["ok"]) {
     return jsonResponse({ ok: false, error: d["error"] || "没有可审查的改动" }, 400, h.req);
@@ -430,7 +396,6 @@ route("/api/ide/review")(async (h) => {
   res["truncated"] = Boolean(d["truncated"]);
   return jsonResponse(res, 200, h.req);
 });
-
 /** 前端对「计划审批」的回答。 */
 route("/api/plan/review")(async (h) => {
   const body = await h.body();
@@ -449,7 +414,6 @@ route("/api/plan/review")(async (h) => {
     ok, error: ok ? "" : "这次计划审批已失效（可能已超时或被处理）",
   }, 200, h.req);
 });
-
 route("/api/agent/checkpoint")(async (h) => {
   const body = await h.body();
   const sid = str(body["session_id"]);
@@ -469,7 +433,6 @@ route("/api/agent/checkpoint")(async (h) => {
   }
   return jsonResponse({ ok: done > 0, done, total: todo.length }, 200, h.req);
 });
-
 route("/api/session/agent")(async (h) => {
   const body = await h.body();
   const sid = str(body["id"]);
@@ -495,7 +458,6 @@ route("/api/session/agent")(async (h) => {
     ok: true, sessions: slimSessions(data), context: currentContext(data),
   }, 200, h.req);
 });
-
 /** 应用 / 清空全局权限预设；覆盖前自动备份旧文件。 */
 route("/api/agent/rules/preset")(async (h) => {
   const body = await h.body();
@@ -515,4 +477,3 @@ route("/api/agent/rules/preset")(async (h) => {
     return jsonResponse({ ok: false, error: `写入失败：${msg}` }, 500, h.req);
   }
 });
-

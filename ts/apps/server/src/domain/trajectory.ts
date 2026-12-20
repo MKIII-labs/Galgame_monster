@@ -19,21 +19,17 @@ import { findSession, loadSessions } from "./sessions.ts";
 import * as toolTrace from "./toolTrace.ts";
 import { logStorageFailure } from "./logger.ts";
 import { databaseFile, getDb, initDb } from "./db.ts";
-
 type Dict = Record<string, unknown>;
-
 const DEFAULT_FIELD_CAP = 200000;
 const MAX_SUBAGENTS = 20;
 const MAX_SUB_TRANSCRIPT = 20000;
 const MAX_PARTS = 40;
 const PART_PREVIEW = 240;
 const DIFF_MAX = 20000;
-
 const HEAD_RE = /^(?:#{1,4}\s+\S|【[^】\n]{1,60}】)/;
 const SID_RE = /[^A-Za-z0-9_-]/g;
 const BATCH_RE = /ex_[A-Za-z0-9]{4,}/;
 const SUBAGENT_TOOLS = new Set(["explore", "delegate"]);
-
 interface TrajEvent {
   v: number;
   seq: string;
@@ -41,23 +37,19 @@ interface TrajEvent {
   type: string;
   data: Dict;
 }
-
 interface EventCache {
   key: string;
   events: TrajEvent[];
   bySeq: Map<string, TrajEvent>;
 }
-
 interface ProjCache {
   proj: Proj;
 }
-
 const EV_CACHE = new Map<string, EventCache>();
 const PROJ_CACHE = new Map<string, ProjCache>();
 const EV_MAX = 2;
 const PROJ_MAX = 2;
 const SEARCH_CACHE = new Map<string, Dict[]>();
-
 function trimCache<T>(m: Map<string, T>, max: number, keep: string): void {
   while (m.size > max) {
     const first = m.keys().next();
@@ -66,11 +58,8 @@ function trimCache<T>(m: Map<string, T>, max: number, keep: string): void {
     m.delete(first.value);
   }
 }
-
 // ---------------------------------------------------------------- 配置 / 路径
-
 const CFG = { at: 0, enabled: true, cap: DEFAULT_FIELD_CAP };
-
 function cfg(): typeof CFG {
   const nowMs = Date.now();
   if (nowMs - CFG.at < 5000) return CFG;
@@ -85,38 +74,30 @@ function cfg(): typeof CFG {
   CFG.at = nowMs;
   return CFG;
 }
-
 function enabled(): boolean {
   return Boolean(cfg().enabled);
 }
-
 export function safeSid(sid: unknown): string {
   const s = String(sid ?? "").trim().replace(SID_RE, "_");
   return s.slice(0, 80) || "unknown";
 }
-
 const LEGACY_MARK = "legacy_jsonl_imported";
 let legacyCheckedFor = "";
-
 function db() {
   initDb();
   return getDb();
 }
-
 /** 旧文件跟数据库同目录：测试用 configureDatabase 切库时也能读到对应夹具。 */
 function trajDir(): string {
   return resolve(dirname(databaseFile()), "trajectory");
 }
-
 /** 旧版 JSONL 路径（仅用于一次性导入 / 清理）。 */
 export function pathOf(sid: unknown): string {
   return resolve(trajDir(), safeSid(sid) + ".jsonl");
 }
-
 function legacySidOf(name: string): string {
   return name.replace(/\.jsonl\.1$/i, "").replace(/\.1\.jsonl$/i, "").replace(/\.jsonl$/i, "");
 }
-
 /** 首次调用把 data/trajectory/*.jsonl 一次性导入 SQLite；文件保留作只读备份。 */
 function importLegacyTrajectory(): void {
   try {
@@ -130,9 +111,7 @@ function importLegacyTrajectory(): void {
       } catch {
         names = [];
       }
-      const ins = d.prepare(
-        "INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",
-      );
+      const ins = d.prepare("INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",);
       d.transaction(() => {
         for (const name of names) {
           if (!/\.jsonl(\.1)?$/i.test(name)) continue;
@@ -152,10 +131,7 @@ function importLegacyTrajectory(): void {
               if (!ev || typeof ev !== "object" || Array.isArray(ev)) continue;
               const seq = String(ev["seq"] ?? "").replace(/[^\d]/g, "");
               if (!seq) continue;
-              ins.run(
-                sid, seq, Number(ev["ts"] ?? 0) || 0,
-                String(ev["type"] ?? ""), JSON.stringify(ev["data"] ?? {}),
-              );
+              ins.run(sid, seq, Number(ev["ts"] ?? 0) || 0, String(ev["type"] ?? ""), JSON.stringify(ev["data"] ?? {}),);
             } catch {
               /* 坏行跳过 */
             }
@@ -163,66 +139,53 @@ function importLegacyTrajectory(): void {
         }
       })();
     }
-    d.query("INSERT OR REPLACE INTO trajectory_meta(key,value) VALUES(?,?)")
-      .run(LEGACY_MARK, String(Date.now() / 1000));
+    d.query("INSERT OR REPLACE INTO trajectory_meta(key,value) VALUES(?,?)").run(LEGACY_MARK, String(Date.now() / 1000));
   } catch (e) {
     logStorageFailure("trajectory", e);
   }
 }
-
 function ensureLegacy(): void {
   const file = databaseFile();
   if (legacyCheckedFor === file) return;
   legacyCheckedFor = file;
   importLegacyTrajectory();
 }
-
 export function clip(text: unknown, cap?: number): string {
   const t = String(text ?? "");
   const limit = cap === undefined ? toInt(cfg().cap, 0) : cap;
   if (limit && t.length > limit) return t.slice(0, limit) + `\n…（轨迹已截断，共 ${t.length} 字）`;
   return t;
 }
-
 let seqCounter = 0;
-
 function genSeq(): string {
   const ms = Date.now();
   seqCounter = (seqCounter + 1) % 1_000_000;
   return (BigInt(ms) * BigInt(1_000_000) + BigInt(seqCounter)).toString();
 }
-
 /** 追加一条事件；失败静默。返回 seq 或空串。 */
 function append(sid: unknown, typ: string, data?: Dict): string {
   if (!enabled()) return "";
   try {
     ensureLegacy();
     const seq = genSeq();
-    db().query(
-      "INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",
-    ).run(
-      safeSid(sid), seq, Math.trunc(Date.now()), String(typ), JSON.stringify(data ?? {}),
-    );
+    db().query("INSERT INTO trajectory_events(sid,seq,ts,type,data) VALUES(?,?,?,?,?)",).run(
+      safeSid(sid), seq, Math.trunc(Date.now()), String(typ), JSON.stringify(data ?? {}),);
     return seq;
   } catch (e) {
     logStorageFailure("trajectory", e, { sid: String(sid ?? "") });
     return "";
   }
 }
-
 // ---------------------------------------------------------------- 读事件
-
 function dbKey(sid: unknown): string {
   try {
-    const row = db().query(
-      "SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
+    const row = db().query("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
     ).get(safeSid(sid)) as Dict | null;
     return `${Number(row?.["n"] ?? 0)}:${Number(row?.["m"] ?? 0)}`;
   } catch {
     return "0:0";
   }
 }
-
 /** 读本会话全部事件，按 seq 升序。 */
 export function iterEvents(sid: unknown): TrajEvent[] {
   ensureLegacy();
@@ -232,10 +195,8 @@ export function iterEvents(sid: unknown): TrajEvent[] {
   if (cached && cached.key === key) return cached.events;
   let rows: Dict[] = [];
   try {
-    rows = db().query(
-      "SELECT seq,ts,type,data FROM trajectory_events WHERE sid=? "
-      + "ORDER BY CAST(seq AS INTEGER) ASC, id ASC",
-    ).all(sidKey) as Dict[];
+    rows = db().query("SELECT seq,ts,type,data FROM trajectory_events WHERE sid=? "
+      + "ORDER BY CAST(seq AS INTEGER) ASC, id ASC",).all(sidKey) as Dict[];
   } catch {
     rows = [];
   }
@@ -248,11 +209,7 @@ export function iterEvents(sid: unknown): TrajEvent[] {
       /* 坏数据按空对象处理 */
     }
     return {
-      v: 1,
-      seq: String(r["seq"] ?? "0"),
-      ts: toInt(r["ts"], 0),
-      type: String(r["type"] ?? ""),
-      data,
+      v: 1, seq: String(r["seq"] ?? "0"), ts: toInt(r["ts"], 0), type: String(r["type"] ?? ""), data,
     };
   });
   const bySeq = new Map<string, TrajEvent>();
@@ -262,14 +219,12 @@ export function iterEvents(sid: unknown): TrajEvent[] {
   PROJ_CACHE.delete(sidKey);
   return events;
 }
-
 function eventBySeq(sid: unknown, seq: unknown): TrajEvent | null {
   const s = String(seq ?? "").trim();
   if (!/^\d+$/.test(s) || BigInt(s) <= 0n) return null;
   iterEvents(sid);
   return EV_CACHE.get(safeSid(sid))?.bySeq.get(s) ?? null;
 }
-
 export function drop(sid: unknown): void {
   const s = String(sid ?? "").trim();
   if (!s) return;
@@ -293,7 +248,6 @@ export function drop(sid: unknown): void {
     }
   }
 }
-
 function scanLastTurn(sid: unknown): number {
   let last = 0;
   for (const ev of iterEvents(sid)) {
@@ -302,11 +256,8 @@ function scanLastTurn(sid: unknown): number {
   }
   return last;
 }
-
 // ---------------------------------------------------------------- 写入接口
-
 const TURN_LAST = new Map<string, number>();
-
 export function ensureTurn(sid: unknown): number {
   const key = safeSid(sid);
   let n = TURN_LAST.get(key);
@@ -318,7 +269,6 @@ export function ensureTurn(sid: unknown): number {
   }
   return n;
 }
-
 export function newTurn(sid: unknown): number {
   const key = safeSid(sid);
   let n = TURN_LAST.get(key);
@@ -328,27 +278,22 @@ export function newTurn(sid: unknown): number {
   append(sid, "turn/start", { turn: n });
   return n;
 }
-
 export function turnEnd(sid: unknown, turn: unknown, reason = "completed"): void {
   append(sid, "turn/end", { turn: toInt(turn, 0), reason: String(reason ?? "") });
 }
-
 /** 审批请求 / 决定：进入事件账本，便于回放与事后审计。 */
 export function approval(sid: unknown, turn: unknown, data: Dict): void {
   append(sid, "approval", { turn: toInt(turn, 0), ...data });
 }
-
 /** 提问请求 / 回答：进入事件账本，便于回放与事后审计。 */
 export function question(sid: unknown, turn: unknown, data: Dict): void {
   append(sid, "question", { turn: toInt(turn, 0), ...data });
 }
-
 interface UnfinishedTurn {
   turn: number;
   started_at: number;
   last_event_at: number;
 }
-
 /**
  * 只有 turn/start、没有 turn/end 的轮次：进程中断后的恢复提示用。
  * 只返回最近 20 个，按轮次升序。
@@ -367,25 +312,19 @@ export function unfinishedTurns(sid: unknown): UnfinishedTurn[] {
       if (cur) cur.last = ev.ts;
     }
   }
-  return [...open.entries()]
-    .map(([turn, v]) => ({ turn, started_at: v.started, last_event_at: v.last }))
-    .sort((a, b) => a.turn - b.turn)
-    .slice(-20);
+  return [...open.entries()].map(([turn, v]) => ({ turn, started_at: v.started, last_event_at: v.last }))
+    .sort((a, b) => a.turn - b.turn).slice(-20);
 }
-
 export function stepStart(sid: unknown, turn: unknown, step: unknown): void {
   append(sid, "step/start", { turn: toInt(turn, 0), step: toInt(step, 0) });
 }
-
 export function stepEnd(sid: unknown, turn: unknown, step: unknown): void {
   append(sid, "step/end", { turn: toInt(turn, 0), step: toInt(step, 0) });
 }
-
 function oneLine(text: unknown, n = PART_PREVIEW): string {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   return t.length <= n ? t : t.slice(0, n) + "…";
 }
-
 /** 把系统提示按标题切成 [label, start, end]。 */
 export function sections(textIn: unknown): Array<[string, number, number]> {
   const text = String(textIn ?? "");
@@ -395,8 +334,7 @@ export function sections(textIn: unknown): Array<[string, number, number]> {
   for (const line of text.split("\n")) {
     const raw = line.replace(/\r$/, "");
     if (HEAD_RE.test(raw)) {
-      const label = raw.replace(/^#+\s*/, "").trim()
-        .replace(/^[【】 ]+/, "").replace(/[【】 ]+$/, "");
+      const label = raw.replace(/^#+\s*/, "").trim().replace(/^[【】 ]+/, "").replace(/[【】 ]+$/, "");
       marks.push([label.slice(0, 60) || "段落", pos]);
     }
     pos += line.length + 1;          // split 丢掉了换行符，手动补回
@@ -417,7 +355,6 @@ export function sections(textIn: unknown): Array<[string, number, number]> {
   }
   return out;
 }
-
 /** 两版系统提示的 unified diff（按行）。 */
 export function diffText(oldIn: unknown, newIn: unknown, maxChars = DIFF_MAX): string {
   const toLines = (v: unknown): string[] => String(v ?? "").split(/\r?\n/);
@@ -457,8 +394,7 @@ export function diffText(oldIn: unknown, newIn: unknown, maxChars = DIFF_MAX): s
     ops.push({ op: "+", line: b[j] });
     j += 1;
   }
-  const changed = ops
-    .map((x, idx) => ({ ...x, idx }))
+  const changed = ops.map((x, idx) => ({ ...x, idx }))
     .filter((x) => x.op !== " ");
   if (!changed.length) return "";
   const groups: Array<{ start: number; end: number }> = [];
@@ -486,11 +422,9 @@ export function diffText(oldIn: unknown, newIn: unknown, maxChars = DIFF_MAX): s
   if (text.length > maxChars) text = text.slice(0, maxChars) + "\n…（差异已截断）";
   return text;
 }
-
 function sha1(text: string): string {
   return createHash("sha1").update(text, "utf8").digest("hex");
 }
-
 function sortedDumps(v: unknown): string {
   if (v === null || v === undefined) return "null";
   if (typeof v === "boolean") return v ? "true" : "false";
@@ -503,7 +437,6 @@ function sortedDumps(v: unknown): string {
   }
   return JSON.stringify(v);
 }
-
 interface HeaderState {
   key: [string, string, string];
   th: string;
@@ -511,9 +444,7 @@ interface HeaderState {
   parts: Record<string, string>;
   from_log?: boolean;
 }
-
 const HEADER_LAST = new Map<string, HeaderState>();
-
 function loadLastHeader(sid: unknown): HeaderState | null {
   const events = iterEvents(sid);
   for (let i = events.length - 1; i >= 0; i -= 1) {
@@ -527,15 +458,11 @@ function loadLastHeader(sid: unknown): HeaderState | null {
     }
     return {
       key: [String(h["systemHash"] ?? ""), String(h["toolsHash"] ?? ""), String(h["model"] ?? "")],
-      th: String(h["toolsHash"] ?? ""),
-      sh: String(h["systemHash"] ?? ""),
-      parts,
-      from_log: true,
+      th: String(h["toolsHash"] ?? ""), sh: String(h["systemHash"] ?? ""), parts, from_log: true,
     };
   }
   return null;
 }
-
 interface HeaderInput {
   model?: unknown;
   provider?: unknown;
@@ -545,7 +472,6 @@ interface HeaderInput {
   /** 提示词契约版本（来自 agent/prompt.ts），用于回溯行为变化。 */
   revision?: unknown;
 }
-
 /** 记录一次请求头；system / tools / model 没变就跳过。 */
 export function header(sid: unknown, turn: unknown, step: unknown, input: HeaderInput = {}): void {
   try {
@@ -553,9 +479,7 @@ export function header(sid: unknown, turn: unknown, step: unknown, input: Header
     let system = String(input.system ?? "");
     if (Array.isArray(input.systems) && input.systems.length) {
       system = (input.systems as unknown[]).map((x) => {
-        if (x && typeof x === "object" && !Array.isArray(x)) {
-          return String((x as Dict)["text"] ?? "");
-        }
+        if (x && typeof x === "object" && !Array.isArray(x)) return String((x as Dict)["text"] ?? "");
         return String(x ?? "");
       }).join("\n\n");
     }
@@ -573,7 +497,6 @@ export function header(sid: unknown, turn: unknown, step: unknown, input: Header
     if (!prev) reason = "initial";
     else if (prev.from_log) reason = "resume";
     else reason = "change";
-
     const clipped = clip(system);
     const parts: Dict[] = [];
     const seen: Record<string, number> = {};
@@ -587,18 +510,13 @@ export function header(sid: unknown, turn: unknown, step: unknown, input: Header
       const h = sha1(seg);
       const old = prev?.parts[pid];
       parts.push({
-        id: pid, label, chars: seg.length, hash: h, start: start0, end,
-        preview: oneLine(seg), changed: !prev || old !== h,
+        id: pid, label, chars: seg.length, hash: h, start: start0, end, preview: oneLine(seg), changed: !prev || old !== h,
       });
     }
     append(sid, "request/header", {
-      turn: toInt(turn, 0), step: toInt(step, 0), reason,
-      changedTools: Boolean(prev && prev.th !== th),
-      parts,
-      header: {
+      turn: toInt(turn, 0), step: toInt(step, 0), reason, changedTools: Boolean(prev && prev.th !== th), parts, header: {
         model: String(input.model ?? ""), provider: String(input.provider ?? ""),
-        system: clipped, tools: rawTools, systemHash: sh, toolsHash: th,
-        revision: String(input.revision ?? ""),
+        system: clipped, tools: rawTools, systemHash: sh, toolsHash: th, revision: String(input.revision ?? ""),
       },
     });
     const state: HeaderState = {
@@ -609,36 +527,21 @@ export function header(sid: unknown, turn: unknown, step: unknown, input: Header
     console.log(`[轨迹] 请求头记录失败：${(e as Error).message}`);
   }
 }
-
 export function user(sid: unknown, turn: unknown, content: unknown, source?: Dict): void {
   append(sid, "user/message", {
-    turn: toInt(turn, 0),
-    content: clip(content),
-    source: source && typeof source === "object" ? source : { kind: "human" },
+    turn: toInt(turn, 0), content: clip(content), source: source && typeof source === "object" ? source : { kind: "human" },
   });
 }
-
 export function context(sid: unknown, turn: unknown, kind: unknown, content: unknown, label = ""): void {
   user(sid, turn, content, { kind: String(kind ?? "context"), label: String(label || kind || "") });
 }
-
-export function assistant(
-  sid: unknown,
-  turn: unknown,
-  step: unknown,
-  content = "",
-  reasoning = "",
-  usage?: Dict,
-  timing?: Dict,
-): void {
+export function assistant(sid: unknown, turn: unknown, step: unknown, content = "", reasoning = "", usage?: Dict,
+  timing?: Dict,): void {
   append(sid, "assistant/message", {
-    turn: toInt(turn, 0), step: toInt(step, 0),
-    content: clip(content), reasoning: clip(reasoning),
-    usage: usage && typeof usage === "object" ? usage : {},
-    timing: timing && typeof timing === "object" ? timing : {},
+    turn: toInt(turn, 0), step: toInt(step, 0), content: clip(content), reasoning: clip(reasoning),
+    usage: usage && typeof usage === "object" ? usage : {}, timing: timing && typeof timing === "object" ? timing : {},
   });
 }
-
 interface ToolEntry {
   tool?: unknown;
   args?: unknown;
@@ -654,7 +557,6 @@ interface ToolEntry {
   /** 工具所属的模型轮次；缺省时沿用 step。 */
   round?: unknown;
 }
-
 /** 记录一次工具调用与结果；subagent 工具额外记录批次。 */
 export function tool(sid: unknown, turn: unknown, step: unknown, entry: ToolEntry, full?: string): void {
   if (!entry || typeof entry !== "object") return;
@@ -669,21 +571,14 @@ export function tool(sid: unknown, turn: unknown, step: unknown, entry: ToolEntr
     argsText = String(args);
   }
   append(sid, "tool/call", {
-    turn: toInt(turn, 0), step: toInt(step, 0),
-    callId, name, arguments: clip(argsText),
+    turn: toInt(turn, 0), step: toInt(step, 0), callId, name, arguments: clip(argsText),
   });
   const text = full !== undefined ? String(full) : String(entry.result ?? "");
   const ok = entry.ok === undefined ? true : Boolean(entry.ok);
   append(sid, "tool/result", {
-    turn: toInt(turn, 0), step: toInt(step, 0),
-    round: toInt(entry.round ?? step, 0),
-    callId, name, ok,
-    result: clip(text), resultChars: text.length,
-    traceId: String(entry.trace_id ?? ""),
-    ms: toInt(entry.ms, 0),
-    write: Boolean(entry.write),
-    attempts: toInt(entry.attempts, 0),
-    tokens: toInt(entry.tokens, 0),
+    turn: toInt(turn, 0), step: toInt(step, 0), round: toInt(entry.round ?? step, 0), callId, name, ok,
+    result: clip(text), resultChars: text.length, traceId: String(entry.trace_id ?? ""), ms: toInt(entry.ms, 0),
+    write: Boolean(entry.write), attempts: toInt(entry.attempts, 0), tokens: toInt(entry.tokens, 0),
     error: ok ? "" : String(entry.error || text.slice(0, 300)),
   });
   if (SUBAGENT_TOOLS.has(name)) {
@@ -695,52 +590,41 @@ export function tool(sid: unknown, turn: unknown, step: unknown, entry: ToolEntr
     const agents = Array.isArray(args["agents"]) ? args["agents"] as unknown[] : [];
     const pipeline = Array.isArray(args["pipeline"]) ? args["pipeline"] as unknown[] : [];
     append(sid, "subagent", {
-      turn: toInt(turn, 0), step: toInt(step, 0),
-      callId, name, batch, agents, pipeline,
+      turn: toInt(turn, 0), step: toInt(step, 0), callId, name, batch, agents, pipeline,
       ok, text: clip(text), tokens: toInt(entry.tokens, 0),
     });
   }
 }
-
 export function todo(sid: unknown, turn: unknown, plan: unknown): void {
   if (!plan || typeof plan !== "object" || Array.isArray(plan)) return;
   append(sid, "todo/write", { turn: toInt(turn, 0), plan });
 }
-
 export function review(sid: unknown, turn: unknown, report: unknown): void {
   if (!report || typeof report !== "object" || Array.isArray(report)) return;
   append(sid, "review", { turn: toInt(turn, 0), report });
 }
-
 export function compact(sid: unknown, turn: unknown, before = 0, after = 0, chars = 0): void {
   append(sid, "compact", {
-    turn: toInt(turn, 0), before: toInt(before, 0),
-    after: toInt(after, 0), chars: toInt(chars, 0),
+    turn: toInt(turn, 0), before: toInt(before, 0), after: toInt(after, 0), chars: toInt(chars, 0),
   });
 }
-
 // ---------------------------------------------------------------- 工具函数
-
 function toInt(v: unknown, fb = 0): number {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number.parseInt(v, 10);
   return fb;
 }
-
 function toFloat(v: unknown, fb = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fb;
 }
-
 function isNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
-
 function preview(text: unknown, n = 140): string {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   return t.length <= n ? t : t.slice(0, n) + "…";
 }
-
 function jsonDump(v: unknown): string {
   try {
     return pyDumps(v ?? null);
@@ -748,7 +632,6 @@ function jsonDump(v: unknown): string {
     return String(v);
   }
 }
-
 function indentDump(v: unknown, level = 0): string {
   const pad = "  ".repeat(level);
   if (v === null || v === undefined) return "null";
@@ -763,13 +646,11 @@ function indentDump(v: unknown, level = 0): string {
   if (typeof v === "object") {
     const entries = Object.entries(v as Dict);
     if (!entries.length) return "{}";
-    const inner = entries.map(([k, x]) =>
-      "  ".repeat(level + 1) + JSON.stringify(k) + ": " + indentDump(x, level + 1));
+    const inner = entries.map(([k, x]) => "  ".repeat(level + 1) + JSON.stringify(k) + ": " + indentDump(x, level + 1));
     return "{\n" + inner.join(",\n") + "\n" + pad + "}";
   }
   return JSON.stringify(v);
 }
-
 function toolSchema(headerIn: Dict, name: string): string {
   const tools = Array.isArray(headerIn["tools"]) ? headerIn["tools"] as unknown[] : [];
   for (const it of tools) {
@@ -785,7 +666,6 @@ function toolSchema(headerIn: Dict, name: string): string {
   }
   return "";
 }
-
 function transcript(messages: unknown[]): string {
   const parts: string[] = [];
   for (const m of messages ?? []) {
@@ -813,7 +693,6 @@ function transcript(messages: unknown[]): string {
   }
   return clip(parts.join("\n\n"), MAX_SUB_TRANSCRIPT);
 }
-
 function subagentCells(batchIn: unknown, parentId: string): Dict[] {
   const batch = String(batchIn ?? "");
   if (!/^ex_[A-Za-z0-9]{4,}$/.test(batch)) return [];
@@ -844,20 +723,13 @@ function subagentCells(batchIn: unknown, parentId: string): Dict[] {
       recordId: `${parentId}:${key}`,
       inline: true,
       text: `[${role}] ${preview(ask) || "子代理"}`,
-      inputDetail: ask,
-      outputDetail: transcript(msgs),
-      source: { kind: "subagent", label: role },
-      batch,
-      subagent: true,
-      messages: msgs.length,
-      isError: !msgs.length,
+      inputDetail: ask, outputDetail: transcript(msgs), source: { kind: "subagent", label: role }, batch, subagent: true,
+      messages: msgs.length, isError: !msgs.length,
     });
   }
   return out;
 }
-
 // ---------------------------------------------------------------- 投影
-
 class Proj {
   sid: string;
   events: TrajEvent[];
@@ -880,12 +752,10 @@ class Proj {
   series: unknown[][] = [];
   marks: Dict[] = [];
   started = 0;
-
   constructor(sid: string, events: TrajEvent[]) {
     this.sid = sid;
     this.events = events;
   }
-
   sync(events: TrajEvent[]): void {
     if (this.events !== events) {
       const fresh = new Proj(this.sid, events);
@@ -899,18 +769,14 @@ class Proj {
       }
     }
   }
-
   private turn(nIn: unknown, ts = 0): Dict {
     let n = toInt(nIn, 0);
     if (n <= 0) n = this.turns.length ? toInt(this.turns[this.turns.length - 1]["turn"], 0) + 1 : 1;
     let t = this.byTurn.get(n);
     if (!t) {
       t = {
-        turn: n, start: toInt(ts, 0), end: null, reason: "",
-        groups: [], _gi: -1,
-        stats: {
-          cells: 0, steps: 0, tools: 0, errors: 0, peakIn: 0,
-          outTok: 0, inTok: 0, think: 0, cached: 0, secs: 0,
+        turn: n, start: toInt(ts, 0), end: null, reason: "", groups: [], _gi: -1, stats: {
+          cells: 0, steps: 0, tools: 0, errors: 0, peakIn: 0, outTok: 0, inTok: 0, think: 0, cached: 0, secs: 0,
         },
       };
       this.byTurn.set(n, t);
@@ -922,7 +788,6 @@ class Proj {
     }
     return t;
   }
-
   private group(t: Dict, title: string, step = 0): Dict {
     const gi = toInt(t["_gi"], -1);
     const groups = t["groups"] as Dict[];
@@ -942,7 +807,6 @@ class Proj {
     t["_gi"] = groups.length - 1;
     return g;
   }
-
   private cell(t: Dict, title: string, step: number, cell: Dict, ts = 0): Dict {
     const rid = String(cell["recordId"] ?? "");
     if (rid && this.rids.has(rid)) return cell;   // 子代理可能被展开两次
@@ -993,24 +857,17 @@ class Proj {
     }
     if (cell["timeSeconds"]) st["secs"] = toFloat(st["secs"], 0) + toFloat(cell["timeSeconds"], 0);
     if (kind === "message") {
-      this.series.push([
-        toInt(t["turn"], 0), this.no, pin,
-        toInt(cell["output"], 0),
-        toInt(cell["cacheRead"], 0),
-        toInt(cell["ttftMs"], 0),
-        Math.round(toFloat(cell["timeSeconds"], 0) * 100) / 100,
-      ]);
+      this.series.push([toInt(t["turn"], 0), this.no, pin, toInt(cell["output"], 0), toInt(cell["cacheRead"], 0),
+        toInt(cell["ttftMs"], 0), Math.round(toFloat(cell["timeSeconds"], 0) * 100) / 100, ]);
     }
     return cell;
   }
-
   private one(ev: TrajEvent): void {
     const typ = ev.type;
     const data = ev.data ?? {};
     const ts = toInt(ev.ts, 0);
     switch (typ) {
-      case "turn/start":
-        this.turn(data["turn"], ts);
+      case "turn/start": this.turn(data["turn"], ts);
         return;
       case "turn/end": {
         const t = this.turn(data["turn"], ts);
@@ -1027,20 +884,15 @@ class Proj {
         (t["stats"] as Dict)["steps"] = toInt((t["stats"] as Dict)["steps"], 0) + 1;
         return;
       }
-      case "request/header":
-        this.headerEvent(data, ts, ev.seq);
+      case "request/header": this.headerEvent(data, ts, ev.seq);
         return;
-      case "user/message":
-        this.userEvent(data, ts, ev.seq);
+      case "user/message": this.userEvent(data, ts, ev.seq);
         return;
-      case "assistant/message":
-        this.assistantEvent(data, ts, ev.seq);
+      case "assistant/message": this.assistantEvent(data, ts, ev.seq);
         return;
-      case "tool/call":
-        this.toolCall(data, ts, ev.seq);
+      case "tool/call": this.toolCall(data, ts, ev.seq);
         return;
-      case "tool/result":
-        this.toolResult(data, ts, ev.seq);
+      case "tool/result": this.toolResult(data, ts, ev.seq);
         return;
       case "subagent": {
         const t = this.turn(data["turn"], ts);
@@ -1058,17 +910,14 @@ class Proj {
         const plan = data["plan"] && typeof data["plan"] === "object" && !Array.isArray(data["plan"])
           ? data["plan"] as Dict : {};
         const steps = Array.isArray(plan["steps"]) ? plan["steps"] as unknown[] : [];
-        const done = steps.filter((s) => s && typeof s === "object"
-          && (s as Dict)["status"] === "done").length;
+        const done = steps.filter((s) => s && typeof s === "object" && (s as Dict)["status"] === "done").length;
         this.cell(t, this.title(t), 0, {
           kind: "context",
           text: `计划 v${plan["revision"] ?? 1} · ${steps.length} 步 · ${done} 完成`,
-          refs: { in: ev.seq }, source: { kind: "plan", label: "计划" },
-          sizes: { input: jsonDump(plan).length },
+          refs: { in: ev.seq }, source: { kind: "plan", label: "计划" }, sizes: { input: jsonDump(plan).length },
         }, ts);
         this.marks.push({
-          type: "plan", turn: toInt(t["turn"], 0), at: ts,
-          rev: plan["revision"] ?? 1, done, total: steps.length,
+          type: "plan", turn: toInt(t["turn"], 0), at: ts, rev: plan["revision"] ?? 1, done, total: steps.length,
         });
         return;
       }
@@ -1081,8 +930,7 @@ class Proj {
           kind: "review",
           text: `验收 ${verdict || "—"}`,
           refs: { in: ev.seq }, source: { kind: "review", label: "验收" },
-          isError: ["fail", "failed", "reject"].includes(verdict),
-          sizes: { input: jsonDump(rep).length },
+          isError: ["fail", "failed", "reject"].includes(verdict), sizes: { input: jsonDump(rep).length },
         }, ts);
         this.marks.push({ type: "review", turn: toInt(t["turn"], 0), at: ts, verdict });
         return;
@@ -1100,13 +948,11 @@ class Proj {
       default:
     }
   }
-
   private title(t: Dict): string {
     const gs = t["groups"] as Dict[];
     if (gs.length && gs[gs.length - 1]["step"]) return `第 ${gs[gs.length - 1]["step"]} 步`;
     return gs.length ? "第 1 步" : "输入";
   }
-
   private headerEvent(data: Dict, ts: number, seq: string): void {
     const t = this.turn(data["turn"], ts);
     this.header = (data["header"] as Dict | undefined) ?? {};
@@ -1135,24 +981,14 @@ class Proj {
     }
     const cell: Dict = {
       kind: "system", recordId: `sys_${t["turn"]}_${step}`,
-      text, refs: { sys: seq },
-      sizes: { input: system.length, schema: schemaLen },
-      parts: parts.map((p) => ({
-        id: String(p["id"] ?? ""),
-        label: String(p["label"] ?? ""),
-        chars: toInt(p["chars"], 0),
+      text, refs: { sys: seq }, sizes: { input: system.length, schema: schemaLen }, parts: parts.map((p) => ({
+        id: String(p["id"] ?? ""), label: String(p["label"] ?? ""), chars: toInt(p["chars"], 0),
         changed: Boolean(p["changed"]),
         recordId: `part_${t["turn"]}_${step}_${p["id"]}`,
-      })),
-      systemReason: reason,
-      model: String(this.header["model"] ?? ""),
-      provider: String(this.header["provider"] ?? ""),
-      toolCount: tools.length,
-      startedAt: ts,
+      })), systemReason: reason, model: String(this.header["model"] ?? ""), provider: String(this.header["provider"] ?? ""),
+      toolCount: tools.length, startedAt: ts,
     };
-    if (this.prevSystem && this.prevSystem !== system) {
-      cell["diff"] = [this.prevSystem.length, system.length];
-    }
+    if (this.prevSystem && this.prevSystem !== system) cell["diff"] = [this.prevSystem.length, system.length];
     this.cell(t, title, step, cell, ts);
     for (const p of parts) {
       const start = toInt(p["start"], 0);
@@ -1164,19 +1000,13 @@ class Proj {
         kind: "context",
         recordId: `part_${t["turn"]}_${step}_${p["id"]}`,
         text: `${tag}${p["label"] || "段落"} · ${seg.length} 字`,
-        refs: { part: seq }, seg: [start, end],
-        sizes: { input: seg.length },
-        source: {
-          kind: "prompt_part",
-          label: String(p["label"] ?? ""),
-          part: String(p["id"] ?? ""),
-          changed: Boolean(p["changed"]),
+        refs: { part: seq }, seg: [start, end], sizes: { input: seg.length }, source: {
+          kind: "prompt_part", label: String(p["label"] ?? ""), part: String(p["id"] ?? ""), changed: Boolean(p["changed"]),
         },
       }, ts);
     }
     this.prevSystem = system;
   }
-
   private userEvent(data: Dict, ts: number, seq: string): void {
     const t = this.turn(data["turn"], ts);
     const src = data["source"] && typeof data["source"] === "object"
@@ -1186,19 +1016,16 @@ class Proj {
     const label = String(src["label"] ?? kind);
     if (kind === "human") {
       this.cell(t, "输入", 0, {
-        kind: "user", text: preview(content) || "（空消息）",
-        refs: { in: seq }, opensTurn: true, source: src,
+        kind: "user", text: preview(content) || "（空消息）", refs: { in: seq }, opensTurn: true, source: src,
         sizes: { input: content.length },
       }, ts);
     } else {
       this.cell(t, "输入", 0, {
         kind: "context", text: `[${label}] ${preview(content)}`,
-        refs: { in: seq }, source: src,
-        sizes: { input: content.length },
+        refs: { in: seq }, source: src, sizes: { input: content.length },
       }, ts);
     }
   }
-
   private assistantEvent(data: Dict, ts: number, seq: string): void {
     const t = this.turn(data["turn"], ts);
     const step = toInt(data["step"], 0);
@@ -1215,15 +1042,12 @@ class Proj {
     let dur: number | null = null;
     if (isNum(start) && isNum(end)) dur = Math.max(0, end - start);
     let ttft: number | null = isNum(timing["first_ms"]) ? timing["first_ms"] as number : null;
-    if (ttft === null && isNum(start) && isNum(first)) {
-      ttft = Math.max(0, (first - start) * 1000);
-    }
+    if (ttft === null && isNum(start) && isNum(first)) ttft = Math.max(0, (first - start) * 1000);
     const started = isNum(start) ? Math.round(start * 1000) : ts;
     const ended = isNum(end) ? Math.round(end * 1000) : 0;
     if (reasoning) {
       this.cell(t, title, step, {
-        kind: "reasoning", text: preview(reasoning),
-        refs: { out: seq }, sizes: { output: reasoning.length },
+        kind: "reasoning", text: preview(reasoning), refs: { out: seq }, sizes: { output: reasoning.length },
         startedAt: started, endAt: ended,
       }, ts);
     }
@@ -1234,19 +1058,13 @@ class Proj {
     const cdetails = (usage["completion_tokens_details"] as Dict | undefined) ?? {};
     const think = toInt(cdetails["reasoning_tokens"], 0) || toInt(usage["reasoning_tokens"], 0);
     this.cell(t, title, step, {
-      kind: "message",
-      text: preview(content) || (reasoning ? "（只有思考）" : "（无正文）"),
-      refs: { out: seq },
-      input: toInt(usage["prompt_tokens"], 0),
-      output: outTok, think,
-      cacheRead: toInt(details["cached_tokens"], 0),
+      kind: "message", text: preview(content) || (reasoning ? "（只有思考）" : "（无正文）"), refs: { out: seq },
+      input: toInt(usage["prompt_tokens"], 0), output: outTok, think, cacheRead: toInt(details["cached_tokens"], 0),
       cacheWrite: toInt(details["cache_write_tokens"], 0) || toInt(details["cache_creation_tokens"], 0),
-      decodeTps: speed, timeSeconds: dur, ttftMs: ttft,
-      sizes: { output: content.length, thinking: reasoning.length },
+      decodeTps: speed, timeSeconds: dur, ttftMs: ttft, sizes: { output: content.length, thinking: reasoning.length },
       startedAt: started, endAt: ended,
     }, ts);
   }
-
   private toolCall(data: Dict, ts: number, seq: string): void {
     const t = this.turn(data["turn"], ts);
     const step = toInt(data["step"], 0);
@@ -1257,16 +1075,12 @@ class Proj {
     const cell: Dict = {
       kind: "tool", recordId: callId,
       text: `${name}(${preview(args, 90)})`,
-      refs: { in: seq }, callId, toolName: name,
-      schemaRef: this.headerSeq || "",
-      subagent: SUBAGENT_TOOLS.has(name),
-      sizes: { input: args.length },
-      search: args.slice(0, 300),
+      refs: { in: seq }, callId, toolName: name, schemaRef: this.headerSeq || "", subagent: SUBAGENT_TOOLS.has(name),
+      sizes: { input: args.length }, search: args.slice(0, 300),
     };
     this.cell(t, title, step, cell, ts);
     if (callId) this.calls.set(callId, cell);
   }
-
   private toolResult(data: Dict, ts: number, seq: string): void {
     const t = this.turn(data["turn"], ts);
     const step = toInt(data["step"], 0);
@@ -1276,9 +1090,7 @@ class Proj {
     if (cell === undefined) {
       const name = String(data["name"] ?? "");
       cell = {
-        kind: "tool", recordId: callId, text: name,
-        callId, toolName: name,
-        schemaRef: this.headerSeq || "",
+        kind: "tool", recordId: callId, text: name, callId, toolName: name, schemaRef: this.headerSeq || "",
         subagent: SUBAGENT_TOOLS.has(name), sizes: {},
       };
       this.cell(t, title, step, cell, ts);
@@ -1288,16 +1100,10 @@ class Proj {
     const ok = data["ok"] === undefined ? true : Boolean(data["ok"]);
     const wasError = Boolean(cell["isError"]);
     Object.assign(cell, {
-      isError: !ok,
-      traceId: String(data["traceId"] ?? ""),
-      resultChars: toInt(data["resultChars"], 0),
-      write: Boolean(data["write"]),
-      timeSeconds: data["ms"] !== undefined && data["ms"] !== null
-        ? toInt(data["ms"], 0) / 1000 : null,
-      errorText: String(data["error"] ?? "").slice(0, 300),
-      endAt: ts || null,
-      sizes: {
-        ...((cell["sizes"] as Dict | undefined) ?? {}),
+      isError: !ok, traceId: String(data["traceId"] ?? ""), resultChars: toInt(data["resultChars"], 0),
+      write: Boolean(data["write"]), timeSeconds: data["ms"] !== undefined && data["ms"] !== null
+        ? toInt(data["ms"], 0) / 1000 : null, errorText: String(data["error"] ?? "").slice(0, 300), endAt: ts || null,
+      sizes: {...((cell["sizes"] as Dict | undefined) ?? {}),
         output: toInt(data["resultChars"], text.length),
       },
     });
@@ -1316,15 +1122,13 @@ class Proj {
       if (!ok) d["errors"] = toInt(d["errors"], 0) + 1;
     }
     if (cell["timeSeconds"]) {
-      (t["stats"] as Dict)["secs"] =
-        toFloat((t["stats"] as Dict)["secs"], 0) + toFloat(cell["timeSeconds"], 0);
+      (t["stats"] as Dict)["secs"] = toFloat((t["stats"] as Dict)["secs"], 0) + toFloat(cell["timeSeconds"], 0);
     }
     if (SUBAGENT_TOOLS.has(name)) {
       const batch = String(data["batch"] ?? "");
       for (const child of subagentCells(batch, callId)) this.cell(t, title, step, child, ts);
     }
   }
-
   render(before?: unknown, limitTurns = 30, source = "events"): Dict {
     let turns = this.turns;
     const total = turns.length;
@@ -1352,23 +1156,18 @@ class Proj {
       item["stats"] = st;
       out.push(item);
     }
-    const tools = [...this.toolStats.values()].sort((a, b) => toInt(b["count"]) - toInt(a["count"]))
-      .slice(0, 40);
+    const tools = [...this.toolStats.values()].sort((a, b) => toInt(b["count"]) - toInt(a["count"])).slice(0, 40);
     for (const d of tools) d["avgMs"] = toInt(d["count"]) ? Math.trunc(toInt(d["ms"]) / toInt(d["count"])) : 0;
     return {
-      sid: this.sid, source, turns: out,
-      stats: {
+      sid: this.sid, source, turns: out, stats: {
         cells: this.no, turns: this.totalTurns, steps: this.steps,
         tools: [...this.toolStats.values()].reduce((n, d) => n + toInt(d["count"]), 0),
-        by_kind: { ...this.kind }, errors: this.errors,
-        tokens: { ...this.tokens }, peakContext: this.peak,
+        by_kind: { ...this.kind }, errors: this.errors, tokens: { ...this.tokens }, peakContext: this.peak,
         startedAt: this.started,
-      },
-      tools, series: thin(this.series.slice(-2000)),
+      }, tools, series: thin(this.series.slice(-2000)),
       marks: this.marks.slice(-200), has_more: hasMore, total_turns: total,
     };
   }
-
   turnIndex(before?: unknown, limit = 500): Dict {
     let turns = this.turns;
     const total = turns.length;
@@ -1405,20 +1204,16 @@ class Proj {
       else dur = Math.round(toFloat(st["secs"], 0) * 1000);
       Object.assign(st, { writes, subagents, reviews });
       out.push({
-        turn: toInt(t["turn"], 0), start, end,
-        durMs: dur, reason: String(t["reason"] ?? ""),
+        turn: toInt(t["turn"], 0), start, end, durMs: dur, reason: String(t["reason"] ?? ""),
         title: title || `Turn ${toInt(t["turn"], 0)}`,
-        stats: st,
-        flags: {
-          errors: Boolean(st["errors"]), writes: Boolean(writes),
-          subagent: Boolean(subagents), review: Boolean(reviews),
+        stats: st, flags: {
+          errors: Boolean(st["errors"]), writes: Boolean(writes), subagent: Boolean(subagents), review: Boolean(reviews),
         },
       });
     }
     return { sid: this.sid, turns: out, total, has_more: hasMore };
   }
 }
-
 function thin(series: unknown[][], limit = 480): unknown[][] {
   const n = series.length;
   if (n <= limit) return series;
@@ -1427,7 +1222,6 @@ function thin(series: unknown[][], limit = 480): unknown[][] {
   out.push(series[series.length - 1]);
   return out;
 }
-
 function projFor(sid: unknown): Proj | null {
   const events = iterEvents(sid);
   if (!events.length) {
@@ -1444,9 +1238,7 @@ function projFor(sid: unknown): Proj | null {
   item.proj.sync(events);
   return item.proj;
 }
-
 // ---------------------------------------------------------------- 会话回退
-
 function finalize(sid: string, turnsIn: Dict[], before: unknown, limitTurns: unknown, source: string): Dict {
   let turns = turnsIn;
   const totalTurns = turns.length;
@@ -1471,8 +1263,7 @@ function finalize(sid: string, turnsIn: Dict[], before: unknown, limitTurns: unk
   let idx = 1;
   for (const t of turns) {
     const st: Dict = {
-      cells: 0, steps: 0, tools: 0, errors: 0, peakIn: 0,
-      outTok: 0, inTok: 0, think: 0, cached: 0, secs: 0,
+      cells: 0, steps: 0, tools: 0, errors: 0, peakIn: 0, outTok: 0, inTok: 0, think: 0, cached: 0, secs: 0,
     };
     t["_gi"] = null;
     for (const g of (t["groups"] as Dict[]) ?? []) {
@@ -1515,13 +1306,8 @@ function finalize(sid: string, turnsIn: Dict[], before: unknown, limitTurns: unk
         st["cached"] = toInt(st["cached"], 0) + toInt(c["cacheRead"], 0);
         st["secs"] = toFloat(st["secs"], 0) + toFloat(c["timeSeconds"], 0);
         if (kind === "message") {
-          series.push([
-            toInt(t["turn"], 0), idx, pin,
-            toInt(c["output"], 0),
-            toInt(c["cacheRead"], 0),
-            toInt(c["ttftMs"], 0),
-            Math.round(toFloat(c["timeSeconds"], 0) * 100) / 100,
-          ]);
+          series.push([toInt(t["turn"], 0), idx, pin, toInt(c["output"], 0), toInt(c["cacheRead"], 0),
+            toInt(c["ttftMs"], 0), Math.round(toFloat(c["timeSeconds"], 0) * 100) / 100, ]);
         }
         if (kind === "compacted") {
           marks.push({ type: "compact", turn: toInt(t["turn"], 0), at: toInt(c["startedAt"], 0) });
@@ -1543,18 +1329,12 @@ function finalize(sid: string, turnsIn: Dict[], before: unknown, limitTurns: unk
   }
   const toolValues = [...tools.values()].sort((a, b) => toInt(b["count"]) - toInt(a["count"])).slice(0, 40);
   return {
-    sid, source, turns,
-    stats: {
-      cells: idx - 1, turns: totalTurns, steps,
-      tools: toolValues.reduce((n, d) => n + toInt(d["count"]), 0),
+    sid, source, turns, stats: {
+      cells: idx - 1, turns: totalTurns, steps, tools: toolValues.reduce((n, d) => n + toInt(d["count"]), 0),
       by_kind: counts, errors, tokens, peakContext: peak,
-    },
-    tools: toolValues,
-    series: thin(series), marks,
-    has_more: hasMore, total_turns: totalTurns,
+    }, tools: toolValues, series: thin(series), marks, has_more: hasMore, total_turns: totalTurns,
   };
 }
-
 function toolCellFromEntry(entry: Dict): Dict {
   const text = String(entry["result"] ?? "");
   const name = String(entry["tool"] ?? "?");
@@ -1567,16 +1347,13 @@ function toolCellFromEntry(entry: Dict): Dict {
   return {
     kind: "tool", recordId: String(entry["trace_id"] ?? ""),
     text: `${name}(${preview(args, 80)})`,
-    inputDetail: args, outputDetail: text, result: text,
-    traceId: String(entry["trace_id"] ?? ""),
-    callId: String(entry["trace_id"] ?? ""),
-    toolName: name, subagent: SUBAGENT_TOOLS.has(name),
+    inputDetail: args, outputDetail: text, result: text, traceId: String(entry["trace_id"] ?? ""),
+    callId: String(entry["trace_id"] ?? ""), toolName: name, subagent: SUBAGENT_TOOLS.has(name),
     isError: !(entry["ok"] === undefined ? true : Boolean(entry["ok"])),
     timeSeconds: entry["ms"] !== undefined && entry["ms"] !== null
       ? toInt(entry["ms"], 0) / 1000 : null,
   };
 }
-
 function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Dict {
   let s: Dict | null = null;
   try {
@@ -1590,12 +1367,8 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
   const ensure = (): Dict => {
     if (!cur) {
       cur = {
-        turn: turns.length + 1, start: 0, end: null, reason: "",
-        groups: [
-          { title: "输入", description: "", cells: [] },
-          { title: "第 1 步", description: "", cells: [] },
-        ],
-        _g: null,
+        turn: turns.length + 1, start: 0, end: null, reason: "", groups: [{ title: "输入", description: "", cells: [] },
+          { title: "第 1 步", description: "", cells: [] }, ], _g: null,
       };
       turns.push(cur);
     }
@@ -1620,8 +1393,7 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
       cur = null;
       const t = ensure();
       add(t, "输入", {
-        kind: "user", text: preview(text) || "（空消息）",
-        inputDetail: text, opensTurn: true, source: { kind: "human" },
+        kind: "user", text: preview(text) || "（空消息）", inputDetail: text, opensTurn: true, source: { kind: "human" },
       });
       continue;
     }
@@ -1633,8 +1405,7 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
     const timing = msg["timing"] && typeof msg["timing"] === "object"
       && !Array.isArray(msg["timing"]) ? msg["timing"] as Dict : {};
     const base = {
-      input: toInt(usage["prompt_tokens"], 0),
-      output: toInt(usage["completion_tokens"], 0),
+      input: toInt(usage["prompt_tokens"], 0), output: toInt(usage["completion_tokens"], 0),
       think: toInt(usage["reasoning_tokens"], 0),
     };
     const blocks = Array.isArray(msg["blocks"]) ? msg["blocks"] as unknown[] : [];
@@ -1645,8 +1416,7 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
         const kind = row["kind"];
         if (kind === "reasoning" && row["text"]) {
           add(t, "第 1 步", {
-            kind: "reasoning", text: preview(row["text"]),
-            thinkingDetail: String(row["text"]),
+            kind: "reasoning", text: preview(row["text"]), thinkingDetail: String(row["text"]),
           });
         } else if (kind === "tool") {
           const idx = toInt(row["i"], 0);
@@ -1655,18 +1425,14 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
           }
         } else {
           add(t, "第 1 步", {
-            kind: "message",
-            text: preview(msg["content"]) || "（正文）",
-            outputDetail: String(msg["content"] ?? ""),
-            ...base,
+            kind: "message", text: preview(msg["content"]) || "（正文）", outputDetail: String(msg["content"] ?? ""),...base,
           });
         }
       }
     } else {
       if (msg["reasoning"]) {
         add(t, "第 1 步", {
-          kind: "reasoning", text: preview(msg["reasoning"]),
-          thinkingDetail: String(msg["reasoning"]),
+          kind: "reasoning", text: preview(msg["reasoning"]), thinkingDetail: String(msg["reasoning"]),
         });
       }
       for (const e of tools) {
@@ -1674,9 +1440,7 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
       }
       if (msg["content"]) {
         add(t, "第 1 步", {
-          kind: "message", text: preview(msg["content"]),
-          outputDetail: String(msg["content"] ?? ""),
-          ...base,
+          kind: "message", text: preview(msg["content"]), outputDetail: String(msg["content"] ?? ""),...base,
         });
       }
     }
@@ -1685,9 +1449,7 @@ function buildFromSession(sid: string, before: unknown, limitTurns: unknown): Di
   }
   return finalize(sid, turns, before, limitTurns, "session");
 }
-
 // ---------------------------------------------------------------- 公开读接口
-
 /** 把轨迹事件投影成 turn -> group -> cell（轻量，详情按需取）。 */
 export function build(sidIn: unknown, before?: unknown, limitTurns = 30): Dict {
   const sid = safeSid(sidIn);
@@ -1695,7 +1457,6 @@ export function build(sidIn: unknown, before?: unknown, limitTurns = 30): Dict {
   if (!p) return buildFromSession(sid, before, limitTurns);
   return p.render(before, limitTurns);
 }
-
 /** 全量轮次摘要：只读导航，不返回 cells。 */
 export function turnIndex(sidIn: unknown, before?: unknown, limit = 500): Dict {
   const sid = safeSid(sidIn);
@@ -1703,7 +1464,6 @@ export function turnIndex(sidIn: unknown, before?: unknown, limit = 500): Dict {
   if (!p) return { sid, turns: [], total: 0, has_more: false };
   return p.turnIndex(before, limit);
 }
-
 function snippet(text: string, ql: string, width = 100): string {
   const i = text.toLowerCase().indexOf(ql);
   if (i < 0) return text.slice(0, width).replace(/\n/g, " ");
@@ -1711,15 +1471,7 @@ function snippet(text: string, ql: string, width = 100): string {
   const b = Math.min(text.length, i + ql.length + 70);
   return (a ? "…" : "") + text.slice(a, b).replace(/\n/g, " ") + (b < text.length ? "…" : "");
 }
-
-function searchScan(
-  sid: string,
-  q: string,
-  kindsIn?: unknown,
-  tool = "",
-  errors = false,
-  writes = false,
-  subagent = false,
+function searchScan(sid: string, q: string, kindsIn?: unknown, tool = "", errors = false, writes = false, subagent = false,
 ): Dict[] {
   const ql = q.toLowerCase();
   const events = iterEvents(sid);
@@ -1754,8 +1506,7 @@ function searchScan(
     if (typ === "user/message") {
       const src = data["source"] && typeof data["source"] === "object"
         && !Array.isArray(data["source"]) ? data["source"] as Dict : {};
-      items.push([String(src["kind"] ?? "") === "human" ? "user" : "context",
-        String(data["content"] ?? ""), true]);
+      items.push([String(src["kind"] ?? "") === "human" ? "user" : "context", String(data["content"] ?? ""), true]);
     } else if (typ === "assistant/message") {
       items.push(["message", String(data["content"] ?? ""), true]);
       items.push(["reasoning", String(data["reasoning"] ?? ""), true]);
@@ -1808,28 +1559,16 @@ function searchScan(
   }
   return out;
 }
-
 /** 全量轨迹搜索：扫事件账本，返回可跳转的命中。 */
-export function search(
-  sidIn: unknown,
-  qIn = "",
-  kinds?: unknown,
-  tool = "",
-  errors = false,
-  writes = false,
-  subagent = false,
-  limit = 50,
-  offset = 0,
-): Dict {
+export function search(sidIn: unknown, qIn = "", kinds?: unknown, tool = "", errors = false, writes = false,
+  subagent = false, limit = 50, offset = 0,): Dict {
   const sid = safeSid(sidIn);
   const q = String(qIn ?? "").trim();
   if (!q) return { ok: true, hits: [], total: 0, has_more: false };
   const rev = revision(sid);
   const key = JSON.stringify({
-    sid, rev, q: q.toLowerCase(),
-    kinds: (Array.isArray(kinds) ? kinds as unknown[] : []).map(String).sort(),
-    tool: String(tool ?? ""), errors: Boolean(errors), writes: Boolean(writes),
-    subagent: Boolean(subagent),
+    sid, rev, q: q.toLowerCase(), kinds: (Array.isArray(kinds) ? kinds as unknown[] : []).map(String).sort(),
+    tool: String(tool ?? ""), errors: Boolean(errors), writes: Boolean(writes), subagent: Boolean(subagent),
   });
   let cached = SEARCH_CACHE.get(key);
   if (cached === undefined) {
@@ -1848,15 +1587,13 @@ export function search(
   const total = cached.length;
   return { ok: true, hits: cached.slice(off, off + lim), total, has_more: off + lim < total, rev };
 }
-
 /** 轨迹日志的轻量版本标记（大小 + mtime）。 */
 export function revision(sidIn: unknown): Dict {
   ensureLegacy();
   let count = 0;
   let maxId = 0;
   try {
-    const row = db().query(
-      "SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
+    const row = db().query("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS m FROM trajectory_events WHERE sid=?",
     ).get(safeSid(sidIn)) as Dict | null;
     count = Number(row?.["n"] ?? 0);
     maxId = Number(row?.["m"] ?? 0);
@@ -1865,7 +1602,6 @@ export function revision(sidIn: unknown): Dict {
   }
   return { cur: [count, maxId], old: [0, 0] };
 }
-
 function headerDiff(sid: unknown, ev: TrajEvent): string {
   const seq = BigInt(ev.seq || "0");
   const cur = String(((ev.data["header"] as Dict | undefined) ?? {})["system"] ?? "");
@@ -1879,18 +1615,9 @@ function headerDiff(sid: unknown, ev: TrajEvent): string {
   if (!prev || prev === cur) return "";
   return diffText(prev, cur);
 }
-
 /** 按引用取一条记录的完整正文：列表只带预览，点开才算。 */
-export function cellDetail(
-  sidIn: unknown,
-  refsIn?: unknown,
-  kind = "",
-  seg?: unknown,
-  schemaRef: unknown = 0,
-  toolName = "",
-  traceId = "",
-  recordId = "",
-): Dict {
+export function cellDetail(sidIn: unknown, refsIn?: unknown, kind = "", seg?: unknown, schemaRef: unknown = 0,
+  toolName = "", traceId = "", recordId = "",): Dict {
   const sid = safeSid(sidIn);
   const refs = refsIn && typeof refsIn === "object" && !Array.isArray(refsIn)
     ? refsIn as Dict : {};
@@ -1902,7 +1629,6 @@ export function cellDetail(
       return null;
     }
   };
-
   let ev = get("sys") ?? get("part");
   if (ev && ev.type === "request/header") {
     const header = (ev.data["header"] as Dict | undefined) ?? {};
@@ -1921,15 +1647,13 @@ export function cellDetail(
       parts["input"] = system.slice(s, e);
     }
   }
-
   ev = get("in");
   if (ev) {
     const typ = ev.type;
     const d = ev.data ?? {};
     if (typ === "user/message") {
       parts["input"] = String(d["content"] ?? "");
-      const src = d["source"] && typeof d["source"] === "object"
-        && !Array.isArray(d["source"]) ? d["source"] as Dict : {};
+      const src = d["source"] && typeof d["source"] === "object" && !Array.isArray(d["source"]) ? d["source"] as Dict : {};
       parts["label"] = `${src["kind"] ?? "human"} · ${src["label"] ?? ""}`;
     } else if (typ === "tool/call") {
       parts["input"] = String(d["arguments"] ?? "");
@@ -1944,7 +1668,6 @@ export function cellDetail(
       parts["output"] = String(d["content"] ?? "");
     }
   }
-
   ev = get("out");
   if (ev) {
     const typ = ev.type;
@@ -1964,12 +1687,9 @@ export function cellDetail(
         }
       }
       parts["output"] = outText;
-      if (!(d["ok"] === undefined ? true : Boolean(d["ok"]))) {
-        parts["error"] = String(d["error"] ?? "");
-      }
+      if (!(d["ok"] === undefined ? true : Boolean(d["ok"]))) parts["error"] = String(d["error"] ?? "");
     }
   }
-
   if (schemaRef && toolName) {
     const hev = eventBySeq(sid, schemaRef);
     if (hev) {
@@ -1986,7 +1706,6 @@ export function cellDetail(
   }
   return { ok: true, parts, recordId: String(recordId ?? "") };
 }
-
 /** 按 trace_id 取完整工具结果；找不到时回退到轨迹里存的副本。 */
 export function toolDetail(sidIn: unknown, traceId = "", callId = ""): Dict {
   const sid = safeSid(sidIn);
@@ -1995,8 +1714,7 @@ export function toolDetail(sidIn: unknown, traceId = "", callId = ""): Dict {
     const full = toolTrace.load(sid, tid);
     if (full) {
       return {
-        ok: true, source: "trace",
-        result: String(full["result"] ?? ""), entry: full,
+        ok: true, source: "trace", result: String(full["result"] ?? ""), entry: full,
       };
     }
   }
@@ -2010,21 +1728,16 @@ export function toolDetail(sidIn: unknown, traceId = "", callId = ""): Dict {
   }
   return { ok: false, error: "找不到该工具结果（可能已随会话滚动清理）" };
 }
-
 /** 导出完整轨迹（事件 + 投影）。 */
 export function exportTrajectory(sidIn: unknown): Dict {
   const sid = safeSid(sidIn);
   return { sid, version: 1, events: iterEvents(sid), view: build(sid, undefined, 0) };
 }
-
 // ---------------------------------------------------------------- HTML 导出
-
 const KIND_HTML: Record<string, string> = {
-  user: "输入", context: "上下文", system: "系统", reasoning: "思考",
-  message: "正文", tool: "工具", subtool: "子代理",
+  user: "输入", context: "上下文", system: "系统", reasoning: "思考", message: "正文", tool: "工具", subtool: "子代理",
   compacted: "压缩", review: "验收",
 };
-
 function humanNum(n: unknown): string {
   const v = toFloat(n, 0);
   const a = Math.abs(v);
@@ -2033,19 +1746,16 @@ function humanNum(n: unknown): string {
   if (a >= 1e4) return (v / 1e3).toFixed(1) + "K";
   return String(Math.trunc(v));
 }
-
 function humanDur(ms: unknown): string {
   const n = toFloat(ms, 0);
   if (n >= 60000) return (n / 60000).toFixed(1) + "m";
   if (n >= 1000) return (n / 1000).toFixed(1) + "s";
   return Math.trunc(n) + "ms";
 }
-
 function esc(v: unknown): string {
   return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
     .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 }
-
 /** 自包含只读 HTML：轮次 / 步骤 / 记录摘要，正文收在 details 里。 */
 export function exportHtml(sidIn: unknown): string {
   const sid = safeSid(sidIn);
@@ -2053,16 +1763,13 @@ export function exportHtml(sidIn: unknown): string {
   const turns = (view["turns"] as Dict[]) ?? [];
   const st = (view["stats"] as Dict) ?? {};
   const tk = (st["tokens"] as Dict) ?? {};
-
-  const head = '<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+  const head = '<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>轨迹 · ${esc(sid)}</title><style>${HTML_CSS}</style></head><body>`;
   const stats = `${st["turns"] ?? 0} 轮 · ${st["steps"] ?? 0} 步 · ${st["cells"] ?? 0} 条记录 · `
     + `${st["tools"] ?? 0} 次工具 · ${st["errors"] ?? 0} 失败 · 输出 ${humanNum(tk["completion"])} token`;
   const out: string[] = [head,
     `<header><h1>轨迹</h1><p class="sub">${esc(stats)}</p>`
     + `<p class="sub mono">${esc(sid)}</p></header><main>`];
-
   turns.forEach((t, idx) => {
     const tno = toInt(t["turn"], 0);
     const tst = (t["stats"] as Dict) ?? {};
@@ -2123,9 +1830,7 @@ export function exportHtml(sidIn: unknown): string {
           meta.push(`${humanNum((c["sizes"] as Dict)["output"])} 字`);
         }
         let body = String(c["text"] ?? "");
-        if (c["errorText"]) {
-          body += (body ? "\n\n[错误] " : "[错误] ") + String(c["errorText"]);
-        }
+        if (c["errorText"]) body += (body ? "\n\n[错误] " : "[错误] ") + String(c["errorText"]);
         out.push(`<details class="cell k-${esc(kind)}${c["isError"] ? " err" : ""}"><summary>`
           + `<span class="kind">${esc(KIND_HTML[kind] ?? (kind || "?"))}</span>`
           + `<span class="ctitle">${esc(c["text"] || "（空）")}</span>`
@@ -2136,12 +1841,10 @@ export function exportHtml(sidIn: unknown): string {
     }
     out.push("</div></details></section>");
   });
-
   if (!turns.length) out.push('<p class="empty">这个会话还没有轨迹记录。</p>');
   out.push("</main></body></html>");
   return out.join("\n");
 }
-
 const HTML_CSS = `
 :root{color-scheme:light dark;--bg:#fbfbfd;--fg:#1c1e21;--dim:#6b7280;--line:#e5e7eb;
 --card:#fff;--accent:#4f46e5;--err:#dc2626}

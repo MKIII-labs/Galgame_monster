@@ -2,7 +2,6 @@
 import { SECURITY_HEADERS } from "../http.ts";
 import { route } from "../router.ts";
 import { buildDiagnostics } from "../domain/diagnostics.ts";
-
 route("/api/diagnostics/export")(async (h) => {
   // 前端会把 window.__gmStreamObs 一并提交；没有 body（旧客户端 / 集成脚本）也能正常导出。
   let streamObs: unknown = null;
@@ -14,8 +13,7 @@ route("/api/diagnostics/export")(async (h) => {
   }
   const { name, bytes } = buildDiagnostics(streamObs);
   return new Response(bytes, {
-    status: 200,
-    headers: {
+    status: 200, headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${name}"`,
       ...SECURITY_HEADERS,

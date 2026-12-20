@@ -3,25 +3,15 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { savePatch } from "../domain/settings.ts";
 import { afterConfigSave } from "../domain/reminderSync.ts";
-
 route("/api/config")(async (h) => {
   const incoming = await h.body();
   const res = await savePatch(incoming, "api/config");
   if (!res.ok) {
-    const msg = res.errors
-      .filter(Boolean)
+    const msg = res.errors.filter(Boolean)
       .map((e) => `${e.key || "配置"}：${e.message}`)
       .join("；");
-    return jsonResponse(
-      { ok: false, error: msg || "配置校验失败", errors: res.errors },
-      400,
-      h.req,
-    );
+    return jsonResponse({ ok: false, error: msg || "配置校验失败", errors: res.errors }, 400, h.req,);
   }
   afterConfigSave(res.changed);
-  return jsonResponse(
-    { ok: true, history_id: res.history_id, changed: res.changed },
-    200,
-    h.req,
-  );
+  return jsonResponse({ ok: true, history_id: res.history_id, changed: res.changed }, 200, h.req,);
 });
