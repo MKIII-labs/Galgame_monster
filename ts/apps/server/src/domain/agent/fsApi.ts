@@ -5,28 +5,27 @@
  * 只做文件读写与目录树；鉴权/会话由 API 层负责。
  */
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync,
+  cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync,
   rmdirSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import iconv from "iconv-lite";
-import { DATA_DIR } from "@gm/shared";
 import { build as buildDiff } from "../diffview.ts";
 import { cleanSandbox } from "../agent.ts";
 import { fmtSize, looksBinary, readTextFile } from "./io.ts";
 import {
-  BLOCKED_SEGMENTS, SandboxError, isDirectory, realPath, relPath, resolvePath,
+  SandboxError, isDirectory, realPath, relPath, resolvePath,
 } from "./sandbox.ts";
 import { bindTreeInvalidator } from "./undoStore.ts";
-type Dict = Record<string, unknown>;
+import { invalidateTree, treeDir, flatFiles, treeRev } from "./treeService.ts";
+export { invalidateTree, treeDir, flatFiles, treeRev };
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif",
   ".svg": "image/svg+xml",
 };
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
-const TREE_TTL = 12.0;
 /** 按扩展名返回图片 MIME；非图片返回 null。 */
 export function imageMime(rel: unknown): string | null {
   const s = String(rel ?? "");
@@ -133,88 +132,7 @@ export function writeText(sandbox: unknown, rel: unknown, content: unknown, base
   }
   return { encoding: enc, path: relPath(sandboxRoot(sandbox), p), mtime };
 }
-// ---------------- 目录树 ----------------
-const TREE_CACHE = new Map<string, { at: number; data: Dict }>();
-/** 写 / 删 / 移动之后清掉目录树缓存（root=null 时全清）。 */
-export function invalidateTree(root: unknown = null): void {
-  if (!root) {
-    TREE_CACHE.clear();
-    return;
-  }
-  const target = realPath(String(root));
-  for (const k of [...TREE_CACHE.keys()]) {
-    if (k.startsWith(target + "\u0000")) TREE_CACHE.delete(k);
-  }
-}
-/**
- * 递归返回沙箱目录树。
- *
- * ⚠️ 设计红线（2026-12-20 用户明确要求，禁止再改回去）：
- * - IDE 是文件管理器：沙箱里存在的文件 / 目录必须如实显示并允许查看、修改；
- *   **禁止**为了性能、体积或“防爆”重新加入 maxEntries / PER_DIR_MAX / maxDepth 等
- *   全局或单目录条数/深度上限，也不要用截断让兄弟目录变成空文件夹。
- * - **禁止**把 `.gm-tmp` 等真实目录从 IDE 目录树里隐藏，或后台自动删除用户可见文件。
- * - 目录过大时唯一允许的方向是懒加载 / 文件 watcher / 虚拟列表，不能靠藏文件解决。
- * - 仅保留既有安全边界：BLOCKED_SEGMENTS、本项目 data/ 目录与符号链接跳过。
- */
-function buildTree(root: string): Dict {
-  const dataDir = realPath(DATA_DIR).toLowerCase();
-  const walk = (dir: string): Dict[] => {
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir).sort();
-    } catch {
-      return [];
-    }
-    const dirs: string[] = [];
-    const files: Array<{ name: string; size: number }> = [];
-    for (const name of names) {
-      if (BLOCKED_SEGMENTS.has(name)) continue;
-      const full = join(dir, name);
-      let st;
-      try {
-        st = lstatSync(full);
-      } catch {
-        continue;
-      }
-      if (st.isSymbolicLink()) continue;
-      if (resolve(full).toLowerCase() === dataDir) continue;
-      if (st.isDirectory()) dirs.push(name);
-      else {
-        let size = 0;
-        try {
-          size = statSync(full).size;
-        } catch {
-          size = 0;
-        }
-        files.push({ name, size });
-      }
-    }
-    const out: Dict[] = [];
-    for (const name of dirs) {
-      out.push({ name, dir: true, children: walk(join(dir, name)) });
-    }
-    for (const f of files) out.push({ name: f.name, dir: false, size: f.size });
-    return out;
-  };
-  return { root, children: walk(root), truncated: false };
-}
-/** 沙箱目录树（嵌套结构）。不做条数/深度上限：见 buildTree 的「设计红线」注释。 */
-export function tree(sandbox: unknown): Dict {
-  const root = sandboxRoot(sandbox);
-  const k = root + "\u0000";
-  const now = Date.now() / 1000;
-  const hit = TREE_CACHE.get(k);
-  if (hit && now - hit.at < TREE_TTL) return hit.data;
-  const data = buildTree(root);
-  TREE_CACHE.set(k, { at: now, data });
-  while (TREE_CACHE.size > 8) {
-    const first = TREE_CACHE.keys().next();
-    if (first.done) break;
-    TREE_CACHE.delete(first.value);
-  }
-  return data;
-}
+// 目录树已拆到 treeService.ts（懒加载 + watcher）；这里重导出保持既有调用兼容。
 // ---------------- 新建 / 重命名 / 删除 ----------------
 /** 新建空文件或空目录（已存在则报错）。 */
 export function ensureEntry(sandbox: unknown, rel: unknown, isDir = false): boolean {

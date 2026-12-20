@@ -1285,6 +1285,10 @@ function resetIdeForSession() {
   state.ideGitDirs = {};
   state.ideDiffs = {};
   ideExpanded.clear();
+  state.ideTreeCache = new Map();
+  state.ideTreeRev = 0;
+  state.ideFileIndexCache = null;
+  state.ideFileIndexPending = null;
   ideAutosaveClear();
   if (state.ideDiffModels) {
     state.ideDiffModels.forEach((m) => { try { m.dispose(); } catch (e) { /* 忽略 */ } });
@@ -1310,7 +1314,8 @@ async function loadIdeTree() {
   if (!s || !s.sandbox) {
     state.ideTree = null;
     state.ideTreeSid = '';
-    state.ideTreeSig = '';
+    state.ideTreeCache = new Map();
+    state.ideTreeRev = 0;
     box.innerHTML = '<div class="ide-empty">尚未设置沙箱目录。<br>请先点输入框上方的「Agent」并选择目录。</div>';
     return;
   }
@@ -1318,22 +1323,22 @@ async function loadIdeTree() {
   // 换了会话：旧树先撤掉，避免在新结果回来前显示上一个会话的结构
   if (state.ideTreeSid && state.ideTreeSid !== sid) box.innerHTML = '<div class="ide-empty">正在读取目录…</div>';
   let r;
-  try { r = await api('/api/sandbox/tree', { session_id: state.sessions.current }); }
+  try { r = await api('/api/sandbox/tree', { session_id: sid }); }
   catch (e) { box.innerHTML = '<div class="ide-empty">读取目录失败：' + escapeHtml(String(e)) + '</div>'; return; }
+  if (state.sessions.current !== sid) return;     // 等待期间切了会话：结果作废
   if (!r || !r.ok) {
     box.innerHTML = '<div class="ide-empty">' + escapeHtml((r && r.error) || '读取失败') + '</div>';
     return;
   }
-  const sig = JSON.stringify(r.tree);
-  const hasDom = !!box.querySelector('.ide-row');
-  // 同一会话、内容没变：保留已经渲染好的 DOM，不重绘
-  if (state.ideTreeSid !== sid || sig !== state.ideTreeSig || !hasDom) {
-    state.ideTree = r.tree;
-    state.ideTreeSid = sid;
-    state.ideTreeSig = sig;
-    renderIdeTree(r.tree);
-  }
-  ideWatchSig = sig;                         // 监听基线：下一次不一致才重绘
+  // 只取根目录的直接子项；展开某个目录时再按需请求它自己的子项
+  const children = (r.tree && r.tree.children) || [];
+  state.ideTreeCache = new Map();
+  state.ideTreeCache.set('', children);
+  state.ideTree = r.tree;
+  state.ideTreeSid = sid;
+  state.ideTreeRev = Number(r.rev) || 0;
+  state.ideFileIndexCache = null;
+  renderIdeTree(r.tree);
   ideRefreshGitMarks();                      // git 装饰与目录树并行拉取，不阻塞首屏
 }
 // 文件树图标：内联 SVG + 按扩展名着色（VS Code / Seti 风格近似，离线可用）
@@ -1780,11 +1785,12 @@ function ideCtxBind() {
   box.addEventListener('scroll', ideCtxClose);
   window.addEventListener('blur', ideCtxClose);
 }
-/* 外部改动监听：每 5 秒比一次目录树；当前打开的文件没改过且内容变了就重新载入。
-   Electron 里没有文件系统 watch，轮询是最省事又不会漏的做法（开销：一次 tree + 一次 file）。 */
+/* 外部改动监听：目录树靠服务端 fs.watch 增量推送（sandbox_tree → ideOnTreeChanged），
+   这里保留 5 秒一次「当前打开文件」检查；每 15 秒额外核对一次根目录做兜底。
+   不再轮询整棵树。 */
 const IDE_WATCH_MS = 5000;
 let ideWatchTimer = 0;
-let ideWatchSig = '';
+let ideWatchTicks = 0;
 let ideSuppressDirty = false;      // 程序化 setValue 期间不把文件标成「未保存」
 const ideAutoTimers = new Map();   // rel -> 自动保存防抖计时器（按文件分开，切标签不互相踩）
 /** 自动保存档位：off / afterDelay / onFocusChange（设置页写入 config）。 */
@@ -1823,21 +1829,31 @@ function ideWatchStop() {
 }
 async function ideWatchTick() {
   if (state.uiMode !== 'ide' || !state.sessions.current) return;
-  // 窗口不可见（最小化 / 切到别的应用）时暂停轮询：既省整树序列化，也避免后台无谓唤醒
+  // 窗口不可见（最小化 / 切到别的应用）时暂停轮询：避免后台无谓唤醒
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-  let r = null;
-  try { r = await api('/api/sandbox/tree', { session_id: state.sessions.current }); }
-  catch (e) { return; }
-  if (!r || !r.ok) return;
-  const sig = JSON.stringify(r.tree);
-  if (ideWatchSig && sig !== ideWatchSig) {
-    state.ideTree = r.tree;
-    state.ideTreeSid = state.sessions.current;
-    state.ideTreeSig = sig;
-    renderIdeTree(r.tree);
-    ideSyncTreeActive();
+  ideWatchTicks += 1;
+  // 兜底：万一 watcher 失效，每 15 秒只核对一次根目录（不再拉整棵树）
+  if (ideWatchTicks % 3 === 0 && state.ideTreeCache instanceof Map && state.ideTreeCache.has('')) {
+    const sid = state.sessions.current;
+    try {
+      const r = await api('/api/sandbox/tree', { session_id: sid, path: '' });
+      if (r && r.ok && r.tree && sid === state.sessions.current) {
+        const ch = r.tree.children || [];
+        const old = state.ideTreeCache.get('');
+        const rev = Number(r.rev) || 0;
+        if (JSON.stringify(ch) !== JSON.stringify(old)) {
+          state.ideTreeCache.set('', ch);
+          state.ideTree = r.tree;
+          state.ideTreeRev = rev;
+          state.ideFileIndexCache = null;
+          renderIdeTree(r.tree);
+          ideSyncTreeActive();
+        } else if (rev > (Number(state.ideTreeRev) || 0)) {
+          state.ideTreeRev = rev;
+        }
+      }
+    } catch (e) { /* 忽略 */ }
   }
-  ideWatchSig = sig;
   const rel = state.ideOpen;
   if (!rel || state.ideDirtyMap[rel] || !state.ideMonaco) return;
   const model = state.ideModels[rel];
@@ -2042,22 +2058,19 @@ function buildIdeNodes(items, prefix, depth) {
     ideApplyGitMark(row, rel, !!it.dir);     // 先建行再补 git 装饰：刷新时只改这两个节点
     node.appendChild(row);
     if (it.dir) {
+      row.dataset.depth = String(d);
       const kids = document.createElement('div');
       kids.className = 'ide-children';
       const open = ideExpanded.has(rel);
-      // 懒构建：大仓（实测 1,831 行 / 1.1 万节点）不再一次性建完所有子节点，
-      // 首次展开时才递归。初始 DOM 从 1.1 万降到几百，切模式与滚动都轻。
-      // 重新渲染时只恢复此前展开过的目录，其余仍保持懒构建。
+      // 目录内容懒加载：展开时才向后端请求该目录的直接子项；重绘时只恢复展开过的目录
       if (open) {
-        kids.dataset.built = '1';
         row.setAttribute('aria-expanded', 'true');
-        kids.appendChild(buildIdeNodes(it.children || [], rel, d + 1));
       } else {
         kids.classList.add('hidden');
         kids.dataset.built = '0';
-        kids._build = () => buildIdeNodes(it.children || [], rel, d + 1);
       }
       node.appendChild(kids);
+      if (open) ideEnsureDirKids(row, kids);
       // 拖拽：拖到目录行 = 移进这个目录；拖到目录行本身不展开，避免误触
       row.addEventListener('dragover', (e) => {
         if (!ideDragHasSource(e) || state.ideDrag === rel) return;
@@ -2116,6 +2129,50 @@ function buildIdeNodes(items, prefix, depth) {
   });
   return wrap;
 }
+/* 按目录懒加载：/api/sandbox/tree 只返回指定目录（path）的直接子项。 */
+async function ideFetchDir(rel) {
+  const s = curSession();
+  if (!s || !s.sandbox) throw new Error('尚未设置沙箱目录');
+  const sid = state.sessions.current;
+  const r = await api('/api/sandbox/tree', { session_id: sid, path: rel });
+  if (state.sessions.current !== sid) return null;
+  if (!r || !r.ok) throw new Error((r && r.error) || '读取失败');
+  const ch = (r.tree && r.tree.children) || [];
+  if (state.ideTreeCache instanceof Map) state.ideTreeCache.set(rel, ch);
+  if (typeof r.rev === 'number') state.ideTreeRev = r.rev;
+  return ch;
+}
+/** 把一个目录的子节点建进 kids 容器：有缓存直接建，没有就异步加载并显示加载/失败态。 */
+function ideEnsureDirKids(row, kids) {
+  const rel = row.dataset.path || '';
+  const d = Number(row.dataset.depth) || 0;
+  const cached = state.ideTreeCache instanceof Map ? state.ideTreeCache.get(rel) : undefined;
+  if (cached) {
+    kids.innerHTML = '';
+    kids.dataset.built = '1';
+    if (cached.length) kids.appendChild(buildIdeNodes(cached, rel, d + 1));
+    return Promise.resolve(true);
+  }
+  if (kids._loadPromise) return kids._loadPromise;
+  kids.dataset.built = '0';
+  kids.innerHTML = '<div class="ide-empty ide-dir-loading">正在读取目录…</div>';
+  const p = ideFetchDir(rel).then((ch) => {
+    kids._loadPromise = null;
+    if (!ch || !kids.isConnected) return false;
+    kids.innerHTML = '';
+    kids.dataset.built = '1';
+    if (ch.length) kids.appendChild(buildIdeNodes(ch, rel, d + 1));
+    return true;
+  }, (e) => {
+    kids._loadPromise = null;
+    if (kids.isConnected) {
+      kids.innerHTML = '<div class="ide-empty">读取失败：' + escapeHtml(String((e && e.message) || e)) + '</div>';
+    }
+    return false;
+  });
+  kids._loadPromise = p;
+  return p;
+}
 // 展开 / 收起一个目录（点击与键盘共用）；箭头方向由 CSS 按 aria-expanded 旋转
 function ideToggleDir(row, kids) {
   if (!row || !kids) return;
@@ -2125,14 +2182,9 @@ function ideToggleDir(row, kids) {
     if (nowHidden) ideExpanded.delete(state.ideDir);
     else ideExpanded.add(state.ideDir);
   }
-  // 懒构建：首次展开时才真正建子节点（之前只占一个空容器）
-  if (!nowHidden && kids.dataset.built === '0') {
-    kids.dataset.built = '1';
-    const build = kids._build;
-    kids._build = null;
-    if (typeof build === 'function') kids.appendChild(build());
-  }
   row.setAttribute('aria-expanded', nowHidden ? 'false' : 'true');
+  // 展开时按需加载该目录的子项（未加载过或上次失败时）
+  if (!nowHidden && kids.dataset.built !== '1') ideEnsureDirKids(row, kids);
 }
 function renderIdeTree(tree) {
   const box = $('#ide-tree');
@@ -2143,6 +2195,71 @@ function renderIdeTree(tree) {
   box.appendChild(buildIdeNodes(kids, ''));
   ideResetRoving();
   if (state.ideOpen) ideRevealInTree(state.ideOpen);
+}
+/* ---------- 服务端 watcher 推送：只刷新受影响的已加载目录 ---------- */
+function ideRootKey(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+let ideTreeEvtTimer = 0;
+let ideTreeEvtQueue = [];
+/** /api/events 推送的 sandbox_tree 事件入口（auto.js 转发）。 */
+function ideOnTreeChanged(ev) {
+  if (!ev) return;
+  const s = curSession();
+  const root = s && s.sandbox;
+  if (!root || ideRootKey(root) !== ideRootKey(ev.root)) return;
+  if (state.uiMode !== 'ide') return;            // 不在 IDE 时忽略，下次进入会重新 loadIdeTree
+  if (Number(ev.rev) && Number(ev.rev) <= (Number(state.ideTreeRev) || 0)) return;
+  ideTreeEvtQueue.push(ev);
+  if (ideTreeEvtTimer) return;
+  ideTreeEvtTimer = setTimeout(() => {
+    ideTreeEvtTimer = 0;
+    const q = ideTreeEvtQueue.splice(0);
+    if (!q.length) return;
+    let maxRev = Number(state.ideTreeRev) || 0;
+    const dirs = new Set();
+    const changed = [];
+    q.forEach((e) => {
+      (e.dirs || []).forEach((d) => dirs.add(String(d)));
+      (e.changed || []).forEach((c) => changed.push(String(c)));
+      if (Number(e.rev) > maxRev) maxRev = Number(e.rev);
+    });
+    ideTreeApplyChanges(dirs, changed, maxRev);
+  }, 80);
+}
+async function ideTreeApplyChanges(dirs, changed, rev) {
+  if (state.uiMode !== 'ide' || !state.sessions.current) return;
+  if (!(state.ideTreeCache instanceof Map)) return;
+  const cache = state.ideTreeCache;
+  const sid = state.sessions.current;
+  state.ideTreeRev = rev;
+  state.ideFileIndexCache = null;
+  // 被改动路径自身及其子目录的缓存直接丢掉（目录被改名 / 删除时用得上）
+  for (const k of [...cache.keys()]) {
+    if (!k) continue;
+    if (changed.some((c) => c && (k === c || k.startsWith(c + '/')))) cache.delete(k);
+  }
+  if (changed.some((c) => !c)) cache.clear();
+  // 只有已经加载过的目录才需要重新拉取；没展开的目录等用户展开时再读
+  const targets = [];
+  dirs.forEach((d) => {
+    if (d === '' || cache.has(d)) targets.push(d);
+  });
+  if (!targets.length) return;
+  await Promise.all(targets.map(async (d) => {
+    try { await ideFetchDir(d); } catch (e) { cache.delete(d); }
+  }));
+  if (state.sessions.current !== sid || state.uiMode !== 'ide') return;
+  const rootKids = cache.get('');
+  if (rootKids) {
+    const treeData = { root: (state.ideTree && state.ideTree.root) || '', children: rootKids, truncated: false };
+    state.ideTree = treeData;
+    renderIdeTree(treeData);
+    ideSyncTreeActive();
+  } else {
+    loadIdeTree();
+  }
+  ideRefreshGitMarks();
 }
 /* ---------- 文件树键盘导航（VS Code 的手感核心：手不离键盘） ----------
    可见行 = 没有被收起目录藏住的行；roving tabindex 只让其中一行进入 Tab 序。 */
@@ -2237,22 +2354,38 @@ function ideTreeKeydown(e) {
     default: break;
   }
 }
-/* 在树里定位当前文件：逐级展开父目录并滚动到可见。
-   没有这一步，AI 改完文件后用户常常"知道它改了，但找不到在哪"。 */
-function ideRevealInTree(rel) {
+/* 找一行；若某个目录还在异步加载，就等加载完成后再找。 */
+async function ideTreeWaitRow(box, rel) {
+  const find = () => Array.from(box.querySelectorAll('.ide-row')).find((el) => el.dataset.path === rel) || null;
+  let row = find();
+  if (row) return row;
+  for (let i = 0; i < 100; i += 1) {
+    const pending = Array.from(box.querySelectorAll('.ide-children'))
+      .map((el) => el._loadPromise).filter(Boolean);
+    if (!pending.length) break;
+    await Promise.race(pending);
+    row = find();
+    if (row) return row;
+  }
+  return find();
+}
+/* 在树里定位当前文件：逐级按需展开父目录并滚动到可见。
+   懒加载后每一级可能要先请求子项，所以是异步的。 */
+async function ideRevealInTree(rel) {
   const box = $('#ide-tree');
   if (!box || !rel) return;
-  // 懒构建：目标所在分支可能还没建，按路径逐级展开（展开时才递归建子节点）
-  const parts = String(rel).split('/');
+  const parts = String(rel).split('/').filter(Boolean);
   for (let i = 1; i < parts.length; i += 1) {
     const dir = parts.slice(0, i).join('/');
-    const drow = Array.from(box.querySelectorAll('.ide-row'))
-      .find((el) => el.dataset.path === dir && el.dataset.dir === '1');
+    const drow = await ideTreeWaitRow(box, dir);
     if (!drow) break;
-    const kids = drow.parentElement.querySelector(':scope > .ide-children');
-    if (kids && kids.classList.contains('hidden')) ideToggleDir(drow, kids);
+    const kids = drow.parentElement ? drow.parentElement.querySelector(':scope > .ide-children') : null;
+    if (!kids) break;
+    if (kids.classList.contains('hidden')) ideToggleDir(drow, kids);
+    else if (kids.dataset.built !== '1' && !kids._loadPromise) ideEnsureDirKids(drow, kids);
+    if (kids._loadPromise) await kids._loadPromise;
   }
-  const row = Array.from(box.querySelectorAll('.ide-row')).find((el) => el.dataset.path === rel);
+  const row = await ideTreeWaitRow(box, rel);
   if (!row) return;
   let n = row.parentElement;
   while (n && n !== box) {
@@ -2261,8 +2394,6 @@ function ideRevealInTree(rel) {
       const prow = n.previousElementSibling;
       if (prow && prow.classList.contains('ide-row')) {
         prow.setAttribute('aria-expanded', 'true');
-        const care = prow.querySelector('.ide-caret');
-        if (care) care.textContent = '▾';
       }
     }
     n = n.parentElement;
@@ -6280,8 +6411,8 @@ async function ideRename() {
 /* 重命名任意文件 / 目录（右键菜单与 F2）。目录改名会连所有子路径一起换。 */
 async function ideRenameTarget(rel) {
   if (!rel) return;
-  // 懒构建：先展开到可见位置，否则收起目录里的目标还没有对应行
-  ideRevealInTree(rel);
+  // 懒加载：先按需展开到可见位置，否则收起目录里的目标还没有对应行
+  await ideRevealInTree(rel);
   const row = ideFindRow(rel);
   if (!row) return;
   const cur = rel.indexOf('/') >= 0 ? rel.slice(rel.lastIndexOf('/') + 1) : rel;
@@ -6889,23 +7020,31 @@ const IDE_COMMANDS = [{ title: '保存当前文件', key: 'Ctrl+S', run: () => s
   { title: '从 VS Code 导入设置与扩展清单', run: () => ideImportVsCode() },
   { title: '开发工具状态', run: () => { ideSwitchSide('tools'); ideToolsRefresh(true); } },
   { title: '切换到 Solo 模式', run: () => setUiMode('solo') }, ];
-/* 快速打开的文件索引：按目录树签名缓存，避免每次按键都递归整棵树。
+/* 快速打开的文件索引：改从 /api/sandbox/files 异步取扁平文件列表（不再依赖整棵嵌套树）。
+   同一会话同一修订号内复用缓存；目录树变化时作废，下次打开面板再刷新。
    同时缓存小写路径，模糊匹配时不再逐文件 toLowerCase。 */
-function ideFileIndex() {
-  const sid = state.ideTreeSid || '';
-  const sig = state.ideTreeSig || '';
+async function ideFileIndexLoad() {
+  const s = curSession();
+  const sid = state.sessions.current;
+  if (!sid || !s || !s.sandbox) return null;
+  const rev = Number(state.ideTreeRev) || 0;
   const c = state.ideFileIndexCache;
-  if (c && c.sid === sid && c.sig === sig) return c;
-  const list = [];
-  (function walk(items, prefix) {
-    (items || []).forEach((it) => {
-      const rel = prefix ? prefix + '/' + it.name : it.name;
-      if (it.dir) walk(it.children || [], rel); else list.push(rel);
-    });
-  })((state.ideTree || {}).children || [], '');
-  const lower = list.map((p) => p.toLowerCase());
-  state.ideFileIndexCache = { sid: sid, sig: sig, list: list, lower: lower, set: new Set(list) };
-  return state.ideFileIndexCache;
+  if (c && c.sid === sid && c.rev === rev) return c;
+  const p = state.ideFileIndexPending;
+  if (p && p.sid === sid && p.rev === rev) return p.promise;
+  const promise = api('/api/sandbox/files', { session_id: sid }).then((r) => {
+    if (state.ideFileIndexPending && state.ideFileIndexPending.promise === promise) state.ideFileIndexPending = null;
+    if (!r || !r.ok || state.sessions.current !== sid) return null;
+    const list = Array.isArray(r.files) ? r.files.map(String) : [];
+    const idx = { sid: sid, rev: rev, list: list, lower: list.map((x) => x.toLowerCase()), set: new Set(list) };
+    state.ideFileIndexCache = idx;
+    return idx;
+  }, () => {
+    if (state.ideFileIndexPending && state.ideFileIndexPending.promise === promise) state.ideFileIndexPending = null;
+    return null;
+  });
+  state.ideFileIndexPending = { sid: sid, rev: rev, promise: promise };
+  return promise;
 }
 /* 轻量符号提取：给快速打开的 @、面包屑和 Ctrl+Shift+O 用，不依赖语言服务。
    Python / JS / TS / Go / Rust / C 系按常见声明正则；Markdown 取标题。 */
@@ -7047,7 +7186,21 @@ function idePaletteRender(q) {
         title: x.c.title, key: x.c.key, run: () => { ideCmdMruPush(x.c.title); x.c.run(); },
       }));
   } else {
-    const idx = ideFileIndex();
+    const sid = state.sessions.current;
+    const rev = Number(state.ideTreeRev) || 0;
+    const c = state.ideFileIndexCache;
+    const idx = (c && c.sid === sid && c.rev === rev) ? c : null;
+    if (!idx) {
+      state.idePaletteItems = [];
+      box.innerHTML = '<div class="ide-empty">正在读取文件列表…</div>';
+      ideFileIndexLoad().then((got) => {
+        const boxNow = $('#ide-cmd');
+        const inpNow = $('#ide-cmd-input');
+        if (!got || !boxNow || boxNow.classList.contains('hidden')) return;
+        idePaletteRender(inpNow ? inpNow.value : '');
+      });
+      return;
+    }
     const files = idx.list;
     if (!query) {
       const recent = (typeof ideRecentList === 'function' ? ideRecentList() : []).filter((p) => idx.set.has(p));

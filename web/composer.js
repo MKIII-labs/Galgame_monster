@@ -138,25 +138,13 @@ function refreshRefKnowledge() {
     if (_popOpen) cmpDetect();          // 数据回来时菜单还开着：补一次渲染
   });
 }
-// 沙箱树 → 扁平相对路径列表（目录不出现，只列文件；最多 4 层，与后端 tree 的 max_depth 对齐）
-function cmpFlattenTree(nodes, prefix, depth) {
-  const out = [];
-  (nodes || []).forEach((n) => {
-    const p = prefix ? (prefix + '/' + n.name) : n.name;
-    if (n.dir) {
-      if (depth < 4 && n.children && n.children.length) out.push.apply(out, cmpFlattenTree(n.children, p, depth + 1));
-    } else {
-      out.push(p);
-    }
-  });
-  return out;
-}
 async function refreshRefFiles(s, key) {
   if (!s || !s.sandbox) { _refFiles = []; return; }
   try {
-    const r = await api('/api/sandbox/tree', { session_id: state.sessions.current });
+    // 扁平文件列表最多 4 层，由后端异步遍历，不再拉整棵嵌套树
+    const r = await api('/api/sandbox/files', { session_id: state.sessions.current, depth: 4 });
     if (key !== _refFilesKey) return;           // 期间切了会话 / 换了目录，丢弃这次结果
-    _refFiles = (r && r.ok && r.tree) ? cmpFlattenTree(r.tree.children, '', 0) : [];
+    _refFiles = (r && r.ok && Array.isArray(r.files)) ? r.files : [];
   } catch (e) { _refFiles = []; }
   if (_popOpen) cmpDetect();
 }
@@ -1116,6 +1104,29 @@ function cmpShowDeepPreview(before, data, pass) {
       before: _deepPreview.before, aggressive: isAgg,
     });
   };
+  const trae = document.createElement('button');
+  trae.type = 'button'; trae.textContent = 'Trae 扩写';
+  if (isAgg) {
+    trae.disabled = true;
+    trae.title = '当前已是 Trae 扩写';
+  } else {
+    trae.title = '按 Trae 激进路线扩写为完整规格与需求清单';
+    trae.onclick = () => {
+      if (!_deepPreview) return;
+      const inp = cmpInput();
+      if (!inp || String(inp.value) !== String(_deepPreview.before)) {
+        toast('输入已变化，请重新优化');
+        cmpHideDeepPreview();
+        return;
+      }
+      cmpComposeFeedback('refine', {
+        action: 'deep', style: 'trae', prompt_version: (_deepPreview.data || {}).prompt_version,
+        pipeline: (_deepPreview.data || {}).pipeline, pass: 1,
+        input_chars: String(_deepPreview.before || '').length,
+      });
+      improveInput('trae', '', { before: _deepPreview.before, pass: 1, keepPreview: true });
+    };
+  }
   const cancel = document.createElement('button');
   cancel.type = 'button'; cancel.textContent = '取消';
   cancel.onclick = () => {
@@ -1178,7 +1189,7 @@ function cmpShowDeepPreview(before, data, pass) {
     }
     acts.appendChild(go); acts.appendChild(skip); acts.appendChild(know);
   } else {
-    acts.appendChild(apply); acts.appendChild(refine); acts.appendChild(cancel);
+    acts.appendChild(apply); acts.appendChild(refine); acts.appendChild(trae); acts.appendChild(cancel);
   }
   box.appendChild(head); box.appendChild(meta);
   if (!(isClarify && qs.length)) box.appendChild(text);

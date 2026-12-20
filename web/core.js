@@ -110,7 +110,8 @@ const state = {
   uiMode: 'solo',            // solo | ide | gal | hall
   ideTree: null,
   ideTreeSid: '',            // ideTree 属于哪个会话（切会话时缓存失效）
-  ideTreeSig: '',            // 已渲染树的签名：内容没变就不重绘
+  ideTreeCache: new Map(),   // rel -> 该目录已加载的直接子项（目录树懒加载缓存）
+  ideTreeRev: 0,             // 服务端目录树修订号（watcher 增量推送用）
   ideOpen: '',               // 当前打开的文件（沙箱内相对路径）
   ideDir: '',                // 当前选中的目录（新建时的默认父目录）
   ideClip: null,             // 文件树剪贴板：{ mode: 'copy' | 'cut', paths: [] }

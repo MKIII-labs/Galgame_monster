@@ -385,6 +385,11 @@ function notifySessionPending(sid, kind, text, at) {
 }
 function handleAutoEvent(obj) {
   if (!obj || !obj.type) return;
+  // 沙箱目录树增量变化（服务端 fs.watch 推送）：只刷新受影响的已加载目录
+  if (obj.type === 'sandbox_tree') {
+    if (typeof ideOnTreeChanged === 'function') ideOnTreeChanged(obj);
+    return;
+  }
   // 手机配对请求：桌面立刻弹确认（与手机上的 6 位校验码核对）
   if (obj.type === 'mobile_pair') {
     if (typeof showMobilePairPrompt === 'function') showMobilePairPrompt(obj);

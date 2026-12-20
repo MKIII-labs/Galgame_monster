@@ -11,7 +11,9 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { build } from "../../apps/server/src/domain/diffview.ts";
 import { OutputCollector } from "../../apps/server/src/domain/agent/exec.ts";
-import { tree } from "../../apps/server/src/domain/agent/fsApi.ts";
+import {
+  disposeTreeWatchers, flatFiles, treeDir,
+} from "../../apps/server/src/domain/agent/treeService.ts";
 import { listDir, searchFiles } from "../../apps/server/src/domain/agent/files.ts";
 import { walk } from "../../apps/server/src/domain/agent/sandbox.ts";
 import { folderRefs } from "../../apps/server/src/domain/fileref.ts";
@@ -74,7 +76,7 @@ test("diffview：正常输入保持精确行级 diff", () => {
 // ---------------- IDE 目录树预算 ----------------
 
 // 防护红线：禁止重新给 IDE 目录树加回全局 2000 / 单目录 300 之类上限，也禁止隐藏 .gm-tmp。
-test("fsApi.tree：不设条目/单目录上限，.gm-tmp 与全部子目录都完整返回", () => {
+test("treeService.treeDir：按目录懒加载不设条目/单目录上限，.gm-tmp 与全部子目录都完整返回", async () => {
   const root = mkdtempSync(join(tmpdir(), "gm-tree-full-"));
   try {
     mkdirSync(join(root, ".gm-tmp"));
@@ -90,20 +92,45 @@ test("fsApi.tree：不设条目/单目录上限，.gm-tmp 与全部子目录都�
     writeFileSync(join(root, "sibling", "keep.md"), "ok");
     writeFileSync(join(root, "root.md"), "root");
 
-    const t = tree(root);
+    const t = await treeDir(root);
     const children = (t["children"] as Array<Record<string, unknown>>) ?? [];
     const names = children.map((n) => String(n["name"]));
     expect(names).toContain(".gm-tmp");
     expect(names).toContain("root.md");
-    const tmp = children.find((n) => n["name"] === ".gm-tmp");
-    const big = children.find((n) => n["name"] === "big");
-    const sib = children.find((n) => n["name"] === "sibling");
-    expect((tmp?.["children"] as unknown[])?.length).toBe(120);
-    expect((big?.["children"] as unknown[])?.length).toBe(2100);
-    const sibKids = (sib?.["children"] as Array<Record<string, unknown>>) ?? [];
-    expect(sibKids.some((c) => c["name"] === "keep.md")).toBe(true);
+    // 根目录只返回直接子项（懒加载），子目录内容要展开时单独请求
+    expect(children.every((n) => !("children" in n))).toBe(true);
     expect(t["truncated"]).toBe(false);
+
+    const tmp = await treeDir(root, ".gm-tmp");
+    expect(((tmp["children"] as unknown[]) ?? []).length).toBe(120);
+    const big = await treeDir(root, "big");
+    expect(((big["children"] as unknown[]) ?? []).length).toBe(2100);
+    const sib = await treeDir(root, "sibling");
+    const sibKids = (sib["children"] as Array<Record<string, unknown>>) ?? [];
+    expect(sibKids.some((c) => c["name"] === "keep.md")).toBe(true);
   } finally {
+    disposeTreeWatchers(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("treeService.flatFiles：异步扁平文件列表与 depth 限制", async () => {
+  const root = mkdtempSync(join(tmpdir(), "gm-tree-flat-"));
+  try {
+    mkdirSync(join(root, ".gm-tmp"));
+    writeFileSync(join(root, ".gm-tmp", "t.txt"), "x");
+    mkdirSync(join(root, "a", "b", "c", "d", "e"), { recursive: true });
+    writeFileSync(join(root, "a", "1.txt"), "x");
+    writeFileSync(join(root, "a", "b", "c", "d", "e", "deep.txt"), "x");
+    const all = await flatFiles(root, 0);
+    expect(all).toContain(".gm-tmp/t.txt");
+    expect(all).toContain("a/1.txt");
+    expect(all).toContain("a/b/c/d/e/deep.txt");
+    const shallow = await flatFiles(root, 2);
+    expect(shallow).toContain("a/1.txt");
+    expect(shallow).not.toContain("a/b/c/d/e/deep.txt");
+  } finally {
+    disposeTreeWatchers(root);
     rmSync(root, { recursive: true, force: true });
   }
 });

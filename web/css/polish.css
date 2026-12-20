@@ -268,6 +268,8 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
   overscroll-behavior-y: contain;      /* 滚到顶/底不再把整页橡皮筋带动 */
   scroll-padding-bottom: 24px;
 }
+/* 首页空态没有滚动条：关闭两侧槽位，避免侧边栏右侧出现一条空白竖缝 */
+#chat:has(> #empty) { scrollbar-gutter: auto; }
 /* 手机用覆盖式滚动条，不要为 gutter 吃掉 20px 内容宽 */
 @media (max-width: 640px) {
   #chat { scrollbar-gutter: auto; }

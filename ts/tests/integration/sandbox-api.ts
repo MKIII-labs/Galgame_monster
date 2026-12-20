@@ -86,6 +86,66 @@ async function post(base: string, path: string, body: Dict): Promise<Dict> {
   return data;
 }
 
+/** 订阅 /api/events，等初始快照到达后执行 action，等待一条 sandbox_tree 推送。 */
+async function waitTreeEvent(base: string, action: () => void, timeoutMs = 5000): Promise<Dict | null> {
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}/api/events`, {
+    headers: { "X-Auth-Token": TOKEN }, signal: ctrl.signal,
+  });
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let triggered = false;
+  const deadline = Date.now() + timeoutMs;
+  try {
+    for (;;) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return null;
+      const timer = setTimeout(() => ctrl.abort(), remaining);
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+      clearTimeout(timer);
+      if (chunk.done) return null;
+      buf += dec.decode(chunk.value, { stream: true });
+      if (!triggered && buf.includes("session_pending_snapshot")) {
+        triggered = true;
+        action();
+      }
+      let idx = buf.indexOf("\n\n");
+      while (idx >= 0) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const line = frame.split("\n").find((l) => l.startsWith("data: "));
+        if (line) {
+          try {
+            const obj = JSON.parse(line.slice(6)) as Dict;
+            if (obj["type"] === "sandbox_tree") return obj;
+          } catch {
+            /* ignore */
+          }
+        }
+        idx = buf.indexOf("\n\n");
+      }
+    }
+  } finally {
+    try {
+      ctrl.abort();
+    } catch {
+      /* ignore */
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const port = await waitPort();
   const base = `http://127.0.0.1:${port}`;
@@ -100,6 +160,20 @@ async function main(): Promise<void> {
   const names = ((tree["children"] ?? []) as Dict[]).map((x) => x["name"]);
   check("tree 返回目录结构", tr["ok"] === true && names.includes("a.txt") && names.includes("sub"),
     JSON.stringify(names));
+  check("tree 是懒加载（子目录不内嵌 children）",
+    ((tree["children"] ?? []) as Dict[]).every((x) => !("children" in x)), JSON.stringify(tree));
+  check("tree 返回修订号", typeof tr["rev"] === "number", JSON.stringify(tr["rev"]));
+  const trSub = await post(base, "/api/sandbox/tree", { path: "sub" });
+  const subTree = (trSub["tree"] ?? {}) as Dict;
+  const subNames = ((subTree["children"] ?? []) as Dict[]).map((x) => x["name"]);
+  check("tree 支持按目录懒加载", trSub["ok"] === true && subTree["path"] === "sub"
+    && subNames.includes("b.md"), JSON.stringify(trSub));
+  const trBad = await post(base, "/api/sandbox/tree", { path: "../" });
+  check("tree 越界路径报错", trBad["ok"] === false, JSON.stringify(trBad));
+  const fl = await post(base, "/api/sandbox/files", {});
+  const flFiles = (fl["files"] ?? []) as string[];
+  check("files 返回扁平文件列表", fl["ok"] === true && flFiles.includes("a.txt")
+    && flFiles.includes("sub/b.md"), JSON.stringify(fl));
 
   const file = await post(base, "/api/sandbox/file", { path: "a.txt" });
   check("读取文本", file["ok"] === true && file["text"] === "hello\nworld\n"
@@ -275,6 +349,19 @@ async function main(): Promise<void> {
 
   const noSess = await post(base, "/api/sandbox/tree", { session_id: "nope" });
   check("会话不存在 404", noSess["__status"] === 404, JSON.stringify(noSess));
+
+  // ---- watcher：外部创建文件后推送 sandbox_tree 事件，并失效受影响目录缓存 ----
+  const ev = await waitTreeEvent(base, () => {
+    writeFileSync(resolve(sandbox, "watched.txt"), "watch\n", "utf8");
+  });
+  check("watcher 推送 sandbox_tree 事件", !!ev && ev["root"] === sandbox
+    && Array.isArray(ev["dirs"]) && (ev["dirs"] as string[]).includes("")
+    && Array.isArray(ev["changed"]) && (ev["changed"] as string[]).includes("watched.txt"),
+  JSON.stringify(ev));
+  const trWatch = await post(base, "/api/sandbox/tree", {});
+  const watchNames = ((trWatch["tree"] as Dict)["children"] as Dict[]).map((x) => x["name"]);
+  check("watcher 事件后目录树缓存已失效", watchNames.includes("watched.txt"),
+    JSON.stringify(watchNames));
 
   if (failures.length) {
     console.log("FAIL sandbox-api");

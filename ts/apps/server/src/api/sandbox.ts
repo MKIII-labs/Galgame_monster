@@ -12,8 +12,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
-  copyEntry, deleteEntry, ensureEntry, imageMime, invalidateTree, moveEntry, openInVscode,
-  readBytes, readText, renameEntry, revealEntry, revertHunks, tree, writeText,
+  copyEntry, deleteEntry, ensureEntry, flatFiles, imageMime, invalidateTree, moveEntry,
+  openInVscode, readBytes, readText, renameEntry, revealEntry, revertHunks, treeDir, treeRev,
+  writeText,
 } from "../domain/agent/fsApi.ts";
 import { isDirectory, resolvePath } from "../domain/agent/sandbox.ts";
 import { runReadTool } from "../domain/agent/runTool.ts";
@@ -78,7 +79,20 @@ route("/api/sandbox/tree")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse({ ok: true, tree: tree(g.sandbox) }, 200, h.req);
+    // 懒加载：只返回 path 指向目录的直接子项（不传 path 即沙箱根）
+    const t = await treeDir(g.sandbox, body["path"]);
+    return jsonResponse({ ok: true, tree: t, rev: treeRev(g.sandbox) }, 200, h.req);
+  } catch (e) {
+    return bad(e);
+  }
+});
+route("/api/sandbox/files")(async (h) => {
+  const body = await h.body();
+  const g = guard(body);
+  if (g instanceof Response) return g;
+  try {
+    const files = await flatFiles(g.sandbox, body["depth"]);
+    return jsonResponse({ ok: true, files, rev: treeRev(g.sandbox) }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -136,6 +150,7 @@ route("/api/sandbox/new")(async (h) => {
   if (g instanceof Response) return g;
   try {
     ensureEntry(g.sandbox, body["path"], Boolean(body["dir"]));
+    invalidateTree(g.sandbox);
     return jsonResponse({ ok: true }, 200, h.req);
   } catch (e) {
     return bad(e);
@@ -147,6 +162,7 @@ route("/api/sandbox/rename")(async (h) => {
   if (g instanceof Response) return g;
   try {
     renameEntry(g.sandbox, body["path"], body["name"]);
+    invalidateTree(g.sandbox);
     return jsonResponse({ ok: true }, 200, h.req);
   } catch (e) {
     return bad(e);
@@ -158,6 +174,7 @@ route("/api/sandbox/delete")(async (h) => {
   if (g instanceof Response) return g;
   try {
     deleteEntry(g.sandbox, body["path"], Boolean(body["recursive"]));
+    invalidateTree(g.sandbox);
     return jsonResponse({ ok: true }, 200, h.req);
   } catch (e) {
     return bad(e);
