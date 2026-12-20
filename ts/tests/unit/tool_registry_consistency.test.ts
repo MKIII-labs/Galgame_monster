@@ -56,3 +56,27 @@ test("dedupe 保留第一份定义并跳过重复", () => {
   expect(out.length).toBe(2);
   expect((out[0]["function"] as Dict)["description"]).toBe("a");
 });
+
+test("Agent 计划 / 验收总开关关闭时隐藏对应工具 schema", () => {
+  const base = names(agentToolSchemas({}));
+  expect(base).toContain("update_plan");
+  expect(base).toContain("plan_patch");
+  expect(base).toContain("acceptance");
+
+  const noPlan = names(agentToolSchemas({ agent_plan_enabled: false }));
+  expect(noPlan).not.toContain("update_plan");
+  expect(noPlan).not.toContain("plan_patch");
+  expect(noPlan).toContain("acceptance");
+
+  const noAcceptance = names(agentToolSchemas({ agent_acceptance_enabled: false }));
+  expect(noAcceptance).not.toContain("acceptance");
+  expect(noAcceptance).toContain("update_plan");
+  expect(noAcceptance).toContain("plan_patch");
+
+  const neither = names(agentToolSchemas({
+    agent_plan_enabled: false, agent_acceptance_enabled: false,
+  }));
+  expect(neither).not.toContain("update_plan");
+  expect(neither).not.toContain("acceptance");
+  expect(neither).toContain("finish");
+});

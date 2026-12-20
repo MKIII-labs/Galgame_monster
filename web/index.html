@@ -1498,6 +1498,16 @@
                 <button class="continue-opt" type="button" data-continue="-1" data-tip="无上限：一直推到任务做完或达到「单轮最多调用轮次」；连续 3 次续跑都没执行工具会自动停">无上限</button>
               </div>
             </div>
+            <div class="cap-flows" role="group" aria-label="Agent 流程开关" data-search="agent 计划 验收 开关">
+              <label class="cap-flow-row" data-tip="Agent 计划：开启时自动规划并在动手前先建计划卡；关闭后不规划、不强制建计划">
+                <span class="cap-flow-text"><b>Agent 计划</b><i id="cap-plan-sub">已开启</i></span>
+                <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
+              </label>
+              <label class="cap-flow-row" data-tip="Agent 验收：开启时定义 / 检查验收项，并在收尾前跑独立验收子代理；关闭后直接收尾">
+                <span class="cap-flow-text"><b>Agent 验收</b><i id="cap-accept-sub">已开启</i></span>
+                <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
+              </label>
+            </div>
             <div class="cap-hint" id="cap-hint" aria-live="polite">点按卡片切换；带箭头的可展开设置</div>
             </div><!-- /#cap-tray -->
             <button id="btn-ref-note" class="pill hidden"

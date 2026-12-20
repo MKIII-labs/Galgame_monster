@@ -273,6 +273,10 @@ interface FullAgentOptions {
   compact?: boolean;
   /** 原生模式下本轮不下发的工具名；null = 全挂。 */
   hidden?: Set<string> | null;
+  /** Agent 计划总开关（update_plan / plan_patch / 计划纪律）；默认开启。 */
+  planOn?: boolean;
+  /** Agent 验收总开关（acceptance 工具）；默认开启。 */
+  acceptanceOn?: boolean;
 }
 
 /** 完整的「文件 Agent」说明（仅在已开启 Agent 且设置了沙箱时使用）。 */
@@ -280,6 +284,8 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
   const includeTree = opts.includeTree !== false;
   const compact = Boolean(opts.compact);
   const hidden = compact ? (opts.hidden ?? null) : null;
+  const planOn = opts.planOn !== false;
+  const acceptanceOn = opts.acceptanceOn !== false;
   const intro = "你现在可以在上面这个沙箱目录内**自主读写文件**来完成用户的任务。"
     + "路径优先用**沙箱内的相对路径**（如 src/main.py，推荐）；"
     + "沙箱内的绝对路径也可以。"
@@ -308,7 +314,11 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
       ["代码", ["lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
         "lsp_symbols", "lsp_rename", "check_code"]],
       ["Git", ["git_status", "git_diff", "git_log"]],
-      ["计划与收尾", ["update_plan", "plan_patch", "acceptance", "finish"]],
+      ["计划与收尾", [
+        ...(planOn ? ["update_plan", "plan_patch"] : []),
+        ...(acceptanceOn ? ["acceptance"] : []),
+        "finish",
+      ]],
       ["子代理", ["explore", "explore_followup", "explore_status", "explore_result",
         "explore_cancel", "delegate"]],
       ["联网与发布", ["web_search", "fetch_url", "research_note", "deploy_site",
@@ -322,7 +332,9 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
     try {
       const listed = new Set(cats.flatMap(([, names]) => names));
       const extra = catalogTools(loadConfig())
-        .filter((t) => !listed.has(t.name) && !hidden?.has(t.name));
+        .filter((t) => !listed.has(t.name) && !hidden?.has(t.name)
+          && (planOn || (t.name !== "update_plan" && t.name !== "plan_patch"))
+          && (acceptanceOn || t.name !== "acceptance"));
       const other = cats.find(([label]) => label === "其他");
       if (other) other[1].push(...extra.map((t) => t.name));
     } catch {
@@ -506,7 +518,7 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
       + "when/until 支持 == != > < >= <= contains && || !；step 内可用 {{item}} / {{index}}；"
       + "产物用 {{id.output}} 引用；每步落盘，中断后 workflow_resume 续跑；"
       + "写文件 / 命令仍按当前审批档位询问用户。3 步以上且有前后依赖时优先用它，"
-      + "轻量计划仍用 update_plan",
+      + (planOn ? "轻量计划仍用 update_plan" : "简单任务直接在正文里说明步骤即可"),
       "- workflow_status {id} / workflow_resume {id} / workflow_cancel {id}  "
       + "查看节点输出 / 从断点继续 / 取消工作流",
       "- run_script   {code, timeout?}  **仅**用于循环 / 条件分支 / 复杂计算的批量编排："
@@ -538,6 +550,12 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
     } catch {
       /* 目录生成失败时保留手写清单 */
     }
+  }
+  if (!planOn) {
+    toolsBlock = toolsBlock.filter((line) => !/^- (?:update_plan|plan_patch)\b/.test(line));
+  }
+  if (!acceptanceOn) {
+    toolsBlock = toolsBlock.filter((line) => !/^- acceptance\b/.test(line));
   }
   const lines: string[] = [
     `## 文件 Agent（沙箱：${sandbox}）`,
@@ -1362,6 +1380,10 @@ interface BuildAgentPromptOptions {
   computerOn?: boolean;
   /** 原生模式下本轮不下发的工具名；null / 缺省 = 全挂。 */
   hidden?: Set<string> | null;
+  /** Agent 计划总开关（关闭时提示词里不再出现计划纪律 / 计划工具）；默认开启。 */
+  planOn?: boolean;
+  /** Agent 验收总开关（关闭时提示词里不再出现 acceptance 工具）；默认开启。 */
+  acceptanceOn?: boolean;
 }
 
 function messageCount(s: Dict): number {
@@ -1397,6 +1419,8 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
   const hidden = nativeTools ? (opts.hidden ?? null) : null;
   const searchReady = Boolean(opts.searchReady);
   const compOn = Boolean(opts.computerOn);
+  const planOn = opts.planOn !== false;
+  const acceptanceOn = opts.acceptanceOn !== false;
   const agentOn = Boolean(s["agent_enabled"]);
   const sandbox = cleanSandbox(s["sandbox"]);
   // 只读：Agent 与沙箱恰好有一个（Agent 开 + 未选目录 / Agent 关 + 已选目录）
@@ -1409,6 +1433,8 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
       includeTree: false,
       compact: nativeTools,
       hidden,
+      planOn,
+      acceptanceOn,
     }), ASK_PROMPT];
   } else if (agentOn) {
     parts = [ASK_PROMPT
@@ -1433,7 +1459,7 @@ export function buildAgentPrompt(s: Dict, opts: BuildAgentPromptOptions = {}): s
   parts.push(REMINDER_PROMPT);
   // 执行计划工具只在 Agent 模式挂载。
   if (agentOn) {
-    parts.push(PLAN_PROMPT);
+    if (planOn) parts.push(PLAN_PROMPT);
     parts.push(FINISH_PROMPT);
     parts.push(OUTPUT_STYLE_PROMPT);
     parts.push(nativeTools ? RESEARCH_PROMPT_SHORT : RESEARCH_PROMPT);

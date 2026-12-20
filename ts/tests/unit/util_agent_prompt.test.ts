@@ -238,6 +238,24 @@ describe("buildAgentPrompt", () => {
     expect(out).not.toContain("```tool");
   });
 
+  test("Agent 计划 / 验收总开关关闭时，提示词与工具清单一起收起", () => {
+    const native = buildAgentPrompt({ agent_enabled: true, sandbox: box }, {
+      nativeTools: true, planOn: false, acceptanceOn: false,
+    });
+    expect(native).not.toContain("update_plan");
+    expect(native).not.toContain("plan_patch");
+    expect(native).not.toContain("## 执行计划");
+    expect(native).not.toContain("acceptance");
+
+    const text = buildAgentPrompt({ agent_enabled: true, sandbox: box }, {
+      planOn: false, acceptanceOn: false,
+    });
+    expect(text).not.toContain("- update_plan");
+    expect(text).not.toContain("- plan_patch");
+    expect(text).not.toContain("- acceptance");
+    expect(text).not.toContain("## 执行计划");
+  });
+
   test("提示词与 TS schema 同口径：不出现 meta 工具名与 tool_search", () => {
     const out = buildAgentPrompt({ agent_enabled: true, sandbox: box }, { nativeTools: true });
     expect(out).not.toContain("read(action=");

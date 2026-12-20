@@ -425,6 +425,23 @@ function syncAgentUI() {
   });
   const contSub = $('#cap-continue-sub');
   if (contSub) contSub.textContent = acv === 0 ? '关闭' : '无上限';
+  // Agent 计划 / 验收：能力浮层里的总开关（新键默认开启，关闭后连提示词与工具一起收起）
+  const planOn = (state.config || {}).agent_plan_enabled !== false;
+  const acceptOn = (state.config || {}).agent_acceptance_enabled !== false;
+  const planToggle = $('#cap-plan-toggle');
+  if (planToggle) {
+    planToggle.checked = planOn;
+    planToggle.onchange = () => setAgentFlowToggle('agent_plan_enabled', planToggle.checked);
+  }
+  const planSub = $('#cap-plan-sub');
+  if (planSub) planSub.textContent = planOn ? '自动规划 · 计划卡' : '已关闭';
+  const acceptToggle = $('#cap-accept-toggle');
+  if (acceptToggle) {
+    acceptToggle.checked = acceptOn;
+    acceptToggle.onchange = () => setAgentFlowToggle('agent_acceptance_enabled', acceptToggle.checked);
+  }
+  const acceptSub = $('#cap-accept-sub');
+  if (acceptSub) acceptSub.textContent = acceptOn ? '验收项 · 复核子代理' : '已关闭';
 }
 
 /* 自动续跑：模型想收尾但任务没做完时，由后端自动推它继续。
@@ -439,6 +456,18 @@ async function setAutoContinue(n) {
   state.config = cfg;
   syncAgentUI();
   capFlash(v === 0 ? '已关闭自动续跑' : '自动续跑：无上限');
+}
+
+/* Agent 计划 / 验收总开关：全局配置，立即写盘，下一轮对话生效。 */
+async function setAgentFlowToggle(key, on) {
+  const patch = { [key]: !!on };
+  try {
+    await api('/api/config', patch);
+  } catch (e) { toast('设置失败：' + e); syncAgentUI(); return; }
+  state.config = Object.assign({}, state.config || {}, patch);
+  syncAgentUI();
+  if (key === 'agent_plan_enabled') capFlash(on ? 'Agent 计划已开启' : 'Agent 计划已关闭');
+  else capFlash(on ? 'Agent 验收已开启' : 'Agent 验收已关闭');
 }
 
 /* 能力开关的结果显示在「能力」浮层标题右侧，不再弹底部黑色 toast。 */

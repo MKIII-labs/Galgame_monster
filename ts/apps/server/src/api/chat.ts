@@ -1108,6 +1108,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
         nativeTools: nativeAllowed,
         computerOn: cfg["computer_enabled"] === true,
         hidden: initialHidden,
+        planOn: cfg["agent_plan_enabled"] !== false,
+        acceptanceOn: cfg["agent_acceptance_enabled"] !== false,
       });
     } catch (e) {
       console.log(`[工具提示] 生成失败：${(e as Error).message}`);
@@ -1963,7 +1965,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 本轮验收子代理的结构化报告（落库到 assistant.acceptance_reviews，历史回显独立复核卡）。
   const reviewReports: Dict[] = [];
   const reviewMax = Math.max(1, intOf(cfg["agent_acceptance_max_reviews"], 2));
-  const reviewOn = cfg["agent_acceptance_review"] !== false;
+  const planOn = cfg["agent_plan_enabled"] !== false;
+  const acceptanceOn = cfg["agent_acceptance_enabled"] !== false;
+  const reviewOn = acceptanceOn && cfg["agent_acceptance_review"] !== false;
   let finishBodyNudged = 0;
   let finishSummary = "";
   let finishDetails = "";
@@ -2010,12 +2014,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
   turnBegin(sid);        // 整轮检查点：本轮写操作的 token 都记在这里
 
   // ---- 计划审批：第一份计划出现后先暂停，等用户批准 / 提意见 / 改步骤 ----
-  let planApproved = !agentOn;
+  let planApproved = !agentOn || !planOn;
   let apprReviewSeen: unknown = null;
 
   // 跨轮继承：用户说「继续 / 接着 / 下一步」时，把上一版计划装回来，
   // 这样 plan_patch 才能继续改同一份计划（否则每轮都从零重发整份）。
-  if (agentOn) {
+  if (agentOn && planOn) {
     const prev = latestPlan(row);
     if (prev && planPendingLine(prev) && planCanInherit(content, cont)) {
       planState = prev;
@@ -2077,7 +2081,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
 
   /** 计划审批闸门：返回要回灌给模型的一段话；空串表示不拦。 */
   const planReviewGate = async (): Promise<string> => {
-    if (planApproved || !planState) return "";
+    if (!planOn || planApproved || !planState) return "";
     const steps = Array.isArray(planState["steps"]) ? (planState["steps"] as unknown[]) : [];
     if (!steps.length) return "";
     if (cfg["agent_plan_review"] === false) {
@@ -2186,7 +2190,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     ? 240 : Math.trunc(Number(rawFoldChars)) || 0;
 
   // 自动规划：像任务的第一轮先让 planner 出草案注入上下文（只读，不动手）
-  if (agentOn && sandbox && cfg["agent_auto_plan"] !== false
+  if (agentOn && planOn && sandbox && cfg["agent_auto_plan"] !== false
       && cfg["agent_explore_enabled"] !== false && planWorthy(content)) {
     try {
       const res = await runAgent("planner", planPrompt(content), {
@@ -2307,7 +2311,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const memHint = memoryOrganizeHint(rounds + 1, nodes, edges, memSoft, memEvery);
       if (memHint) hints.push(memHint);
 
-      if (agentOn && planState) {
+      if (agentOn && planOn && planState) {
         // 新完成的里程碑只提示一次
         const doneNow = planDoneMilestones(planState);
         let milestoneDone = "";
@@ -2317,11 +2321,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
           milestoneDone = doneNow[newDone[0]] ?? "";
         }
         // 计划 ↔ 验收联动：步骤标了 done、但挂的验收项还没通过 → 立刻摆出差距
-        const crit = acceptanceCriteria(row, acceptanceScope(planState));
-        const accHint = planAcceptHint(planAcceptGaps(planState, crit));
-        if (accHint && accHint !== acceptHintSeen) {
-          acceptHintSeen = accHint;
-          hints.push(accHint);
+        if (acceptanceOn) {
+          const crit = acceptanceCriteria(row, acceptanceScope(planState));
+          const accHint = planAcceptHint(planAcceptGaps(planState, crit));
+          if (accHint && accHint !== acceptHintSeen) {
+            acceptHintSeen = accHint;
+            hints.push(accHint);
+          }
         }
         const sync = planSyncHint(planState, lastVisible);
         if (sync && sync !== syncHintSeen) {
@@ -2772,7 +2778,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         continue;
       }
       // 验收提醒（每个回合最多一次；不阻塞）
-      if (agentOn && !nudgedAcceptance && !stop.isSet()) {
+      if (agentOn && acceptanceOn && !nudgedAcceptance && !stop.isSet()) {
         const crit = acceptanceCriteria(row, acceptanceScope(planState));
         const pending = crit.filter((c) => c["status"] !== "passed");
         if (crit.length && pending.length) {
@@ -2819,7 +2825,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (stop.isSet()) break;
 
     // 计划闸门：需要动手的任务先建计划再执行第一批工具（阻断一次，避免打转）
-    if (agentOn && !planState && !nudgedPlanGate && needsPlanGate(calls, agentOn)) {
+    if (agentOn && planOn && !planState && !nudgedPlanGate && needsPlanGate(calls, agentOn)) {
       nudgedPlanGate = true;
       rounds += 1;
       if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
@@ -3156,6 +3162,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       // 计划工具：只回灌结果 + 推 plan 卡，不进工具时间线（与 Python 一致）
       if (name === "update_plan" || name === "plan_patch") {
+        if (!planOn) {
+          results.push(`【${name}】Agent 计划已关闭：本轮不建计划，直接继续完成任务。`);
+          continue;
+        }
         let okText: string;
         if (name === "plan_patch") {
           const prevRevN = ((planState?.["done_when_rev"] as unknown[]) ?? []).length;
@@ -3220,6 +3230,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       // 验收契约：定义 / 执行 / 记录 / 查看（不进普通工具时间线之外的处理）
       if (name === "acceptance") {
+        if (!acceptanceOn) {
+          results.push("【acceptance】Agent 验收已关闭。");
+          continue;
+        }
         emit({ type: "tool", name, args: cargs });
         const [atext, achanged] = await acceptanceHandle(row, cargs, {
           sandbox, agentOn, scope: acceptanceScope(planState),

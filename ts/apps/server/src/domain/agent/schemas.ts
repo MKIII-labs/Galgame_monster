@@ -605,9 +605,14 @@ export function agentToolSchemas(
 ): Dict[] {
   const lspOn = cfg["lsp_enabled"] !== false;
   const workflowOn = cfg["workflow_enabled"] !== false;
+  const planOn = cfg["agent_plan_enabled"] !== false;
+  const acceptanceOn = cfg["agent_acceptance_enabled"] !== false;
   return [
     ...readToolSchemas(), ...writeToolSchemas(), ...runToolSchemas(),
-    ...gitToolSchemas(), ...planToolSchemas(), reminderSchema(), askUserSchema(), acceptanceSchema(),
+    ...gitToolSchemas(),
+    ...(planOn ? planToolSchemas() : []),
+    reminderSchema(), askUserSchema(),
+    ...(acceptanceOn ? [acceptanceSchema()] : []),
     ...extraToolSchemas(cfg, opts),
     ...capabilityToolSchemas(),
     finishSchema(false),
@@ -616,6 +621,8 @@ export function agentToolSchemas(
     if (!lspOn && name.startsWith("lsp_")) return false;
     if (!workflowOn && (name === "run_workflow" || name.startsWith("workflow_"))) return false;
     if (!workflowOn && name === "run_workflow_script") return false;
+    if (!planOn && (name === "update_plan" || name === "plan_patch")) return false;
+    if (!acceptanceOn && name === "acceptance") return false;
     return true;
   });
 }
