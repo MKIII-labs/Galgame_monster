@@ -2388,8 +2388,8 @@ body.has-run-sheet #main { view-transition-name: none; }
   color: var(--proc-ink-3); white-space: nowrap; cursor: pointer;
 }
 .run-phases .run-change:hover { color: var(--proc-ink); text-decoration: underline; }
-.run-phases .run-change + .phase-summary { margin-left: 0; padding-left: 8px; }
-.run-phases .phase-summary + .phase-summary { margin-left: 0; padding-left: 8px; }
+.run-phases .run-change + .phase-summary { margin-left: 8px; padding-left: 0; }
+.run-phases .phase-summary + .phase-summary { margin-left: 8px; padding-left: 0; }
 /* 复核摘要：绿色小徽标（复核 4/4 通过），未通过时红色 */
 .run-phases .phase-summary.review-summary {
   padding: 1px 7px;
@@ -2404,17 +2404,7 @@ body.has-run-sheet #main { view-transition-name: none; }
   color: var(--danger);
 }
 
-/* L3 证据与产物：尾部固定聚合区，在操作条 / 用量行之上 */
-.content-wrap > .run-evidence {
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 10px 0 2px;
-}
-.content-wrap > .run-evidence:empty { display: none; }
-.content-wrap > .run-evidence > .review-card,
-.content-wrap > .run-evidence > .files-changed,
-.content-wrap > .run-evidence > .sources,
-.content-wrap > .run-evidence > .think { margin: 0; }
-.content-wrap > .run-evidence > .mem-chip { align-self: flex-start; }
+/* L3 证据与产物：已由 Run Footer 的 C 区承载（样式见 css/run-footer.css） */
 
 /* 交互卡（提问 / 审批 / 计划审批）：置顶、默认展开、不进入过程 */
 .content-wrap > .interaction-pin {

@@ -1365,21 +1365,40 @@ function rowChangeInfo(row, meta) {
 function jumpToRunEvidence(row) {
   const wrap = row && row._wrap;
   if (!wrap) return;
-  const rowCard = wrap.querySelector('.run-evidence .files-changed');
-  const review = wrap.querySelector('.run-evidence .review-card');
-  const box = wrap.querySelector('.run-evidence');
-  const card = rowCard || review || box;
-  if (!card) return;
-  let collapsed = false;
-  if (card.classList.contains('files-changed') && card.classList.contains('collapsed')) {
-    const head = card.querySelector('.fc-head');
-    if (head) { head.click(); collapsed = true; }
-  } else if (card.classList.contains('review-card') && card.classList.contains('collapsed')) {
-    const head = card.querySelector('.review-head');
-    if (head) { head.click(); collapsed = true; }
+  const footer = wrap.querySelector('.run-footer');
+  const details = wrap.querySelector('.run-footer .rf-evidence');
+  const rowCard = wrap.querySelector('.run-footer .files-changed');
+  const review = wrap.querySelector('.run-footer .review-card');
+  if (!footer) return;
+  // 改动文件在 C 区折叠体里：先展开证据区
+  if (rowCard && details && details.hidden === false) details.open = true;
+  if (rowCard) {
+    let collapsed = false;
+    if (rowCard.classList.contains('collapsed')) {
+      const head = rowCard.querySelector('.fc-head');
+      if (head) { head.click(); collapsed = true; }
+    }
+    if (collapsed) setTimeout(() => centerInScrollers(rowCard), 200);
+    else centerInScrollers(rowCard);
+    return;
   }
-  if (collapsed) setTimeout(() => centerInScrollers(card), 200);
-  else centerInScrollers(card);
+  // 复核卡：未通过时在 B 区详情里，先展开复核详情；通过时在 C 区，先展开证据区
+  if (review) {
+    if (details && review.closest('.rf-evidence')) details.open = true;
+    if (review.closest('.rf-attention')) {
+      row._rfBOpen = true;
+      if (typeof refreshRunFooter === 'function') refreshRunFooter(row);
+    }
+    let collapsed = false;
+    if (review.classList.contains('collapsed')) {
+      const head = review.querySelector('.review-head');
+      if (head) { head.click(); collapsed = true; }
+    }
+    if (collapsed) setTimeout(() => centerInScrollers(review), 200);
+    else centerInScrollers(review);
+    return;
+  }
+  centerInScrollers(footer);
 }
 
 function renderRunChangeSummary(fold, row, meta) {

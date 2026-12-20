@@ -59,7 +59,7 @@ async function streamChat(extra, resume, attach, opts) {
       // 极端情况（行被别处重排过）：新建一段正文再接流，别把输出写进死节点
       keep = document.createElement('div');
       keep.className = 'content';
-      const anchor = row._wrap.querySelector('.msg-actions, .live-bar, .end-note');
+      const anchor = row._wrap.querySelector(':scope > .run-footer, :scope > .msg-actions, :scope > .live-bar, :scope > .end-note');
       row._wrap.insertBefore(keep, anchor || null);
     }
     row._secs = [keep];
@@ -71,6 +71,12 @@ async function streamChat(extra, resume, attach, opts) {
     const oldBar = row._wrap.querySelector('.msg-actions');
     if (oldBar) oldBar.remove();                  // 移除旧操作条，流结束后统一重建
     row._usageEl = row._usageEl || row._wrap.querySelector('.usage-line') || null;
+    // 续写 / 断点继续期间先收起上一轮的收尾区，结束时再按新结果重建
+    row._wrap.classList.add('rf-streaming');
+    row._endReason = null;
+    row._finishData = null;
+    row._rfBOpen = false;
+    row._rfUsageOpen = false;
   } else {
     row = appendAi('', '', undefined);
     // 接管后台续写：新行先把上一轮的计划继承过来，进度不必等模型下次 update_plan
@@ -79,6 +85,8 @@ async function streamChat(extra, resume, attach, opts) {
   // 标记「这是尚未落库的实时行」：断流后回放接管时靠它撤掉旧行，
   // 否则同一轮会出现「半截实时行 + 从头回放的新行」两份。
   if (row) row.dataset.live = '1';
+  // 流式期间不展示上一轮 / 未完成的收尾区，结束后由 stream 收尾重建
+  if (row && row._wrap) row._wrap.classList.add('rf-streaming');
   // 本轮验收报告：实时作为时间线节点挂进 flow，收尾重排后据此重新挂回。
   if (row) row._acceptanceReports = [];
   // 把这一轮**整条消息**装进 host：切走时 #chat 会被重建，host 只是离开文档，节点与事件都还在。
@@ -1233,9 +1241,12 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'usage') {
           row._usageData = obj.usage;
           if (!row._usageEl) {
-            row._usageEl = document.createElement('div');
-            row._usageEl.className = 'usage-line';
-            row._wrap.appendChild(row._usageEl);
+            row._usageEl = (typeof ensureUsageEl === 'function') ? ensureUsageEl(row) : null;
+            if (!row._usageEl) {
+              row._usageEl = document.createElement('div');
+              row._usageEl.className = 'usage-line';
+            }
+            if (!row._usageEl.parentNode) row._wrap.appendChild(row._usageEl);
           }
           setUsage(row._usageEl, obj.usage, row._doneAt,
                    usageCalls({ timing: row._timing || {} }), row._timing || null);
@@ -1805,9 +1816,12 @@ async function streamChat(extra, resume, attach, opts) {
             // 没有 usage（例如本轮没产出 token）时也要显示「完成耗时」：只建一行即可
             if (!row._usageEl && (row._usageData
                 || (timingNow && Number(timingNow.total_ms) > 0))) {
-              row._usageEl = document.createElement('div');
-              row._usageEl.className = 'usage-line';
-              row._wrap.appendChild(row._usageEl);
+              row._usageEl = (typeof ensureUsageEl === 'function') ? ensureUsageEl(row) : null;
+              if (!row._usageEl) {
+                row._usageEl = document.createElement('div');
+                row._usageEl.className = 'usage-line';
+              }
+              if (!row._usageEl.parentNode) row._wrap.appendChild(row._usageEl);
             }
             if (row._usageEl && (row._usageData || timingNow)) {
               // 输出完成时间 + 完成耗时挂在缓存命中后面：排查「这轮什么时候结束 / 花了多久」
@@ -2066,6 +2080,7 @@ async function streamChat(extra, resume, attach, opts) {
         try { renderAnswerTldr(row, doneRunMeta || row._runMeta, endReason || null); } catch (e) { /* 摘要失败不影响正文 */ }
       }
       if (!bg) {
+        if (memNote) row._memory = memNote;
         const ev = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(row) : null;
         if (sourcesBox) {
           if (ev) ev.appendChild(sourcesBox);
@@ -2102,19 +2117,24 @@ async function streamChat(extra, resume, attach, opts) {
     // 系统提醒统一摆到正文之后、操作条之前：收尾重排会把正文段追加到 _wrap 末尾，
     // 流式期间插入的位置会被顶到正文上面。
     if (row._warnNotes && row._warnNotes.length) {
-      const acts = row._wrap.querySelector('.msg-actions');
+      const anchor = row._wrap.querySelector(
+        ':scope > .run-footer, :scope > .msg-actions, :scope > .live-bar, :scope > .end-note, :scope > .usage-line');
       row._warnNotes.forEach((n) => {
-        if (acts) row._wrap.insertBefore(n, acts); else row._wrap.appendChild(n);
+        if (anchor) row._wrap.insertBefore(n, anchor); else row._wrap.appendChild(n);
       });
     }
-    // 中断原因放在这条消息的最末尾
-    if (!bg && endReason
-        && typeof buildEndNote === 'function' && row._wrap) {
-      row._wrap.appendChild(buildEndNote(
-        endReason, typeof idx === 'number' ? idx : undefined));
+    // 中断原因 / 完成声明统一并入 Run Footer 的结果与待确认区
+    if (!bg && endReason && row._wrap) {
+      if (typeof applyRunEndReason === 'function') {
+        applyRunEndReason(row, endReason, typeof idx === 'number' ? idx : undefined);
+      } else if (typeof buildEndNote === 'function') {
+        row._wrap.appendChild(buildEndNote(
+          endReason, typeof idx === 'number' ? idx : undefined));
+      }
     }
     // 文件改动声明：正文 / 过程折叠 / 操作条都落位之后再摆一次，保持在操作条上方
     if (!bg && typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
+    if (row._wrap) row._wrap.classList.remove('rf-streaming');
     if (!bg && typeof placeRunEvidence === 'function') placeRunEvidence(row);
     // 停止 / 断流时收不到 done：本轮已经写过的文件也要结算进审阅队列，
     // 否则 pending 留到下一轮，会和同一文件的下一次写入合并成一条（baseToken 串轮）。

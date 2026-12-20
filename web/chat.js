@@ -2033,6 +2033,7 @@ function buildActions(row, getText, index, role) {
     }
     mk('trash', '删除', () => deleteMessage(index)).classList.add('act-danger');
   }
+  if (role === 'ai') return installFooterActionLayout(row, bar, list);
   bar.appendChild(list);
   // 触屏：默认只露一个「更多」，点开再展开整组操作；桌面由 CSS 隐藏这个入口。
   const more = document.createElement('button');
@@ -2053,15 +2054,98 @@ function buildActions(row, getText, index, role) {
   return bar;
 }
 
-/** 触屏消息操作：关闭其它已展开的操作组（except 传入当前行）。 */
+/* AI 回复的操作条：复制 / 分享常显，其余低频动作收进「更多」菜单。
+   仍保留 .msg-actions 容器，上下文圆环 dock 继续按旧逻辑挂在同一行右侧。 */
+function installFooterActionLayout(row, bar, list) {
+  bar.classList.add('rf-action-bar');
+  const prim = document.createElement('div');
+  prim.className = 'rf-act-primary';
+  const moreWrap = document.createElement('div');
+  moreWrap.className = 'rf-more-wrap';
+  const moreBtn = document.createElement('button');
+  moreBtn.type = 'button';
+  moreBtn.className = 'rf-more-btn tip';
+  moreBtn.dataset.tip = '更多操作';
+  moreBtn.title = '更多操作';
+  moreBtn.setAttribute('aria-label', '更多操作');
+  moreBtn.setAttribute('aria-haspopup', 'menu');
+  moreBtn.setAttribute('aria-expanded', 'false');
+  moreBtn.innerHTML = icon('more');
+  const menu = document.createElement('div');
+  menu.className = 'rf-more-menu hidden';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', '更多操作');
+  let hasMenuItem = false;
+  Array.from(list.children).forEach((btn) => {
+    if (!btn || !btn.classList || !btn.classList.contains('msg-act')) return;
+    const label = String(btn.dataset.tip || btn.getAttribute('aria-label') || '');
+    if (label && !btn.title) btn.title = label;
+    if (label === '复制') {
+      const sp = document.createElement('span');
+      sp.className = 'rf-act-label';
+      sp.textContent = '复制';
+      btn.appendChild(sp);
+    } else if (label === '分享') {
+      btn.classList.add('rf-icon-only');
+    }
+    if (label === '复制' || label === '分享') {
+      prim.appendChild(btn);
+      return;
+    }
+    const sp = document.createElement('span');
+    sp.className = 'rf-menu-label';
+    sp.textContent = label || '操作';
+    btn.appendChild(sp);
+    btn.classList.add('rf-menu-item');
+    btn.setAttribute('role', 'menuitem');
+    if (btn.classList.contains('act-danger') && hasMenuItem) {
+      const sep = document.createElement('div');
+      sep.className = 'rf-menu-sep';
+      sep.setAttribute('role', 'separator');
+      menu.appendChild(sep);
+    }
+    menu.appendChild(btn);
+    hasMenuItem = true;
+  });
+  moreBtn.onclick = (e) => {
+    e.stopPropagation();
+    const open = menu.classList.contains('hidden');
+    closeMsgActionMenus(row);
+    row.classList.toggle('act-open', open);
+    menu.classList.toggle('hidden', !open);
+    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  menu.addEventListener('click', (e) => {
+    if (!e.target || !e.target.closest || !e.target.closest('.msg-act')) return;
+    setTimeout(() => closeMsgActionMenus(null), 0);
+  });
+  moreWrap.appendChild(moreBtn);
+  moreWrap.appendChild(menu);
+  if (prim.children.length) bar.appendChild(prim);
+  if (hasMenuItem) bar.appendChild(moreWrap);
+  return bar;
+}
+
+/** 关闭已展开的消息操作菜单（用户消息的触屏展开 + AI 收尾区的「更多」）。 */
 function closeMsgActionMenus(except) {
   document.querySelectorAll('.msg.act-open').forEach((m) => {
     if (m === except) return;
     m.classList.remove('act-open');
-    const b = m.querySelector('.msg-act-more');
+    const b = m.querySelector('.msg-act-more, .rf-more-btn');
     if (b) b.setAttribute('aria-expanded', 'false');
+    const menu = m.querySelector('.rf-more-menu');
+    if (menu) menu.classList.add('hidden');
   });
 }
+
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.closest
+      && e.target.closest('.rf-more-btn, .rf-more-menu, .msg-act-more, .msg-act-list')) return;
+  closeMsgActionMenus(null);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMsgActionMenus(null);
+});
 
 /* 写操作步骤：步级撤销 / 重做。数据来自 agent.list_steps（跨进程持久化）。 */
 async function openStepsPanel() {
@@ -2196,6 +2280,7 @@ function addSelectionToChat(row) {
 function buildMemoryChip(mem, index) {
   const box = document.createElement('div');
   box.className = 'mem-chip' + (mem.undone ? ' undone' : '');
+  box._memData = mem || null;
   const problems = mem.problems || [];
   const warnOnly = !mem.applied && problems.length;   // 一条都没生效：只提示，不给撤销
   if (warnOnly) box.classList.add('warn');
@@ -3768,6 +3853,11 @@ function setUsage(el, u, doneAt, calls, timing, endKind) {
     el.appendChild(line);
   });
   el.title = usageTitle(u, timing);
+  el._usageInfo = {
+    u: u || null, doneAt: Number(doneAt) || 0, calls: Number(calls) || 0,
+    timing: timing || null, endKind: endKind || '',
+  };
+  if (typeof refreshRunFooter === 'function' && el._ownerRow) refreshRunFooter(el._ownerRow);
 }
 
 // 这一回合实际调用模型几次：优先逐轮明细条数，其次 rounds（旧消息）。
@@ -5061,41 +5151,8 @@ function buildReviewCard(reports) {
   return card;
 }
 
-/* ---------- L3 证据与产物尾部聚合区 ---------- */
-/* 复核汇总卡、改动文件、引用来源、记忆写入统一收进答案尾部的 .run-evidence，
-   操作条 / 用量行仍在它之后；流式期间由 placeRunEvidence 保持在状态条之前。 */
-function ensureRunEvidence(rowOrWrap) {
-  const wrap = rowOrWrap && rowOrWrap._wrap ? rowOrWrap._wrap : rowOrWrap;
-  if (!wrap || !wrap.querySelector) return null;
-  let box = wrap.querySelector(':scope > .run-evidence');
-  if (!box) {
-    box = document.createElement('div');
-    box.className = 'run-evidence';
-    box.dataset.runEvidence = '1';
-    wrap.appendChild(box);
-  }
-  return box;
-}
-
-function placeRunEvidence(rowOrWrap) {
-  const wrap = rowOrWrap && rowOrWrap._wrap ? rowOrWrap._wrap : rowOrWrap;
-  const box = wrap && wrap.querySelector ? wrap.querySelector(':scope > .run-evidence') : null;
-  if (!wrap || !box) return null;
-  let anchor = null;
-  for (let i = 0; i < wrap.children.length; i += 1) {
-    const n = wrap.children[i];
-    if (n === box) continue;
-    if (n.classList.contains('live-bar') || n.classList.contains('msg-actions')
-        || n.classList.contains('usage-line') || n.classList.contains('end-note')
-        || n.classList.contains('msg-run-chip') || n.classList.contains('retry-note')) {
-      anchor = n;
-      break;
-    }
-  }
-  if (anchor) wrap.insertBefore(box, anchor);
-  else wrap.appendChild(box);
-  return box;
-}
+/* L3 收尾区（Run Footer）：ensureRunEvidence / placeRunEvidence / refreshRunFooter
+   统一由 web/run-footer.js 提供；.run-evidence 作为 C 区展开体内部堆栈保留。 */
 
 function interactionCardActive(card) {
   if (!card || !card.classList) return false;
@@ -5198,21 +5255,12 @@ function appendReviewTimelineNode(row, report, recovered) {
   return node;
 }
 
-/* 把复核汇总卡挂在答案尾部（run-evidence 内），不混进过程折叠的时间线。 */
+/* 把复核汇总并入 Run Footer：未通过进 B 区待确认（详情默认收起），
+   通过进 C 区产物与证据；旧独立卡片不再直接挂在消息尾部。 */
 function renderRowReviewCards(row) {
-  const wrap = row && row._wrap;
-  if (!wrap) return;
-  wrap.querySelectorAll(':scope > .review-card[data-row-review]').forEach((n) => n.remove());
-  const list = reviewReportList(row._acceptanceReports);
-  if (!list.length) return;
-  const card = buildReviewCard(list);
-  if (!card) return;
-  card.dataset.rowReview = '1';
-  const box = ensureRunEvidence(row);
-  if (box) box.insertBefore(card, box.firstChild);
-  else wrap.appendChild(card);
-  if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
-  if (typeof ensureStepConnectors === 'function') ensureStepConnectors(wrap);
+  if (!row) return;
+  if (typeof refreshRunFooter === 'function') refreshRunFooter(row);
+  if (row._wrap && typeof ensureStepConnectors === 'function') ensureStepConnectors(row._wrap);
 }
 
 // replay=true：收尾重排后按已有报告重绘卡片与时间线节点，不重复记入 row._acceptanceReports。
@@ -7742,8 +7790,12 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
   row._content = c;
   row._secs = secs;
   row._wrap = wrap;
+  wrap._row = row;
+  row._index = index;
   row._raw = rawText || '';
   row._tools = Array.isArray(tools) ? tools : [];
+  row._memory = memory || null;
+  row._runMeta = runMeta || null;
   // 历史行也要挂上：否则「继续输出 / 断线」时 planRender 找不到旧卡，会再建一张。
   row._planCard = planCard;
   row._plan = planCard ? plan : null;
@@ -7757,13 +7809,10 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
   else if (memory) wrap.appendChild(buildMemoryChip(memory, index));
   if (rawText) wrap.appendChild(buildActions(row, () => row._raw, index, 'ai'));
   if (usage) {
-    const u = document.createElement('div');
-    u.className = 'usage-line';
-    setUsage(u, usage);
-    wrap.appendChild(u);
+    const u = ensureUsageEl(row) || document.createElement('div');
     row._usageEl = u;
+    setUsage(u, usage);
   }
-  row._runMeta = runMeta || null;
   if (typeof applyRunEnvelope === 'function') {
     try { applyRunEnvelope(row, plan, runMeta || null); } catch (e) { /* 运行头增强失败不影响历史展示 */ }
   }
@@ -8299,8 +8348,11 @@ function buildAiRowFromBlocks(m, index) {
   row._secs = secs;
   row._asks = asks;
   row._wrap = wrap;
+  wrap._row = row;
+  row._index = index;
   row._raw = m.content || '';
   row._tools = m.tools || [];
+  row._memory = m.memory || null;
   row._planCard = planCard;
   row._plan = planCard ? m.plan : null;
   row._planSteps = planCard ? m.plan.steps : [];
@@ -8321,26 +8373,18 @@ function buildAiRowFromBlocks(m, index) {
   }
   // L3 证据与产物：答案尾部固定聚合（复核汇总 + 改动文件 + 来源 + 记忆）
   const ev = ensureRunEvidence(row);
-  if (historyReviews.length) {
-    const reviewCard = buildReviewCard(historyReviews);
-    if (reviewCard) {
-      reviewCard.dataset.rowReview = '1';
-      if (ev) ev.insertBefore(reviewCard, ev.firstChild); else wrap.appendChild(reviewCard);
-    }
-  }
   if (searchBox) (ev || wrap).appendChild(searchBox);
   if (m.memory) (ev || wrap).appendChild(buildMemoryChip(m.memory, index));
   // 空内容也建操作条：中断 / 报错的轮次没有正文，但「继续输出 / 重新发言 /
   // 上下文压缩」仍要能操作（圆环只挂在 .msg-actions 上）。
   wrap.appendChild(buildActions(row, () => row._raw, index, 'ai'));
   if (m.usage || m.done_at) {
-    const u = document.createElement('div');
-    u.className = 'usage-line';
+    const u = ensureUsageEl(row) || document.createElement('div');
+    row._usageEl = u;
     setUsage(u, m.usage, m.done_at, usageCalls(m), m.timing, m.end_reason && m.end_reason.kind);
     if (!u.textContent) u.textContent = endLabel(m.end_reason && m.end_reason.kind) + '时间 ' + clockText(m.done_at);
-    wrap.appendChild(u);
-    row._usageEl = u;
   }
+  if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
   return row;
 }
 
@@ -8376,8 +8420,10 @@ function buildLiveRow(sid, live) {
   row._secs = secs;
   row._asks = asks;
   row._wrap = wrap;
+  wrap._row = row;
   row._raw = live.text || '';
   row._tools = Array.isArray(live.tools) ? live.tools : [];
+  row._memory = live.memory || null;
   row._planCard = planCard;
   row._plan = live.plan || null;
   row._planSteps = planCard ? live.plan.steps : [];
@@ -8392,6 +8438,8 @@ function buildLiveRow(sid, live) {
   row._flowTime = null;
   row._flowCaret = lastFlow ? lastFlow.wrap.querySelector('.process-fold-caret') : null;
   row._runMeta = live.run_meta || null;
+  // 实时快照行（刷新 / 重连时重建）同样先隐藏收尾区，避免显示半截状态
+  if (row.dataset && row.dataset.live === '1') row._wrap.classList.add('rf-streaming');
   if (typeof renderAnswerTldr === 'function') {
     try { renderAnswerTldr(row, live.run_meta || null, live.end_reason || null); } catch (e) { /* 摘要失败不影响实时展示 */ }
   }
@@ -8590,7 +8638,11 @@ function rowForMsg(msgs, idx) {
   }
   // 显式引用已经显示在用户气泡上，这里只保留自动检索的条目，避免重复
   const autoRefs = (m.references || []).filter((r) => r && r.auto);
+  if (!Array.isArray(row._acceptanceReports) || !row._acceptanceReports.length) {
+    row._acceptanceReports = reviewReportList(m.acceptance_reviews);
+  }
   if (autoRefs.length) {
+    row._refs = autoRefs;
     const ev = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(row) : null;
     (ev || row._wrap).appendChild(buildReferencesBlock(autoRefs));
   }
@@ -8600,7 +8652,8 @@ function rowForMsg(msgs, idx) {
   }
   if (m.end_reason) {
     try {
-      row._wrap.appendChild(buildEndNote(m.end_reason, idx, m));
+      if (typeof applyRunEndReason === 'function') applyRunEndReason(row, m.end_reason, idx, m);
+      else row._wrap.appendChild(buildEndNote(m.end_reason, idx, m));
     } catch (e) {
       /* 提示渲染失败不能让整条消息消失 */
     }
@@ -9049,7 +9102,10 @@ function tldrItemsFor(meta, endReason) {
     ? meta.tldr.map((x) => String(x || '').trim()).filter(Boolean)
     : [];
   if (metaTldr.length) return metaTldr.slice(0, 3);
-  if (endReason && typeof endReason === 'object') {
+  // 正常完成才用结束原因兜底 TL;DR；失败 / 中断原因交给收尾区 B 区展示，
+  // 不在答案开头再挂一条「摘要：网络连接中断」与结果区重复。
+  if (endReason && typeof endReason === 'object'
+      && (!endReason.kind || endReason.kind === 'done')) {
     const items = tldrTextItems(endReason.summary || endReason.text || '');
     if (items.length) return items;
   }
