@@ -18,12 +18,19 @@ import { loadConfig } from "./config.ts";
 import { cosine, embedQuery, embedTexts, modelReady } from "./embed.ts";
 import { intOf } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 export const INDEX_DIR = join(DATA_DIR, "codeindex");
 const CHUNK_LINES = 80;
 const CHUNK_OVERLAP = 10;
+const CHUNK_MAX_CHARS = 4000;
 const MAX_FILE_BYTES = 512 * 1024;
-const MAX_FILES = 20000;
+const MAX_FILES = 5000;
+const MAX_CHUNKS = 12000;
+const HARD_MAX_FILES = 20000;
+const HARD_MAX_CHUNKS = 50000;
+/** 单份磁盘索引超过这个大小视为旧版异常缓存，不加载（避免同步 parse 卡死）。 */
+const MAX_CACHE_BYTES = 200 * 1024 * 1024;
+const BUILD_SLICE_MS = 12;
 const SCAN_TTL = 8.0;
 const MIN_SCORE = 0.34;
 const EMBED_BATCH = 32;
@@ -31,7 +38,8 @@ const EMBED_BATCH = 32;
 const EMBED_MAX_CHUNKS = 8000;
 const IGNORE_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
   ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build",
-  "target", "out", ".next", ".nuxt", ".cache", ".idea", ".vs", ]);
+  "target", "out", ".next", ".nuxt", ".cache", ".idea", ".vs",
+  ".gm-tmp", "coverage", ".turbo", ".svelte-kit", ".parcel-cache", ".pnpm-store", ".yarn", ]);
 const CODE_EXT = new Set([".py", ".pyw", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
   ".css", ".scss", ".sass", ".less", ".html", ".htm", ".json", ".md", ".txt",
   ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".sh", ".ps1", ".bat",
@@ -68,7 +76,7 @@ interface JobState extends Dict {
 }
 const CACHE = new Map<string, IndexData>();
 const JOBS = new Map<string, JobState>();
-const WALK_CACHE = new Map<string, { at: number; stamp: string; files: Array<[string, string]> }>();
+const WALK_CACHE = new Map<string, { at: number; stamp: string; limit: number; files: Array<[string, string]> }>();
 // ---------------------------------------------------------------- 分词 / BM25
 function tokens(text: string): string[] {
   const out: string[] = [];
@@ -133,10 +141,17 @@ function limits(): Dict {
   } catch {
     c = {};
   }
-  const num = (key: string, fb: number): number => intOf(c[key] ?? fb, fb);
+  // 0 / 非法值按默认上限；同时设硬顶，避免误配成“不限”把索引撑爆。
+  const cap = (key: string, fb: number, hard: number): number => {
+    const raw = intOf(c[key] ?? fb, fb);
+    return Math.min(raw > 0 ? raw : fb, hard);
+  };
+  const kbRaw = intOf(c["codeindex_max_file_kb"] ?? (MAX_FILE_BYTES / 1024), MAX_FILE_BYTES / 1024);
   return {
-    enabled: c["codeindex_enabled"] !== false, max_files: num("codeindex_max_files", MAX_FILES),
-    max_chunks: num("codeindex_max_chunks", 0), max_file_bytes: num("codeindex_max_file_kb", MAX_FILE_BYTES / 1024) * 1024,
+    enabled: c["codeindex_enabled"] !== false,
+    max_files: cap("codeindex_max_files", MAX_FILES, HARD_MAX_FILES),
+    max_chunks: cap("codeindex_max_chunks", MAX_CHUNKS, HARD_MAX_CHUNKS),
+    max_file_bytes: Math.max(16, Math.min(kbRaw, 2048)) * 1024,
   };
 }
 function fnmatch(name: string, pat: string): boolean {
@@ -178,7 +193,7 @@ function ignored(rel: string, patterns: string[]): boolean {
   }
   return false;
 }
-function walkFiles(root: string, force = false): Array<[string, string]> {
+function walkFiles(root: string, force = false, limit = MAX_FILES): Array<[string, string]> {
   const now = Date.now() / 1000;
   let stamp = "";
   try {
@@ -188,10 +203,11 @@ function walkFiles(root: string, force = false): Array<[string, string]> {
     stamp = "";
   }
   const hit = WALK_CACHE.get(root);
-  if (!force && hit && now - hit.at < SCAN_TTL && hit.stamp === stamp) return hit.files;
+  if (!force && hit && now - hit.at < SCAN_TTL && hit.stamp === stamp && hit.limit === limit) return hit.files;
   const patterns = gitignorePatterns(root);
   const out: Array<[string, string]> = [];
   const visit = (dir: string): void => {
+    if (out.length >= limit) return;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -199,8 +215,10 @@ function walkFiles(root: string, force = false): Array<[string, string]> {
       return;
     }
     for (const ent of entries) {
+      if (out.length >= limit) return;
       if (ent.isDirectory()) {
-        if (IGNORE_DIRS.has(ent.name) || ent.name.startsWith(".git")) continue;
+        if (IGNORE_DIRS.has(ent.name) || ent.name.startsWith(".git")
+          || ent.name.startsWith(".gm-tmp")) continue;
         visit(join(dir, ent.name));
         continue;
       }
@@ -215,14 +233,16 @@ function walkFiles(root: string, force = false): Array<[string, string]> {
     }
   };
   visit(root);
-  WALK_CACHE.set(root, { at: now, stamp, files: out });
+  WALK_CACHE.set(root, { at: now, stamp, limit, files: out });
   return out;
 }
 function scan(root: string, force = false): Array<[string, string, number, number]> {
   const lim = limits();
   if (!lim["enabled"]) return [];
+  const maxFiles = intOf(lim["max_files"]);
   const out: Array<[string, string, number, number]> = [];
-  for (const [full, rel] of walkFiles(root, force)) {
+  for (const [full, rel] of walkFiles(root, force, maxFiles)) {
+    if (out.length >= maxFiles) break;
     let st;
     try {
       st = statSync(full);
@@ -233,30 +253,22 @@ function scan(root: string, force = false): Array<[string, string, number, numbe
     out.push([full, rel, st.size, Math.trunc(st.mtimeMs)]);
   }
   out.sort((a, b) => a[2] - b[2]);
-  const maxFiles = intOf(lim["max_files"]);
-  return maxFiles > 0 ? out.slice(0, maxFiles) : out;
+  return out;
 }
 function symbolOf(line: string): string {
   const m = SYMBOL_RE.exec(line || "");
   if (!m) return "";
   return m[1] || m[2] || m[3] || "";
 }
-function looksBinary(full: string): boolean {
-  try {
-    const buf = readFileSync(full);
-    return buf.subarray(0, 4096).includes(0);
-  } catch {
-    return true;
-  }
-}
 function chunkFile(full: string, rel: string): ChunkMeta[] {
-  if (looksBinary(full)) return [];
-  let lines: string[];
+  let raw: Buffer;
   try {
-    lines = readFileSync(full, "utf8").replace(/\r\n/g, "\n").split("\n");
+    raw = readFileSync(full);
   } catch {
     return [];
   }
+  if (raw.subarray(0, 4096).includes(0)) return [];
+  const lines = raw.toString("utf8").replace(/\r\n/g, "\n").split("\n");
   const bounds: Array<[number, number]> = [];
   let start = 0;
   for (let i = 0; i < lines.length; i += 1) {
@@ -274,7 +286,7 @@ function chunkFile(full: string, rel: string): ChunkMeta[] {
       const text = lines.slice(cstart, cend).join("\n").trim();
       if (!text) continue;
       const symbol = symbolOf(lines[cstart] ?? "");
-      out.push({ path: rel, start: cstart + 1, end: cend, text, symbol });
+      out.push({ path: rel, start: cstart + 1, end: cend, text: text.slice(0, CHUNK_MAX_CHARS), symbol });
       if (cend >= e) break;
     }
   }
@@ -282,7 +294,9 @@ function chunkFile(full: string, rel: string): ChunkMeta[] {
 }
 function signature(files: Array<[string, string, number, number]>): string {
   const h = createHash("sha1");
-  h.update(`${INDEX_VERSION}|${CHUNK_LINES}|${CHUNK_OVERLAP}|${intOf(limits()["max_file_bytes"])}`, "utf8");
+  const lim = limits();
+  h.update(`${INDEX_VERSION}|${CHUNK_LINES}|${CHUNK_OVERLAP}|${CHUNK_MAX_CHARS}`
+    + `|${intOf(lim["max_files"])}|${intOf(lim["max_chunks"])}|${intOf(lim["max_file_bytes"])}`, "utf8");
   for (const item of files) {
     h.update(`${item[1]}|${item[2]}|${item[3]}\n`, "utf8");
   }
@@ -295,7 +309,9 @@ function cachePath(root: string): string {
 }
 function loadDisk(root: string): IndexData | null {
   try {
-    const data = JSON.parse(readFileSync(cachePath(root), "utf8")) as Dict;
+    const fp = cachePath(root);
+    if (statSync(fp).size > MAX_CACHE_BYTES) return null;
+    const data = JSON.parse(readFileSync(fp, "utf8")) as Dict;
     if (intOf(data["version"]) !== INDEX_VERSION) return null;
     if (!Array.isArray(data["meta"])) return null;
     const emb = Array.isArray(data["emb"]) ? (data["emb"] as number[][]) : undefined;
@@ -371,6 +387,38 @@ function build(files: Array<[string, string, number, number]>, sig: string): Ind
   }
   return { sig, meta: meta.slice(0, maxChunks || meta.length), files: manifest, indexed };
 }
+/** 后台分片构建：每 BUILD_SLICE_MS 让出事件循环一次，避免大仓库卡死服务。 */
+async function buildChunked(root: string, files: Array<[string, string, number, number]>, sig: string,
+): Promise<IndexData> {
+  const maxChunks = intOf(limits()["max_chunks"]);
+  const meta: ChunkMeta[] = [];
+  const manifest: Record<string, [number, number]> = {};
+  const total = files.length;
+  let indexed = 0;
+  let done = 0;
+  let last = Date.now();
+  for (const [full, rel, size, mtime] of files) {
+    manifest[rel] = [size, mtime];
+    const got = chunkFile(full, rel);
+    if (got.length) {
+      indexed += 1;
+      meta.push(...got);
+    }
+    done += 1;
+    if (maxChunks && meta.length >= maxChunks) {
+      meta.length = maxChunks;
+      break;
+    }
+    if (Date.now() - last >= BUILD_SLICE_MS) {
+      JOBS.set(root, {
+        state: "running", files: total, chunks: meta.length, indexed, error: "", done, total,
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      last = Date.now();
+    }
+  }
+  return { sig, meta: meta.slice(0, maxChunks || meta.length), files: manifest, indexed };
+}
 function getIndex(root: string, force = false): { idx: IndexData; total: number; indexed: number } {
   const files = scan(root, force);
   const sig = signature(files);
@@ -384,6 +432,20 @@ function getIndex(root: string, force = false): { idx: IndexData; total: number;
   if (idx !== old) saveDisk(root, idx);
   scheduleEmbeddings(root, idx);
   return { idx, total: files.length, indexed: idx.indexed };
+}
+/** 只读已有内存 / 磁盘索引；签名不符或缺失时返回 null，交给后台重建，绝不在这里同步 build。 */
+function cachedIndex(root: string): { idx: IndexData; total: number; indexed: number } | null {
+  const files = scan(root);
+  const sig = signature(files);
+  const cached = CACHE.get(root);
+  if (cached && cached.sig === sig) return { idx: cached, total: files.length, indexed: cached.indexed };
+  const old = loadDisk(root);
+  if (old && old.sig === sig) {
+    CACHE.set(root, old);
+    scheduleEmbeddings(root, old);
+    return { idx: old, total: files.length, indexed: old.indexed };
+  }
+  return null;
 }
 // ---------------------------------------------------------------- 状态 / 重建
 function status(root: string): JobState | Dict {
@@ -410,6 +472,23 @@ function runJob(root: string): void {
     });
   }
 }
+async function runJobAsync(root: string): Promise<void> {
+  try {
+    const files = scan(root, true);
+    const idx = await buildChunked(root, files, signature(files));
+    CACHE.set(root, idx);
+    saveDisk(root, idx);
+    scheduleEmbeddings(root, idx);
+    JOBS.set(root, {
+      state: "ready", files: files.length, chunks: idx.meta.length, indexed: idx.indexed,
+      error: "", done: files.length, total: files.length,
+    });
+  } catch (e) {
+    JOBS.set(root, {
+      state: "error", files: 0, chunks: 0, indexed: 0, error: (e as Error).message, done: 0, total: 0,
+    });
+  }
+}
 export function reindex(root: string, background = true): Dict {
   const cur = JOBS.get(root);
   if (cur && cur.state === "running") return { ...cur };
@@ -422,7 +501,7 @@ export function reindex(root: string, background = true): Dict {
   }
   void (async () => {
     await new Promise((r) => setTimeout(r, 0));
-    runJob(root);
+    await runJobAsync(root);
   })();
   return status(root) as Dict;
 }
@@ -489,10 +568,16 @@ export function searchItems(sandbox: unknown, query: unknown, opts: SearchOption
   let limit = intOf(opts.limit, 20);
   limit = Math.max(1, Math.min(limit, 50));
   const job = status(root);
-  if (job["state"] === "running" && !CACHE.get(root)) {
+  if (job["state"] === "running") {
     return { items: [], building: true, status: job };
   }
-  const { idx, total, indexed } = getIndex(root);
+  if (!limits()["enabled"]) return { items: [], total: 0, indexed: 0, chunks: 0, fallback: true };
+  const got = cachedIndex(root);
+  if (!got) {
+    reindex(root, true);
+    return { items: [], building: true, status: status(root) };
+  }
+  const { idx, total, indexed } = got;
   if (!idx.meta.length) {
     return { items: [], total, indexed, chunks: 0, fallback: true };
   }
@@ -539,9 +624,12 @@ export async function searchItemsAsync(sandbox: unknown, query: unknown, opts: S
   } catch {
     return base;
   }
-  const { idx, total, indexed } = getIndex(root);
+  const idx = CACHE.get(root);
+  if (!idx) return base;
   const n = idx.meta.length;
   if (!n) return base;
+  const total = base["total"];
+  const indexed = base["indexed"];
   const qv = idx.emb && idx.emb.length ? await embedQuery(q) : null;
   if (!qv) return { ...base, fallback: true };
   let limit = intOf(opts.limit, 20);

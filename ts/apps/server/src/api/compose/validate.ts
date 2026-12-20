@@ -35,6 +35,8 @@ interface ValidateInput {
   target?: string;
   /** 显示结构 / 信息层级类任务：允许更长（8 段任务单）。 */
   structure?: boolean;
+  /** Trae 激进扩写：要求「总述 + 具体要求如下：+ 编号要求清单」，允许比普通深改更长。 */
+  aggressive?: boolean;
 }
 
 interface ValidateResult {
@@ -102,7 +104,11 @@ export function validateCompose(input: ValidateInput): ValidateResult {
 
   const style = String(input.style || "");
   if (input.action === "deep" && style !== "clarify") {
-    if (style === "task") {
+    if (input.aggressive) {
+      if (Math.max(listItems(text), nonEmptyLines(text).length) < 3) {
+        violations.push("Trae 扩写必须输出编号要求清单（至少 3 条）");
+      }
+    } else if (style === "task") {
       if (numberedItems(text) < 5) violations.push("任务单必须五问各占一行（1.–5.）");
     } else {
       const blocks = text.split(/\n\s*\n/).filter((x) => x.trim()).length;
@@ -183,7 +189,7 @@ export function validateCompose(input: ValidateInput): ValidateResult {
   }
 
   // 分段改写必须仍然是指令：单段输入至少要覆盖 3 个指令要素，否则容易写成“给用户的建议”。
-  if (input.action === "deep" && style === "trae" && !input.original.includes("\n")) {
+  if (input.action === "deep" && style === "trae" && !input.original.includes("\n") && !input.aggressive) {
     const zh = ["目标", "对象", "范围", "交付物", "约束", "验收"];
     const en = ["goal", "scope", "deliverable", "constraint", "acceptance"];
     const hits = Math.max(
@@ -233,18 +239,22 @@ export function validateCompose(input: ValidateInput): ValidateResult {
     warnings.push("原文的否定/限制可能丢失");
   }
 
-  // 结构任务要写诊断与方案结论，短输入也可能产出千字任务单。
-  const cap = input.structure
-    ? Math.max(original.length * 3, 1400)
-    : Math.max(original.length * 1.8, original.length + 600);
-  if (text.length > cap) warnings.push("输出明显长于原文，请确认没有扩写成新需求");
+  // 结构任务要写诊断与方案结论，短输入也可能产出千字任务单；Trae 激进扩写允许展开成完整规格。
+  const cap = input.aggressive
+    ? Math.max(original.length * 8, 2500)
+    : (input.structure ? Math.max(original.length * 3, 1400) : Math.max(original.length * 1.8, original.length + 600));
+  if (text.length > cap) {
+    warnings.push(input.aggressive
+      ? "输出过长，请确认没有注水或扩写成新需求"
+      : "输出明显长于原文，请确认没有扩写成新需求");
+  }
 
   return { violations, warnings };
 }
 
 /** 修复提示：只修 JSON / 违规项，不重新生成语义。 */
 export function buildRepairPrompt(
-  raw: string, violations: string[], action: string, original = "",
+  raw: string, violations: string[], action: string, original = "", aggressive = false,
 ): string {
   const schema = action === "deep"
     ? '{"style":"clarify|trae|task","intent":"写作|翻译|代码|提问|闲聊|其他",'
@@ -257,12 +267,18 @@ export function buildRepairPrompt(
     v.includes("给执行 AI 的指令") || v.includes("缺少指令结构"));
   return "你是 JSON 修复器。上一次输出不合格。只修复 JSON 结构与下列违规项。\n"
     + (contractBroken
-      ? "本次违规是「把任务直接执行了」：text 必须改成给执行 AI 的指令，"
-        + "style 保持原风格（trae / task），不要改成 clarify；"
-        + "用 \\n\\n 分成 3–5 段，每段以「目标：」「对象与范围：」「交付物：」"
-        + "「约束：」「验收：」开头；不要保留简历模板、大纲、占位符、"
-        + "代码正文、「我先…」旁白或给用户的建议步骤清单。\n"
-      : "不改写语义、不新增事实、不扩写内容。\n")
+      ? (aggressive
+        ? "本次违规是「把任务直接执行了」：text 必须改成给执行 AI 的指令，style 保持 trae，不要改成 clarify；"
+          + "采用「1 句总述 + 具体要求如下：+ 编号要求清单（4–8 条）」；"
+          + "不要保留代码正文、「我先…」旁白或给用户的建议步骤清单。\n"
+        : "本次违规是「把任务直接执行了」：text 必须改成给执行 AI 的指令，"
+          + "style 保持原风格（trae / task），不要改成 clarify；"
+          + "用 \\n\\n 分成 3–5 段，每段以「目标：」「对象与范围：」「交付物：」"
+          + "「约束：」「验收：」开头；不要保留简历模板、大纲、占位符、"
+          + "代码正文、「我先…」旁白或给用户的建议步骤清单。\n")
+      : (aggressive
+        ? "只修复格式与违规项，不改写成澄清、不删减已有要求，保留目标与事实。\n"
+        : "不改写语义、不新增事实、不扩写内容。\n"))
     + "违规项：\n" + violations.map((v) => "- " + v).join("\n") + "\n"
     + "输出要求：严格输出一个 JSON 对象，不要 Markdown 围栏，不要解释。\n"
     + "字段：" + schema + "\n"

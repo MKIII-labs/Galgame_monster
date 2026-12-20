@@ -1467,7 +1467,7 @@
                 <span class="cap-text"><b>AI 优化</b><i>轻改 · 可深化</i></span>
               </button>
               <button id="btn-improve-more" class="improve-more" type="button"
-                      data-tip="更多优化方式：深度具体化（Ctrl+Shift+I）" aria-label="更多优化方式"
+                      data-tip="更多优化方式：深度具体化 / Trae 扩写" aria-label="更多优化方式"
                       aria-haspopup="menu" aria-expanded="false">▾</button>
             </div>
             </div><!-- /.cap-grid -->
@@ -1476,7 +1476,10 @@
                 <b>轻改</b><i>保留原话，补指代 / 补产出</i>
               </button>
               <button type="button" role="menuitem" data-improve="deep">
-                <b>深度具体化</b><i>自动：按输入结构扩写 / 可切换任务单 · Ctrl+Shift+I</i>
+                <b>深度具体化</b><i>自动：按输入结构扩写 · Ctrl+Shift+I</i>
+              </button>
+              <button type="button" role="menuitem" data-improve="trae">
+                <b>Trae 扩写</b><i>激进扩写为完整规格与需求清单</i>
               </button>
             </div>
             <div class="cap-continue" data-search="自动续跑 继续 未完成 关闭 无上限">
@@ -2315,13 +2318,14 @@
           <button id="codeindex-refresh" class="ghost" type="button">刷新状态</button>
         </div>
         <p id="codeindex-status" class="hint">打开会话后可查看当前索引状态。</p>
-        <label class="field-label" data-search="代码库 索引 文件 上限">最多索引文件数（0 = 不限）</label>
+        <label class="field-label" data-search="代码库 索引 文件 上限">最多索引文件数（0 = 默认上限 5000，硬顶 20000）</label>
         <input id="codeindex-max-files" class="field-input" type="number" min="0" step="1000">
-        <label class="field-label" data-search="代码库 索引 块 上限">最多索引块数（0 = 不限）</label>
+        <label class="field-label" data-search="代码库 索引 块 上限">最多索引块数（0 = 默认上限 12000，硬顶 50000）</label>
         <input id="codeindex-max-chunks" class="field-input" type="number" min="0" step="1000">
-        <label class="field-label" data-search="代码库 索引 单文件 大小">单文件大小上限（KB）</label>
+        <label class="field-label" data-search="代码库 索引 单文件 大小">单文件大小上限（KB，16–2048）</label>
         <input id="codeindex-max-file-kb" class="field-input" type="number" min="16" step="64">
-        <p class="hint">默认不限文件 / 块数；超大仓库可收紧上限。索引在后台增量构建，
+        <p class="hint">默认最多索引 5000 个文件 / 12000 段（填 0 按默认上限）；超大仓库可收紧上限。
+          索引在后台分片构建，不会卡住界面；AI 检索时遇到索引未建好会先返回提示并在后台继续构建。
           遵守 .gitignore 与常见依赖目录，不参与模型上下文。</p>
 
         <h4 class="set-group" data-search="右键菜单 资源管理器 打开 文件夹 注册 移除">资源管理器右键菜单</h4>

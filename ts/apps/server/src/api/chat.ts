@@ -95,7 +95,7 @@ import { syntaxCheck } from "../domain/agent/langs.ts";
 import { checkReadBeforeWrite, rememberRead } from "../domain/agent/writeTracking.ts";
 import { newAsks, waitAnswers, cancelPendingAsks } from "../domain/agent/asks.ts";
 import { splitAskPolicy } from "../domain/autonomyPolicy.ts";
-import { autoCodeRefs, clientRefs, specialRefs } from "../domain/chatRefs.ts";
+import { clientRefs, specialRefs } from "../domain/chatRefs.ts";
 import { expand as filerefExpand } from "../domain/fileref.ts";
 import { extract as docExtract } from "../domain/docparse.ts";
 import { ocrPdf } from "../domain/docRead.ts";
@@ -660,13 +660,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
   if (isNewUserMsg) {
     const sRow = args.s as unknown as Dict;
     try {
-      const [special, clean, forceWs] = specialRefs(content, sRow, body);
+      const [special, clean] = specialRefs(content, sRow, body);
       const textRefs = clean.trim() ? await filerefExpand(clean, sRow["sandbox"]) : [];
-      const [chipRefs, clientWs] = await clientRefs(body["refs"], sRow, body);
-      const autoRefs = (!rawImgs.length && !rawDocs.length)
-        ? await autoCodeRefs(sRow, clean, [...special, ...textRefs, ...chipRefs], forceWs || clientWs)
-        : [];
-      preRefs = [...special, ...textRefs, ...chipRefs, ...autoRefs];
+      const [chipRefs] = await clientRefs(body["refs"], sRow, body);
+      preRefs = [...special, ...textRefs, ...chipRefs];
       // 仓库结构（默认关）：只在会话第一次提问时注入一份浅层结构，减少盲目 list_dir。
       try {
         const sb = cleanSandbox(sRow["sandbox"]);

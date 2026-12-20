@@ -130,6 +130,22 @@ describe("compose 提示词：结构保持", () => {
     expect(auto).toContain("3–5 段");
   });
 
+  test("Trae 激进扩写：总述 + 编号清单，且不走保守 3–5 段与澄清示例", () => {
+    const rule = composeRuleFor("deep", "", false, "trae", false, true) || "";
+    expect(rule).toContain("激进扩写");
+    expect(rule).toContain("具体要求如下");
+    expect(rule).toContain("编号");
+    expect(rule).toContain("测试与边界场景");
+    expect(rule).not.toContain("3–5 段");
+    const refine = composeRuleFor("deep", "", true, "trae", false, true) || "";
+    expect(refine).toContain("第二遍");
+    expect(refine).toContain("编号要求清单");
+    const prompt = buildComposePrompt(rule, "deep", "帮我写个登录功能", { style: "trae", aggressive: true });
+    expect(prompt).toContain('"style": "trae"');
+    expect(prompt).toContain("总述 + 具体要求如下");
+    expect(prompt).not.toContain("示例（信息不足时；不要硬扩写）");
+  });
+
   test("只优化指令，不直接执行任务", () => {
     const rule = composeRuleFor("deep", "", false, "task") || "";
     const p = buildComposePrompt(rule, "deep", "你来写一份我的简历", { style: "task" });

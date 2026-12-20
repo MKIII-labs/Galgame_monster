@@ -3201,7 +3201,12 @@
       paintCaptures(sid, cached.items);
       return;
     }
-    const r = await api('/api/notes/captures', { session_id: sid });
+    let r = null;
+    try {
+      r = await api('/api/notes/captures', { session_id: sid });
+    } catch (e) {
+      return;   // 服务端卡顿 / 超时：跳过本次标记同步，别冒成未捕获的异步异常
+    }
     if (!r || !r.ok) return;
     WS.captures[sid] = { at: Date.now(), items: r.items || [] };
     const now = String((state.sessions && state.sessions.current) || '');

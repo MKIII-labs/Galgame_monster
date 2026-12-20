@@ -232,21 +232,43 @@ export function outline(path: string, maxItems = 80): string {
   }
   return rows.join("\n");
 }
-/** 收集代码文件（相对路径）。sub 为空时遍历全仓。 */
-function collect(root: string, sub = ""): FileEntry[] {
+const COLLECT_MAX_FILES = 2000;
+const COLLECT_MAX_DIRS = 4000;
+const COLLECT_BUDGET_MS = 1200;
+/** 收集代码文件（相对路径）。sub 为空时遍历全仓。
+    超大沙箱（模型目录 / 海量缓存等）必须有界：按层 BFS 优先浅层文件，
+    到文件数 / 目录数 / 时间上限即停，避免同步遍历把服务端事件循环堵住。 */
+function collect(root: string, sub = ""): { files: FileEntry[]; truncated: boolean } {
   const files: FileEntry[] = [];
   const base = sub ? join(root, sub) : root;
-  const visit = (dir: string): void => {
+  const queue: string[] = [base];
+  const deadline = Date.now() + COLLECT_BUDGET_MS;
+  let visitedDirs = 0;
+  let scannedEntries = 0;
+  let truncated = false;
+  while (queue.length && !truncated) {
+    if (visitedDirs >= COLLECT_MAX_DIRS || Date.now() > deadline) {
+      truncated = true;
+      break;
+    }
+    const dir = queue.shift() as string;
+    visitedDirs += 1;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      return;
+      continue;
     }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const ent of entries) {
+      scannedEntries += 1;
+      if (scannedEntries % 512 === 0 && Date.now() > deadline) {
+        truncated = true;
+        break;
+      }
       if (ent.isDirectory()) {
         if (IGNORE_DIRS.has(ent.name)) continue;
-        visit(join(dir, ent.name));
+        queue.push(join(dir, ent.name));
         continue;
       }
       if (!ent.isFile()) continue;
@@ -262,12 +284,15 @@ function collect(root: string, sub = ""): FileEntry[] {
       if (size <= 0 || size > 256 * 1024) continue;
       const rel = relative(root, full).split(sep).join("/");
       files.push([rel, full, size]);
+      if (files.length >= COLLECT_MAX_FILES) {
+        truncated = true;
+        break;
+      }
     }
-  };
-  visit(base);
+  }
   // 入口 / 根目录文件优先，然后是浅层文件
   files.sort((a, b) => a[0].split("/").length - b[0].split("/").length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return files;
+  return { files, truncated };
 }
 function dirOverview(files: FileEntry[], limit = 10): string {
   const counts = new Map<string, number>();
@@ -300,6 +325,7 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
   let sub = "";
   let singleFile = false;
   let files: FileEntry[] = [];
+  let truncated = false;
   const target0 = String(path ?? "");
   if (target0) {
     let target: string;
@@ -321,7 +347,9 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
     if (isDir) {
       sub = relative(root, target).split(sep).join("/");
       if (sub === ".") sub = "";
-      files = collect(root, sub);
+      const got = collect(root, sub);
+      files = got.files;
+      truncated = got.truncated;
     } else if (isFile) {
       singleFile = true;
       const rel = relative(root, target).split(sep).join("/");
@@ -334,14 +362,18 @@ export function build(sandbox: unknown, path = "", maxFiles = MAX_FILES): string
       return "路径不存在：" + target0;
     }
   } else {
-    files = collect(root);
+    const got = collect(root);
+    files = got.files;
+    truncated = got.truncated;
   }
   if (!files.length) {
     return "没有可分析的 Python / JS 文件" + (sub ? `（目录：${sub}）` : "");
   }
   const lines: string[] = [];
   if (!singleFile) {
-    let head = `仓库结构（${files.length} 个代码文件）`;
+    let head = truncated
+      ? `仓库结构（目录过大，仅扫描了前 ${files.length} 个代码文件）`
+      : `仓库结构（${files.length} 个代码文件）`;
     const ov = dirOverview(files);
     if (ov) head += "\n目录：" + ov;
     lines.push(head);

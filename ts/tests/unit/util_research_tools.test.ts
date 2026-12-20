@@ -239,6 +239,29 @@ test("repomap：非代码文件不产生符号，大纲返回空串", () => {
   expect(repomap.outline(join(repoDir, "missing.py"))).toBe("");
 });
 
+test("repomap：超大目录有界扫描，不会同步遍历全部文件", () => {
+  const huge = mkdtempSync(join(tmpdir(), "gm-ts-util-repomap-huge-"));
+  try {
+    writeFileSync(join(huge, "root.js"), "function rootFn() {}\n", "utf8");
+    const bigDir = join(huge, "huge");
+    mkdirSync(bigDir);
+    for (let i = 0; i < 2050; i += 1) {
+      writeFileSync(join(bigDir, `f${String(i).padStart(5, "0")}.js`), `function f${i}() {}\n`, "utf8");
+    }
+    const t0 = Date.now();
+    const out = repomap.build(huge);
+    expect(Date.now() - t0).toBeLessThan(10000);
+    expect(out.split("\n")[0]).toContain("仅扫描了前 2000 个代码文件");
+    expect(out).toContain("root.js");
+  } finally {
+    try {
+      rmSync(huge, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+});
+
 // ---------------------------------------------------------------- webprobe
 
 test("webprobe：视口参数校验与夹取", () => {

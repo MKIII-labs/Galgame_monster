@@ -6,7 +6,7 @@
      `/` 指令菜单 / `#` 上下文引用 / 快捷键 /
      焦点管理 / 粘贴优化 / 无障碍（role+aria+纯键盘可达）
    L2（按需触发，走模型，见 improveInput）：
-     AI 优化输入：润色 / 精简 / 扩写 / 翻译 / 深度具体化 → POST /api/compose
+     AI 优化输入：润色 / 精简 / 扩写 / 翻译 / 深度具体化 / Trae 扩写 → POST /api/compose
    ============================================================ */
 const CMP_HISTORY_KEY = 'composer_history_v1';
 const CMP_HISTORY_MAX = 50;
@@ -30,7 +30,8 @@ const CMP_COMMANDS = [{ cmd: '/clear',     desc: '清空输入框',             
   { cmd: '/settings',  desc: '打开设置',                kind: 'local', group: '视图' },
   { cmd: '/theme',     desc: '切换浅色 / 深色主题', kind: 'local', group: '视图' },
   { cmd: '/polish',    desc: 'AI 润色当前输入',         kind: 'ai', action: 'polish', group: 'AI' },
-  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（自动扩写，可切换任务单）', kind: 'ai', action: 'deep', group: 'AI' },
+  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（自动扩写）', kind: 'ai', action: 'deep', group: 'AI' },
+  { cmd: '/trae',      desc: 'AI Trae 扩写当前输入（激进扩写为完整规格）', kind: 'ai', action: 'trae', group: 'AI' },
   { cmd: '/spec',      desc: 'AI 改成规格（目标/范围/边界/验收）', kind: 'ai', action: 'spec', group: 'AI' },
   { cmd: '/shorten',   desc: 'AI 精简当前输入',         kind: 'ai', action: 'shorten', group: 'AI' },
   { cmd: '/expand',    desc: 'AI 扩写当前输入',         kind: 'ai', action: 'expand', group: 'AI' },
@@ -726,7 +727,7 @@ function cmpRunCommand(cmd, action) {
       improveInput('translate', lang || '英文');
       break;
     }
-    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep': cmpStripCommand(cmd);
+    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep': case '/trae': cmpStripCommand(cmd);
       improveInput(action || cmd.slice(1));
       break;
     default: break;
@@ -935,14 +936,16 @@ function cmpShowDeepPreview(before, data, pass) {
   const facts = Array.isArray(d.facts_used) ? d.facts_used : [];
   const style = d.style === 'clarify' ? 'clarify' : (d.style === 'trae' ? 'trae' : 'task');
   const isClarify = style === 'clarify';
+  const isAgg = !!d.aggressive;
   const styleLabel = style === 'trae' ? 'Trae 扩写' : (isClarify ? '需要补充' : '任务单');
   box.textContent = '';
   const head = document.createElement('div');
   head.className = 'cp-head';
   const title = document.createElement('span');
   title.className = 'cp-title';
-  title.textContent = isClarify ? '深度具体化 · 需要补充信息'
-    : (pass > 1 ? '深度具体化 · 第 2 遍' : '深度具体化预览');
+  title.textContent = isClarify ? ((isAgg ? 'Trae 扩写' : '深度具体化') + ' · 需要补充信息')
+    : (isAgg ? (pass > 1 ? 'Trae 扩写 · 第 2 遍' : 'Trae 扩写预览')
+      : (pass > 1 ? '深度具体化 · 第 2 遍' : '深度具体化预览'));
   const styleTag = document.createElement('span');
   styleTag.className = 'cp-style';
   styleTag.textContent = styleLabel;
@@ -965,7 +968,7 @@ function cmpShowDeepPreview(before, data, pass) {
   head.appendChild(title); head.appendChild(styleTag); head.appendChild(score); head.appendChild(close);
   const meta = document.createElement('div');
   meta.className = 'cp-meta';
-  const bits = [isClarify ? '先补充具体内容与操作方向' : '风格：' + styleLabel];
+  const bits = [isClarify ? '先补充具体内容与操作方向' : '风格：' + styleLabel + (isAgg ? '（激进）' : '')];
   if (assumptions.length) bits.push('补了 ' + assumptions.length + ' 条假设');
   if (gaps.length) bits.push(gaps.length + ' 条待确认');
   if (facts.length) {
@@ -1110,21 +1113,7 @@ function cmpShowDeepPreview(before, data, pass) {
     });
     improveInput('deep', '', {
       refine: true, style: style, base: String((_deepPreview.data || {}).text || ''), pass: (pass || 1) + 1,
-      before: _deepPreview.before,
-    });
-  };
-  const swap = document.createElement('button');
-  swap.type = 'button';
-  swap.textContent = style === 'trae' ? '换成任务单' : '换成 Trae 扩写';
-  swap.title = '用另一种风格重新生成';
-  swap.onclick = () => {
-    if (!_deepPreview) return;
-    cmpComposeFeedback('switch_style', {
-      action: 'deep', style: style, prompt_version: (_deepPreview.data || {}).prompt_version,
-      pipeline: (_deepPreview.data || {}).pipeline, input_chars: String(_deepPreview.before || '').length,
-    });
-    improveInput('deep', '', {
-      style: style === 'trae' ? 'task' : 'trae', base: _deepPreview.before, before: _deepPreview.before, pass: 1,
+      before: _deepPreview.before, aggressive: isAgg,
     });
   };
   const cancel = document.createElement('button');
@@ -1189,7 +1178,7 @@ function cmpShowDeepPreview(before, data, pass) {
     }
     acts.appendChild(go); acts.appendChild(skip); acts.appendChild(know);
   } else {
-    acts.appendChild(apply); acts.appendChild(swap); acts.appendChild(refine); acts.appendChild(cancel);
+    acts.appendChild(apply); acts.appendChild(refine); acts.appendChild(cancel);
   }
   box.appendChild(head); box.appendChild(meta);
   if (!(isClarify && qs.length)) box.appendChild(text);
@@ -1203,7 +1192,8 @@ async function improveInput(action, targetLang, opts) {
   const o = opts || {};
   const inp = cmpInput();
   if (!inp) return;
-  const isDeep = action === 'deep';
+  const isAggressive = action === 'trae';
+  const isDeep = action === 'deep' || isAggressive;
   // 新一轮优化（非「再具体一点」）开始时，先撤掉上一张预览卡，避免和输入框内容错位。
   // 「跳过补充」保留旧预览：失败时用户还能回到原来的澄清问题。
   if ((!isDeep || !o.refine) && !o.keepPreview) cmpHideDeepPreview();
@@ -1215,9 +1205,11 @@ async function improveInput(action, targetLang, opts) {
   const btn = $('#btn-improve');
   cmpImproveFx(btn, 'busy');
   const mine = ++_improveSeq;
-  cmpSetHint(isDeep ? '深度具体化中…' : 'AI 优化中…');
+  cmpSetHint(isDeep ? (isAggressive ? 'Trae 扩写中…' : '深度具体化中…') : 'AI 优化中…');
   try {
-    const payload = { text: text, action: action || 'polish', target_lang: targetLang || '' };
+    const payload = {
+      text: text, action: isAggressive ? 'deep' : (action || 'polish'), target_lang: targetLang || '',
+    };
     if (typeof state !== 'undefined' && state.sessions && state.sessions.current) {
       payload.session_id = String(state.sessions.current);
     }
@@ -1225,6 +1217,10 @@ async function improveInput(action, targetLang, opts) {
       payload.context = cmpDeepContext();
       if (o.refine) payload.refine = true;
       if (o.style) payload.style = o.style;
+      if (isAggressive || o.aggressive) {
+        payload.style = 'trae';
+        payload.aggressive = true;
+      }
       if (o.forceRewrite) payload.force_rewrite = true;
     } else if (/(这个|那个|它|上面|刚才|这段|这里)/.test(text)) {
       // 轻改默认不带上下文；只有指代不明且确实有当前文件 / 引用时才带最小事实。
@@ -1242,16 +1238,17 @@ async function improveInput(action, targetLang, opts) {
       return;
     }
     if (isDeep) {
+      if (isAggressive) r.aggressive = true;
       // 深改不直接覆盖：先给预览，应用时才写回输入框
       cmpShowDeepPreview(before, r, o.pass || 1);
-      if (o.forceRewrite) {
+      if (o.forceRewrite || isAggressive) {
         if (r.force_rewrite === false) {
           toast('该输入包含高风险操作，仍需先确认范围');
         } else if (r.force_failed) {
           toast('模型仍认为信息不足，已保留澄清；可补充关键项后再试');
         }
       }
-      cmpSetHint('深度具体化完成 · 在预览里确认');
+      cmpSetHint((isAggressive || r.aggressive) ? 'Trae 扩写完成 · 在预览里确认' : '深度具体化完成 · 在预览里确认');
       cmpImproveFx(btn, 'done');
       return;
     }

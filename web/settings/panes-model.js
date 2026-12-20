@@ -285,11 +285,6 @@ function buildContextPane() {
              '64K / 128K / 200K / 1M。<strong>0 = 不限</strong>：不做模型窗口猜测，也不按窗口触发压缩（只受请求体字符上限约束），进度圆环会隐藏；填了具体值才按它算压缩时机，填多少就是多少。' +
              '手填的话：128K 填 <code>128000</code>，1M 填 <code>1000000</code>（1000 token ≈ 1700 汉字）。',
              '上限 token 窗口 快捷 自动 不限') +
-    checkRowHtml('chat-auto-context',
-      '提问时自动检索沙箱代码库（对齐 Trae 的 #Workspace）',
-      '自动 上下文 代码库 检索 workspace 引用') +
-    hintHtml('打开（默认）：每次提问按问题从本地代码索引召回最多 5 段相关代码，回答底部给出「文件:行号」引用。索引没建好时会先在后台建一次，本轮不等待。关闭后只使用你手动 @ 的文件。',
-             '自动 上下文 代码库 检索 workspace 引用') +
     labelHtml('其中留给 AI 回答（tokens）', '预留 token 回复 输出') +
     '<input id="context-reserve" class="field-input" type="number" min="0" step="256">' +
     hintHtml('先从窗口里划出这一块，作为「同步压缩」的硬预留；默认 16384，常用 8192–16384。' +
@@ -325,12 +320,6 @@ function buildContextPane() {
     '<input id="image-history-keep" class="field-input" type="number" min="0" max="6" step="1">' +
     hintHtml('把最近几条带图消息重新作为图片附上（每条最多 2 张）。默认 2。设为 0 时历史里只留「可回看附件」一行，模型可能要求你重新发图。',
              '历史 图片 附图 多模态 回看 附件') +
-    labelHtml('自动召回内联预算（字符，0 = 不限）', '自动 召回 代码 上下文 预算 省费') +
-    '<input id="auto-context-budget" class="field-input" type="number" min="0" step="1000">' +
-    hintHtml('按问题自动检索代码时，只有相关度最高的前几段内联正文，其余只给「路径:行号」，模型需要时自己 read_file。默认 8000 字符（约 2~3k token）。',
-             '自动 召回 代码 上下文 预算 省费') +
-    labelHtml('自动召回内联条数（0 = 不内联）', '自动 召回 代码 上下文 条数') +
-    '<input id="auto-context-inline-max" class="field-input" type="number" min="0" step="1">' +
     checkRowHtml('agent-read-dedupe',
       '同回合重复读去重（文件没变就只回一行）',
       '重复 读 去重 read_file 省费') +
@@ -432,15 +421,10 @@ function buildContextPane() {
     ? cfg.agent_turn_token_budget : 30000000;
   q('image-history-keep').value = cfg.image_history_keep != null
     ? cfg.image_history_keep : 2;
-  q('auto-context-budget').value = cfg.auto_context_budget_chars != null
-    ? cfg.auto_context_budget_chars : 8000;
-  q('auto-context-inline-max').value = cfg.auto_context_inline_max != null
-    ? cfg.auto_context_inline_max : 2;
   q('agent-read-dedupe').checked = cfg.agent_read_dedupe !== false;
   q('read-outline-mode').checked = cfg.read_outline_mode === true;
   q('repo-summary-inject').checked = cfg.repo_summary_inject === true;
   q('anthropic-cache').checked = cfg.anthropic_cache !== false;
-  q('chat-auto-context').checked = cfg.chat_auto_context !== false;
   q('memory-soft-limit').value = cfg.memory_soft_limit != null ? cfg.memory_soft_limit : 60;
   q('memory-organize-every').value = cfg.memory_organize_every != null
     ? cfg.memory_organize_every : 20;
@@ -498,7 +482,6 @@ function buildContextPane() {
     memory_inject_tokens: Math.max(300,
       Math.min(50000, intOr(q('memory-inject-tokens').value, 3000))),
     memory_index_enabled: !!q('memory-index-enabled').checked,
-    chat_auto_context: !!q('chat-auto-context').checked,
     // 0 是合法值（= 不限 / 关闭），不能兜底成默认值
     memory_soft_limit: Math.max(0, intOr(q('memory-soft-limit').value, 60)),
     memory_organize_every: Math.max(0, intOr(q('memory-organize-every').value, 20)),
@@ -509,9 +492,6 @@ function buildContextPane() {
     agent_turn_token_budget: Math.max(0,
       intOr(q('agent-turn-token-budget').value, 30000000)),
     image_history_keep: Math.max(0, Math.min(6, intOr(q('image-history-keep').value, 2))),
-    auto_context_budget_chars: Math.max(0, intOr(q('auto-context-budget').value, 8000)),
-    auto_context_inline_max: Math.max(0,
-      Math.min(8, intOr(q('auto-context-inline-max').value, 2))),
     agent_read_dedupe: !!q('agent-read-dedupe').checked,
     read_outline_mode: !!q('read-outline-mode').checked,
     repo_summary_inject: !!q('repo-summary-inject').checked,
