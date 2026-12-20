@@ -1956,8 +1956,28 @@ function installFooterActionLayout(row, bar, list) {
     const open = menu.classList.contains('hidden');
     closeMsgActionMenus(row);
     row.classList.toggle('act-open', open);
-    menu.classList.toggle('hidden', !open);
-    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) {
+      menu.classList.add('hidden');
+      menu.classList.remove('up');
+      menu.style.maxHeight = '';
+      moreBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    // 文末展开时下方通常没有足够空间：先量可视滚动区，放不下就向上弹，
+    // 避免绝对定位把聊天滚动区往下撑出一块空白并导致整条回复上跳。
+    menu.classList.remove('up');
+    menu.style.maxHeight = '';
+    menu.classList.remove('hidden');
+    const br = moreBtn.getBoundingClientRect();
+    const host = (moreBtn.closest && moreBtn.closest('#chat')) || document.getElementById('chat');
+    const hb = host ? host.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const below = hb.bottom - br.bottom;
+    const above = br.top - hb.top;
+    const up = below < menu.offsetHeight + 8 && above > below;
+    menu.classList.toggle('up', up);
+    const avail = Math.max(120, Math.floor((up ? above : below) - 8));
+    menu.style.maxHeight = Math.min(avail, Math.floor(window.innerHeight * 0.6)) + 'px';
+    moreBtn.setAttribute('aria-expanded', 'true');
   };
   menu.addEventListener('click', (e) => {
     if (!e.target || !e.target.closest || !e.target.closest('.msg-act')) return;

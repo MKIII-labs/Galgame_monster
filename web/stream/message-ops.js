@@ -474,6 +474,14 @@ function toggleRawView(row) {
     const label = row._rawMode ? '显示渲染' : '选择文本';
     row._selBtn.dataset.tip = label;
     row._selBtn.setAttribute('aria-label', label);
+    row._selBtn.title = label;
     row._selBtn.innerHTML = icon(row._rawMode ? 'note' : 'select');
+    // AI 操作条把按钮收进了「更多操作」菜单，菜单项还需要文字标签；只换图标不能把文字冲掉
+    if (row._selBtn.classList.contains('rf-menu-item')) {
+      const sp = document.createElement('span');
+      sp.className = 'rf-menu-label';
+      sp.textContent = label;
+      row._selBtn.appendChild(sp);
+    }
   }
 }

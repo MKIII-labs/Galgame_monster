@@ -2994,9 +2994,16 @@
     }
   }
   const CAPTURE_MAX = 30000;
-  function capturePop(text, meta) {
+  /* 笔记样式是首屏按需加载的（见 feature-loader.js 的 notes-css 组）：
+     没打开过笔记面板时 notes.css 还没下载，直接建浮层 / 挂「已记入笔记」标记会变成无样式的裸节点。 */
+  function ensureNotesCss() {
+    if (typeof window.gmLoadGroup !== 'function') return Promise.resolve();
+    try { return window.gmLoadGroup('notes-css').catch(() => {}); } catch (e) { return Promise.resolve(); }
+  }
+  async function capturePop(text, meta) {
     text = String(text || '').trim();
     if (!text) return toast('先选中一段内容', 'error');
+    await ensureNotesCss();
     meta = meta || {};
     let clipped = false;
     if (text.length > CAPTURE_MAX) {
@@ -3170,6 +3177,7 @@
   function paintCaptures(sid, items) {
     const chat = document.getElementById('chat');
     if (!chat) return;
+    if (items && items.length) ensureNotesCss();
     chat.querySelectorAll('.msg-note-chip').forEach((x) => x.remove());
     const byMsg = {};
     (items || []).forEach((it) => {
