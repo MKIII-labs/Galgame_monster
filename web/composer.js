@@ -792,24 +792,6 @@ function cmpApplyPrecheckRewrite() {
   }
   inp.focus();
 }
-function cmpCloseImproveMenu() {
-  const menu = $('#improve-menu');
-  const more = $('#btn-improve-more');
-  if (menu) menu.classList.add('hidden');
-  if (more) more.setAttribute('aria-expanded', 'false');
-}
-function cmpToggleImproveMenu(force) {
-  const menu = $('#improve-menu');
-  const more = $('#btn-improve-more');
-  if (!menu || !more) return;
-  const open = typeof force === 'boolean' ? force : menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !open);
-  more.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if (open) {
-    const first = menu.querySelector('button');
-    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
-  }
-}
 let _deepPreview = null;
 function cmpHideDeepPreview() {
   const box = $('#compose-preview');
@@ -1473,35 +1455,14 @@ function initComposer() {
     inp.value = ''; cmpClosePop();
     autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus();
   };
+  // 能力浮层「输入优化」：点击动作先收起浮层，再执行改写 / 深度预览
+  const closeCapForImprove = () => {
+    if (window.uiCap && typeof window.uiCap.close === 'function') window.uiCap.close();
+  };
   const imp = $('#btn-improve');
-  if (imp) imp.onclick = () => improveInput('polish');
-  const impMore = $('#btn-improve-more');
-  if (impMore) {
-    impMore.onclick = (e) => {
-      e.stopPropagation();
-      cmpToggleImproveMenu();
-    };
-  }
-  const impMenu = $('#improve-menu');
-  if (impMenu) {
-    impMenu.querySelectorAll('[data-improve]').forEach((b) => {
-      b.onclick = () => {
-        const act = b.dataset.improve || 'polish';
-        cmpCloseImproveMenu();
-        // 选完把能力浮层收起，预览卡出现在输入框上方
-        const cap = $('#btn-cap');
-        const tray = $('#cap-tray');
-        if (cap && tray && !tray.classList.contains('hidden')) cap.click();
-        improveInput(act);
-      };
-    });
-  }
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest || !e.target.closest('.improve-wrap, #improve-menu')) cmpCloseImproveMenu();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') cmpCloseImproveMenu();
-  });
+  if (imp) imp.onclick = () => { closeCapForImprove(); improveInput('polish'); };
+  const impDeep = $('#btn-improve-deep');
+  if (impDeep) impDeep.onclick = () => { closeCapForImprove(); improveInput('deep'); };
   cmpUpdateHint();
   cmpUpdateClear();
   ensureRefSources();             // 记忆条目 + 沙箱文件（沙箱变了会在下次敲 # 时刷新）

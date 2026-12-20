@@ -1384,140 +1384,160 @@
         <div class="composer-toolbar">
           <div class="toolbar-left">
             <button id="btn-cap" class="pill cap-btn" type="button"
-                    title="能力：深度思考 / 联网搜索 / Agent / AI 优化"
+                    title="能力：深度思考 / 联网搜索 / Agent / 输入优化"
                     aria-expanded="false" aria-controls="cap-tray">
               <svg class="ic"><use href="#i-gear"/></svg>能力<span id="cap-dot" class="cap-dot hidden" aria-hidden="true"></span>
             </button>
-            <div id="cap-tray" class="cap-tray hidden" role="group" aria-label="能力开关">
-            <div class="cap-head">
-              <span class="cap-head-title">能力</span>
-              <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
-            </div>
-            <div class="cap-grid">
-            <div class="cap-card think-wrap">
-              <button id="btn-think" class="pill cap-main" data-tip="开启 / 关闭深度思考；开启后右侧箭头可调档位" aria-label="开启或关闭深度思考">
-                <span class="cap-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
-                <span class="cap-text"><b>深度思考</b><i id="cap-think-sub">未开启</i></span>
-              </button>
-              <button id="btn-think-more" class="think-more hidden" type="button"
-                      data-tip="思考档位：低 / 中 / 高 / 最高" aria-label="思考档位"
-                      aria-haspopup="menu" aria-controls="think-menu" aria-expanded="false">
-                <svg class="ic"><use href="#i-chevron"/></svg>
-              </button>
-              <div id="think-menu" class="think-menu hidden">
-                <div class="agent-approval-cap">思考档位</div>
-                <button class="approve-opt think-opt" type="button" data-level="low">
-                  <span class="approve-opt-text"><b>低</b><i>想得少，最快</i></span>
-                  <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                </button>
-                <button class="approve-opt think-opt" type="button" data-level="medium">
-                  <span class="approve-opt-text"><b>中</b><i>速度与质量的折中</i></span>
-                  <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                </button>
-                <button class="approve-opt think-opt" type="button" data-level="high">
-                  <span class="approve-opt-text"><b>高</b><i>默认档，适合大多数推理与代码任务</i></span>
-                  <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                </button>
-                <button class="approve-opt think-opt" type="button" data-level="max">
-                  <span class="approve-opt-text"><b>最高</b><i>想得最久，最慢也最贵</i></span>
-                  <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                </button>
+            <div id="cap-tray" class="cap-tray hidden" role="group" aria-label="能力设置">
+            <!-- 主视图 -->
+            <div id="cap-view-main" class="cap-view">
+              <div class="cap-head">
+                <span class="cap-head-title">能力</span>
+                <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
               </div>
-            </div>
-            <div class="cap-card search-wrap">
-              <button id="btn-search" class="pill cap-main" data-tip="开启 / 关闭联网搜索；未配置搜索密钥时不可用" aria-label="开启或关闭联网搜索">
-                <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
-                <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
-              </button>
-            </div>
-            <div class="cap-card agent-wrap">
-              <button id="btn-agent" class="pill cap-main" data-tip="开启 / 关闭 Agent 沙箱：模型可在指定目录内自主读写文件，并执行白名单内的命令" aria-label="开启或关闭 Agent 沙箱">
-                <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
-                <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">未开启</i></span>
-              </button>
-              <button id="btn-agent-more" class="agent-more hidden" type="button"
-                      data-tip="Agent 设置：沙箱目录 / 写入与命令审批" aria-label="Agent 设置"
-                      aria-haspopup="menu" aria-controls="agent-menu" aria-expanded="false">
-                <svg class="ic"><use href="#i-chevron"/></svg>
-              </button>
-              <div id="agent-menu" class="agent-menu hidden">
-                <div class="agent-sandbox-row">
-                  <button id="btn-sandbox" class="pill hidden" title="选择 Agent 沙箱目录">
-                    <svg class="ic"><use href="#i-folder"/></svg><span id="sandbox-name">目录</span>
+              <section class="cap-sec" aria-label="本轮能力">
+                <div class="cap-sec-head"><span>本轮能力</span><i>立即影响下一条消息</i></div>
+                <div class="cap-list">
+                  <div class="cap-row cap-card think-row"
+                       data-tip="深度思考：开启后模型先推理再回答；下方可直接选档位（关闭时点档位会直接开启）">
+                    <button id="btn-think" class="cap-row-main" type="button"
+                            aria-label="开启或关闭深度思考" aria-pressed="false">
+                      <span class="cap-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                      <span class="cap-text"><b>深度思考</b><i id="cap-think-sub">未开启</i></span>
+                      <span class="cap-switch-ui" aria-hidden="true"></span>
+                    </button>
+                    <div id="think-levels" class="cap-row-extra cap-think-levels is-off" role="group" aria-label="思考档位">
+                      <button class="think-opt" type="button" data-level="low" title="想得少，最快">低</button>
+                      <button class="think-opt" type="button" data-level="medium" title="速度与质量的折中">中</button>
+                      <button class="think-opt" type="button" data-level="high" title="默认档，适合大多数推理与代码任务">高</button>
+                      <button class="think-opt" type="button" data-level="max" title="想得最久，最慢也最贵">最高</button>
+                    </div>
+                  </div>
+                  <div class="cap-row cap-card search-row"
+                       data-tip="联网搜索：让模型按需检索最新信息；需要先在设置中配置搜索服务">
+                    <button id="btn-search" class="cap-row-main" type="button"
+                            aria-label="开启或关闭联网搜索" aria-pressed="false">
+                      <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
+                      <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
+                      <span class="cap-switch-ui" aria-hidden="true"></span>
+                    </button>
+                    <button id="btn-search-config" class="cap-row-link hidden" type="button"
+                            data-tip="打开设置 → 联网与检索，配置搜索服务">去配置</button>
+                  </div>
+                  <div class="cap-row cap-card agent-row"
+                       data-tip="Agent 沙箱：在指定目录内读写文件并执行白名单命令；开关与设置仅对当前会话生效">
+                    <button id="btn-agent" class="cap-row-main" type="button"
+                            aria-label="开启或关闭 Agent 沙箱" aria-pressed="false">
+                      <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                      <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">当前会话 · 关闭</i></span>
+                      <span class="cap-switch-ui" aria-hidden="true"></span>
+                    </button>
+                    <button id="btn-agent-more" class="cap-row-more" type="button"
+                            data-tip="Agent 设置：沙箱目录 / 写入与命令审批"
+                            aria-label="Agent 设置（当前会话）" aria-controls="cap-agent-view" aria-expanded="false">详情 ›</button>
+                  </div>
+                </div>
+              </section>
+              <section class="cap-sec" aria-label="执行策略">
+                <div class="cap-sec-head"><span>执行策略</span><i>全局保存 · 所有会话生效</i></div>
+                <div class="cap-continue" data-search="自动续跑 继续 未完成 关闭 自动继续">
+                  <div class="cap-continue-head">
+                    <span>自动续跑</span>
+                    <i id="cap-continue-sub">关闭</i>
+                  </div>
+                  <div class="cap-seg" role="group" aria-label="自动续跑">
+                    <button class="continue-opt" type="button" data-continue="0"
+                            data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
+                    <button class="continue-opt" type="button" data-continue="-1"
+                            data-tip="自动继续：没做完时自动催它往下做；受单轮轮次与连续空转保护限制">自动继续</button>
+                  </div>
+                  <div class="cap-continue-note">普通对话最多 2 次 · Agent 最多 3 次</div>
+                </div>
+                <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关"
+                     data-search="agent 计划 验收 开关">
+                  <div id="cap-flows-note" class="cap-flows-note">当前未开启 Agent，以下开关只保存默认，不生效</div>
+                  <label class="cap-flow-row"
+                         data-tip="Agent 计划：动手前先生成计划卡并按步骤跟进；关闭后不规划、不强制建计划（仅 Agent 模式生效）">
+                    <span class="cap-flow-text"><b>Agent 计划</b><i id="cap-plan-sub">已开启</i></span>
+                    <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
+                  </label>
+                  <label class="cap-flow-row"
+                         data-tip="Agent 验收：定义并检查验收项，收尾前跑独立验收子代理；关闭后直接收尾（仅 Agent 模式生效）">
+                    <span class="cap-flow-text"><b>Agent 验收</b><i id="cap-accept-sub">已开启</i></span>
+                    <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
+                  </label>
+                </div>
+              </section>
+              <section class="cap-sec cap-improve-sec" aria-label="输入优化">
+                <div class="cap-sec-head"><span>输入优化</span><i>处理当前输入框内容</i></div>
+                <div class="cap-improve-acts">
+                  <button id="btn-improve" class="cap-act-btn" type="button"
+                          data-tip="轻改：保留原话，补指代与产出；直接替换，可撤销（Ctrl+I）" aria-label="轻改当前输入">
+                    <svg class="ic"><use href="#i-bulb"/></svg><span>轻改</span>
                   </button>
-                  <button id="btn-sandbox-open" class="pill hidden" type="button"
-                          title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
-                    <svg class="ic"><use href="#i-external"/></svg>
+                  <button id="btn-improve-deep" class="cap-act-btn" type="button"
+                          data-tip="深度具体化：按输入结构扩写，预览确认后应用（Ctrl+Shift+I）" aria-label="深度具体化当前输入">
+                    <svg class="ic"><use href="#i-sparkle"/></svg><span>深度具体化</span>
                   </button>
                 </div>
-                <button id="btn-sandbox-path" class="pill hidden" title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">路径</button>
-                <button id="btn-sandbox-clear" class="pill hidden" type="button"
-                        title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
-                <div class="agent-approval">
-                  <div class="agent-approval-cap">写入与命令审批</div>
-                  <button class="approve-opt" type="button" data-mode="ask" title="每次写入 / 执行命令前都让你确认">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span>
-                    <span class="approve-opt-text"><b>手动审批</b><i>写入、命令前都由你确认</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
-                  <button class="approve-opt" type="button" data-mode="ai" title="先过本地审核：只读与普通命令放行，安装 / 联网 / 改历史类才问你">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
-                    <span class="approve-opt-text"><b>自动审批</b><i>本地审核，高风险才问你</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
-                  <button class="approve-opt danger" type="button" data-mode="full" title="完全不拦截：命令白名单、内联执行、管道限制、站点授权都不再生效（高危 Git 命令如 checkout / reset 仍会确认；仍限在沙箱内，银行 / 支付 / 邮箱等禁区仍拒绝）">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>
-                    <span class="approve-opt-text"><b>完全访问</b><i>不拦截，直接执行</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
-                  <button class="approve-opt" type="button" data-mode="custom" title="按沙箱内 .gm/agent-rules.json 的规则判定（支持 commands 段）">
-                    <span class="approve-opt-ico"><svg class="ic"><use href="#i-gear"/></svg></span>
-                    <span class="approve-opt-text"><b>自定义</b><i>按 .gm/agent-rules.json</i></span>
-                    <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                  </button>
+                <div class="cap-improve-note">Ctrl+I 轻改 · Ctrl+Shift+I 深度具体化；预览里可点「Trae 扩写」</div>
+              </section>
+              <div class="cap-hint" id="cap-hint" aria-live="polite">点按行切换；点「详情」调整沙箱与审批</div>
+            </div>
+            <!-- Agent 设置详情视图 -->
+            <div id="cap-agent-view" class="cap-view hidden">
+              <div class="cap-head cap-head-sub">
+                <button id="cap-back" class="cap-back" type="button" aria-label="返回能力">‹ 返回</button>
+                <span class="cap-head-title">Agent 设置</span>
+                <span class="cap-head-sum">当前会话</span>
+              </div>
+              <div id="cap-agent-off-note" class="cap-detail-note">Agent 当前未开启：修改会保存到当前会话，开启后生效。</div>
+              <div id="agent-menu" class="cap-detail-body">
+                <div class="cap-detail-block">
+                  <div class="cap-detail-label">沙箱目录</div>
+                  <div class="agent-sandbox-row">
+                    <button id="btn-sandbox" class="pill" title="选择 Agent 沙箱目录">
+                      <svg class="ic"><use href="#i-folder"/></svg><span id="sandbox-name">选择目录</span>
+                    </button>
+                    <button id="btn-sandbox-open" class="pill hidden" type="button"
+                            title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
+                      <svg class="ic"><use href="#i-external"/></svg>
+                    </button>
+                  </div>
+                  <div class="cap-detail-row">
+                    <button id="btn-sandbox-path" class="pill" title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">输入路径</button>
+                    <button id="btn-sandbox-clear" class="pill hidden" type="button"
+                            title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
+                  </div>
+                </div>
+                <div class="cap-detail-block">
+                  <div class="agent-approval">
+                    <div class="agent-approval-cap">写入与命令审批</div>
+                    <button class="approve-opt" type="button" data-mode="ask" title="每次写入 / 执行命令前都让你确认">
+                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span>
+                      <span class="approve-opt-text"><b>手动审批</b><i>写入、命令前都由你确认</i></span>
+                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                    </button>
+                    <button class="approve-opt" type="button" data-mode="ai" title="先过本地审核：只读与普通命令放行，安装 / 联网 / 改历史类才问你">
+                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                      <span class="approve-opt-text"><b>自动审批</b><i>本地审核，高风险才问你</i></span>
+                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                    </button>
+                    <button class="approve-opt danger" type="button" data-mode="full" title="完全不拦截：命令白名单、内联执行、管道限制、站点授权都不再生效（高危 Git 命令如 checkout / reset 仍会确认；仍限在沙箱内，银行 / 支付 / 邮箱等禁区仍拒绝）">
+                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>
+                      <span class="approve-opt-text"><b>完全访问</b><i>不拦截，直接执行</i></span>
+                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                    </button>
+                    <button class="approve-opt" type="button" data-mode="custom" title="按沙箱内 .gm/agent-rules.json 的规则判定（支持 commands 段）">
+                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-gear"/></svg></span>
+                      <span class="approve-opt-text"><b>自定义</b><i>按 .gm/agent-rules.json</i></span>
+                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                    </button>
+                  </div>
+                  <div id="agent-approval-hint" class="cap-detail-hint hidden"></div>
                 </div>
               </div>
             </div>
-            <div class="cap-card improve-wrap">
-              <button id="btn-improve" class="pill cap-main cap-action"
-                      data-tip="AI 优化输入（Ctrl+I）：轻改，保留原话去歧义；「这个 / 那个」会参考当前文件与引用" aria-label="AI 优化输入">
-                <span class="cap-ico"><svg class="ic"><use href="#i-bulb"/></svg></span>
-                <span class="cap-text"><b>AI 优化</b><i>轻改 · 可深化</i></span>
-              </button>
-              <button id="btn-improve-more" class="improve-more" type="button"
-                      data-tip="更多优化方式：轻改 / 深度具体化" aria-label="更多优化方式"
-                      aria-haspopup="menu" aria-expanded="false">▾</button>
-            </div>
-            </div><!-- /.cap-grid -->
-            <div id="improve-menu" class="improve-menu hidden" role="menu" aria-label="优化方式">
-              <button type="button" role="menuitem" data-improve="polish">
-                <b>轻改</b><i>保留原话，补指代 / 补产出</i>
-              </button>
-              <button type="button" role="menuitem" data-improve="deep">
-                <b>深度具体化</b><i>自动：按输入结构扩写 · Ctrl+Shift+I</i>
-              </button>
-            </div>
-            <div class="cap-continue" data-search="自动续跑 继续 未完成 关闭 无上限">
-              <div class="cap-continue-head">
-                <span>自动续跑</span>
-                <i id="cap-continue-sub">关闭</i>
-              </div>
-              <div class="cap-seg" role="group" aria-label="自动续跑">
-                <button class="continue-opt" type="button" data-continue="0" data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
-                <button class="continue-opt" type="button" data-continue="-1" data-tip="无上限：一直推到任务做完或达到「单轮最多调用轮次」；连续 3 次续跑都没执行工具会自动停">无上限</button>
-              </div>
-            </div>
-            <div class="cap-flows" role="group" aria-label="Agent 流程开关" data-search="agent 计划 验收 开关">
-              <label class="cap-flow-row" data-tip="Agent 计划：开启时自动规划并在动手前先建计划卡；关闭后不规划、不强制建计划">
-                <span class="cap-flow-text"><b>Agent 计划</b><i id="cap-plan-sub">已开启</i></span>
-                <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
-              </label>
-              <label class="cap-flow-row" data-tip="Agent 验收：开启时定义 / 检查验收项，并在收尾前跑独立验收子代理；关闭后直接收尾">
-                <span class="cap-flow-text"><b>Agent 验收</b><i id="cap-accept-sub">已开启</i></span>
-                <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
-              </label>
-            </div>
-            <div class="cap-hint" id="cap-hint" aria-live="polite">点按卡片切换；带箭头的可展开设置</div>
             </div><!-- /#cap-tray -->
             <button id="btn-ref-note" class="pill hidden"
                     title="把当前笔记整篇作为参考，随下一条消息一起发送">
@@ -2150,11 +2170,11 @@
           <p class="hint">开启后，过程折叠区里每出现一个新步骤会自动带进视野，但不强行拉到整条消息底部；你往上翻立即暂停，回到底部或点右下「回到底部」恢复。关闭后只更新「N 步」统计，不再自动滚动（当前步骤高亮与已完成步骤的自动收起仍然生效）。</p>
 
           <h4 class="set-group" data-search="自动续跑 继续 任务 未完成 收尾">自动续跑</h4>
-          <select id="auto-continue-mode" class="field-input" data-search="自动续跑 继续 任务 未完成 关闭 无上限 普通对话">
-            <option value="-1">无上限（想收尾但没做完时自己继续）</option>
+          <select id="auto-continue-mode" class="field-input" data-search="自动续跑 继续 任务 未完成 关闭 自动继续 普通对话">
+            <option value="-1">自动继续（想收尾但没做完时自己继续）</option>
             <option value="0">关闭（每轮结束就停，等你说「继续」）</option>
           </select>
-          <p class="hint">不需要开启 Agent。普通对话里，模型结尾问「要不要继续」或明显没写完时，由程序自动推它往下做；Agent 模式还会检查计划里未完成的步骤。非 Agent 模式最多自动续跑 2 次，避免死循环。</p>
+          <p class="hint">不需要开启 Agent。普通对话里，模型结尾问「要不要继续」或明显没写完时，由程序自动推它往下做；Agent 模式还会检查计划里未完成的步骤。非 Agent 模式最多自动续跑 2 次，Agent 模式默认最多 3 次，避免死循环。</p>
 
           <h4 class="set-group" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 光标">AI 形象动效</h4>
           <select id="avatar-motion" class="field-input" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 跟随 光标">
@@ -2651,7 +2671,7 @@
             <ul>
               <li>长任务开始时，AI 会先列一份计划，再一步一步做；对话里能看到「步骤 2/5」这样的进度。</li>
               <li>某一步做不了（缺权限、等你决定）会标成「卡住」，不会死磕；做完或卡住的步骤都不会影响后面的步骤。</li>
-              <li>「自动续跑」会在它明明没做完却想收尾时自己继续。只有「关闭」和「无上限」两档，在「外观与对话」或工具条「能力」里设置。</li>
+              <li>「自动续跑」会在它明明没做完却想收尾时自己继续。只有「关闭」和「自动继续」两档，在「外观与对话」或工具条「能力 → 执行策略」里设置；普通对话最多 2 次、Agent 最多 3 次。</li>
               <li>非 Agent 模式最多自动续跑 2 次；Agent 模式按你的设置。</li>
             </ul>
           </div>

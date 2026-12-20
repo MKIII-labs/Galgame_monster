@@ -610,35 +610,29 @@ async function init() {
     api('/api/config', Object.assign({}, state.config, { theme: next })).catch(() => { state.config.theme = prev; });
   };
   // 深度思考开关 + 档位（状态存进 config.json，重启保留）
-  // 档位不再用常驻下拉：和 Agent 一样收进小箭头浮层，工具栏只留一个胶囊
+  // 档位在能力浮层内用四档分段按钮直接选，不再弹独立小菜单
   const thinkPill = $('#btn-think');
-  const thinkMore = $('#btn-think-more');
-  const thinkMenu = $('#think-menu');
+  const thinkLevels = $('#think-levels');
+  const THINK_LABELS = { low: '低', medium: '中', high: '高', max: '最高' };
   state.thinkEnabled = !!state.config.chat_think_enabled;
   state.thinkLevel = state.config.chat_think_level || 'high';
-  function closeThinkMenu() {
-    thinkMenu.classList.add('hidden');
-    thinkMore.setAttribute('aria-expanded', 'false');
-  }
-  function toggleThinkMenu(force) {
-    const open = (typeof force === 'boolean') ? force : thinkMenu.classList.contains('hidden');
-    thinkMenu.classList.toggle('hidden', !open);
-    thinkMore.setAttribute('aria-expanded', open ? 'true' : 'false');
-  }
   function syncThinkUI() {
     thinkPill.classList.toggle('active', !!state.thinkEnabled);
+    thinkPill.setAttribute('aria-pressed', state.thinkEnabled ? 'true' : 'false');
     const card = thinkPill.closest('.cap-card');
     if (card) card.classList.toggle('on', !!state.thinkEnabled);
     const sub = $('#cap-think-sub');
     if (sub) {
-      const label = { low: '低', medium: '中', high: '高', max: '最高' }[state.thinkLevel] || '高';
+      const label = THINK_LABELS[state.thinkLevel] || '高';
       sub.textContent = state.thinkEnabled ? ('档位 · ' + label) : '未开启';
     }
-    thinkMore.classList.toggle('hidden', !state.thinkEnabled);
-    if (!state.thinkEnabled) closeThinkMenu();      // 关掉思考时不留一个悬空浮层
-    $$('#think-menu .think-opt').forEach((b) => {
-      b.classList.toggle('active', b.dataset.level === state.thinkLevel);
+    if (thinkLevels) thinkLevels.classList.toggle('is-off', !state.thinkEnabled);
+    $$('#think-levels .think-opt').forEach((b) => {
+      const on = b.dataset.level === state.thinkLevel;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    if (window.uiCap && typeof window.uiCap.sync === 'function') window.uiCap.sync();
   }
   syncThinkUI();
   // 设置保存 / 历史回滚后，用磁盘配置刷新工具条开关
@@ -652,23 +646,30 @@ async function init() {
     syncThinkUI();
     api('/api/config', { chat_think_enabled: state.thinkEnabled })
       .then(() => { state.config.chat_think_enabled = state.thinkEnabled; });
+    if (window.uiCap && typeof window.uiCap.flash === 'function') {
+      window.uiCap.flash(state.thinkEnabled ? '已开启深度思考' : '已关闭深度思考');
+    }
   };
-  thinkMore.onclick = (e) => { e.stopPropagation(); toggleThinkMenu(); };
-  $$('#think-menu .think-opt').forEach((btn) => {
+  $$('#think-levels .think-opt').forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
+      // 关闭状态下直接点档位 = 以该档位开启深度思考（行高始终常驻，不会导致浮层跳动）
+      const wasOn = !!state.thinkEnabled;
       state.thinkLevel = btn.dataset.level;
+      if (!wasOn) state.thinkEnabled = true;
       syncThinkUI();
-      closeThinkMenu();
-      api('/api/config', { chat_think_level: state.thinkLevel })
-        .then(() => { state.config.chat_think_level = state.thinkLevel; });
+      const patch = { chat_think_level: state.thinkLevel };
+      if (!wasOn) patch.chat_think_enabled = true;
+      api('/api/config', patch).then(() => {
+        state.config.chat_think_level = state.thinkLevel;
+        if (!wasOn) state.config.chat_think_enabled = true;
+      });
+      if (window.uiCap && typeof window.uiCap.flash === 'function') {
+        const label = THINK_LABELS[state.thinkLevel] || '高';
+        window.uiCap.flash(wasOn ? ('思考档位：' + label) : ('已开启深度思考 · ' + label));
+      }
     };
   });
-  // 点外部 / Esc 收起，与 Agent 浮层同一套交互
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest || !e.target.closest('.think-wrap')) closeThinkMenu();
-  });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeThinkMenu(); });
   // 搜索结果侧栏：Esc 关闭（与其它浮层并存时各自处理）
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -686,15 +687,19 @@ async function init() {
   syncDenoisePill();
   $('#btn-search').onclick = () => {
     if (!state.searchEnabled && !hasSearchKey()) {
-      toast(state.config.search_provider === 'auto'
-        ? '自动模式下所有引擎都被关闭了，请在「设置 → 联网与数据源」至少勾选一个'
-        : '尚未配置搜索 API 密钥，请在「设置 → 联网与数据源」中填写');
+      if (window.uiCap && typeof window.uiCap.openSearchConfig === 'function') window.uiCap.openSearchConfig();
+      else toast(state.config.search_provider === 'auto'
+        ? '自动模式下所有引擎都被关闭了，请在「设置 → 联网与检索」至少勾选一个'
+        : '尚未配置搜索服务，请在「设置 → 联网与检索」中填写');
       return;
     }
     state.searchEnabled = !state.searchEnabled;
     syncSearchPill();
     api('/api/config', { search_enabled: state.searchEnabled })
       .then(() => { state.config.search_enabled = state.searchEnabled; });
+    if (window.uiCap && typeof window.uiCap.flash === 'function') {
+      window.uiCap.flash(state.searchEnabled ? '已开启联网搜索' : '已关闭联网搜索');
+    }
   };
   // 用量统计
   $('#btn-close-usage').onclick = closeUsage;
@@ -747,14 +752,6 @@ async function init() {
       setApprovalMode(btn.dataset.mode);
     };
   });
-  // Agent 设置浮层（小箭头）：点外部或按 Esc 收起
-  if ($('#btn-agent-more')) {
-    $('#btn-agent-more').onclick = (e) => { e.stopPropagation(); toggleAgentMenu(); };
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest || !e.target.closest('.agent-wrap')) closeAgentMenu();
-    });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAgentMenu(); });
-  }
   syncAgentUI();
   // IDE / Solo 模式
   const PREFETCH_GROUP = { ide: 'xterm', hall: 'hall', work: 'work' };

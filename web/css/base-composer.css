@@ -233,27 +233,11 @@
   padding: 2px 30px 6px 0;
 }
 #input::placeholder { color: var(--text-dim); }
-/* Agent / 深度思考：开关 + 右侧小箭头。设置项收进浮层，
-   不再把多个胶囊 / 下拉挤进工具栏导致整行换行、输入区高度跳动 */
-.agent-wrap, .think-wrap { position: relative; display: inline-flex; align-items: center; }
-.agent-more, .think-more { width: 18px; height: 28px; margin-left: -3px; padding: 0; border: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--text-dim); border-radius: var(--radius-sm); }
-.agent-more .ic, .think-more .ic {
-  width: 12px; height: 12px; transform: rotate(180deg);   /* 菜单向上弹，收起时箭头朝上 */
-  transition: transform var(--t-fast) var(--ease);
-}
-.agent-more:hover, .think-more:hover { background: var(--bg-hover); color: var(--text); }
-.agent-more[aria-expanded="true"], .think-more[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
-.agent-more[aria-expanded="true"] .ic, .think-more[aria-expanded="true"] .ic { transform: rotate(0deg); }
-.agent-menu, .think-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 232px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-.agent-menu.hidden, .think-menu.hidden { display: none; }
-.agent-menu .pill { width: 100%; justify-content: flex-start; }
-/* 沙箱目录行：左边目录按钮，右边一个「在文件管理器中打开」的小图标按钮 */
-.agent-sandbox-row { display: flex; align-items: center; gap: 2px; }
-.agent-menu .agent-sandbox-row .pill { width: auto; }
-.agent-sandbox-row #btn-sandbox { flex: 1 1 auto; min-width: 0; }
-.agent-sandbox-row #btn-sandbox-open { flex: none; width: 30px; padding: 0; justify-content: center; }
+/* Agent 设置与写入审批：输入区浮层内详情页使用，不再做独立悬浮菜单 */
+.agent-sandbox-row { display: flex; align-items: center; gap: 4px; }
+.agent-sandbox-row #btn-sandbox { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }
+.agent-sandbox-row #btn-sandbox-open { flex: none; width: 32px; padding: 0; justify-content: center; }
 .agent-sandbox-row #btn-sandbox-open .ic { width: 14px; height: 14px; }
-.think-menu { min-width: 236px; }
 /* 写入审批（对齐 Codex：手动审批 / 自动审批 / 完全访问 / 自定义） */
 .agent-approval { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); }
 .agent-approval-cap { padding: 2px 6px; font-size: var(--fs-xs); color: var(--text-dim); }

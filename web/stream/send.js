@@ -39,6 +39,7 @@ function syncSearchPill() {
   const ok = hasSearchKey();
   const active = !!state.searchEnabled && ok;
   pill.classList.toggle('active', active);
+  pill.setAttribute('aria-pressed', active ? 'true' : 'false');
   pill.classList.toggle('disabled', !ok);
   const card = pill.closest('.cap-card');
   if (card) {
@@ -46,7 +47,10 @@ function syncSearchPill() {
     card.classList.toggle('disabled', !ok);
   }
   const sub = $('#cap-search-sub');
-  if (sub) sub.textContent = !ok ? '未配置密钥' : (active ? '已开启' : '未开启');
+  if (sub) sub.textContent = !ok ? '未配置搜索服务' : (active ? '已开启' : '未开启');
+  const cfg = $('#btn-search-config');
+  if (cfg) cfg.classList.toggle('hidden', ok);
+  if (window.uiCap && typeof window.uiCap.sync === 'function') window.uiCap.sync();
 }
 // 发送受理反馈：点下发送 → 按钮进入转圈态，后端接收请求（拿到响应头）后复原。
 // 只覆盖「点击 → 受理」这段空窗；之后的进度由消息内的 .live-bar 表达。

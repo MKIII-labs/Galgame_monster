@@ -30,7 +30,8 @@ function isSecret(key: unknown): boolean {
   return SECRET_RE.test(String(key ?? ""));
 }
 function redactValue(key: string, value: unknown): unknown {
-  if (isSecret(key)) return "***";
+  // 空密钥保留空串：前端靠它区分「已配置 / 未配置」，显示上也只有非空值才脱敏成 ***
+  if (isSecret(key)) return String(value ?? "") ? "***" : "";
   // 搜索引擎 key 是「按引擎名」的映射，键名不是 api_key，需要单独脱敏。
   if (key === "search_engine_keys" && isPlainObject(value)) {
     const out: Dict = {};

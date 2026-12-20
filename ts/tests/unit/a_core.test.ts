@@ -233,10 +233,12 @@ test("settings: validatePatch 与 redact 对齐 Python", async () => {
 
   expect(st.redact({
     chat_api_key: "x",
+    search_api_key: "",
     nested: { api_key: "y", keep: 1 },
     list: [{ sessdata: "z" }],
   })).toEqual({
     chat_api_key: "***",
+    search_api_key: "",
     nested: { api_key: "***", keep: 1 },
     list: [{ sessdata: "***" }],
   });

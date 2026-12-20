@@ -324,72 +324,108 @@ function revertSttChip() {
 /* ============================================================
    Agent：会话开关与沙箱目录
    ============================================================ */
-/* Agent 设置浮层：沙箱目录 / 路径 / 写入与命令审批收在开关右侧的小箭头里，
-   避免这 3 个胶囊和主开关一起把工具栏挤换行 */
-function closeAgentMenu() {
-  const menu = $('#agent-menu');
-  const more = $('#btn-agent-more');
-  if (menu) menu.classList.add('hidden');
-  if (more) more.setAttribute('aria-expanded', 'false');
-}
-function toggleAgentMenu(force) {
-  const menu = $('#agent-menu');
-  const more = $('#btn-agent-more');
-  if (!menu || !more) return;
-  const open = (typeof force === 'boolean') ? force : menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !open);
-  more.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
+/* Agent 设置收进能力浮层的详情视图（composer-cap.js 控制开合）；这里只做状态同步。 */
 /* 草案 / 首页还没有真实会话：Agent 开关先记在本地。
    发出第一条消息时 materializeDraft() 会把这份设置一起带进新会话。 */
 function draftAgent() {
   if (!state.draftAgent) state.draftAgent = { enabled: false, sandbox: '' };
   return state.draftAgent;
 }
+const APPROVAL_LABEL = { ask: '手动审批', ai: '自动审批', full: '完全访问', custom: '自定义' };
+/* 自定义审批：把 .gm/agent-rules.json 是否存在 / 有问题直接显示在详情页里。 */
+let _rulesHintSeq = 0;
+async function refreshAgentRulesHint() {
+  const el = document.getElementById('agent-approval-hint');
+  if (!el) return;
+  const s = curSession();
+  const ap = normApproval(s && s.approval_mode);
+  if (ap !== 'custom') {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  const seq = ++_rulesHintSeq;
+  let text = '';
+  let cls = '';
+  if (!s || !(s.sandbox || '')) {
+    text = '未选择沙箱目录，无法读取 .gm/agent-rules.json；未命中规则时会照常询问。';
+    cls = 'warn';
+  } else {
+    try {
+      const r = await api('/api/agent/rules', { session_id: s.id });
+      if (seq !== _rulesHintSeq) return;
+      if (r && r.exists && !r.error) {
+        text = '规则文件已生效：' + (r.path || '.gm/agent-rules.json');
+      } else if (r && r.error) {
+        text = '规则文件有问题：' + r.error + '；未命中规则时会照常询问。';
+        cls = 'err';
+      } else {
+        text = '未找到 ' + ((r && r.path) || '.gm/agent-rules.json') + '；未命中规则时会照常询问。';
+        cls = 'warn';
+      }
+    } catch (e) {
+      if (seq !== _rulesHintSeq) return;
+      text = '读取规则文件状态失败：' + e;
+      cls = 'warn';
+    }
+  }
+  if (seq !== _rulesHintSeq) return;
+  el.classList.remove('hidden', 'warn', 'err');
+  if (cls) el.classList.add(cls);
+  el.textContent = text;
+}
+window.refreshAgentRulesHint = refreshAgentRulesHint;
 function syncAgentUI() {
   const s = curSession();
-  const on = s ? !!s.agent_enabled : !!draftAgent().enabled;
+  const draft = draftAgent();
+  const on = s ? !!s.agent_enabled : !!draft.enabled;
   const btn = $('#btn-agent');
-  if (btn) btn.classList.toggle('active', on);
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
   const agentCard = btn && btn.closest ? btn.closest('.cap-card') : null;
   if (agentCard) agentCard.classList.toggle('on', on);
-  // 设置入口只在 Agent 开启时出现；关掉 Agent 时顺手收起浮层
+  // 「详情」始终可用：Agent 关闭时也能预先选目录 / 改审批，保存到当前会话后开启生效
   const more = $('#btn-agent-more');
-  if (more) more.classList.toggle('hidden', !on);
-  if (!on) closeAgentMenu();
-  const sandboxPath = s ? (s.sandbox || '') : (draftAgent().sandbox || '');
+  if (more) more.classList.remove('hidden');
+  const sandboxPath = s ? (s.sandbox || '') : (draft.sandbox || '');
   const sb = $('#btn-sandbox');
   if (sb) {
-    sb.classList.toggle('hidden', !on);
+    sb.classList.remove('hidden');
     const nm = $('#sandbox-name');
     if (nm) nm.textContent = sandboxPath
-      ? (sandboxPath.split(/[\\/]/).filter(Boolean).pop() || sandboxPath) : '目录';
+      ? (sandboxPath.split(/[\\/]/).filter(Boolean).pop() || sandboxPath) : '选择目录';
     sb.title = sandboxPath ? ('沙箱：' + sandboxPath + '（点击更换）')
       : '选择 Agent 沙箱目录（未选时只能用绝对路径读取文件）';
   }
-  // 只有已经选了目录才需要「清空」；未选目录时隐藏
+  // 只有已经选了目录才需要「清空」/「打开资源管理器」
   const sbClear = $('#btn-sandbox-clear');
-  if (sbClear) sbClear.classList.toggle('hidden', !on || !sandboxPath);
-  // 沙箱目录右侧的「在文件管理器中打开」：没有目录时不显示
+  if (sbClear) sbClear.classList.toggle('hidden', !sandboxPath);
   const sbOpen = $('#btn-sandbox-open');
   if (sbOpen) {
-    sbOpen.classList.toggle('hidden', !on || !sandboxPath);
+    sbOpen.classList.toggle('hidden', !sandboxPath);
     sbOpen.title = sandboxPath
       ? ('在文件管理器中打开：' + sandboxPath) : '在文件管理器中打开沙箱目录';
   }
   const pathBtn = $('#btn-sandbox-path');
-  if (pathBtn) pathBtn.classList.toggle('hidden', !on);
+  if (pathBtn) pathBtn.classList.remove('hidden');
   const agentSub = $('#cap-agent-sub');
-  if (agentSub) {
-    const name = sandboxPath.split(/[\\/]/).filter(Boolean).pop() || '';
-    agentSub.textContent = !on ? '未开启' : (name ? ('沙箱 · ' + name) : '已开启 · 未选目录');
-  }
-  // 写入审批档位：勾选当前生效的那一项
   const ap = normApproval(s && s.approval_mode);
+  const name = sandboxPath.split(/[\\/]/).filter(Boolean).pop() || '';
+  if (agentSub) {
+    agentSub.classList.toggle('is-warn', on && !sandboxPath);
+    agentSub.textContent = !on ? '当前会话 · 关闭'
+      : (!sandboxPath ? '当前会话 · 已开启 · 未选目录'
+        : ('当前会话 · ' + name + ' · ' + (APPROVAL_LABEL[ap] || '自动审批')));
+  }
+  const offNote = $('#cap-agent-off-note');
+  if (offNote) offNote.classList.toggle('hidden', on);
+  // 写入审批档位：勾选当前生效的那一项
   document.querySelectorAll('#agent-menu .approve-opt').forEach((b) => {
     b.classList.toggle('active', b.dataset.mode === ap);
   });
-  // 自动续跑：全局配置（不属于会话），只保留「关闭 / 无上限」两档
+  // 自动续跑：全局配置（不属于会话），两档：关闭 / 自动继续
   const acRaw = parseInt((state.config || {}).agent_auto_continue, 10);
   const acv = (Number.isFinite(acRaw) && acRaw === 0) ? 0 : -1;
   document.querySelectorAll('#cap-tray .continue-opt').forEach((b) => {
@@ -397,8 +433,8 @@ function syncAgentUI() {
     b.onclick = () => setAutoContinue(parseInt(b.dataset.continue, 10) || 0);
   });
   const contSub = $('#cap-continue-sub');
-  if (contSub) contSub.textContent = acv === 0 ? '关闭' : '无上限';
-  // Agent 计划 / 验收：能力浮层里的总开关（新键默认开启，关闭后连提示词与工具一起收起）
+  if (contSub) contSub.textContent = acv === 0 ? '关闭' : '自动继续';
+  // Agent 计划 / 验收：全局总开关；Agent 关闭时整组降权并提示「不生效」
   const planOn = (state.config || {}).agent_plan_enabled !== false;
   const acceptOn = (state.config || {}).agent_acceptance_enabled !== false;
   const planToggle = $('#cap-plan-toggle');
@@ -407,17 +443,30 @@ function syncAgentUI() {
     planToggle.onchange = () => setAgentFlowToggle('agent_plan_enabled', planToggle.checked);
   }
   const planSub = $('#cap-plan-sub');
-  if (planSub) planSub.textContent = planOn ? '自动规划 · 计划卡' : '已关闭';
+  if (planSub) planSub.textContent = planOn ? '已开启' : '已关闭';
   const acceptToggle = $('#cap-accept-toggle');
   if (acceptToggle) {
     acceptToggle.checked = acceptOn;
     acceptToggle.onchange = () => setAgentFlowToggle('agent_acceptance_enabled', acceptToggle.checked);
   }
   const acceptSub = $('#cap-accept-sub');
-  if (acceptSub) acceptSub.textContent = acceptOn ? '验收项 · 复核子代理' : '已关闭';
+  if (acceptSub) acceptSub.textContent = acceptOn ? '已开启' : '已关闭';
+  const flows = $('#cap-flows');
+  if (flows) flows.classList.toggle('is-off', !on);
+  const flowsNote = $('#cap-flows-note');
+  if (flowsNote) {
+    // 始终保留固定高度的一行说明，只切换文案，避免开 / 关 Agent 时整个浮层高度跳动
+    flowsNote.textContent = on
+      ? 'Agent 已开启，以下策略立即生效'
+      : '当前未开启 Agent，以下开关只保存默认，不生效';
+  }
+  // 详情页可见时，自定义审批的规则文件提示跟着刷新
+  const agentView = document.getElementById('cap-agent-view');
+  if (agentView && !agentView.classList.contains('hidden')) refreshAgentRulesHint();
+  if (window.uiCap && typeof window.uiCap.sync === 'function') window.uiCap.sync();
 }
 /* 自动续跑：模型想收尾但任务没做完时，由后端自动推它继续。
-   只保留两档：0 = 关闭，-1 = 无上限。 */
+   配置只保留两档：0 = 关闭，-1 = 自动继续（实际受轮次 / 连续空转保护限制）。 */
 async function setAutoContinue(n) {
   const raw = parseInt(n, 10);
   const v = raw === 0 ? 0 : -1;
@@ -427,7 +476,7 @@ async function setAutoContinue(n) {
   } catch (e) { toast('设置失败：' + e); return; }
   state.config = cfg;
   syncAgentUI();
-  capFlash(v === 0 ? '已关闭自动续跑' : '自动续跑：无上限');
+  capFlash(v === 0 ? '已关闭自动续跑' : '自动续跑：自动继续');
 }
 /* Agent 计划 / 验收总开关：全局配置，立即写盘，下一轮对话生效。 */
 async function setAgentFlowToggle(key, on) {
@@ -437,6 +486,9 @@ async function setAgentFlowToggle(key, on) {
   } catch (e) { toast('设置失败：' + e); syncAgentUI(); return; }
   state.config = Object.assign({}, state.config || {}, patch);
   syncAgentUI();
+  const s = curSession();
+  const agentOn = s ? !!s.agent_enabled : !!draftAgent().enabled;
+  if (!agentOn) { capFlash('已保存；开启 Agent 后生效'); return; }
   if (key === 'agent_plan_enabled') capFlash(on ? 'Agent 计划已开启' : 'Agent 计划已关闭');
   else capFlash(on ? 'Agent 验收已开启' : 'Agent 验收已关闭');
 }
@@ -467,17 +519,13 @@ async function setApprovalMode(mode) {
     applySessions(r);
   } catch (e) { toast('设置失败：' + e); syncAgentUI(); return; }
   syncAgentUI();
-  if (m === 'ask') toast('手动审批：每次写入 / 执行命令前都会问你');
-  else if (m === 'ai') toast('自动审批：只读与普通命令放行，安装 / 联网 / 改历史类才问你');
+  if (m === 'ask') capFlash('审批方式：手动审批');
+  else if (m === 'ai') capFlash('审批方式：自动审批');
   else if (m === 'full') toast('完全访问：不拦截，命令白名单 / 内联执行 / 站点授权 / Git 提交策略都不再生效（仍限在沙箱内）');
   else {
-    // 自定义：顺便把规则文件的状态说清楚，否则「选了没生效」很难排查
-    try {
-      const r = await api('/api/agent/rules', { session_id: s.id });
-      if (!r.exists) toast('未找到 ' + (r.path || '.gm/agent-rules.json') + '：未命中规则时会照常询问');
-      else if (r.error) toast('规则文件有问题：' + r.error);
-      else toast('自定义规则已生效');
-    } catch (e) { /* 提示失败不影响已切换的模式 */ }
+    // 自定义：规则文件是否存在 / 有问题直接显示在详情页里，不用只靠 toast
+    refreshAgentRulesHint();
+    capFlash('审批方式：自定义');
   }
 }
 async function toggleAgent() {
@@ -488,8 +536,7 @@ async function toggleAgent() {
     d.enabled = !d.enabled;
     syncAgentUI();
     if (d.enabled) {
-      capFlash('已开启 Agent' + (d.sandbox ? '（新会话生效）'
-        : '：未选目录时只能用绝对路径读取文件；写文件 / 执行命令请先选目录'));
+      capFlash(d.sandbox ? '已开启 Agent（当前会话）' : '已开启 Agent · 请先选择目录');
     } else {
       capFlash('已关闭 Agent');
     }
@@ -501,10 +548,9 @@ async function toggleAgent() {
     applySessions(r);
   } catch (e) { toast('切换 Agent 失败：' + e); return; }
   if (on) {
-    // 不在这里自动弹目录选择框：那会与用户手动点 📁 叠加成两个窗口，也会让原本
-    // 只想"先开着、稍后再选目录"的用户被强行弹窗打断。改成一句话指路。
+    // 不自动弹目录选择框：想先开着、稍后再选目录的用户不该被强行打断
     capFlash(!(s.sandbox || '')
-      ? '已开启 Agent：未选目录时只能用绝对路径读取文件；写文件 / 执行命令请先选目录'
+      ? '已开启 Agent · 未选目录，请点详情选择目录'
       : '已开启 Agent');
   } else {
     capFlash('已关闭 Agent');
