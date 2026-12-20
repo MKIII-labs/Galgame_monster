@@ -37,7 +37,7 @@ function requireInfo(): BridgeInfo {
   const info = bridgeInfo();
   if (!info) {
     throw new CDPError("内置浏览器未就绪：请通过桌面窗口（Electron）启动本程序，"
-      + "或在设置 → Computer Use 里改用「本地受控窗口」。",);
+      + "并确认内置浏览器桥已就绪。",);
   }
   return info;
 }

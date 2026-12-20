@@ -320,7 +320,7 @@ function agentFlowSchemas(): Dict[] {
 }
 /** Computer Use（仅启用时下发）。 */
 function computerSchemas(): Dict[] {
-  return [fnTool("computer_open", "在受控浏览器打开页面；需要登录 / 点击 / 填表 / 验证真实页面时用", {
+  return [fnTool("computer_open", "在编辑器里的内置浏览器打开页面；需要登录 / 点击 / 填表 / 验证真实页面时用", {
         url: { type: "string", description: "http(s) 地址" }, target: { type: "string", description: "可选：桌面窗口编号，如 w1" },
       }, ["url"]), fnTool("computer_see", "看页面：可交互元素带编号，后续用编号操作；target=w1 时看桌面程序", {
         target: { type: "string" }, start: { type: "integer", description: "可选：从第几个元素开始" },
@@ -335,12 +335,12 @@ function computerSchemas(): Dict[] {
       + "页面在后台 / 被遮挡时截图可能失败，改用 computer_see", {
         target: { type: "string", description: "桌面窗口编号，如 w1；省略 = 浏览器" },
       }, []), fnTool("computer_windows", "列出允许操作的桌面窗口", {}, []), fnTool("computer_resize",
-      "设置受控浏览器的视口 / 设备模拟；验证响应式或桌面布局前先调用", {
+      "设置内置浏览器的视口 / 设备模拟；验证响应式或桌面布局前先调用", {
         width: { type: "integer", description: "视口宽，240–3840" }, height: { type: "integer", description: "视口高，240–2160" },
         device_scale_factor: { type: "number", description: "设备像素比，默认 1" }, mobile: {
           type: "boolean", description: "是否模拟移动端触摸；页面需有 viewport meta，否则按 980px 布局视口",
         }, reset: { type: "boolean", description: "true = 清除覆盖，恢复窗口实际尺寸" },
-      }, []), fnTool("computer_tabs", "管理受控浏览器的标签页：list / new / select / close", {
+      }, []), fnTool("computer_tabs", "管理内置浏览器的标签页：list / new / select / close", {
         action: { type: "string", enum: ["list", "new", "select", "close"] },
         id: { type: "string", description: "标签页 id；select / close 时可用" },
         index: { type: "integer", description: "标签页序号（从 1 开始）；select / close 时可用" },

@@ -49,24 +49,9 @@ async function proxy(req: Request, target: Upstream, body: ArrayBuffer | undefin
 const server = Bun.serve({
   port: GATEWAY_PORT, hostname: "127.0.0.1", idleTimeout: 255, async fetch(req) {
     const path = new URL(req.url).pathname;
-    // 扩展桥的 CORS 预检（对齐 Python do_OPTIONS）；正常 ?k= 简单请求用不到。
-    if (req.method === "OPTIONS") {
-      const origin = req.headers.get("Origin") ?? "";
-      if (origin.startsWith("chrome-extension://") || origin.startsWith("moz-extension://")) {
-        return new Response(null, {
-          status: 204, headers: {
-            "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type, X-Bridge-Key", "Access-Control-Max-Age": "600",
-            "Content-Length": "0",
-          },
-        });
-      }
-      return new Response("forbidden", { status: 403 });
-    }
-    // 网关鉴权：/api/* 只认 TS token；扩展桥用 X-Bridge-Key 由上游校验；
-    // /share/、/archify/ 与静态资源把 URL 当凭证，不在这里拦。
-    const bridge = path.startsWith("/api/computer/bridge/");
-    if (path.startsWith("/api/") && !bridge && !(TS.token && req.headers.get("X-Auth-Token") === TS.token)) {
+    if (req.method === "OPTIONS") return new Response("forbidden", { status: 403 });
+    // 网关鉴权：/api/* 只认 TS token；/share/、/archify/ 与静态资源把 URL 当凭证，不在这里拦。
+    if (path.startsWith("/api/") && !(TS.token && req.headers.get("X-Auth-Token") === TS.token)) {
       return new Response(JSON.stringify({ error: "unauthorized" }), {
         status: 403, headers: { "Content-Type": "application/json; charset=utf-8" },
       });

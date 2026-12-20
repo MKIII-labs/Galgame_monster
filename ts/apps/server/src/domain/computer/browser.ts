@@ -1,63 +1,21 @@
 /**
- * Computer Use · 浏览器会话管理（对齐 app/computer/browser.py）。
+ * Computer Use · 浏览器会话管理（只使用应用内置浏览器）。
  *
- * 职责：拉起 / 复用一个我们自己的 Edge（独立 profile），拿到页面目标，
- * 建 CDP 连接，负责导航与「等页面加载完」。
- *
- * 为什么独立 profile：
- *   · Chrome/Edge 136 起，默认用户数据目录不允许开远程调试，
- *     「接管你正在用的浏览器」这条路已经封了；
- *   · 独立 profile 也意味着 AI 看不到你主浏览器里的 cookie —— 这是安全基线。
- *   · 复用自己的登录态 = 在这个窗口里登录一次，之后 cookie 留在我们自己 profile 里。
- *
- * 外部进程（浏览器）通过 `configureBrowser({ spawn })` 注入；测试不会真的启动浏览器。
- * 端口发现与存活探测用原生 fetch；端口占用检测用 node:net。
+ * 内置浏览器是 Electron 主进程里的 WebContentsView（见 desktop/builtin-browser.js），
+ * 通过只监听 127.0.0.1 的本地 HTTP 桥转发 CDP 命令与事件；编辑区的浏览器页签和
+ * AI 的 computer_* 工具操作的是同一个页面，不再另开外部 Edge 窗口，也不再走扩展桥。
  */
-import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { join } from "node:path";
-import { DATA_DIR } from "@gm/shared";
-import { loadConfig } from "../config.ts";
-import { edgePath as webprobeEdgePath } from "../webprobe.ts";
-import * as bridge from "./bridge.ts";
+import { isDict } from "@gm/shared/util";
 import * as builtin from "./builtin.ts";
 import { CDP, CDPError } from "./cdp.ts";
-import type { CdpRpc } from "./cdp.ts";
-import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-/** 拉起后的浏览器进程只需要这几个能力。 */
-interface LaunchedProcess {
-  exitCode: number | null;
-  on(event: "exit" | "error", listener: (...args: unknown[]) => void): unknown;
-  kill(signal?: string | number): boolean;
-}
-type BrowserSpawner = (exe: string, args: string[]) => LaunchedProcess;
 interface BrowserDeps {
-  /** 测试可注入配置读取。 */
-  configProvider?: (() => Dict) | null;
-  /** 可替换的浏览器启动器（默认 node:child_process.spawn）。 */
-  spawn?: BrowserSpawner;
-  /** 可替换的 fetch（端口发现 / 存活探测）。 */
-  fetch?: typeof fetch;
-  /** 可替换的浏览器路径发现（默认复用 webprobe.edgePath）。 */
-  edgePath?: () => string;
-  /** 状态目录 / profile 目录 / 端口文件（默认 data/.computer）。 */
-  stateDir?: string;
-  profileDir?: string;
-  portFile?: string;
-  portFree?: (port: number) => Promise<boolean>;
-  freePort?: () => Promise<number>;
-  sleep?: (ms: number) => Promise<void>;
-  /** 测试用：直接给一个 CDP 连接，跳过真实页面发现。 */
+  /** 测试注入：直接给一个 CDP 连接，跳过内置浏览器桥。 */
   connProvider?: (() => CDP | Promise<CDP>) | null;
-  launchWaitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   navWaitMs?: number;
 }
-const LAUNCH_WAIT = 25.0;   // 冷启动等待上限（首次创建 profile 会慢）
 const NAV_WAIT = 15.0;
-export const DEFAULT_PORT = 9333;  // 固定端口：端口文件丢了也能接上还活着的窗口
 interface ViewportState {
   width: number;
   height: number;
@@ -65,16 +23,11 @@ interface ViewportState {
   mobile: boolean;
 }
 interface BrowserState {
-  port: number;
-  proc: LaunchedProcess | null;
   conns: Map<string, CDP>;
   current: string;
   viewport: ViewportState | null;
 }
-const state: BrowserState = {
-  port: 0, proc: null, conns: new Map(), current: "", viewport: null,
-};
-const ext: { cdp: CDP | null; opened: boolean } = { cdp: null, opened: false };
+const state: BrowserState = { conns: new Map(), current: "", viewport: null };
 // 内置浏览器：按标签页缓存 CDP（视图在 Electron 主进程里，命令走本地桥）。
 const builtinConns = new Map<string, CDP>();
 let deps: BrowserDeps = {};
@@ -82,55 +35,14 @@ let deps: BrowserDeps = {};
 export function configureBrowser(next: BrowserDeps | null): void {
   deps = next ?? {};
 }
-/** 清空连接与进程状态（测试 / 退出用，不杀外部进程）。 */
+/** 清空连接与状态（测试 / 退出用）。 */
 export function resetBrowserState(): void {
-  for (const conn of state.conns.values()) {
-    try {
-      conn.close();
-    } catch {
-      /* ignore */
-    }
-  }
-  state.conns.clear();
-  closeBuiltinConns();
-  state.port = 0;
-  state.proc = null;
+  closeAll();
   state.current = "";
   state.viewport = null;
-  ext.cdp = null;
-  ext.opened = false;
 }
 function sleep(ms: number): Promise<void> {
   return (deps.sleep ?? ((n: number) => new Promise<void>((r) => setTimeout(r, n))))(ms);
-}
-function fetchImpl(): typeof fetch {
-  return deps.fetch ?? fetch;
-}
-function cfg(): Dict {
-  try {
-    return (deps.configProvider ?? loadConfig)() ?? {};
-  } catch {
-    return {};
-  }
-}
-function stateDir(): string {
-  return deps.stateDir ?? join(DATA_DIR, ".computer");
-}
-function profileDir(): string {
-  return deps.profileDir ?? join(stateDir(), "profile");
-}
-function portFile(): string {
-  return deps.portFile ?? join(stateDir(), "port.txt");
-}
-/** 设置里选了扩展模式。 */
-export function useExtension(): boolean {
-  const backend = String(cfg()["computer_backend"] ?? "local").toLowerCase();
-  return backend === "extension";
-}
-/** 设置里选了内置浏览器（Electron 窗口内的 WebContentsView）。 */
-function useBuiltin(): boolean {
-  const backend = String(cfg()["computer_backend"] ?? "local").toLowerCase();
-  return backend === "builtin";
 }
 function closeBuiltinConns(): void {
   for (const conn of builtinConns.values()) {
@@ -142,186 +54,31 @@ function closeBuiltinConns(): void {
   }
   builtinConns.clear();
 }
-const defaultSpawner: BrowserSpawner = (exe, args) => {
-  const child: ChildProcess = spawn(exe, args, {
-    stdio: "ignore", detached: true, windowsHide: false,
-  });
-  child.unref();
-  return child as unknown as LaunchedProcess;
-};
-async function portFree(port: number): Promise<boolean> {
-  if (deps.portFree) return deps.portFree(port);
-  return await new Promise<boolean>((resolve) => {
-    const srv = createServer();
-    srv.once("error", () => resolve(false));
-    srv.listen(port, "127.0.0.1", () => {
-      srv.close(() => resolve(true));
-    });
-  });
-}
-async function freePort(): Promise<number> {
-  if (deps.freePort) return deps.freePort();
-  return await new Promise<number>((resolve, reject) => {
-    const srv = createServer();
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      const port = addr && typeof addr === "object" ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-/** 向受控浏览器发一个短超时 HTTP 请求并解析 JSON。 */
-async function httpJson(path: string, method = "GET", timeout = 2.5): Promise<unknown> {
-  const port = state.port;
-  if (!port) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeout) * 1000);
-  try {
-    const res = await fetchImpl()(`http://127.0.0.1:${port}${path}`, {
-      method, signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-/** 受控浏览器是否还活着。 */
-export async function alive(port?: number): Promise<boolean> {
-  const p = port || state.port;
-  if (!p) return false;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1500);
-  try {
-    const res = await fetchImpl()(`http://127.0.0.1:${p}/json/version`, {
-      signal: controller.signal,
-    });
-    return res.status === 200;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function launch(port: number): Promise<LaunchedProcess> {
-  const edge = (deps.edgePath ?? webprobeEdgePath)();
-  if (!edge) throw new CDPError("没找到 Edge / Chrome，无法启动受控浏览器（可设 GAL_EDGE 指向可执行文件）",);
-  mkdirSync(profileDir(), { recursive: true });
-  const args = [
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${profileDir()}`,
-    "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble", "--window-size=1280,900",
-    "about:blank", ];
-  const proc = (deps.spawn ?? defaultSpawner)(edge, args);
-  const deadline = Date.now() + (deps.launchWaitMs ?? LAUNCH_WAIT * 1000);
-  while (Date.now() < deadline) {
-    if (await alive(port)) return proc;
-    if (proc.exitCode !== null) {
-      throw new CDPError(
-        `浏览器启动后立即退出（退出码 ${proc.exitCode}）：`
-        + "可能已有一个受控浏览器窗口占着同一个配置目录，先关掉它再试",);
-    }
-    await sleep(200);
-  }
-  throw new CDPError(`浏览器启动超时（${Math.round(LAUNCH_WAIT)}s）`);
-}
-function readPortFile(): number {
-  try {
-    const raw = readFileSync(portFile(), "utf8").trim();
-    return Math.trunc(Number.parseInt(raw || "0", 10) || 0);
-  } catch {
-    return 0;
-  }
-}
-/** 确保有一个可用的受控浏览器，返回调试端口（扩展 / 内置模式返回 0）。 */
+/** 确保内置浏览器可用（桥能连上）。 */
 export async function ensure(): Promise<number> {
-  if (useBuiltin()) {
-    if (!(await builtin.probe())) {
-      throw new CDPError("内置浏览器未就绪：请用桌面窗口启动本程序，"
-        + "或在设置 → Computer Use 里改用「本地受控窗口」。",);
-    }
-    return 0;
+  if (deps.connProvider) return 0;
+  if (!(await builtin.probe())) {
+    throw new CDPError(
+      "内置浏览器未就绪：请通过桌面窗口（Electron）启动本程序，并确认内置浏览器可用。",
+    );
   }
-  if (useExtension()) {
-    if (!bridge.available()) {
-      throw new CDPError("浏览器扩展未连接：在扩展设置里粘贴连接码，并保持浏览器打开。"
-        + "（设置 → Agent → Computer Use 里可以复制）",);
-    }
-    return 0;
-  }
-  if (await alive()) return state.port;
-  // 端口可能来自上次运行的进程（App 重启后浏览器还活着）
-  for (const candidate of [readPortFile(), DEFAULT_PORT]) {
-    if (candidate && candidate !== state.port && (await alive(candidate))) {
-      state.port = candidate;
-      return candidate;
-    }
-  }
-  const port = (await portFree(DEFAULT_PORT)) ? DEFAULT_PORT : await freePort();
-  state.port = port;
-  state.proc = await launch(port);
-  mkdirSync(stateDir(), { recursive: true });
-  writeFileSync(portFile(), String(port), "utf8");
-  return port;
+  return 0;
 }
-/** 当前所有 page 目标（过滤掉 devtools 与浏览器内部页）。 */
+/** 当前所有 page 标签（来自内置浏览器主进程状态）。 */
 export async function pages(): Promise<Dict[]> {
-  if (useBuiltin()) {
-    try {
-      const s = await builtin.state();
-      const list = Array.isArray(s["tabs"]) ? s["tabs"] : [];
-      return list.filter(isDict).map((t) => ({
-        id: String(t["id"] ?? ""), type: "page", url: String(t["url"] ?? ""), title: String(t["title"] ?? ""),
-        active: Boolean(t["active"]),
-      }));
-    } catch {
-      return [];
-    }
+  try {
+    const s = await builtin.state();
+    const list = Array.isArray(s["tabs"]) ? s["tabs"] : [];
+    return list.filter(isDict).map((t) => ({
+      id: String(t["id"] ?? ""),
+      type: "page",
+      url: String(t["url"] ?? ""),
+      title: String(t["title"] ?? ""),
+      active: Boolean(t["active"]),
+    }));
+  } catch {
+    return [];
   }
-  const data = await httpJson("/json/list");
-  if (!Array.isArray(data)) return [];
-  const out: Dict[] = [];
-  for (const item of data) {
-    if (!isDict(item)) continue;
-    if (item["type"] !== "page") continue;
-    const url = String(item["url"] ?? "");
-    if (url.startsWith("devtools://") || url.startsWith("edge://")
-      || url.startsWith("chrome://")) continue;
-    out.push(item);
-  }
-  return out;
-}
-async function createPage(): Promise<Dict> {
-  if (useBuiltin()) {
-    const t = await builtin.newTab("about:blank");
-    return { id: t["id"], type: "page", url: t["url"], title: t["title"] };
-  }
-  let target = await httpJson("/json/new?url=about:blank", "PUT");
-  if (!isDict(target)) {
-    // 旧版内核只认 GET
-    target = await httpJson("/json/new?url=about:blank");
-  }
-  if (!isDict(target)) throw new CDPError("无法新建标签页");
-  return target;
-}
-/** 选一个页面目标：优先上次用的，其次第一个，最后新建。 */
-async function pageTarget(): Promise<Dict> {
-  const targets = await pages();
-  if (state.current) {
-    for (const target of targets) {
-      if (target["id"] === state.current) return target;
-    }
-  }
-  if (targets.length) {
-    state.current = String(targets[0]?.["id"] ?? "");
-    return targets[0] ?? {};
-  }
-  const target = await createPage();
-  state.current = String(target["id"] ?? "");
-  return target;
 }
 /**
  * 内置浏览器：命令经本地 HTTP 桥转到 Electron 主进程的 webContents.debugger。
@@ -335,7 +92,6 @@ async function builtinConn(): Promise<CDP> {
   }
   if (!tid) throw new CDPError("内置浏览器没有可用标签页");
   state.current = tid;
-  // 清掉已经自己停掉的会话（标签页被用户在面板里关掉时会发生）
   for (const [id, c] of builtinConns) {
     if (c.isClosed()) builtinConns.delete(id);
   }
@@ -368,75 +124,7 @@ async function builtinConn(): Promise<CDP> {
 /** 拿到当前页面的 CDP 连接（懒建 + 缓存）。 */
 export async function conn(): Promise<CDP> {
   if (deps.connProvider) return await deps.connProvider();
-  if (useBuiltin()) return await builtinConn();
-  if (useExtension()) return await extConn();
-  const target = await pageTarget();
-  const tid = String(target["id"] ?? "");
-  const ws = String(target["webSocketDebuggerUrl"] ?? "");
-  if (!ws) throw new CDPError("页面没有调试地址（浏览器可能还没准备好）");
-  const old = state.conns.get(tid);
-  if (old) {
-    try {
-      await old.send("Runtime.evaluate", { expression: "1", returnByValue: true }, 3);
-      return old;
-    } catch (e) {
-      if (!(e instanceof CDPError)) throw e;
-      try {
-        old.close();
-      } catch {
-        /* ignore */
-      }
-      state.conns.delete(tid);
-    }
-  }
-  const c = new CDP({ wsUrl: ws, timeout: 20000 });
-  for (const domain of ["Page", "Runtime", "Log", "Network"]) {
-    try {
-      await c.send(`${domain}.enable`, {}, 5);
-    } catch {
-      /* 某些域在旧内核里可能不存在 */
-    }
-  }
-  state.conns.set(tid, c);
-  return c;
-}
-/** 扩展模式：同一条 CDP 命令，改成由扩展用 chrome.debugger 转发。 */
-async function extConn(): Promise<CDP> {
-  if (!bridge.available()) {
-    if (ext.cdp) {
-      try {
-        ext.cdp.close();
-      } catch {
-        /* ignore */
-      }
-    }
-    ext.cdp = null;
-    throw new CDPError("浏览器扩展未连接：在扩展设置里粘贴连接码，并保持浏览器打开。",);
-  }
-  let fresh = false;
-  let c = ext.cdp;
-  if (!c) {
-    const rpc: CdpRpc = async (method, params, timeout) => {
-      const data = await bridge.call("cdp", { method, params }, timeout);
-      if (isDict(data) && data["error"]) throw new CDPError(String(data["error"]));
-      return isDict(data) && isDict(data["result"]) ? data["result"] : {};
-    };
-    c = new CDP({ rpc });
-    ext.cdp = c;
-    fresh = true;
-  }
-  if (fresh) {
-    const current = c;
-    bridge.setEventSink((m, p) => current.feed(m, p));
-    for (const domain of ["Page", "Runtime", "Log", "Network"]) {
-      try {
-        await current.send(`${domain}.enable`, {}, 10);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-  return c;
+  return await builtinConn();
 }
 /** 在页面里执行一段表达式，返回 JS 值。 */
 export async function evaluate(expr: string, timeout = 20): Promise<unknown> {
@@ -444,8 +132,8 @@ export async function evaluate(expr: string, timeout = 20): Promise<unknown> {
   const res = await c.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: false }, timeout,);
   const details = res["exceptionDetails"];
   if (isDict(details)) {
-    const exception = details["exception"];
-    const desc = (isDict(exception) ? String(exception["description"] ?? "") : "")
+    const exception = isDict(details["exception"]) ? details["exception"] : {};
+    const desc = String(exception["description"] ?? "")
       || String(details["text"] ?? "") || "脚本异常";
     throw new CDPError(desc);
   }
@@ -472,35 +160,13 @@ export async function waitLoaded(timeout = NAV_WAIT): Promise<void> {
   // 给框架一帧渲染时间
   await sleep(250);
 }
-/**
- * 导航到指定地址，返回 [最终 url, 标题]。
- *
- * 扩展模式第一次打开会**新建标签页**（不动用户正在看的页面），后续复用同一页。
- */
+/** 导航到指定地址，返回 [最终 url, 标题]。 */
 export async function navigate(url: string): Promise<[string, string]> {
-  if (useBuiltin()) {
-    // AI 要用浏览器时把面板展开（用户手动关掉后，下一次操作会自动再打开）
-    await builtin.reveal();
-    const c = await conn();
-    c.clearEvents();
-    await c.send("Page.navigate", { url }, 15);
-    await waitLoaded();
-  } else if (useExtension()) {
-    if (!ext.opened) {
-      await bridge.call("open", { url }, 35);
-      ext.opened = true;
-    } else {
-      const c = await extConn();
-      c.clearEvents();
-      await c.send("Page.navigate", { url }, 15);
-    }
-    await waitLoaded();
-  } else {
-    const c = await conn();
-    c.clearEvents();
-    await c.send("Page.navigate", { url }, 15);
-    await waitLoaded();
-  }
+  if (!deps.connProvider) await builtin.reveal();
+  const c = await conn();
+  c.clearEvents();
+  await c.send("Page.navigate", { url }, 15);
+  await waitLoaded();
   // 视口覆盖按 target 生效：新页 / 切换后补一次，保证 1440×900 等设置在导航后仍有效
   if (state.viewport) {
     try {
@@ -572,7 +238,7 @@ export async function setViewport(opts: {
     actualWidth = Math.trunc(Number(data["w"])) || v.width;
     actualHeight = Math.trunc(Number(data["h"])) || v.height;
   } catch {
-    /* 扩展模式 / 旧内核：按请求值回报 */
+    /* 旧内核：按请求值回报 */
   }
   return { ...v, actualWidth, actualHeight };
 }
@@ -603,27 +269,11 @@ function tabInfo(t: Dict, activeId: string): TabInfo {
     id, url: String(t["url"] ?? ""), title: String(t["title"] ?? ""), active: id === activeId,
   };
 }
-/** 列出受控浏览器里的页面标签。扩展模式只能看到扩展当前附着的页面。 */
+/** 列出内置浏览器里的页面标签。 */
 export async function tabsList(): Promise<TabInfo[]> {
-  if (useBuiltin()) {
-    const list = await pages();
-    // 用户在面板里切过标签时，以桥里的 active 为准
-    const current = list.find((t) => t["active"]);
-    if (current) state.current = String(current["id"] ?? state.current);
-    let active = state.current;
-    if (!active && list.length) {
-      active = String(list[0]?.["id"] ?? "");
-      state.current = active;
-    }
-    return list.map((t) => tabInfo(t, active));
-  }
-  if (useExtension()) {
-    const url = await currentUrl().catch(() => "");
-    return url
-      ? [{ id: "extension", url, title: "", active: true }]
-      : [];
-  }
   const list = await pages();
+  const current = list.find((t) => t["active"]);
+  if (current) state.current = String(current["id"] ?? state.current);
   let active = state.current;
   if (!active && list.length) {
     active = String(list[0]?.["id"] ?? "");
@@ -643,97 +293,55 @@ function resolveTab(list: Dict[], ref: unknown): Dict | null {
   return list.find((t) => String(t["id"] ?? "") === String(ref)) ?? null;
 }
 export async function tabNew(url = ""): Promise<TabInfo> {
-  if (useBuiltin()) {
-    const t = await builtin.newTab(url || "about:blank");
-    state.current = String(t["id"] ?? "");
-    if (url) await waitLoaded();
-    // 加载完成后再读一次列表：标题在 page-title-updated 到达后才准确
-    const hit = resolveTab(await pages(), state.current);
-    return tabInfo(hit ?? t, state.current);
-  }
-  if (useExtension()) throw new CDPError("扩展模式下暂不支持新建标签页；请用 computer_open 打开页面。");
-  await ensure();
-  const target = await createPage();
-  state.current = String(target["id"] ?? "");
-  if (url) await navigate(url);
-  const list = await pages();
-  const hit = resolveTab(list, state.current);
-  return tabInfo(hit ?? { id: state.current, url }, state.current);
+  const t = await builtin.newTab(url || "about:blank");
+  state.current = String(t["id"] ?? "");
+  if (url) await waitLoaded();
+  // 加载完成后再读一次列表：标题在 page-title-updated 到达后才准确
+  const hit = resolveTab(await pages(), state.current);
+  return tabInfo(hit ?? t, state.current);
 }
 export async function tabSelect(ref: unknown): Promise<TabInfo> {
-  if (useBuiltin()) {
-    const target = resolveTab(await pages(), ref);
-    if (!target) throw new CDPError("找不到指定标签页");
-    const t = await builtin.selectTab(target["id"]);
-    state.current = String(t["id"] ?? "");
-    const c = await conn();
-    if (state.viewport) await applyViewport(c, state.viewport);
-    return tabInfo(t, state.current);
-  }
-  if (useExtension()) throw new CDPError("扩展模式下暂不支持切换标签页；请用 computer_open 打开页面。");
-  await ensure();
   const target = resolveTab(await pages(), ref);
   if (!target) throw new CDPError("找不到指定标签页");
-  state.current = String(target["id"] ?? "");
+  const t = await builtin.selectTab(target["id"]);
+  state.current = String(t["id"] ?? "");
   const c = await conn();
   if (state.viewport) await applyViewport(c, state.viewport);
-  return tabInfo(target, state.current);
+  return tabInfo(t, state.current);
 }
 export async function tabClose(ref: unknown = null): Promise<void> {
-  if (useBuiltin()) {
-    const target = resolveTab(await pages(), ref);
-    if (!target) return;
-    const id = String(target["id"] ?? "");
-    await builtin.closeTab(id);
-    const old = builtinConns.get(id);
-    if (old) {
-      try {
-        old.close();
-      } catch {
-        /* ignore */
-      }
-      builtinConns.delete(id);
-    }
-    if (state.current === id) state.current = "";
-    return;
-  }
-  if (useExtension()) throw new CDPError("扩展模式下暂不支持关闭标签页。");
-  await ensure();
-  const list = await pages();
-  const target = resolveTab(list, ref);
+  const target = resolveTab(await pages(), ref);
   if (!target) return;
   const id = String(target["id"] ?? "");
-  await httpJson(`/json/close/${encodeURIComponent(id)}`);
-  const old = state.conns.get(id);
+  await builtin.closeTab(id);
+  const old = builtinConns.get(id);
   if (old) {
     try {
       old.close();
     } catch {
       /* ignore */
     }
-    state.conns.delete(id);
+    builtinConns.delete(id);
   }
   if (state.current === id) state.current = "";
   const rest = await pages();
   if (rest.length) {
-    state.current = String(rest[0]?.["id"] ?? "");
+    const next = rest.find((t) => t["active"]) ?? rest[0];
+    state.current = String(next?.["id"] ?? "");
     const c = await conn();
     if (state.viewport) await applyViewport(c, state.viewport);
-  } else {
-    const target2 = await createPage();
-    state.current = String(target2["id"] ?? "");
   }
 }
 /**
  * 截当前页（base64 PNG）。
  *
- * 受控窗口退到后台 / 被遮挡时，Chromium 可能迟迟不产出新帧，
+ * 页面在后台 / 被遮挡时，Chromium 可能迟迟不产出新帧，
  * `Page.captureScreenshot` 会一直等到超时。先按默认参数试一次；
  * 失败再把页面置前、退回 `fromSurface=false` 重试一次。
  */
 export async function capturePng(timeout = 15): Promise<string> {
-  // 内置浏览器被用户收起时不渲染新帧：先让面板重新出现，再截
-  if (useBuiltin()) {
+  // 内置浏览器视图不可见时不渲染新帧：先让编辑区页签展开，再截
+  if (!deps.connProvider) {
     await builtin.reveal();
     await sleep(120);
   }
@@ -757,7 +365,7 @@ export async function capturePng(timeout = 15): Promise<string> {
     }
   }
 }
-/** 关掉所有 CDP 连接（不杀浏览器）。 */
+/** 关掉所有 CDP 连接（内置浏览器视图由主进程管理，不在这里销毁）。 */
 function closeAll(): void {
   for (const c of state.conns.values()) {
     try {
@@ -768,28 +376,7 @@ function closeAll(): void {
   }
   state.conns.clear();
   closeBuiltinConns();
-  if (ext.cdp) {
-    try {
-      ext.cdp.close();
-    } catch {
-      /* ignore */
-    }
-    ext.cdp = null;
-    ext.opened = false;
-    bridge.setEventSink(null);
-  }
 }
-/** 关掉**我们自己拉起的**浏览器（复用的外部实例不动）。测试与退出时用。 */
 export function shutdown(): void {
   closeAll();
-  const proc = state.proc;
-  if (proc && proc.exitCode === null) {
-    try {
-      proc.kill();
-    } catch {
-      /* ignore */
-    }
-  }
-  state.proc = null;
-  state.port = 0;
 }

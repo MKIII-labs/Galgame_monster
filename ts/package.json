@@ -70,7 +70,6 @@
     "test:tasks-api": "bun run tests/integration/tasks-api.ts",
     "test:sandbox-pick-api": "bun run tests/integration/sandbox-pick-api.ts",
     "test:stt-api": "bun run tests/integration/stt-api.ts",
-    "test:computer-bridge-api": "bun run tests/integration/computer-bridge-api.ts",
     "test:gateway-routing": "bun run tests/integration/gateway-routing.ts",
     "test:tags-matrix": "bun run tests/integration/tags-matrix.ts",
     "test:tool-groups": "bun run tests/integration/tool-groups.ts",

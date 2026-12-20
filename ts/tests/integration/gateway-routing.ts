@@ -161,21 +161,9 @@ async function main(): Promise<void> {
   check("附件重解析走 TS", reparse["from"] === "ts"
     && count("/api/attach/reparse") === 1, JSON.stringify(reparse));
 
-  const bridge = await call(base, "/api/computer/bridge/status", { token: "", body: {} });
-  check("扩展桥不需要网关 token", bridge["from"] === "ts"
-    && bridge["__status"] === 200, JSON.stringify(bridge));
-
   const share = await call(base, "/share/abc", { method: "GET", token: "" });
   check("分享页不需要网关 token 且走 TS", share["from"] === "ts"
     && share["__status"] === 200, JSON.stringify(share));
-
-  const preflight = await fetch(`${base}/api/computer/bridge/status`, {
-    method: "OPTIONS",
-    headers: { Origin: "chrome-extension://abc" },
-  });
-  check("扩展桥 OPTIONS 预检", preflight.status === 204
-    && preflight.headers.get("access-control-allow-origin") === "chrome-extension://abc",
-  String(preflight.status));
 
   const unknown = await call(base, "/api/unregistered", { body: { a: 1 } });
   check("未注册路由返回 404（不回落）", unknown["__status"] === 404

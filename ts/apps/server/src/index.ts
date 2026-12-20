@@ -64,7 +64,6 @@ import "./api/attach.ts";
 import "./api/winframe.ts";
 import "./api/tasks.ts";
 import "./api/speech.ts";
-import "./api/computer_bridge.ts";
 import "./api/mobile.ts";
 import { recover } from "./domain/taskEngine.ts";
 import { startScheduler } from "./domain/scheduler.ts";
@@ -109,7 +108,6 @@ function currentUiMode(): string {
     return "solo";
   }
 }
-const BRIDGE_PREFIX = "/api/computer/bridge/";
 /** 首屏是否直接有历史消息：注入给前端，避免先画空态再替换造成 CLS。 */
 function bootHasMessages(): boolean {
   try {
@@ -189,15 +187,11 @@ function handle(req: Request): Response | Promise<Response> {
   if (!path.startsWith("/api/")) return textResponse("not found", 404);
   const origin = req.headers.get("Origin") ?? "";
   const host = req.headers.get("Host") ?? "";
-  // 扩展桥用 X-Bridge-Key（持久密钥）鉴权，且来源是 chrome-extension://；
-  // 具体校验在各 handler 里做（host + key），这里放行。
-  if (!path.startsWith(BRIDGE_PREFIX)) {
-    if (!hostOk(host) || req.headers.get("X-Auth-Token") !== TOKEN) {
-      return jsonResponse({ error: "unauthorized" }, 403, req);
-    }
-    if (!sameOriginOk(origin, host)) {
-      return jsonResponse({ error: "forbidden origin" }, 403, req);
-    }
+  if (!hostOk(host) || req.headers.get("X-Auth-Token") !== TOKEN) {
+    return jsonResponse({ error: "unauthorized" }, 403, req);
+  }
+  if (!sameOriginOk(origin, host)) {
+    return jsonResponse({ error: "forbidden origin" }, 403, req);
   }
   const h = makeCtx(req);
   const fn = get(req.method, path);

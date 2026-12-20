@@ -27,7 +27,7 @@ import subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist")
 
-INCLUDE_DIRS = ["app", "web", "browser_ext", "vendor"]
+INCLUDE_DIRS = ["app", "web", "vendor"]
 INCLUDE_FILES = [
     "main.py", "gm.py", "gm.cmd", "Galgame_monster.bat",
     "app.ico", "app-512.png", "requirements.txt", "version.json", "LICENSE", "readme.md",

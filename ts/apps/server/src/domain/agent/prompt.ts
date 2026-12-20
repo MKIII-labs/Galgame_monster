@@ -857,7 +857,7 @@ export function toolDecisionPrompt(opts: ToolDecisionOptions = {}): string {
       + "别用搜索抓取代替，也别直接丢回给用户。具体网站先 computer_open；"
       + "布局 / 响应式验证先 computer_resize；多页面用 computer_tabs；"
       + "页面被遮挡时截图可能失败，用 computer_see 读结构；"
-      + "登录 / 验证码用 ask_user(action=true) 请用户在受控窗口完成，之后 computer_see 继续。",);
+      + "登录 / 验证码用 ask_user(action=true) 请用户在编辑器里的浏览器页签完成，之后 computer_see 继续。",);
   }
   // 失败恢复不写进提示词：错误结果自带 `❌ 【工具错误】CODE` + 「恢复」指令，
   // 只有真的失败才付这份 token；固定提示词保持紧凑。

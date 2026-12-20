@@ -278,11 +278,12 @@ function buildAgentPane() {
              '填 0 = 不限：一直留到进程退出（更占内存）。', '撤销 快照 保留 条数 diff 内存 不限') +
     setGroupHtml('电脑操作 · 浏览器（Computer Use）', 'computer 浏览器 操作 网页 白名单 站点 点击') +
     checkRowHtml('computer-enabled',
-      '允许 AI 操作受控浏览器（会另开一个独立 Edge 窗口）', '浏览器 操作 开启 computer') +
-    hintHtml('开启后模型多出 5 个浏览器工具：打开网页 / 看页面元素 / 点击输入 / 读 console / 截图。' +
-             '这是**独立窗口**，看不到你主浏览器里已登录的站点；需要登录态时在这个窗口里登录一次，' +
+      '允许 AI 操作内置浏览器（编辑器里的浏览器页签）', '浏览器 操作 开启 computer') +
+    hintHtml('开启后模型可用一组浏览器工具：打开网页 / 看页面元素 / 点击输入 / 读 console / 截图。' +
+             '浏览器页签直接显示在编辑器区域，AI 与你操作的是同一个页面；登录 / 验证码用 ask_user 接管。' +
+             '内置浏览器使用独立 profile，看不到你日常浏览器已登录的站点；需要登录态时在编辑器浏览器页签里登录一次，' +
              'cookie 会留在它自己的配置目录里。银行 / 支付 / 邮箱 / 密码管理器内置禁止，无法解除。',
-             '浏览器 独立窗口 登录 禁止') +
+             '浏览器 编辑器 登录 禁止') +
     labelHtml('新站点授权方式', '授权 默认 询问 自动 批准 始终允许 站点') +
     '<select id="computer-site-mode" class="field-input"><option value="ask">每次询问（默认）</option><option value="auto">自动批准，只拦可疑地址</option><option value="allow">始终允许（不建议）</option></select>' +
     hintHtml('自动批准只放行 https 公网域名；http、IP 地址、非常规端口、punycode 域名仍会先问你。' +
@@ -292,14 +293,6 @@ function buildAgentPane() {
     '<textarea id="computer-sites" class="field-input" rows="4" spellcheck="false"></textarea>' +
     hintHtml('写进来的站点在任何档位下都直接放行；留空则按上面的授权方式处理。' +
              '本程序的端口与 web/ 目录永远不允许操作。', '白名单 站点 授权') +
-    labelHtml('浏览器后端', '后端 扩展 登录态 独立窗口') +
-    '<select id="computer-backend" class="field-input"><option value="local">本地受控窗口（独立 profile，看不到登录态）</option><option value="builtin">内置浏览器（应用窗口内，AI 可直接操作）</option>' +
-    '<option value="extension">浏览器扩展（复用你已登录的浏览器）</option></select>' +
-    hintHtml('内置浏览器只在桌面窗口（Electron）里可用，页面会在应用右侧展开一键可接管；' +
-             '扩展模式：先在浏览器里加载 <code>browser_ext/</code> 目录（chrome://extensions → 开发者模式 → 加载已解压），' +
-             '点「获取连接码」把它填进扩展设置。扩展会新开一个标签页执行任务，不动你正在看的页面。',
-             '内置 扩展 连接码 复用登录态') +
-    '<div class="balance-row"><input id="computer-pair" class="field-input" readonly placeholder="点右侧按钮获取连接码"><button type="button" class="ghost" id="computer-pair-btn">获取连接码</button></div>' +
     checkRowHtml('computer-auto-shot',
       '结构不足时自动补一张截图（canvas / 自绘界面）', '截图 自动 canvas 视觉') +
     hintHtml('页面全是画布、或桌面窗口没有可读控件时，自动截一张图交给视觉模型描述；' +
@@ -441,8 +434,6 @@ function buildAgentPane() {
   if (deskOnEl) deskOnEl.checked = !!cfg.computer_desktop_enabled;
   const deskUnEl = qIn(root, 'computer-desktop-unrestricted');
   if (deskUnEl) deskUnEl.checked = !!cfg.computer_desktop_unrestricted;
-  const beEl = qIn(root, 'computer-backend');
-  if (beEl) beEl.value = cfg.computer_backend || 'local';
   const autoShotEl = qIn(root, 'computer-auto-shot');
   if (autoShotEl) autoShotEl.checked = cfg.computer_auto_shot !== false;
   const lspOnEl = qIn(root, 'lsp-enabled');
@@ -501,21 +492,6 @@ function buildAgentPane() {
   if (rgEl) rgEl.checked = cfg.agent_research_gate !== false;
   const wfEl = qIn(root, 'workflow-enabled');
   if (wfEl) wfEl.checked = cfg.workflow_enabled !== false;
-  const pairEl = qIn(root, 'computer-pair');
-  if (pairEl) pairEl.onclick = () => pairEl.select();
-  const pairBtn = qIn(root, 'computer-pair-btn');
-  if (pairBtn) {
-    pairBtn.onclick = async () => {
-      pairBtn.textContent = '读取中…';
-      try {
-        const r = await api('/api/computer/bridge/status');
-        if (pairEl) pairEl.value = r.pairing || '';
-        pairBtn.textContent = r.connected ? '扩展已连接' : '扩展未连接';
-      } catch (e) {
-        pairBtn.textContent = '获取失败';
-      }
-    };
-  }
   const clamp = (id, d, lo, hi) => {
     const n = parseInt((qIn(root, id) || {}).value, 10);
     return Math.max(lo, Math.min(hi, Number.isFinite(n) ? n : d));
@@ -653,7 +629,6 @@ function buildAgentPane() {
     computer_desktop_enabled: !!(qIn(root, 'computer-desktop-enabled') || {}).checked,
     computer_desktop_unrestricted: !!(qIn(root, 'computer-desktop-unrestricted') || {}).checked,
     computer_apps: settingsList((qIn(root, 'computer-apps') || {}).value || ''),
-    computer_backend: (qIn(root, 'computer-backend') || {}).value || 'local',
     computer_auto_shot: !!(qIn(root, 'computer-auto-shot') || {}).checked,
     mcp_enabled: !!(qIn(root, 'mcp-enabled') || {}).checked,
     mcp_tool_mode: (qIn(root, 'mcp-tool-mode') || {}).value || 'lazy',
@@ -688,7 +663,7 @@ function buildAgentPane() {
     'ide_ai_complete_max_lines', 'git_commit_mode',
     'computer_enabled', 'computer_site_mode', 'computer_browser_unrestricted',
     'computer_sites', 'computer_snapshot_chars', 'computer_desktop_enabled',
-    'computer_desktop_unrestricted', 'computer_apps', 'computer_backend',
+    'computer_desktop_unrestricted', 'computer_apps',
     'computer_auto_shot', 'mcp_enabled', 'mcp_tool_mode', 'mcp_timeout', 'mcp_servers',
     'hooks_enabled', 'hooks',
   ];

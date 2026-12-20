@@ -18,7 +18,142 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MAX_EVENTS = 800;          // 每个标签页保留的 CDP 事件条数
+const MAX_LOGS = 60;             // 每个标签页保留的控制台错误 / 警告条数
 const PARTITION = 'persist:gm-browser';   // 独立 profile：AI 看不到主界面登录态
+const PICK_RESULT = '__GM_PICK_RESULT__';
+const PICK_CANCEL = '__GM_PICK_CANCEL__';
+const PICK_START_JS = String.raw`(function () {
+  if (window.__gmPick) window.__gmPick.stop();
+  var overlay = null, last = null, active = true;
+  function usable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === overlay || (el.closest && el.closest('[data-gm-pick-overlay]'))) return false;
+    var tag = String(el.tagName || '').toLowerCase();
+    return tag !== 'html' && tag !== 'body' && tag !== 'head' && tag !== 'script' && tag !== 'style';
+  }
+  function selectorOf(el) {
+    var parts = [], node = el, depth = 0;
+    while (node && node.nodeType === 1 && depth < 4) {
+      var s = String(node.tagName).toLowerCase();
+      if (node.id) { s += '#' + node.id; parts.unshift(s); break; }
+      var cls = (node.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+      if (cls.length) s += '.' + cls.join('.');
+      var p = node.parentNode;
+      if (p && p.children) {
+        var same = 0, idx = 0;
+        for (var i = 0; i < p.children.length; i++) {
+          if (p.children[i].tagName === node.tagName) {
+            same++;
+            if (p.children[i] === node) idx = same;
+          }
+        }
+        if (same > 1) s += ':nth-of-type(' + idx + ')';
+      }
+      parts.unshift(s);
+      node = node.parentNode;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+  function styleOf(el) {
+    var c = getComputedStyle(el);
+    var keys = ['display', 'position', 'width', 'height', 'color', 'background-color',
+      'font-size', 'font-weight', 'line-height', 'padding', 'margin', 'border',
+      'border-radius', 'flex', 'grid-template-columns', 'gap', 'opacity'];
+    var out = [];
+    for (var i = 0; i < keys.length; i++) {
+      var v = c.getPropertyValue(keys[i]);
+      if (v) out.push(keys[i] + ': ' + v);
+    }
+    return out.join('; ');
+  }
+  function infoOf(el) {
+    var r = el.getBoundingClientRect();
+    var html = '';
+    try { html = el.outerHTML || ''; } catch (e) {}
+    return {
+      tag: String(el.tagName || '').toLowerCase(),
+      id: el.id || '',
+      classes: (el.getAttribute('class') || '').trim(),
+      selector: selectorOf(el),
+      text: String(el.innerText || el.textContent || '').trim().slice(0, 300),
+      rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+      styles: styleOf(el),
+      html: html.slice(0, 1200),
+      page: location.href,
+      title: document.title || ''
+    };
+  }
+  function box() {
+    if (overlay) return overlay;
+    overlay = document.createElement('div');
+    overlay.setAttribute('data-gm-pick-overlay', '1');
+    overlay.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;' +
+      'border:2px solid #4d6bfe;background:rgba(77,107,254,.12);border-radius:2px;' +
+      'display:none;box-sizing:border-box;transition:all .05s linear;';
+    (document.body || document.documentElement).appendChild(overlay);
+    return overlay;
+  }
+  function onMove(e) {
+    if (!active) return;
+    var el = e.target;
+    if (!usable(el) || el === last) return;
+    last = el;
+    var r = el.getBoundingClientRect();
+    var b = box();
+    b.style.display = 'block';
+    b.style.left = r.left + 'px';
+    b.style.top = r.top + 'px';
+    b.style.width = r.width + 'px';
+    b.style.height = r.height + 'px';
+  }
+  function cleanup() {
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    overlay = null;
+    last = null;
+    try { document.documentElement.style.cursor = ''; } catch (e) {}
+    try { delete window.__gmPick; } catch (e) { window.__gmPick = null; }
+  }
+  function onClick(e) {
+    if (!active) return;
+    var el = e.target;
+    if (!usable(el)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var data = infoOf(el);
+    active = false;
+    cleanup();
+    console.log('__GM_PICK_RESULT__' + JSON.stringify(data));
+  }
+  function onKey(e) {
+    if (active && (e.key === 'Escape' || e.keyCode === 27)) {
+      e.preventDefault();
+      e.stopPropagation();
+      active = false;
+      cleanup();
+      console.log('__GM_PICK_CANCEL__');
+    }
+  }
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('keydown', onKey, true);
+  try { document.documentElement.style.cursor = 'crosshair'; } catch (e) {}
+  window.__gmPick = { stop: function () { if (active) { active = false; cleanup(); } } };
+})();`;
+const PICK_STOP_JS = "(function(){try{if(window.__gmPick)window.__gmPick.stop();}catch(e){}})();";
+function consoleArgText(a) {
+  if (typeof a === 'string') return a;
+  if (!a || typeof a !== 'object') return String(a == null ? '' : a);
+  if ('value' in a) {
+    const v = a.value;
+    if (typeof v === 'string') return v;
+    try { return JSON.stringify(v); } catch (e) { return String(v); }
+  }
+  return String(a.description || a.type || '');
+}
 
 function json(res, code, body) {
   const data = Buffer.from(JSON.stringify(body ?? {}), 'utf8');
@@ -91,10 +226,13 @@ function createBuiltinBrowser(opts) {
   }
 
   function state() {
+    const cur = activeTab();
     return {
       visible: panel.visible,
       active: activeId,
       bounds: { ...panel },
+      picking: Boolean(cur && cur.picking),
+      logs: cur ? cur.logs.slice(-30) : [],
       tabs: tabs.map((t) => ({
         id: t.id,
         url: t.url,
@@ -115,11 +253,79 @@ function createBuiltinBrowser(opts) {
     }
   }
 
+  function addLog(tab, item) {
+    tab.logs.push(item);
+    if (tab.logs.length > MAX_LOGS) tab.logs.splice(0, tab.logs.length - MAX_LOGS);
+    const win = windowAlive();
+    if (win && tab.id === activeId) {
+      try { win.webContents.send('browser:log', { tab: tab.id, item }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  /** 从 CDP 事件里提取控制台日志与元素选择结果（供编辑区浏览器界面使用）。 */
+  function handleCdpEvent(tab, method, params) {
+    const p = params || {};
+    if (method === 'Runtime.consoleAPICalled') {
+      const args = Array.isArray(p.args) ? p.args : [];
+      const text = args.map(consoleArgText).join(' ');
+      if (text.startsWith(PICK_RESULT)) {
+        let data = {};
+        try { data = JSON.parse(text.slice(PICK_RESULT.length)); } catch (e) { data = {}; }
+        tab.picking = false;
+        sendState();
+        const win = windowAlive();
+        if (win) {
+          try { win.webContents.send('browser:pick', { tab: tab.id, data }); } catch (e) { /* ignore */ }
+        }
+        return;
+      }
+      if (text.startsWith(PICK_CANCEL)) {
+        tab.picking = false;
+        sendState();
+        return;
+      }
+      const type = String(p.type || '');
+      if (type !== 'error' && type !== 'warning' && type !== 'warn') return;
+      const frame = p.stackTrace && Array.isArray(p.stackTrace.callFrames)
+        ? p.stackTrace.callFrames[0] : null;
+      addLog(tab, {
+        kind: type === 'error' ? 'error' : 'warn',
+        text: text.slice(0, 1000),
+        url: frame ? String(frame.url || '') : '',
+        time: Date.now(),
+      });
+      return;
+    }
+    if (method === 'Runtime.exceptionThrown') {
+      const d = p.exceptionDetails || {};
+      const ex = d.exception || {};
+      addLog(tab, {
+        kind: 'error',
+        text: String(ex.description || d.text || '未知异常').slice(0, 1000),
+        url: String(d.url || ''),
+        time: Date.now(),
+      });
+      return;
+    }
+    if (method === 'Log.entryAdded') {
+      const entry = p.entry || {};
+      const level = String(entry.level || '');
+      if (level !== 'error' && level !== 'warning') return;
+      addLog(tab, {
+        kind: level === 'error' ? 'error' : 'warn',
+        text: String(entry.text || '').slice(0, 1000),
+        url: String(entry.url || ''),
+        time: Date.now(),
+      });
+    }
+  }
+
   function pushEvent(tab, method, params) {
     tab.events.push({ seq: ++tab.seq, method, params: params || {} });
     if (tab.events.length > MAX_EVENTS) {
       tab.events.splice(0, tab.events.length - MAX_EVENTS);
     }
+    try { handleCdpEvent(tab, method, params); } catch (e) { /* 日志采集失败不影响 CDP */ }
     for (const wake of Array.from(tab.waiters)) {
       try { wake(); } catch (e) { /* 等待方自己处理 */ }
     }
@@ -210,13 +416,27 @@ function createBuiltinBrowser(opts) {
     const tab = {
       id, view, url: String(url || 'about:blank'), title: '',
       loading: true, debugged: false, events: [], seq: 0, waiters: new Set(),
+      picking: false, logs: [],
     };
     tabs.push(tab);
     win.contentView.addChildView(view);
     try { view.setVisible(false); } catch (e) { /* ignore */ }
 
     const wc = view.webContents;
-    wc.on('did-start-loading', () => { tab.loading = true; sendState(); });
+    // 控制台与元素选择依赖 CDP 事件：建标签时就附加 debugger，页面加载早期也能采到
+    try {
+      attachDebugger(tab);
+      for (const domain of ['Runtime', 'Log']) {
+        sendCommand(tab, domain + '.enable', {}).catch(() => {});
+      }
+    } catch (e) {
+      log('browser debugger attach failed: ' + ((e && e.message) || e));
+    }
+    wc.on('did-start-loading', () => {
+      tab.loading = true;
+      if (tab.picking) tab.picking = false;
+      sendState();
+    });
     wc.on('did-stop-loading', () => { tab.loading = false; sendState(); });
     wc.on('did-navigate', (_e, u) => { tab.url = String(u || tab.url); sendState(); });
     wc.on('did-navigate-in-page', (_e, u, isMain) => {
@@ -247,9 +467,16 @@ function createBuiltinBrowser(opts) {
     return tab;
   }
 
+  function cancelPick(tab) {
+    if (!tab || !tab.picking) return;
+    tab.picking = false;
+    try { tab.view.webContents.executeJavaScript(PICK_STOP_JS, true).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+
   function selectTab(id) {
     const tab = tabs.find((t) => t.id === String(id || ''));
     if (!tab) throw new Error('找不到指定标签页');
+    if (tab.id !== activeId) cancelPick(activeTab());
     activeId = tab.id;
     applyLayout();
     sendState();
@@ -260,6 +487,7 @@ function createBuiltinBrowser(opts) {
     const idx = tabs.findIndex((t) => t.id === String(id || '') || (!id && t.id === activeId));
     if (idx < 0) return null;
     const tab = tabs[idx];
+    cancelPick(tab);
     tabs.splice(idx, 1);
     for (const wake of Array.from(tab.waiters)) {
       try { wake(); } catch (e) { /* ignore */ }
@@ -307,6 +535,12 @@ function createBuiltinBrowser(opts) {
     if (action === 'state') return state();
     if (action === 'reveal') { reveal(); return state(); }
     if (action === 'hide') { panel.visible = false; applyLayout(); sendState(); return state(); }
+    if (action === 'clear-logs') {
+      const cur = tabById(body.id);
+      if (cur) cur.logs = [];
+      sendState();
+      return {};
+    }
     if (action === 'new') {
       const tab = createTab(String(body.url || 'about:blank'));
       activeId = tab.id;
@@ -342,6 +576,24 @@ function createBuiltinBrowser(opts) {
     }
     if (action === 'reload') { tab.view.webContents.reload(); return {}; }
     if (action === 'stop') { tab.view.webContents.stop(); return {}; }
+    if (action === 'pick') {
+      const on = Boolean(body.on);
+      if (on) {
+        tab.picking = true;
+        try {
+          await tab.view.webContents.executeJavaScript(PICK_START_JS, true);
+        } catch (e) {
+          tab.picking = false;
+          sendState();
+          throw e;
+        }
+      } else {
+        tab.picking = false;
+        try { await tab.view.webContents.executeJavaScript(PICK_STOP_JS, true); } catch (e) { /* ignore */ }
+      }
+      sendState();
+      return { picking: tab.picking };
+    }
     if (action === 'viewport') {
       if (body.reset) {
         await sendCommand(tab, 'Emulation.clearDeviceMetricsOverride', {});
@@ -508,6 +760,18 @@ function createBuiltinBrowser(opts) {
       if (!tab) return;
       handleAction({ ...(payload || {}), action: 'viewport', id: tab.id })
         .catch((e) => log('browser viewport failed: ' + e.message));
+    });
+    ipcMain.on('browser:pick', (_e, on) => {
+      const tab = activeTab();
+      if (!tab) return;
+      handleAction({ action: 'pick', id: tab.id, on: !!on })
+        .catch((e) => log('browser pick failed: ' + e.message));
+    });
+    ipcMain.on('browser:clear-logs', () => {
+      const tab = activeTab();
+      if (!tab) return;
+      tab.logs = [];
+      sendState();
     });
     ipcMain.handle('browser:state', () => state());
   }

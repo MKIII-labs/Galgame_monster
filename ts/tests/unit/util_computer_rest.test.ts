@@ -180,60 +180,10 @@ test("cdp：rpc 抛 CDPError 原样透出，其他异常包成命令失败", asy
 
 // ---------------------------------------------------------------- browser
 
-function fakeFetch(routes: Record<string, unknown>): typeof fetch {
-  return (async (input: unknown) => {
-    const url = String(input);
-    for (const [part, body] of Object.entries(routes)) {
-      if (url.includes(part)) {
-        return new Response(JSON.stringify(body), { status: 200 });
-      }
-    }
-    return new Response("", { status: 404 });
-  }) as unknown as typeof fetch;
-}
-
-test("browser：端口文件复用、页面过滤与扩展模式", async () => {
-  const dir = tempDir("gm-browser-");
-  writeFileSync(join(dir, "port.txt"), "9333");
-  browser.configureBrowser({
-    configProvider: () => ({ computer_backend: "local" }),
-    stateDir: dir,
-    portFile: join(dir, "port.txt"),
-    fetch: fakeFetch({
-      "/json/version": {},
-      "/json/list": [
-        {
-          type: "page", id: "a", url: "https://x",
-          webSocketDebuggerUrl: "ws://127.0.0.1:9333/devtools/page/a",
-        },
-        { type: "page", id: "b", url: "devtools://devtools" },
-        { type: "page", id: "c", url: "edge://settings" },
-        { type: "service_worker", id: "d", url: "https://y" },
-      ],
-    }),
-    sleep: async () => undefined,
-  });
-  expect(await browser.ensure()).toBe(9333);
-  const pages = await browser.pages();
-  expect(pages.map((p) => p["id"])).toEqual(["a"]);
-
-  browser.configureBrowser({ configProvider: () => ({ computer_backend: "extension" }) });
-  expect(browser.useExtension()).toBe(true);
-  await expect(browser.ensure()).rejects.toThrow(/扩展未连接/);
-});
-
-test("browser：找不到浏览器时给出明确错误（不真的启动）", async () => {
-  const dir = tempDir("gm-browser-miss-");
-  browser.configureBrowser({
-    configProvider: () => ({}),
-    stateDir: dir,
-    portFile: join(dir, "port.txt"),
-    edgePath: () => "",
-    portFree: async () => true,
-    fetch: fakeFetch({}),
-    sleep: async () => undefined,
-  });
-  await expect(browser.ensure()).rejects.toThrow(/没找到 Edge/);
+test("browser：注入连接时 ensure 跳过内置浏览器桥探测", async () => {
+  browser.configureBrowser({ connProvider: () => new CDP({ rpc: async () => ({}) }) });
+  expect(await browser.ensure()).toBe(0);
+  browser.configureBrowser(null);
 });
 
 test("browser：evaluate / capturePng（含失败重试）走注入连接", async () => {
@@ -289,32 +239,6 @@ test("browser：setViewport 走 Emulation.setDeviceMetricsOverride，clearViewpo
   await browser.clearViewport();
   expect(calls).toContain("Emulation.clearDeviceMetricsOverride");
   expect(browser.viewportState()).toBeNull();
-});
-
-test("browser：tabsList / tabSelect 在本地模式下工作", async () => {
-  const dir = tempDir("gm-browser-tabs-");
-  writeFileSync(join(dir, "port.txt"), "9333");
-  browser.configureBrowser({
-    configProvider: () => ({ computer_backend: "local" }),
-    stateDir: dir,
-    portFile: join(dir, "port.txt"),
-    fetch: fakeFetch({
-      "/json/version": {},
-      "/json/list": [
-        { type: "page", id: "a", url: "https://a", title: "A" },
-        { type: "page", id: "b", url: "https://b", title: "B" },
-      ],
-    }),
-    connProvider: () => new CDP({ rpc: async () => ({}) }),
-    sleep: async () => undefined,
-  });
-  await browser.ensure();
-  const list = await browser.tabsList();
-  expect(list.map((t) => t.id)).toEqual(["a", "b"]);
-  expect(list[0]?.active).toBe(true);
-  const picked = await browser.tabSelect("b");
-  expect(picked.id).toBe("b");
-  expect((await browser.tabsList()).find((t) => t.id === "b")?.active).toBe(true);
 });
 
 test("session：同一会话串行，另一个会话在租约内被拒绝", async () => {

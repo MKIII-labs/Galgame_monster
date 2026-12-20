@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('gmBrowser', {
   closeTab: (id) => ipcRenderer.send('browser:close-tab', String(id || '')),
   nav: (action) => ipcRenderer.send('browser:nav', String(action || '')),
   viewport: (opts) => ipcRenderer.send('browser:viewport', opts || {}),
+  pick: (on) => ipcRenderer.send('browser:pick', !!on),
+  clearLogs: () => ipcRenderer.send('browser:clear-logs'),
   state: () => ipcRenderer.invoke('browser:state'),
   onState: (fn) => {
     if (typeof fn !== 'function') return () => {};
@@ -64,6 +66,22 @@ contextBridge.exposeInMainWorld('gmBrowser', {
     };
     ipcRenderer.on('browser:state', h);
     return () => ipcRenderer.removeListener('browser:state', h);
+  },
+  onLog: (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    const h = (_e, d) => {
+      try { fn(d || {}); } catch (err) { /* 页面自己的异常不影响壳 */ }
+    };
+    ipcRenderer.on('browser:log', h);
+    return () => ipcRenderer.removeListener('browser:log', h);
+  },
+  onPick: (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    const h = (_e, d) => {
+      try { fn(d || {}); } catch (err) { /* 页面自己的异常不影响壳 */ }
+    };
+    ipcRenderer.on('browser:pick', h);
+    return () => ipcRenderer.removeListener('browser:pick', h);
   },
   // AI 侧打开页面时，主进程通知外壳把面板展开
   onReveal: (fn) => {

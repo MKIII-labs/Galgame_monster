@@ -793,21 +793,39 @@
           <div id="ide-image" class="ide-image hidden">
             <img id="ide-image-img" alt="">
           </div>
-          <!-- 网页预览：沙箱目录会临时挂到本机端口，也可以直接填自己的 dev server -->
-          <div id="ide-preview" class="ide-preview hidden">
+          <!-- 统一浏览器：编辑器区的内置浏览器页签（本地预览 / AI 操作 / 外部网页共用同一个 WebContentsView） -->
+          <div id="ide-preview" class="ide-preview hidden" aria-label="内置浏览器">
             <div class="ide-preview-bar">
+              <div class="ide-browser-nav">
+                <button id="ide-preview-back" class="ico-btn" type="button" title="后退">‹</button>
+                <button id="ide-preview-forward" class="ico-btn" type="button" title="前进">›</button>
+                <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新">↻</button>
+              </div>
               <input id="ide-preview-url" class="field-input"
-                     placeholder="http://localhost:5173 或沙箱内的 index.html">
+                     placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
               <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
+              <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
+                <option value="fit">自适应</option>
+                <option value="1440x900">1440×900</option>
+                <option value="1280x800">1280×800</option>
+                <option value="390x844">390×844 手机</option>
+              </select>
+              <button id="ide-preview-side" class="ico-btn" type="button" title="在侧边分屏打开">
+                <svg class="ic"><use href="#i-sidebar"/></svg></button>
               <button id="ide-preview-pick" class="ico-btn" type="button" disabled
                       title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
               <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled
                       title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span
                       id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
-              <button id="ide-preview-reload" class="ico-btn" title="刷新">↻</button>
-              <button id="ide-preview-close" class="ico-btn" title="关闭">✕</button>
+              <button id="ide-preview-close" class="ico-btn" type="button" title="收起浏览器">✕</button>
             </div>
-            <iframe id="ide-preview-frame" class="ide-preview-frame" title="网页预览"></iframe>
+            <div class="ide-preview-tabsbar">
+              <div id="ide-preview-tabs" class="ide-preview-tabs"></div>
+              <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋</button>
+            </div>
+            <div id="ide-preview-view" class="ide-preview-view">
+              <div id="ide-preview-empty" class="ide-preview-empty">在地址栏输入网址，或让 AI 用 computer_open 打开页面</div>
+            </div>
             <div id="ide-preview-console" class="ide-preview-console hidden">
               <div class="ide-preview-console-head">
                 <span class="ide-preview-console-title">控制台</span>

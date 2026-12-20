@@ -2163,8 +2163,6 @@
     "compress_summary_tokens": 8192,
     "computer_apps": [],
     "computer_auto_shot": true,
-    "computer_backend": "local",
-    "computer_bridge_key": "",
     "computer_browser_unrestricted": false,
     "computer_desktop_enabled": false,
     "computer_desktop_unrestricted": false,
