@@ -1,4 +1,4 @@
-/** 子代理管理接口：对齐 app/api/agents.py（list / get / save / toggle / delete）。 */
+/** 子代理管理接口（list / get / save / toggle / delete）。 */
 import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {

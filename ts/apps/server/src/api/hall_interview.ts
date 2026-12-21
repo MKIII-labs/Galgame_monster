@@ -1,6 +1,6 @@
 /**
  * 功能大厅：模拟面试 API（自注册路由）。
- * 对齐 app/api/hall_interview.py，全部 POST：
+ * 全部 POST：
  * resume/parse · resume/analyze · resume/build · resume/import · resume/guide ·
  * career/guide · career/plan · resume/polish · jd/match · questions · drill ·
  * start · turn · report

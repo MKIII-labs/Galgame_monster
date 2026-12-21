@@ -68,6 +68,11 @@
 #modal .field-input:disabled,
 #modal select:disabled,
 #modal textarea.ta:disabled { opacity: .55; cursor: not-allowed; }
+/* 设置页多行文本统一可纵向拉伸；列表类输入框不要只有两行高 */
+#modal textarea.ta,
+#modal textarea.field-input { resize: vertical; }
+#modal textarea.field-input { min-height: 84px; }
+#modal textarea#hooks-json { min-height: 180px; }
 /* 数值 + 滑块：同一行内垂直居中对齐 */
 #modal .range-row { display: flex; align-items: center; gap: 8px; }
 #modal .range-row input[type="range"] { flex: 1; min-width: 0; }

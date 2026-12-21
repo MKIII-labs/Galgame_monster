@@ -1,5 +1,5 @@
 /**
- * Windows 系统级提醒（对齐 app/notify.py）：注册/删除计划任务，让程序没开时也能到点弹通知。
+ * Windows 系统级提醒：注册/删除计划任务，让程序没开时也能到点弹通知。
  *
  * 两条实测结论保持不变：
  * 1. 创建计划任务不需要管理员，用 PowerShell Register-ScheduledTask 即可；

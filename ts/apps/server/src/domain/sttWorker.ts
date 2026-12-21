@@ -1,5 +1,5 @@
 /**
- * 语音识别 Worker（对齐 app/speech.py）。
+ * 语音识别 Worker。
  *
  * sherpa-onnx 的 WASM 解码是同步 CPU 操作（0.2-0.7s），放在 Worker 里执行，
  * 避免阻塞服务器的 Bun 事件循环。识别器、流式会话、降噪器全部由本线程持有。

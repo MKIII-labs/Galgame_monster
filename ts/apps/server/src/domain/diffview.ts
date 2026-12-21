@@ -1,5 +1,5 @@
 /**
- * 行级 diff：对齐 app/diffview.py（以及它依赖的 difflib.SequenceMatcher，
+ * 行级 diff（以及它依赖的 difflib.SequenceMatcher，
  * autojunk=False 的 Ratcliff/Obershelp 算法）。
  *
  * 前端展示的是「变更前整块在上、变更后整块在下」，未改动的上下文行也属于块，

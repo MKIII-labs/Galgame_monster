@@ -1,4 +1,4 @@
-/** 配置保存：对齐 app/api/misc.py 的 /api/config（内部走设置中心）。 */
+/** 配置保存（内部走设置中心）。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { savePatch } from "../domain/settings.ts";

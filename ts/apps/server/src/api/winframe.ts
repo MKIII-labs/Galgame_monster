@@ -1,5 +1,5 @@
 /**
- * 应用窗口标题栏配色 API（对齐 app/httpd.py 的 /api/window/theme）。
+ * 应用窗口标题栏配色 API。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

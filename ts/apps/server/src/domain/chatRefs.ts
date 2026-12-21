@@ -1,5 +1,5 @@
 /**
- * 聊天请求里的引用解析：对齐 app/api/chat.py 的 _client_refs / _special_refs /
+ * 聊天请求里的引用解析
  * _past_chat_ref。正文一律在发送时现取。
  */
 import { findSession, loadSessions } from "./sessions.ts";

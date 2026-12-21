@@ -17,7 +17,7 @@ function buildApiPane(provider, host) {
   if (provider === 'vision') {
     html += setGroupHtml('使用方式', '识图 聊天模型 视觉');
     html += checkRowHtml('vision-prefer-api', '优先使用视觉 API（改用下面的独立视觉服务）', '优先 视觉 api 聊天模型');
-    html += hintHtml('默认用聊天模型直接识图（图片直发，少一次单独调用）；想改用下面这套独立的视觉 API 就勾上面的选项。详见「功能说明 → 图像识别」。');
+    html += hintHtml('默认用聊天模型直接识图（图片直发，少一次单独调用）；想改用下面这套独立的视觉 API 就勾上面的选项。详见「帮助 → 图像识别」。');
     html += setGroupHtml('接入', '接口 地址 模型 密钥 协议');
   } else {
     html += setGroupHtml('接入', '接口 地址 模型 密钥 预设');
@@ -28,7 +28,7 @@ function buildApiPane(provider, host) {
       '<label><input type="radio" name="vision-proto" value="native"> DashScope 原生</label><label><input type="radio" name="vision-proto" value="openai"> OpenAI 兼容</label>' +
       '</div>';
     html += hintHtml('原生：图片放 <code>input.messages</code>，结果取 <code>output.choices</code>（qwen-vl-plus / max）。<br>' +
-                     '兼容：图片放 <code>messages</code>（<code>image_url</code>），结果取 <code>choices</code>（GPT-4o、vLLM/Ollama、deepseek-flash）。详见「功能说明 → 图像识别」。');
+                     '兼容：图片放 <code>messages</code>（<code>image_url</code>），结果取 <code>choices</code>（GPT-4o、vLLM/Ollama、deepseek-flash）。详见「帮助 → 图像识别」。');
   }
   if (provider === 'chat') {
     html += labelHtml('服务商协议', '协议 provider anthropic claude 兼容') +
@@ -82,7 +82,7 @@ function buildApiPane(provider, host) {
       '</select>';
     html += '<details class="fold"><summary>各模式的含义</summary><div class="fold-body">' +
       '<p>DeepSeek：开→ 发 <code>thinking.enabled</code>，关→ 发 <code>thinking.disabled</code>；档位走 <code>reasoning_effort</code>（low / medium 会被 DeepSeek 映射为 high）。<br>' +
-      'OpenAI 兼容：开→ 发 <code>reasoning_effort</code>，关→ 不发（该协议无法表达「禁用」）。<br>「低 / 中 / 高 / 最高」档位的完整映射表见「功能说明 → 深度思考」。</p>' +
+      'OpenAI 兼容：开→ 发 <code>reasoning_effort</code>，关→ 不发（该协议无法表达「禁用」）。<br>「低 / 中 / 高 / 最高」档位的完整映射表见「帮助 → 深度思考」。</p>' +
       '</div></details>';
     html += setGroupHtml('断流重试', '断流 重试 超时 静默 中断 自动');
     html += labelHtml('重试策略', '重试 策略 无限 always normal');
@@ -306,7 +306,7 @@ function buildContextPane() {
     checkRowHtml('token-profile-balanced',
       '省费模式：历史引用只留句柄、动态块贴到请求末尾',
       '省费 token 引用 句柄 前缀 缓存') +
-    hintHtml('关闭（quality）时装配结果与旧版逐字节一致。打开后：@文件 / @目录 的正文只在当轮内联，更早轮次只留「路径:行号」由模型按需读取；界面 / 意图提示贴到请求末尾，避免每轮让整段历史失去前缀缓存。默认开启。',
+    hintHtml('关闭（quality）时仍按完整历史装配，不启用句柄引用与末尾贴块。打开后：@文件 / @目录 的正文只在当轮内联，更早轮次只留「路径:行号」由模型按需读取；界面 / 意图提示贴到请求末尾，避免每轮让整段历史失去前缀缓存。默认开启。',
              '省费 token 引用 句柄 前缀 缓存') +
     labelHtml('历史原文预算（tokens，0 = 关闭）', '省费 工作集 历史 原文 预算 token') +
     '<input id="history-working-set" class="field-input" type="number" min="0" step="1000">' +

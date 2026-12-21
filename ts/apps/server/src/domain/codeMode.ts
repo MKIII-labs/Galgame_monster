@@ -1,6 +1,5 @@
 /**
  * Code Mode：让模型写一段 Python 脚本，在一次调用里编排多次只读工具
- * （对齐 app/code_mode.py）。
  *
  * TS 负责编排与协议：脚本文件、gm 桥接模块、最小环境、工具协议解析、
  * 并发 / 预算 / 超时 / 输出截断、审计护栏源码注入。
@@ -151,7 +150,7 @@ def parallel_detail(calls, workers=4):
     return _parallel(calls, workers=workers, detail=True)
 `;
 /**
- * 安全护栏：装进子进程的 audit hook（原文对齐 app/code_mode.py 的 GUARD_SRC）。
+ * 安全护栏：装进子进程的 audit hook。
  * 光限制 gm.call 的白名单不够：脚本是真实 Python 进程，open / os.remove /
  * subprocess 都能绕过「默认只能读」。
  */

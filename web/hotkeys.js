@@ -574,7 +574,7 @@ function hkFilterDoc(q) {
     sec.classList.toggle('hidden', !visible);
   });
 }
-/* 「功能说明 → 快捷键总览」的摘要：同一张表生成，改键后也跟着变 */
+/* 「帮助 → 快捷键总览」的摘要：同一张表生成，改键后也跟着变 */
 function hkRenderHelpSummary() {
   const box = document.getElementById('help-key-summary');
   if (!box) return;
@@ -599,7 +599,7 @@ function hkRenderHelpSummary() {
 function initHotkeys() {
   const tg = $('#hk-hud-toggle');
   if (tg) {
-    // 右下角这个按钮只做「打开功能说明」，不再有 HUD 展开态
+    // 右下角这个按钮只做「打开帮助页」，不再有 HUD 展开态
     tg.onclick = () => {
       if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'help' });
       else if (typeof openModal === 'function') openModal({ tab: 'help' });

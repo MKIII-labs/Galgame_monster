@@ -1,5 +1,5 @@
 /**
- * AppContainer 启动器（对齐 app/sandbox_launcher.py）。
+ * AppContainer 启动器。
  *
  * 由主进程用「最小环境」启动，本进程再把命令放进受控容器执行：环境继承自本进程
  * （已被主进程清理），因此 API key 不会进入沙箱子进程；输出直接写 stdout。

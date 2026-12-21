@@ -1,7 +1,5 @@
 /**
  * 模拟股市的写侧：开局 / 加标的 / 下单撤单 / 推进撮合 / AI 决策 / 增量 patch。
- * 对齐 app/stock.py 的 create_game / add_symbol / place_order / cancel_order /
- * next_day / ai_decide / change_patch。
  */
 import { randomBytes } from "node:crypto";
 import type { Database } from "bun:sqlite";
@@ -768,7 +766,7 @@ function buildAiPrompt(conn: Database, g: Dict, p: Dict): string {
 }
 async function callAi(prompt: string): Promise<Dict> {
   const [apiKey] = getApiConf("chat");
-  if (!apiKey.trim()) throw new StockError("尚未配置聊天 API 密钥，AI 无法决策（设置 → 接入与密钥）");
+  if (!apiKey.trim()) throw new StockError("尚未配置聊天 API 密钥，AI 无法决策（设置 → 模型接入）");
   const got = await llmJson({
     system: "你是模拟盘交易员。只输出合法 JSON，不输出解释。", user: prompt, maxTokens: 700, source: "stock", kind: "object", retry: true,
     throwOnError: true, logTag: "模拟盘", retryPrompt: "上面的内容不是合法 JSON。请只输出一个 JSON 对象，"

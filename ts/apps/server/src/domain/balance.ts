@@ -1,5 +1,5 @@
 /**
- * 账户余额查询（对齐 app/balance.py）：内置 DeepSeek，其它厂商可自定义余额地址。
+ * 账户余额查询：内置 DeepSeek，其它厂商可自定义余额地址。
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import type { Dict } from "./mobile/types.ts";

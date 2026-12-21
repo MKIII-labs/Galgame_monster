@@ -1,6 +1,6 @@
 /**
  * 行情读取：腾讯为主、东财日 K 兜底、Binance 币市。
- * 对齐 app/stockkit/quotes.py：只做读数，网络异常统一转 StockError，进程内 TTL 缓存。
+ * 只做读数，网络异常统一转 StockError，进程内 TTL 缓存。
  */
 import iconv from "iconv-lite";
 import { StockError } from "./errors.ts";

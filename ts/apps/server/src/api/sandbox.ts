@@ -1,10 +1,10 @@
 /**
- * IDE / 沙箱文件接口：对齐 app/api/sandbox.py 的文件读写与目录树部分。
+ * IDE / 沙箱文件接口：文件读写与目录树部分。
  *
- * 已迁移：check / tree / file / raw / save / new / rename / delete / search /
+ * 覆盖 check / tree / file / raw / save / new / rename / delete / search /
  * diff / revert_hunks / move / copy / reveal / open_vscode / pick / vscode/import /
- * ide/complete / ide/review / plan/review / checkpoint / session_agent。
- * 未迁移：LSP / 终端 / 预览 / TeX。
+ * ide/complete / ide/review / plan/review / checkpoint / session_agent；
+ * LSP / 终端 / 预览 / TeX 等接口在各自模块注册。
  */
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

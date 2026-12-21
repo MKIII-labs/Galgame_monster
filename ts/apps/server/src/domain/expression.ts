@@ -1,6 +1,6 @@
 /**
  * 表达复盘：把「用户在纠正上一轮」的现场记下来，供输入预检复用。
- * 对齐 app/expression.py：只存原话 + 纠正语，不做模型总结。
+ * 只存原话 + 纠正语，不做模型总结。
  */
 import { renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

@@ -1,4 +1,4 @@
-/** 分享接口：对齐 app/api/share.py（预览 / 导出 / 列表 / 删除 / 导入 / 内联外链图）。 */
+/** 分享接口（预览 / 导出 / 列表 / 删除 / 导入 / 内联外链图）。 */
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";

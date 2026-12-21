@@ -1,5 +1,5 @@
 /**
- * 一次流式聊天调用：对齐 app/llm.py 的 stream_chat。
+ * 一次流式聊天调用。
  *
  * - OpenAI 兼容 / Anthropic 原生两套流式事件；
  * - 原生工具调用按 index 累积，参数一闭合就提前交出（只读工具可先跑）；
@@ -158,7 +158,7 @@ export async function streamChat(apiKey: string, apiUrl: string, apiModel: strin
       }
       if (status === 400 && looksLikeContextOverflow(detail)) {
         throw new UpstreamError("context", "🧹 上下文超出模型窗口（上游 400）。请先压缩历史，"
-          + "或在「设置 → 上下文与压缩」里把上限调回真实窗口，让程序提前压缩。",);
+          + "或在「设置 → 上下文与记忆」里把上限调回真实窗口，让程序提前压缩。",);
       }
       const [state, msg] = httpFailure(status, detailRaw);
       throw new UpstreamError(state, msg, retryAfter);

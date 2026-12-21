@@ -188,7 +188,7 @@ function openModal(opts) {
   // 手机端从「设置」入口进来先看分类列表；深链指定页签才直接进详情
   if (mobileOpen && !opts.tab) modal.classList.remove('mobile-page');
   showWithAnim(modal);
-  // 先让弹窗出来，再做全量装饰 / 搜索索引 / 快照：这些都要遍历 13 个分页，
+  // 先让弹窗出来，再做全量装饰 / 搜索索引 / 快照：这些都要遍历全部设置分页，
   // 同步做会让「点设置」到「看到界面」多等上百毫秒。
   requestAnimationFrame(() => {
     // 打开动画开始后再对齐导航：窄屏导航自身滚动，确保当前分类在可视区内
@@ -501,7 +501,7 @@ function setupSettingsSearch() {
     const it = settingsSearchHits[Number(item.dataset.i)];
     if (it) settingsJumpTo(it.pane, it.el);
   });
-  // 「数据与高级」页
+  // 「系统维护」页
   const openData = $('#app-open-data');
   if (openData) openData.onclick = openDataDir;
   const diagnostics = $('#app-diagnostics');

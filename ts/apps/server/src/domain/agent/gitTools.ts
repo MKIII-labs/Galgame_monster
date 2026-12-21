@@ -1,5 +1,5 @@
 /**
- * Git 只读工具：对齐 app/agent/tools_git.py 的 _t_git_status / _t_git_diff / _t_git_log。
+ * Git 只读工具。
  */
 import {
   diffFileAsync, GitError, logAsync, statusAsync,

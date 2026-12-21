@@ -1,5 +1,5 @@
 /**
- * 只读工具执行入口：对齐 app/agent/dispatch.py 的 run_tool 对 list_dir / read_file 的分支。
+ * 只读工具执行入口： 对 list_dir / read_file 的分支。
  *
  * 读类工具一律允许沙箱外绝对路径（allow_outside=True）；异常转稳定错误码后回灌。
  */

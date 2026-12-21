@@ -1,10 +1,8 @@
 /* ============================================================
    输入区「能力」浮层
    ------------------------------------------------------------
-   分三块：本轮能力（深度思考 / 联网搜索 / Agent 沙箱）、执行策略
-   （自动续跑 / Agent 计划 / Agent 验收，全局保存）、输入优化
-   （轻改 / 深度具体化）。
-   Agent 设置收进浮层内的详情视图（单层钻取），不再做嵌套小菜单。
+   视觉层级：核心「本轮能力」主卡、次要「执行策略」默认折叠、
+   辅助「输入优化」底部动作条；Agent 设置收进单层详情视图。
    ============================================================ */
 'use strict';
 (function () {
@@ -19,7 +17,11 @@
   const backBtn = $('#cap-back');
   const summary = $('#cap-summary');
   const hint = $('#cap-hint');
+  const detailHint = $('#cap-detail-hint');
+  const policy = $('#cap-policy');
+  const policyToggle = $('#cap-policy-toggle');
   const DEFAULT_HINT = hint ? hint.textContent : '';
+  const DEFAULT_DETAIL_HINT = detailHint ? detailHint.textContent : '';
   const LEVEL_LABEL = { low: '低', medium: '中', high: '高', max: '最高' };
   let currentView = 'main';
   let summaryTimer = 0;
@@ -54,8 +56,8 @@
     const items = activeItems();
     if (dot) dot.classList.toggle('hidden', !items.length);
     if (summary && !summary.classList.contains('is-feedback')) {
-      summary.textContent = items.length ? '本轮：' + items.join(' · ') : '按需开启';
-      summary.title = summary.textContent;
+      summary.textContent = items.length ? (items.length + ' 项已开启') : '按需开启';
+      summary.title = items.length ? ('本轮：' + items.join(' · ')) : '按需开启';
     }
     const full = items.length
       ? '能力：本轮已开启 ' + items.join(' / ')
@@ -68,7 +70,9 @@
     setPressed('#btn-agent', capAgent().on);
   }
   function setHint(text) {
-    if (hint) hint.textContent = text || DEFAULT_HINT;
+    const el = currentView === 'agent' ? detailHint : hint;
+    if (!el) return;
+    el.textContent = text || (currentView === 'agent' ? DEFAULT_DETAIL_HINT : DEFAULT_HINT);
   }
   /** 开关 / 选项结果在浮层标题右侧就地反馈 2 秒，不弹底部 toast。 */
   function flash(msg, kind) {
@@ -85,9 +89,14 @@
   }
   function focusFirst(scope) {
     if (!scope) return;
-    const f = scope.querySelector('button:not([disabled]):not(.hidden):not(.cap-back)')
+    const f = scope.querySelector('button:not([disabled]):not(.hidden):not(.cap-back):not(.cap-icon-btn)')
       || scope.querySelector('button:not([disabled]):not(.hidden)');
     if (f) setTimeout(() => { try { f.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }, 0);
+  }
+  function setPolicyOpen(open) {
+    if (!policy || !policyToggle) return;
+    policy.classList.toggle('is-open', !!open);
+    policyToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   function setView(v, opts) {
     const next = v === 'agent' ? 'agent' : 'main';
@@ -101,16 +110,19 @@
     if (next === 'agent') {
       if (typeof window.refreshAgentRulesHint === 'function') window.refreshAgentRulesHint();
       if (!(opts && opts.silent)) focusFirst(viewAgent);
-    } else if (prev === 'agent') {
-      if (agentMore && !(opts && opts.silent)) setTimeout(() => { try { agentMore.focus(); } catch (e) { /* 忽略 */ } }, 0);
+    } else if (prev === 'agent' && agentMore && !(opts && opts.silent)) {
+      setTimeout(() => { try { agentMore.focus(); } catch (e) { /* 忽略 */ } }, 0);
     }
   }
   function setOpen(open) {
     if (open) {
+      const wasClosed = tray.classList.contains('hidden');
       tray.classList.remove('hidden');
       btn.classList.add('is-open');
       btn.setAttribute('aria-expanded', 'true');
       setView('main', { silent: true });
+      // 每次重新打开回到「执行策略默认收起」的轻盈形态
+      if (wasClosed) setPolicyOpen(false);
       focusFirst(viewMain);
       if (summary && summary.classList.contains('is-feedback')) {
         // 重新打开时清掉残留的反馈态，显示当前摘要
@@ -145,6 +157,15 @@
     e.stopPropagation();
     setOpen(tray.classList.contains('hidden'));
   });
+  tray.querySelectorAll('.cap-close-btn').forEach((b) => {
+    b.addEventListener('click', (e) => { e.stopPropagation(); setOpen(false); });
+  });
+  if (policyToggle) {
+    policyToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPolicyOpen(!(policy && policy.classList.contains('is-open')));
+    });
+  }
   if (agentMore) {
     agentMore.addEventListener('click', (e) => {
       e.stopPropagation();

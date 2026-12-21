@@ -1,6 +1,5 @@
 /**
  * MCP 设置页：「测试连接」临时起一个连接，拉一次工具清单。
- * 对齐 app/api/misc.py 的 _api_mcp_test。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

@@ -1,9 +1,6 @@
 /**
- * 压缩编排：对齐 app/context.py 的 compress_history / _apply_summary /
- * _range_fp / _session_memory_ready 与压缩登记表（begin/end/cancel）。
- *
- * 还没迁移的依赖（hooks.pre_compact、task_state.text、save_summary /
- * flush_summary_memory、后台预压缩）在这一层留空，等对应模块移植后接入。
+ * 压缩编排：压缩区间指纹、会话记忆检查与压缩登记表（begin/end/cancel），
+ * 包含历史压缩、同步 / 后台预压缩与压缩结果记录。
  */
 import { createHash } from "node:crypto";
 import {

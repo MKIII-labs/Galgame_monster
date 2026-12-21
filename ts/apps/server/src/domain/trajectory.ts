@@ -1,5 +1,5 @@
 /**
- * 轨迹（Trajectory）：模型视角的追加式事件账本 + 只读投影（对齐 app/trajectory.py）。
+ * 轨迹（Trajectory）：模型视角的追加式事件账本 + 只读投影。
  *
  * - 事件：turn/step、request/header、user/message、assistant/message、tool/call、
  *   tool/result、subagent、todo/write、review、compact。

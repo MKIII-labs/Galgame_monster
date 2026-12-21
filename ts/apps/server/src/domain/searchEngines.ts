@@ -1,5 +1,5 @@
 /**
- * 免注册搜索 / 抓页引擎链：对齐 app/search_engines.py。
+ * 免注册搜索 / 抓页引擎链。
  *
  * 三个 keyless 引擎按序尝试，失败自动换下一个：
  * - firecrawl  /v2/search + /v2/scrape（云端跑浏览器，能读 JS 渲染页面）
@@ -203,7 +203,7 @@ const ENGINES: Record<string, EngineFn> = {
  * 返回其中质量最高的一组 —— 有结果总比空手好。
  */
 export async function autoSearch(query: string, count = 8, cfg: Dict = loadConfig()): Promise<Dict[]> {
-  if (!modsearchEnabled(cfg)) throw new EngineError("modsearch 已关闭（设置 → 联网与数据源 → 联网搜索）", "disabled");
+  if (!modsearchEnabled(cfg)) throw new EngineError("modsearch 已关闭（设置 → 联网与检索）", "disabled");
   const keys = engineKeys(cfg);
   const enabled = engineEnabled(cfg);
   const errors: string[] = [];

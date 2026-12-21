@@ -189,6 +189,8 @@
 .kb-sect[open] > summary { color: var(--text); margin-bottom: 8px; }
 .kb-sect[open] > summary::before { transform: rotate(90deg); }
 .kb-prompt { display: flex; flex-direction: column; gap: 8px; }
+#kd-content { min-height: 160px; }
+#kb-prompt { min-height: 220px; }
 .kb-prompt .hint { margin: 0; }
 /* 知识库的「AI 读取成本」预估：整库规模 / 每轮上限 / 规则常驻分开列，别让人误读成每轮都花这么多 */
 .kb-token-est { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius-md); font-size: var(--fs-xs); color: var(--text-dim); line-height: var(--lh-snug); }
@@ -254,7 +256,7 @@
 .balance-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
 .balance-text { flex: 1; min-width: 0; font-size: var(--fs-md); color: var(--text); word-break: break-all; }
 .balance-row .ghost { flex: none; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-/* ---------------- 功能说明（设置 → 功能说明） ---------------- */
+/* ---------------- 帮助（设置 → 帮助） ---------------- */
 /* 顶部吸附：筛选 + 分组目录，滚动时始终可见 */
 .help-head { position: sticky; top: 0; z-index: 3; margin: 0 0 12px; padding: 2px 0 10px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .help-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }

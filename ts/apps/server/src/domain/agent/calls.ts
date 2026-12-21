@@ -1,5 +1,5 @@
 /**
- * 工具调用解析：对齐 app/agent/dispatch.py 的 normalize_call / parse_calls。
+ * 工具调用解析。
  * 只做「文本协议 → 统一调用结构」的转换，不执行任何工具。
  */
 import {

@@ -1,5 +1,5 @@
 /**
- * 功能大厅：图寻（对齐 app/hall.py）。
+ * 功能大厅：图寻。
  *
  * 三类设施：
  *   1. 地理计算 haversineKm / clampLatLng —— 纯函数；

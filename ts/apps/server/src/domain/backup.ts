@@ -1,5 +1,5 @@
 /**
- * 全量数据备份 / 预检 / 恢复：对齐 app/backup.py。
+ * 全量数据备份 / 预检 / 恢复。
  *
  * 备份是一个 ZIP：manifest.json + payload/ 下的用户数据；不打包 config.json
  * （含 API Key）、浏览器 profile、vendor。SQLite 用 VACUUM INTO 生成一致性快照。
@@ -96,7 +96,7 @@ function walkCount(dir: string, pred: (rel: string, full: string) => boolean): n
   walk(dir, "");
   return n;
 }
-/** 与 app/backup.py 的 _counts 一致：只统计用户数据。 */
+/** 统计只包含用户数据。 */
 function backupCounts(root: string): Dict {
   let saves = 0;
   try {

@@ -1,5 +1,5 @@
 /**
- * 验收契约与计划投影：对齐 app/api/chat_accept.py 与 chat.py 的 _acceptance_handle。
+ * 验收契约与计划投影：结构校验 / 文本投影 / 断言计算。
  *
  * 只做结构校验 / 文本投影 / 断言计算；工具执行由调用方注入 runner。
  */

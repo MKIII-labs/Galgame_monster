@@ -1,5 +1,5 @@
 /**
- * Windows 快捷方式（.lnk）读写：对齐 app/win_shortcut.py。
+ * Windows 快捷方式（.lnk）读写。
  *
  * 为什么需要：任务栏按钮图标按 AppUserModelID 找「同 ID 的快捷方式」，
  * 只设窗口 icon 不够。Python 版用 ctypes 直调 COM（IShellLinkW + IPropertyStore）。

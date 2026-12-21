@@ -1,5 +1,5 @@
 /**
- * 附件解析 / 图片识别 API（对齐 app/api/sessions.py 的 attach 与 recognize）。
+ * 附件解析 / 图片识别 API。
  */
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";

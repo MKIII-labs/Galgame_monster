@@ -1,5 +1,5 @@
 /**
- * 静态资源：对齐 app/httpd.py 的 _static（index.html 注入 CSRF Token、
+ * 静态资源（index.html 注入 CSRF Token、
  * ETag/304、Cache-Control: no-cache）。
  */
 import { existsSync, readFileSync, statSync } from "node:fs";

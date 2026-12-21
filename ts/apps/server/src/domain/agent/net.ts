@@ -1,5 +1,5 @@
 /**
- * 抓取护栏：对齐 app/search.py 的 public_url_error / _public_get。
+ * 抓取护栏。
  *
  * 只允许公网 http(s)：本机 / 内网 / 链路本地 / 保留地址一律拒绝；
  * 手动跟重定向（最多 3 跳），每一跳都重新校验，防 SSRF。

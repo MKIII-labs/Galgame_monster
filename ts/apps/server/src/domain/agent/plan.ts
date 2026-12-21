@@ -1,5 +1,5 @@
 /**
- * 执行计划（活文档）：对齐 app/agent/plan.py 的 normalize_plan / apply_plan_patch /
+ * 执行计划（活文档）
  * plan_brief，以及 chat_accept.py 的 _plan_result_text / _plan_sse。
  *
  * 只做纯状态变换，不碰 SSE / 落库；调用方决定何时发 plan 事件、写进哪条消息。

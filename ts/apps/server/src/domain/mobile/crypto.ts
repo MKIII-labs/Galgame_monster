@@ -1,5 +1,5 @@
 /**
- * 握手与帧加解密（对齐 app/mobile/crypto.py）：
+ * 握手与帧加解密：
  * HKDF-SHA256 派生 + AES-256-GCM，带严格单调计数与 64 位重放滑窗。
  *
  * 帧格式（与 web/m/app.js 的 JS 实现必须保持一致）：

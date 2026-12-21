@@ -1,5 +1,5 @@
 /**
- * 自动派发：对齐 app/auto_delegate.py 的纯函数。
+ * 自动派发：纯函数。
  * 文件名排在 core.test.ts 之后（模块加载时可能读 DATA_DIR）。
  */
 import { describe, expect, test } from "bun:test";

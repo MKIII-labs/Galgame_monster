@@ -1,4 +1,4 @@
-/** 知识库读取：对齐 app/knowledge.py 的 load_kb_index / load_kb。 */
+/** 知识库读取。 */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { KB_DIR, KB_INDEX, readJson } from "@gm/shared";

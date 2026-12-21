@@ -1,5 +1,5 @@
 /**
- * 生命周期钩子：对齐 app/hooks.py 的 command 型钩子。
+ * 生命周期钩子： 型钩子。
  *
  * 事件：UserPromptSubmit / PreToolUse / PostToolUse / SessionStart / Stop / PreCompact。
  * 处理器只支持 {"type":"command", ...}；Python 函数型（type=python）无法在 Bun 进程内

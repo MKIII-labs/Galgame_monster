@@ -1,5 +1,5 @@
 /**
- * 仓库结构图（repo map）：按文件提取顶层函数 / 类与行号（对齐 app/repomap.py）。
+ * 仓库结构图（repo map）：按文件提取顶层函数 / 类与行号。
  *
  * - JS / TS 用 TypeScript Compiler API（jsast.ts）解析 AST：函数 / 箭头函数 /
  *   class / interface / enum、多行签名与准确行号；依赖缺失时回退正则。

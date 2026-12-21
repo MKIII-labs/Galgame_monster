@@ -1,5 +1,5 @@
 /**
- * 聊天事件缓冲：对齐 app/api/chat.py 的 JOBS / JOB_LOCK / _gc_jobs。
+ * 聊天事件缓冲。
  *
  * 前端断线后可用 /api/chat/attach 按 _seq 补发；任务结束后保留 JOB_TTL 秒。
  */

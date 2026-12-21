@@ -1,5 +1,5 @@
 /**
- * 正文清理 / 文本工具协议解析 / 上游错误分类：对齐 app/llm.py 的纯函数部分。
+ * 正文清理 / 文本工具协议解析 / 上游错误分类：纯函数部分。
  * 只做解析与分类，不发请求、不执行工具。
  */
 import { isKnownTool } from "../agent/registry.ts";
@@ -390,7 +390,7 @@ export function httpFailure(status: number, detailRaw: unknown): [string, string
   const detail = shortError(detailMessage(detailRaw));
   const tail = detail.trim() ? `：${detail}` : `：${shortError(detailRaw)}`;
   if (status === 401 || status === 403) {
-    return ["auth", `🔑 API 密钥无效或无权限（HTTP ${status}）${tail}。请检查「设置 → 聊天 API」里的密钥`];
+    return ["auth", `🔑 API 密钥无效或无权限（HTTP ${status}）${tail}。请检查「设置 → 模型接入」里的密钥`];
   }
   if (status === 429) return ["rate_limit", `🚦 请求过于频繁被限流（HTTP 429）${tail}，稍后自动重试`];
   if (status >= 500) return ["server", `🔥 服务商服务端故障（HTTP ${status}），不是本地问题${tail}`];

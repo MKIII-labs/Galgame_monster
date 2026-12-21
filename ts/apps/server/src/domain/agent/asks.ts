@@ -1,5 +1,5 @@
 /**
- * 向用户提问：对齐 app/agent/plan.py 的 new_asks / ask_meta / submit_answers /
+ * 向用户提问
  * dismiss_ask / wait_answers。
  *
  * 提问卡只活在内存里；超时 / 被停止后返回 None，调用方按「未回答」继续。

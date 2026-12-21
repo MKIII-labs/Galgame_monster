@@ -1,6 +1,6 @@
 /**
  * 通用观测：把「做过什么、结果如何」记成带时间的事件，供模型按需查询。
- * 对齐 app/observe.py：不绑定领域，数学答题 / 聊天自述 / 工具反馈写同一张表。
+ * 不绑定领域，数学答题 / 聊天自述 / 工具反馈写同一张表。
  */
 import { randomBytes } from "node:crypto";
 import { getDb, initDb } from "./db.ts";

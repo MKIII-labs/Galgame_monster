@@ -1,7 +1,5 @@
 /**
  * 分析辅助与报告：计分板 / 参考散户 / 风险指标 / 审计 / 冷热归档 / 报告导出。
- * 对齐 trade_scoreboard / ai_reference / analysis_bundle / risk_metrics /
- * audit_game / archive_analyses / export_report。
  */
 import type { Database } from "bun:sqlite";
 import { StockError } from "./errors.ts";

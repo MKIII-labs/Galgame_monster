@@ -1,5 +1,5 @@
 /**
- * 沙箱路径解析：对齐 app/agent/sandbox.py 的 resolve_path / _rel / _real。
+ * 沙箱路径解析。
  *
  * 读类工具（forRead=true）允许绝对路径读沙箱外，但禁止目录段（.git 等）与 data/；
  * 写类工具只接受沙箱内路径。相对路径一律只在沙箱内解析。

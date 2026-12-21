@@ -1,5 +1,5 @@
 /**
- * IDE 内置终端（对齐 app/terminal.py）：PTY + 环形缓冲 + 订阅队列。
+ * IDE 内置终端：PTY + 环形缓冲 + 订阅队列。
  *
  * 优先用 Bun 1.4+ 自带的 `Bun.Terminal`（Windows 下为 ConPTY）；
  * 当前运行时没有 PTY 时**明确降级**为管道模式的持久 shell（sandboxWin.ShellSession），

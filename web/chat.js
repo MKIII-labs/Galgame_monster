@@ -1658,6 +1658,40 @@ async function handoffSession() {
     toast('已在新会话里继续（交接摘要放在第一条消息）', 'success');
   } catch (e) { toastErr('交接失败', e); }
 }
+/* 清空当前会话的对话内容（保留会话条目本身）：
+   `/clear` 的唯一入口，必须先经过危险确认框；生成中禁止执行。 */
+async function clearCurrentConversation() {
+  const sid = String((state.sessions && state.sessions.current) || '');
+  const s = curSession();
+  if (!sid || sid === DRAFT_SID || !s) { toast('当前没有可清空的对话'); return; }
+  const streaming = typeof isStreaming === 'function'
+    ? isStreaming(sid)
+    : !!(state.streams && state.streams[sid]);
+  if (streaming) { toast('当前会话正在生成回复，请先停止再清空'); return; }
+  const count = Array.isArray(s.messages) ? s.messages.length : 0;
+  if (!count) { toast('当前会话没有对话可清空'); return; }
+  const title = String(s.title || '新对话');
+  const ok = await appConfirm(
+    '清空当前会话「' + title + '」的全部对话？\n'
+    + '将删除 ' + count + ' 条消息，以及会话摘要、计划、问答标记和已上传文件；此操作不可恢复。\n'
+    + '会话条目本身会保留在侧栏。',
+    { danger: true, okText: '清空对话' }
+  );
+  if (!ok) return;
+  try {
+    const r = await api('/api/session/clear', { id: sid });
+    if (!r || !r.sessions) throw new Error((r && r.error) || '清空失败');
+    applySessionsPayload(r.sessions, { keepCurrent: true });
+    if (typeof dropQueuedForSession === 'function') dropQueuedForSession(sid);
+    renderSessions();
+    renderMessages();
+    if (typeof renderSendQueue === 'function') renderSendQueue();
+    if (typeof resetIdeForSession === 'function') resetIdeForSession();
+    if (r && typeof renderContextBar === 'function') renderContextBar(r.context || null);
+    if (typeof refreshStreamingUI === 'function') refreshStreamingUI();
+    toast('已清空当前会话对话', 'success');
+  } catch (e) { toastErr('清空对话', e); }
+}
 async function newSession() {
   // 从插件页新建对话 → 回到 Solo（否则新会话建好了却还停在插件页）
   if (state.uiMode === 'plugins' && typeof setUiMode === 'function') await setUiMode('solo');

@@ -1,5 +1,5 @@
 /**
- * 网络域名白名单：对齐 app/agent/net_policy.py。
+ * 网络域名白名单。
  *
  * 配置 agent_net_allow：空 = 不限制；非空时只允许命中名单的主机（支持子域名）。
  * 只作用于 fetch_url / download_file 这类「Agent 主动联网取内容」的工具。
@@ -43,7 +43,7 @@ function checkHost(host: unknown, conf: Dict | null = null): string {
   for (const domain of allow) {
     if (h === domain || h.endsWith("." + domain)) return "";
   }
-  return `域名不在白名单：${h}（可在「设置 → Agent → 网络域名白名单」添加，`
+  return `域名不在白名单：${h}（可在「设置 → 执行与审批 → 网络域名白名单」添加，`
     + "留空 = 不限制）";
 }
 /** 对完整 URL 做白名单校验；返回 "" 表示放行。 */

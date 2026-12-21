@@ -1,5 +1,5 @@
 /**
- * 路由注册表：对齐 app/registry.py（POST 默认；同一 method+path 重复注册直接报错）。
+ * 路由注册表（POST 默认；同一 method+path 重复注册直接报错）。
  */
 import type { Ctx } from "./http.ts";
 import { jsonResponse } from "./http.ts";

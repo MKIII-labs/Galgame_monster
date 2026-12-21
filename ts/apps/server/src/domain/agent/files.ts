@@ -1,5 +1,5 @@
 /**
- * 只读文件工具：对齐 app/agent/tools_files.py 的 _t_list_dir / _t_read_file。
+ * 只读文件工具。
  *
  * 文本走进程内读取；PDF / Word / Excel / PPT 交给 docparse 的子进程小工具抽取正文。
  * 大纲模式（read_outline_mode）仍未接入（属于 dispatch 层的增强）。
@@ -488,7 +488,6 @@ const CODE_IDENT_RE = /^[A-Za-z_$][\w$.:]{2,80}$/;
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-/** 对齐 app/agent/base.py 的 _symbol_def_re。 */
 function symbolDefRegex(name: string): RegExp {
   const esc = escapeRegExp(name);
   const pats = [

@@ -1,8 +1,7 @@
 /**
- * 模拟股市的数据层：SQLite schema + 只读查询（对齐 app/stock.py 的 SQL）。
+ * 模拟股市的数据层：SQLite schema 与查询。
  *
- * 迁移范围（第一片）：只读接口用到的表与查询；撮合 / 下单 / 推进日 / AI 决策
- * 仍在 Python 侧，TS 先只接管读侧。全文检索退化为 LIKE（engine 固定 "like"）。
+ * 全文检索使用 LIKE（engine 固定 "like"）。
  */
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";

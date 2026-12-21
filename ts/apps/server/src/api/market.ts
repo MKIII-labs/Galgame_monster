@@ -1,4 +1,4 @@
-/** 插件市场接口：对齐 app/api/market.py（dsh / official）。 */
+/** 插件市场接口（dsh / official）。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { dshPage, pluginIndex } from "../domain/market.ts";

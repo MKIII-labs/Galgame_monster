@@ -1,6 +1,6 @@
 /**
  * 功能大厅：图寻 API（自注册）。
- * 对齐 app/api/hall.py 的 geo 五条路由：new / guess / ai / analyze / reveal。
+ * 五条路由：new / guess / ai / analyze / reveal。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

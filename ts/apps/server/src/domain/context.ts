@@ -1,5 +1,5 @@
 /**
- * 上下文占用估算：对齐 app/context.py 的 _msg_text / _context_text_tokens /
+ * 上下文占用估算
  * _context_parts / calibrate_ratio / session_context。
  *
  * 只实现 /api/state 需要的只读部分；压缩、摘要、微压缩不在本阶段。

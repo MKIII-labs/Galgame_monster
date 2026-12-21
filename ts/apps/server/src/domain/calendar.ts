@@ -1,6 +1,5 @@
 /**
  * 个人日程：事件 CRUD、重复规则展开、冲突检测、ICS 导入导出。
- * 对齐 app/calendar.py。
  *
  * 时间统一用 epoch 秒（REAL）；重复规则只支持 DAILY / WEEKLY / MONTHLY 常用子集。
  * 到点提醒由 dueReminders() 提供，scheduler.tick() 每轮调用；

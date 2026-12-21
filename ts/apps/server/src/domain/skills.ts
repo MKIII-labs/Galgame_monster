@@ -1,5 +1,5 @@
 /**
- * Skill：对齐 app/skills.py 的按需加载与预设播种。
+ * Skill：按需加载与预设播种。
  *
  * L1：name + description + 参考文件清单，常驻系统提示；
  * L2：正文，通过 skill.read 展开；L3：references/*.md 按文件名读取。
@@ -570,7 +570,7 @@ export function copySkillAsset(sidIn: unknown, fileIn: unknown, root: unknown, d
     return `❌ 复制失败：${(e as Error).message}`;
   }
 }
-/** skill.read 工具实现（对齐 app/skill_caps.py 的 _read）。 */
+/** skill.read 工具实现。 */
 export function runSkillRead(args: Dict): string {
   const name = String(args["name"] ?? args["id"] ?? "").trim();
   const names = (): string => allSkills().map((x) => x.name).join("、") || "（无）";

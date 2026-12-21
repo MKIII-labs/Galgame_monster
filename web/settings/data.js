@@ -1,6 +1,6 @@
 'use strict';
 /* 设置弹窗 · data.js
-   数据与高级：版本 / 数据目录 / 备份
+   系统维护：版本 / 数据目录 / 备份
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
 /* ---- 数据与高级 ---- */
 async function loadAppInfo() {
@@ -13,7 +13,7 @@ async function loadAppInfo() {
     el.innerHTML =
       '<div class="appinfo-row"><span>版本</span><b>' + escapeHtml(r.version || '') + '</b></div>' +
       '<div class="appinfo-row"><span>数据目录</span><code>' + escapeHtml(r.data_dir || '') + '</code></div>' +
-      '<div class="appinfo-row"><span>Python</span><code>' + escapeHtml(r.python || '') + '</code></div>' +
+      '<div class="appinfo-row"><span>运行时</span><code>' + escapeHtml(r.python || '') + '</code></div>' +
       '<div class="appinfo-row"><span>系统</span><code>' + escapeHtml(r.platform || '') + '</code></div>';
   } catch (e) {
     el.textContent = '读取失败：' + (e.message || e);
@@ -64,10 +64,10 @@ async function loadHealth() {
     html += msRow('最近 200 轮 · 首 token', 'first_token_ms', tm);
     html += msRow('最近 200 轮 · 总耗时', 'total_ms', tm);
     if (st.event_warn) {
-      html += '<p class="hint">有会话的事件日志超过 64MB：事件流只追加、不自动删除，建议定期运行 scripts/prune_session_events.py 归档。</p>';
+      html += '<p class="hint">有会话的事件日志超过 64MB：事件流只追加、不自动删除，可在本页「事件日志与孤儿目录」里检查并备份清理。</p>';
     }
     if (Number(st.orphan_dirs) > 0) {
-      html += '<p class="hint">孤儿目录是索引里已不存在的会话事件目录；用 scripts/prune_session_events.py 校验后移入隔离区，不要直接删除。</p>';
+      html += '<p class="hint">孤儿目录是索引里已不存在的会话事件目录；用本页「事件日志与孤儿目录」检查并归档到 event_prune_backup，不要直接删除。</p>';
     }
     box.innerHTML = html;
     const at = $('#health-at');
@@ -120,7 +120,7 @@ function codeindexStateText(r) {
   if (st === 'error') return '索引失败：' + (r.error || '未知错误');
   if (st === 'ready') {
     let t = '就绪：' + (r.files || 0) + ' 文件 / ' + (r.chunks || 0) + ' 块';
-    if (r.model_ready === false) t += '（语义模型未下载，当前用关键词兜底）';
+    if (r.model_ready === false) t += '（语义检索未开启或向量模型不可用，当前仅关键词检索）';
     return t;
   }
   return '尚未建立索引';

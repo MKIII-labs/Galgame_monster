@@ -396,6 +396,8 @@ function syncAgentUI() {
     const nm = $('#sandbox-name');
     if (nm) nm.textContent = sandboxPath
       ? (sandboxPath.split(/[\\/]/).filter(Boolean).pop() || sandboxPath) : '选择目录';
+    const sp = $('#sandbox-path-preview');
+    if (sp) sp.textContent = sandboxPath || '点击选择沙箱目录';
     sb.title = sandboxPath ? ('沙箱：' + sandboxPath + '（点击更换）')
       : '选择 Agent 沙箱目录（未选时只能用绝对路径读取文件）';
   }
@@ -416,8 +418,8 @@ function syncAgentUI() {
   if (agentSub) {
     agentSub.classList.toggle('is-warn', on && !sandboxPath);
     agentSub.textContent = !on ? '当前会话 · 关闭'
-      : (!sandboxPath ? '当前会话 · 已开启 · 未选目录'
-        : ('当前会话 · ' + name + ' · ' + (APPROVAL_LABEL[ap] || '自动审批')));
+      : (!sandboxPath ? '已开启 · 未选目录'
+        : ('沙箱 · ' + name + ' · ' + (APPROVAL_LABEL[ap] || '自动审批')));
   }
   const offNote = $('#cap-agent-off-note');
   if (offNote) offNote.classList.toggle('hidden', on);
@@ -432,33 +434,34 @@ function syncAgentUI() {
     b.classList.toggle('active', parseInt(b.dataset.continue, 10) === acv);
     b.onclick = () => setAutoContinue(parseInt(b.dataset.continue, 10) || 0);
   });
-  const contSub = $('#cap-continue-sub');
-  if (contSub) contSub.textContent = acv === 0 ? '关闭' : '自动继续';
   // Agent 计划 / 验收：全局总开关；Agent 关闭时整组降权并提示「不生效」
   const planOn = (state.config || {}).agent_plan_enabled !== false;
   const acceptOn = (state.config || {}).agent_acceptance_enabled !== false;
+  const policySummary = $('#cap-policy-summary');
+  if (policySummary) {
+    policySummary.textContent = (acv === 0 ? '关闭续跑' : '自动继续')
+      + ' · 计划' + (planOn ? '开' : '关')
+      + ' · 验收' + (acceptOn ? '开' : '关');
+  }
   const planToggle = $('#cap-plan-toggle');
   if (planToggle) {
     planToggle.checked = planOn;
     planToggle.onchange = () => setAgentFlowToggle('agent_plan_enabled', planToggle.checked);
   }
-  const planSub = $('#cap-plan-sub');
-  if (planSub) planSub.textContent = planOn ? '已开启' : '已关闭';
   const acceptToggle = $('#cap-accept-toggle');
   if (acceptToggle) {
     acceptToggle.checked = acceptOn;
     acceptToggle.onchange = () => setAgentFlowToggle('agent_acceptance_enabled', acceptToggle.checked);
   }
-  const acceptSub = $('#cap-accept-sub');
-  if (acceptSub) acceptSub.textContent = acceptOn ? '已开启' : '已关闭';
   const flows = $('#cap-flows');
   if (flows) flows.classList.toggle('is-off', !on);
   const flowsNote = $('#cap-flows-note');
   if (flowsNote) {
-    // 始终保留固定高度的一行说明，只切换文案，避免开 / 关 Agent 时整个浮层高度跳动
+    // 始终保留固定高度的一行说明，只切换文案，避免开 / 关 Agent 时浮层高度跳动
+    flowsNote.classList.toggle('is-on', on);
     flowsNote.textContent = on
       ? 'Agent 已开启，以下策略立即生效'
-      : '当前未开启 Agent，以下开关只保存默认，不生效';
+      : '当前未开启 Agent，计划与验收只保存默认，不生效';
   }
   // 详情页可见时，自定义审批的规则文件提示跟着刷新
   const agentView = document.getElementById('cap-agent-view');
@@ -550,7 +553,7 @@ async function toggleAgent() {
   if (on) {
     // 不自动弹目录选择框：想先开着、稍后再选目录的用户不该被强行打断
     capFlash(!(s.sandbox || '')
-      ? '已开启 Agent · 未选目录，请点详情选择目录'
+      ? '已开启 Agent · 未选目录，请点「设置」选择目录'
       : '已开启 Agent');
   } else {
     capFlash('已关闭 Agent');
@@ -609,7 +612,7 @@ async function openSandboxFolder() {
     toastErr('打开文件夹', e);
   }
 }
-// 手动输入 / 粘贴沙箱路径：不想在旧版系统目录框里一层层点时用
+// 手动输入 / 粘贴沙箱路径：不想在系统目录框里一层层点时用
 async function pickSandboxPath() {
   const s = curSession();
   const raw = await appPrompt('输入或粘贴沙箱目录的绝对路径：',

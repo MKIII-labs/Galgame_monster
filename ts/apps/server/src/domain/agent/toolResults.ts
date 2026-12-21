@@ -1,6 +1,5 @@
 /**
- * 工具结果治理：对齐 app/api/chat.py 的 _dedupe_tool_result / 超长结果截断 /
- * read_tool_result。
+ * 工具结果治理：超长结果截断 / read_tool_result 回看。
  *
  * 句柄 = "r" + 内容 sha1 前 10 位（同样内容重试不换号），只活本次请求。
  */

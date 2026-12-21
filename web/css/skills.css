@@ -64,4 +64,5 @@
 .skill-ref-size { color: var(--text-dim); font-size: var(--fs-2xs); }
 .skill-ref-empty { font-size: var(--fs-xs); color: var(--text-dim); }
 .skill-ref-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.skill-ref-edit textarea { min-height: 180px; resize: vertical; line-height: var(--lh); }
 .skill-ref-actions { display: flex; gap: 6px; }

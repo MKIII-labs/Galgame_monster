@@ -630,7 +630,21 @@
         }
         if (kind === 'slash') {
           focusComposer();
-          toast('输入 / 打开指令菜单');
+          const input = q('#input');
+          if (input && !input.value.trim()) {
+            input.value = '/';
+            try { input.setSelectionRange(1, 1); } catch (e) { /* 忽略 */ }
+            if (typeof autoGrow === 'function') autoGrow();
+            if (typeof cmpUpdateHint === 'function') cmpUpdateHint();
+            if (typeof cmpUpdateClear === 'function') cmpUpdateClear();
+            if (typeof cmpDetect === 'function') cmpDetect();
+          } else if (input && input.value.startsWith('/')) {
+            if (typeof cmpDetect === 'function') cmpDetect();
+          } else {
+            toast(input && input.value.trim()
+              ? '指令写在输入框开头，例如 /polish 你的内容'
+              : '输入 / 打开指令菜单');
+          }
           return;
         }
         if (kind === 'hash') {

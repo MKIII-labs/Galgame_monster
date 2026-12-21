@@ -1,5 +1,5 @@
 /**
- * 撤销 / 重做登记：对齐 app/agent/undo.py 与 app/snapstore.py。
+ * 撤销 / 重做登记。
  *
  * - 内存 _UNDO 是权威结构；`data/undo/<sid sha1>.json` 只做跨进程持久化；
  * - 单文件 >4MB 的快照写到 `data/undo/blobs/<sid sha1>/<内容 sha1>`（内容寻址），

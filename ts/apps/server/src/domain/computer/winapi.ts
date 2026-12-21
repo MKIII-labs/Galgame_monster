@@ -1,5 +1,5 @@
 /**
- * Computer Use · Windows 原生接口（对齐 app/computer/winapi.py）。
+ * Computer Use · Windows 原生接口。
  *
  * 不引入原生 Node 模块：所有 Win32 / .NET 调用都通过 PowerShell 完成，
  * PowerShell 脚本内嵌为字符串。请求可以经 `setPowerShellRunner` 或

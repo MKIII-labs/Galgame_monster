@@ -1,35 +1,61 @@
 'use strict';
 /* 设置弹窗 · help.js
-   功能说明页：目录 / 筛选 / 去设置
+   帮助页：目录 / 筛选 / 去设置
    原 web/settings.js 拆分而来：按 index.html 中的顺序加载，共享全局作用域。 */
 /* ============================================================
-   功能说明页：目录 / 筛选 / 展开收起 / 去设置
+   帮助页：目录 / 筛选 / 展开收起 / 去设置
    ============================================================ */
 // 条目标题 → [设置分页, 定位关键词]。没有对应设置页的条目不列（不给假的入口）。
 const HELP_SET_TARGET = {
   '第一次打开：先做这三件事': ['chat', '密钥'],
-  '出错了怎么办': ['data', '运行状态'],
+  '新手推荐：这些开关怎么放': ['chat', '密钥'],
+  '出错了怎么办': ['data', '运行 状态'],
   '填写接口、密钥和模型': ['chat', '密钥'],
   '轻量模型是干什么的': ['chat', '轻量'],
-  '余额和用量怎么看': ['chat', 'balance'],
-  '图片识别：需要单独配置吗': ['chat', 'vision'],
-  '深度思考：开不开、选哪档': ['chat', 'reasoning'],
+  '本地混合模式：省钱还是纯 API': ['chat', '混合'],
+  '断流重试：卡住会不会重发': ['chat', '重试'],
+  '余额和用量怎么看': ['chat', '余额'],
+  '图像识别（图片 / 截图）': ['chat', '视觉'],
+  '深度思考：开不开、选哪档': ['chat', '思考'],
   '上下文圆环：快满了怎么办': ['context', '压缩'],
-  '省费模式：长对话更便宜': ['context', '省费'],
-  '记忆和知识库有什么区别': ['context', '记忆'],
-  '让 AI 记住你的偏好': ['profile', '画像'],
+  '省费模式：到底省了什么': ['context', '省费'],
+  '记忆、知识库和用户画像有什么区别': ['context', '记忆'],
+  '让 AI 记住你的偏好（用户规则 / 学习指令）': ['profile', '画像'],
   '联网搜索：什么时候用': ['search', '搜索'],
-  'Agent：开启和选择文件夹': ['agent', 'agent'],
+  '搜索服务商怎么选': ['search', '服务商'],
+  '检索行为与信息量上限': ['search', '条数'],
+  'Agent 沙箱：四种状态能做什么': ['agent', '审批'],
+  '沙箱能改什么、不能改什么': ['agent', '写前读'],
+  '沙箱能读什么、用哪些工具读': ['agent', '工具'],
   '审批四档怎么选': ['agent', '审批'],
-  '改完的文件：审阅、保留、撤销': ['agent', '审阅'],
-  '自动续跑和执行计划': ['appearance', '续跑'],
-  '在编辑器里工作（Solo / IDE）': ['appearance', 'ide'],
-  '外观：主题、字号与动效': ['appearance', '主题'],
+  '自定义规则：用 .gm/agent-rules.json 精确控制': ['agent', '全局'],
+  '命令能跑什么、不能跑什么': ['agent', '命令'],
+  '改完的文件：审阅、保留、撤销': ['flow', '撤销'],
+  '自动续跑、执行计划与验收': ['appearance', '自动续跑'],
+  '提问卡与自主决策': ['agent', '提问'],
+  '执行上限、并发与工具结果预算': ['agent', '轮次'],
+  '子代理团队与自动派发': ['agents', '子代理'],
+  '并行探索（explore）与嵌套后台': ['flow', '并行'],
+  '并行写隔离与 worktree': ['agents', '并行写隔离'],
+  '脚本编排（Code Mode / run_script）': ['agents', '脚本编排'],
+  'Agent 多阶段工作流': ['flow', '工作流'],
+  '研究闸门（复刻 / 还原类任务）': ['flow', '研究'],
+  'Computer Use：操作内置浏览器与桌面': ['ext', '浏览器'],
+  '编辑器 AI Tab 补全': ['ext', 'Tab'],
+  '代码工具：pyright 与 Git 提交': ['ext', 'Git'],
+  '外部工具（MCP）': ['ext', 'MCP'],
+  '生命周期钩子（Hooks）': ['ext', 'Hooks'],
+  'Skill 技能包': ['skills', 'Skill'],
+  '外观：主题、字号、护眼与动效': ['appearance', '主题'],
+  '对话过程显示：折叠、时间轴与证据区': ['appearance', '过程'],
   '语音输入': ['speech', '语音'],
-  '提醒': ['speech', '提醒'],
+  '提醒与通知': ['remind', '提醒'],
+  '快捷键': ['keys', '快捷键'],
   '手机访问': ['mobile', '手机'],
   '数据、备份与恢复': ['data', '备份'],
-  '快捷键': ['keys', '快捷键'],
+  '系统维护：存储、日志与索引': ['data', '存储'],
+  '使用统计：你每天用在哪': ['activity', '统计'],
+  '运行观测：看每轮重试与 token': ['observe', '回合'],
 };
 let helpGroups = [];
 let helpOpenSnap = null;      // 筛选前的展开状态，清空筛选时还原
@@ -56,7 +82,7 @@ function initHelpPane() {
     }
   });
   head.innerHTML =
-    '<div class="help-toolbar"><input id="help-filter" class="help-filter" type="search" placeholder="筛选本页说明（如 压缩 / 通知 / 计划）" aria-label="筛选功能说明">' +
+    '<div class="help-toolbar"><input id="help-filter" class="help-filter" type="search" placeholder="筛选本页说明（如 压缩 / 通知 / 计划）" aria-label="筛选帮助说明">' +
     '<button class="help-act" type="button" data-act="toggle">全部展开</button></div><div class="help-toc-row"><div class="help-toc" id="help-toc"></div>' +
     '<span class="help-count" id="help-count"></span></div>';
   const toc = head.querySelector('#help-toc');
@@ -214,7 +240,7 @@ function helpBindSpy(pane) {
   }, { passive: true });
   window.addEventListener('resize', () => helpSyncHeadHeight(pane));
 }
-/* 「功能说明」内部的吸附区贴在滚动区顶部。设置页页头现在已经不吸顶，
+/* 「帮助」内部的吸附区贴在滚动区顶部。设置页页头现在已经不吸顶，
    只有页头仍是 sticky 时才需要为它让位（保留兼容，方便以后改回去）。
    高度同时写进 CSS 变量，供目录高亮与 scroll-margin 使用 */
 function helpSyncHeadHeight(pane) {

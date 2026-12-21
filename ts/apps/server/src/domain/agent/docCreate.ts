@@ -1,6 +1,5 @@
 /**
  * doc_create：把结构化内容写成 .docx / .xlsx / .pdf / .pptx。
- * 对齐 app/agent/tools_doc.py。
  *
  * - docx / xlsx / pptx 用 fflate 的 zipSync 手写最小 OOXML 包（与 Python 版一致，
  *   不引入 docx / xlsx / pptx 生成库）；

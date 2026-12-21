@@ -1,5 +1,5 @@
 /**
- * 局域网地址探测与 Windows 防火墙入站规则（对齐 app/mobile/lan.py）。
+ * 局域网地址探测与 Windows 防火墙入站规则。
  */
 import { networkInterfaces } from "node:os";
 import type { Dict } from "./types.ts";

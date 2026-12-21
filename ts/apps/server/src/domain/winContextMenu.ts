@@ -1,6 +1,6 @@
 /**
  * 资源管理器右键菜单：状态查询 / 注册 / 移除。
- * 对齐 app/win_context_menu.py：只写 HKCU\Software\Classes，不需要管理员权限。
+ * 只写 HKCU\Software\Classes，不需要管理员权限。
  *
  * 挂两处：Directory\shell（右键文件夹，%1）与 Directory\Background\shell（空白处，%V）。
  * 这是传统谓词，Windows 11 会折叠进「显示更多选项」。

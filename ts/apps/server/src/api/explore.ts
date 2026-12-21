@@ -1,6 +1,6 @@
 /**
  * 后台探索批次 API：status / result / cancel。
- * 对齐 app/api/explore.py：ok=false 时 HTTP 400。
+ * ok=false 时 HTTP 400。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

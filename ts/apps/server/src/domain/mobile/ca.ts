@@ -1,5 +1,5 @@
 /**
- * 本地 CA 与局域网 HTTPS 证书（对齐 app/mobile/ca.py）。
+ * 本地 CA 与局域网 HTTPS 证书。
  * 根证书 10 年；站点证书 1 年，SAN 覆盖本机局域网 IP，IP 变化时自动重签。
  */
 import { Buffer } from "node:buffer";

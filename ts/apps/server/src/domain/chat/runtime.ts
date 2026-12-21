@@ -1,8 +1,5 @@
 /**
- * 聊天流的租约与停止信号：对齐 app/api/chat.py 的 claim_active / release_active /
- * request_stop / consume_stop（app/store.py 的 ACTIVE_STREAMS / PENDING_STOPS）。
- *
- * 单进程内共享；网关还没切 /api/chat，因此不需要与 Python 进程协调。
+ * 聊天流的租约与停止信号：单进程内共享。
  */
 export interface StopFlag {
   set(): void;

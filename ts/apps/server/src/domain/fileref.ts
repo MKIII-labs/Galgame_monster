@@ -1,5 +1,5 @@
 /**
- * 输入框引用：对齐 app/fileref.py。
+ * 输入框引用。
  *
  * - `fromClient`：`#` 菜单 chip（file / folder / code / terminal / git / problems /
  *   rule / doc / memory / workspace），正文在发送时现取。

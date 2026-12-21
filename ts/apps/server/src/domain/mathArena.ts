@@ -1,6 +1,6 @@
 ﻿﻿/**
  * 数学竞技场：题库、计算题生成器、对局与期末模拟卷。
- * 对齐 app/math_arena.py（题库与中文文案逐字保留，随机序列不要求与 Python 一致）。
+ *（题库与中文文案逐字保留，随机序列不要求与 Python 一致）。
  */
 import { randomBytes } from "node:crypto";
 import {

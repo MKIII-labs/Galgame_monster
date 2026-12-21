@@ -1,5 +1,5 @@
 /**
- * 工具结果落盘（spill）：对齐 app/spill.py。
+ * 工具结果落盘（spill）。
  *
  * 超长结果存到 data/spills/<locator>.txt，只回灌头尾 + 关键行 + 跨轮有效的 locator。
  */

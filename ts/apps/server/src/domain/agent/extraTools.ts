@@ -3,7 +3,7 @@
  * 统一补齐 function schema 与执行入口（媒体 / 视觉 / 素材 / 文档 / 部署 /
  * 联网抓取 / LSP / Git 提交 / 工作流 / 子代理 / 研究台账）。
  *
- * 参数与 app/agent/schemas.py 对齐；执行复用各 domain 模块，不在这里复制业务。
+ * 参数与工具 schema 保持一致；执行复用各 domain 模块，不在这里复制业务。
  * 写类工具返回 undo（由 chat 登记撤销），其余只返回文本。
  */
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";

@@ -56,7 +56,7 @@ afterEach(() => {
 test("policy：站点档位、白名单、内置禁区与会话授权", () => {
   policy.setConfigProvider(() => ({ computer_site_mode: "ask", computer_sites: [] }));
   expect(policy.check("https://example.com/a")).toEqual([
-    "ask", "站点 example.com 尚未授权（设置 → Computer Use 可加入白名单）",
+    "ask", "站点 example.com 尚未授权（可在「设置 → 工具与扩展 → 电脑操作 → 浏览器」里加入始终允许的站点）",
   ]);
   expect(policy.check("https://icbc.com.cn/", null, true)[0]).toBe("deny");
   expect(policy.check("https://foo.icbc.com.cn/")[0]).toBe("deny");

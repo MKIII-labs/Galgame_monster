@@ -1,5 +1,5 @@
 /**
- * 能力契约：让「对话 Agent」与「任务引擎」共用同一套工具（对齐 app/capabilities.py）。
+ * 能力契约：让「对话 Agent」与「任务引擎」共用同一套工具。
  *
  * 一个能力由四部分组成：
  * - id          模型看到的工具名，如 calendar.create
@@ -7,7 +7,7 @@
  * - schema      参数说明（用于拼提示词，不做严格校验）
  * - permission  read | write；write 在任务自动执行时必须人工确认
  *
- * 插件（data/plugins 下的 Python 文件）在 TS 版不加载：那是 Python 进程的扩展点。
+ * 插件（data/plugins 下的 Python 文件）由 pluginHost 在独立子进程加载；这里只维护内置能力契约。
  */
 type Dict = Record<string, unknown>;
 type CapHandler = (args: Dict, ctx: Dict) => string | Promise<string>;

@@ -6,7 +6,7 @@
      `/` 指令菜单 / `#` 上下文引用 / 快捷键 /
      焦点管理 / 粘贴优化 / 无障碍（role+aria+纯键盘可达）
    L2（按需触发，走模型，见 improveInput）：
-     AI 优化输入：润色 / 精简 / 扩写 / 翻译 / 深度具体化 / Trae 扩写 → POST /api/compose
+     AI 优化输入：轻改 / 翻译 / 深度具体化 / Trae 扩写 → POST /api/compose
    ============================================================ */
 const CMP_HISTORY_KEY = 'composer_history_v1';
 const CMP_HISTORY_MAX = 50;
@@ -22,20 +22,23 @@ function isTouchUI() {
     return false;
   }
 }
-// `/` 指令表：kind=local 本地立即执行；kind=ai 交给 AI 处理；group 只用于面板分组
-const CMP_COMMANDS = [{ cmd: '/clear',     desc: '清空输入框',              kind: 'local', group: '会话' },
-  { cmd: '/new',       desc: '新建会话',                kind: 'local', group: '会话' },
-  { cmd: '/compress',  desc: '压缩较早的历史对话',      kind: 'local', group: '会话' },
-  { cmd: '/kb',        desc: '打开知识库 / 记忆图谱',   kind: 'local', group: '视图' },
-  { cmd: '/settings',  desc: '打开设置',                kind: 'local', group: '视图' },
-  { cmd: '/theme',     desc: '切换浅色 / 深色主题', kind: 'local', group: '视图' },
-  { cmd: '/polish',    desc: 'AI 润色当前输入',         kind: 'ai', action: 'polish', group: 'AI' },
-  { cmd: '/deep',      desc: 'AI 深度具体化当前输入（自动扩写）', kind: 'ai', action: 'deep', group: 'AI' },
-  { cmd: '/trae',      desc: 'AI Trae 扩写当前输入（激进扩写为完整规格）', kind: 'ai', action: 'trae', group: 'AI' },
-  { cmd: '/spec',      desc: 'AI 改成规格（目标/范围/边界/验收）', kind: 'ai', action: 'spec', group: 'AI' },
-  { cmd: '/shorten',   desc: 'AI 精简当前输入',         kind: 'ai', action: 'shorten', group: 'AI' },
-  { cmd: '/expand',    desc: 'AI 扩写当前输入',         kind: 'ai', action: 'expand', group: 'AI' },
-  { cmd: '/translate', desc: 'AI 翻译当前输入（如 /translate 英文）', kind: 'ai', action: 'translate', group: 'AI' }, ];
+/* `/` 指令表（Codex 路线精简版）：
+   - kind=local：本地立即执行；kind=ai：交给 AI 处理（takesText=true 需要正文）
+   - 只认输入框开头的命令 token；具体解析见 cmpParseCommandInput
+   - 组顺序按实际使用价值排列：AI 输入优化在前，会话 / 视图在后 */
+const CMP_COMMANDS = [
+  { cmd: '/polish',    desc: '轻改输入：补指代与产出，保留原话', kind: 'ai', action: 'polish', group: 'AI', takesText: true, keywords: '润色 轻改 polish ai 优化' },
+  { cmd: '/deep',      desc: '深度具体化：先看预览再应用',       kind: 'ai', action: 'deep', group: 'AI', takesText: true, keywords: '深度 具体化 deep 扩写 预览' },
+  { cmd: '/trae',      desc: 'Trae 扩写：进入预览确认',          kind: 'ai', action: 'trae', group: 'AI', takesText: true, keywords: 'trae 扩写 激进 规格' },
+  { cmd: '/translate', desc: 'AI 翻译：/translate [目标语言] 文本', kind: 'ai', action: 'translate', group: 'AI', takesText: true, keywords: '翻译 translate 语言' },
+  { cmd: '/clear',     desc: '清空当前会话对话（需确认）',       kind: 'local', action: 'clear', group: '会话', keywords: '清空 对话 清空会话 clear' },
+  { cmd: '/new',       desc: '新建空白会话',                     kind: 'local', action: 'new', group: '会话', keywords: '新建 新会话 new' },
+  { cmd: '/compact',   desc: '压缩较早的历史对话',               kind: 'local', action: 'compact', group: '会话', keywords: '压缩 上下文 compact' },
+  { cmd: '/continue',  desc: '像普通消息一样发送「Continue」', kind: 'local', action: 'continue', group: '会话', keywords: '继续 续上 恢复 断网 余额不足 暂停 英文 continue resume' },
+  { cmd: '/kb',        desc: '打开知识库 / 记忆图谱',            kind: 'local', action: 'kb', group: '视图', keywords: '知识库 记忆 kb' },
+  { cmd: '/settings',  desc: '打开设置',                         kind: 'local', action: 'settings', group: '视图', keywords: '设置 settings' },
+  { cmd: '/theme',     desc: '切换浅色 / 深色主题',             kind: 'local', action: 'theme', group: '视图', keywords: '主题 深浅色 theme' },
+];
 let _popOpen = false;
 let _popItems = [];
 let _popIndex = -1;
@@ -417,6 +420,13 @@ function cmpUpdateHint() {
     el.classList.add('warn');
     return;
   }
+  // `/` 指令：直接把「按 Enter 执行什么 / 还缺什么」写在提示行里
+  const cmdHint = cmpCommandHint();
+  if (cmdHint) {
+    el.textContent = cmdHint;
+    el.classList.toggle('warn', over);
+    return;
+  }
   // 预检建议优先显示：只在「还对得上当前内容」时有效，避免提示过期内容
   if (_precheckGaps.length && cmpPrecheckMatches(inp.value.trim())) {
     el.innerHTML = '<span class="cmp-line">建议补充：' + _precheckGaps.map(escapeHtml).join(' · ') +
@@ -519,7 +529,7 @@ function cmpAccept(i) {
   const it = _popItems[i];
   if (it.kind === 'group') return;
   cmpClosePop();
-  if (it.kind === 'command') { cmpRunCommand(it.cmd, it.action); return; }
+  if (it.kind === 'command') { cmpRunCommand(it.cmd, it.action, { viaMenu: true }); return; }
   if (it.kind === 'ctx') { cmpInsertCtx(it.ref); return; }
   if (it.kind === 'hash') { cmpInsertHash(it.insert || '#web '); return; }
   const inp = cmpInput();                       // history
@@ -602,8 +612,8 @@ function cmpCtxItems(q) {
       items.push(cmpCtxItem({ type: 'chat', sid: s.id, title: String(s.title || s.id) }, '历史对话', '历史对话', 'chat'));
     });
   if (hit('web 联网 网页 url')) {
-    items.push({ kind: 'hash', label: '#web', insert: '#web ', hint: '本轮强制联网；写成 #web <URL> 直接读该页', group: '联网',
-      search: '#web web 联网 网页 url' });
+    items.push({ kind: 'hash', label: '#web', insert: '#web ', hint: '本轮强制联网：写 #web 问题，或 #web <URL> 问题 直接读该页', group: '联网',
+      search: '#web web 联网 搜索 网页 url 读页 抓取' });
   }
   const out = items.filter((it) => !q || (it.search || '').indexOf(q) >= 0);
   return cmpWithGroups(out.slice(0, 48));
@@ -636,18 +646,26 @@ function cmpDropHashQuery() {
 function cmpDetect() {
   const inp = cmpInput();
   if (!inp) return;
+  // `/` 指令：只认输入框最开头正在输入的命令名（不含参数 / 正文）；
+  // 一旦出现空格或正文就收起补全面板，由 Enter 直接执行并给出提示。
+  if (inp.value.startsWith('/')) {
+    const m = /^\/([A-Za-z][A-Za-z0-9-]*)?$/.exec(inp.value);
+    if (m) {
+      const q = (m[1] || '').toLowerCase();
+      const items = CMP_COMMANDS.filter((c) => {
+        if (!q) return true;
+        if (c.cmd.slice(1).startsWith(q)) return true;
+        return String(c.keywords || '').split(/\s+/).some((k) => k.toLowerCase().startsWith(q));
+      }).map((c) => ({ kind: 'command', cmd: c.cmd, action: c.action, label: c.cmd, hint: c.desc, group: c.group }));
+      if (items.length) { cmpShow(cmpWithGroups(items)); return; }
+    }
+    cmpClosePop();
+    return;
+  }
   const pos = inp.selectionStart || 0;
   const before = inp.value.slice(0, pos);
   const lineStart = before.lastIndexOf('\n') + 1;
   const line = before.slice(lineStart);
-  // `/` 指令：行首；命令名或说明都能命中
-  if (line.startsWith('/')) {
-    const q = line.slice(1).toLowerCase();
-    const items = CMP_COMMANDS.filter((c) => !q || c.cmd.slice(1).startsWith(q) || c.desc.toLowerCase().indexOf(q) >= 0)
-      .map((c) => ({ kind: 'command', cmd: c.cmd, action: c.action, label: c.cmd, hint: c.desc, group: c.group }));
-    cmpShow(cmpWithGroups(items));
-    return;
-  }
   // `#` 上下文菜单（对齐 Trae）：文件 / 文件夹 / 代码 / 文档 / 终端 / Git / 问题 / 网页
   const hash = line.lastIndexOf('#');
   if (hash >= 0 && (hash === 0 || /\s/.test(line[hash - 1]))) {
@@ -685,41 +703,128 @@ function cmpInsertHash(text) {
   autoGrow(); cmpUpdateHint(); cmpUpdateClear();
   inp.focus();
 }
-/* ---------- 指令执行 ---------- */
-function cmpCommandArg(cmd) {
+/* ---------- 指令解析与执行 ---------- */
+const CMP_TRANSLATE_LANGS = /^(英文|英语|中文|汉语|日文|日语|韩文|韩语|法文|法语|德文|德语|西班牙语|俄语|葡萄牙语|意大利语|阿拉伯语|english|chinese|japanese|korean|french|german|spanish|russian|portuguese|italian|arabic|en|zh|ja|ko|fr|de|es|ru|pt|it|ar)$/i;
+/** 只解析输入框最开头的 `/cmd[ 参数/正文]`；不匹配 / 未知命令返回 null。 */
+function cmpParseCommandInput(value) {
+  const raw = String(value ?? '');
+  const m = /^\/([A-Za-z][A-Za-z0-9-]*)(?=$|\s)([\s\S]*)$/.exec(raw);
+  if (!m) return null;
+  const cmd = '/' + m[1].toLowerCase();
+  const entry = CMP_COMMANDS.find((c) => c.cmd === cmd);
+  if (!entry) return null;
+  return { entry: entry, cmd: cmd, rest: m[2].replace(/^\s+/, '') };
+}
+/** 翻译参数：/translate [目标语言] 文本；不写语言默认英文。 */
+function cmpParseTranslateRest(rest) {
+  const raw = String(rest || '').trim();
+  if (!raw) return { lang: '英文', body: '' };
+  const first = raw.split(/\s+/)[0] || '';
+  if (CMP_TRANSLATE_LANGS.test(first)) {
+    return { lang: first, body: raw.slice(first.length).trim() };
+  }
+  return { lang: '英文', body: raw };
+}
+function cmpCommandHint() {
   const inp = cmpInput();
   if (!inp) return '';
-  const v = inp.value.trim();
-  return v.indexOf(cmd) === 0 ? v.slice(cmd.length).trim() : '';
+  const parsed = cmpParseCommandInput(inp.value);
+  if (!parsed) return '';
+  const e = parsed.entry;
+  if (!e.takesText) {
+    if (parsed.rest) {
+      return e.cmd === '/clear'
+        ? '用法：/clear（清空当前会话对话，不接受参数）'
+        : '用法：' + e.cmd + '（不需要参数）';
+    }
+    return '按 Enter 执行 ' + e.cmd + ' · ' + e.desc;
+  }
+  if (e.action === 'translate') {
+    const t = cmpParseTranslateRest(parsed.rest);
+    if (!t.body) return '用法：/translate [目标语言] 要翻译的文本';
+    return '按 Enter 执行 /translate → ' + t.lang;
+  }
+  if (!parsed.rest) return '继续输入内容，按 Enter 执行 ' + e.cmd;
+  return '按 Enter 执行 ' + e.cmd + ' · ' + e.desc;
 }
-function cmpStripCommand(cmd) {
+/** 从菜单选中需要正文的 AI 指令：先插入 `/cmd `，让用户接着写内容再回车。 */
+function cmpInsertCommandTemplate(entry) {
+  const inp = cmpInput();
+  if (!inp || !entry) return;
+  const tpl = entry.cmd + ' ';
+  inp.value = tpl;
+  try { inp.setSelectionRange(tpl.length, tpl.length); } catch (e) { /* 忽略 */ }
+  autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+  try { inp.focus(); } catch (e) { /* 忽略 */ }
+}
+function cmpRunCommand(cmd, action, opts) {
   const inp = cmpInput();
   if (!inp) return;
-  const v = inp.value;
-  if (v.trim().indexOf(cmd) === 0) inp.value = v.trim().slice(cmd.length).trim();
-}
-function cmpRunCommand(cmd, action) {
-  const inp = cmpInput();
-  switch (cmd) {
-    case '/clear':
-      if (inp) { inp.value = ''; cmpHistoryReset(); autoGrow(); cmpUpdateHint(); cmpUpdateClear(); inp.focus(); }
-      break;
-    case '/new': if (typeof newSession === 'function') newSession(); break;
-    case '/compress': if (typeof compressContextManually === 'function') compressContextManually(); break;
-    case '/kb': if (typeof openKbModal === 'function') openKbModal(); break;
-    case '/settings': if (window.gmOpenSettings) window.gmOpenSettings(); else if (typeof openModal === 'function') openModal(); break;
-    case '/theme': { const b = $('#btn-theme'); if (b) b.click(); break; }
-    case '/translate': {
-      const lang = cmpCommandArg('/translate');
-      cmpStripCommand('/translate');
-      improveInput('translate', lang || '英文');
-      break;
+  const entry = CMP_COMMANDS.find((c) => c.cmd === String(cmd || '').toLowerCase());
+  if (!entry) return;
+  const parsed = cmpParseCommandInput(inp.value);
+  const rest = (parsed && parsed.entry.cmd === entry.cmd) ? parsed.rest : '';
+  const viaMenu = !!(opts && opts.viaMenu);
+  if (entry.kind === 'local') {
+    // 本地指令不接受参数：/clear 额外防止「/clear 是什么意思」误触发清空
+    if (rest) {
+      toast(entry.cmd === '/clear'
+        ? '用法：/clear（清空当前会话对话，不接受参数）'
+        : '用法：' + entry.cmd + '（不需要参数）');
+      return;
     }
-    case '/polish': case '/spec': case '/shorten': case '/expand': case '/deep': case '/trae': cmpStripCommand(cmd);
-      improveInput(action || cmd.slice(1));
-      break;
-    default: break;
+    // /continue：等同于用户手打「Continue」发出去（走普通发送链路，排队 / 附件 / 队列都一致）
+    if (entry.action === 'continue') {
+      if (typeof sendMessage !== 'function') { toast('当前版本不支持继续对话', 'error'); return; }
+      const msg = 'Continue';
+      inp.value = msg;
+      try { inp.setSelectionRange(msg.length, msg.length); } catch (e) { /* 忽略 */ }
+      cmpHistoryReset();
+      autoGrow();
+      sendMessage();
+      return;
+    }
+    inp.value = '';
+    cmpHistoryReset();
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    switch (entry.action) {
+      case 'clear':
+        if (typeof clearCurrentConversation === 'function') clearCurrentConversation();
+        else toast('当前版本不支持清空会话', 'error');
+        break;
+      case 'new': if (typeof newSession === 'function') newSession(); break;
+      case 'compact': if (typeof compressContextManually === 'function') compressContextManually(); break;
+      case 'kb': if (typeof openKbModal === 'function') openKbModal(); break;
+      case 'settings':
+        if (window.gmOpenSettings) window.gmOpenSettings();
+        else if (typeof openModal === 'function') openModal();
+        break;
+      case 'theme': { const b = $('#btn-theme'); if (b) b.click(); break; }
+      default: break;
+    }
+    try { inp.focus(); } catch (e) { /* 忽略 */ }
+    return;
   }
+  // AI 指令：从菜单选中且还没写内容时，只插入模板，不空跑
+  if (viaMenu && !rest) { cmpInsertCommandTemplate(entry); return; }
+  if (entry.action === 'translate') {
+    const t = cmpParseTranslateRest(rest);
+    if (!t.body) {
+      if (!rest && !viaMenu) { cmpInsertCommandTemplate(entry); return; }
+      toast('用法：/translate [目标语言] 要翻译的文本');
+      return;
+    }
+    inp.value = t.body;
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    try { inp.focus(); } catch (e) { /* 忽略 */ }
+    improveInput('translate', t.lang);
+    return;
+  }
+  if (!rest) { cmpInsertCommandTemplate(entry); return; }
+  inp.value = rest;
+  autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+  try { inp.focus(); } catch (e) { /* 忽略 */ }
+  improveInput(entry.action || entry.cmd.slice(1));
 }
 /* ---------- L2：AI 优化输入 ---------- */
 function cmpSetHint(html) {
@@ -1303,6 +1408,17 @@ function cmpKeydown(e) {
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopImmediatePropagation();
       cmpClosePop();
+      return;
+    }
+  }
+  // `/` 指令 + 内容：按 Enter 直接执行指令，而不是把整段当普通消息发给 AI
+  if (e.key === 'Enter' && !e.shiftKey && !(typeof editTarget !== 'undefined' && editTarget)) {
+    const inp0 = cmpInput();
+    const parsed = inp0 && cmpParseCommandInput(inp0.value);
+    if (parsed) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cmpRunCommand(parsed.entry.cmd, parsed.entry.action, { viaEnter: true });
       return;
     }
   }

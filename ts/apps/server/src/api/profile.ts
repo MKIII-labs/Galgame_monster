@@ -1,4 +1,4 @@
-/** 用户画像保存：对齐 app/api/misc.py 的 /api/profile。 */
+/** 用户画像保存。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { cleanRules, loadProfile, saveProfile, PROFILE_COPY_KEYS } from "../domain/profile.ts";

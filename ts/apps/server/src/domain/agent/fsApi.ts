@@ -1,6 +1,5 @@
 ﻿/**
- * IDE 文件操作：对齐 app/agent/io_utils.py 的 read_text / read_bytes / write_text
- * 与 app/agent/sandbox.py 的 tree / ensure_entry / delete_entry，以及 base.rename_entry。
+ * IDE 文件操作：目录树、文件读写、新建、重命名与删除。
  *
  * 只做文件读写与目录树；鉴权/会话由 API 层负责。
  */

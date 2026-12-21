@@ -1,12 +1,11 @@
 /**
  * 联网搜索：服务商配置、查询改写、多查询并行检索与正文抓取。
- * 对齐 app/search.py。
  *
  * 差异：
  * - Python requests → 全局 fetch（异步）；调用方需要 await。
  * - html.parser 的正文抽取用轻量状态机 + 实体解码移植，不引入 DOM 依赖。
  * - SSRF 校验 / 手动重定向复用 ./agent/net.ts（同一套 publicUrlError / publicGet）。
- * - 页面正文缓存（app/page_cache.py）在本文件内联实现，避免新增文件。
+ * - 页面正文缓存直接在本文件内实现，避免新增文件。
  */
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -22,7 +21,7 @@ import { extract as docExtract } from "./docparse.ts";
 import { publicGet as netPublicGet, publicUrlError } from "./agent/net.ts";
 import { arrOf, asStr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-/** 联网搜索服务商（可在「设置 → 联网搜索」里改地址/密钥） */
+/** 联网搜索服务商（可在「设置 → 联网与检索」里改地址/密钥） */
 const SEARCH_PROVIDERS: Record<string, { name: string; url: string; hint: string }> = {
   auto: {
     name: "自动（免注册引擎链）", url: "", hint: "Firecrawl → Keenable → You.com 依次尝试，都不需要注册或密钥，"

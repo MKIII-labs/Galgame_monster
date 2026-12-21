@@ -1,5 +1,5 @@
 /**
- * 提问策略：对齐 app/autonomy_policy.py 的分类与三档决策。
+ * 提问策略：分类与三档决策。
  * 文件名必须排在 core.test.ts 之后：core 在模块加载时设置 GM_DATA_DIR。
  */
 import { describe, expect, test } from "bun:test";

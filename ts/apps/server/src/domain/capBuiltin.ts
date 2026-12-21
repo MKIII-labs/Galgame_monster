@@ -1,6 +1,5 @@
 /**
- * 内置能力注册（对齐 app/calendar.py + memory.py + content_caps.py + file_caps.py
- * + observe_caps.py + skill_caps.py + llm_caps.py + stock_caps.py）。
+ * 内置能力注册：日程、任务、记忆、文件、联网、文档、股市、LLM、Skill 等。
  *
  * 所有能力都在 TS 内执行；文件工具 / 联网 / 文档 / 股市 / LLM 按 chat=false
  * 只给任务引擎与工作流使用，避免绕过 Agent 的沙箱开关。
@@ -362,7 +361,7 @@ capability("search.web", "联网搜索，返回标题 / 链接 / 摘要（任务
   const q = String(args["query"] ?? "").trim();
   if (!q) return "❌ 缺少 query。";
   const conf = getSearchConf();
-  if (conf.provider !== "auto" && !conf.key) return "❌ 未配置联网搜索密钥（设置 → 联网搜索）。";
+  if (conf.provider !== "auto" && !conf.key) return "❌ 未配置联网搜索密钥（设置 → 联网与检索）。";
   const rawCount = Math.trunc(Number(args["count"] ?? conf.count));
   const count = Math.max(1, Math.min(Number.isFinite(rawCount) && rawCount ? rawCount : conf.count, 10));
   try {

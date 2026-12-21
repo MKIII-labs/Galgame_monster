@@ -1,6 +1,7 @@
 /**
- * 功能大厅：模拟股市只读 API（自注册）。
- * 对齐 app/api/hall_stock.py 的查询侧；下单 / 推进 / AI / 预测 / 报告仍走 Python 回落。
+ * 功能大厅：模拟股市 API（自注册）。
+ *
+ * 覆盖行情查询、交易下单、推进日、AI 决策、预测与报告。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

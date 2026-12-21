@@ -1,5 +1,5 @@
 /**
- * 窗口标题栏配色：COLORREF 转换与调用安全（对齐 app/winframe.py）。
+ * 窗口标题栏配色：COLORREF 转换与调用安全。
  */
 import { expect, test } from "bun:test";
 import { applyWindowTheme, colorRef } from "../../apps/server/src/domain/winframe.ts";

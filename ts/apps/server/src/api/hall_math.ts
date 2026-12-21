@@ -1,6 +1,6 @@
 /**
  * 功能大厅：数学竞技场 API（自注册）。
- * 对齐 app/api/hall.py 的 math 九条路由：new / abilities / answer / finish /
+ * 九条路由：new / abilities / answer / finish /
  * paper/meta / paper/new / paper/grade / proofs / proof/grade。
  */
 import { jsonResponse } from "../http.ts";

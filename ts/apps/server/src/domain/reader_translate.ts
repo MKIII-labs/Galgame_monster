@@ -1,7 +1,6 @@
 /**
  * 阅读器翻译任务：批次切分 + 术语表 + 校验/重试 + 事件流。
  *
- * 对齐 app/reader.py 的 start_translate / _translate_batch / ensure_glossary：
  * - 缓存路径与 Python 一致（t_<lang>_<model>_rd5.json），同一目录下互不覆盖；
  * - 同一文档同时只跑一个任务；事件带 _seq，前端用 since 断线补发；
  * - 批翻译失败逐段重试，再失败用未保护原文兜底。

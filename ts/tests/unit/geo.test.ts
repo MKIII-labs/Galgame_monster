@@ -1,5 +1,5 @@
 /**
- * 图寻纯函数（对齐 app/hall.py 的 haversine / clamp / parse_latlng / score_round / 名册）。
+ * 图寻纯函数：haversine / clamp / parse_latlng / score_round / 名册。
  */
 import { expect, test } from "bun:test";
 import {

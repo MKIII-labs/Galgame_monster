@@ -1,5 +1,5 @@
 /**
- * 只读工具的原生 function schema：对齐 app/agent/schemas.py 里 list_dir / read_file 的定义。
+ * 只读工具的原生 function schema： 里 list_dir / read_file 的定义。
  * 完整工具目录（写 / 命令 / 搜索 / 能力域）随迁移逐步补齐。
  */
 import * as mcp from "../mcp.ts";

@@ -1,5 +1,5 @@
 /**
- * 下载类工具：对齐 app/agent/tools_web.py 的 _t_download_file。
+ * 下载类工具。
  *
  * fetch_url（读进上下文）在 extraTools.ts 里实现（复用 search.ts 的正文抓取）；
  * 本模块只负责把 URL 直接落盘到沙箱、不占上下文。

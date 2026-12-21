@@ -1,6 +1,5 @@
 /**
  * IDE 工具链接口：全局替换、Python（ruff）/ C（gcc）检查与构建、就地格式化。
- * 对齐 app/api/ide_edit.py + app/api/ide_tools.py。
  *
  * 写盘类操作（替换 / 格式化）走 snap + registerUndo，可在「AI 变更」里撤销。
  */

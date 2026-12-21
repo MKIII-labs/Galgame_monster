@@ -1,5 +1,5 @@
 /**
- * Agent 系统提示装配：对齐 app/agent/prompt.py。
+ * Agent 系统提示装配。
  *
  * 这里只产出「可被对话装配调用」的文本块：基础纪律、能力边界、工具决策、
  * 图像协议、规则化意图路由（hint）与完整 Agent 说明。
@@ -24,7 +24,7 @@ interface IntentHint {
   confidence: number;
 }
 // ---------------------------------------------------------------- 工具分组
-/** 未挂载工具组：对齐 app/agent/groups.py 的 TOOL_GROUPS。 */
+/** 未挂载工具组。 */
 const TOOL_GROUPS: Record<string, string[]> = {
   visual: ["render_check", "visual_check", "render_views", "scene_assert", "geometry_compare"],
   image: ["see_image", "image_compare", "image_analyze"],
@@ -56,7 +56,7 @@ const TOOL_GROUP_KEYS: Record<string, string[]> = {
 const GROUP_META: Record<string, string> = {
   visual: "visual", image: "image", asset: "asset", audio: "audio", workflow: "workflow", utility: "utility",
 };
-/** meta 的 action 展示顺序（与 app/tool_meta.py 的定义顺序一致，JSON 导出会按字母排序）。 */
+/** meta 的 action 展示顺序（JSON 导出会按字母排序）。 */
 const META_ACTION_ORDER: Record<string, string[]> = {
   visual: ["render", "qa", "views", "geometry", "scene"], image: ["see", "compare", "analyze"],
   asset: ["scan", "convert", "atlas", "inline", "validate", "mesh"], audio: ["probe", "compare"],
@@ -111,7 +111,7 @@ export function groupsForText(text: unknown): string[] {
   }
   return out;
 }
-/** 能力工具的域关键词（对齐 app/api/chat_nudge.py 的 _CAP_DOMAIN_KEYS）。 */
+/** 能力工具的域关键词。 */
 const CAP_DOMAIN_KEYS: Record<string, string[]> = {
   calendar: ["日程", "会议", "安排", "提醒", "闹钟", "每周", "每天", "几点", "预约"],
   stock: ["股市", "股票", "持仓", "k线", "行情", "收益", "模拟盘", "标的", "个股"], memory: ["记忆", "记住", "回忆", "忘记", "知识库", "记一下", "帮我记"],
@@ -490,7 +490,7 @@ function fullAgentPrompt(sandbox: string, opts: FullAgentOptions = {}): string {
   if (includeTree) lines.push("", "沙箱目录树（供你判断结构）：", treeText(sandbox));
   return lines.join("\n");
 }
-/** 生成浅层目录树（最多两层），对齐 app/agent/sandbox.py 的 _tree。 */
+/** 生成浅层目录树（最多两层）。 */
 function treeText(sandbox: unknown, maxLines = 60): string {
   const root = String(sandbox ?? "");
   const lines: string[] = [];
@@ -712,7 +712,7 @@ function lineCid(line: string): string {
   const parts = line.trim().split(/\s+/);
   return parts[0] === "-" ? (parts[1] ?? "") : (parts[0] ?? "");
 }
-/** 按场景排序：场景相关的排前面，其余保留（对齐 app/scenes.py 的 filter_caps）。 */
+/** 按场景排序：场景相关的排前面，其余保留。 */
 function filterCaps(scene: string, ids: string[]): string[] {
   const allowed = SCENES[normalizeScene(scene)]?.caps ?? [];
   if (!allowed.length) return [...ids];
@@ -876,7 +876,7 @@ function looksLikePath(raw: unknown): boolean {
   if (/[\\/]/.test(s)) return true;
   return PATH_LOOKS_RE.test(s);
 }
-/** 从文本里提取候选路径（对齐 app/agent/sandbox.py 的 _extract_paths）。 */
+/** 从文本里提取候选路径。 */
 function extractPaths(text: unknown, limit = 4): string[] {
   const out: string[] = [];
   for (const m of String(text ?? "").matchAll(PATH_RE)) {
@@ -912,7 +912,7 @@ function extractPattern(text: unknown): string {
   if (m) return m[1].trim();
   return "";
 }
-/** 提取绝对时间（对齐 app/agent/tools_web.py 的 _extract_abs_time）。 */
+/** 提取绝对时间。 */
 function extractAbsTime(text: unknown): string {
   const m = /\d{4}-\d{1,2}-\d{1,2}[ T]\d{1,2}:\d{2}/.exec(String(text ?? ""));
   return m ? m[0].replace("T", " ") : "";

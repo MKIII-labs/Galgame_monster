@@ -1,4 +1,4 @@
-/** 会话接口：对齐 app/api/sessions.py 的 messages / 元数据写操作。 */
+/** 会话接口： / 元数据写操作。 */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
@@ -230,7 +230,7 @@ route("/api/session/clear")(async (h) => {
     delete row["task_goal"];
     delete row["sandbox_warned"];
     saveSessions(data);
-    // research ledger 只存在 Python 进程内存里，TS 侧没有对应状态
+    // 研究台账保存在 data/research/<sid>.json，独立于会话消息，不在此处清理
   }
   return okSessions(h, data);
 });

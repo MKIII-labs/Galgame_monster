@@ -1,1 +1,1 @@
-"""Galgame_monster 后端（拆分后的实现包）"""
+"""Galgame_monster Python 插件底座：插件能力注册与路径常量。"""

@@ -1,5 +1,5 @@
 /**
- * Agent 持久 shell：对齐 app/agent/tools_exec.py 的 `_t_shell` 与 app/terminal.py。
+ * Agent 持久 shell。
  *
  * 每个会话一个独立终端（key = `${sid}:agent`），与 IDE 面板的终端互不干扰；
  * 模型读写的是「绝对偏移」，所以只要记住上次读到哪里，就能增量取输出。

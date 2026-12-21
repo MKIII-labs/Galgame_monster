@@ -15,7 +15,7 @@ import { get, notFound } from "./router.ts";
 import * as share from "./domain/share/index.ts";
 import { readForView } from "./domain/archify.ts";
 import { installProcessGuards } from "./domain/runtimeGuards.ts";
-// 副作用注册（对齐 app/httpd.py 里的 import 列表）
+// 副作用注册
 import "./api/notes.ts";
 import "./api/kb.ts";
 import "./api/knowledge.ts";

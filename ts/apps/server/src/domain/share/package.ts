@@ -1,6 +1,6 @@
 /**
  * .gmshare 包：zip(manifest.json + messages.json + preview.html [+ assets/*])。
- * 对齐 app/share/package.py；导入侧只解析 JSON 与受控资源，不执行包内 HTML。
+ * 导入侧只解析 JSON 与受控资源，不执行包内 HTML。
  */
 import { createHash } from "node:crypto";
 import { unzipSync, zipSync } from "fflate";

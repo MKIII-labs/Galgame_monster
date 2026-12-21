@@ -217,7 +217,7 @@ function marketMount(root) {
       : '<p class="mk-empty">还没有安装工具插件。去「发现」安装，或把插件目录放进 data/plugins。 <button type="button" class="mk-link" data-act="guide">看安装教程</button></p>';
     const mcpMaster = S.mcp.servers.length
       ? ('<div class="mk-master"><label class="check-row"><input type="checkbox" id="mcp-master"'
-        + (S.mcp.enabled ? ' checked' : '') + '> 启用 MCP（总开关）</label><p class="hint">新增 / 编辑服务器请在「设置 → MCP」。启停后下一轮对话重新连接。</p></div>')
+        + (S.mcp.enabled ? ' checked' : '') + '> 启用 MCP（总开关）</label><p class="hint">新增 / 编辑服务器请在「设置 → 工具与扩展 → 外部工具（MCP）」。启停后下一轮对话重新连接。</p></div>')
       : '';
     const rows = S.mcp.servers.length
       ? S.mcp.servers.map((s) => ('<div class="mk-plugin" data-mcp="' + escapeHtml(s.name) + '">'
@@ -227,7 +227,7 @@ function marketMount(root) {
         + '<label class="ui-switch" title="启用 / 停用"><input type="checkbox" data-act="mcp-toggle"'
         + (s.enabled ? ' checked' : '') + '><span class="ui-switch-track"></span></label>'
         + '</span></div></div>')).join('')
-      : '<p class="mk-empty">还没有配置 MCP 服务器。去「设置 → MCP」添加。</p>';
+      : '<p class="mk-empty">还没有配置 MCP 服务器。去「设置 → 工具与扩展 → 外部工具（MCP）」添加。</p>';
     mcpBox.innerHTML = mcpMaster + rows;
   }
   /* ---------- 发现渲染 ---------- */

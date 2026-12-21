@@ -1,5 +1,5 @@
 /**
- * Computer Use · 安全策略层（对齐 app/computer/policy.py）。
+ * Computer Use · 安全策略层。
  *
  * 只做「能不能碰这个地址」的判断，不碰浏览器。
  * 三层闸门：
@@ -278,7 +278,7 @@ export function check(url: unknown, sandbox: unknown = null, skipAllowlist = fal
   if (sessionGranted.has(info.host)) return ["allow", ""];
   if (skip) return ["allow", ""];
   if (mode === "auto" && !suspicious(info)) return ["allow", ""];
-  return ["ask", `站点 ${info.host} 尚未授权（设置 → Computer Use 可加入白名单）`];
+  return ["ask", `站点 ${info.host} 尚未授权（可在「设置 → 工具与扩展 → 电脑操作 → 浏览器」里加入始终允许的站点）`];
 }
 export function grantSession(host: unknown): void {
   const h = String(host ?? "").trim().toLowerCase();

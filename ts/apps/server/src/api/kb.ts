@@ -1,5 +1,4 @@
-/** 知识库接口：对齐 app/api/kb.py 的 list / nodes / get / create / delete /
- *  save / write / export，以及 session/bind 的绑定字段。 */
+/** 知识库接口：读取 / 写入 / 导出及会话绑定字段。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { loadKb, loadKbIndex } from "../domain/kb.ts";

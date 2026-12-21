@@ -1,5 +1,5 @@
 /**
- * 提醒任务 API（对齐 app/api/tasks.py）：列出 / 新增 / 删除 / 启停。
+ * 提醒任务 API：列出 / 新增 / 删除 / 启停。
  * 写操作统一委托到 domain/agendaWrite.ts，与统一议程入口共用同一套业务规则。
  */
 import { jsonResponse } from "../http.ts";

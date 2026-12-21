@@ -1,7 +1,6 @@
 /**
  * 轻量调试会话：Node 走 CDP Inspector，Python 走 debugpy 的 DAP。
  *
- * 对齐 app/debugger.py：
  * - 每个会话最多一个调试进程；program 必须位于沙箱内；
  * - 调试器是可选能力：debugpy 未安装时给出明确安装提示；
  * - 只暴露 IDE 需要的动作：断点、继续、单步、调用栈、作用域变量、求值、停止。

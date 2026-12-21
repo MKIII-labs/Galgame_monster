@@ -1,5 +1,5 @@
 /**
- * 语音模型状态扫描（对齐 app/speech.py 的 find_* / status）。
+ * 语音模型状态扫描：find_* / status。
  */
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

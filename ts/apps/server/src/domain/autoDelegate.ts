@@ -1,5 +1,5 @@
 /**
- * 自动派发：suggest / auto-plan / auto-review 三档。对齐 app/auto_delegate.py。
+ * 自动派发：suggest / auto-plan / auto-review 三档。。
  *
  * 三档共用「只读子代理」边界：写入仍只能由主代理显式 delegate 并走审批。
  */

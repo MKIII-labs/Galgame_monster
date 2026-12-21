@@ -1,6 +1,5 @@
 /**
  * 联网搜索的 Query Planner（P0：确定性规则，不额外调模型）。
- * 对齐 app/search_plan.py。
  *
  * 输入：用户原话 + 主模型给的 1–3 个检索式。
  * 输出：intent / freshness / 2–5 个去重后的检索式。

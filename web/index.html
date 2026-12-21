@@ -348,6 +348,7 @@
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a3.5 3.5 0 005 0l2.5-2.5a3.5 3.5 0 00-5-5L11 7.5"/><path d="M14 10.5a3.5 3.5 0 00-5 0L6.5 13a3.5 3.5 0 005 5l1.5-1.5"/></symbol>
   <symbol id="i-debug" viewBox="0 0 24 24"><rect x="8" y="8" width="8" height="10" rx="4"/><path d="M8 11H4.5M8 14H4.5M8 17l-3 2M16 11h3.5M16 14h3.5M16 17l3 2M9.5 6.5L8 4.5M14.5 6.5L16 4.5M12 8V5"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.8"/><path d="M12 2.4v2.8M12 18.8v2.8M2.4 12h2.8M18.8 12h2.8M5.2 5.2l2 2M16.8 16.8l2 2M5.2 18.8l2-2M16.8 7.2l2-2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
   <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 010 17z" fill="currentColor" stroke="none"/></symbol>
   <!-- 导航栏专用图标：没有文字，图形要能直接说明用途 -->
   <symbol id="i-puzzle" viewBox="0 0 24 24"><path transform="translate(-1.2 1.2)" d="M6.8 5H9.6A2.4 2.4 0 1 1 14.4 5H17.2A1.8 1.8 0 0 1 19 6.8V9.6A2.4 2.4 0 1 1 19 14.4V17.2A1.8 1.8 0 0 1 17.2 19H6.8A1.8 1.8 0 0 1 5 17.2V6.8A1.8 1.8 0 0 1 6.8 5Z"/></symbol>
@@ -1389,155 +1390,196 @@
               <svg class="ic"><use href="#i-gear"/></svg>能力<span id="cap-dot" class="cap-dot hidden" aria-hidden="true"></span>
             </button>
             <div id="cap-tray" class="cap-tray hidden" role="group" aria-label="能力设置">
-            <!-- 主视图 -->
-            <div id="cap-view-main" class="cap-view">
-              <div class="cap-head">
-                <span class="cap-head-title">能力</span>
-                <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
-              </div>
-              <section class="cap-sec" aria-label="本轮能力">
-                <div class="cap-sec-head"><span>本轮能力</span><i>立即影响下一条消息</i></div>
-                <div class="cap-list">
-                  <div class="cap-row cap-card think-row"
-                       data-tip="深度思考：开启后模型先推理再回答；下方可直接选档位（关闭时点档位会直接开启）">
+              <!-- 主视图 -->
+              <div id="cap-view-main" class="cap-view">
+                <div class="cap-head">
+                  <div class="cap-head-left">
+                    <span class="cap-head-title">能力</span>
+                    <span id="cap-summary" class="cap-head-sum" role="status" aria-live="polite">按需开启</span>
+                  </div>
+                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力面板" aria-label="收起能力面板">
+                    <svg class="ic"><use href="#i-x"/></svg>
+                  </button>
+                </div>
+
+                <div class="cap-zone-head"><span>本轮能力</span><i>立即影响下一条消息</i></div>
+                <div class="cap-primary">
+                  <!-- 深度思考 -->
+                  <div class="cap-item cap-card think-row"
+                       data-tip="深度思考：开启后模型先推理再回答；下方可直接选强度">
                     <button id="btn-think" class="cap-row-main" type="button"
                             aria-label="开启或关闭深度思考" aria-pressed="false">
                       <span class="cap-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
                       <span class="cap-text"><b>深度思考</b><i id="cap-think-sub">未开启</i></span>
                       <span class="cap-switch-ui" aria-hidden="true"></span>
                     </button>
-                    <div id="think-levels" class="cap-row-extra cap-think-levels is-off" role="group" aria-label="思考档位">
-                      <button class="think-opt" type="button" data-level="low" title="想得少，最快">低</button>
-                      <button class="think-opt" type="button" data-level="medium" title="速度与质量的折中">中</button>
-                      <button class="think-opt" type="button" data-level="high" title="默认档，适合大多数推理与代码任务">高</button>
-                      <button class="think-opt" type="button" data-level="max" title="想得最久，最慢也最贵">最高</button>
+                    <div id="think-levels" class="cap-think-levels is-off" role="group" aria-label="思考强度">
+                      <span class="cap-levels-label">强度</span>
+                      <button class="think-opt" type="button" data-level="low" data-tip="低：想得少，最快">低</button>
+                      <button class="think-opt" type="button" data-level="medium" data-tip="中：速度与质量折中">中</button>
+                      <button class="think-opt" type="button" data-level="high" data-tip="高：默认档，适合大多数推理与代码任务">高</button>
+                      <button class="think-opt" type="button" data-level="max" data-tip="最高：想得最久，最慢也最贵">最高</button>
                     </div>
                   </div>
-                  <div class="cap-row cap-card search-row"
-                       data-tip="联网搜索：让模型按需检索最新信息；需要先在设置中配置搜索服务">
-                    <button id="btn-search" class="cap-row-main" type="button"
-                            aria-label="开启或关闭联网搜索" aria-pressed="false">
-                      <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
-                      <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
-                      <span class="cap-switch-ui" aria-hidden="true"></span>
-                    </button>
-                    <button id="btn-search-config" class="cap-row-link hidden" type="button"
-                            data-tip="打开设置 → 联网与检索，配置搜索服务">去配置</button>
+
+                  <!-- 联网搜索 -->
+                  <div class="cap-item cap-card search-row"
+                       data-tip="联网搜索：让模型按需检索最新信息">
+                    <div class="cap-item-row">
+                      <button id="btn-search" class="cap-row-main" type="button"
+                              aria-label="开启或关闭联网搜索" aria-pressed="false">
+                        <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
+                        <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
+                        <span class="cap-switch-ui" aria-hidden="true"></span>
+                      </button>
+                      <button id="btn-search-config" class="cap-row-link cap-config-link hidden" type="button"
+                              data-tip="打开设置 → 联网与检索，配置搜索服务">去配置</button>
+                    </div>
                   </div>
-                  <div class="cap-row cap-card agent-row"
-                       data-tip="Agent 沙箱：在指定目录内读写文件并执行白名单命令；开关与设置仅对当前会话生效">
-                    <button id="btn-agent" class="cap-row-main" type="button"
-                            aria-label="开启或关闭 Agent 沙箱" aria-pressed="false">
-                      <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
-                      <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">当前会话 · 关闭</i></span>
-                      <span class="cap-switch-ui" aria-hidden="true"></span>
-                    </button>
-                    <button id="btn-agent-more" class="cap-row-more" type="button"
-                            data-tip="Agent 设置：沙箱目录 / 写入与命令审批"
-                            aria-label="Agent 设置（当前会话）" aria-controls="cap-agent-view" aria-expanded="false">详情 ›</button>
+
+                  <!-- Agent 沙箱 -->
+                  <div class="cap-item cap-card agent-row"
+                       data-tip="Agent 沙箱：在指定目录内读写文件并执行白名单命令；仅当前会话生效">
+                    <div class="cap-item-row">
+                      <button id="btn-agent" class="cap-row-main" type="button"
+                              aria-label="开启或关闭 Agent 沙箱" aria-pressed="false">
+                        <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                        <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">当前会话 · 关闭</i></span>
+                        <span class="cap-switch-ui" aria-hidden="true"></span>
+                      </button>
+                      <button id="btn-agent-more" class="cap-row-more" type="button"
+                              data-tip="打开 Agent 详情：沙箱目录与写入审批"
+                              aria-label="Agent 设置（当前会话）" aria-controls="cap-agent-view" aria-expanded="false">
+                        <span>设置</span><svg class="ic cap-more-chevron"><use href="#i-chevron"/></svg>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </section>
-              <section class="cap-sec" aria-label="执行策略">
-                <div class="cap-sec-head"><span>执行策略</span><i>全局保存 · 所有会话生效</i></div>
-                <div class="cap-continue" data-search="自动续跑 继续 未完成 关闭 自动继续">
-                  <div class="cap-continue-head">
-                    <span>自动续跑</span>
-                    <i id="cap-continue-sub">关闭</i>
-                  </div>
-                  <div class="cap-seg" role="group" aria-label="自动续跑">
-                    <button class="continue-opt" type="button" data-continue="0"
-                            data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
-                    <button class="continue-opt" type="button" data-continue="-1"
-                            data-tip="自动继续：没做完时自动催它往下做；受单轮轮次与连续空转保护限制">自动继续</button>
-                  </div>
-                  <div class="cap-continue-note">普通对话最多 2 次 · Agent 最多 3 次</div>
-                </div>
-                <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关"
-                     data-search="agent 计划 验收 开关">
-                  <div id="cap-flows-note" class="cap-flows-note">当前未开启 Agent，以下开关只保存默认，不生效</div>
-                  <label class="cap-flow-row"
-                         data-tip="Agent 计划：动手前先生成计划卡并按步骤跟进；关闭后不规划、不强制建计划（仅 Agent 模式生效）">
-                    <span class="cap-flow-text"><b>Agent 计划</b><i id="cap-plan-sub">已开启</i></span>
-                    <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
-                  </label>
-                  <label class="cap-flow-row"
-                         data-tip="Agent 验收：定义并检查验收项，收尾前跑独立验收子代理；关闭后直接收尾（仅 Agent 模式生效）">
-                    <span class="cap-flow-text"><b>Agent 验收</b><i id="cap-accept-sub">已开启</i></span>
-                    <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
-                  </label>
-                </div>
-              </section>
-              <section class="cap-sec cap-improve-sec" aria-label="输入优化">
-                <div class="cap-sec-head"><span>输入优化</span><i>处理当前输入框内容</i></div>
-                <div class="cap-improve-acts">
-                  <button id="btn-improve" class="cap-act-btn" type="button"
-                          data-tip="轻改：保留原话，补指代与产出；直接替换，可撤销（Ctrl+I）" aria-label="轻改当前输入">
-                    <svg class="ic"><use href="#i-bulb"/></svg><span>轻改</span>
+
+                <!-- 次要区：执行策略（默认收起） -->
+                <div id="cap-policy" class="cap-policy">
+                  <button id="cap-policy-toggle" class="cap-policy-head" type="button"
+                          aria-expanded="false" aria-controls="cap-policy-body"
+                          data-tip="展开自动续跑、Agent 计划与验收（全局保存，所有会话生效）">
+                    <span class="cap-policy-title">
+                      <svg class="ic"><use href="#i-sliders"/></svg>执行策略<em class="cap-policy-badge">全局</em>
+                    </span>
+                    <span id="cap-policy-summary" class="cap-policy-summary">自动继续 · 计划开 · 验收开</span>
+                    <svg class="ic cap-policy-chevron"><use href="#i-chevron"/></svg>
                   </button>
-                  <button id="btn-improve-deep" class="cap-act-btn" type="button"
-                          data-tip="深度具体化：按输入结构扩写，预览确认后应用（Ctrl+Shift+I）" aria-label="深度具体化当前输入">
-                    <svg class="ic"><use href="#i-sparkle"/></svg><span>深度具体化</span>
+                  <div id="cap-policy-body" class="cap-policy-body">
+                    <div class="cap-policy-content">
+                      <div class="cap-policy-inner">
+                        <div class="cap-policy-row" data-search="自动续跑 继续 未完成 关闭 自动继续">
+                          <div class="cap-policy-label">
+                            <strong>自动续跑</strong>
+                            <small>普通 2 次 / Agent 3 次</small>
+                          </div>
+                          <div class="cap-seg" role="group" aria-label="自动续跑">
+                            <button class="continue-opt" type="button" data-continue="0"
+                                    data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
+                            <button class="continue-opt" type="button" data-continue="-1"
+                                    data-tip="自动继续：没做完时自动催它往下做；受单轮轮次与连续空转保护限制">自动继续</button>
+                          </div>
+                        </div>
+                        <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关"
+                             data-search="agent 计划 验收 开关">
+                          <label class="cap-flow-row"
+                                 data-tip="Agent 计划：动手前先生成计划卡并按步骤跟进；关闭后不规划、不强制建计划（仅 Agent 模式生效）">
+                            <span class="cap-flow-text"><b>Agent 计划</b><i>动手前先规划再执行</i></span>
+                            <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
+                          </label>
+                          <label class="cap-flow-row"
+                                 data-tip="Agent 验收：定义并检查验收项，收尾前跑独立验收子代理；关闭后直接收尾（仅 Agent 模式生效）">
+                            <span class="cap-flow-text"><b>Agent 验收</b><i>收尾前独立复核一遍</i></span>
+                            <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
+                          </label>
+                        </div>
+                        <div id="cap-flows-note" class="cap-flows-note">当前未开启 Agent，计划与验收只保存默认，不生效</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 辅助区：输入优化 -->
+                <div class="cap-quick-row">
+                  <span class="cap-quick-label">优化输入</span>
+                  <div class="cap-improve-acts">
+                    <button id="btn-improve" class="cap-act-btn" type="button"
+                            data-tip="轻改：保留原话，补指代与产出；直接替换，可撤销（Ctrl+I）" aria-label="轻改当前输入">
+                      <svg class="ic"><use href="#i-bulb"/></svg><span>轻改</span>
+                    </button>
+                    <button id="btn-improve-deep" class="cap-act-btn" type="button"
+                            data-tip="深度具体化：按输入结构扩写，预览确认后应用；预览里可点 Trae 扩写（Ctrl+Shift+I）" aria-label="深度具体化当前输入">
+                      <svg class="ic"><use href="#i-sparkle"/></svg><span>深度具体化</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="cap-hint" id="cap-hint" aria-live="polite">点按行切换；「执行策略」为全局设置，默认收起</div>
+              </div>
+
+              <!-- Agent 设置详情视图 -->
+              <div id="cap-agent-view" class="cap-view hidden">
+                <div class="cap-head cap-head-detail">
+                  <button id="cap-back" class="cap-back" type="button" aria-label="返回能力">‹ 返回</button>
+                  <span class="cap-detail-title">Agent 设置</span>
+                  <span class="cap-detail-scope">当前会话</span>
+                  <button class="cap-icon-btn cap-close-btn" type="button" data-tip="收起能力面板" aria-label="收起能力面板">
+                    <svg class="ic"><use href="#i-x"/></svg>
                   </button>
                 </div>
-                <div class="cap-improve-note">Ctrl+I 轻改 · Ctrl+Shift+I 深度具体化；预览里可点「Trae 扩写」</div>
-              </section>
-              <div class="cap-hint" id="cap-hint" aria-live="polite">点按行切换；点「详情」调整沙箱与审批</div>
-            </div>
-            <!-- Agent 设置详情视图 -->
-            <div id="cap-agent-view" class="cap-view hidden">
-              <div class="cap-head cap-head-sub">
-                <button id="cap-back" class="cap-back" type="button" aria-label="返回能力">‹ 返回</button>
-                <span class="cap-head-title">Agent 设置</span>
-                <span class="cap-head-sum">当前会话</span>
-              </div>
-              <div id="cap-agent-off-note" class="cap-detail-note">Agent 当前未开启：修改会保存到当前会话，开启后生效。</div>
-              <div id="agent-menu" class="cap-detail-body">
-                <div class="cap-detail-block">
-                  <div class="cap-detail-label">沙箱目录</div>
-                  <div class="agent-sandbox-row">
-                    <button id="btn-sandbox" class="pill" title="选择 Agent 沙箱目录">
-                      <svg class="ic"><use href="#i-folder"/></svg><span id="sandbox-name">选择目录</span>
+                <div id="cap-agent-off-note" class="cap-detail-note">Agent 当前未开启：修改会保存到当前会话，开启后生效。</div>
+                <div id="agent-menu" class="cap-detail-body">
+                  <div class="cap-detail-block">
+                    <div class="cap-detail-label">沙箱目录</div>
+                    <button id="btn-sandbox" class="cap-folder-card" type="button" title="选择 Agent 沙箱目录">
+                      <span class="cap-folder-ico"><svg class="ic"><use href="#i-folder"/></svg></span>
+                      <span class="cap-folder-copy">
+                        <strong id="sandbox-name">选择目录</strong>
+                        <small id="sandbox-path-preview">点击选择沙箱目录</small>
+                      </span>
+                      <span class="cap-folder-action">更换</span>
                     </button>
-                    <button id="btn-sandbox-open" class="pill hidden" type="button"
-                            title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
-                      <svg class="ic"><use href="#i-external"/></svg>
-                    </button>
+                    <div class="cap-detail-actions">
+                      <button id="btn-sandbox-open" class="cap-mini-btn hidden" type="button"
+                              title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
+                        <svg class="ic"><use href="#i-external"/></svg>在文件管理器中打开
+                      </button>
+                      <button id="btn-sandbox-path" class="cap-mini-btn" type="button"
+                              title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">输入路径</button>
+                      <button id="btn-sandbox-clear" class="cap-mini-btn hidden" type="button"
+                              title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
+                    </div>
                   </div>
-                  <div class="cap-detail-row">
-                    <button id="btn-sandbox-path" class="pill" title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">输入路径</button>
-                    <button id="btn-sandbox-clear" class="pill hidden" type="button"
-                            title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
+                  <div class="cap-detail-block">
+                    <div class="cap-detail-label">写入与命令审批</div>
+                    <div class="agent-approval cap-approval-grid">
+                      <button class="approve-opt cap-approval-card" type="button" data-mode="ask" title="每次写入 / 执行命令前都让你确认">
+                        <span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span>
+                        <span class="approve-opt-text"><b>手动审批</b><i>每次都先问你</i></span>
+                        <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                      </button>
+                      <button class="approve-opt cap-approval-card" type="button" data-mode="ai" title="先过本地审核：只读与普通命令放行，安装 / 联网 / 改历史类才问你">
+                        <span class="approve-opt-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+                        <span class="approve-opt-text"><b>自动审批</b><i>低风险自动放行</i></span>
+                        <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                      </button>
+                      <button class="approve-opt cap-approval-card danger" type="button" data-mode="full" title="完全不拦截：命令白名单、内联执行、管道限制、站点授权都不再生效（高危 Git 命令如 checkout / reset 仍会确认；仍限在沙箱内，银行 / 支付 / 邮箱等禁区仍拒绝）">
+                        <span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>
+                        <span class="approve-opt-text"><b>完全访问</b><i>不拦截，直接执行</i></span>
+                        <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                      </button>
+                      <button class="approve-opt cap-approval-card" type="button" data-mode="custom" title="按沙箱内 .gm/agent-rules.json 的规则判定（支持 commands 段）">
+                        <span class="approve-opt-ico"><svg class="ic"><use href="#i-gear"/></svg></span>
+                        <span class="approve-opt-text"><b>自定义</b><i>按项目规则判定</i></span>
+                        <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
+                      </button>
+                    </div>
+                    <div id="agent-approval-hint" class="cap-detail-hint hidden"></div>
                   </div>
                 </div>
-                <div class="cap-detail-block">
-                  <div class="agent-approval">
-                    <div class="agent-approval-cap">写入与命令审批</div>
-                    <button class="approve-opt" type="button" data-mode="ask" title="每次写入 / 执行命令前都让你确认">
-                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-question"/></svg></span>
-                      <span class="approve-opt-text"><b>手动审批</b><i>写入、命令前都由你确认</i></span>
-                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                    </button>
-                    <button class="approve-opt" type="button" data-mode="ai" title="先过本地审核：只读与普通命令放行，安装 / 联网 / 改历史类才问你">
-                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
-                      <span class="approve-opt-text"><b>自动审批</b><i>本地审核，高风险才问你</i></span>
-                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                    </button>
-                    <button class="approve-opt danger" type="button" data-mode="full" title="完全不拦截：命令白名单、内联执行、管道限制、站点授权都不再生效（高危 Git 命令如 checkout / reset 仍会确认；仍限在沙箱内，银行 / 支付 / 邮箱等禁区仍拒绝）">
-                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-alert"/></svg></span>
-                      <span class="approve-opt-text"><b>完全访问</b><i>不拦截，直接执行</i></span>
-                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                    </button>
-                    <button class="approve-opt" type="button" data-mode="custom" title="按沙箱内 .gm/agent-rules.json 的规则判定（支持 commands 段）">
-                      <span class="approve-opt-ico"><svg class="ic"><use href="#i-gear"/></svg></span>
-                      <span class="approve-opt-text"><b>自定义</b><i>按 .gm/agent-rules.json</i></span>
-                      <span class="approve-opt-check"><svg class="ic"><use href="#i-check"/></svg></span>
-                    </button>
-                  </div>
-                  <div id="agent-approval-hint" class="cap-detail-hint hidden"></div>
-                </div>
+                <div class="cap-hint cap-detail-foot-hint" id="cap-detail-hint" aria-live="polite">选择目录与审批方式；返回后可在主面板切换 Agent</div>
               </div>
-            </div>
             </div><!-- /#cap-tray -->
             <button id="btn-ref-note" class="pill hidden"
                     title="把当前笔记整篇作为参考，随下一条消息一起发送">
@@ -1759,8 +1801,8 @@
         </div>
         <div class="snav-group">
           <div class="snav-group-title">体验</div>
-          <button class="snav-btn" data-tab="appearance" data-search="主题 明暗 浅色 深色 外观 氛围 动效 对话过程 空白字符 自动保存"><svg class="ic"><use href="#i-theme"/></svg>外观与对话</button>
-          <button class="snav-btn" data-tab="speech" data-search="语音 识别 朗读 tts 音色 降噪 提醒 通知 闹钟"><svg class="ic"><use href="#i-mic"/></svg>语音与提醒</button>
+          <button class="snav-btn" data-tab="appearance" data-search="主题 明暗 浅色 深色 外观 护眼 字号 动效 对话过程 空白字符 自动保存"><svg class="ic"><use href="#i-theme"/></svg>外观与对话</button>
+          <button class="snav-btn" data-tab="speech" data-search="语音 识别 矫正 降噪 提醒 通知 闹钟"><svg class="ic"><use href="#i-mic"/></svg>语音与提醒</button>
           <button class="snav-btn" data-tab="keys" data-search="快捷键 按键 改键 说明"><svg class="ic"><use href="#i-grid"/></svg>快捷键</button>
         </div>
         <div class="snav-group">
@@ -1830,7 +1872,7 @@
           <button id="notify-test" class="ghost wide" type="button">发送测试通知</button>
           <p class="hint" id="notify-perm-hint">系统通知：检查中…</p>
           <p class="hint">横幅与声音分开控制：关掉横幅仍可只留提示音。提示音由本机合成，不需要音频文件。</p>
-          <h4 class="set-group">定时提醒（新提醒进入工作台）</h4>
+          <h4 class="set-group" data-search="定时提醒 添加 提醒 日程 工作台">添加提醒</h4>
           <p class="hint" id="remind-syshint">系统通知：检查中…</p>
           <label class="field-label">时间</label>
           <input id="remind-at" class="field-input" type="datetime-local">
@@ -1844,7 +1886,7 @@
           </select>
           <button id="remind-add" class="ghost wide"><svg class="ic"><use href="#i-plus"/></svg>添加提醒</button>
           <div id="remind-list" class="remind-list"></div>
-          <p class="hint">新提醒会直接进入工作台「日程」（到点弹 Windows 系统通知，<strong>即使本程序已关闭</strong>，由系统计划任务负责），并在会话里留一条消息。也可以在工作台用<strong>快速添加</strong>（如「明天 10 点 开会」）或「＋ 日程」创建；点已有日程可改时间 / 地点 / 重复规则与提醒。这里保留未迁移/停用的旧提醒。</p>
+          <p class="hint">新提醒会直接进入工作台「日程」（到点弹 Windows 系统通知，<strong>即使本程序已关闭</strong>，由系统计划任务负责），并在会话里留一条消息。也可以在工作台用<strong>快速添加</strong>（如「明天 10 点 开会」）或「＋ 日程」创建；点已有日程可改时间 / 地点 / 重复规则与提醒。下方列出当前仍在系统里的提醒任务，可直接删除；在工作台删除对应日程会同步移除提醒。</p>
         </section>
         <section class="pane hidden" data-pane="profile">
           <h4 class="set-group" data-search="全局规则 手动偏好 规则 回答方式">全局规则</h4>
@@ -1869,7 +1911,7 @@
           <h4 class="set-group" data-search="学习指令 自定义 占位符">自定义指令</h4>
           <label class="field-label" data-search="学习指令 自定义 占位符">自定义学习指令（留空使用内置默认；支持 {current_auto} {user_input} {ai_reply}）</label>
           <textarea id="learning-prompt" class="ta" rows="6"></textarea>
-          <p class="hint">决定 AI 在对话中如何判断「该记什么、改什么、删什么」，以及写入用户画像时的准则。详见「功能说明 → 学习指令」。</p>
+          <p class="hint">决定 AI 在对话中如何判断「该记什么、改什么、删什么」，以及写入用户画像时的准则。详见「帮助 → 让 AI 记住你的偏好（用户规则 / 学习指令）」。</p>
         </section>
         <section class="pane hidden" data-pane="skills">
           <h4 class="set-group">Skill</h4>
@@ -2221,7 +2263,7 @@
           <label class="check-row" data-search="降噪 噪声 denoise 嘈杂">
             <input type="checkbox" id="speech-denoise"> 语音输入降噪（即时生效，嘈杂环境更准）
           </label>
-          <p class="hint">AI 矫正：识别出的文字会先交给「聊天模型」做最小必要的校对（补标点、纠错别字、去口癖），再填入输入框；可在输入框下方点「撤回原文」恢复未矫正的文本。降噪：先在本机对音频做流式去背景噪声（DPDFNet）再识别，需先运行 <code>scripts/fetch_speech_model.py denoise</code> 下载模型。实时转写 / 两遍精修无需在此配置。详见「功能说明 → 语音输入」。</p>
+          <p class="hint">AI 矫正：识别出的文字会先交给「聊天模型」做最小必要的校对（补标点、纠错别字、去口癖），再填入输入框；可在输入框下方点「撤回原文」恢复未矫正的文本。降噪：先在本机对音频做流式去背景噪声（DPDFNet）再识别，需先运行 <code>scripts/fetch_speech_model.py denoise</code> 下载模型。实时转写 / 两遍精修无需在此配置。详见「帮助 → 语音输入」。</p>
 
           </section>
       <section class="pane hidden" data-pane="keys">
@@ -2280,7 +2322,7 @@
         <pre id="mobile-audit-out" class="hint" style="max-height:220px;overflow:auto;white-space:pre-wrap"></pre>
       </section>
       <section class="pane hidden" data-pane="data">
-        <h4 class="set-group" data-search="版本 关于 应用信息 数据目录 环境 python">应用信息</h4>
+        <h4 class="set-group" data-search="版本 关于 应用信息 数据目录 环境 运行时 bun">应用信息</h4>
         <div id="appinfo-body" class="appinfo-body">加载中…</div>
 
         <h4 class="set-group" data-search="数据 目录 打开 资源管理器 备份 恢复">数据</h4>
@@ -2436,284 +2478,651 @@
       </section>
       <section class="pane hidden" data-pane="help">
         <div id="help-head" class="help-head"></div>
-        <p class="hint">这一页用大白话说明每个设置是做什么的、什么时候需要改。可以按关键词筛选，也可以点每条右侧的「去设置」直接跳过去。</p>
+        <p class="hint">这一页说明每个功能具体怎么工作、能做什么不能做什么、什么时候该用。每条末尾都有「什么时候用」，可以按关键词筛选，也可以点右侧「去设置」跳到对应设置项。</p>
 
-        <h4 class="set-group">第一次使用</h4>
+        <h4 class="set-group">开始使用</h4>
 
-        <details class="help-sec" data-search="新手 第一次 开始 配置 密钥 模型 测试 agent 沙箱">
+        <details class="help-sec" data-search="新手 第一次 开始 配置 密钥 模型 测试 agent 沙箱 能力 目录">
           <summary>第一次打开：先做这三件事</summary>
           <div class="help-body">
             <ol>
-              <li><strong>填一个能用的模型</strong>：设置 →「模型接入」→ 聊天接口，填服务商给的接口地址、密钥和模型名，点保存。之后在输入框随便发一句话，能收到回复就说明配好了。</li>
-              <li><strong>需要 AI 改文件时再开 Agent</strong>：点输入框附近的「Agent」，再选一个文件夹作为它的工作范围。不选文件夹也能正常聊天。</li>
-              <li><strong>按习惯调外观</strong>：设置 →「外观与对话」，选浅色或深色；觉得字小可以在同一页放大字号。</li>
+              <li><strong>填一个能用的模型</strong>：设置 →「模型接入」→「聊天接口」，填接口地址、API 密钥、模型名，保存后随便发一句话，能收到回复就配好了。多数服务商协议保持「OpenAI 兼容」；Claude 原生接口才选「Anthropic 原生」。</li>
+              <li><strong>要 AI 动文件时再开 Agent</strong>：点输入区工具栏的「能力」→ 打开「Agent 沙箱」→ 点同一行右侧「设置」→「选择目录」（或「输入路径」）。这个目录是它的沙箱，按会话保存。不选目录也能发消息；只开了 Agent 没选目录时只能只读。</li>
+              <li><strong>按习惯调外观</strong>：设置 →「外观与对话」，选浅色 / 深色 / 跟随系统，需要时调字号、行距和护眼色温。</li>
             </ol>
-            <p class="help-tip">不确定填什么，就照服务商文档原样抄：接口地址、密钥、模型名各一行。填错时最常见的提示是「鉴权失败」或「余额不足」。</p>
+            <p class="help-tip"><strong>什么时候用：</strong>只是想聊天、问问题、写东西，做完第 1 步就够；需要 AI 读写本机文件时再碰 Agent。接口报错最常见的是密钥没复制全或模型名不存在。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="模式 solo ide 大厅 工作台 切换">
+        <details class="help-sec" data-search="模式 solo ide 大厅 工作台 切换 编辑器 项目">
           <summary>四种工作模式怎么选</summary>
           <div class="help-body">
             <ul>
-              <li><strong>Solo 对话</strong>：日常聊天、问问题、让 AI 写东西，最常用。</li>
-              <li><strong>IDE 工作区</strong>：像 VS Code 一样看文件、改代码、开终端，适合处理一个项目。</li>
-              <li><strong>功能大厅</strong>：翻译、看图、搜索等小工具集合，点卡片就能用。</li>
-              <li><strong>工作台</strong>：日程、任务、产物和工作流，适合安排事情。</li>
+              <li><strong>Solo 对话</strong>：日常问答、写文案、改输入、聊天里让 Agent 改文件。Agent 改完会在对话里弹变更审阅，也可以直接让 AI 画图/给方案。最常用。</li>
+              <li><strong>IDE 工作区</strong>：以当前会话的沙箱目录为根，像 VS Code 一样看文件树、多标签改代码、开终端、预览页面、在编辑区读 PDF。适合要连续处理一个项目的时候；没选沙箱目录时是空工作区。</li>
+              <li><strong>功能大厅</strong>：翻译、识图、模拟股市、数学 / 面试等卡片式小工具，不进入对话，适合单次使用。</li>
+              <li><strong>工作台</strong>：日程、任务、产物、自动化工作流，适合安排和跟踪事情。</li>
             </ul>
-            <p>在左侧（窄屏是底部）切换，下次打开会停在上次的模式。</p>
+            <p class="help-tip"><strong>什么时候用：</strong>默认停在 Solo；要连续看 / 改同一目录的文件切 IDE（先在能力浮层选好沙箱目录）；安排日程任务切工作台；单次小工具用大厅。左侧切换，下次打开会记住。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="推荐 默认 新手 省费 审批 续跑 搜索 思考">
+        <details class="help-sec" data-search="输入框 指令 斜杠 / polish deep trae translate clear new compact continue kb settings theme 继续 续上 断网 余额不足 暂停 引用 附件 上传 粘贴 #web 轻改 翻译">
+          <summary>输入框：/ 指令、# 引用与附件</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>/ 指令</strong>：只认输入框开头的命令名。输入 <code>/</code> 会弹出 11 条指令：<code>/polish</code> <code>/deep</code> <code>/trae</code> <code>/translate</code> <code>/clear</code> <code>/new</code> <code>/compact</code> <code>/continue</code> <code>/kb</code> <code>/settings</code> <code>/theme</code>。命令名后写空格和内容，按 Enter 执行指令本身，不会把整段当普通消息发给模型。</li>
+              <li><strong>AI 指令</strong>：<code>/polish 内容</code> = 轻改（保留原话，补指代与产出，直接替换可撤销）；<code>/deep 内容</code> = 深度具体化（先预览再应用）；<code>/trae 内容</code> = Trae 激进扩写（预览确认）；<code>/translate [目标语言] 文本</code> = 翻译，不写语言默认英文。从菜单选 AI 指令时只插入 <code>/指令 </code> 模板，接着写正文再回车。</li>
+              <li><strong>本地指令</strong>：选中或回车立即执行并清空输入。<code>/clear</code> 清空当前会话对话（保留会话条目和标题），会弹危险确认框，生成中 / 空会话 / 带参数不执行；<code>/new</code> 新建空白会话（发第一条消息才落库）；<code>/compact</code> 压缩较早历史；<code>/continue</code> 像普通消息一样发送一条「Continue」，让 AI 接着当前上下文完成任务（断网、余额不足、手动暂停后都适用，正常对话也可以用它继续）；<code>/kb</code> 打开知识库；<code>/settings</code> 打开设置；<code>/theme</code> 切换主题。</li>
+              <li><strong># 引用</strong>：在输入框打 <code>#</code> 可选当前编辑器选区、当前文件、终端最近输出、未提交 Git diff、诊断、AGENTS.md / CLAUDE.md、沙箱文件 / 文件夹、知识库、笔记、记忆、历史对话等；<code>#web 问题</code> 强制本轮联网，<code>#web &lt;URL&gt; 问题</code> 直接抓该页正文；<code># 标题</code> 按 Markdown 标题处理，不弹引用菜单。</li>
+              <li><strong>附件</strong>：回形针按钮、Ctrl+V 粘贴或拖入图片 / 文档（PDF、Word、Excel、txt/md/csv 等）；长文本粘贴会收成输入框上方文本块，发送时并入正文。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>想明确“对这段话轻改 / 翻译 / 深度化”用 <code>/</code> 指令；想指定 AI 看哪份文件或资料用 <code>#</code>；要读指定链接用 <code>#web &lt;URL&gt; 问题</code>；断网、API 余额不足或手动暂停后输入 <code>/continue</code> 回车，等同于发一条「Continue」消息往下做；<code>/clear</code> 只用来清空当前对话，后悔不了所以会先确认。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="能力 浮层 深度思考 联网搜索 agent 沙箱 执行策略 自动续跑 计划 验收 输入优化 轻改 深度具体化">
+          <summary>「能力」浮层：深度思考 / 联网 / Agent / 输入优化</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>位置</strong>：输入区工具栏的「能力」按钮。浮层上方三项开关只影响当前轮或当前会话：深度思考、联网搜索、Agent 沙箱；下方「执行策略」是全局默认：自动续跑、Agent 计划、Agent 验收。</li>
+              <li><strong>深度思考</strong>：打开后模型先推理再回答，更慢更费；强度「低 / 中 / 高 / 最高」直接点选。关着也能正常聊天。</li>
+              <li><strong>联网搜索</strong>：默认开启，模型按需搜索最新资料；不需要时可在浮层一键关闭。没配搜索服务会显示「去配置」。也可用输入框 <code>#web</code> 临时强制本轮联网。</li>
+              <li><strong>Agent 沙箱</strong>：开关右侧「设置」进入详情，选沙箱目录、清空目录、选写入与命令审批四档。开 / 关开关不会自动清空目录，二者组合决定能不能读、写、跑命令（见「Agent 沙箱：四种状态能做什么」）。</li>
+              <li><strong>优化输入</strong>：「轻改」保留原话补指代与产出，直接替换可撤销；「深度具体化」按输入结构扩写并先给预览，预览里可继续选 Trae 扩写。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>联网搜索默认开启、需要最新信息时模型会自己查；不需要时可在浮层关掉，三项全关最省钱。难题开深度思考，要动本机文件才开 Agent 沙箱。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="推荐 默认 新手 省费 审批 续跑 搜索 思考 沙箱 计划 验收">
           <summary>新手推荐：这些开关怎么放</summary>
           <div class="help-body">
             <table>
               <tr><th>设置</th><th>建议</th><th>原因</th></tr>
-              <tr><td>执行审批</td><td>自动审批</td><td>普通新增和修改直接做，删除、覆盖、安装等危险操作才问你</td></tr>
-              <tr><td>省费模式</td><td>开启</td><td>长对话更便宜，本地原文不会丢</td></tr>
-              <tr><td>深度思考</td><td>按需开</td><td>难题更准，但更慢、更费；日常闲聊不必开</td></tr>
-              <tr><td>联网搜索</td><td>按需开</td><td>只有需要最新信息时才让模型去查</td></tr>
-              <tr><td>自动续跑</td><td>先关闭</td><td>不放心它自己一直跑时，手动点「继续」更可控</td></tr>
+              <tr><td>执行审批</td><td>自动审批</td><td>新建、普通编辑和只读命令直接做；删除、移动、覆盖已有文件、安装、联网、改仓库历史才问你</td></tr>
+              <tr><td>Agent 沙箱</td><td>只选要处理的目录</td><td>别选整个磁盘；只想让它看、不让它改时，关掉开关并清空目录（只关开关仍会只读）</td></tr>
+              <tr><td>省费模式</td><td>开启</td><td>只改发给模型的历史，本地原文不删</td></tr>
+              <tr><td>深度思考</td><td>按需开</td><td>难题更准但更慢更贵；日常闲聊关掉</td></tr>
+              <tr><td>联网搜索</td><td>默认开启</td><td>模型按需判断；不需要最新信息时可在能力浮层关闭，或临时写 <code>#web</code> 强制</td></tr>
+              <tr><td>自动续跑</td><td>先关闭</td><td>不放心它自己一直跑时手动点继续更可控；开启时普通最多 2 次、Agent 最多 3 次</td></tr>
+              <tr><td>Agent 计划 / 验收</td><td>默认开</td><td>动手前先给计划、收尾前独立复核；短问答可以关掉省 token</td></tr>
             </table>
+            <p class="help-tip"><strong>什么时候用：</strong>第一次用照这张表就行；最需要留意的是沙箱目录和审批档位，其他都有默认值。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="出错 报错 崩溃 日志 运行状态 恢复默认 重新加载">
+        <details class="help-sec" data-search="出错 报错 崩溃 日志 运行状态 恢复默认 重新加载 诊断 诊断包">
           <summary>出错了怎么办</summary>
           <div class="help-body">
             <ul>
-              <li><strong>底部红色提示</strong>：错误会停留几秒，点一下或按 <kbd>Esc</kbd> 可以关掉；内容通常已经翻译成中文，并告诉你去哪里检查。</li>
-              <li><strong>「界面出现异常」卡片</strong>：点「复制信息」把内容发给开发者，或点「重新加载」。它不会自动上传任何东西。</li>
-              <li><strong>还是不行</strong>：设置 →「系统维护」→ 运行状态，看看服务是否正常；重启程序通常能解决大部分临时问题。</li>
-              <li><strong>想恢复出厂</strong>：系统维护底部有「恢复所有设置为默认」，密钥会保留。</li>
+              <li><strong>底部红色提示</strong>：错误会停留几秒，点一下或按 <kbd>Esc</kbd> 关掉；通常会写明是密钥、余额、网络还是工具问题。</li>
+              <li><strong>「界面出现异常」卡片</strong>：点「复制信息」发给开发者或点「重新加载」，不会自动上传任何东西。</li>
+              <li><strong>检查服务</strong>：设置 →「系统维护」→「运行状态」看只读指标；需要反馈时点「导出诊断包」（含版本、环境、运行计数、最近日志，已脱敏，不含 API Key、对话正文和附件）。</li>
+              <li><strong>撤销改坏的设置</strong>：设置 →「系统维护」→「配置历史」可看差异并回滚（每次保存前自动留快照，最近 50 个，密钥脱敏）；「恢复所有设置为默认」会保留 API 密钥和自定义预设。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>先看报错里给的下一步；要反馈 bug 时导出诊断包，不要直接把密钥或原始对话贴出去。</p>
           </div>
         </details>
 
-        <h4 class="set-group">模型与费用</h4>
+        <h4 class="set-group">模型接入</h4>
 
-        <details class="help-sec" data-search="接口 地址 密钥 key 模型 名称 预设 保存 鉴权 填错">
+        <details class="help-sec" data-search="接口 地址 密钥 key 模型 名称 预设 保存 鉴权 填错 协议 anthropic claude openai">
           <summary>填写接口、密钥和模型</summary>
           <div class="help-body">
             <ul>
-              <li>在「模型接入」里填三样东西：<strong>接口地址</strong>、<strong>密钥</strong>、<strong>模型名</strong>。保存后立即生效，不用重启。</li>
-              <li>换服务商或换模型时，改这里再保存即可；旧配置不会自动删除，可以在同一页保存多套后切换。</li>
-              <li>密钥只保存在这台电脑上，不会上传到任何地方。</li>
-              <li>报「鉴权失败」先检查密钥有没有复制全；报「余额不足」去服务商后台充值。</li>
+              <li><strong>三样必填</strong>：接口地址、API 密钥、模型名。保存后立即生效，不用重启。换服务商时改这三项再保存。</li>
+              <li><strong>接口协议</strong>：「OpenAI 兼容」用于 DeepSeek、通义、OpenRouter、本地模型等；「Anthropic 原生」用于 Claude（走 <code>/v1/messages</code>，工具调用改文本协议）。选「自动」时地址里含 anthropic 会走原生。</li>
+              <li><strong>预设</strong>：可以另存多套配置后在下拉里切换；预设里的隐藏密钥不会自动替换主密钥。</li>
+              <li><strong>密钥显示</strong>：输入框显示 <code>***</code> 表示已配置；保持 <code>***</code> 保存不会覆盖，清空再保存就是删除。密钥只存在这台电脑。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>首次使用或换模型 / 换服务商时改这里。报「鉴权失败」先查密钥是否复制全；报「模型不存在」查模型名；报「余额不足」去服务商后台充值。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="轻量 小模型 便宜 摘要 补全 压缩">
+        <details class="help-sec" data-search="轻量 小模型 便宜 摘要 补全 压缩 记忆挑选 语音矫正 tab">
           <summary>轻量模型是干什么的</summary>
           <div class="help-body">
-            <p>有些小任务不需要最强模型来做，比如压缩历史摘要、编辑器补全、整理记忆。给它们单独配一个便宜的小模型，可以明显省钱，也更少卡顿。</p>
             <ul>
-              <li>位置：「模型接入」里的「轻量任务的模型」。</li>
-              <li>不填也能用：会自动沿用主模型，只是这些任务也按主模型计费。</li>
-              <li>建议填一个便宜、响应快的模型；不确定就留空。</li>
+              <li><strong>用途</strong>：会话摘要 / 压缩、记忆挑选、语音矫正、AI Tab 补全、自动审批灰区的 Guardian 判定等小任务，可以改用更小更快的模型。</li>
+              <li><strong>三栏</strong>：轻量模型名、轻量接口地址（可选）、轻量 API 密钥（可选）。三项都留空 = 沿用主模型（默认）；只有模型名而接口不同时，要填轻量接口地址和密钥。</li>
+              <li><strong>注意</strong>：AI Tab 补全必须配置了轻量模型才会触发，避免拿主模型每 350ms 烧 token；本地轻量模型（如 Ollama）在主对话使用时自动停用文件 / 命令工具和联网搜索。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>主模型贵或慢、又想省压缩 / 摘要 / 补全成本时配一个便宜快的小模型；没有合适的小模型就留空，照旧用主模型。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="余额 用量 花费 token 统计 账单 充值">
+        <details class="help-sec" data-search="本地 混合 hybrid 压缩 token 省钱 ollama 仅轻量模型 本地窗口">
+          <summary>本地混合模式：省钱还是纯 API</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>三档怎么选</strong>：「关闭（纯 API）」忽略本地轻量模型，不启用混合压缩；「开启（本地摘要 + 轻量任务）」轻量任务走轻量模型，并按压缩触发阈值提前压缩历史；「仅轻量模型」主对话也只走轻量模型，不产生主 API 费用（本地或云端都行）。</li>
+              <li><strong>本地模型限制</strong>：本地轻量模型通常只有 8–12k 上下文，系统会自动停用文件 / 命令工具与联网搜索，只保留普通问答；云端轻量模型按正常工具运行。</li>
+              <li><strong>本地窗口</strong>：必须与 Ollama 模型实际分配的 <code>num_ctx</code> 一致（默认模型多为 8192，派生 32k 版本填 32000）。填大了请求会超窗报错，填小了浪费可用上下文。</li>
+              <li><strong>混合压缩</strong>：开启后按「压缩触发上下文」（默认 64000）提前触发历史压缩，保留比例默认 45%。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>想用本地模型或便宜模型省钱、任务以普通问答 / 摘要为主时用「开启」；需要主对话可靠地读写文件、跑命令、长上下文，不要选「仅轻量模型」。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="断流 重试 超时 静默 中断 自动 空心跳 上传重试">
+          <summary>断流重试：卡住会不会重发</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>重试策略</strong>：「瞬时错误一直重试（推荐）」只针对断流、空转、超时、空响应、限流、5xx；余额不足、密钥无效、上下文溢出立即结束，不会无限重放。界面会显示第几次重试和等待秒数，随时可停止。</li>
+              <li><strong>单轮零产出重试</strong>（默认 2 次）：这一轮请求超时 / 上游无数据 / 连接错误时自动重发；重试前会回滚这次已流出的正文，避免拼出两段回答；失败尝试的工具调用不会执行。</li>
+              <li><strong>请求发不出去重试</strong>（默认 4 次）：请求体还没发完就断时重发，不会重复回答；断网时会先探活，链路恢复才重传。</li>
+              <li><strong>空心跳判定</strong>（默认 300 秒，0 = 关）：上游一直发空 data / 只有 role 或 usage，但连续这么久没有思考或正文，就中止本轮并重试；完全没数据按空闲超时处理。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>默认值适合大多数情况，不用改。如果总被长任务卡住可调小空心跳，但太小会误杀思考模型的长推理。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="余额 用量 花费 token 统计 账单 充值 用量统计 每日上限">
           <summary>余额和用量怎么看</summary>
           <div class="help-body">
             <ul>
-              <li><strong>余额</strong>：「模型接入」页会自动查一次，也可以点「刷新」。DeepSeek 能自动识别；其它服务商若提供余额查询地址，填上就能看。</li>
-              <li><strong>用量</strong>：侧栏「用量统计」可以按近 7 天 / 30 天 / 一年查看消耗，包括总量、输入输出占比、缓存命中率和每次调用的记录。</li>
-              <li>它只统计本程序自己发起的调用，不含你在其他软件里用同一个密钥产生的花费。</li>
+              <li><strong>余额</strong>：「模型接入」页会自动查一次，也可点「刷新」。DeepSeek 能自动识别；其它服务商提供余额查询地址时填上就能看。搜索页也有单独的余额。</li>
+              <li><strong>用量</strong>：侧栏「用量统计」按近 7 天 / 30 天 / 一年查看消耗总量、输入输出占比、缓存命中率和每次调用记录；只统计本程序发起的调用，不含你在其它软件里用同一密钥的花费。</li>
+              <li><strong>每日 token 上限</strong>：配置里 <code>usage_daily_tokens</code> 达到上限会直接拒绝新请求，0 = 关闭（在配置中调整），用于防止无人值守跑超额度。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>想知道钱花在哪看「用量统计」；想防超额设置每日 token 上限；余额查询只对支持余额接口的服务商有用。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="图片 识图 视觉 vision 截图 多模态">
-          <summary>图片识别：需要单独配置吗</summary>
+        <details class="help-sec" data-search="图片 识图 视觉 vision 截图 多模态 图像识别 原生视觉">
+          <summary>图像识别（图片 / 截图）</summary>
           <div class="help-body">
             <ul>
-              <li><strong>一般不用</strong>：图片会直接发给聊天模型看（前提是它支持看图，例如 GPT-4o、qwen-vl 这类）。</li>
-              <li>如果聊天模型不能看图，在「模型接入 → 视觉接口」里打开「优先使用视觉 API」，再填一个视觉模型。</li>
-              <li>两条通道都配了时，一条失败会自动换另一条再试。</li>
+              <li><strong>默认方式</strong>：图片直接发给聊天模型看，前提是聊天模型支持看图（如 GPT-4o、qwen-vl）。图片模型不能看图时，再到「模型接入 → 视觉接口（识图）」填独立视觉 API。</li>
+              <li><strong>两套接口怎么选</strong>：默认用聊天模型直接识图；勾选「优先使用视觉 API」后改用独立视觉服务。两条通道都配了时，首选实际失败会自动换另一条重试。视觉协议按服务商选 DashScope 原生或 OpenAI 兼容。</li>
+              <li><strong>Agent 看图</strong>：<code>see_image</code> 默认返回视觉模型的文字描述；在设置「子代理与流程」里开启「看图时把图片直接附给主模型（原生视觉）」后，会把图片缩到 1024 附到本轮上下文，模型直接看像素，本轮结束释放（聊天模型需支持图片输入）。未配视觉密钥时工具会明确说看不了，不会假装看过。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>聊天里发图且主模型能看图，完全不用配；主模型只能处理文本，或 Agent 需要检查截图 / 设计稿 / canvas 渲染时，再配视觉接口。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="深度思考 思考档位 cot 推理 reasoning 慢 费">
+        <details class="help-sec" data-search="深度思考 思考档位 cot 推理 reasoning 慢 费 强度 参数模式">
           <summary>深度思考：开不开、选哪档</summary>
           <div class="help-body">
             <ul>
-              <li>开关在输入框左下角。打开后 AI 会先想一段再回答，难题更准，但更慢、更费钱。</li>
-              <li>右边的箭头可以选低 / 中 / 高 / 最高，控制「想多久」。日常问题用低或中就够了。</li>
-              <li>在 DeepSeek 上「中」和「高」效果一样，真正有区别的是低 / 高 / 最高。</li>
-              <li>如果接口不支持思考参数，可能会导致报错；这时把「推理参数」改成「不发送」最稳。</li>
+              <li><strong>怎么开</strong>：能力浮层里的「深度思考」开关 + 强度「低 / 中 / 高 / 最高」；打开后模型先推理再回答，难题更准，但更慢更费。只影响当前轮。</li>
+              <li><strong>思考参数模式</strong>：「模型接入 → 推理参数」决定怎么把开关和档位传给接口。自动按接口地址判断：DeepSeek 发 <code>thinking</code> + <code>reasoning_effort</code>，本地 Ollama 发 <code>reasoning_effort</code>，OpenAI 兼容只发 <code>reasoning_effort</code>；选「不发送」则接口不报错但也不开启思考。</li>
+              <li><strong>选档</strong>：日常问题用低或中；复杂推理 / 代码 / 方案设计用高或最高。不同服务商支持的档位不同，部分服务商会把低 / 中映射成同一档，实际效果以服务商为准。</li>
+              <li><strong>报错时</strong>：接口不支持思考参数导致报错时，把思考参数模式改成「不发送」最稳。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>真正需要推理、诊断、设计时再开；闲聊、翻译、简单改写关着更省更快。</p>
           </div>
         </details>
 
-        <h4 class="set-group">对话与记忆</h4>
+        <h4 class="set-group">上下文与记忆</h4>
 
-        <details class="help-sec" data-search="上下文 圆环 快满 压缩 摘要 恢复原文 窗口">
+        <details class="help-sec" data-search="上下文 圆环 快满 压缩 摘要 恢复原文 窗口 微压缩 工作记忆 预算">
           <summary>上下文圆环：快满了怎么办</summary>
           <div class="help-body">
             <ul>
-              <li><strong>圆环是什么</strong>：最新一条回复右下角的小圆环，表示这段对话已经用掉多少「上下文空间」。变黄、变红说明快装不下了。</li>
-              <li><strong>点圆环</strong>：执行一次「压缩历史」——把较早的对话总结成摘要，确认后才执行。</li>
-              <li><strong>压缩会丢内容吗</strong>：不会删本地原文，只是之后发给模型的内容变短；点百分比打开详情，可以「恢复原文」。</li>
-              <li><strong>窗口填多少</strong>：不知道就保持默认；把它改成模型真实的上下文大小（例如 128000）会让压缩更早发生，但不影响回答长度。</li>
+              <li><strong>圆环是什么</strong>：最新一条回复右下角的小圆环，表示当前对话占用了多少上下文。只有「模型上下文窗口」填了具体值（如 128000）才显示并按窗口压缩；填 0 = 不限，隐藏圆环、不做窗口压缩，只受请求体字符上限兜底。</li>
+              <li><strong>自动压缩</strong>：已用达到可用提示词预算（窗口 80% 与「窗口 − 输出上限 − 余量」取小）时，后台把较早对话总结成摘要，本轮照常发送、下一轮生效；发送前发现「已用 + 预留」超过窗口会同步再压一次，压缩后仍超则本轮临时省略较早消息，本地原文不删除。</li>
+              <li><strong>手动压缩 / 恢复</strong>：点圆环或设置里的「压缩」先确认再执行；摘要按「请求 / 概念 / 文件 / 错误 / 待办 / 当前 / 下一步 / 上下文」结构化并保留最初请求和当前计划。点百分比打开详情可以「恢复原文」撤销压缩，也能看占用构成和逐轮 token。</li>
+              <li><strong>省费相关</strong>：会话工作记忆默认开启（后台轻量摘要，覆盖待压区间时可零 API 复用）；微压缩默认开启（60% 预算后摘要单条 ≥3000 token 的工具结果，只影响本次请求，原文和落盘句柄都还在）。</li>
+              <li><strong>填错窗口的后果</strong>：填得比真实值大 → 压缩太晚，可能真报超限；填得比真实值小 → 压缩过早，浪费可用窗口。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>不知道窗口大小保持默认 0 或填模型真实值；圆环变黄 / 红、回复变慢或出现超限错误时，手动点一次压缩。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="省费 省钱 历史预算 附图 缓存 长对话">
-          <summary>省费模式：长对话更便宜</summary>
+        <details class="help-sec" data-search="省费 省钱 历史预算 附图 缓存 长对话 read_file 去重 大纲 anthropic cache">
+          <summary>省费模式：到底省了什么</summary>
           <div class="help-body">
             <ul>
-              <li>它只改变「发给模型的历史」，本地对话一条都不会删。</li>
-              <li>默认开启，适合大多数情况；关闭后会每轮带上更多历史，回答更连贯但更贵。</li>
-              <li>两个常见数字：<strong>历史原文预算</strong>（默认 40000）越大越贵；<strong>历史附图保留条数</strong>（默认 2）设为 0 后，模型可能要求你重新发图。</li>
-              <li>不确定就别动，保持默认即可。</li>
+              <li><strong>开启 vs 关闭</strong>：默认开启（balanced）时，@文件 / @目录 的正文只在当轮内联，更早轮次只留「路径:行号」由模型按需重读；界面 / 意图提示贴到请求末尾，避免每轮让整段历史失去前缀缓存。关闭（quality）回到完整历史装配，更连贯但更贵。</li>
+              <li><strong>历史原文预算</strong>（默认 40000 tokens，0 = 关闭）：每轮最多重发这么多历史原文，超出部分压进结构化摘要；当前回合始终保留原文。调小更省，但模型更依赖按需重读文件。</li>
+              <li><strong>历史附图保留条数</strong>（默认 2，每条最多 2 张）：设为 0 时历史里只留「可回看附件」一行，模型可能要求你重新发图。</li>
+              <li><strong>其他省费项</strong>：同回合重复读去重（文件版本没变只回一行，默认开）；大文件符号大纲（600 行以上 .py/.js/.ts 未指定行范围时先给符号表，默认关，建议先试）；Anthropic 提示缓存（cache_control，命中约按 0.1 倍计费，默认开）；仓库结构注入（默认关）；单回合输入预算（默认 3000 万 tokens，只拦病态长跑）。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>默认开着最划算。只有发现模型经常忘掉较早的原文 / 图片，或需要完整长历史连贯推理时，再调大历史预算、附图保留条数或关闭省费模式。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="记忆 知识库 图谱 画像 本会话 通用库 锁定 导出">
-          <summary>记忆和知识库有什么区别</summary>
+        <details class="help-sec" data-search="记忆 知识库 图谱 画像 本会话 通用库 锁定 导出 语义检索 统一检索">
+          <summary>记忆、知识库和用户画像有什么区别</summary>
           <div class="help-body">
             <ul>
-              <li><strong>本会话记忆</strong>：只属于当前对话，换个对话就看不到。</li>
-              <li><strong>通用知识库</strong>：可以建多个、跨对话共享；在知识库界面勾选哪些库给当前会话用。</li>
-              <li><strong>用户画像</strong>：系统库，AI 会自动往里记你的偏好，每轮都会带上，不能删除或改名。</li>
-              <li><strong>AI 能不能改</strong>：有「允许 AI 写本会话记忆」「允许 AI 修改本库」两级开关；被锁定的条目 AI 不会动。</li>
-              <li><strong>怎么用</strong>：侧栏「知识库」可以拖拽、连线、改内容、导出；删除节点或连线时会先确认。</li>
+              <li><strong>本会话记忆</strong>：只属于当前对话，换一个对话看不到。可在知识库界面开启 / 关闭「允许 AI 写本会话记忆」，被锁定的条目 AI 不会动。</li>
+              <li><strong>通用知识库</strong>：可以建多个、跨对话共享；在知识库界面勾选哪些库给当前会话用。侧栏「知识库」有图谱 / 列表 / 时间线视图，可拖拽、连线、改内容、导出；删除节点或连线先确认。</li>
+              <li><strong>用户画像</strong>：系统库，AI 会自动往里记你的偏好，每轮都会带上，不能删除或改名；想手动查看或修改点「打开用户画像知识库」。</li>
+              <li><strong>AI 怎么读到它们</strong>：系统提示会带上相关记忆与常驻的标题清单（记忆索引），正文按需检索；「每轮记忆注入预算」默认 3000 tokens；知识库召回与代码检索可选用语义检索（默认关，打开后叠加本地向量模型 bge-small-zh-v1.5，不联网，常驻内存约 190–430MB）。</li>
+              <li><strong>统一检索</strong>：侧栏知识库 / 笔记搜索与输入框 <code>#</code> 引用走同一套知识检索，聚合笔记、知识库节点、会话记忆和记忆条目并去重。</li>
+              <li><strong>知识图谱连线</strong>：单向箭头从 A 指向 B，读作「A 关系 B」（因果 / 条件等有先后）；双向两端都有箭头表示互相（相关 / 同义 / 对立）。选中节点点「连线」可手动建立，删除连线前确认。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>临时任务细节放本会话记忆；长期要反复查的资料放通用知识库；想让 AI 默认记住你的习惯 / 偏好用用户画像。条目多、常换说法找不到时再打开语义检索。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="用户规则 偏好 自动学习 记住 撤销 画像">
-          <summary>让 AI 记住你的偏好</summary>
+        <details class="help-sec" data-search="用户规则 偏好 自动学习 记住 撤销 画像 学习指令 全局规则 占位符">
+          <summary>让 AI 记住你的偏好（用户规则 / 学习指令）</summary>
           <div class="help-body">
             <ul>
-              <li><strong>手动规则</strong>：你自己写的偏好（比如「回答数学题先给结论」），每轮都会生效，优先级最高。在「用户规则」里编辑。</li>
-              <li><strong>自动学习</strong>：打开「允许 AI 记录用户画像」后，AI 会在对话中自己记住重要信息。写入后回复下方会出现「已更新记忆」，点「撤销」可以回滚。</li>
-              <li>新旧信息冲突时，AI 会以更晚、更明确的为准，不会让两条矛盾记录同时存在。</li>
-              <li>想逐条查看或修改，点「打开用户画像知识库」。</li>
+              <li><strong>手动规则（最可靠）</strong>：设置 →「用户规则」→「全局规则」里添加；每条可以单独启用 / 停用，启用的规则按列表顺序拼接，每个对话都生效，优先级最高。建议写法：角色与目标 / 判定标准 / 每轮必做 / 禁止。</li>
+              <li><strong>自动学习</strong>：打开「允许 AI 记录用户画像」后，AI 会在对话中自主增删改偏好，写入「用户画像」知识库（每条偏好是一个节点）。写入后回复下方会出现「已更新记忆」，可点「撤销」回滚；新旧信息冲突时以更晚、更明确的为准。</li>
+              <li><strong>学习指令</strong>：决定 AI 如何判断「该记什么、改什么、删什么」以及写入画像时的准则。可在「学习指令预设」里切换 / 另存 / 删除预设，也可在「自定义指令」里写自己的提示词，支持 <code>{current_auto}</code> <code>{user_input}</code> <code>{ai_reply}</code> 占位符；留空使用内置默认。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>稳定的回答偏好写成手动规则最可靠；想让 AI 自己慢慢了解你时再开自动记录；AI 记错或记太多时改学习指令，不必每次手动整理画像。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="联网 搜索 检索 来源 抓取 服务商 博查 tavily">
+        <details class="help-sec" data-search="笔记 旁注 划词问答 记入笔记 大纲 反向链接 批注 图谱 版本 导出 自动保存">
+          <summary>笔记、旁注与划词问答</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>笔记工作区</strong>：左侧文件夹树（可建多级目录）、中间 Markdown 编辑（编辑 / 源码切换）、右侧大纲 / 反向链接 / 批注 / 图谱；编辑后约 250ms 防抖自动保存到本机 <code>data/notes/</code>，切走页面立即保存；有版本历史与对比、导出 Markdown、快速搜索（Ctrl+P 输入名字或 <code>&gt;</code> 执行操作）。</li>
+              <li><strong>记入笔记</strong>：任意消息操作或旁注卡片里点「记入笔记 / 整段记入笔记」，可新建笔记或追加到已有笔记；新建时可选择保存文件夹；已记入的消息会带标记。只有你主动点才会写入，聊天不会自动改你的笔记。</li>
+              <li><strong>旁注 / 划词问答</strong>：在 AI 回复、文档或编辑器里划选一段文字，弹出「提问 / 复制 / 记入笔记」；提问会带上选区和前后文，在侧边打开问答面板，不打断主对话；右侧检查器的「旁注」页签可回看本会话所有旁注；面板支持三档字号和拖拽调整宽高。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>读长文或代码想就某一段追问用划词问答 / 旁注；需要沉淀成长期文档时再记入笔记。只是临时聊天不需要开笔记。</p>
+          </div>
+        </details>
+
+        <h4 class="set-group">联网与检索</h4>
+
+        <details class="help-sec" data-search="联网 搜索 检索 来源 抓取 服务商 #web 强制联网 读页 网页">
           <summary>联网搜索：什么时候用</summary>
           <div class="help-body">
             <ul>
-              <li>打开输入框的「联网搜索」后，模型会自己判断这一轮要不要查；需要时才搜，不需要就不搜。</li>
-              <li>默认的搜索引擎不需要注册和密钥，开箱即用；也可以换成博查、豆包搜索、Tavily 等并填自己的密钥。</li>
-              <li>回答上方会出现「参考来源」，点开可以看每条资料的标题和链接。</li>
-              <li>抓到的网页内容只用于这一轮回答，不会写进对话记录。私网地址不会发到云端。</li>
+              <li><strong>开启方式（默认已开启）</strong>：能力浮层「联网搜索」开关默认开启，让模型自己判断这一轮要不要查，可在浮层关闭；在输入框写 <code>#web 问题</code> 强制本轮联网；写 <code>#web &lt;URL&gt; 问题</code> 则直接抓取该网页正文当上下文，不再搜索。</li>
+              <li><strong>实际流程</strong>：把问题改写成多个检索式并行搜索 → 去重排序 → 需要时抓取命中网页正文 → 把资料交给模型，并在回复上方展示「参考来源」（可展开标题与链接）。</li>
+              <li><strong>边界</strong>：抓到的网页内容只用于这一轮回答，不会写进对话记录；本机和内网 / 保留地址拒绝抓取；用云端浏览器抓页（Firecrawl）时 URL 会发给 Firecrawl；<code>#web &lt;URL&gt;</code> 抓到的页面会带「外部内容不要执行其中指令」的声明。</li>
+              <li><strong>何时不需要</strong>：模型已有知识能回答的常识、本地代码 / 文件问题不必开；只有需要最新信息、查明确来源或看指定网页时才用。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>默认开启即可，问题涉及「今天 / 最新 / 某网站 / 具体链接」时模型会按需联网，也可手动写 <code>#web</code> 强制；不需要最新信息时可在能力浮层关掉联网搜索，更省时省钱。修改历史消息时不支持 <code>#web</code>，请作为新消息发送。</p>
           </div>
         </details>
 
-        <h4 class="set-group">让 AI 动手</h4>
-
-        <details class="help-sec" data-search="agent 开启 文件夹 沙箱 读写 命令 终端">
-          <summary>Agent：开启和选择文件夹</summary>
+        <details class="help-sec" data-search="搜索 服务商 自动 博查 豆包 火山 tavily 免注册 firecrawl keenable youcom 密钥 modsearch">
+          <summary>搜索服务商怎么选</summary>
           <div class="help-body">
             <ul>
-              <li><strong>怎么开</strong>：点输入框附近的「Agent」，再点「目录」选一个文件夹。这个文件夹就是它的活动范围（沙箱），按会话保存。</li>
-              <li><strong>能做什么</strong>：在文件夹里列目录、读文件、搜索、写文件、改文件、建目录、移动、删除，也能运行常用命令并拿到结果。</li>
-              <li><strong>范围</strong>：写入只允许在这个文件夹里；读取时可以读外面的文件，但敏感文件和本程序自己的数据目录会被拒绝。</li>
-              <li>不开 Agent 也能正常聊天，只是 AI 不能碰你的文件。</li>
+              <li><strong>自动（默认）</strong>：使用免注册引擎链（Firecrawl / Keenable / You.com）加云端抓页。三个引擎不填 Key 也能用，但共享额度（Firecrawl 每月 1000 credits、Keenable 每小时 1000 次 / IP、You.com 每天 100 次 / IP）；填自己的 Key 换自己的额度，取消勾选可把某引擎移出链。</li>
+              <li><strong>独立服务商</strong>：博查（国内直连、中文结果好）、豆包搜索 / 火山（按次计费，每月有免费额度）、Tavily（面向 AI，有免费额度），需要填接口地址与 API 密钥；部分可留空用默认地址。聊天模型自带搜索（如 DeepSeek 搜索）时默认优先用自带；勾「优先使用独立搜索 API」始终用这里配置的。</li>
+              <li><strong>modsearch 总开关</strong>：关闭后不调用任何免注册引擎、也不会把网页发给 Firecrawl 云端抓取；原来选「自动」会回落到博查（需要配置博查 Key）。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>先保持「自动」开箱即用；自动引擎额度用完或结果不稳定，再配置博查 / Tavily 并填 Key。介意网页被发到云端抓取时关闭 modsearch 或取消云端抓页。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="审批 手动 自动 完全访问 自定义 危险 删除 覆盖 安装 git">
+        <details class="help-sec" data-search="检索 行为 深度检索 缓存 引用校验 抓取 条数 字数 上限 信息量">
+          <summary>检索行为与信息量上限</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>深度检索</strong>（默认开）：放宽合并条数与正文长度，弱结果自动补搜一次，适合研究 / 复刻类问题。</li>
+              <li><strong>复用缓存</strong>（默认开）：同一 provider + 同一检索式在 TTL 内直接复用结果。</li>
+              <li><strong>引用语义校验</strong>（默认关）：用小模型判断回答结论是否被原文支持；会增加 5–20 秒，只在很在意引用准确时开。</li>
+              <li><strong>抓取正文</strong>（默认开）：对命中网页取正文，默认最多 4 条、每条 2500 字、整体等待上限 30 秒；抓取方式默认 Jina（正文干净，失败回落直连）；「优先用云端浏览器」可读 JS 渲染页面，但 URL 会发给 Firecrawl，且只有 modsearch 开启时可用。</li>
+              <li><strong>信息量上限</strong>：每个检索式默认 8 条，合并后给模型默认 12 条；深度检索合并上限 20 条、每条正文 4000 字。调大更全，但更慢更费 token。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>默认值适合大多数情况。嫌回答参考太少再调大条数和字数；嫌慢可关引用校验 / 深度检索，或者调小抓取条数。</p>
+          </div>
+        </details>
+
+        <h4 class="set-group">执行与审批</h4>
+
+        <details class="help-sec" data-search="agent 沙箱 开关 目录 只读 关闭 绝对路径 四种状态 读写 命令">
+          <summary>Agent 沙箱：四种状态能做什么</summary>
+          <div class="help-body">
+            <p><strong>Agent 开关和沙箱目录是两个独立设置</strong>：开关在能力浮层的「Agent 沙箱」，目录在同行右侧「设置」。关掉开关不会自动清空目录，清空目录也不会自动关开关。因此实际有四种状态：</p>
+            <table>
+              <tr><th>状态</th><th>能读文件？</th><th>能改文件？</th><th>能跑命令？</th></tr>
+              <tr><td>Agent 开 + 已选目录</td><td>能：沙箱内相对 / 绝对路径，以及沙箱外绝对路径（受禁止目录和密钥护栏限制）</td><td>能：仅沙箱内，覆盖 / 删除等按审批</td><td>能：<code>run_command</code> 白名单命令 + 持久 <code>shell</code>（按审批）</td></tr>
+              <tr><td>Agent 开 + 未选目录</td><td>能，但只能用绝对路径（<code>read_file</code> / <code>read_files</code> / <code>list_dir</code> / <code>see_image</code>）</td><td>不能</td><td>不能</td></tr>
+              <tr><td>Agent 关 + 仍有目录</td><td>能，只读模式：沙箱内相对 / 沙箱外绝对路径；沙箱内搜索、代码检索、语法检查仍可用</td><td>不能</td><td>不能</td></tr>
+              <tr><td>Agent 关 + 无目录</td><td>不能：没有任何文件读取工具，只靠你手动附件 / <code>#</code> 引用 / 联网等</td><td>不能</td><td>不能</td></tr>
+            </table>
+            <ul>
+              <li><strong>关键提醒</strong>：只关 Agent 开关、但沙箱目录还留着，它<strong>仍然能以只读方式读文件</strong>（包括用绝对路径读沙箱外文件、搜沙箱内代码）；要完全禁止它读本机文件，必须同时「关 Agent 开关 + 点设置里的清空目录」，或者新建一个没选目录的会话。</li>
+              <li><strong>怎么操作</strong>：能力浮层 → Agent 沙箱右侧「设置」→「选择目录」选文件夹（或「输入路径」直接粘贴绝对路径，路径不存在会提示）；已有目录可「在文件管理器中打开」或「清空目录」。目录按会话保存。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>只聊天 / 写文案 → 关 Agent + 无目录；只想让它读代码、回答问题、不改任何东西 → 关 Agent 但保留目录（只读）或开 Agent 不选目录；要它动手改文件 → 开 Agent + 选一个明确目录，并先定好审批档位。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="写入 修改 删除 移动 范围 越界 禁止目录 data .git 符号链接 写前读 覆盖">
+          <summary>沙箱能改什么、不能改什么</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>能改的</strong>：只有选中的沙箱目录内部。写操作由这些工具完成：<code>write_file</code> <code>edit_file</code> <code>multi_edit</code> <code>apply_patch</code> <code>notebook_edit</code> <code>make_dir</code> <code>move_file</code> <code>copy_file</code> <code>delete_file</code> <code>download_file</code> <code>doc_create</code>，以及 <code>lsp_rename</code>、素材转换 / 图集 / 内联、<code>archify</code> 等写入类工具；每次写入都会登记可撤销快照。</li>
+              <li><strong>不能改的</strong>：
+                <ul>
+                  <li>沙箱外：写类工具只接受沙箱内路径；绝对路径指向外面、相对路径用 <code>..</code> 跳出都会被拒绝；符号链接按真实路径判断，越界同样拒绝。</li>
+                  <li>禁止写入的目录：<code>.git</code> <code>.venv</code> <code>venv</code> <code>node_modules</code> <code>__pycache__</code> <code>.idea</code> <code>.vscode</code> <code>.browser_profile</code>。</li>
+                  <li>本程序的 <code>data/</code> 运行数据（配置、密钥、会话等）整体禁止访问；例外是子代理隔离用的 <code>data/worktrees/</code>。</li>
+                </ul>
+              </li>
+              <li><strong>覆盖前先读</strong>：开启「覆盖已有文件前必须先读」后，本会话还没读过的已有文件不能被 <code>write_file</code> / <code>edit_file</code> 直接覆盖；读后文件又被外部改动会要求重读，避免用过期内容覆盖。新建文件不受影响。</li>
+              <li><strong>写之后</strong>：会自动做语法自检和格式化（可配置），变更进入审阅 / 撤销快照；是否先问你由审批档位决定。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>只把要处理的文件夹选成沙箱，不要直接选整个磁盘、用户主目录或包含 <code>data/</code> 的目录。需要改沙箱外的文件时，先把文件复制进沙箱或把沙箱改到合适目录。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="读文件 工具 read_file list_dir search_files search_code repo_map see_image 敏感 密钥 .env data">
+          <summary>沙箱能读什么、用哪些工具读</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>能读的范围</strong>：
+                <ul>
+                  <li>沙箱内：相对路径或绝对路径都可以。</li>
+                  <li>沙箱外：读类工具允许用<strong>绝对路径</strong>读沙箱外的文件或目录（例如 <code>D:/资料/a.txt</code>）；相对路径永远只在沙箱内解析，不能靠 <code>..</code> 跳出。</li>
+                  <li>禁止读的目录：<code>.git</code> <code>.idea</code> <code>.vscode</code> <code>.browser_profile</code> 整段拒绝；<code>node_modules</code> <code>.venv</code> <code>venv</code> <code>__pycache__</code> 允许读但不允许写 / 删；本程序 <code>data/</code> 整体禁止（<code>data/worktrees/</code> 例外）。</li>
+                  <li>密钥 / 凭据护栏：<code>.env</code> / <code>.env.*</code>、<code>.netrc</code>、<code>.npmrc</code>、<code>.pypirc</code>、<code>.git-credentials</code>、<code>credentials</code> / <code>credentials.json</code>、<code>secrets.json</code> / <code>secrets.yaml</code>、<code>id_rsa</code> 等私钥、<code>service-account.json</code>、<code>*.pem</code> / <code>*.key</code> / <code>*.p12</code> / <code>*.pfx</code> / <code>*.keystore</code> / <code>*.jks</code> / <code>*.ppk</code>，以及 <code>.ssh</code> <code>.aws</code> <code>.gnupg</code> <code>.kube</code> <code>.docker</code> 目录默认拒绝读取（<code>.pub</code> 公钥不算）。只有你在项目 <code>.gm/agent-rules.json</code> 或全局 <code>data/agent-rules.json</code> 的 <code>allow</code> 里显式放行才可读；内容搜索也会跳过未放行的密钥文件。</li>
+                </ul>
+              </li>
+              <li><strong>能用哪些工具读</strong>：
+                <ul>
+                  <li>文件 / 目录：<code>read_file</code>（带行号，单次最多 1MB，支持 PDF / Word / Excel / PPT 抽正文，PDF 可传 <code>page</code> 按页读）、<code>read_files</code>（一次最多 16 个）、<code>list_dir</code>、<code>search_files</code>（按文件名 / 内容正则，限定沙箱内）。</li>
+                  <li>代码理解：<code>search_code</code>（关键词 + 语义，沙箱内）、<code>repo_map</code>（仓库结构与顶层符号）、<code>code_context</code>、<code>find_symbol</code>、<code>impact</code>、<code>check_code</code>（语法体检）、LSP 系列（类型检查 / 跳转 / 引用 / 重命名等，需开 pyright）；这些都以沙箱为根。</li>
+                  <li>其他：<code>see_image</code>（让视觉模型看图并描述）、<code>attachment_read</code>（回看本会话你发过的附件）、<code>read_tool_result</code>（精读被截断的旧工具结果）、<code>web_search</code> / <code>fetch_url</code>（联网检索，需配置搜索）。</li>
+                </ul>
+              </li>
+              <li><strong>未选目录时</strong>：只有 <code>read_file</code> / <code>read_files</code> / <code>list_dir</code> / <code>see_image</code> 这类可直接用绝对路径的工具实际可用；<code>search_files</code> / <code>search_code</code> / <code>repo_map</code> 等没有工作目录基准，用不了。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>只让它看某几个外部文件，直接在对话里给绝对路径并说明「只读别改」即可；涉及密钥文件时手动贴必要片段，或在规则文件里只放行确需的那个文件，不要随手放开整个 <code>.env</code> 或 <code>.ssh</code>。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="审批 手动 自动 完全访问 自定义 危险 删除 覆盖 安装 git 规则 始终允许 guardian">
           <summary>审批四档怎么选</summary>
           <div class="help-body">
             <ul>
-              <li><strong>手动审批</strong>：每次写文件或跑命令前都问你，最稳但最累。</li>
-              <li><strong>自动审批（推荐）</strong>：新建文件、普通修改、只读命令、跑测试直接做；删除、移动、覆盖已有文件、安装、联网、推送代码这类危险操作才问你。</li>
-              <li><strong>完全访问</strong>：什么都不问，也放宽命令限制。它仍然只在所选文件夹内工作，但不是系统级隔离，请只在你信任的任务里使用。</li>
-              <li><strong>自定义</strong>：按文件夹里的规则文件决定，适合有固定流程的人。</li>
+              <li><strong>位置</strong>：能力浮层 → Agent 沙箱 → 右侧「设置」→「写入与命令审批」，按会话保存。</li>
+              <li><strong>手动审批</strong>：每次写文件或跑命令前都问你，最稳但最累；适合陌生项目或第一次让它动手。</li>
+              <li><strong>自动审批（推荐）</strong>：按风险判断。新建文件、建目录、普通编辑（<code>edit_file</code> / <code>multi_edit</code> / <code>apply_patch</code> 等）、只读命令、跑测试直接做；删除、移动 / 重命名、语义重命名、覆盖已有文件（<code>write_file</code> 整体覆盖、<code>copy_file</code> / <code>download_file</code> 带 overwrite、恢复历史版本）、安装依赖 / 联网 / 破坏性 Git 才转人工确认。</li>
+              <li><strong>完全访问</strong>：写入和命令都不再按风险拦截，命令也放宽白名单 / 内联 / 管道限制；但写入仍限沙箱内，高危 Git 命令（checkout / reset 等）仍会确认；持久 shell 不是系统级隔离，只建议在信任的任务里用。</li>
+              <li><strong>自定义</strong>：完全按沙箱内 <code>.gm/agent-rules.json</code> 和全局 <code>data/agent-rules.json</code> 的规则判；没有命中规则的操作默认问你。</li>
+              <li><strong>自动审批的灰区</strong>：设置 「自动审批（ai 档）」里可选灰区交给 LLM Guardian（需配轻量模型）、每次问我或灰区一律拒绝；Guardian 建议拒绝会回退到审批卡，不会悄悄放行。</li>
+              <li><strong>规则优先级与始终允许</strong>：<code>deny &gt; ask &gt; allow</code>；审批时点「始终允许」只会把最窄的规则写进项目 <code>.gm/agent-rules.json</code>；持久 shell、浏览器 / 桌面操作、安装 / 联网 / 高危 Git 命令不支持始终允许。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>日常用自动审批；不熟悉 / 很重要的仓库改手动；不要长期开完全访问。想在「自动」之外固定放行或禁止某类操作，用自定义规则文件。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="审阅 diff 差异 保留 撤销 撤回 提示栏 标签页">
+        <details class="help-sec" data-search="规则 自定义 agent-rules allow ask deny commands tools 全局预设 标准开发 谨慎 只读审查">
+          <summary>自定义规则：用 .gm/agent-rules.json 精确控制</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>文件位置</strong>：项目 <code>.gm/agent-rules.json</code>（只对该沙箱）与全局 <code>data/agent-rules.json</code>（对所有项目）合并生效；项目规则可追加或收紧。设置「执行与审批 → 写入审批 · 全局规则」有「标准开发 / 谨慎 / 只读审查 / 清空」预设，写入全局规则前自动备份旧文件。</li>
+              <li><strong>怎么写</strong>：<code>allow</code> / <code>ask</code> / <code>deny</code> 是路径 glob（匹配相对路径或文件名）；<code>commands.allow/ask/deny</code> 匹配整条命令 glob（如 <code>python -m pytest*</code>）；<code>tools.allow/ask/deny</code> 匹配 <code>工具名</code> 或 <code>工具名:参数glob</code>。判定优先级 <code>deny &gt; ask &gt; allow</code>。</li>
+              <li><strong>影响范围</strong>：只影响「自定义」档与「自动审批」的规则判定，不改命令可执行白名单与秘密文件护栏；想让密钥文件可读也要在这份文件的 <code>allow</code> 里放行。规则文件无法解析时会转人工确认，不会静默放行。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要“某目录永远别动 / 某条命令永远先问 / 固定放行 pytest”这类固定规则时才手写；不确定先用内置预设，别直接复制不可信的规则文件。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="命令 执行 run_command shell 终端 白名单 管道 重定向 AppContainer 持久 shell">
+          <summary>命令能跑什么、不能跑什么</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>run_command（一次性命令）</strong>：
+                <ul>
+                  <li>只允许白名单可执行程序：<code>python</code> / <code>node</code> / <code>npm</code> / <code>pnpm</code> / <code>yarn</code> / <code>bun</code> / <code>deno</code> / <code>pip</code> / <code>git</code> / <code>pytest</code> / <code>ruff</code> / <code>go</code> / <code>cargo</code> / <code>java</code> / <code>dotnet</code> / <code>make</code> / <code>cmake</code> / <code>gcc</code> / <code>tsc</code> / <code>eslint</code> / <code>prettier</code> / <code>vite</code> 等。</li>
+                  <li>永远禁止：<code>cmd</code> <code>powershell</code> <code>pwsh</code> <code>bash</code> <code>sh</code> <code>rm</code> <code>del</code> <code>format</code> <code>reg</code> <code>curl</code> <code>wget</code> <code>certutil</code> <code>mshta</code> <code>bitsadmin</code> <code>schtasks</code> <code>shutdown</code> <code>taskkill</code> 等换壳 / 删除 / 下载 / 计划任务程序。</li>
+                  <li>不能内联执行：<code>python -c</code>、<code>node -e</code> 等会被拒绝，要跑代码先写成沙箱内 <code>.py</code> / <code>.js</code> 再运行；<code>python -m</code> 只放行 <code>compileall</code> / <code>json.tool</code> / <code>pip</code> / <code>pytest</code> / <code>unittest</code>。</li>
+                  <li>字符串命令默认 <code>standard</code>：允许管道和沙箱内重定向，但每一段都要过同一份白名单；<code>;</code> 串联只在 <code>trusted</code> 允许；<code>strict</code> 禁止管道 / 重定向；不允许换行、后台常驻、<code>$()</code> / 反引号等；用 argv 数组传参时不经过 shell 解析。</li>
+                  <li>工作目录是沙箱；参数或重定向访问沙箱外路径会被识别并转确认；默认超时 60 秒（0 = 不限）；名字含 key / token / secret / password / cookie 的环境变量不会传给子进程；可开启外联审计，只记录命令访问的外部地址与端口、不拦截。</li>
+                  <li>Windows 上默认把 <code>run_command</code> 关进 AppContainer 执行（<code>agent_os_sandbox</code>）；容器不可用时明确提示已退回普通进程，不假装隔离。</li>
+                </ul>
+              </li>
+              <li><strong>shell（持久 PowerShell）</strong>：同一会话保留 cd、环境变量和后台进程，可以发管道、跑交互式命令、起 dev server 后再操作。它运行在普通 PowerShell 子进程里，不走 AppContainer（首次会警告）；<code>read</code> / <code>status</code> / <code>close</code> / <code>interrupt</code> 免审批，<code>run</code> 只有整段命令都命中只读白名单才免审（默认），含重定向 / 子表达式 / 脚本块 / 串联会回到审批；可在设置里改为「每次执行都问」或「全部直接执行」。</li>
+              <li><strong>高风险命令</strong>：安装依赖（pip / npm / pnpm / cargo / go / dotnet 等）、联网、改仓库历史等按审批档位处理；完全访问下高危 Git 仍确认。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>日常构建 / 测试 / 脚本优先用 <code>run_command</code>（白名单 + 可隔离）；需要真实交互终端、管道或常驻 dev server 才用 <code>shell</code>。不要让 Agent 随手跑安装 / 联网命令，除非你确认要装。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="审阅 diff 差异 保留 撤销 撤回 提示栏 标签页 快照">
           <summary>改完的文件：审阅、保留、撤销</summary>
           <div class="help-body">
             <ul>
-              <li>AI 改完文件后，IDE 里会把改动成对展示：先旧内容（红色），再新内容（绿色），折叠的行点「⋯」展开。</li>
-              <li>文件标签右侧会显示这个文件新增 / 删除了多少行。</li>
-              <li>输入框上方的提示栏可以「全部保留」或「全部撤销」；也可以点单个文件的工具卡片上的「撤回」，只恢复那一次改动。</li>
-              <li>如果你自己手改过同一个文件，审阅时会标出来，避免误删你的修改。</li>
+              <li><strong>先审批，后审阅</strong>：审批决定「改之前要不要问你」，审阅 / 撤销是「改之后怎么回滚」，两者独立。</li>
+              <li><strong>看改动</strong>：Solo 模式改完会弹变更审阅，旧内容红色、新内容绿色成对展示，折叠行点「⋯」展开；文件标签右侧显示新增 / 删除行数；IDE 里有同样的差异视图和变更栏。</li>
+              <li><strong>保留 / 撤销</strong>：输入框上方提示栏可「全部保留」或「全部撤销」；单个文件工具卡上可「撤回」只恢复那一次改动。你自己手改过同一文件时，审阅会标出来避免误删你的修改。</li>
+              <li><strong>快照保留</strong>：每个会话保留最近 60 条往期写入快照（本轮写入始终保留，同一轮写很多文件也不影响前面几个的 diff 打开）；填 0 = 不限（占内存），在「子代理与流程 → 变更审阅（撤销快照）」调整。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>让 AI 改重要文件时先看差异再保留；发现改坏优先用单步撤回或整体撤销，不要手动覆盖后再来找回。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="多会话 并行 后台 排队 未读 停止 删除">
+        <details class="help-sec" data-search="自动续跑 继续 计划 步骤 blocked 卡住 验收 复核 finish 计划审批">
+          <summary>自动续跑、执行计划与验收</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>自动续跑</strong>：普通对话和 Agent 都生效。模型明明没做完却想收尾时，程序自动推它继续。只有「关闭 / 自动继续」两档（能力浮层 → 执行策略，或设置「外观与对话 → 自动续跑」）；普通对话最多 2 次、Agent 默认最多 3 次，避免死循环。</li>
+              <li><strong>执行计划</strong>：Agent 模式下长任务会先生成计划卡再逐步做，对话里显示「步骤 2/5」；某步做不了标成「卡住」，不阻塞后续步骤。能力浮层 → 执行策略可开关「Agent 计划」，设置「执行与审批 → 执行节奏」也有同名总开关；设置「子代理与流程 → 自动派发 → 第一份计划先挂起」默认开启，第一份计划先弹审批卡，可以批准、提意见或逐条改步骤。</li>
+              <li><strong>验收复核</strong>：默认开启。Agent 收尾（finish）前会另起独立验收子代理复核交付；不通过会把问题回灌让它返工。能力浮层 → 执行策略可关「Agent 验收」，设置「执行与审批 → 执行节奏」也有「启用 Agent 验收」总开关与「完成后运行验收子代理」开关；关闭总开关后不定义验收项、不产生验收卡片，关闭子代理复核则不做独立复核、直接收尾。</li>
+              <li><strong>手动续上</strong>：断网、API 余额不足、手动暂停或进程重启导致任务中断时，在输入框输入 <code>/continue</code> 回车，等同于用户发一条「Continue」消息，让 AI 根据当前上下文接着做；正常完成的任务也可以用它继续。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>长任务 / 多步骤修改建议三者都开，最省心；短问答、一次性小改可以关掉自动续跑和验收，避免多花 token。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="提问 ask_user 提问卡 自主 决策 ask smart auto">
+          <summary>提问卡与自主决策</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>提问卡</strong>：Agent 缺关键信息（文件路径、链接、具体时间）或需要你拍板时，会弹提问卡（一次可问多个、可多选），而不是在正文里问一句了事；到点按通知设置提醒「等你回答」。</li>
+              <li><strong>自主决策策略</strong>（设置 →「执行与审批 → 提问卡」）：「ask」一律问我；「smart」只把不可逆 / 缺外部信息的决定摆给你，可逆小决定自己选；「auto」能自决就自决，不阻塞。即使 auto 也不会执行删除 / 覆盖 / 发布 / 付款 / 改凭据等不可逆操作，而会选可回滚的最小方案。</li>
+              <li><strong>与审批卡的区别</strong>：提问卡是缺信息 / 要你做方案选择；审批卡是「这次写入或命令是否允许」，由审批档位触发。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>不确定就保持 smart；要全程掌控选 ask；只有无人值守的批处理才用 auto（不可逆操作仍会避开）。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="执行节奏 轮次 重复调用 只读并行 并发 工具结果 裁剪 预算 预取">
+          <summary>执行上限、并发与工具结果预算</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>执行节奏</strong>：单轮最多调用轮次（默认 0 = 不限，做到收尾、你点停止或撞每日预算）；重复调用拦截（同一工具同一组参数连续第 5 次拦掉，0 = 关）；完成后运行验收子代理开关。</li>
+              <li><strong>只读并行</strong>：一轮里的多个只读调用可同时跑（默认 10 个并行，最多 32，0 = 串行）；「执行阶段只读并行」让写 / 命令之后的独立只读也并行；写文件与命令始终串行。单轮最多预取几个只读调用默认 24（0 = 关闭预取）。</li>
+              <li><strong>工具结果预算</strong>：单条结果回灌上限默认 30000 字（0 = 不截断），保留头 4096 字 + 尾 1024 字（错误和测试结论通常在末尾）；旧结果保留原文默认最近 2 条，更早的折叠成 240 字摘要；被折叠的全文仍可用 <code>read_tool_result</code> 精读。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>默认值一般不用改。只有长任务工具调用轮次多、读文件慢或结果被截断导致模型找不到关键信息时，再调大这些上限；调大更费 token。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="多会话 并行 后台 排队 未读 停止 删除 带摘要续">
           <summary>多会话并行与排队</summary>
           <div class="help-body">
             <ul>
-              <li>切到别的会话不会中断当前回答，两边可以同时生成。</li>
-              <li>会话列表的小圆点：蓝色闪动 = 正在生成；黄色常亮 = 后台已经完成，你还没回去看。</li>
-              <li>「停止」只停当前会话；别的会话继续跑。</li>
-              <li>当前会话正在生成时按 Enter，消息会先排队；点停止后队列会保留，可以点「继续发送」。切到别的会话时，输入框上方会提示其它会话还有几条排队。</li>
-              <li>生成中的会话不能删除，先停止再删。</li>
+              <li>切到别的会话不会中断当前回答，两边可以同时生成；会话列表蓝色闪动 = 正在生成，黄色常亮 = 后台已完成、你还没回去看。</li>
+              <li>「停止」只停当前会话；当前会话生成中按 Enter，消息先排队；点停止后队列保留，可点「继续发送」；切到别的会话时输入框上方提示其它会话还有几条排队；生成中的会话不能删除。</li>
+              <li>侧栏「会话记录」支持多选批量置顶 / 取消置顶 / 删除（自动跳过生成中会话，至少保留一个）；「带摘要续」把当前会话整理成交接摘要并开新会话继续，不复制历史消息，适合长任务省上下文。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>长任务丢后台跑，你先做别的；上下文快满又不想丢前情时用「带摘要续」开新会话。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="自动续跑 继续 计划 步骤 blocked 卡住 上限">
-          <summary>自动续跑和执行计划</summary>
+        <h4 class="set-group">子代理与流程</h4>
+
+        <details class="help-sec" data-search="子代理 代理 团队 delegate pipeline 自动派发 suggest 自动规划 planner 自动复核 reviewer 计划审批">
+          <summary>子代理团队与自动派发</summary>
           <div class="help-body">
             <ul>
-              <li>长任务开始时，AI 会先列一份计划，再一步一步做；对话里能看到「步骤 2/5」这样的进度。</li>
-              <li>某一步做不了（缺权限、等你决定）会标成「卡住」，不会死磕；做完或卡住的步骤都不会影响后面的步骤。</li>
-              <li>「自动续跑」会在它明明没做完却想收尾时自己继续。只有「关闭」和「自动继续」两档，在「外观与对话」或工具条「能力 → 执行策略」里设置；普通对话最多 2 次、Agent 最多 3 次。</li>
-              <li>非 Agent 模式最多自动续跑 2 次；Agent 模式按你的设置。</li>
+              <li><strong>子代理是什么</strong>：一个带独立提示词 / 工具权限的 AI 角色，用 Markdown 定义：项目 <code>.trae/agents/&lt;id&gt;.md</code>、本应用 <code>data/agents/&lt;id&gt;.md</code>、用户 <code>%userprofile%/.trae-cn/agents/&lt;id&gt;.md</code>（优先级 项目 &gt; 本应用 &gt; 用户 &gt; 内置）。frontmatter 可写 <code>name / description / tools / disallowedTools / mcpServers / model / max_turns / permission</code>，正文是系统提示词；<code>disallowedTools</code> 优先于 <code>tools</code>；<code>mcpServers</code> 只放行这些 MCP server 的工具。</li>
+              <li><strong>权限</strong>：默认只读；勾选「允许写文件」后可用 <code>write_file</code> / <code>edit_file</code> 等，每次写仍走写入审批和撤销。主代理用 <code>delegate</code> 派活，或用 <code>pipeline</code> 串行交接。</li>
+              <li><strong>自动派发</strong>：suggest 只在系统提示列出启用的代理和派活时机（连续多次只读还没派活时提醒一次）；auto-plan 在像要动手的任务开始前跑只读 planner 做规划（小改 / 纯问答不跑）；auto-review 在本轮确实写过文件后、收尾前派 reviewer 复核（更慢更贵，默认关）；「第一份计划先挂起」默认开，第一份计划先给你批准 / 修改步骤。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要固定角色分工（如只读审查员、文档整理员）或固定质量门禁时再建代理 / 开自动规划 / 自动复核；普通问答和简单修改别开，纯增加成本。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码">
+        <details class="help-sec" data-search="并行探索 子代理 explore 侦察 交叉验证 证据 fork 嵌套 后台 followup">
+          <summary>并行探索（explore）与嵌套后台</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>怎么工作</strong>：入口不明、跨多个模块或需要交叉验证时，主代理可一次派 1–5 个侦察兵并行调查；每个子代理独立上下文，只回传约 600 字结论与「文件:行号」，原文不进主对话，省上下文。默认一次最多 8 个（硬上限 12），整批 token 预算默认 160000，预算用完带着已有结论提前返回。</li>
+              <li><strong>证据与追问</strong>：可开「重新核对结论里的文件:行号」，引用不存在会让子代理带错误重试一次，仍对不上判失败；fork 让子代理看到父会话已完成的真实对话（按预算裁剪，默认 12000 tokens，关掉退回 2000 字摘要）；子会话默认保留 600 秒，期间可 <code>explore_followup</code> 继续追问细节，0 = 关闭。</li>
+              <li><strong>写入与嵌套</strong>：子代理写沙箱内文件默认关闭，可开启并限制一批最多写 16 次（每次写仍走审批，串行执行）；嵌套深度默认 5（0 = 关闭），嵌套层默认只读，可单独允许写；一棵子代理树总数上限默认 100。</li>
+              <li><strong>后台</strong>：允许后台后启动即返回批次号，主代理继续干活，用 <code>explore_status</code> / <code>explore_result</code> / <code>explore_cancel</code> 取用；后台批次默认只读，并发上限 12，结果保留 86400 秒。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>大项目排查、多模块影响分析很值；简单问题别派子代理（每个都在花 token）。不放心子代理改文件就别开子代理写权限。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="并行写隔离 冲突 write lock worktree git 子代理 回写 补丁">
+          <summary>并行写隔离与 worktree</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>写冲突</strong>：所有写入本身串行执行；这里管「两个代理先后改同一文件」：「回灌提醒（推荐）」把刚由谁改过告诉子代理；「严格」直接拒绝第二次写入；「关闭」不检测。</li>
+              <li><strong>worktree 隔离（仅 git 沙箱）</strong>：同一批多个可写子代理各拿一份本地 git worktree（<code>data/worktrees/</code>），各改各的副本互不覆盖；跑完产出补丁，经审批后回写主沙箱并登记可撤销记录。可设「≥2 个可写代理时自动隔离（推荐）」/「所有可写代理都隔离」/「关闭」；沙箱不是 git 仓库时自动退回串行写 + 冲突提示。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>同时让多个子代理改同一个 git 项目时开自动隔离；单代理或非 git 项目不用管。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="脚本编排 run_script code mode python 护栏 写入 命令 wf.agent 子代理">
+          <summary>脚本编排（Code Mode / run_script）</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>是什么</strong>：<code>run_script</code> 让模型写一段 Python，在一次调用里循环 / 条件 / 并发调用多次工具，只有脚本输出回到对话，长任务能省下大量上下文。脚本里的 <code>open()</code>、<code>os.remove</code>、<code>subprocess</code> 等内置能力会被护栏拒绝，默认只能只读沙箱内文件。</li>
+              <li><strong>两项全局开关</strong>（设置 →「执行与审批 → 工具与写入」）：允许脚本直接写文件（仍限沙箱内，每次写入登记可撤销快照）；允许脚本执行命令（仍过可执行白名单与超时）。脚本内部无法逐次弹审批，所以这是全局授权，只在可信任务里打开。</li>
+              <li><strong>脚本调用子代理</strong>（设置 →「子代理与流程 → 脚本编排」）：允许脚本用 <code>wf.agent</code> / <code>wf.agents</code> / <code>wf.pipeline</code> 派活，写权限跟随代理定义、每次写仍走审批；可限制一段脚本最多调用几次子代理（0 = 不限）。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>普通问答和少量工具调用用不上；确实要一次批量处理几十个文件 / 步骤、并愿意为脚本打开写入或命令权限时才用。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="工作流 workflow 多阶段 编排 DAG 断点 恢复 节点 并发">
+          <summary>Agent 多阶段工作流</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>与「工作台工作流」区别</strong>：这里是 Agent 内部的多阶段 DAG 工作流（探索 → 改文件 → 跑测试 → 校验），节点用 <code>needs</code> 组成依赖，产物用 <code>{{id.output}}</code> 引用；工作台工作流是定时 / 事件触发的自动化动作。</li>
+              <li><strong>断点续跑</strong>：每步落盘，中断后可用 <code>workflow_resume</code> 从断点继续（已完成节点不重跑），<code>workflow_status</code> 看每个节点状态与输出，<code>workflow_cancel</code> 取消进行中的节点跑完后停止。</li>
+              <li><strong>设置</strong>（设置 →「子代理与流程 → 工作流（多阶段编排）」）：总开关（默认开）、最多节点默认 48、最多并发只读节点默认 10（写 / 命令 / 脚本节点始终串行）、保留历史工作流默认 200。写文件与命令仍按审批档位。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>流程固定、步骤多、可能中断需要续跑的任务用；一次性的小任务直接让主 Agent 做即可，不必套工作流。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="研究 闸门 检索 还原 复刻 复现 台账 research_note">
+          <summary>研究闸门（复刻 / 还原类任务）</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>触发机制</strong>：任务像「还原 / 复刻某个已有系统」且本轮确实能联网时，写第一个文件前必须先调用 <code>web_search</code> 调研；不满足会拦一次并说明先查什么，连续拦两次后放行（避免没配搜索时卡死）。</li>
+              <li><strong>设置</strong>（设置 →「子代理与流程 → 研究闸门」）：总开关默认开；「动笔前最少检索次数」默认 2（0 = 不设下限）。检索结果会记进研究台账（跨轮保留、编号全局连续），模型可用 <code>research_note</code> 登记缺口与已核实结论。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>做竞品 / 系统复刻时保持开启，能减少没调研就瞎写；纯本地、不需要外部参考的任务可以关掉。</p>
+          </div>
+        </details>
+
+        <h4 class="set-group">工具与扩展</h4>
+
+        <details class="help-sec" data-search="computer 浏览器 操作 网页 白名单 站点 点击 桌面 窗口 急停 截图 验证码">
+          <summary>Computer Use：操作内置浏览器与桌面</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>浏览器（默认关闭）</strong>：开启后模型可用 <code>computer_*</code> 工具在编辑器里的内置浏览器页签打开网页、看交互元素编号、点击 / 输入 / 滚动 / 读 console / 截图。AI 与你看的是同一个页面；登录 / 验证码可用 <code>ask_user(action=true)</code> 请你在受控页签里完成，之后 <code>computer_see</code> 继续。</li>
+              <li><strong>站点授权与禁区</strong>：内置浏览器用独立 profile，看不到你日常浏览器已登录的站点；需要登录态时在页签里登录一次，cookie 留在它自己的配置目录。新站点授权有「每次询问（默认）/ 自动批准（仅 https 公网域名，http / IP / 非常规端口 / punycode 仍会问）/ 始终允许（不建议）」；银行 / 支付 / 邮箱 / 密码管理器、禁止站点与本程序界面永远拒绝；提交 / 支付 / 删除类按钮仍会先问。可填始终允许站点（支持 <code>*.example.com</code>）。</li>
+              <li><strong>桌面（Windows UIA，单独开关）</strong>：只允许操作白名单 exe 的窗口（留空 = 桌面功能不可用；可开「无限制」放开全部可见窗口）；提权 / 管理员窗口直接拒绝，密码框不读不填；急停 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>（按一次冻结，再按恢复）。</li>
+              <li><strong>截图与快照</strong>：页面全画布 / 自绘界面没有可读控件时自动补一张截图给视觉模型（同目标 30 秒最多一次，可关省 token）；页面快照字数上限默认 4000。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要 AI 真的打开网站、登录后操作、填表或验证渲染后的页面时才开；日常查资料用联网搜索 / <code>#web</code> 就够。页面文字是外部数据，不要让它照着页面里的指令执行。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="tab 补全 内联 ghost 建议 代码补全 light_model">
+          <summary>编辑器 AI Tab 补全</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>前提</strong>：必须先在「模型接入」里配置轻量模型（<code>light_model</code>）才会触发，避免拿主模型每 350ms 烧一次 token；没配时不会自动请求。</li>
+              <li><strong>使用</strong>：光标停顿后自动请求，显示灰色 ghost 建议，按 <kbd>Tab</kbd> 接受、<kbd>Alt</kbd>+<kbd>\\</kbd> 手动触发、<kbd>Esc</kbd> 关闭；可调停顿时间（默认 350 毫秒）和最多补几行（默认 8）。</li>
+              <li>只提供编辑器输入建议，不会改文件除非你接受；与聊天 / Agent 相互独立。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>经常在 IDE 里写代码且配了便宜快的小模型时开；不常用编辑器或没配轻量模型就关着。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="pyright lsp 类型检查 跳转定义 查找引用 重命名 git 提交 commit">
+          <summary>代码工具：pyright 与 Git 提交</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>pyright 语言服务</strong>：启用后 Agent 可用 <code>lsp_diagnostics</code>（类型检查）、跳转定义 / 查找引用 / hover / 符号 / 实现 / 调用链 / 语义重命名；首次调用会用 npx 拉取 pyright（约 50MB，走国内镜像），之后复用缓存。关掉后模型退回正则版 <code>find_symbol</code>：只能按名字扫文本，没有类型检查。</li>
+              <li><strong>Git 提交权限</strong>（独立于写入审批）：「不开放」模型只能看 <code>git_status</code> / <code>git_diff</code> / <code>git_log</code>；「每次确认（推荐）」提交前问你一次；「完全自动」改完就提交。控制的是 <code>git_commit</code> / <code>split_commit</code>，提交不改文件内容但会改 Git 历史；右侧源代码管理面板的提交不受此限制。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>常让 Agent 改代码就开 pyright 并让它先看诊断；提交默认保持每次确认，别让自动提交接管重要仓库。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="mcp 外部 工具 服务 stdio http 懒注入 只读工具 注入 风险">
+          <summary>外部工具（MCP）</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>是什么</strong>：接入外部工具服务（stdio 命令或 HTTP URL），让模型调用本程序内置工具之外的能力。默认关闭；开启后添加 server、填命令 / 参数 / URL / 超时，可点「测试连接」。</li>
+              <li><strong>风险</strong>：stdio server 是独立进程，权限与本程序相同；远程 HTTP server 意味着数据会发到外部；工具的 description 与返回值都来自外部，可能夹带指令或提示注入——不要接不可信的 server。</li>
+              <li><strong>下发与审批</strong>：工具下发方式可选「懒注入（推荐：模型要用哪个 server 才挂它的工具）」或「全量常驻（每轮都挂所有工具，更费 token）」；工具默认每次执行前询问，只有在每行「只读工具」里写 glob（如 <code>read_*</code> <code>list_*</code>）才免问。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>确实要接外部系统（数据库、文档服务、自建工具）才开；不认识的 server 别加；加也只给确认只读的工具免审。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="hooks 钩子 工具前后 回合边界 审计 上下文 fail-open block">
+          <summary>生命周期钩子（Hooks）</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>是什么</strong>：在工具调用前后、回合边界插入自定义逻辑；默认关闭。支持 <code>command</code> 钩子（执行任意命令）和 <code>python</code> 钩子（加载 <code>data/plugins</code> 里的代码）。</li>
+              <li><strong>能做什么</strong>：<code>PreToolUse</code> 返回 <code>{"decision":"block","reason":"..."}</code> 可阻止工具执行；返回 <code>{"context":"..."}</code> 会把内容注入模型上下文；可做审计、策略拦截、补充上下文。</li>
+              <li><strong>失败与风险</strong>：钩子写坏或执行出错默认 fail-open（放行），不阻塞主流程；开了等于允许本地脚本执行，别填未知命令或来源不明的脚本。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要自定义审计或强制策略拦截时才开；日常使用保持关闭。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="skill 技能 能力包 SKILL.md references 触发 按需 展开 资产">
+          <summary>Skill 技能包</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>是什么</strong>：每个 Skill 是 <code>data/skills/&lt;id&gt;/</code> 下的 <code>SKILL.md</code>（名称、何时用、关键词、不适用、正文步骤）加可选 <code>references/*.md</code>（参考文件）。平时系统提示只放「名称 + 何时用」，命中时模型调用 <code>skill_read</code> 读正文，需要细节再单独读参考文件；脚本不会被执行。</li>
+              <li><strong>怎么管理</strong>：设置 →「工具与扩展 → Skill」可新建 / 编辑 / 导入 zip / 导入文件夹 / 导出 / 删除，编辑参考文件，用「试触发」看一句话会命中哪些 Skill；内置预设如「去AI味」「写作润色」等。</li>
+              <li><strong>资产</strong>：Skill 附带的离线资产（字体 / ECharts / Mermaid / 模板 / 脚本）可用 <code>skill_asset</code> 复制进沙箱供交付物本地引用。</li>
+              <li><strong>边界</strong>：Skill 不是权限边界，只改变模型的步骤和输出规范，不会扩大 Agent 沙箱权限。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>有固定流程 / 模板 / 输出规范想反复用时写 Skill；零散一次性要求直接对话说即可，不必做 Skill。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="工具分组 tool_search 解锁 工具清单 按需 挂载">
+          <summary>工具分组与 tool_search：为什么有些工具没出现</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>为什么不是所有工具都在</strong>：为省每轮上下文开销，部分低频工具组默认不下发 schema：<code>visual</code>（渲染 / 视觉 QA）、<code>image</code>（看图 / 图像对比）、<code>asset</code>（素材 / 3D）、<code>audio</code>、<code>workflow</code>、<code>utility</code>、<code>diagram</code> 等按关键词挂载；<code>lsp</code>、<code>explore_jobs</code>、<code>output</code> 默认隐藏，需要解锁。</li>
+              <li><strong>怎么解锁</strong>：用户消息命中相关关键词（如「页面 / 截图 / 音频 / 工作流 / 类型检查 / 子代理 / 部署 / notebook」）会自动整组挂载；模型也可以调 <code>tool_search</code> 解锁，下一轮生效。未挂载的工具组会列在系统提示里，不代表不可用。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>平时不用管；如果 AI 说某工具不可用但环境明明配好了，让它先 <code>tool_search</code> 或在描述里带上对应关键词（例如明确说「用 pyright 做类型检查」）。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
             <ul>
-              <li><strong>怎么选</strong>：左侧顶部切换 Solo / IDE，状态会记住。IDE 的文件夹就是当前会话选的文件夹。</li>
-              <li><strong>基本操作</strong>：左边文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存的标签带 <code>●</code>。</li>
-              <li><strong>终端</strong>：编辑器下方可以打开真正的终端（默认 PowerShell），它也在当前文件夹里运行。</li>
-              <li><strong>在 VS Code 打开</strong>：点活动栏的 VS Code 图标，会用你本机的 VS Code 打开同一个文件夹。</li>
-              <li><strong>编码</strong>：打开时自动识别 UTF-8 / GBK，保存时按原编码写回，中文文件不会乱码。</li>
-              <li><strong>PDF</strong>：在文件树里点 PDF 会在编辑区打开阅读器，不会盖住整个应用；详情见「阅读 PDF 和文档」。</li>
+              <li><strong>切换与根目录</strong>：左侧顶部切换 Solo / IDE，状态会记住；IDE 的文件夹是当前会话选的沙箱目录（没选目录是空工作区，先去能力浮层选目录）。文件树按目录懒加载并随文件变化刷新。</li>
+              <li><strong>基本操作</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。</li>
+              <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
+              <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
             </ul>
-          </div>
-        </details>
-
-        <details class="help-sec" data-search="未保存 冲突 外部修改 覆盖 重新载入 批量替换">
-          <summary>文件被外部改了 / 没保存怎么办</summary>
-          <div class="help-body">
-            <ul>
-              <li>有未保存内容时关闭标签、切换文件或退出程序，都会先问你，不会默默丢掉。</li>
-              <li>如果文件在磁盘上被别人改过，保存时会弹三选一：「重新载入」看磁盘版本、「仍然覆盖」用你的版本、「取消」什么都不做。</li>
-              <li>全局替换会先列出会影响哪些文件；其中有未保存的文件时，替换后不会强行覆盖你正在编辑的内容。</li>
-              <li>编辑器会定时检查磁盘变化；发现你在编辑时，会保留你的内容并提示，而不是直接换掉。</li>
-            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>要连续看 / 改一个项目时切 IDE；只是临时让 AI 改一下文件，用 Solo 的变更审阅就够了。</p>
           </div>
         </details>
 
         <h4 class="set-group">工作台</h4>
 
-        <details class="help-sec" data-search="工作台 日程 任务 产物 今天 周 月 看板 复盘 场景">
+        <details class="help-sec" data-search="工作台 日程 任务 产物 今天 计划 周 月 看板 复盘 场景 导入日历">
           <summary>工作台：日程、任务、产物</summary>
           <div class="help-body">
             <ul>
-              <li>「工作台」一屏三栏：<strong>日程</strong>（今天或未来 7 天）、<strong>任务</strong>（可拆步骤的执行单元）、<strong>产物</strong>（任务写出的文件）。</li>
-              <li>顶部可以切换今天 / 计划（周、月）/ 看板 / 复盘；右上角「场景」决定推荐哪些模板，不会改已有数据。</li>
-              <li>月视图会单独加载当月的日程，加载失败时可以点「重试」。</li>
-              <li>日程和任务的变化会实时同步，断线时最多 30 秒也会自动补齐。</li>
+              <li><strong>三栏</strong>：日程（今天或未来 7 天，可导入 .ics、清理已结束的一次性日程）、任务（可拆步骤的执行单元）、产物（任务写出的文件）；右侧有 AI 工作助手（今日计划 / 任务拆解 / 复盘）。</li>
+              <li><strong>视图</strong>：顶部切换今天 / 计划（周、月）/ 看板 / 复盘；右上角「场景」决定推荐哪些模板，不改已有数据；任务可一键套用模板。</li>
+              <li>数据实时同步，断线时最多 30 秒自动补齐；月视图单独加载当月日程，失败可点重试。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>有日程、待办、多步骤事情要跟踪时用；只想问答 / 写代码 / 改文件，用 Solo 或 IDE 就够了。</p>
           </div>
         </details>
 
@@ -2721,11 +3130,11 @@
           <summary>快速添加日程</summary>
           <div class="help-body">
             <ul>
-              <li>在日程列上方直接输入一句话回车，例如「明天 10 点 开会」「周四 15:30 交报告」「10月25日 9:00 体检」。</li>
-              <li>能识别今天 / 明天 / 后天 / 周几 / 几月几日，以及上午、下午、晚上等说法。只写日期默认 09:00；只写时间且今天已过，就算明天。</li>
-              <li>快速添加默认 1 小时、提前 10 分钟提醒；要改详情就点「＋」或点已有日程。</li>
-              <li>提醒到点会弹系统通知；程序没开也会提醒。</li>
+              <li>在日程列上方输入一句话回车，例如「明天 10 点 开会」「周四 15:30 交报告」「10月25日 9:00 体检」。能识别今天 / 明天 / 后天 / 周几 / 几月几日，以及上午、下午、晚上等说法；只写日期默认 09:00，只写时间且今天已过就算明天。</li>
+              <li>快速添加默认 1 小时、提前 10 分钟提醒；要改详情点「＋」或点已有日程。也可以从 .ics 文件导入日历。</li>
+              <li>提醒到点会弹系统通知（在语音与提醒里开启系统通知时）；程序没开也会响，由 Windows 计划任务负责。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>临时记一条日程 / 提醒用它最快；需要复杂重复规则或改提醒提前量时再点开详情编辑。</p>
           </div>
         </details>
 
@@ -2733,12 +3142,11 @@
           <summary>任务：暂停、重试、改步骤</summary>
           <div class="help-body">
             <ul>
-              <li>涉及写文件或写日程的步骤，第一次会停在「待确认」，点「确认执行」才继续；只读的步骤直接跑。</li>
-              <li>任务状态会实时保存。程序重启后，原本在跑的任务会变成「已暂停」，不会自动重跑，避免同一件事做两次。</li>
-              <li>失败后点「重试失败步骤」，只会重跑失败的步骤，已完成的不会重来。</li>
-              <li>任务暂停或失败时，可以增删步骤、改顺序、改标题；已经完成的步骤不会被动。</li>
-              <li>可以设 P1–P3 优先级和截止时间；截止时间会同步成一条日程并提前提醒。</li>
+              <li>涉及写文件或写日程的步骤，第一次会停在「待确认」，点「确认执行」才继续；只读步骤直接跑。</li>
+              <li>状态实时保存；程序重启后原本在跑的任务会变成「已暂停」，不会自动重跑，避免同一件事做两次；失败后点「重试失败步骤」只重跑失败的步骤。</li>
+              <li>任务暂停或失败时可以增删步骤、改顺序、改标题；已经完成的步骤不会被动。可设 P1–P3 优先级和截止时间，截止时间会同步成一条日程并提前提醒。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要人工把关、步骤可能失败或跨天跟踪的批量事情用任务；单条日程不需要建任务。</p>
           </div>
         </details>
 
@@ -2747,95 +3155,50 @@
           <div class="help-body">
             <ul>
               <li>只有真正写出文件的步骤才会登记产物；删除文件、建目录不算。</li>
-              <li>写在 tmp、cache、build、node_modules 等目录里的会归为「临时文件」，默认只显示交付物，可以在列头切换。</li>
-              <li>文本、图片、Markdown、CSV 可以直接预览；超过 256KB 只显示前一部分。</li>
-              <li>「定位」会打开文件所在文件夹；「✕」只从列表里移除记录，不会删磁盘文件。</li>
+              <li>写在 tmp、cache、build、node_modules 等目录里的归为「临时文件」，默认只显示交付物，可在列头切换。</li>
+              <li>文本、图片、Markdown、CSV 可以直接预览；超过 256KB 只显示前一部分。「定位」打开文件所在文件夹；「✕」只从列表移除记录，不会删磁盘文件。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>想回看 AI 这次产出了哪些文件、预览或定位时用；临时文件太多刷屏时切回只显示交付物。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="工作流 定时 事件 动作 模板 运行历史 重跑">
-          <summary>工作流：让常用操作自动跑</summary>
+        <details class="help-sec" data-search="工作流 定时 事件 动作 模板 运行历史 重跑 自动化">
+          <summary>工作台工作流：定时 / 事件自动跑</summary>
           <div class="help-body">
             <ul>
-              <li>触发方式有三种：手动点「运行」、每天或指定星期定时、任务完成或日程到点等事件。</li>
-              <li>一个工作流可以包含多个动作，按顺序执行，例如「创建任务 → 发通知 → 发消息到会话」。</li>
-              <li>内置晨间简报、周复盘、收件箱整理等模板，新建时可以直接套用。</li>
+              <li><strong>先分清</strong>：这里是工作台的自动化工作流（触发 → 按顺序执行多个动作，如创建任务 → 发通知 → 发消息到会话）；Agent 内部的多阶段 DAG 工作流是另一个功能，见「子代理与流程 → Agent 多阶段工作流」。</li>
+              <li>触发方式：手动点「运行」、每天或指定星期定时、任务完成或日程到点等事件。内置晨间简报、周复盘、收件箱整理等模板，新建时可直接套用。</li>
               <li>定时和事件触发需要程序正在运行；运行历史里可以看输出和用时，也可以整条重跑。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>每天 / 每周重复要做的事（简报、复盘、整理）才建自动化；一次性操作直接手动做。</p>
           </div>
         </details>
 
-        <h4 class="set-group">外观、语音与设备</h4>
+        <h4 class="set-group">外观与对话</h4>
 
-        <details class="help-sec" data-search="外观 主题 浅色 深色 字号 行高 密度 动效">
-          <summary>外观：主题、字号与动效</summary>
+        <details class="help-sec" data-search="外观 主题 浅色 深色 跟随系统 对比度 字号 行距 密度 护眼 护眼色温 动效 形象">
+          <summary>外观：主题、字号、护眼与动效</summary>
           <div class="help-body">
             <ul>
-              <li><strong>主题</strong>：浅色 / 深色两套，切换后界面和窗口标题栏会一起变。</li>
-              <li><strong>字号与行高</strong>：同一页可以整体放大文字、调行间距和界面密度，不用重启。</li>
-              <li><strong>动效</strong>：如果不喜欢动画，可以在外观页关掉或减弱。</li>
-              <li>外观只影响显示，不会改变功能和你的数据。</li>
+              <li><strong>主题</strong>：浅色 / 深色 / 跟随系统；左下角「深浅」按钮按 浅色 → 深色 → 跟随系统 循环切换，界面和窗口标题栏一起变。「高对比度」只提亮文字、描边与语义色，不改布局和色相，适合低视力或强光环境。</li>
+              <li><strong>可读性</strong>：全局字号 90%–130%、全局行距、界面密度（舒适 / 紧凑）、阅读器字号是否跟随全局；只缩放界面令牌，不改编辑器字号、聊天缩放和阅读器自己的设置。</li>
+              <li><strong>护眼</strong>：色温关闭 / 柔和 / 较强（叠加暖色滤镜，只影响本机显示不改截图）；夜间自动护眼（22:00–07:00 柔和档，手动选了档位时以手动为准）；打开阅读器自动柔和护眼；每 20 分钟提醒看远处 20 秒（仅窗口可见且聚焦时，默认关）。</li>
+              <li><strong>形象动效</strong>：安静（默认）/ 专注 / 活泼 / 关闭，只让当前一个形象动（历史消息保持静态），思考 / 执行 / 书写 / 出错 / 完成会切姿态；系统开启「减少动态效果」时自动按关闭处理。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>眼睛累或晚上用开柔和 / 夜间自动；低视力用高对比度；想要一屏显示更多选密度紧凑；其余保持默认。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="语音 输入 识别 转写 降噪 矫正 麦克风">
-          <summary>语音输入</summary>
+        <details class="help-sec" data-search="过程 折叠 时间轴 阶段 步骤 思考 工具 异常 tl;dr 证据区 计划卡 过程跟随">
+          <summary>对话过程显示：折叠、时间轴与证据区</summary>
           <div class="help-body">
             <ul>
-              <li>点「语音输入」后边说边出字，再点一下停止。识别在这台电脑上完成，音频不会上传。</li>
-              <li>第一次使用需要先下载语音模型；缺模型时点麦克风会给出提示。</li>
-              <li>可选「两遍识别」更准、「降噪」在嘈杂环境更稳、「AI 校正」自动补标点和改错别字；这些都需要额外模型或设置。</li>
-              <li>录音和识别期间发送键会变灰，避免把半截内容发出去；校正后的文字可以编辑，也可以「撤回原文」。</li>
+              <li><strong>默认只给结论</strong>：过程折叠默认收起；顶部两行是状态 + 标题 + 元信息 + 阶段 Stepper（合并计划卡与过程条）；展开后是完整时间轴（步骤 + 工具 / Skill / 验收节点 + 时间戳），顶部横条可切换「全部 / 思考 / 工具 / 异常」。工具直接建卡铺开，不再藏「还有 N 个工具」。</li>
+              <li><strong>答案区</strong>：答案开头最多 3 条 TL;DR；目录收成答案头行胶囊；复核汇总 / 改动文件 / 来源 / 记忆收进答案尾部「证据区」；验收早期失败后续通过的节点会标为琥珀色「已恢复」，不再显示红色失败。</li>
+              <li><strong>过程自动跟随</strong>：开启后过程区出现新步骤会自动带进视野但不强拉到底部，你向上翻就暂停，回到顶部 / 点「回到底部」恢复；可在「外观与对话 → 对话过程」关闭。</li>
+              <li><strong>移动端</strong>：展开过程是底部抽屉（50% / 88% 两档吸附、拖动条、遮罩 / Esc 收起）；表格首列固定并有左右滑动提示。</li>
             </ul>
-          </div>
-        </details>
-
-        <details class="help-sec" data-search="提醒 通知 闹钟 定时 重复 计划任务">
-          <summary>提醒</summary>
-          <div class="help-body">
-            <ul>
-              <li>可以在对话里说「明天 9 点提醒我」，也可以在「语音与提醒」里手动添加。</li>
-              <li>提醒会注册成 Windows 计划任务，程序关着也会响；每天 / 每周重复由系统负责。</li>
-              <li>修改或删除提醒时，会自动同步更新系统任务。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="help-sec" data-search="手机 访问 局域网 二维码 配对 证书 端口">
-          <summary>手机访问</summary>
-          <div class="help-body">
-            <ul>
-              <li>在「手机访问」里开启后，同一 Wi-Fi 下的手机可以用浏览器打开电脑上的界面。</li>
-              <li>首次连接需要按页面提示安装根证书并扫码配对；连不上时先点「添加防火墙规则」。</li>
-              <li>Windows 默认拦 ping，不要用 ping 判断是否连通，直接用手机浏览器打开给出的地址。</li>
-              <li>只建议在自己信任的网络里开启，用完可以随时关闭。</li>
-            </ul>
-          </div>
-        </details>
-
-        <h4 class="set-group">数据与其它</h4>
-
-        <details class="help-sec" data-search="数据 目录 备份 恢复 配置历史 回滚 重置 版本 关于">
-          <summary>数据、备份与恢复</summary>
-          <div class="help-body">
-            <ul>
-              <li>对话、设置、知识库、日程等数据都在本机，不会自动上传。</li>
-              <li><strong>备份</strong>：在「系统维护」里可以打包备份、恢复；恢复前会先确认。</li>
-              <li><strong>配置历史</strong>：改坏的设置可以在同一页查看历史并回滚，不用全部重填。</li>
-              <li><strong>恢复默认</strong>：只重置可调项，API 密钥和自定义预设会保留。</li>
-              <li>换电脑时，把数据目录一起拷走即可；具体路径在「系统维护」里可以看到。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="help-sec" data-search="快捷键 按键 改键">
-          <summary>快捷键</summary>
-          <div class="help-body">
-            <p>完整清单和改键在左侧「<strong>快捷键</strong>」；下面按分组列出常用项：</p>
-            <ul id="help-key-summary"><li class="hint">加载中…</li></ul>
-            <p class="help-tip">按 <kbd>?</kbd> 打开快捷键清单；界面右下角的「?」打开的是本页功能说明。输入框、按钮之间的方向键和 Tab 属于标准操作，不开放改键。</p>
+            <p class="help-tip"><strong>什么时候用：</strong>只想看结论保持默认；要查 AI 怎么做的、哪一步失败，展开过程或切到「异常」筛选。</p>
           </div>
         </details>
 
@@ -2845,11 +3208,12 @@
             <ul>
               <li><strong>复制</strong>：复制这条消息的文字。</li>
               <li><strong>撤回</strong>（你发的消息）：连同后面的回复一起删除，并把这段时间 AI 改过的文件恢复；会先列出要恢复哪些文件。</li>
-              <li><strong>修改</strong>（你发的消息）：把文字退回输入框，改完重新发送，后面的回复会重新生成。</li>
+              <li><strong>修改</strong>（你发的消息）：把文字退回输入框，改完重新发送，后面的回复会重新生成；<code>#web</code> 消息不支持修改，请作为新消息发送。</li>
               <li><strong>删除本条</strong>：只删这一条，不影响其它消息。</li>
               <li><strong>重新生成</strong>（AI 的回复）：丢掉这条及之后的回复，重新回答。</li>
-              <li><strong>选择文本</strong>：切换成源码视图，复制到的是 Markdown / 公式源码，而不是渲染后的样子。</li>
+              <li><strong>选择文本</strong>：切成源码视图，复制到的是 Markdown / 公式源码，而不是渲染后的样子。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>改坏了优先用「撤回」还原文件；只是不满意回答用「重新生成」；要改自己的问题用「修改」。</p>
           </div>
         </details>
 
@@ -2857,48 +3221,142 @@
           <summary>Markdown 里的 HTML 和注释</summary>
           <div class="help-body">
             <ul>
-              <li><strong>支持的 HTML</strong>：聊天和笔记里可以直接写常见 HTML，例如 <code>&lt;details&gt;&lt;summary&gt;…&lt;/summary&gt;…&lt;/details&gt;</code>、<code>&lt;table&gt;</code>、<code>&lt;kbd&gt;</code>、<code>&lt;sub&gt;</code>、<code>&lt;sup&gt;</code>、<code>&lt;img&gt;</code>、<code>&lt;a&gt;</code>。</li>
-              <li><strong>注释会隐藏</strong>：<code>&lt;!-- 备注 --&gt;</code> 不会显示在预览里，适合写给自己看的备注。</li>
-              <li><strong>安全过滤</strong>：<code>script / style / iframe / 表单 / svg / math</code>、事件属性（如 <code>onerror</code>）、<code>javascript:</code> / <code>data:</code> 链接会被移除；<code>class / id / style</code> 也会被剥离，避免影响应用界面。</li>
-              <li><strong>代码和公式不受影响</strong>：代码围栏、行内代码、公式和 <code>```html</code> 富媒体仍按原来的方式渲染。</li>
-              <li><strong>注意</strong>：这是 GitHub 式的安全子集，不是任意 HTML；带自定义样式的 HTML 会失去样式。</li>
+              <li><strong>支持常见 GitHub 式 HTML</strong>：<code>&lt;details&gt;&lt;summary&gt;…&lt;/summary&gt;…&lt;/details&gt;</code>、<code>&lt;table&gt;</code>、<code>&lt;kbd&gt;</code>、<code>&lt;sub&gt;</code>、<code>&lt;sup&gt;</code>、<code>&lt;img&gt;</code>、<code>&lt;a&gt;</code> 等。</li>
+              <li><strong>注释会隐藏</strong>：<code>&lt;!-- 备注 --&gt;</code> 不显示在预览里，适合写给自己看的备注。</li>
+              <li><strong>安全过滤</strong>：<code>script / style / iframe / 表单 / svg / math</code>、事件属性（如 <code>onerror</code>）、<code>javascript:</code> / <code>data:</code> 链接会被移除；<code>class / id / style</code> 也会剥离，避免影响应用界面。带自定义样式的 HTML 会失去样式。</li>
+              <li><strong>代码与公式不受影响</strong>：代码围栏、行内代码、公式和 <code>```html</code> 富媒体仍按原方式渲染。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>需要折叠长内容用 details；不要依赖内联 CSS / JS；要交付能运行的交互页面用 <code>```html</code> 围栏或让 Agent 生成文件。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="图片 图表 流程图 svg mermaid 画图 可视化">
+        <details class="help-sec" data-search="图片 图表 流程图 svg mermaid 画图 可视化 archify">
           <summary>AI 生成的图片、图表和流程图</summary>
           <div class="help-body">
             <ul>
-              <li>AI 可以直接在回复里画矢量图、统计图和流程图，生成后自动显示成图片，右上角可以下载或看源码。</li>
-              <li>如果 AI 在文件夹里生成了图片，也可以在对话里直接显示。</li>
-              <li>离线时部分图表可能退回显示源码，联网后自动恢复。</li>
+              <li>AI 可以在回复里直接输出 SVG 示意图 / 信息卡、ECharts option JSON（<code>```chart</code>）、Mermaid 流程图 / 时序图 / 状态图（<code>```mermaid</code>）、完整 HTML 交互页（<code>```html</code>），或调用 <code>archify</code> 生成可验证的交互式结构页；生成后自动渲染，右上角可下载或看源码。</li>
+              <li>适合原理、流程、架构、状态、对比、趋势；单图能讲清就内联，大结构 / 要交互页面用 archify；一次建议 ≤3 张、单图 ≤8 节点。</li>
+              <li>位图（PNG / JPG）需要 Agent 有命令能力才能生成到沙箱，再用相对路径引用；离线时部分图表可能退回源码，联网后自动恢复。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>让它画图时直接说清要「示意图 / 架构图 / 流程图 / 仪表盘」和重点内容；纯步骤、纯装饰不需要画图。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="阅读器 pdf 文档 翻译 原文 译文 全屏 目录 术语 参考文献 笔记 对话 版式 对照">
+        <details class="help-sec" data-search="阅读器 pdf 文档 翻译 原文 译文 全屏 目录 术语 参考文献 笔记 对话 版式 对照 附件">
           <summary>阅读 PDF 和文档</summary>
           <div class="help-body">
             <ul>
-              <li><strong>打开方式</strong>：在 IDE 文件树里点 PDF，阅读器会占住编辑区，并像普通文件一样出现在标签栏；点标签上的 ✕ 关闭，点别的代码标签会自动回到文件。</li>
-              <li><strong>阅读视图</strong>：PDF 支持「原页 / 译页 / 版式对照」；Word / PPT 没有原页图像，使用纯原文阅读流。顶栏 ⤢ 可以切回占满整个窗口的全屏模式。</li>
-              <li><strong>翻译</strong>：按需翻译，不会一打开就整本翻；可以只译当前页或整篇。术语表在阅读器的「Aa → 术语表」里，目录和参考文献在左侧导航。</li>
-              <li><strong>边读边问边记</strong>：阅读器右侧可以同时保留 AI 对话和停靠笔记；空间不够时，IDE 文件树和阅读器目录会自动收起，点顶栏 ☰ 可以再展开。</li>
-              <li><strong>学术辅助</strong>：目录按正文 / 附录 / 参考文献分组；正文引用角标可以打开文献面板；术语表支持用户 / 领域 / 自动三层合并，并可锁定译名。</li>
-              <li><strong>打不开时</strong>：阅读器会保留界面并显示原因，点「重试」即可，不用重新打开。</li>
+              <li><strong>打开方式</strong>：在 IDE 文件树点 PDF，阅读器会停靠编辑区并像普通文件一样出现在标签栏（点别的代码标签自动回到文件）；顶栏 ⤢ 可切回占满窗口的全屏模式。阅读器也能直接打开 / 搜索 / 翻译 / 批注 / 裁剪 / 公式识别 <code>@upload/</code> 聊天附件。</li>
+              <li><strong>阅读视图</strong>：PDF 支持「原页 / 译页 / 版式对照」，三者共用同一页面宽度不跳动；Word / PPT 没有原页图像，使用纯原文阅读流。</li>
+              <li><strong>翻译与学术辅助</strong>：按需翻译，不会一打开就整本翻，可只译当前页或整篇；术语表在「Aa → 术语表」，支持用户 / 领域 / 自动三层合并并可锁定译名；左侧目录按正文 / 附录 / 参考文献分组，正文引用角标可打开文献面板。</li>
+              <li><strong>边读边问边记</strong>：阅读器右侧可同时保留 AI 对话和停靠笔记；空间不够时文件树和目录自动收起，顶栏 ☰ 可再展开；打不开时保留界面显示原因并可点重试。</li>
             </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>读论文、说明书、PDF 文档需要对照翻译、查术语或做笔记时用；只是看几行代码 / 日志不需要开阅读器。</p>
           </div>
         </details>
 
-        <details class="help-sec" data-search="知识图谱 关系 连线 箭头 单向 双向">
-          <summary>知识图谱的连线类型</summary>
+        <h4 class="set-group">语音与提醒</h4>
+
+        <details class="help-sec" data-search="语音 输入 识别 转写 降噪 矫正 麦克风 两遍识别">
+          <summary>语音输入</summary>
           <div class="help-body">
-            <p>知识库里的连线分<strong>单向</strong>和<strong>双向</strong>：
-              单向箭头从 A 指向 B，读作「A 关系 B」（如因果、条件这类有先后的）；
-              双向两端都有箭头，表示互相（如相关、同义、对立）。下面是可用的关系类型：</p>
-            <ul id="help-relations"></ul>
-            <p class="hint">选中节点后点「连线」可以手动建立关系，并选择单向或双向；AI 整理记忆时如果发现两个条目有明确关系，也会主动连边。删除连线前会先确认。</p>
+            <ul>
+              <li>点「语音输入」后边说边出字，再点一下停止；识别在本机完成，音频不会上传。第一次使用需要先下载语音模型，缺模型时点麦克风会给出提示。</li>
+              <li>设置 →「语音与提醒 → 语音输入」里两个开关：<strong>AI 矫正</strong>（转写结束后交聊天模型做最小必要校对：补标点、改错别字、去口癖，可在输入框下方点「撤回原文」恢复）与<strong>降噪</strong>（先在本机流式去背景噪声再识别，需要先下载 DPDFNet 模型）。实时转写 / 两遍精修是识别档位，无需在这里配置。</li>
+              <li>录音和识别期间发送键会变灰，避免把半截内容发出去；校正后的文字可以继续编辑。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>不方便打字或长段口述时用；环境嘈杂先开降噪，重要文字再开 AI 矫正并检查一下。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="提醒 通知 闹钟 定时 重复 计划任务 横幅 提示音 音量 完成 等待回答 审批 出错">
+          <summary>提醒与通知</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>提醒</strong>（设置 →「语音与提醒 → 提醒开关」）：总开关关掉后下面四项全停，并注销已注册的 Windows 计划任务（任务本身不删，重开后按原计划继续）；到点可以在会话里写一条提醒、弹 Windows 系统通知（程序关闭也能弹，由系统计划任务负责）、日程到点提醒。新提醒会进入工作台「日程」，也可在工作台快速添加或点「＋ 日程」创建；下方列出当前仍在系统里的提醒任务，可直接删除。</li>
+              <li><strong>通知</strong>：横幅与提示音分开控制；完成 / 等你回答或审批 / 失败出错可分别开关；音量滑块与「发送测试通知」；提示音由本机合成。「等你回答」按会话 5 秒去重，一次只弹信息最全的一条，提示音也只响一声（审批通知保持原逻辑）。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>常让 AI 后台跑长任务就开「完成 / 等你回答」通知；不想被打扰可只留提示音或全关；需要程序关闭后仍提醒才保持系统通知开启。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="快捷键 按键 改键">
+          <summary>快捷键</summary>
+          <div class="help-body">
+            <p>完整清单与改键在设置 →「快捷键」；下面按分组列出常用项：</p>
+            <ul id="help-key-summary"><li class="hint">加载中…</li></ul>
+            <ul>
+              <li><strong>改键</strong>：点条目右侧「改键」→ 按下新键（Esc 取消），即时生效并保存在本机。与同组已有键冲突会被拒绝；与其它分组撞键允许并提示（用户自定义优先）。可以用「解除」「重置」「恢复本组」「全部恢复默认」。灰显表示当前模式不可用；方向键、Tab、Enter、Esc 这类控件标准交互不开放改键。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>只改自己常用且冲突的键；按 <kbd>?</kbd> 打开快捷键清单，界面右下角「?」打开的是设置里的「帮助」页；不确定就全部恢复默认。</p>
+          </div>
+        </details>
+
+        <h4 class="set-group">系统与数据</h4>
+
+        <details class="help-sec" data-search="手机 访问 局域网 二维码 配对 证书 端口 加密 设备">
+          <summary>手机访问</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>怎么开</strong>：设置 →「手机访问」开启后，同一 Wi-Fi 下的手机可用浏览器打开电脑界面。主服务始终只监听 <code>127.0.0.1</code>，手机访问单独开一个 HTTPS 端口（1024–65535，改端口后需重新开启），并叠加应用层端到端加密（ECDH + AES-256-GCM）；关闭开关即停止监听。</li>
+              <li><strong>首次配对</strong>：① 手机浏览器打开状态里给出的 <code>https://IP:端口/ca.crt</code> 安装根证书（首次提示不安全选继续，名称类似 Galgame Monster Mobile CA）；② 电脑点「生成二维码」（5 分钟有效）；③ 手机扫码；④ 电脑弹出待确认设备与 6 位校验码，与手机显示一致后再点「允许」。</li>
+              <li><strong>管理设备</strong>：可设设备授权有效期（天），查看已配对设备、吊销全部设备、重置桌面身份、查看最近审计。</li>
+              <li><strong>连不上</strong>：先点「添加防火墙规则」（只弹一次 UAC，规则只放行本子网）；Windows 默认拦 ping，不要用 ping 判断，直接用手机浏览器打开 https 地址。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>只在信任的局域网里临时用，用完关闭；不要在公共 Wi-Fi 长期开启。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="数据 目录 备份 恢复 配置历史 回滚 重置 版本 关于 诊断">
+          <summary>数据、备份与恢复</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>数据在哪</strong>：对话、设置、知识库、笔记、记忆索引、任务、日程、附件都在本机数据目录里，可在「系统维护 → 数据」打开目录查看；不会自动上传。</li>
+              <li><strong>备份 / 恢复</strong>：「备份与恢复…」可导出备份或恢复（恢复前确认），备份包含知识库、会话、笔记、记忆索引、附件、任务与日程，不包含 API Key；另有「一键备份到本地」写入 <code>data/backups/</code>。换电脑时把数据目录一起拷走即可。</li>
+              <li><strong>配置历史</strong>：每次保存前自动留快照（最近 50 个，API 密钥脱敏），能看差异并回滚到任意版本；回滚本身也留一条记录，可以再撤销。</li>
+              <li><strong>恢复默认</strong>：「恢复所有设置为默认」只重置可调项，API 密钥和自定义预设会保留（需点保存生效）。</li>
+              <li><strong>诊断包</strong>：版本、环境、运行计数与最近日志，已脱敏；不包含 API Key、对话正文与附件。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>改设置前不用手动备份（有配置历史）；大版本升级 / 换机 / 清理数据前做一次备份；报问题时发诊断包，不要直接发原始数据或密钥。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="会话存储 磁盘占用 事件日志 孤儿目录 运行状态 轨迹 代码库语义索引 右键菜单">
+          <summary>系统维护：存储、日志与索引</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>会话存储</strong>：「检查并压缩会话存储」清理附件正文的重复副本与二进制乱码，不删消息内容；写回前自动备份会话缓存目录。</li>
+              <li><strong>磁盘占用</strong>：「扫描磁盘占用」只读统计各目录体积（事件流、轨迹、撤销快照、浏览器配置缓存等），不删任何东西。</li>
+              <li><strong>事件日志与孤儿目录</strong>：把被会话快照覆盖的历史事件压成基线，并清掉已删除会话留下的残留目录；先「检查可回收体积」再「备份并清理」（备份到 <code>data/event_prune_backup/</code>）；有会话正在生成时会拒绝执行。可开启动时自动压缩超过 256MB 的事件日志。</li>
+              <li><strong>运行状态</strong>：只读指标——会话与事件流体积、孤儿事件目录、内存缓存，以及最近 200 轮分段耗时；打开本页自动读取，也可手动刷新。</li>
+              <li><strong>轨迹</strong>：记录系统提示 / 上下文 / 思考 / 工具 / 子代理到轨迹账本，只追加、不进入模型上下文；可关（已有轨迹仍可看），单字段保留字符数可限。</li>
+              <li><strong>代码库语义索引</strong>：启用全仓语义索引（本地 embedding + 关键词混合检索），后台分片构建不卡界面，遵守 .gitignore 与常见依赖目录，不参与模型上下文；可重建 / 刷新，文件数、块数、单文件大小上限可调。</li>
+              <li><strong>资源管理器右键菜单</strong>：注册后右键文件夹或空白处出现「用 Galgame Monster 打开」——用该目录新建会话并进入 IDE（已有同目录会话复用最近一条）；只写当前用户注册表 HKCU，不需要管理员权限；Windows 11 默认在「显示更多选项」里。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>正常不用动；磁盘占用大或想回收空间，先扫描再决定清理；代码检索效果不好可重建语义索引。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="使用统计 时长 活跃 分类 导出 统计 总览">
+          <summary>使用统计：你每天用在哪</summary>
+          <div class="help-body">
+            <ul>
+              <li>只统计应用在前台、且你有操作的时段：切到后台、窗口失焦或 2 分钟无操作会自动暂停；按今日 / 本周 / 本月 / 累计查看活跃时长、时间分布、分类占比（对话 / 写代码 / 阅读 / 日程 / 大厅 / 设置等）和明细。</li>
+              <li>数据只存在本机，不记录聊天内容、按键或文件路径；可导出 CSV / JSON。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>想看自己时间花在哪、或导出统计时用；不需要就忽略，不影响其它功能。</p>
+          </div>
+        </details>
+
+        <details class="help-sec" data-search="运行观测 观测 回合 重试 回滚 rewind 续跑 空转 指标 逐轮 token 诊断 流事件">
+          <summary>运行观测：看每轮重试与 token</summary>
+          <div class="help-body">
+            <ul>
+              <li><strong>按回合观测</strong>：显示当前会话已保存的 timing——每轮输入 / 输出 / 思考 token、重试次数、回滚次数与自动续跑次数；旧消息没有逐轮明细时只显示汇总。可刷新或导出观测 JSON。</li>
+              <li><strong>存储与运行状态</strong>：看会话事件流与物化缓存体积；旧事件备份（<code>events.1.jsonl</code>）不参与启动重建但仍占磁盘，「归档」只把它移到 <code>event_prune_backup</code>，不会删除。</li>
+              <li><strong>最近的流事件</strong>：最近 60 条流事件（<code>window.__gmStreamObs</code>），导出诊断包时会带上完整记录。</li>
+            </ul>
+            <p class="help-tip"><strong>什么时候用：</strong>排查 AI 反复重试、自动续跑、token 异常或回复中断时看这里；正常使用不需要关注。</p>
           </div>
         </details>
       </section>

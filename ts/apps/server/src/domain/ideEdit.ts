@@ -1,5 +1,5 @@
 /**
- * IDE 全局替换（跨文件），对齐 app/api/ide_edit.py。
+ * IDE 全局替换（跨文件）。
  *
  * - dry_run=true（默认）只算方案：每个文件改几处 + 前后对照，不写盘
  * - dry_run=false 才写：写前 snap 快照，写后登记 undo（与 Agent 写操作共用撤销栈）

@@ -1,6 +1,5 @@
 /**
  * 插件页 API：Python 工具插件 + MCP 摘要 + 内置发现源。
- * 对齐 app/api/plugins.py。
  */
 import { mkdirSync } from "node:fs";
 import { jsonResponse } from "../http.ts";

@@ -1,5 +1,5 @@
 /**
- * Agent 审批 / 撤销接口：对齐 app/api/sandbox.py 的 _api_agent_approve / _api_agent_undo。
+ * Agent 审批 / 撤销接口。
  *
  * 只覆盖已迁移的写入 / 命令审批；Git / Computer 的审批留待后续。
  */

@@ -1,4 +1,4 @@
-/** 全量备份接口：对齐 app/api/backup.py（export / preflight / preflight job / restore）。 */
+/** 全量备份接口（export / preflight / preflight job / restore）。 */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

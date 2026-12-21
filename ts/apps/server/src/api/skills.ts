@@ -1,5 +1,5 @@
 /**
- * Skill 管理接口：对齐 app/api/skills.py。
+ * Skill 管理接口。
  *
  * 设置面板通过这几个操作读写 data/skills/**：list / save / delete / toggle /
  * lint / trigger / 参考文件读写 / 导入导出。启停写 config，不动 SKILL.md。

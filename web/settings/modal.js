@@ -401,8 +401,7 @@ const SETTINGS_CARD_STATE_KEY = 'settings_card_collapsed_v1';
 /* 专家向分区：第一次打开时默认收起（点标题或锚点展开）；其余卡片保持展开。
    级别来自 registry 的卡片规则，这里只维护「按标题额外收紧」的清单。 */
 const SETTINGS_CARD_ADVANCED = {
-  chat: ['思考落库'],
-  search: ['信息量上限', '研究类任务（复刻 / 还原 / 从零实现）'],
+  search: ['信息量上限', '深度检索上限（默认启用）'],
   agent: ['只读并行与预取', '工具结果预算'],
   flow: [
     '并行探索（子代理）', '子代理 · 嵌套与后台', '研究闸门（复刻 / 还原类任务）',
@@ -418,7 +417,7 @@ const SETTINGS_CARD_ADVANCED = {
 const SETTINGS_PANE_SECTIONS = {
   chat: [
     { id: 'access', title: '接口与账户', match: /聊天接口|视觉接口|使用方式|接入|预设|轻量任务的模型|本地混合模式|账户余额/ },
-    { id: 'behavior', title: '对话行为', match: /推理参数|断流重试|思考落库/ },
+    { id: 'behavior', title: '对话行为', match: /推理参数|断流重试/ },
   ],
   context: [
     { id: 'context', title: '容量与压缩', match: /.+/ },
@@ -429,7 +428,7 @@ const SETTINGS_PANE_SECTIONS = {
   ],
   agent: [
     { id: 'exec', title: '执行与通知', match: /执行节奏|提问卡|通知|工具与写入/ },
-    { id: 'approval', title: '审批与命令', match: /只读并行|工具结果预算|写入审批|命令执行与审计/ },
+    { id: 'approval', title: '审批与命令', match: /只读并行|工具结果预算|自动审批|写入审批|命令执行与审计/ },
   ],
   agents: [
     { id: 'roster', title: '团队与自动派发', match: /子代理团队|自动派发/ },
@@ -448,14 +447,15 @@ const SETTINGS_PANE_SECTIONS = {
     { id: 'skills', title: 'Skill', match: /.+/ },
   ],
   appearance: [
-    { id: 'look', title: '外观', match: /界面设计风格|氛围|动效/ },
-    { id: 'editor', title: '编辑器与对话过程', match: /对话过程|空白字符|自动保存/ },
+    { id: 'look', title: '外观与显示', match: /界面主题|可读性|护眼|AI 形象动效/ },
+    { id: 'editor', title: '对话与编辑器', match: /对话过程|自动续跑|空白字符|自动保存/ },
   ],
   speech: [
     { id: 'speech', title: '语音输入', match: /.+/ },
   ],
   remind: [
-    { id: 'remind', title: '定时提醒', match: /.+/ },
+    { id: 'remind', title: '提醒与通知', match: /提醒开关|通知/ },
+    { id: 'add', title: '添加提醒', match: /添加提醒/ },
   ],
   keys: [
     { id: 'rebind', title: '改键', match: /改键/ },

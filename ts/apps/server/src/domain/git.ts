@@ -1,5 +1,5 @@
 /**
- * Git 薄封装（只读部分）：对齐 app/git.py 的 _run / repo_info / status /
+ * Git 薄封装（只读部分）
  * diff_file / log。
  *
  * 三条约束：一律 `--relative`（沙箱可能只是仓库子目录）、一律 `-- .` 限定范围、

@@ -135,23 +135,6 @@ export function validateCompose(input: ValidateInput): ValidateResult {
     if (cjk > latin) violations.push("输出语言应为英文");
   }
 
-  if (input.action === "spec") {
-    if (nonEmptyLines(text).length < 4) {
-      violations.push("规格必须包含目标 / 范围 / 不要动 / 验收四段");
-    }
-    const need = [
-      { re: /目标\s*[:：]/, name: "目标" },
-      { re: /(改动范围|范围)\s*[:：]/, name: "改动范围" },
-      { re: /(不要动|不要改动|边界)\s*[:：]/, name: "不要动" },
-      { re: /(验收标准|验收)\s*[:：]/, name: "验收标准" },
-    ];
-    const missing = need.filter((x) => !x.re.test(text)).map((x) => x.name);
-    if (missing.length) violations.push("规格缺少：" + missing.join("、"));
-    if (/(^|\n)\s*(?:目标|改动范围|不要动|验收标准)\s*[:：]\s*(?:原文未说明|未说明|待确认)\s*(?:\n|$)/.test(text)) {
-      warnings.push("规格里还有未填写的占位");
-    }
-  }
-
   // 轻改的质量护栏：只提示、不拦，避免模型把轻改做成深改或没改到点子上。
   if (input.action === "polish") {
     // 短输入补全对象（如补一个文件名）本来就会变长，给 +60 字的余量。
@@ -160,12 +143,6 @@ export function validateCompose(input: ValidateInput): ValidateResult {
     }
     const pending = (text.match(/（待确认/g) ?? []).length;
     if (pending > 1) warnings.push("轻改的待确认超过 1 处");
-  }
-  if (input.action === "shorten" && text.length >= original.length) {
-    warnings.push("精简后没有变短");
-  }
-  if (input.action === "expand" && text.length < original.length * 1.15) {
-    warnings.push("扩写幅度较小，可能没有补出可执行细节");
   }
   if (input.action === "translate" && input.target) {
     const target = input.target.toLowerCase();

@@ -1,6 +1,6 @@
 /**
  * 调试会话 API：启动 / 断点 / 单步 / 调用栈 / 变量 / 求值 / 停止。
- * 对齐 app/api/debugger.py；Node 走 CDP，Python 走 debugpy（DAP）。
+ * Node 走 CDP，Python 走 debugpy（DAP）。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

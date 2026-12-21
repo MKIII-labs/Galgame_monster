@@ -1,5 +1,5 @@
 /**
- * 上下文压缩接口：对齐 app/api/kb.py 的 _api_context_compress / _summary / _restore。
+ * 上下文压缩接口。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

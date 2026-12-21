@@ -1,5 +1,5 @@
 /**
- * Token 用量流水：对齐 app/usage.py 的 usage_counts / endpoint_of /
+ * Token 用量流水
  * record_llm_usage / record_usage / load_usage（聚合统计留待 /api/usage）。
  *
  * 流水存 SQLite（usage_events），查询走索引；旧版 JSONL 在首次启动时

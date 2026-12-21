@@ -1,5 +1,5 @@
 /**
- * Computer Use · 截图落盘（对齐 app/computer/shots.py）。
+ * Computer Use · 截图落盘。
  *
  * 把截图保存到会话沙箱的 `.gm/screenshots/`，返回相对路径；前端通过
  * `/api/sandbox/raw` 带鉴权读取，再显示在工具结果卡里。

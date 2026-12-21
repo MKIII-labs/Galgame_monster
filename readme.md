@@ -5,17 +5,33 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.9.8-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.9.9-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
 **当前架构（本轮重构后）**
 
-- **一个入口**：迁移网关占用对外端口，浏览器 / CLI / 手机网关的地址与 `localStorage` 保持不变。
+- **两道受控入口**：本机浏览器 / CLI 走迁移网关占用的对外端口；手机访问走设置里按需开启的独立 HTTPS 手机访问网关。两者最终都转发到同一个 Bun/TS 后端，本机地址与 `localStorage` 保持不变。
 - **单一后端**：静态资源、分享页、图卡与全部 `/api/*` 都由 Bun/TS 服务处理；Python 不再常驻，也不再作为回退。
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.9.9 主要变化（2026-12-21）**
+
+- **输入框指令系统重构**：`/` 指令收敛为 11 条并统一在输入框开头识别——AI 指令 `/polish` `/deep` `/trae` `/translate [目标语言] 文本`；会话与视图指令 `/clear` `/new` `/compact` `/continue` `/kb` `/settings` `/theme`。`/clear` 改为清空当前会话对话（保留会话条目与标题，执行前危险确认，生成中 / 空会话 / 带参数拒绝）；`/continue` 像普通消息一样发送英文 `Continue`（中断或正常会话都可继续）；移除旧 `/clear` 仅清输入框、`/compress` 以及 `/spec` `/shorten` `/expand` 指令与对应后端动作；`#web 问题` / `#web <URL> 问题` 说明补齐。
+- **设置帮助页全量重写**：从旧版 51 条说明改为 11 组 65 条，每条包含具体机制、能力边界、代价与限制及「什么时候用」，并同步 49 个「去设置」跳转目标；重点讲清 Agent 开关与沙箱目录的四种状态、可读写范围与禁止目录、密钥护栏、读取工具清单、四档审批、命令限制与外部工具风险，移除「点输入框附近 Agent」等旧入口说法。
+- **设置中心清理与补齐**：清理过时的提醒 / 朗读搜索词 / 旧版说明 / 旧页面名与「功能说明」指向，统一到「帮助」页；「应用信息」运行时标签不再误写 Python；存储提示改为页内维护入口；移除 4 个无引用旧配置键（`chat_auto_context`、`auto_context_*`），补齐 `agent_plan_enabled` / `agent_acceptance_enabled` 默认配置与「执行与审批 → 执行节奏」总开关；修正外观与检索高级卡片分组、提醒开关即时保存同步。
+- **项目说明书审核与优化**：逐项核对 3.9.9 实际实现，修正入口 / 凭证、模型与费用、搜索与混合模式、沙箱读写范围与撤销快照持久化、自动续跑、知识库权限、并行探索、MCP / 钩子 / 电脑操作、CI 触发与已知限制等描述；补齐章节编号与「⑤ 交付与维护门」，新增总验收进度、移动端目录限高、打印样式与键盘 / 悬停视觉优化。
+- **联网搜索默认开启**：默认配置 `search_enabled` 由 `false` 改为 `true`，新配置开箱即可使用免注册引擎链；仍可在输入区「能力」浮层一键关闭，`#web` 保持临时强制联网；帮助页、项目说明书与 README 同步更新。
+- **能力浮层与交互打磨**：重建能力面板交互并修复悬停 / 切换开关时的布局抖动；笔记捕获弹窗样式恢复、操作标签保留、更多菜单靠底时向上展开；沙箱文件树改为懒加载 + 文件监听增量更新；输入区与首页布局细节优化。
+- **内置浏览器统一**：移除本地独立 Edge / Chrome 扩展桥（`browser_ext` / `computerBridge` / `browser_backend` 配置），Computer Use 只驱动 Electron 内置浏览器；编辑器预览改为 WebContentsView 页签，合并原 iframe 预览并补齐标签、地址栏、视口、侧边分屏、元素选择与控制台采集；修复 Monaco 加载回调抢回编辑器等问题。
+- **Trae 激进扩写与代码索引**：新增 `/trae` 与 compose 激进扩写模式；代码索引增加默认 / 硬性上限、忽略临时目录、后台分片构建与非阻塞检索；移除提问时自动注入沙箱代码，repomap 改为有界遍历；修复笔记捕获同步异常。
+- **Agent 输出、流程与验证**：中途过程收成单折叠、Run Footer 按答案收尾重新设计；能力浮层新增 Agent 计划 / 验收总开关（`agent_plan_enabled` / `agent_acceptance_enabled`）；新增 `html-report` Skill 与本地字体 / ECharts / Mermaid 资产、`skill_asset` 工具；`render_check` / `visual_check` 默认截图并附入模型上下文，支持 CDP 精确视口（1440×900 / 390×844）、`no_render_issues` 验收与 HTML 设计质量门；修复被剪枝误删的复制 / 录音 / 回滚图标 symbol。
+- **性能与运行体积**：首屏特性分组懒加载与静态资源预压缩；会话热路径减少克隆 / 物化、复用未变化消息行、压缩旧版附件；TS 与 Web 运行模块按等价行为分批压缩，API / DOM / 协议与界面文案保持不变。
+- **设置编辑框与项目说明书**：自定义学习指令编辑框放大到 384px 并支持纵向拉伸；设置内多行输入框统一可纵向拉伸（列表类最小 84px、Hooks JSON 180px），Skill 参考文件 180px，知识库内容 160px / 提示词 220px；根目录 `architecture.html` 全面重写为面向项目发起者的复刻手册（16 阶段、验收清单、附录速查）。
+- **旧文案与历史产物清理**：全应用错误提示 / 注释中的旧设置入口统一改为现行导航名，清理约 290 处「对齐 app/...」旧 Python 模块引用及旧迁移 / 回落说法；清理约 1.03GB 历史资料与遗留产物（旧 3.9.7 构建包、旧研究 / 审计 docs、`perf-half-code-plan`、`prompt-optimizer-compare`、旧评测基线、缓存与空目录），保留现行评测设施与回放夹具。
+- **版本与测试基线**：版本单一源升至 3.9.9；`tsc` 含未使用检查 0 error，`bun test tests/unit` 882 pass / 0 fail（132 个文件），集成冒烟 32/32，`chat-compress` 单跑通过，`pytest` 9 项通过，`transpage_test` 29/29，Web JS 语法检查 124 个文件，UI 令牌 / 对比度 / 触控 48 项通过。
 
 **3.9.8 主要变化（2026-12-20）**
 
@@ -209,16 +225,16 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 ### 1.3 运行时架构
 
 ```text
-浏览器 / CLI / 手机网关
-          │
-          ▼
-   迁移网关（唯一对外端口）
-          │
-          ▼
-    Bun/TS 单一后端（静态 + 全部 /api）
-          │
-          ├─ 定时调度 / 手机网关 / 启动维护
-          └─ 按需 spawn Python 子进程（插件 ABI、debugpy）
+浏览器 / CLI                手机浏览器（设置里手动开启）
+     │                              │
+     ▼                              ▼
+迁移网关（本机对外端口）      手机访问网关（TS 进程内，HTTPS / 局域网）
+     │                              │
+     └──────────────┬───────────────┘
+                    ▼
+       Bun/TS 单一后端（静态 + 全部 /api；含定时调度 / 启动维护）
+                    │
+                    └─ 按需 spawn Python 子进程（插件 ABI、debugpy）
 ```
 
 | 规则 | 行为 |
@@ -229,7 +245,7 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | 调度 | 提醒 / 日程 / 定时工作流由 TS 独占 |
 | 静态与产物 | `/`、`/static/`、`/share/`、`/archify/` 由 TS 提供 |
 
-- **端口**：对外端口由网关占用；TS 服务在内部随机端口，地址与 `localStorage` 不变。
+- **端口**：本机对外端口由迁移网关占用；TS 服务在内部随机端口，地址与 `localStorage` 不变。手机访问网关是 TS 进程内按需开启的独立 HTTPS 端口，不经过本机迁移网关。
 - **STT**：离线 / 流式 / 两遍精修 / 降噪都在 TS 的 `sherpa-onnx` Worker 内，解码不阻塞事件循环。
 - **为什么还保留 Python**：既有插件生态是 Python 代码（`from app.capabilities import capability`），重写 ABI 会让已安装插件全部失效；因此只保留 `app/capabilities.py`、`app/store.py` 与按需子进程宿主，不再提供任何 HTTP 服务。
 
@@ -246,7 +262,7 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token |
 | 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照，三种视图共用同一页面宽度（版式对照取左右栏较窄值），切换时页面不跳大小；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
 | 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持实时自动保存到本地（`data/notes`）、保存失败提示重试、版本对比与多标签冲突提示 |
-| 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认关闭；启用后按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
+| 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认开启（可在能力浮层关闭）；按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
 | 手机访问 | 同一 Wi-Fi 下用手机继续对话；HTTPS 网关、扫码配对、设备吊销 | 主服务仍只监听 `127.0.0.1`；传输叠加应用层端到端加密 |
 | 终端客户端 | `gm` 连上正在运行的应用，复用同一会话与沙箱 | 交互式多轮或单次问答；`gm --start` 可顺带拉起应用 |
 | 功能大厅 | 图寻、数学竞技场、模拟股市、模拟面试 | 4 个模块；学习观测并入数学竞技场；数据独立存储 |
@@ -296,7 +312,7 @@ python -m venv .venv
 
 - 退出：关闭应用窗口，或在控制台按 `Ctrl+C`。
 - 单实例：已有实例在运行时再次启动只会打开已有窗口；检测到代码已更新时会提示先关闭旧实例。
-- 端口：优复用上次端口（记录在 `data/app_port.txt`），避免 `localStorage` 数据因端口变化而丢失。对外端口由迁移网关占用，TS 后端在内部随机端口，对浏览器 / CLI / 手机网关的地址不变。
+- 端口：优先复用上次端口（记录在 `data/app_port.txt`），避免 `localStorage` 数据因端口变化而丢失。本机对外端口由迁移网关占用，TS 后端在内部随机端口，浏览器 / CLI 访问的地址不变；手机访问网关仍转发到同一个 TS 后端。
 
 ### 3.4 可选模型
 
@@ -352,10 +368,10 @@ python -m venv .venv
 | 提问标记 | 给关键提问起名，Solo 模式右侧出现悬浮按钮，一键跳回；右键改名 / 删除；时间较久的标记改名不再依赖消息是否已分页加载 |
 | 长会话浏览 | 跳转到很早的消息时只渲染目标附近一页，剩余部分用底部「↓ 显示后续 N 条」按页追加，避免一次建上千行 DOM；左侧「对话记录」悬停展开最近提问，窄屏（≤900px）改为输入区上方的贴底抽屉，带常驻关闭按钮，点面板外或 `Esc` 也能收起；消息未补载到最前面时不显示序号，标题改为「最近 N 条」，避免编号随加载变化 |
 | 旁注提问 | 流式输出时划选一段文字就地提问，走独立接口，不写会话、不打断主对话 |
-| 输入框增强 | `/` 指令（`/clear` `/new` `/compress` `/kb` `/settings` `/theme` `/polish` `/deep` `/spec` `/shorten` `/expand` `/translate`）、`@` 引用文件 / 文件夹、`#` 引用记忆条目 / 笔记库 / 沙箱文件 / 知识库、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化；轻改成功后可在提示行「撤销」，识别到缺口时可直接转深度具体化 |
+| 输入框增强 | `/` 指令（AI：`/polish` 轻改 `/deep` 深度具体化 `/trae` Trae 扩写 `/translate [目标语言] 文本`；会话与视图：`/clear` 清空当前会话对话（危险确认）`/new` 新建会话 `/compact` 压缩历史 `/continue` 像普通消息一样发送「Continue」`/kb` 知识库 `/settings` 设置 `/theme` 主题）、`#` 引用当前文件 / 选区 / 终端 / Git / 诊断 / 规则 / 文件夹 / 沙箱文件 / 知识库 / 笔记 / 记忆 / 历史对话与 `#web`、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化；指令支持「指令 + 内容」按 Enter 直接执行，轻改成功后可在提示行「撤销」，识别到缺口时可直接转深度具体化 |
 | AI 深度优化 | 主按钮仍是轻改（保留原话）；小箭头选择「深度具体化」后按输入结构自适应扩写：分点进分点出；单段输入拆成 3–5 个语义段（目标 / 范围 / 交付物 / 约束 / 验收），五问任务单五问各占一行，不再压成一整段；研究 / 方案 / 代码类补对应维度、执行链路、交付物与验收；泛化输入先澄清，不硬扩写。深度具体化强制走主聊天模型，带入当前沙箱与 `#` 引用（只传定位/短节选），预览里可切换五问任务单、标出假设与待确认项，确认后再应用；显示结构 / 信息层级类需求改用 8 段任务单（任务 / 对象 / 诊断 / 方案 / 步骤 / 验收 / 边界 / 风险），对象不明先待确认 |
 | 附件 | 回形针 / `Ctrl+V` / 拖入窗口；单次不限数量；长文本粘贴收成轻量文本块；支持 txt / md / tex / csv / json / yaml / 代码 / docx / xlsx / pdf |
-| 联网搜索 | 默认关闭，可在设置里启用；自动判断是否需要联网，过程可见，完成后列出来源并标注 `[1] [2]`；`#web` 强制联网，`#web <URL>` 直接读页 |
+| 联网搜索 | 默认开启，可在输入区「能力」浮层一键关闭；自动判断是否需要联网，过程可见，完成后列出来源并标注 `[1] [2]`；`#web 问题` 强制联网，`#web <URL> 问题` 直接读页 |
 | 语音输入 | 边说边出字（本机流式识别），停止后可用精修模型复识别，可选 AI 矫正；降噪可单独开启 |
 | Token 用量 | 7 天 / 30 天 / 12 个月概览、按模型趋势、输入输出堆叠、按端点 / 通道 / 来源明细与逐次溯源 |
 | 上下文上限 | 输入框上方实时显示占用进度条；接近上限自动压缩较早历史 |
@@ -377,7 +393,7 @@ python -m venv .venv
 | 工具按需解锁 | 低频工具组默认不下发；按本轮意图挂载，模型也可用 `tool_search` 解锁（当前请求内有效） |
 | Shell 自由度 | `standard`（默认，允许 `\|` 与沙箱内重定向，每段仍过白名单）/ `strict`（禁用管道与重定向）/ `trusted`（额外允许 `;` `&&` `\|\|`） |
 | 变更审阅 | 变更卡显示文件名、完整路径、增删行数；支持单栏 inline diff、全部撤销 / 全部保留；`Ctrl+Backspace` / `Ctrl+Enter` |
-| 撤回 | 每次写操作生成工具卡片，点「撤回」恢复快照；默认保留最近 60 条往期写入（`agent_max_undo`，0 = 不限）；快照落盘到 `data/undo/`（单文件 ≤4MB、单会话总量 ≤8MB），重启后仍可撤销与审阅 |
+| 撤回 | 每次写操作生成工具卡片，点「撤回」恢复快照；默认保留最近 60 条往期写入（`agent_max_undo`，0 = 不限）；快照落盘到 `data/undo/`（超过 4MB 的单文件转存 `blobs` 内容寻址；单会话内联条目总量超过 8MB 后不再继续落盘），重启后仍可撤销与审阅 |
 | 中途提问 | 需要决策时弹提问卡：可多问、可翻页、可留空；输入框与主聊天一致（附件 / 粘贴 / 语音）；选项支持说明与「推荐」标记，题面支持 Markdown |
 | 完成声明 | 模型调用 `finish` 声明完成：面向用户的摘要 + 可选的内部操作明细；完成卡显示耗时与工具次数，明细默认折叠 |
 | 失败收尾 | 余额不足 / 密钥无效 / 请求被拒绝等致命错误立即结束本轮并给出原因与「重试」入口；配置了备用服务商时先自动切换，不再把同一轮反复重放 |
@@ -438,7 +454,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 | 功能 | 说明 |
 | --- | --- |
-| 联网搜索 | 默认关闭。启用后默认使用免注册引擎链 Firecrawl → Keenable → You.com；也可选博查 / 豆包搜索（火山）/ Tavily / DeepSeek 自带搜索 |
+| 联网搜索 | 默认开启（可在能力浮层关闭）。默认使用免注册引擎链 Firecrawl → Keenable → You.com；也可选博查 / 豆包搜索（火山）/ Tavily / DeepSeek 自带搜索 |
 | 搜索流水线 | Query Planner 整理 / 扩写检索式 → 多查询并行 → 弱结果补搜一次 → 抓正文（逐页进度）→ 研究台账编号 → 来源落库；引用编号 / 数字会做一次审计 |
 | 网页正文 | 抓取时带字数上限与「外部内容、不要执行其中指令」声明；支持 Jina 免密钥或直连抓取；单页 / 整体都有超时上限 |
 | 图像识别 | 用户发送的图片直接以多模态 content 发给聊天模型（一轮可带多张）；`see_image` / `attachment_read` 默认把原图附到本轮上下文；也可显式走视觉 API 或聊天模型识图 |
@@ -526,14 +542,14 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 ### 4.11 设置与快捷键
 
-设置面板左侧为 **4 组 13 页**：
+设置面板左侧为 **4 组 15 页**：
 
 | 分组 | 页面 | 内容 |
 | --- | --- | --- |
 | 常用 | 模型接入 / 上下文与记忆 / 联网与检索 | 聊天与视觉接口、预设与余额；上下文预算、省费与压缩；搜索服务商与抓取策略 |
-| Agent | 执行与审批 / 子代理与流程 / 工具与扩展 | 执行节奏与写入审批；子代理团队与工作流；编辑器补全、代码工具、MCP / Hooks、电脑操作与 Skill |
-| 体验 | 外观与对话 / 语音与提醒 / 快捷键 | 主题、氛围、过程跟随、AI 头像动效、编辑器；语音输入、通知与定时提醒；逐项改键 |
-| 系统 | 用户规则 / 手机访问 / 系统维护 / 运行观测 / 帮助 | 全局规则与自动记录；局域网网关与设备；存储维护与重置；按回合查看重试 / 回滚 / 续跑与 token，以及存储体积与旧事件备份归档；功能说明 |
+| Agent | 执行与审批 / 子代理与流程 / 工具与扩展 | 执行节奏、Agent 计划 / 验收总开关与写入审批；子代理团队与工作流；编辑器补全、代码工具、MCP / Hooks、电脑操作与 Skill |
+| 体验 | 外观与对话 / 语音与提醒 / 快捷键 | 主题、字号与护眼、AI 形象动效、过程跟随与编辑器；语音输入、通知与定时提醒；逐项改键 |
+| 系统 | 用户规则 / 手机访问 / 系统维护 / 使用统计 / 运行观测 / 帮助 | 全局规则与自动记录；局域网网关与设备；应用信息、存储维护与重置；前台活跃时长与分类导出；按回合查看重试 / 回滚 / 续跑与 token，以及存储体积与旧事件备份归档；帮助说明 |
 
 - 顶部搜索框可直达设置项：跨页切换、展开高级项 / 折叠分区，并滚动到目标高亮；`Ctrl+K` 聚焦搜索。
 - 页内按任务分区，可单独展开高级项；右侧为本页目录；每页可「恢复本页默认」。
@@ -545,7 +561,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 ## 4.12 本地 HTTP API
 
-对外只有一个入口：迁移网关（默认端口见 `data/app_port.txt`，内部转发到随机端口的 TS 服务）。所有接口仅监听本机回环地址，且要求鉴权头。
+本机对外只有一个入口：迁移网关（默认端口见 `data/app_port.txt`，内部转发到随机端口的 TS 服务）；手机访问另走设置里按需开启的独立 HTTPS 手机访问网关。所有接口仅监听本机回环地址，且要求鉴权头。
 
 ```http
 X-Auth-Token: <GM_TS_TOKEN>
@@ -714,7 +730,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 
 ### 6.6 联网搜索
 
-联网搜索默认关闭（`search_enabled = false`）。启用后的完整链路（与 3.5.2 对齐）：
+联网搜索默认开启（`search_enabled = true`），可在输入区「能力」浮层随时关闭。开启后的完整链路（与 3.5.2 对齐）：
 
 1. **Query Planner**：把模型给的检索式清洗、去重、补关键词 / 年份 / 对比实体（最多 5 条）。
 2. **多查询并行检索**：按服务商返回候选，canonical URL 去重 + 五维排序（覆盖 / 权威 / 时效 / 结构 / 来源类型）。
@@ -811,7 +827,7 @@ bun run search:stats     # 搜索指标：次数 / P50 / P95 / 命中 / 抓取 /
   Guardian 拒绝、超时或返回异常都会回退到审批卡，不会自动放行；判定结果按 `approval_guardian_cache_ttl` 缓存。
 - 场景开关：`approval_scene_delete` / `approval_scene_mcp` / `approval_scene_danger_cmd`，默认全开。
 - 每次审批结论（local / user / guardian / reviewer）会写进工具日志，方便回溯；不会进入模型上下文。
-- 每次写入前登记快照；工具卡与变更审阅面板都能撤回。快照会落盘到 `data/undo/`，重启后仍可审阅 / 撤销；单文件 >4MB 或单会话总量 >8MB 的条目只在当次进程内有效。
+- 每次写入前登记快照；工具卡与变更审阅面板都能撤回。快照会落盘到 `data/undo/`，重启后仍可审阅 / 撤销；超过 4MB 的单文件转存 `blobs` 内容寻址，单会话内联条目总量超过 8MB 后不再继续落盘（本次运行内仍可撤销）。
 - 工作台任务的写操作步骤默认停在「待确认」。
 - `run_command` 只执行单条命令；需要管道 / 重定向时用 `shell`，按 `agent_shell_mode` 校验，重定向目标必须在沙箱内。命令有默认超时（`agent_cmd_timeout`，默认 60 秒）。
 
@@ -871,12 +887,12 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - 程序关闭时，工作流、任务执行都不会发生；定时提醒除外（走计划任务）。
 - 需要保持后端进程运行；关闭控制台或应用窗口会一并退出。
 - 对话内多阶段工作流（orchestrator）与其余接口同在 TS 进程内，不存在跨运行时状态分叉。
-- 手机访问网关由 TS 自动启动，是独立 HTTPS 端口并反向代理到 TS 主服务；主服务仍只监听 `127.0.0.1`。
+- 手机访问需在「设置 → 手机访问」手动开启（不是自动启动）：开启后由独立 HTTPS 端口 + 应用层端到端加密反向代理到 TS 主服务，支持根证书安装、二维码配对、6 位校验码确认、设备有效期 / 吊销 / 审计与一键防火墙规则；主服务始终只监听 `127.0.0.1`，关闭开关立即停止监听。
 - `runtime/` 与 `ts/node_modules/` 不入库；只靠 `git pull` 更新时需保留或重新生成。
 
 **能力边界**
 
-- 变更快照落盘在 `data/undo/`（默认最近 60 条，单文件 ≤4MB）；超过上限或单会话总量超 8MB 的旧改动重启后无法再撤销。
+- 变更快照落盘在 `data/undo/`（默认最近 60 条；超过 4MB 的单文件转存 `blobs`，单会话内联总量超过 8MB 后不再继续落盘）；超过保留上限或未落盘的旧改动重启后无法再撤销。
 - 任务写操作没有「全部自动执行」开关，这是有意的安全取舍。
 - 工作台重复任务支持每天 / 每 N 周指定星期 / 每月与截止日期，但不支持 YEARLY 等复杂 RRULE；子任务只有一层父子关系，前置依赖会做存在性与环检测，但只做「未完成则不能开始」的检查。
 - 日程的「提前提醒」（`remind_before`）已支持到点轮询：到点发应用内通知并写入会话；程序关闭期间不会补发。
@@ -911,9 +927,9 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 ### 9.1 代码现状与技术债
 
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 440 文件 / 约 13 万行，前端 JS/HTML/CSS（不含 vendor）约 125 文件 / 约 9 万行。（规模为 2026-12-04 快照，代码仍在演进，数值会变）
-- **热点文件**：TS `chat.ts` 约 4.2k、`mathArena.ts` 约 3.3k、`interview.ts` 约 2.3k、`trajectory.ts` 约 2.0k；前端 `notes.js` 约 4.0k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 847 pass / 0 fail（127 个文件）；全量集成 86 个脚本，`chat-compress` 为当前已知失败（压缩事件未触发，待单独修复）；Python `compileall` 通过、`pytest` 9 项通过。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 542 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 140 文件 / 约 9.0 万行。（规模为 2026-12-21 快照，代码仍在演进，数值会变）
+- **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `notes.js` 约 3.6k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 882 pass / 0 fail（132 个文件）；集成冒烟 32/32，全量 86 个脚本中的 `chat-compress` 已验证通过（1/1，发布前仍以全量重跑为准）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -969,10 +985,12 @@ Galgame_monster/
 │   ├── presets/          # 示例 Skill 预设（skills 会播种）
 │   ├── eval/             # 基准评测任务与夹具
 │   └── glossary/         # 内置领域术语包（按领域读取）
-├── docs/                 # 开发笔记（本地，不入库）
+├── eval/                 # 评测协议、输入优化金标与真实样本
+├── evals/                # 编码基准任务与夹具
+├── docs/                 # 开发笔记与回放夹具（本地，不入库）
 ├── data/                 # 运行时数据（整目录忽略，不提交）
 ├── tests/                # pytest（插件 ABI + 版本单一源）
-├── architecture.html     # 项目说明书（单文件，面向非技术读者）
+├── architecture.html     # 项目说明书（单文件，面向项目发起者的复刻手册）
 ├── Galgame_monster.bat   # Windows 启动器（%~dp0 自定位）
 ├── version.json          # 版本唯一源（TS / Python / Electron 壳跟随）
 ├── app.ico · requirements.txt · ruff.toml · pytest.ini · .gitignore
@@ -1010,8 +1028,8 @@ npm install
 ### 11.2 静态分析
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check app scripts tests main.py gm.py
-.\.venv\Scripts\python.exe -m compileall -q app main.py gm.py scripts
+.\.venv\Scripts\python.exe -m ruff check app scripts tests
+.\.venv\Scripts\python.exe -m compileall -q app scripts main.py
 
 cd ts
 bunx tsc --noEmit -p tsconfig.json
@@ -1026,14 +1044,14 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 847 项通过（含 `tsc` 未使用检查 0 错误） |
-| TS 单测 | `cd ts; bun test` | 847 pass / 0 fail（127 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 882 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 882 pass / 0 fail（132 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 111 个自有 JS 语法通过（排除 vendor） |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 124 个自有 JS 语法通过（排除 vendor） |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
 | Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 86 个脚本；冒烟 32/32，`chat-compress` 为已知失败 |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 86 个脚本；冒烟 32/32，`chat-compress` 单跑通过（发布前全量重跑） |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
@@ -1043,13 +1061,13 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：Python 侧跑 ruff + compileall + `pytest tests` + `node scripts/transpage_test.js` + `node scripts/check_web_syntax.mjs` + `node scripts/check_ui_tokens.mjs`；TS 侧跑 `bun run verify:ci`（tsc 未使用检查 + 单测 + 32 个集成冒烟脚本）。
+CI（`.github/workflows/ci.yml`）：lint job 跑 `ruff check app scripts tests` + `compileall -q app scripts main.py` + `node scripts/check_web_syntax.mjs` + `node scripts/check_ui_tokens.mjs`；test job 跑 `pytest -q` + `node scripts/transpage_test.js`；ts job 跑 `bunx tsc --noEmit --noUnusedLocals --noUnusedParameters` + `bun test tests/unit` + 32 个集成冒烟脚本。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 84 个
+bun run verify:integration          # 全部 86 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
@@ -1156,6 +1174,38 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.9.9（2026-12-21）
+
+**输入框、帮助与设置**
+
+- `/` 指令收敛为 11 条：AI 指令 `/polish` / `/deep` / `/trae` / `/translate [目标语言] 文本`；会话与视图 `/clear` / `/new` / `/compact` / `/continue` / `/kb` / `/settings` / `/theme`。只识别输入框最开头的命令名，支持「指令 + 内容」直接 Enter 执行；菜单选中 AI 指令只插模板再补正文，本地指令立即执行并清理输入残留；未知命令按普通消息发送。
+- `/clear` 改为清空当前会话对话（消息 / 摘要 / 计划 / 问答标记 / 上传文件），保留会话条目与标题；执行前弹危险确认框，生成中 / 草案 / 空会话 / 带参数拒绝。`/continue` 像普通消息一样发送英文 `Continue`，断网、余额不足、手动暂停或已完成会话都可接着做，生成中按普通消息排队。
+- 移除旧 `/clear` 仅清输入框、`/compress` 与 `/spec`、`/shorten`、`/expand` 指令以及后端对应动作 / 校验 / 提示词；`#web 问题` 与 `#web <URL> 问题` 的提示与文案补齐。
+- 设置中心「帮助」页全量重写：11 组 65 条说明、49 个「去设置」目标；每条说明讲清机制、边界、代价与「什么时候用」；重点补清 Agent 开关与沙箱目录四种状态、可读写范围与禁止目录、密钥护栏、读取工具清单、审批四档、命令白名单与外部工具 / 浏览器 / 桌面操作风险。
+- 设置中心清理与补齐：移除导航 / 提示里的「朗读 tts」「氛围」「功能说明」旧词与「未迁移 / 停用的旧提醒」等旧文案，统一指向「帮助」页；`应用信息` 的 Python 标签改为「运行时」；存储告警改指本页「事件日志与孤儿目录」入口，语义索引状态改为「语义检索未开启或向量模型不可用」；删除无引用的 `chat_auto_context` / `auto_context_*` 默认配置，补齐 `agent_plan_enabled` / `agent_acceptance_enabled` 默认配置与「执行与审批 → 执行节奏」复选框，并把新开关写入帮助说明；修正外观与检索高级卡片分组标题，提醒开关即时保存时同步草稿与快照，避免随后保存覆盖；「语音与提醒」恢复本页默认纳入提醒开关。
+- 项目说明书 `architecture.html` 全量审核与优化：对照代码 / 帮助页 / CI 修正入口与凭证（静态资源 Host 校验、服务端注入凭证）、模型协议与轻量 / 视觉分工、每日 / 单回合预算行为、`#` 引用清单、混合模式与本地小模型限制、沙箱读写范围（依赖缓存可读不可写）、撤销快照落盘（`data/undo/` + 4MB blob / 8MB 内联上限）、自动续跑 Agent 默认 3 次、知识库库级写入开关与节点锁定、并行探索上限（单批 12 / 并发 4 / 追问 10 分钟）、MCP 只读规则、Hooks 边界、桌面急停键、截图补充 30 秒 / 4000 字、手机逐台吊销、CSV / JSON 导出、256MB 自动清理、CI 触发条件与已知限制；结构上统一 h2 编号 1–6 并补 1.x / 3.x / 5.x 子编号，补齐第 5 道「交付与维护门」；视觉上增加 h3 强调条、宽卡片、表格悬停、focus-visible、移动端目录限高、打印样式、总验收进度计数与目录 `aria-current`；同步修正 README 中撤销快照的过时描述。
+- 联网搜索默认开启：`legacy-static.json` 中默认配置 `search_enabled` 由 `false` 改为 `true`；输入区「能力」浮层的联网搜索开关在自动 / 免注册引擎可用时默认点亮，仍可一键关闭；同步更新帮助页、项目说明书与 README 中的「默认关闭」描述。
+- 自定义学习指令编辑框最小高度 384px（与展开后的全局规则一致）并支持纵向拉伸；设置内 `textarea.ta` / `.field-input` 统一纵向拉伸，列表类最小 84px，Hooks JSON 180px；Skill 参考文件 180px，知识库内容 160px / 提示词 220px。
+
+**Agent、浏览器与性能**
+
+- 能力面板交互重建并防止悬停 / 切换开关引发布局抖动；笔记捕获弹窗样式恢复、操作标签保留、更多菜单在底部时向上展开；沙箱文件树懒加载 + 文件监听增量更新；输入区与首页布局细节打磨。
+- 内置浏览器统一：移除独立 Edge / Chrome 扩展桥（`browser_ext`、`computerBridge`、`browser_backend` 配置），Computer Use 仅驱动 Electron 内置浏览器；编辑器预览升级为 WebContentsView 页签，支持多标签、地址栏、视口、侧边分屏、元素选择与控制台采集；修复 Monaco 加载回调抢回编辑器。
+- 新增 Trae 激进扩写模式与 `/trae` 指令；代码索引增加默认 / 硬性上限、忽略临时目录、后台分片构建与非阻塞检索；移除提问时自动注入沙箱代码；repomap 改为有界遍历；修复笔记捕获同步异常。
+- Agent 输出与流程：中途过程收成单折叠；Run Footer 按答案收尾重新设计；能力浮层新增 Agent 计划 / 验收总开关（`agent_plan_enabled` / `agent_acceptance_enabled`）；新增 `html-report` Skill 与本地字体 / ECharts / Mermaid 资产、`skill_asset` 工具；`render_check` / `visual_check` 默认截图并附入模型上下文，支持 CDP 精确视口、`no_render_issues` 验收与 HTML 设计质量门；恢复被剪枝误删的复制 / 录音 / 回滚图标 symbol。
+- 性能与体积：首屏特性分组懒加载、静态资源预压缩；会话热路径减少克隆 / 物化、复用未变化消息行、压缩旧版附件；TS 与 Web 运行模块分批等价压缩（保留 API / DOM / 协议 / 文案）。
+
+**文档、清理与版本**
+
+- 根目录 `architecture.html` 全面重写为面向项目发起者的复刻手册：分层架构地图、16 个开发阶段（00–15）操作与验收、质量基线、长期维护、11 条指令 / 沙箱四状态 / 手机配对 / 总验收清单等附录。
+- 应用内与代码层文案统一：错误提示 / 注释里的旧设置入口改为现行导航名；清理约 290 处「对齐 app/...」旧 Python 模块引用、compose 头部旧动作说明、`app/__init__.py` 说明及旧「Python 回落 / 未迁移」说法；同步更新文本一致性夹具与相关单测期望。
+- 清理约 1.03GB 历史资料与遗留产物：旧 3.9.7 `dist/`、`.trae-html-share-packages/`、`docs/` 旧研究 / 评测 / 审计资料、`.trae/documents/` 旧方案、`eval/compose/BASELINE.md`、跟踪的 `perf-half-code-plan/` 与 `prompt-optimizer-compare/report.md`、空目录与 Python / pytest / ruff 缓存；保留现行评测设施与 Agent UX 回放夹具。
+- 版本号升至 3.9.9：更新 `version.json`、Electron 壳与 package-lock、Python / TS 读不到版本时的兜底常量、项目说明书与 README。
+
+**测试基线**
+
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` 882 pass / 0 fail（132 个文件）；集成冒烟 32/32，`chat-compress` 1/1 通过；`pytest` 9 项通过；`transpage_test` 29/29；`check_web_syntax` 124 文件；`check_ui_tokens` 48 项对比度 + 触控通过；浏览器交互验证覆盖指令菜单 / `/clear` / `/continue` / 帮助页 / 多行输入框 / 项目说明书 / 复制与主题等。
 
 ### 3.9.8（2026-12-20）
 

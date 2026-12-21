@@ -1,6 +1,5 @@
 /**
  * 本地 git worktree 隔离：给每个可写子代理一份独立工作区。
- * 对齐 app/worktree.py。
  *
  * 1. `git worktree add --detach` 在 data/worktrees/<batch>/<agent> 建工作区；
  * 2. 把当前工作区状态带过去（stash create 带未提交改动，再补拷未跟踪文件）；

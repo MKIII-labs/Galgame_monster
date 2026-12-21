@@ -1,5 +1,5 @@
 /**
- * 桌面身份密钥（对齐 app/mobile/identity.py）：
+ * 桌面身份密钥：
  * ECDSA P-256（签名）+ ECDH P-256（协商），落盘时用 DPAPI 加密。
  */
 import { Buffer } from "node:buffer";

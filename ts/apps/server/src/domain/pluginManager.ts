@@ -1,5 +1,5 @@
 /**
- * 插件管理器（管理面）：逐函数对齐 app/plugin_manager.py。
+ * 插件管理器（管理面）。
  *
  * 插件形态（都在 data/plugins/）：
  * - 目录包：`<id>/plugin.json` + `entry`（默认 plugin.py）
@@ -626,7 +626,7 @@ export function mcpSetEnabled(name: string, on: boolean): string {
   mcpReset();
   return "";
 }
-/** 对齐 Python 版 _mcp_reset：TS 侧没有 MCP 连接池，留空。 */
+/** MCP 连接状态由 MCP 模块按需维护，配置变更后无需额外重置。 */
 function mcpReset(): void {
-  /* 未迁移：MCP 客户端在 Python 进程 */
+  /* 无持久连接池需要清理 */
 }

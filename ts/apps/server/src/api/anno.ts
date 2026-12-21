@@ -1,5 +1,5 @@
 /**
- * 统一批注 API：对齐 app/api/anno.py 的 list / save / delete / export / excerpt，
+ * 统一批注 API，
  * 以及文献条目 doc/get、doc/save。
  *
  * 会话必须存在（与 Python 的 _guard 一致）；批注按文档主键归类。

@@ -896,7 +896,7 @@ async function init() {
     const p = state.pendingOpen;
     setTimeout(() => openPathInApp(p), 0);
   }
-  // 设置页「数据与高级」的右键菜单按钮：按已注册状态给初始文案
+  // 设置页「系统维护」的右键菜单按钮：按已注册状态给初始文案
   const cmBtn = $('#app-context-menu');
   if (cmBtn) {
     const on = !!(state.contextMenu && state.contextMenu.installed);

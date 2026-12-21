@@ -1,5 +1,5 @@
 /**
- * 查询级检索缓存（P1）：对齐 app/search_cache.py。
+ * 查询级检索缓存（P1）。
  *
  * 缓存的是「服务商原始结果」，不含排序分：同一 provider + 检索式 + 条数在 TTL 内
  * 直接复用，排序仍按本轮 intent / freshness 重新算。时效类查询 TTL 自动缩短，

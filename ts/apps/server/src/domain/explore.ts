@@ -1,5 +1,5 @@
 /**
- * 并行探索子代理（可信侦察队）：对齐 app/explore.py。
+ * 并行探索子代理（可信侦察队）。
  *
  * - run / followup：派 1–12 个侦察兵，各自独立上下文，只读工具走 runReadTool；
  * - 结论里的「文件:行号」会重新读取核对；调研场景把来源 URL 与本批搜索结果比对；
@@ -81,7 +81,7 @@ const ROLE_CHECKLIST: Record<string, string> = {
 };
 // 子代理自己在结论里提到这些词，说明可能发现了矛盾 → 自动追加反证者
 const CONFLICT_WORDS = ["冲突", "矛盾", "不一致", "对不上", "说法不同", "与…不符", "相反"];
-// 原生通道降级时换回文本协议：对齐 app/agent/prompt.py 的 _proto_block(False)
+// 原生通道降级时换回文本协议：
 // （未迁移：提示词模块整体未移植，这里内联同一段文本）
 const PROTO_BLOCK_TEXT = "需要调用工具时，在回复**末尾**追加一个 ```tool 代码块（用户看不到它，"
   + "不要向用户解释这个格式）：\n```tool\n{\"calls\":[{\"tool\":\"工具名\",\"args\":{...}}]}\n```\n"
@@ -795,7 +795,7 @@ interface BatchRecord {
 }
 const BATCHES = new Map<string, BatchRecord>();
 // ---------------------------------------------------------------- 写冲突护栏
-// 对齐 app/write_guard.py：同一批次的写者表 + 跨批次「最近写者」
+// 同一批次的写者表 + 跨批次「最近写者」
 const WRITE_GUARD_MAX_BATCHES = 64;
 const WRITE_RECENT_TTL = 120.0;
 interface OwnerRow { owner: string; ts: number; all: string[] }
@@ -1060,7 +1060,7 @@ async function defaultChat(ctx: ExploreCtx, messages: Dict[], schemas: Dict[], s
   }
   return rr ?? subResult("error", "没有可用的服务商");
 }
-/** 对齐 app/context.py real_used_tokens：真实 prompt + 之后新增的估算。 */
+/** 真实 prompt + 之后新增的估算。 */
 function realUsedTokens(lastPrompt: unknown, messages: Dict[], since = 0, calib = 1.0): number {
   const base = numOr0(lastPrompt);
   if (base <= 0) return 0;
@@ -1071,7 +1071,6 @@ function realUsedTokens(lastPrompt: unknown, messages: Dict[], since = 0, calib 
   return base + Math.trunc(added * Math.max(1.0, k));
 }
 // ---------------------------------------------------------------- 角色配置
-/** 对齐 app/agent_defs.py 的 role_spec。 */
 function roleSpecOf(spec: AgentSpec): RoleSpec {
   return {
     name: spec.name || spec.id || "", tools: [...(spec.effective_tools.length ? spec.effective_tools : spec.tools)],

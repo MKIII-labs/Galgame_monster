@@ -1,5 +1,5 @@
 /**
- * 移动端审计日志（对齐 app/mobile/audit.py）：追加写 JSONL，5MB 滚动一份；
+ * 移动端审计日志：追加写 JSONL，5MB 滚动一份；
  * 按字段名脱敏，不记正文与密钥。
  */
 import { appendFileSync, readFileSync, renameSync, statSync } from "node:fs";

@@ -599,7 +599,8 @@ const REMINDER_SWITCHES = [['reminders-enabled', 'reminders_enabled'], ['reminde
   ['reminder-system-enabled', 'reminder_system_enabled'], ['reminder-calendar-enabled', 'reminder_calendar_enabled'], ];
 const REMINDER_SUB_IDS = ['#reminder-inapp-enabled', '#reminder-system-enabled', '#reminder-calendar-enabled'];
 function syncReminderSwitches() {
-  const cfg = state.config || {};
+  // 设置弹窗里的「恢复本页默认」只改工作副本：优先读 draftCfg，弹窗未打开时再读已保存配置
+  const cfg = (typeof draftCfg !== 'undefined' && draftCfg) ? draftCfg : (state.config || {});
   REMINDER_SWITCHES.forEach(([id, key]) => {
     const el = $('#' + id);
     if (el) el.checked = cfg[key] !== false;
@@ -616,15 +617,29 @@ function bindReminderSwitches() {
     if (!el) return;
     el.onchange = async () => {
       const patch = {};
-      patch[key] = !!el.checked;
-      state.config = Object.assign({}, state.config || {}, patch);
+      // 这项是即时保存：同步内存配置、设置工作副本与快照，避免随后点「保存」把旧值写回去 / 误标为未保存
+      const applyLocal = (on) => {
+        patch[key] = !!on;
+        state.config = Object.assign({}, state.config || {}, patch);
+        if (typeof draftCfg !== 'undefined' && draftCfg) {
+          draftCfg = Object.assign({}, draftCfg, patch);
+        }
+        if (typeof settingsSnapshot !== 'undefined' && settingsSnapshot) {
+          try {
+            const snap = JSON.parse(settingsSnapshot);
+            snap.config = Object.assign({}, snap.config || {}, patch);
+            settingsSnapshot = JSON.stringify(snap);
+          } catch (e) { /* 忽略 */ }
+        }
+      };
+      applyLocal(el.checked);
       syncReminderSwitches();
       try {
         await api('/api/config', patch);
         toast(el.checked ? '已开启' : '已关闭', 'ok');
       } catch (e) {
         el.checked = !el.checked;
-        state.config[key] = el.checked;
+        applyLocal(el.checked);
         syncReminderSwitches();
         toastErr('保存提醒开关', e);
       }

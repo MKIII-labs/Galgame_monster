@@ -1,5 +1,5 @@
 /**
- * Computer Use · 最小 Chrome DevTools Protocol 客户端（对齐 app/computer/cdp.py）。
+ * Computer Use · 最小 Chrome DevTools Protocol 客户端。
  *
  * 为什么不用 Playwright：项目不引依赖，只需要 Page / Runtime / Input /
  * Network / Log 五个域，出问题时也希望能读懂每一帧。

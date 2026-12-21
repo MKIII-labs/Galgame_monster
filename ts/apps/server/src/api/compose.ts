@@ -1,7 +1,5 @@
 /**
- * 输入优化接口：对齐 app/api/misc.py 的 /api/compose。
- *
- * 润色 / 精简 / 扩写 / 翻译 / 规格化 / 预检，并顺带识别意图；
+ * 输入优化接口（/api/compose）：轻改 / 翻译 / 深度具体化 / 预检，并顺带识别意图；
  * 走 quickChat（配置了 light_model 时自动用它），用量按 source 记录。
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -78,27 +76,6 @@ const COMPOSE_ACTIONS: Record<string, string> = {
     + "「在项目中定位 …（按页面 / 组件 / 按钮搜索）」再改。\n"
     + "原文已经清楚时，只做最小改动；短输入补全对象后可略长，但不得新增分节 / 需求；"
     + "尽量不超过原文的 1.6 倍。\n"
-    + LIGHT_CONTEXT_RULE + "\n" + STRUCTURE_RULE, spec: "改写成四行规格（纯文本，不要额外解释）：\n"
-    + "目标：一句话\n"
-    + "改动范围：只改哪些文件 / 模块；不确定就写「在项目中定位 …（按…搜索）」\n"
-    + "不要动：明确边界\n"
-    + "验收标准：操作 + 预期结果，至少一条可验证\n"
-    + "每行必须有内容；原文没说的给可验证的默认值并标「（默认：…）」，不要写「原文未说明」；\n"
-    + "不编造路径 / 接口 / 版本；不写额外解释；text 用 \\n 分成这四行。\n"
-    + LIGHT_CONTEXT_RULE, shorten: "精简：压缩到原文的 50–70%，只删冗余、重复、客套和解释性铺陈。\n"
-    + "必须保留：全部事实、数字、版本、路径、链接、否定 / 限制、动作与对象；\n"
-    + "保持输入结构（分点 / 编号 / 段落），每条对应原文，不合并、不新增条目；\n"
-    + "不要补原文没有的信息；不确定的缺口不要新造 gaps；\n"
-    + "删到会改变意思时，宁可保留原句；输出必须比原文短。\n"
-    + STRUCTURE_RULE, expand: "扩写：把原文每个要点补成可执行细节，不是把同一句话换个说法。\n"
-    + "只扩原文已有的要点，不新增无关功能 / 模块；\n"
-    + "每条补：具体对象、具体动作、可观察结果 / 验收；"
-    + "原文没说的实现细节给「（默认：…）」并写进 assumptions；\n"
-    + "对模糊成品（页面 / 功能 / 文档），补行业通用且必需的维度"
-    + "（如登录页：字段、校验、错误提示、成功跳转、移动端适配），"
-    + "但不要编造具体接口 / 字段名；\n"
-    + "保持输入结构：原文几条，输出仍几条（每条可多一句），不新增顶层条目；\n"
-    + "输出为原文的 1.5–2.5 倍；不要写成任务单或多段大标题。\n"
     + LIGHT_CONTEXT_RULE + "\n" + STRUCTURE_RULE,
 };
 const DEEP_RULE = ["把用户的模糊输入改写成一条可执行任务单，按五问组织，五问各占一行：", "1. 我要完成什么：目标 + 具体对象（页面 / 文件 / 接口 / 函数）；", "2. 给谁用：使用者 / 场景；",
@@ -442,7 +419,7 @@ route("/api/compose")(async (h) => {
   const mainCfg = action === "deep" ? { ...cfg, hybrid_mode: "off" } : cfg;
   const [apiKey, apiUrl, apiModel] = getApiConf("chat", mainCfg);
   if (!apiKey) {
-    return jsonResponse({ ok: false, error: "no_key", message: "尚未配置聊天 API 密钥（设置 → 接入与密钥）" }, 200, h.req,);
+    return jsonResponse({ ok: false, error: "no_key", message: "尚未配置聊天 API 密钥（设置 → 模型接入）" }, 200, h.req,);
   }
   const pipeline = action === "deep"
     ? pickPipeline(mainCfg, text + "|" + String(body["session_id"] ?? ""))

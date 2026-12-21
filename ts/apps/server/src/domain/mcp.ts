@@ -1,6 +1,6 @@
 /**
  * MCP（Model Context Protocol）客户端：把外部工具服务接到模型面前。
- * 对齐 app/mcp.py，只做宿主侧三件事：起连接、握手、转发调用。
+ * 只做宿主侧三件事：起连接、握手、转发调用。
  *
  * 协议要点（2025-06-18 规范）：
  * - stdio：每行一条 JSON-RPC 消息（不是 LSP 的 Content-Length 分帧）；
@@ -798,7 +798,7 @@ export async function call(name: unknown, args: unknown, timeoutSec?: number): P
 // ---------------------------------------------------------------- 元工具
 export function listServersText(): string {
   const c = cfg();
-  if (!c["mcp_enabled"]) return "MCP 未启用（设置 → MCP 里打开开关并添加 server）";
+  if (!c["mcp_enabled"]) return "MCP 未启用（设置 → 工具与扩展 → 外部工具（MCP） 里打开开关并添加 server）";
   const rows = servers();
   if (!rows.length) return "MCP 已启用，但还没有可用的 server";
   const lines: string[] = [];

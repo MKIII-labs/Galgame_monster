@@ -1,6 +1,6 @@
 /**
  * 声音自检（audio_probe / audio_compare）：把「我听不见」变成可判定的数字。
- * 对齐 app/audio.py，逐函数移植。
+ * 逐函数移植。
  *
  * 与 Python 版的差异：
  * - 依赖的 numpy / soundfile 未迁移，这里自带 WAV（PCM 8/16/24/32、float32/64）解码

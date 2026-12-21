@@ -1,5 +1,5 @@
 /**
- * 任务引擎：把「一件事」拆成可执行、可暂停、可恢复的步骤（对齐 app/task_engine.py）。
+ * 任务引擎：把「一件事」拆成可执行、可暂停、可恢复的步骤。
  *
  * 状态机：
  *   task   pending → running → done / failed / canceled
@@ -26,7 +26,7 @@ import { publish } from "./eventsBus.ts";
 import { remember as rememberMemory } from "./memory.ts";
 import { findSession, loadSessions } from "./sessions.ts";
 import { exactTagPattern, normalizeTags } from "./tags.ts";
-// 副作用注册：日历 / 记忆 / 笔记 / 观测 / 文件 / LLM 等能力（对齐 task_engine.py 的 import）
+// 副作用注册：日历 / 记忆 / 笔记 / 观测 / 文件 / LLM 等能力
 import "./capBuiltin.ts";
 import { intOr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;

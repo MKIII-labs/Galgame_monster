@@ -63,10 +63,10 @@ async function loadUsageBalance() {
   try {
     const r = await api('/api/balance', { provider: 'chat' });
     if (r.ok) { el.textContent = formatBalance(r); return; }
-    el.textContent = r.error || '未配置余额查询（可在「设置 → 接入与密钥」里填写）';
+    el.textContent = r.error || '未配置余额查询（可在「设置 → 模型接入」里填写）';
     el.classList.add('warn');
   } catch (e) {
-    el.textContent = '查询失败：接口地址不可达或密钥无效 —— 可在「设置 → 接入与密钥 → 账户余额」里检查';
+    el.textContent = '查询失败：接口地址不可达或密钥无效 —— 可在「设置 → 模型接入 → 账户余额」里检查';
     el.classList.add('warn');
   }
 }

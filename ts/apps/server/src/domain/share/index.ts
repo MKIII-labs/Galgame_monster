@@ -1,5 +1,5 @@
 /**
- * 分享：产出物（自包含 HTML / .gmshare 包 / 长图 PNG），对齐 app/share/__init__.py。
+ * 分享：产出物（自包含 HTML / .gmshare 包 / 长图 PNG）。
  *
  * 导出产物放在「下载/Galgame Monster 分享」，不塞进项目目录。
  * TS 版未接系统「另存为」对话框（ask_save_path 返回 null，调用方走默认目录）。

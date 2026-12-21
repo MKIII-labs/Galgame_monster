@@ -1,5 +1,5 @@
 /**
- * VS Code 联动：对齐 app/vscode.py 的 vscode_import_payload。
+ * VS Code 联动。
  *
  * 只读读取本机 VS Code 的设置 / 快捷键路径 / 扩展清单，不修改任何文件。
  */

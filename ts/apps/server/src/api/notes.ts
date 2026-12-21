@@ -1,4 +1,4 @@
-﻿/** 笔记库接口：对齐 app/api/notes.py（读取 + 写入）。 */
+﻿/** 笔记库接口（读取 + 写入）。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import * as notes from "../domain/notes.ts";

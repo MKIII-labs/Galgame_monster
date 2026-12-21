@@ -1,5 +1,5 @@
 /**
- * 学习指令预设：对齐 app/learning.py 的 default_learning_prompt / render_template。
+ * 学习指令预设。
  *
  * 内置预设随项目发布（resources/learning_presets.json，只读）。
  */

@@ -1,5 +1,5 @@
 /**
- * 音频自检单测（对齐 app/audio.py 的 audio_probe / audio_compare）。
+ * 音频自检单测：audio_probe / audio_compare。
  *
  * 全部离线：现场生成 WAV 字节（PCM 16/24、float32），断言头解析与指标；
  * 非 WAV 必须明确报「未迁移：需要解码器」，不能静默。

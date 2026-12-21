@@ -1,6 +1,5 @@
 /**
  * 影子 git 仓库：AI 写操作的检查点。
- * 对齐 app/agent/snapshot.py。
  *
  * 每个工作区一个独立于项目 .git 的裸仓库（bare），每次写入后把「写前 / 写后」
  * 内容写成 blob，并打一个 tag：

@@ -1,5 +1,5 @@
 /**
- * 提问卡附件：对齐 app/api/sandbox.py 的 _ask_attach_payload / _register_ask_uploads。
+ * 提问卡附件。
  * 只落盘、解析，不改会话；由聊天线程在 waitAnswers 之后挂到用户消息上。
  */
 import { extract as docExtract } from "./docparse.ts";

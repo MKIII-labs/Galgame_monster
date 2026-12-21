@@ -1,5 +1,5 @@
 /**
- * 手机访问管理接口（对齐 app/api/mobile.py；仅本机可调：设置页与网关内部使用）。
+ * 手机访问管理接口。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

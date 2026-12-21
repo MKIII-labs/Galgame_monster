@@ -53,7 +53,7 @@ interface PluginEntry {
 }
 /**
  * 列出可加载插件：`<id>.py` 单文件，或 `<id>/plugin.json` + entry。
- * 对齐 app/capabilities.py 的 plugin_entries()（跳过 `_` 前缀、校验 entry 不越界）。
+ *（跳过 `_` 前缀、校验 entry 不越界）。
  */
 export function pluginEntries(dir = PLUGIN_DIR): PluginEntry[] {
   const out: PluginEntry[] = [];

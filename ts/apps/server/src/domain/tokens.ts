@@ -1,5 +1,5 @@
 /**
- * token 估算：对齐 app/context.py estimate_tokens。
+ * token 估算。
  *
  * 关键点是 Python 的 round() 是「银行家舍入」（.5 取偶），JS Math.round 是 .5 向上；
  * 两边浮点运算完全一致，只有舍入规则不同，所以这里单独实现 pyRound。

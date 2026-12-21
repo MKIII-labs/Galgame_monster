@@ -1,5 +1,5 @@
 /**
- * 统一记忆 API：对齐 app/api/memory.py 的 POST /api/memory（op 分发）。
+ * 统一记忆 API（op 分发）。
  * 记忆的源在知识库 / 会话记忆；这里负责全局搜索、写回与索引刷新。
  */
 import { jsonResponse, bad } from "../http.ts";

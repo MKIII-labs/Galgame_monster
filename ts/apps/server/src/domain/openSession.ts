@@ -1,5 +1,5 @@
 /**
- * 「用 Galgame Monster 打开 <目录>」→ 落成一个会话（对齐 app/open_session.py）。
+ * 「用 Galgame Monster 打开 <目录>」→ 落成一个会话。
  *
  * 已有会话的沙箱指向同一目录时复用最近更新的那条；否则新建并打开 Agent。
  */

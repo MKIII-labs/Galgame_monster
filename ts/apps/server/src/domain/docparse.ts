@@ -1,6 +1,6 @@
 /**
  * 简历上传的文档解析：只抽文本，不落盘。
- * 对齐 app/docparse.py 的 extract()（本期只覆盖简历会用到的 txt / md / docx / pdf）：
+ *（本期只覆盖简历会用到的 txt / md / docx / pdf）：
  * - 纯文本：utf-8 严格解码 → gb18030 → big5 → utf-8 容错
  * - docx：fflate 解 zip，取 word/document.xml，段落 </w:p> 当换行
  * - pdf：unpdf 抽文本层；没有文本层（扫描件）给出明确提示

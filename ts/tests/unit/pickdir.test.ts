@@ -1,5 +1,5 @@
 /**
- * 目录选择框：stdout 解析与「同时只开一个」互斥（对齐 app/agent/plan.py）。
+ * 目录选择框：stdout 解析与「同时只开一个」互斥。
  * 用 GM_PICK_DIR_FAKE 避免真的弹窗。
  */
 import { afterAll, expect, test } from "bun:test";

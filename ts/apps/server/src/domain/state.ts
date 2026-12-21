@@ -1,8 +1,5 @@
 /**
- * /api/state 的数据装配：对齐 app/api/misc.py 的 _api_state。
- *
- * 聊天流的内存态已随 /api/chat 迁移到 TS：streaming 用当前租约列表；
- * 审批 / 待办仍在 Python 侧，pending 暂为空。
+ * /api/state 的数据装配：streaming 用当前租约列表，pending 暂为空。
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -20,7 +17,7 @@ import { activeSids } from "./chat/runtime.ts";
 type Dict = Record<string, unknown>;
 const OPEN_REQUEST_FILE = resolve(DATA_DIR, "open_request.json");
 const OPEN_REQUEST_TTL = 180;
-/** 对齐 app/open_request.py pending（只读；过期的直接当没有，不删文件）。 */
+/**（只读；过期的直接当没有，不删文件）。 */
 function pendingOpen(): string {
   let obj: unknown;
   try {

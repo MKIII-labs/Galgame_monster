@@ -1,5 +1,5 @@
 /**
- * 会话自动标题：对齐旧 Python app/api/chat.py 的 _auto_title_session / _auto_title_task。
+ * 会话自动标题：首轮结束后用轻量模型生成短标题。
  *
  * 首轮回复落库后，用轻量模型把这一轮对话概括成一句短标题；
  * 只对仍叫「新对话」且未手动改名 / 未自动命名过的会话生效，成功后推 session_title 事件。

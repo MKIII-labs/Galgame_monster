@@ -3973,7 +3973,7 @@
           RD.job = null;
           RD.skipped = Number(obj.skipped || RD.skipped || 0);
           if (obj.failed) {
-            toast('有 ' + obj.failed + ' 段没译出来，可在「设置 → 翻译 → 重试失败段」重试', 'error');
+            toast('有 ' + obj.failed + ' 段没译出来，可在阅读器工具条上点「重试失败段」重试', 'error');
           }
           updateProgress();
         }

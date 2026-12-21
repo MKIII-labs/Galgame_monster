@@ -912,7 +912,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 显式要求联网却没配置密钥：明确提示一次（对齐 Python 的 search_error）
   if ((wantSearch || forceSearch) && !searchReady && !webFetchUrl) {
     emit({
-      type: "search_error", message: "尚未配置搜索 API 密钥，请在「设置 → 联网搜索」中填写。",
+      type: "search_error", message: "尚未配置搜索 API 密钥，请在「设置 → 联网与检索」中填写。",
     });
   }
   // 深度检索档：默认开，放宽合并条数 / 正文字数并在弱结果时补搜一次
@@ -1025,7 +1025,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let ctx = sessionContext(row, sysEst);
   emit({ type: "context", context: ctx });
   if (!apiKey) {
-    emit({ type: "error", message: "⚠️ 尚未配置聊天 API 密钥，请在「设置 → 聊天 API」中填写。" });
+    emit({ type: "error", message: "⚠️ 尚未配置聊天 API 密钥，请在「设置 → 模型接入」中填写。" });
     emit({ type: "done", stopped: false, context: ctx, sessions: slimSessions(loadSessions(false)) });
     return;
   }
@@ -2551,7 +2551,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (name === "computer_windows") {
           if (!cfg["computer_desktop_enabled"]) return "桌面窗口操作未开启";
         } else if (!cfg["computer_enabled"]) {
-          return "Computer Use 未开启（设置 → Agent → Computer Use）";
+          return "Computer Use 未开启（设置 → 工具与扩展 → 电脑操作）";
         }
       }
       if (!toolNameMounted(name, mountedNames)) return "本轮没有下发这个工具（可能被隐藏或未解锁，先用 tool_search 解锁）";
@@ -4273,7 +4273,7 @@ route("/api/chat/attach")(async (h) => {
     },
   });
 });
-/** 停止本轮生成：对齐 app/api/misc.py 的 _api_stop，并取消正在进行的压缩。 */
+/** 停止本轮生成，并取消正在进行的压缩。 */
 route("/api/stop")(async (h) => {
   const body = await h.body();
   const sid = strOf(body["session_id"]).trim();

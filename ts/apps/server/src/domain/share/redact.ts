@@ -1,6 +1,5 @@
 /**
  * 分享产物脱敏：只在 HTML 的**文本片段**上替换，绝不碰标签与属性。
- * 对齐 app/share/redact.py。
  */
 type Dict = Record<string, unknown>;
 const SECRET_RES = [/\b(?:sk|pk)-[A-Za-z0-9_-]{16,}\b/g, /\bghp_[A-Za-z0-9]{20,}\b/g, /\bAKIA[0-9A-Z]{16}\b/g,

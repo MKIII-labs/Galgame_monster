@@ -1,4 +1,4 @@
-// 设置 → 子代理：列表 + Markdown 编辑器（数据本体在 data/agents/<id>.md）
+// 设置 → 子代理与流程：列表 + Markdown 编辑器（数据本体在 data/agents/<id>.md）
 (function () {
   const AG = { list: [], cur: '', oldId: '', isNew: false, tools: [], writeTools: [], bound: false };
   function el(id) { return document.getElementById(id); }

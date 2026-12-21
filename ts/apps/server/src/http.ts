@@ -1,6 +1,6 @@
 /**
  * HTTP 基础设施：安全头、JSON、gzip 判定、Origin/Host 校验。
- * 语义对齐 app/httpd.py（未授权 403、404 返回 {"error": "not found"}）。
+ * （未授权 403、404 返回 {"error": "not found"}）。
  */
 import { gzipSync } from "node:zlib";
 export const SECURITY_HEADERS: Record<string, string> = {

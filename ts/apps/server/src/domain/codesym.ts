@@ -1,5 +1,5 @@
 /**
- * 代码符号图：定义 / 引用 / 调用 / 测试映射（对齐 app/codesym.py）。
+ * 代码符号图：定义 / 引用 / 调用 / 测试映射。
  *
  * JS / TS 用 TypeScript Compiler API 解析 AST（jsast.ts），多行签名、装饰器、
  * 嵌套作用域、import 都能拿到准确行号；依赖缺失时退回「正则 + 缩进」近似。

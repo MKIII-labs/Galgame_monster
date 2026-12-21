@@ -1,5 +1,5 @@
 /**
- * 手机远控公共常量：对齐 app/mobile/__init__.py。
+ * 手机远控公共常量。
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

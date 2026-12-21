@@ -1,5 +1,5 @@
 /**
- * 语音识别 API（对齐 app/api/media_in.py 与 app/speech.py）。
+ * 语音识别 API。
  *
  * 状态 / 文本矫正在本进程完成；离线识别、流式识别与两遍精修交给
  * domain/stt.ts 的 Worker（sherpa-onnx WASM，同步解码不阻塞事件循环）。

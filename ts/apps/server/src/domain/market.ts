@@ -1,5 +1,5 @@
 /**
- * 插件市场：DSH 生态只读索引 + 官方插件市场索引（对齐 app/market.py）。
+ * 插件市场：DSH 生态只读索引 + 官方插件市场索引。
  *
  * DSH 数据来自公开 JSON，服务端分页 + 6 小时缓存；官方索引从
  * config.plugin_index_url 拉取，留空时读随包 resources/plugins/market.json。

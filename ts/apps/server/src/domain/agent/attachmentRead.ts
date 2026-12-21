@@ -1,6 +1,5 @@
 /**
- * attachment_read：回看本会话里用户发过的图片 / 文档（对齐 app/agent/tools_files.py
- * 的 _t_attachment_read）。
+ * attachment_read：回看本会话里用户发过的图片 / 文档。
  *
  * 对话附件只按会话里登记的 id / 文件名取，不接受任意路径；图片重新走识图链路，
  * 文档返回发送时抽取的正文，可 offset / limit 分段读。

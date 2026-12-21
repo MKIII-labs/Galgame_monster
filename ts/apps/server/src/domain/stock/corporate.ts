@@ -1,6 +1,5 @@
 /**
  * 公司行为：现金分红、送转 / 拆股、停复牌（纯函数，不碰数据库）。
- * 对齐 app/stockkit/corporate.py。
  */
 import { StockError } from "./errors.ts";
 import { isCrypto } from "./rules.ts";

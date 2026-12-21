@@ -1,6 +1,5 @@
 /**
- * 密钥 / 凭据文件护栏：对齐 app/agent/approval.py 的 is_secret_path /
- * _secret_allowed / _secret_deny_text（只读工具用）。
+ * 密钥 / 凭据文件护栏：判断密钥路径、规则放行与拒绝提示（只读工具用）。
  */
 import { loadEffectiveRules, matchRules } from "./rules.ts";
 import type { RuleSet } from "./rules.ts";

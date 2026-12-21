@@ -1,9 +1,7 @@
 /**
- * 统一批注存储（SQLite）里与笔记相关的迁移：对齐 app/anno.py 的
- * norm_key / doc_type_of / remap_note_keys / drop_note_keys。
+ * 统一批注存储（SQLite）里与笔记相关的迁移整理。
  *
- * 说明：旧版 `data/notes/.annotations/*.json` 的导入（migrate_legacy）尚未移植；
- * 迁移期 Python 进程已经导入过并留下 `.migrated_sqlite` 标记，切全量前补上即可。
+ * 旧版 `data/notes/.annotations/*.json` 的导入由迁移流程处理。
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";

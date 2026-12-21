@@ -1,5 +1,5 @@
 /**
- * 账户余额查询 API（对齐 app/httpd.py 的 /api/balance）。
+ * 账户余额查询 API。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

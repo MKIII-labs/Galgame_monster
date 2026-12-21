@@ -1,5 +1,5 @@
 /**
- * 写后自动格式化：对齐 app/formatter.py。
+ * 写后自动格式化。
  *
  * 只调用本机已安装的 ruff / prettier（stdin → stdout），失败一律保留原文件；
  * 格式化后由调用方重新做一次语法自检。

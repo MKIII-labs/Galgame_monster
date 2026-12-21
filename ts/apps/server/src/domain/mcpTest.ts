@@ -1,6 +1,5 @@
 /**
  * MCP「测试连接」：临时起一个连接，拉一次工具清单后关闭。
- * 对齐 app/mcp.py 的 test_server / Server.list_tools。
  *
  * 协议：stdio 每行一条 JSON-RPC；HTTP 走 POST，响应可以是 application/json
  * 或 text/event-stream。只做 initialize → initialized → tools/list。

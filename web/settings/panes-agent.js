@@ -31,7 +31,7 @@ function _paneRoot(panes) {
     addEventListener: (type, fn) => panes.forEach((p) => p.addEventListener(type, fn)),
   };
 }
-/* ---- Agent 执行上限：默认值与 app/agent.py 的常量一致，这里只放最常调的 7 项 ---- */
+/* ---- Agent 执行页：执行节奏、工具与审批、电脑操作、编辑器、MCP / Hooks ---- */
 function buildAgentPane() {
   const cfg = settingsDraft();
   const intVal = (v, d) => {
@@ -71,6 +71,14 @@ function buildAgentPane() {
     limitRow('agent-repeat-limit', intVal(cfg.agent_repeat_limit, 5)) +
     hintHtml('同一工具、同一组参数连续调用到第几次就拦掉（默认 5），避免它原地打转。' +
              '中间换过一次别的调用就重新计数；填 0 = 不拦截。', '重复 原地打转 拦截 不限') +
+    checkRowHtml('agent-plan-enabled',
+      '启用 Agent 计划（动手前先生成计划卡并跟进）', '计划 计划卡 执行计划 agent plan 总开关') +
+    hintHtml('全局总开关（仅 Agent 模式生效）。开启时模型在动手前先用 update_plan 落成计划卡并按步骤跟进；关闭后不规划、不强制建计划。也可在输入区能力浮层的「执行策略」里开关。',
+             '计划 计划卡 执行计划 agent plan 总开关') +
+    checkRowHtml('agent-acceptance-enabled',
+      '启用 Agent 验收（定义 / 检查验收项，收尾前复核）', '验收 验收项 复核 acceptance 总开关') +
+    hintHtml('全局总开关（仅 Agent 模式生效）。关闭后不定义验收项、不产生验收卡片与申诉裁决；仍要验收项但跳过独立复核时，只关下面的「完成后运行验收子代理」。也可在能力浮层「执行策略」里开关。',
+             '验收 验收项 复核 acceptance 总开关') +
     checkRowHtml('agent-acceptance-review',
       '完成后运行验收子代理', '验收 复核 review 子代理 收尾 finish') +
     hintHtml('开启：finish 前另起一个独立 AI 复核交付，不通过就回灌问题让它返工（默认）。关闭：和普通聊天一样直接收尾，不做子代理验收，也不产生验收卡片与申诉裁决。',
@@ -452,6 +460,10 @@ function buildAgentPane() {
   if (qpEl) qpEl.value = String(cfg.autonomy_question_policy || 'ask');
   const accEl = qIn(root, 'agent-acceptance-review');
   if (accEl) accEl.checked = cfg.agent_acceptance_review !== false;
+  const planOnEl = qIn(root, 'agent-plan-enabled');
+  if (planOnEl) planOnEl.checked = cfg.agent_plan_enabled !== false;
+  const accOnEl = qIn(root, 'agent-acceptance-enabled');
+  if (accOnEl) accOnEl.checked = cfg.agent_acceptance_enabled !== false;
   const exVerEl = qIn(root, 'agent-explore-verify');
   if (exVerEl) exVerEl.checked = cfg.agent_explore_verify !== false;
   const exWriteEl = qIn(root, 'agent-explore-write');
@@ -565,6 +577,8 @@ function buildAgentPane() {
   refreshPresetState();
   const collectAll = () => ({
     agent_max_rounds: clampLimit('agent-max-rounds', 0),
+    agent_plan_enabled: !!(qIn(root, 'agent-plan-enabled') || {}).checked,
+    agent_acceptance_enabled: !!(qIn(root, 'agent-acceptance-enabled') || {}).checked,
     agent_acceptance_review: !!(qIn(root, 'agent-acceptance-review') || {}).checked,
     autonomy_question_policy: (qIn(root, 'autonomy-question-policy') || {}).value || 'ask',
     agent_cmd_timeout: clampLimit('agent-cmd-timeout', 60),
@@ -639,7 +653,7 @@ function buildAgentPane() {
   });
   // 三个 pane 共用同一套读取逻辑，各自只上报本页的键（「恢复本页默认」按它推导范围）
   const AGENT_KEYS = [
-    'agent_max_rounds', 'agent_acceptance_review',
+    'agent_max_rounds', 'agent_plan_enabled', 'agent_acceptance_enabled', 'agent_acceptance_review',
     'autonomy_question_policy',
     'agent_cmd_timeout', 'agent_net_audit', 'agent_repeat_limit',
     'agent_shell_mode', 'agent_prefetch_workers', 'agent_prefetch_max',

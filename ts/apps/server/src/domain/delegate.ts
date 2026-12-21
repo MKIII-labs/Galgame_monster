@@ -1,5 +1,5 @@
 /**
- * delegate：把任务派给可配置的只读子代理团队。对齐 app/delegate.py。
+ * delegate：把任务派给可配置的只读子代理团队。。
  *
  * 只做「解析定义 → explore.run / startBackground → 拼回灌文本」；
  * 工具执行、审批、搜索、事件流由 explore 的 ctx 注入。
@@ -103,7 +103,7 @@ async function runPipeline(ids: string[], task: string, ctx: ExploreCtx,
   }
   return { text: outs.join("\n\n"), batch, ok: okAll, tokens };
 }
-/** 执行一次 delegate 调用（对齐 app/delegate.py 的 run）。 */
+/** 执行一次 delegate 调用。 */
 export async function run(args: unknown, ctxIn: ExploreCtx = {}): Promise<Dict> {
   const a = isDict(args) ? args : {};
   const ctx: ExploreCtx = { ...ctxIn };

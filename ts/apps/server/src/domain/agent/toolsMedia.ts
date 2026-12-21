@@ -1,5 +1,5 @@
 /**
- * 媒体 / 素材类工具入口（对齐 app/agent/tools_media.py）。
+ * 媒体 / 素材类工具入口。
  *
  * 复用已迁移的模块：webprobe（渲染自检）、visualQa（视觉 QA / 多视图 / 场景断言）、
  * imagecmp（对照 / 分析）、assets（扫描 / 转换 / 图集 / 内联 / 校验）、

@@ -1,4 +1,4 @@
-/** 日程接口：对齐 app/api/calendar.py。 */
+/** 日程接口。 */
 import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {

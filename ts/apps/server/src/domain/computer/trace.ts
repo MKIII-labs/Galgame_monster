@@ -1,5 +1,5 @@
 /**
- * Computer Use · 动作轨迹（对齐 app/computer/trace.py）。
+ * Computer Use · 动作轨迹。
  *
  * 每次动作都留一条：谁（工具）、对什么（编号 + 文本）、前后 URL。
  * 出问题时能回答「它当时看到什么、点了哪里」。

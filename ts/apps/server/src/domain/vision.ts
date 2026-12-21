@@ -1,5 +1,5 @@
 /**
- * 图像识别（对齐 app/imaging.py 的 _recognize_with 单图路径）：
+ * 图像识别：
  * 聊天模型走 OpenAI 兼容多模态，视觉 API 按配置协议走 openai / native。
  */
 import {
@@ -18,7 +18,6 @@ export interface VisionImage {
 }
 /**
  * OpenAI 兼容的多模态 content：一张或多张图片 + 文字。
- * 对齐 app/imaging.py 的 build_vision_content()。
  */
 export function buildVisionContent(text: unknown, images: VisionImage[]): Dict[] {
   const parts: Dict[] = [];
@@ -61,7 +60,7 @@ export async function recognizeResult(provider: "chat" | "vision", mime: string,
     const who = useChat ? "聊天" : "图像";
     return {
       ok: false, text: "",
-      reason: `⚠️ 尚未配置${who} API 密钥，请在「设置 → ${who} API」中填写。`,
+      reason: `⚠️ 尚未配置${who} API 密钥，请在「设置 → 模型接入」里填写。`,
     };
   }
   // 用聊天模型识图时固定走 OpenAI 兼容的多模态格式
@@ -143,7 +142,6 @@ const DESC_MAX = 1200; // 视觉描述回灌上限（对齐 Python DESC_MAX）
 /**
  * 截图交给视觉模型描述：按 use_chat_for_vision 选首选通道，
  * 首选**实际失败**时自动换另一条（纯文本聊天模型收到 image_url 会直接报错）。
- * 对齐 app/webprobe.py 的 _describe_shot + app/imaging.py 的 recognize_image_fallback。
  */
 export async function describeShot(b64: string, maxChars = DESC_MAX): Promise<string> {
   const first = useChatForVision() ? "chat" : "vision";

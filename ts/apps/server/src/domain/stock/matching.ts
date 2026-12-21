@@ -1,6 +1,5 @@
 /**
  * 撮合内核：市价 / 限价、部分成交、涨跌停与停牌判定（纯函数，只做判定不碰数据库）。
- * 对齐 app/stockkit/matching.py。
  */
 import { lotSize } from "./rules.ts";
 const PARTICIPATION = 0.10;

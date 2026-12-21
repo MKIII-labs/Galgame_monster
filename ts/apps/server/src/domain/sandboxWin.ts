@@ -1,5 +1,5 @@
 /**
- * Windows AppContainer 命令沙箱编排（对齐 app/sandbox_win.py）。
+ * Windows AppContainer 命令沙箱编排。
  *
  * 迁移范围：
  * - 路径 / 权限 / 工具链白名单 / 超时 / 停止 / 输出采集等编排逻辑；

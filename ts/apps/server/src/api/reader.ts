@@ -2,7 +2,7 @@
  * 沉浸式阅读 API：打开 PDF / Word / PPT / 原始字节 / 全文查找 / 选中翻译 / 术语表 /
  * 批注 / 翻译任务与事件流 / 导出 / 裁图 / 公式识别。
  *
- * 对齐 app/api/reader.py；Word / PPT 走 docparse 的段落流，版式导出为近似实现。
+ * Word / PPT 走 docparse 的段落流，版式导出为近似实现。
  */
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";

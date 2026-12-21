@@ -1,5 +1,5 @@
 /**
- * 本地语音识别状态 + 转写文本 AI 矫正（对齐 app/speech.py 的 status / polish）。
+ * 本地语音识别状态 + 转写文本 AI 矫正。
  *
  * 识别本体由 domain/stt.ts 的 Worker 执行（sherpa-onnx WASM）；
  * 这里只负责模型文件扫描与用聊天模型做的最小必要校对。

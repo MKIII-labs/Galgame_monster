@@ -1,7 +1,7 @@
 /**
  * 译文导出：仅译文 PDF / 双语 PDF / Markdown / 版式还原 PDF。
  *
- * 对齐 app/reader_export.py 的五种模式：
+ * 五种模式：
  * - mono / dual / md 用 pdfkit 重新排版（A4、统一字号行距、页脚页码、标题书签），
  *   中文字体从系统候选里挑（DengXian / 黑体 / Noto CJK），子集化嵌入；
  * - layout-mono / layout-dual 按原页尺寸与 block.rect 近似还原版式：

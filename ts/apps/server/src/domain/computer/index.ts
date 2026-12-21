@@ -1,5 +1,5 @@
 /**
- * Computer Use · 对外入口（工具面），对齐 app/computer/__init__.py。
+ * Computer Use · 对外入口（工具面）。
  *
  * 工具面只暴露 6 个，不按「每个动作一个工具」铺开：
  *   computer_open / computer_see / computer_act / computer_read / computer_shot
@@ -105,7 +105,7 @@ async function openUrl(url: string, sandbox: string | null = null): Promise<stri
   if (decision === "deny") return "❌ " + why;
   if (decision === "ask") {
     return `❌ 站点未授权：${why}。\n`
-      + "请调用 computer_open 让我先确认（或由用户在「设置 → Computer Use」里加白名单）。";
+      + "请调用 computer_open 让我先确认（或由用户在「设置 → 工具与扩展 → 电脑操作 → 桌面 → 允许操作的桌面程序」里加白名单）。";
   }
   let final = "";
   let title = "";
@@ -351,7 +351,7 @@ export async function dispatch(name: string, args: unknown = null, sandbox: stri
   const target = String(a["target"] ?? "").trim();
   const win = target.startsWith("w");          // w1 / w2 …：桌面窗口编号
   if (name === "computer_windows" || win) return await desktopDispatch(name, target, a, sandbox);
-  if (!enabled()) return "⚠️ Computer Use 未开启。请在「设置 → Agent → Computer Use」打开后再试。";
+  if (!enabled()) return "⚠️ Computer Use 未开启。请在「设置 → 工具与扩展 → 电脑操作」打开后再试。";
   try {
     if (name === "computer_open") return await openUrl(String(a["url"] ?? "").trim(), sandbox);
     if (name === "computer_see") {

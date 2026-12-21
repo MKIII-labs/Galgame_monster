@@ -1,4 +1,4 @@
-/** 会话附件目录：对齐 app/uploads.py 的 _upload_dir / _referenced_files / drop_upload_files。 */
+/** 会话附件目录。 */
 import {
   existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";

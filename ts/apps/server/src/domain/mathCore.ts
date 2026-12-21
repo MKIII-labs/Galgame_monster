@@ -1,6 +1,5 @@
 /**
  * 数学竞技场：共享常量、8 维能力层与确定性随机数。
- * 对齐 app/math/constants.py / app/math/abilities.py / app/math/errors.py。
  */
 export type Dict = Record<string, unknown>;
 /** 数学竞技场的公共异常；文案可直接展示给用户。 */

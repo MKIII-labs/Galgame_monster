@@ -1,6 +1,5 @@
 /**
- * deploy_site：把沙箱里的静态网页发布到内置静态服务器（本机 + 局域网），
- * 对齐 app/agent/tools_deploy.py 的参数、文案与审批语义。
+ * deploy_site：把沙箱里的静态网页发布到内置静态服务器（本机 + 局域网）。
  *
  * 默认走内置服务（domain/deploy.ts）；配置了 GM_DEPLOY_CMD 时改走外部命令桥：
  * - 参数：动作名（list / stop / publish）；

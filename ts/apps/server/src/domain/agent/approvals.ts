@@ -1,5 +1,5 @@
 /**
- * 写入审批：对齐 app/agent/approval.py 的 normalize_approval / judge_write /
+ * 写入审批
  * new_approval / wait_approval / resolve_approval / approval_remember。
  *
  * 只覆盖写文件相关的判定；命令 / Git / Computer / MCP 的审批留待后续。

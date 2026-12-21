@@ -1,4 +1,4 @@
-/** 模型能力注册表：对齐 app/model_caps.py 的 caps_for（只做判断，不发请求）。 */
+/** 模型能力注册表（只做判断，不发请求）。 */
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { loadConfig } from "./config.ts";
 type Dict = Record<string, unknown>;

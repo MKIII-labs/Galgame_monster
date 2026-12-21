@@ -1,6 +1,6 @@
 /**
  * 代码库索引 API：状态 / 重建 / 结构化检索（IDE 与 CLI 共用）。
- * 对齐 app/api/codeindex.py；向量模型可用时走向量 + 关键词混合检索。
+ * 向量模型可用时走向量 + 关键词混合检索。
  */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

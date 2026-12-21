@@ -1,4 +1,4 @@
-/** 场景接口：对齐 app/api/work.py 的 /api/scene（get / set）。 */
+/** 场景接口（get / set）。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { findSession, loadSessions, saveSessions } from "../domain/sessions.ts";

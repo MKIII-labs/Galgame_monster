@@ -1,6 +1,5 @@
 /**
- * 附件回看行：对齐 app/attachments.py 的 from_message / ref_line（只取 ref_line
- * 需要的字段）与 app/uploads.py 的 att_id。
+ * 附件回看行（只取 ref_line 需要的字段）与附件编号 att_id。
  */
 import { createHash } from "node:crypto";
 import { basename } from "node:path";

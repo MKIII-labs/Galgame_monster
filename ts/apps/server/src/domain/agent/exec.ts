@@ -1,6 +1,5 @@
 /**
- * 命令执行：对齐 app/agent/tools_exec.py 的 argv 收敛 / 白名单 / 沙箱 cwd /
- * 超时 / 输出清洗 / 风险分级 / 执行结果文本。
+ * 命令执行：参数收敛 / 白名单 / 沙箱工作目录 / 超时 / 输出清洗 / 风险分级 / 执行结果文本。
  *
  * 只覆盖 run_command（前台一次性命令）；持久 shell 在 shell.ts、
  * OS 沙箱在 sandboxWin.ts；命令外联审计在 netwatch.ts（Windows ETW）。
@@ -846,7 +845,7 @@ async function runScriptInner(sandboxIn: unknown, argsIn: unknown, opts: RunScri
 }
 // -------------------------------------------------- run_workflow_script
 /**
- * wf 桥接模块（对齐 app/workflow_script.py 的 _WF_BRIDGE_SRC）。
+ * wf 桥接模块。
  * 脚本里 import wf 后可用 call / parallel / workflow / agent / agents / pipeline / log。
  */
 const WF_BRIDGE_SRC = `
@@ -1346,7 +1345,7 @@ export async function runWorkflowScript(sandboxIn: unknown, argsIn: unknown, opt
       if (typeof fn !== "function") {
         reply({
           type: "agents_result", id: obj["id"], ok: false, code: "AGENT_UNAVAILABLE",
-          error: "当前环境不支持在脚本里调用子代理（检查设置 → 子代理 → 脚本编排）",
+          error: "当前环境不支持在脚本里调用子代理（检查设置 → 子代理与流程 → 脚本编排）",
         });
         continue;
       }

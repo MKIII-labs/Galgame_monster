@@ -1,4 +1,4 @@
-/** 步骤上下文里的「等用户拍板」判定：对齐 app/stepctx.py 的 _pending_decision。 */
+/** 步骤上下文里的「等用户拍板」判定。 */
 import { arrOf, isDict } from "@gm/shared/util";
 const DECISION_ASK_RE = /要不要|是否需要|是否|需要我|要我|你想|你希望|你倾向|选哪|哪个|哪种|哪一套|可以吗|行吗|确认一下/;
 const DECISION_CONTINUE_HINT = ["继续", "下一步", "接着"];
@@ -85,7 +85,7 @@ export function memoryOrganizeHint(rounds: number, nodes: number, edges: number,
     + "整理完再继续当前任务。";
 }
 /**
- * 判断「模型想收尾，但任务其实没做完」。对齐 app/stepctx.py 的 auto_continue_reason：
+ * 判断「模型想收尾，但任务其实没做完」。：
  * 结尾征询继续、计划还有未完成步骤、说而不做、多步任务还没计划。
  */
 export function autoContinueReason(plan: unknown, visible: unknown, toolCount: number, wrote: boolean, goal: unknown,
@@ -132,7 +132,7 @@ export function autoContinueReason(plan: unknown, visible: unknown, toolCount: n
 }
 // ---------------------------------------------------------------- 过程纠偏软提示
 //
-// 以下函数对齐 app/stepctx.py 的其余部分：只生成给模型看的短提示，不改变能力。
+// 以下函数 的其余部分：只生成给模型看的短提示，不改变能力。
 type Dict = Record<string, unknown>;
 function strOf(v: unknown): string {
   return v == null ? "" : String(v);

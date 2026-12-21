@@ -1,5 +1,5 @@
 /**
- * pyright 语言服务器客户端（LSP over stdio），对齐 app/lsp.py。
+ * pyright 语言服务器客户端（LSP over stdio）。
  *
  * - 一个沙箱一个会话（最多 2 个，按最久未用淘汰）；懒启动。
  * - 全量同步：didOpen / didChange 都发整篇，避免增量 range 映射出错。

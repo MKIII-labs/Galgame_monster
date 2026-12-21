@@ -1,4 +1,4 @@
-/** 沙箱路径清洗：对齐 app/agent/sandbox.py 的 clean_sandbox（只取会话新建需要的部分）。 */
+/** 沙箱路径清洗（只取会话新建需要的部分）。 */
 import { existsSync, realpathSync } from "node:fs";
 import { isDir } from "@gm/shared/util";
 function real(path: string): string {

@@ -1,5 +1,5 @@
 /**
- * 写前读守卫：对齐 app/agent/read_tracking.py 的 _remember_read / _check_read_before_write。
+ * 写前读守卫。
  *
  * 只有「覆盖已有内容」才要求先读；新建文件、建目录、删除都不拦。
  * 版本戳用 mtimeMs + size（只需要「是否变化」，与 Python 的 mtime_ns + size 等价）。

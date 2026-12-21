@@ -1,5 +1,5 @@
 /**
- * 分享长图：用本机 Edge/Chrome 渲染整页 PNG（对齐 app/share/image.py）。
+ * 分享长图：用本机 Edge/Chrome 渲染整页 PNG。
  *
  * TS 版跳过 Pillow 的上下留白裁剪（Bun 侧没有图像库），其余步骤一致；
  * 没找到浏览器时返回 0，调用方降级提示改用 HTML。

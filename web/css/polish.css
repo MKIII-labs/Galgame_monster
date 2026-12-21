@@ -97,7 +97,7 @@
 .set-anchor:hover { color: var(--text); border-color: var(--border-strong); }
 .set-anchor.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 /* 跳转定位时留出空间：页头已不吸顶，普通页只需一点余量；
-   「功能说明」页内部有自己的吸顶筛选栏，按它同步出的高度留白 */
+   「帮助」页内部有自己的吸顶筛选栏，按它同步出的高度留白 */
 #modal .pane [data-search],
 #modal .pane .check-row,
 #modal .pane .field-label { scroll-margin-top: 16px; }
@@ -248,6 +248,8 @@ details.fold .fold-body p:last-child { margin-bottom: 0; }
 .rule-text { width: 100%; box-sizing: border-box; margin-top: 6px; min-height: 62px; resize: vertical; }
 /* 展开后给足高度，长规则不用在小框里反复滚动（240px 的 1.6 倍） */
 .rule-item.open .rule-text { min-height: 384px; }
+/* 自定义学习指令：与展开后的全局规则同样给足编辑高度，并允许纵向拖拽放大 */
+#learning-prompt { min-height: 384px; resize: vertical; }
 .rule-item.off .rule-text,
 .rule-item.off .rule-preview { color: var(--text-dim); }
 .rule-empty { margin: 2px 0 10px; }

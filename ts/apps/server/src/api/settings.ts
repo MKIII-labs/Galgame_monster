@@ -1,4 +1,4 @@
-/** 设置中心：对齐 app/api/settings_center.py（current / validate / save / history / diff / rollback）。 */
+/** 设置中心（current / validate / save / history / diff / rollback）。 */
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";

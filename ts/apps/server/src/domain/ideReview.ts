@@ -1,5 +1,5 @@
 /**
- * AI 改动审阅：对齐 app/ide_review.py。
+ * AI 改动审阅。
  *
  * 两类输入：scope=ai 按 undo 快照算 diff；scope=git 用 git.diffText 的文本。
  * 模型要求严格 JSON，但解析要宽松：先剥围栏，再截取第一个 `{` 到最后一个 `}`；

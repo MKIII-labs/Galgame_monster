@@ -1,4 +1,4 @@
-/** 本地存储维护：对齐 app/api/storage.py 的 compact / usage / maintenance。 */
+/** 本地存储维护。 */
 import { cpSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DATA_DIR, STORE_DIR } from "@gm/shared";

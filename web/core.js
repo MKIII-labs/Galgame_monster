@@ -258,7 +258,7 @@ function friendlyHttpError(msg, res) {
   const detail = text && !/^请求失败/.test(text) ? text : '';
   return '请求被限流或额度不足'
     + (detail ? '：' + detail : '')
-    + (wait ? '；' + wait : '；可稍后重试，或到「设置 → 模型」检查额度 / 密钥');
+    + (wait ? '；' + wait : '；可稍后重试，或到「设置 → 模型接入」检查额度 / 密钥');
 }
 /* 把 HTTP 失败翻译成「能看懂 + 知道去哪儿检查」的文案。
    全站的失败提示都从 api() 出去，所以引导性文案在这里统一加，而不是让每个调用点各自拼。 */
@@ -302,7 +302,7 @@ async function api(path, body, opts) {
       msg = friendly;
     } else if (!msg) {
       const s = res.status;
-      if (s === 401 || s === 403) msg = '鉴权失败：密钥无效或未授权（去「设置 → 接入与密钥」检查）';
+      if (s === 401 || s === 403) msg = '鉴权失败：密钥无效或未授权（去「设置 → 模型接入」检查）';
       else if (s === 404) msg = '接口不存在：服务端版本与前端不匹配';
       else if (s === 409) msg = '操作冲突：同一会话可能已有任务在执行';
       else if (s === 413) msg = '内容过大：请精简后重试';

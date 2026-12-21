@@ -1,5 +1,5 @@
 /**
- * 应用窗口标题栏配色（对齐 app/winframe.py，Windows only）。
+ * 应用窗口标题栏配色。
  *
  * 正常启动走 Electron 壳时不需要（顶栏网页自绘）；API 保留给兼容场景。
  * 找不到窗口 / 非 Windows / 系统不支持时静默失败。

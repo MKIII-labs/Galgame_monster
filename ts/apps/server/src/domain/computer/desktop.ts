@@ -1,8 +1,8 @@
 /**
- * Computer Use · Windows 桌面后端（UIA，对齐 app/computer/desktop.py）。
+ * Computer Use · Windows 桌面后端。
  *
  * 思路和 Python 版一致：**读控件树，不猜坐标**。
- *   · 窗口必须先在白名单（设置 → Computer Use → 允许的桌面程序）里；
+ *   · 窗口必须先在白名单（设置 → 工具与扩展 → 电脑操作 → 桌面 → 允许操作的桌面程序）里；
  *   · 动作优先走 UIA Pattern（Invoke / Toggle / Select / Toggle / SetValue）；
  *   · Pattern 不支持才回退到「带窗口到前台 + 真实鼠标键盘」；
  *   · 密码框只标注、不读值、不填写；提权窗口直接拒绝。
@@ -92,7 +92,7 @@ const REFS = new Map<string, Map<number, SnapshotItem>>();
 const LAST = new Map<string, SnapshotData>();
 const SHOT_ORIGIN = new Map<number, [number, number, winapi.Rect | null]>();
 let seq = 0;
-// 急停状态（对齐 app/computer/stop.py 的最小实现；全局热键在 winapi 里注册）
+// 急停状态
 let stopped = false;
 let hotkeyReady = false;
 /** 测试可注入配置读取，避免读真实 data/config.json。 */
@@ -206,7 +206,7 @@ function ensureHotkey(): void {
   });
 }
 // ============================================================
-// 急停（对齐 app/computer/stop.py）
+// 急停
 // ============================================================
 export function isStopped(): boolean {
   return stopped;
@@ -385,7 +385,7 @@ interface ListedWindow {
 }
 export async function listWindows(): Promise<string> {
   if (!enabled()) {
-    return "⚠️ 桌面操作未开启：设置 → Agent → Computer Use → 「允许操作桌面程序」"
+    return "⚠️ 桌面操作未开启：设置 → 工具与扩展 → 电脑操作 → 「允许操作桌面程序」"
       + "（改完点页面底部「保存」才生效）。";
   }
   if (!unrestrictedEnabled() && allowedExes().length === 0) {

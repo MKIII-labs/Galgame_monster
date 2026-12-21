@@ -1,5 +1,5 @@
 /**
- * 杂项接口：对齐 app/api/misc.py / httpd.py 里已迁移的部分。
+ * 杂项接口： httpd.py 里已迁移的部分。
  * 当前有 /api/usage、/api/pending、/api/events（常驻推送）、/api/app/info、/api/open/path。
  */
 import { statSync } from "node:fs";

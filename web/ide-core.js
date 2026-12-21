@@ -943,7 +943,7 @@ function ideEnsureEditor(monaco, gid) {
      只有用户主动「从 VS Code 导入设置」时才用导入值覆盖（见 ideImportVsCode）。 */
   const opt = {
     value: '', language: 'plaintext', theme: ideMonacoThemeName(), automaticLayout: true,
-    renderWhitespace: ideWhitespaceMode(),   // 由「设置 → 主题与外观 → 空白字符可视化」控制
+    renderWhitespace: ideWhitespaceMode(),   // 由「设置 → 外观与对话 → 空白字符」控制
     breadcrumbs: { enabled: true },          // 编辑器顶部的路径层级（VS Code 默认开启）
     // AI 补全用 Monaco 原生的灰色 ghost text；不要悬浮工具条（Tab 接受 / Esc 关闭）
     inlineSuggest: { enabled: true, showToolbar: 'never' },
@@ -7291,8 +7291,8 @@ async function ideImportVsCode() {
   html += applied.length
     ? '<ul>' + applied.map((k) => '<li>' + escapeHtml(LABELS[k]) + '：' + escapeHtml(String(st[k])) + '</li>').join('') + '</ul>'
     : '<p class="hint">你的 VS Code 没有设置这几项（字号 / 缩进 / 字体 / 换行 / 滚轮缩放）。</p>';
-  // 「空白字符」不跟着导入值走：它由「设置 → 主题与外观」统一管，避免两个来源互相打架
-  html += '<p class="hint">空白字符显示（editor.renderWhitespace）不受此处影响，请到「设置 → 主题与外观 → 空白字符可视化」调整'
+  // 「空白字符」不跟着导入值走：它由「设置 → 外观与对话」统一管，避免两个来源互相打架
+  html += '<p class="hint">空白字符显示（editor.renderWhitespace）不受此处影响，请到「设置 → 外观与对话 → 空白字符」调整'
         + (st.renderWhitespace ? '（你的 VS Code 当前是 ' + escapeHtml(String(st.renderWhitespace)) + '）。' : '。') + '</p>';
   html += '<h4>检测到的扩展（' + exts.length + '）</h4>';
   html += exts.length

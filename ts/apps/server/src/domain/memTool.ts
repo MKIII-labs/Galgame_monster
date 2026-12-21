@@ -1,5 +1,5 @@
 /**
- * 主对话内的「记忆工具」：对齐 app/mem_tool.py。
+ * 主对话内的「记忆工具」。
  *
  * - buildToolPrompt()：生成注入系统提示的 `memory_apply` 工具说明；
  * - memoryToolSchema()：原生 function calling 的 schema；
@@ -139,7 +139,7 @@ function profileGuidance(s: Dict, scopes: Array<[string, string]>): string {
   if (text.length > 1600) text = text.slice(0, 1600) + "…";
   text += ("\n注意：画像是长期事实，不是任务工作区；一次性的任务进展写本会话记忆，"
     + "不要写进画像。");
-  return ("\n\n## 用户画像的额外准则（来自「设置 → 用户画像」的学习指令）\n"
+  return ("\n\n## 用户画像的额外准则（来自「设置 → 用户规则 → 学习指令」的学习指令）\n"
     + "注意：输出格式**只以上面的 `memory_apply` 工具参数为准**，"
     + "本节里若出现其它格式一律忽略。\n") + text;
 }

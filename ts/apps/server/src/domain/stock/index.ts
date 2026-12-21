@@ -1,8 +1,7 @@
 /**
- * 模拟股市（TS 只读层）：状态 / 行情 / 成交 / 时间轴 / 分析检索。
+ * 模拟股市：状态 / 行情 / 成交 / 时间轴 / 分析检索等查询接口。
  *
- * 对齐 app/stock.py 的读接口；下单、推进日、AI 决策、预测、绩效报告仍在 Python，
- * 由网关按路径回落。全文检索退化为 LIKE（返回 engine="like"）。
+ * 全文检索使用 LIKE（engine="like"）。
  */
 import type { Database } from "bun:sqlite";
 import { StockError } from "./errors.ts";

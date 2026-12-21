@@ -1,5 +1,5 @@
 /**
- * append-only 会话事件流：对齐 app/session_events.py 的读取路径。
+ * append-only 会话事件流：读取路径。
  * 本阶段只做「读 + 重建」，写入留给落到 TS 的聊天链路。
  */
 import {

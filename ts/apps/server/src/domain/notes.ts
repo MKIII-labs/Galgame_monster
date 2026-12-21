@@ -1,5 +1,5 @@
 /**
- * 笔记库：对齐 app/notes.py 的读取（tree / graph / backlinks / search）与
+ * 笔记库：读取（tree / graph / backlinks / search）与
  * 写入（增删改 / 文件夹 / 改名 / 移动 / 双链改写 / 对话来源索引）。
  * 存储是 data/notes/ 下的普通 Markdown。
  */
@@ -57,7 +57,7 @@ export function noteTitle(rel: string): string {
   const base = rel.toLowerCase().endsWith(".md") ? rel.slice(0, -3) : rel;
   return base.split("/").pop() ?? base;
 }
-/** {相对路径: 全文}（对齐 app/notes.py 的 _all_notes / os.walk 顺序）。 */
+/** {相对路径: 全文}。 */
 export function allNotes(): Record<string, string> {
   const root = resolve(NOTES_DIR);
   const out: Record<string, string> = {};
@@ -397,7 +397,7 @@ export function search(q: unknown, limit = 60): NoteHit[] {
   return hits.slice(0, limit);
 }
 // ============================================================
-// 写入：增删改 / 文件夹 / 改名 / 移动（对齐 app/notes.py）
+// 写入：增删改 / 文件夹 / 改名 / 移动
 // ============================================================
 type Dict = Record<string, unknown>;
 function ensureNotesDir(): void {
@@ -717,7 +717,7 @@ function dropLinks(relIn: string, isDir = false): void {
 function annoKey(rel: string): string {
   return "notes:" + rel.replace(/\\/g, "/");
 }
-/** 笔记批注列表（对齐 app/notes.py 的 list_annotations）。 */
+/** 笔记批注列表。 */
 export function listNoteAnnotations(relpath: unknown): Dict[] {
   if (!safe(relpath)) return [];
   const out: Dict[] = [];

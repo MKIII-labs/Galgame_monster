@@ -10,14 +10,12 @@ import {
 } from "../../apps/server/src/api/compose.ts";
 
 describe("compose 提示词：结构保持", () => {
-  test("polish / shorten / expand 都要求保持输入结构", () => {
-    for (const action of ["polish", "shorten", "expand"]) {
-      const rule = composeRuleFor(action, "", false, "auto");
-      expect(rule).toBeTruthy();
-      expect(rule).toContain("保持输入结构");
-      expect(rule).toContain("相同行数");
-      expect(rule).toContain("\\n");
-    }
+  test("polish 要求保持输入结构", () => {
+    const rule = composeRuleFor("polish", "", false, "auto");
+    expect(rule).toBeTruthy();
+    expect(rule).toContain("保持输入结构");
+    expect(rule).toContain("相同行数");
+    expect(rule).toContain("\\n");
   });
 
   test("translate 与 check.rewrite 也保留分行", () => {
@@ -27,10 +25,10 @@ describe("compose 提示词：结构保持", () => {
     expect(check).toContain("\\n");
   });
 
-  test("spec 固定四行", () => {
-    const rule = composeRuleFor("spec", "", false, "auto") || "";
-    expect(rule).toContain("分成这四行");
-    expect(rule).toContain("验收标准");
+  test("已移除的 spec / shorten / expand 不再注册", () => {
+    expect(composeRuleFor("spec", "", false, "auto")).toBeNull();
+    expect(composeRuleFor("shorten", "", false, "auto")).toBeNull();
+    expect(composeRuleFor("expand", "", false, "auto")).toBeNull();
   });
 
   test("deep/trae 单段输入必须拆成 3–5 段，不能压成一整段", () => {
@@ -84,26 +82,12 @@ describe("compose 提示词：结构保持", () => {
     expect(refine).not.toContain("只补上一版缺少的约束");
   });
 
-  test("轻改各动作有独立的质量约束", () => {
+  test("保留动作仍有独立的质量约束", () => {
     const polish = composeRuleFor("polish", "", false, "auto") || "";
     expect(polish).toContain("轻改");
     expect(polish).toContain("1.6 倍");
     expect(polish).toContain("不要插在句子中间");
     expect(polish).not.toContain("验收标准：");
-
-    const shorten = composeRuleFor("shorten", "", false, "auto") || "";
-    expect(shorten).toContain("50–70%");
-    expect(shorten).toContain("数字");
-    expect(shorten).toContain("否定");
-
-    const expand = composeRuleFor("expand", "", false, "auto") || "";
-    expect(expand).toContain("可执行细节");
-    expect(expand).toContain("1.5–2.5 倍");
-    expect(expand).toContain("原文几条");
-
-    const spec = composeRuleFor("spec", "", false, "auto") || "";
-    expect(spec).toContain("验收标准");
-    expect(spec).toContain("默认");
 
     const translate = composeRuleFor("translate", "英文", false, "auto") || "";
     expect(translate).toContain("URL");

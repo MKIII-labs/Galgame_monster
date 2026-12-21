@@ -1,5 +1,5 @@
 /**
- * 写后语法自检：对齐 app/langs.py 的 syntax_check。
+ * 写后语法自检。
  *
  * Python 版用进程内 compile()/json.loads；TS 里没有 Python 运行时，这里把
  * 「Python 语义」交给一个短命 python 助手执行（同一份报错文案），

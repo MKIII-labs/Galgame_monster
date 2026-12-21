@@ -1,5 +1,5 @@
 /**
- * Computer Use · 页面动作（对齐 app/computer/actions.py）。
+ * Computer Use · 页面动作。
  *
  * 动作走 CDP 的 Input 域（真实鼠标/键盘事件），不是 JS 的 el.click()：
  *   · 游戏 / canvas / 自绘组件只认真实事件；

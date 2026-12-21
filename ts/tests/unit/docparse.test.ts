@@ -1,5 +1,5 @@
 /**
- * 文档解析：xlsx / pptx / csv / tsv / 媒体拒绝（对齐 app/docparse.py 的对应分支）。
+ * 文档解析：xlsx / pptx / csv / tsv / 媒体拒绝。
  */
 import { expect, test } from "bun:test";
 import { strToU8, zipSync } from "fflate";

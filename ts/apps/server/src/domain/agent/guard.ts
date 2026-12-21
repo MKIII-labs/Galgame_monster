@@ -1,6 +1,5 @@
 /**
- * 工具调用守卫：对齐 app/agent/base.py 的 repeat_guard / window_hits /
- * failure_signature / failure_streak，以及 tools_exec.py 的 call_signature。
+ * 工具调用守卫：失败签名、连续失败计数与调用签名。
  *
  * 目的：识别「原地打转」与「同一目标连续失败」，避免无限重试同一件事。
  */

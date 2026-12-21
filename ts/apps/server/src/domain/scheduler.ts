@@ -1,5 +1,5 @@
 /**
- * 定时提醒调度（对齐 app/scheduler.py）：任务落在 data/tasks.json，每 15 秒扫一次。
+ * 定时提醒调度：任务落在 data/tasks.json，每 15 秒扫一次。
  *
  * 分工：
  * - 系统通知由 Windows 计划任务负责（notify.ts）——程序没开也能弹；

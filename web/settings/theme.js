@@ -108,7 +108,7 @@ function watchSystemTheme() {
 }
 watchSystemTheme();
 /* ============================================================
-   主题：浅色 / 深色
+   主题：浅色 / 深色 / 跟随系统
    ============================================================ */
 function nextThemeMode(mode) {
   const m = normalizeTheme(mode);

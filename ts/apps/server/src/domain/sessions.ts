@@ -1,8 +1,8 @@
 /**
- * 会话读取：对齐 app/sessions.py 的启动加载路径。
+ * 会话读取：启动加载路径。
  *
  * 事实源是 events.jsonl；data/session_store/<sid>.json 只是物化缓存。
- * 本阶段只读：事件比缓存新时用事件重建，但不回写缓存（避免与 Python 进程抢写）。
+ * 事件比缓存新时用事件重建，不回写缓存。
  */
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, resolve, win32 } from "node:path";
@@ -824,7 +824,7 @@ const STATS_TTL = 30;
 const STATS_CACHE: { at: number; data: Dict | null } = { at: 0, data: null };
 /**
  * 只读存储指标（带短 TTL）：会话数 / 缓存体积 / 事件体积 / 孤儿目录。
- * 对齐 app/sessions.py 的 storage_stats，只 stat 不解析内容。
+ * 只 stat 不解析内容。
  */
 function isRecord(v: unknown): v is Dict {
   return !!v && typeof v === "object" && !Array.isArray(v);

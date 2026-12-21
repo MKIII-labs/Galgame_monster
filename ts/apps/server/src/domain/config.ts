@@ -1,8 +1,7 @@
 /**
- * 配置读取与派生判断：对齐 app/config.py 的 default_config / load_config /
- * get_api_conf / context_limits 依赖的那几个判断函数。
+ * 配置读取与派生判断：默认值、接口配置、输出上限、思考参数与上下文限制。
  *
- * 默认值来自迁移期导出的 legacy-static.json（app 常量），运行时不再依赖 Python。
+ * 默认值来自迁移期导出的 legacy-static.json，运行时不再依赖 Python。
  */
 import { cloneContainers, readJsonCopy, writeJson, writeJsonAsync } from "@gm/shared";
 import { CONFIG_FILE } from "@gm/shared";
@@ -13,7 +12,7 @@ const API_PROVIDERS = legacy.api_providers as Record<
   string, { url_default: string; model_default: string; protocol_default: string }
 >;
 const LIST_KEYS = legacy.list_keys as string[];
-/** reserve 上限（对齐 app/config.py MAX_RESERVE） */
+/** reserve 上限 */
 const MAX_RESERVE = 32000;
 /** 旧版键名兼容：deepseek_* / dashscope_* → chat_* / vision_* */
 const LEGACY_PREFIXES: Array<[string, string]> = [["deepseek", "chat"], ["dashscope", "vision"], ];
@@ -81,7 +80,6 @@ export function lightChatMode(cfg: Dict = loadConfig()): boolean {
 export function lightChatIsLocal(cfg: Dict = loadConfig()): boolean {
   return lightChatMode(cfg) && isLocalUrl(cfg["light_url"]);
 }
-/** 对齐 app/config.py resolve_endpoint */
 export function resolveEndpoint(url: unknown): string {
   let u = String(url ?? "").trim();
   if (!u) return u;
@@ -90,7 +88,6 @@ export function resolveEndpoint(url: unknown): string {
   if (base.endsWith("/v1")) return base + "/chat/completions";
   return base + "/v1/chat/completions";
 }
-/** 对齐 app/providers.py kind_of */
 export function apiKind(provider: string, cfg: Dict = loadConfig()): "openai" | "anthropic" {
   if (provider === "chat" && lightChatMode(cfg)) {
     const explicit = String(cfg["light_kind"] ?? "").trim().toLowerCase();
@@ -105,7 +102,7 @@ export function apiKind(provider: string, cfg: Dict = loadConfig()): "openai" | 
     || API_PROVIDERS[provider]?.url_default || "";
   return url.toLowerCase().includes("anthropic") ? "anthropic" : "openai";
 }
-/** 对齐 app/config.py get_api_conf：返回 [key, url, model]。 */
+/** 返回 [key, url, model]。 */
 export function getApiConf(provider: string, cfg: Dict = loadConfig()): [string, string, string] {
   if (provider === "chat" && lightChatMode(cfg)) {
     const lu = String(cfg["light_url"] ?? "").trim();
@@ -123,12 +120,12 @@ export function getApiConf(provider: string, cfg: Dict = loadConfig()): [string,
   if (apiKind(provider, cfg) === "openai") url = resolveEndpoint(url);
   return [key, url, model];
 }
-/** 对齐 app/config.py get_api_protocol：视觉接口的协议（openai / native）。 */
+/** 视觉接口的协议（openai / native）。 */
 export function getApiProtocol(provider: string, cfg: Dict = loadConfig()): string {
   const p = API_PROVIDERS[provider];
   return String(cfg[`${provider}_protocol`] ?? "").trim() || p?.protocol_default || "";
 }
-/** 对齐 app/config.py use_chat_for_vision：识图优先走聊天模型还是视觉 API。 */
+/** 识图优先走聊天模型还是视觉 API。 */
 export function useChatForVision(cfg: Dict = loadConfig()): boolean {
   if (lightChatIsLocal(cfg)) return false;
   if (Boolean(cfg["vision_prefer_api"])) return false;
@@ -141,7 +138,7 @@ interface ProviderEntry {
   url: string;
   model: string;
 }
-/** 对齐 app/config.py provider_chain：主配置 + chat_fallback 预设（只含配置完整的项）。 */
+/** 主配置 + chat_fallback 预设（只含配置完整的项）。 */
 export function providerChain(cfg: Dict = loadConfig()): ProviderEntry[] {
   if (lightChatMode(cfg)) {
     const [key, url, model] = getApiConf("chat", cfg);
@@ -172,7 +169,7 @@ function apiKindOfUrl(url: unknown, explicit: unknown): "openai" | "anthropic" {
   if (k === "openai" || k === "anthropic") return k;
   return String(url ?? "").toLowerCase().includes("anthropic") ? "anthropic" : "openai";
 }
-/** 单次请求真正生效的输出上限（对齐 app/context.py effective_output_cap）。 */
+/** 单次请求真正生效的输出上限。 */
 export function effectiveOutputCap(limit: number | null = null, cfg: Dict = loadConfig()): number {
   let lim = limit;
   if (lim === null) lim = contextLimits(cfg).limit;
@@ -220,7 +217,7 @@ export function effectiveThinkMode(url: unknown, cfg: Dict = loadConfig()): stri
   if (isLocalUrl(url)) return "ollama";
   return String(url ?? "").toLowerCase().includes("deepseek") ? "deepseek" : "openai";
 }
-/** 生成思考相关请求参数（对齐 app/config.py thinking_payload）。 */
+/** 生成思考相关请求参数。 */
 export function thinkingPayload(mode: string, enabled: boolean, level: unknown): Dict {
   const lv = String(level ?? "high").trim() || "high";
   if (mode === "off") return {};
@@ -230,7 +227,7 @@ export function thinkingPayload(mode: string, enabled: boolean, level: unknown):
   if (enabled) out["reasoning_effort"] = lv;
   return out;
 }
-/** 对齐 app/config.py normalize_content：多模态数组只拼 text 片段。 */
+/** 多模态数组只拼 text 片段。 */
 export function normalizeContent(content: unknown): string {
   if (Array.isArray(content)) {
     const parts: string[] = [];
@@ -246,7 +243,7 @@ export function normalizeContent(content: unknown): string {
   }
   return content === null || content === undefined ? "" : String(content);
 }
-/** 对齐 app/context.py context_limits（不传 model：取当前 chat 模型，但窗口不看模型名）。 */
+/**（不传 model：取当前 chat 模型，但窗口不看模型名）。 */
 export function contextLimits(cfg: Dict = loadConfig()): ContextLimits {
   let limit = modelContextLimit(cfg);
   if (lightChatIsLocal(cfg)) {

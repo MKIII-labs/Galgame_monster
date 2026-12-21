@@ -1,5 +1,5 @@
 /**
- * 子代理定义：对齐 app/agent_defs.py。
+ * 子代理定义。
  *
  * 定义文件是 data/agents/<id>.md（frontmatter + 提示词），与 SKILL.md 同一套语法；
  * v1 只读团队：只允许只读工具，写入工具需 permission: write。

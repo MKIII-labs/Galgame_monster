@@ -1,7 +1,5 @@
 /**
- * 工具注册表（静态部分）：对齐 app/agent/groups.py 的 TOOLS / FILE_TOOLS /
- * TOOL_ALIASES，与 app/tool_meta.py 的 normalize，以及 app/agent/dispatch.py 的
- * normalize_tool_name / normalize_args。
+ * 工具注册表（静态部分）：工具名、文件工具、别名与参数归一化。
  *
  * 数据由迁移期导出（legacy-static.json.agent），工具清单变化时重新导出即可。
  */
@@ -171,7 +169,7 @@ export function isKnownTool(name: unknown): boolean {
   if (n.includes(".")) return CAP_NAMESPACES.has(n.split(".", 1)[0].toLowerCase());
   return CAP_IDS.has(n);
 }
-/** 对齐 app/mem_tool.py 的 _loads_loose：容忍前后杂质与尾逗号。 */
+/** 容忍前后杂质与尾逗号。 */
 export function loadsLoose(raw: unknown): unknown {
   const s = String(raw ?? "").trim();
   if (!s) return null;

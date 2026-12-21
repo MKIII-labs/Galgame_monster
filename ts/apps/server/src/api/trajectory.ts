@@ -1,4 +1,4 @@
-/** 轨迹 API：只读查看模型视角的事件账本（对齐 app/api/trajectory.py）。 */
+/** 轨迹 API：只读查看模型视角的事件账本。 */
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { loadSessions } from "../domain/sessions.ts";

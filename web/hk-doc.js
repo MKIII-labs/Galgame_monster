@@ -78,7 +78,7 @@ const HK_DOC_GROUPS = [{
         name: '下一个 / 上一个 AI 补全候选', cond: '补全候选浮层出现时' }, { keys: ['Tab', 'Esc'], name: '采纳 / 收起 AI 补全', cond: '补全建议显示时' }, ],
   }, {
     id: 'settings', title: '设置面板（本页）', search: '设置 关闭 保存 分类 搜索 筛选', rows: [{ keys: ['Esc'], name: '关闭设置；搜索框有内容时先清空',
-        cond: '设置弹窗打开时', note: '「功能说明」的筛选框有内容时，Esc 先清空筛选，不会顺手关掉设置。' }, { keys: ['Ctrl+S'], name: '保存并关闭', cond: '设置弹窗打开时',
+        cond: '设置弹窗打开时', note: '「帮助」的筛选框有内容时，Esc 先清空筛选，不会顺手关掉设置。' }, { keys: ['Ctrl+S'], name: '保存并关闭', cond: '设置弹窗打开时',
         note: '设置内的 Ctrl+P / Ctrl+Shift+P 会被拦下，避免叠出编辑器面板。' }, { keys: ['←', '→'], name: '切换左侧分类',
         cond: '焦点不在输入框 / 下拉 / 文本域' }, { keys: ['↑', '↓', 'Enter', 'Esc'], name: '搜索结果：选择、跳转、清空', cond: '焦点在左上角搜索框时' }, ],
   }, ];

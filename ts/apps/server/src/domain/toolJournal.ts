@@ -1,5 +1,5 @@
 /**
- * 工具执行日志：对齐 app/tool_journal.py。
+ * 工具执行日志。
  *
  * 执行前落 intent、执行后落 outcome；重启时「有 intent 没 outcome」= 结果未知，
  * 必须让模型先核实外部状态，不能盲目重试有副作用的操作。

@@ -1,5 +1,5 @@
 /**
- * LaTeX 编译支持：只用用户机器上已装好的引擎（对齐 app/latex.py）。
+ * LaTeX 编译支持：只用用户机器上已装好的引擎。
  *
  * 安全边界：永不传 -shell-escape；cwd 限定在 .tex 所在目录；硬超时。
  * 与 Python 的差异：超时后尽力杀进程树（Windows 用 taskkill /T），

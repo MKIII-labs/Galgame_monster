@@ -1,4 +1,4 @@
-/** 只读巡检：NO_FINDINGS 判定（对齐 app/agent_job.py 的 _findings）。 */
+/** 只读巡检：NO_FINDINGS 判定。 */
 import { describe, expect, test } from "bun:test";
 import { findingsOf, NO_FINDINGS, READONLY_TOOLS } from "../../apps/server/src/domain/agentJob.ts";
 

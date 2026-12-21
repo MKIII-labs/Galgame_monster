@@ -1,6 +1,5 @@
 /**
  * 数学证明训练：AI 按步骤点评（不是形式化验证）。
- * 对齐 app/math/proofs.py。
  */
 import { COURSE_NAMES, MathError } from "./mathCore.ts";
 import type { Dict } from "./mathCore.ts";

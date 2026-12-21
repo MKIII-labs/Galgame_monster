@@ -1,5 +1,5 @@
 /**
- * 写类文件工具：对齐 app/agent/tools_files.py 的 _t_write_file / _t_edit_file / _t_make_dir。
+ * 写类文件工具。
  *
  * 只做「执行 + 写前快照」，审批与读前守卫由调用方（chat 主循环）负责。
  */

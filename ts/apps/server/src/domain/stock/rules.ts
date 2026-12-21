@@ -1,6 +1,6 @@
 /**
  * 模拟股市交易规则：代码规范化、手数、涨跌停、费用。
- * 对齐 app/stockkit/rules.py（纯函数 + 常量，不碰数据库、不碰网络）。
+ *（纯函数 + 常量，不碰数据库、不碰网络）。
  */
 import { StockError } from "./errors.ts";
 export const BENCHMARK_SYMBOL = "sh000300";

@@ -1,5 +1,5 @@
 /**
- * 轻量文本切分：对齐 app/textmatch.py 的 tokens。
+ * 轻量文本切分。
  *
  * 英文按词、中文按双字 + 整段（不依赖分词库）；memory 与 knowledge 共用。
  */

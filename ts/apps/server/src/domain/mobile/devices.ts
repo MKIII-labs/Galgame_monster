@@ -1,5 +1,5 @@
 /**
- * 手机设备表（对齐 app/mobile/devices.py）：登记公钥 / 权限、最后在线、吊销与过期。
+ * 手机设备表：登记公钥 / 权限、最后在线、吊销与过期。
  */
 import { Buffer } from "node:buffer";
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";

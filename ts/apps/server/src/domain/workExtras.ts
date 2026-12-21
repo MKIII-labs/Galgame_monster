@@ -1,5 +1,5 @@
 /**
- * 工作台扩展：任务模板、专注计时、周报统计（对齐 app/work_extras.py）。
+ * 工作台扩展：任务模板、专注计时、周报统计。
  * 只做「读多写少」的统计与模板数据，不参与任务状态机。
  */
 import { randomBytes } from "node:crypto";

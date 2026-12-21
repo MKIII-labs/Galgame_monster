@@ -2,8 +2,6 @@
  * 文档正文抽取（能力工具 / 附件共用）：
  * - docx / xlsx / pptx / txt / md 等交给 docparse；
  * - PDF 没有文本层时，可按需逐页渲染成图片交给视觉模型 OCR（最多 60 页）。
- *
- * 对齐 app/content_caps.py 的 doc.read 与 app/docparse.py 的 OCR 分支。
  */
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";

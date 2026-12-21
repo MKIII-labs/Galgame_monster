@@ -1,5 +1,5 @@
 /**
- * 读取权限规则文件：对齐 app/agent/rules.py（.gm/agent-rules.json + data/agent-rules.json）。
+ * 读取权限规则文件（.gm/agent-rules.json + data/agent-rules.json）。
  * 只实现「读取 / 合并 / 匹配」，写入与命令的判定留给后续切片。
  */
 import { readFileSync } from "node:fs";

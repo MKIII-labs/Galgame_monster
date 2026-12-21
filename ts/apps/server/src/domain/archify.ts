@@ -1,5 +1,5 @@
 /**
- * Archify 集成（对齐 app/archify.py）：把结构化图描述渲染成「可验证」的交互式 HTML。
+ * Archify 集成：把结构化图描述渲染成「可验证」的交互式 HTML。
  *
  * `vendor/archify` 是上游 skill 的原样拷贝（v3.2.0，Apache-2.0 / MIT 双许可）。
  * 本模块只做三件事，不重写渲染器：

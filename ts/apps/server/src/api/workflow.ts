@@ -1,4 +1,4 @@
-/** 工作流 API（对齐 app/api/workflow.py）。 */
+/** 工作流 API。 */
 import { jsonResponse, bad } from "../http.ts";
 import { route } from "../router.ts";
 import {
@@ -65,7 +65,7 @@ route("/api/work/workflows")(async (h) => {
   }
   return bad(h, `未知操作：${op}`);
 });
-// ---------------- 编排层（对齐 app/orchestrator.py 的 4 个 REST 适配） ----------------
+// ---------------- 编排层 ----------------
 route("/api/workflow/status")(async (h) => {
   const body = await h.body();
   const wf = orchestrator.load(body["id"] ?? body["workflow_id"]);

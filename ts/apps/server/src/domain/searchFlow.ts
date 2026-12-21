@@ -1,5 +1,5 @@
 /**
- * 联网搜索的一次完整执行流水线（对齐 app/api/chat.py 的 _search_and_report）。
+ * 联网搜索的一次完整执行流水线。
  *
  * 规划（searchPlan）→ 多检索式检索（searchMulti）→ 深度检索档的弱结果补搜
  * → 抓正文（fetchPages，逐页发 search_read）→ 指标（searchStats）

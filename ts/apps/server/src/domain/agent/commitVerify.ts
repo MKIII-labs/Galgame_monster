@@ -1,5 +1,5 @@
 /**
- * 提交前验证（对齐 app/agent/tools_git.py 的 verify_before_commit）。
+ * 提交前验证。
  *
  * 用符号图找「改了什么 → 该验什么」，只跑相关测试：Python 测试走 pytest，
  * JS / TS 测试走 bun test。找不到相关测试、或测试器无法启动时按「跳过验证」

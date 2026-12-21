@@ -1,4 +1,4 @@
-/** 用户画像：对齐 app/profile.py 的 DEFAULT_PROFILE / load_profile / clean_rules。 */
+/** 用户画像。 */
 import { randomUUID } from "node:crypto";
 import { PROFILE_FILE, readJson, writeJson } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json" with { type: "json" };
@@ -50,7 +50,7 @@ export function cleanRules(raw: unknown): Array<{ id: string; text: string; enab
 export function saveProfile(profile: Dict): void {
   writeJson(PROFILE_FILE, profile);
 }
-/** 对齐 app/profile.py manual_block：有 rules 就只拼启用项，否则退回旧 manual 字段。 */
+/** 有 rules 就只拼启用项，否则退回旧 manual 字段。 */
 export function manualBlock(profile: Dict | null | undefined): string {
   const p = profile ?? {};
   const rules = p["rules"];

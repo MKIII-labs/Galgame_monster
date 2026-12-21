@@ -1,5 +1,5 @@
 /**
- * 划词问答（旁注 / 笔记 / PDF）的持久化线程：对齐 app/aside_store.py。
+ * 划词问答（旁注 / 笔记 / PDF）的持久化线程。
  *
  * 线程按作用域分组：session:<sid>（对话旁注）/ doc:<doc_key>（笔记、PDF）。
  * 只保存「选中片段 + 问答对」，不写会话存储 / memory / trajectory。

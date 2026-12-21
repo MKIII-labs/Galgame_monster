@@ -1,5 +1,5 @@
 /**
- * Windows DPAPI：用当前用户凭据加密落盘（对齐 app/mobile/dpapi.py）。
+ * Windows DPAPI：用当前用户凭据加密落盘。
  *
  * Node/Bun 没有 DPAPI 绑定，这里调用 PowerShell 的 ProtectedData（同一套
  * CryptProtectData），因此也能解开 Python 版写下的身份文件。非 Windows /

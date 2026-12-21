@@ -1,5 +1,5 @@
 /**
- * 读文件的 IO 小工具：对齐 app/agent/io_utils.py 的 _read_text_file / _fmt_size /
+ * 读文件的 IO 小工具
  * _looks_binary，以及 Python str.splitlines 的分行语义。
  */
 import { closeSync, openSync, readSync, statSync } from "node:fs";

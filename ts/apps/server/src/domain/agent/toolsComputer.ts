@@ -1,5 +1,5 @@
 /**
- * Computer Use 工具（对齐 app/agent/tools_computer.py 与 app/computer/__init__.py 的 dispatch）。
+ * Computer Use 工具。
  *
  * 路由规则与 Python 一致：
  * - computer_windows 或 target 以 w 开头（w1 / w2 …）→ 走已迁移的桌面后端
