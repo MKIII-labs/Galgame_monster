@@ -149,7 +149,6 @@ const state = {
   sessionPlanReview: '',     // 待审批计划卡的 rid（空 = 没有待审批）
   ideDiffDoc: null,          // IDE 内嵌审阅的合成文档（行号 / 折叠条定位）
   ideReviewDoc: null,        // Solo 弹窗里的同一份
-  idePaletteMode: 'file', idePaletteSel: 0, idePaletteItems: [],
   msgCache: {},              // sid -> { messages, msg_loaded_start }：切回会话先秒出内容
 };
 /* 会话消息缓存最多保留几份：开过的长会话太多会一直占内存。 */

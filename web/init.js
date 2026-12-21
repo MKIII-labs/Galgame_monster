@@ -431,13 +431,12 @@ function bindIdePanelUI() {
   }
   // 命令面板
   if ($('#ide-cmd-input')) {
-    $('#ide-cmd-input').addEventListener('input', (e) => { state.idePaletteSel = 0; idePaletteRender(e.target.value); });
+    $('#ide-cmd-input').addEventListener('input', (e) => { idePaletteRender(e.target.value); });
     $('#ide-cmd-input').addEventListener('keydown', (e) => {
       if (isImeComposing(e)) return;
-      const items = state.idePaletteItems || [];
-      if (e.key === 'ArrowDown') { e.preventDefault(); state.idePaletteSel = Math.min(items.length - 1, state.idePaletteSel + 1); idePaletteRender($('#ide-cmd-input').value); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); state.idePaletteSel = Math.max(0, state.idePaletteSel - 1); idePaletteRender($('#ide-cmd-input').value); }
-      else if (e.key === 'Enter') { e.preventDefault(); idePaletteRun(state.idePaletteSel); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); idePaletteMove(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); idePaletteMove(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); idePaletteRun(); }
       else if (e.key === 'Escape') { e.preventDefault(); idePaletteClose(); }
     });
     $('#ide-cmd').addEventListener('mousedown', (e) => { if (e.target && e.target.id === 'ide-cmd') idePaletteClose(); });

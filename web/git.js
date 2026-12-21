@@ -319,48 +319,20 @@ function gitEnsureEditor(M, host) {
   }
   return gitDiffEditor;
 }
-function gitPatchRows(patch) {
-  const rows = [];
-  String(patch || '').split('\n').forEach((ln) => {
-    let cls = 'dv-ctx-new';
-    if (ln.startsWith('+++') || ln.startsWith('---') || ln.startsWith('diff --git') ||
-        ln.startsWith('index ') || ln.startsWith('new file') || ln.startsWith('deleted file') ||
-        ln.startsWith('old mode') || ln.startsWith('new mode') || ln.startsWith('@@') || ln.startsWith('Binary files')) {
-      cls = 'dv-gap';
-    } else if (ln.startsWith('+')) {
-      cls = 'dv-ins';
-    } else if (ln.startsWith('-')) {
-      cls = 'dv-del';
-    }
-    rows.push({ text: ln, cls: cls });
-  });
-  return rows;
-}
 async function gitShowPatch(title, patch, statText) {
   const host = gitEl('ide-git-diff-editor');
   if (!host) return;
   const M = state.ideMonaco || await loadMonaco();
   if (!M) return toast('编辑器未加载，无法显示 diff');
   const ed = gitEnsureEditor(M, host);
-  M.editor.setTheme(ideMonacoThemeName());
-  const rows = gitPatchRows(patch);
-  if (!rows.length) rows.push({ text: '这个提交没有可显示的文本改动', cls: 'dv-gap' });
+  const doc = GMIDE.diff.makePatchDoc(patch);
   if (gitDiffModel) { gitDiffModel.dispose(); gitDiffModel = null; }
-  gitDiffDecos = [];
-  const model = M.editor.createModel(rows.map((r) => r.text).join('\n'), 'plaintext',
-    M.Uri.from({ scheme: 'gitcommit', path: '/' + String(title || 'commit').slice(0, 60) }));
-  gitDiffModel = model;
-  ed.setModel(model);
-  ed.updateOptions({ lineNumbers: () => '' });
-  const decos = [];
-  rows.forEach((row, i) => {
-    if (!row.cls) return;
-    decos.push({
-      range: { startLineNumber: i + 1, startColumn: 1, endLineNumber: i + 1, endColumn: 1 },
-      options: { isWholeLine: true, className: row.cls },
-    });
+  const applied = GMIDE.diff.apply(M, ed, doc, {
+    scheme: 'gitcommit', path: String(title || 'commit').slice(0, 60),
+    lineNumbers: false, theme: ideMonacoThemeName(), oldDecos: [],
   });
-  gitDiffDecos = ed.deltaDecorations(gitDiffDecos, decos);
+  gitDiffModel = applied.model;
+  gitDiffDecos = applied.decos;
   const fileEl = gitEl('ide-git-diff-file');
   if (fileEl) fileEl.textContent = title || '';
   const statEl = gitEl('ide-git-diff-stat');
@@ -552,7 +524,7 @@ async function gitReview(extra, title) {
     box.innerHTML = '<div class="ide-review-ai-err">' + escapeHtml(e.message || String(e)) + '</div>';
   }
 }
-/* 只读 diff：复用 ideDiffDoc 的「合成文档 + 整行装饰」方案，
+/* 只读 diff：复用 GMIDE.diff 的「合成文档 + 整行装饰」方案，
    和 AI 变更审阅长得一样，但不动 undo / 保留逻辑。 */
 async function gitOpenDiff(rel, staged) {
   let r;
@@ -569,29 +541,21 @@ async function gitOpenDiff(rel, staged) {
   if (!host) return;
   const M = state.ideMonaco || await loadMonaco();
   if (!M) return toast('编辑器未加载，无法显示 diff');
-  gitEnsureEditor(M, host);
-  M.editor.setTheme(ideMonacoThemeName());
-  const doc = ideDiffDoc(r);
+  const ed = gitEnsureEditor(M, host);
+  const doc = GMIDE.diff.makeDoc(r);
   if (gitDiffModel) { gitDiffModel.dispose(); gitDiffModel = null; }
-  gitDiffDecos = [];                    // 旧装饰属于旧 model，换模型后 ID 已失效
-  gitDiffModel = M.editor.createModel(doc.text, ideLangOf(rel), M.Uri.from({ scheme: 'gitdiff', path: '/' + rel }));
-  gitDiffEditor.setModel(gitDiffModel);
-  gitDiffEditor.updateOptions({ lineNumbers: (n) => (doc.rows[n - 1] || {}).no || '' });
-  const decos = [];
-  doc.rows.forEach((row, i) => {
-    if (!row.cls) return;
-    decos.push({
-      range: { startLineNumber: i + 1, startColumn: 1, endLineNumber: i + 1, endColumn: 1 },
-      options: { isWholeLine: true, className: row.cls },
-    });
+  const applied = GMIDE.diff.apply(M, ed, doc, {
+    lang: ideLangOf(rel), scheme: 'gitdiff', path: rel,
+    theme: ideMonacoThemeName(), oldDecos: [],
   });
-  gitDiffDecos = gitDiffEditor.deltaDecorations(gitDiffDecos, decos);
+  gitDiffModel = applied.model;
+  gitDiffDecos = applied.decos;
   const fileEl = gitEl('ide-git-diff-file');
   if (fileEl) fileEl.textContent = rel + (staged ? '（已暂存的改动）' : '');
   const statEl = gitEl('ide-git-diff-stat');
   if (statEl) statEl.textContent = '+' + (r.adds || 0) + '  −' + (r.dels || 0);
   ideShowView('gitdiff');
-  gitDiffEditor.setScrollTop(0);
+  ed.setScrollTop(0);
 }
 async function gitToggleBranchMenu() {
   const menu = gitEl('ide-git-branch-menu');
