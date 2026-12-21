@@ -8287,40 +8287,70 @@ function demoteAnswerPreamble(root) {
     break;
   }
 }
-/* TL;DR：答案开头的结论摘要（最多 3 条），只做分句与截断，不编造内容。
+/* TL;DR：答案开头的结论摘要。内容保留原始 Markdown（公式 / 代码块 / 列表），
+   使用与正文一致的 Markdown+KaTeX 渲染器；不再在前端删字符、分句或硬截断。
    优先服务端 run_meta.tldr，其次结束原因摘要，旧数据没有就返回空（可选块）。 */
-function tldrTextItems(raw) {
-  const text = String(raw || '').replace(/^本轮由模型声明完成[:：]\s*/, '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/[>*_`~]/g, '')
-    .replace(/\|/g, ' ').replace(/\s+/g, ' ')
-    .trim();
-  if (!text) return [];
-  const parts = text.split(/(?<=[。！？!?；;])\s*/).map((s) => s.trim()).filter(Boolean);
-  const out = [];
-  for (const p of parts) {
-    out.push(p.length > 96 ? p.slice(0, 95) + '…' : p);
-    if (out.length >= 3) break;
-  }
-  return out;
-}
 function tldrItemsFor(meta, endReason) {
   const metaTldr = meta && Array.isArray(meta.tldr)
     ? meta.tldr.map((x) => String(x || '').trim()).filter(Boolean)
     : [];
-  if (metaTldr.length) return metaTldr.slice(0, 3);
+  if (metaTldr.length) return metaTldr;
   // 正常完成才用结束原因兜底 TL;DR；失败 / 中断原因交给收尾区 B 区展示，
   // 不在答案开头再挂一条「摘要：网络连接中断」与结果区重复。
   if (endReason && typeof endReason === 'object' && (!endReason.kind || endReason.kind === 'done')) {
-    const items = tldrTextItems(endReason.summary || endReason.text || '');
-    if (items.length) return items;
+    const raw = String(endReason.summary || endReason.text || '')
+      .replace(/^本轮由模型声明完成[:：]\s*/, '').trim();
+    if (raw) return [raw];
   }
   return [];
+}
+function takePendingTldr(row, meta) {
+  const wait = state._pendingTldr;
+  if (!wait) return meta;
+  const sid = String((state.sessions && state.sessions.current) || '');
+  const idx = row && row.dataset && row.dataset.idx != null ? Number(row.dataset.idx) : NaN;
+  if (!sid || !Number.isFinite(idx)) return meta;
+  const key = sid + ':' + idx;
+  const list = wait[key];
+  if (!Array.isArray(list) || !list.length) return meta;
+  delete wait[key];
+  return Object.assign({}, meta && typeof meta === 'object' ? meta : {}, {
+    tldr: list.slice(), tldr_source: 'ai',
+  });
+}
+/* 后台 AI 摘要完成后由 /api/events 的 tldr 事件触发：更新内存消息并就地刷新摘要块 */
+function applyTldrUpdate(sid, index, tldr) {
+  const list = Array.isArray(tldr)
+    ? tldr.map((x) => String(x || '').trim()).filter(Boolean) : [];
+  const key = String(sid || '');
+  const idx = Number(index);
+  if (!key || !Number.isFinite(idx) || !list.length) return;
+  const sessions = (state.sessions && state.sessions.sessions) || [];
+  const s = sessions.find((x) => x && x.id === key);
+  if (s && Array.isArray(s.messages) && s.messages[idx] && typeof s.messages[idx] === 'object') {
+    s.messages[idx].run_meta = Object.assign({}, s.messages[idx].run_meta || {}, {
+      tldr: list.slice(), tldr_source: 'ai',
+    });
+  }
+  const cache = state.msgCache && state.msgCache[key];
+  if (cache && Array.isArray(cache.messages) && cache.messages[idx] && typeof cache.messages[idx] === 'object') {
+    cache.messages[idx].run_meta = Object.assign({}, cache.messages[idx].run_meta || {}, {
+      tldr: list.slice(), tldr_source: 'ai',
+    });
+  }
+  if (!state.sessions || String(state.sessions.current || '') !== key) return;
+  const row = document.querySelector('#chat .msg.ai[data-idx="' + idx + '"]');
+  if (row && row._content && typeof renderAnswerTldr === 'function') {
+    try { renderAnswerTldr(row, { tldr: list.slice(), tldr_source: 'ai' }, null); } catch (e) { /* 忽略 */ }
+    return;
+  }
+  state._pendingTldr = state._pendingTldr || {};
+  state._pendingTldr[key + ':' + idx] = list.slice();
 }
 function renderAnswerTldr(row, meta, endReason) {
   const c = row && row._content;
   if (!c || !c.querySelector) return;
+  meta = takePendingTldr(row, meta);
   const old = c.querySelector(':scope > .answer-tldr');
   if (old) old.remove();
   const items = tldrItemsFor(meta, endReason);
@@ -8331,14 +8361,14 @@ function renderAnswerTldr(row, meta, endReason) {
   const eyebrow = document.createElement('div');
   eyebrow.className = 'answer-tldr-eyebrow';
   eyebrow.textContent = '摘要 · TL;DR';
-  const ul = document.createElement('ul');
-  items.forEach((it) => {
-    const li = document.createElement('li');
-    li.textContent = it;
-    ul.appendChild(li);
-  });
+  const body = document.createElement('div');
+  body.className = 'answer-tldr-body';
+  const md = items.join('\n\n');
+  body.innerHTML = (typeof safeRenderMarkdown === 'function')
+    ? safeRenderMarkdown(md)
+    : escapeHtml(md).replace(/\n/g, '<br>');
   box.appendChild(eyebrow);
-  box.appendChild(ul);
+  box.appendChild(body);
   const toc = c.querySelector(':scope > .md-toc');
   if (toc && toc.nextSibling) c.insertBefore(box, toc.nextSibling);
   else if (toc) c.appendChild(box);

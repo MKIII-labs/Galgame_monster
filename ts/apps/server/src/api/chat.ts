@@ -117,6 +117,7 @@ import { attachDynTail, baseSystemFixed, baseSystemParts, buildContextMessages, 
 import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { annotateBlockRoles } from "../domain/chat/blockRoles.ts";
 import { buildRunMeta } from "../domain/chat/runMeta.ts";
+import { autoTldrAfterTurn } from "../domain/chat/tldr.ts";
 import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop, stopAffectsCurrent } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
 import { ensureJob, getJob, jobAttach, jobDetach, pushEvent, resetJob } from "../domain/chat/jobs.ts";
@@ -3722,7 +3723,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (finishSummary) dtext += "：" + finishSummary.slice(0, 160);
     if (finishLeft.length) dtext += "。遗留事项：" + finishLeft.slice(0, 5).join("；");
     endReason = {
-      kind: "done", text: dtext, title: "任务完成", summary: finishSummary.slice(0, 600), details: finishDetails.slice(0, 2000),
+      kind: "done", text: dtext, title: "任务完成", summary: finishSummary, details: finishDetails.slice(0, 2000),
       duration_ms: Math.trunc(performance.now() - t0), tool_calls: toolLog.length,
       left: finishLeft.slice(0, 8).map((x) => String(x).slice(0, 240)), review: null, action: "",
     };
@@ -4007,6 +4008,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     context: finalRow ? sessionContext(finalRow as Dict, sysEst) : null, session_patch: sessionPatch(finalRow, doneMsgIdx,
       finalRow ? compressMarksFor(finalRow as Dict) : []), message: doneMessage, sessions: slimSessions(finalData),
   });
+  // 后台 AI TL;DR：在 done 之后独立请求，不阻塞回答、不改主对话 prompt / 工具 / 历史前缀
+  if (shouldPersist && doneMsgIdx !== null) {
+    void autoTldrAfterTurn({ sid, index: doneMsgIdx, apiKey, apiUrl, apiModel, cfg });
+  }
 }
 function resumePending(row: Dict): boolean {
   return Boolean(row["resume_pending"]);

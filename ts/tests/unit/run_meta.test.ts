@@ -62,15 +62,35 @@ test("run_meta：无计划且无用户任务时标题用动作链（箭头 + 结
   expect(withTask.title).toBe("修复 calc.py 的缺陷");
 });
 
-test("run_meta：TL;DR 最多 3 条，优先结束原因摘要", () => {
+test("run_meta：TL;DR 保留原始 Markdown，不删字符、不硬截断、不拆公式", () => {
+  const raw = "题目：讨论含参变量反常积分 $\\displaystyle\\int_0^{+\\infty}\\frac{\\cos xy}{\\sqrt{x}}\\,\\mathrm{d}x$。\n\n"
+    + "```text\nkeep _a_ and *b*\n```";
   const meta = buildRunMeta({
-    endReason: {
-      kind: "done",
-      summary: "第一句结论。第二句补充！第三句验证？第四句不应出现。",
-    },
+    endReason: { kind: "done", summary: raw },
     finalText: "正文首段。",
   });
-  expect(meta.tldr).toEqual(["第一句结论。", "第二句补充！", "第三句验证？"]);
+  expect(meta.tldr).toEqual([raw]);
+  expect(meta.tldr_source).toBe("summary");
+  expect(meta.tldr[0]).toContain("\\int_0");
+  expect(meta.tldr[0]).toContain("```text");
+});
+
+test("run_meta：没有结束原因摘要时 TL;DR 留空，由后台 AI 摘要补齐", () => {
+  const answer = "## 结论\n\n第一段含 $a_1+b_1$。\n\n```js\nconst x_1 = 1;\n```\n\n第四块不进入摘要。";
+  const meta = buildRunMeta({
+    blocks: [{ kind: "text", role: "answer", text: answer }],
+    endReason: { kind: "done" },
+  });
+  expect(meta.summary).toContain("$a_1+b_1$");
+  expect(meta.summary).toContain("```js\nconst x_1 = 1;\n```");
+  expect(meta.summary).not.toContain("第四块");
+  expect(meta.tldr).toEqual([]);
+  expect(meta.tldr_source).toBe("");
+  const prefixed = buildRunMeta({
+    endReason: { kind: "done", summary: "本轮由模型声明完成：已完成 $a_1$。" },
+  });
+  expect(prefixed.tldr).toEqual(["已完成 $a_1$。"]);
+  expect(prefixed.tldr_source).toBe("summary");
 });
 
 test("run_meta：无计划时按工具语义生成阶段；旧消息退化为单阶段", () => {
@@ -106,7 +126,8 @@ test("run_meta：停止 / 失败状态与复核不通过", () => {
   expect(meta.status).toBe("stopped");
   expect(meta.title).toBe("已停止");
   expect(meta.summary).toContain("一半");
-  expect(meta.tldr).toContain("任务只完成了一半");
+  expect(meta.tldr).toEqual([]);
+  expect(meta.tldr_source).toBe("");
   expect(meta.reviews.passed).toBe(false);
   expect(meta.phases[0].status).toBe("blocked");
 });

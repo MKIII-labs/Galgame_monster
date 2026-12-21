@@ -435,6 +435,10 @@ function handleAutoEvent(obj) {
     }
     return;
   }
+  if (obj.type === 'tldr') {
+    if (typeof applyTldrUpdate === 'function') applyTldrUpdate(obj.sid, obj.index, obj.tldr);
+    return;
+  }
   if (obj.type === 'session_title') {
     // 后台生成标题完成后推送：只改这一行的标题，避免整份 /api/state 重拉
     const sid = String(obj.sid || '');

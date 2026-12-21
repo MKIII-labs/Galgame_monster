@@ -3,9 +3,9 @@
  *
  * 落库到 assistant.run_meta，供历史回显 / 轨迹 / 分享复用：
  * - goal / title：优先计划目标，其次结束原因标题 / 回答摘要；
- * - tldr：答案开头的结论摘要（最多 3 条，优先取结束原因摘要，其次回答首段）；
+ * - tldr：答案开头的结论摘要（保留原始 Markdown，优先取结束原因摘要，其次回答前几个块）；
  * - phases：计划步骤 / 里程碑优先，没有计划时按工具语义分组；
- * - summary：结束原因摘要或最终回答首段纯文本；
+ * - summary：最终回答前几个 Markdown 块原文；
  * - artifacts：本轮写入 / 修改 / 删除的文件引用；
  * - reviews：验收复核次数与最终是否通过。
  *
@@ -27,8 +27,10 @@ export interface RunMeta {
   goal: string;
   title: string;
   summary: string;
-  /** 答案开头的 TL;DR 要点：最多 3 条，优先取结束原因摘要。 */
+  /** 答案开头的 TL;DR 条目（原始 Markdown）；显式摘要来自 finish.summary，否则由后台 AI 摘要补齐。 */
   tldr: string[];
+  /** TL;DR 来源：summary = 显式结束原因摘要；ai = 后台摘要；空 = 尚未生成。 */
+  tldr_source?: "summary" | "ai" | "";
   status: string;
   phases: RunMetaPhase[];
   steps: number;
@@ -310,35 +312,54 @@ function actionChainFromTools(tools: Dict[]): string {
   if (!segs.length && otherCount) segs.push("执行 " + otherCount + " 步");
   return segs.slice(0, 3).join(" → ");
 }
-function cleanSummaryText(raw: string): string {
-  return String(raw || "")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/[>*_`~]/g, "")
-    .replace(/\|/g, " ").replace(/\s+/g, " ")
-    .trim();
+/** 只去掉模型生成的固定声明前缀；保留正文原始 Markdown（公式 / 代码块 / 列表等）。 */
+function stripSummaryPrefix(raw: string): string {
+  return String(raw || "").replace(/^本轮由模型声明完成[:：]\s*/, "").trim();
 }
-/** 把摘要拆成 ≤3 条 TL;DR 要点；只做分句与截断，不编造内容。 */
-function tldrFromText(raw: string): string[] {
-  const text = cleanSummaryText(String(raw || "").replace(/^本轮由模型声明完成[:：]\s*/, ""),);
-  if (!text) return [];
-  const parts = text.split(/(?<=[。！？!?；;])\s*/)
-    .map((s) => s.trim()).filter(Boolean);
-  const out: string[] = [];
-  for (const p of parts) {
-    out.push(clip(p, 96));
-    if (out.length >= 3) break;
+/** 取 Markdown 文档的前几个顶层块（空行分块；围栏代码块整块保留），不切块内字符。 */
+function firstMarkdownBlocks(raw: string, maxBlocks = 3): string {
+  const text = String(raw || "").replace(/\r\n?/g, "\n");
+  const lines = text.split("\n");
+  const blocks: string[] = [];
+  let i = 0;
+  while (i < lines.length && blocks.length < maxBlocks) {
+    while (i < lines.length && lines[i].trim() === "") i += 1;
+    if (i >= lines.length) break;
+    const start = i;
+    const fence = /^\s*(```+|~~~+)/.exec(lines[i]);
+    if (fence) {
+      const marker = fence[1] || "```";
+      i += 1;
+      while (i < lines.length) {
+        const close = /^\s*(```+|~~~+)\s*$/.exec(lines[i]);
+        if (close && (close[1] || "").startsWith(marker[0] || "`")
+          && (close[1] || "").length >= marker.length) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+    } else {
+      i += 1;
+      while (i < lines.length && lines[i].trim() !== "") i += 1;
+    }
+    blocks.push(lines.slice(start, i).join("\n"));
   }
-  return out;
+  return blocks.join("\n\n").trim();
 }
-function summaryFromInput(input: RunMetaInput): string {
+function answerRawText(input: RunMetaInput): string {
   const blocks = arr(input.blocks).filter(isObj);
   const answerTexts = blocks.filter((b) => str(b["kind"]) === "text" && str(b["role"]) === "answer" && str(b["text"]))
     .map((b) => str(b["text"]));
-  const candidate = answerTexts.length
-    ? answerTexts[answerTexts.length - 1]
-    : str(input.finalText);
-  return clip(cleanSummaryText(candidate), 160);
+  return answerTexts.length ? answerTexts[answerTexts.length - 1] : str(input.finalText);
+}
+/** 生成 TL;DR 条目：保留原始 Markdown，不再做字符删除、分句或固定字数截断。 */
+function tldrFromText(raw: string): string[] {
+  const text = stripSummaryPrefix(raw);
+  return text ? [text] : [];
+}
+function summaryFromInput(input: RunMetaInput): string {
+  return firstMarkdownBlocks(stripSummaryPrefix(answerRawText(input)), 3);
 }
 export function buildRunMeta(input: RunMetaInput = {}): RunMeta {
   const plan = isObj(input.plan) ? input.plan : null;
@@ -356,8 +377,7 @@ export function buildRunMeta(input: RunMetaInput = {}): RunMeta {
   }
   const summary = summaryFromInput(input);
   const erSummary = str(er["summary"]);
-  let tldr = tldrFromText(erSummary);
-  if (!tldr.length) tldr = tldrFromText(summary);
+  const tldr = tldrFromText(erSummary);
   const erTitle = str(er["title"]);
   const genericTitle = !erTitle || /^(任务完成|本轮完成|完成)$/.test(erTitle);
   const task = clip(str(input.task), 80);
@@ -376,7 +396,8 @@ export function buildRunMeta(input: RunMetaInput = {}): RunMeta {
   const totalMs = Number(timing["total_ms"]);
   const durationMs = Number.isFinite(totalMs) && totalMs > 0 ? Math.trunc(totalMs) : 0;
   return {
-    version: 1, goal, title, summary, tldr, status, phases, steps: workTools.length, duration_ms: durationMs,
+    version: 1, goal, title, summary, tldr, tldr_source: tldr.length ? "summary" : "",
+    status, phases, steps: workTools.length, duration_ms: durationMs,
     artifacts: artifactsFromTools(workTools), reviews: { count: reviewList.length, passed },
   };
 }

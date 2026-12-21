@@ -1171,8 +1171,14 @@ body.has-run-sheet #main { view-transition-name: none; }
   color: var(--text);
 }
 .content .answer-tldr-eyebrow { margin-bottom: 3px; font-size: var(--fs-2xs); font-weight: var(--fw-bold); letter-spacing: .02em; color: var(--proc-accent-text, var(--accent)); }
-.content .answer-tldr ul { margin: 0 0 0 18px; padding: 0; }
+.content .answer-tldr-body { min-width: 0; overflow-wrap: anywhere; }
+.content .answer-tldr-body > :first-child { margin-top: 0; }
+.content .answer-tldr-body > :last-child { margin-bottom: 0; }
+.content .answer-tldr-body p { margin: 4px 0; }
+.content .answer-tldr ul, .content .answer-tldr ol { margin: 4px 0 4px 18px; padding: 0; }
 .content .answer-tldr li { margin: 2px 0; }
+.content .answer-tldr-body pre { max-height: 240px; overflow: auto; }
+.content .answer-tldr-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .run-phases .run-change { margin-left: auto; padding: 0 0 0 10px; border: 0; background: transparent; font-family: inherit; font-size: var(--fs-2xs); font-weight: var(--fw-bold); color: var(--proc-ink-3); white-space: nowrap; cursor: pointer; }
 .run-phases .run-change:hover { color: var(--proc-ink); text-decoration: underline; }
 .run-phases .run-change + .phase-summary { margin-left: 8px; padding-left: 0; }
