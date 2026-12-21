@@ -41,6 +41,8 @@ const DLOG = path.join(ROOT, 'data', 'desktop.log');
 // 因为用户从快捷方式启动时期望的是铺满，而不是一个孤零零的 1440×960 小窗。
 const WIN_STATE = path.join(PROFILE_DIR, 'window-state.json');
 const DEFAULT_BOUNDS = { width: 1440, height: 960 };
+// 宽高同时达到工作区 92% 以上时，不再当作正常“还原尺寸”（多半是最大化尺寸被误存成了 normal bounds）
+const MAX_NORMAL_RATIO = 0.92;
 // 当前窗口的整体缩放默认值：-0.5 ≈ 91%。只在没有手动缩放记录时应用，
 // 用户用 Ctrl+± 调过以后以 Electron 自己保存的 per-host zoom 为准。
 const DEFAULT_UI_ZOOM = -0.5;
@@ -54,6 +56,49 @@ function configUiZoom() {
   return DEFAULT_UI_ZOOM;
 }
 
+function workAreaFor(bounds) {
+  try {
+    const { screen } = require('electron');
+    return screen.getDisplayMatching({
+      x: Math.round(bounds.x || 0), y: Math.round(bounds.y || 0),
+      width: Math.max(1, Math.round(bounds.width || 1)), height: Math.max(1, Math.round(bounds.height || 1)),
+    }).workArea;
+  } catch (e) {
+    return null;
+  }
+}
+/** 接近/超过工作区的“还原尺寸”视为异常（通常是最大化 bounds 被误存），返回默认居中尺寸。 */
+function normalizeNormalBounds(bounds) {
+  const area = workAreaFor(bounds);
+  if (!area) return null;
+  const w = Number(bounds.width) || 0;
+  const h = Number(bounds.height) || 0;
+  const tooBig = w > area.width || h > area.height;
+  const nearMax = w >= area.width * MAX_NORMAL_RATIO && h >= area.height * MAX_NORMAL_RATIO;
+  if (!tooBig && !nearMax) return null;
+  const width = Math.max(1024, Math.min(DEFAULT_BOUNDS.width, Math.round(area.width * 0.9)));
+  const height = Math.max(640, Math.min(DEFAULT_BOUNDS.height, Math.round(area.height * 0.9)));
+  return {
+    x: area.x + Math.max(0, Math.round((area.width - width) / 2)),
+    y: area.y + Math.max(0, Math.round((area.height - height) / 2)),
+    width,
+    height,
+  };
+}
+/** 窗口是否“真的”最大化：Electron 状态可能和 Windows 原生窗口不同步，再核对是否铺满工作区。 */
+function isWindowTrulyMaximized(w) {
+  if (!w || w.isDestroyed() || !w.isMaximized()) return false;
+  try {
+    const b = w.getBounds();
+    const area = workAreaFor(b);
+    if (!area) return true;
+    return b.x <= area.x + 2 && b.y <= area.y + 2
+      && b.x + b.width >= area.x + area.width - 2
+      && b.y + b.height >= area.y + area.height - 2;
+  } catch (e) {
+    return w.isMaximized();
+  }
+}
 function loadWindowState() {
   try {
     const b = JSON.parse(fs.readFileSync(WIN_STATE, 'utf8'));
@@ -61,15 +106,17 @@ function loadWindowState() {
     const out = { width: Math.round(b.width), height: Math.round(b.height) };
     if (Number.isFinite(b.x) && Number.isFinite(b.y)) {
       // 拔掉外接屏后记录的位置可能已经在屏幕外：这时只保留尺寸，让系统重新居中
-      const { screen } = require('electron');
-      const area = screen.getDisplayMatching({
-        x: b.x, y: b.y, width: out.width, height: out.height,
-      }).workArea;
-      const onScreen = b.x < area.x + area.width - 120 && b.x + out.width > area.x + 120
+      const area = workAreaFor({ x: b.x, y: b.y, width: out.width, height: out.height });
+      const onScreen = area && b.x < area.x + area.width - 120 && b.x + out.width > area.x + 120
         && b.y < area.y + area.height - 80 && b.y + out.height > area.y + 40;
       if (onScreen) { out.x = Math.round(b.x); out.y = Math.round(b.y); }
     }
     out.maximized = b.maximized !== false;    // 老文件没有这个字段 → 最大化
+    const fixed = normalizeNormalBounds(out);
+    if (fixed) {
+      delete out.x; delete out.y;
+      Object.assign(out, fixed);
+    }
     return out;
   } catch (e) {
     return null;                    // 没有记录或文件损坏：用默认尺寸
@@ -79,8 +126,14 @@ function loadWindowState() {
 function saveBounds() {
   try {
     if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
-    const b = (win.getNormalBounds && win.getNormalBounds()) || win.getBounds();
-    b.maximized = win.isMaximized();          // 下次启动照这个状态还原
+    const raw = (win.getNormalBounds && win.getNormalBounds()) || win.getBounds();
+    const b = {
+      x: Math.round(raw.x), y: Math.round(raw.y),
+      width: Math.round(raw.width), height: Math.round(raw.height),
+      maximized: win.isMaximized(),          // 下次启动照这个状态还原
+    };
+    const fixed = normalizeNormalBounds(b);
+    if (fixed) Object.assign(b, fixed);      // 不把最大化尺寸当成恢复尺寸存下来
     fs.writeFileSync(WIN_STATE, JSON.stringify(b));
   } catch (e) {
     /* 记不住尺寸不影响使用 */
@@ -122,6 +175,8 @@ function showWindow() {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
+  // 隐藏/恢复后 Electron 可能仍记着最大化，但原生窗口没铺满：补一次最大化
+  if (win.isMaximized() && !isWindowTrulyMaximized(win)) win.maximize();
   win.focus();
 }
 
@@ -316,12 +371,24 @@ function createWindow() {
     Object.assign(opts, bounds);
   }
   win = new BrowserWindow(opts);
+  dlog('window state ' + JSON.stringify(state || DEFAULT_BOUNDS));
 
   win.loadURL(APP_URL);
   win.once('ready-to-show', () => {
-    // 最大化要在 show 之前做：否则会先闪一下 1440×960 再铺满
-    if (!state || state.maximized) win.maximize();
+    // 先 show 再 maximize：隐藏状态下先 maximize 在部分 Windows/Electron 组合里
+    // 只会改 Electron 的“已最大化”标志，原生窗口仍停在接近全屏的普通尺寸。
     win.show();
+    if (!state || state.maximized) {
+      win.maximize();
+      setTimeout(() => {
+        if (!win || win.isDestroyed() || !state || !state.maximized) return;
+        if (isWindowTrulyMaximized(win)) return;
+        dlog('startup maximize retry ' + JSON.stringify({
+          isMaximized: win.isMaximized(), bounds: win.getBounds(),
+        }));
+        win.maximize();
+      }, 80);
+    }
   });
   win.on('close', (e) => {
     saveBounds();
@@ -424,10 +491,11 @@ function createWindow() {
   };
   win.on('maximize', () => pushMax(true));
   win.on('unmaximize', () => pushMax(false));
+  win.on('show', () => pushMax(isWindowTrulyMaximized(win)));
   // 启动即最大化时，maximize 事件可能早于页面绑定监听（消息会丢），
   // 首帧加载完再补推一次当前状态，保证顶栏图标和窗口一致。
   win.webContents.on('did-finish-load', () => {
-    pushMax(win && win.isMaximized());
+    pushMax(isWindowTrulyMaximized(win));
     // 稳定运行一分钟后允许下一次崩溃再自动重载一次
     setTimeout(() => { rendererRecovered = 0; }, 60_000);
     // 整体缩放的默认值：只在没有手动缩放记录（0 = 100%）时应用。
@@ -505,6 +573,7 @@ function bindKeys(wc) {
 
 // 顶栏按钮（页面 → 壳）
 ipcMain.on('win:minimize', () => { if (win) win.minimize(); });
+ipcMain.handle('win:is-maximized', () => !!(win && isWindowTrulyMaximized(win)));
 ipcMain.on('win:set-fullscreen', (_e, v) => {
   try {
     if (win) win.setFullScreen(!!v);
@@ -514,8 +583,19 @@ ipcMain.on('win:set-fullscreen', (_e, v) => {
 });
 ipcMain.on('win:toggle-maximize', () => {
   if (!win) return;
-  if (win.isMaximized()) win.unmaximize();
-  else win.maximize();
+  const stated = win.isMaximized();
+  const real = isWindowTrulyMaximized(win);
+  if (real) { win.unmaximize(); return; }
+  if (stated && !real) {
+    // 标志说已最大化但原生窗口没铺满：先清掉伪最大化状态再最大化，保证点一次就生效
+    dlog('toggle maximize desync ' + JSON.stringify({ bounds: win.getBounds() }));
+    win.unmaximize();
+    setTimeout(() => {
+      if (win && !win.isDestroyed() && !isWindowTrulyMaximized(win)) win.maximize();
+    }, 30);
+    return;
+  }
+  win.maximize();
 });
 ipcMain.on('win:close', () => { dlog('ipc win:close'); if (win) win.close(); });
 
@@ -525,6 +605,7 @@ function focusWindow() {
   try {
     if (win.isMinimized()) win.restore();
     if (!win.isVisible()) win.show();
+    if (win.isMaximized() && !isWindowTrulyMaximized(win)) win.maximize();
     win.focus();
   } catch (e) { /* 窗口已销毁时忽略 */ }
 }

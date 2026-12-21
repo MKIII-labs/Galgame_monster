@@ -86,6 +86,9 @@ function collectSettings() {
   }
   if ($('#speech-polish-context')) cfg.speech_polish_context = !!$('#speech-polish-context').checked;
   if ($('#speech-polish-show-diff')) cfg.speech_polish_show_diff = !!$('#speech-polish-show-diff').checked;
+  if ($('#speech-polish-verify')) cfg.speech_polish_verify = !!$('#speech-polish-verify').checked;
+  if ($('#speech-polish-auto-learn')) cfg.speech_polish_auto_learn = !!$('#speech-polish-auto-learn').checked;
+  if ($('#speech-polish-log')) cfg.speech_polish_log = !!$('#speech-polish-log').checked;
   // 通知设置（「语音与提醒」页）
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
     const el = $('#' + id);

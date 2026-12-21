@@ -12,6 +12,10 @@ import { route } from "../router.ts";
 import { findSenseVoiceModelFiles, findStreamModelFiles, speechEngine, speechStatus } from "../domain/speech.ts";
 import { correctSpeech, loadGlossary, saveGlossary, type SpeechPolishRequest } from "../domain/speechPolish.ts";
 import {
+  confirmLearnCandidate, dismissLearnCandidate, listLearnCandidates, recordSpeechFeedback,
+} from "../domain/speechPolishLearn.ts";
+import { loadConfig } from "../domain/config.ts";
+import {
   sttStreamFeed, sttStreamFinish, sttStreamStart, type SenseVoiceModelFiles, type SttStartOptions, type StreamModelFiles,
 } from "../domain/stt.ts";
 route("/api/stt/status", ["GET"])(async (h) => {
@@ -37,6 +41,37 @@ route("/api/stt/glossary", ["GET", "PUT"])(async (h) => {
     return jsonResponse({ ok: false, error: saved.error || "写入词典失败" }, 500, h.req);
   }
   return jsonResponse({ ok: true, entries: saved.entries || [] }, 200, h.req);
+});
+route("/api/stt/feedback", ["POST"])(async (h) => {
+  const cfg = loadConfig();
+  if (cfg["speech_polish_auto_learn"] === false) {
+    return jsonResponse({ ok: true, recorded: false, candidates: listLearnCandidates() }, 200, h.req);
+  }
+  const body = await h.body();
+  const result = await recordSpeechFeedback(body);
+  if (!result.ok) {
+    return jsonResponse({ ok: false, error: result.error || "记录失败", candidates: result.candidates }, 400, h.req);
+  }
+  return jsonResponse({ ok: true, recorded: result.recorded, candidates: result.candidates }, 200, h.req);
+});
+route("/api/stt/learn", ["GET", "POST"])(async (h) => {
+  if (h.req.method === "GET") {
+    return jsonResponse({ ok: true, candidates: listLearnCandidates() }, 200, h.req);
+  }
+  const body = await h.body();
+  const id = typeof body["id"] === "string" ? body["id"] : "";
+  const action = String(body["action"] ?? "");
+  if (!id || (action !== "accept" && action !== "dismiss")) {
+    return jsonResponse({ ok: false, error: "需要 id 与 action（accept / dismiss）" }, 400, h.req);
+  }
+  if (action === "accept") {
+    const saved = await confirmLearnCandidate(id);
+    if (!saved.ok) return jsonResponse({ ok: false, error: saved.error || "加入词典失败" }, 400, h.req);
+    return jsonResponse({ ok: true, entries: saved.entries || [], candidates: saved.candidates || [] }, 200, h.req);
+  }
+  const dismissed = await dismissLearnCandidate(id);
+  if (!dismissed.ok) return jsonResponse({ ok: false, error: dismissed.error || "忽略失败" }, 400, h.req);
+  return jsonResponse({ ok: true, candidates: dismissed.candidates || [] }, 200, h.req);
 });
 function parseSampleRate(value: string): number {
   const sr = Number.parseInt(value || "16000", 10);

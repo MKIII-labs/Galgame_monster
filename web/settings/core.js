@@ -110,6 +110,7 @@ const STATIC_RESET_KEYS = {
   profile: { profile: ['manual', 'rules', 'auto_learn_enabled', 'learning_prompt_custom'] },
   appearance: { config: ['theme', 'ide_whitespace', 'ide_autosave', 'ui_process_follow', 'agent_auto_continue', 'avatar_motion'] },
   speech: { config: ['speech_polish', 'speech_polish_mode', 'speech_polish_context', 'speech_polish_show_diff',
+    'speech_polish_verify', 'speech_polish_auto_learn', 'speech_polish_log',
     'reminders_enabled', 'reminder_inapp_enabled', 'reminder_system_enabled', 'reminder_calendar_enabled',
     'notify_banner', 'notify_sound', 'notify_done', 'notify_ask', 'notify_error',
     'notify_volume'] },

@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('gmWin', {
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
+  isMaximized: () => ipcRenderer.invoke('win:is-maximized'),
   close: () => ipcRenderer.send('win:close'),
   focus: () => ipcRenderer.send('win:focus'),
   // 阅读器沉浸模式：真正进入系统全屏（隐藏任务栏），并回推状态

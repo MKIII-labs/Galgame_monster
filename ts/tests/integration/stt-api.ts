@@ -3,7 +3,7 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/stt-api.ts
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ROOT } from "../../packages/shared/src/paths.ts";
@@ -28,16 +28,52 @@ for (const n of ["tokens.txt", "model.int8.onnx"]) writeFileSync(join(sense, n),
 const configPath = resolve(dataDir, "config.json");
 writeFileSync(configPath, JSON.stringify({}), "utf8");
 
-type StubMode = "normal" | "empty" | "fail" | "emptyEdits" | "badJson" | "protected" | "slow";
-const stubState: { mode: StubMode; lastMessages: string } = { mode: "normal", lastMessages: "" };
+type StubMode = "normal" | "empty" | "fail" | "emptyEdits" | "badJson" | "protected" | "slow"
+  | "termEdit" | "dynamicFiller" | "chunkPunct";
+const stubState: {
+  mode: StubMode; lastMessages: string; lastUserPayload: string;
+  verifyVerdict: string; polishCalls: number; verifyCalls: number;
+} = {
+  mode: "normal", lastMessages: "", lastUserPayload: "",
+  verifyVerdict: "support", polishCalls: 0, verifyCalls: 0,
+};
+function lastUserContent(messages: Dict[]): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i]?.["role"] === "user") return String(messages[i]?.["content"] ?? "");
+  }
+  return "";
+}
+function parseUntrustedPayload(text: string): Dict {
+  const m = /<untrusted_data>\s*([\s\S]*?)\s*<\/untrusted_data>/.exec(text);
+  if (!m) return {};
+  try {
+    return JSON.parse(m[1] ?? "{}") as Dict;
+  } catch {
+    return {};
+  }
+}
 const stub = Bun.serve({
   port: 0,
   async fetch(req) {
     const body = await req.json() as Dict;
     const messages = Array.isArray(body["messages"]) ? body["messages"] as Dict[] : [];
+    const userText = lastUserContent(messages);
     stubState.lastMessages = messages.map((m) => String(m["content"] ?? "")).join("\n");
+    stubState.lastUserPayload = userText;
+    if (userText.includes("\"task\":\"verify_edits\"")) {
+      stubState.verifyCalls += 1;
+      const verdict = stubState.verifyVerdict;
+      const content = JSON.stringify({ verdicts: [{ id: 0, verdict: verdict, reason: "stub" }] });
+      return Response.json({
+        choices: [{ message: { role: "assistant", content } }],
+        usage: { prompt_tokens: 8, completion_tokens: 8 },
+      });
+    }
+    stubState.polishCalls += 1;
     if (stubState.mode === "fail") return new Response("boom", { status: 500 });
     if (stubState.mode === "slow") await Bun.sleep(2000);
+    const payload = parseUntrustedPayload(userText);
+    const payloadRaw = typeof payload["raw_text"] === "string" ? payload["raw_text"] as string : "";
     const normalContent = JSON.stringify({
       edits: [{
         start: 0, end: 3, from: "嗯那个", to: "", type: "filler",
@@ -58,6 +94,34 @@ const stub = Bun.serve({
     else if (stubState.mode === "emptyEdits") content = emptyEdits;
     else if (stubState.mode === "badJson") content = "这不是 JSON，只是普通文本。";
     else if (stubState.mode === "protected") content = protectedEdit;
+    else if (stubState.mode === "termEdit") {
+      const idx = payloadRaw.indexOf("流识模型");
+      content = idx < 0 ? emptyEdits : JSON.stringify({
+        edits: [{
+          start: idx, end: idx + 4, from: "流识模型", to: "流式模型", type: "term",
+          confidence: 0.9, reason: "术语修正", evidence: "glossary:流式模型",
+        }],
+        overall_confidence: 0.9,
+      });
+    } else if (stubState.mode === "dynamicFiller") {
+      const idx = payloadRaw.indexOf("嗯那个");
+      content = idx < 0 ? emptyEdits : JSON.stringify({
+        edits: [{
+          start: idx, end: idx + 3, from: "嗯那个", to: "", type: "filler",
+          confidence: 0.95, reason: "去掉口癖", evidence: "context",
+        }],
+        overall_confidence: 0.95,
+      });
+    } else if (stubState.mode === "chunkPunct") {
+      if (payloadRaw.includes("失败块")) return new Response("chunk boom", { status: 500 });
+      content = payloadRaw.endsWith("。") ? emptyEdits : JSON.stringify({
+        edits: [{
+          start: payloadRaw.length, end: payloadRaw.length, from: "", to: "。", type: "punct",
+          confidence: 0.95, reason: "补齐句末标点", evidence: "context",
+        }],
+        overall_confidence: 0.95,
+      });
+    }
     return Response.json({
       choices: [{ message: { role: "assistant", content } }],
       usage: { prompt_tokens: 10, completion_tokens: 10 },
@@ -292,6 +356,138 @@ async function main(): Promise<void> {
     && fileGlossaryResult["status"] === "applied"
     && fileGlossaryEdits.length === 1 && fileGlossaryEdits[0]?.["source"] === "deterministic",
   JSON.stringify(fileGlossaryResult));
+
+  /* ---- Phase 3：R3 选择性复核 ---- */
+  stubState.mode = "termEdit";
+  const termRaw = "因为之前的流识模型准确率不够高";
+  stubState.verifyVerdict = "support";
+  stubState.verifyCalls = 0;
+  const r3Support = await post(base, "/api/stt/polish", { mode: "standard", raw_text: termRaw });
+  const r3Edits = Array.isArray(r3Support["edits"]) ? r3Support["edits"] as Dict[] : [];
+  check("R3 复核支持 → 自动应用", r3Support["ok"] === true
+    && r3Support["status"] === "applied"
+    && r3Support["text"] === "因为之前的流式模型准确率不够高"
+    && r3Edits.length === 1 && r3Edits[0]?.["decision"] === "accept"
+    && r3Edits[0]?.["verifier"] === "support" && stubState.verifyCalls === 1,
+  JSON.stringify({ r3Support, verifyCalls: stubState.verifyCalls }));
+
+  stubState.verifyVerdict = "uncertain";
+  stubState.verifyCalls = 0;
+  const r3Uncertain = await post(base, "/api/stt/polish", { mode: "standard", raw_text: termRaw });
+  const r3UncertainEdits = Array.isArray(r3Uncertain["edits"]) ? r3Uncertain["edits"] as Dict[] : [];
+  check("R3 复核不确定 → 仅建议不自动改正文", r3Uncertain["ok"] === true
+    && r3Uncertain["status"] === "suggest"
+    && r3Uncertain["raw"] === termRaw
+    && r3Uncertain["text"] === "因为之前的流式模型准确率不够高"
+    && r3UncertainEdits.length === 1 && r3UncertainEdits[0]?.["decision"] === "suggest"
+    && r3UncertainEdits[0]?.["verifier"] === "uncertain"
+    && Array.isArray(r3Uncertain["suggestions"]) && (r3Uncertain["suggestions"] as unknown[]).length === 1
+    && stubState.verifyCalls === 1,
+  JSON.stringify({ r3Uncertain, verifyCalls: stubState.verifyCalls }));
+
+  stubState.verifyVerdict = "oppose";
+  stubState.verifyCalls = 0;
+  const r3Oppose = await post(base, "/api/stt/polish", { mode: "standard", raw_text: termRaw });
+  check("R3 复核反对 → 丢弃编辑", r3Oppose["ok"] === true
+    && r3Oppose["status"] === "no_change"
+    && r3Oppose["text"] === termRaw
+    && Array.isArray(r3Oppose["edits"]) && (r3Oppose["edits"] as unknown[]).length === 0
+    && stubState.verifyCalls === 1,
+  JSON.stringify({ r3Oppose, verifyCalls: stubState.verifyCalls }));
+
+  /* ---- Phase 3：长文本分块与单块失败降级 ---- */
+  stubState.mode = "chunkPunct";
+  stubState.polishCalls = 0;
+  let longRawText = "";
+  for (let i = 0; i < 150; i += 1) {
+    longRawText += i === 30 ? "这一段是失败块需要保留原文。" : `第${i}句这是一段测试文本。`;
+  }
+  longRawText += "最后一句没有标点";
+  const chunkRes = await post(base, "/api/stt/polish", { mode: "standard", raw_text: longRawText });
+  const chunkWarnings = Array.isArray(chunkRes["warnings"]) ? chunkRes["warnings"] as string[] : [];
+  check("长文本分块、单块失败保留原文并合并结果", longRawText.length > 1500
+    && chunkRes["ok"] === true && chunkRes["status"] === "applied"
+    && chunkRes["text"] === `${longRawText}。`
+    && chunkWarnings.some((w) => w.startsWith("long_text_chunked:"))
+    && chunkWarnings.some((w) => w.includes("_failed:"))
+    && stubState.polishCalls >= 2,
+  JSON.stringify({ len: longRawText.length, status: chunkRes["status"], warnings: chunkWarnings, calls: stubState.polishCalls }));
+
+  /* ---- Phase 3：发送前脱敏/还原与日志隐私开关 ---- */
+  stubState.mode = "dynamicFiller";
+  const secret = "sk-1234567890abcdefghij";
+  const secretRaw = `我的密钥是 ${secret}，嗯那个帮我查一下。`;
+  const logPath = join(dataDir, "stt-polish.log");
+  const countLogLines = () => existsSync(logPath)
+    ? readFileSync(logPath, "utf8").split("\n").filter((l) => l.trim()).length : 0;
+  const logBefore = countLogLines();
+  const privOff = await post(base, "/api/stt/polish", {
+    mode: "standard", raw_text: secretRaw, options: { verify: false, log: false },
+  });
+  const privWarnings = Array.isArray(privOff["warnings"]) ? privOff["warnings"] as string[] : [];
+  check("敏感片段脱敏发送并还原原文", privOff["ok"] === true && privOff["status"] === "applied"
+    && privOff["text"] === `我的密钥是 ${secret}，帮我查一下。`
+    && !stubState.lastMessages.includes(secret)
+    && privWarnings.includes("secrets_masked"),
+  JSON.stringify({ status: privOff["status"], text: privOff["text"], warnings: privWarnings }));
+  const logAfterOff = countLogLines();
+  check("日志开关关闭时不写入", logAfterOff === logBefore,
+    `before=${logBefore} after=${logAfterOff}`);
+
+  const privOn = await post(base, "/api/stt/polish", {
+    mode: "standard", raw_text: secretRaw, options: { verify: false, log: true },
+  });
+  const logAfterOn = countLogLines();
+  const lastLogLine = existsSync(logPath)
+    ? (readFileSync(logPath, "utf8").split("\n").filter((l) => l.trim()).pop() || "") : "";
+  check("日志开关开启时只记元数据", privOn["ok"] === true && logAfterOn === logAfterOff + 1
+    && !lastLogLine.includes(secret) && !lastLogLine.includes("嗯那个")
+    && lastLogLine.includes("secrets_masked"),
+  JSON.stringify({ before: logAfterOff, after: logAfterOn, line: lastLogLine.slice(0, 300) }));
+
+  /* ---- Phase 3：自动学习候选 API ---- */
+  stubState.mode = "emptyEdits";
+  const fb1 = await post(base, "/api/stt/feedback", {
+    action: "accept", edits: [{ from: "申经网络", to: "神经网络" }],
+  });
+  const fb2 = await post(base, "/api/stt/feedback", {
+    action: "accept", edits: [{ from: "申经网络", to: "神经网络" }],
+  });
+  const fb1Candidates = Array.isArray(fb1["candidates"]) ? fb1["candidates"] as Dict[] : [];
+  const fb2Candidates = Array.isArray(fb2["candidates"]) ? fb2["candidates"] as Dict[] : [];
+  check("同一修正累计 2 次才生成候选", fb1["ok"] === true && fb1Candidates.length === 0
+    && fb2["ok"] === true && fb2Candidates.length === 1
+    && fb2Candidates[0]?.["raw"] === "申经网络" && fb2Candidates[0]?.["corrected"] === "神经网络",
+  JSON.stringify({ fb1Candidates, fb2Candidates }));
+
+  const learnList = await get(base, "/api/stt/learn");
+  const learnCandidates = Array.isArray(learnList["candidates"]) ? learnList["candidates"] as Dict[] : [];
+  check("学习候选列表可读取", learnList["ok"] === true && learnCandidates.length === 1,
+    JSON.stringify(learnList));
+  const learnId = String(learnCandidates[0]?.["id"] ?? "");
+  const learnAccepted = await post(base, "/api/stt/learn", { id: learnId, action: "accept" });
+  const learnEntries = Array.isArray(learnAccepted["entries"]) ? learnAccepted["entries"] as Dict[] : [];
+  check("确认候选后写入词典", learnAccepted["ok"] === true
+    && learnEntries.some((e) => e["term"] === "神经网络"
+      && Array.isArray(e["aliases"]) && (e["aliases"] as string[]).includes("申经网络")
+      && e["source"] === "auto_learned")
+    && Array.isArray(learnAccepted["candidates"]) && (learnAccepted["candidates"] as unknown[]).length === 0,
+  JSON.stringify(learnAccepted));
+  const glossaryAfterLearn = await get(base, "/api/stt/glossary");
+  const afterEntries = Array.isArray(glossaryAfterLearn["entries"]) ? glossaryAfterLearn["entries"] as Dict[] : [];
+  check("确认候选后词典可回读", afterEntries.some((e) => e["term"] === "神经网络"),
+    JSON.stringify(glossaryAfterLearn));
+
+  await post(base, "/api/stt/feedback", { action: "accept", raw: "麦饼GS", corrected: "main.js" });
+  const fbDismiss = await post(base, "/api/stt/feedback", { action: "accept", raw: "麦饼GS", corrected: "main.js" });
+  const dismissCandidates = Array.isArray(fbDismiss["candidates"]) ? fbDismiss["candidates"] as Dict[] : [];
+  const dismissId = String(dismissCandidates[0]?.["id"] ?? "");
+  const dismissed = await post(base, "/api/stt/learn", { id: dismissId, action: "dismiss" });
+  const fbAgain = await post(base, "/api/stt/feedback", { action: "accept", raw: "麦饼GS", corrected: "main.js" });
+  check("忽略候选后不再重复提示", dismissCandidates.length === 1 && dismissed["ok"] === true
+    && Array.isArray(dismissed["candidates"]) && (dismissed["candidates"] as unknown[]).length === 0
+    && Array.isArray(fbAgain["candidates"]) && (fbAgain["candidates"] as unknown[]).length === 0,
+  JSON.stringify({ dismissCandidates, dismissed, fbAgain }));
 
   stubState.mode = "slow";
   const timeoutResult = await post(base, "/api/stt/polish", { text: "超时原文" });

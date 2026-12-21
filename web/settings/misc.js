@@ -212,6 +212,7 @@ async function micStart(opts) {
     mic.pending = []; mic.sampleRate = ctx.sampleRate || 48000;
     mic.sid = ''; mic.text = ''; mic.sending = false;      // sid 稍后拿到（录音先缓冲，不丢）
     mic.prefix = (micEl() ? micEl().value : '').replace(/\s*$/, '');
+    if (typeof commitSttAppliedAcceptance === 'function') commitSttAppliedAcceptance();
     hideSttChip();
     const sidPromise = sttStart();            // 后端并行加载模型
     node.onaudioprocess = (e) => {
@@ -416,7 +417,11 @@ async function startSttPolish(opts) {
     request_id: speechPolishRequestId(),
     mode: mode,
     raw_text: raw,
-    options: { allow_context: allowContext, show_diff: showDiff },
+    options: {
+      allow_context: allowContext, show_diff: showDiff,
+      verify: cfg.speech_polish_verify !== false,
+      log: cfg.speech_polish_log !== false,
+    },
   };
   if (allowContext) {
     body.context = {
@@ -509,6 +514,7 @@ function showSttChip(rawText, prefix, opts) {
   if (dismiss) dismiss.classList.toggle('hidden', status !== 'suggest');
   const retry = $('#stt-retry');
   if (retry) retry.classList.remove('hidden');
+  chip._acceptSent = false;
   chip.classList.remove('hidden');
   if (showDiff && chip._diffOpen) renderSttDiff(rawText, corrected, chip._edits);
   else hideSttDiff();
@@ -571,13 +577,63 @@ function hideSttChip() {
     chip.classList.add('hidden');
     chip._raw = ''; chip._prefix = ''; chip._corrected = '';
     chip._status = ''; chip._showDiff = false; chip._diffOpen = false; chip._edits = [];
+    chip._acceptSent = false;
   }
   hideSttDiff();
   cancelSttPolish();
 }
+/* ---- 自动学习反馈：采纳 / 拒绝 / 手动修正（仅在本地累计，生成候选后仍需确认） ---- */
+function speechFeedbackEnabled() {
+  const cfg = (state && state.config) || {};
+  return cfg.speech_polish_auto_learn !== false;
+}
+function sendSpeechFeedback(action, edits) {
+  if (!speechFeedbackEnabled()) return;
+  const list = (Array.isArray(edits) ? edits : []).map((e) => ({
+    from: String(e && e.from != null ? e.from : ''),
+    to: String(e && e.to != null ? e.to : ''),
+    type: String(e && e.type != null ? e.type : ''),
+  })).filter((e) => e.from && e.to && e.from !== e.to);
+  if (!list.length) return;
+  try {
+    api('/api/stt/feedback', { action: action, edits: list }, { timeout: 10000 })
+      .then((r) => { if (r && r.ok && typeof refreshSpeechLearnIfLoaded === 'function') refreshSpeechLearnIfLoaded(); })
+      .catch(() => { /* 学习记录失败不影响主流程 */ });
+  } catch (e) { /* 忽略 */ }
+}
+/* 用户发送/开始新录音时保留 AI 修正 → 视为采纳自动应用的改动 */
+function commitSttAppliedAcceptance() {
+  const chip = $('#stt-chip');
+  if (!chip || chip._status !== 'applied' || chip._acceptSent) return;
+  chip._acceptSent = true;
+  sendSpeechFeedback('accept', chip._edits);
+}
+/* 用户在输入框手动修改 AI 结果：记录最小差异跨度 (from → to) */
+function recordSttManualCorrection() {
+  const chip = $('#stt-chip');
+  const input = $('#input');
+  if (!chip || !input || chip._raw == null || !chip._status) return;
+  const prefix = chip._prefix || '';
+  let cur = input.value || '';
+  if (prefix && cur.indexOf(prefix + ' ') === 0) cur = cur.slice(prefix.length + 1);
+  else if (prefix && cur.indexOf(prefix) === 0) cur = cur.slice(prefix.length);
+  const base = String(chip._status === 'applied' ? (chip._corrected || chip._raw) : chip._raw);
+  if (!base || !cur || base === cur) return;
+  let p = 0;
+  while (p < base.length && p < cur.length && base[p] === cur[p]) p += 1;
+  let s = 0;
+  while (s < base.length - p && s < cur.length - p
+    && base[base.length - 1 - s] === cur[cur.length - 1 - s]) s += 1;
+  const from = base.slice(p, base.length - s);
+  const to = cur.slice(p, cur.length - s);
+  if (!from || !to || from === to) return;
+  if (from.length > 30 || to.length > 30) return;
+  sendSpeechFeedback('manual', [{ from: from, to: to }]);
+}
 function revertSttChip() {
   const chip = $('#stt-chip');
   if (!chip || chip._raw == null || chip._status === 'suggest') return;
+  sendSpeechFeedback('reject', chip._edits);
   const input = $('#input');
   if (!input) return;
   input.value = (chip._prefix ? chip._prefix + ' ' : '') + chip._raw;
@@ -589,6 +645,7 @@ function revertSttChip() {
 function acceptSttSuggestion() {
   const chip = $('#stt-chip');
   if (!chip || chip._status !== 'suggest' || chip._raw == null) return;
+  sendSpeechFeedback('accept', chip._edits);
   const input = $('#input');
   if (!input) return;
   sttSetInputValue(input, (chip._prefix ? chip._prefix + ' ' : '') + (chip._corrected || ''));
@@ -596,6 +653,8 @@ function acceptSttSuggestion() {
   toast('已采纳建议');
 }
 function dismissSttSuggestion() {
+  const chip = $('#stt-chip');
+  if (chip && chip._status === 'suggest') sendSpeechFeedback('reject', chip._edits);
   hideSttChip();
 }
 function retrySttPolish() {
@@ -790,6 +849,115 @@ function initSpeechGlossaryUI() {
   }
   const filter = $('#speech-glossary-filter');
   if (filter) filter.addEventListener('input', renderSpeechGlossaryUI);
+}
+/* ---- 设置页：最近自动学习候选（确认后加入词典 / 忽略） ---- */
+let _speechLearn = [];
+let _speechLearnLoaded = false;
+let _speechLearnLoading = null;
+function renderSpeechLearnUI() {
+  const box = $('#speech-learn-list');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!_speechLearnLoaded) {
+    const loading = document.createElement('div');
+    loading.className = 'hint';
+    loading.textContent = '正在读取自动学习候选…';
+    box.appendChild(loading);
+    return;
+  }
+  if (!_speechLearn.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.textContent = '暂无候选。采纳 / 拒绝建议或手动修正同一处累计 2 次后，会在这里生成候选。';
+    box.appendChild(empty);
+    return;
+  }
+  _speechLearn.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'speech-glossary-item';
+    const main = document.createElement('div');
+    main.className = 'speech-glossary-main';
+    const term = document.createElement('b');
+    term.className = 'speech-glossary-term';
+    term.textContent = String(item.corrected || '');
+    main.appendChild(term);
+    const alias = document.createElement('span');
+    alias.className = 'speech-glossary-alias';
+    alias.textContent = '误识别：' + String(item.raw || '') + '（累计 ' + String(item.count || 0) + ' 次）';
+    main.appendChild(alias);
+    const meta = document.createElement('div');
+    meta.className = 'speech-glossary-meta';
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'ghost';
+    accept.textContent = '确认加入词典';
+    accept.onclick = () => confirmSpeechLearnCandidate(item.id);
+    meta.appendChild(accept);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'ghost danger speech-glossary-del';
+    dismiss.textContent = '忽略';
+    dismiss.onclick = () => dismissSpeechLearnCandidate(item.id);
+    meta.appendChild(dismiss);
+    row.appendChild(main);
+    row.appendChild(meta);
+    box.appendChild(row);
+  });
+}
+function loadSpeechLearnUI() {
+  if (_speechLearnLoading) return _speechLearnLoading;
+  _speechLearnLoading = (async () => {
+    try {
+      const r = await api('/api/stt/learn', {}, { method: 'GET' });
+      if (r && r.ok && Array.isArray(r.candidates)) {
+        _speechLearn = r.candidates;
+        _speechLearnLoaded = true;
+      }
+    } catch (e) {
+      _speechLearnLoaded = true;
+    } finally {
+      _speechLearnLoading = null;
+      renderSpeechLearnUI();
+    }
+  })();
+  return _speechLearnLoading;
+}
+function refreshSpeechLearnIfLoaded() {
+  if (!_speechLearnLoaded) return null;
+  return loadSpeechLearnUI();
+}
+async function confirmSpeechLearnCandidate(id) {
+  try {
+    const r = await api('/api/stt/learn', { id: id, action: 'accept' }, { method: 'POST' });
+    if (!r || !r.ok) throw new Error((r && r.error) || '加入词典失败');
+    if (Array.isArray(r.entries)) {
+      _speechGlossary = r.entries;
+      _speechGlossaryLoaded = true;
+      renderSpeechGlossaryUI();
+    }
+    if (Array.isArray(r.candidates)) {
+      _speechLearn = r.candidates;
+      _speechLearnLoaded = true;
+      renderSpeechLearnUI();
+    }
+    toast('已加入语音词典');
+  } catch (e) {
+    toastErr('加入语音词典', e);
+  }
+}
+async function dismissSpeechLearnCandidate(id) {
+  try {
+    const r = await api('/api/stt/learn', { id: id, action: 'dismiss' }, { method: 'POST' });
+    if (!r || !r.ok) throw new Error((r && r.error) || '忽略失败');
+    if (Array.isArray(r.candidates)) {
+      _speechLearn = r.candidates;
+      _speechLearnLoaded = true;
+      renderSpeechLearnUI();
+    }
+    toast('已忽略该候选');
+  } catch (e) {
+    toastErr('忽略候选', e);
+  }
 }
 /* ============================================================
    Agent：会话开关与沙箱目录

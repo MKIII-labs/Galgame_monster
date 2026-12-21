@@ -59,13 +59,18 @@ function bindTitlebar() {
       w.toggleMaximize();
     });
   }
-  if (max && typeof w.onMaximized === 'function') {
-    w.onMaximized((on) => {
-      const use = max.querySelector('use');
-      if (use) use.setAttribute('href', on ? '#i-win-restore' : '#i-win-max');
-      max.title = on ? '还原' : '最大化';
-      max.setAttribute('aria-label', max.title);
-    });
+  const applyMaxState = (on) => {
+    if (!max) return;
+    const use = max.querySelector('use');
+    if (use) use.setAttribute('href', on ? '#i-win-restore' : '#i-win-max');
+    max.title = on ? '还原' : '最大化';
+    max.setAttribute('aria-label', max.title);
+  };
+  if (max && typeof w.onMaximized === 'function') w.onMaximized(applyMaxState);
+  // 启动时主进程的首次 win:maximized 可能在页面注册监听前就发出了（例如首屏还要等 /api/state），
+  // 这里主动问一次当前状态，保证最大化启动时图标立即显示「还原」。
+  if (max && typeof w.isMaximized === 'function') {
+    Promise.resolve(w.isMaximized()).then((on) => applyMaxState(!!on)).catch(() => {});
   }
 }
 function upgradeMath() {
@@ -581,7 +586,6 @@ async function init() {
   // 设置入口 / 快捷键由 settings.js 在 DOM 就绪后统一绑定，避免和启动顺序耦合
   bindKbEvents();
   bindNotesEvents();
-  bindTitlebar();
   // 弹窗无障碍语义：7 个 .modal 共用，一处补齐
   // （原来都没有 role="dialog" / aria-modal，屏幕阅读器不知道这是对话框，也无法把焦点限制进来）
   $$('.modal').forEach((m) => {
@@ -717,7 +721,11 @@ async function init() {
   });
   // 输入框
   const input = $('#input');
-  input.addEventListener('input', () => { autoGrow(); hideSttChip(); });
+  input.addEventListener('input', () => {
+    autoGrow();
+    if (typeof recordSttManualCorrection === 'function') recordSttManualCorrection();
+    hideSttChip();
+  });
   syncSendBtn();                 // 初始：输入为空时发送键置灰
   input.addEventListener('keydown', (e) => {
     // 中文输入法组词时，Enter 是确认候选字，不能发送
@@ -1265,6 +1273,9 @@ async function init() {
   }
   input.focus({ preventScroll: true });
 }
+// 标题栏按钮不等 /api/state：窗口一显示就能点（否则启动后前几秒点最大化没反应）
+if (document.querySelector('#tb-max')) bindTitlebar();
+else document.addEventListener('DOMContentLoaded', bindTitlebar, { once: true });
 document.addEventListener('DOMContentLoaded', init);
 /* ============================================================
    模式切换：固定放在左侧导航栏

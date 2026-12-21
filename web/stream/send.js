@@ -198,6 +198,7 @@ async function sendMessage(payload) {
     autoGrow();
     clearAttach();
     if (typeof cmpClearPrecheck === 'function') cmpClearPrecheck();
+    if (typeof commitSttAppliedAcceptance === 'function') commitSttAppliedAcceptance();
     hideSttChip();
     // 正在压缩较早历史：修改先排队，压缩完成后自动发出（避免摘要在中途被改乱）
     if (compressBusyNow()) {
@@ -249,6 +250,7 @@ async function sendMessage(payload) {
     input.value = '';
     autoGrow();
     if (typeof cmpClearPrecheck === 'function') cmpClearPrecheck();
+    if (typeof commitSttAppliedAcceptance === 'function') commitSttAppliedAcceptance();
     hideSttChip();
     hideEmpty();
     focusComposer(input);

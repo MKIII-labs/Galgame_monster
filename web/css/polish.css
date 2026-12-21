@@ -133,6 +133,7 @@
 .speech-glossary-meta { display: flex; align-items: center; gap: 8px; flex: none; }
 .speech-glossary-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
 .speech-glossary-del { flex: none; padding: 4px 10px; font-size: var(--fs-xs); border-radius: var(--radius-sm); }
+.speech-glossary-meta .ghost { flex: none; padding: 4px 10px; font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .appinfo-body { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
 .appinfo-row { display: flex; align-items: baseline; gap: 10px; }
 .appinfo-row > span { flex: none; width: 72px; color: var(--text-dim); font-size: var(--fs-sm); }

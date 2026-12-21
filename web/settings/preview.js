@@ -19,6 +19,9 @@ const SETTINGS_KEY_LABELS = {
   speech_polish_mode: '语音 AI 矫正强度',
   speech_polish_context: '语音矫正上下文',
   speech_polish_show_diff: '语音矫正差异显示',
+  speech_polish_verify: '语音矫正高风险复核',
+  speech_polish_auto_learn: '语音矫正自动学习',
+  speech_polish_log: '语音矫正元数据日志',
 };
 function settingsKeyLabel(key) {
   const k = String(key || '');

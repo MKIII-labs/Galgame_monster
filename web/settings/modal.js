@@ -365,7 +365,11 @@ function fillStaticSettings(cfg, profile) {
   setV('speech-polish-mode', speechPolishModeOf(c));
   setC('speech-polish-context', c.speech_polish_context !== false);
   setC('speech-polish-show-diff', c.speech_polish_show_diff !== false);
+  setC('speech-polish-verify', c.speech_polish_verify !== false);
+  setC('speech-polish-auto-learn', c.speech_polish_auto_learn !== false);
+  setC('speech-polish-log', c.speech_polish_log !== false);
   if (typeof loadSpeechGlossaryUI === 'function') loadSpeechGlossaryUI();
+  if (typeof loadSpeechLearnUI === 'function') loadSpeechLearnUI();
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => setC(id, c[id.replace(/-/g, '_')] !== false));
   setV('notify-volume', cfgVal('notify_volume', 60));
   const refreshNotifyHint = () => {

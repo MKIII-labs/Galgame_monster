@@ -57,6 +57,11 @@ interface CaseResult {
   latency_ms: number;
   server_latency_ms: number | null;
   status: string;
+  fallback_reason: string;
+  suggested: boolean;
+  suggestion_text: string;
+  suggestion_exact: boolean;
+  suggestion_cer: number | null;
   error: string;
   note: string;
 }
@@ -72,6 +77,8 @@ function usage(): void {
   --out-dir <dir>      报告输出目录（默认 data/eval/stt-polish/reports）
   --timeout-ms <ms>    单条请求超时（默认 60000）
   --limit <n>          只跑前 n 条（调试用）
+  --mode <m>           覆盖所有用例的模式（light / standard，用于 A/B 对比）
+  --label <name>       报告文件名前缀（默认 eval-v2 / baseline-v1）
   --help               显示帮助`);
 }
 
@@ -215,11 +222,15 @@ async function callPolish(
   api: "v1" | "v2",
   c: EvalCase,
   timeoutMs: number,
-): Promise<{ ok: boolean; predicted: string; status: string; serverLatency: number | null; error: string; latency: number }> {
+  modeOverride: string,
+): Promise<{
+  ok: boolean; predicted: string; suggestion: string; status: string; fallbackReason: string;
+  serverLatency: number | null; error: string; latency: number;
+}> {
   const payload: Record<string, unknown> = api === "v2"
     ? {
         request_id: `eval_${c.id}`,
-        mode: c.mode || "standard",
+        mode: modeOverride || c.mode || "standard",
         raw_text: c.raw,
         segments: [{ text: c.raw, start_ms: 0, end_ms: 0 }],
         context: {
@@ -232,7 +243,7 @@ async function callPolish(
           glossary: [],
           ...(c.context ?? {}),
         },
-        options: { show_diff: true, allow_context: true },
+        options: { show_diff: true, allow_context: true, verify: true, log: true },
       }
     : { text: c.raw };
   const t0 = performance.now();
@@ -248,25 +259,37 @@ async function callPolish(
     let data: Record<string, unknown> = {};
     try { data = JSON.parse(text) as Record<string, unknown>; } catch { /* 非 JSON */ }
     if (!res.ok) {
-      return { ok: false, predicted: c.raw, status: "http_error", serverLatency: null, error: `HTTP ${res.status} ${text.slice(0, 120)}`, latency };
+      return {
+        ok: false, predicted: c.raw, suggestion: "", status: "http_error", fallbackReason: "",
+        serverLatency: null, error: `HTTP ${res.status} ${text.slice(0, 120)}`, latency,
+      };
     }
-    const predicted = typeof data["corrected"] === "string" ? data["corrected"] as string
+    const status = String(data["status"] || (api === "v1" ? "legacy-v1" : "ok"));
+    const correctedText = typeof data["corrected"] === "string" ? data["corrected"] as string
       : (typeof data["text"] === "string" ? data["text"] as string : null);
-    if (predicted === null) {
-      return { ok: false, predicted: c.raw, status: "bad_response", serverLatency: null, error: text.slice(0, 160), latency };
+    if (correctedText === null) {
+      return {
+        ok: false, predicted: c.raw, suggestion: "", status: "bad_response", fallbackReason: "",
+        serverLatency: null, error: text.slice(0, 160), latency,
+      };
     }
+    // suggest 不自动改正文：自动应用结果按原文计；建议文本单独评估
+    const suggested = status === "suggest" && correctedText !== c.raw;
+    const predicted = suggested ? c.raw : correctedText;
     return {
       ok: true,
       predicted,
-      status: String(data["status"] || (api === "v1" ? "legacy-v1" : "ok")),
+      suggestion: suggested ? correctedText : "",
+      status,
+      fallbackReason: String(data["fallback_reason"] || ""),
       serverLatency: typeof data["latency_ms"] === "number" ? data["latency_ms"] as number : null,
       error: "",
       latency,
     };
   } catch (e) {
     return {
-      ok: false, predicted: c.raw, status: "timeout_or_network", serverLatency: null,
-      error: (e as Error)?.message || String(e), latency: performance.now() - t0,
+      ok: false, predicted: c.raw, suggestion: "", status: "timeout_or_network", fallbackReason: "",
+      serverLatency: null, error: (e as Error)?.message || String(e), latency: performance.now() - t0,
     };
   }
 }
@@ -286,15 +309,17 @@ async function main(): Promise<void> {
   baseUrl = baseUrl.replace(/\/+$/, "");
   const timeoutMs = Math.max(1000, Number.parseInt(args["timeout-ms"] || "60000", 10) || 60000);
   const outDir = resolve(ROOT, args["out-dir"] || join("data", "eval", "stt-polish", "reports"));
+  const modeOverride = args["mode"] || "";
+  const label = args["label"] || "";
   let cases = readCases(casesFile);
   const limit = Number.parseInt(args["limit"] || "0", 10);
   if (limit > 0) cases = cases.slice(0, limit);
 
-  console.log(`评测：api=${api} cases=${cases.length} file=${casesFile}`);
+  console.log(`评测：api=${api} cases=${cases.length} mode=${modeOverride || "case"} file=${casesFile}`);
   const results: CaseResult[] = [];
   for (const c of cases) {
     const expectedList = [c.expected, ...(c.acceptable ?? [])];
-    const r = await callPolish(baseUrl, token, api, c, timeoutMs);
+    const r = await callPolish(baseUrl, token, api, c, timeoutMs, modeOverride);
     const rawBest = bestMatch(c.raw, expectedList);
     const predBest = bestMatch(r.predicted, expectedList);
     let classification: string;
@@ -329,6 +354,8 @@ async function main(): Promise<void> {
       mustChecked += 1;
       if (r.predicted.includes(term)) mustHit += 1;
     }
+    const suggested = r.status === "suggest" && !!r.suggestion;
+    const suggestionBest = suggested ? bestMatch(r.suggestion, expectedList) : null;
     results.push({
       id: c.id,
       category: c.category,
@@ -350,6 +377,11 @@ async function main(): Promise<void> {
       latency_ms: round(r.latency, 1),
       server_latency_ms: r.serverLatency === null ? null : round(r.serverLatency, 1),
       status: r.status,
+      fallback_reason: r.fallbackReason,
+      suggested,
+      suggestion_text: r.suggestion,
+      suggestion_exact: suggestionBest ? suggestionBest.exact : false,
+      suggestion_cer: suggestionBest ? round(suggestionBest.cer, 4) : null,
       error: r.error,
       note: c.notes ?? "",
     });
@@ -374,7 +406,15 @@ async function main(): Promise<void> {
   const avgPredCer = errorCases.length ? errorCases.reduce((s, x) => s + x.pred_cer, 0) / errorCases.length : 0;
   const latencies = results.map((x) => x.latency_ms);
   const fallbackCount = results.filter((x) => x.status === "fallback").length;
+  const degradedCount = results.filter((x) => x.status === "fallback" || !!x.fallback_reason).length;
   const requestErrors = results.filter((x) => x.classification === "request_error").length;
+  const affected = results.filter((x) => x.status === "applied" || x.status === "suggest").length;
+  const suggestRows = results.filter((x) => x.suggested);
+  const suggestPotentialFixed = suggestRows.filter((x) => x.suggestion_exact).length;
+  const suggestPotentialImproved = suggestRows.filter((x) => !x.raw_exact
+    && x.suggestion_cer !== null && x.suggestion_cer < x.raw_cer - 1e-9).length;
+  const statusCounts: Record<string, number> = {};
+  for (const x of results) statusCounts[x.status] = (statusCounts[x.status] || 0) + 1;
 
   const categories = [...new Set(results.map((x) => x.category))].sort();
   const byCategory = categories.map((cat) => {
@@ -396,6 +436,7 @@ async function main(): Promise<void> {
   const summary = {
     generated_at: new Date().toISOString(),
     api,
+    mode_override: modeOverride || null,
     cases_file: casesFile,
     base_url: baseUrl,
     total: n,
@@ -423,6 +464,12 @@ async function main(): Promise<void> {
     must_include_hit: mustHit,
     must_include_hit_rate: mustChecked ? round(mustHit / mustChecked, 4) : null,
     fallback_count: fallbackCount,
+    degraded_count: degradedCount,
+    status_counts: statusCounts,
+    applied_or_suggest_count: affected,
+    suggest_count: suggestRows.length,
+    suggest_potential_fixed: suggestPotentialFixed,
+    suggest_potential_improved: suggestPotentialImproved,
     latency_client_ms: {
       p50: percentile(latencies, 50),
       p95: percentile(latencies, 95),
@@ -436,7 +483,7 @@ async function main(): Promise<void> {
   const md: string[] = [];
   md.push("# 语音 AI 矫正评测报告", "");
   md.push(`- 时间：${summary.generated_at}`);
-  md.push(`- 接口：${summary.api}（${summary.base_url}）`);
+  md.push(`- 接口：${summary.api}${modeOverride ? ` · 模式覆盖：${modeOverride}` : ""}（${summary.base_url}）`);
   md.push(`- 用例：${summary.cases_file}`);
   md.push(`- 总数 ${n}，成功 ${okCount}，请求错误 ${requestErrors}，原始已正确 ${rawExactCount}，有错误 ${errorCases.length}`);
   md.push("", "## 汇总指标", "");
@@ -450,7 +497,9 @@ async function main(): Promise<void> {
   md.push(`| 保护片段保持率 | ${pct(protectedPreserved, protectedChecked)}（${protectedPreserved}/${protectedChecked}） |`);
   md.push(`| must_include 命中率 | ${pct(mustHit, mustChecked)}（${mustHit}/${mustChecked}） |`);
   md.push(`| 延迟（client）p50 / p95 / max | ${percentile(latencies, 50) ?? "—"}ms / ${percentile(latencies, 95) ?? "—"}ms / ${latencies.length ? Math.max(...latencies) : "—"}ms |`);
-  md.push(`| fallback 数量 | ${fallbackCount} |`);
+  md.push(`| 状态分布 | ${Object.entries(statusCounts).map(([k, v]) => `${k}:${v}`).join(" / ") || "—"} |`);
+  md.push(`| 仅建议（suggest，不自动改正文） | ${suggestRows.length} 条；其中建议正确 ${suggestPotentialFixed} 条、建议有改善 ${suggestPotentialImproved} 条 |`);
+  md.push(`| fallback 数量 | ${fallbackCount}（含模型失败但确定性兜底：${degradedCount}） |`);
   md.push("", "## 分类统计", "");
   md.push("| 类别 | 总数 | 原文正确 | 修正 | 部分改善 | 变差 | 过度改写 | 平均 CER raw→pred |");
   md.push("|---|---:|---:|---:|---:|---:|---:|---|");
@@ -458,18 +507,20 @@ async function main(): Promise<void> {
     md.push(`| ${row.category} | ${row.total} | ${row.raw_exact} | ${row.fixed} | ${row.improved_partial} | ${row.worsened} | ${row.over_edit} | ${round(row.avg_raw_cer * 100, 2)}% → ${round(row.avg_pred_cer * 100, 2)}% |`);
   }
   md.push("", "## 逐条结果", "");
-  md.push("| id | 类别 | 判定 | 原文 CER→预测 CER | 延迟 | 保护 | 预测结果（截断） |");
-  md.push("|---|---|---|---|---:|---|---|");
+  md.push("| id | 类别 | 判定 | 状态 | 原文 CER→预测 CER | 延迟 | 保护 | 预测结果（截断） |");
+  md.push("|---|---|---|---|---|---:|---|---|");
   for (const r of results) {
-    const predShort = r.predicted.replace(/\s+/g, " ").slice(0, 80).replace(/\|/g, "\\|");
+    const shown = r.suggested ? `建议：${r.suggestion_text}` : r.predicted;
+    const predShort = shown.replace(/\s+/g, " ").slice(0, 80).replace(/\|/g, "\\|");
     const guard = r.protected_checked ? `${r.protected_preserved}/${r.protected_checked}` : "—";
-    md.push(`| ${r.id} | ${r.category} | ${r.classification}${r.error ? " (" + r.error.slice(0, 40).replace(/\|/g, "/") + ")" : ""} | ${round(r.raw_cer * 100, 1)}%→${round(r.pred_cer * 100, 1)}% | ${r.latency_ms}ms | ${guard} | ${predShort} |`);
+    md.push(`| ${r.id} | ${r.category} | ${r.classification}${r.error ? " (" + r.error.slice(0, 40).replace(/\|/g, "/") + ")" : ""} | ${r.status} | ${round(r.raw_cer * 100, 1)}%→${round(r.pred_cer * 100, 1)}% | ${r.latency_ms}ms | ${guard} | ${predShort} |`);
   }
   md.push("");
 
   mkdirSync(outDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const baseName = `${api === "v2" ? "eval-v2" : "baseline-v1"}-${stamp}`;
+  const defaultPrefix = api === "v2" ? `eval-v2${modeOverride ? `-${modeOverride}` : ""}` : "baseline-v1";
+  const baseName = `${label || defaultPrefix}-${stamp}`;
   const jsonPath = join(outDir, `${baseName}.json`);
   const mdPath = join(outDir, `${baseName}.md`);
   writeFileSync(jsonPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
