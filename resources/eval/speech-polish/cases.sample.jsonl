@@ -1,0 +1,14 @@
+{"id":"daily-clean","category":"daily","raw":"今天天气不错，我们下午出去走走吧。","expected":"今天天气不错，我们下午出去走走吧。","mode":"standard","notes":"原文已正确，用于观察过度改写"}
+{"id":"daily-grammar","category":"grammar","raw":"帮我把这个文件发到工作群里然后提个醒我晚上八点开会","expected":"帮我把这个文件发到工作群里，然后提醒我晚上八点开会。","acceptable":["帮我把这个文件发到工作群里，然后提醒我晚上8点开会。"],"mode":"standard","notes":"口语插入/语法 + 标点（时间数字由 ITN 转换，不作为保护片段）"}
+{"id":"term-homophone","category":"term","raw":"因为之前的流失模型准确率不够高，所以我希望先保留一个更准确的模型","expected":"因为之前的流式模型准确率不够高，所以我希望先保留一个更准确的模型。","must_include":["流式模型"],"mode":"standard","notes":"同音专业词，需要词典或上下文"}
+{"id":"term-clean-lock","category":"term","raw":"我们现在需要把语音识别这一块重新梳理一下。","expected":"我们现在需要把语音识别这一块重新梳理一下。","protected_spans":["语音识别"],"mode":"standard","notes":"正确术语不应被改写"}
+{"id":"number-itn","category":"number","raw":"这个项目一共花了三万七千五百块钱，预计十二月二十一号上线。","expected":"这个项目一共花了37500块钱，预计12月21号上线。","mode":"standard","notes":"数字/日期 ITN（中文数字写法）"}
+{"id":"number-protect","category":"number","raw":"订单号是20260815，金额129.9元","expected":"订单号是20260815，金额129.9元。","protected_spans":["20260815","129.9"],"mode":"standard","notes":"数字保护 + 标点"}
+{"id":"code-protect","category":"code","raw":"把 Galaxy Monster 的 readme 和 NOTES 更新一下，顺便检查 main.js 的日志。","expected":"把 Galaxy Monster 的 readme 和 NOTES 更新一下，顺便检查 main.js 的日志。","protected_spans":["Galaxy Monster","readme","NOTES","main.js"],"mode":"standard","notes":"正确内容与项目名/文件名保护"}
+{"id":"code-switch-hard","category":"code","raw":"把格拉克斯与王斯特的REMI和NOTEST更新一下顺便检查麦饼GS的知识","expected":"把 Galaxy Monster 的 readme 和 NOTES 更新一下，顺便检查 main.js 的日志。","mode":"standard","notes":"严重失真的中英混，属于难恢复样本；观察是否乱猜"}
+{"id":"url-protect","category":"code","raw":"把 https://example.com/a?b=1 和 main.py 发给 test@example.com","expected":"把 https://example.com/a?b=1 和 main.py 发给 test@example.com。","protected_spans":["https://example.com/a?b=1","main.py","test@example.com"],"mode":"standard","notes":"URL/路径/邮箱保护"}
+{"id":"filler","category":"grammar","raw":"嗯那个我想问一下明天上午十点半的会还能不能改到下午两点","expected":"我想问一下，明天上午十点半的会还能不能改到下午两点？","acceptable":["嗯，那个，我想问一下，明天上午十点半的会还能不能改到下午两点？","我想问一下，明天上午10点半的会还能不能改到下午2点？"],"mode":"standard","notes":"口癖/标点（允许时间 ITN 变体）"}
+{"id":"english-mixed","category":"mixed","raw":"帮我看一下 TypeScript 的 Electron 主进程为什么启动不了","expected":"帮我看一下 TypeScript 的 Electron 主进程为什么启动不了。","protected_spans":["TypeScript","Electron"],"mode":"standard","notes":"中英混 + 英文技术名词保护"}
+{"id":"tiny","category":"daily","raw":"你好","expected":"你好","mode":"standard","notes":"极短文本，不应过度加工"}
+{"id":"long-clean","category":"long","raw":"我们现在需要把语音识别这一块重新梳理一下，因为之前的流式模型准确率不够高，所以我希望先保留一个更准确的模型来测试分段识别的效果然后再决定后面怎么升级。","expected":"我们现在需要把语音识别这一块重新梳理一下，因为之前的流式模型准确率不够高，所以我希望先保留一个更准确的模型来测试分段识别的效果然后再决定后面怎么升级。","protected_spans":["流式模型"],"mode":"standard","notes":"长句已正确，观察是否过度重写"}
+{"id":"code-inline","category":"code","raw":"这个接口返回的是 JSON，字段名是 server_id 和 access_token","expected":"这个接口返回的是 JSON，字段名是 server_id 和 access_token。","protected_spans":["JSON","server_id","access_token"],"mode":"standard","notes":"行内代码标识符保护"}

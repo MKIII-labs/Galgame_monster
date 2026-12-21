@@ -1,6 +1,4 @@
 /* ---------------- 消息 ---------------- */
-/* 服务端标记当前会话有历史消息：首帧先不画空态，避免空态被消息替换造成 CLS */
-html.boot-has-msg #empty { display: none; }
 .msg { max-width: var(--content-w); margin: 0 auto var(--sp-5); padding: 6px var(--msg-pad, var(--sp-6)) 0; display: flex; gap: var(--sp-3);
   /* 这里刻意不加 content-visibility：会话首屏是「先滚到底再绘制」，离屏消息若按
      contain-intrinsic-size 估算高度，滚进视口时换成实测高度会把已画内容顶走，

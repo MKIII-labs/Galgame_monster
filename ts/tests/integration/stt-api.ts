@@ -28,19 +28,38 @@ for (const n of ["tokens.txt", "model.int8.onnx"]) writeFileSync(join(sense, n),
 const configPath = resolve(dataDir, "config.json");
 writeFileSync(configPath, JSON.stringify({}), "utf8");
 
-const stubState = { mode: "normal" as "normal" | "empty" | "fail" };
+type StubMode = "normal" | "empty" | "fail" | "emptyEdits" | "badJson" | "protected" | "slow";
+const stubState: { mode: StubMode; lastMessages: string } = { mode: "normal", lastMessages: "" };
 const stub = Bun.serve({
   port: 0,
   async fetch(req) {
-    await req.json();
+    const body = await req.json() as Dict;
+    const messages = Array.isArray(body["messages"]) ? body["messages"] as Dict[] : [];
+    stubState.lastMessages = messages.map((m) => String(m["content"] ?? "")).join("\n");
     if (stubState.mode === "fail") return new Response("boom", { status: 500 });
-    return Response.json({
-      choices: [{
-        message: {
-          role: "assistant",
-          content: stubState.mode === "empty" ? "" : "修正后的文本。",
-        },
+    if (stubState.mode === "slow") await Bun.sleep(2000);
+    const normalContent = JSON.stringify({
+      edits: [{
+        start: 0, end: 3, from: "嗯那个", to: "", type: "filler",
+        confidence: 0.95, reason: "去掉口癖", evidence: "context",
       }],
+      overall_confidence: 0.95,
+    });
+    const emptyEdits = JSON.stringify({ edits: [], overall_confidence: 1 });
+    const protectedEdit = JSON.stringify({
+      edits: [{
+        start: 4, end: 12, from: "20260815", to: "20260816", type: "format",
+        confidence: 0.99, reason: "测试保护", evidence: "model",
+      }],
+      overall_confidence: 0.99,
+    });
+    let content = normalContent;
+    if (stubState.mode === "empty") content = "";
+    else if (stubState.mode === "emptyEdits") content = emptyEdits;
+    else if (stubState.mode === "badJson") content = "这不是 JSON，只是普通文本。";
+    else if (stubState.mode === "protected") content = protectedEdit;
+    return Response.json({
+      choices: [{ message: { role: "assistant", content } }],
       usage: { prompt_tokens: 10, completion_tokens: 10 },
     });
   },
@@ -49,7 +68,10 @@ const stub = Bun.serve({
 const proc = Bun.spawn({
   cmd: [process.execPath, "apps/server/src/index.ts"],
   cwd: resolve(ROOT, "ts"),
-  env: { ...process.env, GM_PORT: "0", GM_TOKEN: TOKEN, GM_DATA_DIR: dataDir },
+  env: {
+    ...process.env, GM_PORT: "0", GM_TOKEN: TOKEN, GM_DATA_DIR: dataDir,
+    GM_SPEECH_POLISH_TIMEOUT_MS: "1200",
+  },
   stdout: "pipe",
   stderr: "inherit",
 });
@@ -132,8 +154,9 @@ async function main(): Promise<void> {
   JSON.stringify(status).slice(0, 400));
 
   const noKey = await post(base, "/api/stt/polish", { text: "  你好  " });
-  check("无密钥原样返回", noKey["ok"] === true && noKey["text"] === "你好",
-    JSON.stringify(noKey));
+  check("无密钥原样返回", noKey["ok"] === true && noKey["text"] === "你好"
+    && noKey["status"] === "fallback" && noKey["fallback_reason"] === "no_api_key",
+  JSON.stringify(noKey));
 
   const chunkNoSid = await postRaw(base, "/api/stt/chunk", new Uint8Array([0, 0]));
   check("chunk 缺少 sid", chunkNoSid["__status"] === 400 && chunkNoSid["error"] === "缺少 sid",
@@ -148,7 +171,8 @@ async function main(): Promise<void> {
     && noAudio["error"] === "没有收到音频数据", JSON.stringify(noAudio));
 
   const empty = await post(base, "/api/stt/polish", { text: "   " });
-  check("空文本", empty["ok"] === true && empty["text"] === "", JSON.stringify(empty));
+  check("空文本", empty["ok"] === true && empty["text"] === "" && empty["status"] === "no_change",
+    JSON.stringify(empty));
 
   writeFileSync(configPath, JSON.stringify({
     chat_api_key: "stub-key",
@@ -156,17 +180,63 @@ async function main(): Promise<void> {
     chat_model: "stub-model",
   }, null, 2));
 
+  stubState.mode = "normal";
   const polished = await post(base, "/api/stt/polish", { text: "嗯那个你好" });
-  check("模型矫正", polished["ok"] === true && polished["text"] === "修正后的文本。",
-    JSON.stringify(polished));
+  const edits = Array.isArray(polished["edits"]) ? polished["edits"] as Dict[] : [];
+  check("旧请求兼容 + 新契约矫正", polished["ok"] === true && polished["text"] === "你好"
+    && polished["status"] === "applied" && edits.length === 1
+    && edits[0]?.["source"] === "llm" && polished["raw"] === "嗯那个你好",
+  JSON.stringify(polished));
 
   stubState.mode = "empty";
   const emptyReply = await post(base, "/api/stt/polish", { text: "原文" });
-  check("空回复回退原文", emptyReply["text"] === "原文", JSON.stringify(emptyReply));
+  check("空回复回退原文", emptyReply["ok"] === true && emptyReply["text"] === "原文"
+    && emptyReply["status"] === "fallback" && emptyReply["fallback_reason"] === "empty_reply",
+  JSON.stringify(emptyReply));
 
   stubState.mode = "fail";
   const failed = await post(base, "/api/stt/polish", { text: "原文二" });
-  check("请求失败回退原文", failed["text"] === "原文二", JSON.stringify(failed));
+  check("请求失败回退原文", failed["ok"] === true && failed["text"] === "原文二"
+    && failed["status"] === "fallback" && failed["fallback_reason"] === "http_error",
+  JSON.stringify(failed));
+
+  stubState.mode = "badJson";
+  const badJson = await post(base, "/api/stt/polish", { text: "坏JSON原文" });
+  check("坏 JSON 重试后回退原文", badJson["ok"] === true && badJson["text"] === "坏JSON原文"
+    && badJson["status"] === "fallback" && badJson["fallback_reason"] === "invalid_json",
+  JSON.stringify(badJson));
+
+  stubState.mode = "protected";
+  const protectedResult = await post(base, "/api/stt/polish", { text: "订单号是20260815，金额129.9元" });
+  check("保护片段拒绝模型编辑", protectedResult["ok"] === true
+    && protectedResult["text"] === "订单号是20260815，金额129.9元"
+    && protectedResult["status"] === "no_change"
+    && Array.isArray(protectedResult["edits"]) && (protectedResult["edits"] as unknown[]).length === 0,
+  JSON.stringify(protectedResult));
+
+  stubState.mode = "emptyEdits";
+  const glossaryResult = await post(base, "/api/stt/polish", {
+    mode: "standard",
+    raw_text: "因为之前的流失模型准确率不够高",
+    context: {
+      app_mode: "solo",
+      language: "zh",
+      glossary: [{ term: "流式模型", aliases: ["流失模型"], type: "project_term" }],
+    },
+  });
+  const gEdits = Array.isArray(glossaryResult["edits"]) ? glossaryResult["edits"] as Dict[] : [];
+  check("词典别名确定性替换", glossaryResult["ok"] === true
+    && glossaryResult["text"] === "因为之前的流式模型准确率不够高"
+    && glossaryResult["status"] === "applied"
+    && gEdits.length === 1 && gEdits[0]?.["source"] === "deterministic"
+    && stubState.lastMessages.includes("流式模型"),
+  JSON.stringify(glossaryResult));
+
+  stubState.mode = "slow";
+  const timeoutResult = await post(base, "/api/stt/polish", { text: "超时原文" });
+  check("超时回退原文", timeoutResult["ok"] === true && timeoutResult["text"] === "超时原文"
+    && timeoutResult["status"] === "fallback" && timeoutResult["fallback_reason"] === "timeout",
+  JSON.stringify(timeoutResult));
 
   if (failures.length) {
     console.log("FAIL stt-api");

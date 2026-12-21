@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
-import { findSenseVoiceModelFiles, findStreamModelFiles, polishSpeech, speechEngine, speechStatus } from "../domain/speech.ts";
+import { findSenseVoiceModelFiles, findStreamModelFiles, speechEngine, speechStatus } from "../domain/speech.ts";
+import { correctSpeech, type SpeechPolishRequest } from "../domain/speechPolish.ts";
 import {
   sttStreamFeed, sttStreamFinish, sttStreamStart, type SenseVoiceModelFiles, type SttStartOptions, type StreamModelFiles,
 } from "../domain/stt.ts";
@@ -18,9 +19,8 @@ route("/api/stt/status", ["GET"])(async (h) => {
 });
 route("/api/stt/polish")(async (h) => {
   const body = await h.body();
-  const text = String(body["text"] ?? "");
-  if (!text.trim()) return jsonResponse({ ok: true, text: "" }, 200, h.req);
-  return jsonResponse({ ok: true, text: await polishSpeech(text) }, 200, h.req);
+  const result = await correctSpeech(body as SpeechPolishRequest);
+  return jsonResponse(result, 200, h.req);
 });
 function parseSampleRate(value: string): number {
   const sr = Number.parseInt(value || "16000", 10);

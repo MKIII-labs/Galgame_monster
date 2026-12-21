@@ -7,7 +7,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-import { getApiConf, loadConfig, normalizeContent } from "./config.ts";
+import { loadConfig } from "./config.ts";
 import type { Dict } from "./mobile/types.ts";
 const STREAM_MODEL_NAME = "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30";
 const SENSEVOICE_MODEL_NAME = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17";
@@ -98,35 +98,4 @@ export function speechStatus(): Dict {
     stream_dir: streamModelDir(), sensevoice_dir: senseVoiceModelDir(),
   };
 }
-const POLISH_PROMPT = "你是语音转写的后处理器。请对用户给出的转写文本做**最小必要**的修正："
-  + "补全标点、修正明显的错别字与同音字、去掉重复口癖（如「嗯」「那个」）。"
-  + "**必须保持原意与原措辞**，不要改写、扩写、润色、翻译或解释；无法确定的地方保持原样。"
-  + "只输出修正后的文本本身，不要任何说明、前后缀或引号。";
-/** 把语音转写文本交给聊天模型校正；失败或未配置密钥时原样返回。 */
-export async function polishSpeech(textInput: unknown): Promise<string> {
-  const text = String(textInput ?? "").trim();
-  if (!text) return "";
-  const [apiKey, apiUrl, apiModel] = getApiConf("chat");
-  if (!apiKey) return text;
-  const payload: Dict = {
-    model: apiModel, stream: false, messages: [{ role: "system", content: POLISH_PROMPT }, { role: "user", content: text },
-    ],
-  };
-  try {
-    const resp = await fetch(apiUrl, {
-      method: "POST", headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json; charset=utf-8",
-      }, body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000),
-    });
-    if (!resp.ok) return text;
-    const data = await resp.json() as Dict;
-    const choices = Array.isArray(data["choices"]) ? data["choices"] as Dict[] : [];
-    const msg = choices[0]?.["message"];
-    const content = normalizeContent(msg && typeof msg === "object"
-      ? (msg as Dict)["content"] : "");
-    return content.trim() || text;
-  } catch {
-    return text;
-  }
-}
+export { correctSpeech, polishSpeech } from "./speechPolish.ts";

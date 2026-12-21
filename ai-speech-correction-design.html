@@ -825,24 +825,40 @@ drop otherwise</code></pre>
         <li><strong>消融实验：</strong>raw → 仅规则 → 当前 prompt → 新 prompt（带上下文/词典）→ 加 R3 复核；分别量化各层增益，避免拍脑袋堆功能。</li>
         <li><strong>线上 A/B：</strong>小流量开启 standard vs light，观察撤回率、用户再次修改率、延迟和失败率；不拿用户隐私做外部训练。</li>
       </ul>
+      <div class="callout good">
+        <span class="ct">Phase 0 已落地：评测工具与基线</span>
+        <ul>
+          <li><strong>评测脚本：</strong><code>ts/scripts/eval-stt-polish.ts</code>（<code>bun run eval:polish</code>）；支持 <code>--api v1|v2</code>、自动读取 <code>data/server.json</code>、输出 Markdown + JSON 报告到 <code>data/eval/stt-polish/reports/</code>。</li>
+          <li><strong>用例：</strong>无隐私模板 <code>resources/eval/speech-polish/cases.sample.jsonl</code>（14 条）；本地 golden set <code>data/eval/stt-polish/cases.jsonl</code>（初始 19 条，其中 5 条来自实机 SenseVoice 日志，继续扩充）。</li>
+          <li><strong>基线（旧接口 v1，运行中实例）：</strong>有错误用例 11 条，fixed 0/11、improved_partial 1/11、worsened 0/11；正确原文 8 条 over_edit 0/8；保护片段 20/20；must_include 0/2；错误用例平均 CER 从 14.6% 变为 14.25%；延迟 p50 416ms / p95 4.79s。说明旧提示词几乎不改真实错误，但也没有乱改正确文本。</li>
+        </ul>
+      </div>
     </section>
 
     <section id="roadmap">
       <h2><span class="num">SECTION 07</span>实施计划与风险</h2>
-      <h3>分阶段落地（按依赖顺序，不给虚假时间承诺）</h3>
+      <div class="callout warn">
+        <span class="ct">范围确认（避免再混淆“模型”）</span>
+        <p><strong>本方案固定 ASR 为本地 SenseVoice，不接入云端 ASR，也不更换语音识别模型。</strong>所谓“AI 矫正”仍是调用现有聊天模型 API 做文本纠错：改动的是上下文、词典、提示词、结构化输出、校验与交互，不是新部署/更换模型。下面 Phase 0–3 为当前承诺范围；deep 模式、口述修改指令、ASR 热词/云端路线只是以后可选增强，不纳入本轮验收。</p>
+      </div>
+      <h3>分阶段落地（每阶段完整验收，不提前暴露半成品）</h3>
       <ol class="timeline">
-        <li><b>Phase 0 · 基线与数据</b>建立 golden set（先 30–50 条真实录音即可起步，后续补齐）与标注表；记录当前 prompt 的编辑精确率/过度改写率/延迟，作为对照基线。</li>
-        <li><b>Phase 1 · MVP 闭环</b>新增结构化接口与 <code>speechPolish.ts</code>：上下文包 + 词典 Top-K（手工/配置）+ 保护片段 + 规则预处理 + LLM 结构化提案 + R2 规则校验 + 异步 diff/撤回 UI + fallback；单元/集成测试与评估脚本跑通。</li>
-        <li><b>Phase 2 · 准确率与可控性</b>接入 R3 选择性复核与置信度分流；词典管理 UI 与从用户修正中自动学习候选；完善长文本分块、脱敏、提示注入防护；扩充 golden set 并固定阈值。</li>
-        <li><b>Phase 3 · ASR 层与生态增强</b>评估流式 transducer 的 hotwords/modified_beam_search 或接入更强云端 ASR；把“口述修改指令”（如 Aqua /edits）做成独立能力，不与普通矫正混用；根据评测决定 deep 模式与模型路由。</li>
+        <li><b>Phase 0 · 基线与契约（已完成）</b>评测脚本 + 样例/本地 golden set + 旧实现基线报告；冻结 v2 请求/响应、编辑 JSON schema、配置键与兼容策略。不改线上行为。<br><span class="small muted">完成门禁：脚本可跑、基线报告产出、<code>tsc</code> 通过。</span></li>
+        <li><b>Phase 1 · 后端新流水线底座（已完成）</b>新增 <code>speechPolish.ts</code>：上下文包构建/裁剪、敏感信息脱敏、确定性预处理（空白/清理/显式词典别名/保守 ITN）、保护片段、词典加载与 Top-K 检索、新提示词与结构化 JSON 提案、R2 规则校验（偏移/保护/数字不变/比例/白名单/术语词典证据）、编辑合并与置信度初版、JSONL 日志；<code>/api/stt/polish</code> 返回 v2 字段并保持旧 <code>{text}</code> 兼容；所有失败回退原文。单测 14/14 + mock 集成 1/1；真实模型 19 条实机评测相对基线明显提升（fixed 3–4/11，improved+fixed 8/11，over_edit 0–1/8，CER 约 14.9%→8.5%，保护片段 19/19）。<br><span class="small muted">本阶段不做：前端交互、设置页词典编辑、R3、建议 UI、自动学习、deep。</span></li>
+        <li><b>Phase 2 · 前端异步交互 + 设置 + 基础词典（端到端完整交付）</b>停止录音先出原文且可发送；后台异步矫正并支持取消/快照校验；结果处理 applied / suggest / no_change / fallback；输入框下方 chip + 独立可展开 diff 预览 + 撤回原文 + 重新整理；设置页提供关闭/轻度/标准模式、上下文开关、显示差异开关；后端与设置页提供基础词典管理（增删改查/锁定/导入候选）；更新兼容配置、API 测试与手动验收。<br><span class="small muted">本阶段不做：deep 模式（不显示）、R3 复核、自动学习、长文本分块、口述指令、ASR 热词。</span></li>
+        <li><b>Phase 3 · 质量控制与自动化闭环</b>R3 选择性复核（仅高风险/灰区，最多一次）；按类型与 golden set 校准置信度阈值；suggest 建议 UI 与采纳/拒绝记录；从用户修正/拒绝中学习词典候选（需确认）；长文本分块与合并；脱敏/提示注入加固与日志隐私开关；完整评测门禁与标准档/轻度 A/B 数据。<br><span class="small muted">完成门禁：保护片段保持率 100%、过度改写率 ≤ 2–3%、可修复错误修正率达标、延迟 p95 ≤ 2s（超时回退原文）、回归可重复。</span></li>
       </ol>
+      <div class="callout">
+        <span class="ct">以后可选（单独评审，不属于 Phase 0–3）</span>
+        <p>deep 深度整理模式、口述修改指令（类 Aqua <code>/edits</code>）、ASR 热词/<code>modified_beam_search</code> 或云端 ASR、轻量模型路由等。需要单独立项与评测，不混入当前交付。</p>
+      </div>
       <h3>风险与对策</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>风险</th><th>表现</th><th>对策</th></tr></thead>
           <tbody>
             <tr><td>LLM 自信地改错</td><td>把本来正确的词改坏、强行补全不存在的词</td><td>结构化局部编辑 + 保护片段 + 改动比例限制 + 灰区/高风险复核 + diff/撤回 + 过度改写率门禁</td></tr>
-            <tr><td>声学信息已丢失</td><td>中英混整句乱码，任何纯文本模型都无法恢复</td><td>明确“不可恢复”边界；词典/上下文尽量救；必要时只给建议；长期靠 ASR/热词/云端增强</td></tr>
+            <tr><td>声学信息已丢失</td><td>中英混整句乱码，任何纯文本模型都无法恢复</td><td>明确“不可恢复”边界；词典/上下文尽量救；必要时只给建议；本方案不换 ASR，后续如需 ASR/热词/云端增强另行评估</td></tr>
             <tr><td>置信度未校准</td><td>阈值形同虚设，误杀/漏放</td><td>用 golden set 校准；记录模型分/证据分/复核分与最终对错；阈值集中配置化</td></tr>
             <tr><td>上下文带来的隐私与注入风险</td><td>对话/词典被上传、恶意文本诱导模型输出</td><td>最小上下文、脱敏、不可信数据声明与分隔符、输出 schema 校验、允许关闭</td></tr>
             <tr><td>延迟 / 成本上升</td><td>多轮调用拖慢体验/增加费用</td><td>原文立即可用；总预算 8s；R3 仅按需；light 风险门控跳过；超时回退原文</td></tr>
