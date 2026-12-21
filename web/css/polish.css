@@ -119,6 +119,20 @@
 #btn-save:disabled { opacity: .5; cursor: not-allowed; }
 .ghost.danger { border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border)); color: var(--danger); }
 .ghost.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
+/* 语音词典管理（设置 → 语音与提醒） */
+.speech-glossary-form { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; }
+.speech-glossary-form .field-label { margin: 6px 0 0; font-size: var(--fs-sm); }
+.speech-glossary-form .field-input { width: 100%; }
+.speech-glossary-actions, .speech-glossary-filter-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.speech-glossary-actions .ghost { flex: none; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--fs-sm); }
+.speech-glossary-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.speech-glossary-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-side); }
+.speech-glossary-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.speech-glossary-term { font-size: var(--fs-md); color: var(--text); word-break: break-word; }
+.speech-glossary-alias { font-size: var(--fs-xs); color: var(--text-dim); word-break: break-word; }
+.speech-glossary-meta { display: flex; align-items: center; gap: 8px; flex: none; }
+.speech-glossary-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
+.speech-glossary-del { flex: none; padding: 4px 10px; font-size: var(--fs-xs); border-radius: var(--radius-sm); }
 .appinfo-body { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
 .appinfo-row { display: flex; align-items: baseline; gap: 10px; }
 .appinfo-row > span { flex: none; width: 72px; color: var(--text-dim); font-size: var(--fs-sm); }

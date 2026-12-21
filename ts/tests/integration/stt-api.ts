@@ -139,6 +139,18 @@ async function get(base: string, path: string): Promise<Dict> {
   return data;
 }
 
+async function put(base: string, path: string, body: Dict = {}): Promise<Dict> {
+  const res = await fetch(`${base}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const data = await res.json() as Dict;
+  data["__status"] = res.status;
+  return data;
+}
+
 async function main(): Promise<void> {
   const base = `http://127.0.0.1:${await waitPort()}`;
 
@@ -231,6 +243,55 @@ async function main(): Promise<void> {
     && gEdits.length === 1 && gEdits[0]?.["source"] === "deterministic"
     && stubState.lastMessages.includes("流式模型"),
   JSON.stringify(glossaryResult));
+
+  const glossaryEmpty = await get(base, "/api/stt/glossary");
+  check("词典初始为空", glossaryEmpty["__status"] === 200 && glossaryEmpty["ok"] === true
+    && Array.isArray(glossaryEmpty["entries"]) && (glossaryEmpty["entries"] as unknown[]).length === 0,
+  JSON.stringify(glossaryEmpty));
+
+  const glossaryBad = await put(base, "/api/stt/glossary", { entries: "not-array" });
+  check("词典非法请求返回 400", glossaryBad["__status"] === 400 && glossaryBad["ok"] === false,
+    JSON.stringify(glossaryBad));
+
+  const glossarySaved = await put(base, "/api/stt/glossary", {
+    entries: [
+      { term: "流式模型", aliases: ["流失模型", "流式模型", ""], locked: true },
+      { term: "   ", aliases: ["无效"] },
+      { term: "网关", aliases: "bad", type: "term" },
+    ],
+  });
+  const savedEntries = Array.isArray(glossarySaved["entries"]) ? glossarySaved["entries"] as Dict[] : [];
+  check("词典保存并规整条目", glossarySaved["__status"] === 200 && glossarySaved["ok"] === true
+    && savedEntries.length === 2
+    && savedEntries[0]?.["term"] === "流式模型"
+    && savedEntries[0]?.["locked"] === true
+    && Array.isArray(savedEntries[0]?.["aliases"])
+    && (savedEntries[0]?.["aliases"] as string[]).length === 1
+    && (savedEntries[0]?.["aliases"] as string[])[0] === "流失模型"
+    && savedEntries[1]?.["term"] === "网关"
+    && Array.isArray(savedEntries[1]?.["aliases"])
+    && (savedEntries[1]?.["aliases"] as string[]).length === 0,
+  JSON.stringify(glossarySaved));
+
+  const glossaryReloaded = await get(base, "/api/stt/glossary");
+  check("词典回读一致", glossaryReloaded["__status"] === 200
+    && Array.isArray(glossaryReloaded["entries"])
+    && (glossaryReloaded["entries"] as Dict[]).length === 2
+    && (glossaryReloaded["entries"] as Dict[])[0]?.["term"] === "流式模型",
+  JSON.stringify(glossaryReloaded));
+
+  stubState.mode = "emptyEdits";
+  const fileGlossaryResult = await post(base, "/api/stt/polish", {
+    mode: "standard",
+    raw_text: "因为之前的流失模型准确率不够高",
+  });
+  const fileGlossaryEdits = Array.isArray(fileGlossaryResult["edits"])
+    ? fileGlossaryResult["edits"] as Dict[] : [];
+  check("文件词典别名确定性替换", fileGlossaryResult["ok"] === true
+    && fileGlossaryResult["text"] === "因为之前的流式模型准确率不够高"
+    && fileGlossaryResult["status"] === "applied"
+    && fileGlossaryEdits.length === 1 && fileGlossaryEdits[0]?.["source"] === "deterministic",
+  JSON.stringify(fileGlossaryResult));
 
   stubState.mode = "slow";
   const timeoutResult = await post(base, "/api/stt/polish", { text: "超时原文" });

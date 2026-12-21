@@ -10,7 +10,7 @@ import { DATA_DIR } from "@gm/shared";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { findSenseVoiceModelFiles, findStreamModelFiles, speechEngine, speechStatus } from "../domain/speech.ts";
-import { correctSpeech, type SpeechPolishRequest } from "../domain/speechPolish.ts";
+import { correctSpeech, loadGlossary, saveGlossary, type SpeechPolishRequest } from "../domain/speechPolish.ts";
 import {
   sttStreamFeed, sttStreamFinish, sttStreamStart, type SenseVoiceModelFiles, type SttStartOptions, type StreamModelFiles,
 } from "../domain/stt.ts";
@@ -21,6 +21,22 @@ route("/api/stt/polish")(async (h) => {
   const body = await h.body();
   const result = await correctSpeech(body as SpeechPolishRequest);
   return jsonResponse(result, 200, h.req);
+});
+route("/api/stt/glossary", ["GET", "PUT"])(async (h) => {
+  if (h.req.method === "GET") {
+    const loaded = loadGlossary();
+    return jsonResponse({ ok: true, entries: loaded.entries, warnings: loaded.warnings }, 200, h.req);
+  }
+  const body = await h.body();
+  const raw = "entries" in body ? body["entries"] : undefined;
+  if (!Array.isArray(raw)) {
+    return jsonResponse({ ok: false, error: "entries 必须是数组" }, 400, h.req);
+  }
+  const saved = await saveGlossary({ entries: raw });
+  if (!saved.ok) {
+    return jsonResponse({ ok: false, error: saved.error || "写入词典失败" }, 500, h.req);
+  }
+  return jsonResponse({ ok: true, entries: saved.entries || [] }, 200, h.req);
 });
 function parseSampleRate(value: string): number {
   const sr = Number.parseInt(value || "16000", 10);

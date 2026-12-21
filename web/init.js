@@ -735,6 +735,10 @@ async function init() {
   // 语音输入（不传参数就是 Solo 主输入框）
   $('#btn-mic').onclick = () => toggleMic();
   $('#stt-revert').onclick = revertSttChip;
+  if ($('#stt-diff-toggle')) $('#stt-diff-toggle').onclick = toggleSttDiff;
+  if ($('#stt-retry')) $('#stt-retry').onclick = retrySttPolish;
+  if ($('#stt-suggest-accept')) $('#stt-suggest-accept').onclick = acceptSttSuggestion;
+  if ($('#stt-suggest-dismiss')) $('#stt-suggest-dismiss').onclick = dismissSttSuggestion;
   // Agent：开关 + 沙箱目录
   $('#btn-agent').onclick = toggleAgent;
   $('#btn-sandbox').onclick = pickSandbox;

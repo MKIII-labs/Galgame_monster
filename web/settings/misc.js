@@ -85,16 +85,6 @@ function applyMicBtnState(btn, stateName, secs) {
     : stateName === 'done' ? '识别完成，可以发送了'
     : '语音输入：点一下开始，边说边出字；再点一下停止';
 }
-function flashMicDone() {
-  if (mic.onUI) return;
-  const btn = micBtnEl();
-  if (!btn) return;
-  applyMicBtnState(btn, 'done', 0);
-  mic.doneTimer = setTimeout(() => {
-    mic.doneTimer = 0;
-    if (!mic.active && !mic.busy && micBtnEl() === btn) applyMicBtnState(btn, 'idle', 0);
-  }, 1400);
-}
 // 不是 Solo 主输入框时，用宿主自己的按钮绘制逻辑
 function micSetUI(on, secs) {
   if (mic.onUI) {
@@ -249,13 +239,85 @@ async function micStart(opts) {
     syncSendBtn();
   }
 }
+/* ---- 后台 AI 矫正状态：原文先落地，修正在后台异步到达 ---- */
+const sttPolish = {
+  seq: 0, ctrl: null, active: false,
+  inputId: '', isMain: false, btnId: '', onUI: null,
+};
+function cancelSttPolish() {
+  sttPolish.seq += 1;
+  const wasActive = sttPolish.active;
+  if (sttPolish.ctrl) { try { sttPolish.ctrl.abort(); } catch (e) { /* 忽略 */ } sttPolish.ctrl = null; }
+  sttPolish.active = false;
+  if (wasActive && !mic.active && !mic.busy) {
+    const btn = sttPolish.btnId ? document.getElementById(sttPolish.btnId)
+      : (sttPolish.isMain ? $('#btn-mic') : null);
+    if (sttPolish.onUI) { try { sttPolish.onUI(false, 0, false); } catch (e) { /* 忽略 */ } }
+    else if (btn && btn.dataset.micState === 'polishing') applyMicBtnState(btn, 'idle', 0);
+  }
+}
+function flashDoneBtn(btnId, onUI) {
+  if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } return; }
+  const btn = btnId ? document.getElementById(btnId) : $('#btn-mic');
+  if (!btn) return;
+  if (mic.doneTimer) { clearTimeout(mic.doneTimer); mic.doneTimer = 0; }
+  applyMicBtnState(btn, 'done', 0);
+  mic.doneTimer = setTimeout(() => {
+    mic.doneTimer = 0;
+    if (!mic.active && !mic.busy && btn.dataset.micState === 'done') applyMicBtnState(btn, 'idle', 0);
+  }, 1400);
+}
+function finishPolishUI(ok, seq) {
+  if (seq && seq !== sttPolish.seq) return;
+  const btnId = sttPolish.btnId;
+  const onUI = sttPolish.onUI;
+  if (!ok) {
+    if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } return; }
+    const btn = btnId ? document.getElementById(btnId) : (sttPolish.isMain ? $('#btn-mic') : null);
+    if (btn && !mic.active && !mic.busy && btn.dataset.micState === 'polishing') applyMicBtnState(btn, 'idle', 0);
+    return;
+  }
+  flashDoneBtn(btnId, onUI);
+}
+function speechPolishRequestId() {
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  } catch (e) { /* 忽略 */ }
+  return 'stt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+}
+function speechPolishRecentMessages() {
+  try {
+    const s = typeof curSession === 'function' ? curSession() : null;
+    const msgs = s && Array.isArray(s.messages) ? s.messages : [];
+    const out = [];
+    for (let i = msgs.length - 1; i >= 0 && out.length < 4; i -= 1) {
+      const m = msgs[i];
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      const content = String(m.content == null ? '' : m.content).trim();
+      if (!content) continue;
+      out.unshift({ role: m.role, content: content.slice(0, 400) });
+    }
+    return out;
+  } catch (e) { return []; }
+}
+function sttSetInputValue(input, value) {
+  if (!input) return;
+  input.value = value;
+  if (input === $('#input')) autoGrow();
+  else input.dispatchEvent(new Event('input', { bubbles: true }));
+  if (document.activeElement === input) {
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
+  }
+}
 async function micStop() {
   if (!mic.active || mic.busy) return;
-  mic.busy = true;                       // 覆盖「识别 + 矫正」全程：期间禁用发送、不可重录
+  mic.busy = true;                       // 仅覆盖收尾识别；原文写入后立即释放，可发送 / 继续编辑
   mic.busyKind = 'finishing';
-  const gen = ++mic.gen;                 // 作废所有旧的异步回写
-  const onUI = mic.onUI;                 // 宿主自己的按钮绘制（弹窗等）
-  const isMain = !mic.inputId;            // 是否是 Solo 主输入框
+  const gen = ++mic.gen;
+  const onUI = mic.onUI;
+  const inputId = mic.inputId || '';
+  const btnId = mic.btnId || '';
+  const isMain = !inputId;
   mic.active = false;
   clearInterval(mic.timer); mic.timer = null;
   clearInterval(mic.pusher); mic.pusher = null;
@@ -270,8 +332,9 @@ async function micStop() {
   mic.sending = false;
   const sid = mic.sid; mic.sid = '';
   const prefix = mic.prefix;
-  let done = false;
-  syncSendBtn();                         // 立即禁用发送键
+  cancelSttPolish();
+  syncSendBtn();                         // 收尾识别期间仍禁用发送，避免发出半截内容
+  let released = false;
   try {
     let text = '';
     if (pend.length) {                   // 把最后一段没送出的音频补上
@@ -282,61 +345,451 @@ async function micStop() {
     try { const f = await sttFinish(sid); if (f) text = f; } catch (e) { /* 忽略 */ }
     text = (text || '').trim();
     mic.text = text;
-    setMicInput();
+    if (gen === mic.gen) setMicInput();
     if (!text) { toast('没听清，请再说一次'); return; }
-    // 可选：自动 AI 矫正（此阶段发送键仍禁用，避免「发出去的」与「矫正后的」两段文本并存）
-    if (state.config && state.config.speech_polish) {
-      mic.busyKind = 'polishing';
-      if (!onUI) micSetUI(false, 0);     // 按钮切到 AI 星火动态态
-      try {
-        const r = await api('/api/stt/polish', { text: text });
-        if (gen === mic.gen && r && r.ok && r.text && r.text !== text) {
-          const inp = micEl();
-          if (inp) {
-            inp.value = (prefix ? prefix + ' ' : '') + r.text;
-            micAfterWrite(inp);
-            if (isMain) showSttChip(text, prefix);   // 撤回原文的提示条只有 Solo 主输入框有
-          }
-        }
-      } catch (e) { /* 矫正失败就用原文 */ }
-    }
-    const input = micEl();
+    // 原文已写入输入框：立即释放忙状态，允许发送 / 编辑 / 再次录音
+    mic.busy = false; mic.busyKind = '';
+    released = true;
+    mic.inputId = ''; mic.btnId = ''; mic.onUI = null;
+    syncSendBtn();
+    const input = inputId ? document.getElementById(inputId) : $('#input');
     if (input) {
       input.focus();
       try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
     }
-    done = true;
+    const mode = speechPolishModeOf(state.config || {});
+    if (mode !== 'off' && text) {
+      startSttPolish({
+        raw: text, prefix: prefix, snapshot: input ? input.value : '',
+        mode: mode, inputId: inputId, isMain: isMain, btnId: btnId, onUI: onUI,
+      });
+    } else {
+      cancelSttPolish();
+      flashDoneBtn(btnId, onUI);
+    }
   } finally {
-    mic.busy = false;
-    mic.busyKind = '';
-    mic.inputId = ''; mic.btnId = ''; mic.onUI = null;
-    if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } }
-    else if (done) flashMicDone();        // 按钮短暂显示完成对勾，提示可以发送
-    else micSetUI(false, 0);
-    syncSendBtn();                       // 一切都结束了，按输入内容恢复发送键
+    if (!released) {
+      mic.busy = false;
+      mic.busyKind = '';
+      mic.inputId = ''; mic.btnId = ''; mic.onUI = null;
+      if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } }
+      else micSetUI(false, 0);
+      syncSendBtn();
+    }
   }
 }
-// 「AI 已矫正 · 撤回原文」提示条
-function showSttChip(rawText, prefix) {
+/* 启动一次后台 AI 矫正；只有输入框仍是原始转写快照且未被取消时才应用结果 */
+async function startSttPolish(opts) {
+  const o = opts || {};
+  const raw = String(o.raw || '').trim();
+  const mode = o.mode || speechPolishModeOf(state.config || {});
+  if (!raw || mode === 'off') return;
+  const prefix = o.prefix || '';
+  const inputId = o.inputId || '';
+  const isMain = o.isMain != null ? !!o.isMain : !inputId;
+  const btnId = o.btnId || '';
+  const onUI = o.onUI || null;
+  const snapshot = o.snapshot != null ? String(o.snapshot) : '';
+  const cfg = state.config || {};
+  const showDiff = o.showDiff != null ? !!o.showDiff : cfg.speech_polish_show_diff !== false;
+  cancelSttPolish();
+  const seq = ++sttPolish.seq;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  sttPolish.active = true;
+  sttPolish.ctrl = ctrl;
+  sttPolish.inputId = inputId;
+  sttPolish.isMain = isMain;
+  sttPolish.btnId = btnId;
+  sttPolish.onUI = onUI;
+  if (!o.keepChip) {
+    const chip = $('#stt-chip');
+    if (chip) chip.classList.add('hidden');
+    hideSttDiff();
+  }
+  if (onUI) { try { onUI(false, 0, true); } catch (e) { /* 忽略 */ } }
+  else {
+    const btn = btnId ? document.getElementById(btnId) : (isMain ? $('#btn-mic') : null);
+    if (btn) applyMicBtnState(btn, 'polishing', 0);
+  }
+  const allowContext = cfg.speech_polish_context !== false;
+  const body = {
+    request_id: speechPolishRequestId(),
+    mode: mode,
+    raw_text: raw,
+    options: { allow_context: allowContext, show_diff: showDiff },
+  };
+  if (allowContext) {
+    body.context = {
+      app_mode: (state && state.uiMode) || 'solo',
+      language: 'zh',
+      input_before: prefix,
+      input_after: '',
+      selected_text: '',
+      recent_messages: speechPolishRecentMessages(),
+    };
+  }
+  let r = null;
+  try {
+    r = await api('/api/stt/polish', body, { timeout: 20000, signal: ctrl ? ctrl.signal : undefined });
+  } catch (e) {
+    if (seq !== sttPolish.seq) return;   // 已取消 / 被新一轮请求取代
+  }
+  if (seq !== sttPolish.seq) return;
+  sttPolish.active = false;
+  sttPolish.ctrl = null;
+  if (!r || !r.ok) {
+    finishPolishUI(false, seq);
+    return;
+  }
+  handlePolishResult(r, {
+    raw: raw, prefix: prefix, snapshot: snapshot,
+    inputId: inputId, isMain: isMain, showDiff: showDiff,
+  });
+}
+function handlePolishResult(r, meta) {
+  const input = meta.inputId ? document.getElementById(meta.inputId) : $('#input');
+  const raw = String(r.raw != null ? r.raw : meta.raw);
+  const corrected = String(r.corrected != null ? r.corrected : (r.text != null ? r.text : raw));
+  const status = String(r.status || '');
+  if (!input) { finishPolishUI(false); return; }
+  if (input.value !== meta.snapshot) { finishPolishUI(false); return; }   // 用户已编辑：丢弃结果
+  const edits = Array.isArray(r.edits) ? r.edits : [];
+  if (status === 'suggest' && corrected && corrected !== raw) {
+    if (meta.isMain) {
+      showSttChip(raw, meta.prefix, {
+        status: 'suggest', corrected: corrected, edits: edits, showDiff: meta.showDiff,
+      });
+    }
+    finishPolishUI(true);
+    return;
+  }
+  if (status === 'applied' && corrected && corrected !== raw) {
+    const nextValue = (meta.prefix ? meta.prefix + ' ' : '') + corrected;
+    sttSetInputValue(input, nextValue);
+    if (meta.isMain) {
+      showSttChip(raw, meta.prefix, {
+        status: 'applied', corrected: corrected, edits: edits, showDiff: meta.showDiff,
+      });
+    }
+    finishPolishUI(true);
+    return;
+  }
+  finishPolishUI(status === 'no_change');
+}
+/* ---- 「AI 已矫正」提示条：查看差异 / 撤回原文 / 重新整理 / 建议采纳 ---- */
+function showSttChip(rawText, prefix, opts) {
   const chip = $('#stt-chip');
   if (!chip) return;
+  const o = opts || {};
+  const status = o.status === 'suggest' ? 'suggest' : 'applied';
+  const corrected = String(o.corrected || '');
+  const showDiff = o.showDiff !== false && !!corrected && corrected !== rawText;
   chip._raw = rawText;
   chip._prefix = prefix || '';
+  chip._corrected = corrected;
+  chip._status = status;
+  chip._showDiff = showDiff;
+  chip._diffOpen = showDiff;
+  chip._edits = Array.isArray(o.edits) ? o.edits : [];
+  const label = $('#stt-chip-label');
+  if (label) {
+    label.textContent = status === 'suggest' ? ('AI 建议：' + corrected) : 'AI 已矫正';
+    label.title = status === 'suggest' ? corrected : '';
+  }
+  const toggle = $('#stt-diff-toggle');
+  if (toggle) {
+    toggle.classList.toggle('hidden', !showDiff);
+    toggle.textContent = chip._diffOpen ? '隐藏差异' : '查看差异';
+  }
+  const revert = $('#stt-revert');
+  if (revert) revert.classList.toggle('hidden', status === 'suggest');
+  const accept = $('#stt-suggest-accept');
+  if (accept) accept.classList.toggle('hidden', status !== 'suggest');
+  const dismiss = $('#stt-suggest-dismiss');
+  if (dismiss) dismiss.classList.toggle('hidden', status !== 'suggest');
+  const retry = $('#stt-retry');
+  if (retry) retry.classList.remove('hidden');
   chip.classList.remove('hidden');
+  if (showDiff && chip._diffOpen) renderSttDiff(rawText, corrected, chip._edits);
+  else hideSttDiff();
+}
+function renderSttDiff(raw, corrected, edits) {
+  const box = $('#stt-diff');
+  if (!box) return;
+  box.innerHTML = '';
+  const list = Array.isArray(edits)
+    ? edits.filter((e) => e && Number.isInteger(e.start) && Number.isInteger(e.end)
+        && e.start >= 0 && e.end >= e.start && e.end <= raw.length
+        && raw.slice(e.start, e.end) === String(e.from == null ? '' : e.from))
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+    : [];
+  if (!list.length) {
+    box.textContent = corrected;
+    box.classList.remove('hidden');
+    return;
+  }
+  let cursor = 0;
+  let bad = false;
+  for (const e of list) {
+    if (e.start < cursor) { bad = true; break; }
+    if (e.start > cursor) box.appendChild(document.createTextNode(raw.slice(cursor, e.start)));
+    const title = e.reason || e.type || '';
+    const del = document.createElement('del');
+    del.textContent = raw.slice(e.start, e.end);
+    if (title) del.title = title;
+    const ins = document.createElement('ins');
+    ins.textContent = String(e.to == null ? '' : e.to);
+    if (title) ins.title = title;
+    box.appendChild(del);
+    box.appendChild(ins);
+    cursor = e.end;
+  }
+  if (bad) {
+    box.innerHTML = '';
+    box.textContent = corrected;
+  } else if (cursor < raw.length) {
+    box.appendChild(document.createTextNode(raw.slice(cursor)));
+  }
+  box.classList.remove('hidden');
+}
+function hideSttDiff() {
+  const box = $('#stt-diff');
+  if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+}
+function toggleSttDiff() {
+  const chip = $('#stt-chip');
+  if (!chip || chip._raw == null || !chip._showDiff) return;
+  chip._diffOpen = !chip._diffOpen;
+  const toggle = $('#stt-diff-toggle');
+  if (toggle) toggle.textContent = chip._diffOpen ? '隐藏差异' : '查看差异';
+  if (chip._diffOpen) renderSttDiff(chip._raw, chip._corrected || '', chip._edits || []);
+  else hideSttDiff();
 }
 function hideSttChip() {
   const chip = $('#stt-chip');
-  if (chip) { chip.classList.add('hidden'); chip._raw = ''; chip._prefix = ''; }
+  if (chip) {
+    chip.classList.add('hidden');
+    chip._raw = ''; chip._prefix = ''; chip._corrected = '';
+    chip._status = ''; chip._showDiff = false; chip._diffOpen = false; chip._edits = [];
+  }
+  hideSttDiff();
+  cancelSttPolish();
 }
 function revertSttChip() {
   const chip = $('#stt-chip');
-  if (!chip || chip._raw == null) return;
+  if (!chip || chip._raw == null || chip._status === 'suggest') return;
   const input = $('#input');
+  if (!input) return;
   input.value = (chip._prefix ? chip._prefix + ' ' : '') + chip._raw;
   autoGrow();
-  input.focus();
+  try { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
   hideSttChip();
   toast('已恢复原始转写');
+}
+function acceptSttSuggestion() {
+  const chip = $('#stt-chip');
+  if (!chip || chip._status !== 'suggest' || chip._raw == null) return;
+  const input = $('#input');
+  if (!input) return;
+  sttSetInputValue(input, (chip._prefix ? chip._prefix + ' ' : '') + (chip._corrected || ''));
+  hideSttChip();
+  toast('已采纳建议');
+}
+function dismissSttSuggestion() {
+  hideSttChip();
+}
+function retrySttPolish() {
+  const chip = $('#stt-chip');
+  const input = $('#input');
+  if (!chip || chip._raw == null || !input) return;
+  const mode = speechPolishModeOf(state.config || {});
+  if (mode === 'off') { toast('AI 矫正已关闭，可在「设置 → 语音与提醒」中开启'); return; }
+  startSttPolish({
+    raw: chip._raw, prefix: chip._prefix || '', snapshot: input.value,
+    mode: mode, inputId: '', isMain: true, btnId: '', onUI: null, keepChip: true,
+  });
+}
+/* ---- 设置页：基础语音词典管理（即时读写 data/glossary.json） ---- */
+let _speechGlossary = [];
+let _speechGlossaryLoaded = false;
+let _speechGlossaryLoading = null;
+let _speechGlossaryBusy = false;
+function speechGlossaryRows() {
+  const filterEl = $('#speech-glossary-filter');
+  const filter = String(filterEl ? filterEl.value : '').trim().toLowerCase();
+  if (!filter) return _speechGlossary;
+  return _speechGlossary.filter((e) => {
+    const hay = [e.term].concat(Array.isArray(e.aliases) ? e.aliases : []).join(' ').toLowerCase();
+    return hay.indexOf(filter) >= 0;
+  });
+}
+function renderSpeechGlossaryUI() {
+  const box = $('#speech-glossary-list');
+  if (!box) return;
+  box.innerHTML = '';
+  const status = $('#speech-glossary-status');
+  const rows = speechGlossaryRows();
+  if (status) {
+    status.textContent = _speechGlossaryLoaded
+      ? (rows.length === _speechGlossary.length
+        ? ('共 ' + _speechGlossary.length + ' 条（修改即时保存）')
+        : ('筛选出 ' + rows.length + ' / ' + _speechGlossary.length + ' 条'))
+      : '正在读取词典…';
+  }
+  if (!rows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.textContent = _speechGlossary.length
+      ? '没有匹配的词条'
+      : '还没有词条。在上面填写术语和别名后点「添加词条」。';
+    box.appendChild(empty);
+    return;
+  }
+  rows.forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = 'speech-glossary-item';
+    const main = document.createElement('div');
+    main.className = 'speech-glossary-main';
+    const term = document.createElement('b');
+    term.className = 'speech-glossary-term';
+    term.textContent = entry.term;
+    main.appendChild(term);
+    const aliases = Array.isArray(entry.aliases) ? entry.aliases : [];
+    if (aliases.length) {
+      const alias = document.createElement('span');
+      alias.className = 'speech-glossary-alias';
+      alias.textContent = '别名：' + aliases.join('、');
+      main.appendChild(alias);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'speech-glossary-meta';
+    const lockLabel = document.createElement('label');
+    lockLabel.className = 'speech-glossary-lock';
+    const lock = document.createElement('input');
+    lock.type = 'checkbox';
+    lock.checked = !!entry.locked;
+    lock.onchange = () => toggleSpeechGlossaryLock(entry.term, lock.checked);
+    lockLabel.appendChild(lock);
+    lockLabel.appendChild(document.createTextNode('锁定'));
+    meta.appendChild(lockLabel);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ghost danger speech-glossary-del';
+    del.textContent = '删除';
+    del.onclick = () => deleteSpeechGlossaryEntry(entry.term);
+    meta.appendChild(del);
+    row.appendChild(main);
+    row.appendChild(meta);
+    box.appendChild(row);
+  });
+}
+function loadSpeechGlossaryUI() {
+  if (_speechGlossaryLoading) return _speechGlossaryLoading;
+  _speechGlossaryLoading = (async () => {
+    try {
+      const r = await api('/api/stt/glossary', {}, { method: 'GET' });
+      if (r && r.ok && Array.isArray(r.entries)) {
+        _speechGlossary = r.entries;
+        _speechGlossaryLoaded = true;
+      }
+    } catch (e) {
+      const status = $('#speech-glossary-status');
+      if (status) status.textContent = '读取词典失败：' + e;
+    } finally {
+      _speechGlossaryLoading = null;
+      renderSpeechGlossaryUI();
+    }
+  })();
+  return _speechGlossaryLoading;
+}
+function speechGlossaryPayload(entries) {
+  return entries.map((e) => ({
+    term: e.term, aliases: Array.isArray(e.aliases) ? e.aliases : [],
+    type: e.type || 'term', locked: !!e.locked,
+    weight: Number(e.weight) || 1, source: e.source || 'manual',
+  }));
+}
+async function putSpeechGlossary(entries) {
+  if (_speechGlossaryBusy) return false;
+  _speechGlossaryBusy = true;
+  try {
+    const r = await api('/api/stt/glossary', { entries: speechGlossaryPayload(entries) }, { method: 'PUT' });
+    if (!r || !r.ok) throw new Error((r && r.error) || '保存词典失败');
+    _speechGlossary = Array.isArray(r.entries) ? r.entries : entries;
+    _speechGlossaryLoaded = true;
+    renderSpeechGlossaryUI();
+    return true;
+  } catch (e) {
+    toastErr('保存语音词典', e);
+    renderSpeechGlossaryUI();
+    return false;
+  } finally {
+    _speechGlossaryBusy = false;
+  }
+}
+async function addSpeechGlossaryEntry() {
+  const termEl = $('#speech-glossary-term');
+  const aliasesEl = $('#speech-glossary-aliases');
+  const lockEl = $('#speech-glossary-locked');
+  const term = String(termEl ? termEl.value : '').trim();
+  if (!term) { toast('请先填写术语', 'error'); if (termEl) termEl.focus(); return; }
+  if (term.length > 80) { toast('术语过长（最多 80 字）', 'error'); return; }
+  const aliases = String(aliasesEl ? aliasesEl.value : '')
+    .split(/[,，;；、\n]+/).map((s) => s.trim()).filter((s) => s && s !== term);
+  const next = speechGlossaryPayload(_speechGlossary);
+  const idx = next.findIndex((e) => e.term === term);
+  if (idx >= 0) {
+    next[idx].aliases = Array.from(new Set(next[idx].aliases.concat(aliases)));
+    next[idx].locked = next[idx].locked || !!(lockEl && lockEl.checked);
+    next[idx].source = next[idx].source || 'manual';
+  } else {
+    next.push({
+      term: term, aliases: Array.from(new Set(aliases)), type: 'term',
+      locked: !!(lockEl && lockEl.checked), weight: 1, source: 'manual',
+    });
+  }
+  if (next.length > 200) { toast('词典最多 200 条', 'error'); return; }
+  if (!(await putSpeechGlossary(next))) return;
+  if (termEl) termEl.value = '';
+  if (aliasesEl) aliasesEl.value = '';
+  if (lockEl) lockEl.checked = false;
+  toast(idx >= 0 ? ('已更新词条：' + term) : ('已添加词条：' + term));
+}
+function clearSpeechGlossaryForm() {
+  const termEl = $('#speech-glossary-term');
+  const aliasesEl = $('#speech-glossary-aliases');
+  const lockEl = $('#speech-glossary-locked');
+  if (termEl) termEl.value = '';
+  if (aliasesEl) aliasesEl.value = '';
+  if (lockEl) lockEl.checked = false;
+  if (termEl) termEl.focus();
+}
+async function deleteSpeechGlossaryEntry(term) {
+  const next = speechGlossaryPayload(_speechGlossary).filter((e) => e.term !== term);
+  if (!(await putSpeechGlossary(next))) return;
+  toast('已删除词条：' + term);
+}
+async function toggleSpeechGlossaryLock(term, locked) {
+  const next = speechGlossaryPayload(_speechGlossary).map((e) => {
+    if (e.term === term) e.locked = !!locked;
+    return e;
+  });
+  if (!(await putSpeechGlossary(next))) return;
+  toast(locked ? ('已锁定词条：' + term) : ('已取消锁定：' + term));
+}
+function initSpeechGlossaryUI() {
+  const add = $('#speech-glossary-add');
+  if (add) add.onclick = addSpeechGlossaryEntry;
+  const clear = $('#speech-glossary-clear');
+  if (clear) clear.onclick = clearSpeechGlossaryForm;
+  const term = $('#speech-glossary-term');
+  if (term) {
+    term.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addSpeechGlossaryEntry(); }
+    });
+  }
+  const filter = $('#speech-glossary-filter');
+  if (filter) filter.addEventListener('input', renderSpeechGlossaryUI);
 }
 /* ============================================================
    Agent：会话开关与沙箱目录
@@ -694,6 +1147,7 @@ async function clearSandbox() {
     const save = document.querySelector('#btn-save');
     if (save) save.onclick = saveModal;
     setupSettingsSearch();
+    initSpeechGlossaryUI();
     document.addEventListener('keydown', onSettingsKeydown, true);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);

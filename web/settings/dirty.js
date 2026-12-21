@@ -78,7 +78,14 @@ function collectSettings() {
   if ($('#eye-care-night')) cfg.eye_care_night_enabled = !!$('#eye-care-night').checked;
   if ($('#reader-auto-eye-care')) cfg.reader_auto_eye_care = !!$('#reader-auto-eye-care').checked;
   if ($('#eye-break-reminder')) cfg.eye_break_reminder = !!$('#eye-break-reminder').checked;
-  cfg.speech_polish = !!$('#speech-polish').checked;
+  const spModeEl = $('#speech-polish-mode');
+  if (spModeEl) {
+    const spMode = ['off', 'light', 'standard'].indexOf(spModeEl.value) >= 0 ? spModeEl.value : 'standard';
+    cfg.speech_polish_mode = spMode;
+    cfg.speech_polish = spMode !== 'off';
+  }
+  if ($('#speech-polish-context')) cfg.speech_polish_context = !!$('#speech-polish-context').checked;
+  if ($('#speech-polish-show-diff')) cfg.speech_polish_show_diff = !!$('#speech-polish-show-diff').checked;
   // 通知设置（「语音与提醒」页）
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => {
     const el = $('#' + id);

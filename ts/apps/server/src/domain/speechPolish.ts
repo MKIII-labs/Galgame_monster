@@ -8,7 +8,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { DATA_DIR } from "@gm/shared";
+import { DATA_DIR, writeJsonAsync } from "@gm/shared";
 import { getApiConf, normalizeContent } from "./config.ts";
 
 type Dict = Record<string, unknown>;
@@ -257,6 +257,26 @@ function normalizeGlossaryEntries(value: unknown): GlossaryEntry[] {
     });
   }
   return out;
+}
+
+const MAX_GLOSSARY_ENTRIES = 200;
+
+/** 规整用户词典（兼容数组与 {entries:[...]}），超过上限截断。 */
+export function normalizeGlossary(value: unknown): GlossaryEntry[] {
+  return normalizeGlossaryEntries(value).slice(0, MAX_GLOSSARY_ENTRIES);
+}
+
+/** 保存用户词典（原子写）；载荷必须是数组或 {entries:[...]}。 */
+export async function saveGlossary(
+  value: unknown, filePath = join(DATA_DIR, "glossary.json"),
+): Promise<{ ok: boolean; entries?: GlossaryEntry[]; error?: string }> {
+  if (!Array.isArray(value) && !(isDict(value) && Array.isArray(value["entries"]))) {
+    return { ok: false, error: "entries 必须是数组" };
+  }
+  const entries = normalizeGlossary(value);
+  const ok = await writeJsonAsync(filePath, { entries }, 2, false);
+  if (!ok) return { ok: false, error: "写入词典失败" };
+  return { ok: true, entries };
 }
 
 export function loadGlossary(filePath = join(DATA_DIR, "glossary.json")): { entries: GlossaryEntry[]; warnings: string[] } {

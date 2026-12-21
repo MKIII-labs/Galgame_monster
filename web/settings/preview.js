@@ -16,6 +16,9 @@ const SETTINGS_KEY_LABELS = {
   chat_model: '聊天模型',
   chat_think_mode: '思考模式',
   search_provider: '搜索服务商',
+  speech_polish_mode: '语音 AI 矫正强度',
+  speech_polish_context: '语音矫正上下文',
+  speech_polish_show_diff: '语音矫正差异显示',
 };
 function settingsKeyLabel(key) {
   const k = String(key || '');

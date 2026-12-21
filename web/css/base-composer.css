@@ -980,11 +980,22 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
   #btn-improve.done .ic, #btn-improve.done::after { animation: none; }
 }
 /* 语音输入「AI 已矫正」提示条 */
-.stt-chip { max-width: var(--content-w); margin: 8px auto 0; display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-dim); }
-.stt-chip-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.stt-chip { max-width: var(--content-w); margin: 8px auto 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--fs-xs); color: var(--text-dim); }
+.stt-chip-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--accent); }
 .stt-chip-tag .ic { width: 13px; height: 13px; flex: none; }
-.stt-revert { padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; transition: color var(--t) var(--ease), border-color var(--t) var(--ease); }
+#stt-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stt-revert { flex: none; padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; transition: color var(--t) var(--ease), border-color var(--t) var(--ease); }
 .stt-revert:hover { color: var(--danger); border-color: var(--danger); }
+/* 改动差异预览：删除线原文 + 绿色修正 */
+.stt-diff {
+  max-width: var(--content-w); margin: 8px auto 0; padding: 10px 12px;
+  max-height: 160px; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-side); color: var(--text);
+  font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; word-break: break-word;
+}
+.stt-diff del { color: var(--danger); background: var(--danger-soft); text-decoration: line-through; border-radius: var(--radius-xs); padding: 0 2px; }
+.stt-diff ins { color: var(--ok); background: var(--ok-soft); text-decoration: none; border-radius: var(--radius-xs); padding: 0 2px; }
 /* 触屏：放大输入区关键按钮的可见尺寸与命中区；只限定在 .composer 内，
    不影响笔记 / 工作台里同名的全局 .icon / .send。 */
 @media (pointer: coarse) {

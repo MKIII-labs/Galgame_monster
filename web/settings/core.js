@@ -109,7 +109,7 @@ function settingsPageOfPane(pane) {
 const STATIC_RESET_KEYS = {
   profile: { profile: ['manual', 'rules', 'auto_learn_enabled', 'learning_prompt_custom'] },
   appearance: { config: ['theme', 'ide_whitespace', 'ide_autosave', 'ui_process_follow', 'agent_auto_continue', 'avatar_motion'] },
-  speech: { config: ['speech_polish',
+  speech: { config: ['speech_polish', 'speech_polish_mode', 'speech_polish_context', 'speech_polish_show_diff',
     'reminders_enabled', 'reminder_inapp_enabled', 'reminder_system_enabled', 'reminder_calendar_enabled',
     'notify_banner', 'notify_sound', 'notify_done', 'notify_ask', 'notify_error',
     'notify_volume'] },
@@ -129,6 +129,14 @@ const SECRET_SETTING_KEY = /(^|_)(api_key|sessdata)$/;
 const PRESET_SETTING_KEY = /(_presets|learning_presets)$/;
 const RANGE_FIELDS = [];
 function settingsDraft() { return draftCfg || state.config || {}; }
+/* 语音 AI 矫正档位：新键 speech_polish_mode 优先；旧配置只有 speech_polish=true 时按标准档 */
+function speechPolishModeOf(cfg) {
+  const c = cfg || {};
+  const m = String(c.speech_polish_mode || '').trim().toLowerCase();
+  if (m === 'light' || m === 'standard') return m;
+  if (m === 'deep') return 'standard';       // 本阶段界面只提供 关闭 / 轻度 / 标准
+  return c.speech_polish ? 'standard' : 'off';
+}
 /* ---- 设置面板：动态面板共用的排版片段（统一类名与搜索索引 data-search）---- */
 function mkPane(name) {
   const p = document.createElement('section');

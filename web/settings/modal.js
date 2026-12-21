@@ -362,7 +362,10 @@ function fillStaticSettings(cfg, profile) {
   setC('eye-care-night', c.eye_care_night_enabled);
   setC('reader-auto-eye-care', c.reader_auto_eye_care);
   setC('eye-break-reminder', c.eye_break_reminder);
-  setC('speech-polish', c.speech_polish);
+  setV('speech-polish-mode', speechPolishModeOf(c));
+  setC('speech-polish-context', c.speech_polish_context !== false);
+  setC('speech-polish-show-diff', c.speech_polish_show_diff !== false);
+  if (typeof loadSpeechGlossaryUI === 'function') loadSpeechGlossaryUI();
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => setC(id, c[id.replace(/-/g, '_')] !== false));
   setV('notify-volume', cfgVal('notify_volume', 60));
   const refreshNotifyHint = () => {
