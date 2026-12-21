@@ -146,6 +146,12 @@ html { font-synthesis: none; }
   --cat-5: #ef4444;   /* 工具结果 */
   --cat-6: #0ea5e9;   /* 工具说明 */
   --cat-7: #d946ef;   /* schema */
+  /* ── 指令输入语法分色：字面量走 text-dim，参数 1-5 轮换（浅色 / 深色各自校过 AA）── */
+  --cmd-arg-1: #0b6e75;   /* AQUA → 青 */
+  --cmd-arg-2: #7a5200;   /* YELLOW → 琥珀 */
+  --cmd-arg-3: #2f7a4a;   /* GREEN */
+  --cmd-arg-4: #6d28d9;   /* LIGHT_PURPLE */
+  --cmd-arg-5: #9a4b00;   /* GOLD */
   /* ── 压暗层：三档，局部浮层用 soft，全屏遮罩用 overlay ───── */
   --scrim-soft: rgba(0, 0, 0, .28);
   --scrim: rgba(0, 0, 0, .45);
@@ -264,6 +270,11 @@ html[data-theme="dark"] {
   --ok-line: rgba(74, 169, 108, .45);
   --warn: #c98a12;
   --warn-line: rgba(201, 138, 18, .55);
+  --cmd-arg-1: #5eead4;
+  --cmd-arg-2: #fde047;
+  --cmd-arg-3: #86efac;
+  --cmd-arg-4: #f0abfc;
+  --cmd-arg-5: #fdba74;
   /* 深色实色是提亮版，soft 必须跟着换，否则软底与文字不同色相 */
   --danger-soft: rgba(247, 106, 106, .14);
   --ok-soft: rgba(74, 169, 108, .14);
@@ -294,7 +305,7 @@ html[data-theme="dark"] {
 }
 /* ── 高对比度：只提亮文字 / 描边 / 语义色，不改布局与色相 ──────────
    叠加在已解析的明暗主题上（data-theme 始终是 light 或 dark）。 */
-html[data-theme="light"][data-contrast="high"] { --text-dim: #33383d; --text-mute: #454b51; --border-subtle: rgba(0, 0, 0, .10); --border: rgba(0, 0, 0, .26); --border-strong: rgba(0, 0, 0, .44); --bg-hover: #edf0f3; --bg-active: #e1e6ec; --accent: #1d4ed8; --accent-hover: #2f5fe0; --danger: #a61b1b; --ok: #1f6b3d; --warn: #7a4f05; }
+html[data-theme="light"][data-contrast="high"] { --text-dim: #33383d; --text-mute: #454b51; --border-subtle: rgba(0, 0, 0, .10); --border: rgba(0, 0, 0, .26); --border-strong: rgba(0, 0, 0, .44); --bg-hover: #edf0f3; --bg-active: #e1e6ec; --accent: #1d4ed8; --accent-hover: #2f5fe0; --danger: #a61b1b; --ok: #1f6b3d; --warn: #7a4f05; --cmd-arg-1: #075a5f; --cmd-arg-2: #5e3f00; --cmd-arg-3: #1f6b3d; --cmd-arg-4: #4c1d95; --cmd-arg-5: #7c3a00; }
 html[data-theme="dark"][data-contrast="high"] {
   --text-dim: #e7e9ee;
   --text-mute: #d5d8dd;
@@ -309,4 +320,9 @@ html[data-theme="dark"][data-contrast="high"] {
   --danger: #ff9a9a;
   --ok: #7ed09a;
   --warn: #e0b04a;
+  --cmd-arg-1: #8df7e8;
+  --cmd-arg-2: #fef08a;
+  --cmd-arg-3: #a7f3bd;
+  --cmd-arg-4: #f5c2fd;
+  --cmd-arg-5: #fed7aa;
 }

@@ -167,6 +167,23 @@ async function main(): Promise<void> {
     && matches.some((m) => m["id"] === firstId && m["score"] === 6)
     && String(tr["hint"]).includes(`（id: ${firstId}）`), JSON.stringify(tr));
 
+  // ---- 组合指令 /skill <id|名称> [补充说明] ----
+  const trSkillId = await post(base, { op: "trigger", text: `/skill ${firstId} 帮我确认目标` });
+  const trSkillM = (trSkillId["matches"] as Dict[]) ?? [];
+  check("组合指令按 id 显式命中", trSkillId["ok"] === true
+    && String(trSkillId["hint"]).includes(`skill_read(id="${firstId}")`)
+    && String(trSkillId["hint"]).includes("帮我确认目标")
+    && trSkillM.length === 1 && trSkillM[0]?.["id"] === firstId && trSkillM[0]?.["score"] === 100,
+  JSON.stringify(trSkillId));
+  const trSkillName = await post(base, { op: "trigger", text: "/skill 我的技能 补充说明" });
+  check("组合指令按名称显式命中", trSkillName["ok"] === true
+    && String(trSkillName["hint"]).includes(`skill_read(id="${firstId}")`)
+    && String(trSkillName["hint"]).includes("补充说明"), JSON.stringify(trSkillName));
+  const trSkillBad = await post(base, { op: "trigger", text: "/skill no-such-skill 内容" });
+  check("组合指令未知 Skill 不伪造命中", trSkillBad["ok"] === true
+    && !String(trSkillBad["hint"]).includes("用户明确要求使用 Skill")
+    && ((trSkillBad["matches"] as unknown[]) ?? []).length === 0, JSON.stringify(trSkillBad));
+
   // ---- 导出 / 导入 zip ----
   const ex = await post(base, { op: "export", id: firstId });
   const b64 = String(ex["data"] ?? "");

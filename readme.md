@@ -25,7 +25,9 @@
 - **Electron 自启动与窗口修复**：Electron 主进程直接启动 TS 后端 + 网关，删除旧 Python 入口 `main.py` / `gm.py`，终端客户端改为 Bun 版 `gm.js`；修复启动后“伪最大化”与最大化要点两次：窗口状态归一化（拦截接近工作区的异常还原尺寸）、先 show 后 maximize 并核对真实铺满、顶栏图标主动查询最大化状态、标题栏按钮不再等 `/api/state`（窗口可见后约 15ms 即可点）、最大化/还原事件与托盘恢复补齐；真实应用完整生命周期测试 19/19 通过。
 - **TL;DR 后台 AI 摘要与渲染**：回答落库后发起独立轻量摘要请求，不修改主对话消息 / 历史 / 缓存命中；摘要保留 Markdown 与 KaTeX 公式并直接渲染，不再把正文截一段当摘要；正文截取兜底已移除，回答完成后由 `tldr` 事件异步刷新。
 - **首屏显示修复**：移除 `boot-has-msg` 隐藏静态首页的逻辑，脚本与 `/api/state` 加载期间直接显示真实首页，消除启动中央空白。
-- **版本与测试基线**：版本单一源升至 3.10.0；`tsc`（含未使用检查）0 error；`speech_polish.test.ts` 26/26、`stt-api.ts` 1/1；`check_web_syntax.mjs` 124 文件、`check_ui_tokens.mjs` 48 项通过；窗口生命周期测试 19/19。
+- **输入框补全与语法分色**：`/` 开头时启用灰色内联后缀预览，`Tab` 补全当前 token、`Tab` / `Shift+Tab` 在候选间循环替换（蓝色选中），`↑ / ↓` 移动候选并滚动跟随，`Esc` 关闭；补全候选不由 `Enter` 选择，指令与历史两种语境下 `Enter` 都指向发送 / 执行当前输入；指令名 / 参数按角色分色、未知指令与未知 Skill 实时标红并在提示行警告；`/skill` 与 `/deep trae` 子模式均支持，IME 组词时暂停覆盖层；普通文本命中发送历史时同样显示灰色后缀与历史候选（上限 20 条、列表可滚动），`Tab` / 鼠标点击 / `↑ ↓` 选择补全；`#` 引用菜单行为保持不变。
+- **指令系统（12 条）与 `/skill` 组合指令**：新增 `/skill <skill-id 或名称> [补充说明]` 覆盖全部启用 Skill（输入 `/skill ` 弹出补全；后端按 id / 名称锁定并要求先读取正文）；原 `/trae` 合并进 `/deep`（`/deep trae 内容` / `/deep --trae 内容` 走 Trae 激进扩写，旧 `/trae 内容` 静默兼容）；新增 `/help` 直接打开设置里的「帮助」（功能说明）页，功能说明定位为用户层面解释一切功能的说明书。
+- **版本与测试基线**：版本单一源升至 3.10.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` 914 pass / 0 fail（134 个文件）；`speech_polish.test.ts` 26/26、`stt-api.ts` 1/1、`skills-api.ts` 1/1；`check_web_syntax.mjs` 124 文件、`check_ui_tokens.mjs` 48 项通过；窗口生命周期测试 19/19；输入框 Tab 补全交互测试 22/22、历史补全统一交互测试 18/18、Enter 行为测试 18/18、`/help` 指令测试 9/9。
 
 **3.9.9 主要变化（2026-12-21）**
 
@@ -376,7 +378,7 @@ python -m venv .venv
 | 提问标记 | 给关键提问起名，Solo 模式右侧出现悬浮按钮，一键跳回；右键改名 / 删除；时间较久的标记改名不再依赖消息是否已分页加载 |
 | 长会话浏览 | 跳转到很早的消息时只渲染目标附近一页，剩余部分用底部「↓ 显示后续 N 条」按页追加，避免一次建上千行 DOM；左侧「对话记录」悬停展开最近提问，窄屏（≤900px）改为输入区上方的贴底抽屉，带常驻关闭按钮，点面板外或 `Esc` 也能收起；消息未补载到最前面时不显示序号，标题改为「最近 N 条」，避免编号随加载变化 |
 | 旁注提问 | 流式输出时划选一段文字就地提问，走独立接口，不写会话、不打断主对话 |
-| 输入框增强 | `/` 指令（AI：`/polish` 轻改 `/deep` 深度具体化 `/trae` Trae 扩写 `/translate [目标语言] 文本`；会话与视图：`/clear` 清空当前会话对话（危险确认）`/new` 新建会话 `/compact` 压缩历史 `/continue` 像普通消息一样发送「Continue」`/kb` 知识库 `/settings` 设置 `/theme` 主题）、`#` 引用当前文件 / 选区 / 终端 / Git / 诊断 / 规则 / 文件夹 / 沙箱文件 / 知识库 / 笔记 / 记忆 / 历史对话与 `#web`、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化；指令支持「指令 + 内容」按 Enter 直接执行，轻改成功后可在提示行「撤销」，识别到缺口时可直接转深度具体化 |
+| 输入框增强 | `/` 指令（AI：`/polish` 轻改 `/deep [trae]` 深度具体化（trae 为激进扩写）`/translate [目标语言] 文本`；Skill：`/skill <skill-id 或名称> [补充说明]`；会话与视图：`/clear` 清空当前会话对话（危险确认）`/new` 新建会话 `/compact` 压缩历史 `/continue` 像普通消息一样发送「Continue」`/kb` 知识库 `/settings` 设置 `/help` 功能说明 `/theme` 主题）、`#` 引用当前文件 / 选区 / 终端 / Git / 诊断 / 规则 / 文件夹 / 沙箱文件 / 知识库 / 笔记 / 记忆 / 历史对话与 `#web`、历史补全、`↑`/`↓` 输入历史回溯、`Ctrl/⌘+Enter` 发送、`Ctrl/⌘+I` 轻改、`Ctrl/⌘+Shift+I` 深度具体化；指令支持「指令 + 内容」按 Enter 直接执行，轻改成功后可在提示行「撤销」，识别到缺口时可直接转深度具体化 |
 | AI 深度优化 | 主按钮仍是轻改（保留原话）；小箭头选择「深度具体化」后按输入结构自适应扩写：分点进分点出；单段输入拆成 3–5 个语义段（目标 / 范围 / 交付物 / 约束 / 验收），五问任务单五问各占一行，不再压成一整段；研究 / 方案 / 代码类补对应维度、执行链路、交付物与验收；泛化输入先澄清，不硬扩写。深度具体化强制走主聊天模型，带入当前沙箱与 `#` 引用（只传定位/短节选），预览里可切换五问任务单、标出假设与待确认项，确认后再应用；显示结构 / 信息层级类需求改用 8 段任务单（任务 / 对象 / 诊断 / 方案 / 步骤 / 验收 / 边界 / 风险），对象不明先待确认 |
 | 附件 | 回形针 / `Ctrl+V` / 拖入窗口；单次不限数量；长文本粘贴收成轻量文本块；支持 txt / md / tex / csv / json / yaml / 代码 / docx / xlsx / pdf |
 | 联网搜索 | 默认开启，可在输入区「能力」浮层一键关闭；自动判断是否需要联网，过程可见，完成后列出来源并标注 `[1] [2]`；`#web 问题` 强制联网，`#web <URL> 问题` 直接读页 |
@@ -944,7 +946,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 542 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 140 文件 / 约 9.0 万行。（规模为 2026-12-21 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `notes.js` 约 3.6k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 882 pass / 0 fail（132 个文件）；集成冒烟 32/32，全量 86 个脚本中的 `chat-compress` 已验证通过（1/1，发布前仍以全量重跑为准）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 914 pass / 0 fail（134 个文件）；集成冒烟 32/32，全量 86 个脚本中的 `chat-compress` 已验证通过（1/1，发布前仍以全量重跑为准）；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -1058,8 +1060,8 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 882 项通过（含 `tsc` 未使用检查 0 错误） |
-| TS 单测 | `cd ts; bun test` | 882 pass / 0 fail（132 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 914 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 914 pass / 0 fail（134 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
 | Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 124 个自有 JS 语法通过（排除 vendor） |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
@@ -1211,8 +1213,10 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 **TL;DR、首屏与测试**
 
 - TL;DR：回答落库并发出 `done` 后由 `domain/chat/tldr.ts` 发起独立轻量摘要请求（`max_tokens:600`、关闭 thinking、优先轻量模型、失败静默）；写入 `run_meta.tldr` + `tldr_source:"ai"` 并通过 `eventsBus` 推送 `tldr`；前端 `auto.js` / `chat.js` 渲染 Markdown+KaTeX；无显式摘要时不再用回答前几块截取兜底；不动主对话 messages / system / 历史，不影响缓存命中。
+- 指令系统：新增 Skill 组合指令 `/skill <skill-id 或名称> [补充说明]`；并把原 `/trae` 合并进 `/deep`（`/deep trae 内容` 或 `/deep --trae 内容` 走 Trae 激进扩写，旧 `/trae 内容` 保留静默别名兼容）；新增 `/help` 直接打开设置 → 帮助（功能说明），共 12 条顶层指令；输入 `/skill ` 会弹出全部启用中的 Skill 并按前缀补全，Enter 发送后后端按 id / 名称锁定对应 Skill 并要求先读取正文（不再为单个 Skill 堆叠独立指令）；菜单与帮助页同步更新。
+- 输入框指令增强：透明 textarea + 彩色镜像覆盖层实现语法分色（字面量 / 参数轮换 / 未知项标红 / 灰色后缀 / 蓝色选中），`/` 开头时启用；`Tab` 补全与 `Shift+Tab` 反向、已补全时循环替换候选、`↑ / ↓` 同步移动与滚动跟随、`Esc` 关闭、任意键折叠选中到末尾；新增 `--cmd-arg-1..5` 主题令牌并覆盖浅色 / 深色 / 高对比；`/skill` 与 `/deep trae` 子模式支持补全；IME 组词时暂停覆盖层；帮助页与项目说明书同步说明；方案原型位于 `command-tab-demo/command-tab-demo.html`。历史补全与指令系统统一交互：普通文本命中发送历史时同样启用灰色内联后缀与覆盖层（历史候选上限提至 20 条并支持方向键滚动跟随），`Tab` / 鼠标点击补全；`Enter` 在指令与历史两种语境下都不再用于选择补全候选，而是发送 / 执行当前输入（补全统一交给 `Tab` / 鼠标点击），`#` 引用菜单行为保持不变。
 - 首屏：移除 `html.boot-has-msg #empty` 隐藏与对应注入，脚本与 `/api/state` 加载期间直接显示真实首页，消除启动中央空白。
-- 版本与基线：版本单一源 3.10.0（`version.json`、Electron `package.json` / `package-lock.json`、TS / Python 兜底常量、`architecture.html`、README）；`tsc` 0 error；`speech_polish.test.ts` 26/26；`stt-api.ts` 1/1；Web JS 语法 124 文件；UI 令牌 / 对比度 / 触控 48 项；窗口生命周期测试 19/19。
+- 版本与基线：版本单一源 3.10.0（`version.json`、Electron `package.json` / `package-lock.json`、TS / Python 兜底常量、`architecture.html`、README）；`tsc` 0 error；`bun test tests/unit` 914 pass / 0 fail（134 个文件）；`speech_polish.test.ts` 26/26；`stt-api.ts` 1/1；`skills-api.ts` 1/1；Web JS 语法 124 文件；UI 令牌 / 对比度 / 触控 48 项；窗口生命周期测试 19/19；输入框补全 / 历史 / Enter / `/help` 交互测试 22/22、18/18、18/18、9/9。
 
 ### 3.9.9（2026-12-21）
 

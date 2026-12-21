@@ -367,8 +367,36 @@ export function readReference(sid: unknown, name: unknown, limit = REF_LIMIT): s
   }
   return text;
 }
+/** 解析组合指令 `/skill <skill-id 或名称> [补充说明]`；不匹配或找不到启用中的 Skill 返回 null。 */
+export function parseSkillCommand(text: unknown): { id: string; name: string; rest: string } | null {
+  const s = String(text ?? "").trimStart();
+  const m = /^\/skill[ \t]+([\s\S]*)$/.exec(s);
+  if (!m) return null;
+  const raw = (m[1] || "").trim();
+  if (!raw) return null;
+  const low = raw.toLowerCase();
+  const items = allSkills();
+  // id 优先（不含空格，按边界匹配），其次按名称（兼容带空格的名称）
+  for (const it of items) {
+    const idLow = it.id.toLowerCase();
+    if (low === idLow || low.startsWith(idLow + " ") || low.startsWith(idLow + "\n")) {
+      return { id: it.id, name: it.name, rest: raw.slice(it.id.length).trim() };
+    }
+  }
+  const sorted = [...items].sort((a, b) => b.name.length - a.name.length);
+  for (const it of sorted) {
+    const nameLow = it.name.toLowerCase();
+    if (low === nameLow || low.startsWith(nameLow + " ") || low.startsWith(nameLow + "\n")) {
+      return { id: it.id, name: it.name, rest: raw.slice(it.name.length).trim() };
+    }
+  }
+  return null;
+}
+
 /** 本轮可能相关的 Skill（只提示，不改变工具目录）。 */
 export function triggerMatches(text: unknown, limit = 3): Array<[string, string, number]> {
+  const explicit = parseSkillCommand(text);
+  if (explicit) return [[explicit.id, explicit.name, 100]];
   const low = String(text ?? "").toLowerCase();
   if (!low.trim()) return [];
   const qTokens = new Set(textmatchTokens(low, 64));
@@ -389,6 +417,12 @@ export function triggerMatches(text: unknown, limit = 3): Array<[string, string,
   return out.slice(0, limit).map(([score, sid, name]) => [sid, name, score]);
 }
 export function triggerHint(text: unknown, limit = 2): string {
+  const explicit = parseSkillCommand(text);
+  if (explicit) {
+    return `【用户明确要求使用 Skill：${explicit.name}（id: ${explicit.id}）】`
+      + `必须先调用 skill_read(id="${explicit.id}") 读取完整步骤，再严格按步骤回答，不要凭描述猜测。`
+      + (explicit.rest ? `用户补充说明：${explicit.rest}` : "用户没有额外说明，请围绕当前对话的目标与上下文执行。");
+  }
   const hits = triggerMatches(text, limit);
   if (!hits.length) return "";
   const names = hits.map(([sid, name]) => `${name}（id: ${sid}）`).join("、");

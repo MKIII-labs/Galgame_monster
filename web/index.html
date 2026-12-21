@@ -1371,9 +1371,12 @@
       <div id="compose-preview" class="compose-preview hidden" role="region" aria-label="AI 优化预览"></div>
       <div class="composer-box">
         <div id="composer-pop" class="composer-pop hidden" role="listbox" aria-label="输入建议"></div>
-        <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）"
-                  role="combobox" aria-expanded="false" aria-autocomplete="list"
-                  aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+        <div class="composer-input-wrap">
+          <pre id="input-mirror" class="composer-input-mirror" aria-hidden="true"></pre>
+          <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）"
+                    role="combobox" aria-expanded="false" aria-autocomplete="list"
+                    aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+        </div>
         <button id="btn-clear-input" class="composer-clear hidden" type="button" title="清空输入" aria-label="清空输入">✕</button>
         <div class="composer-toolbar">
           <div class="toolbar-left">
@@ -2544,13 +2547,15 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="输入框 指令 斜杠 / polish deep trae translate clear new compact continue kb settings theme 继续 续上 断网 余额不足 暂停 引用 附件 上传 粘贴 #web 轻改 翻译">
+        <details class="help-sec" data-search="输入框 指令 斜杠 / polish deep trae translate clear new compact continue kb settings help theme 帮助 功能说明 手册 继续 续上 断网 余额不足 暂停 引用 附件 上传 粘贴 #web 轻改 翻译 tab 补全 灰后缀 预览 语法分色 高亮 候选 循环 错误 ime">
           <summary>输入框：/ 指令、# 引用与附件</summary>
           <div class="help-body">
             <ul>
-              <li><strong>/ 指令</strong>：只认输入框开头的命令名。输入 <code>/</code> 会弹出 11 条指令：<code>/polish</code> <code>/deep</code> <code>/trae</code> <code>/translate</code> <code>/clear</code> <code>/new</code> <code>/compact</code> <code>/continue</code> <code>/kb</code> <code>/settings</code> <code>/theme</code>。命令名后写空格和内容，按 Enter 执行指令本身，不会把整段当普通消息发给模型。</li>
-              <li><strong>AI 指令</strong>：<code>/polish 内容</code> = 轻改（保留原话，补指代与产出，直接替换可撤销）；<code>/deep 内容</code> = 深度具体化（先预览再应用）；<code>/trae 内容</code> = Trae 激进扩写（预览确认）；<code>/translate [目标语言] 文本</code> = 翻译，不写语言默认英文。从菜单选 AI 指令时只插入 <code>/指令 </code> 模板，接着写正文再回车。</li>
-              <li><strong>本地指令</strong>：选中或回车立即执行并清空输入。<code>/clear</code> 清空当前会话对话（保留会话条目和标题），会弹危险确认框，生成中 / 空会话 / 带参数不执行；<code>/new</code> 新建空白会话（发第一条消息才落库）；<code>/compact</code> 压缩较早历史；<code>/continue</code> 像普通消息一样发送一条「Continue」，让 AI 接着当前上下文完成任务（断网、余额不足、手动暂停后都适用，正常对话也可以用它继续）；<code>/kb</code> 打开知识库；<code>/settings</code> 打开设置；<code>/theme</code> 切换主题。</li>
+              <li><strong>/ 指令</strong>：只认输入框开头的命令名。输入 <code>/</code> 会弹出 12 条指令：<code>/polish</code> <code>/deep</code> <code>/translate</code> <code>/skill</code> <code>/clear</code> <code>/new</code> <code>/compact</code> <code>/continue</code> <code>/kb</code> <code>/settings</code> <code>/help</code> <code>/theme</code>。命令名后写空格和内容，按 Enter 执行指令本身，不会把整段当普通消息发给模型。</li>
+              <li><strong>AI 指令</strong>：<code>/polish 内容</code> = 轻改（保留原话，补指代与产出，直接替换可撤销）；<code>/deep 内容</code> = 深度具体化（先预览再应用）；<code>/deep trae 内容</code>（或 <code>/deep --trae 内容</code>）= Trae 激进扩写（预览确认；旧 <code>/trae 内容</code> 仍兼容）；<code>/translate [目标语言] 文本</code> = 翻译，不写语言默认英文。从菜单选 AI 指令时只插入 <code>/指令 </code> 模板，接着写正文再回车。</li>
+              <li><strong>Skill 组合指令</strong>：<code>/skill &lt;skill-id 或名称&gt; [补充说明]</code>，覆盖全部启用中的 Skill（如 <code>/skill in-your-own-words 我想做的目标</code>）。输入 <code>/skill </code> 会弹出 Skill 列表并按前缀补全，选中后接着写补充说明再回车；只输入 <code>/skill &lt;skill&gt;</code> 也可直接调用，补充说明可省略。后端会显式锁定该 Skill 并要求先读取正文。</li>
+              <li><strong>Tab 补全与语法分色</strong>：输入以 <code>/</code> 开头时启用指令语法增强；普通文本命中发送历史时也会出现历史候选（<code>#</code> 引用菜单不受影响）。候选弹出时输入框用灰色后缀预览补全内容：按 <kbd>Tab</kbd> 或鼠标点击补全；指令 / Skill 已补全时继续按 <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 在候选间循环替换（补全片段显示为蓝色选中），<kbd>↑</kbd> / <kbd>↓</kbd> 移动候选并同步灰色后缀，列表自动滚动跟随选中项；按 <kbd>Esc</kbd> 关闭。补全候选不由 <kbd>Enter</kbd> 选择：指令与历史两种语境下 <kbd>Enter</kbd> 都指向发送 / 执行当前输入；蓝色选中态下按其它键会先把光标折叠到片段末尾再正常输入。指令名与参数按角色分色，未知指令或未知 Skill 实时标红并在提示行警告；输入法组词期间会暂停覆盖层，<code>/skill</code> 与 <code>/deep trae</code> 子模式均支持上述补全。</li>
+              <li><strong>本地指令</strong>：选中或回车立即执行并清空输入。<code>/clear</code> 清空当前会话对话（保留会话条目和标题），会弹危险确认框，生成中 / 空会话 / 带参数不执行；<code>/new</code> 新建空白会话（发第一条消息才落库）；<code>/compact</code> 压缩较早历史；<code>/continue</code> 像普通消息一样发送一条「Continue」，让 AI 接着当前上下文完成任务（断网、余额不足、手动暂停后都适用，正常对话也可以用它继续）；<code>/kb</code> 打开知识库；<code>/settings</code> 打开设置；<code>/help</code> 打开设置里的「帮助」（功能说明），查看用户层面的全部功能说明；<code>/theme</code> 切换主题。</li>
               <li><strong># 引用</strong>：在输入框打 <code>#</code> 可选当前编辑器选区、当前文件、终端最近输出、未提交 Git diff、诊断、AGENTS.md / CLAUDE.md、沙箱文件 / 文件夹、知识库、笔记、记忆、历史对话等；<code>#web 问题</code> 强制本轮联网，<code>#web &lt;URL&gt; 问题</code> 直接抓该页正文；<code># 标题</code> 按 Markdown 标题处理，不弹引用菜单。</li>
               <li><strong>附件</strong>：回形针按钮、Ctrl+V 粘贴或拖入图片 / 文档（PDF、Word、Excel、txt/md/csv 等）；长文本粘贴会收成输入框上方文本块，发送时并入正文。</li>
             </ul>
@@ -2566,7 +2571,7 @@
               <li><strong>深度思考</strong>：打开后模型先推理再回答，更慢更费；强度「低 / 中 / 高 / 最高」直接点选。关着也能正常聊天。</li>
               <li><strong>联网搜索</strong>：默认开启，模型按需搜索最新资料；不需要时可在浮层一键关闭。没配搜索服务会显示「去配置」。也可用输入框 <code>#web</code> 临时强制本轮联网。</li>
               <li><strong>Agent 沙箱</strong>：开关右侧「设置」进入详情，选沙箱目录、清空目录、选写入与命令审批四档。开 / 关开关不会自动清空目录，二者组合决定能不能读、写、跑命令（见「Agent 沙箱：四种状态能做什么」）。</li>
-              <li><strong>优化输入</strong>：「轻改」保留原话补指代与产出，直接替换可撤销；「深度具体化」按输入结构扩写并先给预览，预览里可继续选 Trae 扩写。</li>
+              <li><strong>优化输入</strong>：「轻改」保留原话补指代与产出，直接替换可撤销；「深度具体化」按输入结构扩写并先给预览，预览里可继续选 Trae 扩写，也可直接用 <code>/deep trae 内容</code> 一步进入 Trae 激进扩写。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>联网搜索默认开启、需要最新信息时模型会自己查；不需要时可在浮层关掉，三项全关最省钱。难题开深度思考，要动本机文件才开 Agent 沙箱。</p>
           </div>

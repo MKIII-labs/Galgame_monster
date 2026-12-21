@@ -322,7 +322,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
       <h3>建成后是什么样：八个直观印象</h3>
       <div class="grid cols-2">
         <div class="card"><h4>① 一个窗口，四种工作方式</h4><p class="mini">Solo 对话、IDE 工作区、功能大厅、工作台；左侧还有知识库、笔记、插件、设置等常驻入口。</p></div>
-        <div class="card"><h4>② 输入框就是指挥台</h4><p class="mini">支持 11 条斜杠指令、<code>#</code> 引用文件与资料、拖入附件、AI 轻改与深度具体化；输入 <code>/continue</code> 会直接发送一条英文 <code>Continue</code> 继续任务。</p></div>
+        <div class="card"><h4>② 输入框就是指挥台</h4><p class="mini">支持 12 条斜杠指令（灰色后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全、语法分色与错误标红）、<code>#</code> 引用文件与资料、拖入附件、AI 轻改与深度具体化；输入 <code>/continue</code> 会直接发送一条英文 <code>Continue</code> 继续任务，<code>/help</code> 打开功能说明。</p></div>
         <div class="card"><h4>③ 文件助手会动手，也受约束</h4><p class="mini">在指定文件夹里读、写、搜索、改代码、跑受控命令；写入只允许在文件夹内，危险操作先问你，改动可撤销。</p></div>
         <div class="card"><h4>④ 长任务可中断、可恢复</h4><p class="mini">生成过程可停止、可排队、可重新接管；断网、余额不足或手动暂停后都能接着做；程序重启能恢复“可继续的任务”。</p></div>
         <div class="card"><h4>⑤ 阅读与知识是一条线</h4><p class="mini">PDF / Word / PPT 可在编辑区阅读、按需翻译、查术语、看参考文献、做笔记；笔记、知识库、记忆可通过同一套检索找到。</p></div>
@@ -845,7 +845,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <h4>具体操作</h4>
               <ol>
                 <li><strong>做好输入框基础：</strong>多行自动增高；回形针 / 粘贴 / 拖入图片和文档；长文本粘贴收成上方文本块；支持历史输入回溯和快捷键发送。</li>
-                <li><strong>实现 11 条斜杠指令：</strong>只认输入框最开头的命令名；AI 指令写“命令 + 内容”回车执行，菜单选中只插模板；本地指令立即执行并清空输入。完整清单见附录 B。</li>
+                <li><strong>实现 12 条斜杠指令：</strong>只认输入框最开头的命令名；AI 指令写“命令 + 内容”回车执行，菜单选中只插模板；<code>/deep [trae] 内容</code> 合并原 Trae 激进扩写；Skill 组合指令 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code> 输入后按前缀补全全部启用 Skill，Enter 发送并锁定对应 Skill；本地指令立即执行并清空输入，其中 <code>/help</code> 打开设置 → 帮助（功能说明）。完整清单见附录 B。输入框对 <code>/</code> 开头的指令启用语法增强：灰色内联后缀预览、<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全（蓝色选中）、<kbd>↑</kbd> / <kbd>↓</kbd> 移动候选、<kbd>Esc</kbd> 关闭、任意其它键折叠后输入；指令名 / 参数 / 未知项实时分色，IME 组词时暂停。普通文本命中发送历史时同样显示灰色后缀与历史候选（最多 20 条，列表可滚动）：<kbd>Tab</kbd> / 鼠标点击补全、<kbd>↑</kbd> / <kbd>↓</kbd> 选择并滚动跟随。指令与历史两种语境下补全候选都不由 <kbd>Enter</kbd> 选择，<kbd>Enter</kbd> 始终发送 / 执行当前输入，补全统一交给 <kbd>Tab</kbd> 或鼠标点击。</li>
                 <li><strong>实现 <code>#</code> 引用与 <code>#web</code>：</strong>在输入框打 <code>#</code> 可选当前文件 / 选区 / 终端输出 / 未提交改动 / 诊断问题 / 规则文件 / 沙箱文件与文件夹 / 按问题召回代码 / 知识库 / 笔记 / 记忆 / 历史对话；<code>#web 问题</code> 本轮强制联网，<code>#web &lt;URL&gt; 问题</code> 直接读该页；<code># 标题</code> 当普通标题不弹菜单。</li>
                 <li><strong>做“能力”浮层：</strong>集中放四类控制——深度思考（关 / 低 / 中 / 高 / 最高）、联网搜索开关、Agent 沙箱开关与设置入口、执行策略（自动续跑 / Agent 计划 / Agent 验收）；底部放输入优化。</li>
                 <li><strong>做输入优化：</strong>轻改保留原话、直接替换可撤销；深度具体化先给预览再应用；预览里可切换 Trae 激进扩写；翻译支持指定目标语言，默认英文。</li>
@@ -859,17 +859,17 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <div class="check">
                 <h4>做完后确认</h4>
                 <ul>
-                  <li>输入 <code>/</code> 弹出 11 条指令且分组正确；AI 指令、本地指令、带参数提示都符合附录 B。</li>
+                  <li>输入 <code>/</code> 弹出 12 条指令且分组正确；AI 指令、<code>/deep trae</code> 子模式、<code>/skill</code> 组合指令（补全 + 校验）、本地指令（含 <code>/help</code> 打开功能说明）、带参数提示都符合附录 B；<code>/</code> 输入显示灰色内联后缀，<kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> 循环补全并蓝色选中，未知指令 / Skill 标红并在提示行警告。</li>
                   <li><code>/continue</code> 回车后聊天里出现用户消息 <code>Continue</code> 并触发正常回复。</li>
                   <li><code>#</code> 菜单能插入引用；<code>#web</code> 两种写法生效；打字到输入框中间出现的斜杠不会被误判成指令。</li>
-                  <li>轻改可撤销、深度具体化有预览、Trae 扩写可切换；能力浮层各开关能正确保存并影响下一轮。</li>
+                  <li>轻改可撤销、深度具体化有预览、<code>/deep trae</code> 与预览里的 Trae 扩写可切换；能力浮层各开关能正确保存并影响下一轮。</li>
                   <li>未配置搜索 / 视觉时有明确的设置入口提示，不假装能用。</li>
                 </ul>
               </div>
               <div class="prompt">
                 <button class="copy-btn" type="button">复制</button>
                 <h4>可直接交给开发者的口令</h4>
-                <p>“请把输入框做成主指挥台：实现 11 条斜杠指令（含 /continue 发送英文 Continue、/clear 危险确认）、# 引用与 #web、附件粘贴拖入；增加‘能力’浮层统一控制深度思考、联网、Agent 沙箱与执行策略；补齐输入优化、深度思考参数、搜索配置、轻量模型、本地混合模式与图片识别，并同步帮助说明。”</p>
+                <p>“请把输入框做成主指挥台：实现 12 条斜杠指令（含 /continue 发送英文 Continue、/clear 危险确认、/deep [trae]、/skill 组合指令覆盖全部 Skill、/help 打开功能说明）、# 引用与 #web、附件粘贴拖入；增加‘能力’浮层统一控制深度思考、联网、Agent 沙箱与执行策略；补齐输入优化、深度思考参数、搜索配置、轻量模型、本地混合模式与图片识别，并同步功能说明。”</p>
               </div>
             </aside>
           </div>
@@ -1385,7 +1385,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
           <thead><tr><th style="width:230px">检查项</th><th style="width:190px">本次参考结果</th><th>怎么理解 / 什么时候重跑</th></tr></thead>
           <tbody>
             <tr><td>后台类型检查（严格模式，含未使用检查）</td><td>0 错误</td><td>每次改后台代码必跑快。</td></tr>
-            <tr><td>后台单元测试</td><td>882 项通过 / 0 失败（132 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
+            <tr><td>后台单元测试</td><td>914 项通过 / 0 失败（134 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
             <tr><td>界面脚本语法检查</td><td>124 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
             <tr><td>界面配色 / 对比度 / 触控检查</td><td>48 项对比度 + 触控检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
             <tr><td>浏览器交互实测</td><td>指令、帮助页、设置、多行输入框与项目说明书等关键场景通过，未见脚本异常</td><td>发布前按关键流程重跑；界面冒烟与移动端检查一并执行（本机界面冒烟脚本有 3 项与样例 PDF 缺失、沙箱图片请求相关的环境失败，以当次实跑为准）。</td></tr>
@@ -1499,21 +1499,22 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </table>
       </div>
 
-      <h3 id="commands">B. 输入框指令速查（11 条）</h3>
+      <h3 id="commands">B. 输入框指令速查（12 条）</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th style="width:130px">指令</th><th style="width:150px">类型</th><th>作用与规则</th></tr></thead>
           <tbody>
             <tr><td><code>/polish</code></td><td>AI · 需要内容</td><td>轻改输入：补指代与产出，保留原话；直接替换输入，可撤销。</td></tr>
-            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：先给预览，确认后再应用；预览里可切换更激进扩写。</td></tr>
-            <tr><td><code>/trae</code></td><td>AI · 需要内容</td><td>Trae 激进扩写：输出更完整的需求规格，先预览确认。</td></tr>
+            <tr><td><code>/deep</code></td><td>AI · 需要内容</td><td>深度具体化：写法 <code>/deep [trae] 内容</code>；先给预览，确认后再应用，预览里可切换 Trae 扩写。带 <code>trae</code> / <code>--trae</code> 前缀直接走 Trae 激进扩写（完整规格 + 编号需求清单，先预览确认）；旧 <code>/trae 内容</code> 作为静默别名兼容。</td></tr>
             <tr><td><code>/translate</code></td><td>AI · 需要内容</td><td>翻译：写法 <code>/translate [目标语言] 文本</code>；不写语言默认英文。</td></tr>
+            <tr><td><code>/skill</code></td><td>Skill · 组合指令</td><td>写法 <code>/skill &lt;skill-id 或名称&gt; [补充说明]</code>：输入 <code>/skill </code> 弹出全部启用 Skill 并可按前缀补全；选中后接着写补充说明，或单独调用不带说明。后端按 id / 名称锁定对应 Skill 并要求先 <code>skill_read</code>，覆盖全部 Skill 且不增加单条指令。</td></tr>
             <tr><td><code>/clear</code></td><td>本地 · 无参数</td><td>清空当前会话对话，保留会话条目与标题；弹危险确认框；生成中 / 空会话 / 带参数不执行。</td></tr>
             <tr><td><code>/new</code></td><td>本地 · 无参数</td><td>新建空白会话；发第一条消息时才真正写入会话列表。</td></tr>
             <tr><td><code>/compact</code></td><td>本地 · 无参数</td><td>弹出确认后压缩较早历史；取消不执行。</td></tr>
             <tr><td><code>/continue</code></td><td>本地 · 无参数</td><td>像普通消息一样发送英文 <code>Continue</code>，接着当前上下文完成任务；断网 / 余额不足 / 手动暂停 / 已完成都可用。</td></tr>
             <tr><td><code>/kb</code></td><td>本地 · 无参数</td><td>打开知识库 / 记忆图谱。</td></tr>
             <tr><td><code>/settings</code></td><td>本地 · 无参数</td><td>打开设置。</td></tr>
+            <tr><td><code>/help</code></td><td>本地 · 无参数</td><td>打开设置里的「帮助」（功能说明），查看用户层面的全部功能说明。</td></tr>
             <tr><td><code>/theme</code></td><td>本地 · 无参数</td><td>切换主题：浅色 → 深色 → 跟随系统。</td></tr>
           </tbody>
         </table>
@@ -1569,7 +1570,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         <label><input type="checkbox" data-final="2">会话、设置、笔记、附件重启后仍存在</label>
         <label><input type="checkbox" data-final="3">备份、恢复、配置回滚可用</label>
         <label><input type="checkbox" data-final="4">能配置模型并流式问答、停止、续接</label>
-        <label><input type="checkbox" data-final="5">11 条指令、<code>#</code> 引用、<code>#web</code> 正常</label>
+        <label><input type="checkbox" data-final="5">12 条指令、<code>#</code> 引用、<code>#web</code> 正常</label>
         <label><input type="checkbox" data-final="6"><code>/clear</code> 有危险确认，<code>/continue</code> 发送 Continue</label>
         <label><input type="checkbox" data-final="7">能力浮层各开关生效并可保存</label>
         <label><input type="checkbox" data-final="8">四种 Agent 状态行为与附录 C 一致</label>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" role="img" aria-label="语法分色示例：字面量灰色、参数青色与黄色、错误红色">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#0f1a2e"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="1120" height="410" rx="18" fill="url(#bg)"/>
+  <text x="44" y="46" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="14" letter-spacing="1.5" fill="#93a4bd">示例 3 · 按 token 角色的语法分色</text>
+  <text x="1076" y="46" text-anchor="end" font-family="Cascadia Code, Consolas, monospace" font-size="12" fill="#7aa2ff">STEP 03 / COLORS</text>
+
+  <!-- 合法输入 -->
+  <rect x="44" y="72" width="1032" height="76" rx="14" fill="#16223a" stroke="#26334d" filter="url(#shadow)"/>
+  <text x="76" y="120" font-family="Cascadia Code, Consolas, monospace" font-size="26" fill="#aaaaaa">/skill</text>
+  <text x="192" y="120" font-family="Cascadia Code, Consolas, monospace" font-size="26" fill="#55ffff">in-your-own-words</text>
+  <text x="468" y="120" font-family="Cascadia Code, Consolas, monospace" font-size="26" fill="#ffff55">帮我复述一下这个目标</text>
+  <g font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="13.5" fill="#93a4bd">
+    <text x="76" y="148">字面量灰色　　第 1 参数青色　　第 2 参数黄色　　（后续参数按 GREEN → LIGHT_PURPLE → GOLD 轮换）</text>
+  </g>
+
+  <!-- 错误输入 -->
+  <rect x="44" y="168" width="1032" height="76" rx="14" fill="#16223a" stroke="#26334d"/>
+  <text x="76" y="216" font-family="Cascadia Code, Consolas, monospace" font-size="26" fill="#aaaaaa">/skill</text>
+  <text x="192" y="216" font-family="Cascadia Code, Consolas, monospace" font-size="26" fill="#ff5555">nope</text>
+  <g font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="13.5">
+    <text x="330" y="214" fill="#ff5555">未知 Skill：nope</text>
+    <text x="480" y="214" fill="#93a4bd">· 输入 /skill 查看可用 Skill；错误参数不发送</text>
+  </g>
+  <text x="76" y="240" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12.5" fill="#6f7d96">后续输入立即变红，不需要等到发送失败</text>
+
+  <!-- 用法提示行 -->
+  <rect x="44" y="264" width="1032" height="54" rx="12" fill="#111a2e" stroke="#26334d"/>
+  <text x="68" y="297" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="13.5" fill="#93a4bd">语法提示：</text>
+  <text x="146" y="297" font-family="Cascadia Code, Consolas, monospace" font-size="15" fill="#aaaaaa">/skill</text>
+  <text x="202" y="297" font-family="Cascadia Code, Consolas, monospace" font-size="15" fill="#55ffff">&lt;skill-id 或名称&gt;</text>
+  <text x="364" y="297" font-family="Cascadia Code, Consolas, monospace" font-size="15" fill="#ffff55">[补充说明]</text>
+  <text x="468" y="297" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="13" fill="#6f7d96">完整可解析时语法提示整体变灰，作为“已就绪”信号</text>
+
+  <!-- 图例 -->
+  <g font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12.5" fill="#93a4bd">
+    <rect x="48" y="350" width="14" height="10" rx="2" fill="#aaaaaa"/><text x="68" y="360">GRAY 字面量</text>
+    <rect x="178" y="350" width="14" height="10" rx="2" fill="#55ffff"/><text x="198" y="360">AQUA 参数1</text>
+    <rect x="302" y="350" width="14" height="10" rx="2" fill="#ffff55"/><text x="322" y="360">YELLOW 参数2</text>
+    <rect x="442" y="350" width="14" height="10" rx="2" fill="#55ff55"/><text x="462" y="360">GREEN 参数3</text>
+    <rect x="582" y="350" width="14" height="10" rx="2" fill="#ff55ff"/><text x="602" y="360">LIGHT_PURPLE 参数4</text>
+    <rect x="762" y="350" width="14" height="10" rx="2" fill="#ffaa00"/><text x="782" y="360">GOLD 参数5+</text>
+    <rect x="902" y="350" width="14" height="10" rx="2" fill="#ff5555"/><text x="922" y="360">RED 不可解析</text>
+    <rect x="48" y="376" width="14" height="10" rx="2" fill="#3b82f6" fill-opacity="0.6"/><text x="68" y="386">蓝底：Tab 已选中的补全片段</text>
+    <rect x="300" y="376" width="14" height="10" rx="2" fill="#6f7d96"/><text x="320" y="386">灰字：光标后的后缀预览</text>
+  </g>
+</svg>

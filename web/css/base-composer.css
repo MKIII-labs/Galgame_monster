@@ -219,6 +219,7 @@
 .composer-box.drag-over { border-color: var(--accent); box-shadow: var(--shadow); }
 .composer-box.drag-over::after { content: '松开以添加附件'; position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: var(--bg); opacity: .96; color: var(--accent); font-size: var(--fs-sm); pointer-events: none; }
 #input {
+  display: block;             /* 放进 .composer-input-wrap 后仍块级排版，避免行内基线多出 5px */
   width: 100%;
   border: none; outline: none; resize: none;
   background: transparent; color: var(--text);
@@ -233,6 +234,33 @@
   padding: 2px 30px 6px 0;
 }
 #input::placeholder { color: var(--text-dim); }
+/* `/` 指令语法分色：透明 textarea + 底层彩色镜像（字面量 / 参数 / 错误 / 灰色后缀 / 蓝色选中）
+   两者字体、字号、行高、内边距必须完全一致，否则光标与文字会错位 */
+.composer-input-wrap { position: relative; }
+.composer-input-mirror {
+  display: none;
+  position: absolute; inset: 0;
+  margin: 0; border: 0;
+  pointer-events: none; overflow: hidden;
+  white-space: pre-wrap; word-break: break-word;
+  font-family: var(--font);
+  font-size: var(--fs);
+  line-height: 26px;
+  padding: 2px 30px 6px 0;
+  color: var(--text);
+}
+.composer-box.cmd-color .composer-input-mirror { display: block; }
+.composer-box.cmd-color #input { color: transparent; caret-color: var(--accent); }
+.composer-box.cmd-color #input::selection { background: var(--accent-soft); color: transparent; }
+.composer-input-mirror .cmd-lit { color: var(--text-dim); }
+.composer-input-mirror .cmd-arg-0 { color: var(--cmd-arg-1); }
+.composer-input-mirror .cmd-arg-1 { color: var(--cmd-arg-2); }
+.composer-input-mirror .cmd-arg-2 { color: var(--cmd-arg-3); }
+.composer-input-mirror .cmd-arg-3 { color: var(--cmd-arg-4); }
+.composer-input-mirror .cmd-arg-4 { color: var(--cmd-arg-5); }
+.composer-input-mirror .cmd-err { color: var(--danger); }
+.composer-input-mirror .cmd-ghost { color: var(--text-mute); opacity: .62; }
+.composer-input-mirror .cmd-sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); border-radius: 3px; }
 /* Agent 设置与写入审批：输入区浮层内详情页使用，不再做独立悬浮菜单 */
 .agent-sandbox-row { display: flex; align-items: center; gap: 4px; }
 .agent-sandbox-row #btn-sandbox { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }

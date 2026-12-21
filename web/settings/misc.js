@@ -31,6 +31,8 @@ function autoGrow() {
     el.style.height = next + 'px';
     el._lastH = next;
     syncSendBtn();
+    // `/` 指令语法镜像与输入框共用高度 / 内容；程序化改值（命令执行、撤回、模板）后也要同步
+    if (typeof cmpRenderInputOverlay === 'function') cmpRenderInputOverlay();
   });
 }
 /* ============================================================

@@ -6,11 +6,11 @@
      `/` 指令菜单 / `#` 上下文引用 / 快捷键 /
      焦点管理 / 粘贴优化 / 无障碍（role+aria+纯键盘可达）
    L2（按需触发，走模型，见 improveInput）：
-     AI 优化输入：轻改 / 翻译 / 深度具体化 / Trae 扩写 → POST /api/compose
+     AI 优化输入：轻改 / 翻译 / 深度具体化（含 trae 激进扩写）→ POST /api/compose
    ============================================================ */
 const CMP_HISTORY_KEY = 'composer_history_v1';
 const CMP_HISTORY_MAX = 50;
-const CMP_POP_MAX = 6;
+const CMP_POP_MAX = 20;            // 历史补全候选上限（超出在弹层内滚动）
 const CMP_LONG_TEXT = 5000;        // 超过此字数提示「内容较长」
 // 触屏 / 无精确指针：手机、平板等「主输入是手指」的设备。
 // 只看媒体查询，不用 maxTouchPoints：带触屏的 Windows 笔电也会报触摸点，
@@ -28,23 +28,75 @@ function isTouchUI() {
    - 组顺序按实际使用价值排列：AI 输入优化在前，会话 / 视图在后 */
 const CMP_COMMANDS = [
   { cmd: '/polish',    desc: '轻改输入：补指代与产出，保留原话', kind: 'ai', action: 'polish', group: 'AI', takesText: true, keywords: '润色 轻改 polish ai 优化' },
-  { cmd: '/deep',      desc: '深度具体化：先看预览再应用',       kind: 'ai', action: 'deep', group: 'AI', takesText: true, keywords: '深度 具体化 deep 扩写 预览' },
-  { cmd: '/trae',      desc: 'Trae 扩写：进入预览确认',          kind: 'ai', action: 'trae', group: 'AI', takesText: true, keywords: 'trae 扩写 激进 规格' },
+  { cmd: '/deep',      desc: '深度具体化：/deep [trae] 内容（trae 为激进扩写）', kind: 'ai', action: 'deep', group: 'AI', takesText: true, keywords: '深度 具体化 deep 扩写 预览 trae 激进 规格' },
   { cmd: '/translate', desc: 'AI 翻译：/translate [目标语言] 文本', kind: 'ai', action: 'translate', group: 'AI', takesText: true, keywords: '翻译 translate 语言' },
+  { cmd: '/skill',     desc: '调用 Skill：/skill <skill-id 或名称> [补充说明]', kind: 'skill', action: 'skill', group: 'Skill', keywords: 'skill 技能 调用 复述 术语 in-your-own-words reframe' },
   { cmd: '/clear',     desc: '清空当前会话对话（需确认）',       kind: 'local', action: 'clear', group: '会话', keywords: '清空 对话 清空会话 clear' },
   { cmd: '/new',       desc: '新建空白会话',                     kind: 'local', action: 'new', group: '会话', keywords: '新建 新会话 new' },
   { cmd: '/compact',   desc: '压缩较早的历史对话',               kind: 'local', action: 'compact', group: '会话', keywords: '压缩 上下文 compact' },
   { cmd: '/continue',  desc: '像普通消息一样发送「Continue」', kind: 'local', action: 'continue', group: '会话', keywords: '继续 续上 恢复 断网 余额不足 暂停 英文 continue resume' },
   { cmd: '/kb',        desc: '打开知识库 / 记忆图谱',            kind: 'local', action: 'kb', group: '视图', keywords: '知识库 记忆 kb' },
   { cmd: '/settings',  desc: '打开设置',                         kind: 'local', action: 'settings', group: '视图', keywords: '设置 settings' },
+  { cmd: '/help',      desc: '打开功能说明（设置 → 帮助）',      kind: 'local', action: 'help', group: '视图', keywords: '帮助 说明 功能 手册 文档 使用 指南 help faq' },
   { cmd: '/theme',     desc: '切换浅色 / 深色主题',             kind: 'local', action: 'theme', group: '视图', keywords: '主题 深浅色 theme' },
 ];
 let _popOpen = false;
 let _popItems = [];
 let _popIndex = -1;
+/* `/` 指令输入体验：语法分色镜像 / 灰色后缀 / Tab 循环选中 / IME 组词时暂停 */
+let _cmdCycle = null;      // { start, end, popIndexes: number[], index: number } | null
+let _cmdSel = null;        // Tab 补全后蓝色选中的输入片段 { start, end }
+let _cmdComposing = false; // IME 组词中：暂时退出透明输入框，保证候选框/下划线正常
 let _refNodes = [];        // `#` 引用的数据源之一：当前会话的记忆条目（预加载缓存）
 let _refFiles = [];        // `#` 引用的数据源之二：当前沙箱里的文件（相对路径）
 let _refFilesKey = '';     // 会话 + 沙箱路径；变了才重新拉树，避免每次敲 # 都请求
+/* ---------- `/skill` 组合指令的 Skill 补全数据（所有启用中的 Skill） ---------- */
+let _skillCmdList = [];
+let _skillCmdAt = 0;
+let _skillCmdLoading = null;
+function loadSkillCmdList() {
+  if (_skillCmdLoading) return _skillCmdLoading;
+  if (_skillCmdAt && Date.now() - _skillCmdAt < 30000) return Promise.resolve(_skillCmdList);
+  _skillCmdLoading = Promise.resolve(api('/api/skills', { op: 'list' })).then((r) => {
+    const items = (r && r.ok && Array.isArray(r.items)) ? r.items : [];
+    _skillCmdList = items.filter((it) => it && it.id && it.enabled !== false)
+      .map((it) => ({ id: String(it.id), name: String(it.name || it.id), description: String(it.description || '') }));
+    _skillCmdAt = Date.now();
+    return _skillCmdList;
+  }).catch(() => {
+    _skillCmdList = [];
+    _skillCmdAt = Date.now();
+    return _skillCmdList;
+  }).finally(() => {
+    _skillCmdLoading = null;
+    const inp = cmpInput();
+    if (inp && /^\/skill[ \t]/.test(inp.value)) cmpDetect();   // 数据回来时补渲染
+  });
+  return _skillCmdLoading;
+}
+function cmpFindSkill(token) {
+  const q = String(token || '').trim().toLowerCase();
+  if (!q) return null;
+  return _skillCmdList.find((s) => s.id.toLowerCase() === q || s.name.toLowerCase() === q) || null;
+}
+/** 拆 `/skill` 的参数：优先匹配已知 id / 名称前缀（兼容带空格的名称），其余部分作为补充说明。 */
+function cmpSplitSkillRest(rest) {
+  const raw = String(rest || '').trim();
+  if (!raw) return { token: '', body: '', skill: null };
+  const low = raw.toLowerCase();
+  const sorted = _skillCmdList.slice().sort((a, b) => b.id.length - a.id.length);
+  for (const s of sorted) {
+    for (const key of [s.id, s.name]) {
+      const kl = key.toLowerCase();
+      if (low === kl) return { token: key, body: '', skill: s };
+      if (low.startsWith(kl) && /^\s/.test(raw.slice(key.length))) {
+        return { token: key, body: raw.slice(key.length).trim(), skill: s };
+      }
+    }
+  }
+  const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(raw);
+  return { token: m ? m[1] : '', body: m ? (m[2] || '').trim() : '', skill: null };
+}
 let _refDocs = [];         // `#doc` 的数据源：知识库条目（来自统一知识检索）
 let _refNotes = [];        // `#` 笔记库条目：{ path, title }
 let _refKnowledgeLoading = false;
@@ -424,7 +476,7 @@ function cmpUpdateHint() {
   const cmdHint = cmpCommandHint();
   if (cmdHint) {
     el.textContent = cmdHint;
-    el.classList.toggle('warn', over);
+    el.classList.toggle('warn', over || cmdHint.startsWith('未知') || cmdHint.startsWith('用法：'));
     return;
   }
   // 预检建议优先显示：只在「还对得上当前内容」时有效，避免提示过期内容
@@ -464,15 +516,150 @@ function cmpUpdateClear() {
   if (!btn || !inp) return;
   btn.classList.toggle('hidden', !inp.value);
 }
+/* ---------- `/` 指令语法分色 + 灰色后缀（底层镜像 pre，透明 textarea 在上面） ---------- */
+function cmpCmdTokens(v) {
+  const out = [];
+  const re = /\S+/g;
+  let m;
+  while ((m = re.exec(v))) out.push({ start: m.index, end: m.index + m[0].length, text: m[0] });
+  return out;
+}
+function cmpCmdSkillPrefix(tok) {
+  if (!tok || !_skillCmdList.length) return true;   // 列表未加载时不急着判红
+  const q = tok.toLowerCase();
+  return _skillCmdList.some((s) => s.id.toLowerCase().startsWith(q) || s.name.toLowerCase().startsWith(q));
+}
+function cmpCmdTokenClass(tok, idx, all) {
+  const low = tok.toLowerCase();
+  if (idx === 0) {
+    const exact = CMP_COMMANDS.some((c) => c.cmd === low) || low === '/trae';
+    const prefix = CMP_COMMANDS.some((c) => c.cmd.startsWith(low));
+    return (exact || (prefix && all.length === 1)) ? 'cmd-lit' : 'cmd-err';
+  }
+  const cmd = (all[0] && all[0].text.toLowerCase()) || '';
+  if (cmd === '/skill' && idx === 1) {
+    if (cmpFindSkill(tok) || cmpCmdSkillPrefix(tok)) return 'cmd-arg-0';
+    return 'cmd-err';
+  }
+  if (cmd === '/deep' && idx === 1 && /^(?:trae|--trae)$/i.test(tok)) return 'cmd-arg-0';
+  if (!CMP_COMMANDS.some((c) => c.cmd === cmd) && cmd !== '/trae') return 'cmd-err';
+  return 'cmd-arg-' + ((idx - 1) % 5);
+}
+function cmpCmdGhost() {
+  if (!_popOpen || !_popItems.length || _cmdCycle) return '';
+  const it = _popItems[_popIndex];
+  if (!it || it.kind === 'group') return '';
+  const inp = cmpInput();
+  if (!inp) return '';
+  const v = inp.value;
+  if (it.kind === 'command') {
+    if (v.startsWith('/') && it.cmd.toLowerCase().startsWith(v.toLowerCase())) return it.cmd.slice(v.length);
+    return '';
+  }
+  if (it.kind === 'skill') {
+    const m = /^\/skill[ \t]+([\s\S]*)$/.exec(v);
+    const arg = m ? (m[1] || '') : '';
+    if (!m || /\s/.test(arg)) return '';
+    if (it.id.toLowerCase().startsWith(arg.toLowerCase())) return it.id.slice(arg.length);
+    return '';
+  }
+  if (it.kind === 'deep_mode') {
+    const m = /^\/deep[ \t]+([\s\S]*)$/.exec(v);
+    const arg = m ? (m[1] || '') : '';
+    if (!m || /\s/.test(arg)) return '';
+    if (String(it.label || '').toLowerCase().startsWith(arg.toLowerCase())) return String(it.label).slice(arg.length);
+    return '';
+  }
+  if (it.kind === 'history') {
+    if (!v || it.label === v) return '';
+    if (it.label.toLowerCase().startsWith(v.toLowerCase())) return it.label.slice(v.length);
+    return '';
+  }
+  return '';
+}
+function cmpRenderInputOverlay() {
+  const inp = cmpInput();
+  const box = inp && inp.closest('.composer-box');
+  const mir = $('#input-mirror');
+  if (!inp || !box || !mir) return;
+  const v = inp.value;
+  const isCmd = v.startsWith('/');
+  const ghost = cmpCmdGhost();
+  const active = !_cmdComposing && (isCmd || !!ghost);
+  box.classList.toggle('cmd-color', active);
+  if (!active) {
+    if (mir.innerHTML) mir.innerHTML = '';
+    return;
+  }
+  let html = '';
+  const pushSeg = (start, end, cls) => {
+    if (end <= start) return;
+    if (_cmdSel && _cmdSel.start < end && _cmdSel.end > start) {
+      const a = Math.max(start, _cmdSel.start);
+      const b = Math.min(end, _cmdSel.end);
+      if (start < a) html += '<span class="' + cls + '">' + escapeHtml(v.slice(start, a)) + '</span>';
+      html += '<span class="' + cls + ' cmd-sel">' + escapeHtml(v.slice(a, b)) + '</span>';
+      if (b < end) html += '<span class="' + cls + '">' + escapeHtml(v.slice(b, end)) + '</span>';
+    } else {
+      html += '<span class="' + cls + '">' + escapeHtml(v.slice(start, end)) + '</span>';
+    }
+  };
+  if (isCmd) {
+    const toks = cmpCmdTokens(v);
+    let cur = 0;
+    for (let i = 0; i < toks.length; i += 1) {
+      const t = toks[i];
+      if (t.start > cur) pushSeg(cur, t.start, 'cmd-space');
+      pushSeg(t.start, t.end, cmpCmdTokenClass(t.text, i, toks));
+      cur = t.end;
+    }
+    if (cur < v.length) pushSeg(cur, v.length, 'cmd-space');
+  } else {
+    html += escapeHtml(v);
+  }
+  if (ghost) html += '<span class="cmd-ghost">' + escapeHtml(ghost) + '</span>';
+  if (mir.innerHTML !== html) mir.innerHTML = html;
+}
 /* ---------- 补全面板 ---------- */
 function cmpClosePop() {
   const pop = $('#composer-pop');
   const inp = cmpInput();
   if (!pop || !_popOpen) return;
+  if (_cmdSel && inp) {
+    try { inp.setSelectionRange(_cmdSel.end, _cmdSel.end); } catch (e) { /* 忽略 */ }
+  }
   _popOpen = false; _popItems = []; _popIndex = -1;
+  _cmdCycle = null; _cmdSel = null;
   pop.classList.add('hidden');
   pop.innerHTML = '';
-  if (inp) inp.setAttribute('aria-expanded', 'false');
+  if (inp) {
+    inp.setAttribute('aria-expanded', 'false');
+    inp.removeAttribute('aria-activedescendant');
+  }
+  cmpRenderInputOverlay();
+}
+/** 只更新选中态与滚动位置，不重建 DOM（重建 innerHTML 会把 scrollTop 清零）。 */
+function cmpPaintPopSelection() {
+  const pop = $('#composer-pop');
+  const inp = cmpInput();
+  if (!pop) return;
+  let active = null;
+  pop.querySelectorAll('.cmp-item').forEach((el) => {
+    const on = Number(el.dataset.i) === _popIndex;
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
+    if (on) active = el;
+  });
+  if (inp) {
+    if (active) inp.setAttribute('aria-activedescendant', 'cmp-opt-' + _popIndex);
+    else inp.removeAttribute('aria-activedescendant');
+  }
+  if (!active) return;
+  // 只滚动下拉容器本身：选中项超出可视区时刚好滚到边缘，不带动页面
+  const er = active.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
+  if (er.top < pr.top) pop.scrollTop -= (pr.top - er.top);
+  else if (er.bottom > pr.bottom) pop.scrollTop += (er.bottom - pr.bottom);
 }
 function cmpRenderPop() {
   const pop = $('#composer-pop');
@@ -492,6 +679,8 @@ function cmpRenderPop() {
   pop.querySelectorAll('.cmp-item').forEach((el) => {
     el.onmousedown = (e) => { e.preventDefault(); cmpAccept(Number(el.dataset.i)); };
   });
+  cmpPaintPopSelection();
+  cmpRenderInputOverlay();
 }
 // 给条目列表插入分组标题（同一 group 连续出现时只插一次）
 function cmpWithGroups(items) {
@@ -507,6 +696,9 @@ function cmpWithGroups(items) {
   return out;
 }
 function cmpShow(items) {
+  // 新候选列表 = 新的补全上下文：清掉上一轮的蓝色选中/循环，避免换上下文后错位替换
+  _cmdCycle = null;
+  _cmdSel = null;
   _popItems = items;
   _popIndex = -1;
   for (let i = 0; i < items.length; i++) {
@@ -516,13 +708,102 @@ function cmpShow(items) {
 }
 // 上下键：跳过分组标题，只在可选条目之间移动
 function cmpMove(dir) {
+  if (_cmdCycle) { cmpCmdCycleMove(dir); return; }
   const n = _popItems.length;
   for (let k = 0; k < n; k++) {
     const i = (_popIndex + dir + n) % n;
     _popIndex = i;
     if (_popItems[i] && _popItems[i].kind !== 'group') break;
   }
-  cmpRenderPop();
+  cmpPaintPopSelection();
+  cmpRenderInputOverlay();
+}
+function cmpSelectablePopIndexes() {
+  const out = [];
+  for (let i = 0; i < _popItems.length; i += 1) {
+    if (_popItems[i] && _popItems[i].kind !== 'group') out.push(i);
+  }
+  return out;
+}
+function cmpCmdCycleInsert(it) {
+  if (!it) return '';
+  if (it.kind === 'skill') return it.id;
+  if (it.kind === 'deep_mode') return String(it.label || '');
+  return String(it.cmd || it.insert || it.label || '');
+}
+/** Tab 补全：指令菜单直接把命令写入输入框；Skill / deep 子模式进入蓝色选中循环。 */
+function cmpCmdTabAccept() {
+  const it = _popItems[_popIndex];
+  const inp = cmpInput();
+  if (!it || !inp) return false;
+  if (it.kind === 'command') {
+    const entry = CMP_COMMANDS.find((c) => c.cmd === it.cmd);
+    const needsSpace = !!(entry && (entry.takesText || entry.kind === 'skill'));
+    inp.value = it.cmd + (needsSpace ? ' ' : '');
+    const end = inp.value.length;
+    try { inp.setSelectionRange(end, end); } catch (e) { /* 忽略 */ }
+    _cmdCycle = null; _cmdSel = null;
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    if (needsSpace) cmpDetect(); else cmpClosePop();
+    cmpRenderInputOverlay();
+    try { inp.focus(); } catch (e) { /* 忽略 */ }
+    return true;
+  }
+  if (it.kind !== 'skill' && it.kind !== 'deep_mode') return false;
+  const m = it.kind === 'skill'
+    ? /^\/skill[ \t]+([\s\S]*)$/.exec(inp.value)
+    : /^\/deep[ \t]+([\s\S]*)$/.exec(inp.value);
+  if (!m) return false;
+  const arg = m[1] || '';
+  if (/\s/.test(arg)) return false;
+  const start = inp.value.length - arg.length;
+  const insert = cmpCmdCycleInsert(it);
+  const indexes = cmpSelectablePopIndexes();
+  const pos = Math.max(0, indexes.indexOf(_popIndex));
+  _cmdCycle = { start: start, end: start + insert.length, popIndexes: indexes, index: pos };
+  _cmdSel = { start: start, end: start + insert.length };
+  const tail = inp.value.slice(start + arg.length);
+  inp.value = inp.value.slice(0, start) + insert + tail;
+  try { inp.setSelectionRange(start, start + insert.length); } catch (e) { /* 忽略 */ }
+  autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+  cmpPaintPopSelection();
+  cmpRenderInputOverlay();
+  try { inp.focus(); } catch (e) { /* 忽略 */ }
+  return true;
+}
+/** 已处于蓝色选中态：Tab / Shift+Tab 在候选之间替换当前 token。 */
+function cmpCmdCycleMove(dir) {
+  if (!_cmdCycle) return false;
+  const inp = cmpInput();
+  const n = _cmdCycle.popIndexes.length;
+  if (!inp || !n) return false;
+  _cmdCycle.index = (_cmdCycle.index + dir + n) % n;
+  const pi = _cmdCycle.popIndexes[_cmdCycle.index];
+  const it = _popItems[pi];
+  if (!it) return false;
+  const insert = cmpCmdCycleInsert(it);
+  const tail = inp.value.slice(_cmdCycle.end);
+  inp.value = inp.value.slice(0, _cmdCycle.start) + insert + tail;
+  _cmdCycle.end = _cmdCycle.start + insert.length;
+  _cmdSel = { start: _cmdCycle.start, end: _cmdCycle.end };
+  _popIndex = pi;
+  try { inp.setSelectionRange(_cmdCycle.start, _cmdCycle.end); } catch (e) { /* 忽略 */ }
+  autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+  cmpPaintPopSelection();
+  cmpRenderInputOverlay();
+  return true;
+}
+/** 退出蓝色选中态：折叠光标到片段头 / 尾，保留已补全文本。 */
+function cmpCmdCycleCollapse(where) {
+  if (!_cmdCycle) return;
+  const cyc = _cmdCycle;
+  _cmdCycle = null; _cmdSel = null;
+  const inp = cmpInput();
+  if (inp) {
+    const pos = where === 'start' ? cyc.start : cyc.end;
+    try { inp.setSelectionRange(pos, pos); } catch (e) { /* 忽略 */ }
+  }
+  cmpRenderInputOverlay();
 }
 function cmpAccept(i) {
   if (i < 0 || i >= _popItems.length) return;
@@ -530,11 +811,32 @@ function cmpAccept(i) {
   if (it.kind === 'group') return;
   cmpClosePop();
   if (it.kind === 'command') { cmpRunCommand(it.cmd, it.action, { viaMenu: true }); return; }
+  if (it.kind === 'skill') {
+    const inp = cmpInput();
+    if (!inp) return;
+    const tpl = '/skill ' + it.id + ' ';
+    inp.value = tpl;
+    try { inp.setSelectionRange(tpl.length, tpl.length); } catch (e) { /* 忽略 */ }
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    inp.focus();
+    return;
+  }
+  if (it.kind === 'deep_mode') {
+    const inp = cmpInput();
+    if (!inp) return;
+    const tpl = '/deep ' + String(it.label || 'trae') + ' ';
+    inp.value = tpl;
+    try { inp.setSelectionRange(tpl.length, tpl.length); } catch (e) { /* 忽略 */ }
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    inp.focus();
+    return;
+  }
   if (it.kind === 'ctx') { cmpInsertCtx(it.ref); return; }
   if (it.kind === 'hash') { cmpInsertHash(it.insert || '#web '); return; }
   const inp = cmpInput();                       // history
   if (inp) {
     inp.value = it.label;
+    try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { /* 忽略 */ }
     autoGrow(); cmpUpdateHint(); cmpUpdateClear();
     inp.focus();
   }
@@ -646,6 +948,38 @@ function cmpDropHashQuery() {
 function cmpDetect() {
   const inp = cmpInput();
   if (!inp) return;
+  // `/skill <skill>`：命令后跟 Skill 名称 / id，按住 Minecraft 式补全；已输入空格分隔正文或完整匹配时收起
+  const skillArg = /^\/skill[ \t]+([\s\S]*)$/.exec(inp.value);
+  if (skillArg) {
+    const arg = skillArg[1] || '';
+    if (/\s/.test(arg)) { cmpClosePop(); return; }
+    const q = arg.trim().toLowerCase();
+    if (!_skillCmdList.length) loadSkillCmdList();
+    const exact = _skillCmdList.some((s) => s.id.toLowerCase() === q || s.name.toLowerCase() === q);
+    if (q && exact) { cmpClosePop(); return; }
+    if (_skillCmdList.length) {
+      const items = _skillCmdList.filter((s) => !q
+        || s.id.toLowerCase().startsWith(q) || s.name.toLowerCase().startsWith(q))
+        .slice(0, 20)
+        .map((s) => ({ kind: 'skill', id: s.id, label: s.id, hint: s.name + (s.description ? ' · ' + s.description : '') }));
+      if (items.length) { cmpShow(items); return; }
+    }
+    cmpClosePop();
+    return;
+  }
+  // `/deep <mode>`：补全 `trae` 子模式（激进扩写）；出现正文后收起
+  const deepArg = /^\/deep[ \t]+([\s\S]*)$/.exec(inp.value);
+  if (deepArg) {
+    const arg = deepArg[1] || '';
+    if (/\s/.test(arg)) { cmpClosePop(); return; }
+    const q = arg.toLowerCase();
+    const items = [{ label: 'trae', hint: 'Trae 激进扩写（完整规格 + 编号需求清单）' }]
+      .filter((m) => !q || m.label.startsWith(q))
+      .map((m) => ({ kind: 'deep_mode', label: m.label, insert: m.label, hint: m.hint }));
+    if (items.length) { cmpShow(items); return; }
+    cmpClosePop();
+    return;
+  }
   // `/` 指令：只认输入框最开头正在输入的命令名（不含参数 / 正文）；
   // 一旦出现空格或正文就收起补全面板，由 Enter 直接执行并给出提示。
   if (inp.value.startsWith('/')) {
@@ -711,9 +1045,22 @@ function cmpParseCommandInput(value) {
   const m = /^\/([A-Za-z][A-Za-z0-9-]*)(?=$|\s)([\s\S]*)$/.exec(raw);
   if (!m) return null;
   const cmd = '/' + m[1].toLowerCase();
+  const rest = m[2].replace(/^\s+/, '');
+  // 旧 `/trae` 已整合进 `/deep trae`，保留静默别名避免肌肉记忆报错
+  if (cmd === '/trae') {
+    const deep = CMP_COMMANDS.find((c) => c.cmd === '/deep');
+    if (deep) return { entry: deep, cmd: cmd, rest: 'trae' + (rest ? ' ' + rest : '') };
+  }
   const entry = CMP_COMMANDS.find((c) => c.cmd === cmd);
   if (!entry) return null;
-  return { entry: entry, cmd: cmd, rest: m[2].replace(/^\s+/, '') };
+  return { entry: entry, cmd: cmd, rest: rest };
+}
+/** 深度具体化参数：/deep [trae|--trae] 内容；带 trae 前缀走 Trae 激进扩写。 */
+function cmpParseDeepRest(rest) {
+  const raw = String(rest || '').trim();
+  const m = /^(?:--trae|trae)(?:\s+|$)([\s\S]*)$/i.exec(raw);
+  if (m) return { aggressive: true, body: (m[1] || '').trim() };
+  return { aggressive: false, body: raw };
 }
 /** 翻译参数：/translate [目标语言] 文本；不写语言默认英文。 */
 function cmpParseTranslateRest(rest) {
@@ -729,8 +1076,26 @@ function cmpCommandHint() {
   const inp = cmpInput();
   if (!inp) return '';
   const parsed = cmpParseCommandInput(inp.value);
-  if (!parsed) return '';
+  if (!parsed) {
+    const bad = /^\/([A-Za-z][A-Za-z0-9-]*)(?=\s)/.exec(inp.value);
+    return bad ? '未知指令：/' + bad[1].toLowerCase() + ' · 输入 / 查看可用指令' : '';
+  }
   const e = parsed.entry;
+  if (e.cmd === '/skill') {
+    const parts = cmpSplitSkillRest(parsed.rest);
+    if (!parts.token) return '用法：/skill <skill-id 或名称> [补充说明]';
+    const hit = parts.skill || cmpFindSkill(parts.token);
+    if (hit) return '按 Enter 调用 Skill：' + hit.name + '（' + hit.id + '）';
+    if (_skillCmdList.length) return '未知 Skill：' + parts.token + ' · 输入 /skill 查看可用 Skill';
+    return '按 Enter 调用 Skill：' + parts.token;
+  }
+  if (e.cmd === '/deep') {
+    const d = cmpParseDeepRest(parsed.rest);
+    if (!d.body) return d.aggressive ? '用法：/deep trae 要扩写的内容' : '继续输入内容，按 Enter 执行 /deep';
+    return d.aggressive
+      ? '按 Enter 执行 /deep trae · Trae 激进扩写（先预览）'
+      : '按 Enter 执行 /deep · 深度具体化（先预览）';
+  }
   if (!e.takesText) {
     if (parsed.rest) {
       return e.cmd === '/clear'
@@ -765,6 +1130,38 @@ function cmpRunCommand(cmd, action, opts) {
   const parsed = cmpParseCommandInput(inp.value);
   const rest = (parsed && parsed.entry.cmd === entry.cmd) ? parsed.rest : '';
   const viaMenu = !!(opts && opts.viaMenu);
+  if (entry.kind === 'skill') {
+    // `/skill`：组合指令。菜单选中时先补全成 `/skill ` 并打开 Skill 列表；Enter 时校验并发送。
+    if (!rest) {
+      if (viaMenu) {
+        inp.value = '/skill ';
+        try { inp.setSelectionRange(6, 6); } catch (e) { /* 忽略 */ }
+        autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+        loadSkillCmdList();
+        cmpDetect();
+        try { inp.focus(); } catch (e) { /* 忽略 */ }
+        return;
+      }
+      toast('用法：/skill <skill-id 或名称> [补充说明]');
+      return;
+    }
+    const parts = cmpSplitSkillRest(rest);
+    if (!parts.token) { toast('用法：/skill <skill-id 或名称> [补充说明]'); return; }
+    const hit = parts.skill || cmpFindSkill(parts.token);
+    if (!hit && _skillCmdList.length) {
+      toast('没有找到 Skill：' + parts.token, 'error');
+      return;
+    }
+    // 统一用规范 id 发送；保留 /skill 前缀，后端触发时直接锁定对应 Skill
+    const msg = '/skill ' + (hit ? hit.id : parts.token) + (parts.body ? ' ' + parts.body : '');
+    inp.value = msg;
+    try { inp.setSelectionRange(msg.length, msg.length); } catch (e) { /* 忽略 */ }
+    cmpHistoryReset();
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    if (typeof sendMessage === 'function') sendMessage();
+    else toast('当前版本不支持发送消息', 'error');
+    return;
+  }
   if (entry.kind === 'local') {
     // 本地指令不接受参数：/clear 额外防止「/clear 是什么意思」误触发清空
     if (rest) {
@@ -799,6 +1196,10 @@ function cmpRunCommand(cmd, action, opts) {
         if (window.gmOpenSettings) window.gmOpenSettings();
         else if (typeof openModal === 'function') openModal();
         break;
+      case 'help':
+        if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'help' });
+        else if (typeof openModal === 'function') openModal({ tab: 'help' });
+        break;
       case 'theme': { const b = $('#btn-theme'); if (b) b.click(); break; }
       default: break;
     }
@@ -818,6 +1219,27 @@ function cmpRunCommand(cmd, action, opts) {
     autoGrow(); cmpUpdateHint(); cmpUpdateClear();
     try { inp.focus(); } catch (e) { /* 忽略 */ }
     improveInput('translate', t.lang);
+    return;
+  }
+  if (entry.action === 'deep') {
+    const d = cmpParseDeepRest(rest);
+    if (!d.body) {
+      if (d.aggressive) {
+        const tpl = '/deep trae ';
+        inp.value = tpl;
+        try { inp.setSelectionRange(tpl.length, tpl.length); } catch (e) { /* 忽略 */ }
+        autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+        try { inp.focus(); } catch (e) { /* 忽略 */ }
+        return;
+      }
+      if (!rest) { cmpInsertCommandTemplate(entry); return; }
+      toast('用法：/deep [trae] 内容');
+      return;
+    }
+    inp.value = d.body;
+    autoGrow(); cmpUpdateHint(); cmpUpdateClear();
+    try { inp.focus(); } catch (e) { /* 忽略 */ }
+    improveInput(d.aggressive ? 'trae' : 'deep');
     return;
   }
   if (!rest) { cmpInsertCommandTemplate(entry); return; }
@@ -1400,15 +1822,59 @@ function cmpKeydown(e) {
       cmpMove(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
-    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+    if (e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();
+      const it = _popItems[_popIndex];
+      if (it && (it.kind === 'command' || it.kind === 'skill' || it.kind === 'deep_mode')) {
+        if (_cmdCycle) {
+          cmpCmdCycleMove(e.shiftKey ? -1 : 1);
+          return;
+        }
+        if (e.shiftKey) {
+          const idxs = cmpSelectablePopIndexes();
+          if (idxs.length) {
+            _popIndex = idxs[idxs.length - 1];
+            cmpPaintPopSelection();
+            cmpRenderInputOverlay();
+          }
+        }
+        cmpCmdTabAccept();
+        return;
+      }
       cmpAccept(_popIndex);
       return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const cur = _popItems[_popIndex];
+      const completion = cur && (cur.kind === 'command' || cur.kind === 'skill'
+        || cur.kind === 'deep_mode' || cur.kind === 'history');
+      if (completion) {
+        // Enter 始终指向发送 / 执行，不用于选择补全候选（补全交给 Tab）
+        cmpClosePop();
+      } else {
+        e.preventDefault(); e.stopImmediatePropagation();
+        cmpAccept(_popIndex);
+        return;
+      }
     }
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopImmediatePropagation();
       cmpClosePop();
       return;
+    }
+  }
+  // 蓝色选中态下按其它键：先把光标折叠到片段末尾（或按左右键折叠到对应端），再让浏览器走默认行为
+  if (_cmdCycle && !/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      cmpCmdCycleCollapse(e.key === 'ArrowLeft' ? 'start' : 'end');
+      cmpClosePop();
+      return;
+    }
+    if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== 'Escape'
+        && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
+      cmpCmdCycleCollapse('end');
+      cmpClosePop();
     }
   }
   // `/` 指令 + 内容：按 Enter 直接执行指令，而不是把整段当普通消息发给 AI
@@ -1559,9 +2025,24 @@ function initComposer() {
   if (!inp) return;
   inp.addEventListener('input', () => {
     cmpHistoryReset();                 // 手动输入 / 删除：退出历史浏览
+    _cmdCycle = null; _cmdSel = null;  // 内容被手动/程序化改写：退出 Tab 蓝色选中态
     cmpUpdateHint(); cmpUpdateClear(); cmpDetect(); cmpSchedulePrecheck();
+    cmpRenderInputOverlay();
   });
-  inp.addEventListener('click', () => cmpDetect());
+  inp.addEventListener('click', () => {
+    if (_cmdCycle) cmpClosePop();
+    cmpDetect();
+    cmpRenderInputOverlay();
+  });
+  inp.addEventListener('compositionstart', () => {
+    _cmdComposing = true;
+    cmpRenderInputOverlay();
+  });
+  inp.addEventListener('compositionend', () => {
+    _cmdComposing = false;
+    cmpDetect();
+    cmpRenderInputOverlay();
+  });
   inp.addEventListener('keydown', cmpKeydown, true);          // capture 阶段
   inp.addEventListener('paste', cmpPaste);
   inp.addEventListener('blur', () => setTimeout(cmpClosePop, 120));   // 稍延迟，让候选点击先生效
