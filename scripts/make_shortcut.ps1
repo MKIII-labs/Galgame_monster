@@ -1,16 +1,18 @@
 # 生成「一键启动」的桌面快捷方式。
 #
+# 现在启动入口是 Electron 主进程：desktop/main.js 自己拉起 TS 后端 + 迁移网关，
+# 不再需要 pythonw.exe。快捷方式目标直接指向 Electron 可执行文件
+# （发布包里的 Galgame_monster.exe；源码开发时回退 desktop\node_modules 下的 electron.exe）。
+#
 # 为什么不能直接固定 Galgame_monster.bat：
 #   1) Windows 的任务栏固定只对「可执行程序」开放，.bat / .cmd 没有「固定到任务栏」这一项；
 #   2) 那个 .bat 是 start ... 之后立刻退出的，没有常驻窗口；
-#   3) 真正开窗的是 desktop/ 下的 electron.exe（Electron 壳是唯一窗口方式），
-#      任务栏按「AppUserModelID」归组，所以按钮会属于 electron.exe 而不是这个 .bat。
-# 把快捷方式的目标换成 pythonw.exe（exe），固定这一项就没问题了。
+#   3) 真正常驻的是 Electron 主进程，任务栏按「AppUserModelID」归组。
 #
 # 为什么还要写 AppUserModelID：
 #   Windows 10/11 的任务栏按钮图标按 AUMID 去找「同 ID 的快捷方式」的图标，
 #   光在 Electron 里设 BrowserWindow.icon 是不生效的（实测）。
-#   这里写入的 ID 必须和 desktop/main.js、main.py 里的完全一致：
+#   这里写入的 ID 必须和 desktop/main.js 里的兜底一致：
 #       GalgameMonster.Desktop
 #
 # 用法（在项目根目录）：
@@ -19,11 +21,12 @@
 #
 # 注意：快捷方式里存的是绝对路径，项目文件夹移动后请重新生成。
 #      （原来的 .bat 靠 %~dp0 自定位，不受移动影响，两者可以并存。）
+#      旧的 Python 启动入口仍可通过 -Target / -Arguments 指定（main.py 维护开始菜单快捷方式时使用）。
 
 param(
     # 输出目录；默认桌面。传其它目录可生成到别处（例如开始菜单）。
     [string]$OutDir = '',
-    # 与 desktop/main.js、app/win_shortcut.py 保持一致
+    # 与 desktop/main.js 保持一致
     [string]$Aumid = 'GalgameMonster.Desktop',
     # 可选：启动器自动维护开始菜单快捷方式时传入当前解释器 / 参数 / 图标 / 起始位置
     [string]$Target = '',
@@ -38,25 +41,25 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 
 if ($Target) {
-    $py = $Target
+    $exe = $Target
 } else {
-    $py = Join-Path $Root '.venv\Scripts\pythonw.exe'
-    if (-not (Test-Path $py)) {
-        $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue
-        if ($cmd) {
-            $py = $cmd.Source
-        } else {
-            throw '找不到 pythonw.exe（.venv\Scripts 与 PATH 里都没有）。请先按 readme 建好虚拟环境。'
-        }
+    $dist = Join-Path $Root 'desktop\node_modules\electron\dist'
+    $exe = Join-Path $dist 'Galgame_monster.exe'
+    if (-not (Test-Path $exe)) {
+        $exe = Join-Path $dist 'electron.exe'
+    }
+    if (-not (Test-Path $exe)) {
+        throw '找不到 Electron 窗口壳（desktop\node_modules\electron\dist）。请先在 desktop 目录执行 npm install。'
     }
 }
-if (-not (Test-Path $py)) {
-    throw "找不到目标程序：$py"
+if (-not (Test-Path $exe)) {
+    throw "找不到目标程序：$exe"
 }
 
 $main = Join-Path $Root 'main.py'
-if (-not (Test-Path $main)) {
-    throw "找不到 main.py：$main"
+$mainJs = Join-Path $Root 'desktop\main.js'
+if (-not (Test-Path $mainJs)) {
+    throw "找不到 desktop\main.js：$mainJs"
 }
 
 if (-not $OutDir) {
@@ -77,7 +80,14 @@ if (-not $WorkDir) {
     $WorkDir = $Root
 }
 if (-not $Arguments) {
-    $Arguments = '"' + $main + '"'
+    if ($Target) {
+        if (-not (Test-Path $main)) {
+            throw "找不到 main.py：$main"
+        }
+        $Arguments = '"' + $main + '"'
+    } else {
+        $Arguments = '"' + $mainJs + '"'
+    }
 }
 $lnk = Join-Path $OutDir 'Galgame_monster.lnk'
 
@@ -169,10 +179,10 @@ public static class Lnk
 '@
 
 Add-Type -TypeDefinition $src -Language CSharp
-[Lnk]::Create($lnk, $py, $Arguments, $icon, $WorkDir, $Aumid)
+[Lnk]::Create($lnk, $exe, $Arguments, $icon, $WorkDir, $Aumid)
 
 Write-Host "已生成快捷方式：$lnk"
-Write-Host "  目标    ：$py"
+Write-Host "  目标    ：$exe"
 Write-Host "  参数    ：$Arguments"
 Write-Host "  起始位置：$WorkDir"
 Write-Host "  图标    ：$icon"

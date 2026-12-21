@@ -1,10 +1,15 @@
 @echo off
-rem Galgame_monster launcher - starts the app without a console window.
+rem Galgame_monster launcher - Electron main process starts TS backend + gateway.
 rem Self-locating (%~dp0), so it keeps working if the project folder is moved.
 setlocal
 set "ROOT=%~dp0"
-set "PY=%ROOT%runtime\python\pythonw.exe"
-if not exist "%PY%" set "PY=%ROOT%.venv\Scripts\pythonw.exe"
-if not exist "%PY%" set "PY=pythonw.exe"
-start "" /D "%ROOT%" "%PY%" "%ROOT%main.py"
+set "APP=%ROOT%desktop\node_modules\electron\dist\Galgame_monster.exe"
+if not exist "%APP%" set "APP=%ROOT%desktop\node_modules\electron\dist\electron.exe"
+if not exist "%APP%" (
+  echo Electron window shell not found: desktop\node_modules\electron\dist
+  echo Run "npm install" in the desktop directory first.
+  pause
+  exit /b 1
+)
+start "" /D "%ROOT%" "%APP%" "%ROOT%desktop\main.js" %*
 endlocal

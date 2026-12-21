@@ -109,15 +109,25 @@ def read_runtime():
     return "http://127.0.0.1:%d" % port, token
 
 
+def _electron_shell():
+    """Electron 窗口壳可执行文件（发布包只保留改好图标的 Galgame_monster.exe）。"""
+    dist = os.path.join(ROOT, "desktop", "node_modules", "electron", "dist")
+    for name in ("Galgame_monster.exe", "electron.exe"):
+        p = os.path.join(dist, name)
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
 def start_app():
-    """用和快捷方式相同的方式把应用拉起来（不打开控制台窗口）。"""
-    exe = os.path.join(ROOT, ".venv", "Scripts", "pythonw.exe")
-    if not os.path.isfile(exe):
-        exe = sys.executable
+    """用 Electron 启动器把应用拉起来（不打开控制台窗口）。"""
+    exe = _electron_shell()
+    if not exe:
+        raise CliError("找不到 Electron 窗口壳（desktop/node_modules/electron/dist）")
     flags = 0
     if os.name == "nt":
         flags = 0x08000000          # CREATE_NO_WINDOW
-    subprocess.Popen([exe, os.path.join(ROOT, "main.py")],
+    subprocess.Popen([exe, os.path.join(ROOT, "desktop", "main.js")],
                      cwd=ROOT, creationflags=flags,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + 45

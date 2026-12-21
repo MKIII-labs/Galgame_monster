@@ -25,7 +25,7 @@ function keys(root: string = CLASSES): Array<[string, string]> {
 function queryDefault(key: string): string {
   const res = spawnSync("reg", ["query", key, "/ve"], { encoding: "utf8" });
   if (res.status !== 0 || !res.stdout) return "";
-  // 输出形如：    (默认)    REG_SZ    "C:\...\pythonw.exe" "...\main.py" --open "%1"
+  // 输出形如：    (默认)    REG_SZ    "C:\...\Galgame_monster.exe" "...\desktop\main.js" --open "%1"
   const m = /REG_SZ\s+(.+)\r?$/im.exec(res.stdout);
   return m ? m[1].trim() : "";
 }
@@ -42,22 +42,14 @@ export function winContextMenuStatus(root: string = CLASSES): ContextMenuStatus 
   cached.set(root, { at: now, value: out });
   return out;
 }
-function commandFor(python: string, mainPy: string, arg: string): string {
-  return `"${python}" "${mainPy}" --open "${arg}"`;
+function commandFor(exe: string, mainJs: string, arg: string): string {
+  return `"${exe}" "${mainJs}" --open "${arg}"`;
 }
-/** 找解释器：环境变量 → 项目 .venv → PATH（优先 pythonw，不弹黑框）。 */
-function defaultPython(): string {
-  const env = String(process.env.GM_PYTHON ?? "").trim();
-  if (env) return env;
-  for (const cand of [
-    `${ROOT}\\.venv\\Scripts\\pythonw.exe`,
-    `${ROOT}\\.venv\\Scripts\\python.exe`,
-  ]) {
-    if (existsSync(cand)) return cand;
-  }
-  for (const name of ["pythonw.exe", "python.exe", "pythonw", "python"]) {
-    const found = Bun.which(name);
-    if (found) return found;
+/** Electron 窗口壳可执行文件（发布包只保留改好图标的 Galgame_monster.exe）。 */
+function electronShell(): string {
+  for (const name of ["Galgame_monster.exe", "electron.exe"]) {
+    const p = `${ROOT}\\desktop\\node_modules\\electron\\dist\\${name}`;
+    if (existsSync(p)) return p;
   }
   return "";
 }
@@ -72,17 +64,17 @@ function regAdd(key: string, valueName: string, value: string): boolean {
 /** 写入（或覆盖）右键菜单；返回 [ok, 说明]。 */
 export function installContextMenu(icon = "", root: string = CLASSES): [boolean, string] {
   if (process.platform !== "win32") return [false, "仅支持 Windows"];
-  const python = defaultPython();
-  if (!python) return [false, "找不到 Python 解释器"];
-  const mainPy = `${ROOT}\\main.py`;
-  if (!existsSync(mainPy) || !statSync(mainPy).isFile()) {
-    return [false, `找不到 main.py：${mainPy}`];
+  const exe = electronShell();
+  if (!exe) return [false, "找不到 Electron 窗口壳（desktop/node_modules/electron/dist）"];
+  const mainJs = `${ROOT}\\desktop\\main.js`;
+  if (!existsSync(mainJs) || !statSync(mainJs).isFile()) {
+    return [false, `找不到 desktop/main.js：${mainJs}`];
   }
   try {
     for (const [key, arg] of keys(root)) {
       if (!regAdd(key, "MUIVerb", LABEL)) return [false, "写入注册表失败"];
       if (icon && !regAdd(key, "Icon", icon)) return [false, "写入注册表失败"];
-      if (!regAdd(key + "\\command", "", commandFor(python, mainPy, arg))) return [false, "写入注册表失败"];
+      if (!regAdd(key + "\\command", "", commandFor(exe, mainJs, arg))) return [false, "写入注册表失败"];
     }
     cached.delete(root);
     return [true, "已注册"];
