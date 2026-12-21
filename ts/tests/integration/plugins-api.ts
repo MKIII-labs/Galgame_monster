@@ -293,7 +293,7 @@ async function main(): Promise<void> {
       check("写入临时右键菜单", ok === true && msg === "已注册", msg);
       const after = winContextMenuStatus(TEST_ROOT);
       check("临时键已注册", after.installed === true
-        && String(after.command).includes("main.py")
+        && String(after.command).includes("main.js")
         && String(after.command).includes("--open"), JSON.stringify(after));
       const [rok, rmsg] = uninstallContextMenu(TEST_ROOT);
       check("移除临时右键菜单", rok === true && rmsg === "已移除", rmsg);

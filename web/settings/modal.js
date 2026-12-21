@@ -363,8 +363,6 @@ function fillStaticSettings(cfg, profile) {
   setC('reader-auto-eye-care', c.reader_auto_eye_care);
   setC('eye-break-reminder', c.eye_break_reminder);
   setC('speech-polish', c.speech_polish);
-  const sd = $('#speech-denoise');
-  if (sd) { sd.checked = !!c.speech_denoise; sd.onchange = () => toggleDenoise(sd.checked); }
   ['notify-banner', 'notify-sound', 'notify-done', 'notify-ask', 'notify-error'].forEach((id) => setC(id, c[id.replace(/-/g, '_')] !== false));
   setV('notify-volume', cfgVal('notify_volume', 60));
   const refreshNotifyHint = () => {

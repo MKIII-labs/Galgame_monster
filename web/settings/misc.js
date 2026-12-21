@@ -38,13 +38,14 @@ function autoGrow() {
    默认目标是 Solo 主输入框；其它输入框（如大厅弹窗）调用 toggleMic 时
    传入自己的 inputId / btnId / onUI 即可复用同一套录音与识别。
    ============================================================ */
-const STT_CHUNK_MS = 500;      // 每 0.5 秒把新录音发给后端做一次流式识别
+const STT_CHUNK_MS = 250;      // 每 0.25 秒把新录音发给后端做一次流式识别（更细，首字更快）
 const mic = {
-  active: false, busy: false, gen: 0,
+  active: false, busy: false, busyKind: '', gen: 0,
   stream: null, ctx: null, source: null, node: null, sink: null,
   pending: [], sampleRate: 48000, timer: null, pusher: null, startedAt: 0,
   sid: '', prefix: '', text: '', sending: false,
   inputId: '', btnId: '', onUI: null,   // 为空 = Solo 主输入框 / 主麦克风按钮
+  doneTimer: 0,
 };
 // 当前录音要写回的输入框与要改状态的按钮。
 // 指定了 id 但元素已经不在了（弹窗关掉）就返回 null，绝不回落到 Solo 主输入框。
@@ -54,6 +55,46 @@ function micEl() {
 function micBtnEl() {
   return mic.btnId ? document.getElementById(mic.btnId) : $('#btn-mic');
 }
+function clearMicDoneTimer() {
+  if (mic.doneTimer) {
+    clearTimeout(mic.doneTimer);
+    mic.doneTimer = 0;
+  }
+}
+// 语音按钮的视觉状态：idle / recording（声波）/ finishing（收尾旋转）/ polishing（AI 星火）/ done（完成对勾）
+function applyMicBtnState(btn, stateName, secs) {
+  if (!btn) return;
+  if (stateName !== 'done') clearMicDoneTimer();
+  btn.classList.toggle('recording', stateName === 'recording');
+  btn.classList.toggle('stt-finishing', stateName === 'finishing');
+  btn.classList.toggle('stt-polishing', stateName === 'polishing');
+  btn.classList.toggle('stt-done', stateName === 'done');
+  btn.classList.toggle('busy', stateName === 'finishing' || stateName === 'polishing');
+  if (btn.dataset.micState !== stateName) {
+    btn.dataset.micState = stateName;
+    if (stateName === 'recording') {
+      btn.innerHTML = '<span class="mic-wave" aria-hidden="true"><i></i><i></i><i></i></span>';
+    } else {
+      const ico = stateName === 'polishing' ? 'sparkle' : (stateName === 'done' ? 'check' : 'mic');
+      btn.innerHTML = icon(ico);
+    }
+  }
+  btn.title = stateName === 'recording' ? ('录音中 ' + (secs || 0) + 's（点一下停止）')
+    : stateName === 'finishing' ? '正在收尾识别…'
+    : stateName === 'polishing' ? '正在 AI 矫正…'
+    : stateName === 'done' ? '识别完成，可以发送了'
+    : '语音输入：点一下开始，边说边出字；再点一下停止';
+}
+function flashMicDone() {
+  if (mic.onUI) return;
+  const btn = micBtnEl();
+  if (!btn) return;
+  applyMicBtnState(btn, 'done', 0);
+  mic.doneTimer = setTimeout(() => {
+    mic.doneTimer = 0;
+    if (!mic.active && !mic.busy && micBtnEl() === btn) applyMicBtnState(btn, 'idle', 0);
+  }, 1400);
+}
 // 不是 Solo 主输入框时，用宿主自己的按钮绘制逻辑
 function micSetUI(on, secs) {
   if (mic.onUI) {
@@ -62,15 +103,9 @@ function micSetUI(on, secs) {
   }
   const btn = micBtnEl();
   if (!btn) return;
-  btn.classList.toggle('recording', on);
-  // 只在「麦克风 / 录音」状态切换时重写一次图标 —— 每帧重写 innerHTML 会把点击打断
-  const want = on ? 'record' : 'mic';
-  if (btn.dataset.ico !== want) {
-    btn.dataset.ico = want;
-    btn.innerHTML = icon(want);
-  }
-  btn.title = on ? ('录音中 ' + (secs || 0) + 's（点一下停止，随后自动矫正）')
-    : '语音输入：点一下开始，边说边出字；再点一下停止';
+  if (on) applyMicBtnState(btn, 'recording', secs);
+  else if (mic.busy) applyMicBtnState(btn, mic.busyKind === 'polishing' ? 'polishing' : 'finishing', secs);
+  else applyMicBtnState(btn, 'idle', secs);
 }
 function toggleMic(inputId, btnId, onUI) {
   if (mic.busy) return;                 // 启动/停止进行中，忽略连点
@@ -86,28 +121,6 @@ function micStopIf(inputId) {
   if (!mic.active) return null;
   if ((mic.inputId || 'input') !== (inputId || 'input')) return null;
   return micStop();
-}
-// 语音降噪开关（在「设置 → 语音与提醒」）
-function syncDenoisePill() {
-  const c = $('#speech-denoise');
-  if (c) c.checked = !!state.denoise;
-}
-function toggleDenoise(on) {
-  state.denoise = (typeof on === 'boolean') ? on : !state.denoise;
-  syncDenoisePill();
-  // 这一项是「即时生效」：同步草稿与快照，避免它单独把设置页标成未保存
-  if (draftCfg) draftCfg.speech_denoise = state.denoise;
-  if (settingsSnapshot) {
-    try {
-      const snap = JSON.parse(settingsSnapshot);
-      snap.config.speech_denoise = state.denoise;
-      settingsSnapshot = JSON.stringify(snap);
-    } catch (e) { /* 忽略 */ }
-  }
-  updateSettingsDirty();
-  const cfg = Object.assign({}, state.config || {}, { speech_denoise: state.denoise });
-  api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
-  toast(state.denoise ? '已开启语音降噪（嘈杂环境更准）' : '已关闭语音降噪');
 }
 // 把当前识别文本 + 录音前已有文字写回输入框
 function setMicInput() {
@@ -127,8 +140,8 @@ function micAfterWrite(input) {
     input.setSelectionRange(input.value.length, input.value.length);
   } catch (e) { /* 忽略 */ }
 }
-async function sttStart(denoise) {
-  const r = await api('/api/stt/start', { denoise: !!denoise });
+async function sttStart() {
+  const r = await api('/api/stt/start', {});
   if (!r || !r.ok) throw new Error((r && r.error) || '无法开始识别');
   return r.sid;
 }
@@ -210,7 +223,7 @@ async function micStart(opts) {
     mic.sid = ''; mic.text = ''; mic.sending = false;      // sid 稍后拿到（录音先缓冲，不丢）
     mic.prefix = (micEl() ? micEl().value : '').replace(/\s*$/, '');
     hideSttChip();
-    const sidPromise = sttStart(state.denoise);            // 后端并行加载模型
+    const sidPromise = sttStart();            // 后端并行加载模型
     node.onaudioprocess = (e) => {
       mic.pending.push(new Float32Array(e.inputBuffer.getChannelData(0)));   // 复制一份
     };
@@ -231,6 +244,7 @@ async function micStart(opts) {
     mic.busy = false;
     if (!mic.active) {                   // 没起来（无权限 / 不支持）：清掉这次的目标
       mic.inputId = ''; mic.btnId = ''; mic.onUI = null;
+      micSetUI(false, 0);                 // 防止按钮停在旧的完成/录音态
     }
     syncSendBtn();
   }
@@ -238,13 +252,14 @@ async function micStart(opts) {
 async function micStop() {
   if (!mic.active || mic.busy) return;
   mic.busy = true;                       // 覆盖「识别 + 矫正」全程：期间禁用发送、不可重录
+  mic.busyKind = 'finishing';
   const gen = ++mic.gen;                 // 作废所有旧的异步回写
   const onUI = mic.onUI;                 // 宿主自己的按钮绘制（弹窗等）
   const isMain = !mic.inputId;            // 是否是 Solo 主输入框
   mic.active = false;
   clearInterval(mic.timer); mic.timer = null;
   clearInterval(mic.pusher); mic.pusher = null;
-  micSetUI(false, 0);
+  micSetUI(false, 0);                    // 按钮进入收尾旋转态
   try { mic.node.onaudioprocess = null; } catch (e) { /* 忽略 */ }
   try { mic.source.disconnect(); mic.node.disconnect(); mic.sink.disconnect(); } catch (e) { /* 忽略 */ }
   try { mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 忽略 */ }
@@ -255,8 +270,7 @@ async function micStop() {
   mic.sending = false;
   const sid = mic.sid; mic.sid = '';
   const prefix = mic.prefix;
-  const btn = onUI ? null : micBtnEl();
-  if (btn) { btn.classList.add('busy'); btn.title = '正在精修识别结果…'; }
+  let done = false;
   syncSendBtn();                         // 立即禁用发送键
   try {
     let text = '';
@@ -265,7 +279,6 @@ async function micStop() {
       catch (e) { /* 忽略 */ }
     }
     text = mic.text || '';
-    toast('正在精修识别结果…');           // 两遍识别：离线模型对整段重解码
     try { const f = await sttFinish(sid); if (f) text = f; } catch (e) { /* 忽略 */ }
     text = (text || '').trim();
     mic.text = text;
@@ -273,7 +286,8 @@ async function micStop() {
     if (!text) { toast('没听清，请再说一次'); return; }
     // 可选：自动 AI 矫正（此阶段发送键仍禁用，避免「发出去的」与「矫正后的」两段文本并存）
     if (state.config && state.config.speech_polish) {
-      toast('正在 AI 矫正…');
+      mic.busyKind = 'polishing';
+      if (!onUI) micSetUI(false, 0);     // 按钮切到 AI 星火动态态
       try {
         const r = await api('/api/stt/polish', { text: text });
         if (gen === mic.gen && r && r.ok && r.text && r.text !== text) {
@@ -291,11 +305,14 @@ async function micStop() {
       input.focus();
       try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* 忽略 */ }
     }
+    done = true;
   } finally {
-    if (btn) btn.classList.remove('busy');
     mic.busy = false;
+    mic.busyKind = '';
     mic.inputId = ''; mic.btnId = ''; mic.onUI = null;
-    if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } } else micSetUI(false, 0);
+    if (onUI) { try { onUI(false, 0, false); } catch (e) { /* 忽略 */ } }
+    else if (done) flashMicDone();        // 按钮短暂显示完成对勾，提示可以发送
+    else micSetUI(false, 0);
     syncSendBtn();                       // 一切都结束了，按输入内容恢复发送键
   }
 }

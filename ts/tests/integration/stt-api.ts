@@ -16,18 +16,14 @@ const dataDir = resolve(tmpRoot, "data");
 const models = resolve(dataDir, "models");
 mkdirSync(dataDir, { recursive: true });
 
-const offline = join(models, "sherpa-onnx-paraformer-zh-small-2024-03-09");
 const stream = join(models, "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30");
-const final = join(models, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17");
-for (const d of [offline, stream, final]) mkdirSync(d, { recursive: true });
-for (const [d, names] of [
-  [offline, ["tokens.txt", "model.int8.onnx"]],
-  [stream, ["tokens.txt", "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"]],
-  [final, ["tokens.txt", "model.int8.onnx"]],
-] as Array<[string, string[]]>) {
-  for (const n of names) writeFileSync(join(d, n), "");
+const sense = join(models, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17");
+mkdirSync(stream, { recursive: true });
+mkdirSync(sense, { recursive: true });
+for (const n of ["tokens.txt", "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"]) {
+  writeFileSync(join(stream, n), "");
 }
-writeFileSync(join(models, "dpdfnet_baseline.onnx"), "");
+for (const n of ["tokens.txt", "model.int8.onnx"]) writeFileSync(join(sense, n), "");
 
 const configPath = resolve(dataDir, "config.json");
 writeFileSync(configPath, JSON.stringify({}), "utf8");
@@ -127,11 +123,12 @@ async function main(): Promise<void> {
   const status = await get(base, "/api/stt/status");
   const speech = (status["speech"] as Dict) ?? {};
   check("模型状态", status["__status"] === 200 && status["ok"] === true
-    && speech["ready"] === true && speech["offline"] === true
-    && speech["stream"] === true && speech["denoise"] === true
-    && speech["final"] === true
-    && String(speech["model_dir"]).includes("sherpa-onnx-paraformer")
-    && String(speech["stream_dir"]).includes("streaming-zipformer"),
+    && speech["engine"] === "sensevoice" && speech["ready"] === true
+    && speech["stream"] === true && speech["sensevoice"] === true
+    && speech["offline"] === undefined && speech["final"] === undefined
+    && speech["denoise"] === undefined
+    && String(speech["stream_dir"]).includes("streaming-zipformer")
+    && String(speech["sensevoice_dir"]).includes("sense-voice"),
   JSON.stringify(status).slice(0, 400));
 
   const noKey = await post(base, "/api/stt/polish", { text: "  你好  " });
@@ -147,14 +144,8 @@ async function main(): Promise<void> {
     && finishNoSid["error"] === "缺少 sid", JSON.stringify(finishNoSid));
 
   const noAudio = await postRaw(base, "/api/stt", new Uint8Array([0]));
-  check("离线识别没有音频数据", noAudio["__status"] === 400
+  check("整段识别没有音频数据", noAudio["__status"] === 400
     && noAudio["error"] === "没有收到音频数据", JSON.stringify(noAudio));
-
-  rmSync(join(models, "dpdfnet_baseline.onnx"));
-  const noDenoise = await post(base, "/api/stt/start", { denoise: true });
-  check("降噪模型未就绪", noDenoise["__status"] === 400
-    && String(noDenoise["error"]).includes("降噪模型未就绪"), JSON.stringify(noDenoise));
-  writeFileSync(join(models, "dpdfnet_baseline.onnx"), "");
 
   const empty = await post(base, "/api/stt/polish", { text: "   " });
   check("空文本", empty["ok"] === true && empty["text"] === "", JSON.stringify(empty));

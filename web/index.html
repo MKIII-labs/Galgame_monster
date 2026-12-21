@@ -2260,10 +2260,7 @@
           <label class="check-row" data-search="语音 矫正 标点 错别字">
             <input type="checkbox" id="speech-polish"> 语音转写结束后自动做一次 AI 矫正
           </label>
-          <label class="check-row" data-search="降噪 噪声 denoise 嘈杂">
-            <input type="checkbox" id="speech-denoise"> 语音输入降噪（即时生效，嘈杂环境更准）
-          </label>
-          <p class="hint">AI 矫正：识别出的文字会先交给「聊天模型」做最小必要的校对（补标点、纠错别字、去口癖），再填入输入框；可在输入框下方点「撤回原文」恢复未矫正的文本。降噪：先在本机对音频做流式去背景噪声（DPDFNet）再识别，需先运行 <code>scripts/fetch_speech_model.py denoise</code> 下载模型。实时转写 / 两遍精修无需在此配置。详见「帮助 → 语音输入」。</p>
+          <p class="hint">边说边出字；识别出的文字会先交给「聊天模型」做 AI 矫正（补标点、纠错别字、去口癖），再填入输入框；可在输入框下方点「撤回原文」恢复未矫正的文本。识别在本机完成，音频不会上传。详见「帮助 → 语音输入」。</p>
 
           </section>
       <section class="pane hidden" data-pane="keys">
@@ -3257,15 +3254,15 @@
 
         <h4 class="set-group">语音与提醒</h4>
 
-        <details class="help-sec" data-search="语音 输入 识别 转写 降噪 矫正 麦克风 两遍识别">
+        <details class="help-sec" data-search="语音 输入 识别 转写 矫正 麦克风">
           <summary>语音输入</summary>
           <div class="help-body">
             <ul>
-              <li>点「语音输入」后边说边出字，再点一下停止；识别在本机完成，音频不会上传。第一次使用需要先下载语音模型，缺模型时点麦克风会给出提示。</li>
-              <li>设置 →「语音与提醒 → 语音输入」里两个开关：<strong>AI 矫正</strong>（转写结束后交聊天模型做最小必要校对：补标点、改错别字、去口癖，可在输入框下方点「撤回原文」恢复）与<strong>降噪</strong>（先在本机流式去背景噪声再识别，需要先下载 DPDFNet 模型）。实时转写 / 两遍精修是识别档位，无需在这里配置。</li>
+              <li>点「语音输入」后边说边出字，再点一下停止；识别在本机用流式模型完成，音频不会上传。第一次使用需要先下载语音模型，缺模型时点麦克风会给出提示。</li>
+              <li>设置 →「语音与提醒 → 语音输入」里可开启 <strong>AI 矫正</strong>：转写结束后交聊天模型做校对（补标点、改错别字、去口癖），可在输入框下方点「撤回原文」恢复。</li>
               <li>录音和识别期间发送键会变灰，避免把半截内容发出去；校正后的文字可以继续编辑。</li>
             </ul>
-            <p class="help-tip"><strong>什么时候用：</strong>不方便打字或长段口述时用；环境嘈杂先开降噪，重要文字再开 AI 矫正并检查一下。</p>
+            <p class="help-tip"><strong>什么时候用：</strong>不方便打字或长段口述时用；重要文字可开 AI 矫正并检查一下。</p>
           </div>
         </details>
 

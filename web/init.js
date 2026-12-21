@@ -682,9 +682,6 @@ async function init() {
     api('/api/config', { search_enabled: false }).then(() => { state.config.search_enabled = false; });
   }
   syncSearchPill();
-  // 语音降噪（持久化到 config.speech_denoise；开关在「设置 → 语音与提醒」）
-  state.denoise = !!state.config.speech_denoise;
-  syncDenoisePill();
   $('#btn-search').onclick = () => {
     if (!state.searchEnabled && !hasSearchKey()) {
       if (window.uiCap && typeof window.uiCap.openSearchConfig === 'function') window.uiCap.openSearchConfig();

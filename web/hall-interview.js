@@ -1722,7 +1722,7 @@ async function ivCheckSpeech(line, silent) {
       line.textContent = '语音识别已就绪：点麦克风即可作答。';
       line.className = 'iv-hintline ok';
     } else {
-      line.textContent = '语音识别模型未下载：先运行 scripts/fetch_speech_model.py streaming，或直接打字作答。';
+      line.textContent = '语音识别模型未下载：先运行 scripts/fetch_speech_model.py 下载模型，或直接打字作答。';
       line.className = 'iv-hintline warn';
     }
   } catch (e) {
@@ -1853,7 +1853,7 @@ async function ivSubmitAnswer(panel) {
   const s = iv.session;
   if (!s || iv.busy) return;
   if (iv.mic.active) {
-    // 先收麦再读输入框：最后的尾包和精修文本是在收麦之后才写回来的
+    // 先收麦再读输入框：最后的尾包和收尾文本是在收麦之后才写回来的
     await ivMicStop(false);
     if (!iv.session || iv.session !== s) return;
   }
@@ -2043,7 +2043,7 @@ async function ivMicStart(inputId) {
   iv.mic.uiTimer = setInterval(ivMicTick, 500);
   ivPaintMic();
   ivMicTick();
-  api('/api/stt/start', { denoise: false }).then((r) => {
+  api('/api/stt/start', {}).then((r) => {
     if (iv.mic.active && r && r.ok) iv.mic.sid = r.sid;
   }).catch((e) => {
     if (iv.mic.active) { toast(e.message || '无法开始识别', 'error'); ivMicStop(true); }
@@ -2985,7 +2985,7 @@ async function ivRefreshSpeechStatus(el) {
       el.textContent = '语音识别：已就绪（流式模型已加载路径 ' + (sp.stream_dir || '默认目录') + '）';
       el.className = 'iv-set-status ok';
     } else {
-      el.textContent = '语音识别：未就绪。运行 scripts/fetch_speech_model.py streaming 后可语音作答。';
+      el.textContent = '语音识别：未就绪。运行 scripts/fetch_speech_model.py 下载模型后可语音作答。';
       el.className = 'iv-set-status warn';
     }
   } catch (e) {

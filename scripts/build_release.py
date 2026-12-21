@@ -29,10 +29,10 @@ DIST = os.path.join(ROOT, "dist")
 
 INCLUDE_DIRS = ["app", "web", "vendor"]
 INCLUDE_FILES = [
-    "main.py", "gm.py", "gm.cmd", "Galgame_monster.bat",
+    "gm.js", "gm.cmd", "Galgame_monster.bat",
     "app.ico", "app-512.png", "requirements.txt", "version.json", "LICENSE", "readme.md",
 ]
-DESKTOP_FILES = ["main.js", "preload.js", "builtin-browser.js", "package.json"]
+DESKTOP_FILES = ["main.js", "launcher.js", "preload.js", "builtin-browser.js", "package.json"]
 IGNORE_NAMES = {"__pycache__", ".DS_Store", "Thumbs.db", ".pytest_cache"}
 
 
@@ -100,8 +100,8 @@ def copy_resources(dst_root, with_models):
     print("已内置 semantic 模型：resources/models/fastembed")
 
 
-def load_main_module():
-    spec = importlib.util.spec_from_file_location("gm_main_build", os.path.join(ROOT, "main.py"))
+def load_exe_meta():
+    spec = importlib.util.spec_from_file_location("gm_exe_meta", os.path.join(ROOT, "scripts", "exe_meta.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -143,10 +143,10 @@ def build_desktop(dst_root):
         raise SystemExit("找不到 electron.exe / Galgame_monster.exe，无法生成窗口壳")
     custom_dst = os.path.join(dst_dist, "Galgame_monster.exe")
     shutil.copy2(base, custom_dst)
-    gm = load_main_module()
-    gm._patch_exe_metadata(custom_dst, os.path.join(ROOT, "app.ico"))
+    meta = load_exe_meta()
+    meta.patch_exe_metadata(custom_dst, os.path.join(ROOT, "app.ico"))
     with open(custom_dst + ".patched", "w", encoding="utf-8") as f:
-        f.write(str(getattr(gm, "_EXE_PATCH_REV", "")))
+        f.write(str(getattr(meta, "EXE_PATCH_REV", "")))
     print("桌面窗口壳：Galgame_monster.exe + zh-CN/en-US 语言包")
 
 

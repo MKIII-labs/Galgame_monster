@@ -1,6 +1,6 @@
 /**
  * 版本单一源：根目录 version.json 必须与 TS / Electron 壳保持一致。
- * Python 侧（app/store.py、main.py）在 pytest 的 test_version_single_source.py 里校验。
+ * Python 侧（app/store.py）在 pytest 的 test_version_single_source.py 里校验。
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

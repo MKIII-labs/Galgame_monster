@@ -3,11 +3,10 @@
 //
 // 纯 Node 模块（不依赖 electron），既能被 desktop/main.js 直接调用，
 // 也能在 node / bun 下单独测试。这里的文件约定（server.json / app_port.txt /
-// open_request.json / app.log）与旧 main.py 保持一致，CLI 与提醒脚本无需改动。
+// open_request.json / app.log / aumid.txt）供 CLI 与提醒脚本共用。
 const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
-const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
@@ -23,7 +22,7 @@ const AUMID_FILE = path.join(DATA_DIR, 'aumid.txt');
 const LOG_MAX_BYTES = 8 * 1024 * 1024;      // 启动时超过这个大小就把旧日志挪成 app.log.1
 const START_TIMEOUT_MS = 45000;
 
-// 用来判断旧实例是不是在跑旧代码；旧 main.py 用的是 main.py 等，这里换成本进程链路的文件。
+// 用来判断旧实例是不是在跑旧代码。
 const CODE_FILES = [
   'desktop/main.js', 'desktop/launcher.js',
   'ts/apps/server/src/index.ts', 'ts/apps/gateway/src/index.ts',
@@ -355,43 +354,6 @@ async function startTsStack(bindPort, token) {
   return { tsProc: ts.proc, gwProc: gw.proc, tsPort: ts.port, publicPort: gw.port };
 }
 
-function isAlive(pid) {
-  pid = Number(pid);
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  if (pid === process.pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e && e.code === 'EPERM';
-  }
-}
-
-/** 用状态文件里的端口 + token 请求 /api/state，确认那个实例确实是我们的。 */
-function isOurInstance(port, token) {
-  return new Promise((resolve) => {
-    if (!port) { resolve(false); return; }
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      resolve(ok);
-    };
-    const req = http.get({
-      host: '127.0.0.1',
-      port: Number(port),
-      path: '/api/state',
-      timeout: 1000,
-      headers: token ? { 'X-Auth-Token': String(token) } : {},
-    }, (res) => {
-      res.resume();
-      finish(res.statusCode === 200);
-    });
-    req.on('timeout', () => { req.destroy(); finish(false); });
-    req.on('error', () => finish(false));
-  });
-}
-
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -442,30 +404,18 @@ async function watchTick(opts) {
   }
 }
 
-/**
- * 启动整套服务。返回 {ok, url, port, token, alreadyRunning?, message?}。
- * alreadyRunning 表示复用了已有实例（例如旧 main.py 仍在运行的过渡场景），
- * 此时本进程不持有子进程，stop() 不会动它。
- */
+/** 启动整套服务。返回 {ok, url, port, token, message?}。 */
 async function start(opts = {}) {
   shuttingDown = false;
   stopping = false;
   log(`start launcher (electron main process); pid=${process.pid}`);
 
+  // 单实例由 Electron 锁保证；这里清掉上一次异常退出留下的状态文件。
   const st = readState();
-  const oldPid = st ? Number(st.pid || 0) : 0;
-  if (st && oldPid !== process.pid && isAlive(oldPid)) {
-    const port = Number(st.port || 0);
-    if (await isOurInstance(port, st.token)) {
-      log(`already running pid=${oldPid} port=${port}; reuse existing backend`);
-      return {
-        ok: true, alreadyRunning: true,
-        url: `http://127.0.0.1:${port}/`, port, token: String(st.token || ''),
-      };
-    }
-    log(`stale state pid=${oldPid} port=${port}; removing`);
+  if (st) {
+    log(`stale state pid=${st.pid}; removing`);
+    clearState(true);
   }
-  if (st) clearState(true);
   if (shuttingDown) return { ok: false, message: '启动已取消。' };
 
   if (!tsAvailable()) {

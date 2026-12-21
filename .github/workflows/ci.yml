@@ -27,7 +27,7 @@ jobs:
       - name: ruff check（只开 ruff.toml 里的 E4/E7/E9/F/W6）
         run: ruff check app scripts tests
       - name: 全量语法编译（不需要装第三方依赖，能抓 SyntaxError）
-        run: python -m compileall -q app scripts main.py
+        run: python -m compileall -q app scripts
       - name: Web JS 语法检查
         run: node scripts/check_web_syntax.mjs
       - name: UI 令牌 / 对比度 / 触控检查

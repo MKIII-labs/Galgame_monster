@@ -81,6 +81,8 @@ import { DATA_DIR } from "@gm/shared";
 import { ensureMigrated } from "./domain/settings.ts";
 import { seedDefaults as seedSkillDefaults } from "./domain/skills.ts";
 import { registerPluginCapabilities } from "./domain/pluginManager.ts";
+import { findSenseVoiceModelFiles, speechEngine } from "./domain/speech.ts";
+import { sttWarmup } from "./domain/stt.ts";
 import { serveStatic } from "./static.ts";
 export const TOKEN = process.env.GM_TOKEN || randomBytes(18).toString("base64url");
 const PORT = Number.parseInt(process.env.GM_PORT ?? "52666", 10);
@@ -260,6 +262,17 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 // 启动维护：延迟 2 秒，避开首屏请求与「刚启动就上传附件」的时间窗。
 // 对齐 Python create_server 里的记忆索引 / 会话恢复 / 附件清理 / 存储压缩。
 setTimeout(async () => {
+  try {
+    if (speechEngine() === "sensevoice") {
+      const files = findSenseVoiceModelFiles();
+      if (files) {
+        sttWarmup({ model: String(files["model"]), tokens: String(files["tokens"]) })
+          .catch((e) => console.log(`[语音] 模型预热失败：${(e as Error)?.message ?? e}`));
+      }
+    }
+  } catch (e) {
+    console.log(`[语音] 模型预热失败：${(e as Error).message}`);
+  }
   try {
     const m = ensureMigrated();
     if (m.migrated) console.log("[设置] 配置迁移完成");

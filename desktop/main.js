@@ -95,15 +95,14 @@ function dlog(msg) {
 
 // 任务栏图标 / 系统通知身份（Windows 10/11）不走 BrowserWindow.icon，而是按这个
 // AppUserModelID 去找「同 ID 的快捷方式」并取它的名称与图标。
-// 自启动模式下由本进程写开始菜单快捷方式 / HKCU 注册 / data/aumid.txt；
-// 旧 main.py 启动时仍可通过 GM_AUMID 传入（优先），并复用上次记录的 AUMID。
+// 本进程会写开始菜单快捷方式 / HKCU 注册 / data/aumid.txt；GM_AUMID 可临时覆盖（调试用）。
 const AUMID = (process.env.GM_AUMID || launcher.readAumidFile() || 'GalgameMonster.Desktop').trim();
 app.setAppUserModelId(AUMID);
 // 窗口 / 菜单 / 通知里显示的应用名（不含 .exe）
 app.setName('Galgame_monster');
 
-// 界面地址：自启动模式下由 launcher.start() 得到；旧 main.py 启动时作为参数传入。
-let APP_URL = (process.argv.find((a) => /^https?:\/\//i.test(a)) || '').trim();
+// 界面地址：launcher.start() 拉起后端后填入。
+let APP_URL = '';
 
 let win = null;
 let tray = null;          // 托盘图标：存在时关窗 = 最小化到托盘
@@ -145,7 +144,7 @@ function createTray() {
 }
 
 /**
- * 自启动模式下的 Windows 应用身份：
+ * Windows 应用身份：
  * 把 AUMID 注册到 HKCU（通知中心显示应用名/图标）、写同 AUMID 的开始菜单快捷方式、
  * 记录 data/aumid.txt（计划任务 notify.ps1 在应用关闭后沿用同一通知身份）。
  */
@@ -179,7 +178,7 @@ function ensureIdentity() {
   try { launcher.writeAumidFile(AUMID); } catch (e) { /* 写不了就用兜底身份 */ }
 }
 
-/** 旧实例还在跑但代码已更新：提示用户先关掉旧窗口（与 main.py 行为一致）。 */
+/** 旧实例还在跑但代码已更新：提示用户先关掉旧窗口。 */
 function warnIfCodeUpdated() {
   try {
     const st = launcher.readState();
@@ -227,40 +226,38 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
-    if (!APP_URL) {
-      // 自启动模式：本进程即启动器，拉起 TS 后端 + 网关后再开窗
-      ensureIdentity();
-      launcher.setOpenRequest(launcher.parseOpenArg(process.argv.slice(1)));
-      let res;
-      try {
-        res = await launcher.start({
-          onFatal: (msg) => {
-            dlog('backend fatal: ' + msg);
-            dialog.showErrorBox('Galgame_monster', msg);
-            app.quit();
-          },
-          onRestarted: (port) => {
-            const nextUrl = `http://127.0.0.1:${port}/`;
-            if (nextUrl === APP_URL) return;
-            APP_URL = nextUrl;
-            if (win && !win.isDestroyed()) {
-              try { win.loadURL(APP_URL); } catch (e) { /* 页面重载失败时保留当前窗口 */ }
-            }
-          },
-        });
-      } catch (e) {
-        res = { ok: false, message: '启动 Electron 启动器失败：' + (e && e.message) };
-      }
-      if (!res || !res.ok) {
-        const msg = (res && res.message) || '启动失败';
-        dlog('launcher start failed: ' + msg);
-        dialog.showErrorBox('Galgame_monster', msg);
-        app.quit();
-        return;
-      }
-      APP_URL = res.url;
-      dlog('launcher backend ready ' + APP_URL + (res.alreadyRunning ? ' (reused)' : ''));
+    // 本进程即启动器：先拉起 TS 后端 + 网关，再开窗
+    ensureIdentity();
+    launcher.setOpenRequest(launcher.parseOpenArg(process.argv.slice(1)));
+    let res;
+    try {
+      res = await launcher.start({
+        onFatal: (msg) => {
+          dlog('backend fatal: ' + msg);
+          dialog.showErrorBox('Galgame_monster', msg);
+          app.quit();
+        },
+        onRestarted: (port) => {
+          const nextUrl = `http://127.0.0.1:${port}/`;
+          if (nextUrl === APP_URL) return;
+          APP_URL = nextUrl;
+          if (win && !win.isDestroyed()) {
+            try { win.loadURL(APP_URL); } catch (e) { /* 页面重载失败时保留当前窗口 */ }
+          }
+        },
+      });
+    } catch (e) {
+      res = { ok: false, message: '启动 Electron 启动器失败：' + (e && e.message) };
     }
+    if (!res || !res.ok) {
+      const msg = (res && res.message) || '启动失败';
+      dlog('launcher start failed: ' + msg);
+      dialog.showErrorBox('Galgame_monster', msg);
+      app.quit();
+      return;
+    }
+    APP_URL = res.url;
+    dlog('launcher backend ready ' + APP_URL);
     Menu.setApplicationMenu(null);
     // 排查「切换 / 毛玻璃卡顿」时先看这一行：gpu_compositing 是否 enabled
     // （软件渲染下 View Transition 和 backdrop-filter 都会明显变慢）

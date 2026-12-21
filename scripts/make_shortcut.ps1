@@ -1,7 +1,7 @@
 # 生成「一键启动」的桌面快捷方式。
 #
-# 现在启动入口是 Electron 主进程：desktop/main.js 自己拉起 TS 后端 + 迁移网关，
-# 不再需要 pythonw.exe。快捷方式目标直接指向 Electron 可执行文件
+# 启动入口是 Electron 主进程：desktop/main.js 自己拉起 TS 后端 + 迁移网关。
+# 快捷方式目标直接指向 Electron 可执行文件
 # （发布包里的 Galgame_monster.exe；源码开发时回退 desktop\node_modules 下的 electron.exe）。
 #
 # 为什么不能直接固定 Galgame_monster.bat：
@@ -21,16 +21,12 @@
 #
 # 注意：快捷方式里存的是绝对路径，项目文件夹移动后请重新生成。
 #      （原来的 .bat 靠 %~dp0 自定位，不受移动影响，两者可以并存。）
-#      旧的 Python 启动入口仍可通过 -Target / -Arguments 指定（main.py 维护开始菜单快捷方式时使用）。
 
 param(
     # 输出目录；默认桌面。传其它目录可生成到别处（例如开始菜单）。
     [string]$OutDir = '',
     # 与 desktop/main.js 保持一致
     [string]$Aumid = 'GalgameMonster.Desktop',
-    # 可选：启动器自动维护开始菜单快捷方式时传入当前解释器 / 参数 / 图标 / 起始位置
-    [string]$Target = '',
-    [string]$Arguments = '',
     [string]$Icon = '',
     [string]$WorkDir = ''
 )
@@ -40,23 +36,15 @@ $ErrorActionPreference = 'Stop'
 # 脚本位于 <项目根>\scripts，所以往上退一级就是项目根
 $Root = Split-Path -Parent $PSScriptRoot
 
-if ($Target) {
-    $exe = $Target
-} else {
-    $dist = Join-Path $Root 'desktop\node_modules\electron\dist'
-    $exe = Join-Path $dist 'Galgame_monster.exe'
-    if (-not (Test-Path $exe)) {
-        $exe = Join-Path $dist 'electron.exe'
-    }
-    if (-not (Test-Path $exe)) {
-        throw '找不到 Electron 窗口壳（desktop\node_modules\electron\dist）。请先在 desktop 目录执行 npm install。'
-    }
+$dist = Join-Path $Root 'desktop\node_modules\electron\dist'
+$exe = Join-Path $dist 'Galgame_monster.exe'
+if (-not (Test-Path $exe)) {
+    $exe = Join-Path $dist 'electron.exe'
 }
 if (-not (Test-Path $exe)) {
-    throw "找不到目标程序：$exe"
+    throw '找不到 Electron 窗口壳（desktop\node_modules\electron\dist）。请先在 desktop 目录执行 npm install。'
 }
 
-$main = Join-Path $Root 'main.py'
 $mainJs = Join-Path $Root 'desktop\main.js'
 if (-not (Test-Path $mainJs)) {
     throw "找不到 desktop\main.js：$mainJs"
@@ -79,16 +67,7 @@ if (-not (Test-Path $icon)) {
 if (-not $WorkDir) {
     $WorkDir = $Root
 }
-if (-not $Arguments) {
-    if ($Target) {
-        if (-not (Test-Path $main)) {
-            throw "找不到 main.py：$main"
-        }
-        $Arguments = '"' + $main + '"'
-    } else {
-        $Arguments = '"' + $mainJs + '"'
-    }
-}
+$Arguments = '"' + $mainJs + '"'
 $lnk = Join-Path $OutDir 'Galgame_monster.lnk'
 
 # WScript.Shell 设不了 System.AppUserModel.ID，只能走 COM（IShellLinkW + IPropertyStore）
@@ -180,6 +159,7 @@ public static class Lnk
 
 Add-Type -TypeDefinition $src -Language CSharp
 [Lnk]::Create($lnk, $exe, $Arguments, $icon, $WorkDir, $Aumid)
+
 
 Write-Host "已生成快捷方式：$lnk"
 Write-Host "  目标    ：$exe"
