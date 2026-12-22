@@ -206,6 +206,19 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .session-group.collapsed .session-group-body,
 .session-group.collapsed .session-group-more { display: none; }
 .session-group-more { display: block; width: 100%; padding: 6px 10px; border-radius: var(--radius-sm); font-size: var(--fs-xs); color: var(--text-dim); text-align: left; }
+.session-trash { flex: 0 0 auto; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-dim); }
+.session-trash.hidden { display: none; }
+.session-trash summary { cursor: pointer; padding: 4px 10px; user-select: none; }
+.session-trash-list { max-height: 190px; overflow-y: auto; margin: 0 -6px; }
+.session-trash-row { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--radius-sm); }
+.session-trash-row:hover { background: var(--bg-hover); }
+.session-trash-row .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.session-trash-row .w { flex: 0 0 auto; color: var(--text-dim); }
+.session-trash-row button { flex: 0 0 auto; border: 0; background: transparent; color: var(--accent); font-size: var(--fs-xs); cursor: pointer; padding: 2px 4px; }
+.session-trash-row button:hover { text-decoration: underline; }
+.session-trash-acts { display: flex; justify-content: flex-end; padding: 4px 10px; }
+.session-trash-acts button { border: 0; background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
+.session-trash-acts button:hover { color: var(--danger, #d33); }
 .session-group-more:hover { background: var(--bg-hover); color: var(--text); }
 .session-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 10px; margin: 1px 0; border-radius: var(--radius-md); font-size: var(--fs-md); color: var(--text); cursor: pointer; transition: background var(--t-fast) var(--ease), transform var(--t-press) var(--ease); }
 .session-item:hover { background: var(--bg-hover); }

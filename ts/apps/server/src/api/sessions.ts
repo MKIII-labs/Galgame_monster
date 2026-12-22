@@ -11,13 +11,17 @@ import { loadConfig, saveConfig } from "../domain/config.ts";
 import { sessionStart } from "../domain/hooks.ts";
 import { stopPreview } from "../domain/preview.ts";
 import {
-  deleteSessionUploads, dropUploadFiles, mimeByExt, uploadPath,
+  dropUploadFiles, mimeByExt, uploadPath,
 } from "../domain/uploads.ts";
 import {
-  branchAt, cacheSessions, dropSessionFiles, ensureSessionKbFields, findSession, invalidateCompression, loadSessions,
-  mdName, mutateSession, mutateSessions, reorderSessions, sandboxGroup, saveIndex, saveSession, saveSessions,
+  branchAt, cacheSessions, ensureSessionKbFields, findSession, invalidateCompression, loadSessions, markSessionDeleted,
+  mdName, mutateSession, mutateSessions, reorderSessions, resetCache, sandboxGroup, saveIndex, saveSession, saveSessions,
   sessionMarkdown, setCurrent, slimMessageForClient, slimSessions, trimCompressMarks, trimQmarks,
 } from "../domain/sessions.ts";
+import {
+  listSessionTrash, purgeSessionTrash, restoreSessionFromTrash, trashSession,
+} from "../domain/sessionTrash.ts";
+import { streamAlive } from "../domain/chat/runtime.ts";
 import { isDir as isDirectory } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 function okSessions(h: { req: Request }, data: { current: string; sessions: Session[] }) {
@@ -236,22 +240,31 @@ route("/api/session/clear")(async (h) => {
 });
 route("/api/session/delete")(async (h) => {
   const body = await h.body();
+  const confirmedCurrent = body["confirm_current"] === true || String(body["confirm_current"] ?? "").toLowerCase() === "yes";
   if (Array.isArray(body["ids"])) {
     const ids = [...new Set((body["ids"] as unknown[]).map((x) => String(x ?? "").trim()).filter(Boolean),)];
     if (!ids.length) return jsonResponse({ ok: false, error: "缺少要删除的会话" }, 400, h.req);
     const data = loadSessions();
+    const rows = data.sessions;
     const drop = new Set(ids);
-    const removed = data.sessions.filter((s) => drop.has(String(s.id)));
+    const removed = rows.filter((s) => drop.has(String(s.id)));
     if (!removed.length) return jsonResponse({ ok: false, error: "没有匹配的会话" }, 400, h.req);
-    const remain = data.sessions.filter((s) => !drop.has(String(s.id)));
+    const remain = rows.filter((s) => !drop.has(String(s.id)));
     if (!remain.length) return jsonResponse({ ok: false, error: "至少保留一个会话" }, 400, h.req);
+    if (drop.has(String(data.current)) && !confirmedCurrent) {
+      return jsonResponse({ ok: false, error: "删除当前会话需要确认（confirm_current=yes）" }, 400, h.req);
+    }
+    if (ids.some((id) => streamAlive(id))) {
+      return jsonResponse({ ok: false, error: "所选会话正在生成，请先停止再删除" }, 400, h.req);
+    }
     data.sessions = remain;
     if (drop.has(String(data.current))) data.current = String(remain[0].id);
     cacheSessions(data);
     for (const s of removed) {
       const sid = String(s.id);
-      deleteSessionUploads(sid);
-      dropSessionFiles(sid);
+      const orderIndex = rows.findIndex((x) => String(x.id) === sid);
+      trashSession(sid, { title: String((s as Dict)["title"] ?? ""), order_index: orderIndex, deleted_from: "user" });
+      markSessionDeleted(sid);
       stopPreview(sid);
     }
     saveIndex();
@@ -265,16 +278,49 @@ route("/api/session/delete")(async (h) => {
   if (data.sessions.length <= 1) {
     return jsonResponse({ ok: false, sessions: data }, 200, h.req);
   }
-  data.sessions = data.sessions.filter((s) => String(s.id) !== dropId);
+  if (dropId === String(data.current) && !confirmedCurrent) {
+    return jsonResponse({ ok: false, error: "删除当前会话需要确认（confirm_current=yes）" }, 400, h.req);
+  }
+  if (streamAlive(dropId)) {
+    return jsonResponse({ ok: false, error: "这个会话正在生成，请先停止再删除" }, 400, h.req);
+  }
+  const rows = data.sessions;
+  const orderIndex = rows.findIndex((s) => String(s.id) === dropId);
+  const target = rows[orderIndex];
+  data.sessions = rows.filter((s) => String(s.id) !== dropId);
   data.current = String(data.sessions[0].id);
   cacheSessions(data);
-  deleteSessionUploads(dropId);
   stopPreview(dropId);                 // 会话没了，它的预览服务也一起收掉
-  // 先删派生文件并写墓碑，再写索引：避免崩溃窗口里“索引无记录、墓碑未落盘、缓存还在”
-  dropSessionFiles(dropId);
+  trashSession(dropId, { title: String((target as Dict | undefined)?.["title"] ?? ""), order_index: orderIndex, deleted_from: "user" });
+  markSessionDeleted(dropId);
   saveIndex();
   setCurrent(data.current);
   return okSessions(h, data);
+});
+route("/api/session/trash/list")(async (h) => {
+  return jsonResponse({ ok: true, items: listSessionTrash() }, 200, h.req);
+});
+route("/api/session/trash/restore")(async (h) => {
+  const body = await h.body();
+  try {
+    const out = restoreSessionFromTrash(body["slot"]);
+    resetCache();
+    const data = loadSessions(false);
+    return jsonResponse({
+      ok: true, restored: out.sid, sessions: slimSessions(data), context: currentContext(data),
+    }, 200, h.req);
+  } catch (e) {
+    return jsonResponse({ ok: false, error: String((e as Error).message || e) }, 400, h.req);
+  }
+});
+route("/api/session/trash/purge")(async (h) => {
+  const body = await h.body();
+  if (body["confirm"] !== "purge") {
+    return jsonResponse({ ok: false, error: "清理回收站需要确认（confirm=purge）" }, 400, h.req);
+  }
+  const days = body["days"] !== undefined ? Number(body["days"]) : Number(loadConfig()["backup_trash_days"] ?? 7);
+  const out = purgeSessionTrash(days);
+  return jsonResponse({ ok: true, ...out, remaining: listSessionTrash().length }, 200, h.req);
 });
 route("/api/session/group")(async (h) => {
   const body = await h.body();
@@ -313,12 +359,21 @@ route("/api/session/group")(async (h) => {
     }
     const remain = rows.filter((s) => !drop.has(String(s.id)));
     if (!remain.length) return jsonResponse({ ok: false, error: "至少保留一个会话" }, 400, h.req);
+    const confirmedCurrent = body["confirm_current"] === true || String(body["confirm_current"] ?? "").toLowerCase() === "yes";
+    if (drop.has(String(data.current)) && !confirmedCurrent) {
+      return jsonResponse({ ok: false, error: "删除当前会话需要确认（confirm_current=yes）" }, 400, h.req);
+    }
+    if (ids.some((id) => streamAlive(id))) {
+      return jsonResponse({ ok: false, error: "组内有会话正在生成，请先停止再删除" }, 400, h.req);
+    }
     data.sessions = remain;
     if (drop.has(String(data.current))) data.current = String(remain[0].id);
     cacheSessions(data);
-    for (const sid of drop) {
-      deleteSessionUploads(sid);
-      dropSessionFiles(sid);
+    for (const s of removed) {
+      const sid = String(s.id);
+      const orderIndex = rows.findIndex((x) => String(x.id) === sid);
+      trashSession(sid, { title: String((s as Dict)["title"] ?? ""), order_index: orderIndex, deleted_from: "group" });
+      markSessionDeleted(sid);
       stopPreview(sid);
     }
     saveIndex();

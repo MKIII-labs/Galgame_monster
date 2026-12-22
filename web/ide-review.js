@@ -554,6 +554,7 @@ async function ideReviewSettle(action) {
     return ideReviewShow(Math.min(state.ideReviewIdx, list.length - 1));
   }
   ideReviewBusy = true; RC.busy = true; rcHeader();
+  if (typeof ideProbe === 'function') ideProbe('review.settle.start', { action: action, tokens: tokens.length });
   RC.retry = () => ideReviewSettle(action);
   RC.seq += 1;
   if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
@@ -588,6 +589,7 @@ async function ideReviewSettle(action) {
     if (state.ideDiffs) delete state.ideDiffs[it.path];
     const li = list.indexOf(it);
     if (li >= 0) list.splice(li, 1);
+    if (typeof ideProbe === 'function') ideProbe('review.settle.end', { action: action, ok: true, tokens: tokens.length });
     if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
     if (!accept) await rcReloadPaths([it.path]);
     ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
@@ -630,6 +632,7 @@ async function rcSettleAllDo(action, items, opts) {
     return;
   }
   ideReviewBusy = true; RC.busy = true; rcHeader();
+  if (typeof ideProbe === 'function') ideProbe('review.batch.start', { action: action, tokens: tokens.length });
   RC.retry = () => rcSettleAllDo(action, allItems, o);
   RC.seq += 1;
   if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
@@ -664,6 +667,7 @@ async function rcSettleAllDo(action, items, opts) {
       if (state.ideDiffs) delete state.ideDiffs[it.path];
     });
     if (!accept) await rcReloadPaths(paths);
+    if (typeof ideProbe === 'function') ideProbe('review.batch.end', { action: action, ok: true, tokens: tokens.length });
     ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
     if (!(state.ideReview || []).length) ideReviewClose({ keepView: !!o.keepView });
     if (typeof toast === 'function') toast(accept ? '已保留全部待审阅改动' : '已撤销全部待审阅改动');

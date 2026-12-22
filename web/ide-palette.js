@@ -409,6 +409,7 @@
     const box = document.querySelector('#ide-cmd');
     const inp = document.querySelector('#ide-cmd-input');
     if (!box || !inp) return;
+    if (typeof ideProbe === 'function') ideProbe('palette.open', { mode: m });
     box.classList.remove('hidden');
     inp.value = '';
     inp.placeholder = placeholderFor(m);
@@ -428,6 +429,7 @@
       _prevFocus = null;
       restoreFocus(p);
     }
+    if (typeof ideProbe === 'function') ideProbe('palette.close', { restored: restorePrevFocus !== false });
   }
   function idePaletteMove(delta) {
     const st = store.get();

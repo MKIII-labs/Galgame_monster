@@ -39,56 +39,25 @@
     host.textContent = '';
     const arr = list().sort((a, b) => a.startedAt - b.startedAt);
     host.classList.toggle('hidden', !arr.length);
+    if (!K.dom || typeof K.dom.el !== 'function') return;
+    const el = (tag, attrs, kids) => K.dom.el(tag, attrs, kids);
     arr.forEach((t) => {
-      const wrap = document.createElement('span');
-      wrap.className = 'ide-task-chip ide-task-' + t.state;
-      wrap.dataset.taskId = t.id;
-      const main = document.createElement('button');
-      main.type = 'button';
-      main.className = 'ide-task-main';
-      main.dataset.taskAct = 'focus';
       const tip = t.state === 'error'
         ? (t.label + ' 失败：' + (t.error || '未知错误'))
         : (t.label + (t.detail ? ' · ' + t.detail : ''));
-      main.title = tip + '（点击聚焦）';
-      main.setAttribute('aria-label', tip);
-      const ico = document.createElement('span');
-      ico.className = 'ide-task-ico';
-      ico.setAttribute('aria-hidden', 'true');
-      ico.textContent = taskIcon(t.state);
-      const label = document.createElement('span');
-      label.className = 'ide-task-label';
-      label.textContent = t.label;
-      main.appendChild(ico);
-      main.appendChild(label);
-      if (t.detail) {
-        const dt = document.createElement('span');
-        dt.className = 'ide-task-detail';
-        dt.textContent = ' · ' + t.detail;
-        main.appendChild(dt);
-      }
-      wrap.appendChild(main);
+      const main = el('button', { type: 'button', class: 'ide-task-main', dataset: { taskAct: 'focus' }, title: tip + '（点击聚焦）', 'aria-label': tip }, [
+        el('span', { class: 'ide-task-ico', 'aria-hidden': 'true', text: taskIcon(t.state) }),
+        el('span', { class: 'ide-task-label', text: t.label }),
+        t.detail ? el('span', { class: 'ide-task-detail', text: ' · ' + t.detail }) : null,
+      ]);
+      const acts = [];
       if (t.state === 'error' && typeof t.retry === 'function') {
-        const rb = document.createElement('button');
-        rb.type = 'button';
-        rb.className = 'ide-task-act';
-        rb.dataset.taskAct = 'retry';
-        rb.textContent = '重试';
-        rb.title = '重试：' + t.label;
-        rb.setAttribute('aria-label', '重试：' + t.label);
-        wrap.appendChild(rb);
+        acts.push(el('button', { type: 'button', class: 'ide-task-act', dataset: { taskAct: 'retry' }, text: '重试', title: '重试：' + t.label, 'aria-label': '重试：' + t.label }));
       }
       if (t.state === 'running' && typeof t.cancel === 'function') {
-        const cb = document.createElement('button');
-        cb.type = 'button';
-        cb.className = 'ide-task-act ide-task-cancel';
-        cb.dataset.taskAct = 'cancel';
-        cb.textContent = '✕';
-        cb.title = '取消任务：' + t.label;
-        cb.setAttribute('aria-label', '取消任务：' + t.label);
-        wrap.appendChild(cb);
+        acts.push(el('button', { type: 'button', class: 'ide-task-act ide-task-cancel', dataset: { taskAct: 'cancel' }, text: '✕', title: '取消任务：' + t.label, 'aria-label': '取消任务：' + t.label }));
       }
-      host.appendChild(wrap);
+      host.appendChild(el('span', { class: 'ide-task-chip ide-task-' + t.state, dataset: { taskId: t.id } }, [main].concat(acts)));
     });
   }
   function start(meta) {

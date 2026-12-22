@@ -39,6 +39,7 @@ async function workBackupLocal(btn) {
     if (!r || !r.ok) throw new Error((r && r.error) || '备份失败');
     setInfo('已保存：' + (r.path || r.name) + '（' + workBackupSize(r.bytes) + '）');
     toast('本地备份完成：' + (r.name || r.path), 'success');
+    if (typeof workBackupRefreshDialog === 'function') workBackupRefreshDialog();
   } catch (e) {
     setInfo('本地备份失败：' + (e && e.message ? e.message : e));
     toastErr('一键备份', e);
@@ -240,6 +241,147 @@ async function workBackupRestore() {
     toastErr('恢复失败', e);
   }
 }
+function workBackupAutoField(grid, label, key, value, step) {
+  const wrap = workElNew('label', 'work-backup-field');
+  wrap.appendChild(workElNew('span', null, label));
+  const input = workElNew('input', 'work-input work-backup-input');
+  input.type = 'number';
+  input.min = '0';
+  if (step) input.step = step;
+  input.dataset.key = key;
+  input.value = String(value == null ? '' : value);
+  wrap.appendChild(input);
+  grid.appendChild(wrap);
+}
+async function workBackupRenderAuto(box) {
+  let st = null;
+  try { st = await api('/api/backup/auto/status', {}); } catch (e) { st = null; }
+  box.textContent = '';
+  box.appendChild(workElNew('div', 'work-backup-head', '自动备份'));
+  if (!st || !st.ok) {
+    box.appendChild(workElNew('div', 'work-hint', '读取自动备份状态失败'));
+    return;
+  }
+  const s = st.settings || {};
+  const state = st.state || {};
+  const last = Number(state.last_success_at) > 0
+    ? (new Date(Number(state.last_success_at) * 1000).toLocaleString()
+      + ' · ' + (state.last_success_file || '') + '（' + workBackupSize(state.last_success_bytes) + '）')
+    : '尚未成功备份';
+  let line = '上次成功：' + last + (st.dirty ? ' · 数据有变化，待备份' : ' · 已是最新')
+    + (st.busy ? ' · 正在备份/恢复中…' : '');
+  if (state.last_error) line += ' · 最近失败：' + state.last_error;
+  line += ' · 本地共 ' + ((st.backups || []).length) + ' 份 / ' + workBackupSize(st.total_bytes);
+  const status = workElNew('div', 'work-hint', line);
+  status.id = 'backup-auto-status';
+  box.appendChild(status);
+  const grid = workElNew('div', 'work-backup-grid');
+  const checkWrap = workElNew('label', 'work-backup-field check');
+  const enabled = workElNew('input', 'work-backup-enabled');
+  enabled.type = 'checkbox';
+  enabled.checked = s.enabled !== false;
+  checkWrap.appendChild(enabled);
+  checkWrap.appendChild(workElNew('span', null, '启用自动备份'));
+  grid.appendChild(checkWrap);
+  workBackupAutoField(grid, '最长间隔（小时）', 'backup_auto_interval_hours', s.intervalHours, '0.5');
+  workBackupAutoField(grid, '最短间隔（分钟）', 'backup_auto_min_interval_minutes', s.minIntervalMinutes, '1');
+  workBackupAutoField(grid, '空闲判定（分钟）', 'backup_auto_idle_minutes', s.idleMinutes, '1');
+  workBackupAutoField(grid, '最近保留份数', 'backup_auto_keep_recent', s.keepRecent, '1');
+  workBackupAutoField(grid, '每日保留天数', 'backup_auto_keep_daily', s.keepDaily, '1');
+  workBackupAutoField(grid, '每周保留周数', 'backup_auto_keep_weekly', s.keepWeekly, '1');
+  workBackupAutoField(grid, '容量上限（GB）', 'backup_auto_max_gb', Math.round((Number(s.maxBytes) || 0) / 1048576) / 1024, '0.5');
+  workBackupAutoField(grid, '回收站保留（天）', 'backup_trash_days', s.trashDays, '1');
+  box.appendChild(grid);
+  const acts = workElNew('div', 'work-backup-actions');
+  const save = workElNew('button', 'work-btn small primary', '保存自动备份设置');
+  save.type = 'button';
+  save.onclick = async () => {
+    const payload = { backup_auto_enabled: !!enabled.checked };
+    box.querySelectorAll('.work-backup-input').forEach((inp) => {
+      const key = inp.dataset.key;
+      if (!key) return;
+      payload[key] = Number(inp.value);
+    });
+    save.disabled = true;
+    try {
+      const r = await api('/api/backup/auto/config', payload);
+      if (!r || !r.ok) throw new Error((r && r.error) || '保存失败');
+      toast('自动备份设置已保存', 'success');
+      workBackupRefreshDialog();
+    } catch (e) { toastErr('保存自动备份设置', e); } finally { save.disabled = false; }
+  };
+  acts.appendChild(save);
+  const run = workElNew('button', 'work-btn small', '立即备份');
+  run.type = 'button';
+  run.onclick = async () => {
+    run.disabled = true;
+    try {
+      const r = await api('/api/backup/auto/run', { force: true });
+      if (r && r.ok && !r.skipped) toast('备份完成：' + (r.name || '') + '（' + workBackupSize(r.bytes) + '）', 'success');
+      else if (r && r.skipped) toast(r.error || ('已跳过：' + r.skipped), 'ok');
+      else throw new Error((r && r.error) || '备份失败');
+      workBackupRefreshDialog();
+    } catch (e) { toastErr('立即备份', e); } finally { run.disabled = false; }
+  };
+  acts.appendChild(run);
+  box.appendChild(acts);
+}
+function workBackupKindLabel(kind) {
+  return ({ auto: '自动', manual: '手动', 'pre-restore': '恢复前', 'pre-upgrade': '升级前' }[kind] || '其它');
+}
+async function workBackupRefreshList(box) {
+  let r = null;
+  try { r = await api('/api/backup/list', {}); } catch (e) { r = null; }
+  box.textContent = '';
+  if (!r || !r.ok) { box.appendChild(workElNew('div', 'work-hint', '读取本地备份列表失败')); return; }
+  const items = Array.isArray(r.items) ? r.items : [];
+  if (!items.length) { box.appendChild(workElNew('div', 'work-hint', '暂无本地备份')); return; }
+  items.forEach((it) => {
+    const row = workElNew('div', 'work-backup-item');
+    row.appendChild(workElNew('span', 'meta', '[' + workBackupKindLabel(it.kind) + ']'));
+    const nm = workElNew('span', 'nm', it.name);
+    nm.title = it.name;
+    row.appendChild(nm);
+    row.appendChild(workElNew('span', 'meta', workBackupSize(it.size) + ' · ' + new Date(it.mtimeMs).toLocaleString()));
+    const verify = workElNew('button', 'work-btn small ghost', '校验');
+    verify.type = 'button';
+    verify.onclick = async () => {
+      verify.disabled = true;
+      try {
+        const v = await api('/api/backup/verify', { name: it.name });
+        if (!v || !v.ok) throw new Error((v && v.error) || '校验失败');
+        toast('校验通过：' + (v.files || 0) + ' 个文件', 'success');
+      } catch (e) { toastErr('校验备份', e); } finally { verify.disabled = false; }
+    };
+    row.appendChild(verify);
+    const restore = workElNew('button', 'work-btn small ghost', '恢复');
+    restore.type = 'button';
+    restore.onclick = async () => {
+      if (!window.confirm('用本地备份「' + it.name + '」恢复？\n会覆盖知识库、会话、笔记、附件、存档与数据库；恢复前会自动生成一份安全备份。继续？')) return;
+      restore.disabled = true;
+      try {
+        const res = await fetch('/api/backup/restore-local', {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json', 'X-Backup-Confirm': 'yes' }),
+          body: JSON.stringify({ name: it.name }),
+        });
+        let j = null;
+        try { j = await res.json(); } catch (e) { j = null; }
+        if (!res.ok || !j || !j.ok) throw new Error((j && j.error) || ('恢复失败 HTTP ' + res.status));
+        toast('恢复完成，页面即将刷新', 'success');
+        setTimeout(() => location.reload(), 600);
+      } catch (e) { toastErr('从本地备份恢复', e); restore.disabled = false; }
+    };
+    row.appendChild(restore);
+    box.appendChild(row);
+  });
+}
+function workBackupRefreshDialog() {
+  const auto = workEl('backup-auto-panel');
+  if (auto) workBackupRenderAuto(auto).catch(() => {});
+  const list = workEl('backup-local-list');
+  if (list) workBackupRefreshList(list).catch(() => {});
+}
 function workOpenBackupDialog() {
   WORK.backupFile = null;
   workOpenDialog('数据备份', (body) => {
@@ -262,6 +404,15 @@ function workOpenBackupDialog() {
     api('/api/backup/local/info', {}).then((r) => {
       localDir.textContent = (r && r.ok && r.dir) ? r.dir : '读取备份目录失败';
     }).catch(() => { localDir.textContent = '读取备份目录失败'; });
+    const autoBox = workElNew('div', 'work-backup-auto');
+    autoBox.id = 'backup-auto-panel';
+    body.appendChild(autoBox);
+    workBackupRenderAuto(autoBox).catch(() => {});
+    body.appendChild(workElNew('div', 'work-hint', '本地备份（自动 / 手动 / 恢复前）：'));
+    const listBox = workElNew('div', 'work-backup-list');
+    listBox.id = 'backup-local-list';
+    body.appendChild(listBox);
+    workBackupRefreshList(listBox).catch(() => {});
     body.appendChild(workElNew('div', 'work-hint', '导出备份（会弹出保存框，可另存到指定位置）：'));
     const exportBtn = workElNew('button', 'work-btn primary', '导出备份');
     exportBtn.type = 'button';

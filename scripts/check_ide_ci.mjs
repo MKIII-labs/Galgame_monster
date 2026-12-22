@@ -67,6 +67,14 @@ const tokens = runNode('scripts/check_ui_tokens.mjs');
 add('static.ui_tokens', tokens.status === 0, (tokens.stdout || tokens.stderr || '').trim().split('\n').pop());
 const hotkeys = runNode('scripts/hotkeys_test.js');
 add('static.hotkeys', hotkeys.status === 0, (hotkeys.stdout || hotkeys.stderr || '').trim().split('\n').pop());
+const taskSelf = runNode('scripts/ide_task_metrics.mjs', ['--self-test']);
+add('static.task_probe_selftest', taskSelf.status === 0, (taskSelf.stdout || taskSelf.stderr || '').trim().split('\n').pop());
+const studySelf = runNode('scripts/ux_study_score.mjs', ['--self-test']);
+add('static.ux_study_selftest', studySelf.status === 0, (studySelf.stdout || studySelf.stderr || '').trim().split('\n').pop());
+const consSelf = runNode('scripts/check_ide_consistency.mjs', ['--self-test']);
+add('static.consistency_selftest', consSelf.status === 0, (consSelf.stdout || consSelf.stderr || '').trim().split('\n').pop());
+const faultSelf = runNode('scripts/ide_fault_matrix.mjs', ['--self-test']);
+add('static.fault_matrix_selftest', faultSelf.status === 0, (faultSelf.stdout || faultSelf.stderr || '').trim().split('\n').pop());
 const uxRun = runNode('scripts/check_ide_ux.mjs', ['--no-write']);
 const uxText = String(uxRun.stdout || '') + String(uxRun.stderr || '');
 const uxMatch = /验收\s+(\d+)\/(\d+)/.exec(uxText);
@@ -130,6 +138,23 @@ if (existsSync(parityPath) || REQUIRE_PARITY) {
         'd11.review_center_nav_summary_anno', 'd04.search_view_scope_progress_cancel', 'd10.browser_lifecycle', 'd07.terminal_start_io'];
       const lacking = keyChecks.filter((id) => !list.some((c) => c && c.id === id && c.ok));
       add('parity.key_checks', lacking.length === 0, lacking.length ? ('未通过/缺失：' + lacking.join(', ')) : 'P0–P5 关键专项均在');
+      const taskMetricsRun = runNode('scripts/ide_task_metrics.mjs', ['--json']);
+      let tm = null;
+      try { tm = JSON.parse(taskMetricsRun.stdout); } catch (e) { tm = null; }
+      add('parity.task_probe', taskMetricsRun.status === 0 && !!tm && tm.ok === true,
+        tm ? ('任务 1/2/5/8 探针完整=' + tm.ok + ' · 缺失=' + (tm.missing_prototype_tasks || []).join(',')
+          + ' · 事件=' + tm.events_total) : '无法读取 task-metrics.json / ide_task_metrics 输出');
+      const consRun = runNode('scripts/check_ide_consistency.mjs', ['--json']);
+      let cons = null;
+      try { cons = JSON.parse(consRun.stdout); } catch (e) { cons = null; }
+      add('parity.k_consistency_matrix', consRun.status === 0 && !!cons && cons.ok === true,
+        cons ? ('K 一致性 proxy=' + cons.proxy_success_rate + '（' + cons.passed + '/' + cons.total + '）') : '无法读取一致性矩阵输出');
+      const faultRun = runNode('scripts/ide_fault_matrix.mjs', ['--json']);
+      let fault = null;
+      try { fault = JSON.parse(faultRun.stdout); } catch (e) { fault = null; }
+      add('parity.s_fault_matrix', faultRun.status === 0 && !!fault && fault.ok === true && fault.lost_edit_guard === true,
+        fault ? ('S 故障注入 ' + fault.passed + '/' + fault.scenario_count + ' · 防丢失守卫=' + fault.lost_edit_guard)
+          : '无法读取故障注入矩阵输出');
     }
   }
 }
@@ -146,10 +171,24 @@ if (existsSync(metricsPath)) {
   } catch (e) { ideCi = null; }
 }
 const targets = baseline.targets || {};
+let susCurrent = null;
+let susMet = false;
+const studyPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'ux-study.json');
+if (existsSync(studyPath)) {
+  const studyRun = runNode('scripts/ux_study_score.mjs', ['--json']);
+  try {
+    const sr = JSON.parse(studyRun.stdout);
+    susCurrent = sr && sr.sus ? sr.sus.mean : null;
+    susMet = !!(sr && sr.sus && sr.sus.target_met === true);
+  } catch (e) { /* 无真实研究数据时保持未达标 */ }
+}
 const targetStatus = {
   loc: { current: currentBudget.totalLines != null ? currentBudget.totalLines : null, hard: targets.locHard, target: targets.locTarget, met: currentBudget.totalLines != null && currentBudget.totalLines <= targets.locHard },
   ideCi: { current: ideCi, target: targets.ideCi, met: ideCi != null && ideCi >= targets.ideCi },
-  sus: { current: null, target: targets.sus, met: false, note: '需要 n≥8 真实用户测评（SUS/UEQ/NASA-TLX），自动化无法代替' },
+  sus: {
+    current: susCurrent, target: targets.sus, met: susMet,
+    note: susCurrent == null ? '需要 n≥8 真实用户测评（SUS/UEQ/NASA-TLX），自动化无法代替' : '来自 data/eval/ide-ux/ux-study.json（需 n≥8 真实数据）',
+  },
 };
 
 const failed = checks.filter((c) => !c.ok);
@@ -169,6 +208,6 @@ if (JSON_OUT) {
   console.log('历史 M5 目标达成情况（如实记录，不虚报）：');
   console.log(`  - 代码量 ≤ ${targets.locTarget}（硬门 ${targets.locHard}）：${targetStatus.loc.met ? '达标' : '未达标'}（当前 ${targetStatus.loc.current == null ? 'n/a' : targetStatus.loc.current} 行）`);
   console.log(`  - IDE-CI ≥ ${targets.ideCi}：${targetStatus.ideCi.met ? '达标' : '未达标'}（当前 ${ideCi == null ? 'n/a' : ideCi}）`);
-  console.log(`  - SUS ≥ ${targets.sus}：未执行（需 n≥8 真实用户测评，当前无主观量表数据）`);
+  console.log(`  - SUS ≥ ${targets.sus}：${targetStatus.sus.met ? '达标' : (susCurrent == null ? '未执行' : '未达标')}（${targetStatus.sus.note}）`);
 }
 process.exit(failed.length ? 1 : 0);

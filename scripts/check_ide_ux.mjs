@@ -283,6 +283,59 @@ check('P5 无障碍与视觉：命中区 ≥24×24 修正、全局减弱动效�
   && /\.ide-recovery\s*\{/.test(css) && /\.ide-recovery-state\.missing/.test(css)
   && /prefers-reduced-motion/.test(css));
 
+/* ---------- 2.9 P6 Phase 1：任务事件探针 / T2 指标 / T6 R 口径诊断 ---------- */
+const probeJs = read('web/ide-probe.js');
+const taskMetricsJs = read('scripts/ide_task_metrics.mjs');
+const metricsJs = read('scripts/ide_metrics.mjs');
+const parityJs = read('scripts/ide_parity.mjs');
+check('P6 T1：页面本地任务事件探针上线（无网络上报）并接入核心/命令/搜索/终端/审阅/调色板',
+  /ide-probe\.js/.test(html) && html.indexOf('/static/ide-probe.js') < html.indexOf('/static/ide-core.js')
+  && /window\.__ideTaskMetrics\s*=\s*K\.probe/.test(probeJs)
+  && /startTask|endTask/.test(probeJs) && /function summary\(/.test(probeJs)
+  && !/fetch\s*\(/.test(probeJs) && !/XMLHttpRequest/.test(probeJs)
+  && /file\.open\.start/.test(coreJsP4) && /file\.save\.end/.test(coreJsP4)
+  && /tab\.switch/.test(coreJsP4) && /editor\.edit/.test(coreJsP4)
+  && /cmd\.run/.test(read('web/ide-kernel.js'))
+  && /search\.start/.test(read('web/ide-search.js')) && /search\.end/.test(read('web/ide-search.js'))
+  && /term\.start/.test(read('web/ide-term.js')) && /term\.switch/.test(read('web/ide-term.js'))
+  && /review\.settle\.end/.test(read('web/ide-review.js'))
+  && /palette\.open/.test(read('web/ide-palette.js')));
+check('P6 T2：任务实测脚本（原型 1/2/5/8）+ parity 探针采集与双列产物 + C 代理信号',
+  /PROTO_IDS = \[1, 2, 5, 8\]/.test(taskMetricsJs) && /--self-test/.test(taskMetricsJs)
+  && /computeTaskMetrics/.test(taskMetricsJs) && /old_task_times/.test(taskMetricsJs)
+  && /startTask\(1/.test(parityJs) && /startTask\(2/.test(parityJs)
+  && /startTask\(5/.test(parityJs) && /startTask\(8/.test(parityJs)
+  && /p6\.task_probe_prototype/.test(parityJs) && /task-metrics\.json/.test(parityJs)
+  && /c_signals/.test(taskMetricsJs) && /c_signals_note/.test(taskMetricsJs));
+check('P6 T6：R/E 口径诊断字段（不改 F 公式，显式记录帧量子与墙钟离群）与 n≥30 采样',
+  /r_analysis/.test(metricsJs) && /frame_quantum_ms:\s*33\.3/.test(metricsJs)
+  && /formula_unchanged:\s*true/.test(metricsJs) && /e_analysis/.test(metricsJs)
+  && /outlier_tasks/.test(metricsJs)
+  && /n≥30/.test(parityJs) && /for \(let i = 0; i < 30; i\+\+\)/.test(parityJs));
+const studyJs = read('scripts/ux_study_score.mjs');
+const consJs = read('scripts/check_ide_consistency.mjs');
+const faultJs = read('scripts/ide_fault_matrix.mjs');
+const ciJs = read('scripts/check_ide_ci.mjs');
+check('P6 T3：用户研究计分工具（SUS/NASA-TLX/任务指标，不伪造主观数据）',
+  /export function susScore/.test(studyJs) && /export function tlxRaw/.test(studyJs)
+  && /export function scoreStudy/.test(studyJs) && /--self-test/.test(studyJs)
+  && /--template/.test(studyJs) && /target_met/.test(studyJs)
+  && /ux-study\.json/.test(studyJs) && /ux-study\.json/.test(ciJs));
+check('P6 T4：K 一致与可预期矩阵（五类场景 proxy 成功率，接入门禁）',
+  /export function buildMatrix/.test(consJs) && /proxy_success_rate/.test(consJs)
+  && /recovery/.test(consJs) && /focus_keyboard/.test(consJs) && /shortcuts_commands/.test(consJs)
+  && /conflict_undo/.test(consJs) && /draft_safety/.test(consJs) && /--self-test/.test(consJs)
+  && /check_ide_consistency\.mjs/.test(ciJs) && /parity\.k_consistency_matrix/.test(ciJs));
+check('P6 T5：S 故障注入矩阵（≥10 场景 + 防丢失编辑守卫，接入门禁）',
+  /export function buildFaultMatrix/.test(faultJs) && /lost_edit_guard/.test(faultJs)
+  && /rows\.length >= 10/.test(faultJs) && /--self-test/.test(faultJs)
+  && /ide_fault_matrix\.mjs/.test(ciJs) && /parity\.s_fault_matrix/.test(ciJs));
+check('P6 T7：任务 4 AI 补全与任务 6 Git 临时仓库夹具（桩模型，不碰用户资料库/真实仓库）',
+  /startTask\(4/.test(parityJs) && /d05\.ai_complete_task4/.test(parityJs)
+  && /parity-light/.test(parityJs) && /replayed_partial/.test(parityJs)
+  && /initGitFixture/.test(parityJs) && /d12\.git_interactive/.test(parityJs)
+  && /deleteGitFixture/.test(parityJs) && /gm-parity-git-/.test(parityJs));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

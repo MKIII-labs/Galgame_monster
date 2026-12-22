@@ -67,6 +67,7 @@ import "./api/speech.ts";
 import "./api/mobile.ts";
 import { recover } from "./domain/taskEngine.ts";
 import { startScheduler } from "./domain/scheduler.ts";
+import { startBackupAuto } from "./domain/backupAuto.ts";
 import { reconcileReminderTasks } from "./domain/reminderSync.ts";
 import { setServerRuntime } from "./domain/runtime.ts";
 import { tick } from "./domain/workflow.ts";
@@ -211,6 +212,12 @@ try {
   startScheduler();
 } catch (e) {
   console.log(`[调度] 启动失败：${(e as Error).message}`);
+}
+// 自动备份定时检查（空闲窗口 + 变化指纹；失败不影响服务启动）
+try {
+  startBackupAuto();
+} catch (e) {
+  console.log(`[备份] 自动备份启动失败：${(e as Error).message}`);
 }
 // 启动后清理一次历史残留（删掉的旧提醒仍留在任务计划程序里）；延后避开首屏。
 setTimeout(() => {

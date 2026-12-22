@@ -488,6 +488,10 @@
       </div>
     </div>
     <div id="session-list" class="session-list"></div>
+    <details id="session-trash" class="session-trash hidden">
+      <summary>回收站 <span id="session-trash-count"></span></summary>
+      <div id="session-trash-list" class="session-trash-list"></div>
+    </details>
     </div><!-- /.sidebar-body -->
   </aside>
 
@@ -3399,6 +3403,8 @@
             <ul>
               <li><strong>数据在哪</strong>：对话、设置、知识库、笔记、记忆索引、任务、日程、附件都在本机数据目录里，可在「系统维护 → 数据」打开目录查看；不会自动上传。</li>
               <li><strong>备份 / 恢复</strong>：「备份与恢复…」可导出备份或恢复（恢复前确认），备份包含知识库、会话、笔记、记忆索引、附件、任务与日程，不包含 API Key；另有「一键备份到本地」写入 <code>data/backups/</code>。换电脑时把数据目录一起拷走即可。</li>
+              <li><strong>自动备份</strong>：默认开启——数据有变化且在空闲窗口时自动生成 <code>auto-backup-*.zip</code>（最长间隔 6 小时、两次备份至少间隔 1 小时），自动保留最近 6 份 + 每日 7 天 + 每周 4 周（目录上限 8GB）；手动备份与恢复前安全备份不会被自动清理。可在「备份」弹窗中调整间隔 / 保留份数并立即备份、校验或从本地备份恢复。</li>
+              <li><strong>会话回收站</strong>：删除会话先移入 <code>data/trash/sessions/</code>（默认保留 7 天），侧栏底部「回收站」可恢复或清空；超过保留期的条目会自动清理。删除当前会话需要额外确认。</li>
               <li><strong>配置历史</strong>：每次保存前自动留快照（最近 50 个，API 密钥脱敏），能看差异并回滚到任意版本；回滚本身也留一条记录，可以再撤销。</li>
               <li><strong>恢复默认</strong>：「恢复所有设置为默认」只重置可调项，API 密钥和自定义预设会保留（需点保存生效）。</li>
               <li><strong>诊断包</strong>：版本、环境、运行计数与最近日志，已脱敏；不包含 API Key、对话正文与附件。</li>
@@ -4193,6 +4199,7 @@
 <script defer src="/static/vendor/seti/seti-map.js"></script>
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
+<script defer src="/static/ide-probe.js"></script>
 <script defer src="/static/ide-workspace.js"></script>
 <script defer src="/static/ide-tasks.js"></script>
 <script defer src="/static/ide-diff.js"></script>

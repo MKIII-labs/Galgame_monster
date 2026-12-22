@@ -29,7 +29,7 @@
  *
  * 退出码：0 无失败；1 存在失败或控制台报错。
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -292,6 +292,8 @@ FILES['exclude.txt'] = ['TX_TOKEN skipped', ''].join('\n');
 
 const perf = { method: '', metrics: {} };
 const taskTimes = [];
+let taskProbe = null;
+let taskProbeSummary = null;
 const a11y = {};
 let reportWritten = false;
 
@@ -311,6 +313,7 @@ async function nodeApi(pathname, body) {
 }
 
 async function deleteFixture() {
+  await deleteGitFixture();
   if (!DIR || !fixtureSid) return;
   try {
     await ev(`(async () => {
@@ -324,6 +327,39 @@ async function deleteFixture() {
   try { if (existsSync(abs)) rmSync(abs, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
 }
 let fixtureSandbox = '';
+let gitTmp = { sid: '', dir: '', lastSid: '' };
+function initGitFixture() {
+  const dir = path.join(tmpdir(), 'gm-parity-git-' + process.pid + '-' + Date.now().toString(36));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'hello.txt'), 'hello\n', 'utf8');
+  const git = (args) => {
+    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if ((r.status ?? -1) !== 0) throw new Error('git ' + args.join(' ') + ' 失败：' + (r.stderr || r.error));
+    return String(r.stdout || '');
+  };
+  git(['init', '-q']);
+  git(['config', 'user.email', 'parity@example.com']);
+  git(['config', 'user.name', 'parity']);
+  git(['add', '.']);
+  git(['commit', '-q', '-m', 'chore: init parity fixture']);
+  writeFileSync(path.join(dir, 'hello.txt'), 'hello\nchanged by parity\n', 'utf8');
+  return dir;
+}
+async function deleteGitFixture() {
+  if (gitTmp.sid && gitTmp.sid !== fixtureSid) {
+    try {
+      const del = await nodeApi('/api/session/delete', { id: gitTmp.sid });
+      if (del.json && del.json.ok && del.json.sessions) {
+        await ev(`(() => { try { applySessionsPayload(${JSON.stringify(del.json.sessions)}, { keepCurrent: true }); } catch (e) {} return true; })()`);
+      }
+    } catch (e) { /* 页面可能已关闭 */ }
+    try { await nodeApi('/api/session/select', { id: fixtureSid }); } catch (e) { /* 忽略 */ }
+    gitTmp.sid = '';
+  }
+  if (gitTmp.dir) {
+    try { if (existsSync(gitTmp.dir)) rmSync(gitTmp.dir, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+  }
+}
 
 async function writeReport(error) {
   if (reportWritten) return;
@@ -350,7 +386,7 @@ async function writeReport(error) {
       runtime_unknown: unknownRuntime.length,
       known_noise: knownNoise,
     },
-    checks, skips, tasks: taskTimes, perf, a11y,
+    checks, skips, tasks: taskTimes, task_probe: taskProbeSummary, perf, a11y,
     console_errors: consoleErrors.slice(0, 30),
     runtime_errors: runtimeErrors.slice(0, 40),
     runtime_unknown: unknownRuntime.slice(0, 30),
@@ -358,6 +394,11 @@ async function writeReport(error) {
   };
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(path.join(OUT_DIR, 'parity-report.json'), JSON.stringify(report, null, 2));
+  writeFileSync(path.join(OUT_DIR, 'task-metrics.json'), JSON.stringify({
+    generated_at: report.generated_at, app: 'ide-parity',
+    old_task_times: taskTimes, probe_summary: taskProbeSummary,
+    probe_export: taskProbe && taskProbe.export ? taskProbe.export : null,
+  }, null, 2));
 
   const mask = (s) => String(s || '').replace(/\|/g, '\\|');
   const lines = [
@@ -549,6 +590,7 @@ try {
   /* ================= 标准任务 1 + D01/D02/D03 ================= */
   let t0 = Date.now();
   let T1note = '';
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(1, '任务1 打开→定位→编辑→保存'); return true; })()`);
 
   await check('d01.tree_render', '1 工作区与文件树', '沙箱根目录树渲染且能刷新出新夹具目录', async () => {
     const r = await ev(`(async () => {
@@ -872,10 +914,12 @@ try {
   });
 
   T1note = '打开→定位符号→编辑→保存 + 冲突三选一';
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(1, { ok: true }); return true; })()`);
   taskTimes.push({ id: 1, name: '任务1 打开→定位→编辑→保存', duration_ms: Date.now() - t0, note: T1note, status: 'replayed' });
 
   /* ================= 标准任务 2 · 搜索与替换 ================= */
   t0 = Date.now();
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(2, '任务2 全仓搜索→预览替换→撤销检查'); return true; })()`);
   await check('d04.search_hits', '4 搜索与替换', '沙箱搜索命中夹具文件并渲染结果列表', async () => {
     const r = await ev(`(async () => {
       const rel = ${esc(codeRel)};
@@ -994,6 +1038,7 @@ try {
     return r;
   });
 
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(2, { ok: true }); return true; })()`);
   taskTimes.push({ id: 2, name: '任务2 全仓搜索→预览替换→撤销检查（本段含 dry-run 取消）', duration_ms: Date.now() - t0, note: '搜索/替换用 glob 限定夹具（大沙箱全量扫描 >30s，P3 范围与进度优化）；替换事务撤销在任务 5 覆盖', status: 'replayed_partial' });
 
   /* ================= 标准任务 3 · 诊断 + D05/D06 ================= */
@@ -1091,8 +1136,56 @@ try {
 
   taskTimes.push({ id: 3, name: '任务3 诊断→跳转→修复→验证', duration_ms: Date.now() - t0, note: lspNotes || '仅诊断入口/提示基线', status: 'replayed_partial' });
 
+  /* ================= 标准任务 4 · AI 补全（T7 夹具：桩模型） ================= */
+  t0 = Date.now();
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(4, '任务4 AI 补全触发→接受或拒绝'); return true; })()`);
+  await check('d05.ai_complete_task4', '5 编辑器增强', '任务 4：AI 补全触发得到建议并可取消（桩模型；Tab 接受仍为人工/UI 验证）', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const model = state.ideModels[rel];
+      const origCfg = state.config;
+      state.config = Object.assign({}, origCfg, { light_model: 'parity-light', ide_ai_complete: true, ide_ai_complete_delay_ms: 0 });
+      const origFetch = window.fetch;
+      const origKey = IDE_AI.key;
+      let calls = 0;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/complete')) {
+          calls += 1;
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, texts: [' // AI_SUGGEST'] }), {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+          }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      IDE_AI.key = '';
+      const pos = { lineNumber: 2, column: model.getLineMaxColumn(2) };
+      const ed = ideEditorForModel(model);
+      if (ed) ed.setPosition(pos);
+      const res = await ideAiProvide(model, pos, null);
+      const items = (res && res.items) || [];
+      const got = items.length > 0 && items.some((it) => String((it && it.insertText) || (it && it.text) || '').includes('AI_SUGGEST'));
+      ideAiCancel();
+      const cancelled = IDE_AI.text === '' && IDE_AI.texts.length === 0;
+      window.fetch = origFetch;
+      IDE_AI.key = origKey;
+      state.config = origCfg;
+      return { ok: got && cancelled && calls >= 1, detail: '请求=' + calls + ' 建议=' + items.length + ' 取消=' + cancelled };
+    })()`);
+    return r;
+  });
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(4, { ok: true }); return true; })()`);
+  taskTimes.push({ id: 4, name: '任务4 AI 补全触发→接受或拒绝（桩模型）', duration_ms: Date.now() - t0, note: 'T7 桩模型覆盖触发/取消；Tab 接受与真实模型仍人工', status: 'replayed_partial' });
+
   /* ================= 标准任务 5 · AI 审阅 ================= */
   t0 = Date.now();
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(5, '任务5 AI 变更审阅→逐段接受/拒绝→撤销'); return true; })()`);
   const reviewRel = relOf('review.md');
   let reviewToken = '';
   await check('d11.review_diff_open', '11 AI 协作与审阅', '审阅队列可打开统一 diff（文件 / 计数 / 按钮可用）', async () => {
@@ -1252,6 +1345,7 @@ try {
     return r;
   });
 
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(5, { ok: true }); return true; })()`);
   taskTimes.push({ id: 5, name: '任务5 AI 变更审阅→逐段接受/拒绝→撤销', duration_ms: Date.now() - t0, note: '真实替换事务 + 逐段撤销 + 整次撤销 + keep', status: 'replayed' });
 
   /* ================= P2 · ReviewCenter / DiffViewer 统一专项 ================= */
@@ -1508,8 +1602,9 @@ try {
     })()`);
   });
 
-  /* ================= 标准任务 6 · Git（非仓库环境降级） ================= */
+  /* ================= 标准任务 6 · Git（临时仓库夹具） ================= */
   t0 = Date.now();
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(6, '任务6 Git 暂存→diff 审阅→AI 提交信息→提交'); return true; })()`);
   await check('d12.git_panel_fallback', '12 Git 源代码管理', 'Git 面板显示状态；非仓库给明确原因且远端按钮禁用', async () => {
     const r = await ev(`(async () => {
       ideSwitchSide('git');
@@ -1531,12 +1626,85 @@ try {
         detail: 'branch=' + branch.trim().slice(0, 40) + ' · 空态=' + /git init/.test(box),
       };
     })()`);
-    if (r && r.ok && !r.repo) {
-      skip('d12.git_interactive', '12 Git 源代码管理', 'Git 暂存→diff 审阅→AI 提交信息→提交', '当前沙箱不是 Git 仓库；不能修改用户资料库，需专用 git 夹具环境（人工/后续阶段）');
-    }
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
   });
-  taskTimes.push({ id: 6, name: '任务6 Git 暂存→diff 审阅→AI 提交信息→提交', duration_ms: Date.now() - t0, note: '当前沙箱无 git 仓库，仅验证空态/降级', status: 'skipped_env' });
+  let gitSetupErr = '';
+  try { gitTmp.dir = initGitFixture(); } catch (e) { gitSetupErr = String((e && e.message) || e); }
+  const gitOk = await check('d12.git_interactive', '12 Git 源代码管理', 'Git 临时仓库：暂存 → diff 审阅 → AI 提交信息（桩）→ 提交', async () => {
+    if (gitSetupErr) return { ok: false, detail: '创建临时 Git 仓库失败：' + gitSetupErr };
+    const r = await ev(`(async () => {
+      const gitDir = ${JSON.stringify(gitTmp.dir)};
+      const sidBefore = state.sessions.current;
+      let tmpSid = '';
+      let core = { ok: false, detail: '未执行' };
+      try {
+        const created = await api('/api/session/new', { title: 'parity-git-fixture', sandbox: gitDir });
+        if (!created || !created.ok || !created.sessions || !created.sessions.current) return { ok: false, detail: '创建临时会话失败：' + JSON.stringify(created).slice(0, 120), tmp_sid: '' };
+        tmpSid = String(created.sessions.current);
+        if (!tmpSid || tmpSid === sidBefore) return { ok: false, detail: '临时会话 id 异常：' + tmpSid, tmp_sid: '' };
+        applySessionsPayload(created.sessions, { keepCurrent: false });
+        ideSwitchSide('git');
+        await new Promise((x) => setTimeout(x, 120));
+        await gitRefresh();
+        for (let i = 0; i < 80; i++) {
+          if (gitState.repo && (gitState.files || []).some((f) => f.path === 'hello.txt')) break;
+          await new Promise((x) => setTimeout(x, 50));
+        }
+        const repo = !!gitState.repo;
+        const changed = (gitState.files || []).some((f) => f.path === 'hello.txt' && (f.unstaged || f.untracked));
+        await gitSetStaged('hello.txt', true);
+        const staged = (gitState.files || []).some((f) => f.path === 'hello.txt' && f.staged && !f.untracked);
+        await gitOpenDiff('hello.txt', true);
+        const diffShown = await __rcWait(() => {
+          const st = GMIDE.review.getState();
+          const ed = RC.editor;
+          const v = ed && ed.getModel() ? ed.getModel().getValue() : '';
+          return st.open && st.mode === 'git' && /changed by parity/.test(v);
+        }, 2500);
+        ideReviewClose();
+        const off = __pvT.stubFetch((u, opts, orig) => {
+          if (u.includes('/api/git/message')) {
+            return Promise.resolve(new Response(JSON.stringify({ ok: true, message: 'chore: parity git fixture change', staged: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          }
+          return orig(u, opts);
+        });
+        await gitGenMessage();
+        const msg = (((document.querySelector('#ide-git-msg') || {}).value) || '').trim();
+        off();
+        const msgOk = msg === 'chore: parity git fixture change';
+        await gitCommit();
+        for (let i = 0; i < 80; i++) {
+          if (gitState.repo && (gitState.files || []).length === 0) break;
+          await new Promise((x) => setTimeout(x, 50));
+        }
+        const clean = !!gitState.repo && (gitState.files || []).length === 0;
+        const log = await api('/api/git/log', { session_id: state.sessions.current, limit: 5 });
+        const subject = (log && log.items && log.items[0] && log.items[0].subject) || '';
+        const committed = subject === 'chore: parity git fixture change';
+        core = {
+          ok: repo && changed && staged && diffShown && msgOk && clean && committed,
+          detail: '仓库=' + repo + ' 改动=' + changed + ' 暂存=' + staged + ' diff=' + diffShown
+            + ' AI信息=' + msgOk + ' 提交后干净=' + clean + ' 提交记录=' + committed + '（' + String(subject).slice(0, 40) + '）',
+        };
+      } catch (e) {
+        core = { ok: false, detail: String((e && e.message) || e) };
+      } finally {
+        try { ideReviewClose(); } catch (e) { /* 忽略 */ }
+        try {
+          const back = await api('/api/session/select', { id: sidBefore });
+          if (back && back.ok && back.sessions) applySessionsPayload(back.sessions, { keepCurrent: false });
+        } catch (e) { /* 忽略 */ }
+        await new Promise((x) => setTimeout(x, 80));
+        try { await gitRefresh(); } catch (e) { /* 忽略 */ }
+      }
+      return Object.assign({}, core, { tmp_sid: tmpSid });
+    })()`);
+    if (r && r.tmp_sid) { gitTmp.sid = r.tmp_sid; gitTmp.lastSid = r.tmp_sid; }
+    return { ok: r && r.ok, detail: r ? r.detail : '无返回' };
+  });
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(6, { ok: ${gitOk ? 'true' : 'false'} }); return true; })()`);
+  taskTimes.push({ id: 6, name: '任务6 Git 暂存→diff 审阅→AI 提交信息→提交', duration_ms: Date.now() - t0, note: '真实临时 Git 仓库（init/stage/diff/commit）；AI 提交信息为桩响应', status: 'replayed_partial' });
+  await deleteGitFixture();
 
   await check('d11.git_diff_readonly_center', '11 AI 协作与审阅', 'Git 只读 diff / 提交 patch 落入统一审阅中心且无写操作按钮', async () => {
     return ev(`(async () => {
@@ -2394,6 +2562,7 @@ try {
 
   /* ================= 标准任务 8 · 终端 ================= */
   t0 = Date.now();
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.startTask(8, '任务8 终端新建/切换/中断/恢复/关闭'); return true; })()`);
   await check('d07.terminal_start_io', '7 终端与底部面板', '终端新建并启动，输入命令后能看到真实输出', async () => {
     const r = await ev(`(async () => {
       if (typeof window.Terminal !== 'function' && window.gmLoadGroup) {
@@ -2494,7 +2663,26 @@ try {
     return r;
   });
 
+  await ev(`(() => { if (window.__ideTaskMetrics) window.__ideTaskMetrics.endTask(8, { ok: true }); return true; })()`);
   taskTimes.push({ id: 8, name: '任务8 终端新建/切换/中断/恢复/关闭', duration_ms: Date.now() - t0, note: '真实 ConPTY 输出验证', status: 'replayed' });
+  taskProbe = await ev(`(() => {
+    const p = window.__ideTaskMetrics;
+    if (!p) return null;
+    return { summary: p.summary(), export: p.export() };
+  })()`);
+  if (taskProbe) taskProbeSummary = taskProbe.summary;
+  await check('p6.task_probe_prototype', 'performance', 'T1/T2 任务事件探针：任务 1/2/5/8 页内耗时与动作事件可导出', () => {
+    const tasks = (taskProbeSummary && taskProbeSummary.tasks) || [];
+    const ids = [1, 2, 5, 8];
+    const missing = ids.filter((id) => !tasks.some((t) => String(t.id) === String(id) && t.duration_ms > 0 && t.action_events > 0));
+    const noErr = tasks.filter((t) => ids.map(String).includes(String(t.id))).every((t) => t.errors === 0);
+    return {
+      ok: !!taskProbeSummary && missing.length === 0 && noErr && Number(taskProbeSummary.events) > 0,
+      detail: tasks.filter((t) => ids.map(String).includes(String(t.id)))
+        .map((t) => `任务${t.id}: ${t.duration_ms}ms/${t.action_events}事件`).join(' · ')
+        + (missing.length ? (' 缺失=' + missing.join(',')) : '') + ' 总事件=' + (taskProbeSummary ? taskProbeSummary.events : 0),
+    };
+  });
 
   /* ================= D08 调试 / D09 构建工具 / D13 命令与批注 ================= */
   await check('d08.debug_panel', '8 运行与调试', '调试侧栏控件与断点状态切换可用（不启动调试进程）', async () => {
@@ -4166,7 +4354,7 @@ try {
       const out = [];
       ed.focus();
       ed.setPosition({ lineNumber: 2, column: 1 });
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 30; i++) {
         const t = performance.now();
         ed.trigger('parity', 'type', { text: 'x' });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -4176,12 +4364,12 @@ try {
       state.ideDirtyMap[rel] = false;
       return out;
     })()`);
-    perf.metrics.key_to_frame_ms = { ...stats(keySamples), note: 'Monaco type→2×rAF（页内，初始 n=10）' };
+    perf.metrics.key_to_frame_ms = { ...stats(keySamples), note: 'Monaco type→2×rAF（页内，n≥30；帧量子约 33ms）' };
 
     // 2) 打开骨架 / 可编辑
     const openSkel = [];
     const openEd = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 30; i++) {
       await closeFixtureTab('perf.js');
       // 清掉缓存与模型，确保每次都是真实读盘打开（否则 model 复用会绕过懒加载/加载占位）
       await ev(`(() => {
@@ -4227,7 +4415,7 @@ try {
       await openIdeFile(a);
       for (let i = 0; i < 100; i++) { if (state.ideOpen === a && state.ideModels[a]) break; await new Promise((x) => setTimeout(x, 30)); }
       const out = [];
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 30; i++) {
         const target = i % 2 ? b : a;
         const t = performance.now();
         ideActivate(target);
@@ -4241,7 +4429,7 @@ try {
     // 4) 命令面板打开 / 筛选
     const palOpen = [];
     const palFilter = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 30; i++) {
       const m = await ev(`(async () => {
         try { idePaletteClose(false); } catch (e) {}
         const t = performance.now();
@@ -4270,7 +4458,7 @@ try {
     // 5) 预览首帧
     const mdRel = relOf('note.md');
     const previewSamples = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 30; i++) {
       const ms = await ev(`(async () => {
         const rel = ${esc(mdRel)};
         if (!state.ideTabList.includes(rel)) {
@@ -4298,7 +4486,7 @@ try {
       await sleep(120);
     }
     perf.metrics.preview_first_frame_ms = { ...stats(previewSamples), note: 'Markdown 预览打开→标题渲染' };
-    perf.method = 'CDP headless Edge 1440×900；页内 performance.now + requestAnimationFrame；P0 初始基线（n<30，仅作趋势对照）';
+    perf.method = 'CDP headless Edge 1440×900；页内 performance.now + requestAnimationFrame；T6 n≥30（headless，非 Electron 实机；桌面采样仍待补）';
 
     const longtasks = await ev(`(() => {
       const a = (window.__parity && window.__parity.longtasks) || [];
@@ -4462,7 +4650,12 @@ try {
     const r = await nodeApi('/api/sandbox/tree', { session_id: fixtureSid });
     const kids = (r.json && r.json.tree && r.json.tree.children) || [];
     const still = kids.some((c) => c && c.name === DIR);
-    return { ok: r.status === 200 && !still, detail: still ? '夹具目录仍存在' : '夹具已删除' };
+    const gitDirGone = !gitTmp.dir || !existsSync(gitTmp.dir);
+    const gitSessGone = await ev(`(() => !(${JSON.stringify(gitTmp.lastSid)} && (state.sessions.sessions || []).some((x) => x.id === ${JSON.stringify(gitTmp.lastSid)})))()`);
+    return {
+      ok: r.status === 200 && !still && gitDirGone && gitSessGone,
+      detail: (still ? '夹具目录仍存在' : '夹具已删除') + ' · Git 临时仓库' + (gitDirGone ? '已删除' : '仍存在') + ' · 临时会话' + (gitSessGone ? '已删除' : '仍存在'),
+    };
   });
 
   // 等 watcher / 收尾请求结束后检查控制台错误

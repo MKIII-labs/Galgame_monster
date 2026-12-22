@@ -138,6 +138,17 @@
 .work-check-list { max-height: 150px; overflow: auto; padding: 6px var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-side); }
 .work-check-list .work-check { margin: 2px 0; }
 .work-hint { font-size: var(--fs-xs); color: var(--text-dim); line-height: var(--lh-snug); }
+.work-backup-auto { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.work-backup-head { font-size: var(--fs-sm); font-weight: var(--fw-bold); }
+.work-backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.work-backup-field { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--text-dim); }
+.work-backup-field .work-input { width: 100%; padding: 4px 8px; }
+.work-backup-field.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.work-backup-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.work-backup-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.work-backup-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--fs-xs); }
+.work-backup-item .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-backup-item .meta { flex: none; color: var(--text-dim); }
 /* ---------- 日期 / 时间选择器 ---------- */
 .work-dt { display: flex; flex-direction: column; gap: var(--sp-2); }
 .work-dt-days,

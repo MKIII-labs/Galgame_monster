@@ -13,9 +13,9 @@
     "localStorageUses": 25
   },
   "gates": {
-    "parityChecks": 93,
-    "uxChecks": 46,
-    "maxSkipped": 6
+    "parityChecks": 96,
+    "uxChecks": 53,
+    "maxSkipped": 5
   },
   "targets": {
     "locTarget": 4780,

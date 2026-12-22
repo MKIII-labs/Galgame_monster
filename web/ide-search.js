@@ -280,6 +280,7 @@ async function ideSearchStream(pat, opts, seq) {
   if (done.skipped) bits.push('跳过 ' + done.skipped + ' 个二进制/大文件');
   if (done.truncated) bits.push('已截断');
   ideSearchStatus(bits.join(' · '), total ? '' : 'muted');
+  if (typeof ideProbe === 'function') ideProbe('search.end', { hits: total, files: (done.files || []).length });
   ideRenderSearchHits(hits, {
     total: total, truncated: !!done.truncated, empty: '无匹配',
   });
@@ -303,11 +304,13 @@ async function ideSearch() {
     return;
   }
   const opts = ideSearchOptions();
+  if (typeof ideProbe === 'function') ideProbe('search.start', { scope: opts.scope, semantic: !!opts.semantic });
   if (opts.semantic) return ideSemanticSearch(pat, box, seq);
   if (opts.scope === 'file') return ideSearchCurrentFile(pat, opts, seq);
   return ideSearchStream(pat, opts, seq);
 }
 function ideSearchCancel() {
+  if (typeof ideProbe === 'function') ideProbe('search.cancel');
   state.ideSearchSeq = (state.ideSearchSeq || 0) + 1;
   ideCancelPendingSearch();
   ideSearchCancelVisible(false);
@@ -346,6 +349,7 @@ async function ideUndoLastReplace() {
     state.ideLastReplace = null;
     ideUpdateUndoReplaceBtn();
     await ideReloadFiles(last.files || []);
+    if (typeof ideProbe === 'function') ideProbe('replace.undo', { total: last.total || 0 });
     toast('已撤销替换（' + (last.total || 0) + ' 处）');
     if (typeof ideRefreshGitMarks === 'function') ideRefreshGitMarks();
     ideSearch();

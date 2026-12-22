@@ -29,6 +29,25 @@ const MAX_BACKUP_RATIO_MIN = 512 * 1024 * 1024;
 const MAX_BACKUP_ENTRIES = 20000;
 const FILE_NAMES = ["sessions.json", "tasks.json", "user_profile.json", "chat_history.txt", "token_usage.jsonl"];
 const DIR_NAMES = ["knowledge", "notes", "uploads", "saves", "session_store", "sessions"];
+export const BACKUP_FILE_NAMES = FILE_NAMES;
+export const BACKUP_DIR_NAMES = DIR_NAMES;
+export type BackupKind = "manual" | "auto" | "pre-restore" | "pre-upgrade";
+let backupLockOwner = "";
+/** 手动 / 自动 / 恢复前安全备份共用的互斥锁。 */
+export function acquireBackupLock(owner: string): boolean {
+  if (backupLockOwner) return false;
+  backupLockOwner = String(owner || "backup");
+  return true;
+}
+export function releaseBackupLock(owner: string): void {
+  if (backupLockOwner === String(owner || "")) backupLockOwner = "";
+}
+export function backupLockOwnerName(): string {
+  return backupLockOwner;
+}
+export function isBackupBusy(): boolean {
+  return Boolean(backupLockOwner);
+}
 function sha256(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
@@ -186,20 +205,23 @@ function stamp(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
     + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-export function backupName(): string {
-  return `galgame-backup-${compactStamp()}.zip`;
+export function backupName(kind: BackupKind = "manual"): string {
+  const prefix = kind === "auto" ? "auto-backup"
+    : kind === "pre-restore" ? "pre-restore"
+    : kind === "pre-upgrade" ? "pre-upgrade" : "galgame-backup";
+  return `${prefix}-${compactStamp()}.zip`;
 }
 /** 本地备份目录：默认 data/backups；一键备份与恢复前安全备份共用。 */
 export function localBackupDir(dataDir?: string): string {
   return resolve(dataDir || DATA_DIR, "backups");
 }
 /** 一键备份到本地目录；先写 .tmp 再改名，避免失败时留下半截 ZIP。 */
-export async function createLocalBackup(dataDir?: string, dbFile?: string,
-): Promise<{ name: string; path: string; dir: string; bytes: number; files: number }> {
+export async function createLocalBackup(dataDir?: string, dbFile?: string, kind: BackupKind = "manual",
+): Promise<{ name: string; path: string; dir: string; bytes: number; files: number; kind: BackupKind }> {
   const root = resolve(dataDir || DATA_DIR);
   const dir = localBackupDir(root);
   mkdirSync(dir, { recursive: true });
-  const base = backupName();
+  const base = backupName(kind);
   let name = base;
   for (let i = 2; existsSync(join(dir, name)); i += 1) {
     name = base.replace(/\.zip$/i, `-${i}.zip`);
@@ -207,9 +229,9 @@ export async function createLocalBackup(dataDir?: string, dbFile?: string,
   const path = join(dir, name);
   const tmp = path + ".tmp";
   try {
-    const built = await buildBackupToFile(tmp, root, resolve(dbFile || databaseFile()));
+    const built = await buildBackupToFile(tmp, root, resolve(dbFile || databaseFile()), kind);
     renameSync(tmp, path);
-    return { name, path, dir, bytes: statSync(path).size, files: built.files.length };
+    return { name, path, dir, bytes: statSync(path).size, files: built.files.length, kind };
   } catch (err) {
     try {
       unlinkSync(tmp);
@@ -220,7 +242,7 @@ export async function createLocalBackup(dataDir?: string, dbFile?: string,
   }
 }
 /** 打包整份备份；返回 { bytes, files }。 */
-function buildBackup(dataDir?: string, dbFile?: string): {
+function buildBackup(dataDir?: string, dbFile?: string, kind: BackupKind = "manual"): {
   bytes: Uint8Array;
   files: Array<{ path: string; size: number; sha256: string }>;
 } {
@@ -237,7 +259,7 @@ function buildBackup(dataDir?: string, dbFile?: string): {
     path: e.name, size: e.data.length, sha256: sha256(e.data),
   }));
   const manifest = {
-    app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), counts: backupCounts(root), files,
+    app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), kind, counts: backupCounts(root), files,
   };
   const zipInput: Record<string, Uint8Array> = {};
   for (const e of entries) zipInput[e.name] = e.data;
@@ -298,7 +320,7 @@ function collectSources(root: string, dbf: string): EntrySource[] {
  * 与 buildBackup 的产物结构一致（manifest.json 放在 ZIP 末尾，读取方按名字取，
  * 不依赖顺序），但不再把全部文件与压缩结果同时堆在内存里。
  */
-export async function buildBackupToFile(outPath: string, dataDir?: string, dbFile?: string,
+export async function buildBackupToFile(outPath: string, dataDir?: string, dbFile?: string, kind: BackupKind = "manual",
 ): Promise<{ name: string; files: Array<{ path: string; size: number; sha256: string }> }> {
   const root = resolve(dataDir || DATA_DIR);
   const dbf = resolve(dbFile || databaseFile());
@@ -359,7 +381,7 @@ export async function buildBackupToFile(outPath: string, dataDir?: string, dbFil
       files.push({ path: src.name, size, sha256: hash.digest("hex") });
     }
     const manifest = {
-      app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), counts: backupCounts(root), files,
+      app: APP_NAME, format: FORMAT_VERSION, created_at: stamp(), kind, counts: backupCounts(root), files,
     };
     const mEntry = new ZipDeflate("manifest.json", { level: 6 });
     zip.add(mEntry);
@@ -374,7 +396,7 @@ export async function buildBackupToFile(outPath: string, dataDir?: string, dbFil
       }), ]);
     if (!finished) throw writeErr ?? new Error("备份写入失败");
     if (writeErr) throw writeErr;
-    return { name: backupName(), files };
+    return { name: backupName(kind), files };
   } catch (err) {
     try {
       out.destroy();
@@ -615,7 +637,7 @@ export function restoreBackup(data: Uint8Array | string, dataDir?: string, dbFil
   const dbf = resolve(dbFile || databaseFile());
   let safety = "";
   if (makeSafety) {
-    const blob = buildBackup(root, dbf).bytes;
+    const blob = buildBackup(root, dbf, "pre-restore").bytes;
     mkdirSync(join(root, "backups"), { recursive: true });
     safety = join(root, "backups", `pre-restore-${compactStamp()}.zip`);
     writeFileSync(safety, blob);

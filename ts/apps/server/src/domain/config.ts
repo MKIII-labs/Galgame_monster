@@ -7,7 +7,19 @@ import { cloneContainers, readJsonCopy, writeJson, writeJsonAsync } from "@gm/sh
 import { CONFIG_FILE } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 type Dict = Record<string, unknown>;
-export const DEFAULT_CONFIG = legacy.default_config as Dict;
+export const DEFAULT_CONFIG = Object.assign({}, legacy.default_config, {
+  backup_auto_enabled: true,
+  backup_auto_interval_hours: 6,
+  backup_auto_min_interval_minutes: 60,
+  backup_auto_idle_minutes: 10,
+  backup_auto_keep_recent: 6,
+  backup_auto_keep_daily: 7,
+  backup_auto_keep_weekly: 4,
+  backup_auto_max_gb: 8,
+  backup_pre_restore_keep: 3,
+  backup_trash_days: 7,
+  backup_extra_dir: "",
+}) as Dict;
 const API_PROVIDERS = legacy.api_providers as Record<
   string, { url_default: string; model_default: string; protocol_default: string }
 >;

@@ -177,11 +177,13 @@ async function sessionBatchDelete() {
     return;
   }
   const msg = ids.length === 1
-    ? '删除选中的 1 个会话？\n它的全部对话都会一并删除，且不可恢复。'
-    : '删除选中的 ' + ids.length + ' 个会话？\n它们的全部对话都会一并删除，且不可恢复。';
+    ? '删除选中的 1 个会话？\n会话会移入回收站，保留期内可在「回收站」中恢复。'
+    : '删除选中的 ' + ids.length + ' 个会话？\n会话会移入回收站，保留期内可在「回收站」中恢复。';
   if (!(await appConfirm(msg, { danger: true, okText: '删除' }))) return;
   try {
-    const r = await api('/api/session/delete', { ids: ids });
+    const body = { ids: ids };
+    if (ids.includes(state.sessions.current)) body.confirm_current = 'yes';
+    const r = await api('/api/session/delete', body);
     if (!r || !r.ok) throw new Error((r && r.error) || '删除失败');
     applySessionsPayload(r.sessions, { keepCurrent: false });
     for (const id of ids) {
@@ -191,9 +193,10 @@ async function sessionBatchDelete() {
     renderSessions();
     renderMessages();
     if (typeof renderSendQueue === 'function') renderSendQueue();
+    refreshSessionTrash();
     resetIdeForSession();
     if (r) renderContextBar(r.context);
-    toast('已删除 ' + ids.length + ' 个会话'
+    toast('已移入回收站 ' + ids.length + ' 个会话'
       + (busy.length ? '（跳过 ' + busy.length + ' 个正在生成的会话）' : ''), 'ok');
   } catch (e) { toastErr('批量删除', e); }
 }
@@ -427,14 +430,15 @@ async function deleteGroup(group) {
   const label = group.display || group.name || '未选择目录';
   const n = group.rows.length;
   if (!(await appConfirm('删除分组「' + label + '」？\n将删除组内 ' + n
-               + ' 个会话，附件会一并删除，不可恢复。', { danger: true, okText: '删除' }))) return;
+               + ' 个会话，会话会移入回收站，保留期内可恢复。', { danger: true, okText: '删除' }))) return;
   try {
-    const r = await api('/api/session/group', {
-      op: 'delete', key: group.key, ids: group.rows.map((s) => s.id),
-    });
+    const body = { op: 'delete', key: group.key, ids: group.rows.map((s) => s.id) };
+    if (group.rows.some((s) => s.id === state.sessions.current)) body.confirm_current = 'yes';
+    const r = await api('/api/session/group', body);
     if (!r || !r.ok) throw new Error((r && r.error) || '删除失败');
     applySessionsPayload(r.sessions, { keepCurrent: false });
     renderSessions();
+    refreshSessionTrash();
     toast('已删除分组「' + label + '」', 'ok');
   } catch (e) { toastErr('删除分组', e); }
 }
@@ -1624,18 +1628,82 @@ async function deleteSession(id) {
     toast('这个会话正在生成，先点「停止」再删除');
     return;
   }
-  if (!(await appConfirm('删除会话「' + label + '」？\n它的全部对话都会一并删除，且不可恢复。', { danger: true, okText: '删除' }))) return;
+  if (!(await appConfirm('删除会话「' + label + '」？\n会话会移入回收站，保留期内可在「回收站」中恢复。', { danger: true, okText: '删除' }))) return;
   try {
-    const r = await api('/api/session/delete', { id });
+    const body = { id };
+    if (id === state.sessions.current) body.confirm_current = 'yes';
+    const r = await api('/api/session/delete', body);
     applySessionsPayload(r.sessions, { keepCurrent: false });
     if (typeof dropQueuedForSession === 'function') dropQueuedForSession(id);
     renderSessions();
     renderMessages();
     if (typeof renderSendQueue === 'function') renderSendQueue();
+    refreshSessionTrash();
     resetIdeForSession();
     if (r) renderContextBar(r.context);
-    toast('已删除会话：' + label);
+    toast('已移入回收站：' + label);
   } catch (e) { toastErr('删除', e); }
+}
+/* ---------------- 会话回收站（最近删除） ---------------- */
+async function refreshSessionTrash() {
+  const box = $('#session-trash');
+  const list = $('#session-trash-list');
+  const count = $('#session-trash-count');
+  if (!box || !list) return;
+  let r = null;
+  try { r = await api('/api/session/trash/list', {}); } catch (e) { return; }
+  const items = (r && r.ok && Array.isArray(r.items)) ? r.items : [];
+  box.classList.toggle('hidden', !items.length);
+  if (count) count.textContent = items.length ? '（' + items.length + '）' : '';
+  if (!items.length) { list.textContent = ''; return; }
+  list.textContent = '';
+  items.forEach((it) => {
+    const row = document.createElement('div');
+    row.className = 'session-trash-row';
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = it.title || it.sid || '未命名会话';
+    t.title = it.title || it.sid || '';
+    const w = document.createElement('span');
+    w.className = 'w';
+    const ts = Number(it.deleted_at) * 1000;
+    w.textContent = ts ? new Date(ts).toLocaleDateString() : '';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '恢复';
+    btn.onclick = () => restoreTrashedSession(it.slot);
+    row.appendChild(t); row.appendChild(w); row.appendChild(btn);
+    list.appendChild(row);
+  });
+  const acts = document.createElement('div');
+  acts.className = 'session-trash-acts';
+  const empty = document.createElement('button');
+  empty.type = 'button';
+  empty.textContent = '清空回收站';
+  empty.onclick = emptySessionTrash;
+  acts.appendChild(empty);
+  list.appendChild(acts);
+}
+async function restoreTrashedSession(slot) {
+  try {
+    const r = await api('/api/session/trash/restore', { slot: slot });
+    if (!r || !r.ok) throw new Error((r && r.error) || '恢复失败');
+    applySessionsPayload(r.sessions, { keepCurrent: false });
+    renderSessions();
+    renderMessages();
+    if (r.context && typeof renderContextBar === 'function') renderContextBar(r.context);
+    refreshSessionTrash();
+    toast('已恢复会话', 'success');
+  } catch (e) { toastErr('恢复会话', e); }
+}
+async function emptySessionTrash() {
+  if (!(await appConfirm('清空回收站后将无法恢复这些会话，继续？', { danger: true, okText: '清空' }))) return;
+  try {
+    const r = await api('/api/session/trash/purge', { confirm: 'purge', days: 0 });
+    if (!r || !r.ok) throw new Error((r && r.error) || '清空失败');
+    refreshSessionTrash();
+    toast('回收站已清空', 'ok');
+  } catch (e) { toastErr('清空回收站', e); }
 }
 /* 带摘要续（对齐 Trae 的 new_context）：把当前会话压成交接摘要，开一个新会话继续。 */
 async function handoffSession() {

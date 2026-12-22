@@ -640,6 +640,21 @@ export function reorderSessions(data: { current: string; sessions: Session[] }, 
   });
   return "";
 }
+/** 软删除：会话文件已移入回收站时，只做隐藏/墓碑/内存清理，不物理删除磁盘文件。 */
+export function markSessionDeleted(sid: unknown): void {
+  const key = String(sid ?? "").trim();
+  if (!key) return;
+  TOMBSTONES.add(key);
+  dropLast(key);
+  dropCache(storePath(key));
+  if (AGG) {
+    const rows = AGG.sessions.filter((s) => String(s.id) !== key);
+    if (rows.length !== AGG.sessions.length) {
+      AGG.sessions = rows;
+      writeIndex(AGG);
+    }
+  }
+}
 /** 删除会话时清理派生数据：物化缓存、事件流、轨迹、旧版存档。 */
 export function dropSessionFiles(sid: unknown): void {
   const key = String(sid ?? "").trim();

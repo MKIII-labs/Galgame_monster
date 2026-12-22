@@ -105,6 +105,7 @@ function ideTermFit(st) {
 }
 function ideTermSetActive(st, focus) {
   if (!ideTermIsLive(st)) return;
+  if (ideTermState !== st && typeof ideProbe === 'function') ideProbe('term.switch', { k: st.k });
   ideTermState = st;
   ideTerms.forEach((x) => {
     if (x.host) x.host.classList.toggle('hidden', x !== st);
@@ -258,6 +259,7 @@ function ideTermNew() {
 function ideTermClose(st) {
   st = st || ideTermState;
   if (!st || !ideTermIsLive(st)) return;
+  if (typeof ideProbe === 'function') ideProbe('term.close', { k: st.k });
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
   if (st.tid) api('/api/ide/term/kill', { tid: st.tid, session_id: st.sid }).catch(() => {});
   const i = ideTerms.indexOf(st);
@@ -307,6 +309,7 @@ async function ideTermStartInst(st, force) {
     st.started = true;
     st.fresh = false;
     st.cwd = r.cwd || '';
+    if (typeof ideProbe === 'function') ideProbe('term.start', { k: st.k, alive: !!r.alive });
     if (r.text) {
       if (r.reset) st.term.reset();
       st.term.write(r.text);
@@ -336,6 +339,7 @@ function ideTermClear(st) {
 function ideTermInterrupt(st) {
   st = st || ideTermState;
   if (!st || !st.tid) return;
+  if (typeof ideProbe === 'function') ideProbe('term.interrupt', { k: st.k });
   api('/api/ide/term/interrupt', { tid: st.tid, session_id: st.sid }).catch(() => {});
 }
 function ideTermSendTo(st, data) {

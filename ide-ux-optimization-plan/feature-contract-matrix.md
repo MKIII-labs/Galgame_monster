@@ -18,11 +18,11 @@
 
 | 脚本 | 作用 | 当前结果 | 产物 |
 |---|---|---|---|
-| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台 / P4 专项 + P5（草稿自动备份与恢复、外部修改/缺失校验、另存副本/丢弃、崩溃恢复条与默认布局、审阅队列快照恢复、标签/面板键盘路径、无障碍阈值）+ 性能采样 + a11y 扫描 + 控制台错误 | **93 通过 / 0 失败 / 6 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6；P4：88/0/6） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
-| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿 / P5 恢复与无障碍静态验收 | **46/46** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
-| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P5 报告 F=0.7131 / IDE-CI=140.23（A 维度可见小命中区 0 命中为 0；E 为回放墙钟波动；C/K/S 未采集按 1.00 计，不作优化宣称；距 P6 目标 ≥400 仍有差距） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,980 行**（P5 新增草稿/崩溃恢复与无障碍样式，净增 495；历史 M5 目标 4,780 / 硬门 4,821 **未达成**，见下） | `--json` 输出 |
-| `node scripts/check_ide_ci.mjs` | **P6 收尾门禁**：IDE 预算 / 复杂度 / `innerHTML` / `addEventListener` / `api` / `localStorage` 棘轮 + Web 语法 + UI 令牌 + 快捷键 + UX 静态；`--require-parity` 再校验 13 域 parity 报告与关键专项 | 静态门禁 **20/20 通过**（基线 `scripts/ide_ci_baseline.json`：LOC 13,980、顶层函数 198、>80 行 6、最长 116、innerHTML 95、addEventListener 102、api 101、localStorage 25；parity 93/0/6、UX 46/46、a11y 0 缺陷）；如实输出 LOC/IDE-CI/SUS 未达标 | 终端 / `--json` |
+| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台 / P4 专项 + P5（草稿自动备份与恢复、外部修改/缺失校验、另存副本/丢弃、崩溃恢复条与默认布局、审阅队列快照恢复、标签/面板键盘路径、无障碍阈值）+ Phase 1（任务探针、任务 4 桩模型夹具、任务 6 临时 Git 仓库夹具）+ 性能采样 + a11y 扫描 + 控制台错误 | **96 通过 / 0 失败 / 5 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6；P4：88/0/6；P6：93/0/6；Phase 1 第二批：95/0/6；**Phase 1 收尾：96/0/5**） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`task-metrics.json`、`parity-shots/`（data/ 本地） |
+| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿 / P5 恢复与无障碍 / P6 Phase 1（T1 探针、T2 指标+C 代理信号、T3 研究计分工具、T4 K 一致性矩阵、T5 S 故障注入矩阵、T6 R/E 口径诊断、T7 任务 4/6 夹具） | **53/53** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
+| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比；含 `r_analysis` / `e_analysis` 口径诊断与 `phase1_calibration` C/K/S 代理归档，未合入 F） | P0 基线 100；P6 F=0.7131 / IDE-CI=140.23；Phase 1 第二批 F=1.0084 / 99.17；**Phase 1 收尾 F=0.9363 / IDE-CI=106.81**（R 0.748；E 1.7464 受任务 3 pyright 实测 2045ms vs P0 fallback 264ms 环境差异影响，`e_analysis` 已标离群；C/K/S 仍按 1.00 占位，A 0；不作优化宣称；距目标 ≥400 仍有差距） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,979 行**（Phase 1 探针/埋点与任务夹具相关改动经 `GMIDE.dom.el` / 内联清理抵消后仍 ≤13,980 棘轮；历史 M5 目标 4,780 / 硬门 4,821 **未达成**） | `--json` 输出 |
+| `node scripts/check_ide_ci.mjs` | **P6 收尾门禁**：IDE 预算 / 复杂度 / `innerHTML` / `addEventListener` / `api` / `localStorage` 棘轮 + Web 语法 + UI 令牌 + 快捷键 + UX 静态 + T2/T3/T4/T5 自测；`--require-parity` 再校验 13 域 parity 报告、关键专项、任务探针、K 一致性矩阵、S 故障注入矩阵 | **27/27 通过**（基线 `scripts/ide_ci_baseline.json`：LOC 13,980、顶层函数 198、>80 行 6、最长 116、innerHTML 95、addEventListener 102、api 101、localStorage 25；gates parity 96/0/5、UX 53、跳过上限 5、a11y 0 缺陷、K proxy 21/21、S 15/15）；如实输出 LOC/IDE-CI/SUS 未达标 | 终端 / `--json` |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -229,12 +229,13 @@
 
 ## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：P0 47/47（7 跳过）→ P1 61/61（6 跳过）→ P2 68/68（6 跳过）→ P3 78/78（6 跳过）→ P4 88/88（6 跳过）→ **P6 终验 93/93 通过，0 失败，6 跳过**；13 域均有通过项；未知控制台 / 运行时错误 = 0（已知 Monaco 基线噪声 `monaco_worker_not_found`、`monaco_canceled` 不计失败）；6 个跳过项为环境/人工清单（Git 夹具、Electron 内置浏览器/PDF/调试会话、构建链、`#` 引用/VS Code），不是「已通过」。
-- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4/P5 采样仍满足绝对门槛（key 34.4/50、skeleton 3.0/50、editable 24.7/200、tab 47.2/80、palette 11.9/80ms）；P3 面板切换 p95 侧栏 17.7ms / 底部面板 18.2ms；AI 取消耗时 0.4ms；P5 工作区恢复标签/分屏 fixture 实测 ~0.3s（目标 ≤1s，不含 I/O）。
+- **Parity**：P0 47/47（7 跳过）→ P1 61/61（6 跳过）→ P2 68/68（6 跳过）→ P3 78/78（6 跳过）→ P4 88/88（6 跳过）→ P6 93/93（6 跳过）→ Phase 1 第二批 95/95（6 跳过）→ **Phase 1 收尾 96/96 通过，0 失败，5 跳过**；13 域均有通过项；未知控制台 / 运行时错误 = 0（已知 Monaco 基线噪声 `monaco_worker_not_found`、`monaco_canceled` 不计失败）；剩余 5 个跳过项为环境/人工清单（Electron 内置浏览器/PDF、调试会话、构建链、`d08.commands_guard`、`#` 引用/VS Code），不是「已通过」。Phase 1 新增：`p6.task_probe_prototype`（任务 1/2/5/8 探针完整、总事件 146）、`d05.ai_complete_task4`（桩模型任务 4，请求=1 建议=1 取消=true）、`d12.git_interactive`（任务 6 临时 Git 仓库：仓库=true 改动=true 暂存=true diff=true AI信息=true 提交后干净=true 提交记录=true）。
+- **性能（headless CDP；Phase 1 提升为 n=30，非 Electron 实机）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4/P5 采样仍满足绝对门槛；P3 面板切换 p95 侧栏 17.7ms / 底部面板 18.2ms；P5 工作区恢复标签/分屏 fixture 实测 ~0.3s（目标 ≤1s，不含 I/O）。Phase 1 收尾实测（n=30）：key 34.3/50、skeleton 2.3/50、editable 25.3/200、tab 28.5/80、palette 15.8/80ms。
 - **a11y 静态扫描**：可见控件 27–28；**缺名称 0；小命中区 0**；高对比 / 减弱动效规则与 48 项对比度令牌检查通过。
-- **代码量（硬门未达成）**：P0 10,079 → P1 11,256 → P2 11,410 → P3 12,710 → P4 13,485 → **P6 13,980 行**（M5 目标 4,780 / 硬门 4,821 **未达成**；历史各阶段顺延门均未兑现，按用户确认「功能完整优先」保留功能，CI 以 `scripts/ide_ci_baseline.json` 13,980 为棘轮、只降不升，不修改目标数字）。
-- **IDE-CI（目标未达成）**：P0 基线 F=1.00 / IDE-CI=100；P2 114.32；P3 116.44；P4 111.37；**P6 F=0.7131 / IDE-CI=140.23**（其中 A 维度因 a11y 缺陷 0 命中记为 f=0；E 为回放墙钟波动；C/K/S 未采集主观/故障注入数据按 1.00 计）；目标 F≤0.25 / IDE-CI≥400 **未达成**，不作达标宣称。
-- **主观测评（未执行）**：SUS ≥85 / UEQ / NASA-TLX + n≥8 受试者 8 任务计时未执行；需要人工组织真实用户研究，产物应落到 `data/eval/ide-ux/`。**严禁伪造问卷分数或受试者数据。**
+- **代码量（硬门未达成）**：P0 10,079 → P1 11,256 → P2 11,410 → P3 12,710 → P4 13,485 → P6 13,980 → **Phase 1 13,979 行**（M5 目标 4,780 / 硬门 4,821 **未达成**；历史各阶段顺延门均未兑现，按用户确认「功能完整优先」保留功能，CI 以 `scripts/ide_ci_baseline.json` 13,980 为棘轮、只降不升，不修改目标数字）。
+- **IDE-CI（目标未达成）**：P0 基线 F=1.00 / IDE-CI=100；P2 114.32；P3 116.44；P4 111.37；P6 F=0.7131 / IDE-CI=140.23；**Phase 1 收尾 F=0.9363 / IDE-CI=106.81**（R 0.748；E 1.7464 受本次任务 3 pyright 实测 2045ms vs P0 fallback 264ms 环境/范围变化影响，`e_analysis` 已标离群；A 维度因 a11y 缺陷 0 命中记为 f=0；C/K/S 仍按 1.00 占位）；目标 F≤0.25 / IDE-CI≥400 **未达成**，不作达标宣称。
+- **Phase 1 收尾进度（2026-12-22）**：T1 任务探针、T2 任务指标（含 C 代理信号 `c_signals`）、T3 用户研究计分工具（`scripts/ux_study_score.mjs`，未伪造数据）、T4 K 一致性矩阵 21/21、T5 S 故障注入矩阵 15/15 + 防丢失守卫、T6 R/E 口径诊断（`r_analysis` / `e_analysis`，未改 F）、T7 任务 4 桩模型 + **任务 6 临时 Git 仓库夹具**（跳过项 6→5）、T8 门禁 27/27 + `phase1_calibration` 归档已完成；**仍需人工**：Electron 实机 n≥30、n≥4 预测试/n≥8 用户研究、路线 A/B 与 R v1.1 签字。详见 `phase1-report.md`。
+- **主观测评（未执行）**：SUS ≥85 / UEQ / NASA-TLX + n≥8 受试者 8 任务计时未执行；`ux_study_score.mjs` 已提供输入模板与计分（`data/eval/ide-ux/ux-study.json`，不存在时门禁只报告未执行），仍需人工组织真实用户研究。**严禁伪造问卷分数或受试者数据。**
 
 ## 6. 后续阶段回滚开关约定
 
@@ -248,11 +249,13 @@
 | P4（已完成） | 乐观打开与失败重试、AI 补全取消 / 无模型门禁、内联改写草稿 diff 与撤销、统一后台任务、命令中心键位与禁用原因 | **回滚点 = revert P4 提交**（旧直接改写 / 无任务中心路径已替换，不保留双路径） | parity 88/88 通过后替换；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P5/P6** |
 | P5（已完成） | 草稿备份 / 崩溃恢复 / 审阅队列快照、无障碍与视觉收尾 | **回滚点 = revert P5 提交**（恢复条 / 草稿备份 / 无障碍样式与旧实现替换，不保留双路径） | parity 93/93 通过后替换；恢复失败安全回退默认布局；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P6** |
 | P6（已完成·收尾固化） | CI 棘轮门禁、文档/核对/发布预案；无新功能开关 | **回滚点 = revert P6 提交**（门禁脚本 / CI 步骤 / 文档；IDE 产品代码本轮未改，回退保留上一通过阶段标签） | parity 93/93 通过后固化；审计未发现可删内部迁移垫片，仅保留契约兼容门面与旧键只读迁移；**历史 M5 硬门 LOC ≤4,780 / IDE-CI ≥400 / SUS ≥85 经用户确认如实标注未达成 / 未执行** |
+| Phase 1（自动化收尾·度量校准） | 页内任务事件探针（仅内存、无上报）、任务指标/用户研究计分/K 一致性矩阵/S 故障注入矩阵脚本、R/E 口径诊断、parity 任务 4 桩模型夹具与任务 6 临时 Git 仓库夹具、门禁扩展 | **回滚点 = revert Phase 1 提交**（探针/埋点/脚本与门禁基线；无产品功能开关） | parity 96/96（5 跳过）、UX 静态 53/53、门禁 27/27 通过；LOC 13,979（≤13,980 棘轮）；真实 Electron 采样、n≥4/n≥8 用户研究、路线/口径签字待人工 |
 
 ## 7. P6 发布评审清单与回滚预案
 
 **可自动复核的发布门禁（提交前必须全绿）**
-1. `node scripts/check_ide_ci.mjs --require-parity` → 20/20 通过（预算/复杂度/计数器棘轮、Web 语法、48 项 UI 令牌、快捷键 82/82、IDE UX 静态 46/46、13 域 parity 93/93、a11y 缺名称 0 / 小命中区 0）。
+1. `node scripts/check_ide_ci.mjs --require-parity` → 27/27 通过（预算/复杂度/计数器棘轮、Web 语法、48 项 UI 令牌、快捷键 82/82、IDE UX 静态 53/53、13 域 parity 96/96、a11y 缺名称 0 / 小命中区 0、任务探针 1/2/5/8 完整、K 一致性 proxy 21/21、S 故障注入 15/15）。
+   > Phase 1 自动化收尾（2026-12-22）：T1 任务事件探针、T2 任务指标（含 C 代理信号）、T3 用户研究计分工具（无真实数据时不伪造）、T4 K 一致性矩阵 21/21、T5 S 故障注入矩阵 15/15 + 防丢失守卫、T6 R/E 口径诊断（不改 F 公式）与 n≥30 headless 采样、T7 任务 4 桩模型 + 任务 6 临时 Git 仓库夹具（`d12.git_interactive`，跳过项 6→5）、T8 门禁/基线更新（27/27、UX 53/53、gates 96/53/跳过上限 5、`phase1_calibration` 归档）已完成；**待人工**：Electron 实机 n≥30、n≥4 预测试/n≥8 用户研究、路线 A/B 与 R v1.1 签字。详见 `phase1-report.md` 与 NOTES.md 同名条目。
 2. `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` → 0 error；`..\runtime\bun\bun.exe test tests/unit` → 919 pass。
 3. `node scripts/check_web_syntax.mjs`、`node scripts/check_ui_tokens.mjs`、`node scripts/hotkeys_test.js` 通过。
 4. `data/eval/ide-ux/` 本地产物：`parity-report.json` / `ide-parity-report.md` / `baseline.json` / `ide-metrics.json` 已刷新（data 默认 gitignored，发布评审时保留本地产物）。
@@ -260,15 +263,15 @@
 **仍需人工 / 真实环境复核（当前自动化不覆盖，发布前逐项打勾）**
 - [ ] 重启桌面应用后人工冒烟：启动、窗口生命周期、IDE 打开/保存/关闭拦截。
 - [ ] Electron 真实内置浏览器预览（WebContentsView）与 PDF/Word/PPT 阅读器；`d10.browser_preview_electron` 跳过。
-- [ ] Git 临时夹具：暂存 / 提交 / 分支 / 历史 / 丢弃 / AI 提交信息与 AI 审查；`d12.git_interactive` 跳过。
+- [x] Git 临时仓库夹具：暂存 → diff 审阅 → AI 提交信息（桩）→ 提交已由 `d12.git_interactive` 自动覆盖；远端同步/凭据、分支/历史/丢弃等写操作与真实模型生成提交信息仍需人工复核。
 - [ ] 调试会话（Node/CDP、Python debugpy）与 gcc/clang/LaTeX 构建链；`d08.debug_session`、`d09.build_chain` 跳过。
 - [ ] 配置真实 `light_model` 后的 AI Tab 补全 / `Ctrl+I` 内联改写端到端（无模型零请求已自动覆盖）。
 - [ ] 真实崩溃/断电后的恢复条与草稿恢复（parity 通过 API 模拟校验）；`#` 引用 / VS Code 导入与 `?` 快捷键改键 UI。
 - [ ] n≥8 真实用户对照研究（SUS / UEQ / NASA-TLX + 8 任务计时）→ 写入 `data/eval/ide-ux/`，当前**未执行**。
 
 **已接受的风险与未达标硬门（用户确认，不阻塞本次代码收尾）**
-- 代码量 13,980 行，高于 M5 目标 4,780 / 硬门 4,821；后续若要做减量，需另立任务并保持 13 域 parity 100%。
-- IDE-CI 140.23，低于目标 ≥400；C/K/S 维度缺少主观/故障注入采集，E 维度仍是自动回放墙钟。
+- 代码量 13,979 行（P6 基线 13,980），高于 M5 目标 4,780 / 硬门 4,821；后续若要做减量，需另立任务并保持 13 域 parity 100%。
+- IDE-CI 最新报告 106.81（P6 140.23；受任务 3 pyright 实测 vs P0 fallback 环境差异影响），低于目标 ≥400；C/K/S 维度缺少主观实测，E 维度仍是自动回放墙钟。
 - SUS ≥85 与 n≥8 主观研究未执行；不伪造数据。
 - 6 个 parity 跳过项依赖真实 Electron/Git/外部工具链环境。
 

@@ -681,7 +681,9 @@
     };
   }
   /* ---------------- 工作台「更多」浮层 ---------------- */
-  (function workMore() {
+  let _workMoreBound = false;
+  // 工作台面板是惰性挂载的：脚本刚加载时 DOM 还不存在，挂载后（gm:panel-mounted）要重新绑定按钮。
+  function bindWorkMoreMenu() {
     const btn = $('#work-more-btn');
     const menu = $('#work-more-menu');
     if (!btn || !menu) return;
@@ -694,6 +696,8 @@
       e.stopPropagation();
       setOpen(menu.classList.contains('hidden'));
     };
+    if (_workMoreBound) return;
+    _workMoreBound = true;
     document.addEventListener('click', (e) => {
       if (menu.classList.contains('hidden')) return;
       const t = e.target;
@@ -707,7 +711,11 @@
     menu.addEventListener('click', (e) => {
       if (e.target && e.target.closest && e.target.closest('button')) setOpen(false);
     });
-  })();
+  }
+  bindWorkMoreMenu();
+  document.addEventListener('gm:panel-mounted', (e) => {
+    if (e.detail && e.detail.id === 'work-panel') bindWorkMoreMenu();
+  });
   /* ---------------- 无障碍：对话框语义 / 图标按钮名称 / 焦点陷阱 ---------------- */
   const DIALOGS = [['#modal', '设置'], ['#review-modal', '变更审阅'], ['#usage-modal', '用量统计'], ['#ctx-modal', '上下文与压缩'],
     ['#kb-modal', '知识库'], ['#notes-modal', '笔记'], ['#input-modal', '输入'], ['#rollback-modal', '回滚确认'], ['#hk-panel', '快捷键'],

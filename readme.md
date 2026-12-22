@@ -27,12 +27,14 @@
 - **首屏显示修复**：移除 `boot-has-msg` 隐藏静态首页的逻辑，脚本与 `/api/state` 加载期间直接显示真实首页，消除启动中央空白。
 - **输入框补全与语法分色**：`/` 开头时启用灰色内联后缀预览，`Tab` 补全当前 token、`Tab` / `Shift+Tab` 在候选间循环替换（蓝色选中），`↑ / ↓` 移动候选并滚动跟随，`Esc` 关闭；补全候选不由 `Enter` 选择，指令与历史两种语境下 `Enter` 都指向发送 / 执行当前输入；指令名 / 参数按角色分色、未知指令与未知 Skill 实时标红并在提示行警告；`/skill` 与 `/deep trae` 子模式均支持，IME 组词时暂停覆盖层；普通文本命中发送历史时同样显示灰色后缀与历史候选（上限 20 条、列表可滚动），`Tab` / 鼠标点击 / `↑ ↓` 选择补全；`#` 引用菜单行为保持不变。
 - **IDE 预览与导出宿主（P1）**：内置浏览器 / Markdown 预览统一到同一宿主（`web/ide-preview.js`）：加载骨架与进度、首帧超时、失败三动作（重试 / 用默认应用打开 / 查看日志）；导出 HTML / PDF 在右下角任务条显示进度、成功位置（可打开 / 在文件夹显示）与失败重试，覆盖已存在产物前确认；HTML 预览快捷键 `Ctrl+Alt+V`，预览前自动保存未保存内容；切换文件收起预览但保留标签状态，回到同一 HTML 恢复原标签、Markdown 预览保持滚动位置与内容，分屏合栏后预览回到左栏；新增 `导出当前 Markdown 为 HTML`、`关闭当前预览`、`重新加载当前预览` 命令（带不可用原因）；`/api/sandbox/exists` 与 `/api/sandbox/open_default` 为新导出确认与默认应用兜底接口。
+- **IDE-CI 优化执行（Phase 1 首批）**：按优化方案落地本地任务事件探针 `web/ide-probe.js`（`GMIDE.probe` / `window.__ideTaskMetrics`，仅内存、无网络上报，接入打开/保存/切标签/编辑/命令/搜索/终端/审阅/草稿恢复），parity 对任务 1/2/5/8 采集页内耗时与动作事件并写出 `data/eval/ide-ux/task-metrics.json`；新增 `scripts/ide_task_metrics.mjs`（新旧墙钟双列、KLM 草表、`--self-test`）；`ide_metrics.mjs` 增加 R 口径诊断（不改 F 公式，记录 2×rAF 帧量子 33.3ms），parity 性能采样提升到 n=30（仍 headless，非 Electron）。当前：parity 94/94、UX 静态 49/49、收尾门禁 22/22、LOC 13,976（≤13,980 棘轮）、F=0.7168 / IDE-CI=139.51（仍未达标，C/K/S 仍按 1.00 占位）。
 - **IDE 收尾固化与发布门禁（P6）**：新增 `scripts/check_ide_ci.mjs` 与 `scripts/ide_ci_baseline.json`，把 IDE 代码预算 / 核心复杂度（顶层函数 198、>80 行 6、最长 116）/ `innerHTML` / `addEventListener` / `api` / `localStorage` 计数、Web 语法、UI 令牌、快捷键单测与 IDE UX 静态验收 46/46 作为棘轮门禁接入 CI（`.github/workflows/ci.yml` lint job）；`--require-parity` 额外校验 13 域 parity 报告无失败 / 未知运行时错误 / 控制台错误、检查数 ≥93、跳过 ≤6、缺名称 0、小命中区 0 与关键专项。审计后未发现可再删除的内部迁移垫片，保留契约要求的兼容门面（`ideInitOnce` / `openIdeFile` / `window.ideBottom` 等）与旧键只读迁移。**历史 M5 硬门如实标注未达成：LOC 13,980（目标 ≤4,780 / 硬门 4,821）、IDE-CI 140.23（目标 ≥400）、SUS ≥85 / n≥8 对照研究未执行**；功能、13 域 parity 与绝对延迟/无障碍门禁均通过。
 - **IDE 工作区恢复与无障碍收尾（P5）**：工作区快照新增未保存草稿备份、审阅队列与 `cleanExit` 运行时状态；编辑停顿 700ms 自动保存草稿到版本化存储，保存 / 关闭即清理；再次进入 IDE 时校验草稿对应文件是否存在 / 被外部修改，在非模态恢复条中提供「恢复草稿（只回编辑器、不自动写盘）/ 另存副本 `.recovered` / 丢弃」，崩溃或异常退出时提示「恢复上次工作区 / 使用默认布局」；自动恢复标签在崩溃时先挂起，由用户决定。审阅队列随快照保存并可恢复。无障碍/视觉：命中区统一 ≥24×24（树行 / 面包屑 / 状态栏缩放按钮 / 任务条 / 搜索结果等），全局减弱动效跟随系统设置，对比度令牌检查通过，parity 静态扫描缺名称 0 / 小命中区 0。代码量按「功能完整优先」继续如实上报（13,980 行）。
 - **IDE 编辑器与 AI 协作完整化（P4）**：打开文件先出加载标签与骨架（≤50ms），读取慢/失败不阻塞其它标签，失败占位可重试 / 关闭；AI Tab 补全无轻量模型零请求并给设置入口，Esc/取消立即中止请求并隐藏 ghost；`Ctrl+I` 内联改写改为先展示草稿 / diff 再应用，支持重试 / 取消 / Esc 中止，应用后可 `Ctrl+Z` 或 toast 撤销；选中追问不改缓冲区；新增统一后台任务中心 `web/ide-tasks.js`（状态栏任务条：构建 / 编译 / 导出 / 调试 / 翻译，可聚焦 / 取消，失败显示原因与重试）；工具栏 `data-hk` 键位提示随改键同步，运行 / 终端 / 选区 / AI 命令禁用原因同步；顺带修复审阅接受与在途 diff 请求竞态导致的 404。代码量按用户选择「功能完整优先」诚实上报（13,485 行），预算门继续顺延。
 - **IDE 工作台组件化收口（P3）**：文件树 / 搜索替换 / 标签分屏 / 面板宿主 / 工作区快照拆为 `web/ide-tree.js`、`web/ide-search.js`、`web/ide-tabs.js`、`web/ide-panels.js`、`web/ide-workspace.js` 并删除 `ide-core.js` 中旧实现；TreeView 支持菜单键 / Shift 多选 / 失败重试 / 空态新建与 ARIA；搜索支持沙箱 / 当前文件范围、include / exclude、进度命中数与取消（后端 `/api/ide/search/stream` SSE + `domain/ideSearch.ts`），替换 dry-run 提示未保存冲突并为一次可撤销事务；标签可跨分组拖拽、窄屏自动合并、底部面板统一注册表与双击最大化恢复；工作区状态进入版本化快照 `gm.ide.workspace` v1 并无损迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单的注册表、禁用原因与 MRU。代码量按用户选择「功能完整优先」如实报告（12,710 行），行数预算门顺延到 P4。
 - **指令系统（12 条）与 `/skill` 组合指令**：新增 `/skill <skill-id 或名称> [补充说明]` 覆盖全部启用 Skill（输入 `/skill ` 弹出补全；后端按 id / 名称锁定并要求先读取正文）；原 `/trae` 合并进 `/deep`（`/deep trae 内容` / `/deep --trae 内容` 走 Trae 激进扩写，旧 `/trae 内容` 静默兼容）；新增 `/help` 直接打开设置里的「帮助」（功能说明）页，功能说明定位为用户层面解释一切功能的说明书。
-- **版本与测试基线**：版本单一源升至 3.10.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` 914 pass / 0 fail（134 个文件）；`speech_polish.test.ts` 26/26、`stt-api.ts` 1/1、`skills-api.ts` 1/1；`check_web_syntax.mjs` 124 文件、`check_ui_tokens.mjs` 48 项通过；窗口生命周期测试 19/19；输入框 Tab 补全交互测试 22/22、历史补全统一交互测试 18/18、Enter 行为测试 18/18、`/help` 指令测试 9/9。
+- **数据安全：会话回收站与自动备份（2026-12-22）**：删除会话先移入 `data/trash/sessions/`（默认保留 7 天），侧栏底部「回收站」可恢复 / 清空；删除当前会话需二次确认，生成中的会话拒绝删除。新增自动备份（默认开启、最长 6h、最小间隔 60min、空闲判定 10min，保留最近 6 / 每日 7 / 每周 4、目录上限 8GB，只清理 `auto-backup-*`，手动与 `pre-restore` 受保护）；备份弹窗可调整设置、立即备份、校验和从本地备份恢复（恢复前自动生成安全备份）。详见 `docs/backup-automation-design.md`。
+- **版本与测试基线**：版本单一源升至 3.10.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` 922 pass / 0 fail（136 个文件）；集成冒烟 32/32；`check_web_syntax.mjs` 144 文件、`check_ui_tokens.mjs` 48 项通过；IDE parity 96/96、收尾门禁 27/27。
 
 **3.9.9 主要变化（2026-12-21）**
 
@@ -1073,10 +1075,10 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | TS 单测 + 类型检查 | `cd ts; bun run verify` | 919 项通过（含 `tsc` 未使用检查 0 错误） |
 | TS 单测 | `cd ts; bun test` | 919 pass / 0 fail（135 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 139 个文件语法通过（排除 vendor） |
-| IDE parity 回放 | `node scripts/ide_parity.mjs` | 93/93 通过、0 失败、6 跳过（需运行中的应用 + Edge） |
-| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 46/46 通过 |
-| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 20/20 通过：预算/复杂度/计数器棘轮、语法、令牌、快捷键、UX 静态、13 域 parity、a11y 0 缺陷；如实输出 LOC/IDE-CI/SUS 未达标项 |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 144 个文件语法通过（排除 vendor） |
+| IDE parity 回放 | `node scripts/ide_parity.mjs` | 96/96 通过、0 失败、5 跳过（需运行中的应用 + Edge；含任务 4 桩模型与任务 6 临时 Git 仓库夹具） |
+| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 53/53 通过（含 T3/T4/T5/T7 静态检查） |
+| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮、语法、令牌、快捷键、UX 静态、13 域 parity、a11y 0 缺陷、任务探针、K 一致性矩阵 21/21、S 故障注入 15/15；如实输出 LOC/IDE-CI/SUS 未达标项 |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
 | Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |

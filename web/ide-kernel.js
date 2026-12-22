@@ -112,6 +112,7 @@
       if (!cmd) return false;
       if (!resolveCommand(cmd).enabled) return false;
       noteMru(cmd.id);
+      if (GMIDE.probe) GMIDE.probe.mark('cmd.run', { id: cmd.id, title: cmd.title, source: 'run' });
       cmd.run(ctx);
       return true;
     },
@@ -121,6 +122,7 @@
       const av = resolveCommand(cmd);
       if (!av.enabled) return { found: true, ran: false, reason: av.reason, command: cmd };
       noteMru(cmd.id);
+      if (GMIDE.probe) GMIDE.probe.mark('cmd.run', { id: cmd.id, title: cmd.title, source: 'hk' });
       cmd.run(ctx);
       return { found: true, ran: true, command: cmd };
     },
@@ -136,6 +138,7 @@
         return false;
       }
       noteMru(cmd.id);
+      if (GMIDE.probe) GMIDE.probe.mark('cmd.run', { id: cmd.id, title: cmd.title, source: 'notify' });
       cmd.run(ctx);
       return true;
     },

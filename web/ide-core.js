@@ -718,16 +718,18 @@ function ideDraftSnapshotOf(rel) {
     ts: Date.now(),
   };
 }
+function ideDraftCtx() {
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  return { sid: String(state.sessions && state.sessions.current || ''), sandbox: String((s && s.sandbox) || '') };
+}
 function ideDraftSaveNow(rel) {
   if (!rel || !window.GMIDE || !GMIDE.workspace) return;
-  const sid = String(state.sessions && state.sessions.current || '');
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  const sandbox = String((s && s.sandbox) || '');
+  const c = ideDraftCtx();
   if (state.ideDirtyMap && state.ideDirtyMap[rel]) {
     const d = ideDraftSnapshotOf(rel);
     if (d.text.length <= 400 * 1024) GMIDE.workspace.upsertDraft(d);
   } else {
-    GMIDE.workspace.removeDraft(rel, sid, sandbox);
+    GMIDE.workspace.removeDraft(rel, c.sid, c.sandbox);
   }
 }
 function ideDraftSchedule(rel) {
@@ -745,9 +747,8 @@ function ideDraftClear(rel) {
   const t = ideDraftTimers.get(rel);
   if (t) { clearTimeout(t); ideDraftTimers.delete(rel); }
   if (!window.GMIDE || !GMIDE.workspace) return;
-  const sid = String(state.sessions && state.sessions.current || '');
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+  const c = ideDraftCtx();
+  GMIDE.workspace.removeDraft(rel, c.sid, c.sandbox);
 }
 function ideDraftFlush() {
   ideDraftTimers.forEach((t) => clearTimeout(t));
@@ -756,93 +757,51 @@ function ideDraftFlush() {
   const dirty = Object.keys(state.ideDirtyMap || {}).filter((rel) => state.ideDirtyMap[rel]);
   dirty.forEach((rel) => ideDraftSaveNow(rel));
 }
-function ideRecoveryDismissUI() {
-  const box = document.getElementById('ide-recovery');
-  if (!box) return;
-  box.classList.add('hidden');
-  box.textContent = '';
-}
 function ideRecoveryRender() {
   const box = document.getElementById('ide-recovery');
   if (!box) return;
   const rows = ideRecoveryRows.slice();
   const crashed = ideRecoveryWasCrash;
-  if (!rows.length && !crashed) { ideRecoveryDismissUI(); return; }
+  if (!rows.length && !crashed) { box.classList.add('hidden'); box.textContent = ''; return; }
   box.classList.remove('hidden');
   box.textContent = '';
-  const head = document.createElement('div');
-  head.className = 'ide-recovery-head';
-  const title = document.createElement('span');
-  title.className = 'ide-recovery-title';
-  title.textContent = crashed ? '上次没有正常关闭 IDE' : ('发现 ' + rows.length + ' 个未保存草稿');
-  head.appendChild(title);
-  const sub = document.createElement('span');
-  sub.className = 'ide-recovery-sub';
-  sub.textContent = crashed
+  const el = (tag, attrs, kids) => GMIDE.dom.el(tag, attrs, kids);
+  const subText = crashed
     ? '检测到上次异常退出。可以恢复上次工作区与草稿，或从默认布局开始；文件未保存前不会写盘。'
     : '选择「恢复草稿」把内容放回编辑器（不会自动写盘）、「另存副本」保留磁盘版本，或「丢弃」。';
-  head.appendChild(sub);
+  const headKids = [
+    el('span', { class: 'ide-recovery-title', text: crashed ? '上次没有正常关闭 IDE' : ('发现 ' + rows.length + ' 个未保存草稿') }),
+    el('span', { class: 'ide-recovery-sub', text: subText }),
+  ];
   if (crashed) {
-    const acts = document.createElement('span');
-    acts.className = 'ide-recovery-actions';
-    const bRestore = document.createElement('button');
-    bRestore.type = 'button';
-    bRestore.className = 'ide-btn primary';
-    bRestore.dataset.rc = 'workspace';
-    bRestore.textContent = '恢复上次工作区';
-    bRestore.onclick = () => { ideRecoveryRestoreWorkspace(); };
-    const bDefault = document.createElement('button');
-    bDefault.type = 'button';
-    bDefault.className = 'ide-btn';
-    bDefault.dataset.rc = 'default';
-    bDefault.textContent = '使用默认布局';
-    bDefault.onclick = () => { ideRecoveryUseDefaultLayout(); };
-    acts.appendChild(bRestore);
-    acts.appendChild(bDefault);
-    head.appendChild(acts);
+    headKids.push(el('span', { class: 'ide-recovery-actions' }, [
+      el('button', { type: 'button', class: 'ide-btn primary', dataset: { rc: 'workspace' }, text: '恢复上次工作区', onclick: () => ideRecoveryRestoreWorkspace() }),
+      el('button', { type: 'button', class: 'ide-btn', dataset: { rc: 'default' }, text: '使用默认布局', onclick: () => ideRecoveryUseDefaultLayout() }),
+    ]));
   }
-  box.appendChild(head);
+  box.appendChild(el('div', { class: 'ide-recovery-head' }, headKids));
   rows.forEach((row) => {
-    const el = document.createElement('div');
-    el.className = 'ide-recovery-row';
-    el.dataset.rel = row.rel;
-    const path = document.createElement('span');
-    path.className = 'ide-recovery-path';
-    path.textContent = row.rel;
-    path.title = row.rel;
-    const st = document.createElement('span');
-    st.className = 'ide-recovery-state' + (row.status === 'changed' ? ' changed' : (row.status === 'missing' ? ' missing' : ''));
-    st.textContent = row.status === 'changed' ? '磁盘已被外部修改'
+    const stText = row.status === 'changed' ? '磁盘已被外部修改'
       : (row.status === 'missing' ? '文件不存在（恢复会重新创建）' : '磁盘未变（草稿早于当前磁盘内容）');
-    const btns = document.createElement('span');
-    btns.className = 'ide-recovery-btns';
-    const mk = (label, act, primary) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'ide-btn' + (primary ? ' primary' : '');
-      b.dataset.rr = act;
-      b.textContent = label;
-      b.onclick = () => {
+    const stClass = 'ide-recovery-state' + (row.status === 'changed' ? ' changed' : (row.status === 'missing' ? ' missing' : ''));
+    const btn = (label, act, primary) => el('button', {
+      type: 'button', class: 'ide-btn' + (primary ? ' primary' : ''), dataset: { rr: act }, text: label,
+      onclick: () => {
         if (act === 'restore') ideRecoveryRestore(row.rel);
         else if (act === 'copy') ideRecoverySaveCopy(row.rel);
         else ideRecoveryDiscard(row.rel);
-      };
-      btns.appendChild(b);
-    };
-    mk('恢复草稿', 'restore', row.status !== 'missing');
-    mk('另存副本', 'copy', false);
-    mk('丢弃', 'discard', false);
-    el.appendChild(path);
-    el.appendChild(st);
-    el.appendChild(btns);
-    box.appendChild(el);
+      },
+    });
+    box.appendChild(el('div', { class: 'ide-recovery-row', dataset: { rel: row.rel } }, [
+      el('span', { class: 'ide-recovery-path', text: row.rel, title: row.rel }),
+      el('span', { class: stClass, text: stText }),
+      el('span', { class: 'ide-recovery-btns' }, [btn('恢复草稿', 'restore', row.status !== 'missing'), btn('另存副本', 'copy'), btn('丢弃', 'discard')]),
+    ]));
   });
 }
 async function ideRecoveryCheck() {
   if (!window.GMIDE || !GMIDE.workspace) return;
-  const sid = String(state.sessions && state.sessions.current || '');
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  const sandbox = String((s && s.sandbox) || '');
+  const { sid, sandbox } = ideDraftCtx();
   const all = GMIDE.workspace.drafts() || [];
   const drafts = all.filter((d) => d.sid === sid && d.sandbox === sandbox);
   const rows = [];
@@ -900,6 +859,7 @@ async function ideRecoveryRestore(rel) {
   ideDraftSaveNow(openRel);
   ideRecoveryRows = ideRecoveryRows.filter((r) => r.rel !== rel);
   ideRecoveryRender();
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('draft.restore', { rel: rel, ok: true });
   if (row.status === 'missing') toast('已根据草稿重新创建 ' + rel + '（未保存，请检查后 Ctrl+S）');
   else toast('已恢复草稿到编辑器：' + rel + '（未保存，请检查后 Ctrl+S）');
 }
@@ -926,8 +886,8 @@ async function ideRecoverySaveCopy(rel) {
       action: { label: '重试', run: () => { ideRecoverySaveCopy(rel); } },
     });
   }
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+  const c = ideDraftCtx();
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, c.sid, c.sandbox);
   ideRecoveryRows = ideRecoveryRows.filter((x) => x.rel !== rel);
   ideRecoveryRender();
   try { await loadIdeTree(); } catch (e) { /* 忽略 */ }
@@ -935,9 +895,8 @@ async function ideRecoverySaveCopy(rel) {
   toast('已把草稿另存为副本：' + target);
 }
 async function ideRecoveryDiscard(rel) {
-  const sid = String(state.sessions && state.sessions.current || '');
-  const s = (typeof curSession === 'function') ? curSession() : null;
-  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+  const c = ideDraftCtx();
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, c.sid, c.sandbox);
   const t = ideDraftTimers.get(rel);
   if (t) { clearTimeout(t); ideDraftTimers.delete(rel); }
   ideRecoveryRows = ideRecoveryRows.filter((r) => r.rel !== rel);
@@ -1170,6 +1129,7 @@ function ideEnsureEditor(monaco, gid) {
     const rel = g.open;
     if (!rel) return;
     ideSetDirty(rel, true);
+    if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('editor.edit', { rel: rel });
     if (typeof ideDraftSchedule === 'function') ideDraftSchedule(rel);
     // 开始编辑 = 这个标签被固定，之后打开别的文件不再顶掉它
     if (g.id === state.ideActiveGroup && g.preview && g.preview === rel) idePinTab(rel);
@@ -1227,6 +1187,7 @@ function ideAiNotReadyHint() {
 }
 /** Esc / 取消：中止在途请求，立即清空并隐藏 ghost 建议（不阻塞输入）。 */
 function ideAiCancel() {
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('ai.cancel');
   IDE_AI.text = '';
   IDE_AI.texts = [];
   IDE_AI.key = '';
@@ -1262,6 +1223,7 @@ async function ideAiFetch(rel, model, position, token) {
   const suffix = full.slice(offset, offset + 2000);
   const key = rel + '|' + model.getVersionId() + '|' + offset;
   if (key === IDE_AI.key) return IDE_AI.texts;
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('ai.complete.start', { rel: rel });
   if (IDE_AI.ctrl) { try { IDE_AI.ctrl.abort(); } catch (e) { /* 忽略 */ } }
   const ctrl = new AbortController();
   IDE_AI.ctrl = ctrl;
@@ -1289,6 +1251,7 @@ async function ideAiFetch(rel, model, position, token) {
   }
   IDE_AI.key = key;
   IDE_AI.texts = list;
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('ai.complete.end', { rel: rel, suggestions: list.length });
   return list;
 }
 async function ideAiProvide(model, position, token) {
@@ -2992,7 +2955,7 @@ function ideSetRowLoading(rel, on) {
 }
 async function openIdeFile(rel, opts) {
   if (!rel) return;
-  const openT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  const openT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); window.GMIDE && GMIDE.probe && GMIDE.probe.mark('file.open.start', { rel: rel });
   if (rel !== state.ideOpen && window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onOpenRequest === 'function') {
     GMIDE.preview.onOpenRequest(rel);
   }
@@ -3091,15 +3054,14 @@ async function openIdeFile(rel, opts) {
   if (seq !== state.ideOpenReq) return;
   if (failMsg) {
     // 大文件 / 二进制 / 读取失败：在编辑区保留独立占位（重试 / 关闭），不影响其它标签
-    ideOpenFailure(gid, rel, failMsg);
+    window.GMIDE && GMIDE.probe && GMIDE.probe.mark('file.open.error', { rel: rel }); ideOpenFailure(gid, rel, failMsg);
     toast('打开失败：' + failMsg, 'error', {
       action: { label: '重试', run: () => { ideOpenFailureHide(gid); openIdeFile(rel, { pin: true }); } },
     });
     return;
   }
   ideOpenFailureHide(gid);
-  ideActivate(rel);
-  idePushRecent(rel);
+  ideActivate(rel); idePushRecent(rel); window.GMIDE && GMIDE.probe && GMIDE.probe.mark('file.open.end', { rel: rel, ok: true });
   if (state.ideLastOpen && state.ideLastOpen.seq === seq) {
     state.ideLastOpen.activeAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
@@ -3204,6 +3166,7 @@ function ideActivate(rel) {
     const rdWrap = rd && rd.closest ? rd.closest('.ide-editor-wrap') : null;
     if (rd && (!rdWrap || rdWrap === ideGroupWrap(g.id))) window.Reader.close();
   }
+  if (state.ideOpen !== rel) window.GMIDE && GMIDE.probe && GMIDE.probe.mark('tab.switch', { rel: rel, from: state.ideOpen || '' });
   state.ideOpen = rel;
   state.ideDir = rel.indexOf('/') >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : '';
   if (state.ideMonaco && !state.ideEditor) ideEnsureEditor(state.ideMonaco, g.id);
@@ -3296,6 +3259,7 @@ async function saveIdeFileAt(relIn, opts) {
   const isActive = state.ideOpen === rel;
   const btn = isActive ? $('#ide-save') : null;
   if (btn) btn.classList.add('busy');
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('file.save.start', { rel: rel });
   const content = (state.ideMonaco && state.ideModels[rel])
     ? state.ideModels[rel].getValue()
     : ($('#ide-text') ? $('#ide-text').value : '');
@@ -3311,7 +3275,8 @@ async function saveIdeFileAt(relIn, opts) {
           { label: '仍然覆盖', cls: 'danger', run: () => saveIdeFileAt(rel, { force: true }) }, { label: '取消', run: null }, ]);
       return false;
     }
-    if (!r || !r.ok) { toast((r && r.error) || '保存失败'); return false; }
+    if (!r || !r.ok) { if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('file.save.error', { rel: rel }); toast((r && r.error) || '保存失败'); return false; }
+    if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('file.save.end', { rel: rel, ok: true });
     state.ideDirtyMap[rel] = false;
     if (typeof ideDraftClear === 'function') ideDraftClear(rel);
     if (cache) {
@@ -3328,6 +3293,7 @@ async function saveIdeFileAt(relIn, opts) {
     if (ideCEligible(rel)) ideCCheck(rel);
     return true;
   } catch (e) {
+    if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('file.save.error', { rel: rel });
     toast('保存失败：' + e);
     return false;
   } finally {

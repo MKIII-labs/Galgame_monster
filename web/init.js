@@ -513,6 +513,7 @@ async function init() {
   try { bootTheme = localStorage.getItem('gm.theme') || bootTheme; } catch (e) { /* 忽略 */ }
   applyTheme(bootTheme);
   renderSessions();
+  if (typeof refreshSessionTrash === 'function') refreshSessionTrash();
   renderMessages();
   if (typeof window.gmTodayInit === 'function') window.gmTodayInit();
   // 上次断线 / 重开窗口时丢失的审批卡、提问卡：按服务端快照补回来

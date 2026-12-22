@@ -69,6 +69,9 @@ function runJsonScript(script, scriptArgs = []) {
   try { return JSON.parse(r.stdout); } catch (e) { return null; }
 }
 const budget = runJsonScript('check_ide_budget.mjs', ['--json']);
+const taskMetricsOut = runJsonScript('ide_task_metrics.mjs', ['--json']);
+const consistencyOut = runJsonScript('check_ide_consistency.mjs', ['--json']);
+const faultMatrixOut = runJsonScript('ide_fault_matrix.mjs', ['--json']);
 const contrastRun = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check_ui_tokens.mjs')], {
   cwd: ROOT, encoding: 'utf8', timeout: 30000,
 });
@@ -81,9 +84,10 @@ const a11yDeficits = Number(a11y.missingNameCount || 0) + Number(a11y.smallTarge
 const taskRows = Array.isArray(parity.tasks) ? parity.tasks : [];
 const measuredTasks = {};
 for (const t of taskRows) {
-  // 任务 4（AI 补全，未发起真实模型请求）与任务 6（无 git 仓库）不参与 E 维度的耗时趋势
+  // 任务 4 用桩模型（约 30ms 不能代表真实补全耗时）不参与 E；任务 6 已回放但 P0 基线缺该任务，
+  // 计入 components 后比值为空、不进入平均。
   if (!t || t.status === 'skipped_env') continue;
-  if (![1, 2, 3, 5, 7, 8].includes(Number(t.id))) continue;
+  if (![1, 2, 3, 5, 6, 7, 8].includes(Number(t.id))) continue;
   if (!Number.isFinite(Number(t.duration_ms))) continue;
   measuredTasks[String(t.id)] = Number(t.duration_ms);
 }
@@ -273,6 +277,57 @@ const report = {
     metrics: perfMetrics,
     longtasks: (parity.perf && parity.perf.longtasks) || null,
   },
+  r_analysis: {
+    formula_unchanged: true,
+    frame_quantum_ms: 33.3,
+    method: (parity.perf && parity.perf.method) || '',
+    caveat: 'R 仍按 P0 冻结公式计算；以下为 T6 口径诊断：key_to_frame_ms 为 Monaco type→2×rAF，60Hz 帧量子约 33.3ms，基线 34ms 已接近下限，相对摩擦 0.25 在该口径下不可达；需治理评审决定 v1.1 双报方案（绝对门槛不变）。',
+    components: ((dims.R && dims.R.components) || []).map((c) => Object.assign({}, c, {
+      note: c.key === 'key_to_frame_ms'
+        ? '帧量子下限约 33.3ms；P0 基线 34ms，当前 p95 即使略高于基线也已贴近测量下限'
+        : (c.absolute_gate_met == null ? '相对基线口径，无单独绝对门槛' : '绝对门槛已独立校验'),
+    })),
+  },
+  phase1_calibration: {
+    formula_unchanged: true,
+    note: 'Phase 1 自动基线归档（C/K/S 代理、任务探针）；未合入 F 公式，C/K/S 仍按 1.00 保守计入，合并进 F 需口径评审 v1.1。',
+    C: {
+      c_signals_total: taskMetricsOut ? taskMetricsOut.c_signals_total || null : null,
+      c_signals_note: taskMetricsOut ? taskMetricsOut.c_signals_note || '' : '',
+      tlx: null,
+      participants: 0,
+      note: 'NASA-TLX/SUS 需 n≥4 预测试与 n≥8 真实研究；当前仅有探针代理计数。',
+    },
+    K: consistencyOut ? {
+      proxy_success_rate: consistencyOut.proxy_success_rate,
+      passed: consistencyOut.passed,
+      total: consistencyOut.total,
+      categories: (consistencyOut.categories || []).map((c) => ({ name: c.name, passed: c.passed, total: c.total, met: c.met })),
+    } : null,
+    S: faultMatrixOut ? {
+      passed: faultMatrixOut.passed,
+      scenarios: faultMatrixOut.scenario_count,
+      lost_edit_guard: faultMatrixOut.lost_edit_guard,
+      failed: faultMatrixOut.failed || [],
+    } : null,
+    tasks: {
+      probe_tasks: taskMetricsOut ? (taskMetricsOut.rows || []).filter((r) => r.probe_duration_ms > 0).map((r) => r.id) : [],
+      prototype_ok: taskMetricsOut ? taskMetricsOut.ok === true : false,
+    },
+  },
+  e_analysis: (() => {
+    const comps = ((dims.E && dims.E.components) || []).slice();
+    // 比例 >3 或 <0.33 视为口径/环境敏感项：E 仍按冻结公式计入，仅作诊断标注
+    const outliers = comps.filter((c) => c.friction_ratio != null && (c.friction_ratio > 3 || c.friction_ratio < 0.33))
+      .map((c) => ({ task_id: c.task_id, ratio: c.friction_ratio, baseline_ms: c.baseline_replay_ms, current_ms: c.current_replay_ms }));
+    return {
+      formula_unchanged: true,
+      method: (parity.perf && parity.perf.method) || '',
+      caveat: 'E 仍按 P0 冻结墙钟公式计算；以下为 T6 口径诊断：任务 3（d06.diagnostics）在 P0 基线 264ms 对应 LSP 不可用 fallback，本次 pyright 实测约 2.4s，属于环境/范围变化而非性能回退；后续应以 KLM 事件口径替代墙钟。',
+      outlier_tasks: outliers,
+      components: comps,
+    };
+  })(),
   a11y: {
     checked: a11y.checked || 0,
     missing_name_count: a11y.missingNameCount || 0,
@@ -347,6 +402,19 @@ if (JSON_OUT) {
   console.log(`  F = ${round(F)}  ·  IDE-CI = ${round(ideCi, 2)}  ·  目标 F ≤ ${def.formula.target.F} / IDE-CI ≥ ${def.formula.target['IDE-CI']}`);
   for (const [id, d] of Object.entries(dims)) {
     console.log(`  ${id} ${d.name.padEnd(8)} w=${d.weight} f=${d.friction_ratio} target≤${d.target_friction} [${d.status}]${d.target_met ? ' ✓' : ''}`);
+  }
+  console.log('  R 口径诊断：' + ((dims.R && dims.R.components) || []).map((c) => `${c.key}=${c.current_p95_ms}/${c.baseline_p95_ms}ms(比${c.friction_ratio})`).join(' · '));
+  {
+    const ea = report.e_analysis || {};
+    const outs = (ea.outlier_tasks || []).map((c) => `任务${c.task_id}=${c.current_ms}/${c.baseline_ms}ms(比${c.ratio})`).join(' · ');
+    console.log('  E 口径诊断：' + (outs || '无离群任务') + '（公式未改，KLM 事件口径待 T2/T3）');
+  }
+  {
+    const p1 = report.phase1_calibration || {};
+    console.log('  Phase 1 基线（未合入 F）：C 代理=' + JSON.stringify(p1.C && p1.C.c_signals_total)
+      + ' · K proxy=' + (p1.K ? p1.K.passed + '/' + p1.K.total : 'n/a')
+      + ' · S 故障注入=' + (p1.S ? p1.S.passed + '/' + p1.S.scenarios : 'n/a')
+      + ' · 任务探针=' + JSON.stringify(p1.tasks && p1.tasks.probe_tasks));
   }
   console.log(`  LOC = ${budget ? budget.totalLines : '?'}（M5 目标 ${def.gates.target.linesTarget} / 硬门 ${def.gates.target.linesHard}）`);
   console.log(`  Parity: ${report.gates.G1_parity.passed} 通过 / ${report.gates.G1_parity.failed} 失败 / ${report.gates.G1_parity.skipped} 跳过`);
