@@ -173,6 +173,7 @@ function ideDropTab(rel) {
   if (cached && cached.image && cached.url) { try { URL.revokeObjectURL(cached.url); } catch (e) { /* 忽略 */ } }
   delete state.ideCache[rel];
   delete state.ideDirtyMap[rel];
+  if (typeof ideDraftClear === 'function') ideDraftClear(rel);
   const groups = ideGroupsInit();
   Object.keys(groups).forEach((k) => {
     delete groups[k].viewStates[rel];
@@ -644,9 +645,12 @@ function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
 }
 
 /* ---------------- 工作区恢复：标签 / 分屏 / 预览 / 导航历史 ---------------- */
-async function ideRestoreWorkspaceTabs() {
+async function ideRestoreWorkspaceTabs(force) {
   if (!window.GMIDE || !GMIDE.workspace) return;
   if (!state.ideMonaco) return;
+  // 崩溃恢复挂起时先不自动恢复标签，等用户在恢复条里选择「恢复上次工作区」或「默认布局」
+  if (!force && window.ideRecoveryHoldTabs) return;
+  const startedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   // 深拷贝：恢复过程是异步的，期间 touch 可能刷新内存快照，不能让它改掉本次要恢复的内容
   const snap = JSON.parse(JSON.stringify(GMIDE.workspace.get()));
   if (Array.isArray(snap.nav.hist) && snap.nav.hist.length) {
@@ -711,6 +715,8 @@ async function ideRestoreWorkspaceTabs() {
     try { Promise.resolve(GMIDE.preview.openStaticFile(br.rel)).catch(() => {}); } catch (e) { /* 忽略 */ }
   }
   renderIdeTabs();
+  const endedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  window.ideLastRestoreMs = Math.max(0, endedAt - startedAt);
   if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
 }
 
@@ -719,7 +725,7 @@ GMIDE.tabs = {
   version: 'p3',
   bind: ideTabsBind,
   render: renderIdeTabs,
-  restoreWorkspace: ideRestoreWorkspaceTabs,
+  restoreWorkspace: (force) => ideRestoreWorkspaceTabs(force),
   moveToGroup: ideMoveTabToGroup,
   splitToggle: ideSplitToggle,
   splitRatio: ideSplitRatioNow,

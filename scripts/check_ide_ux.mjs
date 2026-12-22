@@ -254,6 +254,35 @@ check('命令中心键位与工具栏同源：data-hk 同步、改键后刷新�
   && /canRunFile/.test(read('web/ide-palette.js')) && /needTermAlive/.test(read('web/ide-palette.js'))
   && /needSelection/.test(read('web/ide-palette.js')));
 
+/* ---------- 2.8 P5 工作区恢复 / 草稿 / 崩溃恢复 / 无障碍收尾 ---------- */
+check('P5 工作区快照：未保存草稿 / 审阅队列 / cleanExit 运行时状态入版本化存储并可恢复',
+  /drafts: \[\]/.test(workspaceJs) && /review: \{ items: \[\]/.test(workspaceJs)
+  && /runtime: \{ cleanExit: true/.test(workspaceJs)
+  && /upsertDraft\(/.test(workspaceJs) && /removeDraft\(/.test(workspaceJs)
+  && /setCleanExit\(/.test(workspaceJs)
+  && /function ideReviewRestoreSnapshot/.test(read('web/ide-review.js'))
+  && /restoreSnapshot: ideReviewRestoreSnapshot/.test(read('web/ide-review.js')));
+check('P5 草稿备份与恢复：输入/保存/关闭联动、恢复条（恢复草稿 / 另存副本 / 丢弃）与崩溃恢复提示',
+  /id="ide-recovery"/.test(html) && /role="region" aria-label="工作区恢复"/.test(html)
+  && /function ideDraftSchedule/.test(coreJsP4) && /function ideDraftFlush/.test(coreJsP4)
+  && /ideDraftSchedule\(rel\)/.test(coreJsP4) && /ideDraftClear\(rel\)/.test(coreJsP4)
+  && /function ideRecoveryCheck/.test(coreJsP4) && /function ideRecoveryRestore/.test(coreJsP4)
+  && /function ideRecoverySaveCopy/.test(coreJsP4) && /function ideRecoveryDiscard/.test(coreJsP4)
+  && /function ideRecoveryRestoreWorkspace/.test(coreJsP4) && /function ideRecoveryUseDefaultLayout/.test(coreJsP4)
+  && /ideRecoveryHoldTabs/.test(read('web/ide-tabs.js'))
+  && /ideDraftClear/.test(read('web/ide-tabs.js'))
+  && /ideDraftSchedule/.test(read('web/ide-core.js'))
+  && /beforeunload/.test(coreJsP4) && /pagehide/.test(coreJsP4));
+check('P5 无障碍与视觉：命中区 ≥24×24 修正、全局减弱动效跟随、恢复条与 ARIA',
+  /\.ide-workspace\s*\{[^}]*min-height:\s*24px/.test(css)
+  && /\.ide-row\s*\{[^}]*min-height:\s*24px/.test(css)
+  && /\.ide-crumb\s*\{[^}]*min-height:\s*24px/.test(css)
+  && /\.ide-status\s*\{[^}]*min-height:\s*24px/.test(css)
+  && /\.ide-zoom-ctl button,\s*\.ide-zoom-val\s*\{[^}]*min-width:\s*24px[^}]*min-height:\s*24px/.test(css)
+  && /#ide-panel \*,\s*#ide-panel \*::before,\s*#ide-panel \*::after\s*\{[^}]*animation-duration:\s*\.001ms/.test(css)
+  && /\.ide-recovery\s*\{/.test(css) && /\.ide-recovery-state\.missing/.test(css)
+  && /prefers-reduced-motion/.test(css));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

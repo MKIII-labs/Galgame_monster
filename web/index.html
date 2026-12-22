@@ -774,6 +774,8 @@
 
       <!-- 编辑区 -->
       <div class="ide-main">
+        <!-- 工作区恢复 / 未保存草稿恢复提示（P5：崩溃或异常退出后出现，非模态） -->
+        <div id="ide-recovery" class="ide-recovery hidden" role="region" aria-label="工作区恢复"></div>
         <!-- 左右编辑分组：各自独立标签 / 面包屑 / Monaco；富视图单例会在两个分组之间移动 -->
         <div class="ide-editors" id="ide-editors">
         <div class="ide-pane active" data-pane="left">
@@ -3188,6 +3190,7 @@
               <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 打开预览标签，支持侧边预览、目录、导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
               <li><strong>打开反馈与后台任务</strong>：点击打开文件会立刻出现加载标签与编辑区骨架，慢文件或读取慢不会挡住其它标签；打开失败会在编辑区保留原因与「重试 / 关闭」占位。构建、编译、导出、调试、翻译等长任务会出现在底部状态栏：点任务可跳到对应面板 / 输出，运行中可取消；失败的任务保留原因与「重试」按钮。没有打开文件但仍有后台任务时状态栏也会显示。</li>
               <li><strong>AI 改写与追问</strong>：<kbd>Ctrl</kbd>+<kbd>I</kbd> 内联改写会先弹出草稿 / diff 卡片，点「应用替换」才真正改代码（<kbd>Ctrl</kbd>+<kbd>Z</kbd> 或提示里的「撤销」可恢复），请求失败可重试，<kbd>Esc</kbd> 或「取消」中止请求且不改代码；<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> 选中追问只打开旁注卡片，不改动当前缓冲区与选区。</li>
+              <li><strong>草稿备份与恢复</strong>：编辑中的未保存文件约停顿 0.7 秒自动备份草稿，保存或关闭后自动清理。下次进入 IDE 如果发现草稿，编辑区上方会出现恢复条并校验文件：磁盘未变可直接「恢复草稿」（只放回编辑器，不会自动写盘，确认后 <kbd>Ctrl</kbd>+<kbd>S</kbd>）；磁盘被外部修改会标出，可选「另存副本」（写到 <code>.recovered</code> 保留两边）或「丢弃」；文件已不存在时恢复会按草稿重建。若上次 IDE 异常退出，恢复条会先挂起自动恢复，由你选择「恢复上次工作区」或「使用默认布局」；审阅队列也会随工作区一起恢复。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>要连续看 / 改一个项目时切 IDE；只是临时让 AI 改一下文件，用 Solo 的变更审阅就够了。</p>
           </div>

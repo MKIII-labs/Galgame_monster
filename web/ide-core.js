@@ -363,6 +363,11 @@ function ideInitOnce() {
   }
   ideSyncKeyHints();
   if (typeof ideAiDraftBindUI === 'function') ideAiDraftBindUI();
+  // P5：草稿/崩溃恢复初始化（要在 loadMonaco 恢复标签页之前读取上次 cleanExit）
+  if (typeof ideRecoveryInit === 'function') ideRecoveryInit();
+  setTimeout(() => {
+    try { if (typeof ideReviewRestoreSnapshot === 'function') ideReviewRestoreSnapshot(); } catch (e) { /* 忽略 */ }
+  }, 0);
   if (window.GMIDE && GMIDE.workspace && typeof GMIDE.workspace.applyConfigDefaults === 'function') {
     GMIDE.workspace.applyConfigDefaults(state.config || {});
   }
@@ -392,6 +397,7 @@ function ideInitOnce() {
     fallbackText.addEventListener('input', () => {
       if (!state.ideOpen) return;
       ideSetDirty(state.ideOpen, true);
+      if (typeof ideDraftSchedule === 'function') ideDraftSchedule(state.ideOpen);
       ideAutosaveSchedule();
       if (state.idePreviewTab && state.idePreviewTab === state.ideOpen) idePinTab(state.ideOpen);
     });
@@ -687,6 +693,338 @@ function idePushRecent(rel) {
   }
   ideRenderWelcome();
 }
+/* ---------------- P5：未保存草稿备份 / 崩溃恢复 / 工作区恢复提示 ---------------- */
+const ideDraftTimers = new Map();
+let ideRecoveryRows = [];
+let ideRecoveryWasCrash = false;
+var ideRecoveryHoldTabs = false;
+let ideRecoveryInited = false;
+function ideDraftSnapshotOf(rel) {
+  const model = state.ideModels && state.ideModels[rel];
+  let text = '';
+  if (model && typeof model.getValue === 'function') text = model.getValue();
+  else if (state.ideOpen === rel) {
+    const t = document.getElementById('ide-text');
+    if (t) text = t.value || '';
+  }
+  const cache = (state.ideCache && state.ideCache[rel]) || {};
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  return {
+    rel: rel,
+    text: String(text == null ? '' : text),
+    sid: String(state.sessions && state.sessions.current || ''),
+    sandbox: String((s && s.sandbox) || ''),
+    baseMtime: Number(cache.mtime) || 0,
+    ts: Date.now(),
+  };
+}
+function ideDraftSaveNow(rel) {
+  if (!rel || !window.GMIDE || !GMIDE.workspace) return;
+  const sid = String(state.sessions && state.sessions.current || '');
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  const sandbox = String((s && s.sandbox) || '');
+  if (state.ideDirtyMap && state.ideDirtyMap[rel]) {
+    const d = ideDraftSnapshotOf(rel);
+    if (d.text.length <= 400 * 1024) GMIDE.workspace.upsertDraft(d);
+  } else {
+    GMIDE.workspace.removeDraft(rel, sid, sandbox);
+  }
+}
+function ideDraftSchedule(rel) {
+  if (!rel) return;
+  const old = ideDraftTimers.get(rel);
+  if (old) clearTimeout(old);
+  const timer = setTimeout(() => {
+    ideDraftTimers.delete(rel);
+    ideDraftSaveNow(rel);
+  }, 700);
+  ideDraftTimers.set(rel, timer);
+}
+function ideDraftClear(rel) {
+  if (!rel) return;
+  const t = ideDraftTimers.get(rel);
+  if (t) { clearTimeout(t); ideDraftTimers.delete(rel); }
+  if (!window.GMIDE || !GMIDE.workspace) return;
+  const sid = String(state.sessions && state.sessions.current || '');
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+}
+function ideDraftFlush() {
+  ideDraftTimers.forEach((t) => clearTimeout(t));
+  ideDraftTimers.clear();
+  if (!window.GMIDE || !GMIDE.workspace) return;
+  const dirty = Object.keys(state.ideDirtyMap || {}).filter((rel) => state.ideDirtyMap[rel]);
+  dirty.forEach((rel) => ideDraftSaveNow(rel));
+}
+function ideRecoveryDismissUI() {
+  const box = document.getElementById('ide-recovery');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.textContent = '';
+}
+function ideRecoveryRender() {
+  const box = document.getElementById('ide-recovery');
+  if (!box) return;
+  const rows = ideRecoveryRows.slice();
+  const crashed = ideRecoveryWasCrash;
+  if (!rows.length && !crashed) { ideRecoveryDismissUI(); return; }
+  box.classList.remove('hidden');
+  box.textContent = '';
+  const head = document.createElement('div');
+  head.className = 'ide-recovery-head';
+  const title = document.createElement('span');
+  title.className = 'ide-recovery-title';
+  title.textContent = crashed ? '上次没有正常关闭 IDE' : ('发现 ' + rows.length + ' 个未保存草稿');
+  head.appendChild(title);
+  const sub = document.createElement('span');
+  sub.className = 'ide-recovery-sub';
+  sub.textContent = crashed
+    ? '检测到上次异常退出。可以恢复上次工作区与草稿，或从默认布局开始；文件未保存前不会写盘。'
+    : '选择「恢复草稿」把内容放回编辑器（不会自动写盘）、「另存副本」保留磁盘版本，或「丢弃」。';
+  head.appendChild(sub);
+  if (crashed) {
+    const acts = document.createElement('span');
+    acts.className = 'ide-recovery-actions';
+    const bRestore = document.createElement('button');
+    bRestore.type = 'button';
+    bRestore.className = 'ide-btn primary';
+    bRestore.dataset.rc = 'workspace';
+    bRestore.textContent = '恢复上次工作区';
+    bRestore.onclick = () => { ideRecoveryRestoreWorkspace(); };
+    const bDefault = document.createElement('button');
+    bDefault.type = 'button';
+    bDefault.className = 'ide-btn';
+    bDefault.dataset.rc = 'default';
+    bDefault.textContent = '使用默认布局';
+    bDefault.onclick = () => { ideRecoveryUseDefaultLayout(); };
+    acts.appendChild(bRestore);
+    acts.appendChild(bDefault);
+    head.appendChild(acts);
+  }
+  box.appendChild(head);
+  rows.forEach((row) => {
+    const el = document.createElement('div');
+    el.className = 'ide-recovery-row';
+    el.dataset.rel = row.rel;
+    const path = document.createElement('span');
+    path.className = 'ide-recovery-path';
+    path.textContent = row.rel;
+    path.title = row.rel;
+    const st = document.createElement('span');
+    st.className = 'ide-recovery-state' + (row.status === 'changed' ? ' changed' : (row.status === 'missing' ? ' missing' : ''));
+    st.textContent = row.status === 'changed' ? '磁盘已被外部修改'
+      : (row.status === 'missing' ? '文件不存在（恢复会重新创建）' : '磁盘未变（草稿早于当前磁盘内容）');
+    const btns = document.createElement('span');
+    btns.className = 'ide-recovery-btns';
+    const mk = (label, act, primary) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ide-btn' + (primary ? ' primary' : '');
+      b.dataset.rr = act;
+      b.textContent = label;
+      b.onclick = () => {
+        if (act === 'restore') ideRecoveryRestore(row.rel);
+        else if (act === 'copy') ideRecoverySaveCopy(row.rel);
+        else ideRecoveryDiscard(row.rel);
+      };
+      btns.appendChild(b);
+    };
+    mk('恢复草稿', 'restore', row.status !== 'missing');
+    mk('另存副本', 'copy', false);
+    mk('丢弃', 'discard', false);
+    el.appendChild(path);
+    el.appendChild(st);
+    el.appendChild(btns);
+    box.appendChild(el);
+  });
+}
+async function ideRecoveryCheck() {
+  if (!window.GMIDE || !GMIDE.workspace) return;
+  const sid = String(state.sessions && state.sessions.current || '');
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  const sandbox = String((s && s.sandbox) || '');
+  const all = GMIDE.workspace.drafts() || [];
+  const drafts = all.filter((d) => d.sid === sid && d.sandbox === sandbox);
+  const rows = [];
+  for (const d of drafts) {
+    let status = 'ok';
+    try {
+      const r = await api('/api/sandbox/file', { session_id: sid, path: d.rel });
+      if (!r || !r.ok) status = 'missing';
+      else {
+        const diskText = String(r.text || '');
+        const mtime = Number(r.mtime) || 0;
+        if (diskText === d.text) {
+          // 磁盘已经和草稿一致：草稿冗余，直接清掉
+          try { GMIDE.workspace.removeDraft(d.rel, sid, sandbox); } catch (e) { /* 忽略 */ }
+          continue;
+        }
+        if (d.baseMtime > 0 && mtime > 0 && Number(d.baseMtime) !== mtime) status = 'changed';
+      }
+    } catch (e) { status = 'missing'; }
+    rows.push({ rel: d.rel, text: d.text, baseMtime: d.baseMtime, ts: d.ts, sid: d.sid, sandbox: d.sandbox, status: status });
+  }
+  ideRecoveryRows = rows;
+  ideRecoveryRender();
+  return { rows: rows.length, crashed: ideRecoveryWasCrash };
+}
+async function ideRecoveryRestore(rel) {
+  const row = ideRecoveryRows.find((r) => r.rel === rel);
+  if (!row) return;
+  const sid = String(state.sessions && state.sessions.current || '');
+  let openRel = rel;
+  if (row.status === 'missing') {
+    let r = null;
+    try { r = await api('/api/sandbox/save', { session_id: sid, path: rel, content: row.text }); }
+    catch (e) { r = null; }
+    if (!r || !r.ok) {
+      return toast('恢复草稿失败：' + ((r && r.error) || '写入失败'), 'error', {
+        action: { label: '重试', run: () => { ideRecoveryRestore(rel); } },
+      });
+    }
+    try { await loadIdeTree(); } catch (e) { /* 忽略 */ }
+  }
+  try { await openIdeFile(openRel, { pin: true }); } catch (e) { /* 下面检查模型 */ }
+  let model = null;
+  for (let i = 0; i < 120; i++) {
+    if (state.ideOpen === openRel && state.ideModels[openRel]) { model = state.ideModels[openRel]; break; }
+    await new Promise((x) => setTimeout(x, 30));
+  }
+  if (!model) {
+    return toast('恢复草稿失败：无法打开 ' + rel, 'error', {
+      action: { label: '重试', run: () => { ideRecoveryRestore(rel); } },
+    });
+  }
+  try { model.setValue(row.text); } catch (e) { /* 忽略 */ }
+  ideSetDirty(openRel, true);
+  ideDraftSaveNow(openRel);
+  ideRecoveryRows = ideRecoveryRows.filter((r) => r.rel !== rel);
+  ideRecoveryRender();
+  if (row.status === 'missing') toast('已根据草稿重新创建 ' + rel + '（未保存，请检查后 Ctrl+S）');
+  else toast('已恢复草稿到编辑器：' + rel + '（未保存，请检查后 Ctrl+S）');
+}
+async function ideRecoveryCopyPath(rel, sid) {
+  const base = rel + '.recovered';
+  for (let i = 0; i < 30; i += 1) {
+    const p = i === 0 ? base : (rel + '.recovered-' + i);
+    let exists = false;
+    try { const r = await api('/api/sandbox/exists', { session_id: sid, path: p }); exists = !!(r && (r.exists || r.ok === true && r.exists)); } catch (e) { exists = false; }
+    if (!exists) return p;
+  }
+  return rel + '.recovered-' + Date.now();
+}
+async function ideRecoverySaveCopy(rel) {
+  const row = ideRecoveryRows.find((r) => r.rel === rel);
+  if (!row) return;
+  const sid = String(state.sessions && state.sessions.current || '');
+  const target = await ideRecoveryCopyPath(rel, sid);
+  let r = null;
+  try { r = await api('/api/sandbox/save', { session_id: sid, path: target, content: row.text }); }
+  catch (e) { r = null; }
+  if (!r || !r.ok) {
+    return toast('另存副本失败：' + ((r && r.error) || '写入失败'), 'error', {
+      action: { label: '重试', run: () => { ideRecoverySaveCopy(rel); } },
+    });
+  }
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+  ideRecoveryRows = ideRecoveryRows.filter((x) => x.rel !== rel);
+  ideRecoveryRender();
+  try { await loadIdeTree(); } catch (e) { /* 忽略 */ }
+  try { await openIdeFile(target, { pin: true }); } catch (e) { /* 忽略 */ }
+  toast('已把草稿另存为副本：' + target);
+}
+async function ideRecoveryDiscard(rel) {
+  const sid = String(state.sessions && state.sessions.current || '');
+  const s = (typeof curSession === 'function') ? curSession() : null;
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.removeDraft(rel, sid, String((s && s.sandbox) || ''));
+  const t = ideDraftTimers.get(rel);
+  if (t) { clearTimeout(t); ideDraftTimers.delete(rel); }
+  ideRecoveryRows = ideRecoveryRows.filter((r) => r.rel !== rel);
+  ideRecoveryRender();
+  if (state.ideDirtyMap && state.ideDirtyMap[rel]) {
+    state.ideDirtyMap[rel] = false;
+    try { await ideReloadFiles([rel], { force: true }); } catch (e) { /* 忽略 */ }
+  }
+  toast('已丢弃草稿：' + rel);
+}
+async function ideRecoveryRestoreWorkspace() {
+  ideRecoveryHoldTabs = false;
+  ideRecoveryWasCrash = false;
+  ideRecoveryRender();
+  if (window.GMIDE && GMIDE.tabs && typeof GMIDE.tabs.restoreWorkspace === 'function') {
+    try { await GMIDE.tabs.restoreWorkspace(true); } catch (e) { /* 恢复失败保持默认布局 */ }
+  }
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  toast('已恢复上次工作区');
+}
+function ideRecoveryUseDefaultLayout() {
+  ideRecoveryHoldTabs = false;
+  ideRecoveryWasCrash = false;
+  // 清空当前打开的标签 / 分屏 / 预览，恢复默认布局（草稿仍在快照与恢复条里，不会被丢弃）
+  try { if (typeof resetIdeForSession === 'function') resetIdeForSession(); } catch (e) { /* 忽略 */ }
+  if (window.GMIDE && GMIDE.workspace) {
+    GMIDE.workspace.patch({
+      split: {
+        on: false, ratio: 0.5,
+        left: { tabs: [], open: '', preview: '' }, right: { tabs: [], open: '', preview: '' },
+      },
+      preview: { md: { left: { rel: '', active: false }, right: { rel: '', active: false } }, browser: { rel: '', url: '' } },
+    });
+    GMIDE.workspace.flush();
+  }
+  ideRecoveryRender();
+  toast('已从默认布局开始（草稿仍可从上方恢复）');
+}
+function ideRecoveryRefreshCrash() {
+  if (!window.GMIDE || !GMIDE.workspace) return false;
+  const rt = GMIDE.workspace.runtime();
+  ideRecoveryWasCrash = rt.cleanExit === false;
+  ideRecoveryHoldTabs = ideRecoveryWasCrash;
+  ideRecoveryRender();
+  return ideRecoveryWasCrash;
+}
+function ideRecoveryInit() {
+  if (ideRecoveryInited) return;
+  ideRecoveryInited = true;
+  if (!window.GMIDE || !GMIDE.workspace) return;
+  const rt = GMIDE.workspace.runtime();
+  ideRecoveryWasCrash = rt.cleanExit === false;
+  ideRecoveryHoldTabs = ideRecoveryWasCrash;
+  GMIDE.workspace.setCleanExit(false, rt.lastRel || state.ideOpen || '');
+  const flush = (final) => {
+    try { ideDraftFlush(); } catch (e) { /* 忽略 */ }
+    try { GMIDE.workspace.flush(); } catch (e) { /* 忽略 */ }
+    if (final) {
+      const hasDrafts = (GMIDE.workspace.drafts() || []).length > 0;
+      try { GMIDE.workspace.setCleanExit(!hasDrafts, state.ideOpen || ''); } catch (e) { /* 忽略 */ }
+    }
+  };
+  window.addEventListener('beforeunload', () => flush(true));
+  window.addEventListener('pagehide', () => flush(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush(false);
+  });
+  setTimeout(() => { try { ideRecoveryCheck(); } catch (e) { /* 恢复检查失败不影响 IDE */ } }, 0);
+}
+GMIDE.recovery = {
+  version: 'p5',
+  check: ideRecoveryCheck,
+  render: ideRecoveryRender,
+  restore: ideRecoveryRestore,
+  discard: ideRecoveryDiscard,
+  saveCopy: ideRecoverySaveCopy,
+  restoreWorkspace: ideRecoveryRestoreWorkspace,
+  defaultLayout: ideRecoveryUseDefaultLayout,
+  refreshCrashState: ideRecoveryRefreshCrash,
+  rows: () => ideRecoveryRows.map((r) => Object.assign({}, r)),
+  draftFlush: ideDraftFlush,
+  draftSaveNow: ideDraftSaveNow,
+  draftSchedule: ideDraftSchedule,
+  get holdTabs() { return ideRecoveryHoldTabs; },
+  get crashed() { return ideRecoveryWasCrash; },
+};
+
 /* ---------------- 颜色装饰（CSS / HTML 里的色块 + 取色器） ----------------
    Monaco 的 defaultColorDecorators 走的是语言 worker 的正则扫描，只对「没有专属 worker」的
    语言生效；html / css / scss / less 都被各自的语言 worker 接管，而这份构建的 worker 没有
@@ -832,6 +1170,7 @@ function ideEnsureEditor(monaco, gid) {
     const rel = g.open;
     if (!rel) return;
     ideSetDirty(rel, true);
+    if (typeof ideDraftSchedule === 'function') ideDraftSchedule(rel);
     // 开始编辑 = 这个标签被固定，之后打开别的文件不再顶掉它
     if (g.id === state.ideActiveGroup && g.preview && g.preview === rel) idePinTab(rel);
     ideAutosaveSchedule(rel);              // 自动保存（afterDelay 档）；后台分组也照常保存
@@ -1559,6 +1898,7 @@ function ideSetDirty(rel, on) {
       dot.remove();
     }
   });
+  if (!on && typeof ideDraftClear === 'function') ideDraftClear(rel);
   ideUpdateStatus();
 }
 function ideUpdateStatus() {
@@ -2973,6 +3313,7 @@ async function saveIdeFileAt(relIn, opts) {
     }
     if (!r || !r.ok) { toast((r && r.error) || '保存失败'); return false; }
     state.ideDirtyMap[rel] = false;
+    if (typeof ideDraftClear === 'function') ideDraftClear(rel);
     if (cache) {
       cache.text = content;
       if (r.encoding) cache.enc = r.encoding;

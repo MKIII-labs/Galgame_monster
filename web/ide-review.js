@@ -1063,6 +1063,23 @@ function ideReviewItemOf(token) {
   const all = (state.ideReview || []).concat(state.ideReviewPending || []);
   return all.find((it) => (it.tokens || []).indexOf(token) >= 0) || null;
 }
+/** P5：从工作区快照恢复审阅队列（不主动打开审阅面板；token 过期时由审阅中心提示）。 */
+function ideReviewRestoreSnapshot() {
+  if (!window.GMIDE || !GMIDE.workspace) return false;
+  const rv = GMIDE.workspace.get().review || {};
+  const items = Array.isArray(rv.items) ? rv.items : [];
+  const pending = Array.isArray(rv.pending) ? rv.pending : [];
+  if (!items.length && !pending.length) return false;
+  if ((state.ideReview || []).length || (state.ideReviewPending || []).length) return false;
+  const clone = (x) => Object.assign({}, x, { tokens: (x.tokens || []).slice() });
+  state.ideReview = items.map(clone);
+  state.ideReviewPending = pending.map(clone);
+  state.ideSettledTokens = Object.assign({}, rv.settled || {});
+  if (typeof ideUpdateDiffBtn === 'function') ideUpdateDiffBtn();
+  if (typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
+  if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh();
+  return true;
+}
 function ideUpdateDiffBtn() {
   const b = rcEl('ide-diff-btn');
   const has = (state.ideReview || []).length || (state.ideReviewPending || []).length;
@@ -1391,6 +1408,7 @@ Object.assign(window.GMIDE = window.GMIDE || {}, {
     settle: (a) => ideReviewSettle(a), settleAll: (a, items, o) => ideReviewSettleAll(a, items, o),
     stepHunk: (d) => rcStepHunk(d), summary: () => rcSummaryButton(),
     bind: () => ideReviewBindUI(), getState: ideReviewHostState, aiMarkdown: ideReviewAiMarkdown,
+    restoreSnapshot: ideReviewRestoreSnapshot,
   },
 });
 

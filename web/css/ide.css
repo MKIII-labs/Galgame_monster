@@ -132,7 +132,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ico-btn.busy { opacity: .55; }
 /* 工作区根行：在 VS Code 根目录行基础上紧凑一档（20px 单行、11px / 700、满宽、直角）。
    沙箱路径仍放在同一行（我们用 "工作区" 作名字，路径本身就是有效信息），窄了就省略。 */
-.ide-workspace { display: flex; align-items: center; gap: 4px; height: 20px; margin: 0; padding: 0 6px; border-radius: 0; cursor: pointer; user-select: none; color: var(--ide-side-fg); }
+.ide-workspace { display: flex; align-items: center; gap: 4px; height: 24px; min-height: 24px; margin: 0; padding: 0 6px; border-radius: 0; cursor: pointer; user-select: none; color: var(--ide-side-fg); }
 .ide-workspace:hover { background: var(--bg-hover); }
 .ide-workspace:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .ide-ws-caret { flex: none; display: inline-flex; align-items: center; height: 20px; color: var(--text-dim); }
@@ -150,7 +150,7 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 }
 /* 树行尺寸：与 VS Code 的 22px 对齐（2026-11 升级：此前为 20px）。
    视口外的行跳过渲染，展开大目录时滚动更稳。 */
-#ide-panel .ide-row { height: 22px; line-height: 22px; padding: 0 6px 0 calc(6px + var(--ide-depth, 0) * 6px); gap: 4px; border-radius: 0; content-visibility: auto; contain-intrinsic-size: auto 22px; }
+#ide-panel .ide-row { height: 24px; min-height: 24px; line-height: 24px; padding: 0 6px 0 calc(6px + var(--ide-depth, 0) * 6px); gap: 4px; border-radius: 0; content-visibility: auto; contain-intrinsic-size: auto 24px; }
 #ide-panel .ide-row .ide-ico,
 #ide-panel .ide-row .ide-ico svg { width: 15px; height: 15px; }
 /* 正在读盘的文件：立刻给点击反馈，不用等到内容返回 */
@@ -367,10 +367,10 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-tab.drop-target { box-shadow: inset 2px 0 0 var(--accent); }
 /* 面包屑：VS Code 的 breadcrumbs-below-tabs 是 22px 高、12px 文字，
    与编辑器同底色、不额外画分隔线（标签栏那条下边框已经分开了）。 */
-.ide-crumbs { flex: 0 0 auto; display: flex; align-items: center; gap: 1px; height: 22px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-xs); scrollbar-width: none; }
+.ide-crumbs { flex: 0 0 auto; display: flex; align-items: center; gap: 1px; height: 24px; min-height: 24px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-xs); scrollbar-width: none; }
 .ide-crumbs::-webkit-scrollbar { display: none; }
 .ide-crumbs.hidden { display: none; }
-.ide-crumb { display: inline-flex; align-items: center; gap: 4px; height: 18px; min-width: 0; max-width: 220px; padding: 0 4px; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ide-crumb { display: inline-flex; align-items: center; gap: 4px; height: 24px; min-height: 24px; min-width: 24px; max-width: 220px; padding: 0 4px; border: 0; border-radius: var(--radius-xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .ide-crumb:hover { background: var(--bg-hover); color: var(--text); }
 .ide-crumb.file { flex: none; color: var(--text); }
 .ide-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -527,7 +527,8 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .review-head .review-actions { margin-left: auto; }
 .review-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
 /* 状态栏（VS Code 是 22px / 12px；底色在 Dark Modern 与侧栏同色，靠 1px 上边框分隔） */
-.ide-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; height: 22px; padding: 0; font-size: var(--fs-xs); background: var(--ide-status-bg); color: var(--ide-status-fg); border-top: 1px solid var(--border); }
+.ide-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; height: 24px; min-height: 24px; padding: 0; font-size: var(--fs-xs); background: var(--ide-status-bg); color: var(--ide-status-fg); border-top: 1px solid var(--border); }
+.ide-zoom-ctl button, .ide-zoom-val { min-width: 24px; min-height: 24px; height: 24px; }
 /* 状态栏 item：满高、左右 8px 内边距，悬停给一块底色（statusBarItem.hoverBackground） */
 .ide-status-path { display: flex; align-items: center; height: 100%; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-status-right { display: flex; gap: 0; flex: 0 0 auto; align-items: center; height: 100%; }
@@ -897,3 +898,29 @@ body.ide-zen #main.ide-mode { padding-right: 0 !important; }
 .ide-ai-draft-diff .ai-hint { color: var(--text-dim); }
 .ide-ai-draft-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .ide-skeleton i, .ide-task-running .ide-task-ico { animation: none; } }
+/* P5：命中区≥24×24 修正 + 工作区恢复条 + 全局减弱动效跟随 */
+.ide-hit { min-height: 24px; }
+.ide-task-chip, .ide-task-main, .ide-task-act { min-height: 24px; }
+.ide-task-act { min-width: 24px; }
+.ide-btn { min-height: 24px; }
+.ide-recovery { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--bg-side); border-bottom: 1px solid var(--border-strong); color: var(--text); font-size: var(--fs-xs); max-height: 42%; overflow: auto; }
+.ide-recovery.hidden { display: none; }
+.ide-recovery-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ide-recovery-title { font-weight: var(--fw-bold); }
+.ide-recovery-sub { color: var(--text-dim); flex: 1; min-width: 160px; }
+.ide-recovery-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ide-recovery-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+.ide-recovery-path { font-family: var(--mono); font-size: var(--fs-2xs); flex: 1; min-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-recovery-state { color: var(--text-dim); font-size: var(--fs-2xs); }
+.ide-recovery-state.changed { color: var(--warn, var(--warn)); }
+.ide-recovery-state.missing { color: var(--danger); }
+.ide-recovery-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+.ide-recovery-btns .ide-btn { padding: 2px 8px; font-size: var(--fs-2xs); }
+@media (prefers-reduced-motion: reduce) {
+  #ide-panel *, #ide-panel *::before, #ide-panel *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

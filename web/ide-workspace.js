@@ -51,7 +51,51 @@
       },
       nav: { hist: [], idx: -1 },
       closed: [],
+      drafts: [],
+      review: { items: [], pending: [], settled: {} },
+      runtime: { cleanExit: true, lastRel: '' },
     };
+  }
+  const MAX_DRAFTS = 8;
+  const MAX_DRAFT_CHARS = 400 * 1024;
+  function normalizeDrafts(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((d) => d && typeof d === 'object' && typeof d.rel === 'string' && d.rel && typeof d.text === 'string')
+      .map((d) => ({
+        rel: d.rel,
+        text: d.text.length > MAX_DRAFT_CHARS ? d.text.slice(0, MAX_DRAFT_CHARS) : d.text,
+        sid: typeof d.sid === 'string' ? d.sid : '',
+        sandbox: typeof d.sandbox === 'string' ? d.sandbox : '',
+        baseMtime: Number(d.baseMtime) || 0,
+        ts: Number(d.ts) || 0,
+      }))
+      .sort((a, b) => a.ts - b.ts).slice(-MAX_DRAFTS);
+  }
+  function normalizeReviewItem(x) {
+    if (!x || typeof x !== 'object' || typeof x.path !== 'string' || !x.path) return null;
+    const tokens = strList(x.tokens, 40);
+    if (!tokens.length) return null;
+    return {
+      path: x.path,
+      tokens: tokens,
+      baseToken: typeof x.baseToken === 'string' && x.baseToken ? x.baseToken : tokens[0],
+      name: typeof x.name === 'string' ? x.name : 'edit_file',
+      sid: typeof x.sid === 'string' ? x.sid : '',
+      adds: Number(x.adds) || 0,
+      dels: Number(x.dels) || 0,
+    };
+  }
+  function normalizeReview(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const items = Array.isArray(src.items) ? src.items.map(normalizeReviewItem).filter(Boolean).slice(-40) : [];
+    const pending = Array.isArray(src.pending) ? src.pending.map(normalizeReviewItem).filter(Boolean).slice(-40) : [];
+    const settled = {};
+    if (src.settled && typeof src.settled === 'object') {
+      Object.keys(src.settled).slice(0, 200).forEach((k) => {
+        if (src.settled[k] === 'accepted' || src.settled[k] === 'undone') settled[k] = src.settled[k];
+      });
+    }
+    return { items, pending, settled };
   }
   function readLegacy(name) {
     try { return localStorage.getItem(name); } catch (e) { return null; }
@@ -112,6 +156,13 @@
       ? raw.closed.filter((x) => x && typeof x.rel === 'string' && x.rel)
         .slice(-20).map((x) => ({ rel: x.rel, preview: !!x.preview }))
       : [];
+    d.drafts = normalizeDrafts(raw.drafts);
+    d.review = normalizeReview(raw.review);
+    const rt = raw.runtime && typeof raw.runtime === 'object' ? raw.runtime : {};
+    d.runtime = {
+      cleanExit: rt.cleanExit !== false,
+      lastRel: typeof rt.lastRel === 'string' ? rt.lastRel : '',
+    };
     return d;
   }
   /** 旧键 → v1（只在对应字段缺失时迁移，不覆盖已有 v1；旧键保留不动）。 */
@@ -254,6 +305,18 @@
       s.nav = { hist: state.ideNavHist.slice(-60), idx: Number(state.ideNavIdx) };
     }
     if (Array.isArray(state.ideClosed)) s.closed = state.ideClosed.slice(-20);
+    // 审阅队列也进快照（刷新/恢复后还能继续审阅；token 过期由审阅中心自身提示）
+    if (Array.isArray(state.ideReview) || Array.isArray(state.ideReviewPending)) {
+      s.review = {
+        items: (state.ideReview || []).map((it) => normalizeReviewItem(it)).filter(Boolean),
+        pending: (state.ideReviewPending || []).map((it) => normalizeReviewItem(it)).filter(Boolean),
+        settled: Object.assign({}, state.ideSettledTokens || {}),
+      };
+    }
+    if (state.ideOpen) {
+      if (!s.runtime || typeof s.runtime !== 'object') s.runtime = { cleanExit: true, lastRel: '' };
+      s.runtime.lastRel = String(state.ideOpen);
+    }
     if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.getState === 'function') {
       try {
         const pv = GMIDE.preview.getState();
@@ -299,5 +362,45 @@
     recent: () => load().recent.slice(),
     setRecent(list) { const s = load(); s.recent = strList(list, 12); persistNow(); return s.recent; },
     bottomHeight: () => load().bottom.height,
+    // ---- P5：未保存草稿备份 / 恢复 ----
+    drafts() { return (load().drafts || []).map((d) => Object.assign({}, d)); },
+    upsertDraft(d) {
+      if (!d || typeof d.rel !== 'string' || !d.rel || typeof d.text !== 'string') return null;
+      const s = load();
+      const list = (s.drafts || []).filter((x) => !(x.rel === d.rel
+        && (x.sid || '') === (d.sid || '') && (x.sandbox || '') === (d.sandbox || '')));
+      list.push({
+        rel: d.rel, text: d.text, sid: d.sid || '', sandbox: d.sandbox || '',
+        baseMtime: Number(d.baseMtime) || 0, ts: Number(d.ts) || Date.now(),
+      });
+      s.drafts = normalizeDrafts(list);
+      cache = normalize(s);
+      persistNow();
+      return s.drafts;
+    },
+    removeDraft(rel, sid, sandbox) {
+      const s = load();
+      const before = (s.drafts || []).length;
+      s.drafts = (s.drafts || []).filter((d) => {
+        if (d.rel !== rel) return true;
+        if (sid != null && (d.sid || '') !== sid) return true;
+        if (sandbox != null && (d.sandbox || '') !== sandbox) return true;
+        return false;
+      });
+      cache = normalize(s);
+      if (s.drafts.length !== before) persistNow();
+      return s.drafts;
+    },
+    clearDrafts() { const s = load(); s.drafts = []; cache = normalize(s); persistNow(); return s.drafts; },
+    setCleanExit(flag, lastRel) {
+      const s = load();
+      if (!s.runtime || typeof s.runtime !== 'object') s.runtime = { cleanExit: true, lastRel: '' };
+      s.runtime.cleanExit = !!flag;
+      if (lastRel != null) s.runtime.lastRel = String(lastRel || '');
+      cache = normalize(s);
+      persistNow();
+      return s.runtime;
+    },
+    runtime() { const r = load().runtime || {}; return { cleanExit: r.cleanExit !== false, lastRel: r.lastRel || '' }; },
   };
 })();
