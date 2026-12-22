@@ -554,7 +554,7 @@
       })();
     </script>
     <!-- IDE 模式：以「当前会话的沙箱」为根的工作区（Solo 模式下隐藏） -->
-    <section id="ide-panel" class="ide-panel hidden">
+    <section id="ide-panel" class="ide-panel hidden" data-surface="file">
       <template id="tpl-ide-panel">
       <!-- 窄屏提示：只在 ≤900px 显示，不隐藏任何功能，仅说明可横向滚动 -->
       <div id="ide-mobile-tip" class="ide-mobile-tip" role="note">
@@ -806,6 +806,26 @@
                   title="折叠 AI 对话（Ctrl+Alt+J）" aria-label="折叠 AI 对话" aria-pressed="false"
                   ><svg class="ic"><use href="#i-sidebar"/></svg></button>
           <button id="ide-save" class="ico-btn" data-hk="ide.save" data-tip="保存" title="保存（Ctrl+S）"><svg class="ic"><use href="#i-save"/></svg></button>
+          <!-- Phase 1：当前 item 的上下文动作（Markdown）。运行时由 ideSyncSurface 移到当前编辑组的 tabsbar -->
+          <div id="ide-md-ctx" class="ide-ctx hidden" data-ctx="md">
+            <span id="ide-md-dirty" class="ide-md-dirty hidden" title="预览与导出使用当前编辑器中的未保存内容">● 未保存</span>
+            <div class="ide-seg" role="group" aria-label="Markdown 视图">
+              <button id="ide-md-edit" type="button" title="编辑源码" aria-pressed="true">编辑</button>
+              <button id="ide-md-view" type="button" title="预览" aria-pressed="false">预览</button>
+              <button id="ide-md-split" type="button" title="左右并排" aria-pressed="false">并排</button>
+            </div>
+            <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
+            <button id="ide-md-export-btn" class="ide-btn" type="button" data-pop="ide-md-export-menu" aria-haspopup="menu" aria-expanded="false" title="导出 Markdown">导出 ▾</button>
+            <div id="ide-md-export-menu" class="ide-pop hidden" role="menu" aria-label="导出 Markdown">
+              <button id="ide-md-html" class="ide-btn" type="button" title="导出为单文件 HTML">导出 HTML</button>
+              <button id="ide-md-pdf" class="ide-btn" type="button" title="用无头浏览器打印为 PDF">导出 PDF</button>
+            </div>
+            <button id="ide-md-more-btn" class="ico-btn" type="button" data-pop="ide-md-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多 Markdown 操作" aria-label="更多 Markdown 操作">⋯</button>
+            <div id="ide-md-more-menu" class="ide-pop hidden" role="menu" aria-label="更多 Markdown 操作">
+              <button id="ide-md-mode" class="ide-btn" type="button" title="在另一个分栏打开预览">在另一分栏打开</button>
+              <button id="ide-md-close" class="ide-btn" type="button" title="关闭 Markdown 预览">关闭预览</button>
+            </div>
+          </div>
         </div>
         <!-- 面包屑：VS Code 的 22px 路径条（这份 Monaco 构建没有内置 breadcrumbs） -->
         <div id="ide-crumbs" class="ide-crumbs hidden"></div>
@@ -852,24 +872,37 @@
               <input id="ide-preview-url" class="field-input"
                      placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
               <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
-              <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
-                <option value="fit">自适应</option>
-                <option value="1440x900">1440×900</option>
-                <option value="1280x800">1280×800</option>
-                <option value="390x844">390×844 手机</option>
-              </select>
-              <button id="ide-preview-side" class="ico-btn" type="button" title="在侧边分屏打开">
-                <svg class="ic"><use href="#i-sidebar"/></svg></button>
+              <div class="ide-preview-pages">
+                <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button"
+                        data-pop="ide-preview-pages-menu" aria-haspopup="menu" aria-expanded="false"
+                        title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
+                <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="menu" aria-label="浏览器页面">
+                  <div id="ide-preview-tabs" class="ide-preview-tabs" role="tablist" aria-label="浏览器页面"></div>
+                  <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
+                </div>
+              </div>
               <button id="ide-preview-pick" class="ico-btn" type="button" disabled
                       title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
               <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled
                       title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span
                       id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
+              <div class="ide-preview-more">
+                <button id="ide-preview-more-btn" class="ico-btn" type="button"
+                        data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false"
+                        title="更多预览操作" aria-label="更多预览操作">⋯</button>
+                <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
+                  <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
+                    <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
+                      <option value="fit">自适应</option>
+                      <option value="1440x900">1440×900</option>
+                      <option value="1280x800">1280×800</option>
+                      <option value="390x844">390×844 手机</option>
+                    </select>
+                  </div>
+                  <button id="ide-preview-side" class="ide-btn" type="button" title="在侧边分屏打开">在侧边分屏打开</button>
+                </div>
+              </div>
               <button id="ide-preview-close" class="ico-btn" type="button" title="收起浏览器">✕</button>
-            </div>
-            <div class="ide-preview-tabsbar">
-              <div id="ide-preview-tabs" class="ide-preview-tabs"></div>
-              <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋</button>
             </div>
             <div id="ide-preview-view" class="ide-preview-view">
               <div id="ide-preview-empty" class="ide-preview-empty">在地址栏输入网址，或让 AI 用 computer_open 打开页面</div>
@@ -889,15 +922,6 @@
           </div>
           <!-- Markdown 预览：右半边分屏，复用聊天那套渲染（含 KaTeX 公式） -->
           <div id="ide-md" class="ide-md hidden">
-            <div class="ide-md-head">
-              <span class="ide-md-title">Markdown 预览</span>
-              <span id="ide-md-dirty" class="ide-md-dirty hidden" title="预览与导出使用当前编辑器中的未保存内容">● 未保存</span>
-              <button id="ide-md-mode" class="ide-btn" type="button" title="在另一个分栏打开预览">在侧边预览</button>
-              <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
-              <button id="ide-md-html" class="ide-btn" type="button" title="导出为单文件 HTML">导出 HTML</button>
-              <button id="ide-md-pdf" class="ide-btn" type="button" title="用无头浏览器打印为 PDF">导出 PDF</button>
-              <button id="ide-md-close" class="ico-btn" title="关闭">✕</button>
-            </div>
             <div id="ide-md-toc" class="ide-md-toc hidden"></div>
             <div id="ide-md-state" class="pv-state hidden" role="status" aria-live="polite"></div>
             <div id="ide-md-body" class="ide-md-body" tabindex="-1"></div>
@@ -913,20 +937,26 @@
                   <span id="ide-review-idx" class="review-idx"></span>
                 </div>
                 <div class="review-actions">
-                  <button id="ide-review-ai-btn" class="review-btn ghost" type="button"
-                          title="AI 摘要（展开 / 折叠 / 生成）">AI 摘要</button>
-                  <button id="ide-review-annos-btn" class="review-btn ghost hidden" type="button"
-                          title="当前文件的批注锚点">批注 0</button>
+                  <div id="ide-review-extra" class="review-extra" role="group" aria-label="更多审阅操作">
+                    <button id="ide-review-ai-btn" class="review-btn ghost" type="button"
+                            title="AI 摘要（展开 / 折叠 / 生成）">AI 摘要</button>
+                    <button id="ide-review-annos-btn" class="review-btn ghost hidden" type="button"
+                            title="当前文件的批注锚点">批注 0</button>
+                    <button id="ide-review-open-ide" class="review-btn ghost" type="button"
+                            title="在 IDE 中打开这个文件">在 IDE 查看</button>
+                    <button id="ide-review-reject-all" class="review-btn ghost" type="button"
+                            title="拒绝当前会话全部待审阅改动（需要确认）">全部拒绝</button>
+                    <button id="ide-review-accept-all" class="review-btn ghost" type="button"
+                            title="接受当前会话全部待审阅改动">全部接受</button>
+                  </div>
                   <button id="ide-review-prev" class="ico-btn" title="上一个文件" type="button">‹</button>
                   <button id="ide-review-next" class="ico-btn" title="下一个文件" type="button">›</button>
-                  <button id="ide-review-open-ide" class="review-btn ghost" type="button"
-                          title="在 IDE 中打开这个文件">在 IDE 查看</button>
-                  <button id="ide-review-reject-all" class="review-btn ghost" type="button"
-                          title="拒绝当前会话全部待审阅改动（需要确认）">全部拒绝</button>
-                  <button id="ide-review-accept-all" class="review-btn ghost" type="button"
-                          title="接受当前会话全部待审阅改动">全部接受</button>
-                  <button id="ide-review-undo" class="review-btn ghost" type="button">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
-                  <button id="ide-review-keep" class="review-btn primary" type="button">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
+                  <button id="ide-review-undo" class="review-btn ghost" type="button" title="拒绝改动（Ctrl+Backspace）">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
+                  <button id="ide-review-keep" class="review-btn primary" type="button" title="接受改动（Ctrl+Enter）">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
+                  <div class="review-more">
+                    <button id="ide-review-more-btn" class="ico-btn" type="button" title="更多审阅操作"
+                            aria-label="更多审阅操作" aria-haspopup="menu" aria-controls="ide-review-extra" aria-expanded="false">⋯</button>
+                  </div>
                   <button id="ide-review-close" class="ico-btn" title="关闭（Esc）" type="button">✕</button>
                 </div>
               </div>

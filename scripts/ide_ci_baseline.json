@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "phase": "P6",
-  "note": "P6 收尾棘轮基线（阶段 3 收紧）：IDE 预算 / 复杂度 / 计数器与静态验收只能改善或持平。阶段 3 后 parity 107 项 / 跳过上限 1（仅 Electron 真实 WebContentsView 留人工清单）/ UX 61 项；d08.debug_session 与 d09.build_chain 已用隔离夹具真实回放；预览首帧超时收口去重并修复终端关闭/重启挂起输入竞态（LOC 13,887→13,884）。方案历史 M5 目标（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85）仍未达成，阶段 2 LOC ≤11,500 与阶段 3 路线 A ≤9,000 亦未达成，见 phase3-report.md / NOTES.md。",
+  "note": "P6 收尾棘轮基线（阶段 3 收紧）：IDE 预算 / 复杂度 / 计数器与静态验收只能改善或持平。阶段 3 后 parity 107 项 / 跳过上限 1（仅 Electron 真实 WebContentsView 留人工清单）/ UX 63 项；d08.debug_session 与 d09.build_chain 已用隔离夹具真实回放；预览首帧超时收口去重并修复终端关闭/重启挂起输入竞态（LOC 13,887→13,884）。Phase 1 布局改造（预览/MD/审阅并入 tabsbar 上下文、面包屑默认隐藏 + 开关、MD 并排）新增功能代码，LOC 预算由 13,884 调整为 14,043；复杂度 / innerHTML / addEventListener / api / localStorage 计数保持原上限不放宽。方案历史 M5 目标（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85）仍未达成，阶段 2 LOC ≤11,500 与阶段 3 路线 A ≤9,000 亦未达成，见 phase3-report.md / NOTES.md。",
   "budget": {
-    "totalLines": 13884,
+    "totalLines": 14043,
     "coreTopLevelFunctions": 198,
     "coreFunctionsOver80": 6,
     "coreLongestFunction": 115,
@@ -14,7 +14,7 @@
   },
   "gates": {
     "parityChecks": 107,
-    "uxChecks": 61,
+    "uxChecks": 63,
     "maxSkipped": 1
   },
   "targets": {

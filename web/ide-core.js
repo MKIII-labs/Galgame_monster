@@ -27,7 +27,7 @@ function ideGroupsInit() {
   if (state.ideGroups) return state.ideGroups;
   const mk = (id, sels) => ({
     id: id, tabs: [], open: '', preview: '', editor: null,
-    view: 'editor', md: false, mdActive: false, mdRel: '', debugDecorations: [], loadingRel: '', viewStates: {},
+    view: 'editor', md: false, mdActive: false, mdRel: '', mdSplit: false, debugDecorations: [], loadingRel: '', viewStates: {},
     tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
   });
   state.ideGroups = {
@@ -562,7 +562,7 @@ function ideApplyGroupView(gid) {
   });
   const host = wrap.querySelector('.ide-editor-area');
   if (host) host.classList.toggle('hidden', kind !== 'editor');
-  ideBrowserSyncBounds();
+  ideBrowserSyncBounds(); ideSyncSurface();
 }
 function ideShowView(kind) {
   const g = ideGroup();
@@ -3161,7 +3161,7 @@ async function openIdeFile(rel, opts) {
     state.ideLastOpen.activeAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 }
-/* 面包屑：显示当前文件的路径层级。之前只有容器与 CSS，没有任何渲染代码（实测 0×0 隐藏）。
+/* 面包屑：默认隐藏（顶部 chrome 预算 2 层）；可在命令面板开关，非 file 表面始终不显示。
    点目录段 = 在资源管理器里逐级展开并定位；点文件名 = 定位当前文件。 */
 function ideRenderCrumbs(rel, gid) {
   const g = ideGroup(gid);
@@ -3169,7 +3169,7 @@ function ideRenderCrumbs(rel, gid) {
   if (!box) return;
   const path = String(rel || '');
   box.innerHTML = '';
-  if (!path) { box.classList.add('hidden'); return; }
+  if (!path || !ideCrumbsShown()) { box.classList.add('hidden'); return; }
   const parts = path.split('/').filter(Boolean);
   const file = parts.pop() || path;
   const frag = document.createDocumentFragment();

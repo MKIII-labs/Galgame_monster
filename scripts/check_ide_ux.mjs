@@ -145,6 +145,25 @@ const css = read('web/css/ide.css');
 check('命令面板行高满足 ≥24px 命中区', /\.ide-cmd-item\s*\{[^}]*min-height:\s*24px/.test(css));
 check('命令面板分组 / 禁用态 / 计数样式存在',
   /\.ide-cmd-group\s*\{/.test(css) && /\.ide-cmd-item\.disabled\s*\{/.test(css) && /\.ide-cmd-count\s*\{/.test(css));
+check('Phase 0 布局基线：命令面板视口 fixed 居中 + #ide-panel 统一 data-surface 状态',
+  /\.ide-cmd\s*\{[^}]*position:\s*fixed/.test(css)
+  && /\.ide-cmd\s*\{[^}]*top:\s*clamp\(/.test(css)
+  && /\.ide-cmd\s*\{[^}]*z-index:\s*var\(--z-palette\)/.test(css)
+  && /data-surface="file"/.test(html)
+  && /function ideSyncSurface\(/.test(read('web/ide-tabs.js'))
+  && /dataset\.surface/.test(read('web/ide-tabs.js'))
+  && /ideSyncSurface\(\)/.test(read('web/ide-core.js')) && /ideSyncSurface\(\)/.test(read('web/ide-preview.js'))
+  && /ideSyncSurface/.test(read('web/reader.js')));
+check('Phase 1 布局：预览/MD/审阅并入 tabsbar 上下文，crumbs 默认隐藏且可开关',
+  !/ide-md-head/.test(html) && !/ide-preview-tabsbar/.test(html)
+  && !/\.ide-md-head\b/.test(css) && !/\.ide-preview-tabsbar\b/.test(css)
+  && /id="ide-md-ctx"/.test(html) && /id="ide-md-split"/.test(html) && /id="ide-md-edit"/.test(html)
+  && /data-pop="ide-preview-pages-menu"/.test(html) && /id="ide-preview-pages-menu"/.test(html)
+  && /id="ide-review-more-btn"/.test(html) && /id="ide-review-extra"/.test(html)
+  && /ideCrumbsShown/.test(read('web/ide-tabs.js')) && /gm\.ide\.crumbs/.test(read('web/ide-tabs.js'))
+  && /显示 \/ 隐藏面包屑/.test(read('web/ide-palette.js'))
+  && /\.review-bar\.in-tabsbar/.test(css) && /md-split/.test(css)
+  && /ideMdSetSplit/.test(read('web/ide-preview.js')) && /in-tabsbar/.test(read('web/ide-tabs.js')));
 const coreJs = read('web/core.js');
 check('toast 支持 action 动作按钮并输出可聚焦按钮',
   /function toast\(msg, type, opts\)/.test(coreJs) && /className = 'toast-act'/.test(coreJs));

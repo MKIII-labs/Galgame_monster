@@ -256,42 +256,52 @@
   }
   function browserRenderTabs() {
     const bar = $id('ide-preview-tabs');
-    if (!bar) return;
     const tabs = browserTabs();
     const active = S.browser.state.active;
-    bar.textContent = '';
-    tabs.forEach((tab) => {
-      const el = document.createElement('div');
-      el.className = 'ide-preview-tab' + (tab.active ? ' active' : '') + (tab.loading ? ' loading' : '') + (tab.error ? ' failed' : '');
-      el.title = (tab.error && tab.error.desc ? '加载失败：' + tab.error.desc : (tab.url || ''));
-      el.setAttribute('role', 'tab');
-      el.setAttribute('aria-selected', tab.active ? 'true' : 'false');
-      if (tab.loading) {
-        const sp = document.createElement('span');
-        sp.className = 'ide-preview-tab-spin';
-        sp.setAttribute('aria-hidden', 'true');
-        el.appendChild(sp);
-      }
-      const label = document.createElement('span');
-      label.textContent = tab.title || (tab.url && tab.url !== 'about:blank' ? browserHostOf(tab.url) : '新标签页');
-      el.appendChild(label);
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.textContent = '×';
-      close.title = '关闭标签页';
-      close.setAttribute('aria-label', '关闭标签页');
-      close.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const api = S.boundApi || browserApi();
-        if (api && api.closeTab) api.closeTab(tab.id);
+    if (bar) {
+      bar.textContent = '';
+      tabs.forEach((tab) => {
+        const el = document.createElement('div');
+        el.className = 'ide-preview-tab' + (tab.active ? ' active' : '') + (tab.loading ? ' loading' : '') + (tab.error ? ' failed' : '');
+        el.title = (tab.error && tab.error.desc ? '加载失败：' + tab.error.desc : (tab.url || ''));
+        el.setAttribute('role', 'tab');
+        el.setAttribute('aria-selected', tab.active ? 'true' : 'false');
+        if (tab.loading) {
+          const sp = document.createElement('span');
+          sp.className = 'ide-preview-tab-spin';
+          sp.setAttribute('aria-hidden', 'true');
+          el.appendChild(sp);
+        }
+        const label = document.createElement('span');
+        label.textContent = tab.title || (tab.url && tab.url !== 'about:blank' ? browserHostOf(tab.url) : '新标签页');
+        el.appendChild(label);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.title = '关闭标签页';
+        close.setAttribute('aria-label', '关闭标签页');
+        close.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const api = S.boundApi || browserApi();
+          if (api && api.closeTab) api.closeTab(tab.id);
+          closePops();
+        });
+        el.addEventListener('click', () => {
+          const api = S.boundApi || browserApi();
+          if (api && api.selectTab) api.selectTab(tab.id);
+          closePops();
+        });
+        el.append(label, close);
+        bar.appendChild(el);
       });
-      el.addEventListener('click', () => {
-        const api = S.boundApi || browserApi();
-        if (api && api.selectTab) api.selectTab(tab.id);
-      });
-      el.append(label, close);
-      bar.appendChild(el);
-    });
+    }
+    const cnt = $id('ide-preview-pages-count'), pagesBtn = $id('ide-preview-pages-btn'), menu = $id('ide-preview-pages-menu');
+    if (cnt) cnt.textContent = tabs.length ? ' ' + tabs.length : '';
+    if (pagesBtn) {
+      const at = browserActiveTab();
+      pagesBtn.title = at ? ('当前页面：' + (at.title || at.url || '') + '（点击切换页面）') : '切换浏览器页面';
+      if (menu && !menu.classList.contains('hidden')) pagesBtn.setAttribute('aria-expanded', 'true');
+    }
     const view = $id('ide-preview-view');
     if (view) view.classList.toggle('has-tab', tabs.length > 0);
     if (active) { /* 保持 active 引用，便于调试 */ }
@@ -647,7 +657,7 @@
     browserSendPanel(S.boundApi || browserApi(), { visible: false });
     browserRenderTabs();
     browserRenderStatus();
-    idePreviewSyncControls();
+    idePreviewSyncControls(); ideSyncSurface();
   }
   function browserHide(opts) {
     const o = opts || {};
@@ -1066,7 +1076,7 @@
       const mdOwner = md && md.parentElement ? ideGroupOfWrap(md.parentElement) : null;
       if (md && mdOwner && mdOwner.id === 'right') md.classList.add('hidden');
     }
-    syncBoundsSoon();
+    syncBoundsSoon(); ideSyncSurface();
   }
   function idePreviewOnFilesRemoved(paths) {
     const list = Array.isArray(paths) ? paths : [];
@@ -1100,7 +1110,7 @@
     const md = $id('ide-md');
     if (md) md.classList.add('hidden');
     const dirty = $id('ide-md-dirty');
-    if (dirty) dirty.classList.add('hidden');
+    if (dirty) dirty.classList.add('hidden'); ideSyncSurface();
   }
   function idePreviewDestroy() {
     idePreviewOnSessionReset();
@@ -1191,6 +1201,28 @@
       span.classList.toggle('hidden', !dirty);
       span.textContent = dirty ? '● 未保存' : '';
     }
+    ideMdCtxRefresh();
+  }
+  /* Phase 1：Markdown 上下文动作（编辑 / 预览 / 并排 / 导出 / 目录 / ⋯）并入 tabsbar；非 file/md 表面隐藏。 */
+  function ideMdCtxRefresh() {
+    const ctx = $id('ide-md-ctx');
+    if (!ctx) return;
+    const g = ideGroup();
+    const panel = document.getElementById('ide-panel');
+    const surface = panel && panel.dataset ? (panel.dataset.surface || 'file') : 'file';
+    const rel = (g && (g.mdActive ? g.mdRel : g.open)) || state.ideOpen || '';
+    const show = !!rel && ideMdEligible(rel) && (surface === 'file' || surface === 'md');
+    ctx.classList.toggle('hidden', !show);
+    if (!show) { closePops(); return; }
+    const active = !!(g && g.md && g.mdActive);
+    const split = !!(active && g.mdSplit);
+    const setOn = (id, on) => {
+      const b = $id(id);
+      if (b) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    };
+    setOn('ide-md-edit', !active);
+    setOn('ide-md-view', active && !split);
+    setOn('ide-md-split', split);
   }
   function mdSyncDirty(relIn) {
     ideMdSyncSyncButtons(relIn == null ? undefined : relIn);
@@ -1350,8 +1382,6 @@
     const box = $id('ide-md');
     const rel = o.rel || (g && g.mdRel) || (g && g.open) || state.ideOpen || '';
     const model = rel && state.ideModels[rel];
-    const titleEl = document.querySelector('#ide-md .ide-md-title');
-    if (titleEl) titleEl.textContent = rel ? ('Markdown 预览 · ' + basename(rel)) : 'Markdown 预览';
     mdSyncDirty(rel);
     if (!body || !box) return false;
     if (!rel || !ideMdEligible(rel)) {
@@ -1426,10 +1456,11 @@
       if (prev.editor) { try { prev.editor.layout(); } catch (e) { /* 忽略 */ } }
     }
     if (box.parentElement !== wrap) wrap.appendChild(box);
-    wrap.classList.remove('md-split');
-    wrap.classList.add('md-full');
+    wrap.classList.remove('md-split', 'md-full');
+    wrap.classList.add(g.mdSplit ? 'md-split' : 'md-full');
     box.classList.remove('hidden');
     g.mdActive = true;
+    if (g.mdSplit && g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
     void mdRender(g.id, { show: true });
     renderIdeTabs();
     ideMdSyncBtn(g.open || state.ideOpen);
@@ -1465,7 +1496,7 @@
     g.md = false;
     g.mdActive = false;
     g.mdRel = '';
-    g.mdScroll = 0;
+    g.mdScroll = 0; g.mdSplit = false;
     const wrap = ideGroupWrap(g.id);
     const box = $id('ide-md');
     if (wrap) wrap.classList.remove('md-split', 'md-full');
@@ -1529,7 +1560,7 @@
     if (!g.tabs.includes(rel)) await openIdeFile(rel, { group: g.id, pin: true });
     else if (g.open !== rel) ideActivate(rel);
     if (g.mdRel !== rel) {
-      g.mdScroll = 0;
+      g.mdScroll = 0; g.mdSplit = false;
       S.md.cacheKey = '';
     }
     g.md = true;
@@ -1556,6 +1587,15 @@
   }
   function ideMdToggle(force) {
     return ideMdToggleForGroup(state.ideActiveGroup, force);
+  }
+  function ideMdSetSplit(gid, on) {
+    const g = ideGroup(gid), wrap = g && g.md && g.mdActive ? ideGroupWrap(g.id) : null;
+    if (!wrap) return false;
+    g.mdSplit = !!on;
+    wrap.classList.remove('md-split', 'md-full'); wrap.classList.add(g.mdSplit ? 'md-split' : 'md-full');
+    if (g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
+    ideMdCtxRefresh();
+    return g.mdSplit;
   }
   function ideMdOpenToSide() {
     const g = ideGroup();
@@ -2091,6 +2131,10 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
       default: break;
     }
   }
+  function closePops() {
+    document.querySelectorAll('.ide-pop').forEach((m) => { if (!m.classList.contains('hidden')) m.classList.add('hidden'); });
+    document.querySelectorAll('[data-pop]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  }
   function bindUi() {
     if (S.bound) return;
     S.bound = true;
@@ -2109,6 +2153,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     on('ide-preview-newtab', 'click', () => {
       const api = S.boundApi || browserApi();
       if (api && api.newTab) api.newTab('about:blank');
+      closePops();
       const inp = $id('ide-preview-url');
       if (inp) { inp.focus(); try { inp.select(); } catch (e) { /* 忽略 */ } }
     });
@@ -2131,30 +2176,65 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
       if (e.key === 'Enter') { e.preventDefault(); void idePreviewOpen(); }
     });
     on('ide-md-btn', 'click', () => { void ideMdToggle(); });
-    on('ide-md-close', 'click', () => { void ideMdToggle(false); });
-    on('ide-md-pdf', 'click', () => { void ideMdExportPdf(); });
-    on('ide-md-html', 'click', () => { void ideMdExportHtml(); });
+    on('ide-md-close', 'click', () => { closePops(); void ideMdToggle(false); });
+    on('ide-md-pdf', 'click', () => { closePops(); void ideMdExportPdf(); });
+    on('ide-md-html', 'click', () => { closePops(); void ideMdExportHtml(); });
     on('ide-md-toc-btn', 'click', () => ideMdTocToggle());
-    on('ide-md-mode', 'click', () => ideMdOpenToSide());
+    on('ide-md-mode', 'click', () => { closePops(); ideMdOpenToSide(); });
+    on('ide-md-edit', 'click', () => {
+      closePops();
+      const g = ideGroup();
+      if (g && g.md && g.mdActive) ideActivate(g.mdRel || g.open);
+      else if (g && g.open) ideActivate(g.open);
+    });
+    on('ide-md-view', 'click', () => {
+      closePops();
+      const g = ideGroup();
+      const rel = g && (g.mdRel || g.open);
+      if (!rel) return;
+      if (g.md && g.mdActive) { ideMdSetSplit(g.id, false); return; }
+      void ideMdOpenTab(g.id, rel).then(() => ideMdSetSplit(g.id, false));
+    });
+    on('ide-md-split', 'click', () => {
+      closePops();
+      const g = ideGroup();
+      const rel = g && (g.mdRel || g.open);
+      if (!rel || (g.md && g.mdActive && g.mdSplit)) return;
+      void ideMdOpenTab(g.id, rel).then(() => { if (state.ideActiveGroup === g.id) ideMdSetSplit(g.id, true); });
+    });
     mdSyncDirty();
     idePreviewSyncBtn();
     idePreviewSyncControls();
     browserBindBridge();
     idePreviewBindResize();
     S.listeners.click = (e) => {
+      const pop = e.target && e.target.closest ? e.target.closest('[data-pop]') : null;
+      if (pop) {
+        e.preventDefault();
+        const menu = $id(pop.dataset.pop);
+        if (menu) {
+          const show = menu.classList.contains('hidden');
+          closePops();
+          menu.classList.toggle('hidden', !show);
+          pop.setAttribute('aria-expanded', show ? 'true' : 'false');
+        }
+        return;
+      }
       const btn = e.target && e.target.closest ? e.target.closest('[data-pv-action]') : null;
-      if (!btn) return;
-      e.preventDefault();
-      handlePvAction(btn.dataset.pvAction, btn);
+      if (btn) { e.preventDefault(); handlePvAction(btn.dataset.pvAction, btn); return; }
+      if (!e.target || !e.target.closest || !e.target.closest('.ide-pop')) closePops();
     };
     document.addEventListener('click', S.listeners.click);
     S.listeners.keydown = (e) => {
-      if (e.key === 'Escape' && S.browser.pick) {
-        S.browser.pick = false;
-        S.browser.state.picking = false;
-        idePreviewSyncControls();
-        const api = S.boundApi || browserApi();
-        if (api && api.pick) { try { api.pick(false); } catch (err) { /* 忽略 */ } }
+      if (e.key === 'Escape') {
+        closePops();
+        if (S.browser.pick) {
+          S.browser.pick = false;
+          S.browser.state.picking = false;
+          idePreviewSyncControls();
+          const api = S.boundApi || browserApi();
+          if (api && api.pick) { try { api.pick(false); } catch (err) { /* 忽略 */ } }
+        }
       }
     };
     window.addEventListener('keydown', S.listeners.keydown);
@@ -2251,6 +2331,8 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     ideMdOpenTab,
     ideMdToggle,
     ideMdToggleForGroup,
+    ideMdSetSplit,
+    ideMdCtxRefresh,
     ideMdOpenToSide,
     ideMdSchedule,
     ideMdRender,

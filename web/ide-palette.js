@@ -197,6 +197,7 @@
     { title: '下一个问题', key: 'F8', hk: 'ide.nextProblem', run: () => ideProblemJump(1) },
     { title: '上一个问题', key: 'Shift+F8', hk: 'ide.prevProblem', run: () => ideProblemJump(-1) },
     { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', hk: 'ide.zen', run: () => ideZenToggle() },
+    { title: '显示 / 隐藏面包屑', run: () => ideToggleCrumbs() },
     { title: '拆分 / 取消拆分编辑器', key: 'Ctrl+\\', hk: 'ide.split', run: () => ideSplitToggle() },
     { title: '取消拆分', when: () => (ideSplitOn() ? true : '当前没有拆分'), run: () => ideSplitToggle(false) },
     { title: '在侧边打开当前文件', when: needFile, run: () => ideOpenToSide(state.ideOpen) },

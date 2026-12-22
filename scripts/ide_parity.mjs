@@ -682,14 +682,13 @@ try {
       }
       const model = state.ideModels[rel];
       const tab = Array.from(document.querySelectorAll('#ide-tabs .ide-tab')).find((el) => (el.title || el.textContent || '').includes('code.js'));
-      const crumbs = document.querySelector('#ide-crumbs');
       const stPath = (document.querySelector('#ide-status-path') || {}).textContent || '';
       const stLang = (document.querySelector('#ide-status-lang') || {}).textContent || '';
       const enc = (document.querySelector('#ide-status-enc') || {}).textContent || '';
       return {
-        ok: !!model && !!tab && !!crumbs && !crumbs.classList.contains('hidden')
-          && stPath.includes('code.js') && /javascript/i.test(stLang) && !!enc,
-        detail: 'lang=' + stLang + ' enc=' + enc + ' tab=' + !!tab + ' crumbs=' + (!!crumbs && !crumbs.classList.contains('hidden')),
+        ok: !!model && !!tab && stPath.includes('code.js') && /javascript/i.test(stLang) && !!enc
+          && typeof ideSetCrumbs === 'function',
+        detail: 'lang=' + stLang + ' enc=' + enc + ' tab=' + !!tab,
       };
     })()`);
   });
@@ -701,10 +700,13 @@ try {
       const model = state.ideModels[rel];
       if (!ed || !model) return { ok: false, detail: '编辑器未就绪' };
       ed.setPosition({ lineNumber: 2, column: 1 });
+      ideSetCrumbs(true, false);
       ideRenderCrumbs(rel);
       const box = document.querySelector('#ide-crumbs');
       const txt = box ? box.textContent : '';
-      return { ok: !!box && /code\.js/.test(txt) && /parityTarget/.test(txt), detail: txt.slice(0, 80) };
+      const shown = !!box && !box.classList.contains('hidden') && getComputedStyle(box).display !== 'none';
+      ideSetCrumbs(false, false);
+      return { ok: !!box && shown && /code\.js/.test(txt) && /parityTarget/.test(txt), detail: txt.slice(0, 80) };
     })()`);
     return r;
   });

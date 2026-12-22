@@ -215,6 +215,46 @@ function ideCycleTab(dir) {
   const i = Math.max(0, list.indexOf(state.ideOpen));
   ideActivate(list[(i + dir + list.length) % list.length]);
 }
+/* 面包屑偏好：默认隐藏（顶部 chrome 2 层）；命令面板可开关，非 file 表面由 CSS 强制隐藏 */
+const IDE_CRUMBS_KEY = 'gm.ide.crumbs';
+function ideCrumbsShown() {
+  const st = window.GMIDE && window.GMIDE.storage;
+  return !!(st && st.readString(IDE_CRUMBS_KEY, '') === '1');
+}
+function ideSetCrumbs(on) {
+  const st = window.GMIDE && window.GMIDE.storage;
+  if (st) st.writeString(IDE_CRUMBS_KEY, on ? '1' : '0');
+  ['left', 'right'].forEach((k) => { const g = ideGroup(k); if (g) ideRenderCrumbs(g.open, g.id); });
+  return !!on;
+}
+function ideToggleCrumbs() {
+  const on = ideSetCrumbs(!ideCrumbsShown());
+  if (typeof toast === 'function') toast(on ? '已显示面包屑' : '已隐藏面包屑');
+  return on;
+}
+/* 当前编辑区表面（file/browser/md/diff/pdf）：按可见节点推导，并把上下文动作（MD / 审阅条）挂到当前编辑组的 tabsbar */
+function ideSyncSurface() {
+  const p = $('#ide-panel'), w = p && (ideActiveWrap() || p.querySelector('.ide-editor-wrap'));
+  const s = !w ? 'file' : w.querySelector('.rd-root.rd-in-editor:not(.hidden)') ? 'pdf' : w.querySelector('#ide-diff:not(.hidden)') ? 'diff' : w.querySelector('#ide-md:not(.hidden)') ? 'md' : w.querySelector('#ide-preview:not(.hidden)') ? 'browser' : 'file';
+  if (p && p.dataset.surface !== s) p.dataset.surface = s;
+  const tb = w && w.parentElement ? w.parentElement.querySelector('.ide-tabsbar') : null;
+  const mdCtx = $('#ide-md-ctx');
+  if (tb && mdCtx && mdCtx.parentElement !== tb) tb.appendChild(mdCtx);
+  const center = $('#review-center'), bar = $('.review-bar');
+  const ideDiff = $('#ide-diff'), inIde = !!(center && ideDiff && center.parentElement === ideDiff);
+  if (bar && center) {
+    if (s === 'diff' && inIde && tb) {
+      if (bar.parentElement !== tb) tb.appendChild(bar);
+      bar.classList.add('in-tabsbar');
+    } else if (bar.parentElement !== center) {
+      center.insertBefore(bar, center.firstChild);
+      bar.classList.remove('in-tabsbar', 'more-open');
+      const mb = $('#ide-review-more-btn'); if (mb) mb.setAttribute('aria-expanded', 'false');
+    }
+  }
+  if (typeof ideMdCtxRefresh === 'function') ideMdCtxRefresh();
+  return s;
+}
 function renderIdeTabs() {
   const groups = ideGroupsInit();
   renderIdeTabsGroup(groups.left);
@@ -223,7 +263,7 @@ function renderIdeTabs() {
     const rightBox = $(groups.right.tabsSel);
     if (rightBox) rightBox.innerHTML = '';
   }
-  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch(); ideSyncSurface();
 }
 /** R：只同步激活态/选中态，不重建整条标签栏（DOM 与分组标签一致时返回 true）。 */
 function ideSyncTabsActive(g) {

@@ -23,9 +23,16 @@ function rcShow(id, on) { const b = rcEl(id); if (b) b.classList.toggle('hidden'
 function rcDisable(id, on) { const b = rcEl(id); if (b) b.disabled = !!on; }
 
 /* ---------------- 挂载 / 面板 / 状态条 ---------------- */
+function rcCloseMore() {
+  const bar = document.querySelector('.review-bar');
+  if (bar) bar.classList.remove('more-open');
+  const b = rcEl('ide-review-more-btn');
+  if (b) b.setAttribute('aria-expanded', 'false');
+}
 function rcMount(surface) {
   const c = rcCenter();
   if (!c) return;
+  const bar = c.querySelector('.review-bar') || document.querySelector('.review-bar');
   if (surface === 'ide') {
     const host = rcEl('ide-diff');
     if (host && c.parentElement !== host) host.appendChild(c);
@@ -37,7 +44,13 @@ function rcMount(surface) {
     if (host && c.parentElement !== host) host.appendChild(c);
     c.classList.add('in-modal');
   }
+  if (bar && bar.parentElement !== c) {
+    c.insertBefore(bar, c.firstChild);
+    bar.classList.remove('in-tabsbar');
+    rcCloseMore();
+  }
   c.dataset.surface = surface;
+  if (typeof ideSyncSurface === 'function') ideSyncSurface();
 }
 function rcState(kind, text, actions) {
   const el = rcEl('ide-review-state');
@@ -385,6 +398,7 @@ function ideReviewClose(opts) {
   const o = opts || {};
   const surface = RC.surface;
   RC.open = false; RC.surface = ''; RC.seq += 1; state.ideReviewSurface = '';
+  rcCloseMore();
   rcState(null); rcHideHunkBar(); rcSummaryClear();
   RC.annosOpen = false; rcRenderAnnos();
   if (surface === 'modal') {
@@ -844,7 +858,11 @@ function ideReviewKeydown(e) {
   const root = RC.surface === 'modal' ? rcEl('review-modal') : c;
   if (!root || root.classList.contains('hidden')) return;
   const a = document.activeElement;
-  if (a && a !== document.body && !c.contains(a) && !(root && root.contains(a))) return;
+  if (a && a !== document.body && !c.contains(a) && !(root && root.contains(a)) && !(a.closest && a.closest('.review-bar'))) return;
+  if (e.key === 'Escape') {
+    const rb = document.querySelector('.review-bar');
+    if (rb && rb.classList.contains('more-open')) { e.preventDefault(); rcCloseMore(); return; }
+  }
   if (e.key === 'Escape' && RC.surface === 'modal') { e.preventDefault(); ideReviewClose(); return; }
   const hit = (typeof hkHit === 'function') ? hkHit(e, ['ide']) : null;
   if (!hit || hit.id.indexOf('ide.review') !== 0) return;
@@ -863,7 +881,7 @@ function ideReviewBindUI() {
   if (rcUiBound) return;
   if (!rcEl('ide-review-keep')) return;
   rcUiBound = true;
-  const on = (id, fn) => { const b = rcEl(id); if (b) b.onclick = fn; };
+  const on = (id, fn) => { const b = rcEl(id); if (b) b.onclick = () => { if (id !== 'ide-review-more-btn') rcCloseMore(); fn(); }; };
   on('ide-review-prev', () => ideReviewStep(-1));
   on('ide-review-next', () => ideReviewStep(1));
   on('ide-review-undo', () => { void ideReviewSettle('undo'); });
@@ -874,6 +892,14 @@ function ideReviewBindUI() {
   on('ide-review-open-ide', () => ideReviewOpenInIde());
   on('ide-review-annos-btn', () => { RC.annosOpen = !RC.annosOpen; rcRenderAnnos(); rcHeader(); });
   on('ide-review-close', () => ideReviewClose());
+  on('ide-review-more-btn', () => {
+    const bar = document.querySelector('.review-bar');
+    if (!bar) return;
+    const show = !bar.classList.contains('more-open');
+    bar.classList.toggle('more-open', show);
+    const b = rcEl('ide-review-more-btn');
+    if (b) b.setAttribute('aria-expanded', show ? 'true' : 'false');
+  });
   const c = rcCenter();
   if (c) {
     c.addEventListener('click', (e) => {
@@ -1331,6 +1357,12 @@ function ideReviewTipBind() {
   on('#rt-keep', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('accept', items); });
   on('#rt-undo', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('undo', items); });
   document.addEventListener('mousedown', (e) => {
+    const rb = document.querySelector('.review-bar');
+    if (rb && rb.classList.contains('more-open')) {
+      const path = e.composedPath ? e.composedPath() : [];
+      const extra = rcEl('ide-review-extra'), mb = rcEl('ide-review-more-btn');
+      if ((!extra || path.indexOf(extra) < 0) && (!mb || path.indexOf(mb) < 0)) rcCloseMore();
+    }
     if (!RC.tipPanel) return;
     const path = e.composedPath ? e.composedPath() : [];
     if (path.indexOf(bar) >= 0) return;

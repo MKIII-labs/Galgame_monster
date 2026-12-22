@@ -1,0 +1,709 @@
+/**
+ * IDE 顶部 chrome 布局预算基线测量（Phase 0/1，零 npm 依赖）。
+ *
+ * 做两件事：
+ *   1) 用 headless Edge/Chrome 打开隔离的 IDE 会话，测量五种表面（file / md / browser / pdf / diff）
+ *      的顶部可见条带、累计高度、各条带 rect、可见页签行 / tablist 数量，并检查 Phase 1 的
+ *      面包屑开关 / MD 并排与上下文动作 / 浏览器页面下拉 / 审阅条挂在 tabsbar；
+ *   2) 验证命令面板在对话列展开 / 折叠 / 改宽 / 分屏时相对视口居中、fixed 定位、不压左侧栏。
+ * 默认阶段为 phase1（当前基线）；--phase phase2 为后续目标预算（未达标会退出 1）。
+ *
+ * 依赖隔离：临时 GM_DATA_DIR + 临时沙箱 + 临时浏览器 profile，不读写真实 data/。
+ *
+ * 用法：
+ *   node scripts/ide_layout_budget.mjs
+ *   node scripts/ide_layout_budget.mjs --phase phase1   # 未来阶段目标预算（当前未达标会退出 1）
+ *   node scripts/ide_layout_budget.mjs --out data/eval/ide-ux/layout-baseline.json --json
+ *   node scripts/ide_layout_budget.mjs --keep
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createNetServer } from 'node:net';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const arg = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+const OUT = path.resolve(ROOT, arg('out', 'data/eval/ide-ux/layout-baseline.json'));
+const PHASE = arg('phase', 'phase1').toLowerCase();
+const KEEP = args.includes('--keep');
+const JSON_OUT = args.includes('--json');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const BROWSER_CANDIDATES = [
+  process.env.CHROME_PATH,
+  process.env.EDGE_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+
+function findBrowser() {
+  for (const p of BROWSER_CANDIDATES) if (existsSync(p)) return p;
+  throw new Error('未找到 Edge/Chrome，可用 CHROME_PATH 指定');
+}
+
+function findBun() {
+  const exe = process.platform === 'win32' ? 'bun.exe' : 'bun';
+  const candidates = [
+    process.env.BUN_PATH,
+    process.versions.bun ? process.execPath : '',
+    path.join(ROOT, 'runtime', 'bun', exe),
+    process.platform === 'win32'
+      ? path.join(process.env.APPDATA || '', 'npm', 'node_modules', 'bun', 'bin', 'bun.exe')
+      : '',
+    path.join(process.env.HOME || process.env.USERPROFILE || '', '.bun', 'bin', exe),
+  ].filter(Boolean);
+  for (const c of candidates) if (existsSync(c)) return { cmd: c, shell: false };
+  return { cmd: 'bun', shell: process.platform === 'win32' };
+}
+
+class CDP {
+  constructor(ws) {
+    this.ws = ws; this.id = 0; this.pending = new Map(); this.listeners = new Set();
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of this.listeners) fn(msg);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (this.pending.has(id)) { this.pending.delete(id); reject(new Error('CDP 超时: ' + method)); }
+      }, 60000);
+    });
+  }
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+}
+
+/* 最小单页 PDF（Helvetica 文本），给 headless 测量 PDF 阅读器顶栏用。 */
+function buildPdf() {
+  const stream = 'BT /F1 20 Tf 72 780 Td (IDE Layout Phase 0 PDF Fixture) Tj ET';
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = [0];
+  objs.forEach((body, i) => {
+    offsets.push(Buffer.byteLength(out, 'binary'));
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(out, 'binary');
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i += 1) out += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'binary');
+}
+
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000, stdio: 'ignore' }); } catch { /* 忽略 */ }
+  } else {
+    try { process.kill(pid, 'SIGTERM'); } catch { /* 忽略 */ }
+  }
+}
+
+/*
+ * 预期预算：
+ *   - phase0：当前基线（防止继续变差）；layers 精确匹配，height 为上限；
+ *   - phase1 / phase2：设计方案里的阶段目标，未实施前运行会失败，供后续阶段当门禁。
+ * 高度为 CSS 盒模型推算，Phase 0 首次实测后以此文件输出为准锁定上限。
+ */
+const EXPECTED = {
+  file: {
+    phase0: { surface: 'file', layers: 3, maxHeight: 112, maxTabRows: 1 },
+    phase1: { surface: 'file', layers: 2, maxHeight: 90, maxTabRows: 1 },
+    phase2: { surface: 'file', layers: 2, maxHeight: 90, maxTabRows: 1 },
+  },
+  md: {
+    phase0: { surface: 'md', layers: 4, maxHeight: 150, maxTabRows: 1 },
+    phase1: { surface: 'md', layers: 2, maxHeight: 90, maxTabRows: 1 },
+    phase2: { surface: 'md', layers: 2, maxHeight: 90, maxTabRows: 1 },
+  },
+  browser: {
+    phase0: { surface: 'browser', layers: 5, maxHeight: 195, maxTabRows: 2 },
+    phase1: { surface: 'browser', layers: 3, maxHeight: 135, maxTabRows: 1 },
+    phase2: { surface: 'browser', layers: 2, maxHeight: 90, maxTabRows: 1 },
+  },
+  pdf: {
+    phase0: { surface: 'pdf', layers: 3, maxHeight: 140, maxTabRows: 1 },
+    phase1: { surface: 'pdf', layers: 3, maxHeight: 140, maxTabRows: 1 },
+    phase2: { surface: 'pdf', layers: 2, maxHeight: 90, maxTabRows: 1 },
+  },
+  diff: {
+    phase0: { surface: 'diff', layers: 4, maxHeight: 170, maxTabRows: 1 },
+    phase1: { surface: 'diff', layers: 2, maxHeight: 90, maxTabRows: 1 },
+    phase2: { surface: 'diff', layers: 2, maxHeight: 90, maxTabRows: 1 },
+  },
+};
+if (!EXPECTED.file[PHASE]) {
+  console.error('未知阶段：' + PHASE + '（可选 phase0 / phase1 / phase2）');
+  process.exit(2);
+}
+
+/* 在页面内执行的测量表达式；条带按主 chrome / 次级条带区分，隐藏祖先一律不算。 */
+const MEASURE_EXPR = `(() => {
+  const vis = (el) => {
+    if (!el) return false;
+    let n = el;
+    while (n && n.nodeType === 1) {
+      if (n.classList && n.classList.contains('hidden')) return false;
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      n = n.parentElement;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0.5 && r.height > 0.5;
+  };
+  const defs = [
+    ['topbar', '#app-topbar', 1],
+    ['tabsbar', '#ide-panel .ide-tabsbar', 1],
+    ['crumbs', '#ide-panel .ide-crumbs', 1],
+    ['preview-bar', '.ide-preview-bar', 1],
+    ['preview-tabsbar', '.ide-preview-tabsbar', 1],
+    ['md-head', '.ide-md-head', 1],
+    ['review-bar', '.review-bar', 1],
+    ['rd-bar', '.rd-bar', 1],
+    ['rd-progress', '.rd-progress', 0],
+    ['hunk-bar', '.hunk-bar', 0],
+  ];
+  const bars = [];
+  for (const [name, sel, primary] of defs) {
+    for (const el of document.querySelectorAll(sel)) {
+      if (!vis(el)) continue;
+      if (!el.classList.contains('ide-tabsbar') && el.closest && el.closest('.ide-tabsbar')) continue;
+      const r = el.getBoundingClientRect();
+      bars.push({
+        name, sel, primary: !!primary,
+        top: Math.round(r.top * 10) / 10, height: Math.round(r.height * 10) / 10,
+        left: Math.round(r.left * 10) / 10, width: Math.round(r.width * 10) / 10,
+      });
+    }
+  }
+  bars.sort((a, b) => a.top - b.top || (b.primary - a.primary));
+  const main = bars.filter((b) => b.primary);
+  const panel = document.getElementById('ide-panel');
+  const tabRows = [...document.querySelectorAll('#ide-panel .ide-tabsbar, #ide-panel .ide-preview-tabsbar')].filter(vis).length;
+  const tablists = [...document.querySelectorAll('#ide-panel [role="tablist"]')].filter(vis).length;
+  const rdFail = document.querySelector('.rd-open-fail-title');
+  const crumbs = document.getElementById('ide-crumbs'), mdCtx = document.getElementById('ide-md-ctx');
+  const reviewBar = document.querySelector('.review-bar');
+  const activeWrap = document.querySelector('.ide-pane.active .ide-editor-wrap');
+  const box = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top * 10) / 10, left: Math.round(r.left * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+  };
+  return JSON.stringify({
+    surface: panel ? (panel.getAttribute('data-surface') || '') : '',
+    extras: {
+      crumbsVisible: vis(crumbs),
+      mdCtxVisible: vis(mdCtx),
+      mdHeadExists: !!document.querySelector('.ide-md-head'),
+      previewTabsbarExists: !!document.querySelector('.ide-preview-tabsbar'),
+      reviewBarInTabsbar: !!(reviewBar && reviewBar.parentElement && reviewBar.parentElement.closest && reviewBar.parentElement.closest('.ide-tabsbar')),
+      mdSplit: !!(activeWrap && activeWrap.classList.contains('md-split')),
+    },
+    layout: {
+      main: box('#main'), panel: box('#ide-panel'), body: box('#ide-panel .ide-body'),
+      ideMain: box('#ide-panel .ide-main'), editors: box('#ide-panel .ide-editors'),
+      pane: box('#ide-panel .ide-pane.active'), side: box('#ide-sides'),
+    },
+    bars,
+    layers: main.length,
+    chromeHeight: Math.round(main.reduce((n, b) => n + b.height, 0) * 10) / 10,
+    extraHeight: Math.round(bars.filter((b) => !b.primary).reduce((n, b) => n + b.height, 0) * 10) / 10,
+    chromeBottom: main.length ? Math.round(Math.max(...main.map((b) => b.top + b.height)) * 10) / 10 : 0,
+    tabRows,
+    tablists,
+    readerError: rdFail ? (rdFail.parentElement ? rdFail.parentElement.textContent.trim().slice(0, 120) : 'open failed') : '',
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+  });
+})()`;
+
+const PALETTE_EXPR = `(() => {
+  const b = document.getElementById('ide-cmd');
+  if (!b || b.classList.contains('hidden')) return JSON.stringify({ open: false });
+  const r = b.getBoundingClientRect();
+  const cs = getComputedStyle(b);
+  const topbar = document.getElementById('app-topbar');
+  const tr = topbar ? topbar.getBoundingClientRect() : null;
+  const sides = document.getElementById('ide-sides');
+  const sr = sides ? sides.getBoundingClientRect() : null;
+  const main = document.getElementById('main');
+  return JSON.stringify({
+    open: true,
+    centerDelta: Math.round((r.left + r.width / 2 - window.innerWidth / 2) * 10) / 10,
+    position: cs.position,
+    zIndex: cs.zIndex,
+    rect: { left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 },
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    topbarBottom: tr ? Math.round(tr.bottom) : null,
+    sidesRight: sr ? Math.round(sr.right * 10) / 10 : null,
+    chatFolded: !!(main && main.classList.contains('chat-folded')),
+    listOverflowY: (() => { const l = document.getElementById('ide-cmd-list'); return l ? getComputedStyle(l).overflowY : null; })(),
+  });
+})()`;
+
+async function main() {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'gm-ide-layout-'));
+  const dataDir = path.join(tmp, 'data');
+  const sandbox = path.join(tmp, 'sandbox');
+  const profile = path.join(tmp, 'edge-profile');
+  mkdirSync(path.join(dataDir, 'sessions'), { recursive: true });
+  mkdirSync(path.join(dataDir, 'session_store'), { recursive: true });
+  mkdirSync(sandbox, { recursive: true });
+
+  writeFileSync(path.join(sandbox, 'code.js'), '// layout fixture\nfunction layoutSample() {\n  return 42;\n}\n', 'utf8');
+  writeFileSync(path.join(sandbox, 'note.md'), ['# Layout Fixture', '', 'Phase 0 markdown preview.', '', '## Section', '', '- one', '- two', ''].join('\n'), 'utf8');
+  writeFileSync(path.join(sandbox, 'page.html'), '<!doctype html><html><head><meta charset="utf-8"><title>Layout Fixture</title></head><body><h1>Layout Fixture</h1></body></html>\n', 'utf8');
+  writeFileSync(path.join(sandbox, 'paper.pdf'), buildPdf());
+
+  const now = Date.now() / 1000;
+  writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
+    ui_mode: 'ide',
+    chat_api_key: 'test-key', chat_url: 'http://127.0.0.1:9', chat_model: 'test-model', chat_kind: 'openai',
+    lsp_enabled: false, search_enabled: false, chat_fallback: [], chat_presets: {},
+    reminders_enabled: false, reminder_system_enabled: false, backup_auto_enabled: false,
+  }, null, 2), 'utf8');
+  writeFileSync(path.join(dataDir, 'user_profile.json'), JSON.stringify({ rules: [] }), 'utf8');
+  writeFileSync(path.join(dataDir, 'sessions', 'index.json'), JSON.stringify({
+    current: 's_layout', order: ['s_layout'], deleted: [], saved_at: now,
+  }), 'utf8');
+  writeFileSync(path.join(dataDir, 'session_store', 's_layout.json'), JSON.stringify({
+    saved_at: now, rev: 1,
+    session: {
+      id: 's_layout', title: '布局基线', updated_at: now,
+      sandbox: sandbox.replace(/\\/g, '/'),
+      messages: [{ role: 'user', content: '布局基线夹具', ts: now - 1 }],
+      use_memory: false, use_profile: false, scene: 'general', agent_enabled: false,
+    },
+  }), 'utf8');
+
+  let server = null;
+  let browserProc = null;
+  let ws = null;
+  const errors = [];
+  const result = {
+    base: 'headless Edge/Chrome + 临时 TS 服务 + 隔离沙箱',
+    generated_at: new Date().toISOString(),
+    phase: PHASE,
+    viewport: { width: 1440, height: 900 },
+    fixtures: { code: 'code.js', markdown: 'note.md', html: 'page.html', pdf: 'paper.pdf' },
+    surfaces: {},
+    palette: {},
+    consoleErrors: [],
+    checks: {},
+  };
+
+  try {
+    const bun = findBun();
+    server = spawn(bun.cmd, ['apps/server/src/index.ts'], {
+      cwd: path.join(ROOT, 'ts'),
+      env: { ...process.env, GM_PORT: '0', GM_TOKEN: 'ide-layout-budget', GM_DATA_DIR: dataDir },
+      shell: bun.shell,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let serverLog = '';
+    const port = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('服务启动超时\n' + serverLog)), 60000);
+      server.stdout.on('data', (d) => {
+        serverLog += d.toString();
+        const m = /serving (\d+)/.exec(serverLog);
+        if (m) { clearTimeout(timer); resolve(Number(m[1])); }
+      });
+      server.stderr.on('data', (d) => { serverLog += d.toString(); });
+      server.on('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`服务提前退出（${code}）\n${serverLog}`));
+      });
+    });
+
+    const browser = findBrowser();
+    const edgePort = await new Promise((resolve, reject) => {
+      const s = createNetServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    browserProc = spawn(browser, [
+      '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      '--disable-extensions', '--hide-scrollbars', `--window-size=1440,900`,
+      `--user-data-dir=${profile}`, `--remote-debugging-port=${edgePort}`, 'about:blank',
+    ], { stdio: 'ignore' });
+
+    let target = null;
+    for (let i = 0; i < 80; i += 1) {
+      await sleep(250);
+      try {
+        const list = await (await fetch(`http://127.0.0.1:${edgePort}/json/list`)).json();
+        target = list.find((t) => t.type === 'page');
+        if (target) break;
+      } catch { /* 浏览器还没起来 */ }
+    }
+    if (!target) throw new Error('未连接到浏览器调试目标');
+
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((res, rej) => {
+      ws.addEventListener('open', res);
+      ws.addEventListener('error', () => rej(new Error('WebSocket 连接失败')));
+    });
+    const cdp = new CDP(ws);
+    cdp.on((msg) => {
+      if (msg.method === 'Runtime.exceptionThrown') {
+        errors.push(String(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text));
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        errors.push('console: ' + msg.params.args.map((a) => a.value || a.description || '').join(' '));
+      }
+    });
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/?mode=ide` });
+    await sleep(600);
+
+    const evalJs = async (expression) => {
+      const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) {
+        throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'evaluate 失败');
+      }
+      return r.result?.value;
+    };
+    const waitFor = async (expr, timeoutMs = 45000, interval = 200) => {
+      const end = Date.now() + timeoutMs;
+      let last = null;
+      while (Date.now() < end) {
+        try { last = await evalJs(expr); } catch { last = null; }
+        if (last) return last;
+        await sleep(interval);
+      }
+      throw new Error('等待超时: ' + expr.slice(0, 140));
+    };
+    const measure = async (label, expectSurface) => {
+      await waitFor(`document.getElementById('ide-panel') && document.getElementById('ide-panel').getAttribute('data-surface') === ${JSON.stringify(expectSurface)}`, 8000).catch(() => {});
+      await sleep(120);
+      const raw = await evalJs(MEASURE_EXPR);
+      const data = JSON.parse(raw);
+      data.at = new Date().toISOString();
+      result.surfaces[label] = data;
+      return data;
+    };
+
+    await waitFor(`document.readyState === 'complete' && typeof state !== 'undefined' && state.uiMode === 'ide'
+      && !!document.querySelector('#ide-panel:not(.hidden)') && typeof openIdeFile === 'function'
+      && typeof ideShowView === 'function' && typeof ideSyncSurface === 'function'
+      && typeof ideMdToggle === 'function' && typeof idePaletteOpen === 'function'
+      && typeof state.ideMonaco !== 'undefined' && !!state.ideMonaco`, 60000);
+
+    // 首次进入的全新数据目录会弹出引导卡（占位在编辑区上方）；先关掉，基线按常规工作界面测量
+    result.guideDismissed = await evalJs(`(() => {
+      const g = document.getElementById('ide-guide');
+      const shown = !!g && !g.classList.contains('hidden');
+      if (shown && typeof ideGuideDismiss === 'function') ideGuideDismiss();
+      return { shown, hidden: !g || g.classList.contains('hidden') };
+    })()`);
+    await sleep(200);
+
+    /* 1) 代码文件 */
+    await evalJs(`(async () => {
+      await openIdeFile('code.js');
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === 'code.js' && state.ideModels['code.js']) break; await new Promise((r) => setTimeout(r, 50)); }
+      return true;
+    })()`);
+    await sleep(250);
+    await measure('file', 'file');
+
+    /* 2) Markdown 预览 */
+    await evalJs(`(async () => {
+      if (!state.ideTabList.includes('note.md')) await openIdeFile('note.md');
+      else ideActivate('note.md');
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === 'note.md' && state.ideModels['note.md']) break; await new Promise((r) => setTimeout(r, 50)); }
+      await ideMdToggle(true);
+      for (let i = 0; i < 120; i++) { const b = document.getElementById('ide-md'); if (b && !b.classList.contains('hidden')) break; await new Promise((r) => setTimeout(r, 50)); }
+      await new Promise((r) => setTimeout(r, 350));
+      return true;
+    })()`);
+    await measure('md', 'md');
+
+    /* 2b) Markdown 并排：左 Monaco + 右预览 */
+    result.mdSplit = await evalJs(`(async () => {
+      const btn = document.getElementById('ide-md-split');
+      if (btn) btn.click();
+      for (let i = 0; i < 60; i++) {
+        const w = document.querySelector('.ide-pane.active .ide-editor-wrap');
+        if (w && w.classList.contains('md-split') && !document.getElementById('ide-md').classList.contains('hidden')) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await new Promise((r) => setTimeout(r, 220));
+      const w = document.querySelector('.ide-pane.active .ide-editor-wrap');
+      const md = document.getElementById('ide-md');
+      const ed = document.getElementById('ide-editor');
+      const wr = w ? w.getBoundingClientRect() : null;
+      const mr = md ? md.getBoundingClientRect() : null;
+      const er = ed ? ed.getBoundingClientRect() : null;
+      return {
+        splitClass: !!(w && w.classList.contains('md-split')),
+        mdRatio: wr && mr ? Math.round((mr.width / wr.width) * 100) / 100 : 0,
+        edRatio: wr && er ? Math.round((er.width / wr.width) * 100) / 100 : 0,
+      };
+    })()`);
+    /* 2c) Markdown 上下文动作：预览 / 编辑 / 并排，导出菜单 */
+    result.mdActions = await evalJs(`(async () => {
+      const wait = async (fn, ms) => { for (let i = 0; i < (ms || 1500); i += 40) { if (fn()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
+      const box = document.getElementById('ide-md');
+      const viewBtn = document.getElementById('ide-md-view'), editBtn = document.getElementById('ide-md-edit');
+      const expBtn = document.getElementById('ide-md-export-btn'), expMenu = document.getElementById('ide-md-export-menu');
+      viewBtn.click();
+      const viewFull = await wait(() => { const w = document.querySelector('.ide-pane.active .ide-editor-wrap'); return w && w.classList.contains('md-full') && !box.classList.contains('hidden'); });
+      editBtn.click();
+      const editHidden = await wait(() => box.classList.contains('hidden') && state.ideOpen === 'note.md');
+      const ctxStill = !document.getElementById('ide-md-ctx').classList.contains('hidden');
+      viewBtn.click();
+      const viewBack = await wait(() => !box.classList.contains('hidden'));
+      let menuOpened = false, menuClosed = false;
+      if (expBtn && expMenu) {
+        expBtn.click();
+        await new Promise((r) => setTimeout(r, 60));
+        menuOpened = !expMenu.classList.contains('hidden') && expBtn.getAttribute('aria-expanded') === 'true';
+        document.body.click();
+        await new Promise((r) => setTimeout(r, 60));
+        menuClosed = expMenu.classList.contains('hidden');
+      }
+      return { viewFull, editHidden, ctxStill, viewBack, menuOpened, menuClosed };
+    })()`);
+    await evalJs(`(async () => { await ideMdToggle(false); await new Promise((r) => setTimeout(r, 200)); return true; })()`);
+
+    /* 3) 内置浏览器（页面条带；headless 无 Electron 桥，仅呈现 chrome 外壳） */
+    await evalJs(`(() => { ideShowView('preview'); return true; })()`);
+    await sleep(250);
+    result.surfaces.browser_simulated = true;
+    await measure('browser', 'browser');
+    result.browserPagesMenu = await evalJs(`(async () => {
+      const btn = document.getElementById('ide-preview-pages-btn');
+      const menu = document.getElementById('ide-preview-pages-menu');
+      if (!btn || !menu) return { exists: false };
+      btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const opened = !menu.classList.contains('hidden') && btn.getAttribute('aria-expanded') === 'true';
+      const cnt = !!(document.querySelector('#ide-preview-pages-menu #ide-preview-newtab') && document.querySelector('#ide-preview-pages-menu #ide-preview-tabs'));
+      document.body.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const closed = menu.classList.contains('hidden');
+      return { exists: true, opened, closed, hasNewtab: cnt };
+    })()`);
+    await evalJs(`(() => { ideShowView('editor'); return true; })()`);
+    await sleep(150);
+
+    /* 4) Diff 审阅（无 AI 快照，仅审阅 chrome 外壳） */
+    await evalJs(`(() => { ideShowView('diff'); return true; })()`);
+    await sleep(250);
+    result.surfaces.diff_simulated = true;
+    await measure('diff', 'diff');
+    result.reviewMore = await evalJs(`(async () => {
+      const btn = document.getElementById('ide-review-more-btn'), bar = document.querySelector('.review-bar'), extra = document.getElementById('ide-review-extra');
+      if (!btn || !bar || !extra) return { exists: false };
+      btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const opened = bar.classList.contains('more-open') && getComputedStyle(extra).display !== 'none' && btn.getAttribute('aria-expanded') === 'true';
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const closed = !bar.classList.contains('more-open') && getComputedStyle(extra).display === 'none' && btn.getAttribute('aria-expanded') === 'false';
+      return { exists: true, opened, closed };
+    })()`);
+    await evalJs(`(() => { ideShowView('editor'); return true; })()`);
+    await sleep(150);
+
+    /* 5) PDF 阅读器 */
+    await evalJs(`(async () => {
+      await openIdeFile('code.js');
+      await new Promise((r) => setTimeout(r, 150));
+      await openIdeFile('paper.pdf');
+      for (let i = 0; i < 200; i++) {
+        const root = document.getElementById('rd-root');
+        if (root && !root.classList.contains('hidden') && root.classList.contains('rd-in-editor')) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      return true;
+    })()`);
+    await measure('pdf', 'pdf');
+
+    /* 6) 命令面板居中：对话列展开 / 折叠 / 改宽 / 分屏 */
+    await evalJs(`(async () => {
+      try { if (window.Reader && Reader.isOpen && Reader.isOpen()) Reader.close(); } catch (e) { /* 忽略 */ }
+      await openIdeFile('code.js');
+      await new Promise((r) => setTimeout(r, 250));
+      return true;
+    })()`);
+
+    /* 6b) 面包屑默认隐藏 + 开关可显示（仅 file 表面） */
+    result.crumbsToggle = await evalJs(`(async () => {
+      if (typeof ideSetCrumbs !== 'function') return { exists: false };
+      const box = document.getElementById('ide-crumbs');
+      const vis = () => !!(box && !box.classList.contains('hidden') && getComputedStyle(box).display !== 'none');
+      const before = vis();
+      ideSetCrumbs(true, false);
+      await new Promise((r) => setTimeout(r, 80));
+      const on = vis();
+      const h = box ? Math.round(box.getBoundingClientRect().height) : 0;
+      ideSetCrumbs(false, false);
+      await new Promise((r) => setTimeout(r, 80));
+      const off = !vis();
+      return { exists: true, before, on, off, height: h };
+    })()`);
+
+    const paletteState = async (name, setup) => {
+      await evalJs(`(() => { try { idePaletteClose(false); } catch (e) {} ${setup} return true; })()`);
+      await sleep(180);
+      await evalJs(`(() => { idePaletteOpen('cmd'); return true; })()`);
+      await waitFor(`!document.getElementById('ide-cmd').classList.contains('hidden')`, 5000);
+      await sleep(150);
+      const data = JSON.parse(await evalJs(PALETTE_EXPR));
+      data.scenario = name;
+      result.palette[name] = data;
+      await evalJs(`(() => { try { idePaletteClose(false); } catch (e) {} return true; })()`);
+      return data;
+    };
+
+    await paletteState('chat_open', '');
+    await paletteState('chat_folded', `const f = document.getElementById('ide-chat-fold'); if (f) f.click();`);
+    await evalJs(`(() => { const f = document.getElementById('ide-chat-fold'); if (f) f.click(); return true; })()`);
+    await sleep(200);
+    await paletteState('chat_wide', `document.documentElement.style.setProperty('--ide-chat-w', '420px');`);
+    await evalJs(`(() => { document.documentElement.style.removeProperty('--ide-chat-w'); return true; })()`);
+    await sleep(150);
+    await paletteState('split', `try { ideSplitToggle(true); } catch (e) {}`);
+    await evalJs(`(() => { try { if (state.ideSplit) ideSplitToggle(false); } catch (e) {} return true; })()`);
+    await sleep(200);
+
+    /* ---------- 断言 ---------- */
+    const checks = {};
+    for (const [name, exp] of Object.entries(EXPECTED)) {
+      const b = EXPECTED[name][PHASE];
+      const m = result.surfaces[name];
+      checks[name + '_measured'] = !!m;
+      checks[name + '_surface'] = !!m && m.surface === b.surface;
+      checks[name + '_layers'] = !!m && m.layers === b.layers;
+      checks[name + '_height'] = !!m && m.chromeHeight <= b.maxHeight;
+      checks[name + '_tab_rows'] = !!m && m.tabRows <= b.maxTabRows;
+    }
+    checks.pdf_no_reader_error = !(result.surfaces.pdf && result.surfaces.pdf.readerError);
+    checks.crumbs_default_hidden = !!(result.crumbsToggle && result.crumbsToggle.exists && result.crumbsToggle.before === false && result.crumbsToggle.on && result.crumbsToggle.off && result.crumbsToggle.height === 24);
+    checks.md_ctx_visible = !!(result.surfaces.md && result.surfaces.md.extras.mdCtxVisible && !result.surfaces.md.extras.crumbsVisible && !result.surfaces.md.extras.mdHeadExists);
+    checks.browser_single_bar = !!(result.surfaces.browser && !result.surfaces.browser.extras.previewTabsbarExists && result.browserPagesMenu && result.browserPagesMenu.opened && result.browserPagesMenu.closed && result.browserPagesMenu.hasNewtab);
+    checks.diff_bar_in_tabsbar = !!(result.surfaces.diff && result.surfaces.diff.extras.reviewBarInTabsbar && !result.surfaces.diff.extras.crumbsVisible);
+    checks.md_split_layout = !!(result.mdSplit && result.mdSplit.splitClass && result.mdSplit.mdRatio >= 0.4 && result.mdSplit.mdRatio <= 0.6 && result.mdSplit.edRatio >= 0.4 && result.mdSplit.edRatio <= 0.6);
+    checks.md_ctx_actions = !!(result.mdActions && result.mdActions.viewFull && result.mdActions.editHidden && result.mdActions.ctxStill && result.mdActions.viewBack && result.mdActions.menuOpened && result.mdActions.menuClosed);
+    checks.review_more_menu = !!(result.reviewMore && result.reviewMore.exists && result.reviewMore.opened && result.reviewMore.closed);
+
+    const pal = Object.values(result.palette);
+    checks.palette_scenarios = pal.length === 4 && pal.every((p) => p && p.open);
+    checks.palette_fixed = pal.length > 0 && pal.every((p) => p && p.position === 'fixed');
+    checks.palette_centered = pal.length > 0 && pal.every((p) => p && Math.abs(p.centerDelta) <= 1);
+    checks.palette_z_palette = pal.length > 0 && pal.every((p) => p && String(p.zIndex) === '10000');
+    checks.palette_below_topbar = pal.length > 0 && pal.every((p) => p && p.rect.top >= p.topbarBottom);
+    checks.palette_not_over_sidebar = pal.length > 0 && pal.every((p) => p && (p.sidesRight == null || p.rect.left >= p.sidesRight));
+    checks.palette_list_scroll = pal.length > 0 && pal.every((p) => p && p.listOverflowY === 'auto');
+    checks.palette_chat_states = !!result.palette.chat_open && result.palette.chat_open.chatFolded === false
+      && !!result.palette.chat_folded && result.palette.chat_folded.chatFolded === true;
+    result.paletteClosedHidden = await evalJs(`(() => {
+      const b = document.getElementById('ide-cmd');
+      return !!b && b.classList.contains('hidden') && getComputedStyle(b).display === 'none';
+    })()`);
+    checks.palette_hidden_when_closed = result.paletteClosedHidden === true;
+    const knownNoise = errors.filter((x) => /monaco|workerMain|Canceled|pdf\.js|Deprecated/i.test(x));
+    const unknownErrors = errors.filter((x) => !/monaco|workerMain|Canceled|pdf\.js|Deprecated/i.test(x));
+    checks.no_unknown_console_errors = unknownErrors.length === 0;
+    result.console = {
+      total: errors.length,
+      known_noise: knownNoise.length,
+      unknown: unknownErrors.length,
+      unknown_samples: unknownErrors.slice(0, 5),
+    };
+
+    /* 目标阶段提示（不参与当前阶段失败判定） */
+    result.targets = {};
+    for (const name of Object.keys(EXPECTED)) {
+      const t = EXPECTED[name].phase2;
+      const m = result.surfaces[name];
+      result.targets[name] = {
+        phase2_layers: t.layers, phase2_max_height: t.maxHeight,
+        met: !!m && m.layers === t.layers && m.chromeHeight <= t.maxHeight,
+      };
+    }
+
+    result.checks = checks;
+    result.pass = Object.values(checks).every(Boolean);
+    result.consoleErrors = errors;
+    mkdirSync(path.dirname(OUT), { recursive: true });
+    writeFileSync(OUT, JSON.stringify(result, null, 2) + '\n', 'utf8');
+
+    if (JSON_OUT) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log('IDE 顶部 chrome 基线（headless Edge · ' + PHASE + '）→ ' + path.relative(ROOT, OUT).replace(/\\/g, '/'));
+      for (const name of Object.keys(EXPECTED)) {
+        const m = result.surfaces[name];
+        if (!m) { console.log(`  ${name.padEnd(8)} 未测量`); continue; }
+        const b = EXPECTED[name][PHASE];
+        const lay = `${m.layers}层${m.layers === b.layers ? '' : '(期望 ' + b.layers + ')'}`;
+        const h = `${m.chromeHeight}px${m.chromeHeight <= b.maxHeight ? '' : '(上限 ' + b.maxHeight + ')'}`;
+        console.log(`  ${name.padEnd(8)} surface=${m.surface || '?'}  ${lay}  ${h}  页签行=${m.tabRows}  tablist=${m.tablists}  ` +
+          m.bars.map((x) => `${x.name}:${x.height}`).join(' + '));
+      }
+      console.log('命令面板（对话列展开 / 折叠 / 改宽 420px / 分屏）：');
+      for (const p of Object.values(result.palette)) {
+        console.log(`  ${String(p.scenario).padEnd(11)} centerΔ=${p.centerDelta}px pos=${p.position} z=${p.zIndex} left=${p.rect.left} sidesRight=${p.sidesRight} top=${p.rect.top}`);
+      }
+      const failed = Object.entries(result.checks).filter(([, ok]) => !ok).map(([k]) => k);
+      console.log('检查：' + (failed.length ? '失败 ' + failed.join(', ') : '全部通过'));
+      console.log('Phase 2 目标（参考，不计入当前通过）：' + Object.entries(result.targets).map(([k, v]) => `${k}:${v.met ? '达标' : '未达标'}`).join(' · '));
+      console.log('结果：' + (result.pass ? 'PASS' : 'FAIL')
+        + (errors.length ? `（控制台：已知噪声 ${knownNoise.length} · 未知 ${unknownErrors.length}）` : ''));
+    }
+    if (!result.pass) process.exitCode = 1;
+  } catch (e) {
+    result.error = String((e && e.stack) || e);
+    result.pass = false;
+    result.consoleErrors = errors;
+    if (!JSON_OUT) console.error(result.error);
+    try {
+      mkdirSync(path.dirname(OUT), { recursive: true });
+      writeFileSync(OUT, JSON.stringify(result, null, 2) + '\n', 'utf8');
+    } catch { /* 忽略 */ }
+    process.exitCode = 1;
+  } finally {
+    try { if (ws) ws.close(); } catch { /* 忽略 */ }
+    if (browserProc && browserProc.pid) killTree(browserProc.pid);
+    if (server && server.pid) killTree(server.pid);
+    await sleep(300);
+    if (KEEP) console.log('临时目录保留：' + tmp);
+    else { try { rmSync(tmp, { recursive: true, force: true }); } catch { /* 忽略 */ } }
+  }
+}
+
+main();

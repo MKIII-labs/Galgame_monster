@@ -233,6 +233,7 @@
     } else if (!fullscreen) {
       removeReaderTab();
     }
+    if (typeof ideSyncSurface === 'function') ideSyncSurface();
     return host;
   }
 
@@ -2051,6 +2052,7 @@
     var root = ensureRoot();
     mountReaderHost(root, root.classList.contains('rd-fullscreen'));
     root.classList.remove('hidden');
+    if (typeof ideSyncSurface === 'function') ideSyncSurface();
     var ocrBtn0 = $('.rd-more [data-act="ocr"]', root);
     if (ocrBtn0) { ocrBtn0.classList.add('hidden'); ocrBtn0.disabled = false; }
     // 新文档默认展开目录；窄布局下 ResizeObserver 会再自动收起。
@@ -2212,6 +2214,7 @@
     root.classList.remove('rd-in-editor', 'rd-in-main', 'rd-in-body');
     var idePanel = document.getElementById('ide-panel');
     if (idePanel) idePanel.classList.remove('rd-reading');
+    if (typeof ideSyncSurface === 'function') ideSyncSurface();
     // 读器关闭后撤销「阅读时自动护眼」，回到用户手动档位或夜间档
     if (typeof refreshEyeCare === 'function') refreshEyeCare();
     var setBox = $('.rd-settings', root);
