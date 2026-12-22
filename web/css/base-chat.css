@@ -253,7 +253,8 @@ html[data-theme="dark"][data-contrast="high"] .avatar::before { background: line
 .tip:hover::after,
 .tip:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
 .msg-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.cursor { display: inline-block; width: 8px; height: 17px; background: var(--accent); vertical-align: -3px; margin-left: 2px; border-radius: var(--radius-xs); animation: blink 1s steps(2, start) infinite; }
+/* 流式输出光标：必须限定在聊天正文内，避免全局 .cursor 命中 Monaco 编辑器光标（margin-left:2px 会让光标右移压字） */
+.content .cursor { display: inline-block; width: 8px; height: 17px; background: var(--accent); vertical-align: -3px; margin-left: 2px; border-radius: var(--radius-xs); animation: blink 1s steps(2, start) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 /* 输出期间的光标：从硬闪改为柔和呼吸（长回答里 steps 闪断很扎眼） */
 .content.streaming .cursor { animation: caretBreath 1.15s ease-in-out infinite; }

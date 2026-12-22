@@ -269,6 +269,26 @@ function ideSyncSurface() {
   const tb = w && w.parentElement ? w.parentElement.querySelector('.ide-tabsbar') : null;
   const mdCtx = $('#ide-md-ctx');
   if (tb && mdCtx && mdCtx.parentElement !== tb) tb.appendChild(mdCtx);
+  // Phase 2/3：统一 Editor Header —— 浏览器工具条常驻当前分组 tabsbar（仅 browser 表面显示），PDF 条按需并入
+  const brCtx = $('#ide-browser-ctx');
+  if (brCtx) {
+    if (tb && brCtx.parentElement !== tb) tb.appendChild(brCtx);
+    brCtx.classList.toggle('hidden', s !== 'browser');
+  }
+  const rdHost = $('#rd-root');
+  if (rdHost) {
+    const rdBar = rdHost.querySelector('.rd-bar') || document.querySelector('.ide-tabsbar .rd-bar.in-tabsbar');
+    if (rdBar) {
+      const inEditor = rdHost.classList.contains('rd-in-editor') && !rdHost.classList.contains('hidden');
+      if (s === 'pdf' && inEditor && tb) {
+        if (rdBar.parentElement !== tb) tb.appendChild(rdBar);
+        rdBar.classList.add('in-tabsbar');
+      } else if (rdBar.parentElement !== rdHost) {
+        rdHost.insertBefore(rdBar, rdHost.firstChild);
+        rdBar.classList.remove('in-tabsbar');
+      }
+    }
+  }
   const center = $('#review-center'), bar = $('.review-bar');
   const ideDiff = $('#ide-diff'), inIde = !!(center && ideDiff && center.parentElement === ideDiff);
   if (bar && center) {

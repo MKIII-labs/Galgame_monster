@@ -154,16 +154,28 @@ check('Phase 0 布局基线：命令面板视口 fixed 居中 + #ide-panel 统�
   && /dataset\.surface/.test(read('web/ide-tabs.js'))
   && /ideSyncSurface\(\)/.test(read('web/ide-core.js')) && /ideSyncSurface\(\)/.test(read('web/ide-preview.js'))
   && /ideSyncSurface/.test(read('web/reader.js')));
-check('Phase 1 布局：预览/MD/审阅并入 tabsbar 上下文，crumbs 默认隐藏且可开关',
-  !/ide-md-head/.test(html) && !/ide-preview-tabsbar/.test(html)
-  && !/\.ide-md-head\b/.test(css) && !/\.ide-preview-tabsbar\b/.test(css)
+check('Phase 1/2/3 布局：预览/MD/审阅/浏览器/PDF 并入 tabsbar 上下文，旧顶栏 DOM/CSS 已移除',
+  !/ide-md-head/.test(html) && !/ide-preview-tabsbar/.test(html) && !/ide-preview-bar/.test(html)
+  && !/\.ide-md-head\b/.test(css) && !/\.ide-preview-tabsbar\b/.test(css) && !/\.ide-preview-bar\b/.test(css)
   && /id="ide-md-ctx"/.test(html) && /id="ide-md-split"/.test(html) && /id="ide-md-edit"/.test(html)
+  && /id="ide-browser-ctx"/.test(html) && /\.ide-browser-ctx\b/.test(css)
   && /data-pop="ide-preview-pages-menu"/.test(html) && /id="ide-preview-pages-menu"/.test(html)
   && /id="ide-review-more-btn"/.test(html) && /id="ide-review-extra"/.test(html)
   && /ideCrumbsShown/.test(read('web/ide-tabs.js')) && /gm\.ide\.crumbs/.test(read('web/ide-tabs.js'))
   && /显示 \/ 隐藏面包屑/.test(read('web/ide-palette.js'))
   && /\.review-bar\.in-tabsbar/.test(css) && /md-split/.test(css)
+  && /\.ide-tabsbar > \.rd-bar\.in-tabsbar/.test(css)
+  && /classList\.add\('in-tabsbar'\)/.test(read('web/ide-tabs.js')) && /ideSyncSurface\(\)/.test(read('web/ide-preview.js'))
+  && /classList\.toggle\('hidden', s !== 'browser'\)/.test(read('web/ide-tabs.js'))
   && /ideMdSetSplit/.test(read('web/ide-preview.js')) && /in-tabsbar/.test(read('web/ide-tabs.js')));
+check('Phase 3 布局收尾：容器查询按编辑组宽度收拢 header，菜单/列表语义与 24px 命中区',
+  /container-type:\s*inline-size/.test(css) && /@container ide-pane \(max-width: 600px\)/.test(css)
+  && /@container ide-pane \(max-width: 300px\)/.test(css) && /@container ide-pane \(max-width: 150px\)/.test(css)
+  && /\.ide-browser-ctx \.field-input/.test(css) && /\.rd-bar\.in-tabsbar \.rd-pageinput \{ height: 24px/.test(css)
+  && /role="listbox"/.test(html) && /setAttribute\('role', 'option'\)/.test(read('web/ide-preview.js'))
+  && /aria-label="预览网址"/.test(html) && /aria-label="页码"/.test(read('web/reader.js'))
+  && /setAttribute\('role', 'tab'\)/.test(read('web/reader.js')) && /aria-label="关闭浏览器页签"/.test(html)
+  && /closePops\(\);\s*\n?\s*if \(popTrig\)/.test(read('web/ide-preview.js')));
 check('VS Code 预览页签对齐：enablePreview / QuickOpen / Keep Open / 双击固定',
   /function idePreviewEnabled\(/.test(read('web/ide-tabs.js'))
   && /function idePreviewFromQuickOpenEnabled\(/.test(read('web/ide-tabs.js'))

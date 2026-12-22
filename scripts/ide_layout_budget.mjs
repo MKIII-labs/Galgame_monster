@@ -1,18 +1,23 @@
 /**
- * IDE 顶部 chrome 布局预算基线测量（Phase 0/1，零 npm 依赖）。
+ * IDE 顶部 chrome 布局预算基线测量（Phase 0–3，零 npm 依赖）。
  *
- * 做两件事：
+ * 做三件事：
  *   1) 用 headless Edge/Chrome 打开隔离的 IDE 会话，测量五种表面（file / md / browser / pdf / diff）
- *      的顶部可见条带、累计高度、各条带 rect、可见页签行 / tablist 数量，并检查 Phase 1 的
- *      面包屑开关 / MD 并排与上下文动作 / 浏览器页面下拉 / 审阅条挂在 tabsbar；
- *   2) 验证命令面板在对话列展开 / 折叠 / 改宽 / 分屏时相对视口居中、fixed 定位、不压左侧栏。
- * 默认阶段为 phase1（当前基线）；--phase phase2 为后续目标预算（未达标会退出 1）。
+ *      的顶部可见条带、累计高度、各条带 rect、可见页签行 / tablist 数量，并检查 Phase 1/2/3 的
+ *      面包屑开关 / MD 并排与上下文动作 / 浏览器页面下拉 / 审阅条与浏览器、PDF 条挂在 tabsbar；
+ *   2) 同一表面在 1440 / 1024 / 720 / 520 / 390 五种宽度下的 header 溢出、页面横向溢出、
+ *      header 高度恒定、单一 tablist 与 header 可访问性（名称 / ≥24px 命中区）；
+ *   3) 验证命令面板在对话列展开 / 折叠 / 改宽 / 分屏时相对视口居中、fixed 定位、不压左侧栏。
+ * 默认阶段为 phase2（Phase 2/3 后五种表面均 2 层 ≤ 90px）；--phase phase1 与 phase2 同目标
+ * （Phase 1 的历史目标已被 Phase 2 取代）；--phase phase0 仅保留旧的 3–5 层基线作对照。
+ * --shots 额外输出浅/深色 × 1440/1024/390 × 五种表面截图到 data/eval/ide-ux/layout-shots/。
  *
  * 依赖隔离：临时 GM_DATA_DIR + 临时沙箱 + 临时浏览器 profile，不读写真实 data/。
  *
  * 用法：
  *   node scripts/ide_layout_budget.mjs
- *   node scripts/ide_layout_budget.mjs --phase phase1   # 未来阶段目标预算（当前未达标会退出 1）
+ *   node scripts/ide_layout_budget.mjs --phase phase2
+ *   node scripts/ide_layout_budget.mjs --shots
  *   node scripts/ide_layout_budget.mjs --out data/eval/ide-ux/layout-baseline.json --json
  *   node scripts/ide_layout_budget.mjs --keep
  */
@@ -30,9 +35,12 @@ const arg = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const OUT = path.resolve(ROOT, arg('out', 'data/eval/ide-ux/layout-baseline.json'));
-const PHASE = arg('phase', 'phase1').toLowerCase();
+const PHASE = arg('phase', 'phase2').toLowerCase();
 const KEEP = args.includes('--keep');
 const JSON_OUT = args.includes('--json');
+const SHOTS = args.includes('--shots');
+const SHOT_DIR = path.join(path.dirname(OUT), 'layout-shots');
+const RESP_WIDTHS = [1440, 1024, 720, 520, 390];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const BROWSER_CANDIDATES = [
@@ -144,12 +152,13 @@ const EXPECTED = {
   },
   browser: {
     phase0: { surface: 'browser', layers: 5, maxHeight: 195, maxTabRows: 2 },
-    phase1: { surface: 'browser', layers: 3, maxHeight: 135, maxTabRows: 1 },
+    // Phase 2 已把浏览器工具条并入 tabsbar：phase1/phase2 都按 2 层 ≤ 90px 验收
+    phase1: { surface: 'browser', layers: 2, maxHeight: 90, maxTabRows: 1 },
     phase2: { surface: 'browser', layers: 2, maxHeight: 90, maxTabRows: 1 },
   },
   pdf: {
     phase0: { surface: 'pdf', layers: 3, maxHeight: 140, maxTabRows: 1 },
-    phase1: { surface: 'pdf', layers: 3, maxHeight: 140, maxTabRows: 1 },
+    phase1: { surface: 'pdf', layers: 2, maxHeight: 90, maxTabRows: 1 },
     phase2: { surface: 'pdf', layers: 2, maxHeight: 90, maxTabRows: 1 },
   },
   diff: {
@@ -181,9 +190,6 @@ const MEASURE_EXPR = `(() => {
     ['topbar', '#app-topbar', 1],
     ['tabsbar', '#ide-panel .ide-tabsbar', 1],
     ['crumbs', '#ide-panel .ide-crumbs', 1],
-    ['preview-bar', '.ide-preview-bar', 1],
-    ['preview-tabsbar', '.ide-preview-tabsbar', 1],
-    ['md-head', '.ide-md-head', 1],
     ['review-bar', '.review-bar', 1],
     ['rd-bar', '.rd-bar', 1],
     ['rd-progress', '.rd-progress', 0],
@@ -205,11 +211,18 @@ const MEASURE_EXPR = `(() => {
   bars.sort((a, b) => a.top - b.top || (b.primary - a.primary));
   const main = bars.filter((b) => b.primary);
   const panel = document.getElementById('ide-panel');
-  const tabRows = [...document.querySelectorAll('#ide-panel .ide-tabsbar, #ide-panel .ide-preview-tabsbar')].filter(vis).length;
+  const tabRows = [...document.querySelectorAll('#ide-panel .ide-tabsbar')].filter(vis).length;
   const tablists = [...document.querySelectorAll('#ide-panel [role="tablist"]')].filter(vis).length;
   const rdFail = document.querySelector('.rd-open-fail-title');
   const crumbs = document.getElementById('ide-crumbs'), mdCtx = document.getElementById('ide-md-ctx');
-  const reviewBar = document.querySelector('.review-bar');
+  const reviewBar = document.querySelector('.review-bar'), brCtx = document.getElementById('ide-browser-ctx'), rdBar = document.querySelector('.rd-bar');
+  const tbEl = document.querySelector('.ide-pane.active .ide-tabsbar') || document.querySelector('#ide-panel .ide-tabsbar');
+  const tbRect = tbEl ? tbEl.getBoundingClientRect() : null;
+  const headerOverflow = !!(tbRect && [...tbEl.children].some((c) => {
+    if (!vis(c) || c.classList.contains('ide-tabs')) return false;
+    const r = c.getBoundingClientRect();
+    return r.right > tbRect.right + 1 || r.left < tbRect.left - 1;
+  }));
   const activeWrap = document.querySelector('.ide-pane.active .ide-editor-wrap');
   const box = (sel) => {
     const el = document.querySelector(sel);
@@ -222,9 +235,10 @@ const MEASURE_EXPR = `(() => {
     extras: {
       crumbsVisible: vis(crumbs),
       mdCtxVisible: vis(mdCtx),
-      mdHeadExists: !!document.querySelector('.ide-md-head'),
-      previewTabsbarExists: !!document.querySelector('.ide-preview-tabsbar'),
+      browserCtxInTabsbar: !!(vis(brCtx) && brCtx.parentElement && brCtx.parentElement.closest && brCtx.parentElement.closest('.ide-tabsbar')),
+      legacyDomExists: !!document.querySelector('.ide-md-head, .ide-preview-tabsbar, .ide-preview-bar'),
       reviewBarInTabsbar: !!(reviewBar && reviewBar.parentElement && reviewBar.parentElement.closest && reviewBar.parentElement.closest('.ide-tabsbar')),
+      rdBarInTabsbar: !!(rdBar && rdBar.parentElement && rdBar.parentElement.closest && rdBar.parentElement.closest('.ide-tabsbar')),
       mdSplit: !!(activeWrap && activeWrap.classList.contains('md-split')),
     },
     layout: {
@@ -239,6 +253,7 @@ const MEASURE_EXPR = `(() => {
     chromeBottom: main.length ? Math.round(Math.max(...main.map((b) => b.top + b.height)) * 10) / 10 : 0,
     tabRows,
     tablists,
+    headerOverflow,
     readerError: rdFail ? (rdFail.parentElement ? rdFail.parentElement.textContent.trim().slice(0, 120) : 'open failed') : '',
     viewport: { w: window.innerWidth, h: window.innerHeight },
   });
@@ -265,6 +280,65 @@ const PALETTE_EXPR = `(() => {
     sidesRight: sr ? Math.round(sr.right * 10) / 10 : null,
     chatFolded: !!(main && main.classList.contains('chat-folded')),
     listOverflowY: (() => { const l = document.getElementById('ide-cmd-list'); return l ? getComputedStyle(l).overflowY : null; })(),
+  });
+})()`;
+
+/* 响应式 / 可访问性快照：对当前激活表面在指定视口宽度下采集 */
+const RESP_EXPR = `(() => {
+  const vis = (el) => {
+    if (!el) return false;
+    let n = el;
+    while (n && n.nodeType === 1) {
+      if (n.classList && n.classList.contains('hidden')) return false;
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      n = n.parentElement;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0.5 && r.height > 0.5;
+  };
+  const tb = document.querySelector('.ide-pane.active .ide-tabsbar') || document.querySelector('#ide-panel .ide-tabsbar');
+  const tbRect = tb ? tb.getBoundingClientRect() : null;
+  const overflowItems = [];
+  if (tbRect && tb) {
+    [...tb.children].forEach((c) => {
+      if (!vis(c) || c.classList.contains('ide-tabs')) return;
+      const r = c.getBoundingClientRect();
+      if (r.right > tbRect.right + 1 || r.left < tbRect.left - 1) {
+        overflowItems.push({ id: c.id || c.className, left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width),
+          tbLeft: Math.round(tbRect.left), tbRight: Math.round(tbRect.right),
+          kids: [...c.children].filter(vis).map((x) => (x.id || x.className) + ':' + Math.round(x.getBoundingClientRect().width)) });
+      }
+    });
+  }
+  const headerOverflow = overflowItems.length > 0;
+  const doc = document.documentElement;
+  const main = document.getElementById('main');
+  const docOverflowX = doc.scrollWidth > window.innerWidth + 1 || document.body.scrollWidth > window.innerWidth + 1;
+  const mainOverflowX = !!(main && main.scrollWidth > main.clientWidth + 1);
+  const controls = tb ? [...tb.querySelectorAll('button, input, select, [role="button"], [role="tab"], [role="option"]')].filter(vis) : [];
+  const a11y = { count: controls.length, unnamed: 0, small: [] };
+  controls.forEach((el) => {
+    const name = String(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || el.getAttribute('placeholder') || '').trim();
+    if (!name) a11y.unnamed += 1;
+    const r = el.getBoundingClientRect();
+    if (r.width < 23.5 || r.height < 23.5) {
+      a11y.small.push({ id: el.id || el.className || el.tagName, w: Math.round(r.width), h: Math.round(r.height) });
+    }
+  });
+  const panel = document.getElementById('ide-panel');
+  const pane = document.querySelector('.ide-pane.active');
+  return JSON.stringify({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    surface: panel ? (panel.getAttribute('data-surface') || '') : '',
+    headerOverflow, overflowItems, docOverflowX, mainOverflowX,
+    paneWidth: pane ? Math.round(pane.getBoundingClientRect().width) : 0,
+    tbWidth: tbRect ? Math.round(tbRect.width) : 0,
+    tabsbarHeight: tbRect ? Math.round(tbRect.height * 10) / 10 : 0,
+    tabRows: [...document.querySelectorAll('#ide-panel .ide-tabsbar')].filter(vis).length,
+    tablists: [...document.querySelectorAll('#ide-panel [role="tablist"]')].filter(vis).length,
+    a11y,
   });
 })()`;
 
@@ -314,6 +388,8 @@ async function main() {
     viewport: { width: 1440, height: 900 },
     fixtures: { code: 'code.js', markdown: 'note.md', html: 'page.html', pdf: 'paper.pdf' },
     surfaces: {},
+    responsive: {},
+    screenshots: [],
     palette: {},
     consoleErrors: [],
     checks: {},
@@ -403,6 +479,32 @@ async function main() {
       }
       throw new Error('等待超时: ' + expr.slice(0, 140));
     };
+    const setViewport = async (w, h) => {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await sleep(220);
+    };
+    const setTheme = async (mode) => evalJs(`(() => {
+      const r = document.documentElement;
+      r.setAttribute('data-theme', ${JSON.stringify(mode)});
+      r.setAttribute('data-theme-mode', ${JSON.stringify(mode)});
+      r.setAttribute('data-theme-choice', ${JSON.stringify(mode)});
+      return true;
+    })()`);
+    const capturePair = async (label, w) => {
+      if (!SHOTS) return;
+      mkdirSync(SHOT_DIR, { recursive: true });
+      for (const theme of ['light', 'dark']) {
+        await setTheme(theme);
+        await evalJs(`(() => { const g = document.getElementById('gm-error-guard'); if (g) g.style.display = 'none'; return true; })()`);
+        await sleep(100);
+        const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+        const rel = path.relative(ROOT, path.join(SHOT_DIR, `${label}-${w}-${theme}.png`)).replace(/\\/g, '/');
+        writeFileSync(path.join(ROOT, rel), Buffer.from(shot.data, 'base64'));
+        result.screenshots.push(rel);
+      }
+      await setTheme('light');
+      await sleep(60);
+    };
     const measure = async (label, expectSurface) => {
       await waitFor(`document.getElementById('ide-panel') && document.getElementById('ide-panel').getAttribute('data-surface') === ${JSON.stringify(expectSurface)}`, 8000).catch(() => {});
       await sleep(120);
@@ -410,6 +512,18 @@ async function main() {
       const data = JSON.parse(raw);
       data.at = new Date().toISOString();
       result.surfaces[label] = data;
+      /* Phase 3：响应式 + header 可访问性矩阵（1440 / 1024 / 720 / 520 / 390） */
+      result.responsive[label] = {};
+      for (const w of RESP_WIDTHS) {
+        const h = w === 1440 ? 900 : (w === 1024 ? 768 : (w === 390 ? 844 : 720));
+        await setViewport(w, h);
+        const snap = JSON.parse(await evalJs(RESP_EXPR));
+        if (!snap.surface) snap.surface = data.surface;
+        result.responsive[label][String(w)] = snap;
+        if (SHOTS && (w === 1440 || w === 1024 || w === 390)) await capturePair(label, w);
+      }
+      await setViewport(1440, 900);
+      await setTheme('light');
       return data;
     };
 
@@ -613,8 +727,25 @@ async function main() {
     }
     checks.pdf_no_reader_error = !(result.surfaces.pdf && result.surfaces.pdf.readerError);
     checks.crumbs_default_hidden = !!(result.crumbsToggle && result.crumbsToggle.exists && result.crumbsToggle.before === false && result.crumbsToggle.on && result.crumbsToggle.off && result.crumbsToggle.height === 24);
-    checks.md_ctx_visible = !!(result.surfaces.md && result.surfaces.md.extras.mdCtxVisible && !result.surfaces.md.extras.crumbsVisible && !result.surfaces.md.extras.mdHeadExists);
-    checks.browser_single_bar = !!(result.surfaces.browser && !result.surfaces.browser.extras.previewTabsbarExists && result.browserPagesMenu && result.browserPagesMenu.opened && result.browserPagesMenu.closed && result.browserPagesMenu.hasNewtab);
+    checks.md_ctx_visible = !!(result.surfaces.md && result.surfaces.md.extras.mdCtxVisible && !result.surfaces.md.extras.crumbsVisible && !result.surfaces.md.extras.legacyDomExists);
+    checks.browser_single_bar = !!(result.surfaces.browser && !result.surfaces.browser.extras.legacyDomExists && result.browserPagesMenu && result.browserPagesMenu.opened && result.browserPagesMenu.closed && result.browserPagesMenu.hasNewtab);
+    checks.browser_bar_in_tabsbar = !!(result.surfaces.browser && result.surfaces.browser.extras.browserCtxInTabsbar && !result.surfaces.browser.extras.crumbsVisible
+      && ['file', 'md', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].extras.browserCtxInTabsbar === false));
+    checks.pdf_bar_in_tabsbar = !!(result.surfaces.pdf && result.surfaces.pdf.extras.rdBarInTabsbar && !result.surfaces.pdf.extras.crumbsVisible);
+    checks.single_tablist = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].tablists <= 1);
+    checks.header_no_overflow = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].headerOverflow === false);
+    checks.legacy_dom_removed = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].extras.legacyDomExists === false);
+    /* Phase 3：响应式矩阵 + header 可访问性（每个表面 × 五种宽度） */
+    const respCells = () => Object.keys(EXPECTED).flatMap((k) => RESP_WIDTHS.map((w) => ({ k, w, r: result.responsive[k] && result.responsive[k][String(w)] })));
+    checks.responsive_cells = respCells().every((c) => !!c.r);
+    checks.responsive_no_header_overflow = respCells().every((c) => !!c.r && c.r.headerOverflow === false);
+    checks.responsive_no_page_overflow = respCells().every((c) => !!c.r && c.r.docOverflowX === false && c.r.mainOverflowX === false);
+    checks.responsive_single_tablist = respCells().every((c) => !!c.r && c.r.tabRows <= 1 && c.r.tablists <= 1);
+    checks.responsive_header_height_constant = RESP_WIDTHS.every((w) => {
+      const hs = Object.keys(EXPECTED).map((k) => result.responsive[k] && result.responsive[k][String(w)] ? result.responsive[k][String(w)].tabsbarHeight : -1);
+      return hs.every((h) => h > 0) && Math.max(...hs) - Math.min(...hs) <= 0.5;
+    });
+    checks.a11y_header_names_and_targets = respCells().every((c) => !!c.r && c.r.a11y && c.r.a11y.unnamed === 0 && c.r.a11y.small.length === 0);
     checks.diff_bar_in_tabsbar = !!(result.surfaces.diff && result.surfaces.diff.extras.reviewBarInTabsbar && !result.surfaces.diff.extras.crumbsVisible);
     checks.md_split_layout = !!(result.mdSplit && result.mdSplit.splitClass && result.mdSplit.mdRatio >= 0.4 && result.mdSplit.mdRatio <= 0.6 && result.mdSplit.edRatio >= 0.4 && result.mdSplit.edRatio <= 0.6);
     checks.md_ctx_actions = !!(result.mdActions && result.mdActions.viewFull && result.mdActions.editHidden && result.mdActions.ctxStill && result.mdActions.viewBack && result.mdActions.menuOpened && result.mdActions.menuClosed);
@@ -678,6 +809,17 @@ async function main() {
       console.log('命令面板（对话列展开 / 折叠 / 改宽 420px / 分屏）：');
       for (const p of Object.values(result.palette)) {
         console.log(`  ${String(p.scenario).padEnd(11)} centerΔ=${p.centerDelta}px pos=${p.position} z=${p.zIndex} left=${p.rect.left} sidesRight=${p.sidesRight} top=${p.rect.top}`);
+      }
+      console.log('响应式 / header a11y（1440 / 1024 / 720 / 520 / 390；! = 不通过）：');
+      for (const name of Object.keys(EXPECTED)) {
+        const rs = result.responsive[name] || {};
+        console.log('  ' + name.padEnd(8) + RESP_WIDTHS.map((w) => {
+          const r = rs[String(w)];
+          if (!r) return w + ':-';
+          const flags = (r.headerOverflow ? 'H' : '') + (r.docOverflowX || r.mainOverflowX ? 'X' : '')
+            + (r.tabRows > 1 || r.tablists > 1 ? 'L' : '') + (r.a11y && (r.a11y.unnamed || r.a11y.small.length) ? 'A' : '');
+          return `${w}:${flags || 'ok'}(${r.tabsbarHeight})`;
+        }).join(' '));
       }
       const failed = Object.entries(result.checks).filter(([, ok]) => !ok).map(([k]) => k);
       console.log('检查：' + (failed.length ? '失败 ' + failed.join(', ') : '全部通过'));

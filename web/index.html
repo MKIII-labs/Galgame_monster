@@ -817,14 +817,56 @@
             <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
             <button id="ide-md-export-btn" class="ide-btn" type="button" data-pop="ide-md-export-menu" aria-haspopup="menu" aria-expanded="false" title="导出 Markdown">导出 ▾</button>
             <div id="ide-md-export-menu" class="ide-pop hidden" role="menu" aria-label="导出 Markdown">
-              <button id="ide-md-html" class="ide-btn" type="button" title="导出为单文件 HTML">导出 HTML</button>
-              <button id="ide-md-pdf" class="ide-btn" type="button" title="用无头浏览器打印为 PDF">导出 PDF</button>
+              <button id="ide-md-html" class="ide-btn" type="button" role="menuitem" title="导出为单文件 HTML">导出 HTML</button>
+              <button id="ide-md-pdf" class="ide-btn" type="button" role="menuitem" title="用无头浏览器打印为 PDF">导出 PDF</button>
             </div>
             <button id="ide-md-more-btn" class="ico-btn" type="button" data-pop="ide-md-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多 Markdown 操作" aria-label="更多 Markdown 操作">⋯</button>
             <div id="ide-md-more-menu" class="ide-pop hidden" role="menu" aria-label="更多 Markdown 操作">
-              <button id="ide-md-mode" class="ide-btn" type="button" title="在另一个分栏打开预览">在另一分栏打开</button>
-              <button id="ide-md-close" class="ide-btn" type="button" title="关闭 Markdown 预览">关闭预览</button>
+              <button id="ide-md-mode" class="ide-btn" type="button" role="menuitem" title="在另一个分栏打开预览">在另一分栏打开</button>
+              <button id="ide-md-close" class="ide-btn" type="button" role="menuitem" title="关闭 Markdown 预览">关闭预览</button>
             </div>
+          </div>
+          <!-- Phase 3：浏览器工具条直接作为 Editor Header 上下文动作，不再在 #ide-preview 内保留独立 bar -->
+          <div id="ide-browser-ctx" class="ide-ctx ide-browser-ctx hidden" data-ctx="browser">
+            <div class="ide-browser-nav">
+              <button id="ide-preview-back" class="ico-btn" type="button" title="后退">‹</button>
+              <button id="ide-preview-forward" class="ico-btn" type="button" title="前进">›</button>
+              <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新">↻</button>
+            </div>
+            <input id="ide-preview-url" class="field-input" aria-label="预览网址"
+                   placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
+            <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
+            <div class="ide-preview-pages">
+              <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button"
+                      data-pop="ide-preview-pages-menu" aria-haspopup="dialog" aria-expanded="false"
+                      title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
+              <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="dialog" aria-label="浏览器页面">
+                <div id="ide-preview-tabs" class="ide-preview-tabs" role="listbox" aria-label="浏览器页面"></div>
+                <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
+              </div>
+            </div>
+            <button id="ide-preview-pick" class="ico-btn" type="button" disabled
+                    title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
+            <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled
+                    title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span
+                    id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
+            <div class="ide-preview-more">
+              <button id="ide-preview-more-btn" class="ico-btn" type="button"
+                      data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false"
+                      title="更多预览操作" aria-label="更多预览操作">⋯</button>
+              <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
+                <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
+                  <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
+                    <option value="fit">自适应</option>
+                    <option value="1440x900">1440×900</option>
+                    <option value="1280x800">1280×800</option>
+                    <option value="390x844">390×844 手机</option>
+                  </select>
+                </div>
+                <button id="ide-preview-side" class="ide-btn" type="button" role="menuitem" title="在侧边分屏打开">在侧边分屏打开</button>
+              </div>
+            </div>
+            <button id="ide-preview-close" class="ico-btn" type="button" title="关闭浏览器页签" aria-label="关闭浏览器页签">✕</button>
           </div>
         </div>
         <!-- 面包屑：VS Code 的 22px 路径条（这份 Monaco 构建没有内置 breadcrumbs） -->
@@ -863,47 +905,6 @@
           </div>
           <!-- 统一浏览器：编辑器区的内置浏览器页签（本地预览 / AI 操作 / 外部网页共用同一个 WebContentsView） -->
           <div id="ide-preview" class="ide-preview hidden" aria-label="内置浏览器">
-            <div class="ide-preview-bar">
-              <div class="ide-browser-nav">
-                <button id="ide-preview-back" class="ico-btn" type="button" title="后退">‹</button>
-                <button id="ide-preview-forward" class="ico-btn" type="button" title="前进">›</button>
-                <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新">↻</button>
-              </div>
-              <input id="ide-preview-url" class="field-input"
-                     placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
-              <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
-              <div class="ide-preview-pages">
-                <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button"
-                        data-pop="ide-preview-pages-menu" aria-haspopup="menu" aria-expanded="false"
-                        title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
-                <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="menu" aria-label="浏览器页面">
-                  <div id="ide-preview-tabs" class="ide-preview-tabs" role="tablist" aria-label="浏览器页面"></div>
-                  <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
-                </div>
-              </div>
-              <button id="ide-preview-pick" class="ico-btn" type="button" disabled
-                      title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
-              <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled
-                      title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span
-                      id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
-              <div class="ide-preview-more">
-                <button id="ide-preview-more-btn" class="ico-btn" type="button"
-                        data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false"
-                        title="更多预览操作" aria-label="更多预览操作">⋯</button>
-                <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
-                  <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
-                    <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
-                      <option value="fit">自适应</option>
-                      <option value="1440x900">1440×900</option>
-                      <option value="1280x800">1280×800</option>
-                      <option value="390x844">390×844 手机</option>
-                    </select>
-                  </div>
-                  <button id="ide-preview-side" class="ide-btn" type="button" title="在侧边分屏打开">在侧边分屏打开</button>
-                </div>
-              </div>
-              <button id="ide-preview-close" class="ico-btn" type="button" title="收起浏览器">✕</button>
-            </div>
             <div id="ide-preview-view" class="ide-preview-view">
               <div id="ide-preview-empty" class="ide-preview-empty">在地址栏输入网址，或让 AI 用 computer_open 打开页面</div>
               <!-- 统一预览状态卡：加载骨架 / 首帧超时 / 失败重试 / 默认应用 / 日志 -->

@@ -264,7 +264,7 @@
         const el = document.createElement('div');
         el.className = 'ide-preview-tab' + (tab.active ? ' active' : '') + (tab.loading ? ' loading' : '') + (tab.error ? ' failed' : '');
         el.title = (tab.error && tab.error.desc ? '加载失败：' + tab.error.desc : (tab.url || ''));
-        el.setAttribute('role', 'tab');
+        el.setAttribute('role', 'option');
         el.setAttribute('aria-selected', tab.active ? 'true' : 'false');
         if (tab.loading) {
           const sp = document.createElement('span');
@@ -684,6 +684,7 @@
     idePreviewConsoleToggle(false);
     idePreviewSyncControls();
     idePreviewSyncBtn();
+    if (typeof ideSyncSurface === 'function') ideSyncSurface();
     // 隐藏不销毁标签：保留 S.browser.state / 日志 / URL；再次打开用 state() 恢复
   }
   function browserEnsureShown() {
@@ -2227,7 +2228,9 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     document.addEventListener('click', S.listeners.click);
     S.listeners.keydown = (e) => {
       if (e.key === 'Escape') {
+        const popTrig = document.querySelector('[data-pop][aria-expanded="true"]');
         closePops();
+        if (popTrig) { try { popTrig.focus({ preventScroll: true }); } catch (err) { /* 忽略 */ } }
         if (S.browser.pick) {
           S.browser.pick = false;
           S.browser.state.picking = false;

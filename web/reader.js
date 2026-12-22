@@ -61,6 +61,14 @@
   RDR.hooks.updateStat = updateStat;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
+  /* Phase 2：IDE 内阅读器顶栏会并入 Editor Header（tabsbar），顶栏控件查询同时覆盖已搬出的 .rd-bar */
+  function rdQ(sel, root) {
+    return $(sel, root) || document.querySelector('.ide-tabsbar .rd-bar.in-tabsbar ' + sel);
+  }
+  function rdQA(sel, root) {
+    return Array.prototype.slice.call(root.querySelectorAll(sel))
+      .concat(Array.prototype.slice.call(document.querySelectorAll('.ide-tabsbar .rd-bar.in-tabsbar ' + sel)));
+  }
 
   /* 文本归一化：去掉空白 / 零宽 / 软连字符并转小写。
      左右两栏、查找、联动全部用同一套规则，避免「连字符 / 换行」导致匹配失败。 */
@@ -84,7 +92,7 @@
       '<div class="rd-bar"><button class="rd-icon" data-act="back" title="关闭阅读器（Esc）">←</button><div class="rd-meta"><div class="rd-name"></div>' +
           '<div class="rd-sub"><span class="rd-stat"></span></div></div><div class="rd-pagegroup" title="页码：输入后回车（Ctrl+G 聚焦）">' +
           '<button class="rd-pgbtn" data-act="prev" title="上一页（←）">‹</button>' +
-          '<span class="rd-pagewrap"><input class="rd-pageinput" inputmode="numeric" value="1" title="页码：输入后回车（Ctrl+G 聚焦）"><span class="rd-pagetotal">/ 1</span></span>' +
+          '<span class="rd-pagewrap"><input class="rd-pageinput" inputmode="numeric" value="1" aria-label="页码" title="页码：输入后回车（Ctrl+G 聚焦）"><span class="rd-pagetotal">/ 1</span></span>' +
           '<button class="rd-pgbtn" data-act="next" title="下一页（→）">›</button></div><div class="rd-modes" title="阅读视图"><button data-mode="pdf" title="只看 PDF 原页（Alt+0）">原页</button>' +
           '<button data-mode="page" title="按原页版式显示译文（Alt+2）">译页</button></div><div class="rd-zoomgroup" title="缩放"><button class="rd-zbtn" data-zoom="-1" title="缩小（-）">−</button>' +
           '<button class="rd-zval" data-zoom="menu" title="缩放与适配"><span class="rd-zlabel">100%</span><i class="rd-zcaret">▾</i></button>' +
@@ -251,6 +259,9 @@
       tab = document.createElement('div');
       tab.id = 'rd-ide-tab';
       tab.className = 'ide-tab rd-ide-tab active';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', 'true');
+      tab.tabIndex = 0;
       tab.innerHTML = '<span class="ide-tab-name"></span>' +
         '<span class="ide-tab-x" title="关闭">✕</span>';
       var tabs = (typeof ideGroup === 'function')
@@ -313,7 +324,7 @@
       root._rdNavPinned = true;
       root._rdNavAutoCollapsed = false;
     }
-    var btn = root.querySelector('.rd-actions [data-act="nav"]');
+    var btn = rdQ('.rd-actions [data-act="nav"]', root);
     if (btn) {
       btn.classList.toggle('on', !next);
       btn.title = next ? '展开目录 / 导航' : '收起目录 / 导航';
@@ -552,10 +563,10 @@
   }
 
   function wireShell(root) {
-    Array.prototype.forEach.call(root.querySelectorAll('[data-mode]'), function (btn) {
+    Array.prototype.forEach.call(rdQA('[data-mode]', root), function (btn) {
       btn.onclick = function () { setMode(btn.dataset.mode); };
     });
-    Array.prototype.forEach.call(root.querySelectorAll('[data-act]'), function (btn) {
+    Array.prototype.forEach.call(rdQA('[data-act]', root), function (btn) {
       btn.onclick = function () {
         var act = btn.dataset.act;
         if (act === 'back') close();
@@ -615,16 +626,16 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-zm]'), function (b) {
       b.onclick = function () { setZoomMode(b.dataset.zm); };
     });
-    Array.prototype.forEach.call(root.querySelectorAll('[data-zoom]'), function (b) {
+    Array.prototype.forEach.call(rdQA('[data-zoom]', root), function (b) {
       b.onclick = function () {
         var z = b.dataset.zoom;
         if (z === 'menu') {
-          var menu = $('.rd-zoommenu', root);
+          var menu = rdQ('.rd-zoommenu', root);
           if (menu) {
             var opening = menu.classList.contains('hidden');
             menu.classList.toggle('hidden');
             if (opening) {
-              var zi = $('.rd-zoominput', root);
+              var zi = rdQ('.rd-zoominput', root);
               if (zi) {
                 zi.value = String(Math.round(RD.zoom * 100));
                 setTimeout(function () { try { zi.focus(); zi.select(); } catch (err) { /* 忽略 */ } }, 0);
@@ -644,8 +655,8 @@
         hideZoomMenu();
       };
     });
-    var zoomInput = $('.rd-zoominput', root);
-    var zoomApply = $('.rd-zoomapply', root);
+    var zoomInput = rdQ('.rd-zoominput', root);
+    var zoomApply = rdQ('.rd-zoomapply', root);
     var applyZoomInput = function () {
       if (!zoomInput) return;
       var pct = parseFloat(String(zoomInput.value || '').replace(/[%％\s]/g, ''));
@@ -673,7 +684,7 @@
       zoomInput.addEventListener('focus', function () { zoomInput.select(); });
     }
     if (zoomApply) zoomApply.onclick = applyZoomInput;
-    var pageInput = $('.rd-pageinput', root);
+    var pageInput = rdQ('.rd-pageinput', root);
     if (pageInput) {
       pageInput.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
@@ -806,7 +817,7 @@
           && !e.target.closest('[data-act="more"]')) {
         more.classList.add('hidden');
       }
-      var zmenu = $('.rd-zoommenu', root);
+      var zmenu = rdQ('.rd-zoommenu', root);
       if (zmenu && !zmenu.classList.contains('hidden') && !e.target.closest('.rd-zoomgroup')) {
         zmenu.classList.add('hidden');
       }
@@ -2068,7 +2079,7 @@
       gmPageIn(root.querySelector('.rd-card') || root);
     }
     $('.rd-loading', root).classList.remove('hidden');
-    $('.rd-name', root).textContent = String(rel || '').replace(/^@upload\//, '');
+    rdQ('.rd-name', root).textContent = String(rel || '').replace(/^@upload\//, '');
     $('.rd-flow', root).innerHTML = '';
     $('.rd-pages', root).innerHTML = '';
     $('.rd-tpages', root).innerHTML = '';
@@ -2125,7 +2136,7 @@
       var ocrBtn = $('.rd-more [data-act="ocr"]', root);
       if (ocrBtn) ocrBtn.classList.toggle('hidden', !((r.scan_pages || []).length));
       root.classList.toggle('rd-docmode', RD.fileType !== 'pdf');
-      $('.rd-name', root).textContent = r.name;    // 页数在页码徽标里，标题不再重复
+      rdQ('.rd-name', root).textContent = r.name;    // 页数在页码徽标里，标题不再重复
       if (RD.fileType === 'pdf') {
         await loadPdf();
         buildPages();
@@ -3662,7 +3673,7 @@
     if (!root) return;
     root.classList.remove('rd-mode-pdf', 'rd-mode-orig', 'rd-mode-page', 'rd-mode-page-dual');
     root.classList.add('rd-mode-' + mode);
-    Array.prototype.forEach.call(root.querySelectorAll('[data-mode]'), function (b) {
+    Array.prototype.forEach.call(rdQA('[data-mode]', root), function (b) {
       b.classList.toggle('on', b.dataset.mode === mode);
     });
     syncZoomToLayout();                 // 新布局下适配模式按新栏宽重算 zoom
