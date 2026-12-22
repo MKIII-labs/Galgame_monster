@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "phase": "P6",
+  "note": "P6 收尾棘轮基线：IDE 预算 / 复杂度 / 计数器与静态验收只能改善或持平。方案历史 M5 目标（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85）当前未达成，见 ide-ux-optimization-plan/feature-contract-matrix.md §5/§6 与 NOTES.md P6 条目。",
+  "budget": {
+    "totalLines": 13980,
+    "coreTopLevelFunctions": 198,
+    "coreFunctionsOver80": 6,
+    "coreLongestFunction": 116,
+    "innerHtmlAssignments": 95,
+    "addEventListenerCalls": 102,
+    "apiCalls": 101,
+    "localStorageUses": 25
+  },
+  "gates": {
+    "parityChecks": 93,
+    "uxChecks": 46,
+    "maxSkipped": 6
+  },
+  "targets": {
+    "locTarget": 4780,
+    "locHard": 4821,
+    "ideCi": 400,
+    "sus": 85
+  }
+}

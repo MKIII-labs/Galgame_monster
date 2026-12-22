@@ -32,6 +32,8 @@ jobs:
         run: node scripts/check_web_syntax.mjs
       - name: UI 令牌 / 对比度 / 触控检查
         run: node scripts/check_ui_tokens.mjs
+      - name: IDE 收尾门禁（预算 / 复杂度 / 计数器 / UX 静态 / 快捷键）
+        run: node scripts/check_ide_ci.mjs
 
   test:
     name: test · pytest + Web 单测（Windows / py3.13）    # 只跑 Windows：pywinpty（ConPTY）、uiautomation（桌面）、Edge 扩展等能力是 Windows 专属，

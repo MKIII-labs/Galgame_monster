@@ -1,7 +1,7 @@
 # IDE 13 域 Feature Contract Matrix（P0 基线）
 
 > 依据：[ide-ux-optimization-plan.html](./ide-ux-optimization-plan.html) §2.3 能力域、§3 无损边界、§5 交互细节、§7 验证与闸门。
-> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成；P4 编辑器与 AI 协作完整化已完成；P5 工作区恢复 / 草稿备份 / 崩溃恢复与无障碍收尾已完成并通过 parity**（方案一：旧实现已删除，回滚点为提交回退）。**代码量门按用户确认「功能完整优先」处理：P5 末 13,980 行，≤5,200 / ≤6,700 / ≤8,300 门如实顺延到 P6，不做改名搬家或删功能凑数。** 后续阶段（P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
+> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成；P4 编辑器与 AI 协作完整化已完成；P5 工作区恢复 / 草稿备份 / 崩溃恢复与无障碍收尾已完成；**P6 收尾固化完成：CI 棘轮门禁（预算 / 复杂度 / 计数器 / UX 静态 / 快捷键）已接入，13 域 parity 93/93 通过，可访问性缺陷 0，兼容门面与旧键迁移审计保留；历史 M5 硬门（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85 且 n≥8 对照研究）经用户确认如实标注未达成 / 未执行，不伪造数据**（回滚点 = 提交回退）。旧实现清理仅在 P1–P3 删除旧预览/审阅/树/搜索/标签/面板代码时完成，本轮审计未发现可再删除的内部迁移垫片；契约要求的兼容门面（`ideInitOnce` / `ideOnTreeChanged` / `openIdeFile` / `ideShowView` / `window.ideBottom` 等）与旧 localStorage/config 只读迁移保留。后续维护任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
 
 ## 0. 使用方式与验证入口
 
@@ -21,7 +21,8 @@
 | `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台 / P4 专项 + P5（草稿自动备份与恢复、外部修改/缺失校验、另存副本/丢弃、崩溃恢复条与默认布局、审阅队列快照恢复、标签/面板键盘路径、无障碍阈值）+ 性能采样 + a11y 扫描 + 控制台错误 | **93 通过 / 0 失败 / 6 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6；P4：88/0/6） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
 | `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿 / P5 恢复与无障碍静态验收 | **46/46** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
 | `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P5 报告 F=0.7131 / IDE-CI=140.23（A 维度可见小命中区 0 命中为 0；E 为回放墙钟波动；C/K/S 未采集按 1.00 计，不作优化宣称；距 P6 目标 ≥400 仍有差距） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,980 行**（P5 新增草稿/崩溃恢复与无障碍样式，净增 495；≤5,200 / ≤6,700 / ≤8,300 门按用户选择功能完整优先顺延到 P6）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,980 行**（P5 新增草稿/崩溃恢复与无障碍样式，净增 495；历史 M5 目标 4,780 / 硬门 4,821 **未达成**，见下） | `--json` 输出 |
+| `node scripts/check_ide_ci.mjs` | **P6 收尾门禁**：IDE 预算 / 复杂度 / `innerHTML` / `addEventListener` / `api` / `localStorage` 棘轮 + Web 语法 + UI 令牌 + 快捷键 + UX 静态；`--require-parity` 再校验 13 域 parity 报告与关键专项 | 静态门禁 **20/20 通过**（基线 `scripts/ide_ci_baseline.json`：LOC 13,980、顶层函数 198、>80 行 6、最长 116、innerHTML 95、addEventListener 102、api 101、localStorage 25；parity 93/0/6、UX 46/46、a11y 0 缺陷）；如实输出 LOC/IDE-CI/SUS 未达标 | 终端 / `--json` |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -228,11 +229,12 @@
 
 ## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：P0 为 47/47 通过（7 跳过）；P1 为 61/61 通过（6 跳过）；P2 为 68/68 通过（6 跳过）；P3 为 78/78 通过（6 跳过）；P4 为 88/88 通过（6 跳过）；**P5 为 93/93 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
-- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4/P5 最新同口径仍满足绝对门槛（P4 采样 key 34.4 / skeleton 3.0 / editable 24.7 / tab 47.2 / palette 11.9ms）；P3 面板切换 p95 侧栏 17.7ms / 底部面板 18.2ms；AI 取消耗时 0.4ms；**P5 工作区恢复标签/分屏 fixture 实测 ~0.3s（目标 ≤1s，不含 I/O）**；任务 5 审阅链路自动回放墙钟约 5.7s（KLM / 人工校准待 P6）。
-- **a11y 静态扫描**：可见控件 27–28；**缺名称 0；小命中区 0（P5 把树行/面包屑/状态栏缩放按钮/任务条/搜索结果等命中区统一到 ≥24×24）**；高对比/减弱动效规则与 48 项对比度令牌检查通过。
-- **代码量**：P0 基线 10,079 行 → P1 11,256 行 → P2 11,410 行 → P3 12,710 行 → P4 13,485 行 → **P5 13,980 行**（草稿/崩溃恢复 + 无障碍样式，净增 495；**用户确认「功能完整优先」，M4/P2/P3 行数门如实放到 P6**；M5 目标 4,780 / 硬门 4,821）。
-- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P2 114.32；P3 116.44；P4 111.37；**P5 F=0.7131 / IDE-CI=140.23**（R 0.7824；E 0.5876 为回放墙钟波动；A 维度可见小命中区 0 后 f=0；C/K/S 未采集按 1.00 计；距 P6 目标 ≥400 仍有差距，不作达标宣称）；公式与目标见 `scripts/ide_metrics_baseline.json`。
+- **Parity**：P0 47/47（7 跳过）→ P1 61/61（6 跳过）→ P2 68/68（6 跳过）→ P3 78/78（6 跳过）→ P4 88/88（6 跳过）→ **P6 终验 93/93 通过，0 失败，6 跳过**；13 域均有通过项；未知控制台 / 运行时错误 = 0（已知 Monaco 基线噪声 `monaco_worker_not_found`、`monaco_canceled` 不计失败）；6 个跳过项为环境/人工清单（Git 夹具、Electron 内置浏览器/PDF/调试会话、构建链、`#` 引用/VS Code），不是「已通过」。
+- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4/P5 采样仍满足绝对门槛（key 34.4/50、skeleton 3.0/50、editable 24.7/200、tab 47.2/80、palette 11.9/80ms）；P3 面板切换 p95 侧栏 17.7ms / 底部面板 18.2ms；AI 取消耗时 0.4ms；P5 工作区恢复标签/分屏 fixture 实测 ~0.3s（目标 ≤1s，不含 I/O）。
+- **a11y 静态扫描**：可见控件 27–28；**缺名称 0；小命中区 0**；高对比 / 减弱动效规则与 48 项对比度令牌检查通过。
+- **代码量（硬门未达成）**：P0 10,079 → P1 11,256 → P2 11,410 → P3 12,710 → P4 13,485 → **P6 13,980 行**（M5 目标 4,780 / 硬门 4,821 **未达成**；历史各阶段顺延门均未兑现，按用户确认「功能完整优先」保留功能，CI 以 `scripts/ide_ci_baseline.json` 13,980 为棘轮、只降不升，不修改目标数字）。
+- **IDE-CI（目标未达成）**：P0 基线 F=1.00 / IDE-CI=100；P2 114.32；P3 116.44；P4 111.37；**P6 F=0.7131 / IDE-CI=140.23**（其中 A 维度因 a11y 缺陷 0 命中记为 f=0；E 为回放墙钟波动；C/K/S 未采集主观/故障注入数据按 1.00 计）；目标 F≤0.25 / IDE-CI≥400 **未达成**，不作达标宣称。
+- **主观测评（未执行）**：SUS ≥85 / UEQ / NASA-TLX + n≥8 受试者 8 任务计时未执行；需要人工组织真实用户研究，产物应落到 `data/eval/ide-ux/`。**严禁伪造问卷分数或受试者数据。**
 
 ## 6. 后续阶段回滚开关约定
 
@@ -245,4 +247,32 @@
 | P3（已完成） | TreeView、SearchView、TabStrip/Split、PanelHost、工作区快照 v1、命令中心 | **回滚点 = revert P3 提交**（旧树/搜索/标签/面板实现已删除，不保留双路径） | parity 78/78 通过后替换；快照读取损坏回退默认并备份原始内容、旧键只读保留；**≤6,700 / ≤8,300 行预算门经用户确认顺延到 P4** |
 | P4（已完成） | 乐观打开与失败重试、AI 补全取消 / 无模型门禁、内联改写草稿 diff 与撤销、统一后台任务、命令中心键位与禁用原因 | **回滚点 = revert P4 提交**（旧直接改写 / 无任务中心路径已替换，不保留双路径） | parity 88/88 通过后替换；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P5/P6** |
 | P5（已完成） | 草稿备份 / 崩溃恢复 / 审阅队列快照、无障碍与视觉收尾 | **回滚点 = revert P5 提交**（恢复条 / 草稿备份 / 无障碍样式与旧实现替换，不保留双路径） | parity 93/93 通过后替换；恢复失败安全回退默认布局；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P6** |
-| P6 | 迁移垫片清理与发布固化 | 无新功能开关；整体回滚 = revert P6 提交并保留上一通过阶段标签 | 只删除已在新路径运行≥1 个完整阶段且 parity 100% 的旧实现；发布前全量 README/帮助/快捷键清单/NOTES 核对 |
+| P6（已完成·收尾固化） | CI 棘轮门禁、文档/核对/发布预案；无新功能开关 | **回滚点 = revert P6 提交**（门禁脚本 / CI 步骤 / 文档；IDE 产品代码本轮未改，回退保留上一通过阶段标签） | parity 93/93 通过后固化；审计未发现可删内部迁移垫片，仅保留契约兼容门面与旧键只读迁移；**历史 M5 硬门 LOC ≤4,780 / IDE-CI ≥400 / SUS ≥85 经用户确认如实标注未达成 / 未执行** |
+
+## 7. P6 发布评审清单与回滚预案
+
+**可自动复核的发布门禁（提交前必须全绿）**
+1. `node scripts/check_ide_ci.mjs --require-parity` → 20/20 通过（预算/复杂度/计数器棘轮、Web 语法、48 项 UI 令牌、快捷键 82/82、IDE UX 静态 46/46、13 域 parity 93/93、a11y 缺名称 0 / 小命中区 0）。
+2. `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` → 0 error；`..\runtime\bun\bun.exe test tests/unit` → 919 pass。
+3. `node scripts/check_web_syntax.mjs`、`node scripts/check_ui_tokens.mjs`、`node scripts/hotkeys_test.js` 通过。
+4. `data/eval/ide-ux/` 本地产物：`parity-report.json` / `ide-parity-report.md` / `baseline.json` / `ide-metrics.json` 已刷新（data 默认 gitignored，发布评审时保留本地产物）。
+
+**仍需人工 / 真实环境复核（当前自动化不覆盖，发布前逐项打勾）**
+- [ ] 重启桌面应用后人工冒烟：启动、窗口生命周期、IDE 打开/保存/关闭拦截。
+- [ ] Electron 真实内置浏览器预览（WebContentsView）与 PDF/Word/PPT 阅读器；`d10.browser_preview_electron` 跳过。
+- [ ] Git 临时夹具：暂存 / 提交 / 分支 / 历史 / 丢弃 / AI 提交信息与 AI 审查；`d12.git_interactive` 跳过。
+- [ ] 调试会话（Node/CDP、Python debugpy）与 gcc/clang/LaTeX 构建链；`d08.debug_session`、`d09.build_chain` 跳过。
+- [ ] 配置真实 `light_model` 后的 AI Tab 补全 / `Ctrl+I` 内联改写端到端（无模型零请求已自动覆盖）。
+- [ ] 真实崩溃/断电后的恢复条与草稿恢复（parity 通过 API 模拟校验）；`#` 引用 / VS Code 导入与 `?` 快捷键改键 UI。
+- [ ] n≥8 真实用户对照研究（SUS / UEQ / NASA-TLX + 8 任务计时）→ 写入 `data/eval/ide-ux/`，当前**未执行**。
+
+**已接受的风险与未达标硬门（用户确认，不阻塞本次代码收尾）**
+- 代码量 13,980 行，高于 M5 目标 4,780 / 硬门 4,821；后续若要做减量，需另立任务并保持 13 域 parity 100%。
+- IDE-CI 140.23，低于目标 ≥400；C/K/S 维度缺少主观/故障注入采集，E 维度仍是自动回放墙钟。
+- SUS ≥85 与 n≥8 主观研究未执行；不伪造数据。
+- 6 个 parity 跳过项依赖真实 Electron/Git/外部工具链环境。
+
+**回滚预案**
+1. 代码回滚：`git revert` 本阶段提交即可恢复收尾前状态；IDE 产品功能代码自 P5 通过后未在 P6 修改，风险局限于门禁脚本与 CI/文档。
+2. 工作区数据：快照 `gm.ide.workspace` v1 向后兼容；若需回退到更早版本，旧 localStorage 键未删除，快照损坏时自动回退默认布局并备份 `gm.ide.workspace.bak`。
+3. 发布阻断：若人工清单出现数据丢失 / 未保存拦截失效 / 冲突三选一异常，立即停止发布并回退到上一个通过阶段提交（P5 `6d8a100`）。
