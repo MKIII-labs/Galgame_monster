@@ -350,12 +350,15 @@ function _dismissToast(rec) {
   el.classList.add('leaving');
   setTimeout(() => el.remove(), 220);
 }
-function toast(msg, type) {
+function toast(msg, type, opts) {
   const text = String(msg == null ? '' : msg);
   if (!text) return;
+  const o = (opts && typeof opts === 'object') ? opts : {};
+  const act = (o.action && o.action.label && typeof o.action.run === 'function') ? o.action : null;
   const kind = (type === 'success' || type === 'ok') ? 'ok'
              : ((type === 'error' || type === 'err') ? 'err' : '');
-  const key = kind + '|' + text;
+  const duration = Number(o.duration) || (act ? 8000 : (kind === 'ok' ? TOAST_MS_OK : TOAST_MS));
+  const key = kind + '|' + (act ? String(act.label) : '') + '|' + text;
   const stack = _toastStack();
   const prev = _toastRecs.get(key);
   if (prev && prev.el.isConnected && !prev.el.classList.contains('leaving')) {
@@ -363,7 +366,7 @@ function toast(msg, type) {
     const c = prev.el.querySelector('.toast-count');
     if (c) { c.textContent = '×' + prev.n; c.hidden = false; }
     clearTimeout(prev.timer);
-    prev.timer = setTimeout(() => _dismissToast(prev), kind === 'ok' ? TOAST_MS_OK : TOAST_MS);
+    prev.timer = setTimeout(() => _dismissToast(prev), duration);
     return;
   }
   // 超出上限：先送走最旧的一条（正在退场的不计入）
@@ -386,6 +389,20 @@ function toast(msg, type) {
   el.appendChild(cnt);
   const rec = { el, n: 1, timer: 0, key };
   el._rec = rec;
+  if (act) {
+    // 错误 / 提示的「下一步」动作（如重试）：独立按钮可点击、可 Tab 聚焦
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-act';
+    btn.textContent = String(act.label);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      _dismissToast(rec);
+      try { act.run(); }
+      catch (err) { toast('操作失败：' + (err && err.message ? err.message : err), 'error'); }
+    });
+    el.appendChild(btn);
+  }
   if (kind === 'err') {
     // 错误不能只靠 polite 队列：读屏应当立刻打断；同时给键盘用户一个关闭点
     el.setAttribute('role', 'alert');
@@ -396,6 +413,7 @@ function toast(msg, type) {
   el.addEventListener('click', () => _dismissToast(rec));
   el.addEventListener('keydown', (e) => {
     if (kind !== 'err') return;
+    if (e.target !== el) return;            // 内层「重试」等按钮自己处理键盘激活
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -406,7 +424,7 @@ function toast(msg, type) {
   _toastRecs.set(key, rec);
   void el.offsetWidth;                 // 强制重排，保证从隐藏态开始播入场过渡
   el.classList.add('show');
-  rec.timer = setTimeout(() => _dismissToast(rec), kind === 'ok' ? TOAST_MS_OK : TOAST_MS);
+  rec.timer = setTimeout(() => _dismissToast(rec), duration);
 }
 /* 一次性入场动画：先摘类、强制重排、再加回。
    同一目标连续切换两次时，不加这一步第二次不会有动画。 */

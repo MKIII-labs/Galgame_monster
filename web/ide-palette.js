@@ -3,8 +3,9 @@
    IDE 命令面板 / 快速打开（Ctrl+Shift+P / Ctrl+P / F1）
    ------------------------------------------------------------
    M1：从 ide-core.js 迁出，复用 GMIDE 内核的命令注册表 / store / dom / storage / api。
-   对外仍保留 idePaletteOpen / idePaletteClose / idePaletteRender / idePaletteMove / idePaletteRun，
-   旧调用方（init.js、面包屑、命令回调）无需改名。
+   UX-A：同一张命令注册表补齐「最近使用 / 分组 / 快捷键同源 / 不可用原因 / 键盘可达」，
+   快捷键展示直接读 HK_DEFS（改键后自动更新），不再在面板里写死第二份键位。
+   对外仍保留 idePaletteOpen / idePaletteClose / idePaletteRender / idePaletteMove / idePaletteRun。
    ============================================================ */
 (function () {
   const K = window.GMIDE;
@@ -13,80 +14,104 @@
   const el = K.dom.el;
   const clear = K.dom.clear;
 
-  /* 命令目录：id 省略时用 title 作稳定标识；MRU 仍按 title 存旧键 gm.ide.cmdMru，保证升级后不丢历史。 */
+  /* 可用性判断：命令面板里给出「为什么不能执行」，而不是静默无响应。 */
+  function ideHasFile() {
+    return typeof state !== 'undefined' && !!state && !!state.ideOpen;
+  }
+  function ideHasTabs() {
+    return typeof state !== 'undefined' && !!state && Array.isArray(state.ideTabList) && state.ideTabList.length > 0;
+  }
+  function ideFileEnds(re) {
+    return ideHasFile() && re.test(String(state.ideOpen || ''));
+  }
+  function ideDebugging() {
+    return typeof state !== 'undefined' && !!state && !!state.debugActive;
+  }
+  function ideSplitOn() {
+    return typeof state !== 'undefined' && !!state && !!state.ideSplit;
+  }
+  const needFile = () => (ideHasFile() ? true : '先打开一个文件');
+  const needMd = () => (ideFileEnds(/\.(md|markdown)$/i) ? true : '先打开 Markdown 文件');
+  const needTex = () => (ideFileEnds(/\.tex$/i) ? true : '先打开 LaTeX 文件');
+  const needPy = () => (ideFileEnds(/\.py$/i) ? true : '先打开 Python 文件');
+  const needC = () => (ideFileEnds(/\.(c|h)$/i) ? true : '先打开 C 文件');
+  const needDebug = () => (ideDebugging() ? true : '先启动调试');
+
+  /* 命令目录：id 省略时用 title 作稳定标识；MRU 仍按 title 存旧键 gm.ide.cmdMru，保证升级后不丢历史。
+     hk 指向 web/hotkeys.js 的 HK_DEFS id：面板显示的快捷键与用户改键同源；when 返回原因即禁用。 */
   const PALETTE_COMMANDS = [
-    { title: '保存当前文件', key: 'Ctrl+S', run: () => saveIdeFile() },
-    { title: '保存全部文件', run: () => ideSaveAll() },
-    { title: '快速打开文件', key: 'Ctrl+P', run: () => idePaletteOpen('file') },
+    { title: '保存当前文件', key: 'Ctrl+S', hk: 'ide.save', when: needFile, run: () => saveIdeFile() },
+    { title: '保存全部文件', when: () => (ideHasTabs() ? true : '没有打开的文件'), run: () => ideSaveAll() },
+    { title: '快速打开文件', key: 'Ctrl+P', hk: 'ide.open', run: () => idePaletteOpen('file') },
     { title: '新建文件', run: () => ideNew(false) },
     { title: '新建文件夹', run: () => ideNew(true) },
-    { title: '重命名当前文件', run: () => ideRename() },
-    { title: '删除当前文件', run: () => ideDelete() },
+    { title: '重命名当前文件', when: needFile, run: () => ideRename() },
+    { title: '删除当前文件', when: needFile, run: () => ideDelete() },
     { title: '刷新目录树', run: () => loadIdeTree() },
     { title: '在沙箱内搜索', run: () => ideSwitchSide('search') },
-    { title: '添加批注（选中行）', key: 'Ctrl+Alt+M', run: () => ideAnnoAdd() },
+    { title: '添加批注（选中行）', key: 'Ctrl+Alt+M', hk: 'ed.addAnno', when: needFile, run: () => ideAnnoAdd() },
     { title: '显示批注面板', run: () => ideSwitchSide('annos') },
     { title: '全仓语义搜索', run: () => {
       ideSwitchSide('search');
       const c = document.querySelector('#ide-search-semantic'); if (c) c.checked = true;
       const i = document.querySelector('#ide-search-input'); if (i) i.focus();
     } },
-    { title: '开始 / 继续调试', key: 'F5', run: () => {
+    { title: '开始 / 继续调试', key: 'F5', hk: 'ide.debugStart', run: () => {
       ideSwitchSide('debug');
       if (state.debugActive && state.debugPaused) debugAction('continue');
       else debugStart();
     } },
-    { title: '单步跳过', key: 'F10', run: () => debugAction('next') },
-    { title: '单步进入', key: 'F11', run: () => debugAction('step_in') },
-    { title: '单步跳出', key: 'Shift+F11', run: () => debugAction('step_out') },
-    { title: '停止调试', key: 'Shift+F5', run: () => debugStop() },
+    { title: '单步跳过', key: 'F10', hk: 'ide.debugNext', when: needDebug, run: () => debugAction('next') },
+    { title: '单步进入', key: 'F11', hk: 'ide.debugIn', when: needDebug, run: () => debugAction('step_in') },
+    { title: '单步跳出', key: 'Shift+F11', hk: 'ide.debugOut', when: needDebug, run: () => debugAction('step_out') },
+    { title: '停止调试', key: 'Shift+F5', hk: 'ide.debugStop', when: needDebug, run: () => debugStop() },
     { title: '全局替换', run: () => {
       ideSwitchSide('search');
       const i = document.querySelector('#ide-replace-input'); if (i) i.focus();
     } },
-    { title: '问题面板', key: 'Ctrl+Shift+M', run: () => ideIntelToggle('problems', true) },
-    { title: '文件大纲', key: 'Ctrl+Shift+O', run: () => ideIntelToggle('outline', true) },
-    { title: '转到定义', key: 'F12', run: () => ideIntelGoto('definition') },
-    { title: '查找引用', key: 'Shift+F12', run: () => ideIntelGoto('references') },
-    { title: '重命名符号', key: 'F2', run: () => ideRenameSymbol() },
-    { title: 'AI 改写选中代码', key: 'Ctrl+I', run: () => ideInlineEditAI() },
-    { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', run: () => ideInlineAsk() },
+    { title: '问题面板', key: 'Ctrl+Shift+M', hk: 'ed.problems', run: () => ideIntelToggle('problems', true) },
+    { title: '文件大纲', key: 'Ctrl+Shift+O', hk: 'ed.outline', when: needFile, run: () => ideIntelToggle('outline', true) },
+    { title: '转到定义', key: 'F12', hk: 'ed.gotoDef', when: needFile, run: () => ideIntelGoto('definition') },
+    { title: '查找引用', key: 'Shift+F12', hk: 'ed.gotoRefs', when: needFile, run: () => ideIntelGoto('references') },
+    { title: '重命名符号', key: 'F2', hk: 'ed.renameSymbol', when: needFile, run: () => ideRenameSymbol() },
+    { title: 'AI 改写选中代码', key: 'Ctrl+I', hk: 'ed.inlineEdit', when: needFile, run: () => ideInlineEditAI() },
+    { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', hk: 'ed.inlineAsk', when: needFile, run: () => ideInlineAsk() },
     { title: '网页预览', run: () => idePreviewPreviewHtml() },
-    { title: 'Markdown 预览', key: 'Ctrl+Shift+V', run: () => ideMdToggle() },
-    { title: 'Markdown 预览到侧边', run: () => ideMdOpenToSide() },
-    { title: 'Markdown：修正可自动修的问题', run: () => ideMdFixAll() },
-    { title: '导出当前 Markdown 为 PDF', run: () => ideMdExportPdf() },
-    { title: '编译 LaTeX（生成 PDF）', key: 'Ctrl+Alt+B', run: () => ideTexBuild() },
-    { title: '打开当前 LaTeX 的 PDF', run: () => ideTexOpenPdf() },
-    { title: '清理 LaTeX 辅助文件', run: () => ideTexClean() },
-    { title: '运行当前文件 / 编译并运行', key: 'Ctrl+Alt+R', run: () => ideRunCurrent() },
-    { title: '格式化文档', key: 'Shift+Alt+F', run: () => ideFormatDoc() },
-    { title: 'Python：ruff 检查', run: () => ideRuffCheck() },
-    { title: 'C：语法检查（gcc）', run: () => ideCCheck(state.ideOpen) },
-    { title: '显示资源管理器', run: () => ideSwitchSide('explorer') },
-    { title: '收起 / 展开文件管理区', key: 'Ctrl+B', run: () => ideToggleSidebar() },
-    { title: '打开 / 关闭底部面板', key: 'Ctrl+J', run: () => {
+    { title: 'Markdown 预览', key: 'Ctrl+Shift+V', hk: 'ed.mdPreview', when: needMd, run: () => ideMdToggle() },
+    { title: 'Markdown 预览到侧边', when: needMd, run: () => ideMdOpenToSide() },
+    { title: 'Markdown：修正可自动修的问题', when: needMd, run: () => ideMdFixAll() },
+    { title: '导出当前 Markdown 为 PDF', when: needMd, run: () => ideMdExportPdf() },
+    { title: '编译 LaTeX（生成 PDF）', key: 'Ctrl+Alt+B', hk: 'ed.texBuild', when: needTex, run: () => ideTexBuild() },
+    { title: '打开当前 LaTeX 的 PDF', when: needTex, run: () => ideTexOpenPdf() },
+    { title: '清理 LaTeX 辅助文件', when: needTex, run: () => ideTexClean() },
+    { title: '运行当前文件 / 编译并运行', key: 'Ctrl+Alt+R', hk: 'ed.runFile', when: needFile, run: () => ideRunCurrent() },
+    { title: '格式化文档', key: 'Shift+Alt+F', hk: 'ed.formatDoc', when: needFile, run: () => ideFormatDoc() },
+    { title: 'Python：ruff 检查', when: needPy, run: () => ideRuffCheck() },
+    { title: 'C：语法检查（gcc）', when: needC, run: () => ideCCheck(state.ideOpen) },
+    { title: '显示资源管理器', hk: 'ide.viewExplorer', run: () => ideSwitchSide('explorer') },
+    { title: '收起 / 展开文件管理区', key: 'Ctrl+B', hk: 'ide.sidebar', run: () => ideToggleSidebar() },
+    { title: '打开 / 关闭底部面板', key: 'Ctrl+J', hk: 'ide.panel', run: () => {
       if (window.ideBottom && window.ideBottom.toggle) window.ideBottom.toggle();
     } },
     { title: '最大化 / 还原底部面板', run: () => {
       if (window.ideBottom && window.ideBottom.maxToggle) window.ideBottom.maxToggle();
     } },
-    { title: '重新打开关闭的编辑器', key: 'Ctrl+Shift+T', run: () => ideReopenClosed() },
-    { title: '后退（上一个文件）', key: 'Alt+←', run: () => ideNavGo(-1) },
-    { title: '前进（下一个文件）', key: 'Alt+→', run: () => ideNavGo(1) },
-    { title: '下一个问题', key: 'F8', run: () => ideProblemJump(1) },
-    { title: '上一个问题', key: 'Shift+F8', run: () => ideProblemJump(-1) },
-    { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', run: () => ideZenToggle() },
-    { title: '拆分编辑器（左右）', key: 'Ctrl+\\', run: () => ideSplitToggle(true) },
-    { title: '取消拆分', run: () => ideSplitToggle(false) },
-    { title: '在侧边打开当前文件', run: () => ideOpenToSide(state.ideOpen) },
-    { title: '显示搜索', key: 'Ctrl+Shift+F', run: () => ideSwitchSide('search') },
-    { title: '显示源代码管理', key: 'Ctrl+Shift+G', run: () => ideSwitchSide('git') },
-    { title: '显示运行和调试', key: 'Ctrl+Shift+D', run: () => ideSwitchSide('debug') },
-    { title: '显示开发工具', key: 'Ctrl+Shift+X', run: () => { ideSwitchSide('tools'); ideToolsRefresh(true); } },
-    { title: '折叠 / 展开 AI 对话', key: 'Ctrl+Alt+J', run: () => ideChatToggleFold() },
-    { title: '打开 / 关闭终端', key: 'Ctrl+`', run: () => ideTermToggle() },
-    { title: '查看 AI 对当前文件的改动', run: () => ideShowDiff(state.ideOpen) },
+    { title: '重新打开关闭的编辑器', key: 'Ctrl+Shift+T', hk: 'ide.reopen', run: () => ideReopenClosed() },
+    { title: '后退（上一个文件）', key: 'Alt+←', hk: 'ide.navBack', run: () => ideNavGo(-1) },
+    { title: '前进（下一个文件）', key: 'Alt+→', hk: 'ide.navForward', run: () => ideNavGo(1) },
+    { title: '下一个问题', key: 'F8', hk: 'ide.nextProblem', run: () => ideProblemJump(1) },
+    { title: '上一个问题', key: 'Shift+F8', hk: 'ide.prevProblem', run: () => ideProblemJump(-1) },
+    { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', hk: 'ide.zen', run: () => ideZenToggle() },
+    { title: '拆分编辑器（左右）', key: 'Ctrl+\\', hk: 'ide.split', run: () => ideSplitToggle(true) },
+    { title: '取消拆分', when: () => (ideSplitOn() ? true : '当前没有拆分'), run: () => ideSplitToggle(false) },
+    { title: '在侧边打开当前文件', when: needFile, run: () => ideOpenToSide(state.ideOpen) },
+    { title: '显示搜索', key: 'Ctrl+Shift+F', hk: 'ide.viewSearch', run: () => ideSwitchSide('search') },
+    { title: '显示源代码管理', key: 'Ctrl+Shift+G', hk: 'ide.viewGit', run: () => ideSwitchSide('git') },
+    { title: '显示运行和调试', key: 'Ctrl+Shift+D', hk: 'ide.viewDebug', run: () => ideSwitchSide('debug') },
+    { title: '显示开发工具', key: 'Ctrl+Shift+X', hk: 'ide.viewTools', run: () => { ideSwitchSide('tools'); ideToolsRefresh(true); } },
+    { title: '折叠 / 展开 AI 对话', key: 'Ctrl+Alt+J', hk: 'ide.chatFold', run: () => ideChatToggleFold() },
+    { title: '打开 / 关闭终端', key: 'Ctrl+`', hk: 'ide.terminal', run: () => ideTermToggle() },
+    { title: '查看 AI 对当前文件的改动', when: needFile, run: () => ideShowDiff(state.ideOpen) },
     { title: 'AI 改动时间线（回到某一步）', run: () => { if (typeof openStepsPanel === 'function') openStepsPanel(); } },
     { title: '在 VS Code 中打开当前沙箱', run: () => ideOpenInVsCode() },
     { title: '从 VS Code 导入设置与扩展清单', run: () => ideImportVsCode() },
@@ -140,7 +165,7 @@
     return fuzzyScoreLower(String(text || '').toLowerCase(), String(query || '').toLowerCase());
   }
 
-  /* 最近使用：无查询时 MRU 加权；有查询时只做加权，不压过强匹配。 */
+  /* 最近使用：无查询时 MRU 分组置顶；有查询时只做加权，不压过强匹配。 */
   const MRU_KEY = 'gm.ide.cmdMru';
   function mruList() {
     const v = K.storage.readJson(MRU_KEY, []);
@@ -157,6 +182,13 @@
     const box = document.querySelector('#ide-cmd');
     return !!box && !box.classList.contains('hidden');
   }
+  let _prevFocus = null;
+  let _fromRun = false;
+  function restoreFocus(node) {
+    if (!node || !node.isConnected) return;
+    if (node.closest && node.closest('.hidden')) return;
+    try { node.focus({ preventScroll: true }); } catch (e) { try { node.focus(); } catch (e2) { /* 忽略 */ } }
+  }
   function bindListEvents(box) {
     if (!box || box.dataset.gmBound === '1') return;
     box.dataset.gmBound = '1';
@@ -167,6 +199,25 @@
   }
   function activeRow(box) {
     return box ? box.querySelector('.ide-cmd-item.active') : null;
+  }
+  function updateFooter(sel) {
+    const st = store.get();
+    const items = st.items || [];
+    const item = items[sel];
+    const hintEl = document.querySelector('#ide-cmd-hint');
+    const countEl = document.querySelector('#ide-cmd-count');
+    if (hintEl) {
+      hintEl.textContent = item && item.disabled
+        ? ('不可用：' + (item.reason || '当前不可用') + ' · Esc 关闭')
+        : '↑↓ 选择 · Enter 执行 · Esc 关闭';
+    }
+    if (countEl) {
+      if (!items.length) countEl.textContent = '无匹配';
+      else {
+        const dis = items.reduce((n, x) => n + (x && x.disabled ? 1 : 0), 0);
+        countEl.textContent = items.length + ' 项' + (dis ? ' · ' + dis + ' 项不可用' : '');
+      }
+    }
   }
   function syncActive(box, inp, sel) {
     if (!box) return;
@@ -181,6 +232,7 @@
       else inp.removeAttribute('aria-activedescendant');
     }
     if (act) act.scrollIntoView({ block: 'nearest' });
+    updateFooter(sel);
   }
   function renderRows(box, items, sel) {
     clear(box);
@@ -189,20 +241,91 @@
       return;
     }
     const frag = document.createDocumentFragment();
+    let lastGroup = '';
     items.forEach((c, i) => {
-      frag.appendChild(el('div', {
-        class: 'ide-cmd-item' + (i === sel ? ' active' : ''),
+      const group = c.group || '';
+      if (group && group !== lastGroup) {
+        frag.appendChild(el('div', { class: 'ide-cmd-group', role: 'presentation', text: group }));
+        lastGroup = group;
+      }
+      const attrs = {
+        class: 'ide-cmd-item' + (i === sel ? ' active' : '') + (c.disabled ? ' disabled' : ''),
         id: 'ide-cmd-opt-' + i,
         role: 'option',
         'aria-selected': i === sel ? 'true' : 'false',
         dataset: { i: String(i) },
-      }, [
+      };
+      if (c.disabled) attrs['aria-disabled'] = 'true';
+      frag.appendChild(el('div', attrs, [
         el('span', { class: 'ide-cmd-title', text: c.title }),
-        c.meta ? el('span', { class: 'ide-cmd-key', text: c.meta }) : null,
+        c.meta ? el('span', { class: 'ide-cmd-meta', text: c.meta }) : null,
         c.key ? el('span', { class: 'ide-cmd-key', text: c.key }) : null,
       ]));
     });
     box.appendChild(frag);
+  }
+  /* 快捷键展示与 HK_DEFS 同源：用户改键 / 解绑后，命令面板下次渲染立即反映。 */
+  function shortcutText(c) {
+    if (!c || !c.hk) return (c && c.key) || '';
+    if (typeof hkLabelList === 'function') {
+      try {
+        const labels = hkLabelList(c.hk);
+        if (!Array.isArray(labels) || !labels.length) return '未绑定';
+        const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '';
+        const mac = /Mac|iPhone|iPad/i.test(String(ua));
+        if (mac) return labels.find((t) => /⌘|Cmd|Meta/.test(t)) || labels[0];
+        return labels.find((t) => !/^(Cmd|Meta)/.test(t)) || labels[0];
+      } catch (e) { /* 回退到静态 key */ }
+    }
+    return c.key || '';
+  }
+  function cmdItem(entry, group) {
+    const c = entry.c;
+    const av = entry.av || { enabled: true, reason: '' };
+    return {
+      title: c.title,
+      key: shortcutText(c),
+      meta: av.enabled ? '' : ('不可用：' + (av.reason || '当前不可用')),
+      disabled: !av.enabled,
+      reason: av.reason || '',
+      mru: c.title,
+      run: c.run,
+      group: group || '',
+    };
+  }
+  function buildCommandItems(query) {
+    const all = K.commands.all();
+    const mru = mruList();
+    const resolve = typeof K.commands.resolve === 'function'
+      ? K.commands.resolve : (() => ({ enabled: true, reason: '' }));
+    const entries = all.map((c, idx) => ({
+      c: c, idx: idx, av: resolve(c), mi: mru.indexOf(c.title),
+    }));
+    if (!query) {
+      const out = [];
+      const used = new Set();
+      mru.forEach((title) => {
+        const e = entries.find((x) => x.c.title === title);
+        if (!e || used.has(e)) return;
+        used.add(e);
+        out.push(cmdItem(e, '最近使用'));
+      });
+      const rest = entries.filter((e) => !used.has(e));
+      if (rest.length) rest.forEach((e) => out.push(cmdItem(e, '全部命令')));
+      return out.slice(0, 100);
+    }
+    const q = String(query);
+    return entries.map((e) => {
+      const score = fuzzyScore(e.c.title, q);
+      if (score < 0) return null;
+      const total = score + (e.mi >= 0 ? Math.max(6, 24 - e.mi * 2) : 0);
+      return { e: e, total: total, score: score };
+    }).filter(Boolean)
+      .sort((a, b) => b.total - a.total
+        || (a.e.av.enabled === b.e.av.enabled ? 0 : (a.e.av.enabled ? -1 : 1))
+        || b.score - a.score || a.e.idx - b.e.idx)
+      .slice(0, 80)
+      .map((x) => cmdItem(x.e, ''));
   }
   function placeholderFor(mode) {
     if (mode === 'cmd') return '输入命令…';
@@ -213,24 +336,34 @@
 
   function idePaletteOpen(mode) {
     const m = mode || 'file';
+    const wasOpen = isPaletteOpen();
+    if (!wasOpen && !_fromRun) {
+      const a = document.activeElement;
+      _prevFocus = (a && a !== document.body && !(a.closest && a.closest('#ide-cmd'))) ? a : null;
+    }
     store.patch({ open: true, mode: m, sel: 0, items: [] });
     const box = document.querySelector('#ide-cmd');
     const inp = document.querySelector('#ide-cmd-input');
     if (!box || !inp) return;
     box.classList.remove('hidden');
     inp.value = '';
-    inp.placeholder = m === 'file'
-      ? '输入文件名快速打开…（@ 符号 / : 行号 / > 命令）' : '输入命令…';
+    inp.placeholder = placeholderFor(m);
     inp.setAttribute('aria-expanded', 'true');
+    inp.removeAttribute('aria-activedescendant');
     inp.focus();
     idePaletteRender('', false);
   }
-  function idePaletteClose() {
+  function idePaletteClose(restorePrevFocus) {
     const b = document.querySelector('#ide-cmd');
     if (b) b.classList.add('hidden');
     const inp = document.querySelector('#ide-cmd-input');
     if (inp) inp.setAttribute('aria-expanded', 'false');
     store.patch({ open: false });
+    if (restorePrevFocus !== false) {
+      const p = _prevFocus;
+      _prevFocus = null;
+      restoreFocus(p);
+    }
   }
   function idePaletteMove(delta) {
     const st = store.get();
@@ -253,6 +386,8 @@
     else if (mode === 'file' && raw.startsWith('@')) { mode = 'symbol'; query = raw.slice(1).trim(); }
     else if (mode === 'file' && raw.startsWith(':')) { mode = 'line'; query = raw.slice(1).trim(); }
     if (inp) inp.placeholder = placeholderFor(mode);
+    const listLabel = mode === 'cmd' ? '命令' : (mode === 'symbol' ? '符号' : (mode === 'line' ? '行号' : '文件'));
+    box.setAttribute('aria-label', listLabel + '列表');
     let items = [];
     if (mode === 'line') {
       const n = parseInt(query, 10);
@@ -275,7 +410,7 @@
         .filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.s.line - b.s.line)
         .slice(0, 80);
       items = syms.map((x) => ({
-        title: x.s.name, meta: 'L' + x.s.line, run: () => {
+        title: x.s.name, key: 'L' + x.s.line, run: () => {
           const ed = state.ideEditor;
           if (!ed) return;
           ed.revealLineInCenter(x.s.line);
@@ -284,15 +419,7 @@
         },
       }));
     } else if (mode === 'cmd') {
-      const mru = mruList();
-      items = K.commands.all().map((c) => {
-        const score = fuzzyScore(c.title, query);
-        if (score < 0) return null;
-        const mi = mru.indexOf(c.title);
-        return { c: c, score: score + (mi >= 0 ? Math.max(6, 24 - mi * 2) : 0) };
-      }).filter(Boolean)
-        .sort((a, b) => b.score - a.score).slice(0, 80)
-        .map((x) => ({ title: x.c.title, key: x.c.key, mru: x.c.title, run: x.c.run }));
+      items = buildCommandItems(query);
     } else {
       const sid = state.sessions.current;
       const rev = Number(state.ideTreeRev) || 0;
@@ -302,6 +429,7 @@
         store.patch({ items: [], sel: 0 });
         clear(box);
         box.appendChild(el('div', { class: 'ide-empty', text: '正在读取文件列表…' }));
+        updateFooter(0);
         fileIndexLoad().then((got) => {
           const boxNow = document.querySelector('#ide-cmd');
           const inpNow = document.querySelector('#ide-cmd-input');
@@ -313,12 +441,17 @@
       const files = idx.list;
       if (!query) {
         const recent = (typeof ideRecentList === 'function' ? ideRecentList() : []).filter((p) => idx.set.has(p));
-        const seen = new Set(recent);
-        items = recent.slice(0, 60).map((p) => ({ title: p, run: () => openIdeFile(p) }));
+        const seen = new Set();
+        recent.slice(0, 60).forEach((p) => {
+          if (seen.has(p) || items.length >= 60) return;
+          seen.add(p);
+          items.push({ title: p, run: () => openIdeFile(p), group: '最近打开' });
+        });
         for (let i = 0; i < files.length && items.length < 60; i += 1) {
           const p = files[i];
           if (seen.has(p)) continue;
-          items.push({ title: p, run: () => openIdeFile(p) });
+          seen.add(p);
+          items.push({ title: p, run: () => openIdeFile(p), group: '全部文件' });
         }
       } else {
         const ql = String(query).toLowerCase();
@@ -338,11 +471,25 @@
     const idx = (typeof i === 'number' && Number.isFinite(i)) ? i : st.sel;
     const it = (st.items || [])[idx];
     if (!it) return;
-    idePaletteClose();
+    if (it.disabled) {
+      if (typeof toast === 'function') toast('不可用：' + (it.reason || '当前不可用'), 'error');
+      return;
+    }
+    const prev = _prevFocus;
+    _fromRun = true;
+    idePaletteClose(false);
     try {
       if (it.mru) mruPush(it.mru);
       it.run();
-    } catch (e) { /* 忽略：保持旧行为，命令失败不影响界面 */ }
+    } catch (e) { /* 保持旧行为：命令失败不影响界面 */ }
+    setTimeout(() => {
+      _fromRun = false;
+      if (isPaletteOpen()) return;               // 命令又打开了面板（如切到快速打开）：沿用原焦点
+      _prevFocus = null;
+      const ae = document.activeElement;
+      // 关闭后焦点通常回到 body；若页面还没重排（输入框仍残留焦点），也视为「动作未主动聚焦」并归还。
+      if (!ae || ae === document.body || (ae.closest && ae.closest('#ide-cmd'))) restoreFocus(prev);
+    }, 0);
   }
 
   window.idePaletteOpen = idePaletteOpen;
@@ -357,5 +504,6 @@
     move: idePaletteMove,
     run: idePaletteRun,
     store: store,
+    shortcutText: shortcutText,
   };
 })();

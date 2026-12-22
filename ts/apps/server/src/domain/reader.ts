@@ -44,7 +44,8 @@ type Dict = Record<string, unknown>;
 // 15：作者-年份切分收紧到句末边界，避免把第二作者当成新条目
 // 16：参考文献回填 cited 统计（作者-年份引用），旧缓存自动失效
 // 17：参考文献按「姓氏, 名缩写」切分并合并行尾连字符，旧缓存自动失效
-const TS_SCHEMA_VERSION = 17;
+// 18：清理竖排 arXiv 水印并收紧元信息跳过规则（避免摘要正文块被误删而不翻译），旧缓存自动失效
+const TS_SCHEMA_VERSION = 18;
 const MAX_PARSE_PAGES = 1000;
 const MAX_FILE_MB = 200;
 export const RICH_DOC_EXT = new Set([".pdf", ".docx", ".pptx"]);
@@ -330,7 +331,13 @@ const REF_HEAD_RE = /^(?:references|bibliography|参考文献|參考文獻)\b/i;
 const REF_HEAD_ONLY_RE = /^(?:references|bibliography|参考文献|參考文獻)\s*[:：]?$/i;
 const REF_ENTRY_RE = /^\[\d+\]/;
 const AFFIL_RE = /@|https?:\/\/|doi\.org|\b(?:University|Universit[äaé]t|Department|Institute|Faculty|School|College|Laboratory|Laboratoire|CNRS|Politecnico|Academy)\b/i;
-const META_SKIP_RE = /^(?:This (?:CVPR|ICCV|ECCV|WACV|BMVC|ACCV) paper is the Open Access version|Except for this watermark|the final published version|International Journal of\s*Computer\s*Vision\s*\(\d{4}\))|https?:\/\/doi\.org|Received:|Accepted:|Published online|© The Author|arXiv:\d/i;
+const META_SKIP_RE = /^(?:This (?:CVPR|ICCV|ECCV|WACV|BMVC|ACCV) paper is the Open Access version|Except for this watermark|the final published version|International Journal of\s*Computer\s*Vision\s*\(\d{4}\)|https?:\/\/doi\.org|Received:|Accepted:|Published online|© The Author|arXiv:\d)/i;
+/** 竖排 arXiv 水印（如 arXiv:1706.03762v7 [cs.CL] 2 Aug 2023）常被并入正文块；只清水印，不删整块。 */
+export const ARXIV_STAMP_RE = /arXiv:\d{4}\.\d{4,5}(?:v\d+)?(?:\s*\[[^\]]+\])?(?:\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4})?/g;
+const ARXIV_STAMP_EXACT_RE = /^arXiv:\d{4}\.\d{4,5}(?:v\d+)?(?:\s*\[[^\]]+\])?(?:\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4})?$/i;
+export function stripArxivStamp(text: string): string {
+  return String(text || "").replace(ARXIV_STAMP_RE, " ").replace(/[ \t]{2,}/g, " ").trim();
+}
 function mathRatio(text: string): number {
   const body = Array.from(text).filter((c) => !/\s/.test(c));
   if (!body.length) return 0;
@@ -991,7 +998,9 @@ function stitchRows(lines: Line[], boundary: number | null): Line[] {
  * 重排；整宽元素（标题 / 跨栏图）单独成带，图表跟着正文顺序走。
  */
 function pageBlocks(items: TextItem[], pageNo: number, pageH: number, pageW: number, figures: number[][] = [],): Dict[] {
-  const clean = filterHiddenItems(items.filter((it) => it && typeof it.str === "string"));
+  // 竖排 arXiv 水印是独立 text item；先剔除，避免并入首页摘要后污染正文文字与 rect。
+  const clean = filterHiddenItems(items.filter((it) => it && typeof it.str === "string"
+    && !ARXIV_STAMP_EXACT_RE.test(it.str.replace(/\s+/g, " ").trim())));
   const bodyLines = attachScriptFragments(buildLines(clean, pageH).filter((l) => l.text.trim()),);
   const ids = { f: 0 };
   const figLines: Line[] = figures.filter((r) => Array.isArray(r) && r.length === 4)
@@ -1447,7 +1456,15 @@ function cleanMetaBlocks(blocks: Dict[], sizes: number[][]): number {
       out.push(b);
       continue;
     }
-    const text = String(b["text"] ?? "").trim();
+    let text = String(b["text"] ?? "").trim();
+    // 竖排 arXiv 水印会被拼进正文（典型：首页摘要）；先清掉水印再判断元信息，避免整块被误删。
+    if (kind === "text" || kind === "heading" || kind === "list") {
+      const cleaned = stripArxivStamp(text);
+      if (cleaned && cleaned !== text) {
+        text = cleaned;
+        b["text"] = cleaned;
+      }
+    }
     if (META_SKIP_RE.test(text)) {
       filtered += 1;
       continue;
@@ -1592,7 +1609,7 @@ async function extractDocMeta(pdf: unknown, blocks: Dict[], pageItems: TextItem[
         body.push(line);
         if (body.join(" ").length >= 1200) break;
       }
-      out["abstract"] = body.filter(Boolean).join(" ").slice(0, 4000);
+      out["abstract"] = stripArxivStamp(body.filter(Boolean).join(" ")).slice(0, 4000);
     }
   }
   return out;

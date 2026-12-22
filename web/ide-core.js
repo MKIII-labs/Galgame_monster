@@ -5752,11 +5752,13 @@ function ideChoose(title, text, actions) {
   if (!list.length) return;
   const fire = (a) => {
     if (!a || typeof a.run !== 'function') return;
+    const fail = (e) => toast('操作失败：' + (e && e.message ? e.message : e), 'error',
+      { action: { label: '重试', run: () => fire(a) } });
     try {
       const p = a.run();
-      if (p && typeof p.catch === 'function') p.catch((e) => toast('操作失败：' + (e && e.message ? e.message : e)));
+      if (p && typeof p.catch === 'function') p.catch(fail);
     } catch (e) {
-      toast('操作失败：' + (e && e.message ? e.message : e));
+      fail(e);
     }
   };
   const box = $('#ide-info');

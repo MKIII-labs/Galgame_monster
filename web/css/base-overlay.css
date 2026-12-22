@@ -326,6 +326,9 @@
 .toast-item.leaving { opacity: 0; transform: translateY(6px) scale(.98); }
 .toast-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast-count { flex: none; font-variant-numeric: tabular-nums; opacity: .72; }
+.toast-act { flex: none; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--radius-xs); background: transparent; color: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.toast-act:hover { background: rgba(127, 127, 127, .18); }
+.toast-act:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 /* ---------------- 生成中的呼吸点 ---------------- */
 /* ---------------- 流式实时状态条（扫描光环 + 当前动作 + 秒数） ---------------- */
 .live-bar { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; padding: 4px 10px 4px 8px; font-size: var(--fs-xs); color: var(--text-dim); background: var(--bg-hover); border-radius: 999px; vertical-align: middle; }

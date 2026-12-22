@@ -51,10 +51,27 @@
       id: id,
       title: title,
       key: def.key ? String(def.key) : '',
+      hk: def.hk ? String(def.hk) : '',
       category: def.category ? String(def.category) : '',
+      reason: def.reason ? String(def.reason) : '',
       when: typeof def.when === 'function' ? def.when : null,
       run: def.run,
     };
+  }
+  /* 命令可用性：when 返回 false / 字符串原因 = 不可执行；异常也归一为不可用。
+     返回 { enabled, reason }，供命令面板展示「先打开文件 / 先启动调试」等原因。 */
+  function resolveCommand(cmdOrId) {
+    const cmd = typeof cmdOrId === 'string' ? commandMap.get(cmdOrId) : cmdOrId;
+    if (!cmd || typeof cmd !== 'object') return { enabled: false, reason: '命令不存在' };
+    if (typeof cmd.when !== 'function') return { enabled: true, reason: '' };
+    try {
+      const v = cmd.when();
+      if (v === false || v == null) return { enabled: false, reason: cmd.reason || '当前不可用' };
+      if (typeof v === 'string') return v ? { enabled: false, reason: v } : { enabled: true, reason: '' };
+      return v ? { enabled: true, reason: '' } : { enabled: false, reason: cmd.reason || '当前不可用' };
+    } catch (e) {
+      return { enabled: false, reason: cmd.reason || '当前不可用' };
+    }
   }
   const commands = {
     register: function (def) {
@@ -69,9 +86,11 @@
     get: function (id) { return commandMap.get(String(id)) || null; },
     all: function () { return Array.from(commandMap.values()); },
     size: function () { return commandMap.size; },
+    resolve: resolveCommand,
     run: function (id, ctx) {
       const cmd = commandMap.get(String(id));
       if (!cmd) return false;
+      if (!resolveCommand(cmd).enabled) return false;
       cmd.run(ctx);
       return true;
     },

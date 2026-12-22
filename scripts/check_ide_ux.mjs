@@ -1,0 +1,140 @@
+/**
+ * IDE UX-A 轻量验收与基线（零依赖）。
+ *
+ * 验收范围（对应 ide-ux-optimization-plan §5 UX-A）：
+ *   1) 命令面板命令注册表：分组 / MRU / 快捷键与 HK_DEFS 同源 / 不可用原因（when）
+ *   2) 面板可访问性：combobox / listbox / live region / min-height ≥24px
+ *   3) 反馈闭环：toast 带「下一步」动作按钮、IDE 操作失败可重试
+ *   4) 焦点归还 / 禁用项提示等源码不变量（交互细节由 Electron 离屏测试覆盖）
+ *
+ * 输出：
+ *   data/eval/ide-ux/baseline.json（可作为后续 IDE-CI 任务摩擦/可访问性基线的一部分）
+ * 用法：
+ *   node scripts/check_ide_ux.mjs
+ *   node scripts/check_ide_ux.mjs --no-write
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NO_WRITE = process.argv.includes('--no-write');
+const checks = [];
+function check(name, pass, detail) {
+  checks.push({ name, pass: !!pass, detail: detail == null ? '' : String(detail) });
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
+}
+const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+
+/* ---------- 1. 在沙箱里加载 GMIDE 内核 + 命令面板，检查真实注册表 ---------- */
+const storageMap = new Map();
+const sandbox = {
+  console,
+  setTimeout,
+  clearTimeout,
+  localStorage: {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => { storageMap.set(String(k), String(v)); },
+    removeItem: (k) => { storageMap.delete(k); },
+  },
+  document: {},
+  navigator: { platform: 'Win32', userAgent: 'Node' },
+  state: {},
+};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+try {
+  vm.runInContext(read('web/ide-kernel.js'), sandbox, { filename: 'web/ide-kernel.js' });
+  vm.runInContext(read('web/ide-palette.js'), sandbox, { filename: 'web/ide-palette.js' });
+} catch (e) {
+  check('GMIDE 内核 + 命令面板可在沙箱加载', false, e && e.message);
+  process.exit(1);
+}
+const GMIDE = sandbox.window.GMIDE;
+const commands = GMIDE.commands.all();
+const hkIds = new Set();
+const hkSrc = read('web/hotkeys.js');
+const hkStart = hkSrc.indexOf('const HK_DEFS =');
+const hkEnd = hkSrc.indexOf('function hkDef', hkStart);
+for (const m of hkSrc.slice(hkStart, hkEnd).matchAll(/\bid:\s*'([^']+)'/g)) hkIds.add(m[1]);
+
+const mapped = commands.filter((c) => c.hk);
+const guarded = commands.filter((c) => typeof c.when === 'function');
+const missingHk = mapped.filter((c) => !hkIds.has(c.hk)).map((c) => `${c.title}→${c.hk}`);
+const dukHk = new Map();
+for (const c of mapped) dukHk.set(c.hk, (dukHk.get(c.hk) || 0) + 1);
+const dupHk = Array.from(dukHk.entries()).filter(([, n]) => n > 1);
+check('命令面板注册命令数 ≥ 60', commands.length >= 60, `${commands.length} 条`);
+check('快捷键展示与 HK_DEFS 同源（全部 hk 都能在 HK_DEFS 找到）', missingHk.length === 0, missingHk.join(', '));
+check('命令面板 hk 映射无重复键位', dupHk.length === 0, dupHk.map(([k, n]) => `${k}×${n}`).join(', '));
+check('命令带 when 可用性守卫 ≥ 12', guarded.length >= 12, `${guarded.length} 条`);
+check('命令面板有 MRU / 分组 / 焦点归还 / 禁用原因源码', /最近使用/.test(read('web/ide-palette.js'))
+  && /全部命令/.test(read('web/ide-palette.js')) && /restoreFocus/.test(read('web/ide-palette.js'))
+  && /aria-disabled/.test(read('web/ide-palette.js')) && /hkLabelList/.test(read('web/ide-palette.js')));
+
+/* 可用性原因动作验证（使用真实 resolve） */
+const resolve = GMIDE.commands.resolve;
+sandbox.state = {};
+const noFile = resolve('保存当前文件');
+check('无打开文件时「保存当前文件」禁用并给出原因', noFile.enabled === false && /打开一个文件/.test(noFile.reason), noFile.reason);
+sandbox.state = { ideOpen: 'a.js' };
+check('打开文件后「保存当前文件」恢复可用', resolve('保存当前文件').enabled === true);
+sandbox.state = { ideOpen: 'README.md' };
+check('Markdown 文件启用 Markdown 预览', resolve('Markdown 预览').enabled === true);
+const noTex = resolve('编译 LaTeX（生成 PDF）');
+check('非 LaTeX 文件禁用编译并说明原因', noTex.enabled === false && /LaTeX/.test(noTex.reason), noTex.reason);
+sandbox.state = { debugActive: false };
+const noDbg = resolve('单步跳过');
+check('未启动调试时单步禁用并说明原因', noDbg.enabled === false && /调试/.test(noDbg.reason), noDbg.reason);
+check('GMIDE.commands.run 会拒绝禁用命令', GMIDE.commands.run('单步跳过') === false);
+
+/* ---------- 2. HTML / CSS / 反馈闭环不变量 ---------- */
+const html = read('web/index.html');
+check('命令面板具备 combobox / listbox / aria-label / live count',
+  /id="ide-cmd-input"[^>]*role="combobox"/.test(html)
+  && /aria-controls="ide-cmd-list"/.test(html)
+  && /aria-label="命令与文件快速选择"/.test(html)
+  && /id="ide-cmd-count"[^>]*aria-live="polite"/.test(html)
+  && /id="ide-cmd-list"[^>]*role="listbox"/.test(html));
+check('命令面板有键盘提示 footer', /id="ide-cmd-hint"[^>]*>↑↓ 选择/.test(html));
+const css = read('web/css/ide.css');
+check('命令面板行高满足 ≥24px 命中区', /\.ide-cmd-item\s*\{[^}]*min-height:\s*24px/.test(css));
+check('命令面板分组 / 禁用态 / 计数样式存在',
+  /\.ide-cmd-group\s*\{/.test(css) && /\.ide-cmd-item\.disabled\s*\{/.test(css) && /\.ide-cmd-count\s*\{/.test(css));
+const coreJs = read('web/core.js');
+check('toast 支持 action 动作按钮并输出可聚焦按钮',
+  /function toast\(msg, type, opts\)/.test(coreJs) && /className = 'toast-act'/.test(coreJs));
+const overlayCss = read('web/css/base-overlay.css');
+check('toast 动作按钮具备样式与焦点环', /\.toast-act\s*\{/.test(overlayCss) && /\.toast-act:focus-visible/.test(overlayCss));
+check('IDE 决策失败提示带「重试」下一步', /label:\s*'重试'/.test(read('web/ide-core.js')));
+check('侧栏活动栏按钮同步 aria-pressed / aria-label', /aria-pressed/.test(read('web/ide-panels.js')));
+
+/* ---------- 3. 输出基线 ---------- */
+const passed = checks.filter((x) => x.pass).length;
+const report = {
+  generated_at: new Date().toISOString(),
+  suite: 'IDE UX-A 轻量验收 / 基线',
+  metrics: {
+    palette_commands: commands.length,
+    palette_hk_mapped: mapped.length,
+    palette_when_guarded: guarded.length,
+    palette_groups: ['最近使用', '全部命令', '最近打开', '全部文件'],
+    palette_hit_area_min_px: 24,
+    toast_actions: true,
+    focus_restore: true,
+    checks_total: checks.length,
+    checks_passed: passed,
+  },
+  checks,
+};
+console.log(`\nUX-A 验收 ${passed}/${checks.length} ${passed === checks.length ? '全通过' : '有失败'}`);
+if (!NO_WRITE) {
+  const outDir = path.join(ROOT, 'data', 'eval', 'ide-ux');
+  mkdirSync(outDir, { recursive: true });
+  const outFile = path.join(outDir, 'baseline.json');
+  writeFileSync(outFile, JSON.stringify(report, null, 2), 'utf8');
+  console.log('基线已写入 ' + path.relative(ROOT, outFile).replace(/\\/g, '/'));
+}
+process.exit(passed === checks.length ? 0 : 1);

@@ -992,8 +992,12 @@
       <div id="ide-cmd" class="ide-cmd hidden">
         <input id="ide-cmd-input" class="ide-cmd-input" autocomplete="off"
                role="combobox" aria-controls="ide-cmd-list" aria-expanded="false" aria-autocomplete="list"
-               placeholder="输入命令，或直接输入文件名快速打开…">
+               aria-label="命令与文件快速选择" placeholder="输入命令，或直接输入文件名快速打开…">
         <div id="ide-cmd-list" class="ide-cmd-list" role="listbox" aria-label="命令与文件"></div>
+        <div id="ide-cmd-foot" class="ide-cmd-foot">
+          <span id="ide-cmd-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</span>
+          <span id="ide-cmd-count" class="ide-cmd-count" aria-live="polite"></span>
+        </div>
       </div>
 
       <!-- 信息浮层（从 VS Code 导入设置时展示） -->
@@ -3142,12 +3146,13 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改">
+        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
             <ul>
               <li><strong>切换与根目录</strong>：左侧顶部切换 Solo / IDE，状态会记住；IDE 的文件夹是当前会话选的沙箱目录（没选目录是空工作区，先去能力浮层选目录）。文件树按目录懒加载并随文件变化刷新。</li>
               <li><strong>基本操作</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。</li>
+              <li><strong>命令面板与快速打开</strong>：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 打开命令面板、<kbd>Ctrl</kbd>+<kbd>P</kbd> 快速打开文件；无输入时按「最近使用 / 最近打开」分组置顶，结果行显示快捷键与分组；快捷键直接读取设置 →「快捷键」里的当前绑定，改键后自动更新。当前不可执行的命令（如未打开文件时的保存 / 格式化、未启动调试时的单步）会标出原因，执行时只提示不误触发。<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭，关闭后焦点回到打开前的位置；操作失败提示若可重试会带「重试」按钮。</li>
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
             </ul>

@@ -529,11 +529,19 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-cmd.hidden { display: none; }
 .ide-cmd-input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: var(--fs-sm); background: var(--bg-input); color: var(--text); border: 0; border-bottom: 1px solid var(--border); outline: none; }
 .ide-cmd-list { max-height: 320px; overflow: auto; }
-/* VS Code 的 quick input 列表行高 22px（不是 30px 的网页列表） */
-.ide-cmd-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 22px; padding: 0 12px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; }
-.ide-cmd-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 列表行高 24px：满足可点命中区 ≥24px，同时保持 quick input 的紧凑密度 */
+.ide-cmd-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; padding: 0 12px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; }
+.ide-cmd-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-cmd-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: var(--fs-2xs); }
+.ide-cmd-item.disabled { color: var(--text-dim); cursor: default; }
+.ide-cmd-item.disabled .ide-cmd-meta { color: var(--danger); }
+.ide-cmd-item.disabled .ide-cmd-title { opacity: .72; }
 .ide-cmd-key { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); font-family: var(--mono); }
+.ide-cmd-group { padding: 5px 12px 2px; color: var(--text-dim); font-size: var(--fs-2xs); font-weight: var(--fw-medium); letter-spacing: .04em; }
 .ide-cmd-item.active, .ide-cmd-item:hover { background: var(--bg-active); }
+.ide-cmd-item.disabled.active, .ide-cmd-item.disabled:hover { background: var(--bg-hover); }
+.ide-cmd-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 12px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--fs-2xs); background: var(--bg-side); }
+.ide-cmd-count { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 信息浮层（从 VS Code 导入时展示） */
 .ide-info { position: absolute; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: var(--scrim-soft); }
 .ide-info.hidden { display: none; }

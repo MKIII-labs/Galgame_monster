@@ -72,8 +72,11 @@
       const active = !hid && act === state.ideSide;
       b.classList.toggle('active', active);
       const nm = (SIDES[act] && SIDES[act].label) || act;
-      b.title = hid ? ('展开' + nm + '（Ctrl+B）')
+      const tip = hid ? ('展开' + nm + '（Ctrl+B）')
         : (active ? ('收起' + nm + '（Ctrl+B）') : nm);
+      b.title = tip;
+      b.setAttribute('aria-label', tip);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
   }
 

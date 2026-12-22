@@ -2327,13 +2327,24 @@
     var host = $('.rd-tpages');
     if (host) host.classList.remove('hidden');
     applyPageBoxes();
+    // 重新显示译页时，已渲染且已有缓存的页面补一次覆盖层（隐藏期间到达的译文不会触发可见渲染）。
+    visibleTransPages().forEach(function (n) {
+      var s = RD.tpages[n];
+      if (s && s.rendered) renderTransOverlay(n);
+    });
     queueTransRender(RD.cur);
   }
 
   function queueTransRender(no, force) {
     var st = RD.tpages[no];
     if (!st || st.rendering) return;
-    if (st.rendered && !force) return;
+    if (st.rendered && !force) {
+      // 之前按旧 zoom 渲染过的页（离屏期间缩放过）：滚入视野时必须按当前比例重画，
+      // 否则位图被拉宽 + 覆盖层 transform 仍在，会表现为「新页面译文整体错位」。
+      var curScale = currentScale();
+      if (!st.scale || Math.abs(st.scale - curScale) < 0.001) return;
+      force = true;
+    }
     for (var i = 0; i < TRENDER.queue.length; i++) {
       var job = TRENDER.queue[i];
       if (job && job.no === no) {
@@ -2505,6 +2516,12 @@
   function renderTransOverlay(pageNo) {
     var st = RD.tpages[pageNo];
     if (!st || !st.rendered || !window.RDTransPage) return;
+    if (!st.el || !st.el.clientWidth) return;
+    // 覆盖层以当前 CSS 宽度重新排版；同时清掉缩放预览可能留下的 layer transform，
+    // 避免新译文被旧比例再放大一次（表现为整页译文错位 / 字号变大）。
+    st.el.style.width = pageCssWidthOf(st.baseW) + 'px';
+    applyLayerScale(st, 1);
+    if (st.scale && Math.abs(st.scale - currentScale()) > 0.001) queueTransRender(pageNo, true);
     var blocks = (RD.doc && RD.doc.blocks) || [];
     var trs = RD.translations || {};
     var items = [];
