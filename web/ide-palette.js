@@ -125,6 +125,9 @@
     } },
     { title: '关闭全部标签', when: needTabish, run: () => ideCloseTabs(() => true, '全部关闭') },
     { title: '固定当前标签（取消预览斜体）', when: () => (state.idePreviewTab && state.idePreviewTab === state.ideOpen ? true : '当前标签不是预览标签'), run: () => idePinTab(state.ideOpen) },
+    { title: '保持编辑器打开（关闭预览页签）', when: () => (typeof idePreviewEnabled === 'function' && idePreviewEnabled() ? true : '预览页签已关闭'), run: () => ideSetPreviewEnabled(false) },
+    { title: '恢复预览页签（资源管理器单击进入预览）', when: () => (typeof idePreviewEnabled === 'function' && !idePreviewEnabled() ? true : '预览页签已开启'), run: () => ideSetPreviewEnabled(true) },
+    { title: '切换：Quick Open 使用预览页签', run: () => ideTogglePreviewFromQuickOpen() },
     { title: '新建终端', key: 'Ctrl+Shift+`', hk: 'ide.terminalNew', run: () => ideTermNew() },
     { title: '添加批注（选中行）', key: 'Ctrl+Alt+M', hk: 'ed.addAnno', when: needFile, run: () => ideAnnoAdd() },
     { title: '显示批注面板', run: () => ideSwitchSide('annos') },
@@ -455,6 +458,10 @@
       .slice(0, 80)
       .map((x) => cmdItem(x.e, cmdGroupOf(x.e.c.title)));
   }
+  function ideOpenFromQuickOpen(p) {
+    const preview = typeof idePreviewFromQuickOpenEnabled === 'function' && idePreviewFromQuickOpenEnabled();
+    return openIdeFile(p, preview ? { preview: true } : undefined);
+  }
   function placeholderFor(mode) {
     if (mode === 'cmd') return '输入命令…';
     if (mode === 'symbol') return '输入符号名…';
@@ -575,19 +582,19 @@
         recent.slice(0, 60).forEach((p) => {
           if (seen.has(p) || items.length >= 60) return;
           seen.add(p);
-          items.push({ title: p, run: () => openIdeFile(p), group: '最近打开' });
+          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), group: '最近打开' });
         });
         for (let i = 0; i < files.length && items.length < 60; i += 1) {
           const p = files[i];
           if (seen.has(p)) continue;
           seen.add(p);
-          items.push({ title: p, run: () => openIdeFile(p), group: '全部文件' });
+          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), group: '全部文件' });
         }
       } else {
         const ql = String(query).toLowerCase();
         items = files.map((p, i) => ({ p: p, score: fuzzyScoreLower(idx.lower[i], ql) }))
           .filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.p.length - b.p.length)
-          .slice(0, 60).map((x) => ({ title: x.p, run: () => openIdeFile(x.p) }));
+          .slice(0, 60).map((x) => ({ title: x.p, run: () => ideOpenFromQuickOpen(x.p) }));
       }
     }
     let sel = keepSelection ? store.get().sel : 0;

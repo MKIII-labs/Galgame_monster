@@ -198,6 +198,35 @@ function idePinTab(rel) {
   state.idePreviewTab = '';
   renderIdeTabs();
 }
+/* VS Code 预览模式设置：workbench.editor.enablePreview（默认开）/ enablePreviewFromQuickOpen（默认关，1.52 起） */
+const IDE_PREVIEW_KEY = 'gm.ide.previewEnabled';
+const IDE_PREVIEW_QO_KEY = 'gm.ide.previewFromQuickOpen';
+function idePreviewEnabled() {
+  const st = window.GMIDE && window.GMIDE.storage;
+  return !st || st.readString(IDE_PREVIEW_KEY, '1') !== '0';
+}
+function ideSetPreviewEnabled(on) {
+  const st = window.GMIDE && window.GMIDE.storage;
+  if (st) st.writeString(IDE_PREVIEW_KEY, on ? '1' : '0');
+  if (!on) {
+    const gs = ideGroupsInit();
+    Object.keys(gs).forEach((k) => { if (gs[k].preview) gs[k].preview = ''; });
+    renderIdeTabs();
+  }
+  if (typeof toast === 'function') toast(on ? '已恢复预览页签：资源管理器单击先进入预览' : '已保持编辑器打开：资源管理器单击直接固定页签');
+  return !!on;
+}
+function idePreviewFromQuickOpenEnabled() {
+  const st = window.GMIDE && window.GMIDE.storage;
+  return !!(st && st.readString(IDE_PREVIEW_QO_KEY, '0') === '1');
+}
+function ideTogglePreviewFromQuickOpen() {
+  const st = window.GMIDE && window.GMIDE.storage;
+  const on = !idePreviewFromQuickOpenEnabled();
+  if (st) st.writeString(IDE_PREVIEW_QO_KEY, on ? '1' : '0');
+  if (typeof toast === 'function') toast(on ? 'Quick Open 已启用预览页签' : 'Quick Open 已关闭预览页签（VS Code 默认）');
+  return on;
+}
 function ideTabLabel(rel, list) {
   const base = rel.split('/').pop();
   const dup = (list || state.ideTabList || []).filter((p) => p.split('/').pop() === base);
@@ -526,7 +555,9 @@ function ideTabCtxOpen(x, y, rel, gid) {
   const g = ideGroup(gid);
   const list = g.tabs || [];
   const i = list.indexOf(rel);
-  const items = [{ label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
+  const isPrev = state.idePreviewTab === rel;
+  const items = [{ label: '保持打开（Keep Open）', disabled: !isPrev, run: () => { ideSetActiveGroup(g.id); idePinTab(rel); } }, { sep: true },
+    { label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
     { label: '关闭其他', disabled: list.length < 2, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => p !== rel, '关闭其他'); } },
     { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
     { label: '全部关闭', disabled: !list.length, run: () => { ideSetActiveGroup(g.id); ideCloseTabs(() => true, '全部关闭'); } },

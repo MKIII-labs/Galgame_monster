@@ -555,6 +555,8 @@ function ideWatchGitFocus() {
   });
 }
 
+/* 资源树单击预览：已有未固定预览时短暂等待，给双击留出取消窗口（避免双击 B 先被单击顶掉预览 A）。 */
+let ideTreePreviewTimer = 0;
 /* 目录展开状态按相对路径记住：5 秒轮询重绘后恢复，避免外部产物一生成树就跳回顶部。 */
 const ideExpanded = new Set();
 try {
@@ -633,10 +635,20 @@ function buildIdeNodes(items, prefix, depth) {
         if (e.ctrlKey || e.metaKey) { ideToggleSel(rel); return; }
         state.ideSelAnchor = rel;
         ideClearSel();
-        // 单击 = 预览标签（再点别的文件会被替换），双击 = 固定
-        openIdeFile(rel, { preview: true });
+        clearTimeout(ideTreePreviewTimer); ideTreePreviewTimer = 0;
+        // VS Code：单击 = 预览标签（再点别的文件会被替换）；关闭预览模式后单击 = 固定标签
+        if (typeof idePreviewEnabled === 'function' && !idePreviewEnabled()) { openIdeFile(rel, { pin: true }); return; }
+        // 已有未固定预览时延迟替换，保证双击 B 打开固定页签时不会先被第一次 click 吃掉预览 A
+        if (state.idePreviewTab && state.idePreviewTab !== rel && !state.ideDirtyMap[state.idePreviewTab]) {
+          ideTreePreviewTimer = setTimeout(() => { ideTreePreviewTimer = 0; openIdeFile(rel, { preview: true }); }, 220);
+        } else {
+          openIdeFile(rel, { preview: true });
+        }
       };
-      row.ondblclick = () => openIdeFile(rel, { pin: true });
+      row.ondblclick = () => {
+        clearTimeout(ideTreePreviewTimer); ideTreePreviewTimer = 0;
+        openIdeFile(rel, { pin: true });
+      };
     }
     // 文件与目录都能被拖走；拖动源由 state.ideDrag 记录（dataTransfer 在部分环境为空）
     row.draggable = true;

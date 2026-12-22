@@ -164,6 +164,15 @@ check('Phase 1 布局：预览/MD/审阅并入 tabsbar 上下文，crumbs 默认
   && /显示 \/ 隐藏面包屑/.test(read('web/ide-palette.js'))
   && /\.review-bar\.in-tabsbar/.test(css) && /md-split/.test(css)
   && /ideMdSetSplit/.test(read('web/ide-preview.js')) && /in-tabsbar/.test(read('web/ide-tabs.js')));
+check('VS Code 预览页签对齐：enablePreview / QuickOpen / Keep Open / 双击固定',
+  /function idePreviewEnabled\(/.test(read('web/ide-tabs.js'))
+  && /function idePreviewFromQuickOpenEnabled\(/.test(read('web/ide-tabs.js'))
+  && /保持打开（Keep Open）/.test(read('web/ide-tabs.js'))
+  && /保持编辑器打开（关闭预览页签）/.test(read('web/ide-palette.js'))
+  && /恢复预览页签（资源管理器单击进入预览）/.test(read('web/ide-palette.js'))
+  && /ideOpenFromQuickOpen/.test(read('web/ide-palette.js'))
+  && /const wantPreview =/.test(read('web/ide-core.js'))
+  && /ideTreePreviewTimer/.test(read('web/ide-tree.js')));
 const coreJs = read('web/core.js');
 check('toast 支持 action 动作按钮并输出可聚焦按钮',
   /function toast\(msg, type, opts\)/.test(coreJs) && /className = 'toast-act'/.test(coreJs));

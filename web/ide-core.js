@@ -3049,7 +3049,7 @@ function ideSetRowLoading(rel, on) {
   if (row) row.classList.toggle('loading', !!on);
 }
 async function openIdeFile(rel, opts) {
-  if (!rel) return;
+  if (!rel) return; const wantPreview = !!(opts && opts.preview) && (typeof idePreviewEnabled !== 'function' || idePreviewEnabled());
   const openT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); window.GMIDE && GMIDE.probe && GMIDE.probe.mark('file.open.start', { rel: rel });
   if (rel !== state.ideOpen && window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onOpenRequest === 'function') {
     GMIDE.preview.onOpenRequest(rel);
@@ -3122,7 +3122,7 @@ async function openIdeFile(rel, opts) {
         state.ideCache[rel] = { image: true, url: URL.createObjectURL(blob), size: blob.size };
         state.ideDirtyMap[rel] = false;
         state.ideTabList.push(rel);
-        ideMarkTabKind(rel, !!(opts && opts.preview));
+        ideMarkTabKind(rel, wantPreview);
         state.ideChanged.delete(rel);
       }
     } else {
@@ -3137,7 +3137,7 @@ async function openIdeFile(rel, opts) {
         };
         state.ideDirtyMap[rel] = false;
         state.ideTabList.push(rel);
-        ideMarkTabKind(rel, !!(opts && opts.preview));
+        ideMarkTabKind(rel, wantPreview);
         state.ideChanged.delete(rel);
         if (r.truncated) toast('文件较大，仅载入前 2MB；超过部分不会写回磁盘', 'error');
       }
