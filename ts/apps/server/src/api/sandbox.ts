@@ -9,12 +9,12 @@
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
   copyEntry, deleteEntry, ensureEntry, flatFiles, imageMime, invalidateTree, moveEntry,
-  openInVscode, readBytes, readText, renameEntry, revealEntry, revertHunks, treeDir, treeRev,
-  writeText,
+  openDefaultEntry, openInVscode, readBytes, readText, renameEntry, revealEntry, revertHunks,
+  treeDir, treeRev, writeText,
 } from "../domain/agent/fsApi.ts";
 import { isDirectory, resolvePath } from "../domain/agent/sandbox.ts";
 import { runReadTool } from "../domain/agent/runTool.ts";
@@ -329,6 +329,30 @@ route("/api/sandbox/reveal")(async (h) => {
   if (g instanceof Response) return g;
   try {
     revealEntry(g.sandbox, body["path"]);
+    return jsonResponse({ ok: true }, 200, h.req);
+  } catch (e) {
+    return bad(e);
+  }
+});
+route("/api/sandbox/exists")(async (h) => {
+  const body = await h.body();
+  const g = guard(body);
+  if (g instanceof Response) return g;
+  const rel = str(body["path"]).trim();
+  if (!rel) return jsonResponse({ ok: true, exists: false }, 200, h.req);
+  try {
+    const abs = resolvePath(g.sandbox, rel);
+    return jsonResponse({ ok: true, exists: existsSync(abs) }, 200, h.req);
+  } catch (e) {
+    return bad(e);
+  }
+});
+route("/api/sandbox/open_default")(async (h) => {
+  const body = await h.body();
+  const g = guard(body);
+  if (g instanceof Response) return g;
+  try {
+    openDefaultEntry(g.sandbox, body["path"]);
     return jsonResponse({ ok: true }, 200, h.req);
   } catch (e) {
     return bad(e);

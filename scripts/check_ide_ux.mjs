@@ -115,6 +115,29 @@ check('审阅面板按钮在模板挂载后补绑（回归：脚本早于 templa
   && /getElementById\('ide-review-undo'\)/.test(read('web/ide-core.js'))
   && /ideReviewBindUI\(\)/.test(read('web/init.js')));
 
+/* ---------- 2.5 P1 统一预览 / 导出宿主 ---------- */
+const previewJs = read('web/ide-preview.js');
+const paletteJs = read('web/ide-palette.js');
+const hotkeysJs = read('web/hotkeys.js');
+check('统一预览宿主脚本已接入且在 ide-core 之前加载',
+  /ide-preview\.js/.test(html)
+  && html.indexOf('/static/ide-preview.js') > 0
+  && html.indexOf('/static/ide-preview.js') < html.indexOf('/static/ide-core.js'));
+check('预览状态卡 / 未保存标记 / 导出任务条节点齐全',
+  /id="ide-preview-state"/.test(html) && /id="ide-md-state"/.test(html)
+  && /id="ide-md-dirty"/.test(html) && /id="ide-pv-task"/.test(html));
+check('预览错误三动作与导出任务动作已实现（重试 / 默认应用 / 日志 / 打开 / 定位）',
+  ['browser-retry', 'browser-open-default', 'browser-view-logs', 'md-retry', 'md-open-default',
+    'export-retry', 'export-open', 'export-reveal'].every((x) => previewJs.includes(x)));
+check('预览状态卡 / 任务条样式与减弱动效规则存在',
+  /\.pv-state\s*\{/.test(css) && /\.pv-task\s*\{/.test(css) && /\.pv-progress\s*\{/.test(css)
+  && /prefers-reduced-motion/.test(css) && /\.ide-md-dirty\s*\{/.test(css));
+check('预览 / 导出命令与禁用原因、HTML 预览快捷键已注册',
+  /导出当前 Markdown 为 HTML/.test(paletteJs)
+  && /关闭当前预览/.test(paletteJs) && /重新加载当前预览/.test(paletteJs)
+  && /ed\.htmlPreview/.test(paletteJs) && /id:\s*'ed\.htmlPreview'/.test(hotkeysJs)
+  && /ed\.htmlPreview/.test(read('web/hk-doc.js')));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

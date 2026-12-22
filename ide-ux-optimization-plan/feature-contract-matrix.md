@@ -1,7 +1,7 @@
 # IDE 13 域 Feature Contract Matrix（P0 基线）
 
 > 依据：[ide-ux-optimization-plan.html](./ide-ux-optimization-plan.html) §2.3 能力域、§3 无损边界、§5 交互细节、§7 验证与闸门。
-> 状态：**P0 冻结**。后续阶段（P1–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
+> 状态：**P0 已冻结；P1 预览/导出宿主已重写并通过 parity**（方案一：旧预览/导出实现已删除，回滚点为提交回退）。后续阶段（P2–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
 
 ## 0. 使用方式与验证入口
 
@@ -14,14 +14,14 @@
   5. 无障碍与主题不降级；不接受「先合并，后续再补」。
   6. 代码量统计防作弊：范围见 `scripts/check_ide_budget.mjs`，禁止改名搬家或删功能达线。
 
-### 自动化验证入口（P0 已落地）
+### 自动化验证入口（P0 落地，P1 扩展）
 
 | 脚本 | 作用 | 当前结果 | 产物 |
 |---|---|---|---|
-| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 性能采样 + a11y 扫描 + 控制台错误 | **47 通过 / 0 失败 / 7 跳过** | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
-| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定静态验收 | **20/20**（P0 后） | `data/eval/ide-ux/baseline.json`（data/ 本地） |
-| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（P0 基线 100） | F=1.00 / IDE-CI=100 | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **10,079 行**；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
+| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主生命周期/错误/导出专项 + 性能采样 + a11y 扫描 + 控制台错误 | **61 通过 / 0 失败 / 6 跳过**（P0 为 47/0/7） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
+| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主静态验收 | **25/25** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
+| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P1 报告 F=0.8212 / IDE-CI=121.77（E 墙钟噪声待 KLM 校准，不作优化宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **11,256 行**（P1 宿主重写净增约 1,177 行；P2 需压到 ≤8,300）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -43,7 +43,7 @@
 | 7 | 终端与底部面板 | P0 | `d07.terminal_start_io` / `d07.terminal_tabs_switch` / `d07.terminal_clear_interrupt_restart` / `d07.terminal_close` | 高度记忆/双击恢复、拖动条、问题/大纲/结果面板内部视图 |
 | 8 | 运行与调试 | P0 | `d08.debug_panel`（入口/断点状态）；`d08.debug_session` 跳过 | Node/CDP 与 Python debugpy 实际 start/step/stop、变量/调用栈/求值 |
 | 9 | 构建、检查、格式化 | P0 | `d09.tools_panel` / `d09.lint_api`；`d09.build_chain` 跳过 | gcc/clang 构建、LaTeX 编译/清理/PDF、Shift+Alt+F 写盘、异步不阻塞 |
-| 10 | 预览、阅读与导出 | P0 | `d10.md_preview_render` / `d10.md_side_preview` / `d10.md_export_html` / `d10.browser_preview_fallback` | WebContentsView 预览、导出 PDF、PDF/Word/PPT 转阅读器 |
+| 10 | 预览、阅读与导出 | P0 | `d10.md_preview_render` / `d10.md_side_preview` / `d10.md_export_html` / `d10.browser_preview_fallback` + P1：`d10.browser_lifecycle` / `d10.browser_state_restore` / `d10.browser_error_actions` / `d10.browser_timeout` / `d10.browser_side_split` / `d10.browser_close_cleanup` / `d10.md_state_restore` / `d10.md_split_collapse_restore` / `d10.md_large_loading` / `d10.md_error_actions` / `d10.md_unsaved_consistency` / `d10.export_html_task` / `d10.export_pdf_task` / `d10.preview_commands_context` | 真实 Electron WebContentsView 渲染（模拟桥接已覆盖生命周期）、PDF/Word/PPT 转阅读器 |
 | 11 | AI 协作与审阅 | P0 | `d11.review_diff_open` / `d11.review_hunk_bar` / `d11.review_hunk_revert` / `d11.review_whole_undo` / `d11.review_keep_accept` / `d11.files_changed_card` | 内联改写/追问真实模型、多文件审阅队列、AI 摘要、过期快照、逐段保留 |
 | 12 | Git 源代码管理 | P0 | `d12.git_panel_fallback`；`d12.git_interactive` 跳过（无仓库夹具） | 状态/暂存/提交/历史/分支/标签/同步/AI 提交信息/AI 范围审查/只读 diff/丢弃清理 |
 | 13 | 命令、批注与外部集成 | P0 / P1 | `d13.palette_runtime` / `d13.palette_focus_restore` / `d13.annotations` / `d13.commands_registry` | `#` 引用、VS Code 打开与只读导入、快捷键改键 UI、开发工具状态细节 |
@@ -73,7 +73,7 @@
 | D02-01 | 内置 Monaco 离线可用（含回退） | 打开代码文件 → `#ide-editor` | 不联网加载 Monaco；Monaco 失败时回退 `#ide-text` textarea，仍可编辑/保存/置脏 | 加载失败不阻塞 IDE 其余部分；旧模型复用不重复读盘覆盖未保存内容 | `parity:d02.open_tab_model`、`parity:d02.edit_dirty` |
 | D02-02 | 多标签 / 未保存圆点 / 面包屑 | 点击树/快速打开；标签关闭/右键；`#ide-tabs` / `#ide-crumbs` | 标签标题、未保存圆点、面包屑路径一致；面包屑可显示符号层并打开符号选择 | 关闭当前激活右邻优先；隐藏/不存在的标签不残留；图片/PDF/文本走不同视图 | `parity:d02.open_tab_model`、`parity:d02.crumbs_symbol` |
 | D02-03 | 切标签恢复光标 / 选区 / 滚动 / 折叠 | 标签点击、`Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+PgUp/PgDn` | 每标签独立 `viewState`；切回恢复位置；关闭标签释放模型/缓存 | 2MB 截断文件禁止直接保存；图片标签禁止保存（提示）；跨分组同一文件复用模型不冲掉未保存改动 | `parity:d02.autosave_tab_restore` |
-| D02-04 | 左右分屏 | `Ctrl+\`；`ideSplitToggle`；`#ide-split-close` | 右栏独立标签/光标/滚动；关闭右栏最后一个标签自动合回左栏；右栏 PDF 随合栏关闭 | 编辑器未加载时拒绝分屏给提示；分屏再打开文件走正确分组 | `parity:d02.split_toggle`、`parity:d10.md_side_preview` |
+| D02-04 | 左右分屏 | `Ctrl+\`；`ideSplitToggle`；`#ide-split-close` | 右栏独立标签/光标/滚动；关闭右栏最后一个标签自动合回左栏；右栏 PDF 随合栏关闭；预览分屏合栏后状态回左栏 | 编辑器未加载时拒绝分屏给提示；分屏再打开文件走正确分组；侧边预览/浏览器预览不因合栏丢失状态 | `parity:d02.split_toggle`、`parity:d10.md_side_preview`、`parity:d10.md_split_collapse_restore`、`parity:d10.browser_side_split` |
 | D02-05 | 自动保存三档 | 设置 `#ide-autosave`：off / afterDelay / onFocusChange | 三档均保留现有语义；手动 `Ctrl+S` 始终有效；保存后清脏 | 2MB 截断不自动写回；保存冲突走三选一；定时器按文件清理 | `parity:d02.settings_options`；`manual`（延迟/失焦实际触发） |
 | D02-06 | UTF-8 / GBK 识别与写回 | 打开/保存文本文件；状态栏编码 | 打开时保留原编码；保存按原编码写回；不改换行语义 | 编码探测失败回退 UTF-8；二进制不走文本编辑器；非 UTF-8 在全局替换中跳过并计数 | `parity:d02.open_tab_model`（utf-8）；`manual` GBK roundtrip（后续 P1/P3 自动化） |
 | D02-07 | 空白字符五档 | 设置 `#ide-whitespace` | 五档（关闭 / 选区内 / 行尾 / 词之间 / 全部）选择保留并应用到 Monaco | 切换立即生效；不修改文件内容 | `parity:d02.settings_options`；`manual`（视觉渲染） |
@@ -148,12 +148,13 @@
 
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
-| D10-01 | Markdown 预览 | `Ctrl+Shift+V` / `#ide-md-btn` / 命令「Markdown 预览」 | 独立预览标签可切回源码；代码高亮 / Mermaid / 本地图 / 目录 / 锚点；编辑时防抖刷新 | 非 Markdown 禁用并说明原因；空文件/缺图/渲染失败降级不白屏；切别的文件收起旧预览 | `parity:d10.md_preview_render`；`ux:Markdown 文件启用 Markdown 预览` |
-| D10-02 | 在侧边预览 | 预览栏「在侧边预览」/ 命令 | 自动分屏并在另一分组打开预览标签；关闭右栏合回左栏；源文件不丢 | 非 Markdown 提示；分屏不可用时提示；预览关闭不关闭源标签 | `parity:d10.md_side_preview` |
-| D10-03 | 导出单文件 HTML | 预览栏「导出 HTML」/ `ideMdExportHtml` | 基于已渲染预览 DOM 内联 KaTeX/highlight CSS；沙箱图片转 data URL 后写 `<name>.html` 到同目录 | 空文件/导出失败 toast；写入失败不假装成功 | `parity:d10.md_export_html` |
-| D10-04 | 导出 PDF | 预览栏「导出 PDF」/ 命令 | 通过 `/api/ide/export_pdf` 生成到沙箱；显示进度/成功路径/大小 | Electron 打印依赖环境；失败给原因；空文件提示 | `parity:d10.export_pdf_electron` 跳过（人工/后续 Electron 自动化） |
-| D10-05 | 内置浏览器 WebContentsView 预览 | HTML 预览按钮 / 预览地址栏 / 静态与 dev server 反代 / computer_open | 按会话隔离；切文件收起旧预览；HTML 预览前自动保存；地址栏/前进后退/刷新/视口/选元素/console 采集与发送保持 | 非 Electron 环境明确降级提示（`ideBrowserApi()` 为空）；加载失败/超时/404 给可操作提示；不因切文件卡旧预览 | `parity:d10.browser_preview_fallback`；`parity:d10.browser_preview_electron` 跳过（需要 Electron 自动化） |
-| D10-06 | PDF / Word / PPT 转交阅读器 | 打开文件 / PDF 临时标签；`Reader.open` | PDF 默认可停靠 IDE 编辑区并有临时标签；⤢ 全屏；关闭/切代码标签还原布局；Word/PPT 段落流 | 阅读器脚本懒加载失败提示刷新；切代码标签收起；不损失编辑器标签状态 | `manual`（阅读器主链路不在本矩阵 8 任务内；P1 接管预览宿主时回归） |
+| D10-01 | Markdown 预览 | `Ctrl+Shift+V` / `#ide-md-btn` / 命令「Markdown 预览」 | 独立预览标签可切回源码；代码高亮 / Mermaid / 本地图 / 目录 / 锚点；编辑时防抖刷新；隐藏保留渲染状态与滚动位置；大文档先显示加载骨架；未保存显示 `● 未保存` 且预览直接使用编辑器当前内容（不写回源文件） | 非 Markdown 禁用并说明原因；空文件/缺图/渲染失败显示错误卡（重试 / 未保存提示）；切别的文件收起旧预览不丢状态 | `parity:d10.md_preview_render`、`parity:d10.md_state_restore`、`parity:d10.md_large_loading`、`parity:d10.md_unsaved_consistency`；`ux:Markdown 文件启用 Markdown 预览` |
+| D10-02 | 在侧边预览 | 预览栏「在侧边预览」/ 命令 | 自动分屏并在另一分组打开预览标签；关闭右栏合回左栏且预览状态/滚动恢复；源文件不丢 | 非 Markdown 提示；分屏不可用时提示；预览关闭不关闭源标签 | `parity:d10.md_side_preview`、`parity:d10.md_split_collapse_restore` |
+| D10-03 | 导出单文件 HTML | 预览栏「导出 HTML」/ 命令「导出当前 Markdown 为 HTML」 | 基于同一 Markdown 渲染函数与已渲染 DOM 内联 KaTeX/highlight CSS；沙箱图片转 data URL；任务条显示进度与成功位置（可打开/定位）；覆盖已有 `.html` 前确认 | 空文件提示；写入失败显示原因、日志与重试；取消覆盖不写盘；不修改源文件 | `parity:d10.md_export_html`、`parity:d10.export_html_task` |
+| D10-04 | 导出 PDF | 预览栏「导出 PDF」/ 命令 | 通过 `/api/ide/export_pdf` 生成到沙箱；任务条显示进度/成功路径与大小/失败重试；覆盖已有 `.pdf` 前确认 | 后端失败/超时给原因，可重试、可展开日志；空文件提示；取消覆盖不写盘 | `parity:d10.export_pdf_task`（真实 Edge 生成产物） |
+| D10-05 | 内置浏览器 WebContentsView 预览 | HTML 预览按钮 / `Ctrl+Alt+V` / 预览地址栏 / 静态与 dev server 反代 / computer_open | 统一宿主状态机：加载骨架/进度、原生视图就绪后显示、首帧超时提示；按会话隔离；不同文件各自保留浏览器标签，切文件收起不销毁、回来恢复原标签不重载；日志保留；关闭标签/会话重置清理 WebContentsView 与静态服务；地址栏/前进后退/刷新/视口/选元素/console 发送保持 | 非 Electron 环境明确降级；加载失败/超时/404 显示错误卡（重试 / 用默认应用打开 / 查看日志）；HTML 预览前保存失败/取消冲突则中止不展示旧页面；无页签/快速切换不卡旧页 | `parity:d10.browser_preview_fallback`、`parity:d10.browser_lifecycle`、`parity:d10.browser_state_restore`、`parity:d10.browser_error_actions`、`parity:d10.browser_timeout`、`parity:d10.browser_side_split`、`parity:d10.browser_close_cleanup`；`parity:d10.browser_preview_electron` 仅真实 Electron 渲染跳过（模拟桥接已覆盖逻辑） |
+| D10-06 | PDF / Word / PPT 转交阅读器 | 打开文件 / PDF 临时标签；`Reader.open` | PDF 默认可停靠 IDE 编辑区并有临时标签；⤢ 全屏；关闭/切代码标签还原布局；Word/PPT 段落流 | 阅读器脚本懒加载失败提示刷新；切代码标签收起；不损失编辑器标签状态 | `manual`（阅读器主链路不在本矩阵 8 任务内；LaTeX PDF 走同一浏览器静态预览宿主） |
+| D10-07 | 统一预览宿主与命令入口 | `GMIDE.preview`（`web/ide-preview.js`）；命令「重新加载当前预览」「关闭当前预览」；工具栏按钮只对适用文件出现 | 浏览器 / Markdown 共用状态卡、提示卡、导出任务条与动作事件模型；错误/导出动作可键盘聚焦；面板状态、日志、未保存标记与文件切换一致；会话切换/销毁清理监听与视图；快捷键 `Ctrl+Alt+V`（HTML 预览）与 `Ctrl+Shift+V`（Markdown 预览）同源 | 无预览打开/无可用重载时命令禁用并给原因；上下文按钮只对 HTML / Markdown 出现；覆盖确认取消安全；重复/快速切换以请求序号丢弃过期结果 | `parity:d10.preview_commands_context`、`ux:统一预览宿主脚本已接入且在 ide-core 之前加载`、`ux:预览错误三动作与导出任务动作已实现`、`ux:预览 / 导出命令与禁用原因、HTML 预览快捷键已注册` |
 
 ### D11 AI 协作与审阅
 
@@ -181,8 +182,8 @@
 
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
-| D13-01 | 命令面板与 MRU / 分组 | `Ctrl+Shift+P` / `F1`；输入 `>` 命令、无前缀文件、`@` 符号、`:` 行号 | 全部核心命令保留；快捷键显示与 `HK_DEFS` 同源（改键后同步）；空查询显示「最近使用 + 全部命令」/「最近打开 + 全部文件」；MRU 持久化；禁用项显示原因且不可执行；Esc 关闭并归还焦点到原控件；行高 ≥24px；ARIA combobox/listbox/live count | 禁用命令点击只提示不关闭面板/不执行；无匹配空态；命令执行后再打开面板焦点不被抢；文件索引未就绪自动刷新 | `parity:d13.palette_runtime`、`parity:d13.palette_focus_restore`、`ux:*` 多项 |
-| D13-02 | 快捷键注册表 | `?` 快捷键清单；设置逐项改键；分组 IDE/编辑器/输入框/全局 | 同组撞键拒绝、跨组允许并提示；用户自定义优先；`HK_DEFS` 是展示与判定唯一来源；快捷键单测保持通过 | 输入法组合中不触发；改键后 Monaco 动作解绑/重绑一致；不可改键项 fixed | `node scripts/hotkeys_test.js`；`ux:快捷键展示与 HK_DEFS 同源`；`manual` 改键 UI |
+| D13-01 | 命令面板与 MRU / 分组 | `Ctrl+Shift+P` / `F1`；输入 `>` 命令、无前缀文件、`@` 符号、`:` 行号 | 全部核心命令保留（含预览/导出新增命令）；快捷键显示与 `HK_DEFS` 同源；空查询显示「最近使用 + 全部命令」/「最近打开 + 全部文件」；MRU 持久化；禁用项显示原因且不可执行；Esc 关闭并归还焦点到原控件；行高 ≥24px；ARIA combobox/listbox/live count | 禁用命令点击只提示不关闭面板/不执行；无匹配空态；命令执行后再打开面板焦点不被抢；文件索引未就绪自动刷新；预览/导出无文件/无预览时禁用并说明原因 | `parity:d13.palette_runtime`、`parity:d13.palette_focus_restore`、`parity:d10.preview_commands_context`、`ux:*` 多项 |
+| D13-02 | 快捷键注册表 | `?` 快捷键清单；设置逐项改键；分组 IDE/编辑器/输入框/全局 | 同组撞键拒绝、跨组允许并提示；用户自定义优先；`HK_DEFS` 是展示与判定唯一来源；快捷键单测保持通过；`ed.htmlPreview`（`Ctrl+Alt+V`）与命令面板同源 | 输入法组合中不触发；改键后 Monaco 动作解绑/重绑一致；不可改键项 fixed；`hk-doc.js` 必须同步登记新规则 | `node scripts/hotkeys_test.js`；`ux:快捷键展示与 HK_DEFS 同源`、`ux:预览 / 导出命令与禁用原因、HTML 预览快捷键已注册`；`manual` 改键 UI |
 | D13-03 | 批注 | 活动栏批注；`Ctrl+Alt+M` / 命令「添加批注（选中行）」 | 行区间锚定 + quote 兜底；面板按当前文件加载/删除/跳转；共用 `/api/anno/*`；保存失败提示 | 无打开文件/无选区提示；删除确认；切换文件加载旧结果丢弃（`ideAnnoFile` 校验）；不污染其它文件 | `parity:d13.annotations` |
 | D13-04 | `#` 引用 | 聊天输入框 `#` 菜单：当前文件 / 选区 / 诊断 / Git diff | 插入引用对象与后端上下文解析保持既有语义；图片/PDF 不提供文本引用 | 无 IDE 文件时隐藏/提示；引用路径不存在时给出可读错误；不把未保存内容错误冒充实盘内容 | `manual`（P0 跳过：`d13.reference_and_vscode`） |
 | D13-05 | 开发工具状态 | 活动栏/命令「开发工具状态」、「显示开发工具」 | 展示本机工具可用性；刷新可强制；30s 缓存；失败可重试 | 不自动安装任何工具；缺工具显示提示 | `parity:d09.tools_panel` |
@@ -195,8 +196,7 @@
 | 跳过 ID | 内容 | 原因 | 后续补齐 |
 |---|---|---|---|
 | `d12.git_interactive` | Git 暂存→diff→AI 提交信息→提交 | 当前沙箱不是 Git 仓库；不能在用户资料库 `git init` | 建临时 git 夹具会话/目录，纳入 P2/P3 |
-| `d10.browser_preview_electron` | WebContentsView 内置浏览器预览 | 仅 Electron 主进程提供 | P1 预览宿主重写时用 Electron 自动化 + 人工清单 |
-| `d10.export_pdf_electron` | Markdown 导出 PDF | 依赖 Electron 打印/落盘 | P1 用 Electron 回放 + 产物断言 |
+| `d10.browser_preview_electron` | 真实 Electron WebContentsView 渲染（静态/反代/外部网页） | 仅 Electron 主进程提供；P1 已用模拟桥接覆盖生命周期/错误/重试/清理，并扩展主进程错误/404 日志/关闭全部接口 | 后续用 Electron 自动化和人工清单复核真实渲染 |
 | `d08.debug_session` | Node/Python 调试会话 start/step/stop | 会启动外部调试进程依赖本机工具 | P4 用受控小脚本 + 临时目录回归 |
 | `d09.build_chain` | gcc/clang 构建、LaTeX、格式化写盘 | 外部工具链差异、写盘/起进程 | P4 在固定工具链环境补自动/人工清单 |
 | `d08.commands_guard` | 调试命令 when 守卫 | 已由 `check_ide_ux.mjs` 覆盖 | 保持静态检查 |
@@ -221,13 +221,13 @@
 5. **错误与下一步**：失败提示必须说明原因并给出可执行下一步（重试/取消/设置/查看日志），不静默失败。
 6. **性能**：按键路径禁止同步 I/O/强制布局/等待网络；关键路径 p95 相对 P0 基线只降不升。
 
-## 5. P0 基线指标摘要
+## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：47/47 通过，0 失败，7 跳过；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
-- **性能（headless CDP 小样本 n<30，初始基线）**：`key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；longtask 8 次 / max 427ms（含测试自身初始化开销，仅作基线）。
-- **a11y 静态扫描**：可见控件 23；缺名称 0；小命中区 7（工作区标题 20px、面包屑 18px、缩放按钮 18px 等）。
-- **代码量**：10,079 行（M5 目标 4,780 / 硬门 4,821；P0 只冻结基线）。
-- **IDE-CI**：F = 1.00，IDE-CI = 100（C/K/S 未采集按 1.00 计，不虚报提升）；六维目标与公式定义见 `scripts/ide_metrics_baseline.json`。
+- **Parity**：P0 为 47/47 通过（7 跳过）；**P1 为 61/61 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
+- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P1 最新同口径为 35.0 / 1.9 / 23.1 / 21.0 / 14.3 / 17.7 / 3.2ms；longtask 6 次 / max 244ms（含测试自身开销，仅作趋势对照）。
+- **a11y 静态扫描**：可见控件 23；缺名称 0；小命中区 7（工作区标题 20px、面包屑 18px、缩放按钮 18px 等，P5 视觉收尾处理）。
+- **代码量**：P0 基线 10,079 行 → P1 **11,256 行**（预览宿主重写净增约 1,177 行；P2 门需 ≤8,300 行；M5 目标 4,780 / 硬门 4,821）。
+- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P1 报告 F=0.8212 / IDE-CI=121.77（R 相对 P0 基线下降，E 的回放墙钟波动较大、需 KLM/n≥8 校准，不把该数值当作 P1 舒适度提升结论）；C/K/S 仍未采集按 1.00 计；公式与目标见 `scripts/ide_metrics_baseline.json`。
 
 ## 6. 后续阶段回滚开关约定
 
@@ -235,7 +235,7 @@
 
 | 阶段 | 可替换块（独立开关粒度） | 开关 / 回滚点 | 说明 |
 |---|---|---|---|
-| P1 | 预览宿主（Markdown / HTML / 网页）、导出链路 | `gm.ide.flags.previewHost`（模块级，默认旧路径） | 关闭即恢复旧预览/导出；整阶段回滚 = revert P1 提交 |
+| P1（已完成） | 预览宿主（Markdown / HTML / 网页）、导出链路 | **回滚点 = revert P1 提交**（按方案一已删除旧实现，不保留双路径代码） | parity 61/61 通过后替换；如需回退整体恢复提交前版本；后续专项改动继续独立提交 |
 | P2 | ReviewCenter / DiffViewer、审阅事务 | `gm.ide.flags.reviewCenter` | 新审阅 UI 未过 parity 前保持旧入口 |
 | P3 | TreeView、SearchView、TabStrip/Split、PanelHost、工作区快照 v1 | `gm.ide.flags.treeView` / `searchView` / `tabs` / `panelHost` / `workspaceSnapshot` | 快照读取损坏自动回退默认布局并保留旧键只读迁移 |
 | P4 | 乐观打开、AI 补全异步取消、统一任务状态、命令中心收口 | `gm.ide.flags.optimisticOpen` / `aiCompletion` / `taskStatus` | 每块单独开关；AI 补全默认在模型未配置时零请求 |

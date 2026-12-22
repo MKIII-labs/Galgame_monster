@@ -256,6 +256,29 @@ export function copyEntry(sandbox: unknown, from: unknown, toDir: unknown, newNa
   }
   return { path: relPath(sandbox, target), renamed: basename(target) !== baseName };
 }
+/** 用系统默认应用打开沙箱内文件（预览失败时的兜底出口；仍受沙箱路径校验约束）。 */
+export function openDefaultEntry(sandbox: unknown, rel: unknown): void {
+  const raw = String(rel ?? "").trim();
+  if (!raw) throw new SandboxError("缺少路径");
+  const target = resolvePath(sandbox, raw);
+  if (!existsSync(target)) throw new SandboxError("路径不存在");
+  try {
+    if (process.platform === "win32") {
+      // 不传 windowsHide：Explorer 是 GUI 进程，继承隐藏标志后窗口不会出现。
+      spawn("explorer", [target], {
+        cwd: String(sandbox ?? ""), detached: true, stdio: "ignore",
+      }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("open", [target], { detached: true, stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [target], {
+        cwd: String(sandbox ?? ""), detached: true, stdio: "ignore",
+      }).unref();
+    }
+  } catch (e) {
+    throw new SandboxError("用默认应用打开失败：" + (e as Error).message);
+  }
+}
 /** 在系统文件管理器中定位文件 / 目录。 */
 export function revealEntry(sandbox: unknown, rel: unknown): void {
   const raw = String(rel ?? "").trim();

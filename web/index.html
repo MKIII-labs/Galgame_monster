@@ -819,6 +819,8 @@
             </div>
             <div id="ide-preview-view" class="ide-preview-view">
               <div id="ide-preview-empty" class="ide-preview-empty">在地址栏输入网址，或让 AI 用 computer_open 打开页面</div>
+              <!-- 统一预览状态卡：加载骨架 / 首帧超时 / 失败重试 / 默认应用 / 日志 -->
+              <div id="ide-preview-state" class="pv-state hidden" role="status" aria-live="polite"></div>
             </div>
             <div id="ide-preview-console" class="ide-preview-console hidden">
               <div class="ide-preview-console-head">
@@ -835,6 +837,7 @@
           <div id="ide-md" class="ide-md hidden">
             <div class="ide-md-head">
               <span class="ide-md-title">Markdown 预览</span>
+              <span id="ide-md-dirty" class="ide-md-dirty hidden" title="预览与导出使用当前编辑器中的未保存内容">● 未保存</span>
               <button id="ide-md-mode" class="ide-btn" type="button" title="在另一个分栏打开预览">在侧边预览</button>
               <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
               <button id="ide-md-html" class="ide-btn" type="button" title="导出为单文件 HTML">导出 HTML</button>
@@ -842,6 +845,7 @@
               <button id="ide-md-close" class="ico-btn" title="关闭">✕</button>
             </div>
             <div id="ide-md-toc" class="ide-md-toc hidden"></div>
+            <div id="ide-md-state" class="pv-state hidden" role="status" aria-live="polite"></div>
             <div id="ide-md-body" class="ide-md-body" tabindex="-1"></div>
           </div>
           <div id="ide-diff" class="ide-diff hidden">
@@ -1000,6 +1004,8 @@
         </div>
       </div>
 
+      <!-- 预览 / 导出任务条：进度、成功位置、失败重试 -->
+      <div id="ide-pv-task" class="pv-task hidden" role="status" aria-live="polite"></div>
       <!-- 信息浮层（从 VS Code 导入设置时展示） -->
       <div id="ide-info" class="ide-info hidden">
         <div class="ide-info-card">
@@ -3146,7 +3152,7 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点">
+        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
             <ul>
@@ -3155,6 +3161,7 @@
               <li><strong>命令面板与快速打开</strong>：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 打开命令面板、<kbd>Ctrl</kbd>+<kbd>P</kbd> 快速打开文件；无输入时按「最近使用 / 最近打开」分组置顶，结果行显示快捷键与分组；快捷键直接读取设置 →「快捷键」里的当前绑定，改键后自动更新。当前不可执行的命令（如未打开文件时的保存 / 格式化、未启动调试时的单步）会标出原因，执行时只提示不误触发。<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭，关闭后焦点回到打开前的位置；操作失败提示若可重试会带「重试」按钮。</li>
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
+              <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 打开预览标签，支持侧边预览、目录、导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>要连续看 / 改一个项目时切 IDE；只是临时让 AI 改一下文件，用 Solo 的变更审阅就够了。</p>
           </div>
@@ -4182,6 +4189,7 @@
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
 <script defer src="/static/ide-diff.js"></script>
+<script defer src="/static/ide-preview.js"></script>
 <script defer src="/static/ide-core.js"></script>
 <script defer src="/static/ide-palette.js"></script>
 <script defer src="/static/ide-term.js"></script>

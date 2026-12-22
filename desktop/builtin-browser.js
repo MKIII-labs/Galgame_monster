@@ -239,6 +239,7 @@ function createBuiltinBrowser(opts) {
         title: t.title,
         loading: t.loading,
         active: t.id === activeId,
+        error: t.error || null,
       })),
     };
   }
@@ -292,6 +293,29 @@ function createBuiltinBrowser(opts) {
         kind: type === 'error' ? 'error' : 'warn',
         text: text.slice(0, 1000),
         url: frame ? String(frame.url || '') : '',
+        time: Date.now(),
+      });
+      return;
+    }
+    if (method === 'Network.responseReceived') {
+      const r = p.response || {};
+      const status = Number(r.status) || 0;
+      if (status >= 400) {
+        addLog(tab, {
+          kind: 'error',
+          text: `HTTP ${status} ${String(r.url || '')}`.trim().slice(0, 1000),
+          url: String(r.url || ''),
+          time: Date.now(),
+        });
+      }
+      return;
+    }
+    if (method === 'Network.loadingFailed') {
+      if (p.canceled) return;
+      addLog(tab, {
+        kind: 'error',
+        text: `资源加载失败：${String(p.errorText || '未知错误')}`.slice(0, 1000),
+        url: tab.url,
         time: Date.now(),
       });
       return;
@@ -416,7 +440,7 @@ function createBuiltinBrowser(opts) {
     const tab = {
       id, view, url: String(url || 'about:blank'), title: '',
       loading: true, debugged: false, events: [], seq: 0, waiters: new Set(),
-      picking: false, logs: [],
+      picking: false, logs: [], error: null,
     };
     tabs.push(tab);
     win.contentView.addChildView(view);
@@ -426,7 +450,7 @@ function createBuiltinBrowser(opts) {
     // 控制台与元素选择依赖 CDP 事件：建标签时就附加 debugger，页面加载早期也能采到
     try {
       attachDebugger(tab);
-      for (const domain of ['Runtime', 'Log']) {
+      for (const domain of ['Runtime', 'Log', 'Network']) {
         sendCommand(tab, domain + '.enable', {}).catch(() => {});
       }
     } catch (e) {
@@ -434,11 +458,12 @@ function createBuiltinBrowser(opts) {
     }
     wc.on('did-start-loading', () => {
       tab.loading = true;
+      tab.error = null;
       if (tab.picking) tab.picking = false;
       sendState();
     });
     wc.on('did-stop-loading', () => { tab.loading = false; sendState(); });
-    wc.on('did-navigate', (_e, u) => { tab.url = String(u || tab.url); sendState(); });
+    wc.on('did-navigate', (_e, u) => { tab.url = String(u || tab.url); tab.error = null; sendState(); });
     wc.on('did-navigate-in-page', (_e, u, isMain) => {
       if (isMain) { tab.url = String(u || tab.url); sendState(); }
     });
@@ -448,8 +473,16 @@ function createBuiltinBrowser(opts) {
     });
     wc.on('did-fail-load', (_e, code, desc, u, isMain) => {
       if (!isMain || code === -3) return;             // -3 = 主动取消，不算失败
+      tab.loading = false;
+      tab.error = { code, desc: String(desc || ''), url: String(u || tab.url) };
       tab.title = `加载失败：${desc || code}`;
       tab.url = String(u || tab.url);
+      addLog(tab, {
+        kind: 'error',
+        text: `页面加载失败：${desc || code}${u ? ' — ' + u : ''}`,
+        url: String(u || tab.url),
+        time: Date.now(),
+      });
       sendState();
     });
     // target=_blank / window.open：新链接在同一个内置浏览器里开新标签，不弹系统窗口
@@ -772,6 +805,11 @@ function createBuiltinBrowser(opts) {
       if (!tab) return;
       tab.logs = [];
       sendState();
+    });
+    ipcMain.on('browser:close-all', () => {
+      for (const tab of tabs.slice()) {
+        try { closeTab(tab.id); } catch (e) { /* ignore */ }
+      }
     });
     ipcMain.handle('browser:state', () => state());
   }

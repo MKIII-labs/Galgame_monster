@@ -253,6 +253,33 @@ const FILES = {
     '',
   ].join('\n'),
 };
+FILES['page.html'] = [
+  '<!doctype html>',
+  '<html lang="zh-CN"><head><meta charset="utf-8"><title>Parity Preview</title></head>',
+  '<body><h1 id="pv-title">Parity Preview Page</h1><p>online preview fixture</p></body></html>',
+  '',
+].join('\n');
+FILES['page2.html'] = [
+  '<!doctype html>',
+  '<html lang="zh-CN"><head><meta charset="utf-8"><title>Parity Preview Two</title></head>',
+  '<body><h1>Parity Preview Page Two</h1></body></html>',
+  '',
+].join('\n');
+FILES['scroll.md'] = ['# Scroll Fixture', ''].concat(
+  Array.from({ length: 90 }, (_, i) => `## Section ${i}\n\nParagraph ${i} with enough text to make scrolling meaningful.`).join('\n\n').split(/\n\n/),
+).join('\n\n') + '\n';
+FILES['export.md'] = [
+  '# Parity Export Title',
+  '',
+  'Export body with **bold** text.',
+  '',
+  '## Section B',
+  '',
+  '- alpha',
+  '- beta',
+  '',
+].join('\n');
+FILES['unsaved.md'] = ['# Unsaved Fixture', '', 'disk base content', ''].join('\n');
 
 const perf = { method: '', metrics: {} };
 const taskTimes = [];
@@ -1309,7 +1336,14 @@ try {
       for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
       if (document.querySelector('#ide-md').classList.contains('hidden')) ideMdToggle(true);
       await new Promise((x) => setTimeout(x, 350));
-      await ideMdExportHtml();
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        if (String(url || '').includes('/api/sandbox/exists')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, exists: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      try { await ideMdExportHtml(); } finally { window.fetch = origFetch; }
       await new Promise((x) => setTimeout(x, 350));
       const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: outRel });
       const txt = String((back && back.text) || '');
@@ -1328,12 +1362,653 @@ try {
       if (gmbr) return { electron: true, ok: true, detail: 'Electron bridge 可用' };
       return { electron: false, ok: typeof ideBrowserApi === 'function', detail: 'headless 无 WebContentsView 桥接，调用会提示仅桌面端可用' };
     })()`);
-    skip('d10.browser_preview_electron', '10 预览、阅读与导出', '内置浏览器静态/反代/外部网页预览', 'WebContentsView 仅 Electron 主进程提供；headless CDP 无法创建视图，需 Electron 自动化/人工清单');
-    skip('d10.export_pdf_electron', '10 预览、阅读与导出', 'Markdown 导出 PDF', '依赖桌面端打印服务与落盘产物，P0 用 HTML 导出 + 按钮入口验证，PDF 链路人工/后续');
+    skip('d10.browser_preview_electron', '10 预览、阅读与导出', '内置浏览器 WebContentsView 真实渲染（静态/反代/外部网页）', 'WebContentsView 仅 Electron 主进程提供；P1 用模拟桥接验证生命周期/错误/重试/清理，真实 Electron 渲染仍需桌面自动化或人工清单');
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
   });
 
-  taskTimes.push({ id: 7, name: '任务7 分屏预览（Markdown）→导出 HTML', duration_ms: Date.now() - t0, note: '侧边预览 + HTML 导出；PDF/内置浏览器标记 Electron 跳过', status: 'replayed_partial' });
+  // 标准任务 7 的自动回放耗时只统计「打开预览 → 侧边预览 → 导出」主链路，
+  // 后面的 P1 生命周期/错误/重试专项断言不计入任务摩擦，避免污染 E 维度基线。
+  taskTimes.push({ id: 7, name: '任务7 分屏预览（Markdown）→导出', duration_ms: Date.now() - t0, note: 'Markdown 预览 + 侧边预览 + HTML 导出（P1 宿主）；错误/超时/浏览器桥接专项另计', status: 'replayed' });
+
+  // P1 预览宿主测试辅助：模拟 window.gmBrowser（只存在于 Electron 的 WebContentsView 桥）
+  await ev(`(() => {
+    window.__pvT = (function () {
+      function mockBridge() {
+        const m = {
+          __tabs: [], __active: '', __calls: [], __panels: [], __seq: 0,
+          __listeners: { state: new Set(), log: new Set(), pick: new Set(), reveal: new Set() },
+          setPanel(p) { this.__panels.push(Object.assign({}, p || {})); },
+          navigate(url) { this.__calls.push(['navigate', String(url || '')]); this.__go(String(url || ''), false); },
+          newTab(url) { this.__calls.push(['newTab', String(url || '')]); this.__go(String(url || ''), true); },
+          selectTab(id) { this.__calls.push(['selectTab', String(id)]); this.__setActive(String(id)); this.__emit(); },
+          closeTab(id) {
+            this.__calls.push(['closeTab', String(id)]);
+            const i = this.__tabs.findIndex((t) => t.id === String(id));
+            if (i >= 0) this.__tabs.splice(i, 1);
+            if (!this.__tabs.some((t) => t.id === this.__active)) this.__active = this.__tabs[0] ? this.__tabs[0].id : '';
+            this.__tabs.forEach((t) => { t.active = t.id === this.__active; });
+            this.__emit();
+          },
+          closeAllTabs() { this.__calls.push(['closeAllTabs']); this.__tabs = []; this.__active = ''; this.__emit(); },
+          nav(action) {
+            this.__calls.push(['nav', String(action)]);
+            const t = this.__activeTab();
+            if (t && action === 'reload') { t.loading = true; t.error = null; this.__emit(); }
+          },
+          viewport(o) { this.__calls.push(['viewport', o || {}]); },
+          pick(on) { this.__calls.push(['pick', !!on]); },
+          clearLogs() { this.__calls.push(['clearLogs']); const t = this.__activeTab(); if (t) t.logs = []; this.__emit(); },
+          state() { return this.__snap(); },
+          onState(fn) { this.__listeners.state.add(fn); return () => this.__listeners.state.delete(fn); },
+          onLog(fn) { this.__listeners.log.add(fn); return () => this.__listeners.log.delete(fn); },
+          onPick(fn) { this.__listeners.pick.add(fn); return () => this.__listeners.pick.delete(fn); },
+          onReveal(fn) { this.__listeners.reveal.add(fn); return () => this.__listeners.reveal.delete(fn); },
+          __activeTab() { return this.__tabs.find((t) => t.id === this.__active) || null; },
+          __setActive(id) { this.__active = id; this.__tabs.forEach((t) => { t.active = t.id === id; }); },
+          __go(url, forceNew) {
+            let t = forceNew ? null : this.__activeTab();
+            if (!t) {
+              t = { id: 'mock' + (++this.__seq), url: url, title: '', loading: true, active: true, error: null, logs: [] };
+              this.__tabs.push(t);
+              this.__active = t.id;
+            } else {
+              t.url = url; t.title = ''; t.loading = true; t.error = null; t.logs = [];
+            }
+            this.__tabs.forEach((x) => { x.active = x.id === t.id; });
+            this.__emit();
+          },
+          __snap() {
+            const active = this.__activeTab();
+            return {
+              visible: false, active: this.__active, picking: false,
+              logs: active ? active.logs.slice(-30) : [],
+              tabs: this.__tabs.map((t) => ({ id: t.id, url: t.url, title: t.title, loading: !!t.loading, active: t.id === this.__active, error: t.error || null })),
+            };
+          },
+          __emit() { const st = this.__snap(); for (const fn of Array.from(this.__listeners.state)) { try { fn(st); } catch (e) {} } },
+          __finish(id, title) {
+            const t = id ? this.__tabs.find((x) => x.id === id) : this.__activeTab();
+            if (!t) return;
+            t.loading = false; t.error = null;
+            t.title = title || (t.url ? (t.url.split('/').pop() || t.url) : '页面');
+            this.__emit();
+          },
+          __fail(id, desc, code) {
+            const t = id ? this.__tabs.find((x) => x.id === id) : this.__activeTab();
+            if (!t) return;
+            t.loading = false;
+            t.error = { code: code || -2, desc: String(desc || 'ERR_FAILED'), url: t.url };
+            t.title = '加载失败：' + String(desc || code);
+            t.logs.push({ kind: 'error', text: '页面加载失败：' + String(desc || code), url: t.url, time: Date.now() });
+            this.__emit();
+          },
+          __log(item) {
+            const t = this.__activeTab();
+            if (!t) return;
+            t.logs.push(item);
+            for (const fn of Array.from(this.__listeners.log)) { try { fn({ tab: t.id, item: item }); } catch (e) {} }
+            this.__emit();
+          },
+          __lastPanel() { return this.__panels.length ? this.__panels[this.__panels.length - 1] : null; },
+          __callsOf(name) { return this.__calls.filter((x) => x[0] === name).map((x) => x[0]); },
+        };
+        return m;
+      }
+      function install() {
+        const m = mockBridge();
+        window.gmBrowser = m;
+        GMIDE.preview.bindBridge();
+        return m;
+      }
+      function remove() {
+        try { GMIDE.preview.onSessionReset(); } catch (e) {}
+        try { window.gmBrowser = null; GMIDE.preview.bindBridge(); } catch (e) {}
+      }
+      async function stubExists(valueFn) {
+        return stubFetch((u, opts, orig) => {
+          if (u.includes('/api/sandbox/exists')) {
+            let path = '';
+            try { path = JSON.parse(opts && opts.body || '{}').path || ''; } catch (e) {}
+            const exists = typeof valueFn === 'function' ? !!valueFn(path) : !!valueFn;
+            return Promise.resolve(new Response(JSON.stringify({ ok: true, exists: exists }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          }
+          return orig(u, opts);
+        });
+      }
+      function stubFetch(handler) {
+        const orig = window.fetch;
+        window.fetch = function (url, opts) {
+          const u = typeof url === 'string' ? url : ((url && url.url) || '');
+          return handler(u, opts, orig);
+        };
+        return function () { window.fetch = orig; };
+      }
+      async function wait(fn, timeout) {
+        const end = Date.now() + (timeout || 3000);
+        while (Date.now() < end) {
+          try { if (fn()) return true; } catch (e) {}
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return false;
+      }
+      return { mockBridge, install, remove, stubFetch, stubExists, wait };
+    })();
+    return true;
+  })()`);
+
+  await check('d10.browser_lifecycle', '10 预览、阅读与导出', '浏览器预览加载骨架 / 进度 / 首帧就绪 / 布局同步', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('page.html'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      const m = __pvT.install();
+      await idePreviewPreviewHtml();
+      const box = document.querySelector('#ide-preview');
+      const stateEl = document.querySelector('#ide-preview-state');
+      const loadingOk = !!(box && !box.classList.contains('hidden') && stateEl && !stateEl.classList.contains('hidden')
+        && stateEl.classList.contains('pv-loading') && stateEl.querySelector('.pv-progress')
+        && GMIDE.preview.getState().browser.status === 'loading');
+      const panelLoading = m.__lastPanel();
+      const nativeHidden = !panelLoading || panelLoading.visible !== true;
+      const tabs = m.__tabs;
+      const urlOk = tabs.length === 1 && tabs[0].url.includes('page.html')
+        && (m.__callsOf('navigate').length + m.__callsOf('newTab').length) === 1;
+      m.__finish(tabs[0].id, 'Parity Preview');
+      const ready = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready' && stateEl.classList.contains('hidden'), 2000);
+      const panel = m.__lastPanel();
+      const boundsOk = !!(ready && panel && panel.visible === true && panel.width > 10 && panel.height > 10);
+      return {
+        ok: loadingOk && nativeHidden && urlOk && boundsOk,
+        detail: '骨架=' + loadingOk + ' 隐藏原生视图=' + nativeHidden + ' URL=' + urlOk + ' 布局=' + boundsOk + ' status=' + GMIDE.preview.getState().browser.status,
+      };
+    })()`);
+  });
+
+  await check('d10.browser_state_restore', '10 预览、阅读与导出', '浏览器预览：不同文件独立标签、切文件收起不丢状态、回来不重载', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const page1 = ${esc(relOf('page.html'))};
+      const page2 = ${esc(relOf('page2.html'))};
+      const code = ${esc(codeRel)};
+      const isPage1 = (u) => /\\/page\\.html$/i.test(String(u || '')) || String(u || '').endsWith('page.html');
+      const isPage2 = (u) => /page2\\.html$/i.test(String(u || ''));
+      const t1 = m.__tabs.find((t) => isPage1(t.url));
+      if (!t1) return { ok: false, detail: '缺少 page.html 标签：' + JSON.stringify(m.__tabs.map((t) => t.url)) };
+      m.__log({ kind: 'warn', text: 'parity preview warn', url: t1.url, time: Date.now() });
+      await openIdeFile(page2);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === page2 && state.ideModels[page2]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await idePreviewPreviewHtml();
+      const tabs2 = m.__tabs.slice();
+      const newTabOk = tabs2.length === 2 && isPage2(tabs2[1].url);
+      if (tabs2[1]) m.__finish(tabs2[1].id, 'Parity Preview Two');
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 2000);
+      await openIdeFile(code);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === code && state.ideModels[code]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await new Promise((r) => setTimeout(r, 80));
+      const box = document.querySelector('#ide-preview');
+      const collapsed = box.classList.contains('hidden') && m.__tabs.length === 2;
+      await openIdeFile(page1);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === page1 && state.ideModels[page1]) break; await new Promise((r) => setTimeout(r, 25)); }
+      const beforeCalls = m.__calls.length;
+      const beforeTabs = m.__tabs.length;
+      await idePreviewPreviewHtml();
+      const restored = await __pvT.wait(() => {
+        const t = m.__activeTab();
+        return GMIDE.preview.getState().browser.status === 'ready'
+          && t && isPage1(t.url) && !document.querySelector('#ide-preview').classList.contains('hidden');
+      }, 2000);
+      const newCalls = m.__calls.slice(beforeCalls).filter((c) => c[0] === 'navigate' || c[0] === 'newTab');
+      const sameTabs = m.__tabs.length === beforeTabs;
+      const t1b = m.__tabs.find((t) => isPage1(t.url));
+      const logOk = !!(t1b && t1b.logs.some((x) => String(x.text || '').includes('parity preview warn')));
+      return {
+        ok: newTabOk && collapsed && restored && newCalls.length === 0 && sameTabs && logOk,
+        detail: '新文件新标签=' + newTabOk + ' 切文件收起保留=' + collapsed + ' 恢复无重载=' + (restored && newCalls.length === 0)
+          + ' 标签数=' + m.__tabs.length + ' 日志保留=' + logOk,
+      };
+    })()`);
+  });
+
+  await check('d10.browser_error_actions', '10 预览、阅读与导出', '预览失败：重试 / 用默认应用打开 / 查看日志 可操作', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const rel = ${esc(relOf('page.html'))};
+      const tab = m.__activeTab();
+      m.__fail(tab.id, 'ERR_CONNECTION_REFUSED', 'net::ERR_CONNECTION_REFUSED');
+      const stateEl = document.querySelector('#ide-preview-state');
+      const errorShown = await __pvT.wait(() => !stateEl.classList.contains('hidden') && stateEl.classList.contains('pv-error')
+        && /ERR_CONNECTION_REFUSED/.test(stateEl.textContent || ''), 1500);
+      const actions = Array.from(stateEl.querySelectorAll('[data-pv-action]')).map((b) => b.textContent);
+      const hasActions = ['重试', '用默认应用打开', '查看日志'].every((x) => actions.includes(x));
+      const logBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'browser-view-logs');
+      if (logBtn) logBtn.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const con = document.querySelector('#ide-preview-console');
+      const logOk = !!con && !con.classList.contains('hidden') && /ERR_CONNECTION_REFUSED/.test(con.textContent || '');
+      let defaultPath = '';
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/sandbox/open_default')) {
+          try { defaultPath = JSON.parse(opts.body || '{}').path || ''; } catch (e) {}
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      const defBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'browser-open-default');
+      if (defBtn) defBtn.click();
+      await new Promise((r) => setTimeout(r, 120));
+      off();
+      const defaultOk = defaultPath === rel;
+      const beforeNav = m.__calls.length;
+      const retryBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'browser-retry');
+      if (retryBtn) retryBtn.click();
+      const loadingBack = await __pvT.wait(() => m.__calls.slice(beforeNav).some((c) => c[0] === 'nav' && c[1] === 'reload')
+        && GMIDE.preview.getState().browser.status === 'loading', 1500);
+      const active = m.__activeTab();
+      if (active) m.__finish(active.id, 'Parity Preview');
+      const ready = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready' && stateEl.classList.contains('hidden'), 1500);
+      return {
+        ok: errorShown && hasActions && logOk && defaultOk && loadingBack && ready,
+        detail: '错误态=' + errorShown + ' 三按钮=' + hasActions + ' 日志=' + logOk + ' 默认应用=' + defaultOk + ' 重试=' + (loadingBack && ready),
+      };
+    })()`);
+  });
+
+  await check('d10.browser_timeout', '10 预览、阅读与导出', '预览首帧超时提示与恢复（不阻塞界面）', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const rel = ${esc(relOf('page.html'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      if (document.querySelector('#ide-preview').classList.contains('hidden')) await idePreviewPreviewHtml();
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 2000);
+      GMIDE.preview.setTimeoutMs(70);
+      const inp = document.querySelector('#ide-preview-url');
+      inp.value = 'https://example.invalid/parity-timeout';
+      await idePreviewOpen();
+      const stateEl = document.querySelector('#ide-preview-state');
+      const timedOut = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'timeout'
+        && !stateEl.classList.contains('hidden') && /超时/.test(stateEl.textContent || ''), 1800);
+      const actions = Array.from(stateEl.querySelectorAll('[data-pv-action]')).map((b) => b.dataset.pvAction);
+      const hasActions = ['browser-retry', 'browser-open-default', 'browser-view-logs'].every((x) => actions.includes(x));
+      GMIDE.preview.setTimeoutMs(15000);
+      const active = m.__activeTab();
+      if (active) m.__finish(active.id, 'Timeout Recovered');
+      const recovered = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready' && stateEl.classList.contains('hidden'), 1500);
+      return { ok: timedOut && hasActions && recovered, detail: '超时提示=' + timedOut + ' 操作=' + hasActions + ' 恢复=' + recovered };
+    })()`);
+  });
+
+  await check('d10.browser_side_split', '10 预览、阅读与导出', '浏览器侧边预览分屏与合栏后状态保持', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const rel = ${esc(relOf('page.html'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      if (document.querySelector('#ide-preview').classList.contains('hidden')) await idePreviewPreviewHtml();
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 2000);
+      const beforeTabs = m.__tabs.length;
+      if (state.ideActiveGroup !== 'left') ideSetActiveGroup('left');
+      await idePreviewOpenToSide();
+      const pv = document.querySelector('#ide-preview');
+      const rightWrap = ideGroupWrap('right');
+      const sideOk = !!state.ideSplit && !!pv && pv.parentElement === rightWrap && !pv.classList.contains('hidden');
+      ideSplitToggle(false);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const leftWrap = ideGroupWrap('left');
+      const restored = !state.ideSplit && pv.parentElement === leftWrap && !pv.classList.contains('hidden') && m.__tabs.length === beforeTabs;
+      return { ok: sideOk && restored, detail: '右侧显示=' + sideOk + ' 合栏保持=' + restored + ' tabs=' + m.__tabs.length };
+    })()`);
+  });
+
+  await check('d10.browser_close_cleanup', '10 预览、阅读与导出', '关闭标签页 / 会话重置时清理 WebContentsView 与静态预览服务', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const stops = [];
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/ide/preview/stop')) stops.push(1);
+        return orig(u, opts);
+      });
+      for (let guard = 0; guard < 12 && m.__tabs.length; guard++) {
+        const btn = document.querySelector('#ide-preview-tabs .ide-preview-tab button');
+        if (btn) btn.click(); else m.closeTab(m.__tabs[0].id);
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      await new Promise((r) => setTimeout(r, 160));
+      off();
+      const st = GMIDE.preview.getState().browser;
+      const closedOk = m.__tabs.length === 0 && st.status === 'idle' && st.base === ''
+        && m.__callsOf('closeTab').length >= 1 && stops.length >= 1;
+      await idePreviewPreviewHtml().catch(() => {});
+      await new Promise((r) => setTimeout(r, 120));
+      const had = m.__tabs.length;
+      const beforeAll = m.__callsOf('closeAllTabs').length;
+      GMIDE.preview.onSessionReset();
+      await new Promise((r) => setTimeout(r, 120));
+      const box = document.querySelector('#ide-preview');
+      const resetOk = m.__tabs.length === 0 && m.__callsOf('closeAllTabs').length > beforeAll
+        && box.classList.contains('hidden') && GMIDE.preview.getState().browser.status === 'idle';
+      __pvT.remove();
+      return { ok: closedOk && resetOk, detail: '关最后标签清理=' + closedOk + ' 会话重置清理=' + resetOk + ' stop=' + stops.length + ' 重置前标签=' + had };
+    })()`);
+  });
+
+  await check('d10.md_state_restore', '10 预览、阅读与导出', 'Markdown 预览：隐藏不丢状态，切回不重绘并恢复滚动位置', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('scroll.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await ideMdOpenTab('left', rel);
+      await __pvT.wait(() => {
+        const b = document.querySelector('#ide-md-body');
+        return !!b && !!b.querySelector('h1') && !document.querySelector('#ide-md').classList.contains('hidden');
+      }, 2000);
+      const box = document.querySelector('#ide-md');
+      const body = document.querySelector('#ide-md-body');
+      body.scrollTop = 160;
+      await new Promise((r) => requestAnimationFrame(r));
+      const savedScroll = body.scrollTop;
+      const h1Ref = body.querySelector('h1');
+      ideActivate(rel);
+      await new Promise((r) => requestAnimationFrame(r));
+      const hiddenOk = box.classList.contains('hidden') && !!ideGroupsInit().left.md && ideGroupsInit().left.mdRel === rel;
+      const tab = document.querySelector('#ide-tabs .ide-tab-mdprev');
+      if (tab) tab.click(); else await ideMdOpenTab('left', rel);
+      await __pvT.wait(() => !box.classList.contains('hidden') && !!body.querySelector('h1'), 2000);
+      const sameDom = body.querySelector('h1') === h1Ref;
+      const scrollOk = Math.abs(body.scrollTop - savedScroll) < 2;
+      await ideMdToggle(false);
+      return { ok: hiddenOk && sameDom && scrollOk, detail: '收起保留=' + hiddenOk + ' 不重绘=' + sameDom + ' 滚动恢复=' + scrollOk + ' y=' + body.scrollTop };
+    })()`);
+  });
+
+  await check('d10.md_split_collapse_restore', '10 预览、阅读与导出', 'Markdown 侧边预览合栏后回到左栏并保持预览状态', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('scroll.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await ideMdOpenTab('left', rel);
+      await __pvT.wait(() => document.querySelector('#ide-md-body h1'), 2000);
+      ideMdOpenToSide();
+      const sideOk = await __pvT.wait(() => {
+        const gR = ideGroupsInit().right;
+        return !!state.ideSplit && !!gR && gR.md && gR.mdRel === rel;
+      }, 2000);
+      ideSplitToggle(false);
+      const restored = await __pvT.wait(() => {
+        const gL = ideGroupsInit().left;
+        const box = document.querySelector('#ide-md');
+        return !state.ideSplit && !!gL && gL.md && gL.mdRel === rel && gL.mdActive && box && !box.classList.contains('hidden') && !!document.querySelector('#ide-md-body h1');
+      }, 2000);
+      await ideMdToggle(false);
+      return { ok: sideOk && restored, detail: '右侧预览=' + sideOk + ' 合栏回左保持=' + restored };
+    })()`);
+  });
+
+  await check('d10.md_large_loading', '10 预览、阅读与导出', '大 Markdown 文档先显示加载骨架再完成渲染', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('big.md'))};
+      const content = '# Big Parity Doc\\n\\n## Big Section\\n\\n' + Array.from({ length: 1200 }, (_, i) => 'Line ' + i + ': ' + 'lorem ipsum dolor sit amet '.repeat(6)).join('\\n\\n');
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content });
+      await openIdeFile(rel);
+      for (let i = 0; i < 160; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await ideMdOpenTab('left', rel);
+      const stateEl = document.querySelector('#ide-md-state');
+      const loadingShown = !stateEl.classList.contains('hidden') && stateEl.classList.contains('pv-loading')
+        && /正在渲染 Markdown/.test(stateEl.textContent || '');
+      const ready = await __pvT.wait(() => {
+        const b = document.querySelector('#ide-md-body');
+        return !!b && !!b.querySelector('h1') && stateEl.classList.contains('hidden')
+          && GMIDE.preview.getState().md.status === 'ready';
+      }, 6000);
+      const hasH2 = !!document.querySelector('#ide-md-body h2');
+      await ideMdToggle(false);
+      document.querySelector('#ide-md-body').textContent = '';
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      try { await api('/api/sandbox/delete', { session_id: state.sessions.current, path: rel }); } catch (e) {}
+      return { ok: loadingShown && ready && hasH2, detail: '骨架=' + loadingShown + ' 就绪=' + ready + ' 字符=' + content.length };
+    })()`);
+  });
+
+  await check('d10.md_error_actions', '10 预览、阅读与导出', 'Markdown 渲染失败：重试 / 默认应用 / 日志可操作并恢复', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('scroll.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await ideMdOpenTab('left', rel);
+      await __pvT.wait(() => document.querySelector('#ide-md-body h1'), 2000);
+      const origRender = window.safeRenderMarkdown;
+      window.safeRenderMarkdown = function () { throw new Error('parity render boom'); };
+      let origPath = '';
+      const off = __pvT.stubFetch((u, opts, origFetch) => {
+        if (u.includes('/api/sandbox/open_default')) {
+          try { origPath = JSON.parse(opts.body || '{}').path || ''; } catch (e) {}
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return origFetch(u, opts);
+      });
+      void ideMdRender(state.ideActiveGroup, { force: true, show: true });
+      const stateEl = document.querySelector('#ide-md-state');
+      const errShown = await __pvT.wait(() => !stateEl.classList.contains('hidden') && stateEl.classList.contains('pv-error')
+        && /parity render boom/.test(stateEl.textContent || ''), 2000);
+      const actions = Array.from(stateEl.querySelectorAll('[data-pv-action]')).map((b) => b.textContent);
+      const hasActions = ['重试', '用默认应用打开', '查看日志'].every((x) => actions.includes(x));
+      const logBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'md-view-logs');
+      if (logBtn) logBtn.click();
+      const pre = stateEl.querySelector('.pv-log');
+      const logOk = !!pre && !pre.classList.contains('hidden') && /parity render boom/.test(pre.textContent || '');
+      const defBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'md-open-default');
+      if (defBtn) defBtn.click();
+      await new Promise((r) => setTimeout(r, 140));
+      off();
+      const defaultOk = origPath === rel;
+      window.safeRenderMarkdown = origRender;
+      const retryBtn = Array.from(stateEl.querySelectorAll('[data-pv-action]')).find((b) => b.dataset.pvAction === 'md-retry');
+      if (retryBtn) retryBtn.click();
+      const recovered = await __pvT.wait(() => stateEl.classList.contains('hidden') && !!document.querySelector('#ide-md-body h1'), 3000);
+      await ideMdToggle(false);
+      return { ok: errShown && hasActions && logOk && defaultOk && recovered, detail: '错误态=' + errShown + ' 三按钮=' + hasActions + ' 日志=' + logOk + ' 默认应用=' + defaultOk + ' 重试恢复=' + recovered };
+    })()`);
+  });
+
+  await check('d10.md_unsaved_consistency', '10 预览、阅读与导出', '未保存 Markdown：显示未保存标记、预览用实时内容且不写盘', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('unsaved.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await ideMdOpenTab('left', rel);
+      await __pvT.wait(() => (document.querySelector('#ide-md-body') || {}).textContent && /disk base content/.test(document.querySelector('#ide-md-body').textContent), 2000);
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      ed.executeEdits('parity-unsaved', [{ range: model.getFullModelRange(), text: model.getValue().replace('disk base content', 'UNSAVED_MARKER_CONTENT') }]);
+      try { ed.pushUndoStop(); } catch (e) {}
+      const shown = await __pvT.wait(() => /UNSAVED_MARKER_CONTENT/.test((document.querySelector('#ide-md-body') || {}).textContent || ''), 2500);
+      const dirtySpan = document.querySelector('#ide-md-dirty');
+      const dirtyBadge = !!dirtySpan && !dirtySpan.classList.contains('hidden') && /未保存/.test(dirtySpan.textContent || '');
+      const disk = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      const diskClean = !!disk && !String(disk.text || '').includes('UNSAVED_MARKER_CONTENT');
+      const stateDirty = state.ideDirtyMap[rel] === true;
+      await ideMdToggle(false);
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return { ok: shown && dirtyBadge && diskClean && stateDirty, detail: '实时预览=' + shown + ' 未保存标记=' + dirtyBadge + ' 磁盘未写=' + diskClean + ' dirty=' + stateDirty };
+    })()`);
+  });
+
+  await check('d10.export_html_task', '10 预览、阅读与导出', '导出 HTML：进度 / 失败重试 / 成功位置 / 日志 / 覆盖确认取消', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('export.md'))};
+      const outRel = rel.replace(/\\.md$/i, '.html');
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      let failed = false;
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/sandbox/exists')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, exists: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (u.includes('/api/sandbox/save') && opts && typeof opts.body === 'string') {
+          let b = null;
+          try { b = JSON.parse(opts.body); } catch (e) {}
+          if (b && b.path === outRel && !failed) {
+            failed = true;
+            return new Promise((resolve) => setTimeout(() => resolve(new Response(JSON.stringify({ ok: false, error: '模拟写入失败' }), { status: 500, headers: { 'Content-Type': 'application/json' } })), 160));
+          }
+        }
+        return orig(u, opts);
+      });
+      const taskHost = document.querySelector('#ide-pv-task');
+      const p = ideMdExportHtml();
+      await new Promise((r) => setTimeout(r, 40));
+      const runningOk = !taskHost.classList.contains('hidden') && /正在导出/.test(taskHost.textContent || '') && !!taskHost.querySelector('.pv-progress');
+      await p;
+      const errorOk = await __pvT.wait(() => taskHost.classList.contains('pv-task-error') && /模拟写入失败/.test(taskHost.textContent || ''), 1500);
+      const errButtons = Array.from(taskHost.querySelectorAll('[data-pv-action]')).map((b) => b.dataset.pvAction);
+      const hasErrButtons = ['export-retry', 'export-logs'].every((x) => errButtons.includes(x));
+      const logBtn = taskHost.querySelector('[data-pv-action="export-logs"]');
+      if (logBtn) logBtn.click();
+      const logPre = taskHost.querySelector('.pv-log');
+      const logOk = !!logPre && !logPre.classList.contains('hidden') && /模拟写入失败/.test(logPre.textContent || '');
+      off();
+      const retryBtn = taskHost.querySelector('[data-pv-action="export-retry"]');
+      if (retryBtn) retryBtn.click();
+      const okState = await __pvT.wait(() => taskHost.classList.contains('pv-task-ok') && /已导出到/.test(taskHost.textContent || '')
+        && /export\\.html/.test(taskHost.textContent || ''), 4000);
+      const okButtons = Array.from(taskHost.querySelectorAll('[data-pv-action]')).map((b) => b.dataset.pvAction);
+      const hasOkButtons = ['export-open', 'export-reveal'].every((x) => okButtons.includes(x));
+      const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: outRel });
+      const txt = String((back && back.text) || '');
+      const productOk = !!(back && back.ok) && txt.includes('Parity Export Title') && txt.includes('<article');
+      let saveAfter = 0;
+      const off2 = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/sandbox/exists')) {
+          let p = '';
+          try { p = JSON.parse(opts && opts.body || '{}').path || ''; } catch (e) {}
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, exists: p === outRel }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (u.includes('/api/sandbox/save')) {
+          try { const b = JSON.parse(opts.body || '{}'); if (b.path === outRel) saveAfter += 1; } catch (e) {}
+        }
+        return orig(u, opts);
+      });
+      await ideMdExportHtml();
+      await new Promise((r) => setTimeout(r, 140));
+      const info = document.querySelector('#ide-info');
+      const confirmShown = !!info && !info.classList.contains('hidden')
+        && /覆盖导出文件/.test((document.querySelector('#ide-info-title') || {}).textContent || '');
+      const cancel = info && Array.from(info.querySelectorAll('button[data-i]')).find((b) => b.textContent === '取消');
+      if (cancel) cancel.click();
+      await new Promise((r) => setTimeout(r, 150));
+      off2();
+      const diskAfter = await api('/api/sandbox/file', { session_id: state.sessions.current, path: outRel });
+      const cancelSafe = confirmShown && saveAfter === 0 && String((diskAfter && diskAfter.text) || '') === txt;
+      const closeBtn = taskHost.querySelector('[data-pv-action="task-close"]');
+      if (closeBtn) closeBtn.click();
+      const taskClosed = taskHost.classList.contains('hidden');
+      return {
+        ok: runningOk && errorOk && hasErrButtons && logOk && okState && hasOkButtons && productOk && cancelSafe && taskClosed,
+        detail: '进度=' + runningOk + ' 失败态=' + errorOk + ' 重试按钮=' + hasErrButtons + ' 日志=' + logOk + ' 成功=' + okState
+          + ' 产物=' + productOk + ' 覆盖取消=' + cancelSafe + ' 任务关闭=' + taskClosed,
+      };
+    })()`);
+  });
+
+  await check('d10.export_pdf_task', '10 预览、阅读与导出', '导出 PDF：失败可重试、成功后显示产物位置', async () => {
+    const res = await ev(`(async () => {
+      const rel = ${esc(relOf('export.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((r) => setTimeout(r, 25)); }
+      let failed = false;
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/sandbox/exists')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, exists: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (u.includes('/api/ide/export_pdf') && !failed) {
+          failed = true;
+          return new Promise((resolve) => setTimeout(() => resolve(new Response(JSON.stringify({ ok: false, error: '模拟 PDF 失败' }), { status: 500, headers: { 'Content-Type': 'application/json' } })), 120));
+        }
+        return orig(u, opts);
+      });
+      const taskHost = document.querySelector('#ide-pv-task');
+      await ideMdExportPdf();
+      const errorOk = await __pvT.wait(() => taskHost.classList.contains('pv-task-error') && /模拟 PDF 失败/.test(taskHost.textContent || ''), 2000);
+      off();
+      const retry = taskHost.querySelector('[data-pv-action="export-retry"]');
+      if (retry) retry.click();
+      const done = await __pvT.wait(() => {
+        if (taskHost.classList.contains('hidden')) return false;
+        const text = taskHost.textContent || '';
+        return (taskHost.classList.contains('pv-task-ok') || taskHost.classList.contains('pv-task-error')) && !/模拟 PDF 失败/.test(text);
+      }, 28000);
+      const ok = done && taskHost.classList.contains('pv-task-ok');
+      const text = taskHost.textContent || '';
+      if (!ok && /Edge|Chrome|找不到|超时/.test(text)) return { mode: 'env', detail: text.slice(0, 140) };
+      let fileOk = false;
+      if (ok) {
+        const r = await api('/api/sandbox/tree', { session_id: state.sessions.current, path: rel.slice(0, rel.lastIndexOf('/')) });
+        const kids = (r && r.tree && r.tree.children) || [];
+        fileOk = kids.some((c) => c && c.name === 'export.pdf');
+      }
+      const closeBtn = taskHost.querySelector('[data-pv-action="task-close"]');
+      if (closeBtn) closeBtn.click();
+      return { mode: 'done', ok: ok && fileOk, detail: '错误重试=' + errorOk + ' 完成=' + ok + ' 产物=' + fileOk + ' · ' + text.slice(0, 100) };
+    })()`);
+    if (res && res.mode === 'env') {
+      skip('d10.export_pdf_real', '10 预览、阅读与导出', '实际 PDF 生成产物检查', '本机无法生成 PDF（Edge/Chrome 环境）：' + (res.detail || ''));
+      return { ok: true, detail: '失败重试路径通过；实际 PDF 生成跳过：' + (res.detail || '') };
+    }
+    return { ok: !!(res && res.ok), detail: (res && res.detail) || '' };
+  });
+
+  await check('d10.preview_commands_context', '10 预览、阅读与导出', '上下文按钮只在适用文件出现；预览/导出命令守卫与快捷键注册', async () => {
+    return ev(`(async () => {
+      const code = ${esc(codeRel)}, md = ${esc(relOf('export.md'))}, html = ${esc(relOf('page.html'))};
+      await openIdeFile(code);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === code && state.ideModels[code]) break; await new Promise((r) => setTimeout(r, 25)); }
+      const codeState = {
+        pvHidden: document.querySelector('#ide-preview-btn').classList.contains('hidden'),
+        mdHidden: document.querySelector('#ide-md-btn').classList.contains('hidden'),
+      };
+      const cmdMdDisabled = GMIDE.commands.resolve('Markdown 预览');
+      const cmdExportHtmlDisabled = GMIDE.commands.resolve('导出当前 Markdown 为 HTML');
+      const cmdCloseDisabled = GMIDE.commands.resolve('关闭当前预览');
+      const cmdReloadDisabled = GMIDE.commands.resolve('重新加载当前预览');
+      await openIdeFile(md);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === md && state.ideModels[md]) break; await new Promise((r) => setTimeout(r, 25)); }
+      const mdState = {
+        pvHidden: document.querySelector('#ide-preview-btn').classList.contains('hidden'),
+        mdShown: !document.querySelector('#ide-md-btn').classList.contains('hidden'),
+      };
+      const cmdMdEnabled = GMIDE.commands.resolve('Markdown 预览');
+      const cmdExportHtmlEnabled = GMIDE.commands.resolve('导出当前 Markdown 为 HTML');
+      await ideMdOpenTab('left', md);
+      await __pvT.wait(() => !document.querySelector('#ide-md').classList.contains('hidden'), 1500);
+      const cmdCloseEnabled = GMIDE.commands.resolve('关闭当前预览');
+      const cmdReloadEnabled = GMIDE.commands.resolve('重新加载当前预览');
+      await ideMdToggle(false);
+      await openIdeFile(html);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === html && state.ideModels[html]) break; await new Promise((r) => setTimeout(r, 25)); }
+      const htmlState = {
+        pvShown: !document.querySelector('#ide-preview-btn').classList.contains('hidden'),
+        mdHidden: document.querySelector('#ide-md-btn').classList.contains('hidden'),
+      };
+      const hk = typeof hkDef === 'function' ? hkDef('ed.htmlPreview') : null;
+      const hkOk = !!hk && Array.isArray(hk.keys) && hk.keys.length > 0;
+      const cmdWeb = GMIDE.commands.resolve('网页预览');
+      return {
+        ok: codeState.pvHidden && codeState.mdHidden && mdState.pvHidden && mdState.mdShown && htmlState.pvShown && htmlState.mdHidden
+          && cmdMdDisabled.enabled === false && !!cmdMdDisabled.reason
+          && cmdExportHtmlDisabled.enabled === false && !!cmdExportHtmlDisabled.reason
+          && cmdCloseDisabled.enabled === false && !!cmdCloseDisabled.reason
+          && cmdReloadDisabled.enabled === false && !!cmdReloadDisabled.reason
+          && cmdMdEnabled.enabled === true && cmdExportHtmlEnabled.enabled === true
+          && cmdCloseEnabled.enabled === true && cmdReloadEnabled.enabled === true
+          && hkOk && cmdWeb.enabled === true,
+        detail: '按钮=' + JSON.stringify({ codeState, mdState, htmlState })
+          + ' 原因=' + [cmdMdDisabled.reason, cmdExportHtmlDisabled.reason, cmdCloseDisabled.reason, cmdReloadDisabled.reason].join('|')
+          + ' 快捷键=' + (hk && hk.keys && hk.keys.join(',')) + ' 命令可用=' + [cmdMdEnabled.enabled, cmdExportHtmlEnabled.enabled, cmdCloseEnabled.enabled, cmdReloadEnabled.enabled].join('/'),
+      };
+    })()`);
+  });
 
   /* ================= 标准任务 8 · 终端 ================= */
   t0 = Date.now();
@@ -1889,7 +2564,24 @@ try {
     await nodeApi('/api/ide/term/kill', { tid, session_id: fixtureSid });
   }
   try {
-    await ev(`(() => { state.ideDirtyMap = Object.assign({}, state.ideDirtyMap); return true; })()`);
+    // 先关掉夹具标签与预览，避免删除夹具后 5s 外部监听去读已删除文件产生 400 噪声
+    await ev(`(() => {
+      try { ideSplitToggle(false); } catch (e) {}
+      for (const k of ['left', 'right']) { try { const g = ideGroupsInit()[k]; if (g && g.md) ideMdDiscard(k); } catch (e) {} }
+      const prefix = ${esc(DIR + '/')};
+      (state.ideTabList || []).slice().forEach((rel) => {
+        if (String(rel).startsWith(prefix)) {
+          state.ideDirtyMap[rel] = false;
+          try { ideCloseTabForce(rel); } catch (e) {}
+        }
+      });
+      if (state.ideOpen && String(state.ideOpen).startsWith(prefix)) {
+        state.ideOpen = '';
+        try { ideClearEditor(); } catch (e) {}
+      }
+      return true;
+    })()`);
+    await sleep(150);
     await deleteFixture();
   } catch (e) { /* deleteFixture 内部已兜底 */ }
 

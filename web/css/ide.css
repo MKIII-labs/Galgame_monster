@@ -228,6 +228,39 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .ide-preview-empty { padding: 14px 8px; text-align: center; color: var(--text-dim); font-size: var(--fs-xs); }
 .ide-preview-badge { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--danger); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 13px; text-align: center; }
 .ide-preview-badge.hidden { display: none; }
+/* P1 统一预览宿主：状态卡（加载骨架 / 错误重试）、导出任务条、标签加载态 */
+.pv-state { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); }
+.pv-state.hidden { display: none; }
+.ide-md > .pv-state { top: 33px; }
+.pv-state-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(460px, 92%); padding: 18px 20px; text-align: center; background: var(--bg-side); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
+.pv-state-title { font-weight: var(--fw-bold); color: var(--text); }
+.pv-state-detail { color: var(--text-dim); font-size: var(--fs-xs); line-height: 1.6; word-break: break-word; }
+.pv-state.pv-error .pv-state-title { color: var(--danger); }
+.pv-state-actions, .pv-task-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pv-state-actions .ide-btn, .pv-task-actions .ide-btn { min-height: 24px; }
+.pv-spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pv-spin .8s linear infinite; }
+.pv-progress { position: relative; width: 100%; height: 3px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.pv-progress i { position: absolute; top: 0; bottom: 0; width: 36%; border-radius: 999px; background: var(--accent); animation: pv-indeterminate 1.2s ease-in-out infinite; }
+.pv-log { width: 100%; max-height: 140px; margin: 0; padding: 8px 10px; overflow: auto; text-align: left; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pv-log.hidden { display: none; }
+.pv-task { position: absolute; right: 14px; bottom: 36px; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: min(420px, calc(100% - 28px)); padding: 10px 12px; background: var(--bg-side); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); font-size: var(--fs-sm); color: var(--text); }
+.pv-task.hidden { display: none; }
+.pv-task-head { display: flex; align-items: center; gap: 8px; }
+.pv-task-title { flex: 1; font-weight: var(--fw-bold); font-size: var(--fs-xs); }
+.pv-task-close { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer; line-height: 1; }
+.pv-task-close:hover { background: var(--bg-hover); color: var(--text); }
+.pv-task-msg { font-size: var(--fs-xs); line-height: 1.55; color: var(--text-dim); word-break: break-word; }
+.pv-task-ok .pv-task-msg { color: var(--text); }
+.pv-task-error .pv-task-msg { color: var(--danger); }
+.pv-task-error .pv-task-actions, .pv-task-ok .pv-task-actions { justify-content: flex-start; }
+.ide-preview-tab.loading { font-style: italic; }
+.ide-preview-tab.failed { color: var(--danger); }
+.ide-preview-tab-spin { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--border); border-top-color: var(--accent); animation: pv-spin .8s linear infinite; }
+.ide-md-dirty { flex: none; color: var(--warn); font-size: var(--fs-2xs); white-space: nowrap; }
+.ide-md-dirty.hidden { display: none; }
+@keyframes pv-spin { to { transform: rotate(360deg); } }
+@keyframes pv-indeterminate { 0% { left: -36%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pv-spin, .pv-progress i, .ide-preview-tab-spin { animation: none; } }
 /* Markdown 预览：独立标签页，选中时占满当前分组的编辑区 */
 .ide-md { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; z-index: 3; display: flex; flex-direction: column; background: var(--bg); }
 .ide-md.hidden { display: none; }

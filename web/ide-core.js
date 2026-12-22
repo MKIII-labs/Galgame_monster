@@ -115,27 +115,9 @@ function ideUpdateActiveButtons(rel) {
     runBtn.title = canTex ? '编译 LaTeX（Ctrl+Alt+B）'
       : (canPy ? '运行（Ctrl+Alt+R）' : '编译并运行（Ctrl+Alt+R）');
   }
-  const mdToolBtn = $('#ide-md-btn');
-  if (mdToolBtn) {
-    const g = ideGroup();
-    const mdRel = (g.md && g.mdRel) || rel;
-    mdToolBtn.classList.toggle('hidden', !ideMdEligible(mdRel));
-    mdToolBtn.classList.toggle('active', !!(g.md && g.mdActive));
+  if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.syncButtons === 'function') {
+    GMIDE.preview.syncButtons(rel);
   }
-  idePreviewSyncBtn(rel);
-}
-/** HTML / HTM 文件才显示「网页预览」按钮，避免普通代码文件出现无效入口。 */
-function idePreviewEligible(rel) {
-  return /\.html?$/i.test(String(rel || ''));
-}
-function idePreviewSyncBtn(relIn) {
-  const btn = $('#ide-preview-btn');
-  if (!btn) return;
-  const can = idePreviewEligible(relIn == null ? state.ideOpen : relIn);
-  const box = $('#ide-preview');
-  btn.classList.toggle('hidden', !can);
-  btn.classList.toggle('active', can && !!box && !box.classList.contains('hidden'));
-  btn.title = can ? 'HTML 预览（会先保存当前文件）' : '网页预览';
 }
 /* 开合分屏：开时把当前文件复制到右栏（VS Code 的 Split Editor），关时把右栏标签并回左栏 */
 function ideSplitToggle(force) {
@@ -174,12 +156,8 @@ function ideSplitToggle(force) {
       try { window.Reader.close(); } catch (e) { /* 忽略 */ }
     }
     (gR.tabs || []).forEach((rel) => { if (!gL.tabs.includes(rel)) gL.tabs.push(rel); });
-    if (gR.md) ideMdDiscard('right');
-    if (gR.view === 'preview') {
-      const pv = $('#ide-preview');
-      const leftWrap = ideGroupWrap('left');
-      if (pv && leftWrap) leftWrap.appendChild(pv);
-      gL.view = 'preview';
+    if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onSplitCollapse === 'function') {
+      GMIDE.preview.onSplitCollapse();
     }
     // 右栏的视图状态带回左栏，下次在左栏打开同一文件时还能回到原位置
     if (gR.editor && gR.open) {
@@ -198,6 +176,7 @@ function ideSplitToggle(force) {
     }
     ideSetActiveGroup('left');
     ideApplyGroupView('left');
+    if (gL.md && gL.mdActive) ideMdShowContent('left');
     renderIdeTabs();
     setTimeout(() => { if (gL.editor) { try { gL.editor.layout(); } catch (e) { /* 忽略 */ } } }, 30);
   }
@@ -533,51 +512,8 @@ function ideInitOnce() {
   if (repAll) repAll.onclick = () => ideReplaceAll();
   const toolsRefresh = $('#ide-tools-refresh');
   if (toolsRefresh) toolsRefresh.onclick = () => ideToolsRefresh(true);
-  const pvBtn = $('#ide-preview-btn');
-  if (pvBtn) pvBtn.onclick = () => idePreviewPreviewHtml();
-  const pvOpen = $('#ide-preview-open');
-  if (pvOpen) pvOpen.onclick = () => idePreviewOpen();
-  const pvReload = $('#ide-preview-reload');
-  if (pvReload) pvReload.onclick = () => idePreviewReload();
-  const pvBack = $('#ide-preview-back');
-  if (pvBack) pvBack.onclick = () => { const gmbr = ideBrowserApi(); if (gmbr) gmbr.nav('back'); };
-  const pvFwd = $('#ide-preview-forward');
-  if (pvFwd) pvFwd.onclick = () => { const gmbr = ideBrowserApi(); if (gmbr) gmbr.nav('forward'); };
-  const pvNew = $('#ide-preview-newtab');
-  if (pvNew) {
-    pvNew.onclick = () => {
-      const gmbr = ideBrowserApi();
-      if (gmbr) gmbr.newTab('about:blank');
-      const inp = $('#ide-preview-url');
-      if (inp) { inp.focus(); inp.select(); }
-    };
-  }
-  const pvSide = $('#ide-preview-side');
-  if (pvSide) pvSide.onclick = () => idePreviewOpenToSide();
-  const pvVp = $('#ide-preview-vp');
-  if (pvVp) {
-    pvVp.onchange = () => {
-      const gmbr = ideBrowserApi();
-      if (!gmbr) return;
-      if (pvVp.value === 'fit') { gmbr.viewport({ reset: true }); return; }
-      const [width, height] = pvVp.value.split('x').map((n) => parseInt(n, 10));
-      gmbr.viewport({ width, height, mobile: width < 600, dpr: 1 });
-    };
-  }
-  const pvClose = $('#ide-preview-close');
-  if (pvClose) pvClose.onclick = () => idePreviewToggle(false);
-  const pvPick = $('#ide-preview-pick');
-  if (pvPick) pvPick.onclick = () => idePreviewTogglePick();
-  const pvConsole = $('#ide-preview-console-btn');
-  if (pvConsole) pvConsole.onclick = () => idePreviewConsoleToggle();
-  const pvClear = $('#ide-preview-console-clear');
-  if (pvClear) pvClear.onclick = () => idePreviewClearLogs();
-  const pvSend = $('#ide-preview-console-send');
-  if (pvSend) pvSend.onclick = () => idePreviewSendLogs();
-  const pvConClose = $('#ide-preview-console-close');
-  if (pvConClose) pvConClose.onclick = () => idePreviewConsoleToggle(false);
-  idePreviewBindBridge();
-  idePreviewBindResize();
+  // 预览 / 导出宿主（P1 统一模块）绑定与桥接
+  if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.bindUi === 'function') GMIDE.preview.bindUi();
   // 内置 textarea 回退编辑器：没有 Monaco 时也要能标记未保存
   const fallbackText = $('#ide-text');
   if (fallbackText) {
@@ -595,22 +531,6 @@ function ideInitOnce() {
     e.preventDefault();
     e.returnValue = '';
   });
-  const pvUrl = $('#ide-preview-url');
-  if (pvUrl) pvUrl.onkeydown = (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); idePreviewOpen(); }
-  };
-  const mdBtn = $('#ide-md-btn');
-  if (mdBtn) mdBtn.onclick = () => ideMdToggle();
-  const mdClose = $('#ide-md-close');
-  if (mdClose) mdClose.onclick = () => ideMdToggle(false);
-  const mdPdf = $('#ide-md-pdf');
-  if (mdPdf) mdPdf.onclick = () => ideMdExportPdf();
-  const mdHtml = $('#ide-md-html');
-  if (mdHtml) mdHtml.onclick = () => ideMdExportHtml();
-  const mdToc = $('#ide-md-toc-btn');
-  if (mdToc) mdToc.onclick = () => ideMdTocToggle();
-  const mdMode = $('#ide-md-mode');
-  if (mdMode) mdMode.onclick = () => ideMdOpenToSide();
   const texBtn = $('#ide-run-btn');
   if (texBtn) texBtn.onclick = () => ideRunCurrent();
   loadMonaco().then((m) => {
@@ -762,6 +682,9 @@ function ideShowView(kind) {
   ideApplyGroupView(g.id);
   ideWelcomeVisible(kind === 'editor' && !g.open);
   ideBrowserSyncBounds();
+  if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onViewChange === 'function') {
+    GMIDE.preview.onViewChange(g.id, kind);
+  }
 }
 /* ---------- 打开文件的即时反馈 ----------
    点击后先出加载标签 + 编辑区遮罩，不等磁盘 / 接口返回；请求序号变化时由新请求接管。 */
@@ -1293,6 +1216,9 @@ function resetIdeForSession() {
   if (state.ideDiffModels) {
     state.ideDiffModels.forEach((m) => { try { m.dispose(); } catch (e) { /* 忽略 */ } });
     state.ideDiffModels = null;
+  }
+  if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onSessionReset === 'function') {
+    GMIDE.preview.onSessionReset();
   }
   ideShowView('editor');
   const t = $('#ide-text'); if (t) t.value = '';
@@ -3270,821 +3196,6 @@ function ideInlineAsk() {
     after: full.slice(endOff, endOff + 2000), startLine: sel.startLineNumber, endLine: sel.endLineNumber,
   }, rect);
 }
-/* ---------------- 网页预览 ----------------
-   沙箱目录由后端临时挂到 127.0.0.1:<随机端口>（只读、只监听本机），
-   也可以直接填自己的 dev server 地址。关掉面板就把临时服务停掉。 */
-let idePreviewBase = '';
-// 当前静态预览的文件（dev server / PDF 预览时为空）；用于切 HTML 文件时判断是否要换预览。
-let idePreviewRel = '';
-/* 统一浏览器：编辑器里的 #ide-preview 页签只是外壳，真正的页面是 Electron 主进程里的
-   WebContentsView；这里通过 window.gmBrowser（preload 暴露的 IPC）拿标签状态、控制台日志、
-   元素选择结果，并把内容区矩形回传给主进程摆放原生视图。 */
-let ideBrowser = { visible: false, active: '', tabs: [], picking: false, logs: [] };
-let idePreviewBridgeBound = false;
-let idePreviewResizeBound = false;
-let ideBrowserLastPanel = '';
-const IDE_BROWSER_BLOCKING = ['#modal', '#palette', '#session-search-modal', '#work-modal', '#review-modal', '.rd-root'];
-function ideBrowserApi() {
-  return (typeof window !== 'undefined' && window.gmBrowser) ? window.gmBrowser : null;
-}
-function ideBrowserHost(url) {
-  try { return new URL(url).host; } catch (e) { return ''; }
-}
-function ideBrowserBlocked() {
-  for (const sel of IDE_BROWSER_BLOCKING) {
-    for (const el of document.querySelectorAll(sel)) {
-      if (el.getClientRects().length) return true;
-    }
-  }
-  return false;
-}
-function ideBrowserActiveTab() {
-  const tabs = ideBrowser.tabs || [];
-  return tabs.find((t) => t.active) || null;
-}
-function ideBrowserSendPanel(api, payload) {
-  try {
-    const key = JSON.stringify(payload);
-    if (key === ideBrowserLastPanel) return;
-    ideBrowserLastPanel = key;
-    api.setPanel(payload);
-  } catch (e) { /* 页面切换中 */ }
-}
-function ideBrowserSyncBounds() {
-  const api = ideBrowserApi();
-  if (!api) return;
-  const box = $('#ide-preview');
-  const view = $('#ide-preview-view');
-  if (!box || !view || box.classList.contains('hidden') || state.uiMode !== 'ide' || ideBrowserBlocked()) {
-    ideBrowserSendPanel(api, { visible: false });
-    return;
-  }
-  const r = view.getBoundingClientRect();
-  if (r.width < 2 || r.height < 2) {
-    ideBrowserSendPanel(api, { visible: false });
-    return;
-  }
-  ideBrowserSendPanel(api, {
-    visible: true, x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height),
-  });
-}
-function idePreviewVisible() {
-  const box = $('#ide-preview');
-  return !!(box && !box.classList.contains('hidden') && state.uiMode === 'ide');
-}
-function idePreviewSyncControls() {
-  const api = ideBrowserApi();
-  const tab = ideBrowserActiveTab();
-  const hasTab = !!tab;
-  const topBtn = document.getElementById('btn-browser');
-  if (topBtn) topBtn.classList.toggle('active', idePreviewVisible());
-  const pick = $('#ide-preview-pick');
-  if (pick) {
-    pick.disabled = !api || !hasTab;
-    pick.classList.toggle('active', !!ideBrowser.picking);
-    pick.title = !api ? '内置浏览器只在桌面客户端可用'
-      : (ideBrowser.picking ? '取消选择元素（Esc）' : '选择元素并发送到对话');
-  }
-  const con = $('#ide-preview-console-btn');
-  if (con) {
-    con.disabled = !api || !hasTab;
-    con.title = !api ? '内置浏览器只在桌面客户端可用' : ('控制台（' + (ideBrowser.logs || []).length + ' 条）');
-  }
-  const badge = $('#ide-preview-console-badge');
-  if (badge) {
-    const n = (ideBrowser.logs || []).length;
-    badge.textContent = String(n > 99 ? '99+' : n);
-    badge.classList.toggle('hidden', !n);
-  }
-  const count = $('#ide-preview-console-count');
-  if (count) count.textContent = (ideBrowser.logs || []).length + ' 条';
-  const inp = $('#ide-preview-url');
-  if (inp && document.activeElement !== inp && tab) {
-    const u = tab.url && tab.url !== 'about:blank' ? tab.url : '';
-    if (u) inp.value = u;
-  }
-}
-function idePreviewRenderTabs() {
-  const bar = $('#ide-preview-tabs');
-  if (!bar) return;
-  const tabs = ideBrowser.tabs || [];
-  bar.textContent = '';
-  for (const tab of tabs) {
-    const el = document.createElement('div');
-    el.className = 'ide-preview-tab' + (tab.active ? ' active' : '');
-    el.title = tab.url || '';
-    const label = document.createElement('span');
-    label.textContent = tab.title || (tab.url && tab.url !== 'about:blank' ? ideBrowserHost(tab.url) : '新标签页');
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = '×';
-    close.title = '关闭标签页';
-    close.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const api = ideBrowserApi();
-      if (api) api.closeTab(tab.id);
-    });
-    el.addEventListener('click', () => {
-      const api = ideBrowserApi();
-      if (api) api.selectTab(tab.id);
-    });
-    el.append(label, close);
-    bar.appendChild(el);
-  }
-  const view = $('#ide-preview-view');
-  if (view) view.classList.toggle('has-tab', tabs.length > 0);
-}
-function idePreviewRenderLogs() {
-  idePreviewSyncControls();
-  const box = $('#ide-preview-console-list');
-  if (!box) return;
-  box.innerHTML = '';
-  const logs = ideBrowser.logs || [];
-  if (!logs.length) {
-    const empty = document.createElement('div');
-    empty.className = 'ide-preview-empty';
-    empty.textContent = ideBrowserApi() ? '暂无错误或警告' : '内置浏览器只在桌面客户端可用';
-    box.appendChild(empty);
-    return;
-  }
-  logs.forEach((item) => {
-    const row = document.createElement('div');
-    row.className = 'ide-preview-log ' + (item.kind === 'warn' ? 'warn' : 'error');
-    const kind = document.createElement('span');
-    kind.className = 'ide-preview-log-kind';
-    kind.textContent = item.kind === 'warn' ? 'warn' : 'error';
-    const text = document.createElement('div');
-    text.className = 'ide-preview-log-text';
-    text.textContent = String(item.text || '');
-    text.title = String(item.text || '');
-    const send = document.createElement('button');
-    send.type = 'button';
-    send.className = 'ide-btn ide-preview-log-send';
-    send.textContent = '发送';
-    send.onclick = () => idePreviewSendLog(item);
-    row.appendChild(kind);
-    row.appendChild(text);
-    row.appendChild(send);
-    box.appendChild(row);
-  });
-  box.scrollTop = box.scrollHeight;
-}
-function idePreviewLogText(item) {
-  const kind = item.kind === 'warn' ? 'warn' : 'error';
-  let when = '';
-  if (item.time) {
-    try { when = new Date(item.time).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { when = ''; }
-  }
-  return '【预览控制台 · ' + kind + (when ? ' · ' + when : '') + '】\n'
-    + (item.url ? '页面：' + item.url + '\n' : '') + String(item.text || '');
-}
-function idePreviewSendLog(item) {
-  if (!addQuote(idePreviewLogText(item), '控制台 ' + (item.kind === 'warn' ? '警告' : '错误'))) return;
-  toast('已把控制台信息加入对话引用', 'success');
-  const inp = $('#input');
-  if (inp) inp.focus();
-}
-function idePreviewSendLogs() {
-  if (!(ideBrowser.logs || []).length) return toast('控制台没有可发送的内容');
-  const parts = [];
-  let used = 0;
-  ideBrowser.logs.forEach((item) => {
-    const s = idePreviewLogText(item);
-    if (used + s.length > 3600) return;
-    parts.push(s);
-    used += s.length + 2;
-  });
-  addQuote(parts.join('\n\n'), '控制台 ' + parts.length + ' 条');
-  toast('已把控制台信息加入对话引用', 'success');
-  const inp = $('#input');
-  if (inp) inp.focus();
-}
-function idePreviewClearLogs() {
-  const api = ideBrowserApi();
-  ideBrowser.logs = [];
-  if (api) api.clearLogs();
-  idePreviewRenderLogs();
-}
-function idePreviewTogglePick(force) {
-  const api = ideBrowserApi();
-  if (!api) return toast('内置浏览器只在桌面客户端可用');
-  if (!ideBrowserActiveTab()) return toast('先在地址栏打开一个页面，或让 AI 打开网页');
-  const on = (typeof force === 'boolean') ? force : !ideBrowser.picking;
-  ideBrowser.picking = on;
-  idePreviewSyncControls();
-  api.pick(on);
-}
-function idePreviewConsoleToggle(force) {
-  const box = $('#ide-preview-console');
-  if (!box) return;
-  const show = (typeof force === 'boolean') ? force : box.classList.contains('hidden');
-  box.classList.toggle('hidden', !show);
-  if (!show) return;
-  idePreviewRenderLogs();
-}
-function idePreviewElementToChat(d) {
-  const lines = ['【预览元素】'];
-  if (d.page) lines.push('页面：' + d.page);
-  if (d.title) lines.push('标题：' + d.title);
-  if (d.selector) lines.push('选择器：' + d.selector);
-  const tag = '<' + (d.tag || '') + (d.id ? '#' + d.id : '')
-    + (d.classes ? ' class="' + d.classes + '"' : '') + '>';
-  lines.push('标签：' + tag);
-  if (d.text) lines.push('文本：' + d.text);
-  if (d.rect) lines.push('位置：x=' + d.rect.x + ', y=' + d.rect.y + ', ' + d.rect.w + '×' + d.rect.h);
-  if (d.styles) lines.push('样式：' + d.styles);
-  if (d.html) lines.push('HTML：\n' + d.html);
-  if (!addQuote(lines.join('\n'), '预览元素')) return;
-  toast('已把元素加入对话引用', 'success');
-  const inp = $('#input');
-  if (inp) inp.focus();
-}
-function idePreviewStopBase() {
-  if (!idePreviewBase) return;
-  idePreviewBase = '';
-  idePreviewRel = '';
-  try {
-    const p = api('/api/ide/preview/stop', { session_id: state.sessions.current });
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-  } catch (e) { /* ignore */ }
-}
-function idePreviewApplyState(next) {
-  if (!next || typeof next !== 'object') return;
-  const prevActive = ideBrowser.active;
-  const prevTabCount = (ideBrowser.tabs || []).length;
-  ideBrowser = {
-    visible: !!next.visible,
-    active: String(next.active || ''),
-    tabs: Array.isArray(next.tabs) ? next.tabs : [],
-    picking: !!next.picking,
-    logs: Array.isArray(next.logs) ? next.logs.slice(-30) : [],
-  };
-  // 最后一个标签页被关闭后，顺便停掉本地静态预览服务
-  if (prevTabCount > 0 && ideBrowser.tabs.length === 0) idePreviewStopBase();
-  // 切换活动标签时，即使地址栏正聚焦也同步成新页面地址
-  if (ideBrowser.active !== prevActive) {
-    const inp = $('#ide-preview-url');
-    const tab = ideBrowserActiveTab();
-    if (inp && tab) inp.value = tab.url && tab.url !== 'about:blank' ? tab.url : '';
-  }
-  idePreviewRenderTabs();
-  idePreviewSyncControls();
-  idePreviewRenderLogs();
-  if (idePreviewVisible()) ideBrowserSyncBounds();
-}
-function idePreviewBindResize() {
-  if (idePreviewResizeBound || !window.ResizeObserver) return;
-  const view = $('#ide-preview-view');
-  if (!view) return;
-  idePreviewResizeBound = true;
-  new ResizeObserver(() => ideBrowserSyncBounds()).observe(view);
-}
-function idePreviewBindBridge() {
-  if (idePreviewBridgeBound) return;
-  const api = ideBrowserApi();
-  if (!api) return;
-  idePreviewBridgeBound = true;
-  api.onState(idePreviewApplyState);
-  api.onReveal(() => { void idePreviewReveal(); });
-  api.onLog((ev) => {
-    if (!ev || !ev.item) return;
-    if (ev.tab && ideBrowser.active && ev.tab !== ideBrowser.active) return;
-    ideBrowser.logs = (ideBrowser.logs || []).concat([ev.item]).slice(-30);
-    idePreviewRenderLogs();
-  });
-  api.onPick((ev) => {
-    if (!ev || !ev.data) return;
-    ideBrowser.picking = false;
-    idePreviewSyncControls();
-    idePreviewElementToChat(ev.data);
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ideBrowser.picking) {
-      ideBrowser.picking = false;
-      idePreviewSyncControls();
-      api.pick(false);
-    }
-  });
-  window.addEventListener('resize', () => ideBrowserSyncBounds());
-  api.state().then(idePreviewApplyState).catch(() => {});
-  setInterval(() => ideBrowserSyncBounds(), 160);
-}
-async function idePreviewEnsureShown() {
-  if (state.uiMode !== 'ide') await setUiMode('ide');
-  const box = $('#ide-preview');
-  if (!box) return false;
-  ideShowView('preview');
-  idePreviewBindResize();
-  const gmbr = ideBrowserApi();
-  if (gmbr) gmbr.state().then(idePreviewApplyState).catch(() => {});
-  idePreviewSyncBtn();
-  idePreviewSyncControls();
-  requestAnimationFrame(() => ideBrowserSyncBounds());
-  setTimeout(() => ideBrowserSyncBounds(), 80);
-  return true;
-}
-async function idePreviewReveal() {
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return;
-  await idePreviewEnsureShown();
-  try {
-    const st = await gmbr.state();
-    idePreviewApplyState(st);
-  } catch (e) { /* ignore */ }
-  requestAnimationFrame(() => ideBrowserSyncBounds());
-  setTimeout(() => ideBrowserSyncBounds(), 250);
-}
-async function idePreviewPreviewHtml() {
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return toast('内置浏览器只在桌面客户端可用');
-  if (state.uiMode !== 'ide') await setUiMode('ide');
-  const rel = state.ideOpen || '';
-  const isHtml = idePreviewEligible(rel);
-  // 静态预览读的是磁盘文件：有未保存改动时先保存，避免预览的是旧内容。
-  if (isHtml && state.ideDirtyMap[rel]) {
-    const saved = await saveIdeFileAt(rel);
-    if (!saved) return;
-  }
-  await idePreviewEnsureShown();
-  const inp = $('#ide-preview-url');
-  if (isHtml && inp) inp.value = rel;
-  if (isHtml) await idePreviewOpen();
-  else if (inp) inp.focus();
-}
-async function idePreviewToggle(force) {
-  const box = $('#ide-preview');
-  if (!box) return;
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return toast('内置浏览器只在桌面客户端可用（请通过桌面应用启动）');
-  const show = (typeof force === 'boolean') ? force : !idePreviewVisible();
-  if (!show) { idePreviewHide(); return; }
-  await idePreviewEnsureShown();
-  const inp = $('#ide-preview-url');
-  const rel = state.ideOpen || '';
-  const isHtml = idePreviewEligible(rel);
-  // 当前打开的就是 HTML 且还没有标签页：顺手把静态预览打开
-  if (isHtml && !ideBrowserActiveTab()) {
-    if (inp && (!inp.value || !/^https?:\/\//i.test(inp.value))) inp.value = rel;
-    await idePreviewOpen();
-    return;
-  }
-  if (inp && !ideBrowserActiveTab()) inp.focus();
-}
-async function idePreviewOpen() {
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return toast('内置浏览器只在桌面客户端可用');
-  const inp = $('#ide-preview-url');
-  if (!inp) return;
-  let v = (inp.value || '').trim();
-  if (!v) return toast('先填一个地址，或打开一个 html 文件');
-  // 习惯写法 localhost:5173 / 127.0.0.1:8000 没带协议：补 http://，别当成沙箱路径
-  if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(v)) {
-    v = 'http://' + v;
-    inp.value = v;
-  }
-  await idePreviewEnsureShown();
-  const go = (url) => { gmbr.navigate(url); inp.blur(); idePreviewSyncBtn(); };
-  // 已经是代理地址（智能体打开 / 重复点「打开」）：不要再套一层代理
-  if (idePreviewBase && v.indexOf(idePreviewBase) === 0) {
-    idePreviewRel = '';
-    go(v);
-    return;
-  }
-  // 本机 dev server：走后端反向代理（保留 HMR 与预览桥注入）
-  const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(v);
-  if (isLocalDev) {
-    let r = null;
-    try {
-      r = await api('/api/ide/preview/start', { session_id: state.sessions.current, url: v });
-    } catch (e) { return toast('预览代理启动失败：' + e); }
-    if (!r || !r.ok) return toast((r && r.error) || '预览代理启动失败');
-    idePreviewBase = r.base || '';
-    idePreviewRel = '';
-    go(r.url);
-    return;
-  }
-  if (/^https?:\/\//i.test(v)) {
-    idePreviewRel = '';
-    idePreviewBase = '';
-    go(v);
-    return;
-  }
-  let r = null;
-  try {
-    r = await api('/api/ide/preview/start', { session_id: state.sessions.current, path: v });
-  } catch (e) { return toast('预览启动失败：' + e); }
-  if (!r || !r.ok) return toast((r && r.error) || '预览启动失败');
-  idePreviewBase = r.base || '';
-  idePreviewRel = v;
-  go(r.url);
-}
-/* 智能体 open_preview 工具返回代理地址后，由对话流直接打开预览页签。 */
-function idePreviewOpenProxy(url) {
-  void (async () => {
-    const gmbr = ideBrowserApi();
-    if (!gmbr) return;
-    await idePreviewEnsureShown();
-    const inp = $('#ide-preview-url');
-    if (inp) inp.value = url;
-    idePreviewBase = url;
-    idePreviewRel = '';
-    gmbr.navigate(url);
-    idePreviewSyncBtn();
-  })();
-}
-async function idePreviewOpenToSide() {
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return toast('内置浏览器只在桌面客户端可用');
-  const origin = state.ideActiveGroup;
-  if (!state.ideSplit) ideSplitToggle(true);
-  if (!state.ideSplit) return;
-  const target = origin === 'left' ? 'right' : 'left';
-  ideSetActiveGroup(target);
-  await idePreviewEnsureShown();
-}
-function idePreviewReload() {
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return;
-  gmbr.nav('reload');
-}
-function idePreviewHide() {
-  const box = $('#ide-preview');
-  const gmbr = ideBrowserApi();
-  if (gmbr && ideBrowser.picking) {
-    ideBrowser.picking = false;
-    gmbr.pick(false);
-  }
-  if (box) box.classList.add('hidden');
-  if (gmbr) ideBrowserSendPanel(gmbr, { visible: false });
-  ideBrowserLastPanel = '';
-  const g = ideGroup();
-  if (g && g.view === 'preview') {
-    g.view = 'editor';
-    ideApplyGroupView(g.id);
-    ideWelcomeVisible(!g.open);
-    ideUpdateActiveButtons(g.open || '');
-  }
-  if (!(ideBrowser.tabs || []).length) idePreviewStopBase();
-  idePreviewSyncControls();
-  idePreviewConsoleToggle(false);
-  idePreviewSyncBtn();
-}
-/* ---------------- Markdown 预览（右半屏） ----------------
-   渲染复用聊天那套 renderMarkdown（含 KaTeX 公式），不另写解析器；
-   PDF 导出 = 把渲染结果包成完整 HTML，交给后端用 headless Edge 打印。 */
-const IDE_MD_RE = /\.(md|markdown)$/i;
-/* 导出用样式：独立于应用主题（PDF / 单文件 HTML 都按浅色排版），
-   代码高亮 token 配色对齐 GitHub light。 */
-const IDE_MD_PRINT_CSS = `
-@page { margin: 16mm 14mm; }
-* { box-sizing: border-box; }
-body { margin: 0; padding: 0; background: #fff; color: #1f2328;
-  font: 15px/1.72 "MiSans","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-.markdown-body { max-width: 860px; margin: 0 auto; padding: 8px 4px 40px; }
-.markdown-body h1, .markdown-body h2, .markdown-body h3,
-.markdown-body h4, .markdown-body h5, .markdown-body h6 {
-  margin: 26px 0 12px; line-height: 1.3; font-weight: 700; page-break-after: avoid;
-}
-.markdown-body > :first-child { margin-top: 0; }
-.markdown-body h1 { font-size: 26px; padding-bottom: 8px; border-bottom: 1px solid #d8dee4; }
-.markdown-body h2 { font-size: 21px; padding-bottom: 6px; border-bottom: 1px solid #eaeef2; }
-.markdown-body h3 { font-size: 18px; }
-.markdown-body h4, .markdown-body h5, .markdown-body h6 { font-size: 16px; }
-.markdown-body p { margin: 10px 0; }
-.markdown-body ul, .markdown-body ol { margin: 10px 0 14px; padding-left: 1.7em; }
-.markdown-body li { margin: 4px 0; }
-.markdown-body li.task { list-style: none; margin-left: -1.25em; }
-.markdown-body a { color: #0969da; text-decoration: none; }
-.markdown-body strong { font-weight: 700; }
-.markdown-body hr { border: 0; border-top: 1px solid #d8dee4; margin: 24px 0; }
-.markdown-body blockquote { margin: 14px 0; padding: 8px 14px; border-left: 3px solid #d0d7de;
-  background: #f6f8fa; color: #57606a; }
-.markdown-body blockquote p { margin: 4px 0; }
-.markdown-body code.inline { font-family: Consolas,Menlo,monospace; font-size: 13px;
-  background: #f3f4f6; padding: 1.5px 6px; border-radius: 4px; border: 1px solid #e5e7eb; }
-.markdown-body table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
-.markdown-body th, .markdown-body td { border: 1px solid #d0d7de; padding: 7px 11px; text-align: left; vertical-align: top; }
-.markdown-body th { background: #f6f8fa; font-weight: 700; }
-.markdown-body tbody tr:nth-child(even) td { background: #fafbfc; }
-.markdown-body img { max-width: 100%; height: auto; }
-.markdown-body .table-wrap { overflow: visible; }
-.markdown-body details { margin: 12px 0; padding: 8px 12px; border: 1px solid #d8dee4; border-radius: 6px; background: #f6f8fa; }
-.markdown-body summary { cursor: pointer; font-weight: 700; }
-.markdown-body details[open] > summary { margin-bottom: 8px; }
-.markdown-body kbd { font-family: Consolas,Menlo,monospace; font-size: 12px; padding: 1px 5px;
-  border: 1px solid #d0d7de; border-bottom-width: 2px; border-radius: 4px; background: #f6f8fa; }
-.markdown-body mark { background: #fff8c5; color: inherit; padding: 0 2px; border-radius: 2px; }
-.markdown-body del { color: #57606a; }
-.markdown-body sub, .markdown-body sup { font-size: .75em; line-height: 0; position: relative; vertical-align: baseline; }
-.markdown-body sup { top: -.5em; }
-.markdown-body sub { bottom: -.25em; }
-.markdown-body dl { margin: 12px 0; }
-.markdown-body dt { font-weight: 700; margin-top: 8px; }
-.markdown-body dd { margin: 4px 0 0 1.5em; color: #57606a; }
-.markdown-body p > img { vertical-align: middle; }
-.markdown-body .code-block { margin: 14px 0; border: 1px solid #d8dee4; border-radius: 6px;
-  overflow: hidden; background: #f6f8fa; }
-.markdown-body .code-head { padding: 6px 12px; background: #eef1f4; border-bottom: 1px solid #d8dee4;
-  font: 12px Consolas,Menlo,monospace; color: #57606a; }
-.markdown-body .code-block pre { margin: 0; padding: 12px 14px; overflow: visible;
-  white-space: pre-wrap; word-break: break-word; }
-.markdown-body .code-block code { font-family: Consolas,Menlo,monospace; font-size: 13px;
-  line-height: 1.55; background: none; padding: 0; }
-.markdown-body .rich-media { margin: 14px 0; }
-.markdown-body .rich-media-body { display: block; padding: 8px; min-height: 0; }
-.markdown-body .rich-media-body svg, .markdown-body .rich-media-body img { max-width: 100%; height: auto; }
-.markdown-body .rich-media-fallback { margin: 0; padding: 10px 12px; white-space: pre-wrap;
-  word-break: break-word; font-size: 12px; background: #f6f8fa; }
-.markdown-body .katex-display { overflow: visible; }
-.markdown-body pre, .markdown-body table, .markdown-body img,
-.markdown-body blockquote, .markdown-body .rich-media { page-break-inside: avoid; }
-.hljs-comment, .hljs-quote { color: #6e7781; font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #cf222e; }
-.hljs-string, .hljs-doctag { color: #0a3069; }
-.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable,
-.hljs-tag .hljs-attr { color: #0550ae; }
-.hljs-title, .hljs-section, .hljs-selector-id { color: #8250df; font-weight: 600; }
-.hljs-type, .hljs-class .hljs-title { color: #8250df; }
-.hljs-built_in, .hljs-builtin-name, .hljs-symbol, .hljs-bullet, .hljs-attr { color: #953800; }
-.hljs-meta { color: #6e7781; }
-.hljs-addition { color: #116329; background: #dafbe1; }
-.hljs-deletion { color: #82071e; background: #ffebe9; }
-`;
-function ideMdEligible(rel) { return IDE_MD_RE.test(String(rel || '')); }
-let ideMdTimer = 0;
-/* Markdown 预览：对齐 VS Code 的「预览标签页」
-   - 预览是一个独立标签，和源文件标签并列；选中它时整块编辑区显示渲染结果；
-   - 切回源文件标签即回到编辑器，预览标签仍留在标签栏；
-   - 「在侧边预览」把预览标签开到另一个分组（必要时自动分屏）。 */
-function ideMdTabLabel(rel) {
-  return '预览 ' + String(rel || '').split('/').pop();
-}
-function ideMdShowContent(gid) {
-  const g = ideGroup(gid);
-  const wrap = ideGroupWrap(g.id);
-  const box = document.getElementById('ide-md');
-  if (!wrap || !box || !g.md || !g.mdRel) return;
-  // 单例节点：如果之前在另一栏显示，先把那一栏的预览置为失焦
-  const prev = ideGroupOfWrap(box.parentElement);
-  if (prev && prev.id !== g.id) {
-    prev.mdActive = false;
-    const pw = ideGroupWrap(prev.id);
-    if (pw) pw.classList.remove('md-split', 'md-full');
-    if (prev.editor) { try { prev.editor.layout(); } catch (e) { /* 忽略 */ } }
-  }
-  if (box.parentElement !== wrap) wrap.appendChild(box);
-  wrap.classList.remove('md-split');
-  wrap.classList.add('md-full');
-  box.classList.remove('hidden');
-  g.mdActive = true;
-  ideMdRender(g.id);
-  renderIdeTabs();
-  if (g.id === state.ideActiveGroup) ideUpdateActiveButtons(g.open);
-  // 预览盖住 Monaco：把焦点移出编辑器，避免键盘输入改到看不见的文件
-  const body = document.getElementById('ide-md-body');
-  if (body) { try { body.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
-}
-function ideMdHideContent(gid) {
-  const g = ideGroup(gid);
-  if (!g || !g.mdActive) return;
-  g.mdActive = false;
-  const wrap = ideGroupWrap(g.id);
-  const box = document.getElementById('ide-md');
-  if (wrap) wrap.classList.remove('md-split', 'md-full');
-  if (box && box.parentElement === wrap) box.classList.add('hidden');
-  if (g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
-  renderIdeTabs();
-  if (g.id === state.ideActiveGroup) ideUpdateActiveButtons(g.open);
-}
-/* 彻底丢弃预览标签（取消分屏 / 换会话）：不激活任何文件 */
-function ideMdDiscard(gid) {
-  const g = ideGroup(gid);
-  if (!g) return;
-  const rel = g.mdRel;
-  g.md = false;
-  g.mdActive = false;
-  g.mdRel = '';
-  const wrap = ideGroupWrap(g.id);
-  const box = document.getElementById('ide-md');
-  if (wrap) wrap.classList.remove('md-split', 'md-full');
-  if (box && box.parentElement === wrap) box.classList.add('hidden');
-  // 有未保存改动时保留 model / 缓存，交给关闭逻辑把源标签补回来
-  if (rel && !ideAnyGroupOpen(rel) && !state.ideDirtyMap[rel]) {
-    const model = state.ideModels[rel];
-    if (model) {
-      const groups = ideGroupsInit();
-      Object.keys(groups).forEach((k) => {
-        const ed = groups[k].editor;
-        if (ed && ed.getModel() === model) { try { ed.setModel(null); } catch (e) { /* 忽略 */ } }
-      });
-    }
-    ideDropTab(rel);
-  }
-}
-async function ideMdCloseTab(gid) {
-  const g = ideGroup(gid);
-  if (!g || !g.md) return;
-  const rel = g.mdRel;
-  const wasActive = g.mdActive;
-  ideMdDiscard(g.id);
-  renderIdeTabs();
-  if (wasActive && g.id === state.ideActiveGroup) {
-    // 只看本分组还剩什么标签；源文件在另一栏打开不影响本栏是否需要合回
-    if (!g.tabs.length) {
-      ideClearEditor();
-    } else {
-      const next = g.tabs.includes(g.open) ? g.open : g.tabs[g.tabs.length - 1];
-      ideActivate(next);
-    }
-  } else if (g.id === state.ideActiveGroup) {
-    ideUpdateActiveButtons(g.open);
-  }
-  // 源文件不剩任何标签引用：有未保存改动就把源标签补回来，否则释放缓存
-  if (rel && !ideAnyGroupOpen(rel)) {
-    if (state.ideDirtyMap[rel]) {
-      if (!g.tabs.includes(rel)) g.tabs.push(rel);
-      if (g.id === state.ideActiveGroup && !g.open) ideActivate(rel);
-      renderIdeTabs();
-    } else {
-      ideDropTab(rel);
-    }
-  }
-}
-async function ideMdOpenTab(gid, relIn) {
-  const g = ideGroup(gid);
-  if (!g) return;
-  const rel = relIn || g.open;
-  if (!rel || !ideMdEligible(rel)) {
-    if (g.id === state.ideActiveGroup) toast('只有 Markdown 文件支持预览');
-    return;
-  }
-  if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
-  if (!g.tabs.includes(rel)) await openIdeFile(rel, { group: g.id, pin: true });
-  else if (g.open !== rel) ideActivate(rel);
-  g.md = true;
-  g.mdRel = rel;
-  ideMdShowContent(g.id);
-}
-function ideMdToggle(force) {
-  return ideMdToggleForGroup(state.ideActiveGroup, force);
-}
-function ideMdToggleForGroup(gid, force) {
-  const g = ideGroup(gid);
-  if (!g) return;
-  const rel = g.mdRel || g.open;
-  if (!ideMdEligible(rel)) {
-    if (g.id === state.ideActiveGroup) toast('只有 Markdown 文件支持预览');
-    return;
-  }
-  const show = (typeof force === 'boolean') ? force : !(g.md && g.mdActive);
-  if (!show) {
-    if (g.md && g.mdActive) ideMdCloseTab(g.id);
-    return;
-  }
-  if (g.md && g.mdActive) return;
-  if (g.md && g.mdRel === rel) { ideMdShowContent(g.id); return; }
-  return ideMdOpenTab(g.id, rel);
-}
-/* VS Code 的 Open Preview to the Side：把预览标签开到另一个分组（必要时自动分屏） */
-function ideMdOpenToSide() {
-  const g = ideGroup();
-  const rel = g.mdRel || g.open;
-  if (!rel || !ideMdEligible(rel)) { toast('只有 Markdown 文件支持预览'); return; }
-  const origin = state.ideActiveGroup;   // 必须在分屏前记下来：分屏会把焦点切到右栏
-  if (!state.ideSplit) ideSplitToggle(true);
-  const target = origin === 'left' ? 'right' : 'left';
-  ideSetActiveGroup(target);
-  ideMdOpenTab(target, rel);
-}
-function ideMdSchedule() {
-  const g = ideGroup();
-  if (!g.md || !g.mdActive || !g.mdRel) return;
-  const box = document.getElementById('ide-md');
-  if (!box || box.classList.contains('hidden')) return;
-  if (box.parentElement !== ideGroupWrap(g.id)) return;
-  if (!ideMdEligible(g.mdRel)) return;
-  clearTimeout(ideMdTimer);
-  ideMdTimer = setTimeout(() => ideMdRender(g.id), 180);      // 打字时别每个字符都重排
-}
-/* 预览增强：标题锚点 + 目录 + 本地图片按 md 所在目录解析，再交给聊天那套
-   富媒体增强器（代码高亮 / Mermaid / 图表 / 沙箱图片）。 */
-let ideMdBoundOnce = false;
-function ideMdJoinPath(dir, src) {
-  const parts = String(dir || '').split('/').filter(Boolean);
-  String(src || '').split('/').forEach((seg) => {
-    if (!seg || seg === '.') return;
-    if (seg === '..') { parts.pop(); return; }
-    parts.push(seg);
-  });
-  return parts.join('/');
-}
-function ideMdSlug(text, used) {
-  const base = String(text || '').toLowerCase()
-    .replace(/[\u2000-\u206f\u2e00-\u2e7f"'!$%&()*+,.\/:;<=>?@[\]^`{|}~\\]/g, '')
-    .trim().replace(/\s+/g, '-') || 'section';
-  let id = base;
-  let n = 2;
-  while (used.has(id)) { id = base + '-' + n; n += 1; }
-  used.add(id);
-  return id;
-}
-function ideMdDecorate(body, rel) {
-  const used = new Set();
-  const heads = Array.from(body.querySelectorAll('h1, h2, h3, h4, h5, h6'));
-  heads.forEach((h) => { h.id = ideMdSlug(h.textContent, used); });
-  // 本地相对图片：基准是当前 md 文件的目录，不是沙箱根
-  const dir = rel && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-  body.querySelectorAll('.md-img-sandbox[data-src]').forEach((el) => {
-    const src = el.getAttribute('data-src') || '';
-    if (!src || /^([a-z]+:)?\/\//i.test(src) || src.startsWith('/')) return;
-    el.setAttribute('data-src', ideMdJoinPath(dir, src));
-  });
-  return heads;
-}
-function ideMdTocRender(heads) {
-  const panel = document.getElementById('ide-md-toc');
-  if (!panel) return;
-  if (!heads.length) {
-    panel.innerHTML = '<div class="ide-md-toc-empty">这个文件还没有标题</div>';
-    return;
-  }
-  panel.innerHTML = heads.map((h) => {
-    const lv = Math.min(6, Math.max(1, Number(h.tagName.slice(1)) || 1));
-    return '<button type="button" class="ide-md-toc-item lv' + lv + '" data-md-head="'
-      + escapeHtml(h.id) + '">' + escapeHtml(h.textContent) + '</button>';
-  }).join('');
-}
-function ideMdTocToggle(force) {
-  const panel = document.getElementById('ide-md-toc');
-  const btn = document.getElementById('ide-md-toc-btn');
-  if (!panel) return;
-  const show = (typeof force === 'boolean') ? force : panel.classList.contains('hidden');
-  panel.classList.toggle('hidden', !show);
-  if (btn) btn.classList.toggle('active', show);
-}
-function ideMdBindOnce() {
-  if (ideMdBoundOnce) return;
-  ideMdBoundOnce = true;
-  const panel = document.getElementById('ide-md-toc');
-  if (panel) {
-    panel.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-md-head]');
-      if (!btn) return;
-      const body = document.getElementById('ide-md-body');
-      const el = body && body.querySelector('[id="' + btn.getAttribute('data-md-head') + '"]');
-      ideMdTocToggle(false);
-      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    });
-  }
-  const body = document.getElementById('ide-md-body');
-  if (body) {
-    // 文档内锚点：在预览容器里滚动，不跳转浏览器
-    body.addEventListener('click', (e) => {
-      const a = e.target.closest('a[href^="#"]');
-      if (!a) return;
-      const id = decodeURIComponent((a.getAttribute('href') || '').slice(1));
-      const el = id ? body.querySelector('[id="' + id.replace(/"/g, '\\"') + '"]') : null;
-      if (!el) return;
-      e.preventDefault();
-      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    });
-  }
-  // 点空白处收起目录
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('#ide-md-toc') || e.target.closest('#ide-md-toc-btn')) return;
-    ideMdTocToggle(false);
-  });
-}
-function ideMdDisposeCharts(body) {
-  if (!window.echarts) return;
-  body.querySelectorAll('.rich-media[data-rich="chart"] .rich-media-body').forEach((el) => {
-    try {
-      const inst = window.echarts.getInstanceByDom(el);
-      if (inst) inst.dispose();
-    } catch (e) { /* 忽略 */ }
-  });
-}
-function ideMdRender(gid) {
-  const box = document.getElementById('ide-md');
-  const g = gid ? ideGroup(gid) : ((box && ideGroupOfWrap(box.parentElement)) || ideGroup());
-  const rel = g.mdRel || g.open;
-  const body = document.getElementById('ide-md-body');
-  const model = rel && state.ideModels[rel];
-  if (!body || !model) return;
-  const title = document.querySelector('#ide-md .ide-md-title');
-  if (title) title.textContent = 'Markdown 预览 · ' + String(rel).split('/').pop();
-  ideMdBindOnce();
-  ideMdDisposeCharts(body);          // 重建前先释放图表实例，避免每次打字泄漏一份
-  const text = model.getValue();
-  body.innerHTML = (typeof safeRenderMarkdown === 'function')
-    ? safeRenderMarkdown(text)
-    : ('<pre>' + escapeHtml(text) + '</pre>');
-  const heads = ideMdDecorate(body, rel);
-  ideMdTocRender(heads);
-  // 代码高亮 / Mermaid / 图表 / 沙箱图片交给聊天那套增强器；它按视口懒加载，
-  // 不会一次把整篇长文档都渲染掉。
-  if (window.enhanceRichMedia) window.enhanceRichMedia(body);
-}
 /* ---------------- Markdown 语法纠错（IDE 侧） ----------------
    规则引擎和笔记共用 web/mdlint.js；这里只做三件事：
      1. 打字 / 打开 / 保存后节流跑检查
@@ -4145,182 +3256,6 @@ function ideMdFixAll() {
   ideMdLintSchedule(rel);
   toast('已修正 ' + r.fixed + ' 处');
 }
-/* ---------------- Markdown 导出（PDF / 单文件 HTML） ----------------
-   用预览 DOM（已做代码高亮 / Mermaid / 图片增强）做导出，避免 PDF 里出现
-   「渲染中…」或相对图片失效；图片统一转 data URL，导出的 HTML 可以单独带走。 */
-function ideMdBlobToDataUrl(blob) {
-  return new Promise((res) => {
-    const fr = new FileReader();
-    fr.onload = () => res(String(fr.result || ''));
-    fr.onerror = () => res('');
-    fr.readAsDataURL(blob);
-  });
-}
-async function ideMdFetchImageData(sid, path) {
-  try {
-    const res = await fetch('/api/sandbox/raw', {
-      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ session_id: sid, path: path }),
-    });
-    if (!res.ok) return '';
-    return await ideMdBlobToDataUrl(await res.blob());
-  } catch (e) {
-    return '';
-  }
-}
-/** 等 Mermaid 库（懒加载）最多 ms 毫秒。 */
-async function ideMdWaitMermaid(ms) {
-  if (window.mermaid) return true;
-  if (typeof window.loadLazyLib === 'function') window.loadLazyLib('mermaid');
-  const end = Date.now() + (ms || 2500);
-  while (Date.now() < end) {
-    await new Promise((r) => setTimeout(r, 100));
-    if (window.mermaid) return true;
-  }
-  return false;
-}
-/** 把预览 DOM 处理成可独立分发的 HTML 片段。 */
-async function ideMdExportInner() {
-  const body = document.getElementById('ide-md-body');
-  if (!body) return '';
-  const clone = body.cloneNode(true);
-  const sid = state.sessions.current || '';
-  // 1) 代码块：离屏的还没高亮，这里同步补齐
-  if (window.hljs) {
-    clone.querySelectorAll('code.hljs[data-hl="pending"]').forEach((el) => {
-      const code = el.textContent || '';
-      const lang = el.getAttribute('data-lang') || '';
-      try {
-        el.innerHTML = (lang && window.hljs.getLanguage(lang))
-          ? window.hljs.highlight(code, { language: lang }).value
-          : window.hljs.highlightAuto(code).value;
-        el.dataset.hl = 'done';
-      } catch (e) { /* 保持纯文本 */ }
-    });
-  }
-  // 2) Mermaid：没渲染到的补渲染；失败就退回源码
-  const mmds = Array.from(clone.querySelectorAll('.rich-media[data-rich="mermaid"]:not([data-rich-done])'));
-  if (mmds.length && await ideMdWaitMermaid(2500)) {
-    try {
-      window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base' });
-    } catch (e) { /* 重复 initialize 不影响渲染 */ }
-    for (const box of mmds) {
-      const srcEl = box.querySelector('.rich-media-src');
-      const code = (srcEl ? srcEl.textContent : '').trim();
-      const target = box.querySelector('.rich-media-body');
-      if (!code || !target) continue;
-      try {
-        const out = await window.mermaid.render('gm-md-exp-' + Math.random().toString(36).slice(2), code);
-        if (out && out.svg) target.innerHTML = out.svg;
-      } catch (e) { /* 交给下面的源码兜底 */ }
-    }
-  }
-  // 3) 仍未渲染的富媒体：退回源码，别把「渲染中…」印进 PDF
-  clone.querySelectorAll('.rich-media[data-rich]:not([data-rich-done])').forEach((box) => {
-    const target = box.querySelector('.rich-media-body');
-    const srcEl = box.querySelector('.rich-media-src');
-    const code = (srcEl ? srcEl.textContent : '').trim();
-    if (target) target.innerHTML = '<pre class="rich-media-fallback">' + escapeHtml(code) + '</pre>';
-  });
-  // 4) 沙箱相对图片（离屏的还没换成 blob）：按沙箱路径取原图转 data URL
-  const pendingImgs = Array.from(clone.querySelectorAll('.md-img-sandbox[data-src]'));
-  await Promise.all(pendingImgs.map(async (el) => {
-    const data = sid ? await ideMdFetchImageData(sid, el.getAttribute('data-src') || '') : '';
-    if (!data) return;
-    const img = document.createElement('img');
-    img.className = 'md-img';
-    img.alt = el.getAttribute('data-alt') || '';
-    img.src = data;
-    el.replaceWith(img);
-  }));
-  // 5) 已经换成 blob 的图片：转 data URL，导出的文件才能离开当前页面
-  const blobImgs = Array.from(clone.querySelectorAll('img[src^="blob:"]'));
-  await Promise.all(blobImgs.map(async (img) => {
-    try {
-      const blob = await (await fetch(img.getAttribute('src'))).blob();
-      const data = await ideMdBlobToDataUrl(blob);
-      if (data) img.setAttribute('src', data);
-    } catch (e) { /* 忽略 */ }
-  }));
-  // 6) 图表 canvas → 图片
-  clone.querySelectorAll('canvas').forEach((cv) => {
-    try {
-      const img = document.createElement('img');
-      img.src = cv.toDataURL('image/png');
-      img.alt = 'chart';
-      img.style.maxWidth = '100%';
-      cv.replaceWith(img);
-    } catch (e) { /* 忽略 */ }
-  });
-  // 7) 去掉只对交互有意义的按钮 / 源码块
-  clone.querySelectorAll('.code-tools, .rich-media-head, .rich-media-src, [data-copy], [data-fold], [data-rich-source], [data-rich-download]')
-    .forEach((el) => el.remove());
-  return clone.innerHTML;
-}
-async function ideMdInlineCss(paths) {
-  const out = [];
-  for (const p of paths) {
-    try {
-      const r = await fetch(p);
-      if (!r.ok) continue;
-      let css = await r.text();
-      const dir = p.replace(/[^/]*$/, '');
-      css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (m, q, u) => {
-        if (/^(data:|https?:|\/|#)/i.test(u)) return m;
-        return 'url(' + q + location.origin + dir + u + q + ')';
-      });
-      out.push(css);
-    } catch (e) { /* 单个样式失败不影响导出 */ }
-  }
-  return out.join('\n');
-}
-async function ideMdExportDoc() {
-  if (document.getElementById('ide-md').classList.contains('hidden')) ideMdRender();
-  const inner = await ideMdExportInner();
-  const rel = String(state.ideOpen || '');
-  const title = (rel.split('/').pop() || 'Markdown').replace(/\.(md|markdown)$/i, '');
-  const css = await ideMdInlineCss(['/static/vendor/katex/katex.min.css', '/static/vendor/highlight/github.min.css', ]);
-  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-    + '<title>' + escapeHtml(title) + '</title>'
-    + '<style>' + css + '\n' + IDE_MD_PRINT_CSS + '</style>'
-    + '</head><body><article class="markdown-body">' + inner + '</article></body></html>';
-}
-async function ideMdExportPdf() {
-  const rel = state.ideOpen;
-  const model = rel && state.ideModels[rel];
-  if (!rel || !model) return toast('先打开一个 Markdown 文件');
-  if (!model.getValue().trim()) return toast('文件是空的');
-  ideFlashStatus('生成 PDF…');
-  let r = null;
-  try {
-    const doc = await ideMdExportDoc();
-    r = await api('/api/ide/export_pdf', {
-      session_id: state.sessions.current, name: rel, html: doc,
-    });
-  } catch (e) { return toast('生成失败：' + e); }
-  if (!r || !r.ok) return toast((r && r.error) || '生成失败');
-  toast('已生成 ' + r.path + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）');
-  loadIdeTree();
-}
-async function ideMdExportHtml() {
-  const rel = state.ideOpen;
-  const model = rel && state.ideModels[rel];
-  if (!rel || !model) return toast('先打开一个 Markdown 文件');
-  if (!model.getValue().trim()) return toast('文件是空的');
-  ideFlashStatus('导出 HTML…');
-  let doc = '';
-  try { doc = await ideMdExportDoc(); } catch (e) { return toast('导出失败：' + e); }
-  const outRel = rel.replace(/\.(md|markdown)$/i, '.html');
-  let r = null;
-  try {
-    r = await api('/api/sandbox/save', {
-      session_id: state.sessions.current, path: outRel, content: doc,
-    });
-  } catch (e) { return toast('导出失败：' + e); }
-  if (!r || !r.ok) return toast((r && r.error) || '导出失败');
-  toast('已生成 ' + outRel + '（' + Math.max(1, Math.round(doc.length / 1024)) + ' KB）');
-  loadIdeTree();
-}
 /* ---------------- LaTeX 编译 ----------------
    和 VS Code 的 LaTeX Workshop 同一个模型：只调用本机已有的 latexmk / xelatex，
    我们只负责「探测 → 调起 → 解析日志 → 回填问题面板」。
@@ -4338,22 +3273,11 @@ function ideTexShowProblems(rel, errors) {
 }
 async function ideTexShowPdf(pdfRel) {
   if (!pdfRel) return;
-  const gmbr = ideBrowserApi();
-  if (!gmbr) return toast('内置浏览器只在桌面客户端可用');
-  let r = null;
-  try {
-    r = await api('/api/ide/preview/start', {
-      session_id: state.sessions.current, path: pdfRel,
-    });
-  } catch (e) { return toast('打开 PDF 失败：' + e); }
-  if (!r || !r.ok) return toast((r && r.error) || '打开 PDF 失败');
-  idePreviewBase = r.base || '';
-  idePreviewRel = '';
-  const inp = $('#ide-preview-url');
-  if (inp) inp.value = r.url || pdfRel;
-  await idePreviewEnsureShown();
-  gmbr.navigate(r.url);
-  idePreviewSyncBtn();
+  if (!window.GMIDE || !GMIDE.preview || typeof GMIDE.preview.openStaticFile !== 'function') {
+    return toast('预览宿主尚未就绪');
+  }
+  const ok = await GMIDE.preview.openStaticFile(pdfRel, { reload: true });
+  if (!ok) return;
 }
 async function ideTexBuild() {
   const rel = state.ideOpen;
@@ -4575,6 +3499,7 @@ function ideIntelBindKeys(ed, M) {
   add('gm.inlineEdit', 'AI 改写选中代码', [M.KeyMod.CtrlCmd | M.KeyCode.KeyI], () => { ideInlineEditAI(); }, 0);
   add('gm.inlineAsk', 'AI 问问选中代码', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyI], () => { ideInlineAsk(); }, 0.5);
   add('gm.mdPreview', 'Markdown 预览', [M.KeyMod.CtrlCmd | M.KeyMod.Shift | M.KeyCode.KeyV], () => { ideMdToggle(); }, 6);
+  add('gm.htmlPreview', 'HTML 预览', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyV], () => { idePreviewPreviewHtml(); }, 6);
   add('gm.texBuild', '编译 LaTeX', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyB], () => { ideTexBuild(); }, 7);
   add('gm.runFile', '运行 / 编译并运行', [M.KeyMod.CtrlCmd | M.KeyMod.Alt | M.KeyCode.KeyR], () => { ideRunCurrent(); }, 8);
   add('gm.formatDoc', '格式化文档', [M.KeyMod.Shift | M.KeyMod.Alt | M.KeyCode.KeyF], () => { ideFormatDoc(); }, 9);
@@ -5804,6 +4729,9 @@ function ideSetRowLoading(rel, on) {
 }
 async function openIdeFile(rel, opts) {
   if (!rel) return;
+  if (rel !== state.ideOpen && window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onOpenRequest === 'function') {
+    GMIDE.preview.onOpenRequest(rel);
+  }
   // 指定分组：需要时先分屏，并把当前分组切过去，后面的 push / activate 都落到这个分组
   if (opts && opts.group) {
     if (opts.group === 'right' && !state.ideSplit) ideSplitToggle(true);
@@ -5982,6 +4910,9 @@ function ideActivate(rel) {
   }
   // 切到普通文件标签：预览标签保留在标签栏，只把预览内容收起
   if (g.mdActive) ideMdHideContent(g.id);
+  if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onFileActivated === 'function') {
+    GMIDE.preview.onFileActivated(rel, state.ideOpen);
+  }
   if (rel !== state.ideOpen) ideNavPush(rel);
   // 切回代码标签时收起阅读器：只收起「当前分组」里的阅读器，另一栏的 PDF 不受影响
   if (window.Reader && typeof window.Reader.close === 'function') {
@@ -6260,6 +5191,9 @@ async function ideDeleteTargets(paths) {
       });
     }
     ideClearSel();
+    if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onFilesRemoved === 'function') {
+      GMIDE.preview.onFilesRemoved(list);
+    }
     Object.keys(groups).forEach((k) => {
       const g = groups[k];
       if (g.id === state.ideActiveGroup) {

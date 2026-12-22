@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('gmBrowser', {
   viewport: (opts) => ipcRenderer.send('browser:viewport', opts || {}),
   pick: (on) => ipcRenderer.send('browser:pick', !!on),
   clearLogs: () => ipcRenderer.send('browser:clear-logs'),
+  closeAllTabs: () => ipcRenderer.send('browser:close-all'),
   state: () => ipcRenderer.invoke('browser:state'),
   onState: (fn) => {
     if (typeof fn !== 'function') return () => {};

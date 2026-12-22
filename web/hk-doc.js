@@ -70,6 +70,7 @@ const HK_DOC_GROUPS = [{
       { def: 'ed.renameSymbol', cond: '编辑器聚焦时' }, { def: 'ed.outline', cond: '编辑器聚焦时' },
       { def: 'ed.problems', cond: '编辑器聚焦时' }, { def: 'ed.inlineEdit', cond: '编辑器聚焦且有选区' },
       { def: 'ed.inlineAsk', cond: '编辑器聚焦且有选区' }, { def: 'ed.mdPreview', cond: '编辑器聚焦、当前文件是 Markdown' },
+      { def: 'ed.htmlPreview', cond: '编辑器聚焦、当前文件是 HTML' },
       { def: 'ed.texBuild', cond: '编辑器聚焦、当前文件是 LaTeX' }, { def: 'ed.runFile', cond: '编辑器聚焦' },
       { def: 'ed.formatDoc', cond: '编辑器聚焦' }, { def: 'ed.addAnno', cond: '编辑器聚焦且有选区' }, ],
   }, {
