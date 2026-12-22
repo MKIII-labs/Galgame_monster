@@ -844,3 +844,19 @@ body.ide-zen #main.ide-mode { padding-right: 0 !important; }
 #ide-panel .ide-row:focus-visible { box-shadow: none; outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 0; }
 /* 折叠按钮的开启态：与活动栏的 2px 竖条呼应，用强调色而不是整块实底 */
 #ide-panel .ico-btn.on { color: var(--accent); background: var(--accent-soft); }
+/* P3：搜索范围 / 进度 / 状态 / 撤销，TreeView 失败重试与空态，跨分组拖拽反馈 */
+.ide-search-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-dim); }
+.ide-search-status { font-size: var(--fs-2xs); color: var(--text-dim); padding: 0 2px; min-height: 16px; }
+.ide-search-status.error { color: var(--danger, #e06c75); }
+.ide-search-status.muted { opacity: .8; }
+.ide-search-progress { height: 4px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
+.ide-search-bar { height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+.ide-search-opts .ide-btn:disabled { opacity: .55; cursor: default; }
+.ide-replace-undo { align-self: flex-start; padding: 3px 10px; font-size: var(--fs-xs); }
+.ide-tree-retry, .ide-tree-newfile { margin-top: 6px; padding: 3px 10px; font-size: var(--fs-xs); }
+.ide-tree-fail { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ide-empty.ide-dir-loading, .ide-empty.ide-dir-empty { padding: 4px 10px; font-size: var(--fs-xs); color: var(--text-dim); }
+.ide-pane.tab-drop-target { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.ide-tab:focus-visible { z-index: 1; }
+.ide-hit.active { background: var(--bg-active); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .ide-search-bar { transition: none; } }

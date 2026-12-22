@@ -31,6 +31,7 @@
     return typeof state !== 'undefined' && !!state && !!state.ideSplit;
   }
   const needFile = () => (ideHasFile() ? true : '先打开一个文件');
+  const needTabish = () => (ideHasTabs() ? true : '没有打开的标签');
   const reviewOpen = () => (typeof ideReviewIsOpen === 'function' && ideReviewIsOpen() ? true : '当前没有打开的审阅');
   const reviewCanAi = () => {
     if (!(typeof ideReviewIsOpen === 'function' && ideReviewIsOpen())) return '当前没有打开的审阅';
@@ -48,13 +49,32 @@
   const PALETTE_COMMANDS = [
     { title: '保存当前文件', key: 'Ctrl+S', hk: 'ide.save', when: needFile, run: () => saveIdeFile() },
     { title: '保存全部文件', when: () => (ideHasTabs() ? true : '没有打开的文件'), run: () => ideSaveAll() },
+    { title: '命令面板', key: 'Ctrl+Shift+P', hk: 'ide.palette', run: () => idePaletteOpen('cmd') },
     { title: '快速打开文件', key: 'Ctrl+P', hk: 'ide.open', run: () => idePaletteOpen('file') },
     { title: '新建文件', run: () => ideNew(false) },
     { title: '新建文件夹', run: () => ideNew(true) },
-    { title: '重命名当前文件', when: needFile, run: () => ideRename() },
+    { title: '重命名当前文件', key: 'F2', when: needFile, run: () => ideRename() },
     { title: '删除当前文件', when: needFile, run: () => ideDelete() },
     { title: '刷新目录树', run: () => loadIdeTree() },
     { title: '在沙箱内搜索', run: () => ideSwitchSide('search') },
+    { title: '在当前文件中搜索', when: needFile, run: () => {
+      const r = document.querySelector('#ide-search-scope-file'); if (r) r.checked = true;
+      ideSwitchSide('search');
+      const i = document.querySelector('#ide-search-input'); if (i) i.focus();
+    } },
+    { title: '撤销上次替换', when: () => (state.ideLastReplace && state.ideLastReplace.token ? true : '没有可撤销的替换'), run: () => ideUndoLastReplace() },
+    { title: '关闭当前标签', key: 'Ctrl+W', when: needFile, run: () => {
+      const g = ideGroup();
+      if (g && g.md && g.mdActive) ideMdCloseTab(g.id); else ideCloseTab(state.ideOpen);
+    } },
+    { title: '关闭其他标签', when: () => (ideHasTabs() && state.ideTabList.length > 1 ? true : '没有其他标签'), run: () => ideCloseTabs((p) => p !== state.ideOpen, '关闭其他') },
+    { title: '关闭右侧标签', when: () => (ideHasTabs() && state.ideTabList.indexOf(state.ideOpen) < state.ideTabList.length - 1 ? true : '右侧没有标签'), run: () => {
+      const i = state.ideTabList.indexOf(state.ideOpen);
+      ideCloseTabs((p) => state.ideTabList.indexOf(p) > i, '关闭右侧');
+    } },
+    { title: '关闭全部标签', when: needTabish, run: () => ideCloseTabs(() => true, '全部关闭') },
+    { title: '固定当前标签（取消预览斜体）', when: () => (state.idePreviewTab && state.idePreviewTab === state.ideOpen ? true : '当前标签不是预览标签'), run: () => idePinTab(state.ideOpen) },
+    { title: '新建终端', key: 'Ctrl+Shift+`', hk: 'ide.terminalNew', run: () => ideTermNew() },
     { title: '添加批注（选中行）', key: 'Ctrl+Alt+M', hk: 'ed.addAnno', when: needFile, run: () => ideAnnoAdd() },
     { title: '显示批注面板', run: () => ideSwitchSide('annos') },
     { title: '全仓语义搜索', run: () => {
@@ -63,7 +83,6 @@
       const i = document.querySelector('#ide-search-input'); if (i) i.focus();
     } },
     { title: '开始 / 继续调试', key: 'F5', hk: 'ide.debugStart', run: () => {
-      ideSwitchSide('debug');
       if (state.debugActive && state.debugPaused) debugAction('continue');
       else debugStart();
     } },
@@ -111,7 +130,7 @@
     { title: '下一个问题', key: 'F8', hk: 'ide.nextProblem', run: () => ideProblemJump(1) },
     { title: '上一个问题', key: 'Shift+F8', hk: 'ide.prevProblem', run: () => ideProblemJump(-1) },
     { title: 'Zen 模式（专注编辑）', key: 'Ctrl+Alt+Z', hk: 'ide.zen', run: () => ideZenToggle() },
-    { title: '拆分编辑器（左右）', key: 'Ctrl+\\', hk: 'ide.split', run: () => ideSplitToggle(true) },
+    { title: '拆分 / 取消拆分编辑器', key: 'Ctrl+\\', hk: 'ide.split', run: () => ideSplitToggle() },
     { title: '取消拆分', when: () => (ideSplitOn() ? true : '当前没有拆分'), run: () => ideSplitToggle(false) },
     { title: '在侧边打开当前文件', when: needFile, run: () => ideOpenToSide(state.ideOpen) },
     { title: '显示搜索', key: 'Ctrl+Shift+F', hk: 'ide.viewSearch', run: () => ideSwitchSide('search') },
@@ -181,17 +200,21 @@
     return fuzzyScoreLower(String(text || '').toLowerCase(), String(query || '').toLowerCase());
   }
 
-  /* 最近使用：无查询时 MRU 分组置顶；有查询时只做加权，不压过强匹配。 */
-  const MRU_KEY = 'gm.ide.cmdMru';
+  /* 最近使用：无查询时 MRU 分组置顶；有查询时只做加权，不压过强匹配。
+     存储与写入统一走命令中心（GMIDE.commands.mruList / noteMru），菜单 / 工具栏 / 快捷键共用。 */
   function mruList() {
-    const v = K.storage.readJson(MRU_KEY, []);
+    if (typeof K.commands.mruList === 'function') return K.commands.mruList();
+    const v = K.storage.readJson('gm.ide.cmdMru', []);
     return Array.isArray(v) ? v : [];
   }
   function mruPush(title) {
     if (!title) return;
-    const list = mruList().filter((x) => x !== title);
-    list.unshift(title);
-    K.storage.writeJson(MRU_KEY, list.slice(0, 12));
+    if (typeof K.commands.noteMru === 'function') K.commands.noteMru(title);
+    else {
+      const list = mruList().filter((x) => x !== title);
+      list.unshift(title);
+      K.storage.writeJson('gm.ide.cmdMru', list.slice(0, 12));
+    }
   }
 
   function isPaletteOpen() {

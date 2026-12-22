@@ -26,6 +26,7 @@ import {
 } from "../domain/terminal.ts";
 import type { TerminalSub } from "../domain/terminal.ts";
 import { buildFindRegex, replaceInSandbox } from "../domain/ideEdit.ts";
+import { compileSearchRegex, searchInSandbox, searchResultDict } from "../domain/ideSearch.ts";
 import {
   buildC, C_EXTS, clearToolCache, formatWithToolchain, gccCheck, ruffCheck, toolchainStatus,
 } from "../domain/toolchain.ts";
@@ -156,12 +157,67 @@ route("/api/ide/replace")(async (h) => {
   try {
     const res = replaceInSandbox({
       sid: g.sid, sandbox: g.sandbox, query, regex: Boolean(body["regex"]), caseSensitive,
-      replacement: str(body["replacement"]), glob: str(body["glob"]), dryRun: body["dry_run"] !== false,
+      replacement: str(body["replacement"]), glob: str(body["glob"] || body["include"]),
+      exclude: str(body["exclude"]), dryRun: body["dry_run"] !== false,
     });
     return jsonResponse(res, 200, h.req);
   } catch (e) {
     return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
   }
+});
+/** P3 搜索：SSE 推送进度 / 命中数，客户端取消即断开（cancel 里置 aborted，循环在进度节流点退出）。 */
+route("/api/ide/search/stream", ["GET"])(async (h) => {
+  const qp = h.url.searchParams;
+  const g = guard({ session_id: qp.get("session_id") || "" });
+  if (g instanceof Response) return g;
+  const query = (qp.get("query") || "").trim();
+  if (!query) return jsonResponse({ ok: false, error: "请输入要搜索的内容" }, 400, h.req);
+  const regex = qp.get("regex") === "1";
+  const caseSensitive = qp.get("case") === "1";
+  try {
+    compileSearchRegex(query, regex, caseSensitive);
+  } catch (e) {
+    return jsonResponse({ ok: false, error: `正则写错了：${(e as Error).message}` }, 400, h.req);
+  }
+  const opts = {
+    query, regex, caseSensitive,
+    include: qp.get("include") || "",
+    exclude: qp.get("exclude") || "",
+    path: qp.get("path") || "",
+  };
+  const enc = new TextEncoder();
+  let aborted = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (obj: unknown): void => {
+        if (aborted) return;
+        try { controller.enqueue(enc.encode("data: " + JSON.stringify(obj) + "\n\n")); } catch { /* 已关闭 */ }
+      };
+      try {
+        const res = await searchInSandbox(g.sandbox, opts, {
+          shouldStop: () => aborted,
+          onProgress: async (p) => {
+            send(p);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          },
+        });
+        if (!aborted) send({ type: "done", ...searchResultDict(res) });
+      } catch (e) {
+        send({ type: "error", error: (e as Error).message || String(e) });
+      } finally {
+        try { controller.close(); } catch { /* 已关闭 */ }
+      }
+    },
+    cancel() {
+      aborted = true;
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache",
+      "X-Accel-Buffering": "no", "Connection": "close",
+    },
+  });
 });
 // ---------------------------------------------------------------- LSP（pyright）
 /** LSP 路由只做沙箱解析，文件是否存在交给 lsp 模块判断（与 Python 一致）。 */

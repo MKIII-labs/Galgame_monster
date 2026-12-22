@@ -376,14 +376,21 @@ function bindIdePanelUI() {
   if (_idePanelBound) return;
   if (!document.querySelector('#ide-panel .ide-body')) return;   // 还没挂载
   _idePanelBound = true;
-  $('#ide-refresh').onclick = () => loadIdeTree();
+  // 工具栏按钮统一走命令中心（标题/禁用原因/MRU 与命令面板、快捷键同源）
+  const runCmd = (id) => {
+    if (window.GMIDE && GMIDE.commands && typeof GMIDE.commands.runAndNotify === 'function') {
+      GMIDE.commands.runAndNotify(id);
+    }
+  };
+  $('#ide-refresh').onclick = () => runCmd('刷新目录树');
   ideInitNotice();
-  if ($('#ide-tree')) $('#ide-tree').addEventListener('keydown', ideTreeKeydown);
-  $('#ide-newfile').onclick = () => ideNew(false);
-  $('#ide-newdir').onclick = () => ideNew(true);
-  $('#ide-rename').onclick = ideRename;
-  $('#ide-deldir').onclick = ideDelete;
-  $('#ide-save').onclick = saveIdeFile;
+  if (typeof ideTreeBindUI === 'function') ideTreeBindUI();
+  if (typeof ideSearchBindUI === 'function') ideSearchBindUI();
+  $('#ide-newfile').onclick = () => runCmd('新建文件');
+  $('#ide-newdir').onclick = () => runCmd('新建文件夹');
+  $('#ide-rename').onclick = () => runCmd('重命名当前文件');
+  $('#ide-deldir').onclick = () => runCmd('删除当前文件');
+  $('#ide-save').onclick = () => runCmd('保存当前文件');
   if ($('#ide-chat-fold')) $('#ide-chat-fold').onclick = () => ideChatToggleFold();
   if ($('#ide-chat-open')) $('#ide-chat-open').onclick = () => ideChatSetFold(false);
   if ($('#ide-diff-btn')) $('#ide-diff-btn').onclick = () => ideShowDiff(state.ideOpen);
@@ -392,43 +399,9 @@ function bindIdePanelUI() {
   $$('#ide-panel .act-btn[data-act]').forEach((b) => {
     b.onclick = () => ideToggleSide(b.dataset.act);
   });
-  if ($('#ide-open-vscode')) $('#ide-open-vscode').onclick = ideOpenInVsCode;
+  if ($('#ide-open-vscode')) $('#ide-open-vscode').onclick = () => runCmd('在 VS Code 中打开当前沙箱');
   if ($('#ide-anno-add')) $('#ide-anno-add').onclick = () => ideAnnoAdd();
   if ($('#ide-anno-refresh')) $('#ide-anno-refresh').onclick = () => ideAnnoLoad(state.ideOpen);
-  // 沙箱内搜索：输入即搜（220ms 防抖），Enter 立即触发；旧请求由 ideSearchSeq 作废
-  const searchInp = $('#ide-search-input');
-  if (searchInp) {
-    let searchTimer = 0;
-    const runSearch = () => { clearTimeout(searchTimer); searchTimer = 0; ideSearch(); };
-    const showPending = () => {
-      const box = document.getElementById('ide-search-hits');
-      const q = (searchInp.value || '').trim();
-      if (box && q) box.innerHTML = '<div class="ide-empty">搜索中…</div>';
-      else if (box) box.innerHTML = '';
-    };
-    searchInp.addEventListener('input', (e) => {
-      if (e.isComposing) return;            // 输入法组词中不搜，等 compositionend
-      showPending();
-      clearTimeout(searchTimer);
-      if ((searchInp.value || '').trim()) searchTimer = setTimeout(runSearch, 220);
-      else state.ideSearchSeq = (state.ideSearchSeq || 0) + 1;
-    });
-    searchInp.addEventListener('compositionend', () => {
-      showPending();
-      clearTimeout(searchTimer);
-      if ((searchInp.value || '').trim()) searchTimer = setTimeout(runSearch, 60);
-    });
-    searchInp.addEventListener('keydown', (e) => {
-      if (isImeComposing(e)) return;
-      if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
-    });
-    const semToggle = $('#ide-search-semantic');
-    if (semToggle) {
-      semToggle.addEventListener('change', () => {
-        if ((searchInp.value || '').trim()) runSearch();
-      });
-    }
-  }
   // 命令面板
   if ($('#ide-cmd-input')) {
     $('#ide-cmd-input').addEventListener('input', (e) => { idePaletteRender(e.target.value); });
@@ -459,14 +432,16 @@ function setupIdeSideResizer() {
   const DEFAULT_SIDE_W = 245;
   const clamp = (v) => Math.max(180, Math.min(460, Math.round(v)));
   const apply = (w) => document.documentElement.style.setProperty('--ide-side-w', clamp(w) + 'px');
-  const saved = Number((state.config || {}).ide_side_width);
-  if (saved >= 180 && saved <= 460) apply(saved);
+  // P3：侧栏宽度统一进工作区快照 v1（首次迁移从旧 config 取值）
+  let savedW = null;
+  if (window.GMIDE && GMIDE.workspace) savedW = Number(GMIDE.workspace.get().sidebar.width);
+  if (!(savedW >= 180 && savedW <= 460)) savedW = Number((state.config || {}).ide_side_width);
+  if (savedW >= 180 && savedW <= 460) apply(savedW);
   // 宽度按容器 #ide-sides 计（面板本身是 100%，容器还带着 4px 拖拽条）
   const persist = () => {
     const wrap = $('#ide-sides');
     const w = (wrap && wrap.offsetParent) ? clamp(wrap.getBoundingClientRect().width) : DEFAULT_SIDE_W;
-    const cfg = Object.assign({}, state.config || {}, { ide_side_width: w });
-    api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
+    if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.patch({ sidebar: { width: w } });
   };
   rz.addEventListener('mousedown', (e) => {
     e.preventDefault();
@@ -818,6 +793,15 @@ async function init() {
       if (document.querySelector('.modal:not(.hidden)')) return;   // 弹窗打开时不启动调试
     }
     e.preventDefault();
+    // P3 命令中心：快捷键先查统一命令注册表（与菜单 / 工具栏 / 命令面板同源）
+    const _cmdReg = window.GMIDE && GMIDE.commands;
+    if (_cmdReg && typeof _cmdReg.runByHk === 'function') {
+      const r = _cmdReg.runByHk(hit.id);
+      if (r && r.found) {
+        if (!r.ran && r.reason && typeof toast === 'function') toast('不可用：' + r.reason);
+        return;
+      }
+    }
     if (hit.id === 'ide.save') saveIdeFile();
     else if (hit.id === 'ide.open') idePaletteOpen('file');
     else if (hit.id === 'ide.palette') idePaletteOpen('cmd');

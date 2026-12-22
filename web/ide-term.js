@@ -408,8 +408,12 @@ function ideTermApplyHeight() {
   if (!el) return;
   let h = IDE_TERM_DEFAULT_H;
   try {
-    const v = parseInt(localStorage.getItem(IDE_TERM_H_KEY) || '', 10);
-    if (v > 0) h = v;
+    const sp = window.GMIDE && GMIDE.workspace ? GMIDE.workspace.get().bottom : null;
+    if (sp && Number(sp.height) > 0) h = Number(sp.height);
+    else {
+      const v = parseInt(localStorage.getItem(IDE_TERM_H_KEY) || '', 10);
+      if (v > 0) h = v;
+    }
   } catch (e) { /* 忽略 */ }
   el.style.height = h + 'px';
 }
@@ -420,6 +424,7 @@ function ideTermBindResizer() {
   rz.addEventListener('dblclick', () => {
     el.style.height = IDE_TERM_DEFAULT_H + 'px';
     try { localStorage.removeItem(IDE_TERM_H_KEY); } catch (e) { /* 忽略 */ }
+    if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.patch({ bottom: { height: IDE_TERM_DEFAULT_H } });
     if (ideTermState) ideTermFit(ideTermState);
   });
   rz.addEventListener('mousedown', (e) => {
@@ -436,9 +441,9 @@ function ideTermBindResizer() {
     const up = () => {
       document.removeEventListener('mousemove', move);
       document.removeEventListener('mouseup', up);
-      try {
-        localStorage.setItem(IDE_TERM_H_KEY, String(Math.round(el.getBoundingClientRect().height)));
-      } catch (err) { /* 忽略 */ }
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.patch({ bottom: { height: h } });
+      else { try { localStorage.setItem(IDE_TERM_H_KEY, String(h)); } catch (err) { /* 忽略 */ } }
     };
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', up);

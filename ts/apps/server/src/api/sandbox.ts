@@ -18,6 +18,9 @@ import {
 } from "../domain/agent/fsApi.ts";
 import { isDirectory, resolvePath } from "../domain/agent/sandbox.ts";
 import { runReadTool } from "../domain/agent/runTool.ts";
+import {
+  compileSearchRegex, searchInSandbox, searchResultDict, searchResultToText,
+} from "../domain/ideSearch.ts";
 import { snap } from "../domain/agent/writeTools.ts";
 import {
   ensureUndoLoaded, listSteps, registerUndo, undoOldContent, undoToken,
@@ -185,13 +188,32 @@ route("/api/sandbox/search")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   const pat = str(body["pattern"]).trim();
-  const globpat = str(body["glob"]).trim();
-  if (!pat && !globpat) {
+  const include = str(body["include"] || body["glob"]).trim();
+  const exclude = str(body["exclude"]).trim();
+  if (!pat && !include) {
     return jsonResponse({ ok: false, error: "请输入要搜索的内容" }, 400, h.req);
   }
+  // 只有 glob 没有关键字：沿用按文件名列出的旧语义
+  if (!pat) {
+    try {
+      const text = runReadTool(g.sandbox, "search_files", { pattern: "", glob: include });
+      return jsonResponse({ ok: true, text }, 200, h.req);
+    } catch (e) {
+      return bad(e);
+    }
+  }
+  const caseSensitive = body["case"] !== false;
+  let regex = body["regex"] !== false;
+  if (regex) {
+    try { compileSearchRegex(pat, true, caseSensitive); } catch { regex = false; }
+  }
   try {
-    const text = runReadTool(g.sandbox, "search_files", { pattern: pat, glob: globpat });
-    return jsonResponse({ ok: true, text }, 200, h.req);
+    const res = await searchInSandbox(g.sandbox, {
+      query: pat, regex, caseSensitive, include, exclude, path: str(body["path"]).trim(),
+    });
+    return jsonResponse({
+      ok: true, text: searchResultToText(res), ...searchResultDict(res),
+    }, 200, h.req);
   } catch (e) {
     return bad(e);
   }

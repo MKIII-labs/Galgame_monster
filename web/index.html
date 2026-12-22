@@ -605,16 +605,32 @@
       <div class="ide-side hidden" id="ide-side-search">
         <div class="ide-side-head"><span class="ide-side-title">在沙箱内搜索</span></div>
         <div class="ide-search">
-          <input id="ide-search-input" class="field-input" placeholder="文件内容正则或文件名，回车搜索">
-          <input id="ide-replace-input" class="field-input" placeholder="替换为（留空 = 删除匹配）">
+          <div class="ide-search-scope" role="radiogroup" aria-label="搜索范围">
+            <label class="ide-search-opt" title="在整个沙箱内搜索（支持包含/排除文件）">
+              <input type="radio" name="ide-search-scope" id="ide-search-scope-sandbox" checked> 沙箱</label>
+            <label class="ide-search-opt" title="只在当前打开的文件里搜索（即时结果，可单步撤销）">
+              <input type="radio" name="ide-search-scope" id="ide-search-scope-file"> 当前文件</label>
+            <label class="ide-search-opt" title="区分字母大小写">
+              <input type="checkbox" id="ide-search-case"> 区分大小写</label>
+          </div>
+          <input id="ide-search-input" class="field-input" placeholder="文件内容，回车搜索" aria-label="搜索内容">
+          <input id="ide-search-include" class="field-input" placeholder="包含文件（如 src/**/*.js，空格分隔）" aria-label="包含文件筛选">
+          <input id="ide-search-exclude" class="field-input" placeholder="排除文件（如 dist/**, *.min.js）" aria-label="排除文件筛选">
+          <input id="ide-replace-input" class="field-input" placeholder="替换为（留空 = 删除匹配）" aria-label="替换为">
           <div class="ide-search-opts">
             <label class="ide-search-opt" title="勾选后按正则解释；不勾就是原样文字替换">
               <input type="checkbox" id="ide-search-regex"> 正则</label>
             <label class="ide-search-opt" title="用本地全仓语义索引检索；会按相关度返回函数级片段">
               <input type="checkbox" id="ide-search-semantic"> 语义</label>
+            <button id="ide-search-cancel" class="ide-btn hidden" type="button" title="取消当前搜索">取消</button>
             <button id="ide-replace-all" class="ide-btn" type="button">全部替换</button>
           </div>
-          <div id="ide-search-hits" class="ide-search-hits"></div>
+          <div id="ide-search-progress" class="ide-search-progress hidden" role="progressbar" aria-label="搜索进度">
+            <div class="ide-search-bar"></div>
+          </div>
+          <div id="ide-search-status" class="ide-search-status hidden" role="status" aria-live="polite"></div>
+          <button id="ide-replace-undo" class="ide-btn ide-replace-undo hidden" type="button">撤销上次替换</button>
+          <div id="ide-search-hits" class="ide-search-hits" role="list"></div>
         </div>
       </div>
 
@@ -762,7 +778,7 @@
         <div class="ide-editors" id="ide-editors">
         <div class="ide-pane active" data-pane="left">
         <div class="ide-tabsbar">
-          <div id="ide-tabs" class="ide-tabs"></div>
+          <div id="ide-tabs" class="ide-tabs" role="tablist" aria-label="左侧编辑器标签"></div>
           <button id="ide-run-btn" class="ico-btn hidden" title="运行 / 编译并运行（Ctrl+Alt+R）"><svg class="ic"><use href="#i-play"/></svg></button>
           <button id="ide-md-btn" class="ico-btn hidden" title="Markdown 预览（Ctrl+Shift+V）"><svg class="ic"><use href="#i-book"/></svg></button>
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
@@ -904,7 +920,7 @@
              title="拖动调整分屏宽度（双击恢复 50%）"></div>
         <div class="ide-pane hidden" data-pane="right">
           <div class="ide-tabsbar">
-            <div id="ide-tabs-right" class="ide-tabs"></div>
+            <div id="ide-tabs-right" class="ide-tabs" role="tablist" aria-label="右侧编辑器标签"></div>
             <button id="ide-split-close" class="ico-btn" type="button"
                     title="取消拆分（Ctrl+\\）" aria-label="取消拆分">✕</button>
           </div>
@@ -918,7 +934,7 @@
         <div id="ide-term-resizer" class="ide-term-resizer hidden" title="拖动调整终端高度（双击恢复）"></div>
         <!-- 底部面板：终端 / 问题 / 大纲 / 结果统一到一个页签栏（各面板内部实现不变） -->
         <div id="ide-bottom" class="ide-bottom hidden">
-          <div class="ide-bottom-head" role="tablist" aria-label="底部面板">
+          <div class="ide-bottom-head" role="tablist" aria-label="底部面板" title="双击标题栏最大化 / 还原面板">
             <button class="ide-bottom-tab" type="button" data-btab="term" role="tab" aria-selected="false">
               <svg class="ic"><use href="#i-terminal"/></svg>终端</button>
             <button class="ide-bottom-tab" type="button" data-btab="problems" role="tab" aria-selected="false">
@@ -3137,13 +3153,15 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览">
+        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览 搜索 替换 范围 include exclude 撤销 工作区 快照 分屏 拖拽 PanelHost 最大化">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
             <ul>
-              <li><strong>切换与根目录</strong>：左侧顶部切换 Solo / IDE，状态会记住；IDE 的文件夹是当前会话选的沙箱目录（没选目录是空工作区，先去能力浮层选目录）。文件树按目录懒加载并随文件变化刷新。</li>
-              <li><strong>基本操作</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。</li>
-              <li><strong>命令面板与快速打开</strong>：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 打开命令面板、<kbd>Ctrl</kbd>+<kbd>P</kbd> 快速打开文件；无输入时按「最近使用 / 最近打开」分组置顶，结果行显示快捷键与分组；快捷键直接读取设置 →「快捷键」里的当前绑定，改键后自动更新。当前不可执行的命令（如未打开文件时的保存 / 格式化、未启动调试时的单步）会标出原因，执行时只提示不误触发。<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭，关闭后焦点回到打开前的位置；操作失败提示若可重试会带「重试」按钮。</li>
+              <li><strong>切换与根目录</strong>：左侧顶部切换 Solo / IDE，状态会记住；IDE 的文件夹是当前会话选的沙箱目录（没选目录是空工作区，先去能力浮层选目录）。文件树按目录懒加载并随文件变化刷新；读目录失败会给「重试」，空沙箱可点「新建文件」。</li>
+              <li><strong>基本操作与键盘</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。文件树支持 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>、<kbd>Home</kbd>、<kbd>End</kbd>、<kbd>Enter</kbd>、<kbd>Space</kbd>、<kbd>F2</kbd>、<kbd>Delete</kbd>、<kbd>Shift</kbd>+点击 / <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> 多选、菜单键（或 <kbd>Shift</kbd>+<kbd>F10</kbd>）打开右键菜单，<kbd>Esc</kbd> 关闭并把焦点还给原来的行。</li>
+              <li><strong>搜索与替换</strong>：侧栏搜索可选「沙箱」或「当前文件」范围，支持包含 / 排除文件（空格分隔多个通配符）、正则、区分大小写与语义搜索；沙箱搜索实时显示已扫描文件数与命中数并可取消，点结果跳到文件对应行且保留搜索上下文。全部替换前先预演会改哪些文件 / 多少处，并提示其中有未保存修改的文件（不会覆盖你正在编辑的内容）；确认后写盘，可点提示里的「撤销」或搜索面板的「撤销上次替换」一次性撤回；当前文件替换可用编辑器 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 单步撤销。</li>
+              <li><strong>命令面板与快速打开</strong>：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 打开命令面板、<kbd>Ctrl</kbd>+<kbd>P</kbd> 快速打开文件；无输入时按「最近使用 / 最近打开」分组置顶，结果行显示快捷键与分组；快捷键直接读取设置 →「快捷键」里的当前绑定，改键后自动更新。工具栏按钮、右键菜单与快捷键都走同一份命令注册表，当前不可执行的命令（如未打开文件时的保存 / 格式化、未启动调试时的单步）会标出原因，执行时只提示不误触发。<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭，关闭后焦点回到打开前的位置；操作失败提示若可重试会带「重试」按钮。</li>
+              <li><strong>分屏与布局恢复</strong>：<kbd>Ctrl</kbd>+<kbd>\</kbd> 左右分屏，标签可拖到另一栏，预览标签单击 / 双击固定；窄窗口自动合并分屏。侧栏折叠 / 宽度 / 当前视图、工作区折叠、底部面板（终端 / 问题 / 大纲 / 结果）页签与高度 / 最大化、分屏比例与左右标签、最近文件、预览状态和导航 / 关闭记录统一保存在工作区快照里，重开 IDE 自动恢复；旧版本保存的状态会无损迁移。</li>
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
               <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 打开预览标签，支持侧边预览、目录、导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
@@ -4149,10 +4167,14 @@
 <script defer src="/static/vendor/seti/seti-map.js"></script>
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
+<script defer src="/static/ide-workspace.js"></script>
 <script defer src="/static/ide-diff.js"></script>
 <script defer src="/static/ide-review.js"></script>
 <script defer src="/static/ide-preview.js"></script>
 <script defer src="/static/ide-core.js"></script>
+<script defer src="/static/ide-tree.js"></script>
+<script defer src="/static/ide-search.js"></script>
+<script defer src="/static/ide-tabs.js"></script>
 <script defer src="/static/ide-palette.js"></script>
 <script defer src="/static/ide-term.js"></script>
 <script defer src="/static/ide-panels.js"></script>

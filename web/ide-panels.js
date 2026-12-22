@@ -14,17 +14,17 @@
 
   /* ---------------- 侧栏面板注册表 ---------------- */
   const SIDES = {
-    explorer: { label: '资源管理器', el: '#ide-side-explorer' },
+    explorer: { label: '资源管理器', el: '#ide-side-explorer', hk: 'ide.viewExplorer' },
     search: {
-      label: '沙箱内搜索', el: '#ide-side-search',
+      label: '沙箱内搜索', el: '#ide-side-search', hk: 'ide.viewSearch',
       onShow: () => { const i = document.querySelector('#ide-search-input'); if (i) i.focus(); },
     },
     git: {
-      label: '源代码管理', el: '#ide-side-git',
+      label: '源代码管理', el: '#ide-side-git', hk: 'ide.viewGit',
       onShow: () => { if (typeof gitRefresh === 'function') gitRefresh(); },
     },
     debug: {
-      label: '运行和调试', el: '#ide-side-debug',
+      label: '运行和调试', el: '#ide-side-debug', hk: 'ide.viewDebug',
       onShow: () => { if (typeof debugRenderBreakpoints === 'function') debugRenderBreakpoints(); },
     },
     annos: {
@@ -32,10 +32,25 @@
       onShow: () => { if (typeof ideAnnoLoad === 'function') ideAnnoLoad(state.ideOpen); },
     },
     tools: {
-      label: '开发工具', el: '#ide-side-tools',
+      label: '开发工具', el: '#ide-side-tools', hk: 'ide.viewTools',
       onShow: () => { if (typeof ideToolsRefresh === 'function') ideToolsRefresh(); },
     },
   };
+  /* ---------------- 底部面板注册表（PanelHost 统一管理） ---------------- */
+  const BOTTOMS = {
+    term: { label: '终端', el: '#ide-term', hk: 'ide.terminal' },
+    problems: { label: '问题', el: '#ide-intel', hk: 'ed.problems' },
+    outline: { label: '大纲', el: '#ide-intel', hk: 'ed.outline' },
+    results: { label: '结果', el: '#ide-intel' },
+  };
+  /* 统一注册表：侧栏 + 底部面板（含调试）都用同一份描述符，供命令中心 / 恢复使用。 */
+  const PANEL_REGISTRY = {};
+  Object.keys(SIDES).forEach((k) => {
+    PANEL_REGISTRY[k] = { id: k, kind: 'side', label: SIDES[k].label, el: SIDES[k].el, hk: SIDES[k].hk || '' };
+  });
+  Object.keys(BOTTOMS).forEach((k) => {
+    PANEL_REGISTRY[k] = { id: k, kind: 'bottom', label: BOTTOMS[k].label, el: BOTTOMS[k].el, hk: BOTTOMS[k].hk || '' };
+  });
 
   /* 侧栏做宽度过渡时冻结 Monaco 的 automaticLayout，过渡结束再恢复并 layout 一次。 */
   let _ideLayoutTimer = 0;
@@ -81,9 +96,10 @@
   }
 
   function idePersistSideHidden() {
-    const cfg = Object.assign({}, state.config || {}, { ide_side_collapsed: !!state.ideSideHidden });
-    if (typeof api !== 'function') return;
-    api('/api/config', cfg).then(() => { state.config = cfg; }).catch(() => {});
+    // P3：侧栏状态统一进工作区快照 v1（旧 config 键只在首次迁移时读取）
+    if (window.GMIDE && GMIDE.workspace) {
+      GMIDE.workspace.patch({ sidebar: { collapsed: !!state.ideSideHidden, active: state.ideSide || 'explorer' } });
+    }
   }
 
   /* 只控制显隐（Ctrl+B / 收起按钮走这里）；persist=false 用于阅读器这类临时布局。 */
@@ -165,21 +181,26 @@
       const b = document.querySelector('#ide-intel .ide-intel-tab.active');
       return b ? b.dataset.intelTab : '';
     };
-    let lastKind = K.storage.readString(PANEL_TAB_KEY, 'term') || 'term';
+    let lastKind = 'term';
+    try {
+      const sp = window.GMIDE && GMIDE.workspace ? GMIDE.workspace.get() : null;
+      if (sp && sp.bottom && /^(term|problems|outline|results)$/.test(sp.bottom.tab)) lastKind = sp.bottom.tab;
+    } catch (e) { /* 回退旧本地键 */ }
+    if (!K.storage.readString(PANEL_TAB_KEY, '') && !lastKind) lastKind = 'term';
+    let syncReady = false;
     function sync() {
       const termOn = isOpen(term);
       const intelOn = isOpen(intel);
       wrap.classList.toggle('hidden', !termOn && !intelOn);
       const curKind = termOn ? 'term' : (intelOn ? intelTab() : '');
-      if (curKind) {
-        lastKind = curKind;
-        K.storage.writeString(PANEL_TAB_KEY, curKind);
-      }
+      if (curKind) lastKind = curKind;
+      state.ideBottomTab = curKind || lastKind;
       tabs.forEach((b) => {
         const kind = b.dataset.btab;
         const on = (kind === 'term' && termOn) || (intelOn && kind === intelTab());
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
       });
       const pc = document.querySelector('#ide-bottom-pcount');
       const oc = document.querySelector('#ide-bottom-ocount');
@@ -189,7 +210,20 @@
       if (oc) oc.textContent = srcO ? (srcO.textContent || '').trim() : '';
       const srcR = document.querySelector('#ide-intel .ide-intel-tab[data-intel-tab="results"]');
       const dstR = tabs.find((b) => b.dataset.btab === 'results');
-      if (dstR) dstR.classList.toggle('hidden', !srcR || srcR.classList.contains('hidden'));
+      if (dstR) {
+        const hid = !srcR || srcR.classList.contains('hidden');
+        dstR.classList.toggle('hidden', hid);
+        if (hid) dstR.tabIndex = -1;
+      }
+      if (syncReady && window.GMIDE && GMIDE.workspace) {
+        GMIDE.workspace.patch({
+          bottom: {
+            open: !wrap.classList.contains('hidden'),
+            tab: lastKind,
+            maximized: wrap.classList.contains('max'),
+          },
+        });
+      }
     }
     function select(kind) {
       if (kind === 'term') {
@@ -227,6 +261,9 @@
       if (typeof state !== 'undefined' && state.ideEditor) {
         try { state.ideEditor.layout(); } catch (err) { /* 忽略 */ }
       }
+      if (window.GMIDE && GMIDE.workspace) {
+        GMIDE.workspace.patch({ bottom: { maximized: max } });
+      }
       setTimeout(sync, 0);
     }
     if (head) {
@@ -234,13 +271,45 @@
         if (e.target.closest('button')) return;
         maxToggle();
       });
+      // 底部页签键盘可达：←→ Home End 移动焦点，Enter/Space 切换
+      head.addEventListener('keydown', (e) => {
+        const list = tabs.filter((b) => !b.classList.contains('hidden'));
+        const cur = list.indexOf(document.activeElement);
+        if (cur < 0) return;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const n = list[(cur + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length];
+          if (n) n.focus();
+        } else if (e.key === 'Home' || e.key === 'End') {
+          e.preventDefault();
+          const n = list[e.key === 'Home' ? 0 : list.length - 1];
+          if (n) n.focus();
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          const b = document.activeElement;
+          if (b && b.dataset && b.dataset.btab) { e.preventDefault(); b.click(); }
+        }
+      });
     }
     new MutationObserver(sync).observe(term, { attributes: true, attributeFilter: ['class'] });
     new MutationObserver(sync).observe(intel, {
       subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'],
     });
+    function restore() {
+      let sp = null;
+      try { sp = window.GMIDE && GMIDE.workspace ? GMIDE.workspace.get().bottom : null; } catch (e) { sp = null; }
+      syncReady = true;
+      if (!sp) { sync(); return; }
+      if (sp.maximized) maxToggle(true);
+      if (sp.open && sp.tab) select(sp.tab);
+      else sync();
+    }
     sync();
-    window.ideBottom = { sync, select, toggle, maxToggle };
+    window.ideBottom = { sync, select, toggle, maxToggle, restore, registry: PANEL_REGISTRY };
+    // 首次挂载后按工作区快照恢复底部面板（页签 / 高度由终端模块读取 / 最大化）
+    if (!ideBottomBind._restored) {
+      ideBottomBind._restored = true;
+      setTimeout(() => { try { restore(); } catch (e) { /* 恢复失败保持默认 */ } }, 0);
+    }
   }
 
   window.ideFreezeEditorLayout = ideFreezeEditorLayout;
@@ -260,6 +329,8 @@
 
   K.panels = {
     sides: SIDES,
+    bottoms: BOTTOMS,
+    registry: PANEL_REGISTRY,
     sideLabel: (id) => (SIDES[id] && SIDES[id].label) || id,
     syncSideUI: ideSyncSideUI,
     switchSide: ideSwitchSide,
@@ -271,6 +342,8 @@
     bottom: {
       bind: ideBottomBind,
       toggle: () => window.ideBottom && window.ideBottom.toggle && window.ideBottom.toggle(),
+      restore: () => window.ideBottom && window.ideBottom.restore && window.ideBottom.restore(),
+      maxToggle: (f) => window.ideBottom && window.ideBottom.maxToggle && window.ideBottom.maxToggle(f),
     },
   };
 })();

@@ -979,7 +979,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
             <section class="steps">
               <h4>具体操作</h4>
               <ol>
-                <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树按目录懒加载并随文件变化刷新；多标签编辑，未保存带圆点；保存快捷键；可选自动保存（关闭 / 输入停顿后 / 失焦时）；支持空白字符显示。</li>
+                <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树（<code>ide-tree.js</code>）按目录懒加载、watcher 增量刷新、完整键盘与菜单键、多选 / 拖拽 / 失败重试；搜索替换（<code>ide-search.js</code>）支持沙箱 / 当前文件范围、include / exclude、SSE 进度取消与单次可撤销替换；标签与分屏（<code>ide-tabs.js</code>）支持预览固定、跨分组拖拽、窄屏合并；侧栏与底部面板由 PanelHost（<code>ide-panels.js</code>）统一注册；工作区快照 v1（<code>ide-workspace.js</code>）统一保存布局 / 标签 / 预览并迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单与 MRU。</li>
                 <li><strong>做文件冲突保护：</strong>关闭未保存文件先问；磁盘文件被外部修改后保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列出影响文件，不强行覆盖正在编辑的内容。</li>
                 <li><strong>做编码与终端：</strong>打开自动识别 UTF-8 与 GBK，保存按原编码写回；底部终端在沙箱目录运行；可一键用本机 VS Code 打开同一目录；页面可在内置预览打开。</li>
                 <li><strong>做代码工具：</strong>可选类型检查与符号跳转服务；AI Tab 补全必须配置轻量模型才触发，输入停顿后显示灰色建议，按 Tab 接受、Esc 关闭；Git 提交权限独立于写入审批（不开放 / 每次确认 / 完全自动）。</li>

@@ -287,6 +287,8 @@ FILES['rv1.md'] = [
   'Second: RV_TOKEN_ONE', '',
 ].join('\n');
 FILES['rv2.md'] = ['# Review Two', '', 'Only: RV_TOKEN_TWO', ''].join('\n');
+FILES['replace.txt'] = ['TX_TOKEN one', 'TX_TOKEN two', ''].join('\n');
+FILES['exclude.txt'] = ['TX_TOKEN skipped', ''].join('\n');
 
 const perf = { method: '', metrics: {} };
 const taskTimes = [];
@@ -877,16 +879,16 @@ try {
   await check('d04.search_hits', '4 搜索与替换', '沙箱搜索命中夹具文件并渲染结果列表', async () => {
     const r = await ev(`(async () => {
       const rel = ${esc(codeRel)};
-      // 注意：当前 /api/sandbox/search 会把整个沙箱读一遍；在 1 万+ 文件的沙箱上会超过 30s。
-      // P0 回放通过 fetch 包装把搜索范围限定到夹具文件，仍然走真实的输入→接口→结果渲染链路。
+      // P3：搜索走 SSE 流式接口（/api/ide/search/stream?include=...）；大沙箱全量扫描太慢，
+      // 这里只在测试内把 include 限定到夹具文件，仍然走真实的输入→防抖→接口→渲染链路。
       const origFetch = window.fetch;
       window.fetch = function (url, opts) {
         const u = typeof url === 'string' ? url : (url && url.url) || '';
-        if (u.includes('/api/sandbox/search') && opts && typeof opts.body === 'string') {
+        if (u.includes('/api/ide/search/stream')) {
           try {
-            const b = JSON.parse(opts.body);
-            if (!b.glob) b.glob = rel;
-            opts = Object.assign({}, opts, { body: JSON.stringify(b) });
+            const uo = new URL(u, location.origin);
+            if (!uo.searchParams.get('include')) uo.searchParams.set('include', rel);
+            url = uo.pathname + '?' + uo.searchParams.toString();
           } catch (e) {}
         }
         return origFetch.call(window, url, opts);
@@ -2671,6 +2673,556 @@ try {
   });
 
   skip('d13.reference_and_vscode', '13 命令、批注与外部集成', '# 引用当前文件/选区/诊断/Git diff、在 VS Code 中打开与只读导入', 'VS Code 会拉起外部程序、# 引用位于对话输入框；P0 以命令注册表与人工清单覆盖，后续阶段补专门回放');
+
+  /* ================= P3 · 工作台组件化收口（TreeView / 搜索替换 / TabStrip / PanelHost / 快照 / 命令中心） ================= */
+  await check('d01.tree_keyboard_menu_retry', '1 工作区与文件树', 'TreeView 键盘：Shift 多选 / Home End / 菜单键与 Escape 焦点归还 / 失败重试', async () => {
+    const r = await ev(`(async () => {
+      ideSwitchSide('explorer');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const dirPath = ${esc(DIR)};
+      const dirRow = Array.from(document.querySelectorAll('#ide-tree .ide-row')).find((x) => x.dataset.path === dirPath);
+      if (!dirRow) return { ok: false, detail: '缺少夹具目录行' };
+      const kids = dirRow.parentElement.querySelector(':scope > .ide-children');
+      if (kids && kids.classList.contains('hidden')) dirRow.click();
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelectorAll('#ide-tree .ide-row').length >= 3) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const box = document.querySelector('#ide-tree');
+      const rows = Array.from(document.querySelectorAll('#ide-tree .ide-row')).filter((el) => el.offsetParent !== null);
+      if (rows.length < 2) return { ok: false, detail: '可见行不足 2 行' };
+      ideClearSel();
+      ideRowFocus(rows[0]);
+      state.ideSelAnchor = rows[0].dataset.path;
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+      const multi = document.querySelectorAll('#ide-tree .ide-row.multi').length;
+      // Home / End
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      const endPath = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.path : '';
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      const homePath = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.path : '';
+      // 菜单键 + Escape 焦点归还
+      const focused = document.activeElement;
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+      const menu = document.getElementById('ide-ctxmenu');
+      const menuOpen = !!menu && !menu.classList.contains('hidden');
+      const menuRole = menu ? menu.querySelectorAll('.ide-ctx-item[role="menuitem"]').length : 0;
+      const focusInMenu = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#ide-ctxmenu'));
+      if (menu && menuOpen) menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const menuClosed = !!menu && menu.classList.contains('hidden');
+      const focusBack = document.activeElement === focused;
+      ideClearSel();
+      // 读取失败 → 重试
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/tree')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'simulated-fail' }), {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+          }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      await loadIdeTree();
+      const retryBtn = document.querySelector('#ide-tree [data-tree-retry]');
+      const retryShown = !!retryBtn && /重试/.test(retryBtn.textContent || '');
+      window.fetch = origFetch;
+      if (retryBtn) retryBtn.click();
+      let restored = false;
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelector('#ide-tree .ide-row[data-path="' + dirPath + '"]')) { restored = true; break; }
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const ok = multi >= 2 && endPath && homePath && endPath !== homePath
+        && menuOpen && menuRole > 0 && focusInMenu && menuClosed && focusBack && retryShown && restored;
+      return {
+        ok: ok,
+        detail: '多选=' + multi + ' Home/End=' + (homePath !== endPath)
+          + ' 菜单=' + menuOpen + '/' + menuRole + ' 焦点=' + focusInMenu + '/' + focusBack
+          + ' 重试=' + retryShown + '/' + restored,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d01.tree_watcher_refresh', '1 工作区与文件树', 'watcher 事件增量刷新已展开目录（不重建未展开目录）', async () => {
+    const watchName = 'watch-' + Date.now().toString(36) + '.txt';
+    const watchRel = `${DIR}/${watchName}`;
+    const r = await ev(`(async () => {
+      const sid = state.sessions.current;
+      const s = curSession();
+      const rel = ${esc(watchRel)};
+      const r = await api('/api/sandbox/save', { session_id: sid, path: rel, content: 'WATCH_OK' });
+      if (!r || !r.ok) return { ok: false, detail: '写入 watcher 夹具失败' };
+      const dirPath = ${esc(DIR)};
+      const dirRow = Array.from(document.querySelectorAll('#ide-tree .ide-row')).find((x) => x.dataset.path === dirPath);
+      if (!dirRow) return { ok: false, detail: '缺少夹具目录行' };
+      const kids = dirRow.parentElement.querySelector(':scope > .ide-children');
+      if (kids && kids.classList.contains('hidden')) dirRow.click();
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelector('#ide-tree .ide-row[data-path="' + dirPath + '"]')) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      // 先让缓存里没有新文件，再注入 watcher 事件
+      const before = !!document.querySelector('#ide-tree .ide-row[data-path="' + rel + '"]');
+      ideOnTreeChanged({
+        root: (s && s.sandbox) || '', dirs: [dirPath], changed: [rel],
+        rev: (Number(state.ideTreeRev) || 0) + 1,
+      });
+      let appeared = false;
+      for (let i = 0; i < 100; i++) {
+        if (document.querySelector('#ide-tree .ide-row[data-path="' + rel + '"]')) { appeared = true; break; }
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      return { ok: appeared, detail: '事件前=' + before + ' 刷新后=' + appeared };
+    })()`);
+    return r;
+  });
+
+  await check('d04.search_view_scope_progress_cancel', '4 搜索与替换', 'SearchView：范围 / include-exclude / 进度命中数 / 取消 / 当前文件搜索', async () => {
+    const r = await ev(`(async () => {
+      const dirRel = ${esc(DIR)};
+      const input = document.getElementById('ide-search-input');
+      const inc = document.getElementById('ide-search-include');
+      const exc = document.getElementById('ide-search-exclude');
+      const status = document.getElementById('ide-search-status');
+      const cancel = document.getElementById('ide-search-cancel');
+      const progress = document.getElementById('ide-search-progress');
+      const box = document.getElementById('ide-search-hits');
+      ideSwitchSide('search');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const sb = document.getElementById('ide-search-scope-sandbox');
+      if (sb) sb.checked = true;
+      // 1) 取消：用未结束的 SSE 响应验证进度 / 命中数 / 取消按钮
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/search/stream')) {
+          const enc = new TextEncoder();
+          const stream = new ReadableStream({
+            start(c) {
+              c.enqueue(enc.encode('data: ' + JSON.stringify({ type: 'progress', scanned: 1, total: 10, hits: 2, matchedFiles: 1 }) + '\\n\\n'));
+            },
+          });
+          return Promise.resolve(new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      input.value = '';
+      await ideSearch();
+      input.value = 'TX_TOKEN';
+      inc.value = '';
+      exc.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      let sawProgress = '';
+      for (let i = 0; i < 100; i++) {
+        if (status && /已扫描 1\\/10/.test(status.textContent || '')) { sawProgress = status.textContent || ''; break; }
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const cancelShown = !!cancel && !cancel.classList.contains('hidden');
+      const progressShown = !!progress && !progress.classList.contains('hidden');
+      if (cancel) cancel.click();
+      await new Promise((x) => setTimeout(x, 120));
+      const cancelled = !!(status && /已取消/.test(status.textContent || '')) && cancel.classList.contains('hidden');
+      window.fetch = origFetch;
+      // 2) 真实 SSE 搜索：include / exclude / 命中数 / 文件状态
+      inc.value = '*.txt';
+      exc.value = 'exclude.txt';
+      input.value = 'TX_TOKEN';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      let hits = [];
+      for (let i = 0; i < 160; i++) {
+        hits = Array.from(document.querySelectorAll('#ide-search-hits .ide-hit'));
+        if (hits.length) break;
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      const paths = hits.map((h) => (h.querySelector('.ide-hit-path') || {}).textContent || '');
+      const statusText = (status && status.textContent) || '';
+      const includeOk = paths.length >= 1 && paths.every((p) => p.includes('replace.txt'))
+        && !paths.some((p) => p.includes('exclude.txt')) && /命中/.test(statusText);
+      // 3) 当前文件范围：打开 code.js，只搜当前 model
+      await openIdeFile(dirRel + '/code.js', { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === dirRel + '/code.js' && state.ideModels[state.ideOpen]) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      const fb = document.getElementById('ide-search-scope-file');
+      if (fb) { fb.checked = true; fb.dispatchEvent(new Event('change', { bubbles: true })); }
+      input.value = 'PARITY_SEARCH_TOKEN';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      let fileHits = [];
+      for (let i = 0; i < 80; i++) {
+        fileHits = Array.from(document.querySelectorAll('#ide-search-hits .ide-hit'));
+        if (fileHits.length && /当前文件/.test(status.textContent || '')) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const fileOk = fileHits.length >= 1 && /当前文件/.test(status.textContent || '')
+        && fileHits.every((h) => ((h.querySelector('.ide-hit-path') || {}).textContent || '').includes('code.js'));
+      // 清理：回到沙箱范围并清空
+      if (sb) sb.checked = true;
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      inc.value = '';
+      exc.value = '';
+      return {
+        ok: /已扫描/.test(sawProgress) && cancelShown && progressShown && cancelled && includeOk && fileOk,
+        detail: '进度=' + JSON.stringify(sawProgress.slice(0, 28)) + ' 取消=' + cancelShown + '/' + cancelled
+          + ' include/exclude=' + includeOk + ' hits=' + paths.length + ' 当前文件=' + fileOk + '/' + fileHits.length,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d04.replace_transaction_undo', '4 搜索与替换', '替换 dry-run 影响文件 + 未保存冲突 → 确认写盘 → 单次撤销恢复', async () => {
+    const r = await ev(`(async () => {
+      const sid = state.sessions.current;
+      const rel = ${esc(`${DIR}/replace.txt`)}; const relExc = ${esc(`${DIR}/exclude.txt`)};
+      const before = await api('/api/sandbox/file', { session_id: sid, path: rel });
+      const beforeExc = await api('/api/sandbox/file', { session_id: sid, path: relExc });
+      ideSwitchSide('search');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const sb = document.getElementById('ide-search-scope-sandbox');
+      if (sb) sb.checked = true;
+      const q = document.getElementById('ide-search-input');
+      const rp = document.getElementById('ide-replace-input');
+      const inc = document.getElementById('ide-search-include');
+      const exc = document.getElementById('ide-search-exclude');
+      q.value = 'TX_TOKEN'; rp.value = 'TX_REPLACED'; inc.value = 'replace.txt'; exc.value = 'exclude.txt';
+      const btn = document.getElementById('ide-replace-all');
+      btn.click();
+      let box = null;
+      for (let i = 0; i < 150; i++) {
+        const b = document.getElementById('ide-info');
+        if (b && !b.classList.contains('hidden') && /全局替换/.test((document.getElementById('ide-info-title') || {}).textContent || '')) { box = b; break; }
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      if (!box) return { ok: false, detail: '未打开替换确认框' };
+      const text = box.textContent || '';
+      const planOk = text.includes('replace.txt') && !text.includes('exclude.txt') && /2 处/.test(text);
+      const okBtn = Array.from(box.querySelectorAll('button[data-i]')).find((b) => (b.textContent || '').includes('全部替换'));
+      if (!okBtn) return { ok: false, detail: '缺少确认按钮' };
+      okBtn.click();
+      let changed = false;
+      let afterText = '';
+      for (let i = 0; i < 150; i++) {
+        const f = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        afterText = (f && f.text) || '';
+        if (/TX_REPLACED/.test(afterText)) { changed = true; break; }
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      const excAfter = await api('/api/sandbox/file', { session_id: sid, path: relExc });
+      const undoBtn = document.getElementById('ide-replace-undo');
+      const undoShown = !!undoBtn && !undoBtn.classList.contains('hidden') && !!(state.ideLastReplace && state.ideLastReplace.token);
+      if (undoBtn && undoShown) undoBtn.click();
+      let restored = false;
+      for (let i = 0; i < 150; i++) {
+        const f = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        if (((f && f.text) || '') === ((before && before.text) || '')) { restored = true; break; }
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      const cleared = !state.ideLastReplace && undoBtn.classList.contains('hidden');
+      const excUnchanged = ((excAfter && excAfter.text) || '') === ((beforeExc && beforeExc.text) || '');
+      q.value = ''; rp.value = ''; inc.value = ''; exc.value = '';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return {
+        ok: planOk && changed && undoShown && restored && cleared && excUnchanged,
+        detail: '预览=' + planOk + ' 写盘=' + changed + ' 撤销按钮=' + undoShown + ' 恢复=' + restored
+          + ' 清理=' + cleared + ' exclude未改=' + excUnchanged,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d02.tabs_split_drag_narrow', '2 编辑器与布局', 'TabStrip/Split：ARIA / 预览固定 / 跨分组拖拽 / 比例记忆 / 窄屏合并', async () => {
+    const r1 = await ev(`(async () => {
+      const dirRel = ${esc(DIR)};
+      await openIdeFile(dirRel + '/code.js', { pin: true });
+      await openIdeFile(dirRel + '/note.md', { pin: true });
+      await openIdeFile(dirRel + '/perf.js', { preview: true });
+      for (let i = 0; i < 100; i++) {
+        if ((state.ideTabList || []).includes(dirRel + '/perf.js')) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      const previewSet = state.idePreviewTab === dirRel + '/perf.js';
+      const tabEls = Array.from(document.querySelectorAll('#ide-tabs .ide-tab'));
+      const ariaOk = tabEls.length >= 3 && tabEls.every((t) => t.getAttribute('role') === 'tab')
+        && tabEls.filter((t) => t.tabIndex === 0).length === 1;
+      const pTab = tabEls.find((t) => t.dataset.path === dirRel + '/perf.js');
+      if (pTab) pTab.click();
+      const pinned = state.idePreviewTab === '' || state.idePreviewTab !== dirRel + '/perf.js';
+      // 分屏 + 跨分组移动
+      if (!state.ideSplit) { ideSplitToggle(true); await new Promise((x) => setTimeout(x, 120)); }
+      const moved = GMIDE.tabs.moveToGroup(dirRel + '/note.md', 'left', 'right', '');
+      await new Promise((x) => setTimeout(x, 120));
+      const gR = ideGroupsInit().right, gL = ideGroupsInit().left;
+      const moveOk = moved && gR.tabs.includes(dirRel + '/note.md') && !gL.tabs.includes(dirRel + '/note.md')
+        && gR.open === dirRel + '/note.md';
+      // 比例记忆
+      GMIDE.workspace.patch({ split: { ratio: 0.6 } });
+      const ratioOk = Math.abs(Number(GMIDE.workspace.get().split.ratio) - 0.6) < 0.001;
+      // 清理：合回单栏并关闭 perf / note 标签
+      ideSplitToggle(false);
+      await new Promise((x) => setTimeout(x, 80));
+      for (const nm of ['perf.js', 'note.md']) {
+        const p = dirRel + '/' + nm;
+        state.ideDirtyMap[p] = false;
+        if ((state.ideTabList || []).includes(p)) ideCloseTabForce(p);
+      }
+      return {
+        ok: previewSet && ariaOk && pinned && moveOk && ratioOk && !state.ideSplit,
+        detail: '预览=' + previewSet + ' ARIA=' + ariaOk + ' 固定=' + pinned + ' 跨栏=' + moveOk
+          + ' 比例=' + ratioOk + ' 合栏=' + !state.ideSplit,
+      };
+    })()`);
+    let narrow = { ok: false, detail: '未执行' };
+    try {
+      await ev(`(async () => {
+        if (!state.ideSplit) { ideSplitToggle(true); await new Promise((x) => setTimeout(x, 150)); }
+        return true;
+      })()`);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
+      await ev(`(() => { window.dispatchEvent(new Event('resize')); return true; })()`);
+      await sleep(350);
+      narrow = await ev(`(() => ({ ok: window.innerWidth < 900 && !state.ideSplit, detail: 'innerWidth=' + window.innerWidth + ' split=' + state.ideSplit }))()`);
+    } finally {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+      await ev(`(() => { window.dispatchEvent(new Event('resize')); return true; })()`);
+      await sleep(200);
+    }
+    return { ok: r1.ok && narrow.ok, detail: r1.detail + ' · 窄屏=' + narrow.detail };
+  });
+
+  await check('d07.panelhost_registry_max_restore', '7 终端与底部面板', 'PanelHost：统一注册表 / 双击最大化恢复 / 键盘页签 / 快照恢复', async () => {
+    const r = await ev(`(async () => {
+      const reg = GMIDE.panels && GMIDE.panels.registry ? GMIDE.panels.registry : {};
+      const need = ['explorer', 'search', 'git', 'debug', 'annos', 'tools', 'term', 'problems', 'outline', 'results'];
+      const regOk = need.every((k) => reg[k]) && reg.term.kind === 'bottom' && reg.debug.kind === 'side';
+      window.ideBottom.select('problems');
+      await new Promise((x) => setTimeout(x, 120));
+      const wrap = document.getElementById('ide-bottom');
+      const open = !!wrap && !wrap.classList.contains('hidden');
+      const head = document.querySelector('#ide-bottom .ide-bottom-head');
+      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise((x) => setTimeout(x, 60));
+      const maxOn = wrap.classList.contains('max');
+      GMIDE.workspace.flush();
+      const snapMax = GMIDE.workspace.get().bottom.maximized && GMIDE.workspace.get().bottom.tab === 'problems';
+      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise((x) => setTimeout(x, 60));
+      const maxOff = !wrap.classList.contains('max');
+      // 键盘页签
+      const tabs = Array.from(document.querySelectorAll('#ide-bottom .ide-bottom-tab')).filter((b) => !b.classList.contains('hidden'));
+      if (tabs[0]) tabs[0].focus();
+      const beforeFocus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.btab : '';
+      head.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const afterFocus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.btab : '';
+      const keyOk = !!beforeFocus && !!afterFocus && beforeFocus !== afterFocus;
+      // 关闭后按快照恢复
+      const close = document.getElementById('ide-bottom-close');
+      if (close) close.click();
+      await new Promise((x) => setTimeout(x, 80));
+      const closed = wrap.classList.contains('hidden');
+      GMIDE.workspace.patch({ bottom: { open: true, tab: 'problems', maximized: false } });
+      window.ideBottom.restore();
+      await new Promise((x) => setTimeout(x, 150));
+      const reopened = !wrap.classList.contains('hidden')
+        && !!document.querySelector('#ide-bottom .ide-bottom-tab[data-btab="problems"].active');
+      if (close) close.click();
+      await new Promise((x) => setTimeout(x, 60));
+      return {
+        ok: regOk && open && maxOn && snapMax && maxOff && keyOk && closed && reopened,
+        detail: '注册表=' + regOk + ' 打开=' + open + ' 最大化=' + maxOn + '/' + maxOff + ' 快照=' + snapMax
+          + ' 键盘=' + beforeFocus + '→' + afterFocus + ' 恢复=' + closed + '/' + reopened,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d13.workspace_restore_tabs', '13 命令、批注与外部集成', '工作区恢复：分屏 / 左右标签按快照还原', async () => {
+    const r = await ev(`(async () => {
+      const dirRel = ${esc(DIR)};
+      const code = dirRel + '/code.js', note = dirRel + '/note.md';
+      await openIdeFile(code, { pin: true });
+      await openIdeFile(note, { pin: true });
+      for (let i = 0; i < 80; i++) {
+        if ((state.ideTabList || []).includes(code) && (state.ideTabList || []).includes(note)) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      if (!state.ideSplit) { ideSplitToggle(true); await new Promise((x) => setTimeout(x, 120)); }
+      GMIDE.tabs.moveToGroup(note, 'left', 'right', '');
+      await new Promise((x) => setTimeout(x, 100));
+      GMIDE.workspace.flush();
+      const snap = JSON.parse(JSON.stringify(GMIDE.workspace.get()));
+      // 清空现场（关闭所有夹具标签，避免 restoreWorkspace 因为已有标签而跳过）
+      ideSplitToggle(false);
+      await new Promise((x) => setTimeout(x, 80));
+      const prefix = dirRel + '/';
+      (state.ideTabList || []).slice().forEach((p) => {
+        if (String(p).startsWith(prefix)) { state.ideDirtyMap[p] = false; ideCloseTabForce(p); }
+      });
+      if (!(state.ideTabList || []).length) ideClearEditor();
+      await new Promise((x) => setTimeout(x, 60));
+      // 清空现场时 touch 会把「已收起」写回快照；这里把刚才保存的现场重新写回再验证恢复
+      GMIDE.workspace.patch({
+        split: JSON.parse(JSON.stringify(snap.split)),
+        activeGroup: snap.activeGroup,
+        preview: JSON.parse(JSON.stringify(snap.preview)),
+      });
+      const beforeRestoreTabs = (state.ideTabList || []).length;
+      // 按快照恢复
+      await GMIDE.tabs.restoreWorkspace();
+      for (let i = 0; i < 120; i++) {
+        const gR = ideGroupsInit().right;
+        if (state.ideSplit && (state.ideTabList || []).includes(code) && gR.tabs.includes(note)) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const gR = ideGroupsInit().right;
+      const gL = ideGroupsInit().left;
+      const restoredSplit = state.ideSplit;
+      const restoredLeft = gL.tabs.length;
+      const restoredRight = gR.tabs.length;
+      const ok = restoredSplit && gL.tabs.includes(code) && gR.tabs.includes(note);
+      // 清理
+      if (state.ideSplit) { ideSplitToggle(false); await new Promise((x) => setTimeout(x, 60)); }
+      const prefix2 = dirRel + '/';
+      (state.ideTabList || []).slice().forEach((p) => {
+        if (String(p).startsWith(prefix2)) { state.ideDirtyMap[p] = false; ideCloseTabForce(p); }
+      });
+      return {
+        ok: ok, detail: '快照 left=' + (snap.split.left.tabs || []).length + ' right=' + (snap.split.right.tabs || []).length
+          + ' 恢复前标签=' + beforeRestoreTabs + ' 恢复 split=' + restoredSplit + ' left=' + restoredLeft + ' right=' + restoredRight,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p3.layout_panel_switch_perf', 'performance', '侧栏 / 底部面板切换 p95：目标 ≤80ms / ≤100ms', async () => {
+    const r = await ev(`(async () => {
+      const frame = () => new Promise((res) => requestAnimationFrame(() => res(performance.now())));
+      const p95 = (arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)]; };
+      const sideSamples = [];
+      const sides = ['explorer', 'search', 'git', 'tools'];
+      for (let i = 0; i < 12; i++) {
+        const t0 = performance.now();
+        ideSwitchSide(sides[i % sides.length]);
+        await frame();
+        sideSamples.push(performance.now() - t0);
+      }
+      ideSwitchSide('explorer');
+      await frame();
+      const panelSamples = [];
+      const tabs = ['problems', 'outline'];
+      for (let i = 0; i < 12; i++) {
+        const t0 = performance.now();
+        ideIntelToggle(tabs[i % tabs.length], true);
+        await frame();
+        panelSamples.push(performance.now() - t0);
+      }
+      ideIntelToggle(null, false);
+      await frame();
+      const sp = p95(sideSamples), pp = p95(panelSamples);
+      window.__p3Perf = { side: sp, panel: pp, sideN: sideSamples.length, panelN: panelSamples.length };
+      return {
+        ok: sp <= 80 && pp <= 100,
+        detail: '侧栏 p95=' + sp.toFixed(1) + 'ms 底部面板 p95=' + pp.toFixed(1) + 'ms（各 12 次）',
+      };
+    })()`);
+    try {
+      const p3 = await ev('window.__p3Perf || null');
+      if (p3) {
+        perf.metrics.p3_side_switch_ms = { n: p3.sideN, p50: null, p95: Number(p3.side.toFixed(2)), note: 'P3 侧栏切换 p95 目标 ≤80ms' };
+        perf.metrics.p3_panel_switch_ms = { n: p3.panelN, p50: null, p95: Number(p3.panel.toFixed(2)), note: 'P3 底部面板切换 p95 目标 ≤100ms' };
+      }
+    } catch (e) { /* 指标写入失败不影响断言 */ }
+    return r;
+  });
+
+  await check('d13.workspace_snapshot_migration', '13 命令、批注与外部集成', '工作区快照 v1：统一存储 / 旧 localStorage 键无损迁移 / 损坏回退备份', async () => {
+    const r = await ev(`(() => {
+      const W = GMIDE.workspace;
+      W.flush();
+      const v1raw = localStorage.getItem(W.KEY);
+      const legacyBak = {
+        recent: localStorage.getItem('ide_recent_v1'),
+        ws: localStorage.getItem('ide_ws_collapsed_v1'),
+        height: localStorage.getItem('ide_term_height_v1'),
+        tab: localStorage.getItem('gm.ide.panelTab'),
+      };
+      const before = W.get();
+      const baseOk = before.version === 1 && before.sidebar && before.bottom && before.split
+        && before.preview && before.preview.md && Array.isArray(before.recent);
+      localStorage.setItem('ide_recent_v1', JSON.stringify(['legacy/a.js', 'legacy/b.js']));
+      localStorage.setItem('ide_ws_collapsed_v1', '1');
+      localStorage.setItem('ide_term_height_v1', '333');
+      localStorage.setItem('gm.ide.panelTab', 'outline');
+      localStorage.removeItem(W.KEY);
+      const m = W.reload();
+      const migOk = m.version === 1 && m.recent.includes('legacy/a.js')
+        && m.explorer.workspaceCollapsed === true && Number(m.bottom.height) === 333 && m.bottom.tab === 'outline';
+      const oldKept = localStorage.getItem('ide_ws_collapsed_v1') === '1'
+        && localStorage.getItem('ide_term_height_v1') === '333'
+        && !!localStorage.getItem('ide_recent_v1') && localStorage.getItem('gm.ide.panelTab') === 'outline';
+      // 损坏回退
+      localStorage.setItem(W.KEY, '{bad json');
+      const c = W.reload();
+      const corruptOk = c.version === 1 && !!localStorage.getItem('gm.ide.workspace.bak')
+        && Array.isArray(c.split.left.tabs);
+      // 还原现场
+      if (v1raw != null) localStorage.setItem(W.KEY, v1raw); else localStorage.removeItem(W.KEY);
+      W.reload();
+      Object.keys(legacyBak).forEach((k) => {
+        const key = k === 'recent' ? 'ide_recent_v1' : k === 'ws' ? 'ide_ws_collapsed_v1'
+          : k === 'height' ? 'ide_term_height_v1' : 'gm.ide.panelTab';
+        if (legacyBak[k] == null) localStorage.removeItem(key); else localStorage.setItem(key, legacyBak[k]);
+      });
+      return {
+        ok: baseOk && migOk && oldKept && corruptOk,
+        detail: 'v1=' + baseOk + ' 迁移=' + migOk + ' 旧键保留=' + oldKept + ' 损坏回退=' + corruptOk,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d13.command_center_single_source', '13 命令、批注与外部集成', '命令中心：菜单/工具栏/快捷键同源、禁用原因、MRU 与上下文菜单', async () => {
+    const r = await ev(`(async () => {
+      const C = GMIDE.commands;
+      const cmdOk = !!C.getByHk('ide.save') && !!C.getByHk('ide.palette')
+        && !!C.getByHk('ide.terminalNew') && !!C.get('关闭当前标签') && !!C.get('撤销上次替换')
+        && !!C.get('命令面板') && typeof C.mruList === 'function' && typeof C.runByHk === 'function';
+      const runA = C.runByHk('ide.zen');
+      const runB = C.runByHk('ide.zen');
+      const hkOk = !!runA && runA.found === true && runA.ran === true && !!runB && runB.ran === true
+        && !document.body.classList.contains('ide-zen');
+      const pal = !!GMIDE.palette && typeof GMIDE.palette.shortcutText === 'function'
+        && /Ctrl/.test(GMIDE.palette.shortcutText({ hk: 'ide.save' }) || '');
+      // MRU：命令中心与命令面板同源
+      C.noteMru('刷新目录树');
+      const mru = C.mruList();
+      idePaletteOpen('cmd');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const firstGroup = (document.querySelector('#ide-cmd-list .ide-cmd-group') || {}).textContent || '';
+      const firstItem = (document.querySelector('#ide-cmd-list .ide-cmd-item .ide-cmd-title') || {}).textContent || '';
+      idePaletteClose(false);
+      const mruOk = mru[0] === '刷新目录树' && /最近使用/.test(firstGroup) && /刷新目录树/.test(firstItem);
+      // 上下文菜单：角色 + 禁用原因来自命令注册表
+      const prevOpen = state.ideOpen;
+      state.ideOpen = '';
+      ideCtxOpen(100, 100, null);
+      const menu = document.getElementById('ide-ctxmenu');
+      const items = Array.from(menu.querySelectorAll('.ide-ctx-item'));
+      const roleOk = items.length > 0 && items.every((b) => b.getAttribute('role') === 'menuitem');
+      const rename = items.find((b) => (b.querySelector('.ide-ctx-label') || {}).textContent === '重命名');
+      const disableOk = !!rename && rename.disabled && /不可用/.test(rename.getAttribute('aria-label') || '');
+      ideCtxClose(false);
+      state.ideOpen = prevOpen;
+      return {
+        ok: cmdOk && hkOk && pal && mruOk && roleOk && disableOk,
+        detail: '命令=' + cmdOk + ' 快捷键=' + hkOk + ' 键位展示=' + pal + ' MRU=' + mruOk
+          + ' 菜单角色=' + roleOk + ' 禁用原因=' + disableOk,
+      };
+    })()`);
+    return r;
+  });
 
   /* ================= 性能采样（初始基线） ================= */
   try {

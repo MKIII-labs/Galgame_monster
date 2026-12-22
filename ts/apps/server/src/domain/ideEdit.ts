@@ -10,13 +10,13 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isSecretPath } from "./agent/approval.ts";
-import { globToRegex } from "./agent/files.ts";
 import { invalidateTree } from "./agent/fsApi.ts";
 import { loadEffectiveRules, matchRules } from "./agent/rules.ts";
 import { relPath, walk } from "./agent/sandbox.ts";
 import { registerUndo } from "./agent/undoStore.ts";
 import type { UndoOp } from "./agent/undoStore.ts";
 import { snap } from "./agent/writeTools.ts";
+import { splitGlobs } from "./ideSearch.ts";
 type Dict = Record<string, unknown>;
 export const MAX_FILES = 200;
 const MAX_MATCHES = 2000;
@@ -70,13 +70,14 @@ interface ReplaceOptions {
   caseSensitive: boolean;
   replacement: string;
   glob: string;
+  exclude?: string;
   dryRun: boolean;
 }
 export function replaceInSandbox(opts: ReplaceOptions): Dict {
   const { sid, sandbox } = opts;
   const rx = buildFindRegex(opts.query, opts.regex, opts.caseSensitive);
-  const globpat = opts.glob.trim();
-  const globRx = globpat ? globToRegex(globpat) : null;
+  const includeRxs = splitGlobs(opts.glob);
+  const excludeRxs = splitGlobs(opts.exclude ?? "");
   const [rules, rerr] = loadEffectiveRules(sandbox);
   const hits: Array<{ full: string; rp: string; newText: string; n: number; preview: Dict[] }> = [];
   let skipped = 0;
@@ -87,7 +88,8 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
       if (hits.length >= MAX_FILES || total >= MAX_MATCHES) break;
       const full = join(entry.dir, fn);
       const rp = relPath(sandbox, full);
-      if (globRx && !(globRx.test(rp) || globRx.test(fn))) continue;
+      if (includeRxs.length && !includeRxs.some((gx) => gx.test(rp) || gx.test(fn))) continue;
+      if (excludeRxs.length && excludeRxs.some((gx) => gx.test(rp) || gx.test(fn))) continue;
       // 密钥文件不参与：否则「搜索 + 替换」能把密钥摸出来
       if (isSecretPath(rp) && !(rerr === "" && matchRules(rules, [rp])[0] === "allow")) continue;
       let raw: Buffer;

@@ -157,6 +157,61 @@ check('预览 / 导出命令与禁用原因、HTML 预览快捷键已注册',
   && /ed\.htmlPreview/.test(paletteJs) && /id:\s*'ed\.htmlPreview'/.test(hotkeysJs)
   && /ed\.htmlPreview/.test(read('web/hk-doc.js')));
 
+/* ---------- 2.6 P3 工作台组件化：TreeView / SearchView / TabStrip / PanelHost / 快照 / 命令中心 ---------- */
+const workspaceJs = read('web/ide-workspace.js');
+const treeJs = read('web/ide-tree.js');
+const searchJs = read('web/ide-search.js');
+const tabsJs = read('web/ide-tabs.js');
+const panelsJs = read('web/ide-panels.js');
+const kernelJs = read('web/ide-kernel.js');
+const initJs = read('web/init.js');
+check('P3 新模块已接入且加载顺序正确（workspace 先于 core，tree/search/tabs 在 core 之后）',
+  /ide-workspace\.js/.test(html) && /ide-tree\.js/.test(html) && /ide-search\.js/.test(html)
+  && /ide-tabs\.js/.test(html)
+  && html.indexOf('/static/ide-workspace.js') < html.indexOf('/static/ide-core.js')
+  && html.indexOf('/static/ide-tree.js') > html.indexOf('/static/ide-core.js')
+  && /GMIDE\.tree =/.test(treeJs) && /GMIDE\.search =/.test(searchJs) && /GMIDE\.tabs =/.test(tabsJs)
+  && /K\.workspace =/.test(workspaceJs));
+check('TreeView：键盘菜单键 / 失败重试 / 空态新建 / ARIA treeitem 与旧实现已从 core 删除',
+  /function ideTreeBindUI/.test(treeJs) && /ContextMenu/.test(treeJs) && /data-tree-retry/.test(treeJs)
+  && /data-tree-newfile/.test(treeJs) && /role', 'treeitem'/.test(treeJs)
+  && /ideTreeBindUI\(\)/.test(read('web/ide-core.js'))
+  && !/function buildIdeNodes\(/.test(read('web/ide-core.js'))
+  && !/function loadIdeTree\(/.test(read('web/ide-core.js')));
+check('SearchView：范围 / include-exclude / 进度取消 / dry-run 未保存冲突 / 单次撤销与旧实现迁移',
+  /ide-search-scope-file/.test(html) && /ide-search-include/.test(html) && /ide-search-exclude/.test(html)
+  && /ide-search-cancel/.test(html) && /ide-search-progress/.test(html) && /ide-replace-undo/.test(html)
+  && /\/api\/ide\/search\/stream/.test(searchJs) && /ideUndoLastReplace/.test(searchJs)
+  && /未保存修改/.test(searchJs) && /ideReplaceAll/.test(searchJs)
+  && !/function ideSearch\(/.test(read('web/ide-core.js'))
+  && !/function ideReplaceAll\(/.test(read('web/ide-core.js')));
+check('搜索后端：include/exclude/大小写/正则/单文件 + SSE 进度取消',
+  /export async function searchInSandbox/.test(read('ts/apps/server/src/domain/ideSearch.ts'))
+  && /\/api\/ide\/search\/stream/.test(read('ts/apps/server/src/api/ide.ts'))
+  && /splitGlobs/.test(read('ts/apps/server/src/domain/ideEdit.ts'))
+  && /excludeRxs/.test(read('ts/apps/server/src/domain/ideEdit.ts')));
+check('TabStrip / Split：ARIA / 预览固定 / 跨分组拖拽 / 比例记忆 / 窄屏合并 / 恢复',
+  /role', 'tab'/.test(tabsJs) && /ideMoveTabToGroup/.test(tabsJs) && /ideRestoreWorkspaceTabs/.test(tabsJs)
+  && /IDE_SPLIT_MIN_W/.test(tabsJs) && /ideSplitApplyRatio/.test(tabsJs)
+  && /moveToGroup: ideMoveTabToGroup/.test(tabsJs)
+  && !/function renderIdeTabsGroup\(/.test(read('web/ide-core.js'))
+  && !/function ideSplitToggle\(/.test(read('web/ide-core.js')));
+check('PanelHost：统一注册表（侧栏 + 终端/问题/大纲/结果/调试）/ 双击最大化 / 键盘页签 / 快照恢复',
+  /PANEL_REGISTRY/.test(panelsJs) && /BOTTOMS/.test(panelsJs) && /debug:/.test(panelsJs)
+  && /function restore\(\)/.test(panelsJs) && /ideBottomBind\._restored/.test(panelsJs)
+  && /keydown/.test(panelsJs) && /ide-term-use-workspace|GMIDE\.workspace/.test(read('web/ide-term.js')));
+check('工作区快照 v1：版本化存储 / 旧键无损迁移 / 损坏回退 / 侧栏宽度与底部高度统一',
+  /VERSION = 1/.test(workspaceJs) && /gm\.ide\.workspace/.test(workspaceJs)
+  && /ide_recent_v1/.test(workspaceJs) && /ide_ws_collapsed_v1/.test(workspaceJs)
+  && /ide_term_height_v1/.test(workspaceJs) && /gm\.ide\.panelTab/.test(workspaceJs)
+  && /gm\.ide\.workspace\.bak/.test(workspaceJs) && /function applyConfigDefaults/.test(workspaceJs)
+  && /GMIDE\.workspace/.test(read('web/init.js')));
+check('命令中心：快捷键/工具栏/菜单同源注册表、MRU 与禁用原因',
+  /runByHk/.test(kernelJs) && /runAndNotify/.test(kernelJs) && /noteMru/.test(kernelJs)
+  && /runByHk/.test(initJs) && /runAndNotify/.test(initJs)
+  && /cmd: '重命名当前文件'/.test(treeJs) && /commands\.noteMru/.test(read('web/ide-palette.js'))
+  && /关闭当前标签/.test(read('web/ide-palette.js')) && /撤销上次替换/.test(read('web/ide-palette.js')));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

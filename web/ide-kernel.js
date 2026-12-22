@@ -41,6 +41,20 @@
 
   /* ---------- 命令注册表 ---------- */
   const commandMap = new Map();
+  const MRU_KEY = 'gm.ide.cmdMru';
+  function mruList() {
+    const v = storage.readJson(MRU_KEY, []);
+    return Array.isArray(v) ? v : [];
+  }
+  function noteMru(idOrTitle) {
+    const key = String(idOrTitle || '');
+    if (!key) return;
+    const cmd = commandMap.get(key) || Array.from(commandMap.values()).find((c) => c.title === key);
+    const title = cmd ? cmd.title : key;
+    const list = mruList().filter((x) => x !== title);
+    list.unshift(title);
+    storage.writeJson(MRU_KEY, list.slice(0, 12));
+  }
   function normalizeCommand(def) {
     if (!def || typeof def !== 'object') throw new TypeError('命令定义必须是对象');
     const title = String(def.title || '').trim();
@@ -87,10 +101,41 @@
     all: function () { return Array.from(commandMap.values()); },
     size: function () { return commandMap.size; },
     resolve: resolveCommand,
+    mruList: mruList,
+    noteMru: noteMru,
+    getByHk: function (hkId) {
+      if (!hkId) return null;
+      return Array.from(commandMap.values()).find(function (c) { return c.hk === String(hkId); }) || null;
+    },
     run: function (id, ctx) {
       const cmd = commandMap.get(String(id));
       if (!cmd) return false;
       if (!resolveCommand(cmd).enabled) return false;
+      noteMru(cmd.id);
+      cmd.run(ctx);
+      return true;
+    },
+    runByHk: function (hkId, ctx) {
+      const cmd = commands.getByHk(hkId);
+      if (!cmd) return { found: false, ran: false };
+      const av = resolveCommand(cmd);
+      if (!av.enabled) return { found: true, ran: false, reason: av.reason, command: cmd };
+      noteMru(cmd.id);
+      cmd.run(ctx);
+      return { found: true, ran: true, command: cmd };
+    },
+    runAndNotify: function (id, ctx) {
+      const cmd = commandMap.get(String(id));
+      if (!cmd) {
+        if (typeof toast === 'function') toast('命令不存在：' + id, 'error');
+        return false;
+      }
+      const av = resolveCommand(cmd);
+      if (!av.enabled) {
+        if (typeof toast === 'function') toast('不可用：' + (av.reason || '当前不可用'));
+        return false;
+      }
+      noteMru(cmd.id);
       cmd.run(ctx);
       return true;
     },
