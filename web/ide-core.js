@@ -6869,8 +6869,13 @@ function ideOnToolDone(obj, row, sid) {
     }
   }, 250);
 }
-/* 审阅面板按钮绑定：脚本在 </body> 前加载，此处 DOM 已就绪 */
-(function ideReviewBindUI() {
+/* 审阅面板按钮绑定：IDE 面板在 <template> 里，脚本加载时 DOM 可能还没挂载。
+   初次加载先试一次；面板挂载后 init.js 的 bindIdePanelUI 会再调用一次（幂等）。 */
+let ideReviewUiBound = false;
+function ideReviewBindUI() {
+  if (ideReviewUiBound) return;
+  if (!document.getElementById('ide-review-undo')) return;
+  ideReviewUiBound = true;
   const bind = (id, fn) => {
     const b = document.getElementById(id);
     if (b) b.onclick = fn;
@@ -6890,7 +6895,8 @@ function ideOnToolDone(obj, row, sid) {
   bind('review-close', () => ideReviewClose());
   document.addEventListener('keydown', ideReviewKeydown);
   ideReviewTipBind();
-})();
+}
+ideReviewBindUI();
 /* ---------------- 文件批注（统一 annotations 表） ----------------
    行区间锚定 + quote 兜底；左侧活动栏「批注」面板列出当前文件的批注。
    与 PDF 阅读器、笔记库共用 /api/anno/*，后续换存储不影响这里。 */

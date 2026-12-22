@@ -446,6 +446,8 @@ function bindIdePanelUI() {
   bindZoomButtons();
   updateZoomUI();
   setupIdeSideResizer();
+  // 审阅面板按钮：DOM 在 template 里，ide-core.js 初次加载时还不存在，挂载后补绑
+  if (typeof ideReviewBindUI === 'function') ideReviewBindUI();
 }
 document.addEventListener('gm:panel-mounted', (e) => {
   if (e.detail && e.detail.id === 'ide-panel') bindIdePanelUI();

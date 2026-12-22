@@ -110,6 +110,10 @@ const overlayCss = read('web/css/base-overlay.css');
 check('toast 动作按钮具备样式与焦点环', /\.toast-act\s*\{/.test(overlayCss) && /\.toast-act:focus-visible/.test(overlayCss));
 check('IDE 决策失败提示带「重试」下一步', /label:\s*'重试'/.test(read('web/ide-core.js')));
 check('侧栏活动栏按钮同步 aria-pressed / aria-label', /aria-pressed/.test(read('web/ide-panels.js')));
+check('审阅面板按钮在模板挂载后补绑（回归：脚本早于 template 挂载导致保留/撤销无效）',
+  /function ideReviewBindUI\(\)/.test(read('web/ide-core.js'))
+  && /getElementById\('ide-review-undo'\)/.test(read('web/ide-core.js'))
+  && /ideReviewBindUI\(\)/.test(read('web/init.js')));
 
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
