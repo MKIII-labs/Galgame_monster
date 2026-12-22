@@ -110,10 +110,29 @@ const overlayCss = read('web/css/base-overlay.css');
 check('toast 动作按钮具备样式与焦点环', /\.toast-act\s*\{/.test(overlayCss) && /\.toast-act:focus-visible/.test(overlayCss));
 check('IDE 决策失败提示带「重试」下一步', /label:\s*'重试'/.test(read('web/ide-core.js')));
 check('侧栏活动栏按钮同步 aria-pressed / aria-label', /aria-pressed/.test(read('web/ide-panels.js')));
-check('审阅面板按钮在模板挂载后补绑（回归：脚本早于 template 挂载导致保留/撤销无效）',
-  /function ideReviewBindUI\(\)/.test(read('web/ide-core.js'))
-  && /getElementById\('ide-review-undo'\)/.test(read('web/ide-core.js'))
+const reviewJs = read('web/ide-review.js');
+check('审阅面板按钮在模板挂载后补绑（P2 统一审阅中心模块）',
+  /function ideReviewBindUI\(\)/.test(reviewJs)
+  && /rcEl\('ide-review-keep'\)/.test(reviewJs)
   && /ideReviewBindUI\(\)/.test(read('web/init.js')));
+
+/* ---------- 2.4 P2 统一审阅中心 / DiffViewer ---------- */
+check('统一审阅中心单容器接入 IDE 与 Solo 弹窗，旧 Git diff 视图已移除',
+  /id="review-center"/.test(html) && /id="review-modal-card"/.test(html)
+  && !/id="ide-git-diff"/.test(html) && !/id="ide-git-review"/.test(html)
+  && !/ide-git-diff/.test(read('web/ide-core.js')));
+check('四个审阅入口共用 ReviewCenter（AI 审阅 / Git diff / Git AI 审查 / 逐段）',
+  ['ideReviewAdd', 'ideReviewShow', 'ideGitOpenDiff', 'ideGitReview', 'ideGitOpenPatch', 'rcStepHunk', 'rcRenderHunkBar']
+    .every((x) => reviewJs.includes(x))
+  && /GMIDE\.diff\.apply/.test(reviewJs) && !/function ideEnsureReviewEditor/.test(read('web/ide-core.js')));
+check('审阅全部接受 / 全部拒绝确认 / 过期路径 / 摘要折叠 / 批注锚点已实现',
+  ['ide-review-accept-all', 'ide-review-reject-all', 'ide-review-annos-btn', 'summary-fold', 'rc-keep-expired', 'rc-retry']
+    .every((x) => reviewJs.includes(x) || html.includes(x))
+  && reviewJs.includes("ideChoose('全部拒绝改动'"));
+check('审阅快捷键接入 HK_DEFS / 快捷键说明 / 命令面板',
+  ['ide.reviewAccept', 'ide.reviewReject', 'ide.reviewAcceptAll', 'ide.reviewRejectAll', 'ide.reviewPrev', 'ide.reviewNext', 'ide.reviewSummary']
+    .every((id) => read('web/hotkeys.js').includes(id) && read('web/hk-doc.js').includes(id))
+  && /审阅：全部拒绝（确认）/.test(read('web/ide-palette.js')) && /审阅：接受当前改动/.test(read('web/ide-palette.js')));
 
 /* ---------- 2.5 P1 统一预览 / 导出宿主 ---------- */
 const previewJs = read('web/ide-preview.js');

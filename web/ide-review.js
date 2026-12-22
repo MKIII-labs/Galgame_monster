@@ -1,0 +1,1370 @@
+'use strict';
+/* ============================================================
+   统一审阅中心 ReviewCenter / DiffViewer（P2）
+   - AI 改动审阅、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一 DOM / 编辑器 / 状态机
+   - 接受 / 拒绝 / 全部接受 / 全部拒绝（确认）/ 摘要折叠 / 批注锚点 / 过期快照与失败重试
+   ============================================================ */
+const RC = {
+  open: false, surface: '', mode: 'ai', seq: 0, ctx: 3, hunkIdx: 0,
+  editor: null, model: null, doc: null, git: null, summary: null,
+  retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
+  aiBusy: false, busy: false, tipSid: '', tipPanel: '', tipLive: false, tipClosed: false,
+};
+let ideReviewBusy = false;
+let ideReviewSeq = 0;
+let ideReviewAiBusy = false;
+
+function rcEl(id) { return document.getElementById(id); }
+function rcCenter() { return rcEl('review-center'); }
+function rcEsc(s) { return typeof escapeHtml === 'function' ? escapeHtml(String(s)) : String(s); }
+function rcBase(p) { const s = String(p || '').replace(/\\/g, '/'); const i = s.lastIndexOf('/'); return i < 0 ? s : s.slice(i + 1); }
+function rcShow(id, on) { const b = rcEl(id); if (b) b.classList.toggle('hidden', !on); }
+function rcDisable(id, on) { const b = rcEl(id); if (b) b.disabled = !!on; }
+
+/* ---------------- 挂载 / 面板 / 状态条 ---------------- */
+function rcMount(surface) {
+  const c = rcCenter();
+  if (!c) return;
+  if (surface === 'ide') {
+    const host = rcEl('ide-diff');
+    if (host && c.parentElement !== host) host.appendChild(c);
+    const modal = rcEl('review-modal');
+    if (modal) modal.classList.add('hidden');
+    c.classList.remove('in-modal');
+  } else {
+    const host = rcEl('review-modal-card');
+    if (host && c.parentElement !== host) host.appendChild(c);
+    c.classList.add('in-modal');
+  }
+  c.dataset.surface = surface;
+}
+function rcState(kind, text, actions) {
+  const el = rcEl('ide-review-state');
+  RC.state = kind ? { kind: kind, text: text || '' } : null;
+  if (!el) return;
+  if (!kind) { el.className = 'review-state hidden'; el.innerHTML = ''; return; }
+  el.className = 'review-state ' + (kind === 'error' ? 'error' : kind === 'loading' ? 'loading' : 'info');
+  el.innerHTML = '<span class="review-state-text"></span>';
+  el.querySelector('.review-state-text').textContent = text || '';
+  (actions || []).forEach((a) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'review-btn' + (a.primary ? ' primary' : '');
+    b.textContent = a.label; b.dataset.rcAction = a.id;
+    el.appendChild(b);
+  });
+}
+function rcSummaryClear() {
+  const box = rcEl('ide-review-ai');
+  if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+  RC.aiSummary = false;
+}
+function rcSummaryFold(force) {
+  const box = rcEl('ide-review-ai');
+  if (!box || !box.childElementCount) return;
+  const collapsed = typeof force === 'boolean' ? force : !box.classList.contains('collapsed');
+  box.classList.toggle('collapsed', collapsed);
+  const btn = box.querySelector('[data-rc-action="summary-fold"]');
+  if (btn) { btn.textContent = collapsed ? '⌄' : '⌃'; btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true'); }
+  const main = rcEl('ide-review-ai-btn');
+  if (main) main.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
+function ideReviewAiDraw(box, bodyHtml, metaText, cls) {
+  if (!box) return;
+  box.innerHTML = '<div class="ide-review-ai-head"><span class="ide-review-ai-title">AI 摘要</span>'
+    + '<span class="ide-review-ai-meta"></span>'
+    + '<button type="button" class="ico-btn" data-rc-action="summary-fold" title="折叠 / 展开" aria-expanded="true">⌃</button>'
+    + '<button type="button" class="ico-btn" data-rc-action="summary-close" title="收起">✕</button></div>'
+    + '<div class="ide-review-ai-body ' + (cls || '') + '"></div>';
+  box.querySelector('.ide-review-ai-meta').textContent = metaText || '';
+  box.querySelector('.ide-review-ai-body').innerHTML = bodyHtml || '';
+  box.classList.remove('hidden', 'collapsed');
+  if (cls && cls.indexOf('work-preview-md') >= 0 && window.enhanceRichMedia) {
+    try { window.enhanceRichMedia(box); } catch (e) { /* 忽略 */ }
+  }
+  RC.aiSummary = true;
+}
+function ideReviewAiMarkdown(r) {
+  const md = ['**摘要**：' + ((r && r.summary) || '（模型没有返回摘要）')];
+  const risks = (r && r.risks) || [];
+  if (risks.length) { md.push('**风险 / 待确认**'); risks.forEach((x) => md.push('- ' + x)); }
+  if (r && r.flow) md.push('```mermaid\n' + r.flow + '\n```');
+  const src = md.join('\n\n');
+  const html = (typeof safeRenderMarkdown === 'function') ? safeRenderMarkdown(src) : rcEsc(src);
+  const meta = [];
+  if (r && r.label) meta.push(r.label);
+  if (r && r.files && r.files.length) meta.push(r.files.length + ' 个文件');
+  if (r && r.skipped) meta.push('跳过 ' + r.skipped + ' 个');
+  if (r && r.truncated) meta.push('diff 已截断');
+  return { html: html, meta: meta.join(' · ') };
+}
+
+/* ---------------- 单一 DiffViewer（只读 Monaco + 整行装饰） ---------------- */
+function rcEditor(M) {
+  if (RC.editor) return RC.editor;
+  const host = rcEl('ide-diff-editor');
+  if (!host) return null;
+  RC.editor = M.editor.create(host, {
+    automaticLayout: true, readOnly: true, renderLineHighlight: 'none', lineNumbersMinChars: 5, glyphMargin: false,
+    folding: false, minimap: { enabled: false }, scrollBeyondLastLine: false, renderOverviewRuler: false, wordWrap: 'off',
+    lineNumbers: () => '', theme: typeof ideMonacoThemeName === 'function' ? ideMonacoThemeName() : 'vs',
+  });
+  RC.editor.onMouseDown((e) => {
+    const ln = e.target && e.target.position && e.target.position.lineNumber;
+    if (!ln || RC.mode !== 'ai' || !RC.doc || !RC.doc.rows) return;
+    const row = RC.doc.rows[ln - 1];
+    if (!row || row.cls !== 'dv-gap' || row.hunk == null || row.hunk < 0) return;
+    RC.ctx = Math.min(RC.ctx + 20, 200);
+    void rcRenderAI({ focusHunk: row.hunk });
+  });
+  return RC.editor;
+}
+function rcDisposeModel() {
+  if (RC.editor) { try { RC.editor.setModel(null); } catch (e) { /* 忽略 */ } }
+  if (RC.model) { try { RC.model.dispose(); } catch (e) { /* 忽略 */ } }
+  RC.model = null; RC.doc = null;
+}
+async function rcShowDoc(doc, path, opt) {
+  const o = opt || {};
+  const M = state.ideMonaco || (typeof loadMonaco === 'function' ? await loadMonaco() : null);
+  if (!M) throw new Error('编辑器未加载，无法显示 diff');
+  const ed = rcEditor(M);
+  if (!ed) throw new Error('diff 查看器尚未挂载');
+  rcDisposeModel();
+  RC.doc = doc;
+  const scheme = o.scheme || (o.expired ? 'review' : 'review');
+  const applied = GMIDE.diff.apply(M, ed, doc, {
+    lang: o.lang || (typeof ideLangOf === 'function' ? ideLangOf(path || '') : 'plaintext'),
+    scheme: scheme, path: path || '', query: o.query || ('rc-' + (++ideReviewSeq)),
+    theme: typeof ideMonacoThemeName === 'function' ? ideMonacoThemeName() : 'vs',
+    lineNumbers: o.expired ? false : true,
+    oldDecos: [],
+  });
+  if (applied) { RC.model = applied.model; }
+  if (o.focusLine && ed.revealLineInCenter) { try { ed.revealLineInCenter(o.focusLine); } catch (e) { /* 忽略 */ } }
+  try { ed.setScrollTop(o.scrollTop || 0); ed.focus(); } catch (e) { /* 忽略 */ }
+}
+
+/* ---------------- 头部 / 批注锚点 ---------------- */
+function rcQueue() { return state.ideReview || []; }
+function rcActiveItem() { return rcQueue()[state.ideReviewIdx] || null; }
+function rcItemStatus(it) {
+  const tokens = (it && it.tokens) || [];
+  if (!tokens.length) return 'undone';
+  const settled = state.ideSettledTokens || {};
+  const states = tokens.map((t) => settled[t]);
+  if (states.every((s) => s === 'accepted')) return 'accepted';
+  if (states.every((s) => s === 'undone')) return 'undone';
+  return 'pending';
+}
+function rcQueueItems() {
+  const cur = state.sessions.current;
+  const out = [];
+  const seen = new Set();
+  [...(state.ideReview || []), ...(state.ideReviewPending || [])].forEach((it) => {
+    if (!it || seen.has(it)) return;
+    seen.add(it);
+    if (it.sid && cur && it.sid !== cur) return;
+    if (rcItemStatus(it) !== 'pending') return;
+    out.push(it);
+  });
+  return out;
+}
+function rcPendingTokens(items) {
+  const out = [];
+  (items || rcQueueItems()).forEach((it) => {
+    if (it.expired) return;
+    (it.tokens || []).forEach((t) => { if (!(state.ideSettledTokens || {})[t] && out.indexOf(t) < 0) out.push(t); });
+  });
+  return out;
+}
+function rcHeader() {
+  const mode = RC.mode;
+  const title = rcEl('ide-review-title');
+  const file = rcEl('ide-review-file');
+  const idx = rcEl('ide-review-idx');
+  const badge = rcEl('ide-review-mode');
+  const c = rcCenter();
+  if (c) c.classList.toggle('summary-only', mode === 'git-review');
+  const hideList = ['ide-review-ai-btn', 'ide-review-prev', 'ide-review-next', 'ide-review-open-ide', 'ide-review-keep', 'ide-review-undo', 'ide-review-accept-all', 'ide-review-reject-all', 'ide-review-annos-btn'];
+  if (mode === 'ai') {
+    const list = rcQueue(), it = rcActiveItem();
+    if (title) title.textContent = '变更审阅';
+    if (file) file.textContent = it ? it.path : '';
+    if (idx) idx.textContent = list.length ? ((state.ideReviewIdx + 1) + ' / ' + list.length) : '';
+    if (badge) badge.classList.add('hidden');
+    hideList.forEach((id) => rcShow(id, true));
+    rcShow('ide-review-annos-btn', !!it && RC.annosPath === it.path && RC.annos.length > 0);
+    rcDisable('ide-review-prev', state.ideReviewIdx <= 0);
+    rcDisable('ide-review-next', state.ideReviewIdx >= list.length - 1);
+    rcDisable('ide-review-keep', !it || ideReviewBusy);
+    rcDisable('ide-review-undo', !it || !!it.expired || ideReviewBusy);
+    const all = rcPendingTokens();
+    rcDisable('ide-review-accept-all', !all.length || ideReviewBusy);
+    rcDisable('ide-review-reject-all', !all.length || ideReviewBusy);
+    const keepAll = rcEl('ide-review-accept-all'), rejectAll = rcEl('ide-review-reject-all');
+    if (keepAll) keepAll.title = '接受当前会话全部待审阅改动（' + all.length + ' 处）';
+    if (rejectAll) rejectAll.title = '拒绝当前会话全部待审阅改动（' + all.length + ' 处，需要确认）';
+  } else if (mode === 'git') {
+    if (title) title.textContent = (RC.git && RC.git.title) || 'Git 改动';
+    if (file) file.textContent = RC.git ? (RC.git.path || '') : '';
+    if (idx) idx.textContent = RC.git ? (RC.git.stat || '') : '';
+    if (badge) { badge.textContent = '只读'; badge.classList.remove('hidden'); }
+    ['ide-review-ai-btn', 'ide-review-prev', 'ide-review-next', 'ide-review-keep', 'ide-review-undo', 'ide-review-accept-all', 'ide-review-reject-all'].forEach((id) => rcShow(id, false));
+    rcShow('ide-review-open-ide', !!(RC.git && RC.git.path));
+    rcShow('ide-review-annos-btn', !!(RC.git && RC.git.path && RC.annosPath === RC.git.path && RC.annos.length > 0));
+  } else {
+    if (title) title.textContent = 'AI 审查';
+    if (file) file.textContent = RC.summary ? (RC.summary.title || '') : '';
+    if (idx) idx.textContent = RC.summary ? (RC.summary.meta || '') : '';
+    if (badge) { badge.textContent = 'AI'; badge.classList.remove('hidden'); }
+    hideList.forEach((id) => rcShow(id, false));
+  }
+}
+async function rcLoadAnnos(path) {
+  RC.annos = []; RC.annosPath = path || ''; RC.annosOpen = false;
+  if (path && typeof AnnoKit !== 'undefined') {
+    try {
+      const r = await AnnoKit.list('doc', { session_id: state.sessions.current, path: path });
+      if (RC.annosPath !== path) return;
+      RC.annos = (r && r.ok && r.items) || [];
+    } catch (e) { RC.annos = []; }
+  }
+  rcRenderAnnos(); rcHeader();
+}
+function rcRenderAnnos() {
+  const btn = rcEl('ide-review-annos-btn');
+  if (btn) {
+    btn.textContent = '批注 ' + RC.annos.length;
+    btn.classList.toggle('active', RC.annosOpen);
+    btn.classList.toggle('hidden', !RC.annos.length || RC.mode === 'git-review');
+  }
+  const box = rcEl('ide-review-annos');
+  if (!box) return;
+  const show = RC.annosOpen && RC.annos.length > 0 && RC.mode !== 'git-review';
+  box.classList.toggle('hidden', !show);
+  box.innerHTML = '';
+  if (!show) return;
+  const head = document.createElement('div');
+  head.className = 'review-annos-head';
+  head.innerHTML = '<span>批注锚点（当前文件）</span><button type="button" class="ico-btn" data-rc-action="annos-close" title="关闭">✕</button>';
+  box.appendChild(head);
+  RC.annos.forEach((a) => {
+    const anc = a.anchor || a;
+    const s = Math.max(1, Number(anc.line_start || a.line_start || 1));
+    const e = Math.max(s, Number(anc.line_end || a.line_end || s));
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'review-anno-item';
+    b.dataset.rcAction = 'anno-jump'; b.dataset.line = String(s);
+    b.textContent = '第 ' + s + (e > s ? '–' + e : '') + ' 行 · ' + String(a.comment || a.quote || '高亮').slice(0, 90);
+    box.appendChild(b);
+  });
+}
+function rcCurrentPath() {
+  if (RC.mode === 'ai') return (rcActiveItem() || {}).path || '';
+  if (RC.mode === 'git') return (RC.git && RC.git.path) || '';
+  return '';
+}
+function rcJumpAnno(line) {
+  if (RC.doc && RC.doc.rows) {
+    const i = RC.doc.rows.findIndex((r) => String(r.no) === String(line));
+    if (i >= 0 && RC.editor) {
+      try { RC.editor.revealLineInCenter(i + 1); RC.editor.setPosition({ lineNumber: i + 1, column: 1 }); } catch (e) { /* 忽略 */ }
+      return;
+    }
+  }
+  const path = rcCurrentPath();
+  if (!path) return;
+  ideReviewClose();
+  const go = () => {
+    if (typeof openIdeFile !== 'function') return;
+    openIdeFile(path).then(() => {
+      if (typeof ideSwitchSide === 'function') ideSwitchSide('annos');
+      const ed = state.ideEditor;
+      if (ed) { ed.revealLineInCenter(line); ed.setPosition({ lineNumber: line, column: 1 }); ed.focus(); }
+    }).catch(() => {});
+  };
+  if (state.uiMode !== 'ide' && typeof setUiMode === 'function') setUiMode('ide').then(go);
+  else go();
+}
+
+/* ---------------- 逐段（hunk）审阅与导航 ---------------- */
+function rcHideHunkBar() {
+  const bar = rcEl('ide-hunk-bar');
+  if (bar) { bar.innerHTML = ''; bar.classList.add('hidden'); }
+}
+function rcMarkHunkActive() {
+  const bar = rcEl('ide-hunk-bar');
+  if (!bar) return;
+  bar.querySelectorAll('.hunk-chip').forEach((chip) => {
+    chip.classList.toggle('active', Number(chip.dataset.hi) === RC.hunkIdx);
+  });
+}
+function rcRenderHunkBar(it, doc, readOnly) {
+  const bar = rcEl('ide-hunk-bar');
+  if (!bar) return;
+  const hunkAt = (doc && doc.hunkAt) || [];
+  const entries = [];
+  hunkAt.forEach((ln, hi) => {
+    if (!ln) return;
+    if (!readOnly && it && it.kept && it.kept[hi]) return;
+    entries.push({ hi: hi, line: ln, n: entries.length + 1 });
+  });
+  bar.innerHTML = '';
+  bar.classList.toggle('hidden', !entries.length);
+  if (!entries.length) return;
+  const label = document.createElement('span');
+  label.className = 'hunk-bar-label';
+  label.textContent = readOnly ? ('改动段 ' + entries.length) : '改动段';
+  const prev = document.createElement('button');
+  prev.type = 'button'; prev.className = 'hunk-step'; prev.textContent = '‹'; prev.title = '上一处（Shift+F7）'; prev.dataset.rcAction = 'hunk-prev';
+  const next = document.createElement('button');
+  next.type = 'button'; next.className = 'hunk-step'; next.textContent = '›'; next.title = '下一处（F7）'; next.dataset.rcAction = 'hunk-next';
+  bar.append(label, prev, next);
+  entries.forEach((x) => {
+    const chip = document.createElement('span');
+    chip.className = 'hunk-chip';
+    chip.dataset.hi = String(x.hi);
+    const name = document.createElement('button');
+    name.type = 'button'; name.className = 'hunk-chip-name';
+    name.textContent = '第 ' + x.n + ' 段'; name.title = '定位到这一段';
+    name.dataset.rcAction = 'hunk-jump'; name.dataset.line = String(x.line);
+    chip.appendChild(name);
+    if (!readOnly && it) {
+      const keep = document.createElement('button');
+      keep.type = 'button'; keep.className = 'hunk-keep'; keep.textContent = '接受';
+      keep.dataset.rcAction = 'hunk-keep'; keep.dataset.hi = String(x.hi);
+      const und = document.createElement('button');
+      und.type = 'button'; und.className = 'hunk-undo'; und.textContent = '拒绝';
+      und.dataset.rcAction = 'hunk-undo'; und.dataset.hi = String(x.hi);
+      chip.append(keep, und);
+    }
+    bar.appendChild(chip);
+  });
+  RC.hunkIdx = Math.max(0, Math.min(RC.hunkIdx, Math.max(0, hunkAt.length - 1)));
+  rcMarkHunkActive();
+}
+function rcStepHunk(delta) {
+  const arr = (RC.doc && RC.doc.hunkAt ? RC.doc.hunkAt : []).filter(Boolean);
+  if (!arr.length) return;
+  let next = RC.hunkIdx + delta;
+  if (next < 0) next = 0;
+  if (next >= arr.length) next = arr.length - 1;
+  RC.hunkIdx = next;
+  const ln = arr[next];
+  if (ln && RC.editor) {
+    try { RC.editor.revealLineInCenter(ln); RC.editor.setPosition({ lineNumber: ln, column: 1 }); } catch (e) { /* 忽略 */ }
+  }
+  rcMarkHunkActive();
+  const chip = rcEl('ide-hunk-bar') && rcEl('ide-hunk-bar').querySelector('.hunk-chip.active');
+  if (chip && chip.scrollIntoView) { try { chip.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ } }
+}
+
+/* ---------------- 打开 / 关闭中心 ---------------- */
+function rcOpenSurface(surface) {
+  RC.surface = surface; RC.open = true; state.ideReviewSurface = surface;
+  if (surface === 'ide') {
+    if (typeof ideShowView === 'function') ideShowView('diff');
+    rcMount('ide');
+  } else {
+    rcMount('modal');
+    const modal = rcEl('review-modal');
+    if (modal) {
+      if (typeof showWithAnim === 'function') showWithAnim(modal);
+      else modal.classList.remove('hidden');
+    }
+    setTimeout(() => { const k = rcEl('ide-review-keep'); if (k) k.focus(); }, 30);
+  }
+}
+function ideReviewSurfaceForShow() { return state.uiMode === 'ide' ? 'ide' : 'modal'; }
+function ideReviewClose(opts) {
+  const o = opts || {};
+  const surface = RC.surface;
+  RC.open = false; RC.surface = ''; RC.seq += 1; state.ideReviewSurface = '';
+  rcState(null); rcHideHunkBar(); rcSummaryClear();
+  RC.annosOpen = false; rcRenderAnnos();
+  if (surface === 'modal') {
+    const modal = rcEl('review-modal');
+    if (modal) {
+      if (typeof hideWithAnim === 'function') hideWithAnim(modal);
+      else modal.classList.add('hidden');
+    }
+    const c = rcCenter(), host = rcEl('ide-diff');
+    if (c && host) host.appendChild(c);
+  } else if (state.uiMode === 'ide' && !o.keepView) {
+    if (typeof ideShowView === 'function') ideShowView('editor');
+  }
+  RC.mode = 'ai'; RC.git = null; RC.summary = null;
+  rcHeader();
+}
+
+/* ---------------- AI 审阅渲染 / 接受 / 拒绝 ---------------- */
+async function rcRenderExpired(it, why) {
+  const text = '这条改动的「改动前快照」已经过期，无法再显示 diff，也无法撤销。\n文件本身没有被回滚，磁盘上仍是改完后的内容。'
+    + (why ? '\n\n原因：' + why : '') + '\n\n点「保留」把它从审阅队列里移除即可（不会改动文件）。';
+  try {
+    await rcShowDoc({ rows: [{ text: text, cls: '' }], text: text, hunkAt: [] }, it.path, {
+      expired: true, query: 'expired-' + (++ideReviewSeq),
+    });
+  } catch (e) { /* 忽略 */ }
+  rcHideHunkBar();
+  rcState('error', '快照已过期：无法查看 diff / 撤销；可重试、查看文件或保留并移出队列。', [
+    { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-keep-expired', label: '保留并移出' },
+  ]);
+  rcHeader();
+}
+async function rcRenderAI(opts) {
+  const o = opts || {};
+  const it = rcActiveItem();
+  if (!it) return;
+  const seq = ++RC.seq;
+  RC.mode = 'ai'; RC.git = null; RC.summary = null;
+  rcHeader();
+  rcState('loading', '正在读取改动…');
+  RC.retry = () => rcRenderAI(o);
+  let r;
+  try {
+    r = await api('/api/sandbox/diff', {
+      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, context: RC.ctx,
+    });
+  } catch (e) {
+    if (seq !== RC.seq) return;
+    const msg = (e && e.message) || String(e);
+    if (/原始内容|已撤销|超出保留|过期|找不到|404/.test(msg)) {
+      it.expired = true;
+      RC.retry = () => rcRenderAI(o);
+      await rcRenderExpired(it, msg);
+      return;
+    }
+    rcState('error', '读取改动失败：' + msg, [
+      { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+    ]);
+    return;
+  }
+  if (seq !== RC.seq) return;
+  if (!r || !r.ok) {
+    it.expired = true;
+    RC.retry = () => rcRenderAI(o);
+    await rcRenderExpired(it, (r && r.error) || '');
+    return;
+  }
+  it.expired = false;
+  it.newSha = r.new_sha || '';
+  it.adds = Number(r.adds) || 0;
+  it.dels = Number(r.dels) || 0;
+  const doc = GMIDE.diff.makeDoc(r);
+  RC.hunkIdx = 0;
+  // 若加载期间用户已经触发了错误提示（如批量操作失败），不要被迟到的 diff 结果清掉
+  if (!RC.state || RC.state.kind === 'loading' || RC.state.kind === 'info') rcState(null);
+  try {
+    await rcShowDoc(doc, it.path, {
+      query: 'ai-' + (++ideReviewSeq) + '-' + String(it.baseToken || '').slice(-6),
+      focusLine: o.focusHunk != null ? doc.hunkAt[o.focusHunk] : 0,
+    });
+  } catch (e) {
+    rcState('error', (e && e.message) || '无法显示 diff', [
+      { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' },
+    ]);
+    return;
+  }
+  if (seq !== RC.seq) return;
+  rcRenderHunkBar(it, doc, false);
+  void rcLoadAnnos(it.path);
+  if (typeof renderIdeTabs === 'function') renderIdeTabs();
+  ideReviewCardRefresh();
+  ideReviewTipRefresh();
+  rcHeader();
+}
+async function rcReloadPaths(paths) {
+  const list = [...new Set((paths || []).filter(Boolean))];
+  for (const p of list) {
+    if (typeof ideAnyGroupOpen !== 'function' || !ideAnyGroupOpen(p)) continue;
+    if (state.ideDirtyMap && state.ideDirtyMap[p]) {
+      if (typeof toast === 'function') toast(rcBase(p) + ' 有未保存修改：保留编辑，未强制重载');
+      continue;
+    }
+    try { if (typeof ideReloadFiles === 'function') await ideReloadFiles([p]); } catch (e) { /* 忽略 */ }
+  }
+  try { if (typeof renderIdeTabs === 'function') renderIdeTabs(); } catch (e) { /* 忽略 */ }
+}
+async function rcRevertHunk(it, hi) {
+  if (ideReviewBusy || !it) return;
+  ideReviewBusy = true; RC.busy = true;
+  rcHeader();
+  RC.retry = () => rcRevertHunk(it, hi);
+  try {
+    const r = await api('/api/sandbox/revert_hunks', {
+      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path,
+      hunks: [hi], context: RC.ctx, sha: it.newSha || '',
+    });
+    if (!r || !r.ok) {
+      rcState('error', '拒绝这一段失败：' + ((r && r.error) || '未知错误'), [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    it.kept = {};
+    if (typeof toast === 'function') toast(r.changed ? '已拒绝这一段，其余改动保留' : '这一段没有产生改动');
+    await rcReloadPaths([it.path]);
+    await rcRenderAI();
+    if ((Number(it.adds) || 0) + (Number(it.dels) || 0) === 0) { rcDrop(it); return; }
+    if (typeof ideIntelSchedule === 'function') ideIntelSchedule(state.ideOpen);
+  } catch (e) {
+    rcState('error', '拒绝这一段失败：' + ((e && e.message) || e), [
+      { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+    ]);
+  } finally {
+    ideReviewBusy = false; RC.busy = false; rcHeader();
+  }
+}
+function rcDrop(it) {
+  const list = state.ideReview || [];
+  const i = list.indexOf(it);
+  if (i >= 0) list.splice(i, 1);
+  if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
+  (state.changeCards || []).forEach((c) => { c.items = (c.items || []).filter((x) => x !== it); });
+  ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+  if (!list.length) { ideReviewClose(); return; }
+  state.ideReviewIdx = Math.min(state.ideReviewIdx, list.length - 1);
+  return rcRenderAI();
+}
+async function ideReviewSettle(action) {
+  if (ideReviewBusy) return;
+  const list = state.ideReview || [];
+  const it = list[state.ideReviewIdx];
+  if (!it) return;
+  const tokens = (it.tokens || []).slice();
+  if (!tokens.length) return;
+  const accept = action === 'accept';
+  if (it.expired) {
+    if (!accept) {
+      if (typeof toast === 'function') toast('快照已过期，无法撤销；文件仍是改完后的内容');
+      return;
+    }
+    list.splice(state.ideReviewIdx, 1);
+    if (state.ideDiffs) delete state.ideDiffs[it.path];
+    ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+    if (!list.length) { ideReviewClose(); if (typeof toast === 'function') toast('已移出审阅队列（快照已过期，文件未改动）'); return; }
+    if (typeof toast === 'function') toast('已移出审阅队列（快照已过期，文件未改动）');
+    return ideReviewShow(Math.min(state.ideReviewIdx, list.length - 1));
+  }
+  ideReviewBusy = true; RC.busy = true; rcHeader();
+  RC.retry = () => ideReviewSettle(action);
+  try {
+    let r;
+    try {
+      r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
+        session_id: it.sid || state.sessions.current, tokens: tokens,
+      });
+    } catch (e) {
+      rcState('error', (accept ? '接受' : '拒绝') + '失败：' + ((e && e.message) || e), [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    if (!r || !r.ok) {
+      rcState('error', (r && r.error) || ((accept ? '接受' : '拒绝') + '失败：快照可能已过期'), [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    if (Array.isArray(r.failed) && r.failed.length) {
+      rcState('error', r.error || '部分快照已过期，整批未改动', [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    state.ideSettledTokens = state.ideSettledTokens || {};
+    tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
+    ideReviewSyncCards(tokens, accept ? '已保留' : '已撤回');
+    if (state.ideDiffs) delete state.ideDiffs[it.path];
+    const li = list.indexOf(it);
+    if (li >= 0) list.splice(li, 1);
+    if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
+    if (!accept) await rcReloadPaths([it.path]);
+    ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+    if (!list.length) {
+      ideReviewClose();
+      if (typeof toast === 'function') toast(accept ? '已保留这次改动' : '已撤销这次改动');
+      return;
+    }
+    if (typeof toast === 'function') toast(accept ? '已保留这次改动' : '已撤销这次改动');
+    await ideReviewShow(Math.min(state.ideReviewIdx, list.length - 1));
+  } finally {
+    ideReviewBusy = false; RC.busy = false; rcHeader();
+  }
+}
+function ideReviewStep(delta) {
+  const list = state.ideReview || [];
+  if (list.length < 2) return;
+  const next = Math.max(0, Math.min(state.ideReviewIdx + delta, list.length - 1));
+  if (next !== state.ideReviewIdx) return ideReviewShow(next);
+}
+async function rcSettleAllDo(action, items, opts) {
+  const o = opts || {};
+  const tokens = rcPendingTokens(items);
+  const allItems = (items || []).slice();
+  if (!tokens.length) {
+    if (action === 'accept') {
+      // 全部是过期条目：本地移出队列（不改文件）
+      allItems.forEach((it) => {
+        [state.ideReview, state.ideReviewPending].forEach((arr) => {
+          const i = (arr || []).indexOf(it); if (i >= 0) arr.splice(i, 1);
+        });
+        if (state.ideDiffs) delete state.ideDiffs[it.path];
+      });
+      ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+      if (!(state.ideReview || []).length) ideReviewClose({ keepView: true });
+      if (typeof toast === 'function') toast('已移出审阅队列（快照已过期，文件未改动）');
+    } else if (typeof toast === 'function') {
+      toast('没有可拒绝的改动（快照可能已过期）');
+    }
+    return;
+  }
+  ideReviewBusy = true; RC.busy = true; rcHeader();
+  RC.retry = () => rcSettleAllDo(action, allItems, o);
+  const accept = action === 'accept';
+  try {
+    let r;
+    try {
+      r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
+        session_id: state.sessions.current, tokens: tokens,
+      });
+    } catch (e) {
+      rcState('error', (accept ? '全部接受' : '全部拒绝') + '失败：' + ((e && e.message) || e), [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    if (!r || !r.ok || (Array.isArray(r.failed) && r.failed.length)) {
+      rcState('error', (r && r.error) || ((accept ? '全部接受' : '全部拒绝') + '失败：部分快照已过期'), [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
+      return;
+    }
+    state.ideSettledTokens = state.ideSettledTokens || {};
+    tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
+    const paths = [];
+    allItems.forEach((it) => {
+      [state.ideReview, state.ideReviewPending].forEach((arr) => {
+        const i = (arr || []).indexOf(it); if (i >= 0) arr.splice(i, 1);
+      });
+      if (it.path) paths.push(it.path);
+      if (state.ideDiffs) delete state.ideDiffs[it.path];
+    });
+    if (!accept) await rcReloadPaths(paths);
+    ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+    if (!(state.ideReview || []).length) ideReviewClose({ keepView: !!o.keepView });
+    if (typeof toast === 'function') toast(accept ? '已保留全部待审阅改动' : '已撤销全部待审阅改动');
+  } finally {
+    ideReviewBusy = false; RC.busy = false; rcHeader();
+  }
+}
+function ideReviewSettleAll(action, items, opts) {
+  const list = (items && items.length) ? items : rcQueueItems();
+  if (!list.length) { if (typeof toast === 'function') toast('没有待处理的改动'); return; }
+  if (action === 'undo') {
+    const tokens = rcPendingTokens(list);
+    const n = list.length;
+    const files = new Set(list.map((it) => it.path)).size;
+    if (typeof ideChoose === 'function') {
+      ideChoose('全部拒绝改动', '将撤销当前会话的 ' + n + ' 个文件 / ' + tokens.length + ' 处改动，磁盘内容会恢复，是否继续？', [
+        { label: '全部拒绝', cls: 'danger', run: () => { void rcSettleAllDo('undo', list, opts); } },
+        { label: '取消', run: null },
+      ]);
+      return;
+    }
+  }
+  return rcSettleAllDo(action, list, opts);
+}
+
+/* ---------------- 摘要 / Git 范围审查 / Git 只读 diff ---------------- */
+async function ideReviewAiSummary() {
+  if (RC.aiBusy) return;
+  const box = rcEl('ide-review-ai');
+  const btn = rcEl('ide-review-ai-btn');
+  if (!box) return;
+  const list = state.ideReview || [];
+  const cur = state.sessions.current;
+  const items = list.filter((it) => !it.expired && it.baseToken && (!it.sid || it.sid === cur));
+  if (!items.length) { if (typeof toast === 'function') toast('没有可审查的改动（快照可能已过期）'); return; }
+  RC.aiBusy = true;
+  if (btn) btn.disabled = true;
+  ideReviewAiDraw(box, '正在生成 AI 摘要…', '', 'ide-review-ai-load');
+  try {
+    const r = await api('/api/ide/review', {
+      session_id: cur, scope: 'ai', items: items.map((it) => ({ path: it.path, undo: it.baseToken })),
+    });
+    if (!r || !r.ok) throw new Error((r && r.error) || '生成失败');
+    r.skipped = (list.length - items.length) + (Number(r.skipped) || 0);
+    const m = ideReviewAiMarkdown(r);
+    ideReviewAiDraw(box, m.html, m.meta, 'work-preview-md');
+  } catch (e) {
+    const msg = rcEsc((e && e.message) || e);
+    ideReviewAiDraw(box, '<div class="ide-review-ai-err">' + msg + '</div><button type="button" class="review-btn" data-rc-action="summary-retry">重试</button>', '', '');
+    RC.summaryRetry = () => { void ideReviewAiSummary(); };
+  } finally {
+    RC.aiBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+function rcSummaryButton() {
+  if (RC.mode === 'git-review') { rcSummaryFold(); return; }
+  if (RC.mode !== 'ai') return;
+  const box = rcEl('ide-review-ai');
+  if (!box) return;
+  if (!box.childElementCount || box.classList.contains('hidden')) {
+    if (box.classList.contains('hidden') && box.childElementCount) { box.classList.remove('hidden'); rcSummaryFold(false); return; }
+    void ideReviewAiSummary();
+    return;
+  }
+  if (box.classList.contains('collapsed')) rcSummaryFold(false);
+  else rcSummaryFold(true);
+}
+async function ideGitReview(extra, title) {
+  RC.mode = 'git-review'; RC.git = null; RC.doc = null;
+  RC.summary = { extra: extra || {}, title: title || '未提交的改动', status: 'loading', meta: '', error: '' };
+  rcDisposeModel();
+  rcState(null); rcHideHunkBar();
+  rcOpenSurface('ide');
+  rcHeader();
+  const box = rcEl('ide-review-ai');
+  ideReviewAiDraw(box, '正在生成 AI 审查…', '', 'ide-review-ai-load');
+  RC.summaryRetry = () => { void ideGitReview(RC.summary && RC.summary.extra, RC.summary && RC.summary.title); };
+  try {
+    const r = await api('/api/ide/review', Object.assign({ session_id: state.sessions.current, scope: 'git' }, extra || {}));
+    if (!r || !r.ok) throw new Error((r && r.error) || '生成失败');
+    const m = ideReviewAiMarkdown(r);
+    RC.summary.status = 'done'; RC.summary.meta = m.meta;
+    ideReviewAiDraw(box, m.html, m.meta, 'work-preview-md');
+    rcHeader();
+  } catch (e) {
+    RC.summary.status = 'error'; RC.summary.error = (e && e.message) || String(e);
+    ideReviewAiDraw(box, '<div class="ide-review-ai-err">' + rcEsc(RC.summary.error)
+      + '</div><button type="button" class="review-btn" data-rc-action="summary-retry">重试</button>', '', '');
+  }
+}
+function rcOpenReadOnly(doc, opts) {
+  const o = opts || {};
+  RC.mode = 'git'; RC.summary = null;
+  RC.git = { path: o.path || '', title: o.title || 'Git 改动', stat: o.stat || '', scheme: o.scheme || 'gitdiff' };
+  RC.hunkIdx = 0;
+  rcState(null);
+  rcOpenSurface('ide');
+  rcHeader();
+  void rcSummaryClear();
+  void rcShowDoc(doc, o.path || o.title || '', {
+    scheme: RC.git.scheme, query: 'git-' + Date.now() + '-' + (++ideReviewSeq), lineNumbers: false, lang: o.lang,
+  }).catch(() => {});
+  rcRenderHunkBar(null, doc, true);
+  if (o.path) void rcLoadAnnos(o.path); else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
+}
+async function ideGitOpenDiff(rel, staged) {
+  let r;
+  try {
+    r = await api('/api/git/diff', { session_id: state.sessions.current, path: rel, staged: !!staged });
+  } catch (e) {
+    return typeof toast === 'function' && toast('读取改动失败：' + ((e && e.message) || e));
+  }
+  if (!r || !r.ok) return typeof toast === 'function' && toast((r && r.error) || '读取改动失败');
+  if (r.binary) return typeof toast === 'function' && toast('二进制文件不支持文本对比');
+  rcOpenReadOnly(GMIDE.diff.makeDoc(r), {
+    path: rel, title: staged ? 'Git 改动（已暂存）' : 'Git 改动', stat: '+' + (r.adds || 0) + '  −' + (r.dels || 0),
+  });
+}
+function ideGitOpenPatch(title, patch, statText) {
+  rcOpenReadOnly(GMIDE.diff.makePatchDoc(patch || ''), {
+    title: title || '提交', stat: statText || '', scheme: 'gitcommit',
+  });
+}
+
+/* ---------------- 交互绑定 / 动作委托 ---------------- */
+function rcOnAction(el) {
+  const act = el.dataset.rcAction;
+  const it = rcActiveItem();
+  if (act === 'summary-fold') rcSummaryFold();
+  else if (act === 'summary-close') rcSummaryClear();
+  else if (act === 'summary-retry') {
+    if (RC.mode === 'git-review' && RC.summary) void ideGitReview(RC.summary.extra, RC.summary.title);
+    else if (RC.summaryRetry) RC.summaryRetry();
+    else void ideReviewAiSummary();
+  } else if (act === 'rc-retry') { if (RC.retry) void RC.retry(); }
+  else if (act === 'rc-open-file') { const p = rcCurrentPath(); if (p) { ideReviewClose(); if (typeof openIdeFile === 'function') { if (state.uiMode === 'ide') openIdeFile(p); else if (typeof setUiMode === 'function') setUiMode('ide').then(() => openIdeFile(p)); } } }
+  else if (act === 'rc-dismiss') rcState(null);
+  else if (act === 'rc-keep-expired') { if (it && it.expired) void ideReviewSettle('accept'); }
+  else if (act === 'hunk-prev') rcStepHunk(-1);
+  else if (act === 'hunk-next') rcStepHunk(1);
+  else if (act === 'hunk-jump') {
+    const ln = Number(el.dataset.line) || 0;
+    const chip = el.closest('.hunk-chip');
+    if (chip && chip.dataset.hi != null) RC.hunkIdx = Number(chip.dataset.hi);
+    if (ln && RC.editor) { try { RC.editor.revealLineInCenter(ln); RC.editor.setPosition({ lineNumber: ln, column: 1 }); } catch (e) { /* 忽略 */ } }
+    rcMarkHunkActive();
+  } else if (act === 'hunk-keep') {
+    if (it && !ideReviewBusy) {
+      const hi = Number(el.dataset.hi);
+      it.kept = it.kept || {}; it.kept[hi] = true;
+      const chip = el.closest('.hunk-chip'); if (chip) chip.remove();
+      const bar = rcEl('ide-hunk-bar');
+      if (bar && !bar.querySelector('.hunk-chip')) bar.classList.add('hidden');
+    }
+  } else if (act === 'hunk-undo') {
+    if (it && !ideReviewBusy) void rcRevertHunk(it, Number(el.dataset.hi));
+  } else if (act === 'annos-close') { RC.annosOpen = false; rcRenderAnnos(); rcHeader(); }
+  else if (act === 'anno-jump') rcJumpAnno(Number(el.dataset.line) || 1);
+}
+function ideReviewKeydown(e) {
+  if (!RC.open) return;
+  const c = rcCenter();
+  if (!c) return;
+  const root = RC.surface === 'modal' ? rcEl('review-modal') : c;
+  if (!root || root.classList.contains('hidden')) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && !c.contains(a) && !(root && root.contains(a))) return;
+  if (e.key === 'Escape' && RC.surface === 'modal') { e.preventDefault(); ideReviewClose(); return; }
+  const hit = (typeof hkHit === 'function') ? hkHit(e, ['ide']) : null;
+  if (!hit || hit.id.indexOf('ide.review') !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (hit.id === 'ide.reviewAccept') { if (RC.mode === 'ai') void ideReviewSettle('accept'); }
+  else if (hit.id === 'ide.reviewReject') { if (RC.mode === 'ai') void ideReviewSettle('undo'); }
+  else if (hit.id === 'ide.reviewAcceptAll') { if (RC.mode === 'ai') void ideReviewSettleAll('accept', rcQueueItems()); }
+  else if (hit.id === 'ide.reviewRejectAll') { if (RC.mode === 'ai') void ideReviewSettleAll('undo', rcQueueItems()); }
+  else if (hit.id === 'ide.reviewPrev') rcStepHunk(-1);
+  else if (hit.id === 'ide.reviewNext') rcStepHunk(1);
+  else if (hit.id === 'ide.reviewSummary') rcSummaryButton();
+}
+let rcUiBound = false;
+function ideReviewBindUI() {
+  if (rcUiBound) return;
+  if (!rcEl('ide-review-keep')) return;
+  rcUiBound = true;
+  const on = (id, fn) => { const b = rcEl(id); if (b) b.onclick = fn; };
+  on('ide-review-prev', () => ideReviewStep(-1));
+  on('ide-review-next', () => ideReviewStep(1));
+  on('ide-review-undo', () => { void ideReviewSettle('undo'); });
+  on('ide-review-keep', () => { void ideReviewSettle('accept'); });
+  on('ide-review-accept-all', () => { void ideReviewSettleAll('accept', rcQueueItems()); });
+  on('ide-review-reject-all', () => { void ideReviewSettleAll('undo', rcQueueItems()); });
+  on('ide-review-ai-btn', () => rcSummaryButton());
+  on('ide-review-open-ide', () => ideReviewOpenInIde());
+  on('ide-review-annos-btn', () => { RC.annosOpen = !RC.annosOpen; rcRenderAnnos(); rcHeader(); });
+  on('ide-review-close', () => ideReviewClose());
+  const c = rcCenter();
+  if (c) {
+    c.addEventListener('click', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('[data-rc-action]') : null;
+      if (el) { e.preventDefault(); rcOnAction(el); }
+    });
+  }
+  document.addEventListener('keydown', ideReviewKeydown);
+  ideReviewTipBind();
+}
+
+/* ---------------- 聊天流里的文件改动声明（live / 历史共用） ---------------- */
+const FC_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">'
+  + '<path d="M4 1.9h4.6L12.1 5.4v8.7H4z"/><path d="M8.6 1.9v3.5h3.5"/></svg>';
+function ideChangedBase(p) { return rcBase(p); }
+function ideChangedOpen(it) {
+  if (!it || !it.path) return;
+  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return typeof toast === 'function' && toast('这个文件属于之前的会话，切回该会话后才能打开');
+  if (typeof openReference === 'function') return openReference({ path: it.path });
+  if (typeof setUiMode !== 'function' || typeof openIdeFile !== 'function') return typeof toast === 'function' && toast('IDE 还没有准备好');
+  setUiMode('ide').then(() => openIdeFile(it.path)).catch((e) => typeof toast === 'function' && toast('打开失败：' + ((e && e.message) || e), 'error'));
+}
+function ideReviewOpenInIde() {
+  const it = rcActiveItem();
+  if (!it || !it.path) return;
+  if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return typeof toast === 'function' && toast('这个文件属于之前的会话，切回该会话后才能打开');
+  ideReviewClose();
+  ideChangedOpen(it);
+}
+function placeArtifactInEvidence(box, el) {
+  if (!box || !el) return;
+  let anchor = null;
+  box.querySelectorAll(':scope > .review-card').forEach((r) => { anchor = r.nextSibling; });
+  if (anchor) box.insertBefore(el, anchor); else box.insertBefore(el, box.firstChild);
+}
+function ideChangedAttachEl(rowOrWrap, el) {
+  if (!rowOrWrap || !el) return;
+  const wrap = rowOrWrap._wrap || rowOrWrap;
+  const box = (typeof ensureRunEvidence === 'function') ? ensureRunEvidence(rowOrWrap) : null;
+  if (box) {
+    placeArtifactInEvidence(box, el);
+    if (typeof placeRunEvidence === 'function') placeRunEvidence(rowOrWrap);
+    return;
+  }
+  if (!wrap || !wrap.children) return;
+  let anchor = null;
+  for (let i = 0; i < wrap.children.length; i++) {
+    const n = wrap.children[i];
+    if (n.classList.contains('msg-actions') || n.classList.contains('live-bar') || n.classList.contains('end-note') || n.classList.contains('typing')) { anchor = n; break; }
+  }
+  if (anchor) wrap.insertBefore(el, anchor); else wrap.appendChild(el);
+}
+function ideChangedPlace(c) { if (c) ideChangedAttachEl(c.row, c.el); }
+function ideChangedRowEl(g) {
+  const row = document.createElement('div');
+  row.className = 'fc-row';
+  const file = document.createElement('button');
+  file.type = 'button'; file.className = 'fc-file'; file.title = g.path;
+  file.innerHTML = '<span class="fc-ico">' + FC_ICON + '</span><span class="fc-name"></span><span class="fc-path"></span><span class="fc-file-stat"><b class="add"></b> <b class="del"></b></span>';
+  file.querySelector('.fc-name').textContent = rcBase(g.path);
+  file.querySelector('.fc-path').textContent = '.\\' + String(g.path).replace(/\//g, '\\');
+  file.querySelector('.fc-file-stat .add').textContent = '+' + g.adds;
+  file.querySelector('.fc-file-stat .del').textContent = '−' + g.dels;
+  file.onclick = () => ideChangedOpen(g);
+  row.appendChild(file);
+  const tokens = Array.isArray(g.tokens) ? g.tokens.filter(Boolean) : [];
+  if (!tokens.length) return row;
+  const settled = state.ideSettledTokens || {};
+  const pending = tokens.filter((t) => !settled[t]);
+  const acts = document.createElement('span');
+  acts.className = 'fc-acts';
+  const view = document.createElement('button');
+  view.type = 'button'; view.className = 'fc-act'; view.dataset.role = 'view';
+  view.textContent = pending.length ? '查看变更' : '已处理';
+  view.title = pending.length ? '查看这次改动的差异' : '这次改动已经处理过了';
+  view.disabled = !pending.length;
+  view.onclick = (e) => { e.stopPropagation(); if (pending.length) reviewOpenFor(g.path, pending[0]); };
+  const undo = document.createElement('button');
+  undo.type = 'button'; undo.className = 'fc-act'; undo.dataset.role = 'undo';
+  undo.textContent = !pending.length ? (tokens.every((t) => settled[t] === 'accepted') ? '已保留' : '已撤回') : '撤回';
+  undo.title = '撤回这次改动';
+  undo.disabled = !pending.length;
+  undo.onclick = async (e) => {
+    e.stopPropagation();
+    if (!pending.length || undo.disabled) return;
+    undo.disabled = true;
+    try {
+      const r = await api('/api/agent/undo', { session_id: g.sid || state.sessions.current, tokens: pending });
+      if (!r || !r.ok) {
+        undo.disabled = false;
+        return typeof toast === 'function' && toast((r && r.error) || '撤回失败：快照可能已过期');
+      }
+      state.ideSettledTokens = state.ideSettledTokens || {};
+      pending.forEach((t) => { state.ideSettledTokens[t] = 'undone'; if (typeof reviewForgetToken === 'function') reviewForgetToken(t); });
+      await rcReloadPaths([g.path]);
+      ideReviewSyncCards(pending, '已撤回');
+      if (state.ideDiffs) delete state.ideDiffs[g.path];
+      ideReviewCardRefresh(); ideReviewTipRefresh();
+      undo.textContent = '已撤回'; undo.disabled = true; view.disabled = true; view.textContent = '已处理';
+      if (typeof toast === 'function') toast('已撤回该文件的改动');
+    } catch (err) {
+      undo.disabled = false;
+      if (typeof toast === 'function') toast('撤回失败：' + ((err && err.message) || err));
+    }
+  };
+  acts.append(view, undo);
+  row.appendChild(acts);
+  return row;
+}
+function ideChangedGroupsFromTools(tools) {
+  const groups = [];
+  (tools || []).forEach((t) => {
+    if (!t || !t.write || !t.undo) return;
+    const name = String(t.tool || '');
+    if (name !== 'write_file' && name !== 'edit_file' && name !== 'multi_edit' && name !== 'apply_worktree') return;
+    const a = t.args || {};
+    const path = String(a.path || '').replace(/\\/g, '/');
+    if (!path) return;
+    const c = ideReviewCounts(name, a);
+    let g = groups.find((x) => x.path === path);
+    if (!g) { g = { path: path, sid: t.sid || state.sessions.current || '', adds: 0, dels: 0, tokens: [] }; groups.push(g); }
+    if (t.undo && g.tokens.indexOf(t.undo) < 0) g.tokens.push(t.undo);
+    g.adds += c.adds; g.dels += c.dels;
+  });
+  return groups;
+}
+function ideFilesChangedCard(groups, opts) {
+  const o = opts || {};
+  const open = o.open !== false;
+  const status = o.status || '';
+  const el = o.el || document.createElement('div');
+  el._open = open;
+  if (o.beforeRender) o.beforeRender(el);
+  el.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'fc-head';
+  head.setAttribute('role', 'button');
+  head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  head.tabIndex = 0;
+  head.innerHTML = '<span class="fc-ico fc-ico-head">' + FC_ICON + '</span><span class="fc-title"></span><span class="fc-caret">' + (open ? '⌃' : '⌄')
+    + '</span><span class="fc-status"></span><span class="fc-stat"><b class="add"></b> <b class="del"></b></span>'
+    + '<button type="button" class="fc-open" title="在 IDE 中打开">↗</button>';
+  head.querySelector('.fc-title').textContent = groups.length + ' 个文件已更改';
+  const st = head.querySelector('.fc-status');
+  st.textContent = status; st.classList.toggle('undone', status === '已撤销');
+  const adds = groups.reduce((n, g) => n + (Number(g.adds) || 0), 0);
+  const dels = groups.reduce((n, g) => n + (Number(g.dels) || 0), 0);
+  head.querySelector('.fc-stat .add').textContent = '+' + adds;
+  head.querySelector('.fc-stat .del').textContent = '−' + dels;
+  head.querySelector('.fc-open').onclick = (e) => { e.stopPropagation(); ideChangedOpen(groups[0]); };
+  const list = document.createElement('div');
+  list.className = 'fc-list';
+  groups.forEach((g) => list.appendChild(ideChangedRowEl(g)));
+  el.append(head, list);
+  const setOpen = (next) => {
+    el._open = next;
+    if (o.onOpen) o.onOpen(next);
+    const caretEl = head.querySelector('.fc-caret');
+    if (caretEl) caretEl.textContent = next ? '⌃' : '⌄';
+    head.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (typeof foldTransition === 'function') foldTransition(el, list, next, { cls: 'collapsed' });
+    else el.classList.toggle('collapsed', !next);
+  };
+  head.onclick = () => setOpen(!(typeof foldIsOpen === 'function' ? foldIsOpen(el, 'collapsed') : !el._open));
+  head.onkeydown = (e) => {
+    if (e.target !== head) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    setOpen(!(typeof foldIsOpen === 'function' ? foldIsOpen(el, 'collapsed') : !el._open));
+  };
+  el.classList.toggle('collapsed', !open);
+  return { el: el, head: head, list: list, setOpen: setOpen };
+}
+function ideChangedHistoryCard(tools) {
+  const groups = ideChangedGroupsFromTools(tools);
+  if (!groups.length) return null;
+  return ideFilesChangedCard(groups, { open: false }).el;
+}
+function ideChangedHistoryAttach(wrap, tools) {
+  if (!wrap || !wrap.querySelector) return;
+  if (wrap.querySelector('.files-changed')) return;
+  const el = ideChangedHistoryCard(tools);
+  if (!el) return;
+  ideChangedAttachEl(wrap, el);
+}
+function ideReviewCounts(name, args) {
+  const lines = (s) => String(s == null ? '' : s).replace(/\r\n/g, '\n').split('\n').length;
+  if (!args) return { adds: 0, dels: 0 };
+  if (name === 'edit_file') return { adds: lines(args.new), dels: lines(args.old) };
+  if (name === 'write_file') return { adds: lines(args.content), dels: 0 };
+  if (name === 'apply_worktree') return { adds: Number(args.adds) || 0, dels: Number(args.dels) || 0 };
+  if (name === 'multi_edit') {
+    const edits = Array.isArray(args.edits) ? args.edits : [];
+    return edits.reduce((acc, e) => ({ adds: acc.adds + lines(e && e.new), dels: acc.dels + lines(e && e.old) }), { adds: 0, dels: 0 });
+  }
+  return { adds: 0, dels: 0 };
+}
+function ideReviewItemStatus(it) { return rcItemStatus(it); }
+function ideReviewItemOf(token) {
+  const all = (state.ideReview || []).concat(state.ideReviewPending || []);
+  return all.find((it) => (it.tokens || []).indexOf(token) >= 0) || null;
+}
+function ideUpdateDiffBtn() {
+  const b = rcEl('ide-diff-btn');
+  const has = (state.ideReview || []).length || (state.ideReviewPending || []).length;
+  if (b) b.classList.toggle('hidden', !has);
+  if (typeof renderIdeTabs === 'function') renderIdeTabs();
+}
+function ideReviewSyncCards(tokens, label) {
+  const map = state.reviewCardBtns || {};
+  (tokens || []).forEach((t) => {
+    (map[t] || []).forEach((b) => {
+      b.disabled = true;
+      b.textContent = b.dataset && b.dataset.role === 'view' ? '已处理' : label;
+    });
+  });
+}
+function ideReviewAdd(rel, token, name, args, row, sid) {
+  if (!rel || !token) return;
+  rel = String(rel).replace(/\\/g, '/');
+  const owner = sid || state.sessions.current;
+  if (!state.ideReviewPending) state.ideReviewPending = [];
+  const pending = state.ideReviewPending;
+  if (!pending.some((x) => (x.sid || owner) === owner)) RC.tipClosed = false;
+  let it = pending.find((x) => x.path === rel && (x.sid || owner) === owner);
+  if (!it) {
+    it = { path: rel, tokens: [], baseToken: token, name: name || 'edit_file', sid: owner, adds: 0, dels: 0 };
+    pending.push(it);
+  }
+  if (it.tokens.indexOf(token) < 0) it.tokens.push(token);
+  const c = ideReviewCounts(name, args);
+  it.adds += c.adds; it.dels += c.dels;
+  if (!state.ideDiffs) state.ideDiffs = {};
+  state.ideDiffs[rel] = it.baseToken;
+  if ((state.ideReview || []).indexOf(it) < 0) state.ideReview.push(it);
+  ideUpdateDiffBtn();
+  ideReviewLiveCard(row, owner);
+}
+function ideReviewLiveCard(row, sid) {
+  if (!row || !row._wrap || !row._wrap.isConnected) return;
+  const owner = sid || state.sessions.current;
+  const items = (state.ideReviewPending || []).filter((it) => (it.sid || owner) === owner);
+  if (!items.length) return;
+  let c = (state.changeCards || []).find((x) => x.row === row);
+  if (!c) {
+    const stale = row._wrap.querySelector('.files-changed');
+    if (stale) stale.remove();
+    c = { row: row, items: [], el: null, open: true, sid: owner };
+    state.changeCards.push(c);
+  }
+  items.forEach((it) => { if ((c.items || []).indexOf(it) < 0) c.items.push(it); });
+  ideReviewCardRefresh();
+  RC.tipLive = true;
+  ideReviewTipShow();
+}
+function ideReviewEndTurn(row, quiet, sid) {
+  const owner = sid || state.sessions.current;
+  const all = state.ideReviewPending || [];
+  const pending = all.filter((it) => (it.sid || owner) === owner);
+  state.ideReviewPending = all.filter((it) => (it.sid || owner) !== owner);
+  if (!pending.length) return;
+  const fresh = pending.filter((it) => (state.ideReview || []).indexOf(it) < 0);
+  const queued = pending.filter((it) => (state.ideReview || []).indexOf(it) >= 0);
+  const start = queued.length ? state.ideReview.indexOf(queued[0]) : state.ideReview.length - fresh.length;
+  fresh.forEach((it) => state.ideReview.push(it));
+  ideUpdateDiffBtn();
+  if (row) ideReviewCardBuild(row, pending, owner);
+  ideReviewCardRefresh();
+  if (!state.ideReview.length) return;
+  const isCurSid = owner === state.sessions.current;
+  if (isCurSid) {
+    if (!quiet) RC.tipLive = false;
+    RC.tipClosed = false;
+    ideReviewTipShow();
+  }
+  rcSummaryClear();
+  rcState(null);
+  ideReviewPrefetchStats(pending);
+  if (!quiet && isCurSid && (state.uiMode === 'ide' || state.uiMode === 'solo')) ideReviewShow(start);
+}
+async function ideReviewPrefetchStats(items) {
+  await Promise.all((items || []).map(async (it) => {
+    if (!it || !it.baseToken) return;
+    try {
+      const r = await api('/api/sandbox/diff', { session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, stat: 1 });
+      if (!r || !r.ok) return;
+      it.adds = Number(r.adds) || 0; it.dels = Number(r.dels) || 0;
+    } catch (e) { /* 统计失败不影响审阅 */ }
+  }));
+  if (typeof renderIdeTabs === 'function') renderIdeTabs();
+  ideReviewCardRefresh(); ideReviewTipRefresh();
+}
+function ideReviewCardBuild(row, items, sid) {
+  if (!row || !items || !items.length) return;
+  const ex = (state.changeCards || []).find((c) => c.row === row);
+  if (ex) {
+    items.forEach((it) => { if ((ex.items || []).indexOf(it) < 0) ex.items.push(it); });
+    return;
+  }
+  const stale = row._wrap && row._wrap.querySelector && row._wrap.querySelector('.files-changed');
+  if (stale) stale.remove();
+  state.changeCards.push({ row: row, items: items.slice(), el: null, open: true, sid: sid || state.sessions.current });
+}
+function ideReviewCardRefresh() {
+  const alive = [];
+  (state.changeCards || []).forEach((c) => {
+    if (!c.row || !c.row._wrap) return;
+    const items = (c.items || []).filter((it) => it && it.path);
+    if (!items.length) { if (c.el && c.el.parentNode) c.el.remove(); return; }
+    if (!c.row._wrap.isConnected) {
+      if (c.sid && state.streams && state.streams[c.sid]) { alive.push(c); return; }
+      if (c.el && c.el.parentNode) c.el.remove();
+      return;
+    }
+    alive.push(c);
+    if (!c.el) { c.el = document.createElement('div'); c.el.className = 'files-changed'; c.el._open = c.open !== false; }
+    const groups = [];
+    items.forEach((it) => {
+      let g = groups.find((x) => x.path === it.path);
+      if (!g) { g = { path: it.path, sid: it.sid, adds: 0, dels: 0, states: [], tokens: [] }; groups.push(g); }
+      g.adds += Number(it.adds) || 0; g.dels += Number(it.dels) || 0;
+      (it.tokens || []).forEach((t) => { if (t && g.tokens.indexOf(t) < 0) g.tokens.push(t); });
+      g.states.push(rcItemStatus(it));
+    });
+    const states = groups.reduce((a, g) => a.concat(g.states), []);
+    const done = states.every((s) => s !== 'pending');
+    const status = !done ? '' : states.every((s) => s === 'accepted') ? '已保留' : states.every((s) => s === 'undone') ? '已撤销' : '已处理';
+    ideFilesChangedCard(groups, {
+      el: c.el, open: c.el._open !== false, status: status,
+      beforeRender: (el) => { if (el._foldAnim) { try { el._foldAnim.cancel(); } catch (e) { /* 忽略 */ } el._foldAnim = null; } },
+      onOpen: (next) => { c.open = next; },
+    });
+    ideChangedPlace(c);
+  });
+  state.changeCards = alive;
+}
+
+/* ---------------- 输入框上方的审阅提示栏 ---------------- */
+const IDE_PLAN_MARK = { done: '✓', doing: '●', pending: '○', blocked: '!' };
+function ideReviewTipItems() {
+  const cur = state.sessions.current;
+  const out = [];
+  (state.ideReview || []).concat(state.ideReviewPending || []).forEach((it) => {
+    if (out.indexOf(it) >= 0) return;
+    if (it.sid && cur && it.sid !== cur) return;
+    if (rcItemStatus(it) === 'pending') out.push(it);
+  });
+  return out;
+}
+function ideReviewTipShow() {
+  if (RC.tipClosed) return;
+  if (!ideReviewTipItems().length) return ideReviewTipHide();
+  RC.tipSid = state.sessions.current;
+  ideReviewTipRefresh();
+}
+function ideReviewTipHide() {
+  const bar = rcEl('review-tip');
+  if (bar) bar.classList.add('hidden');
+  ideReviewTipFill('');
+  if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
+}
+function ideReviewTipRefresh() {
+  if (typeof window.uiInspectorRefreshChanges === 'function') window.uiInspectorRefreshChanges();
+  const bar = rcEl('review-tip');
+  if (!bar) return;
+  if (RC.tipSid && RC.tipSid !== state.sessions.current) return ideReviewTipHide();
+  const items = ideReviewTipItems();
+  if (!items.length) return ideReviewTipHide();
+  bar.classList.remove('hidden');
+  const lab = bar.querySelector('.rt-label');
+  if (lab) lab.textContent = RC.tipLive ? '文件已修改，需要审查' : '任务已完成，文件需要审查';
+  const n = rcEl('rt-files-n');
+  if (n) n.textContent = String(items.length);
+  if (RC.tipPanel) ideReviewTipFill(RC.tipPanel);
+}
+function ideReviewTipPanel(which) { ideReviewTipFill(RC.tipPanel === which ? '' : which); }
+function ideReviewTipFill(which) {
+  const box = rcEl('rt-panel');
+  if (!box) return;
+  RC.tipPanel = which || '';
+  box.innerHTML = '';
+  if (!which) { box.classList.add('hidden'); return; }
+  if (which === 'tasks') {
+    const steps = state.lastPlan || [];
+    if (!steps.length) box.innerHTML = '<div class="rt-empty">本轮没有执行计划</div>';
+    else {
+      const cap = document.createElement('div');
+      cap.className = 'rt-cap';
+      const done = steps.filter((s) => s.status === 'done').length;
+      cap.textContent = '任务项 ' + done + ' / ' + steps.length;
+      box.appendChild(cap);
+      steps.forEach((s) => {
+        const row = document.createElement('div');
+        row.className = 'rt-step ' + (s.status || 'pending');
+        row.innerHTML = '<span class="rt-mark">' + (IDE_PLAN_MARK[s.status] || IDE_PLAN_MARK.pending) + '</span><span class="rt-step-text"></span>';
+        row.querySelector('.rt-step-text').textContent = s.text || '';
+        box.appendChild(row);
+      });
+    }
+  } else {
+    const items = ideReviewTipItems();
+    if (!items.length) box.innerHTML = '<div class="rt-empty">没有待审查的文件</div>';
+    else {
+      items.forEach((it) => {
+        const row = document.createElement('button');
+        row.type = 'button'; row.className = 'rt-file'; row.title = it.path || '';
+        row.innerHTML = '<span class="rt-file-ico">▤</span><span class="rt-file-name"></span><span class="rt-file-stat"></span>';
+        row.querySelector('.rt-file-name').textContent = (it.path || '').split('/').pop();
+        row.querySelector('.rt-file-stat').innerHTML = '<b class="add">+' + (it.adds || 0) + '</b> <b class="del">−' + (it.dels || 0) + '</b>';
+        row.onclick = () => { ideReviewTipFill(''); reviewOpenFor(it.path, it.baseToken); };
+        box.appendChild(row);
+      });
+    }
+  }
+  box.classList.remove('hidden');
+}
+function ideReviewTipBind() {
+  const bar = rcEl('review-tip');
+  if (!bar) return;
+  const on = (sel, fn) => { const el = bar.querySelector(sel); if (el) el.onclick = fn; };
+  on('#rt-tasks', () => ideReviewTipPanel('tasks'));
+  on('#rt-files', () => ideReviewTipPanel('files'));
+  on('#rt-close', () => { RC.tipClosed = true; ideReviewTipHide(); });
+  on('#rt-keep', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('accept', items); });
+  on('#rt-undo', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('undo', items); });
+  document.addEventListener('mousedown', (e) => {
+    if (!RC.tipPanel) return;
+    const path = e.composedPath ? e.composedPath() : [];
+    if (path.indexOf(bar) >= 0) return;
+    ideReviewTipFill('');
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && RC.tipPanel) ideReviewTipFill(''); });
+}
+
+/* ---------------- 队列入口：show / open / forget ---------------- */
+function reviewForgetToken(token) {
+  const lists = [state.ideReviewPending || [], state.ideReview || []];
+  let currentGone = false;
+  lists.forEach((arr) => {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const it = arr[i];
+      const at = (it.tokens || []).indexOf(token);
+      if (at < 0) continue;
+      it.tokens.splice(at, 1);
+      if (it.tokens.length) continue;
+      if (arr === state.ideReview && i === state.ideReviewIdx && RC.open) currentGone = true;
+      arr.splice(i, 1);
+    }
+  });
+  ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+  if (!currentGone) return;
+  if ((state.ideReview || []).length) ideReviewShow(Math.min(state.ideReviewIdx, state.ideReview.length - 1));
+  else ideReviewClose();
+}
+function reviewOpenFor(path, token) {
+  if (!token) return;
+  if (state.ideSettledTokens && state.ideSettledTokens[token]) return typeof toast === 'function' && toast('这次改动已经处理过了');
+  let it = ideReviewItemOf(token);
+  if (!it) {
+    it = { path: String(path || '').replace(/\\/g, '/'), tokens: [token], baseToken: token, name: 'edit_file', sid: state.sessions.current };
+  } else {
+    const pi = (state.ideReviewPending || []).indexOf(it);
+    if (pi >= 0) state.ideReviewPending.splice(pi, 1);
+  }
+  if ((state.ideReview || []).indexOf(it) < 0) state.ideReview.push(it);
+  ideUpdateDiffBtn();
+  return ideReviewShow(state.ideReview.indexOf(it));
+}
+function ideShowDiff(rel) {
+  if (!(state.ideReview || []).length) {
+    const token = rel && state.ideDiffs && state.ideDiffs[rel];
+    if (!token) return typeof toast === 'function' && toast('没有可对比的改动');
+    state.ideReview = [{ path: rel, tokens: [token], baseToken: token, name: 'edit_file', sid: state.sessions.current }];
+  }
+  let idx = rel ? state.ideReview.findIndex((x) => x.path === rel) : state.ideReviewIdx;
+  if (idx < 0) idx = 0;
+  return ideReviewShow(idx);
+}
+function ideReviewShow(idx) {
+  const list = state.ideReview || [];
+  if (!list.length) return ideReviewClose();
+  state.ideReviewIdx = Math.max(0, Math.min(Number(idx) || 0, list.length - 1));
+  const surface = ideReviewSurfaceForShow();
+  state.ideReviewSurface = surface;
+  const prevMode = RC.mode;
+  RC.mode = 'ai'; RC.git = null; RC.summary = null; RC.ctx = 3; RC.hunkIdx = 0;
+  if (prevMode !== 'ai') rcSummaryClear();
+  rcOpenSurface(surface);
+  rcHeader();
+  return rcRenderAI();
+}
+
+/* ---------------- 公共辅助：状态查询 / Git 入口 / 绑定 ---------------- */
+function ideReviewIsOpen() { return RC.open; }
+function ideReviewCanAct() { return RC.open && RC.mode === 'ai' && !!rcActiveItem() && !ideReviewBusy; }
+function ideReviewMode() { return RC.mode; }
+function gitReview(extra, title) { return ideGitReview(extra, title); }
+function gitOpenDiff(rel, staged) { return ideGitOpenDiff(rel, staged); }
+function ideReviewHostState() {
+  return {
+    open: RC.open, surface: RC.surface, mode: RC.mode, idx: state.ideReviewIdx,
+    items: (state.ideReview || []).length, busy: ideReviewBusy,
+    file: rcCurrentPath(), annos: RC.annos.length,
+    hunkIdx: RC.hunkIdx, hunkCount: (RC.doc && RC.doc.hunkAt ? RC.doc.hunkAt.length : 0),
+    summary: !!RC.aiSummary, annosOpen: RC.annosOpen,
+  };
+}
+Object.assign(window.GMIDE = window.GMIDE || {}, {
+  review: {
+    open: () => RC.open, mode: ideReviewMode, isOpen: ideReviewIsOpen, canAct: ideReviewCanAct,
+    show: (i) => ideReviewShow(i), showDiff: (rel) => ideShowDiff(rel),
+    openGitDiff: (rel, staged) => ideGitOpenDiff(rel, staged), openGitPatch: ideGitOpenPatch,
+    openGitReview: ideGitReview, close: (o) => ideReviewClose(o),
+    settle: (a) => ideReviewSettle(a), settleAll: (a, items, o) => ideReviewSettleAll(a, items, o),
+    stepHunk: (d) => rcStepHunk(d), summary: () => rcSummaryButton(),
+    bind: () => ideReviewBindUI(), getState: ideReviewHostState, aiMarkdown: ideReviewAiMarkdown,
+  },
+});
+

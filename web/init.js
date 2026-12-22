@@ -809,6 +809,8 @@ async function init() {
     if (state.uiMode !== 'ide') return;
     const hit = hkHit(e, ['ide']);
     if (!hit) return;
+    // 审阅中心快捷键由 web/ide-review.js 结合「审阅是否打开 / 焦点是否在审阅内」统一处理
+    if (hit.id.indexOf('ide.review') === 0) return;
     // 调试键只在焦点不在输入框 / 编辑器文本区时生效（与旧实现一致）
     if (hit.id.indexOf('ide.debug') === 0) {
       const tag = (e.target && e.target.tagName || '').toLowerCase();

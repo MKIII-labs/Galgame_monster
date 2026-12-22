@@ -848,55 +848,40 @@
             <div id="ide-md-state" class="pv-state hidden" role="status" aria-live="polite"></div>
             <div id="ide-md-body" class="ide-md-body" tabindex="-1"></div>
           </div>
+          <!-- 统一审阅中心（ReviewCenter / DiffViewer）：AI 改动 / 逐段 / Git 只读 diff / Git AI 审查共用同一定义 -->
           <div id="ide-diff" class="ide-diff hidden">
-            <div class="review-bar">
-              <div class="review-info">
-                <span class="review-title">变更完成，请确认是否接纳</span>
-                <span id="ide-review-file" class="review-file"></span>
+            <div id="review-center" class="review-center">
+              <div class="review-bar">
+                <div class="review-info">
+                  <span id="ide-review-title" class="review-title">变更审阅</span>
+                  <span id="ide-review-file" class="review-file"></span>
+                  <span id="ide-review-mode" class="review-mode hidden">只读</span>
+                  <span id="ide-review-idx" class="review-idx"></span>
+                </div>
+                <div class="review-actions">
+                  <button id="ide-review-ai-btn" class="review-btn ghost" type="button"
+                          title="AI 摘要（展开 / 折叠 / 生成）">AI 摘要</button>
+                  <button id="ide-review-annos-btn" class="review-btn ghost hidden" type="button"
+                          title="当前文件的批注锚点">批注 0</button>
+                  <button id="ide-review-prev" class="ico-btn" title="上一个文件" type="button">‹</button>
+                  <button id="ide-review-next" class="ico-btn" title="下一个文件" type="button">›</button>
+                  <button id="ide-review-open-ide" class="review-btn ghost" type="button"
+                          title="在 IDE 中打开这个文件">在 IDE 查看</button>
+                  <button id="ide-review-reject-all" class="review-btn ghost" type="button"
+                          title="拒绝当前会话全部待审阅改动（需要确认）">全部拒绝</button>
+                  <button id="ide-review-accept-all" class="review-btn ghost" type="button"
+                          title="接受当前会话全部待审阅改动">全部接受</button>
+                  <button id="ide-review-undo" class="review-btn ghost" type="button">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
+                  <button id="ide-review-keep" class="review-btn primary" type="button">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
+                  <button id="ide-review-close" class="ico-btn" title="关闭（Esc）" type="button">✕</button>
+                </div>
               </div>
-              <div class="review-actions">
-                <span id="ide-review-idx" class="review-idx"></span>
-                <button id="ide-review-ai-btn" class="review-btn ghost" type="button"
-                        title="让 AI 总结这批改动（摘要 + 风险 + 流程图）">AI 摘要</button>
-                <button id="ide-review-prev" class="ico-btn" title="上一个文件">‹</button>
-                <button id="ide-review-next" class="ico-btn" title="下一个文件">›</button>
-                <button id="ide-review-open-ide" class="review-btn ghost" type="button"
-                        title="在 IDE 中打开这个文件">在 IDE 查看</button>
-                <button id="ide-review-undo" class="review-btn ghost" type="button">撤销 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
-                <button id="ide-review-keep" class="review-btn primary" type="button">保留 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
-              </div>
+              <div id="ide-hunk-bar" class="hunk-bar hidden"></div>
+              <div id="ide-review-state" class="review-state hidden" role="status" aria-live="polite"></div>
+              <div id="ide-review-ai" class="ide-review-ai hidden"></div>
+              <div id="ide-review-annos" class="review-annos hidden"></div>
+              <div id="ide-diff-editor" class="review-editor"></div>
             </div>
-            <div id="ide-hunk-bar" class="hunk-bar hidden"></div>
-            <div id="ide-review-ai" class="ide-review-ai hidden"></div>
-            <div id="ide-diff-editor" class="review-editor"></div>
-          </div>
-          <!-- Git 改动对比（只读）：点源代码管理里的文件时打开 -->
-          <div id="ide-git-diff" class="ide-diff hidden">
-            <div class="review-bar">
-              <div class="review-info">
-                <span class="review-title">Git 改动</span>
-                <span id="ide-git-diff-file" class="review-file"></span>
-              </div>
-              <div class="review-actions">
-                <span id="ide-git-diff-stat" class="review-idx"></span>
-                <button id="ide-git-diff-close" class="ico-btn" title="关闭（Esc）">✕</button>
-              </div>
-            </div>
-            <div id="ide-git-diff-editor" class="review-editor"></div>
-          </div>
-          <!-- AI 审查（Git 范围）：未提交改动 / 单个提交 / 分支差异 -->
-          <div id="ide-git-review" class="ide-diff hidden">
-            <div class="review-bar">
-              <div class="review-info">
-                <span class="review-title">AI 审查</span>
-                <span id="ide-git-review-scope" class="review-file"></span>
-              </div>
-              <div class="review-actions">
-                <button id="ide-git-review-refresh" class="review-btn ghost" type="button">重新生成</button>
-                <button id="ide-git-review-close" class="ico-btn" title="关闭（Esc）">✕</button>
-              </div>
-            </div>
-            <div id="ide-git-review-body" class="ide-git-review-body"></div>
           </div>
           <!-- 没有打开文件时的欢迎页（最近打开 + 常用快捷键） -->
           <div id="ide-welcome" class="ide-welcome">
@@ -2936,9 +2921,9 @@
           <div class="help-body">
             <ul>
               <li><strong>先审批，后审阅</strong>：审批决定「改之前要不要问你」，审阅 / 撤销是「改之后怎么回滚」，两者独立。</li>
-              <li><strong>看改动</strong>：Solo 模式改完会弹变更审阅，旧内容红色、新内容绿色成对展示，折叠行点「⋯」展开；文件标签右侧显示新增 / 删除行数；IDE 里有同样的差异视图和变更栏。</li>
-              <li><strong>保留 / 撤销</strong>：输入框上方提示栏可「全部保留」或「全部撤销」；单个文件工具卡上可「撤回」只恢复那一次改动。你自己手改过同一文件时，审阅会标出来避免误删你的修改。</li>
-              <li><strong>快照保留</strong>：每个会话保留最近 60 条往期写入快照（本轮写入始终保留，同一轮写很多文件也不影响前面几个的 diff 打开）；填 0 = 不限（占内存），在「子代理与流程 → 变更审阅（撤销快照）」调整。</li>
+              <li><strong>看改动</strong>：AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一个审阅中心：旧内容红色、新内容绿色成对展示，折叠行点「⋯」展开；文件标签右侧显示新增 / 删除行数；Git 只读 diff 与提交 patch 也落在同一视图里，只是隐藏接受 / 拒绝按钮并标记「只读」。</li>
+              <li><strong>接受 / 拒绝</strong>：当前改动可按「接受 / 拒绝」（<kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Backspace</kbd>），也可「全部接受 / 全部拒绝」（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Backspace</kbd>；全部拒绝会先确认）。逐段条可逐段接受 / 拒绝，<kbd>F7</kbd> / <kbd>Shift</kbd>+<kbd>F7</kbd> 跳下一处 / 上一处；AI 摘要可生成并折叠 / 展开（<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>）；当前文件的批注会作为锚点列出，点击跳转到对应改动。输入框上方提示栏与文件工具卡同样可批量处理或单步撤回；撤销后已打开且未修改的文件会自动重载，未保存的编辑会保留并提示。</li>
+              <li><strong>快照保留与过期</strong>：每个会话保留最近 60 条往期写入快照（本轮写入始终保留，同一轮写很多文件也不影响前面几个的 diff 打开）；填 0 = 不限（占内存），在「子代理与流程 → 变更审阅（撤销快照）」调整。快照过期时不悄悄删条目，而是显示「重试 / 查看文件 / 保留并移出」，撤销置灰。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>让 AI 改重要文件时先看差异再保留；发现改坏优先用单步撤回或整体撤销，不要手动覆盖后再来找回。</p>
           </div>
@@ -3433,33 +3418,9 @@
   </div>
 </div>
 
-<!-- 变更审阅（Solo / 非 IDE 模式的 diff 弹窗） -->
+<!-- 变更审阅（Solo / 非 IDE 模式）：复用同一个 #review-center，打开时移入此卡片 -->
 <div id="review-modal" class="modal hidden">
-  <div class="modal-card review-modal-card">
-    <div class="modal-head review-head">
-      <div class="review-info">
-        <span class="review-title">变更完成，请确认是否接纳</span>
-        <span id="review-file" class="review-file"></span>
-      </div>
-      <div class="review-actions">
-        <span id="review-idx" class="review-idx"></span>
-        <button id="review-ai-btn" class="review-btn ghost" type="button"
-                title="让 AI 总结这批改动（摘要 + 风险 + 流程图）">AI 摘要</button>
-        <button id="review-prev" class="ico-btn" title="上一个文件" type="button">‹</button>
-        <button id="review-next" class="ico-btn" title="下一个文件" type="button">›</button>
-        <button id="review-open-ide" class="review-btn ghost" type="button"
-                title="在 IDE 中打开这个文件">在 IDE 查看</button>
-        <button id="review-undo" class="review-btn ghost" type="button">撤销 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
-        <button id="review-keep" class="review-btn primary" type="button">保留 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
-        <button id="review-close" class="modal-close" title="关闭">✕</button>
-      </div>
-    </div>
-    <div class="review-body">
-      <div id="review-hunk-bar" class="hunk-bar hidden"></div>
-      <div id="review-ai" class="ide-review-ai hidden"></div>
-      <div id="review-diff" class="review-editor"></div>
-    </div>
-  </div>
+  <div id="review-modal-card" class="modal-card review-modal-card"></div>
 </div>
 
 <!-- 用量统计弹窗 -->
@@ -4189,6 +4150,7 @@
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
 <script defer src="/static/ide-diff.js"></script>
+<script defer src="/static/ide-review.js"></script>
 <script defer src="/static/ide-preview.js"></script>
 <script defer src="/static/ide-core.js"></script>
 <script defer src="/static/ide-palette.js"></script>

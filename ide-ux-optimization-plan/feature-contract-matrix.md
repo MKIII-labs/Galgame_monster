@@ -1,7 +1,7 @@
 # IDE 13 域 Feature Contract Matrix（P0 基线）
 
 > 依据：[ide-ux-optimization-plan.html](./ide-ux-optimization-plan.html) §2.3 能力域、§3 无损边界、§5 交互细节、§7 验证与闸门。
-> 状态：**P0 已冻结；P1 预览/导出宿主已重写并通过 parity**（方案一：旧预览/导出实现已删除，回滚点为提交回退）。后续阶段（P2–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
+> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口并通过 parity**（方案一：旧预览/导出与旧审阅/Git diff 实现已删除，回滚点为提交回退）。P2 代码量门 ≤8,300 行经确认顺延到 P3 工作台收口一起兑现。后续阶段（P3–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
 
 ## 0. 使用方式与验证入口
 
@@ -18,10 +18,10 @@
 
 | 脚本 | 作用 | 当前结果 | 产物 |
 |---|---|---|---|
-| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主生命周期/错误/导出专项 + 性能采样 + a11y 扫描 + 控制台错误 | **61 通过 / 0 失败 / 6 跳过**（P0 为 47/0/7） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
-| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主静态验收 | **25/25** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
-| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P1 报告 F=0.8212 / IDE-CI=121.77（E 墙钟噪声待 KLM 校准，不作优化宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **11,256 行**（P1 宿主重写净增约 1,177 行；P2 需压到 ≤8,300）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
+| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主专项 + P2 审阅中心四入口/批量确认/过期/快捷键/批注锚点专项 + 性能采样 + a11y 扫描 + 控制台错误 | **68 通过 / 0 失败 / 6 跳过**（P0：47/0/7；P1：61/0/6） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
+| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心静态验收 | **29/29** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
+| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P2 报告 F=0.8748 / IDE-CI=114.32（E 回放墙钟噪声待 KLM 校准，不作优化宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **11,410 行**（P2 删旧审阅 1,147 行 + 新增统一中心 1,371 行；≤8,300 门经确认顺延到 P3 工作台收口）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -44,8 +44,8 @@
 | 8 | 运行与调试 | P0 | `d08.debug_panel`（入口/断点状态）；`d08.debug_session` 跳过 | Node/CDP 与 Python debugpy 实际 start/step/stop、变量/调用栈/求值 |
 | 9 | 构建、检查、格式化 | P0 | `d09.tools_panel` / `d09.lint_api`；`d09.build_chain` 跳过 | gcc/clang 构建、LaTeX 编译/清理/PDF、Shift+Alt+F 写盘、异步不阻塞 |
 | 10 | 预览、阅读与导出 | P0 | `d10.md_preview_render` / `d10.md_side_preview` / `d10.md_export_html` / `d10.browser_preview_fallback` + P1：`d10.browser_lifecycle` / `d10.browser_state_restore` / `d10.browser_error_actions` / `d10.browser_timeout` / `d10.browser_side_split` / `d10.browser_close_cleanup` / `d10.md_state_restore` / `d10.md_split_collapse_restore` / `d10.md_large_loading` / `d10.md_error_actions` / `d10.md_unsaved_consistency` / `d10.export_html_task` / `d10.export_pdf_task` / `d10.preview_commands_context` | 真实 Electron WebContentsView 渲染（模拟桥接已覆盖生命周期）、PDF/Word/PPT 转阅读器 |
-| 11 | AI 协作与审阅 | P0 | `d11.review_diff_open` / `d11.review_hunk_bar` / `d11.review_hunk_revert` / `d11.review_whole_undo` / `d11.review_keep_accept` / `d11.files_changed_card` | 内联改写/追问真实模型、多文件审阅队列、AI 摘要、过期快照、逐段保留 |
-| 12 | Git 源代码管理 | P0 | `d12.git_panel_fallback`；`d12.git_interactive` 跳过（无仓库夹具） | 状态/暂存/提交/历史/分支/标签/同步/AI 提交信息/AI 范围审查/只读 diff/丢弃清理 |
+| 11 | AI 协作与审阅 | P0 / P2 | P0：`d11.review_diff_open` / `d11.review_hunk_bar` / `d11.review_hunk_revert` / `d11.review_whole_undo` / `d11.review_keep_accept` / `d11.files_changed_card` + P2：`d11.review_center_nav_summary_anno` / `d11.review_batch_confirm_consistency` / `d11.review_batch_failure_rollback` / `d11.review_expired_path` / `d11.git_diff_readonly_center` / `d11.git_review_summary_center` / `d11.review_shortcuts_commands` | 内联改写/追问真实模型；Git 仓库专用交互夹具（暂存/提交） |
+| 12 | Git 源代码管理 | P0 / P2 | `d12.git_panel_fallback`；P2：`d11.git_diff_readonly_center` / `d11.git_review_summary_center` 覆盖只读 diff / 提交 patch / AI 审查；`d12.git_interactive` 跳过（无仓库夹具） | 状态/暂存/提交/历史/分支/标签/同步/AI 提交信息/丢弃清理（需专用 git 夹具） |
 | 13 | 命令、批注与外部集成 | P0 / P1 | `d13.palette_runtime` / `d13.palette_focus_restore` / `d13.annotations` / `d13.commands_registry` | `#` 引用、VS Code 打开与只读导入、快捷键改键 UI、开发工具状态细节 |
 
 ## 2. 分域契约明细
@@ -161,11 +161,12 @@
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
 | D11-01 | 内联改写 / 选中追问 | `Ctrl+I` / `Ctrl+Alt+I` / 命令 | 针对当前文件/选区；无文件时禁用并给原因；AI 写入可撤销 | 无模型/网络失败给提示与重试路径；不修改未选中区域；不阻塞输入 | `ux:未打开文件时…`；`parity:d13.commands_registry`（命令与守卫）；`manual` 真实模型 |
-| D11-02 | AI 变更审阅 diff | 聊天改动卡 / 标签 `#ide-diff-btn` / `reviewOpenFor` | 统一 diff 文档与渲染（`GMIDE.diff`）；显示文件/序号/增删行；可在 IDE 主区或弹窗展示；快捷键 `Ctrl+Enter` 保留、`Ctrl+Backspace` 撤销、Esc 关闭弹窗 | 快照过期显示占位：只能保留、diff/撤销置灰；其它会话文件路径提示切回会话；读取 diff 失败 toast 不崩 | `parity:d11.review_diff_open`、`parity:d11.files_changed_card` |
-| D11-03 | 逐段审阅（hunk） | `#ide-hunk-bar` chip：保留 / 撤销；点段名定位 | 逐段撤销后端用同一 old 快照 + context 重算；文件被外部改动时 sha 校验拒绝并给原因；保留标记不影响其它段 | 撤销后段索引变化清空保留标记；剩余增删为 0 自动移出队列；失败提示原因不丢已成功段 | `parity:d11.review_hunk_bar`、`parity:d11.review_hunk_revert` |
+| D11-02 | AI 变更审阅 diff | 聊天改动卡 / 标签 `#ide-diff-btn` / `reviewOpenFor` | P2 统一到单一 `#review-center`（IDE 与 Solo 弹窗共用同一 DOM / Monaco DiffViewer；旧 `#ide-git-diff` / `#ide-git-review` / 重复弹窗已删除）；显示文件/序号/增删行；快捷键 `Ctrl+Enter` 接受、`Ctrl+Backspace` 拒绝、Esc 关闭弹窗 | 快照过期显示占位与「重试 / 查看文件 / 保留并移出」；读取失败显示重试 / 查看文件 / 关闭；其它会话文件路径提示切回会话 | `parity:d11.review_diff_open`、`parity:d11.files_changed_card`、`parity:d11.review_center_nav_summary_anno` |
+| D11-03 | 逐段审阅（hunk） | `#ide-hunk-bar`：接受 / 拒绝 / 点段名定位；`F7` / `Shift+F7` 上一处 / 下一处 | 逐段拒绝后端用同一 old 快照 + context 重算；文件被外部改动时 sha 校验拒绝并给原因；接受标记不影响其它段；Git 只读 diff 的段只可导航 | 拒绝后段索引变化清空标记；剩余增删为 0 自动移出队列；失败显示重试 / 查看文件 / 关闭且不丢已成功段 | `parity:d11.review_hunk_bar`、`parity:d11.review_hunk_revert`、`parity:d11.review_center_nav_summary_anno`、`parity:d11.review_shortcuts_commands` |
 | D11-04 | 整次保留 / 撤销 | `#ide-review-keep` / `#ide-review-undo` / 弹窗 `#review-keep/#review-undo` | 保留调用 `/api/agent/accept` 丢弃快照并保留磁盘改动；撤销调用 `/api/agent/undo` 恢复替换/写入前内容并清空队列；同步文件改动卡状态 | 忙碌保护防连点；失败保留队列并提示；撤销后重载已打开文件保持内容与脏标记一致；按钮必须在面板挂载后真正可用 | `parity:d11.review_whole_undo`、`parity:d11.review_keep_accept`；`ux:审阅面板按钮在模板挂载后补绑` |
-| D11-05 | AI 审阅摘要 | `#ide-review-ai-btn` / `#review-ai-btn` → `/api/ide/review` | 只审当前会话可审条目；跳过其它会话计入 skipped；展示摘要/风险/流程；失败在面板内显示错误 | 无条目提示无可审查改动；请求中禁用按钮；关闭面板清摘要避免过期结论 | `manual`（需模型；后续 P2 统一 ReviewCenter 补 mock 测试） |
-| D11-06 | 文件改动声明条与提示栏 | 聊天回复末尾 `.files-changed`；输入框上方审阅提示栏 | 支持展开/收起（Enter 可操作）；显示状态（已保留/已撤销/已处理）与 +N −M；历史消息可用落库 tools 重建；点击文件跳 IDE | 归属别的会话提示切回；已处理按钮禁用；条目撤销/清空后卡片自动移除 | `parity:d11.files_changed_card`；`manual` 历史回显/提示栏 |
+| D11-05 | AI 审阅摘要 | `#ide-review-ai-btn` / 摘要头部折叠按钮 → `/api/ide/review` | 只审当前会话可审条目；跳过其它会话计入 skipped；展示摘要/风险/流程；可折叠 / 展开（`Ctrl+Alt+S`）；Git 范围 AI 审查（`ideGitReview`）复用同一摘要组件、加载 / 失败重试 / 成功状态 | 无条目提示无可审查改动；请求中禁用按钮；失败在面板内显示错误 + 重试；关闭面板清摘要避免过期结论；摘要模式隐藏写操作按钮 | `parity:d11.review_center_nav_summary_anno`、`parity:d11.git_review_summary_center` |
+| D11-06 | 文件改动声明条与提示栏 | 聊天回复末尾 `.files-changed`；输入框上方审阅提示栏 | 支持展开/收起（Enter 可操作）；显示状态（已保留/已撤销/已处理）与 +N −M；历史消息可用落库 tools 重建；点击文件跳 IDE；全部拒绝先确认；批量请求失败时队列与文件保持不变并显示重试 | 归属别的会话提示切回；已处理按钮禁用；条目撤销/清空后卡片自动移除；多文件批量撤销/接纳后端先整批预检，任一快照过期整批不改 | `parity:d11.files_changed_card`、`parity:d11.review_batch_confirm_consistency`、`parity:d11.review_batch_failure_rollback`、`parity:d11.review_expired_path` |
+| D11-07 | 统一审阅中心（ReviewCenter / DiffViewer） | `GMIDE.review` / `#review-center`；AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查四入口 | 单一 DOM + 单一只读 Monaco 查看器 + 统一状态机；接受 / 拒绝 / 全部接受 / 全部拒绝（确认）/ 撤销事务；撤销后未脏的已打开文件自动重载、标签脏标记与队列一致、未保存编辑保留并提示；当前文件批注锚点列出并跳转；全部快捷键入 HK_DEFS 且命令面板同源带禁用原因 | 只读/摘要模式隐藏写操作按钮；空 / 加载 / 失败 / 过期状态完整；切换条目与滚动上下文重置；关闭或会话切换清理模型与监听 | `parity:d11.review_center_nav_summary_anno`、`parity:d11.review_batch_confirm_consistency`、`parity:d11.review_shortcuts_commands`、`ux:统一审阅中心单容器接入 IDE 与 Solo 弹窗` 等 |
 
 ### D12 Git 源代码管理
 
@@ -174,8 +175,8 @@
 | D12-01 | 状态列表与 Git 装饰 | 活动栏 Git `Ctrl+Shift+G`；`/api/git/status` | 变更列表按已暂存/更改分组，未跟踪单独；与文件树装饰同源；刷新不丢当前页签 | 非 Git 仓库显示原因与 `git init` 提示，远端按钮禁用；状态读取失败显示原因 | `parity:d12.git_panel_fallback` |
 | D12-02 | 暂存 / 取消暂存 / 提交 / amend | 行内 ＋/－、全选、暂存选中等；`#ide-git-commit-btn` | 提交只包含已暂存内容；空提交信息拦截；成功后刷新状态/历史/树装饰；不改写用户提交历史除非显式 amend | 无变更/失败给原因；危险操作（丢弃/删除/清理）先确认；不自动 push | `parity:d12.git_interactive` 跳过（需要专用 git 夹具；不能改用户资料库） |
 | D12-03 | 历史 / 操作记录 / 分支 / 标签 / 同步 | 面板页签 changes/history/ops；分支菜单；fetch/pull/push | 历史分页/分支图开关；操作记录来自 `/api/git/ops`；分支/标签增删检出走接口；无远程时同步按钮禁用并说明 | 分支冲突/切换失败提示原因；pull 需确认；不覆盖未提交改动（由后端/前端确认） | `manual` / 专用 git 夹具待办 |
-| D12-04 | AI 提交信息 / AI 范围审查 | `#ide-git-ai-msg`、`#ide-git-review-btn` → `/api/ide/review` | 只读收集 diff 交模型；结果填入输入框/审查面板；失败不破坏已填内容；可重新生成 | 无仓库/无改动/模型失败给明确提示；审查只读不写盘 | `manual`（P2 统一 ReviewCenter 回归） |
-| D12-05 | 只读 diff | 点击 Git 变更行 / `gitOpenDiff` | 只读展示 staged/unstaged diff（`#ide-git-diff`）；不改文件；关闭按钮/Esc 关闭 | 无快照/文件已删给原因；大 diff 截断提示 | `manual` |
+| D12-04 | AI 提交信息 / AI 范围审查 | `#ide-git-ai-msg`、`#ide-git-review-btn` → `/api/ide/review` | Git 范围 AI 审查落入统一审阅中心摘要模式；加载 / 失败重试 / 成功摘要可折叠；只读不写盘；结果不再写入独立 `#ide-git-review` 旧视图 | 无仓库/无改动/模型失败给明确提示并可重试；审查只读不写盘；关闭恢复编辑器 | `parity:d11.git_review_summary_center`；Git 提交链路 `manual`（无仓库夹具） |
+| D12-05 | 只读 diff / 提交 patch | 点击 Git 变更行 `gitOpenDiff` / 提交 `gitOpenPatch` | 复用统一审阅中心与 DiffViewer，标记只读、隐藏接受 / 拒绝 / 全部按钮，保留文件 / 增删行与 hunk 导航；不改文件；Esc / 关闭返回编辑器 | 无快照/文件已删/二进制给原因；提交 patch 走同一 `makePatchDoc` 渲染 | `parity:d11.git_diff_readonly_center` |
 | D12-06 | 丢弃 / 删除 / 清理未跟踪 | 行内按钮 / 批量操作 | 全部破坏性操作必须确认（含未跟踪清理不可恢复）；确认后才调用接口 | 取消无副作用；部分失败报告结果不静默成功 | `manual` |
 
 ### D13 命令、批注与外部集成
@@ -223,11 +224,11 @@
 
 ## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：P0 为 47/47 通过（7 跳过）；**P1 为 61/61 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
-- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P1 最新同口径为 35.0 / 1.9 / 23.1 / 21.0 / 14.3 / 17.7 / 3.2ms；longtask 6 次 / max 244ms（含测试自身开销，仅作趋势对照）。
+- **Parity**：P0 为 47/47 通过（7 跳过）；P1 为 61/61 通过（6 跳过）；**P2 为 68/68 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
+- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P2 最新同口径为 34.6 / 3.1 / 31.4 / 34.1 / 14.0 / 18.1 / 3.8ms；longtask 5 次 / max 191ms（含测试自身开销，仅作趋势对照）。任务 5 审阅链路自动回放墙钟 5,698ms（目标 KLM 7.9s / 0.36，待人工校准）。
 - **a11y 静态扫描**：可见控件 23；缺名称 0；小命中区 7（工作区标题 20px、面包屑 18px、缩放按钮 18px 等，P5 视觉收尾处理）。
-- **代码量**：P0 基线 10,079 行 → P1 **11,256 行**（预览宿主重写净增约 1,177 行；P2 门需 ≤8,300 行；M5 目标 4,780 / 硬门 4,821）。
-- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P1 报告 F=0.8212 / IDE-CI=121.77（R 相对 P0 基线下降，E 的回放墙钟波动较大、需 KLM/n≥8 校准，不把该数值当作 P1 舒适度提升结论）；C/K/S 仍未采集按 1.00 计；公式与目标见 `scripts/ide_metrics_baseline.json`。
+- **代码量**：P0 基线 10,079 行 → P1 11,256 行 → P2 **11,410 行**（删旧审阅 1,147 行、新增统一审阅中心 1,371 行；P2 的 ≤8,300 门经确认顺延至 P3 工作台收口一起兑现；M5 目标 4,780 / 硬门 4,821）。
+- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P2 报告 F=0.8748 / IDE-CI=114.32（R 0.8264；E 0.5908 为回放墙钟波动，不作为优化结论；C/K/S 未采集按 1.00 计；A=1.00）；公式与目标见 `scripts/ide_metrics_baseline.json`。
 
 ## 6. 后续阶段回滚开关约定
 
@@ -236,8 +237,8 @@
 | 阶段 | 可替换块（独立开关粒度） | 开关 / 回滚点 | 说明 |
 |---|---|---|---|
 | P1（已完成） | 预览宿主（Markdown / HTML / 网页）、导出链路 | **回滚点 = revert P1 提交**（按方案一已删除旧实现，不保留双路径代码） | parity 61/61 通过后替换；如需回退整体恢复提交前版本；后续专项改动继续独立提交 |
-| P2 | ReviewCenter / DiffViewer、审阅事务 | `gm.ide.flags.reviewCenter` | 新审阅 UI 未过 parity 前保持旧入口 |
-| P3 | TreeView、SearchView、TabStrip/Split、PanelHost、工作区快照 v1 | `gm.ide.flags.treeView` / `searchView` / `tabs` / `panelHost` / `workspaceSnapshot` | 快照读取损坏自动回退默认布局并保留旧键只读迁移 |
+| P2（已完成） | ReviewCenter / DiffViewer、审阅事务 | **回滚点 = revert P2 提交**（旧审阅 / Git diff 实现已删除，不保留双路径） | parity 68/68 通过后替换；≤8,300 行代码量门经确认并入 P3 工作台收口兑现 |
+| P3 | TreeView、SearchView、TabStrip/Split、PanelHost、工作区快照 v1 | `gm.ide.flags.treeView` / `searchView` / `tabs` / `panelHost` / `workspaceSnapshot` | 快照读取损坏自动回退默认布局并保留旧键只读迁移；**同时兑现 P2 顺延的 ≤8,300 行预算门（净减现有重复实现 ≥3,110 行）** |
 | P4 | 乐观打开、AI 补全异步取消、统一任务状态、命令中心收口 | `gm.ide.flags.optimisticOpen` / `aiCompletion` / `taskStatus` | 每块单独开关；AI 补全默认在模型未配置时零请求 |
 | P5 | 崩溃/草稿恢复、无障碍/视觉收尾 | `gm.ide.flags.workspaceRecovery` / `visualTokens` | 恢复失败安全回退默认布局 |
 | P6 | 迁移垫片清理与发布固化 | 无新功能开关；整体回滚 = revert P6 提交并保留上一通过阶段标签 | 只删除已在新路径运行≥1 个完整阶段且 parity 100% 的旧实现；发布前全量 README/帮助/快捷键清单/NOTES 核对 |

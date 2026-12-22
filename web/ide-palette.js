@@ -31,6 +31,12 @@
     return typeof state !== 'undefined' && !!state && !!state.ideSplit;
   }
   const needFile = () => (ideHasFile() ? true : '先打开一个文件');
+  const reviewOpen = () => (typeof ideReviewIsOpen === 'function' && ideReviewIsOpen() ? true : '当前没有打开的审阅');
+  const reviewCanAi = () => {
+    if (!(typeof ideReviewIsOpen === 'function' && ideReviewIsOpen())) return '当前没有打开的审阅';
+    if (typeof ideReviewCanAct === 'function' && ideReviewCanAct()) return true;
+    return (typeof ideReviewMode === 'function' && ideReviewMode() === 'ai') ? '审阅正忙，请稍候' : '当前为只读 / 摘要视图，不能审阅改动';
+  };
   const needMd = () => (ideFileEnds(/\.(md|markdown)$/i) ? true : '先打开 Markdown 文件');
   const needTex = () => (ideFileEnds(/\.tex$/i) ? true : '先打开 LaTeX 文件');
   const needPy = () => (ideFileEnds(/\.py$/i) ? true : '先打开 Python 文件');
@@ -115,6 +121,13 @@
     { title: '折叠 / 展开 AI 对话', key: 'Ctrl+Alt+J', hk: 'ide.chatFold', run: () => ideChatToggleFold() },
     { title: '打开 / 关闭终端', key: 'Ctrl+`', hk: 'ide.terminal', run: () => ideTermToggle() },
     { title: '查看 AI 对当前文件的改动', when: needFile, run: () => ideShowDiff(state.ideOpen) },
+    { title: '审阅：接受当前改动', hk: 'ide.reviewAccept', when: reviewCanAi, run: () => ideReviewSettle('accept') },
+    { title: '审阅：拒绝当前改动', hk: 'ide.reviewReject', when: reviewCanAi, run: () => ideReviewSettle('undo') },
+    { title: '审阅：全部接受', hk: 'ide.reviewAcceptAll', when: reviewCanAi, run: () => GMIDE.review.settleAll('accept') },
+    { title: '审阅：全部拒绝（确认）', hk: 'ide.reviewRejectAll', when: reviewCanAi, run: () => GMIDE.review.settleAll('undo') },
+    { title: '审阅：下一处（hunk）', hk: 'ide.reviewNext', when: reviewOpen, run: () => GMIDE.review.stepHunk(1) },
+    { title: '审阅：上一处（hunk）', hk: 'ide.reviewPrev', when: reviewOpen, run: () => GMIDE.review.stepHunk(-1) },
+    { title: '审阅：AI 摘要（折叠 / 展开）', hk: 'ide.reviewSummary', when: reviewOpen, run: () => GMIDE.review.summary() },
     { title: 'AI 改动时间线（回到某一步）', run: () => { if (typeof openStepsPanel === 'function') openStepsPanel(); } },
     { title: '在 VS Code 中打开当前沙箱', run: () => ideOpenInVsCode() },
     { title: '从 VS Code 导入设置与扩展清单', run: () => ideImportVsCode() },

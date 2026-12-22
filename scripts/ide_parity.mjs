@@ -280,6 +280,13 @@ FILES['export.md'] = [
   '',
 ].join('\n');
 FILES['unsaved.md'] = ['# Unsaved Fixture', '', 'disk base content', ''].join('\n');
+FILES['rv1.md'] = [
+  '# Review One', '',
+  'First: RV_TOKEN_ONE', '',
+  'line a', 'line b', 'line c', 'line d', 'line e', 'line f', 'line g', '',
+  'Second: RV_TOKEN_ONE', '',
+].join('\n');
+FILES['rv2.md'] = ['# Review Two', '', 'Only: RV_TOKEN_TWO', ''].join('\n');
 
 const perf = { method: '', metrics: {} };
 const taskTimes = [];
@@ -1245,6 +1252,260 @@ try {
 
   taskTimes.push({ id: 5, name: '任务5 AI 变更审阅→逐段接受/拒绝→撤销', duration_ms: Date.now() - t0, note: '真实替换事务 + 逐段撤销 + 整次撤销 + keep', status: 'replayed' });
 
+  /* ================= P2 · ReviewCenter / DiffViewer 统一专项 ================= */
+  await ev(`(() => {
+    if (!window.__pvT) {
+      window.__pvT = {
+        stubFetch: function (handler) {
+          const orig = window.fetch;
+          window.fetch = function (url, opts) {
+            const u = typeof url === 'string' ? url : ((url && url.url) || '');
+            return handler(u, opts, orig);
+          };
+          return function () { window.fetch = orig; };
+        },
+      };
+    }
+    window.__rcToken = async function (rel, query, replacement) {
+      const rep = await api('/api/ide/replace', { session_id: state.sessions.current, query: query, replacement: replacement, regex: false, dry_run: false, glob: rel });
+      if (!rep || !rep.ok || !rep.token) throw new Error('replace token fail: ' + JSON.stringify(rep));
+      return rep.token;
+    };
+    window.__rcWait = async function (fn, ms) {
+      const end = Date.now() + (ms || 3000);
+      while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 25)); }
+      return false;
+    };
+    return true;
+  })()`);
+
+  await check('d11.review_center_nav_summary_anno', '11 AI 协作与审阅', '统一审阅中心：文件/逐段导航快捷键、摘要折叠展开、批注锚点', async () => {
+    return ev(`(async () => {
+      const rv1 = ${esc(relOf('rv1.md'))}, rv2 = ${esc(relOf('rv2.md'))};
+      const t1 = await __rcToken(rv1, 'RV_TOKEN_ONE', 'RV_CHANGED_ONE');
+      const t2 = await __rcToken(rv2, 'RV_TOKEN_TWO', 'RV_CHANGED_TWO');
+      await openIdeFile(rv1);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rv1 && state.ideModels[rv1]) break; await new Promise((r) => setTimeout(r, 25)); }
+      reviewOpenFor(rv1, t1);
+      reviewOpenFor(rv2, t2);
+      await ideReviewShow(0);
+      const barOk = await __rcWait(() => {
+        const bar = document.querySelector('#ide-hunk-bar');
+        return !!(bar && !bar.classList.contains('hidden') && bar.querySelectorAll('.hunk-chip').length >= 2);
+      }, 3000);
+      const title = (document.querySelector('#ide-review-title') || {}).textContent || '';
+      const file = (document.querySelector('#ide-review-file') || {}).textContent || '';
+      const hasAll = !document.querySelector('#ide-review-accept-all').classList.contains('hidden')
+        && !document.querySelector('#ide-review-reject-all').classList.contains('hidden');
+      document.querySelector('#ide-review-next').click();
+      await __rcWait(() => (document.querySelector('#ide-review-file') || {}).textContent.includes('rv2.md')
+        && (document.querySelector('#ide-review-state') || {}).classList.contains('hidden'), 2500);
+      const nextOk = (document.querySelector('#ide-review-file') || {}).textContent.includes('rv2.md');
+      document.querySelector('#ide-review-prev').click();
+      await __rcWait(() => (document.querySelector('#ide-review-file') || {}).textContent.includes('rv1.md')
+        && (document.querySelector('#ide-review-state') || {}).classList.contains('hidden')
+        && document.querySelectorAll('#ide-hunk-bar .hunk-chip').length >= 2
+        && !!document.querySelector('#ide-hunk-bar .hunk-chip.active'), 3000);
+      await new Promise((r) => setTimeout(r, 150));
+      const beforeChip = (document.querySelector('#ide-hunk-bar .hunk-chip.active') || { dataset: {} }).dataset.hi || '';
+      const beforeIdx = GMIDE.review.getState().hunkIdx;
+      document.querySelector('#ide-review-keep').focus();
+      const kev = new KeyboardEvent('keydown', { key: 'F7', code: 'F7', bubbles: true });
+      const hitDbg = (typeof hkHit === 'function' ? hkHit(kev, ['ide']) : null) || {};
+      document.dispatchEvent(kev);
+      await new Promise((r) => setTimeout(r, 80));
+      const afterChip = (document.querySelector('#ide-hunk-bar .hunk-chip.active') || { dataset: {} }).dataset.hi || '';
+      const afterIdx = GMIDE.review.getState().hunkIdx;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7', code: 'F7', shiftKey: true, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 80));
+      const backChip = (document.querySelector('#ide-hunk-bar .hunk-chip.active') || { dataset: {} }).dataset.hi || '';
+      const backIdx = GMIDE.review.getState().hunkIdx;
+      const hunkNavOk = beforeChip !== afterChip && backChip === beforeChip;
+      let reviewCalls = 0;
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/ide/review')) {
+          reviewCalls++;
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, summary: 'Parity summary', risks: ['risk one'], files: 2 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      document.querySelector('#ide-review-ai-btn').click();
+      const sumOk = await __rcWait(() => {
+        const b = document.querySelector('#ide-review-ai');
+        return !!(b && !b.classList.contains('hidden') && /Parity summary/.test(b.textContent || ''));
+      }, 2500);
+      const foldBtn = document.querySelector('#ide-review-ai [data-rc-action="summary-fold"]');
+      if (foldBtn) foldBtn.click();
+      const collapsed = document.querySelector('#ide-review-ai').classList.contains('collapsed');
+      if (foldBtn) foldBtn.click();
+      const expanded = !document.querySelector('#ide-review-ai').classList.contains('collapsed');
+      const closeSum = document.querySelector('#ide-review-ai [data-rc-action="summary-close"]');
+      if (closeSum) closeSum.click();
+      const sumClosed = document.querySelector('#ide-review-ai').classList.contains('hidden');
+      off();
+      let annoOk = true;
+      if (typeof AnnoKit !== 'undefined') {
+        const ar = await AnnoKit.save('doc', {
+          session_id: state.sessions.current, path: rv1, kind: 'note', comment: 'parity anchor', quote: 'x', anchor: { line_start: 3, line_end: 3 },
+        });
+        if (ar && ar.ok) {
+          await ideShowDiff(rv1);
+          await __rcWait(() => {
+            const b = document.querySelector('#ide-review-annos-btn');
+            return !!(b && !b.classList.contains('hidden') && /批注 1/.test(b.textContent || ''));
+          }, 2500);
+          const ab = document.querySelector('#ide-review-annos-btn');
+          if (ab) ab.click();
+          const listOk = await __rcWait(() => {
+            const box = document.querySelector('#ide-review-annos');
+            return !!(box && !box.classList.contains('hidden') && /parity anchor/.test(box.textContent || ''));
+          }, 1500);
+          const item = document.querySelector('#ide-review-annos .review-anno-item');
+          if (item) item.click();
+          annoOk = !!listOk;
+          try { await AnnoKit.remove('doc', { session_id: state.sessions.current, id: ar.id || (ar.item && ar.item.id), path: rv1 }); } catch (e) {}
+        }
+      }
+      const keepAll = document.querySelector('#ide-review-accept-all');
+      if (keepAll && !keepAll.disabled) keepAll.click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 3000);
+      ideReviewClose();
+      state.ideDirtyMap[rv1] = false; state.ideDirtyMap[rv2] = false;
+      if ((state.ideTabList || []).includes(rv2)) ideCloseTabForce(rv2);
+      if ((state.ideTabList || []).includes(rv1)) ideCloseTabForce(rv1);
+      return {
+        ok: barOk && title === '变更审阅' && file.includes('rv1.md') && hasAll && nextOk && hunkNavOk && sumOk && collapsed && expanded && sumClosed && annoOk,
+        detail: 'hunkBar=' + barOk + ' title=' + title + ' 文件=' + file.split('/').pop() + ' 全部按钮=' + hasAll + ' 上一处/下一处=' + nextOk
+          + ' hunk快捷键=' + hunkNavOk + ' 摘要=' + sumOk + '/' + collapsed + '/' + expanded + '/' + sumClosed + ' 批注锚点=' + annoOk + ' reviewCalls=' + reviewCalls
+          + ' hunkDbg=' + JSON.stringify({ beforeChip: beforeChip, afterChip: afterChip, backChip: backChip, beforeIdx: beforeIdx, afterIdx: afterIdx, backIdx: backIdx, hit: hitDbg.id || null, active: (document.activeElement || {}).id || '' }),
+      };
+    })()`);
+  });
+
+  await check('d11.review_batch_confirm_consistency', '11 AI 协作与审阅', '全部接受 / 全部拒绝（确认）：撤销后文件、标签脏标记与队列一致', async () => {
+    return ev(`(async () => {
+      const a = ${esc(relOf('batchA.md'))}, b = ${esc(relOf('batchB.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: a, content: '# A\\n\\nBATCH_TOKEN_A\\n' });
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: b, content: '# B\\n\\nBATCH_TOKEN_B\\n' });
+      const ta = await __rcToken(a, 'BATCH_TOKEN_A', 'BATCH_CHANGED_A');
+      const tb = await __rcToken(b, 'BATCH_TOKEN_B', 'BATCH_CHANGED_B');
+      await openIdeFile(a);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === a && state.ideModels[a]) break; await new Promise((r) => setTimeout(r, 25)); }
+      reviewOpenFor(a, ta);
+      reviewOpenFor(b, tb);
+      await __rcWait(() => document.querySelector('#ide-review-file') && document.querySelector('#ide-review-file').textContent.includes('batchB.md'), 2000);
+      // 第一次点全部拒绝 → 取消，不写盘、不移出队列
+      document.querySelector('#ide-review-reject-all').click();
+      await __rcWait(() => { const box = document.querySelector('#ide-info'); return !!(box && !box.classList.contains('hidden')); }, 1500);
+      const cancel = Array.from(document.querySelectorAll('#ide-info button[data-i]')).find((x) => x.textContent === '取消');
+      if (cancel) cancel.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const fa1 = await api('/api/sandbox/file', { session_id: state.sessions.current, path: a });
+      const cancelSafe = String((fa1 && fa1.text) || '').includes('BATCH_CHANGED_A') && (state.ideReview || []).length === 2;
+      // 第二次点全部拒绝 → 确认
+      document.querySelector('#ide-review-reject-all').click();
+      await __rcWait(() => { const box = document.querySelector('#ide-info'); return !!(box && !box.classList.contains('hidden')); }, 1500);
+      const okBtn = Array.from(document.querySelectorAll('#ide-info button[data-i]')).find((x) => x.textContent === '全部拒绝');
+      if (okBtn) okBtn.click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      await new Promise((r) => setTimeout(r, 250));
+      const fa2 = await api('/api/sandbox/file', { session_id: state.sessions.current, path: a });
+      const fb2 = await api('/api/sandbox/file', { session_id: state.sessions.current, path: b });
+      const modelA = state.ideModels[a] ? state.ideModels[a].getValue() : '';
+      const undoOk = String((fa2 && fa2.text) || '').includes('BATCH_TOKEN_A')
+        && String((fb2 && fb2.text) || '').includes('BATCH_TOKEN_B')
+        && /BATCH_TOKEN_A/.test(modelA) && state.ideDirtyMap[a] !== true;
+      const centerHidden = document.querySelector('#ide-diff').classList.contains('hidden');
+      // 再替换一次测试全部接受
+      const ta2 = await __rcToken(a, 'BATCH_TOKEN_A', 'BATCH_KEPT_A');
+      const tb2 = await __rcToken(b, 'BATCH_TOKEN_B', 'BATCH_KEPT_B');
+      reviewOpenFor(a, ta2);
+      reviewOpenFor(b, tb2);
+      await __rcWait(() => document.querySelector('#ide-review-accept-all') && !document.querySelector('#ide-review-accept-all').disabled, 2500);
+      document.querySelector('#ide-review-accept-all').click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      await new Promise((r) => setTimeout(r, 200));
+      const fa3 = await api('/api/sandbox/file', { session_id: state.sessions.current, path: a });
+      const keepOk = String((fa3 && fa3.text) || '').includes('BATCH_KEPT_A') && (state.ideReview || []).length === 0;
+      ideReviewClose();
+      state.ideDirtyMap[a] = false; state.ideDirtyMap[b] = false;
+      if ((state.ideTabList || []).includes(b)) ideCloseTabForce(b);
+      if ((state.ideTabList || []).includes(a)) ideCloseTabForce(a);
+      return {
+        ok: cancelSafe && undoOk && centerHidden && keepOk,
+        detail: '确认取消=' + cancelSafe + ' 撤销后磁盘恢复=' + undoOk + ' 编辑器重载=' + /BATCH_TOKEN_A/.test(modelA) + ' 脏标记=' + state.ideDirtyMap[a]
+          + ' 中心收起=' + centerHidden + ' 全部接受=' + keepOk,
+      };
+    })()`);
+  });
+
+  await check('d11.review_batch_failure_rollback', '11 AI 协作与审阅', '批量拒绝失败时整批回滚：队列与文件保持不变并显示重试', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('batchC.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# C\\n\\nBATCH_TOKEN_C\\n' });
+      const tc = await __rcToken(rel, 'BATCH_TOKEN_C', 'BATCH_CHANGED_C');
+      reviewOpenFor(rel, tc);
+      await __rcWait(() => document.querySelector('#ide-review-reject-all') && !document.querySelector('#ide-review-reject-all').disabled
+        && (state.ideReview || []).length === 1 && (document.querySelector('#ide-hunk-bar') || {}).textContent !== '', 2500);
+      await new Promise((r) => setTimeout(r, 250));
+      let undoHits = 0;
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/agent/undo')) {
+          undoHits++;
+          return Promise.resolve(new Response(JSON.stringify({ ok: false, done: 0, failed: ['mock'], error: '部分快照已过期，整批未撤销' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      document.querySelector('#ide-review-reject-all').click();
+      const confirmShown = await __rcWait(() => { const box = document.querySelector('#ide-info'); return !!(box && !box.classList.contains('hidden')); }, 1500);
+      const okBtn = Array.from(document.querySelectorAll('#ide-info button[data-i]')).find((x) => x.textContent === '全部拒绝');
+      if (okBtn) okBtn.click();
+      const errShown = await __rcWait(() => {
+        const st = document.querySelector('#ide-review-state');
+        return !!(st && !st.classList.contains('hidden') && /整批未撤销|部分快照/.test(st.textContent || '') && st.querySelector('[data-rc-action="rc-retry"]'));
+      }, 3000);
+      const stateText = (document.querySelector('#ide-review-state') || {}).textContent || '';
+      off();
+      const f = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      const unchanged = String((f && f.text) || '').includes('BATCH_CHANGED_C') && (state.ideReview || []).length === 1;
+      await ideReviewSettle('accept');
+      await __rcWait(() => (state.ideReview || []).length === 0, 3000);
+      ideReviewClose();
+      return { ok: errShown && unchanged, detail: '失败提示=' + errShown + ' 文件与队列保持=' + unchanged + ' 确认=' + confirmShown + ' okBtn=' + !!okBtn + ' state=' + stateText.slice(0, 100) + ' undoHits=' + undoHits + ' stateExists=' + !!document.querySelector('#ide-review-state') + ' busy=' + (GMIDE.review.getState().busy) };
+    })()`);
+  });
+
+  await check('d11.review_expired_path', '11 AI 协作与审阅', '过期快照：保留 / 重试 / 查看文件路径可用', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('expired.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# E\\n\\nEXP_TOKEN\\n' });
+      const tok = await __rcToken(rel, 'EXP_TOKEN', 'EXP_CHANGED');
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/sandbox/diff')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '找不到这次改动的原始内容（可能已撤销或超出保留条数）' }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      reviewOpenFor(rel, tok);
+      const stateEl = document.querySelector('#ide-review-state');
+      const shown = await __rcWait(() => {
+        return !!(stateEl && !stateEl.classList.contains('hidden') && /过期/.test(stateEl.textContent || '')
+          && stateEl.querySelector('[data-rc-action="rc-retry"]')
+          && stateEl.querySelector('[data-rc-action="rc-open-file"]')
+          && stateEl.querySelector('[data-rc-action="rc-keep-expired"]'));
+      }, 3000);
+      off();
+      const undoDisabled = document.querySelector('#ide-review-undo').disabled === true;
+      const keepEnabled = document.querySelector('#ide-review-keep').disabled === false;
+      const btn = stateEl && stateEl.querySelector('[data-rc-action="rc-keep-expired"]');
+      if (btn) btn.click();
+      const cleared = await __rcWait(() => (state.ideReview || []).length === 0, 3000);
+      const f = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      ideReviewClose();
+      return { ok: shown && undoDisabled && keepEnabled && cleared && String((f && f.text) || '').includes('EXP_CHANGED'), detail: '过期提示=' + shown + ' 拒绝禁用=' + undoDisabled + ' 保留可用=' + keepEnabled + ' 移出队列=' + cleared };
+    })()`);
+  });
+
   /* ================= 标准任务 6 · Git（非仓库环境降级） ================= */
   t0 = Date.now();
   await check('d12.git_panel_fallback', '12 Git 源代码管理', 'Git 面板显示状态；非仓库给明确原因且远端按钮禁用', async () => {
@@ -1274,6 +1535,125 @@ try {
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
   });
   taskTimes.push({ id: 6, name: '任务6 Git 暂存→diff 审阅→AI 提交信息→提交', duration_ms: Date.now() - t0, note: '当前沙箱无 git 仓库，仅验证空态/降级', status: 'skipped_env' });
+
+  await check('d11.git_diff_readonly_center', '11 AI 协作与审阅', 'Git 只读 diff / 提交 patch 落入统一审阅中心且无写操作按钮', async () => {
+    return ev(`(async () => {
+      const fake = {
+        ok: true, adds: 1, dels: 1,
+        hunks: [{ old: ['const a = 1;'], old_kinds: ['ctx'], new: ['const a = 2;'], new_kinds: ['ins'], old_start: 1, new_start: 1, gap_before: 0 }],
+        gap_after: 0,
+      };
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/git/diff')) return Promise.resolve(new Response(JSON.stringify(fake), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        return orig(u, opts);
+      });
+      await gitOpenDiff('demo.js', false);
+      await __rcWait(() => GMIDE.review.getState().mode === 'git' && !document.querySelector('#ide-diff').classList.contains('hidden'), 2000);
+      await __rcWait(() => {
+        const ed = RC.editor;
+        const v = ed && ed.getModel() ? ed.getModel().getValue() : '';
+        return /const a = 1;/.test(v) && /const a = 2;/.test(v);
+      }, 2500);
+      const st = GMIDE.review.getState();
+      const modeText = (document.querySelector('#ide-review-mode') || {}).textContent || '';
+      const file = (document.querySelector('#ide-review-file') || {}).textContent || '';
+      const readOnlyUi = document.querySelector('#ide-review-keep').classList.contains('hidden')
+        && document.querySelector('#ide-review-accept-all').classList.contains('hidden')
+        && !document.querySelector('#ide-review-open-ide').classList.contains('hidden');
+      const chip = document.querySelector('#ide-hunk-bar .hunk-chip');
+      const readOnlyHunk = !!chip && !chip.querySelector('.hunk-keep') && !chip.querySelector('.hunk-undo');
+      ideGitOpenPatch('abc123 · parity commit', '--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-old line\\n+new line\\n', '+1 −1');
+      const patchOk = await __rcWait(() => {
+        const ed = RC.editor;
+        const v = ed && ed.getModel() ? ed.getModel().getValue() : '';
+        return /old line/.test(v) && /new line/.test(v) && (document.querySelector('#ide-review-title') || {}).textContent === 'abc123 · parity commit';
+      }, 2500);
+      const st2 = GMIDE.review.getState();
+      off();
+      document.querySelector('#ide-review-close').click();
+      await new Promise((r) => setTimeout(r, 120));
+      const closed = document.querySelector('#ide-diff').classList.contains('hidden') && GMIDE.review.getState().open === false;
+      return {
+        ok: st.mode === 'git' && modeText === '只读' && file === 'demo.js' && readOnlyUi && readOnlyHunk && patchOk && st2.mode === 'git' && closed,
+        detail: 'mode=' + st.mode + ' 只读标记=' + modeText + ' 文件=' + file + ' 只读按钮=' + readOnlyUi + ' 只读hunk=' + readOnlyHunk
+          + ' patch复用=' + patchOk + ' 关闭=' + closed,
+      };
+    })()`);
+  });
+
+  await check('d11.git_review_summary_center', '11 AI 协作与审阅', 'Git 范围 AI 审查：统一中心内加载 / 失败重试 / 摘要折叠', async () => {
+    return ev(`(async () => {
+      let calls = 0;
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/ide/review')) {
+          calls++;
+          if (calls === 1) return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '模拟审查失败' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, summary: 'Git review summary', risks: ['风险 A'], files: 3 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      await gitReview({ mode: 'work' }, '未提交的改动');
+      const errShown = await __rcWait(() => {
+        const b = document.querySelector('#ide-review-ai');
+        return !!(b && /模拟审查失败/.test(b.textContent || '') && b.querySelector('[data-rc-action="summary-retry"]'));
+      }, 2500);
+      const retry = document.querySelector('#ide-review-ai [data-rc-action="summary-retry"]');
+      if (retry) retry.click();
+      const okShown = await __rcWait(() => {
+        const b = document.querySelector('#ide-review-ai');
+        return !!(b && /Git review summary/.test(b.textContent || '') && GMIDE.review.getState().mode === 'git-review');
+      }, 2500);
+      const st = GMIDE.review.getState();
+      const title = (document.querySelector('#ide-review-title') || {}).textContent || '';
+      const file = (document.querySelector('#ide-review-file') || {}).textContent || '';
+      const hiddenActions = document.querySelector('#ide-review-keep').classList.contains('hidden')
+        && document.querySelector('#ide-review-accept-all').classList.contains('hidden');
+      const summaryMode = document.querySelector('#review-center').classList.contains('summary-only');
+      const foldBtn = document.querySelector('#ide-review-ai [data-rc-action="summary-fold"]');
+      if (foldBtn) foldBtn.click();
+      const collapsed = document.querySelector('#ide-review-ai').classList.contains('collapsed');
+      if (foldBtn) foldBtn.click();
+      off();
+      document.querySelector('#ide-review-close').click();
+      await new Promise((r) => setTimeout(r, 100));
+      return {
+        ok: errShown && okShown && st.mode === 'git-review' && title === 'AI 审查' && file === '未提交的改动' && hiddenActions && summaryMode && collapsed && calls >= 2,
+        detail: '失败态=' + errShown + ' 重试成功=' + okShown + ' mode=' + st.mode + ' title=' + title + ' scope=' + file + ' 隐藏写操作=' + hiddenActions + ' 摘要模式=' + summaryMode + ' 折叠=' + collapsed + ' calls=' + calls,
+      };
+    })()`);
+  });
+
+  await check('d11.review_shortcuts_commands', '11 AI 协作与审阅', '审阅快捷键接入 HK_DEFS / 命令面板与不可用原因', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('shortcut.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# S\\n\\nSHORT_TOKEN\\n\\nline 1\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\n\\nSHORT_TOKEN\\n' });
+      const name = 'SHORT_TOKEN';
+      const rep = await api('/api/ide/replace', { session_id: state.sessions.current, query: name, replacement: 'SHORT_CHANGED', regex: false, dry_run: false, glob: rel });
+      const tok = rep && rep.token;
+      reviewOpenFor(rel, tok);
+      await __rcWait(() => document.querySelector('#ide-hunk-bar') && document.querySelectorAll('#ide-hunk-bar .hunk-chip').length >= 2, 3000);
+      const cmds = ['审阅：接受当前改动', '审阅：拒绝当前改动', '审阅：全部接受', '审阅：全部拒绝（确认）', '审阅：下一处（hunk）', '审阅：上一处（hunk）', '审阅：AI 摘要（折叠 / 展开）'];
+      const openRes = cmds.map((t) => ({ t: t, r: GMIDE.commands.resolve(t) }));
+      const openOk = openRes.every((x) => x.r && x.r.enabled);
+      const hkIds = ['ide.reviewAccept', 'ide.reviewReject', 'ide.reviewAcceptAll', 'ide.reviewRejectAll', 'ide.reviewPrev', 'ide.reviewNext', 'ide.reviewSummary'];
+      const hkOk = hkIds.every((id) => typeof hkDef === 'function' && !!hkDef(id));
+      const before = (document.querySelector('#ide-hunk-bar .hunk-chip.active') || { dataset: {} }).dataset.hi || '';
+      await GMIDE.commands.run('审阅：下一处（hunk）');
+      await new Promise((r) => setTimeout(r, 80));
+      const after = (document.querySelector('#ide-hunk-bar .hunk-chip.active') || { dataset: {} }).dataset.hi || '';
+      const runOk = before !== after;
+      await ideReviewSettle('accept');
+      await __rcWait(() => (state.ideReview || []).length === 0, 3000);
+      ideReviewClose();
+      const closedRes = cmds.map((t) => ({ t: t, r: GMIDE.commands.resolve(t) }));
+      const closedOk = closedRes.every((x) => x.r && x.r.enabled === false && !!x.r.reason);
+      return {
+        ok: openOk && hkOk && runOk && closedOk,
+        detail: '打开时可用=' + openOk + ' HK_DEFS=' + hkOk + ' 命令执行=' + runOk + ' 关闭后禁用原因=' + closedOk
+          + ' 原因=' + closedRes.map((x) => x.r && x.r.reason).slice(0, 2).join('|'),
+      };
+    })()`);
+  });
 
   /* ================= 标准任务 7 · 预览 / 导出 ================= */
   t0 = Date.now();

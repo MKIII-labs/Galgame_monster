@@ -42,6 +42,14 @@ const HK_DEFS = [{ id: 'ide.save',    scope: 'ide', name: '保存当前文件', 
   { id: 'ide.prevProblem',  scope: 'ide', name: '上一个问题', keys: ['Shift+F8'] },
   { id: 'ide.zen',          scope: 'ide', name: 'Zen 模式（专注编辑）', keys: ['Ctrl+Alt+KeyZ', 'Meta+Alt+KeyZ'] },
   { id: 'ide.split',        scope: 'ide', name: '拆分 / 取消拆分编辑器', keys: ['Ctrl+Backslash', 'Meta+Backslash'] },
+  /* ---- 统一审阅中心（ReviewCenter）：改键同时作用于快捷键与命令面板 ---- */
+  { id: 'ide.reviewAccept',    scope: 'ide', name: '审阅：接受当前改动', keys: ['Ctrl+Enter', 'Meta+Enter'] },
+  { id: 'ide.reviewReject',    scope: 'ide', name: '审阅：拒绝当前改动', keys: ['Ctrl+Backspace', 'Meta+Backspace'] },
+  { id: 'ide.reviewAcceptAll', scope: 'ide', name: '审阅：全部接受', keys: ['Ctrl+Shift+Enter', 'Meta+Shift+Enter'] },
+  { id: 'ide.reviewRejectAll', scope: 'ide', name: '审阅：全部拒绝', keys: ['Ctrl+Shift+Backspace', 'Meta+Shift+Backspace'] },
+  { id: 'ide.reviewPrev',      scope: 'ide', name: '审阅：上一处（hunk）', keys: ['Shift+F7'] },
+  { id: 'ide.reviewNext',      scope: 'ide', name: '审阅：下一处（hunk）', keys: ['F7'] },
+  { id: 'ide.reviewSummary',   scope: 'ide', name: '审阅：AI 摘要（折叠 / 展开）', keys: ['Ctrl+Alt+KeyS', 'Meta+Alt+KeyS'] },
   /* ---- 运行 / 调试 ----
      这些键由 IDE 调试面板（web/ide-core.js）实现（不是 Monaco 动作），所以放在 ide 作用域：
      只在 IDE 模式下、焦点不在输入框 / 编辑器里时生效。 */

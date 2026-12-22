@@ -6,9 +6,6 @@
  */
 let gitState = { files: [], repo: false, branch: '', reason: '', history: [], ops: [], tab: 'changes',
                  remotes: [], upstream: '', graph: false };
-let gitDiffEditor = null;
-let gitDiffModel = null;
-let gitDiffDecos = [];
 const GIT_GRAPH_KEY = 'ide_git_graph_v1';
 function gitGraphPref() {
   try { return localStorage.getItem(GIT_GRAPH_KEY) === '1'; } catch (e) { return false; }
@@ -309,37 +306,6 @@ function gitSetTab(tab) {
     if (pane) pane.classList.toggle('hidden', k !== t);
   });
 }
-function gitEnsureEditor(M, host) {
-  if (!gitDiffEditor) {
-    gitDiffEditor = M.editor.create(host, {
-      automaticLayout: true, readOnly: true, renderLineHighlight: 'none', lineNumbersMinChars: 5, glyphMargin: false,
-      folding: false, minimap: { enabled: false }, scrollBeyondLastLine: false, renderOverviewRuler: false, wordWrap: 'off',
-      lineNumbers: () => '',
-    });
-  }
-  return gitDiffEditor;
-}
-async function gitShowPatch(title, patch, statText) {
-  const host = gitEl('ide-git-diff-editor');
-  if (!host) return;
-  const M = state.ideMonaco || await loadMonaco();
-  if (!M) return toast('编辑器未加载，无法显示 diff');
-  const ed = gitEnsureEditor(M, host);
-  const doc = GMIDE.diff.makePatchDoc(patch);
-  if (gitDiffModel) { gitDiffModel.dispose(); gitDiffModel = null; }
-  const applied = GMIDE.diff.apply(M, ed, doc, {
-    scheme: 'gitcommit', path: String(title || 'commit').slice(0, 60),
-    lineNumbers: false, theme: ideMonacoThemeName(), oldDecos: [],
-  });
-  gitDiffModel = applied.model;
-  gitDiffDecos = applied.decos;
-  const fileEl = gitEl('ide-git-diff-file');
-  if (fileEl) fileEl.textContent = title || '';
-  const statEl = gitEl('ide-git-diff-stat');
-  if (statEl) statEl.textContent = statText || '';
-  ideShowView('gitdiff');
-  ed.setScrollTop(0);
-}
 async function gitOpenCommit(rev) {
   let r;
   try {
@@ -348,8 +314,8 @@ async function gitOpenCommit(rev) {
     return toast('读取提交失败：' + e.message);
   }
   if (!r || !r.ok) return toast((r && r.error) || '读取提交失败');
-  await gitShowPatch((r.short || rev) + ' · ' + (r.subject || ''), r.patch || '',
-                     '+' + (r.adds || 0) + '  −' + (r.dels || 0));
+  ideGitOpenPatch((r.short || rev) + ' · ' + (r.subject || ''), r.patch || '',
+    '+' + (r.adds || 0) + '  −' + (r.dels || 0));
 }
 async function gitSetStaged(path, on) {
   try {
@@ -499,63 +465,6 @@ async function gitGenMessage() {
     btn.disabled = false;
     btn.textContent = label;
   }
-}
-/* ---------- AI 审查（Git 范围） ----------
-   未提交改动 / 单个提交 / 当前分支与某分支的差异；结果复用 AI 摘要的渲染。 */
-let gitReviewLast = null;
-async function gitReview(extra, title) {
-  const box = gitEl('ide-git-review-body');
-  if (!box) return;
-  gitReviewLast = { extra: extra || {}, title: title || '' };
-  const scopeEl = gitEl('ide-git-review-scope');
-  if (scopeEl) scopeEl.textContent = title || '';
-  ideShowView('gitreview');
-  box.innerHTML = '<div class="ide-review-ai-load">正在生成 AI 审查…</div>';
-  const body = Object.assign({ session_id: state.sessions.current, scope: 'git' }, extra || {});
-  try {
-    const r = await api('/api/ide/review', body);
-    if (!r || !r.ok) throw new Error((r && r.error) || '生成失败');
-    const m = (typeof ideReviewAiMarkdown === 'function')
-      ? ideReviewAiMarkdown(r) : { html: escapeHtml(r.summary || ''), meta: '' };
-    if (scopeEl) scopeEl.textContent = title ? title + (m.meta ? ' · ' + m.meta : '') : m.meta;
-    box.innerHTML = '<div class="work-preview-md">' + m.html + '</div>';
-    if (window.enhanceRichMedia) window.enhanceRichMedia(box);
-  } catch (e) {
-    box.innerHTML = '<div class="ide-review-ai-err">' + escapeHtml(e.message || String(e)) + '</div>';
-  }
-}
-/* 只读 diff：复用 GMIDE.diff 的「合成文档 + 整行装饰」方案，
-   和 AI 变更审阅长得一样，但不动 undo / 保留逻辑。 */
-async function gitOpenDiff(rel, staged) {
-  let r;
-  try {
-    r = await api('/api/git/diff', {
-      session_id: state.sessions.current, path: rel, staged: !!staged,
-    });
-  } catch (e) {
-    return toast('读取改动失败：' + e.message);
-  }
-  if (!r || !r.ok) return toast((r && r.error) || '读取改动失败');
-  if (r.binary) return toast('二进制文件不支持文本对比');
-  const host = gitEl('ide-git-diff-editor');
-  if (!host) return;
-  const M = state.ideMonaco || await loadMonaco();
-  if (!M) return toast('编辑器未加载，无法显示 diff');
-  const ed = gitEnsureEditor(M, host);
-  const doc = GMIDE.diff.makeDoc(r);
-  if (gitDiffModel) { gitDiffModel.dispose(); gitDiffModel = null; }
-  const applied = GMIDE.diff.apply(M, ed, doc, {
-    lang: ideLangOf(rel), scheme: 'gitdiff', path: rel,
-    theme: ideMonacoThemeName(), oldDecos: [],
-  });
-  gitDiffModel = applied.model;
-  gitDiffDecos = applied.decos;
-  const fileEl = gitEl('ide-git-diff-file');
-  if (fileEl) fileEl.textContent = rel + (staged ? '（已暂存的改动）' : '');
-  const statEl = gitEl('ide-git-diff-stat');
-  if (statEl) statEl.textContent = '+' + (r.adds || 0) + '  −' + (r.dels || 0);
-  ideShowView('gitdiff');
-  ed.setScrollTop(0);
 }
 async function gitToggleBranchMenu() {
   const menu = gitEl('ide-git-branch-menu');
@@ -712,16 +621,6 @@ async function gitCheckout(name) {
   if (aiMsg) aiMsg.onclick = () => gitGenMessage();
   const reviewBtn = gitEl('ide-git-review-btn');
   if (reviewBtn) reviewBtn.onclick = () => gitReview({ mode: 'work' }, '未提交的改动');
-  const reviewClose = gitEl('ide-git-review-close');
-  if (reviewClose) reviewClose.onclick = () => ideShowView('editor');
-  const reviewRefresh = gitEl('ide-git-review-refresh');
-  if (reviewRefresh) {
-    reviewRefresh.onclick = () => {
-      if (gitReviewLast) gitReview(gitReviewLast.extra, gitReviewLast.title);
-    };
-  }
-  const close = gitEl('ide-git-diff-close');
-  if (close) close.onclick = () => ideShowView('editor');
   const msg = gitEl('ide-git-msg');
   if (msg) {
     msg.addEventListener('keydown', (e) => {

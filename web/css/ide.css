@@ -501,11 +501,30 @@ html[data-theme-mode="dark"] #ide-panel { --ide-editor-bg: #1E1E1E; }
 .rt-file-stat .add { color: var(--ok); font-weight: var(--fw-bold); }
 .rt-file-stat .del { color: var(--danger); font-weight: var(--fw-bold); }
 .rt-empty { padding: 10px 8px; color: var(--text-dim); font-size: var(--fs-sm); text-align: center; }
-/* Solo 模式：同一个审阅条装进弹窗 */
-.review-modal-card { width: min(1100px, 94vw); height: min(820px, 90vh); }
+/* 统一审阅中心：IDE 与 Solo 弹窗复用同一个 #review-center */
+.review-modal-card { width: min(1100px, 94vw); height: min(820px, 90vh); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.review-center { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; }
+.review-center.summary-only #ide-diff-editor, .review-center.summary-only #ide-hunk-bar { display: none; }
+.review-center.summary-only .ide-review-ai { flex: 1; max-height: none; border-bottom: 0; }
+.review-mode { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); font-size: var(--fs-2xs); }
+.review-state { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-side); font-size: var(--fs-xs); color: var(--text-dim); }
+.review-state.hidden { display: none; }
+.review-state.error { color: var(--danger); }
+.review-state.loading { color: var(--text-dim); }
+.review-state-text { flex: 1; min-width: 0; line-height: 1.5; }
+.review-state .review-btn { flex: none; min-height: 24px; }
+.review-annos { flex: 0 0 auto; max-height: 150px; overflow: auto; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bg-side); font-size: var(--fs-xs); }
+.review-annos.hidden { display: none; }
+.review-annos-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--text-dim); }
+.review-anno-item { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.review-anno-item:hover { background: var(--bg-hover); }
+.hunk-step { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text-dim); cursor: pointer; line-height: 1; }
+.hunk-step:hover { color: var(--text); background: var(--bg-hover); }
+.hunk-chip.active { outline: 1px solid var(--accent); }
+.ide-review-ai.collapsed .ide-review-ai-body { display: none; }
+.ide-review-ai-body.work-preview-md { padding: 10px 12px; }
 .review-head { cursor: default; }
 .review-head .review-actions { margin-left: auto; }
-/* 弹窗里的审阅区和 IDE 面板一致：hunk 条 / AI 摘要在上，diff 在下 */
 .review-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
 /* 状态栏（VS Code 是 22px / 12px；底色在 Dark Modern 与侧栏同色，靠 1px 上边框分隔） */
 .ide-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; height: 22px; padding: 0; font-size: var(--fs-xs); background: var(--ide-status-bg); color: var(--ide-status-fg); border-top: 1px solid var(--border); }

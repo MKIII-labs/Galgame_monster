@@ -441,6 +441,32 @@ export function acceptTokens(tokens: unknown[]): number {
   }
   return done;
 }
+export interface BatchSettleResult { ok: boolean; done: number; failed: string[]; error: string; }
+/** 批量撤销（先整批校验再落盘）：任意 token 过期 / 已处理则整批不改，返回失败清单。 */
+export function undoTokensChecked(tokens: unknown[]): BatchSettleResult {
+  const list = (tokens ?? []).map((t) => String(t));
+  const failed: string[] = [];
+  for (const t of list) {
+    const item = UNDO.get(t);
+    if (!item || item.undone) failed.push(t);
+  }
+  if (failed.length) return { ok: false, done: 0, failed, error: "部分快照已过期或已处理，整批未撤销" };
+  let done = 0;
+  for (const t of [...list].reverse()) {
+    if (undoToken(t)) done += 1;
+  }
+  if (!done) return { ok: false, done: 0, failed: list, error: "没有可撤销的改动" };
+  return { ok: true, done, failed: [], error: "" };
+}
+/** 批量接纳（先整批校验）：任一快照不存在则整批不接纳。 */
+export function acceptTokensChecked(tokens: unknown[]): BatchSettleResult {
+  const list = (tokens ?? []).map((t) => String(t));
+  const failed = list.filter((t) => !UNDO.has(t));
+  if (failed.length) return { ok: false, done: 0, failed, error: "部分快照已过期，整批未接纳" };
+  const done = acceptTokens(list);
+  if (!done) return { ok: false, done: 0, failed: list, error: "没有可接纳的改动" };
+  return { ok: true, done, failed: [], error: "" };
+}
 /** 按相反顺序撤销本轮所有写操作，返回 [成功, 失败]。 */
 export function turnUndo(sid: unknown): [number, number] {
   const key = String(sid ?? "");

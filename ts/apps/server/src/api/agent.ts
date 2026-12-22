@@ -14,7 +14,7 @@ import { askMeta, dismissAsk, pendingAsks, submitAnswers } from "../domain/agent
 import { buildAskAttachments } from "../domain/askAttachments.ts";
 import { dropUploadFiles } from "../domain/uploads.ts";
 import {
-  acceptToken, acceptTokens, ensureUndoLoaded, listSteps, previewUndo, redoToken, turnUndo, undoToken, undoTokens,
+  acceptToken, acceptTokensChecked, ensureUndoLoaded, listSteps, previewUndo, redoToken, turnUndo, undoToken, undoTokensChecked,
 } from "../domain/agent/undoStore.ts";
 import {
   globalRulesPath, loadGlobalRules, loadRules, rulesPath,
@@ -66,8 +66,8 @@ route("/api/agent/undo")(async (h) => {
   ensureUndoLoaded(str(body["session_id"]));
   const tokens = body["tokens"];
   if (Array.isArray(tokens) && tokens.length) {
-    const done = undoTokens(tokens);
-    return jsonResponse({ ok: done > 0, done }, 200, h.req);
+    const res = undoTokensChecked(tokens);
+    return jsonResponse(res, 200, h.req);
   }
   const token = str(body["token"]);
   const ok = token ? undoToken(token) : false;
@@ -103,8 +103,8 @@ route("/api/agent/accept")(async (h) => {
   ensureUndoLoaded(str(body["session_id"]));
   const tokens = body["tokens"];
   if (Array.isArray(tokens) && tokens.length) {
-    const done = acceptTokens(tokens);
-    return jsonResponse({ ok: done > 0, done }, 200, h.req);
+    const res = acceptTokensChecked(tokens);
+    return jsonResponse(res, 200, h.req);
   }
   const token = str(body["token"]);
   return jsonResponse({ ok: token ? acceptToken(token) : false }, 200, h.req);
