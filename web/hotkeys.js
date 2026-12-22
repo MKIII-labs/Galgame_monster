@@ -147,6 +147,8 @@ function hkSaveOverrides(o) {
   _hkOverrides = o;
   try { localStorage.setItem(HK_STORE_KEY, JSON.stringify(o)); } catch (e) { /* 忽略 */ }
   hkSyncEditorKeybindings();
+  // 工具栏等带 data-hk 的按钮跟着改键更新键位提示
+  if (typeof ideSyncKeyHints === 'function') { try { ideSyncKeyHints(); } catch (e) { /* 忽略 */ } }
 }
 /* 改键后把「编辑器」作用域的覆盖同步到 Monaco（解绑原键 + 绑新键）。
    默认没有任何覆盖时**一条都不下发** —— 保证不改键就等于完全不介入 Monaco。 */

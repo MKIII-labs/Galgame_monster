@@ -1,7 +1,7 @@
 # IDE 13 域 Feature Contract Matrix（P0 基线）
 
 > 依据：[ide-ux-optimization-plan.html](./ide-ux-optimization-plan.html) §2.3 能力域、§3 无损边界、§5 交互细节、§7 验证与闸门。
-> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成并通过 parity**（方案一：旧预览/导出、旧审阅/Git diff、旧文件树/搜索/标签/面板代码已从 `ide-core.js` 删除，回滚点为提交回退）。**代码量门按用户确认「功能完整优先」处理：P3 末 12,710 行，≤6,700 / ≤8,300 门如实顺延到 P4，不做改名搬家或删功能凑数。** 后续阶段（P4–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
+> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成；P4 编辑器与 AI 协作完整化（乐观打开 / AI 补全取消与无模型门禁 / 内联改写草稿 diff 与撤销 / 统一后台任务 / 命令中心键位与禁用原因）已完成并通过 parity**（方案一：旧实现已删除，回滚点为提交回退）。**代码量门按用户确认「功能完整优先」处理：P4 末 13,485 行，≤5,200 / ≤6,700 / ≤8,300 门如实顺延到 P5/P6，不做改名搬家或删功能凑数。** 后续阶段（P5–P6）任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
 
 ## 0. 使用方式与验证入口
 
@@ -18,10 +18,10 @@
 
 | 脚本 | 作用 | 当前结果 | 产物 |
 |---|---|---|---|
-| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主专项 + P2 审阅中心专项 + P3 工作台（TreeView 键盘/重试/watcher、搜索范围/进度/取消、替换事务撤销、TabStrip 跨组/窄屏、PanelHost、快照迁移/恢复、命令中心、面板切换性能）+ 性能采样 + a11y 扫描 + 控制台错误 | **78 通过 / 0 失败 / 6 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
-| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台静态验收 | **37/37** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
-| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P3 报告 F=0.8588 / IDE-CI=116.44（E 回放墙钟波动；C/K/S 未采集按 1.00 计，不作优化宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **12,710 行**（P3 从 core 迁出旧实现并新增 tree/search/tabs/workspace 模块，净增 1,300；≤6,700 / ≤8,300 门按用户选择功能完整优先顺延到 P4）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
+| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台专项 + P4（乐观打开非阻塞与失败重试、AI 无模型门禁与取消、内联草稿/应用/撤销/重试/Esc、选中追问不改缓冲区、统一任务中心聚焦/取消/重试、调试/导出任务、改键键位与禁用原因、绝对延迟门槛）+ 性能采样 + a11y 扫描 + 控制台错误 | **88 通过 / 0 失败 / 6 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`parity-shots/`（data/ 本地） |
+| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿静态验收 | **43/43** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
+| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比） | P0 基线 100；P4 报告 F=0.8979 / IDE-CI=111.37（A 维度受可见小命中区 7→8 基线波动影响，E 为回放墙钟波动；C/K/S 未采集按 1.00 计，不作优化宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,485 行**（P4 新增任务中心 / AI 草稿 / 乐观打开反馈，净增 775；≤5,200 / ≤6,700 / ≤8,300 门按用户选择功能完整优先顺延到 P5/P6）；M5 目标 4,780 / 硬门 4,821 | `--json` 输出 |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -70,7 +70,7 @@
 
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
-| D02-01 | 内置 Monaco 离线可用（含回退） | 打开代码文件 → `#ide-editor` | 不联网加载 Monaco；Monaco 失败时回退 `#ide-text` textarea，仍可编辑/保存/置脏 | 加载失败不阻塞 IDE 其余部分；旧模型复用不重复读盘覆盖未保存内容 | `parity:d02.open_tab_model`、`parity:d02.edit_dirty` |
+| D02-01 | 内置 Monaco 离线可用（含回退） / 乐观打开 | 打开代码文件 → `#ide-editor` | 不联网加载 Monaco；Monaco 失败时回退 `#ide-text` textarea，仍可编辑/保存/置脏；点击即出加载标签与骨架（≤50ms），慢文件不阻塞其它标签，读取失败在编辑区保留重试 / 关闭占位；旧模型复用不重复读盘覆盖未保存内容 | 加载失败不阻塞 IDE 其余部分；过期打开结果不抢占新标签；切标签不重复读盘冲掉未保存修改 | `parity:d02.open_tab_model`、`parity:d02.edit_dirty`、`parity:d02.optimistic_open_nonblocking` |
 | D02-02 | 多标签 / 未保存圆点 / 面包屑 | 点击树/快速打开；标签关闭/右键；`#ide-tabs` / `#ide-crumbs` | 标签标题、未保存圆点、面包屑路径一致；面包屑可显示符号层并打开符号选择 | 关闭当前激活右邻优先；隐藏/不存在的标签不残留；图片/PDF/文本走不同视图 | `parity:d02.open_tab_model`、`parity:d02.crumbs_symbol` |
 | D02-03 | 切标签恢复光标 / 选区 / 滚动 / 折叠 | 标签点击、`Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+PgUp/PgDn` | 每标签独立 `viewState`；切回恢复位置；关闭标签释放模型/缓存 | 2MB 截断文件禁止直接保存；图片标签禁止保存（提示）；跨分组同一文件复用模型不冲掉未保存改动 | `parity:d02.autosave_tab_restore` |
 | D02-04 | 左右分屏 | `Ctrl+\`；`ideSplitToggle`；`#ide-split-close` | 右栏独立标签/光标/滚动；标签可跨分组拖拽；预览标签点击/双击固定；关闭右栏最后一个标签自动合回左栏；右栏 PDF 随合栏关闭；预览分屏合栏后状态回左栏 | 编辑器未加载时拒绝分屏给提示；窄屏（<860px）拒绝分屏且 resize 自动合并；分屏再打开文件走正确分组；侧边预览/浏览器预览不因合栏丢失状态 | `parity:d02.split_toggle`、`parity:d02.tabs_split_drag_narrow`、`parity:d10.md_side_preview`、`parity:d10.md_split_collapse_restore`、`parity:d10.browser_side_split` |
@@ -105,7 +105,8 @@
 |---|---|---|---|---|---|
 | D05-01 | 语言识别 / LaTeX 高亮 / 颜色装饰与取色 | 打开文件按扩展名设语言；`ideRegisterLatexLanguage`；颜色装饰 `ideRegisterColorProviders` | 未知扩展名回退 plaintext；LaTeX 自注册语言不污染其他语言；颜色装饰只读展示/取色不擅改文本 | 不支持的语法静默回退；Monaco 缺 API 时跳过装饰不崩 | `parity:d05.lang_mode`；`manual`（LaTeX 高亮/取色） |
 | D05-02 | Monaco 标准编辑能力 | 撤销/重做/查找/替换/多光标/缩放等；改键与 HK_DEFS 编辑器域对应 | 默认不拦截 Monaco 原生键位；仅用户改键时才重绑对应动作；改键清单可恢复默认 | 编辑器聚焦时 `Ctrl+F` / `Ctrl+/` 让给 Monaco；不吞输入法/组合键 | `node scripts/hotkeys_test.js`；`manual` 改键回归 |
-| D05-03 | AI Tab 补全 | 输入/手动触发 `Alt+\`；`Tab` 接受；`Esc` 关闭；`Alt+]` / `Alt+[` 切候选 | 仅轻量模型就绪且开关未关时发请求（`ideAiReady`）；无模型零请求；延迟可配；只在行尾/安全位置触发；过期响应不展示 | 取消/断网/超时静默返回空；内容或光标变化丢弃旧结果；不阻塞按键同步路径 | `parity:d05.ai_gate`；`manual`（真实模型接受/拒绝；P4 自动化目标） |
+| D05-03 | AI Tab 补全 | 输入/手动触发 `Alt+\`；`Tab` 接受；`Esc` 关闭；`Alt+]` / `Alt+[` 切候选 | 仅轻量模型就绪且开关未关时发请求（`ideAiReady`）；无模型零请求并给「打开设置」入口与命令；延迟可配；只在行尾/安全位置触发；过期响应不展示；`Esc` / 取消立即中止在途请求并隐藏 ghost（≤16ms） | 取消/断网/超时静默返回空；内容或光标变化丢弃旧结果；不阻塞按键同步路径 | `parity:d05.ai_gate`、`parity:d05.ai_no_model_gate_settings`、`parity:d05.ai_cancel_abort`；`manual`（真实轻量模型接受/拒绝） |
+| D05-04 | AI 内联改写 / 选中追问 | `Ctrl+I` / 命令「AI 改写选中代码」；`Ctrl+Alt+I` / 命令「AI 问问选中代码」 | 内联改写先展示草稿 / diff，点「应用替换」才写缓冲区；失败可重试、可取消、`Esc` 中止请求；应用后 `Ctrl+Z` 或 toast「撤销」可恢复；追问只开旁注卡片，不改缓冲区 / 选区 / 脏标记 | 选区变化/文件切换后拒绝应用并提示重试；网络失败保留草稿原因与重试；命令在未选中时禁用并说明原因 | `parity:d11.inline_draft_apply_undo`、`parity:d11.inline_error_retry_cancel`、`parity:d11.inline_ask_keeps_buffer` |
 
 ### D06 语言服务
 
@@ -125,6 +126,7 @@
 | D07-02 | 中断 / 清屏 / 重启 | `#ide-term-interrupt`、`#ide-term-clear`、`#ide-term-restart` | 中断只作用于当前实例；清屏清前端/后端缓冲不杀进程；重启后 cwd 保留并重新可用 | 重启失败保留旧状态并提示；不影响其它终端页签 | `parity:d07.terminal_clear_interrupt_restart` |
 | D07-03 | 终端高度记忆 / 拖动恢复 | 拖动 `#ide-term-resizer`；双击恢复默认；工作区快照 `bottom.height`（旧键 `ide_term_height_v1` 迁移） | 高度持久化在合法范围；双击恢复默认 240px；面板隐藏时尺寸计算不异常 | 窗口缩放后 fit 正常；不出现 NaN 尺寸 | `parity:d07.panelhost_registry_max_restore`、`parity:d13.workspace_snapshot_migration` |
 | D07-04 | 问题 / 大纲 / 结果面板统一底部面板 | `Ctrl+J`、页签 `data-btab=term/problems/outline/results`、`window.ideBottom`、PanelHost 注册表 | `window.ideBottom.sync/select/toggle/maxToggle/restore` 兼容门面保留；活动页签状态一致；双击标题栏最大化/还原并写入快照；页签方向键可达 | 无内容空态；面板可关闭；不同视图共用底部容器不互相覆盖；关闭后可按快照恢复 | `parity:d06.problems_panel`、`parity:d07.terminal_tabs_switch`、`parity:d07.panelhost_registry_max_restore` |
+| D07-06 | 统一后台任务与状态栏 | 状态栏 `#ide-status-tasks`；构建 / 编译 / 导出 / 调试 / 翻译任务自动登记 | 任务条显示标签 / 进度文本，点击聚焦对应面板，运行中可取消（中止请求或结束调试 / 导出），失败保留原因与重试；任务存在时状态栏保持可见；调试 / 导出 / 翻译 / ruff 等接入同一中心 | 取消后不覆盖新状态；任务完成短暂显示后移除；失败任务可重试或关闭；无任务时不占位 | `parity:p4.tasks_status_cancel_retry`、`parity:p4.tasks_debug_export`；静态 `ux:统一后台任务模块已接入…` |
 | D07-05 | 拖动调整面板 | resizer 拖动 | 拖动限制最小高度；双击恢复；不触发编辑区选中 | 释放后持久化；窗口太窄仍可操作 | `manual` |
 
 ### D08 运行与调试
@@ -183,7 +185,7 @@
 
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
-| D13-01 | 命令面板 / 命令中心与 MRU / 分组 | `Ctrl+Shift+P` / `F1`；输入 `>` 命令、无前缀文件、`@` 符号、`:` 行号；工具栏按钮、文件树右键菜单、IDE 快捷键同源 | 全部核心命令保留（含预览/导出、标签关闭、搜索替换撤销、命令面板/新建终端等）；快捷键显示与 `HK_DEFS` 同源；空查询显示「最近使用 + 全部命令」/「最近打开 + 全部文件」；MRU（`gm.ide.cmdMru`）由命令中心统一读写；禁用项显示原因且不可执行；Esc 关闭并归还焦点到原控件；行高 ≥24px；ARIA combobox/listbox/live count | 禁用命令点击只提示不关闭面板/不执行；右键菜单项带 `cmd` 时从注册表取禁用原因并记 MRU；快捷键先查 `runByHk` 再回退旧分发；无匹配空态；命令执行后再打开面板焦点不被抢；文件索引未就绪自动刷新；预览/导出无文件/无预览时禁用并说明原因 | `parity:d13.palette_runtime`、`parity:d13.palette_focus_restore`、`parity:d13.command_center_single_source`、`parity:d10.preview_commands_context`、`ux:*` 多项 |
+| D13-01 | 命令面板 / 命令中心与 MRU / 分组 | `Ctrl+Shift+P` / `F1`；输入 `>` 命令、无前缀文件、`@` 符号、`:` 行号；工具栏按钮（`data-hk`）、文件树右键菜单、IDE 快捷键同源 | 全部核心命令保留（含预览/导出、标签关闭、搜索替换撤销、命令面板/新建终端、配置轻量模型、终端/构建/AI 选中守卫等）；快捷键显示与 `HK_DEFS` 同源且改键后工具栏键位提示同步；空查询显示「最近使用 + 全部命令」/「最近打开 + 全部文件」；MRU（`gm.ide.cmdMru`）由命令中心统一读写；禁用项显示原因且不可执行；Esc 关闭并归还焦点到原控件；行高 ≥24px；ARIA combobox/listbox/live count | 禁用命令点击只提示不关闭面板/不执行；右键菜单项带 `cmd` 时从注册表取禁用原因并记 MRU；快捷键先查 `runByHk` 再回退旧分发；无匹配空态；命令执行后再打开面板焦点不被抢；文件索引未就绪自动刷新；预览/导出/运行/终端/选区/轻量模型配置禁用原因明确 | `parity:d13.palette_runtime`、`parity:d13.palette_focus_restore`、`parity:d13.command_center_single_source`、`parity:d13.command_key_hints_and_reasons`、`parity:d10.preview_commands_context`、`ux:*` 多项 |
 | D13-02 | 快捷键注册表 | `?` 快捷键清单；设置逐项改键；分组 IDE/编辑器/输入框/全局 | 同组撞键拒绝、跨组允许并提示；用户自定义优先；`HK_DEFS` 是展示与判定唯一来源；快捷键单测保持通过；`ed.htmlPreview`（`Ctrl+Alt+V`）与命令面板同源 | 输入法组合中不触发；改键后 Monaco 动作解绑/重绑一致；不可改键项 fixed；`hk-doc.js` 必须同步登记新规则 | `node scripts/hotkeys_test.js`；`ux:快捷键展示与 HK_DEFS 同源`、`ux:预览 / 导出命令与禁用原因、HTML 预览快捷键已注册`；`manual` 改键 UI |
 | D13-03 | 批注 | 活动栏批注；`Ctrl+Alt+M` / 命令「添加批注（选中行）」 | 行区间锚定 + quote 兜底；面板按当前文件加载/删除/跳转；共用 `/api/anno/*`；保存失败提示 | 无打开文件/无选区提示；删除确认；切换文件加载旧结果丢弃（`ideAnnoFile` 校验）；不污染其它文件 | `parity:d13.annotations` |
 | D13-04 | `#` 引用 | 聊天输入框 `#` 菜单：当前文件 / 选区 / 诊断 / Git diff | 插入引用对象与后端上下文解析保持既有语义；图片/PDF 不提供文本引用 | 无 IDE 文件时隐藏/提示；引用路径不存在时给出可读错误；不把未保存内容错误冒充实盘内容 | `manual`（P0 跳过：`d13.reference_and_vscode`） |
@@ -225,11 +227,11 @@
 
 ## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：P0 为 47/47 通过（7 跳过）；P1 为 61/61 通过（6 跳过）；P2 为 68/68 通过（6 跳过）；**P3 为 78/78 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
-- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P3 最新同口径样本见 `parity-report.json`；新增 **P3 面板切换 p95：侧栏 17.9ms（目标 ≤80ms）、底部面板 17.2ms（目标 ≤100ms）**。任务 5 审阅链路自动回放墙钟约 5.7s（KLM / 人工校准待 P4–P5）。
-- **a11y 静态扫描**：可见控件 32；缺名称 0；小命中区 7（工作区标题 20px、面包屑 18px、缩放按钮 18px 等，P5 视觉收尾处理）。
-- **代码量**：P0 基线 10,079 行 → P1 11,256 行 → P2 11,410 行 → **P3 12,710 行**（旧树/搜索/标签/分屏/面板约 1,840 行迁出 `ide-core.js` 并拆为 `ide-tree.js` 1,010 / `ide-search.js` 542 / `ide-tabs.js` 732 / `ide-workspace.js` 304，core 4,795→3,346，新增功能净增约 1,300；**用户确认「功能完整优先」，≤6,700 / ≤8,300 行数门如实顺延至 P4**；M5 目标 4,780 / 硬门 4,821）。
-- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P2 报告 F=0.8748 / IDE-CI=114.32；**P3 报告 F=0.8588 / IDE-CI=116.44**（R 0.7584；E 0.596 为回放墙钟波动，不作为优化结论；C/K/S 未采集按 1.00 计；A=1.00）；公式与目标见 `scripts/ide_metrics_baseline.json`。
+- **Parity**：P0 为 47/47 通过（7 跳过）；P1 为 61/61 通过（6 跳过）；P2 为 68/68 通过（6 跳过）；P3 为 78/78 通过（6 跳过）；**P4 为 88/88 通过，0 失败，6 跳过**；未知控制台/运行时错误 = 0；已知 Monaco 基线噪声：`monaco_worker_not_found`、`monaco_canceled`（不计失败，已记录在报告）。
+- **性能（headless CDP 小样本 n<30）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4 最新同口径 **key 34.4ms / skeleton 3.0ms / editable 24.7ms / tab 47.2ms / palette 11.9ms / filter 18.0ms / preview 3.8ms**，均满足 P4 绝对门槛（≤50/50/200/80/80ms）；**P3 面板切换 p95：侧栏 17.7ms、底部面板 18.2ms**；AI 取消耗时 0.4ms（≤16ms）；乐观打开快文件 20ms（慢文件并行不抢占）；任务 5 审阅链路自动回放墙钟约 5.7s（KLM / 人工校准待 P5–P6）。
+- **a11y 静态扫描**：可见控件 28；缺名称 0；小命中区 8（工作区标题 20px、树行 22px、面包屑 18px、缩放按钮 18px 等，P5 视觉收尾处理）；A 维度因基线 7→8 波动记为 1.1429（不掩盖）。
+- **代码量**：P0 基线 10,079 行 → P1 11,256 行 → P2 11,410 行 → P3 12,710 行 → **P4 13,485 行**（新增 `ide-tasks.js` 与 AI 草稿 / 任务接入 / 打开反馈，净增 775；**用户确认「功能完整优先」，M4 ≤5,200 与 P2/P3 顺延门如实放到 P5/P6**；M5 目标 4,780 / 硬门 4,821）。
+- **IDE-CI**：P0 基线 F=1.00 / IDE-CI=100；P2 报告 F=0.8748 / IDE-CI=114.32；P3 报告 F=0.8588 / IDE-CI=116.44；**P4 报告 F=0.8979 / IDE-CI=111.37**（R 0.8388；E 0.5838 为回放墙钟波动；A 1.1429 为可见小命中区基线波动；C/K/S 未采集按 1.00 计；不作优化宣称）；公式与目标见 `scripts/ide_metrics_baseline.json`。
 
 ## 6. 后续阶段回滚开关约定
 
@@ -240,6 +242,6 @@
 | P1（已完成） | 预览宿主（Markdown / HTML / 网页）、导出链路 | **回滚点 = revert P1 提交**（按方案一已删除旧实现，不保留双路径代码） | parity 61/61 通过后替换；如需回退整体恢复提交前版本；后续专项改动继续独立提交 |
 | P2（已完成） | ReviewCenter / DiffViewer、审阅事务 | **回滚点 = revert P2 提交**（旧审阅 / Git diff 实现已删除，不保留双路径） | parity 68/68 通过后替换；≤8,300 行代码量门经确认并入 P3 工作台收口兑现 |
 | P3（已完成） | TreeView、SearchView、TabStrip/Split、PanelHost、工作区快照 v1、命令中心 | **回滚点 = revert P3 提交**（旧树/搜索/标签/面板实现已删除，不保留双路径） | parity 78/78 通过后替换；快照读取损坏回退默认并备份原始内容、旧键只读保留；**≤6,700 / ≤8,300 行预算门经用户确认顺延到 P4** |
-| P4 | 乐观打开、AI 补全异步取消、统一任务状态、命令中心收口 | `gm.ide.flags.optimisticOpen` / `aiCompletion` / `taskStatus` | 每块单独开关；AI 补全默认在模型未配置时零请求 |
+| P4（已完成） | 乐观打开与失败重试、AI 补全取消 / 无模型门禁、内联改写草稿 diff 与撤销、统一后台任务、命令中心键位与禁用原因 | **回滚点 = revert P4 提交**（旧直接改写 / 无任务中心路径已替换，不保留双路径） | parity 88/88 通过后替换；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P5/P6** |
 | P5 | 崩溃/草稿恢复、无障碍/视觉收尾 | `gm.ide.flags.workspaceRecovery` / `visualTokens` | 恢复失败安全回退默认布局 |
 | P6 | 迁移垫片清理与发布固化 | 无新功能开关；整体回滚 = revert P6 提交并保留上一通过阶段标签 | 只删除已在新路径运行≥1 个完整阶段且 parity 100% 的旧实现；发布前全量 README/帮助/快捷键清单/NOTES 核对 |

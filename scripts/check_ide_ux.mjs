@@ -212,6 +212,48 @@ check('命令中心：快捷键/工具栏/菜单同源注册表、MRU 与禁用�
   && /cmd: '重命名当前文件'/.test(treeJs) && /commands\.noteMru/.test(read('web/ide-palette.js'))
   && /关闭当前标签/.test(read('web/ide-palette.js')) && /撤销上次替换/.test(read('web/ide-palette.js')));
 
+/* ---------- 2.7 P4 编辑器与 AI 协作：乐观打开 / AI 草稿与取消 / 统一后台任务 / 命令中心键位 ---------- */
+const tasksJs = read('web/ide-tasks.js');
+const readerJs = read('web/reader.js');
+const coreJsP4 = read('web/ide-core.js');
+check('统一后台任务模块已接入并在 core 之前加载；状态栏任务条节点与样式齐全',
+  /ide-tasks\.js/.test(html)
+  && html.indexOf('/static/ide-tasks.js') < html.indexOf('/static/ide-core.js')
+  && /id="ide-status-tasks"/.test(html)
+  && /GMIDE\.tasks =|K\.tasks =/.test(tasksJs)
+  && /function start\(|function finish\(|function run\(/.test(tasksJs)
+  && /ide-task-chip/.test(css) && /ide-task-cancel/.test(tasksJs)
+  && /prefers-reduced-motion/.test(css));
+check('构建 / 调试 / 导出 / 翻译任务接入统一任务中心（可取消 / 失败原因 / 重试）',
+  /GMIDE\.tasks/.test(read('web/ide-preview.js'))
+  && /GMIDE\.tasks/.test(readerJs) && /翻译文档/.test(readerJs)
+  && /label: '编译 LaTeX'/.test(coreJsP4) && /label: '构建 C\/C\+\+'/.test(coreJsP4)
+  && /label: 'ruff 检查'/.test(coreJsP4) && /ideDebugTaskSync/.test(coreJsP4)
+  && /cancelExport/.test(read('web/ide-preview.js')));
+check('乐观打开：加载骨架 / 失败占位（重试 / 关闭）/ 慢文件不抢占，新开失败状态不会卡住标签',
+  /ide-skeleton/.test(html) && /id="ide-loading-retry"/.test(html) && /id="ide-loading-close"/.test(html)
+  && /function ideOpenFailure\(/.test(coreJsP4) && /ideLastOpen/.test(coreJsP4)
+  && /failMsg/.test(coreJsP4) && /打开失败/.test(coreJsP4)
+  && /\.ide-skeleton/.test(css) && /\.ide-loading\.error/.test(css));
+check('AI 补全：无轻量模型零请求与设置入口、取消中止请求并隐藏 ghost（Esc）、改键提示',
+  /function ideAiCancel\(/.test(coreJsP4) && /ideAiNotReadyHint/.test(coreJsP4)
+  && /ctrl\.abort\(\)/.test(coreJsP4) && /inlineSuggest\.hide/.test(coreJsP4)
+  && /if \(!ideAiReady\(\)\) \{ ideAiNotReadyHint\(\); return; \}/.test(coreJsP4)
+  && /配置轻量模型（AI Tab 补全）/.test(read('web/ide-palette.js'))
+  && /gmOpenSettings\(\{ tab: 'chat' \}\)/.test(coreJsP4));
+check('AI 内联改写：先草稿 / diff 再应用（应用 / 重试 / 取消 / Esc 中止），应用后可撤销',
+  /id="ide-ai-draft"/.test(html) && /id="ide-ai-draft-apply"/.test(html)
+  && /id="ide-ai-draft-retry"/.test(html) && /id="ide-ai-draft-cancel"/.test(html)
+  && /function ideAiDraftDiffHtml/.test(coreJsP4) && /function ideInlineApply/.test(coreJsP4)
+  && /function ideInlineEditRun/.test(coreJsP4) && /editor\.action\.inlineSuggest|executeEdits\('gm-inline-edit'/.test(coreJsP4)
+  && /gm-ai-undo/.test(coreJsP4) && /\.ide-ai-draft/.test(css));
+check('命令中心键位与工具栏同源：data-hk 同步、改键后刷新、运行 / 终端 / 选区命令禁用原因',
+  /function ideSyncKeyHints/.test(coreJsP4) && /function ideHkText/.test(coreJsP4)
+  && /data-hk="ide\.save"/.test(html) && /data-hk="ide\.chatFold"/.test(html)
+  && /ideSyncKeyHints/.test(read('web/hotkeys.js'))
+  && /canRunFile/.test(read('web/ide-palette.js')) && /needTermAlive/.test(read('web/ide-palette.js'))
+  && /needSelection/.test(read('web/ide-palette.js')));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

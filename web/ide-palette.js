@@ -32,6 +32,24 @@
   }
   const needFile = () => (ideHasFile() ? true : '先打开一个文件');
   const needTabish = () => (ideHasTabs() ? true : '没有打开的标签');
+  const needSelection = () => {
+    if (!ideHasFile()) return '先打开一个文件';
+    const ed = state.ideEditor;
+    const sel = ed && typeof ed.getSelection === 'function' ? ed.getSelection() : null;
+    if (!sel || (typeof sel.isEmpty === 'function' && sel.isEmpty())) return '先在编辑器里选中要改的代码';
+    return true;
+  };
+  const canRunFile = () => {
+    if (!ideHasFile()) return '先打开一个文件';
+    const rel = String(state.ideOpen || '');
+    if (/\.tex$/i.test(rel) || /\.py$/i.test(rel) || /\.(c|cc|cpp|cxx)$/i.test(rel)) return true;
+    return '当前文件类型不支持运行（支持 .tex / .py / .c / .cpp）';
+  };
+  const needTerm = () => (typeof ideTermState !== 'undefined' && ideTermState ? true : '没有打开的终端');
+  const needTermAlive = () => {
+    if (!(typeof ideTermState !== 'undefined' && ideTermState)) return '没有打开的终端';
+    return ideTermState.alive ? true : '终端未运行，可按回车重启';
+  };
   const reviewOpen = () => (typeof ideReviewIsOpen === 'function' && ideReviewIsOpen() ? true : '当前没有打开的审阅');
   const reviewCanAi = () => {
     if (!(typeof ideReviewIsOpen === 'function' && ideReviewIsOpen())) return '当前没有打开的审阅';
@@ -99,8 +117,9 @@
     { title: '转到定义', key: 'F12', hk: 'ed.gotoDef', when: needFile, run: () => ideIntelGoto('definition') },
     { title: '查找引用', key: 'Shift+F12', hk: 'ed.gotoRefs', when: needFile, run: () => ideIntelGoto('references') },
     { title: '重命名符号', key: 'F2', hk: 'ed.renameSymbol', when: needFile, run: () => ideRenameSymbol() },
-    { title: 'AI 改写选中代码', key: 'Ctrl+I', hk: 'ed.inlineEdit', when: needFile, run: () => ideInlineEditAI() },
-    { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', hk: 'ed.inlineAsk', when: needFile, run: () => ideInlineAsk() },
+    { title: 'AI 改写选中代码', key: 'Ctrl+I', hk: 'ed.inlineEdit', when: needSelection, run: () => ideInlineEditAI() },
+    { title: 'AI 问问选中代码（多轮追问）', key: 'Ctrl+Alt+I', hk: 'ed.inlineAsk', when: needSelection, run: () => ideInlineAsk() },
+    { title: '配置轻量模型（AI Tab 补全）', run: () => { if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'chat' }); } },
     { title: '网页预览', key: 'Ctrl+Alt+V', hk: 'ed.htmlPreview', run: () => idePreviewPreviewHtml() },
     { title: 'Markdown 预览', key: 'Ctrl+Shift+V', hk: 'ed.mdPreview', when: needMd, run: () => ideMdToggle() },
     { title: 'Markdown 预览到侧边', when: needMd, run: () => ideMdOpenToSide() },
@@ -112,10 +131,16 @@
     { title: '编译 LaTeX（生成 PDF）', key: 'Ctrl+Alt+B', hk: 'ed.texBuild', when: needTex, run: () => ideTexBuild() },
     { title: '打开当前 LaTeX 的 PDF', when: needTex, run: () => ideTexOpenPdf() },
     { title: '清理 LaTeX 辅助文件', when: needTex, run: () => ideTexClean() },
-    { title: '运行当前文件 / 编译并运行', key: 'Ctrl+Alt+R', hk: 'ed.runFile', when: needFile, run: () => ideRunCurrent() },
+    { title: '运行当前文件 / 编译并运行', key: 'Ctrl+Alt+R', hk: 'ed.runFile', when: canRunFile, run: () => ideRunCurrent() },
     { title: '格式化文档', key: 'Shift+Alt+F', hk: 'ed.formatDoc', when: needFile, run: () => ideFormatDoc() },
     { title: 'Python：ruff 检查', when: needPy, run: () => ideRuffCheck() },
+    { title: 'Python：运行当前文件', when: needPy, run: () => ideRunPython() },
+    { title: '构建 C/C++（gcc）', when: () => (ideFileEnds(/\.(c|cc|cpp|cxx)$/i) ? true : '先打开 .c / .cpp 文件'), run: () => ideBuildC() },
     { title: 'C：语法检查（gcc）', when: needC, run: () => ideCCheck(state.ideOpen) },
+    { title: '终端：中断当前命令', when: needTermAlive, run: () => ideTermInterrupt() },
+    { title: '终端：清空当前终端', when: needTerm, run: () => ideTermClear() },
+    { title: '终端：重启当前终端', when: needTerm, run: () => ideTermRestart() },
+    { title: '终端：关闭当前终端', when: needTerm, run: () => ideTermClose() },
     { title: '显示资源管理器', hk: 'ide.viewExplorer', run: () => ideSwitchSide('explorer') },
     { title: '收起 / 展开文件管理区', key: 'Ctrl+B', hk: 'ide.sidebar', run: () => ideToggleSidebar() },
     { title: '打开 / 关闭底部面板', key: 'Ctrl+J', hk: 'ide.panel', run: () => {

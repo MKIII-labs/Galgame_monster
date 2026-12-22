@@ -784,17 +784,37 @@
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
           <button id="ide-diff-btn" class="ico-btn hidden" title="查看 AI 变更审阅"><svg class="ic"><use href="#i-history"/></svg></button>
           <button id="ide-chat-fold" class="ico-btn" type="button"
+                  data-hk="ide.chatFold" data-tip="折叠 AI 对话"
                   title="折叠 AI 对话（Ctrl+Alt+J）" aria-label="折叠 AI 对话" aria-pressed="false"
                   ><svg class="ic"><use href="#i-sidebar"/></svg></button>
-          <button id="ide-save" class="ico-btn" title="保存（Ctrl+S）"><svg class="ic"><use href="#i-save"/></svg></button>
+          <button id="ide-save" class="ico-btn" data-hk="ide.save" data-tip="保存" title="保存（Ctrl+S）"><svg class="ic"><use href="#i-save"/></svg></button>
         </div>
         <!-- 面包屑：VS Code 的 22px 路径条（这份 Monaco 构建没有内置 breadcrumbs） -->
         <div id="ide-crumbs" class="ide-crumbs hidden"></div>
         <div class="ide-editor-wrap">
           <div id="ide-editor" class="ide-editor-area"></div>
-          <div id="ide-loading" class="ide-loading hidden">
+          <div id="ide-loading" class="ide-loading hidden" role="status" aria-live="polite">
             <span class="ide-loading-spin" aria-hidden="true"></span>
             <span id="ide-loading-text">正在打开…</span>
+            <span class="ide-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span class="ide-loading-actions">
+              <button type="button" id="ide-loading-retry" class="ide-btn hidden">重试</button>
+              <button type="button" id="ide-loading-close" class="ide-btn hidden">关闭</button>
+            </span>
+          </div>
+          <!-- AI 内联改写草稿：先展示 diff 再决定应用 / 取消（Esc 取消） -->
+          <div id="ide-ai-draft" class="ide-ai-draft hidden" role="dialog" aria-label="AI 改写草稿">
+            <div class="ide-ai-draft-head">
+              <span id="ide-ai-draft-title" class="ide-ai-draft-title">AI 改写草稿</span>
+              <span id="ide-ai-draft-state" class="ide-ai-draft-state" role="status" aria-live="polite"></span>
+              <button type="button" id="ide-ai-draft-close" class="ico-btn" title="取消（Esc）" aria-label="取消 AI 改写">✕</button>
+            </div>
+            <div id="ide-ai-draft-diff" class="ide-ai-draft-diff"></div>
+            <div class="ide-ai-draft-actions">
+              <button type="button" id="ide-ai-draft-retry" class="ide-btn hidden">重试</button>
+              <button type="button" id="ide-ai-draft-cancel" class="ide-btn">取消</button>
+              <button type="button" id="ide-ai-draft-apply" class="ide-btn primary hidden">应用替换</button>
+            </div>
           </div>
           <div id="ide-fallback" class="ide-fallback">
             <textarea id="ide-text" class="ide-text" spellcheck="false"
@@ -978,6 +998,7 @@
         <div class="ide-status hidden">
           <span id="ide-status-path" class="ide-status-path">—</span>
           <span class="ide-status-right">
+            <span id="ide-status-tasks" class="ide-status-tasks hidden" role="status" aria-live="polite"></span>
             <button id="ide-status-problems" class="ide-status-chip hidden" type="button"
                     title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
             <span class="ide-zoom-ctl" title="编辑器缩放：Ctrl+Alt+= / -，Ctrl+Alt+0 重置；也可 Ctrl+滚轮">
@@ -3086,8 +3107,8 @@
           <summary>编辑器 AI Tab 补全</summary>
           <div class="help-body">
             <ul>
-              <li><strong>前提</strong>：必须先在「模型接入」里配置轻量模型（<code>light_model</code>）才会触发，避免拿主模型每 350ms 烧一次 token；没配时不会自动请求。</li>
-              <li><strong>使用</strong>：光标停顿后自动请求，显示灰色 ghost 建议，按 <kbd>Tab</kbd> 接受、<kbd>Alt</kbd>+<kbd>\\</kbd> 手动触发、<kbd>Esc</kbd> 关闭；可调停顿时间（默认 350 毫秒）和最多补几行（默认 8）。</li>
+              <li><strong>前提</strong>：必须先在「模型接入」里配置轻量模型（<code>light_model</code>）才会触发，避免拿主模型每 350ms 烧一次 token；没配时不会自动请求，也不会发任何补全请求。手动按 <kbd>Alt</kbd>+<kbd>\\</kbd> 或执行命令时会提示并给出「打开设置」入口；命令面板也可直接搜「配置轻量模型（AI Tab 补全）」。</li>
+              <li><strong>使用</strong>：光标停顿后异步请求，显示灰色 ghost 建议，按 <kbd>Tab</kbd> 接受、<kbd>Alt</kbd>+<kbd>\\</kbd> 手动触发、<kbd>Esc</kbd> 立即取消请求并隐藏建议；可调停顿时间（默认 350 毫秒）和最多补几行（默认 8）。请求不阻塞输入，光标移动或内容变化后旧结果不会出现。</li>
               <li>只提供编辑器输入建议，不会改文件除非你接受；与聊天 / Agent 相互独立。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>经常在 IDE 里写代码且配了便宜快的小模型时开；不常用编辑器或没配轻量模型就关着。</p>
@@ -3165,6 +3186,8 @@
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
               <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 打开预览标签，支持侧边预览、目录、导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
+              <li><strong>打开反馈与后台任务</strong>：点击打开文件会立刻出现加载标签与编辑区骨架，慢文件或读取慢不会挡住其它标签；打开失败会在编辑区保留原因与「重试 / 关闭」占位。构建、编译、导出、调试、翻译等长任务会出现在底部状态栏：点任务可跳到对应面板 / 输出，运行中可取消；失败的任务保留原因与「重试」按钮。没有打开文件但仍有后台任务时状态栏也会显示。</li>
+              <li><strong>AI 改写与追问</strong>：<kbd>Ctrl</kbd>+<kbd>I</kbd> 内联改写会先弹出草稿 / diff 卡片，点「应用替换」才真正改代码（<kbd>Ctrl</kbd>+<kbd>Z</kbd> 或提示里的「撤销」可恢复），请求失败可重试，<kbd>Esc</kbd> 或「取消」中止请求且不改代码；<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> 选中追问只打开旁注卡片，不改动当前缓冲区与选区。</li>
             </ul>
             <p class="help-tip"><strong>什么时候用：</strong>要连续看 / 改一个项目时切 IDE；只是临时让 AI 改一下文件，用 Solo 的变更审阅就够了。</p>
           </div>
@@ -4168,6 +4191,7 @@
 <!-- 阅读器（PDF / 文档）与 xterm 终端内核按需加载：见 web/feature-loader.js -->
 <script defer src="/static/ide-kernel.js"></script>
 <script defer src="/static/ide-workspace.js"></script>
+<script defer src="/static/ide-tasks.js"></script>
 <script defer src="/static/ide-diff.js"></script>
 <script defer src="/static/ide-review.js"></script>
 <script defer src="/static/ide-preview.js"></script>

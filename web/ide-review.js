@@ -9,6 +9,7 @@ const RC = {
   editor: null, model: null, doc: null, git: null, summary: null,
   retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
   aiBusy: false, busy: false, tipSid: '', tipPanel: '', tipLive: false, tipClosed: false,
+  diffCtrl: null,
 };
 let ideReviewBusy = false;
 let ideReviewSeq = 0;
@@ -421,13 +422,16 @@ async function rcRenderAI(opts) {
   rcHeader();
   rcState('loading', '正在读取改动…');
   RC.retry = () => rcRenderAI(o);
+  if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } }
+  const ctrl = new AbortController();
+  RC.diffCtrl = ctrl;
   let r;
   try {
     r = await api('/api/sandbox/diff', {
       session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, context: RC.ctx,
-    });
+    }, { signal: ctrl.signal });
   } catch (e) {
-    if (seq !== RC.seq) return;
+    if (seq !== RC.seq || ctrl.signal.aborted) return;
     const msg = (e && e.message) || String(e);
     if (/原始内容|已撤销|超出保留|过期|找不到|404/.test(msg)) {
       it.expired = true;
@@ -439,6 +443,8 @@ async function rcRenderAI(opts) {
       { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
     ]);
     return;
+  } finally {
+    if (RC.diffCtrl === ctrl) RC.diffCtrl = null;
   }
   if (seq !== RC.seq) return;
   if (!r || !r.ok) {
@@ -549,6 +555,9 @@ async function ideReviewSettle(action) {
   }
   ideReviewBusy = true; RC.busy = true; rcHeader();
   RC.retry = () => ideReviewSettle(action);
+  RC.seq += 1;
+  if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
+  rcAbortPrefetch();
   try {
     let r;
     try {
@@ -622,6 +631,9 @@ async function rcSettleAllDo(action, items, opts) {
   }
   ideReviewBusy = true; RC.busy = true; rcHeader();
   RC.retry = () => rcSettleAllDo(action, allItems, o);
+  RC.seq += 1;
+  if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
+  rcAbortPrefetch();
   const accept = action === 'accept';
   try {
     let r;
@@ -1129,14 +1141,28 @@ function ideReviewEndTurn(row, quiet, sid) {
   ideReviewPrefetchStats(pending);
   if (!quiet && isCurSid && (state.uiMode === 'ide' || state.uiMode === 'solo')) ideReviewShow(start);
 }
+const RC_PREFETCH = new Set();
+function rcAbortPrefetch() {
+  RC_PREFETCH.forEach((ctrl) => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } });
+  RC_PREFETCH.clear();
+}
 async function ideReviewPrefetchStats(items) {
+  const active = (state.ideReview || [])[state.ideReviewIdx];
+  const activeTokens = active && Array.isArray(active.tokens) ? active.tokens : [];
   await Promise.all((items || []).map(async (it) => {
     if (!it || !it.baseToken) return;
+    if (state.ideSettledTokens && state.ideSettledTokens[it.baseToken]) return;
+    if (active && (it === active || activeTokens.indexOf(it.baseToken) >= 0)) return;
+    const ctrl = new AbortController();
+    RC_PREFETCH.add(ctrl);
     try {
-      const r = await api('/api/sandbox/diff', { session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, stat: 1 });
+      const r = await api('/api/sandbox/diff', {
+        session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, stat: 1,
+      }, { signal: ctrl.signal });
       if (!r || !r.ok) return;
       it.adds = Number(r.adds) || 0; it.dels = Number(r.dels) || 0;
-    } catch (e) { /* 统计失败不影响审阅 */ }
+    } catch (e) { /* 统计失败 / 取消不影响审阅 */ }
+    finally { RC_PREFETCH.delete(ctrl); }
   }));
   if (typeof renderIdeTabs === 'function') renderIdeTabs();
   ideReviewCardRefresh(); ideReviewTipRefresh();

@@ -3941,6 +3941,22 @@
   /* 术语表：见 reader/glossary.js（通过 RDR 别名调用） */
 
   async function translate(pages, force, retry) {
+    var taskApi = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
+    var retryFn = function () { translate(pages, force, retry); };
+    if (taskApi) {
+      taskApi.start({
+        id: 'reader-translate', kind: 'translate', label: '翻译文档',
+        detail: RD.rel ? String(RD.rel).split('/').pop() : '',
+        focus: function () {
+          try { var root = document.querySelector('.rd-root'); if (root) root.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
+        },
+        cancel: function () {
+          if (RD.stream) { try { RD.stream.abort(); } catch (e) { /* 忽略 */ } }
+          if (taskApi) taskApi.finish('reader-translate', { state: 'error', error: '已取消', detail: '已取消', retry: retryFn });
+        },
+        retry: retryFn,
+      });
+    }
     try {
       var payload = { session_id: sessionId(), path: RD.rel, lang: 'zh' };
       if (pages) payload.pages = pages;
@@ -3949,14 +3965,17 @@
       var r = await api('/api/reader/translate', payload);
       if (!r || !r.ok) throw new Error((r && r.error) || '启动翻译失败');
       if (!r.total) {                // 已经全译过：静默返回，不打扰阅读
+        if (taskApi) taskApi.remove('reader-translate');
         if (retry) toast('没有需要补译的段落', 'ok');
         return;
       }
       RD.job = r.job_id;
       RD.streaming = true;
       refreshTransBtns();
+      if (taskApi) taskApi.update('reader-translate', { detail: '0/' + (Number(r.total) || '?') + ' 段' });
       streamEvents(r.job_id);
     } catch (e) {
+      if (taskApi) taskApi.finish('reader-translate', { state: 'error', error: (e.message || String(e)), detail: '失败', retry: retryFn });
       toast('翻译失败：' + (e.message || e), 'error');
     }
   }
@@ -3964,6 +3983,8 @@
   async function streamEvents(jobId) {
     var ctrl = new AbortController();
     RD.stream = ctrl;
+    var taskApi = (window.GMIDE && GMIDE.tasks) ? GMIDE.tasks : null;
+    var doneSeen = false;
     try {
       var res = await fetch('/api/reader/events', {
         method: 'POST', headers: rdAuthHeaders(),
@@ -3976,6 +3997,11 @@
           applyTrans(obj.id, obj.text);
           if (obj.warn) markWarn(obj.id, obj.warn);
           if (obj.term_miss) markWarn(obj.id, obj.term_miss);
+          if (taskApi) {
+            var totalN = Number(RD.totalBlocks || obj.total || 0);
+            var doneN = Number(RD.doneBlocks || obj.done || 0);
+            taskApi.update('reader-translate', { detail: doneN + '/' + (totalN || '?') + ' 段' });
+          }
         } else if (obj.type === 'error') toast('部分段落翻译失败：' + (obj.message || ''), 'error');
         else if (obj.type === 'glossary') {
           if (obj.count) RD.terms = obj.count;
@@ -3986,20 +4012,49 @@
         else if (obj.type === 'queued') {
           RD.skipped = Number(obj.skipped || 0);
           updateStat();
+          if (taskApi && obj.total) taskApi.update('reader-translate', { detail: RD.doneBlocks + '/' + obj.total + ' 段' });
         } else if (obj.type === 'done') {
+          doneSeen = true;
           RD.job = null;
           RD.skipped = Number(obj.skipped || RD.skipped || 0);
           if (obj.failed) {
             toast('有 ' + obj.failed + ' 段没译出来，可在阅读器工具条上点「重试失败段」重试', 'error');
+            if (taskApi) {
+              taskApi.finish('reader-translate', {
+                state: 'error', error: '有 ' + obj.failed + ' 段没译出来', detail: '部分失败',
+                retry: function () { translate(null, false, true); },
+              });
+            }
+          } else if (taskApi) {
+            taskApi.finish('reader-translate', {
+              state: 'ok', detail: (RD.doneBlocks || 0) + '/' + (RD.totalBlocks || RD.doneBlocks || 0) + ' 段',
+            });
           }
           updateProgress();
         }
       });
     } catch (e) {
       if (e.name !== 'AbortError') toast('翻译事件流中断：' + (e.message || e), 'error');
+      if (taskApi) {
+        taskApi.finish('reader-translate', {
+          state: 'error',
+          error: e.name === 'AbortError' ? '已取消' : (e.message || String(e)),
+          detail: e.name === 'AbortError' ? '已取消' : '中断',
+          retry: function () { translate(null, false, true); },
+        });
+      }
     } finally {
       RD.stream = null;
       RD.streaming = false;
+      if (taskApi && !doneSeen) {
+        var curTask = taskApi.get ? taskApi.get('reader-translate') : null;
+        if (curTask && curTask.state === 'running') {
+          taskApi.finish('reader-translate', {
+            state: 'error', error: '翻译事件流中断', detail: '中断',
+            retry: function () { translate(null, false, true); },
+          });
+        }
+      }
       refreshTransBtns();
       updateProgress();
       if (RD.pending.size) rdEnsurePages([]);

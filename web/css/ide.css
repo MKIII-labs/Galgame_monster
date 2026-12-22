@@ -860,3 +860,40 @@ body.ide-zen #main.ide-mode { padding-right: 0 !important; }
 .ide-tab:focus-visible { z-index: 1; }
 .ide-hit.active { background: var(--bg-active); color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .ide-search-bar { transition: none; } }
+/* P4：乐观打开骨架 / 打开失败占位 / 状态栏任务 / AI 改写草稿 */
+.ide-loading { flex-direction: column; gap: 7px; text-align: center; padding: 12px; }
+.ide-skeleton { display: flex; flex-direction: column; gap: 7px; width: min(360px, 72%); margin-top: 6px; }
+.ide-skeleton i { display: block; height: 9px; border-radius: 4px; background: linear-gradient(90deg, var(--bg-hover), var(--bg-active), var(--bg-hover)); background-size: 200% 100%; animation: ideSkel 1.1s linear infinite; }
+.ide-skeleton i:nth-child(2) { width: 82%; }
+.ide-skeleton i:nth-child(3) { width: 64%; }
+.ide-skeleton i:nth-child(4) { width: 74%; }
+@keyframes ideSkel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.ide-loading-actions { display: flex; gap: 8px; margin-top: 4px; }
+.ide-loading.error .ide-loading-spin, .ide-loading.error .ide-skeleton { display: none; }
+.ide-loading.error #ide-loading-text { color: var(--danger); max-width: min(560px, 86%); word-break: break-word; }
+.ide-status-tasks { display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 6px; max-width: 55vw; overflow-x: auto; }
+.ide-status-tasks.hidden { display: none; }
+.ide-task-chip { display: inline-flex; align-items: center; height: 20px; border-radius: 4px; background: var(--bg-hover); color: var(--ide-status-fg, var(--text)); font-size: var(--fs-2xs); max-width: 320px; }
+.ide-task-chip.ide-task-error { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.ide-task-main { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ide-task-main:hover { background: var(--bg-active); }
+.ide-task-main:focus-visible, .ide-task-act:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.ide-task-ico { flex: none; opacity: .85; }
+.ide-task-running .ide-task-ico { animation: ideTaskSpin 1.1s linear infinite; }
+@keyframes ideTaskSpin { to { transform: rotate(360deg); } }
+.ide-task-label { flex: none; font-weight: var(--fw-semibold, 600); }
+.ide-task-detail { overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.ide-task-act { flex: none; height: 20px; padding: 0 5px; border: 0; border-radius: 0 4px 4px 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ide-task-act:hover { background: var(--bg-active); }
+.ide-ai-draft { position: absolute; right: 12px; bottom: 12px; z-index: 18; display: flex; flex-direction: column; gap: 8px; width: min(520px, calc(100% - 24px)); max-height: 62%; padding: 10px 12px; background: var(--bg-side); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text); font-size: var(--fs-xs); }
+.ide-ai-draft.hidden { display: none; }
+.ide-ai-draft-head { display: flex; align-items: center; gap: 8px; }
+.ide-ai-draft-title { font-weight: var(--fw-bold); flex: none; }
+.ide-ai-draft-state { flex: 1; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-ai-draft-state.error { color: var(--danger); }
+.ide-ai-draft-diff { overflow: auto; max-height: 260px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--ide-editor-bg); font-family: var(--mono); font-size: var(--fs-2xs); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.ide-ai-draft-diff .ai-del { color: var(--danger); }
+.ide-ai-draft-diff .ai-add { color: var(--ok); }
+.ide-ai-draft-diff .ai-hint { color: var(--text-dim); }
+.ide-ai-draft-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .ide-skeleton i, .ide-task-running .ide-task-ico { animation: none; } }

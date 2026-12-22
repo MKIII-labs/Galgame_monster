@@ -386,6 +386,12 @@ function bindIdePanelUI() {
   ideInitNotice();
   if (typeof ideTreeBindUI === 'function') ideTreeBindUI();
   if (typeof ideSearchBindUI === 'function') ideSearchBindUI();
+  if (window.GMIDE && GMIDE.tasks && typeof GMIDE.tasks.bindUi === 'function') {
+    GMIDE.tasks.bindUi();
+    GMIDE.tasks.onChange = ideUpdateStatus;
+  }
+  if (typeof ideSyncKeyHints === 'function') ideSyncKeyHints();
+  if (typeof ideAiDraftBindUI === 'function') ideAiDraftBindUI();
   $('#ide-newfile').onclick = () => runCmd('新建文件');
   $('#ide-newdir').onclick = () => runCmd('新建文件夹');
   $('#ide-rename').onclick = () => runCmd('重命名当前文件');

@@ -3224,6 +3224,676 @@ try {
     return r;
   });
 
+  /* ================= P4 · 编辑器与 AI 协作体验（乐观打开 / AI 补全与内联 / 后台任务 / 命令中心） ================= */
+  await check('d02.optimistic_open_nonblocking', '2 编辑器与布局', '乐观打开：骨架 ≤50ms、慢文件不阻塞其它标签、失败占位可重试', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const slow = dir + '/perf.js', fast = dir + '/code.js', miss = dir + '/fail-open.txt';
+      for (const p of [slow, fast, miss]) {
+        state.ideDirtyMap[p] = false;
+        if ((state.ideTabList || []).includes(p)) ideCloseTabForce(p);
+      }
+      const origFetch = window.fetch;
+      let releaseSlow = null;
+      const gate = new Promise((res) => { releaseSlow = res; });
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/file') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (b.path === slow) return gate.then(() => origFetch.call(window, url, opts));
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      const t0 = performance.now();
+      const slowP = openIdeFile(slow, { pin: true });
+      await new Promise((x) => requestAnimationFrame(() => x()));
+      const skeletonMs = performance.now() - t0;
+      const loading = document.getElementById('ide-loading');
+      const skeletonShown = !!loading && !loading.classList.contains('hidden');
+      const loadingTab = Array.from(document.querySelectorAll('#ide-tabs .ide-tab'))
+        .some((el) => (el.dataset.path || '') === slow || /\\.js/.test(el.textContent || ''));
+      const tFast = performance.now();
+      await openIdeFile(fast, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === fast && state.ideModels[fast]) break;
+        await new Promise((x) => setTimeout(x, 15));
+      }
+      const fastMs = performance.now() - tFast;
+      const editableFast = state.ideOpen === fast && !!state.ideModels[fast];
+      releaseSlow();
+      await slowP;
+      await new Promise((x) => setTimeout(x, 60));
+      const stillFast = state.ideOpen === fast;
+      window.fetch = origFetch;
+      // 读取失败：独立错误占位 + 重试按钮
+      const origFetch2 = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/file') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (b.path === miss) {
+              return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'simulated-read-fail' }), {
+                status: 200, headers: { 'Content-Type': 'application/json' },
+              }));
+            }
+          } catch (e) {}
+        }
+        return origFetch2.call(window, url, opts);
+      };
+      await openIdeFile(miss, { pin: true });
+      const failBox = document.getElementById('ide-loading');
+      const failShown = !!failBox && failBox.classList.contains('error') && !failBox.classList.contains('hidden')
+        && /simulated-read-fail/.test((document.getElementById('ide-loading-text') || {}).textContent || '')
+        && !!document.querySelector('#ide-loading-retry:not(.hidden)');
+      const tabStuck = !!document.querySelector('#ide-tabs .ide-tab-loading');
+      window.fetch = origFetch2;
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: miss, content: 'retry-ok-content' });
+      document.getElementById('ide-loading-retry').click();
+      let retryOk = false;
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === miss && state.ideModels[miss]
+          && state.ideModels[miss].getValue().includes('retry-ok-content')) { retryOk = true; break; }
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      for (const p of [slow, fast, miss]) {
+        state.ideDirtyMap[p] = false;
+        if ((state.ideTabList || []).includes(p)) ideCloseTabForce(p);
+      }
+      return {
+        ok: skeletonMs <= 50 && skeletonShown && loadingTab && editableFast && fastMs <= 200
+          && stillFast && failShown && !tabStuck && retryOk,
+        detail: '骨架=' + skeletonMs.toFixed(1) + 'ms 加载标签=' + loadingTab + ' 快文件=' + fastMs.toFixed(1)
+          + 'ms 可编辑=' + editableFast + ' 不被抢占=' + stillFast + ' 失败占位=' + failShown
+          + ' 无卡死标签=' + !tabStuck + ' 重试=' + retryOk,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d05.ai_no_model_gate_settings', '5 编辑器增强', '无轻量模型时 AI 补全零请求，并给出设置入口', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const model = state.ideModels[rel];
+      const origCfg = state.config;
+      state.config = Object.assign({}, origCfg, { light_model: '', ide_ai_complete: true, ide_ai_complete_delay_ms: 0 });
+      const origFetch = window.fetch;
+      let completeCalls = 0;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/complete')) completeCalls += 1;
+        return origFetch.call(window, url, opts);
+      };
+      IDE_AI.hintShown = false;
+      IDE_AI.key = '';
+      const pos = { lineNumber: 2, column: model.getLineMaxColumn(2) };
+      const res = await ideAiProvide(model, pos, null);
+      const empty = !res || !res.items || res.items.length === 0;
+      const ready = ideAiReady();
+      // 手动触发提示 + 设置入口
+      ideAiNotReadyHint();
+      await new Promise((x) => setTimeout(x, 30));
+      let settingsOpened = '';
+      const origOpen = window.gmOpenSettings;
+      window.gmOpenSettings = (o) => { settingsOpened = (o && o.tab) || 'default'; };
+      const toastEl = Array.from(document.querySelectorAll('.toast-item')).reverse()
+        .find((el) => /轻量模型/.test(el.textContent || ''));
+      const act = toastEl ? toastEl.querySelector('.toast-act') : null;
+      if (act) act.click();
+      const toastActOk = !!act && /打开设置/.test(act.textContent || '') && settingsOpened === 'chat';
+      window.fetch = origFetch;
+      window.gmOpenSettings = origOpen;
+      state.config = origCfg;
+      const cmd = GMIDE.commands.get('配置轻量模型（AI Tab 补全）');
+      const cmdOk = !!cmd && GMIDE.commands.resolve(cmd).enabled === true;
+      return {
+        ok: empty && !ready && completeCalls === 0 && toastActOk && cmdOk,
+        detail: '空建议=' + empty + ' 请求数=' + completeCalls + ' 设置入口=' + toastActOk
+          + ' 命令=' + cmdOk,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d05.ai_cancel_abort', '5 编辑器增强', 'AI 补全在途请求可取消并立即隐藏（Esc / 取消 ≤16ms）', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const model = state.ideModels[rel];
+      const origCfg = state.config;
+      state.config = Object.assign({}, origCfg, { light_model: 'test-light', ide_ai_complete: true, ide_ai_complete_delay_ms: 0 });
+      const origFetch = window.fetch;
+      let fetchCalled = 0;
+      let aborted = false;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/complete')) {
+          fetchCalled += 1;
+          return new Promise((resolve, reject) => {
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => {
+                aborted = true;
+                const e = new Error('aborted');
+                e.name = 'AbortError';
+                reject(e);
+              }, { once: true });
+            }
+          });
+        }
+        return origFetch.call(window, url, opts);
+      };
+      let cancelledCb = null;
+      const token = {
+        isCancellationRequested: false,
+        onCancellationRequested(cb) { cancelledCb = cb; },
+      };
+      IDE_AI.key = '';
+      IDE_AI.text = 'ghost';
+      IDE_AI.texts = ['ghost'];
+      const pos = { lineNumber: 2, column: model.getLineMaxColumn(2) };
+      const p = ideAiProvide(model, pos, token);
+      for (let i = 0; i < 80; i++) {
+        if (fetchCalled) break;
+        await new Promise((x) => setTimeout(x, 10));
+      }
+      const ed = state.ideEditor;
+      const origTrigger = ed.trigger.bind(ed);
+      const triggers = [];
+      ed.trigger = function () {
+        triggers.push(Array.from(arguments));
+        return origTrigger.apply(ed, arguments);
+      };
+      const t0 = performance.now();
+      ideAiCancel();
+      const cancelMs = performance.now() - t0;
+      if (cancelledCb) cancelledCb();
+      const res = await p;
+      ed.trigger = origTrigger;
+      window.fetch = origFetch;
+      state.config = origCfg;
+      const hideTriggered = triggers.some((a) => a[1] === 'editor.action.inlineSuggest.hide');
+      const ok = fetchCalled >= 1 && aborted && !!res && (!res.items || res.items.length === 0)
+        && IDE_AI.text === '' && hideTriggered && cancelMs <= 16;
+      return {
+        ok: ok,
+        detail: '请求=' + fetchCalled + ' 中止=' + aborted + ' 清空=' + (IDE_AI.text === '')
+          + ' 隐藏=' + hideTriggered + ' 取消耗时=' + cancelMs.toFixed(2) + 'ms',
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d11.inline_draft_apply_undo', '11 AI 协作与审阅', '内联改写先出草稿 / diff，应用后 Ctrl+Z（toast 动作）可撤销', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      const origValue = model.getValue();
+      state.ideDirtyMap[rel] = false;
+      const sel = new state.ideMonaco.Selection(2, 1, 4, 2);
+      ed.setSelection(sel);
+      const origPrompt = window.appPrompt;
+      window.appPrompt = async () => '把 1 改成 42';
+      const newText = ['function parityTarget() {', '  return 42;', '}'].join(String.fromCharCode(10));
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/inline_edit')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, text: newText }), {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+          }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      const runP = ideInlineEditAI();
+      let draftShown = false, diffOk = false;
+      const box = document.getElementById('ide-ai-draft');
+      for (let i = 0; i < 120; i++) {
+        if (box && !box.classList.contains('hidden')
+          && !document.getElementById('ide-ai-draft-apply').classList.contains('hidden')) {
+          draftShown = true;
+          const diff = document.getElementById('ide-ai-draft-diff');
+          diffOk = !!diff.querySelector('.ai-del') && !!diff.querySelector('.ai-add')
+            && /return 42/.test(diff.textContent || '');
+          break;
+        }
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      await runP;
+      const unchangedBeforeApply = model.getValue() === origValue;
+      const applyBtn = document.getElementById('ide-ai-draft-apply');
+      if (applyBtn) applyBtn.click();
+      await new Promise((x) => setTimeout(x, 40));
+      const applied = model.getValue().includes('return 42;') && state.ideDirtyMap[rel] === true;
+      const closedAfterApply = box.classList.contains('hidden');
+      let undoToast = null;
+      for (let i = 0; i < 60; i++) {
+        undoToast = Array.from(document.querySelectorAll('.toast-item')).reverse()
+          .find((el) => /已应用 AI 改写/.test(el.textContent || ''));
+        if (undoToast) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      const undoAct = undoToast ? undoToast.querySelector('.toast-act') : null;
+      if (undoAct) undoAct.click();
+      await new Promise((x) => setTimeout(x, 80));
+      const undone = model.getValue() === origValue;
+      window.fetch = origFetch;
+      window.appPrompt = origPrompt;
+      state.ideDirtyMap[rel] = false;
+      return {
+        ok: draftShown && diffOk && unchangedBeforeApply && applied && closedAfterApply && !!undoAct && undone,
+        detail: '草稿=' + draftShown + ' diff=' + diffOk + ' 应用前未改=' + unchangedBeforeApply
+          + ' 应用=' + applied + ' 关闭=' + closedAfterApply + ' 撤销按钮=' + !!undoAct + ' 撤销恢复=' + undone,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d11.inline_error_retry_cancel', '11 AI 协作与审阅', '内联改写失败可重试、草稿可取消、Esc 中止在途请求', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      const origValue = model.getValue();
+      state.ideDirtyMap[rel] = false;
+      const sel = new state.ideMonaco.Selection(2, 1, 4, 2);
+      ed.setSelection(sel);
+      const origPrompt = window.appPrompt;
+      window.appPrompt = async () => '改成 42';
+      const newText = ['function parityTarget() {', '  return 42;', '}'].join(String.fromCharCode(10));
+      const origFetch = window.fetch;
+      let calls = 0;
+      let pendingAborted = false;
+      let mode = 'fail';
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/inline_edit')) {
+          calls += 1;
+          if (mode === 'fail') {
+            return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '模拟网络错误' }), {
+              status: 200, headers: { 'Content-Type': 'application/json' },
+            }));
+          }
+          if (mode === 'ok') {
+            return Promise.resolve(new Response(JSON.stringify({ ok: true, text: newText }), {
+              status: 200, headers: { 'Content-Type': 'application/json' },
+            }));
+          }
+          return new Promise((resolve, reject) => {
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => {
+                pendingAborted = true;
+                const e = new Error('aborted');
+                e.name = 'AbortError';
+                reject(e);
+              }, { once: true });
+            }
+          });
+        }
+        return origFetch.call(window, url, opts);
+      };
+      const box = document.getElementById('ide-ai-draft');
+      const retryBtn = document.getElementById('ide-ai-draft-retry');
+      const cancelBtn = document.getElementById('ide-ai-draft-cancel');
+      // 1) 失败 → 重试
+      await ideInlineEditAI();
+      let errShown = false;
+      for (let i = 0; i < 100; i++) {
+        if (box && !box.classList.contains('hidden') && !retryBtn.classList.contains('hidden')
+          && /模拟网络错误/.test((document.getElementById('ide-ai-draft-state') || {}).textContent || '')) {
+          errShown = true; break;
+        }
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      const unchangedOnErr = model.getValue() === origValue;
+      mode = 'ok';
+      if (retryBtn) retryBtn.click();
+      let retryShown = false;
+      for (let i = 0; i < 100; i++) {
+        if (!document.getElementById('ide-ai-draft-apply').classList.contains('hidden')) { retryShown = true; break; }
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      if (cancelBtn) cancelBtn.click();
+      await new Promise((x) => setTimeout(x, 40));
+      const cancelled = box.classList.contains('hidden') && model.getValue() === origValue;
+      // 2) Esc 取消在途请求
+      mode = 'pending';
+      const p = ideInlineEditAI();
+      let busy = false;
+      for (let i = 0; i < 80; i++) {
+        if (box && !box.classList.contains('hidden') && calls >= 3) { busy = true; break; }
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await p;
+      await new Promise((x) => setTimeout(x, 50));
+      const escOk = busy && pendingAborted && box.classList.contains('hidden');
+      window.fetch = origFetch;
+      window.appPrompt = origPrompt;
+      state.ideDirtyMap[rel] = false;
+      return {
+        ok: errShown && unchangedOnErr && retryShown && cancelled && escOk,
+        detail: '失败态=' + errShown + ' 未改内容=' + unchangedOnErr + ' 重试草稿=' + retryShown
+          + ' 取消=' + cancelled + ' Esc中止=' + escOk,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d11.inline_ask_keeps_buffer', '11 AI 协作与审阅', '选中追问不打断输入：不改缓冲区 / 选区 / 脏标记', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      const beforeVal = model.getValue();
+      state.ideDirtyMap[rel] = false;
+      ed.setSelection(new state.ideMonaco.Selection(2, 1, 3, 12));
+      const beforeSel = ed.getSelection();
+      const origAside = window.asideOpenCode;
+      let captured = null;
+      window.asideOpenCode = (payload) => { captured = payload; };
+      ideInlineAsk();
+      await new Promise((x) => setTimeout(x, 40));
+      const afterVal = model.getValue();
+      const afterSel = ed.getSelection();
+      const selSame = afterSel && beforeSel
+        && afterSel.startLineNumber === beforeSel.startLineNumber
+        && afterSel.endLineNumber === beforeSel.endLineNumber
+        && afterSel.startColumn === beforeSel.startColumn
+        && afterSel.endColumn === beforeSel.endColumn;
+      const ok = !!captured && String(captured.text || '').includes('parityTarget')
+        && afterVal === beforeVal && selSame && state.ideDirtyMap[rel] === false;
+      window.asideOpenCode = origAside;
+      return {
+        ok: ok,
+        detail: '弹出=' + !!captured + ' 内容未改=' + (afterVal === beforeVal) + ' 选区保持=' + selSame
+          + ' 未置脏=' + (state.ideDirtyMap[rel] === false),
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p4.tasks_status_cancel_retry', '7 终端与底部面板', '统一后台任务：状态栏可见 / 聚焦 / 取消 / 失败原因与重试（含 ruff 实链路）', async () => {
+    const r = await ev(`(async () => {
+      const T = GMIDE.tasks;
+      T.resetForTests();
+      let focused = 0, cancelled = 0, retried = 0;
+      const id = T.start({
+        id: 'p4-demo', kind: 'test', label: '示例任务', detail: '1/3',
+        focus: () => { focused += 1; }, cancel: () => { cancelled += 1; }, retry: () => { retried += 1; },
+      });
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const host = document.getElementById('ide-status-tasks');
+      const chip = host.querySelector('.ide-task-chip[data-task-id="p4-demo"]');
+      const chipVisible = !!chip && !host.classList.contains('hidden');
+      const main = chip ? chip.querySelector('.ide-task-main') : null;
+      const cancelBtn = chip ? chip.querySelector('.ide-task-cancel') : null;
+      if (main) main.click();
+      if (cancelBtn) cancelBtn.click();
+      T.update(id, { detail: '2/3' });
+      const chipUpdated = host.querySelector('.ide-task-chip[data-task-id="p4-demo"]');
+      const detailShown = /2\\/3/.test((chipUpdated ? chipUpdated.textContent : '') || '');
+      T.finish(id, { state: 'error', error: 'boom', detail: '失败', retry: () => { retried += 1; } });
+      const chipErr = host.querySelector('.ide-task-chip[data-task-id="p4-demo"]');
+      const errShown = !!chipErr && chipErr.classList.contains('ide-task-error')
+        && /boom/.test((chipErr.querySelector('.ide-task-main') || {}).getAttribute
+          ? chipErr.querySelector('.ide-task-main').getAttribute('aria-label') : '');
+      const retryBtn = chipErr ? chipErr.querySelector('[data-task-act="retry"]') : null;
+      if (retryBtn) retryBtn.click();
+      const genericOk = chipVisible && !!main && !!cancelBtn && focused === 1 && cancelled === 1
+        && detailShown && errShown && retried === 1;
+      T.remove(id);
+      // ruff 实链路：失败 → 状态栏重试 → 成功；运行中可取消
+      const dir = ${esc(DIR)};
+      const rel = dir + '/lint.py';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const origFetch = window.fetch;
+      let mode = 'fail';
+      let pendingAborted = false;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/py/lint')) {
+          if (mode === 'fail') {
+            return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'ruff 缺失' }), {
+              status: 200, headers: { 'Content-Type': 'application/json' },
+            }));
+          }
+          if (mode === 'ok') {
+            return Promise.resolve(new Response(JSON.stringify({ ok: true, items: [] }), {
+              status: 200, headers: { 'Content-Type': 'application/json' },
+            }));
+          }
+          return new Promise((resolve, reject) => {
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => {
+                pendingAborted = true;
+                const e = new Error('aborted');
+                e.name = 'AbortError';
+                reject(e);
+              }, { once: true });
+            }
+          });
+        }
+        return origFetch.call(window, url, opts);
+      };
+      // 失败 → chip 带原因 + 重试
+      await ideRuffCheck();
+      let ruffErrChip = null;
+      for (let i = 0; i < 80; i++) {
+        ruffErrChip = host.querySelector('.ide-task-chip[data-task-id="ruff"]');
+        if (ruffErrChip && ruffErrChip.classList.contains('ide-task-error')) break;
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      const ruffErr = !!ruffErrChip && /ruff 缺失/.test(
+        (ruffErrChip.querySelector('.ide-task-main') || {}).getAttribute
+          ? ruffErrChip.querySelector('.ide-task-main').getAttribute('aria-label') : '',
+      );
+      mode = 'ok';
+      const ruffRetry = ruffErrChip ? ruffErrChip.querySelector('[data-task-act="retry"]') : null;
+      if (ruffRetry) ruffRetry.click();
+      let ruffOk = false;
+      for (let i = 0; i < 80; i++) {
+        const t = T.get('ruff');
+        if (!t || t.state === 'ok') { ruffOk = true; break; }
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      // 取消在途任务
+      mode = 'pending';
+      const runP = ideRuffCheck();
+      let ruffRunChip = null;
+      for (let i = 0; i < 80; i++) {
+        ruffRunChip = host.querySelector('.ide-task-chip[data-task-id="ruff"]');
+        if (ruffRunChip && ruffRunChip.classList.contains('ide-task-running')) break;
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      const ruffCancel = ruffRunChip ? ruffRunChip.querySelector('.ide-task-cancel') : null;
+      if (ruffCancel) ruffCancel.click();
+      await runP;
+      await new Promise((x) => setTimeout(x, 40));
+      const tAfter = T.get('ruff');
+      const cancelOk = !!ruffCancel && pendingAborted && !!tAfter && tAfter.state === 'error'
+        && /已取消/.test(tAfter.error || '');
+      window.fetch = origFetch;
+      try { ideIntelToggle(null, false); } catch (e) {}
+      T.resetForTests();
+      return {
+        ok: genericOk && ruffErr && ruffOk && cancelOk,
+        detail: '通用=' + genericOk + ' 失败原因=' + ruffErr + ' 重试成功=' + ruffOk
+          + ' 取消=' + cancelOk + '（聚焦=' + focused + ' 取消=' + cancelled + ' 重试=' + retried + '）',
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p4.tasks_debug_export', '7 终端与底部面板', '调试与导出任务进入状态栏，可聚焦 / 取消并给出失败原因', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const T = GMIDE.tasks;
+      T.resetForTests();
+      const origFetch = window.fetch;
+      const jsonRes = (obj) => Promise.resolve(new Response(JSON.stringify(obj), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      }));
+      let stopCalled = 0;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/debug/start')) return jsonRes({ ok: true, program: 'debug-demo.py' });
+        if (u.includes('/api/debug/state')) {
+          return jsonRes({ ok: true, running: true, paused: false, frames: [], scopes: [], output: [] });
+        }
+        if (u.includes('/api/debug/stop')) { stopCalled += 1; return jsonRes({ ok: true }); }
+        return origFetch.call(window, url, opts);
+      };
+      state.debugActive = false;
+      state.debugPaused = false;
+      await debugStart();
+      let dbgChip = null;
+      for (let i = 0; i < 80; i++) {
+        dbgChip = document.querySelector('#ide-status-tasks .ide-task-chip[data-task-id="debug"]');
+        if (dbgChip) break;
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      const dbgShown = !!dbgChip && /调试/.test(dbgChip.textContent || '');
+      const dbgCancel = dbgChip ? dbgChip.querySelector('.ide-task-cancel') : null;
+      if (dbgCancel) dbgCancel.click();
+      for (let i = 0; i < 80; i++) {
+        if (stopCalled && !state.debugActive) break;
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      const dbgStopped = stopCalled >= 1 && !state.debugActive;
+      await new Promise((x) => setTimeout(x, 80));
+      // 导出任务：HTML 导出挂起 → 取消
+      const note = dir + '/note.md';
+      await openIdeFile(note, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === note && state.ideModels[note]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      let releaseSave = null;
+      const gate = new Promise((res) => { releaseSave = res; });
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/exists')) return jsonRes({ ok: true, exists: false });
+        if (u.includes('/api/sandbox/save') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (/\\.html$/.test(String(b.path || ''))) return gate.then(() => origFetch.call(window, url, opts));
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      const expP = ideMdExportHtml();
+      let expChip = null;
+      for (let i = 0; i < 120; i++) {
+        expChip = document.querySelector('#ide-status-tasks .ide-task-chip[data-task-id="export"]');
+        if (expChip) break;
+        await new Promise((x) => setTimeout(x, 25));
+      }
+      const expShown = !!expChip && /导出/.test(expChip.textContent || '');
+      const expCancel = expChip ? expChip.querySelector('.ide-task-cancel') : null;
+      if (expCancel) expCancel.click();
+      await new Promise((x) => setTimeout(x, 80));
+      const expTask = T.get('export');
+      const expCancelled = !!expCancel && !!expTask && expTask.state === 'error' && /已取消/.test(expTask.error || '');
+      releaseSave();
+      await expP;
+      const pvTask = document.getElementById('ide-pv-task');
+      const pvClosed = !!pvTask && pvTask.classList.contains('pv-task-error');
+      const pvClose = pvTask ? pvTask.querySelector('.pv-task-close') : null;
+      if (pvClose) pvClose.click();
+      await new Promise((x) => setTimeout(x, 40));
+      window.fetch = origFetch;
+      state.ideDirtyMap[note] = false;
+      if ((state.ideTabList || []).includes(note)) ideCloseTabForce(note);
+      T.resetForTests();
+      return {
+        ok: dbgShown && dbgStopped && expShown && expCancelled && pvClosed,
+        detail: '调试任务=' + dbgShown + '/' + dbgStopped + ' 导出任务=' + expShown + '/' + expCancelled
+          + ' 导出失败态=' + pvClosed,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d13.command_key_hints_and_reasons', '13 命令、批注与外部集成', '改键同步工具栏键位提示；运行 / 终端 / AI 命令禁用原因同步', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const rel = dir + '/code.js';
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 20));
+      }
+      const origOverrides = Object.assign({}, typeof hkOverrides === 'function' ? hkOverrides() : {});
+      let saveTitle = '', palKey = '';
+      try {
+        hkSaveOverrides(Object.assign({}, origOverrides, { 'ide.save': 'Ctrl+Alt+KeyS' }));
+        saveTitle = (document.getElementById('ide-save') || {}).title || '';
+        palKey = GMIDE.palette.shortcutText({ hk: 'ide.save' }) || '';
+      } finally {
+        hkSaveOverrides(origOverrides);
+      }
+      const keyOk = /Ctrl\\+Alt\\+S/.test(saveTitle) && /Ctrl\\+Alt\\+S/.test(palKey);
+      const restoreTitle = (document.getElementById('ide-save') || {}).title || '';
+      const restored = /Ctrl\\+S/.test(restoreTitle) && !/Ctrl\\+Alt\\+S/.test(restoreTitle);
+      const C = GMIDE.commands;
+      const runRes = C.resolve(C.get('运行当前文件 / 编译并运行'));
+      const runOk = !runRes.enabled && /不支持运行/.test(runRes.reason || '');
+      const termRes = C.resolve(C.get('终端：重启当前终端'));
+      const termOk = !termRes.enabled && /终端/.test(termRes.reason || '');
+      const selCmd = C.get('AI 改写选中代码');
+      const ed = state.ideEditor;
+      ed.setSelection(new state.ideMonaco.Selection(1, 1, 1, 1));
+      const noSel = C.resolve(selCmd);
+      ed.setSelection(new state.ideMonaco.Selection(2, 1, 2, 5));
+      const withSel = C.resolve(selCmd);
+      const selOk = !noSel.enabled && /选中/.test(noSel.reason || '') && withSel.enabled === true;
+      const cfgCmd = C.get('配置轻量模型（AI Tab 补全）');
+      const cfgOk = !!cfgCmd && C.resolve(cfgCmd).enabled === true;
+      return {
+        ok: keyOk && restored && runOk && termOk && selOk && cfgOk,
+        detail: '改键提示=' + keyOk + '/' + restored + ' 运行原因=' + runRes.reason
+          + ' 终端原因=' + termRes.reason + ' 选区原因=' + noSel.reason + ' 设置命令=' + cfgOk,
+      };
+    })()`);
+    return r;
+  });
+
   /* ================= 性能采样（初始基线） ================= */
   try {
     await ev(`(async () => {
@@ -3394,6 +4064,17 @@ try {
   } catch (e) {
     addCheck('perf.marks_captured', 'performance', '关键路径性能样本采集完成', false, (e && e.message) || String(e));
   }
+  await check('p4.absolute_latency_thresholds', 'performance', 'P4 绝对门槛：键击≤50 / 骨架≤50 / 可编辑≤200 / 切标签≤80 / 面板≤80ms', () => {
+    const m = perf.metrics || {};
+    const p95 = (k) => (m[k] && Number.isFinite(Number(m[k].p95))) ? Number(m[k].p95) : null;
+    const limits = [
+      ['key_to_frame_ms', 50], ['open_skeleton_ms', 50], ['open_editable_ms', 200],
+      ['tab_switch_ms', 80], ['palette_open_ms', 80],
+    ];
+    const rows = limits.map(([k, lim]) => ({ k, lim, v: p95(k) }));
+    const bad = rows.filter((r) => r.v == null || r.v > r.lim);
+    return { ok: bad.length === 0, detail: rows.map((r) => r.k + '=' + r.v + '/' + r.lim).join(' ') };
+  });
 
   /* ================= a11y 静态扫描基线 ================= */
   try {

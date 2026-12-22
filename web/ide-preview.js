@@ -1897,6 +1897,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     finishExportTimer();
     S.exportTask.seq += 1;
     S.exportTask.current = null;
+    if (window.GMIDE && GMIDE.tasks) GMIDE.tasks.remove('export');
     renderExportTask();
   }
   async function startExportTask(kind, rel, outRel, model) {
@@ -1908,6 +1909,36 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     };
     S.exportTask.current = task;
     finishExportTimer();
+    const cancelExport = () => {
+      if (seq !== S.exportTask.seq || task.state !== 'running') return;
+      S.exportTask.seq += 1;
+      finishExportTimer();
+      task.state = 'error';
+      task.error = '已取消';
+      task.log = '操作：导出 ' + kind.toUpperCase() + ' · ' + rel + '\n已由用户取消';
+      renderExportTask();
+      flash('已取消导出');
+      if (window.GMIDE && GMIDE.tasks) {
+        GMIDE.tasks.finish('export', {
+          state: 'error', error: '已取消', detail: '已取消', retry: () => { retryExport(); },
+        });
+      }
+    };
+    if (window.GMIDE && GMIDE.tasks) {
+      GMIDE.tasks.start({
+        id: 'export', kind: 'export', label: kind === 'pdf' ? '导出 PDF' : '导出 HTML',
+        detail: basename(outRel),
+        focus: () => {
+          const host = taskHost();
+          if (host) {
+            const b = host.querySelector('button');
+            if (b) { try { b.focus(); } catch (e) { /* 忽略 */ } }
+          }
+        },
+        cancel: cancelExport,
+        retry: () => { retryExport(); },
+      });
+    }
     renderExportTask();
     flash(kind === 'pdf' ? '生成 PDF…' : '导出 HTML…');
     S.exportTask.timer = setInterval(() => {
@@ -1937,6 +1968,9 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
       task.result = result;
       finishExportTimer();
       renderExportTask();
+      if (window.GMIDE && GMIDE.tasks) {
+        GMIDE.tasks.finish('export', { state: 'ok', detail: result.path || outRel });
+      }
       flash('已导出 ' + result.path);
       try { if (typeof loadIdeTree === 'function') loadIdeTree(); } catch (e) { /* 忽略 */ }
     } catch (e) {
@@ -1948,6 +1982,11 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
         + ((e && e.stack) ? '\n' + e.stack : '');
       finishExportTimer();
       renderExportTask();
+      if (window.GMIDE && GMIDE.tasks) {
+        GMIDE.tasks.finish('export', {
+          state: 'error', error: msg, detail: '失败', retry: () => { retryExport(); },
+        });
+      }
       flash('导出失败');
     }
   }
@@ -2027,6 +2066,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
         if (S.exportTask.current && S.exportTask.current.state !== 'running') {
           S.exportTask.last = S.exportTask.current;
           S.exportTask.current = null;
+          if (window.GMIDE && GMIDE.tasks) GMIDE.tasks.remove('export');
           renderExportTask();
         }
         break;
