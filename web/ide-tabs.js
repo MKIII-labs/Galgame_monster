@@ -225,6 +225,32 @@ function renderIdeTabs() {
   }
   if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
 }
+/** R：只同步激活态/选中态，不重建整条标签栏（DOM 与分组标签一致时返回 true）。 */
+function ideSyncTabsActive(g) {
+  const box = $(g.tabsSel);
+  if (!box || g.loadingRel) return false;
+  const els = Array.from(box.querySelectorAll('.ide-tab'));
+  const expected = (g.tabs || []).slice();
+  if (g.md && g.mdRel) expected.push(g.mdRel);
+  if (els.length !== expected.length) return false;
+  for (let i = 0; i < els.length; i += 1) {
+    if (!els[i].dataset || els[i].dataset.path !== expected[i]) return false;
+    if (els[i].classList.contains('ide-tab-loading')) return false;
+  }
+  let activeEl = null;
+  els.forEach((t) => {
+    const isMd = t.dataset.mdprev === '1';
+    const on = isMd ? !!g.mdActive : (!g.mdActive && t.dataset.path === g.open);
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+    t.tabIndex = on ? 0 : -1;
+    if (on) activeEl = t;
+  });
+  if (activeEl && box.scrollWidth > box.clientWidth) {
+    try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ }
+  }
+  return true;
+}
 function renderIdeTabsGroup(g) {
   const box = $(g.tabsSel);
   if (!box) return;
@@ -449,6 +475,14 @@ async function ideReopenClosed() {
 function ideTabCtxOpen(x, y, rel, gid) {
   const el = document.getElementById('ide-ctxmenu');
   if (!el) return;
+  const active = document.activeElement;
+  let tabEl = (active && active.closest) ? active.closest('.ide-tab') : null;
+  if (!tabEl) {
+    for (const node of document.querySelectorAll('.ide-tab')) {
+      if (node.dataset && node.dataset.path === rel) { tabEl = node; break; }
+    }
+  }
+  if (tabEl) ideMenuReturnEl = tabEl;
   const g = ideGroup(gid);
   const list = g.tabs || [];
   const i = list.indexOf(rel);

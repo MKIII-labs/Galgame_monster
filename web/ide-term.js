@@ -261,6 +261,7 @@ function ideTermClose(st) {
   if (!st || !ideTermIsLive(st)) return;
   if (typeof ideProbe === 'function') ideProbe('term.close', { k: st.k });
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
+  if (st.inTimer) { clearTimeout(st.inTimer); st.inTimer = 0; st.inBuf = ''; }
   if (st.tid) api('/api/ide/term/kill', { tid: st.tid, session_id: st.sid }).catch(() => {});
   const i = ideTerms.indexOf(st);
   try { st.term.dispose(); } catch (e) { /* 忽略 */ }
@@ -328,6 +329,7 @@ function ideTermRestart(st) {
   st = st || ideTermState;
   if (!st) return;
   if (st.ctrl) { try { st.ctrl.abort(); } catch (e) { /* 忽略 */ } st.ctrl = null; }
+  if (st.inTimer) { clearTimeout(st.inTimer); st.inTimer = 0; st.inBuf = ''; }
   ideTermStartInst(st, true);
 }
 function ideTermClear(st) {
@@ -351,11 +353,15 @@ function ideTermSendTo(st, data) {
   }
   st.inBuf += data;
   if (st.inTimer) return;
+  const tid = st.tid;
+  const sid = st.sid;
   st.inTimer = setTimeout(() => {
     st.inTimer = 0;
     const chunk = st.inBuf;
     st.inBuf = '';
-    if (chunk) api('/api/ide/term/input', { tid: st.tid, session_id: st.sid, data: chunk }).catch(() => {});
+    if (chunk && ideTermIsLive(st) && st.alive && st.tid === tid) {
+      api('/api/ide/term/input', { tid, session_id: sid, data: chunk }).catch(() => {});
+    }
   }, 25);
 }
 // 兼容旧调用：往当前激活的终端发输入

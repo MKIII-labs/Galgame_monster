@@ -1,7 +1,7 @@
 # IDE 13 域 Feature Contract Matrix（P0 基线）
 
 > 依据：[ide-ux-optimization-plan.html](./ide-ux-optimization-plan.html) §2.3 能力域、§3 无损边界、§5 交互细节、§7 验证与闸门。
-> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成；P4 编辑器与 AI 协作完整化已完成；P5 工作区恢复 / 草稿备份 / 崩溃恢复与无障碍收尾已完成；**P6 收尾固化完成：CI 棘轮门禁（预算 / 复杂度 / 计数器 / UX 静态 / 快捷键）已接入，13 域 parity 93/93 通过，可访问性缺陷 0，兼容门面与旧键迁移审计保留；历史 M5 硬门（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85 且 n≥8 对照研究）经用户确认如实标注未达成 / 未执行，不伪造数据**（回滚点 = 提交回退）。旧实现清理仅在 P1–P3 删除旧预览/审阅/树/搜索/标签/面板代码时完成，本轮审计未发现可再删除的内部迁移垫片；契约要求的兼容门面（`ideInitOnce` / `ideOnTreeChanged` / `openIdeFile` / `ideShowView` / `window.ideBottom` 等）与旧 localStorage/config 只读迁移保留。后续维护任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
+> 状态：**P0 已冻结；P1 预览/导出宿主已重写；P2 统一 ReviewCenter / DiffViewer 已接通四入口；P3 工作台组件化（TreeView / 搜索替换 / TabStrip-Split / PanelHost / 工作区快照 v1 / 命令中心）已完成；P4 编辑器与 AI 协作完整化已完成；P5 工作区恢复 / 草稿备份 / 崩溃恢复与无障碍收尾已完成；P6 收尾固化完成；Phase 1 度量/门禁收尾完成；Phase 2 体验优化已完成代码与自动化门禁（parity 105/105、跳过 3、UX 61/61、门禁 27/27、CSS 513 行、K 25/25、S 17/17、E f=0.4207≤0.45）；Phase 3 无人部分已完成（parity 107/107、跳过 1、d08.debug_session 与 d09.build_chain 隔离夹具真实回放、终端关闭/重启挂起输入竞态修复、v1.1 口径提案归档未改 F、LOC 13,884、隔离 Electron 桌面实机 n=30 与真实 WebContentsView 复核 PASS）；历史 M5 硬门（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85 且 n≥8 对照研究）、Phase 2 的 LOC ≤11,500 / F≤0.42 / R≤0.45 与 Phase 3 路线 A LOC ≤9,000 / F≤0.25 / 主观研究如实标注未达成或未执行（详见 `phase3-report.md`，主观数据未伪造），不伪造数据**（回滚点 = 提交回退）。旧实现清理仅在 P1–P3 删除旧预览/审阅/树/搜索/标签/面板代码时完成，本轮审计未发现可再删除的内部迁移垫片；契约要求的兼容门面（`ideInitOnce` / `ideOnTreeChanged` / `openIdeFile` / `ideShowView` / `window.ideBottom` 等）与旧 localStorage/config 只读迁移保留。后续维护任何重写/删除旧实现前，必须先通过本矩阵对应条目的 parity 回归；不允许以「少用」「可替代」为由静默删除或降低语义。
 
 ## 0. 使用方式与验证入口
 
@@ -18,11 +18,12 @@
 
 | 脚本 | 作用 | 当前结果 | 产物 |
 |---|---|---|---|
-| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台 / P4 专项 + P5（草稿自动备份与恢复、外部修改/缺失校验、另存副本/丢弃、崩溃恢复条与默认布局、审阅队列快照恢复、标签/面板键盘路径、无障碍阈值）+ Phase 1（任务探针、任务 4 桩模型夹具、任务 6 临时 Git 仓库夹具）+ 性能采样 + a11y 扫描 + 控制台错误 | **96 通过 / 0 失败 / 5 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6；P4：88/0/6；P6：93/0/6；Phase 1 第二批：95/0/6；**Phase 1 收尾：96/0/5**） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`task-metrics.json`、`parity-shots/`（data/ 本地） |
-| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿 / P5 恢复与无障碍 / P6 Phase 1（T1 探针、T2 指标+C 代理信号、T3 研究计分工具、T4 K 一致性矩阵、T5 S 故障注入矩阵、T6 R/E 口径诊断、T7 任务 4/6 夹具） | **53/53** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
-| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0，便于阶段对比；含 `r_analysis` / `e_analysis` 口径诊断与 `phase1_calibration` C/K/S 代理归档，未合入 F） | P0 基线 100；P6 F=0.7131 / IDE-CI=140.23；Phase 1 第二批 F=1.0084 / 99.17；**Phase 1 收尾 F=0.9363 / IDE-CI=106.81**（R 0.748；E 1.7464 受任务 3 pyright 实测 2045ms vs P0 fallback 264ms 环境差异影响，`e_analysis` 已标离群；C/K/S 仍按 1.00 占位，A 0；不作优化宣称；距目标 ≥400 仍有差距） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
-| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,979 行**（Phase 1 探针/埋点与任务夹具相关改动经 `GMIDE.dom.el` / 内联清理抵消后仍 ≤13,980 棘轮；历史 M5 目标 4,780 / 硬门 4,821 **未达成**） | `--json` 输出 |
-| `node scripts/check_ide_ci.mjs` | **P6 收尾门禁**：IDE 预算 / 复杂度 / `innerHTML` / `addEventListener` / `api` / `localStorage` 棘轮 + Web 语法 + UI 令牌 + 快捷键 + UX 静态 + T2/T3/T4/T5 自测；`--require-parity` 再校验 13 域 parity 报告、关键专项、任务探针、K 一致性矩阵、S 故障注入矩阵 | **27/27 通过**（基线 `scripts/ide_ci_baseline.json`：LOC 13,980、顶层函数 198、>80 行 6、最长 116、innerHTML 95、addEventListener 102、api 101、localStorage 25；gates parity 96/0/5、UX 53、跳过上限 5、a11y 0 缺陷、K proxy 21/21、S 15/15）；如实输出 LOC/IDE-CI/SUS 未达标 | 终端 / `--json` |
+| `node scripts/ide_parity.mjs` | CDP headless 回放 13 域标准任务 + 预览宿主 / P2 审阅中心 / P3 工作台 / P4 专项 + P5（草稿自动备份与恢复、外部修改/缺失校验、另存副本/丢弃、崩溃恢复条与默认布局、审阅队列快照恢复、标签/面板键盘路径、无障碍阈值）+ Phase 1（任务探针、任务 4 桩模型夹具、任务 6 临时 Git 仓库夹具）+ **Phase 2（草稿校验和/v2 迁移、未知磁盘状态不重试不写盘、焦点归还矩阵、命令面板任务分组/引导/HUD、问题面板键盘定位、预览导出单命令、纯键盘 8 任务、调试命令守卫、# 引用与 VS Code 桩回放）** + 性能采样 + a11y 扫描 + 控制台错误 + **Phase 3（d08.debug_session 真实 Node CDP 断点/求值/单步/继续/停止 + debugpy 缺失提示；d09.build_chain 真实 gcc 检查/构建、ruff 格式化写盘、C 缺 clang-format 提示、LaTeX 编译/清理；终端关闭挂起输入竞态回归）** | **107 通过 / 0 失败 / 1 跳过**（P0：47/0/7；P1：61/0/6；P2：68/0/6；P3：78/0/6；P4：88/0/6；P6：93/0/6；Phase 1 收尾：96/0/5；Phase 2：105/0/3；**Phase 3：107/0/1**） | `data/eval/ide-ux/parity-report.json`、`ide-parity-report.md`、`task-metrics.json`、`parity-shots/`（data/ 本地） |
+| `node scripts/check_ide_ux.mjs` | 命令注册表 / when 禁用原因 / 焦点归还 / ARIA / 反馈 / 审阅绑定 / P1 预览宿主 / P2 审阅中心 / P3 工作台 / P4 任务中心与 AI 草稿 / P5 恢复与无障碍 / P6 Phase 1 / **Phase 2 C/K/S/R/E 静态不变量** | **61/61** | `data/eval/ide-ux/baseline.json`（data/ 本地） |
+| `node scripts/ide_metrics.mjs` | IDE-CI 六维摩擦比与门槛汇总（基线快照仍为 P0；含 `r_analysis` / `e_analysis` 与 `phase1_calibration` / `phase2_calibration` / **`phase3_calibration`**（v1.1 口径提案待签字，均未合入 F） | P0 基线 100；P6 F=0.7131 / 140.23；Phase 1 收尾 F=0.9363 / 106.81；Phase 2 收尾 F=0.6688 / 149.53；**Phase 3 收尾 F=0.6587 / IDE-CI=151.81**（R 0.7138；E 0.4014；C/K/S 仍 1.00 占位；A 0；未达 F≤0.25 / IDE-CI≥400，不作达标宣称） | `data/eval/ide-ux/ide-metrics.json`、`ide-metrics-baseline.json` |
+| `node scripts/check_ide_budget.mjs` | IDE 专属代码量 / 复杂度配额 | 当前 **13,884 行**（CSS 927→513；≤13,884 阶段 3 棘轮；历史 M5 目标 4,780 / 硬门 4,821、阶段 2 ≤11,500 与阶段 3 路线 A ≤9,000 **未达成**） | `--json` 输出 |
+| `node scripts/check_ide_ci.mjs` | **P6 收尾门禁（阶段 3 收紧）**：IDE 预算 / 复杂度 / `innerHTML` / `addEventListener` / `api` / `localStorage` 棘轮 + Web 语法 + UI 令牌 + 快捷键 + UX 静态 + T2/T3/T4/T5 自测；`--require-parity` 再校验 13 域 parity 报告、关键专项、任务探针、K 一致性矩阵、S 故障注入矩阵 | **27/27 通过**（基线 `scripts/ide_ci_baseline.json`：LOC 13,884、顶层函数 198、>80 行 6、最长 115、innerHTML 95、addEventListener 102、api 101、localStorage 25；gates parity 107/0/1、UX 61、跳过上限 1、a11y 0 缺陷、K proxy 25/25、S 17/17）；如实输出 LOC/IDE-CI/SUS 未达标 | 终端 / `--json` |
+| `node scripts/ide_desktop_check.mjs` | 隔离 Electron 桌面实机复核：临时 app 根 + 独立数据/端口/profile，跳过快捷方式/托盘副作用；n=30 性能采样 + 真实 WebContentsView 静态 HTML / 本地 HTTP 反代渲染 | **PASS**（key 8.9 / skeleton 3.2 / editable 19.9 / tab 19.7 / palette_open 12.4 / filter 6.8 / preview 6.5ms，longtask 0，绝对门槛全过；静态/反代渲染 true，截图 25,128B；未知控制台错误 0；真实 data 未改动） | `data/eval/ide-ux/desktop-recheck.json`（data/ 本地） |
 | `node scripts/check_web_syntax.mjs` | Web JS 语法检查 | 通过 | 终端输出 |
 | `node scripts/check_ui_tokens.mjs` | 浅/深/高对比 48 项对比度与令牌检查 | 通过 | 终端输出 |
 | `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` | 后端严格类型检查 | 通过 | 终端输出 |
@@ -42,9 +43,9 @@
 | 5 | 编辑器增强 | P0 | `d05.lang_mode` / `d05.ai_gate` | 真实轻量模型补全端到端、Esc 取消、候选切换、颜色装饰 |
 | 6 | 语言服务 | P0 | `d06.diagnostics` / `d06.problems_panel` | 定义/引用/实现/悬停/重命名应用、`lsp_enabled=false` 零请求 |
 | 7 | 终端与底部面板 | P0 | `d07.terminal_start_io` / `d07.terminal_tabs_switch` / `d07.terminal_clear_interrupt_restart` / `d07.terminal_close` | 高度记忆/双击恢复、拖动条、问题/大纲/结果面板内部视图 |
-| 8 | 运行与调试 | P0 | `d08.debug_panel`（入口/断点状态）；`d08.debug_session` 跳过 | Node/CDP 与 Python debugpy 实际 start/step/stop、变量/调用栈/求值 |
-| 9 | 构建、检查、格式化 | P0 | `d09.tools_panel` / `d09.lint_api`；`d09.build_chain` 跳过 | gcc/clang 构建、LaTeX 编译/清理/PDF、Shift+Alt+F 写盘、异步不阻塞 |
-| 10 | 预览、阅读与导出 | P0 | `d10.md_preview_render` / `d10.md_side_preview` / `d10.md_export_html` / `d10.browser_preview_fallback` + P1：`d10.browser_lifecycle` / `d10.browser_state_restore` / `d10.browser_error_actions` / `d10.browser_timeout` / `d10.browser_side_split` / `d10.browser_close_cleanup` / `d10.md_state_restore` / `d10.md_split_collapse_restore` / `d10.md_large_loading` / `d10.md_error_actions` / `d10.md_unsaved_consistency` / `d10.export_html_task` / `d10.export_pdf_task` / `d10.preview_commands_context` | 真实 Electron WebContentsView 渲染（模拟桥接已覆盖生命周期）、PDF/Word/PPT 转阅读器 |
+| 8 | 运行与调试 | P0 | `d08.debug_panel`（入口/断点状态）；`d08.debug_session`（Phase 3：Node CDP start/断点/求值/单步/继续/停止 + debugpy 缺失提示） | Python debugpy 实装环境会话、变量/调用栈人工核对 |
+| 9 | 构建、检查、格式化 | P0 | `d09.tools_panel` / `d09.lint_api`；`d09.build_chain`（Phase 3：gcc 检查/构建、ruff 格式化写盘、LaTeX 编译/清理；缺 clang-format 提示） | clang-format 实装环境 C 格式化、Shift+Alt+F 交互手工核对 |
+| 10 | 预览、阅读与导出 | P0 | `d10.md_preview_render` / `d10.md_side_preview` / `d10.md_export_html` / `d10.browser_preview_fallback` + P1：`d10.browser_lifecycle` / `d10.browser_state_restore` / `d10.browser_error_actions` / `d10.browser_timeout` / `d10.browser_side_split` / `d10.browser_close_cleanup` / `d10.md_state_restore` / `d10.md_split_collapse_restore` / `d10.md_large_loading` / `d10.md_error_actions` / `d10.md_unsaved_consistency` / `d10.export_html_task` / `d10.export_pdf_task` / `d10.preview_commands_context`；真实 WebContentsView 静态/本地 HTTP 反代由 `scripts/ide_desktop_check.mjs` 实测 | 外网页面、多视口/选择元素/console 发送人工复核；PDF/Word/PPT 转阅读器 |
 | 11 | AI 协作与审阅 | P0 / P2 | P0：`d11.review_diff_open` / `d11.review_hunk_bar` / `d11.review_hunk_revert` / `d11.review_whole_undo` / `d11.review_keep_accept` / `d11.files_changed_card` + P2：`d11.review_center_nav_summary_anno` / `d11.review_batch_confirm_consistency` / `d11.review_batch_failure_rollback` / `d11.review_expired_path` / `d11.git_diff_readonly_center` / `d11.git_review_summary_center` / `d11.review_shortcuts_commands` | 内联改写/追问真实模型；Git 仓库专用交互夹具（暂存/提交） |
 | 12 | Git 源代码管理 | P0 / P2 | `d12.git_panel_fallback`；P2：`d11.git_diff_readonly_center` / `d11.git_review_summary_center` 覆盖只读 diff / 提交 patch / AI 审查；`d12.git_interactive` 跳过（无仓库夹具） | 状态/暂存/提交/历史/分支/标签/同步/AI 提交信息/丢弃清理（需专用 git 夹具） |
 | 13 | 命令、批注与外部集成 | P0 / P1 / P3 | `d13.palette_runtime` / `d13.palette_focus_restore` / `d13.annotations` / `d13.commands_registry` + P3：`d13.workspace_snapshot_migration` / `d13.workspace_restore_tabs` / `d13.command_center_single_source` | `#` 引用、VS Code 打开与只读导入、快捷键改键 UI、开发工具状态细节 |
@@ -135,7 +136,7 @@
 
 | ID | 能力（不可降级） | 入口 / 快捷键 | 无损不变量 | 边界 / 异常语义 | 验证 |
 |---|---|---|---|---|---|
-| D08-01 | Node/CDP 调试与 Python(debugpy) | `F5` / `F10` / `F11` / `Shift+F11` / `Shift+F5`；侧栏「运行和调试」`Ctrl+Shift+D` | 断点按文件行保存（`/api/debug/breakpoints`）；调用栈/变量/求值/输出面板与调试状态同步 | 缺 debugpy/gdb/工具时明确提示、不自动安装；未启动调试时单步命令禁用并说明原因；停止清状态 | `parity:d08.debug_panel`、`ux:未启动调试时单步禁用并说明原因`；`parity:d08.debug_session` 跳过（人工） |
+| D08-01 | Node/CDP 调试与 Python(debugpy) | `F5` / `F10` / `F11` / `Shift+F11` / `Shift+F5`；侧栏「运行和调试」`Ctrl+Shift+D` | 断点按文件行保存（`/api/debug/breakpoints`）；调用栈/变量/求值/输出面板与调试状态同步 | 缺 debugpy/gdb/工具时明确提示、不自动安装；未启动调试时单步命令禁用并说明原因；停止清状态 | `parity:d08.debug_panel`、`parity:d08.debug_session`（Phase 3 真实 Node CDP 会话 + debugpy 缺失提示）、`ux:未启动调试时单步禁用并说明原因` |
 | D08-02 | 启动配置 | `#debug-program` / `#debug-args` / `#debug-stop-entry` | 默认当前文件；可指定脚本/参数/首行暂停；启动前保存未保存文件 | 不满足条件给提示；启动失败回填原因不残留假运行态 | `manual`（P0 基线） |
 
 ### D09 构建、检查、格式化
@@ -144,9 +145,9 @@
 |---|---|---|---|---|---|
 | D09-01 | 工具探测 | 侧栏「开发工具」`Ctrl+Shift+X` / `/api/ide/tools/status` | 展示 Python/ruff/gcc/g++/gdb/clangd/clang-format 可用性；缓存 30s 可强制刷新；不自动安装 | 检查失败显示「检查失败」；缺工具明确展示为空/不可用不影响其它功能 | `parity:d09.tools_panel` |
 | D09-02 | ruff 检查 | 命令「Python：ruff 检查」/ 打开保存 Python | 结果回填问题面板/Marker；不修改文件 | 非 Python 禁用并给原因；ruff 缺失提示原因 | `parity:d09.lint_api` |
-| D09-03 | C/C++ 检查与构建 | 命令「C：语法检查（gcc）」/ 构建 | gcc 诊断解析成问题列表；构建产物路径回填、可选运行 | 非 C 文件拒绝；工具缺失明确提示；构建失败输出可读 | `manual`（`d09.build_chain` 跳过，P0 仅入口/守卫） |
-| D09-04 | LaTeX 编译 / 清理 / PDF 打开 | `Ctrl+Alt+B`；命令「打开当前 LaTeX 的 PDF」「清理 LaTeX 辅助文件」 | 编译前自动保存；错误回填问题面板；编译后可预览 PDF；清理只删辅助产物 | 非 `.tex` 禁用并说明原因；缺 latexmk/xelatex 明确提示；编译/清理异步不阻塞对话与终端 | `parity:d09.build_chain` 跳过（人工）；`ux:非 LaTeX 文件禁用编译并说明原因` |
-| D09-05 | 格式化 | `Shift+Alt+F` / 命令「格式化文档」 | 按当前文件语言调用格式化器，保留文件编码；格式化可撤销 | 无格式化器/失败提示原因；不覆盖未保存改动（先保存或按接口返回） | `manual`（后续 P3/P4 补自动写盘-撤销校验） |
+| D09-03 | C/C++ 检查与构建 | 命令「C：语法检查（gcc）」/ 构建 | gcc 诊断解析成问题列表；构建产物路径回填、可选运行 | 非 C 文件拒绝；工具缺失明确提示；构建失败输出可读 | `parity:d09.build_chain`（Phase 3 真实 gcc 检查/构建，产物用完删除）；缺 gcc 环境断言明确提示 |
+| D09-04 | LaTeX 编译 / 清理 / PDF 打开 | `Ctrl+Alt+B`；命令「打开当前 LaTeX 的 PDF」「清理 LaTeX 辅助文件」 | 编译前自动保存；错误回填问题面板；编译后可预览 PDF；清理只删辅助产物 | 非 `.tex` 禁用并说明原因；缺 latexmk/xelatex 明确提示；编译/清理异步不阻塞对话与终端 | `parity:d09.build_chain`（Phase 3 真实 latexmk 编译出 PDF + 清理辅助文件保留 PDF）；缺引擎环境断言明确提示；`ux:非 LaTeX 文件禁用编译并说明原因` |
+| D09-05 | 格式化 | `Shift+Alt+F` / 命令「格式化文档」 | 按当前文件语言调用格式化器，保留文件编码；格式化可撤销 | 无格式化器/失败提示原因；不覆盖未保存改动（先保存或按接口返回） | `parity:d09.build_chain`（Phase 3 ruff 格式化写盘 + 缺 clang-format 明确提示）；交互快捷键 `manual` |
 
 ### D10 预览、阅读与导出
 
@@ -156,7 +157,7 @@
 | D10-02 | 在侧边预览 | 预览栏「在侧边预览」/ 命令 | 自动分屏并在另一分组打开预览标签；关闭右栏合回左栏且预览状态/滚动恢复；源文件不丢 | 非 Markdown 提示；分屏不可用时提示；预览关闭不关闭源标签 | `parity:d10.md_side_preview`、`parity:d10.md_split_collapse_restore` |
 | D10-03 | 导出单文件 HTML | 预览栏「导出 HTML」/ 命令「导出当前 Markdown 为 HTML」 | 基于同一 Markdown 渲染函数与已渲染 DOM 内联 KaTeX/highlight CSS；沙箱图片转 data URL；任务条显示进度与成功位置（可打开/定位）；覆盖已有 `.html` 前确认 | 空文件提示；写入失败显示原因、日志与重试；取消覆盖不写盘；不修改源文件 | `parity:d10.md_export_html`、`parity:d10.export_html_task` |
 | D10-04 | 导出 PDF | 预览栏「导出 PDF」/ 命令 | 通过 `/api/ide/export_pdf` 生成到沙箱；任务条显示进度/成功路径与大小/失败重试；覆盖已有 `.pdf` 前确认 | 后端失败/超时给原因，可重试、可展开日志；空文件提示；取消覆盖不写盘 | `parity:d10.export_pdf_task`（真实 Edge 生成产物） |
-| D10-05 | 内置浏览器 WebContentsView 预览 | HTML 预览按钮 / `Ctrl+Alt+V` / 预览地址栏 / 静态与 dev server 反代 / computer_open | 统一宿主状态机：加载骨架/进度、原生视图就绪后显示、首帧超时提示；按会话隔离；不同文件各自保留浏览器标签，切文件收起不销毁、回来恢复原标签不重载；日志保留；关闭标签/会话重置清理 WebContentsView 与静态服务；地址栏/前进后退/刷新/视口/选元素/console 发送保持 | 非 Electron 环境明确降级；加载失败/超时/404 显示错误卡（重试 / 用默认应用打开 / 查看日志）；HTML 预览前保存失败/取消冲突则中止不展示旧页面；无页签/快速切换不卡旧页 | `parity:d10.browser_preview_fallback`、`parity:d10.browser_lifecycle`、`parity:d10.browser_state_restore`、`parity:d10.browser_error_actions`、`parity:d10.browser_timeout`、`parity:d10.browser_side_split`、`parity:d10.browser_close_cleanup`；`parity:d10.browser_preview_electron` 仅真实 Electron 渲染跳过（模拟桥接已覆盖逻辑） |
+| D10-05 | 内置浏览器 WebContentsView 预览 | HTML 预览按钮 / `Ctrl+Alt+V` / 预览地址栏 / 静态与 dev server 反代 / computer_open | 统一宿主状态机：加载骨架/进度、原生视图就绪后显示、首帧超时提示；按会话隔离；不同文件各自保留浏览器标签，切文件收起不销毁、回来恢复原标签不重载；日志保留；关闭标签/会话重置清理 WebContentsView 与静态服务；地址栏/前进后退/刷新/视口/选元素/console 发送保持 | 非 Electron 环境明确降级；加载失败/超时/404 显示错误卡（重试 / 用默认应用打开 / 查看日志）；HTML 预览前保存失败/取消冲突则中止不展示旧页面；无页签/快速切换不卡旧页 | `parity:d10.browser_preview_fallback`、`parity:d10.browser_lifecycle`、`parity:d10.browser_state_restore`、`parity:d10.browser_error_actions`、`parity:d10.browser_timeout`、`parity:d10.browser_side_split`、`parity:d10.browser_close_cleanup`；`parity:d10.browser_preview_electron` 在 headless parity 跳过（模拟桥接覆盖逻辑），真实 Electron 渲染由 `scripts/ide_desktop_check.mjs` 验证（静态 `page.html` 标题读取 + 截图 25KB，本地 HTTP 经 dev 反代渲染 `proxied=true`） |
 | D10-06 | PDF / Word / PPT 转交阅读器 | 打开文件 / PDF 临时标签；`Reader.open` | PDF 默认可停靠 IDE 编辑区并有临时标签；⤢ 全屏；关闭/切代码标签还原布局；Word/PPT 段落流 | 阅读器脚本懒加载失败提示刷新；切代码标签收起；不损失编辑器标签状态 | `manual`（阅读器主链路不在本矩阵 8 任务内；LaTeX PDF 走同一浏览器静态预览宿主） |
 | D10-07 | 统一预览宿主与命令入口 | `GMIDE.preview`（`web/ide-preview.js`）；命令「重新加载当前预览」「关闭当前预览」；工具栏按钮只对适用文件出现 | 浏览器 / Markdown 共用状态卡、提示卡、导出任务条与动作事件模型；错误/导出动作可键盘聚焦；面板状态、日志、未保存标记与文件切换一致；会话切换/销毁清理监听与视图；快捷键 `Ctrl+Alt+V`（HTML 预览）与 `Ctrl+Shift+V`（Markdown 预览）同源 | 无预览打开/无可用重载时命令禁用并给原因；上下文按钮只对 HTML / Markdown 出现；覆盖确认取消安全；重复/快速切换以请求序号丢弃过期结果 | `parity:d10.preview_commands_context`、`ux:统一预览宿主脚本已接入且在 ide-core 之前加载`、`ux:预览错误三动作与导出任务动作已实现`、`ux:预览 / 导出命令与禁用原因、HTML 预览快捷键已注册` |
 
@@ -201,12 +202,14 @@
 
 | 跳过 ID | 内容 | 原因 | 后续补齐 |
 |---|---|---|---|
-| `d12.git_interactive` | Git 暂存→diff→AI 提交信息→提交 | 当前沙箱不是 Git 仓库；不能在用户资料库 `git init` | 建临时 git 夹具会话/目录，纳入 P2/P3 |
-| `d10.browser_preview_electron` | 真实 Electron WebContentsView 渲染（静态/反代/外部网页） | 仅 Electron 主进程提供；P1 已用模拟桥接覆盖生命周期/错误/重试/清理，并扩展主进程错误/404 日志/关闭全部接口 | 后续用 Electron 自动化和人工清单复核真实渲染 |
-| `d08.debug_session` | Node/Python 调试会话 start/step/stop | 会启动外部调试进程依赖本机工具 | P4 用受控小脚本 + 临时目录回归 |
-| `d09.build_chain` | gcc/clang 构建、LaTeX、格式化写盘 | 外部工具链差异、写盘/起进程 | P4 在固定工具链环境补自动/人工清单 |
-| `d08.commands_guard` | 调试命令 when 守卫 | 已由 `check_ide_ux.mjs` 覆盖 | 保持静态检查 |
-| `d13.reference_and_vscode` | `#` 引用与 VS Code 打开/导入 | 外部程序与聊天输入框上下文 | P3/P4 定向回放 + 人工清单 |
+| `d12.git_interactive` | Git 暂存→diff→AI 提交信息→提交 | Phase 1 已用 `%TEMP%/gm-parity-git-*` 临时仓库夹具补齐（`replayed_partial`：AI 提交信息为桩） | 已通过；真实模型人工核对 |
+| `d08.commands_guard` | 调试命令 when 守卫 | **Phase 2 已补齐**：未启动调试时禁用原因 + 面板禁用态 + 启动后恢复可用 | 已通过 |
+| `d13.reference_and_vscode` | `#` 引用与 VS Code 打开/导入 | **Phase 2 已补齐**：选区/当前文件/Git/rules/workspace 数据源 + 引用 chip + 打开/导入桩接口（不拉起外部程序） | 已通过；真实 VS Code 人工清单 |
+| `d10.browser_preview_electron` | 真实 Electron WebContentsView 渲染（静态/反代/外部网页） | headless parity 无 WebContentsView 桥；**Phase 3 已用隔离 Electron 实机复核**：临时 app 根 + 独立数据/端口/profile，静态 HTML 与本地 HTTP 反代均真实渲染（截图 25KB、标题 CDP 读取一致、proxied=true），不触碰真实 data | 已通过（静态/本地 HTTP）；外网页面、多视口/选择元素/console 发送留人工 |
+| `d08.debug_session` | Node/Python 调试会话 start/step/stop | **Phase 3 已补齐**：隔离夹具真实 Node CDP 会话（断点/求值/单步/继续/停止）+ Python 缺 debugpy 明确提示；本机无 debugpy，装 debugpy 的环境会真实起停 | 已通过；debugpy 实装会话留人工 |
+| `d09.build_chain` | gcc/clang 构建、LaTeX、格式化写盘 | **Phase 3 已补齐**：隔离夹具真实 gcc 检查/构建、ruff 格式化写盘、LaTeX 编译/清理；缺失 clang-format 明确提示 | 已通过；clang-format 实装环境留人工 |
+
+> 阶段 3 后 headless parity 剩余跳过 **1** 项（`d10.browser_preview_electron`，无 WebContentsView 桥，已由隔离 Electron 桌面实机脚本覆盖静态/本地 HTTP 渲染）；Phase 3 已补齐 `d08.debug_session`、`d09.build_chain`；Phase 2 已补齐 `d08.commands_guard`、`d13.reference_and_vscode`。
 
 人工清单最低要求（每个阶段重跑）：
 1. 退出应用/刷新页面时未保存拦截弹窗（Electron 实机）。
@@ -229,12 +232,14 @@
 
 ## 5. 基线指标摘要（P0 冻结 → P1 更新）
 
-- **Parity**：P0 47/47（7 跳过）→ P1 61/61（6 跳过）→ P2 68/68（6 跳过）→ P3 78/78（6 跳过）→ P4 88/88（6 跳过）→ P6 93/93（6 跳过）→ Phase 1 第二批 95/95（6 跳过）→ **Phase 1 收尾 96/96 通过，0 失败，5 跳过**；13 域均有通过项；未知控制台 / 运行时错误 = 0（已知 Monaco 基线噪声 `monaco_worker_not_found`、`monaco_canceled` 不计失败）；剩余 5 个跳过项为环境/人工清单（Electron 内置浏览器/PDF、调试会话、构建链、`d08.commands_guard`、`#` 引用/VS Code），不是「已通过」。Phase 1 新增：`p6.task_probe_prototype`（任务 1/2/5/8 探针完整、总事件 146）、`d05.ai_complete_task4`（桩模型任务 4，请求=1 建议=1 取消=true）、`d12.git_interactive`（任务 6 临时 Git 仓库：仓库=true 改动=true 暂存=true diff=true AI信息=true 提交后干净=true 提交记录=true）。
-- **性能（headless CDP；Phase 1 提升为 n=30，非 Electron 实机）**：P0 基线 `key_to_frame_ms` p95 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms；P4/P5 采样仍满足绝对门槛；P3 面板切换 p95 侧栏 17.7ms / 底部面板 18.2ms；P5 工作区恢复标签/分屏 fixture 实测 ~0.3s（目标 ≤1s，不含 I/O）。Phase 1 收尾实测（n=30）：key 34.3/50、skeleton 2.3/50、editable 25.3/200、tab 28.5/80、palette 15.8/80ms。
-- **a11y 静态扫描**：可见控件 27–28；**缺名称 0；小命中区 0**；高对比 / 减弱动效规则与 48 项对比度令牌检查通过。
-- **代码量（硬门未达成）**：P0 10,079 → P1 11,256 → P2 11,410 → P3 12,710 → P4 13,485 → P6 13,980 → **Phase 1 13,979 行**（M5 目标 4,780 / 硬门 4,821 **未达成**；历史各阶段顺延门均未兑现，按用户确认「功能完整优先」保留功能，CI 以 `scripts/ide_ci_baseline.json` 13,980 为棘轮、只降不升，不修改目标数字）。
-- **IDE-CI（目标未达成）**：P0 基线 F=1.00 / IDE-CI=100；P2 114.32；P3 116.44；P4 111.37；P6 F=0.7131 / IDE-CI=140.23；**Phase 1 收尾 F=0.9363 / IDE-CI=106.81**（R 0.748；E 1.7464 受本次任务 3 pyright 实测 2045ms vs P0 fallback 264ms 环境/范围变化影响，`e_analysis` 已标离群；A 维度因 a11y 缺陷 0 命中记为 f=0；C/K/S 仍按 1.00 占位）；目标 F≤0.25 / IDE-CI≥400 **未达成**，不作达标宣称。
+- **Parity**：P0 47/47（7 跳过）→ P1 61/61（6 跳过）→ P2 68/68（6 跳过）→ P3 78/78（6 跳过）→ P4 88/88（6 跳过）→ P6 93/93（6 跳过）→ Phase 1 收尾 96/96（5 跳过）→ Phase 2 收尾 105/105（3 跳过）→ **Phase 3 收尾 107/107 通过，0 失败，1 跳过**；13 域均有通过项；console=0 / runtime_unknown=0；剩余 1 个跳过项仅 `d10.browser_preview_electron`（headless 无 WebContentsView 桥，已由隔离 Electron 桌面实机脚本 `ide_desktop_check.mjs` 覆盖静态/本地 HTTP 渲染，外网/选择元素等留人工）。Phase 2 新增：草稿校验和/v1→v2 迁移与截断标记、未知磁盘状态不自动写盘+失败重试、`p5.focus_return_matrix`（6 个焦点归还点）、命令面板任务分组/上下文推荐/空态下一步/引导卡/HUD、问题面板加载态与键盘定位、单命令预览并导出、纯键盘 8 任务、调试命令守卫、`#` 引用与 VS Code 桩回放。Phase 3 新增：`d08.debug_session`（真实 Node CDP 调试会话 + debugpy 缺失提示）、`d09.build_chain`（gcc/ruff/LaTeX 真实链路 + 缺工具提示）、终端关闭/重启挂起输入竞态回归（`d07.terminal_close`）。
+- **性能（headless CDP；n=30，另附隔离 Electron 实机 n=30）**：P0 基线 `key_to_frame_ms` 34.0ms、`open_skeleton_ms` 3.8ms、`open_editable_ms` 42.8ms、`tab_switch_ms` 35.6ms、`palette_open_ms` 24.3ms、`palette_filter_ms` 17.6ms、`preview_first_frame_ms` 5.8ms。**Phase 2 实测**：key 34.6/50、skeleton 2.4/50、editable 21.5/200（-49.8%）、tab 22.3/80（-37.4%）、palette 15.8/80（-35.0%）、filter 18.2ms、preview 4.1ms。**Phase 3 headless**：key 34.8、skeleton 2.6、editable 21.2、tab 21.7、palette 15.5、filter 17.8、preview 3.1ms。**Phase 3 隔离 Electron 实机**（DPR 1.48、视口 1732×1034）：key **8.9**/50、skeleton **3.2**/50、editable **19.9**/200、tab **19.7**/80、palette **12.4**/80、filter **6.8**、preview **6.5ms**；绝对门槛全过；longtask 0；`real_data_untouched=true`（见 `phase3-report.md` §2.4）。
+- **a11y 静态扫描**：可见控件 28；**缺名称 0；小命中区 0**；高对比 / 减弱动效规则与 48 项对比度令牌检查通过；纯键盘 8 任务 `p2.keyboard_eight_tasks` 8/8。
+- **代码量（硬门、阶段 2 与阶段 3 路线 A 目标均未达成）**：P0 10,079 → P1 11,256 → P2 11,410 → P3 12,710 → P4 13,485 → P6 13,980 → Phase 1 13,979 → Phase 2 13,887 → **Phase 3 13,884 行**（CSS 927→513；M5 目标 4,780 / 硬门 4,821、阶段 2 目标 ≤11,500、阶段 3 路线 A ≤9,000 **未达成**；`scripts/ide_ci_baseline.json` 收紧为 13,884 棘轮、只降不升，不修改目标数字）。
+- **IDE-CI（目标未达成）**：P0 基线 F=1.00 / IDE-CI=100；P6 F=0.7131 / 140.23；Phase 1 收尾 F=0.9363 / 106.81；Phase 2 收尾 F=0.6688 / 149.53；**Phase 3 收尾 F=0.6587 / IDE-CI=151.81**（R 0.7138 未达 ≤0.25；E 0.4014；C/K/S 仍按 1.00 占位；A 0）；F≤0.25 / IDE-CI≥400 未达成，不作达标宣称。
 - **Phase 1 收尾进度（2026-12-22）**：T1 任务探针、T2 任务指标（含 C 代理信号 `c_signals`）、T3 用户研究计分工具（`scripts/ux_study_score.mjs`，未伪造数据）、T4 K 一致性矩阵 21/21、T5 S 故障注入矩阵 15/15 + 防丢失守卫、T6 R/E 口径诊断（`r_analysis` / `e_analysis`，未改 F）、T7 任务 4 桩模型 + **任务 6 临时 Git 仓库夹具**（跳过项 6→5）、T8 门禁 27/27 + `phase1_calibration` 归档已完成；**仍需人工**：Electron 实机 n≥30、n≥4 预测试/n≥8 用户研究、路线 A/B 与 R v1.1 签字。详见 `phase1-report.md`。
+- **Phase 2 收尾进度（2026-12-22）**：C（命令分组/上下文推荐/空态下一步/HUD/引导卡/术语）、K（焦点归还矩阵/快捷键冲突扫描/恢复一致性）、S（草稿校验和/v2 迁移/截断标记/未知状态不写盘/重试计数与恢复耗时）、R（增量标签同步/次要渲染延后一帧/面板模板渲染/导出 CSS 缓存/IDE 模式暂停首页漂移动画）、E（LSP 预热 → 任务 3 2045ms→138ms；单命令预览导出；问题面板键盘定位；终端切换命令）、A（纯键盘 8 任务、0 缺陷）已落地；parity 105/105（跳过 3）、UX 61/61、K 25/25、S 17/17、门禁 27/27、CSS 513 行；**未达成**：LOC ≤11,500（13,887）、R≤0.45（0.7385）、F≤0.42 / IDE-CI≥238（0.6688 / 149.53）、C/K/S 占位清零与 SUS≥78（需真实研究与 v1.1 口径签字）。详见 `phase2-report.md`。
+- **Phase 3 收尾进度（2026-12-22）**：无人部分完成——`d08.debug_session` 与 `d09.build_chain` 用隔离夹具真实回放（parity 107/107、跳过 1）；修复终端关闭/重启挂起输入竞态（消除 `/api/term/input` 404）；预览首帧超时收口去重（LOC 13,887→13,884）；`ide_metrics.mjs` 增 `phase3_calibration` 与 R v1.1 双报提案（原始 0.7138 / 非帧量子 0.5923，未改 F，待签字）；新增 `scripts/ide_desktop_check.mjs` 在临时隔离 Electron 完成 n=30 采样（key 8.9ms 等，longtask 0）与真实 WebContentsView 静态/本地 HTTP 反代渲染（PASS，真实 data 未改动）；**未达成/未执行**：路线 A LOC ≤9,000（13,884）、F≤0.25 / IDE-CI≥400（0.6587 / 151.81）、C/K/S 占位清零、SUS/UEQ/NASA-TLX（n=0，无真实受试者，未伪造）。详见 `phase3-report.md`。
 - **主观测评（未执行）**：SUS ≥85 / UEQ / NASA-TLX + n≥8 受试者 8 任务计时未执行；`ux_study_score.mjs` 已提供输入模板与计分（`data/eval/ide-ux/ux-study.json`，不存在时门禁只报告未执行），仍需人工组织真实用户研究。**严禁伪造问卷分数或受试者数据。**
 
 ## 6. 后续阶段回滚开关约定
@@ -250,21 +255,23 @@
 | P5（已完成） | 草稿备份 / 崩溃恢复 / 审阅队列快照、无障碍与视觉收尾 | **回滚点 = revert P5 提交**（恢复条 / 草稿备份 / 无障碍样式与旧实现替换，不保留双路径） | parity 93/93 通过后替换；恢复失败安全回退默认布局；**≤5,200 / ≤6,700 / ≤8,300 行预算门经用户确认继续顺延到 P6** |
 | P6（已完成·收尾固化） | CI 棘轮门禁、文档/核对/发布预案；无新功能开关 | **回滚点 = revert P6 提交**（门禁脚本 / CI 步骤 / 文档；IDE 产品代码本轮未改，回退保留上一通过阶段标签） | parity 93/93 通过后固化；审计未发现可删内部迁移垫片，仅保留契约兼容门面与旧键只读迁移；**历史 M5 硬门 LOC ≤4,780 / IDE-CI ≥400 / SUS ≥85 经用户确认如实标注未达成 / 未执行** |
 | Phase 1（自动化收尾·度量校准） | 页内任务事件探针（仅内存、无上报）、任务指标/用户研究计分/K 一致性矩阵/S 故障注入矩阵脚本、R/E 口径诊断、parity 任务 4 桩模型夹具与任务 6 临时 Git 仓库夹具、门禁扩展 | **回滚点 = revert Phase 1 提交**（探针/埋点/脚本与门禁基线；无产品功能开关） | parity 96/96（5 跳过）、UX 静态 53/53、门禁 27/27 通过；LOC 13,979（≤13,980 棘轮）；真实 Electron 采样、n≥4/n≥8 用户研究、路线/口径签字待人工 |
+| Phase 2（体验优化） | C/K/S/R/E/A 体验改造（命令面板分组/上下文/HUD/引导卡、焦点归还矩阵、草稿完整性、LSP 预热、导出缓存、标签/打开增量渲染）；CSS 去重令牌化；parity 新增 9 项 | **回滚点 = revert 本阶段提交**（前后端代码 + 门禁基线；未改外部 API 语义，保留兼容门面） | parity **105/105**（跳过 3）、UX **61/61**、门禁 **27/27**、K **25/25**、S **17/17**、CSS **513** 行；E f=0.4207 达标；LOC 13,887（未达 ≤11,500）、R 0.7385（未达 ≤0.45）、F 0.6688 / IDE-CI 149.53（未达 0.42 / 238）、C/K/S 仍占位与 SUS 未执行（人工/治理） |
+| Phase 3（无人部分） | 调试会话/构建链隔离夹具自动化、终端挂起输入竞态修复、预览超时收口去重、v1.1 口径提案与 `phase3_calibration`（不改 F）；门禁基线收紧 | **回滚点 = revert 本阶段提交**（scripts/web 小改动 + 门禁基线 + 文档；未改外部 API 语义） | parity **107/107**（跳过 1）、UX **61/61**、门禁 **27/27**、K **25/25**、S **17/17**、CSS **513** 行；LOC 13,884（未达路线 A ≤9,000）；R 0.7138 / F 0.6587 / IDE-CI 151.81（未达 0.25 / 400）；Electron 实机 n≥30 与 SUS/UEQ/TLX n≥8 未执行（无真实受试者，未伪造） |
 
 ## 7. P6 发布评审清单与回滚预案
 
 **可自动复核的发布门禁（提交前必须全绿）**
-1. `node scripts/check_ide_ci.mjs --require-parity` → 27/27 通过（预算/复杂度/计数器棘轮、Web 语法、48 项 UI 令牌、快捷键 82/82、IDE UX 静态 53/53、13 域 parity 96/96、a11y 缺名称 0 / 小命中区 0、任务探针 1/2/5/8 完整、K 一致性 proxy 21/21、S 故障注入 15/15）。
+1. `node scripts/check_ide_ci.mjs --require-parity` → 27/27 通过（预算/复杂度/计数器棘轮 LOC 13,884、Web 语法 144 文件、48 项 UI 令牌、快捷键 83/83、IDE UX 静态 61/61、13 域 parity 107/107 跳过 1、a11y 缺名称 0 / 小命中区 0、任务探针 1/2/5/8 完整、K 一致性 proxy 25/25、S 故障注入 17/17）。
    > Phase 1 自动化收尾（2026-12-22）：T1 任务事件探针、T2 任务指标（含 C 代理信号）、T3 用户研究计分工具（无真实数据时不伪造）、T4 K 一致性矩阵 21/21、T5 S 故障注入矩阵 15/15 + 防丢失守卫、T6 R/E 口径诊断（不改 F 公式）与 n≥30 headless 采样、T7 任务 4 桩模型 + 任务 6 临时 Git 仓库夹具（`d12.git_interactive`，跳过项 6→5）、T8 门禁/基线更新（27/27、UX 53/53、gates 96/53/跳过上限 5、`phase1_calibration` 归档）已完成；**待人工**：Electron 实机 n≥30、n≥4 预测试/n≥8 用户研究、路线 A/B 与 R v1.1 签字。详见 `phase1-report.md` 与 NOTES.md 同名条目。
-2. `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` → 0 error；`..\runtime\bun\bun.exe test tests/unit` → 919 pass。
+2. `cd ts; .\node_modules\.bin\tsc.exe --noEmit --noUnusedLocals --noUnusedParameters` → 0 error；`..\runtime\bun\bun.exe test tests/unit` → 922 pass。
 3. `node scripts/check_web_syntax.mjs`、`node scripts/check_ui_tokens.mjs`、`node scripts/hotkeys_test.js` 通过。
 4. `data/eval/ide-ux/` 本地产物：`parity-report.json` / `ide-parity-report.md` / `baseline.json` / `ide-metrics.json` 已刷新（data 默认 gitignored，发布评审时保留本地产物）。
 
 **仍需人工 / 真实环境复核（当前自动化不覆盖，发布前逐项打勾）**
 - [ ] 重启桌面应用后人工冒烟：启动、窗口生命周期、IDE 打开/保存/关闭拦截。
-- [ ] Electron 真实内置浏览器预览（WebContentsView）与 PDF/Word/PPT 阅读器；`d10.browser_preview_electron` 跳过。
+- [x] Electron 真实内置浏览器预览（WebContentsView）静态 HTML 与本地 HTTP 反代已由 `scripts/ide_desktop_check.mjs` 自动实测（截图 25KB、CDP 标题一致、proxied=true，真实 data 未改动）；[ ] 仍需人工：外网页面、多视口/选择元素/console 发送与 PDF/Word/PPT 阅读器。
 - [x] Git 临时仓库夹具：暂存 → diff 审阅 → AI 提交信息（桩）→ 提交已由 `d12.git_interactive` 自动覆盖；远端同步/凭据、分支/历史/丢弃等写操作与真实模型生成提交信息仍需人工复核。
-- [ ] 调试会话（Node/CDP、Python debugpy）与 gcc/clang/LaTeX 构建链；`d08.debug_session`、`d09.build_chain` 跳过。
+- [x] 调试会话 Node/CDP 与 gcc/ruff/LaTeX 构建链已由 Phase 3 `d08.debug_session`、`d09.build_chain` 隔离夹具自动覆盖；[ ] 仍需人工：Python debugpy 实装环境会话、clang-format 实装环境 C 格式化、Shift+Alt+F 交互与外部工具链固定版本核对。
 - [ ] 配置真实 `light_model` 后的 AI Tab 补全 / `Ctrl+I` 内联改写端到端（无模型零请求已自动覆盖）。
 - [ ] 真实崩溃/断电后的恢复条与草稿恢复（parity 通过 API 模拟校验）；`#` 引用 / VS Code 导入与 `?` 快捷键改键 UI。
 - [ ] n≥8 真实用户对照研究（SUS / UEQ / NASA-TLX + 8 任务计时）→ 写入 `data/eval/ide-ux/`，当前**未执行**。
@@ -273,7 +280,7 @@
 - 代码量 13,979 行（P6 基线 13,980），高于 M5 目标 4,780 / 硬门 4,821；后续若要做减量，需另立任务并保持 13 域 parity 100%。
 - IDE-CI 最新报告 106.81（P6 140.23；受任务 3 pyright 实测 vs P0 fallback 环境差异影响），低于目标 ≥400；C/K/S 维度缺少主观实测，E 维度仍是自动回放墙钟。
 - SUS ≥85 与 n≥8 主观研究未执行；不伪造数据。
-- 6 个 parity 跳过项依赖真实 Electron/Git/外部工具链环境。
+- 1 个 parity 跳过项（`d10.browser_preview_electron`）依赖真实 Electron WebContentsView 桌面环境，留人工清单。
 
 **回滚预案**
 1. 代码回滚：`git revert` 本阶段提交即可恢复收尾前状态；IDE 产品功能代码自 P5 通过后未在 P6 修改，风险局限于门禁脚本与 CI/文档。

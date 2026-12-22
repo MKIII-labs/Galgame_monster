@@ -9,7 +9,7 @@ const RC = {
   editor: null, model: null, doc: null, git: null, summary: null,
   retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
   aiBusy: false, busy: false, tipSid: '', tipPanel: '', tipLive: false, tipClosed: false,
-  diffCtrl: null,
+  diffCtrl: null, returnFocus: null,
 };
 let ideReviewBusy = false;
 let ideReviewSeq = 0;
@@ -362,6 +362,10 @@ function rcStepHunk(delta) {
 
 /* ---------------- 打开 / 关闭中心 ---------------- */
 function rcOpenSurface(surface) {
+  if (!RC.open) {
+    const a = document.activeElement;
+    RC.returnFocus = (a && a !== document.body && !(a.closest && a.closest('#review-center, #review-modal, #ide-diff, .monaco-editor'))) ? a : null;
+  }
   RC.surface = surface; RC.open = true; state.ideReviewSurface = surface;
   if (surface === 'ide') {
     if (typeof ideShowView === 'function') ideShowView('diff');
@@ -393,6 +397,11 @@ function ideReviewClose(opts) {
     if (c && host) host.appendChild(c);
   } else if (state.uiMode === 'ide' && !o.keepView) {
     if (typeof ideShowView === 'function') ideShowView('editor');
+  }
+  const back = RC.returnFocus;
+  RC.returnFocus = null;
+  if (o.restoreFocus !== false && back && back.isConnected && !(back.closest && back.closest('.hidden'))) {
+    try { back.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
   }
   RC.mode = 'ai'; RC.git = null; RC.summary = null;
   rcHeader();
@@ -891,7 +900,7 @@ function ideReviewOpenInIde() {
   const it = rcActiveItem();
   if (!it || !it.path) return;
   if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return typeof toast === 'function' && toast('这个文件属于之前的会话，切回该会话后才能打开');
-  ideReviewClose();
+  ideReviewClose({ restoreFocus: false });
   ideChangedOpen(it);
 }
 function placeArtifactInEvidence(box, el) {

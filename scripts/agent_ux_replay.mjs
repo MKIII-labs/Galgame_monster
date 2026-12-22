@@ -277,7 +277,7 @@ async function main() {
     });
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
-    await sleep(4000);
+    await sleep(500);
 
     const evalJs = async (expression) => {
       const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -286,21 +286,81 @@ async function main() {
       }
       return r.result?.value;
     };
+    const waitRows = async (expected) => {
+      for (let i = 0; i < 40; i += 1) {
+        try {
+          const n = await evalJs(`document.querySelectorAll('#chat .msg.ai').length`);
+          if (Number(n) >= expected) return;
+        } catch { /* 页面加载中 */ }
+        await sleep(400);
+      }
+    };
     const parseEval = (raw, label) => {
       if (typeof raw !== 'string') throw new Error(`${label} 返回值异常: ${JSON.stringify(raw)}`);
       if (raw.startsWith('ERR ')) throw new Error(`${label}: ${raw}`);
       return JSON.parse(raw);
     };
+    await waitRows(recFiles.length);
 
     const desktop = parseEval(await evalJs(METRICS_EXPR), '桌面指标');
     const recovered = parseEval(await evalJs(RECOVERED_EXPR), '已恢复配色');
+    const procNote = parseEval(await evalJs(`(() => {
+      try {
+        const note = document.querySelector('#chat .proc-text.proc-note');
+        if (!note) return JSON.stringify({ exists: false });
+        const head = note.querySelector('.proc-note-head');
+        const body = note.querySelector('.proc-note-body');
+        const summary = note.querySelector('.proc-note-summary');
+        const closed = !note.classList.contains('open') && head.getAttribute('aria-expanded') === 'false';
+        head.click();
+        const opened = note.classList.contains('open') && head.getAttribute('aria-expanded') === 'true';
+        head.click();
+        const reclosed = !note.classList.contains('open') && head.getAttribute('aria-expanded') === 'false';
+        head.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        const kbdOpened = note.classList.contains('open');
+        head.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        const kbdClosed = !note.classList.contains('open');
+        return JSON.stringify({
+          exists: true, summary: summary ? summary.textContent.trim() : '', bodyLen: body ? body.textContent.trim().length : 0,
+          closed, opened, reclosed, kbdOpened, kbdClosed,
+        });
+      } catch (e) { return JSON.stringify({ exists: false, error: String(e && e.message || e) }); }
+    })()`), '过程旁白紧凑条目');
 
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
     });
     await cdp.send('Page.reload', { ignoreCache: true });
-    await sleep(4500);
+    await sleep(500);
+    await waitRows(recFiles.length);
     const mobile = parseEval(await evalJs(METRICS_EXPR), '移动端指标');
+    await evalJs(`(() => {
+      const fold = document.querySelector('#chat .process-fold');
+      const head = fold && fold.querySelector('.process-fold-head');
+      if (head && fold.classList.contains('collapsed')) head.click();
+      return true;
+    })()`);
+    await sleep(180);
+    const mobileSheet = parseEval(await evalJs(`(() => {
+      try {
+        const fold = document.querySelector('#chat .process-fold');
+        const bodyEl = fold && fold.querySelector('.process-fold-body');
+        const mask = document.getElementById('run-sheet-mask');
+        const wrap = fold && fold.closest('.content-wrap');
+        const answerOutside = !!(wrap && [...wrap.children].some((n) => n.classList.contains('content') && !n.closest('.process-fold')));
+        const out = {
+          open: !!(fold && fold.classList.contains('run-sheet-open')),
+          lock: document.body.classList.contains('run-sheet-lock'),
+          bodyOverflow: getComputedStyle(document.body).overflow,
+          modal: bodyEl ? bodyEl.getAttribute('aria-modal') : 'none',
+          maskPointerEvents: mask ? getComputedStyle(mask).pointerEvents : '',
+          answerOutside,
+        };
+        const closeBtn = bodyEl && bodyEl.querySelector('.run-sheet-close');
+        if (closeBtn) closeBtn.click();
+        return JSON.stringify(out);
+      } catch (e) { return JSON.stringify({ error: String(e && e.message || e) }); }
+    })()`), '移动过程抽屉');
 
     const allRows = (m) => Array.isArray(m.rows) && m.rows.length === recFiles.length;
     const noOverflow = (m) => m.scrollOverflow === 0 && m.chatOverflow === 0;
@@ -316,6 +376,10 @@ async function main() {
       noOverflowDesktop: noOverflow(desktop),
       noOverflowMobile: noOverflow(mobile),
       recoveredTagsAmber: !!recovered.reasonAmber && !!recovered.exitAmber,
+      procNoteCompact: !!(procNote.exists && procNote.summary && procNote.summary.length <= 124 && procNote.bodyLen > 0
+        && procNote.closed && procNote.opened && procNote.reclosed && procNote.kbdOpened && procNote.kbdClosed),
+      mobileSheetNonModal: !!(mobileSheet.open && mobileSheet.lock === false && mobileSheet.bodyOverflow !== 'hidden'
+        && mobileSheet.modal === null && mobileSheet.maskPointerEvents === 'none' && mobileSheet.answerOutside),
       noConsoleErrors: errors.length === 0,
     };
     const pass = Object.values(checks).every(Boolean);
@@ -328,6 +392,8 @@ async function main() {
       desktop,
       mobile,
       recoveredTags: recovered,
+      procNote,
+      mobileSheet,
       consoleErrors: errors,
       checks,
       pass,

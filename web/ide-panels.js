@@ -225,6 +225,14 @@
         });
       }
     }
+    function focusAfterHide() {
+      const ae = document.activeElement;
+      const inside = !ae || ae === document.body || (wrap && wrap.contains(ae));
+      if (!inside) return;
+      if (typeof state !== 'undefined' && state.ideEditor && typeof state.ideEditor.focus === 'function') {
+        try { state.ideEditor.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
     function select(kind) {
       if (kind === 'term') {
         if (typeof ideTermToggle === 'function') ideTermToggle(true);
@@ -239,7 +247,7 @@
       closeBtn.onclick = () => {
         if (isOpen(term) && typeof ideTermToggle === 'function') ideTermToggle(false);
         if (isOpen(intel) && typeof ideIntelToggle === 'function') ideIntelToggle(null, false);
-        setTimeout(sync, 0);
+        setTimeout(() => { sync(); focusAfterHide(); }, 0);
       };
     }
     // Ctrl+J：有面板就全部收起，否则回到上次看的页签
@@ -247,7 +255,7 @@
       if (isOpen(term) || isOpen(intel)) {
         if (isOpen(term) && typeof ideTermToggle === 'function') ideTermToggle(false);
         if (isOpen(intel) && typeof ideIntelToggle === 'function') ideIntelToggle(null, false);
-        setTimeout(sync, 0);
+        setTimeout(() => { sync(); focusAfterHide(); }, 0);
       } else {
         select(lastKind || 'term');
       }

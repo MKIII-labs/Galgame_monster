@@ -159,6 +159,8 @@ function textIsNarration(blocks, index, tools) {
 /* 取 .proc-text 的正文，排除节点左上角的时间戳。 */
 function procTextContent(el) {
   if (!el) return '';
+  const body = el.querySelector && el.querySelector('.proc-note-body');
+  if (body) return body.textContent || '';
   let out = '';
   el.childNodes.forEach((n) => {
     if (n.nodeType === 1 && n.classList && n.classList.contains('proc-ts')) return;
@@ -189,12 +191,16 @@ function processStats(flow) {
   cards.forEach((c) => {
     if (c.classList.contains('failed') || c.classList.contains('timed-out')) failed += 1;
   });
-  return { steps: cards.length, failed: failed };
+  const think = flow ? flow.querySelectorAll('.think').length : 0;
+  return { steps: cards.length, failed: failed, think: think };
 }
 function flowMetaText(st) {
   const parts = [];
-  if (st.steps) parts.push(st.steps + ' 步');
-  if (st.failed) parts.push(st.failed + ' 步失败');
+  if (st && (st.steps || st.think)) {
+    if (st.steps) parts.push('工具步骤 ' + st.steps);
+    if (st.think) parts.push('思考 ' + st.think);
+  }
+  if (st && st.failed) parts.push('失败 ' + st.failed);
   return parts.join(' · ');
 }
 // 流式过程中每完成一个工具就刷新一次折叠头的统计（stream.js 建头时挂了 _flowMeta）
@@ -205,7 +211,7 @@ function updateFlowMeta(row) {
   const recovered = !running && st.failed > 0;
   if (row._flowMeta) {
     row._flowMeta.textContent = recovered
-      ? (st.steps ? st.steps + ' 步' : '')
+      ? flowMetaText({ steps: st.steps, think: st.think, failed: 0 })
       : flowMetaText(st);
   }
   row._flowWrap.classList.toggle('has-fail', st.failed > 0 && !recovered);
@@ -603,7 +609,9 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
     title: titleText, status: foldStatusText(kind, failed, false, recovered), summary: summaryText, events: eventsText,
   });
   const head = parts.head;
-  parts.meta.textContent = recovered ? (st.steps ? st.steps + ' 步' : '') : flowMetaText(st);
+  parts.meta.textContent = recovered
+    ? flowMetaText({ steps: st.steps, think: st.think, failed: 0 })
+    : flowMetaText(st);
   parts.time.textContent = timing && timing.total_ms ? workDuration(timing.total_ms) : '';
   const body = document.createElement('div');
   body.className = 'process-fold-body';
@@ -624,6 +632,10 @@ function buildProcessFold(flow, timing, endKind, open, older, foldKey) {
     if (fromClick && selGuard) { selGuard = false; return; }
     selGuard = false;
     const next = !foldIsOpen(wrap, 'collapsed');
+    if (next && window.__chatReach && typeof window.__chatReach.markExpand === 'function') {
+      try { window.__chatReach.markExpand(wrap); } catch (e) { /* 忽略 */ }
+    }
+    if (next && typeof pauseProcessFollow === 'function') pauseProcessFollow(wrap);
     if (next && typeof syncRunSheet === 'function') syncRunSheet(wrap, true);
     foldTransition(wrap, body, next, {
       cls: 'collapsed', ms: 180,
@@ -1129,6 +1141,12 @@ function applyRunFilter(fold, kind) {
       el.classList.remove('run-filter-hidden');
       return;
     }
+    // 过滤栏 / 底部跳转条是过程查看器的 UI，不是可过滤的步骤内容。
+    // 流式过程中 body 与 .chat-flow 是同一元素，不跳过会把横栏自己隐藏掉（切到「思考」后消失）。
+    if (el.classList.contains('run-tools') || el.classList.contains('run-foot')) {
+      el.classList.remove('run-filter-hidden');
+      return;
+    }
     let show = true;
     if (k === 'think') {
       show = el.classList.contains('think');
@@ -1150,7 +1168,8 @@ function applyRunFilter(fold, kind) {
       const s = children[j];
       if (!s || !s.classList) continue;
       if (s.classList.contains('step-node')) break;
-      if (s.classList.contains('run-filter-hidden') || s.classList.contains('run-foot')) continue;
+      if (s.classList.contains('run-filter-hidden') || s.classList.contains('run-foot')
+        || s.classList.contains('run-tools')) continue;
       hasVisible = true;
       break;
     }
@@ -1179,7 +1198,12 @@ function updateRunToolbarCounts(fold) {
   const counts = { all: 0, think: 0, tool: 0, error: 0 };
   Array.from(flow.children || []).forEach((el) => {
     if (!el || !el.classList) return;
-    if (el.classList.contains('step-node') || el.classList.contains('run-foot')) return;
+    if (el.classList.contains('step-node') || el.classList.contains('run-foot')
+        || el.classList.contains('run-tools')) return;
+    if (el.classList.contains('proc-text')) {
+      counts.all += 1;
+      return;
+    }
     if (el.classList.contains('think')) {
       counts.think += 1;
       counts.all += 1;
@@ -1221,25 +1245,19 @@ function ensureRunFoot(row, fold, phases, meta, steps) {
   }
   const toolEls = flow.querySelectorAll('.tool-card, .skcard, .subagent-card, .explore-batch-card');
   const toolSteps = toolEls.length;
+  const thinkSteps = flow.querySelectorAll('.think').length;
   const failed = flow.querySelectorAll('.tool-card.failed, .tool-card.timed-out').length;
   const recovered = fold.classList.contains('has-recovered');
   const phaseCount = Array.isArray(phases) ? phases.length : 0;
-  const totalSteps = (meta && Number(meta.steps)) || toolSteps
-    || (Array.isArray(phases) ? phases.reduce((n, p) => n + (Number(p.count) || 0), 0) : 0);
-  let text = '共 ' + totalSteps + ' 步 · ' + (phaseCount ? phaseCount + ' 个阶段' : '执行过程');
+  let text = '工具步骤 ' + toolSteps + ' · 思考 ' + thinkSteps;
+  if (phaseCount) text += ' · ' + phaseCount + ' 个阶段';
   if (failed) text += ' · ' + failed + ' 步失败' + (recovered ? '已恢复' : '');
-  text += ' · 可随时跳到正文';
+  text += ' · 可随时查看回答';
   foot.innerHTML = '';
   const span = document.createElement('span');
   span.className = 'run-foot-text';
   span.textContent = text;
   foot.appendChild(span);
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'run-jump';
-  back.textContent = '回到答案 ↑';
-  back.onclick = () => jumpToRunAnswer(row, fold);
-  foot.appendChild(back);
 }
 /* 头部一行变更摘要：只给出文件数 / 增删行数，完整产物列表在答案尾部 L3 证据区。 */
 function rowChangeInfo(row, meta) {
@@ -1420,7 +1438,11 @@ function ensureRunTools(row, fold) {
     bar = document.createElement('div');
     bar.className = 'run-tools';
     bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', '过程过滤');
+    bar.setAttribute('aria-label', '过程筛选');
+    const label = document.createElement('span');
+    label.className = 'run-filter-label';
+    label.textContent = '过程筛选';
+    bar.appendChild(label);
     const defs = [['all', '全部'], ['think', '思考'], ['tool', '工具'], ['error', '异常']];
     defs.forEach(([kind, text], idx) => {
       const b = document.createElement('button');
@@ -1445,7 +1467,8 @@ function ensureRunTools(row, fold) {
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'run-jump';
-    jump.textContent = '跳到正文 ↓';
+    jump.textContent = '跳到回答 ↓';
+    jump.setAttribute('aria-label', '跳到回答正文');
     jump.onclick = () => jumpToRunAnswer(row, fold);
     bar.appendChild(jump);
     body.insertBefore(bar, body.firstChild);
@@ -1565,13 +1588,13 @@ function syncRunSheet(fold, open) {
     ensureRunSheetChrome(fold);
     runSheetMask();
     fold.classList.add('run-sheet-open');
-    document.body.classList.add('has-run-sheet', 'run-sheet-lock');
+    // 非模态底部抽屉：不锁主页面滚动，答案正文仍可在抽屉外滚动查看
+    document.body.classList.add('has-run-sheet');
     const head = fold.querySelector('.process-fold-head');
     if (head) head.setAttribute('aria-expanded', 'true');
     const body = fold.querySelector('.process-fold-body');
     if (body) {
       body.setAttribute('role', 'dialog');
-      body.setAttribute('aria-modal', 'true');
       body.setAttribute('aria-label', '执行过程');
       setRunSheetSnap(fold, fold._sheetSnap || 'half');
       const close = body.querySelector('.run-sheet-close');
@@ -1587,7 +1610,6 @@ function syncRunSheet(fold, open) {
       body.style.height = '';
       body.style.maxHeight = '';
       body.removeAttribute('role');
-      body.removeAttribute('aria-modal');
       body.removeAttribute('aria-label');
     }
     if (!document.querySelector('.process-fold.run-sheet-open')) {

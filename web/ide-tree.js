@@ -87,6 +87,14 @@ async function loadIdeTree() {
   state.ideFileIndexCache = null;
   renderIdeTree(r.tree);
   ideRefreshGitMarks();                      // git 装饰与目录树并行拉取，不阻塞首屏
+  // 进入 IDE / 切会话时后台预热 pyright；同一会话只发一次，失败静默（首请求再提示）。
+  if (state.ideLspWarmSid !== sid && (!ideLspEnabled || ideLspEnabled())) {
+    state.ideLspWarmSid = sid;
+    fetch('/api/ide/lsp/status', {
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ session_id: sid }),
+    }).catch(() => { /* 忽略 */ });
+  }
 }
 
 /* ---------------- 文件树：多选 / 拖拽移动 / 外部改动监听 ---------------- */
@@ -683,14 +691,23 @@ function ideEnsureDirKids(row, kids) {
   }
   if (kids._loadPromise) return kids._loadPromise;
   kids.dataset.built = '0';
-  kids.innerHTML = '<div class="ide-empty ide-dir-loading">正在读取目录…</div>';
+  kids.textContent = '';
+  const loading = document.createElement('div');
+  loading.className = 'ide-empty ide-dir-loading';
+  loading.textContent = '正在读取目录…';
+  kids.appendChild(loading);
   const p = ideFetchDir(rel).then((ch) => {
     kids._loadPromise = null;
     if (!ch || !kids.isConnected) return false;
     kids.innerHTML = '';
     kids.dataset.built = '1';
     if (ch.length) kids.appendChild(buildIdeNodes(ch, rel, d + 1));
-    else kids.innerHTML = '<div class="ide-empty ide-dir-empty">空目录</div>';
+    else {
+      const empty = document.createElement('div');
+      empty.className = 'ide-empty ide-dir-empty';
+      empty.textContent = '空目录';
+      kids.appendChild(empty);
+    }
     return true;
   }, (e) => {
     kids._loadPromise = null;

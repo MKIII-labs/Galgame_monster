@@ -638,9 +638,41 @@ function resumeProcessFollow() {
   const body = fold.querySelector('.process-fold-body');
   if (!body) return;
   _procFollow.set(body, true);
+  procNewStepsBadge(fold, false);
   if (body.scrollHeight > body.clientHeight + 1) {
     procSetScroll(body, body.scrollHeight);      // 立刻停到最新一步
   }
+}
+/* 用户手动展开 / 上翻过过程后，新步骤不再抢滚动位置，只在折叠上提示「有新步骤」。 */
+function pauseProcessFollow(fold) {
+  const body = fold && fold.querySelector ? fold.querySelector('.process-fold-body') : null;
+  if (body) _procFollow.set(body, false);
+}
+function procNewStepsBadge(fold, show) {
+  if (!fold || !fold.querySelector) return null;
+  let btn = fold.querySelector(':scope > .proc-new-steps');
+  if (!show) {
+    if (btn) btn.remove();
+    return null;
+  }
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'proc-new-steps';
+    btn.textContent = '有新步骤 ↓';
+    btn.setAttribute('aria-label', '有新步骤，跳到最新');
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const body = fold.querySelector('.process-fold-body');
+      if (body) {
+        _procFollow.set(body, true);
+        procSetScroll(body, body.scrollHeight);
+      }
+      btn.remove();
+    };
+    fold.appendChild(btn);
+  }
+  return btn;
 }
 /* 内层「用户意图」判定：只有真的在过程折叠区上滚过（滚轮 / 触摸 / 拖滚动条 / 键盘），
    之后的滚动才允许暂停跟随。折叠动画、滚动锚定、内容增删也会改 scrollTop，
@@ -683,6 +715,8 @@ function watchProcessScroll() {
       if (body.scrollTop > prevTop + 1) _procFollow.set(body, true);
       else _procFollow.set(body, processNearBottom(body));
     }
+    const fold = body.closest ? body.closest('.process-fold') : null;
+    if (fold && (_procFollow.get(body) === true || processNearBottom(body))) procNewStepsBadge(fold, false);
   }, true);
   ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'mousedown', 'keydown'].forEach((type) => {
       box.addEventListener(type, markProcInput, { capture: true, passive: type !== 'keydown' });
@@ -761,9 +795,15 @@ function followProcessStep(el) {
     if (fold && !fold.classList.contains('running')) return;
     const body = fold ? fold.querySelector('.process-fold-body') : null;
     if (body) {
+      // 用户手动展开 / 上翻过后不抢滚动位置，只提示有新步骤；点提示再恢复跟随。
+      if (_procFollow.get(body) === false) {
+        procNewStepsBadge(fold, true);
+        return;
+      }
+      procNewStepsBadge(fold, false);
       // 内层跟随独立于主窗口：用户只是把外层往上翻了一下，不等于
       // 不想再看最新步骤；内层自己的上翻暂停由 _procFollow 控制。
-      if (_procFollow.get(body) !== false) {
+      {
         const br = body.getBoundingClientRect();
         const er = el.getBoundingClientRect();
         const pad = 16;

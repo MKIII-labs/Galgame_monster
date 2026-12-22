@@ -26,10 +26,11 @@ const MATRIX = [
   ] },
   { key: 'focus_keyboard', name: '焦点归还与键盘', ids: [
     'd13.palette_focus_restore', 'd01.tree_keyboard_menu_retry', 'p5.keyboard_tab_panel_paths',
+    'p5.focus_return_matrix',
   ] },
   { key: 'shortcuts_commands', name: '快捷键与命令一致', ids: [
     'd13.command_center_single_source', 'd13.command_key_hints_and_reasons', 'd13.palette_runtime',
-    'd11.review_shortcuts_commands',
+    'd11.review_shortcuts_commands', 'p2.guide_and_hud',
   ] },
   { key: 'conflict_undo', name: '冲突 / 撤销 / 事务', ids: [
     'd03.conflict_three_way', 'd04.replace_dry_run_cancel', 'd04.replace_transaction_undo',
@@ -37,7 +38,8 @@ const MATRIX = [
     'd11.inline_draft_apply_undo',
   ] },
   { key: 'draft_safety', name: '草稿与数据安全', ids: [
-    'd03.unsaved_close_guard', 'p5.draft_backup_and_restore', 'p5.recovery_validation_copy_discard_crash',
+    'd03.unsaved_close_guard', 'p5.draft_backup_and_restore', 'p5.draft_integrity_version_migration',
+    'p5.recovery_unknown_retry_timing', 'p5.recovery_validation_copy_discard_crash',
   ] },
 ];
 

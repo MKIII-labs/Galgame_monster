@@ -7228,6 +7228,63 @@ function blockMetaOpen(text) {
   const s = String(text || '').trim();
   return !!s && BLOCK_META_OPEN_RE.test(s);
 }
+/* P2：服务端 role 规则版本 >= 7 时是唯一事实源；旧消息才回退前端位置规则。 */
+const BLOCK_ROLE_TRUSTED_RV = 7;
+function blockRoleTrusted(b) {
+  if (!b || b.kind !== 'text' || !String(b.text || '').trim()) return false;
+  if (!(Number(b.rv) >= BLOCK_ROLE_TRUSTED_RV)) return false;
+  const role = String(b.role || '');
+  return role === 'answer' || role === 'narration';
+}
+/* 过程旁白紧凑条目：默认两行摘要，点击 / 键盘展开完整内容；历史与流式收尾共用。 */
+function renderProcNoteNode(node, text, ts, opts) {
+  const o = opts || {};
+  const el = node || document.createElement('div');
+  el.className = 'content proc-text proc-note' + (o.conclusion ? ' is-conclusion' : '');
+  if (o.meta) el.dataset.meta = '1'; else delete el.dataset.meta;
+  el.classList.remove('open');
+  el.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'proc-note-head';
+  head.setAttribute('role', 'button');
+  head.setAttribute('tabindex', '0');
+  head.setAttribute('aria-expanded', 'false');
+  const sum = document.createElement('span');
+  sum.className = 'proc-note-summary';
+  sum.textContent = clipText(String(text || '').replace(/\s+/g, ' ').trim(), 120);
+  head.appendChild(sum);
+  const clock = o.clock != null ? o.clock : ((typeof procClock === 'function') ? procClock(ts) : '');
+  if (clock) {
+    const tsEl = document.createElement('span');
+    tsEl.className = 'proc-ts';
+    tsEl.textContent = clock;
+    const tsNum = Number(ts);
+    if (Number.isFinite(tsNum) && tsNum > 0) tsEl.dataset.ts = String(tsNum);
+    head.appendChild(tsEl);
+  }
+  const caret = document.createElement('span');
+  caret.className = 'proc-note-caret';
+  caret.textContent = '▸';
+  caret.setAttribute('aria-hidden', 'true');
+  head.appendChild(caret);
+  const noteBody = document.createElement('div');
+  noteBody.className = 'proc-note-body';
+  noteBody.innerHTML = safeRenderMarkdown(String(text || ''));
+  const toggleNote = () => {
+    const open = !el.classList.contains('open');
+    el.classList.toggle('open', open);
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  head.onclick = toggleNote;
+  head.onkeydown = (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    toggleNote();
+  };
+  el.appendChild(head);
+  el.appendChild(noteBody);
+  return el;
+}
 /* 把 blocks 还原成一条消息的结构（参考 DeepSeek Harness / Trae 的 part 流）：
    - `text` 按位置 / role 分成过程旁白与最终答案；
    - 整轮过程只生成一条连续时间线；思考 / 工具 / Skill / 子代理都是时间线节点；
@@ -7244,39 +7301,42 @@ function buildBlocksView(blocks, timing, endKind, opts) {
   const contSeen = new Set();
   const allTools = options.tools || [];
   // 先判定每段文本是不是旁白，并记录每个步骤最后一段旁白：
-  // 每个步骤最后一段旁白就是该步结论；不按字数 / 关键词猜。
+  // 服务端 role（rv>=7）是唯一事实源；旧消息才回退前端位置规则。
+  const trustedRole = list.map((b) => blockRoleTrusted(b));
   const narrationFlags = list.map((b, i) => {
     if (!b || typeof b !== 'object' || b.kind !== 'text') return false;
     if (!String(b.text || '').trim()) return false;
     const role = String(b.role || '');
+    if (trustedRole[i]) return role === 'narration';
     // 旧规则只写 role、没有 rv：answer 仍然安全，narration 可能是误判，
     // 交给修正后的前端规则重算；rv >= 2 才信任服务端的 narration。
     if (role === 'answer') return false;
     if (Number(b.rv) >= 2 && role === 'narration') return true;
     return typeof textIsNarration === 'function' && textIsNarration(list, i, allTools);
   });
-  // 兜底（兼容旧消息 / 模型仍未按新协议输出）：
+  // 兜底（只处理旧消息 / 未带可信 role 的块，不覆盖服务端 rv>=7 结论）：
   // 1) 回答区缺少结构化长文时，把被误判成旁白的最完整长文提升为正文；
   // 2) 已有前一份正文时，后面的「任务已收尾 / 报告已交付 / 验收已通过」等元描述尾段降为旁白。
   (function reconcileAnswerRoles() {
     const textIds = [];
     for (let i = 0; i < list.length; i += 1) {
       const b = list[i];
-      if (!b || b.kind !== 'text' || !String(b.text || '').trim()) continue;
+      if (!b || b.kind !== 'text' || !String(b.text || '').trim() || trustedRole[i]) continue;
       textIds.push(i);
     }
+    if (!textIds.length) return;
     const answerIdx = textIds.filter((i) => !narrationFlags[i]);
     const hasStrong = answerIdx.some((i) => blockTextStructured(list[i].text));
     if (!hasStrong) {
       let best = -1;
       let bestLen = 0;
-      for (let i = 0; i < list.length; i += 1) {
+      textIds.forEach((i) => {
         const b = list[i];
-        if (!narrationFlags[i] || !b || b.kind !== 'text') continue;
+        if (!narrationFlags[i]) return;
         const text = String(b.text || '');
-        if (text.trim().length < 600 || !blockTextStructured(text)) continue;
+        if (text.trim().length < 600 || !blockTextStructured(text)) return;
         if (text.length > bestLen) { best = i; bestLen = text.length; }
-      }
+      });
       if (best >= 0) {
         narrationFlags[best] = false;
         answerIdx.push(best);
@@ -7345,6 +7405,7 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       // 时间线按列表语义朗读
       flowBody.setAttribute('role', 'list');
       Array.from(flowBody.children).forEach((n) => n.setAttribute('role', 'listitem'));
+      if (flowStats) flowStats.think = flowBody.querySelectorAll('.think').length;
       flowBody._procStats = flowStats;
       flowBody._procActions = flowActions || [];
       segments.push({ type: 'flow', body: flowBody, toolCount: flowToolCount, ms: flowMs,
@@ -7357,10 +7418,13 @@ function buildBlocksView(blocks, timing, endKind, opts) {
     flowBatches = null;
   };
   const pushNode = (node, isAsk) => {
-    closeFlow();
     segments.push({ type: 'node', node: node });
     parts.push(node);
     if (isAsk) asks.push(node);
+  };
+  // 过程旁白只进 segments（过程折叠外），不算回答正文段 parts。
+  const pushNote = (node) => {
+    segments.push({ type: 'node', node: node });
   };
   list.forEach((b, bi) => {
     if (!b || typeof b !== 'object') return;
@@ -7372,7 +7436,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       dv.className = 'cont-divider';
       const clock = typeof procClock === 'function' ? procClock(mark.at) : '';
       dv.textContent = '以上为前情 · 以下为本次续写' + (clock ? '（' + clock + '）' : '');
-      closeFlow();
       // 只进 segments，不进 parts：分隔条不是正文段，不能被当成「最后一段答案」。
       segments.push({ type: 'node', node: dv });
     }
@@ -7465,77 +7528,42 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       if (!text.trim()) return;
       const d = document.createElement('div');
       d.innerHTML = safeRenderMarkdown(text);
-      // 服务端给了 role 就用 role；旧消息没有时才回退到位置规则。
+      // 服务端 role（rv>=7）是唯一事实源；旧消息没有时才回退到前端兜底规则。
+      const trusted = trustedRole[bi] === true;
       const narration = narrationFlags[bi] === true;
+      const metaNarration = blockMetaOpen(text);
+      // 答案类文本始终渲染在过程折叠外的正文流；仅旧消息/metadata 才走前端兜底提升。
+      const answerLike = trusted ? !narration
+        : (!narration || (!metaNarration && (blockTextStructured(text) || text.trim().length >= 300)));
+      if (answerLike) {
+        d.className = 'content';
+        if (narration) d.dataset.procNote = '1';
+        pushNode(d, false);
+        return;
+      }
       const key = b.step == null ? '' : String(b.step);
       // 只按结构判定：本步最后一段旁白，且后面不再有思考 / 工具，才算结论；
       // 不按字数猜，也不把步骤开头的引导旁白当成结论。
       const lastProc = lastProcessStep[key];
       const conclusion = narration && lastNarrationStep[key] === bi && (lastProc == null || lastProc < bi);
-      if (narration) {
-        const metaNarration = blockMetaOpen(text);
-        if (metaNarration) {
-          if (seenMetaNarration) return;
-          seenMetaNarration = true;
-        }
-        // 时间戳只属于过程时间线：最终答案插进去会变成一个 16px 的正文数字
-        const clock = typeof procClock === 'function' ? procClock(b.ts) : '';
-        if (clock) {
-          const tsEl = document.createElement('span');
-          tsEl.className = 'proc-ts';
-          tsEl.textContent = clock;
-          const tsNum = Number(b.ts);
-          if (Number.isFinite(tsNum) && tsNum > 0) tsEl.dataset.ts = String(tsNum);
-          d.insertBefore(tsEl, d.firstChild);
-        }
-        d.className = 'content proc-text' + (conclusion ? ' is-conclusion' : '');
-        if (metaNarration) d.dataset.meta = '1';
-        ensureFlow().appendChild(d);
-      } else {
-        d.className = 'content';
-        pushNode(d, false);
+      if (metaNarration) {
+        if (seenMetaNarration) return;
+        seenMetaNarration = true;
       }
+      renderProcNoteNode(d, text, b.ts, {
+        conclusion, meta: metaNarration, clock: typeof procClock === 'function' ? procClock(b.ts) : '',
+      });
+      // 过程旁白也放在过程折叠外（紧凑两行摘要），筛选 / 折叠都不影响任何文本可见。
+      pushNote(d);
     }
   });
   closeFlow();
-  // 末尾工具过程：如果最后一个正文 / 提问节点之后还有 flow，把它并入最近的过程组，
-  // 或移到该节点之前，避免答案后面出现孤立的工具折叠。
-  (function mergeTrailingFlows() {
-    let lastNode = -1;
-    segments.forEach((s, i) => { if (s.type === 'node') lastNode = i; });
-    if (lastNode < 0) return;
-    const trailing = [];
-    for (let i = lastNode + 1; i < segments.length; i += 1) {
-      if (segments[i].type === 'flow') trailing.push(i);
-    }
-    if (!trailing.length) return;
-    let prevFlow = -1;
-    for (let i = lastNode - 1; i >= 0; i -= 1) {
-      if (segments[i].type === 'flow') { prevFlow = i; break; }
-    }
-    if (prevFlow >= 0) {
-      const target = segments[prevFlow];
-      trailing.forEach((idx) => {
-        const f = segments[idx];
-        while (f.body.firstChild) target.body.appendChild(f.body.firstChild);
-        target.toolCount += f.toolCount || 0;
-        target.ms += f.ms || 0;
-        // 合并后折叠头仍按整轮口径统计：DOM 节点拼过来了，预计算也要跟着并。
-        if (target.stats && f.stats) {
-          target.stats.steps += f.stats.steps;
-          target.stats.failed += f.stats.failed;
-        }
-        if (Array.isArray(f.body._procActions)) {
-          target.body._procActions = (target.body._procActions || []).concat(f.body._procActions);
-        }
-      });
-      for (let i = trailing.length - 1; i >= 0; i -= 1) segments.splice(trailing[i], 1);
-    } else {
-      const moved = trailing.map((idx) => segments[idx]);
-      for (let i = trailing.length - 1; i >= 0; i -= 1) segments.splice(trailing[i], 1);
-      segments.splice(lastNode, 0, ...moved);
-    }
-  })();
+  // Answer-first：单条过程折叠置顶，正文节点在其后按原顺序排列。
+  // 过程筛选（思考 / 工具 / 异常）与折叠只作用于折叠内部，绝不影响正文显示。
+  const flowSegs = segments.filter((s) => s.type === 'flow');
+  const nodeSegs = segments.filter((s) => s.type === 'node');
+  segments.length = 0;
+  segments.push(...flowSegs, ...nodeSegs);
   // 过程组按顺序物化；有 step 元数据时每个步骤一组，否则整轮一组。
   // 每组尽量用自身工具耗时；没有时只有最后一组带整轮耗时。
   const nodes = [];

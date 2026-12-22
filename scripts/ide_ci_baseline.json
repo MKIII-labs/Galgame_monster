@@ -1,21 +1,21 @@
 {
   "schema": 1,
   "phase": "P6",
-  "note": "P6 收尾棘轮基线：IDE 预算 / 复杂度 / 计数器与静态验收只能改善或持平。方案历史 M5 目标（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85）当前未达成，见 ide-ux-optimization-plan/feature-contract-matrix.md §5/§6 与 NOTES.md P6 条目。",
+  "note": "P6 收尾棘轮基线（阶段 3 收紧）：IDE 预算 / 复杂度 / 计数器与静态验收只能改善或持平。阶段 3 后 parity 107 项 / 跳过上限 1（仅 Electron 真实 WebContentsView 留人工清单）/ UX 61 项；d08.debug_session 与 d09.build_chain 已用隔离夹具真实回放；预览首帧超时收口去重并修复终端关闭/重启挂起输入竞态（LOC 13,887→13,884）。方案历史 M5 目标（LOC ≤4,780 / 硬门 4,821、IDE-CI ≥400、SUS ≥85）仍未达成，阶段 2 LOC ≤11,500 与阶段 3 路线 A ≤9,000 亦未达成，见 phase3-report.md / NOTES.md。",
   "budget": {
-    "totalLines": 13980,
+    "totalLines": 13884,
     "coreTopLevelFunctions": 198,
     "coreFunctionsOver80": 6,
-    "coreLongestFunction": 116,
+    "coreLongestFunction": 115,
     "innerHtmlAssignments": 95,
     "addEventListenerCalls": 102,
     "apiCalls": 101,
     "localStorageUses": 25
   },
   "gates": {
-    "parityChecks": 96,
-    "uxChecks": 53,
-    "maxSkipped": 5
+    "parityChecks": 107,
+    "uxChecks": 61,
+    "maxSkipped": 1
   },
   "targets": {
     "locTarget": 4780,

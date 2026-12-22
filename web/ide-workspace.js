@@ -58,17 +58,41 @@
   }
   const MAX_DRAFTS = 8;
   const MAX_DRAFT_CHARS = 400 * 1024;
+  const DRAFT_VERSION = 2;
+  /** 草稿完整性校验（FNV-1a 32 位十六进制）；仅用于发现本地存储损坏/截断，不是安全签名。 */
+  function draftChecksum(text) {
+    const s = String(text == null ? '' : text);
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+  function normalizeDraft(d) {
+    if (!d || typeof d !== 'object' || typeof d.rel !== 'string' || !d.rel || typeof d.text !== 'string') return null;
+    const over = d.text.length > MAX_DRAFT_CHARS;
+    const text = over ? d.text.slice(0, MAX_DRAFT_CHARS) : d.text;
+    const checksum = draftChecksum(text);
+    const had = typeof d.checksum === 'string' && d.checksum;
+    const truncated = over || d.truncated === true;
+    const integrity = had && had !== checksum ? 'mismatch' : (truncated ? 'truncated' : 'ok');
+    return {
+      rel: d.rel,
+      text: text,
+      sid: typeof d.sid === 'string' ? d.sid : '',
+      sandbox: typeof d.sandbox === 'string' ? d.sandbox : '',
+      baseMtime: Number(d.baseMtime) || 0,
+      ts: Number(d.ts) || 0,
+      v: DRAFT_VERSION,
+      checksum: checksum,
+      truncated: truncated,
+      integrity: integrity,
+    };
+  }
   function normalizeDrafts(list) {
     if (!Array.isArray(list)) return [];
-    return list.filter((d) => d && typeof d === 'object' && typeof d.rel === 'string' && d.rel && typeof d.text === 'string')
-      .map((d) => ({
-        rel: d.rel,
-        text: d.text.length > MAX_DRAFT_CHARS ? d.text.slice(0, MAX_DRAFT_CHARS) : d.text,
-        sid: typeof d.sid === 'string' ? d.sid : '',
-        sandbox: typeof d.sandbox === 'string' ? d.sandbox : '',
-        baseMtime: Number(d.baseMtime) || 0,
-        ts: Number(d.ts) || 0,
-      }))
+    return list.map(normalizeDraft).filter(Boolean)
       .sort((a, b) => a.ts - b.ts).slice(-MAX_DRAFTS);
   }
   function normalizeReviewItem(x) {
@@ -362,7 +386,8 @@
     recent: () => load().recent.slice(),
     setRecent(list) { const s = load(); s.recent = strList(list, 12); persistNow(); return s.recent; },
     bottomHeight: () => load().bottom.height,
-    // ---- P5：未保存草稿备份 / 恢复 ----
+    // ---- P5：未保存草稿备份 / 恢复（P2 起含校验和 / 截断标记 / v2 迁移） ----
+    DRAFT_VERSION, MAX_DRAFT_CHARS, draftChecksum,
     drafts() { return (load().drafts || []).map((d) => Object.assign({}, d)); },
     upsertDraft(d) {
       if (!d || typeof d.rel !== 'string' || !d.rel || typeof d.text !== 'string') return null;

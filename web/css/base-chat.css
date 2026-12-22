@@ -598,6 +598,25 @@ html[data-theme="dark"][data-contrast="high"] .process-fold { --proc-ink-2: #e7e
 .process-fold .proc-text p { margin: 4px 0; }
 .process-fold .proc-text p:first-child { margin-top: 0; }
 .process-fold .proc-text p:last-child { margin-bottom: 0; }
+/* 过程旁白收成紧凑条目：默认只显示两行摘要，点击 / 键盘展开完整内容 */
+.process-fold .proc-note-head { display: flex; align-items: flex-start; gap: 6px; padding: 3px 4px; border-radius: 6px; color: var(--proc-ink-3); cursor: pointer; }
+.process-fold .proc-note-head:hover { background: var(--proc-surface-2); color: var(--proc-ink); }
+.process-fold .proc-note-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.process-fold .proc-note-summary { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.process-fold .proc-note-caret { flex: none; color: var(--proc-ink-3); font-size: 10px; line-height: 1.6; transition: transform var(--t-fast) var(--ease); }
+.process-fold .proc-note.open .proc-note-caret { transform: rotate(90deg); }
+.process-fold .proc-note-body { display: none; padding: 4px 4px 2px; border-top: 1px dashed var(--proc-line); color: var(--proc-ink-2); }
+.process-fold .proc-note.open .proc-note-body { display: block; }
+/* 过程旁白放在过程折叠外时（P2 统一消息模型）：同样保持紧凑两行摘要，点击展开 */
+.content.proc-text.proc-note { margin: 6px 0; color: var(--text-dim); font-size: var(--fs-xs); line-height: 1.55; }
+.content.proc-text.proc-note .proc-note-head { display: flex; align-items: flex-start; gap: 6px; padding: 4px 6px; border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer; }
+.content.proc-text.proc-note .proc-note-head:hover { background: var(--bg-hover); color: var(--text); }
+.content.proc-text.proc-note .proc-note-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.content.proc-text.proc-note .proc-note-summary { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.content.proc-text.proc-note .proc-note-caret { flex: none; font-size: 10px; line-height: 1.6; transition: transform var(--t-fast) var(--ease); }
+.content.proc-text.proc-note.open .proc-note-caret { transform: rotate(90deg); }
+.content.proc-text.proc-note .proc-note-body { display: none; padding: 4px 6px 2px; border-top: 1px dashed var(--border-subtle, var(--border)); color: var(--text-dim); }
+.content.proc-text.proc-note.open .proc-note-body { display: block; }
 /* 步骤结论：每个步骤最后一段旁白；强调栏放在时间线内侧，避免打断轨道 */
 .process-fold .proc-text.is-conclusion {
   padding: 8px 11px 8px 38px;
@@ -1033,6 +1052,16 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 .run-phases .phase-step.pending .mark { border-color: var(--proc-line); background: var(--proc-surface-2); color: var(--proc-ink-3); }
 .run-phases .phase-connector { width: 18px; height: 1px; margin: 0 5px; flex: none; background: var(--proc-line); opacity: .8; }
 .run-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--proc-line); border-radius: var(--radius-sm); background: var(--proc-surface-2); }
+.run-filter-label { color: var(--proc-ink-3); font-size: var(--fs-2xs); white-space: nowrap; margin-right: 2px; }
+/* 回答区占位：等待首个正文 token 时给出明确的落点预期 */
+.answer-placeholder { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--text-mute); font-size: var(--fs-xs); line-height: 1.5; }
+.answer-placeholder .ap-orb { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: apPulse 1.5s ease-in-out infinite; }
+@keyframes apPulse { 0%, 100% { opacity: .35; } 50% { opacity: .95; } }
+@media (prefers-reduced-motion: reduce) { .answer-placeholder .ap-orb { animation: none; } }
+/* 用户手动展开 / 上翻过程后，新步骤只提示不抢滚动 */
+.proc-new-steps { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3; padding: 4px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius-pill); background: var(--bg); color: var(--proc-accent-text); font-family: var(--font); font-size: var(--fs-2xs); font-weight: var(--fw-bold); cursor: pointer; box-shadow: var(--shadow-md); }
+.proc-new-steps:hover { background: var(--accent-soft); }
+.proc-new-steps:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .run-filter-btn { border: 1px solid transparent; background: transparent; color: var(--proc-ink-3); border-radius: var(--radius-pill); padding: 3px 9px; font-family: var(--font); font-size: var(--fs-2xs); cursor: pointer; }
 .run-filter-btn:hover { background: var(--bg); color: var(--proc-ink); }
 .run-filter-btn.active { background: var(--bg); border-color: var(--proc-line); color: var(--proc-ink); font-weight: var(--fw-bold); }
@@ -1064,12 +1093,11 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 /* 移动端过程抽屉：展开过程时把时间线固定到底部，遮罩 + 收起按钮 + 锁滚动 */
 .run-sheet-mask { display: none; }
 .run-sheet-handle { display: none; }
-body.run-sheet-lock { overflow: hidden; }
 /* #main 的 view-transition-name 会形成层叠上下文，把抽屉困在其中、被 body 级遮罩盖住；
    抽屉打开期间临时去掉，抽屉 z-index 才能压过遮罩并接收触摸拖动。 */
 body.has-run-sheet #main { view-transition-name: none; }
 @media (max-width: 640px) {
-  body.has-run-sheet .run-sheet-mask { display: block; position: fixed; inset: 0; z-index: var(--z-pop); background: var(--overlay); }
+  body.has-run-sheet .run-sheet-mask { display: block; position: fixed; inset: 0; z-index: var(--z-pop); background: var(--overlay); pointer-events: none; }
   .process-fold.run-sheet-open .process-fold-body {
     position: fixed; left: 0; right: 0; bottom: 0;
     z-index: var(--z-tip);

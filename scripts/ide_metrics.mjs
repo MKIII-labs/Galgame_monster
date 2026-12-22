@@ -60,6 +60,7 @@ if (!parity) {
   process.exit(1);
 }
 const ux = readJson(UX_PATH);
+const desktopCheck = readJson(path.resolve(ROOT, 'data/eval/ide-ux/desktop-recheck.json'));
 
 function runJsonScript(script, scriptArgs = []) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', script), ...scriptArgs], {
@@ -315,6 +316,95 @@ const report = {
       prototype_ok: taskMetricsOut ? taskMetricsOut.ok === true : false,
     },
   },
+  phase2_calibration: {
+    formula_unchanged: true,
+    note: 'Phase 2 自动化代理归档：未合入 F 公式，C/K/S 仍按 1.00 保守计入；主观量表（n≥4/n≥8）、Electron n≥30 与 v1.1 口径签字仍待人工/治理评审。',
+    C: {
+      c_signals_total: taskMetricsOut ? taskMetricsOut.c_signals_total || null : null,
+      tlx: null, participants: 0,
+      note: '探针代理信号；UI 侧新增任务分组/当前上下文/HUD/引导卡与就地下一步，但 NASA-TLX 需真实用户。',
+    },
+    K: consistencyOut ? {
+      proxy_success_rate: consistencyOut.proxy_success_rate,
+      passed: consistencyOut.passed, total: consistencyOut.total,
+      categories: (consistencyOut.categories || []).map((c) => ({ name: c.name, passed: c.passed, total: c.total, met: c.met })),
+      note: '含焦点归还矩阵；恢复率/一致性 proxy 通过，仍需 n≥8 研究确认。',
+    } : null,
+    S: faultMatrixOut ? {
+      passed: faultMatrixOut.passed, scenarios: faultMatrixOut.scenario_count,
+      lost_edit_guard: faultMatrixOut.lost_edit_guard,
+      restore_ms_fixture: (() => {
+        const c = (parity.checks || []).find((x) => x && x.id === 'p5.recovery_unknown_retry_timing');
+        const m = c && /恢复耗时=(\d+)ms/.exec(String(c.detail || ''));
+        return m ? Number(m[1]) : null;
+      })(),
+      note: '草稿校验和/截断标记/v2 迁移 + 未知磁盘状态不写盘 + 失败重试计数；真实崩溃/断电仍需人工冒烟。',
+    } : null,
+    keyboard_eight_tasks: !!(parity.checks || []).find((x) => x && x.id === 'p2.keyboard_eight_tasks' && x.ok),
+    skips: parity.summary ? parity.summary.skipped : null,
+    css_lines: budget ? ((budget.rows || []).find((r) => r.file === 'web/css/ide.css') || {}).lines || null : null,
+  },
+  phase3_calibration: (() => {
+    const rComps = ((dims.R && dims.R.components) || []);
+    const floorKeys = ['key_to_frame_ms', 'palette_filter_ms'];
+    const nonFloor = rComps.filter((c) => c && !floorKeys.includes(c.key) && c.friction_ratio != null);
+    const nonFloorMean = nonFloor.length
+      ? round(nonFloor.reduce((s, c) => s + Number(c.friction_ratio), 0) / nonFloor.length) : null;
+    const absPass = rComps.length > 0 && rComps.every((c) => c && c.absolute_gate_met !== false);
+    const skippedIds = (parity.skips || []).map((s) => s && s.id).filter(Boolean);
+    return {
+      formula_unchanged: true,
+      note: 'Phase 3 自动化归档与 v1.1 口径提案；未修改冻结 F（C/K/S 仍按 1.00 计入）。SUS/UEQ/NASA-TLX 需要 n≥8 真实受试者，当前 0 人，未执行、未伪造。',
+      v1_1_proposal: {
+        status: 'pending_signoff',
+        formula_changed_in_repo: false,
+        R: {
+          summary: 'R 保留原始 p95 与绝对门槛双报；建议 v1.1 将帧量子下限约束项（key_to_frame_ms / palette_filter_ms）改为仅绝对门槛判定（palette_filter 补设 ≤80ms 门槛），其余 5 项按相对基线摩擦比平均。',
+          raw_friction_ratio: dims.R ? dims.R.friction_ratio : null,
+          non_floor_friction_ratio: nonFloorMean,
+          floor_bound_components: floorKeys,
+          absolute_gates_all_met: absPass,
+          rationale: 'key_to_frame_ms 为 Monaco type→2×rAF 测量，60Hz 帧量子约 33.3ms（基线 34ms，已有绝对门槛 50ms）；palette_filter_ms 贴近 1×rAF（基线 17.6ms，当前方案未设绝对门槛，v1.1 建议补设 ≤80ms）。二者已贴近帧量子下限，原始相对比无法反映优化收益，绝对门槛仍强制保留。',
+        },
+        C: { proxy_only: true, note: '任务探针事件 / 引导 HUD / 命令分组仅作代理趋势，不替代 NASA-TLX；是否作为 v1.1 暂定输入需签字。' },
+        K: {
+          proxy_success_rate: consistencyOut ? consistencyOut.proxy_success_rate : null,
+          note: 'K proxy（含焦点归还矩阵）仅作自动化回归，v1.1 合入需签字。',
+        },
+        S: {
+          passed: faultMatrixOut ? faultMatrixOut.passed : null,
+          scenarios: faultMatrixOut ? faultMatrixOut.scenario_count : null,
+          note: 'S 故障注入 proxy；真实崩溃/断电与恢复时长仍需人工复核。',
+        },
+        signoff_required: ['指标 owner', 'UX 研究负责人', '项目负责人'],
+      },
+      parity: parity.summary || {},
+      skips: skippedIds,
+      debug_session: !!(parity.checks || []).find((x) => x && x.id === 'd08.debug_session' && x.ok),
+      build_chain: !!(parity.checks || []).find((x) => x && x.id === 'd09.build_chain' && x.ok),
+      electron_real: {
+        parity_skip: skippedIds.includes('d10.browser_preview_electron'),
+        desktop_check: desktopCheck ? {
+          generated_at: desktopCheck.generated_at || '',
+          ok: !!(desktopCheck.summary && desktopCheck.summary.ok),
+          perf_p95: Object.fromEntries(Object.entries((desktopCheck.perf && desktopCheck.perf.metrics) || {})
+            .map(([k, v]) => [k, v && v.p95])),
+          absolute_gates_met: !!(desktopCheck.perf && desktopCheck.perf.absolute_gates
+            && Object.values(desktopCheck.perf.absolute_gates).every((g) => g.met)),
+          longtasks: desktopCheck.perf ? desktopCheck.perf.longtasks : null,
+          webcontentsview_real_rendered: !!(desktopCheck.summary && desktopCheck.summary.webcontentsview_real_rendered),
+          real_data_untouched: desktopCheck.real_data_untouched === true,
+          console_unknown_errors: desktopCheck.console ? desktopCheck.console.unknown_count : null,
+        } : null,
+        note: 'headless parity 仍跳过 d10.browser_preview_electron；桌面实机由 scripts/ide_desktop_check.mjs 在临时隔离 Electron 根目录中复核（n=30 采样 + 真实 WebContentsView 静态/本地 HTTP 反代渲染），不触碰真实 data。',
+      },
+      subjective: {
+        participants: 0, sus: null, ueq: null, tlx: null,
+        status: 'not_executed_no_participants',
+        note: '当前仅有开发者 1 人可用，不满足 n≥8 盲评/平衡顺序，按方案 §7 如实标注未执行。',
+      },
+    };
+  })(),
   e_analysis: (() => {
     const comps = ((dims.E && dims.E.components) || []).slice();
     // 比例 >3 或 <0.33 视为口径/环境敏感项：E 仍按冻结公式计入，仅作诊断标注
@@ -415,6 +505,23 @@ if (JSON_OUT) {
       + ' · K proxy=' + (p1.K ? p1.K.passed + '/' + p1.K.total : 'n/a')
       + ' · S 故障注入=' + (p1.S ? p1.S.passed + '/' + p1.S.scenarios : 'n/a')
       + ' · 任务探针=' + JSON.stringify(p1.tasks && p1.tasks.probe_tasks));
+    const p2 = report.phase2_calibration || {};
+    console.log('  Phase 2 自动化（未合入 F）：K proxy=' + (p2.K ? p2.K.passed + '/' + p2.K.total : 'n/a')
+      + ' · S 故障注入=' + (p2.S ? p2.S.passed + '/' + p2.S.scenarios : 'n/a')
+      + '（恢复耗时夹具=' + (p2.S && p2.S.restore_ms_fixture != null ? p2.S.restore_ms_fixture + 'ms' : 'n/a') + '）'
+      + ' · 纯键盘8任务=' + (p2.keyboard_eight_tasks ? '通过' : '未过')
+      + ' · CSS=' + (p2.css_lines != null ? p2.css_lines + ' 行' : 'n/a')
+      + ' · 跳过=' + (p2.skips == null ? 'n/a' : p2.skips));
+    const p3 = report.phase3_calibration || {};
+    const vr = (p3.v1_1_proposal && p3.v1_1_proposal.R) || {};
+    console.log('  Phase 3 自动化与 v1.1 提案（未改 F，待签字）：parity=' + (p3.parity ? p3.parity.passed + '/' + p3.parity.total : 'n/a')
+      + ' · 跳过=' + JSON.stringify(p3.skips || [])
+      + ' · d08=' + (p3.debug_session ? '通过' : '未过') + ' · d09=' + (p3.build_chain ? '通过' : '未过')
+      + ' · R raw=' + (vr.raw_friction_ratio == null ? 'n/a' : vr.raw_friction_ratio)
+      + ' / 非帧量子=' + (vr.non_floor_friction_ratio == null ? 'n/a' : vr.non_floor_friction_ratio)
+      + ' · 主观研究=' + ((p3.subjective && p3.subjective.status) || 'n/a')
+      + ' · 桌面实机=' + (p3.electron_real && p3.electron_real.desktop_check
+        ? (p3.electron_real.desktop_check.ok ? 'PASS' : 'FAIL') : '未运行'));
   }
   console.log(`  LOC = ${budget ? budget.totalLines : '?'}（M5 目标 ${def.gates.target.linesTarget} / 硬门 ${def.gates.target.linesHard}）`);
   console.log(`  Parity: ${report.gates.G1_parity.passed} 通过 / ${report.gates.G1_parity.failed} 失败 / ${report.gates.G1_parity.skipped} 跳过`);

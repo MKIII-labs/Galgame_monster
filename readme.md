@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.10.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.11.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,16 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.11.0 主要变化（2026-12-22）**
+
+- **Agent 流式输出正文与过程分层（P0–P2）**：
+  - P0：所有助手正文始终渲染在过程折叠外的回答流，流式过程事件只收口当前正文段、不再把已显示正文搬进过程折叠；过程筛选（思考 / 工具 / 异常）与折叠只作用于过程区，新增「过程筛选」标签、计数口径改为「工具步骤 N · 思考 M」，只保留统一「跳到回答 ↓」。
+  - P1：过程折叠默认收起且折叠头实时显示当前动作；用户手动展开后新步骤不抢滚动位置，只提示「有新步骤 ↓」（点击恢复跟随）；过程旁白统一收成折叠外两行摘要条目，支持点击 / `Enter` / `Space` 展开完整内容；首个正文 token 前显示回答区占位与当前动作；移动端过程抽屉改为非模态，不锁主页面滚动。
+  - P2：服务端角色规则升级到 v7（`ROLE_RULE_VERSION=7`），新增阶段性完整回答识别——回答后继续调用工具不再把回答降级为旁白；前端以服务端 `role` 为唯一事实源，旧消息才回退旧规则；流式收尾满足条件时原地保留/转换文本节点，正文容器身份从首个 token 到收尾不变；新增 `web/chat-reach.js` 记录 `clicksToAnswer / scrollDistanceToAnswer / expandCount`，新增 `scripts/stream_answer_contract_replay.mjs` 契约回放（首正文可见 / 筛选与折叠不隐藏正文 / 容器稳定 / 阅读顺序 / CLS≤0.05 / 触达指标）。
+- **IDE-CI 优化执行（Phase 2 体验优化）**：命令面板按任务分组并显示每组可用数/当前上下文推荐/空结果「清空搜索」；新增首次引导卡、快捷键 HUD（`?` 面板复用）与审阅术语统一；焦点归还矩阵覆盖命令面板/标签右键/底部面板/审阅中心/预览错误卡/AI 草稿；草稿备份新增校验和、截断标记、v2 迁移，磁盘状态未知时不自动写盘并统计恢复耗时/重试；LSP 进入 IDE 后台预热（任务 3 诊断 2045ms→138ms，E 维度 0.4207 达阶段 2 目标）；Markdown 预览导出单命令并缓存内联 CSS；打开/切标签增量同步与次要渲染延后一帧、IDE 模式暂停首页漂移动画。parity **105/105（跳过 3）**、UX 静态 **61/61**、门禁 **27/27**、K 25/25、S 17/17、CSS 927→**513 行**；LOC 13,887（阶段 2 目标 ≤11,500 未达成）、R 0.7385（未达 ≤0.45）、F 0.6688 / IDE-CI 149.53（未达 0.42 / 238，C/K/S 仍按 1.00 占位）；详见 `ide-ux-optimization-plan/phase2-report.md`。
+- **IDE-CI 优化执行（Phase 3 无人部分）**：补齐 `d08.debug_session`（隔离夹具真实 Node CDP 会话：断点/求值/单步/继续/停止 + Python 缺 debugpy 明确提示）与 `d09.build_chain`（真实 gcc 检查/构建、ruff 格式化写盘、LaTeX 编译/清理、缺 clang-format 提示）；修复终端关闭/重启时 25ms 挂起输入定时器对已回收 tid 发 `/api/ide/term/input` 导致的 404 竞态；预览首帧超时收口去重。新增 `scripts/ide_desktop_check.mjs` 在临时隔离 Electron 中完成桌面实机复核：n=30 性能 p95（key 8.9 / skeleton 3.2 / editable 19.9 / tab 19.7 / palette_open 12.4 / filter 6.8 / preview 6.5ms，longtask 0，绝对门槛全过）与真实 WebContentsView 静态 HTML / 本地 HTTP 反代渲染（截图 25KB，proxied=true，PASS；不触碰真实 data）。parity **107/107（跳过 1：headless 无 WebContentsView 桥）**、UX 静态 61/61、门禁 27/27、K 25/25、S 17/17；LOC 13,884（路线 A 目标 ≤9,000 未达成）；`ide_metrics.mjs` 归档 `phase3_calibration` 与 R v1.1 双报提案（未改 F：F=0.6587 / IDE-CI=151.81，R 原始 0.7138 / 非帧量子 0.5923）；SUS/UEQ/NASA-TLX 需要 n≥8 真实受试者，当前未执行、未伪造数据；详见 `ide-ux-optimization-plan/phase3-report.md`。
+- **版本与测试基线**：版本单一源升至 3.11.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` 923 pass / 0 fail（136 个文件）；集成冒烟 32/32；`check_web_syntax.mjs` 147 文件、`check_ui_tokens.mjs` 48 项通过；Agent 回答契约回放 PASS（容器身份稳定、CLS 0.0376、clicks/scroll 0、expand 1）；IDE parity 107/107（跳过 1）、收尾门禁 27/27、UX 静态 61/61、LOC 13,884（CSS 513 行）。
 
 **3.10.0 主要变化（2026-12-21）**
 
@@ -374,7 +384,7 @@ python -m venv .venv
 
 | 功能 | 说明 |
 | --- | --- |
-| 流式输出 | 回复逐字显示，可随时「停止」（联网搜索阶段也能立即停）；被中断的回复可「继续输出」，写回同一条消息；刷新 / 重开页面后自动接管后台任务，思考块、正文与计划持续回放更新，完成后按落库结果重绘；长表格 / 方案等结构化正文保留在正文，不因后续 reasoning 被误收进过程折叠；用量脚注的时间行按结束原因标注「完成 / 停止 / 失败」，中断与报错不再写成「完成」；生成中在输入区提示「计划 k/n」，长任务不用上翻找进度 |
+| 流式输出 | 回复逐字显示，可随时「停止」（联网搜索阶段也能立即停）；被中断的回复可「继续输出」，写回同一条消息；刷新 / 重开页面后自动接管后台任务，思考块、正文与计划持续回放更新。正文始终在过程折叠外的回答流，过程折叠默认收起、只装思考与工具，过程筛选（思考 / 工具 / 异常）与折叠不会隐藏正文；首个正文前显示回答占位与当前动作；用户手动展开后新步骤只提示「有新步骤 ↓」不抢滚动；过程旁白收成两行摘要、点击/键盘展开；服务端角色 v7 保证阶段性回答不因后续工具降级，流式收尾原地保留正文容器；收起过程不影响正文；长表格 / 方案等结构化正文保留在正文；用量脚注的时间行按结束原因标注「完成 / 停止 / 失败」，中断与报错不再写成「完成」；生成中在输入区提示「计划 k/n」，长任务不用上翻找进度 |
 | Markdown / 公式 | 标题、粗体、列表、引用、表格、代码高亮、KaTeX 公式；渲染失败退回原文，不显示红色报错；表格数字 / 日期 / 区间整格不拆行 |
 | 多会话 | 新建 / 切换 / 双击重命名 / 删除（二次确认）；会话列表支持置顶、分组、搜索与多选批量置顶 / 删除；新会话首屏带问候、最近会话与快捷入口；窄屏（≤900px）下面板改为从顶栏下方展开的抽屉，顶栏「收起会话列表」始终可点 |
 | 新会话首屏 | 模型 / 会话数 / 项目三个状态都可点：未配密钥、未选项目会明确提示；「灵感」卡片只填入草稿不直接发送，占位模板没替换时拦截发送；「继续」提供「上次做到这里」恢复入口与带运行 / 未读 / 待处理状态的会话列表；「项目」从历史会话派生最近项目，选中即开启 Agent，可一键进 IDE |
@@ -1072,15 +1082,17 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 919 项通过（含 `tsc` 未使用检查 0 错误） |
-| TS 单测 | `cd ts; bun test` | 919 pass / 0 fail（135 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 923 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 923 pass / 0 fail（136 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 144 个文件语法通过（排除 vendor） |
-| IDE parity 回放 | `node scripts/ide_parity.mjs` | 96/96 通过、0 失败、5 跳过（需运行中的应用 + Edge；含任务 4 桩模型与任务 6 临时 Git 仓库夹具） |
-| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 53/53 通过（含 T3/T4/T5/T7 静态检查） |
-| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮、语法、令牌、快捷键、UX 静态、13 域 parity、a11y 0 缺陷、任务探针、K 一致性矩阵 21/21、S 故障注入 15/15；如实输出 LOC/IDE-CI/SUS 未达标项 |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 147 个文件语法通过（排除 vendor） |
+| IDE parity 回放 | `node scripts/ide_parity.mjs` | 107/107 通过、0 失败、1 跳过（需运行中的应用 + Edge；含任务 4/6 夹具、Phase 2 草稿完整性/焦点归还/键盘 8 任务/引用与 VS Code 桩、Phase 3 调试会话/构建链真实回放；Electron WebContentsView 改由桌面实机脚本覆盖） |
+| IDE 桌面实机复核 | `node scripts/ide_desktop_check.mjs` | PASS：临时隔离 Electron（独立数据/端口/profile，不碰真实 data）；n=30 性能绝对门槛全过、longtask 0；真实 WebContentsView 静态 HTML 与本地 HTTP 反代渲染通过（截图 25KB、标题一致）；未知控制台错误 0 |
+| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 61/61 通过（含 Phase 1 T3/T4/T5/T7 与 Phase 2 C/K/S/R/E 静态检查） |
+| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 13,884、CSS 513 行）、语法、令牌、快捷键 83/83、UX 静态、13 域 parity 107/107（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
-| Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
+| Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀、旁白紧凑条目、移动端非模态抽屉；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
+| Agent 回答契约回放 | `node scripts/stream_answer_contract_replay.mjs` | PASS：首正文无需点击可见、点击过程筛选 / 收起不隐藏正文、正文容器身份不变、阅读顺序、旁白在折叠外紧凑、CLS 0.0376、clicks/scroll 0、expand 1；写 `docs/agent-output-ux-plan-20261219/answer-contract-metrics.json` |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 86 个脚本；冒烟 32/32，`chat-compress` 单跑通过（发布前全量重跑） |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1205,6 +1217,24 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.11.0（2026-12-22）
+
+**Agent 流式输出体验（P0–P2）**
+
+- P0 正文与过程分层：移除流式待定正文降级搬运，所有助手正文始终在过程折叠外；`buildBlocksView` 单条过程折叠置顶、正文节点按序排在其后；过程筛选新增可见「过程筛选」标签，计数改为「工具步骤 N · 思考 M」，底部移除「回到答案 ↑」只留统一「跳到回答 ↓」。
+- P1 过程区与阅读节奏：过程折叠默认收起，折叠头摘要实时显示当前动作；用户手动展开后新步骤不抢滚动，只显示「有新步骤 ↓」并点击恢复跟随；过程旁白统一收成折叠外两行摘要条目（点击 / `Enter` / `Space` 展开）；首个正文前显示回答区占位与当前动作；移动端过程抽屉改为非模态、不锁主页面滚动。
+- P2 模型与稳定性：`blockRoles.ts` 升级 `ROLE_RULE_VERSION=7`，新增阶段性完整回答识别（回答后继续调用工具仍为 `answer`）；前端只信任 rv≥7 的服务端 role，旧消息才回退前端规则；流式收尾在 blocks 与实时文本段一一对应时原地保留/转换节点，不重建整行；新增 `web/chat-reach.js`（clicksToAnswer / scrollDistanceToAnswer / expandCount）与 `scripts/stream_answer_contract_replay.mjs` 契约回放；`agent_ux_replay.mjs` 补充旁白紧凑与移动端非模态抽屉断言，`stream_single_fold_replay.mjs` 补充 P0/P1 断言。
+
+**IDE 优化与桌面实机**
+
+- Phase 2 体验优化：命令面板任务分组 / 当前上下文推荐 / 清空搜索、引导卡与快捷键 HUD、焦点归还矩阵、草稿校验和与 v2 迁移、未知磁盘状态不写盘与恢复统计、LSP 预热、预览导出单命令与 CSS 缓存、打开/切标签增量同步；parity 105/105、UX 61/61、CSS 513 行。
+- Phase 3 无人部分：`d08.debug_session` 与 `d09.build_chain` 隔离夹具真实回放、终端关闭/重启挂起输入竞态修复、预览超时去重；新增 `scripts/ide_desktop_check.mjs` 在临时隔离 Electron 完成 n=30 性能采样与真实 WebContentsView 静态/本地 HTTP 反代渲染复核（不触碰真实 data）；parity 107/107（跳过 1）、门禁 27/27、LOC 13,884。
+
+**版本与测试基线**
+
+- 版本单一源升至 3.11.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts`、`architecture.html`、README 同步。
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` 923 pass / 0 fail（136 个文件）；集成冒烟 32/32；`block_roles.test.ts` 19/19；`stream_answer_contract_replay.mjs` PASS（sameNode、CLS 0.0376、clicks/scroll 0、expand 1）；`stream_single_fold_replay.mjs` / `agent_ux_replay.mjs` PASS；`check_web_syntax.mjs` 147 文件、`check_ui_tokens.mjs` 48 项、`check_ide_ci.mjs` 通过；IDE parity 107/107（跳过 1）、LOC 13,884（CSS 513 行）。历史/阶段目标（IDE-CI ≥400、SUS/UEQ/NASA-TLX n≥8、路线 A LOC ≤9,000）仍未达成或未执行，不伪造。
 
 ### 3.10.0（2026-12-21）
 

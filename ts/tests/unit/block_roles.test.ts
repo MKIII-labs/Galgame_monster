@@ -69,7 +69,7 @@ test("finish 后的收尾不把已交付正文打回过程", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[5]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(6);
+  expect(blocks[2]["rv"]).toBe(7);
 });
 
 test("多次 finish：只保留最后一次的交付正文，旧稿仍在过程", () => {
@@ -95,7 +95,7 @@ test("finish 前被 reasoning 隔开的结构化长正文仍是 answer", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("answer");
   expect(blocks[4]["role"]).toBe("answer");
-  expect(blocks[2]["rv"]).toBe(6);
+  expect(blocks[2]["rv"]).toBe(7);
 });
 
 test("同一轮多版结构化草稿：只保留最完整的一版为正文", () => {
@@ -195,6 +195,18 @@ test("最后一次 finish 后还有生产工具：退回位置规则", () => {
   expect(blocks[0]["role"]).toBe("narration");
   expect(blocks[2]["role"]).toBe("narration");
   expect(blocks[4]["role"]).toBe("answer");
+});
+
+test("阶段性完整回答后继续调用工具：回答仍是 answer，后续工具属于下一阶段", () => {
+  const answer = "先给结论：" + "今晚只做三分钟收尾，明天再继续，先把拉格朗日乘数的梯度方向看明白。".repeat(12);
+  const blocks = [
+    text(answer, 1), tool(0, 1),
+    reasoning(2), text("继续处理。", 2), tool(1, 3),
+  ];
+  annotateBlockRoles(blocks, names("memory_apply", "finish"));
+  expect(blocks[0]["role"]).toBe("answer");
+  expect(blocks[0]["rv"]).toBe(7);
+  expect(blocks[3]["role"]).toBe("narration");
 });
 
 test("复核结论：通过（冒号）作为收尾不占第二份正文", () => {

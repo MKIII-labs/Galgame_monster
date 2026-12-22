@@ -88,11 +88,18 @@
   /** 共用提示卡：loading（骨架 + 进度）/ error（说明 + 操作按钮 + 可展开日志） */
   function pvRenderCard(host, spec) {
     if (!host) return;
+    const hadFocus = host.contains(document.activeElement);
     host.classList.toggle('hidden', !spec);
     host.classList.toggle('pv-loading', !!(spec && spec.kind === 'loading'));
     host.classList.toggle('pv-error', !!(spec && spec.kind === 'error'));
     host.textContent = '';
-    if (!spec) return;
+    if (!spec) {
+      if (hadFocus) {
+        const ed = typeof state !== 'undefined' ? state.ideEditor : null;
+        if (ed && typeof ed.focus === 'function') { try { ed.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+      }
+      return;
+    }
     const card = document.createElement('div');
     card.className = 'pv-state-card';
     card.setAttribute('role', spec.kind === 'error' ? 'alert' : 'status');
@@ -135,6 +142,14 @@
       card.appendChild(row);
     }
     host.appendChild(card);
+    if (hadFocus) {
+      const firstBtn = card.querySelector('[data-pv-action]');
+      if (firstBtn) { try { firstBtn.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+      else {
+        host.tabIndex = -1;
+        try { host.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
   }
 
   /* ---------------- 浏览器预览状态 ---------------- */
@@ -787,19 +802,7 @@
     idePreviewSyncControls();
     ideBrowserSyncBounds();
     // 首帧计时器（状态事件还没回来时也能超时提示）
-    clearTimeout(S.browser.loadTimer);
-    S.browser.loadTimer = setTimeout(() => {
-      if (S.browser.status !== 'loading' && S.browser.status !== 'starting') return;
-      if (!browserVisibleInDom()) return;
-      const sec = Math.max(1, Math.round(S.timeoutMs / 1000));
-      const detail = `超过 ${sec} 秒仍未完成首帧加载；可重试、用默认应用打开或查看日志。`;
-      browserAddLocalLog({ kind: 'error', text: '预览首帧超时', url: browserTargetUrl() });
-      S.browser.status = 'timeout';
-      S.browser.error = { title: '预览加载超时', detail, log: detail + '\n目标：' + browserTargetUrl() };
-      browserRenderStatus();
-      idePreviewSyncControls();
-      ideBrowserSyncBounds();
-    }, Math.max(20, Number(S.timeoutMs) || DEFAULT_TIMEOUT_MS));
+    browserArmLoadTimeout();
     try {
       if (existing && o.forceReload && gmbr.selectTab) {
         if (!existing.active) gmbr.selectTab(existing.id);
@@ -910,6 +913,21 @@
     ideSetActiveGroup(target);
     await browserEnsureShown();
   }
+  function browserArmLoadTimeout() {
+    clearTimeout(S.browser.loadTimer);
+    S.browser.loadTimer = setTimeout(() => {
+      if (S.browser.status !== 'loading' && S.browser.status !== 'starting') return;
+      if (!browserVisibleInDom()) return;
+      const sec = Math.max(1, Math.round(S.timeoutMs / 1000));
+      const detail = `超过 ${sec} 秒仍未完成首帧加载；可重试、用默认应用打开或查看日志。`;
+      browserAddLocalLog({ kind: 'error', text: '预览首帧超时', url: browserTargetUrl() });
+      S.browser.status = 'timeout';
+      S.browser.error = { title: '预览加载超时', detail, log: detail + '\n目标：' + browserTargetUrl() };
+      browserRenderStatus();
+      idePreviewSyncControls();
+      ideBrowserSyncBounds();
+    }, Math.max(20, Number(S.timeoutMs) || DEFAULT_TIMEOUT_MS));
+  }
   function idePreviewReload() {
     const api = S.boundApi || browserApi();
     if (!api) return;
@@ -922,19 +940,7 @@
     S.browser.error = null;
     S.browser.startedAt = Date.now();
     browserRenderStatus();
-    clearTimeout(S.browser.loadTimer);
-    S.browser.loadTimer = setTimeout(() => {
-      if (S.browser.status !== 'loading') return;
-      if (!browserVisibleInDom()) return;
-      const sec = Math.max(1, Math.round(S.timeoutMs / 1000));
-      const detail = `超过 ${sec} 秒仍未完成首帧加载；可重试、用默认应用打开或查看日志。`;
-      browserAddLocalLog({ kind: 'error', text: '预览首帧超时', url: browserTargetUrl() });
-      S.browser.status = 'timeout';
-      S.browser.error = { title: '预览加载超时', detail, log: detail + '\n目标：' + browserTargetUrl() };
-      browserRenderStatus();
-      idePreviewSyncControls();
-      ideBrowserSyncBounds();
-    }, Math.max(20, Number(S.timeoutMs) || DEFAULT_TIMEOUT_MS));
+    browserArmLoadTimeout();
     try { if (api.nav) api.nav('reload'); } catch (e) { /* 忽略 */ }
   }
   function idePreviewRetry() {
@@ -1765,22 +1771,24 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
       .forEach((el) => el.remove());
     return clone.innerHTML;
   }
+  const mdCssCache = new Map();
   async function mdInlineCss(paths) {
-    const out = [];
-    for (const p of paths) {
+    const list = await Promise.all((paths || []).map(async (p) => {
+      if (mdCssCache.has(p)) return mdCssCache.get(p);
       try {
         const r = await fetch(p);
-        if (!r.ok) continue;
+        if (!r.ok) return '';
         let css = await r.text();
         const dir = p.replace(/[^/]*$/, '');
         css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (m, q, u) => {
           if (/^(data:|https?:|\/|#)/i.test(u)) return m;
           return 'url(' + q + location.origin + dir + u + q + ')';
         });
-        out.push(css);
-      } catch (e) { /* 单个样式失败不影响导出 */ }
-    }
-    return out.join('\n');
+        mdCssCache.set(p, css);
+        return css;
+      } catch (e) { return ''; /* 单个样式失败不影响导出 */ }
+    }));
+    return list.join('\n');
   }
   /** 导出前确保预览 DOM 与当前模型内容一致（预览、导出复用同一渲染函数）。 */
   function mdEnsureExportBody(rel) {
@@ -2015,6 +2023,15 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
   }
   function ideMdExportPdf() { return runMdExport('pdf'); }
   function ideMdExportHtml() { return runMdExport('html'); }
+  /** E：单条命令完成「打开预览 → 导出 HTML」，预览与导出共用同一渲染缓存。 */
+  async function ideMdPreviewExportHtml() {
+    const rel = state.ideOpen;
+    if (!rel || !ideMdEligible(rel) || !state.ideModels[rel]) { safeToast('先打开一个 Markdown 文件'); return false; }
+    const g = ideGroup();
+    if (!g.md || !g.mdActive) await ideMdToggle(true);
+    await mdRender(state.ideActiveGroup, { show: true });
+    return runMdExport('html');
+  }
   function retryExport() {
     const t = S.exportTask.current;
     if (!t || t.state !== 'error') return;
@@ -2240,6 +2257,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     ideMdTocToggle,
     ideMdExportPdf,
     ideMdExportHtml,
+    ideMdPreviewExportHtml,
     ideMdOpenDefault: mdOpenDefault,
     ideMdRetry: mdRetry,
   });

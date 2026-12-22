@@ -114,6 +114,9 @@ async function streamChat(extra, resume, attach, opts) {
     host.appendChild(row);
   }
   registerStream(sid, host, row, turnId);
+  if (window.__chatReach && typeof window.__chatReach.begin === 'function') {
+    try { window.__chatReach.begin(sid, row); } catch (e) { /* 指标失败不影响流式 */ }
+  }
   // attach：历史里可能已经有一条进度快照行；立即按实时行重排一次，让这条由 live 行接管，
   // 避免「快照行 + 实时行」两份同时出现。
   if (attach && isCur() && typeof renderMessages === 'function') renderMessages(undefined, true);
@@ -125,11 +128,8 @@ async function streamChat(extra, resume, attach, opts) {
   setAva('thinking');                 // 先把姿态放到“一起想”，首个 delta 再转书写
   const stRef = state.streams[sid];
   let c = row._content;
-  // 流式期间 c 会被换成新建的正文段；过程旁白降级后要能把 c 退回首段
+  // 流式期间 c 会被换成新建的正文段；过程阶段只收口当前正文段，不把已显示的文字搬进折叠
   const firstContent = c;
-  // 待定正文段：跟在过程组后面的文字先按正文展示，后面若再接过程事件
-  // （下一步 / 工具 / 思考）就降级成过程旁白并回同一个折叠；整轮结束时它才是最终正文
-  let pendingText = null;
   // 正文分段：提问卡插在两次正文之间，后续输出另起一段，不再堆到消息末尾
   row._secs = [c];
   row._asks = [];
@@ -143,6 +143,19 @@ async function streamChat(extra, resume, attach, opts) {
                    + '<span class="live-sec" aria-hidden="true"></span>';
   // 放在 content 外层：正文每次重绘都会清空 c.textContent，放里面会被冲掉
   row._wrap.appendChild(typing);
+  // 回答区占位：过程进行中、首个正文 token 还没到时，明确告诉用户答案会出现在这里。
+  const answerPlaceholder = document.createElement('div');
+  answerPlaceholder.className = 'answer-placeholder';
+  answerPlaceholder.setAttribute('aria-hidden', 'true');
+  answerPlaceholder.innerHTML = '<span class="ap-orb" aria-hidden="true"></span><span class="ap-text">正在处理… · 回答将显示在这里</span>';
+  if (typing.parentNode === row._wrap) row._wrap.insertBefore(answerPlaceholder, typing);
+  const placeholderText = answerPlaceholder.querySelector('.ap-text');
+  let answerPlaceholderGone = false;
+  const clearAnswerPlaceholder = () => {
+    if (answerPlaceholderGone) return;
+    answerPlaceholderGone = true;
+    answerPlaceholder.remove();
+  };
   // 发送后先强制贴底一次：长会话里 live 行 / 状态条若落在 composer 遮罩下，
   // 在首个 SSE 事件到来前会看起来像「发完消息什么都没有」。
   scrollToBottom(true);
@@ -299,6 +312,15 @@ async function streamChat(extra, resume, attach, opts) {
     if (flowLabel && flowWrap && main && flowWrap.classList.contains('running') && !flowWrap._runTitle) {
       const s = flowActionText(main);
       if (s && flowLabel.textContent !== s) flowLabel.textContent = s;
+    }
+    // 已有任务标题时，当前动作放在折叠头的摘要行，收起态也能看到正在做什么。
+    if (flowHead && flowWrap && main && flowWrap.classList.contains('running') && flowWrap._runTitle) {
+      const sumEl = flowHead._liveSumEl || (flowHead._liveSumEl = flowHead.querySelector('.process-fold-summary'));
+      if (sumEl && sumEl.textContent !== main) sumEl.textContent = main;
+    }
+    if (!answerPlaceholderGone && placeholderText && main) {
+      const pt = main + ' · 回答将显示在这里';
+      if (placeholderText.textContent !== pt) placeholderText.textContent = pt;
     }
   };
   // 秒数 / 计数的统一句式：一律字符串带单位后缀，空值清空，同值不重写
@@ -459,6 +481,8 @@ async function streamChat(extra, resume, attach, opts) {
     if (!rec) return false;
     const kind = flowKind();
     rec.label.textContent = flowTitle(rec);
+    const liveSum = rec.head && rec.head.querySelector('.process-fold-summary');
+    if (liveSum) liveSum.textContent = '';
     rec.wrap.classList.remove('running');
     rec.wrap.setAttribute('aria-busy', 'false');
     rec.wrap.classList.toggle('done', isLast ? (!kind || kind === 'done') : true);
@@ -564,8 +588,8 @@ async function streamChat(extra, resume, attach, opts) {
     row._flowCaret = null;
   };
   const newAnswerSegment = (start) => {
-    // 不在这里关掉过程组：文字先按「待定正文」挂在过程组之后，
-    // 后面还有过程事件就降级成旁白并回同一个折叠，避免一轮过程被拆成多张折叠卡
+    // 所有助手文本都留在过程折叠外的正文段，过程事件只收口当前段；
+    // 不再把已显示的文字降级 / 搬进 .process-fold。
     if (c) c.classList.remove('streaming');
     const seg = document.createElement('div');
     seg.className = 'content streaming';
@@ -583,53 +607,20 @@ async function streamChat(extra, resume, attach, opts) {
     revealPos = segStart;
     c.appendChild(cur);
     answerClosed = false;
-    pendingText = flowWrap ? { seg: seg, start: segStart } : null;
   };
-  /* 待定正文降级成过程旁白：并回当前过程折叠末尾（.proc-text），
-     与收尾按 blocks 重排时服务端的 narration 判定保持一致。
-     只有「后面还有过程事件」才调用；这就是整轮结束时的最终正文不降级。 */
-  const demotePendingText = () => {
-    const p = pendingText;
-    if (!p || !p.seg) return;
-    pendingText = null;
-    const seg = p.seg;
-    if (!flow || !flowWrap) { pendingText = p; return; }
-    if (!seg.isConnected) return;
-    if (revealRaf) { cancelAnimationFrame(revealRaf); revealRaf = 0; }
+  /* 过程阶段开始前收口当前正文段：正文留在原地（过程折叠外），只重置增量状态，
+     下一次 delta 另起新的正文段。避免正文被搬进过程流造成阅读位置跳变。 */
+  const sealAnswerSegment = () => {
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
-    const from = Math.max(0, Math.min(Number(p.start) || 0, acc.length));
-    const raw = acc.slice(from).trim();
-    if (raw) {
-      const d = document.createElement('div');
-      d.className = 'content proc-text';
-      const ts = liveTs();
-      const clock = typeof procClock === 'function' ? procClock(ts) : '';
-      if (clock) {
-        const tsEl = document.createElement('span');
-        tsEl.className = 'proc-ts';
-        tsEl.textContent = clock;
-        tsEl.dataset.ts = String(ts);
-        d.appendChild(tsEl);
-      }
-      d.innerHTML = safeRenderMarkdown(raw);
-      flow.appendChild(d);
-    }
-    seg.remove();
-    const si = row._secs.indexOf(seg);
-    if (si >= 0) row._secs.splice(si, 1);
-    if (row._content === seg) {
-      c = firstContent;
-      row._content = c;
-    }
+    flushReveal();
+    if (c && c.classList) c.classList.remove('streaming');
     liveBox = null;
     tailBox = null;
     textNode = null;
-    // 分段状态必须一起复位：下次 delta 走 newAnswerSegment 另起正文段，
-    // 否则 answerClosed 仍为 false，会把新文字写回首段并用旧偏移清掉已有内容
-    answerClosed = true;
     segStart = acc.length;
     liveRendered = acc.length;
     revealPos = acc.length;
+    answerClosed = true;
   };
   // 流式节点也带时间：与历史回显一致，收尾重排时同一位置不会突然多出 / 少掉时间。
   const liveTs = () => Math.floor(Date.now() / 1000);
@@ -664,13 +655,21 @@ async function streamChat(extra, resume, attach, opts) {
       e.stopPropagation();
       if (typeof jumpToFoldFailure === 'function') jumpToFoldFailure(selfWrap, body);
     };
-    const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
+    // 过程折叠放在回答正文之前（回答优先）；只在不存在时插入一次。
+    const firstAns = row._wrap.querySelector(':scope > .content');
+    const anchor = (firstAns && firstAns.parentNode === row._wrap)
+      ? firstAns
+      : ((typing && typing.parentNode === row._wrap) ? typing : null);
     row._wrap.insertBefore(flowWrap, anchor);
     if (typeof placeRunEvidence === 'function') placeRunEvidence(row);
     const rec = makeFlowRecord(flowWrap, body, head, title, parts.status, meta, time, caret, failBtn);
     const toggle = () => {
       rec.toggled = true;
       const next = !foldIsOpen(selfWrap, 'collapsed');
+      if (next && window.__chatReach && typeof window.__chatReach.markExpand === 'function') {
+        try { window.__chatReach.markExpand(selfWrap); } catch (e) { /* 忽略 */ }
+      }
+      if (next && typeof pauseProcessFollow === 'function') pauseProcessFollow(selfWrap);
       if (next && typeof syncRunSheet === 'function') syncRunSheet(selfWrap, true);
       foldTransition(selfWrap, body, next, {
         cls: 'collapsed', ms: 180,
@@ -944,16 +943,10 @@ async function streamChat(extra, resume, attach, opts) {
   const beginProcessPhase = (toolName) => {
     if (!String(toolName || '').trim()) return;   // 名字还没到：等 tool 事件
     if (isFinishTool(toolName)) return;           // finish 不产生过程卡，正文继续
-    // 过程继续：刚才那段文字其实是旁白，并回当前过程折叠，不再另起折叠卡
-    demotePendingText();
-    if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
     flushReveal();                                // 先把已收到的字全部落屏
     auditLiveStructure();                         // 收口前对一次账，错位就重建这段
-    ensureFlow();                                 // 在当前正文段之后开过程组
-    segStart = acc.length;
-    liveRendered = acc.length;
-    revealPos = acc.length;
-    answerClosed = true;
+    sealAnswerSegment();                          // 正文留在原地，不搬进过程折叠
+    ensureFlow();
   };
   // 增量写入正文（首次调用时把呼吸点换成文本节点）
   const pushText = (t) => {
@@ -962,6 +955,12 @@ async function streamChat(extra, resume, attach, opts) {
       // 只有空行的 .content，过程折叠之间就是大片空行；等真正的文字到了再开一段。
       if (!String(t || '').trim()) return;
       newAnswerSegment(Math.max(0, acc.length - String(t || '').length));
+    }
+    if (String(t || '').trim()) {
+      clearAnswerPlaceholder();
+      if (window.__chatReach && typeof window.__chatReach.markAnswerVisible === 'function') {
+        try { window.__chatReach.markAnswerVisible(c); } catch (e) { /* 忽略 */ }
+      }
     }
     keepLiveLast();                 // 状态条常驻在正文下方，直到本轮结束
     const tip = c.querySelector('.recognize-tip');
@@ -991,7 +990,7 @@ async function streamChat(extra, resume, attach, opts) {
     liveRendered = acc.length;
     revealPos = acc.length;
     closeCurrentFlow();                               // 提问之前的过程组到此为止
-    pendingText = null;                               // 提问前的正文是正文，不再并回过程折叠
+    if (c && c.classList) c.classList.remove('streaming');
     if (typeof pinInteractionCard === 'function') {
       pinInteractionCard(row._wrap, card);
     } else {
@@ -1253,27 +1252,18 @@ async function streamChat(extra, resume, attach, opts) {
           // 每一步开始：上一步的思考收尾、工具组换新，过程按时间线往下排
           setAva('thinking');
           clearToolPending();
-          // 上一步之后的文字属于过程旁白：先并回折叠，避免把过程拆成多张折叠卡
-          demotePendingText();
           if (thinkBox) closeThink('步骤 ' + (thinkBox._step || 1) + ' · 已思考');
           dropEmptyProcessFlow();
           if (row._toolGroup) autoCollapseToolGroup(row._toolGroup);
           row._toolGroup = null;
           row._toolStep = obj.n || 0;
           if (row._recallTip) { row._recallTip.remove(); row._recallTip = null; }
-          // 显式收口上一轮正文：下一步的 text 必须另起 .content 段。
-          // 不能再用 pushText('\n\n')——answerClosed=true 时它会被空白守卫吞掉，
-          // 下一段文字仍落进旧段，多轮 narration 就会粘成一段（流式中途结构错乱）。
-          if (liveBox) flushReveal();
-          auditLiveStructure();
+          // 收口上一轮正文段（正文留在过程折叠外），下一步的文字必须另起 .content 段。
+          sealAnswerSegment();
           if (acc && acc.slice(-2) !== '\n\n') acc += '\n\n';
           segStart = acc.length;
           liveRendered = acc.length;
           revealPos = acc.length;
-          answerClosed = true;
-          liveBox = null;
-          tailBox = null;
-          textNode = null;
           thinkBox = buildThinkBlock('', false);
           thinkBox._step = obj.n || 0;
           thinkBox._label.textContent = '步骤 ' + (obj.n || 1) + ' · 思考中…';
@@ -1359,14 +1349,14 @@ async function streamChat(extra, resume, attach, opts) {
           tip.className = 'auto-continue';
           tip.textContent = '自动续跑 ' + obj.n + '/' + (obj.limit < 0 ? '∞' : obj.limit)
             + (obj.why ? ' · ' + obj.why : '');
-          demotePendingText();
+          sealAnswerSegment();
           ensureFlow().appendChild(tip);
           followProcessStep(tip);
         } else if (obj.type === 'reasoning') {
           retryWait = null;
           setAva('thinking');
-          // 思考又来了：前面那段文字属于过程旁白，并回同一个折叠
-          demotePendingText();
+          // 思考又来了：收口前面的正文段（留在折叠外），思考进过程折叠
+          sealAnswerSegment();
           if (!thinkBox) {
             thinkBox = buildThinkBlock('', false);
             thinkBox._step = row._toolStep || 1;
@@ -1878,6 +1868,7 @@ async function streamChat(extra, resume, attach, opts) {
     flushReveal();                   // 收尾前把还没「写」出来的字一次补齐，避免结尾缺字
     if (c && c.classList) c.classList.remove('streaming');
     const stopped = !!(stRef && stRef.stopping);
+    clearAnswerPlaceholder();
     if (typing.parentNode) typing.remove();
     const tip = c.querySelector('.recognize-tip');
     if (tip) tip.remove();
@@ -1913,7 +1904,76 @@ async function streamChat(extra, resume, attach, opts) {
       // V3：流结束时按服务端落库的 blocks 重排一次——思考 / 工具进过程折叠，
       // 正文按段落 + 提问卡按真实位置排开。后台会话不重绘。
       const rebuild = !bg && doneBlocks && doneBlocks.length;
-      if (rebuild) {
+      // P2：落库 blocks 与实时文本段一一对应时原地收尾——保留正文容器身份、不搬移 DOM。
+      const inPlaceFinalize = () => {
+        if (!rebuild || bg || serverFinalText != null) return false;
+        if (!row || !row._wrap) return false;
+        if (Array.isArray(row._asks) && row._asks.length) return false;
+        const blocksWithIdx = [];
+        (doneBlocks || []).forEach((b, bi) => {
+          if (b && b.kind === 'text' && String(b.text || '').trim()) blocksWithIdx.push({ b, bi });
+        });
+        if (!blocksWithIdx.length) return false;
+        const liveNodes = (row._secs || []).filter((n) => n && n.isConnected && n.classList
+          && n.classList.contains('content') && String(n.textContent || '').trim());
+        if (liveNodes.length !== blocksWithIdx.length) return false;
+        let answerCount = 0;
+        for (let i = 0; i < blocksWithIdx.length; i += 1) {
+          const item = blocksWithIdx[i];
+          const b = item.b;
+          const node = liveNodes[i];
+          const trusted = typeof blockRoleTrusted === 'function' && blockRoleTrusted(b);
+          let narration;
+          if (trusted) narration = String(b.role || '') === 'narration';
+          else if (String(b.role || '') === 'answer') narration = false;
+          else if (Number(b.rv) >= 2 && String(b.role || '') === 'narration') narration = true;
+          else narration = typeof textIsNarration === 'function' && textIsNarration(doneBlocks, item.bi, doneTools || []);
+          if (!narration) {
+            answerCount += 1;
+            node.className = 'content';
+            delete node.dataset.procNote;
+            delete node.dataset.meta;
+            continue;
+          }
+          if (typeof renderProcNoteNode === 'function') {
+            renderProcNoteNode(node, b.text, b.ts, {
+              conclusion: false, meta: typeof blockMetaOpen === 'function' && blockMetaOpen(b.text),
+            });
+          }
+        }
+        if (!answerCount) return false;
+        const answers = liveNodes.filter((n) => !n.classList.contains('proc-text'));
+        row._secs = answers.length ? answers : liveNodes;
+        row._content = row._secs[row._secs.length - 1] || c;
+        c = row._content;
+        row._raw = shown;
+        row._tools = Array.isArray(doneTools) ? doneTools : (row._tools || []);
+        row._flows = liveFlows;
+        const lastFlow = liveFlows && liveFlows.length ? liveFlows[liveFlows.length - 1] : null;
+        if (lastFlow) {
+          row._flowWrap = lastFlow.wrap;
+          row._flow = lastFlow.body;
+          row._flowHead = lastFlow.head;
+          row._flowLabel = lastFlow.label;
+          row._flowMeta = lastFlow.meta;
+          row._flowTime = lastFlow.time;
+          row._flowCaret = lastFlow.caret;
+        }
+        row._reviewNodes = [];
+        if (Array.isArray(row._acceptanceReports) && row._acceptanceReports.length
+            && typeof acceptanceReviewRender === 'function' && lastFlow && !lastFlow.body.querySelector('.review-card')) {
+          row._acceptanceReports.forEach((rep) => acceptanceReviewRender(row, rep, true));
+        }
+        if (typeof applyRunEnvelope === 'function') {
+          try { applyRunEnvelope(row, row._plan || null, doneRunMeta); } catch (e) { /* 运行头增强失败不影响收尾 */ }
+        }
+        row._lastView = { lastFlow: row._flowWrap, flows: liveFlows };
+        return true;
+      };
+      const inPlaceDone = inPlaceFinalize();
+      if (inPlaceDone) {
+        // 已原地收尾：正文节点与滚动位置保持不变，下面只补收尾区 / 操作条 / 富媒体。
+      } else if (rebuild) {
         // 收尾重排：所有过程默认收起；只有用户手动开合过的组才按用户选择还原。
         const alive = liveFlows.filter((rec) => rec.wrap && rec.wrap.isConnected);
         const openMap = alive.map((rec) => (rec.toggled
@@ -2115,6 +2175,9 @@ async function streamChat(extra, resume, attach, opts) {
     // 正常收到 done：内容已经落库，这一行不再是「未落库实时行」。
     // 断流 / 停止时保留 data-live，回放接管会用它清掉半截旧行。
     if (gotDone && row) delete row.dataset.live;
+    if (window.__chatReach && typeof window.__chatReach.finish === 'function') {
+      try { window.__chatReach.finish(); } catch (e) { /* 忽略 */ }
+    }
     // 后台会话：丢掉 live host（结果已落盘，切回去会从消息重建），标未读
     const bgTitle = bg ? ((mine && mine.title) || '新对话') : '';
     unregisterStream(sid, !bg);

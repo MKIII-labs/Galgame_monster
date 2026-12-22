@@ -10,7 +10,7 @@
  * 旧消息自动回退到前端重算。
  */
 type Dict = Record<string, unknown>;
-export const ROLE_RULE_VERSION = 6;
+export const ROLE_RULE_VERSION = 7;
 const FINISH_TOOL_NAMES = new Set(["finish", "done", "complete", "finished",
   "task_done", "task_complete", "finish_task", "agent_finish", ]);
 // 验收 / 复核发生在交付之后，不算「又继续干活」。
@@ -60,6 +60,20 @@ function isStructuredAnswer(text: unknown): boolean {
   if (headings >= 2) return true;
   if (/(^|\n)\s*\|.*\|\s*(\n|$)/.test(s)) return true;
   return /(^|\n)\s*```/.test(s);
+}
+/**
+ * 阶段性完整回答：非元描述、非结构化的足够长正文。
+ * 模型先给出完整结论/回答、之后再调用记忆写入或收尾工具时，
+ * 这段回答仍是 answer，不能因为后面还有工具而降级成 narration。
+ * 结构化长文与草稿去重由 isSubstantiveText / pickSubstantiveAnswers 负责。
+ */
+const PHASE_ANSWER_MIN_CHARS = 300;
+function isPhaseAnswerText(text: unknown): boolean {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  if (isMetaTail(s)) return false;
+  if (isStructuredAnswer(s)) return false;
+  return s.length >= PHASE_ANSWER_MIN_CHARS;
 }
 /**
  * 结构化长正文：模型常先写完整答案，再补一段 reasoning / 收尾，最后才 finish。
@@ -242,6 +256,11 @@ export function annotateBlockRoles(blocks: Dict[], tools: Dict[]): void {
       if (!b || kept.has(i)) continue;
       if (isMetaTail(b["text"]) && !isSubstantiveText(b["text"])) answer.delete(i);
     }
+  }
+  // 阶段性完整回答：回答后又继续调用工具时，回答本身仍保持 answer。
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (b && b["kind"] === "text" && !substantiveSet.has(i) && isPhaseAnswerText(b["text"])) answer.add(i);
   }
   for (let i = 0; i < blocks.length; i += 1) {
     const b = blocks[i];

@@ -389,6 +389,15 @@ function ideInitOnce() {
   ideIntelBindUI();
   const toolsRefresh = $('#ide-tools-refresh');
   if (toolsRefresh) toolsRefresh.onclick = () => ideToolsRefresh(true);
+  const hudBtn = $('#ide-status-hud');
+  if (hudBtn) hudBtn.onclick = () => { if (typeof ideHudToggle === 'function') ideHudToggle(); };
+  const gPal = $('#ide-guide-palette');
+  if (gPal) gPal.onclick = () => { if (typeof ideGuideDismiss === 'function') ideGuideDismiss(); idePaletteOpen('cmd'); };
+  const gHud = $('#ide-guide-hud');
+  if (gHud) gHud.onclick = () => { if (typeof ideGuideDismiss === 'function') ideGuideDismiss(); if (typeof ideHudToggle === 'function') ideHudToggle(true); };
+  const gClose = $('#ide-guide-close');
+  if (gClose) gClose.onclick = () => { if (typeof ideGuideDismiss === 'function') ideGuideDismiss(); };
+  setTimeout(() => { try { if (typeof ideGuideMaybeShow === 'function') ideGuideMaybeShow(); } catch (e) { /* 引导失败不影响 IDE */ } }, 0);
   // 预览 / 导出宿主（P1 统一模块）绑定与桥接
   if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.bindUi === 'function') GMIDE.preview.bindUi();
   // 内置 textarea 回退编辑器：没有 Monaco 时也要能标记未保存
@@ -593,7 +602,7 @@ function ideLoadingShow(gid, rel) {
   box.classList.remove('hidden');
   renderIdeTabs();
 }
-function ideLoadingHide(gid, rel) {
+function ideLoadingHide(gid, rel, quiet) {
   const g = ideGroup(gid);
   if (!g) return;
   // 更新的请求已经接管：旧请求的 finally 不能把新遮罩关掉
@@ -605,7 +614,8 @@ function ideLoadingHide(gid, rel) {
     box.classList.add('hidden');
     if (!box.dataset.failRel) ideLoadingBoxReset(box);
   }
-  renderIdeTabs();
+  // 成功打开时紧随其后的 ideActivate 会刷新标签栏，这里不再重建一次。
+  if (!quiet) renderIdeTabs();
 }
 function ideOpenFailureHide(gid) {
   const g = ideGroup(gid);
@@ -658,6 +668,7 @@ function ideWelcomeVisible(on) {
   const w = $('#ide-welcome');
   if (!w) return;
   if (on) {
+    if (typeof ideRenderWelcome === 'function') ideRenderWelcome();
     const wrap = ideActiveWrap();
     const prev = ideGroupOfWrap(w.parentElement);
     if (wrap && w.parentElement !== wrap) wrap.appendChild(w);
@@ -683,15 +694,18 @@ function ideRenderWelcome() {
   });
 }
 function idePushRecent(rel) {
-  const list = ideRecentList().filter((x) => x !== rel);
+  const prev = ideRecentList();
+  if (prev[0] === rel) return;
+  const list = prev.filter((x) => x !== rel);
   list.unshift(rel);
+  const next = list.slice(0, 8);
   if (window.GMIDE && GMIDE.workspace && typeof GMIDE.workspace.setRecent === 'function') {
-    GMIDE.workspace.setRecent(list.slice(0, 8));
-    GMIDE.workspace.touch();
+    GMIDE.workspace.setRecent(next);
   } else {
-    try { localStorage.setItem(IDE_RECENT_KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { /* 忽略 */ }
+    try { localStorage.setItem(IDE_RECENT_KEY, JSON.stringify(next)); } catch (e) { /* 忽略 */ }
   }
-  ideRenderWelcome();
+  const w = $('#ide-welcome');
+  if (w && !w.classList.contains('hidden')) ideRenderWelcome();
 }
 /* ---------------- P5：未保存草稿备份 / 崩溃恢复 / 工作区恢复提示 ---------------- */
 const ideDraftTimers = new Map();
@@ -699,6 +713,7 @@ let ideRecoveryRows = [];
 let ideRecoveryWasCrash = false;
 var ideRecoveryHoldTabs = false;
 let ideRecoveryInited = false;
+const ideRecoveryStats = { lastRestoreMs: null, restoreCount: 0, retryCount: 0, lastError: '' };
 function ideDraftSnapshotOf(rel) {
   const model = state.ideModels && state.ideModels[rel];
   let text = '';
@@ -726,8 +741,9 @@ function ideDraftSaveNow(rel) {
   if (!rel || !window.GMIDE || !GMIDE.workspace) return;
   const c = ideDraftCtx();
   if (state.ideDirtyMap && state.ideDirtyMap[rel]) {
+    // 超长草稿也落盘（工作区会截断到上限并标记 truncated，恢复条会明确提示），避免整份丢失。
     const d = ideDraftSnapshotOf(rel);
-    if (d.text.length <= 400 * 1024) GMIDE.workspace.upsertDraft(d);
+    GMIDE.workspace.upsertDraft(d);
   } else {
     GMIDE.workspace.removeDraft(rel, c.sid, c.sandbox);
   }
@@ -765,6 +781,8 @@ function ideRecoveryRender() {
   if (!rows.length && !crashed) { box.classList.add('hidden'); box.textContent = ''; return; }
   box.classList.remove('hidden');
   box.textContent = '';
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', '草稿恢复');
   const el = (tag, attrs, kids) => GMIDE.dom.el(tag, attrs, kids);
   const subText = crashed
     ? '检测到上次异常退出。可以恢复上次工作区与草稿，或从默认布局开始；文件未保存前不会写盘。'
@@ -781,9 +799,13 @@ function ideRecoveryRender() {
   }
   box.appendChild(el('div', { class: 'ide-recovery-head' }, headKids));
   rows.forEach((row) => {
-    const stText = row.status === 'changed' ? '磁盘已被外部修改'
-      : (row.status === 'missing' ? '文件不存在（恢复会重新创建）' : '磁盘未变（草稿早于当前磁盘内容）');
-    const stClass = 'ide-recovery-state' + (row.status === 'changed' ? ' changed' : (row.status === 'missing' ? ' missing' : ''));
+    let stText = row.status === 'changed' ? '磁盘已被外部修改'
+      : (row.status === 'missing' ? '文件不存在（恢复会重新创建）'
+        : (row.status === 'unknown' ? '无法读取磁盘状态（恢复不会自动写盘）' : '磁盘未变（草稿早于当前磁盘内容）'));
+    if (row.integrity === 'mismatch') stText = '草稿校验异常（内容可能损坏，仍可恢复）';
+    else if (row.truncated) stText = '草稿过长已截断，仅保留前 400KB（未写盘）';
+    const stClass = 'ide-recovery-state' + ((row.status === 'changed' || row.integrity === 'mismatch') ? ' changed'
+      : ((row.status === 'missing' || row.status === 'unknown') ? ' missing' : ''));
     const btn = (label, act, primary) => el('button', {
       type: 'button', class: 'ide-btn' + (primary ? ' primary' : ''), dataset: { rr: act }, text: label,
       onclick: () => {
@@ -792,10 +814,16 @@ function ideRecoveryRender() {
         else ideRecoveryDiscard(row.rel);
       },
     });
-    box.appendChild(el('div', { class: 'ide-recovery-row', dataset: { rel: row.rel } }, [
+    box.appendChild(el('div', {
+      class: 'ide-recovery-row',
+      dataset: { rel: row.rel, status: row.status, integrity: row.integrity || 'ok', truncated: row.truncated ? '1' : '0' },
+    }, [
       el('span', { class: 'ide-recovery-path', text: row.rel, title: row.rel }),
       el('span', { class: stClass, text: stText }),
-      el('span', { class: 'ide-recovery-btns' }, [btn('恢复草稿', 'restore', row.status !== 'missing'), btn('另存副本', 'copy'), btn('丢弃', 'discard')]),
+      el('span', { class: 'ide-recovery-btns' }, [
+        btn('恢复草稿', 'restore', row.status !== 'missing' && row.integrity !== 'mismatch' && !row.truncated),
+        btn('另存副本', 'copy'), btn('丢弃', 'discard'),
+      ]),
     ]));
   });
 }
@@ -807,21 +835,45 @@ async function ideRecoveryCheck() {
   const rows = [];
   for (const d of drafts) {
     let status = 'ok';
+    let apiError = '';
+    let skipRow = false;
     try {
-      const r = await api('/api/sandbox/file', { session_id: sid, path: d.rel });
-      if (!r || !r.ok) status = 'missing';
-      else {
-        const diskText = String(r.text || '');
-        const mtime = Number(r.mtime) || 0;
-        if (diskText === d.text) {
-          // 磁盘已经和草稿一致：草稿冗余，直接清掉
-          try { GMIDE.workspace.removeDraft(d.rel, sid, sandbox); } catch (e) { /* 忽略 */ }
-          continue;
+      // 先用 exists（永远 200）判断缺失，避免对不存在的草稿文件发读取请求产生 400 噪声。
+      const ex = await fetch('/api/sandbox/exists', {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ session_id: sid, path: d.rel }),
+      }).then((res) => res.json()).catch(() => ({ ok: false }));
+      if (ex && ex.ok && ex.exists === false) {
+        status = 'missing';
+      } else {
+        const r = await api('/api/sandbox/file', { session_id: sid, path: d.rel });
+        if (!r || !r.ok) {
+          const msg = String((r && r.error) || '');
+          // 只有明确的「不存在」才按缺失处理；网络/权限等异常标为 unknown，恢复时不自动写盘。
+          status = /不存在|not found|enoent|no such|找不到/i.test(msg) ? 'missing' : 'unknown';
+          apiError = msg;
+        } else {
+          const diskText = String(r.text || '');
+          const mtime = Number(r.mtime) || 0;
+          if (diskText === d.text && !d.truncated && d.integrity !== 'mismatch') {
+            // 磁盘已经和草稿一致：草稿冗余，直接清掉
+            try { GMIDE.workspace.removeDraft(d.rel, sid, sandbox); } catch (e) { /* 忽略 */ }
+            skipRow = true;
+          } else if (d.baseMtime > 0 && mtime > 0 && Number(d.baseMtime) !== mtime) {
+            status = 'changed';
+          }
         }
-        if (d.baseMtime > 0 && mtime > 0 && Number(d.baseMtime) !== mtime) status = 'changed';
       }
-    } catch (e) { status = 'missing'; }
-    rows.push({ rel: d.rel, text: d.text, baseMtime: d.baseMtime, ts: d.ts, sid: d.sid, sandbox: d.sandbox, status: status });
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      status = /不存在|not found|enoent|no such|找不到/i.test(msg) ? 'missing' : 'unknown';
+      apiError = msg;
+    }
+    if (skipRow) continue;
+    rows.push({
+      rel: d.rel, text: d.text, baseMtime: d.baseMtime, ts: d.ts, sid: d.sid, sandbox: d.sandbox,
+      status: status, apiError: apiError, integrity: d.integrity || 'ok', truncated: !!d.truncated, checksum: d.checksum || '',
+    });
   }
   ideRecoveryRows = rows;
   ideRecoveryRender();
@@ -830,6 +882,7 @@ async function ideRecoveryCheck() {
 async function ideRecoveryRestore(rel) {
   const row = ideRecoveryRows.find((r) => r.rel === rel);
   if (!row) return;
+  const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   const sid = String(state.sessions && state.sessions.current || '');
   let openRel = rel;
   if (row.status === 'missing') {
@@ -837,8 +890,9 @@ async function ideRecoveryRestore(rel) {
     try { r = await api('/api/sandbox/save', { session_id: sid, path: rel, content: row.text }); }
     catch (e) { r = null; }
     if (!r || !r.ok) {
-      return toast('恢复草稿失败：' + ((r && r.error) || '写入失败'), 'error', {
-        action: { label: '重试', run: () => { ideRecoveryRestore(rel); } },
+      ideRecoveryStats.lastError = String((r && r.error) || '写入失败');
+      return toast('恢复草稿失败：' + ideRecoveryStats.lastError, 'error', {
+        action: { label: '重试', run: () => { ideRecoveryStats.retryCount += 1; ideRecoveryRestore(rel); } },
       });
     }
     try { await loadIdeTree(); } catch (e) { /* 忽略 */ }
@@ -850,8 +904,9 @@ async function ideRecoveryRestore(rel) {
     await new Promise((x) => setTimeout(x, 30));
   }
   if (!model) {
+    ideRecoveryStats.lastError = '无法打开 ' + rel;
     return toast('恢复草稿失败：无法打开 ' + rel, 'error', {
-      action: { label: '重试', run: () => { ideRecoveryRestore(rel); } },
+      action: { label: '重试', run: () => { ideRecoveryStats.retryCount += 1; ideRecoveryRestore(rel); } },
     });
   }
   try { model.setValue(row.text); } catch (e) { /* 忽略 */ }
@@ -859,9 +914,19 @@ async function ideRecoveryRestore(rel) {
   ideDraftSaveNow(openRel);
   ideRecoveryRows = ideRecoveryRows.filter((r) => r.rel !== rel);
   ideRecoveryRender();
-  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('draft.restore', { rel: rel, ok: true });
-  if (row.status === 'missing') toast('已根据草稿重新创建 ' + rel + '（未保存，请检查后 Ctrl+S）');
-  else toast('已恢复草稿到编辑器：' + rel + '（未保存，请检查后 Ctrl+S）');
+  const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
+  ideRecoveryStats.lastRestoreMs = ms;
+  ideRecoveryStats.restoreCount += 1;
+  ideRecoveryStats.lastError = '';
+  window.ideLastRestoreMs = ms;
+  if (window.GMIDE && GMIDE.probe) GMIDE.probe.mark('draft.restore', { rel: rel, ok: true, ms: ms });
+  const warn = [];
+  if (row.status === 'unknown') warn.push('磁盘状态未能确认，未自动写盘');
+  if (row.truncated) warn.push('草稿过长已截断，只恢复前 400KB');
+  if (row.integrity === 'mismatch') warn.push('草稿校验异常，请检查内容');
+  const suffix = warn.length ? ('（' + warn.join('；') + '）') : '';
+  if (row.status === 'missing') toast('已根据草稿重新创建 ' + rel + '（未保存，请检查后 Ctrl+S）' + suffix);
+  else toast('已恢复草稿到编辑器：' + rel + '（未保存，请检查后 Ctrl+S）' + suffix);
 }
 async function ideRecoveryCopyPath(rel, sid) {
   const base = rel + '.recovered';
@@ -883,7 +948,7 @@ async function ideRecoverySaveCopy(rel) {
   catch (e) { r = null; }
   if (!r || !r.ok) {
     return toast('另存副本失败：' + ((r && r.error) || '写入失败'), 'error', {
-      action: { label: '重试', run: () => { ideRecoverySaveCopy(rel); } },
+      action: { label: '重试', run: () => { ideRecoveryStats.retryCount += 1; ideRecoverySaveCopy(rel); } },
     });
   }
   const c = ideDraftCtx();
@@ -977,6 +1042,7 @@ GMIDE.recovery = {
   defaultLayout: ideRecoveryUseDefaultLayout,
   refreshCrashState: ideRecoveryRefreshCrash,
   rows: () => ideRecoveryRows.map((r) => Object.assign({}, r)),
+  stats: () => Object.assign({}, ideRecoveryStats),
   draftFlush: ideDraftFlush,
   draftSaveNow: ideDraftSaveNow,
   draftSchedule: ideDraftSchedule,
@@ -1751,11 +1817,18 @@ async function ideWatchTick() {
   if (!model) return;
   const sid = state.sessions.current;
   let f = null;
-  try { f = await api('/api/sandbox/file', { session_id: sid, path: rel }); }
-  catch (e) { return; }
+  try {
+    const ex = await fetch('/api/sandbox/exists', {
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ session_id: sid, path: rel }),
+    }).then((res) => res.json()).catch(() => ({ ok: false }));
+    if (!ex || !ex.ok || !ex.exists || sid !== state.sessions.current || rel !== state.ideOpen
+      || state.ideModels[rel] !== model) return;
+    f = await api('/api/sandbox/file', { session_id: sid, path: rel });
+  } catch (e) { return; }
   if (!f || !f.ok) return;
-  // 等待请求期间可能切了文件/会话，或用户已经开始输入：以最新状态为准
-  if (rel !== state.ideOpen || sid !== state.sessions.current) return;
+  // 等待请求期间可能切了文件/会话、模型被替换/释放，或用户已经开始输入：以最新状态为准
+  if (rel !== state.ideOpen || sid !== state.sessions.current || state.ideModels[rel] !== model) return;
   if (state.ideDirtyMap[rel]) {
     toast('「' + rel + '」在磁盘上有更新；已保留你正在编辑的内容', 'error');
     return;
@@ -1909,7 +1982,7 @@ const IDE_INTEL = {
   tab: 'problems',      // problems | outline | results
   open: false, file: '', items: [], symbols: [], results: [],
   avail: null,          // null 未知 / true 可用 / false 不可用
-  error: '', timer: 0,
+  error: '', timer: 0, loading: false,
 };
 function ideLspEnabled() {
   const c = state.config || {};
@@ -1940,12 +2013,17 @@ function ideIntelClear(rel) {
 }
 async function ideIntelDiagnose(rel) {
   if (!rel || !ideLspEligible(rel) || !state.ideEditor) return;
+  IDE_INTEL.loading = true;
+  if (IDE_INTEL.open && IDE_INTEL.tab === 'problems') ideIntelRender();
   let r = null;
   try {
     r = await api('/api/ide/lsp/diagnostics', { session_id: state.sessions.current, path: rel });
   } catch (e) {
+    IDE_INTEL.loading = false;
+    if (state.ideOpen === rel && IDE_INTEL.open) ideIntelRender();
     return;                              // 后端不可达：静默，别打断编辑
   }
+  IDE_INTEL.loading = false;
   if (state.ideOpen !== rel) return;     // 期间切了文件：这次结果作废
   if (!r || !r.ok) {
     IDE_INTEL.avail = false;
@@ -2037,7 +2115,14 @@ function ideIntelRender() {
   if (oc) oc.textContent = IDE_INTEL.symbols.length ? String(IDE_INTEL.symbols.length) : '';
   body.innerHTML = '';
   if (IDE_INTEL.tab === 'problems') {
+    if (IDE_INTEL.loading) {
+      const tip = document.createElement('div');
+      tip.className = 'ide-empty';
+      tip.textContent = '正在分析当前文件…（pyright）';
+      body.appendChild(tip);
+    }
     if (!IDE_INTEL.items.length) {
+      if (IDE_INTEL.loading) return;
       body.innerHTML = '<div class="ide-empty">' + (IDE_INTEL.avail === false
         ? ('语言服务不可用：' + escapeHtml(IDE_INTEL.error || '未检测到 pyright'))
         : (ideMdEligible(state.ideOpen) ? '这个 Markdown 文件没有语法问题' : '当前文件没有错误或警告')) + '</div>';
@@ -2046,12 +2131,18 @@ function ideIntelRender() {
     IDE_INTEL.items.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'ide-intel-row ' + (it.severity === 8 ? 'err' : 'warn');
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.setAttribute('aria-label', '定位问题：第 ' + (it.line + 1) + ' 行 ' + String(it.message || '').slice(0, 60));
       const where = (it.file && it.file !== IDE_INTEL.file) ? (it.file + ' · ') : '';
       row.innerHTML = '<span class="ide-intel-ico">' + (it.severity === 8 ? '✖' : '⚠') + '</span>'
         + '<span class="ide-intel-text">' + escapeHtml(it.message) + '</span>'
         + '<span class="ide-intel-meta">' + (it.code ? escapeHtml(it.code) + ' · ' : '')
         + escapeHtml(where) + 'L' + (it.line + 1) + '</span>';
       row.onclick = () => ideIntelOpenLocation(it.file || IDE_INTEL.file || state.ideOpen, it.line + 1, (it.col || 0) + 1);
+      row.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      };
       body.appendChild(row);
     });
     return;
@@ -2242,7 +2333,7 @@ function ideCurrentCodeRef() {
   const text = model.getValueInRange(sel);
   if (!text || !text.trim()) return null;
   return {
-    path: state.ideOpen, start: sel.startLineNumber, end: sel.endLineNumber, text: text,
+    type: 'code', path: state.ideOpen, start: sel.startLineNumber, end: sel.endLineNumber, text: text,
   };
 }
 /* ---------------- 内联编辑（Ctrl+I） ----------------
@@ -2314,10 +2405,14 @@ function ideAiDraftHide() {
   st.busy = false;
   st.error = '';
   const box = ideInlineEl('ide-ai-draft');
+  const hadFocus = !!(box && document.activeElement && box.contains(document.activeElement));
   if (box) {
     box.classList.add('hidden');
     const diff = ideInlineEl('ide-ai-draft-diff');
     if (diff) diff.innerHTML = '';
+  }
+  if (hadFocus && state.ideEditor && typeof state.ideEditor.focus === 'function') {
+    try { state.ideEditor.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
   }
 }
 function ideInlineApply() {
@@ -3049,7 +3144,7 @@ async function openIdeFile(rel, opts) {
     }
   } finally {
     ideSetRowLoading(rel, false);
-    ideLoadingHide(gid, rel);
+    ideLoadingHide(gid, rel, !failMsg && seq === state.ideOpenReq);
   }
   if (seq !== state.ideOpenReq) return;
   if (failMsg) {
@@ -3203,14 +3298,18 @@ function ideActivate(rel) {
     if (t) { t.value = c.text; t.disabled = false; }
     ideShowView('fallback');
   }
-  renderIdeTabs();
-  ideRenderCrumbs(rel);
-  ideSyncTreeActive();
+  if (typeof ideSyncTabsActive !== 'function' || !ideSyncTabsActive(g)) renderIdeTabs();
   ideUpdateStatus();
-  ideRevealInTree(rel);
-  ideUpdateDiffBtn();
   ideIntelOnOpen(rel);
   ideUpdateActiveButtons(rel);
+  // R：面包屑 / 树同步 / 差异按钮不是首帧必需，放到下一帧，切标签与打开先响应。
+  requestAnimationFrame(() => {
+    if (state.ideOpen !== rel || ideGroup().id !== g.id) return;
+    ideRenderCrumbs(rel);
+    ideSyncTreeActive();
+    ideRevealInTree(rel);
+    ideUpdateDiffBtn();
+  });
   if (ideCEligible(rel)) ideCCheck(rel);       // C：打开就做一次语法检查（gcc 很快）
 }
 function ideCloseTab(rel) {

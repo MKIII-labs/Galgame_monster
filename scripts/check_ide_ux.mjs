@@ -70,9 +70,51 @@ check('命令面板注册命令数 ≥ 60', commands.length >= 60, `${commands.l
 check('快捷键展示与 HK_DEFS 同源（全部 hk 都能在 HK_DEFS 找到）', missingHk.length === 0, missingHk.join(', '));
 check('命令面板 hk 映射无重复键位', dupHk.length === 0, dupHk.map(([k, n]) => `${k}×${n}`).join(', '));
 check('命令带 when 可用性守卫 ≥ 12', guarded.length >= 12, `${guarded.length} 条`);
-check('命令面板有 MRU / 分组 / 焦点归还 / 禁用原因源码', /最近使用/.test(read('web/ide-palette.js'))
-  && /全部命令/.test(read('web/ide-palette.js')) && /restoreFocus/.test(read('web/ide-palette.js'))
+check('命令面板有 MRU / 任务分组 / 焦点归还 / 禁用原因源码', /最近使用/.test(read('web/ide-palette.js'))
+  && /当前上下文/.test(read('web/ide-palette.js')) && /打开与导航/.test(read('web/ide-palette.js'))
+  && /搜索与替换/.test(read('web/ide-palette.js')) && /审阅与 AI/.test(read('web/ide-palette.js'))
+  && /终端与运行/.test(read('web/ide-palette.js')) && /预览与导出/.test(read('web/ide-palette.js'))
+  && /restoreFocus/.test(read('web/ide-palette.js'))
   && /aria-disabled/.test(read('web/ide-palette.js')) && /hkLabelList/.test(read('web/ide-palette.js')));
+const paletteP2 = read('web/ide-palette.js');
+const phase2Html = read('web/index.html');
+check('Phase 2 C：命令面板任务分组计数 / 当前上下文推荐 / 空结果下一步',
+  /可用/.test(paletteP2) && /contextCommandTitles/.test(paletteP2)
+  && /当前上下文/.test(paletteP2) && /清空搜索/.test(paletteP2) && /cmdGroupOf/.test(paletteP2));
+check('Phase 2 C：快捷键 HUD（? 面板复用 + 状态栏入口）与首次引导卡（只出现一次/可关闭）',
+  /ideHudToggle/.test(paletteP2) && /hkPanelOpen\(true\)/.test(paletteP2)
+  && /ideGuideMaybeShow/.test(paletteP2) && /gm\.ide\.guideSeen\.v1/.test(paletteP2)
+  && /id="ide-status-hud"/.test(phase2Html) && /id="ide-guide"/.test(phase2Html)
+  && /首次使用引导/.test(phase2Html) && /ideGuideDismiss/.test(paletteP2));
+check('Phase 2 C：审阅术语表（保留=接受改动，撤销=拒绝改动）与快捷键 HUD 说明同步',
+  /保留 = 接受改动/.test(phase2Html) && /撤销 = 拒绝改动/.test(phase2Html));
+const coreP2 = read('web/ide-core.js');
+const previewP2 = read('web/ide-preview.js');
+const parityP2 = read('scripts/ide_parity.mjs');
+const ideApiTs = read('ts/apps/server/src/api/ide.ts');
+check('Phase 2 E：LSP 预热（会话进入后台起 pyright，诊断不等冷启动）',
+  /lspSession\(root\)/.test(ideApiTs) && /warmed:\s*!!root/.test(ideApiTs)
+  && /api\/ide\/lsp\/status/.test(read('web/ide-tree.js')));
+check('Phase 2 E：预览导出单命令 + CSS 内联缓存；问题面板键盘行 + 加载态；终端切换命令',
+  /ideMdPreviewExportHtml/.test(previewP2) && /mdCssCache/.test(previewP2)
+  && /预览并导出 Markdown 为 HTML/.test(read('web/ide-palette.js'))
+  && /终端：切换到下一个终端/.test(read('web/ide-palette.js'))
+  && /正在分析当前文件/.test(coreP2) && /row\.tabIndex = 0/.test(coreP2)
+  && /setAttribute\('role', 'button'\)/.test(coreP2));
+check('Phase 2 K：焦点归还矩阵（面板/标签右键/底部面板/审阅中心/预览错误卡/AI 草稿）',
+  /ideMenuReturnEl = tabEl/.test(read('web/ide-tabs.js')) && /returnFocus/.test(read('web/ide-review.js'))
+  && /function focusAfterHide/.test(read('web/ide-panels.js')) && /hadFocus/.test(previewP2)
+  && /p5\.focus_return_matrix/.test(parityP2));
+check('Phase 2 S：草稿校验和/截断标记/v2 迁移、恢复耗时与重试计数、未知磁盘状态不写盘',
+  /draftChecksum/.test(read('web/ide-workspace.js')) && /DRAFT_VERSION = 2/.test(read('web/ide-workspace.js'))
+  && /lastRestoreMs/.test(coreP2) && /retryCount/.test(coreP2)
+  && /status = .*'unknown'/.test(coreP2) && /p5\.draft_integrity_version_migration/.test(parityP2)
+  && /p5\.recovery_unknown_retry_timing/.test(parityP2));
+check('Phase 2 R：打开/切标签增量同步、次要渲染延后一帧、IDE 模式暂停首页漂移动画、导出样式缓存',
+  /function ideSyncTabsActive/.test(read('web/ide-tabs.js')) && /ideSyncTabsActive\(g\)/.test(coreP2)
+  && /requestAnimationFrame\(\(\) => \{\s*if \(state\.ideOpen !== rel/.test(coreP2)
+  && /data-ui-mode="ide".*nh-blob/.test(read('web/css/ide.css'))
+  && /mdCssCache/.test(previewP2));
 
 /* 可用性原因动作验证（使用真实 resolve） */
 const resolve = GMIDE.commands.resolve;
@@ -345,7 +387,7 @@ const report = {
     palette_commands: commands.length,
     palette_hk_mapped: mapped.length,
     palette_when_guarded: guarded.length,
-    palette_groups: ['最近使用', '全部命令', '最近打开', '全部文件'],
+    palette_groups: ['最近使用', '当前上下文', '打开与导航', '搜索与替换', '审阅与 AI', '终端与运行', '预览与导出', '文件与保存', '视图与面板', '最近打开', '全部文件'],
     palette_hit_area_min_px: 24,
     toast_actions: true,
     focus_restore: true,

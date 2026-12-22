@@ -1912,7 +1912,7 @@ try {
       if (gmbr) return { electron: true, ok: true, detail: 'Electron bridge 可用' };
       return { electron: false, ok: typeof ideBrowserApi === 'function', detail: 'headless 无 WebContentsView 桥接，调用会提示仅桌面端可用' };
     })()`);
-    skip('d10.browser_preview_electron', '10 预览、阅读与导出', '内置浏览器 WebContentsView 真实渲染（静态/反代/外部网页）', 'WebContentsView 仅 Electron 主进程提供；P1 用模拟桥接验证生命周期/错误/重试/清理，真实 Electron 渲染仍需桌面自动化或人工清单');
+    skip('d10.browser_preview_electron', '10 预览、阅读与导出', '内置浏览器 WebContentsView 真实渲染（静态/反代/外部网页）', 'WebContentsView 仅 Electron 主进程提供；Electron 主进程硬编码项目 data/（.electron_profile/desktop.log/config/launcher 状态）并启用单实例锁，自动化不触碰真实 data 与正在运行的应用；P1 模拟桥接已覆盖生命周期/错误/重试/清理，真实渲染留人工清单');
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
   });
 
@@ -2650,8 +2650,10 @@ try {
     return r;
   });
 
-  await check('d07.terminal_close', '7 终端与底部面板', '关闭终端页签后进程回收、面板收起', async () => {
+  await check('d07.terminal_close', '7 终端与底部面板', '关闭终端页签后进程回收、面板收起（挂起输入不触发 404）', async () => {
     const r = await ev(`(async () => {
+      // 刚输入就关闭：25ms 发送定时器必须被取消，不能对已 kill 的 tid 再发 input（否则控制台 404）
+      if (ideTermState && ideTermState.alive) ideTermSend('echo close-race\\r');
       for (const s of ideTerms.slice()) ideTermClose(s);
       await new Promise((x) => setTimeout(x, 250));
       const empty = ideTerms.length === 0;
@@ -2706,8 +2708,102 @@ try {
         detail: '控件=' + controls + ' 断点切换=' + on + '/' + off + ' 列表=' + /code\\.js/.test(listText),
       };
     })()`);
-    skip('d08.debug_session', '8 运行与调试', 'Node/CDP 与 Python(debugpy) 调试会话 start/step/stop', '会启动外部调试进程并依赖本机 debugpy/gdb；P0 先覆盖入口/断点状态，调试会话留给人工清单/后续阶段自动化');
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+
+  await check('d08.debug_session', '8 运行与调试', 'Node CDP 调试会话 start/断点/求值/单步/继续/停止；Python debugpy 缺失提示', async () => {
+    const relJs = relOf('debug_target.js');
+    const relPy = relOf('debug_target.py');
+    const jsSrc = [
+      'function debugAdd(a, b) {',
+      '  const sum = a + b;',
+      '  return sum;',
+      '}',
+      'const debugTotal = debugAdd(2, 3);',
+      "console.log('DEBUG_RESULT=' + debugTotal);",
+      '',
+    ].join('\n');
+    const pySrc = [
+      'def debug_add(a, b):',
+      '    total = a + b',
+      '    return total',
+      '',
+      "print('PY_DEBUG=' + str(debug_add(2, 3)))",
+      '',
+    ].join('\n');
+    const savedJs = await nodeApi('/api/sandbox/save', { session_id: fixtureSid, path: relJs, content: jsSrc });
+    const savedPy = await nodeApi('/api/sandbox/save', { session_id: fixtureSid, path: relPy, content: pySrc });
+    if (!(savedJs.json && savedJs.json.ok) || !(savedPy.json && savedPy.json.ok)) {
+      return { ok: false, detail: '写入调试夹具失败' };
+    }
+    let nodePart = false;
+    let detail = '';
+    try {
+      const st = await nodeApi('/api/debug/start', {
+        session_id: fixtureSid, program: relJs, language: 'node',
+        breakpoints: { [relJs]: [2] },
+      });
+      if (!(st.json && st.json.ok)) {
+        return { ok: false, detail: '启动失败：' + JSON.stringify(st.json || st.error || st.status).slice(0, 160) };
+      }
+      let paused = null;
+      for (let i = 0; i < 80; i++) {
+        const s = await nodeApi('/api/debug/state', { session_id: fixtureSid });
+        const j = s.json || {};
+        if (j.paused && Array.isArray(j.frames) && j.frames.length) { paused = j; break; }
+        await sleep(100);
+      }
+      if (!paused) return { ok: false, detail: '断点未命中' };
+      const frame = paused.frames[0] || {};
+      const breakpointOk = Number(frame.line) === 2 && String(frame.path || '').includes('debug_target.js');
+      const evalBefore = await nodeApi('/api/debug/evaluate', { session_id: fixtureSid, expression: 'a + b' });
+      const evalOk = !!(evalBefore.json && evalBefore.json.ok && /^5$/.test(String(evalBefore.json.value)));
+      await nodeApi('/api/debug/action', { session_id: fixtureSid, action: 'next' });
+      let stepped = false;
+      for (let i = 0; i < 60; i++) {
+        const s = await nodeApi('/api/debug/state', { session_id: fixtureSid });
+        const j = s.json || {};
+        if (j.paused && j.frames && j.frames[0] && Number(j.frames[0].line) === 3) { stepped = true; break; }
+        await sleep(100);
+      }
+      const evalSum = await nodeApi('/api/debug/evaluate', { session_id: fixtureSid, expression: 'sum' });
+      const sumOk = !!(evalSum.json && evalSum.json.ok && /^5$/.test(String(evalSum.json.value)));
+      await nodeApi('/api/debug/action', { session_id: fixtureSid, action: 'continue' });
+      let output = '';
+      for (let i = 0; i < 60; i++) {
+        const s = await nodeApi('/api/debug/state', { session_id: fixtureSid });
+        const j = s.json || {};
+        output = Array.isArray(j.output) ? j.output.join('\n') : '';
+        if (/DEBUG_RESULT=5/.test(output)) break;
+        await sleep(100);
+      }
+      const outputOk = /DEBUG_RESULT=5/.test(output);
+      nodePart = breakpointOk && evalOk && stepped && sumOk && outputOk;
+      detail += `断点=${breakpointOk}(行${frame.line}) 求值=${evalOk} 单步=${stepped} sum=${sumOk} 输出=${outputOk}`;
+    } finally {
+      await nodeApi('/api/debug/stop', { session_id: fixtureSid });
+    }
+    // Python 会话：本机有 debugpy 就真实起停，否则验证「未安装 debugpy」的明确提示
+    const pst = await nodeApi('/api/debug/start', { session_id: fixtureSid, program: relPy, language: 'python' });
+    const pj = pst.json || {};
+    let pyPart = false;
+    if (pj.ok) {
+      let frames = 0;
+      for (let i = 0; i < 40; i++) {
+        const s = await nodeApi('/api/debug/state', { session_id: fixtureSid });
+        const j = s.json || {};
+        frames = Array.isArray(j.frames) ? j.frames.length : 0;
+        if (j.paused || frames > 0) break;
+        await sleep(100);
+      }
+      await nodeApi('/api/debug/stop', { session_id: fixtureSid });
+      pyPart = true;
+      detail += ` · Python=debugpy已启动(frames=${frames})`;
+    } else {
+      pyPart = /debugpy/i.test(String(pj.error || ''));
+      detail += ' · Python=' + String(pj.error || pst.status || '').slice(0, 80);
+    }
+    return { ok: nodePart && pyPart, detail };
   });
 
   await check('d09.tools_panel', '9 构建、检查、格式化', '开发工具面板渲染本机工具可用性', async () => {
@@ -2742,8 +2838,122 @@ try {
     if (r && r.ok) lintNote = r.mode === 'lint' ? 'ruff 实测返回问题' : '工具缺失提示已验证';
     return { ok: r && r.ok, detail: (r && r.detail) || '' };
   });
-  skip('d09.build_chain', '9 构建、检查、格式化', 'gcc/clang 检查与构建 / LaTeX 编译清理 / 格式化写盘', '外部工具链因机器而异且部分操作会写盘/起进程；P0 覆盖工具面板 + 检查接口 + 命令守卫，完整构建链留人工清单');
-  skip('d08.commands_guard', '8 运行与调试', '调试命令禁用原因（when 守卫）', '已由 scripts/check_ide_ux.mjs 覆盖（单步跳过等禁用原因）');
+  await check('d09.build_chain', '9 构建、检查、格式化', 'gcc 检查/构建、ruff 格式化写盘、LaTeX 编译清理；缺失工具给出明确提示', async () => {
+    const cOk = relOf('build_ok.c');
+    const cBad = relOf('build_bad.c');
+    const py = relOf('fmt.py');
+    const cFmt = relOf('fmt.c');
+    const tex = relOf('doc.tex');
+    const files = {
+      [cOk]: '#include <stdio.h>\nint main(void) {\n  int total = 0;\n  for (int i = 1; i <= 4; i++) total += i;\n  printf("BUILD_OK=%d\\n", total);\n  return 0;\n}\n',
+      [cBad]: 'int main(void) {\n  return missing_symbol;\n}\n',
+      [py]: 'def parity_fmt( a,b ):\n  return a+b\n',
+      [cFmt]: 'int main( void ){int x=1;return x;}\n',
+      [tex]: '\\documentclass{article}\n\\begin{document}\nHello Parity LaTeX.\n\\end{document}\n',
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      const r = await nodeApi('/api/sandbox/save', { session_id: fixtureSid, path: rel, content });
+      if (!(r.json && r.json.ok)) return { ok: false, detail: '写入构建夹具失败：' + rel };
+    }
+    const status = await nodeApi('/api/ide/tools/status', { session_id: fixtureSid, force: true });
+    const tools = (status.json && status.json.tools) || {};
+    const details = [];
+    let ok = true;
+    const expect = (cond, label) => { if (!cond) ok = false; details.push(label); };
+    const dirAbs = path.join(fixtureSandbox, ...DIR.split('/'));
+
+    const chk = await nodeApi('/api/ide/c/check', { session_id: fixtureSid, path: cBad });
+    const chkJson = chk.json || {};
+    if (tools.gcc) {
+      expect(chkJson.ok === true && Array.isArray(chkJson.items) && chkJson.items.length > 0, 'C检查=有诊断');
+    } else {
+      expect(chkJson.ok === false && /gcc|clang|未安装/.test(String(chkJson.error || '')), 'C检查=缺工具提示');
+    }
+    const build = await nodeApi('/api/ide/c/build', { session_id: fixtureSid, path: cOk });
+    const bJson = build.json || {};
+    try {
+      if (tools.gcc) {
+        const exeAbs = bJson.exe ? path.join(fixtureSandbox, bJson.exe) : '';
+        expect(bJson.ok === true && !!bJson.exe && !!exeAbs && existsSync(exeAbs), 'C构建=产物');
+      } else {
+        expect(bJson.ok === false && /gcc|clang|未安装/.test(String(bJson.error || '')), 'C构建=缺工具提示');
+      }
+    } finally {
+      // 构建产物落在沙箱根（buildC 的 cwd 是沙箱根），用完立刻删除，避免污染会话沙箱
+      if (bJson.exe && /^build_ok(\.exe)?$/.test(String(bJson.exe))) {
+        try { rmSync(path.join(fixtureSandbox, String(bJson.exe)), { force: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
+    const pyAbs = path.join(dirAbs, 'fmt.py');
+    const fmt = await nodeApi('/api/ide/format', { session_id: fixtureSid, path: py });
+    const fJson = fmt.json || {};
+    if (tools.ruff) {
+      let after = '';
+      try { after = readFileSync(pyAbs, 'utf8'); } catch (e) { after = ''; }
+      expect(fJson.ok === true && /ruff/.test(String(fJson.note || ''))
+        && /return a \+ b/.test(after) && after !== files[py], 'Py格式化=写盘');
+    } else {
+      expect(fJson.ok === false && /ruff/.test(String(fJson.error || '')), 'Py格式化=缺工具提示');
+    }
+    const cfmt = await nodeApi('/api/ide/format', { session_id: fixtureSid, path: cFmt });
+    const cfJson = cfmt.json || {};
+    if (tools.clang_format) {
+      let after = '';
+      try { after = readFileSync(path.join(dirAbs, 'fmt.c'), 'utf8'); } catch (e) { after = ''; }
+      expect(cfJson.ok === true && after !== files[cFmt], 'C格式化=写盘');
+    } else {
+      expect(cfJson.ok === false && cfJson.unsupported === true && /clang-format/.test(String(cfJson.error || '')), 'C格式化=缺工具提示');
+    }
+    const texStatus = await nodeApi('/api/ide/tex/status', { session_id: fixtureSid });
+    const texInfo = texStatus.json || {};
+    if (texInfo.available) {
+      const tb = await nodeApi('/api/ide/tex/build', { session_id: fixtureSid, path: tex });
+      const tj = tb.json || {};
+      const pdfAbs = path.join(dirAbs, 'doc.pdf');
+      const built = tj.ok === true && existsSync(pdfAbs);
+      const tc = await nodeApi('/api/ide/tex/clean', { session_id: fixtureSid, path: tex });
+      const cj = tc.json || {};
+      expect(built && Array.isArray(cj.removed) && cj.removed.length > 0 && existsSync(pdfAbs),
+        'LaTeX=编译(' + String(tj.engine || '') + ',' + String(tj.ms ?? '?') + 'ms)+清理');
+    } else {
+      const tb = await nodeApi('/api/ide/tex/build', { session_id: fixtureSid, path: tex });
+      const tj = tb.json || {};
+      expect(tj.ok === false && /LaTeX|引擎|latexmk|xelatex|pdflatex/.test(String(tj.error || '')), 'LaTeX=缺引擎提示');
+    }
+    return { ok, detail: details.join(' ') };
+  });
+  await check('d08.commands_guard', '8 运行与调试', '调试命令 when 守卫：未启动时给出禁用原因，启动后恢复可用', async () => {
+    const r = await ev(`(async () => {
+      const C = GMIDE.commands;
+      const titles = ['单步跳过', '单步进入', '单步跳出', '停止调试'];
+      const prevActive = state.debugActive;
+      const prevPaused = state.debugPaused;
+      state.debugActive = false;
+      state.debugPaused = false;
+      const off = titles.map((t) => ({ t: t, r: C.resolve(C.get(t)) }));
+      const offOk = off.every((x) => x.r && x.r.enabled === false && /调试/.test(x.r.reason || ''));
+      // 面板里也要显示原因
+      idePaletteOpen('cmd');
+      const inp = document.querySelector('#ide-cmd-input');
+      inp.value = '单步跳过';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const row = document.querySelector('#ide-cmd-list .ide-cmd-item');
+      const paletteOk = !!row && row.classList.contains('disabled') && /先启动调试/.test(row.textContent || '');
+      idePaletteClose(false);
+      state.debugActive = true;
+      state.debugPaused = true;
+      const on = titles.map((t) => ({ t: t, r: C.resolve(C.get(t)) }));
+      const onOk = on.every((x) => x.r && x.r.enabled === true);
+      state.debugActive = prevActive;
+      state.debugPaused = prevPaused;
+      return {
+        ok: offOk && paletteOk && onOk,
+        detail: '未启动禁用=' + offOk + ' 原因示例=' + (off[0].r && off[0].r.reason) + ' 面板禁用态=' + paletteOk + ' 启动后可用=' + onOk,
+      };
+    })()`);
+    return r;
+  });
 
   await check('d13.palette_runtime', '13 命令、批注与外部集成', '命令面板：分组 / 筛选 / 禁用原因 / Esc 焦点归还', async () => {
     const r = await ev(`(async () => {
@@ -2756,7 +2966,7 @@ try {
       const warm = document.querySelector('#ide-cmd-list .ide-cmd-item');
       if (warm) warm.click();
       await new Promise((x) => setTimeout(x, 180));
-      // 再打开命令面板：检查空查询分组（最近使用 + 全部命令）与焦点
+      // 再打开命令面板：检查空查询分组（最近使用 + 当前上下文 + 任务分组）与焦点
       const prevFocus = document.querySelector('#ide-panel .act-btn[data-act="explorer"]') || document.body;
       prevFocus.focus();
       idePaletteOpen('cmd');
@@ -2765,7 +2975,9 @@ try {
       inp = document.querySelector('#ide-cmd-input');
       const opened = !!box && !box.classList.contains('hidden') && document.activeElement === inp;
       const groups = Array.from(document.querySelectorAll('#ide-cmd-list .ide-cmd-group')).map((g) => g.textContent.trim());
-      const hasGroup = groups.some((g) => g.includes('最近使用')) && groups.some((g) => g.includes('全部命令'));
+      const hasGroup = groups.some((g) => g.includes('最近使用')) && groups.some((g) => g.includes('当前上下文'))
+        && groups.some((g) => /打开与导航|搜索与替换|审阅与 AI|终端与运行|预览与导出|文件与保存|视图与面板/.test(g))
+        && groups.some((g) => g.includes('可用') && new RegExp('[0-9]+/[0-9]+').test(g));
       const countText = (document.querySelector('#ide-cmd-count') || {}).textContent || '';
       // 筛选禁用命令（单步跳过：未启动调试）
       inp.value = '单步跳过';
@@ -2778,19 +2990,24 @@ try {
         item.click();
         await new Promise((x) => setTimeout(x, 80));
       }
-      // 筛选无结果
+      // 筛选无结果：给出下一步「清空搜索」按钮
       inp.value = 'zzzz-no-such-command';
       inp.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
       const emptyText = document.querySelector('#ide-cmd-list').textContent || '';
+      const clearBtn = document.querySelector('#ide-cmd-list .ide-cmd-clear');
+      if (clearBtn) clearBtn.click();
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const clearedOk = !!clearBtn && inp.value === '' && document.querySelectorAll('#ide-cmd-list .ide-cmd-item').length > 0;
       // Esc 关闭并归还焦点（keydown 绑定在输入框上）
       inp.focus();
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       await new Promise((x) => setTimeout(x, 120));
       const closed = box.classList.contains('hidden');
       return {
-        ok: opened && hasGroup && disabled && /不可用|先启动调试/.test(hintText) && /没有匹配|无匹配/.test(emptyText) && closed,
-        detail: 'open=' + opened + ' groups=' + hasGroup + ' disabled=' + disabled + ' hint=' + hintText.slice(0, 24) + ' count=' + countText.slice(0, 30),
+        ok: opened && hasGroup && disabled && /不可用|先启动调试/.test(hintText) && /没有匹配|无匹配/.test(emptyText) && clearedOk && closed,
+        detail: 'open=' + opened + ' groups=' + hasGroup + ' disabled=' + disabled + ' hint=' + hintText.slice(0, 24)
+          + ' count=' + countText.slice(0, 30) + ' 清空下一步=' + clearedOk + ' groups示例=' + groups.slice(0, 4).join('|'),
       };
     })()`);
     return r;
@@ -2808,6 +3025,47 @@ try {
       if (inp) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       await new Promise((x) => setTimeout(x, 160));
       return { ok: before && document.activeElement === trigger, detail: 'before=' + before + ' restored=' + (document.activeElement === trigger) };
+    })()`);
+    return r;
+  });
+
+  await check('p2.guide_and_hud', '13 命令、批注与外部集成', '首次引导卡只出现一次/可关闭/可重开；快捷键 HUD 与命令面板按键提示同步', async () => {
+    const r = await ev(`(async () => {
+      let guideOk = false;
+      try { localStorage.removeItem('gm.ide.guideSeen.v1'); } catch (e) {}
+      const first = ideGuideMaybeShow();
+      const box = document.getElementById('ide-guide');
+      const shown = first === true && !!box && !box.classList.contains('hidden');
+      const bodyText = (document.getElementById('ide-guide-keys') || {}).textContent || '';
+      const keysOk = /快速打开/.test(bodyText) && /命令面板/.test(bodyText) && /快捷键 HUD/.test(bodyText)
+        && /保留 = 接受改动/.test(bodyText);
+      const closeBtn = document.getElementById('ide-guide-close');
+      if (closeBtn) closeBtn.click();
+      const dismissed = !!box && box.classList.contains('hidden');
+      let seenFlag = '';
+      try { seenFlag = localStorage.getItem('gm.ide.guideSeen.v1') || ''; } catch (e) {}
+      const second = ideGuideMaybeShow();
+      const onceOk = dismissed && seenFlag === '1' && second === false;
+      const reopened = ideGuideShow(true) === true && !box.classList.contains('hidden');
+      ideGuideDismiss();
+      guideOk = shown && keysOk && onceOk && reopened;
+      // HUD：打开 ? 面板（改键后重新渲染），再关闭
+      const hudOpen = ideHudToggle(true);
+      const panel = document.getElementById('hk-panel');
+      const hudShown = hudOpen === true && !!panel && !panel.classList.contains('hidden')
+        && /审阅术语：保留 = 接受改动/.test(panel.textContent || '')
+        && !!panel.querySelector('.hk-groups');
+      const hudCloseOk = ideHudToggle(false) === false;
+      await new Promise((x) => setTimeout(x, 260));
+      const hudClosed = hudCloseOk && !!panel && panel.classList.contains('hidden');
+      const cmdRes = GMIDE.commands.resolve('快捷键 HUD');
+      const guideCmd = GMIDE.commands.resolve('首次使用引导');
+      const cmdOk = cmdRes.enabled === true && guideCmd.enabled === true;
+      return {
+        ok: guideOk && hudShown && hudClosed && cmdOk,
+        detail: '引导=' + shown + '/' + keysOk + '/' + onceOk + '/' + reopened + ' HUD=' + hudShown + '/' + hudClosed
+          + ' 命令=' + cmdOk + ' 示例=' + bodyText.slice(0, 60),
+      };
     })()`);
     return r;
   });
@@ -2860,7 +3118,81 @@ try {
     return r;
   });
 
-  skip('d13.reference_and_vscode', '13 命令、批注与外部集成', '# 引用当前文件/选区/诊断/Git diff、在 VS Code 中打开与只读导入', 'VS Code 会拉起外部程序、# 引用位于对话输入框；P0 以命令注册表与人工清单覆盖，后续阶段补专门回放');
+  await check('d13.reference_and_vscode', '13 命令、批注与外部集成', '# 引用当前文件/选区/诊断/Git diff 数据源；VS Code 打开与设置只读导入（桩接口）', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      const M = state.ideMonaco;
+      ed.setSelection(new M.Selection(2, 1, 2, 12));
+      const codeRef = (typeof ideCurrentCodeRef === 'function') ? ideCurrentCodeRef() : null;
+      const codeOk = !!codeRef && codeRef.path === rel
+        && Number(codeRef.start) === 2 && !!String(codeRef.text || '').trim();
+      // 当前文件 / 选区 / Git diff / 诊断（有则列出）等 # 引用数据源
+      const items = (typeof cmpCtxItems === 'function') ? cmpCtxItems('') : [];
+      const labels = items.map((x) => (x.label || '') + '|' + ((x.ref && x.ref.type) || ''));
+      const hasFile = items.some((x) => x.ref && x.ref.type === 'file' && x.ref.path === rel);
+      const hasSel = items.some((x) => x.ref && x.ref.type === 'code');
+      const hasGit = items.some((x) => x.ref && x.ref.type === 'git');
+      const hasRule = items.some((x) => x.ref && x.ref.type === 'rule');
+      const hasWorkspace = items.some((x) => x.ref && x.ref.type === 'workspace');
+      let refChip = false;
+      if (typeof addCtxRef === 'function' && codeRef) {
+        state.pendingRefs = [];
+        const added = addCtxRef(codeRef);
+        const pend = (state.pendingRefs || [])[0];
+        const label = (typeof cmpRefLabel === 'function' && pend) ? cmpRefLabel(pend) : '';
+        const bar = document.getElementById('ref-bar');
+        const chip = bar && bar.querySelector('.ref-chip');
+        refChip = added && !!pend && /code\\.js/.test(label) && (!bar || !!chip);
+        if (typeof clearCtxRefs === 'function') clearCtxRefs();
+      }
+      // VS Code 打开 / 只读导入：用桩 fetch 验证前端链路，不拉起外部程序、不改本机设置
+      const C = GMIDE.commands;
+      const openCmd = C.get('在 VS Code 中打开当前沙箱');
+      const importCmd = C.get('从 VS Code 导入设置与扩展清单');
+      const cmdsOk = !!openCmd && C.resolve(openCmd).enabled === true && !!importCmd && C.resolve(importCmd).enabled === true;
+      const origFetch = window.fetch;
+      let openCalls = 0;
+      let importCalls = 0;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/open_vscode')) {
+          openCalls += 1;
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (u.includes('/api/vscode/import')) {
+          importCalls += 1;
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true, settings: { fontSize: 15, tabSize: 4, wordWrap: 'on' }, extensions: ['ms-python.python'],
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      let openOk = false, importOk = false;
+      const prevDefaults = state.ideMonacoDefaults;
+      try {
+        await ideOpenInVsCode();
+        openOk = openCalls >= 1;
+        await ideImportVsCode();
+        importOk = importCalls >= 1 && !!state.ideMonacoDefaults
+          && Number(state.ideMonacoDefaults.fontSize) === 15 && state.ideMonacoDefaults.wordWrap === 'on';
+      } finally {
+        window.fetch = origFetch;
+        state.ideMonacoDefaults = prevDefaults;
+        const info = document.getElementById('ide-info');
+        if (info) info.classList.add('hidden');
+      }
+      return {
+        ok: codeOk && hasFile && hasSel && hasGit && hasRule && hasWorkspace && refChip && cmdsOk && openOk && importOk,
+        detail: '选区=' + codeOk + ' 当前文件=' + hasFile + ' Git=' + hasGit + ' 诊断/规则/检索=' + hasRule + '/' + hasWorkspace
+          + ' chip=' + refChip + ' 命令=' + cmdsOk + ' 打开桩=' + openOk + ' 导入=' + importOk + ' 条目=' + labels.slice(0, 6).join(','),
+      };
+    })()`);
+    return r;
+  });
 
   /* ================= P3 · 工作台组件化收口（TreeView / 搜索替换 / TabStrip / PanelHost / 快照 / 命令中心） ================= */
   await check('d01.tree_keyboard_menu_retry', '1 工作区与文件树', 'TreeView 键盘：Shift 多选 / Home End / 菜单键与 Escape 焦点归还 / 失败重试', async () => {
@@ -4151,6 +4483,192 @@ try {
     return r;
   });
 
+  await check('p5.draft_integrity_version_migration', '2 编辑器与布局', '草稿完整性：v1→v2 迁移补校验和、篡改校验异常、超长截断标记与恢复条提示', async () => {
+    const r = await ev(`(async () => {
+      const W = GMIDE.workspace;
+      const R = GMIDE.recovery;
+      const dir = ${esc(DIR)};
+      const sid = state.sessions.current;
+      const sandbox = (curSession() || {}).sandbox || '';
+      W.clearDrafts();
+      const codeRel = dir + '/code.js';
+      const cf = await api('/api/sandbox/file', { session_id: sid, path: codeRel });
+      const codeOrig = String((cf && cf.text) || '');
+      const codeMtime = Number((cf && cf.mtime) || 0);
+      const legacyText = codeOrig + String.fromCharCode(10) + 'LEGACY_V1_DRAFT';
+      // 1) 直接写入 v1 旧草稿（无 checksum / v / truncated）
+      const rawSnap = JSON.parse(localStorage.getItem(W.KEY) || '{}');
+      rawSnap.drafts = [{
+        rel: codeRel, text: legacyText, sid: sid, sandbox: sandbox,
+        baseMtime: codeMtime, ts: Date.now(),
+      }];
+      localStorage.setItem(W.KEY, JSON.stringify(rawSnap));
+      W.reload();
+      const mig = W.drafts().find((d) => d.rel === codeRel);
+      const migrated = !!mig && mig.v === 2 && mig.checksum === W.draftChecksum(legacyText)
+        && mig.integrity === 'ok' && mig.truncated === false;
+      // 2) 篡改校验和 → integrity=mismatch，恢复条明确提示
+      const snap2 = JSON.parse(localStorage.getItem(W.KEY) || '{}');
+      snap2.drafts[0].checksum = 'deadbeef';
+      localStorage.setItem(W.KEY, JSON.stringify(snap2));
+      W.reload();
+      const bad = W.drafts().find((d) => d.rel === codeRel);
+      await R.check();
+      const panel = document.getElementById('ide-recovery');
+      const rowEl = panel ? panel.querySelector('.ide-recovery-row[data-rel="' + codeRel.replace(/"/g, '') + '"]') : null;
+      const mismatchOk = !!bad && bad.integrity === 'mismatch' && !!rowEl
+        && rowEl.dataset.integrity === 'mismatch' && /校验异常/.test((rowEl.textContent || ''));
+      // 3) 超长草稿：截断到上限并保留 truncated 标记，恢复条提示且按钮键盘可达
+      W.clearDrafts();
+      const big = 'x'.repeat(W.MAX_DRAFT_CHARS + 64);
+      const truncRel = dir + '/perf.js';
+      W.upsertDraft({ rel: truncRel, text: big, sid: sid, sandbox: sandbox, baseMtime: 1, ts: Date.now() + 2 });
+      const td = W.drafts().find((d) => d.rel === truncRel);
+      await R.check();
+      const rowT = panel ? panel.querySelector('.ide-recovery-row[data-rel="' + truncRel.replace(/"/g, '') + '"]') : null;
+      const btn = rowT ? rowT.querySelector('[data-rr="restore"]') : null;
+      let focusOk = false;
+      if (btn) { btn.focus(); focusOk = document.activeElement === btn && btn.tagName === 'BUTTON' && btn.tabIndex >= 0; }
+      const truncOk = !!td && td.text.length === W.MAX_DRAFT_CHARS && td.truncated === true
+        && td.integrity === 'truncated' && !!rowT && rowT.dataset.truncated === '1'
+        && /截断/.test((rowT.textContent || '')) && focusOk;
+      const regionOk = !!panel && panel.getAttribute('role') === 'region' && !!panel.getAttribute('aria-label');
+      W.clearDrafts();
+      R.render();
+      return {
+        ok: migrated && mismatchOk && truncOk && regionOk,
+        detail: 'v1迁移=' + migrated + ' 校验异常=' + mismatchOk + ' 截断标记=' + truncOk + ' 键盘可达=' + focusOk + ' 区域语义=' + regionOk,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p5.recovery_unknown_retry_timing', '2 编辑器与布局', '恢复条：磁盘状态未知不自动写盘、失败重试计数与恢复耗时统计', async () => {
+    const r = await ev(`(async () => {
+      const W = GMIDE.workspace;
+      const R = GMIDE.recovery;
+      const dir = ${esc(DIR)};
+      const sid = state.sessions.current;
+      const sandbox = (curSession() || {}).sandbox || '';
+      W.clearDrafts();
+      W.setCleanExit(true, '');
+      const unkRel = dir + '/unsaved.md';
+      const diskText = '# Unsaved Fixture' + String.fromCharCode(10, 10) + 'disk base content' + String.fromCharCode(10);
+      await api('/api/sandbox/save', { session_id: sid, path: unkRel, content: diskText });
+      const f0 = await api('/api/sandbox/file', { session_id: sid, path: unkRel });
+      W.upsertDraft({
+        rel: unkRel, text: diskText + 'DRAFT_UNKNOWN_LINE' + String.fromCharCode(10),
+        sid: sid, sandbox: sandbox, baseMtime: Number((f0 && f0.mtime) || 0), ts: Date.now(),
+      });
+      // 模拟读取磁盘失败（非「不存在」）→ 状态必须为 unknown，而不是 missing
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/file') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (b.path === unkRel) {
+              return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '读取服务暂时不可用' }), {
+                status: 200, headers: { 'Content-Type': 'application/json' },
+              }));
+            }
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      await R.check();
+      window.fetch = origFetch;
+      const panel = document.getElementById('ide-recovery');
+      const row = R.rows().find((x) => x.rel === unkRel);
+      const rowEl = panel ? panel.querySelector('.ide-recovery-row[data-rel="' + unkRel.replace(/"/g, '') + '"]') : null;
+      const unknownOk = !!row && row.status === 'unknown' && !!rowEl && /无法读取/.test(rowEl.textContent || '');
+      // 点恢复：只放回编辑器，不自动写盘；恢复耗时统计有效
+      const restoreBtn = rowEl ? rowEl.querySelector('[data-rr="restore"]') : null;
+      if (restoreBtn) restoreBtn.click();
+      let restored = false;
+      for (let i = 0; i < 140; i++) {
+        const m = state.ideModels[unkRel];
+        if (state.ideOpen === unkRel && m && /DRAFT_UNKNOWN_LINE/.test(m.getValue()) && state.ideDirtyMap[unkRel] === true) {
+          restored = true; break;
+        }
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      const diskAfter = String(((await api('/api/sandbox/file', { session_id: sid, path: unkRel })) || {}).text || '');
+      const stats1 = R.stats();
+      const timingOk = restored && diskAfter === diskText && stats1.lastRestoreMs != null
+        && stats1.lastRestoreMs >= 0 && stats1.lastRestoreMs <= 1000 && stats1.restoreCount >= 1;
+      // 清理 unknown 草稿与编辑器
+      W.removeDraft(unkRel, sid, sandbox);
+      state.ideDirtyMap[unkRel] = false;
+      ideSuppressDirty = true;
+      try { const mm = state.ideModels[unkRel]; if (mm) mm.setValue(diskText); } finally { ideSuppressDirty = false; }
+      if ((state.ideTabList || []).includes(unkRel)) ideCloseTabForce(unkRel);
+      // 缺失文件：首次写盘失败 → 重试按钮可用且计数；第二次成功重建
+      const ghostRel = dir + '/ghost-recovered.txt';
+      const ghostText = 'GHOST_DRAFT_CONTENT';
+      W.upsertDraft({ rel: ghostRel, text: ghostText, sid: sid, sandbox: sandbox, baseMtime: 0, ts: Date.now() });
+      await R.check();
+      const ghostRow = R.rows().find((x) => x.rel === ghostRel);
+      const missingOk = !!ghostRow && ghostRow.status === 'missing';
+      let saveCalls = 0;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/save') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (b.path === ghostRel) {
+              saveCalls += 1;
+              if (saveCalls === 1) {
+                return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '模拟写入失败' }), {
+                  status: 200, headers: { 'Content-Type': 'application/json' },
+                }));
+              }
+            }
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      const gBtn = panel ? panel.querySelector('.ide-recovery-row[data-rel="' + ghostRel.replace(/"/g, '') + '"] [data-rr="restore"]') : null;
+      if (gBtn) gBtn.click();
+      let retryBtn = null;
+      for (let i = 0; i < 80; i++) {
+        retryBtn = Array.from(document.querySelectorAll('.toast-act')).find((b) => /重试/.test(b.textContent || ''));
+        if (retryBtn) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      const rcBefore = R.stats().restoreCount;
+      if (retryBtn) retryBtn.click();
+      // 等恢复真正完成（restoreCount 在 openIdeFile + model.setValue 之后才递增），避免测试提前删文件造成竞态。
+      for (let i = 0; i < 160; i++) {
+        if (R.stats().restoreCount > rcBefore) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      let ghostOk = false;
+      try {
+        const ex = await api('/api/sandbox/exists', { session_id: sid, path: ghostRel });
+        if (ex && ex.exists) {
+          const g = await api('/api/sandbox/file', { session_id: sid, path: ghostRel });
+          ghostOk = !!(g && g.ok && String(g.text || '') === ghostText);
+        }
+      } catch (e) { ghostOk = false; }
+      window.fetch = origFetch;
+      const stats2 = R.stats();
+      const retryOk = !!retryBtn && saveCalls >= 2 && stats2.retryCount >= 1 && ghostOk;
+      // 清理 ghost：先关掉可能已打开的标签与脏标记，再删文件，避免异步读取/监听打到已删路径。
+      state.ideDirtyMap[ghostRel] = false;
+      if ((state.ideTabList || []).includes(ghostRel)) ideCloseTabForce(ghostRel);
+      try { await api('/api/sandbox/delete', { session_id: sid, path: ghostRel }); } catch (e) {}
+      W.clearDrafts();
+      R.render();
+      return {
+        ok: unknownOk && timingOk && missingOk && retryOk,
+        detail: '状态未知=' + unknownOk + ' 恢复不写盘=' + (diskAfter === diskText) + ' 恢复耗时=' + stats1.lastRestoreMs + 'ms'
+          + ' 缺失=' + missingOk + ' 重试=' + (retryBtn != null) + '/计数' + stats2.retryCount + '/写入' + saveCalls + '/重建' + ghostOk,
+      };
+    })()`);
+    return r;
+  });
+
   await check('p5.recovery_validation_copy_discard_crash', '2 编辑器与布局', '恢复前校验外部修改 / 文件缺失；另存副本 / 丢弃 / 崩溃恢复条与默认布局', async () => {
     const r = await ev(`(async () => {
       const W = GMIDE.workspace;
@@ -4327,6 +4845,129 @@ try {
       }
       try { ideIntelToggle(null, false); } catch (e) {}
       return { ok: tabKeyOk && panelKeyOk, detail: '标签键盘=' + tabKeyOk + ' 面板键盘=' + panelKeyOk + ' 恢复耗时=' + (window.ideLastRestoreMs || 'n/a') };
+    })()`);
+    return r;
+  });
+
+  await check('p5.focus_return_matrix', '2 编辑器与布局', '焦点归还矩阵：命令面板 / 标签右键 / 底部面板 / 审阅中心 / 预览错误卡 / AI 草稿', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const codeRel = dir + '/code.js';
+      await openIdeFile(codeRel, { pin: true });
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === codeRel && state.ideModels[codeRel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const out = {};
+      // 1) 命令面板 Esc 焦点归还
+      const trigger = document.querySelector('#ide-panel .act-btn[data-act="explorer"]');
+      trigger.focus();
+      idePaletteOpen('cmd');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const inp = document.querySelector('#ide-cmd-input');
+      if (inp) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await new Promise((x) => setTimeout(x, 140));
+      out.palette = document.activeElement === trigger;
+      // 2) 标签右键菜单 Esc 焦点归还到标签
+      ideSetActiveGroup('left');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const tabsBox = document.getElementById('ide-tabs');
+      const tab = tabsBox ? Array.from(tabsBox.querySelectorAll('.ide-tab')).find((t) => t.dataset.path === codeRel) : null;
+      let tabMenuOk = false;
+      let tabDbg = 'noTab';
+      if (tab) {
+        tab.focus();
+        tabDbg = 'focus=' + (document.activeElement === tab);
+        tabsBox.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+        const menu = document.getElementById('ide-ctxmenu');
+        const opened = !!menu && !menu.classList.contains('hidden');
+        tabDbg += ' open=' + opened + ' ret=' + (typeof ideMenuReturnEl !== 'undefined' && ideMenuReturnEl === tab)
+          + ' active=' + (document.activeElement && document.activeElement.className);
+        const target = menu || document.activeElement;
+        if (target) target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await new Promise((x) => setTimeout(x, 80));
+        const ae = document.activeElement;
+        tabMenuOk = opened && !!menu && menu.classList.contains('hidden') && !!ae
+          && ae.classList.contains('ide-tab') && ae.dataset.path === codeRel && tabsBox.contains(ae);
+        tabDbg += ' hidden=' + (!!menu && menu.classList.contains('hidden')) + ' back=' + tabMenuOk
+          + ' ae=' + (ae && (ae.tagName + '.' + String(ae.className || '').slice(0, 24) + ':' + ((ae.dataset && ae.dataset.path) || '')));
+      }
+      out.tabMenu = tabMenuOk;
+      out.tabDbg = tabDbg;
+      // 3) 底部面板关闭后焦点回到编辑器
+      ideIntelToggle('problems', true);
+      await new Promise((x) => setTimeout(x, 120));
+      const closeBtn = document.getElementById('ide-bottom-close');
+      let bottomOk = false;
+      if (closeBtn) {
+        closeBtn.focus();
+        closeBtn.click();
+        await new Promise((x) => setTimeout(x, 140));
+        const ae = document.activeElement;
+        bottomOk = !!ae && ae !== document.body && !document.getElementById('ide-bottom').contains(ae)
+          && !!(state.ideEditor && typeof state.ideEditor.hasTextFocus === 'function' && state.ideEditor.hasTextFocus());
+      }
+      out.bottom = bottomOk;
+      // 4) 审阅中心关闭后焦点回到触发元素
+      try { ideReviewClose({ restoreFocus: false }); } catch (e) {}
+      const saveBtn = document.getElementById('ide-save');
+      let reviewOk = false;
+      if (saveBtn) {
+        saveBtn.focus();
+        rcOpenSurface('ide');
+        await new Promise((x) => setTimeout(x, 40));
+        ideReviewClose();
+        await new Promise((x) => setTimeout(x, 60));
+        reviewOk = document.activeElement === saveBtn;
+      }
+      out.review = reviewOk;
+      // 5) 预览错误卡重试 → 卡片关闭后焦点不落到 body
+      let previewOk = false;
+      const pageRel = dir + '/page.html';
+      if (window.__pvT) {
+        await openIdeFile(pageRel, { pin: true });
+        for (let i = 0; i < 120; i++) { if (state.ideOpen === pageRel && state.ideModels[pageRel]) break; await new Promise((x) => setTimeout(x, 30)); }
+        const m = __pvT.install();
+        await idePreviewPreviewHtml();
+        await __pvT.wait(() => m.__tabs.length > 0, 2000);
+        const tab0 = m.__tabs[m.__tabs.length - 1];
+        if (tab0) {
+          m.__fail(tab0.id, 'PARITY_FAIL');
+          await __pvT.wait(() => !!document.querySelector('#ide-preview-state .pv-error'), 2000);
+          const retry = document.querySelector('#ide-preview-state [data-pv-action="browser-retry"]');
+          if (retry) {
+            retry.focus();
+            const had = document.activeElement === retry;
+            retry.click();
+            await new Promise((x) => setTimeout(x, 80));
+            const midFocused = !!document.activeElement && document.activeElement !== document.body;
+            m.__finish(tab0.id, 'Parity Preview OK');
+            const done = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready'
+              && document.getElementById('ide-preview-state').classList.contains('hidden'), 2000);
+            const afterFocused = !!document.activeElement && document.activeElement !== document.body;
+            previewOk = had && midFocused && done && afterFocused;
+          }
+        }
+        __pvT.remove();
+        if ((state.ideTabList || []).includes(pageRel)) ideCloseTabForce(pageRel);
+      }
+      out.preview = previewOk;
+      // 6) AI 草稿关闭后焦点回到编辑器
+      const draftBox = ideInlineEl('ide-ai-draft');
+      const draftClose = document.getElementById('ide-ai-draft-close');
+      let draftOk = false;
+      if (draftBox && draftClose) {
+        draftBox.classList.remove('hidden');
+        draftClose.focus();
+        const had = document.activeElement === draftClose;
+        ideAiDraftHide();
+        await new Promise((x) => setTimeout(x, 40));
+        draftOk = had && draftBox.classList.contains('hidden')
+          && !!(state.ideEditor && typeof state.ideEditor.hasTextFocus === 'function' && state.ideEditor.hasTextFocus());
+      }
+      out.draft = draftOk;
+      return {
+        ok: out.palette && out.tabMenu && out.bottom && out.review && out.preview && out.draft,
+        detail: '面板=' + out.palette + ' 标签右键=' + out.tabMenu + '(' + tabDbg + ') 底部面板=' + out.bottom
+          + ' 审阅中心=' + out.review + ' 预览错误卡=' + out.preview + ' AI草稿=' + out.draft,
+      };
     })()`);
     return r;
   });
@@ -4609,6 +5250,232 @@ try {
   });
 
   /* ================= 收尾：清理夹具 / 终端 ================= */
+  await check('p2.problems_keyboard_locating', '6 语言服务', '问题面板：加载态提示、问题行键盘 Enter 定位、保存后自动重新诊断', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('lint.py'))};
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 25)); }
+      ideIntelToggle('problems', true);
+      for (let i = 0; i < 200; i++) {
+        if ((IDE_INTEL.items || []).length) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      // 加载态：把诊断请求延迟 180ms，确认面板显示「正在分析当前文件」（可等待、不误导为空）
+      let sawLoading = false;
+      const body = document.getElementById('ide-intel-body');
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/lsp/diagnostics')) {
+          return new Promise((resolve) => setTimeout(() => resolve(origFetch.call(window, url, opts)), 180));
+        }
+        return origFetch.call(window, url, opts);
+      };
+      try {
+        const pSlow = ideIntelDiagnose(rel);
+        await new Promise((x) => setTimeout(x, 40));
+        sawLoading = /正在分析当前文件/.test((body && body.textContent) || '');
+        await pSlow;
+      } finally {
+        window.fetch = origFetch;
+      }
+      const rows = Array.from(document.querySelectorAll('#ide-intel-body .ide-intel-row'));
+      const first = rows[0] || null;
+      const attrsOk = !!first && first.getAttribute('role') === 'button' && first.tabIndex === 0;
+      let positioned = false;
+      if (first) {
+        first.focus();
+        const hadFocus = document.activeElement === first;
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await new Promise((x) => setTimeout(x, 120));
+        const pos = state.ideEditor && state.ideEditor.getPosition();
+        positioned = hadFocus && !!pos && pos.lineNumber >= 1 && state.ideOpen === rel;
+      }
+      // 保存后自动重新诊断：loading 会再次置位并完成
+      let model = state.ideModels[rel];
+      for (let i = 0; i < 120 && !model; i++) { await new Promise((x) => setTimeout(x, 25)); model = state.ideModels[rel]; }
+      if (!model) return { ok: false, detail: '模型未就绪 open=' + state.ideOpen + ' has=' + !!state.ideModels[rel] };
+      const orig = model.getValue();
+      const prevSched = IDE_INTEL.timer;
+      model.setValue(orig + String.fromCharCode(10, 35, 32, 112, 97, 114, 105, 116, 121, 95, 114, 101, 100, 105, 97, 103, 110, 10));
+      ideSetDirty(rel, true);
+      const saved = await saveIdeFile();
+      let reDiag = false;
+      for (let i = 0; i < 160; i++) {
+        if (IDE_INTEL.loading === true || (IDE_INTEL.items || []).length > 0) reDiag = true;
+        if (reDiag && state.ideDirtyMap[rel] === false) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      // 清理：恢复夹具文件内容并关闭脏标记
+      ideSuppressDirty = true;
+      try { model.setValue(orig); } finally { ideSuppressDirty = false; }
+      let restored = false;
+      try {
+        const rr = await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: orig, force: true });
+        restored = !!(rr && rr.ok);
+      } catch (e) { restored = false; }
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return {
+        ok: rows.length >= 1 && attrsOk && positioned && sawLoading && saved && reDiag && restored,
+        detail: '行=' + rows.length + ' 键盘属性=' + attrsOk + ' Enter定位=' + positioned + ' 加载态=' + sawLoading
+          + ' 自动重诊断=' + reDiag + ' 保存=' + saved + ' 还原=' + restored,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p2.preview_export_single_command', '10 预览、阅读与导出', '单命令「预览并导出 Markdown 为 HTML」打开预览并导出，复用渲染缓存', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('export.md'))};
+      const outRel = rel.replace(/\\.md$/i, '.html');
+      await openIdeFile(rel, { pin: true });
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 25)); }
+      const C = GMIDE.commands;
+      const cmd = C.get('预览并导出 Markdown 为 HTML');
+      const av = cmd ? C.resolve(cmd) : null;
+      const preDbg = 'open=' + state.ideOpen + ' rel=' + rel + ' model=' + !!state.ideModels[rel] + ' cmd=' + !!cmd + ' enabled=' + (av && av.enabled) + ' reason=' + (av && av.reason);
+      let exported = false;
+      let exportErr = '';
+      try { exported = await ideMdPreviewExportHtml(); } catch (e) { exported = false; exportErr = String((e && e.message) || e); }
+      const g = ideGroup();
+      const previewOpen = !!g && !!g.md && g.mdActive === true;
+      let contentOk = false;
+      try {
+        const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: outRel });
+        contentOk = !!(back && back.ok && /Parity Export Title/.test(String(back.text || '')));
+      } catch (e) { contentOk = false; }
+      const body = document.getElementById('ide-md-body');
+      const cacheOk = !!body && body.childElementCount > 0;
+      // 清理：关闭预览与标签，不污染后续性能/a11y 扫描
+      try { if (g && g.md) ideMdCloseTab(g.id); } catch (e) {}
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return {
+        ok: !!cmd && !!av && av.enabled === true && exported === true && previewOpen && contentOk && cacheOk,
+        detail: '命令可用=' + !!(av && av.enabled) + ' 导出=' + exported + '(' + exportErr + ') 预览打开=' + previewOpen
+          + ' 产物匹配=' + contentOk + ' 渲染缓存=' + cacheOk + ' · ' + preDbg,
+      };
+    })()`);
+    return r;
+  });
+
+  await check('p2.keyboard_eight_tasks', 'accessibility', '纯键盘 8 任务可达：树 / 标签 / 命令面板 / 搜索 / 审阅 / 预览 / 终端 / 恢复条', async () => {
+    const r = await ev(`(async () => {
+      const dir = ${esc(DIR)};
+      const codeRel = dir + '/code.js';
+      const noteRel = dir + '/note.md';
+      const out = {};
+      // 1) 树：行焦点 + Enter 打开文件
+      ideSwitchSide('explorer');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const row = Array.from(document.querySelectorAll('#ide-tree .ide-row')).find((x) => x.dataset.path === codeRel);
+      let treeOk = false;
+      if (row) {
+        ideRowFocus(row);
+        row.closest('#ide-tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        for (let i = 0; i < 120; i++) { if (state.ideOpen === codeRel && state.ideModels[codeRel]) break; await new Promise((x) => setTimeout(x, 25)); }
+        treeOk = state.ideOpen === codeRel;
+      }
+      out.tree = treeOk;
+      // 2) 标签：方向键 + Enter 切换
+      await openIdeFile(noteRel, { pin: true });
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === noteRel && state.ideModels[noteRel]) break; await new Promise((x) => setTimeout(x, 20)); }
+      await openIdeFile(codeRel, { pin: true });
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const tabsBox = document.getElementById('ide-tabs');
+      const tabs = Array.from(tabsBox.querySelectorAll('.ide-tab'));
+      const ia = tabs.findIndex((t) => t.dataset.path === codeRel);
+      const ib = tabs.findIndex((t) => t.dataset.path === noteRel);
+      let tabsOk = false;
+      if (ia >= 0 && ib >= 0) {
+        tabs[ia].focus();
+        tabsBox.dispatchEvent(new KeyboardEvent('keydown', { key: ia < ib ? 'ArrowRight' : 'ArrowLeft', bubbles: true }));
+        const moved = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.path === noteRel;
+        tabsBox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await new Promise((x) => setTimeout(x, 80));
+        tabsOk = moved && state.ideOpen === noteRel;
+      }
+      out.tabs = tabsOk;
+      // 3) 命令面板：Ctrl+Shift+P 打开 → Esc 关闭并归还焦点
+      const trig = document.querySelector('#ide-panel .act-btn[data-act="explorer"]');
+      trig.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true, bubbles: true }));
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const cmdBox = document.getElementById('ide-cmd');
+      const cmdInp = document.getElementById('ide-cmd-input');
+      const opened = !!cmdBox && !cmdBox.classList.contains('hidden') && document.activeElement === cmdInp;
+      if (cmdInp) cmdInp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await new Promise((x) => setTimeout(x, 100));
+      out.palette = opened && cmdBox.classList.contains('hidden') && document.activeElement === trig;
+      // 4) 搜索：Ctrl+Shift+F 打开并聚焦输入框
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true, bubbles: true }));
+      await new Promise((x) => setTimeout(x, 80));
+      const searchInp = document.getElementById('ide-search-input');
+      out.search = state.ideSide === 'search' && document.activeElement === searchInp;
+      // 5) 审阅：快捷键在册，审阅内 F7 可分发
+      const rHk = typeof hkDef === 'function' ? hkDef('ide.reviewNext') : null;
+      let reviewOk = !!(rHk && rHk.keys && rHk.keys.length);
+      try {
+        ideReviewClose({ restoreFocus: false });
+        rcOpenSurface('ide');
+        document.body.focus();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F7', code: 'F7', bubbles: true }));
+        reviewOk = reviewOk && RC.open === true;
+        ideReviewClose({ restoreFocus: false });
+      } catch (e) { reviewOk = false; }
+      out.review = reviewOk;
+      // 6) 预览：Markdown 快捷键在册 + Monaco 动作 + 命令可执行；键盘触发预览
+      await openIdeFile(noteRel, { pin: true });
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === noteRel && state.ideModels[noteRel]) break; await new Promise((x) => setTimeout(x, 20)); }
+      const mdHk = typeof hkDef === 'function' ? hkDef('ed.mdPreview') : null;
+      const mdAv = GMIDE.commands.resolve('Markdown 预览');
+      const ed = state.ideEditor;
+      let actionOk = false;
+      try { actionOk = !!(ed && typeof ed.getAction === 'function' && ed.getAction('gm.mdPreview')); } catch (e) { actionOk = false; }
+      if (ed && typeof ed.getDomNode === 'function') {
+        const domNode = ed.getDomNode();
+        const ta = domNode && domNode.querySelector ? domNode.querySelector('textarea') : null;
+        if (ta) {
+          ta.focus();
+          ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+          await new Promise((x) => setTimeout(x, 80));
+        }
+      }
+      const previewShown = !document.getElementById('ide-md').classList.contains('hidden');
+      out.preview = !!(mdHk && mdHk.keys && mdHk.keys.length && mdAv.enabled === true && actionOk);
+      // 恢复预览收起，避免影响后续
+      if (previewShown) { try { ideMdToggle(false); } catch (e) {} }
+      // 7) 终端：Ctrl+反引号 打开/收起（随后回收终端实例）
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: String.fromCharCode(96), code: 'Backquote', ctrlKey: true, bubbles: true }));
+      await new Promise((x) => setTimeout(x, 350));
+      const bottom = document.getElementById('ide-bottom');
+      const termOpen = !!bottom && !bottom.classList.contains('hidden');
+      out.terminal = termOpen;
+      try { for (const st of (ideTerms || []).slice()) ideTermClose(st); } catch (e) {}
+      if (bottom && !bottom.classList.contains('hidden') && window.ideBottom && window.ideBottom.toggle) window.ideBottom.toggle();
+      // 8) 恢复条：按钮可聚焦 + 区域语义
+      const W = GMIDE.workspace;
+      const R = GMIDE.recovery;
+      W.clearDrafts();
+      W.upsertDraft({ rel: codeRel, text: 'KEYBOARD_DRAFT', sid: state.sessions.current, sandbox: (curSession() || {}).sandbox || '', ts: Date.now() });
+      await R.check();
+      const panel = document.getElementById('ide-recovery');
+      const dbtn = panel && panel.querySelector('[data-rr="discard"]');
+      let recoveryOk = !!panel && panel.getAttribute('role') === 'region' && !!dbtn && dbtn.tagName === 'BUTTON';
+      if (dbtn) { dbtn.focus(); recoveryOk = recoveryOk && document.activeElement === dbtn; }
+      W.clearDrafts();
+      R.render();
+      out.recovery = recoveryOk;
+      const keys = Object.keys(out);
+      return {
+        ok: keys.every((k) => out[k] === true),
+        detail: keys.map((k) => k + '=' + out[k]).join(' ') + ' 预览面板=' + previewShown,
+      };
+    })()`);
+    return r;
+  });
+
   try {
     const leftoverTids = await ev(`(() => {
       const tids = (window.__parityTermTids || []).slice();

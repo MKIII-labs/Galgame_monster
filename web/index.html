@@ -780,6 +780,18 @@
       <div class="ide-main">
         <!-- 工作区恢复 / 未保存草稿恢复提示（P5：崩溃或异常退出后出现，非模态） -->
         <div id="ide-recovery" class="ide-recovery hidden" role="region" aria-label="工作区恢复"></div>
+        <!-- 首次使用引导卡：只出现一次，可关闭，之后可在命令面板重新打开 -->
+        <div id="ide-guide" class="ide-guide hidden" role="region" aria-label="首次使用引导">
+          <div class="ide-guide-head">
+            <span class="ide-guide-title">开始使用 IDE</span>
+            <button id="ide-guide-close" class="ico-btn" type="button" title="关闭引导" aria-label="关闭首次使用引导">✕</button>
+          </div>
+          <div id="ide-guide-keys" class="ide-guide-body"></div>
+          <div class="ide-guide-actions">
+            <button id="ide-guide-palette" class="ide-btn primary" type="button">打开命令面板</button>
+            <button id="ide-guide-hud" class="ide-btn" type="button">查看快捷键</button>
+          </div>
+        </div>
         <!-- 左右编辑分组：各自独立标签 / 面包屑 / Monaco；富视图单例会在两个分组之间移动 -->
         <div class="ide-editors" id="ide-editors">
         <div class="ide-pane active" data-pane="left">
@@ -1007,6 +1019,7 @@
             <span id="ide-status-tasks" class="ide-status-tasks hidden" role="status" aria-live="polite"></span>
             <button id="ide-status-problems" class="ide-status-chip hidden" type="button"
                     title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
+            <button id="ide-status-hud" class="ico-btn" type="button" title="快捷键 HUD（?）" aria-label="快捷键 HUD">?</button>
             <span class="ide-zoom-ctl" title="编辑器缩放：Ctrl+Alt+= / -，Ctrl+Alt+0 重置；也可 Ctrl+滚轮">
               <button type="button" data-editor-zoom="-1" aria-label="缩小编辑器字体">−</button>
               <button type="button" id="ide-status-zoom-val" class="ide-zoom-val" title="点击恢复 100%">100%</button>
@@ -4043,7 +4056,7 @@
     <div class="modal-body">
       <input id="hk-search" class="field-input" type="text" placeholder="搜索功能名、生效条件或按键…">
       <div id="hk-groups" class="hk-groups"></div>
-      <p class="hint">改键即时生效，存在本机浏览器里；与同组已有键冲突会被拒绝并提示。顶部可按分组筛选或只看已改；灰显项表示当前模式下不可用。</p>
+      <p class="hint">改键即时生效，存在本机浏览器里；与同组已有键冲突会被拒绝并提示。顶部可按分组筛选或只看已改；灰显项表示当前模式下不可用。审阅术语：保留 = 接受改动，撤销 = 拒绝改动。</p>
     </div>
     <div class="modal-foot">
       <button id="hk-open-doc" class="ghost">完整说明…</button>
@@ -4172,6 +4185,7 @@
 <script defer src="/static/stream/live.js"></script>
 <script defer src="/static/stream/stop.js"></script>
 <script defer src="/static/stream/send.js"></script>
+<script defer src="/static/chat-reach.js"></script>
 <script defer src="/static/stream/stream-core.js"></script>
 <script defer src="/static/stream/recover.js"></script>
 <script defer src="/static/stream/message-ops.js"></script>

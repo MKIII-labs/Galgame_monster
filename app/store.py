@@ -21,7 +21,7 @@ def _read_app_version():
             return v
     except Exception:
         pass
-    return "3.10.0"
+    return "3.11.0"
 
 
 APP_VERSION = _read_app_version()

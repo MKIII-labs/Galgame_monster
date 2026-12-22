@@ -172,6 +172,15 @@ async function main() {
     })()`);
     await evalJs(`(() => { window.__simRun = streamChat({ content: '帮我给肖佳昊出几张数学、物理卷子，检测卷就行' }, null, null, { sid: 's_stream_replay' }); })()`);
     await sleep(300);
+    const placeholderStart = JSON.parse(await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      const p = row && row.querySelector('.answer-placeholder');
+      return JSON.stringify({
+        exists: !!p,
+        visible: !!(p && getComputedStyle(p).display !== 'none' && p.getBoundingClientRect().height > 0),
+        text: p && p.querySelector('.ap-text') ? p.querySelector('.ap-text').textContent : '',
+      });
+    })()`));
     const push = async (ev, wait = 50) => {
       await evalJs(`window.__sim.ctrl.push(${JSON.stringify(ev)})`);
       await sleep(wait);
@@ -183,6 +192,9 @@ async function main() {
       const contents = [...wrap.querySelectorAll(':scope > .content')];
       return JSON.stringify({
         foldCount: folds.length,
+        foldCollapsed: folds[0] ? folds[0].classList.contains('collapsed') : null,
+        headerSummary: folds[0] && folds[0].querySelector('.process-fold-summary') ? folds[0].querySelector('.process-fold-summary').textContent.trim() : '',
+        hasPlaceholder: !!wrap.querySelector('.answer-placeholder'),
         olderFolds: wrap.querySelectorAll(':scope > .process-fold.is-older').length,
         doneFolds: wrap.querySelectorAll(':scope > .process-fold.done').length,
         statuses: folds.map((f) => ((f.querySelector('.process-fold-status') || {}).textContent || '').trim()),
@@ -215,9 +227,25 @@ async function main() {
       revision: 1,
     }, 120);
     const stepCount = 6;
+    let thinkingState = null;
     for (let n = 1; n <= stepCount; n += 1) {
       await push({ type: 'step', n }, 60);
       await push({ type: 'reasoning', text: '思考第 ' + n + ' 步：先看材料再动手。' }, 30);
+      if (n === 1) {
+        await sleep(80);
+        thinkingState = JSON.parse(await evalJs(`(() => {
+          const row = document.querySelector('#chat .msg.ai');
+          const wrap = row.querySelector(':scope > .content-wrap');
+          const fold = wrap.querySelector('.process-fold');
+          const p = wrap.querySelector('.answer-placeholder');
+          return JSON.stringify({
+            placeholderVisible: !!(p && getComputedStyle(p).display !== 'none' && p.getBoundingClientRect().height > 0),
+            placeholderText: p && p.querySelector('.ap-text') ? p.querySelector('.ap-text').textContent : '',
+            foldCollapsed: fold ? fold.classList.contains('collapsed') : null,
+            headerSummary: fold && fold.querySelector('.process-fold-summary') ? fold.querySelector('.process-fold-summary').textContent.trim() : '',
+          });
+        })()`));
+      }
       await push({ type: 'delta', text: '旁白第 ' + n + ' 步：确认格式和进度。' }, 60);
       const tools = n % 2 === 0 ? 2 : 1;
       for (let k = 0; k < tools; k += 1) {
@@ -229,6 +257,68 @@ async function main() {
     await push({ type: 'reasoning', text: '开始收尾。' }, 60);
     await sleep(1200);
     const mid = await inspect();
+    // P0：流式正文始终在过程折叠外；过程筛选 / 折叠不影响正文；过滤横栏只有一个「跳到回答 ↓」
+    const p0Raw = await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      const wrap = row.querySelector(':scope > .content-wrap');
+      const fold = row._flowWrap || wrap.querySelector('.process-fold');
+      const countVisible = () => [...wrap.querySelectorAll(':scope > .content')].filter((n) => {
+        const r = n.getBoundingClientRect();
+        return getComputedStyle(n).display !== 'none' && r.height > 0 && (n.textContent || '').trim();
+      }).length;
+      const before = countVisible();
+      applyRunFilter(fold, 'think'); const afterThink = countVisible();
+      applyRunFilter(fold, 'tool'); const afterTool = countVisible();
+      applyRunFilter(fold, 'error'); const afterError = countVisible();
+      applyRunFilter(fold, 'all'); const afterAll = countVisible();
+      fold.classList.add('collapsed');
+      const afterCollapse = countVisible();
+      fold.classList.remove('collapsed');
+      const jumps = [...fold.querySelectorAll('.run-jump')].map((b) => (b.textContent || '').trim());
+      const label = ((fold.querySelector('.run-filter-label') || {}).textContent || '').trim();
+      const foot = ((fold.querySelector('.run-foot-text') || {}).textContent || '').trim();
+      const inFold = wrap.querySelectorAll('.process-fold .content').length;
+      return JSON.stringify({ before, afterThink, afterTool, afterError, afterAll, afterCollapse, jumps, label, foot, inFold });
+    })()`);
+    const p0 = JSON.parse(String(p0Raw));
+    // P1：手动展开过程后，新步骤不抢滚动位置，只在折叠上提示「有新步骤」
+    const p1Open = JSON.parse(await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      const fold = row._flowWrap;
+      const head = fold.querySelector('.process-fold-head');
+      fold.classList.add('collapsed');
+      head.click();
+      return JSON.stringify({ open: !fold.classList.contains('collapsed'), paused: typeof pauseProcessFollow === 'function' });
+    })()`));
+    await sleep(250);
+    const boxBefore = await evalJs(`(() => { const b = chatBox(); return b ? b.scrollTop : 0; })()`);
+    await push({ type: 'step', n: stepCount + 2 }, 80);
+    await push({ type: 'reasoning', text: '第 8 步新思考：继续检查。' }, 80);
+    await sleep(120);
+    const p1After = JSON.parse(await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      const wrap = row.querySelector(':scope > .content-wrap');
+      const fold = row._flowWrap || wrap.querySelector('.process-fold');
+      const b = chatBox();
+      const badge = fold.querySelector(':scope > .proc-new-steps');
+      return JSON.stringify({
+        badge: badge ? (badge.textContent || '').trim() : '',
+        boxTop: b ? b.scrollTop : 0,
+        open: !fold.classList.contains('collapsed'),
+      });
+    })()`));
+    await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      const fold = row._flowWrap;
+      const badge = fold.querySelector(':scope > .proc-new-steps');
+      if (badge) badge.click();
+      return true;
+    })()`);
+    await sleep(100);
+    const badgeGone = await evalJs(`(() => {
+      const row = document.querySelector('#chat .msg.ai');
+      return !row._flowWrap.querySelector(':scope > .proc-new-steps');
+    })()`);
     // 最后一段正文（随后 finish 声明收尾）应保持正文，不被吞进折叠
     await push({ type: 'delta', text: '最终答案：四份检测卷已经做好，放在资料库目录里。' }, 500);
     await push({ type: 'tool', name: 'finish', args: { summary: '完成' } }, 80);
@@ -236,6 +326,7 @@ async function main() {
     const tail = await inspect();
 
     const narrKept = mid.narrTexts.filter((t) => t.indexOf('旁白第 ') >= 0).length;
+    const visibleNarr = mid.visibleContents.filter((t) => t.indexOf('旁白第 ') >= 0).length;
     const checks = {
       singleFoldMid: mid.foldCount === 1,
       noOlderDoneMid: mid.olderFolds === 0 && mid.doneFolds === 0,
@@ -243,8 +334,25 @@ async function main() {
       titleGoal: mid.titleIsGoal,
       singlePhaseChain: mid.phaseCounts[0] === 3,
       toolCountMid: mid.toolCounts[0] === (stepCount + Math.floor(stepCount / 2)),
-      narrationKept: narrKept === stepCount,
-      noBlankAnswerMid: mid.visibleContents.length === 0,
+      narrationKept: narrKept === 0 && visibleNarr === stepCount,
+      noBlankAnswerMid: mid.visibleContents.length >= stepCount,
+      answerOutsideFold: p0.inFold === 0 && p0.before === mid.visibleContents.length,
+      filtersKeepAnswer: p0.afterThink === p0.before && p0.afterTool === p0.before
+        && p0.afterError === p0.before && p0.afterAll === p0.before,
+      collapseKeepsAnswer: p0.afterCollapse === p0.before,
+      singleJumpToAnswer: p0.jumps.length === 1 && p0.jumps[0] === '跳到回答 ↓',
+      filterLabelScoped: p0.label === '过程筛选',
+      footCountsClear: /工具步骤 9 · 思考 6/.test(p0.foot) && !/共 0 步/.test(p0.foot),
+      defaultCollapsedMid: mid.foldCollapsed === true && thinkingState && thinkingState.foldCollapsed === true,
+      headerActionLive: !!thinkingState.headerSummary || !!mid.headerSummary,
+      placeholderBeforeAnswer: placeholderStart.exists && placeholderStart.visible && /回答将显示在这里/.test(placeholderStart.text)
+        && thinkingState && thinkingState.placeholderVisible === true
+        && /回答将显示在这里/.test(thinkingState.placeholderText)
+        && /第 1 步|正在|思考|处理/.test(thinkingState.placeholderText),
+      placeholderGoneAfterAnswer: mid.hasPlaceholder === false,
+      manualOpenNoScrollSteal: p1Open.open && p1After.open && Math.abs(p1After.boxTop - boxBefore) <= 2,
+      newStepsBadge: /有新步骤/.test(p1After.badge),
+      badgeDismissOnClick: badgeGone === true,
       finalAnswerVisible: tail.visibleContents.some((t) => t.indexOf('最终答案') >= 0),
       finalNotInFold: !tail.narrTexts.some((t) => t.indexOf('最终答案') >= 0),
       stillSingleFold: tail.foldCount === 1,
@@ -254,6 +362,7 @@ async function main() {
     console.log((pass ? '流式单折叠回放：PASS' : '流式单折叠回放：FAIL') + '\n' + JSON.stringify(checks));
     if (!pass) {
       console.log('mid=', JSON.stringify(mid));
+      console.log('p0=', JSON.stringify(p0));
       console.log('tail=', JSON.stringify(tail));
       console.log('errors=', errors);
       process.exitCode = 1;

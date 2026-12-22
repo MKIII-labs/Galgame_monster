@@ -19,7 +19,7 @@ import {
   PreviewTargetError, previewRel, quoteRel, startDevPreview, startPreview, stopPreview,
 } from "../domain/preview.ts";
 import {
-  changedLines, diagnosticsItems, gotoItems, hoverText, lspAvailable, renamePlan, symbolItems,
+  changedLines, diagnosticsItems, gotoItems, hoverText, lspAvailable, renamePlan, session as lspSession, symbolItems,
 } from "../domain/lsp.ts";
 import {
   dropTerminal, getTerminal, startTerminal, TerminalError,
@@ -235,9 +235,16 @@ function lspTarget(h: { req: Request }, g: Guard, body: Dict, extra: Dict = {},)
 }
 route("/api/ide/lsp/status")(async (h) => {
   const body = await h.body();
-  const g = guard(body);
-  if (g instanceof Response) return g;
-  return jsonResponse({ ok: true, available: lspAvailable(), root: g.sandbox }, 200, h.req,);
+  const sid = str(body["session_id"]).trim();
+  let root = "";
+  if (sid) {
+    const g = guard(body);
+    if (g instanceof Response) return g;
+    root = g.sandbox;
+    // IDE 进入/切会话时后台预热语言服务，首个诊断请求不必承担 pyright 启动等待。
+    if (root && lspAvailable()) void lspSession(root).catch(() => { /* 预热失败等真正请求时再提示 */ });
+  }
+  return jsonResponse({ ok: true, available: lspAvailable(), root, warmed: !!root }, 200, h.req,);
 });
 route("/api/ide/lsp/diagnostics")(async (h) => {
   const body = await h.body();

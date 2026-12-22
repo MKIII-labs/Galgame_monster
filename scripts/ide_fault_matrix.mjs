@@ -36,6 +36,8 @@ const SCENARIOS = [
   { id: 'd10.md_error_actions', label: 'Markdown 渲染失败重试' },
   { id: 'p4.tasks_status_cancel_retry', label: '后台任务失败原因/重试/取消' },
   { id: 'p5.draft_backup_and_restore', label: '草稿备份与恢复（不自动写盘）' },
+  { id: 'p5.draft_integrity_version_migration', label: '草稿校验和 / v1→v2 迁移 / 截断标记' },
+  { id: 'p5.recovery_unknown_retry_timing', label: '恢复前读盘异常不写盘 + 失败重试/耗时统计' },
   { id: 'p5.recovery_validation_copy_discard_crash', label: '外部修改/缺失校验 + 副本/丢弃/崩溃回退' },
 ];
 

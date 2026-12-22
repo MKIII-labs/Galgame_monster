@@ -214,14 +214,14 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-21</div>
+    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-22</div>
     <h1>Galgame Monster：把本地 AI 工作台从零搭起来</h1>
     <p class="lead">写给项目发起者的一份完整手册：不需要会写代码，也能看懂系统怎么运转、有哪些模块、按什么顺序开发、每一步做到什么程度算合格，并把整个项目复刻出来。</p>
     <ul class="hero-meta">
       <li>适用平台：Windows 桌面</li>
       <li>数据位置：只在本机</li>
       <li>模型接口：由使用者自己提供</li>
-      <li>说明书基线：版本 3.10.0</li>
+      <li>说明书基线：版本 3.11.0</li>
     </ul>
     <div class="hero-actions">
       <a class="btn primary" href="#roadmap">查看复刻路线图</a>
@@ -938,6 +938,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
                 <li><strong>做执行计划：</strong>多步骤任务先生成计划卡并按步骤推进，显示步骤进度；做不了的步骤标“卡住”，不阻塞后续；第一份计划默认先挂起等用户批准，可批准、提意见或逐条改步骤。</li>
                 <li><strong>做验收复核：</strong>收尾前另起独立复核，检查交付是否满足验收项；不通过就把问题打回返工；能力浮层可关闭计划和验收，关闭后直接收尾。</li>
                 <li><strong>做提问卡与自主策略：</strong>缺关键信息或需要拍板时弹提问卡，而不是正文里反问；策略分“一律问我 / 智能（只问不可逆与缺信息）/ 自动（可逆自决）”；即使自动也不执行删除、覆盖、发布、付款、改凭据这类不可逆操作。</li>
+                <li><strong>做输出分层（P0–P2）：</strong>正文始终留在过程折叠外并可独立复制；过程折叠默认收起、只装思考与工具，筛选（思考 / 工具 / 异常）与折叠不影响正文；用户手动展开后新步骤只提示“有新步骤”不抢滚动；首次正文前显示回答占位与当前动作；服务端角色规则 v7 保证阶段性回答不会因后续工具被降级，流式收尾原地保留正文容器；旁白收成紧凑两行摘要，移动端过程抽屉改为非模态；回答触达指标（点击 / 滚动 / 展开次数）与契约回放纳入回归。</li>
                 <li><strong>做自动续跑与手动继续：</strong>自动续跑只有「关 / 自动继续」两档，普通对话最多 2 次、Agent 默认最多 3 次（上限可在配置调整）；断网、余额不足、手动暂停或程序重启后，都可在输入框输入 <code>/continue</code> 回车，等同于用户发一条 <code>Continue</code> 消息接着做。</li>
                 <li><strong>做执行限制：</strong>单轮最多调用轮次可设上限或不限；同一工具同参数连续多次重复调用会被拦截；只读调用可并行，写与命令保持串行；单条工具结果过长会截断并保留头尾，旧结果折叠但可回看全文。</li>
                 <li><strong>做规则文件与预设：</strong>支持项目规则与全局规则，按路径、命令、工具名设置允许 / 询问 / 禁止，优先级为禁止高于询问高于允许；提供「标准开发 / 谨慎 / 只读审查 / 清空」预设；审批时「始终允许」只把最窄规则写进项目规则文件；持久终端（shell）、浏览器 / 桌面操作，以及安装 / 联网 / 高危 Git 命令不支持始终允许。</li>
@@ -979,7 +980,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
             <section class="steps">
               <h4>具体操作</h4>
               <ol>
-                <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树（<code>ide-tree.js</code>）按目录懒加载、watcher 增量刷新、完整键盘与菜单键、多选 / 拖拽 / 失败重试；搜索替换（<code>ide-search.js</code>）支持沙箱 / 当前文件范围、include / exclude、SSE 进度取消与单次可撤销替换；标签与分屏（<code>ide-tabs.js</code>）支持预览固定、跨分组拖拽、窄屏合并；侧栏与底部面板由 PanelHost（<code>ide-panels.js</code>）统一注册；工作区快照 v1（<code>ide-workspace.js</code>）统一保存布局 / 标签 / 预览并迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单与 MRU；P4 再加入乐观打开骨架与失败重试占位、AI 补全可取消 / 无模型设置入口、内联改写草稿 diff 与撤销、统一后台任务状态栏（<code>ide-tasks.js</code>：构建 / 编译 / 导出 / 调试 / 翻译）；P5 加入未保存草稿自动备份 / 崩溃恢复提示（恢复草稿 / 另存副本 / 丢弃 / 恢复上次工作区 / 默认布局）、审阅队列快照恢复、命中去重与减弱动效跟随；P6 把 IDE 预算 / 复杂度 / 计数器 / 静态验收作为棘轮门禁接入 CI（<code>scripts/check_ide_ci.mjs</code>），并如实记录行数 / IDE-CI / 主观测评等历史硬门未达成项。</li>
+                <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树（<code>ide-tree.js</code>）按目录懒加载、watcher 增量刷新、完整键盘与菜单键、多选 / 拖拽 / 失败重试；搜索替换（<code>ide-search.js</code>）支持沙箱 / 当前文件范围、include / exclude、SSE 进度取消与单次可撤销替换；标签与分屏（<code>ide-tabs.js</code>）支持预览固定、跨分组拖拽、窄屏合并；侧栏与底部面板由 PanelHost（<code>ide-panels.js</code>）统一注册；工作区快照 v1（<code>ide-workspace.js</code>）统一保存布局 / 标签 / 预览并迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单与 MRU；P4 再加入乐观打开骨架与失败重试占位、AI 补全可取消 / 无模型设置入口、内联改写草稿 diff 与撤销、统一后台任务状态栏（<code>ide-tasks.js</code>：构建 / 编译 / 导出 / 调试 / 翻译）；P5 加入未保存草稿自动备份 / 崩溃恢复提示（恢复草稿 / 另存副本 / 丢弃 / 恢复上次工作区 / 默认布局）、审阅队列快照恢复、命中去重与减弱动效跟随；P6 把 IDE 预算 / 复杂度 / 计数器 / 静态验收作为棘轮门禁接入 CI（<code>scripts/check_ide_ci.mjs</code>），并如实记录行数 / IDE-CI / 主观测评等历史硬门未达成项；Phase 2 体验优化（命令分组、引导卡、快捷键 HUD、焦点归还矩阵、草稿校验和与恢复统计、LSP 预热）与 Phase 3（调试会话 / 构建链真实回放、隔离 Electron 桌面实机 n=30 与真实 WebContentsView 复核）同步完成。</li>
                 <li><strong>做文件冲突保护：</strong>关闭未保存文件先问；磁盘文件被外部修改后保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列出影响文件，不强行覆盖正在编辑的内容。</li>
                 <li><strong>做编码与终端：</strong>打开自动识别 UTF-8 与 GBK，保存按原编码写回；底部终端在沙箱目录运行；可一键用本机 VS Code 打开同一目录；页面可在内置预览打开。</li>
                 <li><strong>做代码工具：</strong>可选类型检查与符号跳转服务；AI Tab 补全必须配置轻量模型才触发，输入停顿后显示灰色建议，按 Tab 接受、Esc 关闭；Git 提交权限独立于写入审批（不开放 / 每次确认 / 完全自动）。</li>
@@ -1633,7 +1634,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
     <footer>
       <div class="foot-inner">
-        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-21，对应版本 3.10.0。</p>
+        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-22，对应版本 3.11.0。</p>
         <p>使用建议：先读全局蓝图与路线图，再按 00–15 逐阶段推进；遇到说法冲突，以实际运行结果和当前功能为准，并顺手修正文档。需要打印时可直接使用浏览器打印功能。</p>
       </div>
     </footer>

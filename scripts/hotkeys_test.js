@@ -200,6 +200,21 @@ eq('注册表: 各作用域内部默认键不冲突',
     return bad;
   })(), []);
 
+/* 跨作用域冲突扫描：默认键允许靠焦点/作用域分流，但必须是评审过的已知组合；
+   新增或改动导致新的跨作用域同键时会在这里失败，提醒同步说明页与命令面板键位提示。 */
+eq('注册表: 跨作用域默认同键仅为已知分流（新增冲突需评审）', (() => {
+  const byKey = {};
+  HK_DEFS.forEach((d) => (d.keys || []).forEach((k) => {
+    const scopes = byKey[k] || (byKey[k] = new Set());
+    scopes.add(d.scope);
+    byKey[k] = scopes;
+  }));
+  return Object.keys(byKey).filter((k) => byKey[k].size > 1).sort();
+})(), [
+  'Ctrl+Enter', 'Ctrl+KeyF', 'Ctrl+KeyI', 'Ctrl+Shift+Enter', 'Ctrl+Shift+KeyV', 'Ctrl+Slash',
+  'Meta+Enter', 'Meta+KeyF', 'Meta+Slash',
+]);
+
 /* 注册表包装函数能跑通（它们只是把 localStorage 的覆盖项喂给纯逻辑） */
 eq('hkKeysOf: 无覆盖时返回默认键', reg.hkKeysOf('ed.undo'), ['Ctrl+KeyZ', 'Meta+KeyZ']);
 eq('hkHit: 在 editor 作用域命中 Ctrl+Shift+Z',
