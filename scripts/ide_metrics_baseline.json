@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "phase": "P0",
+  "source": "ide-ux-optimization-plan §1.2 六维模型 / §2.4 8 个标准任务 / §7 验收闸门",
+  "notes": [
+    "维度权重与目标摩擦比来自方案，锁定不下调；P0 只校准原始基线。",
+    "8 个任务的步数/时间是方案阶段的 KLM 初始草表（不是实测结论），待后续 n≥8 对照计时校准。",
+    "KLM 草表算子取 M=1.35s、P=1.1s、K=0.20s、H=0.40s、R=响应等待（不可控，不计入固定时间）。"
+  ],
+  "formula": {
+    "friction": "f_i = m_i / m_i^0（基线=1.00）",
+    "total": "F = Σ(w_i · f_i)",
+    "ide_ci": "IDE-CI = 100 × (1 / F)",
+    "target": { "F": 0.25, "IDE-CI": 400 }
+  },
+  "dimensions": [
+    {
+      "id": "R",
+      "name": "反馈与响应",
+      "weight": 0.25,
+      "targetFriction": 0.25,
+      "metric": "关键路径 p95 相对 P0 基线的平均摩擦比（performance marks）",
+      "components": [
+        "key_to_frame_ms",
+        "open_skeleton_ms",
+        "open_editable_ms",
+        "tab_switch_ms",
+        "palette_open_ms",
+        "palette_filter_ms",
+        "preview_first_frame_ms"
+      ],
+      "absoluteGate": {
+        "key_to_frame_ms": 50,
+        "open_skeleton_ms": 50,
+        "open_editable_ms": 200,
+        "tab_switch_ms": 80,
+        "palette_open_ms": 80
+      },
+      "automation": "scripts/ide_parity.mjs（perf.metrics）"
+    },
+    {
+      "id": "E",
+      "name": "任务效率",
+      "weight": 0.2,
+      "targetFriction": 0.35,
+      "metric": "8 个标准任务回放耗时相对 P0 基线的平均摩擦比；未回放任务不参与（保守记 1.00）",
+      "absoluteGate": "8 任务加权 KLM 摩擦 ≤ 0.35 基线；每个 P0 动作有命令面板入口与键盘路径",
+      "automation": "scripts/ide_parity.mjs（tasks）+ 人工 n≥8 计时校准（待做）"
+    },
+    {
+      "id": "C",
+      "name": "认知负荷",
+      "weight": 0.15,
+      "targetFriction": 0.35,
+      "metric": "NASA-TLX 总分 / 上下文切换次数 / 操作错误与重复输入 / 帮助求助率",
+      "absoluteGate": "NASA-TLX 总分 ≤ 60% 基线；任务无帮助成功率 ≥ 95%；非必要模态 ≤ 1 次/任务",
+      "automation": "未接入（P0 无主观量表数据，按 1.00 计入，不虚报改善）"
+    },
+    {
+      "id": "K",
+      "name": "一致与可预期",
+      "weight": 0.15,
+      "targetFriction": 0.22,
+      "metric": "工作区恢复成功率 / 焦点归还成功率 / 快捷键冲突数 / 撤销与冲突处理正确率 / 文案一致率",
+      "absoluteGate": "恢复 ≥99%；焦点归还 100%；未保存/冲突三选一 100%；快捷键冲突 0",
+      "automation": "部分由 parity（冲突/未保存/审阅撤销/命令面板焦点）与 check_ide_ux 覆盖；恢复成功率待 P3/P5 快照 v1"
+    },
+    {
+      "id": "S",
+      "name": "稳定与可恢复",
+      "weight": 0.1,
+      "targetFriction": 0.05,
+      "metric": "丢失编辑与数据事件数 / 操作失败率 / 异常后恢复提示覆盖率 / 崩溃重开恢复耗时",
+      "absoluteGate": "丢失编辑 0；未保存拦截 100%；崩溃后恢复提示 100%；异常恢复不丢草稿",
+      "automation": "未接入（P0 仅做未保存关闭拦截回归；崩溃/草稿故障注入在 P5）"
+    },
+    {
+      "id": "A",
+      "name": "无障碍与包容",
+      "weight": 0.15,
+      "targetFriction": 0.18,
+      "metric": "可见控件可访问性缺陷数（缺名称 + 命中区 <24×24）相对 P0 基线的摩擦比 + 对比度令牌检查",
+      "absoluteGate": "对比度 AA 100%；纯键盘 8 任务 100%；焦点可见 100%；关键控件 ARIA 100%；减弱动效生效；命中区 ≥24×24",
+      "automation": "scripts/ide_parity.mjs（a11y 扫描）+ scripts/check_ui_tokens.mjs（对比度令牌）"
+    }
+  ],
+  "gates": {
+    "target": { "F": 0.25, "IDE_CI": 400, "linesTarget": 4780, "linesHard": 4821 },
+    "phase": {
+      "m2": { "linesMax": 8300, "IDE_CI": 180 },
+      "m3": { "linesMax": 6700, "IDE_CI": 290 },
+      "m4": { "linesMax": 5200, "IDE_CI": 360 },
+      "m5": { "linesMax": 4821, "IDE_CI": 400 }
+    }
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "name": "打开文件 → 定位符号 → 编辑 → 保存",
+      "baseline": { "steps": 8, "time_s": 12.0 },
+      "target": { "steps": 4, "time_s": 4.3 },
+      "targetFriction": 0.36,
+      "klmDraft": { "M": 4, "P": 3, "K": 14, "H": 1, "R": 0, "computedTime_s": 11.9 },
+      "lever": "快速打开 + 最近优先 + 命令中心 + 状态可见",
+      "parityTaskId": 1
+    },
+    {
+      "id": 2,
+      "name": "全仓搜索 → 预览替换 → 撤销检查",
+      "baseline": { "steps": 10, "time_s": 15.0 },
+      "target": { "steps": 4, "time_s": 5.7 },
+      "targetFriction": 0.38,
+      "klmDraft": { "M": 5, "P": 3, "K": 20, "H": 2, "R": 0, "computedTime_s": 14.85 },
+      "lever": "统一搜索面板 + 替换预览 + 一步撤销",
+      "parityTaskId": 2
+    },
+    {
+      "id": 3,
+      "name": "诊断 → 跳转 → 修复 → 验证",
+      "baseline": { "steps": 9, "time_s": 13.0 },
+      "target": { "steps": 4, "time_s": 4.4 },
+      "targetFriction": 0.34,
+      "klmDraft": { "M": 4, "P": 4, "K": 12, "H": 1, "R": 0, "computedTime_s": 12.6 },
+      "lever": "Problems 一键跳转 + 内联诊断 + 意图式命令",
+      "parityTaskId": 3
+    },
+    {
+      "id": 4,
+      "name": "AI 补全触发 → 接受或拒绝",
+      "baseline": { "steps": 2, "time_s": null },
+      "target": { "steps": 2, "time_s": null },
+      "targetFriction": 0.28,
+      "klmDraft": { "M": 1, "P": 1, "K": 1, "H": 0, "R": "variable", "computedTime_s": null },
+      "lever": "预取 + 请求取消 + Esc 即时生效 + 不进入按键同步路径",
+      "parityTaskId": 4,
+      "note": "基线等待模型响应时间不可控；目标为非阻塞即时，KLM 只记固定操作 2.65s + R"
+    },
+    {
+      "id": 5,
+      "name": "AI 变更审阅 → 逐段接受/拒绝 → 撤销",
+      "baseline": { "steps": 12, "time_s": 22.0 },
+      "target": { "steps": 6, "time_s": 7.9 },
+      "targetFriction": 0.36,
+      "klmDraft": { "M": 7, "P": 8, "K": 15, "H": 2, "R": 0, "computedTime_s": 22.05 },
+      "lever": "统一 ReviewCenter + hunk 快捷键 + 事务撤销",
+      "parityTaskId": 5
+    },
+    {
+      "id": 6,
+      "name": "Git 暂存 → diff 审阅 → AI 提交信息 → 提交",
+      "baseline": { "steps": 12, "time_s": 20.0 },
+      "target": { "steps": 6, "time_s": 7.6 },
+      "targetFriction": 0.38,
+      "klmDraft": { "M": 6, "P": 7, "K": 16, "H": 2, "R": 0, "computedTime_s": 19.8 },
+      "lever": "统一 Git/Review 面板 + diff 导航 + 单入口命令",
+      "parityTaskId": 6
+    },
+    {
+      "id": 7,
+      "name": "分屏预览（Markdown / 网页）→ 导出",
+      "baseline": { "steps": 9, "time_s": 14.0 },
+      "target": { "steps": 4, "time_s": 4.8 },
+      "targetFriction": 0.34,
+      "klmDraft": { "M": 4, "P": 5, "K": 13, "H": 1, "R": 0, "computedTime_s": 13.9 },
+      "lever": "视图/标签统一 + 上下文预览按钮 + 后台任务进度",
+      "parityTaskId": 7
+    },
+    {
+      "id": 8,
+      "name": "终端新建 / 切换 / 中断 / 恢复",
+      "baseline": { "steps": 6, "time_s": 8.0 },
+      "target": { "steps": 3, "time_s": 2.5 },
+      "targetFriction": 0.31,
+      "klmDraft": { "M": 3, "P": 2, "K": 8, "H": 1, "R": 0, "computedTime_s": 8.25 },
+      "lever": "PanelHost 持久会话 + 状态栏任务 + 快捷键直达",
+      "parityTaskId": 8
+    }
+  ]
+}

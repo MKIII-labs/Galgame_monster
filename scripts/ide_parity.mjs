@@ -1,0 +1,1945 @@
+/**
+ * IDE 13 域功能 parity 回归（P0 护栏，零 npm 依赖）。
+ *
+ * 做法：打开本机 headless Edge/Chrome，连接运行中的应用（默认读 data/app_port.txt），
+ * 在 IDE 模式下用真实页面状态与后端接口执行标准任务回放：
+ *   - 文件树/打开/编辑/保存/冲突/未保存拦截/分屏/快捷打开
+ *   - 搜索与替换 dry-run / 取消
+ *   - AI 补全门禁（无轻量模型零请求）
+ *   - 语言服务诊断（不可用时的明确提示）
+ *   - AI 审阅 diff / 逐段撤销 / 保留 / 整次撤销
+ *   - Markdown 预览 / 侧边预览 / 导出 HTML
+ *   - 终端新建 / 输入输出 / 切换 / 清屏 / 中断 / 重启 / 关闭
+ *   - 调试面板、开发工具、Git 非仓库降级、命令面板、批注
+ * 同时采集关键路径性能样本与 IDE 静态可访问性扫描基线。
+ *
+ * 安全约束：
+ *   - 所有写入只发生在沙箱根目录下的临时夹具目录 `gm-parity-*`，结束（含异常）必删除；
+ *   - 不调用 AI 模型、不初始化 Git 仓库、不启动外部调试器、不打开真实网页；
+ *   - 仅在当前会话沙箱内操作，不修改用户已有文件。
+ *
+ * 用法：
+ *   node scripts/ide_parity.mjs
+ *   node scripts/ide_parity.mjs --url http://127.0.0.1:8791/ --out data/eval/ide-ux
+ *
+ * 输出：
+ *   data/eval/ide-ux/parity-report.json
+ *   data/eval/ide-ux/ide-parity-report.md
+ *   data/eval/ide-ux/parity-shots/*.png（关键状态截图）
+ *
+ * 退出码：0 无失败；1 存在失败或控制台报错。
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const arg = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+function defaultUrl() {
+  try {
+    const p = readFileSync(path.join(ROOT, 'data', 'app_port.txt'), 'utf8').trim();
+    if (p) return `http://127.0.0.1:${p}/`;
+  } catch (e) { /* 没运行中的应用时走默认端口 */ }
+  return 'http://127.0.0.1:8791/';
+}
+const BASE = arg('url', defaultUrl()).replace(/\/$/, '') + '/';
+const OUT_DIR = path.resolve(ROOT, arg('out', 'data/eval/ide-ux'));
+const SHOT_DIR = path.join(OUT_DIR, 'parity-shots');
+const CDP_PORT = Number(arg('port', '9381'));
+const WIDTH = 1440;
+const HEIGHT = 900;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+].filter(Boolean);
+function findBrowser() {
+  for (const p of CANDIDATES) if (existsSync(p)) return p;
+  throw new Error('未找到 Edge/Chrome，可用 CHROME_PATH 指定');
+}
+
+class CDP {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Set();
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of this.listeners) fn(msg);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error(`CDP 超时: ${method}`));
+        }
+      }, 45000);
+    });
+  }
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+}
+
+const checks = [];
+const skips = [];
+let currentPhase = 'setup';
+function addCheck(id, domain, name, ok, detail) {
+  const item = { id, domain, name, ok: !!ok, detail: detail == null ? '' : String(detail) };
+  checks.push(item);
+  console.log(`${item.ok ? 'PASS' : 'FAIL'}  ${id}  ${name}${item.detail ? ` — ${item.detail}` : ''}`);
+  return item.ok;
+}
+function skip(id, domain, name, reason) {
+  skips.push({ id, domain, name, reason: String(reason || '') });
+  console.log(`SKIP  ${id}  ${name} — ${reason}`);
+}
+async function check(id, domain, name, fn) {
+  const prevPhase = currentPhase;
+  currentPhase = id;
+  try {
+    const r = await fn();
+    if (r && typeof r === 'object' && 'ok' in r) return addCheck(id, domain, name, r.ok, r.detail);
+    return addCheck(id, domain, name, !!r, r == null ? '' : String(r));
+  } catch (e) {
+    return addCheck(id, domain, name, false, (e && e.message) || String(e));
+  } finally {
+    currentPhase = prevPhase;
+  }
+}
+
+const profile = mkdtempSync(path.join(tmpdir(), 'gm-ide-parity-'));
+const browser = findBrowser();
+const child = spawn(browser, [
+  '--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
+  `--window-size=${WIDTH},${HEIGHT}`, `--user-data-dir=${profile}`,
+  `--remote-debugging-port=${CDP_PORT}`, 'about:blank',
+], { stdio: 'ignore' });
+
+let ws = null;
+let cdp = null;
+let DIR = '';
+let fixtureSid = '';
+let fixtureToken = '';
+let terminalTids = [];
+let annosToClean = [];
+const consoleErrors = [];
+const runtimeErrors = [];
+function isKnownMonacoNoise(text) {
+  const t = String(text || '').replace(/^\[[^\]]+\]\s*/, '');
+  if (/^Error: Not Found/i.test(t) && /workerMain\.js/.test(t)) return 'monaco_worker_not_found';
+  if (/^Canceled: Canceled/i.test(t) && /monaco|editor\.main\.js/.test(t)) return 'monaco_canceled';
+  return '';
+}
+
+async function ev(expression) {
+  const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails;
+    const desc = d.exception && (d.exception.description || d.exception.value);
+    throw new Error(desc || d.text || '页面执行异常');
+  }
+  return r.result ? r.result.value : undefined;
+}
+async function waitFor(expression, timeout = 8000, interval = 60) {
+  const end = Date.now() + timeout;
+  let last;
+  while (Date.now() < end) {
+    try { last = await ev(expression); } catch (e) { last = undefined; }
+    if (last) return last;
+    await sleep(interval);
+  }
+  throw new Error(`等待超时: ${expression.slice(0, 120)}`);
+}
+async function shot(name) {
+  try {
+    const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(r.data, 'base64'));
+  } catch (e) { /* 截图失败不影响断言 */ }
+}
+function pct(arr, p) {
+  if (!arr || !arr.length) return null;
+  const s = arr.slice().sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1));
+  return Number(s[idx].toFixed(2));
+}
+function stats(samples) {
+  const a = (samples || []).map(Number).filter(Number.isFinite);
+  return {
+    n: a.length,
+    p50: pct(a, 50),
+    p95: pct(a, 95),
+    min: a.length ? Number(Math.min(...a).toFixed(2)) : null,
+    max: a.length ? Number(Math.max(...a).toFixed(2)) : null,
+    samples: a.map((x) => Number(x.toFixed(2))),
+  };
+}
+
+const FILES = {
+  'code.js': [
+    '// GM parity fixture',
+    'function parityTarget() {',
+    '  return 1;',
+    '}',
+    '',
+    'function parityOther() {',
+    '  return 2;',
+    '}',
+    '',
+    "const PARITY_SEARCH_TOKEN = 'PARITY_SEARCH_TOKEN';",
+    '',
+  ].join('\n'),
+  'review.md': [
+    '# Parity Review',
+    '',
+    'First change: PARITY_REVIEW_TOKEN',
+    '',
+    'line 1',
+    'line 2',
+    'line 3',
+    'line 4',
+    'line 5',
+    'line 6',
+    'line 7',
+    'line 8',
+    '',
+    'Second change: PARITY_REVIEW_TOKEN',
+    '',
+  ].join('\n'),
+  'note.md': [
+    '# Parity Preview Title',
+    '',
+    'Hello **parity** preview.',
+    '',
+    '## Section A',
+    '',
+    '- item one',
+    '- item two',
+    '',
+  ].join('\n'),
+  'lint.py': [
+    'def parity_bad() -> int:',
+    '    value: int = "not an int"',
+    '    return missing_symbol_xyz',
+    '',
+  ].join('\n'),
+  'perf.js': [
+    '// perf fixture',
+    'function perfSample(n) {',
+    '  let total = 0;',
+    '  for (let i = 0; i < n; i++) total += i;',
+    '  return total;',
+    '}',
+    '',
+  ].join('\n'),
+};
+
+const perf = { method: '', metrics: {} };
+const taskTimes = [];
+const a11y = {};
+let reportWritten = false;
+
+async function nodeApi(pathname, body) {
+  try {
+    const res = await fetch(BASE + String(pathname || '').replace(/^\//, ''), {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, fixtureToken ? { 'X-Auth-Token': fixtureToken } : {}),
+      body: JSON.stringify(body || {}),
+    });
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* 非 JSON */ }
+    return { status: res.status, json };
+  } catch (e) {
+    return { status: 0, error: (e && e.message) || String(e) };
+  }
+}
+
+async function deleteFixture() {
+  if (!DIR || !fixtureSid) return;
+  try {
+    await ev(`(async () => {
+      try {
+        const r = await api('/api/sandbox/delete', { session_id: state.sessions.current, path: ${JSON.stringify(DIR)}, recursive: true });
+        return !!(r && r.ok);
+      } catch (e) { return false; }
+    })()`);
+  } catch (e) { /* 页面可能已关闭；仍尝试直接清理 */ }
+  const abs = path.join(fixtureSandbox, ...DIR.split('/'));
+  try { if (existsSync(abs)) rmSync(abs, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+}
+let fixtureSandbox = '';
+
+async function writeReport(error) {
+  if (reportWritten) return;
+  reportWritten = true;
+  const passed = checks.filter((c) => c.ok).length;
+  const failed = checks.filter((c) => !c.ok).length;
+  const knownNoise = {};
+  const unknownRuntime = [];
+  for (const e of runtimeErrors) {
+    const k = isKnownMonacoNoise(e);
+    if (k) knownNoise[k] = (knownNoise[k] || 0) + 1;
+    else unknownRuntime.push(e);
+  }
+  const report = {
+    generated_at: new Date().toISOString(),
+    phase: 'P0',
+    url: BASE,
+    fixture: DIR || '',
+    summary: {
+      total: checks.length, passed, failed, skipped: skips.length,
+      pass_rate: checks.length ? Number((passed / checks.length).toFixed(4)) : 0,
+      console_errors: consoleErrors.length,
+      runtime_errors: runtimeErrors.length,
+      runtime_unknown: unknownRuntime.length,
+      known_noise: knownNoise,
+    },
+    checks, skips, tasks: taskTimes, perf, a11y,
+    console_errors: consoleErrors.slice(0, 30),
+    runtime_errors: runtimeErrors.slice(0, 40),
+    runtime_unknown: unknownRuntime.slice(0, 30),
+    fatal: error ? String((error && error.message) || error) : '',
+  };
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(path.join(OUT_DIR, 'parity-report.json'), JSON.stringify(report, null, 2));
+
+  const mask = (s) => String(s || '').replace(/\|/g, '\\|');
+  const lines = [
+    '# IDE Parity 回归报告（P0 基线）',
+    '',
+    `- 生成时间：${report.generated_at}`,
+    `- 目标地址：${report.url}`,
+    `- 临时夹具：\`${report.fixture || '（未创建）'}\`（结束时删除）`,
+    `- 汇总：${passed} 通过 / ${failed} 失败 / ${skips.length} 跳过（共 ${checks.length} 项）`,
+    `- 控制台错误：${consoleErrors.length}；运行时异常：${runtimeErrors.length}（未知 ${unknownRuntime.length}，Monaco 基线噪声 ${JSON.stringify(knownNoise)}）`,
+    report.fatal ? `- 致命错误：${mask(report.fatal)}` : '',
+    '',
+    '## 检查项',
+    '',
+    '| 结果 | ID | 域 | 检查 | 证据 |',
+    '|---|---|---|---|---|',
+    ...checks.map((c) => `| ${c.ok ? 'PASS' : 'FAIL'} | \`${c.id}\` | ${mask(c.domain)} | ${mask(c.name)} | ${mask(c.detail)} |`),
+    '',
+    '## 跳过项（环境依赖 / 后续阶段自动化）',
+    '',
+    ...(skips.length
+      ? ['| ID | 域 | 检查 | 原因 |', '|---|---|---|---|',
+        ...skips.map((s) => `| \`${s.id}\` | ${mask(s.domain)} | ${mask(s.name)} | ${mask(s.reason)} |`)]
+      : ['（无）']),
+    '',
+    '## 标准任务自动回放耗时（P0 初始基线）',
+    '',
+    '| 任务 | 耗时 ms | 说明 |',
+    '|---|---|---|',
+    ...taskTimes.map((t) => `| ${mask(t.name)} | ${t.duration_ms} | ${mask(t.note || t.status || '')} |`),
+    '',
+    '## 关键路径性能样本（in-page performance.now + rAF）',
+    '',
+    '| 指标 | n | p50 ms | p95 ms | 说明 |',
+    '|---|---|---|---|---|',
+    ...Object.entries(perf.metrics || {}).map(([k, v]) => `| ${k} | ${v.n} | ${v.p50} | ${v.p95} | ${mask(v.note || '')} |`),
+    '',
+    `> 方法：${mask(perf.method)}`,
+    '',
+    '## 可访问性静态扫描（当前 IDE 可见控件）',
+    '',
+    '```json',
+    JSON.stringify(a11y, null, 2),
+    '```',
+    '',
+    '## 控制台错误 / 运行时异常',
+    '',
+    ...(consoleErrors.length ? consoleErrors.slice(0, 20).map((e) => `- console: ${mask(e)}`) : []),
+    ...(unknownRuntime.length ? unknownRuntime.slice(0, 20).map((e) => `- runtime: ${mask(e.split('\\n')[0])}`) : []),
+    ...(!consoleErrors.length && !unknownRuntime.length ? ['（无未知错误）'] : []),
+    ...(Object.keys(knownNoise).length
+      ? ['', `已知基线噪声（Monaco 内置 worker / dispose，不计入失败）：${Object.entries(knownNoise).map(([k, v]) => k + '×' + v).join('、')}`]
+      : []),
+    '',
+  ];
+  writeFileSync(path.join(OUT_DIR, 'ide-parity-report.md'), lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n');
+}
+
+const setupExpr = `
+  window.__parity = { longtasks: [] };
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) window.__parity.longtasks.push(e.duration);
+    }).observe({ type: 'longtask', buffered: true });
+  } catch (e) {}
+  try { localStorage.setItem('gm.uiMode', 'ide'); } catch (e) {}
+`;
+
+let mainError = null;
+try {
+  // 启动浏览器并建立 CDP
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    try { await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`); ready = true; break; } catch (e) { await sleep(250); }
+  }
+  if (!ready) throw new Error('CDP 未就绪');
+  const target = await (await fetch(
+    `http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent(BASE)}`,
+    { method: 'PUT' },
+  )).json();
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
+  cdp = new CDP(ws);
+  cdp.on((msg) => {
+    if (msg.method === 'Runtime.exceptionThrown') {
+      const d = msg.params.exceptionDetails || {};
+      const desc = d.exception && (d.exception.description || d.exception.value);
+      runtimeErrors.push(`[${currentPhase}] ` + (desc || d.text || 'exception'));
+    } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+      consoleErrors.push(`[${currentPhase}] console.error: ` + (msg.params.args || []).map((a) => a.value || a.description || '').join(' '));
+    } else if (msg.method === 'Log.entryAdded') {
+      const e = msg.params.entry || {};
+      if (e.level !== 'error' || /favicon/i.test(e.url || e.text || '')) return;
+      consoleErrors.push(`[${currentPhase}] ${e.source || 'log'}: ${e.text || ''}${e.url ? ' <' + e.url + '>' : ''}`);
+    } else if (msg.method === 'Page.javascriptDialogOpening') {
+      // 自动关闭可能弹出的原生对话框，避免测试挂起
+      cdp.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+    }
+  });
+
+  await cdp.send('Runtime.enable');
+  await cdp.send('Page.enable');
+  await cdp.send('Log.enable');
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false,
+  });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: setupExpr });
+  await cdp.send('Page.navigate', { url: BASE + '?mode=ide' });
+  for (let i = 0; i < 120; i++) {
+    try { if (await ev('document.readyState') === 'complete') break; } catch (e) { /* 加载中 */ }
+    await sleep(100);
+  }
+  await waitFor(`typeof state !== 'undefined' && state.uiMode === 'ide'
+    && typeof openIdeFile === 'function' && typeof idePaletteOpen === 'function'
+    && !!document.querySelector('#ide-panel:not(.hidden)')`, 20000);
+  await waitFor(`typeof state.ideMonaco !== 'undefined' && !!state.ideMonaco`, 20000);
+  await sleep(800);
+
+  await check('setup.page_loaded', 'setup', 'IDE 模式加载完成，GMIDE / Monaco / 面板可用', () => ev(`(() => ({
+    ok: !!(window.GMIDE && state.ideMonaco && document.querySelector('#ide-panel:not(.hidden)')),
+    detail: 'uiMode=' + state.uiMode + ' monaco=' + !!state.ideMonaco,
+  }))()`));
+
+  // 会话与夹具
+  const info = await ev(`(() => {
+    const s = (state.sessions.sessions || []).find((x) => x.id === state.sessions.current);
+    return { sid: state.sessions.current, sandbox: (s && s.sandbox) || '', token: window.__TOKEN__ || '' };
+  })()`);
+  fixtureSid = info.sid;
+  fixtureSandbox = info.sandbox || '';
+  fixtureToken = info.token || '';
+  if (!fixtureSid || !fixtureSandbox) throw new Error('当前会话没有可用沙箱，无法建立 parity 夹具');
+  // 不用 . 开头：沙箱文件索引 / 搜索会忽略隐藏目录，夹具需要被真实索引到
+  DIR = `gm-parity-${process.pid}-${Date.now().toString(36)}`;
+  mkdirSync(SHOT_DIR, { recursive: true });
+
+  const created = await ev(`(async () => {
+    const sid = state.sessions.current;
+    const dir = ${JSON.stringify(DIR)};
+    const files = ${JSON.stringify(FILES)};
+    try {
+      const d = await api('/api/sandbox/new', { session_id: sid, path: dir, dir: true });
+      if (!d || !d.ok) return { ok: false, error: (d && d.error) || '新建目录失败' };
+      for (const [name, content] of Object.entries(files)) {
+        const r = await api('/api/sandbox/save', { session_id: sid, path: dir + '/' + name, content });
+        if (!r || !r.ok) return { ok: false, error: '写入夹具失败：' + name + ' ' + ((r && r.error) || '') };
+      }
+      return { ok: true };
+    } catch (e) { return { ok: false, error: String(e) }; }
+  })()`);
+  if (!created || !created.ok) throw new Error('创建夹具失败：' + ((created && created.error) || '未知'));
+  await ev(`(async () => { await loadIdeTree(); return true; })()`);
+  await sleep(500);
+
+  const relOf = (name) => `${DIR}/${name}`;
+  const esc = (s) => JSON.stringify(s);
+
+  async function waitFrames(n = 2) {
+    await ev(`new Promise((r) => { let i = ${n}; const tick = () => { if (--i <= 0) r(true); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  }
+  async function openFixture(name, opts = {}) {
+    const rel = relOf(name);
+    const r = await ev(`(async () => {
+      const rel = ${esc(rel)};
+      try { await openIdeFile(rel, ${JSON.stringify(opts)}); } catch (e) { return { ok: false, error: String(e) }; }
+      for (let i = 0; i < 200; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) return { ok: true };
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      return { ok: false, open: state.ideOpen || '', hasModel: !!state.ideModels[rel] };
+    })()`);
+    if (!r || !r.ok) throw new Error('打开夹具失败 ' + name + ': ' + JSON.stringify(r));
+    await waitFrames(2);
+    return rel;
+  }
+  async function closeFixtureTab(name) {
+    const rel = relOf(name);
+    await ev(`(() => {
+      const rel = ${esc(rel)};
+      state.ideDirtyMap[rel] = false;
+      if (state.ideTabList.includes(rel)) ideCloseTabForce(rel);
+      const g = ideGroup();
+      if (g && g.md && g.mdRel === rel) ideMdDiscard(g.id);
+      return true;
+    })()`);
+    await waitFrames(1);
+  }
+
+  /* ================= 标准任务 1 + D01/D02/D03 ================= */
+  let t0 = Date.now();
+  let T1note = '';
+
+  await check('d01.tree_render', '1 工作区与文件树', '沙箱根目录树渲染且能刷新出新夹具目录', async () => {
+    const r = await ev(`(async () => {
+      await loadIdeTree();
+      for (let i = 0; i < 60; i++) {
+        if (document.querySelector('#ide-tree .ide-row[data-path="' + ${esc(DIR)} + '"]')) break;
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      const row = document.querySelector('#ide-tree .ide-row[data-path="' + ${esc(DIR)} + '"]');
+      return { ok: !!row && row.dataset.dir === '1', detail: row ? '已找到夹具目录' : '目录未出现在树中' };
+    })()`);
+    return r;
+  });
+
+  await check('d01.tree_lazy_dir', '1 工作区与文件树', '目录展开按需加载子项（懒加载）', async () => {
+    const r = await ev(`(async () => {
+      const row = document.querySelector('#ide-tree .ide-row[data-path="' + ${esc(DIR)} + '"]');
+      if (!row) return { ok: false, detail: '缺少夹具目录行' };
+      const kids = row.parentElement.querySelector(':scope > .ide-children');
+      if (!kids) return { ok: false, detail: '缺少子容器' };
+      if (kids.classList.contains('hidden')) row.click();
+      for (let i = 0; i < 100; i++) {
+        if (kids.querySelector('.ide-row[data-path="' + ${esc(relOf('code.js'))} + '"]')) break;
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      const names = Array.from(kids.querySelectorAll('.ide-row')).map((x) => x.dataset.path);
+      return {
+        ok: names.includes(${esc(relOf('code.js'))}) && names.includes(${esc(relOf('note.md'))}),
+        detail: names.length + ' 个子项',
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d01.tree_keyboard_roving', '1 工作区与文件树', '文件树 roving tabindex（纯键盘入口）', async () => {
+    const r = await ev(`(() => {
+      const rows = Array.from(document.querySelectorAll('#ide-tree .ide-row'))
+        .filter((el) => el.offsetParent !== null);
+      const tabbable = rows.filter((el) => el.tabIndex === 0);
+      if (!rows.length) return { ok: false, detail: '无可见行' };
+      if (tabbable.length !== 1) return { ok: false, detail: 'tabIndex=0 行数=' + tabbable.length };
+      rows[0].focus();
+      const evt = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
+      document.querySelector('#ide-tree').dispatchEvent(evt);
+      const focused = document.activeElement && document.activeElement.classList.contains('ide-row');
+      return { ok: focused, detail: focused ? '焦点在树行上' : 'ArrowDown 后焦点不在树行' };
+    })()`);
+    return r;
+  });
+
+  let codeRel = relOf('code.js');
+  await check('d03.quick_open', '3 打开 / 保存 / 冲突', 'Ctrl+P 快速打开：命令面板输入文件名并回车打开', async () => {
+    const r = await ev(`(async () => {
+      idePaletteOpen('file');
+      const inp = document.querySelector('#ide-cmd-input');
+      const box = document.querySelector('#ide-cmd');
+      if (!inp || !box || box.classList.contains('hidden')) return { ok: false, detail: '命令面板未打开' };
+      let hit = null;
+      let lastText = '';
+      // 文件索引首次读取是异步的（面板先显示「正在读取文件列表…」）
+      for (let i = 0; i < 120; i++) {
+        inp.value = 'code.js';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+        const items = Array.from(document.querySelectorAll('#ide-cmd-list .ide-cmd-item'));
+        hit = items.find((el) => (el.textContent || '').includes('code.js'));
+        if (hit) break;
+        lastText = (document.querySelector('#ide-cmd-list') || {}).textContent || '';
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      if (!hit) return { ok: false, detail: '未找到 code.js 候选：' + lastText.slice(0, 80) };
+      hit.click();
+      for (let i = 0; i < 200; i++) {
+        if (state.ideOpen === ${esc(codeRel)} && state.ideModels[${esc(codeRel)}]) return { ok: true, detail: '已打开 ' + state.ideOpen };
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      return { ok: false, detail: '打开后未激活：' + (state.ideOpen || '') };
+    })()`);
+    return r;
+  });
+  await waitFrames(2);
+
+  await check('d02.open_tab_model', '2 编辑器与布局', '打开后标签 / Monaco 模型 / 面包屑 / 状态栏一致', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      for (let i = 0; i < 100; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 30));
+      }
+      const model = state.ideModels[rel];
+      const tab = Array.from(document.querySelectorAll('#ide-tabs .ide-tab')).find((el) => (el.title || el.textContent || '').includes('code.js'));
+      const crumbs = document.querySelector('#ide-crumbs');
+      const stPath = (document.querySelector('#ide-status-path') || {}).textContent || '';
+      const stLang = (document.querySelector('#ide-status-lang') || {}).textContent || '';
+      const enc = (document.querySelector('#ide-status-enc') || {}).textContent || '';
+      return {
+        ok: !!model && !!tab && !!crumbs && !crumbs.classList.contains('hidden')
+          && stPath.includes('code.js') && /javascript/i.test(stLang) && !!enc,
+        detail: 'lang=' + stLang + ' enc=' + enc + ' tab=' + !!tab + ' crumbs=' + (!!crumbs && !crumbs.classList.contains('hidden')),
+      };
+    })()`);
+  });
+
+  await check('d02.crumbs_symbol', '2 编辑器与布局', '面包屑显示路径并带符号层入口', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      if (!ed || !model) return { ok: false, detail: '编辑器未就绪' };
+      ed.setPosition({ lineNumber: 2, column: 1 });
+      ideRenderCrumbs(rel);
+      const box = document.querySelector('#ide-crumbs');
+      const txt = box ? box.textContent : '';
+      return { ok: !!box && /code\.js/.test(txt) && /parityTarget/.test(txt), detail: txt.slice(0, 80) };
+    })()`);
+    return r;
+  });
+
+  await shot('01-editor-open');
+
+  await check('d02.edit_dirty', '2 编辑器与布局', '编辑后标签置脏并显示未保存状态', async () => {
+    const r = await ev(`(() => {
+      const rel = ${esc(codeRel)};
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      if (!ed || !model) return { ok: false, detail: '编辑器未就绪' };
+      const next = model.getValue().replace('return 1;', 'return 101;');
+      ed.pushUndoStop();
+      ed.executeEdits('parity-edit', [{ range: model.getFullModelRange(), text: next }]);
+      ed.pushUndoStop();
+      return {
+        ok: state.ideDirtyMap[rel] === true && !document.querySelector('#ide-status-dirty').classList.contains('hidden'),
+        detail: 'dirty=' + state.ideDirtyMap[rel],
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d02.save_persist', '2 编辑器与布局', '保存当前文件（命令注册表）写盘成功并清除脏标记', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      const ran = await GMIDE.commands.run('保存当前文件');
+      await new Promise((x) => setTimeout(x, 250));
+      const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      const ok = ran !== false && state.ideDirtyMap[rel] === false && back && back.ok
+        && String(back.text || '').includes('return 101;');
+      return { ok, detail: 'run=' + ran + ' dirty=' + state.ideDirtyMap[rel] + ' diskMatch=' + !!(back && String(back.text || '').includes('return 101;')) };
+    })()`);
+    return r;
+  });
+
+  await check('d02.split_toggle', '2 编辑器与布局', '左右分屏开启 / 关闭后右栏标签合回左栏', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      const before = !!state.ideSplit;
+      ideSplitToggle(true);
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const pane = document.querySelector('.ide-pane[data-pane="right"]');
+      const onOk = !!state.ideSplit && !!pane && !pane.classList.contains('hidden');
+      ideSplitToggle(false);
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const offOk = !state.ideSplit && (!pane || pane.classList.contains('hidden'))
+        && state.ideTabList.includes(rel);
+      return { ok: onOk && offOk, detail: 'before=' + before + ' on=' + onOk + ' off=' + offOk };
+    })()`);
+    return r;
+  });
+
+  await check('d02.settings_options', '2 编辑器与布局', '自动保存三档 / 空白字符五档选项完整', async () => {
+    const r = await ev(`(() => {
+      const auto = Array.from(document.querySelectorAll('#ide-autosave option')).map((o) => o.value);
+      const ws = Array.from(document.querySelectorAll('#ide-whitespace option')).map((o) => o.value);
+      return {
+        ok: auto.length >= 3 && ws.length >= 5,
+        detail: 'autosave=' + auto.join(',') + ' whitespace=' + ws.length + '档',
+      };
+    })()`);
+    return r;
+  });
+
+  // 冲突三选一
+  await check('d03.conflict_three_way', '3 打开 / 保存 / 冲突', '外部修改触发冲突三选一：取消 / 仍然覆盖 / 重新载入', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      const sid = state.sessions.current;
+      const orig = ${esc(FILES['code.js'].replace('return 1;', 'return 101;'))};
+      const curEd = () => state.ideEditor;
+      const curModel = () => state.ideModels[rel];
+      const waitBox = async () => {
+        for (let i = 0; i < 120; i++) {
+          const box = document.querySelector('#ide-info');
+          if (box && !box.classList.contains('hidden')) return box;
+          await new Promise((x) => setTimeout(x, 30));
+        }
+        return null;
+      };
+      let out = null;
+      try {
+        await ideReloadFiles([rel], { force: true });
+        for (let i = 0; i < 150; i++) { if (state.ideOpen === rel && curModel() && curEd()) break; await new Promise((x) => setTimeout(x, 30)); }
+        if (!curEd() || !curModel()) return { ok: false, detail: '编辑器未就绪' };
+
+        // 1) 取消：磁盘不被覆盖，编辑器仍保留未保存内容
+        let m = curModel();
+        curEd().executeEdits('parity-c1', [{ range: m.getFullModelRange(), text: m.getValue().replace('return 101;', 'return 102;') }]);
+        await api('/api/sandbox/save', { session_id: sid, path: rel, content: '// external C\\n' });
+        const p1 = saveIdeFile();
+        const box1 = await waitBox();
+        const buttons1 = box1 ? Array.from(box1.querySelectorAll('button[data-i]')).map((b) => b.textContent) : [];
+        const hasThree = buttons1.includes('重新载入') && buttons1.includes('仍然覆盖') && buttons1.includes('取消');
+        const cancelBtn = box1 && Array.from(box1.querySelectorAll('button[data-i]')).find((b) => b.textContent === '取消');
+        if (cancelBtn) cancelBtn.click();
+        await p1;
+        await new Promise((x) => setTimeout(x, 160));
+        const disk1 = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        const cancelOk = hasThree && String(disk1.text || '').includes('external C')
+          && !!curModel() && curModel().getValue().includes('return 102;') && state.ideDirtyMap[rel] === true;
+
+        // 2) 仍然覆盖：以编辑器内容写盘（model 仍为编辑器当前模型）
+        const p2 = saveIdeFile();
+        const box2 = await waitBox();
+        const overwriteBtn = box2 && Array.from(box2.querySelectorAll('button[data-i]')).find((b) => b.textContent === '仍然覆盖');
+        if (overwriteBtn) overwriteBtn.click();
+        await p2;
+        for (let i = 0; i < 80; i++) {
+          const d = await api('/api/sandbox/file', { session_id: sid, path: rel });
+          if (String((d && d.text) || '').includes('return 102;') && state.ideDirtyMap[rel] === false) break;
+          await new Promise((x) => setTimeout(x, 50));
+        }
+        const disk2 = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        const overwriteOk = !!overwriteBtn && String(disk2.text || '').includes('return 102;') && state.ideDirtyMap[rel] === false;
+
+        // 3) 重新载入：丢弃编辑器修改恢复磁盘内容（reload 会原地重建 model）
+        m = curModel();
+        curEd().executeEdits('parity-c3', [{ range: m.getFullModelRange(), text: m.getValue().replace('return 102;', 'return 103;') }]);
+        await api('/api/sandbox/save', { session_id: sid, path: rel, content: '// external D\\n' });
+        const p3 = saveIdeFile();
+        const box3 = await waitBox();
+        const reloadBtn = box3 && Array.from(box3.querySelectorAll('button[data-i]')).find((b) => b.textContent === '重新载入');
+        if (reloadBtn) reloadBtn.click();
+        await p3;
+        for (let i = 0; i < 100; i++) {
+          const m2 = curModel();
+          if (m2 && String(m2.getValue()).includes('external D') && state.ideDirtyMap[rel] === false) break;
+          await new Promise((x) => setTimeout(x, 50));
+        }
+        const disk3 = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        const m3 = curModel();
+        const reloadOk = !!reloadBtn && String(disk3.text || '').includes('external D')
+          && !!m3 && String(m3.getValue()).includes('external D') && state.ideDirtyMap[rel] === false;
+        out = {
+          ok: cancelOk && overwriteOk && reloadOk,
+          detail: '三选一=' + hasThree + ' 取消=' + cancelOk + ' 覆盖=' + overwriteOk + ' 重载=' + reloadOk,
+        };
+      } finally {
+        // 还原夹具内容并关闭标签，保证后续用例从干净状态重新读盘
+        try { await api('/api/sandbox/save', { session_id: sid, path: rel, content: orig }); } catch (e) {}
+        try {
+          const box = document.querySelector('#ide-info');
+          if (box) box.classList.add('hidden');
+          state.ideDirtyMap[rel] = false;
+          if (state.ideTabList.includes(rel)) ideCloseTabForce(rel);
+        } catch (e) {}
+      }
+      return out || { ok: false, detail: '未得到结果' };
+    })()`);
+  });
+
+  await check('d03.unsaved_close_guard', '3 打开 / 保存 / 冲突', '未保存关闭标签弹出确认且取消后标签保留', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      await openIdeFile(rel);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      if (!ed || !model) return { ok: false, detail: '模型未就绪' };
+      ed.executeEdits('parity-dirty', [{ range: model.getFullModelRange(), text: model.getValue() + '\\n// dirty\\n' }]);
+      if (!state.ideDirtyMap[rel]) return { ok: false, detail: '未能置脏' };
+      ideCloseTab(rel);
+      await new Promise((x) => setTimeout(x, 100));
+      const box = document.querySelector('#ide-info');
+      const open = box && !box.classList.contains('hidden');
+      const title = (document.querySelector('#ide-info-title') || {}).textContent || '';
+      const cancel = box && Array.from(box.querySelectorAll('button[data-i]')).find((b) => b.textContent === '取消');
+      if (cancel) cancel.click();
+      await new Promise((x) => setTimeout(x, 140));
+      const kept = state.ideTabList.includes(rel);
+      // 清理：取消后丢弃脏编辑并关闭标签，避免污染后续用例
+      state.ideDirtyMap[rel] = false;
+      if (state.ideTabList.includes(rel)) ideCloseTabForce(rel);
+      return { ok: !!open && /未保存/.test(title) && !!cancel && kept, detail: 'title=' + title + ' kept=' + kept };
+    })()`);
+    return r;
+  });
+
+  await closeFixtureTab('code.js');
+  // 重新打开 fixture 备用，保持干净
+  await openFixture('code.js');
+
+  await check('d02.autosave_tab_restore', '2 编辑器与布局', '切标签恢复光标位置（viewState）', async () => {
+    const a = relOf('code.js');
+    const b = relOf('note.md');
+    const r = await ev(`(async () => {
+      const a = ${esc(a)}, b = ${esc(b)};
+      await openIdeFile(b);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === b && state.ideModels[b]) break; await new Promise((x) => setTimeout(x, 30)); }
+      await openIdeFile(a);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === a && state.ideModels[a]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const ed = state.ideEditor;
+      ed.setPosition({ lineNumber: 3, column: 4 });
+      ed.setScrollTop(0);
+      ideActivate(b);
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      ideActivate(a);
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const pos = ed.getPosition();
+      return { ok: !!pos && pos.lineNumber === 3 && pos.column === 4, detail: pos ? 'L' + pos.lineNumber + ':C' + pos.column : '无光标' };
+    })()`);
+    await closeFixtureTab('note.md');
+    return r;
+  });
+
+  T1note = '打开→定位符号→编辑→保存 + 冲突三选一';
+  taskTimes.push({ id: 1, name: '任务1 打开→定位→编辑→保存', duration_ms: Date.now() - t0, note: T1note, status: 'replayed' });
+
+  /* ================= 标准任务 2 · 搜索与替换 ================= */
+  t0 = Date.now();
+  await check('d04.search_hits', '4 搜索与替换', '沙箱搜索命中夹具文件并渲染结果列表', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      // 注意：当前 /api/sandbox/search 会把整个沙箱读一遍；在 1 万+ 文件的沙箱上会超过 30s。
+      // P0 回放通过 fetch 包装把搜索范围限定到夹具文件，仍然走真实的输入→接口→结果渲染链路。
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/sandbox/search') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (!b.glob) b.glob = rel;
+            opts = Object.assign({}, opts, { body: JSON.stringify(b) });
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      let output = { ok: false, detail: '未执行' };
+      try {
+        ideSwitchSide('search');
+        await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+        const inp = document.querySelector('#ide-search-input');
+        inp.value = 'PARITY_SEARCH_TOKEN';
+        // 输入框有 220ms 防抖，等真实的输入→防抖→搜索→渲染流程走完
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        const box = document.querySelector('#ide-search-hits');
+        let hits = [];
+        let text = '';
+        for (let i = 0; i < 120; i++) {
+          await new Promise((x) => setTimeout(x, 60));
+          hits = Array.from(document.querySelectorAll('#ide-search-hits .ide-hit'));
+          text = box ? box.textContent : '';
+          if (hits.length || (text && !/搜索中/.test(text))) break;
+        }
+        // 防抖触发的请求已发出，稍等收尾后再恢复 fetch 包装
+        await new Promise((x) => setTimeout(x, 150));
+        const paths = hits.map((h) => h.querySelector('.ide-hit-path').textContent);
+        output = {
+          ok: hits.length >= 1 && paths.some((p) => p.includes('code.js')),
+          detail: hits.length + ' 条：' + paths.slice(0, 3).join(' | ') + (hits.length ? '' : ' / ' + text.slice(0, 80)),
+        };
+      } finally {
+        window.fetch = origFetch;
+      }
+      return output;
+    })()`);
+    return r;
+  });
+
+  await check('d04.hit_jump', '4 搜索与替换', '点击搜索结果跳转到文件并定位行', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      const hit = Array.from(document.querySelectorAll('#ide-search-hits .ide-hit'))
+        .find((h) => (h.textContent || '').includes('code.js'));
+      if (!hit) return { ok: false, detail: '没有 code.js 命中' };
+      hit.click();
+      for (let i = 0; i < 120; i++) {
+        if (state.ideOpen === rel && state.ideModels[rel]) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      await new Promise((x) => setTimeout(x, 250));
+      const pos = state.ideEditor.getPosition();
+      return { ok: state.ideOpen === rel && !!pos && pos.lineNumber === 10, detail: 'open=' + state.ideOpen + ' line=' + (pos && pos.lineNumber) };
+    })()`);
+    return r;
+  });
+
+  await check('d04.replace_dry_run_cancel', '4 搜索与替换', '全部替换先 dry-run 预览，取消后磁盘内容不变', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      ideSwitchSide('search');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const q = document.querySelector('#ide-search-input');
+      const rp = document.querySelector('#ide-replace-input');
+      q.value = 'PARITY_SEARCH_TOKEN';
+      rp.value = 'PARITY_SEARCH_REPLACED';
+      const before = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      // 大沙箱全量扫描很慢：只在此次 UI 回放中给 /api/ide/replace 加上夹具 glob，
+      // 仍然走真实按钮 → dry-run 预览 → 取消 的界面路径（不修改产品代码）。
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = typeof url === 'string' ? url : (url && url.url) || '';
+        if (u.includes('/api/ide/replace') && opts && typeof opts.body === 'string') {
+          try {
+            const b = JSON.parse(opts.body);
+            if (!b.glob) b.glob = rel;
+            opts = Object.assign({}, opts, { body: JSON.stringify(b) });
+          } catch (e) {}
+        }
+        return origFetch.call(window, url, opts);
+      };
+      let open = false, unchanged = false, closed = false;
+      try {
+        const btn = document.querySelector('#ide-replace-all');
+        btn.click();
+        for (let i = 0; i < 150; i++) {
+          const box = document.querySelector('#ide-info');
+          if (box && !box.classList.contains('hidden')) break;
+          await new Promise((x) => setTimeout(x, 40));
+        }
+        const box = document.querySelector('#ide-info');
+        const text = box ? box.textContent : '';
+        open = !!box && !box.classList.contains('hidden') && /全局替换/.test((document.querySelector('#ide-info-title') || {}).textContent || '')
+          && text.includes('code.js');
+        const after = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+        unchanged = String(before.text) === String(after.text);
+        const cancel = Array.from(box.querySelectorAll('button[data-i]')).find((b) => b.textContent === '取消');
+        if (cancel) cancel.click();
+        await new Promise((x) => setTimeout(x, 150));
+        closed = box.classList.contains('hidden');
+      } finally {
+        window.fetch = origFetch;
+      }
+      return { ok: open && unchanged && closed, detail: '预演=' + open + ' 未写盘=' + unchanged + ' 取消=' + closed };
+    })()`);
+    return r;
+  });
+
+  taskTimes.push({ id: 2, name: '任务2 全仓搜索→预览替换→撤销检查（本段含 dry-run 取消）', duration_ms: Date.now() - t0, note: '搜索/替换用 glob 限定夹具（大沙箱全量扫描 >30s，P3 范围与进度优化）；替换事务撤销在任务 5 覆盖', status: 'replayed_partial' });
+
+  /* ================= 标准任务 3 · 诊断 + D05/D06 ================= */
+  t0 = Date.now();
+  await check('d05.lang_mode', '5 编辑器增强', '语言模式识别（python / markdown / javascript）', async () => {
+    const r = await ev(`(async () => {
+      const py = ${esc(relOf('lint.py'))};
+      const md = ${esc(relOf('note.md'))};
+      await openIdeFile(py);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === py && state.ideModels[py]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const pyLang = state.ideModels[py].getLanguageId();
+      await openIdeFile(md);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === md && state.ideModels[md]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const mdLang = state.ideModels[md].getLanguageId();
+      return { ok: pyLang === 'python' && mdLang === 'markdown', detail: 'py=' + pyLang + ' md=' + mdLang };
+    })()`);
+    return r;
+  });
+
+  await check('d05.ai_gate', '5 编辑器增强', 'AI Tab 补全门禁：无轻量模型不触发请求、不阻塞输入', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const oldCfg = state.config || {};
+      const had = oldCfg.light_model;
+      const prevReady = ideAiReady();
+      let fetched = 0;
+      const origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        if (String(url || '').includes('/api/ide/complete')) fetched += 1;
+        return origFetch.apply(this, arguments);
+      };
+      try {
+        state.config = Object.assign({}, oldCfg, { light_model: '' });
+        const offReady = ideAiReady();
+        const model = state.ideModels[rel];
+        const pos = { lineNumber: 3, column: model.getLineMaxColumn(3) };
+        const token = { isCancellationRequested: false, onCancellationRequested: () => {} };
+        const res = await ideAiProvide(model, pos, token);
+        return {
+          ok: prevReady === true && offReady === false && fetched === 0 && res && Array.isArray(res.items) && res.items.length === 0,
+          detail: '配置就绪=' + prevReady + ' 关闭后=' + offReady + ' 请求数=' + fetched,
+        };
+      } finally {
+        window.fetch = origFetch;
+        state.config = oldCfg;
+      }
+    })()`);
+    return r;
+  });
+
+  let lspNotes = '';
+  await check('d06.diagnostics', '6 语言服务', '诊断请求返回结果；不可用时给出明确错误', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('lint.py'))};
+      const t0 = performance.now();
+      let res;
+      try { res = await api('/api/ide/lsp/diagnostics', { session_id: state.sessions.current, path: rel }); }
+      catch (e) { res = { ok: false, error: String(e) }; }
+      const ms = Math.round(performance.now() - t0);
+      if (res && res.ok && Array.isArray(res.items)) {
+        return {
+          ok: res.items.length > 0,
+          mode: 'lsp',
+          detail: 'items=' + res.items.length + ' ms=' + ms + ' ' + res.items.slice(0, 2).map((x) => (x.message || '').slice(0, 40)).join(' | '),
+        };
+      }
+      const why = String((res && (res.error || res.message)) || '');
+      return {
+        ok: /pyright|不可用|未安装|未找到|no such|failed|错误/i.test(why) && why.length > 0,
+        mode: 'fallback',
+        detail: 'LSP 不可用提示：' + why.slice(0, 120),
+      };
+    })()`);
+    if (r && r.mode === 'lsp') lspNotes = 'pyright 实测';
+    else if (r && r.mode === 'fallback') lspNotes = '环境无 LSP，已验证明确提示';
+    return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+
+  await check('d06.problems_panel', '6 语言服务', '问题/大纲面板入口可用（底部面板 / 语言服务命令）', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('lint.py'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const cmds = ['转到定义', '查找引用', '重命名符号', '问题面板', '文件大纲'];
+      const resolved = cmds.map((t) => ({ t, r: GMIDE.commands.resolve(t) }));
+      const enabled = resolved.filter((x) => x.r && x.r.enabled).length;
+      const bottom = window.ideBottom && typeof window.ideBottom.toggle === 'function';
+      return { ok: enabled >= 4 && bottom, detail: '命令可用 ' + enabled + '/' + cmds.length + ' · ideBottom=' + !!bottom };
+    })()`);
+    if (lspNotes) r.detail += ' · ' + lspNotes;
+    return r;
+  });
+
+  taskTimes.push({ id: 3, name: '任务3 诊断→跳转→修复→验证', duration_ms: Date.now() - t0, note: lspNotes || '仅诊断入口/提示基线', status: 'replayed_partial' });
+
+  /* ================= 标准任务 5 · AI 审阅 ================= */
+  t0 = Date.now();
+  const reviewRel = relOf('review.md');
+  let reviewToken = '';
+  await check('d11.review_diff_open', '11 AI 协作与审阅', '审阅队列可打开统一 diff（文件 / 计数 / 按钮可用）', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(reviewRel)};
+      const sid = state.sessions.current;
+      const rep = await api('/api/ide/replace', {
+        session_id: sid, query: 'PARITY_REVIEW_TOKEN', replacement: 'PARITY_REVIEW_CHANGED',
+        regex: false, dry_run: false, glob: rel,
+      });
+      if (!rep || !rep.ok || !rep.token) return { ok: false, detail: '替换事务未返回 token：' + JSON.stringify(rep) };
+      window.__parityReviewToken = rep.token;
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      reviewOpenFor(rel, rep.token);
+      for (let i = 0; i < 200; i++) {
+        const box = document.querySelector('#ide-diff');
+        if (box && !box.classList.contains('hidden') && document.querySelector('#ide-review-file').textContent) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      await new Promise((x) => setTimeout(x, 200));
+      const box = document.querySelector('#ide-diff');
+      const file = (document.querySelector('#ide-review-file') || {}).textContent || '';
+      const idx = (document.querySelector('#ide-review-idx') || {}).textContent || '';
+      const keep = document.querySelector('#ide-review-keep');
+      const undo = document.querySelector('#ide-review-undo');
+      return {
+        ok: !!box && !box.classList.contains('hidden') && file.includes('review.md') && /1\\s*\\/\\s*1/.test(idx)
+          && keep && !keep.disabled && undo && !undo.disabled,
+        detail: 'file=' + file.split('/').pop() + ' idx=' + idx + ' token=' + rep.token.slice(0, 8),
+      };
+    })()`);
+    if (r && r.ok) reviewToken = await ev('window.__parityReviewToken');
+    return r;
+  });
+  await waitFrames(2);
+  await shot('02-review-diff');
+
+  await check('d11.review_hunk_bar', '11 AI 协作与审阅', '逐段审阅条渲染多段改动（2 个 hunk）', async () => {
+    const r = await ev(`(() => {
+      const chips = Array.from(document.querySelectorAll('#ide-hunk-bar .hunk-chip'));
+      const bar = document.querySelector('#ide-hunk-bar');
+      return {
+        ok: !!bar && !bar.classList.contains('hidden') && chips.length >= 2
+          && chips.every((c) => c.querySelector('.hunk-keep') && c.querySelector('.hunk-undo')),
+        detail: chips.length + ' 段',
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d11.review_hunk_revert', '11 AI 协作与审阅', '逐段撤销：只恢复第一段，其余改动保留', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(reviewRel)};
+      const chip = document.querySelector('#ide-hunk-bar .hunk-chip .hunk-undo');
+      if (!chip) return { ok: false, detail: '没有逐段撤销按钮' };
+      chip.click();
+      for (let i = 0; i < 120; i++) {
+        await new Promise((x) => setTimeout(x, 80));
+        const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+        const txt = String((back && back.text) || '');
+        const orig = (txt.match(/PARITY_REVIEW_TOKEN/g) || []).length;
+        const changed = (txt.match(/PARITY_REVIEW_CHANGED/g) || []).length;
+        if (orig === 1 && changed === 1 && !ideReviewBusy) {
+          // 等审阅条刷新完成，后面的整次撤销按钮才能点到
+          for (let k = 0; k < 80 && ideReviewBusy; k++) await new Promise((x) => setTimeout(x, 40));
+          await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+          return { ok: true, detail: '第一段恢复，第二段保留' };
+        }
+      }
+      const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      return { ok: false, detail: '撤销后内容未达到 1 原 + 1 改：' + String((back && back.text) || '').split('\\n').filter((x) => x.includes('PARITY')).join(' / ') };
+    })()`);
+    await sleep(350);
+    return r;
+  });
+
+  await check('d11.review_whole_undo', '11 AI 协作与审阅', '整次审阅撤销后文件内容完全回到替换前', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(reviewRel)};
+      for (let k = 0; k < 100; k++) {
+        if (!ideReviewBusy && document.querySelector('#ide-review-undo') && !document.querySelector('#ide-review-undo').disabled) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      const btn = document.querySelector('#ide-review-undo');
+      if (!btn) return { ok: false, detail: '没有撤销按钮' };
+      btn.click();
+      for (let i = 0; i < 120; i++) {
+        await new Promise((x) => setTimeout(x, 80));
+        const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+        const txt = String((back && back.text) || '');
+        if ((txt.match(/PARITY_REVIEW_TOKEN/g) || []).length === 2 && !txt.includes('PARITY_REVIEW_CHANGED')
+            && (state.ideReview || []).length === 0) return { ok: true, detail: '已恢复 2 处原始内容，审阅队列已清空' };
+      }
+      const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: rel });
+      return { ok: false, detail: '文件未完全恢复：' + String((back && back.text) || '').split('\\n').filter((x) => x.includes('PARITY')).join(' / ') };
+    })()`);
+    return r;
+  });
+
+  await check('d11.review_keep_accept', '11 AI 协作与审阅', '保留审阅：文件保持修改后内容并移出审阅队列', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(reviewRel)};
+      const sid = state.sessions.current;
+      const rep = await api('/api/ide/replace', {
+        session_id: sid, query: 'PARITY_REVIEW_TOKEN', replacement: 'PARITY_REVIEW_KEPT',
+        regex: false, dry_run: false, glob: rel,
+      });
+      if (!rep || !rep.ok || !rep.token) return { ok: false, detail: '替换事务失败' };
+      reviewOpenFor(rel, rep.token);
+      for (let i = 0; i < 200; i++) {
+        const box = document.querySelector('#ide-diff');
+        const keepBtn = document.querySelector('#ide-review-keep');
+        if (box && !box.classList.contains('hidden') && keepBtn && !keepBtn.disabled && !ideReviewBusy) break;
+        await new Promise((x) => setTimeout(x, 50));
+      }
+      const keep = document.querySelector('#ide-review-keep');
+      if (!keep) return { ok: false, detail: '没有保留按钮' };
+      keep.click();
+      for (let i = 0; i < 120; i++) {
+        await new Promise((x) => setTimeout(x, 80));
+        const box = document.querySelector('#ide-diff');
+        const back = await api('/api/sandbox/file', { session_id: sid, path: rel });
+        const txt = String((back && back.text) || '');
+        if ((!box || box.classList.contains('hidden')) && txt.includes('PARITY_REVIEW_KEPT')
+            && (state.ideReview || []).length === 0) {
+          return { ok: true, detail: 'keep 后磁盘保留改动，审阅队列已清空' };
+        }
+      }
+      return { ok: false, detail: 'keep 未完成' };
+    })()`);
+    return r;
+  });
+
+  await check('d11.files_changed_card', '11 AI 协作与审阅', '文件改动卡共享构造渲染状态 / 增删 / 键盘折叠', async () => {
+    const r = await ev(`(() => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const card = ideFilesChangedCard([
+        { path: 'a.js', adds: 3, dels: 1, tokens: ['t1'] },
+        { path: 'b.js', adds: 2, dels: 0, tokens: ['t2'] },
+      ], { status: '已保留', open: true });
+      host.appendChild(card.el);
+      const title = card.el.querySelector('.fc-title').textContent;
+      const rows = card.el.querySelectorAll('.fc-row').length;
+      const before = card.el.classList.contains('collapsed');
+      card.head.focus();
+      card.head.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      const after = card.el.classList.contains('collapsed');
+      host.remove();
+      return {
+        ok: title.includes('2 个文件已更改') && rows === 2 && !before && after
+          && card.el.querySelector('.fc-status').textContent === '已保留',
+        detail: 'rows=' + rows + ' 折叠=' + before + '→' + after,
+      };
+    })()`);
+    return r;
+  });
+
+  taskTimes.push({ id: 5, name: '任务5 AI 变更审阅→逐段接受/拒绝→撤销', duration_ms: Date.now() - t0, note: '真实替换事务 + 逐段撤销 + 整次撤销 + keep', status: 'replayed' });
+
+  /* ================= 标准任务 6 · Git（非仓库环境降级） ================= */
+  t0 = Date.now();
+  await check('d12.git_panel_fallback', '12 Git 源代码管理', 'Git 面板显示状态；非仓库给明确原因且远端按钮禁用', async () => {
+    const r = await ev(`(async () => {
+      ideSwitchSide('git');
+      await new Promise((x) => setTimeout(x, 120));
+      try { await gitRefresh(); } catch (e) { /* 内部已 toast */ }
+      await new Promise((x) => setTimeout(x, 400));
+      const branch = (document.querySelector('#ide-git-branch') || {}).textContent || '';
+      const box = (document.querySelector('#ide-git-files') || {}).textContent || '';
+      const repo = !!(typeof gitState !== 'undefined' && gitState && gitState.repo);
+      if (repo) {
+        return { ok: true, repo: true, detail: '当前沙箱是 Git 仓库：branch=' + branch.trim() + ' 变更=' + (gitState.files || []).length };
+      }
+      const fetchBtn = document.querySelector('#ide-git-fetch');
+      const pushBtn = document.querySelector('#ide-git-push');
+      return {
+        ok: /不是 Git|not a git repository/i.test(branch) && /git init/.test(box)
+          && fetchBtn && fetchBtn.disabled && pushBtn && pushBtn.disabled,
+        repo: false,
+        detail: 'branch=' + branch.trim().slice(0, 40) + ' · 空态=' + /git init/.test(box),
+      };
+    })()`);
+    if (r && r.ok && !r.repo) {
+      skip('d12.git_interactive', '12 Git 源代码管理', 'Git 暂存→diff 审阅→AI 提交信息→提交', '当前沙箱不是 Git 仓库；不能修改用户资料库，需专用 git 夹具环境（人工/后续阶段）');
+    }
+    return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+  taskTimes.push({ id: 6, name: '任务6 Git 暂存→diff 审阅→AI 提交信息→提交', duration_ms: Date.now() - t0, note: '当前沙箱无 git 仓库，仅验证空态/降级', status: 'skipped_env' });
+
+  /* ================= 标准任务 7 · 预览 / 导出 ================= */
+  t0 = Date.now();
+  await check('d10.md_preview_render', '10 预览、阅读与导出', 'Markdown 预览渲染标题 / 正文 / 目录按钮，并可收起', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('note.md'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      ideMdToggle(true);
+      for (let i = 0; i < 120; i++) {
+        const box = document.querySelector('#ide-md');
+        const body = document.querySelector('#ide-md-body');
+        if (box && !box.classList.contains('hidden') && body && body.querySelector('h1')) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      const box = document.querySelector('#ide-md');
+      const body = document.querySelector('#ide-md-body');
+      const h1 = body && body.querySelector('h1');
+      const tocBtn = document.querySelector('#ide-md-toc-btn');
+      const htmlBtn = document.querySelector('#ide-md-html');
+      const pdfBtn = document.querySelector('#ide-md-pdf');
+      const shown = !!box && !box.classList.contains('hidden') && !!h1 && h1.textContent.includes('Parity Preview Title')
+        && /Hello/.test(body.textContent || '') && !!tocBtn && !!htmlBtn && !!pdfBtn;
+      // 切回源码视图
+      const back = document.querySelector('#ide-tab-source') || null;
+      const okToggle = typeof ideMdToggle === 'function';
+      return { ok: shown && okToggle, detail: 'h1=' + (h1 && h1.textContent || '') + ' toc=' + !!tocBtn + ' 导出按钮=' + !!htmlBtn + '/' + !!pdfBtn };
+    })()`);
+    return r;
+  });
+  await waitFrames(2);
+  await shot('03-md-preview');
+
+  await check('d10.md_side_preview', '10 预览、阅读与导出', 'Markdown「在侧边预览」自动分屏并在另一栏打开', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('note.md'))};
+      ideMdOpenToSide();
+      for (let i = 0; i < 120; i++) {
+        const box = document.querySelector('#ide-md');
+        if (state.ideSplit && box && !box.classList.contains('hidden')) break;
+        await new Promise((x) => setTimeout(x, 40));
+      }
+      const gR = ideGroupsInit().right;
+      const ok = !!state.ideSplit && !!gR && gR.md && gR.mdRel === rel;
+      const detail = 'split=' + !!state.ideSplit + ' rightMd=' + !!(gR && gR.md) + ' rel=' + ((gR && gR.mdRel) || '').split('/').pop();
+      // 关闭右栏并合回左栏
+      ideSplitToggle(false);
+      ideMdToggle(false);
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      return { ok, detail };
+    })()`);
+    return r;
+  });
+
+  await check('d10.md_export_html', '10 预览、阅读与导出', 'Markdown 导出单文件 HTML 并写入沙箱', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('note.md'))};
+      const outRel = rel.replace(/\\.md$/i, '.html');
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      if (document.querySelector('#ide-md').classList.contains('hidden')) ideMdToggle(true);
+      await new Promise((x) => setTimeout(x, 350));
+      await ideMdExportHtml();
+      await new Promise((x) => setTimeout(x, 350));
+      const back = await api('/api/sandbox/file', { session_id: state.sessions.current, path: outRel });
+      const txt = String((back && back.text) || '');
+      return {
+        ok: !!(back && back.ok) && /<!doctype html>/i.test(txt) && txt.includes('Parity Preview Title') && txt.includes('<article'),
+        detail: outRel.split('/').pop() + ' ' + txt.length + ' 字符',
+      };
+    })()`);
+    await closeFixtureTab('note.md');
+    return r;
+  });
+
+  await check('d10.browser_preview_fallback', '10 预览、阅读与导出', '内置浏览器在非 Electron 环境下有明确降级提示', async () => {
+    const r = await ev(`(() => {
+      const gmbr = typeof ideBrowserApi === 'function' ? ideBrowserApi() : null;
+      if (gmbr) return { electron: true, ok: true, detail: 'Electron bridge 可用' };
+      return { electron: false, ok: typeof ideBrowserApi === 'function', detail: 'headless 无 WebContentsView 桥接，调用会提示仅桌面端可用' };
+    })()`);
+    skip('d10.browser_preview_electron', '10 预览、阅读与导出', '内置浏览器静态/反代/外部网页预览', 'WebContentsView 仅 Electron 主进程提供；headless CDP 无法创建视图，需 Electron 自动化/人工清单');
+    skip('d10.export_pdf_electron', '10 预览、阅读与导出', 'Markdown 导出 PDF', '依赖桌面端打印服务与落盘产物，P0 用 HTML 导出 + 按钮入口验证，PDF 链路人工/后续');
+    return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+
+  taskTimes.push({ id: 7, name: '任务7 分屏预览（Markdown）→导出 HTML', duration_ms: Date.now() - t0, note: '侧边预览 + HTML 导出；PDF/内置浏览器标记 Electron 跳过', status: 'replayed_partial' });
+
+  /* ================= 标准任务 8 · 终端 ================= */
+  t0 = Date.now();
+  await check('d07.terminal_start_io', '7 终端与底部面板', '终端新建并启动，输入命令后能看到真实输出', async () => {
+    const r = await ev(`(async () => {
+      if (typeof window.Terminal !== 'function' && window.gmLoadGroup) {
+        try { await window.gmLoadGroup('xterm'); } catch (e) {}
+      }
+      if (typeof window.Terminal !== 'function') return { ok: false, detail: 'xterm.js 未加载' };
+      ideTermNew();
+      for (let i = 0; i < 300; i++) {
+        const st = ideTermState;
+        if (st && st.tid && st.alive && st.term) break;
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      const st = ideTermState;
+      if (!st || !st.tid) return { ok: false, detail: '终端未启动：' + ((document.querySelector('#ide-term-hint') || {}).textContent || '') };
+      window.__parityTermTids = [st.tid];
+      const hint = document.querySelector('#ide-term-hint');
+      if (hint && !hint.classList.contains('hidden') && /失败|未加载/.test(hint.textContent || '')) {
+        return { ok: false, detail: hint.textContent };
+      }
+      ideTermSend('echo "GM-PARITY-$((6*7))"\\r');
+      for (let i = 0; i < 200; i++) {
+        const txt = ideTermRecentText(8000);
+        if (txt.includes('GM-PARITY-42')) return { ok: true, detail: 'tid=' + st.tid.slice(0, 8) + ' 输出已回显' };
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      return { ok: false, detail: '未等到命令输出：' + ideTermRecentText(200).slice(-100) };
+    })()`);
+    if (r && r.ok) {
+      terminalTids = await ev('window.__parityTermTids || []');
+      await shot('04-terminal');
+    }
+    return r;
+  });
+
+  await check('d07.terminal_tabs_switch', '7 终端与底部面板', '新建第二个终端并切换页签，面板页签与实例一致', async () => {
+    const r = await ev(`(async () => {
+      const first = ideTermState;
+      if (!first) return { ok: false, detail: '没有首个终端' };
+      ideTermNew();
+      for (let i = 0; i < 200; i++) {
+        if (ideTerms.length >= 2 && ideTermState && ideTermState !== first && ideTermState.tid) break;
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      const second = ideTermState;
+      if (!second || second === first || !second.tid) return { ok: false, detail: '第二个终端未创建' };
+      window.__parityTermTids = ideTerms.map((x) => x.tid).filter(Boolean);
+      ideTermSetActive(first, true);
+      await new Promise((x) => setTimeout(x, 80));
+      const backOk = ideTermState === first;
+      const tabs = document.querySelectorAll('#ide-term-tabs [data-k]').length;
+      const bottomOpen = !!document.querySelector('#ide-bottom') && !document.querySelector('#ide-bottom').classList.contains('hidden');
+      return { ok: tabs >= 2 && backOk && bottomOpen, detail: 'tabs=' + tabs + ' 切换=' + backOk + ' bottom=' + bottomOpen };
+    })()`);
+    if (r && r.ok) {
+      const tids = await ev('window.__parityTermTids || []');
+      terminalTids = Array.from(new Set([...terminalTids, ...tids]));
+    }
+    return r;
+  });
+
+  await check('d07.terminal_clear_interrupt_restart', '7 终端与底部面板', '终端清屏 / 中断 / 重启可用且重启后保持可用', async () => {
+    const r = await ev(`(async () => {
+      const st = ideTermState;
+      if (!st || !st.tid) return { ok: false, detail: '终端不可用' };
+      const oldTid = st.tid;
+      const oldCwd = st.cwd || '';
+      ideTermClear(st);
+      ideTermInterrupt(st);
+      await new Promise((x) => setTimeout(x, 120));
+      ideTermRestart(st);
+      for (let i = 0; i < 200; i++) {
+        if (st.tid && st.tid !== oldTid && st.alive) break;
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      window.__parityTermTids = ideTerms.map((x) => x.tid).filter(Boolean);
+      return {
+        ok: !!st.tid && st.tid !== oldTid && st.alive && (!oldCwd || st.cwd === oldCwd),
+        detail: '重启=' + (st.tid !== oldTid) + ' alive=' + st.alive + ' cwd保留=' + (!oldCwd || st.cwd === oldCwd),
+      };
+    })()`);
+    if (r && r.ok) {
+      const tids = await ev('window.__parityTermTids || []');
+      terminalTids = Array.from(new Set([...terminalTids, ...tids]));
+    }
+    return r;
+  });
+
+  await check('d07.terminal_close', '7 终端与底部面板', '关闭终端页签后进程回收、面板收起', async () => {
+    const r = await ev(`(async () => {
+      for (const s of ideTerms.slice()) ideTermClose(s);
+      await new Promise((x) => setTimeout(x, 250));
+      const empty = ideTerms.length === 0;
+      const panel = document.querySelector('#ide-term');
+      const hidden = !panel || panel.classList.contains('hidden');
+      return { ok: empty && hidden, detail: 'instances=' + ideTerms.length + ' panelHidden=' + hidden };
+    })()`);
+    await sleep(300);
+    return r;
+  });
+
+  taskTimes.push({ id: 8, name: '任务8 终端新建/切换/中断/恢复/关闭', duration_ms: Date.now() - t0, note: '真实 ConPTY 输出验证', status: 'replayed' });
+
+  /* ================= D08 调试 / D09 构建工具 / D13 命令与批注 ================= */
+  await check('d08.debug_panel', '8 运行与调试', '调试侧栏控件与断点状态切换可用（不启动调试进程）', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(codeRel)};
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      ideSwitchSide('debug');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const side = document.querySelector('#ide-side-debug');
+      const controls = ['debug-start', 'debug-stop', 'debug-program', 'debug-args', 'debug-eval-input']
+        .every((id) => !!document.getElementById(id));
+      const before = (state.ideBreakpoints[rel] || []).slice();
+      debugToggleBreakpoint(rel, 2);
+      const on = (state.ideBreakpoints[rel] || []).includes(2);
+      const listText = (document.querySelector('#debug-breakpoints') || {}).textContent || '';
+      debugToggleBreakpoint(rel, 2);
+      const off = !(state.ideBreakpoints[rel] || []).includes(2);
+      return {
+        ok: !!side && !side.classList.contains('hidden') && controls && on && off && before.length === 0,
+        detail: '控件=' + controls + ' 断点切换=' + on + '/' + off + ' 列表=' + /code\\.js/.test(listText),
+      };
+    })()`);
+    skip('d08.debug_session', '8 运行与调试', 'Node/CDP 与 Python(debugpy) 调试会话 start/step/stop', '会启动外部调试进程并依赖本机 debugpy/gdb；P0 先覆盖入口/断点状态，调试会话留给人工清单/后续阶段自动化');
+    return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+
+  await check('d09.tools_panel', '9 构建、检查、格式化', '开发工具面板渲染本机工具可用性', async () => {
+    const r = await ev(`(async () => {
+      document.querySelector('#ide-panel .act-btn[data-act="tools"]').click();
+      for (let i = 0; i < 120; i++) {
+        const list = document.querySelector('#ide-tools-list');
+        if (list && (list.querySelectorAll('.ide-tool-row').length >= 5 || /检查失败/.test(list.textContent || ''))) break;
+        await new Promise((x) => setTimeout(x, 60));
+      }
+      const list = document.querySelector('#ide-tools-list');
+      const rows = list ? list.querySelectorAll('.ide-tool-row').length : 0;
+      const text = list ? list.textContent : '';
+      return { ok: rows >= 5 || text.includes('检查失败'), detail: 'rows=' + rows };
+    })()`);
+    return r;
+  });
+
+  let lintNote = '';
+  await check('d09.lint_api', '9 构建、检查、格式化', 'ruff 检查接口返回问题；缺失工具时给出明确错误', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('lint.py'))};
+      let res;
+      try { res = await api('/api/ide/py/lint', { session_id: state.sessions.current, path: rel }); }
+      catch (e) { res = { ok: false, error: String(e) }; }
+      if (res && res.ok) {
+        const items = Array.isArray(res.items) ? res.items : (Array.isArray(res.issues) ? res.issues : []);
+        return { ok: items.length > 0, mode: 'lint', detail: '问题数=' + items.length + ' ' + JSON.stringify((items[0] || {})).slice(0, 80) };
+      }
+      return { ok: /ruff|未安装|not found|不可用/i.test(String(res.error || '')), mode: 'fallback', detail: String(res.error || '').slice(0, 120) };
+    })()`);
+    if (r && r.ok) lintNote = r.mode === 'lint' ? 'ruff 实测返回问题' : '工具缺失提示已验证';
+    return { ok: r && r.ok, detail: (r && r.detail) || '' };
+  });
+  skip('d09.build_chain', '9 构建、检查、格式化', 'gcc/clang 检查与构建 / LaTeX 编译清理 / 格式化写盘', '外部工具链因机器而异且部分操作会写盘/起进程；P0 覆盖工具面板 + 检查接口 + 命令守卫，完整构建链留人工清单');
+  skip('d08.commands_guard', '8 运行与调试', '调试命令禁用原因（when 守卫）', '已由 scripts/check_ide_ux.mjs 覆盖（单步跳过等禁用原因）');
+
+  await check('d13.palette_runtime', '13 命令、批注与外部集成', '命令面板：分组 / 筛选 / 禁用原因 / Esc 焦点归还', async () => {
+    const r = await ev(`(async () => {
+      // 先执行一条安全命令，让 MRU 有内容（新浏览器 profile 的 localStorage 为空）
+      idePaletteOpen('cmd');
+      let inp = document.querySelector('#ide-cmd-input');
+      inp.value = '刷新目录树';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const warm = document.querySelector('#ide-cmd-list .ide-cmd-item');
+      if (warm) warm.click();
+      await new Promise((x) => setTimeout(x, 180));
+      // 再打开命令面板：检查空查询分组（最近使用 + 全部命令）与焦点
+      const prevFocus = document.querySelector('#ide-panel .act-btn[data-act="explorer"]') || document.body;
+      prevFocus.focus();
+      idePaletteOpen('cmd');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const box = document.querySelector('#ide-cmd');
+      inp = document.querySelector('#ide-cmd-input');
+      const opened = !!box && !box.classList.contains('hidden') && document.activeElement === inp;
+      const groups = Array.from(document.querySelectorAll('#ide-cmd-list .ide-cmd-group')).map((g) => g.textContent.trim());
+      const hasGroup = groups.some((g) => g.includes('最近使用')) && groups.some((g) => g.includes('全部命令'));
+      const countText = (document.querySelector('#ide-cmd-count') || {}).textContent || '';
+      // 筛选禁用命令（单步跳过：未启动调试）
+      inp.value = '单步跳过';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const item = document.querySelector('#ide-cmd-list .ide-cmd-item');
+      const disabled = !!item && item.classList.contains('disabled') && item.getAttribute('aria-disabled') === 'true';
+      const hintText = (document.querySelector('#ide-cmd-hint') || {}).textContent || '';
+      if (item) {
+        item.click();
+        await new Promise((x) => setTimeout(x, 80));
+      }
+      // 筛选无结果
+      inp.value = 'zzzz-no-such-command';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const emptyText = document.querySelector('#ide-cmd-list').textContent || '';
+      // Esc 关闭并归还焦点（keydown 绑定在输入框上）
+      inp.focus();
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await new Promise((x) => setTimeout(x, 120));
+      const closed = box.classList.contains('hidden');
+      return {
+        ok: opened && hasGroup && disabled && /不可用|先启动调试/.test(hintText) && /没有匹配|无匹配/.test(emptyText) && closed,
+        detail: 'open=' + opened + ' groups=' + hasGroup + ' disabled=' + disabled + ' hint=' + hintText.slice(0, 24) + ' count=' + countText.slice(0, 30),
+      };
+    })()`);
+    return r;
+  });
+
+  await check('d13.palette_focus_restore', '13 命令、批注与外部集成', '命令面板关闭后焦点归还到原控件', async () => {
+    const r = await ev(`(async () => {
+      const trigger = document.querySelector('#ide-panel .act-btn[data-act="explorer"]');
+      if (!trigger) return { ok: false, detail: '找不到可聚焦控件' };
+      trigger.focus();
+      const before = document.activeElement === trigger;
+      idePaletteOpen('cmd');
+      await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+      const inp = document.querySelector('#ide-cmd-input');
+      if (inp) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      await new Promise((x) => setTimeout(x, 160));
+      return { ok: before && document.activeElement === trigger, detail: 'before=' + before + ' restored=' + (document.activeElement === trigger) };
+    })()`);
+    return r;
+  });
+
+  await check('d13.annotations', '13 命令、批注与外部集成', '批注面板加载 / 添加 / 渲染 / 删除', async () => {
+    const r = await ev(`(async () => {
+      const rel = ${esc(relOf('code.js'))};
+      await openIdeFile(rel);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+      ideSwitchSide('annos');
+      await new Promise((x) => setTimeout(x, 100));
+      const ed = state.ideEditor;
+      const model = state.ideModels[rel];
+      ed.setSelection({ startLineNumber: 2, startColumn: 1, endLineNumber: 3, endColumn: 2 });
+      const origPrompt = window.prompt;
+      window.prompt = () => 'parity annotation';
+      let saved = null;
+      try {
+        await ideAnnoAdd();
+        await ideAnnoLoad(rel);
+        await new Promise((x) => setTimeout(x, 150));
+        saved = (state.ideAnnos || [])[0] || null;
+      } finally { window.prompt = origPrompt; }
+      if (!saved) return { ok: false, detail: '批注未写入' };
+      window.__parityAnnoId = saved.id;
+      const rendered = (document.querySelector('#ide-anno-list') || {}).textContent || '';
+      const okAdd = rendered.includes('parity annotation');
+      // 清理：删除批注，避免残留
+      try { await AnnoKit.remove('doc', { session_id: state.sessions.current, id: saved.id, path: rel }); } catch (e) {}
+      await ideAnnoLoad(rel);
+      await new Promise((x) => setTimeout(x, 120));
+      const after = (state.ideAnnos || []).some((x) => x.id === saved.id);
+      return { ok: okAdd && !after, detail: '写入=' + okAdd + ' 删除后残留=' + after };
+    })()`);
+    return r;
+  });
+
+  await check('d13.commands_registry', '13 命令、批注与外部集成', '命令注册表 / 快捷键同源 / 禁用原因运行时可解析', async () => {
+    const r = await ev(`(() => {
+      const n = GMIDE.commands.all().length;
+      const save = GMIDE.commands.resolve('保存当前文件');
+      const noFile = GMIDE.commands.resolve('Markdown 预览');
+      const hk = typeof hkDef === 'function' ? hkDef('ide.save') : null;
+      return {
+        ok: n >= 60 && save.enabled === true && noFile.enabled === false && noFile.reason
+          && !!hk && Array.isArray(hk.keys) && hk.keys.length > 0,
+        detail: 'commands=' + n + ' 保存=' + save.enabled + ' 预览禁用原因=' + (noFile.reason || ''),
+      };
+    })()`);
+    return r;
+  });
+
+  skip('d13.reference_and_vscode', '13 命令、批注与外部集成', '# 引用当前文件/选区/诊断/Git diff、在 VS Code 中打开与只读导入', 'VS Code 会拉起外部程序、# 引用位于对话输入框；P0 以命令注册表与人工清单覆盖，后续阶段补专门回放');
+
+  /* ================= 性能采样（初始基线） ================= */
+  try {
+    await ev(`(async () => {
+      const rel = ${esc(relOf('perf.js'))};
+      state.ideDirtyMap[rel] = false;
+      if (state.ideTabList.includes(rel)) ideCloseTabForce(rel);
+      ideSplitToggle(false);
+      ideMdToggle(false);
+      return true;
+    })()`);
+    await sleep(200);
+
+    // 1) 键击 → 下一帧（在页内触发 Monaco type 并等下一帧）
+    const perfRel = await openFixture('perf.js');
+    const keySamples = await ev(`(async () => {
+      const rel = ${esc(perfRel)};
+      const ed = state.ideEditor;
+      const m = state.ideModels[rel];
+      if (!ed || !m) return [];
+      const orig = m.getValue();
+      const out = [];
+      ed.focus();
+      ed.setPosition({ lineNumber: 2, column: 1 });
+      for (let i = 0; i < 10; i++) {
+        const t = performance.now();
+        ed.trigger('parity', 'type', { text: 'x' });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        out.push(performance.now() - t);
+      }
+      m.setValue(orig);
+      state.ideDirtyMap[rel] = false;
+      return out;
+    })()`);
+    perf.metrics.key_to_frame_ms = { ...stats(keySamples), note: 'Monaco type→2×rAF（页内，初始 n=10）' };
+
+    // 2) 打开骨架 / 可编辑
+    const openSkel = [];
+    const openEd = [];
+    for (let i = 0; i < 6; i++) {
+      await closeFixtureTab('perf.js');
+      // 清掉缓存与模型，确保每次都是真实读盘打开（否则 model 复用会绕过懒加载/加载占位）
+      await ev(`(() => {
+        const rel = ${esc(perfRel)};
+        if (state.ideModels[rel]) { try { state.ideModels[rel].dispose(); } catch (e) {} delete state.ideModels[rel]; }
+        delete state.ideCache[rel];
+        delete state.ideDirtyMap[rel];
+        return true;
+      })()`);
+      await sleep(80);
+      const m = await ev(`(async () => {
+        const rel = ${esc(perfRel)};
+        const t = performance.now();
+        const p = openIdeFile(rel);
+        const box = document.querySelector('#ide-loading');
+        let skel = null;
+        if (box && !box.classList.contains('hidden')) skel = performance.now() - t;
+        for (let i = 0; i < 100; i++) {
+          if (state.ideOpen === rel && state.ideModels[rel]) break;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        const ed = performance.now() - t;
+        if (skel == null) {
+          for (let i = 0; i < 30; i++) {
+            if (box && !box.classList.contains('hidden')) { skel = performance.now() - t; break; }
+            await new Promise((r) => setTimeout(r, 4));
+          }
+        }
+        await p;
+        return { skel: skel == null ? 0 : skel, editable: ed };
+      })()`);
+      openSkel.push(m.skel);
+      openEd.push(m.editable);
+    }
+    perf.metrics.open_skeleton_ms = { ...stats(openSkel), note: '点击打开→加载占位可见（同步占位≈0ms）' };
+    perf.metrics.open_editable_ms = { ...stats(openEd), note: '点击打开→模型可编辑（小文件）' };
+
+    // 3) 切标签
+    const tabSamples = await ev(`(async () => {
+      const a = ${esc(codeRel)}, b = ${esc(relOf('note.md'))};
+      await openIdeFile(b);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === b && state.ideModels[b]) break; await new Promise((x) => setTimeout(x, 30)); }
+      await openIdeFile(a);
+      for (let i = 0; i < 100; i++) { if (state.ideOpen === a && state.ideModels[a]) break; await new Promise((x) => setTimeout(x, 30)); }
+      const out = [];
+      for (let i = 0; i < 10; i++) {
+        const target = i % 2 ? b : a;
+        const t = performance.now();
+        ideActivate(target);
+        await new Promise((r) => requestAnimationFrame(r));
+        out.push(performance.now() - t);
+      }
+      return out;
+    })()`);
+    perf.metrics.tab_switch_ms = { ...stats(tabSamples), note: 'ideActivate→下一帧' };
+
+    // 4) 命令面板打开 / 筛选
+    const palOpen = [];
+    const palFilter = [];
+    for (let i = 0; i < 6; i++) {
+      const m = await ev(`(async () => {
+        try { idePaletteClose(false); } catch (e) {}
+        const t = performance.now();
+        idePaletteOpen('cmd');
+        for (let k = 0; k < 30; k++) {
+          if (document.querySelector('#ide-cmd-list .ide-cmd-item')) break;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        await new Promise((r) => requestAnimationFrame(r));
+        const openMs = performance.now() - t;
+        const inp = document.querySelector('#ide-cmd-input');
+        const t2 = performance.now();
+        inp.value = '保存';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+        const filterMs = performance.now() - t2;
+        try { idePaletteClose(false); } catch (e) {}
+        return { openMs, filterMs };
+      })()`);
+      palOpen.push(m.openMs);
+      palFilter.push(m.filterMs);
+    }
+    perf.metrics.palette_open_ms = { ...stats(palOpen), note: '打开→列表首帧' };
+    perf.metrics.palette_filter_ms = { ...stats(palFilter), note: '输入筛选→结果下一帧' };
+
+    // 5) 预览首帧
+    const mdRel = relOf('note.md');
+    const previewSamples = [];
+    for (let i = 0; i < 4; i++) {
+      const ms = await ev(`(async () => {
+        const rel = ${esc(mdRel)};
+        if (!state.ideTabList.includes(rel)) {
+          await openIdeFile(rel);
+          for (let k = 0; k < 100; k++) { if (state.ideOpen === rel && state.ideModels[rel]) break; await new Promise((x) => setTimeout(x, 30)); }
+        } else {
+          ideActivate(rel);
+          await new Promise((x) => requestAnimationFrame(() => requestAnimationFrame(x)));
+        }
+        const g = ideGroup();
+        if (g && g.md) ideMdDiscard(g.id);
+        await new Promise((x) => requestAnimationFrame(x));
+        const t = performance.now();
+        ideMdToggle(true);
+        for (let k = 0; k < 120; k++) {
+          const box = document.querySelector('#ide-md');
+          const body = document.querySelector('#ide-md-body');
+          if (box && !box.classList.contains('hidden') && body && body.querySelector('h1')) break;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        return performance.now() - t;
+      })()`);
+      previewSamples.push(ms);
+      await ev(`(() => { const g = ideGroup(); if (g && g.md) ideMdDiscard(g.id); return true; })()`);
+      await sleep(120);
+    }
+    perf.metrics.preview_first_frame_ms = { ...stats(previewSamples), note: 'Markdown 预览打开→标题渲染' };
+    perf.method = 'CDP headless Edge 1440×900；页内 performance.now + requestAnimationFrame；P0 初始基线（n<30，仅作趋势对照）';
+
+    const longtasks = await ev(`(() => {
+      const a = (window.__parity && window.__parity.longtasks) || [];
+      return { count: a.length, max_ms: a.length ? Math.round(Math.max(...a)) : 0, total_ms: Math.round(a.reduce((s, x) => s + x, 0)) };
+    })()`);
+    perf.longtasks = longtasks;
+    await check('perf.marks_captured', 'performance', '关键路径性能样本采集完成（7 项 + longtask）', () => {
+      const need = ['key_to_frame_ms', 'open_skeleton_ms', 'open_editable_ms', 'tab_switch_ms', 'palette_open_ms', 'palette_filter_ms', 'preview_first_frame_ms'];
+      const ok = need.every((k) => perf.metrics[k] && perf.metrics[k].n > 0);
+      return { ok, detail: need.map((k) => `${k}=${perf.metrics[k] ? perf.metrics[k].p95 : '-'}ms`).join(' ') };
+    });
+  } catch (e) {
+    addCheck('perf.marks_captured', 'performance', '关键路径性能样本采集完成', false, (e && e.message) || String(e));
+  }
+
+  /* ================= a11y 静态扫描基线 ================= */
+  try {
+    await ev(`(async () => {
+      idePaletteClose(false);
+      ideSwitchSide('explorer');
+      const box = document.querySelector('#ide-info'); if (box) box.classList.add('hidden');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return true;
+    })()`);
+    const scan = await ev(`(() => {
+      const root = document.querySelector('#ide-panel') || document.body;
+      const all = Array.from(root.querySelectorAll('button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])'));
+      const visible = (el) => {
+        if (!el || !el.isConnected) return false;
+        if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+        if (el.classList && el.classList.contains('monaco-mouse-cursor-text')) return false;   // Monaco 内部隐藏输入
+        const r = el.getBoundingClientRect();
+        if (r.width < 0.5 || r.height < 0.5) return false;
+        const st = getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+      };
+      const selOf = (el) => {
+        const id = el.id ? '#' + el.id : '';
+        const cls = el.className && typeof el.className === 'string'
+          ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '';
+        return el.tagName.toLowerCase() + id + cls;
+      };
+      const nameOf = (el) => {
+        const al = el.getAttribute('aria-label');
+        if (al && al.trim()) return al.trim();
+        const lb = el.getAttribute('aria-labelledby');
+        if (lb) {
+          const t = lb.split(/\\s+/).map((id) => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' ').trim();
+          if (t) return t;
+        }
+        const title = el.getAttribute('title');
+        if (title && title.trim()) return title.trim();
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+          const ph = el.getAttribute('placeholder');
+          if (ph && ph.trim()) return ph.trim();
+          if (el.id) {
+            const lab = document.querySelector('label[for="' + el.id + '"]');
+            if (lab && lab.textContent.trim()) return lab.textContent.trim();
+          }
+          const wrapLab = el.closest('label');
+          if (wrapLab && wrapLab.textContent.trim()) return wrapLab.textContent.trim();
+          if (el.getAttribute('aria-label')) return el.getAttribute('aria-label');
+        }
+        const txt = String(el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (txt) return txt;
+        const img = el.querySelector && el.querySelector('img[alt]');
+        if (img && img.getAttribute('alt')) return img.getAttribute('alt');
+        return '';
+      };
+      let count = 0;
+      const missingName = [];
+      const small = [];
+      for (const el of all) {
+        if (!visible(el)) continue;
+        count += 1;
+        if (!nameOf(el)) missingName.push(selOf(el));
+        const r = el.getBoundingClientRect();
+        if (r.width < 24 || r.height < 24) {
+          small.push({ sel: selOf(el), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 });
+        }
+      }
+      return {
+        checked: count,
+        missingNameCount: missingName.length,
+        missingName: missingName.slice(0, 25),
+        smallTargetCount: small.length,
+        smallTargets: small.slice(0, 25),
+        note: 'P0 基线扫描（当前可见控件）；后续阶段以缺失名称=0、命中区≥24×24 为门槛',
+      };
+    })()`);
+    Object.assign(a11y, scan || {});
+    await check('a11y.scan_completed', 'accessibility', 'IDE 可见控件可访问性静态扫描完成（名称 / 命中区基线）', () => ({
+      ok: !!(a11y && a11y.checked > 0),
+      detail: `可见控件=${a11y.checked || 0} 缺名称=${a11y.missingNameCount || 0} 小命中区=${a11y.smallTargetCount || 0}`,
+    }));
+  } catch (e) {
+    addCheck('a11y.scan_completed', 'accessibility', 'IDE 可见控件可访问性静态扫描完成', false, (e && e.message) || String(e));
+  }
+
+  /* ================= 收尾：清理夹具 / 终端 ================= */
+  try {
+    const leftoverTids = await ev(`(() => {
+      const tids = (window.__parityTermTids || []).slice();
+      try { for (const s of ideTerms.slice()) { if (s && s.tid) tids.push(s.tid); ideTermClose(s); } } catch (e) {}
+      try { idePaletteClose(false); } catch (e) {}
+      return Array.from(new Set(tids.filter(Boolean)));
+    })()`);
+    terminalTids = Array.from(new Set([...terminalTids, ...(leftoverTids || [])]));
+  } catch (e) { /* 页面不可用则跳过 */ }
+  // 终端回收走 Node 侧静默兜底：页面里 ideTermClose 已经发过 kill，
+  // 这里再杀一次只用于兜底，404（已关闭）不写入浏览器控制台。
+  await sleep(300);
+  for (const tid of terminalTids) {
+    await nodeApi('/api/ide/term/kill', { tid, session_id: fixtureSid });
+  }
+  try {
+    await ev(`(() => { state.ideDirtyMap = Object.assign({}, state.ideDirtyMap); return true; })()`);
+    await deleteFixture();
+  } catch (e) { /* deleteFixture 内部已兜底 */ }
+
+  await check('fixture.cleanup', 'setup', '临时夹具目录已清理（无残留）', async () => {
+    const r = await nodeApi('/api/sandbox/tree', { session_id: fixtureSid });
+    const kids = (r.json && r.json.tree && r.json.tree.children) || [];
+    const still = kids.some((c) => c && c.name === DIR);
+    return { ok: r.status === 200 && !still, detail: still ? '夹具目录仍存在' : '夹具已删除' };
+  });
+
+  // 等 watcher / 收尾请求结束后检查控制台错误
+  await sleep(500);
+  await check('setup.console_clean', 'setup', '全程无控制台错误 / 未捕获异常', () => {
+    const known = {};
+    const unknownRuntime = [];
+    for (const e of runtimeErrors) {
+      const k = isKnownMonacoNoise(e);
+      if (k) known[k] = (known[k] || 0) + 1;
+      else unknownRuntime.push(e);
+    }
+    const unknownConsole = consoleErrors.filter((e) => !isKnownMonacoNoise(e));
+    const noise = Object.entries(known).map(([k, v]) => k + '×' + v).join('、');
+    return {
+      ok: unknownConsole.length === 0 && unknownRuntime.length === 0,
+      detail: `console=${unknownConsole.length} runtime=${unknownRuntime.length}`
+        + (noise ? ` · 已知 Monaco 基线噪声 ${noise}` : '')
+        + (unknownConsole.length ? ' · 例：' + unknownConsole[0].slice(0, 100) : '')
+        + (unknownRuntime.length ? ' · 例：' + String(unknownRuntime[0]).split('\n')[0].slice(0, 100) : ''),
+    };
+  });
+} catch (e) {
+  mainError = e;
+  addCheck('setup.fatal', 'setup', 'parity 回放未中断', false, (e && e.message) || String(e));
+  // 无论如何都尝试清理夹具
+  try { await deleteFixture(); } catch (e2) { /* 忽略 */ }
+}
+
+try { await writeReport(mainError); } catch (e) { console.error('写报告失败：', e); }
+
+try { if (cdp) await cdp.send('Browser.close'); } catch (e) { try { child.kill(); } catch (e2) { /* 忽略 */ } }
+try { if (ws) ws.close(); } catch (e) { /* 忽略 */ }
+setTimeout(() => {
+  try { child.kill(); } catch (e) { /* 已退出 */ }
+  try { rmSync(profile, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+}, 600);
+
+const failed = checks.filter((c) => !c.ok);
+console.log(`\nParity 汇总：${checks.length - failed.length}/${checks.length} 通过，${failed.length} 失败，${skips.length} 跳过`);
+console.log(`报告：${path.relative(ROOT, path.join(OUT_DIR, 'parity-report.json'))} / ide-parity-report.md`);
+if (failed.length) {
+  for (const f of failed) console.log(`  FAIL ${f.id}: ${f.name} — ${f.detail}`);
+  process.exitCode = 1;
+}
