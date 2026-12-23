@@ -2823,11 +2823,12 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="笔记 旁注 划词问答 记入笔记 大纲 反向链接 批注 图谱 版本 导出 自动保存">
+        <details class="help-sec" data-search="笔记 旁注 划词问答 记入笔记 大纲 反向链接 批注 图谱 版本 导出 自动保存 纠错 源码 分栏 双向同步 撤销栈">
           <summary>笔记、旁注与划词问答</summary>
           <div class="help-body">
             <ul>
-              <li><strong>笔记工作区</strong>：左侧文件夹树（可建多级目录）、中间 Markdown 编辑（编辑 / 源码切换）、右侧大纲 / 反向链接 / 批注 / 图谱；编辑后约 250ms 防抖自动保存到本机 <code>data/notes/</code>，切走页面立即保存；有版本历史与对比、导出 Markdown、快速搜索（Ctrl+P 输入名字或 <code>&gt;</code> 执行操作）。</li>
+              <li><strong>笔记工作区</strong>：左侧文件夹树（可建多级目录）、中间 Markdown 编辑（编辑 / 源码 / 预览，支持编辑 + 源码分栏双向同步，保留光标、滚动与撤销栈，切换视图不丢刚输入内容）、右侧大纲 / 反向链接 / 批注 / 图谱；编辑后约 250ms 防抖自动保存到本机 <code>data/notes/</code>，切走页面立即保存；有版本历史与对比、导出 Markdown、快速搜索（Ctrl+P 输入名字或 <code>&gt;</code> 执行操作）。</li>
+              <li><strong>Markdown 纠错</strong>：工具栏「纠错」开关默认开启，只提示可确定的规则（代码围栏未闭合、标题 <code>#</code> 后缺空格、全角 <code>＃</code>、标题跳级、行尾空白、连续空行、同级列表符号混用、表格列数、双链不存在、末尾缺换行 / 多余空行），安全项可逐条或「全部修正」，并在源码视图显示波浪线；不按行统计 <code>*</code> / 反引号 / <code>$</code> 的奇偶配对（这些符号常作字面量且强调可跨行，误报太多）。</li>
               <li><strong>记入笔记</strong>：任意消息操作或旁注卡片里点「记入笔记 / 整段记入笔记」，可新建笔记或追加到已有笔记；新建时可选择保存文件夹；已记入的消息会带标记。只有你主动点才会写入，聊天不会自动改你的笔记。</li>
               <li><strong>旁注 / 划词问答</strong>：在 AI 回复、文档或编辑器里划选一段文字，弹出「提问 / 复制 / 记入笔记」；提问会带上选区和前后文，在侧边打开问答面板，不打断主对话；右侧检查器的「旁注」页签可回看本会话所有旁注；面板支持三档字号和拖拽调整宽高。</li>
             </ul>
@@ -3127,12 +3128,13 @@
 
         <h4 class="set-group">工具与扩展</h4>
 
-        <details class="help-sec" data-search="computer 浏览器 操作 网页 白名单 站点 点击 桌面 窗口 急停 截图 验证码">
+        <details class="help-sec" data-search="computer 浏览器 操作 网页 白名单 站点 点击 桌面 窗口 急停 截图 验证码 协议 权限 file">
           <summary>Computer Use：操作内置浏览器与桌面</summary>
           <div class="help-body">
             <ul>
               <li><strong>浏览器（默认关闭）</strong>：开启后模型可用 <code>computer_*</code> 工具在编辑器里的内置浏览器页签打开网页、看交互元素编号、点击 / 输入 / 滚动 / 读 console / 截图。AI 与你看的是同一个页面；登录 / 验证码可用 <code>ask_user(action=true)</code> 请你在受控页签里完成，之后 <code>computer_see</code> 继续。</li>
               <li><strong>站点授权与禁区</strong>：内置浏览器用独立 profile，看不到你日常浏览器已登录的站点；需要登录态时在页签里登录一次，cookie 留在它自己的配置目录。新站点授权有「每次询问（默认）/ 自动批准（仅 https 公网域名，http / IP / 非常规端口 / punycode 仍会问）/ 始终允许（不建议）」；银行 / 支付 / 邮箱 / 密码管理器、禁止站点与本程序界面永远拒绝；提交 / 支付 / 删除类按钮仍会先问。可填始终允许站点（支持 <code>*.example.com</code>）。</li>
+              <li><strong>新建标签与协议边界</strong>：<code>computer_tabs(action=new)</code> 与 <code>computer_open</code> 走同一套站点策略与审批；内置浏览器只接受 <code>http / https / about:blank</code>，建标签、导航、页面内跳转 / 重定向 / <code>window.open</code> 与 CDP 导航都会拒绝 <code>file:</code> / <code>javascript:</code> / <code>data:</code>；内置浏览器独立分区（<code>persist:gm-browser</code>）的麦克风 / 通知 / 剪贴板等敏感权限默认拒绝（仅保留全屏），需要看本地 HTML 请用编辑器预览（只读沙箱内页面）。</li>
               <li><strong>桌面（Windows UIA，单独开关）</strong>：只允许操作白名单 exe 的窗口（留空 = 桌面功能不可用；可开「无限制」放开全部可见窗口）；提权 / 管理员窗口直接拒绝，密码框不读不填；急停 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>（按一次冻结，再按恢复）。</li>
               <li><strong>截图与快照</strong>：页面全画布 / 自绘界面没有可读控件时自动补一张截图给视觉模型（同目标 30 秒最多一次，可关省 token）；页面快照字数上限默认 4000。</li>
             </ul>
@@ -3211,18 +3213,18 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览 搜索 替换 范围 include exclude 撤销 工作区 快照 分屏 拖拽 PanelHost 最大化">
+        <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览 搜索 替换 范围 include exclude 撤销 工作区 快照 分屏 拖拽 PanelHost 最大化 编辑组 固定 pinned CloseSaved 关闭已保存 Ctrl+1 Ctrl+K 拖拽拆分 滚动同步">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
             <ul>
               <li><strong>切换与根目录</strong>：左侧顶部切换 Solo / IDE，状态会记住；IDE 的文件夹是当前会话选的沙箱目录（没选目录是空工作区，先去能力浮层选目录）。文件树按目录懒加载并随文件变化刷新；读目录失败会给「重试」，空沙箱可点「新建文件」。</li>
-              <li><strong>基本操作与键盘</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。文件树支持 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>、<kbd>Home</kbd>、<kbd>End</kbd>、<kbd>Enter</kbd>、<kbd>Space</kbd>、<kbd>F2</kbd>、<kbd>Delete</kbd>、<kbd>Shift</kbd>+点击 / <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> 多选、菜单键（或 <kbd>Shift</kbd>+<kbd>F10</kbd>）打开右键菜单，<kbd>Esc</kbd> 关闭并把焦点还给原来的行。</li>
+              <li><strong>基本操作与键盘</strong>：文件树点开文件，中间多标签编辑，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存，未保存标签带 <code>●</code>；自动保存可选关闭 / 停 1 秒后保存 / 窗口失焦保存；空白字符可视化可选；<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 里可保存全部；下方终端默认 PowerShell、工作目录为沙箱；活动栏 VS Code 图标用本机 VS Code 打开同一目录。编辑组快捷键：<kbd>Ctrl</kbd>+<kbd>1..4</kbd> 聚焦第 1–4 个编辑组（浏览器占用时用 <kbd>Alt</kbd>+<kbd>1..4</kbd>）；全局键位可改，<kbd>Ctrl</kbd>+<kbd>K</kbd> 前缀系列支持 <kbd>Ctrl</kbd>+<kbd>K</kbd> <kbd>V</kbd> 侧边预览、<kbd>Ctrl</kbd>+<kbd>K</kbd> <kbd>Ctrl</kbd>+<kbd>S</kbd> 快捷键设置（输入框 / 编辑器内让路 Monaco 自带 Ctrl+K）。文件树支持 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>、<kbd>Home</kbd>、<kbd>End</kbd>、<kbd>Enter</kbd>、<kbd>Space</kbd>、<kbd>F2</kbd>、<kbd>Delete</kbd>、<kbd>Shift</kbd>+点击 / <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> 多选、菜单键（或 <kbd>Shift</kbd>+<kbd>F10</kbd>）打开右键菜单，<kbd>Esc</kbd> 关闭并把焦点还给原来的行。</li>
               <li><strong>搜索与替换</strong>：侧栏搜索可选「沙箱」或「当前文件」范围，支持包含 / 排除文件（空格分隔多个通配符）、正则、区分大小写与语义搜索；沙箱搜索实时显示已扫描文件数与命中数并可取消，点结果跳到文件对应行且保留搜索上下文。全部替换前先预演会改哪些文件 / 多少处，并提示其中有未保存修改的文件（不会覆盖你正在编辑的内容）；确认后写盘，可点提示里的「撤销」或搜索面板的「撤销上次替换」一次性撤回；当前文件替换可用编辑器 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 单步撤销。</li>
               <li><strong>命令面板与快速打开</strong>：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> 打开命令面板、<kbd>Ctrl</kbd>+<kbd>P</kbd> 快速打开文件；无输入时按「最近使用 / 最近打开」分组置顶，结果行显示快捷键与分组；快捷键直接读取设置 →「快捷键」里的当前绑定，改键后自动更新。工具栏按钮、右键菜单与快捷键都走同一份命令注册表，当前不可执行的命令（如未打开文件时的保存 / 格式化、未启动调试时的单步）会标出原因，执行时只提示不误触发。<kbd>↑</kbd><kbd>↓</kbd> 选择、<kbd>Enter</kbd> 执行、<kbd>Esc</kbd> 关闭，关闭后焦点回到打开前的位置；操作失败提示若可重试会带「重试」按钮。</li>
-              <li><strong>分屏与布局恢复</strong>：<kbd>Ctrl</kbd>+<kbd>\</kbd> 左右分屏，标签可拖到另一栏，预览标签单击 / 双击固定；窄窗口自动合并分屏。侧栏折叠 / 宽度 / 当前视图、工作区折叠、底部面板（终端 / 问题 / 大纲 / 结果）页签与高度 / 最大化、分屏比例与左右标签、最近文件、预览状态和导航 / 关闭记录统一保存在工作区快照里，重开 IDE 自动恢复；旧版本保存的状态会无损迁移。</li>
+              <li><strong>多编辑组、分屏与布局恢复</strong>：最多 1–4 个编辑组（组头拆分按钮 / <code>⋯</code> 组菜单里的四方向拆分与布局预设 / 最大化 / 锁定）；标签拖到另一编辑区四边会显示落点预览并拆分（<kbd>Ctrl</kbd> 拖拽复制，<kbd>Esc</kbd> 取消），拖到标签或标签栏空白处可移动 / Ctrl 复制；窄宽时放不下的编辑器动作按优先级收进本组 <code>⋯</code> 菜单。标签可右键「固定标签」（置左、pin 图标、不被预览替换）与「取消固定」，并支持「关闭已保存」（保留未保存）；固定状态、分屏布局 / 比例、各组标签、侧栏折叠 / 宽度 / 当前视图、工作区折叠、底部面板（终端 / 问题 / 大纲 / 结果）页签与高度 / 最大化、最近文件、预览状态和导航 / 关闭记录统一保存在工作区快照里，重开 IDE 自动恢复（恢复时去重并固定区置前）；旧版本保存的状态会无损迁移。</li>
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
-              <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 点击标签栏的眼睛按钮在侧边打开预览（<kbd>Alt</kbd>+点击在当前分组打开），预览中同一按钮切回源码，也支持 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 切换预览与导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
+              <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；地址栏输入本地 <code>file://</code> / 绝对路径会按当前沙箱归一化（工作区外明确提示）。Markdown 点击标签栏的眼睛按钮在侧边打开预览（<kbd>Alt</kbd>+点击在当前分组打开，<kbd>Ctrl</kbd>+<kbd>K</kbd> <kbd>V</kbd> 侧边打开且保留编辑器焦点），预览中同一按钮切回源码，也支持 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 切换预览与导出 HTML / PDF；预览支持编辑↔预览双向滚动同步、源码选中行标记、<kbd>Alt</kbd>+双击预览块跳回源码（普通双击保留选词）。导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试；导出打包失败会明确报错而不是生成空文件。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
               <li><strong>打开反馈与后台任务</strong>：点击打开文件会立刻出现加载标签与编辑区骨架，慢文件或读取慢不会挡住其它标签；打开失败会在编辑区保留原因与「重试 / 关闭」占位。构建、编译、导出、调试、翻译等长任务会出现在底部状态栏：点任务可跳到对应面板 / 输出，运行中可取消；失败的任务保留原因与「重试」按钮。没有打开文件但仍有后台任务时状态栏也会显示。</li>
               <li><strong>AI 改写与追问</strong>：<kbd>Ctrl</kbd>+<kbd>I</kbd> 内联改写会先弹出草稿 / diff 卡片，点「应用替换」才真正改代码（<kbd>Ctrl</kbd>+<kbd>Z</kbd> 或提示里的「撤销」可恢复），请求失败可重试，<kbd>Esc</kbd> 或「取消」中止请求且不改代码；<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> 选中追问只打开旁注卡片，不改动当前缓冲区与选区。</li>
               <li><strong>草稿备份与恢复</strong>：编辑中的未保存文件约停顿 0.7 秒自动备份草稿，保存或关闭后自动清理。下次进入 IDE 如果发现草稿，编辑区上方会出现恢复条并校验文件：磁盘未变可直接「恢复草稿」（只放回编辑器，不会自动写盘，确认后 <kbd>Ctrl</kbd>+<kbd>S</kbd>）；磁盘被外部修改会标出，可选「另存副本」（写到 <code>.recovered</code> 保留两边）或「丢弃」；文件已不存在时恢复会按草稿重建。若上次 IDE 异常退出，恢复条会先挂起自动恢复，由你选择「恢复上次工作区」或「使用默认布局」；审阅队列也会随工作区一起恢复。</li>
@@ -3308,11 +3310,11 @@
           </div>
         </details>
 
-        <details class="help-sec" data-search="过程 折叠 时间轴 阶段 步骤 思考 工具 异常 tl;dr 证据区 计划卡 过程跟随">
+        <details class="help-sec" data-search="过程 折叠 时间轴 阶段 步骤 思考 工具 异常 tl;dr 证据区 计划卡 过程跟随 旁白 摘要">
           <summary>对话过程显示：折叠、时间轴与证据区</summary>
           <div class="help-body">
             <ul>
-              <li><strong>默认只给结论</strong>：过程折叠默认收起；顶部两行是状态 + 标题 + 元信息 + 阶段 Stepper（合并计划卡与过程条）；展开后是完整时间轴（步骤 + 工具 / Skill / 验收节点 + 时间戳），顶部横条可切换「全部 / 思考 / 工具 / 异常」。工具直接建卡铺开，不再藏「还有 N 个工具」。</li>
+              <li><strong>默认只给结论</strong>：过程折叠默认收起；顶部两行是状态 + 标题 + 元信息 + 阶段 Stepper（合并计划卡与过程条）；展开后是完整时间轴（步骤 + 工具 / Skill / 验收节点 + 时间戳），顶部横条可切换「全部 / 思考 / 工具 / 异常」。工具直接建卡铺开，不再藏「还有 N 个工具」。过程旁白作为折叠外的两行摘要条目展示（带时间戳，点击 / <kbd>Enter</kbd> / <kbd>Space</kbd> 展开完整内容），不随过程筛选或折叠隐藏。</li>
               <li><strong>答案区</strong>：答案开头最多 3 条 TL;DR；目录收成答案头行胶囊；复核汇总 / 改动文件 / 来源 / 记忆收进答案尾部「证据区」；验收早期失败后续通过的节点会标为琥珀色「已恢复」，不再显示红色失败。</li>
               <li><strong>过程自动跟随</strong>：开启后过程区出现新步骤会自动带进视野但不强拉到底部，你向上翻就暂停，回到顶部 / 点「回到底部」恢复；可在「外观与对话 → 对话过程」关闭。</li>
               <li><strong>移动端</strong>：展开过程是底部抽屉（50% / 88% 两档吸附、拖动条、遮罩 / Esc 收起）；表格首列固定并有左右滑动提示。</li>
@@ -3365,7 +3367,7 @@
           <summary>阅读 PDF 和文档</summary>
           <div class="help-body">
             <ul>
-              <li><strong>打开方式</strong>：在 IDE 文件树点 PDF，阅读器会停靠编辑区并像普通文件一样出现在标签栏（点别的代码标签自动回到文件）；顶栏 ⤢ 可切回占满窗口的全屏模式。阅读器也能直接打开 / 搜索 / 翻译 / 批注 / 裁剪 / 公式识别 <code>@upload/</code> 聊天附件。</li>
+              <li><strong>打开方式</strong>：在 IDE 文件树点 PDF，阅读器会停靠编辑区并像普通文件一样出现在标签栏（点别的代码标签自动回到文件）；顶栏 ⤢ 可切回占满窗口的全屏模式。多个编辑组可同时各开一个阅读器实例（独立状态）；快速切换文档 / OCR 重开时会丢弃过期响应并释放旧 PDF，全文查找也按请求序号丢弃旧结果，不再串页或跳错页。阅读器也能直接打开 / 搜索 / 翻译 / 批注 / 裁剪 / 公式识别 <code>@upload/</code> 聊天附件。</li>
               <li><strong>阅读视图</strong>：PDF 支持「原页 / 译页 / 版式对照」，三者共用同一页面宽度不跳动；Word / PPT 没有原页图像，使用纯原文阅读流。</li>
               <li><strong>翻译与学术辅助</strong>：按需翻译，不会一打开就整本翻，可只译当前页或整篇；术语表在「Aa → 术语表」，支持用户 / 领域 / 自动三层合并并可锁定译名；左侧目录按正文 / 附录 / 参考文献分组，正文引用角标可打开文献面板。</li>
               <li><strong>边读边问边记</strong>：阅读器右侧可同时保留 AI 对话和停靠笔记；空间不够时文件树和目录自动收起，顶栏 ☰ 可再展开；打不开时保留界面显示原因并可点重试。</li>

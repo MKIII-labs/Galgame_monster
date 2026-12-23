@@ -214,14 +214,14 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-22</div>
+    <div class="eyebrow">项目说明书 · 复刻版 · 2026-12-23</div>
     <h1>Galgame Monster：把本地 AI 工作台从零搭起来</h1>
     <p class="lead">写给项目发起者的一份完整手册：不需要会写代码，也能看懂系统怎么运转、有哪些模块、按什么顺序开发、每一步做到什么程度算合格，并把整个项目复刻出来。</p>
     <ul class="hero-meta">
       <li>适用平台：Windows 桌面</li>
       <li>数据位置：只在本机</li>
       <li>模型接口：由使用者自己提供</li>
-      <li>说明书基线：版本 3.11.0</li>
+      <li>说明书基线：版本 3.12.0</li>
     </ul>
     <div class="hero-actions">
       <a class="btn primary" href="#roadmap">查看复刻路线图</a>
@@ -981,6 +981,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
               <h4>具体操作</h4>
               <ol>
                 <li><strong>做 IDE 工作区：</strong>以当前会话选定文件夹为根；文件树（<code>ide-tree.js</code>）按目录懒加载、watcher 增量刷新、完整键盘与菜单键、多选 / 拖拽 / 失败重试；搜索替换（<code>ide-search.js</code>）支持沙箱 / 当前文件范围、include / exclude、SSE 进度取消与单次可撤销替换；标签与分屏（<code>ide-tabs.js</code>）支持预览固定、跨分组拖拽、窄屏合并；侧栏与底部面板由 PanelHost（<code>ide-panels.js</code>）统一注册；工作区快照 v1（<code>ide-workspace.js</code>）统一保存布局 / 标签 / 预览并迁移旧键；命令中心统一快捷键 / 工具栏 / 菜单与 MRU；P4 再加入乐观打开骨架与失败重试占位、AI 补全可取消 / 无模型设置入口、内联改写草稿 diff 与撤销、统一后台任务状态栏（<code>ide-tasks.js</code>：构建 / 编译 / 导出 / 调试 / 翻译）；P5 加入未保存草稿自动备份 / 崩溃恢复提示（恢复草稿 / 另存副本 / 丢弃 / 恢复上次工作区 / 默认布局）、审阅队列快照恢复、命中去重与减弱动效跟随；P6 把 IDE 预算 / 复杂度 / 计数器 / 静态验收作为棘轮门禁接入 CI（<code>scripts/check_ide_ci.mjs</code>），并如实记录行数 / IDE-CI / 主观测评等历史硬门未达成项；Phase 2 体验优化（命令分组、引导卡、快捷键 HUD、焦点归还矩阵、草稿校验和与恢复统计、LSP 预热）与 Phase 3（调试会话 / 构建链真实回放、隔离 Electron 桌面实机 n=30 与真实 WebContentsView 复核）同步完成。</li>
+                <li><strong>3.12 对齐 VS Code 与细节：</strong>1–4 编辑组（组头拆分按钮 / <code>⋯</code> 菜单预设 / 最大化 / 锁定）；标签拖到编辑区四边显示落点并拆分（Ctrl 复制、Esc 取消）；<code>Ctrl+1..4</code> 聚焦编辑组、<code>Ctrl+K V</code> 侧边预览（保留编辑器焦点）、<code>Ctrl+K Ctrl+S</code> 快捷键设置、Quick Open <code>Ctrl+Enter</code> 侧开；独立固定标签（置左 / 快照持久化）+ Close Saved；每组动作窄宽按优先级收进 <code>⋯</code>；Markdown 渲染行映射、选中行标记、编辑↔预览双向滚动同步、<code>Alt</code>+双击跳源码、标签右键预览入口；编辑器 / 阅读器 / 笔记分栏的竞态与状态恢复修复。</li>
                 <li><strong>做文件冲突保护：</strong>关闭未保存文件先问；磁盘文件被外部修改后保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列出影响文件，不强行覆盖正在编辑的内容。</li>
                 <li><strong>做编码与终端：</strong>打开自动识别 UTF-8 与 GBK，保存按原编码写回；底部终端在沙箱目录运行；可一键用本机 VS Code 打开同一目录；页面可在内置预览打开。</li>
                 <li><strong>做代码工具：</strong>可选类型检查与符号跳转服务；AI Tab 补全必须配置轻量模型才触发，输入停顿后显示灰色建议，按 Tab 接受、Esc 关闭；Git 提交权限独立于写入审批（不开放 / 每次确认 / 完全自动）。</li>
@@ -1177,7 +1178,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
                   <li>技能包默认不展开正文，命中后才读取；参考文件按需读取；试触发能显示命中结果。</li>
                   <li>插件安装后提示重启；外部工具默认每次执行询问，只读规则可免问；未启用时明确报未启用。</li>
                   <li>钩子可阻止工具或注入上下文，失败不阻塞；未启用时不执行任何脚本。</li>
-                  <li>浏览器操作看不到日常登录态，禁区网站被拒绝，提交类按钮先询问；桌面操作白名单与急停生效。</li>
+                  <li>浏览器操作看不到日常登录态，禁区网站被拒绝，提交类按钮先询问；<code>computer_open</code> 与 <code>computer_tabs(new)</code> 都经过站点策略 / 审批，内置浏览器只接受 <code>http/https/about:blank</code>，独立分区权限默认拒绝敏感能力；桌面操作白名单与急停生效。</li>
                   <li>按需工具组能随关键词出现或主动解锁；不会把全部工具一次性塞进每轮。</li>
                 </ul>
               </div>
@@ -1380,17 +1381,18 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </div>
       </div>
 
-      <h3>5.2 当前参考基线（2026-12-21 实测）</h3>
+      <h3>5.2 当前参考基线（2026-12-23 实测）</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th style="width:230px">检查项</th><th style="width:190px">本次参考结果</th><th>怎么理解 / 什么时候重跑</th></tr></thead>
           <tbody>
             <tr><td>后台类型检查（严格模式，含未使用检查）</td><td>0 错误</td><td>每次改后台代码必跑快。</td></tr>
-            <tr><td>后台单元测试</td><td>914 项通过 / 0 失败（134 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
-            <tr><td>界面脚本语法检查</td><td>124 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
+            <tr><td>后台单元测试</td><td>923 项通过 / 0 失败（136 个文件）</td><td>核心逻辑回归；功能或测试数量变化后更新基线，不要照抄旧数字。</td></tr>
+            <tr><td>界面脚本语法检查</td><td>149 个文件通过</td><td>每次改界面脚本必跑快；不含第三方内置库。</td></tr>
             <tr><td>界面配色 / 对比度 / 触控检查</td><td>48 项对比度 + 触控检查通过</td><td>每次改样式或界面结构必跑快。</td></tr>
+            <tr><td>IDE 自动化门禁</td><td>隔离 parity 120/120（跳过 1）、IDE UX 72/72、IDE 收尾门禁 27/27（LOC 17,116）、快捷键单测 93/93、布局探针 PASS、流式单折叠回放 PASS</td><td>P0–P6 与 VS Code 对齐改动后必跑；历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录。</td></tr>
             <tr><td>浏览器交互实测</td><td>指令、帮助页、设置、多行输入框与项目说明书等关键场景通过，未见脚本异常</td><td>发布前按关键流程重跑；界面冒烟与移动端检查一并执行（本机界面冒烟脚本有 3 项与样例 PDF 缺失、沙箱图片请求相关的环境失败，以当次实跑为准）。</td></tr>
-            <tr><td>后台集成冒烟与 Python 侧检查</td><td>集成冒烟 32 项全过；Python pytest 9 项通过；译页版式单测 29/29</td><td>覆盖插件兼容、版本一致、启动器监控与常用接口；结果以当次运行输出为准。</td></tr>
+            <tr><td>后台集成冒烟与 Python 侧检查</td><td>集成冒烟 32 项全过（全量 89 个脚本发布前重跑）；Python pytest 9 项通过；译页版式单测 29/29</td><td>覆盖插件兼容、版本一致、启动器监控与常用接口；结果以当次运行输出为准。</td></tr>
           </tbody>
         </table>
       </div>
@@ -1606,7 +1608,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
         </ul>
       </div>
 
-      <h3 id="limits">G. 当前已知限制（截至 2026-12-21）</h3>
+      <h3 id="limits">G. 当前已知限制（截至 2026-12-23）</h3>
       <div class="grid cols-2">
         <div class="card">
           <h4>平台与运行</h4>
@@ -1634,7 +1636,7 @@ footer .foot-inner{max-width:880px;margin:0 auto}
 
     <footer>
       <div class="foot-inner">
-        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-22，对应版本 3.11.0。</p>
+        <p><strong>Galgame Monster · 项目说明书（复刻版）</strong>　更新于 2026-12-23，对应版本 3.12.0。</p>
         <p>使用建议：先读全局蓝图与路线图，再按 00–15 逐阶段推进；遇到说法冲突，以实际运行结果和当前功能为准，并顺手修正文档。需要打印时可直接使用浏览器打印功能。</p>
       </div>
     </footer>

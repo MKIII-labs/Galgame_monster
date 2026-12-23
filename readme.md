@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.11.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.12.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,23 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.12.0 主要变化（2026-12-23）**
+
+- **IDE VS Code 对齐 P0**：
+  - 标签拖到编辑区四边（左 / 右 / 上 / 下）显示落点预览并拆分，支持 Ctrl 拖拽复制、拖到标签上或标签栏空白处复制、Esc 取消；最多 4 个编辑组，组头拆分按钮与 `⋯` 菜单统一布局预设 / 最大化 / 锁定。
+  - `Ctrl+1..4` 聚焦第 N 个编辑组（`Alt+1..4` 替代），按当前表面聚焦编辑器 / 预览 / 自定义视图；Quick Open（文件 / 符号 / 行号）`Ctrl+Enter` 侧边打开并定位。
+  - Markdown 源码行映射（段落 / 引用 / 列表 / 表格 / 代码 / 公式 / ATX 标题）、选中行标记、编辑↔预览双向滚动同步（rAF + 块缓存二分）、`Alt`+双击预览块跳源码、标签右键预览入口；普通双击保留选词。
+  - 每组编辑器动作注册表：窄宽时按优先级把放不下的动作收进组 `⋯` 菜单，不再静默 `display:none`；右 / 3 / 4 组审阅条按 `data-rcid` 正确收拢。
+  - 键位层支持两段 Chord：`Ctrl+K V` 侧边预览（保留编辑器焦点；已在预览组时切回源码组）、`Ctrl+K Ctrl+S` 打开快捷键设置；状态栏提示 `Ctrl+K …`，输入框 / Monaco / 终端内让路，改键面板支持两段录制。
+- **IDE 固定标签与 Close Saved**：独立固定标签置左、显示 pin 图标、不被预览替换、可取消固定并随工作区快照持久化；标签右键 / 命令面板新增「关闭已保存」（保留未保存）与「固定 / 取消固定当前标签」。
+- **安全与可靠性**：
+  - Computer Use 的 `computer_tabs(action=new)` 与 `computer_open` 共用站点策略与审批；内置浏览器只接受 `http/https/about:blank`（建标签、导航、CDP 导航、页面跳转 / 重定向 / `window.open` 全部拦截 `file:`/`javascript:`/`data:`）；Electron 内置浏览器独立分区权限默认拒绝敏感能力（仅全屏），主窗口权限校验来源。
+  - 备份导出打包失败返回 HTTP 500 + 错误信息（不再返回 200 + 0 字节 ZIP）。
+  - 阅读器 `open()`/`loadPdf()` 增加请求序号与旧 PDF 销毁，快速切换 / OCR 重开不再串页；多实例翻译按钮、顶栏快捷键与全文查找竞态修复。
+  - 笔记「编辑 + 源码」分栏改为方向感知同步，填充 Monaco 使用 `executeEdits` 保留光标 / 滚动 / 撤销栈，块编辑器同步保留历史，切换视图不再丢刚输入内容。
+- **对话与笔记纠错**：移除三条启发式单行符号配平规则（`*` / 反引号 / `$`，避免大量误报，只保留确定性规则）；移除过程折叠「有新步骤 ↓」胶囊（手动展开后新步骤仍不抢滚动，右下角「回到底部」恢复跟随）；原地收尾补目录 / 前导隐藏 / 旁白引用装饰；源码视图往返保留目录监听与 TL;DR；过程旁白去掉重复渲染并修正时间戳 / 紧凑排版。
+- **版本与测试基线**：版本单一源升至 3.12.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` 923 pass / 0 fail（136 文件）；集成冒烟 32/32；`check_web_syntax.mjs` 149 文件、`check_ui_tokens.mjs` 48 项、`hotkeys_test` 93/93、IDE UX 72/72、隔离 parity 120/120（跳过 1）、IDE 收尾门禁 27/27、布局探针 PASS、桌面实机复核 PASS、`stream_single_fold_replay` PASS；IDE LOC 17,116（历史 LOC / IDE-CI / SUS 目标仍未达成，如实记录）。
 
 **3.11.0 主要变化（2026-12-22）**
 
@@ -287,10 +304,10 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 | Solo 对话 | 多会话、流式输出、停止 / 继续、上下文压缩、token 用量核算、分支、轨迹回放 | 支持 Markdown / KaTeX、附件、联网搜索、语音输入、旁注提问与自动跟随 |
 | 文件 Agent | 沙箱内读写与执行、计划驱动多轮、子代理、验收与完成声明 | 对话中可实时开关；写操作按审批档位执行；多写子代理可各用一份 git worktree 隔离后回写；清空沙箱后仍可用绝对路径只读 |
 | 文档与部署 | `doc_create` 生成 Word / Excel / PPT / PDF；`deploy` 把沙箱内静态站点发布到内置服务器，给出本机 + 局域网链接 | Office 三件套用 `fflate` 手写最小 OOXML 包（PDF 用 pdfkit）；重复部署原地更新并保持端口，可随时停止；配置 `GM_DEPLOY_CMD` 可改走外部发布命令 |
-| IDE 工作区 | Monaco 编辑器、文件树、多标签、终端、Git、Python 调试、语义索引、AI Tab 补全 | 内置 Monaco，离线可用；编码按原文件自动识别 |
-| 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token |
-| 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照，三种视图共用同一页面宽度（版式对照取左右栏较窄值），切换时页面不跳大小；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
-| 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持实时自动保存到本地（`data/notes`）、保存失败提示重试、版本对比与多标签冲突提示 |
+| IDE 工作区 | Monaco 编辑器、1–4 编辑组、固定标签 / Close Saved、拖拽拆分、文件树、多标签、内置终端、Git、Python 调试、语义索引、AI Tab 补全 | 内置 Monaco，离线可用；`Ctrl+1..4` 切组、`Ctrl+K V` 侧边预览、`Ctrl+K Ctrl+S` 快捷键设置、Quick Open `Ctrl+Enter` 侧开；编码按原文件自动识别 |
+| 内置浏览器 | 应用内多标签浏览、地址导航；Agent 可读取页面、点击与截图 | 仅 Electron；本地 CDP 桥只监听 `127.0.0.1`，使用一次性 token；只允许 http/https/about:blank；独立 `persist:gm-browser` 分区权限仅全屏，AI 新建标签同样受站点策略与审批 |
+| 文档阅读与翻译 | PDF / Word / PPT 阅读、按章节翻译、术语表、公式与图表裁图、文献与引用跳转、译文导出 | PDF 默认停靠 IDE 编辑区并带 PDF 标签，`⤢` 切全屏；提供原页 / 译页 / 版式对照；每个编辑组可独立打开阅读器（多实例）；快速切换 / OCR 重开丢弃过期响应并释放旧 PDF；Word / PPT 保留纯原文段落流；导出仅译文 / 双语 PDF / Markdown |
+| 记忆与知识 | 用户画像、知识图谱、会话记忆、笔记库、统一记忆索引 | 知识图谱可视化编辑；笔记为普通 Markdown，支持实时自动保存（`data/notes`）、版本对比与多标签冲突提示、编辑 + 源码分栏双向同步、纠错开关只检查确定性语法规则 |
 | 检索与多模态 | 联网搜索（规划 / 补搜 / 抓正文）、网页抓取、图像识别、文档解析、语音输入 | 搜索默认开启（可在能力浮层关闭）；按 Query Planner 展开检索式，弱结果自动补搜，逐页抓正文并显示进度 |
 | 手机访问 | 同一 Wi-Fi 下用手机继续对话；HTTPS 网关、扫码配对、设备吊销 | 主服务仍只监听 `127.0.0.1`；传输叠加应用层端到端加密 |
 | 终端客户端 | `gm` 连上正在运行的应用，复用同一会话与沙箱 | 交互式多轮或单次问答；`gm --start` 可顺带拉起应用 |
@@ -314,18 +331,25 @@ Galgame_monster 是一个**纯本地**的个人 AI 工作台：界面用原生 W
 
 ### 3.2 安装
 
-发布包已经内置 `runtime/python`（便携 Python + 全部依赖）与 `runtime/bun`，可直接跳到 3.3，无需安装 Python 或 Bun。
+发布包已内置 `runtime/bun`、`desktop/node_modules`（Electron 壳）与 `runtime/python`（仅 Python 插件 / 调试用），解压后直接跳到 3.3，无需安装 Bun、Node 或 Python。
 
-只有从源码开发时才需要：
+只有源码开发时才需要：
+
+```powershell
+cd desktop
+npm install        # 安装 Electron 窗口壳依赖（仓库已内置 runtime/bun 与 ts/node_modules 时不再需要别的）
+```
+
+如需开发 / 调试 Python 插件或运行 pytest，再按需准备独立 venv（应用启动本身不需要 Python）：
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# 生成发布用的精简便携 Python（约 174MB，输出到 runtime/python）
+# 可选：生成发布用的精简便携 Python（约 174MB，输出到 runtime/python）
 .\.venv\Scripts\python.exe scripts\build_python_runtime.py
 ```
 
-> 发布包用 `runtime\python\pythonw.exe`，源码开发用 `.venv\Scripts\pythonw.exe`；`Galgame_monster.bat` 按这个顺序自动选择。安装与运行必须使用同一个解释器。
+> `Galgame_monster.bat` 直接启动 `desktop\node_modules\electron\dist` 下的 Electron 壳，由 Electron 主进程拉起 TS 后端 + 网关，不再按 `pythonw.exe` 选择解释器。
 
 ### 3.3 启动
 
@@ -436,8 +460,8 @@ VS Code 风格：活动栏、文件树、多标签编辑器、左右分屏、状
 | 基础编辑 | `Ctrl+S` 保存、`Ctrl+P` 快速打开（目录树索引缓存 + 最近优先）、`Ctrl+Shift+P` 命令面板（含「保存全部文件」与最近使用 MRU）；自动保存支持 off / 延迟 / 失焦三档；UTF-8 / GBK 自动识别并按原编码写回；打开文件先建加载标签与编辑区骨架，慢文件不阻塞其它标签，读取失败在编辑区保留「重试 / 关闭」占位；切标签复用缓存 / 模型，不重复读盘冲掉未保存修改 |
 | 搜索与替换 | 搜索范围可选沙箱 / 当前文件；支持 include / exclude 文件筛选、正则、区分大小写、语义搜索；沙箱搜索按 SSE 显示进度与命中数并可取消；替换前 dry-run 列出影响文件与未保存冲突，确认后沙箱替换登记为一次可撤销事务（toast 动作或「撤销上次替换」按钮），当前文件替换走编辑器单步撤销；跳转结果不丢搜索上下文 |
 | 文件树与键盘 | 按目录懒加载并随 watcher 增量刷新；改名 / 新建 / 删除 / 拖拽移动 / 剪贴板 / Shift 多选；`↑↓←→ Home End Enter Space F2 Delete` 与菜单键（或 `Shift+F10`）全键盘可达；读目录失败给「重试」、空沙箱给「新建文件」；Git 状态装饰与 `role=tree/treeitem` |
-| 布局 | 文件管理区可收起（`Ctrl+B`），也可拖拽调宽（双击恢复 245px）；`Ctrl+\` 左右分屏，每栏独立标签 / 光标 / 滚动位置，标签可跨分组拖拽，预览标签双击 / 点击固定，关闭后可重开并有前进 / 后退历史；窄屏（<860px）自动合并分屏；右侧聊天栏可拖拽调宽（双击恢复 518px） |
-| 工作区恢复 | 侧栏折叠 / 宽度 / 当前视图、工作区折叠与已展开目录、底部面板开关 / 页签 / 高度 / 最大化、分屏比例与左右标签、最近文件、Markdown / 浏览器预览状态、导航与关闭栈、审阅队列与未保存草稿统一存入版本化快照 `gm.ide.workspace`（v1）；编辑停顿约 0.7s 自动备份脏文件草稿，保存 / 关闭时清理；再次进入 IDE 校验草稿文件是否存在 / 被外部修改，在非模态恢复条中提供「恢复草稿（只放回编辑器，不自动写盘）/ 另存副本 `.recovered` / 丢弃」，崩溃或异常退出时提示「恢复上次工作区 / 使用默认布局」并先挂起自动恢复；首次加载无损迁移旧 localStorage 键与旧 config，快照损坏自动回退默认布局并备份原始内容；恢复标签 / 分屏约 0.3s（fixture 实测，目标 ≤1s） |
+| 布局 | 文件管理区可收起（`Ctrl+B`），也可拖拽调宽（双击恢复 245px）；`Ctrl+\` 拆分或合并编辑组，最多 1–4 个编辑组（左右 / 上下拆分、预设布局、最大化、锁定），每组独立标签 / 光标 / 滚动位置；标签拖到另一编辑区四边会显示落点预览并拆分（`Ctrl` 复制，`Esc` 取消），拖到标签或标签栏空白处可移动 / Ctrl 复制；`Ctrl+1..4` 聚焦第 N 组（`Alt+1..4` 替代）、`Ctrl+K V` 侧边预览、`Ctrl+K Ctrl+S` 快捷键设置；标签可固定置左（独立 Pinned tabs，随快照保存）并右键「关闭已保存」；关闭标签后可重开并有前进 / 后退历史；窄屏（<860px）自动合并分屏；右侧聊天栏可拖拽调宽（双击恢复 518px） |
+| 工作区恢复 | 侧栏折叠 / 宽度 / 当前视图、工作区折叠与已展开目录、底部面板开关 / 页签 / 高度 / 最大化、分屏布局 / 比例 / 各组标签与固定标签、最近文件、Markdown / 浏览器预览状态、导航与关闭栈、审阅队列与未保存草稿统一存入版本化快照 `gm.ide.workspace`（v1）；编辑停顿约 0.7s 自动备份脏文件草稿，保存 / 关闭时清理；再次进入 IDE 校验草稿文件是否存在 / 被外部修改，在非模态恢复条中提供「恢复草稿（只放回编辑器，不自动写盘）/ 另存副本 `.recovered` / 丢弃」，崩溃或异常退出时提示「恢复上次工作区 / 使用默认布局」并先挂起自动恢复；首次加载无损迁移旧 localStorage 键与旧 config，快照损坏自动回退默认布局并备份原始内容；恢复时对标签去重并保持固定区在前；恢复标签 / 分屏约 0.3s（fixture 实测，目标 ≤1s） |
 | 主题 | 跟随界面主题（浅色 / 深色 / 高对比暗 / 暗夜紫 / 深林绿 / 护眼纸白），IDE 与编辑器语法色一起跟随 |
 | 空白字符 | 关闭 / 仅选区内 / 仅行尾 / 词之间 / 全部 |
 | 侧边栏 | 资源管理器 / 沙箱内搜索 / 源代码管理 / 运行和调试 / 批注 / 开发工具 |
@@ -446,7 +470,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、左右分屏、状
 | 调试 | Node/CDP 与 Python（debugpy）调试：断点、单步、变量与调用栈；Python 未安装 debugpy 时给出安装提示 |
 | 语义索引 | Python 语言服务：诊断、大纲、定义 / 引用 / 实现、悬停文档、符号重命名；可在设置里关闭 `lsp_enabled` |
 | 构建与检查 | `Shift+Alt+F` 格式化；ruff 检查、gcc 语法检查与 C/C++ 构建；LaTeX 编译 / 清理 / PDF 打开；外部命令异步执行，不阻塞对话与终端 |
-| 预览与导出 | 统一预览宿主：网页预览 / Markdown 预览共用加载骨架、进度、首帧超时与错误操作（重试 / 用默认应用打开 / 查看日志）。Markdown 预览（`Ctrl+Shift+V`）是独立预览标签页，支持代码高亮 / Mermaid / 本地图片 / 目录 / 锚点，未保存时显示 `● 未保存` 且预览与导出直接使用编辑器当前内容（不写回源文件）；「在侧边预览」把预览标签开到另一分栏，合栏后回到左栏并保持滚动与渲染状态。HTML / HTM 文件点预览按钮或 `Ctrl+Alt+V`，预览前先保存（保存失败/取消冲突则中止），不同文件各自保留浏览器标签，切换文件自动收起、回来恢复原标签而不重载。导出 HTML / PDF 在任务条显示进度、成功位置（打开 / 在文件夹显示）与失败重试，覆盖已有产物前确认；网页静态预览 / 本机 dev server 反代按会话隔离；PDF / Word / PPT 转交沉浸式阅读器。预览/导出失败与链接清理、任务与帮助见设置帮助页 |
+| 预览与导出 | 统一预览宿主：网页预览 / Markdown 预览共用加载骨架、进度、首帧超时与错误操作（重试 / 用默认应用打开 / 查看日志）。Markdown 预览是同一文件标签的 viewMode（眼睛按钮 / `Ctrl+Shift+V` 切换，`Ctrl+K V` 在侧边打开；`Alt`+点击当前组），支持代码高亮 / Mermaid / 本地图片 / 目录 / 锚点、编辑↔预览双向滚动同步、当前源码行标记、`Alt`+双击预览块跳回源码（普通双击保留选词）、标签右键「打开预览 / 在侧边打开预览」；未保存时显示 `● 未保存`，预览与导出直接使用当前内容而不写回源文件；跨组实时预览合栏后回到左栏并保持状态。HTML / HTM 文件点预览按钮或 `Ctrl+Alt+V`，预览前先保存；预览输入本地 `file://` 或绝对路径会先按当前沙箱归一化（工作区外明确提示，不越界读取）。每组编辑器动作窄宽时按优先级收进组 `⋯` 菜单；导出 HTML / PDF 在任务条显示进度、成功位置（打开 / 在文件夹显示）与失败重试，覆盖已有产物前确认；导出打包失败会明确报错而不是生成空文件；PDF / Word / PPT 转交沉浸式阅读器。 |
 | 交互反馈 | 切标签恢复光标 / 选区 / 滚动 / 折叠；打开文件立即出加载标签与骨架；读取失败保留错误占位可重试 / 关闭；右键菜单支持 ↑↓ / Home / End / Esc 且菜单项可从命令注册表取禁用原因；标签支持 `role=tab` / `aria-selected` 与方向键切换、中键 / `Ctrl+W` 关闭；底部面板页签键盘可达、双击标题栏最大化 / 还原；IDE 可见控件命中区统一 ≥24×24、减弱动效跟随系统设置；`#` 菜单可引用当前文件（图片 / PDF 除外） |
 | 后台任务 | 状态栏任务条统一显示构建 / 编译 / 导出 / 调试 / 翻译等后台任务：点击聚焦对应面板 / 输出，运行中可取消（中止请求或结束进程 / 导出），失败保留原因与「重试」入口；任务存在时即使没有打开文件状态栏也保持可见 |
 | 命令中心 | 快捷键、工具栏按钮、文件树右键菜单与命令面板共用 `GMIDE.commands` 注册表（`runByHk` / `runAndNotify`）：标题、当前改键后的键位（工具栏 `data-hk` 随改键刷新）、禁用原因（运行 / 构建 / 终端 / 选区 / AI 配置等）与最近使用（`gm.ide.cmdMru`）同源 |
@@ -459,7 +483,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 
 | 能力 | 说明 |
 | --- | --- |
-| 工作区 | 默认停靠 IDE 编辑区并在标签栏显示 PDF 标签；顶栏 `⤢` 可切回全屏，关闭 / 切到代码标签 / 离开 IDE 会还原原布局；阅读区 <760px 自动收起目录，笔记停靠时再收起文件树，顶栏 `☰` 手动展开 |
+| 工作区 | 默认停靠 IDE 编辑区并在标签栏显示 PDF 标签；顶栏 `⤢` 可切回全屏，关闭 / 切到代码标签 / 离开 IDE 会还原原布局；阅读区 <760px 自动收起目录，笔记停靠时再收起文件树，顶栏 `☰` 手动展开；左右 / 多个编辑组可同时各开一个阅读器实例（独立 DOM 与状态），快速切换文档或 OCR 重开时丢弃过期响应并释放旧 PDF，不会串页 |
 | 版面重建 | PDF 用 `unpdf` 取文本层，按 y 聚行、按字号 / 行距合并段落；标题按相对字号分级；双栏页按中间留白带重排（通栏 → 左栏 → 右栏），并从绘制指令里产出图片区域的图表块（Word / PPT 降级为段落流） |
 | 结构感知 | 行内公式用占位符保护；列表缩进、图注 / 表注角色已识别；跨块定理 / 引理与证明的分组仍按启发式近似 |
 | 公式与图表 | 行间公式 / 多行公式组直接裁原页；配置视觉模型后可识别为 LaTeX 用 KaTeX 重排（失败保留原图）；行内公式用占位符保护 |
@@ -479,7 +503,7 @@ PDF 阅读提供三种视图：**原页**（只看 PDF）、**译页**（按原�
 | 用户画像 | 手动规则优先，每轮注入；AI 也可读写画像，写入后出现「已更新记忆」标记，可撤销 |
 | 知识库 | 可视化知识图谱（vis-network），节点可拖拽编辑；边带 11 种关系类型并着色；支持标题 / 标签 / 内容搜索 |
 | 会话记忆 | 每个会话独立记忆，可设「AI 可否修改」 |
-| 笔记库 | `data/notes/**.md` 普通文件；文件树、标题与全文搜索、编辑 / 预览、`[[双链]]`、关系图谱、反向链接、重命名不断链、选区批注 / 划词提问 / 引用到对话；对话消息可「整段记入笔记」，保留原 Markdown（标题自动降级）并附来源回链；聊天输入框用 `#` 可直接引用整篇笔记；`mermaid` / `svg` / `chart` 代码块在阅读视图直接渲染，编辑视图可点「预览」就地查看 |
+| 笔记库 | `data/notes/**.md` 普通文件；文件树、标题与全文搜索、编辑 / 源码 / 预览与分栏（编辑 + 源码分栏方向感知双向同步，使用 Monaco `executeEdits` 保留光标、滚动与撤销栈）、`[[双链]]`、关系图谱、反向链接、重命名不断链、选区批注 / 划词提问 / 引用到对话；`纠错` 开关只提示可确定的 Markdown 规则（标题空格、全角 `＃`、行尾空白、连续空行、列表符号混用、表格列数、双链不存在、围栏未闭合、末尾换行等）并可一键修正安全项，不再按行统计 `*` / 反引号 / `$` 奇偶（误报高）；对话消息可「整段记入笔记」，保留原 Markdown（标题自动降级）并附来源回链；聊天输入框用 `#` 可直接引用整篇笔记；`mermaid` / `svg` / `chart` 代码块在阅读视图直接渲染，编辑视图可点「预览」就地查看 |
 | 统一记忆 | 把画像、知识库、笔记、会话记忆镜像成可检索索引；默认只显示手动记忆与任务结果 |
 
 ### 4.6 检索与多模态
@@ -868,7 +892,8 @@ AI 矫正（`speech_polish_mode = off | light | standard`）：
 - 每次审批结论（local / user / guardian / reviewer）会写进工具日志，方便回溯；不会进入模型上下文。
 - 每次写入前登记快照；工具卡与变更审阅面板都能撤回。快照会落盘到 `data/undo/`，重启后仍可审阅 / 撤销；超过 4MB 的单文件转存 `blobs` 内容寻址，单会话内联条目总量超过 8MB 后不再继续落盘（本次运行内仍可撤销）。
 - 工作台任务的写操作步骤默认停在「待确认」。
-- `run_command` 只执行单条命令；需要管道 / 重定向时用 `shell`，按 `agent_shell_mode` 校验，重定向目标必须在沙箱内。命令有默认超时（`agent_cmd_timeout`，默认 60 秒）。
+- `run_command` 执行一次性命令：`standard` 模式允许管道与沙箱内重定向（每段过白名单），`strict` 禁止管道 / 重定向，`trusted` 才允许 `;` 串联；需要交互式终端 / 常驻 dev server 时用 `shell`（持久 PowerShell 子进程，不走 AppContainer）。命令有默认超时（`agent_cmd_timeout`，默认 60 秒）。Windows 上默认把 `run_command` 关进 AppContainer（`agent_os_sandbox`），不可用时明确提示已退回普通执行。
+- Computer Use 的 `computer_open` 与 `computer_tabs(action=new)` 都经过站点策略和审批；内置浏览器只接受 `http/https/about:blank`（拦截 `file:`/`javascript:`/`data:`）；Electron 内置浏览器分区权限默认拒绝敏感能力（仅全屏），主窗口权限请求校验来源。
 
 ### 插件与外部内容
 
@@ -940,7 +965,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - PDF 翻译导出生成的是重排文档，图表位置不再与原页一一对应；需要原版式时用原页 / 译页。
 - 公式识别准确率取决于视觉模型；识别结果不合法时保留原截图，不会渲染成红色报错。
 - 导出的 PDF 用 pdfkit 排版；缺依赖时只有 PDF 导出不可用（`cd ts; bun add pdfkit`）。
-- `run_command` 不支持管道、重定向与后台常驻；需要复杂命令时用 `shell`。
+- `run_command` 在 `standard` 模式支持管道与沙箱内重定向，但不支持后台常驻 / 换行 / `$()` 等；需要交互终端或常驻进程时用 `shell`。
 - 交互式 shell（IDE 终端 / Agent 持久 shell）仍运行在普通 PowerShell 子进程里，不启用 AppContainer；需要 OS 级隔离时请用 `run_command`，Agent 首次使用持久 shell 也会提示这一点。
 - IDE 的 AI Tab 补全依赖 `light_model`，且只对代码类语言、行尾位置生效。
 - `doc_create` 只生成基础结构（标题 / 段落 / 列表 / 表格），复杂版式与图表对象需用 Office 二次编辑。
@@ -968,7 +993,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 542 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 140 文件 / 约 9.0 万行。（规模为 2026-12-21 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `notes.js` 约 3.6k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 914 pass / 0 fail（134 个文件）；集成冒烟 32/32，全量 86 个脚本中的 `chat-compress` 已验证通过（1/1，发布前仍以全量重跑为准）；Python `compileall` 通过、`pytest` 9 项通过。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 923 pass / 0 fail（136 个文件）；集成冒烟 32/32，全量 89 个脚本发布前重跑；`check_web_syntax` 149 文件；Python `compileall` 通过、`pytest` 9 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -1085,16 +1110,18 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | TS 单测 + 类型检查 | `cd ts; bun run verify` | 923 项通过（含 `tsc` 未使用检查 0 错误） |
 | TS 单测 | `cd ts; bun test` | 923 pass / 0 fail（136 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 147 个文件语法通过（排除 vendor） |
-| IDE parity 回放 | `node scripts/ide_parity.mjs` | 107/107 通过、0 失败、1 跳过（需运行中的应用 + Edge；含任务 4/6 夹具、Phase 2 草稿完整性/焦点归还/键盘 8 任务/引用与 VS Code 桩、Phase 3 调试会话/构建链真实回放；Electron WebContentsView 改由桌面实机脚本覆盖） |
-| IDE 桌面实机复核 | `node scripts/ide_desktop_check.mjs` | PASS：临时隔离 Electron（独立数据/端口/profile，不碰真实 data）；n=30 性能绝对门槛全过、longtask 0；真实 WebContentsView 静态 HTML 与本地 HTTP 反代渲染通过（截图 25KB、标题一致）；未知控制台错误 0 |
-| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 61/61 通过（含 Phase 1 T3/T4/T5/T7 与 Phase 2 C/K/S/R/E 静态检查） |
-| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 13,884、CSS 513 行）、语法、令牌、快捷键 83/83、UX 静态、13 域 parity 107/107（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 149 个文件语法通过（排除 vendor） |
+| IDE parity 回放 | `node scripts/ide_parity.mjs` | 120/120 通过、0 失败、1 跳过（需运行中的应用 + Edge；含 VS Code 对齐 P0 五项、固定标签/Close Saved、Quick Open 符号/行号侧开、拖拽拆组/复制、Markdown 行映射与同步、Chord、动作溢出与桌面/调试/构建回放；Electron WebContentsView 由桌面实机脚本覆盖） |
+| IDE 布局探针 | `node scripts/ide_layout_budget.mjs` | PASS：5 种表面均 2 层 / 81px、5 宽度响应式与 header a11y 全过、未知控制台错误 0 |
+| IDE 桌面实机复核 | `node scripts/ide_desktop_check.mjs` | PASS：临时隔离 Electron（独立数据/端口/profile，不碰真实 data）；n=30 性能绝对门槛全过；真实 WebContentsView 静态 HTML 与本地 HTTP 反代渲染通过；未知控制台错误 0 |
+| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 72/72 通过（含 Phase 1 T3/T4/T5/T7、Phase 2 C/K/S/R/E 与 P0 细节回归静态检查） |
+| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 17,116、CSS 582 行）、语法、令牌、快捷键 93/93、UX 静态 72/72、13 域 parity 120/120（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
 | Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀、旁白紧凑条目、移动端非模态抽屉；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
 | Agent 回答契约回放 | `node scripts/stream_answer_contract_replay.mjs` | PASS：首正文无需点击可见、点击过程筛选 / 收起不隐藏正文、正文容器身份不变、阅读顺序、旁白在折叠外紧凑、CLS 0.0376、clicks/scroll 0、expand 1；写 `docs/agent-output-ux-plan-20261219/answer-contract-metrics.json` |
+| 流式单折叠回放 | `node scripts/stream_single_fold_replay.mjs` | PASS：默认收起 / 折叠头实时动作 / 占位 / 手动展开不抢滚动 / 过程旁白在折叠外 / 无新步骤胶囊 / 最终答案保持正文 / 无控制台异常 |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 86 个脚本；冒烟 32/32，`chat-compress` 单跑通过（发布前全量重跑） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 89 个脚本；冒烟 32/32（发布前全量重跑） |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
@@ -1110,7 +1137,7 @@ CI（`.github/workflows/ci.yml`）：lint job 跑 `ruff check app scripts tests`
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 86 个
+bun run verify:integration          # 全部 89 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
@@ -1149,7 +1176,7 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 到「设置 → 模型接入」填写地址、模型名与密钥并保存。
 
 **Q：需要自己安装 Python / Bun / Node 吗**
-发布包不需要：`runtime/python` 与 `runtime/bun` 已内置，双击 `Galgame_monster.bat` 即可。只有源码开发才需要 Python 3.11+ 与 Bun 1.1+；TypeScript 编译器只是开发期检查，运行时不参与。
+发布包不需要额外运行时：`runtime/bun`、`desktop/node_modules` 与 `runtime/python`（插件 / 调试用）均已内置，双击 `Galgame_monster.bat` 即可。源码开发需要 Bun 1.1+（仓库已带 `runtime/bun`）和 `desktop/node_modules`；Python 3.11+ 仅在开发 / 运行 Python 插件、debugpy 调试或 pytest 时需要；TypeScript 编译器只是开发期检查，运行时不参与。
 
 **Q：为什么发布包还要带 Python**
 只为两件事：`data/plugins/*.py` 插件（按需 spawn 子进程执行）与 IDE 里调试 Python 代码（`debugpy`）。聊天、文件 Agent、文档解析、调度与手机网关全部由 TS 完成，Python 不再提供任何 HTTP 服务。
@@ -1217,6 +1244,35 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.12.0（2026-12-23）
+
+**IDE VS Code 对齐 P0 与细节**
+
+- 标签拖到编辑区四边拆分（落点预览 / Ctrl 复制 / 标签与标签栏空白也支持复制 / Esc 取消）；`Ctrl+1..4` 组焦点（`Alt` 替代）与各表面聚焦；Quick Open 文件 / 符号 / 行号 `Ctrl+Enter` 侧开；最多 4 组布局预设 / 最大化 / 锁定。
+- Markdown 行映射按渲染器块规则重写（段落 / 引用 / 嵌套列表 / 表格 / 代码 / 公式 / 被过滤标题，跳过 HTML 注释、按同名标签深度闭合）、选中行标记、编辑↔预览双向滚动同步（rAF + 块缓存二分 + 公式升级保行号）、`Alt`+双击跳源码（普通双击选词）；标签右键预览入口。
+- 每组动作注册表窄宽收进组 `⋯`（`≤180` 只隐藏拆分按钮，其余编辑器动作可达）；右 / 3 / 4 组审阅条按 `data-rcid` 正确收拢；左组拆分按钮锁定态同步。
+- Chord 两段键位：`Ctrl+K V` 侧边预览（编辑器焦点保留，已在预览组时切回源码组）、`Ctrl+K Ctrl+S` 快捷键设置；状态栏 HUD（隐藏时临时显示，不误清保存闪烁）、输入框 / Monaco / 终端让路、改键面板两段录制。
+- 独立固定标签（置左 / pin 图标 / 不被预览替换 / 快照持久化 / 取消固定）+ Close Saved；拖拽 `effectAllowed=copyMove`、跨组插普通标签不越过固定区、标签栏空白 Ctrl 复制；命令面板新增真实固定 / 取消固定与关闭已保存。
+- 新建 `ide-layout.js` 注册表与溢出菜单、Chord Monaco keybinding、MD 同步缓存；新增 parity 检查（116→120）与 UX 静态检查（69→72）。
+
+**安全、可靠性与阅读器 / 笔记**
+
+- Computer Use：`computer_tabs(action=new)` 复用站点策略与审批；内置浏览器只接受 `http/https/about:blank`（覆盖建标签 / 导航 / CDP / 页面跳转 / 重定向 / `window.open`）；Electron 内置浏览器 `persist:gm-browser` 分区独立权限（仅全屏）且主窗口权限校验来源。
+- 备份导出打包失败返回 `500 { ok:false, error }`，不再返回空 ZIP 伪装成功。
+- 阅读器 `open()` / `loadPdf()` 请求序号防串页并销毁迟到 / 旧 PDF 文档；多实例翻译按钮状态、顶栏快捷键与全文查找竞态修复；快速切换文档 / OCR 重开不再错配。
+- 笔记编辑 + 源码分栏方向感知同步（`onEditorChange` / `onSourceInput` 互清对向防抖），Monaco 改用 `executeEdits` 保留光标 / 滚动 / 撤销栈，`applyContent` 清计时器；旧 `web_logic_audit` 陈旧单测修正，单元测试恢复全绿。
+
+**对话与过程**
+
+- 移除三条启发式单行符号配平规则（`*` / 反引号 / `$`，误报高），只保留确定性 Markdown 规则与一键修正。
+- 移除过程折叠「有新步骤 ↓」胶囊（保留手动展开后不抢滚动、右下角「回到底部」恢复跟随）。
+- 原地收尾补 `enhanceToc` / `demoteAnswerPreamble` / 旁白引用装饰；源码视图改为节点级摘出 / 还回，保留目录监听与 TL;DR；过程旁白去掉重复 Markdown 渲染并修正时间戳与紧凑正文样式。
+
+**版本与测试基线**
+
+- 版本单一源升至 3.12.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts`、`architecture.html`、README 同步。
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` 923 pass / 0 fail（136 个文件）；集成冒烟 32/32；`check_web_syntax` 149 文件、`check_ui_tokens` 48 项、`hotkeys_test` 93/93；隔离 parity 120/120（跳过 1）、IDE UX 72/72、IDE 收尾门禁 27/27、布局探针 PASS、桌面实机复核 PASS、流式单折叠回放 PASS；IDE LOC 17,116（历史 LOC ≤4,780 / IDE-CI ≥400 / SUS n≥8 目标仍未达成，不伪造）。
 
 ### 3.11.0（2026-12-22）
 
