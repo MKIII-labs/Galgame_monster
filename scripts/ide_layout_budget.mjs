@@ -4,7 +4,7 @@
  * 做三件事：
  *   1) 用 headless Edge/Chrome 打开隔离的 IDE 会话，测量五种表面（file / md / browser / pdf / diff）
  *      的顶部可见条带、累计高度、各条带 rect、可见页签行 / tablist 数量，并检查 Phase 1/2/3 的
- *      面包屑开关 / MD 并排与上下文动作 / 浏览器页面下拉 / 审阅条与浏览器、PDF 条挂在 tabsbar；
+ *      面包屑开关 / MD 跨组预览实时刷新与上下文动作 / 浏览器页面下拉 / 审阅条与浏览器、PDF 条挂在 tabsbar；
  *   2) 同一表面在 1440 / 1024 / 720 / 520 / 390 五种宽度下的 header 溢出、页面横向溢出、
  *      header 高度恒定、单一 tablist 与 header 可访问性（名称 / ≥24px 命中区）；
  *   3) 验证命令面板在对话列展开 / 折叠 / 改宽 / 分屏时相对视口居中、fixed 定位、不压左侧栏。
@@ -241,7 +241,6 @@ const MEASURE_EXPR = `(() => {
       rdBarInTabsbar: !!(rdBar && rdBar.parentElement && rdBar.parentElement.closest && rdBar.parentElement.closest('.ide-tabsbar')),
       legacyTabs: !!document.querySelector('.ide-tab-mdprev, #rd-ide-tab'),
       activeTabPath: (() => { const a = document.querySelector('.ide-pane.active .ide-tabs .ide-tab.active'); return a && a.dataset ? (a.dataset.path || '') : ''; })(),
-      mdSplit: !!(activeWrap && activeWrap.classList.contains('md-split')),
     },
     layout: {
       main: box('#main'), panel: box('#ide-panel'), body: box('#ide-panel .ide-body'),
@@ -566,42 +565,60 @@ async function main() {
     })()`);
     await measure('md', 'md');
 
-    /* 2b) Markdown 并排：左 Monaco + 右预览 */
-    result.mdSplit = await evalJs(`(async () => {
-      const btn = document.getElementById('ide-md-split');
-      if (btn) btn.click();
-      for (let i = 0; i < 60; i++) {
-        const w = document.querySelector('.ide-pane.active .ide-editor-wrap');
-        if (w && w.classList.contains('md-split') && !document.getElementById('ide-md').classList.contains('hidden')) break;
-        await new Promise((r) => setTimeout(r, 50));
+    /* 2b) Markdown 跨组预览：拆分到另一分组打开预览，并随源码编辑实时刷新（并排按钮已移除） */
+    result.mdCrossGroup = await evalJs(`(async () => {
+      const wait = async (fn, ms) => { for (let i = 0; i < (ms || 2500); i += 40) { if (fn()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
+      const noSplitBtn = !document.getElementById('ide-md-split');
+      const more = document.querySelector('.ide-pane.active .ide-group-more');
+      if (more) more.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const item = Array.from(document.querySelectorAll('#ide-ctxmenu .ide-ctx-item')).find((b) => b.textContent.includes('在另一分栏打开预览'));
+      if (item) item.click();
+      const sideOpened = await wait(() => ideLayoutLeafIds().length === 2 && !!ideGroupsInit().right
+        && ideGroupsInit().right.md && ideGroupsInit().right.mdRel === 'note.md');
+      const rightBox = document.getElementById('ide-md-right');
+      const rightPreview = await wait(() => !!(rightBox && !rightBox.classList.contains('hidden') && rightBox.querySelector('.ide-md-body h1')));
+      // 左组回到源码视图，右组保留预览；在左组编辑器中修改内容，右组预览应实时刷新
+      ideSetActiveGroup('left');
+      await ideMdToggleForGroup('left', false);
+      for (let i = 0; i < 80; i++) { if (state.ideModels['note.md']) break; await new Promise((r) => setTimeout(r, 25)); }
+      const model = state.ideModels['note.md'];
+      const orig = model ? model.getValue() : '';
+      const marker = 'LIVE_CROSS_GROUP_MARKER';
+      let liveUpdated = false;
+      if (model) {
+        model.setValue(orig + '\\n\\n' + marker + '\\n');
+        const rightBody = rightBox ? rightBox.querySelector('.ide-md-body') : null;
+        liveUpdated = await wait(() => !!(rightBody && (rightBody.textContent || '').includes(marker)), 3000);
+        model.setValue(orig);
+        state.ideDirtyMap['note.md'] = false;
       }
-      await new Promise((r) => setTimeout(r, 220));
-      const w = document.querySelector('.ide-pane.active .ide-editor-wrap');
-      const md = document.getElementById('ide-md');
-      const ed = document.getElementById('ide-editor');
-      const wr = w ? w.getBoundingClientRect() : null;
-      const mr = md ? md.getBoundingClientRect() : null;
-      const er = ed ? ed.getBoundingClientRect() : null;
-      return {
-        splitClass: !!(w && w.classList.contains('md-split')),
-        mdRatio: wr && mr ? Math.round((mr.width / wr.width) * 100) / 100 : 0,
-        edRatio: wr && er ? Math.round((er.width / wr.width) * 100) / 100 : 0,
-      };
+      await ideLayoutApplyPreset('single');
+      await new Promise((r) => setTimeout(r, 180));
+      ideSetActiveGroup('left');
+      const singleAfter = ideLayoutLeafIds().length === 1;
+      return { noSplitBtn, sideOpened, rightPreview, liveUpdated, singleAfter };
     })()`);
-    /* 2c) Markdown 上下文动作：预览 / 编辑 / 并排，导出菜单 */
+    /* 2c) Markdown 上下文动作：VS Code 风格图标按钮（Alt+点击当前分组打开预览 / 预览态切回源码）与导出菜单 */
     result.mdActions = await evalJs(`(async () => {
       const wait = async (fn, ms) => { for (let i = 0; i < (ms || 1500); i += 40) { if (fn()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
       const box = document.getElementById('ide-md');
-      const viewBtn = document.getElementById('ide-md-view'), editBtn = document.getElementById('ide-md-edit');
-      const expBtn = document.getElementById('ide-md-export-btn'), expMenu = document.getElementById('ide-md-export-menu');
-      viewBtn.click();
+      const btn = document.getElementById('ide-md-btn');
+      const use = btn ? btn.querySelector('use') : null;
+      const icon = () => use ? (use.getAttribute('href') || '') : '';
+      const segRemoved = !document.getElementById('ide-md-edit') && !document.getElementById('ide-md-view') && !document.querySelector('#ide-md-ctx .ide-seg');
+      const sourceIcon = !!(btn && !btn.classList.contains('hidden') && icon() === '#i-open-preview' && /在侧边打开预览/.test(btn.title || ''));
+      if (btn) btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }));
       const viewFull = await wait(() => { const w = document.querySelector('.ide-pane.active .ide-editor-wrap'); return w && w.classList.contains('md-full') && !box.classList.contains('hidden'); });
-      editBtn.click();
+      const previewIcon = !!(btn && icon() === '#i-file-code' && /打开源文件/.test(btn.title || ''));
+      if (btn) btn.click();
       const editHidden = await wait(() => box.classList.contains('hidden') && state.ideOpen === 'note.md');
       const ctxStill = !document.getElementById('ide-md-ctx').classList.contains('hidden');
-      viewBtn.click();
+      const sourceIconBack = !!(btn && icon() === '#i-open-preview');
+      if (btn) btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }));
       const viewBack = await wait(() => !box.classList.contains('hidden'));
       let menuOpened = false, menuClosed = false;
+      const expBtn = document.getElementById('ide-md-export-btn'), expMenu = document.getElementById('ide-md-export-menu');
       if (expBtn && expMenu) {
         expBtn.click();
         await new Promise((r) => setTimeout(r, 60));
@@ -610,7 +627,7 @@ async function main() {
         await new Promise((r) => setTimeout(r, 60));
         menuClosed = expMenu.classList.contains('hidden');
       }
-      return { viewFull, editHidden, ctxStill, viewBack, menuOpened, menuClosed };
+      return { segRemoved, sourceIcon, viewFull, previewIcon, editHidden, ctxStill, sourceIconBack, viewBack, menuOpened, menuClosed };
     })()`);
     await evalJs(`(async () => { await ideMdToggle(false); await new Promise((r) => setTimeout(r, 200)); return true; })()`);
 
@@ -752,6 +769,105 @@ async function main() {
     })()`);
     await sleep(200);
 
+    /* 5d) Phase 4C：通用 Grid 编辑组（组头拆分按钮 / 多组拆分 / 预设布局 / 最大化 / 锁定 / 快照） */
+    result.gridLayout = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wait = async (fn, ms) => { for (let i = 0; i < (ms || 7000); i += 50) { if (fn()) return true; await sleep(50); } return false; };
+      const visiblePanes = () => Array.from(document.querySelectorAll('#ide-editors .ide-pane')).filter((p) => !p.closest('.hidden'));
+      const paneOf = (gid) => document.querySelector('.ide-pane[data-pane="' + gid + '"]');
+      try { if (window.Reader && Reader.closeAll) Reader.closeAll(); } catch (e) { /* 忽略 */ }
+      try { await ideLayoutApplyPreset('single'); } catch (e) { /* 忽略 */ }
+      await sleep(220);
+      await openIdeFile('code.js');
+      await wait(() => state.ideOpen === 'code.js' && state.ideModels['code.js'], 5000);
+      const leftPane = paneOf('left');
+      const splitBtn = leftPane && leftPane.querySelector('.ide-group-actions .ide-group-split');
+      const moreBtn = leftPane && leftPane.querySelector('.ide-group-actions .ide-group-more');
+      const headersOk = !!(splitBtn && moreBtn && splitBtn.getAttribute('aria-label') && moreBtn.getAttribute('aria-label'));
+      if (splitBtn) splitBtn.click();
+      const split2 = await wait(() => ideLayoutLeafIds().length === 2 && !!paneOf('right') && !paneOf('right').classList.contains('hidden')
+        && ideGroup('right').open === 'code.js' && state.ideActiveGroup === 'right', 5000);
+      const bothHeaders = ['left', 'right'].every((gid) => {
+        const p = paneOf(gid);
+        return !!(p && p.querySelector('.ide-group-actions .ide-group-split') && p.querySelector('.ide-group-actions .ide-group-more'));
+      });
+      const rightSplit = paneOf('right') && paneOf('right').querySelector('.ide-group-split');
+      let splitDownOk = false;
+      if (rightSplit) {
+        rightSplit.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
+        splitDownOk = await wait(() => ideLayoutLeafIds().length === 3 && ideLayoutLeafIds().includes('g3')
+          && state.ideActiveGroup === 'g3' && !!paneOf('g3') && !paneOf('g3').classList.contains('hidden')
+          && ideGroup('g3').open === 'code.js', 5000);
+      }
+      const tree3 = ideLayoutTree();
+      const colOk = !!(splitDownOk && tree3 && tree3.type === 'branch' && tree3.dir === 'row'
+        && tree3.children.some((c) => c.type === 'branch' && c.dir === 'col'));
+      await openIdeFile('note.md');
+      await wait(() => state.ideOpen === 'note.md' && state.ideModels['note.md'], 5000);
+      // 组菜单：⋯ → 布局 2×2
+      const activePane = paneOf(state.ideActiveGroup);
+      const moreA = activePane && activePane.querySelector('.ide-group-more');
+      let menuLabels = [];
+      let menuOk = false;
+      if (moreA) {
+        moreA.click();
+        await sleep(80);
+        const menu = document.getElementById('ide-ctxmenu');
+        menuLabels = Array.from((menu && menu.querySelectorAll('.ide-ctx-item .ide-ctx-label')) || []).map((e) => e.textContent.trim());
+        menuOk = !!(menu && !menu.classList.contains('hidden') && menuLabels.includes('向右拆分编辑器')
+          && menuLabels.includes('向下拆分编辑器') && menuLabels.includes('最大化分组')
+          && menuLabels.includes('锁定分组') && menuLabels.includes('布局：2×2 网格')
+          && menuLabels.includes('关闭 Markdown 预览'));
+        const item = Array.from((menu && menu.querySelectorAll('.ide-ctx-item')) || []).find((b) => b.textContent.includes('布局：2×2 网格'));
+        if (item) item.click();
+      }
+      const gridOk = await wait(() => {
+        const ids = ideLayoutLeafIds();
+        const t = ideLayoutTree();
+        const vis = visiblePanes();
+        return ids.length === 4 && vis.length === 4 && t && t.type === 'branch' && t.dir === 'row'
+          && t.children.length === 2 && t.children.every((c) => c.type === 'branch' && c.dir === 'col' && c.children.length === 2);
+      }, 5000);
+      const allHeaders = ideLayoutLeafIds().every((gid) => {
+        const p = paneOf(gid);
+        return !!(p && p.querySelector('.ide-group-actions .ide-group-split') && p.querySelector('.ide-group-actions .ide-group-more'));
+      });
+      // 最大化 / 还原
+      const gMax = state.ideActiveGroup;
+      const tabsBeforeMax = Object.fromEntries(ideLayoutLeafIds().map((g) => [g, (ideGroup(g).tabs || []).slice()]));
+      ideLayoutToggleMaximize(gMax);
+      await sleep(150);
+      const maxPanels = visiblePanes();
+      const maxOk = maxPanels.length === 1 && maxPanels[0].dataset.pane === gMax;
+      ideLayoutToggleMaximize(gMax);
+      await sleep(150);
+      const restoreOk = visiblePanes().length === 4;
+      // 锁定分组：新打开文件应落到其它分组
+      const lockG = state.ideActiveGroup;
+      const lockTabsBefore = (ideGroup(lockG).tabs || []).slice();
+      ideLayoutToggleLock(lockG);
+      await openIdeFile('code.js');
+      await sleep(250);
+      const lockOk = state.ideActiveGroup !== lockG && ideGroup(lockG).locked === true
+        && JSON.stringify(ideGroup(lockG).tabs || []) === JSON.stringify(lockTabsBefore);
+      ideLayoutToggleLock(lockG);
+      // 快照：layout 树与 groups 键都进快照，旧 split 字段保留
+      const ws = GMIDE.workspace.capture();
+      const snapOk = !!(ws.layout && ws.groups && Object.keys(ws.groups).length >= 4 && ws.split.on === true
+        && ws.layout.type === 'branch' && ws.layout.children.length === 2);
+      // 清理回单组
+      try { await ideLayoutApplyPreset('single'); } catch (e) { /* 忽略 */ }
+      await sleep(220);
+      await openIdeFile('code.js');
+      await sleep(150);
+      return {
+        headersOk, split2, bothHeaders, splitDownOk, colOk, menuOk, menuLabels, gridOk, allHeaders,
+        maxOk, restoreOk, lockOk, snapOk, singleOverflowUi: !document.getElementById('ide-md-more-btn'),
+        finalLeaves: ideLayoutLeafIds().length,
+      };
+    })()`);
+    await sleep(200);
+
     /* 6) 命令面板居中：对话列展开 / 折叠 / 改宽 / 分屏 */
     await evalJs(`(async () => {
       try { if (window.Reader && Reader.isOpen && Reader.isOpen()) Reader.close(); } catch (e) { /* 忽略 */ }
@@ -826,6 +942,12 @@ async function main() {
     checks.md_per_group_instances = !!(result.perGroup && result.perGroup.mdPerGroup);
     checks.review_per_group_instances = !!(result.perGroup && result.perGroup.reviewPerGroup);
     checks.pdf_per_group_instances = !!(result.pdfPerGroup && result.pdfPerGroup.pdfPerGroup);
+    {
+      const gl = result.gridLayout || {};
+      checks.grid_layout_generic_groups = !!(gl.headersOk && gl.split2 && gl.bothHeaders && gl.splitDownOk && gl.colOk
+        && gl.menuOk && gl.gridOk && gl.allHeaders && gl.maxOk && gl.restoreOk && gl.lockOk && gl.snapOk
+        && gl.singleOverflowUi && gl.finalLeaves === 1);
+    }
     /* Phase 3：响应式矩阵 + header 可访问性（每个表面 × 五种宽度） */
     const respCells = () => Object.keys(EXPECTED).flatMap((k) => RESP_WIDTHS.map((w) => ({ k, w, r: result.responsive[k] && result.responsive[k][String(w)] })));
     checks.responsive_cells = respCells().every((c) => !!c.r);
@@ -838,8 +960,12 @@ async function main() {
     });
     checks.a11y_header_names_and_targets = respCells().every((c) => !!c.r && c.r.a11y && c.r.a11y.unnamed === 0 && c.r.a11y.small.length === 0);
     checks.diff_bar_in_tabsbar = !!(result.surfaces.diff && result.surfaces.diff.extras.reviewBarInTabsbar && !result.surfaces.diff.extras.crumbsVisible);
-    checks.md_split_layout = !!(result.mdSplit && result.mdSplit.splitClass && result.mdSplit.mdRatio >= 0.4 && result.mdSplit.mdRatio <= 0.6 && result.mdSplit.edRatio >= 0.4 && result.mdSplit.edRatio <= 0.6);
-    checks.md_ctx_actions = !!(result.mdActions && result.mdActions.viewFull && result.mdActions.editHidden && result.mdActions.ctxStill && result.mdActions.viewBack && result.mdActions.menuOpened && result.mdActions.menuClosed);
+    checks.md_cross_group_live_preview = !!(result.mdCrossGroup && result.mdCrossGroup.noSplitBtn && result.mdCrossGroup.sideOpened
+      && result.mdCrossGroup.rightPreview && result.mdCrossGroup.liveUpdated && result.mdCrossGroup.singleAfter);
+    checks.md_ctx_actions = !!(result.mdActions && result.mdActions.segRemoved && result.mdActions.sourceIcon
+      && result.mdActions.viewFull && result.mdActions.previewIcon && result.mdActions.editHidden
+      && result.mdActions.ctxStill && result.mdActions.sourceIconBack && result.mdActions.viewBack
+      && result.mdActions.menuOpened && result.mdActions.menuClosed);
     checks.review_more_menu = !!(result.reviewMore && result.reviewMore.exists && result.reviewMore.opened && result.reviewMore.closed);
 
     const pal = Object.values(result.palette);

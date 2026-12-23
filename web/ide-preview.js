@@ -56,26 +56,34 @@
     return { shownRel: '', target: null, lastAttempt: null, status: 'idle', error: null, pick: false, seq: 0, loadTimer: 0, startedAt: 0, lastPanel: '', localLogs: [], tabId: '' };
   }
   function browserGidOf(gid) {
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : null;
+    if (gid && groups && groups[gid]) return gid;
     if (gid === 'left' || gid === 'right') return gid;
-    return (typeof state !== 'undefined' && state.ideActiveGroup === 'right') ? 'right' : 'left';
+    const ag = (typeof state !== 'undefined' && state.ideActiveGroup) ? state.ideActiveGroup : 'left';
+    return (!groups || groups[ag]) ? ag : 'left';
   }
   const sbRaw = S.browser;
   const sbViews = { left: sbNewView(), right: sbNewView() };
+  function sbViewOf(id) {
+    const gid = browserGidOf(id);
+    if (!sbViews[gid]) sbViews[gid] = sbNewView();
+    return sbViews[gid];
+  }
   sbRaw.views = sbViews;
   S.browser = new Proxy(sbRaw, {
     get(t, p) {
-      if (p in SB_VIEW_FIELDS) return sbViews[browserGidOf()][p];
+      if (p in SB_VIEW_FIELDS) return sbViewOf(browserGidOf())[p];
       return t[p];
     },
     set(t, p, v) {
-      if (p in SB_VIEW_FIELDS) { sbViews[browserGidOf()][p] = v; return true; }
+      if (p in SB_VIEW_FIELDS) { sbViewOf(browserGidOf())[p] = v; return true; }
       t[p] = v; return true;
     },
     has(t, p) { return p in SB_VIEW_FIELDS || p in t; },
     ownKeys(t) { return Array.from(new Set([...Object.keys(t), ...Object.keys(SB_VIEW_FIELDS)])); },
     getOwnPropertyDescriptor(t, p) { return { enumerable: true, configurable: true, value: this.get(t, p) }; },
   });
-  function browserViewOf(gid) { return sbViews[browserGidOf(gid)]; }
+  function browserViewOf(gid) { return sbViewOf(browserGidOf(gid)); }
   function browserOwnersState() { return sbRaw.owners || {}; }
   function browserViewTabId(gid) { return browserViewOf(gid).tabId || ''; }
   function browserEnsureGroupDom(gid) { return browserBox(gid); }
@@ -236,14 +244,18 @@
   }
   const PV_CONTENT_IDS = new Set(['ide-preview-view', 'ide-preview-empty', 'ide-preview-state', 'ide-preview-console',
     'ide-preview-console-count', 'ide-preview-console-list', 'ide-preview-console-clear', 'ide-preview-console-send', 'ide-preview-console-close']);
-  function pvEnsureRight() {
-    let box = $id('ide-preview-right');
+  function pvBoxId(id) { return id === 'left' ? 'ide-preview' : 'ide-preview-' + String(id).replace(/[^a-zA-Z0-9_-]/g, ''); }
+  function pvEnsureGroup(gid) {
+    const id = browserGidOf(gid);
+    if (id === 'left') return $id('ide-preview');
+    const bid = pvBoxId(id);
+    let box = $id(bid);
     if (box) return box;
     const left = $id('ide-preview');
-    const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap('right') : null;
+    const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap(id) : null;
     if (!left || !wrap) return null;
     box = left.cloneNode(true);
-    box.id = 'ide-preview-right';
+    box.id = bid;
     box.classList.add('hidden');
     box.removeAttribute('style');
     const stEl = box.querySelector('.pv-state');
@@ -255,22 +267,23 @@
       el.removeAttribute('id');
     });
     wrap.appendChild(box);
-    pvBindGroup('right');
+    pvBindGroup(id);
     return box;
   }
   function pvBindGroup(gid) {
-    if (gid !== 'right') return;
-    const box = $id('ide-preview-right');
+    const id = browserGidOf(gid);
+    if (id === 'left') return;
+    const box = $id(pvBoxId(id));
     if (!box || box.dataset.pvBound === '1') return;
     box.dataset.pvBound = '1';
     box.addEventListener('mousedown', () => {
-      if (typeof state !== 'undefined' && state.ideActiveGroup !== 'right' && typeof ideSetActiveGroup === 'function') ideSetActiveGroup('right');
+      if (typeof state !== 'undefined' && state.ideActiveGroup !== id && typeof ideSetActiveGroup === 'function') ideSetActiveGroup(id);
     }, true);
-    const bind = (id, fn) => {
-      const el = pvEl(id, 'right');
+    const bind = (rid, fn) => {
+      const el = pvEl(rid, id);
       if (!el) return;
       el.onclick = () => {
-        if (typeof state !== 'undefined' && state.ideActiveGroup !== 'right' && typeof ideSetActiveGroup === 'function') ideSetActiveGroup('right');
+        if (typeof state !== 'undefined' && state.ideActiveGroup !== id && typeof ideSetActiveGroup === 'function') ideSetActiveGroup(id);
         fn();
       };
     };
@@ -278,14 +291,21 @@
     bind('ide-preview-console-send', () => idePreviewSendLogs());
     bind('ide-preview-console-close', () => idePreviewConsoleToggle(false));
   }
+  function pvRemoveGroupDom(gid) {
+    const id = browserGidOf(gid);
+    if (id === 'left') return;
+    const box = $id(pvBoxId(id));
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    if (sbViews[id]) sbViews[id] = sbNewView();
+  }
   function browserBox(gid) {
     const id = browserGidOf(gid);
-    return id === 'right' ? pvEnsureRight() : $id('ide-preview');
+    return id === 'left' ? $id('ide-preview') : pvEnsureGroup(id);
   }
   function pvEl(id, gid) {
     const g = browserGidOf(gid);
-    if (g === 'right' && PV_CONTENT_IDS.has(id)) {
-      const box = pvEnsureRight();
+    if (g !== 'left' && PV_CONTENT_IDS.has(id)) {
+      const box = pvEnsureGroup(g);
       const el = box && box.querySelector('[data-pv="' + id + '"]');
       if (el) return el;
     }
@@ -327,7 +347,7 @@
     const vs = browserViewOf(id);
     const g = (typeof ideGroup === 'function') ? ideGroup(id) : null;
     const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap(id) : null;
-    if (id === 'right' && !$id('ide-preview-right') && !vs.lastPanel
+    if (id !== 'left' && !$id(pvBoxId(id)) && !vs.lastPanel
         && !(g && (g.view === 'preview' || (g.tabs || []).some((x) => typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(x))))) {
       return;
     }
@@ -353,7 +373,8 @@
   function ideBrowserSyncBounds() {
     const api = S.boundApi || browserApi();
     if (!api) return;
-    ['left', 'right'].forEach((gid) => {
+    const ids = (typeof ideGroupsInit === 'function') ? Object.keys(ideGroupsInit()) : ['left', 'right'];
+    ids.forEach((gid) => {
       try { browserPanelFor(api, gid); } catch (e) { /* 忽略 */ }
     });
   }
@@ -468,10 +489,12 @@
     }
     const view = pvEl('ide-preview-view');
     if (view) view.classList.toggle('has-tab', tabs.length > 0);
-    if ($id('ide-preview-right')) {
-      const rv = pvEl('ide-preview-view', 'right');
+    (typeof ideGroupsInit === 'function' ? Object.keys(ideGroupsInit()) : ['left', 'right']).forEach((gid) => {
+      if (gid === 'left') return;
+      if (!$id(pvBoxId(gid))) return;
+      const rv = pvEl('ide-preview-view', gid);
       if (rv) rv.classList.toggle('has-tab', tabs.length > 0);
-    }
+    });
     if (active) { /* 保持 active 引用，便于调试 */ }
     if (typeof ideBrowserItemsSync === 'function') {
       try { ideBrowserItemsSync(); } catch (e) { /* 忽略 */ }
@@ -743,8 +766,7 @@
       browserStopBase();
       sbRaw.owners = {};
       sbRaw.logsByTab = {};
-      ['left', 'right'].forEach((gid) => {
-        const v = sbViews[gid];
+      Object.values(sbViews).forEach((v) => {
         v.shownRel = ''; v.target = null; v.lastAttempt = null; v.localLogs = []; v.tabId = '';
         v.status = 'idle'; v.error = null;
       });
@@ -799,12 +821,13 @@
       clearTimeout(agView.loadTimer);
       agView.loadTimer = 0;
       // 后台分组维护自己的状态卡
-      const otherGid = ag === 'left' ? 'right' : 'left';
-      if ($id(otherGid === 'right' ? 'ide-preview-right' : 'ide-preview')) {
+      (typeof ideGroupsInit === 'function' ? Object.keys(ideGroupsInit()) : ['left', 'right']).forEach((otherGid) => {
+        if (otherGid === ag) return;
+        if (otherGid !== 'left' && !$id(pvBoxId(otherGid))) return;
         const ov = browserViewOf(otherGid);
         applyStatusForView(ov, browserActiveTab(otherGid), otherGid);
         browserRenderStatus(otherGid);
-      }
+      });
       browserRenderTabs();
       if (browserVisibleInDom(ag)) browserSetStatus('loading', null);
       idePreviewSyncControls();
@@ -816,9 +839,9 @@
     }
     clearTimeout(agView.loadTimer);
     agView.loadTimer = 0;
-    ['left', 'right'].forEach((gid) => {
+    (typeof ideGroupsInit === 'function' ? Object.keys(ideGroupsInit()) : ['left', 'right']).forEach((gid) => {
       if (gid === ag) return;
-      const box = $id(gid === 'right' ? 'ide-preview-right' : 'ide-preview');
+      const box = gid === 'left' ? $id('ide-preview') : $id(pvBoxId(gid));
       if (!box) return;
       const ov = browserViewOf(gid);
       applyStatusForView(ov, browserActiveTab(gid), gid);
@@ -887,7 +910,7 @@
   function browserReset(opts) {
     const o = opts || {};
     const api = S.boundApi || browserApi();
-    [sbViews.left, sbViews.right].forEach((v) => {
+    Object.values(sbViews).forEach((v) => {
       v.seq += 1;
       clearTimeout(v.loadTimer);
       v.loadTimer = 0;
@@ -903,11 +926,11 @@
     S.browser.urlRel = {};
     sbRaw.owners = {};
     sbRaw.logsByTab = {};
-    ['left', 'right'].forEach((gid) => {
-      const vs = sbViews[gid];
-      const box = $id(gid === 'right' ? 'ide-preview-right' : 'ide-preview');
+    (typeof ideGroupsInit === 'function' ? Object.keys(ideGroupsInit()) : ['left', 'right']).forEach((gid) => {
+      const vs = browserViewOf(gid);
+      const box = gid === 'left' ? $id('ide-preview') : $id(pvBoxId(gid));
       if (box) box.classList.add('hidden');
-      const view = pvEl('ide-preview-view', gid);
+      const view = gid === 'left' || $id(pvBoxId(gid)) ? pvEl('ide-preview-view', gid) : null;
       if (view) view.classList.remove('has-tab');
       if (vs.lastPanel) {
         try { browserSendPanel(api, { visible: false, panelId: gid }, gid); } catch (e) { /* 忽略 */ }
@@ -1188,12 +1211,18 @@
   async function idePreviewOpenToSide() {
     const api = S.boundApi || browserApi();
     if (!api) return safeToast('内置浏览器只在桌面客户端可用');
-    const origin = state.ideActiveGroup;
-    if (!state.ideSplit) ideSplitToggle(true);
-    if (!state.ideSplit) return;
-    const target = origin === 'left' ? 'right' : 'left';
+    const origin = state.ideActiveGroup || 'left';
+    let ids = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : [];
+    let target = '';
+    if (ids.length < 2 && typeof ideLayoutSplit === 'function') {
+      target = await ideLayoutSplit(origin, 'right', { force: true });
+    } else {
+      const i = ids.indexOf(origin);
+      target = ids[i + 1] || ids[i - 1] || '';
+    }
+    if (!target) return;
     const og = ideGroup(origin);
-    // 预览视图搬到另一侧时，正在显示的浏览器页签归属也随之转移
+    // 预览视图搬到另一分组时，正在显示的浏览器页签归属也随之转移
     const ov = browserViewOf(origin), tv = browserViewOf(target);
     if (ov.tabId && sbRaw.owners) {
       sbRaw.owners[String(ov.tabId)] = target;
@@ -1201,7 +1230,7 @@
       if (!tv.target && ov.target) tv.target = ov.target;
     }
     if (og && og.view === 'preview') {
-      const obox = $id(origin === 'left' ? 'ide-preview' : 'ide-preview-right');
+      const obox = browserBox(origin);
       if (obox) obox.classList.add('hidden');
       og.view = 'editor';
       if (typeof ideApplyGroupView === 'function') ideApplyGroupView(origin);
@@ -1330,49 +1359,77 @@
     }
     if (g.mdActive) ideMdHideContent(g.id);
   }
-  function idePreviewOnSplitCollapse() {
+  /* 通用分组合并：源组（srcGid）的预览/MD 视图搬到目标组（dstGid） */
+  function idePreviewOnGroupJoin(srcGid, dstGid) {
+    const idS = browserGidOf(srcGid), idD = browserGidOf(dstGid);
     const groups = ideGroupsInit();
-    const gL = groups.left, gR = groups.right;
-    if (!gL || !gR) return;
-    if (gR.view === 'preview') {
-      const rightBox = $id('ide-preview-right');
-      if (rightBox) rightBox.classList.add('hidden');
-      gR.view = 'editor';
-      gL.view = 'preview';
-      const leftBox = $id('ide-preview');
-      if (leftBox) leftBox.classList.remove('hidden');
-      const lv = browserViewOf('left'), rv = browserViewOf('right');
-      if (!lv.tabId && !lv.shownRel && !lv.target) {
-        lv.tabId = rv.tabId; lv.shownRel = rv.shownRel; lv.target = rv.target;
-        lv.status = rv.status; lv.error = rv.error; lv.lastAttempt = rv.lastAttempt;
-        lv.localLogs = rv.localLogs;
+    const gS = groups[idS], gD = groups[idD];
+    if (!gS || !gD || idS === idD) return;
+    const sv = browserViewOf(idS), dv = browserViewOf(idD);
+    if (gS.view === 'preview') {
+      const sBox = idS === 'left' ? $id('ide-preview') : $id(pvBoxId(idS));
+      if (sBox) sBox.classList.add('hidden');
+      gS.view = 'editor';
+      const dBox = browserBox(idD);
+      if (dBox) dBox.classList.remove('hidden');
+      if (gD.view !== 'preview') gD.view = 'preview';
+      if (!dv.tabId && !dv.shownRel && !dv.target) {
+        dv.tabId = sv.tabId; dv.shownRel = sv.shownRel; dv.target = sv.target;
+        dv.status = sv.status; dv.error = sv.error; dv.lastAttempt = sv.lastAttempt;
+        dv.localLogs = sv.localLogs;
       }
       if (sbRaw.owners) {
-        Object.keys(sbRaw.owners).forEach((tid) => { if (sbRaw.owners[tid] === 'right') sbRaw.owners[tid] = 'left'; });
-        if (lv.tabId) sbRaw.owners[String(lv.tabId)] = 'left';
+        Object.keys(sbRaw.owners).forEach((tid) => { if (sbRaw.owners[tid] === idS) sbRaw.owners[tid] = idD; });
+        if (dv.tabId) sbRaw.owners[String(dv.tabId)] = idD;
       }
-      if (rv.lastPanel) {
-        try { browserSendPanel(S.boundApi || browserApi(), { visible: false, panelId: 'right' }, 'right'); } catch (e) { /* 忽略 */ }
+      if (sv.lastPanel) {
+        try { browserSendPanel(S.boundApi || browserApi(), { visible: false, panelId: idS }, idS); } catch (e) { /* 忽略 */ }
       }
-      rv.lastPanel = '';
+      sv.lastPanel = '';
+      sv.tabId = ''; sv.shownRel = ''; sv.target = null; sv.status = 'idle'; sv.error = null;
+    } else if (sbRaw.owners) {
+      Object.keys(sbRaw.owners).forEach((tid) => { if (sbRaw.owners[tid] === idS) sbRaw.owners[tid] = idD; });
     }
-    if (gR.md) {
-      if (!gL.md || gL.mdRel === gR.mdRel) {
-        gL.md = true;
-        gL.mdRel = gR.mdRel;
-        if (gR.mdActive) gL.mdActive = true;
-        gL.mdScroll = gR.mdScroll || gL.mdScroll || 0;
+    if (gS.md) {
+      if (!gD.md || gD.mdRel === gS.mdRel) {
+        gD.md = true;
+        gD.mdRel = gS.mdRel;
+        if (gS.mdActive) gD.mdActive = true;
+        gD.mdScroll = gS.mdScroll || gD.mdScroll || 0;
+        mdBoxEl(idD);
       }
-      gR.md = false;
-      gR.mdActive = false;
-      gR.mdRel = '';
-      gR.mdScroll = 0;
-      const rw = ideGroupWrap('right');
-      if (rw) rw.classList.remove('md-split', 'md-full');
-      const rmd = $id('ide-md-right');
-      if (rmd) rmd.classList.add('hidden');
+      gS.md = false;
+      gS.mdActive = false;
+      gS.mdRel = '';
+      gS.mdScroll = 0;
+      const rw = ideGroupWrap(idS);
+      if (rw) rw.classList.remove('md-full');
+      const smd = idS === 'left' ? $id('ide-md') : $id(mdBoxId(idS));
+      if (smd) smd.classList.add('hidden');
     }
-    syncBoundsSoon(); ideSyncSurface();
+    syncBoundsSoon();
+    if (typeof ideSyncSurface === 'function') ideSyncSurface();
+  }
+  function idePreviewOnSplitCollapse() { return idePreviewOnGroupJoin('right', 'left'); }
+  function idePreviewOnGroupRemoved(gid) {
+    const id = String(gid || '');
+    if (!id || id === 'left') return;
+    const g = ideGroup(id);
+    const v = browserViewOf(id);
+    if (sbRaw.owners) {
+      Object.keys(sbRaw.owners).forEach((tid) => { if (sbRaw.owners[tid] === id) delete sbRaw.owners[tid]; });
+    }
+    if (v && v.lastPanel) {
+      try { browserSendPanel(S.boundApi || browserApi(), { visible: false, panelId: id }, id); } catch (e) { /* 忽略 */ }
+      v.lastPanel = '';
+    }
+    pvRemoveGroupDom(id);
+    mdRemoveGroupDom(id);
+    if (g) {
+      const st = mdStateOf(id);
+      if (st && st.timer) { clearTimeout(st.timer); st.timer = 0; }
+      g.md = false; g.mdActive = false; g.mdRel = ''; g.mdScroll = 0;
+    }
   }
   function idePreviewOnFilesRemoved(paths) {
     const list = Array.isArray(paths) ? paths : [];
@@ -1382,7 +1439,7 @@
       if (browserVisibleInDom()) browserHide();
       browserReset({ closeTabs: true });
     }
-    ['left', 'right'].forEach((gid) => {
+    Object.keys((typeof ideGroupsInit === 'function') ? ideGroupsInit() : { left: 1, right: 1 }).forEach((gid) => {
       const st = mdStateOf(gid);
       if (!st.lastRel || !match(st.lastRel)) return;
       clearTimeout(st.timer);
@@ -1393,18 +1450,18 @@
   }
   function idePreviewOnSessionReset() {
     browserReset({ closeTabs: true });
-    ['left', 'right'].forEach((gid) => {
+    Object.keys((typeof ideGroupsInit === 'function') ? ideGroupsInit() : { left: 1, right: 1 }).forEach((gid) => {
       const st = mdStateOf(gid);
       clearTimeout(st.timer);
       st.timer = 0; st.seq += 1;
       st.status = 'idle'; st.error = null; st.lastLog = ''; st.detail = ''; st.cacheKey = ''; st.lastRel = '';
       pvRenderCard(mdPart(gid, 'state'), null);
+      const box = mdBoxEl(gid);
+      if (box) box.classList.add('hidden');
     });
     resetExportTask();
     const md = $id('ide-md');
     if (md) md.classList.add('hidden');
-    const rmd = $id('ide-md-right');
-    if (rmd) rmd.classList.add('hidden');
     const dirty = $id('ide-md-dirty');
     if (dirty) dirty.classList.add('hidden'); ideSyncSurface();
   }
@@ -1474,17 +1531,37 @@
   /* ---------------- Markdown 预览缓存 / 状态 ---------------- */
   function ideMdEligible(rel) { return MD_RE.test(String(rel || '')); }
   function ideMdTabLabel(rel) { return '预览 ' + basename(rel); }
-  function ideMdSyncBtn(relIn) {
-    const btn = $id('ide-md-btn');
+  /* VS Code 风格 Markdown 标题栏按钮：源码态为“在侧边打开预览”，预览态为“打开源文件” */
+  function ideMdSyncActionBtn(btn, rel, active) {
     if (!btn) return;
-    const g = ideGroup();
-    const rel = (relIn == null)
-      ? ((g && g.open) || state.ideOpen || '')
-      : relIn;
     const can = ideMdEligible(rel);
     btn.classList.toggle('hidden', !can);
-    btn.classList.toggle('active', !!(can && g && g.md && g.mdActive));
-    btn.title = can ? (g && g.md && g.mdActive ? '关闭 Markdown 预览（Ctrl+Shift+V）' : 'Markdown 预览（Ctrl+Shift+V）') : 'Markdown 预览';
+    btn.classList.toggle('active', !!(can && active));
+    btn.classList.toggle('on', !!(can && active));
+    if (!can) {
+      btn.title = 'Markdown 预览';
+      btn.setAttribute('aria-label', 'Markdown 预览');
+      return;
+    }
+    const use = btn.querySelector('use');
+    if (use) use.setAttribute('href', active ? '#i-file-code' : '#i-open-preview');
+    btn.title = active ? '打开源文件' : '在侧边打开预览（Alt+点击在当前分组打开）';
+    btn.setAttribute('aria-label', active ? '打开源文件' : '在侧边打开预览');
+  }
+  function ideMdSyncBtn(relIn) {
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : null;
+    const left = groups && groups.left;
+    const leftRel = (left && left.open) || relIn || state.ideOpen || '';
+    ideMdSyncActionBtn($id('ide-md-btn'), leftRel, !!(left && left.md && left.mdActive));
+    if (!groups) return;
+    Object.keys(groups).forEach((gid) => {
+      if (gid === 'left') return;
+      const g = groups[gid];
+      if (!g) return;
+      const pane = (g.paneEl && g.paneEl.querySelector) ? g.paneEl : document.querySelector('.ide-pane[data-pane="' + gid + '"]');
+      const btn = pane && pane.querySelector ? pane.querySelector('.ide-ga-md') : null;
+      ideMdSyncActionBtn(btn, g.open || '', !!(g.md && g.mdActive));
+    });
   }
   function ideMdSyncSyncButtons(rel) {
     idePreviewSyncBtn(rel);
@@ -1499,7 +1576,7 @@
     }
     ideMdCtxRefresh();
   }
-  /* Phase 1：Markdown 上下文动作（编辑 / 预览 / 并排 / 导出 / 目录 / ⋯）并入 tabsbar；非 file/md 表面隐藏。 */
+  /* Phase 1/4C：Markdown 上下文动作（未保存 / 导出）并入 tabsbar；编辑与预览由标签栏图标按钮切换；非 file/md 表面隐藏。 */
   function ideMdCtxRefresh() {
     const ctx = $id('ide-md-ctx');
     if (!ctx) return;
@@ -1509,58 +1586,54 @@
     const rel = (g && (g.mdActive ? g.mdRel : g.open)) || state.ideOpen || '';
     const show = !!rel && ideMdEligible(rel) && (surface === 'file' || surface === 'md');
     ctx.classList.toggle('hidden', !show);
-    if (!show) { closePops(); return; }
-    const active = !!(g && g.md && g.mdActive);
-    const split = !!(active && g.mdSplit);
-    const setOn = (id, on) => {
-      const b = $id(id);
-      if (b) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    };
-    setOn('ide-md-edit', !active);
-    setOn('ide-md-view', active && !split);
-    setOn('ide-md-split', split);
+    if (!show) closePops();
   }
   function mdSyncDirty(relIn) {
     ideMdSyncSyncButtons(relIn == null ? undefined : relIn);
   }
-  /* Phase 4B：Markdown 预览按分组实例化（左组沿用原 #ide-md* ID，右组克隆 .ide-md#ide-md-right） */
+  /* Phase 4B/4C：Markdown 预览按分组实例化（左组沿用原 #ide-md* ID，其余组克隆 .ide-md#ide-md-<gid>） */
   function mdGid(gid) {
-    if (gid === 'left' || gid === 'right') return gid;
-    return (typeof state !== 'undefined' && state.ideActiveGroup) ? state.ideActiveGroup : 'left';
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : null;
+    if (gid && groups && groups[gid]) return gid;
+    return (typeof state !== 'undefined' && state.ideActiveGroup && (!groups || groups[state.ideActiveGroup])) ? state.ideActiveGroup : 'left';
   }
+  function mdBoxId(id) { return id === 'left' ? 'ide-md' : 'ide-md-' + String(id).replace(/[^a-zA-Z0-9_-]/g, ''); }
   function mdBoxEl(gid) {
     const id = mdGid(gid);
     if (id === 'left') return $id('ide-md');
-    let box = $id('ide-md-right');
+    const bid = mdBoxId(id);
+    let box = $id(bid);
     if (box) return box;
     const left = $id('ide-md');
-    const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap('right') : null;
+    const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap(id) : null;
     if (!left || !wrap) return null;
     box = left.cloneNode(true);
-    box.id = 'ide-md-right';
+    box.id = bid;
     box.classList.add('hidden');
-    box.classList.remove('md-split', 'md-full');
+    box.classList.remove('md-full');
     box.removeAttribute('style');
     const stEl = box.querySelector('.pv-state');
     if (stEl) { stEl.classList.add('ide-md-state'); stEl.className = 'pv-state ide-md-state hidden'; stEl.replaceChildren(); }
-    const tocEl = box.querySelector('.ide-md-toc');
-    if (tocEl) { tocEl.replaceChildren(); tocEl.classList.add('hidden'); }
     const bodyEl = box.querySelector('.ide-md-body');
     if (bodyEl) bodyEl.replaceChildren();
     box.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
     wrap.appendChild(box);
-    ideMdBindGroup('right');
+    ideMdBindGroup(id);
     return box;
   }
   function mdPart(gid, part) {
     const id = mdGid(gid);
     if (id === 'left') {
       if (part === 'body') return $id('ide-md-body');
-      if (part === 'toc') return $id('ide-md-toc');
       if (part === 'state') return $id('ide-md-state');
     }
     const box = mdBoxEl(id);
     return box ? box.querySelector('.ide-md-' + part) : null;
+  }
+  function mdRemoveGroupDom(gid) {
+    if (!gid || gid === 'left') return;
+    const box = $id(mdBoxId(gid));
+    if (box && box.parentNode) box.parentNode.removeChild(box);
   }
   function mdStateOf(gid) {
     const g = ideGroup(mdGid(gid));
@@ -1647,43 +1720,13 @@
     });
     return heads;
   }
-  function ideMdTocRender(heads, gid) {
-    const panel = mdPart(gid, 'toc');
-    if (!panel) return;
-    if (!heads.length) {
-      panel.innerHTML = '<div class="ide-md-toc-empty">这个文件还没有标题</div>';
-      return;
-    }
-    panel.innerHTML = heads.map((h) => {
-      const lv = Math.min(6, Math.max(1, Number(h.tagName.slice(1)) || 1));
-      return '<button type="button" class="ide-md-toc-item lv' + lv + '" data-md-head="'
-        + escapeHtml(h.id) + '">' + escapeHtml(h.textContent) + '</button>';
-    }).join('');
-  }
-  function ideMdTocToggle(force, gid) {
-    const id = mdGid(gid);
-    const panel = mdPart(id, 'toc');
-    const btn = $id('ide-md-toc-btn');
-    if (!panel) return;
-    const show = (typeof force === 'boolean') ? force : panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !show);
-    if (btn && id === mdGid()) btn.classList.toggle('active', show);
-  }
   const mdBoundGroups = {};
   function ideMdBindGroup(gid) {
     const id = mdGid(gid);
     if (mdBoundGroups[id]) return;
-    const panel = mdPart(id, 'toc');
     const body = mdPart(id, 'body');
-    if (!panel || !body) return;
+    if (!body) return;
     mdBoundGroups[id] = true;
-    panel.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-md-head]');
-      if (!btn) return;
-      const el = body.querySelector('[id="' + String(btn.getAttribute('data-md-head') || '').replace(/"/g, '\\"') + '"]');
-      ideMdTocToggle(false, id);
-      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    });
     body.addEventListener('click', (e) => {
       const a = e.target.closest('a[href^="#"]');
       if (!a) return;
@@ -1693,16 +1736,9 @@
       e.preventDefault();
       el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
-    if (id === 'left') {
-      document.addEventListener('click', (e) => {
-        if (e.target.closest('.ide-md-toc') || e.target.closest('#ide-md-toc-btn')) return;
-        ideMdTocToggle(false, 'left');
-        ideMdTocToggle(false, 'right');
-      });
-    }
   }
   /** 共享渲染入口（预览与导出共用，避免两套 Markdown 渲染路径）。 */
-  function mdRenderBody(body, text, rel, gid) {
+  function mdRenderBody(body, text, rel) {
     if (!body) throw new Error('预览容器不存在');
     ideMdDisposeCharts(body);
     let html = '';
@@ -1710,8 +1746,7 @@
     else html = '<pre>' + escapeHtml(text) + '</pre>';
     html = String(html == null ? '' : html);
     body.innerHTML = html || '<div class="ide-empty">（空文档）</div>';
-    const heads = ideMdDecorate(body, rel);
-    ideMdTocRender(heads, gid);
+    ideMdDecorate(body, rel);
     if (window.enhanceRichMedia) {
       try { window.enhanceRichMedia(body); } catch (e) { /* 单个富媒体失败不影响正文 */ }
     }
@@ -1766,7 +1801,7 @@
     }
     const prevScroll = body.scrollTop;
     try {
-      mdRenderBody(body, text, rel, id);
+      mdRenderBody(body, text, rel);
     } catch (e) {
       const msg = (e && e.message) || String(e);
       mdShowError(id, { title: 'Markdown 渲染失败', detail: msg, log: (e && e.stack) || msg });
@@ -1794,14 +1829,12 @@
     const box = mdBoxEl(g.id);
     if (!wrap || !box || !g.md || !g.mdRel) return;
     if (box.parentElement !== wrap) wrap.appendChild(box);
-    wrap.classList.remove('md-split', 'md-full');
-    wrap.classList.add(g.mdSplit ? 'md-split' : 'md-full');
+    wrap.classList.add('md-full');
     box.classList.remove('hidden');
     g.mdActive = true;
     g.mdEditMode = false;
     g.activeItem = g.open || g.mdRel || '';
     ideMdBindGroup(g.id);
-    if (g.mdSplit && g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
     void mdRender(g.id, { show: true });
     renderIdeTabs();
     ideMdSyncBtn(g.open || state.ideOpen);
@@ -1820,7 +1853,7 @@
     g.mdActive = false;
     const wrap = ideGroupWrap(g.id);
     const box = mdBoxEl(g.id);
-    if (wrap) wrap.classList.remove('md-split', 'md-full');
+    if (wrap) wrap.classList.remove('md-full');
     if (box) box.classList.add('hidden');
     if (g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
     renderIdeTabs();
@@ -1837,10 +1870,10 @@
     g.md = false;
     g.mdActive = false;
     g.mdRel = '';
-    g.mdScroll = 0; g.mdSplit = false; g.mdEditMode = false;
+    g.mdScroll = 0; g.mdEditMode = false;
     const wrap = ideGroupWrap(g.id);
     const box = mdBoxEl(g.id);
-    if (wrap) wrap.classList.remove('md-split', 'md-full');
+    if (wrap) wrap.classList.remove('md-full');
     if (box) box.classList.add('hidden');
     const st = mdStateOf(g.id);
     st.status = 'idle';
@@ -1898,7 +1931,7 @@
     if (!g.tabs.includes(rel)) await openIdeFile(rel, { group: g.id, pin: true });
     else if (g.open !== rel) ideActivate(rel);
     if (g.mdRel !== rel) {
-      g.mdScroll = 0; g.mdSplit = false;
+      g.mdScroll = 0;
       mdStateOf(g.id).cacheKey = '';
     }
     g.md = true;
@@ -1926,42 +1959,65 @@
   function ideMdToggle(force) {
     return ideMdToggleForGroup(state.ideActiveGroup, force);
   }
-  function ideMdSetSplit(gid, on) {
-    const g = ideGroup(gid), wrap = g && g.md && g.mdActive ? ideGroupWrap(g.id) : null;
-    if (!wrap) return false;
-    g.mdSplit = !!on;
-    wrap.classList.remove('md-split', 'md-full'); wrap.classList.add(g.mdSplit ? 'md-split' : 'md-full');
-    if (g.editor) { try { g.editor.layout(); } catch (e) { /* 忽略 */ } }
-    ideMdCtxRefresh();
-    return g.mdSplit;
-  }
-  function ideMdOpenToSide() {
+  async function ideMdOpenToSide() {
     const g = ideGroup();
     const rel = g.mdRel || g.open;
     if (!rel || !ideMdEligible(rel)) { safeToast('只有 Markdown 文件支持预览'); return; }
-    const origin = state.ideActiveGroup;
-    if (!state.ideSplit) ideSplitToggle(true);
-    const target = origin === 'left' ? 'right' : 'left';
+    const origin = state.ideActiveGroup || 'left';
+    let target = '';
+    const ids = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : [];
+    if (ids.length > 1) {
+      const i = ids.indexOf(origin);
+      target = ids[i + 1] || ids[i - 1] || '';
+    } else if (typeof ideLayoutSplit === 'function') {
+      target = await ideLayoutSplit(origin, 'right', { force: true });
+    }
+    if (!target) return;
     ideSetActiveGroup(target);
-    void ideMdOpenTab(target, rel);
+    await ideMdOpenTab(target, rel);
   }
-  function ideMdSchedule() {
-    const g = ideGroup();
-    if (!g || !g.md || !g.mdActive || !g.mdRel) return;
-    const box = mdBoxEl(g.id);
-    if (!box || box.classList.contains('hidden')) return;
-    if (box.parentElement !== ideGroupWrap(g.id)) return;
-    if (!ideMdEligible(g.mdRel)) return;
-    mdSyncDirty(g.mdRel);
-    const st = mdStateOf(g.id);
-    clearTimeout(st.timer);
-    const model = state.ideModels[g.mdRel];
-    const large = !!(model && model.getValue().length > LARGE_MD_CHARS);
-    st.timer = setTimeout(() => {
-      st.timer = 0;
-      if (!g.md || !g.mdActive || !g.mdRel) return;
-      void mdRender(g.id, { show: true });
-    }, large ? 420 : 180);
+  function ideMdReturnToSource(gid) {
+    const g = ideGroup(gid || state.ideActiveGroup);
+    if (!g) return;
+    if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+    g.mdEditMode = true;
+    if (g.md && g.mdActive) ideMdHideContent(g.id);
+    else if (g.open) ideActivate(g.open);
+    renderIdeTabs();
+  }
+  /* 标题栏图标按钮：源码态点击 = 在侧边打开预览（Alt+点击 = 当前分组预览）；预览态点击 = 打开源文件 */
+  function ideMdTitleAction(gid, opts) {
+    const g = ideGroup(gid || state.ideActiveGroup);
+    if (!g) return;
+    const rel = g.open || (g.md ? g.mdRel : '');
+    if (!rel || !ideMdEligible(rel)) return;
+    if (state.ideActiveGroup !== g.id) ideSetActiveGroup(g.id);
+    if (g.md && g.mdActive) { ideMdReturnToSource(g.id); return; }
+    if (opts && opts.alt) { void ideMdOpenTab(g.id, rel); return; }
+    void ideMdOpenToSide();
+  }
+  function ideMdSchedule(relIn) {
+    const groups = typeof ideGroupsInit === 'function' ? ideGroupsInit() : { left: ideGroup('left') };
+    Object.keys(groups).forEach((gid) => {
+      const g = groups[gid];
+      if (!g || !g.md || !g.mdActive || !g.mdRel) return;
+      if (relIn && g.mdRel !== relIn) return;
+      const box = mdBoxEl(g.id);
+      if (!box || box.classList.contains('hidden')) return;
+      if (box.parentElement !== ideGroupWrap(g.id)) return;
+      if (!ideMdEligible(g.mdRel)) return;
+      const rel = g.mdRel;
+      mdSyncDirty(rel);
+      const st = mdStateOf(g.id);
+      clearTimeout(st.timer);
+      const model = state.ideModels[rel];
+      const large = !!(model && model.getValue().length > LARGE_MD_CHARS);
+      st.timer = setTimeout(() => {
+        st.timer = 0;
+        if (!g.md || !g.mdActive || g.mdRel !== rel) return;
+        void mdRender(g.id, { show: true });
+      }, large ? 420 : 180);
+    });
   }
   async function mdRetry() {
     const gid = state.ideActiveGroup;
@@ -2180,7 +2236,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     const text = model.getValue();
     const key = rel + '|' + model.getVersionId();
     if (st.cacheKey !== key || !body.childElementCount) {
-      mdRenderBody(body, text, rel, gid);
+      mdRenderBody(body, text, rel);
       st.cacheKey = key;
       st.lastRel = rel;
     }
@@ -2521,35 +2577,9 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     on('ide-preview-url', 'keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); void idePreviewOpen(); }
     });
-    on('ide-md-btn', 'click', () => { void ideMdToggle(); });
-    on('ide-md-close', 'click', () => { closePops(); void ideMdToggle(false); });
+    on('ide-md-btn', 'click', (e) => { ideMdTitleAction('left', { alt: !!(e && e.altKey) }); });
     on('ide-md-pdf', 'click', () => { closePops(); void ideMdExportPdf(); });
     on('ide-md-html', 'click', () => { closePops(); void ideMdExportHtml(); });
-    on('ide-md-toc-btn', 'click', () => ideMdTocToggle());
-    on('ide-md-mode', 'click', () => { closePops(); ideMdOpenToSide(); });
-    on('ide-md-edit', 'click', () => {
-      closePops();
-      const g = ideGroup();
-      if (g) g.mdEditMode = true;
-      if (g && g.md && g.mdActive) ideMdHideContent(g.id);
-      else if (g && g.open) ideActivate(g.open);
-      if (g) renderIdeTabs();
-    });
-    on('ide-md-view', 'click', () => {
-      closePops();
-      const g = ideGroup();
-      const rel = g && (g.mdRel || g.open);
-      if (!rel) return;
-      if (g.md && g.mdActive) { ideMdSetSplit(g.id, false); return; }
-      void ideMdOpenTab(g.id, rel).then(() => ideMdSetSplit(g.id, false));
-    });
-    on('ide-md-split', 'click', () => {
-      closePops();
-      const g = ideGroup();
-      const rel = g && (g.mdRel || g.open);
-      if (!rel || (g.md && g.mdActive && g.mdSplit)) return;
-      void ideMdOpenTab(g.id, rel).then(() => { if (state.ideActiveGroup === g.id) ideMdSetSplit(g.id, true); });
-    });
     mdSyncDirty();
     idePreviewSyncBtn();
     idePreviewSyncControls();
@@ -2630,7 +2660,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     }
     if (tab) applyStatusForView(vs, tab, id);
     else if (!vs.tabId) applyStatusForView(vs, null, id);
-    if ($id(id === 'right' ? 'ide-preview-right' : 'ide-preview')) {
+    if ($id(id === 'left' ? 'ide-preview' : pvBoxId(id))) {
       browserRenderStatus(id);
       browserRenderIfLogsOpen();
     }
@@ -2648,6 +2678,8 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     onOpenRequest: idePreviewOnOpenRequest,
     onViewChange: idePreviewOnViewChange,
     onSplitCollapse: idePreviewOnSplitCollapse,
+    onGroupJoin: idePreviewOnGroupJoin,
+    onGroupRemoved: idePreviewOnGroupRemoved,
     onFilesRemoved: idePreviewOnFilesRemoved,
     onSessionReset: idePreviewOnSessionReset,
     destroy: idePreviewDestroy,
@@ -2711,12 +2743,12 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     ideMdOpenTab,
     ideMdToggle,
     ideMdToggleForGroup,
-    ideMdSetSplit,
     ideMdCtxRefresh,
     ideMdOpenToSide,
+    ideMdTitleAction,
+    ideMdSyncActionBtn,
     ideMdSchedule,
     ideMdRender,
-    ideMdTocToggle,
     ideMdExportPdf,
     ideMdExportHtml,
     ideMdPreviewExportHtml,

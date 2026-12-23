@@ -364,11 +364,14 @@
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M9.5 7.5L5 12l4.5 4.5M14.5 7.5L19 12l-4.5 4.5"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M6 3.5h11a1.5 1.5 0 011.5 1.5v14a1.5 1.5 0 01-1.5 1.5H6a2 2 0 01-2-2v-13a2 2 0 012-2z"/><path d="M4.5 17.5h14M8 7.5h7M8 11h5"/></symbol>
+  <symbol id="i-open-preview" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z"/><path d="M12 8.2l1.1 2.7 2.7 1.1-2.7 1.1L12 15.8l-1.1-2.7-2.7-1.1 2.7-1.1z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6 3.5h7.5L18.5 8.5V20a1.5 1.5 0 01-1.5 1.5H6A1.5 1.5 0 014.5 20V5A1.5 1.5 0 016 3.5z"/><path d="M13.5 3.7V9h4.8M9 12.5l-2 2.2 2 2.2M13 12.5l2 2.2-2 2.2"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/></symbol>
   <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="17.5" r="2.2"/><circle cx="19" cy="17.5" r="2.2"/><path d="M10.6 7l-4 8.4M13.4 7l4 8.4M7.2 17.5h9.6"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3.5h11l3.5 3.5v13a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 20V5A1.5 1.5 0 015 3.5z"/><path d="M7.5 3.5v5h8v-5M7.5 20.5v-6h9v6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.4"/><path d="M9 4.8v14.4"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.8v14.4"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6"/><path d="M6 13c0-3 3-6 6-6h3.8"/></symbol>
@@ -798,7 +801,7 @@
         <div class="ide-tabsbar">
           <div id="ide-tabs" class="ide-tabs" role="tablist" aria-label="左侧编辑器标签"></div>
           <button id="ide-run-btn" class="ico-btn hidden" title="运行 / 编译并运行（Ctrl+Alt+R）"><svg class="ic"><use href="#i-play"/></svg></button>
-          <button id="ide-md-btn" class="ico-btn hidden" title="Markdown 预览（Ctrl+Shift+V）"><svg class="ic"><use href="#i-book"/></svg></button>
+          <button id="ide-md-btn" class="ico-btn hidden" title="在侧边打开预览（Alt+点击在当前分组打开）" aria-label="在侧边打开预览"><svg class="ic"><use href="#i-open-preview"/></svg></button>
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
           <button id="ide-diff-btn" class="ico-btn hidden" title="查看 AI 变更审阅"><svg class="ic"><use href="#i-history"/></svg></button>
           <button id="ide-chat-fold" class="ico-btn" type="button"
@@ -809,21 +812,10 @@
           <!-- Phase 1：当前 item 的上下文动作（Markdown）。运行时由 ideSyncSurface 移到当前编辑组的 tabsbar -->
           <div id="ide-md-ctx" class="ide-ctx hidden" data-ctx="md">
             <span id="ide-md-dirty" class="ide-md-dirty hidden" title="预览与导出使用当前编辑器中的未保存内容">● 未保存</span>
-            <div class="ide-seg" role="group" aria-label="Markdown 视图">
-              <button id="ide-md-edit" type="button" title="编辑源码" aria-pressed="true">编辑</button>
-              <button id="ide-md-view" type="button" title="预览" aria-pressed="false">预览</button>
-              <button id="ide-md-split" type="button" title="左右并排" aria-pressed="false">并排</button>
-            </div>
-            <button id="ide-md-toc-btn" class="ide-btn" type="button" title="标题目录">目录</button>
             <button id="ide-md-export-btn" class="ide-btn" type="button" data-pop="ide-md-export-menu" aria-haspopup="menu" aria-expanded="false" title="导出 Markdown">导出 ▾</button>
             <div id="ide-md-export-menu" class="ide-pop hidden" role="menu" aria-label="导出 Markdown">
               <button id="ide-md-html" class="ide-btn" type="button" role="menuitem" title="导出为单文件 HTML">导出 HTML</button>
               <button id="ide-md-pdf" class="ide-btn" type="button" role="menuitem" title="用无头浏览器打印为 PDF">导出 PDF</button>
-            </div>
-            <button id="ide-md-more-btn" class="ico-btn" type="button" data-pop="ide-md-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多 Markdown 操作" aria-label="更多 Markdown 操作">⋯</button>
-            <div id="ide-md-more-menu" class="ide-pop hidden" role="menu" aria-label="更多 Markdown 操作">
-              <button id="ide-md-mode" class="ide-btn" type="button" role="menuitem" title="在另一个分栏打开预览">在另一分栏打开</button>
-              <button id="ide-md-close" class="ide-btn" type="button" role="menuitem" title="关闭 Markdown 预览">关闭预览</button>
             </div>
           </div>
           <!-- Phase 3：浏览器工具条直接作为 Editor Header 上下文动作，不再在 #ide-preview 内保留独立 bar -->
@@ -921,9 +913,8 @@
               <div id="ide-preview-console-list" class="ide-preview-console-list"></div>
             </div>
           </div>
-          <!-- Markdown 预览：右半边分屏，复用聊天那套渲染（含 KaTeX 公式） -->
+          <!-- Markdown 预览：占满当前分组，复用聊天那套渲染（含 KaTeX 公式） -->
           <div id="ide-md" class="ide-md hidden">
-            <div id="ide-md-toc" class="ide-md-toc hidden"></div>
             <div id="ide-md-state" class="pv-state hidden" role="status" aria-live="polite"></div>
             <div id="ide-md-body" class="ide-md-body" tabindex="-1"></div>
           </div>
@@ -985,13 +976,9 @@
           </div>
         </div><!-- /.ide-editor-wrap (left) -->
         </div><!-- /.ide-pane (left) -->
-        <div id="ide-split-resizer" class="ide-split-resizer hidden"
-             title="拖动调整分屏宽度（双击恢复 50%）"></div>
         <div class="ide-pane hidden" data-pane="right">
           <div class="ide-tabsbar">
             <div id="ide-tabs-right" class="ide-tabs" role="tablist" aria-label="右侧编辑器标签"></div>
-            <button id="ide-split-close" class="ico-btn" type="button"
-                    title="取消拆分（Ctrl+\\）" aria-label="取消拆分">✕</button>
           </div>
           <div id="ide-crumbs-right" class="ide-crumbs hidden"></div>
           <div class="ide-editor-wrap" data-pane-wrap="right">
@@ -3235,7 +3222,7 @@
               <li><strong>分屏与布局恢复</strong>：<kbd>Ctrl</kbd>+<kbd>\</kbd> 左右分屏，标签可拖到另一栏，预览标签单击 / 双击固定；窄窗口自动合并分屏。侧栏折叠 / 宽度 / 当前视图、工作区折叠、底部面板（终端 / 问题 / 大纲 / 结果）页签与高度 / 最大化、分屏比例与左右标签、最近文件、预览状态和导航 / 关闭记录统一保存在工作区快照里，重开 IDE 自动恢复；旧版本保存的状态会无损迁移。</li>
               <li><strong>编码与文档</strong>：打开自动识别 UTF-8 / GBK，保存按原编码写回；PDF 在编辑区打开阅读器，不盖整个应用。</li>
               <li><strong>未保存与冲突</strong>：有未保存内容时关闭标签、切换文件或退出会先问；文件被其它程序改过时保存弹三选一（重新载入 / 仍然覆盖 / 取消）；全局替换先列影响哪些文件，其中有未保存文件不会强行覆盖你正在编辑的内容；编辑器定时检查磁盘变化，发现你在编辑会保留内容并提示。</li>
-              <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 用 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 打开预览标签，支持侧边预览、目录、导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
+              <li><strong>预览与导出</strong>：HTML 文件点预览按钮（或 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>）会先保存当前文件再打开内置浏览器；Markdown 点击标签栏的眼睛按钮在侧边打开预览（<kbd>Alt</kbd>+点击在当前分组打开），预览中同一按钮切回源码，也支持 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 切换预览与导出 HTML / PDF。预览加载时显示骨架与进度，首帧超时或失败会给出「重试 / 用默认应用打开 / 查看日志」；导出在右下角任务条显示进度、成功位置（可打开或定位文件）与失败重试。切换文件会自动收起旧预览，再回到同一文件可恢复原来的浏览器标签；未保存的 Markdown 以 <code>● 未保存</code> 标记并直接用于预览/导出（不会写回源文件），HTML 预览前保存失败会中止而不展示旧页面。</li>
               <li><strong>打开反馈与后台任务</strong>：点击打开文件会立刻出现加载标签与编辑区骨架，慢文件或读取慢不会挡住其它标签；打开失败会在编辑区保留原因与「重试 / 关闭」占位。构建、编译、导出、调试、翻译等长任务会出现在底部状态栏：点任务可跳到对应面板 / 输出，运行中可取消；失败的任务保留原因与「重试」按钮。没有打开文件但仍有后台任务时状态栏也会显示。</li>
               <li><strong>AI 改写与追问</strong>：<kbd>Ctrl</kbd>+<kbd>I</kbd> 内联改写会先弹出草稿 / diff 卡片，点「应用替换」才真正改代码（<kbd>Ctrl</kbd>+<kbd>Z</kbd> 或提示里的「撤销」可恢复），请求失败可重试，<kbd>Esc</kbd> 或「取消」中止请求且不改代码；<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> 选中追问只打开旁注卡片，不改动当前缓冲区与选区。</li>
               <li><strong>草稿备份与恢复</strong>：编辑中的未保存文件约停顿 0.7 秒自动备份草稿，保存或关闭后自动清理。下次进入 IDE 如果发现草稿，编辑区上方会出现恢复条并校验文件：磁盘未变可直接「恢复草稿」（只放回编辑器，不会自动写盘，确认后 <kbd>Ctrl</kbd>+<kbd>S</kbd>）；磁盘被外部修改会标出，可选「另存副本」（写到 <code>.recovered</code> 保留两边）或「丢弃」；文件已不存在时恢复会按草稿重建。若上次 IDE 异常退出，恢复条会先挂起自动恢复，由你选择「恢复上次工作区」或「使用默认布局」；审阅队列也会随工作区一起恢复。</li>
@@ -4254,6 +4241,7 @@
 <script defer src="/static/ide-tree.js"></script>
 <script defer src="/static/ide-search.js"></script>
 <script defer src="/static/ide-tabs.js"></script>
+<script defer src="/static/ide-layout.js"></script>
 <script defer src="/static/ide-palette.js"></script>
 <script defer src="/static/ide-term.js"></script>
 <script defer src="/static/ide-panels.js"></script>

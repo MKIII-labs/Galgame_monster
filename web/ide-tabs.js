@@ -18,159 +18,49 @@ try {
   if (_sp && Number(_sp.ratio) >= 0.2 && Number(_sp.ratio) <= 0.8) ideSplitRatio = Number(_sp.ratio);
 } catch (e) { /* 使用默认 50% */ }
 function ideSplitApplyRatio(ratio, save) {
-  ideSplitRatio = Math.max(0.2, Math.min(0.8, Number(ratio) || 0.5));
-  const paneL = document.querySelector('.ide-pane[data-pane="left"]');
-  if (paneL && state.ideSplit) paneL.style.flex = '0 0 ' + (ideSplitRatio * 100).toFixed(2) + '%';
-  ideLayoutEditors();
-  if (save && window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  ideSplitRatio = Math.max(0.1, Math.min(0.9, Number(ratio) || 0.5));
+  if (typeof ideLayoutApplyRatio === 'function') ideLayoutApplyRatio(ideSplitRatio, save);
+  else if (save && window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
 }
 function ideSplitRatioNow() { return ideSplitRatio; }
 
+/* 兼容入口：Ctrl+\\ / 命令“拆分/取消拆分”。分屏开启 = 在活动组右侧拆出新组（复制当前编辑器）；取消 = 全部并回左组。 */
 function ideSplitToggle(force) {
-  const groups = ideGroupsInit();
   const on = (typeof force === 'boolean') ? force : !state.ideSplit;
   if (on === !!state.ideSplit) return state.ideSplit;
-  const pane = document.querySelector('.ide-pane[data-pane="right"]');
-  const resizer = $('#ide-split-resizer');
-  if (!pane) return state.ideSplit;
-  if (on && !state.ideMonaco) { toast('编辑器还在加载，稍后再分屏'); return false; }
-  // 窄屏行为：窗口过窄时不允许手动分屏；已在分屏的由 resize 监听自动合并
-  if (on && window.innerWidth < IDE_SPLIT_MIN_W) { toast('窗口较窄，暂时不能分屏'); return false; }
-  state.ideSplit = !!on;
-  pane.classList.toggle('hidden', !on);
-  if (resizer) resizer.classList.toggle('hidden', !on);
-  const gR = groups.right;
   if (on) {
-    const ed = ideEnsureEditor(state.ideMonaco, 'right');
-    ideSplitApplyRatio(ideSplitRatio, false);
-    const rel = state.ideOpen;
-    if (rel && !ideIsImage(rel)) {
-      gR.tabs = [rel];
-      gR.open = rel;
-      gR.activeItem = rel;
-      gR.preview = '';
-      gR.view = 'editor';
-      const model = state.ideModels[rel];
-      if (ed && model) ed.setModel(model);
-    }
-    ideSetActiveGroup('right');
-    if (rel && ideIsPdf(rel)) void openPdfItem(rel);
-    setTimeout(() => {
-      if (ed) { try { ed.layout(); ed.focus(); } catch (e) { /* 忽略 */ } }
-      renderIdeTabs();
-    }, 30);
-  } else {
-    const gL = groups.left;
-    const rActive = gR.activeItem || '';
-    const rightRdRel = (window.Reader && typeof window.Reader.isOpen === 'function' && window.Reader.isOpen('right')
-      && typeof window.Reader.current === 'function') ? window.Reader.current('right') : '';
-    const leftRdRel = (window.Reader && typeof window.Reader.isOpen === 'function' && window.Reader.isOpen('left')
-      && typeof window.Reader.current === 'function') ? window.Reader.current('left') : '';
-    // 右栏里的 PDF 阅读器会随分屏一起隐藏：只关闭右侧实例，左组实例保留
-    if (window.Reader && typeof window.Reader.close === 'function') {
-      try { window.Reader.close('right'); } catch (e) { /* 忽略 */ }
-    }
-    (gR.tabs || []).forEach((rel) => { if (!gL.tabs.includes(rel)) gL.tabs.push(rel); });
-    if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onSplitCollapse === 'function') {
-      GMIDE.preview.onSplitCollapse();
-    }
-    // 右栏的视图状态带回左栏，下次在左栏打开同一文件时还能回到原位置
-    if (gR.editor && gR.open) {
-      const rm = gR.editor.getModel();
-      if (rm && state.ideModels[gR.open] === rm) {
-        try { gR.viewStates[gR.open] = gR.editor.saveViewState(); } catch (e) { /* 忽略 */ }
-      }
-    }
-    Object.keys(gR.viewStates || {}).forEach((p) => {
-      if (!gL.viewStates[p]) gL.viewStates[p] = gR.viewStates[p];
-    });
-    gR.viewStates = {};
-    if (rActive && (gL.tabs || []).includes(rActive)) gL.activeItem = rActive;
-    // 左组仍在显示自己的 PDF 时保持其激活项与阅读器一致；右组正在读的 PDF 合栏后由左组接着显示
-    if (!rightRdRel && leftRdRel && (gL.tabs || []).includes(leftRdRel)) gL.activeItem = leftRdRel;
-    gR.tabs = []; gR.open = ''; gR.activeItem = ''; gR.preview = ''; gR.view = 'editor';
-    if (gR.editor && gR.editor.getModel()) {
-      try { gR.editor.setModel(null); } catch (e) { /* 忽略 */ }
-    }
-    ideSetActiveGroup('left');
-    ideApplyGroupView('left');
-    if (gL.md && gL.mdActive) ideMdShowContent('left');
-    renderIdeTabs();
-    if (rightRdRel && (gL.tabs || []).includes(rightRdRel)) {
-      setTimeout(() => { if (typeof openPdfItem === 'function') void openPdfItem(rightRdRel); }, 0);
-    }
-    const paneL = document.querySelector('.ide-pane[data-pane="left"]');
-    if (paneL) paneL.style.flex = '';
-    setTimeout(() => { if (gL.editor) { try { gL.editor.layout(); } catch (e) { /* 忽略 */ } } }, 30);
+    if (!state.ideMonaco) { toast('编辑器还在加载，稍后再分屏'); return false; }
+    // 窄屏行为：窗口过窄时不允许手动分屏；已在分屏的由 resize 监听自动合并
+    if (window.innerWidth < IDE_SPLIT_MIN_W) { toast('窗口较窄，暂时不能分屏'); return false; }
+    if (typeof ideLayoutSplit !== 'function') return state.ideSplit;
+    const gid = ideLayoutSplit(state.ideActiveGroup || 'left', 'right', { force: true });
+    return !!gid && state.ideSplit;
   }
-  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  if (typeof ideLayoutJoinAll === 'function') ideLayoutJoinAll('left');
+  else state.ideSplit = false;
   return state.ideSplit;
 }
-/* 在另一侧分组打开文件：左栏发起→右栏，右栏发起→左栏；未分屏时先分屏 */
+/* 在另一侧分组打开文件：优先相邻分组；未分屏时自动向右拆分 */
 async function ideOpenToSide(rel, fromGid) {
   const target = rel || state.ideOpen;
   if (!target) return;
   if (!state.ideMonaco) return toast('编辑器还在加载，稍后再试');
-  const toRight = !state.ideSplit || fromGid !== 'right';
-  const gid = toRight ? 'right' : 'left';
-  if (gid === 'right' && !state.ideSplit) ideSplitToggle(true);
-  ideSetActiveGroup(gid);
-  await openIdeFile(target, { pin: true });
-}
-function ideLayoutEditors() {
-  const groups = ideGroupsInit();
-  ['left', 'right'].forEach((k) => {
-    const ed = groups[k].editor;
-    if (ed) { try { ed.layout(); } catch (e) { /* 忽略 */ } }
-  });
-}
-/* 分屏拖拽条：4px 命中区，双击恢复 50% */
-function ideSplitBind() {
-  const close = $('#ide-split-close');
-  if (close && close.dataset.bound !== '1') {
-    close.dataset.bound = '1';
-    close.onclick = () => ideSplitToggle(false);
+  const src = fromGid || state.ideActiveGroup || 'left';
+  let gid = '';
+  const ids = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : [];
+  if (ids.length > 1) {
+    const i = ids.indexOf(src);
+    gid = ids[i + 1] || ids[i - 1] || ids[0];
+  } else if (typeof ideLayoutSplit === 'function') {
+    gid = await ideLayoutSplit(src, 'right', { force: true });
   }
-  const rz = $('#ide-split-resizer');
-  if (!rz || rz.dataset.bound === '1') return;
-  rz.dataset.bound = '1';
-  const paneL = document.querySelector('.ide-pane[data-pane="left"]');
-  rz.addEventListener('dblclick', () => {
-    if (paneL) paneL.style.flex = '';
-    ideSplitApplyRatio(0.5, true);
-  });
-  rz.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !paneL) return;
-    const box = $('#ide-editors');
-    if (!box) return;
-    e.preventDefault();
-    const total = box.getBoundingClientRect().width;
-    const left0 = paneL.getBoundingClientRect().width;
-    const startX = e.clientX;
-    rz.classList.add('dragging');
-    let raf = 0;
-    const schedule = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => { raf = 0; ideLayoutEditors(); });
-    };
-    const move = (ev) => {
-      const w = Math.max(160, Math.min(total - 160, left0 + (ev.clientX - startX)));
-      paneL.style.flex = '0 0 ' + w + 'px';
-      if (total > 0) ideSplitRatio = Math.max(0.2, Math.min(0.8, w / total));
-      schedule();
-    };
-    const up = () => {
-      rz.classList.remove('dragging');
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-      ideLayoutEditors();
-      if (window.GMIDE && GMIDE.workspace) {
-        GMIDE.workspace.patch({ split: { ratio: ideSplitRatio } });
-      }
-    };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-  });
+  if (!gid) return;
+  ideSetActiveGroup(gid);
+  await openIdeFile(target, { pin: true, group: gid });
+}
+/* 分屏拖拽条改由 ide-layout.js 动态生成与绑定 */
+function ideSplitBind() {
+  if (typeof ideLayoutBind === 'function') ideLayoutBind();
 }
 
 /* ---------------- 顶部标签页（对齐 VS Code 的行为） ----------------
@@ -302,22 +192,24 @@ function ideBrowserItemsSync() {
       const id = 'browser:' + sid;
       valid[id] = true;
       meta[id] = t;
-      let og = owners[sid] === 'right' ? 'right' : (owners[sid] === 'left' ? 'left' : '');
+      let og = owners[sid] && groups[owners[sid]] ? owners[sid] : '';
       if (!og && typeof K.browserTabId === 'function') {
-        if (String(K.browserTabId('right') || '') === sid) og = 'right';
-        else if (String(K.browserTabId('left') || '') === sid) og = 'left';
+        for (const gid of Object.keys(groups)) {
+          if (String(K.browserTabId(gid) || '') === sid) { og = gid; break; }
+        }
       }
       if (!og) {
-        if ((groups.left.tabs || []).includes(id)) og = 'left';
-        else if ((groups.right.tabs || []).includes(id)) og = 'right';
-        else og = activeGroup;
+        for (const gid of Object.keys(groups)) {
+          if ((groups[gid].tabs || []).includes(id)) { og = gid; break; }
+        }
       }
+      if (!og) og = activeGroup;
       ownerOf[id] = og;
     });
     state.ideBrowserMeta = meta;
     const sig = tabs.map((t) => [t.id, t.url, t.title, t.loading ? '1' : '0', t.active ? '1' : '0', t.rel || ''].join('\u0001')).join('\u0002');
     if (state.ideBrowserMetaSig !== sig) { state.ideBrowserMetaSig = sig; changed = true; }
-    ['left', 'right'].forEach((gid) => {
+    Object.keys(groups).forEach((gid) => {
       const g = groups[gid];
       if (!g) return;
       if (!Array.isArray(g.tabs)) g.tabs = [];
@@ -339,10 +231,10 @@ function ideBrowserItemsSync() {
       });
     });
     const activeBridge = tabs.find((t) => t && t.active) || null;
-    ['left', 'right'].forEach((gid) => {
+    Object.keys(groups).forEach((gid) => {
       const g = groups[gid];
       if (!g) return;
-      const box = document.getElementById(gid === 'right' ? 'ide-preview-right' : 'ide-preview');
+      const box = document.getElementById(gid === 'left' ? 'ide-preview' : 'ide-preview-' + gid);
       const wrap = ideGroupWrap(gid);
       const previewVisible = !!(g.view === 'preview' && box && !box.classList.contains('hidden')
         && wrap && box.parentElement === wrap);
@@ -363,10 +255,10 @@ function ideBrowserItemsSync() {
     });
     // 仅当某组正在显示的最后一个浏览器页签被关掉时收起该组预览；空标签状态（地址栏入口）保持打开
     if (!tabs.length) {
-      ['left', 'right'].forEach((gid) => {
+      Object.keys(groups).forEach((gid) => {
         if (!closedActive[gid]) return;
         const g = groups[gid];
-        const box = document.getElementById(gid === 'right' ? 'ide-preview-right' : 'ide-preview');
+        const box = document.getElementById(gid === 'left' ? 'ide-preview' : 'ide-preview-' + gid);
         if (!g || g.view !== 'preview' || !box || box.classList.contains('hidden')) return;
         if (gid === activeGroup && typeof ideShowView === 'function') ideShowView('editor');
         else { g.view = 'editor'; box.classList.add('hidden'); if (typeof ideApplyGroupView === 'function') ideApplyGroupView(gid); }
@@ -376,7 +268,7 @@ function ideBrowserItemsSync() {
     }
     if (changed) {
       let needRender = false;
-      ['left', 'right'].forEach((gid) => {
+      Object.keys(groups).forEach((gid) => {
         const g = groups[gid];
         if (g && (typeof ideSyncTabsActive !== 'function' || !ideSyncTabsActive(g))) needRender = true;
       });
@@ -398,9 +290,10 @@ function ideSyncSurface() {
     if (tb && brCtx.parentElement !== tb) tb.appendChild(brCtx);
     brCtx.classList.toggle('hidden', s !== 'browser');
   }
-  // Phase 4B2b：每个分组自己的阅读器顶栏并入本组 tabsbar（左右实例互不搬运）
-  ['left', 'right'].forEach((gid) => {
-    const rdHost = document.getElementById(gid === 'right' ? 'rd-root-right' : 'rd-root');
+  // Phase 4B2b/4C：每个分组自己的阅读器顶栏并入本组 tabsbar（任意分组互不搬运）
+  Object.keys(ideGroupsInit()).forEach((gid) => {
+    const rdHost = (window.Reader && typeof window.Reader.root === 'function' && window.Reader.root(gid))
+      || document.getElementById(gid === 'left' ? 'rd-root' : 'rd-root-' + gid);
     if (!rdHost) return;
     const rdBar = rdHost.querySelector('.rd-bar') || rdHost._rdBar
       || document.querySelector('.rd-bar[data-rd-gid="' + gid + '"]');
@@ -421,16 +314,20 @@ function ideSyncSurface() {
   if (typeof ideSyncReviewBars === 'function') ideSyncReviewBars();
   if (typeof ideMdCtxRefresh === 'function') ideMdCtxRefresh();
   if (typeof ideBrowserItemsSync === 'function') ideBrowserItemsSync();
+  if (typeof ideLayoutSyncGroupActions === 'function') ideLayoutSyncGroupActions();
   return s;
 }
 function renderIdeTabs() {
   const groups = ideGroupsInit();
-  renderIdeTabsGroup(groups.left);
-  if (state.ideSplit) renderIdeTabsGroup(groups.right);
-  else {
-    const rightBox = $(groups.right.tabsSel);
-    if (rightBox) rightBox.innerHTML = '';
-  }
+  const ids = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : ['left', ...(state.ideSplit ? ['right'] : [])];
+  Object.keys(groups).forEach((k) => {
+    const g = groups[k];
+    if (ids.includes(k)) renderIdeTabsGroup(g);
+    else {
+      const box = $(g.tabsSel);
+      if (box) box.innerHTML = '';
+    }
+  });
   if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch(); ideSyncSurface();
 }
 /** R：只同步激活态/选中态，不重建整条标签栏（DOM 与分组标签一致时返回 true）。 */
@@ -462,7 +359,7 @@ function renderIdeTabsGroup(g) {
   const box = $(g.tabsSel);
   if (!box) return;
   box.setAttribute('role', 'tablist');
-  box.setAttribute('aria-label', (g.id === 'right' ? '右侧' : '左侧') + '编辑器标签');
+  box.setAttribute('aria-label', (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(g.id) : (g.id === 'right' ? '右侧' : '左侧')) + '编辑器标签');
   box.innerHTML = '';
   let activeEl = null;
   const loadingRel = (g.loadingRel && !(g.tabs || []).includes(g.loadingRel)) ? g.loadingRel : '';
@@ -679,7 +576,7 @@ function ideCloseTabs(pred, title) {
 }
 function ideClearEditor() {
   const g = ideGroup();
-  const rdRoot = document.getElementById(g.id === 'right' ? 'rd-root-right' : 'rd-root');
+  const rdRoot = (typeof ideRdRootEl === 'function') ? ideRdRootEl(g.id) : document.getElementById(g.id === 'left' ? 'rd-root' : 'rd-root-' + g.id);
   const rdWrap = ideGroupWrap(g.id);
   if (window.Reader && typeof window.Reader.close === 'function') {
     const rr = (typeof window.Reader.root === 'function' && window.Reader.root(g.id)) || rdRoot;
@@ -699,8 +596,10 @@ function ideClearEditor() {
   const img = $('#ide-image-img'); if (img) img.removeAttribute('src');
   ideShowView('editor');
   renderIdeTabs(); ideRenderCrumbs(''); ideSyncTreeActive(); ideUpdateStatus(); ideUpdateDiffBtn();
-  // 右栏最后一个标签关掉后自动合回单栏
-  if (g.id === 'right' && !(g.tabs || []).length) ideSplitToggle(false);
+  // 非左组最后一个标签关掉后自动关闭该分组（回到相邻/左组）
+  if (g.id !== 'left' && !(g.tabs || []).length && typeof ideLayoutCloseGroup === 'function') {
+    try { ideLayoutCloseGroup(g.id); } catch (e) { /* 忽略 */ }
+  }
 }
 /* ---------------- 导航历史 / 重开关闭窗口 ---------------- */
 function ideNavStack() {
@@ -775,14 +674,13 @@ function ideTabCtxOpen(x, y, rel, gid) {
     { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
     { label: '全部关闭', disabled: !list.length, run: () => { ideSetActiveGroup(g.id); ideCloseTabs(() => true, '全部关闭'); } },
     { sep: true }, { label: '在侧边打开', disabled: !state.ideMonaco || ideIsPdf(rel), run: () => ideOpenToSide(rel, g.id) },
+    { label: '向右拆分编辑器', disabled: typeof ideLayoutSplit !== 'function', run: () => { ideSetActiveGroup(g.id); ideActivate(rel); void ideLayoutSplit(g.id, 'right'); } },
+    { label: '向下拆分编辑器', disabled: typeof ideLayoutSplit !== 'function', run: () => { ideSetActiveGroup(g.id); ideActivate(rel); void ideLayoutSplit(g.id, 'down'); } },
     { label: '复制路径', run: () => ideCopyPath([rel]) }, { label: '在资源管理器中显示', run: () => ideRevealPath(rel) },
     { label: '在 VS Code 中打开', run: () => ideOpenPathInVsCode(rel) }, ];
   ideMenuShow(el, x, y, items);
 }
-function ideTabsBind() {
-  const groups = ideGroupsInit();
-  Object.keys(groups).forEach((k) => {
-    const g = groups[k];
+function ideTabsBindGroup(g) {
     const box = $(g.tabsSel);
     if (!box || box.dataset.bound === '1') return;
     box.dataset.bound = '1';
@@ -852,13 +750,12 @@ function ideTabsBind() {
         ideTabCtxOpen(r.left + 12, r.bottom, rel, g.id);
       }
     });
-  });
-  // 拖到另一分组的编辑区 = 把标签移过去（仅分屏时）
-  $$('.ide-pane[data-pane]').forEach((pane) => {
-    if (pane.dataset.tabDrop === '1') return;
+}
+function ideTabsBindPane(pane) {
+    if (!pane || pane.dataset.tabDrop === '1') return;
     pane.dataset.tabDrop = '1';
     pane.addEventListener('dragover', (e) => {
-      if (!state.ideDragTab || !state.ideSplit) return;
+      if (!state.ideDragTab || ideLayoutLeafIds().length < 2) return;
       const gid = pane.dataset.pane;
       if ((state.ideDragTabGroup || gid) === gid) return;
       e.preventDefault();
@@ -866,14 +763,19 @@ function ideTabsBind() {
     });
     pane.addEventListener('dragleave', () => pane.classList.remove('tab-drop-target'));
     pane.addEventListener('drop', (e) => {
-      if (!state.ideDragTab || !state.ideSplit) return;
+      if (!state.ideDragTab || ideLayoutLeafIds().length < 2) return;
       const gid = pane.dataset.pane;
       const fromG = state.ideDragTabGroup || gid;
       e.preventDefault();
       pane.classList.remove('tab-drop-target');
       if (fromG !== gid) ideMoveTabToGroup(state.ideDragTab, fromG, gid, '');
     });
-  });
+}
+function ideTabsBind() {
+  const groups = ideGroupsInit();
+  Object.keys(groups).forEach((k) => ideTabsBindGroup(groups[k]));
+  // 拖到另一分组的编辑区 = 把标签移过去
+  $$('.ide-pane[data-pane]').forEach(ideTabsBindPane);
   if (ideTabsBind._keys) return;
   ideTabsBind._keys = true;
   // 窄屏：分屏中窗口变窄时自动合并回单栏，避免两个编辑区互相挤压
@@ -913,7 +815,7 @@ function ideTabsBind() {
 /* ---------------- 跨分组移动标签（TabStrip 共享） ---------------- */
 function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
   if (!rel || !fromGid || !toGid || fromGid === toGid) return false;
-  if (!state.ideSplit) return false;
+  if (ideLayoutLeafIds().length < 2) return false;
   const groups = ideGroupsInit();
   const gs = groups[fromGid];
   const gt = groups[toGid];
@@ -925,20 +827,17 @@ function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
   const j = beforeRel ? (gt.tabs || []).indexOf(beforeRel) : -1;
   if (j >= 0) gt.tabs.splice(j, 0, rel);
   else if (!(gt.tabs || []).includes(rel)) gt.tabs.push(rel);
+  const sourceEmpty = !(gs.tabs || []).length;
   if (ideIsBrowserItem(rel)) {
     if (gs.activeItem === rel) gs.activeItem = gs.open && gs.tabs.includes(gs.open) ? gs.open : '';
-    if (fromGid === 'right' && !gs.tabs.length) {
-      gt.activeItem = rel;
-      ideSetActiveGroup('left');
-      ideSplitToggle(false);
-      ideActivateItem(rel, 'left');
-      return true;
+    if (fromGid !== 'left' && sourceEmpty && typeof ideLayoutRemoveEmptyGroup === 'function') {
+      ideLayoutRemoveEmptyGroup(fromGid);
     }
     ideSetActiveGroup(toGid);
     gt.activeItem = rel;
     ideActivateItem(rel, toGid);
     renderIdeTabs();
-    toast('已移动到' + (toGid === 'right' ? '右栏' : '左栏'));
+    toast('已移动到' + (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(toGid) : toGid));
     return true;
   }
   if (gs.open === rel) gs.open = gs.tabs[0] || '';
@@ -953,26 +852,26 @@ function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
       try { gs.editor.setModel(null); } catch (e) { /* 忽略 */ }
     }
   }
-  // 源分组只有右栏被拖空：直接合并回左栏
-  if (fromGid === 'right' && !gs.tabs.length) {
-    gt.open = rel;
-    ideSetActiveGroup('left');
-    ideSplitToggle(false);
-    if ((state.ideTabList || []).includes(rel)) ideActivate(rel);
-    return true;
+  if (fromGid !== 'left' && sourceEmpty) {
+    // 源分组被拖空：自动关闭/移除该组
+    if (typeof ideLayoutRemoveEmptyGroup === 'function') ideLayoutRemoveEmptyGroup(fromGid);
+    ideSetActiveGroup(toGid);
+  } else if (state.ideActiveGroup === fromGid || !state.ideActiveGroup) {
+    ideSetActiveGroup(toGid);
+  } else {
+    ideSetActiveGroup(toGid);
   }
-  ideSetActiveGroup(toGid);
   gt.open = rel;
   gt.preview = '';
   if (ideIsPdf(rel)) {
-    openIdeFile(rel, { pin: true, group: toGid });
+    void openIdeFile(rel, { pin: true, group: toGid });
   } else if (state.ideModels[rel]) {
     ideActivate(rel);
   } else {
-    openIdeFile(rel, { pin: true, group: toGid });
+    void openIdeFile(rel, { pin: true, group: toGid });
   }
   renderIdeTabs();
-  toast('已移动到' + (toGid === 'right' ? '右栏' : '左栏'));
+  toast('已移动到' + (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(toGid) : toGid));
   return true;
 }
 
@@ -991,43 +890,92 @@ async function ideRestoreWorkspaceTabs(force) {
   }
   if (Array.isArray(snap.closed) && snap.closed.length) state.ideClosed = snap.closed.slice(-20).map((x) => ({ rel: x.rel, preview: !!x.preview }));
   if ((state.ideTabList || []).length) return;       // 已有标签（非首次）：不覆盖用户现场
-  const left = snap.split.left || { tabs: [], open: '', preview: '' };
-  const right = snap.split.right || { tabs: [], open: '', preview: '' };
-  const leftTabs = (left.tabs || []).slice(0, 20);
-  const rightTabs = (right.tabs || []).slice(0, 20);
-  if (!leftTabs.length && !rightTabs.length) return;
-  for (const rel of leftTabs) {
-    if (state.ideActiveGroup !== 'left') ideSetActiveGroup('left');
-    await openIdeFile(rel, { pin: true });
-    if ((state.ideTabList || []).includes(rel) && left.preview === rel) state.idePreviewTab = rel;
-  }
-  if (left.open && (state.ideTabList || []).includes(left.open)) {
-    ideSetActiveGroup('left');
-    ideActivate(left.open);
-    if (left.preview !== left.open) idePinTab(left.open);
-  }
-  if (snap.split.on && rightTabs.length && window.innerWidth >= IDE_SPLIT_MIN_W) {
-    try { ideSplitToggle(true); } catch (e) { /* 分屏失败保持单栏 */ }
-    const gR = ideGroup('right');
-    // 去掉 ideSplitToggle 自动复制到右栏的当前文件，再按快照重建右栏
-    gR.tabs = []; gR.open = ''; gR.activeItem = ''; gR.preview = ''; gR.view = 'editor';
-    if (gR.editor) { try { gR.editor.setModel(null); } catch (e) { /* 忽略 */ } }
-    for (const rel of rightTabs) {
-      await openIdeFile(rel, { pin: true, group: 'right' });
-      if ((gR.tabs || []).includes(rel) && right.preview === rel) gR.preview = rel;
+  const splitLeft = snap.split.left || { tabs: [], open: '', preview: '' };
+  const splitRight = snap.split.right || { tabs: [], open: '', preview: '' };
+  const snapGroups = (snap.groups && typeof snap.groups === 'object') ? snap.groups : {};
+  const leavesOf = (node, out) => {
+    const list = out || [];
+    if (!node) return list;
+    if (node.type === 'leaf') { if (node.gid) list.push(node.gid); return list; }
+    (node.children || []).forEach((c) => leavesOf(c, list));
+    return list;
+  };
+  const legacyFor = (k) => (k === 'left' ? splitLeft : (k === 'right' ? splitRight : null));
+  // 合并新 groups 与旧 split.left/right（兼容只 patch(split) 的旧调用方）
+  const rawGroups = {};
+  const keySet = new Set(['left', 'right', ...Object.keys(snapGroups)]);
+  keySet.forEach((k) => {
+    if (!/^[a-zA-Z0-9_-]+$/.test(k)) return;
+    const ng = snapGroups[k] && typeof snapGroups[k] === 'object' ? snapGroups[k] : null;
+    const lg = legacyFor(k);
+    const hasNew = !!(ng && ((ng.tabs || []).length || ng.open));
+    const lgHas = !!(lg && (lg.tabs || []).length);
+    const preferLegacy = (k === 'left' || k === 'right') && lgHas;
+    const use = preferLegacy ? lg : (hasNew ? ng : (lgHas ? lg : (ng || lg || { tabs: [], open: '', preview: '' })));
+    rawGroups[k] = Object.assign({}, use, { locked: !!(ng && ng.locked) });
+  });
+  let useLayout = snap.layout && typeof snap.layout === 'object' ? JSON.parse(JSON.stringify(snap.layout)) : null;
+  if (useLayout && snap.split.on && leavesOf(useLayout).length < 2) useLayout = null;
+  if (!useLayout && snap.split.on && window.innerWidth >= IDE_SPLIT_MIN_W) {
+    const r = Math.max(0.2, Math.min(0.8, Number(snap.split.ratio) || 0.5));
+    const idsForLayout = Object.keys(rawGroups).filter((k) => ((rawGroups[k] || {}).tabs || []).length).slice(0, 4);
+    if (idsForLayout.length >= 2) {
+      useLayout = idsForLayout.length === 2
+        ? { type: 'branch', dir: 'row', children: idsForLayout.map((g) => ({ type: 'leaf', gid: g })), sizes: [r, 1 - r] }
+        : { type: 'branch', dir: 'row', children: idsForLayout.map((g) => ({ type: 'leaf', gid: g })), sizes: idsForLayout.map(() => 1 / idsForLayout.length) };
     }
-    if (right.open && (gR.tabs || []).includes(right.open)) {
-      ideSetActiveGroup('right');
-      ideActivate(right.open);
-      if (right.preview !== right.open) idePinTab(right.open);
-    }
-    ideSplitApplyRatio(snap.split.ratio, false);
   }
-  // Markdown 预览标签 / 激活态
-  ['left', 'right'].forEach((gid) => {
+  if (!useLayout) useLayout = { type: 'leaf', gid: 'left' };
+  let leafIds = leavesOf(useLayout);
+  const allGids = Object.keys(rawGroups).filter((k) => /^[a-zA-Z0-9_-]+$/.test(k));
+  const anyTabs = allGids.some((k) => ((rawGroups[k] || {}).tabs || []).length);
+  if (!anyTabs) return;
+  // 窄屏：把多分组标签合并到左组单栏恢复
+  let mergedGroups = null;
+  if (window.innerWidth < IDE_SPLIT_MIN_W && leafIds.length > 1) {
+    const mergedTabs = [];
+    const seen = new Set();
+    leafIds.forEach((k) => { ((rawGroups[k] || {}).tabs || []).forEach((rel) => { if (!seen.has(rel)) { seen.add(rel); mergedTabs.push(rel); } }); });
+    mergedGroups = Object.assign({}, rawGroups, { left: Object.assign({}, splitLeft, { tabs: mergedTabs.slice(0, 40) }) });
+    useLayout = { type: 'leaf', gid: 'left' };
+    leafIds = ['left'];
+  }
+  const groupsData = mergedGroups || rawGroups;
+  // 先建立分组与布局树，再按快照逐组打开标签
+  allGids.forEach((k) => { try { ideCreateGroupState(k); if (typeof ideLayoutEnsurePane === 'function') ideLayoutEnsurePane(k); } catch (e) { /* 忽略 */ } });
+  if (typeof ideLayoutRestore === 'function') {
+    try { ideLayoutRestore(useLayout); } catch (e) { /* 忽略 */ }
+  }
+  const getGroupSnap = (k) => groupsData[k] || (k === 'left' ? splitLeft : (k === 'right' ? splitRight : null));
+  for (const gid of leafIds) {
+    const gs = getGroupSnap(gid);
+    if (!gs) continue;
+    let g = ideGroup(gid);
+    if (!g) continue;
+    if (g.tabs && g.tabs.length) { g.tabs = []; g.open = ''; g.activeItem = ''; g.preview = ''; g.view = 'editor'; }
+    const tabs = (gs.tabs || []).slice(0, 20);
+    for (const rel of tabs) {
+      if (state.ideActiveGroup !== gid) ideSetActiveGroup(gid);
+      await openIdeFile(rel, { pin: true, group: gid });
+      const gg = ideGroup(gid);
+      if ((gg.tabs || []).includes(rel) && gs.preview === rel) gg.preview = rel;
+    }
+    g = ideGroup(gid);
+    if (g && gs.locked) g.locked = true;
+    if (g && gs.open && (g.tabs || []).includes(gs.open)) {
+      ideSetActiveGroup(gid);
+      ideActivate(gs.open);
+      if (gs.preview !== gs.open) idePinTab(gs.open);
+    }
+  }
+  if (useLayout && useLayout.type === 'branch' && leafIds.length === 2 && !snap.layout) {
+    ideSplitRatio = Math.max(0.2, Math.min(0.8, Number(snap.split.ratio) || 0.5));
+    if (typeof ideLayoutApplyRatio === 'function') { try { ideLayoutApplyRatio(ideSplitRatio, false); } catch (e) { /* 忽略 */ } }
+  }
+  // Markdown 预览标签 / 激活态（所有已恢复分组）
+  leafIds.forEach((gid) => {
     const md = snap.preview && snap.preview.md ? snap.preview.md[gid] : null;
     if (!md || !md.rel) return;
-    if (gid === 'right' && !state.ideSplit) return;
     const g = ideGroup(gid);
     if (!g) return;
     if (md.active && typeof ideMdOpenTab === 'function') {
@@ -1037,9 +985,18 @@ async function ideRestoreWorkspaceTabs(force) {
       g.md = true; g.mdRel = md.rel; g.mdActive = false;
     }
   });
-  if (snap.split.on && rightTabs.length && state.ideSplit) {
-    if (snap.activeGroup === 'right' && right.open) { ideSetActiveGroup('right'); ideActivate(right.open); }
-    else if (snap.activeGroup === 'left' && left.open) { ideSetActiveGroup('left'); ideActivate(left.open); }
+  // 恢复活动分组与最大化
+  const activeSnap = snap.activeGroup && leafIds.includes(snap.activeGroup) ? snap.activeGroup : 'left';
+  if (leafIds.length > 1) {
+    const gs = getGroupSnap(activeSnap);
+    ideSetActiveGroup(activeSnap);
+    if (gs && gs.open && (ideGroup(activeSnap).tabs || []).includes(gs.open)) {
+      try { ideActivate(gs.open); } catch (e) { /* 忽略 */ }
+    }
+  }
+  if (snap.maxGroup && leafIds.includes(snap.maxGroup)) {
+    state.ideMaxGroup = snap.maxGroup;
+    if (typeof ideLayoutRender === 'function') ideLayoutRender();
   }
   // 内置浏览器预览状态（仅桌面端桥接可用时恢复；无桥接的环境静默跳过）
   const br = snap.preview && snap.preview.browser;

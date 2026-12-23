@@ -23,20 +23,35 @@ function ensurePanelMounted(id) {
    · 富视图（图片 / Markdown / 网页预览 / diff）是单例 DOM，显示到哪个分组就移动到
      哪个分组的 .ide-editor-wrap 下，因此两栏可以各显示不同类别的富视图。
    ============================================================ */
-function ideGroupsInit() {
-  if (state.ideGroups) return state.ideGroups;
-  const mk = (id, sels) => ({
-    id: id, tabs: [], open: '', activeItem: '', preview: '', editor: null,
-    view: 'editor', md: false, mdActive: false, mdRel: '', mdSplit: false, mdEditMode: false, debugDecorations: [], loadingRel: '', viewStates: {},
-    tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
-  });
-  state.ideGroups = {
-    left: mk('left', {
-      tabs: '#ide-tabs', crumbs: '#ide-crumbs', wrap: '.ide-pane[data-pane="left"] .ide-editor-wrap', host: '#ide-editor',
-    }), right: mk('right', {
+function ideGroupSelsFor(gid) {
+  if (gid === 'left') {
+    return { tabs: '#ide-tabs', crumbs: '#ide-crumbs', wrap: '.ide-pane[data-pane="left"] .ide-editor-wrap', host: '#ide-editor' };
+  }
+  if (gid === 'right') {
+    return {
       tabs: '#ide-tabs-right', crumbs: '#ide-crumbs-right',
       wrap: '.ide-pane[data-pane="right"] .ide-editor-wrap', host: '#ide-editor-right',
-    }),
+    };
+  }
+  const s = String(gid || '').replace(/[^a-zA-Z0-9_-]/g, '') || 'g';
+  return {
+    tabs: '#ide-tabs-' + s, crumbs: '#ide-crumbs-' + s,
+    wrap: '.ide-pane[data-pane="' + s + '"] .ide-editor-wrap', host: '#ide-editor-' + s,
+  };
+}
+function ideMakeGroupState(id, sels) {
+  return {
+    id: id, tabs: [], open: '', activeItem: '', preview: '', editor: null,
+    view: 'editor', md: false, mdActive: false, mdRel: '', mdEditMode: false, debugDecorations: [], loadingRel: '', viewStates: {},
+    locked: false, reviewBarEl: null,
+    tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
+  };
+}
+function ideGroupsInit() {
+  if (state.ideGroups) return state.ideGroups;
+  state.ideGroups = {
+    left: ideMakeGroupState('left', ideGroupSelsFor('left')),
+    right: ideMakeGroupState('right', ideGroupSelsFor('right')),
   };
   state.ideActiveGroup = 'left';
   state.ideSplit = false;
@@ -54,13 +69,48 @@ function ideGroupsInit() {
   return state.ideGroups;
 }
 ideGroupsInit();
+function ideCreateGroupState(gid) {
+  const groups = ideGroupsInit();
+  const id = String(gid || '').replace(/[^a-zA-Z0-9_-]/g, '') || 'left';
+  if (groups[id]) return groups[id];
+  groups[id] = ideMakeGroupState(id, ideGroupSelsFor(id));
+  return groups[id];
+}
+function ideRemoveGroupState(gid) {
+  const groups = ideGroupsInit();
+  if (!groups[gid] || gid === 'left') return false;
+  const g = groups[gid];
+  if (g.editor) { try { g.editor.dispose(); } catch (e) { /* 忽略 */ } g.editor = null; }
+  delete groups[gid];
+  const pane = document.querySelector('.ide-pane[data-pane="' + gid + '"]');
+  if (pane && pane.parentNode) pane.parentNode.removeChild(pane);
+  if (state.ideActiveGroup === gid) state.ideActiveGroup = 'left';
+  return true;
+}
+function ideGroupIds() {
+  return Object.keys(ideGroupsInit());
+}
 function ideGroup(gid) {
   const groups = ideGroupsInit();
   return groups[gid || state.ideActiveGroup] || groups.left;
 }
+function ideRdRootId(gid) {
+  return gid === 'left' ? 'rd-root' : 'rd-root-' + String(gid || '').replace(/[^a-zA-Z0-9_-]/g, '');
+}
+function ideRdRootEl(gid) {
+  if (window.Reader && typeof window.Reader.root === 'function') {
+    const r = window.Reader.root(gid);
+    if (r) return r;
+  }
+  return document.getElementById(ideRdRootId(gid));
+}
 function ideGroupWrap(gid) {
   const g = ideGroup(gid);
-  return g ? document.querySelector(g.wrapSel) : null;
+  if (!g) return null;
+  if (g._wrapEl && g._wrapEl.isConnected) return g._wrapEl;
+  const el = document.querySelector(g.wrapSel);
+  if (el) g._wrapEl = el;
+  return el;
 }
 function ideActiveWrap() { return ideGroupWrap(); }
 function ideGroupOfWrap(el) {
@@ -105,6 +155,7 @@ function ideSetActiveGroup(gid) {
   ideWelcomeVisible(g.view === 'editor' && !g.open);
   if (changed && g.open) ideIntelOnOpen(g.open);
   if (typeof idePreviewOnGroupActivated === 'function') { try { idePreviewOnGroupActivated(gid); } catch (e) { /* 忽略 */ } }
+  if (typeof ideLayoutSyncGroupActions === 'function') { try { ideLayoutSyncGroupActions(); } catch (e) { /* 忽略 */ } }
   ideBrowserSyncBounds();
 }
 /* 运行 / Markdown 预览按钮只跟「当前分组」的文件走 */
@@ -125,6 +176,7 @@ function ideUpdateActiveButtons(rel) {
   if (window.GMIDE && GMIDE.preview && typeof GMIDE.preview.syncButtons === 'function') {
     GMIDE.preview.syncButtons(rel);
   }
+  if (typeof ideLayoutSyncGroupActions === 'function') { try { ideLayoutSyncGroupActions(); } catch (e) { /* 忽略 */ } }
 }
 /* 开合分屏：开时把当前文件复制到右栏（VS Code 的 Split Editor），关时把右栏标签并回左栏 */
 function applyUiMode(mode) {
@@ -385,6 +437,7 @@ function ideInitOnce() {
   ideBindAutoCollapse();              // 窄屏自动收起资源管理器（窗口宽度监听）
   if (typeof ideTreeBindUI === 'function') ideTreeBindUI();
   ideTabsBind();                      // 顶部标签页：右键菜单 / 滚轮 / 快捷键
+  if (typeof ideLayoutInit === 'function') ideLayoutInit(); // 通用 Grid 编辑组布局与组标题栏
   ideSplitBind();                     // 分屏：关闭按钮 / 拖拽分隔条
   if (typeof ideSearchBindUI === 'function') ideSearchBindUI();
   ideWatchThemeIcons();               // light / dark 切换时重画文件图标
@@ -1229,7 +1282,7 @@ function ideEnsureEditor(monaco, gid) {
     if (g.id === state.ideActiveGroup && g.preview && g.preview === rel) idePinTab(rel);
     ideAutosaveSchedule(rel);              // 自动保存（afterDelay 档）；后台分组也照常保存
     if (g.id === state.ideActiveGroup) {
-      ideMdSchedule();                     // Markdown 预览跟着打字实时刷新（节流）
+      ideMdSchedule(rel);                  // 所有显示该文件 Markdown 预览的分组跟着打字实时刷新（节流）
       ideMdLintSchedule(rel);              // Markdown 语法检查（波浪线 + 问题面板）
     }
   });
@@ -1564,7 +1617,7 @@ function resetIdeForSession() {
     g.viewStates = {};
     if (g.editor && g.editor.getModel()) { try { g.editor.setModel(null); } catch (e) { /* 忽略 */ } }
     const w = ideGroupWrap(k);
-    if (w) w.classList.remove('md-split', 'md-full');
+    if (w) w.classList.remove('md-full');
   });
   if (state.ideSplit) ideSplitToggle(false);
   state.ideActiveGroup = 'left';
@@ -3120,7 +3173,7 @@ async function openPdfItem(rel) {
   if (typeof ideRevealInTree === 'function') ideRevealInTree(rel);
   if (typeof ideUpdateDiffBtn === 'function') ideUpdateDiffBtn();
   if (typeof ideWelcomeVisible === 'function') ideWelcomeVisible(false);
-  const root = document.getElementById(g.id === 'right' ? 'rd-root-right' : 'rd-root');
+  const root = ideRdRootEl(g.id);
   const wrap = ideGroupWrap(g.id);
   const curRel = window.Reader && typeof window.Reader.current === 'function' ? window.Reader.current(g.id) : '';
   if (root && wrap && root.parentElement === wrap && !root.classList.contains('hidden') && curRel === rel) {
@@ -3143,13 +3196,30 @@ function ideSetRowLoading(rel, on) {
 async function openIdeFile(rel, opts) {
   if (!rel) return; const wantPreview = !!(opts && opts.preview) && (typeof idePreviewEnabled !== 'function' || idePreviewEnabled());
   const openT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); window.GMIDE && GMIDE.probe && GMIDE.probe.mark('file.open.start', { rel: rel });
+  // 锁定的分组只读展示：新文件落到其它未锁定分组（VS Code Locked Editor Group 语义）
+  if (!(opts && opts.group)) {
+    const curG = ideGroup();
+    const gs = ideGroupsInit();
+    if (curG && curG.locked) {
+      const alt = Object.keys(gs).find((k) => gs[k] && k !== curG.id && !gs[k].locked);
+      if (alt) ideSetActiveGroup(alt);
+    }
+  }
   if (rel !== state.ideOpen && window.GMIDE && GMIDE.preview && typeof GMIDE.preview.onOpenRequest === 'function') {
     GMIDE.preview.onOpenRequest(rel);
   }
   // 指定分组：需要时先分屏，并把当前分组切过去，后面的 push / activate 都落到这个分组
   if (opts && opts.group) {
-    if (opts.group === 'right' && !state.ideSplit) ideSplitToggle(true);
-    if (opts.group !== state.ideActiveGroup) ideSetActiveGroup(opts.group);
+    if (!ideGroupsInit()[opts.group]) ideCreateGroupState(opts.group);
+    const inTree = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : Object.keys(ideGroupsInit());
+    if (!inTree.includes(opts.group)) {
+      if (opts.group === 'right') {
+        const ng = await ideLayoutSplit(state.ideActiveGroup || 'left', 'right', { force: true });
+        if (!ng) return;
+      }
+    }
+    const nowInTree = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : Object.keys(ideGroupsInit());
+    if (nowInTree.includes(opts.group) && opts.group !== state.ideActiveGroup) ideSetActiveGroup(opts.group);
   }
   // PDF 不走 Monaco：作为正式 editor tab 打开，内容交给沉浸式阅读器
   if (ideIsPdf(rel)) {
@@ -3159,7 +3229,7 @@ async function openIdeFile(rel, opts) {
   // 打开普通代码文件时收起「当前分组」里的阅读器；另一栏的 PDF 不受影响
   if (window.Reader && typeof window.Reader.close === 'function') {
     const gidAct = state.ideActiveGroup;
-    const rd = (typeof window.Reader.root === 'function' && window.Reader.root(gidAct)) || document.getElementById(gidAct === 'right' ? 'rd-root-right' : 'rd-root');
+    const rd = ideRdRootEl(gidAct);
     const rdWrap = rd && rd.closest ? rd.closest('.ide-editor-wrap') : null;
     if (rd && !rd.classList.contains('hidden') && (!rdWrap || rdWrap === ideActiveWrap())) window.Reader.close(gidAct);
   }
@@ -3346,7 +3416,7 @@ function ideActivate(rel) {
   if (rel !== state.ideOpen) ideNavPush(rel);
   // 切回代码标签时收起阅读器：只收起「当前分组」里的阅读器，另一栏的 PDF 不受影响
   if (window.Reader && typeof window.Reader.close === 'function') {
-    const rd = (typeof window.Reader.root === 'function' && window.Reader.root(g.id)) || document.getElementById(g.id === 'right' ? 'rd-root-right' : 'rd-root');
+    const rd = ideRdRootEl(g.id);
     const rdWrap = rd && rd.closest ? rd.closest('.ide-editor-wrap') : null;
     if (rd && !rd.classList.contains('hidden') && (!rdWrap || rdWrap === ideGroupWrap(g.id))) window.Reader.close(g.id);
   }
@@ -3659,7 +3729,11 @@ async function ideDeleteTargets(paths) {
         try { g.editor.setModel(model); } catch (e) { /* 忽略 */ }
       }
     });
-    if (state.ideSplit && !groups.right.tabs.length) ideSplitToggle(false);
+    Object.keys(groups).forEach((gid) => {
+      if (gid !== 'left' && !(groups[gid].tabs || []).length && typeof ideLayoutRemoveEmptyGroup === 'function') {
+        try { ideLayoutRemoveEmptyGroup(gid); } catch (e) { /* 忽略 */ }
+      }
+    });
     renderIdeTabs(); ideUpdateStatus();
     await loadIdeTree();
     toast(failed.length

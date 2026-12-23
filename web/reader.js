@@ -122,7 +122,7 @@
     if (instRoot) return instRoot;
     var root = document.createElement('div');
     instRoot = root;
-    root.id = gid === 'right' ? 'rd-root-right' : 'rd-root';
+    root.id = gid === 'left' ? 'rd-root' : 'rd-root-' + String(gid).replace(/[^a-zA-Z0-9_-]/g, '');
     root.dataset.rdGid = gid;
     root.className = 'rd-root rd-ws hidden';
     // 可聚焦：停靠到 IDE 编辑区后，只有焦点在阅读器里时才接管方向键 / 空格。
@@ -189,7 +189,7 @@
     if (barEl) barEl.dataset.rdGid = gid;
     RD.root = root;
     try {
-      if (gid !== 'right' && localStorage.getItem('rd_fullscreen') === '1') {
+      if (gid === 'left' && localStorage.getItem('rd_fullscreen') === '1') {
         root.classList.add('rd-fullscreen');
         document.documentElement.classList.add('rd-immersive');   // 标题栏也一起藏掉
         if (window.gmWin && typeof window.gmWin.setFullScreen === 'function') {
@@ -4131,29 +4131,41 @@
     };
   };  // end RDR.createInstance
 
-  /* ---------- 多实例门面：按 IDE 分组（left/right）各持一个 Reader 实例 ---------- */
-  var instances = { left: null, right: null };
+  /* ---------- 多实例门面：按 IDE 编辑组（任意 gid，含 left/right/g3/g4）各持一个 Reader 实例 ---------- */
+  var instances = {};
+  function normReaderGid(gid) {
+    var s = String(gid || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return s || 'left';
+  }
+  function isValidReaderGid(gid) {
+    if (!gid) return false;
+    try {
+      if (typeof ideGroupsInit === 'function' && ideGroupsInit()[gid]) return true;
+    } catch (e) { /* 忽略 */ }
+    return /^[a-zA-Z0-9_-]+$/.test(String(gid));
+  }
   function activeReaderGid() {
     try {
-      return (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideActiveGroup === 'right') ? 'right' : 'left';
-    } catch (e) { return 'left'; }
+      if (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideActiveGroup) return normReaderGid(state.ideActiveGroup);
+    } catch (e) { /* 忽略 */ }
+    return 'left';
   }
   function getInstance(gid) {
-    var id = gid === 'right' ? 'right' : 'left';
+    var id = normReaderGid(gid);
     if (!instances[id]) instances[id] = RDR.createInstance(id);
     return instances[id];
   }
   function eachInstance(fn) {
-    ['left', 'right'].forEach(function (id) { if (instances[id]) fn(instances[id], id); });
+    Object.keys(instances).forEach(function (id) { if (instances[id]) fn(instances[id], id); });
   }
   function resolveGid(opts) {
-    if (opts && (opts.group === 'right' || opts.group === 'left')) return opts.group;
-    if (opts && (opts.gid === 'right' || opts.gid === 'left')) return opts.gid;
+    if (opts && isValidReaderGid(opts.group)) return normReaderGid(opts.group);
+    if (opts && isValidReaderGid(opts.gid)) return normReaderGid(opts.gid);
     return activeReaderGid();
   }
   function handleFullScreenChange(v) {
     var target = null;
-    ['left', 'right'].forEach(function (id) {
+    Object.keys(instances).forEach(function (id) {
       var inst = instances[id];
       var r = inst && inst.root();
       if (r && r.classList.contains('rd-fullscreen')) target = inst;
@@ -4180,8 +4192,9 @@
     },
     /* 指定分组关闭该实例；不传参数时关闭所有已打开实例（兼容“离开 IDE / 清理”场景）。 */
     close: function (gid) {
-      if (gid === 'left' || gid === 'right') {
-        if (instances[gid]) instances[gid].close();
+      if (gid && isValidReaderGid(gid)) {
+        var id = normReaderGid(gid);
+        if (instances[id]) instances[id].close();
         return;
       }
       eachInstance(function (inst) { if (inst.isOpen()) inst.close(); });
@@ -4191,21 +4204,27 @@
     },
     applyPrefs: function () { eachInstance(function (inst) { inst.applyPrefs(); }); },
     isOpen: function (gid) {
-      if (gid === 'left' || gid === 'right') return !!(instances[gid] && instances[gid].isOpen());
-      return ['left', 'right'].some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
+      if (gid && isValidReaderGid(gid)) {
+        var id = normReaderGid(gid);
+        return !!(instances[id] && instances[id].isOpen());
+      }
+      return Object.keys(instances).some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
     },
     isOpenAny: function () {
-      return ['left', 'right'].some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
+      return Object.keys(instances).some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
     },
     current: function (gid) {
-      var id = (gid === 'left' || gid === 'right') ? gid : activeReaderGid();
+      var id = (gid && isValidReaderGid(gid)) ? normReaderGid(gid) : activeReaderGid();
       return instances[id] ? instances[id].current() : '';
     },
     root: function (gid) {
-      var id = (gid === 'left' || gid === 'right') ? gid : activeReaderGid();
+      var id = (gid && isValidReaderGid(gid)) ? normReaderGid(gid) : activeReaderGid();
       return instances[id] ? instances[id].root() : null;
     },
-    instance: function (gid) { return (gid === 'left' || gid === 'right') ? (instances[gid] || null) : getInstance(activeReaderGid()); },
+    instance: function (gid) {
+      var id = (gid && isValidReaderGid(gid)) ? normReaderGid(gid) : activeReaderGid();
+      return instances[id] || getInstance(id);
+    },
     instances: instances,
   };
 })();

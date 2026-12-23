@@ -43,6 +43,9 @@
       explorer: { workspaceCollapsed: false, expanded: [] },
       bottom: { open: false, tab: 'term', height: TERM_DEFAULT, maximized: false },
       split: { on: false, ratio: 0.5, left: { tabs: [], open: '', preview: '' }, right: { tabs: [], open: '', preview: '' } },
+      groups: {},
+      layout: null,
+      maxGroup: '',
       activeGroup: 'left',
       recent: [],
       preview: {
@@ -139,6 +142,38 @@
     const preview = tabs.includes(String(src.preview || '')) ? String(src.preview) : '';
     return { tabs: tabs, open: open, preview: preview };
   }
+  function safeGid(v) {
+    const s = String(v || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return s || '';
+  }
+  function normalizeLayout(node, depth, counter) {
+    if (!node || typeof node !== 'object' || (depth || 0) > 10 || (counter && counter.n >= 4)) return null;
+    if (node.type === 'leaf') {
+      const gid = safeGid(node.gid);
+      if (!gid || (counter && counter.n >= 4)) return null;
+      if (counter) { counter.n += 1; counter.ids.push(gid); }
+      return { type: 'leaf', gid: gid };
+    }
+    if (node.type === 'branch' && Array.isArray(node.children)) {
+      const kids = [];
+      const sizes = [];
+      node.children.forEach((c, i) => {
+        const r = normalizeLayout(c, (depth || 0) + 1, counter);
+        if (r) { kids.push(r); sizes.push(Math.max(0.05, Number((node.sizes || [])[i]) || 1)); }
+      });
+      if (!kids.length) return null;
+      if (kids.length === 1) return kids[0];
+      const sum = sizes.reduce((n, x) => n + x, 0) || 1;
+      return { type: 'branch', dir: node.dir === 'col' ? 'col' : 'row', children: kids, sizes: sizes.map((x) => x / sum) };
+    }
+    return null;
+  }
+  function layoutLeaves(node, out) {
+    if (!node) return out;
+    if (node.type === 'leaf') { out.push(node.gid); return out; }
+    (node.children || []).forEach((c) => layoutLeaves(c, out));
+    return out;
+  }
   function normalize(raw) {
     const d = defaults();
     if (!raw || typeof raw !== 'object') return d;
@@ -155,15 +190,49 @@
     d.bottom.height = clamp(b.height, 90, 900, TERM_DEFAULT);
     d.bottom.maximized = !!b.maximized;
     const sp = raw.split && typeof raw.split === 'object' ? raw.split : {};
-    d.split.on = !!sp.on;
+    const gsRaw = raw.groups && typeof raw.groups === 'object' ? raw.groups : {};
+    const gids = Array.from(new Set([...Object.keys(gsRaw).map(safeGid).filter(Boolean), 'left', 'right'])).slice(0, 4);
+    d.groups = {};
+    gids.forEach((k) => {
+      if (!/^[a-zA-Z0-9_-]+$/.test(k)) return;
+      const ng = gsRaw[k] && typeof gsRaw[k] === 'object' ? gsRaw[k] : null;
+      const lg = k === 'left' ? sp.left : (k === 'right' ? sp.right : null);
+      const ngHas = !!(ng && (strList(ng.tabs, 40).length || ng.open));
+      const lgHas = !!(lg && (strList(lg.tabs, 40).length || lg.open));
+      // 兼容旧调用方 patch({split})：left/right 以 split.left/right 为准（正常快照两者一致）
+      const preferLegacy = (k === 'left' || k === 'right') && lgHas;
+      const src = preferLegacy ? lg : (ngHas ? ng : (lgHas ? lg : (ng || lg)));
+      if (src || k === 'left' || k === 'right') {
+        d.groups[k] = Object.assign(normalizeGroup(src), { locked: !!(ng && ng.locked) });
+      }
+    });
+    const normLayout = normalizeLayout(raw.layout, 0, { n: 0, ids: [] });
+    d.layout = normLayout;
+    let leaves = layoutLeaves(normLayout, []);
+    if (leaves.length > 1) {
+      d.split.on = true;
+    } else {
+      d.split.on = !!sp.on;
+      if (d.split.on && !normLayout) d.layout = { type: 'branch', dir: 'row', children: [{ type: 'leaf', gid: 'left' }, { type: 'leaf', gid: 'right' }], sizes: [Math.max(0.1, Math.min(0.9, Number(sp.ratio) || 0.5)), 1 - Math.max(0.1, Math.min(0.9, Number(sp.ratio) || 0.5))] };
+    }
     d.split.ratio = Math.max(0.2, Math.min(0.8, Number(sp.ratio) || 0.5));
-    d.split.left = normalizeGroup(sp.left);
-    d.split.right = normalizeGroup(sp.right);
-    d.activeGroup = raw.activeGroup === 'right' ? 'right' : 'left';
+    const pickSplitGroup = (k) => {
+      const a = normalizeGroup(gsRaw[k]);
+      const b = normalizeGroup(k === 'left' ? sp.left : sp.right);
+      if ((b.tabs || []).length && !(a.tabs || []).length) return b;
+      return (a.tabs || []).length || !gsRaw[k] ? a : b;
+    };
+    d.split.left = pickSplitGroup('left');
+    d.split.right = pickSplitGroup('right');
+    const agRaw = safeGid(raw.activeGroup);
+    d.activeGroup = agRaw || 'left';
+    d.maxGroup = safeGid(raw.maxGroup);
     d.recent = strList(raw.recent, 12);
     const pv = raw.preview && typeof raw.preview === 'object' ? raw.preview : {};
     const md = pv.md && typeof pv.md === 'object' ? pv.md : {};
-    ['left', 'right'].forEach((k) => {
+    const mdKeys = Array.from(new Set(['left', 'right', ...Object.keys(d.groups)]));
+    mdKeys.forEach((k) => {
+      if (!/^[a-zA-Z0-9_-]+$/.test(k)) return;
       const m = md[k] && typeof md[k] === 'object' ? md[k] : {};
       d.preview.md[k] = { rel: typeof m.rel === 'string' ? m.rel : '', active: !!m.active };
     });
@@ -294,21 +363,34 @@
       s.explorer.expanded = Array.from(ideExpanded).slice(0, 300);
     }
     if (typeof ideRecentList === 'function') s.recent = ideRecentList().slice(0, 12);
-    const groups = (state.ideGroups && (state.ideGroups.left || state.ideGroups.right)) ? state.ideGroups : null;
+    const groups = state.ideGroups || null;
     if (groups) {
-      ['left', 'right'].forEach((k) => {
+      s.groups = {};
+      Object.keys(groups).slice(0, 4).forEach((k) => {
+        if (!/^[a-zA-Z0-9_-]+$/.test(k)) return;
         const g = groups[k];
         if (!g) return;
-        s.split[k] = {
+        const norm = {
           tabs: (g.tabs || []).filter((id) => Boolean(id) && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(id))).slice(0, 40),
           open: g.open || '',
           preview: g.preview || '',
+          locked: !!g.locked,
         };
+        s.groups[k] = norm;
+        if (k === 'left' || k === 'right') s.split[k] = { tabs: norm.tabs, open: norm.open, preview: norm.preview };
         s.preview.md[k] = { rel: g.mdRel || '', active: !!(g.md && g.mdActive) };
       });
+      if (typeof ideLayoutSerialize === 'function') {
+        try { s.layout = ideLayoutSerialize(); } catch (e) { /* 忽略 */ }
+      }
+      s.maxGroup = state.ideMaxGroup || '';
+      const leaves = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : [];
+      s.split.on = leaves.length > 1 || !!state.ideSplit;
+      s.activeGroup = (state.ideActiveGroup && /^[a-zA-Z0-9_-]+$/.test(state.ideActiveGroup)) ? state.ideActiveGroup : 'left';
+    } else {
+      s.split.on = !!state.ideSplit;
+      s.activeGroup = state.ideActiveGroup === 'right' ? 'right' : 'left';
     }
-    s.split.on = !!state.ideSplit;
-    s.activeGroup = state.ideActiveGroup === 'right' ? 'right' : 'left';
     if (typeof ideSplitRatio === 'function') {
       const r = Number(ideSplitRatio());
       if (Number.isFinite(r)) s.split.ratio = Math.max(0.2, Math.min(0.8, r));
@@ -324,7 +406,6 @@
       const h = parseFloat(term.style.height);
       if (Number.isFinite(h) && h > 0) s.bottom.height = clamp(h, 90, 900, TERM_DEFAULT);
     }
-    s.activeGroup = state.ideActiveGroup === 'right' ? 'right' : 'left';
     if (Array.isArray(state.ideNavHist)) {
       s.nav = { hist: state.ideNavHist.slice(-60), idx: Number(state.ideNavIdx) };
     }

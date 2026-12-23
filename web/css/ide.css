@@ -147,12 +147,33 @@
 .ide-ctx-key { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); font-family: var(--mono); } .ide-ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 /* 编辑区 */
 .ide-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-/* 左右分屏：两个编辑分组并排；未分屏时右侧 .hidden，左侧独占 */
-.ide-editors { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; } .ide-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; container-type: inline-size; container-name: ide-pane; } .ide-pane[data-pane="right"] { border-left: 1px solid var(--border); }
+/* Phase 4C：通用 Grid 编辑组布局（split 树 + 动态 pane）；未在布局树中的组收进 #ide-pane-pool.hidden */
+.ide-editors { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.ide-layout-branch { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.ide-layout-branch[data-dir="row"] { flex-direction: row; }
+.ide-layout-branch[data-dir="col"] { flex-direction: column; }
+.ide-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; container-type: inline-size; container-name: ide-pane; }
 /* 失焦分组的活动标签压暗（VS Code 的 inactive group 也是这个观感） */
 .ide-pane:not(.active) .ide-tab.active { background: var(--ide-tab-bg); color: var(--ide-tab-fg-dim); box-shadow: none; } .ide-pane:not(.active) .ide-tab.active .ide-tab-x { opacity: 0; }
-/* 分屏拖拽条：4px 命中区，悬停/拖动时高亮 */
-.ide-split-resizer { flex: 0 0 4px; width: 4px; cursor: col-resize; background: transparent; transition: background var(--t-press) var(--ease); } .ide-split-resizer:hover, .ide-split-resizer.dragging { background: var(--accent); }
+/* 组间分隔条：横向/纵向分别 4px 命中区，悬停/拖动时高亮 */
+.ide-split-resizer { position: relative; flex: 0 0 4px; width: 4px; cursor: col-resize; background: transparent; transition: background var(--t-press) var(--ease); }
+.ide-split-resizer[data-dir="col"] { width: auto; height: 4px; cursor: row-resize; }
+.ide-split-resizer:hover, .ide-split-resizer.dragging { background: var(--accent); }
+.ide-split-resizer::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.ide-split-resizer[data-dir="row"]::after { left: 1px; right: 1px; background: color-mix(in srgb, var(--border) 65%, transparent); }
+.ide-split-resizer[data-dir="col"]::after { top: 1px; bottom: 1px; background: color-mix(in srgb, var(--border) 65%, transparent); }
+body.ide-layout-resizing { user-select: none; cursor: col-resize; }
+/* Phase 4C：通用 Editor Group Header 动作区（拆分按钮 + 组菜单；每组一份，order 保证在最右） */
+.ide-tabsbar > .ide-group-actions { order: 100; flex: none; position: relative; display: flex; align-items: center; gap: 2px; margin-left: 4px; }
+.ide-group-actions .ico-btn { width: 24px; height: 24px; min-width: 24px; min-height: 24px; }
+.ide-group-actions .ide-ga-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--border); flex: none; }
+.ide-group-split, .ide-group-more { color: var(--text-dim); }
+.ide-group-split:hover, .ide-group-more:hover { color: var(--text); background: var(--bg-hover); }
+.ide-group-more.on { color: var(--warn); }
+.ide-pane.locked .ide-tabsbar::after { content: "🔒"; position: absolute; left: 4px; top: 4px; font-size: 10px; opacity: .7; pointer-events: none; }
+.ide-group-tip { display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 60; min-width: 190px; padding: 6px 8px; flex-direction: column; gap: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); font-size: var(--fs-xs); line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.ide-group-split:hover ~ .ide-group-tip, .ide-group-split:focus-visible ~ .ide-group-tip { display: flex; }
+.ide-group-tip kbd { display: inline-block; margin: 0 1px; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg-side); font-family: var(--mono); font-size: var(--fs-2xs); }
 /* 网页预览：铺满编辑区（和图片预览同一层） */
 .ide-preview {
   /* 必须高于 Monaco 的小地图（.minimap 自带 z-index:5），否则预览栏右侧按钮被盖住点不到 */
@@ -184,16 +205,9 @@
 .ide-preview-tab.loading { font-style: italic; } .ide-preview-tab.failed { color: var(--danger); } .ide-preview-tab-spin { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--border); border-top-color: var(--accent); animation: pv-spin .8s linear infinite; }
 .ide-md-dirty { flex: none; color: var(--warn); font-size: var(--fs-2xs); white-space: nowrap; } @keyframes pv-spin { to { transform: rotate(360deg); } } @keyframes pv-indeterminate { 0% { left: -36%; } 100% { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .pv-spin, .pv-progress i, .ide-preview-tab-spin { animation: none; } }
-/* Markdown 预览：独立标签页，选中时占满当前分组的编辑区；并排模式左半留 Monaco */
+/* Markdown 预览：独立标签页，选中时占满当前分组的编辑区 */
 .ide-md { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; z-index: 6; display: flex; flex-direction: column; background: var(--bg); }
-.ide-editor-wrap.md-split .ide-editor-area { right: 50%; } .ide-editor-wrap.md-split .ide-md { left: 50%; width: 50%; border-left: 1px solid var(--border); }
 .ide-md-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 26px 48px; font-size: var(--fs-sm); line-height: 1.72; overflow-wrap: break-word; word-break: normal; }
-/* 预览目录：标题下拉，绝对定位在预览区右上 */
-.ide-md-toc { position: absolute; top: 8px; right: 10px; z-index: 6; width: min(76%, 340px); max-height: 62%; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); } .ide-md-toc-item { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; background: transparent; color: var(--text); font-size: var(--fs-sm); border-radius: var(--radius-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ide-md-toc-item:hover { background: var(--bg-hover); }
-.ide-md-toc-item.lv1 { font-weight: var(--fw-bold); } .ide-md-toc-item.lv2 { padding-left: 20px; } .ide-md-toc-item.lv3 { padding-left: 32px; }
-.ide-md-toc-item.lv4,
-.ide-md-toc-item.lv5,
-.ide-md-toc-item.lv6 { padding-left: 44px; color: var(--text-dim); } .ide-md-toc-empty { padding: 8px; color: var(--text-dim); font-size: var(--fs-xs); }
 /* 预览正文：GitHub 风格排版，颜色全部走设计令牌（明暗主题自动跟随） */
 .ide-md-body h1, .ide-md-body h2, .ide-md-body h3,
 .ide-md-body h4, .ide-md-body h5, .ide-md-body h6 { margin: 26px 0 12px; line-height: 1.32; font-weight: var(--fw-bold); } .ide-md-body > :first-child { margin-top: 0; } .ide-md-body h1 { font-size: 1.7em; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -219,7 +233,6 @@
 /* Phase 1：上下文动作（MD）与弹出菜单；审阅条在 IDE 内也挂进 tabsbar，不再单独占一行 */
 .ide-ctx { display: flex; align-items: center; gap: 4px; flex: none; padding-left: 6px; border-left: 1px solid var(--border); }
 .ide-ctx .ide-btn { height: 24px; padding: 0 7px; font-size: var(--fs-2xs); white-space: nowrap; } .ide-ctx .ide-btn.active { background: var(--bg-hover); color: var(--text); }
-.ide-seg { display: inline-flex; gap: 1px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); } .ide-seg button { height: 24px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-2xs); cursor: pointer; } .ide-seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); }
 .ide-pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; min-width: 168px; max-height: 320px; overflow: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); } .ide-tabsbar .ide-pop { top: 34px; right: 4px; }
 .ide-pop .ide-btn { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 28px; padding: 0 8px; font-size: var(--fs-xs); text-align: left; white-space: nowrap; } .ide-pop-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; font-size: var(--fs-xs); color: var(--text-dim); } .ide-preview-pages-menu { width: 280px; } .ide-preview-more-menu { width: 230px; }
 .review-bar.in-tabsbar { flex: 0 0 auto; position: relative; height: 35px; padding: 0 0 0 6px; margin: 0; background: transparent; border: 0; gap: 6px; } .review-bar.in-tabsbar .review-info { display: none; } .review-bar.in-tabsbar .review-actions { gap: 4px; } .review-bar.in-tabsbar .review-btn { height: 24px; padding: 0 7px; font-size: var(--fs-2xs); white-space: nowrap; } .review-bar.in-tabsbar .review-btn kbd { display: none; }
@@ -523,6 +536,10 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
 /* Phase 3：按编辑组实际宽度渐进收拢 Editor Header（窄窗口 / 分屏下不溢出，低频动作回退到 ⋯ 菜单 / 快捷键） */
 @container ide-pane (max-width: 600px) {
   .ide-browser-ctx .field-input { flex-basis: 48px; width: 48px; } .ide-browser-ctx #ide-preview-open { display: none; }
+  .ide-tabsbar > #ide-browser-ctx #ide-preview-reload { display: none; }
+}
+@container ide-pane (max-width: 360px) {
+  .ide-group-actions .ide-ga-md, .ide-group-actions .ide-ga-preview, .ide-group-actions .ide-ga-diff, .ide-group-actions .ide-ga-sep { display: none; }
 }
 @container ide-pane (max-width: 300px) {
   .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-back, .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-forward,
@@ -530,12 +547,18 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
   #ide-panel[data-surface="browser"] .ide-tabsbar > #ide-preview-btn, #ide-panel[data-surface="browser"] .ide-tabsbar > #ide-save { display: none; }
   .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { width: 24px; min-width: 24px; padding: 0; overflow: hidden; font-size: 0; }
   .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn::before { content: "▾"; font-size: var(--fs-xs); }
-  #ide-md-ctx .ide-seg, #ide-md-ctx #ide-md-toc-btn, #ide-md-ctx #ide-md-export-btn, #ide-md-ctx #ide-md-dirty { display: none; }
+  #ide-md-ctx #ide-md-export-btn, #ide-md-ctx #ide-md-dirty { display: none; }
   .review-bar.in-tabsbar { padding-left: 2px; } .review-bar.in-tabsbar .review-actions { gap: 2px; } .review-bar.in-tabsbar .review-btn { padding: 0 5px; }
-  .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar #ide-review-next { display: none; }
+  .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar #ide-review-next,
+  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
+  .ide-tabsbar > .ide-group-actions .ide-group-more { display: none; }
+}
+@container ide-pane (max-width: 180px) {
+  .ide-tabsbar > .ide-group-actions { display: none; }
 }
 @container ide-pane (max-width: 150px) {
   .ide-tabsbar > #ide-save, .ide-tabsbar > #ide-run-btn, .ide-tabsbar > #ide-preview-btn, .ide-tabsbar > #ide-diff-btn, .ide-tabsbar > #ide-md-btn, .ide-tabsbar > #ide-chat-fold { display: none; }
+  .ide-group-actions .ide-ga-run, .ide-group-actions .ide-ga-save { display: none; }
   .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { display: none; }
   .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
   .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }

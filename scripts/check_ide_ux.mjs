@@ -157,17 +157,18 @@ check('Phase 0 布局基线：命令面板视口 fixed 居中 + #ide-panel 统�
 check('Phase 1/2/3 布局：预览/MD/审阅/浏览器/PDF 并入 tabsbar 上下文，旧顶栏 DOM/CSS 已移除',
   !/ide-md-head/.test(html) && !/ide-preview-tabsbar/.test(html) && !/ide-preview-bar/.test(html)
   && !/\.ide-md-head\b/.test(css) && !/\.ide-preview-tabsbar\b/.test(css) && !/\.ide-preview-bar\b/.test(css)
-  && /id="ide-md-ctx"/.test(html) && /id="ide-md-split"/.test(html) && /id="ide-md-edit"/.test(html)
+  && /id="ide-md-ctx"/.test(html) && !/id="ide-md-split"/.test(html) && !/id="ide-md-edit"/.test(html) && !/id="ide-md-view"/.test(html)
+  && /id="ide-md-btn"/.test(html) && /id="i-open-preview"/.test(html) && /id="i-file-code"/.test(html)
   && /id="ide-browser-ctx"/.test(html) && /\.ide-browser-ctx\b/.test(css)
   && /data-pop="ide-preview-pages-menu"/.test(html) && /id="ide-preview-pages-menu"/.test(html)
   && /id="ide-review-more-btn"/.test(html) && /id="ide-review-extra"/.test(html)
   && /ideCrumbsShown/.test(read('web/ide-tabs.js')) && /gm\.ide\.crumbs/.test(read('web/ide-tabs.js'))
   && /显示 \/ 隐藏面包屑/.test(read('web/ide-palette.js'))
-  && /\.review-bar\.in-tabsbar/.test(css) && /md-split/.test(css)
+  && /\.review-bar\.in-tabsbar/.test(css) && !/md-split/.test(css)
   && /\.ide-tabsbar > \.rd-bar\.in-tabsbar/.test(css)
   && /classList\.add\('in-tabsbar'\)/.test(read('web/ide-tabs.js')) && /ideSyncSurface\(\)/.test(read('web/ide-preview.js'))
   && /classList\.toggle\('hidden', s !== 'browser'\)/.test(read('web/ide-tabs.js'))
-  && /ideMdSetSplit/.test(read('web/ide-preview.js')) && /in-tabsbar/.test(read('web/ide-tabs.js')));
+  && /ideMdOpenToSide/.test(read('web/ide-preview.js')) && /in-tabsbar/.test(read('web/ide-tabs.js')));
 check('Phase 3 布局收尾：容器查询按编辑组宽度收拢 header，菜单/列表语义与 24px 命中区',
   /container-type:\s*inline-size/.test(css) && /@container ide-pane \(max-width: 600px\)/.test(css)
   && /@container ide-pane \(max-width: 300px\)/.test(css) && /@container ide-pane \(max-width: 150px\)/.test(css)
@@ -187,17 +188,33 @@ check('EditorItem 模型层：MD 同 tab viewMode、PDF 正式 tab、浏览器�
   && /function mdBoxEl\(/.test(previewP2) && /function mdStateOf\(/.test(previewP2)
   && /function rcEnsureGroupDom\(/.test(read('web/ide-review.js')) && /function ideSyncReviewBars\(/.test(read('web/ide-review.js')));
 check('Phase 4B2a 浏览器按分组实例：左右克隆 DOM、按组视图/归属/面板、桌面多面板',
-  /function pvEnsureRight\(/.test(previewP2) && /function browserViewOf\(/.test(previewP2)
+  /function pvEnsureGroup\(/.test(previewP2) && /function browserViewOf\(/.test(previewP2)
   && /function browserOwnersState\(/.test(previewP2) && /function idePreviewOnGroupActivated\(/.test(previewP2)
   && /function browserPanelFor\(/.test(previewP2) && /panelId: id/.test(previewP2)
   && /idePreviewOnGroupActivated/.test(coreP2)
   && /panels = new Map\(\)/.test(read('desktop/builtin-browser.js'))
   && /panelId/.test(read('desktop/builtin-browser.js'))
   && /d10\.browser_dual_group/.test(parityP2));
+check('Phase 4C 通用 Grid 编辑组：组头拆分按钮/菜单、预设布局、最大化/锁定、快照',
+  /ide-layout\.js/.test(read('web/index.html'))
+  && /window\.ideLayoutSplit = ideLayoutSplit/.test(read('web/ide-layout.js'))
+  && /function ideLayoutApplyPreset\(/.test(read('web/ide-layout.js'))
+  && /ide-group-split/.test(read('web/ide-layout.js')) && /ide-group-actions/.test(read('web/css/ide.css'))
+  && /编辑器布局：2×2 网格/.test(read('web/ide-palette.js'))
+  && /ideLayoutSplit/.test(coreP2) && /ideLayoutLeafIds/.test(coreP2)
+  && /d\.groups = \{\}/.test(read('web/ide-workspace.js')) && /normalizeLayout/.test(read('web/ide-workspace.js'))
+  && /d13\.editor_grid_layout/.test(parityP2) && /grid_layout_generic_groups/.test(read('scripts/ide_layout_budget.mjs'))
+  && !/ide-md-more-btn/.test(read('web/index.html')) && /关闭 Markdown 预览/.test(read('web/ide-layout.js'))
+  && /ideLayoutCopyToNeighbor/.test(read('web/ide-layout.js'))
+  && /function ideMdSchedule\(relIn\)/.test(read('web/ide-preview.js')) && /ideMdSchedule\(rel\)/.test(read('web/ide-core.js'))
+  && /md_cross_group_live_preview/.test(read('scripts/ide_layout_budget.mjs')) && !/mdSplit/.test(read('web/ide-preview.js'))
+  && !/ide-md-toc/.test(html) && !/ideMdToc/.test(read('web/ide-preview.js')) && !/\.ide-md-toc\b/.test(css)
+  && !/\.ide-seg\b/.test(css) && /function ideMdTitleAction\(/.test(read('web/ide-preview.js'))
+  && /function ideMdSyncActionBtn\(/.test(read('web/ide-preview.js')) && /ideMdTitleAction/.test(read('web/ide-layout.js')));
 check('Phase 4B2b PDF 阅读器按分组实例：实例工厂 / 多实例门面 / 分组接线',
   /RDR\.createInstance = function/.test(read('web/reader.js'))
   && /function getInstance\(gid\)/.test(read('web/reader.js'))
-  && /rd-root-right/.test(read('web/reader.js')) && /d10\.reader_dual_group/.test(parityP2)
+  && /root\.id = gid === 'left' \? 'rd-root' : 'rd-root-'/.test(read('web/reader.js')) && /d10\.reader_dual_group/.test(parityP2)
   && /RDR\.makeZoom = function/.test(read('web/reader/zoom.js'))
   && /RDR\.makeFind = function/.test(read('web/reader/find.js'))
   && /RDR\.makeThumbs = function/.test(read('web/reader/thumbs.js'))
