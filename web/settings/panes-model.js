@@ -384,7 +384,7 @@ function buildContextPane() {
     labelHtml('本会话记忆软上限（条，0 = 不限）', '记忆 上限 整理 合并 去重') +
     '<input id="memory-soft-limit" class="field-input" type="number" min="0" step="10">' +
     hintHtml('超过这个条数时，记忆提示会要求模型先合并同主题重复、删除过时条目、' +
-             '给关键事件补关系，再新增。默认 60。',
+             '给关键事件补关系，再新增。默认 100。',
              '记忆 上限 整理 合并 去重') +
     labelHtml('每多少轮提醒整理（0 = 关）', '记忆 整理 提醒 轮次') +
     '<input id="memory-organize-every" class="field-input" type="number" min="0" step="5">' +
@@ -425,7 +425,7 @@ function buildContextPane() {
   q('read-outline-mode').checked = cfg.read_outline_mode === true;
   q('repo-summary-inject').checked = cfg.repo_summary_inject === true;
   q('anthropic-cache').checked = cfg.anthropic_cache !== false;
-  q('memory-soft-limit').value = cfg.memory_soft_limit != null ? cfg.memory_soft_limit : 60;
+  q('memory-soft-limit').value = cfg.memory_soft_limit != null ? cfg.memory_soft_limit : 100;
   q('memory-organize-every').value = cfg.memory_organize_every != null
     ? cfg.memory_organize_every : 20;
   q('memory-list-recent').value = cfg.memory_list_recent != null ? cfg.memory_list_recent : 40;
@@ -483,7 +483,7 @@ function buildContextPane() {
       Math.min(50000, intOr(q('memory-inject-tokens').value, 3000))),
     memory_index_enabled: !!q('memory-index-enabled').checked,
     // 0 是合法值（= 不限 / 关闭），不能兜底成默认值
-    memory_soft_limit: Math.max(0, intOr(q('memory-soft-limit').value, 60)),
+    memory_soft_limit: Math.max(0, intOr(q('memory-soft-limit').value, 100)),
     memory_organize_every: Math.max(0, intOr(q('memory-organize-every').value, 20)),
     memory_list_recent: Math.max(12, Math.min(80, intOr(q('memory-list-recent').value, 40))),
     compress_ratio: Math.max(0.3, Math.min(0.95, intOr(q('compress-ratio-pct').value, 80) / 100)),

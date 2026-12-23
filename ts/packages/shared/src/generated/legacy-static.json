@@ -2221,7 +2221,7 @@
     "memory_list_recent": 40,
     "memory_llm_pick": false,
     "memory_organize_every": 20,
-    "memory_soft_limit": 60,
+    "memory_soft_limit": 100,
     "microcompact_enabled": true,
     "microcompact_min_tokens": 3000,
     "microcompact_trigger_ratio": 0.6,

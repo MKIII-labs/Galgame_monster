@@ -72,7 +72,7 @@ interface AutoContinueReason {
   msg: string;
 }
 /** 每 N 个工具轮提醒一次整理本会话记忆。 */
-export function memoryOrganizeHint(rounds: number, nodes: number, edges: number, softLimit = 60, every = 20,): string {
+export function memoryOrganizeHint(rounds: number, nodes: number, edges: number, softLimit = 100, every = 20,): string {
   if (every <= 0 || rounds <= 0 || rounds % every !== 0) return "";
   const over = softLimit > 0 && nodes >= softLimit;
   const bootstrap = edges === 0 && nodes > 20;

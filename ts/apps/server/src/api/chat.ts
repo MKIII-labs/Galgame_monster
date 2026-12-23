@@ -2041,7 +2041,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         ? 20 : intOf(everyRaw, 20);
       const softRaw = cfg["memory_soft_limit"];
       const memSoft = softRaw === undefined || softRaw === null || softRaw === ""
-        ? 60 : intOf(softRaw, 60);
+        ? 100 : intOf(softRaw, 100);
       const mem = isDict(row["memory"]) ? row["memory"] as Dict : {};
       const nodes = Array.isArray(mem["nodes"]) ? (mem["nodes"] as unknown[]).length : 0;
       const edges = Array.isArray(mem["edges"]) ? (mem["edges"] as unknown[]).length : 0;

@@ -178,7 +178,7 @@ export function buildToolPrompt(s: Dict, opts: ScopeOptions & { parts?: boolean 
   const scopes = writableScopes(s, opts);
   if (!scopes.length) return parts ? ["", ""] : "";
   const cfg = loadConfig() as Dict;
-  const softLimit = intCfg(cfg["memory_soft_limit"], 60);
+  const softLimit = intCfg(cfg["memory_soft_limit"], 100);
   let listRecent = intCfg(cfg["memory_list_recent"], 40);
   listRecent = Math.max(12, Math.min(80, listRecent));
   const mem = isDict(s["memory"]) ? (s["memory"] as Dict) : {};
