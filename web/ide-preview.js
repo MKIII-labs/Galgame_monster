@@ -421,16 +421,17 @@
     }
     if (b.status === 'timeout' || b.status === 'error') {
       const err = b.error || {};
+      const defaultActions = [
+        { label: '重试', action: 'browser-retry', primary: true },
+        { label: '用默认应用打开', action: 'browser-open-default' },
+        { label: '查看日志', action: 'browser-view-logs' },
+      ];
       return {
         kind: 'error',
         title: err.title || (b.status === 'timeout' ? '预览加载超时' : '预览失败'),
         detail: err.detail || '加载失败，可重试、用默认应用打开或查看日志。',
         log: err.log || (browserLogList(id).slice(-6).map((x) => '[' + (x.kind || 'error') + '] ' + (x.text || '')).join('\n') || ''),
-        actions: [
-          { label: '重试', action: 'browser-retry', primary: true },
-          { label: '用默认应用打开', action: 'browser-open-default' },
-          { label: '查看日志', action: 'browser-view-logs' },
-        ],
+        actions: (Array.isArray(err.actions) && err.actions.length) ? err.actions : defaultActions,
       };
     }
     return null;
@@ -1002,12 +1003,62 @@
     syncBoundsSoon();
     setTimeout(() => { try { ideBrowserSyncBounds(); } catch (e) { /* 忽略 */ } }, 250);
   }
-  function browserFail(title, detail, log) {
+  /* 本地文件 URL（file:///、computer:///）与绝对路径：先转成当前沙箱相对路径，再走静态预览 */
+  function normalizeLocalPath(input) {
+    let s = String(input || '').trim().replace(/\\/g, '/');
+    if (/^\/+[A-Za-z]:\//.test(s)) s = s.replace(/^\/+/, '');
+    const driveMatch = /^([A-Za-z]:)(?:\/|$)/.exec(s);
+    const drive = driveMatch ? driveMatch[1] + '/' : (s.startsWith('/') ? '/' : '');
+    const rest = driveMatch ? s.slice(driveMatch[0].length) : s.slice(drive ? 1 : 0);
+    const parts = [];
+    rest.split('/').forEach((seg) => {
+      if (!seg || seg === '.') return;
+      if (seg === '..') { if (parts.length) parts.pop(); return; }
+      parts.push(seg);
+    });
+    return drive + parts.join('/');
+  }
+  function currentSandboxPath() {
+    let s = null;
+    try { s = (typeof curSession === 'function') ? curSession() : null; } catch (e) { /* 忽略 */ }
+    if (!s && typeof state !== 'undefined' && state.sessions && Array.isArray(state.sessions.sessions)) {
+      s = state.sessions.sessions.find((x) => x && x.id === state.sessions.current) || null;
+    }
+    return s && s.sandbox ? normalizeLocalPath(String(s.sandbox)) : '';
+  }
+  function localPathFromUrlOrAbs(rawIn) {
+    const raw = String(rawIn || '').trim().replace(/^"+|"+$/g, '').replace(/^'+|'+$/g, '');
+    if (!raw) return '';
+    if (/^(file|computer):/i.test(raw)) {
+      let s = raw.replace(/^(file|computer):\/\//i, '').replace(/^(file|computer):/i, '');
+      s = s.replace(/^localhost(?=\/)/i, '');
+      s = s.replace(/^\/+(?=[A-Za-z]:[\\/])/, '');
+      try { s = decodeURIComponent(s); } catch (e) { /* 保留原样 */ }
+      if (!/^[A-Za-z]:[\\/]/.test(s) && !s.startsWith('/')) return '';
+      return s;
+    }
+    if (/^[A-Za-z]:[\\/]/.test(raw) || /^\/[A-Za-z]:[\\/]/.test(raw)) return raw;
+    return '';
+  }
+  function sandboxRelForLocal(absIn) {
+    const abs = normalizeLocalPath(absIn);
+    const rootRaw = currentSandboxPath();
+    if (!rootRaw) return { error: 'no-sandbox', abs, root: '' };
+    const root = rootRaw === '/' ? '/' : rootRaw.replace(/\/+$/, '');
+    if (!abs) return { error: 'bad-path', abs, root };
+    const lower = (s) => (/^[A-Za-z]:/.test(s) ? s.toLowerCase() : s);
+    const a = lower(abs), r = lower(root);
+    if (a === r) return { error: 'is-dir', abs, root };
+    const prefix = r === '/' ? '/' : r + '/';
+    if (!a.startsWith(prefix)) return { error: 'outside', abs, root };
+    return { ok: true, rel: abs.slice(prefix.length), abs, root };
+  }
+  function browserFail(title, detail, log, opts) {
     const text = String(detail || '');
     const fullLog = String(log || text);
     browserAddLocalLog({ kind: 'error', text: title + '：' + text, url: browserTargetUrl() });
     S.browser.status = 'error';
-    S.browser.error = { title, detail: text, log: fullLog };
+    S.browser.error = Object.assign({ title, detail: text, log: fullLog }, opts || {});
     browserRenderTabs();
     browserRenderStatus();
     idePreviewSyncControls();
@@ -1036,8 +1087,35 @@
     let url = '';
     try {
       if (o.mode === 'file') {
-        const rel = String(o.rel || '');
+        let rel = String(o.rel || '');
         if (!rel) return browserFail('预览失败', '缺少要预览的文件路径。');
+        const localAbs = localPathFromUrlOrAbs(rel);
+        if (localAbs) {
+          const got = sandboxRelForLocal(localAbs);
+          const noDefault = [
+            { label: '重试', action: 'browser-retry', primary: true },
+            { label: '查看日志', action: 'browser-view-logs' },
+          ];
+          if (got.error === 'no-sandbox') {
+            return browserFail('无法预览本地文件',
+              '当前会话还没有设置工作区目录（沙箱），内置预览无法读取本地文件。\n请先选择工作区目录后重试，或直接用系统浏览器打开：\n' + got.abs,
+              got.abs, { localBlocked: true, actions: noDefault });
+          }
+          if (got.error === 'outside') {
+            return browserFail('文件不在当前工作区',
+              '内置预览只读访问当前会话的工作区（沙箱），不能打开工作区外的本地文件。\n文件：' + got.abs
+              + '\n当前工作区：' + got.root + '\n请把该目录设为工作区后从资源管理器打开，或直接用系统浏览器（Edge / Chrome）打开此文件。',
+              got.abs, { localBlocked: true, actions: noDefault });
+          }
+          if (got.error === 'is-dir') {
+            return browserFail('无法预览文件夹', '这是文件夹路径，请指定其中的 HTML 文件。', got.abs);
+          }
+          if (!got.ok) return browserFail('地址不合法', '无法解析本地文件路径：' + String(o.rel || ''), String(o.rel || ''));
+          rel = got.rel;
+        } else if (/^(file|computer):/i.test(rel)) {
+          return browserFail('地址不合法',
+            '本地文件请使用绝对路径的 file:/// 地址（例如 file:///D:/项目/index.html），或直接填写当前工作区内的相对路径。', rel);
+        }
         if (!o.allowAny && !HTML_RE.test(rel)) {
           return browserFail('无法预览此文件', '仅支持 HTML / HTM 文件的网页预览；其它文件请用编辑器或阅读器打开。');
         }
@@ -1189,7 +1267,9 @@
       inp.blur();
       return;
     }
-    await browserOpenRequest({ mode: 'file', rel: v, reuse: true, allowAny: true, updateInput: false });
+    const localInput = localPathFromUrlOrAbs(v);
+    const ok = await browserOpenRequest({ mode: 'file', rel: v, reuse: true, allowAny: true, updateInput: false });
+    if (ok && localInput && S.browser.rel) inp.value = S.browser.rel;
     inp.blur();
   }
   function idePreviewOpenProxy(url) {
@@ -1271,6 +1351,12 @@
   function idePreviewRetry() {
     const api = S.boundApi || browserApi();
     if (!api) return safeToast('内置浏览器只在桌面客户端可用');
+    if (S.browser.error && S.browser.error.localBlocked && S.browser.lastAttempt) {
+      S.browser.error = null;
+      S.browser.localLogs = [];
+      void browserOpenRequest(S.browser.lastAttempt);
+      return;
+    }
     const tab = browserActiveTab();
     if (tab) {
       S.browser.error = null;

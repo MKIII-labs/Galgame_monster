@@ -277,7 +277,9 @@ check('预览状态卡 / 未保存标记 / 导出任务条节点齐全',
   && /id="ide-md-dirty"/.test(html) && /id="ide-pv-task"/.test(html));
 check('预览错误三动作与导出任务动作已实现（重试 / 默认应用 / 日志 / 打开 / 定位）',
   ['browser-retry', 'browser-open-default', 'browser-view-logs', 'md-retry', 'md-open-default',
-    'export-retry', 'export-open', 'export-reveal'].every((x) => previewJs.includes(x)));
+    'export-retry', 'export-open', 'export-reveal'].every((x) => previewJs.includes(x))
+  && /localPathFromUrlOrAbs/.test(previewJs) && /sandboxRelForLocal/.test(previewJs)
+  && /文件不在当前工作区/.test(previewJs) && /系统浏览器/.test(previewJs));
 check('预览状态卡 / 任务条样式与减弱动效规则存在',
   /\.pv-state\s*\{/.test(css) && /\.pv-task\s*\{/.test(css) && /\.pv-progress\s*\{/.test(css)
   && /prefers-reduced-motion/.test(css) && /\.ide-md-dirty\s*\{/.test(css));

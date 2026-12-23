@@ -2366,6 +2366,57 @@ try {
     })()`);
   });
 
+  await check('d10.browser_local_file_url', '10 预览、阅读与导出', '本地文件 URL（file:/// / computer:///）在工作区内转相对路径预览，工作区外给出明确提示', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const rel = ${esc(relOf('page2.html'))};
+      const inp = document.getElementById('ide-preview-url');
+      const stateEl = document.querySelector('#ide-preview-state');
+      const s = (state.sessions.sessions || []).find((x) => x && x.id === state.sessions.current) || {};
+      const root = String(s.sandbox || '').split(String.fromCharCode(92)).join('/').replace(/\\/+$/, '');
+      const abs = root + '/' + rel;
+      const fileUrl = 'file:///' + encodeURI(abs);
+      inp.value = fileUrl;
+      await idePreviewOpen();
+      let st = GMIDE.preview.getState().browser;
+      let tab = m.__activeTab();
+      const stat1 = { rel: st.rel, input: inp.value, url: tab ? tab.url : '' };
+      if (tab && tab.loading) m.__finish(tab.id, 'Local URL Preview');
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 1800);
+      const insideOk = stat1.rel === rel && stat1.input === rel && /page2\\.html/.test(stat1.url) && !/^file:/i.test(stat1.url);
+      // computer:/// 同样解析
+      inp.value = 'computer:///' + encodeURI(abs);
+      await idePreviewOpen();
+      st = GMIDE.preview.getState().browser;
+      tab = m.__activeTab();
+      if (tab && tab.loading) m.__finish(tab.id, 'Local Computer URL Preview');
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 1800);
+      const computerOk = st.status !== 'error' && st.rel === rel && inp.value === rel && !!(tab && /page2\\.html/.test(tab.url));
+      // 工作区外：不启动静态服务，提示原因且隐藏不可用的「用默认应用打开」
+      const outsideAbs = (root.toLowerCase().startsWith('c:') ? 'D:' : 'C:') + '/__gm_parity_outside__.html';
+      inp.value = 'file:///' + outsideAbs;
+      await idePreviewOpen();
+      st = GMIDE.preview.getState().browser;
+      const errShown = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'error'
+        && stateEl && !stateEl.classList.contains('hidden') && stateEl.classList.contains('pv-error')
+        && /文件不在当前工作区/.test(stateEl.textContent || '') && /系统浏览器/.test(stateEl.textContent || ''), 1200);
+      const acts = Array.from(stateEl.querySelectorAll('[data-pv-action]')).map((b) => b.dataset.pvAction);
+      const noDefault = !acts.includes('browser-open-default') && acts.includes('browser-retry');
+      // 恢复工作区内文件并完成加载，避免污染后续清理用例
+      inp.value = rel;
+      await idePreviewOpen();
+      const active = m.__activeTab();
+      if (active && active.loading) m.__finish(active.id, 'Local URL Restored');
+      const ready = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready'
+        && stateEl && stateEl.classList.contains('hidden'), 1800);
+      return {
+        ok: insideOk && computerOk && errShown && noDefault && ready,
+        detail: 'fileURL=' + insideOk + ' computerURL=' + computerOk + ' 工作区外提示=' + errShown
+          + ' 不提供默认打开=' + noDefault + ' 恢复=' + ready,
+      };
+    })()`);
+  });
+
   await check('d10.browser_close_cleanup', '10 预览、阅读与导出', '关闭标签页 / 会话重置时清理 WebContentsView 与静态预览服务', async () => {
     return ev(`(async () => {
       const m = window.gmBrowser;
