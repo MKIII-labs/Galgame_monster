@@ -232,8 +232,10 @@ let _eyeBreakClock = 0;
 let _eyeNightOn = false;
 let _eyeBreakOn = false;
 function readerPanelOpen() {
-  const r = document.getElementById('rd-root');
-  return !!(r && !r.classList.contains('hidden'));
+  if (window.Reader && typeof window.Reader.isOpenAny === 'function') {
+    try { return window.Reader.isOpenAny(); } catch (e) { /* 忽略 */ }
+  }
+  return Array.from(document.querySelectorAll('.rd-root')).some((r) => !r.classList.contains('hidden'));
 }
 function isNightNow() {
   const h = new Date().getHours();

@@ -174,8 +174,39 @@ check('Phase 3 布局收尾：容器查询按编辑组宽度收拢 header，菜�
   && /\.ide-browser-ctx \.field-input/.test(css) && /\.rd-bar\.in-tabsbar \.rd-pageinput \{ height: 24px/.test(css)
   && /role="listbox"/.test(html) && /setAttribute\('role', 'option'\)/.test(read('web/ide-preview.js'))
   && /aria-label="预览网址"/.test(html) && /aria-label="页码"/.test(read('web/reader.js'))
-  && /setAttribute\('role', 'tab'\)/.test(read('web/reader.js')) && /aria-label="关闭浏览器页签"/.test(html)
+  && /aria-label="关闭浏览器页签"/.test(html)
   && /closePops\(\);\s*\n?\s*if \(popTrig\)/.test(read('web/ide-preview.js')));
+check('EditorItem 模型层：MD 同 tab viewMode、PDF 正式 tab、浏览器页面为 editor tab',
+  !/ide-tab-mdprev/.test(read('web/ide-tabs.js')) && !/ide-tab-mdprev/.test(css)
+  && /function openPdfItem\(/.test(coreP2) && /g\.activeItem = rel/.test(coreP2)
+  && !/rd-ide-tab/.test(read('web/reader.js')) && !/\.rd-ide-tab\b/.test(read('web/css/reader.css'))
+  && /function ideIsBrowserItem\(/.test(read('web/ide-tabs.js')) && /function ideBrowserItemsSync\(/.test(read('web/ide-tabs.js'))
+  && /browserTabs: browserTabsState/.test(previewP2) && /activateBrowserItem: ideBrowserActivateItem/.test(previewP2)
+  && /mdEditMode/.test(coreP2) && /ideActiveItem/.test(coreP2)
+  && /ideIsBrowserItem/.test(read('web/ide-workspace.js')) && /ideCloseBrowserItem/.test(read('web/ide-tabs.js'))
+  && /function mdBoxEl\(/.test(previewP2) && /function mdStateOf\(/.test(previewP2)
+  && /function rcEnsureGroupDom\(/.test(read('web/ide-review.js')) && /function ideSyncReviewBars\(/.test(read('web/ide-review.js')));
+check('Phase 4B2a 浏览器按分组实例：左右克隆 DOM、按组视图/归属/面板、桌面多面板',
+  /function pvEnsureRight\(/.test(previewP2) && /function browserViewOf\(/.test(previewP2)
+  && /function browserOwnersState\(/.test(previewP2) && /function idePreviewOnGroupActivated\(/.test(previewP2)
+  && /function browserPanelFor\(/.test(previewP2) && /panelId: id/.test(previewP2)
+  && /idePreviewOnGroupActivated/.test(coreP2)
+  && /panels = new Map\(\)/.test(read('desktop/builtin-browser.js'))
+  && /panelId/.test(read('desktop/builtin-browser.js'))
+  && /d10\.browser_dual_group/.test(parityP2));
+check('Phase 4B2b PDF 阅读器按分组实例：实例工厂 / 多实例门面 / 分组接线',
+  /RDR\.createInstance = function/.test(read('web/reader.js'))
+  && /function getInstance\(gid\)/.test(read('web/reader.js'))
+  && /rd-root-right/.test(read('web/reader.js')) && /d10\.reader_dual_group/.test(parityP2)
+  && /RDR\.makeZoom = function/.test(read('web/reader/zoom.js'))
+  && /RDR\.makeFind = function/.test(read('web/reader/find.js'))
+  && /RDR\.makeThumbs = function/.test(read('web/reader/thumbs.js'))
+  && /RDR\.makeGlossary = function/.test(read('web/reader/glossary.js'))
+  && /RDR\.makeExport = function/.test(read('web/reader/export.js'))
+  && /function createState\(/.test(read('web/reader/state.js'))
+  && /Reader\.open\(rel, \{ group: g\.id \}\)/.test(coreP2)
+  && /rd-bar\[data-rd-gid/.test(read('web/ide-tabs.js'))
+  && /pdf_per_group_instances/.test(read('scripts/ide_layout_budget.mjs')));
 check('VS Code 预览页签对齐：enablePreview / QuickOpen / Keep Open / 双击固定',
   /function idePreviewEnabled\(/.test(read('web/ide-tabs.js'))
   && /function idePreviewFromQuickOpenEnabled\(/.test(read('web/ide-tabs.js'))

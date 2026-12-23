@@ -247,7 +247,8 @@
 /* 预览标签（资源树单击打开、尚未固定）：斜体，对齐 VS Code 的 preview 观感 */
 .ide-tab.preview .ide-tab-name { font-style: italic; }
 /* Markdown 预览标签：独立标签页，用预览图标 + 强调色和源文件标签区分 */
-.ide-tab.ide-tab-mdprev .ic { width: 15px; height: 15px; flex: none; color: var(--accent); } .ide-tab-dot { flex: none; color: var(--accent); font-size: var(--fs-2xs); }
+/* 浏览器页面 tab：globe 图标与普通文件图标同尺寸；点/圆点样式复用 */
+.ide-tab.ide-tab-browser .ic { width: 15px; height: 15px; flex: none; color: var(--text-dim); } .ide-tab.ide-tab-browser.active .ic { color: var(--accent); } .ide-tab-dot { flex: none; color: var(--accent); font-size: var(--fs-2xs); }
 /* 悬停时同一位置只留一个控件：脏点 / 增删统计让位给关闭按钮 */
 .ide-tab:hover .ide-tab-dot,
 .ide-tab:hover .ide-tab-stat { display: none; }
@@ -534,8 +535,7 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
   .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar #ide-review-next { display: none; }
 }
 @container ide-pane (max-width: 150px) {
-  .ide-tabsbar > #ide-save, .ide-tabsbar > #ide-run-btn, .ide-tabsbar > #ide-preview-btn, .ide-tabsbar > #ide-diff-btn, .ide-tabsbar > #ide-md-btn, .ide-tabsbar > #ide-chat-fold,
-  .ide-tabsbar > .rd-ide-tab { display: none; }
+  .ide-tabsbar > #ide-save, .ide-tabsbar > #ide-run-btn, .ide-tabsbar > #ide-preview-btn, .ide-tabsbar > #ide-diff-btn, .ide-tabsbar > #ide-md-btn, .ide-tabsbar > #ide-chat-fold { display: none; }
   .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { display: none; }
   .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
   .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }

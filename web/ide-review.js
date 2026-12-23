@@ -4,19 +4,125 @@
    - AI 改动审阅、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一 DOM / 编辑器 / 状态机
    - 接受 / 拒绝 / 全部接受 / 全部拒绝（确认）/ 摘要折叠 / 批注锚点 / 过期快照与失败重试
    ============================================================ */
-const RC = {
-  open: false, surface: '', mode: 'ai', seq: 0, ctx: 3, hunkIdx: 0,
-  editor: null, model: null, doc: null, git: null, summary: null,
-  retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
-  aiBusy: false, busy: false, tipSid: '', tipPanel: '', tipLive: false, tipClosed: false,
-  diffCtrl: null, returnFocus: null,
-};
+/* Phase 4B：审阅中心按分组实例化。每个分组一份 DOM（左组沿用原 ID，右组克隆后以 data-rcid 映射），
+   视图状态按 gid 分开；审阅队列 / 队列下标仍是会话级共享状态。 */
+const RC_VIEW_KEYS = ['open', 'surface', 'mode', 'seq', 'ctx', 'hunkIdx', 'editor', 'model', 'doc', 'git', 'summary',
+  'retry', 'summaryRetry', 'annos', 'annosPath', 'annosOpen', 'aiBusy', 'busy', 'diffCtrl', 'returnFocus', 'state', 'aiSummary'];
+function rcNewView() {
+  return { open: false, surface: '', mode: 'ai', seq: 0, ctx: 3, hunkIdx: 0, editor: null, model: null, doc: null,
+    git: null, summary: null, retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
+    aiBusy: false, busy: false, diffCtrl: null, returnFocus: null, state: null, aiSummary: false };
+}
+const RC_BASE = { gid: 'left', tipSid: '', tipPanel: '', tipLive: false, tipClosed: false };
+const RC_VIEWS = { left: rcNewView(), right: rcNewView() };
+const RC = new Proxy(RC_BASE, {
+  get(t, p) {
+    if (p === 'gid') return t.gid === 'right' ? 'right' : 'left';
+    if (p === 'tipSid' || p === 'tipPanel' || p === 'tipLive' || p === 'tipClosed') return t[p];
+    return RC_VIEWS[t.gid === 'right' ? 'right' : 'left'][p];
+  },
+  set(t, p, v) {
+    if (p === 'gid') { t.gid = v === 'right' ? 'right' : 'left'; return true; }
+    if (p === 'tipSid' || p === 'tipPanel' || p === 'tipLive' || p === 'tipClosed') { t[p] = v; return true; }
+    RC_VIEWS[t.gid === 'right' ? 'right' : 'left'][p] = v;
+    return true;
+  },
+  has(t, p) { return p === 'gid' || p in RC_VIEWS[t.gid === 'right' ? 'right' : 'left']; },
+  ownKeys() { return Array.from(new Set(['gid', ...Object.keys(RC_BASE), ...RC_VIEW_KEYS])); },
+  getOwnPropertyDescriptor(t, p) { return { enumerable: true, configurable: true, value: this.get(t, p) }; },
+});
+function rcSetGroup(gid) { RC_BASE.gid = gid === 'right' ? 'right' : 'left'; return RC_BASE.gid; }
+function rcGid() { return RC_BASE.gid === 'right' ? 'right' : 'left'; }
 let ideReviewBusy = false;
 let ideReviewSeq = 0;
 let ideReviewAiBusy = false;
 
-function rcEl(id) { return document.getElementById(id); }
+const RC_DOM = { left: null, right: null };
+function rcEnsureGroupDom(gid) {
+  const id = gid === 'right' ? 'right' : 'left';
+  if (RC_DOM[id]) return RC_DOM[id];
+  const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap(id) : null;
+  if (!wrap) return null;
+  let diff = null;
+  if (id === 'left') {
+    diff = document.getElementById('ide-diff');
+  } else {
+    const src = document.getElementById('ide-diff');
+    if (!src) return null;
+    diff = src.cloneNode(true);
+    diff.id = 'ide-diff-right';
+    diff.classList.add('hidden');
+    diff.classList.remove('in-tabsbar');
+    diff.removeAttribute('style');
+    diff.setAttribute('data-rcid', 'ide-diff');
+    // 左组审阅条可能已被 Phase 1 的同步挂到 tabsbar：克隆时补回一个干净的 bar 到右侧中心
+    let bar = diff.querySelector('.review-bar');
+    if (!bar) {
+      const leftG = (typeof ideGroup === 'function') ? ideGroup('left') : null;
+      const srcBar = src.querySelector('.review-bar') || (leftG && leftG.reviewBarEl) || document.querySelector('.ide-tabsbar .review-bar');
+      if (srcBar) {
+        bar = srcBar.cloneNode(true);
+        bar.classList.remove('in-tabsbar', 'more-open');
+        const cc = diff.querySelector('#review-center');
+        if (cc) cc.insertBefore(bar, cc.firstChild); else diff.insertBefore(bar, diff.firstChild);
+      }
+    }
+    diff.querySelectorAll('[id]').forEach((el) => {
+      el.setAttribute('data-rcid', el.id);
+      el.removeAttribute('id');
+    });
+    bar = diff.querySelector('.review-bar');
+    if (bar) bar.setAttribute('data-rcid', 'review-bar');
+    wrap.appendChild(diff);
+  }
+  if (!diff) return null;
+  RC_DOM[id] = diff;
+  const g = (typeof ideGroup === 'function') ? ideGroup(id) : null;
+  const lbar = diff.querySelector('.review-bar') || document.querySelector('.ide-tabsbar .review-bar');
+  if (g && lbar) g.reviewBarEl = lbar;
+  return diff;
+}
+function rcEl(id) {
+  if (rcGid() === 'right') {
+    if (!RC_DOM.right) rcEnsureGroupDom('right');
+    const el = document.querySelector('[data-rcid="' + String(id).replace(/"/g, '\\"') + '"]');
+    if (el) return el;
+  }
+  return document.getElementById(id);
+}
 function rcCenter() { return rcEl('review-center'); }
+function rcBarEl() {
+  const g = (typeof ideGroup === 'function') ? ideGroup(rcGid()) : null;
+  if (g && g.reviewBarEl) return g.reviewBarEl;
+  const c = rcCenter();
+  return c ? c.querySelector('.review-bar') : null;
+}
+/* 同步每个分组自己的审阅条：diff 在 IDE 内显示时挂到该组 tabsbar，否则回到自己的 review-center（含 modal）。 */
+function ideSyncReviewBars() {
+  if (typeof ideGroupsInit !== 'function') return;
+  const groups = ideGroupsInit();
+  ['left', 'right'].forEach((gid) => {
+    const g = groups[gid];
+    const wrap = (typeof ideGroupWrap === 'function') ? ideGroupWrap(gid) : null;
+    const diff = wrap ? wrap.querySelector('.ide-diff') : null;
+    if (!diff) return;
+    if (!RC_DOM[gid]) rcEnsureGroupDom(gid);
+    const center = diff.querySelector('.review-center');
+    const bar = (g && g.reviewBarEl) || (center ? center.querySelector('.review-bar') : null);
+    if (!center || !bar) return;
+    const tb = wrap.parentElement ? wrap.parentElement.querySelector('.ide-tabsbar') : null;
+    const inIde = !!(center.parentElement === diff && !diff.classList.contains('hidden'));
+    if (inIde && tb) {
+      if (bar.parentElement !== tb) tb.appendChild(bar);
+      bar.classList.add('in-tabsbar');
+    } else if (bar.parentElement !== center) {
+      center.insertBefore(bar, center.firstChild);
+      bar.classList.remove('in-tabsbar', 'more-open');
+      const mb = bar.querySelector('#ide-review-more-btn, [data-rcid="ide-review-more-btn"]');
+      if (mb) mb.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
 function rcEsc(s) { return typeof escapeHtml === 'function' ? escapeHtml(String(s)) : String(s); }
 function rcBase(p) { const s = String(p || '').replace(/\\/g, '/'); const i = s.lastIndexOf('/'); return i < 0 ? s : s.slice(i + 1); }
 function rcShow(id, on) { const b = rcEl(id); if (b) b.classList.toggle('hidden', !on); }
@@ -24,7 +130,7 @@ function rcDisable(id, on) { const b = rcEl(id); if (b) b.disabled = !!on; }
 
 /* ---------------- 挂载 / 面板 / 状态条 ---------------- */
 function rcCloseMore() {
-  const bar = document.querySelector('.review-bar');
+  const bar = rcBarEl();
   if (bar) bar.classList.remove('more-open');
   const b = rcEl('ide-review-more-btn');
   if (b) b.setAttribute('aria-expanded', 'false');
@@ -32,7 +138,7 @@ function rcCloseMore() {
 function rcMount(surface) {
   const c = rcCenter();
   if (!c) return;
-  const bar = c.querySelector('.review-bar') || document.querySelector('.review-bar');
+  const bar = rcBarEl();
   if (surface === 'ide') {
     const host = rcEl('ide-diff');
     if (host && c.parentElement !== host) host.appendChild(c);
@@ -375,9 +481,11 @@ function rcStepHunk(delta) {
 
 /* ---------------- 打开 / 关闭中心 ---------------- */
 function rcOpenSurface(surface) {
+  if (typeof state !== 'undefined') rcSetGroup(state.ideActiveGroup || 'left');
+  rcEnsureGroupDom(rcGid());
   if (!RC.open) {
     const a = document.activeElement;
-    RC.returnFocus = (a && a !== document.body && !(a.closest && a.closest('#review-center, #review-modal, #ide-diff, .monaco-editor'))) ? a : null;
+    RC.returnFocus = (a && a !== document.body && !(a.closest && a.closest('#review-center, #review-modal, #ide-diff, .ide-diff, .monaco-editor'))) ? a : null;
   }
   RC.surface = surface; RC.open = true; state.ideReviewSurface = surface;
   if (surface === 'ide') {
@@ -860,7 +968,7 @@ function ideReviewKeydown(e) {
   const a = document.activeElement;
   if (a && a !== document.body && !c.contains(a) && !(root && root.contains(a)) && !(a.closest && a.closest('.review-bar'))) return;
   if (e.key === 'Escape') {
-    const rb = document.querySelector('.review-bar');
+    const rb = rcBarEl();
     if (rb && rb.classList.contains('more-open')) { e.preventDefault(); rcCloseMore(); return; }
   }
   if (e.key === 'Escape' && RC.surface === 'modal') { e.preventDefault(); ideReviewClose(); return; }
@@ -877,11 +985,24 @@ function ideReviewKeydown(e) {
   else if (hit.id === 'ide.reviewSummary') rcSummaryButton();
 }
 let rcUiBound = false;
-function ideReviewBindUI() {
-  if (rcUiBound) return;
-  if (!rcEl('ide-review-keep')) return;
-  rcUiBound = true;
-  const on = (id, fn) => { const b = rcEl(id); if (b) b.onclick = () => { if (id !== 'ide-review-more-btn') rcCloseMore(); fn(); }; };
+const rcBoundGroups = { left: false, right: false };
+function ideReviewBindGroup(gid) {
+  const id = gid === 'right' ? 'right' : 'left';
+  if (rcBoundGroups[id]) return;
+  const prev = rcGid();
+  rcSetGroup(id);
+  if (!rcEnsureGroupDom(id) || !rcEl('ide-review-keep')) { rcSetGroup(prev); return; }
+  rcBoundGroups[id] = true;
+  const on = (rid, fn) => {
+    const b = rcEl(rid);
+    if (!b) return;
+    b.onclick = () => {
+      if (typeof ideSetActiveGroup === 'function' && typeof state !== 'undefined' && state.ideActiveGroup !== id) ideSetActiveGroup(id);
+      else rcSetGroup(id);
+      if (rid !== 'ide-review-more-btn') rcCloseMore();
+      fn();
+    };
+  };
   on('ide-review-prev', () => ideReviewStep(-1));
   on('ide-review-next', () => ideReviewStep(1));
   on('ide-review-undo', () => { void ideReviewSettle('undo'); });
@@ -893,7 +1014,7 @@ function ideReviewBindUI() {
   on('ide-review-annos-btn', () => { RC.annosOpen = !RC.annosOpen; rcRenderAnnos(); rcHeader(); });
   on('ide-review-close', () => ideReviewClose());
   on('ide-review-more-btn', () => {
-    const bar = document.querySelector('.review-bar');
+    const bar = rcBarEl();
     if (!bar) return;
     const show = !bar.classList.contains('more-open');
     bar.classList.toggle('more-open', show);
@@ -903,10 +1024,25 @@ function ideReviewBindUI() {
   const c = rcCenter();
   if (c) {
     c.addEventListener('click', (e) => {
+      if (typeof ideSetActiveGroup === 'function' && typeof state !== 'undefined' && state.ideActiveGroup !== id) ideSetActiveGroup(id);
+      else rcSetGroup(id);
       const el = e.target && e.target.closest ? e.target.closest('[data-rc-action]') : null;
       if (el) { e.preventDefault(); rcOnAction(el); }
     });
   }
+  const host = rcEl('ide-diff');
+  if (host) host.addEventListener('mousedown', () => {
+    if (typeof ideSetActiveGroup === 'function' && typeof state !== 'undefined' && state.ideActiveGroup !== id) ideSetActiveGroup(id);
+    rcSetGroup(id);
+  }, true);
+  rcSetGroup(prev);
+}
+function ideReviewBindUI() {
+  if (!document.getElementById('ide-review-keep')) return;
+  ideReviewBindGroup('left');
+  ideReviewBindGroup('right');
+  if (rcUiBound) return;
+  rcUiBound = true;
   document.addEventListener('keydown', ideReviewKeydown);
   ideReviewTipBind();
 }
@@ -1357,7 +1493,7 @@ function ideReviewTipBind() {
   on('#rt-keep', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('accept', items); });
   on('#rt-undo', () => { const items = ideReviewTipItems(); if (items.length) void ideReviewSettleAll('undo', items); });
   document.addEventListener('mousedown', (e) => {
-    const rb = document.querySelector('.review-bar');
+    const rb = rcBarEl();
     if (rb && rb.classList.contains('more-open')) {
       const path = e.composedPath ? e.composedPath() : [];
       const extra = rcEl('ide-review-extra'), mb = rcEl('ide-review-more-btn');

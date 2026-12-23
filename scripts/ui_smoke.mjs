@@ -565,6 +565,7 @@ if (!pdfs.length) {
     return list.filter((s) => s && s.id && s.sandbox).map((s) => s.id);
   })()`);
   let opened = '';
+  let openedPdf = '';
   let readerErrors = [];
   if (!sids.length) {
     check('阅读器冒烟', false, '没有已设置目录的会话，无法解析文档路径');
@@ -578,10 +579,13 @@ if (!pdfs.length) {
           if (!window.Reader && typeof window.gmLoadGroup === 'function') await window.gmLoadGroup('reader');
           return !!(window.Reader && window.Reader.open);
         })()`).catch(() => {});
-        await evaluate(`window.Reader && window.Reader.open(${JSON.stringify(pdf)})`).catch(() => {});
+        await evaluate(`(async () => {
+          if (typeof openIdeFile === 'function') await openIdeFile(${JSON.stringify(pdf)});
+          else if (window.Reader && window.Reader.open) window.Reader.open(${JSON.stringify(pdf)});
+        })()`).catch(() => {});
         await sleep(2500);
         readerErrors = errors.slice(0, 3);
-        if (await visible('#rd-root')) { opened = `${sid} · ${path.basename(pdf)}`; break; }
+        if (await visible('#rd-root')) { opened = `${sid} · ${path.basename(pdf)}`; openedPdf = pdf; break; }
       }
       if (opened) break;
     }
@@ -611,7 +615,7 @@ if (!pdfs.length) {
       check('阅读器停靠在 IDE 编辑区', !!host.inEditor, JSON.stringify(host));
       check('阅读器不遮挡对话栏', !!host.chatVisible && !host.overlap, JSON.stringify(host));
       const pdfTab = await evaluate(`(() => {
-        const t = document.getElementById('rd-ide-tab');
+        const t = Array.from(document.querySelectorAll('#ide-tabs .ide-tab')).find((el) => el.dataset.path === ${JSON.stringify(openedPdf)});
         return {
           exists: !!t,
           inBar: !!(t && t.closest('.ide-tabsbar')),
@@ -760,7 +764,13 @@ if (!pdfs.length) {
       await evaluate(`document.querySelector('#btn-close-notes').click()`);
       await sleep(500);
 
-      await evaluate(`window.Reader && window.Reader.close()`);
+      await evaluate(`(() => {
+        const t = Array.from(document.querySelectorAll('#ide-tabs .ide-tab')).find((el) => el.dataset.path === ${JSON.stringify(openedPdf)});
+        const x = t && t.querySelector('.ide-tab-x');
+        if (x) x.click();
+        else if (window.Reader && typeof window.Reader.close === 'function') window.Reader.close();
+        return true;
+      })()`);
       await sleep(800);
       check('阅读器可关闭', !(await evaluate(`(() => {
         const root = document.querySelector('#rd-root');
@@ -778,7 +788,7 @@ if (!pdfs.length) {
         restored.sideCollapsed === layoutBeforeReader.sideCollapsed
           && Math.abs(restored.chatWidth - layoutBeforeReader.chatWidth) <= 2,
         JSON.stringify({ before: layoutBeforeReader, after: restored }));
-      check('PDF 标签随阅读器关闭移除', !(await evaluate(`!!document.getElementById('rd-ide-tab')`)));
+      check('PDF 标签随阅读器关闭移除', !(await evaluate(`Array.from(document.querySelectorAll('#ide-tabs .ide-tab')).some((el) => el.dataset.path === ${JSON.stringify(openedPdf)})`)));
       // 只统计成功那次打开期间的报错（失败尝试的 400 / 异常不计）
       check('阅读器流程无控制台报错', readerErrors.length === 0, readerErrors.join(' | '));
     }

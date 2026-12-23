@@ -51,10 +51,11 @@
       syncTopbar(); syncInspectorMode();
       // 阅读器挂在 IDE 编辑区时，离开 IDE 就收起，避免带着临时布局留在隐藏面板里。
       const mode = currentMode();
-      const rd = document.getElementById('rd-root');
-      if (mode !== 'ide' && rd && (rd.classList.contains('rd-in-editor') || rd.classList.contains('rd-fullscreen'))
-        && window.Reader && typeof window.Reader.close === 'function') {
-        window.Reader.close();
+      const openRd = Array.from(document.querySelectorAll('.rd-root')).some((r) =>
+        !r.classList.contains('hidden') && (r.classList.contains('rd-in-editor') || r.classList.contains('rd-fullscreen')));
+      if (mode !== 'ide' && openRd && window.Reader) {
+        if (typeof window.Reader.closeAll === 'function') window.Reader.closeAll();
+        else if (typeof window.Reader.close === 'function') window.Reader.close();
       }
     }).observe(main, { attributes: true, attributeFilter: ['class'] });
   }

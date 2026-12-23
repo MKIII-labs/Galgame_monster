@@ -8,67 +8,105 @@
 (function () {
   'use strict';
 
-  /* 模块划分：state.js 持共享状态与偏好；zoom / find / thumbs / glossary / export
-     各自独立文件，加载顺序见 feature-loader.js 的 reader 组。这里只做别名绑定。 */
+  /* 模块划分：state.js 持共享偏好与实例状态工厂；zoom / find / thumbs / glossary / export
+     各自文件按实例工厂创建。Phase 4B2b：每个 IDE 分组拥有独立 Reader 实例（DOM + 状态）。 */
   var RDR = window.RDReader;
-  var RDS = RDR.state;
-  var RD = RDS.rd;
-  var prefs = RDS.prefs;
-  var sel = RDS.sel;
-  var FIND = RDS.find;
-  var THUMB = RDS.thumb;
-  var RENDER = RDS.render;
-  var TRENDER = RDS.transRender;
+  if (!RDR) return;
+
+  RDR.createInstance = function (gid) {
+  gid = gid === 'right' ? 'right' : 'left';
+  var st = RDR.createState(null, gid);
+  var RD = st.rd;
+  var prefs = RDR.prefs;
+  var sel = st.sel;
+  var FIND = st.find;
+  var THUMB = st.thumb;
+  var RENDER = st.render;
+  var TRENDER = st.transRender;
   var sessionId = RDR.sessionId;
   var rdAuthHeaders = RDR.rdAuthHeaders;
-  var pageSize = RDR.pageSize;
-  var loadPrefs = RDR.loadPrefs;
-  var savePrefs = RDR.savePrefs;
-  var applyPrefs = RDR.applyPrefs;
-  var bumpText = RDR.bumpText;
-  var hideZoomMenu = RDR.hideZoomMenu;
-  var clampZoom = RDR.zoom.clampZoom;
-  var ACTUAL_SCALE = RDR.zoom.ACTUAL_SCALE;
-  var pageCssWidthOf = RDR.zoom.pageCssWidthOf;
-  var currentScale = RDR.zoom.currentScale;
-  var fitZoom = RDR.zoom.fitZoom;
-  var applyLayerScale = RDR.zoom.applyLayerScale;
-  var applyPageBoxes = RDR.zoom.applyPageBoxes;
-  var captureZoomAnchor = RDR.zoom.captureZoomAnchor;
-  var restoreAnchors = RDR.zoom.restoreAnchors;
-  var syncZoomToLayout = RDR.zoom.syncZoomToLayout;
-  var setZoom = RDR.zoom.setZoom;
-  var setZoomMode = RDR.zoom.setZoomMode;
-  var zoomStep = RDR.zoom.zoomStep;
-  var toggleFind = RDR.find.toggleFind;
-  var findSchedule = RDR.find.findSchedule;
-  var findStep = RDR.find.findStep;
-  var toggleThumbs = RDR.thumbs.toggleThumbs;
-  var buildThumbs = RDR.thumbs.buildThumbs;
-  var markThumbActive = RDR.thumbs.markThumbActive;
-  var loadGlossary = RDR.glossary.loadGlossary;
-  var saveGlossary = RDR.glossary.saveGlossary;
-  var regenGlossary = RDR.glossary.regenGlossary;
-  var exportDoc = RDR.export.exportDoc;
+  var instRoot = null;       // 当前实例的 .rd-root（懒创建）
+  var barEl = null;          // 当前实例的 .rd-bar（可能被 ideSyncSurface 搬进 tabsbar）
+  var hooks = {};
+
+  function pageSize(n) { return RDR.pageSize(n, RD); }
+  function applyPrefs() { if (instRoot) RDR.applyPrefs(instRoot, RD); }
+  function savePrefs() { RDR.savePrefs(); }
+  function bumpText(delta) {
+    prefs.fs = Math.max(13, Math.min(24, prefs.fs + delta));
+    RDR.savePrefs();
+    if (window.Reader && typeof window.Reader.applyPrefs === 'function') window.Reader.applyPrefs();
+    else applyPrefs();
+  }
+  function callHook(name, a, b, c) {
+    var fn = hooks[name];
+    return typeof fn === 'function' ? fn(a, b, c) : undefined;
+  }
+
+  /* 实例作用域查询：默认查本实例 root；找不到时回退到本实例的 .rd-bar（顶栏可能已搬进 tabsbar）。 */
+  function $(q, r) {
+    var sc = r || instRoot;
+    if (!sc) return null;
+    var el = sc.querySelector(q);
+    if (el || r) return el;
+    return barEl && barEl !== sc && barEl.querySelector ? barEl.querySelector(q) : null;
+  }
+  function rdQ(q, r) {
+    var sc = r || instRoot;
+    if (!sc) return null;
+    return sc.querySelector(q) || (barEl && barEl !== sc && barEl.querySelector ? barEl.querySelector(q) : null);
+  }
+  function rdQA(q, r) {
+    var sc = r || instRoot;
+    if (!sc) return [];
+    var list = Array.prototype.slice.call(sc.querySelectorAll(q));
+    if (barEl && !sc.contains(barEl)) {
+      list = list.concat(Array.prototype.slice.call(barEl.querySelectorAll(q)));
+    }
+    return list;
+  }
 
   // 子模块回调核心渲染 / 导航函数（函数声明提升，加载完成即可用）
-  RDR.hooks.rerenderVisible = rerenderVisible;
-  RDR.hooks.rerenderTransVisible = rerenderTransVisible;
-  RDR.hooks.showNav = showNav;
-  RDR.hooks.clearLive = clearLive;
-  RDR.hooks.goPage = goPage;
-  RDR.hooks.liveFromBlock = liveFromBlock;
-  RDR.hooks.updateStat = updateStat;
+  hooks.rerenderVisible = rerenderVisible;
+  hooks.rerenderTransVisible = rerenderTransVisible;
+  hooks.showNav = showNav;
+  hooks.clearLive = clearLive;
+  hooks.goPage = goPage;
+  hooks.liveFromBlock = liveFromBlock;
+  hooks.updateStat = updateStat;
 
-  function $(sel, root) { return (root || document).querySelector(sel); }
-  /* Phase 2：IDE 内阅读器顶栏会并入 Editor Header（tabsbar），顶栏控件查询同时覆盖已搬出的 .rd-bar */
-  function rdQ(sel, root) {
-    return $(sel, root) || document.querySelector('.ide-tabsbar .rd-bar.in-tabsbar ' + sel);
-  }
-  function rdQA(sel, root) {
-    return Array.prototype.slice.call(root.querySelectorAll(sel))
-      .concat(Array.prototype.slice.call(document.querySelectorAll('.ide-tabsbar .rd-bar.in-tabsbar ' + sel)));
-  }
+  var zoomMod = RDR.makeZoom({
+    rd: RD, render: RENDER, transRender: TRENDER, prefs: prefs,
+    $: $, callHook: callHook, pageSize: pageSize, savePrefs: savePrefs, applyPrefs: applyPrefs,
+  });
+  var hideZoomMenu = zoomMod.hideZoomMenu;
+  var clampZoom = zoomMod.clampZoom;
+  var ACTUAL_SCALE = zoomMod.ACTUAL_SCALE;
+  var pageCssWidthOf = zoomMod.pageCssWidthOf;
+  var currentScale = zoomMod.currentScale;
+  var fitZoom = zoomMod.fitZoom;
+  var applyLayerScale = zoomMod.applyLayerScale;
+  var applyPageBoxes = zoomMod.applyPageBoxes;
+  var captureZoomAnchor = zoomMod.captureZoomAnchor;
+  var restoreAnchors = zoomMod.restoreAnchors;
+  var syncZoomToLayout = zoomMod.syncZoomToLayout;
+  var setZoom = zoomMod.setZoom;
+  var setZoomMode = zoomMod.setZoomMode;
+  var zoomStep = zoomMod.zoomStep;
+  var findMod = RDR.makeFind({ rd: RD, find: FIND, $: $, callHook: callHook, sessionId: sessionId });
+  var toggleFind = findMod.toggleFind;
+  var findSchedule = findMod.findSchedule;
+  var findStep = findMod.findStep;
+  var thumbsMod = RDR.makeThumbs({ rd: RD, thumb: THUMB, $: $, callHook: callHook, pageSize: pageSize });
+  var toggleThumbs = thumbsMod.toggleThumbs;
+  var buildThumbs = thumbsMod.buildThumbs;
+  var markThumbActive = thumbsMod.markThumbActive;
+  var glossaryMod = RDR.makeGlossary({ rd: RD, root: function () { return instRoot; }, $: $, toast: RDR.toast, apiCall: RDR.apiCall, sessionId: sessionId });
+  var loadGlossary = glossaryMod.loadGlossary;
+  var saveGlossary = glossaryMod.saveGlossary;
+  var regenGlossary = glossaryMod.regenGlossary;
+  var exportMod = RDR.makeExport({ rd: RD, root: function () { return instRoot; }, $: $, toast: RDR.toast, apiCall: RDR.apiCall, callHook: callHook, sessionId: sessionId });
+  var exportDoc = exportMod.exportDoc;
 
   /* 文本归一化：去掉空白 / 零宽 / 软连字符并转小写。
      左右两栏、查找、联动全部用同一套规则，避免「连字符 / 换行」导致匹配失败。 */
@@ -81,10 +119,11 @@
   /* ------------------------------------------------------------ 外壳 */
 
   function ensureRoot() {
-    var root = document.getElementById('rd-root');
-    if (root) return root;
-    root = document.createElement('div');
-    root.id = 'rd-root';
+    if (instRoot) return instRoot;
+    var root = document.createElement('div');
+    instRoot = root;
+    root.id = gid === 'right' ? 'rd-root-right' : 'rd-root';
+    root.dataset.rdGid = gid;
     root.className = 'rd-root rd-ws hidden';
     // 可聚焦：停靠到 IDE 编辑区后，只有焦点在阅读器里时才接管方向键 / 空格。
     root.tabIndex = -1;
@@ -146,9 +185,11 @@
           '<label class="rd-meta-field">摘要<textarea data-m="abstract" rows="3"></textarea></label><div class="rd-meta-acts"><button data-meta-cancel>取消</button>' +
             '<button data-meta-save class="primary">保存</button></div></div>' +
       '</div>';
-    bindFullscreenSync();
+    barEl = root.querySelector('.rd-bar');
+    if (barEl) barEl.dataset.rdGid = gid;
+    RD.root = root;
     try {
-      if (localStorage.getItem('rd_fullscreen') === '1') {
+      if (gid !== 'right' && localStorage.getItem('rd_fullscreen') === '1') {
         root.classList.add('rd-fullscreen');
         document.documentElement.classList.add('rd-immersive');   // 标题栏也一起藏掉
         if (window.gmWin && typeof window.gmWin.setFullScreen === 'function') {
@@ -159,7 +200,8 @@
     // 默认挂进 IDE 编辑区（像普通代码文件一样占工作区）；
     // 上次退出时是全屏则挂 body，避免被 IDE 面板的 overflow 裁切。
     mountReaderHost(root, root.classList.contains('rd-fullscreen'));
-    loadPrefs();
+    RDR.loadPrefs();
+    applyPrefs();
     wireShell(root);
     syncFullBtn(root);
     // 工作区宽度变化（IDE 对话栏折叠、笔记停靠、侧栏拖动）时重排页面。
@@ -187,7 +229,7 @@
     // 笔记停靠时再让一步：收起 IDE 文件树与阅读器目录，把宽度给论文正文。
     if (window.MutationObserver && !RD._dockObs) {
       RD._dockObs = new MutationObserver(function () {
-        var r = document.getElementById('rd-root');
+        var r = instRoot;
         if (!r || r.classList.contains('hidden')) return;
         if (!document.documentElement.classList.contains('notes-docked')) {
           // 笔记关闭后空间回来了：把因窄布局自动收起的目录展开。
@@ -214,8 +256,9 @@
   function readerHost() {
     var ide = document.getElementById('ide-panel');
     if (ide && !ide.classList.contains('hidden')) {
-      // 分屏时挂到当前分组的编辑区，另一栏保持可见
-      var wrap = (typeof ideActiveWrap === 'function' && ideActiveWrap())
+      // 分屏时挂到本实例所属分组的编辑区，另一栏保持可见
+      var wrap = (gid && typeof ideGroupWrap === 'function' && ideGroupWrap(gid))
+        || (typeof ideActiveWrap === 'function' && ideActiveWrap())
         || ide.querySelector('.ide-editor-wrap');
       if (wrap) return { el: wrap, cls: 'rd-in-editor' };
     }
@@ -233,62 +276,14 @@
     root.classList.remove('rd-in-editor', 'rd-in-main', 'rd-in-body');
     root.classList.add(host.cls);
     var ide = document.getElementById('ide-panel');
-    if (ide) ide.classList.toggle('rd-reading', host.cls === 'rd-in-editor');
+    if (ide) ide.classList.toggle('rd-reading', host.cls === 'rd-in-editor'
+      || !!document.querySelector('.rd-root.rd-in-editor:not(.hidden)'));
     if (host.cls === 'rd-in-editor') {
-      ensureReaderTab();
       clampIdeChatForReading(root);
       collapseIdeSideForReading(root);
-    } else if (!fullscreen) {
-      removeReaderTab();
     }
     if (typeof ideSyncSurface === 'function') ideSyncSurface();
     return host;
-  }
-
-  /* 在 IDE 标签栏显示一个临时 PDF 标签：和代码文件占同一块编辑区，
-     点 ✕ 关闭阅读器；点普通代码标签会由 ideActivate 自动收起阅读器。 */
-  function ensureReaderTab() {
-    // 分屏时把临时 PDF 标签放进当前分组的标签栏
-    var wrap = (typeof ideActiveWrap === 'function') ? ideActiveWrap() : null;
-    var bar = (wrap && wrap.parentElement)
-      ? wrap.parentElement.querySelector('.ide-tabsbar')
-      : document.querySelector('.ide-tabsbar');
-    if (!bar) return;
-    var tab = document.getElementById('rd-ide-tab');
-    if (!tab) {
-      tab = document.createElement('div');
-      tab.id = 'rd-ide-tab';
-      tab.className = 'ide-tab rd-ide-tab active';
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', 'true');
-      tab.tabIndex = 0;
-      tab.innerHTML = '<span class="ide-tab-name"></span>' +
-        '<span class="ide-tab-x" title="关闭">✕</span>';
-      var tabs = (typeof ideGroup === 'function')
-        ? document.querySelector(ideGroup().tabsSel)
-        : bar.querySelector('#ide-tabs');
-      if (tabs && tabs.parentElement === bar && tabs.nextSibling) bar.insertBefore(tab, tabs.nextSibling);
-      else bar.appendChild(tab);
-      tab.onclick = function () {
-        var root = document.getElementById('rd-root');
-        if (!root) return;
-        root.classList.remove('hidden');
-        try { root.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
-      };
-      tab.querySelector('.ide-tab-x').onclick = function (e) {
-        e.stopPropagation();
-        close();
-      };
-    }
-    var name = tab.querySelector('.ide-tab-name');
-    var label = (RD.doc && (RD.doc.name || RD.rel)) || RD.rel || 'PDF';
-    if (name) name.textContent = label;
-    tab.title = (RD.rel || '') + '\nPDF 阅读器';
-  }
-
-  function removeReaderTab() {
-    var tab = document.getElementById('rd-ide-tab');
-    if (tab) tab.remove();
   }
 
   /* 阅读时临时收起 IDE 文件树（不写配置）：把宽度让给阅读区；
@@ -313,7 +308,7 @@
   /* 目录 / 导航是常驻占宽的侧栏：阅读区被笔记、AI 对话挤压时自动收起，
      需要时点顶栏 ☰ 再展开。手动操作后本次阅读不再自动覆盖。 */
   function toggleReaderNav(force, source) {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root) return;
     var next = typeof force === 'boolean'
       ? force : !root.classList.contains('rd-nav-hidden');
@@ -361,13 +356,13 @@
   }
 
   function hideMore() {
-    var m = document.querySelector('.rd-more');
+    var m = $('.rd-more');
     if (m) m.classList.add('hidden');
     hideZoomMenu();
   }
 
   function toggleSettings(force) {
-    var box = document.querySelector('.rd-settings');
+    var box = $('.rd-settings');
     if (!box) return;
     var show = typeof force === 'boolean' ? force : box.classList.contains('hidden');
     box.classList.toggle('hidden', !show);
@@ -381,7 +376,7 @@
 
   /* 左栏导航：目录 / 页面 / 批注 / 搜索，一次只显示一个面板 */
   function showNav(name) {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root) return;
     if (['toc', 'refs', 'thumbs', 'annos', 'find'].indexOf(name) < 0) name = 'toc';
     RD.nav = name;
@@ -414,7 +409,7 @@
   /* 目录：优先用服务端结构分析的 sections（正文 / 附录 / 参考文献分组），
      旧缓存没有 structure 时退回标题块。 */
   function buildToc() {
-    var box = document.querySelector('.rd-toc');
+    var box = $('.rd-toc');
     if (!box) return;
     var secs = (RD.doc && RD.doc.structure && RD.doc.structure.sections) || [];
     if (!secs.length) {
@@ -467,7 +462,7 @@
   }
 
   function markTocActive() {
-    var box = document.querySelector('.rd-toc');
+    var box = $('.rd-toc');
     if (!box) return;
     var rows = box.querySelectorAll('.rd-toc-row');
     var best = null;
@@ -501,10 +496,10 @@
   }
 
   function renderRefs() {
-    var box = document.querySelector('.rd-ref-list');
+    var box = $('.rd-ref-list');
     if (!box) return;
     var entries = refEntries().slice();
-    var nEl = document.querySelector('.rd-ref-n');
+    var nEl = $('.rd-ref-n');
     if (nEl) nEl.textContent = entries.length ? String(entries.length) : '';
     if (!entries.length) {
       box.innerHTML = '<div class="rd-ref-empty">没有解析到参考文献（可能是作者-年份格式，或文档没有 References 区）</div>';
@@ -555,7 +550,7 @@
   function openRefEntry(id) {
     showNav('refs');
     renderRefs();
-    var row = document.querySelector('.rd-ref-row[data-ref-id="' + String(id).replace(/"/g, '\\"') + '"]');
+    var row = $('.rd-ref-row[data-ref-id="' + String(id).replace(/"/g, '\\"') + '"]');
     if (!row) return;
     row.classList.add('on');
     row.scrollIntoView({ block: 'nearest' });
@@ -733,7 +728,7 @@
         prefs.formula = !prefs.formula;
         applyPrefs();
         savePrefs();
-        Array.prototype.forEach.call(document.querySelectorAll('.rd-fig.rd-eq'), function (fig) {
+        Array.prototype.forEach.call(instRoot.querySelectorAll('.rd-fig.rd-eq'), function (fig) {
           if (!prefs.formula) {
             fig.classList.remove('ai');
             fig.dataset.ai = 'done';       // 已识别过，下次开启直接复用
@@ -972,24 +967,24 @@
     if (selKitRegistered || !window.SelKit) return;
     selKitRegistered = true;
     window.SelKit.register({
-      id: 'reader',
+      id: 'reader-' + gid,
       roots: function () {
         return [
-          document.querySelector('.rd-pages'),   // 左栏原页（PDF 文本层）
-          document.querySelector('.rd-flow'),    // 右侧阅读流（原文 / 译文）
-          document.querySelector('.rd-tpages'),  // 右侧版式译页
+          $('.rd-pages'),   // 左栏原页（PDF 文本层）
+          $('.rd-flow'),    // 右侧阅读流（原文 / 译文）
+          $('.rd-tpages'),  // 右侧版式译页
         ];
       },
       maxText: 1600,
       capture: function (range) {
-        var pages = document.querySelector('.rd-pages');
+        var pages = $('.rd-pages');
         if (pages && pages.offsetParent !== null
           && pages.contains(range.commonAncestorContainer)) {
           var left = captureLeftPageSelection(range);
           if (left) left.label = 'PDF · 第 ' + (left.page || '?') + ' 页';
           return left;
         }
-        var tpages = document.querySelector('.rd-tpages');
+        var tpages = $('.rd-tpages');
         var inDst = !!(tpages && tpages.offsetParent !== null
           && tpages.contains(range.commonAncestorContainer));
         var ctx = inDst ? capturePageSelection(range) : captureFlowSelection(range);
@@ -1029,7 +1024,7 @@
     if (!RD.doc) return null;
     var text = cleanRangeText(range);
     if (text.length < 2 || text.length > 1600) return null;
-    var flow = document.querySelector('.rd-flow');
+    var flow = $('.rd-flow');
     if (!flow || !flow.contains(range.commonAncestorContainer)) return null;
     var node = range.commonAncestorContainer;
     var host = node.nodeType === 1 ? node : node.parentElement;
@@ -1070,7 +1065,7 @@
     var box = host && host.closest ? host.closest('.rd-tblock') : null;
     if (!box) {
       // 跨块选中：退化到与选区相交的第一个块
-      var all = document.querySelectorAll('.rd-tpages .rd-tblock');
+      var all = instRoot.querySelectorAll('.rd-tpages .rd-tblock');
       for (var i = 0; i < all.length; i++) {
         if (range.intersectsNode(all[i])) { box = all[i]; break; }
       }
@@ -1189,7 +1184,7 @@
   /* AI 陪伴面：IDE 里复用右侧对话列；全屏 / 独立阅读用阅读器自带停靠栏。
      两种情况都不会浮在 PDF 上，也不占用论文正文的排版宽度。 */
   function readerAskDock() {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root) return null;
     var chatCol = document.querySelector('.chat-col');
     var inEditor = root.classList.contains('rd-in-editor');
@@ -1213,7 +1208,7 @@
   function closeReaderAskDock() {
     var col = document.querySelector('.chat-col.rd-ask-dock');
     if (col) col.classList.remove('rd-ask-dock');
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (root) {
       root.classList.remove('rd-dock-open');
       var dock = root.querySelector('.rd-dock');
@@ -1231,7 +1226,7 @@
     if (!panel || panel.classList.contains('hidden')) return;
     var oldCol = document.querySelector('.chat-col.rd-ask-dock');
     if (oldCol) oldCol.classList.remove('rd-ask-dock');
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (root) {
       root.classList.remove('rd-dock-open');
       var oldDock = root.querySelector('.rd-dock');
@@ -1414,7 +1409,7 @@
   }
 
   function showDocMeta() {
-    var m = document.querySelector('.rd-meta-modal');
+    var m = $('.rd-meta-modal');
     if (!m) return;
     var d = RD.docMeta || {};
     var set = function (k, v) {
@@ -1434,7 +1429,7 @@
   }
 
   async function saveDocMeta() {
-    var m = document.querySelector('.rd-meta-modal');
+    var m = $('.rd-meta-modal');
     if (!m || !RD.doc) return;
     var val = function (k) {
       var el = m.querySelector('[data-m="' + k + '"]');
@@ -1531,7 +1526,7 @@
 
   function updateAnnoCount() {
     var n = (RD.annos || []).length;
-    var b = document.querySelector('.rd-anno-n');
+    var b = $('.rd-anno-n');
     if (b) b.textContent = n ? String(n) : '';
   }
 
@@ -1659,7 +1654,7 @@
   var annoFilter = 'all';
 
   function toggleAnnoDrawer(force) {
-    var d = document.querySelector('.rd-anno-drawer');
+    var d = $('.rd-anno-drawer');
     if (!d) return;
     var open = typeof force === 'boolean' ? force : d.classList.contains('hidden');
     if (open) showNav('annos');
@@ -1667,7 +1662,7 @@
   }
 
   function renderAnnoDrawer() {
-    var box = document.querySelector('.rd-anno-list');
+    var box = $('.rd-anno-list');
     if (!box) return;
     var no = annoNumbers();
     var list = (RD.annos || []).slice();
@@ -1851,7 +1846,7 @@
   }
 
   function onKey(e) {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root || root.classList.contains('hidden')) return;
     // 阅读器停靠在 IDE 编辑区后，左侧对话栏 / 笔记 / 活动栏都还能操作；
     // 只有焦点在阅读器里（或沉浸全屏）时才接管方向键、空格等快捷键。
@@ -1869,31 +1864,31 @@
         readerAnnoPop.classList.add('hidden');
         return;
       }
-      var zmenuEsc = document.querySelector('.rd-zoommenu');
+      var zmenuEsc = $('.rd-zoommenu');
       if (zmenuEsc && !zmenuEsc.classList.contains('hidden')) {
         e.preventDefault();
         zmenuEsc.classList.add('hidden');
         return;
       }
-      var more = document.querySelector('.rd-more');
+      var more = $('.rd-more');
       if (more && !more.classList.contains('hidden')) {
         e.preventDefault();
         more.classList.add('hidden');
         return;
       }
-      var setBox = document.querySelector('.rd-settings');
+      var setBox = $('.rd-settings');
       if (setBox && !setBox.classList.contains('hidden')) {
         e.preventDefault();
         toggleSettings(false);
         return;
       }
-      var drawer = document.querySelector('.rd-anno-drawer');
+      var drawer = $('.rd-anno-drawer');
       if (drawer && !drawer.classList.contains('hidden')) {
         e.preventDefault();
         toggleAnnoDrawer(false);
         return;
       }
-      var fbox = document.querySelector('.rd-find');
+      var fbox = $('.rd-find');
       if (fbox && !fbox.classList.contains('hidden')) {
         e.preventDefault();
         toggleFind(false);
@@ -1914,7 +1909,7 @@
       if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopPropagation(); toggleFind(true); return; }
       if (e.key === 'g' || e.key === 'G') {
         e.preventDefault();
-        var pi = document.querySelector('.rd-pageinput');
+        var pi = $('.rd-pageinput');
         if (pi) { pi.focus(); pi.select(); }
         return;
       }
@@ -1976,14 +1971,14 @@
     }
     if (e.key === 'o' || e.key === 'O') {
       e.preventDefault();
-      var lt = document.querySelector('.rd-left-toggle');
+      var lt = $('.rd-left-toggle');
       if (lt) lt.click();
     }
   }
 
   function updatePageInd() {
-    var input = document.querySelector('.rd-pageinput');
-    var totalEl = document.querySelector('.rd-pagetotal');
+    var input = $('.rd-pageinput');
+    var totalEl = $('.rd-pagetotal');
     var total = (RD.doc && (RD.doc.parsed_pages || RD.doc.pages)) || 1;
     if (totalEl) totalEl.textContent = '/ ' + total;
     if (input) {
@@ -1993,7 +1988,7 @@
   }
 
   function updateProgress() {
-    var bar = document.querySelector('.rd-progress i');
+    var bar = $('.rd-progress i');
     var n = RD.totalBlocks || 0;
     if (bar) bar.style.width = (n ? Math.min(100, RD.doneBlocks / n * 100) : 0) + '%';
     updatePageInd();
@@ -2035,7 +2030,7 @@
 
   async function startOcr() {
     if (!RD.rel || RD.ocrBusy) return;
-    var btn = document.querySelector('.rd-more [data-act="ocr"]');
+    var btn = $('.rd-more [data-act="ocr"]');
     RD.ocrBusy = true;
     if (btn) {
       btn.disabled = true;
@@ -2049,7 +2044,7 @@
       else toast('没有识别出可用文字（可检查视觉模型配置）', 'error');
     } finally {
       RD.ocrBusy = false;
-      var b2 = document.querySelector('.rd-more [data-act="ocr"]');
+      var b2 = $('.rd-more [data-act="ocr"]');
       if (b2) {
         b2.disabled = false;
         var sp2 = b2.querySelector('span');
@@ -2127,7 +2122,6 @@
       });
       if (!r || !r.ok) throw new Error((r && r.error) || '打不开这个文档');
       RD.doc = r;
-      ensureReaderTab();          // 文档名拿到后更新 PDF 标签文字
       RD.fileType = r.file_type || 'pdf';
       RD.formulaAI = r.formula_ai !== false;
       RD.annos = r.annotations || [];
@@ -2165,9 +2159,9 @@
         fail.className = 'rd-open-fail';
         fail.innerHTML = '<div class="rd-open-fail-title">打开失败</div>'
           + '<div class="rd-open-fail-sub">' + escapeHtml(String(e.message || e)) + '</div>'
-          + '<button type="button" class="rd-btn primary" id="rd-open-retry">重试</button>';
+          + '<button type="button" class="rd-btn primary rd-open-retry">重试</button>';
         body.appendChild(fail);
-        var retry = fail.querySelector('#rd-open-retry');
+        var retry = fail.querySelector('.rd-open-retry');
         if (retry) retry.onclick = function () { open(rel, opts); };
       }
       toast('打开失败：' + (e.message || e), 'error');
@@ -2189,7 +2183,7 @@
   }
 
   function close() {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root || root.classList.contains('hidden')) return;
     if (immersiveOn()) {
       // Esc 关闭阅读器时也要退出系统全屏，否则窗口会停在无标题栏状态
@@ -2219,19 +2213,22 @@
     RD.thumbs = {}; RD.thumbOrder = [];
     if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } RD.pdf = null; }
     root.classList.add('hidden');
-    removeReaderTab();
     restoreIdeChatWidth(root);
     restoreIdeSide(root);
     root.classList.remove('rd-in-editor', 'rd-in-main', 'rd-in-body');
     var idePanel = document.getElementById('ide-panel');
-    if (idePanel) idePanel.classList.remove('rd-reading');
+    if (idePanel) idePanel.classList.toggle('rd-reading', !!document.querySelector('.rd-root.rd-in-editor:not(.hidden)'));
     if (typeof ideSyncSurface === 'function') ideSyncSurface();
     // 读器关闭后撤销「阅读时自动护眼」，回到用户手动档位或夜间档
     if (typeof refreshEyeCare === 'function') refreshEyeCare();
     var setBox = $('.rd-settings', root);
     if (setBox) setBox.classList.add('hidden');
     hideMore();
-    if (window.AskKit) window.AskKit.close();
+    // 只收起属于本文档（或未标记文档）的问答浮层，避免关一侧阅读器把另一侧的问答关掉
+    if (window.AskKit && (!window.AskKit.current || !window.AskKit.current.scope
+      || window.AskKit.current.scope === 'doc:' + RD.rel)) {
+      window.AskKit.close();
+    }
     document.body.classList.remove('rd-resizing');
   }
 
@@ -3156,7 +3153,7 @@
       var st = RD.pages[n];
       if (st && st.hlEl) st.hlEl.innerHTML = '';
     });
-    Array.prototype.forEach.call(document.querySelectorAll('mark.rd-hl-live'), function (m) {
+    Array.prototype.forEach.call(instRoot.querySelectorAll('mark.rd-hl-live'), function (m) {
       // 旧联动的 mark 正好压在当前选区上时先留着：拆节点会把选区弄丢
       var s = window.getSelection();
       if (s && !s.isCollapsed && s.rangeCount) {
@@ -3196,7 +3193,7 @@
 
   function scrollFlowToBlock(blockId) {
     var el = RD.blockEls[blockId];
-    var flow = document.querySelector('.rd-right');
+    var flow = $('.rd-right');
     if (!el || !flow) return;
     flow.scrollTo({ top: Math.max(0, el.offsetTop - 80), behavior: GM_SMOOTH });
   }
@@ -3392,7 +3389,7 @@
           el.classList.toggle('show-src');
         };
       }
-      el.id = 'rd-b-' + b.id;
+      el.id = 'rd-' + gid + '-b-' + b.id;
       el.dataset.id = b.id;
       el.dataset.page = String(b.page);
       if (b.level) el.dataset.level = String(b.level);
@@ -3467,7 +3464,7 @@
         if (en.isIntersecting) loadCrop(en.target);
       });
     }, { root: $('.rd-right'), rootMargin: '500px 0px' });
-    Array.prototype.forEach.call(document.querySelectorAll('.rd-fig img'), function (img) {
+    Array.prototype.forEach.call(instRoot.querySelectorAll('.rd-fig img'), function (img) {
       cropObserver.observe(img);
     });
   }
@@ -3669,7 +3666,7 @@
     if (RD.fileType !== 'pdf' && (mode === 'page' || mode === 'page-dual')) mode = 'orig';
     RD.mode = mode;
     RD.transOn = mode === 'page' || mode === 'page-dual';
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root) return;
     root.classList.remove('rd-mode-pdf', 'rd-mode-orig', 'rd-mode-page', 'rd-mode-page-dual');
     root.classList.add('rd-mode-' + mode);
@@ -3705,11 +3702,11 @@
   /* 沉浸模式 = 阅读器铺满 + 隐藏自绘标题栏 + 系统全屏（隐藏任务栏）。
      UI 与系统状态分开：OS 全屏被用户用快捷键退出时，只同步 UI，不再反向调用。 */
   function immersiveOn() {
-    return document.documentElement.classList.contains('rd-immersive');
+    return !!instRoot && instRoot.classList.contains('rd-fullscreen');
   }
 
   function applyImmersive(on) {
-    var root = document.getElementById('rd-root');
+    var root = instRoot;
     if (!root) return;
     root.classList.toggle('rd-fullscreen', !!on);
     // 全屏挂 body 才能覆盖整个窗口；退出时挂回 IDE 编辑区。
@@ -3743,19 +3740,8 @@
     } catch (e) { /* 全屏不可用：至少阅读器本身铺满 */ }
   }
 
-  /* 系统全屏状态回推：只更新 UI（不再次触发 setFullScreen） */
-  function bindFullscreenSync() {
-    if (window.gmWin && typeof window.gmWin.onFullScreen === 'function') {
-      window.gmWin.onFullScreen(function (v) { applyImmersive(!!v); });
-    } else {
-      document.addEventListener('fullscreenchange', function () {
-        applyImmersive(!!document.fullscreenElement);
-      });
-    }
-  }
-
   function syncFullBtn(root) {
-    var host = root || document.getElementById('rd-root');
+    var host = root || instRoot;
     if (!host) return;
     var on = host.classList.contains('rd-fullscreen');
     // 顶栏图标与「更多」菜单各有一个入口，状态必须一起同步。
@@ -3930,7 +3916,7 @@
   }
 
   function updateStat() {
-    var el = document.querySelector('.rd-stat');
+    var el = $('.rd-stat');
     if (!el) return;
     if (!RD.totalBlocks) { el.textContent = ''; return; }
     var pct = Math.round(RD.doneBlocks / RD.totalBlocks * 100);
@@ -3962,7 +3948,7 @@
         id: 'reader-translate', kind: 'translate', label: '翻译文档',
         detail: RD.rel ? String(RD.rel).split('/').pop() : '',
         focus: function () {
-          try { var root = document.querySelector('.rd-root'); if (root) root.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
+          try { if (instRoot) instRoot.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
         },
         cancel: function () {
           if (RD.stream) { try { RD.stream.abort(); } catch (e) { /* 忽略 */ } }
@@ -4133,14 +4119,94 @@
     } catch (e) { /* 忽略 */ }
   }
 
+    return {
+      gid: gid,
+      open: open,
+      close: close,
+      applyPrefs: applyPrefs,
+      isOpen: function () { return !!instRoot && !instRoot.classList.contains('hidden'); },
+      current: function () { return RD.rel || ''; },
+      root: function () { return instRoot; },
+      applyImmersive: applyImmersive,
+    };
+  };  // end RDR.createInstance
+
+  /* ---------- 多实例门面：按 IDE 分组（left/right）各持一个 Reader 实例 ---------- */
+  var instances = { left: null, right: null };
+  function activeReaderGid() {
+    try {
+      return (typeof state !== 'undefined' && state.uiMode === 'ide' && state.ideActiveGroup === 'right') ? 'right' : 'left';
+    } catch (e) { return 'left'; }
+  }
+  function getInstance(gid) {
+    var id = gid === 'right' ? 'right' : 'left';
+    if (!instances[id]) instances[id] = RDR.createInstance(id);
+    return instances[id];
+  }
+  function eachInstance(fn) {
+    ['left', 'right'].forEach(function (id) { if (instances[id]) fn(instances[id], id); });
+  }
+  function resolveGid(opts) {
+    if (opts && (opts.group === 'right' || opts.group === 'left')) return opts.group;
+    if (opts && (opts.gid === 'right' || opts.gid === 'left')) return opts.gid;
+    return activeReaderGid();
+  }
+  function handleFullScreenChange(v) {
+    var target = null;
+    ['left', 'right'].forEach(function (id) {
+      var inst = instances[id];
+      var r = inst && inst.root();
+      if (r && r.classList.contains('rd-fullscreen')) target = inst;
+    });
+    if (!target) target = instances[activeReaderGid()] || null;
+    if (target && typeof target.applyImmersive === 'function') target.applyImmersive(!!v);
+  }
+  if (window.gmWin && typeof window.gmWin.onFullScreen === 'function') {
+    window.gmWin.onFullScreen(handleFullScreenChange);
+  } else {
+    document.addEventListener('fullscreenchange', function () {
+      handleFullScreenChange(!!document.fullscreenElement);
+    });
+  }
+
+  RDR.instances = instances;
+  RDR.getInstance = getInstance;
+  RDR.activeGid = activeReaderGid;
+
   window.Reader = {
-    open: open,
-    close: close,
-    applyPrefs: applyPrefs,
-    isOpen: function () {
-      var root = document.getElementById('rd-root');
-      return !!root && !root.classList.contains('hidden');
+    open: function (rel, opts) {
+      opts = opts || {};
+      return getInstance(resolveGid(opts)).open(rel, opts);
     },
+    /* 指定分组关闭该实例；不传参数时关闭所有已打开实例（兼容“离开 IDE / 清理”场景）。 */
+    close: function (gid) {
+      if (gid === 'left' || gid === 'right') {
+        if (instances[gid]) instances[gid].close();
+        return;
+      }
+      eachInstance(function (inst) { if (inst.isOpen()) inst.close(); });
+    },
+    closeAll: function () {
+      eachInstance(function (inst) { if (inst.isOpen()) inst.close(); });
+    },
+    applyPrefs: function () { eachInstance(function (inst) { inst.applyPrefs(); }); },
+    isOpen: function (gid) {
+      if (gid === 'left' || gid === 'right') return !!(instances[gid] && instances[gid].isOpen());
+      return ['left', 'right'].some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
+    },
+    isOpenAny: function () {
+      return ['left', 'right'].some(function (id) { return !!(instances[id] && instances[id].isOpen()); });
+    },
+    current: function (gid) {
+      var id = (gid === 'left' || gid === 'right') ? gid : activeReaderGid();
+      return instances[id] ? instances[id].current() : '';
+    },
+    root: function (gid) {
+      var id = (gid === 'left' || gid === 'right') ? gid : activeReaderGid();
+      return instances[id] ? instances[id].root() : null;
+    },
+    instance: function (gid) { return (gid === 'left' || gid === 'right') ? (instances[gid] || null) : getInstance(activeReaderGid()); },
+    instances: instances,
   };
 })();
 

@@ -23,8 +23,8 @@
        阅读器 / 知识库 / 笔记 → 阅读与知识；设置或其它弹窗 → 设置与维护；
        其余按顶部工作区模式归类。 */
   function currentCategory() {
-    const reader = document.querySelector('.rd-root.rd-ws');
-    if (reader && !reader.classList.contains('hidden')) return 'learn';
+    const readers = Array.from(document.querySelectorAll('.rd-root.rd-ws'));
+    if (readers.some((r) => !r.classList.contains('hidden'))) return 'learn';
     if (visible('notes-modal') || visible('kb-modal')) return 'learn';
     if (visible('modal')) return 'system';
     if (document.querySelector('.modal:not(.hidden)')) return 'system';

@@ -102,8 +102,8 @@ class CDP {
 }
 
 /* 最小单页 PDF（Helvetica 文本），给 headless 测量 PDF 阅读器顶栏用。 */
-function buildPdf() {
-  const stream = 'BT /F1 20 Tf 72 780 Td (IDE Layout Phase 0 PDF Fixture) Tj ET';
+function buildPdf(text) {
+  const stream = 'BT /F1 20 Tf 72 780 Td (' + (text || 'IDE Layout Phase 0 PDF Fixture') + ') Tj ET';
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -239,6 +239,8 @@ const MEASURE_EXPR = `(() => {
       legacyDomExists: !!document.querySelector('.ide-md-head, .ide-preview-tabsbar, .ide-preview-bar'),
       reviewBarInTabsbar: !!(reviewBar && reviewBar.parentElement && reviewBar.parentElement.closest && reviewBar.parentElement.closest('.ide-tabsbar')),
       rdBarInTabsbar: !!(rdBar && rdBar.parentElement && rdBar.parentElement.closest && rdBar.parentElement.closest('.ide-tabsbar')),
+      legacyTabs: !!document.querySelector('.ide-tab-mdprev, #rd-ide-tab'),
+      activeTabPath: (() => { const a = document.querySelector('.ide-pane.active .ide-tabs .ide-tab.active'); return a && a.dataset ? (a.dataset.path || '') : ''; })(),
       mdSplit: !!(activeWrap && activeWrap.classList.contains('md-split')),
     },
     layout: {
@@ -355,6 +357,7 @@ async function main() {
   writeFileSync(path.join(sandbox, 'note.md'), ['# Layout Fixture', '', 'Phase 0 markdown preview.', '', '## Section', '', '- one', '- two', ''].join('\n'), 'utf8');
   writeFileSync(path.join(sandbox, 'page.html'), '<!doctype html><html><head><meta charset="utf-8"><title>Layout Fixture</title></head><body><h1>Layout Fixture</h1></body></html>\n', 'utf8');
   writeFileSync(path.join(sandbox, 'paper.pdf'), buildPdf());
+  writeFileSync(path.join(sandbox, 'paper2.pdf'), buildPdf('IDE Layout Phase 4B2b Second PDF'));
 
   const now = Date.now() / 1000;
   writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
@@ -666,6 +669,89 @@ async function main() {
     })()`);
     await measure('pdf', 'pdf');
 
+    /* 5b) Phase 4B：Markdown / Review 按分组实例化（左右各自 DOM，不跨组搬运单例节点） */
+    result.perGroup = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wait = async (fn, ms) => { for (let i = 0; i < (ms || 5000); i += 50) { if (fn()) return true; await sleep(50); } return false; };
+      try { if (window.Reader && Reader.isOpen && Reader.isOpen()) Reader.close(); } catch (e) { /* 忽略 */ }
+      await openIdeFile('note.md');
+      await wait(() => state.ideOpen === 'note.md' && state.ideModels['note.md'], 5000);
+      await ideMdToggle(true);
+      await wait(() => { const b = document.getElementById('ide-md'); return b && !b.classList.contains('hidden') && !!b.querySelector('h1'); }, 5000);
+      ideSplitToggle(true);
+      await sleep(250);
+      ideSetActiveGroup('right');
+      await ideMdOpenTab('right', 'note.md');
+      await wait(() => { const r = document.getElementById('ide-md-right'); return r && !r.classList.contains('hidden') && !!r.querySelector('h1'); }, 5000);
+      const leftWrap = ideGroupWrap('left'), rightWrap = ideGroupWrap('right');
+      const lmd = leftWrap.querySelector('.ide-md:not(.hidden)');
+      const rmd = rightWrap.querySelector('.ide-md:not(.hidden)');
+      const mdPerGroup = !!(lmd && rmd && lmd !== rmd && lmd.parentElement === leftWrap && rmd.parentElement === rightWrap
+        && !!lmd.querySelector('.ide-md-body h1') && !!rmd.querySelector('.ide-md-body h1'));
+      ideSetActiveGroup('left'); ideShowView('diff');
+      ideSetActiveGroup('right'); ideShowView('diff');
+      await sleep(220);
+      const ld = leftWrap.querySelector('.ide-diff:not(.hidden)');
+      const rd = rightWrap.querySelector('.ide-diff:not(.hidden)');
+      const lbar = leftWrap.parentElement.querySelector('.ide-tabsbar .review-bar');
+      const rbar = rightWrap.parentElement.querySelector('.ide-tabsbar .review-bar');
+      rcSetGroup('right');
+      const rtitle = rcEl('ide-review-title');
+      rcSetGroup('left');
+      const ltitle = rcEl('ide-review-title');
+      const lPane = leftWrap.parentElement, rPane = rightWrap.parentElement;
+      const reviewPerGroup = !!(ld && rd && ld !== rd && lbar && rbar && lbar !== rbar
+        && rtitle && ltitle && rtitle !== ltitle
+        && rPane.contains(rtitle) && lPane.contains(ltitle)
+        && !lPane.contains(rtitle) && !rPane.contains(ltitle));
+      ideSetActiveGroup('right'); ideShowView('editor'); ideMdToggle(false);
+      ideSetActiveGroup('left'); ideShowView('editor'); ideMdToggle(false); ideMdDiscard('left'); ideMdDiscard('right');
+      ideSplitToggle(false); await sleep(200);
+      return { mdPerGroup, reviewPerGroup };
+    })()`);
+    await sleep(200);
+
+    /* 5c) Phase 4B2b：PDF 阅读器按分组实例（左右各自独立 Reader，可同时显示不同文档） */
+    result.pdfPerGroup = await evalJs(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wait = async (fn, ms) => { for (let i = 0; i < (ms || 9000); i += 60) { if (fn()) return true; await sleep(60); } return false; };
+      try { if (window.Reader && Reader.closeAll) Reader.closeAll(); } catch (e) { /* 忽略 */ }
+      await openIdeFile('paper.pdf');
+      await wait(() => { const r = document.getElementById('rd-root'); const l = r && r.querySelector('.rd-loading'); return r && !r.classList.contains('hidden') && r.classList.contains('rd-in-editor') && l && l.classList.contains('hidden'); }, 10000);
+      ideSplitToggle(true);
+      await wait(() => { const r = document.getElementById('rd-root-right'); const l = r && r.querySelector('.rd-loading'); return r && !r.classList.contains('hidden') && l && l.classList.contains('hidden'); }, 10000);
+      ideSetActiveGroup('right');
+      await openIdeFile('paper2.pdf');
+      await wait(() => window.Reader.current('right') === 'paper2.pdf'
+        && (() => { const r = document.getElementById('rd-root-right'); const l = r && r.querySelector('.rd-loading'); return l && l.classList.contains('hidden'); })(), 10000);
+      await sleep(350);
+      const lRoot = document.getElementById('rd-root'), rRoot = document.getElementById('rd-root-right');
+      const lWrap = ideGroupWrap('left'), rWrap = ideGroupWrap('right');
+      const barL = document.querySelector('.rd-bar[data-rd-gid="left"]'), barR = document.querySelector('.rd-bar[data-rd-gid="right"]');
+      const nameOf = (bar) => { const el = bar && bar.querySelector('.rd-name'); return el ? el.textContent : ''; };
+      const pdfPerGroup = !!(lRoot && rRoot && lRoot !== rRoot
+        && !lRoot.classList.contains('hidden') && !rRoot.classList.contains('hidden')
+        && lRoot.parentElement === lWrap && rRoot.parentElement === rWrap
+        && window.Reader.current('left') === 'paper.pdf' && window.Reader.current('right') === 'paper2.pdf'
+        && nameOf(barL) === 'paper.pdf' && nameOf(barR) === 'paper2.pdf'
+        && barL && barR && barL !== barR && barL.classList.contains('in-tabsbar') && barR.classList.contains('in-tabsbar')
+        && lWrap.parentElement.contains(barL) && rWrap.parentElement.contains(barR)
+        && !lWrap.parentElement.contains(barR) && !rWrap.parentElement.contains(barL)
+        && lRoot.querySelectorAll('.rd-page').length > 0 && rRoot.querySelectorAll('.rd-page').length > 0);
+      try { if (window.Reader && Reader.closeAll) window.Reader.closeAll(); } catch (e) { /* 忽略 */ }
+      await sleep(150);
+      ideSetActiveGroup('left');
+      if (state.ideSplit) { ideSplitToggle(false); await sleep(200); }
+      ['paper.pdf', 'paper2.pdf'].forEach((rel) => {
+        state.ideDirtyMap[rel] = false;
+        try { if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel); } catch (e) { /* 忽略 */ }
+      });
+      await openIdeFile('code.js');
+      await sleep(150);
+      return { pdfPerGroup };
+    })()`);
+    await sleep(200);
+
     /* 6) 命令面板居中：对话列展开 / 折叠 / 改宽 / 分屏 */
     await evalJs(`(async () => {
       try { if (window.Reader && Reader.isOpen && Reader.isOpen()) Reader.close(); } catch (e) { /* 忽略 */ }
@@ -735,6 +821,11 @@ async function main() {
     checks.single_tablist = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].tablists <= 1);
     checks.header_no_overflow = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].headerOverflow === false);
     checks.legacy_dom_removed = ['file', 'md', 'browser', 'pdf', 'diff'].every((k) => result.surfaces[k] && result.surfaces[k].extras.legacyDomExists === false);
+    checks.md_same_tab_item = !!(result.surfaces.md && !result.surfaces.md.extras.legacyTabs && result.surfaces.md.extras.activeTabPath === 'note.md');
+    checks.pdf_real_tab_item = !!(result.surfaces.pdf && !result.surfaces.pdf.extras.legacyTabs && result.surfaces.pdf.extras.activeTabPath === 'paper.pdf');
+    checks.md_per_group_instances = !!(result.perGroup && result.perGroup.mdPerGroup);
+    checks.review_per_group_instances = !!(result.perGroup && result.perGroup.reviewPerGroup);
+    checks.pdf_per_group_instances = !!(result.pdfPerGroup && result.pdfPerGroup.pdfPerGroup);
     /* Phase 3：响应式矩阵 + header 可访问性（每个表面 × 五种宽度） */
     const respCells = () => Object.keys(EXPECTED).flatMap((k) => RESP_WIDTHS.map((w) => ({ k, w, r: result.responsive[k] && result.responsive[k][String(w)] })));
     checks.responsive_cells = respCells().every((c) => !!c.r);

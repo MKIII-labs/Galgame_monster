@@ -289,6 +289,30 @@ FILES['rv1.md'] = [
 FILES['rv2.md'] = ['# Review Two', '', 'Only: RV_TOKEN_TWO', ''].join('\n');
 FILES['replace.txt'] = ['TX_TOKEN one', 'TX_TOKEN two', ''].join('\n');
 FILES['exclude.txt'] = ['TX_TOKEN skipped', ''].join('\n');
+/* 最小单页 PDF（ASCII），给 B2b 阅读器分组实例用例用。 */
+function buildParityPdf(text) {
+  const stream = 'BT /F1 20 Tf 72 780 Td (' + text + ') Tj ET';
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = [0];
+  objs.forEach((body, i) => {
+    offsets.push(Buffer.byteLength(out, 'binary'));
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(out, 'binary');
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i += 1) out += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'binary').toString('latin1');
+}
+FILES['paper1.pdf'] = buildParityPdf('Parity Reader One');
+FILES['paper2.pdf'] = buildParityPdf('Parity Reader Two');
 
 const perf = { method: '', metrics: {} };
 const taskTimes = [];
@@ -2069,9 +2093,13 @@ try {
       const ready = await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready' && stateEl.classList.contains('hidden'), 2000);
       const panel = m.__lastPanel();
       const boundsOk = !!(ready && panel && panel.visible === true && panel.width > 10 && panel.height > 10);
+      const bItems = Array.from(document.querySelectorAll('#ide-tabs .ide-tab-browser'));
+      const bActive = bItems.find((t) => t.classList.contains('active'));
+      const tabItemOk = !!(bItems.length === 1 && bActive && bItems[0].dataset.browser === String(tabs[0].id));
       return {
-        ok: loadingOk && nativeHidden && urlOk && boundsOk,
-        detail: '骨架=' + loadingOk + ' 隐藏原生视图=' + nativeHidden + ' URL=' + urlOk + ' 布局=' + boundsOk + ' status=' + GMIDE.preview.getState().browser.status,
+        ok: loadingOk && nativeHidden && urlOk && boundsOk && tabItemOk,
+        detail: '骨架=' + loadingOk + ' 隐藏原生视图=' + nativeHidden + ' URL=' + urlOk + ' 布局=' + boundsOk
+          + ' 浏览器tab=' + tabItemOk + ' status=' + GMIDE.preview.getState().browser.status,
       };
     })()`);
   });
@@ -2099,6 +2127,7 @@ try {
       await new Promise((r) => setTimeout(r, 80));
       const box = document.querySelector('#ide-preview');
       const collapsed = box.classList.contains('hidden') && m.__tabs.length === 2;
+      const keptItems = document.querySelectorAll('#ide-tabs .ide-tab-browser').length === 2;
       await openIdeFile(page1);
       for (let i = 0; i < 120; i++) { if (state.ideOpen === page1 && state.ideModels[page1]) break; await new Promise((r) => setTimeout(r, 25)); }
       const beforeCalls = m.__calls.length;
@@ -2113,10 +2142,11 @@ try {
       const sameTabs = m.__tabs.length === beforeTabs;
       const t1b = m.__tabs.find((t) => isPage1(t.url));
       const logOk = !!(t1b && t1b.logs.some((x) => String(x.text || '').includes('parity preview warn')));
+      const activeBrowserItem = !!(document.querySelector('#ide-tabs .ide-tab-browser.active'));
       return {
-        ok: newTabOk && collapsed && restored && newCalls.length === 0 && sameTabs && logOk,
+        ok: newTabOk && collapsed && restored && newCalls.length === 0 && sameTabs && logOk && keptItems && activeBrowserItem,
         detail: '新文件新标签=' + newTabOk + ' 切文件收起保留=' + collapsed + ' 恢复无重载=' + (restored && newCalls.length === 0)
-          + ' 标签数=' + m.__tabs.length + ' 日志保留=' + logOk,
+          + ' 标签数=' + m.__tabs.length + ' 日志保留=' + logOk + ' 页签保留=' + keptItems + ' 浏览器页签激活=' + activeBrowserItem,
       };
     })()`);
   });
@@ -2203,12 +2233,92 @@ try {
       await idePreviewOpenToSide();
       const pv = document.querySelector('#ide-preview');
       const rightWrap = ideGroupWrap('right');
-      const sideOk = !!state.ideSplit && !!pv && pv.parentElement === rightWrap && !pv.classList.contains('hidden');
+      const leftWrap = ideGroupWrap('left');
+      const pvRight = rightWrap && rightWrap.querySelector('.ide-preview:not(.hidden)');
+      // 按分组实例化：左侧 #ide-preview 不再搬动，右组用 #ide-preview-right
+      const sideOk = !!state.ideSplit && !!pvRight && pvRight.parentElement === rightWrap && pvRight.id === 'ide-preview-right'
+        && pv.parentElement === leftWrap && pv.classList.contains('hidden');
       ideSplitToggle(false);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const leftWrap = ideGroupWrap('left');
-      const restored = !state.ideSplit && pv.parentElement === leftWrap && !pv.classList.contains('hidden') && m.__tabs.length === beforeTabs;
+      const restored = !state.ideSplit && pv.parentElement === leftWrap && !pv.classList.contains('hidden')
+        && m.__tabs.length === beforeTabs && !(rightWrap && rightWrap.querySelector('.ide-preview:not(.hidden)'));
       return { ok: sideOk && restored, detail: '右侧显示=' + sideOk + ' 合栏保持=' + restored + ' tabs=' + m.__tabs.length };
+    })()`);
+  });
+
+  await check('d10.browser_dual_group', '10 预览、阅读与导出', '左右分组同时显示两个不同浏览器页面（独立面板矩形 / 页签归属）', async () => {
+    return ev(`(async () => {
+      const m = window.gmBrowser;
+      const page1 = ${esc(relOf('page.html'))};
+      const page2 = ${esc(relOf('page2.html'))};
+      if (state.ideSplit) { ideSplitToggle(false); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }
+      if (state.ideActiveGroup !== 'left') ideSetActiveGroup('left');
+      await openIdeFile(page1);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === page1 && state.ideModels[page1]) break; await new Promise((r) => setTimeout(r, 25)); }
+      if (document.querySelector('#ide-preview').classList.contains('hidden')) await idePreviewPreviewHtml();
+      await __pvT.wait(() => GMIDE.preview.getState().browser.status === 'ready', 2000);
+      let t1 = m.__tabs.find((t) => t.id === String(GMIDE.preview.browserTabId('left') || '')) || m.__activeTab();
+      if (!t1) return { ok: false, detail: '缺少左侧浏览器页签' };
+      if (t1.loading) m.__finish(t1.id, 'Parity Page One');
+      await new Promise((r) => setTimeout(r, 80));
+      ideSplitToggle(true);
+      await new Promise((r) => setTimeout(r, 120));
+      await openIdeFile(page2);
+      for (let i = 0; i < 120; i++) { if (state.ideOpen === page2 && state.ideModels[page2]) break; await new Promise((r) => setTimeout(r, 25)); }
+      await idePreviewPreviewHtml();
+      let t2 = null;
+      for (let i = 0; i < 80; i++) {
+        const rid = String(GMIDE.preview.browserTabId('right') || '');
+        t2 = m.__tabs.find((t) => t.id === rid)
+          || m.__tabs.find((t) => String(t.url || '').includes('page2.html') && t.id !== t1.id) || null;
+        if (t2 && t2.id !== t1.id) break;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      if (!t2) return { ok: false, detail: '缺少右侧浏览器页签' };
+      m.__finish(t2.id, 'Parity Page Two');
+      m.__finish(t1.id, 'Parity Page One');
+      await __pvT.wait(() => {
+        const visL = m.__panels.filter((p) => p.visible && p.panelId === 'left');
+        const visR = m.__panels.filter((p) => p.visible && p.panelId === 'right');
+        return visL.length && visR.length && visL[visL.length - 1].tabId === t1.id && visR[visR.length - 1].tabId === t2.id
+          && GMIDE.preview.getState().browser.status === 'ready';
+      }, 2500);
+      const leftBox = document.querySelector('#ide-preview');
+      const rightBox = document.querySelector('#ide-preview-right');
+      const leftWrap = ideGroupWrap('left');
+      const rightWrap = ideGroupWrap('right');
+      const bothBoxes = !!(leftBox && !leftBox.classList.contains('hidden') && leftBox.parentElement === leftWrap
+        && rightBox && !rightBox.classList.contains('hidden') && rightBox.parentElement === rightWrap);
+      const visL = m.__panels.filter((p) => p.visible && p.panelId === 'left');
+      const visR = m.__panels.filter((p) => p.visible && p.panelId === 'right');
+      const pL = visL[visL.length - 1] || null;
+      const pR = visR[visR.length - 1] || null;
+      const panelsOk = !!(pL && pR && pL.tabId === t1.id && pR.tabId === t2.id
+        && pL.width > 10 && pL.height > 10 && pR.width > 10 && pR.height > 10 && pL.x < pR.x);
+      const lItems = Array.from(document.querySelectorAll('#ide-tabs .ide-tab-browser'));
+      const rItems = Array.from(document.querySelectorAll('#ide-tabs-right .ide-tab-browser'));
+      const l1 = lItems.find((e) => e.dataset.browser === String(t1.id));
+      const r2 = rItems.find((e) => e.dataset.browser === String(t2.id));
+      const tabsOk = !!(l1 && l1.classList.contains('active') && r2 && r2.classList.contains('active'))
+        && !lItems.some((e) => e.dataset.browser === String(t2.id))
+        && !rItems.some((e) => e.dataset.browser === String(t1.id));
+      const owners = GMIDE.preview.browserOwners();
+      const ownersOk = owners[String(t1.id)] === 'left' && owners[String(t2.id)] === 'right';
+      ideSplitToggle(false);
+      await new Promise((r) => setTimeout(r, 240));
+      const lastR = m.__panels.filter((p) => p.panelId === 'right').slice(-1)[0];
+      const lastL = m.__panels.filter((p) => p.panelId === 'left').slice(-1)[0];
+      const mergedItems = Array.from(document.querySelectorAll('#ide-tabs .ide-tab-browser')).map((e) => e.dataset.browser);
+      const collapsedOk = !state.ideSplit && !leftBox.classList.contains('hidden')
+        && rightBox.classList.contains('hidden') && (!lastR || lastR.visible === false)
+        && !!(lastL && lastL.visible === true && lastL.tabId === String(t1.id) && lastL.width > 10)
+        && mergedItems.includes(String(t1.id)) && mergedItems.includes(String(t2.id));
+      state.ideDirtyMap[page2] = false;
+      if ((state.ideTabList || []).includes(page2)) ideCloseTabForce(page2);
+      return {
+        ok: bothBoxes && panelsOk && tabsOk && ownersOk && collapsedOk,
+        detail: '双栏可见=' + bothBoxes + ' 面板=' + panelsOk + ' 页签=' + tabsOk + ' 归属=' + ownersOk + ' 合栏保持=' + collapsedOk,
+      };
     })()`);
   });
 
@@ -2229,7 +2339,8 @@ try {
       off();
       const st = GMIDE.preview.getState().browser;
       const closedOk = m.__tabs.length === 0 && st.status === 'idle' && st.base === ''
-        && m.__callsOf('closeTab').length >= 1 && stops.length >= 1;
+        && m.__callsOf('closeTab').length >= 1 && stops.length >= 1
+        && !document.querySelector('#ide-tabs .ide-tab-browser');
       await idePreviewPreviewHtml().catch(() => {});
       await new Promise((r) => setTimeout(r, 120));
       const had = m.__tabs.length;
@@ -2241,6 +2352,85 @@ try {
         && box.classList.contains('hidden') && GMIDE.preview.getState().browser.status === 'idle';
       __pvT.remove();
       return { ok: closedOk && resetOk, detail: '关最后标签清理=' + closedOk + ' 会话重置清理=' + resetOk + ' stop=' + stops.length + ' 重置前标签=' + had };
+    })()`);
+  });
+
+  await check('d10.reader_dual_group', '10 预览、阅读与导出', 'PDF 阅读器按分组实例：左右各显示不同文档、独立缩放与合栏', async () => {
+    return ev(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wait = async (fn, ms) => { const end = Date.now() + (ms || 7000); while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await sleep(60); } return false; };
+      const p1 = ${esc(relOf('paper1.pdf'))};
+      const p2 = ${esc(relOf('paper2.pdf'))};
+      const codeRel = ${esc(relOf('code.js'))};
+      if (window.Reader && typeof window.Reader.closeAll === 'function') window.Reader.closeAll();
+      if (state.ideSplit) { ideSplitToggle(false); await sleep(150); }
+      if (state.ideActiveGroup !== 'left') ideSetActiveGroup('left');
+      const nameOf = (bar) => { const el = bar && bar.querySelector('.rd-name'); return el ? el.textContent : ''; };
+      const labelOf = (bar) => { const el = bar && bar.querySelector('.rd-zlabel'); return el ? el.textContent : ''; };
+      await openIdeFile(p1);
+      const leftReady = await wait(() => {
+        const r = document.getElementById('rd-root'); const l = r && r.querySelector('.rd-loading');
+        return r && !r.classList.contains('hidden') && r.classList.contains('rd-in-editor') && l && l.classList.contains('hidden') && !!r.querySelector('.rd-page');
+      }, 9000);
+      const barLeft0 = document.querySelector('.rd-bar[data-rd-gid="left"]');
+      const oneOk = !!(leftReady && window.Reader.current('left') === p1 && nameOf(barLeft0) === 'paper1.pdf'
+        && barLeft0 && barLeft0.classList.contains('in-tabsbar'));
+      ideSplitToggle(true);
+      await sleep(180);
+      const rightReady = await wait(() => {
+        const r = document.getElementById('rd-root-right'); const l = r && r.querySelector('.rd-loading');
+        return r && !r.classList.contains('hidden') && l && l.classList.contains('hidden') && !!r.querySelector('.rd-page');
+      }, 9000);
+      ideSetActiveGroup('right');
+      await openIdeFile(p2);
+      const dualReady = await wait(() => window.Reader.current('right') === p2
+        && (() => { const r = document.getElementById('rd-root-right'); const l = r && r.querySelector('.rd-loading'); return r && !r.classList.contains('hidden') && l && l.classList.contains('hidden'); })(), 9000);
+      await sleep(280);
+      const lRoot = document.getElementById('rd-root'), rRoot = document.getElementById('rd-root-right');
+      const lWrap = ideGroupWrap('left'), rWrap = ideGroupWrap('right');
+      const bL = document.querySelector('.rd-bar[data-rd-gid="left"]'), bR = document.querySelector('.rd-bar[data-rd-gid="right"]');
+      const dualOk = !!(rightReady && dualReady && lRoot && rRoot && lRoot !== rRoot
+        && !lRoot.classList.contains('hidden') && !rRoot.classList.contains('hidden')
+        && lRoot.parentElement === lWrap && rRoot.parentElement === rWrap
+        && window.Reader.current('left') === p1 && window.Reader.current('right') === p2
+        && nameOf(bL) === 'paper1.pdf' && nameOf(bR) === 'paper2.pdf'
+        && bL && bR && bL !== bR && bL.classList.contains('in-tabsbar') && bR.classList.contains('in-tabsbar')
+        && lWrap.parentElement.contains(bL) && rWrap.parentElement.contains(bR)
+        && !lWrap.parentElement.contains(bR) && !rWrap.parentElement.contains(bL)
+        && lRoot.querySelectorAll('.rd-page').length > 0 && rRoot.querySelectorAll('.rd-page').length > 0);
+      const zl0 = labelOf(bL), zr0 = labelOf(bR);
+      const zrBtn = bR && bR.querySelector('[data-zoom="1"]');
+      if (zrBtn) zrBtn.click();
+      await sleep(260);
+      const zl1 = labelOf(bL), zr1 = labelOf(bR);
+      const zoomOk = !!(zl0 && zl0 === zl1 && zr0 && zr1 !== zr0);
+      ideSplitToggle(false);
+      const collapsed = await wait(() => !state.ideSplit && window.Reader.current('left') === p2
+        && !document.getElementById('rd-root').classList.contains('hidden')
+        && document.getElementById('rd-root').classList.contains('rd-in-editor')
+        && document.getElementById('rd-root-right').classList.contains('hidden'), 9000);
+      const leftName = nameOf(document.querySelector('.rd-bar[data-rd-gid="left"]'));
+      const activeTab = document.querySelector('#ide-tabs .ide-tab.active');
+      const activePath = activeTab ? activeTab.dataset.path : '';
+      const barBack = (() => {
+        const rb = document.querySelector('.rd-bar[data-rd-gid="right"]');
+        return !!(rb && rb.closest('.rd-root') === document.getElementById('rd-root-right') && !rb.classList.contains('in-tabsbar'));
+      })();
+      const collapseOk = !!(collapsed && leftName === 'paper2.pdf' && activePath === p2 && barBack
+        && !window.Reader.isOpen('right'));
+      try { if (window.Reader && typeof window.Reader.closeAll === 'function') window.Reader.closeAll(); } catch (e) { /* 忽略 */ }
+      await sleep(120);
+      [p1, p2].forEach((rel) => {
+        state.ideDirtyMap[rel] = false;
+        try { if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel); } catch (e) { /* 忽略 */ }
+      });
+      await sleep(80);
+      if ((state.ideTabList || []).includes(codeRel)) ideActivate(codeRel);
+      return {
+        ok: oneOk && dualOk && zoomOk && collapseOk,
+        detail: '单实例=' + oneOk + ' 双实例=' + dualOk + ' 独立缩放=' + zoomOk + '(' + zl0 + '/' + zl1 + ' · ' + zr0 + '→' + zr1 + ')'
+          + ' 合栏=' + collapseOk,
+      };
     })()`);
   });
 

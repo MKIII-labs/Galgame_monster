@@ -34,10 +34,6 @@ html.rd-immersive #notes-modal.notes-dock.modal { top: 0; }
 .chat-col.rd-ask-dock { position: relative; }
 /* 阅读器占用 IDE 编辑区时，隐藏代码面包屑，避免显示上一个代码文件的路径 */
 #ide-panel.rd-reading .ide-crumbs { display: none; }
-/* 阅读器的临时 PDF 标签：放在代码标签后面，充当当前编辑区文档 */
-.rd-ide-tab { flex: 0 0 auto; box-shadow: inset 0 -2px 0 var(--accent); }
-/* 阅读 PDF 时把原代码标签压暗，避免看起来有两个激活标签 */
-#ide-panel.rd-reading #ide-tabs .ide-tab.active { background: var(--ide-tab-bg); color: var(--ide-tab-fg-dim); }
 /* ---------- 顶栏 ----------
    48px、三段式分组：返回 + 标题 | 页码组 | 视图模式 | 高频图标 + ⋯。
    低频动作（翻译全文 / 笔记 / 专注 / 全屏 / 文献 / 导出 / 其它视图）收进 ⋯，

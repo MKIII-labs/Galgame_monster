@@ -300,7 +300,7 @@
         const g = groups[k];
         if (!g) return;
         s.split[k] = {
-          tabs: (g.tabs || []).filter(Boolean).slice(0, 40),
+          tabs: (g.tabs || []).filter((id) => Boolean(id) && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(id))).slice(0, 40),
           open: g.open || '',
           preview: g.preview || '',
         };
