@@ -1286,6 +1286,9 @@ function ideEnsureEditor(monaco, gid) {
       ideMdLintSchedule(rel);              // Markdown 语法检查（波浪线 + 问题面板）
     }
   });
+  ed.onDidScrollChange(() => {
+    if (typeof ideMdSyncFromEditor === 'function') { try { ideMdSyncFromEditor(g.id); } catch (e) { /* 忽略 */ } }
+  });
   // onFocusChange 档：编辑区失焦时保存当前文件
   ed.onDidBlurEditorText(() => {
     if (ideAutosaveMode() !== 'onFocusChange') return;
@@ -1296,6 +1299,7 @@ function ideEnsureEditor(monaco, gid) {
     const el = $('#ide-status-pos');
     if (el) el.textContent = '行 ' + e.position.lineNumber + '，列 ' + e.position.column;
     if (g.open) ideSymbolCrumbSchedule();
+    if (typeof ideMdCursorChanged === 'function') { try { ideMdCursorChanged(g.id); } catch (err) { /* 忽略 */ } }
   });
   ideAiInit(ed, monaco);
   ideIntelBindKeys(ed, monaco);

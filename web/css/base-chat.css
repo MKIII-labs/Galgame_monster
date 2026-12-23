@@ -1060,9 +1060,6 @@ html.notes-docked .search-panel { right: var(--note-dock-w, 420px); }
 @keyframes apPulse { 0%, 100% { opacity: .35; } 50% { opacity: .95; } }
 @media (prefers-reduced-motion: reduce) { .answer-placeholder .ap-orb { animation: none; } }
 /* 用户手动展开 / 上翻过程后，新步骤只提示不抢滚动 */
-.proc-new-steps { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3; padding: 4px 12px; border: 1px solid var(--accent-line); border-radius: var(--radius-pill); background: var(--bg); color: var(--proc-accent-text); font-family: var(--font); font-size: var(--fs-2xs); font-weight: var(--fw-bold); cursor: pointer; box-shadow: var(--shadow-md); }
-.proc-new-steps:hover { background: var(--accent-soft); }
-.proc-new-steps:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .run-filter-btn { border: 1px solid transparent; background: transparent; color: var(--proc-ink-3); border-radius: var(--radius-pill); padding: 3px 9px; font-family: var(--font); font-size: var(--fs-2xs); cursor: pointer; }
 .run-filter-btn:hover { background: var(--bg); color: var(--proc-ink); }
 .run-filter-btn.active { background: var(--bg); border-color: var(--proc-line); color: var(--proc-ink); font-weight: var(--fw-bold); }

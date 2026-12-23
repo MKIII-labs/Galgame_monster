@@ -5,7 +5,7 @@
  *   MDLint.lint(text, { noteNames }) -> [{ rule, severity, line, col, endLine, endCol, message, fix }]
  *   MDLint.fixAll(text, diags)       -> { text, fixed }
  *
- * 只报「规则能确定」的问题；强调/公式这类误报率高的降为 info。
+ * 只报「规则能确定」的问题；不按行统计 * / 反引号 / $ 配对（可跨行且大量作字面符号，误报高）。
  * 代码块（围栏）与行内代码里的内容不参与其它规则。
  * fix 只做行级、幂等的安全替换；结构性问题（围栏未闭合）只提示，不猜着补。
  */
@@ -24,14 +24,6 @@
     return String(line).replace(/`[^`]*`/g, function (m) {
       return new Array(m.length + 1).join(' ');
     });
-  }
-  function countChar(s, ch) {
-    var n = 0;
-    for (var i = 0; i < s.length; i++) {
-      if (s[i] === '\\') { i++; continue; }
-      if (s[i] === ch) n++;
-    }
-    return n;
   }
   /* 表格按未转义的 | 切单元格（忽略首尾竖线） */
   function splitCells(line) {
@@ -160,14 +152,6 @@
           var key = nm.toLowerCase();
           if (!names[key] && !names[key.split('/').pop()]) at(i, wm.index + 1, 'wikilink', 'warning', '双链指向不存在的笔记：' + nm);
         }
-      }
-      // 行内强调 / 行内代码 / 公式：容易误报，只给 info。
-      // 列表行的行首符号本身就是一个 *，先跳过，避免「* b」被当成没闭合的强调。
-      if (!lm) {
-        if (countChar(plain, '*') % 2 === 1) at(i, 1, 'emphasis', 'info', '「*」数量不成对，加粗/斜体可能没闭合');
-        if (countChar(plain, '`') % 2 === 1) at(i, 1, 'inline-code', 'info', '反引号不成对，行内代码可能没闭合');
-        var mathLine = plain.replace(/\$\$/g, '');
-        if (countChar(mathLine, '$') % 2 === 1) at(i, 1, 'math', 'info', '「$」数量不成对，公式可能没闭合');
       }
     }
     if (fence) {

@@ -26,6 +26,7 @@ const { HK_DOC_GROUPS } = doc;
 const {
   hkKeyOf, hkLabel, hkSpecProblem, hkKeysOfDef,
   hkHitIn, hkFindDup, hkFindCross, hkMonacoParts,
+  hkChordParts, hkChordPrefixIn, hkChordHitIn,
   HK_MONACO_KEYCODE, HK_MONACO_KEYMOD,
 } = core;
 
@@ -61,6 +62,7 @@ eq('hkLabel: Ctrl+KeyS → Ctrl+S', hkLabel('Ctrl+KeyS'), 'Ctrl+S');
 eq('hkLabel: Ctrl+Slash → Ctrl+/', hkLabel('Ctrl+Slash'), 'Ctrl+/');
 eq('hkLabel: Alt+ArrowUp → Alt+↑', hkLabel('Alt+ArrowUp'), 'Alt+↑');
 eq('hkLabel: Shift+Digit1 → Shift+1', hkLabel('Shift+Digit1'), 'Shift+1');
+eq('hkLabel: chord Ctrl+KeyK KeyV → Ctrl+K V', hkLabel('Ctrl+KeyK KeyV'), 'Ctrl+K V');
 
 /* ---------- 3. 录制校验（裸键闸门） ---------- */
 truthy('hkSpecProblem: 裸字母键被拒（打字会误触发）', hkSpecProblem('editor', 'KeyE'));
@@ -93,6 +95,20 @@ eq('hkHitIn: 作用域不匹配 → null', hkHitIn(defs, 'Ctrl+KeyK', ['x'], noO
 eq('hkHitIn: 空串 → null', hkHitIn(defs, '', ['x'], noOv), null);
 eq('hkHitIn: dyn/hold/displayOnly 不参与分发',
   hkHitIn([{ id: 'z', scope: 'x', keys: ['Escape'], displayOnly: true }], 'Escape', ['x'], noOv), null);
+
+/* ---------- 4.5 Chord（两段按键） ---------- */
+const chDefs = [
+  { id: 'c.preview', scope: 'ide', name: '侧边预览', keys: ['Ctrl+KeyK KeyV'] },
+  { id: 'c.keys', scope: 'ide', name: '快捷键设置', keys: ['Ctrl+KeyK Ctrl+KeyS'] },
+  { id: 'c.other', scope: 'x', name: '其它作用域', keys: ['Ctrl+KeyK KeyW'] },
+];
+eq('hkChordParts: 单键不是 chord', hkChordParts('Ctrl+KeyK'), null);
+eq('hkChordParts: chord 拆成两段', hkChordParts('Ctrl+KeyK KeyV'), ['Ctrl+KeyK', 'KeyV']);
+eq('hkChordPrefixIn: 有匹配前缀', hkChordPrefixIn(chDefs, 'Ctrl+KeyK', ['ide'], noOv), true);
+eq('hkChordPrefixIn: 前缀不在该作用域不命中', hkChordPrefixIn(chDefs, 'Ctrl+KeyK', ['y'], noOv), false);
+eq('hkChordHitIn: 两段命中', (hkChordHitIn(chDefs, 'Ctrl+KeyK', 'KeyV', ['ide'], noOv) || {}).id, 'c.preview');
+eq('hkChordHitIn: 第二段不匹配 → null', hkChordHitIn(chDefs, 'Ctrl+KeyK', 'KeyZ', ['ide'], noOv), null);
+eq('hkChordHitIn: 作用域不匹配 → null', hkChordHitIn(chDefs, 'Ctrl+KeyK', 'KeyV', ['other'], noOv), null);
 
 /* ---------- 5. 重键检测 ---------- */
 const dupDefs = [
@@ -182,6 +198,10 @@ truthy('需求 1: Ctrl+Shift+Z 重做在册',
   (byId('ed.redo').keys || []).indexOf('Ctrl+Shift+KeyZ') >= 0);
 truthy('需求 1: Ctrl+/ 行注释在册',
   (byId('ed.comment').keys || []).indexOf('Ctrl+Slash') >= 0);
+truthy('P0 chord: Ctrl+K V 侧边预览在册',
+  (byId('ide.mdPreviewSide').keys || []).indexOf('Ctrl+KeyK KeyV') >= 0);
+truthy('P0 chord: Ctrl+K Ctrl+S 快捷键设置在册',
+  (byId('ide.keybindings').keys || []).indexOf('Ctrl+KeyK Ctrl+KeyS') >= 0);
 eq('需求 1: mono 指向真实的 Monaco action id',
   [byId('ed.selectLine').mono, byId('ed.undo').mono, byId('ed.redo').mono],
   ['expandLineSelection', 'undo', 'redo']);

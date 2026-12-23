@@ -158,7 +158,11 @@
     { title: '配置轻量模型（AI Tab 补全）', run: () => { if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'chat' }); } },
     { title: '网页预览', key: 'Ctrl+Alt+V', hk: 'ed.htmlPreview', run: () => idePreviewPreviewHtml() },
     { title: 'Markdown 预览', key: 'Ctrl+Shift+V', hk: 'ed.mdPreview', when: needMd, run: () => ideMdToggle() },
-    { title: 'Markdown 预览到侧边', when: needMd, run: () => ideMdOpenToSide() },
+    { title: 'Markdown 预览到侧边', hk: 'ide.mdPreviewSide', when: needMd, run: () => ideMdOpenToSide() },
+    { title: '打开快捷键设置', hk: 'ide.keybindings', run: () => {
+      if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'keys' });
+      else if (typeof openModal === 'function') openModal({ tab: 'keys' });
+    } },
     { title: 'Markdown：修正可自动修的问题', when: needMd, run: () => ideMdFixAll() },
     { title: '导出当前 Markdown 为 HTML', when: needMd, run: () => ideMdExportHtml() },
     { title: '导出当前 Markdown 为 PDF', when: needMd, run: () => ideMdExportPdf() },
@@ -206,6 +210,10 @@
     { title: '拆分编辑器向下', run: () => ideLayoutSplit(state.ideActiveGroup, 'down') },
     { title: '拆分编辑器向左', run: () => ideLayoutSplit(state.ideActiveGroup, 'left') },
     { title: '拆分编辑器向上', run: () => ideLayoutSplit(state.ideActiveGroup, 'up') },
+    { title: '聚焦第 1 个编辑组', hk: 'ide.group1', run: () => ideFocusGroupByIndex(0) },
+    { title: '聚焦第 2 个编辑组', hk: 'ide.group2', run: () => ideFocusGroupByIndex(1) },
+    { title: '聚焦第 3 个编辑组', hk: 'ide.group3', run: () => ideFocusGroupByIndex(2) },
+    { title: '聚焦第 4 个编辑组', hk: 'ide.group4', run: () => ideFocusGroupByIndex(3) },
     { title: '合并到相邻编辑组', when: () => (ideLayoutLeafIds().length > 1 ? true : '当前只有一个编辑组'), run: () => ideLayoutJoinGroup(state.ideActiveGroup) },
     { title: '关闭当前编辑组', when: () => (ideLayoutLeafIds().length > 1 ? true : '当前只有一个编辑组'), run: () => ideLayoutCloseGroup(state.ideActiveGroup) },
     { title: '最大化 / 还原当前编辑组', run: () => ideLayoutToggleMaximize(state.ideActiveGroup) },
@@ -341,9 +349,12 @@
     const hintEl = document.querySelector('#ide-cmd-hint');
     const countEl = document.querySelector('#ide-cmd-count');
     if (hintEl) {
+      const inp = document.getElementById('ide-cmd-input');
+      const qv = inp ? String(inp.value || '') : '';
+      const canSide = st.mode !== 'cmd' && !/^>\s?/.test(qv);
       hintEl.textContent = item && item.disabled
         ? ('不可用：' + (item.reason || '当前不可用') + ' · Esc 关闭')
-        : '↑↓ 选择 · Enter 执行 · Esc 关闭';
+        : ('↑↓ 选择 · Enter 执行' + (canSide ? ' · Ctrl+Enter 侧边打开' : '') + ' · Esc 关闭');
     }
     if (countEl) {
       if (!items.length) countEl.textContent = '无匹配';
@@ -471,9 +482,22 @@
       .slice(0, 80)
       .map((x) => cmdItem(x.e, cmdGroupOf(x.e.c.title)));
   }
-  function ideOpenFromQuickOpen(p) {
+  function ideOpenFromQuickOpen(p, side) {
+    if (side && typeof ideOpenToSide === 'function') {
+      const from = state.ideActiveGroup || 'left';
+      return ideOpenToSide(p, from);
+    }
     const preview = typeof idePreviewFromQuickOpenEnabled === 'function' && idePreviewFromQuickOpenEnabled();
     return openIdeFile(p, preview ? { preview: true } : undefined);
+  }
+  function ideQuickOpenSide(rel, line) {
+    if (!rel || typeof ideOpenToSide !== 'function') return;
+    const from = state.ideActiveGroup || 'left';
+    Promise.resolve(ideOpenToSide(rel, from)).then(() => {
+      if (line && typeof ideRevealLine === 'function') {
+        try { ideRevealLine(rel, line); } catch (e) { /* 忽略 */ }
+      }
+    }).catch(() => { /* 打开失败由 openIdeFile 提示 */ });
   }
   function placeholderFor(mode) {
     if (mode === 'cmd') return '输入命令…';
@@ -552,6 +576,12 @@
             ed.setPosition({ lineNumber: line, column: 1 });
             ed.focus();
           },
+          sideRun: () => {
+            const ed = state.ideEditor;
+            const model = ed && ed.getModel();
+            const line = Math.min(model ? model.getLineCount() : n, n);
+            ideQuickOpenSide(state.ideOpen, line);
+          },
         }];
       }
     } else if (mode === 'symbol') {
@@ -567,6 +597,7 @@
           ed.setPosition({ lineNumber: x.s.line, column: 1 });
           ed.focus();
         },
+        sideRun: () => ideQuickOpenSide(state.ideOpen, x.s.line),
       }));
     } else if (mode === 'cmd') {
       items = buildCommandItems(query);
@@ -595,19 +626,19 @@
         recent.slice(0, 60).forEach((p) => {
           if (seen.has(p) || items.length >= 60) return;
           seen.add(p);
-          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), group: '最近打开' });
+          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), sideRun: () => ideOpenFromQuickOpen(p, true), group: '最近打开' });
         });
         for (let i = 0; i < files.length && items.length < 60; i += 1) {
           const p = files[i];
           if (seen.has(p)) continue;
           seen.add(p);
-          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), group: '全部文件' });
+          items.push({ title: p, run: () => ideOpenFromQuickOpen(p), sideRun: () => ideOpenFromQuickOpen(p, true), group: '全部文件' });
         }
       } else {
         const ql = String(query).toLowerCase();
         items = files.map((p, i) => ({ p: p, score: fuzzyScoreLower(idx.lower[i], ql) }))
           .filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.p.length - b.p.length)
-          .slice(0, 60).map((x) => ({ title: x.p, run: () => ideOpenFromQuickOpen(x.p) }));
+          .slice(0, 60).map((x) => ({ title: x.p, run: () => ideOpenFromQuickOpen(x.p), sideRun: () => ideOpenFromQuickOpen(x.p, true) }));
       }
     }
     let sel = keepSelection ? store.get().sel : 0;
@@ -616,7 +647,7 @@
     renderRows(box, items, sel);
     syncActive(box, inp, sel);
   }
-  function idePaletteRun(i) {
+  function idePaletteRun(i, opts) {
     const st = store.get();
     const idx = (typeof i === 'number' && Number.isFinite(i)) ? i : st.sel;
     const it = (st.items || [])[idx];
@@ -627,10 +658,11 @@
     }
     const prev = _prevFocus;
     _fromRun = true;
+    const side = !!(opts && opts.side);
     idePaletteClose(false);
     try {
       if (it.mru) mruPush(it.mru);
-      it.run();
+      if (side && typeof it.sideRun === 'function') it.sideRun(); else it.run();
     } catch (e) { /* 保持旧行为：命令失败不影响界面 */ }
     setTimeout(() => {
       _fromRun = false;

@@ -166,6 +166,8 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 /* Phase 4C：通用 Editor Group Header 动作区（拆分按钮 + 组菜单；每组一份，order 保证在最右） */
 .ide-tabsbar > .ide-group-actions { order: 100; flex: none; position: relative; display: flex; align-items: center; gap: 2px; margin-left: 4px; }
 .ide-group-actions .ico-btn { width: 24px; height: 24px; min-width: 24px; min-height: 24px; }
+/* 动作溢出：窄宽度收进本组 ⋯ 菜单，不再静默消失 */
+.ide-act-overflowed { display: none !important; }
 .ide-group-actions .ide-ga-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--border); flex: none; }
 .ide-group-split, .ide-group-more { color: var(--text-dim); }
 .ide-group-split:hover, .ide-group-more:hover { color: var(--text); background: var(--bg-hover); }
@@ -208,6 +210,9 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 /* Markdown 预览：独立标签页，选中时占满当前分组的编辑区 */
 .ide-md { position: absolute; top: 0; right: 0; bottom: 0; width: 100%; z-index: 6; display: flex; flex-direction: column; background: var(--bg); }
 .ide-md-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 26px 48px; font-size: var(--fs-sm); line-height: 1.72; overflow-wrap: break-word; word-break: normal; }
+/* Markdown 选中行标记：与编辑器当前行对应的预览块左缘 */
+.ide-md-line-marker { position: absolute; left: 0; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); opacity: .72; z-index: 7; display: none; pointer-events: none; }
+.ide-md-line-marker.on { display: block; }
 /* 预览正文：GitHub 风格排版，颜色全部走设计令牌（明暗主题自动跟随） */
 .ide-md-body h1, .ide-md-body h2, .ide-md-body h3,
 .ide-md-body h4, .ide-md-body h5, .ide-md-body h6 { margin: 26px 0 12px; line-height: 1.32; font-weight: var(--fw-bold); } .ide-md-body > :first-child { margin-top: 0; } .ide-md-body h1 { font-size: 1.7em; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -276,6 +281,14 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 #ide-panel:not([data-surface="file"]) .ide-crumbs { display: none; }
 .ide-crumb .ide-ico { width: 14px; height: 14px; } .ide-crumb .ide-ico svg { width: 14px; height: 14px; } .ide-crumb .ide-ico.seti { font-size: var(--fs-md); line-height: 14px; }
 .ide-crumb-sep { flex: none; font-size: var(--fs-2xs); opacity: .7; } .ide-editor-wrap { flex: 1; min-height: 0; position: relative; } .ide-editor-area { position: absolute; inset: 0; }
+/* 标签拖到编辑区边缘：落点预览（左/右/上/下拆分或中心移动） */
+.ide-tab-drop-overlay { position: absolute; z-index: 30; display: none; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); box-sizing: border-box; }
+.ide-tab-drop-overlay.on { display: block; }
+.ide-tab-drop-overlay[data-dir="left"] { left: 0; top: 0; bottom: 0; width: 50%; }
+.ide-tab-drop-overlay[data-dir="right"] { right: 0; top: 0; bottom: 0; width: 50%; }
+.ide-tab-drop-overlay[data-dir="top"] { left: 0; right: 0; top: 0; height: 50%; }
+.ide-tab-drop-overlay[data-dir="bottom"] { left: 0; right: 0; bottom: 0; height: 50%; }
+.ide-tab-drop-overlay[data-dir="center"] { inset: 0; border-style: dashed; background: color-mix(in srgb, var(--accent) 9%, transparent); }
 /* 打开文件的即时反馈：编辑区盖一层轻量 loading，避免点击后像没反应 */
 .ide-loading { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 9px; background: var(--ide-editor-bg); color: var(--text-dim); font-size: var(--fs-sm); }
 .ide-loading-spin,
@@ -539,7 +552,7 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
   .ide-tabsbar > #ide-browser-ctx #ide-preview-reload { display: none; }
 }
 @container ide-pane (max-width: 360px) {
-  .ide-group-actions .ide-ga-md, .ide-group-actions .ide-ga-preview, .ide-group-actions .ide-ga-diff, .ide-group-actions .ide-ga-sep { display: none; }
+  .ide-group-actions .ide-ga-sep { display: none; }
 }
 @container ide-pane (max-width: 300px) {
   .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-back, .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-forward,
@@ -551,14 +564,12 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
   .review-bar.in-tabsbar { padding-left: 2px; } .review-bar.in-tabsbar .review-actions { gap: 2px; } .review-bar.in-tabsbar .review-btn { padding: 0 5px; }
   .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar #ide-review-next,
   .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
-  .ide-tabsbar > .ide-group-actions .ide-group-more { display: none; }
 }
 @container ide-pane (max-width: 180px) {
-  .ide-tabsbar > .ide-group-actions { display: none; }
+  .ide-tabsbar > .ide-group-actions > :not(.ide-group-more):not(.ide-group-tip) { display: none; }
 }
 @container ide-pane (max-width: 150px) {
-  .ide-tabsbar > #ide-save, .ide-tabsbar > #ide-run-btn, .ide-tabsbar > #ide-preview-btn, .ide-tabsbar > #ide-diff-btn, .ide-tabsbar > #ide-md-btn, .ide-tabsbar > #ide-chat-fold { display: none; }
-  .ide-group-actions .ide-ga-run, .ide-group-actions .ide-ga-save { display: none; }
+  .ide-tabsbar > #ide-chat-fold { display: none; }
   .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { display: none; }
   .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
   .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }

@@ -281,7 +281,7 @@ async function main() {
       return JSON.stringify({ before, afterThink, afterTool, afterError, afterAll, afterCollapse, jumps, label, foot, inFold });
     })()`);
     const p0 = JSON.parse(String(p0Raw));
-    // P1：手动展开过程后，新步骤不抢滚动位置，只在折叠上提示「有新步骤」
+    // P1：手动展开过程后，新步骤不抢滚动位置，也不再插入「有新步骤」胶囊
     const p1Open = JSON.parse(await evalJs(`(() => {
       const row = document.querySelector('#chat .msg.ai');
       const fold = row._flowWrap;
@@ -302,23 +302,11 @@ async function main() {
       const b = chatBox();
       const badge = fold.querySelector(':scope > .proc-new-steps');
       return JSON.stringify({
-        badge: badge ? (badge.textContent || '').trim() : '',
+        badge: !!badge,
         boxTop: b ? b.scrollTop : 0,
         open: !fold.classList.contains('collapsed'),
       });
     })()`));
-    await evalJs(`(() => {
-      const row = document.querySelector('#chat .msg.ai');
-      const fold = row._flowWrap;
-      const badge = fold.querySelector(':scope > .proc-new-steps');
-      if (badge) badge.click();
-      return true;
-    })()`);
-    await sleep(100);
-    const badgeGone = await evalJs(`(() => {
-      const row = document.querySelector('#chat .msg.ai');
-      return !row._flowWrap.querySelector(':scope > .proc-new-steps');
-    })()`);
     // 最后一段正文（随后 finish 声明收尾）应保持正文，不被吞进折叠
     await push({ type: 'delta', text: '最终答案：四份检测卷已经做好，放在资料库目录里。' }, 500);
     await push({ type: 'tool', name: 'finish', args: { summary: '完成' } }, 80);
@@ -351,8 +339,7 @@ async function main() {
         && /第 1 步|正在|思考|处理/.test(thinkingState.placeholderText),
       placeholderGoneAfterAnswer: mid.hasPlaceholder === false,
       manualOpenNoScrollSteal: p1Open.open && p1After.open && Math.abs(p1After.boxTop - boxBefore) <= 2,
-      newStepsBadge: /有新步骤/.test(p1After.badge),
-      badgeDismissOnClick: badgeGone === true,
+      noNewStepsBadge: p1After.badge === false,
       finalAnswerVisible: tail.visibleContents.some((t) => t.indexOf('最终答案') >= 0),
       finalNotInFold: !tail.narrTexts.some((t) => t.indexOf('最终答案') >= 0),
       stillSingleFold: tail.foldCount === 1,

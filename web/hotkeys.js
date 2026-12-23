@@ -42,6 +42,12 @@ const HK_DEFS = [{ id: 'ide.save',    scope: 'ide', name: '保存当前文件', 
   { id: 'ide.prevProblem',  scope: 'ide', name: '上一个问题', keys: ['Shift+F8'] },
   { id: 'ide.zen',          scope: 'ide', name: 'Zen 模式（专注编辑）', keys: ['Ctrl+Alt+KeyZ', 'Meta+Alt+KeyZ'] },
   { id: 'ide.split',        scope: 'ide', name: '拆分 / 取消拆分编辑器', keys: ['Ctrl+Backslash', 'Meta+Backslash'] },
+  { id: 'ide.group1', scope: 'ide', name: '聚焦第 1 个编辑组', keys: ['Ctrl+Digit1', 'Meta+Digit1', 'Alt+Digit1'] },
+  { id: 'ide.group2', scope: 'ide', name: '聚焦第 2 个编辑组', keys: ['Ctrl+Digit2', 'Meta+Digit2', 'Alt+Digit2'] },
+  { id: 'ide.group3', scope: 'ide', name: '聚焦第 3 个编辑组', keys: ['Ctrl+Digit3', 'Meta+Digit3', 'Alt+Digit3'] },
+  { id: 'ide.group4', scope: 'ide', name: '聚焦第 4 个编辑组', keys: ['Ctrl+Digit4', 'Meta+Digit4', 'Alt+Digit4'] },
+  { id: 'ide.mdPreviewSide', scope: 'ide', name: 'Markdown 预览到侧边', keys: ['Ctrl+KeyK KeyV', 'Meta+KeyK KeyV'] },
+  { id: 'ide.keybindings',  scope: 'ide', name: '打开快捷键设置', keys: ['Ctrl+KeyK Ctrl+KeyS', 'Meta+KeyK Meta+KeyS'] },
   /* ---- 统一审阅中心（ReviewCenter）：改键同时作用于快捷键与命令面板 ---- */
   { id: 'ide.reviewAccept',    scope: 'ide', name: '审阅：接受当前改动', keys: ['Ctrl+Enter', 'Meta+Enter'] },
   { id: 'ide.reviewReject',    scope: 'ide', name: '审阅：拒绝当前改动', keys: ['Ctrl+Backspace', 'Meta+Backspace'] },
@@ -172,6 +178,60 @@ function hkScopeName(id) {
    这里只负责把 localStorage 里的覆盖项喂进去。 */
 function hkHit(e, scopes) {
   return hkHitIn(HK_DEFS, hkKeyOf(e), scopes, hkOverrides());
+}
+/* ---------- Chord（两段按键） ----------
+   例如 Ctrl+K 后按 V：第一段作为 prefix 暂存（1.2s 超时 / Esc 取消），第二段命中完整规则。
+   在 capture 阶段统一拦截，避免 Ctrl+K 被浏览器 / Monaco / 页面其它快捷键先吃掉。 */
+let _hkChord = '';
+let _hkChordTimer = 0;
+const HK_CHORD_TIMEOUT = 1200;
+function hkClearChord() {
+  if (_hkChordTimer) { clearTimeout(_hkChordTimer); _hkChordTimer = 0; }
+  _hkChord = '';
+}
+function hkRunChordHit(hit) {
+  if (!hit) return;
+  const reg = window.GMIDE && GMIDE.commands;
+  if (reg && typeof reg.runByHk === 'function') {
+    const r = reg.runByHk(hit.id);
+    if (r && r.found) {
+      if (!r.ran && r.reason && typeof toast === 'function') toast('不可用：' + r.reason);
+      return;
+    }
+  }
+  if (hit.id === 'ide.mdPreviewSide' && typeof ideMdOpenToSide === 'function') void ideMdOpenToSide();
+  else if (hit.id === 'ide.keybindings') {
+    if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'keys' });
+    else if (typeof openModal === 'function') openModal({ tab: 'keys' });
+  }
+}
+function hkChordKeydown(e) {
+  if (typeof state === 'undefined' || !state || state.uiMode !== 'ide') { hkClearChord(); return false; }
+  const modal = document.querySelector('.modal:not(.hidden), #modal:not(.hidden)');
+  if (modal) { hkClearChord(); return false; }
+  if (HK_MOD_KEYS.indexOf(e.code) >= 0) return false;
+  const spec = hkKeyOf(e);
+  if (!spec) return false;
+  const ov = hkOverrides();
+  if (_hkChord) {
+    const prefix = _hkChord;
+    hkClearChord();
+    if (spec === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return true; }
+    const hit = hkChordHitIn(HK_DEFS, prefix, spec, ['ide'], ov);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (hit) hkRunChordHit(hit);
+    return true;
+  }
+  if (hkChordPrefixIn(HK_DEFS, spec, ['ide'], ov)) {
+    _hkChord = spec;
+    if (_hkChordTimer) clearTimeout(_hkChordTimer);
+    _hkChordTimer = setTimeout(hkClearChord, HK_CHORD_TIMEOUT);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return true;
+  }
+  return false;
 }
 /* ---------- 改键 ---------- */
 function hkResetOne(id) {
@@ -652,6 +712,7 @@ function initHotkeys() {
   // 全局监听走捕获阶段：才能在输入框自己的 keydown 之前处理 Esc
   document.addEventListener('keydown', (e) => {
     if (_hkRecording) return;
+    if (hkChordKeydown(e)) return;
     // Esc：清单打开时优先关清单（输入框内的「清空」让位）
     if (e.key === 'Escape' && isOpen($('#hk-panel'))) {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -669,6 +730,7 @@ function initHotkeys() {
     e.preventDefault(); e.stopImmediatePropagation();
     hkPanelOpen(!isOpen($('#hk-panel')));
   }, true);
+  window.addEventListener('blur', hkClearChord);
 }
 // Node 单元测试用（浏览器里 module 未定义，这段不执行）
 if (typeof module !== 'undefined' && module.exports) {

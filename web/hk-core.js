@@ -34,8 +34,10 @@ function hkKeyOf(e) {
   parts.push(e.code);
   return parts.join('+');
 }
-// 单个按键串 → 展示名（'Ctrl+KeyS' → 'Ctrl+S'）
+// 单个按键串 → 展示名（'Ctrl+KeyS' → 'Ctrl+S'；'Ctrl+KeyK KeyV' → 'Ctrl+K V'）
 function hkLabel(spec) {
+  const seq = String(spec || '').trim().split(/\s+/).filter(Boolean);
+  if (seq.length > 1) return seq.map(hkLabel).join(' ');
   return String(spec || '').split('+').map((p) => {
     if (HK_KEY_LABEL[p]) return HK_KEY_LABEL[p];
     if (/^Key[A-Z]$/.test(p)) return p.slice(3);
@@ -43,6 +45,38 @@ function hkLabel(spec) {
     if (/^Numpad\d$/.test(p)) return '小键盘' + p.slice(6);
     return p || '?';
   }).join('+');
+}
+/* Chord（两段按键序列）纯逻辑：'Ctrl+KeyK KeyV' → ['Ctrl+KeyK','KeyV'] */
+function hkChordParts(spec) {
+  const seq = String(spec || '').trim().split(/\s+/).filter(Boolean);
+  return seq.length > 1 ? seq : null;
+}
+function hkChordPrefixIn(defs, spec, scopes, overrides) {
+  if (!spec) return false;
+  return (defs || []).some((d) => {
+    if (!d || d.dyn || d.hold || d.displayOnly) return false;
+    if (scopes && scopes.indexOf(d.scope) < 0) return false;
+    return hkKeysOfDef(d, overrides).some((k) => {
+      const p = hkChordParts(k);
+      return !!(p && p[0] === spec);
+    });
+  });
+}
+function hkChordHitIn(defs, prefix, second, scopes, overrides) {
+  if (!prefix || !second) return null;
+  const ov = overrides || {};
+  const live = (defs || []).filter((d) => {
+    if (!d || d.dyn || d.hold || d.displayOnly) return false;
+    return hkKeysOfDef(d, ov).some((k) => {
+      const p = hkChordParts(k);
+      return !!(p && p[0] === prefix && p[1] === second);
+    });
+  });
+  if (!live.length) return null;
+  const anyCustom = live.some((d) => ov[d.id]);
+  const pool = anyCustom ? live.filter((d) => ov[d.id]) : live;
+  const inScope = pool.filter((d) => !scopes || scopes.indexOf(d.scope) >= 0);
+  return inScope[0] || null;
 }
 /* 录制时校验：这个键能不能用在当前作用域。
    关键约束 —— **不接受裸的可打印字符**，否则用户把「发送」改成 E，
@@ -153,5 +187,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HK_KEY_LABEL, HK_MOD_KEYS, HK_MONACO_KEYCODE, HK_MONACO_KEYMOD, HK_MONACO_KEY_ALIAS, HK_MONACO_MOD,
     hkKeyOf, hkLabel, hkSpecProblem, hkKeysOfDef, hkHitIn, hkFindDup, hkFindCross, hkMonacoParts,
+    hkChordParts, hkChordPrefixIn, hkChordHitIn,
   };
 }

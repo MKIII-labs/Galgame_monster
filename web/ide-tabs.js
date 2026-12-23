@@ -457,9 +457,7 @@ function renderIdeTabsGroup(g) {
       renderIdeTabs();
     });
     t.addEventListener('dragend', () => {
-      state.ideDragTab = '';
-      state.ideDragTabGroup = '';
-      $$('.ide-tabs .ide-tab').forEach((el) => el.classList.remove('dragging', 'drop-target'));
+      ideTabDragResetUi();
     });
     box.appendChild(t);
     if (isActive) activeEl = t;
@@ -668,7 +666,14 @@ function ideTabCtxOpen(x, y, rel, gid) {
     return;
   }
   const isPrev = state.idePreviewTab === rel;
+  const isMd = /\.(md|markdown)$/i.test(rel);
+  const mdItems = isMd ? [
+    { label: '打开预览', run: () => { ideSetActiveGroup(g.id); void ideMdOpenTab(g.id, rel); } },
+    { label: '在侧边打开预览', disabled: !state.ideMonaco, run: () => { ideSetActiveGroup(g.id); if (g.open !== rel) ideActivate(rel); void ideMdOpenToSide(); } },
+    { sep: true },
+  ] : [];
   const items = [{ label: '保持打开（Keep Open）', disabled: !isPrev, run: () => { ideSetActiveGroup(g.id); idePinTab(rel); } }, { sep: true },
+    ...mdItems,
     { label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
     { label: '关闭其他', disabled: list.length < 2, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => p !== rel, '关闭其他'); } },
     { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
@@ -751,24 +756,115 @@ function ideTabsBindGroup(g) {
       }
     });
 }
+function ideTabDragResetUi() {
+  state.ideDragTab = '';
+  state.ideDragTabGroup = '';
+  $$('.ide-tabs .ide-tab').forEach((el) => el.classList.remove('dragging', 'drop-target'));
+  $$('.ide-pane').forEach((p) => p.classList.remove('tab-drop-target'));
+  $$('.ide-tab-drop-overlay').forEach((el) => { el.classList.remove('on'); el.removeAttribute('data-dir'); });
+}
+function ideTabDropZone(e, pane) {
+  const host = pane.querySelector('.ide-editor-wrap') || pane;
+  const r = host.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return 'center';
+  const dl = e.clientX - r.left, dr = r.right - e.clientX;
+  const dt = e.clientY - r.top, db = r.bottom - e.clientY;
+  const edge = Math.min(72, Math.max(24, Math.min(r.width, r.height) * 0.25));
+  const min = Math.min(dl, dr, dt, db);
+  if (min > edge) return 'center';
+  if (min === dl) return 'left';
+  if (min === dr) return 'right';
+  if (min === dt) return 'top';
+  return 'bottom';
+}
+function ideTabDropOverlay(pane) {
+  const host = pane.querySelector('.ide-editor-wrap') || pane;
+  let el = host.querySelector(':scope > .ide-tab-drop-overlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'ide-tab-drop-overlay';
+    el.setAttribute('aria-hidden', 'true');
+    host.appendChild(el);
+  }
+  return el;
+}
+function ideTabDropShow(pane, zone) {
+  const el = ideTabDropOverlay(pane);
+  el.dataset.dir = zone;
+  el.classList.add('on');
+  el.classList.toggle('center', zone === 'center');
+}
+function ideTabDropHide(pane) {
+  pane.classList.remove('tab-drop-target');
+  const wrap = pane.querySelector('.ide-editor-wrap') || pane;
+  const el = wrap.querySelector(':scope > .ide-tab-drop-overlay');
+  if (el) { el.classList.remove('on'); el.removeAttribute('data-dir'); }
+}
+async function ideTabDropSplit(rel, fromGid, targetGid, dir, copy) {
+  if (typeof ideLayoutSplit !== 'function') return false;
+  const newGid = await ideLayoutSplit(targetGid, dir, { force: true, noDuplicate: true });
+  if (!newGid) return false;
+  if (copy && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(rel))) {
+    const src = ideGroup(fromGid);
+    await ideLayoutDuplicateItem(fromGid, newGid, rel, src);
+    renderIdeTabs();
+  } else {
+    const moved = ideMoveTabToGroup(rel, fromGid, newGid, '');
+    if (!moved) {
+      if (typeof ideLayoutRemoveEmptyGroup === 'function') ideLayoutRemoveEmptyGroup(newGid);
+      return false;
+    }
+  }
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  return true;
+}
 function ideTabsBindPane(pane) {
     if (!pane || pane.dataset.tabDrop === '1') return;
     pane.dataset.tabDrop = '1';
+    const inTabsbar = (e) => !!(e.target && e.target.closest && e.target.closest('.ide-tabsbar'));
     pane.addEventListener('dragover', (e) => {
-      if (!state.ideDragTab || ideLayoutLeafIds().length < 2) return;
-      const gid = pane.dataset.pane;
-      if ((state.ideDragTabGroup || gid) === gid) return;
-      e.preventDefault();
-      pane.classList.add('tab-drop-target');
-    });
-    pane.addEventListener('dragleave', () => pane.classList.remove('tab-drop-target'));
-    pane.addEventListener('drop', (e) => {
-      if (!state.ideDragTab || ideLayoutLeafIds().length < 2) return;
+      if (!state.ideDragTab) return;
+      if (inTabsbar(e)) { ideTabDropHide(pane); return; }
       const gid = pane.dataset.pane;
       const fromG = state.ideDragTabGroup || gid;
+      const zone = ideTabDropZone(e, pane);
+      if (fromG === gid && zone === 'center') { ideTabDropHide(pane); return; }
       e.preventDefault();
-      pane.classList.remove('tab-drop-target');
-      if (fromG !== gid) ideMoveTabToGroup(state.ideDragTab, fromG, gid, '');
+      if (e.dataTransfer) {
+        try { e.dataTransfer.dropEffect = (e.ctrlKey || e.metaKey) ? 'copy' : 'move'; } catch (err) { /* 忽略 */ }
+      }
+      ideTabDropShow(pane, zone);
+    });
+    pane.addEventListener('dragleave', (e) => {
+      if (!e.relatedTarget || !pane.contains(e.relatedTarget)) ideTabDropHide(pane);
+    });
+    pane.addEventListener('drop', (e) => {
+      if (!state.ideDragTab) return;
+      if (inTabsbar(e)) { ideTabDropHide(pane); return; }
+      const gid = pane.dataset.pane;
+      const rel = state.ideDragTab;
+      const fromG = state.ideDragTabGroup || gid;
+      const copy = !!(e.ctrlKey || e.metaKey);
+      const zone = ideTabDropZone(e, pane);
+      ideTabDropHide(pane);
+      if (zone === 'center') {
+        if (fromG !== gid && ideLayoutLeafIds().length >= 2) {
+          e.preventDefault();
+          e.stopPropagation();
+          ideMoveTabToGroup(rel, fromG, gid, '');
+          ideTabDragResetUi();
+        }
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = zone === 'left' ? 'left' : zone === 'right' ? 'right' : zone === 'top' ? 'up' : 'down';
+      ideTabDragResetUi();
+      void ideTabDropSplit(rel, fromG, gid, dir, copy).then((ok) => {
+        if (!ok) return;
+        const label = typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(state.ideActiveGroup) : '新分组';
+        toast((copy ? '已复制到' : '已移动到') + label);
+      });
     });
 }
 function ideTabsBind() {

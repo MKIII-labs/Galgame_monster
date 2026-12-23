@@ -174,6 +174,98 @@
       if (state.ideActiveGroup !== gid) ideSetActiveGroup(gid);
       if (e.defaultPrevented) return;
     }, true);
+    if (window.ResizeObserver) {
+      try {
+        const ro = new ResizeObserver(() => {
+          requestAnimationFrame(() => {
+            try { ideEditorActionsReflow(gid); } catch (e) { /* 忽略 */ }
+          });
+        });
+        ro.observe(pane);
+        pane._ideLayoutRO = ro;
+      } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  /* ---------------- 每组编辑器动作注册表 + 窄宽溢出 ---------------- */
+  const EDITOR_ACTION_META = [
+    { id: 'save', priority: 100, label: '保存当前文件', sels: ['#ide-save', '.ide-ga-save'] },
+    { id: 'md', priority: 90, label: 'Markdown 预览', sels: ['#ide-md-btn', '.ide-ga-md'] },
+    { id: 'run', priority: 80, label: '运行 / 编译并运行', sels: ['#ide-run-btn', '.ide-ga-run'] },
+    { id: 'diff', priority: 70, label: '查看 AI 变更审阅', sels: ['#ide-diff-btn', '.ide-ga-diff'] },
+    { id: 'preview', priority: 60, label: '网页预览', sels: ['#ide-preview-btn', '.ide-ga-preview'] },
+  ];
+  function ideEditorActionEntries(gid, pane) {
+    const out = [];
+    EDITOR_ACTION_META.forEach((meta) => {
+      let btn = null;
+      for (const sel of meta.sels) {
+        const hit = pane.querySelector(sel);
+        if (hit) { btn = hit; break; }
+      }
+      if (btn) out.push({ meta, btn });
+    });
+    return out;
+  }
+  function ideEditorHeaderOverflowed(tb) {
+    if (!tb) return false;
+    const tr = tb.getBoundingClientRect();
+    if (tr.width <= 0) return false;
+    return Array.from(tb.children).some((c) => {
+      if (!c || c.classList.contains('hidden')) return false;
+      if (c.classList.contains('ide-tabs')) return false;
+      let cs = null;
+      try { cs = getComputedStyle(c); } catch (e) { cs = null; }
+      if (cs && cs.display === 'none') return false;
+      const r = c.getBoundingClientRect();
+      return r.width > 0 && (r.right > tr.right + 1 || r.left < tr.left - 1);
+    });
+  }
+  function ideEditorActionsReflow(gid) {
+    const pane = typeof ideLayoutPaneEl === 'function' ? ideLayoutPaneEl(gid) : null;
+    const g = typeof ideGroup === 'function' ? ideGroup(gid) : null;
+    if (!pane || !g) return;
+    const tb = pane.querySelector('.ide-tabsbar');
+    if (!tb) return;
+    const entries = ideEditorActionEntries(gid, pane);
+    entries.forEach((e) => e.btn.classList.remove('ide-act-overflowed'));
+    const split = pane.querySelector('.ide-group-actions .ide-group-split');
+    if (split) split.classList.remove('ide-act-overflowed');
+    const hidden = [];
+    const visibleCandidates = () => entries
+      .filter((e) => !e.btn.classList.contains('hidden') && !e.btn.classList.contains('ide-act-overflowed'))
+      .sort((a, b) => a.meta.priority - b.meta.priority);
+    let guard = 0;
+    while (ideEditorHeaderOverflowed(tb) && guard++ < entries.length) {
+      const next = visibleCandidates()[0];
+      if (!next) break;
+      next.btn.classList.add('ide-act-overflowed');
+      hidden.push(next);
+    }
+    if (split && ideEditorHeaderOverflowed(tb)) split.classList.add('ide-act-overflowed');
+    g.overflowActions = hidden.map((x) => ({ id: x.meta.id, meta: x.meta, btn: x.btn }));
+  }
+  function ideEditorOverflowMenuItems(gid, g) {
+    const list = (g && Array.isArray(g.overflowActions)) ? g.overflowActions : [];
+    const out = [];
+    list.forEach((a) => {
+      const btn = a && a.btn;
+      if (!btn || !btn.isConnected || !btn.classList.contains('ide-act-overflowed')) return;
+      const rawTitle = String(btn.title || '').replace(/（[^）]*）\s*$/, '').trim();
+      const label = btn.getAttribute('aria-label') || rawTitle || a.meta.label;
+      const key = (btn.dataset && btn.dataset.hk && typeof ideHkText === 'function') ? ideHkText(btn.dataset.hk) : '';
+      out.push({
+        label: label,
+        key: key,
+        disabled: !!btn.disabled,
+        run: () => {
+          if (typeof ideSetActiveGroup === 'function') ideSetActiveGroup(gid);
+          if (btn.disabled) return;
+          try { btn.click(); } catch (e) { /* 忽略 */ }
+        },
+      });
+    });
+    return out;
   }
 
   /* 同步每组动作按钮可见性（非左组；左组仍由 ideUpdateActiveButtons 处理） */
@@ -185,7 +277,7 @@
       const pane = g && (g.paneEl || ideLayoutPaneEl(gid));
       if (!pane) return;
       pane.classList.toggle('locked', !!g.locked);
-      if (gid === 'left') return;
+      if (gid === 'left') { ideEditorActionsReflow(gid); return; }
       const rel = g ? g.open : '';
       const q = (sel) => pane.querySelector(sel);
       const setHidden = (sel, hidden) => { const b = q(sel); if (b) b.classList.toggle('hidden', hidden); };
@@ -219,6 +311,7 @@
       }
       const splitBtn = q('.ide-group-split');
       if (splitBtn) splitBtn.disabled = ideLayoutLeafIds().length >= MAX_GROUPS;
+      ideEditorActionsReflow(gid);
     });
   }
   function ideLayoutSyncHeaders() {
@@ -236,7 +329,10 @@
     const item = (label, run, extra) => Object.assign({ label: label, run: run }, extra || {});
     const mdActive = !!(g && g.md && g.mdActive);
     const hasActive = !!(g && (mdActive ? g.mdRel : ideActiveItemId(g)));
-    const items = [
+    const overflow = ideEditorOverflowMenuItems(gid, g);
+    const items = [];
+    if (overflow.length) items.push(...overflow, { sep: true });
+    items.push(
       item('向右拆分编辑器', () => ideLayoutSplit(gid, 'right')),
       item('向下拆分编辑器', () => ideLayoutSplit(gid, 'down')),
       { sep: true },
@@ -254,7 +350,7 @@
       item('布局：2×2 网格', () => ideLayoutApplyPreset('grid-2x2')),
       { sep: true },
       item('关闭分组', () => ideLayoutCloseGroup(gid), { disabled: ids.length < 2, cls: 'danger' }),
-    ];
+    );
     const menu = document.getElementById('ide-ctxmenu');
     if (!menu) return;
     if (typeof ideMenuReturnEl !== 'undefined') ideMenuReturnEl = anchor;
@@ -492,6 +588,30 @@
     return true;
   }
 
+  function ideFocusGroupByIndex(idx) {
+    const ids = ideLayoutLeafIds();
+    const n = Number(idx);
+    if (!Number.isFinite(n) || n < 0 || n >= ids.length) return false;
+    const gid = ids[n];
+    ideSetActiveGroup(gid);
+    const g = ideGroup(gid);
+    const wrap = ideGroupWrap(gid);
+    try {
+      if (g && g.md && g.mdActive) {
+        const body = wrap && wrap.querySelector('.ide-md-body');
+        if (body && typeof body.focus === 'function') body.focus({ preventScroll: true });
+      } else if (g && g.view === 'preview') {
+        const pv = wrap && wrap.querySelector('.ide-preview');
+        if (pv && typeof pv.focus === 'function') pv.focus({ preventScroll: true });
+      } else if (g && g.editor && typeof g.editor.focus === 'function') {
+        g.editor.focus();
+      } else if (wrap && typeof wrap.focus === 'function') {
+        wrap.focus();
+      }
+    } catch (e) { /* 忽略 */ }
+    return true;
+  }
+
   /* ---------------- 拆分 / 复制当前编辑器 ---------------- */
   function normalizeDir(dir) {
     if (dir === 'down' || dir === 'col') return { axis: 'col', after: true };
@@ -569,7 +689,7 @@
     ideSetActiveGroup(newGid);
     const src = ideGroup(srcId);
     const active = ideActiveItemId(src);
-    if (active) {
+    if (active && !o.noDuplicate) {
       try { await ideLayoutDuplicateItem(srcId, newGid, active, src); } catch (e) { /* 忽略 */ }
     }
     renderIdeTabs();
@@ -934,6 +1054,9 @@
   window.ideLayoutJoinGroup = ideLayoutJoinGroup;
   window.ideLayoutRemoveEmptyGroup = ideLayoutRemoveEmptyGroup;
   window.ideLayoutJoinAll = ideLayoutJoinAll;
+  window.ideFocusGroupByIndex = ideFocusGroupByIndex;
+  window.ideEditorActionsReflow = ideEditorActionsReflow;
+  window.ideLayoutDuplicateItem = ideLayoutDuplicateItem;
   window.ideLayoutCloseGroup = ideLayoutCloseGroup;
   window.ideLayoutToggleMaximize = ideLayoutToggleMaximize;
   window.ideLayoutToggleLock = ideLayoutToggleLock;

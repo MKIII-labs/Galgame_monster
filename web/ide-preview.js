@@ -1700,6 +1700,7 @@
     box.removeAttribute('style');
     const stEl = box.querySelector('.pv-state');
     if (stEl) { stEl.classList.add('ide-md-state'); stEl.className = 'pv-state ide-md-state hidden'; stEl.replaceChildren(); }
+    box.querySelectorAll('.ide-md-line-marker').forEach((el) => el.remove());
     const bodyEl = box.querySelector('.ide-md-body');
     if (bodyEl) bodyEl.replaceChildren();
     box.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
@@ -1720,6 +1721,7 @@
     if (!gid || gid === 'left') return;
     const box = $id(mdBoxId(gid));
     if (box && box.parentNode) box.parentNode.removeChild(box);
+    delete mdBoundGroups[String(gid)];
   }
   function mdStateOf(gid) {
     const g = ideGroup(mdGid(gid));
@@ -1806,6 +1808,175 @@
     });
     return heads;
   }
+  /* ---------------- Markdown 源码行映射 / 滚动同步 / 选中行标记 / 双击跳源码 ---------------- */
+  function ideMdSourceAnchors(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    const heads = [], blocks = [];
+    let inFence = false, prevKind = '';
+    lines.forEach((raw, i) => {
+      const t = raw.trim();
+      if (/^(```|~~~)/.test(t)) {
+        if (!inFence) { blocks.push({ line: i + 1 }); prevKind = 'fence'; }
+        inFence = !inFence;
+        return;
+      }
+      if (inFence) return;
+      if (!t) { prevKind = ''; return; }
+      const hm = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(t);
+      if (hm) {
+        heads.push({ line: i + 1, level: hm[1].length, text: hm[2].replace(/[*_`~]/g, '').trim() });
+        prevKind = 'heading';
+        return;
+      }
+      if (/^([-*+]|\d+\.)\s+/.test(t)) {
+        if (prevKind !== 'list') blocks.push({ line: i + 1 });
+        prevKind = 'list';
+        return;
+      }
+      if (prevKind === '' || prevKind === 'heading' || prevKind === 'fence') blocks.push({ line: i + 1 });
+      prevKind = 'text';
+    });
+    return { heads, blocks };
+  }
+  function ideMdAnnotateLines(body, text) {
+    if (!body) return;
+    const anchors = ideMdSourceAnchors(text);
+    const heads = Array.from(body.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6'));
+    let hIdx = 0;
+    heads.forEach((h) => {
+      const lv = Number(h.tagName.slice(1)) || 1;
+      const txt = String(h.textContent || '').replace(/\s+/g, ' ').trim();
+      let found = -1;
+      for (let i = hIdx; i < anchors.heads.length; i += 1) {
+        const a = anchors.heads[i];
+        const shortA = a.text.slice(0, 16), shortT = txt.slice(0, 16);
+        if (a.level === lv && (a.text === txt || (shortA && a.text.indexOf(shortT) === 0) || (shortT && txt.indexOf(shortA) === 0))) { found = i; break; }
+      }
+      if (found < 0 && hIdx < anchors.heads.length) found = hIdx;
+      if (found >= 0) { h.setAttribute('data-src-line', String(anchors.heads[found].line)); hIdx = found + 1; }
+      else if (anchors.heads.length) h.setAttribute('data-src-line', String(anchors.heads[Math.min(hIdx, anchors.heads.length - 1)].line));
+    });
+    const blocks = Array.from(body.children).filter((el) => el && el.nodeType === 1 && !/^H[1-6]$/.test(el.tagName));
+    let bIdx = 0;
+    blocks.forEach((el) => {
+      if (el.hasAttribute('data-src-line')) return;
+      if (bIdx < anchors.blocks.length) {
+        el.setAttribute('data-src-line', String(anchors.blocks[bIdx].line));
+        bIdx += 1;
+      }
+    });
+  }
+  function ideMdSourceEditor(gid, rel) {
+    if (!rel || !state.ideModels || !state.ideModels[rel]) return null;
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : {};
+    const model = state.ideModels[rel];
+    const matches = Object.keys(groups).map((k) => groups[k]).filter((g) => {
+      if (!g || !g.editor || typeof g.editor.getModel !== 'function') return false;
+      try { return g.editor.getModel() === model; } catch (e) { return false; }
+    });
+    if (!matches.length) return null;
+    const visible = matches.find((g) => g.id !== gid && !(g.md && g.mdActive) && g.view === 'editor');
+    const pick = visible || matches.find((g) => g.id === gid) || matches[0];
+    return (pick && pick.editor) || null;
+  }
+  function ideMdPreviewElementForLine(body, line) {
+    if (!body) return null;
+    const els = Array.from(body.querySelectorAll('[data-src-line]'));
+    if (!els.length) return null;
+    let best = null, bestLine = 0;
+    els.forEach((el) => {
+      const l = parseInt(el.getAttribute('data-src-line') || '', 10) || 0;
+      if (l && l <= line && l >= bestLine) { best = el; bestLine = l; }
+    });
+    return best || els[0];
+  }
+  function ideMdPreviewTopElement(body) {
+    if (!body) return null;
+    const els = Array.from(body.querySelectorAll('[data-src-line]'));
+    if (!els.length) return null;
+    const base = body.getBoundingClientRect().top + 24;
+    let best = els[0];
+    for (const el of els) {
+      if (el.getBoundingClientRect().top <= base) best = el; else break;
+    }
+    return best;
+  }
+  function ideMdDrawMarker(gid, line) {
+    const g = ideGroup(gid);
+    const box = mdBoxEl(gid);
+    const body = mdPart(gid, 'body');
+    if (!box || !body) return;
+    let marker = box.querySelector('.ide-md-line-marker');
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.className = 'ide-md-line-marker';
+      marker.setAttribute('aria-hidden', 'true');
+      box.appendChild(marker);
+    }
+    const el = line ? ideMdPreviewElementForLine(body, line) : null;
+    if (!el) { marker.classList.remove('on'); return; }
+    const br = body.getBoundingClientRect(), er = el.getBoundingClientRect(), xr = box.getBoundingClientRect();
+    const top = er.top - xr.top;
+    if (top < 0 || top > body.clientHeight) { marker.classList.remove('on'); return; }
+    marker.style.top = Math.round(top) + 'px';
+    marker.style.height = Math.max(16, Math.min(er.height || 24, 56)) + 'px';
+    marker.classList.add('on');
+  }
+  function ideMdCursorChanged(gid) {
+    const sg = ideGroup(gid);
+    const rel = sg && sg.open;
+    if (!rel || !sg.editor || typeof sg.editor.getPosition !== 'function') return;
+    const pos = sg.editor.getPosition();
+    const line = pos && pos.lineNumber ? pos.lineNumber : 0;
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : {};
+    Object.keys(groups).forEach((k) => {
+      const pg = groups[k];
+      if (pg && pg.md && pg.mdActive && pg.mdRel === rel) ideMdDrawMarker(k, line);
+    });
+  }
+  function ideMdSyncFromEditor(srcGid) {
+    const sg = ideGroup(srcGid);
+    const rel = sg && sg.open;
+    if (!rel || !sg.editor || typeof sg.editor.getVisibleRanges !== 'function') return;
+    let line = 0;
+    try {
+      const rs = sg.editor.getVisibleRanges();
+      if (rs && rs.length && rs[0].startLineNumber) line = rs[0].startLineNumber;
+    } catch (e) { /* 忽略 */ }
+    if (!line) return;
+    const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : {};
+    Object.keys(groups).forEach((k) => {
+      const pg = groups[k];
+      if (!pg || !pg.md || !pg.mdActive || pg.mdRel !== rel) return;
+      if (pg.mdSyncLock && Date.now() < pg.mdSyncLock) return;
+      const body = mdPart(k, 'body');
+      const el = ideMdPreviewElementForLine(body, line);
+      if (!el) return;
+      const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      pg.mdSyncLock = Date.now() + 90;
+      body.scrollTop = Math.max(0, top);
+    });
+  }
+  function ideMdSyncFromPreview(gid) {
+    const g = ideGroup(gid);
+    if (!g || !g.md || !g.mdActive || !g.mdRel) return;
+    const body = mdPart(gid, 'body');
+    const ed = ideMdSourceEditor(gid, g.mdRel);
+    if (!body || !ed) return;
+    if (g.mdSyncLock && Date.now() < g.mdSyncLock) return;
+    const el = ideMdPreviewTopElement(body);
+    const line = el ? (parseInt(el.getAttribute('data-src-line') || '', 10) || 0) : 0;
+    if (!line) return;
+    g.mdSyncLock = Date.now() + 90;
+    try {
+      const top = (typeof ed.getTopForLineNumber === 'function') ? ed.getTopForLineNumber(line) : -1;
+      if (top >= 0 && typeof ed.setScrollTop === 'function') ed.setScrollTop(top);
+      else if (top >= 0 && typeof ed.setScrollPosition === 'function') ed.setScrollPosition({ scrollTop: top });
+      else if (typeof ed.revealLineNearTop === 'function') ed.revealLineNearTop(line);
+    } catch (e) { /* 忽略 */ }
+    const pos = (typeof ed.getPosition === 'function') ? ed.getPosition() : null;
+    if (pos && pos.lineNumber) ideMdDrawMarker(gid, pos.lineNumber);
+  }
   const mdBoundGroups = {};
   function ideMdBindGroup(gid) {
     const id = mdGid(gid);
@@ -1822,6 +1993,28 @@
       e.preventDefault();
       el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
+    body.addEventListener('dblclick', (e) => {
+      const target = e.target && e.target.closest ? e.target.closest('[data-src-line]') : null;
+      if (!target) return;
+      const line = parseInt(target.getAttribute('data-src-line') || '', 10) || 0;
+      const g = ideGroup(id);
+      if (!line || !g) return;
+      const rel = g.mdRel || g.open;
+      ideMdReturnToSource(g.id);
+      const ed = ideMdSourceEditor(g.id, rel);
+      if (ed) {
+        try {
+          if (typeof ed.revealLineInCenter === 'function') ed.revealLineInCenter(line);
+          if (typeof ed.setPosition === 'function') ed.setPosition({ lineNumber: line, column: 1 });
+          if (typeof ed.focus === 'function') ed.focus();
+        } catch (err) { /* 忽略 */ }
+      }
+    });
+    body.addEventListener('scroll', () => {
+      const g = ideGroup(id);
+      if (!g || !g.md || !g.mdActive) return;
+      ideMdSyncFromPreview(id);
+    }, { passive: true });
   }
   /** 共享渲染入口（预览与导出共用，避免两套 Markdown 渲染路径）。 */
   function mdRenderBody(body, text, rel) {
@@ -1833,6 +2026,7 @@
     html = String(html == null ? '' : html);
     body.innerHTML = html || '<div class="ide-empty">（空文档）</div>';
     ideMdDecorate(body, rel);
+    ideMdAnnotateLines(body, text);
     if (window.enhanceRichMedia) {
       try { window.enhanceRichMedia(body); } catch (e) { /* 单个富媒体失败不影响正文 */ }
     }
@@ -1921,7 +2115,11 @@
     g.mdEditMode = false;
     g.activeItem = g.open || g.mdRel || '';
     ideMdBindGroup(g.id);
-    void mdRender(g.id, { show: true });
+    void mdRender(g.id, { show: true }).then(() => {
+      const ed = ideMdSourceEditor(g.id, g.mdRel);
+      const pos = ed && typeof ed.getPosition === 'function' ? ed.getPosition() : null;
+      if (pos && pos.lineNumber) ideMdDrawMarker(g.id, pos.lineNumber);
+    });
     renderIdeTabs();
     ideMdSyncBtn(g.open || state.ideOpen);
     mdSyncDirty(g.mdRel);
@@ -2228,6 +2426,7 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     const body = mdPart(mdGid(), 'body');
     if (!body) return '';
     const clone = body.cloneNode(true);
+    clone.querySelectorAll('[data-src-line]').forEach((el) => el.removeAttribute('data-src-line'));
     const sid = state.sessions.current || '';
     if (window.hljs) {
       clone.querySelectorAll('code.hljs[data-hl="pending"]').forEach((el) => {
@@ -2833,6 +3032,9 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     ideMdOpenToSide,
     ideMdTitleAction,
     ideMdSyncActionBtn,
+    ideMdSyncFromEditor,
+    ideMdSyncFromPreview,
+    ideMdCursorChanged,
     ideMdSchedule,
     ideMdRender,
     ideMdExportPdf,

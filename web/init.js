@@ -417,7 +417,7 @@ function bindIdePanelUI() {
       if (isImeComposing(e)) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); idePaletteMove(1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); idePaletteMove(-1); }
-      else if (e.key === 'Enter') { e.preventDefault(); idePaletteRun(); }
+      else if (e.key === 'Enter') { e.preventDefault(); idePaletteRun(undefined, { side: !!(e.ctrlKey || e.metaKey) }); }
       else if (e.key === 'Escape') { e.preventDefault(); idePaletteClose(); }
     });
     $('#ide-cmd').addEventListener('mousedown', (e) => { if (e.target && e.target.id === 'ide-cmd') idePaletteClose(); });
@@ -831,7 +831,9 @@ async function init() {
     else if (hit.id === 'ide.prevProblem') ideProblemJump(-1);
     else if (hit.id === 'ide.zen') ideZenToggle();
     else if (hit.id === 'ide.split') ideSplitToggle();
-    else if (hit.id.indexOf('ide.debug') === 0 && typeof ideDebugShortcut === 'function') ideDebugShortcut(hit.id);
+    else if (/^ide\.group[1-4]$/.test(hit.id)) {
+      if (typeof ideFocusGroupByIndex === 'function') ideFocusGroupByIndex(Number(hit.id.slice(-1)) - 1);
+    } else if (hit.id.indexOf('ide.debug') === 0 && typeof ideDebugShortcut === 'function') ideDebugShortcut(hit.id);
   });
   // 对话内查找（Ctrl+F）；设置面板打开时不接管
   document.addEventListener('keydown', (e) => {
