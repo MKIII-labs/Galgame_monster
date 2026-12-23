@@ -41,7 +41,7 @@ function ideGroupSelsFor(gid) {
 }
 function ideMakeGroupState(id, sels) {
   return {
-    id: id, tabs: [], open: '', activeItem: '', preview: '', editor: null,
+    id: id, tabs: [], pinned: [], open: '', activeItem: '', preview: '', editor: null,
     view: 'editor', md: false, mdActive: false, mdRel: '', mdEditMode: false, debugDecorations: [], loadingRel: '', viewStates: {},
     locked: false, reviewBarEl: null,
     tabsSel: sels.tabs, crumbsSel: sels.crumbs, wrapSel: sels.wrap, hostSel: sels.host,
@@ -1567,9 +1567,42 @@ function ideMonacoKeybinding(spec) {
   });
   return n;
 }
+function ideMonacoChordBinding(m, spec) {
+  const seq = String(spec || '').trim().split(/\s+/).filter(Boolean);
+  if (!seq.length) return null;
+  if (seq.length === 1) return ideMonacoKeybinding(seq[0]);
+  if (seq.length !== 2) return null;
+  const a = ideMonacoKeybinding(seq[0]);
+  const b = ideMonacoKeybinding(seq[1]);
+  if (a == null || b == null) return null;
+  const km = m && m.KeyMod;
+  if (!km || typeof km.chord !== 'function') return null;
+  return km.chord(a, b);
+}
+let _ideChordCmdM = null;
+function ideEnsureChordCommands(m) {
+  if (!m || !m.editor || typeof m.editor.addCommand !== 'function') return;
+  if (_ideChordCmdM === m) return;
+  _ideChordCmdM = m;
+  HK_DEFS.forEach((d) => {
+    if (!d || d.scope !== 'ide' || d.dyn || d.hold || d.displayOnly) return;
+    if (!(d.keys || []).some((k) => typeof hkChordParts === 'function' && hkChordParts(k))) return;
+    try {
+      m.editor.addCommand({
+        id: 'gm.chord.' + d.id,
+        run: () => {
+          if (typeof hkRunChordHit === 'function') { hkRunChordHit({ id: d.id }); return; }
+          if (d.id === 'ide.mdPreviewSide' && typeof ideMdOpenToSide === 'function') void ideMdOpenToSide();
+        },
+      });
+    } catch (e) { /* 忽略 */ }
+  });
+}
 function ideApplyEditorKeybindings() {
   const m = state.ideMonaco;
-  if (!m || !m.editor || typeof m.editor.addKeybindingRules !== 'function') return;
+  if (!m || !m.editor) return;
+  ideEnsureChordCommands(m);
+  if (typeof m.editor.addKeybindingRules !== 'function') return;
   if (_editorKb && typeof _editorKb.dispose === 'function') {
     try { _editorKb.dispose(); } catch (e) { /* 忽略 */ }     // 撤掉上一次的动态绑定
   }
@@ -1587,6 +1620,20 @@ function ideApplyEditorKeybindings() {
       const n2 = ideMonacoKeybinding(ov[d.id]);
       if (n2 != null) rules.push({ keybinding: n2, command: d.mono, when: 'editorTextFocus' });
     }
+  });
+  // 编辑器焦点下的 IDE chord（如 Ctrl+K V）：注册为 Monaco 规则执行，
+  // 全局捕获在输入框 / 编辑器内让路，不再吞掉 Monaco 自带的 Ctrl+K 快捷键。
+  const seenChord = new Set();
+  HK_DEFS.forEach((d) => {
+    if (!d || d.scope !== 'ide' || d.dyn || d.hold || d.displayOnly) return;
+    if (!(d.keys || []).some((k) => typeof hkChordParts === 'function' && hkChordParts(k))) return;
+    const keys = (typeof hkKeysOf === 'function') ? hkKeysOf(d.id) : (d.keys || []).slice();
+    keys.forEach((spec) => {
+      const kb = ideMonacoChordBinding(m, spec);
+      if (kb == null || seenChord.has(kb)) return;
+      seenChord.add(kb);
+      rules.push({ keybinding: kb, command: 'gm.chord.' + d.id, when: 'editorTextFocus' });
+    });
   });
   if (!rules.length) return;
   try { _editorKb = m.editor.addKeybindingRules(rules); }
@@ -1609,6 +1656,7 @@ function resetIdeForSession() {
   Object.keys(groups).forEach((k) => {
     const g = groups[k];
     g.tabs = [];
+    g.pinned = [];
     g.open = '';
     g.activeItem = '';
     g.preview = '';

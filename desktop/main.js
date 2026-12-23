@@ -325,16 +325,54 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-/** 只放行本应用真正用到的权限：麦克风（语音输入）、通知、剪贴板 */
+/** 权限白名单：只放行本应用真正用到的权限（麦克风 / 通知 / 剪贴板），并校验请求来源。 */
+function isTrustedAppOrigin(origin) {
+  try {
+    const u = new URL(String(origin || ''));
+    if (u.protocol === 'https:') return true;
+    if (u.protocol === 'http:') return u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+  } catch (e) { /* 非法来源 */ }
+  return false;
+}
+function installPermissionHandlers(ses, allow, opts) {
+  if (!ses) return;
+  const originAllowed = (wc, origin) => {
+    let org = String(origin || '');
+    if (!org) {
+      try { org = String((wc && wc.getURL && wc.getURL()) || ''); } catch (e) { org = ''; }
+    }
+    if (opts && opts.trustedOnly && !isTrustedAppOrigin(org)) return false;
+    if (opts && opts.originFilter && !opts.originFilter(org)) return false;
+    return true;
+  };
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const org = (details && (details.requestingUrl || details.securityOrigin)) || '';
+    cb(allow.has(permission) && originAllowed(wc, org));
+  });
+  ses.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+    return allow.has(permission) && originAllowed(wc, requestingOrigin);
+  });
+}
 function setupPermissions() {
+  // 主应用（defaultSession）：麦克风（语音输入）、通知、剪贴板；仅限本机 / https 来源
   const ALLOW = new Set(['media', 'notifications', 'clipboard-read',
                          'clipboard-sanitized-write', 'fullscreen']);
-  const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOW.has(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => ALLOW.has(permission));
+  const appSes = session.defaultSession;
+  installPermissionHandlers(appSes, ALLOW, { trustedOnly: true });
+  // 内置浏览器独立分区（persist:gm-browser）：外部站点默认拒绝敏感权限，只保留全屏
+  try {
+    const browserSes = session.fromPartition('persist:gm-browser');
+    const BROWSER_ALLOW = new Set(['fullscreen']);
+    installPermissionHandlers(browserSes, BROWSER_ALLOW, {
+      trustedOnly: false,
+      originFilter: (org) => {
+        try { const u = new URL(org); return u.protocol === 'https:' || u.protocol === 'http:'; } catch (e) { return false; }
+      },
+    });
+  } catch (e) { /* 分区尚未创建时，首次使用会自动创建；此处失败不阻塞启动 */ }
 
   // 导出文件（.md / .json / .png）时弹保存框，和浏览器里的体验一致
-  ses.on('will-download', (_e, item) => {
+  appSes.on('will-download', (_e, item) => {
     try {
       item.setSaveDialogOptions({
         title: '保存文件',

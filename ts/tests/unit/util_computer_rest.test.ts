@@ -356,6 +356,13 @@ test("index：审批预判放行已授权站点并返回 host", async () => {
     .toEqual(["allow", "", ""]);
   expect(index.judge("computer_tabs", { action: "list" }))
     .toEqual(["allow", "", ""]);
+  // computer_tabs(action=new) 也必须走 URL 策略，不能绕过 computer_open 的禁区 / file:// 限制
+  expect(index.judge("computer_tabs", { action: "new", url: "https://example.com/tab" }))
+    .toEqual(["allow", "", "example.com"]);
+  expect(index.judge("computer_tabs", { action: "new", url: "file:///D:/secret.html" })[0])
+    .toBe("deny");
+  expect(index.judge("computer_tabs", { action: "new", url: "javascript:alert(1)" })[0])
+    .toBe("deny");
   expect(await index.resize({})).toContain("需要 width");
 });
 

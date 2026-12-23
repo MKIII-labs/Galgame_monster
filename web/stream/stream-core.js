@@ -1946,6 +1946,13 @@ async function streamChat(extra, resume, attach, opts) {
         row._secs = answers.length ? answers : liveNodes;
         row._content = row._secs[row._secs.length - 1] || c;
         c = row._content;
+        // 原地收尾同样要补历史路径里的答案增强：目录 / 前导隐藏（否则首屏与刷新后不一致）
+        if (typeof enhanceToc === 'function') {
+          (row._secs || []).forEach((n) => { if (n && n.classList && n.classList.contains('content')) { try { enhanceToc(n); } catch (e) { /* 忽略 */ } } });
+        }
+        if (typeof demoteAnswerPreamble === 'function' && row._content) {
+          try { demoteAnswerPreamble(row._content); } catch (e) { /* 忽略 */ }
+        }
         row._raw = shown;
         row._tools = Array.isArray(doneTools) ? doneTools : (row._tools || []);
         row._flows = liveFlows;
@@ -2107,6 +2114,10 @@ async function streamChat(extra, resume, attach, opts) {
       if (sourcesBox && typeof decorateCitations === 'function') {
         (row._secs || []).forEach((n) => {
           if (n.classList && n.classList.contains('content')) decorateCitations(n, sourcesBox);
+        });
+        // 过程旁白（proc-note）可能不在 row._secs 里，引用也要装饰
+        row._wrap.querySelectorAll('.content.proc-text').forEach((n) => {
+          try { decorateCitations(n, sourcesBox); } catch (e) { /* 忽略 */ }
         });
       }
       idx = (!bg && mine && Array.isArray(mine.messages))

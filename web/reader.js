@@ -28,6 +28,7 @@
   var instRoot = null;       // 当前实例的 .rd-root（懒创建）
   var barEl = null;          // 当前实例的 .rd-bar（可能被 ideSyncSurface 搬进 tabsbar）
   var hooks = {};
+  var OPEN_SEQ = 0;          // open() 请求序号：快速切换 / OCR 重开 / 关闭时丢弃过期响应
 
   function pageSize(n) { return RDR.pageSize(n, RD); }
   function applyPrefs() { if (instRoot) RDR.applyPrefs(instRoot, RD); }
@@ -1850,7 +1851,8 @@
     if (!root || root.classList.contains('hidden')) return;
     // 阅读器停靠在 IDE 编辑区后，左侧对话栏 / 笔记 / 活动栏都还能操作；
     // 只有焦点在阅读器里（或沉浸全屏）时才接管方向键、空格等快捷键。
-    var inside = root.contains(e.target) || root.contains(document.activeElement);
+    var inside = root.contains(e.target) || root.contains(document.activeElement)
+      || (barEl && (barEl.contains(e.target) || barEl.contains(document.activeElement)));
     if (!inside && !root.classList.contains('rd-fullscreen')) return;
     if (e.key === 'Escape') {
       var ask = document.querySelector('.askkit');
@@ -2019,11 +2021,10 @@
 
   function refreshTransBtns() {
     var busy = !!RD.streaming;
-    Array.prototype.forEach.call(document.querySelectorAll('#rd-root [data-act="page"], #rd-root [data-act="all"]'),
-      function (b) {
-        // 不要用 disabled：翻译期间按钮变灰会让人以为界面卡死。保持可点，只显示转圈。
-        b.classList.toggle('busy', busy);
-      });
+    rdQA('[data-act="page"], [data-act="all"]', instRoot).forEach(function (b) {
+      // 不要用 disabled：翻译期间按钮变灰会让人以为界面卡死。保持可点，只显示转圈。
+      b.classList.toggle('busy', busy);
+    });
   }
 
   /* ------------------------------------------------------------ 打开 / 关闭 */
@@ -2055,6 +2056,9 @@
 
   async function open(rel, opts) {
     opts = opts || {};
+    var seq = ++OPEN_SEQ;
+    if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } RD.pdf = null; }
+    if (RD.stream) { try { RD.stream.abort(); } catch (e) { /* 忽略 */ } RD.stream = null; }
     var root = ensureRoot();
     mountReaderHost(root, root.classList.contains('rd-fullscreen'));
     root.classList.remove('hidden');
@@ -2101,6 +2105,7 @@
     var findBox = $('.rd-find', root);
     if (findBox) findBox.classList.add('hidden');
     FIND.q = ''; FIND.items = []; FIND.idx = -1; FIND.total = 0;
+    FIND.seq = (FIND.seq || 0) + 1;     // 作废旧文档的在途全文查找
     var thBox = $('.rd-thumbs', root);
     if (thBox) thBox.classList.add('hidden');
     var thInner = $('.rd-thumbs-inner', root);
@@ -2120,6 +2125,7 @@
         session_id: sessionId(), path: rel, lang: 'zh',
         force: !!(opts.force || opts.ocr), ocr: !!opts.ocr,
       });
+      if (seq !== OPEN_SEQ) return;
       if (!r || !r.ok) throw new Error((r && r.error) || '打不开这个文档');
       RD.doc = r;
       RD.fileType = r.file_type || 'pdf';
@@ -2132,7 +2138,8 @@
       root.classList.toggle('rd-docmode', RD.fileType !== 'pdf');
       rdQ('.rd-name', root).textContent = r.name;    // 页数在页码徽标里，标题不再重复
       if (RD.fileType === 'pdf') {
-        await loadPdf();
+        var pdfOk = await loadPdf(seq);
+        if (!pdfOk || seq !== OPEN_SEQ) return;
         buildPages();
         buildTransPages();
       }
@@ -2151,6 +2158,7 @@
         ensureFlow();
       }
     } catch (e) {
+      if (seq !== OPEN_SEQ) return;
       $('.rd-loading', root).classList.add('hidden');
       // 失败不要直接收起阅读器：保留外壳，给出原因和重试入口
       var body = root.querySelector('.rd-body');
@@ -2168,22 +2176,34 @@
     }
   }
 
-  async function loadPdf() {
+  async function loadPdf(seq) {
+    if (seq != null && seq !== OPEN_SEQ) return false;
     if (!RD.pdfjs) {
       RD.pdfjs = await import('/static/vendor/pdfjs/pdf.min.mjs');
       RD.pdfjs.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.mjs';
+      if (seq != null && seq !== OPEN_SEQ) return false;
     }
     var res = await fetch('/api/reader/file', {
       method: 'POST', headers: rdAuthHeaders(),
       body: JSON.stringify({ session_id: sessionId(), path: RD.rel }),
     });
+    if (seq != null && seq !== OPEN_SEQ) return false;
     if (!res.ok) throw new Error('读取 PDF 失败（HTTP ' + res.status + '）');
     var buf = await res.arrayBuffer();
-    RD.pdf = await RD.pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    if (seq != null && seq !== OPEN_SEQ) return false;
+    var pdf = await RD.pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    if (seq != null && seq !== OPEN_SEQ) {
+      try { pdf.destroy(); } catch (e) { /* 忽略 */ }
+      return false;
+    }
+    if (RD.pdf) { try { RD.pdf.destroy(); } catch (e) { /* 忽略 */ } }
+    RD.pdf = pdf;
+    return true;
   }
 
   function close() {
     var root = instRoot;
+    OPEN_SEQ += 1;             // 关闭阅读器时作废在途 open()
     if (!root || root.classList.contains('hidden')) return;
     if (immersiveOn()) {
       // Esc 关闭阅读器时也要退出系统全屏，否则窗口会停在无标题栏状态

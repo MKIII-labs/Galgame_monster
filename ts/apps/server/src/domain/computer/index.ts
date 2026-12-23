@@ -319,7 +319,7 @@ export async function resize(args: unknown = null): Promise<string> {
   }
 }
 /** 标签页管理（list / new / select / close）。 */
-async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
+async function tabsOp(action: unknown, args: unknown = null, sandbox: string | null = null,): Promise<string> {
   const a = isDict(args) ? args : {};
   const op = String(action || "list").toLowerCase();
   try {
@@ -330,7 +330,16 @@ async function tabsOp(action: unknown, args: unknown = null): Promise<string> {
         + ` · ${t.url} · id=${t.id}`).join("\n");
     }
     if (op === "new") {
-      const t = await browser.tabNew(String(a["url"] ?? ""));
+      const url = String(a["url"] ?? "").trim();
+      // 新建标签同样走 URL 策略（computer_open 之外的第二入口，此前会绕过策略与审批）
+      const skip = Boolean(cfg()["computer_browser_unrestricted"]);
+      const [decision, why] = policy.check(url, sandbox, skip);
+      if (decision === "deny") return "❌ " + why;
+      if (decision === "ask") {
+        return `❌ 站点未授权：${why}。\n请调用 computer_open 让我先确认。`;
+      }
+      const t = await browser.tabNew(url);
+      trace.add("computer_tabs", { action: "new", url }, "ok", "", t.url);
       return `已新建标签页：${t.title || "(无标题)"} · ${t.url}`;
     }
     if (op === "select") {
@@ -361,7 +370,7 @@ export async function dispatch(name: string, args: unknown = null, sandbox: stri
     if (name === "computer_read") return await read(a["kind"] ?? "console", a["ref"]);
     if (name === "computer_shot") return await shot(sandbox);
     if (name === "computer_resize") return await resize(a);
-    if (name === "computer_tabs") return await tabsOp(a["action"], a);
+    if (name === "computer_tabs") return await tabsOp(a["action"], a, sandbox);
   } catch (e) {
     return `❌ Computer Use 出错：${e instanceof Error ? e.message : String(e)}`;
   }
@@ -382,7 +391,14 @@ export function judge(name: string, args: unknown = null, sandbox: unknown = nul
     return [decision, why, ""];
   }
   if (!enabled()) return ["deny", "Computer Use 未开启", ""];
-  if (name === "computer_resize" || name === "computer_tabs") return ["allow", "", ""];
+  if (name === "computer_resize") return ["allow", "", ""];
+  if (name === "computer_tabs") {
+    if (String(a["action"] ?? "list").toLowerCase() !== "new") return ["allow", "", ""];
+    const url = String(a["url"] ?? "").trim();
+    const skip = Boolean(unrestricted) || Boolean(cfg()["computer_browser_unrestricted"]);
+    const [decision, why] = policy.check(url, sandbox, skip);
+    return [decision, why, policy.hostOf(url)];
+  }
   if (name === "computer_open") {
     const url = String(a["url"] ?? "").trim();
     const skip = Boolean(unrestricted) || Boolean(cfg()["computer_browser_unrestricted"]);

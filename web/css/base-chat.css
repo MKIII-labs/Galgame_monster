@@ -618,6 +618,15 @@ html[data-theme="dark"][data-contrast="high"] .process-fold { --proc-ink-2: #e7e
 .content.proc-text.proc-note.open .proc-note-caret { transform: rotate(90deg); }
 .content.proc-text.proc-note .proc-note-body { display: none; padding: 4px 6px 2px; border-top: 1px dashed var(--border-subtle, var(--border)); color: var(--text-dim); }
 .content.proc-text.proc-note.open .proc-note-body { display: block; }
+.content.proc-text.proc-note .proc-ts { flex: none; margin-left: auto; color: var(--text-mute); font-size: 11.5px; line-height: 1.6; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.content.proc-text.proc-note .proc-note-body p { margin: 4px 0; font-size: var(--fs-xs); line-height: 1.55; }
+.content.proc-text.proc-note .proc-note-body h1,
+.content.proc-text.proc-note .proc-note-body h2,
+.content.proc-text.proc-note .proc-note-body h3,
+.content.proc-text.proc-note .proc-note-body h4,
+.content.proc-text.proc-note .proc-note-body h5,
+.content.proc-text.proc-note .proc-note-body h6 { margin: 6px 0 4px; font-size: var(--fs-sm); line-height: 1.4; }
+.content.proc-text.proc-note .proc-note-body pre { margin: 4px 0; }
 /* 步骤结论：每个步骤最后一段旁白；强调栏放在时间线内侧，避免打断轨道 */
 .process-fold .proc-text.is-conclusion {
   padding: 8px 11px 8px 38px;

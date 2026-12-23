@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import {
-  acquireBackupLock, backupName, buildBackupToFile, createLocalBackup, inspectBackup, localBackupDir, preflightJobStatus,
+  acquireBackupLock, buildBackupToFile, createLocalBackup, inspectBackup, localBackupDir, preflightJobStatus,
   releaseBackupLock, restoreBackup, startPreflightJob,
 } from "../domain/backup.ts";
 import {
@@ -131,7 +131,7 @@ route("/api/backup/open-dir")(async (h) => {
   }
   return jsonResponse({ ok: true, path: dir }, 200, h.req);
 });
-route("/api/backup/export")(async () => {
+route("/api/backup/export")(async (h) => {
   const path = tmpPath();
   try {
     // 流式打包到临时文件，再按块发给前端：大备份不再全量进内存
@@ -168,14 +168,9 @@ route("/api/backup/export")(async () => {
     });
   } catch (err) {
     drop(path);
-    console.log(`[备份] 导出失败：${(err as Error).message}`);
-    return new Response(new Uint8Array(0), {
-      status: 200, headers: {
-        "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="${backupName()}"`,
-        ...SECURITY_HEADERS,
-      },
-    });
+    const msg = (err as Error).message || String(err);
+    console.log(`[备份] 导出失败：${msg}`);
+    return jsonResponse({ ok: false, error: `备份导出失败：${msg}` }, 500, h.req);
   }
 });
 route("/api/backup/preflight")(async (h) => {

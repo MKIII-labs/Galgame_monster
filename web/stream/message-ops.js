@@ -437,13 +437,29 @@ function toggleRawView(row) {
   // 一条消息可能有多段正文 + 提问卡：源码视图只留第一段显示全文，其余先藏起来
   const secs = (row._secs && row._secs.length > 1) ? row._secs : null;
   const asks = (secs && row._asks) || [];
+  const detachChildren = (el) => {
+    if (!el._rawHold) {
+      const hold = document.createDocumentFragment();
+      while (el.firstChild) hold.appendChild(el.firstChild);
+      el._rawHold = hold;
+    }
+  };
+  const restoreChildren = (el) => {
+    el.innerHTML = '';
+    if (el._rawHold) {
+      el.appendChild(el._rawHold);
+      el._rawHold = null;
+    }
+  };
   if (row._rawMode) {
     if (secs) {
       secs.forEach((s, i) => {
-        s._rawSaved = s.innerHTML;
+        detachChildren(s);
         s.style.display = i === 0 ? '' : 'none';
       });
       asks.forEach((a) => { a.style.display = 'none'; });
+    } else {
+      detachChildren(row._content);
     }
     const box = secs ? secs[0] : row._content;
     box.innerHTML = '';
@@ -460,15 +476,20 @@ function toggleRawView(row) {
   } else if (secs) {
     secs.forEach((s) => {
       s.style.display = '';
-      if (s._rawSaved != null) { s.innerHTML = s._rawSaved; s._rawSaved = null; }
+      restoreChildren(s);
     });
     asks.forEach((a) => { a.style.display = ''; });
     if (window.enhanceRichMedia) window.enhanceRichMedia(row._content);
   } else {
-    row._content.innerHTML = safeRenderMarkdown(row._raw);
+    const c = row._content;
+    if (c._rawHold) {
+      restoreChildren(c);
+    } else {
+      c.innerHTML = safeRenderMarkdown(row._raw);
+    }
     const trace = row.querySelector('.search-trace');
-    if (trace && typeof decorateCitations === 'function') decorateCitations(row._content, trace);
-    if (window.enhanceRichMedia) window.enhanceRichMedia(row._content);
+    if (trace && typeof decorateCitations === 'function') decorateCitations(c, trace);
+    if (window.enhanceRichMedia) window.enhanceRichMedia(c);
   }
   if (row._selBtn) {
     const label = row._rawMode ? '显示渲染' : '选择文本';

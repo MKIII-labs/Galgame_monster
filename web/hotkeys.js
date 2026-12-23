@@ -184,10 +184,34 @@ function hkHit(e, scopes) {
    在 capture 阶段统一拦截，避免 Ctrl+K 被浏览器 / Monaco / 页面其它快捷键先吃掉。 */
 let _hkChord = '';
 let _hkChordTimer = 0;
+let _hkChordHudOn = false;
 const HK_CHORD_TIMEOUT = 1200;
+function hkChordHud(prefix) {
+  if (prefix) {
+    _hkChordHudOn = true;
+    const bar = document.querySelector('.ide-status');
+    if (bar && bar.classList.contains('hidden')) { bar.classList.remove('hidden'); bar._hkChordReveal = true; }
+    if (typeof ideFlashStatus === 'function') { try { ideFlashStatus(hkLabel(prefix) + ' …'); } catch (e) { /* 忽略 */ } }
+    return;
+  }
+  if (!_hkChordHudOn) return;          // 不是我们的提示，不要误清「已保存」等其它闪烁
+  _hkChordHudOn = false;
+  const bar = document.querySelector('.ide-status');
+  const reveal = !!(bar && bar._hkChordReveal);
+  if (bar && bar._hkChordReveal) delete bar._hkChordReveal;
+  const el = document.getElementById('ide-status-enc');
+  if (el && el.classList.contains('ide-status-flash')) {
+    el.classList.remove('ide-status-flash');
+    if (typeof ideUpdateStatus === 'function') { try { ideUpdateStatus(); } catch (e) { /* 忽略 */ } }
+  } else if (reveal && typeof ideUpdateStatus === 'function') {
+    try { ideUpdateStatus(); } catch (e) { /* 忽略 */ }
+  }
+}
 function hkClearChord() {
+  const had = !!_hkChord;
   if (_hkChordTimer) { clearTimeout(_hkChordTimer); _hkChordTimer = 0; }
   _hkChord = '';
+  if (had) hkChordHud('');
 }
 function hkRunChordHit(hit) {
   if (!hit) return;
@@ -199,7 +223,7 @@ function hkRunChordHit(hit) {
       return;
     }
   }
-  if (hit.id === 'ide.mdPreviewSide' && typeof ideMdOpenToSide === 'function') void ideMdOpenToSide();
+  if (hit.id === 'ide.mdPreviewSide' && typeof ideMdOpenToSide === 'function') void ideMdOpenToSide({ keepFocus: true, preferSource: true });
   else if (hit.id === 'ide.keybindings') {
     if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'keys' });
     else if (typeof openModal === 'function') openModal({ tab: 'keys' });
@@ -210,6 +234,13 @@ function hkChordKeydown(e) {
   const modal = document.querySelector('.modal:not(.hidden), #modal:not(.hidden)');
   if (modal) { hkClearChord(); return false; }
   if (HK_MOD_KEYS.indexOf(e.code) >= 0) return false;
+  // 输入框 / 编辑器 / 终端里不接管 Ctrl+K：Monaco 自带一组 Ctrl+K chord（注释、折叠、格式化等），
+  // 原生输入框与终端也有自己的语义；编辑器焦点下的 IDE chord 由 Monaco keybinding 规则触发。
+  if ((typeof isTypingTarget === 'function' && isTypingTarget(e.target))
+      || (typeof ideEditorFocused === 'function' && ideEditorFocused())) {
+    hkClearChord();
+    return false;
+  }
   const spec = hkKeyOf(e);
   if (!spec) return false;
   const ov = hkOverrides();
@@ -227,6 +258,7 @@ function hkChordKeydown(e) {
     _hkChord = spec;
     if (_hkChordTimer) clearTimeout(_hkChordTimer);
     _hkChordTimer = setTimeout(hkClearChord, HK_CHORD_TIMEOUT);
+    hkChordHud(spec);
     e.preventDefault();
     e.stopImmediatePropagation();
     return true;
@@ -274,7 +306,9 @@ function hkRecordStart(id, btn) {
   if (!d || d.fixed) return;
   _hkRecording = id;
   const old = btn.textContent;
-  btn.textContent = '按下新键…';
+  const chordDef = (d.keys || []).some((k) => hkChordParts(k));
+  let first = '';
+  btn.textContent = chordDef ? '按下第一段…' : '按下新键…';
   btn.classList.add('rec');
   const done = (tip) => {
     document.removeEventListener('keydown', onKey, true);
@@ -289,22 +323,32 @@ function hkRecordStart(id, btn) {
     if (e.key === 'Escape') { done(''); return; }
     if (HK_MOD_KEYS.indexOf(e.code) >= 0) return;        // 只按修饰键不算
     const spec = hkKeyOf(e);
-    const bad = hkSpecProblem(d.scope, spec);
-    if (bad) { done(bad); return; }
+    if (chordDef && !first) {
+      const bad1 = hkSpecProblem(d.scope, spec);
+      if (bad1) { done(bad1); return; }
+      first = spec;
+      btn.textContent = '再按第二段…';
+      return;
+    }
+    const finalSpec = first ? (first + ' ' + spec) : spec;
+    if (!first) {
+      const bad = hkSpecProblem(d.scope, finalSpec);
+      if (bad) { done(bad); return; }
+    }
     // 同作用域重键 → 拒绝（同作用域里两个动作抢一个键必然自相矛盾）
-    const dup = hkFindDup(HK_DEFS, hkOverrides(), id, spec);
-    if (dup) { done('「' + hkLabel(spec) + '」已被「' + dup.name + '」占用，请换一个'); return; }
+    const dup = hkFindDup(HK_DEFS, hkOverrides(), id, finalSpec);
+    if (dup) { done('「' + hkLabel(finalSpec) + '」已被「' + dup.name + '」占用，请换一个'); return; }
     // 跨作用域重键 → 允许（互不干扰的作用域本来就靠「焦点 + 谁先响应」分流），
     // 但要说清楚：按「用户自定义优先」规则，改过的这条会压过对方的默认键。
-    const cross = hkFindCross(HK_DEFS, hkOverrides(), id, spec);
+    const cross = hkFindCross(HK_DEFS, hkOverrides(), id, finalSpec);
     const o = Object.assign({}, hkOverrides());
-    o[id] = spec;
+    o[id] = finalSpec;
     hkSaveOverrides(o);
     done('');
     hkRenderAll();
-    toast('「' + d.name + '」已改为 ' + hkLabel(spec));
+    toast('「' + d.name + '」已改为 ' + hkLabel(finalSpec));
     if (cross.length) {
-      toast('注意：' + hkLabel(spec) + ' 原本是「' + cross[0].name + '」的键；'
+      toast('注意：' + hkLabel(finalSpec) + ' 原本是「' + cross[0].name + '」的键；'
             + '按你的自定义，现在优先执行「' + d.name + '」');
     }
   };

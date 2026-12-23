@@ -82,9 +82,35 @@
   }
   function srcSetValue(md) {
     const v = String(md == null ? '' : md);
-    if (srcEditor && srcEditor.getValue() !== v) {
-      srcApplying = true;
-      try { srcEditor.setValue(v); } finally { srcApplying = false; }
+    if (srcEditor) {
+      let model = null;
+      try { model = srcEditor.getModel && srcEditor.getModel(); } catch (e) { model = null; }
+      if (model && model.getValue() !== v) {
+        let pos = null, scrollTop = 0;
+        try {
+          pos = srcEditor.getPosition && srcEditor.getPosition();
+          scrollTop = srcEditor.getScrollTop ? srcEditor.getScrollTop() : 0;
+        } catch (e) { /* 忽略 */ }
+        srcApplying = true;
+        try {
+          if (typeof srcEditor.executeEdits === 'function') {
+            srcEditor.executeEdits('notes-sync', [{ range: model.getFullModelRange(), text: v }]);
+          } else {
+            srcEditor.setValue(v);
+          }
+        } catch (e) {
+          try { srcEditor.setValue(v); } catch (e2) { /* 忽略 */ }
+        } finally { srcApplying = false; }
+        // 保留 Monaco 光标与滚动位置，避免分栏同步时源码面板来回跳
+        try {
+          if (pos && srcEditor.setPosition) {
+            const line = Math.max(1, Math.min(pos.lineNumber, model.getLineCount()));
+            const col = Math.max(1, Math.min(pos.column, model.getLineMaxColumn(line)));
+            srcEditor.setPosition({ lineNumber: line, column: col });
+          }
+        } catch (e) { /* 忽略 */ }
+        try { if (srcEditor.setScrollTop) srcEditor.setScrollTop(scrollTop); } catch (e) { /* 忽略 */ }
+      }
     }
     const ta = taNode();
     if (ta && ta.value !== v) ta.value = v;
@@ -266,9 +292,32 @@
   }
   function syncSourceIfVisible() {
     if (!sourceVisible() || !editor) return;
+    // 编辑区有未回写源码的改动（180ms 同步在途 / 源码隐藏期间累积）：先把编辑区最新内容刷进源码，
+    // 绝不能拿旧源码反过来覆盖编辑区。
+    if (WS.srcSyncTimer) {
+      clearTimeout(WS.srcSyncTimer); WS.srcSyncTimer = 0;
+      srcSetValue(editor.getMarkdown());
+      WS.srcStale = false;
+      return;
+    }
+    if (WS.srcStale) {
+      srcSetValue(editor.getMarkdown());
+      WS.srcStale = false;
+      return;
+    }
+    // 源码正在输入、尚未落入块编辑器（300ms 防抖在途）：先刷源码 → 编辑区
+    if (WS.srcTimer) {
+      clearTimeout(WS.srcTimer); WS.srcTimer = 0;
+      const md = srcValue();
+      if (md !== editor.getMarkdown()) {
+        editor.setMarkdown(md, { keepHistory: true });
+        WS.blocks = editor.getBlocks();
+      }
+      return;
+    }
     const md = srcValue();
     if (md !== editor.getMarkdown()) {
-      editor.setMarkdown(md);
+      editor.setMarkdown(md, { keepHistory: true });
       WS.blocks = editor.getBlocks();
     }
   }
@@ -1062,6 +1111,8 @@
     if (WS.graphNet) highlightGraphNode(path);
   }
   function applyContent(md) {
+    clearTimeout(WS.srcSyncTimer); WS.srcSyncTimer = 0;
+    clearTimeout(WS.srcTimer); WS.srcTimer = 0;
     WS.md = String(md == null ? '' : md);
     srcSetValue(WS.md);
     WS.srcStale = false;
@@ -1113,6 +1164,7 @@
   function scheduleSrcSync() {
     clearTimeout(WS.srcSyncTimer);
     WS.srcSyncTimer = setTimeout(() => {
+      WS.srcSyncTimer = 0;
       if (!sourceVisible()) { WS.srcStale = true; return; }
       srcSetValue(WS.md);
       WS.srcStale = false;
@@ -1194,6 +1246,8 @@
   }
   function onEditorChange(md, blocks) {
     WS.rev += 1;
+    // 编辑区出现新改动：取消源码→编辑器的待同步，避免旧源码抖回来覆盖
+    if (WS.srcTimer) { clearTimeout(WS.srcTimer); WS.srcTimer = 0; }
     if (typeof md === 'string') WS.md = md;
     if (Array.isArray(blocks)) WS.blocks = blocks;
     scheduleSave();
@@ -1215,6 +1269,8 @@
   /* 源码模式的输入处理：textarea 与 Monaco 共用同一套（自动保存 / 同步块编辑器 / 预览 / 纠错） */
   function onSourceInput() {
     WS.rev += 1;
+    // 源码出现新改动：取消编辑区→源码的待同步，避免旧编辑区内容反过来覆盖源码
+    if (WS.srcSyncTimer) { clearTimeout(WS.srcSyncTimer); WS.srcSyncTimer = 0; }
     WS.md = srcValue();
     WS.srcStale = false;
     scheduleSave();
@@ -1229,10 +1285,11 @@
     lintSchedule();
     clearTimeout(WS.srcTimer);
     WS.srcTimer = setTimeout(() => {
+      WS.srcTimer = 0;
       if (!editor) return;
       const md = srcValue();
       if (md !== editor.getMarkdown()) {
-        editor.setMarkdown(md);
+        editor.setMarkdown(md, { keepHistory: true });
         WS.blocks = editor.getBlocks();
       }
       renderOutline();

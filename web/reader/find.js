@@ -28,10 +28,17 @@
       const inp = $('.rd-find-input');
       if (!inp || !RD.doc) return;
       const q = inp.value.trim();
+      const rel = RD.rel;
+      const seq = (FIND.seq || 0) + 1;
+      FIND.seq = seq;
       FIND.q = q; FIND.items = []; FIND.idx = -1; FIND.total = 0;
       if (!q) { renderFindList(); return; }
       let r = null;
-      try { r = await api('/api/reader/search', { session_id: sessionId(), path: RD.rel, q }); } catch (e) { r = null; }
+      try { r = await api('/api/reader/search', { session_id: sessionId(), path: rel, q }); } catch (e) { r = null; }
+      // 过期响应（输入已变 / 文档已换 / 面板已关）直接丢弃，避免旧结果覆盖新查询并乱跳页
+      if (seq !== FIND.seq || RD.rel !== rel) return;
+      const inpNow = $('.rd-find-input');
+      if (!inpNow || inpNow.value.trim() !== q) return;
       if (!r || !r.ok) { renderFindList('查找失败'); return; }
       FIND.items = r.items || [];
       FIND.total = r.total || FIND.items.length;
@@ -53,12 +60,14 @@
       if (list) {
         list.innerHTML = FIND.items.map((it, i) => '<div class="rd-find-row' + (i === FIND.idx ? ' on' : '') + '" data-find-i="' + i + '"><span class="rd-find-p">p.' + it.page + '</span><span class="rd-find-s">' + esc(it.snippet || it.quote || '') + '</span></div>').join('');
       }
-      const full = $('.rd-find-more', box);
-      if (!full && list && FIND.total > FIND.items.length) {
-        const d = document.createElement('div');
+      const oldMore = $('.rd-find-more', box);
+      if (FIND.total > FIND.items.length && list) {
+        const d = oldMore || document.createElement('div');
         d.className = 'rd-find-more';
         d.textContent = '仅显示前 ' + FIND.items.length + ' 条（共 ' + FIND.total + ' 处）';
-        list.parentNode.insertBefore(d, list.nextSibling);
+        if (!oldMore) list.parentNode.insertBefore(d, list.nextSibling);
+      } else if (oldMore) {
+        oldMore.remove();
       }
     }
     function findStep(dir) {

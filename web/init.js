@@ -83,7 +83,15 @@ function upgradeMath() {
       tmp.innerHTML = katex.renderToString(tex, {
         displayMode: display, throwOnError: false, strict: false,
       });
-      if (tmp.firstChild) el.replaceWith(tmp.firstChild);
+      if (tmp.firstChild) {
+        const node = tmp.firstChild;
+        const line = el.getAttribute('data-src-line');
+        if (line) node.setAttribute('data-src-line', line);
+        const mdBody = el.closest ? el.closest('.ide-md-body') : null;
+        el.replaceWith(node);
+        // 公式节点被替换：清掉 Markdown 滚动同步的块缓存，下次按新节点重建
+        if (mdBody) mdBody._mdSyncBlocks = null;
+      }
     } catch (e) { }
   });
   // 缓存里可能还留着 math-pending 的 HTML；清掉，后续重渲染直接出公式
@@ -801,6 +809,9 @@ async function init() {
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if (document.querySelector('.modal:not(.hidden)')) return;   // 弹窗打开时不启动调试
     }
+    // 组焦点快捷键在普通输入框 / 终端里让路；编辑器内（Monaco）仍允许 Ctrl+1..4 切组
+    if (/^ide\.group[1-4]$/.test(hit.id) && typeof isTypingTarget === 'function'
+        && isTypingTarget(e.target) && !(typeof ideEditorFocused === 'function' && ideEditorFocused())) return;
     e.preventDefault();
     // P3 命令中心：快捷键先查统一命令注册表（与菜单 / 工具栏 / 命令面板同源）
     const _cmdReg = window.GMIDE && GMIDE.commands;

@@ -7527,7 +7527,6 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       const text = typeof b.text === 'string' ? b.text : '';
       if (!text.trim()) return;
       const d = document.createElement('div');
-      d.innerHTML = safeRenderMarkdown(text);
       // 服务端 role（rv>=7）是唯一事实源；旧消息没有时才回退到前端兜底规则。
       const trusted = trustedRole[bi] === true;
       const narration = narrationFlags[bi] === true;
@@ -7538,6 +7537,8 @@ function buildBlocksView(blocks, timing, endKind, opts) {
       if (answerLike) {
         d.className = 'content';
         if (narration) d.dataset.procNote = '1';
+        // 仅答案块需要常规 Markdown 渲染；旁白走 renderProcNoteNode，避免同一段文本被解析两次
+        d.innerHTML = safeRenderMarkdown(text);
         pushNode(d, false);
         return;
       }

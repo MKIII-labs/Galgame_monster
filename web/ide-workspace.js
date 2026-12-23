@@ -137,10 +137,12 @@
   }
   function normalizeGroup(g) {
     const src = (g && typeof g === 'object') ? g : {};
-    const tabs = strList(src.tabs, 40);
-    const open = tabs.includes(String(src.open || '')) ? String(src.open) : (tabs[0] || '');
-    const preview = tabs.includes(String(src.preview || '')) ? String(src.preview) : '';
-    return { tabs: tabs, open: open, preview: preview };
+    const tabs = Array.from(new Set(strList(src.tabs, 40)));
+    const pinned = Array.from(new Set(strList(src.pinned, 40))).filter((x) => tabs.includes(x));
+    const ordered = pinned.concat(tabs.filter((x) => !pinned.includes(x)));
+    const open = ordered.includes(String(src.open || '')) ? String(src.open) : (ordered[0] || '');
+    const preview = pinned.includes(String(src.preview || '')) ? '' : (ordered.includes(String(src.preview || '')) ? String(src.preview) : '');
+    return { tabs: ordered, pinned: pinned, open: open, preview: preview };
   }
   function safeGid(v) {
     const s = String(v || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -372,12 +374,13 @@
         if (!g) return;
         const norm = {
           tabs: (g.tabs || []).filter((id) => Boolean(id) && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(id))).slice(0, 40),
+          pinned: (g.pinned || []).filter((id) => (g.tabs || []).includes(id) && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(id))).slice(0, 40),
           open: g.open || '',
           preview: g.preview || '',
           locked: !!g.locked,
         };
         s.groups[k] = norm;
-        if (k === 'left' || k === 'right') s.split[k] = { tabs: norm.tabs, open: norm.open, preview: norm.preview };
+        if (k === 'left' || k === 'right') s.split[k] = { tabs: norm.tabs, open: norm.open, preview: norm.preview, pinned: norm.pinned };
         s.preview.md[k] = { rel: g.mdRel || '', active: !!(g.md && g.mdActive) };
       });
       if (typeof ideLayoutSerialize === 'function') {

@@ -468,6 +468,28 @@ check('P6 T7：任务 4 AI 补全与任务 6 Git 临时仓库夹具（桩模型�
   && /initGitFixture/.test(parityJs) && /d12\.git_interactive/.test(parityJs)
   && /deleteGitFixture/.test(parityJs) && /gm-parity-git-/.test(parityJs));
 
+/* ---------- 2.5 P0 细节回归（Chord 隔离 / 窄宽溢出 / MD 映射与拖拽复制） ---------- */
+const uxHotkeys = read('web/hotkeys.js');
+const uxCore = read('web/ide-core.js');
+const uxCss = read('web/css/ide.css');
+const uxPreview = read('web/ide-preview.js');
+const uxTabs = read('web/ide-tabs.js');
+const uxLayout = read('web/ide-layout.js');
+check('P0 细节：Chord 让路输入框 / Monaco，有状态栏反馈与两段录制',
+  /isTypingTarget\(e\.target\)/.test(uxHotkeys) && /ideEditorFocused\(\)/.test(uxHotkeys)
+  && /hkChordHud/.test(uxHotkeys) && /再按第二段/.test(uxHotkeys)
+  && /gm\.chord\./.test(uxCore) && /ideMonacoChordBinding/.test(uxCore)
+  && /typeof km\.chord !== 'function'/.test(uxCore));
+check('P0 细节：窄宽动作由 ⋯ 溢出接管，CSS 不再静默隐藏编辑器动作',
+  !/#ide-panel\[data-surface="browser"\] \.ide-tabsbar > #ide-save/.test(uxCss)
+  && !/#ide-md-ctx #ide-md-export-btn/.test(uxCss)
+  && !/\.ide-group-actions > :not\(\.ide-group-more\)/.test(uxCss)
+  && /ideEditorActionsReflow/.test(uxLayout) && /ide-act-overflowed/.test(uxCss));
+check('P0 细节：Markdown 结构行映射 / 滚动重绘标记 / 拖拽复制语义',
+  /TABLE_SEP/.test(uxPreview) && /QUOTE_RE/.test(uxPreview) && /HTML_BLOCK/.test(uxPreview)
+  && /ideMdDrawMarker\(k, cursorLine\)/.test(uxPreview)
+  && /ideCopyTabToGroup/.test(uxTabs) && /effectAllowed = 'copyMove'/.test(uxTabs));
+
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;
 const report = {

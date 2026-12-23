@@ -264,6 +264,8 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 }
 /* 预览标签（资源树单击打开、尚未固定）：斜体，对齐 VS Code 的 preview 观感 */
 .ide-tab.preview .ide-tab-name { font-style: italic; }
+.ide-tab.pinned .ic { width: 15px; height: 15px; flex: none; color: var(--accent); }
+.ide-tab.pinned .ide-tab-name { font-style: normal; font-weight: 600; }
 /* Markdown 预览标签：独立标签页，用预览图标 + 强调色和源文件标签区分 */
 /* 浏览器页面 tab：globe 图标与普通文件图标同尺寸；点/圆点样式复用 */
 .ide-tab.ide-tab-browser .ic { width: 15px; height: 15px; flex: none; color: var(--text-dim); } .ide-tab.ide-tab-browser.active .ic { color: var(--accent); } .ide-tab-dot { flex: none; color: var(--accent); font-size: var(--fs-2xs); }
@@ -556,21 +558,24 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
 }
 @container ide-pane (max-width: 300px) {
   .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-back, .ide-tabsbar > #ide-browser-ctx .ide-browser-nav #ide-preview-forward,
-  .ide-tabsbar > #ide-browser-ctx #ide-preview-pick, .ide-tabsbar > #ide-browser-ctx #ide-preview-console-btn,
-  #ide-panel[data-surface="browser"] .ide-tabsbar > #ide-preview-btn, #ide-panel[data-surface="browser"] .ide-tabsbar > #ide-save { display: none; }
+  .ide-tabsbar > #ide-browser-ctx #ide-preview-pick, .ide-tabsbar > #ide-browser-ctx #ide-preview-console-btn { display: none; }
   .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { width: 24px; min-width: 24px; padding: 0; overflow: hidden; font-size: 0; }
   .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn::before { content: "▾"; font-size: var(--fs-xs); }
-  #ide-md-ctx #ide-md-export-btn, #ide-md-ctx #ide-md-dirty { display: none; }
+  #ide-md-ctx #ide-md-dirty { display: none; }
   .review-bar.in-tabsbar { padding-left: 2px; } .review-bar.in-tabsbar .review-actions { gap: 2px; } .review-bar.in-tabsbar .review-btn { padding: 0 5px; }
-  .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar #ide-review-next,
-  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
+  .review-bar.in-tabsbar #ide-review-prev, .review-bar.in-tabsbar [data-rcid="ide-review-prev"],
+  .review-bar.in-tabsbar #ide-review-next, .review-bar.in-tabsbar [data-rcid="ide-review-next"],
+  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar [data-rcid="ide-review-undo"],
+  .review-bar.in-tabsbar #ide-review-keep, .review-bar.in-tabsbar [data-rcid="ide-review-keep"] { display: none; }
 }
 @container ide-pane (max-width: 180px) {
-  .ide-tabsbar > .ide-group-actions > :not(.ide-group-more):not(.ide-group-tip) { display: none; }
+  /* 拆分按钮在组 ⋯ 菜单里仍有入口；编辑器动作交给 ideEditorActionsReflow 收进 ⋯，不再静默隐藏 */
+  .ide-tabsbar > .ide-group-actions > .ide-group-split { display: none; }
 }
 @container ide-pane (max-width: 150px) {
   .ide-tabsbar > #ide-chat-fold { display: none; }
   .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { display: none; }
-  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar #ide-review-keep { display: none; }
+  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar [data-rcid="ide-review-undo"],
+  .review-bar.in-tabsbar #ide-review-keep, .review-bar.in-tabsbar [data-rcid="ide-review-keep"] { display: none; }
   .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }
 }

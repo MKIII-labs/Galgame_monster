@@ -84,6 +84,7 @@ function ideDropTab(rel) {
   const groups = ideGroupsInit();
   Object.keys(groups).forEach((k) => {
     delete groups[k].viewStates[rel];
+    if (Array.isArray(groups[k].pinned)) groups[k].pinned = groups[k].pinned.filter((x) => x !== rel);
     if (groups[k].preview === rel) groups[k].preview = '';
   });
 }
@@ -104,6 +105,52 @@ function idePinTab(rel) {
   if (!rel || state.idePreviewTab !== rel) return;
   state.idePreviewTab = '';
   renderIdeTabs();
+}
+/* 独立固定标签（Pinned tabs）：固定后置于组内最左、不被预览替换，随工作区快照保存。 */
+function idePinnedList(g) {
+  if (!g) return [];
+  if (!Array.isArray(g.pinned)) g.pinned = [];
+  const tabs = g.tabs || [];
+  g.pinned = g.pinned.filter((x, i, arr) => tabs.includes(x) && arr.indexOf(x) === i);
+  return g.pinned;
+}
+function ideIsTabPinned(gid, rel) {
+  const g = ideGroup(gid || state.ideActiveGroup);
+  return !!(g && Array.isArray(g.pinned) && g.pinned.indexOf(rel) >= 0);
+}
+function ideTabSetPinned(rel, gid, on) {
+  const g = ideGroup(gid || state.ideActiveGroup);
+  if (!g || !(g.tabs || []).includes(rel)) return false;
+  const pins = idePinnedList(g);
+  const has = pins.indexOf(rel) >= 0;
+  const want = (on === undefined) ? !has : !!on;
+  if (want === has) return want;
+  if (want) {
+    if (g.preview === rel) idePinTab(rel);      // 固定 = 不再是预览标签
+    const nextPins = pins.filter((x) => x !== rel).concat([rel]);
+    g.pinned = nextPins;
+    const tabs = (g.tabs || []).filter((x) => x !== rel);
+    tabs.splice(Math.min(tabs.length, nextPins.length - 1), 0, rel);
+    g.tabs = tabs;
+  } else {
+    g.pinned = pins.filter((x) => x !== rel);
+    const tabs = (g.tabs || []).filter((x) => x !== rel);
+    const pinCount = g.pinned.filter((x) => tabs.includes(x)).length;
+    tabs.splice(Math.min(tabs.length, pinCount), 0, rel);
+    g.tabs = tabs;
+  }
+  renderIdeTabs();
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  return true;
+}
+function ideCloseSavedTabs(gid) {
+  const g = ideGroup(gid || state.ideActiveGroup);
+  if (!g) return 0;
+  const targets = (g.tabs || []).filter((p) => !ideIsBrowserItem(p) && !state.ideDirtyMap[p]);
+  if (!targets.length) { toast('当前分组没有已保存的标签'); return 0; }
+  ideSetActiveGroup(g.id);
+  ideCloseTabs((p) => !ideIsBrowserItem(p) && !state.ideDirtyMap[p], '关闭已保存');
+  return targets.length;
 }
 /* VS Code 预览模式设置：workbench.editor.enablePreview（默认开）/ enablePreviewFromQuickOpen（默认关，1.52 起） */
 const IDE_PREVIEW_KEY = 'gm.ide.previewEnabled';
@@ -368,9 +415,11 @@ function renderIdeTabsGroup(g) {
     const isBrowser = ideIsBrowserItem(rel);
     const isActive = rel === activeId && !loadingRel;
     const isPreview = !isBrowser && g.preview === rel;
+    const isPinned = !isBrowser && idePinnedList(g).includes(rel);
     const meta = isBrowser ? ((state.ideBrowserMeta && state.ideBrowserMeta[rel]) || null) : null;
     const t = document.createElement('div');
     t.className = 'ide-tab' + (isActive ? ' active' : '') + (isPreview ? ' preview' : '')
+      + (isPinned ? ' pinned' : '')
       + (isBrowser ? ' ide-tab-browser' + (meta && meta.loading ? ' loading' : '') : '');
     t.setAttribute('role', 'tab');
     t.setAttribute('aria-selected', isActive ? 'true' : 'false');
@@ -383,6 +432,9 @@ function renderIdeTabsGroup(g) {
       t.title = meta && (meta.title || meta.url) ? ((meta.title ? meta.title + '\n' : '') + (meta.url || '')) : '浏览器页面';
       t.dataset.browser = ideBrowserItemTabId(rel);
       t.innerHTML = icon('globe');
+    } else if (isPinned) {
+      t.title = rel + '\n已固定（右键可取消固定）';
+      t.innerHTML = icon('pin');
     } else {
       t.title = rel + (isPreview ? '\n预览标签：双击或开始编辑后固定' : '');
       t.appendChild(ideIcoEl(rel.split('/').pop(), false));
@@ -437,7 +489,7 @@ function renderIdeTabsGroup(g) {
       state.ideDragTab = rel;
       state.ideDragTabGroup = g.id;
       t.classList.add('dragging');
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove';
     });
     t.addEventListener('dragover', (e) => { e.preventDefault(); t.classList.add('drop-target'); });
     t.addEventListener('dragleave', () => t.classList.remove('drop-target'));
@@ -447,13 +499,24 @@ function renderIdeTabsGroup(g) {
       const from = state.ideDragTab;
       if (!from || from === rel) return;
       const fromG = state.ideDragTabGroup || g.id;
-      if (fromG !== g.id) { ideMoveTabToGroup(from, fromG, g.id, rel); return; }
+      if (fromG !== g.id) {
+        const copy = !!(e.ctrlKey || e.metaKey);
+        if (copy && !ideIsBrowserItem(from) && typeof ideCopyTabToGroup === 'function' && ideCopyTabToGroup(from, fromG, g.id, rel)) {
+          toast('已复制到' + (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(g.id) : '目标分组'));
+          return;
+        }
+        ideMoveTabToGroup(from, fromG, g.id, rel);
+        return;
+      }
+      const pins = idePinnedList(g);
+      if (pins.includes(from) !== pins.includes(rel)) return;   // 不跨「固定 / 普通」边界重排
       const list = (g.tabs || []).slice();
       const i = list.indexOf(from), j = list.indexOf(rel);
       if (i < 0 || j < 0) return;
       list.splice(i, 1);
       list.splice(j, 0, from);
       g.tabs = list;
+      g.pinned = list.filter((x) => pins.includes(x));
       renderIdeTabs();
     });
     t.addEventListener('dragend', () => {
@@ -509,6 +572,7 @@ function ideCloseBrowserItem(itemId, opts) {
   if (i < 0) return;
   const wasActive = ideActiveItemId(g) === itemId;
   g.tabs.splice(i, 1);
+  if (Array.isArray(g.pinned)) g.pinned = g.pinned.filter((x) => x !== itemId);
   if (g.activeItem === itemId) g.activeItem = '';
   const K = window.GMIDE && window.GMIDE.preview;
   if (!o.keepBridge && K && typeof K.closeBrowserTab === 'function') {
@@ -542,6 +606,7 @@ function ideCloseTabs(pred, title) {
     browserTargets.forEach((p) => {
       const i = (g.tabs || []).indexOf(p);
       if (i >= 0) g.tabs.splice(i, 1);
+      if (Array.isArray(g.pinned)) g.pinned = g.pinned.filter((x) => x !== p);
       if (K && typeof K.closeBrowserTab === 'function') {
         try { K.closeBrowserTab(ideBrowserItemTabId(p)); } catch (e) { /* 忽略 */ }
       }
@@ -552,6 +617,7 @@ function ideCloseTabs(pred, title) {
       const i = (g.tabs || []).indexOf(p);
       if (i < 0) return;
       g.tabs.splice(i, 1);
+      if (Array.isArray(g.pinned)) g.pinned = g.pinned.filter((x) => x !== p);
       delete g.viewStates[p];
       ideDropTab(p);
     });
@@ -666,17 +732,22 @@ function ideTabCtxOpen(x, y, rel, gid) {
     return;
   }
   const isPrev = state.idePreviewTab === rel;
+  const isPinned = ideIsTabPinned(g.id, rel);
+  const hasSaved = list.some((p) => !ideIsBrowserItem(p) && !state.ideDirtyMap[p]);
   const isMd = /\.(md|markdown)$/i.test(rel);
   const mdItems = isMd ? [
     { label: '打开预览', run: () => { ideSetActiveGroup(g.id); void ideMdOpenTab(g.id, rel); } },
     { label: '在侧边打开预览', disabled: !state.ideMonaco, run: () => { ideSetActiveGroup(g.id); if (g.open !== rel) ideActivate(rel); void ideMdOpenToSide(); } },
     { sep: true },
   ] : [];
-  const items = [{ label: '保持打开（Keep Open）', disabled: !isPrev, run: () => { ideSetActiveGroup(g.id); idePinTab(rel); } }, { sep: true },
+  const items = [
+    { label: isPinned ? '取消固定标签' : '固定标签', run: () => { ideSetActiveGroup(g.id); ideTabSetPinned(rel, g.id, !isPinned); } },
+    { label: '保持打开（Keep Open）', disabled: !isPrev || isPinned, run: () => { ideSetActiveGroup(g.id); idePinTab(rel); } }, { sep: true },
     ...mdItems,
     { label: '关闭', key: 'Ctrl+W', run: () => { ideSetActiveGroup(g.id); ideCloseTab(rel); } },
     { label: '关闭其他', disabled: list.length < 2, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => p !== rel, '关闭其他'); } },
     { label: '关闭右侧', disabled: i < 0 || i >= list.length - 1, run: () => { ideSetActiveGroup(g.id); ideCloseTabs((p) => list.indexOf(p) > i, '关闭右侧'); } },
+    { label: '关闭已保存', disabled: !hasSaved, run: () => { ideSetActiveGroup(g.id); ideCloseSavedTabs(g.id); } },
     { label: '全部关闭', disabled: !list.length, run: () => { ideSetActiveGroup(g.id); ideCloseTabs(() => true, '全部关闭'); } },
     { sep: true }, { label: '在侧边打开', disabled: !state.ideMonaco || ideIsPdf(rel), run: () => ideOpenToSide(rel, g.id) },
     { label: '向右拆分编辑器', disabled: typeof ideLayoutSplit !== 'function', run: () => { ideSetActiveGroup(g.id); ideActivate(rel); void ideLayoutSplit(g.id, 'right'); } },
@@ -719,7 +790,14 @@ function ideTabsBindGroup(g) {
       box.classList.remove('drop-target');
       const from = state.ideDragTab;
       const fromG = state.ideDragTabGroup || g.id;
-      if (from && fromG !== g.id) ideMoveTabToGroup(from, fromG, g.id, '');
+      if (from && fromG !== g.id) {
+        const copy = !!(e.ctrlKey || e.metaKey);
+        if (copy && !ideIsBrowserItem(from) && typeof ideCopyTabToGroup === 'function' && ideCopyTabToGroup(from, fromG, g.id, '')) {
+          toast('已复制到' + (typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(g.id) : '目标分组'));
+        } else {
+          ideMoveTabToGroup(from, fromG, g.id, '');
+        }
+      }
     });
     // 标签栏键盘导航：←→ Home End 切换，Enter 激活，Delete 关闭，菜单键弹右键菜单
     box.addEventListener('keydown', (e) => {
@@ -807,7 +885,13 @@ async function ideTabDropSplit(rel, fromGid, targetGid, dir, copy) {
   if (copy && !(typeof ideIsBrowserItem === 'function' && ideIsBrowserItem(rel))) {
     const src = ideGroup(fromGid);
     await ideLayoutDuplicateItem(fromGid, newGid, rel, src);
+    if (ideIsTabPinned(fromGid, rel)) {
+      const ng = ideGroup(newGid);
+      if (ng) { if (!Array.isArray(ng.pinned)) ng.pinned = []; if (!ng.pinned.includes(rel)) ng.pinned.push(rel); }
+    }
     renderIdeTabs();
+    const label = typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(newGid) : '新分组';
+    toast('已复制到' + label);
   } else {
     const moved = ideMoveTabToGroup(rel, fromGid, newGid, '');
     if (!moved) {
@@ -860,11 +944,7 @@ function ideTabsBindPane(pane) {
       e.stopPropagation();
       const dir = zone === 'left' ? 'left' : zone === 'right' ? 'right' : zone === 'top' ? 'up' : 'down';
       ideTabDragResetUi();
-      void ideTabDropSplit(rel, fromG, gid, dir, copy).then((ok) => {
-        if (!ok) return;
-        const label = typeof ideLayoutGroupLabel === 'function' ? ideLayoutGroupLabel(state.ideActiveGroup) : '新分组';
-        toast((copy ? '已复制到' : '已移动到') + label);
-      });
+      void ideTabDropSplit(rel, fromG, gid, dir, copy);
     });
 }
 function ideTabsBind() {
@@ -908,7 +988,47 @@ function ideTabsBind() {
   }, true);
 }
 
-/* ---------------- 跨分组移动标签（TabStrip 共享） ---------------- */
+/* ---------------- 跨分组移动 / 复制标签（TabStrip 共享） ---------------- */
+/* 普通标签插入目标组：不能越过固定区（固定标签永远在最左）。 */
+function ideInsertNormalTab(gt, rel, beforeRel) {
+  const tabs = gt.tabs || (gt.tabs = []);
+  if (tabs.includes(rel)) return;
+  const pins = idePinnedList(gt);
+  let j = beforeRel ? tabs.indexOf(beforeRel) : -1;
+  if (beforeRel && pins.includes(beforeRel)) j = pins.length;
+  else if (j < 0) j = tabs.length;
+  j = Math.max(pins.length, Math.min(j, tabs.length));
+  tabs.splice(j, 0, rel);
+}
+/* 复制标签到已有分组（源标签保留）：与拖拽到边缘拆分时的 Ctrl 复制语义一致。 */
+function ideCopyTabToGroup(rel, fromGid, toGid, beforeRel) {
+  if (!rel || !fromGid || !toGid || fromGid === toGid) return false;
+  if (ideIsBrowserItem(rel)) return false;
+  const groups = ideGroupsInit();
+  const gs = groups[fromGid], gt = groups[toGid];
+  if (!gs || !gt || !(gs.tabs || []).includes(rel)) return false;
+  const wasPinned = ideIsTabPinned(fromGid, rel);
+  if (!(gt.tabs || []).includes(rel)) {
+    if (wasPinned) gt.tabs = [rel].concat(gt.tabs || []);
+    else ideInsertNormalTab(gt, rel, beforeRel);
+  }
+  if (wasPinned) {
+    if (!Array.isArray(gt.pinned)) gt.pinned = [];
+    if (!gt.pinned.includes(rel)) gt.pinned.push(rel);
+  }
+  ideSetActiveGroup(toGid);
+  gt.activeItem = rel;
+  if (gs.md && gs.mdActive && gs.mdRel === rel && typeof ideMdOpenTab === 'function') {
+    void ideMdOpenTab(toGid, rel);
+  } else if (typeof ideActivateItem === 'function') {
+    ideActivateItem(rel, toGid);
+  } else if (typeof openIdeFile === 'function') {
+    void openIdeFile(rel, { pin: true, group: toGid });
+  }
+  renderIdeTabs();
+  if (window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
+  return true;
+}
 function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
   if (!rel || !fromGid || !toGid || fromGid === toGid) return false;
   if (ideLayoutLeafIds().length < 2) return false;
@@ -918,11 +1038,18 @@ function ideMoveTabToGroup(rel, fromGid, toGid, beforeRel) {
   if (!gs || !gt) return false;
   const i = (gs.tabs || []).indexOf(rel);
   if (i < 0) return false;
+  const wasPinned = ideIsTabPinned(fromGid, rel);
+  if (wasPinned && Array.isArray(gs.pinned)) gs.pinned = gs.pinned.filter((x) => x !== rel);
   gs.tabs.splice(i, 1);
   if (gs.preview === rel) gs.preview = '';
-  const j = beforeRel ? (gt.tabs || []).indexOf(beforeRel) : -1;
-  if (j >= 0) gt.tabs.splice(j, 0, rel);
-  else if (!(gt.tabs || []).includes(rel)) gt.tabs.push(rel);
+  if (!(gt.tabs || []).includes(rel)) {
+    if (wasPinned) gt.tabs = [rel].concat(gt.tabs || []);
+    else ideInsertNormalTab(gt, rel, beforeRel);
+  }
+  if (wasPinned) {
+    if (!Array.isArray(gt.pinned)) gt.pinned = [];
+    if (!gt.pinned.includes(rel)) gt.pinned.push(rel);
+  }
   const sourceEmpty = !(gs.tabs || []).length;
   if (ideIsBrowserItem(rel)) {
     if (gs.activeItem === rel) gs.activeItem = gs.open && gs.tabs.includes(gs.open) ? gs.open : '';
@@ -1030,9 +1157,22 @@ async function ideRestoreWorkspaceTabs(force) {
   let mergedGroups = null;
   if (window.innerWidth < IDE_SPLIT_MIN_W && leafIds.length > 1) {
     const mergedTabs = [];
+    const mergedPinned = [];
     const seen = new Set();
-    leafIds.forEach((k) => { ((rawGroups[k] || {}).tabs || []).forEach((rel) => { if (!seen.has(rel)) { seen.add(rel); mergedTabs.push(rel); } }); });
-    mergedGroups = Object.assign({}, rawGroups, { left: Object.assign({}, splitLeft, { tabs: mergedTabs.slice(0, 40) }) });
+    leafIds.forEach((k) => {
+      const rg = rawGroups[k] || {};
+      (rg.tabs || []).forEach((rel) => { if (!seen.has(rel)) { seen.add(rel); mergedTabs.push(rel); } });
+    });
+    leafIds.forEach((k) => {
+      const rg = rawGroups[k] || {};
+      (rg.pinned || []).forEach((rel) => { if (mergedTabs.includes(rel) && !mergedPinned.includes(rel)) mergedPinned.push(rel); });
+    });
+    mergedGroups = Object.assign({}, rawGroups, {
+      left: Object.assign({}, splitLeft, {
+        tabs: mergedPinned.concat(mergedTabs.filter((x) => !mergedPinned.includes(x))).slice(0, 40),
+        pinned: mergedPinned,
+      }),
+    });
     useLayout = { type: 'leaf', gid: 'left' };
     leafIds = ['left'];
   }
@@ -1048,8 +1188,10 @@ async function ideRestoreWorkspaceTabs(force) {
     if (!gs) continue;
     let g = ideGroup(gid);
     if (!g) continue;
-    if (g.tabs && g.tabs.length) { g.tabs = []; g.open = ''; g.activeItem = ''; g.preview = ''; g.view = 'editor'; }
-    const tabs = (gs.tabs || []).slice(0, 20);
+    if (g.tabs && g.tabs.length) { g.tabs = []; g.pinned = []; g.open = ''; g.activeItem = ''; g.preview = ''; g.view = 'editor'; }
+    const rawTabs = Array.from(new Set((gs.tabs || []).filter(Boolean)));
+    const pinWant = (Array.isArray(gs.pinned) ? gs.pinned : []).filter((x) => rawTabs.includes(x));
+    const tabs = pinWant.concat(rawTabs.filter((x) => !pinWant.includes(x))).slice(0, 20);
     for (const rel of tabs) {
       if (state.ideActiveGroup !== gid) ideSetActiveGroup(gid);
       await openIdeFile(rel, { pin: true, group: gid });
@@ -1057,6 +1199,10 @@ async function ideRestoreWorkspaceTabs(force) {
       if ((gg.tabs || []).includes(rel) && gs.preview === rel) gg.preview = rel;
     }
     g = ideGroup(gid);
+    if (g) {
+      g.pinned = pinWant.filter((x) => (g.tabs || []).includes(x));
+      if (g.pinned.includes(g.preview)) g.preview = '';
+    }
     if (g && gs.locked) g.locked = true;
     if (g && gs.open && (g.tabs || []).includes(gs.open)) {
       ideSetActiveGroup(gid);

@@ -1809,33 +1809,150 @@
     return heads;
   }
   /* ---------------- Markdown 源码行映射 / 滚动同步 / 选中行标记 / 双击跳源码 ---------------- */
+  function ideMdCleanHeadingText(s) {
+    return String(s || '')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (m, t, a) => a || t)
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]*>/g, '')
+      .replace(/[*_~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  /* 按项目 Markdown 渲染器的块规则扫描源码：顺序与外层 DOM 子元素一一对应。
+     只做「顶层块」映射，不解析行内语法；与渲染器保持同一套围栏 / 标题 / 表格 / 列表 / 引用 / HR 判定。 */
   function ideMdSourceAnchors(text) {
     const lines = String(text || '').split(/\r?\n/);
     const heads = [], blocks = [];
-    let inFence = false, prevKind = '';
-    lines.forEach((raw, i) => {
+    const isBlank = (l) => /^\s*$/.test(l);
+    const HEAD_RE = /^(#{1,6})\s+(.*)$/;
+    const HR_RE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+    const QUOTE_RE = /^\s*>\s?/;
+    const TABLE_SEP = /^\s*\|?[\s:|-]+\|[\s:|-]*$/;
+    const LIST_RE = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
+    const HTML_RE = /^ {0,3}<([A-Za-z][\w:-]*)(?=[\s/>]|$)/;
+    const HTML_BLOCK = {
+      address: 1, article: 1, aside: 1, blockquote: 1, details: 1, dialog: 1, div: 1, dl: 1,
+      fieldset: 1, figcaption: 1, figure: 1, footer: 1, form: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1,
+      header: 1, hgroup: 1, hr: 1, main: 1, nav: 1, ol: 1, p: 1, pre: 1, section: 1, table: 1, ul: 1,
+    };
+    const HTML_VOID = { hr: 1, br: 1, img: 1, input: 1, meta: 1, link: 1, area: 1, base: 1, col: 1, embed: 1, param: 1, source: 1, track: 1, wbr: 1 };
+    const mathStart = (raw) => {
       const t = raw.trim();
-      if (/^(```|~~~)/.test(t)) {
-        if (!inFence) { blocks.push({ line: i + 1 }); prevKind = 'fence'; }
-        inFence = !inFence;
-        return;
+      return /^\$\$/.test(t) || /^\\\[/.test(t);
+    };
+    let i = 0, h1Seen = false;
+    while (i < lines.length) {
+      const raw = lines[i];
+      if (isBlank(raw)) { i += 1; continue; }
+      // 围栏代码块（预览渲染器按 ``` 提取，整块为一个顶层块）
+      if (/^\s*```/.test(raw)) {
+        blocks.push({ line: i + 1 });
+        i += 1;
+        while (i < lines.length && lines[i].trim() !== '```') i += 1;
+        if (i < lines.length) i += 1;
+        continue;
       }
-      if (inFence) return;
-      if (!t) { prevKind = ''; return; }
-      const hm = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(t);
+      // 块级原始 HTML / 注释（渲染器会删掉注释，不占顶层子元素，不能计块）
+      if (/^ {0,3}<!--/.test(raw)) {
+        while (i < lines.length && lines[i].indexOf('-->') < 0) i += 1;
+        if (i < lines.length) i += 1;
+        continue;
+      }
+      const htm = HTML_RE.exec(raw);
+      if (htm && HTML_BLOCK[htm[1].toLowerCase()]) {
+        const tag = htm[1].toLowerCase();
+        blocks.push({ line: i + 1 });
+        const closeRe = new RegExp('</' + tag + '\\s*>', 'i');
+        const openRe = new RegExp('<' + tag + '(?=[\\s/>])', 'gi');
+        const closeAllRe = new RegExp('</' + tag + '\\s*>', 'gi');
+        const countDepth = (text) => {
+          const opens = (String(text || '').match(openRe) || []).length;
+          const closes = (String(text || '').match(closeAllRe) || []).length;
+          const selfClose = /\/\s*>/.test(text) ? 1 : 0;   // 行内自闭合近似扣减
+          return opens - closes - selfClose;
+        };
+        const selfDone = HTML_VOID[tag] || /\/\s*>$/.test(raw.trim()) || (closeRe.test(raw) && countDepth(raw) <= 0);
+        if (selfDone) i += 1;
+        else {
+          let depth = Math.max(1, countDepth(raw));
+          let j = i + 1;
+          while (j < lines.length && depth > 0) {
+            depth += countDepth(lines[j]);
+            j += 1;
+          }
+          i = Math.min(lines.length, j);
+        }
+        continue;
+      }
+      // 块级公式 $$ ... $$ / \[ ... \]
+      if (mathStart(raw)) {
+        blocks.push({ line: i + 1 });
+        const t = raw.trim();
+        const sameLine = /^\$\$/.test(t) ? t.slice(2).indexOf('$$') >= 0 : t.slice(2).indexOf('\\]') >= 0;
+        if (sameLine) { i += 1; continue; }
+        const closeRe = /^\$\$/.test(t) ? /\$\$/ : /\\\]/;
+        i += 1;
+        while (i < lines.length && !closeRe.test(lines[i])) i += 1;
+        if (i < lines.length) i += 1;
+        continue;
+      }
+      const hm = HEAD_RE.exec(raw);
       if (hm) {
-        heads.push({ line: i + 1, level: hm[1].length, text: hm[2].replace(/[*_`~]/g, '').trim() });
-        prevKind = 'heading';
-        return;
+        const title = hm[2] || '';
+        const plain = title.replace(/[*_`~\s]/g, '').replace(/[。.!！:：]+$/g, '');
+        // 渲染器会丢弃「完成 / 已完成」这类空标题，映射时同步跳过
+        if (!/^(?:完成|已完成|任务完成|本轮完成|全部完成|done|completed|finished)$/i.test(plain)) {
+          let lv = Math.min(hm[1].length, 6);
+          if (lv === 1) { if (h1Seen) lv = 2; else h1Seen = true; }
+          heads.push({ line: i + 1, level: lv, text: ideMdCleanHeadingText(title) });
+        }
+        i += 1;
+        continue;
       }
-      if (/^([-*+]|\d+\.)\s+/.test(t)) {
-        if (prevKind !== 'list') blocks.push({ line: i + 1 });
-        prevKind = 'list';
-        return;
+      if (HR_RE.test(raw)) { blocks.push({ line: i + 1 }); i += 1; continue; }
+      if (QUOTE_RE.test(raw)) {
+        blocks.push({ line: i + 1 });
+        while (i < lines.length && QUOTE_RE.test(lines[i])) i += 1;
+        continue;
       }
-      if (prevKind === '' || prevKind === 'heading' || prevKind === 'fence') blocks.push({ line: i + 1 });
-      prevKind = 'text';
-    });
+      if (raw.indexOf('|') >= 0 && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+        blocks.push({ line: i + 1 });
+        i += 2;
+        while (i < lines.length && lines[i].indexOf('|') >= 0 && !isBlank(lines[i])) i += 1;
+        continue;
+      }
+      const lm = LIST_RE.exec(raw);
+      if (lm) {
+        const base = lm[1].replace(/\t/g, '    ').length;
+        const ordered0 = /^\d+\./.test(lm[2]);
+        blocks.push({ line: i + 1 });
+        i += 1;
+        while (i < lines.length) {
+          const m2 = LIST_RE.exec(lines[i]);
+          if (!m2) break;
+          const ind2 = m2[1].replace(/\t/g, '    ').length;
+          const ord2 = /^\d+\./.test(m2[2]);
+          if (ind2 < base) break;
+          if (ind2 === base && ord2 !== ordered0) break;
+          i += 1;
+        }
+        continue;
+      }
+      // 段落：连续非空、且不以其它块开头（渲染器同样按空行 / 块起点切段）
+      blocks.push({ line: i + 1 });
+      i += 1;
+      while (i < lines.length && !isBlank(lines[i])) {
+        const nxt = lines[i];
+        const h2 = HTML_RE.exec(nxt);
+        if (HEAD_RE.test(nxt) || HR_RE.test(nxt) || QUOTE_RE.test(nxt) || LIST_RE.test(nxt)
+            || /^\s*```/.test(nxt) || mathStart(nxt)
+            || /^ {0,3}<!--/.test(nxt) || (h2 && HTML_BLOCK[h2[1].toLowerCase()])
+            || (nxt.indexOf('|') >= 0 && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))) break;
+        i += 1;
+      }
+    }
     return { heads, blocks };
   }
   function ideMdAnnotateLines(body, text) {
@@ -1844,17 +1961,20 @@
     const heads = Array.from(body.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6'));
     let hIdx = 0;
     heads.forEach((h) => {
-      const lv = Number(h.tagName.slice(1)) || 1;
       const txt = String(h.textContent || '').replace(/\s+/g, ' ').trim();
       let found = -1;
       for (let i = hIdx; i < anchors.heads.length; i += 1) {
-        const a = anchors.heads[i];
-        const shortA = a.text.slice(0, 16), shortT = txt.slice(0, 16);
-        if (a.level === lv && (a.text === txt || (shortA && a.text.indexOf(shortT) === 0) || (shortT && txt.indexOf(shortA) === 0))) { found = i; break; }
+        if (anchors.heads[i].text === txt) { found = i; break; }
+      }
+      if (found < 0) {
+        for (let i = hIdx; i < anchors.heads.length; i += 1) {
+          const a = anchors.heads[i].text;
+          const shortA = a.slice(0, 16), shortT = txt.slice(0, 16);
+          if (shortA && shortT && (a.indexOf(shortT) === 0 || txt.indexOf(shortA) === 0)) { found = i; break; }
+        }
       }
       if (found < 0 && hIdx < anchors.heads.length) found = hIdx;
       if (found >= 0) { h.setAttribute('data-src-line', String(anchors.heads[found].line)); hIdx = found + 1; }
-      else if (anchors.heads.length) h.setAttribute('data-src-line', String(anchors.heads[Math.min(hIdx, anchors.heads.length - 1)].line));
     });
     const blocks = Array.from(body.children).filter((el) => el && el.nodeType === 1 && !/^H[1-6]$/.test(el.tagName));
     let bIdx = 0;
@@ -1879,27 +1999,40 @@
     const pick = visible || matches.find((g) => g.id === gid) || matches[0];
     return (pick && pick.editor) || null;
   }
-  function ideMdPreviewElementForLine(body, line) {
-    if (!body) return null;
-    const els = Array.from(body.querySelectorAll('[data-src-line]'));
-    if (!els.length) return null;
-    let best = null, bestLine = 0;
-    els.forEach((el) => {
-      const l = parseInt(el.getAttribute('data-src-line') || '', 10) || 0;
-      if (l && l <= line && l >= bestLine) { best = el; bestLine = l; }
+  /* data-src-line 块缓存：渲染后按 DOM 顺序记录一次，滚动同步用二分查找而不是每帧全量查询 / 测距 */
+  function ideMdSyncBlockList(body) {
+    if (!body) return [];
+    if (body._mdSyncBlocks && body._mdSyncBlocks.every((x) => x.el && x.el.isConnected)) return body._mdSyncBlocks;
+    const arr = [];
+    body.querySelectorAll('[data-src-line]').forEach((el) => {
+      const line = parseInt(el.getAttribute('data-src-line') || '', 10) || 0;
+      if (line) arr.push({ el: el, line: line });
     });
-    return best || els[0];
+    body._mdSyncBlocks = arr;
+    return arr;
+  }
+  function ideMdPreviewElementForLine(body, line) {
+    const arr = ideMdSyncBlockList(body);
+    if (!arr.length) return null;
+    let lo = 0, hi = arr.length - 1, best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid].line <= line) { best = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return best >= 0 ? arr[best].el : arr[0].el;
   }
   function ideMdPreviewTopElement(body) {
-    if (!body) return null;
-    const els = Array.from(body.querySelectorAll('[data-src-line]'));
-    if (!els.length) return null;
+    const arr = ideMdSyncBlockList(body);
+    if (!arr.length) return null;
     const base = body.getBoundingClientRect().top + 24;
-    let best = els[0];
-    for (const el of els) {
-      if (el.getBoundingClientRect().top <= base) best = el; else break;
+    let lo = 0, hi = arr.length - 1, best = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid].el.getBoundingClientRect().top <= base) { best = mid; lo = mid + 1; }
+      else hi = mid - 1;
     }
-    return best;
+    return arr[best].el;
   }
   function ideMdDrawMarker(gid, line) {
     const g = ideGroup(gid);
@@ -1934,7 +2067,14 @@
       if (pg && pg.md && pg.mdActive && pg.mdRel === rel) ideMdDrawMarker(k, line);
     });
   }
+  const mdEditorSyncRaf = {};
   function ideMdSyncFromEditor(srcGid) {
+    const key = String(srcGid || '');
+    if (mdEditorSyncRaf[key]) return;
+    const run = () => { mdEditorSyncRaf[key] = 0; ideMdSyncFromEditorNow(srcGid); };
+    mdEditorSyncRaf[key] = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame(run) : (setTimeout(run, 16), 1);
+  }
+  function ideMdSyncFromEditorNow(srcGid) {
     const sg = ideGroup(srcGid);
     const rel = sg && sg.open;
     if (!rel || !sg.editor || typeof sg.editor.getVisibleRanges !== 'function') return;
@@ -1944,6 +2084,8 @@
       if (rs && rs.length && rs[0].startLineNumber) line = rs[0].startLineNumber;
     } catch (e) { /* 忽略 */ }
     if (!line) return;
+    const cpos = (typeof sg.editor.getPosition === 'function') ? sg.editor.getPosition() : null;
+    const cursorLine = cpos && cpos.lineNumber ? cpos.lineNumber : 0;
     const groups = (typeof ideGroupsInit === 'function') ? ideGroupsInit() : {};
     Object.keys(groups).forEach((k) => {
       const pg = groups[k];
@@ -1955,9 +2097,18 @@
       const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
       pg.mdSyncLock = Date.now() + 90;
       body.scrollTop = Math.max(0, top);
+      // 预览滚动后块的位置变了：按光标行重画选中行标记，避免停在旧像素位置
+      if (cursorLine) ideMdDrawMarker(k, cursorLine);
     });
   }
+  const mdPreviewSyncRaf = {};
   function ideMdSyncFromPreview(gid) {
+    const key = String(gid || '');
+    if (mdPreviewSyncRaf[key]) return;
+    const run = () => { mdPreviewSyncRaf[key] = 0; ideMdSyncFromPreviewNow(gid); };
+    mdPreviewSyncRaf[key] = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame(run) : (setTimeout(run, 16), 1);
+  }
+  function ideMdSyncFromPreviewNow(gid) {
     const g = ideGroup(gid);
     if (!g || !g.md || !g.mdActive || !g.mdRel) return;
     const body = mdPart(gid, 'body');
@@ -1994,6 +2145,8 @@
       el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
     body.addEventListener('dblclick', (e) => {
+      // 普通双击保留预览里的选词 / 复制；Alt（或 Ctrl/⌘）+ 双击才跳回源码对应行
+      if (!(e.altKey || e.ctrlKey || e.metaKey)) return;
       const target = e.target && e.target.closest ? e.target.closest('[data-src-line]') : null;
       if (!target) return;
       const line = parseInt(target.getAttribute('data-src-line') || '', 10) || 0;
@@ -2025,6 +2178,8 @@
     else html = '<pre>' + escapeHtml(text) + '</pre>';
     html = String(html == null ? '' : html);
     body.innerHTML = html || '<div class="ide-empty">（空文档）</div>';
+    body.title = 'Alt+双击块可跳到源码对应行';
+    body._mdSyncBlocks = null;
     ideMdDecorate(body, rel);
     ideMdAnnotateLines(body, text);
     if (window.enhanceRichMedia) {
@@ -2243,13 +2398,26 @@
   function ideMdToggle(force) {
     return ideMdToggleForGroup(state.ideActiveGroup, force);
   }
-  async function ideMdOpenToSide() {
+  async function ideMdOpenToSide(opts) {
+    const o = opts || {};
     const g = ideGroup();
     const rel = g.mdRel || g.open;
     if (!rel || !ideMdEligible(rel)) { safeToast('只有 Markdown 文件支持预览'); return; }
     const origin = state.ideActiveGroup || 'left';
-    let target = '';
     const ids = (typeof ideLayoutLeafIds === 'function') ? ideLayoutLeafIds() : [];
+    // Ctrl+K V 等连续快捷键：当前组已是该文件的预览时切回源码组，避免把另一侧的源码组覆盖成预览
+    if (o.preferSource && g.md && g.mdActive) {
+      const src = ids.map((k) => ideGroup(k)).find((x) => x && x.id !== g.id
+        && !(x.md && x.mdActive) && x.editor && x.editor.getModel && state.ideModels[rel]
+        && x.editor.getModel() === state.ideModels[rel]);
+      if (src) {
+        ideSetActiveGroup(src.id);
+        try { if (src.editor && typeof src.editor.focus === 'function') src.editor.focus(); } catch (e) { /* 忽略 */ }
+      }
+      return;
+    }
+    const hadEditorFocus = !!(o.keepFocus && typeof ideEditorFocused === 'function' && ideEditorFocused());
+    let target = '';
     if (ids.length > 1) {
       const i = ids.indexOf(origin);
       target = ids[i + 1] || ids[i - 1] || '';
@@ -2259,6 +2427,12 @@
     if (!target) return;
     ideSetActiveGroup(target);
     await ideMdOpenTab(target, rel);
+    // 从编辑器里触发（Ctrl+K V）：活动组与焦点留在原编辑器，不打断继续输入
+    if (hadEditorFocus) {
+      ideSetActiveGroup(origin);
+      const og = ideGroup(origin);
+      try { if (og && og.editor && typeof og.editor.focus === 'function') og.editor.focus(); } catch (e) { /* 忽略 */ }
+    }
   }
   function ideMdReturnToSource(gid) {
     const g = ideGroup(gid || state.ideActiveGroup);

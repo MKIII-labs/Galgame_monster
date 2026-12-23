@@ -443,9 +443,22 @@ function createBuiltinBrowser(opts) {
     }
   }
 
+  /** 内置浏览器只接受 http(s) 与 about:blank；file:// / javascript: / data: 等一律拒绝（避免绕过预览服务的沙箱边界）。 */
+  function safeBrowserUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return 'about:blank';
+    if (s === 'about:blank') return s;
+    try {
+      const u = new URL(s);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    } catch (e) { /* 非法地址 */ }
+    return '';
+  }
   function createTab(url) {
     const win = windowAlive();
     if (!win) throw new Error('窗口尚未就绪');
+    const safeUrl = safeBrowserUrl(url);
+    if (!safeUrl) throw new Error('只支持打开 http / https 地址');
     const id = 'bt' + (++seq);
     const view = new WebContentsView({
       webPreferences: {
@@ -458,7 +471,7 @@ function createBuiltinBrowser(opts) {
     });
     try { view.setBackgroundColor('#ffffff'); } catch (e) { /* 旧版没有该方法 */ }
     const tab = {
-      id, view, url: String(url || 'about:blank'), title: '',
+      id, view, url: safeUrl, title: '',
       loading: true, debugged: false, events: [], seq: 0, waiters: new Set(),
       picking: false, logs: [], error: null,
     };
@@ -476,6 +489,15 @@ function createBuiltinBrowser(opts) {
     } catch (e) {
       log('browser debugger attach failed: ' + ((e && e.message) || e));
     }
+    // 页面内跳转 / 重定向 / window.open 同样限制协议，防止页面或 CDP 导航到 file: 等越界目标
+    const guardNav = (event, targetUrl) => {
+      if (!safeBrowserUrl(targetUrl)) {
+        try { event.preventDefault(); } catch (e) { /* ignore */ }
+        log('browser blocked navigation: ' + String(targetUrl || '').slice(0, 120));
+      }
+    };
+    wc.on('will-navigate', guardNav);
+    wc.on('will-redirect', guardNav);
     wc.on('did-start-loading', () => {
       tab.loading = true;
       tab.error = null;
@@ -507,8 +529,9 @@ function createBuiltinBrowser(opts) {
     });
     // target=_blank / window.open：新链接在同一个内置浏览器里开新标签，不弹系统窗口
     wc.setWindowOpenHandler(({ url: target }) => {
-      if (/^https?:/i.test(target)) {
-        try { createTab(target); } catch (e) { log('browser open failed: ' + e.message); }
+      const safe = safeBrowserUrl(target);
+      if (safe && safe !== 'about:blank') {
+        try { createTab(safe); } catch (e) { log('browser open failed: ' + e.message); }
       }
       return { action: 'deny' };
     });
@@ -616,7 +639,9 @@ function createBuiltinBrowser(opts) {
     const tab = tabById(body.id);
     if (!tab) throw new Error('还没有打开任何标签页');
     if (action === 'navigate') {
-      tab.url = String(body.url || 'about:blank');
+      const safe = safeBrowserUrl(body.url || 'about:blank');
+      if (!safe) throw new Error('只支持打开 http / https 地址');
+      tab.url = safe;
       reveal();
       await tab.view.webContents.loadURL(tab.url);
       return { tab: { id: tab.id, url: tab.url, title: tab.title, active: true } };
@@ -697,7 +722,9 @@ function createBuiltinBrowser(opts) {
       return;
     }
     if (pathname.startsWith('/json/new')) {
-      const target = createTab(url.searchParams.get('url') || 'about:blank');
+      const safe = safeBrowserUrl(url.searchParams.get('url') || 'about:blank');
+      if (!safe) return json(res, 400, { error: '只支持 http / https 地址' });
+      const target = createTab(safe);
       activeId = target.id;
       reveal();
       json(res, 200, {
@@ -722,6 +749,11 @@ function createBuiltinBrowser(opts) {
       const body = await readBody(req);
       const tab = tabById(body.tab);
       if (!tab) return json(res, 404, { error: '没有标签页' });
+      if (String(body.method || '') === 'Page.navigate') {
+        const safe = safeBrowserUrl((body.params || {}).url || '');
+        if (!safe) return json(res, 200, { error: '只支持打开 http / https 地址' });
+        body.params = Object.assign({}, body.params, { url: safe });
+      }
       try {
         const result = await sendCommand(tab, String(body.method || ''), body.params || {});
         json(res, 200, { result: result || {} });
@@ -794,13 +826,18 @@ function createBuiltinBrowser(opts) {
       // 不要回推 browser:state：页面收到状态又会重新量矩形，形成每秒一次的 IPC 回环。
     });
     ipcMain.on('browser:navigate', (_e, payload) => {
+      const safe = safeBrowserUrl((payload || {}).url || 'about:blank');
+      if (!safe) { log('browser navigate blocked: unsupported url'); return; }
       const tab = activeTab() || createTab('about:blank');
-      const url = String((payload || {}).url || 'about:blank');
-      tab.url = url;
-      tab.view.webContents.loadURL(url).catch((e) => log('browser navigate failed: ' + e.message));
+      tab.url = safe;
+      tab.view.webContents.loadURL(safe).catch((e) => log('browser navigate failed: ' + e.message));
     });
     ipcMain.on('browser:new-tab', (_e, payload) => {
-      try { createTab(String((payload || {}).url || 'about:blank')); } catch (e) { log(e.message); }
+      try {
+        const safe = safeBrowserUrl((payload || {}).url || 'about:blank');
+        if (!safe) { log('browser new-tab blocked: unsupported url'); return; }
+        createTab(safe);
+      } catch (e) { log(e.message); }
     });
     ipcMain.on('browser:select-tab', (_e, id) => {
       try { selectTab(id); } catch (e) { /* ignore */ }

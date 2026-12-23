@@ -123,8 +123,24 @@
       const i = state.ideTabList.indexOf(state.ideOpen);
       ideCloseTabs((p) => state.ideTabList.indexOf(p) > i, '关闭右侧');
     } },
+    { title: '关闭已保存标签', when: () => {
+      const g = (typeof ideGroup === 'function') ? ideGroup() : null;
+      const saved = g ? (g.tabs || []).filter((p) => !ideIsBrowserItem(p) && !state.ideDirtyMap[p]) : [];
+      return saved.length ? true : '当前分组没有已保存的标签';
+    }, run: () => { if (typeof ideCloseSavedTabs === 'function') ideCloseSavedTabs(); } },
     { title: '关闭全部标签', when: needTabish, run: () => ideCloseTabs(() => true, '全部关闭') },
-    { title: '固定当前标签（取消预览斜体）', when: () => (state.idePreviewTab && state.idePreviewTab === state.ideOpen ? true : '当前标签不是预览标签'), run: () => idePinTab(state.ideOpen) },
+    { title: '保持打开（取消预览状态）', when: () => (state.idePreviewTab && state.idePreviewTab === state.ideOpen ? true : '当前标签不是预览标签'), run: () => idePinTab(state.ideOpen) },
+    { title: '固定当前标签', when: () => {
+      const g = (typeof ideGroup === 'function') ? ideGroup() : null;
+      const rel = g && g.open;
+      if (!rel || ideIsBrowserItem(rel) || !(g.tabs || []).includes(rel)) return '当前没有可固定的文件标签';
+      return ideIsTabPinned(g.id, rel) ? '当前标签已固定' : true;
+    }, run: () => { const g = ideGroup(); if (g && g.open) ideTabSetPinned(g.open, g.id, true); } },
+    { title: '取消固定当前标签', when: () => {
+      const g = (typeof ideGroup === 'function') ? ideGroup() : null;
+      const rel = g && g.open;
+      return (rel && ideIsTabPinned(g.id, rel)) ? true : '当前标签不是固定标签';
+    }, run: () => { const g = ideGroup(); if (g && g.open) ideTabSetPinned(g.open, g.id, false); } },
     { title: '保持编辑器打开（关闭预览页签）', when: () => (typeof idePreviewEnabled === 'function' && idePreviewEnabled() ? true : '预览页签已关闭'), run: () => ideSetPreviewEnabled(false) },
     { title: '恢复预览页签（资源管理器单击进入预览）', when: () => (typeof idePreviewEnabled === 'function' && !idePreviewEnabled() ? true : '预览页签已开启'), run: () => ideSetPreviewEnabled(true) },
     { title: '切换：Quick Open 使用预览页签', run: () => ideTogglePreviewFromQuickOpen() },
@@ -158,7 +174,7 @@
     { title: '配置轻量模型（AI Tab 补全）', run: () => { if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'chat' }); } },
     { title: '网页预览', key: 'Ctrl+Alt+V', hk: 'ed.htmlPreview', run: () => idePreviewPreviewHtml() },
     { title: 'Markdown 预览', key: 'Ctrl+Shift+V', hk: 'ed.mdPreview', when: needMd, run: () => ideMdToggle() },
-    { title: 'Markdown 预览到侧边', hk: 'ide.mdPreviewSide', when: needMd, run: () => ideMdOpenToSide() },
+    { title: 'Markdown 预览到侧边', hk: 'ide.mdPreviewSide', when: needMd, run: () => ideMdOpenToSide({ keepFocus: true, preferSource: true }) },
     { title: '打开快捷键设置', hk: 'ide.keybindings', run: () => {
       if (window.gmOpenSettings) window.gmOpenSettings({ tab: 'keys' });
       else if (typeof openModal === 'function') openModal({ tab: 'keys' });

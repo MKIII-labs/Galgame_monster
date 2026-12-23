@@ -1119,11 +1119,13 @@
     btn.textContent = '收起';
     if (window.enhanceRichMedia) window.enhanceRichMedia(out, true);
   };
-  BlockEditor.prototype.setMarkdown = function (md) {
+  BlockEditor.prototype.setMarkdown = function (md, opts) {
     if (this._emitTimer) { clearTimeout(this._emitTimer); this._emitTimer = 0; }
     this.blocks = parse(md);
-    this._history = [];
-    this._redo = [];
+    if (!(opts && opts.keepHistory)) {
+      this._history = [];
+      this._redo = [];
+    }
     this.render();
   };
   BlockEditor.prototype.getMarkdown = function () {

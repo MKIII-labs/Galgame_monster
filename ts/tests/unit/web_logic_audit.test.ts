@@ -87,24 +87,26 @@ test("reader/state.js：默认缩放为 100%（actual），旧版存下的 width
   vm.createContext(ctx);
   loadScript(ctx, "reader/state.js");
   const RDR = ctx.RDReader;
-  expect(RDR.state.rd.zoomMode).toBe("actual");
-  expect(RDR.state.prefs.zoomMode).toBe("actual");
-  expect(RDR.state.prefs.zoom).toBe(1);
+  // Phase 4B2b 后状态由 createState 按分组创建，偏好挂在 RDR.prefs 上（旧的 RDR.state 单例已移除）
+  const st = RDR.createState(null, "left");
+  expect(st.rd.zoomMode).toBe("actual");
+  expect(RDR.prefs.zoomMode).toBe("actual");
+  expect(RDR.prefs.zoom).toBe(1);
 
   // 旧版本（无 v 字段）：保留字号 / 行距 / 左栏，缩放回到新默认 100%
   store["rd_prefs_v2"] = JSON.stringify({ fs: 20, lh: 2, left: false, zoomMode: "width", zoom: 0.8 });
   RDR.loadPrefs();
-  expect(RDR.state.prefs.fs).toBe(20);
-  expect(RDR.state.prefs.lh).toBe(2);
-  expect(RDR.state.prefs.left).toBe(false);
-  expect(RDR.state.prefs.zoomMode).toBe("actual");
-  expect(RDR.state.prefs.zoom).toBe(1);
+  expect(RDR.prefs.fs).toBe(20);
+  expect(RDR.prefs.lh).toBe(2);
+  expect(RDR.prefs.left).toBe(false);
+  expect(RDR.prefs.zoomMode).toBe("actual");
+  expect(RDR.prefs.zoom).toBe(1);
 
   // v3 起用户主动设置的缩放正常沿用
   store["rd_prefs_v2"] = JSON.stringify({ v: 3, fs: 16, zoomMode: "custom", zoom: 1.5 });
   RDR.loadPrefs();
-  expect(RDR.state.prefs.zoomMode).toBe("custom");
-  expect(RDR.state.prefs.zoom).toBe(1.5);
+  expect(RDR.prefs.zoomMode).toBe("custom");
+  expect(RDR.prefs.zoom).toBe(1.5);
 
   // 保存后带上版本号
   RDR.savePrefs();

@@ -163,6 +163,9 @@
   const railMore = $('#btn-rail-more');
   if (railMore) railMore.onclick = open;
   document.addEventListener('keydown', (e) => {
+    // 输入框 / 编辑器 / 终端里不抢 Ctrl+K（Monaco 与原生输入各有自己的 Ctrl+K 语义）
+    if ((typeof isTypingTarget === 'function' && isTypingTarget(e.target))
+        || (typeof ideEditorFocused === 'function' && ideEditorFocused())) return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (palette.classList.contains('hidden')) open();

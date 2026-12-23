@@ -5949,6 +5949,17 @@ try {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', ctrlKey: true, bubbles: true, cancelable: true }));
       await sleep2(40);
       const toFirst = state.ideActiveGroup === (ids[0] || 'left');
+      // 普通输入框聚焦时组焦点快捷键让路（不切组）
+      const gi = document.createElement('input');
+      gi.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(gi);
+      gi.focus();
+      await sleep2(30);
+      gi.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', altKey: true, bubbles: true, cancelable: true }));
+      await sleep2(40);
+      const inputGuard = state.ideActiveGroup === (ids[0] || 'left');
+      gi.remove();
+      await sleep2(30);
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', altKey: true, bubbles: true, cancelable: true }));
       await sleep2(40);
       const toSecond = !!ids[1] && state.ideActiveGroup === ids[1];
@@ -5976,9 +5987,9 @@ try {
       if ((state.ideTabList || []).includes(note)) { try { ideCloseTabForce(note); } catch (e) {} }
       await openIdeFile(code, { pin: true });
       return {
-        ok: splitOk && toFirst && toSecond && hintHasSide && sideOpened && paletteClosed,
-        detail: '分屏=' + splitOk + ' Ctrl+1=' + toFirst + ' Alt+2=' + toSecond + ' 侧开提示=' + hintHasSide
-          + ' Ctrl+Enter侧开=' + sideOpened + ' 面板关闭=' + paletteClosed,
+        ok: splitOk && toFirst && toSecond && inputGuard && hintHasSide && sideOpened && paletteClosed,
+        detail: '分屏=' + splitOk + ' Ctrl+1=' + toFirst + ' Alt+2=' + toSecond + ' 输入框让路=' + inputGuard
+          + ' 侧开提示=' + hintHasSide + ' Ctrl+Enter侧开=' + sideOpened + ' 面板关闭=' + paletteClosed,
       };
     })()`);
   });
@@ -6015,8 +6026,14 @@ try {
         await sleep2(120);
       }
       const markerOn = await waitFor(() => !!box.querySelector('.ide-md-line-marker.on'), 700);
-      // 双击预览块 → 返回源码并定位
-      if (target) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+      // 普通双击保留预览选词；Alt+双击预览块 → 返回源码并定位
+      let dblStays = false;
+      if (target) {
+        target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+        await sleep2(90);
+        dblStays = !!ideGroup('left').mdActive;
+        target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, altKey: true }));
+      }
       await waitFor(() => !ideGroup('left').mdActive, 1200);
       await sleep2(80);
       const ed1 = state.ideEditor;
@@ -6058,8 +6075,8 @@ try {
       state.ideDirtyMap[rel] = false;
       if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
       return {
-        ok: mapped && markerOn && dblOk && sideReady && srcToPrev && prevToSrc && menuOk,
-        detail: '行映射=' + mapped + ' 选中标记=' + markerOn + ' 双击跳转=' + dblOk
+        ok: mapped && markerOn && dblStays && dblOk && sideReady && srcToPrev && prevToSrc && menuOk,
+        detail: '行映射=' + mapped + ' 选中标记=' + markerOn + ' 双击保留选词=' + dblStays + ' 双击跳转=' + dblOk
           + ' 侧边预览=' + sideReady + ' 编辑→预览=' + srcToPrev + ' 预览→编辑=' + prevToSrc + ' 标签菜单=' + menuOk + syncDbg,
       };
     })()`);
@@ -6074,10 +6091,28 @@ try {
       await openIdeFile(note, { pin: true });
       await waitFor(() => state.ideOpen === note && state.ideModels[note], 1800);
       const key = (opts) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, opts)));
+      // 输入框 / 编辑器里不接管 Ctrl+K（让原生输入与 Monaco 自带 Ctrl+K 快捷键正常工作）
+      const tmp = document.createElement('input');
+      tmp.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(tmp);
+      tmp.focus();
+      await sleep2(40); // 等 Monaco 的 editorTextFocus 上下文随 blur 更新
+      const skipEv = new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true });
+      tmp.dispatchEvent(skipEv);
+      const skipStatus = String((document.getElementById('ide-status-enc') || {}).textContent || '');
+      const typingSkip = !skipEv.defaultPrevented && skipStatus.indexOf('Ctrl+K') < 0;
+      tmp.remove();
+      if (document.body.focus) document.body.focus();
+      await sleep2(40);
       key({ key: 'k', code: 'KeyK', ctrlKey: true });
+      const hudShown = await waitFor(() => {
+        const el = document.getElementById('ide-status-enc');
+        return !!(el && el.classList.contains('ide-status-flash') && String(el.textContent || '').indexOf('Ctrl+K') >= 0);
+      }, 400);
       key({ key: 'v', code: 'KeyV' });
       const opened = await waitFor(() => ideLayoutLeafIds().length >= 2
         && ideLayoutLeafIds().some((k) => k !== 'left' && ideGroup(k).md && ideGroup(k).mdActive && ideGroup(k).mdRel === note), 2200);
+      const hudCleared = !((document.getElementById('ide-status-enc') || {}).classList || { contains: () => false }).contains('ide-status-flash');
       await sleep2(140); // 等 ideLayoutSplit 的 30ms 焦点回调结束，避免测试与真实焦点抢时序
       const ids = ideLayoutLeafIds();
       ideSetActiveGroup(ids[0] || 'left');
@@ -6088,7 +6123,201 @@ try {
       await sleep2(40);
       const second = !!ids[1] && state.ideActiveGroup === ids[1];
       try { ideLayoutJoinAll('left'); } catch (e) { /* 忽略 */ }
-      return { ok: opened && first && second, detail: 'Ctrl+K V=' + opened + ' 组1=' + first + ' 组2=' + second };
+      return { ok: opened && first && second && typingSkip && hudShown && hudCleared,
+        detail: 'Ctrl+K V=' + opened + ' 组1=' + first + ' 组2=' + second
+          + ' 输入框让路=' + typingSkip + ' HUD=' + hudShown + ' HUD收起=' + hudCleared };
+    })()`);
+  });
+
+  await check('p0.markdown_line_mapping_struct', '10 预览、阅读与导出', 'Markdown 行映射覆盖段落 / 引用 / 列表 / 表格 / 代码 / 公式并跳过被过滤标题', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('p0-map.md'))};
+      const md = [
+        '# 映射测试', '',
+        '第一段第一行', '第一段第二行', '',
+        '> 引用一', '> 引用二', '',
+        '- 项一', '- 项二', '  - 嵌套项', '- 项三', '',
+        '| A | B |', '|---|---|', '| 1 | 2 |', '',
+        '\`\`\`js', 'const x = 1;', '\`\`\`', '',
+        '## 完成', '',
+        '### 第三节', '',
+        '$$', 'a + b', '$$', '',
+        '结束段落', '',
+      ].join('\\n');
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: md });
+      const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitFor = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep2(20); } return false; };
+      try { ideLayoutJoinAll('left'); } catch (e) { /* 忽略 */ }
+      await openIdeFile(rel, { pin: true });
+      await waitFor(() => state.ideOpen === rel && state.ideModels[rel], 1800);
+      await ideMdOpenTab('left', rel);
+      await waitFor(() => {
+        const b = document.querySelector('#ide-md .ide-md-body');
+        return !!(b && b.querySelectorAll('[data-src-line]').length >= 6);
+      }, 2200);
+      const body = document.querySelector('#ide-md .ide-md-body');
+      const hs = body ? Array.from(body.querySelectorAll(':scope > h1, :scope > h2, :scope > h3')) : [];
+      const bl = body ? Array.from(body.children).filter((el) => !/^H[1-6]$/.test(el.tagName)) : [];
+      const hLines = hs.map((h) => Number(h.getAttribute('data-src-line') || 0));
+      const bLines = bl.map((el) => Number(el.getAttribute('data-src-line') || 0));
+      const hTexts = hs.map((h) => (h.textContent || '').trim());
+      const expB = [3, 6, 9, 14, 18, 26, 30];
+      const bOk = bLines.length === expB.length && expB.every((n, k) => bLines[k] === n);
+      const hOk = hLines.length === 2 && hLines[0] === 1 && hLines[1] === 24 && hTexts.join('|').indexOf('完成') < 0;
+      try { ideMdDiscard('left'); } catch (e) {}
+      if ((state.ideTabList || []).includes(rel)) { state.ideDirtyMap[rel] = false; try { ideCloseTabForce(rel); } catch (e) {} }
+      return { ok: bOk && hOk, detail: '块行=' + bLines.join(',') + ' 标题行=' + hLines.join(',') + ' 标题=' + hTexts.join('/') };
+    })()`);
+  });
+
+  await check('p0.tab_drop_tab_copy', '2 编辑器与布局', 'Ctrl 拖标签到另一分组标签 = 复制（源保留、effectAllowed=copyMove）', async () => {
+    return ev(`(async () => {
+      const code = ${esc(relOf('code.js'))};
+      const note = ${esc(relOf('note.md'))};
+      const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitFor = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep2(20); } return false; };
+      try { ideLayoutJoinAll('left'); } catch (e) { /* 忽略 */ }
+      if ((state.ideTabList || []).includes(note)) { try { ideCloseTabForce(note); } catch (e) { /* 忽略 */ } }
+      await openIdeFile(code, { pin: true });
+      await waitFor(() => state.ideOpen === code && state.ideModels[code], 1500);
+      await ideOpenToSide(note, 'left');
+      const splitOk = await waitFor(() => ideLayoutLeafIds().length >= 2
+        && ideLayoutLeafIds().some((k) => k !== 'left' && (ideGroup(k).tabs || []).includes(note)), 1800);
+      const ids = ideLayoutLeafIds();
+      const rightId = ids.find((k) => k !== 'left') || '';
+      const srcTab = rightId ? document.querySelector('.ide-pane[data-pane="' + rightId + '"] .ide-tab[data-path="' + note + '"]') : null;
+      const dstTab = document.querySelector('.ide-pane[data-pane="left"] .ide-tab[data-path="' + code + '"]');
+      let effect = '', destHas = false, sourceKept = false;
+      if (srcTab && dstTab) {
+        const dt = { effectAllowed: '', dropEffect: '', setData() {}, getData() { return ''; }, setDragImage() {} };
+        const fire = (el, type, extra) => {
+          const ev = new DragEvent(type, Object.assign({ bubbles: true, cancelable: true }, extra || {}));
+          try { Object.defineProperty(ev, 'dataTransfer', { value: dt }); } catch (e) { /* 忽略 */ }
+          el.dispatchEvent(ev);
+        };
+        fire(srcTab, 'dragstart');
+        effect = String(dt.effectAllowed || '');
+        fire(dstTab, 'dragover', { ctrlKey: true });
+        fire(dstTab, 'drop', { ctrlKey: true });
+        fire(srcTab, 'dragend');
+        await waitFor(() => (ideGroup('left').tabs || []).includes(note), 1200);
+        const leftTabs = ideGroup('left').tabs || [];
+        const rightTabs = ideGroup(rightId) ? (ideGroup(rightId).tabs || []) : [];
+        destHas = leftTabs.includes(code) && leftTabs.includes(note);
+        sourceKept = rightTabs.includes(note);
+      }
+      try { ideLayoutJoinAll('left'); } catch (e) { /* 忽略 */ }
+      if ((state.ideTabList || []).includes(note)) { try { ideCloseTabForce(note); } catch (e) { /* 忽略 */ } }
+      try { await openIdeFile(code, { pin: true }); } catch (e) { /* 忽略 */ }
+      return { ok: splitOk && destHas && sourceKept && effect === 'copyMove',
+        detail: '分屏=' + splitOk + ' 目标有=' + destHas + ' 源保留=' + sourceKept + ' effectAllowed=' + effect };
+    })()`);
+  });
+
+  await check('p0.pinned_tabs_close_saved', '2 编辑器与布局', '固定标签置左 / 取消固定 / 关闭已保存（保留未保存）', async () => {
+    return ev(`(async () => {
+      const code = ${esc(relOf('code.js'))}, note = ${esc(relOf('note.md'))}, review = ${esc(relOf('review.md'))};
+      const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitFor = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep2(20); } return false; };
+      try { ideLayoutJoinAll('left'); idePaletteClose(false); } catch (e) { /* 忽略 */ }
+      for (const p of [code, note, review]) {
+        if ((state.ideTabList || []).includes(p)) { state.ideDirtyMap[p] = false; try { ideCloseTabForce(p); } catch (e) {} }
+      }
+      await openIdeFile(code, { pin: true });
+      await openIdeFile(note, { pin: true });
+      await openIdeFile(review, { pin: true });
+      await waitFor(() => state.ideModels[code] && state.ideModels[note] && state.ideModels[review], 1800);
+      ideSetActiveGroup('left');
+      const g = ideGroup('left');
+      ideTabSetPinned(note, 'left', true);
+      const pinnedSet = Array.isArray(g.pinned) && g.pinned.includes(note);
+      const leftMost = (g.tabs || [])[0] === note;
+      const firstTab = document.querySelector('#ide-tabs .ide-tab');
+      const domPin = !!(firstTab && firstTab.dataset.path === note && firstTab.classList.contains('pinned'));
+      state.ideDirtyMap[code] = true; state.ideDirtyMap[note] = false; state.ideDirtyMap[review] = false;
+      ideCloseSavedTabs('left');
+      await sleep2(100);
+      const tabsAfterClose = (ideGroup('left').tabs || []).slice();
+      const closeOk = tabsAfterClose.length === 1 && tabsAfterClose[0] === code && !(ideGroup('left').pinned || []).length;
+      // 固定顺序与取消固定：review 固定后 note 固定都置左；取消 note 固定后落在固定区之后
+      await openIdeFile(note, { pin: true });
+      await openIdeFile(review, { pin: true });
+      await waitFor(() => state.ideModels[note] && state.ideModels[review], 1500);
+      ideSetActiveGroup('left');
+      ideTabSetPinned(review, 'left', true);
+      ideTabSetPinned(note, 'left', true);
+      const both = (ideGroup('left').tabs || []).slice();
+      const pinOrderOk = both[0] === review && both[1] === note;
+      ideTabSetPinned(note, 'left', false);
+      const afterUnpin = (ideGroup('left').tabs || []).slice();
+      const unpinOk = !(ideGroup('left').pinned || []).includes(note) && afterUnpin[0] === review && afterUnpin[1] === note;
+      // 清理
+      state.ideDirtyMap[code] = false; state.ideDirtyMap[note] = false; state.ideDirtyMap[review] = false;
+      for (const p of [code, note, review]) {
+        if ((state.ideTabList || []).includes(p)) { try { ideCloseTabForce(p); } catch (e) {} }
+      }
+      ideSetActiveGroup('left');
+      return { ok: pinnedSet && leftMost && domPin && closeOk && pinOrderOk && unpinOk,
+        detail: '固定=' + pinnedSet + ' 置左=' + leftMost + ' 标签样式=' + domPin + ' 关闭已保存=' + closeOk
+          + ' 双固定顺序=' + pinOrderOk + ' 取消固定=' + unpinOk };
+    })()`);
+  });
+
+  await check('p0.quickopen_symbol_line_side', '13 命令、批注与外部集成', 'Quick Open 符号 / 行号模式 Ctrl+Enter 在侧边打开并定位', async () => {
+    return ev(`(async () => {
+      const code = ${esc(relOf('code.js'))};
+      const sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitFor = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep2(20); } return false; };
+      try { ideLayoutJoinAll('left'); idePaletteClose(false); } catch (e) { /* 忽略 */ }
+      if ((state.ideTabList || []).includes(code)) { state.ideDirtyMap[code] = false; try { ideCloseTabForce(code); } catch (e) {} }
+      await openIdeFile(code, { pin: true });
+      await waitFor(() => state.ideOpen === code && state.ideModels[code], 1500);
+      ideSetActiveGroup('left');
+      // 符号模式：搜到 parityOther，Ctrl+Enter 侧开并定位到函数行
+      idePaletteOpen('symbol');
+      const inp = document.querySelector('#ide-cmd-input');
+      let symItem = false;
+      for (let i = 0; i < 80 && !symItem; i += 1) {
+        inp.value = 'parityOther';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        symItem = !!document.querySelector('#ide-cmd-list .ide-cmd-item');
+        if (!symItem) await sleep2(30);
+      }
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+      const symSide = await waitFor(() => ideLayoutLeafIds().some((k) => k !== 'left' && (ideGroup(k).tabs || []).includes(code)), 1800);
+      await sleep2(160);
+      let symPosOk = false;
+      try {
+        const rg = ideGroup(ideLayoutLeafIds().find((k) => k !== 'left') || 'left');
+        const ed = rg && rg.editor, m = ed && ed.getModel(), p = ed && ed.getPosition();
+        symPosOk = !!(p && m && /function parityOther/.test(m.getLineContent(p.lineNumber)));
+      } catch (e) { /* 忽略 */ }
+      try { ideLayoutJoinAll('left'); } catch (e) { /* 忽略 */ }
+      ideSetActiveGroup('left');
+      if (state.ideOpen !== code) await openIdeFile(code, { pin: true });
+      await sleep2(80);
+      // 行号模式：:9 → 侧开并定位到第 9 行
+      idePaletteOpen('line');
+      const inp2 = document.querySelector('#ide-cmd-input');
+      inp2.value = '9';
+      inp2.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep2(80);
+      const lineItem = !!document.querySelector('#ide-cmd-list .ide-cmd-item');
+      inp2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+      const lineSide = await waitFor(() => ideLayoutLeafIds().some((k) => k !== 'left' && (ideGroup(k).tabs || []).includes(code)), 1800);
+      await sleep2(160);
+      let linePosOk = false;
+      try {
+        const rg2 = ideGroup(ideLayoutLeafIds().find((k) => k !== 'left') || 'left');
+        const ed2 = rg2 && rg2.editor, m2 = ed2 && ed2.getModel(), p2 = ed2 && ed2.getPosition();
+        linePosOk = !!(p2 && m2 && p2.lineNumber === Math.min(9, m2.getLineCount()));
+      } catch (e) { /* 忽略 */ }
+      try { ideLayoutJoinAll('left'); idePaletteClose(false); } catch (e) { /* 忽略 */ }
+      if ((state.ideTabList || []).includes(code)) { state.ideDirtyMap[code] = false; try { ideCloseTabForce(code); } catch (e) {} }
+      return { ok: symItem && symSide && symPosOk && lineItem && lineSide && linePosOk,
+        detail: '符号项=' + symItem + ' 符号侧开=' + symSide + ' 符号定位=' + symPosOk
+          + ' 行号项=' + lineItem + ' 行号侧开=' + lineSide + ' 行号定位=' + linePosOk };
     })()`);
   });
 

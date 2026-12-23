@@ -277,6 +277,13 @@
       const pane = g && (g.paneEl || ideLayoutPaneEl(gid));
       if (!pane) return;
       pane.classList.toggle('locked', !!g.locked);
+      const moreBtn0 = pane.querySelector('.ide-group-more');
+      if (moreBtn0) {
+        moreBtn0.title = g && g.locked ? '更多编辑器组操作（已锁定）' : '更多编辑器组操作';
+        moreBtn0.classList.toggle('on', !!(g && g.locked));
+      }
+      const splitBtn0 = pane.querySelector('.ide-group-split');
+      if (splitBtn0) splitBtn0.disabled = ideLayoutLeafIds().length >= MAX_GROUPS;
       if (gid === 'left') { ideEditorActionsReflow(gid); return; }
       const rel = g ? g.open : '';
       const q = (sel) => pane.querySelector(sel);
@@ -304,13 +311,6 @@
       }
       const saveBtn = q('.ide-ga-save');
       if (saveBtn) saveBtn.classList.toggle('hidden', !rel);
-      const moreBtn = q('.ide-group-more');
-      if (moreBtn) {
-        moreBtn.title = g && g.locked ? '更多编辑器组操作（已锁定）' : '更多编辑器组操作';
-        moreBtn.classList.toggle('on', !!(g && g.locked));
-      }
-      const splitBtn = q('.ide-group-split');
-      if (splitBtn) splitBtn.disabled = ideLayoutLeafIds().length >= MAX_GROUPS;
       ideEditorActionsReflow(gid);
     });
   }
@@ -533,7 +533,7 @@
       try { window.Reader.close(gid); } catch (e) { /* 忽略 */ }
     }
     if (g.mdActive && typeof ideMdHideContent === 'function') { try { ideMdHideContent(gid); } catch (e) { /* 忽略 */ } }
-    g.tabs = []; g.open = ''; g.activeItem = ''; g.preview = ''; g.view = 'editor';
+    g.tabs = []; g.pinned = []; g.open = ''; g.activeItem = ''; g.preview = ''; g.view = 'editor';
     g.md = false; g.mdActive = false; g.mdRel = ''; g.mdEditMode = false;
     g.loadingRel = '';
     g.locked = false;
@@ -597,16 +597,21 @@
     const g = ideGroup(gid);
     const wrap = ideGroupWrap(gid);
     try {
+      const focusFallback = (el) => {
+        if (!el) return;
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+        try { el.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      };
       if (g && g.md && g.mdActive) {
         const body = wrap && wrap.querySelector('.ide-md-body');
-        if (body && typeof body.focus === 'function') body.focus({ preventScroll: true });
+        focusFallback(body || wrap);
       } else if (g && g.view === 'preview') {
         const pv = wrap && wrap.querySelector('.ide-preview');
-        if (pv && typeof pv.focus === 'function') pv.focus({ preventScroll: true });
-      } else if (g && g.editor && typeof g.editor.focus === 'function') {
+        focusFallback(pv || wrap);
+      } else if (g && g.view === 'editor' && g.editor && typeof g.editor.focus === 'function') {
         g.editor.focus();
-      } else if (wrap && typeof wrap.focus === 'function') {
-        wrap.focus();
+      } else {
+        focusFallback(wrap);
       }
     } catch (e) { /* 忽略 */ }
     return true;
@@ -752,6 +757,14 @@
       try { GMIDE.preview.onGroupJoin(removeId, keepId); } catch (e) { /* 忽略 */ }
     }
     (src.tabs || []).forEach((rel) => { if (!(dst.tabs || []).includes(rel)) dst.tabs.push(rel); });
+    if (!Array.isArray(dst.pinned)) dst.pinned = [];
+    if (!Array.isArray(src.pinned)) src.pinned = [];
+    const pinMerge = (dst.pinned || []).concat(src.pinned).filter((rel, i, arr) =>
+      arr.indexOf(rel) === i && (dst.tabs || []).includes(rel));
+    if (pinMerge.length) {
+      dst.pinned = pinMerge;
+      dst.tabs = pinMerge.concat((dst.tabs || []).filter((x) => !pinMerge.includes(x)));
+    }
     Object.keys(src.viewStates || {}).forEach((p) => { if (!dst.viewStates[p]) dst.viewStates[p] = src.viewStates[p]; });
     if (srcActive && (dst.tabs || []).includes(srcActive)) {
       dst.activeItem = srcActive;
