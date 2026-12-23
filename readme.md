@@ -1041,7 +1041,7 @@ Galgame_monster/
 │   └── builtin-browser.js # 内置浏览器：WebContentsView、多标签与本地 CDP 桥
 ├── scripts/              # 开发与运维脚本
 │   ├── build_python_runtime.py · build_release.py · fetch_speech_model.py · make_icon.py
-│   ├── gen_seti_icons.py · clean_unused_imports.py · check_stock_ui.py
+│   ├── gen_seti_icons.py · clean_unused_imports.py
 │   ├── make_shortcut.ps1 · notify.ps1
 │   ├── ui/                # 浏览器交互回归（设置回环基线）
 │   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · follow_test.mjs

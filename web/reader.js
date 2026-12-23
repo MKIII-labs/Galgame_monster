@@ -3781,11 +3781,6 @@
 
   /* ------------------------------------------------------------ 翻译 */
 
-  function blockText(id) {
-    var el = RD.blockEls[id];
-    return el ? el.querySelector('.rd-src').textContent : '';
-  }
-
   /* 译文里的公式：
      - ⟦F1⟧ = 服务端保护下来的原文符号（同原来一样原样还原）；
      - $...$ / $$...$$ = 模型自己写的 LaTeX。

@@ -7,7 +7,6 @@
    ============================================================ */
 
 /* 工作区行：折叠 / 展开整棵文件树，状态记入工作区快照 v1 */
-const IDE_WS_KEY = 'ide_ws_collapsed_v1';
 function ideBindWorkspace() {
   const ws = $('#ide-workspace');
   const tree = $('#ide-tree');

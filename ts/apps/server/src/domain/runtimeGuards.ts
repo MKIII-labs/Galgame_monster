@@ -7,24 +7,13 @@
  */
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { DATA_DIR } from "@gm/shared";
+import { DATA_DIR, errorText } from "@gm/shared";
 import { activeSids } from "./chat/runtime.ts";
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const UNCAUGHT_LIMIT = 5;
 const UNCAUGHT_WINDOW_MS = 60_000;
 const uncaughtAt: number[] = [];
 let installed = false;
-function errorText(err: unknown): string {
-  if (err instanceof Error) return err.stack || err.message || String(err);
-  if (err && typeof err === "object") {
-    try {
-      return JSON.stringify(err);
-    } catch {
-      return String(err);
-    }
-  }
-  return String(err);
-}
 function appendLog(line: string): void {
   try {
     mkdirSync(DATA_DIR, { recursive: true });

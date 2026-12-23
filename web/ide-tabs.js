@@ -17,11 +17,6 @@ try {
   const _sp = window.GMIDE && GMIDE.workspace ? GMIDE.workspace.get().split : null;
   if (_sp && Number(_sp.ratio) >= 0.2 && Number(_sp.ratio) <= 0.8) ideSplitRatio = Number(_sp.ratio);
 } catch (e) { /* 使用默认 50% */ }
-function ideSplitApplyRatio(ratio, save) {
-  ideSplitRatio = Math.max(0.1, Math.min(0.9, Number(ratio) || 0.5));
-  if (typeof ideLayoutApplyRatio === 'function') ideLayoutApplyRatio(ideSplitRatio, save);
-  else if (save && window.GMIDE && GMIDE.workspace) GMIDE.workspace.touch();
-}
 function ideSplitRatioNow() { return ideSplitRatio; }
 
 /* 兼容入口：Ctrl+\\ / 命令“拆分/取消拆分”。分屏开启 = 在活动组右侧拆出新组（复制当前编辑器）；取消 = 全部并回左组。 */

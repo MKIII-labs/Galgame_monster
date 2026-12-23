@@ -5,10 +5,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR, writeJsonAsync } from "@gm/shared";
+import { DATA_DIR, isDict, writeJsonAsync } from "@gm/shared";
 import { loadGlossary, normalizeGlossary, saveGlossary, type GlossaryEntry } from "./speechPolish.ts";
-
-type Dict = Record<string, unknown>;
 
 export const LEARN_MIN_COUNT = 2;
 const LEARN_FILE = "speech-learn.json";
@@ -30,10 +28,6 @@ export interface LearnCandidate {
   raw: string;
   corrected: string;
   count: number;
-}
-
-function isDict(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 export function learnPairId(raw: string, corrected: string): string {

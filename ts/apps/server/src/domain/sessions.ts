@@ -4,10 +4,10 @@
  * 事实源是 events.jsonl；data/session_store/<sid>.json 只是物化缓存。
  * 事件比缓存新时用事件重建，不回写缓存。
  */
-import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, resolve, win32 } from "node:path";
 import {
-  CURRENT_FILE, DATA_DIR, INDEX_FILE, SESSIONS_ROOT, STORE_DIR, cloneContainers, dropCache, newId, readJson, writeJson,
+  CURRENT_FILE, INDEX_FILE, SESSIONS_ROOT, STORE_DIR, cloneContainers, dropCache, newId, readJson, writeJson,
 } from "@gm/shared";
 import type { Message, Session, SessionsIndex } from "@gm/shared";
 import { latestTs, rebuild, safeSid, seedLast, record, recordAll, dropLast } from "./events.ts";
@@ -645,53 +645,6 @@ export function markSessionDeleted(sid: unknown): void {
   const key = String(sid ?? "").trim();
   if (!key) return;
   TOMBSTONES.add(key);
-  dropLast(key);
-  dropCache(storePath(key));
-  if (AGG) {
-    const rows = AGG.sessions.filter((s) => String(s.id) !== key);
-    if (rows.length !== AGG.sessions.length) {
-      AGG.sessions = rows;
-      writeIndex(AGG);
-    }
-  }
-}
-/** 删除会话时清理派生数据：物化缓存、事件流、轨迹、旧版存档。 */
-export function dropSessionFiles(sid: unknown): void {
-  const key = String(sid ?? "").trim();
-  if (!key) return;
-  TOMBSTONES.add(key);
-  const safe = safeSid(key);
-  try {
-    rmSync(storePath(key), { force: true });
-  } catch {
-    /* ignore */
-  }
-  try {
-    rmSync(resolve(SESSIONS_ROOT, safe), { recursive: true, force: true });
-  } catch {
-    /* ignore */
-  }
-  // 轨迹日志：<sid>.jsonl / <sid>.jsonl.1 / <sid>.1.jsonl
-  const traj = resolve(DATA_DIR, "trajectory", safe + ".jsonl");
-  for (const p of [traj, traj + ".1", traj.replace(/\.jsonl$/, ".1.jsonl")]) {
-    try {
-      rmSync(p, { force: true });
-    } catch {
-      /* ignore */
-    }
-  }
-  // 清掉轨迹的事件 / 投影缓存（动态导入，避免 sessions ↔ trajectory 静态循环）
-  void import("./trajectory.ts").then((m) => m.drop(key))
-    .catch(() => undefined);
-  // 旧版存档：<sid>.json / <sid>/
-  const saves = resolve(DATA_DIR, "saves", safe);
-  for (const p of [saves + ".json", saves]) {
-    try {
-      rmSync(p, { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
   dropLast(key);
   dropCache(storePath(key));
   if (AGG) {

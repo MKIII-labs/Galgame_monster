@@ -5,6 +5,18 @@ import { statSync } from "node:fs";
 export function isDict(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
+/** 日志/异常兜底用的错误文本：优先堆栈，对象退化为 JSON。 */
+export function errorText(err: unknown): string {
+  if (err instanceof Error) return err.stack || err.message || String(err);
+  if (err && typeof err === "object") {
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
 export function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();

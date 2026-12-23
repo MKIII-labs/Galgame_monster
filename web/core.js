@@ -2,7 +2,6 @@
    Galgame_monster —— 前端逻辑
    ============================================================ */
 'use strict';
-const TOKEN = window.__TOKEN__ || '';
 const DRAFT_SID = '__draft__';    // 「新对话」的本地草案：发出第一条消息前不落库
 /* 通用小工具：属性转义与语音 PCM 处理（大厅 / 设置页共用） */
 function escAttr(s) {

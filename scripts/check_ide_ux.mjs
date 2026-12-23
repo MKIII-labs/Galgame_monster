@@ -324,7 +324,7 @@ check('搜索后端：include/exclude/大小写/正则/单文件 + SSE 进度取
   && /excludeRxs/.test(read('ts/apps/server/src/domain/ideEdit.ts')));
 check('TabStrip / Split：ARIA / 预览固定 / 跨分组拖拽 / 比例记忆 / 窄屏合并 / 恢复',
   /role', 'tab'/.test(tabsJs) && /ideMoveTabToGroup/.test(tabsJs) && /ideRestoreWorkspaceTabs/.test(tabsJs)
-  && /IDE_SPLIT_MIN_W/.test(tabsJs) && /ideSplitApplyRatio/.test(tabsJs)
+  && /IDE_SPLIT_MIN_W/.test(tabsJs) && /ideLayoutApplyRatio/.test(tabsJs)
   && /moveToGroup: ideMoveTabToGroup/.test(tabsJs)
   && !/function renderIdeTabsGroup\(/.test(read('web/ide-core.js'))
   && !/function ideSplitToggle\(/.test(read('web/ide-core.js')));

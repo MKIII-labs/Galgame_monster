@@ -6,6 +6,7 @@
  */
 import { loadConfig } from "./config.ts";
 import { isDict } from "@gm/shared/util";
+import { errText } from "./mcp.ts";
 type Dict = Record<string, unknown>;
 const DEFAULT_TIMEOUT = 60;
 const PROTOCOL_VERSION = "2025-06-18";
@@ -13,10 +14,6 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 class McpError extends Error {}
-function errText(err: unknown): string {
-  if (isDict(err)) return `MCP 错误 ${str(err["code"])}：${str(err["message"]) || JSON.stringify(err)}`;
-  return `MCP 错误：${str(err)}`;
-}
 function timeoutOf(spec: Dict): number {
   const cfg = loadConfig();
   const raw = spec["timeout"] ?? cfg["mcp_timeout"] ?? DEFAULT_TIMEOUT;

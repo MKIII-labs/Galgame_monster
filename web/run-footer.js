@@ -28,12 +28,6 @@ function _rfRow(rowOrWrap) {
   if (!wrap._row) wrap._row = { _wrap: wrap };
   return wrap._row;
 }
-function _rfEl(tag, cls, text) {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined && text !== null) el.textContent = String(text);
-  return el;
-}
 function _rfDuration(ms) {
   const n = Number(ms) || 0;
   if (n <= 0) return '';

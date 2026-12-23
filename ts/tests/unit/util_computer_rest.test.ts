@@ -1,6 +1,6 @@
 /**
  * Computer Use 其余模块（policy / snapshot / cdp / browser / actions / trace /
- * shots / stop / index）的单测。
+ * shots / index）的单测。
  *
  * 全部使用注入依赖：浏览器进程用假 spawner / 假 fetch，CDP 用 rpc 通道，
  * 不会启动真实浏览器，也不会操作桌面。
@@ -17,7 +17,6 @@ import * as policy from "../../apps/server/src/domain/computer/policy.ts";
 import * as session from "../../apps/server/src/domain/computer/session.ts";
 import * as shots from "../../apps/server/src/domain/computer/shots.ts";
 import * as snapshot from "../../apps/server/src/domain/computer/snapshot.ts";
-import * as stop from "../../apps/server/src/domain/computer/stop.ts";
 import * as trace from "../../apps/server/src/domain/computer/trace.ts";
 
 type Dict = Record<string, unknown>;
@@ -41,7 +40,6 @@ afterEach(() => {
   index.resetAutoShot();
   session.reset();
   trace.reset();
-  stop.clear();
   for (const d of tempDirs.splice(0)) {
     try {
       rmSync(d, { recursive: true, force: true });
@@ -387,14 +385,3 @@ test("shots：保存到沙箱 .gm/screenshots 并返回相对路径", () => {
   expect(shots.savePng(b64, "")).toBe("");
 });
 
-test("stop：急停切换与状态文本", () => {
-  expect(stop.isStopped()).toBe(false);
-  expect(stop.stateText()).toBe("运行中");
-  const seen: boolean[] = [];
-  stop.onChange((value) => seen.push(value));
-  expect(stop.toggle("测试")).toBe(true);
-  expect(stop.stateText()).toContain("已急停");
-  expect(seen).toEqual([true]);
-  stop.clear();
-  expect(stop.isStopped()).toBe(false);
-});

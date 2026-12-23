@@ -108,11 +108,6 @@
   /* ---------------- 基础工具 ---------------- */
   const $id = (id) => document.getElementById(id);
   const basename = (p) => String(p || '').split('/').pop() || '';
-  function extOf(p) {
-    const n = basename(p);
-    const i = n.lastIndexOf('.');
-    return i >= 0 ? n.slice(i + 1).toLowerCase() : '';
-  }
   function safeToast(msg, type, opts) {
     try { if (typeof toast === 'function') toast(msg, type || 'info', opts); } catch (e) { /* 忽略 */ }
   }

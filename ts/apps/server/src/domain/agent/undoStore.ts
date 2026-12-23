@@ -384,14 +384,6 @@ export function resetUndo(): void {
   TURNS.clear();
 }
 // ---------------- 批量撤销 / 重做 / 接纳 ----------------
-/** 按相反顺序批量撤销；返回成功条数（过期 / 已接纳的记为失败）。 */
-export function undoTokens(tokens: unknown[]): number {
-  let done = 0;
-  for (const t of [...(tokens ?? [])].reverse()) {
-    if (undoToken(String(t))) done += 1;
-  }
-  return done;
-}
 /** 重做一次已撤销的写操作（需要写后快照）；返回是否真的改了文件。 */
 export function redoToken(token: string): boolean {
   const item = UNDO.get(token);

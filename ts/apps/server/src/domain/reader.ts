@@ -82,9 +82,6 @@ export function resolveDoc(sandbox: unknown, relIn: unknown): string {
   }
   return validateDocPath(abs, relIn);
 }
-export function readPdfBytes(sandbox: unknown, rel: unknown): Uint8Array {
-  return readFileSync(resolveDoc(sandbox, rel));
-}
 /** doc_id 与 Python 一致：绝对路径 + size + mtime（文件一变就自动失效）。 */
 export function docKey(absPath: string): string {
   let size = 0;

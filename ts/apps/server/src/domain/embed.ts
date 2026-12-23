@@ -19,7 +19,6 @@ import { join } from "node:path";
 import { DATA_DIR, RESOURCES_DIR, ROOT } from "@gm/shared";
 import { loadConfig } from "./config.ts";
 type Dict = Record<string, unknown>;
-export const MODEL_NAME = "BAAI/bge-small-zh-v1.5";
 const MODEL_BUNDLED_CACHE = join(RESOURCES_DIR, "models", "fastembed");
 const MODEL_DATA_CACHE = join(DATA_DIR, "models", "fastembed");
 const HOST_SCRIPT = join(ROOT, "ts", "tools", "embed_host.py");

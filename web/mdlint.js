@@ -16,9 +16,6 @@
   var FULLWIDTH_HASH_RE = /^( {0,3})(＃+)(.*)$/;
   var LIST_RE = /^(\s*)([-*+])(\s+)(.*)$/;
   var TABLE_SEP_RE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
-  function splitLines(text) {
-    return String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
-  }
   /* 行内代码替换成等长空白：后面数 * $ 时不受代码里的符号干扰 */
   function stripInlineCode(line) {
     return String(line).replace(/`[^`]*`/g, function (m) {

@@ -458,7 +458,7 @@ function pickJson(resp: Response, body: string, rid: number): Dict | null {
   }
   return isDict(data) ? data : null;
 }
-function errText(err: unknown): string {
+export function errText(err: unknown): string {
   if (isDict(err)) {
     return `MCP 错误 ${str(err["code"])}：${str(err["message"]) || JSON.stringify(err)}`;
   }

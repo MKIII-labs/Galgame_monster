@@ -7,7 +7,7 @@
  */
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { DATA_DIR } from "@gm/shared";
+import { DATA_DIR, errorText } from "@gm/shared";
 type LogLevel = "info" | "warn" | "error";
 interface LogContext {
   sid?: string;
@@ -22,17 +22,6 @@ const recent: Array<Record<string, unknown>> = [];
 let errorCount = 0;
 let warnCount = 0;
 let storageFailures = 0;
-function errorText(err: unknown): string {
-  if (err instanceof Error) return err.stack || err.message || String(err);
-  if (err && typeof err === "object") {
-    try {
-      return JSON.stringify(err);
-    } catch {
-      return String(err);
-    }
-  }
-  return String(err);
-}
 function append(row: Record<string, unknown>): void {
   const path = resolve(DATA_DIR, "logs", "app.log");
   try {

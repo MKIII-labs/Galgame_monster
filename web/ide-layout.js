@@ -1084,17 +1084,4 @@
   window.ideLayoutSerialize = ideLayoutSerialize;
   window.ideLayoutRestore = ideLayoutRestore;
   window.ideLayoutResetHiddenGroup = ideLayoutResetHiddenGroup;
-  window.ideLayoutRun = function (name) {
-    if (name === 'split-right') return ideLayoutSplit(state.ideActiveGroup, 'right');
-    if (name === 'split-down') return ideLayoutSplit(state.ideActiveGroup, 'down');
-    if (name === 'split-left') return ideLayoutSplit(state.ideActiveGroup, 'left');
-    if (name === 'split-up') return ideLayoutSplit(state.ideActiveGroup, 'up');
-    if (name === 'join') return ideLayoutJoinGroup(state.ideActiveGroup);
-    if (name === 'join-all') return ideLayoutJoinAll('left');
-    if (name === 'close-group') return ideLayoutCloseGroup(state.ideActiveGroup);
-    if (name === 'maximize') return ideLayoutToggleMaximize(state.ideActiveGroup);
-    if (name === 'lock') return ideLayoutToggleLock(state.ideActiveGroup);
-    if (name === 'preset') return ideLayoutApplyPreset(arguments[1]);
-    return false;
-  };
 })();

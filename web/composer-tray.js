@@ -57,5 +57,4 @@
     subtree: true, childList: true, attributes: true, attributeFilter: ['class'],
   });
   sync();
-  window.uiPendingTray = { sync };
 })();

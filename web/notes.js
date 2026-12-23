@@ -2457,9 +2457,6 @@
   function deleteNote(path) {
     deletePaths([path]);
   }
-  function deleteFolder(path) {
-    deletePaths([path]);
-  }
   function exportNote() {
     if (!WS.current) { toast('先打开一篇笔记'); return; }
     const name = noteTitle() + '.md';
@@ -3669,7 +3666,6 @@
   window.setNoteMode = setNoteMode;
   window.bindNotesEvents = bindNotesEvents;
   window.notesCapture = capturePop;
-  window.notesSyncCaptures = syncCaptures;
   window.notesScheduleCaptures = scheduleCaptureSync;
   /* 来源块回链：停靠时留在笔记里，全屏时先收起笔记再定位消息。 */
   window.openChatAtMessage = async function (sid, msgIndex) {

@@ -87,9 +87,6 @@ function ideRemoveGroupState(gid) {
   if (state.ideActiveGroup === gid) state.ideActiveGroup = 'left';
   return true;
 }
-function ideGroupIds() {
-  return Object.keys(ideGroupsInit());
-}
 function ideGroup(gid) {
   const groups = ideGroupsInit();
   return groups[gid || state.ideActiveGroup] || groups.left;

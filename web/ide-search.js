@@ -8,7 +8,6 @@
      → 「撤销上次替换」/ toast 动作撤销；跳转结果不丢搜索上下文。
    - 对外保留 ideSearch / ideReplaceAll / ideRevealLine 等全局入口。
    ============================================================ */
-const IDE_HIT_RE = /^(.+?):(\d+):\s?(.*)$/;
 const IDE_SEARCH_MAX_HITS = 500;
 
 function ideRevealLine(rel, line) {

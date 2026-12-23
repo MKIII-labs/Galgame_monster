@@ -44,7 +44,6 @@ function rcSetGroup(gid) { RC_BASE.gid = rcNormGid(gid); return RC_BASE.gid; }
 function rcGid() { return RC_BASE.gid || 'left'; }
 let ideReviewBusy = false;
 let ideReviewSeq = 0;
-let ideReviewAiBusy = false;
 
 const RC_DOM = {};
 function rcDiffId(id) { return id === 'left' ? 'ide-diff' : 'ide-diff-' + rcNormGid(id); }
@@ -1095,7 +1094,6 @@ function ideReviewBindUI() {
 /* ---------------- 聊天流里的文件改动声明（live / 历史共用） ---------------- */
 const FC_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">'
   + '<path d="M4 1.9h4.6L12.1 5.4v8.7H4z"/><path d="M8.6 1.9v3.5h3.5"/></svg>';
-function ideChangedBase(p) { return rcBase(p); }
 function ideChangedOpen(it) {
   if (!it || !it.path) return;
   if (it.sid && state.sessions.current && it.sid !== state.sessions.current) return typeof toast === 'function' && toast('这个文件属于之前的会话，切回该会话后才能打开');

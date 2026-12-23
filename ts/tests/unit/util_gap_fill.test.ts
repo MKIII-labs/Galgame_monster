@@ -1,5 +1,5 @@
 /**
- * 迁移缺口补齐：settings 迁移 / winShortcut / nudge / exec / files。
+ * 迁移缺口补齐：settings 迁移 / nudge / exec / files。
  * 文件名必须排在 core.test.ts 之后：core 在模块加载时设置 GM_DATA_DIR。
  */
 import { afterAll, describe, expect, test } from "bun:test";
@@ -9,11 +9,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTINGS_VERSION, ensureMigrated, validatePatch } from "../../apps/server/src/domain/settings.ts";
-import {
-  ensureAppIdentity, ensureShortcut, iconBase, parseShortcutJson, pinnedLnk, psQuote,
-  readShortcut, samePath, startMenuLnk,
-} from "../../apps/server/src/domain/winShortcut.ts";
-import type { CommandRunner } from "../../apps/server/src/domain/winShortcut.ts";
 import {
   callSignatureWithScript, scriptStamp, shellIdle,
 } from "../../apps/server/src/domain/agent/exec.ts";
@@ -80,100 +75,6 @@ describe("settings_center.ensure_migrated", () => {
   test("未知键不报错；已知类型仍校验", () => {
     expect(validatePatch({ whatever: 123 })).toEqual([]);
     expect(validatePatch({ settings_level: "nope" })[0]?.key).toBe("settings_level");
-  });
-});
-
-describe("winShortcut", () => {
-  test("路径与字符串工具", () => {
-    expect(startMenuLnk("C:\\Users\\x\\AppData\\Roaming")).toContain("Start Menu");
-    expect(pinnedLnk("C:\\Users\\x\\AppData\\Roaming")).toContain("TaskBar");
-    expect(psQuote("a'b")).toBe("'a''b'");
-    expect(iconBase("C:\\a\\app.ico,0")).toBe("C:\\a\\app.ico");
-    expect(samePath("C:\\A\\b.exe", "c:/a/B.EXE")).toBe(true);
-    expect(samePath("C:\\a", "C:\\b")).toBe(false);
-  });
-
-  test("parseShortcutJson 容忍前置噪声 / 坏 JSON", () => {
-    expect(parseShortcutJson('warning\r\n{"target":"C:\\\\a.exe","args":"--x","workdir":"C:\\\\","icon":"C:\\\\i.ico,0"}'))
-      .toEqual({
-        target: "C:\\a.exe", args: "--x", workdir: "C:\\", icon: "C:\\i.ico,0",
-      });
-    expect(parseShortcutJson("not json")).toBeNull();
-    expect(parseShortcutJson("")).toBeNull();
-  });
-
-  test("readShortcut 用注入 runner，失败返回 {}", () => {
-    const lnk = join(workDir, "read.lnk");
-    writeFileSync(lnk, "", "utf8");
-    const okRunner: CommandRunner = () => ({
-      status: 0,
-      stdout: '{"target":"C:\\\\a.exe","args":"","workdir":"","icon":""}',
-      stderr: "",
-    });
-    expect(readShortcut(lnk, okRunner).target).toBe("C:\\a.exe");
-    const badRunner: CommandRunner = () => ({ status: 1, stdout: "", stderr: "boom" });
-    expect(readShortcut(lnk, badRunner)).toEqual({});
-  });
-
-  test("ensureShortcut：内容一致时不重写，不一致时走写入并标注 AUMID 未迁移", () => {
-    const lnk = join(workDir, "ensure.lnk");
-    const target = join(workDir, "target.exe");
-    writeFileSync(lnk, "", "utf8");
-    writeFileSync(target, "x", "utf8");
-    const calls: string[][] = [];
-    const runner: CommandRunner = (_cmd, args) => {
-      calls.push(args);
-      if (args.includes("-Command") && args.some((a) => a.includes("Save()"))) {
-        return { status: 0, stdout: "", stderr: "" };
-      }
-      return {
-        status: 0,
-        stdout: JSON.stringify({ target, args: "", workdir: "", icon: "" }),
-        stderr: "",
-      };
-    };
-    const same = ensureShortcut(lnk, target, "", "", "Test.AUMID", "", "Galgame_monster", runner);
-    expect(same.ok).toBe(true);
-    expect(same.note).toBe("已存在");
-    expect(calls.length).toBe(1);
-
-    const mismatchRunner: CommandRunner = (_cmd, args) => {
-      calls.push(args);
-      if (args.some((a) => a.includes("Save()"))) return { status: 0, stdout: "", stderr: "" };
-      return {
-        status: 0,
-        stdout: JSON.stringify({ target: "C:\\other.exe", args: "", workdir: "", icon: "" }),
-        stderr: "",
-      };
-    };
-    const wrote = ensureShortcut(lnk, target, "", "", "Test.AUMID", "", "Galgame_monster", mismatchRunner);
-    expect(wrote.ok).toBe(true);
-    expect(wrote.note).toContain("AUMID 未迁移");
-    expect(calls.length).toBe(3);
-  });
-
-  test("ensureShortcut：目标不存在直接失败", () => {
-    const res = ensureShortcut(
-      join(workDir, "none.lnk"),
-      join(workDir, "no-such.exe"),
-      "", "", "Test.AUMID",
-    );
-    expect(res.ok).toBe(false);
-    expect(res.note).toContain("目标不存在");
-  });
-
-  test("ensureAppIdentity 用 reg.exe；失败透传", () => {
-    const calls: string[][] = [];
-    const ok: CommandRunner = (_cmd, args) => {
-      calls.push(args);
-      return { status: 0, stdout: "", stderr: "" };
-    };
-    const res = ensureAppIdentity("Test.AUMID", "Test App", "", ok);
-    expect(res.ok).toBe(true);
-    expect(res.note).toContain("AppUserModelId");
-    expect(calls[0]?.includes("DisplayName")).toBe(true);
-    const bad: CommandRunner = () => ({ status: 1, stdout: "", stderr: "denied" });
-    expect(ensureAppIdentity("Test.AUMID", "Test App", "", bad).ok).toBe(false);
   });
 });
 

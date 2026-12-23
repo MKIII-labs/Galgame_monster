@@ -1,5 +1,5 @@
 /**
- * codesym / exportMd / sandboxLauncher / deploy / computer 的单测。
+ * codesym / exportMd / deploy / computer 的单测。
  * 全部在临时目录里跑；deploy / computer 只做「可注入 runner 的命令拼装」，
  * 不会真的发布站点或打开浏览器。
  */
@@ -135,7 +135,7 @@ describe("codesym：Python ast / 正则回退", () => {
 });
 
 
-describe("exportMd / sandboxLauncher", () => {
+describe("exportMd", () => {
   test("文件名收敛与会话 Markdown", async () => {
     const ex = await import("../../apps/server/src/domain/sessions.ts");
     expect(ex.mdName('a/b:c*?"<>|d', "fb")).toBe("a_b_c_d");
@@ -161,36 +161,6 @@ describe("exportMd / sandboxLauncher", () => {
     expect(md).toContain("![图片](uploads/p.png)");
     expect(md).toContain("这条回复曾被中断");
     expect(md).not.toContain("sys");
-  });
-
-  test("启动器：载荷解码 / 退出码 / 可注入执行器", async () => {
-    const sl = await import("../../apps/server/src/domain/sandboxLauncher.ts");
-    const raw = Buffer.from(JSON.stringify({
-      argv: ["echo", "hi"], shell_cmd: "", cwd: "", network: false,
-    })).toString("base64");
-
-    const payload = sl.decodePayload(raw)!;
-    expect(payload.argv).toEqual(["echo", "hi"]);
-    expect(payload.shell_cmd).toBe("");
-    expect(payload.network).toBe(false);
-    // network 缺省为 true
-    const raw2 = Buffer.from(JSON.stringify({ argv: [] })).toString("base64");
-    expect(sl.decodePayload(raw2)!.network).toBe(true);
-    expect(sl.decodePayload("###")).toBeNull();
-
-    let seen: string[] = [];
-    expect(await sl.main(["launcher", raw], {
-      runDirect: (p) => { seen = p.argv; return 7; },
-    })).toBe(7);
-    expect(seen).toEqual(["echo", "hi"]);
-
-    const errs: string[] = [];
-    expect(await sl.main(["launcher", "###"], {
-      runDirect: () => 0,
-      stderr: (text) => errs.push(text),
-    })).toBe(3);
-    expect(errs[0]).toContain("[sandbox-launcher]");
-    expect(await sl.main(["launcher"])).toBe(2);
   });
 });
 
