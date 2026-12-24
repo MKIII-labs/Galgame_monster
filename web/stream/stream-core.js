@@ -36,6 +36,8 @@ async function streamChat(extra, resume, attach, opts) {
   // resume：续写模式——复用上一条被打断的气泡，把已有文本当流式起点
   let row;
   let base = '';
+  // attach 接管时若已有半截实时行，先把它当占位正文显示，首个重放事件到达后再重绘
+  const attachSeed = (attach && typeof attach.seedText === 'string') ? String(attach.seedText || '') : '';
   if (resume && resume.row) {
     row = resume.row;
     base = resume.base || '';
@@ -130,6 +132,10 @@ async function streamChat(extra, resume, attach, opts) {
   let c = row._content;
   // 流式期间 c 会被换成新建的正文段；过程阶段只收口当前正文段，不把已显示的文字搬进折叠
   const firstContent = c;
+  if (attachSeed && c) {
+    c.textContent = attachSeed;
+    row._raw = attachSeed;
+  }
   // 正文分段：提问卡插在两次正文之间，后续输出另起一段，不再堆到消息末尾
   row._secs = [c];
   row._asks = [];
@@ -156,6 +162,11 @@ async function streamChat(extra, resume, attach, opts) {
     answerPlaceholderGone = true;
     answerPlaceholder.remove();
   };
+  if (attachSeed) {
+    clearAnswerPlaceholder();
+    const seedTextEl = typing.querySelector('.live-text');
+    if (seedTextEl) seedTextEl.textContent = '正在恢复连接…';
+  }
   // 发送后先强制贴底一次：长会话里 live 行 / 状态条若落在 composer 遮罩下，
   // 在首个 SSE 事件到来前会看起来像「发完消息什么都没有」。
   scrollToBottom(true);
@@ -186,6 +197,19 @@ async function streamChat(extra, resume, attach, opts) {
     const n = Math.max(1, Number(obj && obj.n) || 1);
     const why = st === 'network' ? '网络不通' : '请求发送中断';
     retryNote.querySelector('.rn-text').textContent = why + '，已重试 ' + n + ' 次 · 可能是网络或代理不稳定；可以继续等待，或点右侧停止本轮。';
+  };
+  // 客户端连接中断、自动恢复接管期间的状态条：不把 TypeError 写进正文
+  let reconnectNote = null;
+  const showReconnectNote = () => {
+    if (retryNote && retryNote.isConnected) return;
+    if (reconnectNote && reconnectNote.isConnected) return;
+    reconnectNote = document.createElement('div');
+    reconnectNote.className = 'retry-note reconnect-note';
+    reconnectNote.innerHTML = '<span class="rn-ico">⚠</span><span class="rn-text" role="status" aria-live="polite">连接中断，正在自动恢复…</span>';
+    if (row._wrap) {
+      const anchor = (typing && typing.parentNode === row._wrap) ? typing : null;
+      row._wrap.insertBefore(reconnectNote, anchor);
+    }
   };
   // 子代理卡片：按 group 分卡（探索小队 / 子代理小队 / 自动复核 / 工作流子代理…），
   // 同一组内每个代理一行；和审批卡一样放进过程折叠，按事件顺序对应到具体步骤。
@@ -415,6 +439,7 @@ async function streamChat(extra, resume, attach, opts) {
   let doneRunMeta = null;       // 服务端 run_meta（goal / phases / summary / artifacts）
   let doneMsgIdx = null;        // 本轮回复在会话里的消息下标（点击通知时精确定位）
   let streamError = null;       // 流式请求异常（用于后台通知）
+  let clientDisconnected = false; // 客户端网络中断（交给自动恢复，不把异常塞进正文）
   let endReason = null;         // 非正常结束时服务端给的原因（长度/网络/轮数/手动停止…）
   let sawError = false;         // 收到过 error 事件：此时不再接受 replace 覆盖
   // 最近一条错误文案。**不立即写进正文**：上游失败后通常会重试，重试成功时
@@ -1856,7 +1881,10 @@ async function streamChat(extra, resume, attach, opts) {
       streamError = null;
     } else {
       streamError = e;
-      acc += (acc ? '\n\n' : '') + '请求失败：' + e;
+      const netMsg = String((e && (e.message || e.name)) || e || '');
+      const netDrop = /Failed to fetch|NetworkError|Load failed|network error|ERR_CONNECTION|ECONN|ENOTFOUND|ETIMEDOUT|socket hang up/i.test(netMsg);
+      if (!httpRejected && netDrop) clientDisconnected = true;
+      else acc += (acc ? '\n\n' : '') + '请求失败：' + e;
     }
   } finally {
     if (stRef && stRef.stopTimer) { clearTimeout(stRef.stopTimer); stRef.stopTimer = 0; }
@@ -1896,6 +1924,9 @@ async function streamChat(extra, resume, attach, opts) {
     // 后台会话在 slim 数据里没有 messages，不能拿它算下标 / 建操作条
     const bg = !isCur();
     const mine = state.sessions.sessions.find((x) => x.id === sid) || null;
+    const keepSeed = !shown.trim() && !!attachSeed && !gotDone && !serverFinalText;
+    const recovering = clientDisconnected && !gotDone && !httpRejected && !busyRejected && !attachGone && !stopped;
+    if (recovering && !bg) showReconnectNote();
     let idx;
     // 只有真正落库的消息才能写 data-idx：续写复用旧行时保留原下标；
     // 未收到 done 的断流/失败行没有落库下标（以前用本地 messages.length-1 会撞上
@@ -2159,7 +2190,7 @@ async function streamChat(extra, resume, attach, opts) {
         refreshKbIfOpen(memNote && memNote.changed);
       }
       if (wasAtBottom) scrollToBottom(true);  // 原本贴底才重新贴底，消除「结尾跳一下」
-    } else if (serverFinalText != null || !flow) {
+    } else if ((!keepSeed && !clientDisconnected) && (serverFinalText != null || !flow)) {
       // 服务端校正后正文为空（只吐了裸工具 JSON）时也要清掉流式残留
       c.innerHTML = '<p style="color:var(--text-dim)">（无内容）</p>';
     }
@@ -2169,7 +2200,7 @@ async function streamChat(extra, resume, attach, opts) {
       if (typeof idx !== 'number') idx = persistedIdx();
       if (typeof idx === 'number') row.dataset.idx = idx;
       else if (row.dataset) delete row.dataset.idx;
-      row._raw = shown;
+      row._raw = shown || row._raw || attachSeed || '';
       row._wrap.appendChild(buildActions(row, () => row._raw || '', idx, 'ai'));
     }
     // 系统提醒统一摆到正文之后、操作条之前：收尾重排会把正文段追加到 _wrap 末尾，

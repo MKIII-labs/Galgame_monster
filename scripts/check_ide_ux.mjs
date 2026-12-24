@@ -244,7 +244,9 @@ const reviewJs = read('web/ide-review.js');
 check('审阅面板按钮在模板挂载后补绑（P2 统一审阅中心模块）',
   /function ideReviewBindUI\(\)/.test(reviewJs)
   && /rcEl\('ide-review-keep'\)/.test(reviewJs)
-  && /ideReviewBindUI\(\)/.test(read('web/init.js')));
+  && /ideReviewBindUI\(\)/.test(read('web/init.js'))
+  && /function rcOpenSurface\(surface\)[\s\S]{0,600}ensurePanelMounted\('ide-panel'\)/.test(reviewJs)
+  && /surface === 'modal' \? 'left'/.test(reviewJs));
 
 /* ---------- 2.4 P2 统一审阅中心 / DiffViewer ---------- */
 check('统一审阅中心单容器接入 IDE 与 Solo 弹窗，旧 Git diff 视图已移除',

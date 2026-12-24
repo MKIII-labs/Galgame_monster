@@ -75,7 +75,9 @@ async function _keepRecovering(sid, err, tries, stopped) {
       if (typeof gmObsLog === 'function') gmObsLog('recover_taken_over', { sid });
       return;
     }
-    await new Promise((res) => setTimeout(res, 5000));
+    // 网络刚恢复时尽快重连（前几次 1.5s 重试，之后退回 5s，避免长时间断网时高频请求）
+    const wait = stopped ? 5000 : (i < 5 ? 1500 : 5000);
+    await new Promise((res) => setTimeout(res, wait));
   }
   // 等满上限仍没结束：清掉「后台运行中」标记，避免一直骗人
   if (state.streamingSids) delete state.streamingSids[String(sid)];
@@ -168,7 +170,10 @@ async function resumeLiveOutput(sid) {
       await selectSession(key);
     }
     if (!atCur()) return false;            // 切会话失败：别把新行画进别的会话
-    await streamChat({}, null, { since: 0 });
+    // 接管瞬间把当前半截实时正文作为占位带给新行，避免断线期间正文整段消失
+    const oldLive = atCur() ? document.querySelector('#chat .msg.ai[data-live]') : null;
+    const seedText = oldLive && typeof oldLive._raw === 'string' ? oldLive._raw : '';
+    await streamChat({}, null, { since: 0, seedText });
     return true;
   } catch (e) {
     toast('接管输出失败：' + ((e && e.message) || e), 'error');
@@ -187,11 +192,12 @@ function startJobReplay(sid) {
   if (curStream && !curStream.replay) return null;   // 主链路还活着，别动它的 DOM
   const chat = $('#chat');
   if (!chat) return null;
-  // 只有界面里已经有可替代的结构化快照行时，才撤掉未落库的实时行；
-  // 否则保留它，避免恢复早期只剩用户消息 + 停止键（看起来像输出凭空消失）。
-  const snapRow = chat.querySelector('.msg.ai:not([data-live])');
-  if (!snapRow) return null;
-  chat.querySelectorAll('.msg.ai[data-live]').forEach((n) => n.remove());
+  // 保留有内容的断线实时行（半截正文 / 「正在自动恢复…」提示），等收尾 pullState 整窗替换；
+  // 之前按「页面里有任意非 live AI 行」就删实时行，长会话（有历史 AI 消息）会把半截正文整段抹掉。
+  chat.querySelectorAll('.msg.ai[data-live]').forEach((n) => {
+    const hasText = String(n._raw || '').trim() || n.querySelector('.reconnect-note');
+    if (!hasText) n.remove();
+  });
   chat.querySelectorAll('.stream-host').forEach((h) => {
     if (!h.querySelector('.msg')) h.remove();
   });

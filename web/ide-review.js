@@ -524,7 +524,13 @@ function rcStepHunk(delta) {
 
 /* ---------------- 打开 / 关闭中心 ---------------- */
 function rcOpenSurface(surface) {
-  if (typeof state !== 'undefined') rcSetGroup(state.ideActiveGroup || 'left');
+  // IDE 面板是惰性挂载的（#review-center 在 <template id="tpl-ide-panel"> 里）：
+  // Solo 冷启动后直接点「查看变更」时，先挂载面板，否则弹窗卡片会是空的。
+  if (typeof ensurePanelMounted === 'function') ensurePanelMounted('ide-panel');
+  // 面板首次挂载晚于 init 里的绑定时机：补一次绑定，保证弹窗按钮 / 键盘快捷键有事件。
+  if (typeof ideReviewBindUI === 'function') ideReviewBindUI();
+  // Solo 弹窗是全局唯一审阅面：固定用 left 组的原始 DOM，避免活动组是右栏克隆组时 rcEl 找不到弹窗里的节点。
+  if (typeof state !== 'undefined') rcSetGroup(surface === 'modal' ? 'left' : (state.ideActiveGroup || 'left'));
   rcEnsureGroupDom(rcGid());
   if (!RC.open) {
     const a = document.activeElement;
@@ -1081,10 +1087,12 @@ function ideReviewBindGroup(gid) {
   rcSetGroup(prev);
 }
 function ideReviewBindUI() {
-  if (!document.getElementById('ide-review-keep')) return;
-  ideReviewBindGroup('left');
-  if (typeof ideGroupsInit === 'function') Object.keys(ideGroupsInit()).forEach((gid) => ideReviewBindGroup(gid));
-  else ideReviewBindGroup('right');
+  // IDE 面板惰性挂载：Solo 冷启动时审阅 DOM 还不在页面里，但顶部提示栏 / 全局快捷键在模板外，要先绑定。
+  if (document.getElementById('ide-review-keep')) {
+    ideReviewBindGroup('left');
+    if (typeof ideGroupsInit === 'function') Object.keys(ideGroupsInit()).forEach((gid) => ideReviewBindGroup(gid));
+    else ideReviewBindGroup('right');
+  }
   if (rcUiBound) return;
   rcUiBound = true;
   document.addEventListener('keydown', ideReviewKeydown);

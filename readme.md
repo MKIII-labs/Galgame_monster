@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.12.0-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.12.1-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -16,6 +16,14 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+
+**3.12.1 主要变化（2026-12-24）**
+
+- **Agent 长线流式与后台恢复**：
+  - 修复 Agent 模式长线输出在后台断线恢复后消息消失：未落库实时行不再写 `data-idx` 撞正式消息下标，行复用跳过 `data-live` / `.stream-live`；`renderMessages` 记录上次窗口总条数，已到最新时新增消息自动纳入窗口；断线不再把 `TypeError: Failed to fetch` 写进正文，保留半截正文并显示「连接中断，正在自动恢复…」，恢复重试前几次缩短到 1.5s，任务结束后自动替换为完整回复（无需刷新 / 加载更多）。
+  - 新增 `scripts/stream_reconnect_replay.mjs`：真 TS 后端 + mock 上游 + 迁移网关 + 真实浏览器回放后台断线、旧历史与用户消息保留、恢复提示、自动重连及与服务端落库一致性；并补充 `web_render_window.test.ts` 窗口扩展回归单测。
+- **代码瘦身与剪枝**：删除仅测试引用死模块、零引用函数 / 导出并合并重复 helper；清理未使用的 Monaco 语言包与中文 nls、重复 html-report 图示、无引用脚本与 `ai-speech-correction-design.html`；`app/store.py` 收缩为插件 ABI 最小底座；移除未用 `@types/pdfkit`；IDE LOC / 顶层函数基线收紧至 17,086 / 207。
+- **版本与测试基线**：版本单一源升至 3.12.1；`tsc`（含未使用检查）0 error；`bun test tests/unit` **917 pass / 0 fail**（136 文件；随死模块删除移除 8 条测试）；集成冒烟 32/32；`check_web_syntax.mjs` 145 文件、`check_ui_tokens.mjs` 48 项、`hotkeys_test` 93/93、IDE UX 72/72、隔离 parity 120/120（跳过 1）、IDE 收尾门禁 27/27、布局探针 PASS；`stream_reconnect_replay.mjs` PASS。
 
 **3.12.0 主要变化（2026-12-23）**
 
@@ -991,9 +999,9 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 ### 9.1 代码现状与技术债
 
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 542 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 140 文件 / 约 9.0 万行。（规模为 2026-12-21 快照，代码仍在演进，数值会变）
-- **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `notes.js` 约 3.6k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 923 pass / 0 fail（136 个文件）；集成冒烟 32/32，全量 89 个脚本发布前重跑；`check_web_syntax` 149 文件；Python `compileall` 通过、`pytest` 9 项通过。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 539 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 153 文件 / 约 9.0 万行。（规模为 2026-12-24 快照，代码仍在演进，数值会变）
+- **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `chat.js` 约 8.9k、`notes.js` 约 3.7k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 917 pass / 0 fail（136 个文件）；集成冒烟 32/32，全量 89 个脚本发布前重跑；`check_web_syntax` 145 文件；Python `compileall` 通过、`pytest` 4 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 
 ---
@@ -1005,7 +1013,7 @@ Galgame_monster/
 ├── gm.js                 # 终端客户端（Bun）：连上运行中的应用，复用同一会话
 ├── Galgame_monster.bat   # Windows 启动入口：调用 Electron 壳（Electron 主进程拉起 TS 后端 + 网关）
 ├── app/                  # Python 插件运行时（仅 ABI）
-│   ├── store.py          # 路径常量、共享锁、带 mtime 缓存的 JSON 读写、APP_VERSION
+│   ├── store.py          # 路径常量、APP_VERSION（插件 ABI 最小底座）
 │   └── capabilities.py   # 插件能力注册表（from app.capabilities import capability）
 ├── runtime/              # 发布包内置运行时（便携 Python / Bun，不入库）
 ├── ts/                   # TypeScript 后端（Bun）：静态 + 全部 /api + 迁移网关
@@ -1044,7 +1052,7 @@ Galgame_monster/
 │   ├── gen_seti_icons.py · clean_unused_imports.py
 │   ├── make_shortcut.ps1 · notify.ps1
 │   ├── ui/                # 浏览器交互回归（设置回环基线）
-│   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · follow_test.mjs
+│   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · stream_reconnect_replay.mjs · follow_test.mjs
 ├── resources/
 │   ├── presets/          # 示例 Skill 预设（skills 会播种）
 │   ├── eval/             # 基准评测任务与夹具
@@ -1106,20 +1114,21 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
-| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 9 项通过（插件 ABI + 版本单一源 + 启动器监控） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 923 项通过（含 `tsc` 未使用检查 0 错误） |
-| TS 单测 | `cd ts; bun test` | 923 pass / 0 fail（136 个文件） |
+| Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 917 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 917 pass / 0 fail（136 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 149 个文件语法通过（排除 vendor） |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 145 个文件语法通过（排除 vendor） |
 | IDE parity 回放 | `node scripts/ide_parity.mjs` | 120/120 通过、0 失败、1 跳过（需运行中的应用 + Edge；含 VS Code 对齐 P0 五项、固定标签/Close Saved、Quick Open 符号/行号侧开、拖拽拆组/复制、Markdown 行映射与同步、Chord、动作溢出与桌面/调试/构建回放；Electron WebContentsView 由桌面实机脚本覆盖） |
 | IDE 布局探针 | `node scripts/ide_layout_budget.mjs` | PASS：5 种表面均 2 层 / 81px、5 宽度响应式与 header a11y 全过、未知控制台错误 0 |
 | IDE 桌面实机复核 | `node scripts/ide_desktop_check.mjs` | PASS：临时隔离 Electron（独立数据/端口/profile，不碰真实 data）；n=30 性能绝对门槛全过；真实 WebContentsView 静态 HTML 与本地 HTTP 反代渲染通过；未知控制台错误 0 |
 | IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 72/72 通过（含 Phase 1 T3/T4/T5/T7、Phase 2 C/K/S/R/E 与 P0 细节回归静态检查） |
-| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 17,116、CSS 582 行）、语法、令牌、快捷键 93/93、UX 静态 72/72、13 域 parity 120/120（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
+| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 17,086、CSS 582 行）、语法、令牌、快捷键 93/93、UX 静态 72/72、13 域 parity 120/120（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
 | UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
 | Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀、旁白紧凑条目、移动端非模态抽屉；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
 | Agent 回答契约回放 | `node scripts/stream_answer_contract_replay.mjs` | PASS：首正文无需点击可见、点击过程筛选 / 收起不隐藏正文、正文容器身份不变、阅读顺序、旁白在折叠外紧凑、CLS 0.0376、clicks/scroll 0、expand 1；写 `docs/agent-output-ux-plan-20261219/answer-contract-metrics.json` |
 | 流式单折叠回放 | `node scripts/stream_single_fold_replay.mjs` | PASS：默认收起 / 折叠头实时动作 / 占位 / 手动展开不抢滚动 / 过程旁白在折叠外 / 无新步骤胶囊 / 最终答案保持正文 / 无控制台异常 |
+| 流式断线恢复回放 | `node scripts/stream_reconnect_replay.mjs` | PASS：真后端 + mock 上游 + 网关 + 真实浏览器；后台断线期间保留历史 / 用户消息 / 半截正文与恢复提示、不写入 TypeError；网关恢复后完整回复自动出现并与服务端落库一致 |
 | TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
 | TS 集成（全量） | `cd ts; bun run verify:integration` | 89 个脚本；冒烟 32/32（发布前全量重跑） |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
@@ -1244,6 +1253,23 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.12.1（2026-12-24）
+
+**Agent 长线流式与后台恢复**
+
+- 修复后台断线恢复后消息消失：未收到 `done` 的实时行不再写 `data-idx` 撞正式消息下标；`renderMessages` 复用行跳过 `data-live` / `.stream-live`，`_skipIdx` 仅跳过本轮快照；窗口上界按上次总数 `_endTotal` 判断，已到最新时新增消息自动纳入窗口（`web/stream/stream-core.js`、`web/chat.js`、`web/render.js`）。
+- 断线体验：客户端网络断开不再把 `TypeError: Failed to fetch` / `请求失败` 写进正文；保留半截正文（接管新行以原 `_raw` 占位，首个重放事件到达后无重复重绘）并显示「连接中断，正在自动恢复…」；`startJobReplay` 不再因页面存在旧历史 AI 行就误删断线实时行；恢复循环前 5 次重试由 5s 缩短为 1.5s。
+- 回归：新增 `scripts/stream_reconnect_replay.mjs`（真 TS + mock 上游 + 网关 + 浏览器，校验断线提示 / 旧历史保留 / 自动恢复 / 落库一致）；`tests/unit/web_render_window.test.ts` 新增窗口扩展与分页保持单测。
+
+**代码瘦身与剪枝**
+
+- 删除仅测试引用死模块（`winShortcut.ts` / `sandboxLauncher.ts` / `computer/stop.ts`）、零引用函数 / 导出并合并 `errorText` / `errText` / `isDict`；清理 Monaco 未用语言包与 `nls.messages.zh-cn.js`、`html-report` 重复图示、无引用脚本与设计稿；`app/store.py` 收缩为插件 ABI 最小底座；移除未用 `@types/pdfkit`；IDE 基线收紧至 LOC 17,086 / 顶层函数 207。
+
+**版本与测试基线**
+
+- 版本单一源升至 3.12.1：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts`、`architecture.html`、README 同步。
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` **917 pass / 0 fail**（136 个文件）；集成冒烟 32/32；`check_web_syntax` 145 文件、`check_ui_tokens` 48 项、`hotkeys_test` 93/93、IDE UX 72/72、隔离 parity 120/120（跳过 1）、IDE 收尾门禁 27/27、布局探针 PASS；Python `pytest` 4 项通过；`stream_reconnect_replay.mjs` PASS。
 
 ### 3.12.0（2026-12-23）
 
