@@ -25,15 +25,19 @@
       return h;
     },
     /* 渲染窗口的上界（不含）。跳转到很早的消息时先只画目标附近一页，
-       避免从目标一路画到最新；同一会话的后续重绘沿用已展开到的 end。 */
+       避免从目标一路画到最新；同一会话的后续重绘沿用已展开到的 end。
+       但上次已经画到当时最新（prevEnd >= prevTotal）时，新增消息必须纳入窗口：
+       否则断流恢复 / 后台回填后新落库的消息会被旧 end 卡在窗口外（表现为消息消失）。 */
     windowEnd(opts) {
       const o = opts || {};
       const total = Math.max(0, Number(o.total) || 0);
       const start = Math.max(0, Math.min(Number(o.start) || 0, total));
       const page = Math.max(1, Number(o.page) || 30);
       const prevEnd = Number(o.prevEnd);
+      const prevTotal = Number(o.prevTotal);
       if (o.expanding && o.forceWindow && total - start > page * 2) return Math.min(total, start + page);
       if (!o.expanding && o.sameSid && Number.isFinite(prevEnd) && prevEnd > 0) {
+        if (Number.isFinite(prevTotal) && prevEnd >= prevTotal) return total;
         return Math.max(start + 1, Math.min(prevEnd, total));
       }
       return total;

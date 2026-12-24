@@ -1897,6 +1897,18 @@ async function streamChat(extra, resume, attach, opts) {
     const bg = !isCur();
     const mine = state.sessions.sessions.find((x) => x.id === sid) || null;
     let idx;
+    // 只有真正落库的消息才能写 data-idx：续写复用旧行时保留原下标；
+    // 未收到 done 的断流/失败行没有落库下标（以前用本地 messages.length-1 会撞上
+    // 已有的用户消息 / 上一条消息，随后重建时被当成正式消息复用，导致消息被覆盖）。
+    const keepResumeIdx = (!bg && resume && resume.row && row && row.dataset
+      && row.dataset.idx !== undefined && row.dataset.idx !== '')
+      ? Number(row.dataset.idx) : undefined;
+    const persistedIdx = () => {
+      if (bg) return undefined;
+      if (typeof doneMsgIdx === 'number' && Number.isFinite(doneMsgIdx)) return doneMsgIdx;
+      if (gotDone && mine && Array.isArray(mine.messages) && mine.messages.length) return mine.messages.length - 1;
+      return keepResumeIdx;
+    };
     if (shown.trim()) {
       row._raw = shown;
       // 重排 markdown 会改变高度，先记住「用户是否还在跟随」（不是当前位置是否贴底）
@@ -2120,9 +2132,9 @@ async function streamChat(extra, resume, attach, opts) {
           try { decorateCitations(n, sourcesBox); } catch (e) { /* 忽略 */ }
         });
       }
-      idx = (!bg && mine && Array.isArray(mine.messages))
-        ? mine.messages.length - 1 : undefined;
+      idx = persistedIdx();
       if (typeof idx === 'number') row.dataset.idx = idx;
+      else if (row.dataset) delete row.dataset.idx;
       if (typeof renderAnswerTldr === 'function') {
         try { renderAnswerTldr(row, doneRunMeta || row._runMeta, endReason || null); } catch (e) { /* 摘要失败不影响正文 */ }
       }
@@ -2154,8 +2166,9 @@ async function streamChat(extra, resume, attach, opts) {
     // 空正文 / 请求失败的中断轮：上面没有建操作条，这里补上。
     // 否则「历史压缩」圆环挂不到这条消息上——表现就是「只有完整输出完才能压缩」。
     if (!bg && !row._wrap.querySelector('.msg-actions')) {
-      if (typeof idx !== 'number' && mine && Array.isArray(mine.messages)) idx = mine.messages.length - 1;
+      if (typeof idx !== 'number') idx = persistedIdx();
       if (typeof idx === 'number') row.dataset.idx = idx;
+      else if (row.dataset) delete row.dataset.idx;
       row._raw = shown;
       row._wrap.appendChild(buildActions(row, () => row._raw || '', idx, 'ai'));
     }

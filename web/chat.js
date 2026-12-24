@@ -8252,6 +8252,7 @@ function appendLaterMessages(from) {
   else chat.appendChild(frag);
   if (old) old.remove();
   chat.dataset.end = String(end);
+  chat._endTotal = total;
   if (end < total) {
     const btn = makeMoreDownBtn(end);
     if (after && after.parentNode === chat) chat.insertBefore(btn, after);
@@ -8562,6 +8563,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
     chat.dataset.end = '';
     chat._rowSigs = null;                      // 空会话没有可复用的单行签名
     chat._rowKey = '';
+    chat._endTotal = 0;
     chat._msgSid = '';                         // 空会话不再沿用窗口起点
     if (window.disposeRichMedia) window.disposeRichMedia();   // 清掉旧图表 / iframe 引用
     chat.innerHTML = EMPTY_HTML;
@@ -8647,9 +8649,11 @@ function renderMessages(fromIndex, forceWindow, opts) {
   // 在 2185 条会话里会一次建上千行 DOM）；之后的重绘沿用已经展开到的 end。
   const _prevEndRaw = chat.dataset.end;
   const _prevEnd = (_prevEndRaw === undefined || _prevEndRaw === '') ? NaN : Number(_prevEndRaw);
+  const _prevTotal = Number.isFinite(Number(chat._endTotal)) ? Number(chat._endTotal) : NaN;
   const _sameSid = chat._msgSid === _sid;
   const _endOpts = {
-    expanding, forceWindow: !!forceWindow, start, total, page: RENDER_PAGE, prevEnd: _prevEnd, sameSid: _sameSid,
+    expanding, forceWindow: !!forceWindow, start, total, page: RENDER_PAGE,
+    prevEnd: _prevEnd, prevTotal: _prevTotal, sameSid: _sameSid,
   };
   const end = (window.GM_RENDER && GM_RENDER.windowEnd)
     ? GM_RENDER.windowEnd(_endOpts)
@@ -8662,17 +8666,20 @@ function renderMessages(fromIndex, forceWindow, opts) {
   const _live = (typeof liveOf === 'function') ? liveOf(_sid, true) : null;
   const _liveData = !!(_live && _live.blocks && _live.blocks.length);
   const _lastMsg = msgs[total - 1];
-  // 实时行承担的是「哪一条」：有 data-idx 就精确跳过它；新行（还没有 idx）
-  // 一律承担最后一条 assistant。**不再依赖 `_progress` 标记** —— 那个标记在后端
-  // 收尾窗口里可能已经被清掉，靠它判断就会出现「快照行 + 实时行」两份。
+  // 实时行承担的是「哪一条」：有 data-idx 就精确跳过它；新行（还没有 idx）只在
+  // 它确实对应本轮快照时跳过最后一条 assistant（`_progress`，或该条还没进过 DOM）。
+  // 不能无条件跳过最后一条 assistant：断流时本地可能还没拿到本轮用户消息，最后一条
+  // assistant 是上一轮回答，跳过会把它吞掉。
   let _skipIdx = -1;
   const _liveRow = (_st && _st.row) ? _st.row : null;
+  const _lastIsNew = !!(chat._rowSigs && total > 0 && chat._rowSigs[total - 1] === undefined);
+  const _liveTakesLast = !!(_lastMsg && _lastMsg.role === 'assistant' && (_lastMsg._progress || _lastIsNew));
   if (_liveRow) {
-    _skipIdx = (_liveRow.dataset && _liveRow.dataset.idx !== undefined)
-      ? Number(_liveRow.dataset.idx)
-      : ((_lastMsg && _lastMsg.role === 'assistant') ? total - 1 : -1);
+    const _ridx = (_liveRow.dataset && _liveRow.dataset.idx !== undefined && _liveRow.dataset.idx !== '')
+      ? Number(_liveRow.dataset.idx) : NaN;
+    _skipIdx = Number.isFinite(_ridx) ? _ridx : (_liveTakesLast ? total - 1 : -1);
   } else if (_liveData) {
-    _skipIdx = (_lastMsg && _lastMsg.role === 'assistant') ? total - 1 : -1;
+    _skipIdx = _liveTakesLast ? total - 1 : -1;
   }
   // 窗口与内容都没变（例如后台事件只改了别的字段）：保留现有 DOM 与滚动位置。
   // 指纹必须带会话 id：两个会话窗口内容恰好相同时，不能因此跳过渲染（否则切过去
@@ -8742,6 +8749,8 @@ function renderMessages(fromIndex, forceWindow, opts) {
   if (_sameSid && _sigOf && chat._rowSigs && chat._msgSid === _sid) {
     for (const row of Array.from(chat.children)) {
       if (!row.classList || !row.classList.contains('msg') || row.dataset.idx == null) continue;
+      // 实时/未落库行（data-live）不是历史消息的投影：即使它带着旧下标也不能拿来顶替正式消息
+      if (row.dataset.live === '1' || row.classList.contains('stream-live')) continue;
       if (row.classList.contains('editing-target')) continue;
       if (row.querySelector('.rich-media')) continue;
       if (row.querySelector('mark')) continue;
@@ -8784,6 +8793,7 @@ function renderMessages(fromIndex, forceWindow, opts) {
   }
   chat.dataset.start = String(start);
   chat.dataset.end = String(end);
+  chat._endTotal = total;             // 记下本次窗口对应的消息总数，供下次判断窗口是否已到最新
   chat._msgSid = _sid;                // 下次同一会话重绘时沿用这个窗口起点
   // 记下这次整窗渲染的指纹与每行签名：下次只有个别消息变化时可定向替换
   chat._rowKey = _rowKey;
