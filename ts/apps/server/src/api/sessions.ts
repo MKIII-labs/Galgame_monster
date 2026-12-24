@@ -9,6 +9,7 @@ import { currentContext } from "../domain/context.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { loadConfig, saveConfig } from "../domain/config.ts";
 import { sessionStart } from "../domain/hooks.ts";
+import * as thread from "../domain/thread.ts";
 import { stopPreview } from "../domain/preview.ts";
 import {
   dropUploadFiles, mimeByExt, uploadPath,
@@ -563,6 +564,15 @@ route("/api/save/branch")(async (h) => {
   const [newSid, err] = branchAt(data, s, body["upto"]);
   if (err) return jsonResponse({ ok: false, error: err }, 400, h.req);
   saveSessions(data);
+  try {
+    const srcMsgs = Array.isArray((s as unknown as Record<string, unknown>)["messages"])
+      ? ((s as unknown as Record<string, unknown>)["messages"] as unknown[]) : [];
+    const rawUpto = Number.parseInt(String(body["upto"] ?? ""), 10);
+    const upto = Number.isFinite(rawUpto) ? Math.max(0, Math.min(rawUpto, srcMsgs.length)) : 0;
+    thread.forkThread(s.id, newSid, { upto, legacyMessages: srcMsgs.slice(0, upto) });
+  } catch {
+    /* 账本复制失败不影响分叉 */
+  }
   return jsonResponse({
       ok: true, mode: "branch", new_session_id: newSid, sessions: slimSessions(data), context: currentContext(data),
     }, 200, h.req,);

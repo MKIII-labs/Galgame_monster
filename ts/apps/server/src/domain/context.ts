@@ -23,6 +23,36 @@ type Dict = Record<string, unknown>;
 const MSG_OVERHEAD = 4;
 const IMAGE_TOKENS = 1600;
 export const TOOL_MSG_PREFIX = "工具执行结果如下，请据此继续：";
+export const UNTRUSTED_DATA_TAG = "untrusted_data";
+function escapeXmlAttr(v: unknown): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c] ?? c
+  ));
+}
+/** 工具输出里的伪标签转义，避免内容自己闭合不可信数据边界。 */
+function escapeUntrustedBody(s: string): string {
+  return s.replace(/<\s*\/?\s*untrusted_data\b/gi, (m) => m.replace(/</g, "&lt;"));
+}
+/**
+ * 工具结果统一包装：保留 TOOL_MSG_PREFIX 前缀（既有解析/折叠逻辑依赖它），
+ * 在正文外增加 <untrusted_data> 边界与来源 / call_id 属性。
+ */
+export function formatToolResultMessage(name: unknown, callId: unknown, content: unknown): string {
+  const tool = String(name ?? "").trim() || "unknown";
+  const cid = String(callId ?? "").trim();
+  const attrs = `source="tool" tool="${escapeXmlAttr(tool)}"` + (cid ? ` call_id="${escapeXmlAttr(cid)}"` : "");
+  const body = escapeUntrustedBody(String(content ?? ""));
+  return `${TOOL_MSG_PREFIX}\n<${UNTRUSTED_DATA_TAG} ${attrs}>\n${body}\n</${UNTRUSTED_DATA_TAG}>`;
+}
+/** 去掉工具结果消息的外层前缀与 untrusted_data 边界，供折叠摘要 / 统计使用。 */
+export function unwrapToolResultContent(content: unknown): string {
+  let body = String(content ?? "");
+  if (body.startsWith(TOOL_MSG_PREFIX)) body = body.slice(TOOL_MSG_PREFIX.length).replace(/^\s+/, "");
+  return body
+    .replace(/^<\s*untrusted_data\b[^>]*>\s*/i, "")
+    .replace(/\s*<\s*\/\s*untrusted_data\s*>\s*$/i, "")
+    .trim();
+}
 /** 送进摘要的单条消息上限（防止单条超大附件再次撑爆窗口） */
 export const COMPRESS_MSG_CHARS = 20000;
 /** 连续失败达到上限后熔断一段时间 */
@@ -328,7 +358,7 @@ export function estimateMessagesTokens(messages: Dict[]): number {
 /** 折叠旧工具结果时的摘要：工具名 + 目标 + 首尾 + 关键行。 */
 export function foldSummary(text: unknown, foldChars = 240): string {
   const raw = String(text ?? "");
-  const body = raw.replace(TOOL_MSG_PREFIX, "").trim();
+  const body = unwrapToolResultContent(raw);
   const m = TOOL_HEAD_RE.exec(body);
   const name = m ? m[1] : "工具";
   const lines = body.split(/\r\n|\n|\r/).map((ln) => ln.trim()).filter(Boolean);

@@ -13,7 +13,7 @@
  * 模型调用走 llm/stream.ts 的 streamChat。
  */
 import { loadConfig, effectiveThinkMode, providerChain, thinkingPayload } from "./config.ts";
-import { TOOL_MSG_PREFIX } from "./context.ts";
+import { formatToolResultMessage } from "./context.ts";
 import { streamChat } from "./llm/stream.ts";
 import {
   approvalRemember, judgeCommand, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, WRITE_TOOLS,
@@ -949,7 +949,7 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
           if (names.size && !names.has(name)) {
             messages.push({
               role: "user",
-              content: TOOL_MSG_PREFIX + `\n【${name}】不在你的可用范围内。`,
+              content: formatToolResultMessage(name, "", `【${name}】不在你的可用范围内。`),
             });
             continue;
           }
@@ -969,7 +969,7 @@ export async function run(brief: string, ctxIn: ReviewCtx = {}): Promise<ReviewR
           used.push(name);
           messages.push({
             role: "user",
-            content: TOOL_MSG_PREFIX + `\n【${name}】${ok ? "" : "❌ "}\n${clip(out, 4000)}`,
+            content: formatToolResultMessage(name, "", `【${name}】${ok ? "" : "❌ "}\n${clip(out, 4000)}`),
           });
         }
         continue;

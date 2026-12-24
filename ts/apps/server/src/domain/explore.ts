@@ -27,7 +27,7 @@ import { isMcpTool, runMcpTool, runReadTool } from "./agent/runTool.ts";
 import * as mcp from "./mcp.ts";
 import * as worktree from "./agent/worktree.ts";
 import { effectiveThinkMode, loadConfig, providerChain, thinkingPayload } from "./config.ts";
-import { estimateMessagesTokens, TOOL_MSG_PREFIX, trimToolResults } from "./context.ts";
+import { estimateMessagesTokens, formatToolResultMessage, trimToolResults } from "./context.ts";
 import { streamChat } from "./llm/stream.ts";
 import { pyRoundTo } from "./tokens.ts";
 import { isDict, isFile } from "@gm/shared/util";
@@ -1496,7 +1496,11 @@ async function runOne(q: Dict, ctx: ExploreCtx, cache: ReadCache, budget: Budget
           results.push(`【${name}】\n${out}`);
         }
         for (const r of results) {
-          messages.push({ role: "user", content: TOOL_MSG_PREFIX + "\n" + r });
+          const m = /^【([^】]{1,40})】/.exec(r);
+          messages.push({
+            role: "user",
+            content: formatToolResultMessage(m ? m[1] : "", "", r),
+          });
         }
         if (board) {
           const [brief, ver] = board.brief();

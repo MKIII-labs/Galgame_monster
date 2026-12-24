@@ -43,6 +43,7 @@ const SMOKE = new Set([
   "share-api",
   "storage-api",
   "tasks-api",
+  "thread-flow",
   "tool-groups",
   "work-api",
   "work-tasks",

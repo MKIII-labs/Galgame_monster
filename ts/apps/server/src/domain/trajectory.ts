@@ -548,6 +548,8 @@ interface ToolEntry {
   result?: unknown;
   ok?: unknown;
   trace_id?: unknown;
+  /** 模型原始 tool_call id（与 trace_id 区分：trace_id 是工具全文存储 id）。 */
+  call_id?: unknown;
   ms?: unknown;
   write?: unknown;
   error?: unknown;
@@ -563,7 +565,7 @@ export function tool(sid: unknown, turn: unknown, step: unknown, entry: ToolEntr
   const name = String(entry.tool ?? "");
   const args = entry.args && typeof entry.args === "object" && !Array.isArray(entry.args)
     ? (entry.args as Dict) : {};
-  const callId = String(entry.trace_id ?? `t_${toInt(step, 0)}_${Date.now()}`);
+  const callId = String(entry.call_id ?? entry.trace_id ?? `t_${toInt(step, 0)}_${Date.now()}`);
   let argsText = "";
   try {
     argsText = pyDumps(args);

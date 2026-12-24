@@ -16,6 +16,7 @@
 - **Python 仅用于生态**：`data/plugins/*.py` 由 TS 的 pluginHost 按需拉起 Python 子进程执行；IDE 调试 Python 代码时使用 `debugpy`。
 - **零安装发布**：发布包内置 `runtime/python`（插件与调试用）、`runtime/bun` 与 `desktop/node_modules`（Electron 窗口壳），终端用户不需要安装 Python、Bun 或 Node。
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
+- **线程账本与执行器**：每次对话在 `data/sessions/<sid>/thread.jsonl` 追加结构化事件（turn / user / assistant / tool call+result / 审批 / 计划 / 压缩 / step checkpoint）；`TurnRunner` 显式管理 `prepare → model → decide → execute → checkpoint → finalize` 阶段并在工具轮后写检查点；工具结果发给模型时带 `<untrusted_data source="tool" tool="..." call_id="...">` 边界，系统审批 / 拦截 / 计划确认等控制结果保持普通前缀。
 
 **3.12.1 主要变化（2026-12-24）**
 
@@ -1001,8 +1002,9 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 539 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 153 文件 / 约 9.0 万行。（规模为 2026-12-24 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `chat.js` 约 8.9k、`notes.js` 约 3.7k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 917 pass / 0 fail（136 个文件）；集成冒烟 32/32，全量 89 个脚本发布前重跑；`check_web_syntax` 145 文件；Python `compileall` 通过、`pytest` 4 项通过。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 926 pass / 0 fail（138 个文件）；集成冒烟 33/33，全量 89 个脚本发布前重跑；`check_web_syntax` 145 文件；Python `compileall` 通过、`pytest` 4 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
+- **架构债（下一阶段）**：同一能力存在多条实现路径（例如工具分发 / 审批 / 命令执行在 `agent`、`explore`、`qualityGate`、`workflow` 各有分支，工具元数据散在 schema / prompt / toolMeta / legacy-static 多处），后续需要收敛到单一 ToolDispatch / Runner 层；Thread 账本目前为旁路写入，主上下文仍由 `session.messages` 组装，P0-2 后续把模型调用、决策阶梯与工具执行继续抽成纯 Step 处理器。
 
 ---
 

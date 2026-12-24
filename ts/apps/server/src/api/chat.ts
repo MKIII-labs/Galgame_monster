@@ -87,6 +87,8 @@ import * as sessionStatus from "../domain/sessionStatus.ts";
 import * as toolJournal from "../domain/toolJournal.ts";
 import * as toolTrace from "../domain/toolTrace.ts";
 import * as trajectory from "../domain/trajectory.ts";
+import * as thread from "../domain/thread.ts";
+import { TurnRunner } from "../domain/agent/runner.ts";
 import * as qualityGate from "../domain/qualityGate.ts";
 import { endpointOf, recordUsage as recordUsageEntry, todayTotal, usageCounts } from "../domain/usage.ts";
 import { CMD_DEFAULT_TIMEOUT, normalizeShellMode, runCommand } from "../domain/agent/exec.ts";
@@ -127,8 +129,9 @@ import {
   providerChain, requestBudget, thinkingPayload,
 } from "../domain/config.ts";
 import {
-  chatVisionOn, TOOL_MSG_PREFIX, estimateMessagesTokens, historyTokens, microcompactMessages,
-  reactiveCompact, recoverOverflow, sessionContext, toolsTokens, trimHistoryToBudget, trimToolResults, workingSetTokens,
+  chatVisionOn, TOOL_MSG_PREFIX, estimateMessagesTokens, formatToolResultMessage, historyTokens, microcompactMessages,
+  msgText, reactiveCompact, recoverOverflow, sessionContext, toolsTokens, trimHistoryToBudget, trimToolResults,
+  workingSetTokens,
 } from "../domain/context.ts";
 import { estimateTokens } from "../domain/tokens.ts";
 import {
@@ -142,6 +145,8 @@ import {
 } from "../domain/sessions.ts";
 import { intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
+/** 这些工具的结果是系统控制 / 用户输入（不是外部不可信工具输出），不套 untrusted_data 边界。 */
+const CONTROL_RESULT_TOOLS = new Set(["ask_user", "update_plan", "plan_patch", "finish", "tool_search", "acceptance"]);
 const _STREAM_FAIL_TEXT: Dict = {
   idle: "上游空转（无思考/正文）", timeout: "请求超时", error: "连接错误", eof: "连接提前关闭", upload: "请求发送中断", empty: "上游没有返回内容",
   billing: "API 余额不足", auth: "API 密钥无效", rate_limit: "被限流", server: "服务商服务端故障", bad_request: "请求被上游拒绝",
@@ -708,6 +713,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let ctxCut = 0;
   // 重新发言：截断前先取出目标消息已存的来源（对齐 Python 的 reuse_sources）
   let regenSources: Dict[] = [];
+  let userMsgIndex = -1;
   const [, err] = mutateSession(sid, (sess) => {
     const row = sess as Dict;
     if (!Array.isArray(row["messages"])) row["messages"] = [];
@@ -810,6 +816,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
         delete row["attempt_memo"];   // 新任务不继承上一轮失败尝试的半成品
       }
     }
+    if (!cont) {
+      const lastIdx = msgs.length - 1;
+      if (lastIdx >= 0 && msgs[lastIdx] && msgs[lastIdx]["role"] === "user") userMsgIndex = lastIdx;
+    }
     row["updated_at"] = Date.now() / 1000;
     return "";
   });
@@ -843,6 +853,35 @@ async function runTurn(args: TurnArgs): Promise<void> {
   }
   const s = loadSession(sid, false) ?? args.s;
   const row = s as Dict;
+  const ledgerTurn = trajTurn || 1;
+  // 结构化线程账本：轮次开始 + 用户消息（continue / 编辑复用同一轮或按消息位记录）
+  try {
+    thread.turnStart(sid, { turn: ledgerTurn, kind: cont ? "continue" : resend ? "edit" : "new" });
+    if (!cont && userMsgIndex >= 0) {
+      const ulist = (row["messages"] as Dict[]) ?? [];
+      const urow = ulist[userMsgIndex];
+      thread.userMessage(sid, {
+        turn: ledgerTurn, messageIndex: userMsgIndex, source: resend ? "edit" : "human",
+        content: urow ? msgText(urow) : stored,
+      });
+    }
+  } catch {
+    /* 账本旁路 */
+  }
+  // Turn Runner：显式阶段迁移 + 工具轮后的步骤检查点（写入 thread.jsonl）
+  const runner = new TurnRunner({
+    sid, turn: ledgerTurn,
+    onCheckpoint: (cp) => {
+      try {
+        thread.checkpoint(sid, {
+          turn: ledgerTurn, round: cp.round, phase: cp.phase, step: cp.step,
+          tools: intOf(cp.meta["tools"], 0), meta: cp.meta,
+        });
+      } catch {
+        /* 账本旁路 */
+      }
+    },
+  });
   const trajSummaryBefore = strOf(row["summary"]).length;
   // 输入预检：这次像在纠正上一轮 → 记一条（只读旁路，失败不影响本轮）
   if (content && !cont) {
@@ -860,6 +899,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   const turnId = strOf(body["turn_id"] || body["client_msg_id"]).trim();
   if (consumeStop(sid, turnId)) stop.set();
   if (stop.isSet()) {
+    runner.finish("stopped", { reason: "stopped-before-turn" });
     emit({ type: "done", stopped: true, blocks: [], tools: [], sessions: slimSessions(loadSessions(false)) });
     return;
   }
@@ -1026,6 +1066,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let ctx = sessionContext(row, sysEst);
   emit({ type: "context", context: ctx });
   if (!apiKey) {
+    runner.finish("error", { reason: "no-api-key" });
     emit({ type: "error", message: "⚠️ 尚未配置聊天 API 密钥，请在「设置 → 模型接入」中填写。" });
     emit({ type: "done", stopped: false, context: ctx, sessions: slimSessions(loadSessions(false)) });
     return;
@@ -1035,6 +1076,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   if (dailyBudget > 0) {
     const usedToday = todayTotal();
     if (usedToday >= dailyBudget) {
+      runner.finish("error", { reason: "daily-budget" });
       emit({
         type: "error",
         message: `今天已用 ${usedToday} token，达到每日上限 ${dailyBudget}。`
@@ -1107,6 +1149,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     }
   }
   if (stop.isSet()) {
+    runner.finish("stopped", { reason: "stopped-before-turn" });
     emit({ type: "done", stopped: true, blocks: [], tools: [], sessions: slimSessions(loadSessions(false)) });
     return;
   }
@@ -1224,7 +1267,27 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (args.body["resume"]) {
       const msgs = ((row["messages"] as Dict[]) ?? []);
       const lastMsg = msgs.length ? msgs[msgs.length - 1] : {};
-      messages.push({ role: "user", content: resumeBrief(lastMsg) });
+      let brief = resumeBrief(lastMsg);
+      try {
+        // 线程账本断点：补齐步骤检查点与「已发起但未拿到结果」的工具调用（callId 可追溯）
+        const tstate = thread.resumeState(thread.load(sid));
+        const lines: string[] = [];
+        if (tstate.lastCheckpoint) {
+          lines.push(`- 最近步骤检查点：第 ${tstate.lastCheckpoint.round} 轮 / ${tstate.lastCheckpoint.phase}`
+            + `（工具 ${tstate.lastCheckpoint.tools} 个）`);
+        }
+        if (tstate.pendingCalls.length) {
+          lines.push("- 上次中断时尚未拿到结果的工具调用：");
+          for (const c of tstate.pendingCalls.slice(0, 8)) {
+            lines.push(`  - ${c.name} ${clipText(pyDumps(c.args ?? {}).replace(/\s+/g, " "), 120)}（call_id=${c.callId}）`);
+          }
+          lines.push("这些调用结果未知，先核实外部状态，不要直接重试同一操作。");
+        }
+        if (lines.length) brief += "\n\n【线程账本断点】\n" + lines.join("\n");
+      } catch {
+        /* 账本旁路 */
+      }
+      messages.push({ role: "user", content: brief });
     } else {
       messages.push({
         role: "user", content: "（系统指令）请接着你上一条回复的最后一句继续往下写。"
@@ -1350,10 +1413,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const aid = newApproval(sid, tool, a, why);
       sessionStatus.mark(sid, "approval", why || tool);
       trajectory.approval(sid, trajTurn, { phase: "request", aid, tool, source, reason: why });
+      thread.approvalRequested(sid, {
+        turn: trajTurn || 1, approvalId: aid, tool, args: a, reason: why, source,
+      });
       emit({ type: "approval", aid, name: tool, args: a, reason: why, source });
       const allowed = await waitApproval(aid, stop);
       sessionStatus.clear(sid, "approval");
       trajectory.approval(sid, trajTurn, { phase: "resolve", aid, tool, allowed: allowed === true });
+      thread.approvalResolved(sid, {
+        turn: trajTurn || 1, approvalId: aid, tool, allowed: allowed === true, source,
+      });
       if (allowed !== true) return [false, "用户未允许执行"];
       if (approvalRemember(aid)) approvalGranted = true;
     }
@@ -1543,10 +1612,16 @@ async function runTurn(args: TurnArgs): Promise<void> {
       trajectory.approval(sid, trajTurn, {
         phase: "request", aid, tool: "apply_worktree", reason: why,
       });
+      thread.approvalRequested(sid, {
+        turn: trajTurn || 1, approvalId: aid, tool: "apply_worktree", args: aargs, reason: why,
+      });
       emit({ type: "approval", aid, name: "apply_worktree", args: aargs, reason: why });
       const ans = await waitApproval(aid, stop);
       trajectory.approval(sid, trajTurn, {
         phase: "resolve", aid, tool: "apply_worktree", allowed: ans === true,
+      });
+      thread.approvalResolved(sid, {
+        turn: trajTurn || 1, approvalId: aid, tool: "apply_worktree", allowed: ans === true,
       });
       if (ans !== true) {
         return { ok: true, applied: false, reason: `你拒绝了回写；补丁已保留在 ${patchPath}` };
@@ -2119,6 +2194,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       .filter(Boolean).join("\n\n");
     if (roundNote) attachDynTail(messages, roundNote, "");
     const roundNo = rounds + 1;
+    runner.enter("model", { round: roundNo });
     emit({ type: "step", n: roundNo });
     const trajRoundStart = Date.now() / 1000;
     lastTrajStep = roundNo;
@@ -2384,6 +2460,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       break;
     }
     const calls = Array.isArray(rr["tool_calls"]) ? (rr["tool_calls"] as Dict[]) : [];
+    runner.enter("decide", { round: roundNo, calls: calls.length });
     if (!calls.length) {
       // 计划审批：计划第一次出现、还没动手时先暂停，等用户批准 / 提意见
       if (agentOn && !turnFinished && !stop.isSet()) {
@@ -2534,8 +2611,19 @@ async function runTurn(args: TurnArgs): Promise<void> {
       aContent = (aContent + "\n\n```tool\n" + strOf(rr["tool_block"]) + "\n```").trim();
     }
     if (aContent) messages.push({ role: "assistant", content: aContent });
+    runner.enter("execute", { round: roundNo, calls: calls.length });
     const tlBefore = toolLog.length;
     const results: string[] = [];
+    const resultCallMeta: Array<{ callId: string; name: string; trusted: boolean }> = [];
+    const resultExtra = new Map<number, {
+      ok?: boolean; status?: string; traceId?: string; spilled?: boolean; ms?: number; write?: boolean;
+      round?: number; trusted?: boolean;
+    }>();
+    /** 拦截 / 审批 / 钩子等系统控制结果：不当作外部不可信工具输出。 */
+    const pushControlResult = (text: string): void => {
+      resultExtra.set(results.length, { ok: false, status: "blocked", trusted: true });
+      results.push(text);
+    };
     const askCalls = calls.filter((c) => strOf(c["tool"]) === "ask_user");
     let askGroupDone = false;
     const maxCalls = Math.min(calls.length, MAX_CALLS_PER_ROUND);
@@ -2607,16 +2695,48 @@ async function runTurn(args: TurnArgs): Promise<void> {
         i = j;
       }
     }
+    let pendingCall: { callId: string; name: string; resultStart: number; step: number } | null = null;
+    const flushPendingCall = (): void => {
+      const p = pendingCall;
+      if (!p) return;
+      pendingCall = null;
+      for (let i = p.resultStart; i < results.length; i += 1) {
+        const raw = String(results[i] ?? "");
+        const meta = resultExtra.get(i);
+        const content = raw.startsWith(TOOL_MSG_PREFIX)
+          ? raw.slice(TOOL_MSG_PREFIX.length).replace(/^\s+/, "") : raw;
+        const trusted = meta?.trusted === true || CONTROL_RESULT_TOOLS.has(p.name);
+        resultCallMeta[i] = { callId: p.callId, name: p.name, trusted };
+        thread.toolResult(sid, {
+          turn: ledgerTurn, step: p.step, callId: p.callId, name: p.name, content, trusted,
+          part: i - p.resultStart,
+          ...(meta?.ok !== undefined ? { ok: Boolean(meta.ok) } : { status: meta?.status || "inline" }),
+          ...(meta?.status ? { status: String(meta.status) } : {}),
+          ...(meta?.traceId ? { traceId: String(meta.traceId) } : {}),
+          ...(meta?.spilled ? { spilled: true } : {}),
+          ...(meta?.ms !== undefined ? { ms: Number(meta.ms) || 0 } : {}),
+          ...(meta?.write !== undefined ? { write: Boolean(meta.write) } : {}),
+          ...(meta?.round !== undefined ? { round: Number(meta.round) || 0 } : {}),
+        });
+      }
+    };
     for (let ci = 0; ci < maxCalls; ci += 1) {
+      flushPendingCall();
       const call = calls[ci];
       if (stop.isSet()) break;
       const name = normalizeToolName(strOf(call["tool"]));
+      const callId = strOf(call["id"]) || `c_${sid}_${ledgerTurn}_${roundNo}_${ci}`;
+      thread.toolCall(sid, {
+        turn: ledgerTurn, step: roundNo, callId, name,
+        args: isDict(call["args"]) ? (call["args"] as Dict) : {},
+      });
+      pendingCall = { callId, name, resultStart: results.length, step: roundNo };
       if (name !== "finish") toolsSinceFinish += 1;
       let cargs = normalizeArgs(name, isDict(call["args"]) ? (call["args"] as Dict) : {},);
       // 参数校验放在审批 / 钩子之前：缺参的调用不应该先弹给用户确认
       const argCheck = validateToolArgs(name, cargs, toolSchemaMap);
       if (!argCheck.ok) {
-        results.push(`【${name}】\n${argCheck.message}`);
+        pushControlResult(`【${name}】\n${argCheck.message}`);
         continue;
       }
       cargs = argCheck.args;
@@ -2688,7 +2808,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (askNeedConfirm && (WRITE_TOOL_NAMES.has(name) || RUN_TOOL_NAMES.has(name)
           || SHELL_TOOL_NAMES.has(name) || name === "git_commit" || name === "split_commit"
           || name === "run_script" || name === "run_workflow_script")) {
-        results.push("【前置拦截】用户上一条回复是反问，还没有确认你的方案。"
+        pushControlResult("【前置拦截】用户上一条回复是反问，还没有确认你的方案。"
           + "先正面回答他的问题，并再次调用 ask_user 把选项摆出来；"
           + "拿到明确答复前不要写文件 / 执行命令 / 提交。");
         continue;
@@ -2703,7 +2823,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         } else {
           researchState.blocked += 1;
           emit({ type: "warn", message: `研究闸门：动笔前先检索（至少 ${researchMin} 次）` });
-          results.push(researchGateMsg(researchMin, got));
+          pushControlResult(researchGateMsg(researchMin, got));
           continue;
         }
       }
@@ -2714,7 +2834,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           : [cargs["queries"] ?? cargs["query"] ?? ""];
         const clean = qs.map((q) => strOf(q)).filter(Boolean);
         if (!searchReady) {
-          results.push("【web_search】联网搜索当前不可用（未开启、未配置密钥，或用户已停止）。");
+          pushControlResult("【web_search】联网搜索当前不可用（未开启、未配置密钥，或用户已停止）。");
           continue;
         }
         const r = await runExtraTool(sandbox, "web_search", { queries: clean }, extraCtx);
@@ -2879,6 +2999,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         emit(planSse(planState));
         try {
           trajectory.todo(sid, trajTurn, planState);
+          thread.planUpdate(sid, { turn: ledgerTurn, plan: planState });
         } catch {
           /* 轨迹旁路 */
         }
@@ -3202,9 +3323,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
         emit({
           type: "warn", message: "检测到同一工具与参数连续重复调用，已拦截一次；请换一种做法，或说明卡在哪里。",
         });
-        results.push(
+        pushControlResult(
           `【重复调用】${name} 用完全相同的参数已连续调用 ${repeatLimit} 次，本次被拦截。`
-            + "不要再用同样的参数重试：换一种做法；若确实卡住，如实告诉用户卡在哪里。",);
+            + "不要再用同样的参数重试：换一种做法；若确实卡住，如实告诉用户卡在哪里。");
         continue;
       }
       const lastDone = toolLog.length ? toolLog[toolLog.length - 1] : null;
@@ -3217,13 +3338,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
           message: `同一调用在最近 ${LOOP_WINDOW} 次工具调用里重复出现，且期间没有成功的写入；`
             + "已拦截，请先对比最近两次结果再决定下一步。",
         });
-        results.push(
+        pushControlResult(
           `【没有进展】${name} 用完全相同的参数在最近 ${LOOP_WINDOW} 次工具调用里已经出现 `
             + `${loopLimit} 次，期间没有任何成功的写入。本次被拦截。\n`
             + "先做这三件事之一，再继续：\n"
             + "1) 对比最近两次输出的差异，确认到底卡在哪个报错/指标；\n"
             + "2) 改脚本或换方案（写文件算进展，会解除限制）；\n"
-            + "3) 如果确实做不动，停下来如实说明卡点，不要重复同一条命令。",);
+            + "3) 如果确实做不动，停下来如实说明卡点，不要重复同一条命令。");
         continue;
       }
       const isWrite = WRITE_TOOL_NAMES.has(name) || extraWritesFiles(name, cargs);
@@ -3232,11 +3353,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
       const isGit = GIT_TOOL_NAMES.has(name);
       const gate = gateTool(name);
       if (gate) {
-        results.push(`【${name}】${gate}`);
+        pushControlResult(`【${name}】${gate}`);
         continue;
       }
       if (!agentOn && (isWrite || isRun || isShell || isGit)) {
-        results.push(`【${name}】该工具需要先开启「Agent」并设置沙箱目录，当前不可用。`);
+        pushControlResult(`【${name}】该工具需要先开启「Agent」并设置沙箱目录，当前不可用。`);
         continue;
       }
       // 工具级规则优先（.gm/agent-rules.json 的 tools 段）；deny 连「本轮都允许」也绕不过
@@ -3283,20 +3404,26 @@ async function runTurn(args: TurnArgs): Promise<void> {
         source = rv.source;
       }
       if (decision === "deny") {
-        results.push(`【审批】${name} 被规则禁止（${why}）。不要重试，也不要换路径 / 换写法绕过。`);
+        pushControlResult(`【审批】${name} 被规则禁止（${why}）。不要重试，也不要换路径 / 换写法绕过。`);
         continue;
       }
       if (decision === "ask") {
         const aid = newApproval(sid, name, cargs, why);
         sessionStatus.mark(sid, "approval", why || name);
+        thread.approvalRequested(sid, {
+          turn: ledgerTurn, approvalId: aid, callId, tool: name, args: cargs, reason: why, source,
+        });
         emit({ type: "approval", aid, name, args: cargs, reason: why, source });
         const allowed = await waitApproval(aid, stop);
         sessionStatus.clear(sid, "approval");
+        thread.approvalResolved(sid, {
+          turn: ledgerTurn, approvalId: aid, callId, tool: name, allowed: allowed === true, source,
+        });
         if (allowed === null && !stop.isSet()) {
           emit({ type: "warn", message: "审批等待超时或连接已断开，已跳过本次工具。" });
         }
         if (allowed !== true) {
-          results.push(`【审批】用户未允许 ${name} 的执行。不要重试；`
+          pushControlResult(`【审批】用户未允许 ${name} 的执行。不要重试；`
             + "请说明原本打算改什么，并询问下一步。");
           continue;
         }
@@ -3307,7 +3434,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       try {
         const pre = await hooks.beforeTool(name, cargs, sandbox, sid);
         if (pre.decision === "block") {
-          results.push(`【hook 阻止】${pre.reason || "未说明原因"}`);
+          pushControlResult(`【hook 阻止】${pre.reason || "未说明原因"}`);
           continue;
         }
         hookCtx = [...pre.contexts];
@@ -3316,8 +3443,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       }
       emit({ type: "tool", name, args: cargs });
       // 工具执行日志：先记 intent，执行完再记 outcome（崩溃恢复用）
-      const cid = strOf(call["id"])
-        || `c_${sid}_${rounds}_${toolLog.length}`;
+      const cid = callId;
       toolJournal.intent(sid, cid, name, cargs, undefined, decision, source);
       const ts0 = Date.now();
       let tText: string;
@@ -3553,7 +3679,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         : tText.slice(0, 500);
       toolLog.push({
         tool: name, args: cargs, result: logResult, undo: token, write: isWrite, ok, ms, lines, result_chars: tText.length,
-        trace_id: entryTraceId,
+        trace_id: entryTraceId, call_id: callId,
         // 工具 → 轮次关联 + 本轮模型重试次数（子代理 token 单独计数）
         round: roundNo, attempts: roundAttempt + 1,...(toolTokens ? { tokens: toolTokens } : {}),
       });
@@ -3588,7 +3714,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       try {
         trajectory.tool(sid, trajTurn, roundNo, {
           tool: name, args: cargs, result: tText.slice(0, 500), ok,
-          trace_id: entryTraceId, ms, write: isWrite, error: ok ? "" : tText.slice(0, 300),
+          trace_id: entryTraceId, call_id: callId, ms, write: isWrite, error: ok ? "" : tText.slice(0, 300),
           round: roundNo, attempts: roundAttempt + 1, tokens: toolTokens,
         }, tText);
       } catch {
@@ -3617,8 +3743,13 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
       }
       if (!spilled) rtext = truncateToolResult(toolStore, dedupText, dup, name, toolMax, toolHead, toolTail,);
+      resultExtra.set(results.length, {
+        ok, status: ok ? "ok" : "error", traceId: entryTraceId, ms, write: isWrite, round: roundNo,
+        ...(spilled ? { spilled: true } : {}),
+      });
       results.push(`【${name}】\n${rtext}`);
     }
+    flushPendingCall();
     const rd = roundsDetail[roundsDetail.length - 1];
     if (rd) {
       const newTools = toolLog.slice(tlBefore);
@@ -3629,9 +3760,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
         .filter(Boolean).slice(0, 50);
     }
     if (!results.length) break;
-    // 一个工具结果 = 一条 user 消息（清理时只动单条结果）
-    for (const r of results) {
-      messages.push({ role: "user", content: TOOL_MSG_PREFIX + "\n" + r });
+    // 一个工具结果 = 一条 user 消息（清理时只动单条结果）；统一套上 untrusted_data 边界与 call_id
+    for (let i = 0; i < results.length; i += 1) {
+      const r = String(results[i] ?? "");
+      const cm = resultCallMeta[i] ?? { callId: "", name: "", trusted: true };
+      const content = r.startsWith(TOOL_MSG_PREFIX) ? r.slice(TOOL_MSG_PREFIX.length).replace(/^\s+/, "") : r;
+      messages.push({
+        role: "user",
+        content: cm.trusted ? TOOL_MSG_PREFIX + "\n" + content : formatToolResultMessage(cm.name, cm.callId, content),
+      });
     }
     // 原生视觉附图：放在工具结果之后，下一次模型调用就能看到；保留到本轮结束。
     if (visionPending.length) {
@@ -3663,6 +3800,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
     planSigSeen = planSig;
     rounds += 1;
     checkpointProgress();
+    runner.checkpoint({
+      round: roundNo, tools: roundTools.length, failures: roundFailures, messages: messages.length,
+    });
     {
       const rd = roundsDetail[roundsDetail.length - 1];
       console.log(`[chat-obs] round sid=${sid} n=${rounds} finish=${rd ? rd["finish"] : ""} tools=${roundTools.length} prompt=${rd ? rd["prompt"] : 0} completion=${rd ? rd["completion"] : 0} ttft_ms=${rd ? rd["ttft_ms"] : ""} failures=${roundFailures}`);
@@ -3735,6 +3875,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
   } else if (!hadError && !text.trim() && !toolLog.length) {
     endReason = { kind: "empty", text: "本轮没有产出内容（可能思考耗尽或工具格式未识别）", action: "retry" };
   }
+  const ledgerReason = stop.isSet() ? "stopped" : (endReason ? strOf(endReason["kind"]) : "completed");
+  try {
+    runner.enter("finalize", { reason: ledgerReason, round: rounds });
+  } catch {
+    /* Runner 旁路 */
+  }
   console.log(`[chat-obs] turn_end sid=${sid} rounds=${rounds} retries=${obsRetries} auto_continues=${autoContinues} finish=${finish} state=${state} end=${endReason ? endReason["kind"] : "none"} tools=${toolLog.length} ms=${Math.trunc(performance.now() - t0)}`);
   // 轨迹：收尾（最后一次 step_end + 轮次结束原因）
   try {
@@ -3748,6 +3894,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
     const trajSummaryAfter = strOf(row["summary"]).length;
     if (trajSummaryAfter !== trajSummaryBefore) {
       trajectory.compact(sid, trajTurn, trajSummaryBefore, trajSummaryAfter, trajSummaryAfter);
+      thread.compaction(sid, {
+        turn: ledgerTurn, before: trajSummaryBefore, after: trajSummaryAfter,
+        upto: intOf(row["summary_upto"]), summary: row["summary"],
+      });
     }
   } catch {
     /* 轨迹旁路 */
@@ -3954,6 +4104,36 @@ async function runTurn(args: TurnArgs): Promise<void> {
     finalSession = loadSession(sid, false);
     const fmsgs = finalSession ? ((finalSession as Dict)["messages"] as Dict[]) ?? [] : [];
     doneMsgIdx = fmsgs.length ? fmsgs.length - 1 : null;
+  }
+  // 线程账本收尾：最终助手消息 + turn_end（messageIndex 用于分叉 / 回放定位）
+  try {
+    if (text.trim() || shouldPersist) {
+      thread.assistantMessage(sid, {
+        turn: ledgerTurn, step: rounds, content: text, final: true,
+        ...(doneMsgIdx !== null ? { messageIndex: doneMsgIdx } : {}),
+        ...(stop.isSet() ? { interrupted: true } : {}),
+      });
+    }
+    thread.turnEnd(sid, {
+      turn: ledgerTurn, reason: ledgerReason,
+      ...(doneMsgIdx !== null ? { messageIndex: doneMsgIdx } : {}),
+    });
+  } catch {
+    /* 账本旁路 */
+  }
+  const runnerStatus: "stopped" | "completed" | "error" = stop.isSet() ? "stopped"
+    : (["billing", "network"].includes(strOf(endReason?.["kind"])) || hadError ? "error" : "completed");
+  try {
+    runner.finish(runnerStatus, {
+      reason: ledgerReason, rounds, tools: toolLog.length,
+      ...(doneMsgIdx !== null ? { messageIndex: doneMsgIdx } : {}),
+    });
+    if (runner.phaseViolations.length) {
+      console.log(`[chat-obs] runner_violations sid=${sid} n=${runner.phaseViolations.length} `
+        + runner.phaseViolations.slice(0, 5).join(" | "));
+    }
+  } catch {
+    /* Runner 收尾失败不影响主流程 */
   }
   // 自动标题：回复落库后后台生成，不阻塞 done；成功后推 session_title 更新侧栏。
   if (shouldPersist) void autoTitleAfterTurn(sid, apiKey, apiUrl, apiModel, cfg);
