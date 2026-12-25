@@ -11,11 +11,17 @@ import { ROOT } from "../../packages/shared/src/paths.ts";
 const TOKEN = "chat-overflow-token";
 const S_MICRO = "s_micro";
 const S_OVER = "s_over";
+const S_FOLD = "s_fold";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "gm-chat-overflow-"));
 const dataDir = resolve(tmpRoot, "data");
+const box = resolve(tmpRoot, "box");
 mkdirSync(resolve(dataDir, "sessions"), { recursive: true });
 mkdirSync(resolve(dataDir, "session_store"), { recursive: true });
+mkdirSync(box, { recursive: true });
+for (let i = 1; i <= 3; i += 1) {
+  writeFileSync(resolve(box, `big${i}.txt`), `BIG${i}\n` + "x".repeat(12000), "utf8");
+}
 
 const TOOL_PREFIX = "工具执行结果如下，请据此继续：";
 
@@ -80,11 +86,33 @@ const stub = Bun.serve({
         }), { status: 400, headers: { "Content-Type": "application/json" } });
       }
     }
-    const chunks = [
+    let chunks = [
       'data: {"choices":[{"delta":{"content":"收到。"}}]}\n\n',
       'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":3,"total_tokens":53}}\n\n',
       "data: [DONE]\n\n",
     ];
+    if (joined.includes("TRIGGER_FOLD")) {
+      const n = (streamHits.get("fold") ?? 0) + 1;
+      streamHits.set("fold", n);
+      if (n <= 3) {
+        chunks = [
+          `data: ${JSON.stringify({
+            choices: [{ delta: { tool_calls: [{
+              index: 0, id: `call_fold_${n}`, type: "function",
+              function: { name: "read_file", arguments: JSON.stringify({ path: `big${n}.txt` }) },
+            }] } }],
+          })}\n\n`,
+          'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ];
+      } else {
+        chunks = [
+          'data: {"choices":[{"delta":{"content":"读完了。"}}]}\n\n',
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":3,"total_tokens":53}}\n\n',
+          "data: [DONE]\n\n",
+        ];
+      }
+    }
     const stream = new ReadableStream<Uint8Array>({
       async start(ctl) {
         const enc = new TextEncoder();
@@ -123,12 +151,20 @@ const config: Record<string, unknown> = {
   token_profile: "quality",
   microcompact_trigger_ratio: 0.01,
   microcompact_min_tokens: 100,
+  tool_result_trim_tokens: 1200,
+  tool_result_trim_target: 600,
+  tool_result_keep_recent: 0,
+  tool_result_fold_chars: 120,
+  tool_result_max: 30000,
+  tool_spill_max: 0,
+  agent_os_sandbox: false,
+  agent_tool_parallel: false,
 };
 writeFileSync(resolve(dataDir, "config.json"), JSON.stringify(config, null, 2), "utf8");
 writeFileSync(resolve(dataDir, "user_profile.json"), JSON.stringify({ rules: [] }, null, 2), "utf8");
 writeFileSync(
   resolve(dataDir, "sessions", "index.json"),
-  JSON.stringify({ current: S_MICRO, order: [S_MICRO, S_OVER], deleted: [], saved_at: 1 }, null, 2),
+  JSON.stringify({ current: S_MICRO, order: [S_MICRO, S_OVER, S_FOLD], deleted: [], saved_at: 1 }, null, 2),
   "utf8",
 );
 
@@ -145,6 +181,7 @@ function writeSession(sid: string, messages: Array<Record<string, unknown>>): vo
         use_memory: false,
         use_profile: false,
         scene: "general",
+        sandbox: box,
         agent_enabled: false,
         approval_mode: "ai",
       },
@@ -154,6 +191,7 @@ function writeSession(sid: string, messages: Array<Record<string, unknown>>): vo
 }
 writeSession(S_MICRO, microMessages());
 writeSession(S_OVER, [{ role: "user", content: "历史一" }, { role: "assistant", content: "历史二" }]);
+writeSession(S_FOLD, []);
 
 const proc = Bun.spawn({
   cmd: [process.execPath, "apps/server/src/index.ts"],
@@ -221,6 +259,18 @@ async function main(): Promise<void> {
   check("重试一次", streamHits.get("over") === 2, String(streamHits.get("over")));
   const done2 = ev2.find((e) => e["type"] === "done") as Record<string, unknown> | undefined;
   check("最终正常结束", Boolean(done2) && done2?.["stopped"] !== true);
+
+  // 3) 多轮工具结果折叠：累计折叠多次，但「清理较早工具结果」只提示一次（不堆叠）
+  const ev3 = await ask(base, S_FOLD, "TRIGGER_FOLD");
+  const warn3 = ev3.filter((e) => e["type"] === "warn").map((e) => String(e["message"]));
+  const foldWarns = warn3.filter((w) => w.includes("清理较早的工具结果"));
+  const timing3 = ev3.find((e) => e["type"] === "timing") as Record<string, unknown> | undefined;
+  const obs3 = (timing3?.["timing"] as Record<string, unknown> | undefined)?.["obs"] as Record<string, unknown> | undefined;
+  const done3 = ev3.find((e) => e["type"] === "done") as Record<string, unknown> | undefined;
+  check("多轮工具结果折叠只提示一次（不堆叠）", foldWarns.length === 1
+    && Number(obs3?.["fold"]) >= 2 && Number(obs3?.["fold_removed"]) >= 2
+    && Boolean(done3) && done3?.["stopped"] !== true,
+  JSON.stringify({ warn: foldWarns.length, fold: obs3?.["fold"], removed: obs3?.["fold_removed"], rounds: streamHits.get("fold") }));
 
   if (failures.length) {
     console.log("FAIL chat-overflow");

@@ -72,6 +72,18 @@ function workAiRenderOverview() {
   set('work-m-open', open.length);
   set('work-m-running', running.length);
   set('work-m-overdue', overdue.length);
+  // KPI 副说明：只写当前数据能直接得出的结论
+  const nextEv = todayEvents.filter((e) => Number(e.occurrence_at || 0) >= now)
+    .sort((a, b) => Number(a.occurrence_at) - Number(b.occurrence_at))[0];
+  set('work-m-today-sub', todayEvents.length
+    ? (nextEv ? '下一项 ' + workFmt(nextEv.occurrence_at) + ' ' + (nextEv.title || '') : '今日日程已结束')
+    : '今天暂无安排');
+  const high = open.filter((t) => Number(t.priority) >= 3).length;
+  set('work-m-open-sub', open.length ? (high ? '其中 ' + high + ' 个高优' : '等待推进') : '没有待办任务');
+  set('work-m-running-sub', running.length ? '正在推进中' : '暂无进行中任务');
+  set('work-m-overdue-sub', overdue.length ? '需要优先处理' : '没有逾期任务');
+  const od = document.querySelector('#work-overview [data-wjump="overdue"]');
+  if (od) od.classList.toggle('is-alert', overdue.length > 0);
   const note = workAiEl('work-overview-note');
   if (!note) return;
   const plan = WORK_AI.plan && WORK_AI.plan.plan;
@@ -128,7 +140,7 @@ function workAiRenderFocus() {
     const goLabel = t.status === 'running' ? '继续'
       : (!hasAuto ? '处理'
         : (t.status === 'paused' ? '继续' : (t.status === 'failed' ? '重试' : '开始')));
-    const go = workAiBtn(goLabel, hasAuto && t.status !== 'running' ? 'small primary' : 'small', async (e) => {
+    const go = workAiBtn(goLabel, 'small', async (e) => {
         e.stopPropagation();
         // 手动步骤 / 等待确认的步骤不能靠 resume 自动推进：直接打开任务详情让用户处理
         if (t.status === 'running' || !hasAuto) { workOpenTask(t.id); return; }
@@ -190,7 +202,7 @@ function workAiRenderPlan() {
     intro.className = 'work-ai-intro';
     intro.innerHTML = '<b>把今天交给 AI 安排</b><p>它会读今天的日程和未完成任务，给出 1–3 个优先项和可选时间块；你勾选后才写入日程。</p>';
     body.appendChild(intro);
-    foot.appendChild(workAiBtn('生成今日计划', 'primary', workAiLoadPlan));
+    foot.appendChild(workAiBtn('生成今日计划', '', workAiLoadPlan));
     return;
   }
   const p = WORK_AI.plan.plan || {};
@@ -248,7 +260,7 @@ function workAiRenderPlan() {
   }
   const pending = blocks.filter((b, i) => !WORK_AI.planApplied.has(i)).length;
   if (pending) {
-    foot.appendChild(workAiBtn('加入今日日程（' + pending + '）', 'primary', workAiApplyPlan));
+    foot.appendChild(workAiBtn('加入今日日程（' + pending + '）', '', workAiApplyPlan));
   } else if (blocks.length) {
     const ok = document.createElement('span');
     ok.className = 'work-ai-done';
@@ -348,7 +360,7 @@ function workAiRenderBreakdown() {
       .map((t) => '<option value="' + workAiEsc(t.id) + '">'
         + workAiEsc(t.title) + '</option>').join('');
     sec.appendChild(sel);
-    sec.appendChild(workAiBtn('拆解选中任务', 'primary', () => {
+    sec.appendChild(workAiBtn('拆解选中任务', '', () => {
       const id = (workAiEl('work-ai-task') || {}).value;
       const t = (WORK.tasks || []).find((x) => x.id === id);
       if (!t) { toast('先选一个任务'); return; }
@@ -367,7 +379,7 @@ function workAiRenderBreakdown() {
     intent.placeholder = '补充说明（可选）：目标、已有材料、限制…';
     sec2.appendChild(title);
     sec2.appendChild(intent);
-    sec2.appendChild(workAiBtn('拆解并准备新建', 'primary', () => {
+    sec2.appendChild(workAiBtn('拆解并准备新建', '', () => {
       const ttl = (workAiEl('work-ai-new-title') || {}).value || '';
       if (!ttl.trim()) { toast('先写一个任务标题'); return; }
       workAiLoadBreakdown({ title: ttl.trim(), intent: (workAiEl('work-ai-new-intent') || {}).value || '' });
@@ -407,7 +419,7 @@ function workAiRenderBreakdown() {
     if (bd.taskId) workAiAppendSteps(bd.taskId, picked);
     else workOpenTaskDialog({ name: 'AI 拆解', title: bd.title, steps: picked });
   };
-  foot.appendChild(workAiBtn(bd.taskId ? '追加到任务' : '用这些步骤新建任务', 'primary', apply));
+  foot.appendChild(workAiBtn(bd.taskId ? '追加到任务' : '用这些步骤新建任务', '', apply));
   foot.appendChild(workAiBtn('重新拆解', 'ghost', () => {
     WORK_AI.breakdown = null;
     workAiRender();
@@ -464,7 +476,7 @@ function workAiRenderReview() {
     intro.className = 'work-ai-intro';
     intro.innerHTML = '<b>近 7 天工作复盘</b><p>AI 会读任务完成数、专注时长、逾期与标签分布，写一份「进展 / 卡点 / 下一步」。</p>';
     body.appendChild(intro);
-    foot.appendChild(workAiBtn('生成复盘', 'primary', () => workAiLoadReview(7)));
+    foot.appendChild(workAiBtn('生成复盘', '', () => workAiLoadReview(7)));
     foot.appendChild(workAiBtn('近 14 天', 'ghost', () => workAiLoadReview(14)));
     return;
   }
@@ -487,7 +499,7 @@ function workAiRenderReview() {
     note.textContent = WORK_AI.review.message;
     body.appendChild(note);
   }
-  foot.appendChild(workAiBtn('复制复盘', 'primary', () => {
+  foot.appendChild(workAiBtn('复制复盘', '', () => {
     copyText(WORK_AI.review.markdown || '').then((ok) => {
       toast(ok ? '已复制复盘' : '复制失败', ok ? 'success' : 'error');
     });

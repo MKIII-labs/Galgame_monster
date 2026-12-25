@@ -5,40 +5,78 @@
 #main.hall-mode .chat-col { display: none; }          /* 大厅是整屏页面，不要右侧对话列 */
 /* min-height:0 不能少：否则本面板会被内容顶高，把整个页面（连左侧会话栏）
    一起撑出视口去滚动，而不是让下面的 .hall-body 自己滚 */
-.hall-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.hall-head { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 22px; border-bottom: 1px solid var(--border); }
-.hall-back { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--text-dim); font-size: var(--fs-sm); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.hall-back:hover { background: var(--bg-hover); color: var(--text); }
+.hall-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: transparent; }
+/* 页头对齐设计原型：22px 标题 + 12px 副标，内容列最大 1040，不再用通栏底边 */
+.hall-head { flex: none; display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; width: 100%; max-width: 1096px; margin: 0 auto; padding: 22px 28px 6px; box-sizing: border-box; border-bottom: 0; }
+.hall-back { flex: none; align-self: center; height: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.hall-back:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text); }
 /* min-width:0 是关键：flex 子项默认按内容撑开，窄视口下会被压成一字一行 */
 .hall-titles { flex: 1 1 auto; min-width: 0; }
-.hall-title { font-size: var(--fs); font-weight: var(--fw-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hall-sub { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hall-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.hall-badge { padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); white-space: nowrap; }
-.hall-body { flex: 1; min-height: 0; overflow: auto; padding: 22px; }
+/* shell.css 为了配合顶栏曾隐藏重复大标题；大厅改版后需要 PageHeader，在这里恢复显示 */
+.hall-panel .hall-title { display: block; }
+.hall-title { font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: -.015em; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hall-sub { margin-top: 4px; font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hall-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; align-self: center; }
+.hall-badge { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-2xs); white-space: nowrap; }
+.hall-badge:empty { display: none; }
+.hall-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 28px 40px; box-sizing: border-box; }
 /* min-height（而不是 height）是关键：内容比窗口高时让 .hall-body 真的能滚，
    用 height:100% 会把内部溢出藏起来 —— 外层看不到高度差，就没有滚动条 */
 .hall-feature { min-height: 100%; display: flex; flex-direction: column; }
+/* ---------- 大厅首页：筛选 + 继续上次 + 三列卡片墙 ---------- */
+.hall-home { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.hall-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hall-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hall-chip { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--text-dim); font-family: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.hall-chip:hover { border-color: var(--border-strong); background: var(--bg-hover); color: var(--text); }
+.hall-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hall-chip.is-on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: var(--fw-bold); }
+.hall-count { font-size: var(--fs-2xs); color: var(--text-mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hall-home-feature { position: relative; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: radial-gradient(60% 120% at 100% 0%, var(--accent-faint), transparent 62%), var(--bg); box-shadow: var(--shadow-xs); }
+.hall-home-feature-main { flex: 1; min-width: 220px; }
+.hall-home-eyebrow { margin-bottom: 4px; font-family: var(--mono); font-size: var(--fs-2xs); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.hall-home-feature-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: -.01em; }
+.hall-home-feature-desc { margin: 4px 0 0; font-size: var(--fs-xs); line-height: 1.65; color: var(--text-dim); }
+.hall-home-feature-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: var(--fs-2xs); color: var(--text-mute); }
+.hall-home-feature-tag { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-side); color: var(--text-dim); font-size: var(--fs-2xs); }
+.hall-home-feature-go { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); font-family: inherit; font-size: var(--fs-xs); font-weight: var(--fw-bold); white-space: nowrap; cursor: pointer; box-shadow: var(--shadow-xs), inset 0 1px 0 var(--sheen); transition: background var(--t-fast) var(--ease), transform var(--t-press) var(--ease); }
+.hall-home-feature-go:hover { background: var(--accent-hover); }
+.hall-home-feature-go:active { transform: scale(.985); }
+.hall-home-feature-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hall-home-feature-go > span { font-size: var(--fs-md); line-height: 1; transform: translateY(-1px); }
 /* ---------- 卡片网格 ---------- */
-.hall-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr)); }
-.hall-card { position: relative; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 16px; text-align: left; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); font-family: var(--font); transition: transform var(--t) var(--ease), box-shadow var(--t) var(--ease), border-color var(--t) var(--ease); }
-.hall-card:hover { transform: translateY(-2px); border-color: var(--border-strong); box-shadow: var(--shadow); }
+.hall-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.hall-card { position: relative; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 14px; min-height: 168px; text-align: left; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); font-family: var(--font); transition: transform var(--t-slow) var(--ease-out), box-shadow var(--t-slow) var(--ease-out), border-color var(--t-fast) var(--ease); }
+.hall-card:hover { border-color: var(--border-strong); }
+.hall-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hall-card:active { transform: translateY(0); }
-.hall-card-ico { width: 38px; height: 38px; border-radius: var(--radius-md); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
-.hall-card-ico .ic { width: 21px; height: 21px; }
-.hall-card-name { font-size: 14.5px; font-weight: var(--fw-bold); }
-.hall-card-desc { font-size: var(--fs-sm); line-height: var(--lh); color: var(--text-dim); }
-.hall-card-foot { margin-top: auto; padding-top: 6px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-dim); }
-.hall-card-go { margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: var(--fw-bold); cursor: pointer; }
-.hall-card-go:hover { text-decoration: underline; }
-.hall-card-tag { position: absolute; top: 14px; right: 14px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-side); font-size: var(--fs-2xs); color: var(--text-dim); }
+.hall-card-ico { width: 36px; height: 36px; border-radius: var(--radius-md); display: grid; place-items: center; background: var(--bg-hover); color: var(--text-dim); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.hall-card:hover .hall-card-ico { background: var(--accent-soft); color: var(--accent); }
+.hall-card-ico .ic { width: 19px; height: 19px; }
+.hall-card-name { font-size: var(--fs-sm); font-weight: var(--fw-bold); }
+.hall-card-desc { font-size: var(--fs-xs); line-height: 1.65; color: var(--text-dim); }
+.hall-card-foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-2xs); color: var(--text-mute); }
+.hall-card-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hall-card-go { margin-left: auto; flex: none; padding: 0; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-weight: var(--fw-bold); cursor: pointer; transition: color var(--t-fast) var(--ease); }
+.hall-card-go:hover { color: var(--accent); }
+.hall-card-tag { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-side); font-size: var(--fs-2xs); color: var(--text-dim); }
 .hall-card.soon { opacity: .62; cursor: default; }
 .hall-card.soon:hover { transform: none; box-shadow: none; border-color: var(--border); }
+@media (max-width: 1180px) {
+  .hall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .hall-head { padding: 14px 16px 4px; }
+  .hall-body { padding: 8px 16px 28px; }
+  .hall-title { font-size: var(--fs-lg); }
+  .hall-grid { grid-template-columns: minmax(0, 1fr); }
+  .hall-home-feature { flex-direction: column; align-items: flex-start; gap: 12px; }
+}
 /* 大厅模块内部的 AI 开关（图寻 / 模拟股市共用） */
-.hall-ai-switch { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
+.hall-ai-switch { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
 .hall-ai-switch:hover { border-color: var(--border-strong); }
 .hall-ai-switch.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.hall-ai-switch-track { position: relative; flex: none; width: 24px; height: 14px; border-radius: 999px; background: var(--border); transition: background var(--t-fast) var(--ease); }
+.hall-ai-switch-track { position: relative; flex: none; width: 24px; height: 14px; border-radius: var(--radius-pill); background: var(--border); transition: background var(--t-fast) var(--ease); }
 .hall-ai-switch-knob { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); transition: left var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .hall-ai-switch.on .hall-ai-switch-track { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .hall-ai-switch.on .hall-ai-switch-knob { left: 12px; background: var(--accent); }
@@ -55,11 +93,11 @@
 .geo-photo-col { flex: 1.15; }
 .geo-side-col { flex: 1; }
 .geo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
-.geo-pill { padding: 4px 10px; border-radius: 999px; background: var(--bg-side); border: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
+.geo-pill { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--bg-side); border: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; }
 .geo-pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .geo-bar-spacer { flex: 1; }
 /* AI 选手选择：一个按钮 + 展开面板（面板里每位选手带一句风格介绍） */
-.geo-ai-pick { margin-left: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.geo-ai-pick { margin-left: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
 .geo-ai-pick:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .geo-ai-pick:disabled { opacity: .55; cursor: default; }
 .geo-ai-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(360px, 92vw); padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); box-shadow: 0 12px 32px var(--scrim-soft); }
@@ -132,8 +170,8 @@
 .geo-pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .geo-pstate { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .geo-player.win .geo-pstate { color: var(--accent); font-weight: var(--fw-bold); }
-.geo-ptag { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); }
-.geo-follow { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-2xs); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.geo-ptag { flex: none; padding: 1px 6px; border-radius: var(--radius-pill); border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); }
+.geo-follow { flex: none; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-2xs); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .geo-follow:hover { border-color: var(--accent); color: var(--accent); }
 .geo-pnote { margin: -2px 0 2px 29px; font-size: var(--fs-xs); line-height: var(--lh-snug); color: var(--text-dim); }
 .geo-preason { margin: 0 0 4px 29px; font-size: var(--fs-xs); color: var(--text-dim); }
@@ -170,7 +208,7 @@
 .geo-pin-label {
   position: absolute; left: 50%; bottom: 100%; margin-bottom: 4px;
   transform: translateX(-50%);
-  padding: 2px 8px; border-radius: 999px;
+  padding: 2px 8px; border-radius: var(--radius-pill);
   background: var(--overlay-strong); color: var(--on-accent);
   border: 1px solid var(--c, var(--accent));
   font-size: var(--fs-2xs); line-height: var(--lh-snug); white-space: nowrap;
@@ -210,3 +248,9 @@
 .gal-hall-hero { box-sizing: border-box; padding: 20px 22px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .gal-hall-title { margin-bottom: 8px; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .gal-hall-hero p { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); line-height: var(--lh); }
+/* 触控设备：筛选 chip / 特色卡主按钮命中区 ≥44px */
+@media (pointer: coarse) {
+  .hall-chip,
+  .hall-home-feature-go { min-height: 44px; }
+  .hall-chip { padding: 0 14px; }
+}

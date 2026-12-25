@@ -28,7 +28,7 @@ select:focus-visible,
   *, *::before, *::after {
     animation-duration: .001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: .001ms !important;
+    transition-duration: var(--t-instant) !important;
     scroll-behavior: auto !important;
   }
 }
@@ -79,8 +79,8 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 #titlebar .tb-btn:active { background: var(--border); }
 #titlebar .tb-btn .ic { width: 13px; height: 13px; }
 /* 关闭按钮：沿用 Windows 11 窗口控制的系统红，不跟随主题 */
-#titlebar .tb-close:hover { background: #e81123; color: var(--on-accent); }
-#titlebar .tb-close:active { background: #c50f1f; color: var(--on-accent); }
+#titlebar .tb-close:hover { background: var(--win-close-hover); color: var(--on-accent); }
+#titlebar .tb-close:active { background: var(--win-close-active); color: var(--on-accent); }
 /* ---------------- 侧栏 ---------------- */
 #sidebar {
   position: relative;
@@ -89,7 +89,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
   background: var(--bg-side);
   display: flex;
   flex-direction: column;
-  padding: var(--sp-4) var(--sp-3);
+  padding: var(--sp-3) var(--sp-2);
   overflow: hidden;        /* 宽度动画期间裁掉溢出内容，避免展开瞬间闪出 */
   transition: width var(--t) var(--ease), flex-basis var(--t) var(--ease), padding var(--t) var(--ease);
 }
@@ -102,10 +102,10 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
    过渡结束再恢复并手动 layout 一次。 */
 #app.side-collapsed .sidebar-body { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--t-fast) var(--ease), visibility var(--t-press) linear var(--t); }
 /* 侧栏展开 / 收起统一由顶栏的会话开关控制（#btn-sidebar-top），不再有左下角悬浮按钮 */
-.side-top { padding-bottom: var(--sp-4); }
+.side-top { padding-bottom: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 /* 带摘要续：新建对话下面的一条轻量入口（长任务换上下文，不复制历史） */
-.handoff-new { display: flex; align-items: center; justify-content: center; width: 100%; height: 28px; margin-top: 6px; font-size: var(--fs-xs); color: var(--text-dim); border: 1px dashed var(--border); border-radius: var(--radius-sm); background: transparent; }
-.handoff-new:hover { color: var(--text); background: var(--bg-hover); }
+.handoff-new { display: flex; align-items: center; justify-content: center; width: 100%; height: 28px; font-size: var(--fs-2xs); color: var(--text-mute); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: transparent; transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.handoff-new:hover { color: var(--text); background: var(--bg-hover); border-color: var(--border); }
 /* 主操作：左侧图标 + 文案的安静按钮（对齐 Claude / ChatGPT 侧栏的「New chat」）：
    不再整块铺浅色底、也不再居中，改成「中性面 + 细边 + 强调色图标」，
    只有悬停 / 按下才加深，视觉重心留给下面的会话列表。 */
@@ -114,13 +114,14 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 38px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-input);
+  background: var(--bg);
+  box-shadow: var(--shadow-xs);
   color: var(--text);
-  font-size: var(--fs-md);
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   letter-spacing: .01em;
   text-align: left;
@@ -130,16 +131,16 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
               box-shadow var(--t) var(--ease),
               transform var(--t-press) var(--ease);
 }
-.new-chat .ic { width: 15px; height: 15px; margin: 0; color: var(--accent); transition: color var(--t-fast) var(--ease), transform var(--t) var(--ease); }
+.new-chat .ic { width: 14px; height: 14px; margin: 0; color: var(--text-dim); transition: color var(--t-fast) var(--ease), transform var(--t) var(--ease); }
 .new-chat:hover { background: var(--bg-hover); border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
-.new-chat:hover .ic { color: var(--accent-hover); }
+.new-chat:hover .ic { color: var(--text); }
 .new-chat:active { transform: scale(.985); box-shadow: none; }
 .new-chat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.side-label { font-size: var(--fs-xs); color: var(--text-dim); padding: var(--sp-1) var(--sp-2) var(--sp-2); letter-spacing: .4px; }
+.side-label { font-size: var(--fs-2xs); font-weight: var(--fw-bold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-mute); padding: 8px 8px 6px; }
 /* 「会话记录」标题行：左侧标签 + 右侧「分组 / 平铺」切换 */
-.side-head { display: flex; align-items: center; gap: 6px; padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.side-head { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 8px; }
 .side-head .side-label { flex: 1 1 auto; padding: 0; }
-.side-head-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-sm); color: var(--text-dim); opacity: .65; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
+.side-head-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-sm); color: var(--text-dim); opacity: .8; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
 .side-head-btn:hover { background: var(--bg-hover); color: var(--text); opacity: 1; }
 .side-head-btn.active { color: var(--accent); opacity: 1; }
 .side-head-btn .ic { width: 14px; height: 14px; }
@@ -160,7 +161,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 /* 会话分组：组头可折叠，组内默认只露前 5 条（有状态的会穿透水位） */
 .session-group { margin: 2px 0 4px; }
 .session-group-head-wrap { position: relative; display: flex; align-items: center; }
-.session-group-head { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 6px 8px; border-radius: var(--radius-md); color: var(--text-dim); font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.session-group-head { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 5px 8px; border-radius: var(--radius-sm); color: var(--text-dim); font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .session-group-head:hover { background: var(--bg-hover); color: var(--text); }
 .session-group-head .ic { width: 14px; height: 14px; flex: none; }
 .sg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-bold); }
@@ -218,16 +219,16 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .session-trash-row button:hover { text-decoration: underline; }
 .session-trash-acts { display: flex; justify-content: flex-end; padding: 4px 10px; }
 .session-trash-acts button { border: 0; background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
-.session-trash-acts button:hover { color: var(--danger, #d33); }
+.session-trash-acts button:hover { color: var(--danger); }
 .session-group-more:hover { background: var(--bg-hover); color: var(--text); }
-.session-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 10px; margin: 1px 0; border-radius: var(--radius-md); font-size: var(--fs-md); color: var(--text); cursor: pointer; transition: background var(--t-fast) var(--ease), transform var(--t-press) var(--ease); }
-.session-item:hover { background: var(--bg-hover); }
-.session-item.active { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); }
+.session-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 7px 8px; margin: 1px 0; border-radius: var(--radius-sm); font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-press) var(--ease); }
+.session-item:hover { background: var(--bg-hover); color: var(--text); }
+.session-item.active { background: var(--bg-active); color: var(--text); font-weight: var(--fw-bold); }
 .session-item.selecting { cursor: default; }
 .session-item.selecting .sacts { display: none; }
 .session-item .scheck { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.session-item.selected { background: var(--accent-soft); }
-.session-item.selecting.selected:hover { background: var(--accent-soft); }
+.session-item.selected { background: var(--bg-active); }
+.session-item.selecting.selected:hover { background: var(--bg-active); }
 /* 多会话并行：生成中转圈点 / 后台完成未读点（同一位置，两种颜色） */
 .session-item .sdot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; display: none; }
 .session-item.streaming .sdot { display: block; background: var(--accent); animation: sdotPulse 1.2s ease-in-out infinite; }
@@ -281,7 +282,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 /* 会话加载：2px 顶部进度条 + 「已补载」轻提示（不压住输入区） */
 .chat-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: var(--z-raised); overflow: hidden; pointer-events: none; }
 .chat-progress.hidden { display: none; }
-.chat-progress::after { content: ''; display: block; width: 36%; height: 100%; background: var(--accent); border-radius: 2px; animation: chatProgress 1.05s var(--ease) infinite; }
+.chat-progress::after { content: ''; display: block; width: 36%; height: 100%; background: var(--accent); border-radius: var(--radius-xs); animation: chatProgress 1.05s var(--ease) infinite; }
 @keyframes chatProgress {
   from { transform: translateX(-120%); }
   to { transform: translateX(320%); }
@@ -390,42 +391,42 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden { display: flex !imp
 @font-face { font-family: 'seti'; src: url('/static/vendor/seti/seti.woff') format('woff'); font-weight: normal; font-style: normal; font-display: block; }
 .ide-ico { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; }
 .ide-ico svg { width: 16px; height: 16px; display: block; }
-.ide-ico.seti { justify-content: center; font-family: 'seti'; font-size: 16px; line-height: 16px; font-weight: normal; font-style: normal; -webkit-font-smoothing: antialiased; }
+.ide-ico.seti { justify-content: center; font-family: 'seti'; font-size: var(--fs); line-height: 16px; font-weight: normal; font-style: normal; -webkit-font-smoothing: antialiased; }
 .ide-tab .ide-ico { width: 14px; height: 14px; }
 .ide-tab .ide-ico svg { width: 14px; height: 14px; }
 .ide-tab .ide-ico.seti { font-size: var(--fs-md); line-height: 14px; }
 /* 文件类型图标：刻意使用的固定品牌色（各语言的官方识别色），
    不随主题变，也不参与色板收敛 —— 改了反而会让用户认不出文件类型 */
-.ide-ico.ico-folder { color: #dcb67a; }
-.ide-ico.ico-file { color: #9aa0a6; }
-.ide-ico.ico-git { color: #f14e32; }
-.ide-ico.ico-lock { color: #8a8a8a; }
-.ide-ico.ico-py { color: #4b8bbe; }
-.ide-ico.ico-js { color: #e8d44d; }
-.ide-ico.ico-jsx { color: #61dafb; }
-.ide-ico.ico-ts { color: #3178c6; }
-.ide-ico.ico-json { color: #d19a66; }
-.ide-ico.ico-html { color: #e34c26; }
-.ide-ico.ico-vue { color: #41b883; }
-.ide-ico.ico-css { color: #42a5f5; }
-.ide-ico.ico-scss { color: #cd6799; }
-.ide-ico.ico-md { color: #6fb3d2; }
-.ide-ico.ico-xml { color: #f1662a; }
-.ide-ico.ico-yml { color: #cb171e; }
-.ide-ico.ico-toml { color: #8fbcbb; }
-.ide-ico.ico-sh { color: #89e051; }
-.ide-ico.ico-c { color: #599eff; }
-.ide-ico.ico-cpp { color: #f34b7d; }
-.ide-ico.ico-cs { color: #9a4fce; }
-.ide-ico.ico-java { color: #b07219; }
-.ide-ico.ico-go { color: #00add8; }
-.ide-ico.ico-rs { color: #dea584; }
-.ide-ico.ico-php { color: #8993be; }
-.ide-ico.ico-rb { color: #cc342d; }
-.ide-ico.ico-sql { color: #e38c00; }
-.ide-ico.ico-lua { color: #5a7fd0; }
-.ide-ico.ico-img { color: #a074c4; }
-.ide-ico.ico-txt { color: #8a8a8a; }
+.ide-ico.ico-folder { color: var(--ft-folder); }
+.ide-ico.ico-file { color: var(--ft-file); }
+.ide-ico.ico-git { color: var(--ft-git); }
+.ide-ico.ico-lock { color: var(--ft-lock); }
+.ide-ico.ico-py { color: var(--ft-py); }
+.ide-ico.ico-js { color: var(--ft-js); }
+.ide-ico.ico-jsx { color: var(--ft-jsx); }
+.ide-ico.ico-ts { color: var(--ft-ts); }
+.ide-ico.ico-json { color: var(--ft-json); }
+.ide-ico.ico-html { color: var(--ft-html); }
+.ide-ico.ico-vue { color: var(--ft-vue); }
+.ide-ico.ico-css { color: var(--ft-css); }
+.ide-ico.ico-scss { color: var(--ft-scss); }
+.ide-ico.ico-md { color: var(--ft-md); }
+.ide-ico.ico-xml { color: var(--ft-xml); }
+.ide-ico.ico-yml { color: var(--ft-yml); }
+.ide-ico.ico-toml { color: var(--ft-toml); }
+.ide-ico.ico-sh { color: var(--ft-sh); }
+.ide-ico.ico-c { color: var(--ft-c); }
+.ide-ico.ico-cpp { color: var(--ft-cpp); }
+.ide-ico.ico-cs { color: var(--ft-cs); }
+.ide-ico.ico-java { color: var(--ft-java); }
+.ide-ico.ico-go { color: var(--ft-go); }
+.ide-ico.ico-rs { color: var(--ft-rs); }
+.ide-ico.ico-php { color: var(--ft-php); }
+.ide-ico.ico-rb { color: var(--ft-rb); }
+.ide-ico.ico-sql { color: var(--ft-sql); }
+.ide-ico.ico-lua { color: var(--ft-lua); }
+.ide-ico.ico-img { color: var(--ft-img); }
+.ide-ico.ico-txt { color: var(--ft-txt); }
 /* 打开中的文件：图标保持类型色，仅文件名随高亮态变色 */
 .ide-row.active .ide-ico, .ide-row.changed .ide-ico { filter: brightness(1.15); }
 /* 缩进由 .ide-row 的 --ide-depth 承担；这里不再右移，否则背景会被一起推窄 */

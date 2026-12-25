@@ -10,28 +10,48 @@
   max-width: calc(100vw - 16px);
   padding: 4px;
   /* --bg-panel 从未定义过：以前一直落到 #fff，深色主题下浮层是白块 */
-  background: var(--bg-elevated, #fff);
-  border: 1px solid var(--border, #ddd);
-  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg, 0 6px 24px rgba(0, 0, 0, .16)), var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, .08));
-  font-size: var(--fs-xs, 12px);
-  color: var(--text, #222);
+  font-size: var(--fs-xs);
+  color: var(--text);
   user-select: none;
   white-space: nowrap;
 }
 .selbar.hidden, .selbar-more-menu.hidden { display: none; }
-.selbar-src { max-width: 132px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim, #888); font-size: var(--fs-xs); }
-.selbar-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--border, #e2e2e2); flex: none; }
+.selbar-src { max-width: 132px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: var(--fs-xs); }
+.selbar-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--border); flex: none; }
 .selbar-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; line-height: 1.2; cursor: pointer; white-space: nowrap; }
 .selbar-btn:hover { background: var(--bg-hover, rgba(127, 127, 127, .14)); }
 .selbar-btn:active { transform: translateY(.5px); }
-.selbar-btn .ic { width: 13px; height: 13px; flex: none; color: var(--text-dim, #777); }
-.selbar-btn:hover .ic { color: var(--accent, #3b82f6); }
-.selbar-more { color: var(--text-dim, #777); padding: 4px 6px; }
-.selbar-more .ic { width: 15px; height: 15px; color: var(--text-dim, #777); }
+.selbar-btn .ic { width: 13px; height: 13px; flex: none; color: var(--text-dim); }
+.selbar-btn:hover .ic { color: var(--accent); }
+.selbar-more { color: var(--text-dim); padding: 4px 6px; }
+.selbar-more .ic { width: 15px; height: 15px; color: var(--text-dim); }
 .selbar-more[aria-expanded="true"] { background: var(--bg-hover, rgba(127, 127, 127, .14)); }
-.selbar-more[aria-expanded="true"] .ic { color: var(--accent, #3b82f6); }
-.selbar-trunc { padding: 0 6px; color: var(--warn, #c27c0e); font-size: var(--fs-2xs); }
+.selbar-more[aria-expanded="true"] .ic { color: var(--accent); }
+.selbar-trunc { padding: 0 6px; color: var(--warn); font-size: var(--fs-2xs); }
 .selbar-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
-.selbar-more-menu { position: fixed; z-index: var(--z-selbar-menu, 9801); display: flex; flex-direction: column; min-width: 132px; padding: 4px; background: var(--bg-elevated, #fff); border: 1px solid var(--border, #ddd); border-radius: var(--radius-sm, 8px); box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, .18)); font-size: var(--fs-xs, 12px); color: var(--text, #222); user-select: none; }
+.selbar-more-menu { position: fixed; z-index: var(--z-selbar-menu, 9801); display: flex; flex-direction: column; min-width: 132px; padding: 4px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, .18)); font-size: var(--fs-xs); color: var(--text); user-select: none; }
 .selbar-menu-item { justify-content: flex-start; width: 100%; padding: 6px 8px; }
+/* 2026-12 划词条对齐原型 p-selbar：胶囊浮层 + 轻阴影 + 胶囊按钮（全令牌） */
+.selbar {
+  gap: 2px; padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-2xs);
+  color: var(--text);
+}
+.selbar-src { color: var(--text-dim); font-size: var(--fs-2xs); }
+.selbar-sep { background: var(--border); }
+.selbar-btn { border-radius: var(--radius-pill); }
+.selbar-btn:hover { background: var(--bg-hover); }
+.selbar-btn .ic { color: var(--text-dim); }
+.selbar-btn:hover .ic { color: var(--accent); }
+.selbar-more { color: var(--text-dim); border-radius: var(--radius-pill); }
+.selbar-more .ic { color: var(--text-dim); }
+.selbar-more[aria-expanded="true"] { background: var(--bg-hover); }
+.selbar-more[aria-expanded="true"] .ic { color: var(--accent); }

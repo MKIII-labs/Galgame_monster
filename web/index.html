@@ -30,7 +30,7 @@
       root.setAttribute('data-contrast', localStorage.getItem('gm.contrast') === 'high' ? 'high' : 'normal');
       root.style.colorScheme = dark ? 'dark' : 'light';
       var tc = document.querySelector('meta[name="theme-color"]');
-      if (tc) tc.setAttribute('content', dark ? '#1e1e1e' : '#ffffff');
+      if (tc) tc.setAttribute('content', dark ? '#141519' : '#ffffff');
     } catch (e) { /* 隐私模式禁用 localStorage：用 HTML 上的默认值 */ }
   })();
   /* 服务端注入当前 ui_mode：整程序重启后配置已被重置为 solo，
@@ -96,8 +96,10 @@
 <link rel="stylesheet" href="/static/css/selkit.css">
 <link rel="stylesheet" href="/static/css/askkit.css">
 <link rel="stylesheet" href="/static/css/turndots.css">
-<!-- 通用组件层：必须最后加载，用来把各页面历史写法统一的几何规格拉齐（见文件头注释） -->
+<!-- 旧通用组件层：把各页面历史写法的几何规格拉齐（兼容层，随域迁移逐步收窄） -->
 <link rel="stylesheet" href="/static/css/ui.css">
+<!-- GM 组件层（极简工具型 SaaS，gm-* 命名，仅引用 tokens 语义令牌） -->
+<link rel="stylesheet" href="/static/css/ui-kit.css">
 <!-- 界面重构壳层：固定导航 / 顶栏 / 检查器 / 命令面板 / 全屏设置 -->
 <link rel="stylesheet" href="/static/css/shell.css">
 <link rel="stylesheet" href="/static/css/run-footer.css">
@@ -414,17 +416,7 @@
   <!-- 全局工作区导航：固定图标栏（对话 / 工作区 / 大厅 / 工作台 + 工具） -->
   <nav id="app-rail" aria-label="工作区导航">
     <div class="rail-brand" title="Galgame_monster" aria-hidden="true">
-      <svg viewBox="0 0 32 32">
-        <defs>
-          <linearGradient id="gm-logo-rail" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#5a78ff"/>
-            <stop offset=".55" stop-color="#4d6bfe"/>
-            <stop offset="1" stop-color="#405bea"/>
-          </linearGradient>
-        </defs>
-        <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.4" fill="url(#gm-logo-rail)"/>
-        <path d="M16 6 L18.4 13.79 L26 16 L18.4 18.21 L16 26 L13.6 18.21 L6 16 L13.6 13.79 Z" fill="#fff"/>
-      </svg>
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.6l2.1 6.6 6.6 2.1-6.6 2.1L12 20l-2.1-6.6L3.3 11.3l6.6-2.1z" fill="currentColor"/></svg>
     </div>
     <div id="mode-switch" class="mode-switch rail-modes" role="tablist" aria-label="界面模式" title="在「Solo 对话」「IDE 工作区」「功能大厅」「工作台」之间切换">
       <button class="ms-btn active" role="tab" aria-selected="true" tabindex="0" data-mode="solo" title="Solo 对话" aria-label="Solo 对话"><svg class="ic"><use href="#i-chat"/></svg><span>Solo</span></button>
@@ -1096,7 +1088,7 @@
         <button id="hall-back" class="hall-back hidden" title="返回功能大厅">‹ 返回大厅</button>
         <div class="hall-titles">
           <div id="hall-title" class="hall-title">功能大厅</div>
-          <div id="hall-sub" class="hall-sub">AI 可以陪你一起玩的互动玩法</div>
+          <div id="hall-sub" class="hall-sub">学习、工具与创作，都在一个入口里</div>
         </div>
         <div class="hall-head-right"><span id="hall-badge" class="hall-badge"></span></div>
       </div>
@@ -1114,15 +1106,17 @@
       <div class="work-head">
         <div class="work-titles">
           <div class="work-title">工作台</div>
-          <div class="work-sub" id="work-sub">日程 · 任务执行 · 产物</div>
-        </div>
-        <div class="work-views-tabs" id="work-views-tabs" role="tablist" aria-label="工作台视图">
-          <button type="button" data-wview="today" class="on" role="tab" aria-selected="true">今天</button>
-          <button type="button" data-wview="week" role="tab" aria-selected="false">计划</button>
-          <button type="button" data-wview="board" role="tab" aria-selected="false">看板</button>
-          <button type="button" data-wview="stats" role="tab" aria-selected="false">复盘</button>
+          <div class="work-sub" id="work-sub">本周 · 计划、看板与产出</div>
         </div>
         <div class="work-head-right">
+          <div class="work-views-tabs" id="work-views-tabs" role="tablist" aria-label="工作台视图">
+            <button type="button" data-wview="today" role="tab" aria-selected="false">今天</button>
+            <button type="button" data-wview="week" role="tab" aria-selected="false">计划</button>
+            <button type="button" data-wview="board" class="on" role="tab" aria-selected="true">看板</button>
+            <button type="button" data-wview="stats" role="tab" aria-selected="false">复盘</button>
+          </div>
+          <button id="work-new-task-top" class="work-btn primary work-top-new" type="button"
+                  title="新建任务"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>新建任务</button>
           <button id="work-focus-pill" class="work-focus-pill hidden" type="button"
                   title="专注计时">
             <span class="work-focus-ring" id="work-focus-ring"></span>
@@ -1150,16 +1144,28 @@
         </div>
       </div>
 
-      <!-- 今日概览：数字只做摘要，点击跳到对应列 -->
+      <!-- 概览 KPI：数字只做摘要，点击跳到对应列（今天 / 看板视图可见） -->
       <div class="work-overview" id="work-overview">
         <button type="button" class="work-metric" data-wjump="today">
-          <b id="work-m-today">0</b><span>今日日程</span></button>
+          <span class="work-metric-label">今日日程</span>
+          <b id="work-m-today">0</b>
+          <span class="work-metric-sub" id="work-m-today-sub">今天暂无安排</span>
+        </button>
         <button type="button" class="work-metric" data-wjump="tasks">
-          <b id="work-m-open">0</b><span>待办任务</span></button>
+          <span class="work-metric-label">待办任务</span>
+          <b id="work-m-open">0</b>
+          <span class="work-metric-sub" id="work-m-open-sub">没有待办任务</span>
+        </button>
         <button type="button" class="work-metric" data-wjump="running">
-          <b id="work-m-running">0</b><span>进行中</span></button>
+          <span class="work-metric-label">进行中</span>
+          <b id="work-m-running">0</b>
+          <span class="work-metric-sub" id="work-m-running-sub">暂无进行中任务</span>
+        </button>
         <button type="button" class="work-metric danger" data-wjump="overdue">
-          <b id="work-m-overdue">0</b><span>已逾期</span></button>
+          <span class="work-metric-label">已逾期</span>
+          <b id="work-m-overdue">0</b>
+          <span class="work-metric-sub" id="work-m-overdue-sub">没有逾期任务</span>
+        </button>
         <div class="work-overview-note">
           <span class="work-spark">✦</span><span id="work-overview-note">让 AI 帮你安排今天</span>
         </div>
@@ -1173,12 +1179,12 @@
               <button id="work-range" class="work-btn small ghost" title="切换「今天」与「未来 7 天」">今天</button>
               <span class="work-count" id="work-today-count"></span>
               <button id="work-clean-events" class="work-btn small" title="清理已结束的一次性日程" aria-label="清理过期日程">清理</button>
-              <button id="work-new-event" class="work-btn small primary" title="新建日程" aria-label="新建日程">＋</button>
+              <button id="work-new-event" class="work-btn small" title="新建日程" aria-label="新建日程">＋</button>
             </div>
           </div>
           <div class="work-filter-row">
             <input id="work-quick" class="work-input" placeholder="快速添加：明天 10 点 开会">
-            <button id="work-quick-add" class="work-btn small primary" title="按自然语言创建日程">＋</button>
+            <button id="work-quick-add" class="work-btn small" title="按自然语言创建日程">＋</button>
           </div>
           <div class="work-col-body" id="work-today-body"></div>
         </section>
@@ -1248,7 +1254,11 @@
       </div>
       <div id="work-view-week" class="work-view hidden"></div>
       <div id="work-view-month" class="work-view hidden"></div>
-      <div id="work-view-board" class="work-view hidden"></div>
+      <!-- 看板：主区三列流程 + 右侧 AI 助手（面板由 workApplyView 在「看板 / 今天」间搬移复用） -->
+      <div id="work-board-layout" class="work-board-layout hidden">
+        <div id="work-view-board" class="work-view"></div>
+        <div id="work-board-ai" class="work-board-ai"></div>
+      </div>
       <div id="work-view-stats" class="work-view hidden"></div>
       </template>
     </section>
@@ -2216,7 +2226,7 @@
                 <span class="tp-side"></span>
                 <span class="tp-main"><span class="tp-line"></span><span class="tp-card"></span><span class="tp-card short"></span></span>
               </span>
-              <span class="theme-card-copy"><strong>深色</strong><em>VS Code 深灰画布 · 层级分明</em></span>
+              <span class="theme-card-copy"><strong>深色</strong><em>冷中性近黑画布 · 层级分明</em></span>
               <span class="theme-card-check" aria-hidden="true">✓</span>
             </button>
             <button type="button" class="theme-card" data-theme-choice="auto" role="radio" aria-checked="false" tabindex="-1">
@@ -2231,7 +2241,7 @@
             <input type="radio" name="theme" value="dark" hidden>
             <input type="radio" name="theme" value="auto" hidden>
           </div>
-          <p class="hint">明暗配色参考 VS Code：白色 / 深灰画布（#1e1e1e）、冷灰分层、蓝色强调；左下角「深浅」按钮可在浅色 → 深色 → 跟随系统之间循环切换。</p>
+          <p class="hint">极简工具型 SaaS 配色：白色 / 冷中性近黑画布（#141519）、中性灰分层、单一蓝色强调；左下角「深浅」按钮可在浅色 → 深色 → 跟随系统之间循环切换。</p>
 
           <label class="field-label" for="ui-contrast">对比度</label>
           <select id="ui-contrast" class="field-input" data-search="对比度 高对比 无障碍 清晰 描边 文字">
@@ -4191,6 +4201,7 @@
 <!-- 前端逻辑按功能拆分，按顺序加载（普通脚本，共享全局作用域；最后一个负责启动 init） -->
 <script defer src="/static/error-guard.js"></script>
 <script defer src="/static/common.js"></script>
+<script defer src="/static/ui-kit.js"></script>
 <script defer src="/static/core.js"></script>
 <script defer src="/static/graph-view.js"></script>
 <script defer src="/static/anno-kit.js"></script>

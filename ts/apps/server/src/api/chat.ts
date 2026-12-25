@@ -120,7 +120,7 @@ import { parseChatRequest, questionPolicyOf } from "../domain/chat/prepare.ts";
 import { annotateBlockRoles } from "../domain/chat/blockRoles.ts";
 import { buildRunMeta } from "../domain/chat/runMeta.ts";
 import { autoTldrAfterTurn } from "../domain/chat/tldr.ts";
-import { claimActive, consumeStop, makeStopFlag, releaseActive, requestStop, stopAffectsCurrent } from "../domain/chat/runtime.ts";
+import { claimActive, consumeStop, makeStopFlag, registerCheckpointer, releaseActive, requestStop, stopAffectsCurrent } from "../domain/chat/runtime.ts";
 import type { StopFlag } from "../domain/chat/runtime.ts";
 import { ensureJob, getJob, jobAttach, jobDetach, pushEvent, resetJob } from "../domain/chat/jobs.ts";
 import type { ChatJob } from "../domain/chat/jobs.ts";
@@ -1775,15 +1775,26 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let rounds = 0;
   let usedModel = apiModel;
   /**
-   * 每轮工具执行后写一份可恢复快照（assistant 标 `_progress`）。
+   * 写一份可恢复快照（assistant 标 `_progress`）。
+   * - 每个工具轮结束后写一次（既有行为）；
+   * - 流式正文按节流间隔也写（纯文本回答没有工具轮，以前被强杀会整条丢失）；
    * 进程崩溃 / 被强杀时 startupRecover 会把它转成「可继续任务」；
    * 正常收尾时下面的落库逻辑会先删掉所有 `_progress` 消息。
    */
+  const STREAM_CHECKPOINT_MS = 1500;
+  let lastCheckpointAt = 0;
+  let liveVisible = "";   // 当前模型流里已收到、尚未并入 roundVisibles 的正文
   const checkpointProgress = (): void => {
     try {
-      const partial = cleanAssistantText(roundVisibles.map((v) => v.trim()).filter(Boolean).join("\n\n"),);
+      const liveText = cleanAssistantText(liveVisible.trim());
+      const shown = liveText ? [...roundVisibles, liveText] : roundVisibles;
+      const partial = cleanAssistantText(shown.map((v) => v.trim()).filter(Boolean).join("\n\n"),);
       if (!partial && !toolLog.length) return;
       annotateBlockRoles(blocks, toolLog);
+      // 流式中的正文还没进 blocks：临时补一个 text 块，避免恢复时 blocks 里缺当前这段
+      const snapBlocks = liveText
+        ? [...blocks, { kind: "text", text: liveText, step: rounds + 1, ts: Date.now() / 1000 }]
+        : blocks.slice();
       const base = cont && contBase !== null ? String(contBase) : "";
       // 检查点只追加事件、不重写物化缓存：大会话每轮省一次几十 MB 的序列化 + 写盘，
       // 崩溃恢复仍能从事件流重建。
@@ -1792,17 +1803,26 @@ async function runTurn(args: TurnArgs): Promise<void> {
         const msgs = (r["messages"] as Dict[]) ?? [];
         while (msgs.length && msgs[msgs.length - 1]["_progress"]) msgs.pop();
         const snap: Dict = {
-          role: "assistant", content: base + partial, tools: toolLog.slice(), blocks: blocks.slice(),
+          role: "assistant", content: base + partial, tools: toolLog.slice(), blocks: snapBlocks,
           usage: compactUsage(usageTotal) ?? undefined, done_at: Date.now() / 1000, _progress: true,
         };
         if (reviewReports.length) snap["acceptance_reviews"] = reviewReports.slice();
         msgs.push(snap);
         return "";
       }, { cache: false });
+      lastCheckpointAt = Date.now();
     } catch (e) {
       console.log(`[检查点] 写入失败：${(e as Error).message}`);
     }
   };
+  /** 流式节流：最多每 STREAM_CHECKPOINT_MS 写一次，避免逐 token 刷盘。 */
+  const streamCheckpoint = (): void => {
+    const now = Date.now();
+    if (now - lastCheckpointAt < STREAM_CHECKPOINT_MS) return;
+    checkpointProgress();
+  };
+  // 退出前 / SIGTERM 兜底：由主进程 / 服务退出流程触发，立刻落一份当前流式快照
+  registerCheckpointer(sid, stop, () => checkpointProgress());
   let overflowRetried = false;
   let turnFinished = false;
   // 收尾后是否又有新的非 finish 工具调用：没有的话重复 finish 直接忽略，避免空转到轮次上限。
@@ -2257,6 +2277,10 @@ async function runTurn(args: TurnArgs): Promise<void> {
               + "\n请在此基础上接着做：不要重复已经排除的路径，也不要从头重写。",
           }]
           : messages;
+        // 上一次尝试的流式正文若被丢弃（重试回滚），先把检查点退回干净状态
+        const hadLive = liveVisible.length > 0;
+        liveVisible = "";
+        if (hadLive) checkpointProgress();
         res = await streamChat(p.key, p.url, p.model, reqMessages, {
           think: thinkPayloadGen, shouldStop: () => stop.isSet(), emit: (ev) => {
             if (ev["type"] === "error") errs.push(ev);
@@ -2264,7 +2288,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
           }, onVisible: (text) => {
             if (text) {
               attemptVisible += text.length;
+              liveVisible += text;
               emit({ type: "delta", text });
+              streamCheckpoint();
             }
           }, allowTool: true, tools: nativeTools, maxTokens: maxOut || null, kind: p.kind,
         }) as unknown as Dict;
@@ -2455,6 +2481,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (reverse.trim()) blocks.push({ kind: "reasoning", text: reverse, step: roundNo, ts: Date.now() / 1000 });
     if (rawVisible.trim()) blocks.push({ kind: "text", text: rawVisible, step: roundNo, ts: Date.now() / 1000 });
     roundVisibles.push(rawVisible);
+    // 本轮模型正文已并入 blocks：清掉临时流式缓存并立刻补一份快照（工具执行前被杀也不丢刚写完的正文）
+    liveVisible = "";
+    checkpointProgress();
     // 轨迹：一次模型回复 = reasoning（可选）+ message
     try {
       const firstRaw = rr["first_ms"];
@@ -3815,13 +3844,18 @@ async function runTurn(args: TurnArgs): Promise<void> {
         ? Math.min(trimTarget, trimTokens) : Math.trunc(trimTokens * 0.55);
       const dropped = trimToolResults(messages, target, keepRecent, foldChars);
       if (dropped) {
+        const firstFold = obsFold === 0;
         obsFold += 1;
         obsFoldRemoved += dropped;
-      }
-      if (dropped) {
-        emit({
-          type: "warn", message: "⚠️ 上下文接近上限，已清理较早的工具结果（模型仍可按需重新读取）。",
-        });
+        // 一次折叠可能在后继轮次多次发生（每轮新增工具结果又越过高水位）：
+        // 对齐 Codex 的单条压缩状态提示，只在本轮首次折叠时提示一次，避免同类横幅堆叠。
+        // 累计次数/条数仍记录在 timing.obs.fold / fold_removed 里供诊断查看。
+        if (firstFold) {
+          emit({
+            type: "warn", key: "context_fold",
+            message: "⚠️ 上下文接近上限，已清理较早的工具结果（模型仍可按需重新读取）。",
+          });
+        }
       }
     }
     // 本轮计划推进 / 失败统计（下一轮的计划体检用）：计划变了或执行过工具都算推进

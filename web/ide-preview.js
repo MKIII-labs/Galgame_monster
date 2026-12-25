@@ -361,8 +361,8 @@
           x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
       }
     }
-    // 从未显示过的分组不主动发隐藏面板，避免干扰单组/旧桥逻辑
-    if (!payload.visible && !vs.lastPanel && !(box && !box.classList.contains('hidden'))) return;
+    // 隐藏也必须回报：主进程只按有效矩形显示原生视图（已移除 0×0 铺满全窗的兜底），
+    // 不再跳过未显示过的分组；去重由 browserSendPanel 负责，不会造成 IPC 回环。
     browserSendPanel(api, payload, id);
   }
   function ideBrowserSyncBounds() {
@@ -970,6 +970,8 @@
     idePreviewSyncControls();
     idePreviewSyncBtn();
     if (typeof ideSyncSurface === 'function') ideSyncSurface();
+    // 分组隐藏后把所有面板的 visible:false 同步给主进程（含另一个分栏分组），避免原生视图残留
+    ideBrowserSyncBounds();
     // 隐藏不销毁标签：保留 S.browser.state / 日志 / URL；再次打开用 state() 恢复
   }
   function browserEnsureShown() {

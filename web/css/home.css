@@ -16,7 +16,7 @@
 .nh-blob-3 { width: 36vw; height: 36vw; left: 24%; bottom: -26%; background: radial-gradient(circle at 42% 58%, rgba(20, 184, 166, .3), transparent 66%); animation: nhDrift3 39s var(--ease-in-out) infinite alternate; }
 /* 底部渐隐：blob 只在顶部附近露一点，别把整块画布染成彩色 */
 .nh-atmos::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 0%, transparent 46%, var(--bg) 100%); pointer-events: none; }
-.nh-scan { position: absolute; inset: 0; background-image: radial-gradient(currentColor 1px, transparent 1px); background-size: 22px 22px; color: var(--text-mute); opacity: .12; -webkit-mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, transparent 70%); mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, transparent 70%); }
+.nh-scan { position: absolute; inset: 0; background-image: radial-gradient(currentColor 1px, transparent 1px); background-size: 22px 22px; color: var(--text-mute); opacity: .12; -webkit-mask-image: radial-gradient(120% 80% at 50% 0%, black 0%, transparent 70%); mask-image: radial-gradient(120% 80% at 50% 0%, black 0%, transparent 70%); }
 html[data-theme="light"] .nh-blob { opacity: .22; }
 html[data-theme="dark"] .nh-blob { opacity: .26; }
 html[data-theme="dark"] .nh-scan { opacity: .10; }
@@ -24,10 +24,10 @@ html[data-theme="dark"] .nh-scan { opacity: .10; }
    这里换成与强调色同系的冷蓝，保留氛围层但不引入绿色。 */
 html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 58%, rgba(86, 134, 254, .26), transparent 66%); }
 /* ---------------- 内容骨架 ---------------- */
-.nh-shell { position: relative; z-index: 1; width: min(var(--content-w), 100%); margin: 0 auto; }
+.nh-shell { position: relative; z-index: 1; width: min(var(--home-w), 100%); margin: 0 auto; }
 /* 问候区：不再放头像，标题直接作为首屏的第一视觉；保留原间距。 */
 .nh-head { min-width: 0; margin-bottom: 20px; }
-.nh-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-2xs); letter-spacing: .12em; text-transform: uppercase; color: var(--text-mute); }
+.nh-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-2xs); letter-spacing: .06em; text-transform: uppercase; color: var(--text-mute); }
 .nh-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 var(--ok-line); animation: nhPulse 2.6s var(--ease) infinite; }
 .nh-kicker.is-warn { color: var(--warn); }
 .nh-kicker.is-warn .nh-pulse { background: var(--warn); box-shadow: none; animation: none; }
@@ -37,8 +37,8 @@ html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 5
 .nh-kicker.is-live .nh-pulse { background: var(--accent); }
 .empty.nh .nh-title { margin: 10px 0 6px; display: flex; align-items: baseline; gap: 4px; font-size: clamp(30px, 4.4vw, 46px); font-weight: var(--fw-medium); letter-spacing: -.035em; line-height: 1.15; color: var(--text); }
 .nh-caret { width: 3px; height: .9em; border-radius: var(--radius-xs); background: var(--accent); transform: translateY(.08em); animation: nhBlink 1.15s steps(1, end) infinite; }
-.nh-sub { margin: 0; color: var(--text-dim); font-size: var(--fs-md); }
-.nh-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.nh-sub { margin: 0; color: var(--text-dim); font-size: var(--fs-sm); }
+.nh-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .nh-meta .nh-chip { font: inherit; font-size: var(--fs-2xs); color: var(--text-dim); border: 1px solid var(--border); background: var(--bg-side); padding: 4px 10px; border-radius: var(--radius-pill); white-space: nowrap; cursor: pointer; transition: color var(--t) var(--ease), border-color var(--t) var(--ease), background var(--t) var(--ease); }
 .nh-meta .nh-chip:hover { color: var(--text); border-color: var(--accent-line); background: var(--bg-hover); }
 .nh-meta .nh-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -65,7 +65,7 @@ html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 5
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 14px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -79,18 +79,18 @@ html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 5
     box-shadow var(--t-slower) var(--ease-out),
     background var(--t) var(--ease);
 }
-.nh-card::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), var(--accent-soft), transparent 62%); transition: opacity var(--t) var(--ease); }
-.nh-card:hover { transform: translateY(-2px); border-color: var(--accent-line); box-shadow: var(--shadow-md); }
+.nh-card::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle var(--spot-size) at var(--mx, 50%) var(--my, 50%), var(--spot-color), var(--accent-soft), transparent 68%); transition: opacity var(--t) var(--ease); }
+.nh-card:hover { transform: translateY(var(--lift-y)); border-color: var(--border-strong); box-shadow: var(--lift-shadow); }
 .nh-card:hover::before { opacity: 1; }
 .nh-card:active { transform: translateY(0) scale(.995); }
 .nh-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.nh-card-ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); transition: transform var(--t-slower) var(--ease-out); }
+.nh-card-ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--bg-hover); color: var(--text-dim); transition: transform var(--t-slower) var(--ease-out), background var(--t) var(--ease), color var(--t) var(--ease); }
 .nh-card-ico .ic { width: 17px; height: 17px; }
-.nh-card:hover .nh-card-ico { transform: rotate(-6deg) scale(1.06); }
+.nh-card:hover .nh-card-ico { transform: rotate(-6deg) scale(1.06); background: var(--accent-soft); color: var(--accent); }
 .nh-card-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.nh-card-copy strong { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.nh-card-copy strong { font-size: var(--fs-sm); font-weight: var(--fw-bold); }
 .nh-card-copy em { font-style: normal; font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nh-card-go { flex: none; color: var(--text-mute); opacity: 0; transform: translate(-4px, 4px); transition: opacity var(--t) var(--ease), transform var(--t-slower) var(--ease-out); }
+.nh-card-go { flex: none; color: var(--text-mute); opacity: .45; transform: translate(-4px, 4px); transition: opacity var(--t) var(--ease), transform var(--t-slower) var(--ease-out); }
 .nh-card:hover .nh-card-go,
 .nh-card:focus-visible .nh-card-go { opacity: 1; transform: translate(0, 0); }
 /* ---------------- 上次继续 ---------------- */
@@ -174,27 +174,29 @@ html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 5
 .nh-menu-item em { font-style: normal; font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nh-menu-item.is-checked strong { color: var(--accent); }
 /* ---------------- 底部快捷键 ---------------- */
-.nh-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 22px; color: var(--text-mute); font-size: var(--fs-2xs); }
+.nh-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 16px; color: var(--text-mute); font-size: var(--fs-2xs); }
 .nh-key { display: inline-flex; align-items: center; gap: 4px; }
 button.nh-key { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: color var(--t) var(--ease); }
 button.nh-key:hover { color: var(--text); }
 button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-xs); }
 .nh-foot kbd { font-family: var(--mono); font-size: var(--fs-2xs); line-height: 1; padding: 4px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--bg-side); color: var(--text-dim); }
-/* ---------------- 入场 ---------------- */
-.empty.nh .nh-kicker { animation: nhUp .5s var(--ease-out) both; }
-.empty.nh .nh-title { animation: nhUp .58s var(--ease-out) .05s both; }
-.empty.nh .nh-sub { animation: nhUp .58s var(--ease-out) .1s both; }
-.empty.nh .nh-meta { animation: nhUp .58s var(--ease-out) .15s both; }
-.empty.nh .nh-switch { animation: nhUp .58s var(--ease-out) .2s both; }
+/* ---------------- 入场 ----------------
+   用 backwards 而不是 both：入场结束后不保留 transform / opacity 终帧，
+   否则卡片悬停抬升与最近会话平移会被动画填充值顶掉（实测 hover 不抬升）。 */
+.empty.nh .nh-kicker { animation: nhUp .5s var(--ease-out) backwards; }
+.empty.nh .nh-title { animation: nhUp .58s var(--ease-out) .05s backwards; }
+.empty.nh .nh-sub { animation: nhUp .58s var(--ease-out) .1s backwards; }
+.empty.nh .nh-meta { animation: nhUp .58s var(--ease-out) .15s backwards; }
+.empty.nh .nh-switch { animation: nhUp .58s var(--ease-out) .2s backwards; }
 .empty.nh .nh-panel.is-on > .nh-grid > *,
-.empty.nh .nh-panel.is-on > .nh-recent > * { animation: nhUp .5s var(--ease-out) both; }
+.empty.nh .nh-panel.is-on > .nh-recent > * { animation: nhUp .5s var(--ease-out) backwards; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(1) { animation-delay: .24s; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(2) { animation-delay: .28s; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(3) { animation-delay: .32s; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(4) { animation-delay: .36s; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(5) { animation-delay: .40s; }
 .empty.nh .nh-panel.is-on > .nh-grid > :nth-child(6) { animation-delay: .44s; }
-.empty.nh .nh-foot { animation: nhUp .58s var(--ease-out) .3s both; }
+.empty.nh .nh-foot { animation: nhUp .58s var(--ease-out) .3s backwards; }
 /* ---------------- 动效关键帧 ---------------- */
 /* 只做平移：blur 图层一旦叠加 scale，浏览器就要按新倍率重新栅格化 */
 @keyframes nhDrift1 {
@@ -246,7 +248,47 @@ button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (hover: none) and (pointer: coarse) {
   .nh-key-kb { display: none; }
 }
+/* ---------------- 窄对话列（IDE 右侧栏 / 窄栏） ----------------
+   由 init.js 按 chat-col 实际宽度写 data-cw（narrow ≤440 / tiny ≤340）。
+   桌面首屏版式（46px 标题 + 2 列灵感卡）在 ~300px 栏内会把卡片标题截断；
+   这里按窄容器收成小一档标题 + 单列卡片，并让分段切换占满整行。 */
+.chat-col[data-cw="narrow"] .empty.nh,
+.chat-col[data-cw="tiny"] .empty.nh { padding: 18px 14px 16px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-head,
+.chat-col[data-cw="tiny"] .empty.nh .nh-head { margin-bottom: 12px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-title,
+.chat-col[data-cw="tiny"] .empty.nh .nh-title { margin: 6px 0 4px; font-size: var(--fs-xl); letter-spacing: -.02em; line-height: 1.2; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-sub,
+.chat-col[data-cw="tiny"] .empty.nh .nh-sub { font-size: var(--fs-xs); }
+.chat-col[data-cw="narrow"] .empty.nh .nh-meta,
+.chat-col[data-cw="tiny"] .empty.nh .nh-meta { margin-top: 8px; gap: 4px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-switch,
+.chat-col[data-cw="tiny"] .empty.nh .nh-switch { width: 100%; margin: 12px 0 10px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-switch-btn,
+.chat-col[data-cw="tiny"] .empty.nh .nh-switch-btn { flex: 1; padding: 7px 8px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-grid,
+.chat-col[data-cw="tiny"] .empty.nh .nh-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-card,
+.chat-col[data-cw="tiny"] .empty.nh .nh-card { gap: 10px; padding: 10px 12px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-card-ico,
+.chat-col[data-cw="tiny"] .empty.nh .nh-card-ico { width: 30px; height: 30px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-card-copy strong,
+.chat-col[data-cw="tiny"] .empty.nh .nh-card-copy strong { font-size: var(--fs-xs); }
+.chat-col[data-cw="narrow"] .empty.nh .nh-resume,
+.chat-col[data-cw="tiny"] .empty.nh .nh-resume { gap: 10px; padding: 10px 12px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-recent-item,
+.chat-col[data-cw="tiny"] .empty.nh .nh-recent-item { gap: 10px; padding: 10px 12px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-foot,
+.chat-col[data-cw="tiny"] .empty.nh .nh-foot { margin-top: 12px; gap: 10px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-key-extra,
+.chat-col[data-cw="narrow"] .empty.nh .nh-key-kb,
+.chat-col[data-cw="tiny"] .empty.nh .nh-key-extra,
+.chat-col[data-cw="tiny"] .empty.nh .nh-key-kb { display: none; }
+.chat-col[data-cw="tiny"] .empty.nh { padding: 14px 12px 12px; }
+.chat-col[data-cw="tiny"] .empty.nh .nh-title { font-size: var(--fs-lg); }
 /* ---------------- 减少动态 ---------------- */
+html[data-contrast="high"] .nh-atmos { display: none; }
+html[data-contrast="high"] .nh-card::before { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .nh-blob,
   .nh-pulse,
@@ -264,5 +306,10 @@ button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .nh-project-main,
   .nh-resume,
   .nh-switch-ind,
-  .nh-panels { transition-duration: 1ms !important; }
+  .nh-panels { transition-duration: var(--t-instant) !important; }
+  .nh-card:hover,
+  .nh-recent-item:hover,
+  .nh-project-main:hover { transform: none; }
+  .nh-card:hover .nh-card-ico,
+  .nh-recent-item:hover .nh-recent-go { transform: none; }
 }

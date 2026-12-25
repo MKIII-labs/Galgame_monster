@@ -353,6 +353,27 @@ async function streamChat(extra, resume, attach, opts) {
     const t = (s == null || s === '') ? '' : String(s);
     if (liveSec.textContent !== t) liveSec.textContent = t;
   };
+  // 状态条色调：等待用户选择 / 已作答等模型继续，用强调色胶囊与普通运行态区分
+  const setLiveTone = (tone) => {
+    if (!typing || !typing.dataset) return;
+    const next = String(tone || '');
+    if (typing.dataset.tone !== next) typing.dataset.tone = next;
+  };
+  const askModelCopy = () => (askReason === 'dismiss'
+    ? '已交给模型自行决定，模型正在继续…'
+    : (askReason === 'expired' ? '回答已超时，模型正在继续…' : '已收到回答，模型正在继续…'));
+  const setAskState = (next, reason) => {
+    askState = next || '';
+    askReason = reason || '';
+    askSlowLogged = false;
+    if (askState === 'model') askAnsweredAt = Date.now();
+    setLiveTone(askState === 'waiting' ? 'wait-user' : (askState === 'model' ? 'wait-model' : ''));
+  };
+  const clearAskState = () => {
+    if (!askState) return;
+    askState = ''; askReason = ''; askSlowLogged = false;
+    setLiveTone('');
+  };
   const cur = document.createElement('span');
   cur.className = 'cursor';
   // 输出期间给正文挂一个 streaming 标记：光标呼吸 / 新块淡入都只在这段时间生效
@@ -458,6 +479,11 @@ async function streamChat(extra, resume, attach, opts) {
   let staleShown = false;       // 「15s 连事件都没有」提示是否已显示
   let contentStaleShown = false; // 「15s 没有思考/正文」提示是否已显示
   let waitingApproval = false;  // 正在等用户点「允许 / 拒绝」：不算模型空转
+  // 提问卡等待阶段（区别于模型空转）：'' 无 | waiting 等用户回答 | model 用户已作答/超时，等模型继续
+  let askState = '';
+  let askReason = '';           // answer | dismiss | expired
+  let askAnsweredAt = 0;
+  let askSlowLogged = false;
   // 后台标签页被冻结时定时器会停摆：切回前台先重置计时基准，
   // 否则会把「刚才没在计时」误判成「连接断了」，一回来就闪一次中断提示。
   const onVisible = () => {
@@ -1074,6 +1100,35 @@ async function streamChat(extra, resume, attach, opts) {
     // 连接活着（tick 在来），但一直没有思考 / 正文 / 工具：这才是「上游空转」。
     // 以前 15 秒提示用的是 lastEventAt，tick 每 5 秒续命，所以永远不触发。
     const contentIdle = now - lastContentAt;
+    // 提问卡等待阶段：等用户回答 / 用户已答等模型继续，都属于预期等待，不算模型空转，
+    // 绝不触发「模型尚未产出思考或正文」。
+    if (askState === 'waiting') {
+      setLive('模型正在等待你的回答');
+      setLiveSec('');
+      contentStaleShown = false;
+      return;
+    }
+    if (askState === 'model') {
+      const waited = Math.max(0, now - askAnsweredAt);
+      contentStaleShown = false;
+      if (waited <= 15000) {
+        setLive(askModelCopy());
+        setLiveSec('');
+      } else if (waited <= 45000) {
+        setLive('模型正在组织后续回复…');
+        setLiveSec(Math.round(waited / 1000) + 's');
+        if (waited > 20000) setAva('waiting');
+      } else {
+        setLive('模型响应较慢，仍在等待…');
+        setLiveSec(Math.round(waited / 1000) + 's');
+        setAva('waiting');
+        if (!askSlowLogged) {
+          askSlowLogged = true;
+          if (typeof gmObsLog === 'function') gmObsLog('ask_wait_slow', { sec: Math.round(waited / 1000) });
+        }
+      }
+      return;
+    }
     // 工具调用参数正在生成：状态条已经显示工具名 + 大小；超过 15s 没新分片再提示
     if (phase === 'toolgen') {
       if (contentIdle > 15000) {
@@ -1182,6 +1237,8 @@ async function streamChat(extra, resume, attach, opts) {
           lastContentAt = Date.now();      // tick 不算内容：空心跳不能掩盖「没有产出」
           contentStaleShown = false;
           waitingApproval = false;
+          // 除重复的 ask（回放/重挂）外，任何新事件都代表提问等待阶段结束
+          if (askState && obj.type !== 'ask') clearAskState();
         }
         if (obj.type === 'tick') {
           // 后端存活心跳（每 5 秒一条）：只用来刷新 lastEventAt，不渲染
@@ -1430,11 +1487,23 @@ async function streamChat(extra, resume, attach, opts) {
         } else if (obj.type === 'warn') {
           // 系统提醒（截断 / 超窗 / 压缩）：独立成条，不再拼进正文。
           // 以前 acc += message，用户看到的是「AI 突然说了句系统提示」，正文也被污染。
-          const note = document.createElement('div');
-          note.className = 'msg-warn';
-          note.textContent = obj.message;
-          (row._warnNotes = row._warnNotes || []).push(note);
-          row._wrap.appendChild(note);
+          // 同一次回答内同一个 key / 同一段文案只保留一条（原位更新），避免流式轮次反复提示堆叠。
+          const noteMsg = String(obj.message || '');
+          const noteKey = String(obj.key || '');
+          const notes = (row._warnNotes = row._warnNotes || []);
+          let note = notes.find((n) => (noteKey && n.dataset && n.dataset.warnKey === noteKey)
+            || (!noteKey && n.textContent === noteMsg));
+          if (note) {
+            if (noteKey && note.dataset) note.dataset.warnKey = noteKey;
+            note.textContent = noteMsg;
+          } else {
+            note = document.createElement('div');
+            note.className = 'msg-warn';
+            if (noteKey) note.dataset.warnKey = noteKey;
+            note.textContent = noteMsg;
+            notes.push(note);
+            row._wrap.appendChild(note);
+          }
           keepLiveLast();               // 状态条常驻在正文下方
           scrollToBottom();
         } else if (obj.type === 'rewind') {
@@ -1529,6 +1598,7 @@ async function streamChat(extra, resume, attach, opts) {
           clearRetryNote();
           clearToolPending();
           compressPendingClear(sid);
+          clearAskState();
           phase = 'idle';
           sawError = true;
           // 错误只放在实时状态条与「结束原因」里，不进正文：
@@ -1771,11 +1841,44 @@ async function streamChat(extra, resume, attach, opts) {
           if (typeof mountAskCard === 'function') mountAskCard(askCard, obj.qid);
           else if (obj.qid) askCard.dataset.pendingAsk = String(obj.qid);
           splitAtAsk(askCard);      // 卡片留在提问发生的那个位置
-          setLive('等待你回答');
+          setAskState('waiting');
+          setLive('模型正在等待你的回答');
           setLiveSec('');
           keepLiveLast();
           phase = 'idle';              // 在等用户回答，不该继续显示「思考中 120s」
           scrollToBottom();
+          if (askCard && askCard.addEventListener) {
+            // 用户在卡片上提交回答 / 让 AI 自行决定：从「等用户」切到「等模型继续」
+            askCard.addEventListener('gm-ask-answered', (e) => {
+              const kind = String((e && e.detail && e.detail.kind) || 'answer');
+              setAskState('model', kind === 'dismiss' ? 'dismiss' : 'answer');
+              phase = 'think';
+              phaseAt = Date.now();
+              lastContentAt = Date.now();
+              contentStaleShown = false;
+              waitingApproval = false;
+              setAva('thinking');
+              setLive(askModelCopy());
+              setLiveSec('');
+              keepLiveLast();
+              scrollToBottom();
+            });
+            // 卡片倒计时 / 服务端不再等待：提示已超时，但不得误报模型未产出
+            askCard.addEventListener('gm-ask-expired', () => {
+              if (askState !== 'waiting') return;
+              setAskState('model', 'expired');
+              phase = 'think';
+              phaseAt = Date.now();
+              lastContentAt = Date.now();
+              contentStaleShown = false;
+              waitingApproval = false;
+              setAva('thinking');
+              setLive(askModelCopy());
+              setLiveSec('');
+              keepLiveLast();
+              scrollToBottom();
+            });
+          }
         } else if (obj.type === 'mem_write') {
           memNote = obj.memory;
         } else if (obj.type === 'context') {

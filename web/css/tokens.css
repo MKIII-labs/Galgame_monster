@@ -57,13 +57,13 @@ html { font-synthesis: none; }
   --fw-medium: 500;
   --fw-bold: 600;
   --ls-wide: .04em;          /* 仅全大写小标签用 */
-  /* ── 圆角：控件 / 卡片 / 大容器（收敛成 4 档 + 药丸）──────── */
+  /* ── 圆角：控件 / 卡片 / 大容器（6 档：4 / 6 / 8 / 12 / 16 / pill）── */
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius: 10px;             /* 兼容既有引用 */
-  --radius-lg: 14px;
-  --radius-xl: 18px;          /* 只给全屏级浮层用，普通卡片请用 lg */
+  --radius-md: 8px;
+  --radius: 8px;              /* 兼容既有引用 */
+  --radius-lg: 12px;
+  --radius-xl: 16px;          /* 输入区 / 命令面板 / 全屏浮层；普通卡片请用 lg */
   --radius-pill: 999px;
   /* ── 间距：4 的倍数，只用这几档（密度调节按比例缩放）─────── */
   --sp-1: calc(4px * var(--density));
@@ -82,6 +82,7 @@ html { font-synthesis: none; }
   --row-h: calc(32px * var(--density));
   /* ── 层级：页内阶梯 + 全屏浮层阶梯 ──────────────────────
      数值沿用改造前的实际层级，换名不换次序；新增浮层请挑一档，别再写魔数 */
+  --z-under: -1;            /* 卡片指针高光伪元素：内容之下、背景之上 */
   --z-base: 1;
   --z-raised: 10;
   --z-sticky: 40;
@@ -108,36 +109,71 @@ html { font-synthesis: none; }
   --z-toast: 10000;
   --z-top: 10001;           /* 批注弹层：能压住 toast */
   --z-eye: 10050;           /* 护眼色温层：全屏统一着色，压在所有浮层之上 */
-  --sidebar-w: 268px;
-  /* 对话内容列宽：消息 / 输入 / 今日概览 / 空态 / 预览共用。
-     900px 含左右内边距后正文约 808px，比旧版 800px（正文约 710px）每行多容纳约 12–14%。 */
-  --content-w: 900px;
-  /* ── 品牌强调色：只用于选中 / 主操作 / 焦点，不做大面积铺底 ── */
-  --accent: #3964fe;
-  --accent-hover: #5686fe;
-  --accent-soft: rgba(57, 100, 254, .12);   /* 弱化强调底色（替代整块铺满） */
-  --on-accent: #fff;          /* 实心强调色底上的文字色。IDE 主题里 Trae 品牌绿需要配近黑字，
-                                 所以凡是「背景 var(--accent) + 文字」的地方都要走这个 token */
+  --rail-w: 56px;             /* 全局工作区图标栏 */
+  --topbar-h: 48px;           /* 应用顶栏（AppBar） */
+  --sidebar-w: 240px;
+  /* 对话阅读列宽（对齐样板 760px）；首页空态单独用 --home-w，避免被对话列宽压小。 */
+  --content-w: 760px;
+  --home-w: 900px;
+  /* 弹窗 / 全屏工作区宽度四档：sm 确认 · md 表单 · lg 详情 · xl 设置 / 审阅 */
+  --modal-sm: 440px;
+  --modal-md: 720px;
+  --modal-lg: 960px;
+  --modal-xl: 1240px;
+  /* ── 品牌强调色：只用于选中 / 主操作 / 焦点，不做大面积铺底 ──
+     极简工具型 SaaS：冷中性灰 + 单一强调蓝（浅 #3560f5 / 深 #7391ff）。 */
+  --accent: #3560f5;
+  --accent-hover: #2c52e0;
+  --accent-soft: #eef2ff;     /* 弱化强调底色（替代整块铺满） */
+  --on-accent: #ffffff;       /* 实心强调色底上的文字色；深色改近黑字，凡「背景 var(--accent) + 文字」都走这个 token */
+  --brand-from: var(--accent); /* 品牌色收敛到强调色，不再维护第二套蓝 */
+  --brand-to: var(--accent);
+  /* 固定色白名单：主题卡预览 / 护眼层不随当前主题变（仅用于设置缩略图与全屏色温层） */
+  --theme-preview-light-bg: #ffffff;
+  --theme-preview-light-side: #f8f9fb;
+  --theme-preview-light-line: #3560f5;
+  --theme-preview-light-rule: rgba(15, 23, 42, .10);
+  --theme-preview-dark-bg: #141519;
+  --theme-preview-dark-side: #101115;
+  --theme-preview-dark-card: #1b1d22;
+  --theme-preview-dark-line: #7391ff;
+  --theme-preview-dark-rule: rgba(255, 255, 255, .14);
+  --theme-preview-auto-rule: rgba(120, 120, 120, .22);
+  --eye-care-soft: rgba(255, 184, 102, .07);
+  --eye-care-strong: rgba(255, 176, 88, .13);
+  /* ── Soft-tech Minimalism：氛围层与微交互（只服务体验层，不进入内容层） ──
+     浅色透明度 6–13%，深色 8–20%；高对比与 reduced-motion 下自动退化。 */
+  --ambient-1: rgba(53, 96, 245, .13);
+  --ambient-2: rgba(139, 92, 246, .07);
+  --ambient-3: rgba(14, 165, 233, .06);
+  --spot-color: rgba(53, 96, 245, .06);
+  --spot-size: 260px;
+  --lift-y: -2px;
+  --lift-shadow: 0 12px 32px rgba(15, 23, 42, .10);
+  --sheen: rgba(255, 255, 255, .22);
+  --logo-glow: 0 4px 14px rgba(53, 96, 245, .26);
   /* ── 遮罩：弹窗 / 抽屉背后的压暗层 ─────────────────────── */
-  --overlay: rgba(0, 0, 0, .45);
-  /* ── 语义色：每色三档（文字/图标 · 实色底 · 描边）
+  --overlay: rgba(15, 23, 42, .32);
+  /* ── 语义色：每色四件套（文字/图标 · 实色底 · 描边 · 弱底）
      文字档必须满足 WCAG AA 4.5:1（白底 / 侧栏底 / 悬停底都要过）─────── */
-  --danger: #c92a2a;             /* 危险 / 失败 —— 文字与图标（原 #f14c4c 对比度 3.57 不达标） */
-  --danger-strong: #a83b3b;
-  --danger-line: rgba(201, 42, 42, .5);
-  --ok: #2f7a4a;                 /* 成功 / 通过 —— 文字与图标（原 #4aa96c 对比度 2.92 不达标） */
-  --ok-strong: #1f7a4d;          /* 实色底（配白字） */
-  --ok-line: rgba(47, 122, 74, .45);
-  --warn: #8f5f08;               /* 警告 / 注意 —— 文字与图标（原 #c98a12 对比度 2.95 不达标） */
-  --warn-line: rgba(143, 95, 8, .5);
+  --danger: #c4322f;             /* 危险 / 失败 —— 文字与图标 */
+  --danger-strong: #a8322f;      /* 实色底（配 --on-danger） */
+  --danger-line: rgba(196, 50, 47, .30);
+  --on-danger: #ffffff;          /* 实心危险底上的文字色（深色主题改近黑） */
+  --ok: #1f7a4d;                 /* 成功 / 通过 —— 文字与图标 */
+  --ok-strong: #1a6a42;          /* 实色底（配白字） */
+  --ok-line: rgba(31, 122, 77, .32);
+  --warn: #8a5a00;               /* 警告 / 注意 —— 文字与图标 */
+  --warn-strong: #754a00;        /* 实色底（配白字） */
+  --warn-line: rgba(138, 90, 0, .30);
   /* ── 语义底色：标签 / 行内提示的低透明度色块 ─────────────
      取同色相实色的 RGB，只降透明度（三色与 --ok / --warn / --danger 同源）。
      深色主题的实色是另一套值，soft 在 html[data-theme="dark"] 内另行覆盖。 */
-  --ok-soft: rgba(47, 122, 74, .14);
-  --warn-soft: rgba(143, 95, 8, .14);
-  --danger-soft: rgba(201, 42, 42, .14);
-  --accent-line: rgba(57, 100, 254, .35);   /* 强调色描边（输入框 / 选中行） */
-  --accent-faint: rgba(57, 100, 254, .06);  /* 极弱强调底（选中项背景） */
+  --ok-soft: rgba(31, 122, 77, .10);
+  --warn-soft: rgba(138, 90, 0, .10);
+  --danger-soft: rgba(196, 50, 47, .09);
+  --accent-line: #c3d0ff;   /* 强调色描边（输入框 / 选中行） */
+  --accent-faint: rgba(53, 96, 245, .05);  /* 极弱强调底（选中项背景） */
   /* ── 数据分类色：固定不随主题变，保证同一类别永远同色 ──── */
   --cat-1: #6b8afd;   /* 规则 */
   --cat-2: #8b5cf6;   /* 记忆 */
@@ -146,6 +182,14 @@ html { font-synthesis: none; }
   --cat-5: #ef4444;   /* 工具结果 */
   --cat-6: #0ea5e9;   /* 工具说明 */
   --cat-7: #d946ef;   /* schema */
+  /* 使用统计分类色（设置中心活动图表）：浅色一套，深色主题在下方提亮 */
+  --cate-chat: #3b6cf0;
+  --cate-code: #7c3aed;
+  --cate-learn: #0f9d8a;
+  --cate-work: #d97706;
+  --cate-hall: #db2777;
+  --cate-system: #64748b;
+  --cate-other: #94a3b8;
   /* ── 指令输入语法分色：字面量走 text-dim，参数 1-5 轮换（浅色 / 深色各自校过 AA）── */
   --cmd-arg-1: #0b6e75;   /* AQUA → 青 */
   --cmd-arg-2: #7a5200;   /* YELLOW → 琥珀 */
@@ -162,6 +206,50 @@ html { font-synthesis: none; }
   --mark-bg: rgba(255, 206, 84, .45);
   --mark-bg-hover: rgba(255, 206, 84, .7);
   --mark-line: rgba(224, 168, 0, .8);
+  /* ── 白纸 / 阅读器高亮 / IDE 编辑器固定色（不随主题变，同属固定色白名单）──
+     PDF 页与译文覆盖层永远是白纸黑字；阅读器荧光笔与 IDE 调色板固定，
+     业务样式只引用这些变量，不再写 hex / rgba 字面量。 */
+  --paper-bg: #ffffff;            /* PDF 页 / 译文覆盖层 / 网页预览的白纸底 */
+  --paper-ink: #111111;           /* 译文覆盖层正文 */
+  --paper-ink-dim: #333333;       /* 译文图注 */
+  --paper-ink-strong: #1a1a1a;    /* 译文定理 */
+  --rd-progress-end: #7aa2ff;     /* 阅读进度条渐变末端 */
+  --rd-shimmer-line: rgba(255, 255, 255, .55);
+  --rd-hl-yellow: rgba(255, 214, 0, .38);
+  --rd-hl-green: rgba(74, 222, 128, .36);
+  --rd-hl-blue: rgba(96, 165, 250, .34);
+  --rd-hl-pink: rgba(244, 114, 182, .32);
+  --rd-hl-purple: rgba(167, 139, 250, .34);
+  --rd-select-bg: rgba(77, 107, 254, .26);
+  --rd-live-mark: rgba(77, 107, 254, .22);
+  --rd-live-bg: rgba(255, 213, 0, .32);
+  --rd-live-line: rgba(202, 150, 0, .55);
+  --rd-gloss-bg: rgba(127, 127, 127, .08);
+  /* IDE 工作区（对齐 VS Code Dark Modern / Light Modern 出厂值） */
+  --ide-editor-bg: var(--bg);
+  --ide-side-fg: #CCCCCC;
+  --ide-side-fg: light-dark(#3B3B3B, #CCCCCC);
+  --ide-sel-fg: #FFFFFF;
+  --ide-sel-fg: light-dark(#000000, #FFFFFF);
+  --ide-mod-fg: #E2C08D;
+  --ide-mod-fg: light-dark(#895503, #E2C08D);
+  --ide-git-m: #E2C08D;
+  --ide-git-m: light-dark(#895503, #E2C08D);
+  --ide-git-a: #81B88B;
+  --ide-git-a: light-dark(#587C0C, #81B88B);
+  --ide-git-u: #73C991;
+  --ide-git-u: light-dark(#587C0C, #73C991);
+  --ide-git-d: #C74E39;
+  --ide-git-d: light-dark(#AD0707, #C74E39);
+  --ide-git-r: #73C991;
+  --ide-git-r: light-dark(#007100, #73C991);
+  --ide-git-c: #E4676B;
+  --ide-git-c: light-dark(#AD0707, #E4676B);
+  --ide-checker-bg: #2b2b2b;
+  --ide-checker-cell: #3a3a3a;
+  --ide-debug-line: rgba(255, 200, 0, .16);
+  --ide-anno-line: rgba(255, 214, 0, .12);
+  --ide-anno-line-bar: rgba(214, 168, 0, .85);
   /* ── 图片查看器：与主题无关的固定暗底（照片需要稳定的深色背景）── */
   --lightbox-bg: #0d0e11;
   --lightbox-fg: #e7e9ee;
@@ -170,6 +258,20 @@ html { font-synthesis: none; }
   --lightbox-line: rgba(255, 255, 255, .24);
   --lightbox-line-strong: rgba(255, 255, 255, .3);
   --lightbox-hover: rgba(255, 255, 255, .16);
+  /* ── 固定色白名单补充：文件类型图标 / 高亮取色 / 行情涨跌 / 窗口关闭按钮 ──
+     以下颜色为语义固定色（不随主题变化），业务样式只允许引用变量，不再写 hex。 */
+  --ft-folder: #dcb67a; --ft-file: #9aa0a6; --ft-git: #f14e32; --ft-lock: #8a8a8a;
+  --ft-py: #4b8bbe; --ft-js: #e8d44d; --ft-jsx: #61dafb; --ft-ts: #3178c6;
+  --ft-json: #d19a66; --ft-html: #e34c26; --ft-vue: #41b883; --ft-css: #42a5f5;
+  --ft-scss: #cd6799; --ft-md: #6fb3d2; --ft-xml: #f1662a; --ft-yml: #cb171e;
+  --ft-toml: #8fbcbb; --ft-sh: #89e051; --ft-c: #599eff; --ft-cpp: #f34b7d;
+  --ft-cs: #9a4fce; --ft-java: #b07219; --ft-go: #00add8; --ft-rs: #dea584;
+  --ft-php: #8993be; --ft-rb: #cc342d; --ft-sql: #e38c00; --ft-lua: #5a7fd0;
+  --ft-img: #a074c4; --ft-txt: #8a8a8a;
+  --ask-hl-yellow: #ffe066; --ask-hl-green: #7ee2a8; --ask-hl-blue: #8ec5ff;
+  --ask-hl-pink: #f9a8d4; --ask-hl-purple: #c4b5fd;
+  --stock-up: #e5534b; --stock-down: #2f9e6f;   /* A 股习惯：红涨绿跌 */
+  --win-close-hover: #e81123; --win-close-active: #c50f1f;
   /* ── 表面色阶：0 画布 · 1 面板 · 2 控件 · 3 浮层 ────────
      层级优先靠「表面色差 + 阴影」，而不是给每块都描一圈边 */
   --surface-0: var(--bg);
@@ -184,22 +286,38 @@ html { font-synthesis: none; }
   --line-strong: var(--border-strong);
   /* ── 文字：正文 · 次要 · 弱提示（占位符 / 时间戳）─────── */
   --text-weak: var(--text-mute);
-  /* ── 阴影：xs 静置 · sm 微浮 · md 卡片 · lg 弹窗 ──────── */
-  --shadow-xs: 0 1px 1px rgba(0, 0, 0, .04);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .06);
-  --shadow-md: 0 2px 10px rgba(0, 0, 0, .08);
+  /* ── 阴影：xs 静置 · sm 微浮 · md 卡片 · lg 弹窗（只用这四档） ── */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, .05);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06), 0 2px 8px rgba(15, 23, 42, .04);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, .10);
   --shadow: var(--shadow-md);
-  --shadow-lg: 0 16px 44px rgba(0, 0, 0, .18);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, .18);
   --ring: 0 0 0 3px var(--accent-soft);
+  /* 选中态内嵌强调条（IDE 活动标签 / 笔记大纲 / 轨迹 / 知识库等）：只允许在 tokens.css 写阴影 */
+  --edge-accent-left: inset 2px 0 0 var(--accent);
+  --edge-accent-bottom: inset 0 -2px 0 var(--accent);
+  --edge-accent-top: inset 0 2px 0 var(--accent);
+  /* ── 组件别名：P2 起由 ui.css 引用，一处切换组件观感 ───────── */
+  --card-bg: var(--bg);
+  --card-border: var(--border);
+  --card-shadow: var(--shadow-xs);
+  --ctl-bg: var(--bg-input);
+  --ctl-border: var(--border);
+  --ctl-focus: var(--accent-line);
+  --banner-bg: var(--bg-side);
+  --banner-line: var(--border);
   /* ── 动效令牌：统一缓动与时长，避免各处各写一套 ────────── */
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-in: cubic-bezier(.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(.4, 0, .2, 1);
   --t-press: .09s;
   --t-fast: .13s;
   --t: .17s;
   --t-slow: .23s;
   --t-slower: .32s;
+  --t-instant: .001ms;      /* 减弱动效偏好下的「瞬间完成」时长（保留 transitionend） */
+  --t-eye: 460ms;           /* 护眼模式伴随主题切换的旋转 / 位移节奏 */
   /* 图谱配色（知识库 / 笔记 / GAL 关系图共用）：
      节点填充必须明显区别于画布，否则默认节点会"融进"背景。
      每个主题在下面各自覆盖一次，JS 通过 getComputedStyle 读取。 */
@@ -211,118 +329,146 @@ html { font-synthesis: none; }
   --kb-edge: #adb2b8;
   --kb-label-bg: #f5f6f7;
 }
-/* 浅色：白底 + 冷灰蓝分层 + DeepSeek 蓝强调 */
+/* 浅色：白底 + 冷中性灰分层 + 单一强调蓝（极简工具型 SaaS） */
 html[data-theme="light"] {
   color-scheme: light;        /* 原生控件 / 滚动条跟随浅色 */
-  --accent: #3560f5; --accent-hover: #5686fe; --accent-soft: #edf3fe;
-  --accent-line: #b7c8fe;
-  --accent-faint: rgba(57, 100, 254, .05);
+  --accent: #3560f5; --accent-hover: #2c52e0; --accent-soft: #eef2ff;
+  --accent-line: #c3d0ff;
+  --accent-faint: rgba(53, 96, 245, .05);
   --bg: #ffffff;
-  --bg-side: #f9fafb;
-  --bg-hover: #f1f3f5;
-  --bg-active: #ebeef2;
+  --bg-side: #f8f9fb;
+  --bg-hover: #f2f4f7;
+  --bg-active: #e9ecf1;
   --bg-input: #ffffff;
   --bg-elevated: #ffffff;
-  --overlay: rgba(0, 0, 0, .24);
+  --overlay: rgba(15, 23, 42, .32);
   --text: #0f1115;
-  --text-dim: #61666b;
-  --text-mute: #666b71;        /* 原 #81858c 只有 3.71:1；再压到最差底色（active）也有 4.62:1 */
-  --border-subtle: rgba(0, 0, 0, .04);
-  --border: rgba(0, 0, 0, .10);
-  --border-strong: rgba(0, 0, 0, .16);
-  --bubble-user: #edf3fe;
+  --text-dim: #525a68;
+  --text-mute: #666e7b;        /* 白底 5.15:1 / 侧栏底 4.88:1 / 悬停底 4.67:1 */
+  --border-subtle: rgba(15, 23, 42, .06);
+  --border: rgba(15, 23, 42, .10);
+  --border-strong: rgba(15, 23, 42, .18);
+  --bubble-user: #f3f4f7;
   --bubble-user-text: #0f1115;
-  --code-bg: #f5f6f7;
-  --code-head: #ebeef2;
-  --inline-bg: #f1f3f5;
-  --quote-bar: rgba(0, 0, 0, .16);
-  --scroll: #e5e5e5;
-  --scroll-hover: #d0d0d0;
-  --kb-graph-bg: #f9fafb;
-  --kb-graph-dot: #e5e5e5;
+  --code-bg: #f7f8fa;
+  --code-head: #eef1f5;
+  --inline-bg: #f2f4f7;
+  --quote-bar: rgba(15, 23, 42, .16);
+  --scroll: #e3e6eb;
+  --scroll-hover: #cbd1da;
+  --kb-graph-bg: #f8f9fb;
+  --kb-graph-dot: #e5e7eb;
   --kb-node-bg: #e4edfd;
   --kb-node-border: #b7c8fe;
-  --kb-node-shadow: rgba(15, 17, 21, .14);
+  --kb-node-shadow: rgba(15, 23, 42, .12);
   --kb-edge: #adb2b8;
-  --kb-label-bg: #f9fafb;
+  --kb-label-bg: #f8f9fb;
 }
-/* 深色：VS Code Dark+ 的画布 / 侧栏层级 + DeepSeek 亮蓝强调 */
+/* 深色：冷中性近黑表面（#141519 / #101115）+ 提亮强调蓝（极简工具型 SaaS） */
 html[data-theme="dark"] {
   color-scheme: dark;         /* 原生控件 / 滚动条跟随深色 */
-  --accent: #6490ff; --accent-hover: #7ba4ff; --accent-soft: #283142;
-  --accent-line: #4868b2;
-  --accent-faint: rgba(86, 134, 254, .08);
-  --on-accent: #0b1020;       /* 亮蓝底改近黑字：白字在该底色上约 3:1，不达 AA */
-  --bg: #1e1e1e;              /* 主区背景：对齐 VS Code editor.background */
-  --bg-side: #252526;         /* 侧边栏：对齐 VS Code sideBar.background（比画布亮） */
-  --bg-hover: #2c2c2e;        /* 列表悬停 */
-  --bg-active: #353638;       /* 列表选中 */
-  --bg-input: #2c2c2e;        /* 输入框底色 */
-  --bg-elevated: #353638;     /* 浮层（菜单 / 弹窗 / 气泡） */
-  --overlay: rgba(0, 0, 0, .5);
-  --text: #f9fafb;
-  --text-dim: #cfd3d6;
-  --text-mute: #adb2b8;
+  --accent: #7391ff; --accent-hover: #8aa3ff; --accent-soft: rgba(115, 145, 255, .14);
+  --accent-line: rgba(115, 145, 255, .42);
+  --accent-faint: rgba(115, 145, 255, .06);
+  --on-accent: #0a0e1c;       /* 亮蓝底改近黑字：白字在该底色上约 3:1，不达 AA */
+  --bg: #141519;              /* 主区背景：冷中性近黑（替代 VS Code #1e1e1e） */
+  --bg-side: #101115;         /* 侧边栏：比画布略深，形成面板层级 */
+  --bg-hover: #1c1e23;        /* 列表悬停 */
+  --bg-active: #252830;       /* 列表选中 */
+  --bg-input: #191b20;        /* 输入框底色 */
+  --bg-elevated: #1b1d22;     /* 浮层（菜单 / 弹窗 / 气泡） */
+  --overlay: rgba(0, 0, 0, .55);
+  --text: #eef0f4;
+  --text-dim: #a8afbd;
+  --text-mute: #8b93a3;
   /* 深色底上语义色要反过来提亮，否则会掉到 AA 以下 */
-  --danger: #f76a6a;
-  --danger-line: rgba(247, 106, 106, .5);
-  --ok: #4aa96c;
-  --ok-line: rgba(74, 169, 108, .45);
-  --warn: #c98a12;
-  --warn-line: rgba(201, 138, 18, .55);
+  --danger: #ff7b72;
+  --danger-strong: #ff9d96;
+  --danger-line: rgba(255, 123, 114, .36);
+  --on-danger: #1c0806;
+  --ok: #4cc38a;
+  --ok-strong: #7ad9a8;
+  --ok-line: rgba(76, 195, 138, .34);
+  --warn: #e2b24d;
+  --warn-strong: #f0c56a;
+  --warn-line: rgba(226, 178, 77, .34);
   --cmd-arg-1: #5eead4;
   --cmd-arg-2: #fde047;
   --cmd-arg-3: #86efac;
   --cmd-arg-4: #f0abfc;
   --cmd-arg-5: #fdba74;
+  --cate-chat: #7aa7ff;
+  --cate-code: #b197ff;
+  --cate-learn: #5fd0c1;
+  --cate-work: #e2b45c;
+  --cate-hall: #f08bb6;
+  --cate-system: #94a3b8;
+  --cate-other: #6b7683;
   /* 深色实色是提亮版，soft 必须跟着换，否则软底与文字不同色相 */
-  --danger-soft: rgba(247, 106, 106, .14);
-  --ok-soft: rgba(74, 169, 108, .14);
-  --warn-soft: rgba(201, 138, 18, .14);
+  --danger-soft: rgba(255, 123, 114, .12);
+  --ok-soft: rgba(76, 195, 138, .12);
+  --warn-soft: rgba(226, 178, 77, .12);
   --border-subtle: rgba(255, 255, 255, .06);
-  --border: rgba(255, 255, 255, .12);
-  --border-strong: rgba(255, 255, 255, .20);
-  --bubble-user: #2c2c2e;
-  --bubble-user-text: #f9fafb;
-  --code-bg: #1e1e1e;         /* 代码块与 VS Code 编辑区同底，靠边框 / 头部区分 */
-  --code-head: #252526;       /* 代码块头部：对齐 VS Code 面板色 */
-  --inline-bg: #353638;
+  --border: rgba(255, 255, 255, .10);
+  --border-strong: rgba(255, 255, 255, .17);
+  --bubble-user: #1e2128;
+  --bubble-user-text: #eef0f4;
+  --code-bg: #0f1014;         /* 代码块比画布更深一点，靠边框 / 头部区分 */
+  --code-head: #17181d;
+  --inline-bg: #252830;
   --quote-bar: rgba(255, 255, 255, .20);
-  --scroll: #3c3c3d;
-  --scroll-hover: #545557;
-  --kb-graph-bg: #1e1e1e;
-  --kb-graph-dot: #2c2c2e;
-  --kb-node-bg: #43454a;
-  --kb-node-border: #545557;
+  --scroll: #333740;
+  --scroll-hover: #4a4f5a;
+  --kb-graph-bg: #141519;
+  --kb-graph-dot: #1c1e23;
+  --kb-node-bg: #2a2d36;
+  --kb-node-border: #3a3f4b;
   --kb-node-shadow: rgba(0, 0, 0, .55);
-  --kb-edge: #81858c;
-  --kb-label-bg: #1e1e1e;
+  --kb-edge: #7d8595;
+  --kb-label-bg: #141519;
   /* 深色底需要更重的阴影才能看出浮层抬升；与笔记皮肤的深色档保持一致 */
-  --shadow-xs: 0 1px 1px rgba(0, 0, 0, .35);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .40);
-  --shadow-md: 0 2px 10px rgba(0, 0, 0, .45);
-  --shadow-lg: 0 16px 44px rgba(0, 0, 0, .60);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .40);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .40), 0 4px 12px rgba(0, 0, 0, .28);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, .45);
+  --shadow-lg: 0 28px 72px rgba(0, 0, 0, .60);
+  /* Soft-tech：深色下环境光更亮一点，保持「可感知但不打扰」 */
+  --ambient-1: rgba(115, 145, 255, .20);
+  --ambient-2: rgba(139, 92, 246, .12);
+  --ambient-3: rgba(56, 189, 248, .08);
+  --spot-color: rgba(115, 145, 255, .10);
+  --lift-shadow: 0 16px 40px rgba(0, 0, 0, .50);
+  --sheen: rgba(255, 255, 255, .10);
+  --logo-glow: 0 4px 18px rgba(115, 145, 255, .30);
 }
 /* ── 高对比度：只提亮文字 / 描边 / 语义色，不改布局与色相 ──────────
    叠加在已解析的明暗主题上（data-theme 始终是 light 或 dark）。 */
-html[data-theme="light"][data-contrast="high"] { --text-dim: #33383d; --text-mute: #454b51; --border-subtle: rgba(0, 0, 0, .10); --border: rgba(0, 0, 0, .26); --border-strong: rgba(0, 0, 0, .44); --bg-hover: #edf0f3; --bg-active: #e1e6ec; --accent: #1d4ed8; --accent-hover: #2f5fe0; --danger: #a61b1b; --ok: #1f6b3d; --warn: #7a4f05; --cmd-arg-1: #075a5f; --cmd-arg-2: #5e3f00; --cmd-arg-3: #1f6b3d; --cmd-arg-4: #4c1d95; --cmd-arg-5: #7c3a00; }
+html[data-theme="light"][data-contrast="high"] { --text-dim: #334155; --text-mute: #475569; --border-subtle: rgba(15, 23, 42, .14); --border: rgba(15, 23, 42, .28); --border-strong: rgba(15, 23, 42, .48); --bg-hover: #e9eef5; --bg-active: #dde4ee; --accent: #1d4ed8; --accent-hover: #1a44c2; --danger: #b91c1c; --ok: #166534; --warn: #7c4a00; --cmd-arg-1: #075a5f; --cmd-arg-2: #5e3f00; --cmd-arg-3: #1f6b3d; --cmd-arg-4: #4c1d95; --cmd-arg-5: #7c3a00; --ambient-1: transparent; --ambient-2: transparent; --ambient-3: transparent; --spot-color: transparent; --lift-y: 0px; --lift-shadow: none; --sheen: transparent; --logo-glow: none; }
 html[data-theme="dark"][data-contrast="high"] {
-  --text-dim: #e7e9ee;
-  --text-mute: #d5d8dd;
-  --border-subtle: rgba(255, 255, 255, .16);
-  --border: rgba(255, 255, 255, .32);
-  --border-strong: rgba(255, 255, 255, .50);
-  --bg-hover: #3a3b3d;
-  --bg-active: #46484b;
-  --accent: #8fb0ff;
-  --accent-hover: #a7c2ff;
-  --on-accent: #0b1020;      /* 亮蓝底上改用近黑字，白字对比度不够 */
-  --danger: #ff9a9a;
-  --ok: #7ed09a;
-  --warn: #e0b04a;
+  --text-dim: #d7dce5;
+  --text-mute: #bfc6d2;
+  --border-subtle: rgba(255, 255, 255, .14);
+  --border: rgba(255, 255, 255, .28);
+  --border-strong: rgba(255, 255, 255, .46);
+  --bg-hover: #252830;
+  --bg-active: #2f333c;
+  --accent: #9db4ff;
+  --accent-hover: #b3c5ff;
+  --on-accent: #0a0e1c;      /* 亮蓝底上改用近黑字，白字对比度不够 */
+  --danger: #ff9d96;
+  --ok: #7ad9a8;
+  --warn: #f0c56a;
+  --on-danger: #1c0806;
   --cmd-arg-1: #8df7e8;
   --cmd-arg-2: #fef08a;
   --cmd-arg-3: #a7f3bd;
   --cmd-arg-4: #f5c2fd;
   --cmd-arg-5: #fed7aa;
+  --ambient-1: transparent;
+  --ambient-2: transparent;
+  --ambient-3: transparent;
+  --spot-color: transparent;
+  --lift-y: 0px;
+  --lift-shadow: none;
+  --sheen: transparent;
+  --logo-glow: none;
 }

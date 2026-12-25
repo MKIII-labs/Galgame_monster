@@ -1,0 +1,404 @@
+/* ============================================================
+   GM 组件层（ui-kit.css）—— 极简工具型 SaaS
+   ------------------------------------------------------------
+   规则：
+   1. 只引用 tokens.css 的语义 / 组件别名令牌，禁止写 hex / rgb / px 圆角 /
+      px 字号 / 阴影字面量 / 裸 z-index / 手写动效时长；
+   2. 新组件统一使用 gm-* 命名；旧类名（.primary / .ghost / .modal 等）
+      由 ui.css 与各模块保留，按域迁移，不做一次性改名；
+   3. 加载顺序在 ui.css 之后，保证新组件不被历史模块样式覆盖。
+   12 个基础组件：Button / IconButton / Input / Card / Dialog / Banner /
+   Empty / Tabs / Chip·Tag·Badge / Toast / Skeleton·Spinner·Progress / AskCard。
+   ============================================================ */
+
+/* ── 1. Button ───────────────────────────────────────────── */
+.gm-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1);
+  height: var(--ctl-h); padding: 0 var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg); color: var(--text);
+  font-family: inherit; font-size: var(--fs-xs); font-weight: var(--fw-bold); line-height: 1.2;
+  white-space: nowrap; cursor: pointer; user-select: none;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
+              border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease),
+              transform var(--t-press) var(--ease);
+}
+.gm-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.gm-btn:active { transform: scale(.985); }
+.gm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-btn[disabled], .gm-btn[aria-disabled="true"], .gm-btn.is-disabled {
+  opacity: .5; cursor: not-allowed; pointer-events: none; transform: none;
+}
+.gm-btn.gm-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-xs); }
+.gm-btn.gm-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.gm-btn.gm-ghost { background: transparent; border-color: var(--border); color: var(--text-dim); }
+.gm-btn.gm-ghost:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text); }
+.gm-btn.gm-subtle { background: var(--bg-hover); border-color: transparent; color: var(--text-dim); }
+.gm-btn.gm-subtle:hover { background: var(--bg-active); color: var(--text); }
+.gm-btn.gm-soft { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+.gm-btn.gm-danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.gm-btn.gm-danger:hover { background: var(--danger-strong); border-color: var(--danger-strong); }
+.gm-btn.gm-danger-ghost { background: transparent; border-color: var(--danger-line); color: var(--danger); }
+.gm-btn.gm-danger-ghost:hover { background: var(--danger-soft); }
+.gm-btn.gm-sm { height: var(--ctl-h-sm); padding: 0 var(--sp-2); border-radius: var(--radius-sm); font-size: var(--fs-2xs); }
+.gm-btn.gm-lg { height: var(--ctl-h-lg); padding: 0 var(--sp-4); font-size: var(--fs-sm); }
+.gm-btn.gm-icon { width: var(--ctl-h); padding: 0; }
+.gm-btn.gm-icon.gm-sm { width: var(--ctl-h-sm); }
+.gm-btn.gm-icon.gm-lg { width: var(--ctl-h-lg); }
+.gm-btn .ic, .gm-btn svg { width: var(--fs-sm); height: var(--fs-sm); flex: none; }
+.gm-btn.gm-sm .ic, .gm-btn.gm-sm svg { width: var(--fs-xs); height: var(--fs-xs); }
+.gm-btn.gm-loading { position: relative; color: transparent; pointer-events: none; }
+.gm-btn.gm-loading::after {
+  content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--text-dim); border-top-color: transparent;
+  animation: gm-spin .8s linear infinite;
+}
+.gm-btn.gm-primary.gm-loading::after,
+.gm-btn.gm-danger.gm-loading::after { border-color: var(--on-accent); border-top-color: transparent; }
+
+/* ── 2. IconButton ───────────────────────────────────────── */
+.gm-icon-btn {
+  width: var(--ctl-h); height: var(--ctl-h); padding: 0; display: inline-grid; place-items: center;
+  border: 1px solid transparent; border-radius: var(--radius-md);
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
+              border-color var(--t-fast) var(--ease), transform var(--t-press) var(--ease);
+}
+.gm-icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.gm-icon-btn:active { transform: scale(.97); }
+.gm-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-icon-btn.gm-on, .gm-icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.gm-icon-btn.gm-bordered { border-color: var(--border); background: var(--bg); }
+.gm-icon-btn.gm-sm { width: var(--ctl-h-sm); height: var(--ctl-h-sm); border-radius: var(--radius-sm); }
+.gm-icon-btn.gm-lg { width: var(--ctl-h-lg); height: var(--ctl-h-lg); }
+.gm-icon-btn:disabled, .gm-icon-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; pointer-events: none; }
+.gm-icon-btn .ic, .gm-icon-btn svg { width: var(--fs); height: var(--fs); }
+.gm-icon-btn.gm-sm .ic, .gm-icon-btn.gm-sm svg { width: var(--fs-sm); height: var(--fs-sm); }
+
+/* ── 3. Input / Select / Textarea / Field ────────────────── */
+.gm-field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.gm-field > label, .gm-label { font-size: var(--fs-2xs); font-weight: var(--fw-bold); color: var(--text); }
+.gm-input, .gm-select, .gm-textarea {
+  width: 100%; min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-3);
+  border: 1px solid var(--ctl-border); border-radius: var(--radius-md);
+  background: var(--ctl-bg); color: var(--text); font-family: inherit; font-size: var(--fs-xs);
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.gm-textarea { height: auto; min-height: var(--sp-12); padding: var(--sp-2) var(--sp-3); line-height: var(--lh); resize: vertical; }
+.gm-input::placeholder, .gm-textarea::placeholder { color: var(--text-mute); }
+.gm-input:hover, .gm-select:hover, .gm-textarea:hover { border-color: var(--border-strong); }
+.gm-input:focus-visible, .gm-select:focus-visible, .gm-textarea:focus-visible {
+  outline: none; border-color: var(--ctl-focus); box-shadow: var(--ring);
+}
+.gm-input[aria-invalid="true"], .gm-input.is-invalid,
+.gm-select[aria-invalid="true"], .gm-textarea[aria-invalid="true"] { border-color: var(--danger-line); }
+.gm-input:disabled, .gm-select:disabled, .gm-textarea:disabled { opacity: .55; cursor: not-allowed; }
+.gm-help { font-size: var(--fs-2xs); color: var(--text-mute); line-height: var(--lh-snug); }
+.gm-error { font-size: var(--fs-2xs); color: var(--danger); line-height: var(--lh-snug); }
+.gm-search { position: relative; display: flex; align-items: center; min-width: 0; }
+.gm-search > .ic, .gm-search > svg {
+  position: absolute; left: var(--sp-3); width: var(--fs-sm); height: var(--fs-sm);
+  color: var(--text-mute); pointer-events: none;
+}
+.gm-search > .gm-input { padding-left: var(--sp-8); }
+
+/* ── 4. Card ─────────────────────────────────────────────── */
+.gm-card {
+  background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow); padding: var(--sp-4); color: var(--text); min-width: 0;
+}
+.gm-card.gm-compact { padding: var(--sp-3); border-radius: var(--radius-md); }
+.gm-card.gm-accent { border-left: 3px solid var(--accent); }
+.gm-card.gm-interactive {
+  text-align: left; cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.gm-card.gm-interactive:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.gm-card.gm-interactive:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.gm-card-title { font-size: var(--fs-sm); font-weight: var(--fw-bold); line-height: var(--lh-snug); }
+.gm-card-desc { font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh); }
+
+/* ── 5. Dialog ───────────────────────────────────────────── */
+.gm-dialog-overlay {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; align-items: center; justify-content: center; padding: var(--sp-4);
+  background: var(--overlay); animation: gm-fade var(--t) var(--ease);
+}
+.gm-dialog-overlay[hidden] { display: none; }
+.gm-dialog {
+  width: min(var(--modal-md), 100%); max-height: 86vh; display: flex; flex-direction: column;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg); overflow: hidden; animation: gm-dialog-in var(--t-slow) var(--ease-out);
+}
+.gm-dialog[data-size="sm"] { width: min(var(--modal-sm), 100%); }
+.gm-dialog[data-size="lg"] { width: min(var(--modal-lg), 100%); }
+.gm-dialog[data-size="xl"] { width: min(var(--modal-xl), 100%); }
+.gm-dialog-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--border-subtle); }
+.gm-dialog-title { flex: 1; min-width: 0; }
+.gm-dialog-title b { display: block; font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
+.gm-dialog-title span { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh-snug); }
+.gm-dialog-body { padding: var(--sp-4) var(--sp-5); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); }
+.gm-dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--border-subtle); background: var(--bg-side); }
+.gm-dialog-close {
+  width: var(--ctl-h-sm); height: var(--ctl-h-sm); flex: none; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.gm-dialog-close:hover { background: var(--bg-hover); color: var(--text); }
+.gm-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-dialog-close .ic, .gm-dialog-close svg { width: var(--fs); height: var(--fs); }
+
+/* ── 6. Banner ───────────────────────────────────────────── */
+.gm-banner {
+  display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--banner-line); border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-md); background: var(--banner-bg);
+  font-size: var(--fs-xs); line-height: var(--lh-snug); color: var(--text);
+}
+.gm-banner > .ic, .gm-banner > svg { flex: none; width: var(--fs); height: var(--fs); margin-top: 2px; color: var(--text-dim); }
+.gm-banner-body { flex: 1; min-width: 0; }
+.gm-banner b { display: block; font-weight: var(--fw-bold); }
+.gm-banner span { display: block; margin-top: 1px; font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh); }
+.gm-banner .gm-banner-act { flex: none; align-self: center; }
+.gm-banner.gm-info { border-left-color: var(--accent); background: var(--accent-faint); }
+.gm-banner.gm-info > .ic, .gm-banner.gm-info > svg { color: var(--accent); }
+.gm-banner.gm-ok { border-left-color: var(--ok); background: var(--ok-soft); }
+.gm-banner.gm-ok > .ic, .gm-banner.gm-ok > svg { color: var(--ok); }
+.gm-banner.gm-warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.gm-banner.gm-warn > .ic, .gm-banner.gm-warn > svg { color: var(--warn); }
+.gm-banner.gm-danger { border-left-color: var(--danger); background: var(--danger-soft); }
+.gm-banner.gm-danger > .ic, .gm-banner.gm-danger > svg { color: var(--danger); }
+
+/* ── 7. Empty ────────────────────────────────────────────── */
+.gm-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding: var(--sp-6) var(--sp-5); text-align: center;
+  border: 1px dashed var(--border); border-radius: var(--radius-lg); background: var(--bg-side);
+}
+.gm-empty-icon {
+  width: var(--ctl-h-lg); height: var(--ctl-h-lg); border-radius: var(--radius-md);
+  display: grid; place-items: center; background: var(--accent-soft); color: var(--accent);
+}
+.gm-empty-icon .ic, .gm-empty-icon svg { width: var(--fs-lg); height: var(--fs-lg); }
+.gm-empty b { font-size: var(--fs-md); font-weight: var(--fw-bold); }
+.gm-empty p { margin: 0; max-width: 360px; font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh); }
+.gm-empty-actions { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); flex-wrap: wrap; }
+.gm-empty.gm-inline {
+  flex-direction: row; align-items: center; justify-content: flex-start; text-align: left;
+  padding: var(--sp-3) var(--sp-4); gap: var(--sp-3);
+}
+.gm-empty.gm-inline .gm-empty-icon { width: var(--ctl-h); height: var(--ctl-h); flex: none; }
+.gm-empty.gm-inline .gm-empty-icon .ic, .gm-empty.gm-inline .gm-empty-icon svg { width: var(--fs); height: var(--fs); }
+
+/* ── 8. Tabs ─────────────────────────────────────────────── */
+.gm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.gm-tab {
+  display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h); padding: 0 var(--sp-3);
+  border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-dim);
+  font-family: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer;
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.gm-tab:hover { color: var(--text); }
+.gm-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-tab[aria-selected="true"], .gm-tab.is-active { color: var(--accent); border-bottom-color: var(--accent); font-weight: var(--fw-bold); }
+.gm-tabs.gm-pills { border-bottom: 0; gap: var(--sp-2); flex-wrap: wrap; }
+.gm-tabs.gm-pills .gm-tab { height: var(--ctl-h-sm); padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: var(--fs-2xs); }
+.gm-tabs.gm-pills .gm-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+
+/* ── 9. Chip / Tag / Badge ──────────────────────────────── */
+.gm-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h-sm); padding: 0 var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--text-dim);
+  font-family: inherit; font-size: var(--fs-2xs); white-space: nowrap; cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.gm-chip:hover { border-color: var(--border-strong); background: var(--bg-hover); color: var(--text); }
+.gm-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-chip.gm-on, .gm-chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: var(--fw-bold); }
+.gm-tag {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sp-5); padding: 0 var(--sp-2);
+  border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text-dim);
+  font-family: inherit; font-size: var(--fs-2xs); font-weight: var(--fw-bold); white-space: nowrap;
+}
+.gm-tag.gm-accent { background: var(--accent-soft); color: var(--accent); }
+.gm-tag.gm-ok { background: var(--ok-soft); color: var(--ok); }
+.gm-tag.gm-warn { background: var(--warn-soft); color: var(--warn); }
+.gm-tag.gm-danger { background: var(--danger-soft); color: var(--danger); }
+.gm-badge {
+  display: inline-flex; align-items: center; justify-content: center; min-width: var(--sp-4); height: var(--sp-4);
+  padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: 1; font-variant-numeric: tabular-nums;
+}
+.gm-badge.gm-muted { background: var(--bg-hover); color: var(--text-dim); }
+.gm-badge.gm-danger { background: var(--danger); color: var(--on-danger); }
+
+/* ── 10. Toast ───────────────────────────────────────────── */
+.gm-toast-stack {
+  position: fixed; right: var(--sp-5); bottom: var(--sp-5); z-index: var(--z-toast);
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); pointer-events: none;
+}
+.gm-toast {
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated);
+  color: var(--text); box-shadow: var(--shadow-md); font-size: var(--fs-2xs); pointer-events: auto;
+  animation: gm-toast-in var(--t) var(--ease-out);
+}
+.gm-toast > .ic, .gm-toast > svg { width: var(--fs-sm); height: var(--fs-sm); color: var(--accent); flex: none; }
+
+/* ── 11. Skeleton / Spinner / Progress ──────────────────── */
+.gm-skeleton {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--bg-hover) 0%, var(--bg-active) 50%, var(--bg-hover) 100%);
+  background-size: 320px 100%; animation: gm-shimmer 1.3s linear infinite;
+}
+.gm-skeleton.gm-line { height: 10px; }
+.gm-skeleton.gm-line.gm-w60 { width: 60%; }
+.gm-skeleton.gm-line.gm-w40 { width: 40%; }
+.gm-skeleton.gm-block { height: var(--sp-12); border-radius: var(--radius-md); }
+.gm-spinner {
+  display: inline-block; width: var(--fs); height: var(--fs); flex: none; border-radius: 50%;
+  border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: gm-spin .8s linear infinite;
+}
+.gm-spinner.gm-sm { width: var(--fs-2xs); height: var(--fs-2xs); border-width: 1.5px; }
+.gm-progress { height: 6px; border-radius: var(--radius-pill); background: var(--bg-hover); overflow: hidden; }
+.gm-progress > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--t-slower) var(--ease); }
+.gm-progress.gm-thin { height: 4px; }
+.gm-progress.gm-ok > i { background: var(--ok); }
+.gm-progress.gm-warn > i { background: var(--warn); }
+.gm-progress.gm-danger > i { background: var(--danger); }
+
+/* ── 12. AskCard / WaitState ────────────────────────────── */
+.gm-ask {
+  display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4);
+  border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-lg);
+  background: var(--bg); box-shadow: var(--shadow-xs);
+}
+.gm-ask-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.gm-ask-q { font-size: var(--fs-xs); font-weight: var(--fw-bold); }
+.gm-ask-opts { display: flex; flex-direction: column; gap: var(--sp-2); transition: opacity var(--t-fast) var(--ease); }
+.gm-ask-opts.gm-locked { opacity: .68; pointer-events: none; }
+.gm-ask-opt {
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg);
+  color: var(--text-dim); font-family: inherit; font-size: var(--fs-2xs); line-height: var(--lh-snug); text-align: left;
+  cursor: pointer; transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.gm-ask-opt:hover { border-color: var(--border-strong); color: var(--text); }
+.gm-ask-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-ask-opt[aria-checked="true"], .gm-ask-opt.is-on { border-color: var(--accent-line); background: var(--accent-faint); color: var(--text); }
+.gm-ask-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.gm-wait {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sp-6); padding: 0 var(--sp-2);
+  border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent);
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); white-space: nowrap;
+}
+.gm-wait::before {
+  content: ""; width: 10px; height: 10px; flex: none; border-radius: 50%;
+  border: 1.5px solid currentColor; border-top-color: transparent; animation: gm-spin .8s linear infinite;
+}
+.gm-wait.gm-error { background: var(--danger-soft); color: var(--danger); }
+.gm-wait.gm-error::before { animation: none; border-style: dashed; border-color: currentColor; }
+.gm-wait.gm-ok { background: var(--ok-soft); color: var(--ok); }
+.gm-wait.gm-ok::before { display: none; }
+.gm-done-note { font-size: var(--fs-2xs); color: var(--text-dim); line-height: var(--lh-snug); }
+
+/* ── 动效关键帧 ─────────────────────────────────────────── */
+@keyframes gm-spin { to { transform: rotate(360deg); } }
+@keyframes gm-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gm-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes gm-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes gm-shimmer { 0% { background-position: -320px 0; } 100% { background-position: 320px 0; } }
+
+/* ── 触控：coarse 指针下可交互命中区 ≥44px ───────────────── */
+@media (pointer: coarse) {
+  .gm-btn, .gm-input, .gm-select, .gm-tabs.gm-pills .gm-tab, .gm-chip, .gm-ask-opt { min-height: 44px; }
+  .gm-btn.gm-sm, .gm-btn.gm-icon, .gm-icon-btn, .gm-dialog-close, .gm-tab { min-height: 44px; }
+  .gm-icon-btn, .gm-btn.gm-icon, .gm-dialog-close { min-width: 44px; }
+  .gm-toast { min-height: 44px; }
+}
+
+/* ==========================================================================
+   Soft-tech Minimalism：真实业务组件的统一微交互（体验层）
+   - 选择器带 html[data-theme] 前缀，确保无论模块 CSS 何时按需加载都生效；
+   - 只改 transform / opacity / box-shadow；高对比与 reduced-motion 由令牌自动退化；
+   - 指针坐标 --mx / --my 由 ui-kit.js 委托写入（rAF 合并，不触发布局）。
+   ========================================================================== */
+html[data-theme] :is(.nh-resume, .nh-recent-item, .nh-project-main, .hall-card, .work-task, .wv-bcard, .wv-card, .ask-card, .theme-card, .gm-card.gm-interactive) {
+  position: relative;
+  isolation: isolate;
+}
+html[data-theme] :is(.nh-resume, .nh-recent-item, .nh-project-main, .hall-card, .work-task, .wv-bcard, .wv-card, .ask-card, .theme-card, .gm-card.gm-interactive)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: var(--z-under);
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle var(--spot-size) at var(--mx, 50%) var(--my, 0%), var(--spot-color), transparent 62%);
+  transition: opacity var(--t) var(--ease);
+}
+html[data-theme] :is(.nh-resume, .nh-recent-item, .nh-project-main, .hall-card, .work-task, .wv-bcard, .wv-card, .ask-card, .theme-card, .gm-card.gm-interactive):hover::before {
+  opacity: 1;
+}
+html[data-theme] :is(.hall-card, .work-task, .wv-bcard, .wv-card, .theme-card):not(.soon) {
+  transition:
+    transform var(--t-slow) var(--ease-out),
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-slow) var(--ease-out),
+    background var(--t-fast) var(--ease);
+}
+html[data-theme] :is(.hall-card, .work-task, .wv-bcard, .wv-card, .theme-card):not(.soon):hover {
+  transform: translateY(var(--lift-y));
+  box-shadow: var(--lift-shadow);
+}
+html[data-theme] :is(.hall-card, .work-task, .wv-bcard, .wv-card, .theme-card):not(.soon):active {
+  transform: translateY(0) scale(.995);
+}
+html[data-theme] :is(.primary, .send) {
+  box-shadow: var(--shadow-xs), inset 0 1px 0 var(--sheen);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] :is(.hall-card, .work-task, .wv-bcard, .wv-card, .theme-card, .nh-resume, .nh-recent-item, .nh-project-main):hover {
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   Soft-tech Minimalism：分域统一（设置 / 笔记 / 阅读器 / 大厅 / 工作台）
+   - 全屏工作区与设置页沿用同一组低对比环境光，与 #main 保持连续；
+   - 大厅卡片图标块改为中性 → 悬停强调；工作台列半透明让环境光透出；
+   - 高对比通过 --ambient-* 自动变透明。
+   ========================================================================== */
+html[data-theme] #modal .settings-card {
+  background:
+    radial-gradient(70% 48% at 92% -8%, var(--ambient-1), transparent 62%),
+    radial-gradient(46% 42% at 0% 104%, var(--ambient-2), transparent 68%),
+    var(--bg);
+}
+html[data-theme] #modal .settings-head { background: transparent; }
+html[data-theme] #notes-modal .notes-shell {
+  background:
+    radial-gradient(70% 48% at 92% -8%, var(--ambient-1), transparent 62%),
+    radial-gradient(46% 42% at 0% 104%, var(--ambient-2), transparent 68%),
+    var(--bg);
+}
+html[data-theme] .rd-root {
+  background:
+    radial-gradient(70% 48% at 92% -8%, var(--ambient-1), transparent 62%),
+    radial-gradient(46% 42% at 0% 104%, var(--ambient-2), transparent 68%),
+    var(--bg);
+}
+html[data-theme] .hall-card .hall-card-ico {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+html[data-theme] .hall-card:hover .hall-card-ico {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+html[data-theme] .work-col {
+  background: color-mix(in srgb, var(--bg-side) 78%, transparent);
+}

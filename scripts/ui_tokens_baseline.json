@@ -1,0 +1,231 @@
+{
+  "note": "业务 CSS 字面量棘轮基线（check_ui_tokens.mjs 仅允许下降；tokens.css 豁免）。清理后用 --update-baseline 收紧。",
+  "updated": "2026-12-25",
+  "totals": {
+    "hex": 21,
+    "colorFn": 56,
+    "radiusPx": 0,
+    "fontSizePx": 0,
+    "shadowLiteral": 72,
+    "zIndexLiteral": 88,
+    "durationLiteral": 0
+  },
+  "files": {
+    "askkit.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 3,
+      "zIndexLiteral": 3,
+      "durationLiteral": 0
+    },
+    "base-chat.css": {
+      "hex": 21,
+      "colorFn": 31,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 11,
+      "zIndexLiteral": 7,
+      "durationLiteral": 0
+    },
+    "base-composer.css": {
+      "hex": 0,
+      "colorFn": 1,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 7,
+      "zIndexLiteral": 7,
+      "durationLiteral": 0
+    },
+    "base-misc.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "base-overlay.css": {
+      "hex": 0,
+      "colorFn": 1,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 6,
+      "zIndexLiteral": 4,
+      "durationLiteral": 0
+    },
+    "base.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "hall-plugins.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 0,
+      "durationLiteral": 0
+    },
+    "hall-stock.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 0,
+      "zIndexLiteral": 3,
+      "durationLiteral": 0
+    },
+    "hall.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 5,
+      "zIndexLiteral": 3,
+      "durationLiteral": 0
+    },
+    "home.css": {
+      "hex": 0,
+      "colorFn": 4,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 7,
+      "zIndexLiteral": 3,
+      "durationLiteral": 0
+    },
+    "ide.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 2,
+      "zIndexLiteral": 13,
+      "durationLiteral": 0
+    },
+    "kb.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 0,
+      "zIndexLiteral": 4,
+      "durationLiteral": 0
+    },
+    "notes.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 2,
+      "zIndexLiteral": 7,
+      "durationLiteral": 0
+    },
+    "polish.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "reader.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 5,
+      "zIndexLiteral": 9,
+      "durationLiteral": 0
+    },
+    "remind.css": {
+      "hex": 0,
+      "colorFn": 3,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 0,
+      "zIndexLiteral": 0,
+      "durationLiteral": 0
+    },
+    "run-footer.css": {
+      "hex": 0,
+      "colorFn": 3,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "search.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 2,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "selkit.css": {
+      "hex": 0,
+      "colorFn": 6,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 0,
+      "durationLiteral": 0
+    },
+    "settings-center.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 1,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "shell.css": {
+      "hex": 0,
+      "colorFn": 7,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 7,
+      "zIndexLiteral": 10,
+      "durationLiteral": 0
+    },
+    "trajectory.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 6,
+      "zIndexLiteral": 7,
+      "durationLiteral": 0
+    },
+    "turndots.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 0,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    },
+    "work.css": {
+      "hex": 0,
+      "colorFn": 0,
+      "radiusPx": 0,
+      "fontSizePx": 0,
+      "shadowLiteral": 2,
+      "zIndexLiteral": 1,
+      "durationLiteral": 0
+    }
+  }
+}

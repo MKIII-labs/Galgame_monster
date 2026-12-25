@@ -51,11 +51,11 @@
 .mk-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); min-width: 0; }
 .mk-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mk-name { font-size: var(--fs-md); font-weight: var(--fw-bold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-badge { flex: none; margin-left: auto; padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-2xs); white-space: nowrap; }
+.mk-badge { flex: none; margin-left: auto; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--bg-hover); color: var(--text-dim); font-size: var(--fs-2xs); white-space: nowrap; }
 .mk-desc { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--text-dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-sub { font-size: var(--fs-xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.mk-tag { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); }
+.mk-tag { padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); }
 .mk-tag.warn { border-color: var(--warn-line); color: var(--warn); }
 .mk-card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; border-top: 1px dashed var(--border); }
 .mk-cat { font-size: var(--fs-xs); color: var(--text-dim); }

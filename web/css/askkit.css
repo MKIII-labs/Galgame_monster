@@ -43,7 +43,7 @@
 .askkit-title { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: var(--fw-bold); }
 .askkit-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .askkit-tabs::-webkit-scrollbar { display: none; }
-.askkit-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 4px 6px 4px 8px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-dim); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; white-space: nowrap; }
+.askkit-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 4px 6px 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; white-space: nowrap; }
 .askkit-tab:hover { background: var(--bg-hover); color: var(--text); }
 .askkit-tab.active { color: var(--text); border-color: var(--accent); background: var(--bg); }
 .askkit-tab-t { overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
@@ -73,7 +73,7 @@
 .askkit-pin { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; }
 .askkit-pin .ic { width: 14px; height: 14px; }
 .askkit-new:hover, .askkit-pin:hover, .askkit-x:hover { color: var(--text); }
-.askkit-pin.on { color: var(--accent); background: var(--accent-soft); border-radius: 999px; }
+.askkit-pin.on { color: var(--accent); background: var(--accent-soft); border-radius: var(--radius-pill); }
 .askkit-quote { flex: 0 0 auto; margin: 8px 10px 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg-hover); border-radius: var(--radius-sm); font-size: var(--ak-fs-aux); line-height: var(--lh); color: var(--text-dim); max-height: 3.8em; overflow: hidden; cursor: pointer; }
 .askkit-quote::before { content: attr(data-ref); display: block; margin-bottom: 4px; font-size: var(--fs-2xs); color: var(--text-dim); opacity: .85; }
 .askkit-quote.open { max-height: 160px; overflow: auto; }
@@ -94,11 +94,11 @@
 /* 高亮色板 */
 .askkit-colors { display: flex; flex-wrap: wrap; gap: 8px; }
 .askkit-colors button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer; }
-.askkit-colors .c-yellow { background: #ffe066; }
-.askkit-colors .c-green { background: #7ee2a8; }
-.askkit-colors .c-blue { background: #8ec5ff; }
-.askkit-colors .c-pink { background: #f9a8d4; }
-.askkit-colors .c-purple { background: #c4b5fd; }
+.askkit-colors .c-yellow { background: var(--ask-hl-yellow); }
+.askkit-colors .c-green { background: var(--ask-hl-green); }
+.askkit-colors .c-blue { background: var(--ask-hl-blue); }
+.askkit-colors .c-pink { background: var(--ask-hl-pink); }
+.askkit-colors .c-purple { background: var(--ask-hl-purple); }
 /* 批注输入 */
 .askkit-note-input { box-sizing: border-box; width: 100%; min-height: 54px; resize: vertical; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-size: var(--ak-fs-input); font-family: var(--font); }
 .askkit-note-save { margin-top: 6px; padding: 4px 12px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: transparent; color: var(--accent); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; }
@@ -118,7 +118,7 @@
 .askkit-stopped { margin-top: 4px; font-size: var(--fs-2xs); color: var(--text-dim); }
 .askkit-chips { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
 .askkit-chips.hidden { display: none; }
-.askkit-chip { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-dim); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; }
+.askkit-chip { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); font-family: var(--font); cursor: pointer; }
 .askkit-chip:hover { background: var(--bg-hover); color: var(--text); }
 .askkit-chip[disabled] { opacity: .5; cursor: default; }
 .askkit-input-row { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }

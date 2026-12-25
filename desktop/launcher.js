@@ -7,6 +7,7 @@
 const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
@@ -477,6 +478,69 @@ function stop() {
   log('server stopped');
 }
 
+/** 调用本机后端 /api/*（走网关端口 + X-Auth-Token）。超时 / 无后端返回 null，绝不阻塞退出。 */
+function apiRequest(pathname, method = 'GET', timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    const s = session;
+    if (!s || !s.publicPort || !s.token) {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    let timer = null;
+    let req = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+    try {
+      req = http.request({
+        host: '127.0.0.1',
+        port: s.publicPort,
+        path: pathname,
+        method,
+        headers: { 'X-Auth-Token': s.token, 'Content-Type': 'application/json' },
+        timeout: timeoutMs,
+      }, (res) => {
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { buf += chunk; });
+        res.on('end', () => {
+          try { finish(JSON.parse(buf)); } catch (e) { finish(null); }
+        });
+      });
+    } catch (e) {
+      resolve(null);
+      return;
+    }
+    timer = setTimeout(() => {
+      try { req.destroy(); } catch (e) { /* ignore */ }
+      finish(null);
+    }, timeoutMs);
+    req.on('error', () => finish(null));
+    req.on('timeout', () => {
+      try { req.destroy(); } catch (e) { /* ignore */ }
+      finish(null);
+    });
+    if (method === 'POST') req.write('{}');
+    req.end();
+  });
+}
+
+/** 正在生成的会话数（退出前确认提示用；查不到按 0 处理）。 */
+async function activeStreamCount() {
+  const r = await apiRequest('/api/system/active', 'GET', 800);
+  return r && typeof r.count === 'number' ? r.count : 0;
+}
+
+/** 退出前请求后端把活跃流的当前进度落一份检查点 + 刷会话缓存。 */
+async function prepareExit() {
+  const r = await apiRequest('/api/system/prepare-exit', 'POST', 1500);
+  return !!(r && r.ok);
+}
+
 module.exports = {
   ROOT, TS_DIR, DATA_DIR, LOG_FILE, STATE_FILE, PORT_FILE, OPEN_FILE, AUMID_FILE,
   log, codeStamp, readState, writeState, clearState,
@@ -484,4 +548,5 @@ module.exports = {
   findBun, tsAvailable, startTsStack, stopTsChildren,
   start, stop, setOpenRequest, parseOpenArg,
   readAumidFile, writeAumidFile,
+  apiRequest, activeStreamCount, prepareExit,
 };

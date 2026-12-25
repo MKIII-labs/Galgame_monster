@@ -22,7 +22,7 @@ html.electron #kb-modal.modal { top: var(--tb-h); }
 #kb-modal .kb-view-switch { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--bg-input); }
 #kb-modal .kb-viewbtn { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
 #kb-modal .kb-viewbtn:hover { color: var(--text); }
-#kb-modal .kb-viewbtn.active { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+#kb-modal .kb-viewbtn.active { background: var(--bg); color: var(--text); box-shadow: var(--shadow-xs); }
 #kb-modal .kb-top-acts { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 #kb-modal .kb-nav { width: 26px; padding: 0; }
 /* ---------------- 三栏骨架 ---------------- */
@@ -56,7 +56,7 @@ html.electron #kb-modal.modal { top: var(--tb-h); }
 .kb-list-empty { padding: 10px 8px; }
 .kb-left-foot { flex: none; font-size: var(--fs-2xs); color: var(--text-mute); padding: 2px 6px; }
 /* 节点类型：颜色只用在标签上，不铺整行 */
-.kb-kind { flex: none; padding: 1px 6px; line-height: 16px; border-radius: 999px; border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; }
+.kb-kind { flex: none; padding: 1px 6px; line-height: 16px; border-radius: var(--radius-pill); border: 1px solid var(--border); font-size: var(--fs-2xs); color: var(--text-dim); white-space: nowrap; }
 .kb-kind.k-preference { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
 .kb-kind.k-person { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .kb-kind.k-event { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
@@ -94,7 +94,7 @@ html.electron #kb-modal.modal { top: var(--tb-h); }
 /* ---------------- 右栏分区导航（吸顶） ---------------- */
 #kb-modal .kb-side { padding: 0 10px 40px; }
 .kb-snav { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -10px 8px; padding: 8px 10px; background: var(--bg-side); border-bottom: 1px solid var(--border); }
-.kb-snav button { flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.kb-snav button { flex: none; padding: 3px 9px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: var(--fs-2xs); cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .kb-snav button:hover { color: var(--text); border-color: var(--border-strong); }
 .kb-snav button.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 /* 批量条移到侧栏顶部：多选后不用下滚就能看到，且不再是「节点详情之后」的孤儿块 */
@@ -122,7 +122,7 @@ html.electron #kb-modal.modal { top: var(--tb-h); }
    accent 描边 + 左侧 2px 竖条；图谱内选中仍由 vis 的描边加粗表达。 */
 #kb-modal .kb-node-row.active,
 #kb-graph .kb-flist li.sel,
-#kb-graph .kb-tl-item.sel { background: var(--accent-soft); border-color: var(--accent-line); box-shadow: inset 2px 0 0 var(--accent); }
+#kb-graph .kb-tl-item.sel { background: var(--accent-soft); border-color: var(--accent-line); box-shadow: var(--edge-accent-left); }
 #kb-graph .kb-tl-item { transition: background var(--t-fast) var(--ease),
   border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
 /* 键盘可达：节点行 / 列表卡片 / 时间线卡片统一焦点环 */

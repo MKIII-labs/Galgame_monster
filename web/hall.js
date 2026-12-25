@@ -17,6 +17,165 @@ function hallRegister(feature) {
   // 已经停在大厅首页：把新注册的卡片补进网格（不重放整页淡入，避免闪）
   if (hallInited && !hallCurrent) hallRefreshCards();
 }
+/* ---------- 大厅首页：筛选 Chips · 继续上次特色卡 · 三列卡片墙 ----------
+   卡片清单仍由 HALL_FEATURES 单一来源生成；分类直接复用模块 tag（对局 / 训练 / 求职…），
+   不要求现有模块改注册结构，未来新增带 tag 的模块会自动出现对应筛选。 */
+const HALL_FILTER_ALL = '全部';
+const HALL_LAST_KEY = 'gm.hall.last';
+let hallHomeFilter = HALL_FILTER_ALL;
+function hallCategoryOf(f) {
+  const tag = f && f.tag ? String(f.tag).trim() : '';
+  return tag || '其他';
+}
+function hallCategoryList() {
+  const out = [];
+  HALL_FEATURES.forEach((f) => {
+    if (f.ready === false) return;
+    const c = hallCategoryOf(f);
+    if (out.indexOf(c) < 0) out.push(c);
+  });
+  return out;
+}
+function hallRememberFeature(id) {
+  try { localStorage.setItem(HALL_LAST_KEY, id); } catch (e) { /* 隐私模式忽略 */ }
+}
+function hallLastFeatureId() {
+  try { return localStorage.getItem(HALL_LAST_KEY) || ''; } catch (e) { return ''; }
+}
+function hallHomeShell(body) {
+  if (typeof gmSkeletonClear === 'function') gmSkeletonClear(body);
+  body.innerHTML = '';
+  const home = document.createElement('div');
+  home.className = 'hall-home';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'hall-toolbar';
+  const filters = document.createElement('div');
+  filters.className = 'hall-filters';
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', '筛选大厅模块');
+  const count = document.createElement('span');
+  count.className = 'hall-count';
+  toolbar.appendChild(filters);
+  toolbar.appendChild(count);
+  const feature = document.createElement('div');
+  feature.className = 'hall-home-feature';
+  const grid = document.createElement('div');
+  grid.className = 'hall-grid';
+  home.appendChild(toolbar);
+  home.appendChild(feature);
+  home.appendChild(grid);
+  body.appendChild(home);
+  return { home: home, filters: filters, count: count, feature: feature, grid: grid };
+}
+function hallFeatureForHome() {
+  const ready = HALL_FEATURES.filter((f) => f.ready !== false);
+  const pool = ready.length ? ready : HALL_FEATURES;
+  if (!pool.length) return null;
+  const lastId = hallLastFeatureId();
+  const last = lastId ? pool.find((f) => f.id === lastId) : null;
+  return { f: last || pool[0], isLast: !!last };
+}
+function hallRenderHomeFeature(shell) {
+  const feat = shell.feature;
+  if (!feat) return;
+  feat.innerHTML = '';
+  const pick = hallFeatureForHome();
+  if (!pick) { feat.style.display = 'none'; return; }
+  feat.style.display = hallHomeFilter === HALL_FILTER_ALL ? '' : 'none';
+  const f = pick.f;
+  const main = document.createElement('div');
+  main.className = 'hall-home-feature-main';
+  const eyebrow = document.createElement('div');
+  eyebrow.className = 'hall-home-eyebrow';
+  eyebrow.textContent = pick.isLast ? '继续上次' : '推荐开始';
+  const title = document.createElement('h3');
+  title.className = 'hall-home-feature-title';
+  title.textContent = f.name;
+  const desc = document.createElement('p');
+  desc.className = 'hall-home-feature-desc';
+  desc.textContent = f.desc || '';
+  main.appendChild(eyebrow);
+  main.appendChild(title);
+  main.appendChild(desc);
+  const metaRow = document.createElement('div');
+  metaRow.className = 'hall-home-feature-meta';
+  try {
+    const m = typeof f.meta === 'function' ? f.meta() : f.meta;
+    if (m) {
+      const ms = document.createElement('span');
+      ms.textContent = m;
+      metaRow.appendChild(ms);
+    }
+  } catch (e) { /* meta 失败不影响特色卡 */ }
+  if (f.tag) {
+    const tag = document.createElement('span');
+    tag.className = 'hall-home-feature-tag';
+    tag.textContent = f.tag;
+    metaRow.appendChild(tag);
+  }
+  if (metaRow.childNodes.length) main.appendChild(metaRow);
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'hall-home-feature-go';
+  let label;
+  try {
+    label = typeof f.cta === 'function' ? (f.cta() || '') : '';
+  } catch (e) { label = ''; }
+  go.textContent = label || (pick.isLast ? '继续' : '进入');
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '›';
+  go.appendChild(arrow);
+  go.onclick = () => hallOpenFeature(f.id);
+  feat.appendChild(main);
+  feat.appendChild(go);
+}
+function hallApplyHomeFilter(home) {
+  const cards = home ? Array.prototype.slice.call(home.querySelectorAll('.hall-card')) : [];
+  let visible = 0;
+  cards.forEach((card) => {
+    const show = hallHomeFilter === HALL_FILTER_ALL || card.dataset.hallCat === hallHomeFilter;
+    card.style.display = show ? '' : 'none';
+    if (show) visible += 1;
+  });
+  return visible;
+}
+function hallUpdateHomeChrome() {
+  const body = hallEl('hall-body');
+  if (!body) return;
+  const home = body.querySelector('.hall-home');
+  if (!home) return;
+  const filters = home.querySelector('.hall-filters');
+  const count = home.querySelector('.hall-count');
+  const feature = home.querySelector('.hall-home-feature');
+  const cats = hallCategoryList();
+  if (hallHomeFilter !== HALL_FILTER_ALL && cats.indexOf(hallHomeFilter) < 0) hallHomeFilter = HALL_FILTER_ALL;
+  if (filters) {
+    const sig = cats.join('\u0001');
+    if (filters.dataset.sig !== sig) {
+      filters.dataset.sig = sig;
+      filters.innerHTML = '';
+      const labels = [HALL_FILTER_ALL].concat(cats);
+      labels.forEach((label) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hall-chip';
+        b.dataset.cat = label;
+        b.textContent = label;
+        b.onclick = () => { hallHomeFilter = label; hallUpdateHomeChrome(); };
+        filters.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(filters.querySelectorAll('.hall-chip'), (b) => {
+      const on = b.dataset.cat === hallHomeFilter;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  const visible = hallApplyHomeFilter(home);
+  if (count) count.textContent = visible + ' 个模块';
+  if (feature) hallRenderHomeFeature({ feature: feature });
+}
 function hallRefreshCards() {
   if (_hallCardsRaf) return;
   const raf = window.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
@@ -28,17 +187,14 @@ function hallRefreshCards() {
     if (!body) return;
     let grid = body.querySelector('.hall-grid');
     if (!grid) {
-      if (typeof gmSkeletonClear === 'function') gmSkeletonClear(body);
-      body.innerHTML = '';
-      grid = document.createElement('div');
-      grid.className = 'hall-grid';
-      body.appendChild(grid);
+      const shell = hallHomeShell(body);
+      grid = shell.grid;
     }
     const shown = new Set(Array.prototype.map.call(grid.children, (c) => c.dataset && c.dataset.hallId));
     HALL_FEATURES.forEach((f) => {
       if (!shown.has(f.id)) grid.appendChild(hallCardEl(f));
     });
-    hallSetBadge(HALL_FEATURES.length ? (HALL_FEATURES.length + ' 个功能') : '');
+    hallUpdateHomeChrome();
   });
 }
 let hallCurrent = null;      // 当前打开的功能
@@ -179,6 +335,12 @@ function hallCardEl(f) {
     openThis();
   };
   card.dataset.hallId = f.id;      // 增量补卡片时用来去重
+  card.dataset.hallCat = hallCategoryOf(f);
+  card.setAttribute('role', 'button');
+  card.tabIndex = 0;
+  card.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openThis(); }
+  };
   return card;
 }
 /* 卸掉当前功能：功能自己的定时器 / 地图实例 / 请求都应在 unmount 里收干净 */
@@ -196,28 +358,28 @@ function hallRenderHome() {
   hallTeardown();
   const body = hallEl('hall-body');
   if (!body) return;
-  if (typeof gmSkeletonClear === 'function') gmSkeletonClear(body);
-  body.innerHTML = '';
-  hallSetChrome('功能大厅', 'AI 可以陪你一起玩的互动玩法');
-  hallSetBadge(HALL_FEATURES.length ? (HALL_FEATURES.length + ' 个功能') : '');
+  hallSetChrome('功能大厅', '学习、工具与创作，都在一个入口里');
+  hallSetBadge('');
   const back = hallEl('hall-back');
   if (back) back.classList.add('hidden');
   if (!HALL_FEATURES.length) {
+    if (typeof gmSkeletonClear === 'function') gmSkeletonClear(body);
+    body.innerHTML = '';
     const em = document.createElement('div');
     em.className = 'hall-empty';
     em.textContent = '还没有可用的功能。';
     body.appendChild(em);
     return;
   }
-  const grid = document.createElement('div');
-  grid.className = 'hall-grid';
-  HALL_FEATURES.forEach((f) => grid.appendChild(hallCardEl(f)));
-  body.appendChild(grid);
+  const shell = hallHomeShell(body);
+  HALL_FEATURES.forEach((f) => shell.grid.appendChild(hallCardEl(f)));
+  hallUpdateHomeChrome();
   if (typeof gmPageIn === 'function') gmPageIn(body);
 }
 function hallOpenFeature(id) {
   const f = HALL_FEATURES.find((x) => x.id === id);
   if (!f) { toast('没有这个功能：' + id); return; }
+  hallRememberFeature(id);
   const body = hallEl('hall-body');
   const run = () => {
     hallTeardown();

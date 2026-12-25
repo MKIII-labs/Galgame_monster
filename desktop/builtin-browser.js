@@ -238,13 +238,19 @@ function createBuiltinBrowser(opts) {
   function tabById(id) {
     return tabs.find((t) => t.id === String(id || '')) || activeTab();
   }
+  /** 优先返回当前有效显示的面板矩形（多分组面板或旧版单面板）。 */
+  function shownBounds() {
+    if (panel.visible) return { ...panel };
+    for (const p of panels.values()) if (p && p.visible) return { ...p };
+    return { ...panel };
+  }
 
   function state() {
     const cur = activeTab();
     return {
       visible: anyPanelVisible(),
       active: activeId,
-      bounds: { ...panel },
+      bounds: shownBounds(),
       picking: Boolean(cur && cur.picking),
       logs: cur ? cur.logs.slice(-30) : [],
       tabs: tabs.map((t) => ({
@@ -394,6 +400,11 @@ function createBuiltinBrowser(opts) {
     }
   }
 
+  /** 面板矩形是否有效：拒绝 0×0 / 极小矩形，避免把原生视图按错尺寸摆放。 */
+  function validRect(r) {
+    return !!r && Number(r.width) >= 40 && Number(r.height) >= 40;
+  }
+
   /** 把各面板的可见性 / 位置同步到原生视图（按 panelId 支持多分组同时显示）。 */
   function applyLayout() {
     const win = windowAlive();
@@ -406,18 +417,16 @@ function createBuiltinBrowser(opts) {
       }
     }
     const entries = [];
-    if (panel.visible) entries.push({ visible: true, x: panel.x, y: panel.y, width: panel.width, height: panel.height, tabId: activeId });
-    for (const p of panels.values()) if (p && p.visible) entries.push(p);
+    if (panel.visible && validRect(panel)) entries.push({ visible: true, x: panel.x, y: panel.y, width: panel.width, height: panel.height, tabId: activeId });
+    for (const p of panels.values()) if (p && p.visible && validRect(p)) entries.push(p);
+    // 没有有效矩形（渲染进程还没回传 / 面板已隐藏）时保持隐藏。
+    // 以前这里会临时铺满整个内容区：一旦渲染进程没有回矩形，原生视图就会盖住全部界面且无法操作。
     if (!entries.length) return;
     const size = contentSize();
     for (const entry of entries) {
       const tab = entry.tabId ? tabs.find((t) => t.id === entry.tabId) : activeTab();
       if (!tab) continue;
       let { x, y, width, height } = entry;
-      // 渲染进程还没回过矩形时先铺满内容区，避免 AI 截图/点击落在一块 0×0 的视图上
-      if (width < 40 || height < 40) {
-        x = 0; y = 0; width = size.width; height = size.height;
-      }
       x = Math.max(0, Math.min(Math.trunc(x), Math.max(0, size.width - 40)));
       y = Math.max(0, Math.min(Math.trunc(y), Math.max(0, size.height - 40)));
       width = Math.max(40, Math.min(Math.trunc(width), size.width - x));
@@ -432,15 +441,14 @@ function createBuiltinBrowser(opts) {
   }
 
   function reveal() {
-    if (!anyPanelVisible()) {
-      panel.visible = true;
-      applyLayout();
-      const win = windowAlive();
-      if (win) {
-        try { win.webContents.send('browser:reveal'); } catch (e) { /* ignore */ }
-      }
-      sendState();
+    // 不再直接写旧版单面板 panel.visible（它没有有效矩形，曾导致整窗覆盖）。
+    // 只通知渲染进程把浏览器页签展开，由渲染进程回传真实面板矩形后再显示原生视图。
+    if (anyPanelVisible()) return;
+    const win = windowAlive();
+    if (win) {
+      try { win.webContents.send('browser:reveal'); } catch (e) { /* ignore */ }
     }
+    sendState();
   }
 
   /** 内置浏览器只接受 http(s) 与 about:blank；file:// / javascript: / data: 等一律拒绝（避免绕过预览服务的沙箱边界）。 */
@@ -525,6 +533,18 @@ function createBuiltinBrowser(opts) {
         url: String(u || tab.url),
         time: Date.now(),
       });
+      sendState();
+    });
+    // 兜底：若原生视图在没有任何有效面板矩形的情况下仍占着窗口（异常残留），Esc 立即收起，避免整窗无法操作
+    wc.on('before-input-event', (event, input) => {
+      if (!input || input.type !== 'keyDown' || input.key !== 'Escape') return;
+      const backed = (panel.visible && validRect(panel) && activeId === tab.id)
+        || Array.from(panels.values()).some((p) => p && p.visible && validRect(p) && p.tabId === tab.id);
+      if (backed) return;
+      try { event.preventDefault(); } catch (e) { /* ignore */ }
+      panel = { visible: false, x: 0, y: 0, width: 0, height: 0 };
+      for (const p of panels.values()) if (p) p.visible = false;
+      applyLayout();
       sendState();
     });
     // target=_blank / window.open：新链接在同一个内置浏览器里开新标签，不弹系统窗口
@@ -614,7 +634,13 @@ function createBuiltinBrowser(opts) {
     const action = String(body.action || '');
     if (action === 'state') return state();
     if (action === 'reveal') { reveal(); return state(); }
-    if (action === 'hide') { panel.visible = false; applyLayout(); sendState(); return state(); }
+    if (action === 'hide') {
+      panel = { visible: false, x: 0, y: 0, width: 0, height: 0 };
+      for (const p of panels.values()) if (p) p.visible = false;
+      applyLayout();
+      sendState();
+      return state();
+    }
     if (action === 'clear-logs') {
       const cur = tabById(body.id);
       if (cur) cur.logs = [];
@@ -819,6 +845,9 @@ function createBuiltinBrowser(opts) {
         const pid = String(p.panelId);
         const prev = panels.get(pid);
         panels.set(pid, Object.assign({}, rect, { tabId: p.tabId ? String(p.tabId) : ((prev && prev.tabId) || activeId) }));
+        // 统一双轨：渲染进程始终按 panelId 回报；旧版单面板状态同步清空，
+        // 避免 reveal() 遗留的旧 panel 继续以全窗方式参与布局、盖住界面。
+        panel = { visible: false, x: 0, y: 0, width: 0, height: 0 };
       } else {
         panel = rect;
       }

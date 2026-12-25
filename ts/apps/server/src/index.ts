@@ -22,6 +22,7 @@ import "./api/knowledge.ts";
 import "./api/sessions.ts";
 import "./api/settings.ts";
 import "./api/state.ts";
+import "./api/system.ts";
 import "./api/config.ts";
 import "./api/profile.ts";
 import "./api/chat.ts";
@@ -75,7 +76,7 @@ import { tick } from "./domain/workflow.ts";
 import { loadConfig, saveConfig } from "./domain/config.ts";
 import * as memory from "./domain/memory.ts";
 import { findSession, loadSessions, startupRecover } from "./domain/sessions.ts";
-import { activeSids } from "./domain/chat/runtime.ts";
+import { activeSids, flushActiveCheckpoints } from "./domain/chat/runtime.ts";
 import { sweepUploads } from "./domain/uploads.ts";
 import { pruneReaderCache, pruneSessionBackups } from "./domain/cachePrune.ts";
 import { autoMaintenance } from "./api/storage.ts";
@@ -260,9 +261,14 @@ try {
 console.log(`[ts] serving ${server.port} (token ${TOKEN.length} chars)`);
 setServerRuntime(server.port ?? 0, TOKEN);
 // 大会话的物化缓存延后写盘：退出前刷一次，避免丢掉最后一次落库。
-process.on("beforeExit", () => { try { flushSessionCaches(); } catch { /* 忽略 */ } });
+process.on("beforeExit", () => {
+  try { flushActiveCheckpoints(); } catch { /* 忽略 */ }
+  try { flushSessionCaches(); } catch { /* 忽略 */ }
+});
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
+    // 优雅退出前先把正在生成的流落一份当前快照，避免 Ctrl+C / SIGTERM 丢整条回复
+    try { flushActiveCheckpoints(); } catch { /* 忽略 */ }
     try { flushSessionCaches(); } catch { /* 忽略 */ }
     process.exit(0);
   });

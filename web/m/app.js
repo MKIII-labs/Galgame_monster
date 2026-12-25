@@ -874,7 +874,15 @@ function handleChatEvent(ev, turn) {
   }
   if (ev.type === 'ask') {
     showAsk(ev);
-    setSub('等待你回答');
+    setSub('模型正在等待你的回答');
+    return;
+  }
+  if (ev.type === 'model_wait') {
+    setSub('等待模型响应' + (ev.timeout ? '（最长 ' + ev.timeout + 's）' : '') + '…');
+    return;
+  }
+  if (ev.type === 'model_ready') {
+    setSub('模型已响应，正在生成…');
     return;
   }
   if (ev.type === 'plan_review') {
@@ -983,27 +991,47 @@ function showAsk(ev) {
     }
   });
   const acts = el('div', 'row-actions');
-  acts.appendChild(buttonEl('提交', 'btn primary tiny', async () => {
+  const submitBtn = buttonEl('提交', 'btn primary tiny', async () => {
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = '提交中…';
+    setSub('正在提交你的回答…');
     try {
       await state.link.request('POST', '/api/agent/answer', {
         qid: ev.qid, answers: inputs.map((i) => i.value.trim()),
       });
       card.remove();
+      setSub('已收到回答，模型正在继续…');
     } catch (e) {
-      toast(e.message);
+      submitBtn.disabled = false;
+      submitBtn.textContent = '提交';
+      setSub('模型正在等待你的回答');
+      toast(e.message || '提交失败，请重试');
     }
-  }));
-  acts.appendChild(buttonEl('让 AI 自己决定', 'btn tiny', async () => {
+  });
+  const dismissBtn = buttonEl('让 AI 自己决定', 'btn tiny', async () => {
+    if (dismissBtn.disabled) return;
+    dismissBtn.disabled = true;
+    submitBtn.disabled = true;
+    setSub('正在提交你的选择…');
     try {
       await state.link.request('POST', '/api/agent/ask/dismiss', {
         qid: ev.qid, note: '手机端选择让 AI 自行决定',
       });
       card.remove();
+      setSub('已交给 AI 自行决定，模型正在继续…');
     } catch (e) {
-      toast(e.message);
+      dismissBtn.disabled = false;
+      submitBtn.disabled = false;
+      setSub('模型正在等待你的回答');
+      toast(e.message || '操作失败，请重试');
     }
-  }));
+  });
+  acts.appendChild(submitBtn);
+  acts.appendChild(dismissBtn);
   card.appendChild(acts);
+  const waitLine = el('div', 'hint', '等待你的回答');
+  card.appendChild(waitLine);
   showCard(card);
   scrollBottom();
 }

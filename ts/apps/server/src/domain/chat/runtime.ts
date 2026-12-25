@@ -17,6 +17,29 @@ export function makeStopFlag(): StopFlag {
 }
 const ACTIVE = new Map<string, StopFlag>();
 const ACTIVE_TURN = new Map<string, string>();
+interface ActiveCheckpointer {
+  fn: () => void;
+  stop: StopFlag;
+}
+const CHECKPOINTERS = new Map<string, ActiveCheckpointer>();
+/** 登记当前流的「立刻写检查点」回调（退出前 / SIGTERM 兜底用）。随 releaseActive 自动注销。 */
+export function registerCheckpointer(sid: string, stop: StopFlag, fn: () => void): void {
+  if (!sid || typeof fn !== "function") return;
+  CHECKPOINTERS.set(sid, { fn, stop });
+}
+/** 让所有活跃流立刻落一份当前进度快照；返回成功条数。 */
+export function flushActiveCheckpoints(): number {
+  let ok = 0;
+  for (const [sid, rec] of CHECKPOINTERS) {
+    try {
+      rec.fn();
+      ok += 1;
+    } catch (e) {
+      console.log(`[检查点] 立刻落盘失败 sid=${sid}: ${(e as Error).message}`);
+    }
+  }
+  return ok;
+}
 const PENDING_STOPS = new Map<string, { at: number; turnId: string }>();
 const PENDING_STOP_TTL = 120_000;
 /** 已有流则返回 false（同一会话不允许并发生成）。 */
@@ -32,6 +55,8 @@ export function releaseActive(sid: string, flag: StopFlag): void {
   if (ACTIVE.get(sid) === flag) {
     ACTIVE.delete(sid);
     ACTIVE_TURN.delete(sid);
+    const cp = CHECKPOINTERS.get(sid);
+    if (cp && cp.stop === flag) CHECKPOINTERS.delete(sid);
   }
 }
 interface StopInfo {

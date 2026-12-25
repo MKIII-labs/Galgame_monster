@@ -1125,7 +1125,7 @@ function updateStatusLine() {
   const p = state.profile || {};
   const tag = (v) => (v && String(v).trim() ? '已配置' : '未配置');
   $('#status-line').innerHTML = '聊天 API：' + tag(c.chat_api_key) + ' · 图像 API：' + tag(c.vision_api_key) +
-    '<br>AI 记录画像：' + (p.auto_learn_enabled ? '开启' : '关闭');
+    ' · AI 记录画像：' + (p.auto_learn_enabled ? '开启' : '关闭');
 }
 /* ---------------- 上下文容量圆环 ---------------- */
 const ctxRemind = { session: null, fired: {} };   // 每会话已触发的提醒档位（10 / 5）
@@ -5909,6 +5909,24 @@ function askReadAttach(file, kind, done) {
   reader.onerror = () => done(null);
   reader.readAsDataURL(file);
 }
+/* 提问卡等待态的统一辅助：文案 / 视觉状态（等待·提交中·失败·超时）与流状态通知 */
+function askCardSetWait(card, text, state) {
+  const w = card && card.querySelector('.ask-wait');
+  if (!w) return;
+  w.textContent = text;
+  w.classList.toggle('is-busy', state === 'busy');
+  w.classList.toggle('is-error', state === 'error');
+  w.classList.toggle('is-expired', state === 'expired');
+}
+function askCardEmit(card, name, detail) {
+  try {
+    card.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail || {} }));
+  } catch (e) { /* 老环境忽略 */ }
+}
+function askNetFailure(e) {
+  const s = String((e && (e.message || e.name)) || e || '');
+  return /Failed to fetch|NetworkError|Load failed|network error|ERR_CONNECTION|ECONN|ENOTFOUND|ETIMEDOUT|timeout/i.test(s);
+}
 /* 「等待用户操作」卡：这一步只能由用户在本机亲手完成（登录 / 扫码 / 装依赖 /
    点系统弹窗 / 插设备）。卡片只给「我已完成」「无法完成」两个出口，
    agent 在后台阻塞等待提交结果，点完再继续往下做。 */
@@ -5946,10 +5964,11 @@ function buildActionCard(list, qid, meta) {
   }
   card.innerHTML = head('需要你操作') + body +
     '<div class="act-actions"><button type="button" class="act-done primary">我已完成，继续</button><button type="button" class="act-fail">无法完成</button></div>' +
-    '<div class="ask-wait">正在等你在本机完成这一步…<span class="ask-timer"></span></div>';
+    '<div class="ask-wait-row"><span class="ask-wait">等待你在本机完成这一步</span><span class="ask-wait-hint">完成后点「我已完成，继续」</span><span class="ask-timer"></span></div>';
   const timerEl = card.querySelector('.ask-timer');
   const expiresAt = Number((meta && meta.expiresAt) || 0);
   let timer = 0;
+  let submitting = false;
   const stopTimer = () => { if (timer) { clearInterval(timer); timer = 0; } };
   const markExpired = (reason) => {
     if (card.dataset.done) return;
@@ -5959,30 +5978,54 @@ function buildActionCard(list, qid, meta) {
     card.classList.add('timed-out');
     releaseInteractionFocus(card);
     card.querySelectorAll('.act-actions button').forEach((b) => { b.disabled = true; });
-    const w = card.querySelector('.ask-wait');
-    if (w) w.textContent = reason || '已超时：AI 已按「未完成」继续，可以重新向它提问。';
+    askCardSetWait(card, reason || '已超时：AI 已按「未完成」继续，可以重新向它提问。', 'expired');
+    askCardEmit(card, 'gm-ask-expired', { qid: qid || '' });
   };
   // 本轮结束 / 服务端不再等待时由外部统一失效
   card._expireAsk = markExpired;
   const submit = async (answer) => {
-    if (card.dataset.done) return;
+    if (card.dataset.done || submitting) return;
     const arr = list.map((q) => ({ question: q.question, answer: answer }));
+    const btns = Array.from(card.querySelectorAll('.act-actions button'));
+    const prevDisabled = btns.map((b) => b.disabled);
+    const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的操作…', 'busy'); }, 8000);
     if (qid) {
+      submitting = true;
+      card.classList.add('is-submitting');
+      card.setAttribute('aria-busy', 'true');
+      btns.forEach((b) => { b.disabled = true; });
+      askCardSetWait(card, '正在提交你的操作…', 'busy');
       try {
         await api('/api/agent/answer', { qid: qid, answers: arr.map((x) => x.answer) });
       } catch (e) {
-        // 超时 / qid 失效：切成「已超时」；其它错误保持可点，允许重试
+        // 超时 / qid 失效：切成「已超时」；其它错误恢复可点，允许重试
+        clearTimeout(slowTimer);
+        submitting = false;
+        card.classList.remove('is-submitting');
+        card.removeAttribute('aria-busy');
+        if (card.dataset.done) return;   // 提交期间已超时：保持失效态，不再恢复可点
+        btns.forEach((b, i) => { b.disabled = prevDisabled[i]; });
         if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else toast('提交失败：' + e.message, 'error');
+        else {
+          const net = askNetFailure(e);
+          askCardSetWait(card, net ? '网络异常，操作尚未送达，请检查连接后重试' : '操作尚未送达，请重试', 'error');
+          toast((net ? '网络异常，' : '') + '提交失败：' + (e.message || e), 'error');
+        }
         return;
       }
+      clearTimeout(slowTimer);
+      submitting = false;
+      card.classList.remove('is-submitting');
+      card.removeAttribute('aria-busy');
+      if (card.dataset.done) return;
     }
     card.dataset.done = '1';
     releaseAskCard(qid);
     stopTimer();
     card.classList.add('done');
     releaseInteractionFocus(card);
-    card.innerHTML = head('需要你操作') + summary(arr);
+    card.innerHTML = head('需要你操作') + summary(arr) + '<div class="ask-done-note">已提交，模型正在继续…</div>';
+    askCardEmit(card, 'gm-ask-answered', { qid: qid || '', kind: 'answer' });
     scrollToBottom(true);
   };
   if (qid && expiresAt > 0) {
@@ -5991,7 +6034,7 @@ function buildActionCard(list, qid, meta) {
       if (left <= 0) { markExpired(); return; }
       const s = Math.ceil(left / 1000);
       if (timerEl) {
-        timerEl.textContent = ' · 剩 ' + Math.floor(s / 60) + ':'
+        timerEl.textContent = '剩 ' + Math.floor(s / 60) + ':'
           + String(s % 60).padStart(2, '0');
       }
     };
@@ -6025,13 +6068,13 @@ function buildAskGroup(qs, qid, meta) {
   const card = document.createElement('div');
   card.className = 'ask-card card-base';
   card._askQid = qid ? String(qid) : '';
-  // 已作答：只读展示「问题 → 回答」
-  const doneHtml = (arr) =>
+  // 已作答：只读展示「问题 → 回答」；刚提交时补一条“模型正在继续”的完成态说明
+  const doneHtml = (arr, note) =>
     '<div class="ask-q">' + icon('question') + ' 提问' + (multi ? '（' + arr.length + ' 个）' : '') + '</div>' +
     '<div class="ask-chosen-list">' + arr.map((q) =>
       '<div class="ask-chosen-item"><div class="ask-chosen-q">' + askRich(q.question) + '</div>' +
       '<div class="ask-chosen-a">' + escapeHtml(q.answer == null ? '（未回答）' : q.answer) + '</div></div>').join('') +
-    '</div>';
+    '</div>' + (note ? '<div class="ask-done-note">' + escapeHtml(note) + '</div>' : '');
   // 超时 / 未回答的历史卡：给一个「重新提问」出口（只填进输入框，不自动发送）
   function addRetryLink() {
     if (card.querySelector('.ask-retry')) return;
@@ -6083,7 +6126,8 @@ function buildAskGroup(qs, qid, meta) {
         '<button type="button" data-ask-attach="image">' + icon('image') + '上传图片</button>' +
         '<button type="button" data-ask-attach="doc">' + icon('attach') + '上传文档</button>' +
       '</div><input type="file" class="ask-file-img hidden" accept="image/*" multiple><input type="file" class="ask-file-doc hidden" multiple></div>' +
-    '<div class="ask-wait-row"><span class="ask-wait">正在等待你的回复…（可直接在卡片里回答，也支持附件 / 语音 / 粘贴）</span>' +
+    '<div class="ask-wait-row"><span class="ask-wait">等待你的回答</span>' +
+      '<span class="ask-wait-hint">可直接在卡片里回答，也支持附件 / 语音 / 粘贴</span>' +
       (qid ? '<button type="button" class="ask-link ask-dismiss" title="不等了，让 AI 按最稳妥的方案继续">让 AI 自己决定</button>' : '') +
     '</div><div class="ask-foot"><button type="button" class="ask-prev-step" disabled>上一个问题</button><span class="ask-progress"></span>' +
       '<button type="button" class="ask-submit primary">提交全部</button></div>';
@@ -6115,6 +6159,7 @@ function buildAskGroup(qs, qid, meta) {
   const chosen = restored ? restored.chosen : list.map(() => []);
   let cur = restored ? restored.cur : 0;
   let expired = false;
+  let submitting = false;
   let timer = 0;
   // ---- 附件 / 语音 / 粘贴 / 拖入：卡片自带输入区 ----
   const composer = card.querySelector('.ask-composer');
@@ -6314,19 +6359,32 @@ function buildAskGroup(qs, qid, meta) {
     optsBox.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const dismiss = card.querySelector('.ask-dismiss');
     if (dismiss) dismiss.remove();
-    const waitEl = card.querySelector('.ask-wait');
-    if (waitEl) waitEl.textContent = reason || '已超时：AI 已按「未回答」继续。需要的话可以让它重新提问。';
+    askCardSetWait(card, reason || '已超时：AI 已按「未回答」继续。需要的话可以让它重新提问。', 'expired');
     if (timerEl) { timerEl.textContent = '已超时'; timerEl.classList.add('urgent'); }
     addRetryLink();
     askDraftDrop(qid);
+    askCardEmit(card, 'gm-ask-expired', { qid: qid || '' });
   }
   // 本轮结束 / 服务端不再等待时由外部统一失效
   card._expireAsk = markExpired;
   async function submit(answers) {
-    if (card.dataset.done) return;
+    if (card.dataset.done || submitting) return;
     if (expired) { toast('这条提问已超时，请让 AI 重新提问', 'error'); return; }
     const answers2 = list.map((q, i) => ({ question: q.question, answer: ((answers[i] || '').trim() || '（未回答）') }));
     if (qid) {
+      // 提交期间锁住卡片控件并给出加载态；失败/超时恢复可操作，避免重复提交
+      const controls = Array.from(card.querySelectorAll('button, textarea, input'));
+      const prevDisabled = controls.map((el) => el.disabled);
+      const sendPrev = send.textContent;
+      const submitAllPrev = submitAll.textContent;
+      const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的回答…', 'busy'); }, 8000);
+      submitting = true;
+      card.classList.add('is-submitting');
+      card.setAttribute('aria-busy', 'true');
+      controls.forEach((el) => { el.disabled = true; });
+      if (multi) submitAll.textContent = '提交中…';
+      else send.textContent = '提交中…';
+      askCardSetWait(card, '正在提交你的回答…', 'busy');
       try {
         // 先提交再改 UI：失败时卡片保持可操作，允许重试
         const att = attPayload();
@@ -6335,10 +6393,27 @@ function buildAskGroup(qs, qid, meta) {
         if (att.docs.length) body.docs = att.docs;
         await api('/api/agent/answer', body);
       } catch (e) {
+        clearTimeout(slowTimer);
+        submitting = false;
+        card.classList.remove('is-submitting');
+        card.removeAttribute('aria-busy');
+        if (card.dataset.done || expired) return;   // 提交期间已超时：保持失效态
+        controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
+        send.textContent = sendPrev;
+        submitAll.textContent = submitAllPrev;
         if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else toast('回答提交失败：' + e.message, 'error');
+        else {
+          const net = askNetFailure(e);
+          askCardSetWait(card, net ? '网络异常，回答尚未送达，请检查连接后重试' : '回答尚未送达，请重试', 'error');
+          toast((net ? '网络异常，' : '') + '回答提交失败：' + (e.message || e), 'error');
+        }
         return;
       }
+      clearTimeout(slowTimer);
+      submitting = false;
+      card.classList.remove('is-submitting');
+      card.removeAttribute('aria-busy');
+      if (card.dataset.done || expired) return;
     }
     card.dataset.done = '1';
     releaseAskCard(qid);
@@ -6347,7 +6422,8 @@ function buildAskGroup(qs, qid, meta) {
     askDraftDrop(qid);
     card.classList.add('done');
     releaseInteractionFocus(card);
-    card.innerHTML = doneHtml(answers2);          // 换成只读汇总
+    card.innerHTML = doneHtml(answers2, '已提交回答，模型正在继续…');          // 换成只读汇总
+    askCardEmit(card, 'gm-ask-answered', { qid: qid || '', kind: 'answer' });
     // 提问期间底部输入框可能被同步填过内容 → 提交后清掉，避免残留
     const mainInput = $('#input');
     if (mainInput && mainInput.value) { mainInput.value = ''; autoGrow(); hideSttChip(); }
@@ -6371,24 +6447,47 @@ function buildAskGroup(qs, qid, meta) {
   const dismissBtn = card.querySelector('.ask-dismiss');
   if (dismissBtn) {
     dismissBtn.onclick = async () => {
-      if (card.dataset.done || expired) return;
-      dismissBtn.disabled = true;
+      if (card.dataset.done || expired || submitting) return;
+      const controls = Array.from(card.querySelectorAll('button, textarea, input'));
+      const prevDisabled = controls.map((el) => el.disabled);
+      const slowTimer = setTimeout(() => { if (submitting) askCardSetWait(card, '网络较慢，仍在提交你的选择…', 'busy'); }, 8000);
+      submitting = true;
+      card.classList.add('is-submitting');
+      card.setAttribute('aria-busy', 'true');
+      controls.forEach((el) => { el.disabled = true; });
+      askCardSetWait(card, '正在交给 AI 决定…', 'busy');
       try {
         await api('/api/agent/ask/dismiss', { qid: qid });
       } catch (e) {
-        dismissBtn.disabled = false;
+        clearTimeout(slowTimer);
+        submitting = false;
+        card.classList.remove('is-submitting');
+        card.removeAttribute('aria-busy');
+        if (card.dataset.done || expired) return;
+        controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
         if (/超时|取消/.test(String(e.message || ''))) markExpired();
-        else toast('操作失败：' + e.message, 'error');
+        else {
+          const net = askNetFailure(e);
+          askCardSetWait(card, net ? '网络异常，选择尚未送达，请检查连接后重试' : '操作尚未送达，请重试', 'error');
+          toast((net ? '网络异常，' : '') + '操作失败：' + (e.message || e), 'error');
+        }
         return;
       }
+      clearTimeout(slowTimer);
+      submitting = false;
+      card.classList.remove('is-submitting');
+      card.removeAttribute('aria-busy');
+      if (card.dataset.done || expired) return;
       const arr = list.map((q) => ({ question: q.question, answer: '（由 AI 自行决定）' }));
       card.dataset.done = '1';
+      releaseAskCard(qid);
       stopTimer();
       teardown();
       askDraftDrop(qid);
       card.classList.add('done');
       releaseInteractionFocus(card);
-      card.innerHTML = doneHtml(arr);
+      card.innerHTML = doneHtml(arr, '已交给 AI 自行决定，模型正在继续…');
+      askCardEmit(card, 'gm-ask-answered', { qid: qid || '', kind: 'dismiss' });
       toast('已交给 AI 决定', 'success');
       scrollToBottom(true);
     };
@@ -7094,7 +7193,29 @@ function aiAvatar() {
   avaEyeStart(av);
   return av;
 }
-function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memory, tools, plan, runMeta) {
+/* AI 发言抬头（对齐原型 c-ai-head）：星形头像放第一行左侧，名称 + 完成时间在右侧；
+   历史消息有 done_at 才显示时间，实时 / 旧数据没有就只显示名称。 */
+function buildAiHead(doneAt) {
+  const head = document.createElement('div');
+  head.className = 'msg-ai-head';
+  const name = document.createElement('b');
+  name.textContent = 'Galgame Monster';
+  head.appendChild(name);
+  const ts = Number(doneAt || 0);
+  if (Number.isFinite(ts) && ts > 0) {
+    const d = new Date(ts * 1000);
+    if (Number.isFinite(d.getTime())) {
+      const p = (v) => String(v).padStart(2, '0');
+      const time = document.createElement('span');
+      time.className = 'msg-ai-time';
+      time.textContent = p(d.getHours()) + ':' + p(d.getMinutes());
+      if (typeof clockText === 'function') time.title = clockText(ts);
+      head.appendChild(time);
+    }
+  }
+  return head;
+}
+function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memory, tools, plan, runMeta, doneAt) {
   const row = document.createElement('div');
   row.className = 'msg ai';
   if (typeof index === 'number') row.dataset.idx = index;
@@ -7149,6 +7270,7 @@ function buildAiRow(contentHtml, rawText, index, reasoning, sources, usage, memo
   demoteAnswerPreamble(c);
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   row.appendChild(av);
+  row.appendChild(buildAiHead(doneAt));
   row.appendChild(wrap);
   row._content = c;
   row._secs = secs;
@@ -7698,6 +7820,7 @@ function buildAiRowFromBlocks(m, index) {
   demoteAnswerPreamble(c);
   ensureStepConnectors(wrap);
   row.appendChild(av);
+  row.appendChild(buildAiHead(m.done_at));
   row.appendChild(wrap);
   row._content = c;
   row._secs = secs;
@@ -7767,6 +7890,7 @@ function buildLiveRow(sid, live) {
   asks.forEach((n) => pinInteractionCard(wrap, n));
   if (window.enhanceRichMedia) window.enhanceRichMedia(wrap);
   row.appendChild(av);
+  row.appendChild(buildAiHead(live.done_at || (live.timing && live.timing.done_at) || 0));
   row.appendChild(wrap);
   row._content = secs[secs.length - 1] || null;
   demoteAnswerPreamble(row._content);
@@ -7970,7 +8094,7 @@ function rowForMsg(msgs, idx) {
   const row = (m.blocks && m.blocks.length)
     ? buildAiRowFromBlocks(m, idx)
     : buildAiRow(safeRenderMarkdown(m.content), m.content, idx, m.reasoning,
-                 m.sources, m.usage, m.memory, m.tools, m.plan, m.run_meta);
+                 m.sources, m.usage, m.memory, m.tools, m.plan, m.run_meta, m.done_at);
   // 答案首屏 TL;DR：优先 run_meta.tldr，其次结束原因摘要（旧消息没有就留空）
   if (typeof renderAnswerTldr === 'function') {
     try { renderAnswerTldr(row, m.run_meta || null, m.end_reason || null); } catch (e) { /* 摘要失败不影响正文 */ }

@@ -27,7 +27,7 @@ const WORK = {
   wfDraft: null,           // 工作流表单草稿
   wfTemplates: [],
   // ---- 视图 ----
-  view: 'today',           // today | week | month | board | stats
+  view: 'board',           // board | today | week | month | stats（默认看板，与 PageHeader 方案一致）
   monthOffset: 0,          // 月视图：相对当前月的偏移
   monthEvents: [],         // 月视图单独拉取的日程
   monthState: 'ok',        // 月视图：loading | ok | error
@@ -211,7 +211,9 @@ function workEnterMode() {
   if (typeof warmNotifySound === 'function') warmNotifySound();
   const cols = document.querySelector('.work-cols');
   if (cols) cols.scrollTop = 0;      // 每次进来从「今日」顶部开始
-  // 首进要等日程 / 任务两个接口：先铺骨架，别让面板空着
+  const boardBox = workEl('work-view-board');
+  if (boardBox) boardBox.scrollTop = 0;
+  // 首进要等日程 / 任务两个接口：先铺骨架，别让面板空着（看板骨架由 workRenderBoard 负责）
   if (!WORK.loadedOnce && cols && typeof gmSkeleton === 'function') gmSkeleton(cols, 5);
   workLoadScene();
   workLoad(true);
@@ -270,11 +272,14 @@ async function workLoad(showError) {
     if (!WORK.taskQuery.trim()) WORK.taskTotal = WORK.taskBaseTotal;
     WORK.lastErr = '';
     workClearLoadError();                // 恢复正常后收起错误卡
+    const firstLoad = !WORK.loadedOnce;
+    WORK.loadedOnce = true;              // 先置位：workRenderAll → workApplyView → workRenderBoard 要据此画真实数据
     workRenderAll(!!showError);          // 今日 / 任务先出来
-    if (!WORK.loadedOnce) {
-      WORK.loadedOnce = true;
+    if (firstLoad) {
       const cols = document.querySelector('#work-panel .work-cols');
       if (cols && typeof gmSkeletonClear === 'function') gmSkeletonClear(cols);
+      const boardBox = workEl('work-view-board');
+      if (boardBox && typeof gmSkeletonClear === 'function') gmSkeletonClear(boardBox);
     }
     const arts = await artsP;
     if (arts && arts.__err) {
@@ -286,6 +291,8 @@ async function workLoad(showError) {
   } catch (e) {
     const cols = document.querySelector('#work-panel .work-cols');
     if (cols && typeof gmSkeletonClear === 'function') gmSkeletonClear(cols);
+    const boardBox = workEl('work-view-board');
+    if (boardBox && typeof gmSkeletonClear === 'function') gmSkeletonClear(boardBox);
     // 失败不要停在「空白 + 骨架已清」：留一张可重试的错误卡，已有数据保持原样
     workShowLoadError(e);
     if (showError || WORK.lastErr !== e.message) {
@@ -349,13 +356,6 @@ function workRenderAll(force) {
   workRenderFocusBtn();
   if (typeof workAiRenderOverview === 'function') workAiRenderOverview();
   if (typeof workAiRenderFocus === 'function') workAiRenderFocus();
-  const sub = workEl('work-sub');
-  if (sub) {
-    const d = new Date();
-    sub.textContent = d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 '
-      + d.getDate() + ' 日 · ' + WORK.tasks.filter((t) => t.status === 'running').length
-      + ' 个任务进行中';
-  }
 }
 function workEmpty(title, sub) {
   const box = workElNew('div', 'work-empty');
@@ -428,6 +428,7 @@ function workBind() {
   bind('work-new-event', () => workOpenEventDialog());
   bind('work-clean-events', workCleanupEvents);
   bind('work-new-task', workOpenTaskDialog);
+  bind('work-new-task-top', workOpenTaskDialog);
   bind('work-templates', workOpenTemplatesDialog);
   bind('work-focus', workOpenFocusDialog);
   bind('work-focus-pill', workOpenFocusDialog);
@@ -441,6 +442,12 @@ function workBind() {
   document.querySelectorAll('#work-overview [data-wjump]').forEach((b) => {
     b.onclick = () => {
       const jump = b.dataset.wjump;
+      // 看板 / 计划 / 复盘下点 KPI：先回到「今天」再定位，避免跳到隐藏列
+      if (WORK.view !== 'today') {
+        WORK.view = 'today';
+        try { localStorage.setItem('gm.work.view', WORK.view); } catch (e) { /* 忽略 */ }
+        workApplyView();
+      }
       if (jump === 'today') {
         const col = workEl('work-today');
         if (col) col.scrollIntoView({ behavior: GM_SMOOTH, block: 'nearest' });

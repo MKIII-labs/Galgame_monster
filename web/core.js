@@ -44,7 +44,7 @@ function pcmConcatF32(chunks) {
 // 界面主题：浅色 / 深色 / 跟随系统（三套都属于现代扁平化）
 // dark=深色底（用于图表配色 / color-scheme / 应用标题栏）；title=窗口标题栏底色
 const THEME_META = {
-  'light': { dark: false, title: '#ffffff' }, 'dark':  { dark: true,  title: '#1e1e1e' },
+  'light': { dark: false, title: '#ffffff' }, 'dark':  { dark: true,  title: '#141519' },
 };
 // 把任意历史值归一为当前支持的主题模式：light | dark | auto（旧 aurora 也迁到浅色）
 function normalizeTheme(theme) {

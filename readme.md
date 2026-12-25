@@ -18,6 +18,14 @@
 - **源码开发**：需要 Windows + Bun 1.1+，并在 `desktop/` 执行 `npm install` 准备 Electron 壳；缺少 Bun 或 TS 依赖时启动器会直接报错，不再退回 Python 单进程。
 - **线程账本与执行器**：每次对话在 `data/sessions/<sid>/thread.jsonl` 追加结构化事件（turn / user / assistant / tool call+result / 审批 / 计划 / 压缩 / step checkpoint）；`TurnRunner` 显式管理 `prepare → model → decide → execute → checkpoint → finalize` 阶段并在工具轮后写检查点；工具结果发给模型时带 `<untrusted_data source="tool" tool="..." call_id="...">` 边界，系统审批 / 拦截 / 计划确认等控制结果保持普通前缀。
 
+**UI 设计体系（现代精致 SaaS 工具风 / Soft-tech Minimalism，2026-12-25 起）**
+
+- **令牌单源**：`web/css/tokens.css` 更新为冷中性灰 + 单一强调蓝（浅 `#3560f5` / 深 `#7391ff`，深色画布 `#141519`），圆角收敛为 `4/6/8/12/16/pill`，阴影 4 档；新增布局常量（`--rail-w` / `--topbar-h` / `--modal-*`）、组件别名（`--card-*` / `--ctl-*` / `--banner-*`）、`--on-danger` / `--ok-strong` / `--warn-strong` / `--ease-in` / `--brand-from|to`；深色 / 高对比同步。
+- **组件层**：新增 `web/css/ui-kit.css`（`gm-*` 命名的 12 个基础组件：Button / IconButton / Input / Card / Dialog / Banner / Empty / Tabs / Chip·Tag·Badge / Toast / Skeleton·Spinner·Progress / AskCard）与 `web/ui-kit.js`（`window.GMKit` 焦点陷阱 / `bindDialog` 弹窗 / Toast / 复制 / 卡片指针高光委托）；旧类名由 `ui.css` 与各模块兼容保留，按域迁移。
+- **细节统一**：模式切换激活指示统一为 3px 左侧强调条 + `accent-soft`；关闭按钮组（`.ss-close` / `.td-close` / `.rt-x` / `.traj-x` / `.search-panel-close` / `.work-ai-x` 等）统一几何与悬停；AskCard 去装饰渐变；`.msg-warn` / `.end-note` 统一为细边框 + 左强调边提示条；设置中心分类色改走 `--cate-*` 令牌；移动端 `web/m/style.css` 与桌面深色令牌同源；IDE Monaco 注册 `gm-light / gm-dark` 主题对齐编辑器底色。
+- **Soft-tech Minimalism（2026-12-26）**：升级为「现代精致 SaaS 工具风（氛围化极简）」——`tokens.css` 新增 `--ambient-1..3` / `--spot-color` / `--spot-size` / `--lift-y` / `--lift-shadow` / `--sheen` / `--logo-glow` / `--z-under`（高对比下透明/0/none）；`#main`、设置、笔记、阅读器、移动端接入低对比环境光；`ui-kit.js` + `ui-kit.css` 为大厅卡、工作台任务、首页入口、AskCard、主题卡等接入指针跟随高光与 `-2px` 悬停抬升；主按钮/发送按钮增加顶部内高光；`prefers-reduced-motion` 下停止位移与旋转；真实页面明/暗截图自查通过。
+- **门禁**：`scripts/check_ui_tokens.mjs` 扩展为 64 项四组合对比度 + 高对比覆盖 + 必需令牌（含氛围/微交互令牌及高对比透明退化校验） + 业务 CSS 字面量棘轮（基线 `scripts/ui_tokens_baseline.json`，只减不增，`--update-baseline` 收紧）与触控目标；规范落库见 `web/css/DESIGN.md`。
+
 **3.12.1 主要变化（2026-12-24）**
 
 - **Agent 长线流式与后台恢复**：
@@ -454,7 +462,7 @@ python -m venv .venv
 | Shell 自由度 | `standard`（默认，允许 `\|` 与沙箱内重定向，每段仍过白名单）/ `strict`（禁用管道与重定向）/ `trusted`（额外允许 `;` `&&` `\|\|`） |
 | 变更审阅 | 统一 ReviewCenter / DiffViewer：AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一视图；标准文本使用 Monaco DiffEditor（original/modified 双 model，支持并排 / 单栏 / 自动布局、词级高亮、语法高亮、只读、滚动同步），超 1MB / 2 万行降级为变更块视图，超 5MB / 4 万行或二进制显示统计摘要 / 二进制提示；Git 只读 diff 与提交 patch 统一走 DiffDocument / PatchViewer（按文件语法高亮、行号可开关、rename / 二进制 / 大文件有摘要）；工具栏可切换布局、忽略空白、展开上下文（+10 行），偏好随审阅队列持久化；逐段接受 / 拒绝与文件级接受 / 拒绝由服务端 ReviewService 持久化（hunk 处置、版本与磁盘乐观锁、幂等重放），刷新 / 重启后仍然生效；AI 摘要按文件分块（每块约 12k 字符、最多 8 块）、结果缓存并带 `<untrusted_data>` 不可信边界，密钥 / 二进制 / 超大跳过并回报 skipped；变更卡显示文件名、完整路径、增删行数；接受 / 拒绝（`Ctrl+Backspace` / `Ctrl+Enter`）、全部接受 / 全部拒绝（`Ctrl+Shift+Backspace` / `Ctrl+Shift+Enter`，全部拒绝需确认）、逐段导航 `F7` / `Shift+F7`、AI 摘要折叠（`Ctrl+Alt+S`）、批注锚点；过期快照提供重试 / 查看文件 / 保留并移出（`ack-expired` 明确移出，不算接受）；撤销后同步重载未保存以外的已打开文件 |
 | 撤回 | 每次写操作生成工具卡片，点「撤回」恢复快照；默认保留最近 60 条往期写入（`agent_max_undo`，0 = 不限）；旧快照仍在 `data/undo/`（超过 4MB 的单文件转存 `blobs` 内容寻址；单会话内联条目总量超过 8MB 后不再继续落盘），同时双写到主 SQLite 的变更账本（`changesets/changefiles`）与内容寻址快照 `data/changes/blobs/`，重启后仍可撤销与审阅；关闭 `GM_CHANGE_STORE_V2=0` 可退回仅旧 undo 模式 |
-| 中途提问 | 需要决策时弹提问卡：可多问、可翻页、可留空；输入框与主聊天一致（附件 / 粘贴 / 语音）；选项支持说明与「推荐」标记，题面支持 Markdown |
+| 中途提问 | 需要决策时弹提问卡：可多问、可翻页、可留空；输入框与主聊天一致（附件 / 粘贴 / 语音）；选项支持说明与「推荐」标记，题面支持 Markdown。等待回答与提交后统一为加载/等待态：直播条显示「模型正在等待你的回答」（等用户）→「已收到回答，模型正在继续…」（已提交）；提交中禁用控件并显示「正在提交你的回答…」（8s 后提示网络较慢），网络失败保留卡片可重试并提示「网络异常，回答尚未送达」；等待模型 15–45s 显示「模型正在组织后续回复…」、>45s「模型响应较慢，仍在等待…」；提问超时显示「回答已超时，模型正在继续…」。等待提问/等模型阶段不会误报「模型尚未产出思考或正文」，完整状态流转见 `docs/ask-card-interaction-spec.md` |
 | 完成声明 | 模型调用 `finish` 声明完成：面向用户的摘要 + 可选的内部操作明细；完成卡显示耗时与工具次数，明细默认折叠 |
 | 失败收尾 | 余额不足 / 密钥无效 / 请求被拒绝等致命错误立即结束本轮并给出原因与「重试」入口；配置了备用服务商时先自动切换，不再把同一轮反复重放 |
 | 规划者（自动） | 多步任务开始前自动派只读 `planner` 子代理做调研，产出「目标 + 完成判据 + 里程碑 + 首步拆解」草案；主代理据此用 `update_plan` 落成计划卡，不需要手动开关（语义对齐 Trae） |

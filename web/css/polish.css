@@ -15,7 +15,7 @@
 .snav-btn:hover .ic { color: var(--text); }
 .snav-btn.active .ic { color: var(--accent); }
 .snav-btn:hover { background: var(--bg-hover); }
-.snav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); box-shadow: inset 2px 0 0 var(--accent); }
+.snav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-bold); box-shadow: var(--edge-accent-left); }
 .settings-content { flex: 1; min-width: 0; }
 /* overflow-y:auto 会让 visible 的 overflow-x 计算为 auto，内容恰好等宽时也可能出现横向滚动条 */
 #modal .settings-content, #modal .settings-nav { overflow-x: hidden; }
@@ -81,7 +81,7 @@
 .set-row.wide { grid-template-columns: 1fr; gap: 6px; margin: 12px 0 6px; }
 .set-row.wide > .field-label { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text-dim); }
 /* 复选框统一成开关：开关语义更明确，也不再占满一行的视觉重量 */
-.check-row input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 17px; margin: 1px 0 0; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-active); position: relative; cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.check-row input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 30px; height: 17px; margin: 1px 0 0; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--bg-active); position: relative; cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 .check-row input[type="checkbox"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--text-dim); transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .check-row input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 .check-row input[type="checkbox"]:checked::after { transform: translateX(13px); background: var(--on-accent); }
@@ -93,7 +93,7 @@
 .set-anchors { position: sticky; top: 0; z-index: 6; display: flex; gap: 6px; overflow-x: auto; margin: 0 -20px 12px; padding: 8px 20px; background: var(--bg); border-bottom: 1px solid var(--border); scrollbar-width: none; }
 .set-anchors::-webkit-scrollbar { display: none; }
 .set-anchors.hidden { display: none; }
-.set-anchor { flex: none; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-dim); font-family: var(--font); font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.set-anchor { flex: none; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-family: var(--font); font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .set-anchor:hover { color: var(--text); border-color: var(--border-strong); }
 .set-anchor.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 /* 跳转定位时留出空间：页头已不吸顶，普通页只需一点余量；

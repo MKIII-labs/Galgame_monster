@@ -72,7 +72,7 @@ function fixture(theme) {
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { padding: 24px 28px; background: #fff; color: #0f1115; font-family: system-ui, sans-serif; }
-  html[data-theme="dark"] body { background: #1e1e1e; color: #f9fafb; }
+  html[data-theme="dark"] body { background: #141519; color: #eef0f4; }
   h2 { margin: 0 0 12px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .5; font-weight: 700; }
   .row { display: flex; align-items: flex-end; gap: 18px; margin-bottom: 20px; }
   .size { width: 38px; font-size: 11px; opacity: .45; font-family: Consolas, monospace; }

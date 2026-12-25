@@ -160,6 +160,8 @@ let APP_URL = '';
 let win = null;
 let tray = null;          // 托盘图标：存在时关窗 = 最小化到托盘
 let quitting = false;     // 托盘「退出」/ 系统退出：允许窗口真正关闭
+let quitPreparing = false;    // 正在确认 / 落盘，防止重复弹窗
+let quitPrepared = false;     // 已完成确认与断点落盘，允许真正退出
 let hiddenNotified = false;
 let rendererRecovered = 0;    // 界面崩溃后自动重载过一次就不再自动重试，避免死循环
 let unresponsivePrompt = false;
@@ -187,7 +189,7 @@ function createTray() {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '打开主窗口', click: showWindow },
       { type: 'separator' },
-      { label: '退出 Galgame Monster', click: () => { quitting = true; app.quit(); } },
+      { label: '退出 Galgame Monster', click: () => { app.quit(); } },
     ]));
     tray.on('click', showWindow);
     tray.on('double-click', showWindow);
@@ -269,7 +271,52 @@ if (!app.requestSingleInstanceLock()) {
     dlog('window-all-closed');
     if (!tray) app.quit();          // 没有托盘才在关窗时退出
   });
-  app.on('before-quit', () => { quitting = true; dlog('before-quit'); });
+  app.on('before-quit', (event) => {
+    if (quitPrepared) {
+      quitting = true;
+      dlog('before-quit');
+      return;
+    }
+    // 退出前先确认 / 落盘：有会话正在生成时提示用户，并让后端把当前进度写一份检查点再停进程
+    event.preventDefault();
+    if (quitPreparing) return;
+    quitPreparing = true;
+    dlog('before-quit: preparing');
+    (async () => {
+      try {
+        const active = await launcher.activeStreamCount();
+        if (active > 0) {
+          try {
+            if (win && !win.isDestroyed() && !win.isVisible()) showWindow();
+          } catch (e) { /* 显示窗口失败不阻塞确认 */ }
+          const opts = {
+            type: 'warning',
+            buttons: ['取消', '退出并保存断点'],
+            defaultId: 0,
+            cancelId: 0,
+            title: 'Galgame Monster',
+            message: `有 ${active} 个会话正在生成`,
+            detail: '退出会中断生成；已生成的内容会保存到断点，下次打开可点「继续任务」接着做。点「取消」返回应用，生成会继续。',
+          };
+          const r = win && !win.isDestroyed() && win.isVisible()
+            ? await dialog.showMessageBox(win, opts)
+            : await dialog.showMessageBox(opts);
+          if (r.response !== 1) {
+            quitPreparing = false;
+            dlog('before-quit: cancelled (active=' + active + ')');
+            return;
+          }
+        }
+        const saved = await launcher.prepareExit();
+        dlog('before-quit: prepare-exit ' + (saved ? 'ok' : 'unavailable'));
+      } catch (e) {
+        dlog('before-quit: prepare failed ' + (e && e.message));
+      }
+      quitPreparing = false;
+      quitPrepared = true;
+      app.quit();
+    })();
+  });
   app.on('will-quit', () => {
     // 窗口/托盘退出 = 立即停掉后端（TS 后端 + 网关）；同步停止，避免进程退出时留孤儿
     try { launcher.stop(); } catch (e) { dlog('launcher stop failed: ' + (e && e.message)); }

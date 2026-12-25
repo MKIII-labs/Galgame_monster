@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  activeSids, claimActive, makeStopFlag, releaseActive,
+  activeSids, claimActive, flushActiveCheckpoints, makeStopFlag, registerCheckpointer, releaseActive,
 } from "../../apps/server/src/domain/chat/runtime.ts";
 import {
   ensureJob, pushEvent, resetJob,
@@ -50,5 +50,22 @@ describe("聊天流租约与任务缓冲", () => {
     pushEvent(job, { type: "tool_output", text: "chunk" }, true);
     expect(job.live.length).toBe(2);
     expect(job.events.length).toBe(1);
+  });
+
+  test("checkpointer：退出前可立刻落盘 / 释放租约后自动注销", () => {
+    const sid = "test_checkpoint_sid";
+    const flag = makeStopFlag();
+    let flushed = 0;
+    expect(claimActive(sid, flag)).toBe(true);
+    registerCheckpointer(sid, flag, () => { flushed += 1; });
+    flushActiveCheckpoints();
+    expect(flushed).toBe(1);
+    flushActiveCheckpoints();
+    expect(flushed).toBe(2);
+    // 释放后不再被 flush 触发（即使登记的回调没手动清理）
+    releaseActive(sid, flag);
+    flushActiveCheckpoints();
+    expect(flushed).toBe(2);
+    expect(activeSids()).not.toContain(sid);
   });
 });

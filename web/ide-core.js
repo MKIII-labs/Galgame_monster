@@ -499,7 +499,12 @@ let monacoLoading = null;
 function loadMonaco() {
   if (monacoLoading) return monacoLoading;
   monacoLoading = new Promise((resolve) => {
-    if (window.monaco) return resolve(window.monaco);
+    const register = (m) => {
+      if (!m || !m.editor || typeof m.editor.defineTheme !== 'function' || ideMonacoThemesReady) return;
+      const t = (dark) => ({ base: dark ? 'vs-dark' : 'vs', inherit: true, rules: [], colors: { 'editor.background': dark ? '#141519' : '#ffffff', 'editor.foreground': dark ? '#eef0f4' : '#0f1115', 'editorLineNumber.foreground': dark ? '#8b93a3' : '#666e7b', 'editorWidget.background': dark ? '#1b1d22' : '#ffffff', 'editorWidget.border': dark ? 'rgba(255, 255, 255, .10)' : 'rgba(15, 23, 42, .10)' } });
+      try { m.editor.defineTheme('gm-light', t(false)); m.editor.defineTheme('gm-dark', t(true)); ideMonacoThemesReady = true; } catch (e) { /* 回退内置主题 */ }
+    };
+    if (window.monaco) { register(window.monaco); return resolve(window.monaco); }
     const boot = () => {
       const s = document.createElement('script');
       s.src = '/static/vendor/monaco/vs/loader.js';
@@ -514,7 +519,7 @@ function loadMonaco() {
           },
         };
         window.require.config({ paths: { vs: '/static/vendor/monaco/vs' } });
-        window.require(['vs/editor/editor.main'], () => resolve(window.monaco), () => resolve(null));
+        window.require(['vs/editor/editor.main'], () => { register(window.monaco); resolve(window.monaco); }, () => resolve(null));
       };
       s.onerror = () => resolve(null);
       document.head.appendChild(s);
@@ -1501,21 +1506,11 @@ function ideSyncMonacoTheme() {
     try { window.notesSourceSyncTheme(); } catch (e) { /* 忽略 */ }
   }
 }
-/* ============================================================
-   IDE 主题：Monaco 侧的色板（CSS 侧的界面配色见 web/css/ide.css）
-   ------------------------------------------------------------
-   · vscode-dark / vscode-light 直接复用 Monaco 内置的 vs-dark / vs —— 这两个
-     内置主题本身就是 VS Code 的 Dark+ / Light+，重复定义反而容易跑偏。
-   · Trae 三套用 defineTheme 注册。语法色与编辑器色全部取自 Trae 自带的
-     theme-icube 扩展：dark_color.json / dark_vs.json / dark_plus.json /
-     light_color.json / light_vs.json / light_plus.json / dark_blue.json。
-   · **刻意不写 editorWhitespace.foreground**：只有留空才会用 Monaco 内置的
-     VS Code 标准值（深色 #e3e4e229 / 浅色 #33333333），空格才会渲染成
-     与原生一致的浅灰中点「·」、制表符渲染成「→」。
-   ============================================================ */
+/* Monaco 主题跟随界面明暗：loadMonaco 内注册 gm-light / gm-dark，让编辑器底色与 --bg 对齐（失败回退内置 vs / vs-dark）。 */
 const IDE_WS_MODES = ['none', 'selection', 'trailing', 'boundary', 'all'];
-// Monaco 主题跟随界面明暗（IDE 不再有独立主题）
+let ideMonacoThemesReady = false;
 function ideMonacoThemeName() {
+  if (ideMonacoThemesReady) return isDarkTheme() ? 'gm-dark' : 'gm-light';
   return isDarkTheme() ? 'vs-dark' : 'vs';
 }
 // 空白字符可视化档位（默认「全部」＝能看见每一个空格）
