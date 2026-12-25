@@ -22,7 +22,7 @@ import {
   BLOCKED_SEGMENTS, READ_ONLY_SEGMENTS, SandboxError, realPath, relPath, resolvePath, walk,
 } from "./sandbox.ts";
 import {
-  SNAP_AFTER_MAX, listUndoItems, redoToken, undoLimit, undoToken,
+  SNAP_AFTER_MAX, listUndoItems, redoToken, registerUndo, undoLimit, undoToken,
 } from "./undoStore.ts";
 import { isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
@@ -813,6 +813,7 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
   const done: string[] = [];
   const skipped: string[] = [];
   const dryRows: string[] = [];
+  const undoOps: Array<{ kind: "restore"; path: string; existed: boolean; data: Buffer }> = [];
   const sorted = [...picked.entries()].sort((x, y) => (x[1].ts || 0) - (y[1].ts || 0));
   for (const [p, info] of sorted) {
     const r = recoverRel(root, p);
@@ -852,7 +853,10 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
     try {
       const parent = dirname(target);
       if (parent) mkdirSync(parent, { recursive: true });
+      const existedBefore = existsSync(target);
+      const beforeBuf = existedBefore ? readFileSync(target) : Buffer.alloc(0);
       writeFileSync(target, data);
+      undoOps.push({ kind: "restore", path: target, existed: existedBefore, data: beforeBuf });
       done.push(r);
     } catch (e) {
       skipped.push(`${r}（写入失败：${(e as Error).message}）`);
@@ -860,6 +864,13 @@ export function recoverFile(root: unknown, args: unknown, caps: unknown = {}): T
   }
   if (dry) {
     return { text: `将恢复 ${dryRows.length} 个文件：\n${dryRows.map((x) => "  " + x).join("\n")}`, undo: null };
+  }
+  if (undoOps.length) {
+    try {
+      registerUndo(sid, undoOps, "recover_file", String(root ?? ""), { _actor: "agent", _tool: "recover_file" });
+    } catch {
+      /* 变更登记旁路失败不影响恢复结果 */
+    }
   }
   const lines: string[] = [];
   if (done.length) {

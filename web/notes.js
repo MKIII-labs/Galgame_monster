@@ -1570,38 +1570,53 @@
       if (!r || !r.ok) throw new Error((r && r.error) || '读取失败');
       WS.verContent = r.content || '';
       if (meta) meta.textContent = '对比：' + verTime(id) + ' → 当前';
-      renderVersionDiff(currentMarkdown(), WS.verContent);
+      const diffRes = await api('/api/notes/version/diff', {
+        path: WS.current, id: id, current: currentMarkdown(),
+      });
+      if (!diffRes || !diffRes.ok) throw new Error((diffRes && diffRes.error) || '对比失败');
+      renderVersionDiff(diffRes.document || null);
       if (restore) restore.disabled = false;
     } catch (e) {
       if (diff) diff.innerHTML = '<div class="hint nt-ver-empty">读取失败：' + escapeHtml(String(e.message || e)) + '</div>';
     }
   }
-  function renderVersionDiff(current, old) {
+  function renderVersionDiff(doc) {
     const box = $0('#nt-ver-diff');
     if (!box) return;
     const differ = window.NoteDiff;
-    if (!differ) {
-      box.innerHTML = '<pre class="nt-ver-plain">' + escapeHtml(old) + '</pre>';
+    if (!differ || !doc) {
+      box.innerHTML = '<div class="hint nt-ver-empty">差异数据不可用</div>';
       return;
     }
-    const result = differ.diffLines(old, current, 1200);
+    const result = differ.rowsFromDoc(doc);
     const rows = result.rows || [];
-    let oldNo = 1;
-    let newNo = 1;
+    const segHtml = (text, segments) => {
+      if (!Array.isArray(segments) || !segments.length) return escapeHtml(text || '');
+      let out = '';
+      segments.forEach((s) => {
+        const t = escapeHtml(s.text || '');
+        if (s.kind === 'del') out += '<span class="seg-del">' + t + '</span>';
+        else if (s.kind === 'add') out += '<span class="seg-add">' + t + '</span>';
+        else out += t;
+      });
+      return out || escapeHtml(text || '');
+    };
     const html = rows.map((row) => {
-      let left = '';
-      let right = '';
-      if (row.type === 'same') { left = String(oldNo); oldNo += 1; right = String(newNo); newNo += 1; }
-      else if (row.type === 'del') { left = String(oldNo); oldNo += 1; }
-      else { right = String(newNo); newNo += 1; }
-      return '<div class="nt-ver-row ' + row.type + '">'
+      if (row.kind === 'gap') {
+        return '<div class="nt-ver-row gap"><span class="nt-ver-ln"></span>'
+          + '<span class="nt-ver-ln"></span><code>' + escapeHtml(row.text || '') + '</code></div>';
+      }
+      const left = row.oldNo != null ? String(row.oldNo) : '';
+      const right = row.newNo != null ? String(row.newNo) : '';
+      const body = segHtml(row.text, row.segments);
+      return '<div class="nt-ver-row ' + row.kind + '">'
         + '<span class="nt-ver-ln">' + left + '</span>'
         + '<span class="nt-ver-ln">' + right + '</span>'
-        + '<code>' + (row.text ? escapeHtml(row.text) : '&nbsp;') + '</code></div>';
+        + '<code>' + (body || '&nbsp;') + '</code></div>';
     }).join('');
+    const warns = (doc.warnings || []).map((w) => '<p class="hint">' + escapeHtml(String(w)) + '</p>').join('');
     box.innerHTML = '<div class="nt-ver-legend"><span class="add">新增</span>'
-      + '<span class="del">删除</span></div>' + html
-      + (result.truncated ? '<p class="hint">文件较大，对比已简化为逐行配对。</p>' : '');
+      + '<span class="del">删除</span></div>' + html + warns;
   }
   async function restoreVersion() {
     if (!WS.current || !WS.verSel || WS.verContent == null) return;

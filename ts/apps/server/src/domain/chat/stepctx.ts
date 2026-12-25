@@ -1,7 +1,6 @@
 /** 步骤上下文里的「等用户拍板」判定。 */
 import { arrOf, isDict } from "@gm/shared/util";
 const DECISION_ASK_RE = /要不要|是否需要|是否|需要我|要我|你想|你希望|你倾向|选哪|哪个|哪种|哪一套|可以吗|行吗|确认一下/;
-const DECISION_CONTINUE_HINT = ["继续", "下一步", "接着"];
 const DECISION_SECTION_RE =
   /需要你(?:决定|确认|拍板|选择)|等你(?:确认|决定|拍板|选择)|请你(?:决定|确认|拍板|选择)|你来(?:决定|定|选|拍板)|由你(?:决定|定|选)|按你的来|选一个|三选一|二选一/;
 const HANDOFF_RE = /你直接说|按你的来|你来定|你拍板|等你(?:确认|决定|拍板)/;
@@ -13,7 +12,6 @@ function pendingDecision(text: unknown, width = 160): boolean {
   if (!lines.length) return false;
   const tail = lines[lines.length - 1];
   if (tail.length <= width && /[?？]\s*$/.test(tail)) {
-    if (DECISION_CONTINUE_HINT.some((k) => tail.includes(k))) return false;
     if (DECISION_ASK_RE.test(tail)) return true;
     if (tail.includes("还是") && /选|哪个|用|方案|版本/.test(tail)) return true;
   }
@@ -24,7 +22,6 @@ function pendingDecision(text: unknown, width = 160): boolean {
   const hasChoices = DECISION_CHOICE_RE.test(block);
   return hasQuestion || hasChoices;
 }
-const CONTINUE_ASK = ["要不要我继续", "要不要继续", "需要我继续", "是否要我继续", "我可以继续", "要继续", "是否继续", "需要继续", "要我继续", "继续吗", "接着做吗", ];
 const COMPLETE_WORDS = ["已完成", "全部完成", "任务完成", "已经完成", "改完了", "都改好了", "全部改好", "已经改好", "搞定", "完成了", ];
 const DEV_GOAL = ["实现", "开发", "重构", "迁移", "改造", "新增", "修复", "做一个", "搞一个", "写一个", "完成整个", "补齐", "加上", "接入", ];
 const PROMISE_WORK = ["先读", "先看", "先改", "先查", "先确认", "先补", "先加", "先跑", "现在去", "现在把", "现在开始", "现在改", "现在加", "现在读", "现在补",
@@ -33,10 +30,6 @@ const ACTION_RE = /(?:现在|接下来|下一步|然后|接着|下面|随后).{0
 const FUTURE_ACTION_RE = /(?:我会|我将|我这就|马上|随后)(?:先|再|把|去|开始)?.{0,12}(?:插入|写入|修改|改掉|加上|加入|补上|补进|删掉|重写|替换|运行|验证|读取|查看)/;
 const BLOCKED_RE = /无法(?:继续|完成|写出|进行)|没法(?:继续|完成)|不能继续|做不下去|(?:拿不到|没有拿到|无法获取|获取不到)(?:题面|题干|文件|内容|图片|数据|素材|参数)?|缺少(?:题面|题干|材料|信息|参数|文件|数据|输入)|需要你(?:提供|补充|确认|发|给)|等你(?:提供|补充|发|给|确认)/;
 const SELF_CONTINUE = ["我会继续", "我继续", "我先继续", "先继续做", "我自己继续", "我会先", "我先把", "接下来我"];
-function tailAsks(text: string, width = 80): boolean {
-  const t = text.trim();
-  return CONTINUE_ASK.some((k) => t.slice(-width).includes(k));
-}
 function claimsComplete(text: string): boolean {
   const t = text.trim();
   return COMPLETE_WORDS.some((k) => t.slice(-160).includes(k));
@@ -85,8 +78,8 @@ export function memoryOrganizeHint(rounds: number, nodes: number, edges: number,
     + "整理完再继续当前任务。";
 }
 /**
- * 判断「模型想收尾，但任务其实没做完」。：
- * 结尾征询继续、计划还有未完成步骤、说而不做、多步任务还没计划。
+ * 判断「模型想收尾，但任务其实没做完」（仅 Agent 模式）：
+ * 计划还有未完成步骤、说而不做、多步任务还没计划。
  */
 export function autoContinueReason(plan: unknown, visible: unknown, toolCount: number, wrote: boolean, goal: unknown,
   first = false, agentMode = false,): AutoContinueReason | null {
@@ -94,13 +87,6 @@ export function autoContinueReason(plan: unknown, visible: unknown, toolCount: n
   const todo = pendingSteps(plan);
   if (claimsBlocked(text)) return null;
   if (pendingDecision(text)) return null;
-  if (tailAsks(text)) {
-    return {
-      why: "结尾在征询用户", msg: "上一轮的结尾在征询用户，但任务还没结束。能自己判断的直接做，不要问「要不要」；"
-        + "只有确实需要用户拍板（不可逆操作、涉及偏好）时才用 ask_user。"
-        + "如果已经完成，明确说「已完成」并给出结论。",
-    };
-  }
   if (claimsComplete(text) && text.length >= 300 && !tailPromisesWork(text)) return null;
   if (text.length >= 300 && !tailPromisesWork(text) && !todo.length) return null;
   if (agentMode && todo.length) {

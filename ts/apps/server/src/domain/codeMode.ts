@@ -23,7 +23,7 @@ import { WRITE_TOOLS } from "./agentDefs.ts";
 import { agentToolSchemas } from "./agent/schemas.ts";
 import { registerUndo } from "./agent/undoStore.ts";
 import type { UndoOp } from "./agent/undoStore.ts";
-import { runReadTool } from "./agent/runTool.ts";
+import { runReadToolAsync } from "./agent/runTool.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
 import { runCommand } from "./agent/exec.ts";
 type Dict = Record<string, unknown>;
@@ -609,7 +609,7 @@ async function defaultRunTool(sandbox: string, tool: string, args: Dict,): Promi
     const res = runWriteTool(sandbox, tool, args);
     if (res) return { text: res.text, undo: res.undo, isWrite: true };
   }
-  return { text: runReadTool(sandbox, tool, args), isWrite: false };
+  return { text: await runReadToolAsync(sandbox, tool, args), isWrite: false };
 }
 // ============================================================
 // 主流程
@@ -702,7 +702,9 @@ export async function run(sandbox: unknown, codeIn: unknown, options: CodeOption
       // 脚本内写入也要登记撤销：否则 Code Mode 打开写权限后无法回退
       if (isWrite && undo && caps.sid) {
         try {
-          registerUndo(caps.sid, Array.isArray(undo) ? (undo as UndoOp[]) : null, tool, root);
+          registerUndo(caps.sid, Array.isArray(undo) ? (undo as UndoOp[]) : null, tool, root, {
+            _actor: "script", _tool: tool,
+          });
         } catch {
           /* ignore */
         }

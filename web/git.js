@@ -314,7 +314,8 @@ async function gitOpenCommit(rev) {
     return toast('读取提交失败：' + e.message);
   }
   if (!r || !r.ok) return toast((r && r.error) || '读取提交失败');
-  ideGitOpenPatch((r.short || rev) + ' · ' + (r.subject || ''), r.patch || '',
+  const files = Array.isArray(r.files) && r.files.length ? r.files : null;
+  ideGitOpenPatch((r.short || rev) + ' · ' + (r.subject || ''), files || (r.patch || ''),
     '+' + (r.adds || 0) + '  −' + (r.dels || 0));
 }
 async function gitSetStaged(path, on) {

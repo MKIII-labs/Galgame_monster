@@ -452,8 +452,8 @@ python -m venv .venv
 | 子代理与 MCP | 子代理角色可声明 `mcpServers`：声明了才下发并允许执行对应 `mcp__<server>__*` 工具；未声明时硬调会被拒绝 |
 | 工具按需解锁 | 低频工具组默认不下发；按本轮意图挂载，模型也可用 `tool_search` 解锁（当前请求内有效） |
 | Shell 自由度 | `standard`（默认，允许 `\|` 与沙箱内重定向，每段仍过白名单）/ `strict`（禁用管道与重定向）/ `trusted`（额外允许 `;` `&&` `\|\|`） |
-| 变更审阅 | 统一 ReviewCenter / DiffViewer：AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一视图；变更卡显示文件名、完整路径、增删行数；接受 / 拒绝（`Ctrl+Backspace` / `Ctrl+Enter`）、全部接受 / 全部拒绝（`Ctrl+Shift+Backspace` / `Ctrl+Shift+Enter`，全部拒绝需确认）、逐段接受 / 拒绝与 `F7` / `Shift+F7` 导航、AI 摘要折叠（`Ctrl+Alt+S`）、批注锚点；过期快照提供重试 / 查看文件 / 保留并移出；撤销后同步重载未保存以外的已打开文件 |
-| 撤回 | 每次写操作生成工具卡片，点「撤回」恢复快照；默认保留最近 60 条往期写入（`agent_max_undo`，0 = 不限）；快照落盘到 `data/undo/`（超过 4MB 的单文件转存 `blobs` 内容寻址；单会话内联条目总量超过 8MB 后不再继续落盘），重启后仍可撤销与审阅 |
+| 变更审阅 | 统一 ReviewCenter / DiffViewer：AI 改动、逐段审阅、Git 只读 diff、Git 范围 AI 审查共用同一视图；标准文本使用 Monaco DiffEditor（original/modified 双 model，支持并排 / 单栏 / 自动布局、词级高亮、语法高亮、只读、滚动同步），超 1MB / 2 万行降级为变更块视图，超 5MB / 4 万行或二进制显示统计摘要 / 二进制提示；Git 只读 diff 与提交 patch 统一走 DiffDocument / PatchViewer（按文件语法高亮、行号可开关、rename / 二进制 / 大文件有摘要）；工具栏可切换布局、忽略空白、展开上下文（+10 行），偏好随审阅队列持久化；逐段接受 / 拒绝与文件级接受 / 拒绝由服务端 ReviewService 持久化（hunk 处置、版本与磁盘乐观锁、幂等重放），刷新 / 重启后仍然生效；AI 摘要按文件分块（每块约 12k 字符、最多 8 块）、结果缓存并带 `<untrusted_data>` 不可信边界，密钥 / 二进制 / 超大跳过并回报 skipped；变更卡显示文件名、完整路径、增删行数；接受 / 拒绝（`Ctrl+Backspace` / `Ctrl+Enter`）、全部接受 / 全部拒绝（`Ctrl+Shift+Backspace` / `Ctrl+Shift+Enter`，全部拒绝需确认）、逐段导航 `F7` / `Shift+F7`、AI 摘要折叠（`Ctrl+Alt+S`）、批注锚点；过期快照提供重试 / 查看文件 / 保留并移出（`ack-expired` 明确移出，不算接受）；撤销后同步重载未保存以外的已打开文件 |
+| 撤回 | 每次写操作生成工具卡片，点「撤回」恢复快照；默认保留最近 60 条往期写入（`agent_max_undo`，0 = 不限）；旧快照仍在 `data/undo/`（超过 4MB 的单文件转存 `blobs` 内容寻址；单会话内联条目总量超过 8MB 后不再继续落盘），同时双写到主 SQLite 的变更账本（`changesets/changefiles`）与内容寻址快照 `data/changes/blobs/`，重启后仍可撤销与审阅；关闭 `GM_CHANGE_STORE_V2=0` 可退回仅旧 undo 模式 |
 | 中途提问 | 需要决策时弹提问卡：可多问、可翻页、可留空；输入框与主聊天一致（附件 / 粘贴 / 语音）；选项支持说明与「推荐」标记，题面支持 Markdown |
 | 完成声明 | 模型调用 `finish` 声明完成：面向用户的摘要 + 可选的内部操作明细；完成卡显示耗时与工具次数，明细默认折叠 |
 | 失败收尾 | 余额不足 / 密钥无效 / 请求被拒绝等致命错误立即结束本轮并给出原因与「重试」入口；配置了备用服务商时先自动切换，不再把同一轮反复重放 |
@@ -470,7 +470,7 @@ VS Code 风格：活动栏、文件树、多标签编辑器、左右分屏、状
 | 搜索与替换 | 搜索范围可选沙箱 / 当前文件；支持 include / exclude 文件筛选、正则、区分大小写、语义搜索；沙箱搜索按 SSE 显示进度与命中数并可取消；替换前 dry-run 列出影响文件与未保存冲突，确认后沙箱替换登记为一次可撤销事务（toast 动作或「撤销上次替换」按钮），当前文件替换走编辑器单步撤销；跳转结果不丢搜索上下文 |
 | 文件树与键盘 | 按目录懒加载并随 watcher 增量刷新；改名 / 新建 / 删除 / 拖拽移动 / 剪贴板 / Shift 多选；`↑↓←→ Home End Enter Space F2 Delete` 与菜单键（或 `Shift+F10`）全键盘可达；读目录失败给「重试」、空沙箱给「新建文件」；Git 状态装饰与 `role=tree/treeitem` |
 | 布局 | 文件管理区可收起（`Ctrl+B`），也可拖拽调宽（双击恢复 245px）；`Ctrl+\` 拆分或合并编辑组，最多 1–4 个编辑组（左右 / 上下拆分、预设布局、最大化、锁定），每组独立标签 / 光标 / 滚动位置；标签拖到另一编辑区四边会显示落点预览并拆分（`Ctrl` 复制，`Esc` 取消），拖到标签或标签栏空白处可移动 / Ctrl 复制；`Ctrl+1..4` 聚焦第 N 组（`Alt+1..4` 替代）、`Ctrl+K V` 侧边预览、`Ctrl+K Ctrl+S` 快捷键设置；标签可固定置左（独立 Pinned tabs，随快照保存）并右键「关闭已保存」；关闭标签后可重开并有前进 / 后退历史；窄屏（<860px）自动合并分屏；右侧聊天栏可拖拽调宽（双击恢复 518px） |
-| 工作区恢复 | 侧栏折叠 / 宽度 / 当前视图、工作区折叠与已展开目录、底部面板开关 / 页签 / 高度 / 最大化、分屏布局 / 比例 / 各组标签与固定标签、最近文件、Markdown / 浏览器预览状态、导航与关闭栈、审阅队列与未保存草稿统一存入版本化快照 `gm.ide.workspace`（v1）；编辑停顿约 0.7s 自动备份脏文件草稿，保存 / 关闭时清理；再次进入 IDE 校验草稿文件是否存在 / 被外部修改，在非模态恢复条中提供「恢复草稿（只放回编辑器，不自动写盘）/ 另存副本 `.recovered` / 丢弃」，崩溃或异常退出时提示「恢复上次工作区 / 使用默认布局」并先挂起自动恢复；首次加载无损迁移旧 localStorage 键与旧 config，快照损坏自动回退默认布局并备份原始内容；恢复时对标签去重并保持固定区在前；恢复标签 / 分屏约 0.3s（fixture 实测，目标 ≤1s） |
+| 工作区恢复 | 侧栏折叠 / 宽度 / 当前视图、工作区折叠与已展开目录、底部面板开关 / 页签 / 高度 / 最大化、分屏布局 / 比例 / 各组标签与固定标签、最近文件、Markdown / 浏览器预览状态、导航与关闭栈与未保存草稿统一存入版本化快照 `gm.ide.workspace`（v1）；审阅队列 / 已处理 token / 差异视图偏好（布局、忽略空白、上下文）另存 `gm.ide.review.v2`（首次自动从 workspace v1 迁移，v1 快照仍写入以便回滚）；编辑停顿约 0.7s 自动备份脏文件草稿，保存 / 关闭时清理；再次进入 IDE 校验草稿文件是否存在 / 被外部修改，在非模态恢复条中提供「恢复草稿（只放回编辑器、不自动写盘）/ 另存副本 `.recovered` / 丢弃」，崩溃或异常退出时提示「恢复上次工作区 / 使用默认布局」并先挂起自动恢复；首次加载无损迁移旧 localStorage 键与旧 config，快照损坏自动回退默认布局并备份原始内容；恢复时对标签去重并保持固定区在前；恢复标签 / 分屏约 0.3s（fixture 实测，目标 ≤1s） |
 | 主题 | 跟随界面主题（浅色 / 深色 / 高对比暗 / 暗夜紫 / 深林绿 / 护眼纸白），IDE 与编辑器语法色一起跟随 |
 | 空白字符 | 关闭 / 仅选区内 / 仅行尾 / 词之间 / 全部 |
 | 侧边栏 | 资源管理器 / 沙箱内搜索 / 源代码管理 / 运行和调试 / 批注 / 开发工具 |
@@ -761,8 +761,8 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `microcompact_enabled` | `true` | 对单条过大的工具结果做轻量摘要 |
 | `session_memory_enabled` | `true` | 回合结束后合并会话工作记忆 |
 | `token_profile` | `balanced` | 省费模式；`quality` 与旧行为逐字节一致 |
-| `agent_auto_continue` | `-1` | 自动续跑（不依赖 Agent）：`0` 关闭，其余开启；非 Agent 模式最多 2 次，只处理「结尾征询继续」；Agent 模式次数由 `agent_auto_continue_max` 控制 |
-| `agent_auto_continue_max` | `3` | Agent 模式自动续跑上限（避免无限续跑把一轮拖成几十分钟） |
+| `agent_auto_continue` | `-1` | 自动续跑（仅 Agent 模式生效）：`0` 关闭，其余开启；默认无上限 |
+| `agent_auto_continue_max` | `0` | Agent 模式自动续跑上限：`0` 或未配置 = 无上限（默认），正数 = 最多自动续跑次数；模型用过工具却没调 `finish` 声明完成时会持续拉回，可用停止按钮中止 |
 
 **压缩口径**：发给模型的可用预算 = `min(窗口 × compress_ratio, 窗口 − 输出上限 − 余量)`；工作集预算只影响历史原文，当前回合永远保留原文，模型仍可按需 `read_file` / `read_tool_result` 取回细节。
 
@@ -789,7 +789,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | `agent_research_min_searches` | `2` | 研究闸门要求的最少检索次数；`0` = 关闭下限 |
 | `agent_research_fetch_count` | `6` | 研究闸门任务一次抓几页正文；`0` = 用 `search_fetch_count` |
 | `agent_net_audit` | `true` | `run_command` 结束后附外联审计（Windows，PowerShell 轮询） |
-| `agent_os_sandbox` | `true` | Windows 上命令先进 AppContainer；容器 / 授权不可用时提示一次并回落普通执行，不假装隔离成功 |
+| `agent_os_sandbox` | `true` | Windows 上命令先进 AppContainer；容器 / 授权不可用时静默回落普通执行（不弹提示，可在命令结果/日志中核对） |
 | `agent_cap_tools` | `auto` | 按本轮消息在请求尾部补一句「本轮相关能力」提示；`always` = 不提示 |
 | `git_verify_before_commit` | `auto` | `git_commit` / `split_commit` 前用符号图找相关测试并只跑它们（Python 走 pytest、JS/TS 走 bun test）；`off` = 关闭 |
 
@@ -900,8 +900,12 @@ AI 矫正（`speech_polish_mode = off | light | standard`）：
 - 场景开关：`approval_scene_delete` / `approval_scene_mcp` / `approval_scene_danger_cmd`，默认全开。
 - 每次审批结论（local / user / guardian / reviewer）会写进工具日志，方便回溯；不会进入模型上下文。
 - 每次写入前登记快照；工具卡与变更审阅面板都能撤回。快照会落盘到 `data/undo/`，重启后仍可审阅 / 撤销；超过 4MB 的单文件转存 `blobs` 内容寻址，单会话内联条目总量超过 8MB 后不再继续落盘（本次运行内仍可撤销）。
+- 写入统一走 WriteService：覆盖 Agent 写工具（`write_file` / `edit_file` / `multi_edit` / `apply_patch` / `move_file` / `copy_file` / `delete_file` / `make_dir` / `notebook_edit` / `lsp_rename` / `doc_create` / `download_file` / 媒体生成 / `recover_file`）、IDE 文件操作（`save` / `new` / `rename` / `delete` / `move` / `copy` / `format` / `replace` / `lsp rename`）与 worktree 回写（整批一个 ChangeSet）。文本写入保持原编码（UTF-8 / UTF-8-BOM / GB18030）与原行尾（LF / CRLF / CR），二进制拒绝文本编辑，落盘用同目录临时文件 + rename；`base_mtime` / `expected_sha` 不匹配时返回冲突、不覆盖。
+- 变更审阅边界：上述受支持写路径都会登记 ChangeSet（`/api/changes` 可查，含 `actor` / `tool` / `turn` 与 `add` / `modify` / `delete` / `rename` / `mkdir` / `rmdir` 文件操作）；`run_command`、持久 shell、外部编辑器与 Git 操作产生的改动不进入 ChangeSet / 审阅队列，改由 Git 面板或文件监听呈现。
+- Git / 笔记 / 内联草稿 diff：Git 只读 diff、提交 patch 与 Git 范围 AI 审查都先转成统一 DiffDocument（`--name-status -z` 路径解析支持空格 / 中文 / 引号 / 重命名；删除 / 二进制 / 大文件有摘要；提交 patch 用 PatchViewer 按文件语法高亮 + 行号开关）；笔记版本对比与编辑器内联 AI 草稿统一消费 DiffService 的 hunk + 词级 segments，不再手写 LCS / 1200 行退化。跨会话历史只保留 ChangeStore（旧影子 git 快照模块已删除）。
+- 回滚开关：`GM_WRITE_SERVICE_V2=0` 关闭新 IDE 写路径的 ChangeSet 登记并回退旧实现；旧 `undoStore` 仍作为撤销 / 重做执行栈与旧 API 兼容读取层保留。
 - 工作台任务的写操作步骤默认停在「待确认」。
-- `run_command` 执行一次性命令：`standard` 模式允许管道与沙箱内重定向（每段过白名单），`strict` 禁止管道 / 重定向，`trusted` 才允许 `;` 串联；需要交互式终端 / 常驻 dev server 时用 `shell`（持久 PowerShell 子进程，不走 AppContainer）。命令有默认超时（`agent_cmd_timeout`，默认 60 秒）。Windows 上默认把 `run_command` 关进 AppContainer（`agent_os_sandbox`），不可用时明确提示已退回普通执行。
+- `run_command` 执行一次性命令：`standard` 模式允许管道与沙箱内重定向（每段过白名单），`strict` 禁止管道 / 重定向，`trusted` 才允许 `;` 串联；需要交互式终端 / 常驻 dev server 时用 `shell`（持久 PowerShell 子进程，不走 AppContainer）。命令有默认超时（`agent_cmd_timeout`，默认 60 秒）。Windows 上默认把 `run_command` 关进 AppContainer（`agent_os_sandbox`），不可用时静默回落普通执行（不再弹提示）。
 - Computer Use 的 `computer_open` 与 `computer_tabs(action=new)` 都经过站点策略和审批；内置浏览器只接受 `http/https/about:blank`（拦截 `file:`/`javascript:`/`data:`）；Electron 内置浏览器分区权限默认拒绝敏感能力（仅全屏），主窗口权限请求校验来源。
 
 ### 插件与外部内容
@@ -965,7 +969,8 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 
 **能力边界**
 
-- 变更快照落盘在 `data/undo/`（默认最近 60 条；超过 4MB 的单文件转存 `blobs`，单会话内联总量超过 8MB 后不再继续落盘）；超过保留上限或未落盘的旧改动重启后无法再撤销。
+- 变更快照同时保存在旧 `data/undo/`（默认最近 60 条；超过 4MB 的单文件转存 `blobs`，单会话内联总量超过 8MB 后不再继续落盘）与变更账本（`assistant.db` 元数据 + `data/changes/blobs/` 内容寻址快照）；超过保留上限、旧数据未落盘或备份恢复缺少 blob 的改动无法再撤销 / 审阅（读接口会明确报快照缺失，不会用空内容代替）。
+- 差异视图对超过 1MB / 2 万行降级为变更块，超过 5MB / 4 万行只给统计摘要，二进制只给提示；大文件 / 二进制不做逐行高亮与词级对比。审阅条目若因外部删除 / 还原导致当前磁盘与改动前一致（如临时脚本写完又被 `run_command` 删除），会显示「没有可显示的差异」占位与原因，并提供「查看文件 / 保留并移出」，不再渲染空白 DiffEditor。AI 摘要按块发送（每块约 12k 字符、最多 8 块），超出会截断并标记 `truncated`；密钥 / 二进制 / 超大文件跳过并在结果中回报 `skipped`。审阅 hunk 处置按内容指纹匹配，expand 上下文后段边界变化时旧处置可能不再对应（重新接受即可）。
 - 任务写操作没有「全部自动执行」开关，这是有意的安全取舍。
 - 工作台重复任务支持每天 / 每 N 周指定星期 / 每月与截止日期，但不支持 YEARLY 等复杂 RRULE；子任务只有一层父子关系，前置依赖会做存在性与环检测，但只做「未完成则不能开始」的检查。
 - 日程的「提前提醒」（`remind_before`）已支持到点轮询：到点发应用内通知并写入会话；程序关闭期间不会补发。
@@ -1002,7 +1007,7 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 - **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
 - **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 539 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 153 文件 / 约 9.0 万行。（规模为 2026-12-24 快照，代码仍在演进，数值会变）
 - **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `chat.js` 约 8.9k、`notes.js` 约 3.7k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 926 pass / 0 fail（138 个文件）；集成冒烟 33/33，全量 89 个脚本发布前重跑；`check_web_syntax` 145 文件；Python `compileall` 通过、`pytest` 4 项通过。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 1014 pass / 0 fail（147 个文件）；集成冒烟 38/38，全量集成 91/91 通过；`check_web_syntax` 148 文件；`check_ide_ux` 74/74；隔离真浏览器 parity 126/126（跳过 1）；`node scripts/diff_perf_probe.mjs --out data/eval/diff-perf/latest.json` 后 `node scripts/check_ide_ci.mjs --require-parity --require-perf` 30/30（含性能预算，发布前强制）；Python `compileall` 通过、`pytest` 4 项通过。IDE 本地代码预算校准为 18,471 行（PatchViewer / rowsFromDoc / 内联词级 / 样式 / 无差异占位）。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 - **架构债（下一阶段）**：同一能力存在多条实现路径（例如工具分发 / 审批 / 命令执行在 `agent`、`explore`、`qualityGate`、`workflow` 各有分支，工具元数据散在 schema / prompt / toolMeta / legacy-static 多处），后续需要收敛到单一 ToolDispatch / Runner 层；Thread 账本目前为旁路写入，主上下文仍由 `session.messages` 组装，P0-2 后续把模型调用、决策阶梯与工具执行继续抽成纯 Step 处理器。
 
@@ -1178,6 +1183,9 @@ bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 | `GM_ROOT` | 覆盖项目根目录（TS 路径推导） |
 | `GM_PORT` / `GM_TOKEN` | 单独启动 TS 服务时的端口与 token |
 | `GM_GATEWAY_PORT` / `GM_TS_PORT` / `GM_TS_TOKEN` | 单独调试网关时的上游配置 |
+| `GM_CHANGE_STORE_V2=0` | 回滚开关：关闭变更账本双写与旧 undo 导入（旧 `data/undo` 为唯一源） |
+| `GM_DIFF_VIEWER_V2=0` / `GM_REVIEW_STORE_V2=0` | 回滚开关：分别关闭前端 Monaco DiffEditor（含 Git diff 的 DiffDocument 路径，前端自动回退旧 diff 合成视图）/ 服务端审阅接口 + ReviewStore v2（前端自动回退旧 `/api/agent/*` 接口） |
+| `GM_AI_REVIEW_V2=0` | 回滚开关：AI 审阅回退为一次性 60k 字符直塞（关闭分块 / 结果缓存 / `<untrusted_data>` 边界） |
 
 ---
 
@@ -1220,7 +1228,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 确认手机与电脑在同一 Wi-Fi、设置里已开启手机访问；Windows 默认拦 ping，不要用 ping 判断，直接用手机浏览器打开状态里给出的 https 地址。首次需要安装根证书并扫码配对；连不上时先点「添加防火墙规则」。
 
 **Q：AI 改了文件，去哪里看它到底改了什么**
-看助手回复下方的变更卡：文件名、完整路径、增删行数；点「查看变更」打开统一审阅中心（AI 改动 / Git diff / Git AI 审查同一界面）。当前改动接受 / 拒绝：`Ctrl+Enter` / `Ctrl+Backspace`；全部接受 / 全部拒绝：`Ctrl+Shift+Enter` / `Ctrl+Shift+Backspace`（全部拒绝会先确认）；逐段可用 `F7` / `Shift+F7` 跳转；AI 摘要 `Ctrl+Alt+S` 折叠。快照落盘在 `data/undo/`，重启后仍可查看；超出保留上限的旧改动会显示「快照已过期」，可选重试 / 查看文件 / 保留并移出。
+看助手回复下方的变更卡：文件名、完整路径、增删行数；点「查看变更」打开统一审阅中心（AI 改动 / Git diff / Git AI 审查同一界面）。标准文本使用并排 / 单栏 / 自动 Monaco DiffEditor 对比，顶部工具条可切换布局、忽略空白差异、展开更多上下文；逐段「接受 / 拒绝」与文件级「接受 / 拒绝」会记录到服务端，刷新或重启后仍保持。当前改动接受 / 拒绝：`Ctrl+Enter` / `Ctrl+Backspace`；全部接受 / 全部拒绝：`Ctrl+Shift+Enter` / `Ctrl+Shift+Backspace`（全部拒绝会先确认）；逐段可用 `F7` / `Shift+F7` 跳转；AI 摘要 `Ctrl+Alt+S` 折叠。快照落盘在 `data/undo/` 与 `data/changes/blobs/`，重启后仍可查看；超出保留上限的旧改动会显示「快照已过期」，可选重试 / 查看文件 / 保留并移出（保留移出只移出队列，不当作接受）。大文件只显示变更块或统计摘要，二进制显示提示，可点「在 IDE 查看」直接打开文件。
 
 **Q：上传 PDF 提示解析失败 / 读不到内容**
 不需要额外依赖：PDF 用内置 `unpdf` 解析文本层。扫描件 / 纯图片 PDF 作为**对话附件**（含「重新解析」与提问卡附件）时会自动逐页 OCR（最多 60 页）；聊天里也可以让 AI 用 `doc.read` 按 `pages`（如 `289-292`）识别指定页，单次最多 20 页。阅读器打开扫描件后可在「更多 ⋯ → 识别扫描页」触发逐页 OCR，再进入翻译 / 批注流程。
@@ -1676,7 +1684,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 **笔记编辑增强**
 
 - 本机草稿：输入后自动落到 localStorage，保存失败或进程中断后可恢复 / 丢弃；恢复网络后自动补存。
-- 版本历史：覆盖前自动快照（每分钟最多一份，保留 40 份），支持手动保存版本、逐行差异对比与恢复。
+- 版本历史：覆盖前自动快照（每分钟最多一份，保留 40 份），支持手动保存版本、逐行差异对比与恢复；对比由服务端统一 DiffDocument 产出（不手写 LCS，大文件不再退化为逐行配对），变更行带词级高亮。
 - 多标签编辑：保存带内容版本号，别处改过时提示「重新载入 / 覆盖保存」，并通过 BroadcastChannel 通知同机其它标签。
 - 性能与输入：块编辑不再每个按键重写隐藏的 Monaco；输入通知、预览与字数更新合并防抖；修复长笔记卡顿、光标跳动与粘贴格式丢失。
 

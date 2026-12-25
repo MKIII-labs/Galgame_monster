@@ -141,11 +141,11 @@ function whole(a: string[], b: string[]): DiffResult {
   };
 }
 /** 预算耗尽时的退化 diff：保留公共前后缀，中间整块按替换展示。 */
-function coarse(a: string[], b: string[], ctx: number, statOnly: boolean): DiffResult {
+function coarse(a: string[], b: string[], ak: string[], bk: string[], ctx: number, statOnly: boolean): DiffResult {
   let pre = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre += 1;
+  while (pre < a.length && pre < b.length && ak[pre] === bk[pre]) pre += 1;
   let suf = 0;
-  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf += 1;
+  while (suf < a.length - pre && suf < b.length - pre && ak[a.length - 1 - suf] === bk[b.length - 1 - suf]) suf += 1;
   const aMidEnd = a.length - suf;
   const bMidEnd = b.length - suf;
   const adds = bMidEnd - pre;
@@ -175,12 +175,28 @@ function coarse(a: string[], b: string[], ctx: number, statOnly: boolean): DiffR
     }], adds, dels, old_total: a.length, new_total: b.length, gap_after: a.length - i2,
   };
 }
+export interface DiffBuildOptions {
+  /** 忽略行内空白差异（比较时归一化，展示行仍用原文）。 */
+  ignoreWhitespace?: boolean;
+  /** 自定义比较键（默认原行）；用于未来更多规范化选项。 */
+  normalize?: (line: string) => string;
+  /** 覆盖默认 MAX_LINES（仅 DiffService 分级用）。 */
+  maxLines?: number;
+}
+function normalizeLine(s: string): string {
+  return s.replace(/[ \t]+/g, " ").trim();
+}
 /** 返回 {hunks, adds, dels, old_total, new_total, gap_after}。 */
-export function build(oldText: string, newText: string, context: unknown = 3, statOnly = false,): DiffResult {
+export function build(oldText: string, newText: string, context: unknown = 3, statOnly = false,
+  options?: DiffBuildOptions,): DiffResult {
   const a = linesOf(oldText);
   const b = linesOf(newText);
   const ctx = Math.max(0, intOr(context, 3));
-  if (a.length + b.length > MAX_LINES) {
+  const maxLines = Math.max(1, intOr(options?.maxLines, MAX_LINES));
+  const norm = options?.normalize ?? (options?.ignoreWhitespace ? normalizeLine : null);
+  const ak = norm ? a.map(norm) : a;
+  const bk = norm ? b.map(norm) : b;
+  if (a.length + b.length > maxLines) {
     if (statOnly) {
       return {
         hunks: [], adds: b.length, dels: a.length, old_total: a.length, new_total: b.length, gap_after: 0,
@@ -190,11 +206,11 @@ export function build(oldText: string, newText: string, context: unknown = 3, st
   }
   let ops: Op[];
   try {
-    const sm = new SequenceMatcher(a, b);
+    const sm = new SequenceMatcher(ak, bk);
     ops = sm.getOpcodes().filter((op) => op[0] !== "equal") as Op[];
   } catch (err) {
     if (!(err instanceof DiffBudgetExceeded)) throw err;
-    return coarse(a, b, ctx, statOnly);
+    return coarse(a, b, ak, bk, ctx, statOnly);
   }
   let adds = 0;
   let dels = 0;

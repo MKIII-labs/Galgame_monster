@@ -69,6 +69,15 @@ interface NativeSlot {
   arguments: string;
 }
 const EARLY_READY_MAX = 200_000;
+/** 子代理流式看门狗：优先用配置值，未配置 / 非法时回退 300s（避免卡死时无限等）。 */
+export function subagentStreamTimeouts(): { idleTimeout: number; stallTimeout: number } {
+  const cfg = loadConfig();
+  const pick = (key: string): number => {
+    const raw = Number(cfg[key] || 0);
+    return Number.isFinite(raw) && raw > 0 ? raw : 300;
+  };
+  return { idleTimeout: pick("chat_stream_idle_timeout"), stallTimeout: pick("chat_stream_stall_timeout") };
+}
 function nowSec(): number {
   return performance.now() / 1000;
 }

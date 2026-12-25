@@ -3,6 +3,7 @@ import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import * as notes from "../domain/notes.ts";
 import { searchKnowledge } from "../domain/knowledgeSearch.ts";
+import { buildTextDocument } from "../domain/changes/diffService.ts";
 function notesState() {
   return { ok: true, tree: notes.listTree(), graph: notes.graph() };
 }
@@ -50,6 +51,28 @@ route("/api/notes/version")(async (h) => {
     return jsonResponse({ ok: false, error: "版本不存在" }, 404, h.req);
   }
   return jsonResponse({ ok: true, id: body["id"], content }, 200, h.req);
+});
+/** 版本对比：旧版本 → 当前（可带编辑器里的未保存内容），统一产出 DiffDocument。 */
+route("/api/notes/version/diff")(async (h) => {
+  const body = await h.body();
+  const oldText = notes.readVersion(body["path"], body["id"]);
+  if (oldText == null) {
+    return jsonResponse({ ok: false, error: "版本不存在" }, 404, h.req);
+  }
+  const current = body["current"] != null ? String(body["current"]) : (notes.readNote(body["path"]) ?? "");
+  const MAX_BYTES = 2 * 1024 * 1024;
+  if (Buffer.byteLength(oldText, "utf8") > MAX_BYTES || Buffer.byteLength(current, "utf8") > MAX_BYTES) {
+    return jsonResponse({ ok: false, error: "笔记过大，暂不支持版本对比" }, 413, h.req);
+  }
+  const path = String(body["path"] ?? "");
+  try {
+    const document = buildTextDocument({
+      oldText, newText: current, path, options: { context: 3 },
+    });
+    return jsonResponse({ ok: true, id: body["id"], path, document }, 200, h.req);
+  } catch (e) {
+    return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
+  }
 });
 route("/api/notes/version/create")(async (h) => {
   const body = await h.body();

@@ -32,7 +32,7 @@ import {
   FORMAT_TOOLS, GIT_READ_TOOLS, GIT_WRITE_TOOLS, PREFETCH_READ_TOOLS, READ_BEFORE_WRITE,
   REVIEW_READ_TOOLS, RUN_TOOLS, SELF_CHECK_TOOLS, SHELL_TOOLS, WRITE_TOOLS,
 } from "../domain/agent/toolMeta.ts";
-import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadTool, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
+import { finalizeToolText, isMcpTool, runComputerTool, runMcpTool, runReadToolAsync, runScriptTool, runWorkflowScriptTool, toolResultOk } from "../domain/agent/runTool.ts";
 import { noteFullRead, repeatReadStub, searchCodeAsync } from "../domain/agent/files.ts";
 import * as searchLedger from "../domain/agent/searchLedger.ts";
 import { judgeComputerAsync } from "../domain/agent/toolsComputer.ts";
@@ -299,8 +299,7 @@ const FINISH_NUDGE = "（系统）你这一轮用过工具，但没有调用 `fi
   + "1. 还有活要干 → 直接继续调用工具做完；\n"
   + "2. 真的做完了 → 调用 `finish`（summary 写清交付了什么）收尾；"
   + "做不了 / 需要我拍板的，写进 `incomplete` 再调 finish。";
-/** 补 finish 声明的最多拉回次数：超过后按模型最后输出收尾，避免死循环。 */
-const FINISH_NUDGE_MAX = 3;
+/** 补 finish 声明的拉回：不设次数上限（手动停止、轮次/预算保护仍然有效）。 */
 /** 空正文 finish 的兜底交付说明（对齐 _finish_closing_text）。 */
 function finishClosingText(summary: unknown, left: unknown[]): string {
   const parts: string[] = [];
@@ -1501,7 +1500,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             subagentJobs += 1;
           }
         } else if (name === "recover_file") {
-          text = runReadTool(sandbox, name, cargs);
+          text = await runReadToolAsync(sandbox, name, cargs, { sid });
         } else {
           const res = runWriteTool(sandbox, name, cargs);
           text = res ? res.text : `❌ 【工具错误】NOT_FOUND\n原因：未知工具：${name}`;
@@ -1527,7 +1526,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         const [capText] = await invokeCapability(name, cargs, { session_id: sid });
         text = capText;
       } else {
-        text = runReadTool(sandbox, name, cargs);
+        text = await runReadToolAsync(sandbox, name, cargs);
       }
       if (undo) registerUndo(sid, undo, name, sandbox);
       return { ok: toolResultOk(text, name), output: text, ms: Date.now() - t0 };
@@ -1627,13 +1626,25 @@ async function runTurn(args: TurnArgs): Promise<void> {
         return { ok: true, applied: false, reason: `你拒绝了回写；补丁已保留在 ${patchPath}` };
       }
     }
-    // 回写前拍快照：每个文件一条撤销记录，另加一条覆盖整批的
+    // 回写前拍快照：每个文件一条撤销记录（不再额外登记一份覆盖整批的重复快照）
+    const rootSandbox = cleanSandbox(target) || cleanSandbox(sandbox);
     const pairs: Array<{ f: Dict; op: UndoOp }> = [];
     for (const f of files) {
+      if (f["outside"]) {
+        return { ok: false, applied: false, error: "改动落在沙箱外，已拒绝回写" };
+      }
       const rp = strOf(f["repo_path"]) || strOf(f["path"]);
       const parts = rp.replace(/\\/g, "/").split("/").filter(Boolean);
       if (!parts.length) continue;
-      const p = join(repo, ...parts);
+      let p = "";
+      try {
+        p = resolvePath(rootSandbox, join(repo, ...parts));
+      } catch (e) {
+        return {
+          ok: false, applied: false,
+          error: `回写路径超出沙箱范围或不可访问：${(e as Error).message}`,
+        };
+      }
       try {
         pairs.push({ f, op: snap(p) });
       } catch (e) {
@@ -1651,27 +1662,29 @@ async function runTurn(args: TurnArgs): Promise<void> {
       return { ok: false, applied: false, error: `补丁应用失败：${aerr}` };
     }
     invalidateTree(target);
-    const perFile = pairs.map(({ f, op }) => [
-      strOf(f["path"]), registerUndo(sid, [op], `worktree:${who}`, target),
-    ] as const);
-    const token = registerUndo(sid, pairs.map((x) => x.op), `worktree:${who}`, target);
+    // Phase 3：整批回写只登记一个 ChangeSet（多文件），不再按文件重复登记撤销
+    const batchOps = pairs.map(({ op }) => op);
+    const batchToken = batchOps.length
+      ? registerUndo(sid, batchOps, `worktree 回写：${who}`, rootSandbox, {
+        _actor: "worktree", _tool: "apply_worktree", _turn: trajTurn,
+      })
+      : null;
     const text = `已回写 ${who}（${summary}）：${paths.slice(0, 8).join("、")}`
       + (paths.length > 8 ? "…" : "")
-      + (token ? "；可用「查看变更」审阅或用撤销回退" : "");
+      + (batchToken ? "；可在变更卡中查看变更或整批撤回" : "");
     emit({
-      type: "tool_done", name: "apply_worktree", result: text, undo: token, write: true, ok: true, ms, lines: 1,
+      type: "tool_done", name: "apply_worktree",
+      args: { path: paths[0] ?? "", files: paths.slice(0, 20), agent: who, summary },
+      undo: batchToken, result: text, write: true, ok: true, ms, lines: 1,
     });
-    // 逐文件事件：进「变更审阅」队列，与模型自己写的文件一致
-    for (const [rel, tok] of perFile) {
-      if (!rel || !tok) continue;
-      const f = pairs.find((x) => strOf(x.f["path"]) === rel)?.f ?? {};
+    // 其余文件只补导航/刷新事件（不带 undo，避免同一个 ChangeSet 被重复登记）
+    for (const rel of paths.slice(1)) {
       emit({
         type: "tool_done", name: "apply_worktree",
-        args: { path: rel, agent: who, adds: intOf(f["add"]), dels: intOf(f["del"]) },
-        undo: tok, write: true, ok: true, ms: 0, lines: 1,
+        args: { path: rel, agent: who }, write: true, ok: true, ms: 0, lines: 1,
       });
     }
-    return { ok: true, applied: true, undo: token || "", note: text };
+    return { ok: true, applied: true, undo: batchToken || "", note: text };
   };
   /** 本轮搜索来源 / 抓过正文的页面：落库后刷新历史仍能重建搜索卡（对齐 Python）。 */
   const turnSources: Dict[] = [];
@@ -1833,16 +1846,15 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 连续只读后只提醒一次「可以派活」
   let routedNudged = false;
   let pseudoNudges = 0;          // 伪调用纠正已给过几次（每回合最多 2 次）
-  let finishNudges = 0;          // 「用过工具但没调 finish」的拉回次数（有上限，防无限循环）
+  let finishNudges = 0;          // 「用过工具但没调 finish」的拉回次数（无上限，仅记日志）
   let nudgedCite = false;        // 引用编号 / 数字对不上原文：已纠正过一次
   let turnWrites = 0;
   let autoContinues = 0;         // 自动续跑次数（0 = 关闭）
-  // 自动续跑是全局对话开关，不依赖 Agent：非 Agent 模式只在「结尾征询继续」时接管，最多 2 次；
-  // Agent 模式也给有限预算（默认 3 次）——否则「无限续跑 × 无限重推」能把一轮拖到几十分钟。
+  // 自动续跑仅 Agent 模式生效，默认无上限；agent_auto_continue_max 配置正数时才封顶。
   const autoContinueCfg = intOf(cfg["agent_auto_continue"], -1) === 0 ? 0 : -1;
-  const autoContinueMax = Math.max(1, intOf(cfg["agent_auto_continue_max"], 3));
-  const autoContinueLimit = autoContinueCfg === 0
-    ? 0 : (agentOn ? autoContinueMax : Math.min(2, autoContinueMax));
+  const autoContinueMaxCfg = intOf(cfg["agent_auto_continue_max"], 0);
+  const autoContinueLimit = autoContinueCfg === 0 ? 0
+    : (agentOn ? (autoContinueMaxCfg > 0 ? autoContinueMaxCfg : -1) : 0);
   const autoReviewOn = cfg["agent_auto_review"] === true && cfg["agent_explore_enabled"] !== false;
   let autoReviewed = false;
   const taskBudgetMin = Math.max(0, Number(cfg["agent_task_budget_min"]) || 0);
@@ -2087,7 +2099,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
     if (!sandboxWarned && cfg["agent_sandbox_warn"] !== false && agentOn && sandbox) {
       sandboxWarned = true;
       try {
-        const st = gitStatus(sandbox);
+        const st = await gitStatus(sandbox);
         const files = Array.isArray(st["files"]) ? st["files"] as Dict[] : [];
         if (st["ok"] && files.length) {
           const deleted = files.filter((f) => String(f["status"] ?? "") === "D").length;
@@ -2512,8 +2524,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           continue;
         }
       }
-      // 自动续跑：模型想收尾但计划没做完 / 结尾在问「要不要」→ 自己推它一把。
-      // 不再要求 Agent 开启；非 Agent 模式由 autoContinueReason 只命中「征询继续」分支。
+      // 自动续跑（仅 Agent 模式）：模型想收尾但计划没做完 / 说而不做 → 自己推它一把。
       if (!turnFinished && !stop.isSet() && autoContinueLimit !== 0
           && (autoContinueLimit < 0 || autoContinues < autoContinueLimit)) {
         const ac = autoContinueReason(planState, rawVisible, toolLog.length, turnWrites > 0, content,
@@ -2536,11 +2547,12 @@ async function runTurn(args: TurnArgs): Promise<void> {
           continue;
         }
       }
-      // Agent 模式：用过工具却没调 finish 就停下 → 拉回来补声明。
-      // 以前不限次数且不推进 rounds：模型一直不调 finish 就会无限循环烧 token。
-      if (agentOn && !turnFinished && toolLog.length && !stop.isSet() && finishNudges < FINISH_NUDGE_MAX) {
+      // Agent 模式：用过工具却没调 finish 就停下 → 持续拉回来补声明（无次数上限）。
+      // 每次拉回仍推进 rounds，便于配置 max_rounds 时分清轮次和观测。
+      if (agentOn && !turnFinished && toolLog.length && !stop.isSet()) {
         finishNudges += 1;
         rounds += 1;
+        console.log(`[chat-obs] finish_nudge sid=${sid} n=${finishNudges}`);
         if (rawVisible) messages.push({ role: "assistant", content: rawVisible });
         messages.push({ role: "user", content: FINISH_NUDGE });
         continue;
@@ -2672,7 +2684,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             try {
               out[k] = nm === "search_code"
                 ? (await searchCodeAsync(sandbox, ar)).text
-                : runReadTool(sandbox, nm, ar, {}, { raw: true });
+                : await runReadToolAsync(sandbox, nm, ar, {}, { raw: true });
               if (nm === "read_file") noteFullRead(sandbox, ar, turnKey);
             } catch (e) {
               out[k] = `❌ 工具执行出错：${(e as Error).message ?? String(e)}`;
@@ -3037,7 +3049,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
             const extra = await runExtraTool(sandbox, tool, a, extraCtx);
             if (extra) return extra.text;
             try {
-              return runReadTool(sandbox, tool, a);
+              return await runReadToolAsync(sandbox, tool, a);
             } catch {
               return null;
             }
@@ -3167,14 +3179,35 @@ async function runTurn(args: TurnArgs): Promise<void> {
         logToolStep("finish", { summary: fsum, details: fdet }, note, true);
         results.push(note);
         // 自动复核（auto-review）：本轮确实写过文件才跑 reviewer，结论回灌后再收尾。
+        // 加总时限：reviewer 卡住时置 stop 跳过，不让收尾/SSE 被无限拖住。
         if (autoReviewOn && !autoReviewed && turnWrites > 0 && sandbox) {
           autoReviewed = true;
+          const AUTO_REVIEW_TIMEOUT_MS = 120_000;
+          let reviewStopped = false;
+          const reviewStop = { isSet: () => reviewStopped || stop.isSet() };
+          let reviewTimer: ReturnType<typeof setTimeout> | null = null;
           try {
-            const rr2 = await runAgent("reviewer", reviewPrompt(content, fsum, toolLog), { sandbox, group: "自动复核" },);
-            const rnote = reviewNote(firstText(rr2));
-            if (rnote) results.push(rnote);
+            const rr2 = await Promise.race([
+              runAgent("reviewer", reviewPrompt(content, fsum, toolLog), {
+                sandbox, group: "自动复核", stop: reviewStop,
+              }),
+              new Promise<null>((resolve) => {
+                reviewTimer = setTimeout(() => {
+                  reviewStopped = true;
+                  resolve(null);
+                }, AUTO_REVIEW_TIMEOUT_MS);
+              }),
+            ]);
+            if (rr2 === null) {
+              console.log(`[自动派发] auto-review 超时（${Math.round(AUTO_REVIEW_TIMEOUT_MS / 1000)}s），已跳过`);
+            } else {
+              const rnote = reviewNote(firstText(rr2));
+              if (rnote) results.push(rnote);
+            }
           } catch (e) {
             console.log(`[自动派发] auto-review 失败：${(e as Error).message}`);
+          } finally {
+            if (reviewTimer) clearTimeout(reviewTimer);
           }
         }
         continue;
@@ -3476,7 +3509,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
               subagentJobs += 1;
             }
           } else if (name === "recover_file") {
-            tText = runReadTool(sandbox, name, cargs, {}, { raw: true });
+            tText = await runReadToolAsync(sandbox, name, cargs, { sid }, { raw: true });
           } else {
             const res = runWriteTool(sandbox, name, cargs);
             if (!res) {
@@ -3489,7 +3522,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
         } else if (isRun) {
           tText = finalizeToolText(await runCommand(sandbox, cargs, {
             shellMode, unrestricted, stop, defaultTimeout: cmdDefaultTimeout, onOutput: cmdOutputSink(name, emit),
-            warn: (message) => emit({ type: "warn", message }),
           }), name, cargs, { raw: true });
         } else if (isShell) {
           // 持久 shell：同一会话复用同一个终端，cd / 环境变量 / 后台进程都会保留
@@ -3541,7 +3573,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
           if (stub) {
             tText = stub;
           } else {
-            tText = runReadTool(sandbox, name, cargs, {}, { raw: true });
+            tText = await runReadToolAsync(sandbox, name, cargs, {}, { raw: true });
             if (name === "read_file") noteFullRead(sandbox, cargs, turnKey);
           }
         }
@@ -3644,7 +3676,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
         failState.key = "";
         failState.n = 0;
       }
-      const token = isWrite ? registerUndo(sid, undoOps, name) : null;
+      const token = isWrite
+        ? registerUndo(sid, undoOps, name, sandbox, { _actor: "agent", _tool: name, _turn: trajTurn })
+        : null;
       if (ok) {
         // 读后登记：写前读守卫 / 同文件连续编辑不再要求重读
         try {

@@ -14,12 +14,12 @@
  */
 import { loadConfig, effectiveThinkMode, providerChain, thinkingPayload } from "./config.ts";
 import { formatToolResultMessage } from "./context.ts";
-import { streamChat } from "./llm/stream.ts";
+import { streamChat, subagentStreamTimeouts } from "./llm/stream.ts";
 import {
   approvalRemember, judgeCommand, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, WRITE_TOOLS,
 } from "./agent/approvals.ts";
 import { normalizeShellMode, runCommand } from "./agent/exec.ts";
-import { finalizeToolText, runReadTool, toolResultOk } from "./agent/runTool.ts";
+import { finalizeToolText, runReadToolAsync, toolResultOk } from "./agent/runTool.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
 import { renderResidualIssues } from "./agent/acceptance.ts";
 import * as media from "./agent/toolsMedia.ts";
@@ -807,8 +807,8 @@ async function defaultChat(ctx: ReviewCtx, messages: Dict[], schemas: Dict[], st
     const res = await streamChat(p.key, p.url, str(ctx.model) || p.model || "", messages, {
       think: thinkingPayload(effectiveThinkMode(p.url, cfg), false, ctx.thinkLevel || "high"),
       shouldStop: stop ? () => stop.isSet() : undefined, emit: ctx.emit, allowTool: true, tools: schemas,
-      // streamChat 只有 idle/stall 看门狗：质量闸显式不限，避免长思考被误杀
-      idleTimeout: 0, stallTimeout: 0, kind: p.kind,
+      // 验收代理同样启用看门狗：配置未给时回退 300s
+      ...subagentStreamTimeouts(), kind: p.kind,
     });
     last = res.stream_state;
     if (res.failed) continue;
@@ -864,7 +864,7 @@ async function defaultTool(ctx: ReviewCtx, name: string, args: Dict): Promise<[b
     return [toolResultOk(text, name), text];
   }
   if (["list_dir", "read_file", "read_files", "search_files"].includes(name)) {
-    const text = runReadTool(sandbox, name, args);
+    const text = await runReadToolAsync(sandbox, name, args);
     return [toolResultOk(text, name), text];
   }
   if (["render_check", "visual_check", "render_views", "see_image", "image_compare", "image_analyze"].includes(name)) {

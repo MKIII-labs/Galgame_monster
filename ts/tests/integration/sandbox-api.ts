@@ -260,6 +260,37 @@ async function main(): Promise<void> {
   const cpSub = await post(base, "/api/sandbox/copy", { from: "d1", to: "d1/inner" });
   check("copy 目录进自身子目录报错", cpSub["ok"] === false, JSON.stringify(cpSub));
 
+  // ---- Phase 3：IDE 写路径全部登记 ChangeSet（save/new/rename/delete/move/copy） ----
+  const chgRes = await fetch(`${base}/api/changes?session_id=${SID}&limit=50`, {
+    headers: { "X-Auth-Token": TOKEN },
+  });
+  const chgBody = await chgRes.json() as Dict;
+  const chgRows = (chgBody["changes"] as Dict[]) ?? [];
+  const fileInTool = (tool: string, rel: string): Dict | undefined => {
+    for (const c of chgRows) {
+      if (c["tool"] !== tool) continue;
+      const hit = (((c["files"] as Dict[]) ?? []).find((f) => f["rel_path"] === rel));
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  check("IDE save 产生 ChangeSet", Boolean(saved["token"])
+    && Boolean(fileInTool("save", "a.txt")), JSON.stringify(fileInTool("save", "a.txt")));
+  check("IDE new 产生 ChangeSet", Boolean(mkf["token"])
+    && fileInTool("new", "dir1/f.txt")?.["op"] === "add", JSON.stringify(fileInTool("new", "dir1/f.txt")));
+  check("IDE rename 产生 rename ChangeSet", Boolean(rn["token"])
+    && fileInTool("rename", "dir1/g.txt")?.["op"] === "rename",
+  JSON.stringify(fileInTool("rename", "dir1/g.txt")));
+  check("IDE delete 递归目录产生 ChangeSet", Boolean(del["token"])
+    && fileInTool("delete", "dir1/g.txt")?.["op"] === "delete",
+  JSON.stringify(fileInTool("delete", "dir1/g.txt")));
+  check("IDE move 产生 rename ChangeSet", Boolean(mv["token"])
+    && fileInTool("move", "sub/mv.txt")?.["op"] === "rename",
+  JSON.stringify(fileInTool("move", "sub/mv.txt")));
+  check("IDE copy 产生 add ChangeSet", Boolean(cp["token"])
+    && fileInTool("copy", "sub/a.txt")?.["op"] === "add",
+  JSON.stringify(fileInTool("copy", "sub/a.txt")));
+
   // ---- session_agent ----
   const sa = await post(base, "/api/session/agent", {
     id: SID, agent_enabled: false, approval_mode: "full",

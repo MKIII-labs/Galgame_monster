@@ -9,7 +9,8 @@ import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import * as git from "../domain/git.ts";
-import { commitMessage } from "../domain/ideReview.ts";
+import { commitMessage, stripSecretGitDiff } from "../domain/ideReview.ts";
+import { isSecretPath, secretAllowed } from "../domain/agent/approval.ts";
 import { isDir } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 function str(v: unknown): string {
@@ -45,7 +46,7 @@ route("/api/git/status")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.statusAsync(g.sandbox), 200, h.req);
+    return jsonResponse(await git.status(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -54,8 +55,14 @@ route("/api/git/diff")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
+  const rel = str(body["path"]).trim();
+  if (rel && isSecretPath(rel) && !secretAllowed(g.sandbox, [rel])) {
+    return jsonResponse({
+      ok: false, code: "SECRET_DENIED", error: "该文件属于密钥 / 凭据类文件，禁止在 diff 中展示",
+    }, 403, h.req);
+  }
   try {
-    return jsonResponse(await git.diffFileAsync(g.sandbox, body["path"], Boolean(body["staged"]), body["context"],
+    return jsonResponse(await git.diffFile(g.sandbox, body["path"], Boolean(body["staged"]), body["context"],
     ), 200, h.req);
   } catch (e) {
     return fail(e);
@@ -66,7 +73,7 @@ route("/api/git/stage")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.stageAsync(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.stage(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -76,7 +83,7 @@ route("/api/git/unstage")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.unstageAsync(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.unstage(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -86,7 +93,7 @@ route("/api/git/commit")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.commitAsync(g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
+    return jsonResponse(await git.commit(g.sandbox, body["message"], body["paths"], Boolean(body["all"]),
     ), 200, h.req);
   } catch (e) {
     return fail(e);
@@ -99,14 +106,14 @@ route("/api/git/message")(async (h) => {
   if (g instanceof Response) return g;
   let d: Dict;
   try {
-    d = git.commitPatch(g.sandbox);
+    d = await git.commitPatch(g.sandbox);
   } catch (e) {
     return fail(e);
   }
   if (!String(d["text"] ?? "").trim()) {
     return jsonResponse({ ok: false, error: "没有可提交的改动" }, 400, h.req);
   }
-  const [msg, why] = await commitMessage(d["text"], git.lastCommitMessage(g.sandbox));
+  const [msg, why] = await commitMessage(d["text"], await git.lastCommitMessage(g.sandbox));
   if (why) return jsonResponse({ ok: false, error: why }, 400, h.req);
   return jsonResponse({ ok: true, message: msg, staged: Boolean(d["staged"]) }, 200, h.req);
 });
@@ -115,7 +122,7 @@ route("/api/git/log")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.logAsync(g.sandbox, body["limit"]), 200, h.req);
+    return jsonResponse(await git.log(g.sandbox, body["limit"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -125,19 +132,34 @@ route("/api/git/patch")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
+  const rel = str(body["path"]).trim();
+  if (rel && isSecretPath(rel) && !secretAllowed(g.sandbox, [rel])) {
+    return jsonResponse({
+      ok: false, code: "SECRET_DENIED", error: "该文件属于密钥 / 凭据类文件，禁止在 patch 中展示",
+    }, 403, h.req);
+  }
   try {
-    return jsonResponse(git.patchFile(g.sandbox, body["path"], Boolean(body["staged"])), 200, h.req);
+    return jsonResponse(await git.patchFile(g.sandbox, body["path"], Boolean(body["staged"])), 200, h.req);
   } catch (e) {
     return fail(e);
   }
 });
-/** 单个提交的元信息 + patch（只读）。 */
+/** 单个提交的元信息 + patch（只读）；密钥文件块会被剔除。 */
 route("/api/git/show")(async (h) => {
   const body = await h.body();
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.showCommit(g.sandbox, body["rev"] || body["hash"], body["context"],), 200, h.req);
+    const raw = await git.showCommit(g.sandbox, body["rev"] || body["hash"], body["context"],);
+    const cleaned = stripSecretGitDiff(g.sandbox, { text: String(raw["patch"] ?? ""), entries: raw["files"] });
+    if (cleaned["ok"] === false) {
+      return jsonResponse({
+        ok: false, code: "SECRET_DENIED", error: "该提交仅包含密钥 / 凭据类文件，禁止展示",
+      }, 403, h.req);
+    }
+    raw["patch"] = String(cleaned["text"] ?? raw["patch"] ?? "");
+    if (Array.isArray(cleaned["entries"])) raw["files"] = cleaned["entries"];
+    return jsonResponse(raw, 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -181,7 +203,7 @@ route("/api/git/discard")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.discardAsync(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.discard(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -191,7 +213,7 @@ route("/api/git/rm")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.rmFiles(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.rmFiles(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -207,7 +229,7 @@ route("/api/git/clean")(async (h) => {
     }, 400, h.req);
   }
   try {
-    return jsonResponse(git.cleanUntracked(g.sandbox, relPaths(body)), 200, h.req);
+    return jsonResponse(await git.cleanUntracked(g.sandbox, relPaths(body)), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -223,7 +245,7 @@ route("/api/git/reset")(async (h) => {
     }, 400, h.req);
   }
   try {
-    return jsonResponse(await git.resetRepoAsync(g.sandbox, body["rev"] || "HEAD", mode), 200, h.req);
+    return jsonResponse(await git.resetRepo(g.sandbox, body["rev"] || "HEAD", mode), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -233,7 +255,7 @@ route("/api/git/revert")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.revertCommit(g.sandbox, body["rev"] || body["hash"]), 200, h.req);
+    return jsonResponse(await git.revertCommit(g.sandbox, body["rev"] || body["hash"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -243,7 +265,7 @@ route("/api/git/amend")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.amendCommit(g.sandbox, body["message"]), 200, h.req);
+    return jsonResponse(await git.amendCommit(g.sandbox, body["message"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -253,7 +275,7 @@ route("/api/git/branches")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.branches(g.sandbox), 200, h.req);
+    return jsonResponse(await git.branches(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -263,7 +285,7 @@ route("/api/git/checkout")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(await git.checkoutBranchAsync(g.sandbox, body["branch"]), 200, h.req);
+    return jsonResponse(await git.checkoutBranch(g.sandbox, body["branch"]), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -276,13 +298,13 @@ route("/api/git/branch")(async (h) => {
   const action = str(body["action"]).toLowerCase();
   try {
     if (action === "create") {
-      return jsonResponse(git.branchCreate(g.sandbox, body["name"], body["start_point"] || "",), 200, h.req);
+      return jsonResponse(await git.branchCreate(g.sandbox, body["name"], body["start_point"] || "",), 200, h.req);
     }
     if (action === "delete") {
-      return jsonResponse(git.branchDelete(g.sandbox, body["name"], Boolean(body["force"]),), 200, h.req);
+      return jsonResponse(await git.branchDelete(g.sandbox, body["name"], Boolean(body["force"]),), 200, h.req);
     }
     if (action === "rename") {
-      return jsonResponse(git.branchRename(g.sandbox, body["old"] || body["name"], body["new"] || body["new_name"],
+      return jsonResponse(await git.branchRename(g.sandbox, body["old"] || body["name"], body["new"] || body["new_name"],
       ), 200, h.req);
     }
     return jsonResponse({
@@ -297,7 +319,7 @@ route("/api/git/stash")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.stash(g.sandbox, body["action"] || "push", body["message"] || "",), 200, h.req);
+    return jsonResponse(await git.stash(g.sandbox, body["action"] || "push", body["message"] || "",), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -320,7 +342,7 @@ route("/api/git/sync")(async (h) => {
     }, 400, h.req);
   }
   try {
-    return jsonResponse(await git.syncRepoAsync(g.sandbox, action, body["branch"] || "", Boolean(body["force"]),
+    return jsonResponse(await git.syncRepo(g.sandbox, action, body["branch"] || "", Boolean(body["force"]),
     ), 200, h.req);
   } catch (e) {
     return fail(e);
@@ -334,10 +356,10 @@ route("/api/git/tag")(async (h) => {
   const action = str(body["action"] || "list").toLowerCase();
   try {
     if (action === "create") {
-      return jsonResponse(git.tagCreate(g.sandbox, body["name"], body["rev"] || "", body["message"] || "",), 200, h.req);
+      return jsonResponse(await git.tagCreate(g.sandbox, body["name"], body["rev"] || "", body["message"] || "",), 200, h.req);
     }
-    if (action === "delete") return jsonResponse(git.tagDelete(g.sandbox, body["name"]), 200, h.req);
-    return jsonResponse(git.tags(g.sandbox), 200, h.req);
+    if (action === "delete") return jsonResponse(await git.tagDelete(g.sandbox, body["name"]), 200, h.req);
+    return jsonResponse(await git.tags(g.sandbox), 200, h.req);
   } catch (e) {
     return fail(e);
   }
@@ -347,7 +369,7 @@ route("/api/git/graph")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    return jsonResponse(git.graphLog(g.sandbox, body["limit"] || 60), 200, h.req);
+    return jsonResponse(await git.graphLog(g.sandbox, body["limit"] || 60), 200, h.req);
   } catch (e) {
     return fail(e);
   }

@@ -8,6 +8,9 @@
  *
  * 沙箱不是 git 仓库 / 没有提交 / 建 worktree 失败 → 返回 ok=false，
  * 调用方退回共享沙箱，不做半套隔离。
+ *
+ * 注（Phase 4）：worktree 的创建 / 收集 / 回写是批次级低频操作（非请求热路径），
+ * 保留同步 spawnSync 封装；git.ts 的状态 / diff / show / 写入等请求热路径已全部改异步。
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

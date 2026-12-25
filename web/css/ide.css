@@ -310,7 +310,8 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 .review-title { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .review-file { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .review-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .review-idx { font-size: var(--fs-xs); color: var(--text-dim); margin-right: 2px; } .review-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: var(--fs-xs); cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); } .review-btn:hover { background: var(--bg-hover); }
 .review-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .review-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } .review-btn kbd { font-family: inherit; font-size: var(--fs-2xs); line-height: 1; padding: 2px 4px; border-radius: var(--radius-xs); border: 1px solid currentColor; opacity: .7; }
-.review-editor { flex: 1; min-height: 0; }
+.review-editor { flex: 1; min-height: 0; } .review-editor[data-diff-mode="monaco-diff"] { position: relative; } .review-editor[data-diff-mode="monaco-diff"] .monaco-diff-editor { position: absolute; inset: 0; }
+.diff-tools { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 12px; background: var(--bg-side); border-bottom: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-dim); } .diff-tools .review-btn { height: 24px; min-height: 24px; padding: 0 8px; font-size: var(--fs-2xs); } .diff-tools .review-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 /* 块对渲染的两种底色：
    块级浅色盖住整段（含未改动的上下文行），改动行再压一层深色。
    这些 class 由 ide-core.js 以整行 decoration 的方式打在 Monaco 行上。 */
@@ -527,7 +528,14 @@ body.ide-zen .ide-chat-open { display: none !important; } body.ide-zen .ide-main
 .ide-task-act { flex: none; height: 20px; padding: 0 5px; border: 0; border-radius: 0 4px 4px 0; background: transparent; color: inherit; font: inherit; cursor: pointer; } .ide-task-act:hover { background: var(--bg-active); } .ide-ai-draft { position: absolute; right: 12px; bottom: 12px; z-index: 18; display: flex; flex-direction: column; gap: 8px; width: min(520px, calc(100% - 24px)); max-height: 62%; padding: 10px 12px; background: var(--bg-side); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text); font-size: var(--fs-xs); }
 .ide-ai-draft-head { display: flex; align-items: center; gap: 8px; } .ide-ai-draft-title { font-weight: var(--fw-bold); flex: none; } .ide-ai-draft-state { flex: 1; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-ai-draft-state.error { color: var(--danger); } .ide-ai-draft-diff { overflow: auto; max-height: 260px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--ide-editor-bg); font-family: var(--mono); font-size: var(--fs-2xs); line-height: 1.5; white-space: pre-wrap; word-break: break-word; } .ide-ai-draft-diff .ai-del { color: var(--danger); }
-.ide-ai-draft-diff .ai-add { color: var(--ok); } .ide-ai-draft-diff .ai-hint { color: var(--text-dim); } .ide-ai-draft-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ide-ai-draft-diff .ai-add { color: var(--ok); } .ide-ai-draft-diff .ai-hint { color: var(--text-dim); } .ide-ai-draft-diff .ai-seg-del { background: var(--danger-soft); border-radius: 2px; } .ide-ai-draft-diff .ai-seg-add { background: var(--ok-soft); border-radius: 2px; } .ide-ai-draft-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.patch-toolbar { display: flex; justify-content: flex-end; padding: 4px 8px; }
+.patch-file { border-bottom: 1px solid var(--border); }
+.patch-file-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; background: var(--bg-side); color: var(--text-dim); font-family: var(--mono); font-size: var(--fs-2xs); }
+.patch-file-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.patch-file-stat { flex: none; }
+.patch-file-code { width: 100%; overflow: hidden; padding: 0 6px; color: var(--text-dim); font-family: var(--mono); font-size: var(--fs-2xs); }
+.patch-empty { padding: 14px; color: var(--text-dim); font-size: var(--fs-xs); }
 @media (prefers-reduced-motion: reduce) { .ide-skeleton i, .ide-task-running .ide-task-ico { animation: none; } }
 /* P5：命中区≥24×24 修正 + 工作区恢复条 + 全局减弱动效跟随 */
 .ide-hit { min-height: 24px; } .ide-task-chip, .ide-task-main, .ide-task-act { min-height: 24px; } .ide-task-act { min-width: 24px; }

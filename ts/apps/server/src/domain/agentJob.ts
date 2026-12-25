@@ -6,7 +6,7 @@
  */
 import { getApiConf } from "./config.ts";
 import { normalizeCall } from "./agent/calls.ts";
-import { runReadTool } from "./agent/runTool.ts";
+import { runReadToolAsync } from "./agent/runTool.ts";
 import { readOnlyToolSchemas } from "./agent/schemas.ts";
 import { streamChat } from "./llm/stream.ts";
 import { recordLlmUsage } from "./usage.ts";
@@ -85,7 +85,7 @@ export async function run(promptIn: unknown, sandbox = "", maxRounds = 6, timeou
         results.push(`【${name}】\n❌ 自动化任务只允许只读工具：${READONLY_TOOLS.join("、")}`);
         continue;
       }
-      const out = runReadTool(root, name, call.args ?? {});
+      const out = await runReadToolAsync(root, name, call.args ?? {});
       used.push(name);
       results.push(`【${name}】\n${String(out).slice(0, MAX_RESULT_CHARS)}`);
     }

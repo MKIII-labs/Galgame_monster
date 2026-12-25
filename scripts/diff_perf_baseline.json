@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "phase": "Phase 0",
+  "generated_at": "2026-12-25T05:41:19.645Z",
+  "env": {
+    "platform": "win32",
+    "node": "v24.19.0",
+    "browser": "msedge.exe",
+    "window": "1440x960",
+    "note": "基线为单次采样，用于后续阶段回归对照；绝对耗时随机器变化。"
+  },
+  "scenarios": {
+    "small": {
+      "path": "small.txt",
+      "lines": 200,
+      "bytes": 10040,
+      "fetch_ms": 9.8,
+      "render_ms": 5,
+      "total_ms": 447.3,
+      "rows": 146,
+      "chars": 6911,
+      "raw_events": [
+        {
+          "name": "diff.render",
+          "t": 3756.4,
+          "ms": 5,
+          "rows": 146,
+          "chars": 6911,
+          "path": "small.txt"
+        },
+        {
+          "name": "diff.open",
+          "t": 3771.3,
+          "ms": 447.3,
+          "fetch_ms": 9.8,
+          "rows": 146,
+          "chars": 6911,
+          "path": "small.txt",
+          "mode": "ai"
+        }
+      ]
+    },
+    "medium": {
+      "path": "medium.txt",
+      "lines": 2000,
+      "bytes": 100400,
+      "fetch_ms": 22.2,
+      "render_ms": 7.6,
+      "total_ms": 41.3,
+      "rows": 1496,
+      "chars": 71801,
+      "raw_events": [
+        {
+          "name": "diff.render",
+          "t": 3848.6,
+          "ms": 7.6,
+          "rows": 1496,
+          "chars": 71801,
+          "path": "medium.txt"
+        },
+        {
+          "name": "diff.open",
+          "t": 3858.1,
+          "ms": 41.3,
+          "fetch_ms": 22.2,
+          "rows": 1496,
+          "chars": 71801,
+          "path": "medium.txt",
+          "mode": "ai"
+        }
+      ]
+    },
+    "large": {
+      "path": "large.txt",
+      "lines": 12000,
+      "bytes": 602400,
+      "fetch_ms": 266.9,
+      "render_ms": 13.7,
+      "total_ms": 288.3,
+      "rows": 8996,
+      "chars": 432301,
+      "raw_events": [
+        {
+          "name": "diff.render",
+          "t": 4242.6,
+          "ms": 13.7,
+          "rows": 8996,
+          "chars": 432301,
+          "path": "large.txt"
+        },
+        {
+          "name": "diff.open",
+          "t": 4248.2,
+          "ms": 288.3,
+          "fetch_ms": 266.9,
+          "rows": 8996,
+          "chars": 432301,
+          "path": "large.txt",
+          "mode": "ai"
+        }
+      ]
+    },
+    "binary": {
+      "path": "binary.bin",
+      "kind": "binary",
+      "ms": 3.7,
+      "raw_events": [
+        {
+          "name": "diff.error",
+          "t": 4356.9,
+          "ms": 3.7,
+          "path": "binary.bin",
+          "kind": "binary"
+        }
+      ]
+    },
+    "batch": {
+      "files": 8,
+      "prefetch_ms": 14.6,
+      "sequential_api_ms": 92.3,
+      "raw_events": [
+        {
+          "name": "diff.prefetch",
+          "t": 4507.6,
+          "files": 8,
+          "ms": 14.6
+        }
+      ]
+    }
+  },
+  "summary": {
+    "small": {
+      "fetch_ms": 9.8,
+      "render_ms": 5,
+      "total_ms": 447.3
+    },
+    "medium": {
+      "fetch_ms": 22.2,
+      "render_ms": 7.6,
+      "total_ms": 41.3
+    },
+    "large": {
+      "fetch_ms": 266.9,
+      "render_ms": 13.7,
+      "total_ms": 288.3
+    },
+    "binary": {
+      "fetch_ms": null,
+      "render_ms": null,
+      "total_ms": 3.7
+    },
+    "batch": {
+      "fetch_ms": null,
+      "render_ms": null,
+      "total_ms": 14.6
+    }
+  }
+}

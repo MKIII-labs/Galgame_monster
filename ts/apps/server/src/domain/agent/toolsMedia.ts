@@ -266,6 +266,7 @@ export async function tArchify(root: unknown, args: unknown, caps: Dict | null =
   } catch (e) {
     return { text: "❌ " + (e as Error).message, undo: null };
   }
+  const undo = [snap(output)];
   const [text0, rep] = await archifyLib.finalize(kind, cand, output, sandbox, strOf(a["quality"] || "showcase"), repo,
     intOr(a["timeout"], 0),);
   let text = text0;
@@ -278,7 +279,7 @@ export async function tArchify(root: unknown, args: unknown, caps: Dict | null =
       type: kind, path: rel, url: archifyLib.viewUrl(sid, rel), bytes: intOr(artifact["bytes"], 0),
     });
   }
-  return { text, undo: null };
+  return { text, undo };
 }
 /** 素材扫描：索引尺寸 / 格式 / 哈希 / 重复。 */
 export async function tAssetScan(root: unknown, args: unknown, _allowOutside = false,): Promise<MediaResult> {

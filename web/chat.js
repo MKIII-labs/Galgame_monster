@@ -2162,10 +2162,10 @@ async function openStepsPanel() {
       try {
         const r = await fetch(s.undone ? '/api/agent/redo' : '/api/agent/undo', {
           method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ token: s.token }),
+          body: JSON.stringify({ session_id: sid, token: s.token }),
         });
         const d = await r.json();
-        if (!d || !d.ok) toast('操作失败', 'error');
+        if (!d || !d.ok) toast((d && d.error) || '操作失败', 'error');
         else toast(s.undone ? '已重做' : '已撤销', 'success');
       } catch (e) {
         toast('请求失败：' + e.message, 'error');
@@ -5413,28 +5413,29 @@ function addWriteActions(card, obj) {
   const token = obj && obj.undo;
   if (!act || !token) return;
   const settled = (state.ideSettledTokens || {})[token];
-  const path = String(((obj.args || {}).path) || '');
-  const btns = state.reviewCardBtns[token] = state.reviewCardBtns[token] || [];
+  const _wa = obj.args || {};
+  const path = String(_wa.path || _wa.to || _wa.from || '');
   const view = document.createElement('button');
   if (path && typeof reviewOpenFor === 'function') {
     view.type = 'button';
     view.className = 'tool-undo';
     view.dataset.role = 'view';
+    view.dataset.reviewToken = token;
     view.textContent = '查看变更';
     view.onclick = () => reviewOpenFor(path, token);
     if (settled) { view.disabled = true; view.textContent = '已处理'; }
     act.appendChild(view);
-    btns.push(view);
   }
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'tool-undo';
   b.dataset.role = 'undo';
+  b.dataset.reviewToken = token;
   b.textContent = '撤回';
   b.onclick = async () => {
     b.disabled = true;
     try {
-      const r = await api('/api/agent/undo', { token: token });
+      const r = await api('/api/agent/undo', { session_id: state.sessions.current, token: token });
       if (r && r.ok) {
         b.textContent = '已撤回';
         state.ideSettledTokens[token] = 'undone';
@@ -5446,7 +5447,6 @@ function addWriteActions(card, obj) {
   };
   if (settled) { b.disabled = true; b.textContent = settled === 'accepted' ? '已保留' : '已撤回'; }
   act.appendChild(b);
-  btns.push(b);
 }
 /* ---------- 命令执行中的增量输出 ----------
    只保留最后 200 行，避免长日志把 DOM 撑爆；完整输出仍由工具完成时的

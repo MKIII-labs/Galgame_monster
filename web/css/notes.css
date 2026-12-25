@@ -581,6 +581,9 @@ html.electron #notes-modal.notes-dock.modal { top: calc(var(--tb-h) + 48px); }
 .nt-ver-row.del { background: var(--danger-soft); }
 .nt-ver-row.add .nt-ver-ln { color: var(--ok); }
 .nt-ver-row.del .nt-ver-ln { color: var(--danger); }
+.nt-ver-row.gap { color: var(--text-mute); }
+.nt-ver-row code .seg-del { background: var(--danger-soft); border-radius: 2px; }
+.nt-ver-row code .seg-add { background: var(--ok-soft); border-radius: 2px; }
 .nt-ver-ln { color: var(--text-mute); text-align: right; user-select: none; }
 .nt-ver-empty { padding: 18px 14px; }
 .nt-ver-plain { margin: 0; padding: 12px 14px; white-space: pre-wrap; color: var(--text-dim); }

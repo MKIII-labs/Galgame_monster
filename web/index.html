@@ -952,6 +952,14 @@
                   <button id="ide-review-close" class="ico-btn" title="关闭（Esc）" type="button">✕</button>
                 </div>
               </div>
+              <div id="ide-diff-tools" class="diff-tools hidden" role="toolbar" aria-label="差异视图选项">
+                <button id="ide-diff-side" class="review-btn ghost" type="button" data-rc-action="diff-side"
+                        title="切换并排 / 单栏 / 自动布局" aria-label="切换差异视图布局">布局：自动</button>
+                <button id="ide-diff-ws" class="review-btn ghost" type="button" data-rc-action="diff-ws"
+                        title="忽略空白差异（行内/行首尾空格与制表符）" aria-label="忽略空白差异" aria-pressed="false">忽略空白</button>
+                <button id="ide-diff-expand" class="review-btn ghost" type="button" data-rc-action="diff-expand"
+                        title="展开更多上下文（每次 +10 行）" aria-label="展开更多上下文">展开上下文</button>
+              </div>
               <div id="ide-hunk-bar" class="hunk-bar hidden"></div>
               <div id="ide-review-state" class="review-state hidden" role="status" aria-live="polite"></div>
               <div id="ide-review-ai" class="ide-review-ai hidden"></div>
@@ -1539,13 +1547,13 @@
                         <div class="cap-policy-row" data-search="自动续跑 继续 未完成 关闭 自动继续">
                           <div class="cap-policy-label">
                             <strong>自动续跑</strong>
-                            <small>普通 2 次 / Agent 3 次</small>
+                            <small>仅 Agent · 无上限</small>
                           </div>
                           <div class="cap-seg" role="group" aria-label="自动续跑">
                             <button class="continue-opt" type="button" data-continue="0"
                                     data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
                             <button class="continue-opt" type="button" data-continue="-1"
-                                    data-tip="自动继续：没做完时自动催它往下做；受单轮轮次与连续空转保护限制">自动继续</button>
+                                    data-tip="自动继续：没做完或没声明完成时持续催它往下做；默认无上限，可随时手动停止">自动继续</button>
                           </div>
                         </div>
                         <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关"
@@ -2287,7 +2295,7 @@
             <option value="-1">自动继续（想收尾但没做完时自己继续）</option>
             <option value="0">关闭（每轮结束就停，等你说「继续」）</option>
           </select>
-          <p class="hint">不需要开启 Agent。普通对话里，模型结尾问「要不要继续」或明显没写完时，由程序自动推它往下做；Agent 模式还会检查计划里未完成的步骤。非 Agent 模式最多自动续跑 2 次，Agent 模式默认最多 3 次，避免死循环。</p>
+          <p class="hint">仅 Agent 模式生效：模型想收尾但计划里还有未完成步骤、或动过手却只写下一步时，由程序自动推它继续；用完工具却没调 <code>finish</code> 声明完成时也会持续拉回。普通对话不自动续跑。Agent 模式默认无上限（可用配置 <code>agent_auto_continue_max</code> 设正数上限），可随时手动停止。</p>
 
           <h4 class="set-group" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 光标">AI 形象动效</h4>
           <select id="avatar-motion" class="field-input" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 跟随 光标">
@@ -2657,7 +2665,7 @@
               <tr><td>省费模式</td><td>开启</td><td>只改发给模型的历史，本地原文不删</td></tr>
               <tr><td>深度思考</td><td>按需开</td><td>难题更准但更慢更贵；日常闲聊关掉</td></tr>
               <tr><td>联网搜索</td><td>默认开启</td><td>模型按需判断；不需要最新信息时可在能力浮层关闭，或临时写 <code>#web</code> 强制</td></tr>
-              <tr><td>自动续跑</td><td>先关闭</td><td>不放心它自己一直跑时手动点继续更可控；开启时普通最多 2 次、Agent 最多 3 次</td></tr>
+              <tr><td>自动续跑</td><td>先关闭</td><td>不放心它自己一直跑时手动点继续更可控；仅 Agent 模式生效，默认无上限，可随时停止</td></tr>
               <tr><td>Agent 计划 / 验收</td><td>默认开</td><td>动手前先给计划、收尾前独立复核；短问答可以关掉省 token</td></tr>
             </table>
             <p class="help-tip"><strong>什么时候用：</strong>第一次用照这张表就行；最需要留意的是沙箱目录和审批档位，其他都有默认值。</p>
@@ -2981,7 +2989,7 @@
                   <li>不能内联执行：<code>python -c</code>、<code>node -e</code> 等会被拒绝，要跑代码先写成沙箱内 <code>.py</code> / <code>.js</code> 再运行；<code>python -m</code> 只放行 <code>compileall</code> / <code>json.tool</code> / <code>pip</code> / <code>pytest</code> / <code>unittest</code>。</li>
                   <li>字符串命令默认 <code>standard</code>：允许管道和沙箱内重定向，但每一段都要过同一份白名单；<code>;</code> 串联只在 <code>trusted</code> 允许；<code>strict</code> 禁止管道 / 重定向；不允许换行、后台常驻、<code>$()</code> / 反引号等；用 argv 数组传参时不经过 shell 解析。</li>
                   <li>工作目录是沙箱；参数或重定向访问沙箱外路径会被识别并转确认；默认超时 60 秒（0 = 不限）；名字含 key / token / secret / password / cookie 的环境变量不会传给子进程；可开启外联审计，只记录命令访问的外部地址与端口、不拦截。</li>
-                  <li>Windows 上默认把 <code>run_command</code> 关进 AppContainer 执行（<code>agent_os_sandbox</code>）；容器不可用时明确提示已退回普通进程，不假装隔离。</li>
+                  <li>Windows 上默认把 <code>run_command</code> 关进 AppContainer 执行（<code>agent_os_sandbox</code>）；容器不可用时静默回落普通进程。</li>
                 </ul>
               </li>
               <li><strong>shell（持久 PowerShell）</strong>：同一会话保留 cd、环境变量和后台进程，可以发管道、跑交互式命令、起 dev server 后再操作。它运行在普通 PowerShell 子进程里，不走 AppContainer（首次会警告）；<code>read</code> / <code>status</code> / <code>close</code> / <code>interrupt</code> 免审批，<code>run</code> 只有整段命令都命中只读白名单才免审（默认），含重定向 / 子表达式 / 脚本块 / 串联会回到审批；可在设置里改为「每次执行都问」或「全部直接执行」。</li>
@@ -3008,7 +3016,7 @@
           <summary>自动续跑、执行计划与验收</summary>
           <div class="help-body">
             <ul>
-              <li><strong>自动续跑</strong>：普通对话和 Agent 都生效。模型明明没做完却想收尾时，程序自动推它继续。只有「关闭 / 自动继续」两档（能力浮层 → 执行策略，或设置「外观与对话 → 自动续跑」）；普通对话最多 2 次、Agent 默认最多 3 次，避免死循环。</li>
+              <li><strong>自动续跑</strong>：仅 Agent 模式生效。模型明明没做完却想收尾、或用过工具却没调 <code>finish</code> 声明完成时，程序会持续推它继续 / 补声明，默认不设次数上限（可在配置用 <code>agent_auto_continue_max</code> 设正数上限）；只有「关闭 / 自动继续」两档（能力浮层 → 执行策略，或设置「外观与对话 → 自动续跑」）。不想让它继续时点停止即可。</li>
               <li><strong>执行计划</strong>：Agent 模式下长任务会先生成计划卡再逐步做，对话里显示「步骤 2/5」；某步做不了标成「卡住」，不阻塞后续步骤。能力浮层 → 执行策略可开关「Agent 计划」，设置「执行与审批 → 执行节奏」也有同名总开关；设置「子代理与流程 → 自动派发 → 第一份计划先挂起」默认开启，第一份计划先弹审批卡，可以批准、提意见或逐条改步骤。</li>
               <li><strong>验收复核</strong>：默认开启。Agent 收尾（finish）前会另起独立验收子代理复核交付；不通过会把问题回灌让它返工。能力浮层 → 执行策略可关「Agent 验收」，设置「执行与审批 → 执行节奏」也有「启用 Agent 验收」总开关与「完成后运行验收子代理」开关；关闭总开关后不定义验收项、不产生验收卡片，关闭子代理复核则不做独立复核、直接收尾。</li>
               <li><strong>手动续上</strong>：断网、API 余额不足、手动暂停或进程重启导致任务中断时，在输入框输入 <code>/continue</code> 回车，等同于用户发一条「Continue」消息，让 AI 根据当前上下文接着做；正常完成的任务也可以用它继续。</li>
@@ -4237,6 +4245,8 @@
 <script defer src="/static/ide-workspace.js"></script>
 <script defer src="/static/ide-tasks.js"></script>
 <script defer src="/static/ide-diff.js"></script>
+<script defer src="/static/ide-review-store.js"></script>
+<script defer src="/static/ide-diff-viewer.js"></script>
 <script defer src="/static/ide-review.js"></script>
 <script defer src="/static/ide-preview.js"></script>
 <script defer src="/static/ide-core.js"></script>

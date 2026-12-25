@@ -22,6 +22,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const JSON_OUT = args.includes('--json');
 const REQUIRE_PARITY = args.includes('--require-parity');
+const REQUIRE_PERF = args.includes('--require-perf');
 const baselinePath = path.join(ROOT, 'scripts', 'ide_ci_baseline.json');
 const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
 const checks = [];
@@ -95,6 +96,9 @@ const uxOk = uxRun.status === 0 && uxPassed === uxTotal && uxTotal > 0
   && uxCount >= Number(baseline.gates.uxChecks)
   && (uxFileTotal == null || (uxFilePassed === uxFileTotal && uxFilePassed >= Number(baseline.gates.uxChecks)));
 add('static.ide_ux', uxOk, `运行时 ${uxPassed}/${uxTotal}${uxFileTotal != null ? ` · 本地基线 ${uxFilePassed}/${uxFileTotal}` : ''} · 基线下限 ${baseline.gates.uxChecks}`);
+/* ---------- 2.5 死模块 / 遗留清理（Phase 4） ---------- */
+const deadSnap = !existsSync(path.join(ROOT, 'ts', 'apps', 'server', 'src', 'domain', 'agent', 'snapshot.ts'));
+add('static.dead_module_cleanup', deadSnap, deadSnap ? 'snapshot.ts 已删除（跨会话历史走 ChangeStore）' : 'ts/apps/server/src/domain/agent/snapshot.ts 仍存在');
 
 /* ---------- 3. parity 报告（可选；发布终验用 --require-parity） ---------- */
 const parityPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'parity-report.json');
@@ -155,6 +159,47 @@ if (existsSync(parityPath) || REQUIRE_PARITY) {
       add('parity.s_fault_matrix', faultRun.status === 0 && !!fault && fault.ok === true && fault.lost_edit_guard === true,
         fault ? ('S 故障注入 ' + fault.passed + '/' + fault.scenario_count + ' · 防丢失守卫=' + fault.lost_edit_guard)
           : '无法读取故障注入矩阵输出');
+    }
+  }
+}
+
+/* ---------- 3.5 真浏览器 diff 性能回归（发布前强制：--require-perf） ---------- */
+const perfPath = path.join(ROOT, 'data', 'eval', 'diff-perf', 'latest.json');
+if (existsSync(perfPath) || REQUIRE_PERF) {
+  if (!existsSync(perfPath)) {
+    add('perf.report', false, '缺少 data/eval/diff-perf/latest.json（先运行 node scripts/diff_perf_probe.mjs --out data/eval/diff-perf/latest.json）');
+  } else {
+    let perf = null;
+    try { perf = JSON.parse(readFileSync(perfPath, 'utf8')); } catch (e) { perf = null; }
+    const basePerfPath = path.join(ROOT, 'scripts', 'diff_perf_baseline.json');
+    let basePerf = null;
+    try { basePerf = JSON.parse(readFileSync(basePerfPath, 'utf8')); } catch (e) { basePerf = null; }
+    if (!perf || !basePerf) {
+      add('perf.report', false, 'diff 性能报告或基线无法解析');
+    } else {
+      const ps = perf.summary || {};
+      const bs = basePerf.summary || {};
+      const need = ['small', 'medium', 'large', 'binary', 'batch'];
+      const missing = need.filter((k) => !ps[k] || !bs[k]);
+      add('perf.scenarios', missing.length === 0, missing.length ? ('缺少场景：' + missing.join(', ')) : 'small/medium/large/binary/batch 齐全');
+      const over = [];
+      const cap = (key, field, mult, floor) => {
+        const cur = Number(ps[key] && ps[key][field]);
+        const base = Number(bs[key] && bs[key][field]);
+        if (!Number.isFinite(cur) || !Number.isFinite(base)) return;
+        const limit = Math.max(base * mult, base + floor);
+        if (cur > limit) over.push(`${key}.${field}=${cur} > ${limit.toFixed(1)}`);
+      };
+      cap('small', 'total_ms', 3, 400);
+      cap('medium', 'total_ms', 3, 300);
+      cap('large', 'total_ms', 3, 500);
+      cap('large', 'fetch_ms', 3, 300);
+      cap('small', 'render_ms', 4, 80);
+      cap('medium', 'render_ms', 4, 80);
+      cap('large', 'render_ms', 4, 100);
+      cap('binary', 'total_ms', 4, 150);
+      cap('batch', 'total_ms', 3, 200);
+      add('perf.budgets', over.length === 0, over.length ? ('超出性能预算：' + over.join('；')) : '各场景在允许倍数内（对照 scripts/diff_perf_baseline.json）');
     }
   }
 }

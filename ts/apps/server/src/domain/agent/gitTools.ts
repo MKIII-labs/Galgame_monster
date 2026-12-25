@@ -2,14 +2,14 @@
  * Git 只读工具。
  */
 import {
-  diffFileAsync, GitError, logAsync, statusAsync,
+  diffFile, GitError, log, status,
 } from "../git.ts";
 type Dict = Record<string, unknown>;
 function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 async function gitStatusText(root: string): Promise<string> {
-  const st = await statusAsync(root);
+  const st = await status(root);
   if (!st["ok"]) return "❌ " + str(st["reason"]);
   const lines: string[] = ["分支：" + str(st["branch"])];
   const ahead = Number(st["ahead"] ?? 0) || 0;
@@ -31,7 +31,7 @@ async function gitStatusText(root: string): Promise<string> {
 async function gitDiffText(root: string, args: Dict): Promise<string> {
   const rel = str(args["path"]).trim();
   if (!rel) return "请提供 path：要看哪个文件（沙箱内相对路径）";
-  const d = await diffFileAsync(root, rel, Boolean(args["staged"]));
+  const d = await diffFile(root, rel, Boolean(args["staged"]));
   if (d["binary"]) return `${rel}：二进制文件，不做文本 diff`;
   const hunks = Array.isArray(d["hunks"]) ? (d["hunks"] as Dict[]) : [];
   if (!hunks.length) return `${rel}：没有可见改动（可能没改，或只在空白上不同）`;
@@ -60,7 +60,7 @@ async function gitDiffText(root: string, args: Dict): Promise<string> {
   return out.join("\n");
 }
 async function gitLogText(root: string, args: Dict): Promise<string> {
-  const r = await logAsync(root, args["limit"]);
+  const r = await log(root, args["limit"]);
   if (!r["ok"]) return "❌ " + str(r["error"]);
   const items = Array.isArray(r["items"]) ? (r["items"] as Dict[]) : [];
   if (!items.length) return "还没有任何提交。";

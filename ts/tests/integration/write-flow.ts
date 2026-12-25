@@ -4,6 +4,7 @@
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/write-flow.ts
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +12,9 @@ import { ROOT } from "../../packages/shared/src/paths.ts";
 
 const TOKEN = "write-flow-token";
 const SID = "s_write_flow";
+const OTHER_SID = "s_write_flow_other";
+const BIN_TOKEN = "a_b1b2c3d4e5";
+const SECRET_TOKEN = "a_c1c2c3c4c5";
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "gm-write-flow-"));
 const dataDir = resolve(tmpRoot, "data");
@@ -20,6 +24,8 @@ mkdirSync(resolve(dataDir, "sessions"), { recursive: true });
 mkdirSync(resolve(dataDir, "session_store"), { recursive: true });
 mkdirSync(box, { recursive: true });
 writeFileSync(resolve(box, "a.txt"), "line1\nline2\n", "utf8");
+writeFileSync(resolve(box, "bin.dat"), Buffer.from([0, 1, 2, 3, 0xff]));
+writeFileSync(resolve(box, ".env"), "SECRET=1\n", "utf8");
 
 // ---------- 桩模型：read → edit → write → finish → 终答 ----------
 
@@ -101,16 +107,15 @@ writeFileSync(resolve(dataDir, "config.json"), JSON.stringify(config, null, 2), 
 writeFileSync(resolve(dataDir, "user_profile.json"), JSON.stringify({ rules: [] }, null, 2), "utf8");
 writeFileSync(
   resolve(dataDir, "sessions", "index.json"),
-  JSON.stringify({ current: SID, order: [SID], deleted: [], saved_at: 1 }, null, 2),
+  JSON.stringify({ current: SID, order: [SID, OTHER_SID], deleted: [], saved_at: 1 }, null, 2),
   "utf8",
 );
-writeFileSync(
-  resolve(dataDir, "session_store", `${SID}.json`),
-  JSON.stringify({
+function sessionRow(id: string, title: string): string {
+  return JSON.stringify({
     saved_at: 1,
     session: {
-      id: SID,
-      title: "新对话",
+      id,
+      title,
       updated_at: 1,
       messages: [],
       use_memory: false,
@@ -120,9 +125,32 @@ writeFileSync(
       agent_enabled: true,
       approval_mode: "full",
     },
-  }, null, 2),
-  "utf8",
-);
+  }, null, 2);
+}
+writeFileSync(resolve(dataDir, "session_store", `${SID}.json`), sessionRow(SID, "新对话"), "utf8");
+writeFileSync(resolve(dataDir, "session_store", `${OTHER_SID}.json`), sessionRow(OTHER_SID, "其他会话"), "utf8");
+// 为 OTHER_SID 预置二进制 / 密钥文件的 diff 快照（隔离主会话的 undo 步骤计数）
+const otherKey = createHash("sha1").update(OTHER_SID, "utf8").digest("hex").slice(0, 16);
+mkdirSync(resolve(dataDir, "undo"), { recursive: true });
+writeFileSync(resolve(dataDir, "undo", `${otherKey}.json`), JSON.stringify({
+  version: 1,
+  tokens: {
+    [BIN_TOKEN]: {
+      label: "二进制写", ts: 1, undone: false,
+      ops: [{
+        kind: "restore", path: resolve(box, "bin.dat"), existed: true,
+        data: Buffer.from([0, 1, 2, 3, 0xfe]).toString("base64"), _b64: true,
+      }],
+    },
+    [SECRET_TOKEN]: {
+      label: "密钥写", ts: 2, undone: false,
+      ops: [{
+        kind: "restore", path: resolve(box, ".env"), existed: true,
+        data: Buffer.from("SECRET=0\n").toString("base64"), _b64: true,
+      }],
+    },
+  },
+}, null, 2), "utf8");
 
 const proc = Bun.spawn({
   cmd: [process.execPath, "apps/server/src/index.ts"],
@@ -206,6 +234,43 @@ async function main(): Promise<void> {
 
   const editToken = byName.get("edit_file")?.["undo"] as string;
 
+  // ---- Phase 0 安全：跨会话 token / 缺失 session_id / 二进制与密钥 diff ----
+  const writeTokenForSec = (writeDones.find((t) => String(t["result"]).includes("b.txt"))?.["undo"] as string)
+    || (writeDones[0]?.["undo"] as string);
+  const undoNoSid = await fetch(`${base}/api/agent/undo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+    body: JSON.stringify({ token: writeTokenForSec }),
+  });
+  check("undo 缺 session_id 返回 400", undoNoSid.status === 400, String(undoNoSid.status));
+  const undoCross = await post(base, "/api/agent/undo", { session_id: OTHER_SID, token: writeTokenForSec });
+  check("跨会话撤回被拒绝", undoCross["ok"] === false && existsSync(resolve(box, "b.txt")),
+    JSON.stringify(undoCross));
+  const redoCross = await post(base, "/api/agent/redo", { session_id: OTHER_SID, token: writeTokenForSec });
+  check("跨会话重做被拒绝", redoCross["ok"] === false, JSON.stringify(redoCross));
+  const accCross = await post(base, "/api/agent/accept", { session_id: OTHER_SID, token: writeTokenForSec });
+  check("跨会话接纳被拒绝且 token 仍有效", accCross["ok"] === false
+    && existsSync(resolve(box, "b.txt")), JSON.stringify(accCross));
+
+  const binDiff = await post(base, "/api/sandbox/diff", {
+    session_id: OTHER_SID, path: "bin.dat", undo: BIN_TOKEN,
+  });
+  check("二进制文件 diff 明确拒绝", binDiff["__status"] === 415
+    && binDiff["binary"] === true && String(binDiff["error"]).includes("二进制"), JSON.stringify(binDiff));
+  const secDiff = await post(base, "/api/sandbox/diff", {
+    session_id: OTHER_SID, path: ".env", undo: SECRET_TOKEN,
+  });
+  check("密钥文件 diff 拒绝展示", secDiff["__status"] === 403
+    && String(secDiff["error"]).includes("密钥"), JSON.stringify(secDiff));
+  const binReve = await post(base, "/api/sandbox/revert_hunks", {
+    session_id: OTHER_SID, path: "bin.dat", undo: BIN_TOKEN, hunks: [0], sha: "x",
+  });
+  check("二进制文件 hunk 撤销拒绝", binReve["__status"] === 415, JSON.stringify(binReve));
+  const secReve = await post(base, "/api/sandbox/revert_hunks", {
+    session_id: OTHER_SID, path: ".env", undo: SECRET_TOKEN, hunks: [0], sha: "x",
+  });
+  check("密钥文件 hunk 撤销拒绝", secReve["__status"] === 403, JSON.stringify(secReve));
+
   // ---- diff：edit_file 前后的内容 ----
   const df = await post(base, "/api/sandbox/diff", { path: "a.txt", undo: editToken });
   const hunks = (df["hunks"] ?? []) as Dict[];
@@ -272,7 +337,7 @@ async function main(): Promise<void> {
   const undo1 = await fetch(`${base}/api/agent/undo`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
-    body: JSON.stringify({ token: writeToken }),
+    body: JSON.stringify({ session_id: SID, token: writeToken }),
   });
   const undo1Json = (await undo1.json()) as { ok?: boolean };
   check("撤销 write_file", undo1Json.ok === true);
@@ -282,7 +347,7 @@ async function main(): Promise<void> {
   const undo2 = await fetch(`${base}/api/agent/undo`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
-    body: JSON.stringify({ token: editToken }),
+    body: JSON.stringify({ session_id: SID, token: editToken }),
   });
   const undo2Json = (await undo2.json()) as { ok?: boolean };
   check("撤销 edit_file", undo2Json.ok === true);

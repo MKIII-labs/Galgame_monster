@@ -6,8 +6,10 @@
  */
 import { cleanSandbox } from "./agent.ts";
 import { downloadFile } from "./agent/toolsWeb.ts";
-import { finalizeToolText, runReadTool } from "./agent/runTool.ts";
+import { finalizeToolText, runReadToolAsync } from "./agent/runTool.ts";
 import { resolvePath } from "./agent/sandbox.ts";
+import { registerUndo } from "./agent/undoStore.ts";
+import type { UndoOp } from "./agent/undoStore.ts";
 import { runWriteTool } from "./agent/writeTools.ts";
 import {
   createEvent, dayStart, deleteEvent, fmtTime, listEvents, parseTime, updateEvent,
@@ -339,21 +341,33 @@ function sandboxOf(ctx: Dict): string {
 for (const [name, desc, schema, perm] of FILE_TOOLS) {
   capability(name, desc, schema, { permission: perm, chat: false })(async (args, ctx) => {
     const sandbox = sandboxOf(ctx);
+    const sid = String((ctx as Dict | null)?.["session_id"] ?? "");
     if (!sandbox) return "❌ 该会话还没有设置工作区，文件工具不可用。";
+    const noteUndo = (undo: UndoOp[] | null | undefined): void => {
+      if (!sid || !Array.isArray(undo) || !undo.length) return;
+      try {
+        registerUndo(sid, undo, name, sandbox, { _actor: "capability", _tool: name });
+      } catch {
+        /* 变更登记旁路失败不影响工具结果 */
+      }
+    };
     if (name === "download_file") {
       const res = await downloadFile(sandbox, args);
+      noteUndo(res.undo);
       return finalizeToolText(res.text, name, args);
     }
     if (name === "doc_create") {
       const res = await docCreate(sandbox, args);
+      noteUndo(res.undo);
       return finalizeToolText(res.text, name, args);
     }
     if (perm === "write") {
       const res = runWriteTool(sandbox, name, args);
       if (!res) return `❌ 【工具错误】NOT_FOUND\n原因：未知工具：${name}`;
+      noteUndo(res.undo);
       return finalizeToolText(res.text, name, args);
     }
-    return runReadTool(sandbox, name, args);
+    return await runReadToolAsync(sandbox, name, args);
   });
 }
 // ---------------------------------------------------------------- 任务专用能力

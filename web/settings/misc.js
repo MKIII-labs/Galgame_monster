@@ -1108,8 +1108,8 @@ function syncAgentUI() {
   if (agentView && !agentView.classList.contains('hidden')) refreshAgentRulesHint();
   if (window.uiCap && typeof window.uiCap.sync === 'function') window.uiCap.sync();
 }
-/* 自动续跑：模型想收尾但任务没做完时，由后端自动推它继续。
-   配置只保留两档：0 = 关闭，-1 = 自动继续（实际受轮次 / 连续空转保护限制）。 */
+/* 自动续跑：模型想收尾但任务没做完 / 没声明完成时，由后端自动推它继续。
+   配置只保留两档：0 = 关闭，-1 = 自动继续（默认无上限；手动停止 / 轮次 / 预算保护仍生效）。 */
 async function setAutoContinue(n) {
   const raw = parseInt(n, 10);
   const v = raw === 0 ? 0 : -1;

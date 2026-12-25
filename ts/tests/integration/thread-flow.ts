@@ -105,7 +105,8 @@ writeFileSync(resolve(dataDir, "session_store", `${SID}.json`), JSON.stringify({
   session: {
     id: SID, title: "Thread", updated_at: 1, messages: [],
     use_memory: false, use_profile: false, scene: "general",
-    sandbox: box, agent_enabled: true, approval_mode: "full",
+    // 本用例只验线程账本；Agent 模式下 mock 停住不调 finish 会被无限拉回，故用非 Agent 会话
+    sandbox: box, agent_enabled: false, approval_mode: "full",
   },
 }), "utf8");
 

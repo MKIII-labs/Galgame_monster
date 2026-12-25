@@ -1,13 +1,13 @@
 /**
- * doc_create（docx / xlsx / pptx / pdf）与影子 git 仓库快照。
+ * doc_create（docx / xlsx / pptx / pdf）。
  *
- * 全部写临时目录，不碰真实 data/；没装 git 时跳过快照部分。
+ * 全部写临时目录，不碰真实 data/。
+ * （旧影子 git 快照模块 snapshot.ts 已在 Phase 4 删除，跨会话历史统一走 ChangeStore。）
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { unzipSync } from "fflate";
 import {
   MAX_SHEETS,
@@ -23,18 +23,7 @@ import {
   pptxSlides,
   xlsxBytes,
 } from "../../apps/server/src/domain/agent/docCreate.ts";
-import {
-  available,
-  checkpoint,
-  listTags,
-  readFile,
-  repoDir,
-  repoRelPath,
-} from "../../apps/server/src/domain/agent/snapshot.ts";
-
 const workDir = mkdtempSync(join(tmpdir(), "gm-doc-snap-"));
-const snapDir = join(workDir, "snapshots");
-process.env.GM_SNAP_DIR = snapDir;
 
 afterAll(() => {
   try {
@@ -177,49 +166,4 @@ describe("docCreate 落盘", () => {
       expect(existsSync(join(root, "out", "报告.pdf"))).toBe(true);
     }
   });
-});
-
-describe("snapshot", () => {
-  test("repoDir：sha1(工作区) 前 16 位", () => {
-    const root = join(workDir, "ws1");
-    const abs = resolve(root);
-    const key = createHash("sha1")
-      .update(process.platform === "win32" ? abs.replace(/\//g, "\\").toLowerCase() : abs, "utf8")
-      .digest("hex")
-      .slice(0, 16);
-    expect(repoDir(root)).toBe(join(snapDir, key));
-  });
-
-  test("repoRelPath：工作区内用 /，区外与根目录返回空串", () => {
-    const root = join(workDir, "ws-rel");
-    expect(repoRelPath(root, join(root, "a", "b.txt"))).toBe("a/b.txt");
-    expect(repoRelPath(root, root)).toBe("");
-    expect(repoRelPath(root, join(workDir, "other", "c.txt"))).toBe("");
-  });
-
-  test("checkpoint：tag / blob 读写（没装 git 时跳过）", () => {
-    if (!available()) return;    const root = join(workDir, "ws-snap");
-    const file = join(root, "c.txt");
-    const first = checkpoint(root, "before-chat-turn-1", "1", "写 c", [
-      { path: file, before: Buffer.from("v1\n"), after: null },
-    ]);
-    expect(first).not.toBe("");
-    const tool = checkpoint(root, "toolcall-1-abcd", "1", "写 c", [
-      { path: file, before: Buffer.from("v1\n"), after: Buffer.from("v2\n") },
-    ]);
-    expect(tool).not.toBe("");
-    const last = checkpoint(root, "after-chat-turn-1", "1", "", [
-      { path: file, before: null, after: Buffer.from("v2\n") },
-    ]);
-    expect(last).not.toBe("");
-
-    const tags = listTags(root);
-    expect(tags).toContain("before-chat-turn-1");
-    expect(tags).toContain("toolcall-1-abcd");
-    expect(tags).toContain("after-chat-turn-1");
-    expect(readFile(root, "toolcall-1-abcd", "c.txt")?.toString("utf8")).toBe("v1\n");
-    expect(readFile(root, "toolcall-1-abcd", "c.txt", "content")?.toString("utf8")).toBe("v2\n");
-    // 工作区外的文件不进快照
-    expect(readFile(root, "toolcall-1-abcd", "../x.txt")).toBeNull();
-  }, 30_000);
 });

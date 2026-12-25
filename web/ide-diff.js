@@ -36,7 +36,7 @@
     return { rows: rows, text: rows.map((x) => x.text).join('\n'), hunkAt: hunkAt };
   }
 
-  /* unified diff patch → 合成文档（Git 提交历史查看用）。 */
+  /* unified diff patch → 合成文档（旧接口 / 纯文本 patch 回退用，Phase 4 新路径走 PatchViewer）。 */
   function makePatchDoc(patch) {
     const rows = [];
     String(patch || '').split('\n').forEach((ln) => {
@@ -54,6 +54,62 @@
     });
     if (!rows.length) rows.push({ text: '这个提交没有可显示的文本改动', cls: 'dv-gap' });
     return { rows: rows, text: rows.map((x) => x.text).join('\n'), hunkAt: [] };
+  }
+
+  /* DiffDocument（hunks + word_diff）→ 统一逐行视图（笔记版本对比 / 内联 AI 草稿 / PatchViewer 共用）：
+     行类型 same / add / del / gap；del/add 行带 word_diff 词级 segments（无则为空）。 */
+  function rowsFromDoc(doc) {
+    const rows = [];
+    const hunkAt = [];
+    const hunks = (doc && doc.hunks) || [];
+    hunks.forEach((h, hi) => {
+      const gap = Number(h.gap_before) || 0;
+      if (gap > 0) rows.push({ kind: 'gap', text: '⋯ ' + gap + ' 个隐藏的行 ⋯', hunk: hi });
+      hunkAt.push(rows.length + 1);
+      const oldSeg = {};
+      const newSeg = {};
+      (h.word_diff || []).forEach((p) => {
+        if (p && p.old_line && Array.isArray(p.old_segments)) oldSeg[p.old_line] = p.old_segments;
+        if (p && p.new_line && Array.isArray(p.new_segments)) newSeg[p.new_line] = p.new_segments;
+      });
+      const o = h.old || [];
+      const n = h.new || [];
+      const ok = h.old_kinds || [];
+      const nk = h.new_kinds || [];
+      const baseOld = Number(h.old_start) || 1;
+      const baseNew = Number(h.new_start) || 1;
+      let i = 0;
+      let j = 0;
+      while (i < o.length || j < n.length) {
+        const okk = i < o.length ? ok[i] : '';
+        const nkk = j < n.length ? nk[j] : '';
+        if (i < o.length && j < n.length && okk !== 'del' && nkk !== 'ins' && o[i] === n[j]) {
+          rows.push({ kind: 'same', text: n[j], oldNo: baseOld + i, newNo: baseNew + j });
+          i += 1;
+          j += 1;
+        } else if (i < o.length && okk === 'del') {
+          const lineNo = baseOld + i;
+          rows.push({ kind: 'del', text: o[i], oldNo: lineNo, segments: oldSeg[lineNo] || null });
+          i += 1;
+        } else if (j < n.length && nkk === 'ins') {
+          const lineNo = baseNew + j;
+          rows.push({ kind: 'add', text: n[j], newNo: lineNo, segments: newSeg[lineNo] || null });
+          j += 1;
+        } else if (i < o.length) {
+          rows.push({ kind: 'same', text: o[i], oldNo: baseOld + i });
+          i += 1;
+        } else if (j < n.length) {
+          rows.push({ kind: 'same', text: n[j], newNo: baseNew + j });
+          j += 1;
+        } else {
+          break;
+        }
+      }
+    });
+    const tail = Number(doc && doc.gap_after) || 0;
+    if (tail > 0) rows.push({ kind: 'gap', text: '⋯ ' + tail + ' 个隐藏的行 ⋯', hunk: -1 });
+    if (!rows.length) rows.push({ kind: 'gap', text: '这次改动没有可显示的内容', hunk: -1 });
+    return { rows: rows, hunkAt: hunkAt };
   }
 
   /* 在只读 Monaco 编辑器里显示合成文档：统一 model 创建 / 行号映射 / 整行装饰。 */
@@ -80,5 +136,5 @@
   }
 
   window.ideDiffDoc = makeDoc;
-  K.diff = { makeDoc: makeDoc, makePatchDoc: makePatchDoc, apply: apply };
+  K.diff = { makeDoc: makeDoc, makePatchDoc: makePatchDoc, rowsFromDoc: rowsFromDoc, apply: apply };
 })();

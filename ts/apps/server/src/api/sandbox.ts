@@ -9,34 +9,41 @@
 import { SECURITY_HEADERS, jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { cleanSandbox } from "../domain/agent.ts";
 import {
-  copyEntry, deleteEntry, ensureEntry, flatFiles, imageMime, invalidateTree, moveEntry,
-  openDefaultEntry, openInVscode, readBytes, readText, renameEntry, revealEntry, revertHunks,
-  treeDir, treeRev, writeText,
+  flatFiles, imageMime, invalidateTree, openDefaultEntry, openInVscode, readBytes, readText,
+  revealEntry, revertHunks, treeDir, treeRev, writeText,
 } from "../domain/agent/fsApi.ts";
+// Phase 3：写路由改走 WriteService；旧 fsApi 函数保留给回滚分支与回退测试
 import { isDirectory, resolvePath } from "../domain/agent/sandbox.ts";
-import { runReadTool } from "../domain/agent/runTool.ts";
+import { runReadToolAsync } from "../domain/agent/runTool.ts";
 import {
   compileSearchRegex, searchInSandbox, searchResultDict, searchResultToText,
 } from "../domain/ideSearch.ts";
 import { snap } from "../domain/agent/writeTools.ts";
 import {
-  ensureUndoLoaded, listSteps, registerUndo, undoOldContent, undoToken,
+  ensureUndoLoaded, listSteps, registerUndo, undoOldBytes, undoToken,
 } from "../domain/agent/undoStore.ts";
+import { isSecretPath, secretAllowed } from "../domain/agent/approval.ts";
 import { normalizeApproval } from "../domain/agent/approvals.ts";
+import { decodeDiffBuffer, readDiffFile } from "../domain/diffContent.ts";
 import { vscodeImportPayload } from "../domain/vscode.ts";
 import { pickDirectory } from "../domain/pickDir.ts";
 import {
   MAX_CANDIDATES as IDE_MAX_CANDIDATES, allow as ideAllow,
   completeCandidates as ideCompleteCandidates, noteResult as ideNoteResult,
 } from "../domain/ideComplete.ts";
-import { aiDiff as ideAiDiff, review as ideReview } from "../domain/ideReview.ts";
+import { aiDiff as ideAiDiff, gitReviewFiles, reviewPrepared } from "../domain/ideReview.ts";
 import { diffText } from "../domain/git.ts";
 import { PLAN_REVIEW_ACTIONS, resolvePlanReview } from "../domain/agent/plan.ts";
 import { applyPreset, clearPreset } from "../domain/agentPresets.ts";
-import { build as buildDiff } from "../domain/diffview.ts";
+import { legacyDiff as buildDiff } from "../domain/changes/diffService.ts";
+import { recordLegacyReject } from "../domain/changes/reviewService.ts";
+import {
+  copyEntry as wsCopyEntry, createEntry as wsCreateEntry, deleteEntry as wsDeleteEntry,
+  moveEntry as wsMoveEntry, renameEntry as wsRenameEntry, saveText as wsSaveText,
+} from "../domain/changes/writeService.ts";
 import { currentContext } from "../domain/context.ts";
 import {
   findSession, loadSessions, mutateSession, slimSessions,
@@ -63,6 +70,12 @@ function bad(e: unknown): Response {
 }
 function sha1(text: string): string {
   return createHash("sha1").update(text, "utf8").digest("hex");
+}
+/** 密钥 / 凭据类文件：除非项目规则显式 allow，否则不允许在 diff / 审阅中展开。 */
+function secretDiffBlocked(sandbox: string, rel: string, target = ""): boolean {
+  const hit = isSecretPath(rel) || (target ? isSecretPath(target) : "");
+  if (!hit) return false;
+  return !secretAllowed(sandbox, [rel]);
 }
 route("/api/sandbox/check")(async (h) => {
   const body = await h.body();
@@ -135,13 +148,22 @@ route("/api/sandbox/save")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    const r = writeText(g.sandbox, body["path"], body["content"], body["base_mtime"]);
+    const ctxOf = { sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "save" };
+    const r = wsSaveText(ctxOf, body["path"], body["content"], {
+      baseMtime: body["base_mtime"], expectedSha: body["expected_sha"] ?? body["sha"],
+    });
     if (r.conflict) {
       // 200 返回：前端 api() 对非 2xx 只抛错，会丢掉 conflict 标记
       return jsonResponse({
-        ok: false, conflict: true, mtime: r.mtime, error: "文件已在磁盘上被修改",
+        ok: false, conflict: true, code: r.code || "CONFLICT", mtime: r.mtime,
+        error: r.error || "文件已在磁盘上被修改",
       }, 200, h.req);
     }
+    if (!r.ok) {
+      const status = r.code === "BINARY" ? 415 : 400;
+      return jsonResponse({ ok: false, code: r.code || "WRITE_FAILED", error: r.error || "保存失败" }, status, h.req);
+    }
+    if (r.token) invalidateTree(g.sandbox);
     return jsonResponse({ ...r, ok: true }, 200, h.req);
   } catch (e) {
     return bad(e);
@@ -152,9 +174,11 @@ route("/api/sandbox/new")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    ensureEntry(g.sandbox, body["path"], Boolean(body["dir"]));
+    const r = wsCreateEntry({
+      sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "new",
+    }, body["path"], Boolean(body["dir"]));
     invalidateTree(g.sandbox);
-    return jsonResponse({ ok: true }, 200, h.req);
+    return jsonResponse({ ok: true, token: r.token }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -164,9 +188,11 @@ route("/api/sandbox/rename")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    renameEntry(g.sandbox, body["path"], body["name"]);
+    const r = wsRenameEntry({
+      sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "rename",
+    }, body["path"], body["name"]);
     invalidateTree(g.sandbox);
-    return jsonResponse({ ok: true }, 200, h.req);
+    return jsonResponse({ ok: true, token: r.token }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -176,9 +202,11 @@ route("/api/sandbox/delete")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    deleteEntry(g.sandbox, body["path"], Boolean(body["recursive"]));
+    const r = wsDeleteEntry({
+      sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "delete",
+    }, body["path"], Boolean(body["recursive"]));
     invalidateTree(g.sandbox);
-    return jsonResponse({ ok: true }, 200, h.req);
+    return jsonResponse({ ok: true, token: r.token }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -196,7 +224,7 @@ route("/api/sandbox/search")(async (h) => {
   // 只有 glob 没有关键字：沿用按文件名列出的旧语义
   if (!pat) {
     try {
-      const text = runReadTool(g.sandbox, "search_files", { pattern: "", glob: include });
+      const text = await runReadToolAsync(g.sandbox, "search_files", { pattern: "", glob: include });
       return jsonResponse({ ok: true, text }, 200, h.req);
     } catch (e) {
       return bad(e);
@@ -234,18 +262,35 @@ route("/api/sandbox/diff")(async (h) => {
   } catch (e) {
     return bad(e);
   }
-  const old = undoOldContent(token, target);
-  if (old === null) {
+  if (secretDiffBlocked(g.sandbox, rel, target)) {
+    return jsonResponse({
+      ok: false, code: "SECRET_DENIED", error: "该文件属于密钥 / 凭据类文件，禁止在 diff 中展示",
+    }, 403, h.req);
+  }
+  const oldBuf = undoOldBytes(token, target, String(g.session["id"]));
+  if (oldBuf === null) {
     return jsonResponse({
       ok: false, error: "找不到这次改动的原始内容（可能已撤销或超出保留条数）",
     }, 404, h.req);
   }
-  let cur = "";
-  try {
-    cur = readFileSync(target).toString("utf8");
-  } catch (e) {
-    return jsonResponse({ ok: false, error: "读取当前文件失败：" + (e as Error).message }, 500, h.req);
+  const oldRes = decodeDiffBuffer(oldBuf);
+  if (!oldRes.ok) {
+    return jsonResponse({
+      ok: false, code: oldRes.binary ? "BINARY" : "DECODE_FAILED", binary: oldRes.binary,
+      error: oldRes.error || "无法解码原始内容",
+    }, 415, h.req);
   }
+  const curRes = readDiffFile(target);
+  if (!curRes.ok) {
+    const status = curRes.binary ? 415 : (curRes.tooLarge ? 413 : (curRes.missing ? 404 : 500));
+    return jsonResponse({
+      ok: false, code: curRes.binary ? "BINARY" : (curRes.tooLarge ? "TOO_LARGE" : "READ_FAILED"),
+      binary: curRes.binary, too_large: curRes.tooLarge,
+      error: curRes.error || "读取当前文件失败",
+    }, status, h.req);
+  }
+  const old = oldRes.text;
+  const cur = curRes.text;
   const d = buildDiff(old, cur, body["context"], Boolean(body["stat"]));
   if (body["stat"]) {
     return jsonResponse({ ok: true, path: rel, adds: d.adds, dels: d.dels }, 200, h.req);
@@ -253,6 +298,7 @@ route("/api/sandbox/diff")(async (h) => {
   return jsonResponse({
     ok: true, path: rel, old, new: cur, new_sha: sha1(cur), hunks: d.hunks, adds: d.adds, dels: d.dels,
     old_total: d.old_total, new_total: d.new_total, gap_after: d.gap_after,
+    encoding: curRes.encoding,
   }, 200, h.req);
 });
 route("/api/sandbox/revert_hunks")(async (h) => {
@@ -283,18 +329,35 @@ route("/api/sandbox/revert_hunks")(async (h) => {
   } catch (e) {
     return bad(e);
   }
-  const old = undoOldContent(token, target);
-  if (old === null) {
+  if (secretDiffBlocked(g.sandbox, rel, target)) {
+    return jsonResponse({
+      ok: false, code: "SECRET_DENIED", error: "该文件属于密钥 / 凭据类文件，禁止在 diff 中展示或撤销",
+    }, 403, h.req);
+  }
+  const oldBuf = undoOldBytes(token, target, String(g.session["id"]));
+  if (oldBuf === null) {
     return jsonResponse({
       ok: false, error: "找不到这次改动的原始内容（可能已撤销或超出保留条数）",
     }, 404, h.req);
   }
-  let cur = "";
-  try {
-    cur = readFileSync(target).toString("utf8");
-  } catch (e) {
-    return jsonResponse({ ok: false, error: "读取当前文件失败：" + (e as Error).message }, 500, h.req);
+  const oldRes = decodeDiffBuffer(oldBuf);
+  if (!oldRes.ok) {
+    return jsonResponse({
+      ok: false, code: oldRes.binary ? "BINARY" : "DECODE_FAILED", binary: oldRes.binary,
+      error: oldRes.error || "无法解码原始内容",
+    }, 415, h.req);
   }
+  const curRes = readDiffFile(target);
+  if (!curRes.ok) {
+    const status = curRes.binary ? 415 : (curRes.tooLarge ? 413 : (curRes.missing ? 404 : 500));
+    return jsonResponse({
+      ok: false, code: curRes.binary ? "BINARY" : (curRes.tooLarge ? "TOO_LARGE" : "READ_FAILED"),
+      binary: curRes.binary, too_large: curRes.tooLarge,
+      error: curRes.error || "读取当前文件失败",
+    }, status, h.req);
+  }
+  const old = oldRes.text;
+  const cur = curRes.text;
   const ctxRaw = body["context"];
   let ctx = 3;
   if (ctxRaw !== null && ctxRaw !== undefined) {
@@ -312,7 +375,11 @@ route("/api/sandbox/revert_hunks")(async (h) => {
   try {
     const undoOp = snap(target);
     writeText(g.sandbox, rel, merged);
-    ntoken = registerUndo(String(g.session["id"]), [undoOp], "撤销部分改动：" + rel, g.sandbox);
+    ntoken = registerUndo(String(g.session["id"]), [undoOp], "撤销部分改动：" + rel, g.sandbox, {
+      _actor: "ide", _tool: "revert_hunks",
+    });
+    // Phase 2B：旧逐段撤销成功后补记到 ChangeStore 审阅处置（best-effort，不改旧响应）
+    recordLegacyReject(String(g.session["id"]), token, rel, indices, ctx);
   } catch (e) {
     return bad(e);
   }
@@ -326,9 +393,11 @@ route("/api/sandbox/move")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    const r = moveEntry(g.sandbox, body["from"], body["to"]);
+    const r = wsMoveEntry({
+      sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "move",
+    }, body["from"], body["to"]);
     invalidateTree(g.sandbox);
-    return jsonResponse({ ok: true, ...r }, 200, h.req);
+    return jsonResponse({ ok: true, path: r.path, unchanged: r.unchanged, token: r.token }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -338,9 +407,11 @@ route("/api/sandbox/copy")(async (h) => {
   const g = guard(body);
   if (g instanceof Response) return g;
   try {
-    const r = copyEntry(g.sandbox, body["from"], body["to"], body["name"]);
+    const r = wsCopyEntry({
+      sid: String(g.session["id"] ?? ""), sandbox: g.sandbox, actor: "ide", tool: "copy",
+    }, body["from"], body["to"], body["name"]);
     invalidateTree(g.sandbox);
-    return jsonResponse({ ok: true, ...r }, 200, h.req);
+    return jsonResponse({ ok: true, path: r.path, renamed: r.renamed, token: r.token }, 200, h.req);
   } catch (e) {
     return bad(e);
   }
@@ -438,25 +509,48 @@ route("/api/ide/review")(async (h) => {
   if (g instanceof Response) return g;
   const scope = str(body["scope"] || "ai").toLowerCase();
   let d: Dict;
+  let reviewFiles: Array<{ path: string; adds: number; dels: number; text: string; language?: string }> = [];
   if (scope === "git") {
     try {
-      d = diffText(g.sandbox, str(body["mode"] || "work").toLowerCase(),
+      const gd = await diffText(g.sandbox, str(body["mode"] || "work").toLowerCase(),
         str(body["rev"]), str(body["base"]), str(body["head"] || "HEAD"),);
+      const picked = gitReviewFiles(g.sandbox, gd["entries"] ?? []);
+      d = {
+        ok: true, error: "", label: gd["label"] || "改动",
+        files: picked.files.map((f) => f.path),
+        skipped: picked.skippedFiles.length,
+        skipped_files: picked.skippedFiles,
+        truncated: Boolean(gd["truncated"]),
+      };
+      reviewFiles = picked.files;
+      if (!reviewFiles.length) {
+        const why = picked.skippedFiles.length
+          ? "可审查改动均已跳过（密钥 / 二进制 / 过大 / 无内容变化）"
+          : "没有可审查的改动";
+        return jsonResponse({
+          ok: false, error: why, skipped: picked.skippedFiles.length, skipped_files: picked.skippedFiles,
+        }, 400, h.req);
+      }
     } catch (e) {
       return jsonResponse({ ok: false, error: (e as Error).message }, 400, h.req);
     }
   } else {
     d = ideAiDiff(g.sandbox, str(g.session["id"]), Array.isArray(body["items"]) ? body["items"] : []);
+    reviewFiles = (Array.isArray(d["files"]) ? d["files"] : []) as Array<{ path: string; adds: number; dels: number; text: string; language?: string }>;
   }
   if (!d["ok"]) {
-    return jsonResponse({ ok: false, error: d["error"] || "没有可审查的改动" }, 400, h.req);
+    return jsonResponse({
+      ok: false, error: d["error"] || "没有可审查的改动",
+      skipped: d["skipped"] || 0, skipped_files: d["skipped_files"] || [],
+    }, 400, h.req);
   }
-  const res = await ideReview(str(d["label"]), str(d["text"]));
+  const res = await reviewPrepared(str(d["label"] || "改动"), reviewFiles, { truncated: Boolean(d["truncated"]) });
   if (!res["ok"]) return jsonResponse(res, 400, h.req);
   res["label"] = d["label"];
   res["files"] = d["files"] || [];
   res["skipped"] = d["skipped"] || 0;
-  res["truncated"] = Boolean(d["truncated"]);
+  res["skipped_files"] = d["skipped_files"] || [];
+  res["truncated"] = Boolean(d["truncated"]) || Boolean(res["truncated"]);
   return jsonResponse(res, 200, h.req);
 });
 /** 前端对「计划审批」的回答。 */
@@ -479,11 +573,14 @@ route("/api/plan/review")(async (h) => {
 });
 route("/api/agent/checkpoint")(async (h) => {
   const body = await h.body();
-  const sid = str(body["session_id"]);
+  const sid = str(body["session_id"]).trim();
   const token = str(body["token"]);
   if (!sid || !token) {
     return jsonResponse({ ok: false, error: "缺少 session_id 或 token" }, 400, h.req);
   }
+  const g = guard(body);
+  if (g instanceof Response) return g;
+  if (!g.sandbox) return jsonResponse({ ok: false, error: "会话未设置沙箱，无法回滚" }, 400, h.req);
   ensureUndoLoaded(sid);
   const steps = listSteps(sid);
   const hit = steps.filter((x) => x["token"] === token);
@@ -492,7 +589,7 @@ route("/api/agent/checkpoint")(async (h) => {
   const todo = steps.filter((x) => (Number(x["ts"] ?? 0) || 0) >= baseTs && !x["undone"]);
   let done = 0;
   for (const x of [...todo].reverse()) {
-    if (undoToken(String(x["token"] ?? ""))) done += 1;
+    if (undoToken(String(x["token"] ?? ""), sid, g.sandbox)) done += 1;
   }
   return jsonResponse({ ok: done > 0, done, total: todo.length }, 200, h.req);
 });

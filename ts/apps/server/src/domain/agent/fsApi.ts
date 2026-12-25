@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import iconv from "iconv-lite";
 import { build as buildDiff } from "../diffview.ts";
+import { atomicWriteBuffer, prepareTextWrite } from "../changes/textCodec.ts";
 import { cleanSandbox } from "../agent.ts";
 import { fmtSize, looksBinary, readTextFile } from "./io.ts";
 import {
@@ -75,38 +75,16 @@ export function readText(sandbox: unknown, rel: unknown): EditorFile {
     text: info.text, encoding: info.enc, size: info.size, truncated: info.truncated, mtime,
   };
 }
-function writeEnc(p: string): string {
-  if (existsSync(p) && !isDirectory(p)) {
-    try {
-      const info = readTextFile(p, 0);
-      if (["utf-8", "utf-8-sig", "gb18030"].includes(info.enc)) return info.enc;
-    } catch {
-      /* ignore */
-    }
-  }
-  return "utf-8";
-}
-function encodeText(text: string, enc: string): Buffer {
-  if (enc === "utf-8-sig") return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")]);
-  const label = enc === "utf-8(replace)" ? "utf-8" : enc;
-  if (label === "utf-8") return Buffer.from(text, "utf8");
-  try {
-    return iconv.encode(text, label);
-  } catch {
-    return Buffer.from(text, "utf8");
-  }
-}
 interface WriteTextResult {
   encoding: string;
   path: string;
   mtime: number;
   conflict?: boolean;
 }
-/** 保存文本到文件（保持原编码；base_mtime 不一致时返回 conflict，不覆盖）。 */
+/** 保存文本到文件（保持原编码与行尾；base_mtime 不一致时返回 conflict，不覆盖；原子写）。 */
 export function writeText(sandbox: unknown, rel: unknown, content: unknown, baseMtime: unknown = null,): WriteTextResult {
   const p = resolvePath(sandbox, rel);
   if (isDirectory(p)) throw new SandboxError("目标是目录，不能写入");
-  const enc = writeEnc(p);
   if (baseMtime !== null && baseMtime !== undefined && existsSync(p)) {
     let cur: number | null = null;
     try {
@@ -117,19 +95,21 @@ export function writeText(sandbox: unknown, rel: unknown, content: unknown, base
     const expect = Number(baseMtime);
     if (cur !== null && Number.isFinite(expect) && Math.abs(cur - expect) > 1e-6) {
       return {
-        encoding: enc, path: relPath(sandboxRoot(sandbox), p), conflict: true, mtime: cur,
+        encoding: prepareTextWrite(p, "").encoding || "utf-8",
+        path: relPath(sandboxRoot(sandbox), p), conflict: true, mtime: cur,
       };
     }
   }
-  mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, encodeText(content == null ? "" : String(content), enc));
+  const prep = prepareTextWrite(p, content == null ? "" : String(content));
+  if (!prep.ok || !prep.buf) throw new SandboxError(prep.error || "无法写入文件");
+  atomicWriteBuffer(p, prep.buf);
   let mtime = 0;
   try {
     mtime = statSync(p).mtimeMs / 1000;
   } catch {
     mtime = 0;
   }
-  return { encoding: enc, path: relPath(sandboxRoot(sandbox), p), mtime };
+  return { encoding: prep.encoding || "utf-8", path: relPath(sandboxRoot(sandbox), p), mtime };
 }
 // 目录树已拆到 treeService.ts（懒加载 + watcher）；这里重导出保持既有调用兼容。
 // ---------------- 新建 / 重命名 / 删除 ----------------

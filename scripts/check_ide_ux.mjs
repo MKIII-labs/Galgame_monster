@@ -491,6 +491,53 @@ check('P0 细节：Markdown 结构行映射 / 滚动重绘标记 / 拖拽复制�
   /TABLE_SEP/.test(uxPreview) && /QUOTE_RE/.test(uxPreview) && /HTML_BLOCK/.test(uxPreview)
   && /ideMdDrawMarker\(k, cursorLine\)/.test(uxPreview)
   && /ideCopyTabToGroup/.test(uxTabs) && /effectAllowed = 'copyMove'/.test(uxTabs));
+/* ---------- 2.6 Phase 2 审阅（DiffViewer / ReviewStore / 服务端审阅接口） ---------- */
+const uxDiffViewer = read('web/ide-diff-viewer.js');
+const uxReviewStore = read('web/ide-review-store.js');
+const uxReviewJs = read('web/ide-review.js');
+const uxIndexHtml = read('web/index.html');
+const uxReviewServiceTs = read('ts/apps/server/src/domain/changes/reviewService.ts');
+const uxChangesApiTs = read('ts/apps/server/src/api/changes.ts');
+check('Phase 2 审阅：Monaco DiffEditor / ReviewStore v2 / 服务端 hunk 持久化与回滚开关接线',
+  /createDiffEditor/.test(uxDiffViewer) && /renderSideBySide/.test(uxDiffViewer) && /ignoreTrimWhitespace/.test(uxDiffViewer)
+  && /K\.diffViewer/.test(uxDiffViewer) && /summaryDoc/.test(uxDiffViewer) && /binaryDoc/.test(uxDiffViewer)
+  && /gm\.ide\.review\.v2/.test(uxReviewStore) && /subscribe:/.test(uxReviewStore) && /migrateV1/.test(uxReviewStore)
+  && /\/api\/changes\/settle/.test(uxReviewStore) && /\/api\/changes\/hunks/.test(uxReviewStore)
+  && /\/api\/changes\/ack-expired/.test(uxReviewStore) && /settleBatch/.test(uxReviewStore)
+  && /ide-review-store\.js[\s\S]*ide-diff-viewer\.js[\s\S]*ide-review\.js/.test(uxIndexHtml)
+  && /id="ide-diff-tools"/.test(uxIndexHtml) && /\.diff-tools\b/.test(uxCss)
+  && /rcShowDiffDocument/.test(uxReviewJs) && /rcRenderDiffTools/.test(uxReviewJs) && /subscribeReviewStoreRefresh/.test(uxReviewJs)
+  && /reviewFlags\(\)/.test(uxChangesApiTs) && /GM_DIFF_VIEWER_V2/.test(uxReviewServiceTs) && /GM_REVIEW_STORE_V2/.test(uxReviewServiceTs)
+  && /handleHunkAction/.test(uxReviewServiceTs) && /hunkFingerprint/.test(uxReviewServiceTs));
+
+/* ---------- 2.7 Phase 4 收敛（Git / AI 审阅 / 笔记 / 内联草稿 / 清理） ---------- */
+const uxGitJs = read('web/git.js');
+const uxDiffJs = read('web/ide-diff.js');
+const uxCoreJs = read('web/ide-core.js');
+const uxNotesJs = read('web/notes.js');
+const uxNotesDiffJs = read('web/notes-diff.js');
+const uxGitTs = read('ts/apps/server/src/domain/git.ts');
+const uxIdeReviewTs = read('ts/apps/server/src/domain/ideReview.ts');
+const uxNotesApiTs = read('ts/apps/server/src/api/notes.ts');
+const uxChangesApiTs2 = read('ts/apps/server/src/api/changes.ts');
+check('Phase 4 收敛：Git DiffDocument/PatchViewer、AI 审阅分块缓存与不可信边界、笔记/内联草稿统一 DiffDocument、死模块清理',
+  /buildDocumentFromBuffers/.test(uxGitTs) && /parseNameStatus/.test(uxGitTs) && /parsePatchChunk/.test(uxGitTs)
+  && /--name-status/.test(uxGitTs) && /-z/.test(uxGitTs) && !/spawnSync\s*\(/.test(uxGitTs)
+  && /rcOpenReadOnlyDocument/.test(uxReviewJs) && /rcOpenReadOnlyPatch/.test(uxReviewJs)
+  && /rcIsEmptyDiffDoc/.test(uxReviewJs) && /rc-keep-expired/.test(uxReviewJs)
+  && /GMIDE\.patchViewer\.open/.test(uxReviewJs) && /RC\.patchView/.test(uxReviewJs)
+  && /openPatch/.test(uxDiffViewer) && /patch-ln-btn/.test(uxDiffViewer) && /K\.patchViewer/.test(uxDiffViewer)
+  && /rowsFromDoc/.test(uxDiffJs) && /r\.files/.test(uxGitJs) && /ideGitOpenPatch/.test(uxGitJs)
+  && /REVIEW_CHUNK_CHARS/.test(uxIdeReviewTs) && /buildReviewChunks/.test(uxIdeReviewTs)
+  && /<untrusted_data>/.test(uxIdeReviewTs) && /reviewCacheKey/.test(uxIdeReviewTs)
+  && /gitReviewFiles/.test(uxIdeReviewTs) && /reviewPrepared/.test(uxIdeReviewTs)
+  && /\/api\/notes\/version\/diff/.test(uxNotesJs) && /rowsFromDoc/.test(uxNotesJs)
+  && /rowsFromDoc/.test(uxNotesDiffJs) && !/naiveDiff/.test(uxNotesDiffJs)
+  && /\/api\/notes\/version\/diff/.test(uxNotesApiTs) && /\/api\/diff\/text/.test(uxChangesApiTs2)
+  && /no_effect/.test(uxChangesApiTs2) && /emptyDoc/.test(uxDiffViewer)
+  && /\/api\/diff\/text/.test(uxCoreJs) && /ideAiDraftDiffFromDoc/.test(uxCoreJs)
+  && !existsSync(path.join(ROOT, 'ts', 'apps', 'server', 'src', 'domain', 'agent', 'snapshot.ts')),
+  'Git 统一 DiffDocument / PatchViewer / 异步；AI 审阅 chunk+cache+untrusted；笔记与内联草稿走同一 DiffDocument；snapshot.ts 已删');
 
 /* ---------- 3. 输出基线 ---------- */
 const passed = checks.filter((x) => x.pass).length;

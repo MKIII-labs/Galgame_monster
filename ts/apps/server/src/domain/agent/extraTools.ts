@@ -6,10 +6,11 @@
  * 参数与工具 schema 保持一致；执行复用各 domain 模块，不在这里复制业务。
  * 写类工具返回 undo（由 chat 登记撤销），其余只返回文本。
  */
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import type { UndoOp } from "./undoStore.ts";
 import { snap } from "./writeTools.ts";
+import { atomicWriteBuffer, prepareTextWrite } from "../changes/textCodec.ts";
 import { BLOCKED_SEGMENTS, resolvePath } from "./sandbox.ts";
 import { syntaxCheck } from "./langs.ts";
 import { findSymbol } from "./files.ts";
@@ -72,12 +73,12 @@ function strOf(v: unknown): string {
   return v == null ? "" : String(v);
 }
 /** 本次提交实际会写进 Git 历史的文件（提交前验证用，对齐 _commit_targets）。 */
-function commitTargets(root: string, args: Dict): string[] {
+async function commitTargets(root: string, args: Dict): Promise<string[]> {
   const raw = Array.isArray(args["paths"]) ? args["paths"] as unknown[] : [];
   const given = raw.map((p) => strOf(p)).filter(Boolean);
   if (given.length) return given;
   try {
-    const st = git.status(root);
+    const st = await git.status(root);
     const files = Array.isArray(st["files"]) ? st["files"] as Dict[] : [];
     const addAll = Boolean(args["all"]);
     return files.filter((f) => addAll || Boolean(f["staged"]))
@@ -588,8 +589,10 @@ export async function runExtraTool(sandbox: unknown, name: string, argsIn: unkno
         try {
           for (const f of files) {
             const target = strOf(f["path"]);
+            const prep = prepareTextWrite(target, strOf(f["new"]));
+            if (!prep.ok || !prep.buf) throw new Error(prep.error || "无法写入");
             undo.push(snap(target));
-            writeFileSync(target, strOf(f["new"]), "utf8");
+            atomicWriteBuffer(target, prep.buf);
             written.push(strOf(f["rel"]));
           }
         } catch (e) {
@@ -611,7 +614,7 @@ export async function runExtraTool(sandbox: unknown, name: string, argsIn: unkno
       let msg = strOf(a["message"]);
       let verifyNote = "";
       if (verifyMode !== "off") {
-        const v = await verifyBeforeCommit(root, commitTargets(root, a));
+        const v = await verifyBeforeCommit(root, await commitTargets(root, a));
         if (!v.ok) {
           return {
             text: "❌ 提交被拦下（提交前验证没通过）。\n" + v.note
@@ -621,7 +624,7 @@ export async function runExtraTool(sandbox: unknown, name: string, argsIn: unkno
         verifyNote = v.note;
         if (v.note.startsWith("已通过：")) msg += "\n\nVerified-by: " + v.note.slice("已通过：".length);
       }
-      const res = git.commit(root, msg, a["paths"] ?? null, Boolean(a["all"]));
+      const res = await git.commit(root, msg, a["paths"] ?? null, Boolean(a["all"]));
       const head = `已提交 ${strOf(res["hash"])}\n${strOf(res["summary"])}`;
       return { text: verifyNote ? `${head}\n验证：${verifyNote}` : head };
     }
@@ -657,7 +660,7 @@ export async function runExtraTool(sandbox: unknown, name: string, argsIn: unkno
           if (v.note.startsWith("已通过：")) msg += "\n\nVerified-by: " + v.note.slice("已通过：".length);
         }
         try {
-          const r = git.commit(root, msg, paths, false);
+          const r = await git.commit(root, msg, paths, false);
           notes.push(`${i + 1}. ${strOf(r["hash"])}  ${msg.split("\n")[0]}`);
         } catch (e) {
           return {

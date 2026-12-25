@@ -581,18 +581,6 @@ interface RunCommandOptions {
   /** 设置里的默认超时（0 表示不限，调用方按 -1 传入） */
   defaultTimeout?: number;
   onOutput?: ((chunk: string) => void) | null;
-  /** OS 沙箱回落普通执行时的提示（每条进程只提示一次）。 */
-  warn?: ((message: string) => void) | null;
-}
-let osSandboxWarned = false;
-function warnUnisolated(warn?: ((message: string) => void) | null): void {
-  if (osSandboxWarned || !warn) return;
-  osSandboxWarned = true;
-  try {
-    warn("[sandbox] OS 沙箱未启用，已退回普通执行；可在配置里关闭 agent_os_sandbox 跳过这项检查");
-  } catch {
-    /* 提示失败不能影响命令 */
-  }
 }
 /** 在沙箱内执行一条前台命令，返回结果文本（对齐 _t_run_command）。 */
 export async function runCommand(sandbox: unknown, argsIn: unknown, opts: RunCommandOptions = {},): Promise<string> {
@@ -641,7 +629,6 @@ async function runCommandInner(sandbox: unknown, argsIn: unknown, opts: RunComma
             env: cmdEnv(), timeout, stop: opts.stop ?? null, onLine: opts.onOutput ?? null,
             shellCmd: plan.shell ? display : null,
           },);
-        if (!res.isolated) warnUnisolated(opts.warn);
         const body = cleanOutput(res.output);
         // sandboxWin.run 里停止只回 -1（不带 stopped 标记），这里按 stop 标志还原语义
         if (res.stopped || (res.code === -1 && opts.stop?.isSet())) {
@@ -1180,7 +1167,7 @@ export async function runWorkflowScript(sandboxIn: unknown, argsIn: unknown, opt
           text = res.text;
           if (res.undo && opts.sid) {
             try {
-              registerUndo(opts.sid, res.undo, tool, sandbox);
+              registerUndo(opts.sid, res.undo, tool, sandbox, { _actor: "script", _tool: tool });
             } catch {
               /* ignore */
             }
@@ -1189,7 +1176,7 @@ export async function runWorkflowScript(sandboxIn: unknown, argsIn: unknown, opt
           text = `❌ 【工具错误】NOT_FOUND\n原因：未知工具：${tool}`;
         }
       } else {
-        text = rt.runReadTool(sandbox, tool, a);
+        text = await rt.runReadToolAsync(sandbox, tool, a);
       }
       const ok = !text.replace(/^\s+/, "").startsWith("❌");
       return [ok, text, ok ? "" : "TOOL_FAILED"];

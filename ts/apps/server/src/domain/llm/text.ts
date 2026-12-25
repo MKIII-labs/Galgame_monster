@@ -22,6 +22,9 @@ const FENCE_SRC = "^[ \\t]*(```|~~~)[ \\t]*([\\p{L}\\p{N}_+-]*)[ \\t]*$";
 const FENCE_FLAGS = "gmu";
 const FENCED_CALLS_RE = /```(?:json|tool)?\s*(\{[\s\S]*?\"calls\"[\s\S]*?\})\s*```\s*$/i;
 const PROTO_PAIR_MAX = 2000;
+/** 裸工具调用 JSON 回溯上限：只扫末尾窗口、最多尝试这么多个 '{'，避免长输出 O(n²)。 */
+const BARE_CALLS_SCAN_MAX = 200_000;
+const BARE_CALLS_TRY_MAX = 64;
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -288,8 +291,13 @@ export function extractBareCalls(text: unknown): [string, string] {
     const calls = parseCalls(block);
     if (calls.length && allKnown(calls)) return [s.slice(0, m.index).replace(/\s+$/, ""), block];
   }
-  for (let i = s.length - 1; i >= 0; i--) {
+  // 只回溯尾部一段窗口并限制尝试次数：模型输出很长时逐 '{' 做 JSON.parse 是 O(n²)，
+  // 会卡住整个事件循环；真正的裸调用 JSON 都在正文末尾附近。
+  const scanStart = Math.max(0, s.length - BARE_CALLS_SCAN_MAX);
+  let tries = 0;
+  for (let i = s.length - 1; i >= scanStart && tries < BARE_CALLS_TRY_MAX; i--) {
     if (s[i] !== "{") continue;
+    tries += 1;
     const cand = s.slice(i).trim();
     let obj: unknown;
     try {

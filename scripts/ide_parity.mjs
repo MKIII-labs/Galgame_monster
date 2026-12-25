@@ -1572,7 +1572,14 @@ try {
       await new Promise((r) => setTimeout(r, 250));
       let undoHits = 0;
       const off = __pvT.stubFetch((u, opts, orig) => {
-        if (u.includes('/api/agent/undo')) {
+        let hit = u.includes('/api/agent/undo');
+        if (u.includes('/api/changes/settle')) {
+          try {
+            const b = JSON.parse(String((opts && opts.body) || '{}'));
+            if (b && b.action === 'reject') hit = true;
+          } catch (e) { /* 非 JSON 忽略 */ }
+        }
+        if (hit) {
           undoHits++;
           return Promise.resolve(new Response(JSON.stringify({ ok: false, done: 0, failed: ['mock'], error: '部分快照已过期，整批未撤销' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
         }
@@ -1597,13 +1604,174 @@ try {
     })()`);
   });
 
+  await check('d11.review_v2_viewer_tools', '11 AI 协作与审阅', 'Phase 2 DiffViewer：Monaco DiffEditor + 布局/忽略空白/展开上下文工具栏 + hunk 接受跨刷新持久', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('v2view.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# V2\\n\\nV2_TOKEN here\\n' + 'line\\n'.repeat(9) + 'V2_TOKEN tail\\n' });
+      const tok = await __rcToken(rel, 'V2_TOKEN', 'V2_CHANGED');
+      reviewOpenFor(rel, tok);
+      const ready = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        return st.open && st.diffMode === 'monaco-diff' && !!document.querySelector('#ide-diff-editor .monaco-diff-editor')
+          && !document.querySelector('#ide-diff-tools').classList.contains('hidden');
+      }, 5000);
+      const chips0 = document.querySelectorAll('#ide-hunk-bar .hunk-chip').length;
+      // 接受第一段（服务端持久化）→ 剩余 chip 变少
+      const keepChip = document.querySelector('#ide-hunk-bar .hunk-chip .hunk-keep');
+      if (keepChip) keepChip.click();
+      const keptOk = await __rcWait(() => document.querySelectorAll('#ide-hunk-bar .hunk-chip').length < chips0, 3000);
+      // 布局切换 auto → split → unified → auto
+      const sideBtn = document.querySelector('#ide-diff-side');
+      sideBtn.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const side1 = GMIDE.reviewStore.state().prefs.side;
+      const sideLabel1 = sideBtn.textContent || '';
+      sideBtn.click(); await new Promise((r) => setTimeout(r, 60));
+      const side2 = GMIDE.reviewStore.state().prefs.side;
+      sideBtn.click(); await new Promise((r) => setTimeout(r, 60));
+      const side3 = GMIDE.reviewStore.state().prefs.side;
+      // 忽略空白开关（重渲染后保留已接受的 hunk）
+      const wsBtn = document.querySelector('#ide-diff-ws');
+      wsBtn.click();
+      const wsOn = await __rcWait(() => document.querySelector('#ide-diff-ws').getAttribute('aria-pressed') === 'true', 1500);
+      wsBtn.click();
+      const wsOff = await __rcWait(() => document.querySelector('#ide-diff-ws').getAttribute('aria-pressed') === 'false', 3000);
+      // 展开上下文 +10
+      const expBtn = document.querySelector('#ide-diff-expand');
+      expBtn.click();
+      const expOk = await __rcWait(() => (GMIDE.review.getState().expand || 0) === 10
+        && /已展开 \\+10/.test(document.querySelector('#ide-diff-expand').textContent || ''), 4000);
+      // 关闭 → 清空内存队列 → 从 v2 持久化恢复：接受处置跨刷新保持（服务端 dispositions）
+      ideReviewClose();
+      GMIDE.reviewStore.flush();
+      const saved = GMIDE.reviewStore.snapshot();
+      state.ideReview.length = 0;
+      state.ideReviewPending.length = 0;
+      const restored = GMIDE.reviewStore.restore();
+      await ideReviewShow(0);
+      const reopenOk = await __rcWait(() => GMIDE.review.getState().diffMode === 'monaco-diff'
+        && document.querySelectorAll('#ide-hunk-bar .hunk-chip').length < chips0, 5000);
+      const keep = document.querySelector('#ide-review-keep');
+      if (keep && !keep.disabled) keep.click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      ideReviewClose();
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return {
+        ok: ready && chips0 >= 2 && keptOk && side1 === 'split' && side2 === 'unified' && side3 === 'auto'
+          && /并排/.test(sideLabel1) && wsOn && wsOff && expOk && saved && saved.version === 2
+          && restored && reopenOk,
+        detail: 'viewer=' + ready + ' chips0=' + chips0 + ' kept=' + keptOk + ' side=' + side1 + '/' + side2 + '/' + side3
+          + ' label=' + sideLabel1 + ' ws=' + wsOn + '/' + wsOff + ' expand=' + expOk + ' saved=' + (saved && saved.version)
+          + ' restore=' + restored + '/reopen=' + reopenOk,
+      };
+    })()`);
+  });
+
+  await check('d11.review_v2_fallback_modes', '11 AI 协作与审阅', 'Phase 2 降级视图：二进制 / 超大摘要提示与只读占位（不走 Monaco DiffEditor）', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('v2bin.dat'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: 'V2BIN\\n' });
+      const tok = await __rcToken(rel, 'V2BIN', 'V2BIN2');
+      const base = {
+        ok: true, language: 'plaintext', hunks: [], gap_after: 0, old_sha: 'a'.repeat(40), new_sha: 'b'.repeat(40),
+        encoding: '', disk_sha: 'c'.repeat(40), change_id: 'chg_fake_v2', file_id: 'cf_fake_v2', op: 'modify', old_path: null,
+        change_status: 'pending', version: 1, etag: '"fake"',
+      };
+      let fake = Object.assign({}, base, {
+        render_mode: 'binary', binary: true, warnings: ['二进制文件不支持文本对比'],
+        stats: { adds: 0, dels: 0, old_total: 0, new_total: 0 },
+      });
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/changes/diff')) {
+          return Promise.resolve(new Response(JSON.stringify(fake), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      reviewOpenFor(rel, tok);
+      const binOk = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const stateEl = document.querySelector('#ide-review-state');
+        return st.diffMode === 'binary' && !!stateEl && !stateEl.classList.contains('hidden')
+          && /二进制/.test(stateEl.textContent || '') && document.querySelector('#ide-diff-tools').classList.contains('hidden');
+      }, 4000);
+      fake = Object.assign({}, base, {
+        render_mode: 'summary', binary: false, truncated: true, approximate_stats: true,
+        warnings: ['文件较大，仅返回统计摘要；请下载或直接打开查看'],
+        stats: { adds: 12, dels: 3, old_total: 50000, new_total: 50012 },
+      });
+      await ideReviewShow(0);
+      const sumOk = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const stateEl = document.querySelector('#ide-review-state');
+        return st.diffMode === 'summary' && !!stateEl && /统计摘要/.test(stateEl.textContent || '');
+      }, 4000);
+      off();
+      // 清掉桩文档写入的假 change_id/version，让收尾 settle 走真实 token
+      const stray = (state.ideReview || [])[0];
+      if (stray) { delete stray.changeId; delete stray.fileId; delete stray.version; delete stray.diskSha; }
+      const keep = document.querySelector('#ide-review-keep');
+      if (keep && !keep.disabled) keep.click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      ideReviewClose();
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return { ok: binOk && sumOk, detail: 'binary=' + binOk + ' summary=' + sumOk };
+    })()`);
+  });
+
+  await check('d11.review_v2_no_effect', '11 AI 协作与审阅', 'Phase 4 补丁：live diff 无差异（先写后删 / 已还原）显示占位提示与移出队列，不画空白 DiffEditor', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('v2empty.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: 'EMPTY_HEAD\\n' });
+      const tok = await __rcToken(rel, 'EMPTY_HEAD', 'EMPTY_DONE');
+      const fake = {
+        ok: true, render_mode: 'monaco-diff', language: 'plaintext', binary: false,
+        old_text: '', new_text: '', hunks: [], stats: { adds: 0, dels: 0, old_total: 0, new_total: 0 }, gap_after: 0,
+        warnings: ['目标当前不存在，本次改动已消失（可能已被删除或移出沙箱）'],
+        old_sha: 'a'.repeat(40), new_sha: 'b'.repeat(40), encoding: 'utf-8', disk_sha: '',
+        change_id: 'chg_fake_empty', file_id: 'cf_fake_empty', op: 'add', old_path: null,
+        change_status: 'pending', version: 1, etag: '"empty"', no_effect: true, no_effect_reason: 'file_missing',
+      };
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/changes/diff')) {
+          return Promise.resolve(new Response(JSON.stringify(fake), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      reviewOpenFor(rel, tok);
+      const shown = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const stateEl = document.querySelector('#ide-review-state');
+        const ed = RC.editor;
+        const txt = ed && ed.getModel() ? ed.getModel().getValue() : '';
+        return st.diffMode === 'empty' && !!stateEl && !stateEl.classList.contains('hidden')
+          && /当前不存在/.test(stateEl.textContent || '')
+          && !!stateEl.querySelector('[data-rc-action="rc-keep-expired"]')
+          && !document.querySelector('#ide-diff-editor .monaco-diff-editor')
+          && document.querySelector('#ide-diff-tools').classList.contains('hidden')
+          && /没有可显示的差异/.test(txt) && /当前不存在/.test(txt);
+      }, 4000);
+      const stray = (state.ideReview || [])[0];
+      if (stray) { delete stray.changeId; delete stray.fileId; delete stray.version; delete stray.diskSha; }
+      const btn = document.querySelector('#ide-review-state [data-rc-action="rc-keep-expired"]');
+      if (btn) btn.click();
+      const cleared = await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      off();
+      ideReviewClose();
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return { ok: shown && cleared, detail: '占位=' + shown + ' 移出队列=' + cleared };
+    })()`);
+  });
+
   await check('d11.review_expired_path', '11 AI 协作与审阅', '过期快照：保留 / 重试 / 查看文件路径可用', async () => {
     return ev(`(async () => {
       const rel = ${esc(relOf('expired.md'))};
       await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# E\\n\\nEXP_TOKEN\\n' });
       const tok = await __rcToken(rel, 'EXP_TOKEN', 'EXP_CHANGED');
       const off = __pvT.stubFetch((u, opts, orig) => {
-        if (u.includes('/api/sandbox/diff')) {
+        if (u.includes('/api/sandbox/diff') || u.includes('/api/changes/diff')) {
           return Promise.resolve(new Response(JSON.stringify({ ok: false, error: '找不到这次改动的原始内容（可能已撤销或超出保留条数）' }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
         }
         return orig(u, opts);
@@ -1684,7 +1852,8 @@ try {
         const diffShown = await __rcWait(() => {
           const st = GMIDE.review.getState();
           const ed = RC.editor;
-          const v = ed && ed.getModel() ? ed.getModel().getValue() : '';
+          const v = ed && ed.getModel() ? ed.getModel().getValue()
+            : (RC.diffView && typeof RC.diffView.getValue === 'function' ? RC.diffView.getValue() : '');
           return st.open && st.mode === 'git' && /changed by parity/.test(v);
         }, 2500);
         ideReviewClose();
@@ -1815,6 +1984,110 @@ try {
       return {
         ok: errShown && okShown && st.mode === 'git-review' && title === 'AI 审查' && file === '未提交的改动' && hiddenActions && summaryMode && collapsed && calls >= 2,
         detail: '失败态=' + errShown + ' 重试成功=' + okShown + ' mode=' + st.mode + ' title=' + title + ' scope=' + file + ' 隐藏写操作=' + hiddenActions + ' 摘要模式=' + summaryMode + ' 折叠=' + collapsed + ' calls=' + calls,
+      };
+    })()`);
+  });
+
+  await check('d11.git_diff_document_v2', '11 AI 协作与审阅', 'Phase 4 Git diff 走 DiffDocument：Monaco DiffEditor / 二进制 / 大文件摘要降级', async () => {
+    return ev(`(async () => {
+      const doc = {
+        ok: true, path: 'demo.js', render_mode: 'monaco-diff', language: 'javascript', binary: false,
+        old_text: 'const a = 1;\\n', new_text: 'const a = 2;\\n',
+        hunks: [{ old_start: 1, new_start: 1, gap_before: 0, old: ['const a = 1;'], old_kinds: ['del'],
+          new: ['const a = 2;'], new_kinds: ['ins'], word_diff: [{ old_line: 1, new_line: 1,
+            old_segments: [{ kind: 'del', text: '1' }], new_segments: [{ kind: 'add', text: '2' }] }] }],
+        stats: { adds: 1, dels: 1, old_total: 1, new_total: 1 }, gap_after: 0, warnings: [],
+        old_sha: 'a', new_sha: 'b', encoding: 'utf-8',
+      };
+      const binDoc = { ok: true, path: 'bin.dat', render_mode: 'binary', language: 'plaintext', binary: true,
+        hunks: [], stats: { adds: 0, dels: 0, old_total: 0, new_total: 0 }, gap_after: 0,
+        warnings: ['二进制文件不支持文本对比'], old_sha: 'a', new_sha: 'b', encoding: '' };
+      const bigDoc = { ok: true, path: 'big.txt', render_mode: 'summary', language: 'plaintext', binary: false,
+        hunks: [], stats: { adds: 0, dels: 0, old_total: 40001, new_total: 40001 }, gap_after: 0,
+        warnings: ['文件较大，仅返回统计摘要；请下载或直接打开查看'], old_sha: 'a', new_sha: 'b', encoding: 'utf-8', truncated: true };
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/git/diff')) {
+          let p = '';
+          try { p = JSON.parse(String((opts && opts.body) || '{}')).path || ''; } catch (e) { /* 忽略 */ }
+          const payload = p === 'bin.dat' ? { ok: true, binary: true, document: binDoc }
+            : (p === 'big.txt' ? { ok: true, adds: 0, dels: 0, document: bigDoc }
+              : { ok: true, adds: 1, dels: 1, document: doc });
+          return Promise.resolve(new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      await gitOpenDiff('demo.js', false);
+      const diffEditor = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        return st.mode === 'git' && st.diffMode === 'monaco-diff'
+          && !!document.querySelector('#ide-diff-editor .monaco-diff-editor');
+      }, 4000);
+      const v = RC.diffView && typeof RC.diffView.getValue === 'function' ? RC.diffView.getValue() : '';
+      const chip = document.querySelector('#ide-hunk-bar .hunk-chip');
+      const readOnlyHunk = !!chip && !chip.querySelector('.hunk-keep') && !chip.querySelector('.hunk-undo');
+      const file = (document.querySelector('#ide-review-file') || {}).textContent || '';
+      await gitOpenDiff('bin.dat', false);
+      const binShown = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const ed = RC.editor;
+        const txt = ed && ed.getModel() ? ed.getModel().getValue() : '';
+        return st.mode === 'git' && st.diffMode === 'binary' && /二进制/.test(txt) && !document.querySelector('#ide-diff-editor .monaco-diff-editor');
+      }, 3000);
+      await gitOpenDiff('big.txt', false);
+      const bigShown = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const ed = RC.editor;
+        const txt = ed && ed.getModel() ? ed.getModel().getValue() : '';
+        return st.mode === 'git' && st.diffMode === 'summary' && /差异摘要|统计摘要/.test(txt);
+      }, 3000);
+      off();
+      document.querySelector('#ide-review-close').click();
+      await new Promise((r) => setTimeout(r, 100));
+      return {
+        ok: diffEditor && /const a = 2;/.test(v) && readOnlyHunk && file === 'demo.js' && binShown && bigShown,
+        detail: 'DiffEditor=' + diffEditor + ' value=' + /const a = 2;/.test(v) + ' 只读hunk=' + readOnlyHunk
+          + ' file=' + file + ' binary降级=' + binShown + ' 摘要降级=' + bigShown,
+      };
+    })()`);
+  });
+
+  await check('d11.git_patch_viewer', '11 AI 协作与审阅', 'Phase 4 提交 patch 走 PatchViewer：结构化文件 / 语法高亮模型 / 行号开关 / 重命名与二进制摘要', async () => {
+    return ev(`(async () => {
+      const files = [
+        { path: 'demo.js', old_path: '', status: 'M', binary: false, adds: 1, dels: 1, language: 'javascript',
+          hunks: [{ old_start: 1, new_start: 1, gap_before: 0, old: ['const a = 1;'], old_kinds: ['del'],
+            new: ['const a = 2;'], new_kinds: ['ins'] }] },
+        { path: 'ren 新名.js', old_path: 'ren 旧名.js', status: 'R', binary: false, adds: 0, dels: 0,
+          hunks: [], language: 'javascript' },
+        { path: 'pic.bin', old_path: '', status: 'M', binary: true, adds: 0, dels: 0, hunks: [], language: 'plaintext' },
+      ];
+      const off = __pvT.stubFetch((u, opts, orig) => {
+        if (u.includes('/api/git/show')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, short: 'abc123', subject: 'rename commit',
+            adds: 1, dels: 1, patch: '', files: files }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig(u, opts);
+      });
+      await gitOpenCommit('abc123');
+      const shown = await __rcWait(() => !!RC.patchView && document.querySelectorAll('.patch-file').length === 3, 4000);
+      const title = (document.querySelector('#ide-review-title') || {}).textContent || '';
+      const pathTexts = Array.from(document.querySelectorAll('.patch-file-head')).map((x) => x.textContent || '');
+      const codeVal = RC.patchView && typeof RC.patchView.getValue === 'function' ? RC.patchView.getValue() : '';
+      const lnBefore = RC.patchView && RC.patchView.lineNumbers ? RC.patchView.lineNumbers() : null;
+      const lnBtn = document.querySelector('.patch-ln-btn');
+      if (lnBtn) lnBtn.click();
+      const lnAfter = RC.patchView && RC.patchView.lineNumbers ? RC.patchView.lineNumbers() : null;
+      const mode = GMIDE.review.getState().mode;
+      off();
+      document.querySelector('#ide-review-close').click();
+      await new Promise((r) => setTimeout(r, 100));
+      const hasRename = pathTexts.some((x) => /ren 旧名\\.js → ren 新名\\.js/.test(x));
+      const hasBinary = pathTexts.some((x) => /pic\\.bin/.test(x) && /二进制/.test(x));
+      return {
+        ok: shown && /rename commit/.test(title) && /const a = 1;/.test(codeVal) && /const a = 2;/.test(codeVal)
+          && hasRename && hasBinary && lnBefore === true && lnAfter === false && mode === 'git',
+        detail: 'shown=' + shown + ' title=' + title + ' code=' + (/const a = 2;/.test(codeVal)) + ' 重命名=' + hasRename
+          + ' 二进制=' + hasBinary + ' 行号=' + lnBefore + '→' + lnAfter + ' mode=' + mode,
       };
     })()`);
   });
@@ -6380,6 +6653,32 @@ try {
   for (const tid of terminalTids) {
     await nodeApi('/api/ide/term/kill', { tid, session_id: fixtureSid });
   }
+  await check('d11.review_solo_modal_diff', '11 AI 协作与审阅', 'Solo/弹窗审阅：Monaco DiffEditor 在 review-modal 内渲染，接受后队列清空', async () => {
+    return ev(`(async () => {
+      const rel = ${esc(relOf('solo.md'))};
+      await api('/api/sandbox/save', { session_id: state.sessions.current, path: rel, content: '# Solo\\n\\nSOLO_TOKEN\\n' });
+      const tok = await __rcToken(rel, 'SOLO_TOKEN', 'SOLO_CHANGED');
+      const prevMode = state.uiMode;
+      state.uiMode = 'solo';
+      reviewOpenFor(rel, tok);
+      const shown = await __rcWait(() => {
+        const st = GMIDE.review.getState();
+        const modal = document.querySelector('#review-modal');
+        const host = document.querySelector('#review-modal-card #ide-diff-editor .monaco-diff-editor');
+        return st.open && st.surface === 'modal' && !!modal && !modal.classList.contains('hidden')
+          && st.diffMode === 'monaco-diff' && !!host;
+      }, 5000);
+      const keep = document.querySelector('#ide-review-keep');
+      if (keep && !keep.disabled) keep.click();
+      await __rcWait(() => (state.ideReview || []).length === 0, 4000);
+      ideReviewClose();
+      state.uiMode = prevMode;
+      state.ideDirtyMap[rel] = false;
+      if ((state.ideTabList || []).includes(rel)) ideCloseTabForce(rel);
+      return { ok: shown, detail: 'modal=' + shown };
+    })()`);
+  });
+
   try {
     // 先关掉夹具标签与预览，避免删除夹具后 5s 外部监听去读已删除文件产生 400 噪声
     await ev(`(() => {

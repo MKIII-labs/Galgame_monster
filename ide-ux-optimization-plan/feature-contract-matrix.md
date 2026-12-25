@@ -181,7 +181,7 @@
 | D12-02 | 暂存 / 取消暂存 / 提交 / amend | 行内 ＋/－、全选、暂存选中等；`#ide-git-commit-btn` | 提交只包含已暂存内容；空提交信息拦截；成功后刷新状态/历史/树装饰；不改写用户提交历史除非显式 amend | 无变更/失败给原因；危险操作（丢弃/删除/清理）先确认；不自动 push | `parity:d12.git_interactive` 跳过（需要专用 git 夹具；不能改用户资料库） |
 | D12-03 | 历史 / 操作记录 / 分支 / 标签 / 同步 | 面板页签 changes/history/ops；分支菜单；fetch/pull/push | 历史分页/分支图开关；操作记录来自 `/api/git/ops`；分支/标签增删检出走接口；无远程时同步按钮禁用并说明 | 分支冲突/切换失败提示原因；pull 需确认；不覆盖未提交改动（由后端/前端确认） | `manual` / 专用 git 夹具待办 |
 | D12-04 | AI 提交信息 / AI 范围审查 | `#ide-git-ai-msg`、`#ide-git-review-btn` → `/api/ide/review` | Git 范围 AI 审查落入统一审阅中心摘要模式；加载 / 失败重试 / 成功摘要可折叠；只读不写盘；结果不再写入独立 `#ide-git-review` 旧视图 | 无仓库/无改动/模型失败给明确提示并可重试；审查只读不写盘；关闭恢复编辑器 | `parity:d11.git_review_summary_center`；Git 提交链路 `manual`（无仓库夹具） |
-| D12-05 | 只读 diff / 提交 patch | 点击 Git 变更行 `gitOpenDiff` / 提交 `gitOpenPatch` | 复用统一审阅中心与 DiffViewer，标记只读、隐藏接受 / 拒绝 / 全部按钮，保留文件 / 增删行与 hunk 导航；不改文件；Esc / 关闭返回编辑器 | 无快照/文件已删/二进制给原因；提交 patch 走同一 `makePatchDoc` 渲染 | `parity:d11.git_diff_readonly_center` |
+| D12-05 | 只读 diff / 提交 patch | 点击 Git 变更行 `gitOpenDiff` / 提交 `gitOpenPatch` | 复用统一审阅中心与 DiffViewer，标记只读、隐藏接受 / 拒绝 / 全部按钮，保留文件 / 增删行与 hunk 导航；不改文件；Esc / 关闭返回编辑器 | 无快照/文件已删/二进制给原因；Git diff 走 DiffDocument（Monaco DiffEditor / 摘要降级），提交 patch 走 PatchViewer（结构化文件、语法高亮、行号开关、rename/二进制摘要），旧字符串 patch 保留回退 | `parity:d11.git_diff_readonly_center`、`d11.git_diff_document_v2`、`d11.git_patch_viewer` |
 | D12-06 | 丢弃 / 删除 / 清理未跟踪 | 行内按钮 / 批量操作 | 全部破坏性操作必须确认（含未跟踪清理不可恢复）；确认后才调用接口 | 取消无副作用；部分失败报告结果不静默成功 | `manual` |
 
 ### D13 命令、批注与外部集成

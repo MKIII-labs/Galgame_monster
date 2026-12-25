@@ -14,7 +14,8 @@ import { askMeta, dismissAsk, pendingAsks, submitAnswers } from "../domain/agent
 import { buildAskAttachments } from "../domain/askAttachments.ts";
 import { dropUploadFiles } from "../domain/uploads.ts";
 import {
-  acceptToken, acceptTokensChecked, ensureUndoLoaded, listSteps, previewUndo, redoToken, turnUndo, undoToken, undoTokensChecked,
+  acceptToken, acceptTokensChecked, ensureUndoLoaded, listSteps, previewUndo, redoBlockedReason, redoToken, turnUndo,
+  undoToken, undoTokensChecked,
 } from "../domain/agent/undoStore.ts";
 import {
   globalRulesPath, loadGlobalRules, loadRules, rulesPath,
@@ -34,6 +35,12 @@ function sandboxOfSession(sid: string): string {
   if (!sid) return "";
   const s = findSession(loadSessions(false), sid);
   return s ? cleanSandbox((s as unknown as Record<string, unknown>)["sandbox"]) : "";
+}
+function sessionCtx(sid: string): { exists: boolean; sandbox: string } {
+  if (!sid) return { exists: false, sandbox: "" };
+  const s = findSession(loadSessions(false), sid);
+  if (!s) return { exists: false, sandbox: "" };
+  return { exists: true, sandbox: cleanSandbox((s as unknown as Record<string, unknown>)["sandbox"]) };
 }
 route("/api/agent/approve")(async (h) => {
   const body = await h.body();
@@ -63,15 +70,22 @@ route("/api/agent/approve")(async (h) => {
 });
 route("/api/agent/undo")(async (h) => {
   const body = await h.body();
-  ensureUndoLoaded(str(body["session_id"]));
+  const sid = str(body["session_id"]).trim();
+  if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
+  const ctx = sessionCtx(sid);
+  if (!ctx.exists) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
+  if (!ctx.sandbox) return jsonResponse({ ok: false, error: "会话未设置沙箱，无法撤销改动" }, 400, h.req);
+  ensureUndoLoaded(sid);
   const tokens = body["tokens"];
   if (Array.isArray(tokens) && tokens.length) {
-    const res = undoTokensChecked(tokens);
+    const res = undoTokensChecked(tokens, sid, ctx.sandbox);
     return jsonResponse(res, 200, h.req);
   }
   const token = str(body["token"]);
-  const ok = token ? undoToken(token) : false;
-  return jsonResponse({ ok }, 200, h.req);
+  const ok = token ? undoToken(token, sid, ctx.sandbox) : false;
+  return jsonResponse({
+    ok, ...(ok ? {} : { error: token ? "撤销失败：快照不存在、已处理或不属于当前会话" : "缺少 token" }),
+  }, 200, h.req);
 });
 /** 回滚前预览：会修改 / 删除 / 新建哪些文件（只读，不落盘）。 */
 route("/api/agent/undo/preview")(async (h) => {
@@ -94,25 +108,44 @@ route("/api/agent/steps")(async (h) => {
 /** 重做一步已撤销的写操作。 */
 route("/api/agent/redo")(async (h) => {
   const body = await h.body();
+  const sid = str(body["session_id"]).trim();
+  if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
+  const ctx = sessionCtx(sid);
+  if (!ctx.exists) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
+  if (!ctx.sandbox) return jsonResponse({ ok: false, error: "会话未设置沙箱，无法重做改动" }, 400, h.req);
   const token = str(body["token"]);
-  return jsonResponse({ ok: token ? redoToken(token) : false }, 200, h.req);
+  const ok = token ? redoToken(token, sid, ctx.sandbox) : false;
+  const error = ok ? "" : (token ? (redoBlockedReason(token, sid) || "重做失败：快照路径越界或不可用") : "缺少 token");
+  return jsonResponse({ ok, error }, 200, h.req);
 });
 /** 接纳变更：文件保持现状，丢弃 undo 快照（之后不能再撤回）。 */
 route("/api/agent/accept")(async (h) => {
   const body = await h.body();
-  ensureUndoLoaded(str(body["session_id"]));
+  const sid = str(body["session_id"]).trim();
+  if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
+  const ctx = sessionCtx(sid);
+  if (!ctx.exists) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
+  ensureUndoLoaded(sid);
   const tokens = body["tokens"];
   if (Array.isArray(tokens) && tokens.length) {
-    const res = acceptTokensChecked(tokens);
+    const res = acceptTokensChecked(tokens, sid);
     return jsonResponse(res, 200, h.req);
   }
   const token = str(body["token"]);
-  return jsonResponse({ ok: token ? acceptToken(token) : false }, 200, h.req);
+  const ok = token ? acceptToken(token, sid) : false;
+  return jsonResponse({
+    ok, ...(ok ? {} : { error: token ? "接纳失败：快照不存在或不属于当前会话" : "缺少 token" }),
+  }, 200, h.req);
 });
 /** 回滚本轮所有写操作（按相反顺序重放 undo token）。 */
 route("/api/agent/turn_undo")(async (h) => {
   const body = await h.body();
-  const [done, failed] = turnUndo(str(body["session_id"]));
+  const sid = str(body["session_id"]).trim();
+  if (!sid) return jsonResponse({ ok: false, error: "缺少 session_id" }, 400, h.req);
+  const ctx = sessionCtx(sid);
+  if (!ctx.exists) return jsonResponse({ ok: false, error: "会话不存在" }, 404, h.req);
+  if (!ctx.sandbox) return jsonResponse({ ok: false, error: "会话未设置沙箱，无法回滚改动" }, 400, h.req);
+  const [done, failed] = turnUndo(sid, ctx.sandbox);
   return jsonResponse({
     ok: done > 0, done, failed, error: done ? "" : "本轮没有可回滚的改动",
   }, 200, h.req);

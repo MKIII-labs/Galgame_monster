@@ -9,6 +9,8 @@
  */
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { atomicWriteBuffer, detectEol, encodeText, normalizeEol } from "./changes/textCodec.ts";
+import { decodeDiffBuffer } from "./diffContent.ts";
 import { isSecretPath } from "./agent/approval.ts";
 import { invalidateTree } from "./agent/fsApi.ts";
 import { loadEffectiveRules, matchRules } from "./agent/rules.ts";
@@ -79,7 +81,7 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
   const includeRxs = splitGlobs(opts.glob);
   const excludeRxs = splitGlobs(opts.exclude ?? "");
   const [rules, rerr] = loadEffectiveRules(sandbox);
-  const hits: Array<{ full: string; rp: string; newText: string; n: number; preview: Dict[] }> = [];
+  const hits: Array<{ full: string; rp: string; newText: string; enc: string; n: number; preview: Dict[] }> = [];
   let skipped = 0;
   let total = 0;
   for (const entry of walk(sandbox)) {
@@ -102,25 +104,22 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
       } catch {
         continue;
       }
-      let text: string;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
-      } catch {
+      const dec = decodeDiffBuffer(raw);
+      if (!dec.ok || dec.binary) {
         skipped += 1;
         continue;
       }
-      if (text.includes("\u0000")) {
-        skipped += 1;
-        continue;
-      }
+      const text = dec.text;
+      const eol = detectEol(text);
+      const replacement = normalizeEol(opts.replacement, eol);
       let n = 0;
       const newText = text.replace(rx, () => {
         n += 1;
-        return opts.replacement;
+        return replacement;
       });
       if (!n) continue;
       total += n;
-      hits.push({ full, rp, newText, n, preview: preview(text, rx, opts.replacement) });
+      hits.push({ full, rp, newText, enc: dec.encoding || "utf-8", n, preview: preview(text, rx, opts.replacement) });
     }
   }
   const plan = hits.map((h) => ({ path: h.rp, count: h.n, preview: h.preview }));
@@ -135,7 +134,7 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
   try {
     for (const h of hits) {
       undoOps.push(snap(h.full));
-      writeFileSync(h.full, h.newText, { encoding: "utf8" });
+      atomicWriteBuffer(h.full, encodeText(h.newText, h.enc));
       written.push({ path: h.rp, count: h.n });
     }
   } catch (e) {
@@ -143,7 +142,7 @@ export function replaceInSandbox(opts: ReplaceOptions): Dict {
     throw new Error(`写入失败：${(e as Error).message}`);
   }
   invalidateTree(sandbox);
-  const token = registerUndo(sid, undoOps, "全局替换", sandbox);
+  const token = registerUndo(sid, undoOps, "全局替换", sandbox, { _actor: "ide", _tool: "replace" });
   return {
     ok: true, total, files: written, token, skipped, truncated,
   };

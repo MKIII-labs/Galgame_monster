@@ -3,6 +3,8 @@
  *
  * 读类工具一律允许沙箱外绝对路径（allow_outside=True）；异常转稳定错误码后回灌。
  */
+import { join } from "node:path";
+import { ROOT } from "@gm/shared";
 import { clipText } from "../textclip.ts";
 import {
   codeContext, findSymbol, impactTool, listDir, listStepsTool, readFile, readFiles,
@@ -49,6 +51,74 @@ export async function runMcpTool(name: string, args: unknown): Promise<string> {
   text = clipText(wrapToolResult(text, name, a), MAX_RESULT_CHARS, "\n…（结果过长已截断）");
   return text;
 }
+/** 可能触发模型正则回溯 / 超大扫描的只读工具：在子进程里执行，带硬超时与 kill。 */
+const ISOLATED_READ_TOOLS = new Set([
+  "search_files", "search_code", "repo_map", "find_symbol", "code_context", "impact",
+]);
+const READ_TOOL_TIMEOUT_DEFAULT_MS = 20_000;
+const READ_TOOL_TIMEOUT_MAX_MS = 120_000;
+/** 隔离执行超时上限（毫秒）；GM_READ_TOOL_TIMEOUT_MS 可调（用于测试/运维）。 */
+export function readToolTimeoutMs(): number {
+  const raw = Number(process.env["GM_READ_TOOL_TIMEOUT_MS"] ?? "");
+  const n = Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : READ_TOOL_TIMEOUT_DEFAULT_MS;
+  return Math.max(50, Math.min(READ_TOOL_TIMEOUT_MAX_MS, n));
+}
+/**
+ * 异步版只读工具入口：检索/代码索引类工具放到独立 Bun 子进程执行并设硬超时，
+ * 超时直接 kill，主事件循环只 await（对齐 Claude Code 用 ripgrep 子进程 / Worker 隔离的思路）。
+ */
+export async function runReadToolAsync(
+  sandbox: unknown, name: string, args: unknown, caps: unknown = {}, opts: { raw?: boolean } = {},
+): Promise<string> {
+  if (!ISOLATED_READ_TOOLS.has(name)) return runReadTool(sandbox, name, args, caps, opts);
+  const timeout = readToolTimeoutMs();
+  const worker = join(import.meta.dir, "../../../../../tools/read_tool_worker.ts");
+  let proc: ReturnType<typeof Bun.spawn> | null = null;
+  try {
+    proc = Bun.spawn({
+      cmd: [process.execPath, worker],
+      stdin: "pipe", stdout: "pipe", stderr: "pipe", env: process.env, cwd: ROOT,
+    });
+    try {
+      const sink = proc.stdin;
+      if (sink && typeof sink === "object") {
+        sink.write(JSON.stringify({ sandbox, name, args, caps, opts }));
+        await sink.end();
+      }
+    } catch { /* 子进程提前退出由下面统一报错 */ }
+  } catch (e) {
+    return `❌ 【工具错误】SPAWN_FAILED\n原因：无法启动只读工具隔离进程：${(e as Error).message ?? String(e)}`;
+  }
+  const outP = new Response(proc.stdout as ReadableStream<Uint8Array>).text().catch(() => "");
+  const errP = new Response(proc.stderr as ReadableStream<Uint8Array>).text().catch(() => "");
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try { proc?.kill(); } catch { /* 已退出 */ }
+  }, timeout);
+  let code = 0;
+  try {
+    code = await proc.exited;
+  } finally {
+    clearTimeout(timer);
+  }
+  const out = await outP;
+  const err = await errP;
+  if (timedOut) {
+    return `❌ 【工具错误】TIMEOUT\n原因：只读工具 ${name} 执行超过 ${Math.round(timeout / 1000)}s，已终止子进程。`
+      + "\n恢复：缩小搜索范围 / 简化正则后重试（主服务未阻塞）。";
+  }
+  try {
+    const parsed = JSON.parse(out) as { ok?: boolean; text?: string; error?: string };
+    if (parsed && parsed.ok && typeof parsed.text === "string") return parsed.text;
+    if (parsed && parsed.ok === false) {
+      return `❌ 【工具错误】TOOL_ERROR\n原因：${parsed.error || "只读工具执行失败"}`;
+    }
+  } catch { /* 非 JSON 输出按子进程异常处理 */ }
+  const tail = String(err ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  return `❌ 【工具错误】TOOL_ERROR\n原因：只读工具隔离进程异常退出（code=${code}）${tail ? "：" + tail : ""}`;
+}
+
 export function runReadTool(sandbox: unknown, name: string, args: unknown, caps: unknown = {}, opts: { raw?: boolean } = {},
 ): string {
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Dict) : {};

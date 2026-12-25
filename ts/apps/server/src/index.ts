@@ -31,6 +31,7 @@ import "./api/misc.ts";
 import "./api/activity.ts";
 import "./api/memory.ts";
 import "./api/sandbox.ts";
+import "./api/changes.ts";
 import "./api/git.ts";
 import "./api/anno.ts";
 import "./api/agents.ts";

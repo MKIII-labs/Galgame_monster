@@ -134,7 +134,7 @@ route("/api/ide/format")(async (h) => {
     return jsonResponse({ ok: false, unsupported: true, error: note }, 200, h.req);
   }
   if (!ok) return jsonResponse({ ok: false, error: note }, 500, h.req);
-  const token = registerUndo(g.sid, [snapshot], "格式化：" + t.rel, g.sandbox);
+  const token = registerUndo(g.sid, [snapshot], "格式化：" + t.rel, g.sandbox, { _actor: "ide", _tool: "format" });
   invalidateTree(g.sandbox);
   return jsonResponse({ ok: true, token, note }, 200, h.req);
 });
@@ -329,7 +329,7 @@ route("/api/ide/lsp/rename")(async (h) => {
     return jsonResponse({ ok: false, error: `写入失败：${(e as Error).message}` }, 400, h.req);
   }
   invalidateTree(g.sandbox);
-  const token = registerUndo(g.sid, undoOps, "重命名为 " + newName, g.sandbox);
+  const token = registerUndo(g.sid, undoOps, "重命名为 " + newName, g.sandbox, { _actor: "ide", _tool: "lsp_rename" });
   return jsonResponse({ ok: true, files: written, count: written.length, token, note }, 200, h.req,);
 });
 // ---------------------------------------------------------------- LaTeX

@@ -2506,6 +2506,54 @@ function ideAiDraftDiffHtml(oldText, newText) {
   return '<div class="ai-hint">原选区（' + oldLines.length + ' 行）</div>' + del
     + '<div class="ai-hint">AI 改写（' + newLines.length + ' 行）</div>' + add;
 }
+/* Phase 4：内联草稿保留轻量 DOM，但差异由 DiffService 的 DiffDocument（词级 segments）驱动。 */
+function ideAiDraftSegHtml(text, segments) {
+  if (!Array.isArray(segments) || !segments.length) return escapeHtml(text || '');
+  let out = '';
+  segments.forEach((s) => {
+    const t = escapeHtml(s.text || '');
+    if (s.kind === 'del') out += '<span class="ai-seg-del">' + t + '</span>';
+    else if (s.kind === 'add') out += '<span class="ai-seg-add">' + t + '</span>';
+    else out += t;
+  });
+  return out || escapeHtml(text || '');
+}
+function ideAiDraftDiffFromDoc(doc) {
+  const built = (window.GMIDE && GMIDE.diff && GMIDE.diff.rowsFromDoc)
+    ? GMIDE.diff.rowsFromDoc(doc || {}) : { rows: [] };
+  const rows = built.rows || [];
+  const cap = rows.length > 160 ? rows.slice(0, 160).concat([{ kind: 'gap', text: '…（其余 ' + (rows.length - 160) + ' 行已省略）' }]) : rows;
+  const html = cap.map((row) => {
+    if (row.kind === 'gap') return '<div class="ai-hint">' + escapeHtml(row.text || '') + '</div>';
+    if (row.kind === 'del') {
+      return '<div class="ai-del">- ' + ideAiDraftSegHtml(row.text, row.segments) + '</div>';
+    }
+    if (row.kind === 'add') {
+      return '<div class="ai-add">+ ' + ideAiDraftSegHtml(row.text, row.segments) + '</div>';
+    }
+    return '<div class="ai-hint">  ' + escapeHtml(row.text || '') + '</div>';
+  }).join('');
+  return '<div class="ai-hint">行级差异（词级高亮）</div>' + html;
+}
+async function ideAiDraftRenderDiff() {
+  const st = IDE_INLINE;
+  const oldText = st.oldText;
+  const newText = st.newText;
+  const rel = st.rel;
+  let doc = null;
+  try {
+    const r = await api('/api/diff/text', { old_text: oldText, new_text: newText, path: rel, context: 3 });
+    if (r && r.ok && r.document) doc = r.document;
+  } catch (e) {
+    doc = null;
+  }
+  if (!st.active || st.oldText !== oldText || st.newText !== newText) return;
+  ideAiDraftPaint({
+    stateText: '草稿就绪 · 确认后才会写入编辑器', stateClass: '',
+    diffHtml: doc ? ideAiDraftDiffFromDoc(doc) : ideAiDraftDiffHtml(oldText, newText),
+    showApply: true, showRetry: false,
+  });
+}
 function ideAiDraftPaint(opt) {
   const box = ideInlineHost();
   if (!box) return;
@@ -2532,9 +2580,10 @@ function ideAiDraftShowBusy() {
 function ideAiDraftShowResult() {
   ideAiDraftPaint({
     stateText: '草稿就绪 · 确认后才会写入编辑器', stateClass: '',
-    diffHtml: ideAiDraftDiffHtml(IDE_INLINE.oldText, IDE_INLINE.newText),
-    showApply: true, showRetry: false,
+    diffHtml: '<div class="ai-hint">正在计算差异…</div>',
+    showApply: false, showRetry: false,
   });
+  void ideAiDraftRenderDiff();
 }
 function ideAiDraftShowError(msg) {
   ideAiDraftPaint({
@@ -4236,9 +4285,8 @@ function ideOnToolDone(obj, row, sid) {
     .map((p) => String(p).replace(/\\/g, '/'));
   paths.forEach((p) => { state.ideChanged.add(p); });
   // 记下这次写操作：同一轮同一文件合并成一条审阅记录
-  if (obj.undo && (obj.name === 'write_file' || obj.name === 'edit_file'
-                   || obj.name === 'multi_edit' || obj.name === 'apply_worktree')) {
-    const p = String(a.path || '').replace(/\\/g, '/');
+  if (obj.undo && /^(write_file|edit_file|multi_edit|apply_patch|apply_worktree|delete_file|move_file|copy_file|make_dir|notebook_edit|recover_file|download_file|doc_create)$/.test(obj.name)) {
+    const p = String(a.path || a.to || a.from || '').replace(/\\/g, '/');
     if (p) ideReviewAdd(p, obj.undo, obj.name, a, row, sid);
   }
   ideUpdateDiffBtn();

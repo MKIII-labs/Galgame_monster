@@ -141,7 +141,6 @@ const state = {
   ideReviewEditor: null,     // Solo 弹窗 diff 编辑器
   ideReviewModels: null,
   ideSettledTokens: {},      // token -> 'accepted' | 'undone'
-  reviewCardBtns: {},        // token -> [聊天卡片上的按钮]
   changeCards: [],           // 聊天流里的「文件改动声明」：{ row, items, el, open, sid }
   lastPlan: [],              // 最近一次 update_plan 的步骤（提示栏展开任务项用）
   sessionPlan: null,         // 当前会话最新的完整计划（右侧检查器「计划」页用）
@@ -291,8 +290,10 @@ async function api(path, body, opts) {
     });
     if (res.ok) return await res.json();
     let msg = '';
+    let payload = null;
     try {
       const j = await res.json();                     // 服务端通常带 error / message
+      payload = j;
       if (j && (j.message || j.error)) msg = String(j.message || j.error);
     } catch (e) { /* 响应不是 JSON（如 500 页面）→ 走下面的状态码推断 */ }
     const friendly = friendlyHttpError(msg, res);
@@ -308,7 +309,17 @@ async function api(path, body, opts) {
       else msg = '请求失败';
       msg += '（HTTP ' + s + '）';
     }
-    throw new Error(msg);
+    const err = new Error(msg);
+    // Phase 2：保留结构化错误（code/status/body），审阅动作据此展示并决定是否回退旧接口
+    try {
+      err.status = res.status;
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+        err.body = payload;
+        if (payload.code) err.code = String(payload.code);
+        if (payload.failed) err.failed = payload.failed;
+      }
+    } catch (e) { /* 冻结对象等极端情况忽略 */ }
+    throw err;
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (caller && caller.aborted) throw e;          // 调用方主动取消
@@ -526,6 +537,34 @@ function gmObsLog(tag, data) {
   } catch (e) { /* 忽略 */ }
   try { console.log("[stream] " + tag, data || ""); } catch (e) { /* 忽略 */ }
 }
+/* Diff / 审阅性能探针（仅内存，不联网；控制台或基准脚本读取 window.__gmDiffPerf）。 */
+window.__gmDiffPerf = (() => {
+  const events = [];
+  const now = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
+  return {
+    events,
+    mark(name, data) {
+      const ev = Object.assign({ name: String(name), t: +now().toFixed(1) },
+        data && typeof data === 'object' ? data : {});
+      events.push(ev);
+      if (events.length > 1000) events.splice(0, events.length - 1000);
+      return ev;
+    },
+    reset() { events.length = 0; },
+    summary() {
+      const by = {};
+      for (const e of events) {
+        const s = by[e.name] || (by[e.name] = { count: 0, total_ms: 0, max_ms: 0 });
+        s.count += 1;
+        const ms = Number(e.ms) || 0;
+        s.total_ms = +(s.total_ms + ms).toFixed(1);
+        if (ms > s.max_ms) s.max_ms = ms;
+      }
+      return { schema: 1, generated_at: new Date().toISOString(), count: events.length, by };
+    },
+    export() { return { schema: 1, generated_at: new Date().toISOString(), events: events.map((e) => ({ ...e })) }; },
+  };
+})();
 /* 平滑滚动也要尊重「减少动态效果」：reduce 时退化为瞬时定位。
    供 chat / reader / notes / 设置帮助等处的 scrollIntoView 复用。 */
 const GM_SMOOTH = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)

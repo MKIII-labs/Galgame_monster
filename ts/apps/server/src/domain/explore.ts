@@ -23,12 +23,12 @@ import { DATA_DIR } from "@gm/shared";
 import { getAgent, listAgents } from "./agentDefs.ts";
 import type { AgentSpec } from "./agentDefs.ts";
 import { agentToolSchemas } from "./agent/schemas.ts";
-import { isMcpTool, runMcpTool, runReadTool } from "./agent/runTool.ts";
+import { isMcpTool, runMcpTool, runReadToolAsync } from "./agent/runTool.ts";
 import * as mcp from "./mcp.ts";
 import * as worktree from "./agent/worktree.ts";
 import { effectiveThinkMode, loadConfig, providerChain, thinkingPayload } from "./config.ts";
 import { estimateMessagesTokens, formatToolResultMessage, trimToolResults } from "./context.ts";
-import { streamChat } from "./llm/stream.ts";
+import { streamChat, subagentStreamTimeouts } from "./llm/stream.ts";
 import { pyRoundTo } from "./tokens.ts";
 import { isDict, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
@@ -364,13 +364,13 @@ class ReadCache {
     this.allowOutside = Boolean(allowOutside);
     this.maxEntries = Math.max(4, pyInt(maxEntries, 24));
   }
-  call(name: string, argsIn: unknown): string {
+  async call(name: string, argsIn: unknown): Promise<string> {
     const args: Dict = isDict(argsIn) ? argsIn : {};
     const key = name + "|" + stableJson(args);
     const hit = this.items.get(key);
     if (hit !== undefined) return hit;
-    // 对齐 Python agent.run_tool：只读工具走 runReadTool（TS 侧已内置 allow_outside）
-    const text = runReadTool(this.sandbox, name, args);
+    // 检索类只读工具走隔离子进程 + 硬超时，避免回溯/超大扫描拖死主事件循环
+    const text = await runReadToolAsync(this.sandbox, name, args);
     this.items.set(key, text);
     while (this.items.size > this.maxEntries) {
       const first = this.items.keys().next();
@@ -1039,8 +1039,8 @@ async function defaultChat(ctx: ExploreCtx, messages: Dict[], schemas: Dict[], s
         const res = await streamChat(p.key, p.url, model || p.model || ctx.model || "", messages, {
           think: thinkingPayload(effectiveThinkMode(p.url), false, ctx.thinkLevel || "high"),
           shouldStop: stop ? () => stop.isSet() : undefined, allowTool: true, tools: schemas, maxTokens,
-          // streamChat 只有 idle/stall 看门狗：子代理显式不限，避免长思考被误杀
-          idleTimeout: 0, stallTimeout: 0, kind: p.kind,
+          // 子代理也要有看门狗：配置未给时回退 300s，卡死就中止而不是无限等
+          ...subagentStreamTimeouts(), kind: p.kind,
         });
         rr = res as unknown as ChatResult;
       } catch (e) {
@@ -1401,6 +1401,7 @@ async function runOne(q: Dict, ctx: ExploreCtx, cache: ReadCache, budget: Budget
         if (rr.visible) messages.push({ role: "assistant", content: rr.visible });
         const results: string[] = [];
         for (const call of calls) {
+          if (stop?.isSet() || nowSec() - t0 > hardTimeout) break;
           const name = str(call?.tool).trim();
           const args = isDict(call?.args) ? call.args : {};
           const mcpAllowed = mcpServers.length > 0 && isMcpTool(name)
@@ -1487,7 +1488,7 @@ async function runOne(q: Dict, ctx: ExploreCtx, cache: ReadCache, budget: Budget
             }
           } else {
             try {
-              out = cache.call(name, args);
+              out = await cache.call(name, args);
             } catch (e) {
               out = `工具执行失败：${msgOf(e)}`;
             }

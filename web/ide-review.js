@@ -6,10 +6,10 @@
    ============================================================ */
 /* Phase 4B：审阅中心按分组实例化。每个分组一份 DOM（左组沿用原 ID，右组克隆后以 data-rcid 映射），
    视图状态按 gid 分开；审阅队列 / 队列下标仍是会话级共享状态。 */
-const RC_VIEW_KEYS = ['open', 'surface', 'mode', 'seq', 'ctx', 'hunkIdx', 'editor', 'model', 'doc', 'git', 'summary',
+const RC_VIEW_KEYS = ['open', 'surface', 'mode', 'seq', 'ctx', 'expand', 'hunkIdx', 'editor', 'model', 'doc', 'diffView', 'patchView', 'lastPath', 'renderMode', 'git', 'summary',
   'retry', 'summaryRetry', 'annos', 'annosPath', 'annosOpen', 'aiBusy', 'busy', 'diffCtrl', 'returnFocus', 'state', 'aiSummary'];
 function rcNewView() {
-  return { open: false, surface: '', mode: 'ai', seq: 0, ctx: 3, hunkIdx: 0, editor: null, model: null, doc: null,
+  return { open: false, surface: '', mode: 'ai', seq: 0, ctx: 3, expand: 0, hunkIdx: 0, editor: null, model: null, doc: null, diffView: null, patchView: null, lastPath: '', renderMode: '',
     git: null, summary: null, retry: null, summaryRetry: null, annos: [], annosPath: '', annosOpen: false,
     aiBusy: false, busy: false, diffCtrl: null, returnFocus: null, state: null, aiSummary: false };
 }
@@ -44,6 +44,11 @@ function rcSetGroup(gid) { RC_BASE.gid = rcNormGid(gid); return RC_BASE.gid; }
 function rcGid() { return RC_BASE.gid || 'left'; }
 let ideReviewBusy = false;
 let ideReviewSeq = 0;
+function diffPerfNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function diffPerfMark(name, data) {
+  const p = window.__gmDiffPerf;
+  if (p && typeof p.mark === 'function') p.mark(name, data);
+}
 
 const RC_DOM = {};
 function rcDiffId(id) { return id === 'left' ? 'ide-diff' : 'ide-diff-' + rcNormGid(id); }
@@ -281,30 +286,174 @@ function rcEditor(M) {
   });
   return RC.editor;
 }
+function rcDestroyLegacyEditor() {
+  if (!RC.editor) return;
+  try { RC.editor.setModel(null); } catch (e) { /* 忽略 */ }
+  try { RC.editor.dispose(); } catch (e) { /* 忽略 */ }
+  RC.editor = null;
+  const host = rcEl('ide-diff-editor');
+  if (host) { try { host.replaceChildren(); host.removeAttribute('data-diff-mode'); } catch (e) { /* 忽略 */ } }
+}
 function rcDisposeModel() {
+  if (RC.diffView) { try { RC.diffView.dispose(); } catch (e) { /* 忽略 */ } RC.diffView = null; }
+  if (RC.patchView) { try { RC.patchView.dispose(); } catch (e) { /* 忽略 */ } RC.patchView = null; }
   if (RC.editor) { try { RC.editor.setModel(null); } catch (e) { /* 忽略 */ } }
   if (RC.model) { try { RC.model.dispose(); } catch (e) { /* 忽略 */ } }
   RC.model = null; RC.doc = null;
+}
+function rcRevealLine(ln) {
+  const line = Number(ln) || 0;
+  if (!line) return;
+  if (RC.diffView && typeof RC.diffView.revealLine === 'function') { RC.diffView.revealLine(line); return; }
+  if (RC.editor) { try { RC.editor.revealLineInCenter(line); RC.editor.setPosition({ lineNumber: line, column: 1 }); } catch (e) { /* 忽略 */ } }
+}
+function rcEffectiveCtx() {
+  return Math.max(0, Math.min(500, (Number(RC.ctx) || 0) + (Number(RC.expand) || 0)));
+}
+function rcViewPrefs() {
+  const st = window.GMIDE && GMIDE.reviewStore;
+  return st && typeof st.prefs === 'function' ? st.prefs() : { side: 'auto', ignoreWhitespace: false };
+}
+function rcFlag(name) {
+  const f = window.GMIDE && GMIDE.flags;
+  return !f || f[name] !== false;
+}
+function rcStore() { return (window.GMIDE && GMIDE.reviewStore) || null; }
+function rcStoreTouch(reason) {
+  const s = rcStore();
+  if (s && typeof s.touch === 'function') { try { s.touch(reason); } catch (e) { /* 忽略 */ } }
 }
 async function rcShowDoc(doc, path, opt) {
   const o = opt || {};
   const M = state.ideMonaco || (typeof loadMonaco === 'function' ? await loadMonaco() : null);
   if (!M) throw new Error('编辑器未加载，无法显示 diff');
+  const host = rcEl('ide-diff-editor');
+  const hadDiff = !!RC.diffView;
+  rcDisposeModel();
+  if (hadDiff && host) { try { host.replaceChildren(); host.removeAttribute('data-diff-mode'); } catch (e) { /* 忽略 */ } }
+  RC.renderMode = o.expired ? 'expired' : 'legacy';
+  if (RC.editor) { try { RC.editor.setModel(null); } catch (e) { /* 忽略 */ } }
   const ed = rcEditor(M);
   if (!ed) throw new Error('diff 查看器尚未挂载');
-  rcDisposeModel();
   RC.doc = doc;
   const scheme = o.scheme || (o.expired ? 'review' : 'review');
+  const tApply = diffPerfNow();
   const applied = GMIDE.diff.apply(M, ed, doc, {
     lang: o.lang || (typeof ideLangOf === 'function' ? ideLangOf(path || '') : 'plaintext'),
     scheme: scheme, path: path || '', query: o.query || ('rc-' + (++ideReviewSeq)),
     theme: typeof ideMonacoThemeName === 'function' ? ideMonacoThemeName() : 'vs',
-    lineNumbers: o.expired ? false : true,
+    lineNumbers: o.lineNumbers !== undefined ? o.lineNumbers !== false : !o.expired,
     oldDecos: [],
   });
-  if (applied) { RC.model = applied.model; }
+  if (applied) {
+    RC.model = applied.model;
+    diffPerfMark('diff.render', {
+      ms: +(diffPerfNow() - tApply).toFixed(1), rows: (doc.rows || []).length,
+      chars: String(doc.text || '').length, path: path || '',
+    });
+  }
   if (o.focusLine && ed.revealLineInCenter) { try { ed.revealLineInCenter(o.focusLine); } catch (e) { /* 忽略 */ } }
   try { ed.setScrollTop(o.scrollTop || 0); ed.focus(); } catch (e) { /* 忽略 */ }
+}
+/** 改动已被外部删除 / 还原时 old/new 相同且无 hunk：不能当正常 monaco-diff 画成空白编辑器。 */
+function rcIsEmptyDiffDoc(doc) {
+  if (!doc || doc.binary) return false;
+  const mode = String(doc.render_mode || 'monaco-diff');
+  if (mode !== 'monaco-diff' || doc.eol_changed) return false;
+  const st = doc.stats || {};
+  const hunks = Array.isArray(doc.hunks) ? doc.hunks : [];
+  return !hunks.length && !Number(st.adds) && !Number(st.dels);
+}
+/** Phase 2A：用 DiffDocument 渲染（monaco-diff 走 Monaco DiffEditor；hunks/summary/binary 降级合成视图）。 */
+async function rcShowDiffDocument(doc, path, opt) {
+  const o = opt || {};
+  const M = state.ideMonaco || (typeof loadMonaco === 'function' ? await loadMonaco() : null);
+  if (!M) throw new Error('编辑器未加载，无法显示 diff');
+  const host = rcEl('ide-diff-editor');
+  if (!host) throw new Error('diff 查看器尚未挂载');
+  const theme = typeof ideMonacoThemeName === 'function' ? ideMonacoThemeName() : 'vs';
+  const lang = typeof ideLangOf === 'function' ? ideLangOf(path || '') : (doc.language || 'plaintext');
+  const mode = String(doc.render_mode || 'monaco-diff');
+  const prefs = rcViewPrefs();
+  rcDisposeModel();
+  if (rcIsEmptyDiffDoc(doc)) {
+    const pdoc = (window.GMIDE && GMIDE.diffViewer && GMIDE.diffViewer.emptyDoc)
+      ? GMIDE.diffViewer.emptyDoc(doc)
+      : { rows: [{ text: '没有可显示的差异', cls: 'dv-gap', no: '', hunk: -1 }], text: '没有可显示的差异', hunkAt: [] };
+    await rcShowDoc(pdoc, path, Object.assign({}, o, { expired: true, lineNumbers: false }));
+    RC.renderMode = 'empty';
+    return 'empty';
+  }
+  if (mode === 'monaco-diff' && doc.old_text !== undefined && rcFlag('diffViewerV2')
+      && window.GMIDE && GMIDE.diffViewer) {
+    if (RC.editor) rcDestroyLegacyEditor();
+    try { host.replaceChildren(); } catch (e) { /* 忽略 */ }
+    const tApply = diffPerfNow();
+    const h = GMIDE.diffViewer.open(M, host, doc, {
+      path: path, lang: lang, theme: theme, side: prefs.side, ignoreWhitespace: !!prefs.ignoreWhitespace,
+    });
+    RC.diffView = h;
+    const hunkAt = [];
+    (Array.isArray(doc.hunks) ? doc.hunks : []).forEach((hk, i) => {
+      const hi = (hk && hk.index != null) ? Number(hk.index) : i;
+      hunkAt[hi] = Number(hk && hk.new_start) || 1;
+    });
+    RC.doc = { rows: [], text: '', hunkAt: hunkAt, diffDocument: doc, v2: true };
+    RC.renderMode = 'monaco-diff';
+    diffPerfMark('diff.render', {
+      ms: +(diffPerfNow() - tApply).toFixed(1), rows: (doc.hunks || []).length,
+      chars: String(doc.old_text || '').length + String(doc.new_text || '').length, path: path || '', mode: 'monaco-diff',
+    });
+    if (o.scrollTop) { try { h.setScrollTop(o.scrollTop); } catch (e) { /* 忽略 */ } }
+    if (o.focusLine) { try { h.revealLine(o.focusLine); } catch (e) { /* 忽略 */ } }
+    return 'monaco-diff';
+  }
+  if (mode === 'hunks') {
+    const compat = (window.GMIDE && GMIDE.diffViewer)
+      ? GMIDE.diffViewer.compatDocForHunks(doc)
+      : GMIDE.diff.makeDoc(doc);
+    await rcShowDoc(compat, path, Object.assign({}, o, { lineNumbers: o.lineNumbers !== false }));
+    RC.renderMode = 'hunks';
+    return 'hunks';
+  }
+  if (mode === 'summary' || mode === 'binary' || doc.binary) {
+    const isBin = mode === 'binary' || !!doc.binary;
+    const pdoc = (window.GMIDE && GMIDE.diffViewer)
+      ? (isBin ? GMIDE.diffViewer.binaryDoc(doc) : GMIDE.diffViewer.summaryDoc(doc))
+      : { rows: [{ text: isBin ? '二进制文件' : '仅返回统计摘要', cls: 'dv-gap', no: '', hunk: -1 }], text: isBin ? '二进制文件' : '仅返回统计摘要', hunkAt: [] };
+    await rcShowDoc(pdoc, path, Object.assign({}, o, { expired: true, lineNumbers: false }));
+    RC.renderMode = isBin ? 'binary' : 'summary';
+    return isBin ? 'binary' : 'summary';
+  }
+  const compat = GMIDE.diff.makeDoc(doc);
+  await rcShowDoc(compat, path, o);
+  RC.renderMode = 'legacy';
+  return 'legacy';
+}
+function rcRenderDiffTools(it) {
+  const box = rcEl('ide-diff-tools');
+  if (!box) return;
+  const hasHunks = !!(RC.doc && RC.doc.hunkAt && RC.doc.hunkAt.filter(Boolean).length);
+  const show = RC.mode === 'ai' && !!it && !it.expired && (!!RC.diffView || hasHunks);
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const prefs = rcViewPrefs();
+  const side = rcEl('ide-diff-side');
+  if (side) {
+    side.textContent = '布局：' + (prefs.side === 'split' ? '并排' : (prefs.side === 'unified' ? '单栏' : '自动'));
+    side.setAttribute('aria-pressed', prefs.side === 'split' ? 'true' : 'false');
+    side.disabled = !RC.diffView;
+  }
+  const ws = rcEl('ide-diff-ws');
+  if (ws) {
+    ws.setAttribute('aria-pressed', prefs.ignoreWhitespace ? 'true' : 'false');
+    ws.disabled = false;
+  }
+  const ex = rcEl('ide-diff-expand');
+  if (ex) {
+    ex.textContent = RC.expand ? ('已展开 +' + RC.expand + ' 行') : '展开上下文';
+    ex.disabled = RC.expand >= 500;
+  }
 }
 
 /* ---------------- 头部 / 批注锚点 ---------------- */
@@ -428,6 +577,7 @@ function rcCurrentPath() {
   return '';
 }
 function rcJumpAnno(line) {
+  if (RC.diffView) { rcRevealLine(line); return; }
   if (RC.doc && RC.doc.rows) {
     const i = RC.doc.rows.findIndex((r) => String(r.no) === String(line));
     if (i >= 0 && RC.editor) {
@@ -514,9 +664,7 @@ function rcStepHunk(delta) {
   if (next >= arr.length) next = arr.length - 1;
   RC.hunkIdx = next;
   const ln = arr[next];
-  if (ln && RC.editor) {
-    try { RC.editor.revealLineInCenter(ln); RC.editor.setPosition({ lineNumber: ln, column: 1 }); } catch (e) { /* 忽略 */ }
-  }
+  if (ln) rcRevealLine(ln);
   rcMarkHunkActive();
   const chip = rcEl('ide-hunk-bar') && rcEl('ide-hunk-bar').querySelector('.hunk-chip.active');
   if (chip && chip.scrollIntoView) { try { chip.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* 忽略 */ } }
@@ -556,7 +704,8 @@ function ideReviewClose(opts) {
   const surface = RC.surface;
   RC.open = false; RC.surface = ''; RC.seq += 1; state.ideReviewSurface = '';
   rcCloseMore();
-  rcState(null); rcHideHunkBar(); rcSummaryClear();
+  rcState(null); rcHideHunkBar(); rcSummaryClear(); rcRenderDiffTools(null);
+  RC.expand = 0; RC.lastPath = '';
   RC.annosOpen = false; rcRenderAnnos();
   if (surface === 'modal') {
     const modal = rcEl('review-modal');
@@ -588,6 +737,7 @@ async function rcRenderExpired(it, why) {
     });
   } catch (e) { /* 忽略 */ }
   rcHideHunkBar();
+  rcRenderDiffTools(null);
   rcState('error', '快照已过期：无法查看 diff / 撤销；可重试、查看文件或保留并移出队列。', [
     { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-keep-expired', label: '保留并移出' },
   ]);
@@ -597,55 +747,153 @@ async function rcRenderAI(opts) {
   const o = opts || {};
   const it = rcActiveItem();
   if (!it) return;
+  const tPerf = diffPerfNow();
   const seq = ++RC.seq;
   RC.mode = 'ai'; RC.git = null; RC.summary = null;
+  const prevPath = RC.lastPath || '';
+  const keepScroll = o.scrollTop != null ? Number(o.scrollTop)
+    : (o.preserveScroll !== false && prevPath === it.path
+      ? (RC.diffView ? RC.diffView.getScrollTop() : (RC.editor ? (function () { try { return RC.editor.getScrollTop(); } catch (e) { return 0; } })() : 0))
+      : 0);
   rcHeader();
+  rcRenderDiffTools(null);
   rcState('loading', '正在读取改动…');
-  RC.retry = () => rcRenderAI(o);
+  RC.retry = () => rcRenderAI(Object.assign({}, o, { scrollTop: keepScroll }));
   if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } }
   const ctrl = new AbortController();
   RC.diffCtrl = ctrl;
-  let r;
-  try {
-    r = await api('/api/sandbox/diff', {
-      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path, context: RC.ctx,
-    }, { signal: ctrl.signal });
-  } catch (e) {
-    if (seq !== RC.seq || ctrl.signal.aborted) return;
-    const msg = (e && e.message) || String(e);
-    if (/原始内容|已撤销|超出保留|过期|找不到|404/.test(msg)) {
-      it.expired = true;
-      RC.retry = () => rcRenderAI(o);
-      await rcRenderExpired(it, msg);
+  const sid = it.sid || state.sessions.current;
+  const prefs = rcViewPrefs();
+  const ctxEff = rcEffectiveCtx();
+  let r = null;
+  let v2 = false;
+  let v2Code = '';
+  let v2Status = 0;
+  if (rcFlag('diffViewerV2') && rcFlag('changeStoreV2')) {
+    const qs = 'session_id=' + encodeURIComponent(String(sid)) + '&undo=' + encodeURIComponent(String(it.baseToken || ''))
+      + '&path=' + encodeURIComponent(String(it.path || '')) + '&context=' + encodeURIComponent(String(RC.ctx))
+      + '&expand=' + encodeURIComponent(String(RC.expand || 0)) + (prefs.ignoreWhitespace ? '&ignore_whitespace=1' : '')
+      + '&live=1&dispositions=1';
+    try {
+      const res = await api('/api/changes/diff?' + qs, null, { method: 'GET', signal: ctrl.signal });
+      if (res && res.ok) { r = res; v2 = true; }
+    } catch (e) {
+      if (seq !== RC.seq || ctrl.signal.aborted) return;
+      const msg = (e && e.message) || String(e);
+      const body = e && e.body && typeof e.body === 'object' ? e.body : null;
+      v2Code = String((e && e.code) || (body && body.code) || '');
+      v2Status = Number((e && e.status) || 0);
+      const fb = v2Code === 'REVIEW_V2_DISABLED' || v2Code === 'CHANGE_NOT_FOUND' || v2Code === 'NOT_FOUND'
+        || (v2Status === 404 && v2Code === '');
+      if (!fb) {
+        if (v2Status === 410 || v2Code === 'EXPIRED' || v2Code === 'SNAPSHOT_MISSING') {
+          it.expired = true;
+          RC.retry = () => rcRenderAI(Object.assign({}, o, { scrollTop: keepScroll }));
+          await rcRenderExpired(it, msg);
+          return;
+        }
+        if (v2Status === 403 || v2Code === 'SECRET_DENIED') {
+          diffPerfMark('diff.error', { ms: +(diffPerfNow() - tPerf).toFixed(1), path: it.path, kind: 'secret' });
+        }
+        rcState('error', '读取改动失败：' + msg, [
+          { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+        ]);
+        return;
+      }
+    }
+  }
+  if (!v2) {
+    try {
+      r = await api('/api/sandbox/diff', {
+        session_id: sid, undo: it.baseToken, path: it.path, context: ctxEff,
+      }, { signal: ctrl.signal });
+    } catch (e) {
+      if (seq !== RC.seq || ctrl.signal.aborted) return;
+      const msg = (e && e.message) || String(e);
+      if (/二进制|过大|密钥/.test(msg)) {
+        diffPerfMark('diff.error', {
+          ms: +(diffPerfNow() - tPerf).toFixed(1), path: it.path,
+          kind: /二进制/.test(msg) ? 'binary' : (/过大/.test(msg) ? 'too_large' : 'secret'),
+        });
+      }
+      if (/原始内容|已撤销|超出保留|过期|找不到|404/.test(msg)) {
+        it.expired = true;
+        RC.retry = () => rcRenderAI(Object.assign({}, o, { scrollTop: keepScroll }));
+        await rcRenderExpired(it, msg);
+        return;
+      }
+      rcState('error', '读取改动失败：' + msg, [
+        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+      ]);
       return;
     }
-    rcState('error', '读取改动失败：' + msg, [
-      { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
-    ]);
-    return;
-  } finally {
-    if (RC.diffCtrl === ctrl) RC.diffCtrl = null;
   }
+  if (RC.diffCtrl === ctrl) RC.diffCtrl = null;
   if (seq !== RC.seq) return;
+  const tFetched = diffPerfNow();
   if (!r || !r.ok) {
     it.expired = true;
-    RC.retry = () => rcRenderAI(o);
+    RC.retry = () => rcRenderAI(Object.assign({}, o, { scrollTop: keepScroll }));
     await rcRenderExpired(it, (r && r.error) || '');
     return;
   }
   it.expired = false;
-  it.newSha = r.new_sha || '';
-  it.adds = Number(r.adds) || 0;
-  it.dels = Number(r.dels) || 0;
-  const doc = GMIDE.diff.makeDoc(r);
+  it.noEffect = false;
+  if (v2) {
+    const store = rcStore();
+    if (store && typeof store.applyDiffMeta === 'function') { try { store.applyDiffMeta(it, r); } catch (e) { /* 忽略 */ } }
+    it.newSha = r.new_sha || '';
+    it.adds = Number((r.stats && r.stats.adds) || 0);
+    it.dels = Number((r.stats && r.stats.dels) || 0);
+    it.kept = {};
+    (Array.isArray(r.hunks) ? r.hunks : []).forEach((h, i) => {
+      const hi = (h && h.index != null) ? Number(h.index) : i;
+      if (h && h.disposition === 'accept') it.kept[hi] = true;
+    });
+  } else {
+    it.newSha = r.new_sha || '';
+    it.adds = Number(r.adds) || 0;
+    it.dels = Number(r.dels) || 0;
+  }
   RC.hunkIdx = 0;
   // 若加载期间用户已经触发了错误提示（如批量操作失败），不要被迟到的 diff 结果清掉
   if (!RC.state || RC.state.kind === 'loading' || RC.state.kind === 'info') rcState(null);
+  let compatDoc;
   try {
-    await rcShowDoc(doc, it.path, {
-      query: 'ai-' + (++ideReviewSeq) + '-' + String(it.baseToken || '').slice(-6),
-      focusLine: o.focusHunk != null ? doc.hunkAt[o.focusHunk] : 0,
-    });
+    if (v2) {
+      const mode = String(r.render_mode || 'monaco-diff');
+      if (mode === 'binary' || r.binary) {
+        diffPerfMark('diff.error', { ms: +(diffPerfNow() - tFetched).toFixed(1), path: it.path, kind: 'binary' });
+        const msg = (Array.isArray(r.warnings) && r.warnings.length) ? r.warnings.join('；') : '二进制文件不支持文本对比';
+        rcState('info', msg, [{ id: 'rc-open-file', label: '在 IDE 查看' }]);
+      } else if (rcIsEmptyDiffDoc(r)) {
+        diffPerfMark('diff.error', { ms: +(diffPerfNow() - tFetched).toFixed(1), path: it.path, kind: 'empty' });
+        const msg = (Array.isArray(r.warnings) && r.warnings.length)
+          ? r.warnings.join('；') : '这次改动没有可显示的差异（可能已被删除或还原）';
+        it.noEffect = true;
+        rcState('info', msg, [
+          { id: 'rc-open-file', label: '查看文件' },
+          { id: 'rc-keep-expired', label: '保留并移出', primary: true },
+        ]);
+      } else if (mode === 'summary') {
+        diffPerfMark('diff.error', { ms: +(diffPerfNow() - tFetched).toFixed(1), path: it.path, kind: 'too_large' });
+        const msg = (Array.isArray(r.warnings) && r.warnings.length) ? r.warnings.join('；') : '文件较大，仅返回统计摘要';
+        rcState('info', msg, [{ id: 'rc-open-file', label: '在 IDE 查看' }]);
+      }
+      await rcShowDiffDocument(r, it.path, {
+        query: 'ai-' + (++ideReviewSeq) + '-' + String(it.baseToken || '').slice(-6),
+        scrollTop: keepScroll, focusLine: o.focusHunk != null ? (((r.hunks || [])[o.focusHunk] || {}).new_start || 0) : 0,
+      });
+      compatDoc = RC.doc || { rows: [], text: '', hunkAt: [] };
+    } else {
+      const doc = GMIDE.diff.makeDoc(r);
+      compatDoc = doc;
+      await rcShowDoc(doc, it.path, {
+        query: 'ai-' + (++ideReviewSeq) + '-' + String(it.baseToken || '').slice(-6),
+        scrollTop: keepScroll,
+        focusLine: o.focusHunk != null ? doc.hunkAt[o.focusHunk] : 0,
+      });
+    }
   } catch (e) {
     rcState('error', (e && e.message) || '无法显示 diff', [
       { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' },
@@ -653,11 +901,19 @@ async function rcRenderAI(opts) {
     return;
   }
   if (seq !== RC.seq) return;
-  rcRenderHunkBar(it, doc, false);
+  RC.lastPath = it.path;
+  rcRenderHunkBar(it, compatDoc, false);
+  rcRenderDiffTools(it);
   void rcLoadAnnos(it.path);
   if (typeof renderIdeTabs === 'function') renderIdeTabs();
   ideReviewCardRefresh();
   ideReviewTipRefresh();
+  const perfRows = v2 ? (Array.isArray(r.hunks) ? r.hunks.length : 0) : ((compatDoc && compatDoc.rows) || []).length;
+  const perfChars = v2 ? (String(r.old_text || '').length + String(r.new_text || '').length) : String((compatDoc && compatDoc.text) || '').length;
+  diffPerfMark('diff.open', {
+    ms: +(diffPerfNow() - tPerf).toFixed(1), fetch_ms: +(tFetched - tPerf).toFixed(1),
+    rows: perfRows, chars: perfChars, path: it.path, mode: 'ai',
+  });
   rcHeader();
 }
 async function rcReloadPaths(paths) {
@@ -676,22 +932,46 @@ async function rcRevertHunk(it, hi) {
   if (ideReviewBusy || !it) return;
   ideReviewBusy = true; RC.busy = true;
   rcHeader();
+  const keepScroll = RC.diffView ? RC.diffView.getScrollTop() : 0;
   RC.retry = () => rcRevertHunk(it, hi);
+  const store = rcStore();
+  const ctxEff = rcEffectiveCtx();
   try {
-    const r = await api('/api/sandbox/revert_hunks', {
-      session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path,
-      hunks: [hi], context: RC.ctx, sha: it.newSha || '',
-    });
-    if (!r || !r.ok) {
-      rcState('error', '拒绝这一段失败：' + ((r && r.error) || '未知错误'), [
+    let res;
+    if (store && typeof store.rejectHunk === 'function') {
+      res = await store.rejectHunk(it, hi, { context: ctxEff });
+    } else {
+      try {
+        const r = await api('/api/sandbox/revert_hunks', {
+          session_id: it.sid || state.sessions.current, undo: it.baseToken, path: it.path,
+          hunks: [hi], context: ctxEff, sha: it.newSha || '',
+        });
+        res = (r && r.ok) ? { ok: true, result: r } : { ok: false, error: (r && r.error) || '未知错误', code: (r && r.code) || '' };
+      } catch (e) {
+        res = { ok: false, error: (e && e.message) || String(e), code: (e && e.code) || '', status: Number((e && e.status) || 0) };
+      }
+    }
+    if (!res || !res.ok) {
+      const msg = (res && res.error) || '未知错误';
+      const code = (res && res.code) || '';
+      const status = Number((res && res.status) || 0);
+      if (code === 'EXPIRED' || status === 410 || code === 'SNAPSHOT_MISSING'
+          || /原始内容|已撤销|超出保留|过期|找不到/.test(msg)) {
+        it.expired = true;
+        RC.retry = () => rcRenderAI({ scrollTop: keepScroll });
+        await rcRenderExpired(it, msg);
+        return;
+      }
+      rcState('error', '拒绝这一段失败：' + msg, [
         { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
       ]);
       return;
     }
+    const r = (res && res.result) || {};
     it.kept = {};
     if (typeof toast === 'function') toast(r.changed ? '已拒绝这一段，其余改动保留' : '这一段没有产生改动');
     await rcReloadPaths([it.path]);
-    await rcRenderAI();
+    await rcRenderAI({ preserveScroll: true, scrollTop: keepScroll });
     if ((Number(it.adds) || 0) + (Number(it.dels) || 0) === 0) { rcDrop(it); return; }
     if (typeof ideIntelSchedule === 'function') ideIntelSchedule(state.ideOpen);
   } catch (e) {
@@ -708,6 +988,7 @@ function rcDrop(it) {
   if (i >= 0) list.splice(i, 1);
   if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
   (state.changeCards || []).forEach((c) => { c.items = (c.items || []).filter((x) => x !== it); });
+  rcStoreTouch('drop');
   ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
   if (!list.length) { ideReviewClose(); return; }
   state.ideReviewIdx = Math.min(state.ideReviewIdx, list.length - 1);
@@ -726,7 +1007,10 @@ async function ideReviewSettle(action) {
       if (typeof toast === 'function') toast('快照已过期，无法撤销；文件仍是改完后的内容');
       return;
     }
+    const st = rcStore();
+    if (st && typeof st.ackExpired === 'function') { try { await st.ackExpired(it); } catch (e) { /* 本地移除不阻塞 */ } }
     list.splice(state.ideReviewIdx, 1);
+    if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
     if (state.ideDiffs) delete state.ideDiffs[it.path];
     ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
     if (!list.length) { ideReviewClose(); if (typeof toast === 'function') toast('已移出审阅队列（快照已过期，文件未改动）'); return; }
@@ -739,38 +1023,50 @@ async function ideReviewSettle(action) {
   RC.seq += 1;
   if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
   rcAbortPrefetch();
+  const store = rcStore();
   try {
-    let r;
-    try {
-      r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
-        session_id: it.sid || state.sessions.current, tokens: tokens,
-      });
-    } catch (e) {
-      rcState('error', (accept ? '接受' : '拒绝') + '失败：' + ((e && e.message) || e), [
+    let res;
+    if (store && typeof store.settleItem === 'function') {
+      try {
+        res = await store.settleItem(it, accept ? 'accept' : 'reject', { context: rcEffectiveCtx() });
+      } catch (e) {
+        res = { ok: false, error: (e && e.message) || String(e), code: (e && e.code) || '', status: Number((e && e.status) || 0) };
+      }
+    } else {
+      try {
+        const r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
+          session_id: it.sid || state.sessions.current, tokens: tokens,
+        });
+        res = (r && r.ok) ? { ok: true, result: r } : { ok: false, error: (r && r.error) || '', failed: r && r.failed, code: (r && r.code) || '' };
+      } catch (e) {
+        res = { ok: false, error: (e && e.message) || String(e), code: (e && e.code) || '', status: Number((e && e.status) || 0) };
+      }
+    }
+    if (!res || !res.ok) {
+      rcState('error', (res && res.error) || ((accept ? '接受' : '拒绝') + '失败：快照可能已过期'), [
         { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
       ]);
       return;
     }
-    if (!r || !r.ok) {
-      rcState('error', (r && r.error) || ((accept ? '接受' : '拒绝') + '失败：快照可能已过期'), [
+    if (Array.isArray(res.failed) && res.failed.length) {
+      rcState('error', res.error || '部分快照已过期，整批未改动', [
         { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
       ]);
       return;
     }
-    if (Array.isArray(r.failed) && r.failed.length) {
-      rcState('error', r.error || '部分快照已过期，整批未改动', [
-        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
-      ]);
-      return;
+    if (store && typeof store.markSettled === 'function') {
+      store.markSettled(tokens, accept ? 'accepted' : 'undone');
+    } else {
+      state.ideSettledTokens = state.ideSettledTokens || {};
+      tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     }
-    state.ideSettledTokens = state.ideSettledTokens || {};
-    tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     ideReviewSyncCards(tokens, accept ? '已保留' : '已撤回');
     if (state.ideDiffs) delete state.ideDiffs[it.path];
     const li = list.indexOf(it);
     if (li >= 0) list.splice(li, 1);
     if (typeof ideProbe === 'function') ideProbe('review.settle.end', { action: action, ok: true, tokens: tokens.length });
     if (Array.isArray(state.ideReviewPending)) state.ideReviewPending = state.ideReviewPending.filter((x) => x !== it);
+    if (store && typeof store.removeItem === 'function') { try { store.removeItem(it); } catch (e) { /* 忽略 */ } }
     if (!accept) await rcReloadPaths([it.path]);
     ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
     if (!list.length) {
@@ -796,13 +1092,15 @@ async function rcSettleAllDo(action, items, opts) {
   const allItems = (items || []).slice();
   if (!tokens.length) {
     if (action === 'accept') {
-      // 全部是过期条目：本地移出队列（不改文件）
-      allItems.forEach((it) => {
+      // 全部是过期条目：明确移出队列（ack-expired，不改文件）
+      const st = rcStore();
+      for (const it of allItems) {
+        if (st && typeof st.ackExpired === 'function') { try { await st.ackExpired(it); } catch (e) { /* 忽略 */ } }
         [state.ideReview, state.ideReviewPending].forEach((arr) => {
           const i = (arr || []).indexOf(it); if (i >= 0) arr.splice(i, 1);
         });
         if (state.ideDiffs) delete state.ideDiffs[it.path];
-      });
+      }
       ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
       if (!(state.ideReview || []).length) ideReviewClose({ keepView: true });
       if (typeof toast === 'function') toast('已移出审阅队列（快照已过期，文件未改动）');
@@ -818,26 +1116,37 @@ async function rcSettleAllDo(action, items, opts) {
   if (RC.diffCtrl) { try { RC.diffCtrl.abort(); } catch (e) { /* 忽略 */ } RC.diffCtrl = null; }
   rcAbortPrefetch();
   const accept = action === 'accept';
+  const store = rcStore();
   try {
-    let r;
-    try {
-      r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
-        session_id: state.sessions.current, tokens: tokens,
-      });
-    } catch (e) {
-      rcState('error', (accept ? '全部接受' : '全部拒绝') + '失败：' + ((e && e.message) || e), [
+    let res;
+    if (store && typeof store.settleBatch === 'function') {
+      try {
+        res = await store.settleBatch(allItems, accept ? 'accept' : 'reject', { context: rcEffectiveCtx() });
+      } catch (e) {
+        res = { ok: false, error: (e && e.message) || String(e), code: (e && e.code) || '', status: Number((e && e.status) || 0) };
+      }
+    } else {
+      try {
+        const r = await api(accept ? '/api/agent/accept' : '/api/agent/undo', {
+          session_id: state.sessions.current, tokens: tokens,
+        });
+        res = (r && r.ok) ? { ok: true, result: r } : { ok: false, error: (r && r.error) || '', failed: r && r.failed, code: (r && r.code) || '' };
+      } catch (e) {
+        res = { ok: false, error: (e && e.message) || String(e), code: (e && e.code) || '', status: Number((e && e.status) || 0) };
+      }
+    }
+    if (!res || !res.ok || (Array.isArray(res.failed) && res.failed.length)) {
+      rcState('error', (res && res.error) || ((accept ? '全部接受' : '全部拒绝') + '失败：部分快照已过期'), [
         { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
       ]);
       return;
     }
-    if (!r || !r.ok || (Array.isArray(r.failed) && r.failed.length)) {
-      rcState('error', (r && r.error) || ((accept ? '全部接受' : '全部拒绝') + '失败：部分快照已过期'), [
-        { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
-      ]);
-      return;
+    if (store && typeof store.markSettled === 'function') {
+      store.markSettled(tokens, accept ? 'accepted' : 'undone');
+    } else {
+      state.ideSettledTokens = state.ideSettledTokens || {};
+      tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     }
-    state.ideSettledTokens = state.ideSettledTokens || {};
-    tokens.forEach((t) => { state.ideSettledTokens[t] = accept ? 'accepted' : 'undone'; });
     const paths = [];
     allItems.forEach((it) => {
       [state.ideReview, state.ideReviewPending].forEach((arr) => {
@@ -920,7 +1229,7 @@ async function ideGitReview(extra, title) {
   RC.mode = 'git-review'; RC.git = null; RC.doc = null;
   RC.summary = { extra: extra || {}, title: title || '未提交的改动', status: 'loading', meta: '', error: '' };
   rcDisposeModel();
-  rcState(null); rcHideHunkBar();
+  rcState(null); rcHideHunkBar(); rcRenderDiffTools(null);
   rcOpenSurface('ide');
   rcHeader();
   const box = rcEl('ide-review-ai');
@@ -945,6 +1254,7 @@ function rcOpenReadOnly(doc, opts) {
   RC.git = { path: o.path || '', title: o.title || 'Git 改动', stat: o.stat || '', scheme: o.scheme || 'gitdiff' };
   RC.hunkIdx = 0;
   rcState(null);
+  rcRenderDiffTools(null);
   rcOpenSurface('ide');
   rcHeader();
   void rcSummaryClear();
@@ -954,6 +1264,65 @@ function rcOpenReadOnly(doc, opts) {
   rcRenderHunkBar(null, doc, true);
   if (o.path) void rcLoadAnnos(o.path); else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
 }
+/* Phase 4：Git 只读 diff 走 DiffDocument（Monaco DiffEditor / hunks / summary / binary 降级），旧响应仍回退合成文档。 */
+async function rcOpenReadOnlyDocument(doc, opts) {
+  const o = opts || {};
+  RC.mode = 'git'; RC.summary = null;
+  RC.git = { path: o.path || '', title: o.title || 'Git 改动', stat: o.stat || '', scheme: o.scheme || 'gitdiff' };
+  RC.hunkIdx = 0;
+  rcState(null);
+  rcRenderDiffTools(null);
+  rcOpenSurface('ide');
+  rcHeader();
+  void rcSummaryClear();
+  try {
+    await rcShowDiffDocument(doc, o.path || o.title || '', {
+      scheme: RC.git.scheme, query: 'git-' + Date.now() + '-' + (++ideReviewSeq),
+      lineNumbers: true, lang: o.lang,
+    });
+  } catch (e) {
+    rcState('error', (e && e.message) || '无法显示 diff', [{ id: 'rc-dismiss', label: '关闭提示' }]);
+    return;
+  }
+  rcRenderHunkBar(null, RC.doc, true);
+  if (o.path) void rcLoadAnnos(o.path); else { RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader(); }
+}
+async function rcOpenReadOnlyPatch(title, patchOrFiles, statText) {
+  const structured = Array.isArray(patchOrFiles) || (patchOrFiles && typeof patchOrFiles === 'object');
+  if (structured && window.GMIDE && GMIDE.patchViewer) {
+    RC.mode = 'git'; RC.summary = null;
+    RC.git = { path: '', title: title || '提交', stat: statText || '', scheme: 'gitcommit' };
+    RC.hunkIdx = 0;
+    rcState(null);
+    rcDisposeModel();
+    rcRenderDiffTools(null);
+    rcRenderHunkBar(null, null, true);
+    rcOpenSurface('ide');
+    rcHeader();
+    void rcSummaryClear();
+    const M = state.ideMonaco || (typeof loadMonaco === 'function' ? await loadMonaco() : null);
+    const host = rcEl('ide-diff-editor');
+    if (!M || !host) {
+      rcState('error', '编辑器未加载，无法显示提交 patch', [{ id: 'rc-dismiss', label: '关闭提示' }]);
+      return;
+    }
+    if (RC.editor) rcDestroyLegacyEditor();
+    try { host.replaceChildren(); } catch (e) { /* 忽略 */ }
+    const files = Array.isArray(patchOrFiles) ? patchOrFiles : (patchOrFiles.files || []);
+    const handle = GMIDE.patchViewer.open(M, host, { files: files }, {
+      theme: typeof ideMonacoThemeName === 'function' ? ideMonacoThemeName() : 'vs',
+      lineNumbers: true,
+    });
+    RC.patchView = handle;
+    RC.renderMode = 'patch';
+    RC.doc = { rows: [], text: '', hunkAt: [], patch: true };
+    RC.annos = []; RC.annosPath = ''; rcRenderAnnos(); rcHeader();
+    return;
+  }
+  rcOpenReadOnly(GMIDE.diff.makePatchDoc(typeof patchOrFiles === 'string' ? patchOrFiles : ''), {
+    title: title || '提交', stat: statText || '', scheme: 'gitcommit',
+  });
+}
 async function ideGitOpenDiff(rel, staged) {
   let r;
   try {
@@ -962,15 +1331,21 @@ async function ideGitOpenDiff(rel, staged) {
     return typeof toast === 'function' && toast('读取改动失败：' + ((e && e.message) || e));
   }
   if (!r || !r.ok) return typeof toast === 'function' && toast((r && r.error) || '读取改动失败');
+  const title = staged ? 'Git 改动（已暂存）' : 'Git 改动';
+  if (r.document && rcFlag('diffViewerV2')) {
+    const st = r.document.stats || {};
+    await rcOpenReadOnlyDocument(r.document, {
+      path: rel, title: title, stat: '+' + (Number(st.adds) || 0) + '  −' + (Number(st.dels) || 0),
+    });
+    return;
+  }
   if (r.binary) return typeof toast === 'function' && toast('二进制文件不支持文本对比');
   rcOpenReadOnly(GMIDE.diff.makeDoc(r), {
-    path: rel, title: staged ? 'Git 改动（已暂存）' : 'Git 改动', stat: '+' + (r.adds || 0) + '  −' + (r.dels || 0),
+    path: rel, title: title, stat: '+' + (r.adds || 0) + '  −' + (r.dels || 0),
   });
 }
-function ideGitOpenPatch(title, patch, statText) {
-  rcOpenReadOnly(GMIDE.diff.makePatchDoc(patch || ''), {
-    title: title || '提交', stat: statText || '', scheme: 'gitcommit',
-  });
+function ideGitOpenPatch(title, patchOrFiles, statText) {
+  return rcOpenReadOnlyPatch(title, patchOrFiles, statText);
 }
 
 /* ---------------- 交互绑定 / 动作委托 ---------------- */
@@ -986,22 +1361,62 @@ function rcOnAction(el) {
   } else if (act === 'rc-retry') { if (RC.retry) void RC.retry(); }
   else if (act === 'rc-open-file') { const p = rcCurrentPath(); if (p) { ideReviewClose(); if (typeof openIdeFile === 'function') { if (state.uiMode === 'ide') openIdeFile(p); else if (typeof setUiMode === 'function') setUiMode('ide').then(() => openIdeFile(p)); } } }
   else if (act === 'rc-dismiss') rcState(null);
-  else if (act === 'rc-keep-expired') { if (it && it.expired) void ideReviewSettle('accept'); }
+  else if (act === 'rc-keep-expired') { if (it && (it.expired || it.noEffect)) void ideReviewSettle('accept'); }
   else if (act === 'hunk-prev') rcStepHunk(-1);
   else if (act === 'hunk-next') rcStepHunk(1);
-  else if (act === 'hunk-jump') {
+  else if (act === 'diff-side') {
+    const st = rcStore();
+    const prefs = rcViewPrefs();
+    const next = prefs.side === 'auto' ? 'split' : (prefs.side === 'split' ? 'unified' : 'auto');
+    if (st && typeof st.setPrefs === 'function') st.setPrefs({ side: next });
+    else RC.side = next;
+    if (RC.diffView && typeof RC.diffView.updateOptions === 'function') RC.diffView.updateOptions({ side: next });
+    rcRenderDiffTools(it);
+  } else if (act === 'diff-ws') {
+    const st = rcStore();
+    const prefs = rcViewPrefs();
+    const next = !prefs.ignoreWhitespace;
+    if (st && typeof st.setPrefs === 'function') st.setPrefs({ ignoreWhitespace: next });
+    if (RC.diffView && typeof RC.diffView.updateOptions === 'function') RC.diffView.updateOptions({ ignoreWhitespace: next, side: prefs.side });
+    if (RC.lastPath && it && it.path === RC.lastPath) void rcRenderAI({ preserveScroll: true });
+    else rcRenderDiffTools(it);
+  } else if (act === 'diff-expand') {
+    RC.expand = Math.min(500, (Number(RC.expand) || 0) + 10);
+    void rcRenderAI({ preserveScroll: true, keepHunk: true });
+  } else if (act === 'hunk-jump') {
     const ln = Number(el.dataset.line) || 0;
     const chip = el.closest('.hunk-chip');
     if (chip && chip.dataset.hi != null) RC.hunkIdx = Number(chip.dataset.hi);
-    if (ln && RC.editor) { try { RC.editor.revealLineInCenter(ln); RC.editor.setPosition({ lineNumber: ln, column: 1 }); } catch (e) { /* 忽略 */ } }
+    if (ln) rcRevealLine(ln);
     rcMarkHunkActive();
   } else if (act === 'hunk-keep') {
     if (it && !ideReviewBusy) {
       const hi = Number(el.dataset.hi);
-      it.kept = it.kept || {}; it.kept[hi] = true;
-      const chip = el.closest('.hunk-chip'); if (chip) chip.remove();
-      const bar = rcEl('ide-hunk-bar');
-      if (bar && !bar.querySelector('.hunk-chip')) bar.classList.add('hidden');
+      const done = () => {
+        const chip = el.closest('.hunk-chip'); if (chip) chip.remove();
+        const bar = rcEl('ide-hunk-bar');
+        if (bar && !bar.querySelector('.hunk-chip')) bar.classList.add('hidden');
+        rcRenderDiffTools(it);
+      };
+      const st = rcStore();
+      if (st && typeof st.acceptHunk === 'function') {
+        void st.acceptHunk(it, hi, { context: rcEffectiveCtx() }).then((res) => {
+          if (!res || !res.ok) {
+            rcState('error', '接受这一段失败：' + ((res && res.error) || '未知错误'), [
+              { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+            ]);
+            return;
+          }
+          done();
+        }).catch((e) => {
+          rcState('error', '接受这一段失败：' + ((e && e.message) || e), [
+            { id: 'rc-retry', label: '重试', primary: true }, { id: 'rc-open-file', label: '查看文件' }, { id: 'rc-dismiss', label: '关闭提示' },
+          ]);
+        });
+      } else {
+        it.kept = it.kept || {}; it.kept[hi] = true;
+        done();
+      }
     }
   } else if (act === 'hunk-undo') {
     if (it && !ideReviewBusy) void rcRevertHunk(it, Number(el.dataset.hi));
@@ -1201,9 +1616,9 @@ function ideChangedGroupsFromTools(tools) {
   (tools || []).forEach((t) => {
     if (!t || !t.write || !t.undo) return;
     const name = String(t.tool || '');
-    if (name !== 'write_file' && name !== 'edit_file' && name !== 'multi_edit' && name !== 'apply_worktree') return;
+    if (!/^(write_file|edit_file|multi_edit|apply_patch|apply_worktree|delete_file|move_file|copy_file|make_dir|notebook_edit|recover_file|download_file|doc_create)$/.test(name)) return;
     const a = t.args || {};
-    const path = String(a.path || '').replace(/\\/g, '/');
+    const path = String(a.path || a.to || a.from || '').replace(/\\/g, '/');
     if (!path) return;
     const c = ideReviewCounts(name, a);
     let g = groups.find((x) => x.path === path);
@@ -1291,6 +1706,15 @@ function ideReviewItemOf(token) {
 }
 /** P5：从工作区快照恢复审阅队列（不主动打开审阅面板；token 过期时由审阅中心提示）。 */
 function ideReviewRestoreSnapshot() {
+  const st = rcStore();
+  if (st && typeof st.restore === 'function') {
+    const ok = st.restore();
+    if (!ok) return false;
+    if (typeof ideUpdateDiffBtn === 'function') ideUpdateDiffBtn();
+    if (typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh();
+    if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh();
+    return true;
+  }
   if (!window.GMIDE || !GMIDE.workspace) return false;
   const rv = GMIDE.workspace.get().review || {};
   const items = Array.isArray(rv.items) ? rv.items : [];
@@ -1313,12 +1737,14 @@ function ideUpdateDiffBtn() {
   if (typeof renderIdeTabs === 'function') renderIdeTabs();
 }
 function ideReviewSyncCards(tokens, label) {
-  const map = state.reviewCardBtns || {};
   (tokens || []).forEach((t) => {
-    (map[t] || []).forEach((b) => {
-      b.disabled = true;
-      b.textContent = b.dataset && b.dataset.role === 'view' ? '已处理' : label;
-    });
+    try {
+      document.querySelectorAll('[data-review-token]').forEach((b) => {
+        if (b.getAttribute('data-review-token') !== t) return;
+        b.disabled = true;
+        b.textContent = b.dataset && b.dataset.role === 'view' ? '已处理' : label;
+      });
+    } catch (e) { /* 忽略 */ }
   });
 }
 function ideReviewAdd(rel, token, name, args, row, sid) {
@@ -1339,6 +1765,7 @@ function ideReviewAdd(rel, token, name, args, row, sid) {
   if (!state.ideDiffs) state.ideDiffs = {};
   state.ideDiffs[rel] = it.baseToken;
   if ((state.ideReview || []).indexOf(it) < 0) state.ideReview.push(it);
+  rcStoreTouch('add');
   ideUpdateDiffBtn();
   ideReviewLiveCard(row, owner);
 }
@@ -1369,6 +1796,7 @@ function ideReviewEndTurn(row, quiet, sid) {
   const queued = pending.filter((it) => (state.ideReview || []).indexOf(it) >= 0);
   const start = queued.length ? state.ideReview.indexOf(queued[0]) : state.ideReview.length - fresh.length;
   fresh.forEach((it) => state.ideReview.push(it));
+  rcStoreTouch('end-turn');
   ideUpdateDiffBtn();
   if (row) ideReviewCardBuild(row, pending, owner);
   ideReviewCardRefresh();
@@ -1392,6 +1820,7 @@ function rcAbortPrefetch() {
 async function ideReviewPrefetchStats(items) {
   const active = (state.ideReview || [])[state.ideReviewIdx];
   const activeTokens = active && Array.isArray(active.tokens) ? active.tokens : [];
+  const tPref = diffPerfNow();
   await Promise.all((items || []).map(async (it) => {
     if (!it || !it.baseToken) return;
     if (state.ideSettledTokens && state.ideSettledTokens[it.baseToken]) return;
@@ -1407,6 +1836,7 @@ async function ideReviewPrefetchStats(items) {
     } catch (e) { /* 统计失败 / 取消不影响审阅 */ }
     finally { RC_PREFETCH.delete(ctrl); }
   }));
+  diffPerfMark('diff.prefetch', { files: (items || []).length, ms: +(diffPerfNow() - tPref).toFixed(1) });
   if (typeof renderIdeTabs === 'function') renderIdeTabs();
   ideReviewCardRefresh(); ideReviewTipRefresh();
 }
@@ -1560,20 +1990,32 @@ function ideReviewTipBind() {
 
 /* ---------------- 队列入口：show / open / forget ---------------- */
 function reviewForgetToken(token) {
-  const lists = [state.ideReviewPending || [], state.ideReview || []];
-  let currentGone = false;
-  lists.forEach((arr) => {
-    for (let i = arr.length - 1; i >= 0; i--) {
-      const it = arr[i];
-      const at = (it.tokens || []).indexOf(token);
-      if (at < 0) continue;
-      it.tokens.splice(at, 1);
-      if (it.tokens.length) continue;
-      if (arr === state.ideReview && i === state.ideReviewIdx && RC.open) currentGone = true;
-      arr.splice(i, 1);
-    }
-  });
+  const list = state.ideReview || [];
+  const active = list[state.ideReviewIdx];
+  const wasActive = !!(active && (active.tokens || []).indexOf(token) >= 0);
+  const st = rcStore();
+  if (st && typeof st.forgetToken === 'function') {
+    st.forgetToken(token);
+  } else {
+    const lists = [state.ideReviewPending || [], state.ideReview || []];
+    const seen = new Set();
+    lists.forEach((arr) => {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const it = arr[i];
+        if (!it || seen.has(it)) continue;
+        seen.add(it);
+        const at = (it.tokens || []).indexOf(token);
+        if (at < 0) continue;
+        it.tokens.splice(at, 1);
+        if (it.tokens.length) continue;
+        const pi = state.ideReviewPending.indexOf(it); if (pi >= 0) state.ideReviewPending.splice(pi, 1);
+        const ii = (state.ideReview || []).indexOf(it); if (ii >= 0) state.ideReview.splice(ii, 1);
+      }
+    });
+    rcStoreTouch('forget-token');
+  }
   ideUpdateDiffBtn(); ideReviewCardRefresh(); ideReviewTipRefresh();
+  const currentGone = RC.open && wasActive && (!active || !(active.tokens || []).length || !(state.ideReview || []).includes(active));
   if (!currentGone) return;
   if ((state.ideReview || []).length) ideReviewShow(Math.min(state.ideReviewIdx, state.ideReview.length - 1));
   else ideReviewClose();
@@ -1589,6 +2031,7 @@ function reviewOpenFor(path, token) {
     if (pi >= 0) state.ideReviewPending.splice(pi, 1);
   }
   if ((state.ideReview || []).indexOf(it) < 0) state.ideReview.push(it);
+  rcStoreTouch('open-for');
   ideUpdateDiffBtn();
   return ideReviewShow(state.ideReview.indexOf(it));
 }
@@ -1609,7 +2052,7 @@ function ideReviewShow(idx) {
   const surface = ideReviewSurfaceForShow();
   state.ideReviewSurface = surface;
   const prevMode = RC.mode;
-  RC.mode = 'ai'; RC.git = null; RC.summary = null; RC.ctx = 3; RC.hunkIdx = 0;
+  RC.mode = 'ai'; RC.git = null; RC.summary = null; RC.ctx = 3; RC.hunkIdx = 0; RC.expand = 0; RC.lastPath = '';
   if (prevMode !== 'ai') rcSummaryClear();
   rcOpenSurface(surface);
   rcHeader();
@@ -1629,8 +2072,32 @@ function ideReviewHostState() {
     file: rcCurrentPath(), annos: RC.annos.length,
     hunkIdx: RC.hunkIdx, hunkCount: (RC.doc && RC.doc.hunkAt ? RC.doc.hunkAt.length : 0),
     summary: !!RC.aiSummary, annosOpen: RC.annosOpen,
+    diffMode: RC.diffView ? 'monaco-diff' : (RC.renderMode || ((RC.doc && RC.doc.diffDocument && RC.doc.diffDocument.render_mode) || 'legacy')),
+    diffViewerV2: !!(RC.diffView && rcFlag('diffViewerV2')),
+    scrollTop: RC.diffView ? RC.diffView.getScrollTop() : 0,
+    expand: Number(RC.expand) || 0,
   };
 }
+/* Phase 2B：订阅 ReviewStore 统一刷新各展示面（多分组/提示栏/检查器/卡片），避免手工漏同步。 */
+(function subscribeReviewStoreRefresh() {
+  const st = rcStore();
+  if (!st || typeof st.subscribe !== 'function') return;
+  let queued = false;
+  st.subscribe(function () {
+    if (queued) return;
+    queued = true;
+    const run = function () {
+      queued = false;
+      try { if (typeof ideUpdateDiffBtn === 'function') ideUpdateDiffBtn(); } catch (e) { /* 忽略 */ }
+      try { if (typeof ideReviewCardRefresh === 'function') ideReviewCardRefresh(); } catch (e) { /* 忽略 */ }
+      try { if (typeof ideReviewTipRefresh === 'function') ideReviewTipRefresh(); } catch (e) { /* 忽略 */ }
+      try { if (typeof rcHeader === 'function') rcHeader(); } catch (e) { /* 忽略 */ }
+      try { if (typeof rcRenderDiffTools === 'function') rcRenderDiffTools(rcActiveItem()); } catch (e) { /* 忽略 */ }
+    };
+    if (typeof queueMicrotask === 'function') queueMicrotask(run);
+    else setTimeout(run, 0);
+  });
+})();
 Object.assign(window.GMIDE = window.GMIDE || {}, {
   review: {
     open: () => RC.open, mode: ideReviewMode, isOpen: ideReviewIsOpen, canAct: ideReviewCanAct,

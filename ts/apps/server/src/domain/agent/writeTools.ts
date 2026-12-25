@@ -3,10 +3,10 @@
  *
  * 只做「执行 + 写前快照」，审批与读前守卫由调用方（chat 主循环）负责。
  */
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import iconv from "iconv-lite";
-import { pySplitLines, readTextFile } from "./io.ts";
+import { atomicWriteBuffer, detectEol, encodeText, normalizeEol, prepareTextWrite } from "../changes/textCodec.ts";
+import { looksBinary, pySplitLines, readTextFile } from "./io.ts";
 import { realPath, relPath, resolvePath } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { isDict, isDir, isFile } from "@gm/shared/util";
@@ -31,11 +31,15 @@ export function writeFile(root: unknown, args: unknown): WriteResult {
   const raw = a["content"];
   if (raw === null || raw === undefined) return { text: "缺少 content 参数", undo: null };
   const content = String(raw);
-  const undoOp = snap(p);
+  const prep = prepareTextWrite(p, content);
+  if (!prep.ok || !prep.buf) return { text: `❌ ${prep.error || "无法写入"}：${relPath(root, p)}`, undo: null };
   const parent = dirname(p);
   if (parent) mkdirSync(parent, { recursive: true });
-  writeFileSync(p, content, { encoding: "utf8" });
-  const existed = undoOp.kind === "restore" ? undoOp.existed : true;
+  const undoOp = prep.existed && prep.rawBefore
+    ? { kind: "restore" as const, path: p, existed: true, data: prep.rawBefore }
+    : { kind: "restore" as const, path: p, existed: false, data: Buffer.alloc(0) };
+  atomicWriteBuffer(p, prep.buf);
+  const existed = prep.existed;
   const lines = pySplitLines(content);
   const tail = lines.slice(0, 40)
     .map((s, i) => `${i + 1} | ${s}`)
@@ -65,13 +69,23 @@ function editFile(root: unknown, args: unknown): WriteResult {
   if (oldRaw === null || oldRaw === undefined || newRaw === null || newRaw === undefined) {
     return { text: "缺少 old / new 参数", undo: null };
   }
-  const oldText = String(oldRaw);
-  const newText = String(newRaw);
+  if (looksBinary(p)) return { text: "❌ 这是二进制文件，不能用文本方式编辑：" + relPath(root, p), undo: null };
+  const oldRawText = String(oldRaw);
   const { text, enc } = readTextFile(p, 0);
-  const cnt = countOccurrences(text, oldText);
+  const eol = detectEol(text);
+  const newText = normalizeEol(String(newRaw), eol);
+  let oldText = oldRawText;
+  let cnt = countOccurrences(text, oldText);
+  if (cnt === 0 && eol !== "mixed" && eol !== "lf") {
+    const alt = normalizeEol(oldRawText, eol);
+    if (alt !== oldRawText) {
+      oldText = alt;
+      cnt = countOccurrences(text, oldText);
+    }
+  }
   if (cnt === 0) {
     return {
-      text: "未找到要替换的内容（注意 old 必须是原文，且不含行号前缀）：\n" + oldText.slice(0, 200), undo: null,
+      text: "未找到要替换的内容（注意 old 必须是原文，且不含行号前缀）：\n" + oldRawText.slice(0, 200), undo: null,
     };
   }
   if (cnt > 1) {
@@ -109,7 +123,9 @@ function multiEdit(root: unknown, args: unknown): WriteResult {
   if (edits.length > 50) {
     return { text: `❌ 一次最多 50 处修改（当前 ${edits.length} 处），请分批`, undo: null };
   }
+  if (looksBinary(p)) return { text: "❌ 这是二进制文件，不能用文本方式编辑：" + relPath(root, p), undo: null };
   const { text, enc } = readTextFile(p, 0);
+  const eol = detectEol(text);
   let out = text;
   const rows: string[] = [];
   for (let i = 0; i < edits.length; i++) {
@@ -119,19 +135,23 @@ function multiEdit(root: unknown, args: unknown): WriteResult {
     if (!("old" in e) || !("new" in e)) {
       return { text: `❌ 第 ${label} 处缺少 old / new`, undo: null };
     }
-    const oldText = String(e["old"]);
-    const newText = String(e["new"]);
+    let oldText = normalizeEol(String(e["old"]), eol);
+    const newText = normalizeEol(String(e["new"]), eol);
     if (!oldText) {
       return {
         text: `❌ 第 ${label} 处 old 为空；要插入内容请把它并进相邻的 old/new`,
         undo: null,
       };
     }
-    const cnt = countOccurrences(out, oldText);
+    let cnt = countOccurrences(out, oldText);
+    if (cnt === 0 && eol !== "mixed" && eol !== "lf") {
+      const alt = normalizeEol(String(e["old"]), eol);
+      if (alt !== oldText) { oldText = alt; cnt = countOccurrences(out, oldText); }
+    }
     if (cnt === 0) {
       return {
         text: `❌ 第 ${label} 处未找到要替换的内容（old 必须是原文，且不含行号前缀）：\n`
-          + oldText.slice(0, 200), undo: null,
+          + String(e["old"]).slice(0, 200), undo: null,
       };
     }
     if (cnt > 1 && !e["replace_all"]) {
@@ -233,6 +253,7 @@ export function applyPatch(root: unknown, args: unknown): WriteResult {
   const a = isDict(args) ? args : {};
   const p = resolvePath(root, a["path"]);
   if (!isFile(p)) return { text: "文件不存在：" + relPath(root, p), undo: null };
+  if (looksBinary(p)) return { text: "❌ 这是二进制文件，不能用补丁编辑：" + relPath(root, p), undo: null };
   const patch = String(a["patch"] ?? "");
   if (!patch.trim()) {
     return { text: "❌ apply_patch 需要 patch（unified diff，含 @@ hunk）", undo: null };
@@ -299,10 +320,11 @@ function copyFile(root: unknown, args: unknown): WriteResult {
   }
   const parent = dirname(dst);
   if (parent) mkdirSync(parent, { recursive: true });
+  const undoOp = snap(dst);
   copyFileSync(src, dst);
   return {
     text: `已复制：${relPath(root, src)} → ${relPath(root, dst)}（${statSync(dst).size} 字节）`,
-    undo: null,
+    undo: [undoOp],
   };
 }
 /** 删除文件 / 空目录。 */
@@ -347,8 +369,10 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
   if (!["replace", "insert", "delete"].includes(op)) {
     return { text: "❌ operation 只能是 replace / insert / delete", undo: null };
   }
+  if (looksBinary(p)) return { text: "❌ 这是二进制文件，不能用 notebook_edit 编辑：" + relPath(root, p), undo: null };
   const file = readTextFile(p, 0);
   const rawText = file.text;
+  const fileEol = detectEol(rawText);
   let nb: unknown;
   try {
     nb = JSON.parse(rawText);
@@ -431,10 +455,8 @@ function notebookEdit(root: unknown, args: unknown): WriteResult {
   }
   let out = JSON.stringify(nb, null, 1);
   if (rawText.endsWith("\n")) out += "\n";
+  out = normalizeEol(out, fileEol);
   const undoOp = snap(p);
-  if (file.enc === "gb18030") {
-    return { text: "❌ 暂不支持写回 GB18030 编码的 notebook（请先另存为 UTF-8）", undo: null };
-  }
   writeEncoded(p, out, file.enc);
   const opText = ({ replace: "修改", insert: "插入", delete: "删除" } as Dict)[op] as string;
   return {
@@ -454,22 +476,9 @@ export function runWriteTool(root: unknown, name: string, args: unknown): WriteR
   if (name === "notebook_edit") return notebookEdit(root, args);
   return null;
 }
-/** 统一写盘：保持原编码（utf-8 / utf-8-sig / gb18030）；无法识别时回退 utf-8。 */
+/** 统一写盘：保持原编码（utf-8 / utf-8-sig / gb18030）；原子写避免半写文件。 */
 function writeEncoded(p: string, body: string, enc: string): void {
-  if (enc === "utf-8-sig") {
-    writeFileSync(p, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, "utf8")]));
-    return;
-  }
-  const label = enc === "utf-8(replace)" ? "utf-8" : enc;
-  if (label === "utf-8") {
-    writeFileSync(p, body, { encoding: "utf8" });
-    return;
-  }
-  try {
-    writeFileSync(p, iconv.encode(body, label));
-  } catch {
-    writeFileSync(p, body, { encoding: "utf8" });
-  }
+  atomicWriteBuffer(p, encodeText(body, enc));
 }
 function existsSyncAny(p: string): boolean {
   try {

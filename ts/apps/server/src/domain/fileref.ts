@@ -343,7 +343,7 @@ export async function fromClient(refs: unknown, sandbox: unknown, problems: unkn
       one = virtualRef("终端输出", raw["text"], MAX_TERMINAL_CHARS);
     } else if (kind === "git") {
       try {
-        const d = diffText(String(sandbox ?? ""), "work");
+        const d = await diffText(String(sandbox ?? ""), "work");
         one = virtualRef("未提交改动（Git）", d["text"]);
       } catch (e) {
         one = { path: "未提交改动（Git）", virtual: true, text: "", warn: (e as Error).message.slice(0, 120) };
