@@ -139,7 +139,8 @@ import {
 import { streamChat } from "../domain/llm/stream.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
 import {
-  compressMarksFor, invalidateCompression, loadSession, loadSessions, mutateProgress, mutateSession, slimSessions, trimCompressMarks,
+  compressMarksFor, invalidateCompression, loadSession, loadSessions, mutateProgress, mutateSession,
+  mutateSessionSuffix, slimSessions, trimCompressMarks,
 } from "../domain/sessions.ts";
 import { intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
@@ -3958,7 +3959,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
   let doneMsgIdx: number | null = null;
   const shouldPersist = Boolean(text.trim() || thinkParts.join("").trim() || endReason || toolLog.length || memNote,);
   if (shouldPersist) {
-    const [, perr] = mutateSession(sid, (sess) => {
+    const [, perr] = mutateSessionSuffix(sid, (sess) => {
       const r = sess as Dict;
       const msgs = (r["messages"] as Dict[]) ?? [];
       while (msgs.length && msgs[msgs.length - 1]["_progress"]) {
@@ -4119,7 +4120,8 @@ async function runTurn(args: TurnArgs): Promise<void> {
         }
       }
       r["updated_at"] = Date.now() / 1000;
-      return "";
+      // 只把末尾这条最终消息（以及可能的尾部截断 / 会话级字段变化）增量落库
+      return { baseIndex: msgs.length - 1 };
     });
     if (perr) console.log(`[聊天] 落库失败：${perr}`);
     finalSession = loadSession(sid, false);

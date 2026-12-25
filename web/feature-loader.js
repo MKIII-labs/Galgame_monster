@@ -24,12 +24,21 @@ window.gmLoadGroup = (function () {
       '/static/skills.js', '/static/agents.js', '/static/observe.js', ], share: ['/static/share.js'],
   };
   const cache = {};
+  // 服务端注入的按需资源版本表（window.__GM_ASSET_V）：拼上 ?v= 才能命中不可变长缓存
+  function withVer(src) {
+    if (src.indexOf('/static/') !== 0) return src;
+    const map = window.__GM_ASSET_V;
+    const v = map && map[src];
+    if (!v) return src;
+    return src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(v);
+  }
   function loadOne(src) {
+    const url = withVer(src);
     if (/\.css(\?|$)/.test(src)) {
       return new Promise((resolve, reject) => {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = src;
+        link.href = url;
         link.onload = () => resolve();
         link.onerror = () => reject(new Error('样式加载失败：' + src));
         document.head.appendChild(link);
@@ -37,7 +46,7 @@ window.gmLoadGroup = (function () {
     }
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = src;
+      s.src = url;
       s.async = false;                 // 动态插入时保持组内顺序
       // 这些脚本里有 UMD 库（xterm 等）：Monaco 的 AMD loader 已经在跑时，
       // 它们会被当成匿名 AMD 模块，既挂不上 window 也会污染 loader（分词器加载失败 → 代码全白）。

@@ -183,6 +183,9 @@ export function rebuild(sid: string): Record<string, unknown> | null {
     }
   }
   s["messages"] = messages;
+  // 旧 / 种子会话事件日志可能没有 session/created / baseline：用文件名 sid 兜底，
+  // 否则 loadOne 看到重建结果无 id 会放弃重建、继续沿用陈旧缓存。
+  if (!s["id"]) s["id"] = safeSid(sid);
   return s;
 }
 /** 按 session_events 的规则在内存里重放一组事件（事件压缩的自检用）。 */
@@ -454,4 +457,55 @@ export function recordTail(s: unknown, tailIndex: number): number | null {
 }
 export function recordAll(rows: unknown[]): void {
   for (const s of rows ?? []) record(s);
+}
+/**
+ * 末尾后缀快速落库（对话收尾用）：调用方保证 `messages[0..baseIndex)` 未变化，
+ * 只有 baseIndex 起的末尾消息与部分会话级字段变化。
+ * 复用 diff 规则生成事件，但不扫描 / 不克隆前面的历史消息；LAST 缺失或下标不合法返回 null（回退 record）。
+ */
+export function recordSuffix(s: unknown, baseIndex: number): number | null {
+  let sid = "";
+  try {
+    if (!isDict(s) || !s["id"] || !Number.isInteger(baseIndex) || baseIndex < 0) return null;
+    sid = String(s["id"]);
+    const old = LAST.get(sid);
+    if (!old) return null;
+    const oldMsgs = old["messages"];
+    const newMsgs = s["messages"];
+    if (!Array.isArray(oldMsgs) || !Array.isArray(newMsgs)) return null;
+    if (baseIndex > oldMsgs.length || baseIndex > newMsgs.length) return null;
+    const evs: Array<[string, Dict]> = [];
+    const fields: Dict = {};
+    const keys = new Set([...Object.keys(old), ...Object.keys(s)]);
+    for (const k of keys) {
+      if (k === "messages") continue;
+      if (!sameField(old, s as Dict, k)) fields[k] = (s as Dict)[k] ?? null;
+    }
+    if (Object.keys(fields).length) evs.push(["session/meta", { fields }]);
+    if (newMsgs.length < oldMsgs.length) evs.push(["message/truncate", { keep: newMsgs.length }]);
+    for (let i = baseIndex; i < newMsgs.length; i += 1) {
+      if (i >= oldMsgs.length) {
+        evs.push(["message/append", { index: i, message: newMsgs[i] }]);
+      } else if (!jsonEqual(oldMsgs[i], newMsgs[i])) {
+        evs.push(...msgEvents(i, oldMsgs[i] as Dict, newMsgs[i] as Dict));
+      }
+    }
+    if (!evs.length) return 0;
+    const now = Date.now() / 1000;
+    appendEvents(sid, evs, now);
+    // LAST 局部更新：只克隆变化的会话级字段与末尾消息，历史消息副本继续复用
+    for (const k of Object.keys(fields)) {
+      if (k in s) old[k] = cloneContainers((s as Dict)[k]);
+      else delete old[k];
+    }
+    if (oldMsgs.length > newMsgs.length) oldMsgs.length = newMsgs.length;
+    for (let i = baseIndex; i < newMsgs.length; i += 1) {
+      oldMsgs[i] = cloneContainers(newMsgs[i]);
+    }
+    setLast(sid, old);
+    return now;
+  } catch (err) {
+    logStorageFailure("events", err, sid ? { sid } : {});
+    return 0;
+  }
 }

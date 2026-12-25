@@ -1,6 +1,6 @@
 /**
- * 静态资源（index.html 注入 CSRF Token、
- * ETag/304、Cache-Control: no-cache）。
+ * 静态资源（index.html 注入 CSRF Token、ETag/304、
+ * 带 `?v=<mtime+size 版本>` 的不可变长缓存；无版本或版本不匹配时退回 no-cache）。
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
@@ -26,8 +26,43 @@ function staticFilePath(rel: string): string {
     return "";
   }
 }
-/** 静态资源缓存版本：MIME / 静态语义变化时递增，让浏览器旧缓存整体失效。 */
+/** 静态资源缓存版本：MIME / 静态语义变化时递增，让浏览器旧缓存整体失效（也作为资源版本前缀）。 */
 const STATIC_VERSION = "m3";
+/** 单文件版本：mtime(ms) + size；文件改动后查询串变化，旧不可变缓存自然失效。 */
+function statVersion(st: { mtimeMs: number; size: number }): string {
+  return `${STATIC_VERSION}.${Math.trunc(st.mtimeMs).toString(36)}.${st.size.toString(36)}`;
+}
+function assetVersion(rel: string): string {
+  const full = staticFilePath(rel);
+  if (!full) return STATIC_VERSION;
+  try {
+    return statVersion(statSync(full));
+  } catch {
+    return STATIC_VERSION;
+  }
+}
+/** 把 HTML 里引用的 `/static/...` 改成带 `?v=` 的版本化地址（首屏 CSS / JS / 图标都命中不可变长缓存）。 */
+function versionStaticUrls(html: string): string {
+  return html.replace(/(["'])(\/static\/[^"'?#\s]+)\1/g, (_m, q: string, p: string) => {
+    return `${q}${p}?v=${assetVersion(p.slice("/static/".length))}${q}`;
+  });
+}
+/** 按需加载组（feature-loader.js）里的静态路径版本表：注入到 HTML 供运行时拼 `?v=`。 */
+function lazyAssetVersions(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const src = readFileSync(resolve(WEB_DIR, "feature-loader.js"), "utf8");
+    for (const m of src.matchAll(/\/static\/[A-Za-z0-9_./-]+/g)) {
+      const p = m[0];
+      if (p in out) continue;
+      const rel = p.slice("/static/".length);
+      if (staticFilePath(rel)) out[p] = assetVersion(rel);
+    }
+  } catch {
+    /* feature-loader 缺失时不影响 HTML 输出 */
+  }
+  return out;
+}
 /** 可压缩类型与压缩缓存（按 mtime + size 失效）：raw 只读一次，按需产出 br / gzip。 */
 const COMPRESSIBLE = /\.(?:js|mjs|css|json|svg|txt|xml|md|map|webmanifest)$/i;
 const COMPRESS_MIN_BYTES = 1024;
@@ -69,8 +104,15 @@ export function serveStatic(rel: string, token: string, req: Request, uiMode = "
   if (!path) return textResponse("not found", 404);
   if (path.endsWith(".html")) {
     const raw = readFileSync(path, "utf8");
-    const body = Buffer.from(raw.split("%%TOKEN%%").join(token).split("%%UI_MODE%%").join(uiMode)
-        .split("%%BOOT_HAS_MSG%%").join(bootHasMsg ? "1" : "0"), "utf8",);
+    let html = raw.split("%%TOKEN%%").join(token).split("%%UI_MODE%%").join(uiMode)
+      .split("%%BOOT_HAS_MSG%%").join(bootHasMsg ? "1" : "0");
+    html = versionStaticUrls(html);
+    const lazyMap = lazyAssetVersions();
+    if (Object.keys(lazyMap).length) {
+      const tag = `<script>window.__GM_ASSET_V=${JSON.stringify(lazyMap).replace(/</g, "\\u003c")};</script>`;
+      html = html.includes("<head>") ? html.replace("<head>", "<head>\n" + tag) : tag + html;
+    }
+    const body = Buffer.from(html, "utf8");
     return new Response(body, {
       status: 200, headers: {
         "Content-Type": "text/html; charset=utf-8", "Content-Length": String(body.length), "Cache-Control": "no-store",
@@ -85,8 +127,11 @@ export function serveStatic(rel: string, token: string, req: Request, uiMode = "
   const compressible = COMPRESSIBLE.test(path) && st.size >= COMPRESS_MIN_BYTES;
   const want = compressible ? pickEncoding(req) : "";
   const etag = want ? `${baseEtag}-${want}"` : `${baseEtag}"`;
+  const reqVer = new URL(req.url, "http://127.0.0.1").searchParams.get("v");
+  const immutable = !!reqVer && reqVer === statVersion(st);
   const headers: Record<string, string> = {
-    ETag: etag, "Cache-Control": "no-cache",
+    ETag: etag,
+    "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
     // 304 也要带 Content-Type：否则浏览器会沿用缓存里可能已过时的 MIME
     "Content-Type": ctype,...SECURITY_HEADERS,
   };

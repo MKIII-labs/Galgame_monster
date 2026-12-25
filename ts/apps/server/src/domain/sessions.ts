@@ -10,7 +10,7 @@ import {
   CURRENT_FILE, INDEX_FILE, SESSIONS_ROOT, STORE_DIR, cloneContainers, dropCache, newId, readJson, writeJson,
 } from "@gm/shared";
 import type { Message, Session, SessionsIndex } from "@gm/shared";
-import { latestTs, rebuild, safeSid, seedLast, record, recordAll, recordTail, dropLast } from "./events.ts";
+import { latestTs, rebuild, safeSid, seedLast, record, recordAll, recordTail, recordSuffix, dropLast } from "./events.ts";
 import { loadConfig } from "./config.ts";
 import { annotateBlockRoles, ROLE_RULE_VERSION } from "./chat/blockRoles.ts";
 import { logStorageFailure } from "./logger.ts";
@@ -610,6 +610,26 @@ export function mutateSession(sid: unknown, fn: (s: Session) => string, opts: { 
   // cache=false：只追加事件（事实源），跳过整份物化缓存重写。
   // 检查点这类高频调用用它，避免每个工具轮都把几十 MB 的会话重新序列化一遍。
   if (!err) saveSession(s, opts.cache !== false);
+  return [s, err];
+}
+/**
+ * 末尾后缀型更新（对话收尾用）：fn 返回 { err, baseIndex }，只把 baseIndex 起的末尾变化增量落库；
+ * 快路径不适用时自动回退 record()；物化缓存仍按原规则写。
+ */
+export function mutateSessionSuffix(
+  sid: unknown, fn: (s: Session) => { err?: string; baseIndex?: number },
+): [Session | null, string] {
+  const key = String(sid ?? "");
+  if (!key) return [null, "not found"];
+  const s = findSession(getAggregate(), key);
+  if (!s) return [null, "not found"];
+  const res = fn(s) || {};
+  const err = res.err || "";
+  if (!err) {
+    const ts = res.baseIndex !== undefined ? recordSuffix(s, res.baseIndex) : null;
+    if (ts === null) record(s);
+    writeCacheDeferred(s);
+  }
   return [s, err];
 }
 /**

@@ -90,6 +90,13 @@ async function main(): Promise<void> {
 
   const okStatic = await rawGet(port, "/static/css/base.css", "localhost");
   check("Host=localhost 静态 200", statusOf(okStatic) === 200, String(statusOf(okStatic)));
+  check("首页静态资源带版本参数", okHome.includes("/static/css/base.css?v="));
+  check("首页注入按需资源版本表", okHome.includes("__GM_ASSET_V="));
+  const baseVer = /\/static\/css\/base\.css\?v=([^"']+)/.exec(okHome)?.[1] || "";
+  const verStatic = await rawGet(port, `/static/css/base.css?v=${baseVer}`, "localhost");
+  check("版本匹配静态资源 immutable 长缓存",
+    statusOf(verStatic) === 200 && /cache-control:\s*public,\s*max-age=31536000,\s*immutable/i.test(verStatic));
+  check("无版本静态资源仍 no-cache", /cache-control:\s*no-cache/i.test(okStatic));
 
   const evilApi = await rawGet(port, "/api/state", "evil.example", TOKEN);
   check("Host=evil API 403", statusOf(evilApi) === 403, String(statusOf(evilApi)));

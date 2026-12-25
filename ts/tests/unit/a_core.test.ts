@@ -400,3 +400,62 @@ test("events: recordTail 增量写末尾进度快照，重建与后续 record �
   expect(ev.recordTail({ id: "s_tail_unknown", messages: [{ role: "user", content: "x" }] }, 0)).toBeNull();
   expect(ev.recordTail(live, 9)).toBeNull();
 });
+
+test("events: rebuild 无 session/created 时用 sid 兜底 id", async () => {
+  const ev = await import("../../apps/server/src/domain/events.ts");
+  const sid = "s_evt_noid";
+  mkdirSync(join(dataDir, "sessions", sid), { recursive: true });
+  writeFileSync(join(ev.eventPathOf(sid)), JSON.stringify({
+    ts: 1, type: "message/append", index: 0, message: { role: "user", content: "hi" },
+  }) + "\n");
+  const s = ev.rebuild(sid) as Record<string, unknown>;
+  expect(s["id"]).toBe(sid);
+  expect((s["messages"] as unknown[]).length).toBe(1);
+});
+
+test("events: recordSuffix 只增量写末尾收尾变化，重建正确", async () => {
+  const ev = await import("../../apps/server/src/domain/events.ts");
+  const sid = "s_suffix_finalize";
+  const live: Record<string, unknown> = {
+    id: sid, title: "T", updated_at: 1,
+    messages: [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "p1", _progress: true, blocks: [{ kind: "text", text: "p1" }] },
+    ],
+  };
+  expect(ev.record(live)).toBeGreaterThan(0);
+  const msgs = live["messages"] as Array<Record<string, unknown>>;
+  msgs[1] = { role: "assistant", content: "final", done_at: 2, blocks: [{ kind: "text", text: "final" }] };
+  live["updated_at"] = 2;
+  expect(ev.recordSuffix(live, 1)).toBeGreaterThan(0);
+  const r1 = ev.rebuild(sid) as Record<string, unknown>;
+  expect(r1["updated_at"]).toBe(2);
+  const m1 = (r1["messages"] as Array<Record<string, unknown>>)[1];
+  expect(m1["content"]).toBe("final");
+  expect(m1["_progress"]).toBeUndefined();
+
+  // 续写收尾：先记 [user, assistant, progress]，再截掉 progress 并修改 assistant
+  const live2: Record<string, unknown> = {
+    id: "s_suffix_cont", title: "T", updated_at: 1,
+    messages: [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "old" },
+      { role: "assistant", content: "old+more", _progress: true },
+    ],
+  };
+  ev.record(live2);
+  const m2 = live2["messages"] as Array<Record<string, unknown>>;
+  m2[1] = { role: "assistant", content: "old+more", done_at: 3 };
+  m2.pop();
+  live2["updated_at"] = 3;
+  expect(ev.recordSuffix(live2, 1)).toBeGreaterThan(0);
+  const r2 = ev.rebuild("s_suffix_cont") as Record<string, unknown>;
+  const msgs2 = r2["messages"] as Array<Record<string, unknown>>;
+  expect(msgs2.length).toBe(2);
+  expect(msgs2[1]["content"]).toBe("old+more");
+  expect(msgs2[1]["done_at"]).toBe(3);
+
+  // 不适用时返回 null（LAST 缺失 / 下标越界）
+  expect(ev.recordSuffix({ id: "s_suffix_unknown", messages: [] }, 0)).toBeNull();
+  expect(ev.recordSuffix(live, 99)).toBeNull();
+});
