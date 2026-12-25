@@ -6,6 +6,7 @@
  */
 import { getApiConf, loadConfig } from "./config.ts";
 import { quickChat } from "./llm/quick.ts";
+import { intStrict as intOr, nowSec } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const PREFIX_MAX = 6000;
 const SUFFIX_MAX = 2000;
@@ -21,16 +22,6 @@ const COOLDOWN = 60.0;
 const LAST = new Map<string, number>();
 const FAILS = new Map<string, number>();
 const COOLDOWN_UNTIL = new Map<string, number>();
-function nowSec(now?: number): number {
-  return now === undefined ? Date.now() / 1000 : now;
-}
-/** 兼容 Python `int(x)`：数字截断、整数字符串、布尔；失败回退。 */
-function intOr(v: unknown, fallback: number): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number(v.trim());
-  return fallback;
-}
 function trimPrefix(text: unknown, limit = PREFIX_MAX): string {
   const s = String(text ?? "");
   return limit && s.length > limit ? s.slice(-limit) : s;

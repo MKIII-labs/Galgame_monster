@@ -5,7 +5,7 @@
  * 只做纯状态变换，不碰 SSE / 落库；调用方决定何时发 plan 事件、写进哪条消息。
  */
 import { clear as clearStatus, mark as markStatus } from "../sessionStatus.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const PLAN_MAX_STEPS = 24;
 const PLAN_MAX_MILESTONES = 6;
@@ -15,9 +15,6 @@ const PLAN_MAX_RETRO = 600;
 const PLAN_MAX_ACCEPT = 6;
 const PLAN_LOG_MAX = 20;
 const PLAN_STATUSES = ["pending", "doing", "done", "blocked"];
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function planTxt(v: unknown, limit = PLAN_MAX_TEXT): string {
   const t = str(v).trim();
   return t.length > limit ? t.slice(0, limit) + "…" : t;

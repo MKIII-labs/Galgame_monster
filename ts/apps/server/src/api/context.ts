@@ -13,10 +13,8 @@ import {
 } from "../domain/compress.ts";
 import { findSession, loadSessions, mutateSession, slimSessions } from "../domain/sessions.ts";
 import { streamAlive } from "../domain/chat/runtime.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function sessionOf(body: Dict): [Dict | null, { current: string; sessions: unknown[] }] {
   const data = loadSessions(false);
   const sid = str(body["session_id"]) || str(data.current);

@@ -11,10 +11,8 @@ import {
   ensureSessionKbFields, findSession, loadSessions, saveSessions, slimSessions,
 } from "../domain/sessions.ts";
 import { currentContext } from "../domain/context.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 节点入库前统一标签结构；旧数据是字符串时也拆成数组。 */
 function cleanNode(v: unknown): unknown {
   if (!v || typeof v !== "object" || Array.isArray(v)) return v;

@@ -23,7 +23,7 @@ import {
 import { MAX_PENDING_DAYS, planFill } from "./matching.ts";
 import { applyToPosition, normalizeAction, RESUME, SUSPEND } from "./corporate.ts";
 import { gameState } from "./index.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const PERSONAS = [{
     id: "ai_value", name: "价值派老陈", style: "偏好估值合理、盈利稳定、现金流好的公司；愿意长期持有，换手低，"
@@ -35,13 +35,6 @@ const PERSONAS = [{
     id: "ai_contrarian", name: "逆势派阿远", style: "寻找超跌和均值回归机会；分批买入、反弹卖出，严格控制单票仓位，"
       + "宁可错过也不追高。",
   }, ];
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
-function num(v: unknown, def = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : def;
-}
 function uid(prefix: string, bytes: number): string {
   return prefix + randomBytes(bytes).toString("hex");
 }

@@ -23,6 +23,7 @@ import {
 import type { GlossaryTerm } from "./reader_glossary.ts";
 import { repairPrompt, validateBlock } from "./reader_validate.ts";
 import type { ValidateIssue } from "./reader_validate.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const PROMPT_VERSION = "rd5";
 export const GLOSSARY_VERSION = 2;
@@ -51,9 +52,6 @@ const TRANSLATE_ONE_SYS = `你是学术论文的专业翻译引擎。把用户�
 硬性要求：
 1. 只输出译文，不要解释、不要 markdown 代码块。
 ${TRANSLATE_RULES}`;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function readJsonDict(path: string): Dict {
   try {
     const v = JSON.parse(readFileSync(path, "utf8")) as unknown;

@@ -7,10 +7,8 @@ import { route } from "../router.ts";
 import { cleanSandbox } from "../domain/agent.ts";
 import { action, evaluate, setBreakpoints, start, state, stop } from "../domain/debugger.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function sessionId(body: Dict): string {
   const sid = str(body["session_id"] ?? body["sid"]).trim();
   if (sid) return sid;

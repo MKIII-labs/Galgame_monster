@@ -6,6 +6,7 @@
 import { listAgents } from "./agentDefs.ts";
 import * as delegate from "./delegate.ts";
 import type { ExploreCtx } from "./explore.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const READ_TOOLS = new Set(["read_file", "read_files", "list_dir", "search_files", "search_code",
   "repo_map", "code_context", "impact", "find_symbol", "lsp_diagnostics", "lsp_definition", "lsp_references", "lsp_hover",
@@ -17,9 +18,6 @@ const TASK_RE = new RegExp("实现|重构|重写|修复|排查|优化|改造|升
   + "|整理|清理|设计|编写|写一个|写个|做个|做一个|搭建|部署|跑测试|测试|评审|审查"
   + "|检查|分析|还原|复刻|复现|调研|研究|规划|计划|方案|补上|补全|替换|支持",);
 const CONT_RE = /^(继续|接着|然后|往下|下一步|刚才|刚说)|继续做|接着做/;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 当前启用且定义没坏的子代理。 */
 function enabledAgents(sandbox = ""): Dict[] {
   return listAgents(sandbox).filter((a) => a.enabled && !a.error)

@@ -8,8 +8,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT } from "@gm/shared";
-import { intOf, isDict } from "@gm/shared/util";
-import { safeSid } from "./events.ts";
+import { asStr as str, intOf, isDict, safeSid } from "@gm/shared/util";
 import { logStorageFailure } from "./logger.ts";
 import { formatToolResultMessage, msgText, TOOL_MSG_PREFIX } from "./context.ts";
 type Dict = Record<string, unknown>;
@@ -66,9 +65,6 @@ function nextSeq(sid: string): number {
   const n = base > last ? base : last + 1;
   SEQ.set(sid, n);
   return n;
-}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 export function threadPathOf(sid: unknown): string {
   return resolve(SESSIONS_ROOT, safeSid(sid), "thread.jsonl");

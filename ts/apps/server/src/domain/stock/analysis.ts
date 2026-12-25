@@ -9,18 +9,11 @@ import {
 } from "./db.ts";
 import { gameState, lastCloses, replayPositions, tradesFor } from "./index.ts";
 import { qnum } from "./quotes.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const STYLE_LABELS: Record<string, string> = {
   ai_value: "价值", ai_trend: "趋势", ai_contrarian: "逆势",
 };
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
-function num(v: unknown, def = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : def;
-}
 function round(v: number, digits = 2): number {
   const m = 10 ** digits;
   return Math.round(v * m) / m;

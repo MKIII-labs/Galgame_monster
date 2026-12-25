@@ -10,16 +10,10 @@
 import { dayStart, listEvents, parseTime } from "./calendar.ts";
 import { listTasks as listReminders } from "./scheduler.ts";
 import { listTasks as listWorkTasks } from "./taskEngine.ts";
+import { asStr as str, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const OPEN_TASK_STATES = new Set(["pending", "running", "paused", "failed"]);
 const MAX_RANGE_DAYS = 370;
-function num(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function reminderActive(task: Dict): boolean {
   return Boolean(task["enabled"]) && !task["paused"];
 }

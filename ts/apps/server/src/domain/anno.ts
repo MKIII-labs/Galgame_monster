@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { Database } from "bun:sqlite";
 import { DATA_DIR } from "@gm/shared";
-import { getDb, initDb } from "./db.ts";
+import { db as dbHandle } from "./db.ts";
 import { tagList } from "./tags.ts";
 const DB_FILE = resolve(DATA_DIR, "assistant.db");
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif", ".ico"]);
@@ -155,10 +155,6 @@ function annoRow(r: Dict): Dict {
     if (k in anchor) d[k] = anchor[k];
   }
   return d;
-}
-function dbHandle(): Database {
-  initDb();
-  return getDb();
 }
 /** 列批注（可按文档 / 关键词 / 类型 / 标签过滤）。 */
 export function listAnnotations(docKey: unknown = null,

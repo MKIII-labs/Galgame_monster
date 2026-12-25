@@ -7,30 +7,18 @@
 import { randomBytes } from "node:crypto";
 import { createEvent } from "./calendar.ts";
 import { invokeCapability } from "./capabilities.ts";
-import { getDb, initDb } from "./db.ts";
+import { db } from "./db.ts";
 import { publish } from "./eventsBus.ts";
 import { mutateSession } from "./sessions.ts";
 import { createTask, startTask } from "./taskEngine.ts";
 import { run as runAgentJob } from "./agentJob.ts";
-import { clip } from "@gm/shared/util";
+import { clip, intOr, nowSec } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const ACTION_TYPES = ["task.create", "notify", "calendar.create", "session.message", "capability", "agent.run", ];
 const TRIGGER_TYPES = ["manual", "time", "event"];
 export const EVENT_NAMES = ["task.done", "calendar.due"];
 export const TEMPLATES: unknown[] = [];
 const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-function db() {
-  initDb();
-  return getDb();
-}
-function nowSec(): number {
-  return Date.now() / 1000;
-}
-function intOr(v: unknown, fallback = 0): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  const n = Number.parseInt(String(v ?? ""), 10);
-  return Number.isFinite(n) ? n : fallback;
-}
 function wfFromRow(row: Dict): Dict {
   let actions: unknown = [];
   try {

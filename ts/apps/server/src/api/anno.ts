@@ -11,10 +11,8 @@ import {
 } from "../domain/anno.ts";
 import { cleanName, createNote, readNote, writeNote } from "../domain/notes.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function guard(body: Dict): Response | null {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);

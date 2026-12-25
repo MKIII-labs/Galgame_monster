@@ -8,10 +8,8 @@ import {
   catalog, detail, installBuiltin, installDir, installFile, installGit, installUrl,
   installZip, listInstalled, mcpSetEnabled, mcpSetMaster, mcpSummary, PLUGIN_DIR, setEnabled, setMaster, uninstall,
 } from "../domain/pluginManager.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function bad(msg: string, code = 400): Response {
   return jsonResponse({ ok: false, error: msg }, code);
 }

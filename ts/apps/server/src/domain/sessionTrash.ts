@@ -11,19 +11,11 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { DATA_DIR, INDEX_FILE, SESSIONS_ROOT, STORE_DIR } from "@gm/shared";
 import type { SessionsIndex } from "@gm/shared";
+import { compactStamp, safeSid } from "@gm/shared/util";
 import { uploadDir } from "./uploads.ts";
 
 type Dict = Record<string, unknown>;
 const TRASH_ROOT = resolve(DATA_DIR, "trash", "sessions");
-const SAFE_RE = /[^A-Za-z0-9_-]/g;
-function safeSid(sid: unknown): string {
-  return String(sid ?? "").trim().replace(SAFE_RE, "_").slice(0, 80) || "_";
-}
-function stamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
 function movePath(src: string, dst: string): boolean {
   if (!existsSync(src)) return false;
   mkdirSync(dirname(dst), { recursive: true });
@@ -56,7 +48,7 @@ function dirBytes(dir: string): number {
   return total;
 }
 function trajectoryNames(sid: string): string[] {
-  const safe = safeSid(sid);
+  const safe = safeSid(sid, "_");
   return [safe + ".jsonl", safe + ".jsonl.1", safe.replace(/\.jsonl$/, "") + ".1.jsonl"];
 }
 function readMeta(dir: string): Dict | null {
@@ -80,9 +72,9 @@ export function trashSession(sidRaw: unknown, meta: TrashSessionMeta = {}):
   const sid = String(sidRaw ?? "").trim();
   if (!sid) return null;
   mkdirSync(TRASH_ROOT, { recursive: true });
-  const safe = safeSid(sid);
-  let slot = `${safe}__${stamp()}`;
-  for (let i = 2; existsSync(join(TRASH_ROOT, slot)); i += 1) slot = `${safe}__${stamp()}-${i}`;
+  const safe = safeSid(sid, "_");
+  let slot = `${safe}__${compactStamp()}`;
+  for (let i = 2; existsSync(join(TRASH_ROOT, slot)); i += 1) slot = `${safe}__${compactStamp()}-${i}`;
   const dir = join(TRASH_ROOT, slot);
   mkdirSync(dir, { recursive: true });
   const moved: Dict = {
@@ -175,7 +167,7 @@ export function restoreSessionFromTrash(slotRaw: unknown): { sid: string } {
   const meta = readMeta(dir);
   const sid = String(meta?.["sid"] ?? "").trim();
   if (!meta || !sid) throw new Error("回收站条目缺少元数据");
-  const safe = safeSid(sid);
+  const safe = safeSid(sid, "_");
   const storeTarget = resolve(STORE_DIR, safe + ".json");
   if (existsSync(storeTarget)) throw new Error("同名会话已存在，无法恢复：" + sid);
   movePath(join(dir, "session_store", safe + ".json"), storeTarget);

@@ -27,7 +27,7 @@ import * as shots from "../computer/shots.ts";
 import { relPath, resolvePath, walk } from "./sandbox.ts";
 import type { UndoOp } from "./undoStore.ts";
 import { snap } from "./writeTools.ts";
-import { isDict, isFile } from "@gm/shared/util";
+import { compactStamp, intOf as intOr, isDict, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface MediaResult {
   text: string;
@@ -47,10 +47,6 @@ const BLANK_STD_MIN = 2.0;
 const BLANK_RANGE_MIN = 8.0;
 const BLANK_SCAN_MAX = 3000;
 const SHOTS_KEEP = 100;
-function intOr(v: unknown, fallback = 0): number {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
 function strOf(v: unknown): string {
   return String(v ?? "").trim();
 }
@@ -64,11 +60,7 @@ export function savePng(b64: string, sandbox: unknown, prefix = "shot"): string 
   try {
     const dir = join(root, ".gm", "screenshots");
     mkdirSync(dir, { recursive: true });
-    const d = new Date();
-    const p2 = (n: number): string => String(n).padStart(2, "0");
-    const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`
-      + `_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-    const name = `${prefix}_${stamp}_${randomBytes(3).toString("hex")}.png`;
+    const name = `${prefix}_${compactStamp(new Date(), "_")}_${randomBytes(3).toString("hex")}.png`;
     writeFileSync(join(dir, name), Buffer.from(b64, "base64"));
     const files = readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".png"))
       .map((n) => {

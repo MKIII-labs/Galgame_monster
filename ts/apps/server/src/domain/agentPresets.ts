@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { globalRulesPath } from "./agent/rules.ts";
-import { isFile } from "@gm/shared/util";
+import { compactStamp, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface Preset {
   name: string;
@@ -48,16 +48,8 @@ export function presetNames(): Dict[] {
     id, name: v.name, desc: v.desc, rules: v.rules,
   }));
 }
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-function stamp(): string {
-  const d = new Date();
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
-    + `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-}
 function backup(path: string): string {
-  const bak = `${path}.${stamp()}.bak`;
+  const bak = `${path}.${compactStamp()}.bak`;
   try {
     copyFileSync(path, bak);
     return bak;

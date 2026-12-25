@@ -176,15 +176,8 @@
 
   /* ---------- 本地存储 ---------- */
   const storage = {
-    readJson: function (key, fallback) {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw == null ? fallback : JSON.parse(raw);
-      } catch (e) { return fallback; }
-    },
-    writeJson: function (key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
-    },
+    readJson: function (key, fallback) { return window.prefsGet(key, fallback); },
+    writeJson: function (key, value) { return window.prefsSet(key, value); },
     readString: function (key, fallback) {
       try {
         const raw = localStorage.getItem(key);

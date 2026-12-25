@@ -17,7 +17,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
-import { isDict, isFile } from "@gm/shared/util";
+import { asStr as str, isDict, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const DEFAULT_TIMEOUT = 60;
 const TOOLS_TTL = 300; // 工具清单缓存多久（秒）；收到 list_changed 会立刻失效
@@ -39,9 +39,6 @@ let cfgAt = 0;
 let cfgVal: Dict | null = null;
 export class McpError extends Error {}
 class McpTimeout extends McpError {}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 读配置（带短 TTL 缓存，避免一轮对话里反复解析 config.json）。 */
 function cfg(): Dict {
   const now = Date.now();

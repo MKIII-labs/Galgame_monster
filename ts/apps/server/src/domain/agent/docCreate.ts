@@ -16,7 +16,7 @@ import { snap } from "./writeTools.ts";
 import {
   loadPdfKit, pickCjkFonts, type PdfDoc,
 } from "../pdfKit.ts";
-import { isDict, isDir } from "@gm/shared/util";
+import { arrOf as asList, isDict, isDir } from "@gm/shared/util";
 export { hasCjkFont as hasPdfCjkFont } from "../pdfKit.ts";
 type Dict = Record<string, unknown>;
 const MAX_BLOCKS = 4000;
@@ -32,9 +32,6 @@ export function escapeXml(v: unknown): string {
   return (v === null || v === undefined ? "" : String(v)).replace(ILLEGAL_XML, "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;")
     .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-function asList(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 /** 归一化 blocks：字符串当段落，对象原样保留，其余丢弃；超过上限报错。 */
 export function normalizeBlocks(blocks: unknown): Dict[] {

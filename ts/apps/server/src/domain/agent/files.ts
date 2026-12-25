@@ -24,7 +24,7 @@ import {
 import {
   SNAP_AFTER_MAX, listUndoItems, redoToken, registerUndo, undoLimit, undoToken,
 } from "./undoStore.ts";
-import { isDict } from "@gm/shared/util";
+import { escapeRegExp, asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MAX_READ_FILE_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
@@ -98,9 +98,6 @@ const TEXT_EXT = new Set([".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".
   ".rs", ".rb", ".php", ".sh", ".bat", ".ps1", ".sql", ".lua", ".kt", ".swift", ]);
 const RICH_DOC_EXT = new Set([".pdf", ".docx", ".xlsx", ".xlsm", ".pptx"]);
 const LEGACY_OFFICE_EXT = new Set([".doc", ".xls", ".ppt"]);
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function intArg(v: unknown, fallback: number): number {
   const n = Number(String(v ?? "").trim());
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
@@ -485,9 +482,6 @@ const SYMBOL_PER_FILE_REFS = 3;
 const CODE_CONTEXT_CHARS = 9000;
 const CODE_CONTEXT_REFS = 12;
 const CODE_IDENT_RE = /^[A-Za-z_$][\w$.:]{2,80}$/;
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 function symbolDefRegex(name: string): RegExp {
   const esc = escapeRegExp(name);
   const pats = [

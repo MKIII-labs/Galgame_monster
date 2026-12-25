@@ -14,7 +14,7 @@ import { unzipSync, zipSync } from "fflate";
 import { DATA_DIR, RESOURCES_DIR, readJson, writeJson } from "@gm/shared";
 import { loadConfig, saveConfig } from "./config.ts";
 import { tokens as textmatchTokens } from "./textmatch.ts";
-import { isDict } from "@gm/shared/util";
+import { escapeRegExp as escapeRe, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const SKILLS_DIR = resolve(DATA_DIR, "skills");
 const PRESETS_DIR = resolve(RESOURCES_DIR, "presets", "skills");
@@ -668,9 +668,6 @@ export function deleteReference(sid: unknown, name: unknown): string {
 // ---------------- 作者校验（lint） ----------------
 const WORKFLOW_RE = /步骤|流程|第一步|然后|最后|先.{0,12}再/;
 const TRIGGER_RE = /use when|当|如果|遇到|需要|要求|提到|涉及/i;
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 /** 检查一份 SKILL.md，返回 [{level, field, message}]；至少一条 ok。 */
 export function lintText(text: unknown, sid = ""): Array<Dict> {
   const out: Array<Dict> = [];

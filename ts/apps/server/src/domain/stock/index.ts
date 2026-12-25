@@ -13,15 +13,13 @@ import {
   benchmarkStats, deleteGame, game, getDb, initDb, journalsMap, listGames,
   nextDate, pendingOrders, players, playersView, recentTrades, regime, remaining, round, symbolsView,
 } from "./db.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export { deleteGame, listGames };
 export { searchSymbols } from "./quotes.ts";
 export type { SearchItem } from "./quotes.ts";
 const ANALYSIS_KINDS = ["大盘", "个股", "持仓", "风险", "机会", "复盘"];
 const ANALYSIS_COUNT_CAP = 20001;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function bm(gameRow: Dict): string {
   return str(gameRow["benchmark"] || BENCHMARK_SYMBOL);
 }

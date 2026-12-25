@@ -141,9 +141,7 @@ html.electron #kb-modal.modal { top: var(--tb-h); }
   align-items: center; justify-content: center; }
 .kb-drawer-mask { position: absolute; inset: 0; z-index: 35; background: var(--overlay); }
 @media (max-width: 1200px) {
-  #kb-modal .kb-left { display: none; }
-  #kb-modal .kb-scope,
-  #kb-modal .kb-nav { display: none; }
+  #kb-modal .kb-left, #kb-modal .kb-scope, #kb-modal .kb-nav { display: none; }
   #kb-modal .kb-panel-btn { display: inline-flex; }
   #kb-modal .kb-search-wrap { max-width: 260px; }
   /* 左栏改为覆盖式抽屉：窄屏不再「没有节点列表」 */

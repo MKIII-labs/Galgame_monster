@@ -355,6 +355,11 @@ export function getDb(): Database {
   conn.exec("PRAGMA foreign_keys=ON");
   return conn;
 }
+/** 确保表结构已初始化并返回共享连接（各 domain 模块常用入口）。 */
+export function db(): Database {
+  initDb();
+  return getDb();
+}
 export function closeCurrent(): void {
   try {
     conn?.close();

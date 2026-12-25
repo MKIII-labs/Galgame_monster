@@ -58,8 +58,7 @@
 .msg-actions.rf-action-bar .rf-more-menu .rf-menu-sep { height: 1px; margin: 4px 4px; background: var(--border-subtle); flex: none; }
 .msg-actions.rf-action-bar .tip::after { display: none !important; }
 /* 桌面不做 hover 隐藏：复制 / 分享 / 更多在收尾区保持可见 */
-.msg.ai .rf-action-bar .msg-act-list { opacity: 1; transform: none; pointer-events: auto; }
-.msg.ai .rf-action-bar .rf-action-primary-btn { opacity: 1; transform: none; pointer-events: auto; }
+.msg.ai .rf-action-bar .msg-act-list, .msg.ai .rf-action-bar .rf-action-primary-btn { opacity: 1; transform: none; pointer-events: auto; }
 /* ---------------- B · Attention ---------------- */
 .run-footer .rf-attention { border: 1px solid var(--danger-line); border-left: 3px solid var(--danger); background: var(--danger-soft); border-radius: var(--radius-md); padding: 10px 12px 10px 13px; }
 .run-footer .rf-attention[hidden] { display: none; }

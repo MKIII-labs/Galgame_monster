@@ -3,6 +3,7 @@
  *
  * 前端断线后可用 /api/chat/attach 按 _seq 补发；任务结束后保留 JOB_TTL 秒。
  */
+import { nowSec } from "@gm/shared/util";
 export type Dict = Record<string, unknown>;
 export interface ChatJob {
   sid: string;
@@ -21,9 +22,6 @@ export interface ChatJob {
 export const JOB_MAX_EVENTS = 4000;
 export const JOB_TTL = 600; // 秒
 const JOBS = new Map<string, ChatJob>();
-function nowSec(): number {
-  return Date.now() / 1000;
-}
 /** 清掉过期的已完成任务。 */
 export function gcJobs(): void {
   const now = nowSec();

@@ -312,8 +312,7 @@
 
 /* ── 触控：coarse 指针下可交互命中区 ≥44px ───────────────── */
 @media (pointer: coarse) {
-  .gm-btn, .gm-input, .gm-select, .gm-tabs.gm-pills .gm-tab, .gm-chip, .gm-ask-opt { min-height: 44px; }
-  .gm-btn.gm-sm, .gm-btn.gm-icon, .gm-icon-btn, .gm-dialog-close, .gm-tab { min-height: 44px; }
+  .gm-btn, .gm-input, .gm-select, .gm-tabs.gm-pills .gm-tab, .gm-chip, .gm-ask-opt, .gm-btn.gm-sm, .gm-btn.gm-icon, .gm-icon-btn, .gm-dialog-close, .gm-tab { min-height: 44px; }
   .gm-icon-btn, .gm-btn.gm-icon, .gm-dialog-close { min-width: 44px; }
   .gm-toast { min-height: 44px; }
 }
@@ -378,13 +377,7 @@ html[data-theme] #modal .settings-card {
     var(--bg);
 }
 html[data-theme] #modal .settings-head { background: transparent; }
-html[data-theme] #notes-modal .notes-shell {
-  background:
-    radial-gradient(70% 48% at 92% -8%, var(--ambient-1), transparent 62%),
-    radial-gradient(46% 42% at 0% 104%, var(--ambient-2), transparent 68%),
-    var(--bg);
-}
-html[data-theme] .rd-root {
+html[data-theme] #notes-modal .notes-shell, html[data-theme] .rd-root {
   background:
     radial-gradient(70% 48% at 92% -8%, var(--ambient-1), transparent 62%),
     radial-gradient(46% 42% at 0% 104%, var(--ambient-2), transparent 68%),

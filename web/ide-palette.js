@@ -350,11 +350,7 @@
       if (row) idePaletteRun(Number(row.dataset.i));
     });
   }
-  function escCmd(v) {
-    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
-      c === '&' ? '&amp;' : (c === '<' ? '&lt;' : (c === '>' ? '&gt;' : (c === '"' ? '&quot;' : '&#39;')))
-    ));
-  }
+  function escCmd(v) { return escapeHtml(v); }
   function activeRow(box) {
     return box ? box.querySelector('.ide-cmd-item.active') : null;
   }

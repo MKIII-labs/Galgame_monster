@@ -7,7 +7,7 @@
  *
  * 纯计算（日期范围、分类、CSV）在 activityTime.ts，本文件只负责存储与聚合。
  */
-import { getDb, initDb } from "./db.ts";
+import { db, initDb } from "./db.ts";
 import {
   ACTIVITY_CATEGORY_LABELS, WEEK_NAMES, activityBounds, dayKey, hourOf, normalizeCategory, pad2, type ActivityBounds,
   type ActivityCategory, type ActivityCategoryRow, type ActivityExportRow, type ActivityPoint, type ActivityRange,
@@ -29,10 +29,6 @@ interface SessionState {
 }
 const sessions = new Map<string, SessionState>();
 let pingCount = 0;
-function db() {
-  initDb();
-  return getDb();
-}
 function addSeconds(day: string, hour: number, category: ActivityCategory, seconds: number,): void {
   db().query("INSERT INTO activity_buckets(day,hour,category,seconds,updated_at) VALUES(?,?,?,?,?) "
     + "ON CONFLICT(day,hour,category) DO UPDATE SET "

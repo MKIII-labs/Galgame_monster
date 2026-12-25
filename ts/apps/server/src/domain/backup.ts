@@ -19,7 +19,7 @@ import { databaseFile, replaceDatabase } from "./db.ts";
 import { loadSessions, resetCache, saveSessions } from "./sessions.ts";
 import { clearMemoryIndexCache } from "./knowledge.ts";
 import { isDir, isFile } from "@gm/shared/util";
-import { compactStamp } from "@gm/shared/util";
+import { compactStamp, localStamp as stamp } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const APP_NAME = "Galgame_monster";
 const FORMAT_VERSION = 1;
@@ -198,12 +198,6 @@ function collectEntries(root: string, dbf: string): Entry[] {
   const dbData = sqliteSnapshot(dbf);
   if (dbData !== null) out.push({ name: "payload/assistant.db", data: dbData });
   return out;
-}
-function stamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
-    + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 export function backupName(kind: BackupKind = "manual"): string {
   const prefix = kind === "auto" ? "auto-backup"

@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
+import { nowSec } from "@gm/shared/util";
 import { publish } from "./eventsBus.ts";
 import { findSession, loadSessions, saveSessions } from "./sessions.ts";
 import * as notify from "./notify.ts";
@@ -24,9 +25,6 @@ export function configureScheduler(path: string): void {
   TASKS_FILE = path;
 }
 let started = false;
-function nowSec(): number {
-  return Date.now() / 1000;
-}
 function newId(): string {
   return "t_" + randomBytes(5).toString("hex");
 }

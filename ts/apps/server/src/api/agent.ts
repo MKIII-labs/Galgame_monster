@@ -25,10 +25,7 @@ import { getApiConf } from "../domain/config.ts";
 import { pendingPlanReviews } from "../domain/agent/plan.ts";
 import { quickChat } from "../domain/llm/quick.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
-import { isFile } from "@gm/shared/util";
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
+import { asStr as str, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 审批所属会话的沙箱（写「始终允许」规则用）。 */
 function sandboxOfSession(sid: string): string {

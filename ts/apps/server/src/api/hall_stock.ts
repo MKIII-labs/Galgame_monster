@@ -15,10 +15,8 @@ import {
 import {
   analysisBundle, archiveAnalyses, auditGame, exportReport, riskMetrics,
 } from "../domain/stock/analysis.ts";
+import { errorMsg as errOf, asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** delta=1 时只回增量 patch；不传或 0 时保持旧结构。 */
 function wantDelta(body: Dict): boolean {
   const v = body["delta"];
@@ -27,9 +25,6 @@ function wantDelta(body: Dict): boolean {
 }
 function fail(msg: string, code = 400): Response {
   return jsonResponse({ ok: false, error: msg }, code);
-}
-function errOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 route("/api/hall/stock/search")(async (h) => {
   const body = await h.body();

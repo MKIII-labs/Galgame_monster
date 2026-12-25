@@ -430,8 +430,7 @@ html.embed #btn-sidebar-top { display: none !important; }
 }
 @media (max-width: 1080px) {
   /* IDE 模式：顶栏优先留搜索与工作区名，状态文字 / 副标题先让位 */
-  html[data-ui-mode="ide"] #app-topbar .topbar-right .status-line { display: none; }
-  html[data-ui-mode="ide"] #app-topbar .topbar-sub { display: none; }
+  html[data-ui-mode="ide"] #app-topbar .topbar-right .status-line, html[data-ui-mode="ide"] #app-topbar .topbar-sub { display: none; }
   .topbar-cmd { width: min(280px, 28vw); }
 }
 @media (max-width: 900px) {
@@ -439,8 +438,7 @@ html.embed #btn-sidebar-top { display: none !important; }
   #app-rail .rail-modes .ms-btn,
   #app-rail .rail-btn { width: 40px; height: 38px; }
   .topbar-cmd { width: 36px; padding: 0; justify-content: center; }
-  .topbar-cmd span, .topbar-cmd kbd { display: none; }
-  .topbar-sub { display: none; }
+  .topbar-cmd span, .topbar-cmd kbd, .topbar-sub { display: none; }
   /* 设置：列表 → 详情 */
   #modal .settings-head { flex-wrap: wrap; padding: 10px 14px; }
   #modal .settings-search { order: 3; flex: 1 1 100%; width: auto; max-width: none; margin-top: 6px; }
@@ -595,16 +593,6 @@ button.insp-tool:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* 顶栏高度与全局 48px 对齐（阅读器自带 52px） */
 .rd-bar { height: 48px; }
 .share-head { padding: 12px 16px; border-bottom: 1px solid var(--border); }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: .001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: var(--t-instant) !important;
-    scroll-behavior: auto !important;
-  }
-}
 /* ---------------- 设置：整窗页面（覆盖早期的全屏层写法） ----------------
    目标：不是「盖在应用上的弹窗」，而是一张占据整个应用窗口的设置页。
    · Electron 下从标题栏下方开始，避免「设置」标题被拖拽条盖住
@@ -696,11 +684,6 @@ html.electron #modal { top: var(--tb-h); bottom: 0; height: auto; }
 #modal .set-section-body { border: 0; background: transparent; box-shadow: none; }
 #modal .set-section-head { margin: 0 0 8px; padding: 0 2px; }
 #modal .set-section-title { font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: .06em; color: var(--text-mute); }
-#modal .set-section-danger .set-section-title { color: var(--danger); }
-#modal .set-section-danger .set-section-head {
-  border-top: 1px dashed color-mix(in srgb, var(--danger) 40%, transparent);
-  padding-top: 12px;
-}
 #modal .pane .set-card { max-width: none; margin-left: 0; margin-right: 0; }
 /* 卡片：白底 + 细边 + 轻阴影；标题条 bg-side，与原型 set-group 一致 */
 #modal .set-card {

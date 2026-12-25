@@ -5,10 +5,7 @@
 
   const RDR = window.RDReader;
 
-  function esc(s) {
-    if (typeof window.escapeHtml === 'function') return window.escapeHtml(s);
-    return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  }
+  const esc = window.escapeHtml;
 
   RDR.makeFind = function (ctx) {
     const RD = ctx.rd, FIND = ctx.find, $ = ctx.$, callHook = ctx.callHook, sessionId = ctx.sessionId;

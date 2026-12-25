@@ -19,8 +19,8 @@ import {
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
-import { arrOf, isDict } from "@gm/shared/util";
-import { clip } from "@gm/shared/util";
+import { sleep, errorMsg as errMsg, arrOf, isDict, nowSec } from "@gm/shared/util";
+import { clip, intStrict as intOr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const MAX_STEPS = 24;
 export const MAX_PARALLEL = 8;
@@ -56,20 +56,6 @@ export type StopEvent = { isSet(): boolean } | null | undefined;
 function stepsOf(wf: Dict | null | undefined): Dict[] {
   return arrOf(wf?.["steps"]).filter(isDict);
 }
-function nowSec(): number {
-  return Date.now() / 1000;
-}
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-/** 对齐 Python int()：整数 / 整数字符串才转换，其余回退默认值。 */
-function intOr(v: unknown, fallback = 0): number {
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : fallback;
-  const s = String(v ?? "").trim();
-  if (!/^[+-]?\d+$/.test(s)) return fallback;
-  return Number.parseInt(s, 10);
-}
 function strList(v: unknown, limit = 12, textLimit = MAX_TEXT): string[] {
   const raw = typeof v === "string" ? [v] : arrOf(v);
   const out: string[] = [];
@@ -93,9 +79,6 @@ function toFloat(s: string): number | null {
   if (!t) return null;
   const n = Number(t);
   return Number.isNaN(n) ? null : n;
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 // ---------------------------------------------------------------- 存储
 function dir(): string {

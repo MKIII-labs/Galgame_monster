@@ -12,13 +12,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DATA_DIR } from "@gm/shared";
+import { safeSid as safeSidBase } from "@gm/shared/util";
 import { loadConfig } from "./config.ts";
 import { TOOL_MSG_PREFIX } from "./context.ts";
 import { pyDumps } from "./llm/providers.ts";
 import { findSession, loadSessions } from "./sessions.ts";
 import * as toolTrace from "./toolTrace.ts";
 import { logStorageFailure } from "./logger.ts";
-import { databaseFile, getDb, initDb } from "./db.ts";
+import { db, databaseFile } from "./db.ts";
 type Dict = Record<string, unknown>;
 const DEFAULT_FIELD_CAP = 200000;
 const MAX_SUBAGENTS = 20;
@@ -27,7 +28,6 @@ const MAX_PARTS = 40;
 const PART_PREVIEW = 240;
 const DIFF_MAX = 20000;
 const HEAD_RE = /^(?:#{1,4}\s+\S|【[^】\n]{1,60}】)/;
-const SID_RE = /[^A-Za-z0-9_-]/g;
 const BATCH_RE = /ex_[A-Za-z0-9]{4,}/;
 const SUBAGENT_TOOLS = new Set(["explore", "delegate"]);
 interface TrajEvent {
@@ -77,16 +77,9 @@ function cfg(): typeof CFG {
 function enabled(): boolean {
   return Boolean(cfg().enabled);
 }
-export function safeSid(sid: unknown): string {
-  const s = String(sid ?? "").trim().replace(SID_RE, "_");
-  return s.slice(0, 80) || "unknown";
-}
+export const safeSid = (sid: unknown): string => safeSidBase(sid, "unknown");
 const LEGACY_MARK = "legacy_jsonl_imported";
 let legacyCheckedFor = "";
-function db() {
-  initDb();
-  return getDb();
-}
 /** 旧文件跟数据库同目录：测试用 configureDatabase 切库时也能读到对应夹具。 */
 function trajDir(): string {
   return resolve(dirname(databaseFile()), "trajectory");

@@ -265,10 +265,7 @@ mark.nt-anno.flash { animation: nt-anno-flash 1s ease; }
 .nt-quick-row span { margin-left: auto; font-size: var(--fs-2xs); color: var(--text-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ---------------- 窄屏 ---------------- */
 @media (max-width: 1200px) {
-  .notes-right { display: none; }
-  #nt-splitter-right { display: none; }
-  .nt-split-toggle, .nt-split-bar { display: none; }
-  .notes-edit-wrap.split .nt-pane-right { display: none; }
+  .notes-right, #nt-splitter-right, .nt-split-toggle, .nt-split-bar, .notes-edit-wrap.split .nt-pane-right { display: none; }
 }
 @media (max-width: 900px) {
   .notes-left { width: 200px; }
@@ -319,8 +316,7 @@ mark.nt-anno.flash { animation: nt-anno-flash 1s ease; }
 #notes-modal .nt-group { padding: 10px 8px 4px; font-size: var(--fs-2xs); letter-spacing: var(--ls-wide); color: var(--text-mute); }
 #notes-modal .nt-group.nt-root { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 #notes-modal .nt-row { height: 28px; padding: 0 6px 0 calc(6px + var(--depth, 0) * 14px); gap: 6px; border-radius: var(--radius-xs); font-size: var(--fs-sm); color: var(--text); }
-#notes-modal .nt-row:hover { background: var(--bg-hover); }
-#notes-modal .nt-row.sel { background: var(--bg-hover); }
+#notes-modal .nt-row:hover, #notes-modal .nt-row.sel { background: var(--bg-hover); }
 #notes-modal .nt-row.active { background: var(--accent-soft); color: var(--text); font-weight: var(--fw-medium); box-shadow: var(--edge-accent-left); }
 #notes-modal .nt-row.active .nt-ico { color: var(--accent); }
 #notes-modal .nt-caret { width: 12px; font-size: var(--fs-2xs); color: var(--text-mute); }
@@ -461,17 +457,13 @@ mark.nt-anno.flash { animation: nt-anno-flash 1s ease; }
   #notes-modal #nt-splitter-right { display: none; }
 }
 @media (min-width: 1201px) {
-  #notes-modal #nt-side-toggle { display: none; }
-  #notes-modal .nt-side-scrim { display: none; }
+  #notes-modal #nt-side-toggle, #notes-modal .nt-side-scrim { display: none; }
 }
 @media (max-width: 900px) {
   #notes-modal:not(.notes-dock) .notes-left { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; width: 240px; box-shadow: var(--shadow-lg); transform: translateX(-100%); transition: transform var(--t) var(--ease); }
   #notes-modal:not(.notes-dock) .notes-body.left-open .notes-left { transform: none; }
   #notes-modal #nt-left-toggle { display: inline-flex; }
-  #notes-modal #nt-splitter-left { display: none; }
-  #notes-modal .notes-actionbar .nt-title-wrap { display: none; }
-  #notes-modal #nt-view-split,
-  #notes-modal #nt-split-bar { display: none; }
+  #notes-modal #nt-splitter-left, #notes-modal .notes-actionbar .nt-title-wrap, #notes-modal #nt-view-split, #notes-modal #nt-split-bar { display: none; }
 }
 @media (min-width: 901px) {
   #notes-modal #nt-left-toggle { display: none; }
@@ -484,15 +476,9 @@ html.notes-docked #main { padding-right: var(--note-dock-w, 420px); }
 html.electron #notes-modal.notes-dock.modal { top: calc(var(--tb-h) + 48px); }
 #notes-modal.notes-dock .nt-dock-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; z-index: 6; cursor: col-resize; }
 #notes-modal.notes-dock .nt-dock-resize:hover { background: var(--accent-line); }
-#notes-modal:not(.notes-dock) .nt-dock-resize { display: none; }
-#notes-modal.notes-dock .notes-left,
-#notes-modal.notes-dock #nt-splitter-left,
-#notes-modal.notes-dock #nt-splitter-right { display: none; }
+#notes-modal:not(.notes-dock) .nt-dock-resize, #notes-modal.notes-dock .notes-left, #notes-modal.notes-dock #nt-splitter-left, #notes-modal.notes-dock #nt-splitter-right { display: none; }
 #notes-modal.notes-dock .notes-top { height: 36px; padding: 0 6px 0 8px; gap: 6px; }
-#notes-modal.notes-dock .nt-brand,
-#notes-modal.notes-dock .nt-quick { display: none; }
-#notes-modal.notes-dock #nt-side-toggle,
-#notes-modal.notes-dock #nt-left-toggle { display: none; }
+#notes-modal.notes-dock .nt-brand, #notes-modal.notes-dock .nt-quick, #notes-modal.notes-dock #nt-side-toggle, #notes-modal.notes-dock #nt-left-toggle { display: none; }
 #notes-modal.notes-dock .nt-dock-file-btn { display: flex; flex: 1; min-width: 0; }
 #notes-modal.notes-dock .notes-actionbar { height: 32px; padding: 0 8px; gap: 6px; }
 #notes-modal.notes-dock .notes-actionbar .nt-title-wrap { display: none; }
@@ -545,9 +531,7 @@ html.electron #notes-modal.notes-dock.modal { top: calc(var(--tb-h) + 48px); }
 .nt-cap-new-acts .nt-cap-new-ok { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
 .nt-cap-new-acts button:disabled { opacity: .5; cursor: default; }
 /* 焦点 */
-#notes-modal .notes-shell:focus { outline: none; }
-#notes-modal .nb-body:focus-visible,
-#notes-modal .nb-editor:focus-visible { outline: none; }
+#notes-modal .notes-shell:focus, #notes-modal .nb-body:focus-visible, #notes-modal .nb-editor:focus-visible { outline: none; }
 #notes-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* ================= 编辑增强：草稿提示 / 版本对比 / 撤销按钮 ================= */
 #notes-modal .nb-toolbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }

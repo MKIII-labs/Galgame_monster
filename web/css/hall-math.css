@@ -57,8 +57,7 @@
 /* 反例选择：整行选项 */
 .math-options { display: flex; flex-direction: column; gap: 8px; }
 .math-option { display: flex; align-items: center; gap: 10px; padding: 12px 14px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--fs-md); line-height: var(--lh-snug); cursor: pointer; transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
-.math-option:hover { border-color: var(--accent); background: var(--accent-soft); }
-.math-option.picked { border-color: var(--accent); background: var(--accent-soft); }
+.math-option:hover, .math-option.picked { border-color: var(--accent); background: var(--accent-soft); }
 .math-option:disabled { cursor: default; opacity: .75; }
 .math-option-id { flex: none; width: 24px; height: 24px; border-radius: var(--radius-sm); display: grid; place-items: center; background: var(--bg-side); color: var(--text-dim); font-size: var(--fs-xs); font-weight: var(--fw-bold); }
 /* ---------- 揭晓 ---------- */
@@ -388,8 +387,7 @@
 .math-home-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
 .math-home-last { margin-left: auto; font-size: var(--fs-xs); color: var(--text-dim); }
 .math-home-note { font-size: var(--fs-xs); line-height: var(--lh); color: var(--text-dim); }
-.math-home-ability { display: flex; flex-direction: column; gap: 2px; }
-.math-ability { display: flex; flex-direction: column; gap: 2px; }
+.math-home-ability, .math-ability { display: flex; flex-direction: column; gap: 2px; }
 .math-ability-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) 96px; align-items: center; gap: 8px; padding: 4px 0; font-size: var(--fs-xs); color: var(--text-dim); }
 .math-ability-name { white-space: nowrap; }
 .math-ability-bar { display: block; height: 4px; border-radius: var(--radius-pill); background: var(--border); overflow: hidden; }

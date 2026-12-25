@@ -8,15 +8,11 @@
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { databaseFile, getDb, initDb } from "./db.ts";
+import { db, databaseFile } from "./db.ts";
 import { logStorageFailure } from "./logger.ts";
 type Dict = Record<string, unknown>;
 const LEGACY_MARK = "legacy_jsonl_imported";
 let legacyCheckedFor = "";
-function db() {
-  initDb();
-  return getDb();
-}
 /** 旧文件跟数据库同目录：测试用 configureDatabase 切库时也能读到对应夹具。 */
 function traceDir(): string {
   return resolve(dirname(databaseFile()), "tool_trace");

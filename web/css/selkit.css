@@ -50,8 +50,6 @@
 .selbar-btn { border-radius: var(--radius-pill); }
 .selbar-btn:hover { background: var(--bg-hover); }
 .selbar-btn .ic { color: var(--text-dim); }
-.selbar-btn:hover .ic { color: var(--accent); }
 .selbar-more { color: var(--text-dim); border-radius: var(--radius-pill); }
 .selbar-more .ic { color: var(--text-dim); }
 .selbar-more[aria-expanded="true"] { background: var(--bg-hover); }
-.selbar-more[aria-expanded="true"] .ic { color: var(--accent); }

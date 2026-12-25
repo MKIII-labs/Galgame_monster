@@ -10,6 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { intOrNull as toInt } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** PowerShell 输出标记：脚本把结果 JSON 写在最后一行，避免混入警告信息。 */
 export const PS_MARK = "__GM_PS__";
@@ -131,13 +132,6 @@ export async function runPowerShellJson<T = unknown>(script: string, ctx: PsCtx 
 function emit(expr: string): string {
   return `$__gm_v=${expr}; `
     + `Write-Output ('${PS_MARK}' + (ConvertTo-Json -InputObject $__gm_v -Compress -Depth 20));`;
-}
-function toInt(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : null;
-  const text = String(value ?? "").trim();
-  if (!/^[+-]?\d+$/.test(text)) return null;
-  const n = Number(text);
-  return Number.isFinite(n) ? n : null;
 }
 function toHwnd(value: unknown): number | null {
   const n = toInt(value);

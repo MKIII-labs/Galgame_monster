@@ -29,7 +29,7 @@ import { unzipSync } from "fflate";
 import { loadConfig, saveConfig } from "./config.ts";
 import * as pluginHost from "./pluginHost.ts";
 import { capability, getCapability } from "./capabilities.ts";
-import { isDict, isDir, isFile } from "@gm/shared/util";
+import { asStr as str, isDict, isDir, isFile } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const PLUGIN_DIR = join(DATA_DIR, "plugins");
 export const BUILTIN_DIR = join(RESOURCES_DIR, "plugins");
@@ -41,9 +41,6 @@ const GIT_TIMEOUT = 90_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 /** TS 侧没有 Python 插件运行时时的统一提示。 */
 export const RUNTIME_UNMIGRATED = "未迁移：Python 插件运行时（B 方案下插件仍由 Python 进程加载执行）";
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 相对仓库根展示；不在根内时保留绝对路径（对齐 Python 版 _rel 的兜底）。 */
 function relOf(path: string): string {
   const r = relative(ROOT, path);

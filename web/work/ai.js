@@ -16,11 +16,7 @@ const WORK_AI = {
   reviewBusy: false,
 };
 function workAiEl(id) { return document.getElementById(id); }
-function workAiEsc(s) {
-  if (typeof escapeHtml === 'function') return escapeHtml(String(s == null ? '' : s));
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+function workAiEsc(s) { return escapeHtml(s); }
 function workAiToday() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');

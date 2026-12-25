@@ -7,14 +7,10 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT, cloneContainers } from "@gm/shared";
-import { isDict } from "@gm/shared/util";
+import { isDict, safeSid } from "@gm/shared/util";
 import { logStorageFailure } from "./logger.ts";
-const SID_RE = /[^A-Za-z0-9_-]/g;
 const MAX_BYTES = 64 * 1024 * 1024;
 const LAST_CAP = 64;
-export function safeSid(sid: unknown): string {
-  return String(sid ?? "").trim().replace(SID_RE, "_").slice(0, 80);
-}
 export function eventPathOf(sid: string): string {
   return resolve(SESSIONS_ROOT, safeSid(sid), "events.jsonl");
 }

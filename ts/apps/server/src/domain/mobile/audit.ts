@@ -5,12 +5,10 @@
 import { appendFileSync, readFileSync, renameSync, statSync } from "node:fs";
 import type { Dict } from "./types.ts";
 import { AUDIT_FILE, ensureDir } from "./common.ts";
+import { pad2 as pad } from "@gm/shared/util";
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_STR = 300;
 const SECRET_KEYS = ["secret", "ticket", "token", "password", "private", "proof", "signature", "api_key", "auth", ];
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
 function localTime(d = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
     + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;

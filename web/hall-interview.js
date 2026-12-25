@@ -252,12 +252,7 @@ function ivHasStale() {
     || (iv.jdMatch && iv.jdMatch.fp && iv.jdMatch.fp !== fp));
 }
 /* ---------------- 通用小工具 ---------------- */
-function ivEsc(s) {
-  if (typeof window.escapeHtml === 'function') return window.escapeHtml(s);
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
+function ivEsc(s) { return window.escapeHtml(s); }
 function ivMd(src) {
   if (typeof safeRenderMarkdown === 'function') return safeRenderMarkdown(String(src || ''));
   return '<pre class="iv-md-plain">' + ivEsc(src) + '</pre>';
@@ -275,20 +270,8 @@ function ivDuration(ms) {
 }
 function ivCopy(text) {
   const t = String(text || '');
-  if (typeof window.copyText === 'function') {
-    return window.copyText(t).then((ok) => { if (!ok) throw new Error('复制失败'); });
-  }
-  // 老式兜底：Clipboard API 被拒（窗口没焦点 / 权限）时退回 execCommand
-  return new Promise((resolve, reject) => {
-    const ta = document.createElement('textarea');
-    ta.value = t;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); resolve(); } catch (e) { reject(e); }
-    ta.remove();
-  });
+  if (typeof window.copyText !== 'function') return Promise.reject(new Error('复制失败'));
+  return window.copyText(t).then((ok) => { if (!ok) throw new Error('复制失败'); });
 }
 /* Ctrl/Cmd + Enter 直接触发提交类按钮 */
 function ivHotkey(el, fn) {
@@ -302,21 +285,8 @@ function ivHotkey(el, fn) {
 }
 function ivDownload(name, text) {
   try {
-    const mime = /\.json$/i.test(String(name || ''))
-      ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
-    if (typeof window.downloadText === 'function') {
-      window.downloadText(String(text == null ? '' : text), name, mime);
-      return;
-    }
-    const blob = new Blob([String(text || '')], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const mime = /\.json$/i.test(String(name || '')) ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
+    window.downloadText(String(text == null ? '' : text), name, mime);
   } catch (e) {
     toast('下载失败：' + (e.message || e), 'error');
   }

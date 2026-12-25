@@ -11,15 +11,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { SESSIONS_ROOT, STORE_DIR } from "@gm/shared";
 import { eventPathOf, replayEvents } from "./events.ts";
 import { pyDumps } from "./llm/providers.ts";
-import { isDict, isDir, isFile } from "@gm/shared/util";
+import { isDict, isDir, isFile, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MIN_BYTES = 64 * 1024;
 const MIN_SAVING = 32 * 1024;
 const BASELINE_TYPE = "session/baseline";
-function num(v: unknown): number {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-}
 function sizeOf(path: string): number {
   try {
     return statSync(path).size;

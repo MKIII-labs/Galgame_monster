@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CDP } from "./computer/cdp.ts";
 import { edgePath } from "./webprobe.ts";
-import { isDict } from "@gm/shared/util";
+import { sleep, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface HeadlessRenderOptions {
   url: string;
@@ -37,9 +37,6 @@ interface HeadlessRenderResult {
   innerWidth: number;
   innerHeight: number;
   screenshotB64: string;
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

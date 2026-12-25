@@ -4,7 +4,7 @@
  * 每次动作都留一条：谁（工具）、对什么（编号 + 文本）、前后 URL。
  * 出问题时能回答「它当时看到什么、点了哪里」。
  */
-import { isDict } from "@gm/shared/util";
+import { isDict, pad2 } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MAX_ENTRIES = 200;
 interface TraceEntry {
@@ -16,9 +16,6 @@ interface TraceEntry {
   url_after: string;
 }
 const entries: TraceEntry[] = [];
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 function localClock(ts: number): string {
   const d = new Date(ts * 1000);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;

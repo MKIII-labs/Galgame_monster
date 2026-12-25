@@ -24,14 +24,12 @@ import {
   cancelJob, ensureGlossary, jobSnapshot, loadTranslations, startTranslate,
 } from "../domain/reader_translate.ts";
 import { exportDoc, exportName, ExportError, readExport, saveExport } from "../domain/reader_export.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const LANG_NAMES: Record<string, string> = {
   zh: "简体中文", "zh-TW": "繁體中文", en: "English", ja: "日本語",
 };
 const DOC_ID_RE = /^[0-9a-f]{16}$/;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function sessionSandbox(body: Dict): { sandbox: string } | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);

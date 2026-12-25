@@ -227,8 +227,7 @@ html.electron #app { height: calc(100dvh - var(--tb-h)); }
 .session-item.selecting { cursor: default; }
 .session-item.selecting .sacts { display: none; }
 .session-item .scheck { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.session-item.selected { background: var(--bg-active); }
-.session-item.selecting.selected:hover { background: var(--bg-active); }
+.session-item.selected, .session-item.selecting.selected:hover { background: var(--bg-active); }
 /* 多会话并行：生成中转圈点 / 后台完成未读点（同一位置，两种颜色） */
 .session-item .sdot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; display: none; }
 .session-item.streaming .sdot { display: block; background: var(--accent); animation: sdotPulse 1.2s ease-in-out infinite; }
@@ -392,8 +391,7 @@ html[data-ui-mode="ide"] #main.ide-mode > #ide-panel.hidden { display: flex !imp
 .ide-ico { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; }
 .ide-ico svg { width: 16px; height: 16px; display: block; }
 .ide-ico.seti { justify-content: center; font-family: 'seti'; font-size: var(--fs); line-height: 16px; font-weight: normal; font-style: normal; -webkit-font-smoothing: antialiased; }
-.ide-tab .ide-ico { width: 14px; height: 14px; }
-.ide-tab .ide-ico svg { width: 14px; height: 14px; }
+.ide-tab .ide-ico, .ide-tab .ide-ico svg { width: 14px; height: 14px; }
 .ide-tab .ide-ico.seti { font-size: var(--fs-md); line-height: 14px; }
 /* 文件类型图标：刻意使用的固定品牌色（各语言的官方识别色），
    不随主题变，也不参与色板收敛 —— 改了反而会让用户认不出文件类型 */

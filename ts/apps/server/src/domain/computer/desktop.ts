@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { loadConfig } from "../config.ts";
 import { describeShot } from "../vision.ts";
 import * as winapi from "./winapi.ts";
+import { sleep, intOrNull as toInt } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 值得暴露给模型的控件类型（Text / Pane 这类容器会淹没信号，不收）。 */
 const INTERESTING = new Set(["ButtonControl", "SplitButtonControl", "EditControl", "ComboBoxControl",
@@ -224,13 +225,6 @@ export function stopStateText(): string {
 function emit(expr: string): string {
   return `$__gm_v=${expr}; `
     + `Write-Output ('${winapi.PS_MARK}' + (ConvertTo-Json -InputObject $__gm_v -Compress -Depth 20));`;
-}
-function toInt(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : null;
-  const text = String(value ?? "").trim();
-  if (!/^[+-]?\d+$/.test(text)) return null;
-  const n = Number(text);
-  return Number.isFinite(n) ? n : null;
 }
 function toPath(value: unknown): number[] {
   const arr = Array.isArray(value)
@@ -482,9 +476,6 @@ export function windowTitle(key: unknown): string {
 // ============================================================
 // 快照
 // ============================================================
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 function sameRect(a: winapi.Rect, b: winapi.Rect): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }

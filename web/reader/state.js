@@ -6,14 +6,7 @@
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   function toast(msg, type) { if (typeof window.toast === 'function') window.toast(msg, type); }
-  function apiCall(url, body) {
-    if (typeof window.api === 'function') return window.api(url, body);
-    return fetch(url, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body || {}),
-    }).then((r) => r.json());
-  }
+  function apiCall(url, body) { return window.apiJson(url, body); }
   function callHook(name, a, b, c) {
     const fn = window.RDReader && window.RDReader.hooks && window.RDReader.hooks[name];
     return typeof fn === 'function' ? fn(a, b, c) : undefined;
@@ -44,24 +37,20 @@
   const prefs = { v: PREFS_VER, fs: 16, lh: 1.85, left: true, formula: true, zoomMode: 'actual', zoom: 1 };
 
   function loadPrefs() {
-    try {
-      const v = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-      if (v && typeof v === 'object') {
-        if (v.fs) prefs.fs = Math.max(13, Math.min(24, Number(v.fs) || 16));
-        if (v.lh) prefs.lh = Math.max(1.4, Math.min(2.4, Number(v.lh) || 1.85));
-        prefs.left = v.left !== false;
-        prefs.formula = v.formula !== false;
-        // 旧版保存的缩放多半是旧默认「适合宽度」，只沿用 v3 之后用户主动设过的缩放。
-        if (Number(v.v) >= PREFS_VER) {
-          if (['width', 'page', 'actual', 'custom'].indexOf(v.zoomMode) >= 0) prefs.zoomMode = v.zoomMode;
-          if (Number.isFinite(Number(v.zoom))) prefs.zoom = Math.max(0.25, Math.min(5, Number(v.zoom)));
-        }
+    const v = window.prefsGet(PREFS_KEY, {});
+    if (v && typeof v === 'object') {
+      if (v.fs) prefs.fs = Math.max(13, Math.min(24, Number(v.fs) || 16));
+      if (v.lh) prefs.lh = Math.max(1.4, Math.min(2.4, Number(v.lh) || 1.85));
+      prefs.left = v.left !== false;
+      prefs.formula = v.formula !== false;
+      // 旧版保存的缩放多半是旧默认「适合宽度」，只沿用 v3 之后用户主动设过的缩放。
+      if (Number(v.v) >= PREFS_VER) {
+        if (['width', 'page', 'actual', 'custom'].indexOf(v.zoomMode) >= 0) prefs.zoomMode = v.zoomMode;
+        if (Number.isFinite(Number(v.zoom))) prefs.zoom = Math.max(0.25, Math.min(5, Number(v.zoom)));
       }
-    } catch (e) { /* 忽略 */ }
+    }
   }
-  function savePrefs() {
-    try { prefs.v = PREFS_VER; localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* 忽略 */ }
-  }
+  function savePrefs() { prefs.v = PREFS_VER; window.prefsSet(PREFS_KEY, prefs); }
   /* 把共享偏好应用到某个实例的根节点 / 状态（不传 RD 时仅按 100% 显示缩放文案）。 */
   function applyPrefs(root, RD) {
     root = root || document.getElementById('rd-root');

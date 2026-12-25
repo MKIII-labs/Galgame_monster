@@ -20,7 +20,7 @@ import {
   listTasks, moveStep, pauseTask, reopenTask, reorderTasks, resumeTask, retryTask, startTask, updateStep, cancelTask,
 } from "../domain/taskEngine.ts";
 import { route } from "../router.ts";
-import { intOr } from "@gm/shared/util";
+import { intOr, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const TEXT_EXT = new Set([".txt", ".md", ".markdown", ".json", ".csv", ".tsv", ".log",
   ".py", ".js", ".ts", ".css", ".html", ".htm", ".xml", ".yaml", ".yml", ".ini", ".toml", ".bat", ".ps1", ".sh", ".sql"]);
@@ -31,10 +31,6 @@ const IMG_MIME: Record<string, string> = {
 };
 const PREVIEW_MAX = 256 * 1024;
 const IMAGE_MAX = 5 * 1024 * 1024;
-function num(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
 route("/api/work/quick_add")(async (h) => {
   const body = await h.body();
   try {

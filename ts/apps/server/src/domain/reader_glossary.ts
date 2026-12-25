@@ -4,6 +4,7 @@
  * 只做内存计算，不读写文件、不依赖模型；便于单测与复用。
  */
 import { createHash } from "node:crypto";
+import { escapeRegExp as escapeRe } from "@gm/shared/util";
 export interface GlossaryTerm {
   src: string;
   dst: string;
@@ -18,9 +19,6 @@ export function canonicalTerm(src: unknown): string {
   return src.trim()
     .replace(/[_-]+/g, " ").replace(/\s+/g, " ")
     .trim().toLowerCase();
-}
-function escapeRe(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 /**
  * 术语是否出现在文本里。

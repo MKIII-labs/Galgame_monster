@@ -4,10 +4,8 @@
 import {
   diffFile, GitError, log, status,
 } from "../git.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 async function gitStatusText(root: string): Promise<string> {
   const st = await status(root);
   if (!st["ok"]) return "❌ " + str(st["reason"]);

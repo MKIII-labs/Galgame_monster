@@ -85,6 +85,7 @@ test("reader/state.js：默认缩放为 100%（actual），旧版存下的 width
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  loadScript(ctx, "common.js");
   loadScript(ctx, "reader/state.js");
   const RDR = ctx.RDReader;
   // Phase 4B2b 后状态由 createState 按分组创建，偏好挂在 RDR.prefs 上（旧的 RDR.state 单例已移除）

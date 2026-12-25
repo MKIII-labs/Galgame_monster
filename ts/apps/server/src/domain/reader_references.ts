@@ -1,3 +1,4 @@
+import { escapeRegExp as escapeRe, asStr as str } from "@gm/shared/util";
 /**
  * 阅读器参考文献解析：kind === "ref" 的块 → 结构化条目，并把正文 cites 链到条目。
  *
@@ -18,9 +19,6 @@ const YEAR_RE = /(?:19|20)\d{2}/g;
 const QUOTED_TITLE_RE = /["“]([^"”]{2,})["”]/;
 /** 作者-年份写法：(2020)。 */
 const PAREN_YEAR_RE = /\((?:19|20)\d{2}\)/;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 去掉首尾的空格与常见标点。 */
 function clean(text: string): string {
   return text.replace(/^[\s,.;:，。；：、]+/, "").replace(/[\s,.;:，。；：、]+$/, "").trim();
@@ -221,9 +219,6 @@ function surnameOf(authors: unknown): string {
   const first = text.split(/,|\band\b|&/)[0]?.trim() ?? "";
   const match = first.match(/[A-Za-z\u00c0-\u024f][A-Za-z\u00c0-\u024f'\-]+/);
   return match ? match[0].toLowerCase() : "";
-}
-function escapeRe(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 export function linkCitations(blocks: Dict[], references: ReferencesInfo): ReferencesInfo {
   const safeBlocks = Array.isArray(blocks) ? blocks : [];

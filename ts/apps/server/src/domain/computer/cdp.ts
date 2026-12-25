@@ -9,7 +9,7 @@
  *   · wsUrl：本地受控浏览器，走 WebSocket；
  *   · rpc：浏览器扩展桥，由 chrome.debugger 转发同一条 CDP 命令。
  */
-import { isDict } from "@gm/shared/util";
+import { errorMsg as errText, sleep, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export class CDPError extends Error {
   constructor(message: string) {
@@ -31,12 +31,6 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 const MAX_EVENTS = 1200;
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 /** 一个页面目标上的调试会话。 */
 export class CDP {
   private readonly rpc: CdpRpc | null;

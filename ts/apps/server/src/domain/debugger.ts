@@ -11,12 +11,9 @@ import { createServer, connect, type Socket } from "node:net";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { realPath } from "./agent/sandbox.ts";
-import { intOf, isDict } from "@gm/shared/util";
+import { sleep, asStr as str, intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 class DebugError extends Error {}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** CDP / DAP 的变量值 → 展示字符串。 */
 function valueText(v: unknown): string {
   if (!isDict(v)) return str(v);
@@ -66,9 +63,6 @@ interface Session {
   evaluate(expression: string, frameId: string): Promise<Dict>;
   setBreakpoints(mapping: Dict): Promise<void>;
   stop(): void;
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 // ---------------------------------------------------------------- Node / CDP
 class NodeSession implements Session {

@@ -4,7 +4,7 @@
  *
  * 提问卡只活在内存里；超时 / 被停止后返回 None，调用方按「未回答」继续。
  */
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MAX_ASKS = 6;
 const ASK_TIMEOUT = 600;
@@ -35,9 +35,6 @@ interface PendingAsk {
   cancelled?: boolean;
 }
 const ASKS = new Map<string, PendingAsk>();
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function truthy(v: unknown): boolean {
   if (v === true) return true;
   return ["1", "true", "yes", "on"].includes(str(v).trim().toLowerCase());

@@ -28,6 +28,7 @@ import {
   hasCjkFont, loadPdfKit, pickCjkFonts, type PdfDoc, type PdfFonts,
 } from "./pdfKit.ts";
 import { dirUri, edgePath } from "./webprobe.ts";
+import { asStr as str } from "@gm/shared/util";
 export { hasCjkFont };
 type Dict = Record<string, unknown>;
 const PAGE_W = 595.28;
@@ -37,9 +38,6 @@ const MT = 58.0;
 const MB = 60.0;
 const CONTENT_W = PAGE_W - MX * 2;
 export class ExportError extends Error {}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 去掉控制字符 / 私用区字形并压平换行。 */
 function plain(text: unknown): string {
   return str(text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200d\ufeff\ue000-\uf8ff]/g, "")

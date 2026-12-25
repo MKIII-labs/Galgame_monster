@@ -2,6 +2,7 @@
  * 撮合内核：市价 / 限价、部分成交、涨跌停与停牌判定（纯函数，只做判定不碰数据库）。
  */
 import { lotSize } from "./rules.ts";
+import { numOf as num } from "@gm/shared/util";
 const PARTICIPATION = 0.10;
 export const MAX_PENDING_DAYS = 5;
 const EPS = 1e-9;
@@ -14,10 +15,6 @@ interface Fill {
   reason: string;
   feeBase: number;
   partial: boolean;
-}
-function num(v: unknown, def = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : def;
 }
 function fill(price = 0, qty = 0, reason = ""): Fill {
   return { price, qty, reason, feeBase: price * qty, partial: false };

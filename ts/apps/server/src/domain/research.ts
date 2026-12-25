@@ -23,7 +23,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR, readJson, writeJson } from "@gm/shared";
 import { clipText } from "./textclip.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, intStrict as toInt, isDict, toList as asList } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MAX_SOURCES = 200; // 来源「详情」保留条数（编号索引不设上限，旧 [n] 始终可解析）
 const MAX_GAPS = 80;
@@ -113,23 +113,6 @@ interface Stats {
   sources: number;
   gaps: number;
   claims: number;
-}
-function str(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
-function asList(v: unknown): unknown[] {
-  if (Array.isArray(v)) return v;
-  return v === null || v === undefined ? [] : [v];
-}
-/** 对齐 Python int()：数字截断、整数字符串可转，其余回落默认值。 */
-function toInt(v: unknown, fallback = 0): number {
-  if (v === null || v === undefined || v === "") return fallback;
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : fallback;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  const s = String(v).trim();
-  if (!/^[+-]?\d+$/.test(s)) return fallback;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : fallback;
 }
 /** 用户这次要做的，是不是「照着某个已有系统重建」类任务。 */
 export function isResearchTask(text: unknown): boolean {

@@ -21,18 +21,12 @@ function mathExamPrefsLoad() {
 }
 function mathExamPrefsSave(st) {
   if (!st) return;
-  try {
-    localStorage.setItem(MATH_EXAM_PREFS_KEY, JSON.stringify({
-      course: st.course, skill: st.skill, level: st.level,
-      count: st.examCount, duration: st.duration, drillCount: st.drillCount,
-    }));
-  } catch (e) { /* 忽略 */ }
+  window.prefsSet(MATH_EXAM_PREFS_KEY, {
+    course: st.course, skill: st.skill, level: st.level,
+    count: st.examCount, duration: st.duration, drillCount: st.drillCount,
+  });
 }
-function mathExamEsc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
+function mathExamEsc(v) { return escapeHtml(v); }
 function mathExamState() {
   if (!math.exam) {
     const prefs = mathExamPrefsLoad();

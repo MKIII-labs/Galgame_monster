@@ -20,7 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { loadConfig } from "./config.ts";
-import { isDir } from "@gm/shared/util";
+import { sleep, isDir } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const PROFILE_NAME = "GalgameMonster.Agent";
 const PERM_READ = "RX";
@@ -60,9 +60,6 @@ let aclState: { failed: boolean; reason: string; okRoots: Set<string> } = {
 export function resetSandboxState(): void {
   sidCache = "";
   aclState = { failed: false, reason: "", okRoots: new Set<string>() };
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 // ============================================================
 // 外部命令

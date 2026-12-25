@@ -190,8 +190,7 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 .ide-md-body h1, .ide-md-body h2, .ide-md-body h3,
 .ide-md-body h4, .ide-md-body h5, .ide-md-body h6 { margin: 26px 0 12px; line-height: 1.32; font-weight: var(--fw-bold); } .ide-md-body > :first-child { margin-top: 0; } .ide-md-body h1 { font-size: 1.7em; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .ide-md-body h2 { font-size: 1.4em; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); } .ide-md-body h3 { font-size: 1.2em; } .ide-md-body h4, .ide-md-body h5, .ide-md-body h6 { font-size: 1em; }
-.ide-md-body p { margin: 10px 0; } .ide-md-body ul, .ide-md-body ol { margin: 10px 0 14px; padding-left: 1.7em; } .ide-md-body li { margin: 4px 0; }
-.ide-md-body li > ul, .ide-md-body li > ol { margin: 4px 0; } .ide-md-body li.task { list-style: none; margin-left: -1.25em; } .ide-md-body li.task input { margin: 0 6px 0 0; vertical-align: -1px; accent-color: var(--accent); }
+.ide-md-body p { margin: 10px 0; } .ide-md-body ul, .ide-md-body ol { margin: 10px 0 14px; padding-left: 1.7em; } .ide-md-body li, .ide-md-body li > ul, .ide-md-body li > ol { margin: 4px 0; } .ide-md-body li.task { list-style: none; margin-left: -1.25em; } .ide-md-body li.task input { margin: 0 6px 0 0; vertical-align: -1px; accent-color: var(--accent); }
 .ide-md-body a { color: var(--accent); text-decoration: none; text-underline-offset: 2px; } .ide-md-body a:hover { text-decoration: underline; } .ide-md-body strong { font-weight: var(--fw-bold); }
 .ide-md-body hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; } .ide-md-body blockquote { margin: 14px 0; padding: 8px 14px; border-left: 3px solid var(--accent); border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--bg-side); color: var(--text-dim); } .ide-md-body blockquote p { margin: 4px 0; }
 .ide-md-body code.inline { font-family: var(--mono); font-size: .88em; background: var(--inline-bg); padding: 1.5px 6px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); } .ide-md-body table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .95em; } .ide-md-body th, .ide-md-body td { border: 1px solid var(--border); padding: 7px 11px; text-align: left; vertical-align: top; word-break: normal; overflow-wrap: break-word; }
@@ -312,8 +311,7 @@ body.ide-layout-resizing { user-select: none; cursor: col-resize; }
 /* 面板往上弹：条本身贴在输入框上方，往下会压住输入区 */
 .rt-panel { position: absolute; left: 6px; bottom: calc(100% + 6px); z-index: 30; width: min(320px, calc(100vw - 32px)); max-height: 240px; overflow-y: auto; padding: 6px; background: var(--bg-side); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); } .rt-cap { padding: 4px 8px 6px; font-size: var(--fs-2xs); color: var(--text-dim); } .rt-step { display: flex; gap: 8px; padding: 4px 8px; font-size: var(--fs-sm); color: var(--text-dim); }
 .rt-step .rt-mark { flex: none; width: 12px; } .rt-step-text { min-width: 0; } .rt-step.done { color: var(--text); }
-.rt-step.done .rt-mark { color: var(--ok); } .rt-step.doing .rt-mark { color: var(--accent); } .rt-step.blocked { color: var(--danger); }
-.rt-step.blocked .rt-mark { color: var(--danger); } .rt-file { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; } .rt-file:hover { background: var(--bg-hover); }
+.rt-step.done .rt-mark { color: var(--ok); } .rt-step.doing .rt-mark { color: var(--accent); } .rt-step.blocked, .rt-step.blocked .rt-mark { color: var(--danger); } .rt-file { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; } .rt-file:hover { background: var(--bg-hover); }
 .rt-file-ico { flex: none; color: var(--text-dim); } .rt-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rt-file-stat { margin-left: auto; flex: none; font-family: var(--mono); font-size: var(--fs-2xs); }
 .rt-file-stat .add { color: var(--ok); font-weight: var(--fw-bold); } .rt-file-stat .del { color: var(--danger); font-weight: var(--fw-bold); } .rt-empty { padding: 10px 8px; color: var(--text-dim); font-size: var(--fs-sm); text-align: center; }
 /* 统一审阅中心：IDE 与 Solo 弹窗复用同一个 #review-center */
@@ -531,8 +529,7 @@ body.ide-zen .ide-chat-open { display: none !important; } body.ide-zen .ide-main
 html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data-ui-mode="ide"] .nh-pulse { animation: none !important; }
 /* Phase 3：按编辑组实际宽度渐进收拢 Editor Header（窄窗口 / 分屏下不溢出，低频动作回退到 ⋯ 菜单 / 快捷键） */
 @container ide-pane (max-width: 600px) {
-  .ide-browser-ctx .field-input { flex-basis: 48px; width: 48px; } .ide-browser-ctx #ide-preview-open { display: none; }
-  .ide-tabsbar > #ide-browser-ctx #ide-preview-reload { display: none; }
+  .ide-browser-ctx .field-input { flex-basis: 48px; width: 48px; } .ide-browser-ctx #ide-preview-open, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload { display: none; }
 }
 @container ide-pane (max-width: 360px) {
   .ide-group-actions .ide-ga-sep { display: none; }
@@ -554,11 +551,7 @@ html[data-ui-mode="ide"] .nh-blob, html[data-ui-mode="ide"] .nh-caret, html[data
   .ide-tabsbar > .ide-group-actions > .ide-group-split { display: none; }
 }
 @container ide-pane (max-width: 150px) {
-  .ide-tabsbar > #ide-chat-fold { display: none; }
-  .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn { display: none; }
-  .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar [data-rcid="ide-review-undo"],
-  .review-bar.in-tabsbar #ide-review-keep, .review-bar.in-tabsbar [data-rcid="ide-review-keep"] { display: none; }
-  .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }
+  .ide-tabsbar > #ide-chat-fold, .ide-tabsbar > #ide-browser-ctx .field-input, .ide-tabsbar > #ide-browser-ctx #ide-preview-reload, .ide-tabsbar > #ide-browser-ctx .ide-preview-pages-btn, .review-bar.in-tabsbar #ide-review-undo, .review-bar.in-tabsbar [data-rcid="ide-review-undo"], .review-bar.in-tabsbar #ide-review-keep, .review-bar.in-tabsbar [data-rcid="ide-review-keep"], .rd-bar.in-tabsbar .rd-pagegroup, .rd-bar.in-tabsbar .rd-modes, .rd-bar.in-tabsbar .rd-zoomgroup, .rd-bar.in-tabsbar .rd-actions .rd-trans, .rd-bar.in-tabsbar .rd-actions .rd-div, .rd-bar.in-tabsbar .rd-actions [data-act="nav"], .rd-bar.in-tabsbar .rd-actions [data-act="find"] { display: none; }
 }
 /* 触控设备：IDE 工作台页签 / 侧栏头部按钮命中区 ≥44px（资源树虚拟滚动行高保持不变） */
 @media (pointer: coarse) {

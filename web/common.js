@@ -5,7 +5,7 @@
     || (typeof global.__gmDetachedEl === 'function' ? global.__gmDetachedEl(s) : null);
   global.$$ = (s) => Array.from(document.querySelectorAll(s));
   global.escapeHtml = function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => (
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   };
   /* ---------------- 鉴权 ---------------- */
@@ -18,6 +18,26 @@
     const token = global.authToken();
     if (token) out['X-Auth-Token'] = token;
     return out;
+  };
+  /** POST JSON 到后端：优先走 core.js 的 api()（统一错误提示），未加载时退回 fetch。 */
+  global.apiJson = function apiJson(path, body) {
+    if (typeof global.api === 'function') return global.api(path, body);
+    return fetch(path, {
+      method: 'POST', headers: global.authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body || {}),
+    }).then((r) => r.json());
+  };
+  /** 读取 JSON 本地偏好：缺失 / 损坏时回落 fallback。 */
+  global.prefsGet = function prefsGet(key, fallback) {
+    try {
+      const raw = global.localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (e) { return fallback; }
+  };
+  /** 写入 JSON 本地偏好；失败返回 false。 */
+  global.prefsSet = function prefsSet(key, value) {
+    try { global.localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { return false; }
   };
   /* ---------------- SSE ---------------- */
   /** 把一段 SSE 文本切成事件对象；返回 { rest, events }。final=true 时不保留半帧。 */
@@ -128,5 +148,24 @@
       return navigator.clipboard.writeText(t).then(() => true, legacy);
     }
     return legacy();
+  };
+  /** 复制文本并给出提示（成功 toast / 失败 toast 或 prompt）。返回 Promise<boolean>。
+      opts: { okMsg, okType, failMsg, failMode: 'toast' | 'prompt' | 'silent', promptMsg } */
+  global.copyTextNotice = function copyTextNotice(text, opts) {
+    const t = String(text == null ? '' : text);
+    const o = opts || {};
+    const toast = (msg, type) => { if (typeof global.toast === 'function') global.toast(msg, type); };
+    if (!t) return Promise.resolve(false);
+    const failed = () => {
+      if (o.failMode === 'prompt' && typeof global.prompt === 'function') global.prompt(o.promptMsg || '复制以下内容：', t);
+      else if (o.failMode !== 'silent') toast(o.failMsg || '复制失败', 'error');
+      return false;
+    };
+    if (typeof global.copyText !== 'function') return Promise.resolve(failed());
+    return global.copyText(t).then((ok) => {
+      if (ok) toast(o.okMsg || '已复制', o.okType);
+      else failed();
+      return !!ok;
+    }, () => failed());
   };
 })(typeof window !== 'undefined' ? window : globalThis);

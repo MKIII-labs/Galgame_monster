@@ -142,7 +142,7 @@ import {
   compressMarksFor, invalidateCompression, loadSession, loadSessions, mutateProgress, mutateSession,
   mutateSessionSuffix, slimSessions, trimCompressMarks,
 } from "../domain/sessions.ts";
-import { intOf, isDict } from "@gm/shared/util";
+import { asStr as strOf, intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 这些工具的结果是系统控制 / 用户输入（不是外部不可信工具输出），不套 untrusted_data 边界。 */
 const CONTROL_RESULT_TOOLS = new Set(["ask_user", "update_plan", "plan_patch", "finish", "tool_search", "acceptance"]);
@@ -236,9 +236,6 @@ function cmdOutputSink(name: string, emit: (obj: Dict, transient?: boolean) => v
     st.sent += text.length;
     emit({ type: "tool_output", name, text }, true);
   };
-}
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 function messageChars(m: Dict): number {
   const raw = m["content"];

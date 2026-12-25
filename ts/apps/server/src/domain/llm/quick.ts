@@ -13,6 +13,7 @@ import {
 } from "./providers.ts";
 import { auxTargets } from "./modelRouter.ts";
 import { recordLlmUsage } from "../usage.ts";
+import { sleep } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const QUICK_CONCURRENCY = 5;
 const QUICK_CACHE_TTL = 600;
@@ -36,9 +37,6 @@ async function withSemaphore<T>(fn: () => Promise<T>): Promise<T> {
     const next = WAITERS.shift();
     if (next) next();
   }
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 /** Python json.dumps(sort_keys=True) 的稳定序列化（缓存键用）。 */
 function stableKey(v: unknown): string {

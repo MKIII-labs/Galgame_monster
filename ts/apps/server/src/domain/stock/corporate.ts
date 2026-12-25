@@ -3,19 +3,13 @@
  */
 import { StockError } from "./errors.ts";
 import { isCrypto } from "./rules.ts";
+import { asStr as str, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const CASH_DIVIDEND = "dividend";
 const SPLIT = "split";
 export const SUSPEND = "suspend";
 export const RESUME = "resume";
 export const KINDS = [CASH_DIVIDEND, SPLIT, SUSPEND, RESUME];
-function num(v: unknown, def = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : def;
-}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 校验并归一化一条公司行为。 */
 export function normalizeAction(action: unknown, symbol = ""): Dict {
   if (!action || typeof action !== "object" || Array.isArray(action)) throw new StockError("公司行为必须是字典");

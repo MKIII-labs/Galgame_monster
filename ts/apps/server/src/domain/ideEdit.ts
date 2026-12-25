@@ -19,14 +19,12 @@ import { registerUndo } from "./agent/undoStore.ts";
 import type { UndoOp } from "./agent/undoStore.ts";
 import { snap } from "./agent/writeTools.ts";
 import { splitGlobs } from "./ideSearch.ts";
+import { escapeRegExp } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const MAX_FILES = 200;
 const MAX_MATCHES = 2000;
 export const MAX_BYTES = 2 * 1024 * 1024;
 const PREVIEW_PER_FILE = 3;
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 /** 编译查找表达式；语法错误由调用方转成 400。 */
 export function buildFindRegex(query: string, regex: boolean, caseSensitive: boolean): RegExp {
   return new RegExp(regex ? query : escapeRegExp(query), caseSensitive ? "g" : "gi");

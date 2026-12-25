@@ -14,13 +14,10 @@ import {
 } from "../domain/sessions.ts";
 import { uploadPath } from "../domain/uploads.ts";
 import { recognizeWith } from "../domain/vision.ts";
-import { isDict } from "@gm/shared/util";
+import { errorMsg as errOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const DOC_TEXT_COMPAT_MAX = 200_000;
 const MAX_INLINE_DOC_CHARS = 2_000_000;
-function errOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 function intOf(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
   if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number(v.trim());

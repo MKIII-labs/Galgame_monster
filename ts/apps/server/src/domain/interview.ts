@@ -7,7 +7,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { llmJson as callLlmJson } from "./llm/json.ts";
-import { isDict } from "@gm/shared/util";
+import { arrOf as asList, isDict, nowSec } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 // ---------------- 常量 ----------------
 export const INTERVIEW_TYPES: Record<string, string> = {
@@ -51,9 +51,6 @@ function score100(v: unknown, def = 60): number {
   if (!Number.isFinite(n)) return def;
   if (n >= 0 && n <= 1) n *= 100;
   return Math.round(Math.max(0, Math.min(100, n)));
-}
-function asList(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 function textList(v: unknown, limit = 8, each = 300): string[] {
   const out: string[] = [];
@@ -1359,9 +1356,6 @@ interface Session {
   updated_at: number;
 }
 const SESSIONS = new Map<string, Session>();
-function nowSec(): number {
-  return Date.now() / 1000;
-}
 function sweep(): void {
   const now = nowSec();
   for (const [k, v] of SESSIONS) {

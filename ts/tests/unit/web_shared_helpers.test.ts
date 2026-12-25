@@ -192,3 +192,35 @@ test("graph-view.js：知识库与笔记图谱共享主题和语言表", () => {
   expect(vm.runInContext("VIS_LOCALES.cn.close", ctx)).toBe("关闭");
   expect(vm.runInContext("VIS_LOCALES.en.close", ctx)).toBe("Close");
 });
+
+test("common.js：共享转义 / 复制提示 / 偏好与 API 兜底 helper", async () => {
+  const store = new Map<string, string>();
+  const ctx = makeContext({
+    localStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k) : null),
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    },
+  });
+  loadScript(ctx, "common.js");
+  expect(ctx.escapeHtml(null)).toBe("");
+  expect(ctx.escapeHtml("<a>")).toBe("&lt;a&gt;");
+
+  const toasts: unknown[] = [];
+  const prompts: unknown[] = [];
+  ctx.toast = (m: string, t: unknown) => { toasts.push([m, t]); };
+  ctx.prompt = (m: string, t: string) => { prompts.push([m, t]); };
+  ctx.copyText = (s: string) => Promise.resolve(s === "ok");
+  expect(await ctx.copyTextNotice("ok")).toBe(true);
+  expect(await ctx.copyTextNotice("bad")).toBe(false);
+  expect(await ctx.copyTextNotice("bad", { okType: "ok", failMode: "prompt", promptMsg: "复制：" })).toBe(false);
+  expect(toasts).toEqual([["已复制", undefined], ["复制失败", "error"]]);
+  expect(prompts).toEqual([["复制：", "bad"]]);
+
+  ctx.prefsSet("k", { a: 1 });
+  expect(ctx.prefsGet("k", null)).toEqual({ a: 1 });
+  expect(ctx.prefsGet("missing", "fb")).toBe("fb");
+
+  ctx.fetch = async (p: string, o: unknown) => ({ json: async () => ({ p, o }) });
+  const res = await ctx.apiJson("/api/x", { n: 1 });
+  expect(res.p).toBe("/api/x");
+});

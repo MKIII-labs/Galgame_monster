@@ -5,6 +5,7 @@ import { COURSE_NAMES, MathError } from "./mathCore.ts";
 import type { Dict } from "./mathCore.ts";
 import { llmJson } from "./interview.ts";
 import { record } from "./observe.ts";
+import { arrOf as asList } from "@gm/shared/util";
 export const PROOFS: Dict[] = [{
     id: "pf_analysis_monotone", course: "analysis1", skill: "数列极限", difficulty: 3,
     prompt: "证明：若数列 {a_n} 单调递增且有上界，则 {a_n} 收敛。", hints: ["用确界原理", "极限就是上确界"], outline: ["由非空有界数集有上确界，设 M=sup{a_n}",
@@ -64,9 +65,6 @@ export function proofMeta(course: unknown = null): Dict {
     });
   }
   return { proofs: items };
-}
-function asList(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
 }
 function textList(value: unknown, limit: number, each: number): string[] {
   const out: string[] = [];

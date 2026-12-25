@@ -5,7 +5,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DATA_DIR, readJson } from "@gm/shared";
-import { isDict } from "@gm/shared/util";
+import { isDict, localStamp } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** Python 版落在项目 data/ 下；TS 统一跟随 GM_DATA_DIR，便于测试隔离。 */
 const EXPRESSION_FILE = resolve(DATA_DIR, "expression_tips.json");
@@ -20,12 +20,6 @@ function save(data: Dict): void {
   const tmp = EXPRESSION_FILE + ".tmp";
   writeFileSync(tmp, JSON.stringify(data, null, 1), "utf8");
   renameSync(tmp, EXPRESSION_FILE);
-}
-function stamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
-    + `${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function prevUserMsg(s: unknown): string {
   const row = isDict(s) ? s : {};
@@ -50,14 +44,14 @@ export function noteCorrection(text: unknown, s: unknown): boolean {
     if (!isDict(t)) continue;
     if (t["prev"] === prev && t["fix"] === fix) {
       t["count"] = (Number(t["count"]) || 1) + 1;
-      t["at"] = stamp();
+      t["at"] = localStamp().slice(0, 16);
       hit = true;
       break;
     }
   }
   if (!hit) {
     tips.push({
-      at: stamp(), prev: prev.slice(0, 800), fix: fix.slice(0, 400), count: 1,
+      at: localStamp().slice(0, 16), prev: prev.slice(0, 800), fix: fix.slice(0, 400), count: 1,
     });
   }
   data["tips"] = tips.slice(-MAX_TIPS);

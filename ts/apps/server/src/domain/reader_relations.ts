@@ -1,3 +1,4 @@
+import { asStr as str } from "@gm/shared/util";
 /**
  * 阅读器关系抽取：图 / 表 / 公式编号与正文交叉引用、方括号文献引用统计。
  *
@@ -32,9 +33,6 @@ const CROSS_REF_RE =
   /\b(Figure|Fig\.?|Table|Equation|Eq\.?|Section|Sec\.?|Theorem|Lemma|Corollary|Definition)\s*\(?\s*([0-9]+(?:\.\d+)*)/gi;
 /** 方括号引用：[12] / [3–5] / [1, 2, 7-9]。 */
 const CITE_RE = /\[([0-9]+(?:\s*[–\-,]\s*[0-9]+)*)\]/g;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 页码缺省为 0，保证排序与比较稳定。 */
 function pageOf(block: Dict): number {
   const page = Number(block["page"]);

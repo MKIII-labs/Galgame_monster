@@ -8,7 +8,7 @@
  * 导航后重新开始编号（旧编号直接失效）。
  */
 import * as browser from "./browser.ts";
-import { isDict } from "@gm/shared/util";
+import { intOf as toInt, isDict } from "@gm/shared/util";
 interface SnapCanvas {
   id?: string;
   w?: number;
@@ -56,10 +56,6 @@ export interface ElementInfo {
   w: number;
   h: number;
   options?: ElementOption[] | null;
-}
-function toInt(value: unknown, fallback = 0): number {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 // 采集脚本：返回 JSON，由 TS 侧排版。
 // 只收「可交互元素 + 画布 + 正文摘要」，不收整棵 DOM —— 那是 token 黑洞。

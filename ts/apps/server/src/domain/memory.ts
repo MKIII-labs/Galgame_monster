@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import {
   KB_DIR, KB_INDEX, NOTES_DIR, SESSIONS_ROOT, STORE_DIR,
 } from "@gm/shared";
+import { intOf as intOr, nowSec } from "@gm/shared/util";
 import { clipText } from "./textclip.ts";
 import { getDb, initDb } from "./db.ts";
 import {
@@ -85,9 +86,6 @@ export function rebuildSearchIndex(): void {
 function ensureIndex(): void {
   if (!memIndex) rebuildSearchIndex();
 }
-function nowSec(): number {
-  return Date.now() / 1000;
-}
 function clip(text: unknown, n = MAX_TEXT): string {
   return clipText(String(text ?? "").trim(), n);
 }
@@ -97,10 +95,6 @@ function firstLine(text: unknown, n = 60): string {
     if (t) return clipText(t, n);
   }
   return clipText(String(text ?? "").trim(), n);
-}
-function intOr(v: unknown, fallback = 0): number {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 // ------------------------------------------------------------
 // 索引保鲜

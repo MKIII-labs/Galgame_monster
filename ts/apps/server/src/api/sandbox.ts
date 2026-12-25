@@ -48,10 +48,8 @@ import { currentContext } from "../domain/context.ts";
 import {
   findSession, loadSessions, mutateSession, slimSessions,
 } from "../domain/sessions.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 interface Guard {
   session: Dict;
   sandbox: string;

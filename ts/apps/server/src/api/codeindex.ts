@@ -10,11 +10,8 @@ import {
 } from "../domain/codeindex.ts";
 import { modelReady } from "../domain/embed.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
-import { intOf } from "@gm/shared/util";
+import { asStr as str, intOf } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function sessionSandbox(body: Dict): { sandbox: string } | Response {
   const s = findSession(loadSessions(false), str(body["session_id"]));
   if (!s) return jsonResponse({ ok: false, error: "会话不存在" }, 404);

@@ -9,6 +9,7 @@ import { release } from "node:os";
 import { resolve } from "node:path";
 import { zipSync } from "fflate";
 import { APP_VERSION, DATA_DIR, ROOT } from "@gm/shared";
+import { compactStamp } from "@gm/shared/util";
 import { loadConfig } from "./config.ts";
 import { getDb, initDb } from "./db.ts";
 import { logStats } from "./logger.ts";
@@ -61,11 +62,6 @@ function sessionCount(): number {
     return 0;
   }
 }
-function stamp(d: Date): string {
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_`
-    + `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
 export function buildDiagnostics(streamObs: unknown = null,): { name: string; bytes: Uint8Array } {
   const now = new Date();
   let cfg: Dict = {};
@@ -101,7 +97,7 @@ export function buildDiagnostics(streamObs: unknown = null,): { name: string; by
     files["logs/stream_obs.json"] = new TextEncoder().encode(redact(JSON.stringify(streamObs.slice(-400), null, 2)),);
   }
   return {
-    name: `Galgame_monster_diagnostics_${stamp(now)}.zip`,
+    name: `Galgame_monster_diagnostics_${compactStamp(now, "_")}.zip`,
     bytes: zipSync(files, { level: 6 }),
   };
 }

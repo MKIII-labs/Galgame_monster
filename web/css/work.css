@@ -65,8 +65,7 @@
 .work-agenda-title { font-size: var(--fs-sm); line-height: var(--lh-snug); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .work-agenda-meta { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-agenda-actions { flex: none; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.work-agenda:hover .work-agenda-actions { opacity: 1; }
-.work-agenda:focus-within .work-agenda-actions { opacity: 1; }
+.work-agenda:hover .work-agenda-actions, .work-agenda:focus-within .work-agenda-actions { opacity: 1; }
 .work-agenda-sep { margin: 10px 2px var(--sp-1); padding-top: var(--sp-2); border-top: 1px dashed var(--border); font-size: var(--fs-xs); color: var(--text-dim); }
 .work-agenda-empty { padding: var(--sp-2) 10px; font-size: var(--fs-xs); color: var(--text-dim); }
 /* ---------- 任务 ---------- */
@@ -83,8 +82,7 @@
 .work-chip.running { background: var(--accent-soft); color: var(--accent); }
 .work-chip.done { background: var(--ok-soft); color: var(--ok); }
 .work-chip.failed { background: var(--danger-soft); color: var(--danger); }
-.work-chip.blocked { background: var(--warn-soft); color: var(--warn); }
-.work-chip.paused { background: var(--warn-soft); color: var(--warn); }
+.work-chip.blocked, .work-chip.paused { background: var(--warn-soft); color: var(--warn); }
 .work-pri { flex: none; padding: 1px 6px; border-radius: var(--radius-pill); font-size: var(--fs-2xs); font-weight: var(--fw-bold); }
 .work-pri.p1 { background: var(--ok-soft); color: var(--ok); }
 .work-pri.p2 { background: var(--warn-soft); color: var(--warn); }
@@ -96,8 +94,7 @@
 .work-artifact-name { font-size: var(--fs-sm); }
 .work-artifact-path { margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-artifact-acts { flex: none; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.work-artifact:hover .work-artifact-acts { opacity: 1; }
-.work-artifact:focus-within .work-artifact-acts { opacity: 1; }
+.work-artifact:hover .work-artifact-acts, .work-artifact:focus-within .work-artifact-acts { opacity: 1; }
 /* 触屏没有 hover：操作按钮常显，否则等于永久不可见 */
 @media (hover: none) {
   .work-agenda-actions,
@@ -183,7 +180,6 @@
 .work-wf-act-args { display: flex; flex-direction: column; gap: 6px; }
 .work-wf-act-args .work-input { padding: 6px var(--sp-2); font-size: var(--fs-xs); }
 .work-memory-search { display: flex; gap: 6px; margin: var(--sp-1) 0 10px; }
-.work-memory-search .work-input { flex: 1; }
 .work-memory-item { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .work-memory-main { flex: 1; min-width: 0; }
 .work-memory-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -212,8 +208,6 @@
 .work-detail-meta { margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-xs); color: var(--text-dim); }
 .work-step { display: flex; align-items: center; gap: 10px; padding: var(--sp-2) 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .work-step.running { border-color: var(--accent); }
-.work-step.failed { border-color: var(--danger-line); }
-.work-step.blocked { border-color: var(--warn-line); }
 .work-step-idx { flex: none; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--bg-hover); font-size: var(--fs-2xs); text-align: center; color: var(--text-dim); }
 .work-step-main { flex: 1; min-width: 0; }
 .work-step-title { font-size: var(--fs-sm); }
@@ -283,7 +277,6 @@
 .wv-bcard-head { display: flex; align-items: flex-start; gap: 6px; }
 .wv-bcard-title { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-snug); }
 .wv-bcard-meta { margin-top: var(--sp-1); font-size: var(--fs-2xs); color: var(--text-dim); }
-.wv-bcard-meta.overdue { color: var(--danger); }
 .wv-bcard-check { flex: none; margin-top: 2px; }
 /* 统计视图 */
 .wv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
@@ -380,7 +373,6 @@
 .work-ai-tabs { flex: none; display: flex; gap: 2px; padding: 0 10px var(--sp-2); }
 .work-ai-tabs button { flex: 1; height: 26px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); cursor: pointer; }
 .work-ai-tabs button:hover { color: var(--text); }
-.work-ai-tabs button.on { background: var(--bg); color: var(--text); font-weight: var(--fw-bold); box-shadow: var(--shadow-xs); }
 .work-ai-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-3) 10px; }
 .work-ai-foot { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px var(--sp-3); border-top: 1px solid var(--border); }
 .work-ai-foot .work-btn { flex: 1 1 auto; justify-content: center; }
@@ -622,8 +614,7 @@
   .work-board-layout { padding: 0 var(--sp-4) var(--sp-3); }
   #work-panel .work-cols { padding: 0 var(--sp-4) var(--sp-2); }
   .work-dock { width: calc(100% - 32px); margin-bottom: var(--sp-3); }
-  .work-view { padding-left: var(--sp-4); padding-right: var(--sp-4); }
-  .work-plan-sub { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .work-view, .work-plan-sub { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .work-overview-note { margin-left: 0; }
 }
 /* ============================================================

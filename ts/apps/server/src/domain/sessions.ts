@@ -10,7 +10,8 @@ import {
   CURRENT_FILE, INDEX_FILE, SESSIONS_ROOT, STORE_DIR, cloneContainers, dropCache, newId, readJson, writeJson,
 } from "@gm/shared";
 import type { Message, Session, SessionsIndex } from "@gm/shared";
-import { latestTs, rebuild, safeSid, seedLast, record, recordAll, recordTail, recordSuffix, dropLast } from "./events.ts";
+import { isDict as isRecord, safeSid } from "@gm/shared/util";
+import { latestTs, rebuild, seedLast, record, recordAll, recordTail, recordSuffix, dropLast } from "./events.ts";
 import { loadConfig } from "./config.ts";
 import { annotateBlockRoles, ROLE_RULE_VERSION } from "./chat/blockRoles.ts";
 import { logStorageFailure } from "./logger.ts";
@@ -836,9 +837,6 @@ const STATS_CACHE: { at: number; data: Dict | null } = { at: 0, data: null };
  * 只读存储指标（带短 TTL）：会话数 / 缓存体积 / 事件体积 / 孤儿目录。
  * 只 stat 不解析内容。
  */
-function isRecord(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 /**
  * 进程启动时的会话恢复（对齐 Python `sessions.startup_recover`）：
  * 1) 合并「断点恢复误标」留下的重复 assistant；

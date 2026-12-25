@@ -8,8 +8,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pyRound, pyRoundTo } from "./tokens.ts";
+import { isDict as isDictLocal, pad2 } from "@gm/shared/util";
 import { logStorageFailure } from "./logger.ts";
-import { databaseFile, getDb, initDb } from "./db.ts";
+import { db, databaseFile } from "./db.ts";
 type Dict = Record<string, unknown>;
 const UNKNOWN_ENDPOINT = "未记录端点";
 /** 旧版 JSONL 流水 / 轮转归档：只在首次迁移时读取。 */
@@ -17,10 +18,6 @@ const LEGACY_USAGE = "token_usage.jsonl";
 const LEGACY_ARCHIVE = "token_usage.archive.jsonl";
 const LEGACY_MARK = "legacy_jsonl_imported";
 let legacyCheckedFor = "";
-function db() {
-  initDb();
-  return getDb();
-}
 /** 旧文件跟数据库同目录：测试用 configureDatabase 切库时也能读到对应夹具。 */
 function legacyPath(name: string): string {
   return resolve(dirname(databaseFile()), name);
@@ -217,9 +214,6 @@ export function loadUsage(): Dict[] {
 // ============================================================
 // 聚合（对齐 usage.py 的 today_total / aggregate_usage）
 // ============================================================
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 function bucketKey(ts: number, mode: string): string {
   const d = new Date(ts * 1000);
   const ymd = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -334,9 +328,6 @@ function derived(summary: Dict, dailyRows: Array<Record<string, unknown>>): Dict
     avg_active: active.length ? Math.trunc(pyRound(total / active.length)) : 0, active: active.length,
     peak: peak ? { bucket: peak["bucket"], total: intOrZero(peak["total"]) } : null,
   };
-}
-function isDictLocal(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 /** 按天 / 月聚合用量。 */
 export function aggregateUsage(mode = "day", span = 30, callLimit = 200): Dict {

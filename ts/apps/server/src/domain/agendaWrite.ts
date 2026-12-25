@@ -18,11 +18,9 @@ import {
   completeTask, createTask, deleteTask, startTask, updateTask,
 } from "./taskEngine.ts";
 import { getTemplate } from "./workExtras.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export type AgendaKind = "event" | "task" | "reminder";
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 从显式 type/kind/source 或 id 前缀判断议程类型。 */
 export function agendaKindOf(body: Dict): AgendaKind {
   const raw = str(body["type"] ?? body["kind"] ?? body["source"]).trim().toLowerCase();

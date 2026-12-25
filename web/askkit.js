@@ -36,24 +36,17 @@
   function $(sel, root) { return (root || S.panel || document).querySelector(sel); }
   function loadPrefs() {
     var out = { fs: 'lg', width: 0, height: 0 };
-    try {
-      var raw = localStorage.getItem(PREF_KEY);
-      if (!raw) return out;
-      var obj = JSON.parse(raw);
-      if (obj && FS_LEVELS.indexOf(obj.fs) >= 0) out.fs = obj.fs;
-      var w = Number(obj && obj.width);
-      if (Number.isFinite(w) && w >= MIN_WIDTH && w <= MAX_WIDTH) out.width = Math.round(w);
-      var h = Number(obj && obj.height);
-      if (Number.isFinite(h) && h >= MIN_HEIGHT && h <= MAX_HEIGHT) out.height = Math.round(h);
-    } catch (e) { /* 忽略损坏的本地偏好 */ }
+    var obj = window.prefsGet(PREF_KEY, null);
+    if (!obj || typeof obj !== 'object') return out;
+    if (FS_LEVELS.indexOf(obj.fs) >= 0) out.fs = obj.fs;
+    var w = Number(obj.width);
+    if (Number.isFinite(w) && w >= MIN_WIDTH && w <= MAX_WIDTH) out.width = Math.round(w);
+    var h = Number(obj.height);
+    if (Number.isFinite(h) && h >= MIN_HEIGHT && h <= MAX_HEIGHT) out.height = Math.round(h);
     return out;
   }
   function savePrefs() {
-    try {
-      localStorage.setItem(PREF_KEY, JSON.stringify({
-        fs: S.prefs.fs, width: S.prefs.width || 0, height: S.prefs.height || 0,
-      }));
-    } catch (e) { /* 忽略存储不可用 */ }
+    window.prefsSet(PREF_KEY, { fs: S.prefs.fs, width: S.prefs.width || 0, height: S.prefs.height || 0 });
   }
   function clampWidth(w) {
     var max = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - 24));
@@ -101,11 +94,7 @@
     applyWidth();
     applyHeight();
   }
-  function esc(text) {
-    if (typeof window.escapeHtml === 'function') return window.escapeHtml(text);
-    return String(text == null ? '' : text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
+  var esc = window.escapeHtml;
   function md(text) {
     return (typeof window.safeRenderMarkdown === 'function')
       ? window.safeRenderMarkdown(String(text || ''))
@@ -114,24 +103,8 @@
   function toast(msg, type) {
     if (typeof window.toast === 'function') window.toast(msg, type);
   }
-  function copyText(text) {
-    var t = String(text || '');
-    if (!t) return;
-    if (typeof window.copyText === 'function') {
-      window.copyText(t).then(function (ok) {
-        if (ok) toast('已复制', 'ok');
-        else window.prompt('复制这段内容：', t);
-      });
-      return;
-    }
-    window.prompt('复制这段内容：', t);
-  }
-  function apiJson(url, body) {
-    if (typeof window.api === 'function') return window.api(url, body);
-    return fetch(url, {
-      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body || {}),
-    }).then(function (r) { return r.json(); });
-  }
+  function copyText(text) { window.copyTextNotice(text, { okType: 'ok', failMode: 'prompt', promptMsg: '复制这段内容：' }); }
+  function apiJson(url, body) { return window.apiJson(url, body); }
   /* ---------------- 面板 ---------------- */
   function buildPanel() {
     var panel = document.createElement('div');

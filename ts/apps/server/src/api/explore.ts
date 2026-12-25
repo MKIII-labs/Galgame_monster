@@ -5,10 +5,8 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { cancel, result, status } from "../domain/explore.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 async function batchOf(h: { body(): Promise<Dict> }): Promise<string> {
   const body = await h.body();
   return str(body["batch"]).trim();

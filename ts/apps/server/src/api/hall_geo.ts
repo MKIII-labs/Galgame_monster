@@ -7,17 +7,10 @@ import { route } from "../router.ts";
 import {
   aiBegin, aiCapability, aiCatalog, aiEnd, aiLocateRound, geoDescribe, newRound, publicRound, putGuess, reveal,
 } from "../domain/geo.ts";
+import { errorMsg as errOf, toInt } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 function fail(msg: string, code = 400, req?: Request): Response {
   return jsonResponse({ ok: false, error: msg }, code, req);
-}
-function errOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-function toInt(v: unknown, def: number): number {
-  if (v === null || v === undefined || v === "") return def;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : def;
 }
 route("/api/hall/geo/new")(async (h) => {
   const body = await h.body();

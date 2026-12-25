@@ -4,6 +4,7 @@
  * 只做内存计算；不读写文件、不调用模型、不 import reader.ts / reader_translate.ts。
  */
 import { checkTerms } from "./reader_glossary.ts";
+import { escapeRegExp as escapeRe, asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export interface ValidateIssue {
   code: | "empty"
@@ -25,17 +26,11 @@ const META_DST_RE = /根据原文|这句话|本段译文|译文[:：]\s*$/;
 const CITE_RE =
   /\[\d+(?:\s*[-,–]\s*\d+)*\]|\(\d+(?:\.\d+)+\)|(?:Theorem|Lemma|Corollary|Remark|Proposition)\s+\d+(?:\.\d+)*/i;
 const CJK_RE = /[\u3400-\u9fff]/;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function chars(s: string): string[] {
   return Array.from(s);
 }
 function placeholderList(text: string): string[] {
   return Array.from(text.matchAll(PLACEHOLDER_RE)).map((m) => m[0]).sort();
-}
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 /**
  * 校验一段译文，返回所有命中的问题。空译文直接返回，不再做后续判断。

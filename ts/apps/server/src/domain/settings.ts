@@ -11,6 +11,7 @@ import {
 } from "@gm/shared";
 import legacy from "../../../../packages/shared/src/generated/legacy-static.json";
 import { DEFAULT_CONFIG, loadConfig, saveConfig, saveConfigAsync } from "./config.ts";
+import { isDict as isPlainObject } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const S = legacy.settings as {
   version: number;
@@ -23,9 +24,6 @@ export const SETTINGS_VERSION = S.version;
 export const HISTORY_LIMIT = S.history_limit;
 const RULES = S.rules;
 const SECRET_RE = /(^|_)(api_key|sessdata)$/i;
-function isPlainObject(v: unknown): v is Dict {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
 function isSecret(key: unknown): boolean {
   return SECRET_RE.test(String(key ?? ""));
 }

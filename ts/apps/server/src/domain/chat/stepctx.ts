@@ -1,5 +1,5 @@
 /** 步骤上下文里的「等用户拍板」判定。 */
-import { arrOf, isDict } from "@gm/shared/util";
+import { arrOf, asStr as strOf, isDict } from "@gm/shared/util";
 const DECISION_ASK_RE = /要不要|是否需要|是否|需要我|要我|你想|你希望|你倾向|选哪|哪个|哪种|哪一套|可以吗|行吗|确认一下/;
 const DECISION_SECTION_RE =
   /需要你(?:决定|确认|拍板|选择)|等你(?:确认|决定|拍板|选择)|请你(?:决定|确认|拍板|选择)|你来(?:决定|定|选|拍板)|由你(?:决定|定|选)|按你的来|选一个|三选一|二选一/;
@@ -120,9 +120,6 @@ export function autoContinueReason(plan: unknown, visible: unknown, toolCount: n
 //
 // 以下函数 的其余部分：只生成给模型看的短提示，不改变能力。
 type Dict = Record<string, unknown>;
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function planSteps(plan: unknown): Dict[] {
   return arrOf((isDict(plan) ? plan : {})["steps"]).filter(isDict);
 }

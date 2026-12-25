@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import * as spill from "./spill.ts";
+import { escapeRegExp } from "@gm/shared/util";
 export const TOOL_RESULT_MAX = 30000;
 export const TOOL_RESULT_HEAD = 4000;
 export const TOOL_RESULT_TAIL = 1000;
@@ -134,7 +135,4 @@ export function readToolResult(store: ToolStore, args: ReadArgs, fallback: { nam
     brief: `第 ${a}–${b} 字 / 共 ${total} 字`,
     ok: true,
   };
-}
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

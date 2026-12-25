@@ -1,3 +1,4 @@
+import { pad2 as pad } from "@gm/shared/util";
 /**
  * 本地备份保留策略（纯函数，不触碰磁盘，便于单测）。
  *
@@ -38,9 +39,6 @@ export function backupKindFromName(name: string): LocalBackupKind {
   return "other";
 }
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
 function dateKey(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

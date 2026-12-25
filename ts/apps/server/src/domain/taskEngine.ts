@@ -21,14 +21,14 @@ import {
 import {
   capability, getCapability, invokeCapability,
 } from "./capabilities.ts";
-import { getDb, initDb } from "./db.ts";
+import { db } from "./db.ts";
 import { publish } from "./eventsBus.ts";
 import { remember as rememberMemory } from "./memory.ts";
 import { findSession, loadSessions } from "./sessions.ts";
 import { exactTagPattern, normalizeTags } from "./tags.ts";
 // 副作用注册：日历 / 记忆 / 笔记 / 观测 / 文件 / LLM 等能力
 import "./capBuiltin.ts";
-import { intOr } from "@gm/shared/util";
+import { sleep, intOr, numOf as num } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MAX_STEPS = 20;
 const SEM_LIMIT = 2;
@@ -36,16 +36,8 @@ const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir", "move_file",
 const ARTIFACT_TOOLS = new Set(["write_file", "edit_file", "move_file"]);
 const WORKING_DIRS = new Set(["tmp", "temp", ".tmp", "cache", ".cache", "__pycache__",
   ".git", "node_modules", "build", "dist", ]);
-function db() {
-  initDb();
-  return getDb();
-}
 function now(): number {
   return Date.now() / 1000;
-}
-function num(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
 }
 function loads(raw: unknown, fallbackType: "object" | "array"): Dict | unknown[] {
   try {
@@ -229,9 +221,6 @@ function control(tid: string): Control {
     CONTROL.set(tid, ctl);
   }
   return ctl;
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 function spawn(tid: string): void {
   const old = RUNNING.get(tid);

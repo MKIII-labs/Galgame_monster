@@ -81,8 +81,7 @@ html.rd-immersive #notes-modal.notes-dock.modal { top: 0; }
 .rd-zoommenu > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-family: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .rd-zoommenu > button:hover { background: var(--bg-hover); }
 .rd-zoommenu > button em { font-style: normal; font-size: var(--fs-2xs); color: var(--text-dim); }
-.rd-zoommenu > button.on { color: var(--accent); }
-.rd-zoommenu > button.on em { color: var(--accent); }
+.rd-zoommenu > button.on, .rd-zoommenu > button.on em { color: var(--accent); }
 .rd-zoom-presets { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 4px 2px; }
 .rd-zoom-presets button { flex: 1 1 26%; padding: 5px 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-family: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .rd-zoom-presets button:hover { background: var(--bg-hover); }
@@ -243,10 +242,7 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
   0% { box-shadow: 0 0 0 2px var(--accent); }
   100% { box-shadow: none; }
 }
-.rd-root.rd-mode-page .rd-left,
-.rd-root.rd-mode-page .rd-split { display: none; }
-.rd-root.rd-mode-page .rd-flow,
-.rd-root.rd-mode-page-dual .rd-flow { display: none; }
+.rd-root.rd-mode-page .rd-left, .rd-root.rd-mode-page .rd-split, .rd-root.rd-mode-page .rd-flow, .rd-root.rd-mode-page-dual .rd-flow { display: none; }
 .rd-root.rd-mode-page .rd-right,
 .rd-root.rd-mode-page-dual .rd-right { display: block; }
 .rd-root.rd-mode-page .rd-tpages,
@@ -261,11 +257,7 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 /* 原页模式（默认）：只留 PDF，阅读流 / 分栏条 / 翻译进度全部收起。
    放这里而不是顶部，靠后出现的同等特异性规则覆盖 .rd-no-left 的 display:none。
    版式按「PDF 工作台」处理：页面居中、四周留白、整页不拉满窗口。 */
-.rd-root.rd-mode-pdf .rd-right,
-.rd-root.rd-mode-pdf .rd-split,
-.rd-root.rd-mode-pdf .rd-progress { display: none; }
-.rd-root.rd-mode-pdf .rd-sep,
-.rd-root.rd-mode-pdf .rd-stat { display: none; }
+.rd-root.rd-mode-pdf .rd-right, .rd-root.rd-mode-pdf .rd-split, .rd-root.rd-mode-pdf .rd-progress, .rd-root.rd-mode-pdf .rd-sep, .rd-root.rd-mode-pdf .rd-stat { display: none; }
 .rd-root.rd-mode-pdf .rd-left,
 .rd-root.rd-mode-pdf.rd-no-left .rd-left {
   display: block;
@@ -358,9 +350,7 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 }
 @media (max-width: 900px) {
   .rd-root { --rd-nav-w: 168px; }
-  .rd-left { display: none; }
-  .rd-split { display: none; }
-  .rd-stat { display: none; }
+  .rd-left, .rd-split, .rd-stat { display: none; }
 }
 /* 阅读器自身被挤窄（IDE 对话栏很宽 / 笔记停靠）：按容器宽度而不是视口收口。
    rd-narrow < 620，rd-tight < 480 由 reader.js 的 ResizeObserver 维护。 */
@@ -375,15 +365,13 @@ body.rd-resizing { user-select: none; cursor: col-resize; }
 .rd-root.rd-narrow .rd-zval { min-width: 44px; padding: 0 2px; font-size: var(--fs-xs); }
 .rd-root.rd-narrow .rd-zbtn { width: 22px; }
 /* 极窄：视图模式交给 Alt+0 / Alt+2 与 ⋯ 菜单，顶栏优先保住页码 / 翻译 / 查找 */
-.rd-root.rd-tight .rd-modes { display: none; }
-.rd-root.rd-tight .rd-zoomgroup { display: none; }
+.rd-root.rd-tight .rd-modes, .rd-root.rd-tight .rd-zoomgroup { display: none; }
 .rd-root.rd-tight .rd-name { font-size: var(--fs-sm); }
 /* 纯原文视图 / Word / PPT 没有页面缩放，隐藏缩放组 */
 .rd-root.rd-mode-orig .rd-zoomgroup,
 .rd-root.rd-docmode .rd-zoomgroup { display: none; }
 .rd-block { position: relative; }
-.rd-block.has-anno { border-left-color: var(--accent); }
-.rd-block.has-anno:hover { border-left-color: var(--accent); }
+.rd-block.has-anno, .rd-block.has-anno:hover { border-left-color: var(--accent); }
 /* 数字角标：贴在「高亮文字」右上角（截图里的样式），点开看这段的批注 */
 mark.rd-hl.rd-hl-dot { position: relative; }
 .rd-anno-dot { position: absolute; top: -9px; right: -11px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--font); font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: 16px; text-align: center; cursor: pointer; user-select: none; box-shadow: var(--shadow-sm); }
@@ -422,7 +410,6 @@ mark.rd-hl.c-pink { background: var(--rd-hl-pink); }
 mark.rd-hl.c-purple { background: var(--rd-hl-purple); }
 .rd-anno-n { font-weight: var(--fw-bold); margin-left: 4px; }
 .rd-anno-kind { font-size: var(--fs-2xs); color: var(--text-dim); margin-bottom: 2px; }
-.rd-block.has-anno { border-left-color: var(--accent); }
 .rd-block.rd-flash { animation: rd-flash 1.2s ease; }
 @keyframes rd-flash {
   0% { background: var(--accent-soft); }

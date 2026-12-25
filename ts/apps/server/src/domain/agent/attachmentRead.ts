@@ -10,7 +10,7 @@ import { attId } from "../attachments.ts";
 import { loadSession } from "../sessions.ts";
 import { mimeByExt, uploadDir, uploadPath } from "../uploads.ts";
 import { recognizeWith } from "../vision.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as strOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface AttItem {
   id: string;
@@ -23,9 +23,6 @@ interface AttItem {
   pages: string[];
 }
 const IMG_MAX_BYTES = 20 * 1024 * 1024;
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function collect(sid: string): AttItem[] {
   const sess = loadSession(sid);
   const msgs = Array.isArray(sess?.messages) ? sess!.messages as Dict[] : [];

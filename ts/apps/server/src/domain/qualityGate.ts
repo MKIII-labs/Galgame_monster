@@ -23,7 +23,7 @@ import { finalizeToolText, runReadToolAsync, toolResultOk } from "./agent/runToo
 import { runWriteTool } from "./agent/writeTools.ts";
 import { renderResidualIssues } from "./agent/acceptance.ts";
 import * as media from "./agent/toolsMedia.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, clipTrim as clip, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export const MAX_ROUNDS = 12;              // 验收代理自己的工具轮次上限（0 = 不限）
 const RUN_TIMEOUT = 180;            // 单次验收最长多久（秒）
@@ -105,14 +105,6 @@ const PASS_CLAIM = /验收通过|无需返工|已通过|全部通过|\bpass\b/i;
 const NON_RETRYABLE = new RegExp("not a git repository|只支持 http|url 只接受 http|路径越出沙箱|"
   + "不存在|not found|no such file|command not found|不是可预览|"
   + "禁止访问|密钥 / 凭据|需要管理员|没有权限|拒绝 1024", "i",);
-function str(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
-}
-function clip(text: unknown, n: number): string {
-  const t = str(text).trim();
-  if (t.length <= n) return t;
-  return t.slice(0, Math.max(0, n - 1)).trimEnd() + "…";
-}
 function claimsPass(text: unknown): boolean {
   const t = str(text).replace(/未通过/g, "").replace(/不通过/g, "");
   return PASS_CLAIM.test(t);

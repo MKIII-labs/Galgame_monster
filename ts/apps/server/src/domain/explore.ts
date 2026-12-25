@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { dirname, join, normalize, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
+import { asStr as str, clipTrim as clip, monoNowSec as nowSec } from "@gm/shared/util";
 import { getAgent, listAgents } from "./agentDefs.ts";
 import type { AgentSpec } from "./agentDefs.ts";
 import { agentToolSchemas } from "./agent/schemas.ts";
@@ -91,9 +92,6 @@ const SKIP_WORDS = new Set(["the", "and", "for", "with", "this", "that", "from",
   "src", "def", "class", "import", "return", "true", "false", "none", ]);
 const BATCH_ID_RE = /^ex_[0-9a-f]{8}$/;
 // ---------------------------------------------------------------- 基础工具
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** Python int()：None / 非法字符串 / 非有限数 → fallback。 */
 function pyInt(v: unknown, fallback: number): number {
   if (typeof v === "boolean") return v ? 1 : 0;
@@ -109,14 +107,6 @@ function numOr0(v: unknown): number {
     return Number.isFinite(n) ? Math.trunc(n) : 0;
   }
   return 0;
-}
-function clip(text: unknown, n: number): string {
-  const t = String(text ?? "").trim();
-  if (t.length <= n) return t;
-  return t.slice(0, Math.max(0, n - 1)).replace(/\s+$/, "") + "…";
-}
-function nowSec(): number {
-  return performance.now() / 1000;
 }
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, Math.max(0, Math.trunc(ms))));
 function msgOf(e: unknown): string {

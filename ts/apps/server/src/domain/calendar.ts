@@ -6,10 +6,11 @@
  * Windows 计划任务同步在 scheduler.ts / notify.ts（程序关着也能弹通知）。
  */
 import { randomBytes } from "node:crypto";
-import { getDb, initDb } from "./db.ts";
+import { db } from "./db.ts";
 import { publish } from "./eventsBus.ts";
 import * as notify from "./notify.ts";
 import { systemRemindersOn } from "./reminderSwitches.ts";
+import { numOf as num, pad2 } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const WEEKDAY: Record<string, number> = {
   MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6,
@@ -18,17 +19,6 @@ const REV_WEEKDAY: Record<number, string> = {
   0: "MO", 1: "TU", 2: "WE", 3: "TH", 4: "FR", 5: "SA", 6: "SU",
 };
 const MAX_OCCURRENCES = 500;
-function num(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-function db() {
-  initDb();
-  return getDb();
-}
 function rowList(sql: string, params: unknown[] = []): Dict[] {
   return db().query(sql).all(...(params as never[])) as Dict[];
 }

@@ -125,22 +125,8 @@
   }
 
   function copy(text) {
-    var s = String(text == null ? '' : text);
-    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(s);
-    return new Promise(function (resolve, reject) {
-      try {
-        var ta = document.createElement('textarea');
-        ta.value = s;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-        resolve();
-      } catch (e) { reject(e); }
-    });
+    if (typeof window.copyText !== 'function') return Promise.reject(new Error('复制失败'));
+    return window.copyText(text).then(function (ok) { if (!ok) throw new Error('复制失败'); });
   }
 
   /* Soft-tech：卡片指针高光 —— 委托到 document，只写入 --mx / --my，rAF 合并，不触发布局 */

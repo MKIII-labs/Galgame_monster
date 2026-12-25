@@ -6,6 +6,7 @@
  * 提示由 api/chat.ts 按本轮能力组装。
  */
 import type { Session } from "@gm/shared";
+import { pad2 } from "@gm/shared/util";
 import { loadConfig } from "../config.ts";
 import { historyImageMsgs, msgText, summaryBlock } from "../context.ts";
 import { manualBlock, loadProfile } from "../profile.ts";
@@ -41,9 +42,6 @@ const SCENE_PROMPTS: Record<string, string> = {
 export function scenePrompt(scene: unknown): string {
   const key = String(scene ?? "").trim().toLowerCase();
   return SCENE_PROMPTS[key] ?? "";
-}
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
 }
 /** 本机系统时间（每轮现算）：对齐 prompt_assembly.system_clock_text。 */
 export function systemClockText(now: Date = new Date()): string {

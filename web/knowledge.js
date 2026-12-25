@@ -744,6 +744,11 @@ function renderKbList(el, nodes, allNodes, family) {
 /* ---------- 节点类型（数据模型升级：老数据按分类推导，不迁移也不丢字段） ---------- */
 const KB_KINDS = [{ v: 'fact', label: '事实' }, { v: 'preference', label: '偏好' },
   { v: 'person', label: '人物' }, { v: 'event', label: '事件' }, { v: 'task', label: '任务' }, { v: 'concept', label: '概念' }, ];
+for (const sel of document.querySelectorAll('#kb-kind, #kd-kind')) {
+  const all = sel.id === 'kb-kind';
+  sel.innerHTML = (all ? '<option value="">全部类型</option>' : '')
+    + KB_KINDS.map((k) => '<option value="' + k.v + '">' + k.label + '</option>').join('');
+}
 const KB_KIND_BY_CAT = [['preference', /喜好|偏好|禁忌|习惯|口味|喜欢|讨厌|雷点/], ['person', /人物|角色|朋友|家人|同事|客户|联系人/],
   ['event', /事件|日程|计划|经历|发生|会议|提醒|行程/], ['task', /任务|待办|todo/i], ['concept', /概念|定理|定义|原理|知识|公式|教材|学科|方法/], ];
 function kbKindOf(n) {

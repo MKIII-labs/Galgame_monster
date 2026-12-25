@@ -68,8 +68,7 @@
 .set-card.collapsed .set-card-act.caret .ic { transform: rotate(-90deg); }
 .set-card-body { padding-top: 4px; }
 .set-card.collapsed .set-card-body { display: none; }
-.set-card > .set-card-body > *:last-child { margin-bottom: 0; }
-.set-card .hint:last-child { margin-bottom: 0; }
+.set-card > .set-card-body > *:last-child, .set-card .hint:last-child { margin-bottom: 0; }
 .set-card .check-row { margin: 8px 0; font-size: var(--fs-md); line-height: var(--lh); align-items: flex-start; }
 .set-card .hint { font-size: var(--fs-xs); line-height: var(--lh); margin: 6px 0 0; }
 .set-card .hint-fold { margin: 6px 0 0; }
@@ -91,8 +90,7 @@
    所以设置内容区不再留 padding-top，页头自己补回同样的间距（见上一条规则）。 */
 #modal .settings-content { padding-top: 0; }
 .set-anchors { position: sticky; top: 0; z-index: 6; display: flex; gap: 6px; overflow-x: auto; margin: 0 -20px 12px; padding: 8px 20px; background: var(--bg); border-bottom: 1px solid var(--border); scrollbar-width: none; }
-.set-anchors::-webkit-scrollbar { display: none; }
-.set-anchors.hidden { display: none; }
+.set-anchors::-webkit-scrollbar, .set-anchors.hidden { display: none; }
 .set-anchor { flex: none; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text-dim); font-family: var(--font); font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .set-anchor:hover { color: var(--text); border-color: var(--border-strong); }
 .set-anchor.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
@@ -339,10 +337,7 @@ button:disabled { cursor: not-allowed; }
 /* 触屏消息操作条由 base-chat.css 统一处理：默认只露「更多」，展开后再显示整组。 */
 /* --- 减弱动效：新增的入场动画一并不播 --- */
 @media (prefers-reduced-motion: reduce) {
-  .chat-fade { animation: none; }
-  .page-in { animation: none; }
-  ::view-transition-old(gm-main),
-  ::view-transition-new(gm-main) { animation: none; }
+  .chat-fade, .page-in, ::view-transition-old(gm-main), ::view-transition-new(gm-main) { animation: none; }
   /* 加载指示是功能性反馈：允许慢转，别让它看起来卡死（base.css 的全局规则带 !important） */
   .gm-spin,
   .iv-spinner,

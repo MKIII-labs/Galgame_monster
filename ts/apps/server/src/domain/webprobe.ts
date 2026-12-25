@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { describeShot } from "./vision.ts";
 import { renderHeadless } from "./headlessPage.ts";
-import { isDict, isFile } from "@gm/shared/util";
+import { intOf as toInt, isDict, isFile, toList as asList } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 // 常见安装位置；GAL_EDGE 环境变量可覆盖（自定义路径 / 换 Chrome）
 const EDGE_CANDIDATES = ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -180,14 +180,6 @@ const PROBE_TAIL = String.raw`
 </script>
 `;
 // ---------------------------------------------------------------- 小工具
-function asList(v: unknown): unknown[] {
-  if (Array.isArray(v)) return v;
-  return v === null || v === undefined ? [] : [v];
-}
-function toInt(v: unknown): number {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? Math.trunc(n) : 0;
-}
 // ============================================================
 // 1. 环境与参数
 // ============================================================

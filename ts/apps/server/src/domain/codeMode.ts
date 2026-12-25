@@ -261,7 +261,7 @@ def _gm_hook(event, args):
 _gm_sys.addaudithook(_gm_hook)
 # ===== 安全护栏结束 =====
 `;
-import { isDict, isDir } from "@gm/shared/util";
+import { sleep, isDict, isDir, toInt } from "@gm/shared/util";
 // ============================================================
 // 进程抽象（可注入，测试不启动 python）
 // ============================================================
@@ -448,14 +448,6 @@ class AsyncQueue<T> {
       this.waiters.push(waiter);
     });
   }
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-function toInt(v: unknown, fallback: number): number {
-  if (v === null || v === undefined || v === "") return fallback;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 function safeReal(p: string): string {
   try {

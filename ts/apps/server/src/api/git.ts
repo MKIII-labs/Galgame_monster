@@ -11,11 +11,8 @@ import { findSession, loadSessions } from "../domain/sessions.ts";
 import * as git from "../domain/git.ts";
 import { commitMessage, stripSecretGitDiff } from "../domain/ideReview.ts";
 import { isSecretPath, secretAllowed } from "../domain/agent/approval.ts";
-import { isDir } from "@gm/shared/util";
+import { asStr as str, isDir } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 interface Guard {
   session: Dict;
   sandbox: string;

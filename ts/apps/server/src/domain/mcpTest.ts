@@ -5,14 +5,11 @@
  * 或 text/event-stream。只做 initialize → initialized → tools/list。
  */
 import { loadConfig } from "./config.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 import { errText } from "./mcp.ts";
 type Dict = Record<string, unknown>;
 const DEFAULT_TIMEOUT = 60;
 const PROTOCOL_VERSION = "2025-06-18";
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 class McpError extends Error {}
 function timeoutOf(spec: Dict): number {
   const cfg = loadConfig();

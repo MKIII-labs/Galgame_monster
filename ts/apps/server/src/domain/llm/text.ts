@@ -8,7 +8,7 @@ import { pyDumps } from "./providers.ts";
 import {
   DSML_CLOSE, DSML_OPEN, TOOL_FENCE,
 } from "../agent/memoryExtractor.ts";
-import { isDict } from "@gm/shared/util";
+import { escapeRegExp as escapeRe, isDict } from "@gm/shared/util";
 // ---- 正则（逐字对应 Python）----
 const CALL_TAG_SRC =
   "<\\s*/?\\s*(?:tool|tool_calls?|tool\\s+calls|tool调用|parameter|invoke|function_calls)(?:\\s[^<>]{0,60})?\\s*/?>";
@@ -25,9 +25,6 @@ const PROTO_PAIR_MAX = 2000;
 /** 裸工具调用 JSON 回溯上限：只扫末尾窗口、最多尝试这么多个 '{'，避免长输出 O(n²)。 */
 const BARE_CALLS_SCAN_MAX = 200_000;
 const BARE_CALLS_TRY_MAX = 64;
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 /** 正文里是否出现「看起来像工具调用、但运行时不会执行」的写法。 */
 export function pseudoCallTagged(text: unknown): boolean {
   const s = String(text ?? "").replace(FENCE_BLOCK_RE, "");

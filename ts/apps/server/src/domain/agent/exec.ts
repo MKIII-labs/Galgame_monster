@@ -78,15 +78,6 @@ export interface CmdPlan {
 function stripQuotes(s: string): string {
   return s.replace(/^"+|"+$/g, "").replace(/^'+|'+$/g, "");
 }
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-/** Python int() 的近似：无法解析时回落默认值。 */
-function toInt(v: unknown, fallback: number): number {
-  if (v === null || v === undefined || v === "") return fallback;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
 /** shlex.split(cmd, posix=False) 的近似：引号保留在 token 里。 */
 function shlexSplit(cmd: string): string[] {
   const out: string[] = [];
@@ -957,7 +948,7 @@ def pipeline(names, task, goal=""):
     return _agents({"pipeline": [str(x) for x in (names or [])],
                     "task": str(task), "goal": str(goal or "")})
 `;
-import { isDict, isDir, isFile } from "@gm/shared/util";
+import { sleep, isDict, isDir, isFile, toInt } from "@gm/shared/util";
 const WF_DEFAULT_TIMEOUT = 300;
 const WF_MAX_TIMEOUT = 600;
 const WF_MAX_WORKFLOWS = 16;

@@ -165,9 +165,7 @@
 .composer-box:focus-within { border-color: var(--accent-line); box-shadow: var(--ring); }
 /* 输入区永远不超过容器宽度：grid 子项默认 min-width:auto，长提示行会把整块撑出屏幕
    （390px 实测 composer 内容宽 469 > 视口 390，输入框与底部提示被裁切） */
-.composer-body-inner { min-width: 0; }
-.composer-hint-row { min-width: 0; }
-.composer-hint-row > * { min-width: 0; }
+.composer-body-inner, .composer-hint-row, .composer-hint-row > * { min-width: 0; }
 .composer-hint-row { font-size: var(--fs-2xs); color: var(--text-mute); }
 .composer-hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* AI 深度具体化预览：不直接覆盖输入框，先让用户确认 */
@@ -364,8 +362,7 @@
 .plan-mark { flex: none; width: 14px; text-align: center; }
 .plan-text { flex: 1; min-width: 0; word-break: break-word; }
 .plan-step.done .plan-mark { color: var(--ok); }
-.plan-step.blocked { color: var(--danger); }
-.plan-step.blocked .plan-mark { color: var(--danger); }
+.plan-step.blocked, .plan-step.blocked .plan-mark { color: var(--danger); }
 .plan-step.done .plan-text { color: var(--text-dim); }
 .plan-step.doing { color: var(--text); }
 .plan-step.doing .plan-mark { color: var(--accent); animation: plan-pulse 1.2s var(--ease) infinite; }
@@ -535,8 +532,7 @@
 .wf-type { flex: none; color: var(--text-dim); font-size: var(--fs-2xs); }
 .wf-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-node.done .wf-mark { color: var(--ok); }
-.wf-node.failed { color: var(--danger); }
-.wf-node.failed .wf-mark { color: var(--danger); }
+.wf-node.failed, .wf-node.failed .wf-mark { color: var(--danger); }
 .wf-node.running .wf-mark { color: var(--accent); animation: plan-pulse 1.2s var(--ease) infinite; }
 .wf-node.skipped { opacity: .65; }
 .wf-actions { display: flex; gap: 8px; padding: 0 10px 8px; }
@@ -710,8 +706,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .tool-meta { flex: none; color: var(--text-dim); font-size: var(--fs-xs); }
 /* 工具结果的一行预览：只在命令 / 搜索 / 诊断类工具上显示，点开完整结果后隐藏 */
 .tool-preview { flex: 0 1 auto; min-width: 0; max-width: 220px; color: var(--text-dim); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool-preview:empty { display: none; }
-.tool-card.open .tool-preview { display: none; }
+.tool-preview:empty, .tool-card.open .tool-preview { display: none; }
 @media (max-width: 640px) {
   .tool-preview { max-width: 120px; }
   /* 窄屏：工具名 / 状态留在第一行，参数（路径 / 命令）独占第二行，
@@ -911,8 +906,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .ic { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.14em; }
 .pill .ic { margin-top: -1px; }          /* 与胶囊内文字视觉对齐 */
 .ghost .ic { margin-right: 6px; }
-.icon .ic { width: 19px; height: 19px; }
-.act-btn .ic { width: 19px; height: 19px; }
+.icon .ic, .act-btn .ic { width: 19px; height: 19px; }
 .ico-btn .ic { width: 15px; height: 15px; }
 .snav-btn .ic { margin-right: 8px; }
 .modal-head-title .ic { vertical-align: -.16em; }
@@ -976,8 +970,7 @@ code.inline.path-jump:hover { border-bottom-style: solid; }
 .chat-zoom-ctl { align-self: center; }
 .ctx-meter { flex: none; max-width: 46%; font-size: var(--fs-xs); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctx-meter.warn { color: var(--warn); }
-.ctx-meter.danger { color: var(--danger); }
-.composer-hint.warn { color: var(--danger); }
+.ctx-meter.danger, .composer-hint.warn { color: var(--danger); }
 .composer-hint .cmp-undo { margin-left: 6px; padding: 1px 8px; border-radius: var(--radius-sm); cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: var(--fs-xs); }
 .composer-hint .cmp-undo:hover { color: var(--text); border-color: var(--accent); }
 /* 轻改后仍有缺口：直接进入深度具体化 */

@@ -13,7 +13,7 @@ import {
 } from "../terminal.ts";
 import { available as sandboxAvailable } from "../sandboxWin.ts";
 import { loadConfig } from "../config.ts";
-import { intOf, isDict } from "@gm/shared/util";
+import { sleep, asStr as strOf, intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 每个会话记住「上次读到的绝对偏移」；close 时丢弃。 */
 const SHELL_OFF = new Map<string, number>();
@@ -45,14 +45,6 @@ function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const next = prev.then(fn, fn);
   CHAINS.set(key, next.then(() => undefined, () => undefined));
   return next;
-}
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 /** 持久 shell 的一个动作：run / read / interrupt / input / status / close。 */
 async function runOnce(sandbox: string, args: Dict, sid: string, stop: ShellOptions["stop"]): Promise<string> {

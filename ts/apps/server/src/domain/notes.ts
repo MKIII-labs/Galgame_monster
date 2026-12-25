@@ -13,7 +13,7 @@ import type { NoteNode } from "@gm/shared";
 import {
   deleteAnnotation as annoDelete, dropNoteKeys, listAnnotations as annoList, remapNoteKeys, saveAnnotation as annoSave,
 } from "./anno.ts";
-import { isDir } from "@gm/shared/util";
+import { escapeRegExp as escapeRe, isDir, pad2 } from "@gm/shared/util";
 const WIKILINK_RE = /\[\[([^\[\]\n]+?)\]\]/g;
 const INVALID_RE = /[\\/:*?"<>|\x00-\x1f]/;
 const INVALID_RE_G = /[\\/:*?"<>|\x00-\x1f]/g;
@@ -555,9 +555,6 @@ export function deleteFolder(relpath: unknown): boolean {
   dropNoteKeys(rel, true);
   return true;
 }
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 /** 改名后自动更新其它笔记里的 [[旧名]] / [[旧名|别名]] / [[旧名#锚点]]。 */
 function rewriteLinks(oldStem: string, newStem: string): void {
   if (!oldStem || oldStem === newStem) return;
@@ -763,9 +760,6 @@ export function deleteNoteAnnotation(relpath: unknown, aid: unknown): boolean {
   return true;
 }
 // ---- 对话 → 笔记摘录（data/note_links.json 去重） ----
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;

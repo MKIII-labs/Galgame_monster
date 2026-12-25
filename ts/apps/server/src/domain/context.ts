@@ -17,7 +17,7 @@ import { pyDumps } from "./llm/providers.ts";
 import { looksLikeContextOverflow } from "./llm/text.ts";
 import { quickChat } from "./llm/quick.ts";
 import { roundsForTurn } from "./usage.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as strOf, isDict } from "@gm/shared/util";
 import { intOr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const MSG_OVERHEAD = 4;
@@ -82,9 +82,6 @@ const QUOTE_MAX_ONE = 4000;
 const QUOTE_MAX_TOTAL = 12000;
 const QUOTE_MAX_COUNT = 8;
 /** Python str(x) 的近似：None → ""（调用方都按「空串」语义使用）。 */
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 对齐 Python 的 int()（None / 非法值按 fallback）。 */
 /** Python int() 在「None / 空串 / 非整数字符串」上抛错 → 返回 NaN。 */
 function strictInt(v: unknown): number {

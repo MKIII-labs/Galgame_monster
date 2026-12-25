@@ -29,7 +29,7 @@
   };
 
   const el = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const esc = window.escapeHtml;
   function num(n) {
     const v = Number(n) || 0, a = Math.abs(v);
     if (a >= 1e8) return (v / 1e8).toFixed(2) + '亿';
@@ -52,15 +52,7 @@
   const cid = (c) => String(c.recordId || ('c_' + c.index));
   const stepKey = (turn, g) => turn + ':' + (g && (g.step || g.title) || '0');
   const kindOf = (c) => KIND[c.kind] || { label: c.kind || '?', cls: 'ctx' };
-  function copyText(text) {
-    const t = String(text == null ? '' : text);
-    if (!t) return;
-    if (typeof window.copyText === 'function') {
-      window.copyText(t).then((ok) => { if (ok) toast('已复制', 'success'); else window.prompt('复制以下内容：', t); });
-      return;
-    }
-    window.prompt('复制以下内容：', t);
-  }
+  const copyText = (text) => window.copyTextNotice(text, { okType: 'success', failMode: 'prompt', promptMsg: '复制以下内容：' });
   const isOpen = () => { const m = el('trajectory-modal'); return !!m && !m.classList.contains('hidden'); };
   const cssEsc = (s) => (window.CSS && CSS.escape) ? CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&');
   function markHtml(raw, q) {

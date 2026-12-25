@@ -27,7 +27,7 @@ import { loadGray, ssim as ssimArrays } from "./imagecmp.ts";
 import { dirUri, edgePath, htmlUnescape, parseViewport, runBrowser } from "./webprobe.ts";
 import { escapeHtml, renderHeadless } from "./headlessPage.ts";
 import { describeShot } from "./vision.ts";
-import { isDict, isFile } from "@gm/shared/util";
+import { intOf as toInt, isDict, isFile, toList as asList } from "@gm/shared/util";
 import { compactStamp } from "@gm/shared/util";
 export type Dict = Record<string, unknown>;
 // webprobe 的 WAIT_MS 未导出：load 之后再等这么久，让首屏动画 / 异步初始化跑一遍
@@ -210,14 +210,6 @@ const SCENE_TAIL = String.raw`
 </script>
 `;
 // ---------------------------------------------------------------- 小工具
-function asList(v: unknown): unknown[] {
-  if (Array.isArray(v)) return v;
-  return v === null || v === undefined ? [] : [v];
-}
-function toInt(v: unknown): number {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? Math.trunc(n) : 0;
-}
 function roundTo(v: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(v * f) / f;

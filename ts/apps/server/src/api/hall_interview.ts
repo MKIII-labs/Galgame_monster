@@ -10,6 +10,7 @@ import { basename } from "node:path";
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { extract as extractDoc } from "../domain/docparse.ts";
+import { errorMsg as errOf, intOf as toInt } from "@gm/shared/util";
 import {
   INTERVIEW_TYPES, InterviewError, analyzeResume, buildResume, careerPlan, evaluateAnswer, extractProfile, finishSession,
   guideTurn, interviewTurn, matchJd, polishResume, presetQuestions, startSession,
@@ -18,13 +19,6 @@ type Dict = Record<string, unknown>;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 function fail(msg: string, code = 400, req?: Request): Response {
   return jsonResponse({ ok: false, error: msg }, code, req);
-}
-function errOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-function toInt(v: unknown, def: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : def;
 }
 route("/api/hall/interview/resume/parse")(async (h) => {
   const body = await h.body();

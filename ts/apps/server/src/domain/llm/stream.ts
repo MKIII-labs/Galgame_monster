@@ -18,7 +18,7 @@ import {
   detailMessage, errorMessage, extractBareCalls, httpFailure, looksLikeBilling, looksLikeContextOverflow,
   looksLikeRateLimit, parseRetryAfter, pseudoCallTagged, shortError, stripControlMarkers,
 } from "./text.ts";
-import { isDict } from "@gm/shared/util";
+import { isDict, monoNowSec as nowSec } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 class BillingError extends Error {}
 class UpstreamError extends Error {
@@ -77,9 +77,6 @@ export function subagentStreamTimeouts(): { idleTimeout: number; stallTimeout: n
     return Number.isFinite(raw) && raw > 0 ? raw : 300;
   };
   return { idleTimeout: pick("chat_stream_idle_timeout"), stallTimeout: pick("chat_stream_stall_timeout") };
-}
-function nowSec(): number {
-  return performance.now() / 1000;
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export async function streamChat(apiKey: string, apiUrl: string, apiModel: string, messages: unknown, opts: StreamOpts = {},

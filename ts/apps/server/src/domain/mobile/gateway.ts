@@ -26,7 +26,7 @@ import * as identity from "./identity.ts";
 import * as lan from "./lan.ts";
 import * as pairing from "./pairing.ts";
 import * as policy from "./policy.ts";
-import { isDict } from "@gm/shared/util";
+import { sleep, isDict } from "@gm/shared/util";
 const M_DIR = join(WEB_DIR, "m");
 /** 只允许这些文件经网关返回（避免把任意路径暴露给局域网） */
 const STATIC_FILES = new Set(["", "index.html", "common.js", "markdown.js", "app.js", "style.css",
@@ -454,9 +454,6 @@ function dlKeyPair(): { publicKey: KeyObject; privateKey: KeyObject } {
   return { publicKey: pair.publicKey, privateKey: pair.privateKey };
 }
 // ---------------- 启停 ----------------
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 function portInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const sock = connect({ host: "127.0.0.1", port });

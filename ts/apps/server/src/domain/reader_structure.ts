@@ -7,7 +7,7 @@
  * - References / Appendix 切换分组，其它标题保持当前分组；
  * - Abstract / Keywords 角色向后续非标题块传递，结论块识别 theorem / proof。
  */
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface StructureSection {
   id: string;
@@ -33,9 +33,6 @@ const ABSTRACT_RE = /^(?:abstract|摘要)(?=$|[\s:：.．\-—])/i;
 const KEYWORDS_RE = /^(?:keywords?|index terms|关键词|关键字)(?=$|[\s:：.．\-—])/i;
 const THEOREM_RE = /^(?:theorem|lemma|corollary|proposition|definition|conjecture|claim|remark|example|assumption)\b|^(?:定理|引理|推论|定义|命题|注|例)/i;
 const PROOF_RE = /^proof\b|^证明/i;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 /** 已有 role 一律不覆盖（caption / theorem 等由解析层给出）。 */
 function hasRole(b: Dict): boolean {
   return str(b["role"]).trim() !== "";

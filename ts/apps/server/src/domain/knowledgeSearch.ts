@@ -12,6 +12,7 @@ import { loadKb, loadKbIndex } from "./kb.ts";
 import { allNotes, noteTitle, search as searchNotes } from "./notes.ts";
 import { search as searchMemory } from "./memory.ts";
 import { findSession, loadSessions } from "./sessions.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 export type KnowledgeType = "note" | "kb_node" | "session_node" | "memory";
 export interface KnowledgeHit {
@@ -52,9 +53,6 @@ const TYPE_ALIAS: Record<string, KnowledgeType> = {
   note: "note", notes: "note", kb_node: "kb_node", kb: "kb_node", doc: "kb_node", docs: "kb_node",
   session_node: "session_node", session: "session_node", memory: "memory", mem: "memory",
 };
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function clip(s: string, max: number): string {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? t.slice(0, max) + "…" : t;

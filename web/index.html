@@ -112,9 +112,7 @@
      亮 / 暗两份常驻 head，由 settings/theme.js 用 disabled 切换。 -->
 <link rel="stylesheet" href="/static/vendor/highlight/github.min.css" id="hljs-light">
 <link rel="stylesheet" href="/static/vendor/highlight/github-dark.min.css" id="hljs-dark" disabled>
-<link rel="stylesheet" href="/static/vendor/katex/katex.min.css"
-      media="print" onload="this.media='all'"
-      onerror="__fbc(this,'https://cdn.staticfile.org/KaTeX/0.16.9/katex.min.css')">
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css" media="print" onload="this.media='all'" onerror="__fbc(this,'https://cdn.staticfile.org/KaTeX/0.16.9/katex.min.css')">
 <script>
   /* CDN 兜底 + 「库就绪」通知：脚本/样式都不阻塞首屏，就绪后再补齐渲染 */
   window.__libs = {};
@@ -178,11 +176,14 @@
      （语言分词器加载失败 → 编辑器代码整片纯白）。
      new Function 的 define 形参只在这段代码内生效，遮成 undefined 后 UMD 必然走
      「挂到 window」的分支，与加载先后顺序无关。 */
-  window.__gmEvalUmd = function (url) {
+  window.__gmFetchText = function (url) {
     return fetch(url, { mode: 'cors', credentials: 'omit' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
-    }).then(function (code) {
+    });
+  };
+  window.__gmEvalUmd = function (url) {
+    return window.__gmFetchText(url).then(function (code) {
       var f = new Function('define', 'module', 'exports', 'require',
                            code + '\n//# sourceURL=' + url);
       f(undefined, undefined, undefined, undefined);
@@ -246,10 +247,7 @@
      既保留「顶层 var 挂到 window」的行为，又能只在执行期间遮住 define，
      不会像 new Function 那样把顶层变量困在函数作用域里。 */
   window.__gmRunScript = function (url) {
-    return fetch(url, { mode: 'cors', credentials: 'omit' }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.text();
-    }).then(function (code) {
+    return window.__gmFetchText(url).then(function (code) {
       var guard = window.__gmDefineGuard;
       if (guard) guard.enter();
       try {
@@ -425,48 +423,40 @@
       <button class="ms-btn" role="tab" aria-selected="false" tabindex="-1" data-mode="work" title="工作台" aria-label="工作台"><svg class="ic"><use href="#i-workbench"/></svg><span>工作台</span></button>
     </div>
     <!-- 窄屏底部导航的第 5 项：打开命令面板（侧栏工具在窄屏收进面板，保证全部可达） -->
-    <button id="btn-rail-more" class="rail-btn rail-more" type="button"
-            title="更多工具：知识库 / 笔记 / 设置 / 刷新…" aria-label="更多工具">
+    <button id="btn-rail-more" class="rail-btn rail-more" type="button" title="更多工具：知识库 / 笔记 / 设置 / 刷新…" aria-label="更多工具">
       <svg class="ic"><use href="#i-toolbox"/></svg><span>工具</span>
     </button>
     <div class="rail-spacer"></div>
     <div class="rail-tools">
-      <button id="btn-plugins" class="ghost wide rail-btn" type="button"
-              title="插件：Python 工具插件 / MCP 服务器 / DSH 生态索引" aria-label="插件">
+      <button id="btn-plugins" class="ghost wide rail-btn" type="button" title="插件：Python 工具插件 / MCP 服务器 / DSH 生态索引" aria-label="插件">
         <svg class="ic"><use href="#i-puzzle"/></svg><span>插件</span>
       </button>
       <button id="btn-kb" class="ghost wide rail-btn" title="知识库 / 记忆图谱" aria-label="知识库"><svg class="ic"><use href="#i-library"/></svg><span>知识库</span></button>
       <button id="btn-notes" class="ghost wide rail-btn" title="内置笔记库（Markdown + 双链 + 关系图谱）" aria-label="笔记"><svg class="ic"><use href="#i-notebook"/></svg><span>笔记</span></button>
       <button id="btn-reload" class="ghost wide rail-btn" title="刷新页面（重新加载界面，等同 Ctrl+R）" aria-label="刷新页面"><svg class="ic"><use href="#i-refresh"/></svg><span>刷新</span></button>
-      <button id="btn-theme" class="ghost rail-btn theme-rail-btn" type="button"
-              title="切换深浅（当前浅色，点击切到深色）" aria-label="切换深浅">
+      <button id="btn-theme" class="ghost rail-btn theme-rail-btn" type="button" title="切换深浅（当前浅色，点击切到深色）" aria-label="切换深浅">
         <svg class="ic"><use href="#i-theme"/></svg>
         <span class="theme-rail-label">深浅</span>
       </button>
       <button id="btn-settings" class="ghost rail-btn" title="设置" aria-label="设置"><svg class="ic"><use href="#i-gear"/></svg><span>设置</span></button>
     </div>
   </nav>
-
   <!-- 上下文侧栏 -->
   <aside id="sidebar" aria-label="会话列表">
     <div class="sidebar-body">
     <div class="side-top">
       <button id="btn-new" class="new-chat"><svg class="ic"><use href="#i-plus"/></svg>新建对话</button>
-      <button id="btn-handoff" class="handoff-new" type="button"
-              title="把当前会话整理成交接摘要，开一个新会话接着做（长任务省上下文；不复制历史消息）">带摘要续</button>
+      <button id="btn-handoff" class="handoff-new" type="button" title="把当前会话整理成交接摘要，开一个新会话接着做（长任务省上下文；不复制历史消息）">带摘要续</button>
     </div>
     <div class="side-head">
       <span class="side-label">会话记录</span>
-      <button id="session-search-btn" class="side-head-btn" type="button"
-              title="搜索会话（也可按 Ctrl+K 搜索）" aria-label="搜索会话">
+      <button id="session-search-btn" class="side-head-btn" type="button" title="搜索会话（也可按 Ctrl+K 搜索）" aria-label="搜索会话">
         <svg class="ic"><use href="#i-search"/></svg>
       </button>
-      <button id="session-group-toggle" class="side-head-btn" type="button"
-              title="按目录分组（点击切为平铺）" aria-label="切换会话分组方式" aria-pressed="true">
+      <button id="session-group-toggle" class="side-head-btn" type="button" title="按目录分组（点击切为平铺）" aria-label="切换会话分组方式" aria-pressed="true">
         <svg class="ic"><use href="#i-folder"/></svg>
       </button>
-      <button id="session-select-btn" class="side-head-btn" type="button"
-              title="批量选择会话（置顶 / 删除）" aria-label="批量选择会话" aria-pressed="false">
+      <button id="session-select-btn" class="side-head-btn" type="button" title="批量选择会话（置顶 / 删除）" aria-label="批量选择会话" aria-pressed="false">
         <svg class="ic"><use href="#i-select"/></svg>
       </button>
     </div>
@@ -489,14 +479,11 @@
     </details>
     </div><!-- /.sidebar-body -->
   </aside>
-
   <!-- 主区外壳：顶栏 + 工作区面板 -->
   <div id="app-body">
     <header id="app-topbar">
       <div class="topbar-left">
-        <button id="btn-sidebar-top" class="topbar-icon" type="button"
-                title="收起会话列表" aria-label="收起会话列表"
-                aria-controls="sidebar" aria-expanded="true">
+        <button id="btn-sidebar-top" class="topbar-icon" type="button" title="收起会话列表" aria-label="收起会话列表" aria-controls="sidebar" aria-expanded="true">
           <svg class="ic"><use href="#i-sidebar"/></svg>
         </button>
         <span id="app-page-title" class="topbar-title">对话</span>
@@ -509,9 +496,7 @@
       </button>
       <div class="topbar-right">
         <span id="status-line" class="status-line" aria-live="polite">加载中…</span>
-        <button id="btn-inspector" class="topbar-icon" type="button"
-                title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器"
-                aria-controls="inspector" aria-expanded="false">
+        <button id="btn-inspector" class="topbar-icon" type="button" title="检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注" aria-label="打开检查器" aria-controls="inspector" aria-expanded="false">
           <svg class="ic"><use href="#i-panel"/></svg>
         </button>
       </div>
@@ -574,7 +559,6 @@
         <span class="act-spacer"></span>
         <button class="act-btn" id="ide-open-vscode" title="在 VS Code 中打开当前沙箱"><svg class="ic"><use href="#i-code"/></svg></button>
       </div>
-
       <!-- 侧边栏容器：收起 / 展开靠它做宽度过渡（各视图仍用 .hidden 切换） -->
       <div class="ide-sides" id="ide-sides">
       <!-- 侧边栏：资源管理器 -->
@@ -589,8 +573,7 @@
             <button id="ide-refresh" class="ico-btn" title="刷新目录树"><svg class="ic"><use href="#i-refresh"/></svg></button>
           </span>
         </div>
-        <div id="ide-workspace" class="ide-workspace" role="button" tabindex="0"
-             aria-expanded="true" title="折叠 / 展开工作区">
+        <div id="ide-workspace" class="ide-workspace" role="button" tabindex="0" aria-expanded="true" title="折叠 / 展开工作区">
           <span class="ide-ws-caret"><svg class="ic"><use href="#i-chevron"/></svg></span>
           <span class="ide-ws-main">
             <span class="ide-ws-name">工作区</span>
@@ -599,7 +582,6 @@
         </div>
         <div id="ide-tree" class="ide-tree"></div>
       </div>
-
       <!-- 侧边栏：搜索 -->
       <div class="ide-side hidden" id="ide-side-search">
         <div class="ide-side-head"><span class="ide-side-title">在沙箱内搜索</span></div>
@@ -632,7 +614,6 @@
           <div id="ide-search-hits" class="ide-search-hits" role="list"></div>
         </div>
       </div>
-
       <!-- 侧边栏：运行和调试 -->
       <div class="ide-side hidden" id="ide-side-debug">
         <div class="ide-side-head">
@@ -683,7 +664,6 @@
           </div>
         </div>
       </div>
-
       <!-- 侧边栏：批注（当前文件的统一批注） -->
       <div class="ide-side hidden" id="ide-side-annos">
         <div class="ide-side-head">
@@ -698,7 +678,6 @@
           <div class="ide-empty">打开一个文件查看批注</div>
         </div>
       </div>
-
       <!-- 侧边栏：开发工具状态（扩展管理的最小可用形态） -->
       <div class="ide-side hidden" id="ide-side-tools">
         <div class="ide-side-head">
@@ -714,7 +693,6 @@
           只检测本机已安装的工具，不会自动安装。第三方扩展宿主暂未提供；需要插件时可用「在 VS Code 中打开」或「从 VS Code 导入设置」。
         </div>
       </div>
-
       <!-- 侧边栏：源代码管理（Git） -->
       <div class="ide-side hidden" id="ide-side-git">
         <div class="ide-side-head">
@@ -737,18 +715,14 @@
           <div class="ide-git-pane" id="ide-git-pane-changes">
             <div id="ide-git-files" class="ide-git-files"></div>
             <div class="ide-git-commit">
-              <textarea id="ide-git-msg" class="ide-git-msg" rows="3"
-                        placeholder="提交信息（Ctrl+Enter 提交）"></textarea>
-              <label class="check-row ide-git-amend"
-                     title="有暂存改动时会一起并入上次提交">
+              <textarea id="ide-git-msg" class="ide-git-msg" rows="3" placeholder="提交信息（Ctrl+Enter 提交）"></textarea>
+              <label class="check-row ide-git-amend" title="有暂存改动时会一起并入上次提交">
                 <input type="checkbox" id="ide-git-amend"> 修改上次提交信息（amend）
               </label>
               <div class="ide-git-actions">
                 <button id="ide-git-stage-all" class="ico-btn" title="全部暂存">＋</button>
-                <button id="ide-git-review-btn" class="ide-git-link" type="button"
-                        title="AI 审查未提交的改动">AI 审查</button>
-                <button id="ide-git-ai-msg" class="ide-git-link" type="button"
-                        title="根据改动生成提交信息">AI 生成</button>
+                <button id="ide-git-review-btn" class="ide-git-link" type="button" title="AI 审查未提交的改动">AI 审查</button>
+                <button id="ide-git-ai-msg" class="ide-git-link" type="button" title="根据改动生成提交信息">AI 生成</button>
                 <button id="ide-git-commit-btn" class="review-btn primary" type="button">提交</button>
               </div>
             </div>
@@ -765,12 +739,9 @@
           </div>
         </div>
       </div>
-
       </div><!-- /.ide-sides -->
-
       <!-- 侧栏宽度拖拽条（双击恢复 245px） -->
       <div id="ide-side-resizer" class="ide-side-resizer" title="拖动调整侧栏宽度（双击恢复默认）"></div>
-
       <!-- 编辑区 -->
       <div class="ide-main">
         <!-- 工作区恢复 / 未保存草稿恢复提示（P5：崩溃或异常退出后出现，非模态） -->
@@ -796,10 +767,7 @@
           <button id="ide-md-btn" class="ico-btn hidden" title="在侧边打开预览（Alt+点击在当前分组打开）" aria-label="在侧边打开预览"><svg class="ic"><use href="#i-open-preview"/></svg></button>
           <button id="ide-preview-btn" class="ico-btn hidden" title="网页预览"><svg class="ic"><use href="#i-globe"/></svg></button>
           <button id="ide-diff-btn" class="ico-btn hidden" title="查看 AI 变更审阅"><svg class="ic"><use href="#i-history"/></svg></button>
-          <button id="ide-chat-fold" class="ico-btn" type="button"
-                  data-hk="ide.chatFold" data-tip="折叠 AI 对话"
-                  title="折叠 AI 对话（Ctrl+Alt+J）" aria-label="折叠 AI 对话" aria-pressed="false"
-                  ><svg class="ic"><use href="#i-sidebar"/></svg></button>
+          <button id="ide-chat-fold" class="ico-btn" type="button" data-hk="ide.chatFold" data-tip="折叠 AI 对话" title="折叠 AI 对话（Ctrl+Alt+J）" aria-label="折叠 AI 对话" aria-pressed="false"><svg class="ic"><use href="#i-sidebar"/></svg></button>
           <button id="ide-save" class="ico-btn" data-hk="ide.save" data-tip="保存" title="保存（Ctrl+S）"><svg class="ic"><use href="#i-save"/></svg></button>
           <!-- Phase 1：当前 item 的上下文动作（Markdown）。运行时由 ideSyncSurface 移到当前编辑组的 tabsbar -->
           <div id="ide-md-ctx" class="ide-ctx hidden" data-ctx="md">
@@ -817,35 +785,22 @@
               <button id="ide-preview-forward" class="ico-btn" type="button" title="前进">›</button>
               <button id="ide-preview-reload" class="ico-btn" type="button" title="刷新">↻</button>
             </div>
-            <input id="ide-preview-url" class="field-input" aria-label="预览网址"
-                   placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
+            <input id="ide-preview-url" class="field-input" aria-label="预览网址" placeholder="输入网址，或 http://localhost:5173 / 沙箱内的 index.html">
             <button id="ide-preview-open" class="ide-btn" type="button">打开</button>
             <div class="ide-preview-pages">
-              <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button"
-                      data-pop="ide-preview-pages-menu" aria-haspopup="dialog" aria-expanded="false"
-                      title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
+              <button id="ide-preview-pages-btn" class="ide-btn ide-preview-pages-btn" type="button" data-pop="ide-preview-pages-menu" aria-haspopup="dialog" aria-expanded="false" title="切换浏览器页面">页面<span id="ide-preview-pages-count"></span> ▾</button>
               <div id="ide-preview-pages-menu" class="ide-pop ide-preview-pages-menu hidden" role="dialog" aria-label="浏览器页面">
                 <div id="ide-preview-tabs" class="ide-preview-tabs" role="listbox" aria-label="浏览器页面"></div>
                 <button id="ide-preview-newtab" class="ide-preview-newtab" type="button" title="新建标签页">＋ 新建页面</button>
               </div>
             </div>
-            <button id="ide-preview-pick" class="ico-btn" type="button" disabled
-                    title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
-            <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled
-                    title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span
-                    id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
+            <button id="ide-preview-pick" class="ico-btn" type="button" disabled title="选择元素并发送到对话"><svg class="ic"><use href="#i-box"/></svg></button>
+            <button id="ide-preview-console-btn" class="ico-btn" type="button" disabled title="控制台"><svg class="ic"><use href="#i-terminal"/></svg><span id="ide-preview-console-badge" class="ide-preview-badge hidden">0</span></button>
             <div class="ide-preview-more">
-              <button id="ide-preview-more-btn" class="ico-btn" type="button"
-                      data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false"
-                      title="更多预览操作" aria-label="更多预览操作">⋯</button>
+              <button id="ide-preview-more-btn" class="ico-btn" type="button" data-pop="ide-preview-more-menu" aria-haspopup="menu" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">⋯</button>
               <div id="ide-preview-more-menu" class="ide-pop ide-preview-more-menu hidden" role="menu" aria-label="更多预览操作">
                 <div class="ide-pop-field"><label for="ide-preview-vp">视口</label>
-                  <select id="ide-preview-vp" class="ide-preview-vp" title="视口">
-                    <option value="fit">自适应</option>
-                    <option value="1440x900">1440×900</option>
-                    <option value="1280x800">1280×800</option>
-                    <option value="390x844">390×844 手机</option>
-                  </select>
+                  <select id="ide-preview-vp" class="ide-preview-vp" title="视口"><option value="fit">自适应</option><option value="1440x900">1440×900</option><option value="1280x800">1280×800</option><option value="390x844">390×844 手机</option></select>
                 </div>
                 <button id="ide-preview-side" class="ide-btn" type="button" role="menuitem" title="在侧边分屏打开">在侧边分屏打开</button>
               </div>
@@ -881,8 +836,7 @@
             </div>
           </div>
           <div id="ide-fallback" class="ide-fallback">
-            <textarea id="ide-text" class="ide-text" spellcheck="false"
-                      placeholder="从左侧选择一个文件查看 / 编辑…"></textarea>
+            <textarea id="ide-text" class="ide-text" spellcheck="false" placeholder="从左侧选择一个文件查看 / 编辑…"></textarea>
           </div>
           <div id="ide-image" class="ide-image hidden">
             <img id="ide-image-img" alt="">
@@ -922,35 +876,26 @@
                 </div>
                 <div class="review-actions">
                   <div id="ide-review-extra" class="review-extra" role="group" aria-label="更多审阅操作">
-                    <button id="ide-review-ai-btn" class="review-btn ghost" type="button"
-                            title="AI 摘要（展开 / 折叠 / 生成）">AI 摘要</button>
-                    <button id="ide-review-annos-btn" class="review-btn ghost hidden" type="button"
-                            title="当前文件的批注锚点">批注 0</button>
-                    <button id="ide-review-open-ide" class="review-btn ghost" type="button"
-                            title="在 IDE 中打开这个文件">在 IDE 查看</button>
-                    <button id="ide-review-reject-all" class="review-btn ghost" type="button"
-                            title="拒绝当前会话全部待审阅改动（需要确认）">全部拒绝</button>
-                    <button id="ide-review-accept-all" class="review-btn ghost" type="button"
-                            title="接受当前会话全部待审阅改动">全部接受</button>
+                    <button id="ide-review-ai-btn" class="review-btn ghost" type="button" title="AI 摘要（展开 / 折叠 / 生成）">AI 摘要</button>
+                    <button id="ide-review-annos-btn" class="review-btn ghost hidden" type="button" title="当前文件的批注锚点">批注 0</button>
+                    <button id="ide-review-open-ide" class="review-btn ghost" type="button" title="在 IDE 中打开这个文件">在 IDE 查看</button>
+                    <button id="ide-review-reject-all" class="review-btn ghost" type="button" title="拒绝当前会话全部待审阅改动（需要确认）">全部拒绝</button>
+                    <button id="ide-review-accept-all" class="review-btn ghost" type="button" title="接受当前会话全部待审阅改动">全部接受</button>
                   </div>
                   <button id="ide-review-prev" class="ico-btn" title="上一个文件" type="button">‹</button>
                   <button id="ide-review-next" class="ico-btn" title="下一个文件" type="button">›</button>
                   <button id="ide-review-undo" class="review-btn ghost" type="button" title="拒绝改动（Ctrl+Backspace）">拒绝 <kbd>Ctrl</kbd><kbd>Backspace</kbd></button>
                   <button id="ide-review-keep" class="review-btn primary" type="button" title="接受改动（Ctrl+Enter）">接受 <kbd>Ctrl</kbd><kbd>Enter</kbd></button>
                   <div class="review-more">
-                    <button id="ide-review-more-btn" class="ico-btn" type="button" title="更多审阅操作"
-                            aria-label="更多审阅操作" aria-haspopup="menu" aria-controls="ide-review-extra" aria-expanded="false">⋯</button>
+                    <button id="ide-review-more-btn" class="ico-btn" type="button" title="更多审阅操作" aria-label="更多审阅操作" aria-haspopup="menu" aria-controls="ide-review-extra" aria-expanded="false">⋯</button>
                   </div>
                   <button id="ide-review-close" class="ico-btn" title="关闭（Esc）" type="button">✕</button>
                 </div>
               </div>
               <div id="ide-diff-tools" class="diff-tools hidden" role="toolbar" aria-label="差异视图选项">
-                <button id="ide-diff-side" class="review-btn ghost" type="button" data-rc-action="diff-side"
-                        title="切换并排 / 单栏 / 自动布局" aria-label="切换差异视图布局">布局：自动</button>
-                <button id="ide-diff-ws" class="review-btn ghost" type="button" data-rc-action="diff-ws"
-                        title="忽略空白差异（行内/行首尾空格与制表符）" aria-label="忽略空白差异" aria-pressed="false">忽略空白</button>
-                <button id="ide-diff-expand" class="review-btn ghost" type="button" data-rc-action="diff-expand"
-                        title="展开更多上下文（每次 +10 行）" aria-label="展开更多上下文">展开上下文</button>
+                <button id="ide-diff-side" class="review-btn ghost" type="button" data-rc-action="diff-side" title="切换并排 / 单栏 / 自动布局" aria-label="切换差异视图布局">布局：自动</button>
+                <button id="ide-diff-ws" class="review-btn ghost" type="button" data-rc-action="diff-ws" title="忽略空白差异（行内/行首尾空格与制表符）" aria-label="忽略空白差异" aria-pressed="false">忽略空白</button>
+                <button id="ide-diff-expand" class="review-btn ghost" type="button" data-rc-action="diff-expand" title="展开更多上下文（每次 +10 行）" aria-label="展开更多上下文">展开上下文</button>
               </div>
               <div id="ide-hunk-bar" class="hunk-bar hidden"></div>
               <div id="ide-review-state" class="review-state hidden" role="status" aria-live="polite"></div>
@@ -1035,8 +980,7 @@
           <span id="ide-status-path" class="ide-status-path">—</span>
           <span class="ide-status-right">
             <span id="ide-status-tasks" class="ide-status-tasks hidden" role="status" aria-live="polite"></span>
-            <button id="ide-status-problems" class="ide-status-chip hidden" type="button"
-                    title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
+            <button id="ide-status-problems" class="ide-status-chip hidden" type="button" title="问题（Ctrl+Shift+M）">✖ 0  ⚠ 0</button>
             <button id="ide-status-hud" class="ico-btn" type="button" title="快捷键 HUD（?）" aria-label="快捷键 HUD">?</button>
             <span class="ide-zoom-ctl" title="编辑器缩放：Ctrl+Alt+= / -，Ctrl+Alt+0 重置；也可 Ctrl+滚轮">
               <button type="button" data-editor-zoom="-1" aria-label="缩小编辑器字体">−</button>
@@ -1050,19 +994,15 @@
           </span>
         </div>
       </div>
-
       <!-- 命令面板 / 快速打开 -->
       <div id="ide-cmd" class="ide-cmd hidden">
-        <input id="ide-cmd-input" class="ide-cmd-input" autocomplete="off"
-               role="combobox" aria-controls="ide-cmd-list" aria-expanded="false" aria-autocomplete="list"
-               aria-label="命令与文件快速选择" placeholder="输入命令，或直接输入文件名快速打开…">
+        <input id="ide-cmd-input" class="ide-cmd-input" autocomplete="off" role="combobox" aria-controls="ide-cmd-list" aria-expanded="false" aria-autocomplete="list" aria-label="命令与文件快速选择" placeholder="输入命令，或直接输入文件名快速打开…">
         <div id="ide-cmd-list" class="ide-cmd-list" role="listbox" aria-label="命令与文件"></div>
         <div id="ide-cmd-foot" class="ide-cmd-foot">
           <span id="ide-cmd-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</span>
           <span id="ide-cmd-count" class="ide-cmd-count" aria-live="polite"></span>
         </div>
       </div>
-
       <!-- 预览 / 导出任务条：进度、成功位置、失败重试 -->
       <div id="ide-pv-task" class="pv-task hidden" role="status" aria-live="polite"></div>
       <!-- 信息浮层（从 VS Code 导入设置时展示） -->
@@ -1078,10 +1018,8 @@
       </div>
       </template>
     </section>
-
     <!-- IDE 模式：拖动它调整右侧聊天栏宽度 -->
     <div id="ide-resizer" class="ide-resizer" title="拖动调整右侧聊天栏宽度（双击恢复默认）"></div>
-
     <!-- 功能大厅：各类 AI 互动玩法的入口（卡片清单由 web/hall.js 的注册表生成） -->
     <section id="hall-panel" class="hall-panel hidden">
       <div class="hall-head">
@@ -1094,12 +1032,10 @@
       </div>
       <div id="hall-body" class="hall-body"></div>
     </section>
-
     <!-- 插件：侧栏入口进入的整屏页面（内容由 web/hall-plugins.js 的 marketMount 渲染） -->
     <section id="plugins-panel" class="plugins-panel hidden">
       <div id="plugins-body" class="plugins-body"></div>
     </section>
-
     <!-- 工作台：今日驾驶舱 / 计划 / 看板 / 复盘（前端逻辑见 web/work/） -->
     <section id="work-panel" class="work-panel hidden">
       <template id="tpl-work-panel">
@@ -1115,22 +1051,17 @@
             <button type="button" data-wview="board" class="on" role="tab" aria-selected="true">看板</button>
             <button type="button" data-wview="stats" role="tab" aria-selected="false">复盘</button>
           </div>
-          <button id="work-new-task-top" class="work-btn primary work-top-new" type="button"
-                  title="新建任务"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>新建任务</button>
-          <button id="work-focus-pill" class="work-focus-pill hidden" type="button"
-                  title="专注计时">
+          <button id="work-new-task-top" class="work-btn primary work-top-new" type="button" title="新建任务"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>新建任务</button>
+          <button id="work-focus-pill" class="work-focus-pill hidden" type="button" title="专注计时">
             <span class="work-focus-ring" id="work-focus-ring"></span>
             <span class="work-focus-time" id="work-focus-time">25:00</span>
           </button>
-          <button id="work-ai-toggle" class="work-btn ghost work-ai-toggle" type="button"
-                  title="打开 AI 工作助手">AI 助手</button>
+          <button id="work-ai-toggle" class="work-btn ghost work-ai-toggle" type="button" title="打开 AI 工作助手">AI 助手</button>
           <select id="work-scene" class="work-select" title="场景包：办公 / 学习 / 生活"></select>
           <button id="work-refresh" class="work-btn ghost" title="刷新">刷新</button>
           <!-- 低频工具收进「更多」：按钮 ID 与事件绑定全部保持不变 -->
           <div class="work-more-wrap">
-            <button id="work-more-btn" class="work-btn ghost" type="button"
-                    title="更多工作台工具：专注 / 工作流 / 图片 / 记忆 / 备份"
-                    aria-expanded="false" aria-controls="work-more-menu">更多</button>
+            <button id="work-more-btn" class="work-btn ghost" type="button" title="更多工作台工具：专注 / 工作流 / 图片 / 记忆 / 备份" aria-expanded="false" aria-controls="work-more-menu">更多</button>
             <div id="work-more-menu" class="work-more-menu hidden" role="group" aria-label="更多工作台工具">
               <button id="work-focus" class="work-btn ghost" title="专注计时：开启一段专注，结束后记入统计">专注</button>
               <button id="work-workflows" class="work-btn ghost" title="工作流：触发器 → 动作">工作流</button>
@@ -1143,7 +1074,6 @@
           </div>
         </div>
       </div>
-
       <!-- 概览 KPI：数字只做摘要，点击跳到对应列（今天 / 看板视图可见） -->
       <div class="work-overview" id="work-overview">
         <button type="button" class="work-metric" data-wjump="today">
@@ -1170,7 +1100,6 @@
           <span class="work-spark">✦</span><span id="work-overview-note">让 AI 帮你安排今天</span>
         </div>
       </div>
-
       <div class="work-cols">
         <section class="work-col work-col-schedule" id="work-today">
           <div class="work-col-head">
@@ -1188,7 +1117,6 @@
           </div>
           <div class="work-col-body" id="work-today-body"></div>
         </section>
-
         <section class="work-col work-col-queue" id="work-tasks">
           <!-- AI 推荐的「下一步」放在任务列最上方，先给行动再给清单 -->
           <div class="work-focus-card" id="work-focus-card">
@@ -1205,18 +1133,10 @@
           </div>
           <div class="work-filter-row">
             <input id="work-task-search" class="work-input" placeholder="搜索标题 / 标签…">
-            <select id="work-task-filter" class="work-input" title="按状态筛选">
-              <option value="">全部</option>
-              <option value="running">进行中</option>
-              <option value="pending">待开始</option>
-              <option value="paused">已暂停</option>
-              <option value="failed">失败</option>
-              <option value="done">已完成</option>
-            </select>
+            <select id="work-task-filter" class="work-input" title="按状态筛选"><option value="">全部</option><option value="running">进行中</option><option value="pending">待开始</option><option value="paused">已暂停</option><option value="failed">失败</option><option value="done">已完成</option></select>
           </div>
           <div class="work-col-body" id="work-task-body"></div>
         </section>
-
         <aside class="work-ai" id="work-ai-panel" aria-label="AI 工作助手">
           <div class="work-ai-head">
             <div class="work-ai-title">
@@ -1234,19 +1154,16 @@
           <div class="work-ai-foot" id="work-ai-foot"></div>
         </aside>
       </div>
-
       <!-- 产物移到驾驶舱下方：不占任务和 AI 的空间 -->
       <section class="work-dock" id="work-dock">
         <div class="work-dock-head">
           <b>今日产出</b>
           <span class="work-count" id="work-artifact-count"></span>
           <span class="work-dock-hint">交付物与工作区临时文件</span>
-          <button id="work-artifact-toggle" class="work-btn small ghost"
-                  title="显示 / 隐藏工作区临时文件">显示临时文件</button>
+          <button id="work-artifact-toggle" class="work-btn small ghost" title="显示 / 隐藏工作区临时文件">显示临时文件</button>
         </div>
         <div class="work-col-body work-dock-body" id="work-artifact-body"></div>
       </section>
-
       <!-- 计划（周 / 月） / 看板 / 复盘：独立视图容器 -->
       <div class="work-plan-sub hidden" id="work-plan-sub">
         <button type="button" data-pview="week" class="on">周</button>
@@ -1262,16 +1179,10 @@
       <div id="work-view-stats" class="work-view hidden"></div>
       </template>
     </section>
-
     <div class="chat-col">
-
     <div id="chat-progress" class="chat-progress hidden" aria-hidden="true"></div>
-
     <!-- IDE 折叠 AI 对话后只留这一条展开按钮 -->
-    <button id="ide-chat-open" class="ide-chat-open" type="button"
-            title="展开 AI 对话（Ctrl+Alt+J）" aria-label="展开 AI 对话"
-            ><svg class="ic"><use href="#i-chat"/></svg></button>
-
+    <button id="ide-chat-open" class="ide-chat-open" type="button" title="展开 AI 对话（Ctrl+Alt+J）" aria-label="展开 AI 对话"><svg class="ic"><use href="#i-chat"/></svg></button>
     <div id="find-bar" class="find-bar hidden">
       <input id="find-input" class="find-input" placeholder="在对话中查找…">
       <span id="find-count" class="find-count"></span>
@@ -1280,7 +1191,6 @@
       <button id="find-close" class="find-nav" title="关闭（Esc）">✕</button>
     </div>
     <span id="sr-status" class="gm-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
-
     <div id="chat" class="chat" role="region" aria-label="对话消息">
       <div id="empty" class="empty nh">
         <div class="nh-atmos" aria-hidden="true">
@@ -1289,7 +1199,6 @@
           <span class="nh-blob nh-blob-3"></span>
           <span class="nh-scan"></span>
         </div>
-
         <div class="nh-shell">
           <header class="nh-head">
             <div class="nh-kicker"><span class="nh-pulse"></span><span id="nh-state" role="status" aria-live="polite">就绪</span></div>
@@ -1308,17 +1217,12 @@
               if (el) el.textContent = t;
             })();
           </script>
-
           <div class="nh-switch" role="tablist" aria-label="开始方式">
             <span class="nh-switch-ind" aria-hidden="true"></span>
-            <button type="button" class="nh-switch-btn is-on" id="nh-tab-idea" role="tab"
-                    data-tab="idea" aria-controls="nh-panel-idea" aria-selected="true">灵感</button>
-            <button type="button" class="nh-switch-btn" id="nh-tab-recent" role="tab"
-                    data-tab="recent" aria-controls="nh-panel-recent" aria-selected="false" tabindex="-1">继续</button>
-            <button type="button" class="nh-switch-btn" id="nh-tab-project" role="tab"
-                    data-tab="project" aria-controls="nh-panel-project" aria-selected="false" tabindex="-1">项目</button>
+            <button type="button" class="nh-switch-btn is-on" id="nh-tab-idea" role="tab" data-tab="idea" aria-controls="nh-panel-idea" aria-selected="true">灵感</button>
+            <button type="button" class="nh-switch-btn" id="nh-tab-recent" role="tab" data-tab="recent" aria-controls="nh-panel-recent" aria-selected="false" tabindex="-1">继续</button>
+            <button type="button" class="nh-switch-btn" id="nh-tab-project" role="tab" data-tab="project" aria-controls="nh-panel-project" aria-selected="false" tabindex="-1">项目</button>
           </div>
-
           <div class="nh-panels">
             <section class="nh-panel is-on nh-enter" id="nh-panel-idea" role="tabpanel" aria-labelledby="nh-tab-idea">
               <div class="nh-grid">
@@ -1344,7 +1248,6 @@
                 </button>
               </div>
             </section>
-
             <section class="nh-panel" id="nh-panel-recent" role="tabpanel" aria-labelledby="nh-tab-recent" hidden>
               <button type="button" class="nh-resume" id="nh-resume" hidden>
                 <span class="nh-resume-ico"><svg class="ic"><use href="#i-history"/></svg></span>
@@ -1359,7 +1262,6 @@
               <p class="nh-blank" id="nh-recent-blank" hidden>还没有历史会话，先从一个想法开始。</p>
               <button type="button" class="nh-more" id="nh-recent-more" hidden>查看全部</button>
             </section>
-
             <section class="nh-panel" id="nh-panel-project" role="tabpanel" aria-labelledby="nh-tab-project" hidden>
               <div class="nh-project-head">
                 <span class="nh-project-label">最近项目</span>
@@ -1371,7 +1273,6 @@
               <p class="nh-blank" id="nh-projects-blank" hidden>还没有项目记录。选择一个目录开始。</p>
             </section>
           </div>
-
           <footer class="nh-foot">
             <button type="button" class="nh-key" data-nh-key="palette"><kbd class="nh-mod">Ctrl</kbd><kbd>K</kbd><span>命令面板</span></button>
             <button type="button" class="nh-key" data-nh-key="polish"><kbd class="nh-mod">Ctrl</kbd><kbd>I</kbd><span>润色</span></button>
@@ -1382,9 +1283,7 @@
         </div>
       </div>
     </div>
-
     <button id="btn-bottom" class="to-bottom t-fade off" title="回到底部">↓</button>
-
     <!-- 对话记录：左缘悬浮圆点导轨，悬停展开最近 12 条提问 -->
     <div id="turn-dots" class="turn-dots hidden" aria-label="对话记录">
       <div id="td-rail" class="td-rail"></div>
@@ -1396,15 +1295,12 @@
         <div id="td-list" class="td-list"></div>
       </div>
     </div>
-
     <!-- 提问标记：Solo 模式下右侧悬浮按钮，点一下跳回被标记的关键提问 -->
     <div id="qmarks" class="qmarks hidden" aria-label="提问标记"></div>
-
     <!-- 后台任务仍在跑（刷新 / 重开 / 断线后本地没有流）：自动恢复会挂轻量回放；
          需要完整实时流时用这条最后一条消息上的「回到流式输出」按钮。 -->
     <div class="composer">
-      <button id="composer-handle" class="composer-toggle tip" type="button"
-              data-tip="收起输入框" aria-label="收起输入框" aria-expanded="true">
+      <button id="composer-handle" class="composer-toggle tip" type="button" data-tip="收起输入框" aria-label="收起输入框" aria-expanded="true">
         <svg class="ic"><use href="#i-chevron"/></svg>
       </button>
       <div class="composer-body"><div class="composer-body-inner">
@@ -1419,8 +1315,7 @@
           <div id="queue-bar" class="queue-bar hidden">
             <div id="queue-list" class="queue-list hidden"></div>
             <div class="queue-head">
-              <button id="queue-toggle" class="queue-toggle hidden" type="button"
-                      aria-expanded="false" title="向上展开 / 收起排队消息">▴</button>
+              <button id="queue-toggle" class="queue-toggle hidden" type="button" aria-expanded="false" title="向上展开 / 收起排队消息">▴</button>
               <span id="queue-text" class="queue-text"></span>
               <span id="queue-inline" class="queue-inline"></span>
               <button id="queue-cancel" class="queue-cancel hidden" type="button" title="清空本会话的排队消息">全部取消</button>
@@ -1461,16 +1356,12 @@
         <div id="composer-pop" class="composer-pop hidden" role="listbox" aria-label="输入建议"></div>
         <div class="composer-input-wrap">
           <pre id="input-mirror" class="composer-input-mirror" aria-hidden="true"></pre>
-          <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）"
-                    role="combobox" aria-expanded="false" aria-autocomplete="list"
-                    aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
+          <textarea id="input" rows="1" placeholder="给 AI 发送消息…（# 引用上下文）" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="composer-pop" aria-label="给 AI 发送消息"></textarea>
         </div>
         <button id="btn-clear-input" class="composer-clear hidden" type="button" title="清空输入" aria-label="清空输入">✕</button>
         <div class="composer-toolbar">
           <div class="toolbar-left">
-            <button id="btn-cap" class="pill cap-btn" type="button"
-                    title="能力：深度思考 / 联网搜索 / Agent / 输入优化"
-                    aria-expanded="false" aria-controls="cap-tray">
+            <button id="btn-cap" class="pill cap-btn" type="button" title="能力：深度思考 / 联网搜索 / Agent / 输入优化" aria-expanded="false" aria-controls="cap-tray">
               <svg class="ic"><use href="#i-gear"/></svg>能力<span id="cap-dot" class="cap-dot hidden" aria-hidden="true"></span>
             </button>
             <div id="cap-tray" class="cap-tray hidden" role="group" aria-label="能力设置">
@@ -1485,14 +1376,11 @@
                     <svg class="ic"><use href="#i-x"/></svg>
                   </button>
                 </div>
-
                 <div class="cap-zone-head"><span>本轮能力</span><i>立即影响下一条消息</i></div>
                 <div class="cap-primary">
                   <!-- 深度思考 -->
-                  <div class="cap-item cap-card think-row"
-                       data-tip="深度思考：开启后模型先推理再回答；下方可直接选强度">
-                    <button id="btn-think" class="cap-row-main" type="button"
-                            aria-label="开启或关闭深度思考" aria-pressed="false">
+                  <div class="cap-item cap-card think-row" data-tip="深度思考：开启后模型先推理再回答；下方可直接选强度">
+                    <button id="btn-think" class="cap-row-main" type="button" aria-label="开启或关闭深度思考" aria-pressed="false">
                       <span class="cap-ico"><svg class="ic"><use href="#i-sparkle"/></svg></span>
                       <span class="cap-text"><b>深度思考</b><i id="cap-think-sub">未开启</i></span>
                       <span class="cap-switch-ui" aria-hidden="true"></span>
@@ -1505,46 +1393,34 @@
                       <button class="think-opt" type="button" data-level="max" data-tip="最高：想得最久，最慢也最贵">最高</button>
                     </div>
                   </div>
-
                   <!-- 联网搜索 -->
-                  <div class="cap-item cap-card search-row"
-                       data-tip="联网搜索：让模型按需检索最新信息">
+                  <div class="cap-item cap-card search-row" data-tip="联网搜索：让模型按需检索最新信息">
                     <div class="cap-item-row">
-                      <button id="btn-search" class="cap-row-main" type="button"
-                              aria-label="开启或关闭联网搜索" aria-pressed="false">
+                      <button id="btn-search" class="cap-row-main" type="button" aria-label="开启或关闭联网搜索" aria-pressed="false">
                         <span class="cap-ico"><svg class="ic"><use href="#i-search"/></svg></span>
                         <span class="cap-text"><b>联网搜索</b><i id="cap-search-sub">未开启</i></span>
                         <span class="cap-switch-ui" aria-hidden="true"></span>
                       </button>
-                      <button id="btn-search-config" class="cap-row-link cap-config-link hidden" type="button"
-                              data-tip="打开设置 → 联网与检索，配置搜索服务">去配置</button>
+                      <button id="btn-search-config" class="cap-row-link cap-config-link hidden" type="button" data-tip="打开设置 → 联网与检索，配置搜索服务">去配置</button>
                     </div>
                   </div>
-
                   <!-- Agent 沙箱 -->
-                  <div class="cap-item cap-card agent-row"
-                       data-tip="Agent 沙箱：在指定目录内读写文件并执行白名单命令；仅当前会话生效">
+                  <div class="cap-item cap-card agent-row" data-tip="Agent 沙箱：在指定目录内读写文件并执行白名单命令；仅当前会话生效">
                     <div class="cap-item-row">
-                      <button id="btn-agent" class="cap-row-main" type="button"
-                              aria-label="开启或关闭 Agent 沙箱" aria-pressed="false">
+                      <button id="btn-agent" class="cap-row-main" type="button" aria-label="开启或关闭 Agent 沙箱" aria-pressed="false">
                         <span class="cap-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>
                         <span class="cap-text"><b>Agent 沙箱</b><i id="cap-agent-sub">当前会话 · 关闭</i></span>
                         <span class="cap-switch-ui" aria-hidden="true"></span>
                       </button>
-                      <button id="btn-agent-more" class="cap-row-more" type="button"
-                              data-tip="打开 Agent 详情：沙箱目录与写入审批"
-                              aria-label="Agent 设置（当前会话）" aria-controls="cap-agent-view" aria-expanded="false">
+                      <button id="btn-agent-more" class="cap-row-more" type="button" data-tip="打开 Agent 详情：沙箱目录与写入审批" aria-label="Agent 设置（当前会话）" aria-controls="cap-agent-view" aria-expanded="false">
                         <span>设置</span><svg class="ic cap-more-chevron"><use href="#i-chevron"/></svg>
                       </button>
                     </div>
                   </div>
                 </div>
-
                 <!-- 次要区：执行策略（默认收起） -->
                 <div id="cap-policy" class="cap-policy">
-                  <button id="cap-policy-toggle" class="cap-policy-head" type="button"
-                          aria-expanded="false" aria-controls="cap-policy-body"
-                          data-tip="展开自动续跑、Agent 计划与验收（全局保存，所有会话生效）">
+                  <button id="cap-policy-toggle" class="cap-policy-head" type="button" aria-expanded="false" aria-controls="cap-policy-body" data-tip="展开自动续跑、Agent 计划与验收（全局保存，所有会话生效）">
                     <span class="cap-policy-title">
                       <svg class="ic"><use href="#i-sliders"/></svg>执行策略<em class="cap-policy-badge">全局</em>
                     </span>
@@ -1560,21 +1436,16 @@
                             <small>仅 Agent · 无上限</small>
                           </div>
                           <div class="cap-seg" role="group" aria-label="自动续跑">
-                            <button class="continue-opt" type="button" data-continue="0"
-                                    data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
-                            <button class="continue-opt" type="button" data-continue="-1"
-                                    data-tip="自动继续：没做完或没声明完成时持续催它往下做；默认无上限，可随时手动停止">自动继续</button>
+                            <button class="continue-opt" type="button" data-continue="0" data-tip="关闭：每轮结束就停，需要你先说「继续」">关闭</button>
+                            <button class="continue-opt" type="button" data-continue="-1" data-tip="自动继续：没做完或没声明完成时持续催它往下做；默认无上限，可随时手动停止">自动继续</button>
                           </div>
                         </div>
-                        <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关"
-                             data-search="agent 计划 验收 开关">
-                          <label class="cap-flow-row"
-                                 data-tip="Agent 计划：动手前先生成计划卡并按步骤跟进；关闭后不规划、不强制建计划（仅 Agent 模式生效）">
+                        <div id="cap-flows" class="cap-flows" role="group" aria-label="Agent 流程开关" data-search="agent 计划 验收 开关">
+                          <label class="cap-flow-row" data-tip="Agent 计划：动手前先生成计划卡并按步骤跟进；关闭后不规划、不强制建计划（仅 Agent 模式生效）">
                             <span class="cap-flow-text"><b>Agent 计划</b><i>动手前先规划再执行</i></span>
                             <input type="checkbox" id="cap-plan-toggle" class="cap-switch" aria-label="开启或关闭 Agent 计划">
                           </label>
-                          <label class="cap-flow-row"
-                                 data-tip="Agent 验收：定义并检查验收项，收尾前跑独立验收子代理；关闭后直接收尾（仅 Agent 模式生效）">
+                          <label class="cap-flow-row" data-tip="Agent 验收：定义并检查验收项，收尾前跑独立验收子代理；关闭后直接收尾（仅 Agent 模式生效）">
                             <span class="cap-flow-text"><b>Agent 验收</b><i>收尾前独立复核一遍</i></span>
                             <input type="checkbox" id="cap-accept-toggle" class="cap-switch" aria-label="开启或关闭 Agent 验收">
                           </label>
@@ -1584,24 +1455,20 @@
                     </div>
                   </div>
                 </div>
-
                 <!-- 辅助区：输入优化 -->
                 <div class="cap-quick-row">
                   <span class="cap-quick-label">优化输入</span>
                   <div class="cap-improve-acts">
-                    <button id="btn-improve" class="cap-act-btn" type="button"
-                            data-tip="轻改：保留原话，补指代与产出；直接替换，可撤销（Ctrl+I）" aria-label="轻改当前输入">
+                    <button id="btn-improve" class="cap-act-btn" type="button" data-tip="轻改：保留原话，补指代与产出；直接替换，可撤销（Ctrl+I）" aria-label="轻改当前输入">
                       <svg class="ic"><use href="#i-bulb"/></svg><span>轻改</span>
                     </button>
-                    <button id="btn-improve-deep" class="cap-act-btn" type="button"
-                            data-tip="深度具体化：按输入结构扩写，预览确认后应用；预览里可点 Trae 扩写（Ctrl+Shift+I）" aria-label="深度具体化当前输入">
+                    <button id="btn-improve-deep" class="cap-act-btn" type="button" data-tip="深度具体化：按输入结构扩写，预览确认后应用；预览里可点 Trae 扩写（Ctrl+Shift+I）" aria-label="深度具体化当前输入">
                       <svg class="ic"><use href="#i-sparkle"/></svg><span>深度具体化</span>
                     </button>
                   </div>
                 </div>
                 <div class="cap-hint" id="cap-hint" aria-live="polite">点按行切换；「执行策略」为全局设置，默认收起</div>
               </div>
-
               <!-- Agent 设置详情视图 -->
               <div id="cap-agent-view" class="cap-view hidden">
                 <div class="cap-head cap-head-detail">
@@ -1625,14 +1492,11 @@
                       <span class="cap-folder-action">更换</span>
                     </button>
                     <div class="cap-detail-actions">
-                      <button id="btn-sandbox-open" class="cap-mini-btn hidden" type="button"
-                              title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
+                      <button id="btn-sandbox-open" class="cap-mini-btn hidden" type="button" title="在文件管理器中打开沙箱目录" aria-label="在文件管理器中打开沙箱目录">
                         <svg class="ic"><use href="#i-external"/></svg>在文件管理器中打开
                       </button>
-                      <button id="btn-sandbox-path" class="cap-mini-btn" type="button"
-                              title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">输入路径</button>
-                      <button id="btn-sandbox-clear" class="cap-mini-btn hidden" type="button"
-                              title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
+                      <button id="btn-sandbox-path" class="cap-mini-btn" type="button" title="直接输入 / 粘贴沙箱目录路径（路径不存在会提示）">输入路径</button>
+                      <button id="btn-sandbox-clear" class="cap-mini-btn hidden" type="button" title="清空沙箱目录：回到未选择目录的状态（仍可用绝对路径读取文件；写入 / 执行命令前请重新选择）">清空目录</button>
                     </div>
                   </div>
                   <div class="cap-detail-block">
@@ -1665,8 +1529,7 @@
                 <div class="cap-hint cap-detail-foot-hint" id="cap-detail-hint" aria-live="polite">选择目录与审批方式；返回后可在主面板切换 Agent</div>
               </div>
             </div><!-- /#cap-tray -->
-            <button id="btn-ref-note" class="pill hidden"
-                    title="把当前笔记整篇作为参考，随下一条消息一起发送">
+            <button id="btn-ref-note" class="pill hidden" title="把当前笔记整篇作为参考，随下一条消息一起发送">
               <svg class="ic"><use href="#i-note"/></svg>参考整篇笔记
             </button>
           </div>
@@ -1707,30 +1570,21 @@
     </div><!-- /.chat-col -->
   </main>
   </div><!-- /#app-body -->
-
   <!-- 右侧检查器：概览 / 今日 / 计划 / 变更 / 工具 / 旁注 -->
   <aside id="inspector" class="inspector hidden" aria-label="检查器">
     <div id="insp-resizer" class="insp-resizer" title="拖动调整宽度，双击恢复默认"></div>    <div class="insp-head">
       <div class="insp-tabs" role="tablist" aria-label="检查器页签">
-        <button class="insp-tab active" type="button" data-itab="overview" role="tab"
-                aria-selected="true" aria-controls="insp-pane-overview">概览</button>
-        <button class="insp-tab" type="button" data-itab="today" role="tab"
-                aria-selected="false" aria-controls="insp-pane-today">今日</button>
-        <button class="insp-tab" type="button" data-itab="plan" role="tab"
-                aria-selected="false" aria-controls="insp-pane-plan">计划</button>
-        <button class="insp-tab" type="button" data-itab="changes" role="tab"
-                aria-selected="false" aria-controls="insp-pane-changes">变更<span
-                id="insp-badge-changes" class="insp-badge hidden">0</span></button>
-        <button class="insp-tab" type="button" data-itab="tools" role="tab"
-                aria-selected="false" aria-controls="insp-pane-tools">工具</button>
-        <button class="insp-tab" type="button" data-itab="aside" role="tab"
-                aria-selected="false" aria-controls="insp-pane-aside">旁注</button>
+        <button class="insp-tab active" type="button" data-itab="overview" role="tab" aria-selected="true" aria-controls="insp-pane-overview">概览</button>
+        <button class="insp-tab" type="button" data-itab="today" role="tab" aria-selected="false" aria-controls="insp-pane-today">今日</button>
+        <button class="insp-tab" type="button" data-itab="plan" role="tab" aria-selected="false" aria-controls="insp-pane-plan">计划</button>
+        <button class="insp-tab" type="button" data-itab="changes" role="tab" aria-selected="false" aria-controls="insp-pane-changes">变更<span id="insp-badge-changes" class="insp-badge hidden">0</span></button>
+        <button class="insp-tab" type="button" data-itab="tools" role="tab" aria-selected="false" aria-controls="insp-pane-tools">工具</button>
+        <button class="insp-tab" type="button" data-itab="aside" role="tab" aria-selected="false" aria-controls="insp-pane-aside">旁注</button>
       </div>
       <button id="insp-close" class="insp-close" type="button" title="收起检查器" aria-label="收起检查器">✕</button>
     </div>
     <div class="insp-body">
-      <section class="insp-pane" id="insp-pane-overview" data-ipane="overview" role="tabpanel"
-               aria-label="概览">
+      <section class="insp-pane" id="insp-pane-overview" data-ipane="overview" role="tabpanel" aria-label="概览">
         <div class="insp-meter"><i id="insp-ctx-bar"></i></div>
         <p id="insp-ctx-text" class="insp-text">读取中…</p>
         <div id="insp-ctx-parts" class="insp-ctx-parts"></div>
@@ -1743,8 +1597,7 @@
           <button id="insp-traj-more" class="ghost insp-btn" type="button">查看轨迹</button>
         </div>
       </section>
-      <section class="insp-pane hidden" id="insp-pane-today" data-ipane="today" role="tabpanel"
-               aria-label="今日">
+      <section class="insp-pane hidden" id="insp-pane-today" data-ipane="today" role="tabpanel" aria-label="今日">
         <div id="today-bar" class="today-bar today-side">
           <div class="today-side-head">
             <span id="today-date" class="today-date"></span>
@@ -1771,12 +1624,10 @@
           </div>
         </div>
       </section>
-      <section class="insp-pane hidden" id="insp-pane-plan" data-ipane="plan" role="tabpanel"
-               aria-label="计划">
+      <section class="insp-pane hidden" id="insp-pane-plan" data-ipane="plan" role="tabpanel" aria-label="计划">
         <div id="insp-plan"></div>
       </section>
-      <section class="insp-pane hidden" id="insp-pane-changes" data-ipane="changes" role="tabpanel"
-               aria-label="变更">
+      <section class="insp-pane hidden" id="insp-pane-changes" data-ipane="changes" role="tabpanel" aria-label="变更">
         <p id="insp-changes-hint" class="insp-text">本轮还没有待审查的文件。</p>
         <div id="insp-changes-list" class="insp-changes"></div>
         <div id="insp-changes-foot" class="insp-changes-foot hidden">
@@ -1784,8 +1635,7 @@
           <button id="insp-changes-keep" class="insp-btn primary" type="button">全部保留</button>
         </div>
       </section>
-      <section class="insp-pane hidden" id="insp-pane-tools" data-ipane="tools" role="tabpanel"
-               aria-label="工具">
+      <section class="insp-pane hidden" id="insp-pane-tools" data-ipane="tools" role="tabpanel" aria-label="工具">
         <p id="insp-tools" class="insp-text">最近一次回复的工具调用会显示在这里。</p>
         <div id="insp-tools-list" class="insp-tools"></div>
         <button id="insp-tools-more" class="ghost wide insp-btn" type="button">在消息流中定位最后一条回复</button>
@@ -1793,56 +1643,47 @@
         <div class="insp-sect-cap">最近一次搜索来源</div>
         <div id="insp-sources" class="insp-sources"></div>
       </section>
-      <section class="insp-pane hidden" id="insp-pane-aside" data-ipane="aside" role="tabpanel"
-               aria-label="旁注">
+      <section class="insp-pane hidden" id="insp-pane-aside" data-ipane="aside" role="tabpanel" aria-label="旁注">
         <p id="insp-asides-hint" class="insp-text">本会话的划词提问会显示在这里。</p>
         <div id="insp-asides" class="insp-asides"></div>
       </section>
     </div>
   </aside>
-
   <!-- 窄屏检查器遮罩：点外部 / Esc 关闭，避免抽屉盖住输入区后无法退出 -->
   <div id="insp-backdrop" class="insp-backdrop hidden" aria-hidden="true"></div>
-
   <!-- 联网搜索结果侧栏：点击对话里的「搜索到 N 个网页」展开 -->
   <aside id="search-panel" class="search-panel" tabindex="-1" aria-label="搜索结果" aria-hidden="true">
     <div class="search-panel-head">
       <span class="search-panel-title">搜索结果</span>
       <span id="search-panel-count" class="search-panel-count" aria-live="polite"></span>
-      <button id="search-panel-close" class="search-panel-close" type="button"
-              title="关闭搜索结果" aria-label="关闭搜索结果">
+      <button id="search-panel-close" class="search-panel-close" type="button" title="关闭搜索结果" aria-label="关闭搜索结果">
         <svg class="ic"><use href="#i-cross"/></svg>
       </button>
     </div>
     <div id="search-panel-list" class="search-panel-list"></div>
   </aside>
-
   <!-- 命令面板（Ctrl / ⌘ K） -->
   <div id="palette" class="palette hidden" role="dialog" aria-modal="true" aria-label="命令面板">
     <div class="palette-card" role="document">
       <div class="palette-search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="palette-input" type="text" autocomplete="off" spellcheck="false"
-               placeholder="跳转工作区、会话或设置项…">
+        <input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="跳转工作区、会话或设置项…">
       </div>
       <div id="palette-list" class="palette-list" role="listbox" aria-label="命令结果"></div>
       <div class="palette-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>
     </div>
   </div>
-
 <!-- 会话搜索浮层（点侧栏搜索图标打开） -->
 <div id="session-search-modal" class="ss-modal hidden" role="presentation">
   <div class="ss-panel" role="dialog" aria-modal="true" aria-label="搜索会话">
     <div class="ss-bar">
       <svg class="ic"><use href="#i-search"/></svg>
-      <input id="ss-input" class="ss-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="搜索会话…（标题与对话内容）" aria-label="搜索会话">
+      <input id="ss-input" class="ss-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索会话…（标题与对话内容）" aria-label="搜索会话">
       <button id="ss-close" class="ss-close" type="button" title="关闭" aria-label="关闭搜索">✕</button>
     </div>
     <div id="ss-results" class="ss-results"></div>
   </div>
 </div>
-
 <!-- 工作台通用弹窗：放在 #work-panel 之外，设置里的「备份与恢复」在别的模式也能打开 -->
 <div id="work-modal" class="work-modal hidden">
   <div class="work-dialog" role="dialog" aria-modal="true">
@@ -1857,15 +1698,13 @@
     </div>
   </div>
 </div>
-
 <!-- 设置弹窗 -->
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
   <div class="modal-card settings-card">
     <div class="modal-head settings-head">
       <div class="settings-title" id="settings-dialog-title">设置<span class="settings-subtitle">偏好与接入</span></div>
       <div class="settings-search" data-search="搜索 查找 定位">
-        <input id="settings-search-input" class="settings-search-input" type="text" autocomplete="off"
-               placeholder="搜索设置项…（如 密钥 / 压缩 / 主题）">
+        <input id="settings-search-input" class="settings-search-input" type="text" autocomplete="off" placeholder="搜索设置项…（如 密钥 / 压缩 / 主题）">
         <div id="settings-search-list" class="settings-search-list hidden"></div>
       </div>
       <div class="settings-head-acts">
@@ -1968,11 +1807,7 @@
           <label class="field-label">内容</label>
           <input id="remind-text" class="field-input" type="text" placeholder="例如：交作业">
           <label class="field-label">重复</label>
-          <select id="remind-repeat" class="field-input">
-            <option value="">一次性</option>
-            <option value="daily">每天</option>
-            <option value="weekly">每周</option>
-          </select>
+          <select id="remind-repeat" class="field-input"><option value="">一次性</option><option value="daily">每天</option><option value="weekly">每周</option></select>
           <button id="remind-add" class="ghost wide"><svg class="ic"><use href="#i-plus"/></svg>添加提醒</button>
           <div id="remind-list" class="remind-list"></div>
           <p class="hint">新提醒会直接进入工作台「日程」（到点弹 Windows 系统通知，<strong>即使本程序已关闭</strong>，由系统计划任务负责），并在会话里留一条消息。也可以在工作台用<strong>快速添加</strong>（如「明天 10 点 开会」）或「＋ 日程」创建；点已有日程可改时间 / 地点 / 重复规则与提醒。下方列出当前仍在系统里的提醒任务，可直接删除；在工作台删除对应日程会同步移除提醒。</p>
@@ -1982,21 +1817,18 @@
           <div id="profile-rules" class="rule-list"></div>
           <button id="profile-rule-add" class="ghost wide" type="button">＋ 添加一条规则</button>
           <p class="hint">每条规则可以单独启用 / 停用；启用的规则按列表顺序拼接，对每个对话都生效。建议写法：角色与目标 / 判定标准 / 每轮必做 / 禁止。</p>
-
           <h4 class="set-group" data-search="AI 记录 画像 自动 记忆">自动记录</h4>
           <label class="check-row" data-search="AI 记录 画像 自动 记忆">
             <input type="checkbox" id="profile-auto-learn"> 允许 AI 记录用户画像（从对话中自主增删改偏好）
           </label>
           <p class="hint">AI 会在对话中自主增删改偏好，写入「用户画像」知识库，可在知识图谱中查看与编辑；每条偏好即一个节点。写入后回复下方有「已更新记忆」标记，可撤销。判断准则可在下方「学习指令」中自定义。</p>
           <button id="profile-open-kb" class="ghost wide"><svg class="ic"><use href="#i-brain"/></svg>打开用户画像知识库</button>
-
           <h4 class="set-group" data-search="学习指令 预设 记录准则">学习指令预设</h4>
           <div class="preset-row">
             <select id="learning-preset"></select>
             <button id="learning-preset-save">另存为预设</button>
             <button id="learning-preset-del">删除预设</button>
           </div>
-
           <h4 class="set-group" data-search="学习指令 自定义 占位符">自定义指令</h4>
           <label class="field-label" data-search="学习指令 自定义 占位符">自定义学习指令（留空使用内置默认；支持 {current_auto} {user_input} {ai_reply}）</label>
           <textarea id="learning-prompt" class="ta" rows="6"></textarea>
@@ -2005,12 +1837,10 @@
         <section class="pane hidden" data-pane="skills">
           <h4 class="set-group">Skill</h4>
           <p class="hint" data-search="skill 技能 能力包 按需 展开 触发 参考文件">每个 Skill 是 <code>data/skills/&lt;id&gt;/</code> 下的 <code>SKILL.md</code>（正文）与可选 <code>references/*.md</code>（参考文件）。平时只把「名称 + 何时用」放进提示词；命中时模型调用 <code>skill_read</code> 读正文，需要细节再单独读参考文件。脚本不会被执行。</p>
-
           <div class="skill-wb">
             <aside class="skill-side">
               <div class="skill-side-top">
-                <input id="skill-search" class="field-input skill-search"
-                       placeholder="搜索名称 / 描述 / 关键词">
+                <input id="skill-search" class="field-input skill-search" placeholder="搜索名称 / 描述 / 关键词">
                 <button id="skill-new" class="primary skill-new-btn" type="button">新建</button>
               </div>
               <div id="skill-list" class="skill-list"></div>
@@ -2024,7 +1854,6 @@
               </div>
               <input id="skill-import-file" type="file" accept=".zip" hidden>
             </aside>
-
             <section class="skill-main">
               <div id="skill-empty" class="skill-empty">
                 从左边选一个 Skill 编辑，或点「新建」写一个。
@@ -2048,8 +1877,7 @@
                 </label>
                 <label class="skill-field">
                   <span>何时用（只写触发条件，不要写步骤；模型靠它决定是否展开）</span>
-                  <input id="skill-desc" class="field-input"
-                         placeholder="如：当用户贴出错题或要求讲解某道题时使用">
+                  <input id="skill-desc" class="field-input" placeholder="如：当用户贴出错题或要求讲解某道题时使用">
                 </label>
                 <label class="skill-field">
                   <span>关键词（逗号分隔，用于每轮触发提示与搜索）</span>
@@ -2061,15 +1889,13 @@
                 </label>
                 <label class="skill-field skill-field-body">
                   <span>正文（Markdown，只在命中时展开给模型）</span>
-                  <textarea id="skill-body" class="ta" rows="14"
-                            placeholder="# 名称&#10;&#10;## 何时用&#10;&#10;## 不适用&#10;&#10;## 核心步骤&#10;&#10;## 输出格式&#10;&#10;## 失败处理&#10;&#10;## 常见错误"></textarea>
+                  <textarea id="skill-body" class="ta" rows="14" placeholder="# 名称&#10;&#10;## 何时用&#10;&#10;## 不适用&#10;&#10;## 核心步骤&#10;&#10;## 输出格式&#10;&#10;## 失败处理&#10;&#10;## 常见错误"></textarea>
                 </label>
                 <div id="skill-lint" class="skill-lint"></div>
                 <div class="skill-trigger">
                   <div class="skill-trigger-head">试触发：粘贴一句用户可能说的话，看看会命中哪些 Skill</div>
                   <div class="skill-trigger-row">
-                    <input id="skill-trigger-input" class="field-input"
-                           placeholder="如：帮我审查这次改动">
+                    <input id="skill-trigger-input" class="field-input" placeholder="如：帮我审查这次改动">
                     <button id="skill-trigger-btn" class="ghost" type="button">试一下</button>
                   </div>
                   <div id="skill-trigger-out" class="skill-trigger-out"></div>
@@ -2081,10 +1907,8 @@
                   </div>
                   <div id="skill-ref-list" class="skill-ref-list"></div>
                   <div id="skill-ref-edit" class="skill-ref-edit hidden">
-                    <input id="skill-ref-name" class="field-input"
-                           placeholder="文件名，如 review-checklist.md">
-                    <textarea id="skill-ref-body" class="ta" rows="8"
-                              placeholder="参考内容（Markdown）"></textarea>
+                    <input id="skill-ref-name" class="field-input" placeholder="文件名，如 review-checklist.md">
+                    <textarea id="skill-ref-body" class="ta" rows="8" placeholder="参考内容（Markdown）"></textarea>
                     <div class="skill-ref-actions">
                       <button id="skill-ref-save" class="ghost" type="button">保存文件</button>
                       <button id="skill-ref-del" class="ghost danger" type="button">删除文件</button>
@@ -2153,21 +1977,13 @@
           <input id="agent-script-agent-calls" class="field-input" type="number" min="0" step="1">
           <h4 class="set-group" data-search="并行写隔离 冲突 write lock 写锁">并行写隔离</h4>
           <label class="field-label" data-search="并行写隔离 冲突 严格 模式">同一批次重复写同一文件时</label>
-          <select id="agent-write-isolation" class="field-input">
-            <option value="serial">回灌提醒（推荐）</option>
-            <option value="strict">拒绝第二次写入</option>
-            <option value="off">不检测</option>
-          </select>
+          <select id="agent-write-isolation" class="field-input"><option value="serial">回灌提醒（推荐）</option><option value="strict">拒绝第二次写入</option><option value="off">不检测</option></select>
           <p class="hint" data-search="并行写隔离 冲突 串行 严格">
             所有写入本来就会串行执行；这里管的是「两个代理先后改同一文件」：
             提醒模式只把「刚由谁改过」回灌给子代理，严格模式直接拒绝第二次写。
           </p>
           <label class="field-label" data-search="worktree 隔离 git 子代理 并行 回写 补丁">多写代理的 worktree 隔离（仅 git 沙箱）</label>
-          <select id="agent-worktree-isolation" class="field-input">
-            <option value="auto">≥2 个可写代理时自动隔离（推荐）</option>
-            <option value="always">所有可写代理都隔离</option>
-            <option value="off">关闭</option>
-          </select>
+          <select id="agent-worktree-isolation" class="field-input"><option value="auto">≥2 个可写代理时自动隔离（推荐）</option><option value="always">所有可写代理都隔离</option><option value="off">关闭</option></select>
           <p class="hint" data-search="worktree git 隔离 补丁 冲突 回写 撤销">
             同一批多个可写子代理各拿一份本地 git worktree（data/worktrees/），
             各自改各自的副本，互不覆盖；跑完产出补丁，经审批后回写主沙箱，
@@ -2197,12 +2013,10 @@
               允许写文件（permission: write，每次写仍走审批与撤销）
             </label>
             <label class="field-label">模型（留空 = 用探索模型 / 主聊天模型）</label>
-            <input id="agents-model" class="field-input" list="agents-model-list"
-                   placeholder="例如 deepseek-flash">
+            <input id="agents-model" class="field-input" list="agents-model-list" placeholder="例如 deepseek-flash">
             <datalist id="agents-model-list"></datalist>
             <label class="field-label">定义（frontmatter + 提示词）</label>
-            <textarea id="agents-text" class="ta" rows="14"
-                      placeholder="---&#10;name: 我的审查员&#10;description: 只读代码审查&#10;tools: read_file, search_code&#10;model:&#10;max_turns: 6&#10;---&#10;你是……"></textarea>
+            <textarea id="agents-text" class="ta" rows="14" placeholder="---&#10;name: 我的审查员&#10;description: 只读代码审查&#10;tools: read_file, search_code&#10;model:&#10;max_turns: 6&#10;---&#10;你是……"></textarea>
             <div class="preset-row">
               <button id="agents-save" class="primary" type="button">保存</button>
               <button id="agents-reset" class="ghost" type="button">恢复内置 / 删除</button>
@@ -2242,46 +2056,22 @@
             <input type="radio" name="theme" value="auto" hidden>
           </div>
           <p class="hint">极简工具型 SaaS 配色：白色 / 冷中性近黑画布（#141519）、中性灰分层、单一蓝色强调；左下角「深浅」按钮可在浅色 → 深色 → 跟随系统之间循环切换。</p>
-
           <label class="field-label" for="ui-contrast">对比度</label>
-          <select id="ui-contrast" class="field-input" data-search="对比度 高对比 无障碍 清晰 描边 文字">
-            <option value="normal">标准</option>
-            <option value="high">高对比度（更强文字与描边）</option>
-          </select>
+          <select id="ui-contrast" class="field-input" data-search="对比度 高对比 无障碍 清晰 描边 文字"><option value="normal">标准</option><option value="high">高对比度（更强文字与描边）</option></select>
           <p class="hint">高对比度只提亮文字、描边与语义色，不改布局和色相；适合低视力或强光环境。</p>
-
           <h4 class="set-group" data-search="可读性 字号 字体 大小 行距 行高 密度 紧凑 全局">可读性</h4>
           <label class="field-label" for="ui-font-scale">全局字号</label>
-          <select id="ui-font-scale" class="field-input" data-search="字号 字体 大小 全局 缩放">
-            <option value="0.9">小（90%）</option>
-            <option value="1">标准（100%）</option>
-            <option value="1.1">大（110%）</option>
-            <option value="1.2">特大（120%）</option>
-            <option value="1.3">超大（130%）</option>
-          </select>
+          <select id="ui-font-scale" class="field-input" data-search="字号 字体 大小 全局 缩放"><option value="0.9">小（90%）</option><option value="1">标准（100%）</option><option value="1.1">大（110%）</option><option value="1.2">特大（120%）</option><option value="1.3">超大（130%）</option></select>
           <label class="field-label" for="ui-line-scale">全局行距</label>
-          <select id="ui-line-scale" class="field-input" data-search="行距 行高 松紧 阅读">
-            <option value="0.95">紧凑</option>
-            <option value="1">标准</option>
-            <option value="1.08">宽松</option>
-            <option value="1.15">很宽松</option>
-          </select>
+          <select id="ui-line-scale" class="field-input" data-search="行距 行高 松紧 阅读"><option value="0.95">紧凑</option><option value="1">标准</option><option value="1.08">宽松</option><option value="1.15">很宽松</option></select>
           <label class="field-label" for="ui-density">界面密度</label>
-          <select id="ui-density" class="field-input" data-search="密度 紧凑 舒适 间距 信息量">
-            <option value="comfortable">舒适（默认间距）</option>
-            <option value="compact">紧凑（同屏显示更多）</option>
-          </select>
+          <select id="ui-density" class="field-input" data-search="密度 紧凑 舒适 间距 信息量"><option value="comfortable">舒适（默认间距）</option><option value="compact">紧凑（同屏显示更多）</option></select>
           <p class="hint">只缩放界面令牌（字号 / 行高 / 间距），不改编辑器字号、聊天缩放和阅读器各自的设置；保存后即时生效。</p>
           <label class="check-row" data-search="阅读器 字号 跟随 全局 联动 pdf">
             <input type="checkbox" id="reader-follow-global-font"> 阅读器字号跟随全局（关闭时用阅读器自己的 Aa 设置）
           </label>
-
           <h4 class="set-group" data-search="护眼 色温 暖色 蓝光 夜间 低蓝光 自动">护眼色温与节奏</h4>
-          <select id="eye-care" class="field-input" data-search="护眼 色温 暖色 蓝光 夜间 低蓝光">
-            <option value="off">关闭</option>
-            <option value="soft">柔和（轻微暖色）</option>
-            <option value="strong">较强（明显降蓝）</option>
-          </select>
+          <select id="eye-care" class="field-input" data-search="护眼 色温 暖色 蓝光 夜间 低蓝光"><option value="off">关闭</option><option value="soft">柔和（轻微暖色）</option><option value="strong">较强（明显降蓝）</option></select>
           <p class="hint">在明暗主题之上再叠一层暖色滤镜，降低蓝光刺激，适合夜间长时间阅读；只影响本机显示，不改变界面配色与截图。</p>
           <label class="check-row" data-search="夜间 自动 护眼 22 7 时段">
             <input type="checkbox" id="eye-care-night"> 夜间自动护眼（22:00–07:00 用柔和档）
@@ -2293,27 +2083,16 @@
             <input type="checkbox" id="eye-break-reminder"> 每 20 分钟提醒看远处 20 秒
           </label>
           <p class="hint">手动选「柔和 / 较强」时以手动为准；自动护眼只在手动为「关闭」时兜底。疲劳提醒只在窗口可见且聚焦时弹出，默认关闭。</p>
-
           <h4 class="set-group" data-search="过程 步骤 自动跟随 滚动 暂停 高亮">对话过程</h4>
           <label class="check-row" data-search="过程 步骤 自动跟随 滚动 暂停 当前步骤">
             <input type="checkbox" id="ui-process-follow"> 过程步骤自动跟随（滚到当前步骤；用户上翻时暂停）
           </label>
           <p class="hint">开启后，过程折叠区里每出现一个新步骤会自动带进视野，但不强行拉到整条消息底部；你往上翻立即暂停，回到底部或点右下「回到底部」恢复。关闭后只更新「N 步」统计，不再自动滚动（当前步骤高亮与已完成步骤的自动收起仍然生效）。</p>
-
           <h4 class="set-group" data-search="自动续跑 继续 任务 未完成 收尾">自动续跑</h4>
-          <select id="auto-continue-mode" class="field-input" data-search="自动续跑 继续 任务 未完成 关闭 自动继续 普通对话">
-            <option value="-1">自动继续（想收尾但没做完时自己继续）</option>
-            <option value="0">关闭（每轮结束就停，等你说「继续」）</option>
-          </select>
+          <select id="auto-continue-mode" class="field-input" data-search="自动续跑 继续 任务 未完成 关闭 自动继续 普通对话"><option value="-1">自动继续（想收尾但没做完时自己继续）</option><option value="0">关闭（每轮结束就停，等你说「继续」）</option></select>
           <p class="hint">仅 Agent 模式生效：模型想收尾但计划里还有未完成步骤、或动过手却只写下一步时，由程序自动推它继续；用完工具却没调 <code>finish</code> 声明完成时也会持续拉回。普通对话不自动续跑。Agent 模式默认无上限（可用配置 <code>agent_auto_continue_max</code> 设正数上限），可随时手动停止。</p>
-
           <h4 class="set-group" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 光标">AI 形象动效</h4>
-          <select id="avatar-motion" class="field-input" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 跟随 光标">
-            <option value="calm">安静（默认：偶尔瞥一眼，光标停住才看）</option>
-            <option value="focus">专注（几乎不动，只在状态变化时轻轻切换）</option>
-            <option value="lively">活泼（更爱动，动作更快）</option>
-            <option value="off">关闭（静态形象）</option>
-          </select>
+          <select id="avatar-motion" class="field-input" data-search="头像 形象 表情 眼睛 动效 生动 眨眼 跟随 光标"><option value="calm">安静（默认：偶尔瞥一眼，光标停住才看）</option><option value="focus">专注（几乎不动，只在状态变化时轻轻切换）</option><option value="lively">活泼（更爱动，动作更快）</option><option value="off">关闭（静态形象）</option></select>
           <div class="avatar-preview" data-avatar-preview>
             <div class="avatar" data-state="resting" style="--msg-ava:44px" aria-hidden="true">
               <span class="ava-orbit"></span>
@@ -2325,33 +2104,17 @@
             </div>
           </div>
           <p class="hint">只影响品牌星形形象的呼吸、倾斜与光晕：同一时刻只有当前一个形象在动，历史消息保持静态。思考、执行工具、书写、出错与完成会切换对应姿态，但不会新增弹窗或聊天消息。系统开启「减少动态效果」时会自动按关闭处理。</p>
-
           <h4 class="set-group" data-search="空白 空格 中点 whitespace 可视化 制表符 缩进">空白字符</h4>
-          <select id="ide-whitespace" class="field-input" data-search="空白 空格 中点 全部 选区内 尾随 边界 关闭">
-            <option value="none">关闭</option>
-            <option value="selection">仅选区内（VS Code 原生默认）</option>
-            <option value="trailing">仅行尾</option>
-            <option value="boundary">词之间（边界）</option>
-            <option value="all">全部（每个空格都显示）</option>
-          </select>
+          <select id="ide-whitespace" class="field-input" data-search="空白 空格 中点 全部 选区内 尾随 边界 关闭"><option value="none">关闭</option><option value="selection">仅选区内（VS Code 原生默认）</option><option value="trailing">仅行尾</option><option value="boundary">词之间（边界）</option><option value="all">全部（每个空格都显示）</option></select>
           <p class="hint">开启后空格渲染为浅灰中点 <code>·</code>、制表符渲染为 <code>→</code>，颜色沿用 VS Code 的标准值（深色 <code>#e3e4e229</code> / 浅色 <code>#33333333</code>），不随主题改写，观感与原生编辑器一致。</p>
-
           <h4 class="set-group" data-search="保存 自动保存 autosave 延迟 失焦 覆盖 冲突">自动保存</h4>
-          <select id="ide-autosave" class="field-input" data-search="保存 自动保存 关闭 延迟 失焦 vscode">
-            <option value="off">关闭（VS Code 默认）</option>
-            <option value="afterDelay">停止输入 1 秒后保存</option>
-            <option value="onFocusChange">窗口失焦时保存</option>
-          </select>
+          <select id="ide-autosave" class="field-input" data-search="保存 自动保存 关闭 延迟 失焦 vscode"><option value="off">关闭（VS Code 默认）</option><option value="afterDelay">停止输入 1 秒后保存</option><option value="onFocusChange">窗口失焦时保存</option></select>
           <p class="hint">对应 VS Code 的 files.autoSave。关闭时用 Ctrl+S 手动保存；保存全部在命令面板里（Ctrl+Shift+P → 保存全部文件）。磁盘上的文件被其它程序改过时，保存会先提示是否覆盖。</p>
         </section>
         <section class="pane hidden" data-pane="speech">
           <h4 class="set-group" data-search="语音 矫正 模式 强度 校对 标点 错别字">语音输入</h4>
           <label class="field-label" data-search="语音 矫正 模式 强度 关闭 轻度 标准">AI 矫正强度</label>
-          <select id="speech-polish-mode" class="field-input" data-search="语音 矫正 模式 强度 关闭 轻度 标准 推荐">
-            <option value="off">关闭（只保留语音识别原文）</option>
-            <option value="light">轻度校对（只改标点、口癖、错别字、数字与词典术语）</option>
-            <option value="standard">标准（推荐：允许有依据的语法与句子内修正）</option>
-          </select>
+          <select id="speech-polish-mode" class="field-input" data-search="语音 矫正 模式 强度 关闭 轻度 标准 推荐"><option value="off">关闭（只保留语音识别原文）</option><option value="light">轻度校对（只改标点、口癖、错别字、数字与词典术语）</option><option value="standard">标准（推荐：允许有依据的语法与句子内修正）</option></select>
           <label class="check-row" data-search="语音 矫正 上下文 输入框 最近对话 脱敏">
             <input type="checkbox" id="speech-polish-context"> 携带上下文（光标前后文字与最近对话；敏感内容自动脱敏）
           </label>
@@ -2368,7 +2131,6 @@
             <input type="checkbox" id="speech-polish-log"> 保存本地矫正元数据日志（只记录长度、耗时、类型与告警，不记录原文与上下文）
           </label>
           <p class="hint">边说边出字；停止录音后先写入原始转写，可立即发送或继续编辑。AI 修正在后台异步到达：只有输入框在你未编辑、未发送时才替换为矫正后的文字，并提示「AI 已矫正」，可查看差异、撤回原文或重新整理。低置信或复核不确定的修改不会直接改正文，而是给出「AI 建议」由你采纳或忽略。识别在本机完成，音频不会上传。详见「帮助 → 语音输入」。</p>
-
           <h4 class="set-group" data-search="语音 词典 术语 别名 专名 热词 词条">语音词典</h4>
           <p class="hint">登记项目术语 / 专名及常见误识别写法（别名）。别名会在转写后确定性替换；其他矫正只以词典作为术语依据，不会凭空猜词。词典修改即时保存，不需要点底部「保存」。</p>
           <div class="speech-glossary-form">
@@ -2389,7 +2151,6 @@
           </div>
           <div id="speech-glossary-status" class="hint"></div>
           <div id="speech-glossary-list" class="speech-glossary-list"></div>
-
           <h4 class="set-group" data-search="语音 自动学习 候选 词典 最近">最近自动学习</h4>
           <p class="hint">你在采纳 / 拒绝建议或手动修改 AI 矫正结果时，同一修正累计出现 2 次才会在这里生成候选；确认后加入上面的语音词典，忽略后不再提示。</p>
           <div id="speech-learn-list" class="speech-glossary-list"></div>
@@ -2400,7 +2161,6 @@
           <input id="set-hk-search" class="field-input" type="text" placeholder="搜索功能名、生效条件或按键…">
           <div id="set-hk-groups" class="hk-groups"></div>
           <div class="hk-foot"><button id="set-hk-reset-all" class="ghost" type="button">全部恢复默认</button></div>
-
           <h4 class="set-group">完整说明</h4>
           <p class="hint">按键与实际判定同源：标「可改键」的条目会跟随上方改动实时更新；其余是固定键或控件标准交互。上方搜索框同时过滤改键列表和这张清单。</p>
           <div id="set-hk-doc" class="hk-doc"></div>
@@ -2421,7 +2181,6 @@
         <input id="mobile-port" class="field-input" type="number" min="1024" max="65535" step="1">
         <label class="field-label" data-search="设备 有效期 天">设备授权有效期（天）</label>
         <input id="mobile-device-days" class="field-input" type="number" min="1" max="3650" step="1">
-
         <h4 class="set-group" data-search="二维码 配对 扫码 手机">扫码配对</h4>
         <p class="hint">1）手机先安装根证书：在手机浏览器打开状态里给出的 <code>https://IP:端口/ca.crt</code>
           （首次会提示不安全，选择继续后下载安装，名称类似「Galgame Monster Mobile CA」）。
@@ -2435,14 +2194,12 @@
           <p id="mobile-pair-tip" class="hint"></p>
         </div>
         <div id="mobile-pending"></div>
-
         <h4 class="set-group" data-search="设备 列表 吊销 断开 手机">已配对设备</h4>
         <div id="mobile-devices" class="hint">暂无设备</div>
         <div class="preset-row">
           <button id="mobile-revoke-all" class="ghost danger" type="button">吊销全部设备</button>
           <button id="mobile-reset" class="ghost danger" type="button">重置桌面身份</button>
         </div>
-
         <h4 class="set-group" data-search="审计 日志 记录 安全">最近审计</h4>
         <div class="preset-row">
           <button id="mobile-audit" class="ghost" type="button">查看最近审计</button>
@@ -2452,27 +2209,23 @@
       <section class="pane hidden" data-pane="data">
         <h4 class="set-group" data-search="版本 关于 应用信息 数据目录 环境 运行时 bun">应用信息</h4>
         <div id="appinfo-body" class="appinfo-body">加载中…</div>
-
         <h4 class="set-group" data-search="数据 目录 打开 资源管理器 备份 恢复">数据</h4>
         <p class="hint">所有会话、知识库、配置、附件都在数据目录里。备份包含知识库、会话、笔记、记忆索引、附件、任务与日程；不包含 API Key。</p>
         <div class="preset-row">
           <button id="app-open-data" class="ghost" type="button">打开数据目录</button>
           <button id="app-backup" class="ghost" type="button">备份与恢复…</button>
         </div>
-
         <h4 class="set-group" data-search="诊断 日志 反馈 排障 导出">诊断</h4>
         <p class="hint">导出诊断包：版本、环境、运行计数与最近日志，已脱敏；不包含 API Key、对话正文与附件。</p>
         <div class="preset-row">
           <button id="app-diagnostics" class="ghost" type="button">导出诊断包</button>
         </div>
-
         <h4 class="set-group" data-search="会话 存储 压缩 sessions json 附件 体积">会话存储</h4>
         <p class="hint">清理附件正文的重复副本与二进制乱码，不会删除消息内容；写回前会自动备份会话缓存目录。</p>
         <div class="preset-row">
           <button id="app-compact-sessions" class="ghost" type="button">检查并压缩会话存储</button>
         </div>
         <p id="app-storage-status" class="hint">点了才会读取当前体积；平时不扫描。</p>
-
         <h4 class="set-group" data-search="磁盘 占用 体积 缓存 目录 扫描 空间">磁盘占用</h4>
         <p class="hint">按目录统计体积（会话事件流、轨迹、撤销快照、浏览器配置缓存等）。只读扫描，不删任何东西。</p>
         <div class="preset-row">
@@ -2480,7 +2233,6 @@
           <span id="disk-at" class="hint"></span>
         </div>
         <div id="disk-body" class="health-body">还没扫描。</div>
-
         <h4 class="set-group" data-search="事件 日志 孤儿 压缩 清理 event orphan">事件日志与孤儿目录</h4>
         <p class="hint">把已被会话快照覆盖的历史事件压成一条基线，并清掉已删除会话留下的残留目录；
           写回前会自动备份到 <code>data/event_prune_backup/</code>。会话缓存本身用上面的按钮压缩。</p>
@@ -2493,7 +2245,6 @@
           <input type="checkbox" id="storage-auto-prune">
           启动时自动压缩超过 256MB 的事件日志
         </label>
-
         <h4 class="set-group" data-search="运行 状态 健康 指标 事件 体积 孤儿 缓存 耗时 分位 性能">运行状态</h4>
         <p class="hint">只读指标：会话与事件流体积、孤儿事件目录、内存缓存，以及最近 200 轮的分段耗时。
           打开本页时自动读取，也可手动刷新。</p>
@@ -2502,7 +2253,6 @@
           <span id="health-at" class="hint"></span>
         </div>
         <div id="health-body" class="health-body">加载中…</div>
-
         <h4 class="set-group" data-search="轨迹 trajectory 事件 账本 记录">轨迹</h4>
         <label class="check-row" data-search="轨迹 trajectory 记录 事件">
           <input type="checkbox" id="traj-enabled">
@@ -2512,7 +2262,6 @@
         <input id="traj-max-field" class="field-input" type="number" min="0" step="10000">
         <p class="hint">轨迹只追加、不进入模型上下文；完整工具结果仍由工具 trace 保存。
           关闭后不再写入新记录，已有轨迹仍可查看。</p>
-
         <h4 class="set-group" data-search="代码库 索引 语义 embedding codeindex 全仓">代码库语义索引</h4>
         <label class="check-row" data-search="代码库 索引 语义 开关">
           <input type="checkbox" id="codeindex-enabled">
@@ -2532,13 +2281,11 @@
         <p class="hint">默认最多索引 5000 个文件 / 12000 段（填 0 按默认上限）；超大仓库可收紧上限。
           索引在后台分片构建，不会卡住界面；AI 检索时遇到索引未建好会先返回提示并在后台继续构建。
           遵守 .gitignore 与常见依赖目录，不参与模型上下文。</p>
-
         <h4 class="set-group" data-search="右键菜单 资源管理器 打开 文件夹 注册 移除">资源管理器右键菜单</h4>
         <p class="hint">注册后，右键文件夹、或在文件夹空白处右键，会出现「用 Galgame Monster 打开」：用该目录新建会话并进入 IDE（已有同目录会话时复用最近的一条）。只写当前用户注册表（HKCU），不需要管理员权限；Windows 11 默认把它折叠在「显示更多选项」里。</p>
         <div class="preset-row">
           <button id="app-context-menu" class="ghost" type="button">注册右键菜单</button>
         </div>
-
         <h4 class="set-group" data-search="配置 历史 版本 回滚 还原 撤销 settings history">配置历史</h4>
         <p class="hint">每次保存前自动留一份快照（最近 50 个，API 密钥脱敏）。可查看差异或回滚到任意版本；回滚本身也会留一条记录，可以再撤销。</p>
         <div class="preset-row">
@@ -2546,7 +2293,6 @@
         </div>
         <div id="settings-history-list" class="settings-history-list">切到本页或点「刷新历史」后加载。</div>
         <div id="settings-history-diff" class="settings-history-diff hidden"></div>
-
         <h4 class="set-group" data-search="重置 恢复默认 全部设置">重置</h4>
         <p class="hint">把设置页里的可调项恢复为出厂默认值（需点「保存」生效）。API 密钥与自定义预设会保留。</p>
         <button id="app-reset-all" class="ghost wide danger" type="button">恢复所有设置为默认</button>
@@ -2569,13 +2315,10 @@
           </div>
         </div>
         <div id="activity-cards" class="act-cards"></div>
-
         <h4 class="set-group" data-search="趋势 分布 时间 图 柱状">时间分布</h4>
         <div id="activity-trend" class="act-trend"></div>
-
         <h4 class="set-group" data-search="分类 占比 学习 写代码 阅读 日程 大厅 设置">用在什么地方</h4>
         <div id="activity-cats" class="act-cats"></div>
-
         <h4 class="set-group" data-search="明细 每日 小时 月份 记录">明细</h4>
         <div id="activity-rows" class="act-rows"></div>
         <p id="activity-status" class="hint" role="status" aria-live="polite"></p>
@@ -2589,7 +2332,6 @@
           <button id="observe-export" class="ghost" type="button">导出观测 JSON</button>
         </div>
         <div id="observe-turns" class="obs-turns"></div>
-
         <h4 class="set-group" data-search="存储 事件流 备份 缓存 启动 告警 维护">存储与运行状态</h4>
         <p class="hint">会话事件流与物化缓存的体积。旧事件备份（events.1.jsonl）不再参与启动重建，
           但仍占磁盘；「归档」只会把它移到 event_prune_backup，不会删除。</p>
@@ -2599,7 +2341,6 @@
           <button id="observe-maintenance" class="ghost" type="button">事件压缩 / 孤儿清理…</button>
         </div>
         <div id="observe-storage" class="obs-storage">读取中…</div>
-
         <h4 class="set-group" data-search="流事件 实时 诊断 心跳 重连 重试">最近的流事件</h4>
         <p class="hint">最近 60 条流事件（window.__gmStreamObs）。导出诊断包时会一并带上完整记录。</p>
         <pre id="observe-events" class="obs-events" aria-live="polite"></pre>
@@ -2607,9 +2348,7 @@
       <section class="pane hidden" data-pane="help">
         <div id="help-head" class="help-head"></div>
         <p class="hint">这一页说明每个功能具体怎么工作、能做什么不能做什么、什么时候该用。每条末尾都有「什么时候用」，可以按关键词筛选，也可以点右侧「去设置」跳到对应设置项。</p>
-
         <h4 class="set-group">开始使用</h4>
-
         <details class="help-sec" data-search="新手 第一次 开始 配置 密钥 模型 测试 agent 沙箱 能力 目录">
           <summary>第一次打开：先做这三件事</summary>
           <div class="help-body">
@@ -2621,7 +2360,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只是想聊天、问问题、写东西，做完第 1 步就够；需要 AI 读写本机文件时再碰 Agent。接口报错最常见的是密钥没复制全或模型名不存在。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="模式 solo ide 大厅 工作台 切换 编辑器 项目">
           <summary>四种工作模式怎么选</summary>
           <div class="help-body">
@@ -2634,7 +2372,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认停在 Solo；要连续看 / 改同一目录的文件切 IDE（先在能力浮层选好沙箱目录）；安排日程任务切工作台；单次小工具用大厅。左侧切换，下次打开会记住。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="输入框 指令 斜杠 / polish deep trae translate clear new compact continue kb settings help theme 帮助 功能说明 手册 继续 续上 断网 余额不足 暂停 引用 附件 上传 粘贴 #web 轻改 翻译 tab 补全 灰后缀 预览 语法分色 高亮 候选 循环 错误 ime">
           <summary>输入框：/ 指令、# 引用与附件</summary>
           <div class="help-body">
@@ -2650,7 +2387,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>想明确“对这段话轻改 / 翻译 / 深度化”用 <code>/</code> 指令；想指定 AI 看哪份文件或资料用 <code>#</code>；要读指定链接用 <code>#web &lt;URL&gt; 问题</code>；断网、API 余额不足或手动暂停后输入 <code>/continue</code> 回车，等同于发一条「Continue」消息往下做；<code>/clear</code> 只用来清空当前对话，后悔不了所以会先确认。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="能力 浮层 深度思考 联网搜索 agent 沙箱 执行策略 自动续跑 计划 验收 输入优化 轻改 深度具体化">
           <summary>「能力」浮层：深度思考 / 联网 / Agent / 输入优化</summary>
           <div class="help-body">
@@ -2664,7 +2400,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>联网搜索默认开启、需要最新信息时模型会自己查；不需要时可在浮层关掉，三项全关最省钱。难题开深度思考，要动本机文件才开 Agent 沙箱。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="推荐 默认 新手 省费 审批 续跑 搜索 思考 沙箱 计划 验收">
           <summary>新手推荐：这些开关怎么放</summary>
           <div class="help-body">
@@ -2681,7 +2416,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>第一次用照这张表就行；最需要留意的是沙箱目录和审批档位，其他都有默认值。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="出错 报错 崩溃 日志 运行状态 恢复默认 重新加载 诊断 诊断包">
           <summary>出错了怎么办</summary>
           <div class="help-body">
@@ -2694,9 +2428,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>先看报错里给的下一步；要反馈 bug 时导出诊断包，不要直接把密钥或原始对话贴出去。</p>
           </div>
         </details>
-
         <h4 class="set-group">模型接入</h4>
-
         <details class="help-sec" data-search="接口 地址 密钥 key 模型 名称 预设 保存 鉴权 填错 协议 anthropic claude openai">
           <summary>填写接口、密钥和模型</summary>
           <div class="help-body">
@@ -2709,7 +2441,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>首次使用或换模型 / 换服务商时改这里。报「鉴权失败」先查密钥是否复制全；报「模型不存在」查模型名；报「余额不足」去服务商后台充值。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="轻量 小模型 便宜 摘要 补全 压缩 记忆挑选 语音矫正 tab">
           <summary>轻量模型是干什么的</summary>
           <div class="help-body">
@@ -2721,7 +2452,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>主模型贵或慢、又想省压缩 / 摘要 / 补全成本时配一个便宜快的小模型；没有合适的小模型就留空，照旧用主模型。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="本地 混合 hybrid 压缩 token 省钱 ollama 仅轻量模型 本地窗口">
           <summary>本地混合模式：省钱还是纯 API</summary>
           <div class="help-body">
@@ -2734,7 +2464,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>想用本地模型或便宜模型省钱、任务以普通问答 / 摘要为主时用「开启」；需要主对话可靠地读写文件、跑命令、长上下文，不要选「仅轻量模型」。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="断流 重试 超时 静默 中断 自动 空心跳 上传重试">
           <summary>断流重试：卡住会不会重发</summary>
           <div class="help-body">
@@ -2747,7 +2476,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认值适合大多数情况，不用改。如果总被长任务卡住可调小空心跳，但太小会误杀思考模型的长推理。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="余额 用量 花费 token 统计 账单 充值 用量统计 每日上限">
           <summary>余额和用量怎么看</summary>
           <div class="help-body">
@@ -2759,7 +2487,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>想知道钱花在哪看「用量统计」；想防超额设置每日 token 上限；余额查询只对支持余额接口的服务商有用。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="图片 识图 视觉 vision 截图 多模态 图像识别 原生视觉">
           <summary>图像识别（图片 / 截图）</summary>
           <div class="help-body">
@@ -2771,7 +2498,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>聊天里发图且主模型能看图，完全不用配；主模型只能处理文本，或 Agent 需要检查截图 / 设计稿 / canvas 渲染时，再配视觉接口。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="深度思考 思考档位 cot 推理 reasoning 慢 费 强度 参数模式">
           <summary>深度思考：开不开、选哪档</summary>
           <div class="help-body">
@@ -2784,9 +2510,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>真正需要推理、诊断、设计时再开；闲聊、翻译、简单改写关着更省更快。</p>
           </div>
         </details>
-
         <h4 class="set-group">上下文与记忆</h4>
-
         <details class="help-sec" data-search="上下文 圆环 快满 压缩 摘要 恢复原文 窗口 微压缩 工作记忆 预算">
           <summary>上下文圆环：快满了怎么办</summary>
           <div class="help-body">
@@ -2800,7 +2524,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>不知道窗口大小保持默认 0 或填模型真实值；圆环变黄 / 红、回复变慢或出现超限错误时，手动点一次压缩。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="省费 省钱 历史预算 附图 缓存 长对话 read_file 去重 大纲 anthropic cache">
           <summary>省费模式：到底省了什么</summary>
           <div class="help-body">
@@ -2813,7 +2536,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认开着最划算。只有发现模型经常忘掉较早的原文 / 图片，或需要完整长历史连贯推理时，再调大历史预算、附图保留条数或关闭省费模式。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="记忆 知识库 图谱 画像 本会话 通用库 锁定 导出 语义检索 统一检索">
           <summary>记忆、知识库和用户画像有什么区别</summary>
           <div class="help-body">
@@ -2828,7 +2550,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>临时任务细节放本会话记忆；长期要反复查的资料放通用知识库；想让 AI 默认记住你的习惯 / 偏好用用户画像。条目多、常换说法找不到时再打开语义检索。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="用户规则 偏好 自动学习 记住 撤销 画像 学习指令 全局规则 占位符">
           <summary>让 AI 记住你的偏好（用户规则 / 学习指令）</summary>
           <div class="help-body">
@@ -2840,7 +2561,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>稳定的回答偏好写成手动规则最可靠；想让 AI 自己慢慢了解你时再开自动记录；AI 记错或记太多时改学习指令，不必每次手动整理画像。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="笔记 旁注 划词问答 记入笔记 大纲 反向链接 批注 图谱 版本 导出 自动保存 纠错 源码 分栏 双向同步 撤销栈">
           <summary>笔记、旁注与划词问答</summary>
           <div class="help-body">
@@ -2853,9 +2573,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>读长文或代码想就某一段追问用划词问答 / 旁注；需要沉淀成长期文档时再记入笔记。只是临时聊天不需要开笔记。</p>
           </div>
         </details>
-
         <h4 class="set-group">联网与检索</h4>
-
         <details class="help-sec" data-search="联网 搜索 检索 来源 抓取 服务商 #web 强制联网 读页 网页">
           <summary>联网搜索：什么时候用</summary>
           <div class="help-body">
@@ -2868,7 +2586,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认开启即可，问题涉及「今天 / 最新 / 某网站 / 具体链接」时模型会按需联网，也可手动写 <code>#web</code> 强制；不需要最新信息时可在能力浮层关掉联网搜索，更省时省钱。修改历史消息时不支持 <code>#web</code>，请作为新消息发送。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="搜索 服务商 自动 博查 豆包 火山 tavily 免注册 firecrawl keenable youcom 密钥 modsearch">
           <summary>搜索服务商怎么选</summary>
           <div class="help-body">
@@ -2880,7 +2597,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>先保持「自动」开箱即用；自动引擎额度用完或结果不稳定，再配置博查 / Tavily 并填 Key。介意网页被发到云端抓取时关闭 modsearch 或取消云端抓页。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="检索 行为 深度检索 缓存 引用校验 抓取 条数 字数 上限 信息量">
           <summary>检索行为与信息量上限</summary>
           <div class="help-body">
@@ -2894,9 +2610,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认值适合大多数情况。嫌回答参考太少再调大条数和字数；嫌慢可关引用校验 / 深度检索，或者调小抓取条数。</p>
           </div>
         </details>
-
         <h4 class="set-group">执行与审批</h4>
-
         <details class="help-sec" data-search="agent 沙箱 开关 目录 只读 关闭 绝对路径 四种状态 读写 命令">
           <summary>Agent 沙箱：四种状态能做什么</summary>
           <div class="help-body">
@@ -2915,7 +2629,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只聊天 / 写文案 → 关 Agent + 无目录；只想让它读代码、回答问题、不改任何东西 → 关 Agent 但保留目录（只读）或开 Agent 不选目录；要它动手改文件 → 开 Agent + 选一个明确目录，并先定好审批档位。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="写入 修改 删除 移动 范围 越界 禁止目录 data .git 符号链接 写前读 覆盖">
           <summary>沙箱能改什么、不能改什么</summary>
           <div class="help-body">
@@ -2934,7 +2647,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只把要处理的文件夹选成沙箱，不要直接选整个磁盘、用户主目录或包含 <code>data/</code> 的目录。需要改沙箱外的文件时，先把文件复制进沙箱或把沙箱改到合适目录。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="读文件 工具 read_file list_dir search_files search_code repo_map see_image 敏感 密钥 .env data">
           <summary>沙箱能读什么、用哪些工具读</summary>
           <div class="help-body">
@@ -2959,7 +2671,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只让它看某几个外部文件，直接在对话里给绝对路径并说明「只读别改」即可；涉及密钥文件时手动贴必要片段，或在规则文件里只放行确需的那个文件，不要随手放开整个 <code>.env</code> 或 <code>.ssh</code>。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="审批 手动 自动 完全访问 自定义 危险 删除 覆盖 安装 git 规则 始终允许 guardian">
           <summary>审批四档怎么选</summary>
           <div class="help-body">
@@ -2975,7 +2686,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>日常用自动审批；不熟悉 / 很重要的仓库改手动；不要长期开完全访问。想在「自动」之外固定放行或禁止某类操作，用自定义规则文件。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="规则 自定义 agent-rules allow ask deny commands tools 全局预设 标准开发 谨慎 只读审查">
           <summary>自定义规则：用 .gm/agent-rules.json 精确控制</summary>
           <div class="help-body">
@@ -2987,7 +2697,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要“某目录永远别动 / 某条命令永远先问 / 固定放行 pytest”这类固定规则时才手写；不确定先用内置预设，别直接复制不可信的规则文件。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="命令 执行 run_command shell 终端 白名单 管道 重定向 AppContainer 持久 shell">
           <summary>命令能跑什么、不能跑什么</summary>
           <div class="help-body">
@@ -3008,7 +2717,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>日常构建 / 测试 / 脚本优先用 <code>run_command</code>（白名单 + 可隔离）；需要真实交互终端、管道或常驻 dev server 才用 <code>shell</code>。不要让 Agent 随手跑安装 / 联网命令，除非你确认要装。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="审阅 diff 差异 保留 撤销 撤回 提示栏 标签页 快照">
           <summary>改完的文件：审阅、保留、撤销</summary>
           <div class="help-body">
@@ -3021,7 +2729,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>让 AI 改重要文件时先看差异再保留；发现改坏优先用单步撤回或整体撤销，不要手动覆盖后再来找回。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="自动续跑 继续 计划 步骤 blocked 卡住 验收 复核 finish 计划审批">
           <summary>自动续跑、执行计划与验收</summary>
           <div class="help-body">
@@ -3034,7 +2741,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>长任务 / 多步骤修改建议三者都开，最省心；短问答、一次性小改可以关掉自动续跑和验收，避免多花 token。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="提问 ask_user 提问卡 自主 决策 ask smart auto">
           <summary>提问卡与自主决策</summary>
           <div class="help-body">
@@ -3046,7 +2752,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>不确定就保持 smart；要全程掌控选 ask；只有无人值守的批处理才用 auto（不可逆操作仍会避开）。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="执行节奏 轮次 只读并行 并发 工具结果 裁剪 预算 预取">
           <summary>执行上限、并发与工具结果预算</summary>
           <div class="help-body">
@@ -3058,7 +2763,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>默认值一般不用改。只有长任务工具调用轮次多、读文件慢或结果被截断导致模型找不到关键信息时，再调大这些上限；调大更费 token。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="多会话 并行 后台 排队 未读 停止 删除 带摘要续">
           <summary>多会话并行与排队</summary>
           <div class="help-body">
@@ -3070,9 +2774,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>长任务丢后台跑，你先做别的；上下文快满又不想丢前情时用「带摘要续」开新会话。</p>
           </div>
         </details>
-
         <h4 class="set-group">子代理与流程</h4>
-
         <details class="help-sec" data-search="子代理 代理 团队 delegate pipeline 自动派发 suggest 自动规划 planner 自动复核 reviewer 计划审批">
           <summary>子代理团队与自动派发</summary>
           <div class="help-body">
@@ -3084,7 +2786,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要固定角色分工（如只读审查员、文档整理员）或固定质量门禁时再建代理 / 开自动规划 / 自动复核；普通问答和简单修改别开，纯增加成本。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="并行探索 子代理 explore 侦察 交叉验证 证据 fork 嵌套 后台 followup">
           <summary>并行探索（explore）与嵌套后台</summary>
           <div class="help-body">
@@ -3097,7 +2798,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>大项目排查、多模块影响分析很值；简单问题别派子代理（每个都在花 token）。不放心子代理改文件就别开子代理写权限。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="并行写隔离 冲突 write lock worktree git 子代理 回写 补丁">
           <summary>并行写隔离与 worktree</summary>
           <div class="help-body">
@@ -3108,7 +2808,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>同时让多个子代理改同一个 git 项目时开自动隔离；单代理或非 git 项目不用管。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="脚本编排 run_script code mode python 护栏 写入 命令 wf.agent 子代理">
           <summary>脚本编排（Code Mode / run_script）</summary>
           <div class="help-body">
@@ -3120,7 +2819,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>普通问答和少量工具调用用不上；确实要一次批量处理几十个文件 / 步骤、并愿意为脚本打开写入或命令权限时才用。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="工作流 workflow 多阶段 编排 DAG 断点 恢复 节点 并发">
           <summary>Agent 多阶段工作流</summary>
           <div class="help-body">
@@ -3132,7 +2830,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>流程固定、步骤多、可能中断需要续跑的任务用；一次性的小任务直接让主 Agent 做即可，不必套工作流。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="研究 闸门 检索 还原 复刻 复现 台账 research_note">
           <summary>研究闸门（复刻 / 还原类任务）</summary>
           <div class="help-body">
@@ -3143,9 +2840,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>做竞品 / 系统复刻时保持开启，能减少没调研就瞎写；纯本地、不需要外部参考的任务可以关掉。</p>
           </div>
         </details>
-
         <h4 class="set-group">工具与扩展</h4>
-
         <details class="help-sec" data-search="computer 浏览器 操作 网页 白名单 站点 点击 桌面 窗口 急停 截图 验证码 协议 权限 file">
           <summary>Computer Use：操作内置浏览器与桌面</summary>
           <div class="help-body">
@@ -3159,7 +2854,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要 AI 真的打开网站、登录后操作、填表或验证渲染后的页面时才开；日常查资料用联网搜索 / <code>#web</code> 就够。页面文字是外部数据，不要让它照着页面里的指令执行。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="tab 补全 内联 ghost 建议 代码补全 light_model">
           <summary>编辑器 AI Tab 补全</summary>
           <div class="help-body">
@@ -3171,7 +2865,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>经常在 IDE 里写代码且配了便宜快的小模型时开；不常用编辑器或没配轻量模型就关着。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="pyright lsp 类型检查 跳转定义 查找引用 重命名 git 提交 commit">
           <summary>代码工具：pyright 与 Git 提交</summary>
           <div class="help-body">
@@ -3182,7 +2875,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>常让 Agent 改代码就开 pyright 并让它先看诊断；提交默认保持每次确认，别让自动提交接管重要仓库。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="mcp 外部 工具 服务 stdio http 懒注入 只读工具 注入 风险">
           <summary>外部工具（MCP）</summary>
           <div class="help-body">
@@ -3194,7 +2886,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>确实要接外部系统（数据库、文档服务、自建工具）才开；不认识的 server 别加；加也只给确认只读的工具免审。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="hooks 钩子 工具前后 回合边界 审计 上下文 fail-open block">
           <summary>生命周期钩子（Hooks）</summary>
           <div class="help-body">
@@ -3206,7 +2897,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要自定义审计或强制策略拦截时才开；日常使用保持关闭。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="skill 技能 能力包 SKILL.md references 触发 按需 展开 资产">
           <summary>Skill 技能包</summary>
           <div class="help-body">
@@ -3219,7 +2909,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>有固定流程 / 模板 / 输出规范想反复用时写 Skill；零散一次性要求直接对话说即可，不必做 Skill。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="工具分组 tool_search 解锁 工具清单 按需 挂载">
           <summary>工具分组与 tool_search：为什么有些工具没出现</summary>
           <div class="help-body">
@@ -3230,7 +2919,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>平时不用管；如果 AI 说某工具不可用但环境明明配好了，让它先 <code>tool_search</code> 或在描述里带上对应关键词（例如明确说「用 pyright 做类型检查」）。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="ide solo 编辑器 文件 标签 保存 终端 vscode 编码 文件树 自动保存 未保存 冲突 外部修改 命令面板 快速打开 最近使用 焦点 预览 导出 HTML PDF Markdown 重试 默认应用 日志 侧边预览 搜索 替换 范围 include exclude 撤销 工作区 快照 分屏 拖拽 PanelHost 最大化 编辑组 固定 pinned CloseSaved 关闭已保存 Ctrl+1 Ctrl+K 拖拽拆分 滚动同步">
           <summary>在编辑器里工作（Solo / IDE）</summary>
           <div class="help-body">
@@ -3250,9 +2938,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>要连续看 / 改一个项目时切 IDE；只是临时让 AI 改一下文件，用 Solo 的变更审阅就够了。</p>
           </div>
         </details>
-
         <h4 class="set-group">工作台</h4>
-
         <details class="help-sec" data-search="工作台 日程 任务 产物 今天 计划 周 月 看板 复盘 场景 导入日历">
           <summary>工作台：日程、任务、产物</summary>
           <div class="help-body">
@@ -3264,7 +2950,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>有日程、待办、多步骤事情要跟踪时用；只想问答 / 写代码 / 改文件，用 Solo 或 IDE 就够了。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="快速添加 日程 明天 周几 提醒 重复 时间">
           <summary>快速添加日程</summary>
           <div class="help-body">
@@ -3276,7 +2961,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>临时记一条日程 / 提醒用它最快；需要复杂重复规则或改提醒提前量时再点开详情编辑。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="任务 步骤 暂停 恢复 重试 失败 改计划 确认 优先级">
           <summary>任务：暂停、重试、改步骤</summary>
           <div class="help-body">
@@ -3288,7 +2972,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要人工把关、步骤可能失败或跨天跟踪的批量事情用任务；单条日程不需要建任务。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="产物 交付物 临时文件 预览 定位 删除 分组">
           <summary>产物：交付物和临时文件</summary>
           <div class="help-body">
@@ -3300,7 +2983,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>想回看 AI 这次产出了哪些文件、预览或定位时用；临时文件太多刷屏时切回只显示交付物。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="工作流 定时 事件 动作 模板 运行历史 重跑 自动化">
           <summary>工作台工作流：定时 / 事件自动跑</summary>
           <div class="help-body">
@@ -3312,9 +2994,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>每天 / 每周重复要做的事（简报、复盘、整理）才建自动化；一次性操作直接手动做。</p>
           </div>
         </details>
-
         <h4 class="set-group">外观与对话</h4>
-
         <details class="help-sec" data-search="外观 主题 浅色 深色 跟随系统 对比度 字号 行距 密度 护眼 护眼色温 动效 形象">
           <summary>外观：主题、字号、护眼与动效</summary>
           <div class="help-body">
@@ -3327,7 +3007,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>眼睛累或晚上用开柔和 / 夜间自动；低视力用高对比度；想要一屏显示更多选密度紧凑；其余保持默认。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="过程 折叠 时间轴 阶段 步骤 思考 工具 异常 tl;dr 证据区 计划卡 过程跟随 旁白 摘要">
           <summary>对话过程显示：折叠、时间轴与证据区</summary>
           <div class="help-body">
@@ -3340,7 +3019,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只想看结论保持默认；要查 AI 怎么做的、哪一步失败，展开过程或切到「异常」筛选。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="消息 复制 撤回 修改 重新生成 删除 源码">
           <summary>消息操作（鼠标移到消息上显示）</summary>
           <div class="help-body">
@@ -3355,7 +3033,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>改坏了优先用「撤回」还原文件；只是不满意回答用「重新生成」；要改自己的问题用「修改」。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="markdown html 注释 comment details summary 表格 安全 script 样式">
           <summary>Markdown 里的 HTML 和注释</summary>
           <div class="help-body">
@@ -3368,7 +3045,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>需要折叠长内容用 details；不要依赖内联 CSS / JS；要交付能运行的交互页面用 <code>```html</code> 围栏或让 Agent 生成文件。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="图片 图表 流程图 svg mermaid 画图 可视化 archify">
           <summary>AI 生成的图片、图表和流程图</summary>
           <div class="help-body">
@@ -3380,7 +3056,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>让它画图时直接说清要「示意图 / 架构图 / 流程图 / 仪表盘」和重点内容；纯步骤、纯装饰不需要画图。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="阅读器 pdf 文档 翻译 原文 译文 全屏 目录 术语 参考文献 笔记 对话 版式 对照 附件">
           <summary>阅读 PDF 和文档</summary>
           <div class="help-body">
@@ -3393,9 +3068,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>读论文、说明书、PDF 文档需要对照翻译、查术语或做笔记时用；只是看几行代码 / 日志不需要开阅读器。</p>
           </div>
         </details>
-
         <h4 class="set-group">语音与提醒</h4>
-
         <details class="help-sec" data-search="语音 输入 识别 转写 矫正 麦克风 词典 术语 别名 差异">
           <summary>语音输入</summary>
           <div class="help-body">
@@ -3409,7 +3082,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>不方便打字或长段口述时用；重要文字可开 AI 矫正并检查差异，术语多的项目先在词典里登记。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="提醒 通知 闹钟 定时 重复 计划任务 横幅 提示音 音量 完成 等待回答 审批 出错">
           <summary>提醒与通知</summary>
           <div class="help-body">
@@ -3420,7 +3092,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>常让 AI 后台跑长任务就开「完成 / 等你回答」通知；不想被打扰可只留提示音或全关；需要程序关闭后仍提醒才保持系统通知开启。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="快捷键 按键 改键">
           <summary>快捷键</summary>
           <div class="help-body">
@@ -3432,9 +3103,7 @@
             <p class="help-tip"><strong>什么时候用：</strong>只改自己常用且冲突的键；按 <kbd>?</kbd> 打开快捷键清单，界面右下角「?」打开的是设置里的「帮助」页；不确定就全部恢复默认。</p>
           </div>
         </details>
-
         <h4 class="set-group">系统与数据</h4>
-
         <details class="help-sec" data-search="手机 访问 局域网 二维码 配对 证书 端口 加密 设备">
           <summary>手机访问</summary>
           <div class="help-body">
@@ -3447,7 +3116,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>只在信任的局域网里临时用，用完关闭；不要在公共 Wi-Fi 长期开启。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="数据 目录 备份 恢复 配置历史 回滚 重置 版本 关于 诊断">
           <summary>数据、备份与恢复</summary>
           <div class="help-body">
@@ -3463,7 +3131,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>改设置前不用手动备份（有配置历史）；大版本升级 / 换机 / 清理数据前做一次备份；报问题时发诊断包，不要直接发原始数据或密钥。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="会话存储 磁盘占用 事件日志 孤儿目录 运行状态 轨迹 代码库语义索引 右键菜单">
           <summary>系统维护：存储、日志与索引</summary>
           <div class="help-body">
@@ -3479,7 +3146,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>正常不用动；磁盘占用大或想回收空间，先扫描再决定清理；代码检索效果不好可重建语义索引。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="使用统计 时长 活跃 分类 导出 统计 总览">
           <summary>使用统计：你每天用在哪</summary>
           <div class="help-body">
@@ -3490,7 +3156,6 @@
             <p class="help-tip"><strong>什么时候用：</strong>想看自己时间花在哪、或导出统计时用；不需要就忽略，不影响其它功能。</p>
           </div>
         </details>
-
         <details class="help-sec" data-search="运行观测 观测 回合 重试 回滚 rewind 续跑 空转 指标 逐轮 token 诊断 流事件">
           <summary>运行观测：看每轮重试与 token</summary>
           <div class="help-body">
@@ -3518,12 +3183,10 @@
     </div>
   </div>
 </div>
-
 <!-- 变更审阅（Solo / 非 IDE 模式）：复用同一个 #review-center，打开时移入此卡片 -->
 <div id="review-modal" class="modal hidden">
   <div id="review-modal-card" class="modal-card review-modal-card"></div>
 </div>
-
 <!-- 用量统计弹窗 -->
 <div id="usage-modal" class="modal hidden">
   <div class="modal-card wide-card">
@@ -3550,7 +3213,6 @@
     </div>
   </div>
 </div>
-
 <!-- 上下文与压缩详情 -->
 <div id="ctx-modal" class="modal hidden">
   <div class="modal-card ctx-card">
@@ -3586,29 +3248,23 @@
     </div>
   </div>
 </div>
-
 <!-- 知识库 / 记忆图谱弹窗 -->
 <!-- 知识库工作区（全屏）：左栏知识库 + 节点列表 / 中栏图谱·列表·时间线 / 右栏检查器 -->
 <div id="kb-modal" class="modal kb-ws hidden" role="dialog" aria-modal="true" aria-label="知识库" tabindex="-1">
   <div class="kb-shell">
     <header class="kb-top">
-      <button id="kb-toggle-left" class="ghost kb-panel-btn" title="知识库与节点列表"
-        aria-label="展开知识库与节点列表" aria-expanded="false" aria-controls="kb-left-panel">
+      <button id="kb-toggle-left" class="ghost kb-panel-btn" title="知识库与节点列表" aria-label="展开知识库与节点列表" aria-expanded="false" aria-controls="kb-left-panel">
         <svg class="ic"><use href="#i-list"/></svg>
       </button>
       <div class="kb-brand"><svg class="ic"><use href="#i-library"/></svg><span>知识库</span></div>
       <select id="kb-select" class="field-input kb-select" title="切换知识库"></select>
       <div class="kb-search-wrap">
         <svg class="ic kb-search-ico"><use href="#i-search"/></svg>
-        <input id="kb-search" class="kb-search" aria-label="搜索节点（标题 / 标签 / 内容）"
-          placeholder="搜索节点（标题 / 标签 / 内容）" autocomplete="off">
+        <input id="kb-search" class="kb-search" aria-label="搜索节点（标题 / 标签 / 内容）" placeholder="搜索节点（标题 / 标签 / 内容）" autocomplete="off">
         <span id="kb-search-count" class="kb-search-count"></span>
         <div id="kb-global-results" class="kb-global-results hidden"></div>
       </div>
-      <select id="kb-search-scope" class="field-input kb-scope" title="搜索范围">
-        <option value="local">本库</option>
-        <option value="global">全部记忆</option>
-      </select>
+      <select id="kb-search-scope" class="field-input kb-scope" title="搜索范围"><option value="local">本库</option><option value="global">全部记忆</option></select>
       <button id="kb-search-prev" class="ghost kb-nav" title="上一个匹配（Shift+Enter）">↑</button>
       <button id="kb-search-next" class="ghost kb-nav" title="下一个匹配（Enter）">↓</button>
       <div class="kb-view-switch" id="kb-view-switch">
@@ -3618,8 +3274,7 @@
       </div>
       <div class="kb-top-acts">
         <span id="kb-save-status" class="kb-save-status hidden" role="status" aria-live="polite"></span>
-        <button id="kb-toggle-right" class="ghost kb-panel-btn" title="详情与设置"
-          aria-label="展开详情与设置面板" aria-expanded="false" aria-controls="kb-side-panel">
+        <button id="kb-toggle-right" class="ghost kb-panel-btn" title="详情与设置" aria-label="展开详情与设置面板" aria-expanded="false" aria-controls="kb-side-panel">
           <svg class="ic"><use href="#i-gear"/></svg>
         </button>
         <button id="kb-add-node" class="ghost"><svg class="ic"><use href="#i-plus"/></svg>节点</button>
@@ -3640,41 +3295,23 @@
         <button id="btn-close-kb" class="modal-close" title="关闭（Esc）">✕</button>
       </div>
     </header>
-
     <div class="kb-body">
       <aside class="kb-left" id="kb-left-panel" aria-label="知识库与节点列表">
         <div class="kb-lib-title">知识库</div>
         <div id="kb-lib-list" class="kb-lib-list"></div>
         <div class="kb-left-head">
           <span class="kb-left-count">节点 <b id="kb-node-count">0</b></span>
-          <select id="kb-kind" class="field-input" title="按类型筛选">
-            <option value="">全部类型</option>
-            <option value="fact">事实</option>
-            <option value="preference">偏好</option>
-            <option value="person">人物</option>
-            <option value="event">事件</option>
-            <option value="task">任务</option>
-            <option value="concept">概念</option>
-          </select>
-          <select id="kb-sort" class="field-input" title="排序">
-            <option value="updated">最近更新</option>
-            <option value="created">创建时间</option>
-            <option value="title">标题</option>
-          </select>
+          <select id="kb-kind" class="field-input" title="按类型筛选"></select>
+          <select id="kb-sort" class="field-input" title="排序"><option value="updated">最近更新</option><option value="created">创建时间</option><option value="title">标题</option></select>
         </div>
-        <select id="kb-family" class="field-input kb-family-select" title="按主题查看">
-          <option value="">全部主题</option>
-        </select>
+        <select id="kb-family" class="field-input kb-family-select" title="按主题查看"><option value="">全部主题</option></select>
         <div id="kb-node-list" class="kb-node-list"></div>
         <div class="kb-left-foot hint">右键节点可标星 · 图谱内 Ctrl/⌘ 点可多选</div>
       </aside>
-
       <section class="kb-center">
         <div id="kb-graph" class="kb-graph"></div>
       </section>
-
       <div id="kb-resizer" class="kb-resizer" title="拖动调整宽度"></div>
-
       <aside class="kb-side" id="kb-side-panel" aria-label="节点详情与设置">
         <nav class="kb-snav" id="kb-side-nav" aria-label="侧栏分区">
           <button type="button" data-sect="kb-sect-node" class="active">详情</button>
@@ -3684,7 +3321,6 @@
           <button type="button" data-sect="kb-sect-prompt">提示词</button>
           <button type="button" data-sect="kb-sect-graph">图谱</button>
         </nav>
-
         <div id="kb-bulk" class="kb-bulk hidden">
           <div class="kb-bulk-head">已选 <b id="kb-bulk-count">0</b> 个节点</div>
           <div class="kb-bulk-actions">
@@ -3695,20 +3331,12 @@
           </div>
           <p class="hint">合并时保留第一个选中的节点，其余节点并入后删除。</p>
         </div>
-
         <details class="kb-sect" id="kb-sect-node" open>
           <summary>节点详情</summary>
         <div id="kb-node-form" class="kb-node-form hidden">
           <input id="kd-title" class="field-input" placeholder="标题">
           <div class="kb-form-row">
-            <select id="kd-kind" class="field-input" title="节点类型">
-              <option value="fact">事实</option>
-              <option value="preference">偏好</option>
-              <option value="person">人物</option>
-              <option value="event">事件</option>
-              <option value="task">任务</option>
-              <option value="concept">概念</option>
-            </select>
+            <select id="kd-kind" class="field-input" title="节点类型"></select>
             <input id="kd-category" class="field-input" placeholder="分类（如 喜好 / 禁忌 / 事实）">
           </div>
           <textarea id="kd-content" class="ta" rows="4" placeholder="内容"></textarea>
@@ -3749,19 +3377,14 @@
           <div class="hint" id="ke-from"></div>
           <select id="ke-to" class="field-input"></select>
           <select id="ke-relation" class="field-input"></select>
-          <select id="ke-dir" class="field-input" title="箭头方向">
-            <option value="1">单向 →（起点到终点）</option>
-            <option value="0">双向 ⇄（互相）</option>
-          </select>
-          <textarea id="ke-fact" class="ta" rows="2"
-            placeholder="为什么成立：写一句话说明依据或具体表现（必填）"></textarea>
+          <select id="ke-dir" class="field-input" title="箭头方向"><option value="1">单向 →（起点到终点）</option><option value="0">双向 ⇄（互相）</option></select>
+          <textarea id="ke-fact" class="ta" rows="2" placeholder="为什么成立：写一句话说明依据或具体表现（必填）"></textarea>
           <div class="kb-node-btns">
             <button id="ke-add" class="primary">添加连线</button>
             <button id="ke-cancel" class="ghost">取消</button>
           </div>
         </div>
         </details>
-
         <details class="kb-sect" id="kb-sect-meta">
           <summary>本会话与写入</summary>
           <div class="kb-bind">
@@ -3782,7 +3405,6 @@
           </div>
           </div>
         </details>
-
         <details class="kb-sect" id="kb-sect-recall">
           <summary>检索测试</summary>
           <div class="kb-recall">
@@ -3795,7 +3417,6 @@
             <p class="hint">展示本轮会注入的条目与分数；邻居条目会标注关系。不会真的发给模型。</p>
           </div>
         </details>
-
         <details class="kb-sect" id="kb-sect-family">
           <summary>主题</summary>
           <div class="kb-family">
@@ -3809,7 +3430,6 @@
             <p class="hint">选中图谱里的节点后，点「加入选中节点」把它放进当前主题；在顶部下拉框切换主题查看。</p>
           </div>
         </details>
-
         <details class="kb-sect hidden" id="kb-sect-prompt">
           <summary>知识库写入提示词</summary>
           <div class="kb-prompt">
@@ -3821,7 +3441,6 @@
             <p class="hint">AI 往这个库写内容时，会在通用记忆规则之上遵守这段提示词；留空表示不额外限制。</p>
           </div>
         </details>
-
         <details class="kb-graphset" id="kb-sect-graph">
           <summary><svg class="ic"><use href="#i-gear"/></svg> 图谱设置（力与线段长度）</summary>
           <div class="kb-knob-row">
@@ -3851,7 +3470,6 @@
     </div>
   </div>
 </div>
-
 <!-- 笔记工作区（全屏）：左栏树 / 中栏块编辑 + 预览 / 右栏大纲·反链·批注·图谱 -->
 <div id="notes-modal" class="modal notes-ws hidden" aria-label="笔记工作区">
   <div id="nt-dock-resize" class="nt-dock-resize" title="拖动调整宽度"></div>
@@ -3867,21 +3485,15 @@
         <svg class="ic"><use href="#i-search"/></svg><span>搜索或跳转…</span><kbd>Ctrl P</kbd>
       </button>
       <div class="nt-top-acts">
-        <button type="button" id="nt-left-toggle" class="ghost icon nt-narrow-only" title="文件树"
-                aria-label="显示或隐藏文件树"><svg class="ic"><use href="#i-list"/></svg></button>
-        <button type="button" id="nt-side-toggle" class="ghost icon nt-narrow-only" title="侧栏"
-                aria-label="显示或隐藏大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
-        <button type="button" id="nt-dock-side" class="ghost icon hidden" title="大纲 / 批注"
-                aria-label="大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
-        <button type="button" id="nt-dock-new" class="ghost icon" title="新建笔记（Ctrl+N）"
-                aria-label="新建笔记"><svg class="ic"><use href="#i-file-plus"/></svg></button>
-        <button type="button" id="nt-dock" class="ghost icon" title="停靠到右侧"
-                aria-label="切换全屏 / 停靠"><svg class="ic"><use href="#i-sidebar"/></svg></button>
+        <button type="button" id="nt-left-toggle" class="ghost icon nt-narrow-only" title="文件树" aria-label="显示或隐藏文件树"><svg class="ic"><use href="#i-list"/></svg></button>
+        <button type="button" id="nt-side-toggle" class="ghost icon nt-narrow-only" title="侧栏" aria-label="显示或隐藏大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
+        <button type="button" id="nt-dock-side" class="ghost icon hidden" title="大纲 / 批注" aria-label="大纲与批注"><svg class="ic"><use href="#i-list"/></svg></button>
+        <button type="button" id="nt-dock-new" class="ghost icon" title="新建笔记（Ctrl+N）" aria-label="新建笔记"><svg class="ic"><use href="#i-file-plus"/></svg></button>
+        <button type="button" id="nt-dock" class="ghost icon" title="停靠到右侧" aria-label="切换全屏 / 停靠"><svg class="ic"><use href="#i-sidebar"/></svg></button>
         <button type="button" id="nt-more" class="ghost icon" title="更多" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button>
         <button id="btn-close-notes" class="modal-close" title="关闭（Esc）" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
     </header>
-
     <div class="notes-body">
       <aside class="notes-left" id="nt-left">
         <div class="nt-side-head">
@@ -3903,9 +3515,7 @@
         <div id="nt-hits" class="notes-hits hidden"></div>
         <div id="nt-tree" class="notes-tree" role="tree" aria-label="笔记文件树"></div>
       </aside>
-
       <div class="nt-splitter" id="nt-splitter-left" title="拖动调整宽度"></div>
-
       <section class="notes-main">
         <div id="nt-banner" class="nt-banner hidden" role="status">
           <span id="nt-banner-text"></span>
@@ -3914,10 +3524,8 @@
         <div class="notes-actionbar">
           <div class="nt-title-wrap">
             <div id="nt-path" class="notes-path">未打开笔记</div>
-            <button type="button" id="nt-versions" class="nt-icon-btn" title="版本历史与对比"
-                    aria-label="版本历史与对比"><svg class="ic"><use href="#i-history"/></svg></button>
+            <button type="button" id="nt-versions" class="nt-icon-btn" title="版本历史与对比" aria-label="版本历史与对比"><svg class="ic"><use href="#i-history"/></svg></button>
           </div>
-
           <div id="nb-toolbar" class="nb-toolbar" role="toolbar" aria-label="格式">
             <button type="button" data-nbact="undo" title="撤销（Ctrl+Z）" aria-label="撤销"><svg class="ic"><use href="#i-undo"/></svg></button>
             <button type="button" data-nbact="redo" title="重做（Ctrl+Shift+Z）" aria-label="重做"><svg class="ic"><use href="#i-redo"/></svg></button>
@@ -3932,7 +3540,6 @@
             <button type="button" data-nbmenu="list" title="列表与待办" aria-label="列表与待办" aria-haspopup="true">•</button>
             <button type="button" data-nbmenu="more" title="更多格式" aria-label="更多格式" aria-haspopup="true"><svg class="ic"><use href="#i-more"/></svg></button>
           </div>
-
           <div class="nt-view-switch" role="group" aria-label="视图">
             <button type="button" id="nt-view-edit" class="active" title="编辑（输入即格式）"><svg class="ic"><use href="#i-pencil"/></svg><span>编辑</span></button>
             <button type="button" id="nt-view-reading" title="只读阅读"><svg class="ic"><use href="#i-book"/></svg><span>阅读</span></button>
@@ -3940,36 +3547,24 @@
             <button type="button" id="nt-view-split" class="nt-split-toggle" title="分栏：左右各自选择视图"><svg class="ic"><use href="#i-sidebar"/></svg><span>分栏</span></button>
           </div>
         </div>
-
         <div id="nt-split-bar" class="nt-split-bar hidden">
           <label>左侧
-            <select id="nt-split-left" title="左栏视图">
-              <option value="edit">编辑</option>
-              <option value="source">源码</option>
-              <option value="reading">阅读</option>
-            </select>
+            <select id="nt-split-left" title="左栏视图"></select>
           </label>
           <label>右侧
-            <select id="nt-split-right" title="右栏视图">
-              <option value="edit">编辑</option>
-              <option value="source">源码</option>
-              <option value="reading">阅读</option>
-            </select>
+            <select id="nt-split-right" title="右栏视图"></select>
           </label>
           <span class="nt-split-hint">同一编辑类型只能出现在一栏；重复时另一栏自动改为阅读</span>
         </div>
-
         <div class="notes-edit-wrap" id="nt-edit-wrap">
           <div class="nt-pane" id="nt-pane-left">
             <div id="nb-editor" class="nb-editor" aria-label="块编辑器"></div>
-            <textarea id="nt-textarea" class="notes-textarea hidden" spellcheck="false"
-                      placeholder="# 标题&#10;&#10;正文…用 [[笔记名]] 建立双链。"></textarea>
+            <textarea id="nt-textarea" class="notes-textarea hidden" spellcheck="false" placeholder="# 标题&#10;&#10;正文…用 [[笔记名]] 建立双链。"></textarea>
             <!-- 源码模式的 Monaco 宿主（本地内置，加载失败时仍用上面的 textarea） -->
             <div id="nt-src-editor" class="nt-src-editor hidden" aria-label="Markdown 源码"></div>
           </div>
           <div class="nt-pane hidden" id="nt-pane-right"></div>
         </div>
-
         <div id="nt-lint-box" class="nt-lint-box hidden"></div>
         <div id="nt-loading" class="nt-loading hidden" aria-hidden="true">
           <div class="nt-skel-line w48"></div>
@@ -3981,8 +3576,7 @@
         <div class="notes-status">
           <span id="nt-stat-text">0 字</span>
           <span class="nt-stat-gap"></span>
-          <button id="nt-lint" class="nt-lint" title="Markdown 语法纠错：只在编辑区下方提示问题，可一键修正安全项"
-                  aria-pressed="true"><span class="nt-lint-sw"></span>纠错<b id="nt-lint-n" class="nt-lint-n"></b></button>
+          <button id="nt-lint" class="nt-lint" title="Markdown 语法纠错：只在编辑区下方提示问题，可一键修正安全项" aria-pressed="true"><span class="nt-lint-sw"></span>纠错<b id="nt-lint-n" class="nt-lint-n"></b></button>
           <span id="nt-save" class="nt-save" title="保存状态">—</span>
           <span id="nt-stat-hint">选中文字可批注 / 提问</span>
         </div>
@@ -3995,11 +3589,8 @@
           </div>
         </div>
       </section>
-
       <div id="nt-side-scrim" class="nt-side-scrim"></div>
-
       <div class="nt-splitter" id="nt-splitter-right" title="拖动调整宽度"></div>
-
       <aside class="notes-right" id="nt-right">
         <div class="notes-tabs">
           <button class="ntab active" data-ntab="outline">大纲</button>
@@ -4015,16 +3606,13 @@
     </div>
   </div>
 </div>
-
 <!-- 快速打开 / 命令面板（笔记内） -->
 <div id="nt-quick" class="nt-quick-pop hidden">
   <input id="nt-quick-input" class="field-input" placeholder="输入笔记名或 > 操作…（↑↓ 选择，Enter 打开）">
   <div id="nt-quick-list" class="nt-quick-list"></div>
 </div>
-
 <!-- 停靠模式的紧凑笔记切换菜单 -->
 <div id="nt-dock-pick" class="nt-dock-pick hidden" role="menu" aria-label="切换笔记"></div>
-
 <!-- 笔记版本历史与对比 -->
 <div id="nt-ver-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="nt-ver-title">
   <div class="modal-card nt-ver-card">
@@ -4047,7 +3635,6 @@
     </div>
   </div>
 </div>
-
 <!-- 应用内文本输入（Electron 不支持 window.prompt） -->
 <div id="input-modal" class="modal hidden">
   <div class="modal-card input-card">
@@ -4065,7 +3652,6 @@
     </div>
   </div>
 </div>
-
 <!-- 回滚前预览：列出这次回滚会修改 / 删除 / 新建哪些文件 -->
 <div id="rollback-modal" class="modal hidden">
   <div class="modal-card rb-card">
@@ -4084,7 +3670,6 @@
     </div>
   </div>
 </div>
-
 <div id="hk-panel" class="modal hidden">
   <div class="modal-card">
     <div class="modal-head settings-head">
@@ -4102,12 +3687,9 @@
     </div>
   </div>
 </div>
-
 <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
 <input type="file" id="file-input" accept="image/*" hidden>
-<input type="file" id="doc-input" multiple hidden
-       accept=".txt,.md,.markdown,.tex,.csv,.tsv,.json,.jsonl,.log,.yaml,.yml,.py,.js,.ts,.html,.css,.xml,.docx,.pptx,.xlsx,.pdf">
-
+<input type="file" id="doc-input" multiple hidden accept=".txt,.md,.markdown,.tex,.csv,.tsv,.json,.jsonl,.log,.yaml,.yml,.py,.js,.ts,.html,.css,.xml,.docx,.pptx,.xlsx,.pdf">
 <script>window.__TOKEN__ = "%%TOKEN%%";</script>
 <!-- katex 改为按需加载（math-pending 出现时才拉，见 mathHtml / scheduleMathUpgrade）：
      271KB 的解析在没有任何公式的会话里纯属浪费；就绪后 upgradeMath 会补齐公式。 -->
@@ -4143,14 +3725,11 @@
         <button id="traj-close" class="ghost traj-mini" type="button" title="关闭（Esc）">✕</button>
       </div>
     </header>
-
     <div id="traj-hud" class="traj-hud" aria-label="轨迹指标"></div>
-
     <div class="traj-toolbar">
       <div class="traj-searchwrap">
         <svg class="ic traj-search-ic"><use href="#i-search"/></svg>
-        <input id="traj-search" class="traj-search" type="search" autocomplete="off"
-               placeholder="搜索：工具 / 文件 / 文本（/ 聚焦）">
+        <input id="traj-search" class="traj-search" type="search" autocomplete="off" placeholder="搜索：工具 / 文件 / 文本（/ 聚焦）">
         <span id="traj-hits" class="traj-hits"></span>
         <button id="traj-search-clear" class="traj-x hidden" type="button" title="清除搜索">✕</button>
       </div>
@@ -4159,13 +3738,10 @@
         <button type="button" data-view="list">列表</button>
       </div>
       <div id="traj-filters" class="traj-filters"></div>
-      <select id="traj-tool" class="traj-select" title="按工具名筛选">
-        <option value="">全部工具</option>
-      </select>
+      <select id="traj-tool" class="traj-select" title="按工具名筛选"><option value="">全部工具</option></select>
       <label class="traj-check"><input type="checkbox" id="traj-errors"> 仅失败</label>
       <button id="traj-fold" class="ghost traj-mini" type="button" title="折叠 / 展开全部轮次">折叠全部</button>
     </div>
-
     <div id="traj-main" class="traj-main ins-off">
       <nav id="traj-rail" class="traj-rail" aria-label="轮次导航"></nav>
       <div class="traj-stream">
@@ -4190,14 +3766,12 @@
         <div class="traj-empty">选择一条记录查看输入 / 输出 / 思考 / 耗时 / Schema。</div>
       </aside>
     </div>
-
     <footer class="traj-foot">
       <span class="traj-keys"><kbd>j</kbd><kbd>k</kbd> 移动 · <kbd>/</kbd> 搜索 · <kbd>n</kbd> 失败 · <kbd>[</kbd><kbd>]</kbd> 换轮 · <kbd>1</kbd>-<kbd>7</kbd> 详情页 · <kbd>Esc</kbd> 关闭</span>
       <span id="traj-foot-stat"></span>
     </footer>
   </div>
 </div>
-
 <!-- 前端逻辑按功能拆分，按顺序加载（普通脚本，共享全局作用域；最后一个负责启动 init） -->
 <script defer src="/static/error-guard.js"></script>
 <script defer src="/static/common.js"></script>

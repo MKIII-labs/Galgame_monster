@@ -28,9 +28,6 @@ const HOST_TIMEOUT_MS = 30_000;
 /** 一次工具调用的默认超时。 */
 const RUN_TIMEOUT_MS = 60_000;
 const PLUGIN_FILE_RE = /^[A-Za-z0-9_-]+\.py$/;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 // ------------------------------------------------------------ Python 解释器
 /**
  * 选择解释器：GM_PYTHON 优先；其次仓库根的 .venv/Scripts/python.exe；
@@ -402,7 +399,7 @@ except Exception as e:
 finally:
     sys.stdout = _orig_stdout
 `;
-import { isDict, isDir, isFile } from "@gm/shared/util";
+import { asStr as str, isDict, isDir, isFile } from "@gm/shared/util";
 interface PluginRef {
   id: string;
   path: string;

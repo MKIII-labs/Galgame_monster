@@ -6,19 +6,12 @@
 import { jsonResponse } from "../http.ts";
 import { route } from "../router.ts";
 import { MathError, abilityMeta } from "../domain/mathCore.ts";
+import { errorMsg as errOf, toInt } from "@gm/shared/util";
 import {
   answer, finish, gradePaper, gradeProof, newPaper, newRound, paperMeta, proofMeta, publicRound,
 } from "../domain/mathArena.ts";
 function fail(msg: string, code = 400, req?: Request): Response {
   return jsonResponse({ ok: false, error: msg }, code, req);
-}
-function errOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-function toInt(v: unknown, def: number): number {
-  if (v === null || v === undefined || v === "") return def;
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : def;
 }
 function seedOf(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;

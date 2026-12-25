@@ -4,6 +4,8 @@
  * 这里不碰数据库、不读环境变量，方便单元测试单独引用；
  * 持久化与聚合逻辑在 activity.ts。
  */
+import { pad2 } from "@gm/shared/util";
+export { pad2 };
 const ACTIVITY_CATEGORIES = ["chat", "code", "learn", "work", "hall", "system", "other", ] as const;
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
 export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategory, string> = {
@@ -12,9 +14,6 @@ export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategory, string> = {
 const ACTIVITY_RANGES = ["day", "week", "month", "all"] as const;
 export type ActivityRange = (typeof ACTIVITY_RANGES)[number];
 export const WEEK_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-export function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 export function dayKey(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;

@@ -51,8 +51,7 @@
 .sexp:hover { opacity: 1; }
 /* 输入区：待发送的文档附件 */
 .attach-doc { display: inline-flex; align-items: center; gap: 6px; max-width: 62%; padding: 4px 10px; font-size: var(--fs-sm); color: var(--text); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-pill); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attach-doc.hidden { display: none; }
-.attach-thumb.hidden { display: none; }
+.attach-doc.hidden, .attach-thumb.hidden { display: none; }
 /* 气泡里的文档附件标记：多个时横向换行排列，点标签可预览 */
 .msg-docs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg-docs .msg-doc { margin-top: 0; }

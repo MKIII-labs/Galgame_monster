@@ -8,6 +8,10 @@
    ============================================================ */
 (function () {
   const VIEWS = ['edit', 'source', 'reading'];
+  const VIEW_LABELS = { edit: '编辑', source: '源码', reading: '阅读' };
+  document.querySelectorAll('#nt-split-left, #nt-split-right').forEach((sel) => {
+    sel.innerHTML = VIEWS.map((v) => '<option value="' + v + '">' + VIEW_LABELS[v] + '</option>').join('');
+  });
   function normalizeView(v) {
     if (v === 'block') return 'edit';
     if (v === 'preview') return 'reading';
@@ -116,13 +120,8 @@
     if (ta && ta.value !== v) ta.value = v;
   }
   /* ---------------- 小工具 ---------------- */
-  function lsGet(key, fallback) {
-    try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v == null ? fallback : v; }
-    catch (e) { return fallback; }
-  }
-  function lsSet(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* 隐私模式 */ }
-  }
+  function lsGet(key, fallback) { const v = window.prefsGet(key, fallback); return v == null ? fallback : v; }
+  function lsSet(key, val) { window.prefsSet(key, val); }
   /* 旧版浏览器本机草稿已废弃：笔记改为实时保存到本地服务器（data/notes）。
      启动时顺手清掉历史遗留的 gm.notes.draft.v1:* 键，避免旧草稿继续占空间。 */
   const LEGACY_DRAFT_PREFIX = 'gm.notes.draft.v1:';

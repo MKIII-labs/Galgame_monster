@@ -50,8 +50,7 @@ html[data-theme="dark"] .nh-blob-3 { background: radial-gradient(circle at 42% 5
 .nh-switch { position: relative; display: inline-flex; gap: 2px; padding: 4px; margin: 18px 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-side); }
 .nh-switch-ind { position: absolute; top: 0; left: 0; width: 0; height: 0; border-radius: var(--radius-pill); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-sm); transition: transform var(--t-slower) var(--ease-out), width var(--t-slower) var(--ease-out), height var(--t-slower) var(--ease-out); pointer-events: none; }
 .nh-switch-btn { position: relative; z-index: 1; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--fs-xs); padding: 8px 16px; border-radius: var(--radius-pill); cursor: pointer; transition: color var(--t) var(--ease); }
-.nh-switch-btn:hover { color: var(--text); }
-.nh-switch-btn.is-on { color: var(--text); }
+.nh-switch-btn:hover, .nh-switch-btn.is-on { color: var(--text); }
 .nh-switch-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* ---------------- 面板 ---------------- */
 .nh-panels { position: relative; overflow: hidden; transition: height var(--t-slower) var(--ease-out); }
@@ -241,8 +240,7 @@ button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .nh-blob-2 { width: 58vw; height: 58vw; }
 }
 @media (max-width: 640px) {
-  .nh-meta .nh-chip:nth-child(n+4) { display: none; }
-  .nh-key-extra { display: none; }
+  .nh-meta .nh-chip:nth-child(n+4), .nh-key-extra { display: none; }
 }
 /* 触屏设备没有物理键盘：隐藏 Enter 类提示 */
 @media (hover: none) and (pointer: coarse) {
@@ -274,10 +272,7 @@ button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .chat-col[data-cw="tiny"] .empty.nh .nh-card-ico { width: 30px; height: 30px; }
 .chat-col[data-cw="narrow"] .empty.nh .nh-card-copy strong,
 .chat-col[data-cw="tiny"] .empty.nh .nh-card-copy strong { font-size: var(--fs-xs); }
-.chat-col[data-cw="narrow"] .empty.nh .nh-resume,
-.chat-col[data-cw="tiny"] .empty.nh .nh-resume { gap: 10px; padding: 10px 12px; }
-.chat-col[data-cw="narrow"] .empty.nh .nh-recent-item,
-.chat-col[data-cw="tiny"] .empty.nh .nh-recent-item { gap: 10px; padding: 10px 12px; }
+.chat-col[data-cw="narrow"] .empty.nh .nh-resume, .chat-col[data-cw="tiny"] .empty.nh .nh-resume, .chat-col[data-cw="narrow"] .empty.nh .nh-recent-item, .chat-col[data-cw="tiny"] .empty.nh .nh-recent-item { gap: 10px; padding: 10px 12px; }
 .chat-col[data-cw="narrow"] .empty.nh .nh-foot,
 .chat-col[data-cw="tiny"] .empty.nh .nh-foot { margin-top: 12px; gap: 10px; }
 .chat-col[data-cw="narrow"] .empty.nh .nh-key-extra,
@@ -287,29 +282,14 @@ button.nh-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .chat-col[data-cw="tiny"] .empty.nh { padding: 14px 12px 12px; }
 .chat-col[data-cw="tiny"] .empty.nh .nh-title { font-size: var(--fs-lg); }
 /* ---------------- 减少动态 ---------------- */
-html[data-contrast="high"] .nh-atmos { display: none; }
-html[data-contrast="high"] .nh-card::before { display: none; }
+html[data-contrast="high"] .nh-atmos, html[data-contrast="high"] .nh-card::before { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .nh-blob,
-  .nh-pulse,
-  .nh-caret { animation: none !important; }
-  .empty.nh .nh-kicker,
-  .empty.nh .nh-title,
-  .empty.nh .nh-sub,
-  .empty.nh .nh-meta,
-  .empty.nh .nh-switch,
-  .empty.nh .nh-foot,
-  .empty.nh .nh-panel.is-on > *,
-  .nh-panel.nh-enter { animation: none !important; }
+  .nh-blob, .nh-pulse, .nh-caret, .empty.nh .nh-kicker, .empty.nh .nh-title, .empty.nh .nh-sub, .empty.nh .nh-meta, .empty.nh .nh-switch, .empty.nh .nh-foot, .empty.nh .nh-panel.is-on > *, .nh-panel.nh-enter { animation: none !important; }
   .nh-card,
   .nh-recent-item,
   .nh-project-main,
   .nh-resume,
   .nh-switch-ind,
   .nh-panels { transition-duration: var(--t-instant) !important; }
-  .nh-card:hover,
-  .nh-recent-item:hover,
-  .nh-project-main:hover { transform: none; }
-  .nh-card:hover .nh-card-ico,
-  .nh-recent-item:hover .nh-recent-go { transform: none; }
+  .nh-card:hover, .nh-recent-item:hover, .nh-project-main:hover, .nh-card:hover .nh-card-ico, .nh-recent-item:hover .nh-recent-go { transform: none; }
 }

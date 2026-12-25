@@ -77,11 +77,9 @@
   /* 统一的行内加载旁白（转圈 + 一句状态）。extraClass 用于沿用各模块的定位容器，
      例如知识库图谱的绝对定位骨架、工作台 AI 面板的行内占位。 */
   function gmLoadingHtml(text, extraClass) {
-    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const cls = 'gm-loading' + (extraClass ? ' ' + extraClass : '');
     return '<div class="' + cls + '" role="status" aria-live="polite"><span class="gm-spin" aria-hidden="true"></span>'
-      + '<span>' + esc(text || '正在加载…') + '</span></div>';
+      + '<span>' + escapeHtml(text || '正在加载…') + '</span></div>';
   }
   window.gmPageIn = gmPageIn;
   window.gmPageTransition = gmPageTransition;

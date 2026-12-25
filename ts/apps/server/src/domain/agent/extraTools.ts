@@ -29,7 +29,7 @@ import { verifyBeforeCommit } from "./commitVerify.ts";
 import * as orchestrator from "../orchestrator.ts";
 import type { ExploreCtx } from "../explore.ts";
 import { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
-import { intOf, isDict } from "@gm/shared/util";
+import { asStr as strOf, intOf, isDict } from "@gm/shared/util";
 export { EXTRA_WRITE_TOOLS } from "./toolMeta.ts";
 type Dict = Record<string, unknown>;
 interface ExtraToolResult {
@@ -68,9 +68,6 @@ export function extraWritesFiles(name: string, args: unknown): boolean {
     return String(a["action"] || "finalize").trim().toLowerCase() === "finalize";
   }
   return false;
-}
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 /** 本次提交实际会写进 Git 历史的文件（提交前验证用，对齐 _commit_targets）。 */
 async function commitTargets(root: string, args: Dict): Promise<string[]> {

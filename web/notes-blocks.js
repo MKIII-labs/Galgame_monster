@@ -9,11 +9,7 @@
    ============================================================ */
 (function () {
   if (window.NoteBlocks) return;
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    ));
-  }
+  const esc = window.escapeHtml;
   /** 支持在编辑视图就地预览的代码块语言（阅读视图由 markdown.js / rich-media.js 渲染）。 */
   const RICH_KINDS = { mermaid: 'mermaid', svg: 'svg', chart: 'chart', echarts: 'chart' };
   /* ---------- 行内 Markdown → HTML ---------- */

@@ -12,6 +12,7 @@ import * as snapshot from "./snapshot.ts";
 import type { ElementInfo } from "./snapshot.ts";
 import { CDPError } from "./cdp.ts";
 import type { CDP } from "./cdp.ts";
+import { errorMsg as errText, sleep } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 /** 这些词出现在按钮/链接文字里 → 视为高风险动作，交给审批层每次询问。 */
 export const HIGH_RISK_WORDS = ["支付", "付款", "购买", "下单", "转账", "汇款", "删除", "卸载",
@@ -23,12 +24,6 @@ export const KEYS: Record<string, [number, string, string]> = {
   ArrowLeft: [37, "ArrowLeft", ""], ArrowRight: [39, "ArrowRight", ""], Home: [36, "Home", ""], End: [35, "End", ""],
 };
 const ACTIONS = new Set(["click", "type", "press", "scroll", "hover"]);
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 function mouse(cdp: CDP, kind: string, x: number, y: number, extra: Dict = {},): Promise<Dict> {
   return cdp.send("Input.dispatchMouseEvent", { type: kind, x: Math.trunc(x), y: Math.trunc(y), ...extra }, 10,);
 }

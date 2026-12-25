@@ -15,7 +15,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize } from "node:path";
 import { MODEL_EXTS } from "./assets.ts";
-import { isDict, isFile } from "@gm/shared/util";
+import { arrOf as asList, isDict, isFile } from "@gm/shared/util";
 export type Dict = Record<string, unknown>;
 export const MAX_FILE = 64 * 1024 * 1024; // 单文件上限：再大就别塞进上下文了
 const MAX_LIST = 8; // 明细列表最多列几项
@@ -38,9 +38,6 @@ function fmtSize(n: unknown): string {
     v /= 1024.0;
   }
   return `${v.toFixed(1)}GB`;
-}
-function asList(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 /** 把 glTF / OBJ 里的相对引用拼成绝对路径；data: / http: 不当作本地文件。 */
 function joinRef(path: string, uri: unknown): string {

@@ -14,18 +14,10 @@
       list: '/api/anno/list', save: '/api/anno/save', remove: '/api/anno/delete',
     },
   };
-  function call(path, body) {
-    if (typeof global.api === 'function') return global.api(path, body);
-    return fetch(path, {
-      method: 'POST', headers: typeof global.authHeaders === 'function'
-        ? global.authHeaders({ 'Content-Type': 'application/json' })
-        : { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
-    }).then((r) => r.json());
-  }
   function op(scope, name, payload) {
     const routes = ROUTES[scope];
     if (!routes || !routes[name]) return Promise.reject(new Error('不支持的批注操作：' + scope + '.' + name));
-    return call(routes[name], payload);
+    return global.apiJson(routes[name], payload);
   }
   global.AnnoKit = {
     scope(scope) { return ROUTES[scope] || null; }, list(scope, payload) { return op(scope, 'list', payload); },
@@ -57,16 +49,8 @@
     },
     copy(text, okMsg) {
       const t = String(text == null ? '' : text);
-      if (!t) return Promise.resolve(false);
-      const toast = (m, k) => {
-        if (typeof global.toast === 'function') global.toast(m, k);
-      };
-      if (typeof global.copyText !== 'function') return Promise.resolve(false);
-      return global.copyText(t).then((ok) => {
-        if (ok) toast(okMsg || '已复制', 'ok');
-        else toast('复制失败', 'error');
-        return ok;
-      });
+      if (!t || typeof global.copyText !== 'function') return Promise.resolve(false);
+      return global.copyTextNotice(t, { okMsg: okMsg || '已复制', okType: 'ok' });
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

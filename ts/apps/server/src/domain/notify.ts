@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, ROOT, writeJson } from "@gm/shared";
+import { pad2 as pad } from "@gm/shared/util";
 const NOTIFY_DIR = join(DATA_DIR, "notify");
 const PS1 = join(ROOT, "scripts", "notify.ps1");
 const TASK_PREFIX = "Galgame_monster_Reminder_";
@@ -44,9 +45,6 @@ async function runPsAsync(script: string): Promise<[boolean, string]> {
   } finally {
     if (timer) clearTimeout(timer);
   }
-}
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
 }
 /** 把通知内容写成 UTF-8 JSON，供 notify.ps1 读取；返回绝对路径。 */
 function writePayload(taskId: unknown, title: string, text: string, repeat = "",): string {

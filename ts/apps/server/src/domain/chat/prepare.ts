@@ -6,7 +6,7 @@
 import type { Session } from "@gm/shared";
 import { loadSession } from "../sessions.ts";
 import { compressBusy } from "../compress.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 type Reject = (payload: Dict, code?: number) => void;
 interface ChatRequest {
@@ -29,9 +29,6 @@ interface ChatRequest {
   loadAt: number;
   parseAt: number;
   sessLoadMs: number;
-}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 export function questionPolicyOf(cfg: Dict): string {
   const raw = str(cfg["autonomy_question_policy"] || "ask").trim().toLowerCase();

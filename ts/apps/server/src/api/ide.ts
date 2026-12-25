@@ -38,10 +38,8 @@ import {
 import { jsonResponse } from "../http.ts";
 import { findSession, loadSessions } from "../domain/sessions.ts";
 import { route } from "../router.ts";
+import { asStr as str } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 interface Guard {
   sid: string;
   sandbox: string;

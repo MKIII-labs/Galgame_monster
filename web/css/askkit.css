@@ -145,10 +145,7 @@
 .askkit-resize:hover::before { border-color: var(--accent); opacity: 1; }
 @media (max-width: 900px) {
   .askkit { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; max-height: 70vh; }
-  .askkit-hint { display: none; }
-  .askkit-resize,
-  .askkit-resize-w,
-  .askkit-resize-h { display: none; }
+  .askkit-hint, .askkit-resize, .askkit-resize-w, .askkit-resize-h { display: none; }
   /* 停靠模式优先于移动端底部浮层定位 */
   .askkit.askkit-docked { left: 0 !important; right: 0 !important; top: 0 !important; bottom: 0 !important; width: auto; height: 100%; max-height: none; border-radius: 0; }
 }

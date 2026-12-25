@@ -27,11 +27,7 @@
   }
   /* ---------------- 选区工具条 ----------------
      浮层由 web/selkit.js 统一渲染；这里只注册「对话」适配器。 */
-  function copyText(text) {
-    const t = String(text || '');
-    if (!t) return;
-    window.copyText(t).then((ok) => toast(ok ? '已复制' : '复制失败', ok ? undefined : 'error'));
-  }
+  function copyText(text) { return window.copyTextNotice(text); }
   function registerSelection() {
     if (!window.SelKit) return;
     window.SelKit.register({

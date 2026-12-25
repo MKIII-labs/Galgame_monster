@@ -80,10 +80,7 @@
     }
     setTimeout(() => whenLib(name, cb, n + 1), 100);
   }
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
+  const esc = window.escapeHtml;
   function fallback(body, msg, code) {
     body.className = 'rich-media-body';
     body.style.height = '';

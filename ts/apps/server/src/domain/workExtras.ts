@@ -3,20 +3,12 @@
  * 只做「读多写少」的统计与模板数据，不参与任务状态机。
  */
 import { randomBytes } from "node:crypto";
-import { getDb, initDb } from "./db.ts";
+import { db } from "./db.ts";
 import { pyDumps } from "./llm/providers.ts";
 import { normalizeTags, tagList } from "./tags.ts";
-import { isDict } from "@gm/shared/util";
+import { isDict, numOf as num } from "@gm/shared/util";
 import { intOr } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-function num(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-function db() {
-  initDb();
-  return getDb();
-}
 function rowList(sql: string, params: unknown[] = []): Dict[] {
   return db().query(sql).all(...(params as never[])) as Dict[];
 }

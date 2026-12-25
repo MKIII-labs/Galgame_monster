@@ -7,15 +7,12 @@
 import { getAgent } from "./agentDefs.ts";
 import * as explore from "./explore.ts";
 import type { ExploreCtx, RoleSpec } from "./explore.ts";
-import { isDict } from "@gm/shared/util";
+import { asStr as str, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 interface ResolveResult {
   roles: Record<string, RoleSpec>;
   questions: Dict[];
   bad: string[];
-}
-function str(v: unknown): string {
-  return v == null ? "" : String(v);
 }
 /** 把 agent 定义转成 explore 需要的角色配置（对齐 agent_defs.role_spec）。 */
 export function roleSpecOf(spec: Dict): RoleSpec {

@@ -10,7 +10,7 @@ import {
 import { networkInterfaces } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { DATA_DIR } from "@gm/shared";
-import { isDict } from "@gm/shared/util";
+import { asStr as strOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
 const DEPLOY_DIR = resolve(DATA_DIR, "deploy");
 const SITES_DIR = join(DEPLOY_DIR, "sites");
@@ -25,9 +25,6 @@ const SKIP_EXT = new Set([".map", ".pyc", ".pyo", ".log", ".tmp", ".part"]);
 const SITES = new Map<string, Dict>();
 const SERVERS = new Map<string, ReturnType<typeof Bun.serve>>();
 let loaded = false;
-function strOf(v: unknown): string {
-  return v == null ? "" : String(v);
-}
 function load(): void {
   if (loaded) return;
   loaded = true;

@@ -8,15 +8,12 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { SESSIONS_ROOT } from "@gm/shared";
+import { safeSid } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
-const SID_RE = /[^A-Za-z0-9_-]/g;
 const WRITE_TOOLS = new Set(["write_file", "edit_file", "make_dir", "multi_edit", "apply_patch",
   "move_file", "copy_file", "delete_file", "notebook_edit", "recover_file", "lsp_rename", ]);
 const RUN_TOOLS = new Set(["run_command", "shell"]);
 const GIT_WRITE_TOOLS = new Set(["git_commit", "split_commit"]);
-function safeSid(sid: unknown): string {
-  return String(sid ?? "").trim().replace(SID_RE, "_").slice(0, 80);
-}
 export function pathOf(sid: unknown, dataDir?: string): string {
   const base = resolve(dataDir ?? SESSIONS_ROOT, safeSid(sid));
   return resolve(base, "tool_journal.jsonl");
