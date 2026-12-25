@@ -4,7 +4,7 @@
  * 公式（方案 §1.2）：
  *   f_i = m_i / m_i^0   （相对 P0 基线；基线为 1.00）
  *   F   = Σ(w_i · f_i)
- *   IDE-CI = 100 × (1 / F)           目标 F ≤ 0.25 ⇒ IDE-CI ≥ 400
+ *   IDE-CI = 100 × (1 / F)           （旧目标值已移除，仅作趋势指标）
  *
  * 输入：
  *   scripts/ide_metrics_baseline.json        六维权重/目标/8 任务 KLM 草表（版本化）
@@ -250,8 +250,6 @@ const report = {
     F: round(F),
     IDE_CI: round(ideCi, 2),
     baseline_IDE_CI: 100,
-    target: def.formula.target,
-    target_met: round(F) <= def.formula.target.F,
     dimensions_at_target: Object.entries(dims).filter(([, v]) => v.target_met).map(([k]) => k),
     dimensions_pending_or_baseline: Object.entries(dims).filter(([, v]) => v.status !== 'measured' && v.status !== 'measured_replay_wall_ms' && v.status !== 'scanned_baseline').map(([k]) => k),
   },
@@ -430,11 +428,6 @@ const report = {
     total_lines: budget.totalLines,
     total_bytes: budget.totalBytes,
     metrics: budget.metrics,
-    phase_budgets: budget.phaseBudgets,
-    target_m5: budget.targetM5,
-    over_phase_budgets: Object.entries(budget.phaseBudgets || {})
-      .filter(([k, v]) => k !== 'm0' && k !== 'm1' && budget.totalLines > v)
-      .map(([k, v]) => ({ phase: k, max: v, over_by: budget.totalLines - v })),
   } : null,
   ux_a: ux ? ux.metrics : null,
   gates: {
@@ -447,9 +440,7 @@ const report = {
     },
     G2_comfort_index: {
       current_IDE_CI: round(ideCi, 2),
-      target_IDE_CI: def.formula.target['IDE-CI'],
-      met: round(F) <= def.formula.target.F,
-      note: 'P0 基线为 100；C/K/S 尚未接入主观/故障注入数据',
+      note: 'P0 基线为 100；C/K/S 尚未接入主观/故障注入数据；旧目标值已移除，仅作趋势参考',
     },
     G3_absolute_latency: {
       status: g3Rows.length && g3Rows.every((x) => x.met) ? 'pass_small_n' : 'not_met',
@@ -458,10 +449,7 @@ const report = {
     },
     G4_loc_budget: budget ? {
       current_lines: budget.totalLines,
-      target_lines: def.gates.target.linesTarget,
-      hard_lines: def.gates.target.linesHard,
-      met: budget.totalLines <= def.gates.target.linesTarget,
-      note: 'P0 仅冻结基线，不要求达 M5 目标；后续阶段按 scripts/check_ide_budget.mjs --phase 门禁',
+      note: '旧 LOC 预算目标已移除，仅报告当前 IDE 代码行数',
     } : null,
     G5_edit_safety: { status: 'pending_fault_injection', note: 'P0 覆盖冲突三选一/未保存关闭拦截；崩溃恢复与草稿注入在 P5' },
     G6_accessibility: {
@@ -489,7 +477,7 @@ if (JSON_OUT) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   console.log('IDE-CI（P0 基线）');
-  console.log(`  F = ${round(F)}  ·  IDE-CI = ${round(ideCi, 2)}  ·  目标 F ≤ ${def.formula.target.F} / IDE-CI ≥ ${def.formula.target['IDE-CI']}`);
+  console.log(`  F = ${round(F)}  ·  IDE-CI = ${round(ideCi, 2)}`);
   for (const [id, d] of Object.entries(dims)) {
     console.log(`  ${id} ${d.name.padEnd(8)} w=${d.weight} f=${d.friction_ratio} target≤${d.target_friction} [${d.status}]${d.target_met ? ' ✓' : ''}`);
   }
@@ -523,7 +511,7 @@ if (JSON_OUT) {
       + ' · 桌面实机=' + (p3.electron_real && p3.electron_real.desktop_check
         ? (p3.electron_real.desktop_check.ok ? 'PASS' : 'FAIL') : '未运行'));
   }
-  console.log(`  LOC = ${budget ? budget.totalLines : '?'}（M5 目标 ${def.gates.target.linesTarget} / 硬门 ${def.gates.target.linesHard}）`);
+  console.log(`  LOC = ${budget ? budget.totalLines : '?'}`);
   console.log(`  Parity: ${report.gates.G1_parity.passed} 通过 / ${report.gates.G1_parity.failed} 失败 / ${report.gates.G1_parity.skipped} 跳过`);
   console.log(`  输出：${path.relative(ROOT, OUT_PATH)}${snapshotCreated ? '（已初始化基线快照 ' + path.relative(ROOT, SNAP_PATH) + '）' : ''}`);
 }

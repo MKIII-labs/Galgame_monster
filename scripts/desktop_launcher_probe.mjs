@@ -22,6 +22,8 @@ try {
   check('activeStreamCount=0', count === 0, String(count));
   const prepared = await launcher.prepareExit();
   check('prepareExit=true（网关鉴权 + 新路由）', prepared === true, String(prepared));
+  const syncPrepared = launcher.prepareExitSync(1600);
+  check('prepareExitSync=true（关机 / session-end 同步兜底）', syncPrepared === true, String(syncPrepared));
   const active = await launcher.apiRequest('/api/system/active', 'GET', 800);
   check('apiRequest active 返回 count', active && active.count === 0, JSON.stringify(active));
 } catch (e) {

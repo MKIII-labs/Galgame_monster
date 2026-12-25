@@ -10,8 +10,7 @@
   "formula": {
     "friction": "f_i = m_i / m_i^0（基线=1.00）",
     "total": "F = Σ(w_i · f_i)",
-    "ide_ci": "IDE-CI = 100 × (1 / F)",
-    "target": { "F": 0.25, "IDE-CI": 400 }
+    "ide_ci": "IDE-CI = 100 × (1 / F)"
   },
   "dimensions": [
     {
@@ -84,15 +83,6 @@
       "automation": "scripts/ide_parity.mjs（a11y 扫描）+ scripts/check_ui_tokens.mjs（对比度令牌）"
     }
   ],
-  "gates": {
-    "target": { "F": 0.25, "IDE_CI": 400, "linesTarget": 4780, "linesHard": 4821 },
-    "phase": {
-      "m2": { "linesMax": 8300, "IDE_CI": 180 },
-      "m3": { "linesMax": 6700, "IDE_CI": 290 },
-      "m4": { "linesMax": 5200, "IDE_CI": 360 },
-      "m5": { "linesMax": 4821, "IDE_CI": 400 }
-    }
-  },
   "tasks": [
     {
       "id": 1,

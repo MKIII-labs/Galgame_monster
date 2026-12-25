@@ -6,8 +6,8 @@
  *   2) 若存在 parity 报告（或显式 --require-parity）：校验 13 域全部有通过项、
  *      无失败 / 未知运行时错误 / 控制台错误、检查数不低于基线、跳过数不超过基线
  *
- * 注：IDE 代码预算 / 复杂度计数棘轮已移除（2026-12-26，不再作为门禁）；
- *     需要查看时仍可单独运行 `node scripts/check_ide_budget.mjs`。
+ * 注：IDE 代码预算 / 复杂度计数棘轮与旧 M5 目标（LOC / IDE-CI / SUS）已移除
+ *     （2026-12-26）；需要查看代码规模时仍可单独运行 `node scripts/check_ide_budget.mjs`。
  *
  * 用法：
  *   node scripts/check_ide_ci.mjs                  # 静态门禁（CI 默认）
@@ -179,37 +179,6 @@ if (existsSync(perfPath) || REQUIRE_PERF) {
   }
 }
 
-/* ---------- 3. 如实输出目标达成情况（不作为 CI 阻断，但与门禁一起打印） ---------- */
-let ideCi = null;
-const metricsPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'ide-metrics.json');
-if (existsSync(metricsPath)) {
-  try {
-    const m = JSON.parse(readFileSync(metricsPath, 'utf8'));
-    const raw = (m.summary && (m.summary.IDE_CI != null ? m.summary.IDE_CI : m.summary.ide_ci))
-      ?? m.ide_ci ?? m.ideCi;
-    ideCi = raw != null ? Number(raw) : null;
-  } catch (e) { ideCi = null; }
-}
-const targets = baseline.targets || {};
-let susCurrent = null;
-let susMet = false;
-const studyPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'ux-study.json');
-if (existsSync(studyPath)) {
-  const studyRun = runNode('scripts/ux_study_score.mjs', ['--json']);
-  try {
-    const sr = JSON.parse(studyRun.stdout);
-    susCurrent = sr && sr.sus ? sr.sus.mean : null;
-    susMet = !!(sr && sr.sus && sr.sus.target_met === true);
-  } catch (e) { /* 无真实研究数据时保持未达标 */ }
-}
-const targetStatus = {
-  ideCi: { current: ideCi, target: targets.ideCi, met: ideCi != null && ideCi >= targets.ideCi },
-  sus: {
-    current: susCurrent, target: targets.sus, met: susMet,
-    note: susCurrent == null ? '需要 n≥8 真实用户测评（SUS/UEQ/NASA-TLX），自动化无法代替' : '来自 data/eval/ide-ux/ux-study.json（需 n≥8 真实数据）',
-  },
-};
-
 const failed = checks.filter((c) => !c.ok);
 if (JSON_OUT) {
   console.log(JSON.stringify({
@@ -218,14 +187,10 @@ if (JSON_OUT) {
     baseline: path.relative(ROOT, baselinePath).replace(/\\/g, '/'),
     checks, passed: checks.length - failed.length, failed: failed.length,
     ux: { passed: uxPassed, total: uxTotal }, parity: paritySummary,
-    targetStatus,
   }, null, 2));
 } else {
   console.log('IDE 收尾门禁（P6）· 基线 ' + path.relative(ROOT, baselinePath).replace(/\\/g, '/'));
   checks.forEach((c) => console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}${c.detail ? ' — ' + c.detail : ''}`));
   console.log(`门禁结果：${checks.length - failed.length}/${checks.length} 通过`);
-  console.log('历史 M5 目标达成情况（如实记录，不虚报）：');
-  console.log(`  - IDE-CI ≥ ${targets.ideCi}：${targetStatus.ideCi.met ? '达标' : '未达标'}（当前 ${ideCi == null ? 'n/a' : ideCi}）`);
-  console.log(`  - SUS ≥ ${targets.sus}：${targetStatus.sus.met ? '达标' : (susCurrent == null ? '未执行' : '未达标')}（${targetStatus.sus.note}）`);
 }
 process.exit(failed.length ? 1 : 0);

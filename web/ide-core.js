@@ -507,7 +507,9 @@ function loadMonaco() {
     if (window.monaco) { register(window.monaco); return resolve(window.monaco); }
     const boot = () => {
       const s = document.createElement('script');
-      s.src = '/static/vendor/monaco/vs/loader.js';
+      s.src = typeof window.__gmAssetUrl === 'function'
+        ? window.__gmAssetUrl('/static/vendor/monaco/vs/loader.js')
+        : '/static/vendor/monaco/vs/loader.js';
       s.onload = () => {
         if (!window.require) return resolve(null);
         const base = location.origin + '/static/vendor/monaco/';

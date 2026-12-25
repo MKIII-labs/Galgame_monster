@@ -712,16 +712,17 @@ async function runTurn(args: TurnArgs): Promise<void> {
   // 重新发言：截断前先取出目标消息已存的来源（对齐 Python 的 reuse_sources）
   let regenSources: Dict[] = [];
   let userMsgIndex = -1;
-  const [, err] = mutateSession(sid, (sess) => {
+  const [, err] = mutateSessionSuffix(sid, (sess) => {
     const row = sess as Dict;
     if (!Array.isArray(row["messages"])) row["messages"] = [];
     const msgs = row["messages"] as Dict[];
+    let baseIndex = msgs.length;
     if (resend) {
       const mode = strOf(resend["mode"]);
       const idx = Number.parseInt(strOf(resend["index"]), 10);
-      if (!Number.isFinite(idx)) return "bad index";
+      if (!Number.isFinite(idx)) return { err: "bad index" };
       if (mode === "edit") {
-        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "user" || !content) return "bad edit target";
+        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "user" || !content) return { err: "bad edit target" };
         const m = msgs[idx];
         const vers = Array.isArray(m["versions"]) ? (m["versions"] as unknown[]) : [strOf(m["content"])];
         if (vers[vers.length - 1] !== content) vers.push(content);
@@ -732,27 +733,30 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (preVision) m["vision"] = preVision;
         else if (nativeChatVision) delete m["vision"];
         msgs.length = idx + 1;
+        baseIndex = idx;
       } else if (mode === "version") {
-        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "user") return "bad version target";
+        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "user") return { err: "bad version target" };
         const m = msgs[idx];
         const vers = m["versions"];
         const v = Number.parseInt(strOf(resend["vidx"]), 10);
-        if (!Number.isFinite(v)) return "bad vidx";
-        if (!Array.isArray(vers) || !vers.length || !(v >= 0 && v < vers.length)) return "bad vidx";
+        if (!Number.isFinite(v)) return { err: "bad vidx" };
+        if (!Array.isArray(vers) || !vers.length || !(v >= 0 && v < vers.length)) return { err: "bad vidx" };
         m["vidx"] = v;
         m["content"] = vers[v];
         stored = strOf(vers[v]);
         msgs.length = idx + 1;
+        baseIndex = idx;
       } else if (mode === "regenerate") {
-        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "assistant") return "bad regenerate target";
-        // 校验必须在改动 msgs 之前：mutateSession 出错不回滚内存对象，
+        if (!(idx >= 0 && idx < msgs.length) || msgs[idx]["role"] !== "assistant") return { err: "bad regenerate target" };
+        // 校验必须在改动 msgs 之前：落库回调出错不回滚内存对象，
         // 先截断再返回错误会把会话历史永久截短。
-        if (idx - 1 < 0 || msgs[idx - 1]["role"] !== "user") return "no user message before";
+        if (idx - 1 < 0 || msgs[idx - 1]["role"] !== "user") return { err: "no user message before" };
         if (Array.isArray(msgs[idx]["sources"])) regenSources = msgs[idx]["sources"] as Dict[];
         msgs.length = idx;
         stored = strOf(msgs[idx - 1]["content"]);
+        baseIndex = idx;
       } else {
-        return "bad mode";
+        return { err: "bad mode" };
       }
       const upto = Number.parseInt(strOf(row["summary_upto"]), 10) || 0;
       if (upto > 0 && idx < upto) {
@@ -802,6 +806,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
         if (!umsg["content"]) umsg["content"] = `【引用 ${preRefs.length} 项】`;
       }
       msgs.push(umsg);
+      baseIndex = msgs.length - 1;
       stored = strOf(umsg["content"]);
       if (!row["task_goal"]) {
         const firstUser = msgs.find((m) => m["role"] === "user" && strOf(m["content"]).trim());
@@ -819,7 +824,7 @@ async function runTurn(args: TurnArgs): Promise<void> {
       if (lastIdx >= 0 && msgs[lastIdx] && msgs[lastIdx]["role"] === "user") userMsgIndex = lastIdx;
     }
     row["updated_at"] = Date.now() / 1000;
-    return "";
+    return { baseIndex };
   });
   if (err) {
     emit({ type: "error", message: err });
@@ -837,11 +842,11 @@ async function runTurn(args: TurnArgs): Promise<void> {
     } else if (!cont && !resend) {
       trajTurn = trajectory.newTurn(sid);
       trajectory.user(sid, trajTurn, stored, { kind: "human" });
-      mutateSession(sid, (sess) => {
+      mutateSessionSuffix(sid, (sess) => {
         const msgs = ((sess as Dict)["messages"] as Dict[]) ?? [];
         const last = msgs[msgs.length - 1];
         if (last && last["role"] === "user") last["traj_turn"] = trajTurn;
-        return "";
+        return { baseIndex: Math.max(0, msgs.length - 1) };
       });
     } else {
       trajTurn = trajectory.ensureTurn(sid);

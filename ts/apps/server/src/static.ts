@@ -32,36 +32,60 @@ const STATIC_VERSION = "m3";
 function statVersion(st: { mtimeMs: number; size: number }): string {
   return `${STATIC_VERSION}.${Math.trunc(st.mtimeMs).toString(36)}.${st.size.toString(36)}`;
 }
-function assetVersion(rel: string): string {
-  const full = staticFilePath(rel);
-  if (!full) return STATIC_VERSION;
-  try {
-    return statVersion(statSync(full));
-  } catch {
-    return STATIC_VERSION;
+function assetVersion(rel: string, cache?: Map<string, string>): string {
+  const hit = cache?.get(rel);
+  if (hit) return hit;
+  let v = STATIC_VERSION;
+  const root = resolve(WEB_DIR);
+  const full = resolve(WEB_DIR, rel);
+  if (full === root || full.startsWith(root + sep)) {
+    try {
+      const st = statSync(full);
+      if (st.isFile()) v = statVersion(st);
+    } catch {
+      /* 文件不存在时退回手工版本号 */
+    }
   }
+  cache?.set(rel, v);
+  return v;
 }
 /** 把 HTML 里引用的 `/static/...` 改成带 `?v=` 的版本化地址（首屏 CSS / JS / 图标都命中不可变长缓存）。 */
-function versionStaticUrls(html: string): string {
+function versionStaticUrls(html: string, cache: Map<string, string>): string {
   return html.replace(/(["'])(\/static\/[^"'?#\s]+)\1/g, (_m, q: string, p: string) => {
-    return `${q}${p}?v=${assetVersion(p.slice("/static/".length))}${q}`;
+    return `${q}${p}?v=${assetVersion(p.slice("/static/".length), cache)}${q}`;
   });
 }
-/** 按需加载组（feature-loader.js）里的静态路径版本表：注入到 HTML 供运行时拼 `?v=`。 */
-function lazyAssetVersions(): Record<string, string> {
+/** 运行时动态加载的静态资源（不经过 index.html / feature-loader 字面量）：一并纳入版本表。 */
+const EXTRA_ASSET_PATHS = [
+  "/static/vendor/pdfjs/pdf.min.mjs",
+  "/static/vendor/pdfjs/pdf.worker.min.mjs",
+  "/static/vendor/katex/katex.min.css",
+  "/static/vendor/highlight/github.min.css",
+  "/static/vendor/monaco/vs/loader.js",
+];
+/** 动态静态资源版本表：供 HTML 注入 `window.__GM_ASSET_V` / `__gmAssetUrl`。 */
+function lazyAssetVersions(cache: Map<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
+  const add = (p: string) => {
+    if (p in out) return;
+    const rel = p.slice("/static/".length);
+    const v = assetVersion(rel, cache);
+    if (v !== STATIC_VERSION) out[p] = v;
+  };
   try {
     const src = readFileSync(resolve(WEB_DIR, "feature-loader.js"), "utf8");
-    for (const m of src.matchAll(/\/static\/[A-Za-z0-9_./-]+/g)) {
-      const p = m[0];
-      if (p in out) continue;
-      const rel = p.slice("/static/".length);
-      if (staticFilePath(rel)) out[p] = assetVersion(rel);
-    }
+    for (const m of src.matchAll(/\/static\/[A-Za-z0-9_./-]+/g)) add(m[0]);
   } catch {
     /* feature-loader 缺失时不影响 HTML 输出 */
   }
+  for (const p of EXTRA_ASSET_PATHS) add(p);
   return out;
+}
+/** 把 CSS 内 `/static/...` 的 url(...) 也改成版本化地址（字体 / 图标等跟随长缓存）。 */
+function versionCssUrls(css: string, cache: Map<string, string>): string {
+  return css.replace(/url\(\s*(['"]?)(\/static\/[^'")?#\s]+)\1\s*\)/g, (_m, q: string, p: string) => {
+    return `url(${q}${p}?v=${assetVersion(p.slice("/static/".length), cache)}${q})`;
+  });
 }
 /** 可压缩类型与压缩缓存（按 mtime + size 失效）：raw 只读一次，按需产出 br / gzip。 */
 const COMPRESSIBLE = /\.(?:js|mjs|css|json|svg|txt|xml|md|map|webmanifest)$/i;
@@ -106,10 +130,13 @@ export function serveStatic(rel: string, token: string, req: Request, uiMode = "
     const raw = readFileSync(path, "utf8");
     let html = raw.split("%%TOKEN%%").join(token).split("%%UI_MODE%%").join(uiMode)
       .split("%%BOOT_HAS_MSG%%").join(bootHasMsg ? "1" : "0");
-    html = versionStaticUrls(html);
-    const lazyMap = lazyAssetVersions();
+    const verCache = new Map<string, string>();
+    html = versionStaticUrls(html, verCache);
+    const lazyMap = lazyAssetVersions(verCache);
     if (Object.keys(lazyMap).length) {
-      const tag = `<script>window.__GM_ASSET_V=${JSON.stringify(lazyMap).replace(/</g, "\\u003c")};</script>`;
+      const urlFn = 'window.__gmAssetUrl=function(p){var m=window.__GM_ASSET_V;var v=m&&m[p];'
+        + 'if(!v)return p;return p+(p.indexOf("?")>=0?"&":"?")+"v="+encodeURIComponent(v);};';
+      const tag = `<script>window.__GM_ASSET_V=${JSON.stringify(lazyMap).replace(/</g, "\\u003c")};${urlFn}</script>`;
       html = html.includes("<head>") ? html.replace("<head>", "<head>\n" + tag) : tag + html;
     }
     const body = Buffer.from(html, "utf8");
@@ -140,7 +167,11 @@ export function serveStatic(rel: string, token: string, req: Request, uiMode = "
     return new Response(null, { status: 304, headers });
   }
   if (!existsSync(path)) return textResponse("not found", 404);
-  const raw = readFileSync(path);
+  let raw = readFileSync(path);
+  if (ext === ".css") {
+    const verCache = new Map<string, string>();
+    raw = Buffer.from(versionCssUrls(raw.toString("utf8"), verCache), "utf8");
+  }
   let body: Buffer = raw;
   if (want) {
     const enc = encodeAsset(path, raw, st.mtimeMs, st.size);

@@ -543,6 +543,37 @@ async function prepareExit() {
   return !!(r && r.ok);
 }
 
+/**
+ * 同步版 prepareExit：仅用于 Windows 关机 / 注销（session-end）——系统很快结束进程，
+ * 异步请求可能来不及跑完。通过短命子进程发一次 HTTP POST（优先 bun，其次 Electron-as-Node），
+ * 最多阻塞 timeoutMs；失败不影响系统退出。
+ */
+function prepareExitSync(timeoutMs = 1600) {
+  const s = session;
+  if (!s || !s.publicPort || !s.token) return false;
+  const timeout = Math.max(300, Math.trunc(Number(timeoutMs) || 1600));
+  const code = "const http=require('http');"
+    + "const req=http.request({host:'127.0.0.1',port:" + Number(s.publicPort)
+    + ",path:'/api/system/prepare-exit',method:'POST',headers:{'X-Auth-Token':" + JSON.stringify(s.token)
+    + ",'Content-Type':'application/json'},timeout:" + timeout + "},"
+    + "res=>{res.resume();res.on('end',()=>process.exit(res.statusCode===200?0:1));});"
+    + "req.on('error',()=>process.exit(1));"
+    + "req.on('timeout',()=>{try{req.destroy();}catch(e){}process.exit(1);});"
+    + "req.end('{}');";
+  try {
+    const bun = findBun();
+    const opts = { timeout, windowsHide: true, stdio: 'ignore' };
+    const r = bun
+      ? spawnSync(bun, ['-e', code], opts)
+      : spawnSync(process.execPath, ['--input-type=commonjs', '-e', code], {
+        ...opts, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      });
+    return !!r && r.status === 0;
+  } catch (e) {
+    return false;
+  }
+}
+
 module.exports = {
   ROOT, TS_DIR, DATA_DIR, LOG_FILE, STATE_FILE, PORT_FILE, OPEN_FILE, AUMID_FILE,
   log, codeStamp, readState, writeState, clearState,
@@ -550,5 +581,5 @@ module.exports = {
   findBun, tsAvailable, startTsStack, stopTsChildren,
   start, stop, setOpenRequest, parseOpenArg,
   readAumidFile, writeAumidFile,
-  apiRequest, activeStreamCount, prepareExit,
+  apiRequest, activeStreamCount, prepareExit, prepareExitSync,
 };

@@ -34,7 +34,7 @@
 - **检查点增量落库**：新增 `events.recordTail()` / `sessions.mutateProgress()`，检查点只增量写末尾 `_progress` 消息，不再整会话深拷贝 + 全量 diff（真实大会话实测 51.3ms → 2.7ms / 次）。
 - **Agent 守卫调整（Codex 路线）**：移除重复调用 / 滑动窗口拦截（`repeatGuard` / `windowHits`）与相同工具结果折叠，保留失败熔断提示；设置页移除 `agent_repeat_limit`；`guard-flow` 回归验证同参重复调用全部执行且结果不折叠。
 - **内置浏览器全屏遮挡修复**：布局只接受有效 panel 矩形（宽高 ≥40），0×0 不再兜底铺满整窗；隐藏态桥仍回报、Esc 兜底、旧版单面板状态清理。
-- **桌面端与门禁**：`launcher.js` 的 `CODE_FILES` 补 `api/system.ts` / `domain/chat/runtime.ts` / `desktop/builtin-browser.js`，`apiRequest` 补响应错误兜底；临时验证脚本入库为 `scripts/builtin_browser_bridge_test.mjs`、`scripts/desktop_launcher_probe.mjs`、`scripts/checkpoint_recovery_e2e.mjs` 并接入 CI；移除 IDE 代码预算 / 复杂度计数门禁（`check_ide_budget` 保留为独立报告脚本）。
+- **桌面端与门禁**：`launcher.js` 的 `CODE_FILES` 补 `api/system.ts` / `domain/chat/runtime.ts` / `desktop/builtin-browser.js`，`apiRequest` 补响应错误兜底；临时验证脚本入库为 `scripts/builtin_browser_bridge_test.mjs`、`scripts/desktop_launcher_probe.mjs`、`scripts/checkpoint_recovery_e2e.mjs` 并接入 CI；移除 IDE 代码预算 / 复杂度计数门禁与旧 M5 目标输出（`check_ide_budget` 保留为独立规模 / 复杂度报告，`ide_metrics` 不再比较旧目标）。
 - **版本与测试基线**：版本单一源升至 3.13.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` **1012 pass / 0 fail**（147 文件）；`check_web_syntax.mjs` 153 文件、`check_ui_tokens.mjs` 64 项 + 字面量棘轮、`check_ide_ux.mjs` 74/74、`check_ide_ci.mjs` 21/21（已移除预算段；IDE-CI / SUS 历史目标如实未达标）；桌面桥 / Launcher / 检查点恢复回归全 PASS。
 
 **3.12.1 主要变化（2026-12-24）**
@@ -391,7 +391,7 @@ python -m venv .venv
 
 首次启动后进入「设置 → 模型接入」填写 API 密钥。
 
-- 退出：关闭窗口默认最小化到托盘；托盘右键「退出 Galgame Monster」真正退出并结束 TS 后端 / 网关子进程。存在正在生成的会话时，退出前会先弹确认框并调用 `POST /api/system/prepare-exit` 保存流式断点与刷会话缓存，下次启动可直接「继续任务」。
+- 退出：关闭窗口默认最小化到托盘；托盘右键「退出 Galgame Monster」真正退出并结束 TS 后端 / 网关子进程。存在正在生成的会话时，退出前会先弹确认框并调用 `POST /api/system/prepare-exit` 保存流式断点与刷会话缓存，下次启动可直接「继续任务」；Windows 关机 / 注销触发 `session-end` 时会跳过确认框，改用同步短请求尽力刷新断点。
 - 单实例：已有实例在运行时再次启动只会打开已有窗口（若隐藏到托盘则恢复）；检测到代码已更新时会提示先关闭旧实例。
 - 端口：优先复用上次端口（记录在 `data/app_port.txt`），避免 `localStorage` 数据因端口变化而丢失。本机对外端口由迁移网关占用，TS 后端在内部随机端口，浏览器 / CLI 访问的地址不变；手机访问网关仍转发到同一个 TS 后端。
 
@@ -1307,7 +1307,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 
 - `desktop/launcher.js` 的 `CODE_FILES` 补 `api/system.ts` / `domain/chat/runtime.ts` / `desktop/builtin-browser.js`；`apiRequest` 补 `res.on('error')`。
 - 临时验证脚本入库并接入 CI（ts job）：`scripts/builtin_browser_bridge_test.mjs`（mock Electron 布局 / hide / Esc 7 组断言）、`scripts/desktop_launcher_probe.mjs`（真实 TS + 网关 active/prepare-exit）、`scripts/checkpoint_recovery_e2e.mjs`（真实服务 + 慢速 mock + 强杀重启恢复 / 继续任务）。
-- 移除 IDE 代码预算 / 复杂度计数 CI 门禁：`scripts/check_ide_ci.mjs` 不再读 `check_ide_budget` 与 `ide_ci_baseline.json` 的 `budget` 段（基线文件移除 `budget` 与 `targets.loc*`），`check_ide_budget.mjs` 仍可单独运行报告；`check_ide_ci` 当前 21/21。
+- 移除 IDE 代码预算 / 复杂度计数 CI 门禁与旧 M5 目标输出：`scripts/check_ide_ci.mjs` 不再读 `check_ide_budget` 与 `ide_ci_baseline.json` 的 `budget` / `targets` 段（基线仅保留 parity / UX gates）；`check_ide_budget.mjs` 移除 M0–M5 阶段预算与 `--phase` 门禁，保留独立规模 / 复杂度报告；`ide_metrics.mjs` 与 `ide_metrics_baseline.json` 去掉旧 LOC / IDE-CI / SUS 目标比较；`check_ide_ci` 当前 21/21。
 
 **版本与测试基线**
 

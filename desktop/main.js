@@ -475,6 +475,22 @@ function createWindow() {
       }, 80);
     }
   });
+  // Windows 关机 / 注销：系统可能直接结束进程，来不及走 before-quit 的异步确认框；
+  // 同步发一次 prepare-exit（最多阻塞约 1.6s），尽量保住流式检查点与缓存。
+  win.on('query-session-end', () => {
+    dlog('query-session-end');
+  });
+  win.on('session-end', () => {
+    quitting = true;
+    quitPrepared = true;
+    dlog('session-end: flushing checkpoint');
+    try {
+      const ok = launcher.prepareExitSync(1600);
+      dlog('session-end: prepare-exit-sync ' + (ok ? 'ok' : 'failed'));
+    } catch (e) {
+      dlog('session-end: prepare failed ' + (e && e.message));
+    }
+  });
   win.on('close', (e) => {
     saveBounds();
     if (tray && !quitting) {

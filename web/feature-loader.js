@@ -26,6 +26,7 @@ window.gmLoadGroup = (function () {
   const cache = {};
   // 服务端注入的按需资源版本表（window.__GM_ASSET_V）：拼上 ?v= 才能命中不可变长缓存
   function withVer(src) {
+    if (typeof window.__gmAssetUrl === 'function') return window.__gmAssetUrl(src);
     if (src.indexOf('/static/') !== 0) return src;
     const map = window.__GM_ASSET_V;
     const v = map && map[src];

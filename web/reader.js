@@ -2179,8 +2179,9 @@
   async function loadPdf(seq) {
     if (seq != null && seq !== OPEN_SEQ) return false;
     if (!RD.pdfjs) {
-      RD.pdfjs = await import('/static/vendor/pdfjs/pdf.min.mjs');
-      RD.pdfjs.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.mjs';
+      const assetUrl = (p) => (typeof window.__gmAssetUrl === 'function' ? window.__gmAssetUrl(p) : p);
+      RD.pdfjs = await import(assetUrl('/static/vendor/pdfjs/pdf.min.mjs'));
+      RD.pdfjs.GlobalWorkerOptions.workerSrc = assetUrl('/static/vendor/pdfjs/pdf.worker.min.mjs');
       if (seq != null && seq !== OPEN_SEQ) return false;
     }
     var res = await fetch('/api/reader/file', {

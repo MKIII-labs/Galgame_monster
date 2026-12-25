@@ -2668,7 +2668,8 @@ body { margin: 0; padding: 0; background: #fff; color: #1f2328;
     const list = await Promise.all((paths || []).map(async (p) => {
       if (mdCssCache.has(p)) return mdCssCache.get(p);
       try {
-        const r = await fetch(p);
+        const url = typeof window.__gmAssetUrl === 'function' ? window.__gmAssetUrl(p) : p;
+        const r = await fetch(url);
         if (!r.ok) return '';
         let css = await r.text();
         const dir = p.replace(/[^/]*$/, '');

@@ -91,12 +91,20 @@ async function main(): Promise<void> {
   const okStatic = await rawGet(port, "/static/css/base.css", "localhost");
   check("Host=localhost 静态 200", statusOf(okStatic) === 200, String(statusOf(okStatic)));
   check("首页静态资源带版本参数", okHome.includes("/static/css/base.css?v="));
-  check("首页注入按需资源版本表", okHome.includes("__GM_ASSET_V="));
+  check("首页注入按需资源版本表", okHome.includes("__GM_ASSET_V=") && okHome.includes("__gmAssetUrl"));
+  check("版本表含动态资源（PDF.js / KaTeX / Monaco loader）",
+    okHome.includes("/static/vendor/pdfjs/pdf.min.mjs")
+    && okHome.includes("/static/vendor/katex/katex.min.css")
+    && okHome.includes("/static/vendor/monaco/vs/loader.js"));
   const baseVer = /\/static\/css\/base\.css\?v=([^"']+)/.exec(okHome)?.[1] || "";
   const verStatic = await rawGet(port, `/static/css/base.css?v=${baseVer}`, "localhost");
   check("版本匹配静态资源 immutable 长缓存",
     statusOf(verStatic) === 200 && /cache-control:\s*public,\s*max-age=31536000,\s*immutable/i.test(verStatic));
   check("无版本静态资源仍 no-cache", /cache-control:\s*no-cache/i.test(okStatic));
+  const fontPath = /url\((['"]?)(\/static\/vendor\/seti\/seti\.woff\?v=[^'")]+)\1\)/.exec(verStatic)?.[2] || "";
+  const fontRes = fontPath ? await rawGet(port, fontPath, "localhost") : "";
+  check("CSS 内字体 URL 版本化且命中 immutable",
+    !!fontPath && statusOf(fontRes) === 200 && /cache-control:\s*public,\s*max-age=31536000,\s*immutable/i.test(fontRes));
 
   const evilApi = await rawGet(port, "/api/state", "evil.example", TOKEN);
   check("Host=evil API 403", statusOf(evilApi) === 403, String(statusOf(evilApi)));

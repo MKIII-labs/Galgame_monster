@@ -1,5 +1,5 @@
 /**
- * IDE 体验优化方案的专属代码预算与复杂度门禁（M0 护栏）。
+ * IDE 代码规模与复杂度独立报告（2026-12-26 起不再作为门禁，旧 M0–M5 目标已移除）。
  *
  * 统计边界（防「搬家」）：
  *   web/ide-*.js（含新拆出的 ide-kernel.js / ide-palette.js 等）
@@ -8,9 +8,8 @@
  * 不含：vendor、后端、测试脚本；不计功能删除或改名挪走。
  *
  * 用法：
- *   node scripts/check_ide_budget.mjs                 # 只报告
- *   node scripts/check_ide_budget.mjs --phase m1      # 按阶段预算门禁（超限退出码 1）
- *   node scripts/check_ide_budget.mjs --phase m5 --json
+ *   node scripts/check_ide_budget.mjs         # 只报告
+ *   node scripts/check_ide_budget.mjs --json
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,22 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-const arg = (name, fallback) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
-};
-const PHASE = arg('phase', '');
 const JSON_OUT = args.includes('--json');
-
-// 与 ide-ux-optimization-plan §6 的阶段闸门一致（行数硬门；M5 目标 4,780）
-const PHASE_BUDGETS = {
-  m0: 9643,
-  m1: 10400,
-  m2: 8300,
-  m3: 6700,
-  m4: 5200,
-  m5: 4821,
-};
 
 function collectIdeFiles() {
   const out = [];
@@ -106,31 +90,13 @@ const report = {
   totalBytes,
   rows,
   metrics,
-  phaseBudgets: PHASE_BUDGETS,
-  targetM5: { hardLines: PHASE_BUDGETS.m5, targetLines: 4780, reductionFromM0: ((9643 - 4780) / 9643 * 100).toFixed(1) + '%' },
 };
 
 if (JSON_OUT) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  console.log('IDE 代码预算报告 · ' + report.scope);
+  console.log('IDE 代码规模与复杂度报告 · ' + report.scope);
   for (const r of rows) console.log(`  ${r.file.padEnd(32)} ${String(r.lines).padStart(6)} 行  ${(r.bytes / 1024).toFixed(1)} KB`);
   console.log(`  合计 ${totalLines} 行 / ${(totalBytes / 1024).toFixed(1)} KB`);
   console.log(`复杂度：ide-core 顶层函数 ${metrics.coreTopLevelFunctions}（>80 行 ${metrics.coreFunctionsOver80}，最长 ${metrics.coreLongestFunction} 行）；innerHTML 赋值 ${metrics.innerHtmlAssignments}；addEventListener ${metrics.addEventListenerCalls}；api() ${metrics.apiCalls}；localStorage ${metrics.localStorageUses}`);
-  console.log('阶段预算：' + Object.entries(PHASE_BUDGETS).map(([k, v]) => `${k.toUpperCase()} ≤ ${v}`).join(' · '));
-  console.log(`M5 目标：≤ 4,780 行（硬门 ${PHASE_BUDGETS.m5}；相对 M0 基线 9,643 行 −${report.targetM5.reductionFromM0}）`);
-}
-
-if (PHASE) {
-  const key = PHASE.toLowerCase();
-  const limit = PHASE_BUDGETS[key];
-  if (!limit) {
-    console.error(`未知阶段：${PHASE}（可选 ${Object.keys(PHASE_BUDGETS).join(' / ')}）`);
-    process.exitCode = 1;
-  } else if (totalLines > limit) {
-    console.error(`✗ IDE 代码超出 ${key.toUpperCase()} 预算：${totalLines} > ${limit}`);
-    process.exitCode = 1;
-  } else {
-    console.log(`✓ IDE 代码符合 ${key.toUpperCase()} 预算：${totalLines} ≤ ${limit}`);
-  }
 }

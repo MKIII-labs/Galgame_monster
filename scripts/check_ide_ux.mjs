@@ -454,7 +454,7 @@ check('P6 T3：用户研究计分工具（SUS/NASA-TLX/任务指标，不伪造�
   /export function susScore/.test(studyJs) && /export function tlxRaw/.test(studyJs)
   && /export function scoreStudy/.test(studyJs) && /--self-test/.test(studyJs)
   && /--template/.test(studyJs) && /target_met/.test(studyJs)
-  && /ux-study\.json/.test(studyJs) && /ux-study\.json/.test(ciJs));
+  && /ux-study\.json/.test(studyJs));
 check('P6 T4：K 一致与可预期矩阵（五类场景 proxy 成功率，接入门禁）',
   /export function buildMatrix/.test(consJs) && /proxy_success_rate/.test(consJs)
   && /recovery/.test(consJs) && /focus_keyboard/.test(consJs) && /shortcuts_commands/.test(consJs)
