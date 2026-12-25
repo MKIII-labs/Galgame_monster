@@ -1,6 +1,7 @@
 ﻿/**
- * 工具守卫的功能验证（TS 单侧）：
- * 模型连续用同一参数读同一文件 → 第 4 次被窗口拦截、第 5 次被连续重复拦截。
+ * 重复调用 / 相同结果回归（TS 单侧，走 Codex 路线）：
+ * 模型连续用同一参数调同一工具 → 不再拦截，也不把相同结果折叠成占位符；
+ * 全部调用正常执行并回灌给模型，最后由 finish 收尾。
  *
  * 用法（仓库根目录）：bun run ts/tests/integration/guard-flow.ts
  */
@@ -38,13 +39,15 @@ const FINAL = [
 ];
 
 let calls = 0;
+const requestBodies: string[] = [];
 const stub = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  async fetch() {
+  async fetch(req) {
+    requestBodies.push(await req.text());
     const n = calls++;
     let writes: string[];
-    if (n < 10) writes = toolCall("read_file", { path: "a.txt" });
+    if (n < 10) writes = toolCall("list_dir", { path: "." });
     else if (n === 10) writes = toolCall("finish", { summary: "看完了" }, "看完了");
     else writes = FINAL;
     const stream = new ReadableStream<Uint8Array>({
@@ -154,16 +157,20 @@ async function main(): Promise<void> {
   const events = text.split("\n\n").map((b) => b.trim()).filter((b) => b.startsWith("data: "))
     .map((b) => JSON.parse(b.slice(6)) as Record<string, unknown>);
 
-  const readDones = events.filter((e) => e["type"] === "tool_done" && e["name"] === "read_file");
-  check("前 3 次执行", readDones.length === 3, String(readDones.length));
+  const listDones = events.filter((e) => e["type"] === "tool_done" && e["name"] === "list_dir");
+  check("10 次同参调用全部执行", listDones.length === 10, String(listDones.length));
   const warns = events.filter((e) => e["type"] === "warn").map((e) => String(e["message"] ?? ""));
-  check("窗口拦截提示", warns.some((w) => w.includes("重复出现")));
-  check("连续重复拦截提示", warns.some((w) => w.includes("连续重复调用")));
+  check("不产生重复调用警告", !warns.some((w) => w.includes("重复") || w.includes("没有进展")));
 
   const done = events.find((e) => e["type"] === "done") as Record<string, unknown> | undefined;
   const tools = (done?.["tools"] as Array<Record<string, unknown>>) ?? [];
-  check("时间线只记 3 次读", tools.filter((t) => t["tool"] === "read_file").length === 3);
+  check("时间线记 10 次 list_dir", tools.filter((t) => t["tool"] === "list_dir").length === 10);
   check("finish 已执行", tools.some((t) => t["tool"] === "finish"));
+
+  check("相同结果未被折叠", !requestBodies.some((b) => b.includes("完全相同")));
+  const lastChat = [...requestBodies].reverse().find((b) => b.includes("a.txt")) ?? "";
+  const hits = (lastChat.match(/a\.txt/g) ?? []).length;
+  check("10 次结果都回灌给模型", hits >= 10, String(hits));
 
   if (failures.length) {
     console.log("FAIL guard-flow");

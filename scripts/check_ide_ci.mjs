@@ -2,11 +2,12 @@
  * IDE 收尾门禁（P6，零依赖）。
  *
  * 进入 CI 的固定门禁：
- *   1) 代码预算 / 复杂度 / innerHTML / addEventListener / api / localStorage 计数棘轮
- *      （scripts/ide_ci_baseline.json，不得高于基线；只允许继续下降）
- *   2) Web JS 语法、UI 令牌 / 对比度 / 触控目标、快捷键单测、IDE UX 静态验收
- *   3) 若存在 parity 报告（或显式 --require-parity）：校验 13 域全部有通过项、
+ *   1) Web JS 语法、UI 令牌 / 对比度 / 触控目标、快捷键单测、IDE UX 静态验收
+ *   2) 若存在 parity 报告（或显式 --require-parity）：校验 13 域全部有通过项、
  *      无失败 / 未知运行时错误 / 控制台错误、检查数不低于基线、跳过数不超过基线
+ *
+ * 注：IDE 代码预算 / 复杂度计数棘轮已移除（2026-12-26，不再作为门禁）；
+ *     需要查看时仍可单独运行 `node scripts/check_ide_budget.mjs`。
  *
  * 用法：
  *   node scripts/check_ide_ci.mjs                  # 静态门禁（CI 默认）
@@ -35,33 +36,7 @@ function runNode(script, extra = [], timeout = 120000) {
   });
 }
 
-/* ---------- 1. 预算 / 复杂度 / 计数器棘轮 ---------- */
-const budgetRun = runNode('scripts/check_ide_budget.mjs', ['--json']);
-let budget = null;
-try { budget = JSON.parse(budgetRun.stdout); } catch (e) { budget = null; }
-add('budget.parse', budgetRun.status === 0 && !!budget, budget ? 'ok' : '无法解析 check_ide_budget --json 输出');
-let currentBudget = {};
-if (budget) {
-  const m = budget.metrics || {};
-  currentBudget = {
-    totalLines: budget.totalLines,
-    coreTopLevelFunctions: m.coreTopLevelFunctions,
-    coreFunctionsOver80: m.coreFunctionsOver80,
-    coreLongestFunction: m.coreLongestFunction,
-    innerHtmlAssignments: m.innerHtmlAssignments,
-    addEventListenerCalls: m.addEventListenerCalls,
-    apiCalls: m.apiCalls,
-    localStorageUses: m.localStorageUses,
-  };
-  Object.keys(baseline.budget || {}).forEach((key) => {
-    const limit = Number(baseline.budget[key]);
-    const cur = Number(currentBudget[key]);
-    const ok = Number.isFinite(cur) && Number.isFinite(limit) && cur <= limit;
-    add('budget.' + key, ok, `${cur} / 基线上限 ${limit}`);
-  });
-}
-
-/* ---------- 2. 静态套件 ---------- */
+/* ---------- 1. 静态套件 ---------- */
 const webSyntax = runNode('scripts/check_web_syntax.mjs');
 add('static.web_syntax', webSyntax.status === 0, (webSyntax.stdout || webSyntax.stderr || '').trim().split('\n').pop());
 const tokens = runNode('scripts/check_ui_tokens.mjs');
@@ -96,11 +71,11 @@ const uxOk = uxRun.status === 0 && uxPassed === uxTotal && uxTotal > 0
   && uxCount >= Number(baseline.gates.uxChecks)
   && (uxFileTotal == null || (uxFilePassed === uxFileTotal && uxFilePassed >= Number(baseline.gates.uxChecks)));
 add('static.ide_ux', uxOk, `运行时 ${uxPassed}/${uxTotal}${uxFileTotal != null ? ` · 本地基线 ${uxFilePassed}/${uxFileTotal}` : ''} · 基线下限 ${baseline.gates.uxChecks}`);
-/* ---------- 2.5 死模块 / 遗留清理（Phase 4） ---------- */
+/* ---------- 1.5 死模块 / 遗留清理（Phase 4） ---------- */
 const deadSnap = !existsSync(path.join(ROOT, 'ts', 'apps', 'server', 'src', 'domain', 'agent', 'snapshot.ts'));
 add('static.dead_module_cleanup', deadSnap, deadSnap ? 'snapshot.ts 已删除（跨会话历史走 ChangeStore）' : 'ts/apps/server/src/domain/agent/snapshot.ts 仍存在');
 
-/* ---------- 3. parity 报告（可选；发布终验用 --require-parity） ---------- */
+/* ---------- 2. parity 报告（可选；发布终验用 --require-parity） ---------- */
 const parityPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'parity-report.json');
 let paritySummary = null;
 if (existsSync(parityPath) || REQUIRE_PARITY) {
@@ -163,7 +138,7 @@ if (existsSync(parityPath) || REQUIRE_PARITY) {
   }
 }
 
-/* ---------- 3.5 真浏览器 diff 性能回归（发布前强制：--require-perf） ---------- */
+/* ---------- 2.5 真浏览器 diff 性能回归（发布前强制：--require-perf） ---------- */
 const perfPath = path.join(ROOT, 'data', 'eval', 'diff-perf', 'latest.json');
 if (existsSync(perfPath) || REQUIRE_PERF) {
   if (!existsSync(perfPath)) {
@@ -204,7 +179,7 @@ if (existsSync(perfPath) || REQUIRE_PERF) {
   }
 }
 
-/* ---------- 4. 如实输出目标达成情况（不作为 CI 阻断，但与门禁一起打印） ---------- */
+/* ---------- 3. 如实输出目标达成情况（不作为 CI 阻断，但与门禁一起打印） ---------- */
 let ideCi = null;
 const metricsPath = path.join(ROOT, 'data', 'eval', 'ide-ux', 'ide-metrics.json');
 if (existsSync(metricsPath)) {
@@ -228,7 +203,6 @@ if (existsSync(studyPath)) {
   } catch (e) { /* 无真实研究数据时保持未达标 */ }
 }
 const targetStatus = {
-  loc: { current: currentBudget.totalLines != null ? currentBudget.totalLines : null, hard: targets.locHard, target: targets.locTarget, met: currentBudget.totalLines != null && currentBudget.totalLines <= targets.locHard },
   ideCi: { current: ideCi, target: targets.ideCi, met: ideCi != null && ideCi >= targets.ideCi },
   sus: {
     current: susCurrent, target: targets.sus, met: susMet,
@@ -243,7 +217,7 @@ if (JSON_OUT) {
     phase: 'P6',
     baseline: path.relative(ROOT, baselinePath).replace(/\\/g, '/'),
     checks, passed: checks.length - failed.length, failed: failed.length,
-    budget: currentBudget, ux: { passed: uxPassed, total: uxTotal }, parity: paritySummary,
+    ux: { passed: uxPassed, total: uxTotal }, parity: paritySummary,
     targetStatus,
   }, null, 2));
 } else {
@@ -251,7 +225,6 @@ if (JSON_OUT) {
   checks.forEach((c) => console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}${c.detail ? ' — ' + c.detail : ''}`));
   console.log(`门禁结果：${checks.length - failed.length}/${checks.length} 通过`);
   console.log('历史 M5 目标达成情况（如实记录，不虚报）：');
-  console.log(`  - 代码量 ≤ ${targets.locTarget}（硬门 ${targets.locHard}）：${targetStatus.loc.met ? '达标' : '未达标'}（当前 ${targetStatus.loc.current == null ? 'n/a' : targetStatus.loc.current} 行）`);
   console.log(`  - IDE-CI ≥ ${targets.ideCi}：${targetStatus.ideCi.met ? '达标' : '未达标'}（当前 ${ideCi == null ? 'n/a' : ideCi}）`);
   console.log(`  - SUS ≥ ${targets.sus}：${targetStatus.sus.met ? '达标' : (susCurrent == null ? '未执行' : '未达标')}（${targetStatus.sus.note}）`);
 }

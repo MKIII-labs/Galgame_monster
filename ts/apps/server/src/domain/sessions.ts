@@ -10,7 +10,7 @@ import {
   CURRENT_FILE, INDEX_FILE, SESSIONS_ROOT, STORE_DIR, cloneContainers, dropCache, newId, readJson, writeJson,
 } from "@gm/shared";
 import type { Message, Session, SessionsIndex } from "@gm/shared";
-import { latestTs, rebuild, safeSid, seedLast, record, recordAll, dropLast } from "./events.ts";
+import { latestTs, rebuild, safeSid, seedLast, record, recordAll, recordTail, dropLast } from "./events.ts";
 import { loadConfig } from "./config.ts";
 import { annotateBlockRoles, ROLE_RULE_VERSION } from "./chat/blockRoles.ts";
 import { logStorageFailure } from "./logger.ts";
@@ -611,6 +611,28 @@ export function mutateSession(sid: unknown, fn: (s: Session) => string, opts: { 
   // 检查点这类高频调用用它，避免每个工具轮都把几十 MB 的会话重新序列化一遍。
   if (!err) saveSession(s, opts.cache !== false);
   return [s, err];
+}
+/**
+ * 末尾 `_progress` 检查点：替换 / 追加内存会话末尾快照，并走增量事件快速路径落库。
+ * 不深拷贝整份会话、不扫描历史消息；快速路径不适用时自动退回 record()。
+ */
+export function mutateProgress(sid: unknown, snap: Dict): [Session | null, string] {
+  const key = String(sid ?? "");
+  if (!key) return [null, "not found"];
+  const s = findSession(getAggregate(), key);
+  if (!s) return [null, "not found"];
+  const r = s as unknown as Dict;
+  if (!Array.isArray(r["messages"])) r["messages"] = [];
+  const msgs = r["messages"] as Dict[];
+  while (msgs.length) {
+    const last = msgs[msgs.length - 1];
+    if (!last || typeof last !== "object" || Array.isArray(last) || !(last as Dict)["_progress"]) break;
+    msgs.pop();
+  }
+  msgs.push(snap);
+  const ts = recordTail(s, msgs.length - 1);
+  if (ts === null) record(s);
+  return [s, ""];
 }
 /** 结构型修改会话列表（新建 / 删除 / 排序）：只换内存读模型，不写盘。 */
 export function mutateSessions(fn: (data: { current: string; sessions: Session[] }) => string,

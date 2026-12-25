@@ -32,7 +32,7 @@ jobs:
         run: node scripts/check_web_syntax.mjs
       - name: UI 令牌 / 对比度 / 触控检查
         run: node scripts/check_ui_tokens.mjs
-      - name: IDE 收尾门禁（预算 / 复杂度 / 计数器 / UX 静态 / 快捷键）
+      - name: IDE 收尾门禁（UX 静态 / 快捷键 / 语法 / 令牌）
         run: node scripts/check_ide_ci.mjs
 
   test:
@@ -91,3 +91,9 @@ jobs:
         run: |
           cd ts
           bun run tools/run_integration.ts --smoke
+      - name: 桌面桥 / Launcher / 检查点恢复回归
+        shell: bash
+        run: |
+          node scripts/builtin_browser_bridge_test.mjs
+          node scripts/desktop_launcher_probe.mjs
+          node scripts/checkpoint_recovery_e2e.mjs

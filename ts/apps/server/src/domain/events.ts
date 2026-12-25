@@ -408,6 +408,50 @@ export function record(s: unknown): number {
     return 0;
   }
 }
+/**
+ * 末尾快照快速落库（流式检查点用）：调用方保证除 `messages[tailIndex]` 外会话未变化。
+ * 只对比并增量追加最后一条消息，不整份深拷贝会话、不扫描前面的历史消息；
+ * LAST 缺失 / 下标不连续时返回 null，由调用方回退到 record()。
+ */
+export function recordTail(s: unknown, tailIndex: number): number | null {
+  let sid = "";
+  try {
+    if (!isDict(s) || !s["id"] || !Number.isInteger(tailIndex) || tailIndex < 0) return null;
+    sid = String(s["id"]);
+    const old = LAST.get(sid);
+    if (!old) return null;
+    const oldMsgs = old["messages"];
+    const newMsgs = s["messages"];
+    if (!Array.isArray(oldMsgs) || !Array.isArray(newMsgs)) return null;
+    if (tailIndex !== newMsgs.length - 1 || !isDict(newMsgs[tailIndex])) return null;
+    const snapMsg = newMsgs[tailIndex] as Dict;
+    let evs: Array<[string, Dict]>;
+    let append = false;
+    if (tailIndex === oldMsgs.length) {
+      const prev = oldMsgs[oldMsgs.length - 1];
+      if (isDict(prev) && prev["_progress"]) return null;
+      append = true;
+      evs = [["message/append", { index: tailIndex, message: snapMsg }]];
+    } else if (tailIndex === oldMsgs.length - 1) {
+      const prev = oldMsgs[tailIndex];
+      if (!isDict(prev) || !prev["_progress"]) return null;
+      evs = msgEvents(tailIndex, prev, snapMsg);
+      if (!evs.length) return 0;
+    } else {
+      return null;
+    }
+    const now = Date.now() / 1000;
+    appendEvents(sid, evs, now);
+    // LAST 只替换 / 追加末尾这条消息，其它历史消息原样复用
+    const tailCopy = cloneContainers(snapMsg) as Dict;
+    if (append) oldMsgs.push(tailCopy);
+    else oldMsgs[tailIndex] = tailCopy;
+    return now;
+  } catch (err) {
+    logStorageFailure("events", err, sid ? { sid } : {});
+    return 0;
+  }
+}
 export function recordAll(rows: unknown[]): void {
   for (const s of rows ?? []) record(s);
 }

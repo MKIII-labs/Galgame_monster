@@ -25,9 +25,10 @@ const START_TIMEOUT_MS = 45000;
 
 // 用来判断旧实例是不是在跑旧代码。
 const CODE_FILES = [
-  'desktop/main.js', 'desktop/launcher.js',
+  'desktop/main.js', 'desktop/launcher.js', 'desktop/builtin-browser.js',
   'ts/apps/server/src/index.ts', 'ts/apps/gateway/src/index.ts',
   'ts/apps/server/src/api/chat.ts', 'ts/apps/server/src/api/speech.ts',
+  'ts/apps/server/src/api/system.ts', 'ts/apps/server/src/domain/chat/runtime.ts',
   'ts/apps/server/src/domain/scheduler.ts',
   'web/markdown.js', 'web/chat.js', 'web/stream/stream-core.js',
 ];
@@ -510,6 +511,7 @@ function apiRequest(pathname, method = 'GET', timeoutMs = 1200) {
         res.on('end', () => {
           try { finish(JSON.parse(buf)); } catch (e) { finish(null); }
         });
+        res.on('error', () => finish(null));
       });
     } catch (e) {
       resolve(null);

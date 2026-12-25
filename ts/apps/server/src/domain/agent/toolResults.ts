@@ -10,43 +10,26 @@ export const TOOL_RESULT_HEAD = 4000;
 export const TOOL_RESULT_TAIL = 1000;
 const TOOL_STORE_MAX = 6;
 const TOOL_READ_CHUNK = 12000;
-export type SeenMap = Map<string, [number, string]>;
 interface ToolStore {
   handles: Map<string, { name: string; text: string }>;
 }
 function sha1(text: string): string {
   return createHash("sha1").update(Buffer.from(text, "utf8")).digest("hex");
 }
-/** 相同内容的工具结果只回灌一份。 */
-export function dedupeToolResult(seen: SeenMap, seq: number, name: string, text: string,): [string, boolean] {
-  if (!text || text.length < 200) return [text, false];
-  const key = sha1(text);
-  const prev = seen.get(key);
-  if (prev) {
-    return [`（与第 ${prev[0]} 次工具结果（${prev[1]}）完全相同，已省略 ${text.length} 字）`, true];
-  }
-  seen.set(key, [seq, name]);
-  return [text, false];
-}
 /** 超过内联阈值时保头 + 保尾，并在中间留一个可精读的句柄。 */
-export function truncateToolResult(store: ToolStore, text: string, dup: boolean, name = "", max = TOOL_RESULT_MAX,
+export function truncateToolResult(store: ToolStore, text: string, name = "", max = TOOL_RESULT_MAX,
   head = TOOL_RESULT_HEAD, tail = TOOL_RESULT_TAIL,): string {
   if (!(max > 0) || text.length <= max) return text;
-  let stub = "";
-  if (!dup) {
-    stub = "r" + sha1(text).slice(0, 10);
-    store.handles.set(stub, { name, text });
-    while (store.handles.size > TOOL_STORE_MAX) {
-      const first = store.handles.keys().next().value;
-      if (first === undefined) break;
-      store.handles.delete(first);
-    }
+  const stub = "r" + sha1(text).slice(0, 10);
+  store.handles.set(stub, { name, text });
+  while (store.handles.size > TOOL_STORE_MAX) {
+    const first = store.handles.keys().next().value;
+    if (first === undefined) break;
+    store.handles.delete(first);
   }
   const tailText = tail > 0 ? text.slice(-tail) : "";
   const mid = Math.max(0, text.length - head - tailText.length);
-  const hint = stub
-    ? `；需要细节请调用 read_tool_result(handle="${stub}", start=..., end=...) 精读`
-    : "";
+  const hint = `；需要细节请调用 read_tool_result(handle="${stub}", start=..., end=...) 精读`;
   return text.slice(0, head)
     + `\n…（中间省略 ${mid} 字，共 ${text.length} 字；开头 ${head} 字与结尾 ${tailText.length} 字已回灌${hint}）\n`
     + tailText;

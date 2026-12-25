@@ -365,3 +365,38 @@ test("events: record 补齐基线（LAST 缺失但磁盘已有事件）且会话
   expect(rebuilt["title"]).toBe("new");
   expect((rebuilt["messages"] as Array<Record<string, unknown>>)[0]["content"]).toBe("new");
 });
+
+test("events: recordTail 增量写末尾进度快照，重建与后续 record 一致", async () => {
+  const ev = await import("../../apps/server/src/domain/events.ts");
+  const sid = "s_tail_progress";
+  const live: Record<string, unknown> = {
+    id: sid, title: "T", updated_at: 1, messages: [{ role: "user", content: "q" }],
+  };
+  expect(ev.record(live)).toBeGreaterThan(0);
+  const msgs = live["messages"] as Array<Record<string, unknown>>;
+  // 追加第一份 _progress
+  msgs.push({ role: "assistant", content: "p1", _progress: true, blocks: [{ kind: "text", text: "p1" }] });
+  expect(ev.recordTail(live, 1)).toBeGreaterThan(0);
+  // 同位置替换：只写增量事件，不重复追加一条消息
+  msgs[1] = { role: "assistant", content: "p1p2", _progress: true, blocks: [{ kind: "text", text: "p1p2" }] };
+  expect(ev.recordTail(live, 1)).toBeGreaterThan(0);
+  const rebuilt = ev.rebuild(sid) as Record<string, unknown>;
+  const rmsgs = rebuilt["messages"] as Array<Record<string, unknown>>;
+  expect(rmsgs.length).toBe(2);
+  expect(rmsgs[1]["content"]).toBe("p1p2");
+  expect((rmsgs[1]["blocks"] as Array<Record<string, unknown>>)[0]["text"]).toBe("p1p2");
+  expect(rmsgs[1]["_progress"]).toBe(true);
+
+  // 后续普通 record（收尾去掉 _progress）仍能基于 LAST 正确 diff
+  msgs[1] = { role: "assistant", content: "p1p2", done_at: 2 };
+  expect(ev.record(live)).toBeGreaterThan(0);
+  const final = ev.rebuild(sid) as Record<string, unknown>;
+  const fmsgs = final["messages"] as Array<Record<string, unknown>>;
+  expect(fmsgs[1]["content"]).toBe("p1p2");
+  expect(fmsgs[1]["_progress"]).toBeUndefined();
+  expect(fmsgs[1]["done_at"]).toBe(2);
+
+  // 不适用时返回 null（LAST 缺失 / 下标不连续）
+  expect(ev.recordTail({ id: "s_tail_unknown", messages: [{ role: "user", content: "x" }] }, 0)).toBeNull();
+  expect(ev.recordTail(live, 9)).toBeNull();
+});

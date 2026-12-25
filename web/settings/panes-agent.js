@@ -67,10 +67,6 @@ function buildAgentPane() {
     limitRow('agent-max-rounds', intVal(cfg.agent_max_rounds, 0)) +
     hintHtml('一次提问里最多循环多少次「调工具 → 再问模型」（默认 0 = 不限）。' +
              '填 0 = 不限：它会一直做到自己收尾、你点停止，或撞上每日 token 预算。', '轮次 循环 上限 不限') +
-    labelHtml('重复调用拦截', '重复 原地打转 拦截 不限') +
-    limitRow('agent-repeat-limit', intVal(cfg.agent_repeat_limit, 5)) +
-    hintHtml('同一工具、同一组参数连续调用到第几次就拦掉（默认 5），避免它原地打转。' +
-             '中间换过一次别的调用就重新计数；填 0 = 不拦截。', '重复 原地打转 拦截 不限') +
     checkRowHtml('agent-plan-enabled',
       '启用 Agent 计划（动手前先生成计划卡并跟进）', '计划 计划卡 执行计划 agent plan 总开关') +
     hintHtml('全局总开关（仅 Agent 模式生效）。开启时模型在动手前先用 update_plan 落成计划卡并按步骤跟进；关闭后不规划、不强制建计划。也可在输入区能力浮层的「执行策略」里开关。',
@@ -604,7 +600,6 @@ function buildAgentPane() {
     workflow_max_steps: clampLimit('workflow-max-steps', 48),
     workflow_max_parallel: clampLimit('workflow-max-parallel', 10),
     workflow_keep: clampLimit('workflow-keep', 200),
-    agent_repeat_limit: clampLimit('agent-repeat-limit', 5),
     agent_shell_mode: (qIn(root, 'agent-shell-mode') || {}).value || 'standard',
     agent_shell_autonomy: (qIn(root, 'agent-shell-autonomy') || {}).value || 'whitelist',
     approval_reviewer: (qIn(root, 'approval-reviewer') || {}).value || 'llm',
@@ -655,7 +650,7 @@ function buildAgentPane() {
   const AGENT_KEYS = [
     'agent_max_rounds', 'agent_plan_enabled', 'agent_acceptance_enabled', 'agent_acceptance_review',
     'autonomy_question_policy',
-    'agent_cmd_timeout', 'agent_net_audit', 'agent_repeat_limit',
+    'agent_cmd_timeout', 'agent_net_audit',
     'agent_shell_mode', 'agent_prefetch_workers', 'agent_prefetch_max',
     'agent_tool_parallel', 'agent_tool_parallel_max', 'agent_require_read',
     'agent_hall_prompt', 'tool_result_max', 'tool_result_head', 'tool_result_tail',

@@ -15,8 +15,7 @@ import { cleanSandbox } from "../domain/agent.ts";
 import { judgeCommand, judgeShell, judgeToolRule, judgeWrite, newApproval, normalizeApproval, waitApproval, approvalRemember, cancelPendingApprovals } from "../domain/agent/approvals.ts";
 import { MAX_CALLS_PER_ROUND, COMPUTER_TOOLS, normalizeArgs, normalizeToolName } from "../domain/agent/registry.ts";
 import {
-  LOOP_EXEMPT, LOOP_WINDOW, LOOP_WINDOW_LIMIT, LOOP_WINDOW_LIMIT_CMD, REPEAT_LIMIT, callSignature,
-  failureSignature, failureStreak, repeatGuard, resetLoopWindow, windowHits,
+  failureSignature, failureStreak,
 } from "../domain/agent/guard.ts";
 import {
   applyPlanPatch, MSG_PLAN_FIRST, needsPlanGate, newPlanReview, normalizePlan, planBrief,
@@ -56,9 +55,8 @@ import * as searchVerify from "../domain/searchVerify.ts";
 import { getCapability, invokeCapability } from "../domain/capabilities.ts";
 import { resolvePath } from "../domain/agent/sandbox.ts";
 import {
-  dedupeToolResult, newToolStore, readToolResult, TOOL_RESULT_HEAD, TOOL_RESULT_MAX, TOOL_RESULT_TAIL, truncateToolResult,
+  newToolStore, readToolResult, TOOL_RESULT_HEAD, TOOL_RESULT_MAX, TOOL_RESULT_TAIL, truncateToolResult,
 } from "../domain/agent/toolResults.ts";
-import type { SeenMap } from "../domain/agent/toolResults.ts";
 import { keyLines, load as spillLoad, meta as spillMeta, save as spillSave } from "../domain/agent/spill.ts";
 import { registerUndo, turnBegin } from "../domain/agent/undoStore.ts";
 import { addLegacyReminder, parseAt } from "../domain/scheduler.ts";
@@ -141,7 +139,7 @@ import {
 import { streamChat } from "../domain/llm/stream.ts";
 import { pyDumps } from "../domain/llm/providers.ts";
 import {
-  compressMarksFor, invalidateCompression, loadSession, loadSessions, mutateSession, slimSessions, trimCompressMarks,
+  compressMarksFor, invalidateCompression, loadSession, loadSessions, mutateProgress, mutateSession, slimSessions, trimCompressMarks,
 } from "../domain/sessions.ts";
 import { intOf, isDict } from "@gm/shared/util";
 type Dict = Record<string, unknown>;
@@ -1796,20 +1794,14 @@ async function runTurn(args: TurnArgs): Promise<void> {
         ? [...blocks, { kind: "text", text: liveText, step: rounds + 1, ts: Date.now() / 1000 }]
         : blocks.slice();
       const base = cont && contBase !== null ? String(contBase) : "";
-      // 检查点只追加事件、不重写物化缓存：大会话每轮省一次几十 MB 的序列化 + 写盘，
+      // 检查点只增量写末尾快照事件、不重写物化缓存：不深拷贝整份会话 / 不扫描历史消息，
       // 崩溃恢复仍能从事件流重建。
-      mutateSession(sid, (sess) => {
-        const r = sess as Dict;
-        const msgs = (r["messages"] as Dict[]) ?? [];
-        while (msgs.length && msgs[msgs.length - 1]["_progress"]) msgs.pop();
-        const snap: Dict = {
-          role: "assistant", content: base + partial, tools: toolLog.slice(), blocks: snapBlocks,
-          usage: compactUsage(usageTotal) ?? undefined, done_at: Date.now() / 1000, _progress: true,
-        };
-        if (reviewReports.length) snap["acceptance_reviews"] = reviewReports.slice();
-        msgs.push(snap);
-        return "";
-      }, { cache: false });
+      const snap: Dict = {
+        role: "assistant", content: base + partial, tools: toolLog.slice(), blocks: snapBlocks,
+        usage: compactUsage(usageTotal) ?? undefined, done_at: Date.now() / 1000, _progress: true,
+      };
+      if (reviewReports.length) snap["acceptance_reviews"] = reviewReports.slice();
+      mutateProgress(sid, snap);
       lastCheckpointAt = Date.now();
     } catch (e) {
       console.log(`[检查点] 写入失败：${(e as Error).message}`);
@@ -1993,17 +1985,9 @@ async function runTurn(args: TurnArgs): Promise<void> {
       + "请用 plan_patch / update_plan 改这份计划（只改需要变的部分），改完再继续执行。";
   };
   const PLAN_REVIEW_WRITE_TOOLS = new Set<string>([...WRITE_TOOLS, ...RUN_TOOLS, ...SHELL_TOOLS, ...GIT_WRITE_TOOLS, ]);
-  const repeatState = { sig: "", n: 0 };
-  const loopState: { hist: string[] } = { hist: [] };
   const failState = { key: "", n: 0 };
-  let repeatLimit = Math.trunc(intOf(cfg["agent_repeat_limit"]));
-  if (cfg["agent_repeat_limit"] === undefined || cfg["agent_repeat_limit"] === null || repeatLimit < 0) {
-    repeatLimit = REPEAT_LIMIT;
-  }
   const failLimit = Math.max(0, intOf(cfg["agent_fail_streak"] ?? 2));
   const toolStore = newToolStore();
-  const toolSeen: SeenMap = new Map();
-  let toolSeq = 0;
   const rawMax = cfg["tool_result_max"];
   const toolMax = rawMax === undefined || rawMax === null
     ? TOOL_RESULT_MAX : Math.trunc(Number(rawMax)) || 0;
@@ -3380,35 +3364,6 @@ async function runTurn(args: TurnArgs): Promise<void> {
         results.push(rr.text);
         continue;
       }
-      // doom loop：同名同参连续调用到上限直接拦；交错循环用滑动窗口
-      if (repeatGuard(repeatState, callSignature(name, cargs), repeatLimit)) {
-        emit({
-          type: "warn", message: "检测到同一工具与参数连续重复调用，已拦截一次；请换一种做法，或说明卡在哪里。",
-        });
-        pushControlResult(
-          `【重复调用】${name} 用完全相同的参数已连续调用 ${repeatLimit} 次，本次被拦截。`
-            + "不要再用同样的参数重试：换一种做法；若确实卡住，如实告诉用户卡在哪里。");
-        continue;
-      }
-      const lastDone = toolLog.length ? toolLog[toolLog.length - 1] : null;
-      if (lastDone && lastDone["ok"] && WRITE_TOOL_NAMES.has(strOf(lastDone["tool"]))) resetLoopWindow(loopState);
-      const loopLimit = (RUN_TOOL_NAMES.has(name) || SHELL_TOOL_NAMES.has(name))
-        ? LOOP_WINDOW_LIMIT_CMD : LOOP_WINDOW_LIMIT;
-      if (!LOOP_EXEMPT.has(name) && windowHits(loopState, callSignature(name, cargs), LOOP_WINDOW, loopLimit)) {
-        emit({
-          type: "warn",
-          message: `同一调用在最近 ${LOOP_WINDOW} 次工具调用里重复出现，且期间没有成功的写入；`
-            + "已拦截，请先对比最近两次结果再决定下一步。",
-        });
-        pushControlResult(
-          `【没有进展】${name} 用完全相同的参数在最近 ${LOOP_WINDOW} 次工具调用里已经出现 `
-            + `${loopLimit} 次，期间没有任何成功的写入。本次被拦截。\n`
-            + "先做这三件事之一，再继续：\n"
-            + "1) 对比最近两次输出的差异，确认到底卡在哪个报错/指标；\n"
-            + "2) 改脚本或换方案（写文件算进展，会解除限制）；\n"
-            + "3) 如果确实做不动，停下来如实说明卡点，不要重复同一条命令。");
-        continue;
-      }
       const isWrite = WRITE_TOOL_NAMES.has(name) || extraWritesFiles(name, cargs);
       const isRun = RUN_TOOL_NAMES.has(name);
       const isShell = SHELL_TOOL_NAMES.has(name);
@@ -3787,25 +3742,23 @@ async function runTurn(args: TurnArgs): Promise<void> {
         type: "tool_done", name, result: logResult, undo: token, write: isWrite, ok, ms, lines, round: roundNo,
         ...(toolTokens ? { tokens: toolTokens } : {}),
       });
-      // 相同结果只回灌一份；超长结果保头保尾 + 句柄（read_tool_result 精读）
-      toolSeq += 1;
-      const [dedupText, dup] = dedupeToolResult(toolSeen, toolSeq, name, tText);
-      let rtext = dedupText;
+      // 超长结果保头保尾 + 句柄（read_tool_result 精读）
+      let rtext = tText;
       let spilled = false;
-      if (!dup && spillMax > 0 && dedupText.length > spillMax) {
-        const loc = spillSave(sid, name, dedupText, undefined, spillKeep, spillMb);
+      if (spillMax > 0 && tText.length > spillMax) {
+        const loc = spillSave(sid, name, tText, undefined, spillKeep, spillMb);
         if (loc) {
           spilled = true;
-          const keys = keyLines(dedupText, 20);
-          rtext = dedupText.slice(0, 1200)
+          const keys = keyLines(tText, 20);
+          rtext = tText.slice(0, 1200)
             + (keys.length ? "\n…（关键行）\n" + keys.join("\n") : "")
-            + `\n…（结果共 ${dedupText.length} 字，已落盘：${loc}。用 `
+            + `\n…（结果共 ${tText.length} 字，已落盘：${loc}。用 `
             + `read_tool_result(handle="${loc}", start=0, end=12000, query="关键词") `
             + "分片取回，跨轮有效）\n"
-            + dedupText.slice(-400);
+            + tText.slice(-400);
         }
       }
-      if (!spilled) rtext = truncateToolResult(toolStore, dedupText, dup, name, toolMax, toolHead, toolTail,);
+      if (!spilled) rtext = truncateToolResult(toolStore, tText, name, toolMax, toolHead, toolTail);
       resultExtra.set(results.length, {
         ok, status: ok ? "ok" : "error", traceId: entryTraceId, ms, write: isWrite, round: roundNo,
         ...(spilled ? { spilled: true } : {}),

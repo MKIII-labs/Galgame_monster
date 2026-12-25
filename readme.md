@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.13%20bundled-3776AB?logo=python&logoColor=white)
 ![Stack](https://img.shields.io/badge/Stack-TS%20%2B%20Python%20%2B%20Vanilla%20JS-000000)
 ![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991)
-![Version](https://img.shields.io/badge/Version-3.12.1-2ea44f)
+![Version](https://img.shields.io/badge/Version-3.13.0-2ea44f)
 
 > **本机运行的 AI 工作台**：对话、文件 Agent、VS Code 风格 IDE、文档阅读与翻译、长期记忆、日程任务、手机访问与功能大厅集中在同一个界面。程序在本地运行，模型走你自己的 API，数据全部留在 `data/`。
 
@@ -25,6 +25,17 @@
 - **细节统一**：模式切换激活指示统一为 3px 左侧强调条 + `accent-soft`；关闭按钮组（`.ss-close` / `.td-close` / `.rt-x` / `.traj-x` / `.search-panel-close` / `.work-ai-x` 等）统一几何与悬停；AskCard 去装饰渐变；`.msg-warn` / `.end-note` 统一为细边框 + 左强调边提示条；设置中心分类色改走 `--cate-*` 令牌；移动端 `web/m/style.css` 与桌面深色令牌同源；IDE Monaco 注册 `gm-light / gm-dark` 主题对齐编辑器底色。
 - **Soft-tech Minimalism（2026-12-26）**：升级为「现代精致 SaaS 工具风（氛围化极简）」——`tokens.css` 新增 `--ambient-1..3` / `--spot-color` / `--spot-size` / `--lift-y` / `--lift-shadow` / `--sheen` / `--logo-glow` / `--z-under`（高对比下透明/0/none）；`#main`、设置、笔记、阅读器、移动端接入低对比环境光；`ui-kit.js` + `ui-kit.css` 为大厅卡、工作台任务、首页入口、AskCard、主题卡等接入指针跟随高光与 `-2px` 悬停抬升；主按钮/发送按钮增加顶部内高光；`prefers-reduced-motion` 下停止位移与旋转；真实页面明/暗截图自查通过。
 - **门禁**：`scripts/check_ui_tokens.mjs` 扩展为 64 项四组合对比度 + 高对比覆盖 + 必需令牌（含氛围/微交互令牌及高对比透明退化校验） + 业务 CSS 字面量棘轮（基线 `scripts/ui_tokens_baseline.json`，只减不增，`--update-baseline` 收紧）与触控目标；规范落库见 `web/css/DESIGN.md`。
+- **全站迁移（2026-12-26）**：令牌与组件层已落到首页、对话、设置中心、功能大厅、工作台、笔记 / 阅读器、IDE 与审阅壳；补齐高对比、触控 ≥44px、`prefers-reduced-motion` 与暗色；笔记阅读视图保留原 Obsidian 风格（不做纸卡化）。
+
+**3.13.0 主要变化（2026-12-26）**
+
+- **全站 UI 设计体系迁移（Soft-tech Minimalism）**：令牌 / 组件层落地到首页、对话、设置、功能大厅、工作台、笔记 / 阅读器、IDE 与审阅壳；补齐高对比、触控 ≥44px、reduced-motion 与暗色；笔记阅读视图保留原 Obsidian 风格；规范见 `web/css/DESIGN.md`。
+- **流式断点保护与优雅退出**：流式正文按 1.5s 节流写入 `_progress` 检查点（首 chunk 立即写、跨工具 / 重试前补写）；新增 `/api/system/active` 与 `/api/system/prepare-exit`，Electron 退出前若有活跃生成会先确认并保存断点；强杀 / 重启后从事件日志恢复并能「继续任务」续写。
+- **检查点增量落库**：新增 `events.recordTail()` / `sessions.mutateProgress()`，检查点只增量写末尾 `_progress` 消息，不再整会话深拷贝 + 全量 diff（真实大会话实测 51.3ms → 2.7ms / 次）。
+- **Agent 守卫调整（Codex 路线）**：移除重复调用 / 滑动窗口拦截（`repeatGuard` / `windowHits`）与相同工具结果折叠，保留失败熔断提示；设置页移除 `agent_repeat_limit`；`guard-flow` 回归验证同参重复调用全部执行且结果不折叠。
+- **内置浏览器全屏遮挡修复**：布局只接受有效 panel 矩形（宽高 ≥40），0×0 不再兜底铺满整窗；隐藏态桥仍回报、Esc 兜底、旧版单面板状态清理。
+- **桌面端与门禁**：`launcher.js` 的 `CODE_FILES` 补 `api/system.ts` / `domain/chat/runtime.ts` / `desktop/builtin-browser.js`，`apiRequest` 补响应错误兜底；临时验证脚本入库为 `scripts/builtin_browser_bridge_test.mjs`、`scripts/desktop_launcher_probe.mjs`、`scripts/checkpoint_recovery_e2e.mjs` 并接入 CI；移除 IDE 代码预算 / 复杂度计数门禁（`check_ide_budget` 保留为独立报告脚本）。
+- **版本与测试基线**：版本单一源升至 3.13.0；`tsc`（含未使用检查）0 error；`bun test tests/unit` **1012 pass / 0 fail**（147 文件）；`check_web_syntax.mjs` 153 文件、`check_ui_tokens.mjs` 64 项 + 字面量棘轮、`check_ide_ux.mjs` 74/74、`check_ide_ci.mjs` 21/21（已移除预算段；IDE-CI / SUS 历史目标如实未达标）；桌面桥 / Launcher / 检查点恢复回归全 PASS。
 
 **3.12.1 主要变化（2026-12-24）**
 
@@ -380,7 +391,7 @@ python -m venv .venv
 
 首次启动后进入「设置 → 模型接入」填写 API 密钥。
 
-- 退出：关闭窗口默认最小化到托盘；托盘右键「退出 Galgame Monster」真正退出并结束 TS 后端 / 网关子进程。
+- 退出：关闭窗口默认最小化到托盘；托盘右键「退出 Galgame Monster」真正退出并结束 TS 后端 / 网关子进程。存在正在生成的会话时，退出前会先弹确认框并调用 `POST /api/system/prepare-exit` 保存流式断点与刷会话缓存，下次启动可直接「继续任务」。
 - 单实例：已有实例在运行时再次启动只会打开已有窗口（若隐藏到托盘则恢复）；检测到代码已更新时会提示先关闭旧实例。
 - 端口：优先复用上次端口（记录在 `data/app_port.txt`），避免 `localStorage` 数据因端口变化而丢失。本机对外端口由迁移网关占用，TS 后端在内部随机端口，浏览器 / CLI 访问的地址不变；手机访问网关仍转发到同一个 TS 后端。
 
@@ -425,7 +436,7 @@ python -m venv .venv
 
 | 功能 | 说明 |
 | --- | --- |
-| 流式输出 | 回复逐字显示，可随时「停止」（联网搜索阶段也能立即停）；被中断的回复可「继续输出」，写回同一条消息；刷新 / 重开页面后自动接管后台任务，思考块、正文与计划持续回放更新。正文始终在过程折叠外的回答流，过程折叠默认收起、只装思考与工具，过程筛选（思考 / 工具 / 异常）与折叠不会隐藏正文；首个正文前显示回答占位与当前动作；用户手动展开后新步骤不抢滚动（点「回到底部」恢复跟随）；过程旁白收成两行摘要、点击/键盘展开；服务端角色 v7 保证阶段性回答不因后续工具降级，流式收尾原地保留正文容器；收起过程不影响正文；长表格 / 方案等结构化正文保留在正文；用量脚注的时间行按结束原因标注「完成 / 停止 / 失败」，中断与报错不再写成「完成」；生成中在输入区提示「计划 k/n」，长任务不用上翻找进度 |
+| 流式输出 | 回复逐字显示，可随时「停止」（联网搜索阶段也能立即停）；被中断的回复可「继续输出」，写回同一条消息；刷新 / 重开页面后自动接管后台任务，思考块、正文与计划持续回放更新。正文始终在过程折叠外的回答流，过程折叠默认收起、只装思考与工具，过程筛选（思考 / 工具 / 异常）与折叠不会隐藏正文；首个正文前显示回答占位与当前动作；用户手动展开后新步骤不抢滚动（点「回到底部」恢复跟随）；过程旁白收成两行摘要、点击/键盘展开；服务端角色 v7 保证阶段性回答不因后续工具降级，流式收尾原地保留正文容器；收起过程不影响正文；长表格 / 方案等结构化正文保留在正文；流式正文按 1.5s 节流写入 `_progress` 断点（首 chunk 立即写、跨工具 / 重试前补写），强杀或重启后可恢复并「继续任务」；用量脚注的时间行按结束原因标注「完成 / 停止 / 失败」，中断与报错不再写成「完成」；生成中在输入区提示「计划 k/n」，长任务不用上翻找进度 |
 | Markdown / 公式 | 标题、粗体、列表、引用、表格、代码高亮、KaTeX 公式；渲染失败退回原文，不显示红色报错；表格数字 / 日期 / 区间整格不拆行 |
 | 多会话 | 新建 / 切换 / 双击重命名 / 删除（二次确认）；会话列表支持置顶、分组、搜索与多选批量置顶 / 删除；新会话首屏带问候、最近会话与快捷入口；窄屏（≤900px）下面板改为从顶栏下方展开的抽屉，顶栏「收起会话列表」始终可点 |
 | 新会话首屏 | 模型 / 会话数 / 项目三个状态都可点：未配密钥、未选项目会明确提示；「灵感」卡片只填入草稿不直接发送，占位模板没替换时拦截发送；「继续」提供「上次做到这里」恢复入口与带运行 / 未读 / 待处理状态的会话列表；「项目」从历史会话派生最近项目，选中即开启 Agent，可一键进 IDE |
@@ -655,7 +666,7 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 
 常见事件：`session / recalling / context / step / model_wait / model_ready / delta / reasoning / tool / tool_done / search_* / sources / ask / approval / plan / end_reason / replace / usage / timing / done`；断线重连用 `POST /api/chat/attach`，停止用 `POST /api/stop`。
 
-**接口分组（320+ 条 `/api/*` 路由，按域摘录）**
+**接口分组（350+ 条 `/api/*` 路由，按域摘录）**
 
 | 域 | 代表接口 |
 | --- | --- |
@@ -779,7 +790,6 @@ curl.exe -N -X POST "http://127.0.0.1:$($srv.port)/api/chat" `
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `agent_max_rounds` | `0` | 单轮最多「调工具 → 再问模型」几次；`0` = 不限 |
-| `agent_repeat_limit` | `5` | 同工具同参数连续几次就拦截 |
 | `agent_cmd_timeout` | `60` | 命令默认超时（秒）；`0` = 不限 |
 | `agent_require_read` | `true` | 覆盖已有文件前必须先读过 |
 | `agent_prefetch_max` / `agent_prefetch_workers` | `24` / `10` | 只读工具并发预取上限 / 并发数 |
@@ -885,7 +895,7 @@ AI 矫正（`speech_polish_mode = off | light | standard`）：
 
 `resources/presets/skills/` 在启动时按「缺失才补、不覆盖已有」播种到 `data/skills`。
 
-事件流是事实源：检查点只追加事件，物化缓存只在收尾 / 维护时重写，避免大会话每个工具轮都整份写盘。轮转后的旧事件（`events.1.jsonl`）不参与启动重建，可在「设置 → 运行观测 → 存储与运行状态」里查看体积并一键归档到 `data/event_prune_backup/`。
+事件流是事实源：检查点只追加事件（流式检查点走末尾增量，只写 `_progress` 消息的增量事件并同步末尾快照，不深拷贝整份会话），物化缓存只在收尾 / 维护时重写，避免大会话每个工具轮都整份写盘。轮转后的旧事件（`events.1.jsonl`）不参与启动重建，可在「设置 → 运行观测 → 存储与运行状态」里查看体积并一键归档到 `data/event_prune_backup/`。
 
 ---
 
@@ -1012,10 +1022,10 @@ robocopy "data" "..\_backup_data" /E /XD ".browser_profile"
 
 ### 9.1 代码现状与技术债
 
-- **路由覆盖**：TS 注册 320+ 条 `/api` 路由；Python 业务路由已删除，网关也不再回落。
-- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 539 文件 / 约 13.8 万行，前端 JS/HTML/CSS（不含 vendor）约 153 文件 / 约 9.0 万行。（规模为 2026-12-24 快照，代码仍在演进，数值会变）
-- **热点文件**：TS `chat.ts` 约 4.3k、`mathArena.ts` 约 2.3k、`interview.ts` 约 1.7k、`trajectory.ts` 约 1.9k；前端 `chat.js` 约 8.9k、`notes.js` 约 3.7k。拆分这些文件属于独立重构，不建议顺手做。
-- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 1014 pass / 0 fail（147 个文件）；集成冒烟 38/38，全量集成 91/91 通过；`check_web_syntax` 148 文件；`check_ide_ux` 74/74；隔离真浏览器 parity 126/126（跳过 1）；`node scripts/diff_perf_probe.mjs --out data/eval/diff-perf/latest.json` 后 `node scripts/check_ide_ci.mjs --require-parity --require-perf` 30/30（含性能预算，发布前强制）；Python `compileall` 通过、`pytest` 4 项通过。IDE 本地代码预算校准为 18,471 行（PatchViewer / rowsFromDoc / 内联词级 / 样式 / 无差异占位）。
+- **路由覆盖**：TS 注册 350+ 条 `/api` 路由（当前源码 `route(...)` 统计 355 条）；Python 业务路由已删除，网关也不再回落。
+- **存量代码**：Python 仅保留 `app/__init__.py`、`app/capabilities.py`、`app/store.py`（插件 ABI 与数据目录）；TS 源码（不含 `node_modules`）约 577 文件 / 约 14.6 万行，前端 JS/HTML/CSS（不含 vendor）约 157 文件 / 约 10.3 万行（2026-12-26 实测，代码仍在演进，数值会变）。
+- **热点文件**：TS `chat.ts` 约 4.5k、`mathArena.ts` 约 2.3k、`explore.ts` 约 2.2k、`reader.ts` 约 2.0k、`trajectory.ts` 约 1.9k、`interview.ts` 约 1.7k；前端 `chat.js` 约 9.0k、`ide-core.js` 约 4.4k、`reader.js` 约 4.1k、`notes.js` 约 3.7k、`ide-preview.js` 约 3.2k。拆分这些文件属于独立重构，不建议顺手做。
+- **静态基线**：`tsc`（含未使用检查）0 error、`bun test` 1012 pass / 0 fail（147 个文件）；集成冒烟 38/38，全量集成 91/91 通过；`check_web_syntax` 153 文件；`check_ide_ux` 74/74；隔离真浏览器 parity 126/126（跳过 1）；`node scripts/diff_perf_probe.mjs --out data/eval/diff-perf/latest.json` 后 `node scripts/check_ide_ci.mjs --require-parity --require-perf` 21/21（已移除代码预算 / 复杂度计数段，`check_ide_budget` 仅保留独立报告；含性能预算，发布前强制）；桌面桥 / Launcher / 检查点恢复回归通过；Python `compileall` 通过、`pytest` 4 项通过。
 - **处理原则**：新增功能只写 TS；Python 仅用于既有插件生态与 Python 调试，不再承载业务逻辑。
 - **架构债（下一阶段）**：同一能力存在多条实现路径（例如工具分发 / 审批 / 命令执行在 `agent`、`explore`、`qualityGate`、`workflow` 各有分支，工具元数据散在 schema / prompt / toolMeta / legacy-static 多处），后续需要收敛到单一 ToolDispatch / Runner 层；Thread 账本目前为旁路写入，主上下文仍由 `session.messages` 组装，P0-2 后续把模型调用、决策阶梯与工具执行继续抽成纯 Step 处理器。
 
@@ -1068,6 +1078,7 @@ Galgame_monster/
 │   ├── make_shortcut.ps1 · notify.ps1
 │   ├── ui/                # 浏览器交互回归（设置回环基线）
 │   └── *_test.js · ui_smoke.mjs · ui_probe.mjs · stream_stability_journey.mjs · stream_reconnect_replay.mjs · follow_test.mjs
+│       builtin_browser_bridge_test.mjs · desktop_launcher_probe.mjs · checkpoint_recovery_e2e.mjs（桌面 / 断点回归，CI 运行）
 ├── resources/
 │   ├── presets/          # 示例 Skill 预设（skills 会播种）
 │   ├── eval/             # 基准评测任务与夹具
@@ -1130,22 +1141,25 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 层 | 命令 | 当前基线 |
 | --- | --- | --- |
 | Python 单测 | `.\.venv\Scripts\python.exe -m pytest -q` | 4 项通过（插件 ABI + 版本单一源） |
-| TS 单测 + 类型检查 | `cd ts; bun run verify` | 917 项通过（含 `tsc` 未使用检查 0 错误） |
-| TS 单测 | `cd ts; bun test` | 917 pass / 0 fail（136 个文件） |
+| TS 单测 + 类型检查 | `cd ts; bun run verify` | 1012 项通过（含 `tsc` 未使用检查 0 错误） |
+| TS 单测 | `cd ts; bun test` | 1012 pass / 0 fail（147 个文件） |
 | Web 译页版式单测 | `node scripts/transpage_test.js` | 29 项通过（译文清洗 / 折行 / 自适应字号 / 遮盖差集） |
-| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 145 个文件语法通过（排除 vendor） |
-| IDE parity 回放 | `node scripts/ide_parity.mjs` | 120/120 通过、0 失败、1 跳过（需运行中的应用 + Edge；含 VS Code 对齐 P0 五项、固定标签/Close Saved、Quick Open 符号/行号侧开、拖拽拆组/复制、Markdown 行映射与同步、Chord、动作溢出与桌面/调试/构建回放；Electron WebContentsView 由桌面实机脚本覆盖） |
+| Web JS 语法检查 | `node scripts/check_web_syntax.mjs` | 153 个文件语法通过（排除 vendor） |
+| IDE parity 回放 | `node scripts/ide_parity.mjs` | 126/126 通过、0 失败、1 跳过（需运行中的应用 + Edge；含 VS Code 对齐 P0 五项、固定标签/Close Saved、Quick Open 符号/行号侧开、拖拽拆组/复制、Markdown 行映射与同步、Chord、动作溢出与桌面/调试/构建回放；Electron WebContentsView 由桌面实机脚本覆盖） |
 | IDE 布局探针 | `node scripts/ide_layout_budget.mjs` | PASS：5 种表面均 2 层 / 81px、5 宽度响应式与 header a11y 全过、未知控制台错误 0 |
 | IDE 桌面实机复核 | `node scripts/ide_desktop_check.mjs` | PASS：临时隔离 Electron（独立数据/端口/profile，不碰真实 data）；n=30 性能绝对门槛全过；真实 WebContentsView 静态 HTML 与本地 HTTP 反代渲染通过；未知控制台错误 0 |
-| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 72/72 通过（含 Phase 1 T3/T4/T5/T7、Phase 2 C/K/S/R/E 与 P0 细节回归静态检查） |
-| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 27/27 通过：预算/复杂度/计数器棘轮（LOC 17,086、CSS 582 行）、语法、令牌、快捷键 93/93、UX 静态 72/72、13 域 parity 120/120（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；如实输出 LOC/IDE-CI/SUS 未达标项 |
-| UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 48 项对比度 + 移动触控 ≥44px 通过 |
+| IDE UX 静态验收 | `node scripts/check_ide_ux.mjs` | 74/74 通过（含 Phase 1 T3/T4/T5/T7、Phase 2 C/K/S/R/E 与 P0 细节回归静态检查） |
+| IDE 收尾门禁 | `node scripts/check_ide_ci.mjs --require-parity` | 21/21 通过：语法、令牌、快捷键 93/93、UX 静态 74/74、13 域 parity 126/126（跳过 1）、a11y 0 缺陷、任务探针、K 一致性矩阵 25/25、S 故障注入 17/17；已移除代码预算 / 复杂度计数段；如实输出 IDE-CI / SUS 未达标项 |
+| UI 令牌 / 对比度 / 触控 | `node scripts/check_ui_tokens.mjs` | 浅色 / 深色 / 高对比 64 项对比度 + 字面量棘轮 + 移动触控 ≥44px 通过 |
 | Agent 输出 UX 回放 | `node scripts/agent_ux_replay.mjs` | 5 组记录（S1–S5）桌面 1440 / 移动 390×844：入口 1、折叠头 60/80px、无横向溢出、已恢复标签琥珀、旁白紧凑条目、移动端非模态抽屉；写 `docs/agent-output-ux-plan-20261219/replay-metrics.json` |
 | Agent 回答契约回放 | `node scripts/stream_answer_contract_replay.mjs` | PASS：首正文无需点击可见、点击过程筛选 / 收起不隐藏正文、正文容器身份不变、阅读顺序、旁白在折叠外紧凑、CLS 0.0376、clicks/scroll 0、expand 1；写 `docs/agent-output-ux-plan-20261219/answer-contract-metrics.json` |
 | 流式单折叠回放 | `node scripts/stream_single_fold_replay.mjs` | PASS：默认收起 / 折叠头实时动作 / 占位 / 手动展开不抢滚动 / 过程旁白在折叠外 / 无新步骤胶囊 / 最终答案保持正文 / 无控制台异常 |
 | 流式断线恢复回放 | `node scripts/stream_reconnect_replay.mjs` | PASS：真后端 + mock 上游 + 网关 + 真实浏览器；后台断线期间保留历史 / 用户消息 / 半截正文与恢复提示、不写入 TypeError；网关恢复后完整回复自动出现并与服务端落库一致 |
-| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 32 个本地 API 脚本（无模型 / 外网） |
-| TS 集成（全量） | `cd ts; bun run verify:integration` | 89 个脚本；冒烟 32/32（发布前全量重跑） |
+| 内置浏览器桥回归 | `node scripts/builtin_browser_bridge_test.mjs` | PASS：mock Electron 覆盖布局边界 / reveal / panel 清理 / hide / Esc 兜底 |
+| Launcher 退出保护探针 | `node scripts/desktop_launcher_probe.mjs` | PASS：真实 TS + 网关，`activeStreamCount` / `prepareExit` / `apiRequest` |
+| 检查点恢复 E2E | `node scripts/checkpoint_recovery_e2e.mjs` | PASS：真实服务 + 慢速 mock + 强杀重启，流式断点 / 继续任务 18 项断言 |
+| TS 集成冒烟（CI） | `cd ts; bun run tools/run_integration.ts --smoke` | 38 个本地 API 脚本（无模型 / 外网） |
+| TS 集成（全量） | `cd ts; bun run verify:integration` | 91 个脚本；冒烟 38/38（发布前全量重跑） |
 | IDE 性能 | `cd ts; bun run tests/integration/ide-perf.ts` | 工具链 / LaTeX / PDF 长任务期间轻量接口仍返回；工具探测缓存生效 |
 | UI 冒烟 | `node scripts/ui_smoke.mjs --url http://127.0.0.1:<port>/` | 58 项：Solo / IDE / 工作台 / 设置 / 知识库 / 阅读器，CLS < 0.1、0 console error |
 | UI 探针 | `node scripts/ui_probe.mjs --url http://127.0.0.1:<port>/` | 五模式 FCP / LCP / CLS / 长任务 / DOM；桌面与移动 `overflow_x=0` |
@@ -1155,13 +1169,13 @@ bunx tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters
 | 搜索指标 | `cd ts; bun run search:stats` | 读取 `data/cache/search_stats.jsonl` |
 | 启动器 | `runtime/python/python.exe` + `runtime/bun` 冒烟 | 根路径 / 静态 / API 均正常 |
 
-CI（`.github/workflows/ci.yml`）：lint job 跑 `ruff check app scripts tests` + `compileall -q app scripts` + `node scripts/check_web_syntax.mjs` + `node scripts/check_ui_tokens.mjs` + `node scripts/check_ide_ci.mjs`（IDE 收尾门禁：预算/复杂度/计数器/UX 静态/快捷键）；test job 跑 `pytest -q` + `node scripts/transpage_test.js`；ts job 跑 `bunx tsc --noEmit --noUnusedLocals --noUnusedParameters` + `bun test tests/unit` + 32 个集成冒烟脚本。IDE parity 需运行中的应用与 Edge，作为发布前本地/人工门禁（`node scripts/check_ide_ci.mjs --require-parity`）。
+CI（`.github/workflows/ci.yml`）：lint job 跑 `ruff check app scripts tests` + `compileall -q app scripts` + `node scripts/check_web_syntax.mjs` + `node scripts/check_ui_tokens.mjs` + `node scripts/check_ide_ci.mjs`（IDE 收尾门禁：UX 静态 / 快捷键 / 语法 / 令牌；已移除预算段）；test job 跑 `pytest -q` + `node scripts/transpage_test.js`；ts job 跑 `bunx tsc --noEmit --noUnusedLocals --noUnusedParameters` + `bun test tests/unit` + 38 个集成冒烟脚本 + 桌面桥 / Launcher / 检查点恢复回归。IDE parity 需运行中的应用与 Edge，作为发布前本地/人工门禁（`node scripts/check_ide_ci.mjs --require-parity`）。
 
 批量跑集成（每个脚本单独超时，失败自动重跑一次，汇总失败列表）：
 
 ```powershell
 cd ts
-bun run verify:integration          # 全部 89 个
+bun run verify:integration          # 全部 91 个
 bun run tools/run_integration.ts --smoke   # CI 用的本地子集
 ```
 
@@ -1221,7 +1235,7 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 不能。启动器拉起的 TS 与网关随应用一起退出；请保持应用窗口开启，源码运行时也不要关闭控制台。
 
 **Q：点麦克风没反应 / 提示模型未就绪**
-先执行 `.\.venv\Scripts\python.exe scripts\fetch_speech_model.py streaming`，重启服务；首次点麦克风需允许浏览器麦克风权限。降噪还需 `denoise`，精修需 `final`。
+先执行 `.\.venv\Scripts\python.exe scripts\fetch_speech_model.py sensevoice`（默认分段近实时主引擎；流式回退模型可选 `streaming`），重启服务；首次点麦克风需允许浏览器麦克风权限。未下载模型时麦克风不可用。
 
 **Q：为什么 IDE 的 Tab 补全没有反应**
 补全要求先配置 `light_model`。留空时补全不会触发，这是为了避免高频请求打到主模型。
@@ -1271,6 +1285,34 @@ KaTeX、highlight.js 与 ECharts 都已内置在 `web/vendor`（本地优先，C
 ---
 
 ## 13. 变更记录
+
+### 3.13.0（2026-12-26）
+
+**全站设计体系与体验**
+
+- 按 Soft-tech Minimalism 迁移全站令牌与组件层：首页、对话、设置中心、功能大厅、工作台、笔记 / 阅读器、IDE 与审阅壳；补齐高对比、触控 ≥44px、reduced-motion 与暗色；笔记阅读视图恢复原 Obsidian 风格；规范与字面量棘轮见 `web/css/DESIGN.md`、`scripts/ui_tokens_baseline.json`。
+
+**流式断点与优雅退出**
+
+- 流式检查点：`checkpointProgress()` 按 1.5s 节流把 `liveVisible` 拼入 `_progress` 快照（首 chunk 立即写、工具轮 / 重试前补写），强杀后 `startupRecover` 转为可继续任务，`continue+resume` 续写。
+- 新增 `ts/apps/server/src/api/system.ts`：`GET /api/system/active`、`POST /api/system/prepare-exit`（调用 `flushActiveCheckpoints()` + `flushSessionCaches()`）；`desktop/main.js` 的 `before-quit` 在存在活跃生成时弹确认并先保存断点；`desktop/launcher.js` 新增 `apiRequest` / `activeStreamCount` / `prepareExit`。
+- 检查点增量落库：`events.recordTail()` 只增量写末尾 `_progress` 消息并更新 `LAST` 末尾，`sessions.mutateProgress()` 接入；真实大会话 41.8MB 实测 51.3ms/次 → 2.7ms/次。
+
+**Agent 守卫与内置浏览器**
+
+- 移除重复调用 / 滑动窗口拦截与相同工具结果折叠（走 Codex 路线），保留失败熔断诊断提示；移除设置页 `agent_repeat_limit` 与文档相关描述；`ts/tests/integration/guard-flow.ts` 改为验证同参重复调用全部执行、10 份结果都回灌、无占位符、finish 收尾。
+- 修复内置浏览器全屏遮挡：`desktop/builtin-browser.js` 只接受有效 panel 矩形（宽高 ≥40），无有效矩形全部隐藏；`web/ide-preview.js` 隐藏态也回报；Esc 兜底与旧单面板状态清理。
+
+**桌面端测试与门禁**
+
+- `desktop/launcher.js` 的 `CODE_FILES` 补 `api/system.ts` / `domain/chat/runtime.ts` / `desktop/builtin-browser.js`；`apiRequest` 补 `res.on('error')`。
+- 临时验证脚本入库并接入 CI（ts job）：`scripts/builtin_browser_bridge_test.mjs`（mock Electron 布局 / hide / Esc 7 组断言）、`scripts/desktop_launcher_probe.mjs`（真实 TS + 网关 active/prepare-exit）、`scripts/checkpoint_recovery_e2e.mjs`（真实服务 + 慢速 mock + 强杀重启恢复 / 继续任务）。
+- 移除 IDE 代码预算 / 复杂度计数 CI 门禁：`scripts/check_ide_ci.mjs` 不再读 `check_ide_budget` 与 `ide_ci_baseline.json` 的 `budget` 段（基线文件移除 `budget` 与 `targets.loc*`），`check_ide_budget.mjs` 仍可单独运行报告；`check_ide_ci` 当前 21/21。
+
+**版本与测试基线**
+
+- 版本单一源升至 3.13.0：`version.json`、`desktop/package.json`、`desktop/package-lock.json`、`scripts/exe_meta.py`、`app/store.py`、`ts/packages/shared/src/paths.ts`、`architecture.html`、README 同步。
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 error；`bun test tests/unit` **1012 pass / 0 fail**（147 文件）；`check_web_syntax.mjs` 153 文件、`check_ui_tokens.mjs` 64 项 + 字面量棘轮、`check_ide_ux.mjs` 74/74、`check_ide_ci.mjs` 21/21；三个桌面 / 检查点回归脚本 PASS。
 
 ### 3.12.1（2026-12-24）
 

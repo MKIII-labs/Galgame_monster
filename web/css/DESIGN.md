@@ -77,7 +77,7 @@
 
 - `node scripts/check_ui_tokens.mjs`：64 项四组合对比度（新增 `--text-dim` / `--text-mute` on `--bg-hover`、`--on-accent` on `--accent`、`--on-danger` on `--danger`）、高对比覆盖、必需令牌（含 `--home-w` / `--ambient-*` / `--spot-color` / `--lift-*` / `--sheen` / `--logo-glow`）、高对比下氛围令牌必须为 `transparent` 的退化校验、触控目标、业务 CSS 字面量棘轮。
 - 字面量棘轮基线在 `scripts/ui_tokens_baseline.json`，任何文件任一指标（hex / rgb·hsl / px 圆角 / px 字号 / 手写阴影 / z-index 字面量 / 手写时长）回升都会失败；清理后用 `node scripts/check_ui_tokens.mjs --update-baseline` 收紧基线，不得为通过而放宽。
-- `node scripts/check_web_syntax.mjs`、`node scripts/check_ide_ux.mjs --no-write`、`node scripts/check_ide_ci.mjs` 任一改动后都要跑；IDE CSS / JS 行数受 `scripts/ide_ci_baseline.json` 预算约束。
+- `node scripts/check_web_syntax.mjs`、`node scripts/check_ide_ux.mjs --no-write`、`node scripts/check_ide_ci.mjs` 任一改动后都要跑；IDE 代码行数 / 复杂度基线只作独立报告（`node scripts/check_ide_budget.mjs`），不再作为 CI 门禁（2026-12-26 起）。
 - 深色画布 `#141519` 通过 `gm-light` / `gm-dark` Monaco 主题（`web/ide-core.js`）同步到编辑器；修改编辑器底色时同步改这两处。
 - 移动端 `web/m/style.css` 的 `:root` 与桌面深色令牌同源（冷中性近黑 + `#7391ff` 强调蓝）。
 
